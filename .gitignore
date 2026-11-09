@@ -26,3 +26,10 @@ test-results/
 # FC-1d: tabulación CIE-11 de la OMS (CC BY-ND 3.0 IGO). Se usa la versión oficial tal cual y no se versiona:
 # el import la lee de acá (`npm run diagnosis:import -- --file=data/icd11/…`).
 /data/icd11/
+
+# CF4 (09-nov): exports de pacientes (drapp) que trae el cliente para planificar el import. Tienen datos de pacientes
+# y NUNCA se versionan. Anclado a la raíz y a .docs/: hay CSV legítimos en prisma/catalog/ y tests/fixtures/.
+/*.csv
+/*.xlsx
+/.docs/*.csv
+/.docs/*.xlsx
