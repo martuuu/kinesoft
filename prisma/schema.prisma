@@ -2152,6 +2152,10 @@ model Service {
   practiceId     String?
   // Planes M1 (D10).
   discipline     Discipline?
+  // CF4 M25: versión para el lock optimista de updateService/deleteService (hallazgos M2/M3: dos personas editando el
+  // mismo servicio se pisaban y ganaba el último guardado). El `@default(now())` replica el DEFAULT CURRENT_TIMESTAMP
+  // de la base: sin él, `migrate diff` vería drift. Las filas previas a M25 quedaron con la hora del ALTER.
+  updatedAt      DateTime @default(now()) @updatedAt
 
   tenant       Tenant        @relation(fields: [tenantId], references: [id])
   practitioner Practitioner? @relation(fields: [practitionerId], references: [id])
@@ -2889,6 +2893,10 @@ model UserPreferences {
   // (UserPreferences_dashboardPrefs_object_check): NULL o un objeto JSON. Para
   // limpiarlo se escribe `Prisma.DbNull`; `Prisma.JsonNull` (null JSON) lo rechaza el CHECK.
   dashboardPrefs       Json?
+  // CF4 M25: qué avisos al celular (Web Push) quiere esta persona, validado al leer (lib/notification-prefs.ts).
+  // NULL = defaults (todos prendidos). Mismo CHECK que dashboardPrefs
+  // (UserPreferences_notificationPrefs_object_check): NULL o un objeto JSON; se limpia con `Prisma.DbNull`.
+  notificationPrefs    Json?
   updatedAt    DateTime @updatedAt
 }
 

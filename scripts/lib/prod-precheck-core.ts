@@ -2,10 +2,9 @@
  * INF-S · núcleo de `scripts/prod-precheck.ts` (plan §26.7, decisión 1 de Martin del 22-oct): prechecks y postchecks
  * de SOLO LECTURA del día del push. Nació para las 7 de T3..PV (M12 → M14 → M18 → M17 → M15 → M16 → M19); desde el
  * reset de prod (29/30-oct) esas 7 ya están aplicadas allá, M20 (CF) y M21 (CF2) se aplicaron el 02-nov con el push de
- * `c288e5d`, y las pendientes son **M22** (CF3, `cf3_precios_sede`, 04-nov), **M23** (CF3b, `cf3_co_titular`, 05-nov) y
- * **M24** (CF3b, `cf3_practitioner_photo`, 05-nov), que van en el MISMO `db:prod:deploy`: el `--pre` exige que M12..M21
- * estén PRESENTES (aplicadas con su checksum y con sus objetos) y corre los prechecks de M22, M23 y M24; el `--post`
- * verifica las 12 objeto por objeto.
+ * `c288e5d`, M22..M24 (CF3 + CF3b) con el push de CF3 (05-nov), y la pendiente es **M25** (CF4,
+ * `cf4_version_servicios_avisos`, 09-nov): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y
+ * con sus objetos) y corre los prechecks de M25; el `--post` verifica las 13 objeto por objeto.
  *
  * Por qué existe: hasta T5 cada migración tenía su bloque de SQL suelto en el RUNBOOK y Martin lo copiaba a mano en el
  * SQL editor de Supabase, uno por uno, comparando a ojo contra el comentario («-- 0 filas», «-- = el md5 de M9»). Con
@@ -43,6 +42,9 @@ export type PrecheckMode = "pre" | "post";
  * son contrato: el `--pre` las exige presentes y el `--post` las re-verifica.
  * CF3 (04-nov): M20 y M21 también (push de CF2 del 02-nov, `c288e5d`); sus prechecks de «no existe» y de Booking se
  * borraron (ya no hay nada que aplicar: con M20/M21 exigidas, un «pendiente» es FAIL de `pre.state.*`).
+ * CF4 (09-nov): M22, M23 y M24 también (push de CF3 + CF3b del 05-nov); sus `pre.M2x.absent` se borraron por lo mismo.
+ * `pre.M22.reservedSlugs` queda: no mira la migración sino si algún consultorio quedó con un slug que la app ya
+ * reserva (su sede y su turnero no se verían), y eso sigue siendo cierto después del push.
  */
 export const APPLIED_MIGRATIONS = [
   { key: "M12", name: "20261020120000_agenda_secretaria_config", sha256: "a0849c4d28c7154acb3b9a0cf47075bbbde608161d32d126d7ae9d85f9fd7485" },
@@ -55,16 +57,19 @@ export const APPLIED_MIGRATIONS = [
   { key: "M19", name: "20261027120000_support_tickets", sha256: "7ac440677f5f80098b6245f1de70b556cc7ea9d4aeeb923b2c6eb9825803f7a2" },
   { key: "M20", name: "20261030120000_cf_agenda_rules", sha256: "e5d84eec9eba6f11ed6181fc0e18e34b5d220a637808906d445381207ea5b032" },
   { key: "M21", name: "20261102120000_cf2_profesional_caja", sha256: "48aee329bf97404613044f0ce239e1186ca88f21eae16943448091c8130e588b" },
-] as const;
-/**
- * Las pendientes en prod de esta salida (CF3): M22 (04-nov), M23 (CF3b, 05-nov, co-titular y matrícula) y M24 (CF3b,
- * 05-nov, foto de la persona), en ese orden y en un solo `db:prod:deploy`. sha256 verificado en local (MIG, MIG2 y MIG3
- * de CF3, `migrate deploy` sobre el Docker; = `_prisma_migrations.checksum`).
- */
-export const PENDING_MIGRATIONS = [
+  // CF3 + CF3b (push del 05-nov): las tres en el mismo `db:prod:deploy`.
   { key: "M22", name: "20261104120000_cf3_precios_sede", sha256: "82ac0f6fdc7d8998264720f1b0347b4a69c77a5dcb4c995032f2bd557fb2c238" },
   { key: "M23", name: "20261105120000_cf3_co_titular", sha256: "35ddd0dc4e658a72bdf1a4f617f93f367e492edde6ce6067e9e765eb2c41efa6" },
   { key: "M24", name: "20261105130000_cf3_practitioner_photo", sha256: "cbb3d8383ff96e0d1afdf8c957aa3bded28fc8ba2cfb0d11f73b7fbb6ffd0e30" },
+] as const;
+/** La última que el `--pre` de esta salida espera aplicada en prod (`pre.M25.lastMigration`). */
+export const LAST_APPLIED_BEFORE_PENDING = "20261105130000_cf3_practitioner_photo";
+/**
+ * La pendiente en prod de esta salida (CF4): M25 (09-nov, versión de Service y avisos por persona), sola en su
+ * `db:prod:deploy`. sha256 verificado en local (MIG de CF4, `migrate deploy` sobre el Docker; = `_prisma_migrations.checksum`).
+ */
+export const PENDING_MIGRATIONS = [
+  { key: "M25", name: "20261109120000_cf4_version_servicios_avisos", sha256: "b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2" },
 ] as const;
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -96,7 +101,7 @@ export type PrecheckOptions = {
   /** `--post`: el relfilenode de `Booking` que anotó el `--pre` (M18 no tiene que reescribir la tabla). */
   bookingRelfilenode?: number | null;
   /**
-   * Solo tests: corre los prechecks de `--pre` de las PENDIENTES (M22, M23, M24) aunque ya estén aplicadas. En el Docker
+   * Solo tests: corre los prechecks de `--pre` de las PENDIENTES (M25) aunque ya estén aplicadas. En el Docker
    * están aplicadas y sin esto su SQL no se ejecutaría nunca antes del día del push (el «no existe» da FAIL, que es lo
    * esperado; lo que se valida es que ninguna consulta tire).
    */
@@ -632,6 +637,21 @@ const M24_CHECK_DEFS = {
 } as const;
 const M24_CHECKS = Object.keys(M24_CHECK_DEFS) as (keyof typeof M24_CHECK_DEFS)[];
 
+// M25 (CF4 · versión de Service y avisos por persona, 09-nov): RUNBOOK «M25 en prod». 2 columnas, 1 CHECK; sin tablas,
+// sin índices, sin trigger, sin tocar Booking. Service."updatedAt" NOT NULL DEFAULT CURRENT_TIMESTAMP es solo catálogo en
+// PG ≥ 11 (now() es STABLE: «missing value», sin reescribir la tabla).
+const M25_COLUMNS = ["Service.updatedAt", "UserPreferences.notificationPrefs"] as const;
+const M25_COLUMN_SHAPE: Record<(typeof M25_COLUMNS)[number], string> = {
+  "Service.updatedAt": "timestamp without time zone NO CURRENT_TIMESTAMP",
+  "UserPreferences.notificationPrefs": "jsonb YES -",
+};
+/** Definición EXACTA (`pg_get_constraintdef`, Docker local tras `migrate deploy`): la misma forma que dashboardPrefs. */
+const M25_CHECK_DEFS = {
+  UserPreferences_notificationPrefs_object_check:
+    `CHECK ((("notificationPrefs" IS NULL) OR (jsonb_typeof("notificationPrefs") = 'object'::text)))`,
+} as const;
+const M25_CHECKS = Object.keys(M25_CHECK_DEFS) as (keyof typeof M25_CHECK_DEFS)[];
+
 /** Objetos de cada migración ya aplicada: el `--pre` los exige presentes (mismo inventario que el `--post`). */
 const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
   M12: { columns: M12_COLUMNS, types: ["BookingCapMode", "BookingPaymentMethod"] },
@@ -643,6 +663,9 @@ const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
   M19: { tables: ["SupportTicketNote"], types: M19_TYPES, columns: M19_COLUMNS },
   M20: { columns: M20_COLUMNS },
   M21: { tables: M21_TABLES, columns: M21_COLUMNS, procs: ["practitioner_revenue_share_guard"] },
+  M22: { columns: M22_COLUMNS },
+  M23: { columns: M23_COLUMNS, procs: M23_PROCS },
+  M24: { columns: M24_COLUMNS },
 };
 
 const M16_CHECKS_EXISTING = [
@@ -765,7 +788,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   const expected = new Set<string>(PENDING_MIGRATIONS.map((m) => m.name));
-  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M22, M23, M24 (CF3; M12..M21 ya aplicadas)", async () => {
+  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25 (CF4; M12..M24 ya aplicadas)", async () => {
     const unexpected = ms.pending.filter((n) => !expected.has(n));
     if (unexpected.length > 0) {
       return fail(`pendientes que NO son de esta salida (revisar antes de deployar): ${list(unexpected)}`);
@@ -777,15 +800,15 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M24 = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M25 = el sha256 verificado en local", async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
       : fail(`migration.sql cambiado: ${bad.join(", ")}`);
   });
 
-  // Ya aplicadas (M12..M21): el reset de prod (M12..M19) y el push de CF2 (M20, M21). Pendiente o con otro checksum =
-  // prod no es lo que creemos.
+  // Ya aplicadas (M12..M24): el reset de prod (M12..M19), el push de CF2 (M20, M21) y el de CF3 (M22..M24). Pendiente
+  // o con otro checksum = prod no es lo que creemos.
   for (const m of APPLIED_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -793,7 +816,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       m.key,
       `${m.key} ${m.name}`,
       !row
-        ? fail("pendiente: tenía que estar aplicada (reset del 29/30-oct o push de CF2 del 02-nov); frená y revisá _prisma_migrations")
+        ? fail("pendiente: tenía que estar aplicada (reset del 29/30-oct, push de CF2 del 02-nov o de CF3 del 05-nov); frená y revisá _prisma_migrations")
         : row.checksum !== m.sha256
           ? fail(`ya aplicada pero con otro checksum (${row.checksum.slice(0, 12)}… ≠ ${m.sha256.slice(0, 12)}…): el SQL de prod no es el del repo`)
           : pass(`ya aplicada (${row.finished_at ? new Date(row.finished_at).toISOString().slice(0, 16) + "Z" : "?"}) con el checksum verificado`)
@@ -801,7 +824,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => present(tx, APPLIED_OBJECTS[m.key]));
   }
 
-  // Pendientes (M22, M23, M24): si ya está aplicada, no hay nada que aplicar y sus prechecks se saltean.
+  // Pendientes (M25): si ya está aplicada, no hay nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -819,59 +842,38 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     else await c.check(id, key, title, fn);
   };
 
-  // M22 (RUNBOOK «M22 en prod»)
-  await gate("pre.M22.absent", "M22", "M22: las 6 columnas nuevas de PractitionerService/Practitioner/Tenant y sus 3 CHECK no existen", () =>
+  // M25 (RUNBOOK «M25 en prod»). Sin precheck de datos: el CHECK es sobre una columna nueva (NULL al crearse) y el
+  // DEFAULT llena updatedAt sin tocar filas, así que ninguna fila existente puede violar nada.
+  await gate("pre.M25.absent", "M25", "M25: Service.updatedAt, UserPreferences.notificationPrefs y su CHECK no existen", () =>
     allOf(
-      () => absent(tx, { columns: M22_COLUMNS }),
+      () => absent(tx, { columns: M25_COLUMNS }),
       async () => {
         const r = await rows<{ n: string }>(
           tx,
           `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
-          [...M22_CHECKS]
+          [...M25_CHECKS]
         );
-        return r.length === 0 ? pass("ni los 3 CHECK") : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => `CHECK ${x.n}`))}`);
+        return r.length === 0 ? pass("ni el CHECK") : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => `CHECK ${x.n}`))}`);
       }
     )
   );
-  // M23 (RUNBOOK «M23 en prod»). Sin precheck de datos: los 4 CHECK son sobre columnas nuevas (todas false / NULL al
-  // crearse), así que ninguna fila existente los puede violar.
-  await gate("pre.M23.absent", "M23", "M23: las 5 columnas nuevas de Membership/UserProfile, sus 4 CHECK, la función y su trigger no existen", () =>
-    allOf(
-      () => absent(tx, { columns: M23_COLUMNS, procs: M23_PROCS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT 'CHECK ' || conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
-           UNION ALL
-           SELECT 'trigger ' || tgname FROM pg_trigger WHERE tgrelid = to_regclass('public."UserProfile"') AND tgname = $2
-           ORDER BY 1`,
-          [...M23_CHECKS],
-          M23_TRIGGER
-        );
-        return r.length === 0
-          ? pass("ni los 4 CHECK ni el trigger")
-          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
-      }
-    )
-  );
-  // M24 (RUNBOOK «M24 en prod»). Sin precheck de datos: los 2 CHECK son sobre columnas nuevas (todas NULL al crearse),
-  // así que ninguna fila existente los puede violar; showPhotoPublic nace false sin CHECK.
-  await gate("pre.M24.absent", "M24", "M24: las 3 columnas nuevas de UserProfile/Practitioner y sus 2 CHECK no existen", () =>
-    allOf(
-      () => absent(tx, { columns: M24_COLUMNS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
-          [...M24_CHECKS]
-        );
-        return r.length === 0 ? pass("ni los 2 CHECK") : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => `CHECK ${x.n}`))}`);
-      }
-    )
-  );
+  // La última aplicada tiene que ser M24: si prod tiene otra al final (una migración a mano, un deploy de otra rama),
+  // el estado no es el que este runbook supone. `pre.migrations.pending` ya frena pendientes ajenas; esto frena lo
+  // aplicado de más.
+  await gate("pre.M25.lastMigration", "M25", `M25: la última migración aplicada es ${LAST_APPLIED_BEFORE_PENDING}`, async () => {
+    const last = await rows<{ n: string }>(
+      tx,
+      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+        ORDER BY finished_at DESC LIMIT 1`
+    );
+    const got = last[0]?.n ?? "ninguna";
+    return got === LAST_APPLIED_BEFORE_PENDING
+      ? pass(`última = ${got}`)
+      : fail(`última = ${got} (≠ ${LAST_APPLIED_BEFORE_PENDING}): prod no está donde el runbook supone`);
+  });
 
-  // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero va el mismo día y la consecuencia es de M22 (la sede
-  // en /<slug>): corre siempre, aunque M22 ya esté aplicada.
+  // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
+  // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
   await c.check("pre.M22.reservedSlugs", "M22", "CF3: consultorios o alias cuyo slug pasa a estar reservado (tiene que dar 0)", async () => {
     const r = await rows<{ src: string; slug: string; tenantId: string }>(
       tx,
@@ -888,10 +890,9 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
         );
   });
 
-  // Sesiones y locks: M22 toma ACCESS EXCLUSIVE en Tenant, Practitioner y PractitionerService, M23 en Membership y
-  // UserProfile, y M24 de nuevo en UserProfile y Practitioner (ALTER TABLE, solo catálogo), cada una con lock_timeout 5 s.
-  // Las cinco se leen en cada request (M23/M24: la foto de acceso de CADA request): una tx larga sobre ellas hace caer el
-  // deploy con P3009.
+  // Sesiones y locks: M25 toma ACCESS EXCLUSIVE en Service y UserPreferences (ALTER TABLE, solo catálogo) con
+  // lock_timeout 5 s. Service se lee en cada carga de agenda y del turnero, UserPreferences en cada carga del layout:
+  // una tx larga sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
   await c.check("pre.activity.longTx", "base", "Transacciones de más de 30 s (pg_stat_activity)", async () => {
     const r = await rows<{ pid: number; u: string | null; app: string | null; state: string | null; age: unknown }>(
       tx,
@@ -903,12 +904,12 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", "Locks sobre Tenant, Practitioner, PractitionerService, Membership y UserProfile (las que alteran M22, M23 y M24)", async () => {
+  await c.check("pre.activity.locks", "base", "Locks sobre Service y UserPreferences (las que altera M25)", async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
          FROM pg_locks l JOIN pg_class c ON c.oid = l.relation LEFT JOIN pg_stat_activity a ON a.pid = l.pid
-        WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN ('Tenant','Practitioner','PractitionerService','Membership','UserProfile')
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN ('Service','UserPreferences')
           AND l.pid <> pg_backend_pid()
           AND (NOT l.granted OR l.mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')
                OR now() - a.xact_start > interval '30 seconds')
@@ -970,7 +971,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? warn(`${ms.applied.size} aplicadas; la base tiene migraciones que el repo no conoce: ${list(ms.unknownInDb)}`)
       : pass(`${ms.applied.size} aplicadas = ${ms.repo.length} del repo («Database schema is up to date!»)`);
   });
-  await c.check("post.migrate.checksums", "base", "Checksum de M12..M24 en _prisma_migrations = sha256 del repo", async () => {
+  await c.check("post.migrate.checksums", "base", "Checksum de M12..M25 en _prisma_migrations = sha256 del repo", async () => {
     const bad: string[] = [];
     for (const m of TRACKED_MIGRATIONS) {
       const r = ms.db.find((x) => x.migration_name === m.name && x.finished_at && !x.rolled_back_at);
@@ -1405,6 +1406,51 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
     // Recién migrado da 0 y 0: cada persona sube su foto y la publica por consultorio desde «Mi agenda».
     return pass(`de ${num(x?.users)} usuarios, ${num(x?.photos)} con foto; de ${num(x?.pracs)} profesionales, ${num(x?.pub)} la publican`);
   });
+
+  // M25 (CF4 · versión de Service y avisos por persona): RUNBOOK «M25 en prod».
+  await c.check("post.M25.objects", "M25", "M25: Service.updatedAt y UserPreferences.notificationPrefs", () => present(tx, { columns: M25_COLUMNS }));
+  await c.check("post.M25.columns", "M25", "M25: updatedAt timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP y sin NULLs; notificationPrefs jsonb NULL", async () => {
+    const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+      tx,
+      `SELECT table_name || '.' || column_name AS n, data_type AS t, is_nullable AS nullable, column_default AS d,
+              datetime_precision::int AS prec
+         FROM information_schema.columns WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+      [...M25_COLUMNS]
+    );
+    const bad: string[] = [];
+    for (const col of M25_COLUMNS) {
+      const x = r.find((y) => y.n === col);
+      const got = x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe";
+      if (got !== M25_COLUMN_SHAPE[col]) bad.push(`${col}: ${got} (≠ ${M25_COLUMN_SHAPE[col]})`);
+    }
+    // Milisegundos como el resto de los DateTime de Prisma: el lock optimista de LU compara versiones al ms.
+    const prec = r.find((y) => y.n === "Service.updatedAt")?.prec;
+    if (prec != null && prec !== 3) bad.push(`Service.updatedAt: precisión ${prec} (≠ 3)`);
+    if (bad.length > 0) return fail(list(bad));
+    // NOT NULL ya lo garantiza, pero es lo que pide el runbook y cubre un ALTER hecho a mano sin el DEFAULT.
+    const nulls = await scalar(tx, `SELECT count(*) AS n FROM "Service" WHERE "updatedAt" IS NULL`);
+    const total = await scalar(tx, `SELECT count(*) AS n FROM "Service"`);
+    return nulls === 0
+      ? pass(`tipos, nulabilidad y DEFAULT como el SQL de M25; ${total} servicios, 0 con updatedAt NULL`)
+      : fail(`${nulls} servicios con updatedAt NULL`);
+  });
+  await c.check("post.M25.checks", "M25", "M25: CHECK de notificationPrefs (NULL u objeto JSON) por nombre y con su definición exacta", () =>
+    allOf(
+      () => constraintsByName(tx, M25_CHECKS, "c"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'c' AND conrelid = to_regclass('public."UserPreferences"') AND conname = ANY($1::text[])`,
+          [...M25_CHECKS]
+        );
+        const bad = M25_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M25_CHECK_DEFS[n]);
+        return bad.length === 0
+          ? pass("definición = la del SQL de M25")
+          : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+      }
+    )
+  );
 }
 
 // ─── entrada ────────────────────────────────────────────────────────────────
@@ -1424,7 +1470,7 @@ export async function runProdPrecheck(o: PrecheckOptions): Promise<PrecheckResul
 /** Tabla de texto para pegar en el chat (sin colores: se copia tal cual). */
 export function formatPrecheckTable(r: PrecheckResult): string {
   const lines: string[] = [];
-  // Agrupado por bloque (Base y después M12 → M24 en orden de aplicación), estable dentro de cada uno: los chequeos
+  // Agrupado por bloque (Base y después M12 → M25 en orden de aplicación), estable dentro de cada uno: los chequeos
   // se ejecutan en el orden que conviene a la tx, pero se leen por migración.
   const rank = (g: string) => (g === "base" ? 0 : 1 + TRACKED_MIGRATIONS.findIndex((m) => m.key === g));
   const sorted = r.rows.map((row, i) => ({ row, i })).sort((a, b) => rank(a.row.group) - rank(b.row.group) || a.i - b.i);

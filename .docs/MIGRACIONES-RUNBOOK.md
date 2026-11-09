@@ -7,32 +7,30 @@
 
 ---
 
-## Estado y orden vigente (05-nov-2026) — **manda sobre todo lo de abajo**
+## Estado y orden vigente (09-nov-2026) — **manda sobre todo lo de abajo**
 
 > Prod se reseteó el 29/30-oct ([RESET-PROD.md](RESET-PROD.md)): `db:prod:deploy` aplicó desde cero las 47 del repo
 > (hasta **M19**) y desde ahí prod tiene **un cliente vivo**. M20 y M21 se aplicaron el 02-nov con el push de CF2
-> (`c288e5d`). Esta sección y las «Mxx en prod» son la referencia técnica de cada migración; [PUSH-DIA.md](PUSH-DIA.md)
-> fue la guía del push de T3..PV.
+> (`c288e5d`); M22, M23 y M24, el 05-nov con el push de CF3 + CF3b. Esta sección y las «Mxx en prod» son la referencia
+> técnica de cada migración; [PUSH-DIA.md](PUSH-DIA.md) fue la guía del push de T3..PV.
 
-- **Prod: 49 migraciones** (hasta M21 `20261102120000_cf2_profesional_caja`). **Local: 52.**
-- **Pendientes en prod: 3**, **M22** `20261104120000_cf3_precios_sede`, **M23** `20261105120000_cf3_co_titular` y
-  **M24** `20261105130000_cf3_practitioner_photo` (tanda CF3; M23 = co-titular y matrícula, M24 = foto de la persona,
-  las dos de CF3b). Las tres aditivas y compatibles con el código que hoy corre en prod: van **antes del push**, en **un
-  solo `db:prod:deploy`** (las aplica en orden de timestamp). Paso a paso en «M22 en prod» (los pasos son los de las
-  tres) y lo propio de cada una en «M23 en prod» y «M24 en prod».
+- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 53.**
+- **Pendiente en prod: 1**, **M25** `20261109120000_cf4_version_servicios_avisos` (tanda CF4: versión de `Service` para
+  el lock optimista y avisos al celular por persona). Aditiva y compatible con el código que hoy corre en prod: va
+  **antes del push**, sola. Paso a paso en «M25 en prod». Las «M22/M23/M24 en prod» quedan como inventario de objetos
+  (el `--post` los sigue verificando); sus pasos de «pendiente» ya se ejecutaron.
 - **Sin staging y, desde el reset, sin reset** (hay datos reales): **precheck de solo lectura → backup →
   `db:prod:deploy` → postcheck → push**. Lo corre Martin; el agente verifica la salida que él pega.
 - **Prechecks y postchecks automatizados:** `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre` y
   `… -- --post` (`scripts/prod-precheck.ts`, lógica en `scripts/lib/prod-precheck-core.ts`, una tx READ ONLY, tabla
-  PASS/WARN/FAIL sin secretos, exit 1 si hay FAIL). Desde CF3 el `--pre` **exige M12..M21 presentes** (aplicadas con su
-  checksum y con sus objetos: `pre.state.Mxx` + `pre.Mxx.present`; una pendiente o con otro checksum es FAIL), que las
-  pendientes sean solo M22, M23 y/o M24 (`pre.migrations.pending`) y corre `pre.M22.absent`, `pre.M23.absent` y
-  `pre.M24.absent` (cada uno se saltea si su migración ya está aplicada) y `pre.M22.reservedSlugs` (siempre); además los
-  locks y tx largas sobre Tenant/Practitioner/PractitionerService/Membership/UserProfile (las que alteran M22, M23 y
-  M24), la Data API, los buckets, `pg_dump` local vs. server y el rol. El `--post` re-verifica M12..M24 objeto por
-  objeto, los md5 de las 7 funciones y el checksum de cada migración contra el sha256 del repo. `--booking-relfilenode`
-  es opcional (ni M22, ni M23, ni M24 tocan Booking). Los prechecks propios de M20 (`crossService`) y de M21
-  (`bookingTx`, `bookingCount`) se borraron con sus migraciones ya aplicadas.
+  PASS/WARN/FAIL sin secretos, exit 1 si hay FAIL). Desde CF4 el `--pre` **exige M12..M24 presentes** (aplicadas con su
+  checksum y con sus objetos: `pre.state.Mxx` + `pre.Mxx.present`; una pendiente o con otro checksum es FAIL), que la
+  única pendiente sea M25 (`pre.migrations.pending`) y corre `pre.M25.absent` y `pre.M25.lastMigration` (se saltean si
+  M25 ya está aplicada) y `pre.M22.reservedSlugs` (siempre); además los locks y tx largas sobre `Service` y
+  `UserPreferences` (las que altera M25), la Data API, los buckets, `pg_dump` local vs. server y el rol. El `--post`
+  re-verifica M12..M25 objeto por objeto, los md5 de las 7 funciones y el checksum de cada migración contra el sha256
+  del repo. `--booking-relfilenode` es opcional (M25 no toca Booking). Los prechecks propios de M20 (`crossService`), de
+  M21 (`bookingTx`, `bookingCount`) y los `absent` de M22..M24 se borraron con sus migraciones ya aplicadas.
 - **`pg_dump` ≥ el server:** el del PATH de Martin es 14.18; antes del `--pre` y del backup,
   `export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` (el `--pre` marca FAIL `pre.pgdump.version` si no).
 - **Histórico:** el «go-live con reset» del 07-oct (nunca se hizo), las secciones de M3a/M4/M5 que dependían de él, el
@@ -80,9 +78,10 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261027120000_support_tickets` (**M19**) | TK-M (PV, ola Q0, sola) | **commiteada en `f9099b1` (PV Q0) y aplicada solo en el Docker local (27-oct), sin push**. sha256 de `migration.sql` = `7ac440677f5f80098b6245f1de70b556cc7ea9d4aeeb923b2c6eb9825803f7a2`. Aditiva, una tx, `lock_timeout` 5 s, con backfill de `source` en la misma tx (sin tocar `updatedAt`: no hay trigger). Objetos: enum `SupportTicketSource` (10 valores); `SupportThread.source` / `platformTakenAt` / `platformTakenById` (NULL sin DEFAULT) + CHECKs `SupportThread_source_check` (origen atado al kind; NULL tolerado) y `SupportThread_taken_check` (tomado ⇔ con superadmin); tabla `SupportTicketNote` (notas internas de Plataforma, **SERVICE_ONLY**: ENABLE + FORCE, 0 policies; FK RESTRICT al hilo, CHECK de body 1..2000, índice `(threadId, createdAt)`). «En curso» = OPEN + `platformTakenAt`, sin `ALTER TYPE`. Drift aceptado: CHECKs, ENABLE/FORCE. Verificada objeto por objeto (consulta al catálogo + `tests/integration/m19-support-tickets.test.ts`, 2 roles); `migrate status` al día (47); `guard:isolation` OK (SERVICE_ONLY 10). Orden: «M19 en prod» |
 | `20261030120000_cf_agenda_rules` (**M20**) | CF-M (CF, ola CF-0, sola) | **commiteada (`476bdf5`), ✅ en prod (02-nov, push de CF2)**. sha256 de `migration.sql` = `e5d84eec9eba6f11ed6181fc0e18e34b5d220a637808906d445381207ea5b032`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill. Objetos: `Tenant.agendaSlotStepMin` / `publicSlotStepMin` / `publicMinLeadMinutes` y `Practitioner.agendaSlotStepMin` / `publicSlotStepMin` (INTEGER NULL sin DEFAULT = hereda), `Practitioner.allowParallelServices` (BOOLEAN NOT NULL DEFAULT false, solo catálogo: `atthasmissing` t, sin reescritura) + 5 CHECK con `IS NULL OR …` (`{Tenant,Practitioner}_agendaSlotStepMin_check`, `{Tenant,Practitioner}_publicSlotStepMin_check` 15/30/45/60, `Tenant_publicMinLeadMinutes_check` 0..80 640). Drift aceptado: los CHECK. Verificada objeto por objeto (catálogo + `tests/integration/m20-cf-agenda-rules.test.ts`, 2 roles); `migrate status` al día (48); `guard:isolation` OK (sin tablas nuevas). Orden: «M20 en prod» |
 | `20261102120000_cf2_profesional_caja` (**M21**) | MIG (CF2, ola W0, sola) | **commiteada (`c288e5d`), ✅ en prod (02-nov)**. sha256 de `migration.sql` = `48aee329bf97404613044f0ce239e1186ca88f21eae16943448091c8130e588b` (SQL literal del Anexo D del plan §29). Aditiva, una tx, `lock_timeout` 5 s, sin backfill. Objetos: 7 columnas en `Practitioner` (`publicMinLeadMinutes` INTEGER, `contactWhatsapp` TEXT, `contactConsentAt` TIMESTAMP(3), `contactConsentVersion` TEXT: NULL sin DEFAULT; `showContactInLeadWindow`, `notifyBookingEmail`, `notifyBookingPush` BOOLEAN NOT NULL DEFAULT false) + 4 CHECK; tabla `PushSubscription` (SERVICE_ONLY: ENABLE + FORCE, 0 policies; FK a `UserProfile` CASCADE; `endpoint` único; 4 CHECK); tabla `PractitionerRevenueShare` (RLS de tenant, policy `PractitionerRevenueShare_tenant_isolation`; FKs compuestas `giver/receiver_tenant_fkey` a `Practitioner(id, tenantId)` RESTRICT; 4 CHECK; único parcial `PractitionerRevenueShare_giver_open_key`; trigger `PractitionerRevenueShare_guard` → `practitioner_revenue_share_guard()` md5 `dceb9da5179967d39f6b6b0132e96f7a`); 2 índices parciales en `Booking` (`Booking_tenantId_copagoPaidAt_idx`, `Booking_tenantId_insurerPaidAt_idx`). Drift aceptado: CHECKs, parciales, trigger y RLS. Verificada objeto por objeto (catálogo + `tests/integration/m21-cf2.test.ts` `[CF2-MIG1..9]`, 2 roles; bloque «CF2 M21» de `rls-isolation.test.ts`; `--post` del precheck en verde); `migrate status` al día (49); `guard:isolation` OK (`PushSubscription` en SERVICE_ONLY). Orden: «M21 en prod» |
-| `20261104120000_cf3_precios_sede` (**M22**) | MIG (CF3, ola W0, sola) | **commiteada por el agente a pedido de Martin (05-nov, CF3 + CF3b juntas), aplicada solo en el Docker local (04-nov), sin push**. sha256 de `migration.sql` = `82ac0f6fdc7d8998264720f1b0347b4a69c77a5dcb4c995032f2bd557fb2c238` (SQL literal del plan §30.3). Aditiva, una tx, `lock_timeout` 5 s, sin backfill, no toca Booking. Objetos: `PractitionerService.priceCents` INTEGER NULL (precio por profesional; NULL = hereda), `Practitioner.showPublicPrice` BOOLEAN NOT NULL DEFAULT true, `Practitioner.showContactForInsured` BOOLEAN NOT NULL DEFAULT false, `Tenant.siteEnabled` BOOLEAN NOT NULL DEFAULT false, `Tenant.siteEnabledAt` TIMESTAMP(3) NULL, `Tenant.siteTagline` TEXT NULL + 3 CHECK (`PractitionerService_priceCents_check` 0..100 000 000, `Practitioner_insuredContact_check` flag ⇒ número + consentimiento + versión, `Tenant_siteTagline_check` 1..120). Drift aceptado: los CHECK. Verificada objeto por objeto (catálogo + `tests/integration/m22-cf3.test.ts` `[CF3-MIG1..5]`, 2 roles; `--post` del precheck en verde); `migrate status` al día (50); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M22 en prod» |
-| `20261105120000_cf3_co_titular` (**M23**) | MIG2 (CF3b, sola) | **commiteada por el agente a pedido de Martin (05-nov, CF3 + CF3b juntas), aplicada solo en el Docker local (05-nov), sin push**. sha256 de `migration.sql` = `35ddd0dc4e658a72bdf1a4f617f93f367e492edde6ce6067e9e765eb2c41efa6`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, no toca Booking; va con M22 en el mismo deploy. Objetos: `Membership.grantCoOwner` BOOLEAN NOT NULL DEFAULT false + CHECK `Membership_coOwner_role_check` (solo PRACTITIONER); `UserProfile.licenseKind` / `licenseNumber` / `licenseJurisdiction` TEXT NULL y `licenseUpdatedAt` TIMESTAMP(3) NULL + 3 CHECK (`UserProfile_licenseNumber_check`, `UserProfile_licenseJurisdiction_check`, `UserProfile_license_check`) + función `user_profile_license_stamp()` (md5 `112d2ddbe23470c7762896c6987f721f`) y trigger `UserProfile_license_stamp`. Drift aceptado: CHECKs, función y trigger. Verificada objeto por objeto (catálogo + `tests/integration/m23-cf3.test.ts` `[CF3-MIG2-1..5]`, 2 roles; `--post` del precheck en verde); `migrate status` al día (51); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M23 en prod» |
-| `20261105130000_cf3_practitioner_photo` (**M24**) | MIG3 (CF3b, sola) | **commiteada por el agente a pedido de Martin (05-nov, CF3 + CF3b juntas), aplicada solo en el Docker local (05-nov), sin push**. sha256 de `migration.sql` = `cbb3d8383ff96e0d1afdf8c957aa3bded28fc8ba2cfb0d11f73b7fbb6ffd0e30`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin trigger, no toca Booking; va con M22 y M23 en el mismo deploy. Objetos: `UserProfile.photoStorageKey` TEXT NULL y `UserProfile.photoUpdatedAt` TIMESTAMP(3) NULL (foto de la PERSONA en el bucket privado `practice-assets`, canal service) + 2 CHECK (`UserProfile_photoStorageKey_check`: clave bajo `users/<id de la fila>/`, ≤ 200, segmentos `[A-Za-z0-9._-]` sin «.» inicial; `UserProfile_photo_check`: las dos o ninguna); `Practitioner.showPhotoPublic` BOOLEAN NOT NULL DEFAULT false (opt-in por consultorio: turnero y sede). Drift aceptado: los 2 CHECK. Verificada objeto por objeto (catálogo con psql + `tests/integration/m24-cf3.test.ts` `[CF3-MIG3-1..5]`, 2 roles; `--post` del precheck en verde, con la definición exacta de los CHECK); `migrate status` al día (52); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M24 en prod» |
+| `20261104120000_cf3_precios_sede` (**M22**) | MIG (CF3, ola W0, sola) | **commiteada por el agente a pedido de Martin (05-nov, CF3 + CF3b juntas), ✅ en prod (05-nov, push de CF3)**. sha256 de `migration.sql` = `82ac0f6fdc7d8998264720f1b0347b4a69c77a5dcb4c995032f2bd557fb2c238` (SQL literal del plan §30.3). Aditiva, una tx, `lock_timeout` 5 s, sin backfill, no toca Booking. Objetos: `PractitionerService.priceCents` INTEGER NULL (precio por profesional; NULL = hereda), `Practitioner.showPublicPrice` BOOLEAN NOT NULL DEFAULT true, `Practitioner.showContactForInsured` BOOLEAN NOT NULL DEFAULT false, `Tenant.siteEnabled` BOOLEAN NOT NULL DEFAULT false, `Tenant.siteEnabledAt` TIMESTAMP(3) NULL, `Tenant.siteTagline` TEXT NULL + 3 CHECK (`PractitionerService_priceCents_check` 0..100 000 000, `Practitioner_insuredContact_check` flag ⇒ número + consentimiento + versión, `Tenant_siteTagline_check` 1..120). Drift aceptado: los CHECK. Verificada objeto por objeto (catálogo + `tests/integration/m22-cf3.test.ts` `[CF3-MIG1..5]`, 2 roles; `--post` del precheck en verde); `migrate status` al día (50); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M22 en prod» |
+| `20261105120000_cf3_co_titular` (**M23**) | MIG2 (CF3b, sola) | **commiteada por el agente a pedido de Martin (05-nov, CF3 + CF3b juntas), ✅ en prod (05-nov, push de CF3)**. sha256 de `migration.sql` = `35ddd0dc4e658a72bdf1a4f617f93f367e492edde6ce6067e9e765eb2c41efa6`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, no toca Booking; va con M22 en el mismo deploy. Objetos: `Membership.grantCoOwner` BOOLEAN NOT NULL DEFAULT false + CHECK `Membership_coOwner_role_check` (solo PRACTITIONER); `UserProfile.licenseKind` / `licenseNumber` / `licenseJurisdiction` TEXT NULL y `licenseUpdatedAt` TIMESTAMP(3) NULL + 3 CHECK (`UserProfile_licenseNumber_check`, `UserProfile_licenseJurisdiction_check`, `UserProfile_license_check`) + función `user_profile_license_stamp()` (md5 `112d2ddbe23470c7762896c6987f721f`) y trigger `UserProfile_license_stamp`. Drift aceptado: CHECKs, función y trigger. Verificada objeto por objeto (catálogo + `tests/integration/m23-cf3.test.ts` `[CF3-MIG2-1..5]`, 2 roles; `--post` del precheck en verde); `migrate status` al día (51); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M23 en prod» |
+| `20261105130000_cf3_practitioner_photo` (**M24**) | MIG3 (CF3b, sola) | **commiteada por el agente a pedido de Martin (05-nov, CF3 + CF3b juntas), ✅ en prod (05-nov, push de CF3)**. sha256 de `migration.sql` = `cbb3d8383ff96e0d1afdf8c957aa3bded28fc8ba2cfb0d11f73b7fbb6ffd0e30`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin trigger, no toca Booking; va con M22 y M23 en el mismo deploy. Objetos: `UserProfile.photoStorageKey` TEXT NULL y `UserProfile.photoUpdatedAt` TIMESTAMP(3) NULL (foto de la PERSONA en el bucket privado `practice-assets`, canal service) + 2 CHECK (`UserProfile_photoStorageKey_check`: clave bajo `users/<id de la fila>/`, ≤ 200, segmentos `[A-Za-z0-9._-]` sin «.» inicial; `UserProfile_photo_check`: las dos o ninguna); `Practitioner.showPhotoPublic` BOOLEAN NOT NULL DEFAULT false (opt-in por consultorio: turnero y sede). Drift aceptado: los 2 CHECK. Verificada objeto por objeto (catálogo con psql + `tests/integration/m24-cf3.test.ts` `[CF3-MIG3-1..5]`, 2 roles; `--post` del precheck en verde, con la definición exacta de los CHECK); `migrate status` al día (52); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M24 en prod» |
+| `20261109120000_cf4_version_servicios_avisos` (**M25**) | MIG (CF4, ola W0, sola) | **escrita y aplicada solo en el Docker local (09-nov), sin commit ni push** (commitea el orquestador). sha256 de `migration.sql` = `b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2` (SQL literal del plan §31.7 / `cf4-design` B.1). Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin trigger, no toca Booking. Objetos: `Service.updatedAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (versión del lock optimista de servicios; solo catálogo, `atthasmissing = t`, sin reescribir la tabla) y `UserPreferences.notificationPrefs` JSONB NULL + CHECK `UserPreferences_notificationPrefs_object_check` (NULL u objeto). Drift aceptado: el CHECK. Verificada objeto por objeto (catálogo con psql + `tests/integration/cf4-mig.test.ts` `[CF4-MIG1..3]`, 2 roles; `--post` del precheck en verde, `[CF4-MIG4]`); `migrate status` al día (53); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M25 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -1225,6 +1224,68 @@ M23 ya quedan aplicadas, el reintento aplica solo M24). `pre.activity.locks` ya 
    M24 = migración nueva con DROP de los 2 CHECK y las 3 columnas (backup del paso 2; se pierden las fotos cargadas y los
    opt-in desde el push; los objetos de `users/` en el bucket quedan huérfanos y se borran a mano).
 
+**M25 en prod (MIG, CF4 · versión de servicios y avisos por persona, 09-nov).** ⚠️ **Migración nueva**
+(`20261109120000_cf4_version_servicios_avisos`, sola). sha256 de `migration.sql` =
+`b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill,
+sin trigger, **no toca Booking**. **Va antes del push. Si se aplica antes del código: no pasa nada.** El código de prod no
+lee ni escribe ninguna columna nueva; sus INSERT de `Service` toman el DEFAULT (probado en `[CF4-MIG1]` como
+`kinesoft_app`) y nadie toca `notificationPrefs`. Objetos:
+- `Service.updatedAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP: versión para el lock optimista de
+  `updateService` / `deleteService` y de los precios por profesional (hallazgos M2/M3 de CF4: dos personas editando el
+  mismo servicio se pisaban). `now()` es STABLE, así que PG ≥ 11 lo guarda como «missing value» del catálogo: **no
+  reescribe la tabla**; las filas existentes quedan con la hora del ALTER. En Prisma: `@default(now()) @updatedAt`.
+- `UserPreferences.notificationPrefs` JSONB NULL: qué avisos al celular quiere cada persona (NULL = todos prendidos).
+  CHECK `UserPreferences_notificationPrefs_object_check` (NULL u objeto JSON; mismo molde que `dashboardPrefs`). Desde
+  Prisma se limpia con `Prisma.DbNull`: el `null` JSON lo rechaza el CHECK a propósito.
+Drift aceptado: el CHECK (si `migrate dev` lo propone borrar, no se acepta).
+**Locks:** ACCESS EXCLUSIVE breve sobre `Service` (cada carga de agenda y del turnero) y `UserPreferences` (cada carga del
+layout). Una tx de más de 5 s encima (aunque sea un SELECT largo) hace caer el deploy por `lock_timeout` (P3009 →
+`migrate resolve --rolled-back 20261109120000_cf4_version_servicios_avisos` y reintentar, §2.4). `pre.activity.locks`
+mira las dos tablas.
+**Orden, sin saltear:** `db:prod:precheck -- --pre` → `db:prod:backup` → `db:prod:deploy` → `db:prod:precheck --
+--post` → push. Con `KINESOFT_CONFIRM_PROD=<ref>` delante de los dos precheck y el `pg_dump` ≥ 17 en el PATH
+(`export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"`).
+1. **Precheck** (`--pre`, solo lectura). Esperado: `pre.migrations.pending` PASS «1 pendientes: M25»;
+   `pre.state.M12`..`pre.state.M24` y `pre.M12.present`..`pre.M24.present` PASS; `pre.state.M25` PASS «pendiente»;
+   `pre.M25.absent` PASS; `pre.M25.lastMigration` PASS «última = 20261105130000_cf3_practitioner_photo»;
+   `pre.activity.locks` PASS (si da FAIL, esperá a que termine esa tx y repetí); `pre.pgdump.version` PASS. Sin precheck
+   de datos: el CHECK es sobre una columna nueva y el DEFAULT no toca filas. A mano (las mismas preguntas):
+   ```sql
+   SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'
+     AND ((table_name = 'Service' AND column_name = 'updatedAt')
+       OR (table_name = 'UserPreferences' AND column_name = 'notificationPrefs'));                 -- 0 filas
+   SELECT conname FROM pg_constraint WHERE conname = 'UserPreferences_notificationPrefs_object_check'; -- 0 filas
+   SELECT count(*) FROM "Service"; SELECT count(*) FROM "UserPreferences"; SHOW server_version;      -- PG 17
+   SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+    ORDER BY finished_at DESC LIMIT 1;                         -- 20261105130000_cf3_practitioner_photo
+   SELECT a.pid, l.mode, now() - a.query_start AS edad FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+    WHERE l.relation = to_regclass('public."Service"');        -- 0 filas (o solo AccessShareLock de segundos)
+   ```
+2. **Backup:** `npm run db:prod:backup`.
+3. **Deploy de la migración:** `npm run db:prod:deploy` (aplica solo M25) → `npm run db:prod:status` → «Database schema
+   is up to date!».
+4. **Postcheck** (`--post`): PASS en `post.migrate.status`, `post.migrate.checksums` (M12..M25), `post.M25.objects`,
+   `post.M25.columns` («… N servicios, 0 con updatedAt NULL») y `post.M25.checks` (por nombre **y** con la definición
+   exacta). ⚠️ Como en M24: `post.M25.checks` compara el texto de `pg_get_constraintdef` contra el del Postgres 16 del
+   Docker; un FAIL **solo** por «definición distinta» con el CHECK presente y `convalidated = t` es probablemente falso:
+   pegá la salida de abajo y se compara a ojo. A mano:
+   ```sql
+   SELECT table_name, column_name, data_type, datetime_precision, is_nullable, column_default
+     FROM information_schema.columns WHERE table_schema = 'public'
+      AND ((table_name = 'Service' AND column_name = 'updatedAt')
+        OR (table_name = 'UserPreferences' AND column_name = 'notificationPrefs'));
+   -- 2 filas: updatedAt timestamp without time zone 3 NO CURRENT_TIMESTAMP; notificationPrefs jsonb YES (sin default)
+   SELECT count(*) FROM "Service" WHERE "updatedAt" IS NULL;                                         -- 0
+   SELECT conname, convalidated, pg_get_constraintdef(oid) FROM pg_constraint
+    WHERE conname = 'UserPreferences_notificationPrefs_object_check';
+   -- 1 fila, t, CHECK ((("notificationPrefs" IS NULL) OR (jsonb_typeof("notificationPrefs") = 'object'::text)))
+   SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261109120000_cf4_version_servicios_avisos'; -- el sha256 de arriba
+   ```
+5. **Push** (Martin). Nada en Supabase ni en Vercel por M25.
+6. Rollback: revertir el código sin tocar M25 (el código viejo no lee ninguna de las dos columnas; los INSERT toman el
+   DEFAULT). Sacar M25 = migración nueva con DROP del CHECK y de las 2 columnas (se pierden las preferencias de avisos
+   cargadas desde el push; la versión de los servicios no tiene valor fuera del lock optimista).
+
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.
 1. **Antes del deploy (solo lectura):**
@@ -1433,13 +1494,14 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 32 | `20261027120000_support_tickets` | M19: tickets de soporte en /plataforma: origen del ticket (`SupportThread.source`, enum `SupportTicketSource`, backfill TENANT → TENANT_SUPPORT / LEAD → LANDING), «Tomar» (`platformTakenAt/ById`), notas internas `SupportTicketNote` (SERVICE_ONLY) | TK-M (PV) — **ver «M19 en prod»** · ✅ en prod (reset 29/30-oct) |
 | 33 | `20261030120000_cf_agenda_rules` | M20: reglas de agenda del feedback del cliente: `Practitioner.allowParallelServices` (default false, sin backfill: otro servicio pisado bloquea), paso del selector del staff y del turnero por consultorio y por profesional (`agendaSlotStepMin` / `publicSlotStepMin`), anticipación del turnero por consultorio (`Tenant.publicMinLeadMinutes`); 5 CHECK | CF-M (CF) — **ver «M20 en prod»** · ✅ en prod (02-nov) |
 | 34 | `20261102120000_cf2_profesional_caja` | M21: CF2 profesional y caja: anticipación y contacto del profesional en el turnero (`Practitioner.publicMinLeadMinutes`, `contactWhatsapp` + consentimiento + `showContactInLeadWindow`), avisos de turno online (`notifyBookingEmail/Push`), dispositivos de push web (`PushSubscription`, SERVICE_ONLY), reparto de % entre profesionales (`PractitionerRevenueShare` con trigger de solo cierre), 2 índices parciales de caja en `Booking` | MIG (CF2) — **ver «M21 en prod»** · ✅ en prod (02-nov) |
-| 35 | `20261104120000_cf3_precios_sede` | M22: CF3 precio por profesional y sede digital: `PractitionerService.priceCents` (NULL = hereda), `Practitioner.showPublicPrice` (default true) y `showContactForInsured` (WhatsApp para pacientes con obra social, exige el consentimiento de M21), sede en `/<slug>` (`Tenant.siteEnabled` apagada, `siteEnabledAt`, `siteTagline` ≤ 120); 3 CHECK | MIG (CF3) — **ver «M22 en prod»** · ⏳ pendiente en prod |
-| 36 | `20261105120000_cf3_co_titular` | M23: CF3b co-titular (`Membership.grantCoOwner`, solo PRACTITIONER) y matrícula de la persona como dato de seguridad (`UserProfile.licenseKind/Number/Jurisdiction`, `licenseUpdatedAt` puesta por trigger); 4 CHECK, 1 función, 1 trigger | MIG2 (CF3b) — **ver «M23 en prod»** · ⏳ pendiente en prod (mismo deploy que M22) |
-| 37 | `20261105130000_cf3_practitioner_photo` | M24: CF3b foto de la persona (`UserProfile.photoStorageKey` + `photoUpdatedAt`, bucket `practice-assets` bajo `users/<id>/`) y publicarla en el turnero y la sede por consultorio (`Practitioner.showPhotoPublic`, default false); 2 CHECK | MIG3 (CF3b) — **ver «M24 en prod»** · ⏳ pendiente en prod (mismo deploy que M22 y M23) |
+| 35 | `20261104120000_cf3_precios_sede` | M22: CF3 precio por profesional y sede digital: `PractitionerService.priceCents` (NULL = hereda), `Practitioner.showPublicPrice` (default true) y `showContactForInsured` (WhatsApp para pacientes con obra social, exige el consentimiento de M21), sede en `/<slug>` (`Tenant.siteEnabled` apagada, `siteEnabledAt`, `siteTagline` ≤ 120); 3 CHECK | MIG (CF3) — **ver «M22 en prod»** · ✅ en prod (05-nov) |
+| 36 | `20261105120000_cf3_co_titular` | M23: CF3b co-titular (`Membership.grantCoOwner`, solo PRACTITIONER) y matrícula de la persona como dato de seguridad (`UserProfile.licenseKind/Number/Jurisdiction`, `licenseUpdatedAt` puesta por trigger); 4 CHECK, 1 función, 1 trigger | MIG2 (CF3b) — **ver «M23 en prod»** · ✅ en prod (05-nov) |
+| 37 | `20261105130000_cf3_practitioner_photo` | M24: CF3b foto de la persona (`UserProfile.photoStorageKey` + `photoUpdatedAt`, bucket `practice-assets` bajo `users/<id>/`) y publicarla en el turnero y la sede por consultorio (`Practitioner.showPhotoPublic`, default false); 2 CHECK | MIG3 (CF3b) — **ver «M24 en prod»** · ✅ en prod (05-nov) |
+| 38 | `20261109120000_cf4_version_servicios_avisos` | M25: CF4 versión de `Service` para el lock optimista de servicios (`updatedAt` NOT NULL DEFAULT CURRENT_TIMESTAMP, sin reescribir la tabla) y avisos al celular por persona (`UserPreferences.notificationPrefs` JSONB, NULL = todos prendidos); 1 CHECK | MIG (CF4) — **ver «M25 en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
-47 en total) y **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49); **#35 (M22), #36 (M23) y #37 (M24) son
-las pendientes** (un solo deploy). Local: 52 (`migrate status` al día).
+47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49) y **#35 (M22), #36 (M23) y #37 (M24)**
+desde el push de CF3 del 05-nov (52); **#38 (M25) es la pendiente**. Local: 53 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**
