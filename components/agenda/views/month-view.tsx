@@ -35,7 +35,8 @@ import {
   type MonthViewPractitioner,
 } from "@/lib/agenda-month-view-state";
 import type { DayKey } from "@/lib/availability/types";
-import type { AgendaMonthSummary } from "@/lib/agenda-month-types";
+import type { AgendaMonthMode, AgendaMonthSummary } from "@/lib/agenda-month-types";
+import type { AgendaViewDensity } from "@/lib/preferences-constants";
 import styles from "./month-view.module.css";
 
 export type MonthViewProps = {
@@ -56,8 +57,18 @@ export type MonthViewProps = {
   /** `agendaPrefs.agendaShowSaturday` / `agendaShowSunday`. */
   showSaturday: boolean;
   showSunday: boolean;
-  /** Clic en un día → abrirlo en Día. */
-  onPickDay: (dayKey: DayKey) => void;
+  /**
+   * Clic en un día → abrirlo en Día. CF5-MES (D-CF5-MES8): `opts.open` = id del turno tocado en la lista del día
+   * (mobile / panel), para abrir el Día con su drawer (`?open=`). Las vistas de hoy no lo pasan.
+   */
+  onPickDay: (dayKey: DayKey, opts?: { open?: string }) => void;
+  /**
+   * CF5-MES (W0, contrato): densidad de la agenda (`agendaPrefs.density`; compacta = 2 turnos por celda,
+   * D-CF5-MES2). Todavía sin uso: la conecta MES-UI en W2.
+   */
+  density?: AgendaViewDensity;
+  /** CF5-MES (W0, contrato): modo guardado (`agendaPrefs.monthMode`; ausente = «turnos»). Sin uso hasta W2. */
+  initialMode?: AgendaMonthMode;
   /** Turnos por profesional en los días del mes (para los chips). Se llama cada vez que cambia el resumen. */
   onCounts?: (counts: Record<string, number>) => void;
 };

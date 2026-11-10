@@ -279,7 +279,16 @@ export type AgendaViewPrefs = {
    * iguales que antes de CF2. Preferencia de pantalla, no FK: la agenda la cruza con los profesionales visibles.
    */
   selectedPractitionerIds?: string[];
+  /**
+   * CF5-MES (D-CF5-MES7): modo del Mes, «Turnos» o «Carga». Ausente = nunca eligió = «turnos». No va en
+   * `DEFAULT_AGENDA_VIEW_PREFS` (como `zoomSet`): las prefs de quien nunca tocó el toggle quedan iguales que antes.
+   */
+  monthMode?: AgendaMonthModePref;
 };
+
+/** CF5-MES: mismo dominio que `AGENDA_MONTH_MODES` (`lib/agenda-month-types.ts`); se repite para no acoplar las prefs al Mes. */
+export type AgendaMonthModePref = "turnos" | "carga";
+export const AGENDA_MONTH_MODE_PREFS: ReadonlyArray<AgendaMonthModePref> = ["turnos", "carga"];
 
 export const DEFAULT_AGENDA_VIEW_PREFS: AgendaViewPrefs = {
   mode: "day",

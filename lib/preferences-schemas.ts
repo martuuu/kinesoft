@@ -29,6 +29,8 @@ const modeSchema = z.enum(["day", "practitioner", "room"]);
 const alertModeSchema = z.enum(["visual", "sound", "off"]);
 const salaGroupBySchema = z.enum(["practitioner", "room"]);
 const receptionLayoutSchema = z.enum(["board", "list", "flow"]);
+// CF5-MES: literal igual a `AGENDA_MONTH_MODE_PREFS` (lo verifica [CF5-MES3]).
+const monthModeSchema = z.enum(["turnos", "carga"]);
 const zoomSchema = z.union([z.literal(15), z.literal(30), z.literal(60)]);
 const idSchema = z.string().trim().min(1).max(AGENDA_PREF_ID_MAX);
 
@@ -83,9 +85,12 @@ export function sanitizeAgendaViewPrefs(
   // Un array no vacío que queda vacío al limpiarlo es un blob roto, no una elección: se omite (= nunca eligió), así
   // la basura no le cambia a nadie la agenda que ve por rol.
   const rawSel = "selectedPractitionerIds" in o ? o.selectedPractitionerIds : defaults.selectedPractitionerIds;
-  if (!Array.isArray(rawSel)) return withZoom;
+  // [CF5-MES3] `monthMode`: solo un valor válido; basura = se omite (= nunca eligió = «turnos»), como `zoomSet`.
+  const mm = monthModeSchema.safeParse("monthMode" in o ? o.monthMode : defaults.monthMode);
+  const withMode: AgendaViewPrefs = mm.success ? { ...withZoom, monthMode: mm.data } : withZoom;
+  if (!Array.isArray(rawSel)) return withMode;
   const sel = cleanIds(rawSel);
-  return rawSel.length > 0 && sel.length === 0 ? withZoom : { ...withZoom, selectedPractitionerIds: sel };
+  return rawSel.length > 0 && sel.length === 0 ? withMode : { ...withMode, selectedPractitionerIds: sel };
 }
 
 /** Escritura: patch parcial, estricto (campos desconocidos o fuera de dominio → error). */
@@ -111,6 +116,8 @@ export const AgendaViewPrefsPatchSchema = z
       .array(idSchema)
       .max(AGENDA_MAX_FAVORITES)
       .transform((ids) => Array.from(new Set(ids))),
+    // [CF5-MES3] Lo manda el toggle «Turnos | Carga» del Mes.
+    monthMode: monthModeSchema,
   })
   .partial()
   .strict();
