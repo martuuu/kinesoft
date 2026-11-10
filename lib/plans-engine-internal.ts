@@ -1036,8 +1036,10 @@ export async function commitPlanRowsInTx(
       data,
       select: { id: true, idempotencyKey: true, practitionerId: true, scheduledFor: true, roomId: true },
     });
+    // CF4 (A.4): turno nuevo → «Turno nuevo para vos» / «Te agendaron N turnos» (uno por commit). Las adopciones de
+    // abajo NO se etiquetan: el turno ya existía en la agenda del profesional, solo pasa a colgar del plan.
     for (const b of rows)
-      refs.push({ bookingId: b.id, practitionerId: b.practitionerId, scheduledFor: b.scheduledFor, roomId: b.roomId, prev: null, kind: "booking" });
+      refs.push({ bookingId: b.id, practitionerId: b.practitionerId, scheduledFor: b.scheduledFor, roomId: b.roomId, prev: null, kind: "booking", notify: "created" });
   }
 
   // ── Adopciones (CAS) ──

@@ -387,7 +387,7 @@ describe.skipIf(!RUN)("EV-G · catálogo y ejercicios por módulos", () => {
 
   // ── Controles en Kine (anti falso verde) ─────────────────────────────
 
-  it("KINE: crea y lista condiciones propias; ⌘K trae ejercicios, condiciones y el atajo", async () => {
+  it("KINE: crea y lista condiciones propias; ⌘K trae ejercicios y condiciones (sin atajo a Diagnóstico)", async () => {
     asUser(KFree.userId);
     const c = await createCustomCondition({ name: `Custom ${term}` });
     expect(c.ok).toBe(true);
@@ -399,7 +399,9 @@ describe.skipIf(!RUN)("EV-G · catálogo y ejercicios por módulos", () => {
     expect(hits.some((h) => h.id === `exercise:${gBasic.id}`)).toBe(false);
     expect(hits.some((h) => h.category === "condition")).toBe(true);
 
-    expect((await globalSearch("")).map((h) => h.id)).toContain("nav:diagnostico");
-    expect((await globalSearch("Diagn")).some((h) => h.id === "nav:diagnostico")).toBe(true);
+    // CF4-NAV (§31.4): «Diagnóstico» salió del nav y del ⌘K para todos; las condiciones siguen en los resultados.
+    expect((await globalSearch("")).map((h) => h.id)).not.toContain("nav:diagnostico");
+    expect((await globalSearch("Diagn")).some((h) => h.id === "nav:diagnostico")).toBe(false);
+    expect((await globalSearch("")).map((h) => h.id)).toContain("nav:biblioteca");
   });
 });

@@ -75,6 +75,7 @@ import { SpecialtiesEditor } from "./specialties-editor";
 import { PractitionerAgendaRulesEditor, type PractitionerAgendaRulesView } from "./agenda-rules-editor";
 import { PractitionerLeadContactHide, PractitionerLeadEditor, type PractitionerPublicLeadView } from "./lead-editor";
 import { RevenueShareEditor } from "./revenue-share-editor";
+import { InlineSave } from "./inline-save";
 import type { TeamMemberRow } from "@/lib/invitations-types";
 
 type SubTab = "horarios" | "excepciones" | "servicios" | "coberturas" | "especialidades" | "reparto";
@@ -493,7 +494,9 @@ export function BookingCapEditor({
   const [mode, setMode] = useState<BookingCapMode>(cap.mode);
   const [count, setCount] = useState(cap.count == null ? "" : String(cap.count));
   const [interval, setIntervalMin] = useState(String(cap.intervalMin ?? cap.tenant?.intervalMin ?? 15));
-  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  // CF4 BTN (§31.2): «Tope guardado.» pasó a ser el «Guardado ✓» de InlineSave; el error sigue abajo (role=alert).
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
   // Lo guardado (se mueve al guardar; la action revalida y el loader trae lo mismo).
   const [saved, setSaved] = useState(cap);
 
@@ -509,17 +512,18 @@ export function BookingCapEditor({
   const group = `cap-${practitionerId}`;
 
   const save = () => {
-    setMsg(null);
+    setErrMsg(null);
+    setJustSaved(false);
     const input = { mode, count: count.trim() === "" ? null : Number(count), intervalMin: Number(interval) };
     const parsed = parsePractitionerBookingCap(input);
     if (!parsed.ok) {
-      setMsg({ tone: "err", text: parsed.error });
+      setErrMsg(parsed.error);
       return;
     }
     start(async () => {
       const r = await setPractitionerBookingCap(practitionerId, input);
       if (!r.ok) {
-        setMsg({ tone: "err", text: r.error });
+        setErrMsg(r.error);
         return;
       }
       setSaved({
@@ -528,7 +532,7 @@ export function BookingCapEditor({
         count: parsed.data.bookingCapCount,
         intervalMin: parsed.data.bookingCapIntervalMin,
       });
-      setMsg({ tone: "ok", text: "Tope guardado." });
+      setJustSaved(true);
     });
   };
 
@@ -558,7 +562,11 @@ export function BookingCapEditor({
               name={group}
               value={m}
               checked={mode === m}
-              onChange={() => setMode(m)}
+              onChange={() => {
+                setMode(m);
+                setJustSaved(false);
+                setErrMsg(null);
+              }}
               disabled={pending}
             />
             <span>{m === "INHERIT" ? inherited : m === "CUSTOM" ? `${CAP_MODE_LABEL.CUSTOM}:` : CAP_MODE_LABEL[m]}</span>
@@ -574,6 +582,8 @@ export function BookingCapEditor({
                   onChange={(e) => {
                     setCount(e.target.value);
                     setMode("CUSTOM");
+                    setJustSaved(false);
+                    setErrMsg(null);
                   }}
                   disabled={pending}
                   aria-label={`Máximo de turnos de ${practitionerName}`}
@@ -592,6 +602,8 @@ export function BookingCapEditor({
                   onChange={(e) => {
                     setIntervalMin(e.target.value);
                     setMode("CUSTOM");
+                    setJustSaved(false);
+                    setErrMsg(null);
                   }}
                   disabled={pending}
                   aria-label={`Intervalo del tope de ${practitionerName}`}
@@ -615,19 +627,7 @@ export function BookingCapEditor({
           </label>
         ))}
       </div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 12, flexWrap: "wrap" }}>
-        {msg && (
-          <span
-            role={msg.tone === "err" ? "alert" : "status"}
-            style={{ fontSize: 12.5, fontWeight: 600, color: msg.tone === "ok" ? "var(--navy-900)" : "var(--danger-fg)" }}
-          >
-            {msg.text}
-          </span>
-        )}
-        <Button type="button" variant="primary" onClick={save} disabled={pending || !dirty}>
-          {pending ? "Guardando…" : "Guardar tope"}
-        </Button>
-      </div>
+      <InlineSave dirty={dirty} busy={pending} justSaved={justSaved} label="Guardar tope" onSave={save} error={errMsg} />
     </fieldset>
   );
 }

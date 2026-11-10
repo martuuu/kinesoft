@@ -35,6 +35,7 @@ vi.mock("react", async (importOriginal) => {
 
 import { PractitionerLeadEditor } from "@/components/configuracion/panels/practitioners/lead-editor";
 import { PractitionerAgendaRulesEditor } from "@/components/configuracion/panels/practitioners/agenda-rules-editor";
+import { BookingCapEditor } from "@/components/configuracion/panels/practitioners/practitioner-panel";
 import {
   INLINE_SAVE_COPY,
   InlineSave,
@@ -86,6 +87,19 @@ describe("[CF4-BTN1] sin cambios → «Sin cambios», deshabilitado, sin aria-bu
     expect(b).not.toContain("aria-busy");
     expect(b).not.toContain("Guardar reglas");
     expect(status(h)).toBe("");
+  });
+
+  // Handoff BTN-1 (aplicado por PNU): el tope de turnos de Profesionales › Horarios con el mismo pie.
+  it("tope de turnos (Profesionales › Horarios): recién montado", () => {
+    const h = wrap(
+      <BookingCapEditor practitionerId="p1" practitionerName="Ana" cap={{ mode: "INHERIT", count: null, intervalMin: null, tenant: null }} />
+    );
+    const b = saveButton(h);
+    expect(b).toContain(`>${INLINE_SAVE_COPY.noChanges}</button>`);
+    expect(b).toMatch(/<button[^>]*disabled=""/);
+    expect(b).not.toContain("aria-busy");
+    expect(b).not.toContain("Guardar tope");
+    expect(h).not.toContain("Tope guardado.");
   });
 
   it("con cambios el botón vuelve a decir la acción y se habilita", () => {

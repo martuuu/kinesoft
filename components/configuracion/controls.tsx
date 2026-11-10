@@ -20,6 +20,7 @@ export type Tab =
   | "plan"
   | "facturacion"
   | "mi-agenda"
+  | "avisos"
   | "mis-fichas"
   | "mercado-pago"
   | "soporte"
@@ -49,8 +50,12 @@ export const CONFIG_TABS: readonly Tab[] = [
   "plan",
   // PL-3a (PL-D21): `?tab=facturacion` es el link de los mails de cobro (cargo nuevo, vencido, comprobante revisado).
   "facturacion",
-  // CF2 (T.C): `?tab=mi-agenda` = «Configuración › Mi agenda», adonde manda el pie del mail «Nuevo turno online».
+  // CF2 (T.C): `?tab=mi-agenda` = «Configuración › Mi agenda» (CF4: el pie del mail «Nuevo turno online» ahora manda a
+  // «Avisos»). CF4 NAV: `?tab=mi-agenda#servicios` = la sección «Servicios y precios» (aviso «sin servicios» de la agenda).
   "mi-agenda",
+  // CF4 PNU (D-CF4-5): `?tab=avisos` = «Configuración › Avisos», adonde mandan el pie del mail «Nuevo turno online», la
+  // notificación de prueba y la línea de «Mi agenda».
+  "avisos",
   // FC-3i: `?tab=mis-fichas` (firma, matrícula y carpeta de respaldo de cada profesional).
   "mis-fichas",
   // TP-3a: `?tab=mercado-pago` = vuelta del callback (cuenta propia) y link de la campana «Reconectá tu Mercado Pago».
@@ -83,6 +88,9 @@ export function parseConfigTab(raw: string | string[] | null | undefined): Tab {
  *    Secretaria, a Facturación y al soporte): switch propio del turnero, anticipación, contacto y avisos. Sin módulo:
  *    un consultorio General o con el turnero apagado también la ve (los avisos y la anticipación quedan listos).
  *    Opcional; ausente = no se ve. CF3 (D-CF3-13): es la pestaña inicial de quien no tiene «Configuración».
+ *  - `avisos` (CF4 PNU, D-CF4-5/6): «Avisos» = quien tiene al menos un aviso que le puede llegar: quien atiende y el
+ *    Titular / co-titular («Paciente nuevo»). Lo decide el loader (`avisos` null = sin pestaña: la Secretaria,
+ *    Facturación, un ADMIN que no atiende, el soporte). Personal: no depende de «Configuración». Opcional; ausente = no.
  *  - `sensitive` también abre «Sitio web» (CF3, D-CF3-10).
  *  - `canExport`: Exportar datos (BO5-C: solo el titular, o el de un consultorio suspendido).
  *  - `directory` (DIR-3c, C-DIR9): Directorio = `tenant.sensitive` con `DIRECTORY_MODE` ≠ off (lo decide el loader: la
@@ -111,6 +119,7 @@ export type ConfigTabAccess = {
   sensitive?: boolean;
   fichas?: boolean;
   miAgenda?: boolean;
+  avisos?: boolean;
   onlinePayments?: boolean;
   myMp?: boolean;
   whatsapp?: boolean;
@@ -168,6 +177,8 @@ const TAB_DEFS: readonly TabDef[] = [
   // (D-CF3-13): además servicios y precios, semana y excepciones propias; es la inicial de quien no tiene
   // «Configuración» (`initialConfigTab`). El Titular que atiende la ve además de las del consultorio.
   { key: "mi-agenda", label: "Mi agenda", visible: (a) => !!a.miAgenda },
+  // CF4 PNU (D-CF4-5): todos los avisos de la persona, después de «Mi agenda» (de donde salió la sección «Avisos»).
+  { key: "avisos", label: "Avisos", visible: (a) => !!a.avisos },
   // FC-3i: lo personal de las fichas, antes de Soporte (para un Profesional sin delegaciones es la pestaña inicial).
   { key: "mis-fichas", label: "Mis fichas", module: "evoluciones", visible: (a) => !!a.fichas },
   // TP-3a (TP-UI-D2): la cuenta propia de Mercado Pago, personal como «Mis fichas».

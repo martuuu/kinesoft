@@ -154,7 +154,8 @@ async function movePlanSeriesImpl(raw: MovePlanSeriesInput): Promise<MovePlanSer
     throw e;
   }
 
-  if (out.refs.length) await afterBookingsCommitted(tenantId, out.refs);
+  // CF4: `by` = quien movió / re-planificó (sin `by` no sale push).
+  if (out.refs.length) await afterBookingsCommitted(tenantId, out.refs, { by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null } });
   revalidatePath(`/pacientes/${out.patientId}`);
   return { ok: true, data: { movedBookings: out.movedBookings, movedSessions: out.movedSessions } };
 }
@@ -229,7 +230,8 @@ async function replanPlanImpl(raw: ReplanPlanInput): Promise<ReplanPlanResult> {
     throw e;
   }
 
-  if (out.refs.length) await afterBookingsCommitted(tenantId, out.refs);
+  // CF4: `by` = quien movió / re-planificó (sin `by` no sale push).
+  if (out.refs.length) await afterBookingsCommitted(tenantId, out.refs, { by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null } });
   revalidatePath(`/pacientes/${out.patientId}`);
   return {
     ok: true,

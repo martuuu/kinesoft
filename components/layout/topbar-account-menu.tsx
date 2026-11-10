@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { IconBell, IconCheck, IconHome, IconLogout, IconSettings, IconUsers } from "@/components/ui/icons";
-import { SUPPORT_HELP_HREF } from "./shell-links";
+import { IconBell, IconCal, IconCheck, IconHome, IconLogout, IconSettings, IconUsers } from "@/components/ui/icons";
+import { MY_AGENDA_HREF, SUPPORT_HELP_HREF } from "./shell-links";
 import { preloadAppearance } from "./appearance-loader";
 import { CHOOSE_TENANT_HREF, useTenantChoice } from "./tenant-switcher";
 import { useTenantBrand } from "./tenant-brand-context";
@@ -68,6 +68,7 @@ export function showsPublicProfileEntry(attendsHere: boolean, options: readonly 
  *   - «Cambiar de consultorio» → `/elegir-consultorio`, solo con 2+ consultorios (IAM-3b, `useTenantChoice`);
  *   - «Mi perfil público» → `/cuenta/perfil-publico` (DIR-3d), solo para quien atiende (`showsPublicProfileEntry`);
  *   - «Mi Mercado Pago» → `/configuracion?tab=mercado-pago` (TP-3b), solo con ficha propia (`ownPublicBooking`);
+ *   - «Mi agenda» → `/configuracion?tab=mi-agenda` (CF4-NAV), solo con ficha propia (`ownPublicBooking`);
  *   - «Cerrar sesión» → `POST /api/auth/sign-out` (el mismo form del sidebar).
  * `<a>` y no `next/link`: esas pantallas están fuera de `(app)` (navegación dura, como en `ProfileMenu`).
  *
@@ -230,6 +231,12 @@ export function TopbarAccountMenu({
             >
               <IconSettings size={14} /> Apariencia
             </button>
+          )}
+          {/* CF4-NAV: quien atiende llega a sus servicios, horarios y turnero sin pasar por «Ayuda y soporte». */}
+          {ownPublicBooking && (
+            <a href={MY_AGENDA_HREF} role="menuitem" data-my-agenda style={itemStyle}>
+              <IconCal size={14} /> Mi agenda
+            </a>
           )}
           <a href={SUPPORT_HELP_HREF} role="menuitem" style={itemStyle}>
             <IconBell size={14} /> Ayuda y soporte

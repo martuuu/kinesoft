@@ -165,8 +165,9 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     // sentencia nueva (42 medidas antes de CF-U4, 30-oct). [CF2-TL] «Mi agenda» y la anticipación de Profesionales
     // (M21) tampoco: columnas de la ficha propia y del select de Profesionales; la del consultorio, de la fila del Tenant.
     // [CT-L] +1 DECLARADA (42 → 43, 05-nov): la matrícula de la persona para «Mi agenda» (`ownLicenseInTx`, UserProfile;
-    // ver la cabecera del loader).
-    expect(m.statements).toBeLessThanOrEqual(43);
+    // ver la cabecera del loader). [CF4-PNU2] +1 DECLARADA (43 → 44, 09-nov): las prefs de avisos de la persona para la
+    // pestaña «Avisos» (`UserPreferences.notificationPrefs`; ver la cabecera del loader).
+    expect(m.statements).toBeLessThanOrEqual(44);
 
     asUser(T.userId);
     const [settings, insurers, services, team, pending, conditions, locations, summary, rooms, support] =
@@ -275,8 +276,9 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     expect(m.transactions).toBeLessThanOrEqual(1);
     // [CF2-TL] 4 medidas antes de CF2 (02-nov, 3 app + 1 service) + 1 DECLARADA: la anticipación del consultorio para
     // «Usar la del consultorio (N)» de «Mi agenda» (sin `tenant.admin` no se lee la fila del Tenant; ver la cabecera
-    // del loader). [CT-L] +1 DECLARADA (5 → 6, 05-nov): la matrícula de la persona para «Mi agenda».
-    expect(m.statements).toBeLessThanOrEqual(6);
+    // del loader). [CT-L] +1 DECLARADA (5 → 6, 05-nov): la matrícula de la persona para «Mi agenda». [CF4-PNU2] +1
+    // DECLARADA (6 → 7, 09-nov): las prefs de avisos de la persona para «Avisos».
+    expect(m.statements).toBeLessThanOrEqual(7);
     expect(r.miAgenda?.practitionerId).toBeTruthy();
     expect(r.tenant).toBeNull();
     expect(r.team).toBeNull();
@@ -292,6 +294,46 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     expect(r.fichas?.backupScope).toEqual({ tenantId: T.tenantId, userId: practitionerUserId });
     expect(r.fichas?.me.signature).toEqual({ has: false, updatedAt: null });
     expect(r.logo).toBeNull();
+  });
+
+  it("[CF4-PNU2] «Avisos»: quien atiende ve los 4 eventos y sus «Turnos online»; el Titular, «Paciente nuevo» del consultorio; ADMIN y Secretaria, nada", async () => {
+    // Prefs de la persona en la base: lo que se apagó llega apagado; el resto, prendido (NULL = todo prendido).
+    await db.userPreferences.upsert({
+      where: { userId: practitionerUserId },
+      create: { userId: practitionerUserId, notificationPrefs: { push: { patientArrived: false } } },
+      update: { notificationPrefs: { push: { patientArrived: false } } },
+    });
+    const pro = (await load(practitionerUserId)).result;
+    expect(pro.avisos?.events).toEqual(["bookingForMe", "bookingChanged", "patientArrived", "patientNew"]);
+    expect(pro.avisos?.patientNewScope).toBe("mine");
+    expect(pro.avisos?.prefs).toEqual({
+      push: { bookingForMe: true, bookingChanged: true, patientArrived: false, patientNew: true },
+    });
+    const own = await db.practitioner.findFirstOrThrow({
+      where: { tenantId: T.tenantId, userId: practitionerUserId },
+      select: { notifyBookingEmail: true, notifyBookingPush: true },
+    });
+    expect(pro.avisos?.onlineBooking).toEqual({ email: own.notifyBookingEmail, push: own.notifyBookingPush });
+    // Sin VAPID en el entorno de tests: la pestaña igual existe (dispositivo «todavía no habilitados»).
+    expect(pro.avisos?.pushConfigured).toBe(false);
+    expect(pro.avisos?.vapidPublicKey).toBeNull();
+
+    // Titular: «Paciente nuevo» de todo el consultorio; los 4 si además atiende.
+    const ownerM = await db.membership.findFirstOrThrow({ where: { tenantId: T.tenantId, userId: T.userId }, select: { clinical: true } });
+    const owner = (await load(T.userId)).result;
+    expect(owner.avisos?.patientNewScope).toBe("clinic");
+    expect(owner.avisos?.events).toEqual(
+      ownerM.clinical ? ["bookingForMe", "bookingChanged", "patientArrived", "patientNew"] : ["patientNew"]
+    );
+    expect(owner.avisos?.onlineBooking === null).toBe(!ownerM.clinical);
+
+    // ADMIN (no atiende, no es co-titular) y Secretaria con «Configuración»: sin pestaña ni lectura.
+    expect((await load(adminUserId)).result.avisos).toBeNull();
+    const sec = await addStaff(db, T, "ASSISTANT", { grantSettings: true });
+    const s = await load(sec.userId);
+    expect(s.result.avisos).toBeNull();
+    // Aislamiento: nada de las prefs de otra persona en la vista del Titular.
+    expect(owner.avisos?.prefs.push.patientArrived).toBe(true);
   });
 
   it("[FC-4i] Titular: logo y «Mis fichas» dentro de la tx de Configuración (sigue ≤ 3 tx)", async () => {

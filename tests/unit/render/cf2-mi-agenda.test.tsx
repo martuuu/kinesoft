@@ -64,7 +64,10 @@ vi.mock("@/components/configuracion/panels/practitioners/lead-editor", () => ({
     return <div data-lead-editor="" />;
   },
 }));
-vi.mock("@/lib/preferences", () => ({ updateUserPreferences: async () => ({ ok: true, data: undefined }) }));
+vi.mock("@/lib/preferences", () => ({
+  updateUserPreferences: async () => ({ ok: true, data: undefined }),
+  updateNotificationPrefs: async () => ({ ok: true, data: undefined }),
+}));
 vi.mock("@/lib/support-threads", () => ({
   listSupportThreads: async () => ({ ok: true, data: [] }),
   getSupportThread: async () => ({ ok: false, error: "x" }),
@@ -76,6 +79,8 @@ vi.mock("@/lib/support-session-tenant", () => ({ endSupportAccessForTenant: asyn
 
 import { ConfiguracionClient } from "@/components/configuracion/configuracion-client";
 import { MiAgendaPanel } from "@/components/configuracion/panels/mi-agenda-panel";
+import { AvisosPanel } from "@/components/configuracion/panels/avisos-panel";
+import { DEFAULT_NOTIFICATION_PREFS, PUSH_EVENT_KEYS } from "@/lib/notification-prefs";
 import { MI_AGENDA_COPY } from "@/components/configuracion/panels/mi-agenda-logic";
 import { OWN_TURNERO_OFF_HINT } from "@/components/configuracion/panels/practitioners/public-booking-switch";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
@@ -84,7 +89,7 @@ import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { ToastProvider } from "@/components/ui/toast";
 import { LEAD_CONTACT_CONSENT_COPY } from "@/lib/public-lead-contact";
 import { modulesFor } from "@/lib/tenant-modules";
-import type { ConfiguracionMiAgendaData } from "@/lib/configuracion-page-loader";
+import type { ConfiguracionAvisosData, ConfiguracionMiAgendaData } from "@/lib/configuracion-page-loader";
 
 const KINE = Array.from(
   modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: true, moduleGrants: [], moduleRevokes: [] })
@@ -113,6 +118,16 @@ const DATA: ConfiguracionMiAgendaData = {
   license: { license: null, updatedAt: null },
   // CF3b PH-U1 (M24, contrato FOTO): sin foto subida.
   photo: { url: null, showPublic: false },
+};
+
+// CF4 PNU: la pestaña «Avisos» del mismo profesional (mail sí, push no, como `DATA`).
+const AVISOS: ConfiguracionAvisosData = {
+  prefs: DEFAULT_NOTIFICATION_PREFS,
+  events: [...PUSH_EVENT_KEYS],
+  patientNewScope: "mine",
+  onlineBooking: { email: true, push: false },
+  pushConfigured: true,
+  vapidPublicKey: VAPID,
 };
 
 function wrap(node: React.ReactNode) {
@@ -159,7 +174,9 @@ describe("[CF2-TU1] pestaña «Mi agenda»", () => {
     const t = text(html);
     expect(t).toContain(MI_AGENDA_COPY.cardTurnero);
     expect(t).toContain(MI_AGENDA_COPY.cardLeadContact);
-    expect(t).toContain(MI_AGENDA_COPY.cardNotifications);
+    // CF4 PNU: la tarjeta de avisos pasó a la pestaña «Avisos»; acá queda la línea con el link.
+    expect(t).toContain(MI_AGENDA_COPY.avisosLink);
+    expect(html).toContain('href="/configuracion?tab=avisos"');
     expect(t).toContain("Aparece en el turnero online");
   });
 
@@ -171,7 +188,7 @@ describe("[CF2-TU1] pestaña «Mi agenda»", () => {
 
   it("[CF2-TU1-22] el editor de anticipación se monta en modo propio con lo del loader", () => {
     leadProps.length = 0;
-    wrap(<MiAgendaPanel data={DATA} vapidPublicKey={VAPID} />);
+    wrap(<MiAgendaPanel data={DATA} />);
     expect(leadProps.at(-1)).toMatchObject({
       practitionerId: "pr_1",
       practitionerName: "Ana Gómez",
@@ -182,13 +199,13 @@ describe("[CF2-TU1] pestaña «Mi agenda»", () => {
   });
 
   it("[CF2-TU1-23] con el turnero del consultorio apagado, el switch propio lo dice y queda deshabilitado", () => {
-    const html = wrap(<MiAgendaPanel data={{ ...DATA, tenantPublicBookingEnabled: false }} vapidPublicKey={VAPID} />);
+    const html = wrap(<MiAgendaPanel data={{ ...DATA, tenantPublicBookingEnabled: false }} />);
     expect(text(html)).toContain(OWN_TURNERO_OFF_HINT);
     expect(html).toMatch(/role="switch"[^>]*aria-checked="false"[^>]*aria-label="Aparece en el turnero online: Ana Gómez"[^>]*disabled=""/);
   });
 
   it("[CF2-TU1-24] contacto: número cargado, switch apagado y sin la casilla (todavía no hay qué aceptar)", () => {
-    const html = wrap(<MiAgendaPanel data={DATA} vapidPublicKey={VAPID} />);
+    const html = wrap(<MiAgendaPanel data={DATA} />);
     expect(html).toContain('value="+54 9 1123456789"');
     expect(html).toMatch(/type="tel"/);
     expect(html).toMatch(/role="switch"[^>]*aria-checked="false"[^>]*aria-label="Mostrar mi contacto en el turnero"/);
@@ -196,21 +213,23 @@ describe("[CF2-TU1] pestaña «Mi agenda»", () => {
   });
 
   it("[CF2-TU1-25] prendido sin consentimiento registrado: se ve la casilla con el texto que se acepta", () => {
-    const html = wrap(<MiAgendaPanel data={{ ...DATA, showContactInLeadWindow: true }} vapidPublicKey={VAPID} />);
+    const html = wrap(<MiAgendaPanel data={{ ...DATA, showContactInLeadWindow: true }} />);
     expect(text(html)).toContain(LEAD_CONTACT_CONSENT_COPY);
     expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*name="acceptConsent"/);
     // Con el consentimiento ya dado, no se vuelve a pedir.
     const ok = wrap(
       <MiAgendaPanel
         data={{ ...DATA, showContactInLeadWindow: true, contactConsentAt: "2026-11-01T12:00:00.000Z" }}
-        vapidPublicKey={VAPID}
+       
       />
     );
     expect(text(ok)).not.toContain(LEAD_CONTACT_CONSENT_COPY);
   });
 
+  // CF4 PNU: los avisos de turnos online y «Este dispositivo» se mudaron a `AvisosPanel` (mismos componentes y
+  // actions): las tres pruebas siguen, sobre la pestaña nueva.
   it("[CF2-TU1-26] avisos: el mail refleja lo guardado; el dispositivo arranca «revisando» sin pedir permiso", () => {
-    const html = wrap(<MiAgendaPanel data={DATA} vapidPublicKey={VAPID} />);
+    const html = wrap(<AvisosPanel data={AVISOS} />);
     expect(html).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*aria-label="Avisarme por mail"/);
     expect(text(html)).toContain(MI_AGENDA_COPY.pushChecking);
     // En el SSR no hay navegador: ni permiso, ni lista (la pide el efecto al montar).
@@ -220,7 +239,8 @@ describe("[CF2-TU1] pestaña «Mi agenda»", () => {
 
   it("[CF2-ZF2-11] el texto de cada switch es su <label> (clic en el texto lo cambia) y el hint del contacto se entiende", () => {
     // ZB-11: el texto al lado del Switch era un <span> suelto: clic en «Avisarme por mail» no hacía nada.
-    const html = wrap(<MiAgendaPanel data={{ ...DATA, showContactInLeadWindow: true }} vapidPublicKey={VAPID} />);
+    const html =
+      wrap(<MiAgendaPanel data={{ ...DATA, showContactInLeadWindow: true }} />) + wrap(<AvisosPanel data={AVISOS} />);
     for (const label of ["Mostrar mi contacto en el turnero", "Avisarme por mail", "Avisarme con una notificación"]) {
       const row = new RegExp(
         `<label[^>]*>(?:(?!</label>)[\\s\\S])*role="switch"[^>]*aria-label="${label}"(?:(?!</label>)[\\s\\S])*>${label}</span></label>`,
@@ -234,7 +254,7 @@ describe("[CF2-TU1] pestaña «Mi agenda»", () => {
   });
 
   it("[CF2-TU1-27] sin VAPID: el texto de «todavía no habilitados» y nada de activar ni probar", () => {
-    const html = wrap(<MiAgendaPanel data={DATA} vapidPublicKey={null} />);
+    const html = wrap(<AvisosPanel data={{ ...AVISOS, pushConfigured: false, vapidPublicKey: null }} />);
     const t = text(html);
     expect(t).toContain("Los avisos al celular todavía no están habilitados en este consultorio");
     expect(t).not.toContain(MI_AGENDA_COPY.activate);

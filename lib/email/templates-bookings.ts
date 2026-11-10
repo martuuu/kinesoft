@@ -61,7 +61,7 @@ export function bookingCreatedProEmail(p: {
     htmlParagraphs: [leadHtml, whenHtml, ...details.map(escapeHtml)],
     ctas: [{ label: "Ver en la agenda", url: p.url }],
     footer: [
-      "Te llega porque prendiste los avisos en Configuración › Mi agenda. Desde ahí los podés apagar.",
+      "Te llega porque prendiste los avisos en Configuración › Avisos. Desde ahí los podés apagar.",
       "Por privacidad, el mail no trae los datos del paciente: los ves en la agenda, con tu sesión.",
     ],
   });

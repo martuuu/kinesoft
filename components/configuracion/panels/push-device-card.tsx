@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * CF2 (§29, T-U1; brief T.C «Push», D-CF2-12) — «Este dispositivo» y «Dispositivos con avisos» dentro de la tarjeta
- * «Avisos de turnos online» de «Mi agenda».
+ * CF2 (§29, T-U1; brief T.C «Push», D-CF2-12) — «Este dispositivo» y «Dispositivos con avisos». CF4 PNU (D-CF4-5): se
+ * mudó de «Mi agenda» a la pestaña «Avisos» (`avisos-panel.tsx`), primera tarjeta: desde CF4 el dispositivo recibe
+ * todos los avisos de la persona (turnos online y los 4 eventos), y lo ve también el Titular que no atiende.
  *
  * - El estado del navegador se lee en un efecto (en el SSR no hay navegador: se ve «Revisando…» y ningún botón, así
  *   el HTML del server no promete algo que el navegador no tiene). Leerlo NUNCA pide el permiso.

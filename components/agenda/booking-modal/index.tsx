@@ -135,6 +135,7 @@ import {
 import type { Props } from "../agenda-client";
 import { Select } from "../controls";
 import { ServiceSection, initialPractitionerId } from "./service-section";
+import { servicesHintViewer } from "./services-hint";
 import { PatientSection } from "./patient-section";
 import { BillingSection } from "./billing-section";
 import { ScheduleSection } from "./schedule-section";
@@ -523,6 +524,11 @@ export function BookingModal({
   // elegido: el server re-filtra con el real y saca lo que no corresponda.
   // Sin capabilities (no llegaron) falla cerrado: sin campos clínicos.
   const hasClinical = useMemo(() => capabilitySet(capabilities).has("clinical.read"), [capabilities]);
+  // CF4-NAV: adónde mandan los avisos «sin servicios» (Profesionales para quien configura, Mi agenda para el propio).
+  const hintViewer = useMemo(
+    () => servicesHintViewer(capabilities, viewerPractitionerId),
+    [capabilities, viewerPractitionerId]
+  );
   const fieldAccess = bookingFieldAccess({
     clinical: hasClinical,
     access: "full",
@@ -945,6 +951,7 @@ export function BookingModal({
             onServiceChange={applyService}
             serviceEnabled={serviceEnabled}
             durationHint={ruleHit?.durationMin ?? null}
+            viewer={hintViewer}
           />
           {/* Patient / Guest selector */}
           <PatientSection
@@ -1006,6 +1013,7 @@ export function BookingModal({
                   value={instantIso}
                   onChange={onSlotPicked}
                   practitionerLabels={practitionerLabels}
+                  viewer={hintViewer}
                 />
               ) : null
               // G6: la ayuda «Elegí el servicio para ver los horarios libres» vive debajo del selector de

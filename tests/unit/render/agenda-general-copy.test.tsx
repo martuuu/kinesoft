@@ -303,6 +303,6 @@ describe("[EV1-C1] drawer: editar detalles, filas y recordatorio", () => {
 describe("[EV1-C1] buscador global", () => {
   it("General no promete ejercicios ni diagnósticos; Kine (golden) igual que siempre", () => {
     expect(paletteSearchPlaceholder((m) => GENERAL.has(m))).toBe("Buscar paciente, turno…");
-    expect(paletteSearchPlaceholder((m) => KINE.has(m))).toBe("Buscar paciente, ejercicio, diagnóstico, turno…");
+    expect(paletteSearchPlaceholder((m) => KINE.has(m))).toBe("Buscar paciente, ejercicio, turno…");
   });
 });

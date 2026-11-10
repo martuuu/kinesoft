@@ -40,6 +40,8 @@ import {
 } from "@/lib/public-booking-charge-internal";
 import { isHoldingCapacity } from "@/lib/booking-capacity";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
+// CF4 (PNP, D-CF4-2): «Paciente nuevo» a los Titulares cuando el turnero crea la ficha. Sin VAPID: 0 sentencias.
+import { notifyPatientPush, type PushEventsOutcome } from "@/lib/push-events-internal";
 import { logger } from "@/lib/logger";
 import { rateLimit } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/client-ip";
@@ -639,6 +641,13 @@ export async function submitPublicBooking(
    * Nunca tira y tiene tope propio de 3 s. null = esta llamada no avisa (replay, gemelo, REQUIRED sin pagar).
    */
   let proNotify: Promise<ProNotifyOutcome> | null = null;
+  /**
+   * CF4 (D-CF4-2): push «Paciente nuevo» a los Titulares cuando ESTA llamada creó la ficha y el turno. Mismo patrón que
+   * `proNotify`: arranca después del commit sin await y se espera junto con él antes de cada return (los dos corren a
+   * la vez dentro de la misma ventana de 3 s; cada uno tiene su tope y nunca tira). null = no avisa.
+   */
+  let patientPush: Promise<PushEventsOutcome> | null = null;
+  const awaitNotifies = () => Promise.all([proNotify, patientPush]);
   if (prior) {
     const sameAttempt =
       prior.tenantId === tenant.id &&
@@ -955,6 +964,18 @@ export async function submitPublicBooking(
         });
         proNotify = notifyPractitionerOfOnlineBooking(tenant.id, created.id, proNotifyHint);
       }
+      // CF4: la ficha nueva avisa aunque el turno quede PENDING (REQUIRED): la ficha se crea igual (decisión 17 del
+      // 09-nov). Solo Titular(es), sin el profesional del turno (ya tiene su aviso del turno online). Actor nulo: lo hizo
+      // el paciente. Antes de `afterBookingsCommitted`, que NO lleva `by` ni etiqueta el ref: la reserva `pub:` ya tiene
+      // su aviso (CF2) y no debe salir «Turno nuevo para vos». Si la tx del turno falla (horario tomado), la ficha que
+      // `resolvePublicPatient` ya creó no avisa: sin turno, el alta no fue completa y no hay qué mirar.
+      if (resolution.created) {
+        patientPush = notifyPatientPush(
+          tenant.id,
+          { userId: null, practitionerId: null },
+          { kind: "new", source: "turnero", patientId: resolution.patientId, assignedPractitionerId: data.practitionerId }
+        );
+      }
       // SV06a · Sala de Espera realtime: una sola llamada por commit, JUSTO
       // después de la tx y ANTES de crear la preferencia. Por qué ahí:
       //   - fuera de la tx (contrato del hook): adentro, un rollback dejaba un
@@ -1064,27 +1085,28 @@ export async function submitPublicBooking(
     return { ok: true, data: { bookingId, next: "checkout", initPoint, amountCents, ...waFlag } };
   };
   // ── Alta de esta llamada. La campana (BOOKING_CREATED, H-TP3) ya salió arriba, antes del realtime; acá solo se
-  // espera el mail/push del profesional (`proNotify`, null con REQUIRED) antes de cada return.
+  // espera el mail/push del profesional (`proNotify`, null con REQUIRED) y el push de ficha nueva (`patientPush`, CF4)
+  // antes de cada return.
   if (born) {
     if (born.decision.kind !== "charge" || !born.chargeId) {
-      await proNotify;
+      await awaitNotifies();
       return reserved();
     }
     const required = born.decision.required;
     const pref = await openTurneroPreference({ tenantId: tenant.id, chargeId: born.chargeId, mode: required ? "REQUIRED" : "OPTIONAL" });
     if (pref.ok) {
-      await proNotify;
+      await awaitNotifies();
       return checkout(pref.initPoint, born.decision.amountCents);
     }
     // TP-D29: REQUIRED no se degrada. El turno queda PENDING con su cobro vivo (sin preferencia) y el reintento del
     // paciente (misma key) vuelve a pedir la preferencia con EL MISMO cobro.
     if (required) {
-      await proNotify;
+      await awaitNotifies();
       return { ok: false, error: PAYMENT_UNAVAILABLE_ERROR };
     }
     // OPTIONAL: el paciente eligió pagar ahora pero MP no responde → reservado sin cobro y aviso.
     await cancelTurneroChargeWithoutPreference({ tenantId: tenant.id, chargeId: born.chargeId });
-    await proNotify;
+    await awaitNotifies();
     return reserved("payment-unavailable");
   }
 

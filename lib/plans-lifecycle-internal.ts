@@ -14,6 +14,7 @@ import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
 import { bookingHasMoney } from "@/lib/plan-pricing";
 import { assertProgramInvariantsInTx, ProgramInvariantViolation } from "@/lib/plan-invariants-internal";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
+import type { BookingChangeBy } from "@/lib/push-events-logic";
 import {
   PLAN_LIFECYCLE_COPY,
   canRestoreProgram,
@@ -217,8 +218,16 @@ export async function applyFutureBookingsInTx(
       practitionerId: b.practitionerId,
       scheduledFor: b.scheduledFor,
       roomId: b.roomId,
+      // CF4 (A.4): cancelar/pausar/archivar el plan (o archivar el paciente) cancela sus turnos futuros impagos →
+      // push «Se cancelaron N turnos tuyos» al profesional, uno por commit.
+      notify: "cancelled" as const,
     })),
   };
+}
+
+/** CF4 (A.4): quién hizo el cambio, para el push al profesional del turno (el despachador descarta lo propio). */
+function bookingChangeByOf(actor: Actor): BookingChangeBy {
+  return { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null };
 }
 
 // ─── Reactivar (S13g, literal) ───────────────────────────────────────────────
@@ -467,7 +476,14 @@ export async function applyPatientArchivePlansInTx(
  * delegan en ellos sin `expectedUpdatedAt` (el Tab Plan de hoy no lo manda;
  * ES3 los retira) y un `"use server"` no puede exportar helpers sync ni tipos.
  */
-export type LifecycleFlow<R> = { result: R; commit: { patientId: string; refs: BookingChangeRef[] } | null };
+export type LifecycleFlow<R> = {
+  result: R;
+  /**
+   * CF4: `by` = quién hizo el cambio (para el push al profesional). Lo estampa `runLifecycleFlow` con el actor, así
+   * los callers de `afterLifecycleCommit` (`plans-lifecycle.ts`, `programs.ts`) no tienen que armarlo.
+   */
+  commit: { patientId: string; refs: BookingChangeRef[]; by?: BookingChangeBy } | null;
+};
 
 type FlowFail = PlanFail | PlanStaleFail | PlanNeedsConfirmationFail;
 
@@ -518,7 +534,9 @@ async function runLifecycleFlow<R>(
         // Bajo el lock: lo que se decide y se escribe es esta lectura.
         const program = o.structural ? await loadLifecycleProgramInTx(tx, actor.tenantId, programId) : first;
         if (!program) return { result: { ok: false as const, error: NOT_FOUND }, commit: null };
-        return body(tx, { program, role, caps });
+        const out = await body(tx, { program, role, caps });
+        // CF4: sin `by`, `afterBookingsCommitted` no manda push (fail-safe); acá queda para todos los flujos.
+        return out.commit ? { ...out, commit: { ...out.commit, by: bookingChangeByOf(actor) } } : out;
       })
     );
   } catch (e) {
@@ -766,8 +784,13 @@ export async function restoreProgramFlow(
  * dashboard (`afterBookingsCommitted`, también con `refs` vacío: el estado del
  * plan cambia el chip y "Fuera de plan" de la agenda) y el perfil.
  */
-export async function afterLifecycleCommit(tenantId: string, commit: { patientId: string; refs: BookingChangeRef[] }): Promise<void> {
-  await afterBookingsCommitted(tenantId, commit.refs);
+export async function afterLifecycleCommit(
+  tenantId: string,
+  commit: { patientId: string; refs: BookingChangeRef[]; by?: BookingChangeBy },
+  /** CF4: quién hizo el cambio; si falta, el que estampó `runLifecycleFlow`. Sin ninguno, no sale push. */
+  by?: BookingChangeBy
+): Promise<void> {
+  await afterBookingsCommitted(tenantId, commit.refs, { by: by ?? commit.by });
   revalidatePath(`/pacientes/${commit.patientId}`);
   revalidatePath("/seguimiento");
 }

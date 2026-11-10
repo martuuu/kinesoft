@@ -290,7 +290,7 @@ describe("nav único (C-EV2)", () => {
       "/sala",
       "/pacientes",
       "/planes",
-      "/diagnostico",
+      // CF4-NAV (§31.4): sin «/diagnostico» (salió del nav para todos).
       "/seguimiento",
       "/biblioteca",
       "/terapia-manual",
@@ -328,7 +328,7 @@ describe("nav único (C-EV2)", () => {
       { id: "nav:agenda", category: "shortcut", label: "Agenda", href: "/agenda" },
       { id: "nav:pacientes", category: "shortcut", label: "Pacientes", href: "/pacientes" },
       { id: "nav:planes", category: "shortcut", label: "Planes", href: "/planes" },
-      { id: "nav:diagnostico", category: "shortcut", label: "Diagnóstico", href: "/diagnostico" },
+      // CF4-NAV: sin el atajo `nav:diagnostico`.
       { id: "nav:seguimiento", category: "shortcut", label: "Seguimiento", href: "/seguimiento" },
       { id: "nav:biblioteca", category: "shortcut", label: "Ejercicios", href: "/biblioteca" },
       // CF2 (P-NAV): atajo «Caja».

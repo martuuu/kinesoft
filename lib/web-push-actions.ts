@@ -47,7 +47,7 @@ import {
 const NO_SESSION = "Tu sesión venció. Volvé a entrar.";
 const FORBIDDEN = "No tenés acceso a este consultorio.";
 const SUPPORT = "En una sesión de soporte no se activan avisos.";
-const UNSUPPORTED_BROWSER = "Este navegador no es compatible con los avisos de turnos. Te siguen llegando por mail.";
+const UNSUPPORTED_BROWSER = "Este navegador no es compatible con los avisos al celular.";
 const SAVE_FAILED = "No pudimos activar los avisos en este dispositivo. Probá de nuevo.";
 const INVALID_DEVICE = "No encontramos ese dispositivo.";
 const NOT_CONFIGURED = "Los avisos al celular todavía no están disponibles.";

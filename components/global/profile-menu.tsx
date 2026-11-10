@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/layout/user-photo-context";
-import { IconBell, IconHome, IconLogout, IconSettings, IconShield } from "@/components/ui/icons";
+import { IconBell, IconCal, IconHome, IconLogout, IconSettings, IconShield } from "@/components/ui/icons";
 import type { Preferences } from "@/lib/preferences-constants";
 import type { KpiRevenueScope } from "@/lib/dashboard-kpi-options";
 import { CHOOSE_TENANT_HREF, useTenantChoice } from "@/components/layout/tenant-switcher";
@@ -14,12 +14,12 @@ import {
 
 /**
  * PL-F1b (decisión de Martin, 16-oct: «profesionales también, porque pueden necesitar ayuda con algo»): Soporte
- * (Mensajes + Accesos de soporte) es de cualquier miembro, pero «Configuración» del nav sigue siendo de `tenant.admin`.
- * La entrada para todos está acá, en el menú de perfil. PF1.0-a: la constante vive en `shell-links` (sin dependencias:
+ * (Mensajes + Accesos de soporte) es de cualquier miembro; la entrada directa está acá, en el menú de perfil (desde
+ * CF4-NAV «Configuración» del nav también es de todo miembro y suma «Mi agenda» para quien atiende). PF1.0-a: la constante vive en `shell-links` (sin dependencias:
  * el menú de cuenta del topbar la importaba de acá y arrastraba este módulo al shell); acá queda el re-export.
  */
 export { SUPPORT_HELP_HREF } from "@/components/layout/shell-links";
-import { SUPPORT_HELP_HREF } from "@/components/layout/shell-links";
+import { MY_AGENDA_HREF, SUPPORT_HELP_HREF } from "@/components/layout/shell-links";
 
 /**
  * PF1.1-dashboard (C-PF2): «Ajustes» (paleta + indicadores fijados) se baja al abrirlo. `ssr: false` es seguro: nunca
@@ -191,6 +191,13 @@ export function ProfileMenu({
           >
             <IconShield size={14} /> Seguridad de la cuenta
           </a>
+          {/* CF4-NAV (§31.4): quien atiende (ficha propia) llega a sus servicios, horarios y turnero desde acá. Antes no
+              había camino salvo «Ayuda y soporte» → cambiar de pestaña, y el profesional no encontraba «Nuevo servicio». */}
+          {ownPublicBooking && (
+            <a href={MY_AGENDA_HREF} role="menuitem" data-my-agenda style={menuLinkStyle}>
+              <IconCal size={14} /> Mi agenda
+            </a>
+          )}
           <a
             href={SUPPORT_HELP_HREF}
             role="menuitem"

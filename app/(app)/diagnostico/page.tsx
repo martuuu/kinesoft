@@ -1,28 +1,15 @@
-import { moduleWall } from "@/lib/module-wall";
-import { clinicalSurfaceAllowed } from "@/lib/clinical-wall";
-import { ComingSoon } from "@/components/ui/coming-soon";
-
-export const metadata = { title: "Diagnóstico" };
-export const dynamic = "force-dynamic";
+import { redirect } from "next/navigation";
 
 /**
- * `/diagnostico` (S23, ES3 · C10) → CF (§28, decisión 8 de Martin, 30-oct): «Próximamente» para todos mientras se
- * termina la guía de diagnóstico. El guard del módulo `diagnostico` y el de `clinical.read` viven en `layout.tsx`.
+ * `/diagnostico` (S23, ES3 · C10) → CF (decisión 8): «Próximamente» → CF4-NAV (§31.4, Martin 09-nov): fuera para
+ * todos. La entrada salió del nav (sidebar, barra inferior, «Más» y ⌘K) y la URL directa o un link viejo (incluido el
+ * deep-link `?patientId=&bookingId=` de C10) van a Inicio, como `/reportes`. El diagnóstico se carga en el perfil del
+ * paciente; el módulo `diagnostico` sigue en la matriz (fichas, Configuración → Diagnósticos, Biblioteca).
  *
- * La página ya no carga el catálogo ni el asistente (`DiagnosticoScreen` / `DiagnosticoWizard`, `loadCatalog`,
- * `parseDiagnosisDeepLink` + `getPatientName`): quedan en el repo sin borrar porque la pantalla vuelve con la guía. El
- * deep-link `?patientId=&bookingId=` (C10) se ignora: cae en este mismo «Próximamente».
+ * El layout del segmento queda igual (guard clínico + muro de módulo): sin el módulo o sin `clinical.read` también
+ * termina en /dashboard. `DiagnosticoScreen` / `DiagnosticoWizard` y `components/diagnostico/*` quedan en el repo sin
+ * borrar para cuando vuelva la guía.
  */
-export default async function DiagnosticoPage() {
-  // VX-Z (B1): el layout y la página se renderizan EN PARALELO; sin el módulo, el layout muestra el muro o redirige.
-  // Mismo veredicto que el layout (actor cacheado).
-  if ((await moduleWall("diagnostico")) !== "ok") return null;
-  // CF-NAV: mismo veredicto que el layout (sin `clinical.read` → /dashboard).
-  if (!(await clinicalSurfaceAllowed())) return null;
-  return (
-    <ComingSoon
-      eyebrow="Diagnóstico"
-      description="Estamos terminando la guía de diagnóstico. Mientras tanto, cargá el diagnóstico en el perfil del paciente, en Resumen."
-    />
-  );
+export default function DiagnosticoPage(): never {
+  redirect("/dashboard");
 }

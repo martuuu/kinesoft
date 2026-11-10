@@ -14,6 +14,7 @@ import type { ActionResult } from "@/lib/validation";
 import {
   AgendaViewPrefsPatchSchema,
   DashboardPrefsPatchSchema,
+  NotificationPrefsPatchSchema,
   mergeAgendaViewPrefs,
   sanitizeAgendaViewPrefs,
 } from "@/lib/preferences-schemas";
@@ -28,6 +29,11 @@ import {
 } from "@/lib/preferences-constants";
 import { KPI_OPTIONS } from "@/lib/dashboard-kpi-options";
 import { runWithRls } from "@/lib/rls";
+import {
+  mergeNotificationPrefs,
+  sanitizeNotificationPrefs,
+  type NotificationPrefs,
+} from "@/lib/notification-prefs";
 import { isAppPalette, isBrandPalette, paletteAllowedForTenant } from "@/lib/brand-palettes";
 
 /** BR-P: copy del rechazo de una paleta de marca ajena (la UI no la ofrece; esto es la red del server). */
@@ -197,6 +203,40 @@ export async function updateDashboardPrefs(
     where: { userId: actor.userId },
     create: { userId: actor.userId, tenantId: actor.tenantId, dashboardPrefs: next },
     update: { dashboardPrefs: next },
+  });
+  return { ok: true, data: next };
+}
+
+/**
+ * CF4 PNU (D-CF4-5, A.6): guarda un patch de `UserPreferences.notificationPrefs` (los 4 avisos push por evento de la
+ * pestaña «Avisos»). Mismo patrón que `updateDashboardPrefs`: escribe SOLO esa columna, con merge contra lo guardado en
+ * la fila, así dos toggles seguidos (o un cambio de paleta en otra pestaña) no se pisan.
+ *
+ * Las prefs son de la PERSONA, no del consultorio (D-CF4-1): la fila es por `userId`. `tenantId` solo va en el
+ * `create` porque la columna existe (es el consultorio desde el que se creó la fila). Sin chequeo de rol: apagar tus
+ * propios avisos no le da nada a nadie; la pestaña se muestra según el rol, pero un miembro sin eventos que guarde
+ * sus prefs no cambia nada (no recibe esos avisos de todos modos). Sin `revalidatePath`: el panel ya cambió en vivo y
+ * el envío lee la columna en cada evento (`lib/push-events-internal.ts`).
+ */
+export async function updateNotificationPrefs(
+  patch: unknown
+): Promise<ActionResult<NotificationPrefs>> {
+  const actor = await getActor();
+  if (!actor.userId) return { ok: false, error: "Sin usuario activo." };
+  // BO1-A (C-BO3): escritura fuera de `runWithRls` (UserPreferences no tiene RLS) → corte explícito.
+  const readOnly = writableError(actor);
+  if (readOnly) return { ok: false, error: readOnly };
+  const parsed = NotificationPrefsPatchSchema.safeParse(patch);
+  if (!parsed.success) return { ok: false, error: "Preferencias de avisos inválidas." };
+  const row = await prisma.userPreferences.findUnique({
+    where: { userId: actor.userId },
+    select: { notificationPrefs: true },
+  });
+  const next = mergeNotificationPrefs(sanitizeNotificationPrefs(row?.notificationPrefs), parsed.data);
+  await prisma.userPreferences.upsert({
+    where: { userId: actor.userId },
+    create: { userId: actor.userId, tenantId: actor.tenantId, notificationPrefs: next },
+    update: { notificationPrefs: next },
   });
   return { ok: true, data: next };
 }

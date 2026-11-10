@@ -171,8 +171,9 @@ function expectedWall(e: TenantEntitlements, m: TenantModule, canBuy: boolean): 
 
 /**
  * Oráculo del menú (orden del sidebar). Independiente de `NAV_ITEMS`: es la regla del producto escrita aparte (Sala con
- * `agenda.reception`, Cobros con `billing.collect` y cobros online prendidos, Configuración con `tenant.admin`; desde
- * CF-NAV, Planes/Diagnóstico/Seguimiento/Ejercicios/Terapia manual con `clinical.read`).
+ * `agenda.reception`, Cobros con `billing.collect` y cobros online prendidos; desde CF-NAV, Planes/Seguimiento/
+ * Ejercicios/Terapia manual con `clinical.read`). CF4-NAV (§31.4): Diagnóstico ya no está en el menú de nadie y
+ * Configuración es de todo miembro.
  */
 function expectedNav(mods: ReadonlySet<TenantModule>, caps: ReadonlySet<Capability>, onlinePayments: boolean): string[] {
   const out = ["/dashboard"];
@@ -181,13 +182,12 @@ function expectedNav(mods: ReadonlySet<TenantModule>, caps: ReadonlySet<Capabili
   if (mods.has("pacientes")) out.push("/pacientes");
   const clinical = caps.has("clinical.read");
   if (clinical && mods.has("planes")) out.push("/planes");
-  if (clinical && mods.has("diagnostico")) out.push("/diagnostico");
   if (clinical && mods.has("sesiones")) out.push("/seguimiento");
   if (clinical && mods.has("ejercicios")) out.push("/biblioteca", "/terapia-manual");
   // CF2: «Caja» con cualquier capability de cobro, prendido o no el cobro online.
   if (mods.has("facturacion") && (caps.has("billing.manage") || caps.has("billing.collect") || caps.has("billing.collectOwn"))) out.push("/caja");
   if (onlinePayments && caps.has("billing.collect")) out.push("/cobros");
-  if (caps.has("tenant.admin")) out.push("/configuracion");
+  out.push("/configuracion");
   return out;
 }
 
@@ -381,9 +381,10 @@ describe.skipIf(!RUN)("[QA-M] matriz de routing por plan × vertical × rol", ()
   });
 
   // CF-NAV (§28, decisión 7): Facturación no tiene `clinical.read` → tampoco Planes/Diagnóstico/Seguimiento/Ejercicios.
-  it("[QA-M] literal 7: menú de Facturación en Clínica Kine: sin Sala (no recepciona), sin lo clínico, con Cobros, sin Configuración", async () => {
+  // CF4-NAV (§31.4): «Configuración» es de todo miembro (abre en su pestaña personal); antes solo `tenant.admin`.
+  it("[QA-M] literal 7: menú de Facturación en Clínica Kine: sin Sala (no recepciona), sin lo clínico, con Cobros y Configuración", async () => {
     asUser(cell("CLINICA", "KINESIOLOGY").users.BILLING!);
-    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja", "/cobros"]);
+    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja", "/cobros", "/configuracion"]);
   });
 
   it("[CF-I2] literal 7b: la Secretaría en Clínica Kine rebota de las cinco pantallas clínicas; el Profesional entra", async () => {
@@ -392,7 +393,8 @@ describe.skipIf(!RUN)("[QA-M] matriz de routing por plan × vertical × rol", ()
       expect(await wallAs("CLINICA", "KINESIOLOGY", "PRACTITIONER", l as Layout)).toBe("ok");
     }
     asUser(cell("CLINICA", "KINESIOLOGY").users.ASSISTANT!);
-    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/sala", "/pacientes", "/caja", "/cobros"]);
+    // CF4-NAV: + «Configuración» (todo miembro).
+    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/sala", "/pacientes", "/caja", "/cobros", "/configuracion"]);
   });
 
   it("[QA-M] literal 8: menú del Titular en Individual General: solo el núcleo + Cobros + Configuración; sin cobros online, sin Cobros", async () => {

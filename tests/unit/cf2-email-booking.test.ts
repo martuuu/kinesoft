@@ -43,7 +43,9 @@ describe("[CF2-SE] bookingCreatedProEmail", () => {
     expect(m.html).toContain('href="https://app.example.com/agenda?date=2026-11-09&amp;view=timeline"');
     expect(m.text).toContain("Ver en la agenda:\nhttps://app.example.com/agenda?date=2026-11-09&view=timeline");
     for (const part of [m.html, m.text]) {
-      expect(part).toContain("Te llega porque prendiste los avisos en Configuración › Mi agenda");
+      // CF4 PNU (D-CF4-5): los avisos se mudaron a su propia pestaña.
+      expect(part).toContain("Te llega porque prendiste los avisos en Configuración › Avisos");
+      expect(part).not.toContain("Mi agenda");
     }
   });
 

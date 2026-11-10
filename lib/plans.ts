@@ -173,7 +173,8 @@ async function createPlanImpl(raw: PlanCreateInput): Promise<CreatePlanResult> {
   }
 
   if (!out.idempotent) {
-    await afterBookingsCommitted(tenantId, out.refs);
+    // CF4: `by` = quien creó el plan; los turnos nuevos van etiquetados `created` (push «Te agendaron N turnos»).
+    await afterBookingsCommitted(tenantId, out.refs, { by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null } });
     if (out.practitionerUserId && out.practitionerUserId !== actor.userId) {
       // Aviso resumen al responsable, sin PHI (ni nombre ni título del plan).
       await notify({

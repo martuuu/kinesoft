@@ -2186,6 +2186,7 @@ export async function applyBookingUpdateInTx(
           ? { practitionerId: before.practitionerId, scheduledFor: before.scheduledFor, roomId: before.roomId }
           : null,
       kind: "booking",
+      ...bookingUpdateNotify(before.status, finalStatus, slotChanged),
     },
   ];
   // T3: el nombre del aviso informativo, recién con el UPDATE hecho y solo en ese camino (+1 sentencia SOLO cuando
@@ -2203,4 +2204,28 @@ export async function applyBookingUpdateInTx(
     ...(roomWrite ? { roomId: targetRoomId } : {}),
     ...(intervalCapNotice ? { intervalCapNotice } : {}),
   };
+}
+
+
+/**
+ * CF4 (A.4): la etiqueta `notify` del ref de una edición, que el paso 4 de `afterBookingsCommitted` convierte en push al
+ * profesional del turno. La pone el core (no el hook) porque acá se sabe qué pasó: el hook ve un ref con `prev: null`
+ * tanto en una cancelación como en una edición de notas. La heredan los tres callers (`updateBooking`, mover sesiones
+ * de un plan, reprogramar una sesión).
+ *   - cancelado: pasa a CANCELLED desde otro estado;
+ *   - movido: cambió el horario y el turno estaba Y sigue vivo (PENDING/CONFIRMED). Reactivar (CANCELLED/NO_SHOW →
+ *     activo) no avisa aunque además se mueva (D-CF4-3), ni «Ausente», ni «Atendido», ni notas, cobro o sala.
+ * El profesional no cambia por esta vía (`BookingUpdate` no trae `practitionerId`): el caso «movido a otro profesional»
+ * (hallazgo 15) no existe acá; el replan de un plan que cambia de profesional cancela y crea turnos NUEVOS (dos refs
+ * con ids distintos: «Se canceló» al anterior y «Turno nuevo» al nuevo).
+ */
+export function bookingUpdateNotify(
+  beforeStatus: string,
+  finalStatus: string,
+  slotChanged: boolean
+): Pick<BookingChangeRef, "notify"> {
+  if (finalStatus === "CANCELLED" && beforeStatus !== "CANCELLED") return { notify: "cancelled" };
+  const live = (s: string) => s === "PENDING" || s === "CONFIRMED";
+  if (slotChanged && live(beforeStatus) && live(finalStatus)) return { notify: "moved" };
+  return {};
 }

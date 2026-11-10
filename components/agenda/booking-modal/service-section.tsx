@@ -15,6 +15,7 @@
  */
 import { Select } from "../controls";
 import type { PractitionerOption, ServiceOption } from "./types";
+import { ADMIN_SERVICES_WHERE, servicesFixHint, type ServicesFixHint, type ServicesHintViewer } from "./services-hint";
 
 /**
  * IAM-4b: profesional inicial del turno nuevo. El default (columna, chip o el
@@ -39,8 +40,21 @@ export const NO_BOOKABLE_PRACTITIONERS_COPY =
  * [AS-0a] Profesional sin servicios habilitados (`enabledServiceIds[pid] = []`, todos sus PractitionerService
  * apagados): el select quedaba con un placeholder genérico y parecía roto. Ahora dice quién y dónde se arregla.
  */
-export function noServicesCopy(practitionerName: string): string {
-  return `${practitionerName} no tiene servicios habilitados · Configuración → Profesionales`;
+export function noServicesCopy(practitionerName: string, where: string = ADMIN_SERVICES_WHERE): string {
+  return `${practitionerName} no tiene servicios habilitados · ${where}`;
+}
+
+/**
+ * CF4-NAV: el camino del aviso «sin servicios», con link si el lector puede abrir esa pestaña (`servicesFixHint`).
+ * `<a>` y no `next/link`: sale de la agenda a Configuración (navegación completa, como los links del menú de perfil).
+ */
+export function ServicesHintPath({ hint }: { hint: ServicesFixHint }) {
+  if (!hint.href) return <>{hint.where}</>;
+  return (
+    <a href={hint.href} data-services-hint style={{ color: "inherit", fontWeight: 600, textDecoration: "underline" }}>
+      {hint.where}
+    </a>
+  );
 }
 
 export function ServiceSection({
@@ -52,6 +66,7 @@ export function ServiceSection({
   onServiceChange,
   serviceEnabled,
   durationHint,
+  viewer = null,
 }: {
   practitioners: PractitionerOption[];
   practitionerId: string;
@@ -64,8 +79,11 @@ export function ServiceSection({
   serviceEnabled: boolean | null;
   /** Duración del profesional para el servicio, si difiere de la del servicio ("45m"). */
   durationHint?: number | null;
+  /** CF4-NAV: quién lee el aviso «sin servicios» (adónde lo manda). Sin visor, el texto de siempre sin link. */
+  viewer?: ServicesHintViewer | null;
 }) {
   const practitionerName = practitioners.find((p) => p.id === practitionerId)?.name ?? "El profesional";
+  const hint = servicesFixHint(viewer, practitionerId);
   return (
     <>
       <Select
@@ -115,7 +133,7 @@ export function ServiceSection({
         </Select>
         {practitionerId && services.length === 0 && (
           <div role="status" style={{ fontSize: 12, color: "var(--warn-fg)" }}>
-            {noServicesCopy(practitionerName)}
+            {practitionerName} no tiene servicios habilitados · <ServicesHintPath hint={hint} />
           </div>
         )}
         {/* G6: la ayuda va pegada al control que la resuelve (antes quedaba abajo, entre Título y Fecha). */}
@@ -139,7 +157,7 @@ export function ServiceSection({
             }}
           >
             {practitionerName} no atiende este servicio. Elegí otro servicio u otro profesional
-            (se habilita en Configuración → Profesionales).
+            (se habilita en <ServicesHintPath hint={hint} />).
           </div>
         )}
       </div>

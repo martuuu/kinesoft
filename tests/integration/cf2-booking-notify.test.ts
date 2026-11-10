@@ -13,7 +13,8 @@
  *               cliente refrescaba la campana por el evento y la fila llegaba después.
  *   [CF2-TS1-3] Mail prendido: 1 EmailLog `booking_created_pro` por reserva online (alta y promoción), con el remitente
  *               del consultorio y el link ABSOLUTO a la agenda del día; replay → ninguno más.
- *   [CF2-TS1-4] REQUIRED sin pagar (lo avisa el webhook al confirmarse) y turno cargado por el staff (D-CF2-20) → nada.
+ *   [CF2-TS1-4] REQUIRED sin pagar (lo avisa el webhook al confirmarse) → nada. Turno cargado por el staff: sin mail
+ *               (D-CF2-20) y, desde CF4 (D-CF4-4), exactamente UN push «Turno nuevo para vos» (no «Nuevo turno online»).
  *   [CF2-TS1-5] Push prendido: llega a TODOS los dispositivos del usuario del profesional, sin el nombre del paciente.
  *   [CF2-TS1-6] Membresía suspendida → ni mail ni push.
  *   [CF2-TS1-7] Tope de 3 s: un proveedor colgado no deja colgada la reserva; el log `booking.pro_notify` no trae PHI.
@@ -230,12 +231,16 @@ describe.skipIf(!RUN)("[CF2-TS1] avisos del turno online (campana, mail y push a
     expect(sent).toEqual([]);
     expect(net.loads).toBe(0);
     expect(net.calls).toEqual([]);
-    // Ni el sender del push ni el sink del mail corren: ninguna sentencia del submit toca sus tablas.
+    // Ni el sender del push ni el sink del mail corren: ninguna sentencia del aviso de CF2 toca sus tablas.
+    // CF4 (D-CF4-2, PNP): con VAPID prendido, la ficha NUEVA que crea el turnero suma UNA sentencia, la de destinatarios
+    // de «Paciente nuevo» (Titulares; lleva un EXISTS sobre "PushSubscription"). Es la única que puede nombrar la tabla.
     const queries = recorded().map((e) => e.query);
-    expect(queries.some((q) => /"PushSubscription"|"EmailLog"/.test(q))).toBe(false);
+    const isPatientPushRecipients = (q: string) => /FROM "Membership" m/.test(q) && /"grantCoOwner"/.test(q);
+    expect(queries.filter(isPatientPushRecipients)).toHaveLength(1);
+    expect(queries.some((q) => /"PushSubscription"|"EmailLog"/.test(q) && !isPatientPushRecipients(q))).toBe(false);
     // 38 = lo que hacía el submit (alta sin cobro) ANTES de T-S1, medido con el contador: las preferencias viajan en la
-    // lectura del profesional que ya corría y el aviso no toca la base.
-    expect(run.m.statements).toBe(SUBMIT_STATEMENTS);
+    // lectura del profesional que ya corría y el aviso no toca la base. +1 = la de «Paciente nuevo» de CF4.
+    expect(run.m.statements).toBe(SUBMIT_STATEMENTS + 1);
   });
 
   it("[CF2-TS1-2] alta: la fila de la campana ya existe cuando se publica el evento realtime", async () => {
@@ -326,7 +331,7 @@ describe.skipIf(!RUN)("[CF2-TS1] avisos del turno online (campana, mail y push a
     expect(await bell()).toBe(before);
   });
 
-  it("[CF2-TS1-4] turno cargado por el staff (D-CF2-20) → ni mail ni push", async () => {
+  it("[CF2-TS1-4] turno cargado por el staff → sin mail (D-CF2-20) y un push «Turno nuevo para vos» (D-CF4-4)", async () => {
     stubVapid(true);
     await addDevice(charged.userId);
     asUser(T.userId);
@@ -349,7 +354,9 @@ describe.skipIf(!RUN)("[CF2-TS1] avisos del turno online (campana, mail y push a
     const staffBooking = await db.booking.findFirstOrThrow({ where: { tenantId: T.tenantId, patientId }, select: { id: true } });
     expect(await proMails(staffBooking.id)).toBe(0);
     expect(sent).toEqual([]);
-    expect(net.calls).toEqual([]);
+    // CF4 (D-CF4-4): el aviso del staff es el push por evento (`afterBookingsCommitted` paso 4), no el de CF2.
+    expect(net.calls).toHaveLength(1);
+    expect(JSON.parse(net.calls[0].body)).toMatchObject({ title: "Turno nuevo para vos", tag: `bk-new-${staffBooking.id}` });
   });
 
   it("[CF2-TS1-5] push prendido: llega a cada dispositivo del usuario del profesional, sin el nombre del paciente", async () => {

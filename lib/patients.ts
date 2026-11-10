@@ -55,6 +55,10 @@ import { applyPatientArchivePlansInTx, PlanLifecycleStale } from "@/lib/plans-li
 import { listPatientsDirectory } from "@/lib/patients-list-internal";
 import { ProgramInvariantViolation } from "@/lib/plan-invariants-internal";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
+// CF4 (PNP, D-CF4-2): push de «Paciente nuevo» / «Te asignaron un paciente». Sin VAPID vuelve con 0 sentencias y sin
+// cargar `web-push`; nunca tira (contrato de lib/push-events-internal.ts).
+import { notifyPatientPush } from "@/lib/push-events-internal";
+import type { BookingChangeBy } from "@/lib/push-events-logic";
 import { readOnlyFailure, withReadOnlyResult } from "@/lib/read-only-result";
 import {
   DEFAULT_PATIENT_ARCHIVE_PLANS_ACTION,
@@ -88,6 +92,14 @@ import type {
  * `lib/patients-list-internal.ts` (server-only) porque el export CSV usa la misma lectura SIN paginar y esa vía no
  * tiene que ser un endpoint RPC (toda export de este archivo lo es).
  */
+/**
+ * CF4 (diseño A.4): quién hizo el cambio, para que el aviso no le llegue a esa persona. Mismo armado en todos los
+ * writers. Función local (no exportada): un archivo `"use server"` exporta solo funciones async.
+ */
+function changeBy(actor: { userId?: string | null; practitionerId?: string | null }): BookingChangeBy {
+  return { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null };
+}
+
 export async function listPatients(opts: ListPatientsOptions = {}): Promise<PatientsPage> {
   return listPatientsDirectory(opts, "page");
 }
@@ -183,7 +195,8 @@ async function setPatientArchivedImpl(input: {
   }
   if (outcome.denied) return { ok: false, error: outcome.denied };
   // Post-commit, una vez (enmienda Realtime): solo si L9 canceló turnos.
-  if (outcome.refs.length) await afterBookingsCommitted(actor.tenantId, outcome.refs);
+  // CF4: `by` para el push de los turnos que L9 canceló (las etiquetas de los refs las pone plans-lifecycle, PNW).
+  if (outcome.refs.length) await afterBookingsCommitted(actor.tenantId, outcome.refs, { by: changeBy(actor) });
   revalidatePath("/pacientes");
   revalidatePath(`/pacientes/${input.id}`);
   return { ok: true, data: undefined };
@@ -450,6 +463,15 @@ export async function createPatient(
         alsoUserId: actor.userId,
       });
     }
+    // CF4 (D-CF4-2): push al profesional a cargo (si no es quien lo cargó) y a los Titular(es) sin el actor; el ADMIN
+    // no (la campana de arriba sí lo incluye). Después del commit y ESPERADO: Vercel congela la lambda al responder.
+    // Tope propio de 3 s y nunca tira, así que un push service caído no vuelve el alta un error.
+    await notifyPatientPush(actor.tenantId, changeBy(actor), {
+      kind: "new",
+      source: "staff",
+      patientId: p.id,
+      assignedPractitionerId: p.assignedPractitionerId,
+    });
     revalidatePath("/pacientes");
     return { ok: true, data: { id: p.id } };
   } catch (e) {
@@ -1177,12 +1199,22 @@ async function assignPatientToPractitionerImpl(raw: {
       entityId: input.patientId,
       payload: { from, to: input.practitionerId },
     });
-    return { ok: true as const, data: undefined };
+    return { ok: true as const, data: undefined, changed: from !== input.practitionerId };
   });
   if (!res.ok) return res;
+  // CF4 (D-CF4-2): «Te asignaron un paciente» al profesional NUEVO, después del commit. Re-guardar el mismo profesional
+  // (el select del perfil manda el valor actual) o pasar a «sin asignar» no avisa a nadie.
+  if (res.changed && input.practitionerId) {
+    await notifyPatientPush(actor.tenantId, changeBy(actor), {
+      kind: "assigned",
+      source: "staff",
+      patientId: input.patientId,
+      assignedPractitionerId: input.practitionerId,
+    });
+  }
   revalidatePath(`/pacientes/${input.patientId}`);
   revalidatePath("/pacientes");
-  return res;
+  return { ok: true, data: undefined };
 }
 
 /**
@@ -1425,7 +1457,8 @@ async function bulkArchivePatientsImpl(input: {
           : `No tenés acceso completo a ${outcome.n} de los pacientes elegidos. No se archivó ninguno.`,
     };
   }
-  if (outcome.refs.length) await afterBookingsCommitted(actor.tenantId, outcome.refs);
+  // CF4: idem `setPatientArchived` (refs etiquetados por plans-lifecycle, PNW).
+  if (outcome.refs.length) await afterBookingsCommitted(actor.tenantId, outcome.refs, { by: changeBy(actor) });
   revalidatePath("/pacientes");
   return { ok: true, data: { updated: outcome.count } };
 }

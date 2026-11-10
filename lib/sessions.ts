@@ -830,7 +830,8 @@ async function rescheduleSessionImpl(input: {
 
   if (r.movedBookingId) {
     revalidatePath("/agenda");
-    await afterBookingsCommitted(actor.tenantId, r.refs);
+    // CF4: `by` = quien movió la sesión; el ref sale etiquetado `moved` del core (applyBookingUpdateInTx).
+    await afterBookingsCommitted(actor.tenantId, r.refs, { by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null } });
   }
 
   revalidatePath(`/pacientes/${r.session.program.patientId}`);
@@ -1072,7 +1073,8 @@ async function completeSessionFromSeguimientoImpl(
   const patientId = r.s.program.patientId;
   if (r.refs.length > 0) {
     revalidatePath("/agenda");
-    await afterBookingsCommitted(tenantId, r.refs);
+    // CF4: `by` por contrato; el turno pasa a COMPLETED, que no se etiqueta (no avisa).
+    await afterBookingsCommitted(tenantId, r.refs, { by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null } });
   }
   // Solo el request que ganó el cierre avisa (el doble click no duplica).
   if (r.discharge) await notifyPlanNearingDischarge(tenantId, r.discharge, actor.userId ?? null);

@@ -70,6 +70,12 @@ import "server-only";
  * CF3b PH-S (M24): la sección de la foto de «Mi agenda» (`miAgenda.photo`) no suma sentencias: la foto de la persona
  * (`UserProfile.photoUpdatedAt`) viaja en esa MISMA lectura (`ownLicenseAndPhotoInTx` reemplaza a `ownLicenseInTx` con
  * las columnas de las dos) y `showPhotoPublic` es una columna más del select del profesional propio.
+ *
+ * CF4 PNU (D-CF4-5/6, diseño A.6): la pestaña personal «Avisos» lee `UserPreferences.notificationPrefs` de la PERSONA
+ * (`actor.userId`, la sesión) dentro de la misma tx: +1 sentencia DECLARADA para quien la ve (Titular 43 → 44,
+ * Profesional 6 → 7 en pf2-config-budget; el ADMIN que no atiende ni es co-titular, sin cambio). No se suma a la
+ * lectura de `UserProfile` de la matrícula: es otra tabla, y Prisma 5 sin `relationJoins` la mandaría igual aparte. Lo
+ * de «Turnos online» (mail/push) sale de la fila del profesional propio que ya lee «Mi agenda» (0 sentencias).
  */
 import { runWithRls, type DbClient } from "@/lib/rls";
 // DIR-3c: solo para `ProfessionalPublicProfile` (SERVICE_ONLY, DIR-D12); ver la cabecera.
@@ -105,7 +111,14 @@ import type { PractitionerScheduleSummaryRow } from "@/lib/practitioner-schedule
 import type { PractitionerBookingCapView } from "@/lib/booking-cap-config";
 import { isClinicalMember } from "@/lib/roles-core";
 import type { Honorific } from "@/lib/directory-constants";
-import { mpConnectMode, whatsappMode } from "@/lib/env";
+import { mpConnectMode, webPushVapid, whatsappMode } from "@/lib/env";
+import { isPatientOwnerRecipient } from "@/lib/push-events-logic";
+import {
+  PUSH_EVENT_KEYS,
+  sanitizeNotificationPrefs,
+  type NotificationPrefs,
+  type PushEventKey,
+} from "@/lib/notification-prefs";
 import { signupDialogTarget } from "@/lib/whatsapp/graph";
 import type { WaAccountMode } from "@/lib/whatsapp/types";
 import { publicPractitionerName } from "@/lib/display-name";
@@ -217,7 +230,8 @@ export type PractitionerPublicLeadView = { own: number | null; tenant: number | 
  *     `tenantPublicBookingEnabled`: el del consultorio (apagado = el propio no tiene efecto; de `actor.entitlements`).
  *   - `publicMinLeadMinutes` / `tenantPublicMinLeadMinutes`: crudos, como `PractitionerPublicLeadView`.
  *   - Contacto dentro de la anticipación (T.B): número E.164, opt-in y fecha del consentimiento (ISO o null).
- *   - Avisos de turnos online: mail y push (los dispositivos NO vienen acá: el panel los pide al montar).
+ *   - Avisos de turnos online: mail y push. CF4 PNU: se muestran en la pestaña «Avisos» (`avisos.onlineBooking`, mismo
+ *     dato); acá quedan porque «Mi agenda» los sigue recibiendo del mismo select (0 sentencias).
  *   - CF3 (§30, D-CF3-3/5/12; M22): `showPublicPrice` y `showContactForInsured` (los dos switches propios) y el link
  *     propio del turnero: `tenantSlug` y `bookingUrl` = `bookingHref(slug, practitionerId)` (RELATIVO: el origin solo
  *     existe en el browser, la UI lo completa como `general-panel.tsx:849-853`). El estado honesto del link sale de
@@ -256,6 +270,29 @@ export type ConfiguracionMiAgendaData = {
   photo: { url: string | null; showPublic: boolean };
 };
 
+/**
+ * CF4 PNU (A.6): pestaña personal «Avisos». null = sin pestaña (Secretaria, Facturación, un ADMIN que no atiende, el
+ * soporte).
+ *  - `prefs`: las de la persona ya saneadas (NULL en la base = todo prendido, D-CF4-1).
+ *  - `events`: SOLO los eventos que le pueden llegar, en el orden de la pantalla. Quien atiende: los cuatro (el
+ *    «Paciente nuevo» de los que tiene a cargo). El Titular / co-titular que no atiende: solo «Paciente nuevo» (no
+ *    tiene turnos propios: los otros tres no le llegarían nunca y mostrarlos sería un switch sin efecto).
+ *  - `patientNewScope`: «clinic» si recibe el «Paciente nuevo» de todo el consultorio (Titular / co-titular, D-CF4-2),
+ *    «mine» si solo el de sus pacientes. Cambia el texto del evento.
+ *  - `onlineBooking`: mail y push de «Turnos online» (`Practitioner.notifyBooking*`, la misma action de CF2); null =
+ *    no atiende.
+ *  - `pushConfigured` / `vapidPublicKey`: VAPID en el server. Viaja SOLO la clave pública (la que el navegador necesita
+ *    para `pushManager.subscribe`); la privada y el subject no salen de `lib/env.ts`.
+ */
+export type ConfiguracionAvisosData = {
+  prefs: NotificationPrefs;
+  events: PushEventKey[];
+  patientNewScope: "mine" | "clinic";
+  onlineBooking: { email: boolean; push: boolean } | null;
+  pushConfigured: boolean;
+  vapidPublicKey: string | null;
+};
+
 /** FC-3i: estado de un asset del consultorio (logo, firma) sin la clave de Storage. */
 export type PracticeAssetFlag = { has: boolean; updatedAt: string | null };
 
@@ -284,6 +321,8 @@ export type ConfiguracionTxData = {
   fichas: ConfiguracionFichasData | null;
   /** CF2 (T.C): «Mi agenda» (mismo gate que `fichas`). */
   miAgenda: ConfiguracionMiAgendaData | null;
+  /** CF4 PNU: pestaña «Avisos» (quien atiende, Titular y co-titular; nunca el soporte). */
+  avisos: ConfiguracionAvisosData | null;
   /** FC-3i: logo del consultorio en General (`tenant.sensitive`); null = sin la tarjeta. */
   logo: PracticeAssetFlag | null;
   /** TP-3a: pestaña «Cobros online» (= `getOnlinePaymentsSettings()`); null = sin `tenant.sensitive`. */
@@ -316,6 +355,14 @@ type Gates = {
    */
   miAgenda: boolean;
   /**
+   * CF4 PNU (D-CF4-6, A.6): «Avisos» = quien tiene al menos un evento que le puede llegar: quien atiende (`clinicalSelf`)
+   * o el Titular / co-titular (`isPatientOwnerRecipient`: «Paciente nuevo» del consultorio). Nunca el soporte. La
+   * Secretaria con «Configuración» no la ve aunque el server le acepte un dispositivo (A.8: no tiene eventos).
+   */
+  avisos: boolean;
+  /** `avisos` por ser Titular / co-titular (el «Paciente nuevo» de todo el consultorio). */
+  patientOwner: boolean;
+  /**
    * TP-3a: «Cobros online» = `tenant.sensitive` (lo mismo que `getOnlinePaymentsSettings`; soporte la ve en solo
    * lectura). `tenant.admin` también, porque la lista de profesionales sale de la consulta de Profesionales, que corre
    * con `tenant.admin` (hoy uno no existe sin el otro, como en `directory`).
@@ -341,6 +388,7 @@ function gatesFor(actor: Actor, caps: ReadonlySet<Capability>): Gates {
   const onlineOn = mpConnectMode() !== "off";
   const clinicalSelf =
     !actor.support && !!actor.practitionerId && !!actor.membership && isClinicalMember(actor.membership);
+  const patientOwner = !actor.support && !!actor.membership && isPatientOwnerRecipient(actor.membership);
   return {
     tenantAdmin,
     sensitive,
@@ -353,6 +401,8 @@ function gatesFor(actor: Actor, caps: ReadonlySet<Capability>): Gates {
     directory: tenantAdmin && sensitive && directoryMode() !== "off",
     fichas: clinicalSelf,
     miAgenda: clinicalSelf,
+    avisos: clinicalSelf || patientOwner,
+    patientOwner,
     // TP-3z (decisión del orquestador, regla de Martin «lo que no tiene funcionalidad se quita»): con
     // `MP_CONNECT_MODE=off` las dos pestañas no existen (ni sus lecturas: las cuentas no se piden).
     onlinePayments: tenantAdmin && sensitive && onlineOn,
@@ -460,6 +510,7 @@ export async function loadConfiguracionInTx(
     mpRows,
     tenantLeadRow,
     ownProfile,
+    notifPrefsRow,
   ] = await Promise.all([
       // = getTenantSettings (lib/tenant-settings.ts); además da el horario del consultorio para el resumen de
       // horarios (= `tenantHours` de lib/practitioner-schedule.ts): una sentencia menos.
@@ -657,6 +708,11 @@ export async function loadConfiguracionInTx(
       // la sesión (el soporte no llega: `g.miAgenda` lo excluye). CF3b PH-S: + la foto de la persona en la MISMA
       // lectura (`ownLicenseAndPhotoInTx`, misma vista de matrícula que `ownLicenseInTx`): 0 sentencias nuevas.
       g.miAgenda && myPractitionerId ? ownLicenseAndPhotoInTx(tx, actor.userId) : null,
+      // CF4 PNU: prefs de avisos de la PERSONA (+1 declarada; ver la cabecera). `UserPreferences` es por `userId` (PK) y
+      // no tiene `tenantId` de dominio: el `userId` es el de la sesión, nunca un input.
+      g.avisos
+        ? tx.userPreferences.findUnique({ where: { userId: actor.userId }, select: { notificationPrefs: true } })
+        : null,
     ]);
 
   let tenant: TenantSettings | null = null;
@@ -816,9 +872,31 @@ export async function loadConfiguracionInTx(
             photo: { url: ownProfile?.photoUrl ?? null, showPublic: me.showPhotoPublic },
           }
         : null,
+    avisos: g.avisos ? avisosViewOf(g, notifPrefsRow?.notificationPrefs ?? null, g.miAgenda && me ? me : null) : null,
     onlinePayments,
     myMp,
     previewServicePriceCents: g.onlinePayments ? previewServicePriceOf(services) : null,
+  };
+}
+
+/**
+ * CF4 PNU (A.6): arma la vista de «Avisos» (puro sobre lo ya leído: 0 sentencias). `own` = la fila del profesional
+ * propio (solo si atiende): de ahí salen los switches de «Turnos online».
+ */
+function avisosViewOf(
+  g: Pick<Gates, "miAgenda" | "patientOwner">,
+  rawPrefs: unknown,
+  own: { notifyBookingEmail: boolean; notifyBookingPush: boolean } | null
+): ConfiguracionAvisosData {
+  const attends = g.miAgenda && own !== null;
+  const vapid = webPushVapid();
+  return {
+    prefs: sanitizeNotificationPrefs(rawPrefs),
+    events: attends ? [...PUSH_EVENT_KEYS] : ["patientNew"],
+    patientNewScope: g.patientOwner ? "clinic" : "mine",
+    onlineBooking: attends ? { email: own.notifyBookingEmail, push: own.notifyBookingPush } : null,
+    pushConfigured: vapid !== null,
+    vapidPublicKey: vapid?.publicKey ?? null,
   };
 }
 
@@ -909,7 +987,7 @@ export async function loadConfiguracionPage(
   if (caps.has("tenant.admin") && !caps.has("agenda.viewAll")) throw new ForbiddenError(AGENDA_READ_MSG);
   const g = gatesFor(actor, caps);
   const needsTx =
-    g.tenantAdmin || g.rooms || g.support || g.sensitive || g.fichas || g.miAgenda || g.onlinePayments || g.myMp;
+    g.tenantAdmin || g.rooms || g.support || g.sensitive || g.fichas || g.miAgenda || g.avisos || g.onlinePayments || g.myMp;
   const empty: ConfiguracionTxData = {
     tenant: null,
     insurers: [],
@@ -925,6 +1003,7 @@ export async function loadConfiguracionPage(
     directory: null,
     fichas: null,
     miAgenda: null,
+    avisos: null,
     logo: null,
     onlinePayments: null,
     myMp: null,

@@ -215,15 +215,18 @@ const DATA: ConfiguracionMiAgendaData = {
   photo: { url: PHOTO, showPublic: false },
 };
 
-describe("[PH-U1-8] «Mi agenda»: «Tu foto» arriba, junto a la matrícula", () => {
-  it("orden: foto y matrícula primero (en la misma fila), después las secciones de la agenda", () => {
+// CF4 PNU (§31.4 punto 3): foto y matrícula siguen juntas, pero bajaron a «Tu perfil», al final de la pestaña.
+describe("[PH-U1-8] «Mi agenda»: «Tu foto» junto a la matrícula, en «Tu perfil» al final", () => {
+  it("orden: las secciones de la agenda primero, y «Tu perfil» (foto y matrícula en la misma fila) al final", () => {
     const html = wrap(
       <TweaksProvider>
-        <MiAgendaPanel data={DATA} vapidPublicKey={null} agendaCatalog={{ locations: [], rooms: [] }} />
+        <MiAgendaPanel data={DATA} agendaCatalog={{ locations: [], rooms: [] }} />
       </TweaksProvider>
     );
     const order = Array.from(html.matchAll(/data-mi-agenda-section="([^"]+)"/g), (m) => m[1]);
-    expect(order).toEqual(["foto", "matricula", "servicios", "horarios", "excepciones", "turnero", "avisos"]);
+    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero", "avisos", "perfil"]);
+    const sub = Array.from(html.matchAll(/data-mi-agenda-subsection="([^"]+)"/g), (m) => m[1]);
+    expect(sub).toEqual(["foto", "matricula"]);
     expect(text(html)).toContain(PHOTO_COPY.section);
     // La foto del loader llega a la sección.
     expect(html).toContain(`src="${PHOTO}"`);

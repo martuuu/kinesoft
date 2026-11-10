@@ -28,6 +28,9 @@ import type { ConfiguracionMiAgendaData } from "@/lib/configuracion-page-loader"
 import type { ActionResult } from "@/lib/validation";
 import { turneroInviteText, whatsAppShareUrl } from "@/lib/booking-share";
 
+/** CF4 PNU: la pestaña «Avisos» (el link de «Mi agenda»; los mails y el push de prueba usan la misma ruta). */
+export const AVISOS_TAB_HREF = "/configuracion?tab=avisos";
+
 export const MI_AGENDA_COPY = {
   cardTurnero: "Turnero online",
   turneroIntro:
@@ -36,6 +39,12 @@ export const MI_AGENDA_COPY = {
   sectionServices: "Servicios y precios",
   servicesIntro:
     "Los servicios que atendés, cuánto cobrás y cuáles se pueden reservar por el turnero. Si te falta uno, crealo con «Nuevo servicio».",
+  // CF4 (§31.4 punto 3): foto y matrícula, al final de la pestaña.
+  sectionProfile: "Tu perfil",
+  profileIntro: "Tu foto y tu matrícula: son tuyas, no del consultorio, y valen en todos los consultorios donde atendés.",
+  // CF4 PNU (D-CF4-5): lo que queda de la sección «Avisos» en «Mi agenda».
+  avisosLine: "Los avisos de turnos por mail y al celular ahora están en su propia pestaña:",
+  avisosLink: "Configuración › Avisos",
   sectionWeek: "Días y horarios",
   weekIntro: "Los días y horarios en que atendés cada semana, en cada sede.",
   sectionExceptions: "Vacaciones y días especiales",
@@ -82,8 +91,6 @@ export const MI_AGENDA_COPY = {
   saving: "Guardando…",
   saved: "Listo, quedó guardado.",
   network: "No pudimos guardar. Revisá la conexión y probá de nuevo.",
-  cardNotifications: "Avisos de turnos online",
-  notificationsIntro: "Cuando un paciente reserva un turno con vos desde el turnero, te avisamos.",
   emailLabel: "Avisarme por mail",
   emailHint: "Te llega un mail a la casilla de tu usuario con el día y la hora del turno.",
   pushLabel: "Avisarme con una notificación",
@@ -101,17 +108,19 @@ export const MI_AGENDA_COPY = {
   retry: "Reintentar",
   remove: "Quitar",
   removeConfirmTitle: "¿Quitar este dispositivo?",
-  removeConfirmMessage: "Deja de recibir los avisos de turnos online. Lo podés volver a activar desde ese dispositivo.",
+  // CF4 PNU: desde CF4 el dispositivo recibe todos los avisos de la persona, no solo los de turnos online.
+  removeConfirmMessage: "Deja de recibir tus avisos. Lo podés volver a activar desde ese dispositivo.",
   pushNoVapid: "Los avisos al celular todavía no están habilitados en este consultorio",
   pushChecking: "Revisando este dispositivo…",
   pushIos:
     "En iPhone y iPad las notificaciones funcionan con la app instalada: Compartir → Agregar a inicio, y activalas desde ahí",
-  pushUnsupported: "Este navegador no permite notificaciones. Los avisos te siguen llegando por mail si lo prendiste.",
+  // CF4 PNU: sin «te siguen llegando por mail»: al Titular que no atiende no le llega ningún mail de turnos.
+  pushUnsupported: "Este navegador no permite notificaciones.",
   pushDenied:
     "Las notificaciones de este sitio están bloqueadas en este navegador. Para activarlas, permitilas desde la " +
     "configuración del navegador (el candado junto a la dirección) y volvé a tocar «Activar».",
   pushReady: "Tocá «Activar» y aceptá el permiso que te pide el navegador.",
-  pushActive: "Este dispositivo recibe los avisos de turnos online.",
+  pushActive: "Este dispositivo recibe tus avisos.",
   permissionDismissed: "No se activó: el navegador no recibió el permiso. Probá de nuevo y tocá «Permitir».",
   swTimeout: "Este dispositivo todavía no está listo para recibir avisos. Recargá la página y probá de nuevo.",
   subscribeFailed: "El navegador no pudo activar los avisos en este dispositivo. Probá de nuevo.",

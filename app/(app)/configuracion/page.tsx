@@ -83,6 +83,7 @@ export default async function ConfiguracionPage({
     previewServicePriceCents,
     whatsapp,
     miAgenda,
+    avisos,
   } = loaded;
   // BO3-F: el soporte entra con `getMembershipRole` = ASSISTANT (su nivel de lectura clínica), que en la UI le
   // apagaba horarios, turnero y la pestaña Usuarios aunque el server se los deja (allowlist `withSupportWritable`,
@@ -164,6 +165,9 @@ export default async function ConfiguracionPage({
       // CF2 (T.C): «Mi agenda» sale de la misma tx del loader (0 queries nuevas). De VAPID viaja SOLO la clave pública
       // (la que el navegador necesita para `pushManager.subscribe`); la privada y el subject no salen del server.
       miAgenda={miAgenda}
+      // CF4 PNU (D-CF4-5): «Avisos» sale de la misma tx del loader (+1 sentencia declarada en pf2-config-budget). La clave
+      // PÚBLICA VAPID viaja adentro (`avisos.vapidPublicKey`); la privada y el subject no salen de lib/env.ts.
+      avisos={avisos}
       webPushPublicKey={miAgenda ? webPushVapid()?.publicKey ?? null : null}
       // CF3 (D-CF3-12): el texto de «Compartir por WhatsApp» del link propio nombra al consultorio (del Actor: 0 queries).
       clinicName={actor.tenantName}

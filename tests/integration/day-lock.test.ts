@@ -1153,8 +1153,8 @@ describe.skipIf(!RUN)("SV06b · emisión realtime del candado y los bloqueos", (
     expect(pub).toHaveLength(1);
     const refs = [...pub[0].refs!].sort((a, b) => a.scheduledFor.getTime() - b.scheduledFor.getTime());
     expect(refs).toEqual([
-      { bookingId: withRoom.id, practitionerId: E.practitionerId, scheduledFor: withRoom.scheduledFor, roomId: room.roomId },
-      { bookingId: noRoom.id, practitionerId: E.practitionerId, scheduledFor: noRoom.scheduledFor, roomId: null },
+      { bookingId: withRoom.id, practitionerId: E.practitionerId, scheduledFor: withRoom.scheduledFor, roomId: room.roomId, notify: "cancelled" },
+      { bookingId: noRoom.id, practitionerId: E.practitionerId, scheduledFor: noRoom.scheduledFor, roomId: null, notify: "cancelled" },
     ]);
     // Fechas `Date` desde la tx, no el ISO de `DayLockAffected`.
     expect(refs[0].scheduledFor).toBeInstanceOf(Date);

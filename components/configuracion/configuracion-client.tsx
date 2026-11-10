@@ -16,6 +16,7 @@ import type { SupportSessionRow } from "@/lib/support-session-internal";
 import type { TenantPlanUsageView } from "@/lib/tenant-plan-usage-logic";
 import type { BillingOverview } from "@/lib/saas-billing-types";
 import type {
+  ConfiguracionAvisosData,
   ConfiguracionDirectoryData,
   ConfiguracionMiAgendaData,
   ConfiguracionWhatsAppData,
@@ -59,6 +60,7 @@ const PANEL_LOADERS = {
   facturacion: () => import("./panels/billing-panel"),
   "mis-fichas": () => import("./panels/fichas-panel"),
   "mi-agenda": () => import("./panels/mi-agenda-panel"),
+  avisos: () => import("./panels/avisos-panel"),
   soporte: () => Promise.all([import("./panels/support-messages-panel"), import("./panels/support-access-panel")]),
   exportar: () => import("./panels/export-panel"),
   "cobros-online": () => import("./panels/online-payments-panel"),
@@ -107,6 +109,8 @@ const SupportAccessPanel = dynamic(() => import("./panels/support-access-panel")
 const FichasPanel = dynamic(() => import("./panels/fichas-panel").then((m) => m.FichasPanel), { loading: PanelSkeleton });
 // CF2 (T.C): «Mi agenda» (turnero propio, contacto dentro de la anticipación, avisos), su propio chunk.
 const MiAgendaPanel = dynamic(() => import("./panels/mi-agenda-panel").then((m) => m.MiAgendaPanel), { loading: PanelSkeleton });
+// CF4 PNU (D-CF4-5): «Avisos» (dispositivos, eventos de push y turnos online), su propio chunk.
+const AvisosPanel = dynamic(() => import("./panels/avisos-panel").then((m) => m.AvisosPanel), { loading: PanelSkeleton });
 const ExportPanel = dynamic(() => import("./panels/export-panel").then((m) => m.ExportPanel), { loading: PanelSkeleton });
 // TP-3a (§25.11, techo de /configuracion +0,5 kB): «Cobros online» y «Mi Mercado Pago» fuera del JS inicial, en UN
 // solo chunk (`online-payments-panel` re-exporta `MyMpPanel`). Cada chunk diferido nuevo suma ~20 B al runtime de
@@ -212,7 +216,15 @@ type Props = {
    * Facturación, un Titular/Admin que no atiende, soporte).
    */
   miAgenda?: ConfiguracionMiAgendaData | null;
-  /** CF2 (T.C): clave PÚBLICA VAPID para `pushManager.subscribe`; null = push sin configurar en el server. */
+  /**
+   * CF4 PNU (D-CF4-5/6): «Avisos» de la persona (quien atiende, Titular y co-titular). null/ausente = sin pestaña. Trae
+   * su propia clave pública VAPID (del loader).
+   */
+  avisos?: ConfiguracionAvisosData | null;
+  /**
+   * @deprecated CF4 PNU: la clave pública VAPID viaja en `avisos.vapidPublicKey` («Este dispositivo» se mudó a
+   * «Avisos»). Se ignora; queda para no romper a la página mientras se aplica su handoff.
+   */
   webPushPublicKey?: string | null;
   /** CF3 (D-CF3-12): nombre del consultorio para el texto de «Compartir por WhatsApp» de «Mi agenda» (del Actor). */
   clinicName?: string;
@@ -232,6 +244,7 @@ export function ConfiguracionClient(props: Props) {
   const myMp = props.myMp ?? null;
   const whatsapp = props.whatsapp ?? null;
   const miAgenda = props.miAgenda ?? null;
+  const avisos = props.avisos ?? null;
   const access: ConfigTabAccess = {
     ...props.access,
     canExport,
@@ -241,6 +254,7 @@ export function ConfiguracionClient(props: Props) {
     myMp: myMp !== null,
     whatsapp: whatsapp !== null,
     miAgenda: miAgenda !== null,
+    avisos: avisos !== null,
   };
   const visible = visibleConfigTabs(access, props.modules);
   const [tab, setTabRaw] = useState<Tab>(() => initialConfigTab(props.initialTab, visible));
@@ -404,15 +418,17 @@ export function ConfiguracionClient(props: Props) {
       {tab === "mi-agenda" && can("mi-agenda") && miAgenda && (
         <MiAgendaPanel
           data={miAgenda}
-          vapidPublicKey={props.webPushPublicKey ?? null}
           readOnly={!!props.readOnly}
           onDirtyChange={setMiAgendaDirty}
           clinicName={props.clinicName ?? ""}
           // CF3: quien tiene «Configuración» ya trae sedes (y salas, con `schedule.configure`) en el loader; sin eso
           // (`tenantAdmin` false → `locations` vacío) el panel las pide al montar la semana.
           agendaCatalog={props.access.tenantAdmin ? { locations: props.locations, rooms: props.rooms } : null}
+          // CF4 PNU: la línea «Avisos» cambia de pestaña acá (con el dirty-guard), sin recargar la página.
+          onGoToAvisos={can("avisos") ? () => void setTab("avisos") : undefined}
         />
       )}
+      {tab === "avisos" && can("avisos") && avisos && <AvisosPanel data={avisos} readOnly={!!props.readOnly} />}
       {tab === "cobros-online" && can("cobros-online") && onlinePayments && (
         <MercadoPagoTab
           tab="cobros-online"

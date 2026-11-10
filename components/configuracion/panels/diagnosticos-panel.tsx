@@ -33,7 +33,7 @@ export function DiagnosticosPanel({ conditions }: { conditions: CustomConditionR
             <p style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 6, maxWidth: 640, lineHeight: 1.45 }}>
               Crea diagnósticos propios cuando el catálogo CIE-10 base no alcanza.
               Quedan disponibles para todo el consultorio y se pueden asignar como
-              diagnóstico confirmado desde la pantalla de Diagnóstico.
+              diagnóstico del paciente desde su perfil.
             </p>
           </div>
           <Button variant="primary" onClick={() => setCreating(true)}>

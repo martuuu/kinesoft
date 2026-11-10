@@ -26,7 +26,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import {
   createBooking,
   createBookingsBatch,
@@ -78,6 +78,8 @@ import { createClinicalNote, voidClinicalNote } from "@/lib/clinical-notes";
 import { shareClinicalNoteWithPatient, revokePatientDocument } from "@/lib/patient-documents";
 import { searchDiagnoses, createTenantDiagnosis } from "@/lib/diagnoses";
 import { removeTenantLogo, updateOwnSignatureInfo } from "@/lib/practice-assets";
+import { updateNotificationPrefs } from "@/lib/preferences";
+import { sanitizeNotificationPrefs } from "@/lib/notification-prefs";
 import { GET as getFichaDownload } from "@/app/api/pacientes/[id]/fichas/[noteId]/[format]/route";
 import { GET as getRecordDownload } from "@/app/api/pacientes/[id]/historia-clinica/[format]/route";
 import { getPatientTimeline, getPatientClinicalSummary } from "@/lib/clinical-notes-read";
@@ -1431,6 +1433,39 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
         return updateOwnSignatureInfo({ honorific: "LIC", licenseNumber: fx.license as string });
       },
       effect: async (fx, db) => (await db.practitioner.count({ where: { tenantId: fx.host.tenantId, licenseNumber: fx.license as string } })) > 0,
+    },
+    // CF4 PNU (D-CF4-1/6): las prefs de avisos son de la PERSONA (fila por `userId`). La pestaña «Avisos» la ven quien
+    // atiende y el Titular / co-titular, pero la action acepta a cualquier miembro: apagar tus propios avisos no le da
+    // nada a nadie (y a quien no tiene eventos no le cambia nada). El soporte, solo lectura (`writableError`).
+    {
+      kind: "write",
+      name: "CF4 · updateNotificationPrefs (las propias)",
+      cells: {
+        XT: { exp: "isolated", note: "escribe las SUYAS: la persona no es de K" },
+        OWNER: "ok",
+        BASIC: "ok",
+        ASSISTANT: { exp: "ok", note: "la action no mira el rol; la pestaña no se le muestra (D-CF4-6)" },
+        ASSISTANT_CFG: "ok",
+        BILLING: "ok",
+        ADMIN: "ok",
+        PRO_CFG: "ok",
+        CO_OWNER: "ok",
+        GENERAL: "ok",
+        SUPPORT: "ro",
+      },
+      act: async (fx) => {
+        const uid = (await getActor()).userId;
+        fx.prefsUserId = uid;
+        // Fixture fresca por celda: NULL = todo prendido (la persona puede venir de otra fila de la matriz).
+        await db.userPreferences.updateMany({ where: { userId: uid }, data: { notificationPrefs: Prisma.DbNull } });
+        return updateNotificationPrefs({ push: { bookingChanged: false } });
+      },
+      effect: async (fx, db) => {
+        const uid = fx.prefsUserId as string;
+        const member = await db.membership.count({ where: { tenantId: fx.host.tenantId, userId: uid } });
+        const row = await db.userPreferences.findUnique({ where: { userId: uid }, select: { notificationPrefs: true } });
+        return member > 0 && sanitizeNotificationPrefs(row?.notificationPrefs).push.bookingChanged === false;
+      },
     },
     // Descargas del equipo (FC-2g): 200 solo con `canRead` de la HC; Secretaria/Facturación/ADMIN/ajeno → 404 y
     // soporte → 403, sin evento de audit.

@@ -2,17 +2,19 @@ import { expect, test } from "@playwright/test";
 
 /**
  * CF-E2E (§28): sueltos de pantalla de la tanda CF, con el Titular del consultorio de siempre (Individual · Kine).
- *  - `/diagnostico` muestra «Próximamente» (decisión 8 de Martin) en vez del asistente.
+ *  - `/diagnostico` → CF4-NAV (§31.4, Martin 09-nov): ya no muestra «Próximamente»; redirige a /dashboard y no está en
+ *    el menú.
  *  - [CF-F] la campana vive en la barra lateral (Apariencia «Barra lateral», el default): se ve fuera del dashboard
  *    (antes solo estaba en el dashboard) y en el dashboard no aparece dos veces.
  *  - `/favicon.ico` responde 200 (antes 404: el manifest y los navegadores lo piden igual).
  */
-test("[CF-E2E] /diagnostico muestra «Próximamente»", async ({ page }) => {
+test("[CF4-NAV1] /diagnostico redirige a /dashboard y no está en el menú", async ({ page }) => {
   await page.goto("/diagnostico");
-  await expect(page).toHaveURL(/\/diagnostico$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Próximamente" })).toBeVisible();
-  await expect(page.getByText("Estamos terminando la guía de diagnóstico.", { exact: false })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Volver al inicio" })).toHaveAttribute("href", "/dashboard");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  const aside = page.getByRole("complementary", { name: "Navegación principal" });
+  await expect(aside).toBeVisible();
+  await expect(aside.locator('a[href="/diagnostico"]')).toHaveCount(0);
+  await expect(aside.getByRole("link", { name: "Configuración" })).toBeVisible();
 });
 
 test("[CF-E2E] la campana de notificaciones está en la barra lateral, también fuera del dashboard", async ({ page }) => {

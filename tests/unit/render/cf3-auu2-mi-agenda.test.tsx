@@ -251,18 +251,19 @@ describe("[CF3-AUU2] pestañas e inicial por rol", () => {
 describe("[CF3-AUU2] secciones de «Mi agenda»", () => {
   it("[CF3-AUU2-6] cinco secciones en orden, con los editores en modo propio", () => {
     mounted.length = 0;
-    const html = wrap(<MiAgendaPanel data={DATA} vapidPublicKey={null} clinicName="TMP" agendaCatalog={{ locations: [], rooms: [] }} />);
+    const html = wrap(<MiAgendaPanel data={DATA} clinicName="TMP" agendaCatalog={{ locations: [], rooms: [] }} />);
     const order = Array.from(html.matchAll(/data-mi-agenda-section="([^"]+)"/g), (m) => m[1]);
-    // CF3b PH-U1 (M24): «Tu foto» arriba y, junto a ella, «Matrícula» (CT-L la había dejado al final); las cinco de la
-    // agenda después, en su orden (`tests/unit/render/ph-u1-photo-section.test.tsx` [PH-U1-8]).
-    expect(order).toEqual(["foto", "matricula", "servicios", "horarios", "excepciones", "turnero", "avisos"]);
+    // CF4 PNU (§31.4 punto 3): «Servicios y precios» vuelve a ser la PRIMERA; «Avisos» es una línea con el link a su
+    // pestaña y foto + matrícula bajan a «Tu perfil», al final (`ph-u1-photo-section.test.tsx` [PH-U1-8]).
+    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero", "avisos", "perfil"]);
     const t = text(html);
     for (const title of [
       MI_AGENDA_COPY.sectionServices,
       MI_AGENDA_COPY.sectionWeek,
       MI_AGENDA_COPY.sectionExceptions,
       MI_AGENDA_COPY.cardTurnero,
-      MI_AGENDA_COPY.cardNotifications,
+      MI_AGENDA_COPY.avisosLink,
+      MI_AGENDA_COPY.sectionProfile,
     ])
       expect(t).toContain(title);
     expect(mounted.find((m) => m.editor === "services")?.props).toMatchObject({ practitionerId: "pr_1", scope: "self" });
@@ -272,14 +273,14 @@ describe("[CF3-AUU2] secciones de «Mi agenda»", () => {
 
   it("[CF3-AUU2-7] sin catálogo del loader, la semana espera las sedes (SSR: «Cargando…», sin pedirlas en el server)", () => {
     mounted.length = 0;
-    const html = wrap(<MiAgendaPanel data={DATA} vapidPublicKey={null} />);
+    const html = wrap(<MiAgendaPanel data={DATA} />);
     expect(text(html)).toContain(MI_AGENDA_COPY.catalogLoading);
     expect(mounted.some((m) => m.editor === "schedule")).toBe(false);
     expect(catalogCalls.locations).toBe(0);
   });
 
   it("[CF3-AUU2-8] link propio habilitado: ruta con su id, «Copiar» y «Compartir por WhatsApp» con el texto de invitación", () => {
-    const html = wrap(<MiAgendaPanel data={DATA} vapidPublicKey={null} clinicName="Consultorio TMP" agendaCatalog={{ locations: [], rooms: [] }} />);
+    const html = wrap(<MiAgendaPanel data={DATA} clinicName="Consultorio TMP" agendaCatalog={{ locations: [], rooms: [] }} />);
     expect(html).toContain('data-own-booking-link="on"');
     expect(html).toContain('value="/c/tmp/booking?pro=pr_1"');
     const wa = ownBookingWhatsAppHref("Consultorio TMP", "Ana Gómez", "/c/tmp/booking?pro=pr_1").replace(/&/g, "&amp;");
@@ -289,12 +290,12 @@ describe("[CF3-AUU2] secciones de «Mi agenda»", () => {
   });
 
   it("[CF3-AUU2-9] link deshabilitado con el motivo: switch propio apagado / turnero del consultorio apagado", () => {
-    const own = wrap(<MiAgendaPanel data={{ ...DATA, ownPublicBookingEnabled: false, publicBookingEnabled: false }} vapidPublicKey={null} />);
+    const own = wrap(<MiAgendaPanel data={{ ...DATA, ownPublicBookingEnabled: false, publicBookingEnabled: false }} />);
     expect(own).toContain('data-own-booking-link="off"');
     expect(text(own)).toContain(MI_AGENDA_COPY.linkOffOwn);
     expect(own).not.toMatch(/href="https:\/\/wa\.me/);
     expect(own).toMatch(/<input[^>]*aria-label="Tu link para sacar turno"[^>]*disabled=""/);
-    const tenant = wrap(<MiAgendaPanel data={{ ...DATA, tenantPublicBookingEnabled: false }} vapidPublicKey={null} />);
+    const tenant = wrap(<MiAgendaPanel data={{ ...DATA, tenantPublicBookingEnabled: false }} />);
     expect(text(tenant)).toContain(MI_AGENDA_COPY.linkOffTenant);
     expect(text(tenant)).not.toContain(MI_AGENDA_COPY.linkOffOwn);
   });
@@ -311,13 +312,13 @@ describe("[CF3-AUU2] secciones de «Mi agenda»", () => {
   });
 
   it("[CF3-AUU2-11] precio visible y WhatsApp para OS: switches con su label y el estado guardado", () => {
-    const html = wrap(<MiAgendaPanel data={{ ...DATA, showPublicPrice: false }} vapidPublicKey={null} />);
+    const html = wrap(<MiAgendaPanel data={{ ...DATA, showPublicPrice: false }} />);
     expect(html).toMatch(new RegExp(`role="switch"[^>]*aria-checked="false"[^>]*aria-label="${MI_AGENDA_COPY.priceLabel}"`));
     expect(text(html)).toContain(MI_AGENDA_COPY.priceHintOff);
     expect(html).toMatch(new RegExp(`role="switch"[^>]*aria-checked="false"[^>]*aria-label="${MI_AGENDA_COPY.insuredLabel}"`));
     expect(text(html)).toContain(MI_AGENDA_COPY.insuredHintOff);
     // Sin número guardado, el hint dice qué falta.
-    const noPhone = wrap(<MiAgendaPanel data={{ ...DATA, contactWhatsapp: null }} vapidPublicKey={null} />);
+    const noPhone = wrap(<MiAgendaPanel data={{ ...DATA, contactWhatsapp: null }} />);
     expect(text(noPhone)).toContain(MI_AGENDA_COPY.insuredNeedsPhone);
   });
 
@@ -335,7 +336,7 @@ describe("[CF3-AUU2] secciones de «Mi agenda»", () => {
   });
 
   it("[CF3-AUU2-13] a 390 px nada fuerza ancho fijo: grilla minmax(0,1fr), fila del link con wrap y input sin min-width", () => {
-    const html = wrap(<MiAgendaPanel data={DATA} vapidPublicKey={null} agendaCatalog={{ locations: [], rooms: [] }} />);
+    const html = wrap(<MiAgendaPanel data={DATA} agendaCatalog={{ locations: [], rooms: [] }} />);
     expect(html).toContain("grid-template-columns:minmax(0, 1fr)");
     expect(html).toMatch(/flex-wrap:wrap[^"]*"[^>]*>\s*<input[^>]*class="k-input"[^>]*style="flex:1 1 220px;min-width:0/);
     // Ningún ancho fijo mayor a 390 en estilos inline.

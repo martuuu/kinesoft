@@ -38,7 +38,7 @@ const VERTICAL_OPTIONS: ReadonlyArray<{ value: OnboardingVertical; label: string
   {
     value: "KINESIOLOGY",
     label: "Kinesiología y osteopatía",
-    help: "Agenda, pacientes y cobros, más planes de tratamiento, sesiones, diagnóstico y ejercicios.",
+    help: "Agenda, pacientes y cobros, más planes de tratamiento, sesiones y ejercicios.",
   },
   {
     value: "GENERAL",

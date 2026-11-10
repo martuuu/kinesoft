@@ -128,3 +128,24 @@ export function mergeAgendaViewPrefs(
   if (locationChanged && patch.roomId === undefined) delete next.roomId;
   return sanitizeAgendaViewPrefs(next);
 }
+
+// ── Avisos push por evento (CF4 PNU, D-CF4-1 / A.6) ──
+/**
+ * Escritura: patch parcial y ESTRICTO de `UserPreferences.notificationPrefs`. Una clave desconocida (dentro o fuera de
+ * `push`) o un valor no booleano → error: la UI manda una sola clave por toggle y cualquier otra cosa es un cliente
+ * roto o forjado. La lectura no pasa por acá: `sanitizeNotificationPrefs` (lib/notification-prefs.ts) es total.
+ */
+export const NotificationPrefsPatchSchema = z
+  .object({
+    push: z
+      .object({
+        bookingForMe: z.boolean(),
+        bookingChanged: z.boolean(),
+        patientArrived: z.boolean(),
+        patientNew: z.boolean(),
+      })
+      .partial()
+      .strict(),
+  })
+  .partial()
+  .strict();

@@ -285,12 +285,12 @@ describe("[CF2-TU1] «Activar en este dispositivo»", () => {
     const subscribe = vi.fn(async () => ({ toJSON: () => JSON_SUB, unsubscribe }));
     const { d } = deps({
       serviceWorkerReady: async () => ({ pushManager: { subscribe, getSubscription: async () => null } }),
-      save: async () => ({ ok: false, error: "Este navegador no es compatible con los avisos de turnos." }),
+      save: async () => ({ ok: false, error: "Este navegador no es compatible con los avisos al celular." }),
     });
     await expect(activateThisDevice(d)).resolves.toEqual({
       ok: false,
       reason: "save-failed",
-      error: "Este navegador no es compatible con los avisos de turnos.",
+      error: "Este navegador no es compatible con los avisos al celular.",
     });
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });

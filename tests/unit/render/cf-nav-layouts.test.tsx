@@ -7,7 +7,8 @@
  * (`planes/[discipline]`, `biblioteca/[slug]`, `seguimiento/[sessionId]`) heredan el layout del segmento.
  * Como Next renderiza layout y página EN PARALELO, cada `page.tsx` corta igual antes de sus queries (patrón VX-Z B1).
  *
- * [CF-J1] /diagnostico muestra «Próximamente» (`ComingSoon`) tras el muro de módulo, sin cargar el wizard.
+ * [CF-J1] → [CF4-NAV1] (§31.4, Martin 09-nov): /diagnostico ya no muestra «Próximamente»: la página redirige siempre a
+ * /dashboard (como /reportes), para cualquier rol y consultorio, sin cargar el wizard. El layout sigue igual.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import fs from "node:fs";
@@ -44,7 +45,6 @@ import BibliotecaLayout from "@/app/(app)/biblioteca/layout";
 import TerapiaManualLayout from "@/app/(app)/terapia-manual/layout";
 import PlanesLayout from "@/app/(app)/planes/layout";
 import DiagnosticoPage from "@/app/(app)/diagnostico/page";
-import { ComingSoon } from "@/components/ui/coming-soon";
 
 type Layout = (p: { children: ReactNode }) => Promise<ReactElement>;
 
@@ -115,10 +115,11 @@ describe("[CF-I2] layouts clínicos: sin clinical.read → /dashboard", () => {
   });
 });
 
-describe("[CF-I2] cada page.tsx de los cinco segmentos corta sin clinical.read antes de sus queries", () => {
+// CF4-NAV: /diagnostico/page.tsx ya no hace queries (solo `redirect`), así que sale de esta lista: lo cubre [CF4-NAV1].
+describe("[CF-I2] cada page.tsx de los cuatro segmentos con queries corta sin clinical.read antes de ellas", () => {
   const APP = path.join(process.cwd(), "app", "(app)");
   const CUT = "if (!(await clinicalSurfaceAllowed())) return null;";
-  it.each(["diagnostico", "planes", "biblioteca", "seguimiento", "terapia-manual"])("%s/page.tsx", (seg) => {
+  it.each(["planes", "biblioteca", "seguimiento", "terapia-manual"])("%s/page.tsx", (seg) => {
     const src = fs.readFileSync(path.join(APP, seg, "page.tsx"), "utf8");
     expect(src).toContain(CUT);
     const body = src.slice(src.indexOf("export default async function"));
@@ -129,25 +130,25 @@ describe("[CF-I2] cada page.tsx de los cinco segmentos corta sin clinical.read a
   });
 });
 
-describe("[CF-J1] /diagnostico = «Próximamente»", () => {
-  it("con el módulo y clinical.read devuelve ComingSoon con el copy de Martin", async () => {
-    session.actor = actorWith(KINE, m("PRACTITIONER", true));
-    const el = (await DiagnosticoPage()) as ReactElement;
-    expect(el.type).toBe(ComingSoon);
-    const html = renderToStaticMarkup(el);
-    expect(html).toContain("Diagnóstico");
-    expect(html).toContain("Próximamente");
-    expect(html).toContain(
-      "Estamos terminando la guía de diagnóstico. Mientras tanto, cargá el diagnóstico en el perfil del paciente, en Resumen.",
-    );
-    expect(html).toContain('href="/dashboard"');
-    expect(html).toContain("Volver al inicio");
-    expect(html).toMatch(/<h1[^>]*class="k-display"[^>]*>Próximamente<\/h1>/);
+describe("[CF4-NAV1] /diagnostico redirige a /dashboard para todos", () => {
+  it.each([
+    ["Profesional en Kine", KINE, m("PRACTITIONER", true)],
+    ["Titular que atiende en Kine", KINE, m("OWNER", true)],
+    ["Titular en General", GENERAL, m("OWNER", true)],
+    ["Secretaria en Kine", KINE, m("ASSISTANT", false)],
+  ] as const)("%s → /dashboard", async (_n, ent, membership) => {
+    session.actor = actorWith(ent, membership);
+    expect(await redirectTo(Promise.resolve().then(() => DiagnosticoPage()))).toBe("/dashboard");
   });
 
-  it("sin el módulo (General) no renderiza nada: el layout decide", async () => {
-    session.actor = actorWith(GENERAL, m("OWNER", true));
-    expect(await DiagnosticoPage()).toBeNull();
+  it("sin actor también (la URL vieja o el deep-link de C10 no muestran nada)", async () => {
+    expect(await redirectTo(Promise.resolve().then(() => DiagnosticoPage()))).toBe("/dashboard");
+  });
+
+  it("ya no muestra «Próximamente» (no importa ComingSoon)", () => {
+    const src = fs.readFileSync(path.join(process.cwd(), "app", "(app)", "diagnostico", "page.tsx"), "utf8");
+    expect(src).not.toContain("coming-soon");
+    expect(src).toContain('redirect("/dashboard")');
   });
 
   it("no importa el wizard, la pantalla ni el catálogo (no los carga)", () => {

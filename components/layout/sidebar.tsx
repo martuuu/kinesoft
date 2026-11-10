@@ -59,9 +59,8 @@ export const PLATFORM_HREF = "/plataforma";
 
 /**
  * Entradas del nav para el actor: módulos del tenant + capabilities del rol.
- * Es `navFor` pelado: Configuración declara `capability: "tenant.admin"` en
- * `lib/nav.ts` (la página se abre para cualquier miembro desde PL-F1b, pero el
- * resto llega a Soporte por el menú de perfil), así que no hace falta un filtro
+ * Es `navFor` pelado: Configuración es de todo miembro desde CF4-NAV (`memberOnly` en
+ * `lib/nav.ts`; abre en la pestaña personal de cada uno), así que no hace falta un filtro
  * propio acá. Se mantiene el nombre porque lo comparten
  * sidebar, topbar y los tests de render.
  */

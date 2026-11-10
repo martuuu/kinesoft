@@ -554,7 +554,8 @@ async function createPlanFromDiagnosisImpl(
   }
 
   if (!out.idempotent) {
-    await afterBookingsCommitted(tenantId, out.refs);
+    // CF4: `by` = quien creó el plan desde el diagnóstico (push «Te agendaron N turnos» al profesional).
+    await afterBookingsCommitted(tenantId, out.refs, { by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null } });
     if (out.practitionerUserId && out.practitionerUserId !== actor.userId) {
       // Aviso resumen al responsable, sin PHI (ni nombre, ni título, ni diagnóstico).
       await notify({

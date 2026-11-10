@@ -147,7 +147,8 @@ const bookingCalls = () => realtimeFake.calls.filter((c): c is RealtimeFakeCall 
  * write-path no informa la sala», que es justamente un gap.
  */
 function norm(r: BookingChangeRef): BookingChangeRef {
-  const { prev, kind, ...rest } = r;
+  // CF4: `notify` es solo para el push (paso 4 del hook); no viaja en el mensaje realtime, así que no se compara acá.
+  const { prev, kind, notify: _notify, ...rest } = r;
   return { ...rest, kind: kind ?? "booking", ...(prev ? { prev } : {}) };
 }
 

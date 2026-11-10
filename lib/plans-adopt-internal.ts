@@ -13,6 +13,7 @@ import { bookingHasMoney } from "@/lib/plan-pricing";
 import { disciplineLabel } from "@/lib/plan-display";
 import { assertProgramInvariantsInTx, ProgramInvariantViolation } from "@/lib/plan-invariants-internal";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
+import type { BookingChangeBy } from "@/lib/push-events-logic";
 import { casProgramUpdateInTx, PlanLifecycleStale, sameInstant } from "@/lib/plans-lifecycle-internal";
 import { PLAN_LIFECYCLE_COPY } from "@/lib/plans-lifecycle-state";
 import { loadProgramForEngineInTx, type ProgramEngineRow } from "@/lib/plans-load-internal";
@@ -265,7 +266,21 @@ export async function previewGenerateInTx(
   return manage ? preview : scheduleOnlyPreview(preview);
 }
 
-export type AdoptTxOut = { patientId: string; refs: BookingChangeRef[] };
+export type AdoptTxOut = {
+  patientId: string;
+  refs: BookingChangeRef[];
+  /**
+   * CF4: quién hizo el cambio, para el push «Te agendaron N turnos» de los turnos que crea el motor (ya vienen
+   * etiquetados `created` de `commitPlanRowsInTx`). Lo estampa el `*InTx` con el actor, así los callers de
+   * `afterAdoptCommit` (`plans-adopt.ts`) no cambian. Ausente = sin push (fail-safe).
+   */
+  by?: BookingChangeBy;
+};
+
+/** CF4 (A.4): `by` del actor para el push al profesional del turno. */
+function bookingChangeByOf(actor: Actor): BookingChangeBy {
+  return { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null };
+}
 
 /**
  * Commit de "Agendar sesiones pendientes" en la tx del caller. `stateToken` del
@@ -324,7 +339,7 @@ export async function generateInTx(
       generationId: written.generationId,
     },
   });
-  return { patientId, refs: written.refs, createdBookings: written.createdBookings, adoptedBookings: written.adoptedBookings };
+  return { patientId, refs: written.refs, by: bookingChangeByOf(actor), createdBookings: written.createdBookings, adoptedBookings: written.adoptedBookings };
 }
 
 function commitProgramOf(rc: ReclassifiedPlan) {
@@ -508,7 +523,7 @@ export async function linkBookingInTx(
     entityId: program.id,
     payload: { bookingId: booking.id, sessionId: session!.id, index: session!.index, bookingStatus: booking.status },
   });
-  return { patientId, refs: written.refs, updatedAt, sessionId: session!.id };
+  return { patientId, refs: written.refs, by: bookingChangeByOf(actor), updatedAt, sessionId: session!.id };
 }
 
 export type AdoptSeriesInput = {
@@ -606,7 +621,7 @@ export async function adoptSeriesInTx(
     entityId: program.id,
     payload: { bookings: assignments.length, sessionsAdded: added, totalSessions, bookingIds: adopted.map((a) => a.bookingId) },
   });
-  return { patientId, refs: written.refs, updatedAt, adopted, totalSessions };
+  return { patientId, refs: written.refs, by: bookingChangeByOf(actor), updatedAt, adopted, totalSessions };
 }
 
 // ─── Sacar del plan (plans.manage) ───────────────────────────────────────────
@@ -713,7 +728,7 @@ export async function removeBookingFromPlanInTx(
  * paciente (detalle del plan, Seguimiento).
  */
 export async function afterAdoptCommit(tenantId: string, out: AdoptTxOut): Promise<void> {
-  await afterBookingsCommitted(tenantId, out.refs);
+  await afterBookingsCommitted(tenantId, out.refs, { by: out.by });
   revalidatePath(`/pacientes/${out.patientId}`);
   revalidatePath("/seguimiento");
 }

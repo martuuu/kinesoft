@@ -41,18 +41,17 @@ export function Button({
   className,
   children,
   busy,
-  disabled,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & ButtonLookProps & { busy?: boolean }) {
+  // `disabled` NO se desestructura: queda en la posición en que lo pasó el que llama, así el HTML conserva el orden de
+  // atributos de antes de CF4 (hay tests que lo afirman). Con `busy` se reasigna la misma clave (no cambia de lugar).
+  const props: ButtonHTMLAttributes<HTMLButtonElement> = { ...rest };
+  if (busy) {
+    props.disabled = true;
+    props["aria-busy"] = true;
+  }
   return (
-    <button
-      className={buttonClassName({ variant, size, block, className })}
-      // `disabled` y `aria-busy` ANTES del spread: conserva el orden de atributos de antes de CF4 (tests y snapshots
-      // que buscan `disabled` antes de `data-testid`). `rest` ya no trae `disabled` (se desestructura arriba).
-      disabled={busy || disabled}
-      aria-busy={busy || rest["aria-busy"] || undefined}
-      {...rest}
-    >
+    <button className={buttonClassName({ variant, size, block, className })} {...props}>
       {children}
     </button>
   );

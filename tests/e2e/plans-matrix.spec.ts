@@ -47,7 +47,9 @@ test("[QA-E] menú por plan: Individual Kine sin «Sala de espera»; Consultorio
   // Individual · Kinesiología (el Titular de la suite).
   const ind = await expectMenu(page, fx.tenantId, fx.owner.id);
   expect(ind).not.toContain("/sala");
-  expect(ind).toEqual(expect.arrayContaining(["/agenda", "/pacientes", "/planes", "/diagnostico", "/biblioteca", "/configuracion"]));
+  // CF4-NAV (§31.4): «Diagnóstico» salió del nav para todos (la ruta redirige a /dashboard).
+  expect(ind).toEqual(expect.arrayContaining(["/agenda", "/pacientes", "/planes", "/biblioteca", "/configuracion"]));
+  expect(ind).not.toContain("/diagnostico");
 
   // Consultorio · General (Titular).
   const g = await loginAs(browser, pf.general.owner);

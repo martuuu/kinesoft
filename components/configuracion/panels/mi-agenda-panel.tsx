@@ -8,10 +8,8 @@
  * permiso» en el server con `assertSelfOrScheduleConfigure`).
  *
  * CF3 (§30, D-CF3-13): pasa a ser la configuración COMPLETA del profesional y su pestaña inicial sin «Configuración»
- * (`initialConfigTab`). Siete secciones (las dos de la persona, de CF3b, arriba), en este orden:
- *   0. CF3b PH-U1 (M24): «Tu foto» (`PhotoSection`) y, al lado, «Matrícula» (ver 6): lo que se ve de VOS (avatar,
- *      turnero, sede) va primero, antes de cómo atendés. CT-L había dejado la matrícula al final; PH-U1 la sube junto a
- *      la foto (pedido del orquestador: «arriba, junto a la matrícula»): son los dos datos de la persona de la pestaña.
+ * (`initialConfigTab`). CF4 (§31.4 punto 3, decisión de Martin del 09-nov): «Servicios y precios» vuelve a ser la
+ * PRIMERA sección (PH-U1 había subido foto y matrícula arriba y el profesional no encontraba «Nuevo servicio»). Orden:
  *   1. «Servicios y precios»: `ServicesEditor` con `scope="self"` (AU-U1: precio propio, «Nuevo servicio»).
  *   2. «Días y horarios»: `ScheduleEditor` (el mismo de Profesionales, sin tocarlo).
  *   3. «Vacaciones y días especiales»: `ExceptionsEditor` (ídem).
@@ -23,16 +21,17 @@
  *      contacto «Si te piden un turno antes» (D-CF2-9) y el WhatsApp para pacientes con obra social (D-CF3-5). Este
  *      último va DESPUÉS del contacto y no antes (el orden del brief) porque usa el MISMO número guardado ahí: prenderlo
  *      sin número es un error que el usuario no puede resolver sin bajar.
- *   5. «Avisos de turnos online» (D-CF2-11/12): mail y notificación; «Este dispositivo» en `PushDeviceCard`.
- *   6. CF3b CT-L (M23): «Matrícula» de la PERSONA (`LicenseSection`), opcional; la ve el Titular en Usuarios antes de
- *      dar «Co-titular». Es un dato de la cuenta, no de cómo se atiende: por eso va con la foto (0) y no entre las
- *      secciones de la agenda. Va también con el consultorio en modo lectura (no es un dato del consultorio; ver la
- *      cabecera de `license-section.tsx`).
+ *   5. «Avisos»: UNA línea con el link a Configuración › «Avisos» (CF4, D-CF4-5). El mail y la notificación de
+ *      turnos online y «Este dispositivo» se mudaron a esa pestaña (`avisos-panel.tsx`), junto con los avisos nuevos.
+ *   6. «Tu perfil» (al final desde CF4): «Tu foto» (CF3b PH-U1, M24, `PhotoSection`) y «Matrícula» de la PERSONA (CF3b
+ *      CT-L, M23, `LicenseSection`, opcional; la ve el Titular en Usuarios antes de dar «Co-titular»). Son datos de la
+ *      cuenta, no de cómo se atiende: van juntos y después de la agenda. La matrícula va también con el consultorio en
+ *      modo lectura (no es un dato del consultorio; ver la cabecera de `license-section.tsx`).
  *
  * Bundle (techo de `/configuracion`): el panel ya es un chunk diferido; los tres editores pesados son además
  * `next/dynamic` propios (los mismos chunks que usa Profesionales: no se duplica código).
  */
-import { useCallback, useEffect, useId, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useId, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
 import { Button, buttonClassName } from "@/components/ui/button";
@@ -42,7 +41,6 @@ import { Switch } from "@/components/ui/switch";
 import { SkelForm } from "@/components/ui/skeleton";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import {
-  setOwnBookingNotifications,
   setOwnInsuredContact,
   setOwnLeadContact,
   setOwnShowPublicPrice,
@@ -55,11 +53,11 @@ import type { LocationRow } from "@/lib/locations-schemas";
 import type { RoomCatalogEntry } from "@/lib/schedule-editor-state";
 import { OWN_TURNERO_OFF_HINT, PublicBookingSwitch } from "./practitioners/public-booking-switch";
 import { PractitionerLeadEditor } from "./practitioners/lead-editor";
-import { PushDeviceCard } from "./push-device-card";
 import { LicenseSection } from "./license-section";
 import { PhotoSection } from "./photo-section";
 import { USER_LICENSE_COPY as LICENSE_COPY } from "@/lib/user-license-logic";
 import {
+  AVISOS_TAB_HREF,
   MI_AGENDA_COPY as COPY,
   PHOTO_COPY,
   insuredContactUiOf,
@@ -125,7 +123,9 @@ export type MiAgendaCatalog = { locations: LocationRow[]; rooms: ReadonlyArray<R
 
 function Section({ id, title, introText, children }: { id: string; title: string; introText: string; children: React.ReactNode }) {
   return (
-    <Card style={{ padding: 20, display: "grid", gap: 14, minWidth: 0 }} data-mi-agenda-section={id}>
+    // CF4: `id` real para que `?tab=mi-agenda#servicios` (aviso «sin servicios» de la agenda, sesión NAV) baje a la
+    // sección. `scrollMarginTop` deja la sección debajo de la barra superior fija.
+    <Card id={id} style={{ padding: 20, display: "grid", gap: 14, minWidth: 0, scrollMarginTop: 80 }} data-mi-agenda-section={id}>
       <div>
         <EyebrowLabel as="h2">{title}</EyebrowLabel>
         <p style={intro}>{introText}</p>
@@ -137,15 +137,13 @@ function Section({ id, title, introText, children }: { id: string; title: string
 
 export function MiAgendaPanel({
   data,
-  vapidPublicKey,
   readOnly = false,
   onDirtyChange,
   clinicName = "",
   agendaCatalog = null,
+  onGoToAvisos,
 }: {
   data: ConfiguracionMiAgendaData;
-  /** Clave PÚBLICA VAPID (`webPushVapid()?.publicKey`); null = push sin configurar en el server. */
-  vapidPublicKey: string | null;
   /** Consultorio en modo lectura: se ve todo, no se guarda (las actions lo rechazan igual). */
   readOnly?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
@@ -153,6 +151,11 @@ export function MiAgendaPanel({
   clinicName?: string;
   /** CF3: sedes y salas del loader (quien tiene «Configuración»); null = se piden al montar. */
   agendaCatalog?: MiAgendaCatalog | null;
+  /**
+   * CF4 PNU: cambia a la pestaña «Avisos» sin recargar (con el dirty-guard del padre). Ausente = el link navega a
+   * `?tab=avisos` (la página arma la pestaña de nuevo).
+   */
+  onGoToAvisos?: () => void;
 }) {
   // Formularios en línea con dirty propio (servicios, anticipación, contacto): al padre sube el OR.
   const [servicesDirty, setServicesDirty] = useState(false);
@@ -168,17 +171,6 @@ export function MiAgendaPanel({
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
-      {/* PH-U1: foto y matrícula lado a lado desde ~900 px; abajo de eso (mobile 390) una sobre otra. `min(100%, …)`
-          evita que la columna mínima desborde a 320. */}
-      <div style={personRow}>
-        <Section id="foto" title={PHOTO_COPY.section} introText={PHOTO_COPY.intro}>
-          <PhotoSection initial={data.photo} name={data.name} readOnly={readOnly} />
-        </Section>
-        <Section id="matricula" title={LICENSE_COPY.section} introText={LICENSE_COPY.intro}>
-          <LicenseSection initial={data.license} onDirtyChange={setLicenseDirty} />
-        </Section>
-      </div>
-
       <Section id="servicios" title={COPY.sectionServices} introText={COPY.servicesIntro}>
         <ServicesEditor
           practitionerId={data.practitionerId}
@@ -240,9 +232,32 @@ export function MiAgendaPanel({
         <InsuredContactSwitch data={data} readOnly={readOnly} />
       </Section>
 
-      <Section id="avisos" title={COPY.cardNotifications} introText={COPY.notificationsIntro}>
-        <NotificationsSection data={data} vapidPublicKey={vapidPublicKey} readOnly={readOnly} />
-      </Section>
+      <AvisosLine onGoToAvisos={onGoToAvisos} />
+
+      {/* CF4: «Tu perfil» al final. Foto y matrícula lado a lado desde ~900 px; abajo de eso (mobile 390) una sobre
+          otra (PH-U1). `min(100%, …)` evita que la columna mínima desborde a 320. */}
+      <Card style={{ padding: 20, display: "grid", gap: 14, minWidth: 0 }} data-mi-agenda-section="perfil">
+        <div>
+          <EyebrowLabel as="h2">{COPY.sectionProfile}</EyebrowLabel>
+          <p style={intro}>{COPY.profileIntro}</p>
+        </div>
+        <div style={personRow}>
+          <div style={{ display: "grid", gap: 10, minWidth: 0 }} data-mi-agenda-subsection="foto">
+            <div>
+              <h3 style={subTitle}>{PHOTO_COPY.section}</h3>
+              <p style={{ ...intro, margin: "4px 0 0" }}>{PHOTO_COPY.intro}</p>
+            </div>
+            <PhotoSection initial={data.photo} name={data.name} readOnly={readOnly} />
+          </div>
+          <div style={{ display: "grid", gap: 10, minWidth: 0 }} data-mi-agenda-subsection="matricula">
+            <div>
+              <h3 style={subTitle}>{LICENSE_COPY.section}</h3>
+              <p style={{ ...intro, margin: "4px 0 0" }}>{LICENSE_COPY.intro}</p>
+            </div>
+            <LicenseSection initial={data.license} onDirtyChange={setLicenseDirty} />
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }
@@ -706,87 +721,28 @@ function LeadContactForm({
   );
 }
 
-function NotificationsSection({
-  data,
-  vapidPublicKey,
-  readOnly,
-}: {
-  data: ConfiguracionMiAgendaData;
-  vapidPublicKey: string | null;
-  readOnly: boolean;
-}) {
-  const initial = useMemo(() => ({ email: data.notifyBookingEmail, push: data.notifyBookingPush }), [data]);
-  const [prefs, setPrefs] = useState(initial);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  const emailHintId = useId();
-  const pushHintId = useId();
-  // Cuando llega el árbol nuevo (la action revalida /configuracion) manda el server.
-  useEffect(() => setPrefs(initial), [initial]);
-
-  const write = useCallback(
-    (next: { email: boolean; push: boolean }) => {
-      const prev = prefs;
-      setPrefs(next);
-      setError(null);
-      start(async () => {
-        try {
-          const r = await setOwnBookingNotifications(next);
-          if (!r.ok) {
-            setPrefs(prev);
-            setError(r.error);
-          }
-        } catch {
-          setPrefs(prev);
-          setError(COPY.network);
-        }
-      });
-    },
-    [prefs]
-  );
-
+/**
+ * CF4 PNU (D-CF4-5): la sección «Avisos» de CF2 pasa a ser una línea con el link a la pestaña «Avisos», donde viven el
+ * mail y la notificación de turnos online, «Este dispositivo» y los avisos nuevos. `href` real (abre en otra pestaña
+ * del navegador, sirve sin JS); con `onGoToAvisos` cambia de pestaña sin recargar.
+ */
+function AvisosLine({ onGoToAvisos }: { onGoToAvisos?: () => void }) {
   return (
-    <div style={{ display: "grid", gap: 14 }}>
-      <div style={{ display: "grid", gap: 4 }}>
-        <label style={switchRow(readOnly || pending)}>
-          <Switch
-            on={prefs.email}
-            onChange={() => write({ ...prefs, email: !prefs.email })}
-            disabled={readOnly || pending}
-            aria-label={COPY.emailLabel}
-            aria-describedby={emailHintId}
-          />
-          <span style={rowLabel}>{COPY.emailLabel}</span>
-        </label>
-        <div id={emailHintId} style={hintStyle}>
-          {COPY.emailHint}
-        </div>
-      </div>
-      {vapidPublicKey !== null && (
-        <div style={{ display: "grid", gap: 4 }}>
-          <label style={switchRow(readOnly || pending)}>
-            <Switch
-              on={prefs.push}
-              onChange={() => write({ ...prefs, push: !prefs.push })}
-              disabled={readOnly || pending}
-              aria-label={COPY.pushLabel}
-              aria-describedby={pushHintId}
-            />
-            <span style={rowLabel}>{COPY.pushLabel}</span>
-          </label>
-          <div id={pushHintId} style={hintStyle}>
-            {COPY.pushHint}
-          </div>
-        </div>
-      )}
-      {error && <ErrorBox>{error}</ErrorBox>}
-      <PushDeviceCard
-        vapidPublicKey={vapidPublicKey}
-        // Activar un dispositivo con la preferencia apagada no avisaría nunca: se prende sola (un toque, no dos).
-        onActivated={() => {
-          if (!prefs.push && !readOnly) write({ ...prefs, push: true });
-        }}
-      />
-    </div>
+    <Card style={{ padding: "14px 20px", minWidth: 0 }} data-mi-agenda-section="avisos">
+      <p style={{ ...intro, margin: 0, color: "var(--navy-700)" }}>
+        {COPY.avisosLine}{" "}
+        <a
+          href={AVISOS_TAB_HREF}
+          onClick={(e) => {
+            if (!onGoToAvisos || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            onGoToAvisos();
+          }}
+          style={{ color: "var(--sky-700)", fontWeight: 600 }}
+        >
+          {COPY.avisosLink}
+        </a>
+      </p>
+    </Card>
   );
 }

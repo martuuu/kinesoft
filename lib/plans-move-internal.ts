@@ -523,6 +523,7 @@ export async function moveSeriesInTx(
       { now, capLocksHeld: true }
     );
     if (out.kind !== "ok") throw new MoveSeriesConflict(s.row.ordinal, out.kind);
+    // CF4: los refs del core ya vienen etiquetados (`moved`, PNB en `applyBookingUpdateInTx`): no se re-etiquetan acá.
     changeRefs.push(...out.refs);
     if (+s.dest !== +s.row.currentAt) movedBookings++;
   }
@@ -845,12 +846,15 @@ export async function replanInTx(
       serviceId: refs.service.id,
     },
   });
+  // CF4 (A.4): re-planificar cancela los turnos impagos y crea los nuevos (`written.refs`, ya `created` desde el motor):
+  // el despachador junta los dos en UN push por profesional («Cambiaron N turnos tuyos»).
   const cancelRefs: BookingChangeRef[] = cancelled.cancelled.map((b) => ({
     bookingId: b.id,
     practitionerId: b.practitionerId,
     scheduledFor: b.scheduledFor,
     prev: null,
     kind: "booking",
+    notify: "cancelled",
   }));
   return {
     patientId: head.patientId,

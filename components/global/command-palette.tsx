@@ -35,7 +35,8 @@ export function paletteSearchPlaceholder(
 ): string {
   const parts = ["paciente"];
   if (has("ejercicios")) parts.push("ejercicio");
-  if (has("diagnostico")) parts.push("diagnóstico");
+  // CF4-NAV (§31.4): ya no promete «diagnóstico». La pantalla de Diagnóstico salió del nav; las condiciones siguen
+  // apareciendo en los resultados (abren la Biblioteca), pero el placeholder no ofrece una pantalla que no existe.
   parts.push("turno");
   return `Buscar ${parts.join(", ")}…`;
 }

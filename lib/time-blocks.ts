@@ -1029,6 +1029,9 @@ async function applyDayLockImpl(raw: DayLockApplyInput): Promise<ApplyDayLockRes
           practitionerId: c.practitionerId,
           scheduledFor: c.scheduledFor,
           roomId: c.roomId,
+          // CF4 (A.4): el candado cancela turnos de otros → push «Se cancelaron N turnos tuyos» (uno por profesional
+          // por commit). Si el candado lo puso el propio profesional sobre su agenda, el despachador lo descarta.
+          notify: "cancelled" as const,
         }));
         skipped = res.skipped
           .filter((s) => byId.has(s.id))
@@ -1090,7 +1093,10 @@ async function applyDayLockImpl(raw: DayLockApplyInput): Promise<ApplyDayLockRes
   //      lo hizo el paso 1 en este mismo request.
   //      CF-LOCK: un rango manda UNO solo con `day: null` («re-pedí lo que estés mirando»), como `emitAvailability`
   //      (FX1b, «1 commit = 1 POST»): uno por día eran hasta 31 POST a Broadcast por un clic.
-  await afterBookingsCommitted(tenantId, out.refs);
+  //   CF4: `by` = quién puso el candado; sin él no sale ningún push.
+  await afterBookingsCommitted(tenantId, out.refs, {
+    by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null },
+  });
   await afterAvailabilityCommitted(
     tenantId,
     { practitionerId: availabilityScopeOf(targets, roomId), day: win.dayKeys.length === 1 ? input.dayKey : null },

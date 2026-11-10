@@ -5,7 +5,7 @@
  * Antes de EV0 la lista estaba copiada en `components/layout/sidebar.tsx`,
  * `components/layout/topbar.tsx` y `SHORTCUTS` de `lib/search.ts`, sin saber
  * nada de módulos: un consultorio General iba a ver Diagnóstico/Seguimiento/
- * Ejercicios. Ahora cada entrada declara su `module` y/o `capability` y
+ * Ejercicios (Diagnóstico salió del nav en CF4-NAV). Ahora cada entrada declara su `module` y/o `capability` y
  * `navFor` filtra.
  *
  * Esconder una entrada es UX: la barrera es `assertModule`/`requireModule` en
@@ -62,6 +62,11 @@ export type NavItem = {
    */
   onlinePaymentsOnly?: true;
   /**
+   * CF4-NAV: la entrada es de todo miembro (sin capability puntual), pero exige caps CONOCIDAS: sin `caps` (`undefined`)
+   * no aparece, igual que una entrada con `capability`. Hoy solo «Configuración».
+   */
+  memberOnly?: true;
+  /**
    * Label del atajo en ⌘K; sin `shortcut`, la entrada no es atajo. Igual al
    * `label` del nav: con "Dashboard"/"Biblioteca" el ⌘K nombraba distinto la
    * misma pantalla que el sidebar (revisión EV0).
@@ -98,16 +103,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
   // PF1.0-a (S3 de VX0-b): ícono propio (`plans`, el portapapeles de las pestañas). Reusaba `bookmark`, el mismo de
   // Plataforma en el pie: con el sidebar contraído había dos «marcadores» iguales y no se sabía cuál era cuál.
   { href: "/planes", label: "Planes", icon: "plans", module: "planes", capability: "clinical.read", shortcut: "Planes" },
-  // CF (decisión 8): la página muestra «Próximamente» (`components/ui/coming-soon.tsx`); la entrada queda para quien
-  // la vería igual, así se entera de que viene.
-  {
-    href: "/diagnostico",
-    label: "Diagnóstico",
-    icon: "heart",
-    module: "diagnostico",
-    capability: "clinical.read",
-    shortcut: "Diagnóstico",
-  },
+  // CF4-NAV (§31.4, Martin 09-nov): «Diagnóstico» salió del nav para todos (sidebar, barra inferior, «Más» y ⌘K). Era
+  // un «Próximamente» desde CF (decisión 8) y confundía: el diagnóstico se carga en el perfil del paciente. La ruta
+  // redirige a /dashboard (como /reportes). El MÓDULO `diagnostico` queda en la matriz: de él dependen el grupo
+  // «Kinesiología» de las fichas, el diagnóstico del paciente, Configuración → Diagnósticos y la Biblioteca.
   // Seguimiento = sesiones del plan (en General no hay "Sesiones/Seguimiento").
   // PF1.0-a (S3): `chart` (progreso) y no `activity`, que es el de Terapia Manual: eran dos «pulsos» iguales.
   {
@@ -157,10 +156,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
   // PL-F1b: «Reportes» salió del nav y del ⌘K (regla de Martin: lo que no tiene funcionalidad se saca). La página era
   // un placeholder («Pendiente para una iteración posterior»); la ruta la redirige a /dashboard. El módulo `reportes`
   // queda en la matriz; su ícono `chart` lo usa Seguimiento desde PF1.0-a.
-  // El sidebar la ubica en el pie; la entrada es una sola. Solo `tenant.admin`: desde PL-F1b la página se abre para
-  // cualquier miembro (un Profesional ve solo «Soporte»), pero en el nav «Configuración» sigue siendo de quien
-  // configura; el resto llega a Soporte por «Ayuda y soporte» del menú de perfil (components/global/profile-menu.tsx).
-  { href: "/configuracion", label: "Configuración", icon: "settings", capability: "tenant.admin" },
+  // El sidebar la ubica en el pie; la entrada es una sola. CF4-NAV (§31.4): la ve TODO miembro. Antes pedía
+  // `tenant.admin` y un Profesional sin permisos no tenía cómo llegar a Mi agenda (sus servicios y precios: «no puedo
+  // crear un servicio»), solo por «Ayuda y soporte». La página abre en la pestaña personal de cada uno
+  // (`initialConfigTab`: Mi agenda para quien atiende, Avisos o Soporte para el resto) y cada pestaña sigue con su
+  // propio chequeo. `memberOnly`: sin caps conocidas (render suelto, actor desconocido) falla cerrado como el resto.
+  { href: "/configuracion", label: "Configuración", icon: "settings", memberOnly: true },
 ];
 
 /** CF2: opciones del shell que no son ni módulos ni capabilities. Sin `onlinePayments` falla cerrado (como sin caps). */
@@ -176,6 +177,7 @@ function allowed(
   // Falla cerrado: sin caps conocidas, una entrada que exige capability no se muestra.
   if (it.capability && !caps?.has(it.capability)) return false;
   if (it.anyCapability && !it.anyCapability.some((c) => caps?.has(c))) return false;
+  if (it.memberOnly && !caps) return false;
   // Solo esconde UI: las actions de cobros online chequean el modo y la capability con el actor real.
   if (it.onlinePaymentsOnly && !opts?.onlinePayments) return false;
   return true;
@@ -241,7 +243,7 @@ function shortcutId(href: string): string {
 /**
  * Atajos de navegación del ⌘K (reemplazo de `SHORTCUTS` de `lib/search.ts`).
  * Mismo filtro que `navFor` (módulo + capability): CF-NAV le pasó las caps del actor (`lib/search.ts`). Antes el ⌘K no
- * conocía el rol y una entrada con capability nunca era atajo; con Planes/Diagnóstico/Seguimiento/Ejercicios detrás de
+ * conocía el rol y una entrada con capability nunca era atajo; con Planes/Seguimiento/Ejercicios detrás de
  * `clinical.read` eso los habría sacado para todos. Sin caps falla cerrado, igual que `navFor`.
  */
 export function shortcutsFor(

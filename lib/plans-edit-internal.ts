@@ -712,7 +712,17 @@ export async function archiveSessionsInTx(
     },
   });
   const refs: BookingChangeRef[] = [
-    ...cancelled.cancelled.map((c) => ({ bookingId: c.id, practitionerId: c.practitionerId, scheduledFor: c.scheduledFor, prev: null, kind: "booking" as const })),
+    // CF4 (A.4): el turno de una sesión archivada se canceló → push «Se canceló…» al profesional. Los re-estampados de
+    // precio (`repriced`) no se etiquetan: el turno sigue igual en la agenda. Los turnos que CREA una edición
+    // (agregar sesiones, re-planificar) salen de `writePlanBookingsInTx` ya etiquetados como `created`.
+    ...cancelled.cancelled.map((c) => ({
+      bookingId: c.id,
+      practitionerId: c.practitionerId,
+      scheduledFor: c.scheduledFor,
+      prev: null,
+      kind: "booking" as const,
+      notify: "cancelled" as const,
+    })),
     ...repriced.refs,
   ];
   return {

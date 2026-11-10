@@ -40,6 +40,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { listAvailableSlots } from "@/lib/availability-actions";
+import { ServicesHintPath } from "./service-section";
+import { servicesFixHint, type ServicesHintViewer } from "./services-hint";
 import type {
   AnySlots,
   ListSlotsResult,
@@ -80,6 +82,8 @@ export type SlotPickerProps = {
   onDayChange?: (dayKey: string) => void;
   /** Ver cabecera: agregado opcional de B5.2. */
   practitionerLabels?: Record<string, string>;
+  /** CF4-NAV: quién lee el aviso «No atiende este servicio» (adónde lo manda, `servicesFixHint`). */
+  viewer?: ServicesHintViewer | null;
 };
 
 type Load<T> =
@@ -146,6 +150,7 @@ export function SlotPicker(props: SlotPickerProps) {
     onChange,
     onDayChange,
     practitionerLabels,
+    viewer = null,
   } = props;
 
   // "Hoy" AR al montar (el modal vive minutos, no días).
@@ -226,6 +231,7 @@ export function SlotPicker(props: SlotPickerProps) {
                 value={value}
                 onPick={onChange}
                 insurerAsked={!!insurerId}
+                viewer={viewer}
               />
             ) : (
               <AnyView
@@ -243,6 +249,7 @@ export function SlotPicker(props: SlotPickerProps) {
                 onExpand={(pid) => setExpanded((cur) => (cur === pid ? null : pid))}
                 expandedState={exp.state}
                 onRetryExpanded={exp.retry}
+                viewer={viewer}
               />
             ))}
         </>
@@ -346,18 +353,26 @@ export function PractitionerGrid({
   value,
   onPick,
   insurerAsked,
+  viewer = null,
 }: {
   data: PractitionerSlots;
   value: string | null;
   onPick: (iso: string, practitionerId: string) => void;
   insurerAsked: boolean;
+  /** CF4-NAV: ver `servicesFixHint` (sin visor, el texto de siempre sin link). */
+  viewer?: ServicesHintViewer | null;
 }) {
   const summary = summarizeSlots(data.slots);
   const lock = data.dayLockState;
   const offGrid = offGridPickTime(value, data);
   return (
     <div style={{ display: "grid", gap: 6 }}>
-      {!data.serviceEnabled && <Warn>No atiende este servicio — habilitalo en Configuración → Profesionales.</Warn>}
+      {!data.serviceEnabled && (
+        <Warn>
+          No atiende este servicio — habilitalo en{" "}
+          <ServicesHintPath hint={servicesFixHint(viewer, data.practitionerId)} />.
+        </Warn>
+      )}
       {insurerAsked && !data.acceptsInsurer && <Warn>Este profesional no atiende la cobertura del paciente.</Warn>}
       {data.slots.length === 0 ? (
         <Muted>
@@ -412,6 +427,7 @@ export function AnyView({
   onExpand,
   expandedState,
   onRetryExpanded,
+  viewer = null,
 }: {
   data: AnySlots;
   today: string;
@@ -424,6 +440,8 @@ export function AnyView({
   onExpand: (pid: string) => void;
   expandedState: Load<PractitionerSlots>;
   onRetryExpanded: () => void;
+  /** CF4-NAV: se pasa a la grilla expandida (aviso «No atiende este servicio»). */
+  viewer?: ServicesHintViewer | null;
 }) {
   const rows = anyRows(data, labelOf);
   const ff = firstFreeView(data, today, labelOf);
@@ -514,6 +532,7 @@ export function AnyView({
                       value={value}
                       onPick={onPick}
                       insurerAsked={insurerAsked}
+                      viewer={viewer}
                     />
                   )}
                 </div>

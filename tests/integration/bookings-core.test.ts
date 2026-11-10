@@ -204,6 +204,7 @@ describe.skipIf(!RUN)("core de turnos (S07c)", () => {
           roomId: null,
           prev: { practitionerId: T.practitionerId, scheduledFor: new Date(ar("2027-11-05", "10:00")), roomId: null },
           kind: "booking",
+          notify: "moved", // CF4 PNB: mover un turno avisa al profesional por push
         },
       ]);
       expect(o.written).toMatchObject({ notes: "control" });

@@ -119,7 +119,8 @@ async function write<T extends { refs?: BookingChangeRef[]; patientId: string }>
     if (r) return r;
     throw e;
   }
-  if (out.refs?.length) await afterBookingsCommitted(actor.tenantId, out.refs);
+  // CF4: `by` = quien editó; los refs vienen etiquetados (`created` / `cancelled`) de plans-edit-internal y del motor.
+  if (out.refs?.length) await afterBookingsCommitted(actor.tenantId, out.refs, { by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null } });
   revalidatePath(`/pacientes/${out.patientId}`);
   return { ok: true, out };
 }

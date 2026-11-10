@@ -83,7 +83,8 @@ const activeHrefs = (html: string) =>
     .map((a) => (a.match(/href="([^"]+)"/)?.[1] ?? "").replace(/&amp;/g, "&"));
 
 // PL-F1b: «Reportes» salió del nav (placeholder sin funcionalidad); se sigue afirmando que no aparece.
-const KINE_ONLY = ["Diagnóstico", "Seguimiento", "Ejercicios", "Terapia Manual"];
+// CF4-NAV (§31.4): «Diagnóstico» también salió, para todos (se afirma aparte).
+const KINE_ONLY = ["Seguimiento", "Ejercicios", "Terapia Manual"];
 
 beforeEach(() => {
   nav.pathname = "/dashboard";
@@ -102,9 +103,11 @@ describe("[EV0-EV-S] sidebar por módulos", () => {
   it("consultorio Kine: muestra todo lo de Kine", () => {
     const html = sidebar(KINE_PRO, "OWNER");
     for (const label of KINE_ONLY) expect(html, label).toContain(`>${label}<`);
+    // [CF4-NAV1] ni en Kine con el Titular: «Diagnóstico» no está en el sidebar.
+    expect(html).not.toContain(">Diagnóstico<");
+    expect(hrefs(html)).not.toContain("/diagnostico");
     expect(hrefs(html)).toEqual(
       expect.arrayContaining([
-        "/diagnostico",
         "/seguimiento",
         "/biblioteca",
         "/terapia-manual",
@@ -119,11 +122,13 @@ describe("[EV0-EV-S] sidebar por módulos", () => {
     expect(sidebar(KINE_PRO, "PRACTITIONER")).toContain(">Sala de espera<");
   });
 
-  // PL-F1b: la página ya no redirige (cualquier miembro entra a Soporte, desde el menú de perfil); el nav sigue igual.
-  it("Configuración en el nav solo con tenant.admin", () => {
-    expect(hrefs(sidebar(KINE_PRO, "OWNER"))).toContain("/configuracion");
-    expect(hrefs(sidebar(KINE_PRO, "PRACTITIONER"))).not.toContain("/configuracion");
-    expect(hrefs(sidebar(KINE_PRO, "ASSISTANT"))).not.toContain("/configuracion");
+  // [CF4-NAV2] (§31.4): «Configuración» es de todo miembro (antes solo `tenant.admin`); abre en su pestaña personal.
+  it("[CF4-NAV2] Configuración en el nav para todo miembro (Profesional y Secretaria incluidos)", () => {
+    for (const r of ["OWNER", "ADMIN", "PRACTITIONER", "ASSISTANT", "BILLING"] as const) {
+      const html = sidebar(KINE_PRO, r);
+      expect(hrefs(html), r).toContain("/configuracion");
+      expect(html, r).toContain(">Configuración<");
+    }
   });
 
   it("Plataforma: una sola entrada a /plataforma, solo con isPlatformAdmin", () => {
@@ -164,11 +169,13 @@ describe("[EV0-EV-S] topbar por módulos", () => {
     expect(html).toContain(">Agenda<");
   });
 
-  it("Kine: con entradas de Kine y Config solo para admin", () => {
+  it("Kine: con entradas de Kine (sin Diagnóstico) y Config para todo miembro", () => {
     const html = topbar(KINE_PRO, "OWNER");
     for (const label of KINE_ONLY) expect(html, label).toContain(`>${label}<`);
+    expect(html).not.toContain(">Diagnóstico<");
     expect(html).toContain(">Config<");
-    expect(topbar(KINE_PRO, "PRACTITIONER")).not.toContain(">Config<");
+    // [CF4-NAV2]: el Profesional sin permisos también la ve.
+    expect(topbar(KINE_PRO, "PRACTITIONER")).toContain(">Config<");
   });
 
   it("BILLING no ve Sala de espera", () => {

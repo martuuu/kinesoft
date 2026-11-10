@@ -52,6 +52,16 @@ import type { ForceFlags } from "@/lib/booking-force-flags";
 import { tags, ttl } from "@/lib/cache-tags";
 import { NotificationKind } from "@prisma/client";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
+import type { BookingChangeBy } from "@/lib/push-events-logic";
+
+/**
+ * CF4 (A.4): quién hizo el cambio, para el paso 4 de `afterBookingsCommitted` (push al profesional del turno). Sin
+ * `by` el hook no avisa a nadie: cada write-path de turnos de este archivo lo pasa. No exportada: un `"use server"`
+ * solo exporta actions async.
+ */
+function changeBy(actor: Pick<Actor, "userId" | "practitionerId">): BookingChangeBy {
+  return { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null };
+}
 // S07c (ES2b P2.0): los helpers de los write-paths y el cuerpo de la tx de
 // `updateBooking` viven en el core server-only (`lib/bookings-core.ts`), para
 // que Planes (P2.1) los llame dentro de su propia tx con los mismos gates y
@@ -1210,7 +1220,9 @@ export async function createBooking(
               intervalMin: icap!.intervalMin,
             }
           : null;
-      return { kind: "ok" as const, row, notice };
+      // CF4: `replay` = la key ya tenía fila (lo leyó `holder`, sin sentencia extra) → el upsert fue por la rama
+      // `update`: es el reintento del mismo modal, no un turno nuevo, y no avisa.
+      return { kind: "ok" as const, row, notice, replay: !!holder };
     });
     if (w.kind === "room-busy") {
       return {
@@ -1312,9 +1324,25 @@ export async function createBooking(
     if (data.patientId) revalidatePath(`/pacientes/${data.patientId}`);
     // Del row que devolvió el upsert: en un reintento con la misma key (rama
     // `update`) el horario y el profesional son los de la fila que ya existía.
-    await afterBookingsCommitted(actor.tenantId, [
-      { bookingId: b.id, practitionerId: b.practitionerId, scheduledFor: b.scheduledFor, kind: "booking", roomId: b.roomId },
-    ]);
+    // CF4 (A.4, D-CF4-4): `notify: "created"` → «Turno nuevo para vos» al profesional del turno si lo cargó otra
+    // persona (sin mail: D-CF2-20 sigue). Un reintento del mismo modal no vuelve a sonar: `adopted` / `existing` no
+    // llegan acá y la rama `update` del upsert (`w.replay`) va sin etiqueta. Queda una carrera (dos envíos con la
+    // misma key que no ven la fila del otro): a lo sumo un segundo push con el MISMO tag `bk-new-<id>`, que el
+    // service worker reemplaza en silencio.
+    await afterBookingsCommitted(
+      actor.tenantId,
+      [
+        {
+          bookingId: b.id,
+          practitionerId: b.practitionerId,
+          scheduledFor: b.scheduledFor,
+          kind: "booking",
+          roomId: b.roomId,
+          ...(w.replay ? {} : { notify: "created" as const }),
+        },
+      ],
+      { by: changeBy(actor) }
+    );
     return { ok: true, data: { id: b.id }, ...(w.notice ? { intervalCapNotice: w.notice } : {}) };
   } catch (e) {
     // BO3-F: modo lectura / soporte → su copy (antes caía en «No pudimos crear el turno.»).
@@ -1603,7 +1631,8 @@ async function updateBookingImpl(
   if (patch.patientId && patch.patientId !== before.patientId) {
     revalidatePath(`/pacientes/${patch.patientId}`);
   }
-  await afterBookingsCommitted(actor.tenantId, outcome.refs);
+  // CF4: los refs ya vienen etiquetados por el core (cancelado / movido); acá solo falta quién lo hizo.
+  await afterBookingsCommitted(actor.tenantId, outcome.refs, { by: changeBy(actor) });
   await expireCancelledChargePreferences(actor.tenantId, outcome.cancelledChargeIds, "updateBooking");
   // S12 (C4): alta próxima, post-commit (la notificación nunca tira).
   if (outcome.plan?.discharge) {
@@ -1885,9 +1914,12 @@ async function markReceptionActionImpl(
         scheduledFor: row.scheduledFor,
         kind: input.action === "llamar" ? "called" : "reception",
         roomId: row.roomId,
+        // CF4 (A.4): solo «Llegó» que de verdad deja al paciente en sala avisa al profesional («Llegó tu paciente»,
+        // TTL corto). «Llamar» y «En atención» los hace quien ya está con el paciente; «Deshacer» no es una llegada.
+        ...(input.action === "llego" && transition.to === "en-sala" ? { notify: "arrived" as const } : {}),
       },
     ],
-    { invalidateCaches: !!transition.patch.status }
+    { invalidateCaches: !!transition.patch.status, by: changeBy(actor) }
   );
   await expireCancelledChargePreferences(actor.tenantId, outcome.cancelledChargeIds, "markReceptionAction");
   if (plan?.discharge) await notifyPlanNearingDischarge(actor.tenantId, plan.discharge, actor.userId ?? null);
@@ -1936,6 +1968,8 @@ async function deleteBookingImpl(
         scheduledFor: true,
         programId: true,
         roomId: true, // SR: sala del ref (escalar)
+        // CF4: borrar un turno vivo avisa «Se canceló un turno tuyo»; uno ya cancelado, no (misma sentencia).
+        status: true,
       },
     });
     if (!row) return { kind: "notfound" as const };
@@ -2004,6 +2038,7 @@ async function deleteBookingImpl(
       scheduledFor: row.scheduledFor,
       kind: "booking",
       roomId: row.roomId,
+      ...(row.status === "PENDING" || row.status === "CONFIRMED" ? { notify: "cancelled" as const } : {}),
     };
     return { kind: "ok" as const, patientId: row.patientId, ref };
   }).catch((e) => {
@@ -2054,7 +2089,7 @@ async function deleteBookingImpl(
   const owned = { patientId: outcome.patientId };
   revalidatePath("/agenda");
   if (owned.patientId) revalidatePath(`/pacientes/${owned.patientId}`);
-  await afterBookingsCommitted(actor.tenantId, [outcome.ref]);
+  await afterBookingsCommitted(actor.tenantId, [outcome.ref], { by: changeBy(actor) });
   return { ok: true, data: undefined };
 }
 
@@ -2994,6 +3029,8 @@ async function createBookingsBatchImpl(
         scheduledFor: w.row.scheduledFor,
         kind: "booking",
         roomId: w.row.roomId,
+        // CF4: el paso 4 agrupa por profesional → un lote de 20 suena UNA vez («Te agendaron 20 turnos»).
+        notify: "created",
       });
       if (w.isOverbook) sobreturnos++;
     } catch (e) {
@@ -3029,7 +3066,7 @@ async function createBookingsBatchImpl(
   revalidatePath("/agenda");
   if (data.patientId) revalidatePath(`/pacientes/${data.patientId}`);
   // Como antes, se invalida aunque no se haya creado nada (refs vacío).
-  await afterBookingsCommitted(actor.tenantId, refs);
+  await afterBookingsCommitted(actor.tenantId, refs, { by: changeBy(actor) });
   return {
     ok: true,
     data: {
