@@ -3047,6 +3047,30 @@ Cerradas en la corrida: 5 (ZF1), 8 y 9 (TPX: el pago tardío cancela la reserva 
 CAS de servicios, orden de locks del webhook y `/ok`, PHI y destinatarios del push, `--roles` READ ONLY, «Profesional»,
 menú, cuenta regresiva y bundle (`/agenda` solo suma ~1 kB dentro del modal diferido).
 
+### <a id="ronda-cf5"></a>Ronda CF5 (10-nov): guardado que responde, Mercado Pago sin huecos y Mes con Turnos y Carga (M26)
+
+Ronda 42. Plan §32 (brief `wip-20/brief-cf5.md` con las enmiendas E1-E9; diseños literales en
+`wip-20/cf5-design-{ux,mon,mes}.md`; hallazgos en `wip-20/cf5-hallazgos.md`). Tres tandas con su cierre: **CF5a** (A-W0 →
+MON-W0 **M26** `20261110120000_cf5_cobros_imputacion` → MON-W1..W3 → E2E → Z), **CF5b** (UX W1, W2) y **CF5c** (Mes).
+🟡 En ejecución.
+
+**Decisiones de Martin (10-nov), cierran las 6 abiertas de CF4 (filas 6, 23, 24, 28 de la Ronda CF4):**
+
+| # | Tema | Decisión |
+|---|---|---|
+| 1 | Guardado | Todo guardar/crear: carga al instante, aviso cuando corresponde y refresco del cambio; «Sin cambios»; **los separadores de ruta se quitan** (pasan a links) |
+| 2 | Pago tardío / cobro sin turno | **Unificar** (visible en Caja y Facturación) e **imputar un cobro a un turno impago**, exacto o **parcial**, siempre del **mismo profesional**; de otro profesional, se reintegra |
+| 3 | Bloqueo durante la pasarela | **Avisar antes y anular** la reserva temporal; el paciente ve «El profesional bloqueó ese horario. Elegí otro.» |
+| 4 | Reintento | Segundo intento sí, **sin cobro duplicado**: se consulta Mercado Pago antes de reabrir y un duplicado se **reintegra solo** |
+| 5 | CI con el rol service | Aprobado |
+| 6 | Aviso «Reconectá tu Mercado Pago» | También desde un pedido o el webhook, no solo el cron |
+| 7 | Pulido | Botones y separadores; **la Secretaria ve su nombre** en el Inicio |
+| 8 | Reintegrar | Lo hace **el dueño de la cuenta** (el profesional; la del consultorio, el Titular con 2FA) |
+| 9 | Inicio sin agenda propia | **Números de todo el consultorio**; confirmado pasado = realizado; cancelado ≠ ausente |
+| 10 | Mes «Turnos» | «10:30 Martina G.» para **quien ve la Semana**; el apellido completo no sale del server (enmienda D-CF2-7) |
+| 11 | Mes | Dos modos, **Turnos** y **Carga** |
+| 12 | Orden | Núcleo de A → B → resto de A → C |
+
 ### Resumen del checklist (al 2026-09-29)
 
 > **Histórico.** Los conteos son del 29-sep y no se recuentan: el estado vivo está en cada tabla de ronda (la última,
