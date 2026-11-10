@@ -17,7 +17,6 @@
  * Consultorio; salas y sala de espera son de Clínica/Libre en las dos verticales; el turnero es un switch.
  */
 import type { SaasPlan, TenantPlan, TenantVertical } from "@prisma/client";
-import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 
 export const TENANT_MODULES = [
   "agenda",
@@ -263,7 +262,9 @@ export function isProfileTabAllowed(tab: string, modules: ReadonlySet<TenantModu
  * puro y sin actor: devuelve las dos variantes y elige quien sabe las capacidades (el componente, o la action).
  */
 // CF5-X (E5, UX §4): texto plano (va en `ForbiddenError` y en upsells) → `pathHintText`, sin «Configuración → …».
-export const PLAN_CHANGE_HINT = `El plan se cambia desde ${pathHintText(PATH_HINTS.plan)}.`;
+// CF5 Z (ZB2-1): literal, no `pathHintText(...)`: este módulo viaja en el first-load de todo `(app)` y el import
+// sumaba `lib/path-hints` entero (~0,6 kB) a /agenda (179,4/180). Un test fija la paridad con `pathHintText`.
+export const PLAN_CHANGE_HINT = "El plan se cambia desde Plan y uso, en Configuración.";
 export const PLAN_ASK_OWNER_HINT = "Pedile al titular que amplíe el plan.";
 
 /** Cierre del upsell para quien lee: `seesPlan` = tiene «Plan y uso» (`account.billing`). */

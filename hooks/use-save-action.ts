@@ -119,7 +119,14 @@ export function useSaveAction(defaults?: SaveDefaults): SaveAction {
     setActiveKey(key);
     setLastKey(key);
     setSavedKey((k) => (k === key ? null : k));
-    const call = o.stepUp ? withStepUp(stepUp, fn) : fn;
+    // CF5 Z (ZB2-2): un flujo que corre su propio step-up (Mercado Pago del consultorio, WhatsApp) devuelve el mismo
+    // «Cancelaste la verificación…»: también es cancelar, sin aviso rojo (decisión 55), aunque no pase `stepUp`.
+    const call = o.stepUp
+      ? withStepUp(stepUp, fn)
+      : async () => {
+          const r = await fn();
+          return r && r.ok === false && r.error === STEP_UP_CANCELLED ? null : r;
+        };
     const fx: SaveEffects = {
       toast: t,
       setInline: (msg, fe) => {

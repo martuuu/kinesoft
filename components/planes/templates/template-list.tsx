@@ -190,11 +190,16 @@ function TemplateListEnabled({
   }, [reload]);
 
   const archive = async (row: PlanTemplateRow, archived: boolean) => {
-    const out = await save.run(() => setPlanTemplateArchived(row.id, archived), {
-      key: `archive:${row.id}`,
-      success: archived ? "Plantilla archivada" : "Plantilla restaurada",
-    });
-    if (out.kind === "ok") await reload();
+    // CF5 Z (ZB2-3): la recarga va ADENTRO del guardado: el botón sigue ocupado hasta que la fila cambia (si no, el
+    // toast salía con la fila todavía en la lista y un segundo clic volvía a mandar la acción).
+    await save.run(
+      async () => {
+        const r = await setPlanTemplateArchived(row.id, archived);
+        if (r.ok) await reload();
+        return r;
+      },
+      { key: `archive:${row.id}`, success: archived ? "Plantilla archivada" : "Plantilla restaurada" }
+    );
   };
 
   const remove = async (row: PlanTemplateRow) => {
@@ -206,8 +211,14 @@ function TemplateListEnabled({
       tone: "danger",
     });
     if (!ok) return;
-    const out = await save.run(() => deletePlanTemplate(row.id), { key: `delete:${row.id}`, success: "Plantilla borrada" });
-    if (out.kind === "ok") await reload();
+    await save.run(
+      async () => {
+        const r = await deletePlanTemplate(row.id);
+        if (r.ok) await reload();
+        return r;
+      },
+      { key: `delete:${row.id}`, success: "Plantilla borrada" }
+    );
   };
 
   const list = rows ? visibleTemplates(rows, showArchived) : [];

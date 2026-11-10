@@ -242,7 +242,8 @@ describe("[CF5-A4] segundo run en vuelo → skipped, fn no se llama", () => {
     // runSave adentro de un try/finally dentro de la transition (nada llega al boundary salvo redirect/notFound).
     expect(src).toMatch(/startTransition\(async \(\) => \{\s*try \{\s*resolve\(await runSave\(/);
     // CF5-ZF2 (ZB-9): el step-up va por `withStepUp` (cancelar la 2FA = `cancelled`, sin toast; ver cf5-zf2-ui.test.tsx).
-    expect(src).toMatch(/stepUp \? withStepUp\(stepUp, fn\) : fn/);
+    // CF5 Z (ZB2-2): sin `stepUp`, igual traduce el «Cancelaste la verificación…» de un step-up propio a `cancelled`.
+    expect(src).toMatch(/o\.stepUp\s*\?\s*withStepUp\(stepUp, fn\)/);
   });
 });
 
