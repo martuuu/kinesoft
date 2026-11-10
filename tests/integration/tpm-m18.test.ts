@@ -362,6 +362,11 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       rawPayload: "jsonb YES",
       createdAt: "timestamp NO CURRENT_TIMESTAMP",
       updatedAt: "timestamp NO",
+      // CF5 M26: imputación a otro turno (las prueba tests/integration/cf5-mig.test.ts).
+      imputedBookingId: "text YES",
+      imputedKind: "OnlineChargeKind YES",
+      imputedAt: "timestamp YES",
+      imputedByUserId: "text YES",
     });
     expect(await columns(db, "Booking", ["onlineDepositCents"])).toEqual({ onlineDepositCents: "int4 NO 0" });
     const [chk] = await db.$queryRaw<{ def: string }[]>`
@@ -408,6 +413,7 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       "MpCredential_purgeAfter_idx",
       "OnlineCharge_bookingId_live_link_key",
       "OnlineCharge_bookingId_turnero_key",
+      "OnlineCharge_imputedBookingId_idx", // CF5 M26
       "OnlineCharge_tenantId_approvedAt_paid_idx",
     ]);
     const d = Object.fromEntries(idx.map((i) => [i.indexname, i.def.replace(/^.* USING btree /, "")]));
@@ -417,6 +423,7 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       MpCredential_purgeAfter_idx: `("purgeAfter") WHERE ("purgeAfter" IS NOT NULL)`,
       OnlineCharge_bookingId_live_link_key: `("bookingId") WHERE ((origin = 'LINK'::"OnlineChargeOrigin") AND ("bookingId" IS NOT NULL) AND (status = ANY (ARRAY['ACTIVE'::"OnlineChargeStatus", 'AUTHORIZED'::"OnlineChargeStatus"])))`,
       OnlineCharge_bookingId_turnero_key: `("bookingId") WHERE (origin = 'TURNERO'::"OnlineChargeOrigin")`,
+      OnlineCharge_imputedBookingId_idx: `("imputedBookingId") WHERE ("imputedBookingId" IS NOT NULL)`, // CF5 M26
       OnlineCharge_tenantId_approvedAt_paid_idx: `("tenantId", "approvedAt") WHERE (status = 'PAID'::"OnlineChargeStatus")`,
     });
     const uniq = await db.$queryRaw<{ indexname: string }[]>`
@@ -448,6 +455,9 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       OnlineCharge_account_tenant_fkey: `FOREIGN KEY ("mpAccountId", "tenantId") REFERENCES "MpAccount"(id, "tenantId") ON DELETE RESTRICT`,
       OnlineCharge_bookingId_fkey: `FOREIGN KEY ("bookingId") REFERENCES "Booking"(id) ON DELETE RESTRICT`,
       OnlineCharge_booking_tenant_patient_fkey: `FOREIGN KEY ("bookingId", "tenantId", "patientId") REFERENCES "Booking"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
+      // CF5 M26: el par de FKs de la imputación (simple + compuesta con tenant y paciente).
+      OnlineCharge_imputedBookingId_fkey: `FOREIGN KEY ("imputedBookingId") REFERENCES "Booking"(id) ON DELETE RESTRICT`,
+      OnlineCharge_imputed_booking_tenant_patient_fkey: `FOREIGN KEY ("imputedBookingId", "tenantId", "patientId") REFERENCES "Booking"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
       OnlineCharge_mpAccountId_fkey: `FOREIGN KEY ("mpAccountId") REFERENCES "MpAccount"(id) ON DELETE RESTRICT`,
       OnlineCharge_patientId_fkey: `FOREIGN KEY ("patientId") REFERENCES "Patient"(id) ON DELETE RESTRICT`,
       OnlineCharge_patient_tenant_fkey: `FOREIGN KEY ("patientId", "tenantId") REFERENCES "Patient"(id, "tenantId") ON DELETE RESTRICT`,
@@ -476,6 +486,7 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       "OnlineCharge_concept_check",
       "OnlineCharge_expires_check",
       "OnlineCharge_idempotencyKey_check",
+      "OnlineCharge_imputation_check", // CF5 M26
       "OnlineCharge_mpStatus_check",
       "OnlineCharge_mpText_check",
       "OnlineCharge_preference_check",
@@ -504,7 +515,8 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       /BEFORE TRUNCATE ON public\."OnlineCharge" FOR EACH STATEMENT EXECUTE FUNCTION online_charge_guard\(\)/
     );
     expect(def.OnlineCharge_sync_booking).toMatch(
-      /AFTER UPDATE OF status ON public\."OnlineCharge" FOR EACH ROW EXECUTE FUNCTION online_charge_sync_booking\(\)/
+      // CF5 M26: también al imputar (la seña va al turno EFECTIVO).
+      /AFTER UPDATE OF status, "imputedBookingId" ON public\."OnlineCharge" FOR EACH ROW EXECUTE FUNCTION online_charge_sync_booking\(\)/
     );
     // Ningún trigger nuevo sobre las otras tablas (MpAccount/MpCredential/BookingPaymentPolicy) ni sobre Payment.
     const others = await db.$queryRaw<{ n: number }[]>`

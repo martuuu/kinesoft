@@ -104,9 +104,12 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
     // CF4 (C.d, [CF4-MPW9]): un turno de ese plan ajeno puede tener un cobro online (OnlineCharge es RESTRICT hacia
     // Booking y su trigger `online_charge_guard` rechaza DELETE): sin esto, el `booking.deleteMany` de abajo tiraba
     // 23503. Misma salida que la rama propia de abajo: modo réplica LOCAL a la tx (solo Docker local / tests).
+    // CF5 (M26): un cobro IMPUTADO a uno de esos turnos también es RESTRICT hacia Booking (OnlineCharge_imputed*_fkey)
+    // aunque su "bookingId" sea otro turno o NULL: se va en el mismo DELETE.
     await db.$transaction([
       db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
-      db.$executeRaw`DELETE FROM "OnlineCharge" WHERE "bookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))`,
+      db.$executeRaw`DELETE FROM "OnlineCharge" WHERE "bookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))
+        OR "imputedBookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))`,
     ]);
     await db.payment.deleteMany({ where: { booking: { programId: { in: programIds } } } });
     await db.booking.deleteMany({ where: { programId: { in: programIds } } });
@@ -125,6 +128,9 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   // TP-M (M18 turnero_cobros_mp): OnlineCharge tampoco se borra nunca (trigger online_charge_guard: la plata se anula
   // o vence) y es RESTRICT hacia Booking, Patient, Practitioner, MpAccount y Tenant: va PRIMERO de todo, en la misma
   // tx de réplica (en réplica tampoco dispara online_charge_sync_booking, que igual no aplica a un DELETE).
+  // CF5 (M26): la FK compuesta de la imputación (imputedBookingId, tenantId, patientId) obliga a que un cobro imputado
+  // sea del MISMO consultorio que su turno destino, así que el DELETE por tenantId ya se lleva también los imputados
+  // antes de `booking.deleteMany` (y en réplica las FKs no se chequean: el orden hijo → padre es el que cuenta).
   await db.$transaction([
     db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
     db.$executeRaw`DELETE FROM "OnlineCharge" WHERE "tenantId" = ${tenantId}`,

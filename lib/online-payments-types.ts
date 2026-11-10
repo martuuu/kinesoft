@@ -28,17 +28,26 @@ export type MpAccountStatus = "ACTIVE" | "REAUTH_REQUIRED" | "DISCONNECTED";
 export const MP_ACCOUNT_STATUSES = ["ACTIVE", "REAUTH_REQUIRED", "DISCONNECTED"] as const satisfies readonly MpAccountStatus[];
 
 /**
- * Motivo de anulación (`OnlineCharge.cancelReason`, CHECK `OnlineCharge_cancel_check` de M18). Lo escriben:
- * `manual` (anular el link), `collected` (cobro a mano, C-TP10), `preference_failed` (MP no creó la preferencia),
- * `account_disconnected` (desconectar la cuenta) y `booking_cancelled` (cron, link de un turno cancelado).
+ * Motivo de anulación (`OnlineCharge.cancelReason`, CHECK `OnlineCharge_cancel_check` de M18, ampliado en M26). Lo
+ * escriben: `manual` (anular el link), `collected` (cobro a mano, C-TP10), `preference_failed` (MP no creó la
+ * preferencia), `account_disconnected` (desconectar la cuenta), `booking_cancelled` (cron, link de un turno cancelado)
+ * y `slot_blocked` (CF5, D-CF5-9/10: el profesional bloqueó el horario mientras el paciente pagaba la reserva; queda
+ * en el cobro para que la pantalla del paciente diga por qué sin leer el log de auditoría).
  */
-export type ChargeCancelReason = "manual" | "collected" | "preference_failed" | "account_disconnected" | "booking_cancelled";
+export type ChargeCancelReason =
+  | "manual"
+  | "collected"
+  | "preference_failed"
+  | "account_disconnected"
+  | "booking_cancelled"
+  | "slot_blocked";
 export const CHARGE_CANCEL_REASONS = [
   "manual",
   "collected",
   "preference_failed",
   "account_disconnected",
   "booking_cancelled",
+  "slot_blocked",
 ] as const satisfies readonly ChargeCancelReason[];
 
 /** Avisos de un cobro que la UI muestra como chip/nota (C-TP9, `OnlineChargeView.notices`). */
@@ -122,5 +131,11 @@ export const ONLINE_PAYMENTS_AUDIT = {
   bookingCopagoPaid: "booking.copago_paid",
   bookingCopagoPaidOnline: "booking.copago_paid_online",
   onlineChargeRefunded: "onlineCharge.refunded",
+  // CF5 (M26): imputar un cobro a otro turno, pedir un reintegro (MP lo confirma después), el reintegro automático de
+  // un duplicado de MP (D-CF5-8) y la anulación de una reserva online porque el profesional bloqueó el horario (D-CF5-9).
+  onlineChargeImputed: "onlineCharge.imputed",
+  onlineChargeRefundRequested: "onlineCharge.refund_requested",
+  onlineChargeDuplicateRefund: "onlineCharge.duplicate_refund",
+  bookingCancelSlotBlocked: "booking.cancel.slotBlocked",
 } as const;
 export type OnlinePaymentsAuditAction = (typeof ONLINE_PAYMENTS_AUDIT)[keyof typeof ONLINE_PAYMENTS_AUDIT];

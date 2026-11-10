@@ -6,9 +6,11 @@
  * Lo corre Martin, nunca un agente (decisión 1 del 22-oct). Pega la salida en el chat y el agente la verifica antes
  * de cada paso:
  *   1. `--pre`  → backup (`db:prod:backup`) → `db:prod:deploy`. M12..M24 ya están en prod (M22..M24 desde el push de
- *      CF3 del 05-nov) y la pendiente es M25 `cf4_version_servicios_avisos` (CF4, 09-nov), sola; MIGRACIONES-RUNBOOK
- *      «M25 en prod».
- *   2. `--post` → push. `--booking-relfilenode=<el que imprimió el --pre>` es opcional: M25 no toca "Booking".
+ *      CF3 del 05-nov) y las pendientes son M25 `cf4_version_servicios_avisos` (CF4, 09-nov) y M26
+ *      `cf5_cobros_imputacion` (CF5, 10-nov); MIGRACIONES-RUNBOOK «M25 en prod» y «M26 en prod». Si M25 ya se aplicó
+ *      con el push de CF4, sus prechecks salen SKIP y M26 va sola.
+ *   2. `--post` → push. `--booking-relfilenode=<el que imprimió el --pre>` es opcional: ni M25 ni M26 reescriben
+ *      "Booking" (M26 solo le agrega FKs entrantes desde OnlineCharge).
  *   3. `--roles` (CF4 OPS, plan §31.6): solo los roles de base (`kinesoft_app` / `kinesoft_service`: atributos, GRANTs
  *      sobre todas las tablas y secuencias, default privileges, RLS en las tablas con tenantId, `max_connections`).
  *      Antes y después de `prisma/roles.supabase.sql` (DEPLOYMENT §1); no mira migraciones.

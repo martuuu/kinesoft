@@ -2274,7 +2274,10 @@ model Booking {
   // EV2 (M9): evolución del turno (a lo sumo una raíz viva: único PARCIAL). RESTRICT.
   clinicalNotes ClinicalNote[]
   // TP M18: cobros online del turno (a lo sumo uno del turnero y un link vivo: únicos PARCIALES). RESTRICT.
-  onlineCharges OnlineCharge[]
+  onlineCharges  OnlineCharge[] @relation("OnlineChargeBooking")
+  // CF5 M26: cobros IMPUTADOS a este turno desde otro (o sin turno). RESTRICT. El turno efectivo de un cobro es
+  // COALESCE(imputedBookingId, bookingId): filtrar solo por onlineCharges ignora lo imputado.
+  imputedCharges OnlineCharge[] @relation("OnlineChargeImputedBooking")
   // WA M15: historial de WhatsApp del turno (SET NULL: borrar el turno no arrastra el rastro).
   whatsAppMessages WhatsAppMessage[]
 
@@ -2519,6 +2522,12 @@ model OnlineCharge {
   cancelledByUserId String?
   cancelReason      String?
   rawPayload        Json? // allow-list redactada + attempts (≤ 20) + flags
+  // M26 (CF5): imputación a OTRO turno impago del mismo paciente y profesional; se escribe una vez (guard). Turno
+  // efectivo = COALESCE(imputedBookingId, bookingId), efecto efectivo = COALESCE(imputedKind, kind).
+  imputedBookingId  String? // M26 (CF5): turno al que se imputó (una vez)
+  imputedKind       OnlineChargeKind? // FULL = cubre lo que faltaba · DEPOSIT = parcial
+  imputedAt         DateTime?
+  imputedByUserId   String? // sin FK, como createdByUserId / cancelledByUserId
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
@@ -2526,7 +2535,10 @@ model OnlineCharge {
   mpAccount    MpAccount    @relation(fields: [mpAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   practitioner Practitioner @relation(fields: [practitionerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  booking      Booking?     @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  booking      Booking?     @relation("OnlineChargeBooking", fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  // M26: sin @@index a propósito: el índice es PARCIAL (OnlineCharge_imputedBookingId_idx, WHERE NOT NULL) y la FK
+  // compuesta (imputedBookingId, tenantId, patientId) no se modela, igual que la de bookingId de M18 (drift aceptado).
+  imputedBooking Booking?   @relation("OnlineChargeImputedBooking", fields: [imputedBookingId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "OnlineCharge_imputedBookingId_fkey")
 
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, createdAt(sort: Desc)])
