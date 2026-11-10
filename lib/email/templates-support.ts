@@ -22,6 +22,7 @@
 import { BRAND_NAME } from "@/lib/brand";
 import type { RenderedEmail } from "@/lib/email/types";
 import { EMAIL_COLORS as C, EMAIL_FONT as FONT, compose, escapeHtml, para, plain, strong } from "@/lib/email/templates";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 import { SUPPORT_TEAM_NAME } from "@/lib/support-threads-types";
 
 /** Copy fijo del pie de los mails de soporte (C-PL11). */
@@ -78,13 +79,14 @@ export function supportMessagePlatformEmail(p: {
 
 // ── support_reply_tenant ─────────────────────────────────────────────────────────────────────────────────────────
 
-/** Al creador del hilo: Plataforma respondió. Sin el texto: se lee en Configuración → Soporte. */
+/** Al creador del hilo: Plataforma respondió. Sin el texto: se lee en Soporte, en Configuración. */
 export function supportReplyTenantEmail(p: { tenantName: string; subject: string; url: string }): RenderedEmail {
   const tenant = plain(p.tenantName);
   const subj = plain(p.subject);
   const title = "Te respondimos";
   const lead = `El equipo de ${BRAND_NAME} respondió tu mensaje «${subj}».`;
-  const more = "Entrá a Configuración → Soporte para leer la respuesta y seguir la conversación.";
+  // CF5-X: sin separador; el botón lleva a la misma conversación (URL absoluta).
+  const more = `Leé la respuesta y seguí la conversación en ${pathHintText(PATH_HINTS.soporte)}.`;
   const footer = [
     `Te llegó porque escribiste a soporte desde ${tenant || "tu consultorio"}.`,
     SUPPORT_EMAIL_NO_PHI,

@@ -238,7 +238,7 @@ export function PlanChangeForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={!fits || pending}>
+        <Button type="submit" variant="primary" disabled={!fits || pending} busy={pending}>
           {pending ? "Cambiando…" : "Cambiar de plan"}
         </Button>
       </div>

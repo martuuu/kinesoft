@@ -455,7 +455,7 @@ function realtimeChecks(input: SystemConfigInput, driver: string): SystemCheck[]
           label: "kid de la clave",
           state: "value",
           value: kidRaw.toLowerCase(),
-          detail: "Tiene que ser el kid de la clave HS256 con la que se firma (Supabase → JWT Keys). Con el secreto legacy, dejalo vacío.",
+          detail: "Tiene que ser el kid de la clave HS256 con la que se firma (en Supabase, en la sección «JWT Keys»). Con el secreto legacy, dejalo vacío.",
         }
       : {
           key: "SUPABASE_JWT_KID",

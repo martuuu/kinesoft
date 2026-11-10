@@ -174,7 +174,7 @@ export function StatusChangeForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={pending || !canSubmitStatusChange(state, slug)}>
+        <Button type="submit" variant="primary" disabled={pending || !canSubmitStatusChange(state, slug)} busy={pending}>
           {pending ? copy.pending : copy.button}
         </Button>
       </div>
@@ -231,7 +231,7 @@ export function SlugChangeForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={pending || !canSubmitSlugChange(state, slug)}>
+        <Button type="submit" variant="primary" disabled={pending || !canSubmitSlugChange(state, slug)} busy={pending}>
           {pending ? "Cambiando…" : "Cambiar el slug"}
         </Button>
       </div>
@@ -254,6 +254,9 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
   const [statusState, setStatusState] = useState<StatusChangeState>(emptyStatusChange);
   const [slugState, setSlugState] = useState<SlugChangeState>({ newSlug: "", typedSlug: "" });
   const [pending, setPending] = useState(false);
+  // CF5-Y: qué acción de las secciones corre, para que el botón tocado diga «Reactivando…» (el `pending` compartido
+  // apaga todo, pero sin esto ninguno decía cuál estaba guardando).
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
@@ -272,9 +275,11 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
   const run = async (
     call: () => Promise<ActionResult<{ updatedAt: string }>>,
     success: string,
-    inDialog: boolean
+    inDialog: boolean,
+    key: string | null = null
   ): Promise<boolean> => {
     setPending(true);
+    setBusyKey(key);
     setError(null);
     setFieldErrors({});
     try {
@@ -301,6 +306,7 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
       return false;
     } finally {
       setPending(false);
+      setBusyKey(null);
     }
   };
 
@@ -342,7 +348,7 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
       cancelLabel: "Dejar como está",
     });
     if (!ok) return;
-    await run(() => reactivatePlatformTenant({ tenantId: d.id, expectedUpdatedAt: version }), "Consultorio reactivado", false);
+    await run(() => reactivatePlatformTenant({ tenantId: d.id, expectedUpdatedAt: version }), "Consultorio reactivado", false, "reactivate");
   };
 
   const forceOnboarding = async () => {
@@ -357,7 +363,8 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
     await run(
       () => forcePlatformTenantOnboardingComplete({ tenantId: d.id, expectedUpdatedAt: version }),
       "Alta marcada como terminada",
-      false
+      false,
+      "onboarding"
     );
   };
 
@@ -371,6 +378,7 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
     });
     if (!ok) return;
     setPending(true);
+    setBusyKey("export");
     try {
       const r = await runPlatform(() => requestTenantExport({ tenantId: d.id }));
       if (!r.ok) {
@@ -384,6 +392,7 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
       toast.error("No se pudo mandar el pedido. Revisá la conexión y probá de nuevo.");
     } finally {
       setPending(false);
+      setBusyKey(null);
     }
   };
 
@@ -417,7 +426,8 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
     const done = await run(
       () => setPlatformTenantSite({ tenantId: d.id, expectedUpdatedAt: version, palette: paletteChoice }),
       "Colores guardados",
-      false
+      false,
+      "palette"
     );
     if (done) setPaletteSaved(paletteChoice);
   };
@@ -435,7 +445,7 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
           }
         : {
             title: `¿Dejar de publicar el sitio de ${d.name}?`,
-            message: `La página /${d.slug} deja de mostrar el consultorio. El titular la puede volver a publicar desde Configuración → Sitio web.`,
+            message: `La página /${d.slug} deja de mostrar el consultorio. El titular la puede volver a publicar desde «Sitio web», en su Configuración.`,
             confirmLabel: "Dejar de publicar",
             cancelLabel: "Cancelar",
             tone: "danger",
@@ -461,7 +471,7 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
         action={
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {d.status !== "ACTIVE" && (
-              <Button type="button" variant="primary" onClick={() => void reactivate()} disabled={pending}>
+              <Button type="button" variant="primary" onClick={() => void reactivate()} disabled={pending} busy={busyKey === "reactivate"} busyText="Reactivando…">
                 Reactivar
               </Button>
             )}
@@ -516,7 +526,7 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
       {d.siteEnabled !== undefined && (
         <Section
           title="Sitio del consultorio"
-          description="La página pública con el logo, los profesionales y el botón para sacar turno. La prende el titular desde Configuración → Sitio web."
+          description="La página pública con el logo, los profesionales y el botón para sacar turno. La prende el titular desde «Sitio web», en su Configuración."
         >
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <Switch on={siteOn} onChange={() => void toggleSite()} disabled={pending} aria-label="Sitio publicado" />
@@ -549,6 +559,8 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
                 variant="ghost"
                 onClick={() => void savePalette()}
                 disabled={pending || paletteChoice === paletteSaved}
+                busy={busyKey === "palette"}
+                busyText="Guardando…"
               >
                 Guardar colores
               </Button>
@@ -562,7 +574,7 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
         description="Si el titular quedó trabado en los pasos de bienvenida, se puede dar por terminada desde acá."
         action={
           !d.onboardingCompleted ? (
-            <Button type="button" variant="ghost" onClick={() => void forceOnboarding()} disabled={pending}>
+            <Button type="button" variant="ghost" onClick={() => void forceOnboarding()} disabled={pending} busy={busyKey === "onboarding"} busyText="Guardando…">
               Dar por terminada
             </Button>
           ) : undefined
@@ -577,14 +589,14 @@ export function TenantLifecyclePanel({ detail: d }: { detail: PlatformTenantDeta
         title="Export de datos"
         description={`Le pedimos al titular que descargue él todos los datos del consultorio. El equipo de ${BRAND_NAME} no los ve.`}
         action={
-          <Button type="button" variant="ghost" onClick={() => void askExport()} disabled={pending}>
+          <Button type="button" variant="ghost" onClick={() => void askExport()} disabled={pending} busy={busyKey === "export"} busyText="Mandando…">
             Pedir export al titular
           </Button>
         }
       >
         <p style={{ margin: 0, fontSize: 13.5, color: "var(--navy-900)" }}>
-          Sale un mail a cada titular activo con el link a Configuración → Exportar datos (o al botón de la pantalla de
-          suspendido).
+          Sale un mail a cada titular activo con el link a «Exportar datos», en su Configuración (o al botón de la pantalla
+          de suspendido).
         </p>
       </Section>
 

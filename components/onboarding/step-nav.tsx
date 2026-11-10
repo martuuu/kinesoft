@@ -48,6 +48,7 @@ export function StepFooter({
   onPrimary,
   primaryType = "button",
   pending,
+  busy,
   disabled,
   skip,
 }: {
@@ -56,7 +57,13 @@ export function StepFooter({
   primaryLabel: string;
   onPrimary?: () => void;
   primaryType?: "button" | "submit";
+  /** Algo del paso está guardando: se apagan todos los botones del pie. */
   pending?: boolean;
+  /**
+   * CF5-F: ¿el que guarda es el botón principal? Default = `pending`. Los pasos con «Agregar» (Servicios, Obras
+   * sociales, Equipo) pasan `false` mientras agregan: si no, el «Seguir» decía «Guardando…» por un botón que no tocaste.
+   */
+  busy?: boolean;
   disabled?: boolean;
   skip?: { label: string; onClick: () => void };
 }) {
@@ -84,14 +91,18 @@ export function StepFooter({
           {skip.label}
         </Button>
       )}
+      {/* CF5-F: `busy` (no solo `disabled`): con `disabled` el botón se veía igual que «no se puede» (opacidad 0,5, sin
+          `aria-busy`) y la gente volvía a tocar. */}
       <Button
         type={primaryType}
         variant="primary"
         onClick={onPrimary}
+        busy={busy ?? pending}
+        busyText="Guardando…"
         disabled={pending || disabled}
         style={{ padding: "12px 18px" }}
       >
-        {pending ? "Guardando…" : primaryLabel} <IconArrow size={14} />
+        {primaryLabel} <IconArrow size={14} />
       </Button>
     </div>
   );

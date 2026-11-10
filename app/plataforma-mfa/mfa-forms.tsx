@@ -108,6 +108,7 @@ function MfaSetupFormInner({ next, startAction, confirmAction }: SetupProps) {
           variant="primary"
           onClick={generate}
           disabled={pending}
+          busy={pending}
           style={{ width: "100%", justifyContent: "center", padding: "12px 18px" }}
         >
           {pending ? "Generando…" : "Generar código QR"}
@@ -150,6 +151,7 @@ function MfaSetupFormInner({ next, startAction, confirmAction }: SetupProps) {
         type="submit"
         variant="primary"
         disabled={pending}
+        busy={pending}
         style={{ width: "100%", justifyContent: "center", padding: "12px 18px" }}
       >
         {pending ? "Verificando…" : "Activar verificación en dos pasos"}
@@ -199,6 +201,7 @@ export function MfaVerifyForm({ next, verifyAction }: { next: string; verifyActi
         type="submit"
         variant="primary"
         disabled={pending}
+        busy={pending}
         style={{ width: "100%", justifyContent: "center", padding: "12px 18px" }}
       >
         {pending ? "Verificando…" : "Entrar a Plataforma"}

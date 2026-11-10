@@ -26,7 +26,7 @@
  * el turno (sin título). 'Sesión a medida' exige `plans.manage`." La barrera
  * es el server; `PlanPermissions` solo evita botones que van a rebotar.
  */
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PRACTITIONER_CONFLICT_ERROR, isIntervalCapError, isOtherServiceError } from "@/lib/bookings-constants";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
@@ -37,6 +37,8 @@ import { FormField } from "@/components/ui/form-field";
 import { IconCheck } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { planWriteError, runPlanWrite } from "@/components/planes/plan-save";
 import { DisciplineChip } from "@/components/planes/discipline-chip";
 import { PlanBalance } from "@/components/planes/plan-balance";
 import { PLAN_STATUS_LABEL } from "@/components/planes/plan-booking-groups";
@@ -330,7 +332,11 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
   const [showArchivedSessions, setShowArchivedSessions] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  // CF5-L: archivar/restaurar desde la card pasan por `useSaveAction` (antes un throw adentro de la transition
+  // tiraba la pantalla a «Algo salió mal»). El error queda en la card (`errorTo: "none"`); el éxito, toast + recarga
+  // (`lifecycleDone` → `onChanged`: el shell trae planes y saldos de nuevo, así la card se pinta con el estado nuevo).
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
 
   const target = useMemo(() => planEditTargetOf(plan), [plan]);
   const { live, archived } = useMemo(() => splitPlanSessions(plan.sessions), [plan.sessions]);
@@ -377,12 +383,10 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
     });
     if (!ok) return;
     setError(null);
-    start(async () => {
-      const r = await archivePlan({ programId: plan.id, expectedUpdatedAt: target.updatedAt });
-      if (r.ok) return lifecycleDone({ message: "Plan archivado", notice: r.notice });
-      if ("kind" in r && r.kind === "stale") stale();
-      setError(r.error);
-    });
+    const out = await runPlanWrite(save.run, () => archivePlan({ programId: plan.id, expectedUpdatedAt: target.updatedAt }), { key: "archive" });
+    if (out.kind === "ok") return lifecycleDone({ message: "Plan archivado", notice: out.result.notice });
+    if (out.kind === "failed" && out.fail === "stale") stale();
+    setError(planWriteError(out));
   };
 
   const runRestore = async () => {
@@ -394,12 +398,10 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
     });
     if (!ok) return;
     setError(null);
-    start(async () => {
-      const r = await restoreProgram({ programId: plan.id, expectedUpdatedAt: target.updatedAt });
-      if (r.ok) return lifecycleDone({ message: "Plan restaurado", notice: r.notice });
-      if ("kind" in r && r.kind === "stale") stale();
-      setError(r.error);
-    });
+    const out = await runPlanWrite(save.run, () => restoreProgram({ programId: plan.id, expectedUpdatedAt: target.updatedAt }), { key: "restore" });
+    if (out.kind === "ok") return lifecycleDone({ message: "Plan restaurado", notice: out.result.notice });
+    if (out.kind === "failed" && out.fail === "stale") stale();
+    setError(planWriteError(out));
   };
 
   const completeData = () => {
@@ -515,6 +517,8 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
             {discharge && !archivedPlan && (
               <div role="status" data-testid="plan-discharge" style={noticeBox}>
                 <span>{discharge}</span>
+                {/* busy-ok: solo abre el diálogo del alta (que tiene su propio «Guardando…»); se deshabilita mientras
+                    archivar/restaurar de esta card guardan, y ese botón es el que muestra la carga. */}
                 <Button variant="lime" onClick={() => setDialog({ kind: "status", to: "COMPLETED" })} disabled={pending}>
                   Dar el alta
                 </Button>
@@ -604,13 +608,25 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
                   </button>
                 )}
                 {has("archive") && (
-                  <button type="button" style={{ ...miniBtn, color: "var(--danger-fg)" }} disabled={pending} onClick={runArchive}>
-                    Archivar
+                  <button
+                    type="button"
+                    style={{ ...miniBtn, color: "var(--danger-fg)" }}
+                    disabled={pending}
+                    aria-busy={save.isBusy("archive") || undefined}
+                    onClick={() => void runArchive()}
+                  >
+                    {save.isBusy("archive") ? "Archivando…" : "Archivar"}
                   </button>
                 )}
                 {has("restore") && (
-                  <button type="button" style={miniBtn} disabled={pending} onClick={runRestore}>
-                    Restaurar
+                  <button
+                    type="button"
+                    style={miniBtn}
+                    disabled={pending}
+                    aria-busy={save.isBusy("restore") || undefined}
+                    onClick={() => void runRestore()}
+                  >
+                    {save.isBusy("restore") ? "Restaurando…" : "Restaurar"}
                   </button>
                 )}
               </div>
@@ -832,37 +848,48 @@ export function SessionRescheduleDrawer({
   const [force, setForce] = useState<RescheduleForce>({});
   const [forceable, setForceable] = useState<RescheduleForceFlag | null>(null);
   const [moved, setMoved] = useState<RescheduleSessionResult["bookingOnDay"]>(null);
-  const [pending, start] = useTransition();
+  // CF5-L: flujo con forzar (como el drawer del turno, UX §1a): `errorTo: "none"` y el rechazo se lee acá para ofrecer
+  // el botón de forzar; el reenvío forzado es OTRO `run`, después de que este resolvió. Keys separadas para que diga
+  // «Guardando…» el botón que se tocó (Guardar o el de forzar).
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
   const hasBooking = session.booking != null;
 
-  const send = (nextForce: RescheduleForce) => {
+  const send = async (nextForce: RescheduleForce): Promise<void> => {
+    if (save.busy) return;
     setError(null);
     setForceable(null);
-    start(async () => {
-      const r = await rescheduleSession({
-        sessionId: session.id,
-        // Hora AR explícita: "14:00" es 14:00 AR, no 14:00 UTC.
-        scheduledFor: localToARIso(when),
-        ...(Object.keys(nextForce).length > 0 ? { force: nextForce } : {}),
-      });
-      if (!r.ok) {
-        setError(r.error);
-        const flag = rescheduleForceFor(r.error);
-        if (flag) {
-          setForce(nextForce);
-          setForceable(flag);
-        }
-        return;
-      }
+    const forcing = Object.keys(nextForce).length > 0;
+    const out = await runPlanWrite(
+      save.run,
+      () =>
+        rescheduleSession({
+          sessionId: session.id,
+          // Hora AR explícita: "14:00" es 14:00 AR, no 14:00 UTC.
+          scheduledFor: localToARIso(when),
+          ...(forcing ? { force: nextForce } : {}),
+        }),
+      { key: forcing ? "force" : "reschedule" }
+    );
+    if (out.kind === "ok") {
+      const r = out.result;
       if (r.data.bookingOnDay) {
-        // Solo sin turno propio: el paciente tiene OTRO turno ese día (no se tocó).
+        // Solo sin turno propio: el paciente tiene OTRO turno ese día (no se tocó). El drawer queda con el aviso.
         setMoved(r.data.bookingOnDay);
         onDone("Sesión reprogramada");
         return;
       }
       onDone(hasBooking ? "Sesión y turno reprogramados" : "Sesión reprogramada");
       onClose();
-    });
+      return;
+    }
+    const msg = planWriteError(out);
+    setError(msg);
+    const flag = out.kind === "failed" ? rescheduleForceFor(out.error) : null;
+    if (flag) {
+      setForce(nextForce);
+      setForceable(flag);
+    }
   };
 
   return (
@@ -909,8 +936,10 @@ export function SessionRescheduleDrawer({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => send({ ...force, [forceable]: true })}
+              onClick={() => void send({ ...force, [forceable]: true })}
               disabled={pending}
+              busy={save.isBusy("force")}
+              busyText="Guardando…"
               style={{ width: "100%", justifyContent: "center" }}
             >
               {RESCHEDULE_FORCE_LABEL[forceable]}
@@ -920,11 +949,13 @@ export function SessionRescheduleDrawer({
             <Button
               type="button"
               variant="primary"
-              onClick={() => send({})}
+              onClick={() => void send({})}
               disabled={pending || !when}
+              busy={save.isBusy("reschedule")}
+              busyText="Guardando…"
               style={{ width: "100%", justifyContent: "center" }}
             >
-              {pending ? "Guardando…" : "Guardar"}
+              Guardar
             </Button>
           )}
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending} style={{ width: "100%", justifyContent: "center" }}>

@@ -12,6 +12,7 @@
  * del secreto del dispositivo.
  */
 import { z } from "zod";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 
 // ── Enums de M17 espejados ──────────────────────────────────────────────────
 export type DisplayNameMode = "SHORT_NAME" | "TURN_TIME";
@@ -49,7 +50,7 @@ export const PAIRING_TTL_MS = 10 * 60_000;
 const PAIRING_CODE_RE = /^[0-9A-HJKMNP-TV-Z]{8}$/;
 
 /** Copy único ante cualquier fallo de vinculación (§26.4): no distingue «no existe» de «venció» ni de «ya usado». */
-export const PAIR_FAILED_MESSAGE = "El código no es válido o venció. Pedí uno nuevo en Sala de espera → Pantallas.";
+export const PAIR_FAILED_MESSAGE = `El código no es válido o venció. Pedí uno nuevo desde ${pathHintText(PATH_HINTS["sala/pantallas"])}.`;
 
 // ── Tiempos y topes de la pantalla (TV-D8, TV-D11) ──────────────────────────
 export const FEED_POLL_MS = 15_000;

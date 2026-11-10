@@ -9,10 +9,18 @@ import { BRAND_NAME } from "@/lib/brand";
 import type { RenderedEmail } from "@/lib/email/types";
 import { compose, plain } from "@/lib/email/templates";
 import { formatARS } from "@/lib/format";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 import { SAAS_ANCHOR_DAY } from "@/lib/saas-billing-logic";
 import type { SaasCollectionMethod } from "@/lib/saas-billing-types";
 
 const AR_TZ = "America/Argentina/Buenos_Aires";
+
+/**
+ * CF5-X (E5, UX §4): «Facturación, en Configuración» en vez del camino con flecha. Todos los mails de cobro llevan el
+ * botón a esa misma pestaña (`p.url`, absoluta: `billingUrl` / `chargeCheckoutUrl`), así que el texto solo nombra el
+ * lugar y el link es el del botón.
+ */
+const BILLING_PLACE = pathHintText(PATH_HINTS.facturacion);
 
 /** «5 de noviembre de 2026» de una clave AR «YYYY-MM-DD» (mediodía AR: ningún TZ del host la corre de día). */
 export function formatBillingDate(key: string): string {
@@ -95,14 +103,14 @@ export function billingChargeCreatedEmail(p: {
     p.collection === "AUTO_DEBIT"
       ? [`Se debita el ${debitDayOf(p.dueDate)}.`]
       : p.collection === "MP_CHECKOUT"
-        ? [`Pagá hasta el ${formatBillingDayMonth(p.dueDate)} para no perder el acceso. Podés pagar con Mercado Pago desde Configuración → Facturación.`]
+        ? [`Pagá hasta el ${formatBillingDayMonth(p.dueDate)} para no perder el acceso. Podés pagar con Mercado Pago desde ${BILLING_PLACE}.`]
         : p.collection === "TRANSFER"
           ? [
-              `Pagá hasta el ${formatBillingDayMonth(p.dueDate)} para no perder el acceso. Cuando transfieras, subí el comprobante desde Configuración → Facturación y lo acreditamos.`,
+              `Pagá hasta el ${formatBillingDayMonth(p.dueDate)} para no perder el acceso. Cuando transfieras, subí el comprobante desde ${BILLING_PLACE}, y lo acreditamos.`,
               ...transferParagraph(p.transferInfo),
             ]
           : [
-              `Vence el ${formatBillingDate(p.dueDate)}. Cuando transfieras, subí el comprobante desde Configuración → Facturación y lo acreditamos.`,
+              `Vence el ${formatBillingDate(p.dueDate)}. Cuando transfieras, subí el comprobante desde ${BILLING_PLACE}, y lo acreditamos.`,
               ...transferParagraph(p.transferInfo),
             ];
   return render({
@@ -141,7 +149,7 @@ export function billingPaymentRejectedEmail(p: { tenantName: string; amountCents
     paragraphs: [
       `No pudimos acreditar el comprobante de ${money(p.amountCents)} de ${tenant}.`,
       `Motivo: ${plain(p.reason)}`,
-      "Podés subir otro desde Configuración → Facturación o respondernos este mail.",
+      `Podés subir otro desde ${BILLING_PLACE}, o respondernos este mail.`,
     ],
     cta: { label: "Ver facturación", url: p.url },
     footer: FOOTER(tenant),
@@ -209,7 +217,7 @@ export function billingDebitActivatedEmail(p: { tenantName: string; url: string 
     title: "Débito automático activo",
     paragraphs: [
       `Listo: el débito automático quedó activo. Se debita el ${SAAS_ANCHOR_DAY} de cada mes.`,
-      "Lo podés cambiar o dar de baja cuando quieras desde Configuración → Facturación.",
+      `Lo podés cambiar o dar de baja cuando quieras desde ${BILLING_PLACE}.`,
     ],
     cta: { label: "Ver facturación", url: p.url },
     footer: FOOTER(tenant),
@@ -225,7 +233,7 @@ export function billingDebitFailedEmail(p: { tenantName: string; amountCents: nu
     title: "No pudimos debitar tu cuota",
     paragraphs: [
       `No pudimos debitar ${money(p.amountCents)}. Pagalo antes del ${formatBillingDayMonth(p.dueDate)} para no perder el acceso.`,
-      "Podés pagarlo desde Configuración → Facturación, o revisar el medio de pago del débito en Mercado Pago.",
+      `Podés pagarlo desde ${BILLING_PLACE}, o revisar el medio de pago del débito en Mercado Pago.`,
     ],
     cta: { label: "Ir a Facturación", url: p.url },
     footer: FOOTER(tenant),
@@ -245,7 +253,7 @@ export function billingDebitCancelledEmail(p: { tenantName: string; url: string 
     title: "Se canceló el débito automático",
     paragraphs: [
       `El débito automático de la cuota de ${tenant} se canceló desde Mercado Pago: las próximas cuotas no se debitan solas.`,
-      "Elegí cómo seguir pagando desde Configuración → Facturación.",
+      `Elegí cómo seguir pagando desde ${BILLING_PLACE}.`,
     ],
     cta: { label: "Ir a Facturación", url: p.url },
     footer: FOOTER(tenant),
@@ -261,7 +269,7 @@ export function billingCancelScheduledEmail(p: { tenantName: string; accessUntil
     title: "Pediste la baja",
     paragraphs: [
       `Pediste la baja. Vas a tener acceso completo hasta el ${formatBillingDate(p.accessUntil)}. Después el consultorio queda en solo lectura.`,
-      "Si cambiás de idea, podés deshacer la baja desde Configuración → Facturación hasta esa fecha.",
+      `Si cambiás de idea, podés deshacer la baja desde ${BILLING_PLACE}, hasta esa fecha.`,
     ],
     cta: { label: "Ver facturación", url: p.url },
     footer: FOOTER(tenant),
@@ -277,7 +285,7 @@ export function billingCancelledEmail(p: { tenantName: string; url: string }): R
     title: "Se aplicó la baja",
     paragraphs: [
       `Se aplicó la baja de ${tenant}. El consultorio quedó en solo lectura: vas a poder consultar todo, pero no cargar datos nuevos.`,
-      "Tus datos no se pierden. Para volver, tocá «Reactivar» en Configuración → Facturación.",
+      `Tus datos no se pierden. Para volver, tocá «Reactivar» en ${BILLING_PLACE}.`,
     ],
     cta: { label: "Ver facturación", url: p.url },
     footer: FOOTER(tenant),
@@ -310,7 +318,7 @@ export function billingPlanChangeEmail(p: {
       subject: `Tu plan pasa a ${plan}`,
       context: tenant,
       title: "Programaste un cambio de plan",
-      paragraphs: [`Tu plan pasa a ${plan}${when}.`, "Hasta entonces seguís con tu plan actual. Lo podés anular desde Configuración → Facturación."],
+      paragraphs: [`Tu plan pasa a ${plan}${when}.`, `Hasta entonces seguís con tu plan actual. Lo podés anular desde ${BILLING_PLACE}.`],
       cta,
       footer,
     });

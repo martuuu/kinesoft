@@ -179,7 +179,7 @@ function sections(entity: EntityData): LegalSection[] {
       content: (
         <p>
           Si para resolver un problema necesitamos entrar a la cuenta de un consultorio, el acceso queda registrado, le
-          avisamos por email al Titular y lo puede ver en Configuración → Soporte → Accesos de soporte. Durante ese
+          avisamos por email al Titular y lo puede ver en la sección Accesos de soporte de la pestaña Soporte, en Configuración. Durante ese
           acceso vemos datos administrativos, <strong>nunca la historia clínica</strong>,
           y solo cambiamos configuración.
         </p>

@@ -27,11 +27,18 @@ export function TicketActions({ threadId, kind, stage }: { threadId: string; kin
   const confirm = useConfirm();
   const toast = useToast();
   const router = useRouter();
-  const [pending, setPending] = useState(false);
+  // CF5-Y: qué acción corre, para que el botón tocado diga «Tomando…» / «Resolviendo…» (antes el `pending` compartido
+  // apagaba los tres iguales y ninguno decía nada).
+  const [pendingKey, setPendingKey] = useState<"take" | "resolve" | "reopen" | null>(null);
+  const pending = pendingKey !== null;
   const [error, setError] = useState<string | null>(null);
 
-  async function run<T>(fn: () => Promise<{ ok: true; data: T } | { ok: false; error: string }>, onOk: (data: T) => void) {
-    setPending(true);
+  async function run<T>(
+    key: "take" | "resolve" | "reopen",
+    fn: () => Promise<{ ok: true; data: T } | { ok: false; error: string }>,
+    onOk: (data: T) => void
+  ) {
+    setPendingKey(key);
     setError(null);
     try {
       const r = await runPlatform(fn);
@@ -43,13 +50,14 @@ export function TicketActions({ threadId, kind, stage }: { threadId: string; kin
     } catch {
       setError(GENERIC_ERROR);
     } finally {
-      setPending(false);
+      setPendingKey(null);
     }
   }
 
   async function onTake() {
     if (pending) return;
     await run(
+      "take",
       () => takeInboxThread({ threadId }),
       (d) => {
         if (d.changed) toast.success("Ticket tomado");
@@ -71,6 +79,7 @@ export function TicketActions({ threadId, kind, stage }: { threadId: string; kin
     });
     if (!ok) return;
     await run(
+      "resolve",
       () => setInboxThreadStatus({ threadId, status: "CLOSED" }),
       () => toast.success("Ticket resuelto")
     );
@@ -79,6 +88,7 @@ export function TicketActions({ threadId, kind, stage }: { threadId: string; kin
   async function onReopen() {
     if (pending) return;
     await run(
+      "reopen",
       () => setInboxThreadStatus({ threadId, status: "OPEN" }),
       () => toast.success("Ticket reabierto")
     );
@@ -88,16 +98,16 @@ export function TicketActions({ threadId, kind, stage }: { threadId: string; kin
     <div style={{ display: "grid", gap: 6 }}>
       <div role="group" aria-label="Acciones del ticket" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {stage === "NEW" && (
-          <Button type="button" onClick={() => void onTake()} disabled={pending}>
+          <Button type="button" onClick={() => void onTake()} disabled={pending} busy={pendingKey === "take"} busyText="Tomando…">
             Tomar
           </Button>
         )}
         {stage !== "CLOSED" ? (
-          <Button type="button" variant="ghost" onClick={() => void onResolve()} disabled={pending}>
+          <Button type="button" variant="ghost" onClick={() => void onResolve()} disabled={pending} busy={pendingKey === "resolve"} busyText="Resolviendo…">
             Marcar resuelto
           </Button>
         ) : (
-          <Button type="button" variant="ghost" onClick={() => void onReopen()} disabled={pending}>
+          <Button type="button" variant="ghost" onClick={() => void onReopen()} disabled={pending} busy={pendingKey === "reopen"} busyText="Reabriendo…">
             Reabrir
           </Button>
         )}

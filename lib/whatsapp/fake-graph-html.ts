@@ -8,6 +8,8 @@
  * «responde» el paciente por el id del mensaje, no por el número.
  */
 
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
+
 export function esc(v: unknown): string {
   return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
@@ -155,7 +157,7 @@ export function panelHtml(v: FakePanelView): string {
 ${postForm(b, "partner-removed", { waba_id: w.id }, "Simular PARTNER_REMOVED (el consultorio sacó la app)")}</div>`;
         })
         .join("")
-    : '<p class="muted">Todavía no hay cuentas conectadas. Conectá una desde Configuración → WhatsApp.</p>';
+    : `<p class="muted">Todavía no hay cuentas conectadas. Conectá una desde ${esc(pathHintText(PATH_HINTS.whatsapp))}.</p>`;
 
   const msgs = v.messages.length
     ? `<table><thead><tr><th>Mensaje</th><th>Para</th><th>Estado</th><th>Responder como el paciente</th></tr></thead><tbody>${v.messages

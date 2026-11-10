@@ -41,6 +41,8 @@ import { checkConsent, parsePublicProfileFields, type FieldErrors, type PublicPr
 import { AR_PROVINCES, provinceName } from "@/lib/ar-provinces";
 import { honorificLabel, initials } from "@/lib/directory-logic";
 import type { ActionResult } from "@/lib/validation";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS, pathHintFor } from "@/lib/path-hints";
 import s from "./public-profile-form.module.css";
 
 const AR_TZ = "America/Argentina/Buenos_Aires";
@@ -360,8 +362,10 @@ export function PublicProfileForm({
           disabled={busy}
         />
         <p className={s.muted}>
-          Las especialidades, las coberturas y los consultorios salen de cada consultorio donde atendés: se cargan en
-          Configuración → Profesionales.
+          {/* CF5-F (UX §4): sin separador. Sin link (falla cerrado): esta página es de la cuenta, no de un consultorio;
+              quien la lee puede atender en varios y no sabemos si en alguno puede abrir Profesionales. */}
+          Las especialidades, las coberturas y los consultorios salen de cada consultorio donde atendés: se cargan en{" "}
+          <PathHintLink hint={pathHintFor(PATH_HINTS.profesionales, false)} />.
         </p>
       </section>
 
@@ -423,8 +427,8 @@ export function PublicProfileForm({
 
       <div className={s.actions}>
         {needsConsent && (
-          <Button type="submit" variant="primary" size="md" disabled={busy}>
-            {pending === "publish" ? "Publicando…" : "Publicar"}
+          <Button type="submit" variant="primary" size="md" busy={pending === "publish"} busyText="Publicando…" disabled={busy}>
+            Publicar
           </Button>
         )}
         <Button
@@ -432,13 +436,24 @@ export function PublicProfileForm({
           variant={needsConsent ? "ghost" : "primary"}
           size="md"
           onClick={needsConsent ? onSave : undefined}
+          busy={pending === "save"}
+          busyText="Guardando…"
           disabled={busy}
         >
-          {pending === "save" ? "Guardando…" : listed ? "Guardar cambios" : "Guardar sin publicar"}
+          {listed ? "Guardar cambios" : "Guardar sin publicar"}
         </Button>
         {listed && (
-          <Button type="button" variant="ghost" size="md" className={s.danger} onClick={onWithdraw} disabled={busy}>
-            {pending === "withdraw" ? "Retirando…" : "Dejar de publicar"}
+          <Button
+            type="button"
+            variant="ghost"
+            size="md"
+            className={s.danger}
+            onClick={onWithdraw}
+            busy={pending === "withdraw"}
+            busyText="Retirando…"
+            disabled={busy}
+          >
+            Dejar de publicar
           </Button>
         )}
       </div>
@@ -493,8 +508,8 @@ export function PublicProfileWithdrawOnly({ backHref }: { backHref: string }) {
             consentimiento para que no vuelva a aparecer si te suman a un consultorio.
           </p>
           <div className={s.actions}>
-            <Button type="button" variant="ghost" size="md" className={s.danger} onClick={onWithdraw} disabled={pending}>
-              {pending ? "Retirando…" : "Dejar de publicar"}
+            <Button type="button" variant="ghost" size="md" className={s.danger} onClick={onWithdraw} busy={pending} busyText="Retirando…">
+              Dejar de publicar
             </Button>
           </div>
         </>

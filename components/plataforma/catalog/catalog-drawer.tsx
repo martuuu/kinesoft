@@ -7,12 +7,11 @@
  * carga lazy del detalle, form no controlado + `useFormDirty` para el
  * dirty-guard del `Drawer`, `useConfirm` para lo destructivo, Toast al terminar.
  */
-import { useEffect, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { FormField } from "@/components/ui/form-field";
-import { useToast } from "@/components/ui/toast";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
 import {
@@ -80,26 +79,27 @@ export function CatalogDrawer({
 }
 
 function CatalogDrawerBody({ detail, onClose }: { detail: CatalogDetail; onClose: () => void }) {
-  const router = useRouter();
-  const toast = useToast();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  // CF5-Y: guardar, archivar y fusionar por el hook (antes un throw adentro de la transition async tiraba la pantalla al
+  // error boundary y se perdía la edición). Drawer que se cierra → toast (§1d). Re-render: (a) las actions revalidan
+  // la lista de Plataforma y el drawer se re-monta con el detalle fresco al volver a abrirlo.
+  const save = usePlatformSave({ errorTo: "both" });
+  const pending = save.busy;
+  const error = save.error;
+  const fieldErrors = save.fieldErrors ?? {};
   const formRef = useRef<HTMLFormElement>(null);
   const { dirty, onFormInput } = useFormDirty(formRef);
   const entity = detail.kind;
   const archived = detail.archivedAt != null;
 
   const submit = (fd: FormData) => {
-    setError(null);
-    setFieldErrors({});
+    if (save.busy) return;
+    save.clearError();
     const str = (k: string) => String(fd.get(k) ?? "");
     const aliases = parseAliases(str("aliases"));
-    start(async () => {
-      const r =
+    const write = () =>
         detail.kind === "payer"
-          ? await updatePayer({
+          ? updatePayer({
               id: detail.id,
               name: str("name"),
               legalName: str("legalName"),
@@ -110,7 +110,7 @@ function CatalogDrawerBody({ detail, onClose }: { detail: CatalogDetail; onClose
               aliases,
             })
           : detail.kind === "practice"
-            ? await updatePractice({
+            ? updatePractice({
                 id: detail.id,
                 name: str("name"),
                 code: str("code"),
@@ -118,16 +118,16 @@ function CatalogDrawerBody({ detail, onClose }: { detail: CatalogDetail; onClose
                 defaultDurationMin: str("defaultDurationMin") ? Number(str("defaultDurationMin")) : null,
                 aliases,
               })
-            : await updateSpecialty({ id: detail.id, name: str("name"), aliases });
-      if (!r.ok) {
-        setError(r.error);
-        setFieldErrors(r.fieldErrors ?? {});
-        toast.error("No se pudo guardar", { description: r.error });
-        return;
-      }
-      toast.success("Guardado", { description: "Quedó marcada como curada: el próximo import no la pisa." });
-      onClose();
-    });
+            : updateSpecialty({ id: detail.id, name: str("name"), aliases });
+    void save
+      .run(write, {
+        key: "save",
+        errorTitle: "No se pudo guardar",
+        success: { title: "Guardado", description: "Quedó marcada como curada: el próximo import no la pisa." },
+      })
+      .then((o) => {
+        if (o.kind === "ok") onClose();
+      });
   };
 
   const toggleArchive = async () => {
@@ -140,15 +140,12 @@ function CatalogDrawerBody({ detail, onClose }: { detail: CatalogDetail; onClose
       });
       if (!ok) return;
     }
-    start(async () => {
-      const r = await setCatalogArchived({ entity, id: detail.id, archived: !archived });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-      toast.success(archived ? "Restaurada" : "Archivada");
-      onClose();
+    const o = await save.run(() => setCatalogArchived({ entity, id: detail.id, archived: !archived }), {
+      key: "archive",
+      errorTo: "toast",
+      success: archived ? "Restaurada" : "Archivada",
     });
+    if (o.kind === "ok") onClose();
   };
 
   const fe = (k: string) => fieldErrors[k]?.[0];
@@ -243,7 +240,7 @@ function CatalogDrawerBody({ detail, onClose }: { detail: CatalogDetail; onClose
             <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
               Cancelar
             </Button>
-            <Button type="submit" variant="primary" disabled={pending}>
+            <Button type="submit" variant="primary" disabled={pending} busy={save.isBusy("save")} busyText="Guardando…">
               Guardar
             </Button>
           </div>
@@ -296,7 +293,14 @@ function CatalogDrawerBody({ detail, onClose }: { detail: CatalogDetail; onClose
         )}
 
         <section style={{ borderTop: "1px solid rgba(15,30,51,0.08)", paddingTop: 14 }}>
-          <Button type="button" variant="ghost" onClick={toggleArchive} disabled={pending}>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => void toggleArchive()}
+            disabled={pending}
+            busy={save.isBusy("archive")}
+            busyText={archived ? "Restaurando…" : "Archivando…"}
+          >
             {archived ? "Restaurar" : "Archivar"}
           </Button>
         </section>
@@ -322,10 +326,9 @@ function MergeSection({
   onDone: () => void;
   disabled: boolean;
 }) {
-  const router = useRouter();
-  const toast = useToast();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
+  const save = usePlatformSave();
+  const pending = save.busy;
   const [q, setQ] = useState("");
   const [results, setResults] = useState<{ id: string; name: string; slug: string }[]>([]);
   const noun = ENTITY_COPY[entity].singular;
@@ -359,24 +362,24 @@ function MergeSection({
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => {
-      const r =
-        entity === "payer"
-          ? await mergePayer({ fromId, intoId: target.id })
-          : await mergePractice({ fromId, intoId: target.id });
-      if (!r.ok) {
-        toast.error("No se pudo fusionar", { description: r.error });
-        return;
+    const o = await save.run(
+      () => (entity === "payer" ? mergePayer({ fromId, intoId: target.id }) : mergePractice({ fromId, intoId: target.id })),
+      {
+        key: `merge:${target.id}`,
+        errorTitle: "No se pudo fusionar",
+        success: (data) => {
+          const m = data.moved;
+          return {
+            title: "Fusionadas",
+            description:
+              entity === "payer"
+                ? `${m.insurers ?? 0} consultorio(s), ${(m.plans ?? 0) + (m.plansMerged ?? 0)} plan(es) y ${m.coverages ?? 0} cobertura(s) repuntados.`
+                : `${m.services ?? 0} servicio(s) y ${m.specialties ?? 0} especialidad(es) repuntados.`,
+          };
+        },
       }
-      const m = r.data.moved;
-      toast.success("Fusionadas", {
-        description:
-          entity === "payer"
-            ? `${m.insurers ?? 0} consultorio(s), ${(m.plans ?? 0) + (m.plansMerged ?? 0)} plan(es) y ${m.coverages ?? 0} cobertura(s) repuntados.`
-            : `${m.services ?? 0} servicio(s) y ${m.specialties ?? 0} especialidad(es) repuntados.`,
-      });
-      onDone();
-    });
+    );
+    if (o.kind === "ok") onDone();
   };
 
   return (
@@ -416,7 +419,14 @@ function MergeSection({
                   {t.slug}
                 </span>
               </span>
-              <Button type="button" variant="ghost" onClick={() => doMerge(t)} disabled={pending || disabled}>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => void doMerge(t)}
+                disabled={pending || disabled}
+                busy={save.isBusy(`merge:${t.id}`)}
+                busyText="Fusionando…"
+              >
                 Fusionar acá
               </Button>
             </li>

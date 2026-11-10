@@ -15,6 +15,7 @@ import type { TagOption } from "@/components/ui/tag-combobox";
 import { IconSearch, IconFilter, IconDumbbell, IconPlus, IconStar } from "@/components/ui/icons";
 import type { ExerciseRow, FilterFacets } from "@/lib/exercises-types";
 import { toggleFavourite } from "@/lib/favourites";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { useDebouncedSearchParam } from "@/hooks/use-debounced-search-param";
 import { SAAS_PLAN_LABEL, minimumPlanFor } from "@/lib/tenant-modules";
 import { relationLabel } from "@/components/diagnostico/labels";
@@ -562,20 +563,27 @@ function ExerciseCard({
   selected?: boolean;
 }) {
   const [favOptimistic, setFavOptimistic] = useState(ex.isFavourite);
-  const [pendingFav, startFav] = useTransition();
+  // Re-render (b): la copia optimista sigue a su prop. `toggleFavourite` revalida /biblioteca y la respuesta trae el
+  // árbol nuevo (EV2-Z, PF-0d); si otro dispositivo cambió el favorito, el valor del server manda.
+  const [favProp, setFavProp] = useState(ex.isFavourite);
+  if (favProp !== ex.isFavourite) {
+    setFavProp(ex.isFavourite);
+    setFavOptimistic(ex.isFavourite);
+  }
+  // CF5-F: toggle optimista (§1d): sin toast de éxito; si falla (rechazo o throw de red), vuelve atrás y avisa con toast.
+  // Antes era la transition async (`startFav`) sin try: un throw llegaba al error boundary de toda la Biblioteca.
+  const save = useSaveAction();
 
   const onStar = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!canFavourite) return;
-    setFavOptimistic((s) => !s);
-    startFav(async () => {
-      const r = await toggleFavourite(ex.id);
-      if (!r.ok) {
-        setFavOptimistic((s) => !s); // revert
-        return;
-      }
-      // EV2-Z (PF-0d): `toggleFavourite` revalida /biblioteca y la respuesta de la action ya trae el árbol nuevo.
-    });
+    if (!canFavourite || save.busy) return;
+    const before = favOptimistic;
+    setFavOptimistic(!before);
+    void save
+      .run(() => toggleFavourite(ex.id), { key: "fav", errorTitle: "No se pudo actualizar el favorito" })
+      .then((out) => {
+        if (out.kind !== "ok") setFavOptimistic(before);
+      });
   };
 
   return (
@@ -627,7 +635,8 @@ function ExerciseCard({
               onClick={onStar}
               aria-label={favOptimistic ? `Quitar ${ex.name} de favoritos` : `Agregar ${ex.name} a favoritos`}
               aria-pressed={favOptimistic}
-              disabled={pendingFav}
+              aria-busy={save.busy || undefined}
+              disabled={save.busy}
               style={{
                 width: 32,
                 height: 32,

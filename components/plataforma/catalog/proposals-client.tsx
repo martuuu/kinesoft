@@ -6,12 +6,11 @@
  * los pasa al catálogo; si ya hay un plan global con el mismo nombre normalizado
  * (slug), se fusiona en ese y se repuntan las coberturas del consultorio.
  */
-import { useTransition, type CSSProperties } from "react";
-import { useRouter } from "next/navigation";
+import type { CSSProperties } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
-import { useToast } from "@/components/ui/toast";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { promotePayerPlan } from "@/lib/catalog-admin";
 import type { PayerPlanProposal } from "@/lib/catalog-admin-types";
@@ -59,10 +58,11 @@ export function ProposalsClient({ proposals }: { proposals: PayerPlanProposal[] 
 }
 
 function ProposalRow({ p }: { p: PayerPlanProposal }) {
-  const router = useRouter();
-  const toast = useToast();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
+  // CF5-Y: por el hook (un throw adentro de la transition async tiraba la pantalla al error boundary). Re-render: (a)
+  // `promotePayerPlan` revalida y la propuesta sale de la lista por props.
+  const save = usePlatformSave();
+  const pending = save.busy;
 
   const promote = async () => {
     const ok = await confirm({
@@ -73,13 +73,9 @@ function ProposalRow({ p }: { p: PayerPlanProposal }) {
       confirmLabel: p.globalMatch ? "Fusionar" : "Promover",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await promotePayerPlan({ planId: p.id });
-      if (!r.ok) {
-        toast.error("No se pudo promover", { description: r.error });
-        return;
-      }
-      toast.success(r.data.merged ? "Fusionado con el plan global" : "Plan promovido al catálogo");
+    await save.run(() => promotePayerPlan({ planId: p.id }), {
+      errorTitle: "No se pudo promover",
+      success: (data) => (data.merged ? "Fusionado con el plan global" : "Plan promovido al catálogo"),
     });
   };
 
@@ -110,7 +106,14 @@ function ProposalRow({ p }: { p: PayerPlanProposal }) {
       </div>
       <div className={table.wide} style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
         {p.globalMatch && <Tag tone="sky">Ya existe global</Tag>}
-        <Button type="button" variant="ghost" onClick={promote} disabled={pending || p.payerArchived}>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => void promote()}
+          disabled={pending || p.payerArchived}
+          busy={save.isBusy()}
+          busyText={p.globalMatch ? "Fusionando…" : "Promoviendo…"}
+        >
           {p.globalMatch ? "Fusionar" : "Promover"}
         </Button>
       </div>

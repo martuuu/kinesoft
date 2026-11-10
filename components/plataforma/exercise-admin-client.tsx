@@ -18,11 +18,11 @@
  * en las prefs guardadas lo descarta `sanitizeCatalogPrefs` (lib/preferences-constants.ts).
  */
 import { PageHeader } from "@/components/ui/page-header";
-import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/toast";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import type { TagOption } from "@/components/ui/tag-combobox";
 import { IconSearch, IconChevL, IconChevR, IconPlay, IconFile, IconPlus } from "@/components/ui/icons";
 import { archiveGlobalExercise, restoreGlobalExercise } from "@/lib/exercises-admin";
@@ -453,19 +453,15 @@ export function ExerciseAdminClient({
 /* ── Row ─────────────────────────────────────────────────────────────── */
 
 function Row({ e, onEdit }: { e: GlobalExerciseAdminRow; onEdit: () => void }) {
-  const router = useRouter();
-  const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-Y: archivar/restaurar por el hook (toast de §1d; un throw adentro de la transition async tiraba la pantalla al
+  // error boundary). Re-render: (a) las actions revalidan la lista y la fila llega con `archived` nuevo por props.
+  const save = usePlatformSave();
+  const pending = save.busy;
   const [hover, setHover] = useState(false);
 
   const toggleArchive = () => {
-    start(async () => {
-      const r = e.archived ? await restoreGlobalExercise(e.id) : await archiveGlobalExercise(e.id);
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-      toast.success(e.archived ? "Restaurado" : "Archivado");
+    void save.run(() => (e.archived ? restoreGlobalExercise(e.id) : archiveGlobalExercise(e.id)), {
+      success: e.archived ? "Restaurado" : "Archivado",
     });
   };
 

@@ -5,7 +5,7 @@
  *
  * Mirrors the config CRUD panels (diagnosticos / insurers): a section per
  * tag kind → "Nueva categoría" opens a Modal → server action in a
- * `useTransition` → `useConfirm` for danger deletes → `router.refresh()` +
+ * `usePlatformSave` (CF5-Y) → `useConfirm` for danger deletes → `router.refresh()` +
  * toast on every result.
  *
  * The exercise-relevant kinds (MUSCLE_GROUP / EQUIPMENT / DISCIPLINE / GOAL)
@@ -13,8 +13,7 @@
  * (ZONE / SUBZONE / SYMPTOM / …) are managed elsewhere, so they render
  * read-only inside a collapsed "otras categorías" section.
  */
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import type { TagKind } from "@prisma/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -22,7 +21,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormField } from "@/components/ui/form-field";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import {
   createTag,
   renameTag,
@@ -222,10 +221,11 @@ function TagChip({ tag, onEdit }: { tag: TagAdminRow; onEdit: () => void }) {
 }
 
 function DeleteTagButton({ tag }: { tag: TagAdminRow }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
+  // CF5-Y: por el hook (un throw adentro de la transition async tiraba la pantalla al error boundary). Borrar → toast
+  // (§1d). Re-render: (a) `deleteTag` revalida y la fila sale por props.
+  const save = usePlatformSave();
+  const pending = save.busy;
   const confirm = useConfirm();
-  const toast = useToast();
 
   const onClick = async () => {
     const detachParts: string[] = [];
@@ -247,24 +247,18 @@ function DeleteTagButton({ tag }: { tag: TagAdminRow }) {
     });
     if (!ok) return;
 
-    start(async () => {
-      const r = await deleteTag(tag.slug);
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-      toast.success("Categoría eliminada");
-    });
+    await save.run(() => deleteTag(tag.slug), { success: "Categoría eliminada" });
   };
 
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={() => void onClick()}
       disabled={pending}
+      aria-busy={pending || undefined}
       style={{ ...miniBtn, color: "var(--danger-fg)", borderColor: "var(--danger-border)" }}
     >
-      {pending ? "…" : "Eliminar"}
+      {pending ? "Eliminando…" : "Eliminar"}
     </button>
   );
 }
@@ -278,26 +272,23 @@ function TagModal({
   existing?: TagAdminRow;
   onClose: () => void;
 }) {
-  const router = useRouter();
-  const toast = useToast();
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-Y: por el hook (antes un throw tiraba la pantalla al error boundary). Modal que se cierra → toast (§1d).
+  // Re-render: (a) las actions revalidan `/plataforma/tags` y la lista llega por props.
+  const save = usePlatformSave({ errorTo: "both" });
+  const pending = save.busy;
+  const error = save.error;
 
   const submit = (formData: FormData) => {
-    setError(null);
+    if (save.busy) return;
+    save.clearError();
     const label = String(formData.get("label") ?? "");
-    start(async () => {
-      const r = existing
-        ? await renameTag(existing.slug, label)
-        : await createTag({ label, kind });
-      if (!r.ok) {
-        setError(r.error);
-        toast.error(r.error);
-        return;
-      }
-      toast.success(existing ? "Categoría actualizada" : "Categoría creada");
-      onClose();
-    });
+    void save
+      .run<unknown>(() => (existing ? renameTag(existing.slug, label) : createTag({ label, kind })), {
+        success: existing ? "Categoría actualizada" : "Categoría creada",
+      })
+      .then((o) => {
+        if (o.kind === "ok") onClose();
+      });
   };
 
   return (
@@ -328,8 +319,8 @@ function TagModal({
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" disabled={pending}>
-            {pending ? "Guardando…" : existing ? "Guardar cambios" : "Crear categoría"}
+          <Button type="submit" variant="primary" disabled={pending} busy={save.isBusy()} busyText="Guardando…">
+            {existing ? "Guardar cambios" : "Crear categoría"}
           </Button>
         </div>
       </form>

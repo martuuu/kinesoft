@@ -14,6 +14,7 @@ import {
 import { updateAgendaViewPrefs, updateUserPreferences } from "@/lib/preferences";
 import type { AgendaPrefs, Palette, ReceptionLayout } from "@/lib/preferences-constants";
 import { GENERAL_PALETTES, palettesForTenant } from "@/lib/brand-palettes";
+import { useToast } from "@/components/ui/toast";
 
 // BR-P: el tipo es el de `lib/preferences-constants.ts` (generales + de marca); antes era una copia de la unión.
 export type { Palette };
@@ -136,6 +137,46 @@ export async function persistReceptionLayout(
   return ok;
 }
 
+/**
+ * [CF5-F1] (§32, diseño UX §2 «CF5-F»): el guardado de una preferencia (paleta, los toggles de la semana) era
+ * fire-and-forget (la action con `void`, sin mirar el resultado): si fallaba (sin red, solo lectura, patch rechazado) el cambio se
+ * veía aplicado y al recargar volvía el anterior, sin una palabra. Ahora sigue siendo optimista y sin toast de éxito
+ * (§1d: toggles), pero si falla avisa con un toast de advertencia. Todos con el MISMO `id`: varios toggles fallando
+ * seguidos (p. ej. sin red) reemplazan el mismo aviso en vez de apilar uno por clic. No se vuelve atrás: el cambio vale
+ * en esta pantalla y no molesta trabajar (era la intención de PL-F1c); solo se avisa que no va a sobrevivir.
+ */
+export const PREFS_SAVE_TOAST_ID = "prefs-save";
+export const PREFS_SAVE_WARNING = {
+  title: "No pudimos guardar tu preferencia",
+  description: "Se ve aplicada en esta pantalla, pero puede volver a la anterior cuando recargues.",
+} as const;
+
+type WarnFn = (title: string, opts: { description: string; id: string }) => unknown;
+
+/** Puro (exportado para el test): corre `save` y, si devuelve `ok: false` o tira, avisa. Devuelve si quedó guardado. */
+export function persistPreference(save: () => Promise<{ ok: boolean }>, warn: WarnFn): Promise<boolean> {
+  const fail = () => {
+    warn(PREFS_SAVE_WARNING.title, { description: PREFS_SAVE_WARNING.description, id: PREFS_SAVE_TOAST_ID });
+    return false;
+  };
+  // `save` se llama en el acto (no en un `.then`): el pedido sale en el mismo clic, como antes.
+  let pending: Promise<{ ok: boolean }>;
+  try {
+    pending = save();
+  } catch {
+    return Promise.resolve(fail());
+  }
+  return pending.then((r) => (r.ok ? true : fail())).catch(fail);
+}
+
+function useToastWarningOrNull(): WarnFn | null {
+  try {
+    return useToast().warning;
+  } catch {
+    return null;
+  }
+}
+
 type Ctx = {
   t: TweaksState;
   set: <K extends keyof TweaksState>(key: K, value: TweaksState[K]) => void;
@@ -193,6 +234,12 @@ export function TweaksProvider({
   const allowed = useMemo(() => palettesForTenant(tenantPalette), [tenantPalette]);
   const allowedRef = useRef(allowed);
   allowedRef.current = allowed;
+  // [CF5-F1] `warning` estable para los callbacks memoizados. En `(app)` el provider de toasts está arriba
+  // (`UIProviders`, C-F3.3); los render tests montan `TweaksProvider` suelto (sin toasts) y ahí el aviso no se ve.
+  // `useToast` llama siempre a su `useContext` antes de tirar: el orden de hooks no cambia.
+  const warn = useToastWarningOrNull();
+  const warnRef = useRef<WarnFn | null>(warn);
+  warnRef.current = warn;
   const [t, setT] = useState<TweaksState>(() => ({
     ...DEFAULTS,
     palette: initialPalette && allowed.includes(initialPalette) ? initialPalette : DEFAULTS.palette,
@@ -257,16 +304,23 @@ export function TweaksProvider({
     setT((prev) => ({ ...prev, [key]: value }));
     // PL-F1c (M1 del barrido): la paleta solo iba a localStorage y el dashboard la pisaba con la del server al
     // cargar: elegías «mint» acá y al pasar por Inicio volvía la anterior. Ahora se guarda en el server, como
-    // `setAgenda` (fire-and-forget: si falla, p. ej. en solo lectura, solo no sobrevive a la recarga).
-    if (key === "palette") void updateUserPreferences({ palette: value as Palette });
+    // `setAgenda`. [CF5-F1] Si falla (p. ej. en solo lectura) no sobrevive a la recarga y se avisa una vez.
+    if (key === "palette")
+      void persistPreference(
+        () => updateUserPreferences({ palette: value as Palette }),
+        (title, opts) => warnRef.current?.(title, opts)
+      );
   }, []);
 
   const setAgenda: Ctx["setAgenda"] = useCallback((key, value) => {
     // Optimistic local update keeps the UI instant…
     setAgendaState((prev) => ({ ...prev, [key]: value }));
-    // …then persist server-side (fire-and-forget; a failure just means the
-    // toggle won't survive a reload, never blocks the user).
-    void updateUserPreferences({ [key]: value } as Partial<AgendaPrefs>);
+    // …then persist server-side. A failure never blocks the user (the toggle just won't survive a reload), but since
+    // [CF5-F1] it says so with one deduped warning instead of failing in silence.
+    void persistPreference(
+      () => updateUserPreferences({ [key]: value } as Partial<AgendaPrefs>),
+      (title, opts) => warnRef.current?.(title, opts)
+    );
   }, []);
 
   const setReceptionLayout: Ctx["setReceptionLayout"] = useCallback((v) => {

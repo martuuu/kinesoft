@@ -34,6 +34,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { planWriteError, runPlanWrite } from "@/components/planes/plan-save";
 import { PlanForm } from "@/components/planes/plan-form";
 import {
   PlanPreviewTable,
@@ -179,7 +181,10 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
   const [resolutions, setResolutions] = useState<Record<number, PlanRowResolution>>({});
   const [staleIndexes, setStaleIndexes] = useState<Set<number> | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  const [committing, setCommitting] = useState(false);
+  // CF5-L: el commit (crear / generar turnos / re-planificar) pasa por `useSaveAction`. `errorTo: "none"`: es un flujo
+  // con preview, `stale-preview` (filas marcadas) y `stale` (re-preview), que se resuelven acá cuando `run` resolvió.
+  const save = useSaveAction({ errorTo: "none" });
+  const committing = save.busy;
   const [attempted, setAttempted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [serverErrors, setServerErrors] = useState<PlanDraftErrors>({});
@@ -409,52 +414,57 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
 
   const commit = async () => {
     if (!preview || !previewBase || !fresh || committing) return;
-    setCommitting(true);
     setFormError(null);
     const rows = commitResolutions(preview, resolutions);
     const stateToken = preview.stateToken;
-    try {
-      if (mode === "create") {
-        const plan = { ...(previewBase as PlanCreateBase), idempotencyKey, rows, stateToken };
-        const r = diagnosis
-          ? await createPlanFromDiagnosis({ plan, diagnosis: { conditionSlug: diagnosis.conditionSlug, selection: diagnosis.selection } })
-          : await createPlan(plan);
-        if (r.ok) {
-          toast.success(r.idempotent ? "El plan ya estaba creado" : "Plan creado");
-          onSaved({ programId: r.programId, patientId: plan.patientId });
-          onClose();
-          return;
-        }
-        if ("preview" in r) return applyStale(r.preview);
-        setFormError(r.error);
-        setServerErrors(serverFieldErrors(r.fieldErrors));
-        return;
-      }
-      const r =
-        mode === "generate"
-          ? await generatePlanBookings({ ...(previewBase as GenerateBase), rows, stateToken })
-          : await replanPlan({ ...(previewBase as PlanReplanBase), rows, stateToken });
-      if (r.ok) {
-        toast.success(mode === "generate" ? "Turnos agendados" : "Plan actualizado", r.notice ? { description: r.notice } : undefined);
-        onSaved({ programId: programId!, patientId: savedPatientId });
+    if (mode === "create") {
+      const plan = { ...(previewBase as PlanCreateBase), idempotencyKey, rows, stateToken };
+      const out = await runPlanWrite(
+        save.run,
+        () =>
+          diagnosis
+            ? createPlanFromDiagnosis({ plan, diagnosis: { conditionSlug: diagnosis.conditionSlug, selection: diagnosis.selection } })
+            : createPlan(plan),
+        // Drawer que cierra → toast (UX §1d). `onSaved` lleva al plan nuevo (el perfil recarga planes y saldos).
+        { key: "commit", success: (r) => (r.idempotent ? "El plan ya estaba creado" : "Plan creado") }
+      );
+      if (out.kind === "ok") {
+        onSaved({ programId: out.result.programId, patientId: plan.patientId });
         onClose();
         return;
       }
-      if ("kind" in r && r.kind === "stale-preview") return applyStale(r.preview);
-      if ("kind" in r && r.kind === "stale") {
-        // CAS perdido: alguien tocó el plan. Se re-pide el preview con lo de hoy
-        // y, al volver, las filas quedan marcadas con el copy C13 (no un error
-        // suelto que el re-preview borraba).
-        void runPreview(previewBase, resolutions, { markStale: true });
-        return;
-      }
-      setFormError(r.error);
-      setServerErrors(serverFieldErrors("fieldErrors" in r ? r.fieldErrors : undefined));
-    } catch {
-      setFormError("No pudimos guardar. Revisá la conexión y probá de nuevo.");
-    } finally {
-      setCommitting(false);
+      if (out.kind === "failed" && out.fail === "stale-preview" && "preview" in out.result) return applyStale(out.result.preview);
+      setFormError(planWriteError(out));
+      if (out.kind === "failed") setServerErrors(serverFieldErrors(out.fieldErrors));
+      return;
     }
+    const out = await runPlanWrite(
+      save.run,
+      () =>
+        mode === "generate"
+          ? generatePlanBookings({ ...(previewBase as GenerateBase), rows, stateToken })
+          : replanPlan({ ...(previewBase as PlanReplanBase), rows, stateToken }),
+      {
+        key: "commit",
+        success: (r) => ({ title: mode === "generate" ? "Turnos agendados" : "Plan actualizado", ...(r.notice ? { description: r.notice } : {}) }),
+      }
+    );
+    if (out.kind === "ok") {
+      // El caller recarga (perfil: planes y saldos; agenda: el día) con `onSaved`.
+      onSaved({ programId: programId!, patientId: savedPatientId });
+      onClose();
+      return;
+    }
+    if (out.kind === "failed" && out.fail === "stale-preview" && "preview" in out.result) return applyStale(out.result.preview);
+    if (out.kind === "failed" && out.fail === "stale") {
+      // CAS perdido: alguien tocó el plan. Se re-pide el preview con lo de hoy
+      // y, al volver, las filas quedan marcadas con el copy C13 (no un error
+      // suelto que el re-preview borraba).
+      void runPreview(previewBase, resolutions, { markStale: true });
+      return;
+    }
+    setFormError(planWriteError(out));
+    if (out.kind === "failed") setServerErrors(serverFieldErrors(out.fieldErrors));
   };
 
   const applyStale = (next: PlanPreview) => {
@@ -563,8 +573,8 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
               <Button type="button" variant="ghost" onClick={onClose} disabled={committing}>
                 Cancelar
               </Button>
-              <Button type="button" variant="primary" onClick={() => void commit()} disabled={!fresh || committing}>
-                {committing ? "Guardando…" : commitLabel(mode, counts)}
+              <Button type="button" variant="primary" onClick={() => void commit()} disabled={!fresh || committing} busy={save.isBusy("commit")} busyText="Guardando…">
+                {commitLabel(mode, counts)}
               </Button>
             </footer>
           </>

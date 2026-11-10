@@ -39,6 +39,7 @@
  */
 import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
 import type { RenderedEmail } from "@/lib/email/types";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 
 /** Hex de los tokens de `app/globals.css` (paleta base, no la reasignada por `[data-palette]`). */
 export const EMAIL_COLORS = {
@@ -574,13 +575,14 @@ export function supportAccessEmail(p: {
     "Mientras dure el acceso, soporte ve lo mismo que un/a Secretario/a (nada de historia clínica) y solo puede cambiar la Configuración. Todo lo que hace queda registrado.";
   return compose({
     subject: `Soporte de ${BRAND_NAME} entró a ${tenant}`,
-    preheader: "Podés ver el detalle en Configuración → Accesos de soporte.",
+    preheader: `Podés ver el detalle en ${pathHintText(PATH_HINTS["soporte#accesos"])}.`,
     context: tenant,
     title: "Soporte entró a tu consultorio",
     paragraphs: [lead, second],
     htmlParagraphs: [leadHtml, escapeHtml(second)],
     ctas: [{ label: "Ver accesos de soporte", url: p.url }],
-    afterCta: ["Los vas a encontrar en Configuración → Accesos de soporte, con el motivo y cuándo terminó cada uno."],
+    // CF5-X (E5, UX §4): sin «Configuración → …»; el lugar es el del botón (misma URL absoluta).
+    afterCta: [`Los vas a encontrar en ${pathHintText(PATH_HINTS["soporte#accesos"])}: cada uno con el motivo y cuándo terminó.`],
     footer: [
       `Te llegó este mail porque sos titular de ${tenant} en ${BRAND_NAME} y el equipo de soporte entró a ayudarte.`,
       "Si no pediste ayuda, respondé este mail y lo revisamos.",
@@ -601,7 +603,8 @@ export function supportAccessEmail(p: {
 export function trialReminderEmail(p: { tenantName: string; daysLeft: number; expired: boolean; url: string }): RenderedEmail {
   const tenant = plain(p.tenantName);
   const n = Math.max(1, Math.floor(p.daysLeft));
-  const keep = "Para seguir, elegí tu plan en Configuración → Plan y uso. Tus datos no se pierden.";
+  // CF5-X: el lugar en texto (el botón «Ver plan y uso» lleva a la misma pestaña, con la URL absoluta).
+  const keep = `Para seguir, elegí tu plan en ${pathHintText(PATH_HINTS.plan)}. Tus datos no se pierden.`;
   let subject: string;
   let title: string;
   let lead: string;
@@ -694,7 +697,7 @@ export function tenantExportRequestEmail(p: { tenantName: string; url: string })
   const leadHtml = `El equipo de ${BRAND_NAME} te pide que descargues el export de los datos de ${strong(tenant)}.`;
   // BO-Z (B6): sin «el botón aparece en la pantalla que ves al entrar»: con varios consultorios esa pantalla podía
   // ser la de otro. El botón del mail lleva directo a ESTE consultorio (`&tenant=<id>`, lib/platform-export-request.ts).
-  const how = "Tocá el botón para ir directo a Exportar datos de este consultorio (también está en Configuración → Exportar datos).";
+  const how = `Tocá el botón para ir directo a Exportar datos de este consultorio (también lo encontrás en ${pathHintText(PATH_HINTS.exportar)}).`;
   const what = `El archivo trae pacientes, turnos, pagos, planes e historia clínica: lo descargás vos y el equipo de ${BRAND_NAME} no lo ve.`;
   return compose({
     subject: `Descargá el export de ${tenant}`,

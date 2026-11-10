@@ -160,7 +160,7 @@ describe("[VX2-c1] landing", () => {
     process.env[ENV_KEY] = "manual";
     const html = await render();
     expect(html).toContain("¿Cómo pago?");
-    expect(html).toContain("Configuración → Facturación");
+    expect(html).toContain("desde la pestaña Facturación de la Configuración"); // CF5-X: sin separador
     expect(html).not.toMatch(/débito automático/i);
   });
 

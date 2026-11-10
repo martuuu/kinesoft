@@ -4,6 +4,7 @@ import { SignOutButton, StatusHeading, StatusLink, StatusText } from "@/app/plat
 import { getAccessSnapshot, type AccessMembership } from "@/lib/session";
 import { isUsableMembership } from "@/lib/access-logic";
 import { BRAND_NAME } from "@/lib/brand";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Sin acceso" };
@@ -87,7 +88,7 @@ function reasonCopy(reason: Reason, names: string[]): { title: string; body: str
     case "missing_practitioner":
       return {
         title: "Falta configurar tu perfil",
-        body: `Sos parte de ${where}, pero tu usuario no tiene un perfil de profesional ahí y sin él no podemos abrir la agenda. Pedile a quien administra el consultorio que lo revise en Configuración → Usuarios.`,
+        body: `Sos parte de ${where}, pero tu usuario no tiene un perfil de profesional ahí y sin él no podemos abrir la agenda. Pedile a quien administra el consultorio que lo revise en ${pathHintText(PATH_HINTS.usuarios)}.`,
       };
   }
 }

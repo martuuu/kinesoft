@@ -145,7 +145,7 @@ export function RecordPaymentForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={pending}>
+        <Button type="submit" variant="primary" disabled={pending} busy={pending}>
           {pending ? "Registrando…" : "Registrar pago"}
         </Button>
       </div>

@@ -103,8 +103,8 @@ export function TransferOwnershipForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={!ok || pending}>
-          {pending ? "Transfiriendo…" : "Transferir titularidad"}
+        <Button type="submit" variant="primary" disabled={!ok || pending} busy={pending} busyText="Transfiriendo…">
+          Transferir titularidad
         </Button>
       </div>
     </form>

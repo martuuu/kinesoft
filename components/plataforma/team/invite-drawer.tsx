@@ -1,15 +1,13 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import type { TenantVertical } from "@prisma/client";
 import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
-import { useToast } from "@/components/ui/toast";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { platformInviteTeamMember } from "@/lib/platform-team";
-import { usePlatformAction } from "@/components/plataforma/reauth-modal";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import { INVITABLE_ROLES, isClinicalRole, roleDescription, roleLabel } from "@/lib/roles";
 import type { InvitationSendResult } from "@/lib/invitations-types";
 import type { InvitableRole } from "./team-logic";
@@ -69,15 +67,16 @@ export function InviteDrawerBody({
   /** Solo para el render test (no hay jsdom para enviar el form). */
   initialResult?: InvitationSendResult | null;
 }) {
-  const router = useRouter();
-  const toast = useToast();
-  const runPlatform = usePlatformAction();
+  // CF5-Y: por el hook, que ya envuelve con `runPlatform` (re-verificación / step-up). Antes un throw adentro de
+  // la transition async tiraba la pantalla al error boundary. Sin toast de éxito: el drawer queda abierto y muestra el
+  // resultado con el link (§1d, feedback en el lugar). Re-render: (a) la action revalida el equipo del consultorio.
+  const save = usePlatformSave({ errorTo: "both" });
   const formRef = useRef<HTMLFormElement>(null);
   const [role, setRole] = useState<InvitableRole>("PRACTITIONER");
   const { dirty, onFormInput } = useFormDirty(formRef, { role });
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const pending = save.busy;
+  const error = save.error;
+  const fieldErrors = save.fieldErrors ?? {};
   const [result, setResult] = useState<InvitationSendResult | null>(initialResult);
 
   // BO-Z B1: cerrar limpia TODO (resultado, rol, errores) además del remount por `key` del wrapper. El remount solo
@@ -86,35 +85,28 @@ export function InviteDrawerBody({
   const close = () => {
     setResult(null);
     setRole("PRACTITIONER");
-    setError(null);
-    setFieldErrors({});
+    save.clearError();
     onClose();
   };
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (save.busy) return;
     const fd = new FormData(e.currentTarget);
-    setError(null);
-    setFieldErrors({});
-    start(async () => {
-      const r = await runPlatform(() =>
-        platformInviteTeamMember({
-          tenantId,
-          email: String(fd.get("email") ?? "").trim(),
-          firstName: String(fd.get("firstName") ?? ""),
-          lastName: String(fd.get("lastName") ?? ""),
-          role,
-          specialty: String(fd.get("specialty") ?? ""),
-        })
-      );
-      if (!r.ok) {
-        setError(r.error);
-        setFieldErrors(r.fieldErrors ?? {});
-        toast.error("No se pudo invitar", { description: r.error });
-        return;
-      }
-      setResult(r.data);
-    });
+    save.clearError();
+    const input = {
+      tenantId,
+      email: String(fd.get("email") ?? "").trim(),
+      firstName: String(fd.get("firstName") ?? ""),
+      lastName: String(fd.get("lastName") ?? ""),
+      role,
+      specialty: String(fd.get("specialty") ?? ""),
+    };
+    void save
+      .run(() => platformInviteTeamMember(input), { errorTitle: "No se pudo invitar" })
+      .then((o) => {
+        if (o.kind === "ok") setResult(o.data);
+      });
   };
 
   const fe = (k: string) => fieldErrors[k]?.[0];
@@ -170,8 +162,8 @@ export function InviteDrawerBody({
             <Button type="button" variant="ghost" onClick={close} disabled={pending}>
               Cancelar
             </Button>
-            <Button type="submit" variant="primary" disabled={pending}>
-              {pending ? "Invitando…" : "Mandar invitación"}
+            <Button type="submit" variant="primary" disabled={pending} busy={save.isBusy()} busyText="Invitando…">
+              Mandar invitación
             </Button>
           </div>
         </form>

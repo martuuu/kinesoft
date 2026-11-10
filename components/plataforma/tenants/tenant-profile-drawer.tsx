@@ -114,7 +114,7 @@ export function TenantProfileForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={!dirty || pending}>
+        <Button type="submit" variant="primary" disabled={!dirty || pending} busy={pending}>
           {pending ? "Guardando…" : "Guardar cambios"}
         </Button>
       </div>

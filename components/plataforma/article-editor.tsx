@@ -7,14 +7,13 @@
  * A single `<form action>` of FormField inputs prefilled from `article`
  * (null → empty). On submit we build the `upsertExerciseArticle` payload
  * (empty strings omitted → undefined), following the services-panel
- * useTransition + useToast + router.refresh() conventions.
+ * `usePlatformSave` (CF5-Y) + router.refresh() conventions.
  */
-import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
-import { useToast } from "@/components/ui/toast";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import { upsertExerciseArticle } from "@/lib/exercises-admin";
 
 export type ArticleData = {
@@ -37,12 +36,12 @@ export function ArticleEditor({
   onChanged?: () => void;
 }): JSX.Element {
   const router = useRouter();
-  const toast = useToast();
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const save = usePlatformSave();
+  const pending = save.busy;
+  const error = save.error;
 
   const submit = (fd: FormData) => {
-    setError(null);
+    save.clearError();
     const str = (key: string): string | undefined => {
       const v = String(fd.get(key) ?? "").trim();
       return v === "" ? undefined : v;
@@ -57,16 +56,14 @@ export function ArticleEditor({
       bodyMarkdown: str("bodyMarkdown"),
       references: str("references"),
     };
-    start(async () => {
-      const r = await upsertExerciseArticle(payload);
-      if (!r.ok) {
-        setError(r.error);
-        toast.error(r.error);
-        return;
-      }
-      toast.success("Artículo guardado");
-      onChanged?.();
-    });
+    // CF5-Y: por el hook (antes un throw adentro de la transition async tiraba la pantalla al error boundary). Editor en
+    // línea con toast porque `onChanged` recarga el ejercicio y el formulario se re-monta (el «Guardado ✓» no duraría).
+    // Re-render: (c) `onChanged` recarga.
+    void save
+      .run(() => upsertExerciseArticle(payload), { success: "Artículo guardado", errorTo: "both" })
+      .then((o) => {
+        if (o.kind === "ok") onChanged?.();
+      });
   };
 
   return (
@@ -120,8 +117,8 @@ export function ArticleEditor({
           </div>
         )}
 
-        <Button type="submit" variant="primary" disabled={pending} style={{ justifyContent: "center" }}>
-          {pending ? "Guardando…" : "Guardar artículo"}
+        <Button type="submit" variant="primary" disabled={pending} busy={save.isBusy()} busyText="Guardando…" style={{ justifyContent: "center" }}>
+          Guardar artículo
         </Button>
 
         <p style={{ margin: 0, fontSize: 11.5, color: "var(--navy-300)", lineHeight: 1.5 }}>

@@ -13,6 +13,23 @@
 import type { RenderedEmail } from "@/lib/email/types";
 import { compose, escapeHtml, plain, strong } from "@/lib/email/templates";
 import { bookingWhenAR } from "@/lib/booking-pro-notify-logic";
+import { PATH_HINTS, pathHintText, pathHintUrl } from "@/lib/path-hints";
+
+/**
+ * CF5-X (E5, UX §4): el pie nombraba «Configuración › Avisos» con flecha y sin link. Avisos no es el lugar del botón
+ * (la agenda), así que va como botón secundario con su URL absoluta. La base sale del `url` del turno (ya absoluto:
+ * la base de la app + `bookingAgendaUrl`), así la firma no cambia y quien manda el mail no tiene que pasar otra cosa.
+ * `null` si el `url` no se puede leer (sin botón; el pie igual nombra el lugar).
+ */
+function avisosUrl(bookingUrl: string): string | null {
+  try {
+    const u = new URL(bookingUrl);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    return pathHintUrl(PATH_HINTS.avisos, u.origin);
+  } catch {
+    return null;
+  }
+}
 
 /** «45 min», «1 h», «1 h 30 min». `null` si la duración no sirve (0, negativa, NaN): mejor sin línea que «NaN min». */
 function durationLabel(min: number): string | null {
@@ -52,6 +69,8 @@ export function bookingCreatedProEmail(p: {
     (l): l is string => l !== null,
   );
 
+  const alertsUrl = avisosUrl(p.url);
+
   return compose({
     subject: `Nuevo turno online: ${dayLabel} ${time}`,
     preheader: `${patient} · ${dayLabel} ${time}`,
@@ -59,9 +78,12 @@ export function bookingCreatedProEmail(p: {
     title: "Nuevo turno online",
     paragraphs: [lead, when, ...details],
     htmlParagraphs: [leadHtml, whenHtml, ...details.map(escapeHtml)],
-    ctas: [{ label: "Ver en la agenda", url: p.url }],
+    ctas: [
+      { label: "Ver en la agenda", url: p.url },
+      ...(alertsUrl ? [{ label: "Configurar mis avisos", url: alertsUrl, variant: "secondary" as const }] : []),
+    ],
     footer: [
-      "Te llega porque prendiste los avisos en Configuración › Avisos. Desde ahí los podés apagar.",
+      `Te llega porque prendiste los avisos en ${pathHintText(PATH_HINTS.avisos)}. Desde ahí los podés apagar.`,
       "Por privacidad, el mail no trae los datos del paciente: los ves en la agenda, con tu sesión.",
     ],
   });

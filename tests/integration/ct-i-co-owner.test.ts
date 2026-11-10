@@ -269,7 +269,7 @@ describe.skipIf(!RUN)("[CT-I] co-titular: avisos, supervisión, dashboard, bajar
     asUser(t.userId);
     const asOwner = await invite();
     expect(asOwner.ok).toBe(false);
-    if (!asOwner.ok) expect(asOwner.error).toContain("Configuración → Plan y uso");
+    if (!asOwner.ok) expect(asOwner.error).toContain("cambiá de plan desde Plan y uso, en Configuración"); // CF5-X
     expect(await db.invitation.count({ where: { tenantId: t.tenantId } })).toBe(0);
   });
 });

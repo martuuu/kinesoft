@@ -227,10 +227,10 @@ describe("copy y labels", () => {
   it("[PL-1a] el copy de upsell nombra el plan mínimo (Clínica para salas; Consultorio para plantillas/favoritos/catálogo)", () => {
     // PL-Z B6: los dos planes que la traen y dónde se cambia.
     expect(MODULE_DENIED_COPY.salas).toBe(
-      "Las salas vienen con los planes Clínica y Libre. El plan se cambia en Configuración → Plan y uso."
+      "Las salas vienen con los planes Clínica y Libre. El plan se cambia desde Plan y uso, en Configuración."
     );
     expect(MODULE_DENIED_COPY.salaEspera).toBe(
-      "La sala de espera viene con los planes Clínica y Libre. El plan se cambia en Configuración → Plan y uso."
+      "La sala de espera viene con los planes Clínica y Libre. El plan se cambia desde Plan y uso, en Configuración."
     );
     for (const m of ["plantillas", "favoritos", "ejerciciosGlobales"] as const) {
       expect(MODULE_DENIED_COPY[m]).toMatch(/desde el plan Consultorio/);

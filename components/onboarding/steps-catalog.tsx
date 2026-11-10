@@ -15,7 +15,7 @@
  *     elegir, se crea a mano como siempre (el catálogo puede estar vacío en
  *     un entorno sin import: entonces se sugieren los nombres comunes).
  */
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { FormField } from "@/components/ui/form-field";
 import { Button } from "@/components/ui/button";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -38,6 +38,7 @@ import type { OnboardingInsurer, OnboardingService } from "@/lib/onboarding-inte
 import type { TenantVertical } from "@prisma/client";
 import { StepHeader } from "./onboarding-shell";
 import { InlineError, ItemRow, StepFooter, useStepNav } from "./step-nav";
+import { useLightSave } from "@/components/screens/light-save";
 import { durationOptionsWith } from "@/lib/service-durations";
 
 // T3 (§23.8): la grilla de 15 de `lib/service-durations.ts` (antes 30/40/45/50/60/90, que dejaba huecos con las filas
@@ -60,7 +61,10 @@ export function StepServices({
   const { go, refresh, label, prev } = useStepNav();
   const confirm = useConfirm();
   const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-F: try/catch + busy por botón (`useLightSave`; ver `steps-basic.tsx`). Antes la transition async no tenía try:
+  // sin red, «Algo salió mal» y se perdía lo cargado en el paso.
+  const save = useLightSave();
+  const pending = save.busy;
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [duration, setDuration] = useState("45");
@@ -85,7 +89,7 @@ export function StepServices({
       setError("Poné un nombre al servicio.");
       return;
     }
-    start(async () => {
+    save.run("add", async () => {
       const r = await createService({
         name,
         durationMin: Number(duration),
@@ -107,9 +111,10 @@ export function StepServices({
 
   const remove = async (s: OnboardingService) => {
     if (!(await confirm({ title: `¿Quitar «${s.name}»?`, tone: "danger", confirmLabel: "Quitar" }))) return;
-    start(async () => {
+    save.run(`remove:${s.id}`, async () => {
       const r = await deleteService(s.id);
       if (!r.ok) toast.error(r.error);
+      else toast.success("Servicio quitado");
       refresh();
     });
   };
@@ -131,7 +136,7 @@ export function StepServices({
                 s.maxConcurrent == null ? "sin límite de cupo" : `${s.maxConcurrent} a la vez`
               }`}
               action={
-                <Button type="button" variant="ghost" onClick={() => remove(s)} disabled={pending} aria-label={`Quitar ${s.name}`} style={{ padding: 8 }}>
+                <Button type="button" variant="ghost" onClick={() => remove(s)} busy={save.isBusy(`remove:${s.id}`)} disabled={pending} aria-label={`Quitar ${s.name}`} style={{ padding: 8 }}>
                   <IconX size={14} />
                 </Button>
               }
@@ -180,12 +185,13 @@ export function StepServices({
           />
         </div>
         <div>
-          <Button type="button" variant="ghost" onClick={add} disabled={pending || priceInvalid}>
+          <Button type="button" variant="ghost" onClick={add} busy={save.isBusy("add")} busyText="Agregando…" disabled={pending || priceInvalid}>
             <IconPlus size={14} /> Agregar servicio
           </Button>
         </div>
       </div>
       {error && <InlineError>{error}</InlineError>}
+      {save.thrown && <InlineError>{save.thrown}</InlineError>}
       {services.length === 0 && (
         <p style={{ fontSize: 12, color: "var(--navy-500)", margin: "12px 0 0" }}>
           Cargá al menos uno para seguir: la agenda y el turnero lo necesitan.
@@ -197,6 +203,7 @@ export function StepServices({
         primaryLabel="Seguir"
         onPrimary={() => go(STEP.insurers)}
         pending={pending}
+        busy={false}
         disabled={services.length === 0}
       />
     </>
@@ -221,7 +228,10 @@ export function StepInsurers({
   const { go, refresh, label } = useStepNav();
   const confirm = useConfirm();
   const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-F: try/catch + busy por botón (`useLightSave`; ver `steps-basic.tsx`). Antes la transition async no tenía try:
+  // sin red, «Algo salió mal» y se perdía lo cargado en el paso.
+  const save = useLightSave();
+  const pending = save.busy;
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   /** Prestadora del catálogo elegida para lo que está en el campo (null = a mano). */
@@ -254,7 +264,7 @@ export function StepInsurers({
       setError("Escribí el nombre de la obra social.");
       return;
     }
-    start(async () => {
+    save.run("add", async () => {
       if (!payer) {
         const r = await createInsurer({ name, copagoCents: copago ?? 0, fixedFeeCents: 0 });
         if (!r.ok) {
@@ -287,9 +297,10 @@ export function StepInsurers({
 
   const remove = async (i: OnboardingInsurer) => {
     if (!(await confirm({ title: `¿Quitar «${i.name}»?`, tone: "danger", confirmLabel: "Quitar" }))) return;
-    start(async () => {
+    save.run(`remove:${i.id}`, async () => {
       const r = await deleteInsurer(i.id);
       if (!r.ok) toast.error(r.error);
+      else toast.success("Obra social quitada");
       refresh();
     });
   };
@@ -298,7 +309,7 @@ export function StepInsurers({
     setError(null);
     // El precio de "Particular" se guarda al seguir (solo si cambió).
     if (particular && (particularPrice ?? 0) !== particular.copagoCents) {
-      start(async () => {
+      save.run("next", async () => {
         const r = await updateInsurer(particular.id, { copagoCents: particularPrice ?? 0 });
         if (!r.ok) {
           setError(r.error);
@@ -341,7 +352,7 @@ export function StepInsurers({
             title={i.name}
             meta={i.copagoCents > 0 ? `Copago ${formatARS(i.copagoCents)}` : "Sin copago"}
             action={
-              <Button type="button" variant="ghost" onClick={() => remove(i)} disabled={pending} aria-label={`Quitar ${i.name}`} style={{ padding: 8 }}>
+              <Button type="button" variant="ghost" onClick={() => remove(i)} busy={save.isBusy(`remove:${i.id}`)} disabled={pending} aria-label={`Quitar ${i.name}`} style={{ padding: 8 }}>
                 <IconX size={14} />
               </Button>
             }
@@ -414,13 +425,21 @@ export function StepInsurers({
           <MoneyInput label="Copago" value={copago} onChange={setCopago} onInvalidChange={setInvalid} hint={`Lo que paga el paciente ${perUnit}.`} />
         </div>
         <div>
-          <Button type="button" variant="ghost" onClick={add} disabled={pending || invalid}>
+          <Button type="button" variant="ghost" onClick={add} busy={save.isBusy("add")} busyText="Agregando…" disabled={pending || invalid}>
             <IconPlus size={14} /> Agregar obra social
           </Button>
         </div>
       </div>
       {error && <InlineError>{error}</InlineError>}
-      <StepFooter back={STEP.services} primaryLabel={others.length ? "Seguir" : "Seguir solo con Particular"} onPrimary={next} pending={pending} disabled={invalid} />
+      {save.thrown && <InlineError>{save.thrown}</InlineError>}
+      <StepFooter
+        back={STEP.services}
+        primaryLabel={others.length ? "Seguir" : "Seguir solo con Particular"}
+        onPrimary={next}
+        pending={pending}
+        busy={save.isBusy("next")}
+        disabled={invalid}
+      />
     </>
   );
 }

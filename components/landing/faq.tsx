@@ -59,15 +59,15 @@ export function faqItems({
   if (billingMode === "manual") {
     items.push({
       q: "¿Cómo pago?",
-      a: "Con un pago manual: pagás por transferencia u otro medio e informás el pago con su comprobante desde Configuración → Facturación.",
+      a: "Con un pago manual: pagás por transferencia u otro medio e informás el pago con su comprobante desde la pestaña Facturación de la Configuración.",
     });
   } else if (billingMode === "mp") {
     items.push({
       q: "¿Cómo pago?",
       // Es la suscripción del consultorio (T6), no el cobro del turnero de VX-Z. // claim-ok: lib/saas-billing-mp.ts:185
       a: hasTransfer
-        ? "Desde Configuración → Facturación elegís cómo pagás: débito automático o Mercado Pago cada mes, o transferencia informando el comprobante." // claim-ok: lib/saas-billing-mp.ts:185
-        : "Desde Configuración → Facturación elegís cómo pagás: débito automático o Mercado Pago cada mes.", // claim-ok: lib/saas-billing-mp.ts:185
+        ? "Desde la pestaña Facturación de la Configuración elegís cómo pagás: débito automático o Mercado Pago cada mes, o transferencia informando el comprobante." // claim-ok: lib/saas-billing-mp.ts:185
+        : "Desde la pestaña Facturación de la Configuración elegís cómo pagás: débito automático o Mercado Pago cada mes.", // claim-ok: lib/saas-billing-mp.ts:185
     });
   }
   return items;

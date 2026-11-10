@@ -13,6 +13,7 @@
  * compararlos. Los textos son LITERALES de antes de S07c: los tests de paridad
  * (`bookings-*`, `authz-matrix`) afirman sobre ellos.
  */
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 
 /**
  * Acceso básico = solo ver (decisión del dueño, 30-sep). Un PRACTITIONER sin
@@ -45,7 +46,7 @@ export const STALE_ERROR = "El turno cambió en otra sesión. Refrescá la agend
 export const CLINICAL_RELINK_ERROR = "Este turno tiene datos clínicos: pedile al profesional que lo cambie";
 
 export const SERVICE_DISABLED_ERROR = (serviceName: string) =>
-  `Este profesional no tiene habilitado el servicio «${serviceName}». Elegí otro profesional o habilitalo en Configuración → Profesionales.`;
+  `Este profesional no tiene habilitado el servicio «${serviceName}». Elegí otro profesional o habilitalo desde ${pathHintText(PATH_HINTS.profesionales)}.`;
 export const BAD_LOCATION_ERROR = "Sede inválida o archivada. Elegí otra sede.";
 
 // ─── Salas (corrida SR; copy del relevamiento UI y de §17.5) ───

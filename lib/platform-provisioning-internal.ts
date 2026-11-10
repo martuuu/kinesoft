@@ -85,7 +85,7 @@ const MSG = {
   portal:
     "Ese email se usa en el portal de pacientes. Para el titular del consultorio usá otro email (staff y pacientes no comparten cuenta).",
   orphanProfile:
-    "Hay un perfil viejo con ese email sin cuenta de acceso que lo respalde. Revisalo en Plataforma → Usuarios antes de usarlo.",
+    "Hay un perfil viejo con ese email sin cuenta de acceso que lo respalde. Revisalo en «Usuarios» de Plataforma antes de usarlo.",
   openOnboarding:
     "Esa persona ya es titular de un consultorio con el alta sin terminar. Terminala o cerrala antes de crearle otro.",
   keyReused: "Este formulario ya se usó para otra operación. Recargá la página y volvé a intentar.",

@@ -5,6 +5,7 @@ import { useFormState, useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { ActionResult } from "@/lib/validation";
 import { PAIRING_CODE_LEN, cleanPairingCodeInput, formatPairingCode } from "@/lib/reception-displays-types";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 
 /**
  * TV-2u1 (§26.4 C-TV): pantalla de vínculo de `/tv`. La persona del consultorio genera un código de 8 caracteres en
@@ -208,7 +209,8 @@ export function TvPairScreen({
               margin: 0,
             }}
           >
-            Generá el código en Sala de espera → Pantallas
+            {/* CF5-X (E5): sin «Sala de espera → Pantallas»; la TV no tiene sesión, así que va como texto. */}
+            Generá el código desde {pathHintText(PATH_HINTS["sala/pantallas"])}
           </p>
           <SubmitButton />
           {/* Siempre montada: una región viva que aparece junto con su texto no la anuncian varios lectores. */}

@@ -9,7 +9,7 @@
  * Auth + visibility are server-checked; this modal just lists what the
  * actor can write to.
  */
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -19,6 +19,7 @@ import {
   bulkAddSessionExercises,
   listAssignablePrograms,
 } from "@/lib/sessions";
+import { useSaveAction } from "@/hooks/use-save-action";
 import tapStyles from "@/components/biblioteca/biblioteca.module.css";
 
 type Program = Awaited<ReturnType<typeof listAssignablePrograms>>[number];
@@ -34,8 +35,11 @@ export function BulkAssignModal({
   onClose: () => void;
   onApplied: (created: number) => void;
 }) {
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-F: la asignación pasa por `useSaveAction` (antes una transition async sin try: un throw llegaba al error boundary).
+  // El toast de éxito lo da `onApplied` del padre (cuenta las asignaciones y cierra el Modal, §1d).
+  const save = useSaveAction({ errorTo: "inline" });
+  const [localError, setLocalError] = useState<string | null>(null);
+  const error = localError ?? save.error;
   const [programs, setPrograms] = useState<Program[] | null>(null);
   const [filter, setFilter] = useState("");
   const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
@@ -43,7 +47,13 @@ export function BulkAssignModal({
   const [fromIndex, setFromIndex] = useState<number>(1);
 
   useEffect(() => {
-    listAssignablePrograms().then(setPrograms);
+    // Sin `catch`, una caída de red dejaba «Cargando…» para siempre y el rechazo salía por la red global.
+    listAssignablePrograms()
+      .then(setPrograms)
+      .catch(() => {
+        setPrograms([]);
+        setLocalError("No pudimos cargar los planes. Cerrá y probá de nuevo.");
+      });
   }, []);
 
   const filtered = useMemo(() => {
@@ -77,26 +87,26 @@ export function BulkAssignModal({
   }, [selected, rangeMode]);
 
   const apply = () => {
+    if (save.busy) return;
     if (!selectedProgramId) {
-      setError("Elegí un plan.");
+      setLocalError("Elegí un plan.");
       return;
     }
-    setError(null);
-    start(async () => {
-      const r = await bulkAddSessionExercises({
-        programId: selectedProgramId,
-        exerciseIds,
-        range:
-          rangeMode === "all"
-            ? { kind: "all" }
-            : { kind: "fromIndex", fromIndex },
+    setLocalError(null);
+    save.clearError();
+    void save
+      .run(
+        () =>
+          bulkAddSessionExercises({
+            programId: selectedProgramId,
+            exerciseIds,
+            range: rangeMode === "all" ? { kind: "all" } : { kind: "fromIndex", fromIndex },
+          }),
+        { key: "assign" }
+      )
+      .then((out) => {
+        if (out.kind === "ok") onApplied(out.data.created);
       });
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      onApplied(r.data.created);
-    });
   };
 
   return (
@@ -250,16 +260,18 @@ export function BulkAssignModal({
             Se agregarán al final de cada sesión seleccionada, en orden.
           </span>
           <div style={{ display: "flex", gap: 8 }}>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+            <Button type="button" variant="ghost" onClick={onClose} disabled={save.busy}>
               Cancelar
             </Button>
             <Button
               type="button"
               variant="primary"
               onClick={apply}
-              disabled={pending || !selectedProgramId}
+              busy={save.isBusy("assign")}
+              busyText="Asignando…"
+              disabled={!selectedProgramId}
             >
-              {pending ? "Asignando…" : "Asignar"}
+              Asignar
             </Button>
           </div>
         </div>

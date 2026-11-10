@@ -22,12 +22,14 @@
  * quedan en la agenda, el saldo los muestra 'a favor' y el reintegro es
  * manual."
  */
-import { useEffect, useId, useState, useTransition } from "react";
+import { useEffect, useId, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { planWriteError, runPlanWrite } from "@/components/planes/plan-save";
 import { archivePlan, changePlanStatus, previewPlanStatusChange, updatePlanDetails } from "@/lib/plans-lifecycle";
 import {
   DEFAULT_FUTURE_BOOKINGS_ACTION,
@@ -161,7 +163,11 @@ export function PlanStatusDialog({ open, onClose, programId, from, to, mode = "s
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const [choice, setChoice] = useState<FutureBookingsAction>(DEFAULT_FUTURE_BOOKINGS_ACTION);
   const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  // CF5-L: la escritura pasa por `useSaveAction` (un throw ya no llega al error boundary; el botón dice «Guardando…»
+  // en el mismo clic). `errorTo: "none"`: el error se pinta en el diálogo y `stale`/`needs-confirmation` se resuelven
+  // acá, DESPUÉS de que `run` resuelve (un `run` adentro de otro vuelve `skipped`).
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
   const groupName = useId();
   /**
    * Recarga del preview después de un `stale` (P3.Z): el `expectedUpdatedAt`
@@ -201,45 +207,48 @@ export function PlanStatusDialog({ open, onClose, programId, from, to, mode = "s
   const moneyNote = planStatusMoneyNote(target, mode);
   const danger = planStatusIsDanger(target);
 
-  const send = (confirmFlag: boolean) => {
-    if (!preview) return;
+  const send = async (confirmFlag: boolean): Promise<void> => {
+    if (!preview || save.busy) return;
     setError(null);
-    start(async () => {
-      const futureBookings = preview.asksFutureBookings ? choice : undefined;
-      const r =
+    const futureBookings = preview.asksFutureBookings ? choice : undefined;
+    const out = await runPlanWrite(
+      save.run,
+      () =>
         mode === "archive"
-          ? await archivePlan({
+          ? archivePlan({
               programId,
               expectedUpdatedAt: preview.expectedUpdatedAt,
               cancelOpen: true,
               ...(futureBookings ? { futureBookings } : {}),
             })
-          : await changePlanStatus({
+          : changePlanStatus({
               programId,
               expectedUpdatedAt: preview.expectedUpdatedAt,
               to: target,
               ...(futureBookings ? { futureBookings } : {}),
               // Este diálogo ES la confirmación de reabrir un completado.
               ...(confirmFlag || preview.requiresConfirmation ? { confirm: true as const } : {}),
-            });
-      if (r.ok) {
-        onDone({ message: planStatusDoneMessage(target, r.data.bookings, mode), notice: r.notice });
-        onClose();
-        return;
-      }
-      if ("kind" in r && r.kind === "stale") {
-        setError(r.error);
-        setReload((n) => n + 1);
-        onStale?.();
-        return;
-      }
-      if ("kind" in r && r.kind === "needs-confirmation") {
-        const ok = await confirm({ title: r.error, confirmLabel: "Sí, reactivar", cancelLabel: "Volver" });
-        if (ok) send(true);
-        return;
-      }
-      setError(r.error);
-    });
+            }),
+      { key: "status" }
+    );
+    if (out.kind === "ok") {
+      // Modal que cierra → toast (UX §1d): lo da `onDone` de la card (mensaje + aviso) y la card recarga planes y saldos.
+      onDone({ message: planStatusDoneMessage(target, out.result.data.bookings, mode), notice: out.result.notice });
+      onClose();
+      return;
+    }
+    if (out.kind === "failed" && out.fail === "stale") {
+      setError(out.error);
+      setReload((n) => n + 1);
+      onStale?.();
+      return;
+    }
+    if (out.kind === "failed" && out.fail === "needs-confirmation") {
+      const ok = await confirm({ title: out.error, confirmLabel: "Sí, reactivar", cancelLabel: "Volver" });
+      if (ok) await send(true);
+      return;
+    }
+    setError(planWriteError(out));
   };
 
   return (
@@ -300,12 +309,14 @@ export function PlanStatusDialog({ open, onClose, programId, from, to, mode = "s
           <Button
             type="button"
             variant="primary"
-            onClick={() => send(false)}
+            onClick={() => void send(false)}
             disabled={pending || !preview}
+            busy={save.isBusy("status")}
+            busyText="Guardando…"
             data-tone={danger ? "danger" : undefined}
             style={danger ? { background: "var(--danger-fg)" } : undefined}
           >
-            {pending ? "Guardando…" : mode === "archive" ? "Cancelar y archivar" : PLAN_STATUS_ACTION_LABEL[target]}
+            {mode === "archive" ? "Cancelar y archivar" : PLAN_STATUS_ACTION_LABEL[target]}
           </Button>
         </div>
       </div>
@@ -336,7 +347,9 @@ export function PlanDetailsDrawer({ open, onClose, programId, updatedAt, title, 
   const [t, setT] = useState(title);
   const [n, setN] = useState(notes ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  // CF5-L: `useSaveAction`, error en el drawer (`errorTo: "none"`: el `stale` además recarga la card).
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
 
   // Solo al abrir (P3.Z): con `title`/`notes` en las deps, un refresh del
   // padre (otro guardado, realtime) pisaba lo que el usuario estaba tipeando.
@@ -352,27 +365,33 @@ export function PlanDetailsDrawer({ open, onClose, programId, updatedAt, title, 
   const notesChanged = n.trim() !== (notes ?? "").trim();
   const dirty = titleChanged || notesChanged;
 
-  const save = () => {
+  const submit = async (): Promise<void> => {
+    // Enter envía igual con el botón ocupado (UX §1b): la guardia va acá.
+    if (save.busy) return;
     if (!dirty) {
       onClose();
       return;
     }
     setError(null);
-    start(async () => {
-      const r = await updatePlanDetails({
-        programId,
-        expectedUpdatedAt: updatedAt,
-        ...(titleChanged ? { title: t } : {}),
-        ...(notesChanged ? { notes: n } : {}),
-      });
-      if (r.ok) {
-        onDone({ message: "Plan actualizado", notice: r.notice });
-        onClose();
-        return;
-      }
-      if ("kind" in r && r.kind === "stale") onStale?.();
-      setError(r.error);
-    });
+    const out = await runPlanWrite(
+      save.run,
+      () =>
+        updatePlanDetails({
+          programId,
+          expectedUpdatedAt: updatedAt,
+          ...(titleChanged ? { title: t } : {}),
+          ...(notesChanged ? { notes: n } : {}),
+        }),
+      { key: "details" }
+    );
+    if (out.kind === "ok") {
+      // Drawer que cierra → toast «Plan actualizado» (lo da `onDone`, que además recarga la card con el título nuevo).
+      onDone({ message: "Plan actualizado", notice: out.result.notice });
+      onClose();
+      return;
+    }
+    if (out.kind === "failed" && out.fail === "stale") onStale?.();
+    setError(planWriteError(out));
   };
 
   return (
@@ -380,7 +399,7 @@ export function PlanDetailsDrawer({ open, onClose, programId, updatedAt, title, 
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          save();
+          void submit();
         }}
         style={{ display: "grid", gap: 12 }}
       >
@@ -395,8 +414,15 @@ export function PlanDetailsDrawer({ open, onClose, programId, updatedAt, title, 
           </p>
         )}
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <Button type="submit" variant="primary" disabled={pending || !t.trim()} style={{ width: "100%", justifyContent: "center" }}>
-            {pending ? "Guardando…" : "Guardar"}
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending || !t.trim()}
+            busy={save.isBusy("details")}
+            busyText="Guardando…"
+            style={{ width: "100%", justifyContent: "center" }}
+          >
+            Guardar
           </Button>
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending} style={{ width: "100%", justifyContent: "center" }}>
             Cancelar

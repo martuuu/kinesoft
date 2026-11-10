@@ -8,6 +8,7 @@ import { auditInTx } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { tags, ttl } from "@/lib/cache-tags";
 import { env, whatsappMode } from "@/lib/env";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 import { AR_OFFSET, toARDateKey } from "@/lib/datetime-ar";
 import { SecretBoxError, openSecret, sealSecret, sealedKid, waCredentialAad } from "@/lib/secret-box";
 import { getSessionUser } from "@/lib/session-user";
@@ -775,7 +776,7 @@ export async function getLiveAccountCached(tenantId: string): Promise<LiveWaAcco
 const PROBLEM_COPY: Record<"auth" | "payment" | "account", { title: string; body: string }> = {
   auth: {
     title: "Hay que volver a conectar WhatsApp",
-    body: "Meta dejó de aceptar la conexión del número del consultorio. Los avisos por WhatsApp quedan en pausa hasta que el titular lo vuelva a conectar desde Configuración → WhatsApp.",
+    body: `Meta dejó de aceptar la conexión del número del consultorio. Los avisos por WhatsApp quedan en pausa hasta que el titular lo vuelva a conectar desde ${pathHintText(PATH_HINTS.whatsapp)}.`,
   },
   payment: {
     title: "WhatsApp no puede mandar mensajes",
@@ -783,7 +784,7 @@ const PROBLEM_COPY: Record<"auth" | "payment" | "account", { title: string; body
   },
   account: {
     title: "Revisá la cuenta de WhatsApp",
-    body: "Meta informó un problema con el número del consultorio. Entrá a Configuración → WhatsApp para ver el estado.",
+    body: `Meta informó un problema con el número del consultorio. Mirá el estado en ${pathHintText(PATH_HINTS.whatsapp)}.`,
   },
 };
 

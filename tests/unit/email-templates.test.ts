@@ -190,7 +190,7 @@ describe("plantillas de Plataforma (BO2)", () => {
     expect(m.text).toMatch(/20 de octubre de 2026 a las \d{2}:\d{2}/);
     expect(m.text).toContain("un/a Secretario/a");
     expect(m.text).toContain("nada de historia clínica");
-    expect(m.text).toContain("Configuración → Accesos de soporte");
+    expect(m.text).toContain("Accesos de soporte, en Configuración"); // CF5-X: sin «Configuración →»
     expect(m.text).not.toMatch(/Motivo:/);
   });
 });

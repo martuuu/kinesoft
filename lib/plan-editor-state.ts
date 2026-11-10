@@ -30,6 +30,7 @@ import { toARDateKey } from "@/lib/datetime-ar";
 import { diagnosisRampSteps, type RampExercise } from "@/lib/diagnosis-engine";
 import { phaseLabel } from "@/components/diagnostico/labels";
 import { disciplineLabel } from "@/lib/plan-display";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 import { PLAN_MAX_DURATION, PLAN_MAX_SESSIONS, PLAN_MIN_DURATION, type Discipline } from "@/lib/plans-constants";
 import type { PlanEditorPrefill } from "@/lib/plans-deeplink";
 import type { DiagnosisPlanPrefill } from "@/lib/diagnosis-types";
@@ -50,8 +51,8 @@ import type {
 export const PLAN_EDITOR_COPY = {
   /** C13 literal. */
   stale: "La agenda cambió mientras armabas el plan. Revisá las filas marcadas y confirmá de nuevo.",
-  /** C13 literal (hint del selector de servicio). */
-  serviceHint: "Asigná la disciplina en Configuración → Servicios",
+  /** C13 (hint del selector de servicio). CF5-X (E5): el lugar sin separador («Servicios, en Configuración»). */
+  serviceHint: `Asigná la disciplina desde ${pathHintText(PATH_HINTS.servicios)}`,
   /** C13 literal. */
   priceNone: "Sin precio · sigue la cobertura",
   pricePerSession: "Por sesión",

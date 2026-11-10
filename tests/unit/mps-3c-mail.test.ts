@@ -75,7 +75,7 @@ describe("[MPS-3c] plantillas de C-MPS12", () => {
   it("[MPS-3c] débito rechazado: monto con formatARS y el 9 en fecha AR, link a Facturación", () => {
     const m = billingDebitFailedEmail({ tenantName: TENANT, amountCents: 2_500_050, dueDate: "2026-11-09", url: URL });
     expect(m.text).toContain(`No pudimos debitar ${formatARS(2_500_050)}. Pagalo antes del 9 de noviembre para no perder el acceso.`);
-    expect(m.text).toContain("Configuración → Facturación");
+    expect(m.text).toContain("Podés pagarlo desde Facturación, en Configuración"); // CF5-X
     expect(m.text).toContain(URL);
     expectNoPhi(m);
   });
@@ -116,7 +116,7 @@ describe("[MPS-3c] plantillas de C-MPS12", () => {
     const m = billingDebitCancelledEmail({ tenantName: TENANT, url: URL });
     expect(m.subject).toBe(`Se canceló el débito automático de ${BRAND_NAME}`);
     expect(m.text).toContain("se canceló desde Mercado Pago: las próximas cuotas no se debitan solas.");
-    expect(m.text).toContain("Elegí cómo seguir pagando desde Configuración → Facturación.");
+    expect(m.text).toContain("Elegí cómo seguir pagando desde Facturación, en Configuración.");
     expect(m.text).toContain(URL);
     // Nada que parezca un rechazo ni un monto o fecha inventados.
     expect(`${m.subject}\n${m.text}`).not.toMatch(/\$|no pudimos|rechaz|vence|antes del/i);
@@ -153,7 +153,7 @@ describe("[MPS-3c] billing_charge_created con `collection`", () => {
   it("[MPS-3c] sin `collection` (llamadores existentes): el texto de antes, byte a byte", () => {
     const m = billingChargeCreatedEmail(base);
     expect(m.text).toContain(
-      "Vence el 9 de noviembre de 2026. Cuando transfieras, subí el comprobante desde Configuración → Facturación y lo acreditamos."
+      "Vence el 9 de noviembre de 2026. Cuando transfieras, subí el comprobante desde Facturación, en Configuración, y lo acreditamos."
     );
     expect(billingChargeCreatedEmail({ ...base, collection: null }).text).toBe(m.text);
   });

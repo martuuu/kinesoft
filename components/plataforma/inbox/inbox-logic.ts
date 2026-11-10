@@ -156,7 +156,7 @@ export function replyMailMessage(kind: "TENANT" | "LEAD", mail: InboxReplyMail):
       return {
         tone: "warning",
         title: "Respuesta guardada, el mail falló",
-        description: kind === "LEAD" ? "Quien consultó no tiene otra forma de verla: escribile por otro medio." : "El consultorio la ve igual en Configuración → Soporte.",
+        description: kind === "LEAD" ? "Quien consultó no tiene otra forma de verla: escribile por otro medio." : "El consultorio la ve igual en «Soporte», en su Configuración.",
       };
     default:
       return {

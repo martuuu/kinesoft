@@ -5,7 +5,7 @@
  * pendiente" (A3c-S-signup). Invitar reusa `createInvitation` (mismo mail,
  * mismo rate-limit y misma regla staff ≠ paciente que Configuración).
  */
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormField } from "@/components/ui/form-field";
@@ -17,6 +17,8 @@ import { createInvitation, revokeInvitation } from "@/lib/invitations";
 import { openPendingInvitation } from "@/lib/onboarding";
 import { formatDateAR } from "@/lib/format";
 import { STEP } from "@/lib/onboarding-logic";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
+import { useLightSave } from "@/components/screens/light-save";
 import { INVITABLE_ROLES, roleLabel as labelOf, roleDescription } from "@/lib/roles";
 import type { Role, TenantVertical } from "@prisma/client";
 import type { OnboardingInvitation, PendingInvite } from "@/lib/onboarding-internal";
@@ -68,15 +70,19 @@ export function StepTeam({
   const { ownerClinical } = useOnboardingFlow();
   const confirm = useConfirm();
   const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-F: try/catch + busy por botón (`useLightSave`; ver `steps-basic.tsx`). Antes la transition async no tenía try:
+  // sin red, «Algo salió mal» y se perdía la invitación a medio cargar.
+  const save = useLightSave();
+  const pending = save.busy;
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
   const [formKey, setFormKey] = useState(0);
 
   const onInvite = (fd: FormData) => {
+    if (save.busy) return;
     setError(null);
     setFieldErrors({});
-    start(async () => {
+    save.run("invite", async () => {
       const r = await createInvitation({
         email: String(fd.get("email") ?? "").trim(),
         firstName: String(fd.get("firstName") ?? ""),
@@ -89,17 +95,21 @@ export function StepTeam({
         return;
       }
       if (r.data.emailSent) toast.success("Invitación enviada");
-      else toast.success("Invitación creada", { description: "No se pudo mandar el mail: compartí el link desde Configuración → Usuarios." });
+      // CF5-F (UX §4): texto sin separador (`pathHintText`; un toast no lleva link y Configuración abre recién al
+      // terminar el alta).
+      else toast.success("Invitación creada", { description: `No se pudo mandar el mail: compartí el link desde ${pathHintText(PATH_HINTS.usuarios)}.` });
       setFormKey((k) => k + 1);
+      // Re-render (a): la lista de invitaciones viene de la página (`refresh`).
       refresh();
     });
   };
 
   const revoke = async (i: OnboardingInvitation) => {
     if (!(await confirm({ title: `¿Cancelar la invitación a ${i.email}?`, tone: "danger", confirmLabel: "Cancelar invitación", cancelLabel: "Volver" }))) return;
-    start(async () => {
+    save.run(`revoke:${i.id}`, async () => {
       const r = await revokeInvitation(i.id);
       if (!r.ok) toast.error(r.error);
+      else toast.success("Invitación cancelada");
       refresh();
     });
   };
@@ -126,7 +136,7 @@ export function StepTeam({
               title={`${i.firstName} ${i.lastName}`}
               meta={`${i.email} · ${roleLabel(i.role, vertical)} · pendiente`}
               action={
-                <Button type="button" variant="ghost" onClick={() => revoke(i)} disabled={pending} aria-label={`Cancelar invitación a ${i.email}`} style={{ padding: 8 }}>
+                <Button type="button" variant="ghost" onClick={() => revoke(i)} busy={save.isBusy(`revoke:${i.id}`)} disabled={pending} aria-label={`Cancelar invitación a ${i.email}`} style={{ padding: 8 }}>
                   <IconX size={14} />
                 </Button>
               }
@@ -151,17 +161,19 @@ export function StepTeam({
           <RoleSelect vertical={vertical} />
         </div>
         <div>
-          <Button type="submit" variant="ghost" disabled={pending}>
+          <Button type="submit" variant="ghost" busy={save.isBusy("invite")} busyText="Invitando…" disabled={pending}>
             <IconPlus size={14} /> Invitar
           </Button>
         </div>
       </form>
       {error && <InlineError>{error}</InlineError>}
+      {save.thrown && <InlineError>{save.thrown}</InlineError>}
       <StepFooter
         back={STEP.insurers}
         primaryLabel="Seguir"
         onPrimary={() => go(STEP.done)}
         pending={pending}
+        busy={false}
         skip={invitations.length === 0 ? { label: "Ahora no", onClick: () => go(STEP.done) } : undefined}
       />
     </>
@@ -171,12 +183,13 @@ export function StepTeam({
 /** Sesión verificada sin consultorio y con invitaciones pendientes para su email. */
 export function PendingInvites({ invites }: { invites: PendingInvite[] }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  // CF5-F: try/catch + busy en el botón tocado (`useLightSave`).
+  const save = useLightSave();
   const [error, setError] = useState<string | null>(null);
 
   const accept = (id: string) => {
     setError(null);
-    start(async () => {
+    save.run(`accept:${id}`, async () => {
       const r = await openPendingInvitation(id);
       if (!r.ok) {
         setError(r.error);
@@ -201,7 +214,7 @@ export function PendingInvites({ invites }: { invites: PendingInvite[] }) {
             title={i.tenantName}
             meta={`${roleLabel(i.role)} · vence el ${formatDateAR(i.expiresAt)}`}
             action={
-              <Button type="button" variant="primary" onClick={() => accept(i.id)} disabled={pending}>
+              <Button type="button" variant="primary" onClick={() => accept(i.id)} busy={save.isBusy(`accept:${i.id}`)} busyText="Abriendo…" disabled={save.busy}>
                 Ver y aceptar <IconArrow size={14} />
               </Button>
             }
@@ -209,6 +222,7 @@ export function PendingInvites({ invites }: { invites: PendingInvite[] }) {
         ))}
       </div>
       {error && <InlineError>{error}</InlineError>}
+      {save.thrown && <InlineError>{save.thrown}</InlineError>}
       <p style={{ fontSize: 13, color: "var(--navy-500)", margin: "22px 0 0", textAlign: "center" }}>
         <Link href="/onboarding?crear=1" style={{ color: "var(--sky-700)", fontWeight: 600 }}>
           Prefiero crear mi propio consultorio

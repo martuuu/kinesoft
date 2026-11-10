@@ -14,12 +14,13 @@
  * - `canGrant` = el consultorio tiene WhatsApp activo. Sin eso no se ofrece activar (no saldría nada), pero un GRANTED
  *   se puede revocar igual: es un pedido de privacidad.
  */
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { setMyWhatsAppConsent, type getMyWhatsAppConsent } from "@/lib/portal-whatsapp-consent";
 import { WA_CONSENT_TEXT } from "@/lib/whatsapp/copy";
+import { useLightSave } from "@/components/screens/light-save";
 
 export type PortalWaConsent = NonNullable<Awaited<ReturnType<typeof getMyWhatsAppConsent>>>;
 
@@ -63,7 +64,10 @@ export function WhatsAppConsentCard({
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  // CF5-F: try/catch + busy (`useLightSave`: el portal no puede cargar `useSaveAction`, que trae toast/modal; guard
+  // `public-surface-imports`). Antes la transition async no tenía try: sin red, el portal entero mostraba el error.
+  const saver = useLightSave();
+  const pending = saver.busy;
   const view = waConsentCardView(c);
   const id = `portal-wa-${slug}`;
   const number = c.phoneMasked ? ` al ${c.phoneMasked}` : "";
@@ -72,7 +76,7 @@ export function WhatsAppConsentCard({
     if (pending) return;
     setError(null);
     setDone(null);
-    start(async () => {
+    saver.run(granted ? "grant" : "revoke", async () => {
       const r = await setMyWhatsAppConsent({ slug, granted, version: c.currentVersion });
       if (!r.ok) {
         setError(r.error);
@@ -118,9 +122,9 @@ export function WhatsAppConsentCard({
       <p role="status" className={done ? undefined : "k-sr-only"} style={done ? { fontSize: 14, margin: 0 } : undefined}>
         {done ?? ""}
       </p>
-      {error && (
+      {(error ?? saver.thrown) && (
         <div role="alert" className="k-alert">
-          {error}
+          {error ?? saver.thrown}
         </div>
       )}
 
@@ -150,6 +154,7 @@ export function WhatsAppConsentCard({
             type="button"
             // `aria-disabled` y no `disabled` (como «Mis datos»): el foco no salta y el lector anuncia por qué no anda.
             aria-disabled={!checked || pending ? true : undefined}
+            aria-busy={saver.isBusy("grant") || undefined}
             onClick={() => {
               if (checked) save(true);
             }}
@@ -174,6 +179,7 @@ export function WhatsAppConsentCard({
               block
               type="button"
               aria-disabled={pending || undefined}
+              aria-busy={saver.isBusy("revoke") || undefined}
               onClick={() => save(false)}
             >
               {pending ? WA_PORTAL_COPY.busy : WA_PORTAL_COPY.revokeConfirm}

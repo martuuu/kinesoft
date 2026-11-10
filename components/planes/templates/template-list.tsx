@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { DisciplineChip } from "@/components/planes/discipline-chip";
 import dynamic from "next/dynamic";
 import { deletePlanTemplate, listPlanTemplates, setPlanTemplateArchived } from "@/lib/plan-templates";
@@ -156,12 +156,13 @@ function TemplateListEnabled({
   canManage: boolean;
   initialTemplates?: PlanTemplateRow[];
 }) {
-  const toast = useToast();
   const confirm = useConfirm();
+  // CF5-L: archivar/restaurar/borrar por `useSaveAction` (antes sin `catch`: un throw quedaba en la red global sin
+  // decir qué falló). Toast de éxito y de error (UX §1d: archivar/borrar → toast) y la lista se relee (`reload`).
+  const save = useSaveAction();
   const [rows, setRows] = useState<PlanTemplateRow[] | null>(initialTemplates ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [drawer, setDrawer] = useState<{ open: boolean; templateId: string | null }>({ open: false, templateId: null });
   // Descarta respuestas viejas (cambio de disciplina / toggle rápido).
   const seq = useRef(0);
@@ -189,18 +190,11 @@ function TemplateListEnabled({
   }, [reload]);
 
   const archive = async (row: PlanTemplateRow, archived: boolean) => {
-    setBusyId(row.id);
-    try {
-      const r = await setPlanTemplateArchived(row.id, archived);
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-      toast.success(archived ? "Plantilla archivada" : "Plantilla restaurada");
-      await reload();
-    } finally {
-      setBusyId(null);
-    }
+    const out = await save.run(() => setPlanTemplateArchived(row.id, archived), {
+      key: `archive:${row.id}`,
+      success: archived ? "Plantilla archivada" : "Plantilla restaurada",
+    });
+    if (out.kind === "ok") await reload();
   };
 
   const remove = async (row: PlanTemplateRow) => {
@@ -212,18 +206,8 @@ function TemplateListEnabled({
       tone: "danger",
     });
     if (!ok) return;
-    setBusyId(row.id);
-    try {
-      const r = await deletePlanTemplate(row.id);
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-      toast.success("Plantilla borrada");
-      await reload();
-    } finally {
-      setBusyId(null);
-    }
+    const out = await save.run(() => deletePlanTemplate(row.id), { key: `delete:${row.id}`, success: "Plantilla borrada" });
+    if (out.kind === "ok") await reload();
   };
 
   const list = rows ? visibleTemplates(rows, showArchived) : [];
@@ -257,7 +241,8 @@ function TemplateListEnabled({
               <TemplateRowItem
                 key={row.id}
                 row={row}
-                busy={busyId === row.id}
+                busy={templateRowBusy(save, row.id)}
+                locked={save.busy}
                 onOpen={() => setDrawer({ open: true, templateId: row.id })}
                 onArchive={(a) => void archive(row, a)}
                 onDelete={() => void remove(row)}
@@ -280,15 +265,26 @@ function TemplateListEnabled({
   );
 }
 
-function TemplateRowItem({
+/** Qué botón de la fila está guardando (o null). */
+function templateRowBusy(save: { isBusy(key: string): boolean }, id: string): TemplateRowBusy {
+  return save.isBusy(`archive:${id}`) ? "archive" : save.isBusy(`delete:${id}`) ? "delete" : null;
+}
+
+export type TemplateRowBusy = "archive" | "delete" | null;
+
+export function TemplateRowItem({
   row,
   busy,
+  locked = busy != null,
   onOpen,
   onArchive,
   onDelete,
 }: {
   row: PlanTemplateRow;
-  busy: boolean;
+  /** El botón de esta fila que dice «Archivando…» / «Borrando…» (o null). */
+  busy: TemplateRowBusy;
+  /** Hay una escritura en vuelo en la lista: los botones no se pueden tocar (la compuerta del hook igual frena). */
+  locked?: boolean;
   onOpen: () => void;
   onArchive: (archived: boolean) => void;
   onDelete: () => void;
@@ -329,16 +325,34 @@ function TemplateRowItem({
           onClick={onOpen}
           onPointerEnter={preloadTemplateDrawer}
           onFocus={preloadTemplateDrawer}
-          disabled={busy}
+          disabled={busy != null}
           aria-label={`${row.canEdit ? "Editar" : "Ver"} ${row.name}`}>
           {row.canEdit ? "Editar" : "Ver"}
         </Button>
         {row.canEdit && (
           <>
-            <Button type="button" variant="ghost" style={smallBtn} onClick={() => onArchive(!archived)} disabled={busy} aria-label={`${archived ? "Restaurar" : "Archivar"} ${row.name}`}>
+            <Button
+              type="button"
+              variant="ghost"
+              style={smallBtn}
+              onClick={() => onArchive(!archived)}
+              disabled={locked}
+              busy={busy === "archive"}
+              busyText={archived ? "Restaurando…" : "Archivando…"}
+              aria-label={`${archived ? "Restaurar" : "Archivar"} ${row.name}`}
+            >
               {archived ? "Restaurar" : "Archivar"}
             </Button>
-            <Button type="button" variant="ghost" style={{ ...smallBtn, color: "var(--danger-fg)" }} onClick={onDelete} disabled={busy} aria-label={`Borrar ${row.name}`}>
+            <Button
+              type="button"
+              variant="ghost"
+              style={{ ...smallBtn, color: "var(--danger-fg)" }}
+              onClick={onDelete}
+              disabled={locked}
+              busy={busy === "delete"}
+              busyText="Borrando…"
+              aria-label={`Borrar ${row.name}`}
+            >
               Borrar
             </Button>
           </>

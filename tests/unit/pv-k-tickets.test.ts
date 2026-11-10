@@ -138,7 +138,7 @@ describe("[TK] paridad con Prisma y con el CHECK de M19", () => {
 describe("[TK] copy de tickets", () => {
   it("SUPPORT_TEAM_NAME sale de BRAND_NAME y la sesión de soporte apunta a Tickets", () => {
     expect(SUPPORT_TEAM_NAME).toBe(`Equipo de ${BRAND_NAME}`);
-    expect(SUPPORT_SESSION_COPY).toContain("/plataforma → Tickets");
+    expect(SUPPORT_SESSION_COPY).toContain("Respondé desde Tickets, en Plataforma."); // CF5-X: sin «/plataforma →»
     expect(SUPPORT_SESSION_COPY).not.toContain("→ Mensajes");
   });
 
@@ -159,7 +159,7 @@ describe("[TK] copy de tickets", () => {
     expect(sessionTicketReceived("ana@x.com")).toBe("Recibimos tu mensaje. Te respondemos a ana@x.com.");
     expect(sessionTicketMailFallback("soporte@x.com")).toBe("¿Preferís el mail? Escribinos a soporte@x.com.");
     expect(TICKET_ERROR_COPY.notAdmin.startsWith("Avisale al titular")).toBe(true);
-    expect(TICKET_ERROR_COPY.usableTenant).toBe("Escribinos desde Configuración → Soporte.");
+    expect(TICKET_ERROR_COPY.usableTenant).toBe("Escribinos desde Soporte, en Configuración.");
     expect(TICKET_ERROR_COPY.dailyCap.length).toBeGreaterThan(0);
     expect(TICKET_ERROR_COPY.noSession.length).toBeGreaterThan(0);
     expect(SESSION_TICKET_LIMIT).toEqual({ limit: 5, windowMs: 24 * 60 * 60_000 });

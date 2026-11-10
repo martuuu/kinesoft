@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { TagCombobox, type TagOption } from "@/components/ui/tag-combobox";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { createExercise, ensureTag } from "@/lib/exercises";
 import tapStyles from "@/components/biblioteca/biblioteca.module.css";
 
@@ -27,9 +27,9 @@ export function CreateExerciseDrawer({
   onClose: () => void;
   kind?: "EXERCISE" | "MANUAL_THERAPY";
 }) {
-  const toast = useToast();
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-F: el alta pasa por `useSaveAction` (antes una transition async sin try: un throw de red tiraba «Algo salió mal» y se
+  // perdía todo lo cargado). Error inline arriba de los botones; éxito = toast y se cierra el Drawer (§1d).
+  const save = useSaveAction({ errorTo: "inline" });
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [availableTags, setAvailableTags] = useState(tags);
   const formRef = useRef<HTMLFormElement>(null);
@@ -44,29 +44,31 @@ export function CreateExerciseDrawer({
   };
 
   const submit = (form: FormData) => {
-    setError(null);
-    start(async () => {
-      const r = await createExercise({
-        name: String(form.get("name") ?? ""),
-        description: String(form.get("description") ?? "") || undefined,
-        difficulty: Number(form.get("difficulty")) || 1,
-        defaultSets: Number(form.get("defaultSets")) || 3,
-        defaultReps: Number(form.get("defaultReps")) || 12,
-        equipment: String(form.get("equipment") ?? "") || undefined,
-        muscleGroups: String(form.get("muscleGroups") ?? "") || undefined,
-        cues: String(form.get("cues") ?? "") || undefined,
-        instructions: String(form.get("instructions") ?? "") || undefined,
-        tagSlugs: selectedTags,
-        kind,
+    if (save.busy) return;
+    save.clearError();
+    void save
+      .run(
+        () =>
+          createExercise({
+            name: String(form.get("name") ?? ""),
+            description: String(form.get("description") ?? "") || undefined,
+            difficulty: Number(form.get("difficulty")) || 1,
+            defaultSets: Number(form.get("defaultSets")) || 3,
+            defaultReps: Number(form.get("defaultReps")) || 12,
+            equipment: String(form.get("equipment") ?? "") || undefined,
+            muscleGroups: String(form.get("muscleGroups") ?? "") || undefined,
+            cues: String(form.get("cues") ?? "") || undefined,
+            instructions: String(form.get("instructions") ?? "") || undefined,
+            tagSlugs: selectedTags,
+            kind,
+          }),
+        { key: "create", success: manual ? "Maniobra creada" : "Ejercicio creado" }
+      )
+      .then((out) => {
+        // EV2-Z (PF-0d): `createExercise` revalida /biblioteca y /terapia-manual (+ tags): la lista nueva llega por
+        // props (re-render (a)), sin segundo render.
+        if (out.kind === "ok") onClose();
       });
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      toast.success(manual ? "Maniobra creada" : "Ejercicio creado");
-      onClose();
-      // EV2-Z (PF-0d): `createExercise` revalida /biblioteca y /terapia-manual (+ tags): sin segundo render.
-    });
   };
 
   return (
@@ -93,18 +95,18 @@ export function CreateExerciseDrawer({
           />
         </div>
 
-        {error && (
+        {save.error && (
           <p role="alert" style={{ margin: 0, padding: 10, borderRadius: 10, background: "var(--danger-bg)", color: "var(--danger-fg)", fontSize: 13 }}>
-            {error}
+            {save.error}
           </p>
         )}
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
-          <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={save.busy}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" disabled={pending}>
-            {pending ? "Creando…" : `Crear ${noun}`}
+          <Button type="submit" variant="primary" busy={save.isBusy("create")} busyText="Creando…">
+            {`Crear ${noun}`}
           </Button>
         </div>
       </form>

@@ -153,7 +153,7 @@ function HideReasonDrawer({
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" disabled={pending || unchanged}>
+          <Button type="submit" variant="primary" disabled={pending || unchanged} busy={pending}>
             {pending ? "Guardando…" : submitLabel}
           </Button>
         </div>

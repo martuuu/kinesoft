@@ -17,7 +17,7 @@
  *   `version`). Arranca con lo que rige hoy: la plantilla del alta, que
  *   `setBusinessHours` acaba de alinear al horario del paso anterior.
  */
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState } from "react";
 import { FormField } from "@/components/ui/form-field";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -41,6 +41,7 @@ import {
 } from "@/lib/schedule-editor-state";
 import type { LocationRow } from "@/lib/locations-schemas";
 import type { OnboardingLocation, OnboardingSchedule } from "@/lib/onboarding-internal";
+import { useLightSave } from "@/components/screens/light-save";
 import { StepHeader } from "./onboarding-shell";
 import { InlineError, StepFooter, useOnboardingFlow, useStepNav } from "./step-nav";
 
@@ -52,11 +53,14 @@ export function StepLocation({ location }: { location: OnboardingLocation | null
   const confirm = useConfirm();
   const formRef = useRef<HTMLFormElement>(null);
   const { dirty, onFormInput } = useFormDirty(formRef);
-  const [pending, start] = useTransition();
+  // CF5-F: try/catch + busy (`useLightSave`; ver `steps-basic.tsx`). Antes un throw de red tiraba «Algo salió mal».
+  const save = useLightSave();
+  const pending = save.busy;
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
 
   const onSubmit = (fd: FormData) => {
+    if (save.busy) return;
     setError(null);
     setFieldErrors({});
     const str = (k: string) => String(fd.get(k) ?? "");
@@ -64,7 +68,7 @@ export function StepLocation({ location }: { location: OnboardingLocation | null
       setFieldErrors({ address: ["Poné la dirección."] });
       return;
     }
-    start(async () => {
+    save.run("location", async () => {
       const r = await saveOnboardingLocation({
         name: str("name"),
         address: str("address"),
@@ -144,6 +148,7 @@ export function StepLocation({ location }: { location: OnboardingLocation | null
           />
         </div>
         {error && <InlineError>{error}</InlineError>}
+        {save.thrown && <InlineError>{save.thrown}</InlineError>}
         <StepFooter
           primaryType="submit"
           primaryLabel="Guardar y seguir"
@@ -166,7 +171,9 @@ export function StepMyHours({
 }) {
   const { go, refresh, label } = useStepNav();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
+  // CF5-F: try/catch + busy (`useLightSave`).
+  const saver = useLightSave();
+  const pending = saver.busy;
 
   const active = useMemo(() => locations.filter((l) => l.active), [locations]);
   const activeSet = useMemo(() => new Set(active.map((l) => l.id)), [active]);
@@ -222,6 +229,7 @@ export function StepMyHours({
   };
 
   const save = () => {
+    if (saver.busy) return;
     setAttempted(true);
     setError(null);
     const { ranges, keys } = draftToPayload(draft);
@@ -238,7 +246,7 @@ export function StepMyHours({
       go(STEP.services);
       return;
     }
-    start(async () => {
+    saver.run("week", async () => {
       const r = await savePractitionerWeek(schedule.practitionerId, ranges, schedule.view.version);
       if (!r.ok) {
         setError(r.error);
@@ -330,6 +338,7 @@ export function StepMyHours({
         </div>
       )}
       {error && <InlineError>{error}</InlineError>}
+      {saver.thrown && <InlineError>{saver.thrown}</InlineError>}
       <StepFooter
         primaryLabel="Guardar y seguir"
         onPrimary={save}

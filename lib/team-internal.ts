@@ -43,6 +43,7 @@ import { env } from "@/lib/env";
 import { hashInviteToken } from "@/lib/invitations-tokens";
 import { INVITE_TTL_MS, appendPriorToken, reassignBeforeRoleChangeCopy } from "@/lib/invitations-constants";
 import { emailEqualsFilter, normalizeEmail } from "@/lib/email-match";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 import { isClinicalMember, roleLabel } from "@/lib/roles";
 import {
   canAddSeat,
@@ -562,7 +563,7 @@ export function seatsFullCopy(
     ctx.via === "tenant"
       ? // BO-Z (C8): no hay un canal «ampliar el plan» por mail; desde PL el Titular cambia el plan en Configuración.
         o.seesPlan
-        ? `Para sumar a ${KIND_COPY[kind].who}, liberá un lugar o cambiá de plan en Configuración → Plan y uso.`
+        ? `Para sumar a ${KIND_COPY[kind].who}, liberá un lugar o cambiá de plan desde ${pathHintText(PATH_HINTS.plan)}.`
         : `Para sumar a ${KIND_COPY[kind].who}, liberá un lugar o pedile al titular que amplíe el plan.`
       : `Cambiá el plan o el cupo a medida para sumar a ${KIND_COPY[kind].who}.`;
   return `${head} y están ocupados (${used} contando invitaciones pendientes). ${tail}`;

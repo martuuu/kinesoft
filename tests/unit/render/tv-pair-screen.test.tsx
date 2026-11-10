@@ -128,7 +128,7 @@ describe("[TV-2u1] TvPairScreen", () => {
     const h = renderToStaticMarkup(<TvPairScreen action={noopAction} />);
     const t = text(h);
     expect(t).toContain("Vinculá esta pantalla");
-    expect(t).toContain("Generá el código en Sala de espera → Pantallas");
+    expect(t).toContain("Generá el código desde Pantallas, en Sala de espera"); // CF5-X: sin separador
     // label asociado al input
     const id = /<input[^>]*id="([^"]+)"/.exec(h)?.[1];
     expect(id).toBeTruthy();

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { LegalAcceptCheckbox } from "@/components/legal/legal-accept";
 import { acceptInvite } from "./accept-action";
 import { InviteNotice } from "./invite-notice";
+import { lightThrownMessage } from "@/components/screens/light-save";
 
 /**
  * Lo que va como `acceptLegal` a `acceptInvite`: la casilla tildada (checkbox nativo, "on"). Exportado para el render
@@ -41,20 +42,29 @@ export function AcceptInviteButton({
   const [error, setError] = useState<string | null>(null);
   const [legalError, setLegalError] = useState<string | null>(null);
 
-  const onSubmit = (fd: FormData) =>
+  const onSubmit = (fd: FormData) => {
+    if (pending) return;
+    // CF5-F: try/catch explícito (superficie pública, sin `useSaveAction`). Antes un throw de red tiraba el boundary.
     start(async () => {
-      setError(null);
-      setLegalError(null);
-      const r = await acceptInvite(token, acceptInviteLegalFrom(fd));
-      if (r.ok) {
-        window.location.assign("/dashboard");
-        return;
+      try {
+        setError(null);
+        setLegalError(null);
+        const r = await acceptInvite(token, acceptInviteLegalFrom(fd));
+        if (r.ok) {
+          window.location.assign("/dashboard");
+          return;
+        }
+        // El error de la casilla va al lado de la casilla (y no se repite arriba).
+        const legal = r.fieldErrors?.acceptLegal?.[0];
+        if (legal) setLegalError(legal);
+        else setError(r.error);
+      } catch (err) {
+        const msg = lightThrownMessage(err);
+        if (msg === null) throw err;
+        setError(msg);
       }
-      // El error de la casilla va al lado de la casilla (y no se repite arriba).
-      const legal = r.fieldErrors?.acceptLegal?.[0];
-      if (legal) setLegalError(legal);
-      else setError(r.error);
     });
+  };
 
   return (
     <form action={onSubmit} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -67,8 +77,8 @@ export function AcceptInviteButton({
       {(!legalAccepted || legalError) && (
         <LegalAcceptCheckbox id="invite-accept-legal" error={legalError ?? undefined} />
       )}
-      <Button type="submit" variant="primary" size="lg" block disabled={pending}>
-        {pending ? "Uniéndote…" : `Unirme a ${tenantName}`}
+      <Button type="submit" variant="primary" size="lg" block busy={pending} busyText="Uniéndote…">
+        {`Unirme a ${tenantName}`}
       </Button>
     </form>
   );

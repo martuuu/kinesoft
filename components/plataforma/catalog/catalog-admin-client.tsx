@@ -6,10 +6,10 @@
  * es la fuente de verdad de búsqueda, filtros y página; archivar/restaurar va
  * en la fila; editar y fusionar, en el drawer.
  */
-import { useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { Card } from "@/components/ui/card";
-import { useToast } from "@/components/ui/toast";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import { IconSearch, IconChevL, IconChevR } from "@/components/ui/icons";
 import { setCatalogArchived } from "@/lib/catalog-admin";
 import {
@@ -237,20 +237,16 @@ export function CatalogAdminClient({
 
 function Row({ entity, r, onEdit }: { entity: CatalogEntityKind; r: CatalogAdminRow; onEdit: () => void }) {
   const copy = ENTITY_COPY[entity];
-  const router = useRouter();
-  const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-Y: archivar/restaurar por el hook (toast de §1d; antes un throw tiraba la pantalla al error boundary).
+  // Re-render: (a) `setCatalogArchived` revalida la lista y la fila llega con `archived` nuevo por props.
+  const save = usePlatformSave();
+  const pending = save.busy;
 
   const toggleArchive = () => {
-    start(async () => {
-      const res = await setCatalogArchived({ entity, id: r.id, archived: !r.archived });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      toast.success(r.archived ? "Restaurada" : "Archivada", {
-        description: r.archived ? undefined : "Ya no aparece en los buscadores de los consultorios.",
-      });
+    void save.run(() => setCatalogArchived({ entity, id: r.id, archived: !r.archived }), {
+      success: r.archived
+        ? "Restaurada"
+        : { title: "Archivada", description: "Ya no aparece en los buscadores de los consultorios." },
     });
   };
 

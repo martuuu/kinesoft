@@ -1,5 +1,5 @@
 {
-  "measuredAt": "2026-11-10, cierre de CF5a (bec01de + Z). Antes: 142 / 136 sobre eccd10e. Solo bajan: lo regraba el integrador de cada ola; CF5b los lleva a 0 área por área.",
-  "unguardedTransitions": 127,
-  "primaryActionWithoutBusy": 128
+  "measuredAt": "2026-11-10, cierre de CF5b. 142/136 (eccd10e) → 127/128 (CF5a) → 0/0. Ya no se regraba: cualquier caso nuevo es un error (usar useSaveAction o, en superficies livianas, useLightSave/try-catch + busy).",
+  "unguardedTransitions": 0,
+  "primaryActionWithoutBusy": 0
 }

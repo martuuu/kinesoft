@@ -170,7 +170,7 @@ export function ReviewPaymentForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={pending || !reviewCanSubmit(state)}>
+        <Button type="submit" variant="primary" disabled={pending || !reviewCanSubmit(state)} busy={pending}>
           {pending ? "Guardando…" : approve ? "Aprobar pago" : "Rechazar comprobante"}
         </Button>
       </div>
@@ -277,7 +277,7 @@ export function VoidChargeForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={!ok || pending}>
+        <Button type="submit" variant="primary" disabled={!ok || pending} busy={pending}>
           {pending ? "Anulando…" : "Anular cargo"}
         </Button>
       </div>
@@ -372,7 +372,7 @@ export function AdjustmentForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={!dirty || pending}>
+        <Button type="submit" variant="primary" disabled={!dirty || pending} busy={pending}>
           {pending ? "Guardando…" : kind === "CREDIT" ? "Sumar saldo a favor" : "Sumar cargo extra"}
         </Button>
       </div>
@@ -543,7 +543,7 @@ export function ReanchorDialog({
             {preview.noop ? "Cerrar" : "Cancelar"}
           </Button>
           {!preview.noop && (
-            <Button type="button" variant="primary" onClick={onConfirm} disabled={pending}>
+            <Button type="button" variant="primary" onClick={onConfirm} disabled={pending} busy={pending}>
               {pending ? "Re-anclando…" : "Re-anclar al 4"}
             </Button>
           )}

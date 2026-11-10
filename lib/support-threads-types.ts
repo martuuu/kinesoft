@@ -12,6 +12,7 @@ import type { SaasPlan } from "@prisma/client";
 import { formatDateAR } from "@/lib/format";
 import { toARMinutes } from "@/lib/datetime-ar";
 import { BRAND_NAME } from "@/lib/brand";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 import type { SupportTicketSourceValue } from "@/lib/support-ticket-sources";
 
 // ── Límites (espejo de los CHECK de M8: subject 1..200, body 1..5000, leadName 1..120, leadEmail 3..254,
@@ -52,7 +53,8 @@ export const NO_PATIENT_DATA_COPY = "No incluyas datos de pacientes.";
 /** PV (§27): sale de `BRAND_NAME` para que el renombre de Q5 sea cambiar una constante. */
 export const SUPPORT_TEAM_NAME = `Equipo de ${BRAND_NAME}`;
 /** El superadmin «como soporte» no escribe en nombre del consultorio: para eso tiene la bandeja de /plataforma. */
-export const SUPPORT_SESSION_COPY = "Entraste como soporte: los mensajes los escribe el consultorio. Respondé desde /plataforma → Tickets.";
+// CF5-X: el lugar con su rótulo de la nav («Tickets, en Plataforma»), no «/plataforma → Tickets».
+export const SUPPORT_SESSION_COPY = `Entraste como soporte: los mensajes los escribe el consultorio. Respondé desde ${pathHintText(PATH_HINTS["plataforma/mensajes"])}.`;
 export const SUPPORT_THREAD_NOT_FOUND = "No encontramos esa conversación. Recargá la página.";
 export const SUPPORT_THREAD_CLOSED = "Esta conversación está cerrada. Si necesitás algo más, escribinos un mensaje nuevo.";
 export const LEAD_RECEIVED_COPY = "¡Gracias! Recibimos tu consulta y te vamos a responder por mail.";

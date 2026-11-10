@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Role, TenantVertical } from "@prisma/client";
 import { Card } from "@/components/ui/card";
@@ -11,7 +11,7 @@ import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { IconPlus } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { usePlatformAction } from "@/components/plataforma/reauth-modal";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import {
   platformChangeMemberRole,
   platformReactivateMember,
@@ -179,12 +179,15 @@ function RowAction({
   onClick,
   danger,
   busy,
+  working = null,
 }: {
   state: ActionState | null;
   label: string;
   onClick: () => void;
   danger?: boolean;
   busy: boolean;
+  /** CF5-Y: el texto mientras ESTA acción guarda («Suspendiendo…»); null = no es la que corre. */
+  working?: string | null;
 }) {
   if (!state) return null;
   const disabled = !state.enabled || busy;
@@ -196,6 +199,7 @@ function RowAction({
         disabled={disabled}
         aria-disabled={disabled}
         aria-label={state.reason ? `${label} (no disponible: ${state.reason})` : undefined}
+        aria-busy={working ? true : undefined}
         style={{
           ...LINK_BTN,
           color: danger ? "var(--danger-fg)" : LINK_BTN.color,
@@ -203,7 +207,7 @@ function RowAction({
           cursor: disabled ? "not-allowed" : "pointer",
         }}
       >
-        {label}
+        {working ?? label}
       </button>
     </span>
   );
@@ -233,8 +237,10 @@ export function MemberRow({
   const toast = useToast();
   const confirm = useConfirm();
   // BO4: suspender, quitar y transferir la titularidad son riesgo high (re-verificación con MFA en enforce).
-  const runPlatform = usePlatformAction();
-  const [busy, start] = useTransition();
+  // CF5-Y: `usePlatformSave` ya envuelve con `runPlatform`; antes un throw adentro de la transition async tiraba la
+  // pantalla al error boundary. Cada acción tiene su `key` para que diga «Suspendiendo…» la que se tocó.
+  const save = usePlatformSave();
+  const busy = save.busy;
   const [transferring, setTransferring] = useState(false);
   const who = memberDisplayName(member);
   const label = (r: Role) => roleLabel(r, vertical);
@@ -243,24 +249,24 @@ export function MemberRow({
   const acts = memberActions(member);
   const ref = { tenantId, membershipId: member.membershipId };
 
-  /** Corre la action; error → Toast con el mensaje del server tal cual; OK → refresh. */
+  /**
+   * Corre la action; error → Toast con el mensaje del server tal cual; OK → el toast de cada acción (algunos son
+   * `warning` o dependen del estado del mail, por eso van en `onOk` y no en `success`) y refresh si no cambió nada.
+   */
   const run = <T,>(
+    key: string,
     fn: () => Promise<{ ok: true; data: T } | { ok: false; error: string }>,
     onOk?: (data: T) => void,
     after?: () => void
   ) => {
-    start(async () => {
-      const r = await runPlatform(fn);
+    void save.run(fn, { key, errorTitle: "No se pudo completar" }).then((o) => {
       after?.();
-      if (!r.ok) {
-        toast.error("No se pudo completar", { description: r.error });
-        return;
-      }
-      onOk?.(r.data);
+      if (o.kind !== "ok") return;
+      onOk?.(o.data);
       // PF1.2 (C-PF4): toda action de `lib/platform-team.ts` revalida `/plataforma` cuando cambió algo, así que su
       // respuesta ya trae el equipo nuevo. refresh-ok: suspender/reactivar «sin cambio» (`changed: false`) no revalida
       // y la fila que ofrecía la acción estaba vieja.
-      if (isUnchanged(r.data)) router.refresh();
+      if (isUnchanged(o.data)) router.refresh();
     });
   };
 
@@ -279,7 +285,7 @@ export function MemberRow({
       confirmLabel: "Cambiar rol",
     });
     if (!ok) return;
-    run(() => platformChangeMemberRole({ ...ref, role }), () => toast.success(`${who} ahora es ${label(role)}.`));
+    run("role", () => platformChangeMemberRole({ ...ref, role }), () => toast.success(`${who} ahora es ${label(role)}.`));
   };
 
   const suspend = async () => {
@@ -292,6 +298,7 @@ export function MemberRow({
     });
     if (!ok) return;
     run(
+      "suspend",
       () => platformSuspendMember(ref),
       ({ futureBookings: n }) => {
         if (n > 0) {
@@ -311,7 +318,7 @@ export function MemberRow({
       confirmLabel: "Reactivar",
     });
     if (!ok) return;
-    run(() => platformReactivateMember(ref), () => toast.success(`${who} volvió a tener acceso.`));
+    run("reactivate", () => platformReactivateMember(ref), () => toast.success(`${who} volvió a tener acceso.`));
   };
 
   const remove = async () => {
@@ -323,7 +330,7 @@ export function MemberRow({
       tone: "danger",
     });
     if (!ok) return;
-    run(() => platformRemoveMember(ref), () => toast.success(`${who} ya no está en el equipo.`));
+    run("remove", () => platformRemoveMember(ref), () => toast.success(`${who} ya no está en el equipo.`));
   };
 
   const sendReset = async () => {
@@ -334,6 +341,7 @@ export function MemberRow({
     });
     if (!ok) return;
     run(
+      "reset",
       () => platformSendMemberPasswordReset(ref),
       (d) => {
         const c = passwordResetEmailStatusCopy(d.emailStatus, d.emailReason);
@@ -354,7 +362,7 @@ export function MemberRow({
       tone: next ? undefined : "danger",
     });
     if (!ok) return;
-    run(() => platformSetMemberClinical({ ...ref, clinical: next }), () => toast.success(next ? `${who} ahora atiende.` : `${who} ya no atiende.`));
+    run("clinical", () => platformSetMemberClinical({ ...ref, clinical: next }), () => toast.success(next ? `${who} ahora atiende.` : `${who} ya no atiende.`));
   };
 
   const setGrant = async (key: "grantSettings" | "grantBilling", value: boolean) => {
@@ -367,6 +375,7 @@ export function MemberRow({
     });
     if (!ok) return;
     run(
+      "grants",
       () =>
         platformSetMemberGrants({
           ...ref,
@@ -380,6 +389,7 @@ export function MemberRow({
 
   const transfer = () =>
     run(
+      "transfer",
       () => platformTransferOwnership(ref),
       () => toast.success(`${who} es ahora ${label("OWNER")} del consultorio.`),
       () => setTransferring(false)
@@ -435,10 +445,10 @@ export function MemberRow({
 
       <div style={{ display: "flex", gap: "4px 12px", flexWrap: "wrap", flex: "1 1 100%", justifyContent: "flex-end" }}>
         <RowAction state={acts.transfer} label="Transferir titularidad" onClick={() => setTransferring(true)} busy={busy} />
-        <RowAction state={acts.passwordReset} label="Mandar link para cambiar la contraseña" onClick={sendReset} busy={busy} />
-        <RowAction state={acts.reactivate} label="Reactivar" onClick={reactivate} busy={busy} />
-        <RowAction state={acts.suspend} label="Suspender" onClick={suspend} danger busy={busy} />
-        <RowAction state={acts.remove} label="Quitar del equipo" onClick={remove} danger busy={busy} />
+        <RowAction state={acts.passwordReset} label="Mandar link para cambiar la contraseña" onClick={sendReset} busy={busy} working={save.isBusy("reset") ? "Mandando…" : null} />
+        <RowAction state={acts.reactivate} label="Reactivar" onClick={reactivate} busy={busy} working={save.isBusy("reactivate") ? "Reactivando…" : null} />
+        <RowAction state={acts.suspend} label="Suspender" onClick={suspend} danger busy={busy} working={save.isBusy("suspend") ? "Suspendiendo…" : null} />
+        <RowAction state={acts.remove} label="Quitar del equipo" onClick={remove} danger busy={busy} working={save.isBusy("remove") ? "Quitando…" : null} />
       </div>
       {isOwner && (
         <label data-attends style={PLATFORM_CHECK}>
@@ -486,7 +496,7 @@ export function MemberRow({
           member={member}
           currentOwner={owner}
           vertical={vertical}
-          pending={busy}
+          pending={save.isBusy("transfer")}
           onCancel={() => setTransferring(false)}
           onConfirm={transfer}
         />
@@ -504,11 +514,11 @@ export function InvitationItem({
   invite: PlatformTeamInvitationRow;
   vertical: TenantVertical;
 }) {
-  const router = useRouter();
-  const toast = useToast();
   const confirm = useConfirm();
-  const runPlatform = usePlatformAction();
-  const [busy, start] = useTransition();
+  // CF5-Y: por el hook (envuelve con `runPlatform`); antes un throw adentro de la transition async tiraba la pantalla al
+  // error boundary. Re-render: (a) las actions revalidan `/plataforma` y la invitación llega actualizada por props.
+  const save = usePlatformSave();
+  const busy = save.busy;
   const [linkResult, setLinkResult] = useState<InvitationSendResult | null>(null);
   const ref = { tenantId, invitationId: invite.id };
   const expired = invite.status === "expired";
@@ -524,16 +534,13 @@ export function InvitationItem({
       confirmLabel: "Reenviar",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await runPlatform(() => platformResendInvitation(ref));
-      if (!r.ok) {
-        toast.error("No se pudo reenviar", { description: r.error });
-        return;
-      }
-      const c = inviteEmailStatusCopy(r.data.emailStatus, r.data.emailReason);
-      if (r.data.emailSent) toast.success(c.text);
-      else setLinkResult(r.data); // el mail no salió: se muestra el link para pasarlo a mano
+    const o = await save.run(() => platformResendInvitation(ref), {
+      key: "resend",
+      errorTitle: "No se pudo reenviar",
+      success: (d) => (d.emailSent ? inviteEmailStatusCopy(d.emailStatus, d.emailReason).text : null),
     });
+    // El mail no salió: se muestra el link para pasarlo a mano.
+    if (o.kind === "ok" && !o.data.emailSent) setLinkResult(o.data);
   };
 
   const revoke = async () => {
@@ -544,13 +551,10 @@ export function InvitationItem({
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await runPlatform(() => platformRevokeInvitation(ref));
-      if (!r.ok) {
-        toast.error("No se pudo anular", { description: r.error });
-        return;
-      }
-      toast.success("Invitación anulada.");
+    await save.run(() => platformRevokeInvitation(ref), {
+      key: "revoke",
+      errorTitle: "No se pudo anular",
+      success: "Invitación anulada.",
     });
   };
 
@@ -578,11 +582,17 @@ export function InvitationItem({
         </div>
       </div>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "flex-end", flex: "0 0 auto" }}>
-        <button type="button" onClick={resend} disabled={busy} style={LINK_BTN}>
-          Reenviar
+        <button type="button" onClick={() => void resend()} disabled={busy} aria-busy={save.isBusy("resend") || undefined} style={LINK_BTN}>
+          {save.isBusy("resend") ? "Reenviando…" : "Reenviar"}
         </button>
-        <button type="button" onClick={revoke} disabled={busy} style={{ ...LINK_BTN, color: "var(--danger-fg)" }}>
-          Anular
+        <button
+          type="button"
+          onClick={() => void revoke()}
+          disabled={busy}
+          aria-busy={save.isBusy("revoke") || undefined}
+          style={{ ...LINK_BTN, color: "var(--danger-fg)" }}
+        >
+          {save.isBusy("revoke") ? "Anulando…" : "Anular"}
         </button>
       </div>
       {linkResult && (

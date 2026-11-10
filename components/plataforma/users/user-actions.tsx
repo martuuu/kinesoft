@@ -278,7 +278,7 @@ function DisableAction({ user, isSelf }: { user: PlatformUserDetail; isSelf: boo
             <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={busy}>
               Cancelar
             </Button>
-            <Button type="submit" variant="primary" disabled={busy}>
+            <Button type="submit" variant="primary" disabled={busy} busy={busy}>
               {busy ? "Deshabilitando…" : "Deshabilitar"}
             </Button>
           </div>
@@ -336,7 +336,7 @@ export function SuperadminForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={!ready || busy} data-testid="superadmin-confirm">
+        <Button type="submit" variant="primary" disabled={!ready || busy} busy={busy} data-testid="superadmin-confirm">
           {busy ? "Guardando…" : copy.confirmLabel}
         </Button>
       </div>

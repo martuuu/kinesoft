@@ -114,7 +114,7 @@ describe("[ZF3] «Transferencia» solo si hay datos para transferir", () => {
   it("[ZF3] FAQ con `mp` y sin datos de transferencia no promete la transferencia", () => {
     const pay = (hasTransfer: boolean) =>
       faqItems({ trialDays: 14, billingMode: "mp", hasTransfer }).find((i) => i.q === "¿Cómo pago?")!.a;
-    expect(pay(false)).toBe("Desde Configuración → Facturación elegís cómo pagás: débito automático o Mercado Pago cada mes.");
+    expect(pay(false)).toBe("Desde la pestaña Facturación de la Configuración elegís cómo pagás: débito automático o Mercado Pago cada mes.");
     expect(pay(true)).toContain("o transferencia informando el comprobante.");
   });
 });

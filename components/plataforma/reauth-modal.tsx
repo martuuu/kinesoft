@@ -216,7 +216,7 @@ function PlatformReauthLayer({ verifyAction, children }: { verifyAction: VerifyR
             <Button type="button" variant="ghost" onClick={() => settle(false)} disabled={pending}>
               Cancelar
             </Button>
-            <Button type="submit" variant="primary" disabled={pending}>
+            <Button type="submit" variant="primary" disabled={pending} busy={pending}>
               {pending ? "Verificando…" : "Confirmar"}
             </Button>
           </div>

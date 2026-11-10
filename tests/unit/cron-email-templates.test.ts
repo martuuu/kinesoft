@@ -14,7 +14,7 @@ describe("[BO5-A] trialReminderEmail", () => {
     const m = trialReminderEmail({ tenantName: "Kine Centro", daysLeft: 7, expired: false, url: URL });
     expect(m.subject).toBe(`Tu prueba de ${BRAND_NAME} vence en 7 días`);
     expect(m.text).toContain(`La prueba de Kine Centro en ${BRAND_NAME} vence en 7 días.`);
-    expect(m.text).toContain("Para seguir, elegí tu plan en Configuración → Plan y uso. Tus datos no se pierden.");
+    expect(m.text).toContain("Para seguir, elegí tu plan en Plan y uso, en Configuración. Tus datos no se pierden.");
     expect(m.text).not.toContain("Escribinos");
     expect(m.text).toContain(URL);
     expect(m.html).toContain("Ver plan y uso");

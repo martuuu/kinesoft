@@ -24,7 +24,8 @@
 import { useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { runPlanWrite } from "@/components/planes/plan-save";
 import { PackageChoice, PlanDialogShell } from "@/components/planes/plan-dialog-shell";
 import { archivePlanSessions, restoreSession } from "@/lib/plans-edit";
 import type {
@@ -109,47 +110,45 @@ export function archiveSessionCopy(session: SessionLike): { title: string; messa
   return { title, message };
 }
 
+/** Toast de archivar una sesión (el server cancela su turno impago, si tenía). */
+export function archiveSessionDoneMessage(cancelledBookings: number): string {
+  return cancelledBookings > 0 ? "Sesión archivada · turno cancelado" : "Sesión archivada";
+}
+
 // ─── Componentes ─────────────────────────────────────────────────────────────
 
 const row: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" };
 const small: CSSProperties = { padding: "5px 10px", fontSize: 12 };
 
 export function PlanSessionActions({ plan, session, permissions, onOpenEditor, onChanged, onStale }: PlanSessionActionsProps): JSX.Element | null {
-  const toast = useToast();
   const confirm = useConfirm();
-  const [busy, setBusy] = useState(false);
+  // CF5-L: archivar/restaurar por `useSaveAction`. Rechazo → toast del hook (default); `stale` además recarga la card.
+  // Éxito → toast (UX §1d: archivar es «borrar/archivar», con toast) y `onChanged` (el shell recarga planes y saldos).
+  const save = useSaveAction();
+  const busy = save.busy;
   const [askPackage, setAskPackage] = useState(false);
   const [choice, setChoice] = useState<PackageCountPricing>("keep-total");
   const kinds = planSessionActionKinds(plan, session, permissions);
   if (kinds.length === 0) return null;
 
-  const fail = (r: { error: string; kind?: string }) => {
-    toast.error(r.error);
-    if (r.kind === "stale") onStale?.();
-  };
-
   const doArchive = async (packagePricing?: PackageCountPricing) => {
-    setBusy(true);
-    try {
-      const r = await archivePlanSessions({
-        programId: plan.programId,
-        expectedUpdatedAt: plan.updatedAt,
-        sessionIds: [session.id],
-        ...(packagePricing ? { packagePricing } : {}),
-      });
-      if (r.ok) {
-        const c = r.data.cancelledBookings;
-        toast.success(c > 0 ? "Sesión archivada · turno cancelado" : "Sesión archivada");
-        setAskPackage(false);
-        onChanged({ notice: r.notice });
-        return;
-      }
-      fail(r);
-    } catch {
-      toast.error("No pudimos archivar la sesión. Probá de nuevo.");
-    } finally {
-      setBusy(false);
+    const out = await runPlanWrite(
+      save.run,
+      () =>
+        archivePlanSessions({
+          programId: plan.programId,
+          expectedUpdatedAt: plan.updatedAt,
+          sessionIds: [session.id],
+          ...(packagePricing ? { packagePricing } : {}),
+        }),
+      { key: "archive", success: (r) => archiveSessionDoneMessage(r.data.cancelledBookings), errorTitle: "No se archivó la sesión" }
+    );
+    if (out.kind === "ok") {
+      setAskPackage(false);
+      onChanged({ notice: out.result.notice });
+      return;
     }
+    if (out.kind === "failed" && out.fail === "stale") onStale?.();
   };
 
   const archive = async () => {
@@ -160,20 +159,13 @@ export function PlanSessionActions({ plan, session, permissions, onOpenEditor, o
   };
 
   const restore = async () => {
-    setBusy(true);
-    try {
-      const r = await restoreSession({ programId: plan.programId, sessionId: session.id, expectedUpdatedAt: plan.updatedAt });
-      if (r.ok) {
-        toast.success("Sesión restaurada");
-        onChanged({ notice: r.notice });
-        return;
-      }
-      fail(r);
-    } catch {
-      toast.error("No pudimos restaurar la sesión. Probá de nuevo.");
-    } finally {
-      setBusy(false);
-    }
+    const out = await runPlanWrite(
+      save.run,
+      () => restoreSession({ programId: plan.programId, sessionId: session.id, expectedUpdatedAt: plan.updatedAt }),
+      { key: "restore", success: "Sesión restaurada", errorTitle: "No se restauró la sesión" }
+    );
+    if (out.kind === "ok") return onChanged({ notice: out.result.notice });
+    if (out.kind === "failed" && out.fail === "stale") onStale?.();
   };
 
   const run = (k: PlanSessionActionKind) => {
@@ -187,7 +179,17 @@ export function PlanSessionActions({ plan, session, permissions, onOpenEditor, o
   return (
     <div style={row} role="group" aria-label={session.ordinal != null ? `Acciones de la sesión ${session.ordinal}` : "Acciones de la sesión"}>
       {kinds.map((k) => (
-        <Button key={k} type="button" variant="ghost" style={small} onClick={() => run(k)} disabled={busy} data-action={k}>
+        <Button
+          key={k}
+          type="button"
+          variant="ghost"
+          style={small}
+          onClick={() => run(k)}
+          disabled={busy}
+          busy={(k === "archive" && !askPackage && save.isBusy("archive")) || (k === "restore" && save.isBusy("restore"))}
+          busyText={k === "restore" ? "Restaurando…" : "Archivando…"}
+          data-action={k}
+        >
           {planSessionActionLabel(k, session.ordinal)}
         </Button>
       ))}
@@ -199,8 +201,8 @@ export function PlanSessionActions({ plan, session, permissions, onOpenEditor, o
               <Button type="button" variant="ghost" onClick={() => setAskPackage(false)} disabled={busy}>
                 Cancelar
               </Button>
-              <Button type="button" variant="primary" onClick={() => void doArchive(choice)} disabled={busy}>
-                {busy ? "Archivando…" : "Archivar"}
+              <Button type="button" variant="primary" onClick={() => void doArchive(choice)} disabled={busy} busy={save.isBusy("archive")} busyText="Archivando…">
+                Archivar
               </Button>
             </footer>
           </div>

@@ -139,7 +139,7 @@ export function TenantModulesForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={!dirty || pending || violations.length > 0}>
+        <Button type="submit" variant="primary" disabled={!dirty || pending || violations.length > 0} busy={pending}>
           {pending ? "Guardando…" : "Guardar cambios"}
         </Button>
       </div>

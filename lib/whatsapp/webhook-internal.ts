@@ -10,6 +10,7 @@ import { applyStatus, cancelQueuedInTx, drainAccount, type WaStatusInput } from 
 import { handleInboundMessage, type WaInboundMessage, type WaInboundOutcome, type WaRoutedAccount } from "@/lib/whatsapp/reply-internal";
 import { prepareWhatsAppDocument } from "@/lib/whatsapp/document-internal";
 import type { WaTemplateStatus } from "@/lib/whatsapp/types";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 import { readCappedBody as readCappedBodyHttp } from "@/lib/http/capped-body";
 
 /**
@@ -284,7 +285,7 @@ async function qualityChange(acc: WaRoutedAccount, value: Obj): Promise<void> {
 
 const PARTNER_REMOVED_COPY = {
   title: "WhatsApp se desconectó desde Meta",
-  body: "Se quitó el acceso de la plataforma a la cuenta de WhatsApp Business del consultorio desde Meta. Los avisos por WhatsApp quedan apagados hasta que el titular lo vuelva a conectar desde Configuración → WhatsApp.",
+  body: `Se quitó el acceso de la plataforma a la cuenta de WhatsApp Business del consultorio desde Meta. Los avisos por WhatsApp quedan apagados hasta que el titular lo vuelva a conectar desde ${pathHintText(PATH_HINTS.whatsapp)}.`,
 } as const;
 
 /** Eventos de Meta que son un problema de la cuenta (no la desconectan, pero el titular tiene que mirarlo). */

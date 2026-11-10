@@ -78,7 +78,7 @@ describe("[PL-2f] Configuración › salas según el plan", () => {
   it("Consultorio: la sección de salas es solo el aviso (sin lista ni «Nueva sala»)", () => {
     const html = render("CONSULTORIO", <RoomsSection locationId="L1" locationName="Centro" rooms={ROOM_ROWS} />);
     expect(text(html)).toContain(ROOMS_COPY.upsell);
-    expect(ROOMS_COPY.upsell).toBe("Las salas vienen con los planes Clínica y Libre. El plan se cambia en Configuración → Plan y uso.");
+    expect(ROOMS_COPY.upsell).toBe("Las salas vienen con los planes Clínica y Libre. El plan se cambia desde Plan y uso, en Configuración.");
     expect(text(html)).not.toContain(ROOMS_COPY.add);
     expect(text(html)).not.toContain("Consultorio 1");
   });

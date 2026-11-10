@@ -150,7 +150,7 @@ function sections(entity: EntityData): LegalSection[] {
           <Link href={CONTACT_HREF} prefetch={false}>
             el formulario de contacto
           </Link>{" "}
-          o desde Configuración → Soporte.
+          o desde la pestaña Soporte de la Configuración.
         </p>
       ),
     },

@@ -159,7 +159,7 @@ export function PendingReviewsList({
   return (
     <Section
       title={pending.length === 1 ? "1 comprobante a revisar" : `${pending.length} comprobantes a revisar`}
-      description="Los mandó el consultorio desde Configuración → Facturación. Aprobalo para imputarlo o rechazalo con el motivo."
+      description="Los mandó el consultorio desde «Facturación», en su Configuración. Aprobalo para imputarlo o rechazalo con el motivo."
     >
       <ul aria-label="Comprobantes a revisar" style={{ listStyle: "none", margin: 0, padding: 0 }}>
         {pending.map((p) => (
@@ -447,7 +447,7 @@ export function CustomPriceForm({
             />
           </div>
         )}
-        <Button type="submit" variant="primary" disabled={!dirty || pending}>
+        <Button type="submit" variant="primary" disabled={!dirty || pending} busy={pending}>
           {pending ? "Guardando…" : "Guardar precio"}
         </Button>
         {value != null && (

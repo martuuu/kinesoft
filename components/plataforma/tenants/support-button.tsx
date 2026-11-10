@@ -65,7 +65,7 @@ export function SupportForm({
         value={reason}
         onChange={onChange}
         placeholder={`Ej.: el titular de ${tenantName} pidió ayuda con la configuración de turnos online`}
-        hint={`Lo ve el titular en Configuración → Accesos de soporte (el mail no lo incluye). Sin datos de pacientes. ${n}/${SUPPORT_REASON_MAX}${
+        hint={`Lo ve el titular en «Accesos de soporte», en su Configuración (el mail no lo incluye). Sin datos de pacientes. ${n}/${SUPPORT_REASON_MAX}${
           n < SUPPORT_REASON_MIN ? ` (mínimo ${SUPPORT_REASON_MIN})` : ""
         }`}
         disabled={pending}
@@ -76,7 +76,7 @@ export function SupportForm({
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
           Cancelar
         </Button>
-        <Button type="submit" variant="primary" disabled={pending || !isSupportReasonValid(reason)}>
+        <Button type="submit" variant="primary" disabled={pending || !isSupportReasonValid(reason)} busy={pending}>
           {pending ? "Entrando…" : "Entrar como soporte"}
         </Button>
       </div>

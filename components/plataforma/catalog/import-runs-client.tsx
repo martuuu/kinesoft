@@ -9,10 +9,10 @@
  * cache de los consultorios (`tags.catalog()`); sin el botón, lo importado
  * aparece en los pickers recién cuando vence el ttl (1 h).
  */
-import { useTransition, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/toast";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import { refreshCatalogCache } from "@/lib/catalog-admin";
 import type { CatalogImportRunRow } from "@/lib/catalog-admin-types";
 import { formatARDateTime } from "@/components/plataforma/catalog/catalog-copy";
@@ -33,18 +33,13 @@ export function ImportRunsClient({ runs }: { runs: CatalogImportRunRow[] }) {
 }
 
 function RefreshCatalogBar() {
-  const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-Y: por el hook (un throw adentro de la transition async tiraba la pantalla al error boundary). Sin re-render
+  // propio: refresca la caché que leen los consultorios, no esta tabla.
+  const save = usePlatformSave();
   const refresh = () =>
-    start(async () => {
-      const r = await refreshCatalogCache();
-      if (!r.ok) {
-        toast.error("No se pudo refrescar el catálogo", { description: r.error });
-        return;
-      }
-      toast.success("Catálogo refrescado", {
-        description: "Los consultorios ya ven lo último que se importó.",
-      });
+    void save.run(() => refreshCatalogCache(), {
+      errorTitle: "No se pudo refrescar el catálogo",
+      success: { title: "Catálogo refrescado", description: "Los consultorios ya ven lo último que se importó." },
     });
   return (
     <Card className={table.tapScope} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
@@ -52,8 +47,8 @@ function RefreshCatalogBar() {
         Después de correr el import con <span className="k-mono">--apply</span>, refrescá el catálogo para que los
         consultorios vean los cambios ya (si no, tardan hasta una hora).
       </div>
-      <Button type="button" variant="ghost" onClick={refresh} disabled={pending}>
-        {pending ? "Refrescando…" : "Refrescar catálogo"}
+      <Button type="button" variant="ghost" onClick={refresh} busy={save.isBusy()} busyText="Refrescando…">
+        Refrescar catálogo
       </Button>
     </Card>
   );

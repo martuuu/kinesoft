@@ -35,6 +35,7 @@ import { FormField } from "@/components/ui/form-field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Tag } from "@/components/ui/tag";
 import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { ExerciseSearchPicker } from "@/components/ui/exercise-search-picker";
 import { ScheduleSlotsEditor } from "@/components/planes/schedule-slots-editor";
 import { listServices } from "@/lib/bookings";
@@ -531,7 +532,10 @@ function TemplateDrawerInstance({ open, templateId, discipline, onClose, onSaved
   const [draft, setDraft] = useState<TemplateDraft>(() => emptyTemplateDraft(discipline ?? null));
   const [errors, setErrors] = useState<TemplateDraftErrors>({});
   const [priceInvalid, setPriceInvalid] = useState(false);
-  const [saving, setSaving] = useState(false);
+  // CF5-L: crear/guardar por `useSaveAction` (el botón dice «Guardando…» en el mismo clic; un throw ya no queda en un
+  // toast genérico sin clasificar). Drawer que cierra → toast; el rechazo, toast del hook + errores por campo.
+  const saveAction = useSaveAction();
+  const saving = saveAction.busy;
   const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(() => {
@@ -564,44 +568,39 @@ function TemplateDrawerInstance({ open, templateId, discipline, onClose, onSaved
   const title = isNew ? TEMPLATE_COPY.titleCreate : readOnly ? TEMPLATE_COPY.titleView : TEMPLATE_COPY.titleEdit;
 
   const save = async () => {
+    if (saveAction.busy) return;
     const local = validateTemplateDraft(draft, { priceInvalid });
     setErrors(local);
     if (hasTemplateErrors(local)) return;
-    setSaving(true);
-    try {
-      if (isNew) {
-        const r = await createPlanTemplate(templateDraftToCreate(draft));
-        if (!r.ok) {
-          setErrors(templateServerErrors(r.fieldErrors));
-          toast.error(r.error);
-          return;
-        }
-        toast.success(TEMPLATE_COPY.created);
-        onSaved(r.data.id);
-        onClose();
-        return;
-      }
-      if (!detail || !baseline) return;
-      const patch = templateUpdatePatch(baseline, draft, { id: detail.id, updatedAt: detail.updatedAt });
-      if (!patch) {
-        toast.info(TEMPLATE_COPY.noChanges);
-        onClose();
-        return;
-      }
-      const r = await updatePlanTemplate(patch);
-      if (!r.ok) {
-        setErrors(templateServerErrors(r.fieldErrors));
-        toast.error(r.error);
-        return;
-      }
-      toast.success(TEMPLATE_COPY.saved);
-      onSaved(r.data.id);
+    if (isNew) {
+      const out = await saveAction.run(() => createPlanTemplate(templateDraftToCreate(draft)), {
+        key: "template",
+        success: TEMPLATE_COPY.created,
+        errorTitle: "No se guardó la plantilla",
+      });
+      if (out.kind === "rejected") setErrors(templateServerErrors(out.fieldErrors));
+      if (out.kind !== "ok") return;
+      // La lista se relee (`onSaved` → `reload`): la plantilla nueva aparece sin recargar la página.
+      onSaved(out.data.id);
       onClose();
-    } catch {
-      toast.error("No pudimos guardar la plantilla. Probá de nuevo.");
-    } finally {
-      setSaving(false);
+      return;
     }
+    if (!detail || !baseline) return;
+    const patch = templateUpdatePatch(baseline, draft, { id: detail.id, updatedAt: detail.updatedAt });
+    if (!patch) {
+      toast.info(TEMPLATE_COPY.noChanges);
+      onClose();
+      return;
+    }
+    const out = await saveAction.run(() => updatePlanTemplate(patch), {
+      key: "template",
+      success: TEMPLATE_COPY.saved,
+      errorTitle: "No se guardó la plantilla",
+    });
+    if (out.kind === "rejected") setErrors(templateServerErrors(out.fieldErrors));
+    if (out.kind !== "ok") return;
+    onSaved(out.data.id);
+    onClose();
   };
 
   return (
@@ -632,8 +631,8 @@ function TemplateDrawerInstance({ open, templateId, discipline, onClose, onSaved
               {readOnly ? "Cerrar" : "Cancelar"}
             </Button>
             {!readOnly && (
-              <Button type="button" onClick={() => void save()} disabled={saving} aria-busy={saving || undefined}>
-                {saving ? "Guardando…" : isNew ? "Crear plantilla" : "Guardar"}
+              <Button type="button" onClick={() => void save()} disabled={saving} busy={saveAction.isBusy("template")} busyText="Guardando…">
+                {isNew ? "Crear plantilla" : "Guardar"}
               </Button>
             )}
           </div>

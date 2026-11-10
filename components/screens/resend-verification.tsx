@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { resendVerification } from "@/lib/auth";
 import type { ActionResult } from "@/lib/validation";
+import { lightThrownMessage } from "./light-save";
 import {
   RESEND_COOLDOWN_S,
   RESEND_VERIFICATION_SENT,
@@ -59,23 +60,32 @@ export function ResendButton({
   const left = cooldownSecondsLeft(until, now);
 
   const onClick = () => {
+    if (pending) return;
     setFeedback(null);
+    // CF5-F: try/catch explícito (pantallas de login/alta: superficie pública, sin `useSaveAction`). Antes, sin red, el
+    // throw llegaba al error boundary de la pantalla de acceso.
     start(async () => {
-      const r = await onSend(ref.current);
-      if (!r.ok) {
-        setFeedback({ tone: "error", text: r.error });
-        return;
+      try {
+        const r = await onSend(ref.current);
+        if (!r.ok) {
+          setFeedback({ tone: "error", text: r.error });
+          return;
+        }
+        const n = Date.now();
+        setNow(n);
+        setUntil(n + RESEND_COOLDOWN_S * 1000);
+        setFeedback({ tone: "ok", text: sentCopy });
+      } catch (err) {
+        const msg = lightThrownMessage(err);
+        if (msg === null) throw err;
+        setFeedback({ tone: "error", text: msg });
       }
-      const n = Date.now();
-      setNow(n);
-      setUntil(n + RESEND_COOLDOWN_S * 1000);
-      setFeedback({ tone: "ok", text: sentCopy });
     });
   };
 
   return (
     <div ref={ref} style={{ display: "grid", gap: 8 }}>
-      <Button type="button" variant={variant} size="md" block disabled={pending || left > 0} onClick={onClick}>
+      <Button type="button" variant={variant} size="md" block busy={pending} disabled={left > 0} onClick={onClick}>
         {resendButtonLabel(label, left, pending)}
       </Button>
       {feedback && (

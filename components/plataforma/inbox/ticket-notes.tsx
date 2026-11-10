@@ -105,7 +105,7 @@ export function TicketNotes({ threadId, notes }: { threadId: string; notes: Tick
           <span className="k-sr-only" aria-live="polite">
             {body.length >= TICKET_NOTE_MAX ? `Llegaste al máximo de ${TICKET_NOTE_MAX} caracteres.` : ""}
           </span>
-          <Button type="submit" variant="ghost" disabled={pending || body.trim() === ""}>
+          <Button type="submit" variant="ghost" disabled={pending || body.trim() === ""} busy={pending}>
             {pending ? "Guardando…" : "Agregar nota"}
           </Button>
         </div>

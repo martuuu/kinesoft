@@ -310,8 +310,8 @@ function TotpSetup({ onEnabled }: { onEnabled: (codes: string[] | null) => void 
     return (
       <div style={{ display: "grid", gap: 8 }}>
         {error && <ErrorText>{error}</ErrorText>}
-        <Button variant="primary" onClick={start} disabled={pending}>
-          {pending ? "Generando…" : "Activar con una app"}
+        <Button variant="primary" onClick={start} busy={pending} busyText="Generando…">
+          Activar con una app
         </Button>
       </div>
     );
@@ -361,8 +361,8 @@ function TotpSetup({ onEnabled }: { onEnabled: (codes: string[] | null) => void 
       )}
       <TotpCodeInput value={code} onChange={setCode} disabled={pending} error={error} autoFocus />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <Button type="submit" variant="primary" disabled={pending}>
-          {pending ? "Verificando…" : "Activar"}
+        <Button type="submit" variant="primary" busy={pending} busyText="Verificando…">
+          Activar
         </Button>
         <Button type="button" variant="ghost" onClick={() => setEnrollment(null)} disabled={pending}>
           Cancelar
@@ -416,8 +416,8 @@ function EmailSetup({ onEnabled }: { onEnabled: (codes: string[] | null) => void
     return (
       <div style={{ display: "grid", gap: 8 }}>
         {error && <ErrorText>{error}</ErrorText>}
-        <Button variant="primary" onClick={send} disabled={pending}>
-          {pending ? "Mandando…" : "Activar por email"}
+        <Button variant="primary" onClick={send} busy={pending} busyText="Mandando…">
+          Activar por email
         </Button>
       </div>
     );
@@ -429,8 +429,8 @@ function EmailSetup({ onEnabled }: { onEnabled: (codes: string[] | null) => void
       </p>
       <TotpCodeInput value={code} onChange={setCode} disabled={pending} error={error} autoFocus label="Código del email" />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <Button type="submit" variant="primary" disabled={pending}>
-          {pending ? "Verificando…" : "Activar"}
+        <Button type="submit" variant="primary" busy={pending} busyText="Verificando…">
+          Activar
         </Button>
         <Button type="button" variant="ghost" onClick={send} disabled={pending}>
           Mandame otro código

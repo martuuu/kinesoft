@@ -429,7 +429,8 @@ async function notifyOwners(p: {
       superadminEmail: p.superadminEmail,
       startedAt: p.startedAt,
       // BO3-F: directo a la pestaña «Accesos de soporte» (components/configuracion/controls.tsx lee `?tab=`).
-      url: `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/configuracion?tab=soporte`,
+      // CF5 (H-X-1): baja directo a «Accesos de soporte» (ancla `#accesos`, CF5-V).
+      url: `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/configuracion?tab=soporte#accesos`,
     });
     for (const o of owners) {
       await sendEmail({

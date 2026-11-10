@@ -234,7 +234,7 @@ describe("[CF3-ZF4b] copy del upsell según quién lo lee", () => {
       expect(ask, m).toMatch(/vienen? con los planes Clínica y Libre\./);
       expect(moduleDeniedCopy(ENT, m), m).toBe(MODULE_DENIED_COPY[m]);
       expect(moduleDeniedCopy(ENT, m, { seesPlan: true }), m).toBe(MODULE_DENIED_COPY[m]);
-      expect(MODULE_DENIED_COPY[m], m).toContain("Configuración → Plan y uso.");
+      expect(MODULE_DENIED_COPY[m], m).toContain("desde Plan y uso, en Configuración.");
     }
     // Un módulo revocado por Plataforma sigue diciendo «escribinos desde Soporte», lo vea quien lo vea.
     const revoked = { ...ENT, plan: "CLINICA" as const, moduleRevokes: ["salas" as const] };

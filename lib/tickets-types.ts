@@ -6,6 +6,7 @@
  */
 import type { ActionResult } from "@/lib/validation";
 import type { SupportTicketSourceValue } from "@/lib/support-ticket-sources";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 
 /** Estado de `useFormState` del form de sesión (`SessionTicketForm`). `email` = a dónde le respondemos (el de la sesión). */
 export type SessionTicketState = ActionResult<{ received: true; email: string }> | null;
@@ -81,8 +82,8 @@ export const TICKET_ERROR_COPY = {
   /** Miembro sin rol de Titular/Administrador/a de un consultorio suspendido (`[TK-7]`). */
   notAdmin:
     "Avisale al titular del consultorio: el Titular o un Administrador/a son quienes nos escriben por el consultorio.",
-  /** Con un consultorio que se puede usar, el canal es Configuración → Soporte (`[TK-10]`). */
-  usableTenant: "Escribinos desde Configuración → Soporte.",
+  /** Con un consultorio que se puede usar, el canal es Soporte, en Configuración (`[TK-10]`). Texto plano (CF5-X). */
+  usableTenant: `Escribinos desde ${pathHintText(PATH_HINTS.soporte)}.`,
   /** `SESSION_TICKET_LIMIT` o el rate limit por hora (`[TK-11]`). */
   dailyCap: "Ya recibimos tus mensajes de hoy. Te respondemos por mail; si es otra cosa, escribinos mañana.",
   /** La sesión venció entre que se cargó la página y se mandó (`[TK-9]`). */

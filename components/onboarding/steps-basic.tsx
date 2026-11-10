@@ -5,7 +5,7 @@
  * Sede y Tu horario al resumen). Cada paso es idempotente del lado del
  * server: re-entrar edita, no duplica. Los números salen de `STEP`.
  */
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormField } from "@/components/ui/form-field";
@@ -22,6 +22,9 @@ import { formatHHMM, summarizeWeek } from "@/lib/schedule-validate";
 import type { OnboardingLocation, OnboardingSchedule, OnboardingTenant } from "@/lib/onboarding-internal";
 import type { OnboardingClinicInputType } from "@/lib/validation";
 import { StepHeader } from "./onboarding-shell";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS, pathHintFor } from "@/lib/path-hints";
+import { useLightSave } from "@/components/screens/light-save";
 import { InlineError, StepFooter, useOnboardingFlow, useStepNav } from "./step-nav";
 import css from "./onboarding.module.css";
 
@@ -100,22 +103,28 @@ export function StepClinic({
 }) {
   const { go, refresh, label } = useStepNav();
   const flow = useOnboardingFlow();
-  const [pending, start] = useTransition();
+  // CF5-F: `useLightSave` (try/catch + busy, sin el step-up ni la red de `useSaveAction`: onboarding tiene presupuesto
+  // propio de 160 kB). Antes una transition async sin try: sin red, «Algo salió mal» y se perdía lo cargado.
+  const save = useLightSave();
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
   const [vertical, setVertical] = useState<OnboardingVertical>(tenant?.vertical ?? "KINESIOLOGY");
   const [ownerClinical, setOwnerClinical] = useState(true);
 
   const onSubmit = (fd: FormData) => {
+    // Enter envía aunque el botón esté ocupado: la compuerta del hook ignora el segundo envío, y acá no se borra el
+    // error de un envío que sigue en vuelo.
+    if (save.busy) return;
     setError(null);
     setFieldErrors({});
-    start(async () => {
+    save.run("clinic", async () => {
       const r = await saveOnboardingClinic(clinicInputFrom(fd, { vertical, ownerClinical, creating: !tenant }));
       if (!r.ok) {
         setError(r.error);
         setFieldErrors(r.fieldErrors ?? {});
         return;
       }
+      // Re-render (a): el paso siguiente lee de la DB (`refresh`), sin copia local.
       go(STEP.location);
       refresh();
     });
@@ -240,7 +249,12 @@ export function StepClinic({
             // EV-D2: los turnos online nacen apagados; mostrar la URL como si ya
             // funcionara llevaba a compartir un link que no acepta reservas.
             <p style={{ fontSize: 12, color: "var(--navy-500)", margin: 0 }}>
-              Los turnos online arrancan apagados. Activalos en <strong>Configuración → General</strong>.
+              {/* CF5-F (UX §4): sin separador. Sin link: hasta terminar el alta, Configuración devuelve al onboarding. */}
+              Los turnos online arrancan apagados. Activalos en{" "}
+              <strong>
+                <PathHintLink hint={pathHintFor(PATH_HINTS.general, false)} />
+              </strong>{" "}
+              cuando termines el alta.
             </p>
           )}
           {(!legalAccepted || fieldErrors.acceptLegal) && (
@@ -251,7 +265,8 @@ export function StepClinic({
             <LegalAcceptCheckbox id="onb-legal" error={fieldErrors.acceptLegal?.[0]} />
           )}
           {error && error !== fieldErrors.acceptLegal?.[0] && <InlineError>{error}</InlineError>}
-          <StepFooter primaryType="submit" primaryLabel={tenant ? "Guardar y seguir" : "Crear consultorio"} pending={pending} />
+          {save.thrown && <InlineError>{save.thrown}</InlineError>}
+          <StepFooter primaryType="submit" primaryLabel={tenant ? "Guardar y seguir" : "Crear consultorio"} pending={save.busy} />
         </form>
       )}
     </>
@@ -268,13 +283,15 @@ export function StepHours({ tenant }: { tenant: OnboardingTenant }) {
   const confirm = useConfirm();
   const formRef = useRef<HTMLFormElement>(null);
   const { dirty, onFormInput } = useFormDirty(formRef);
-  const [pending, start] = useTransition();
+  // CF5-F: try/catch + busy (`useLightSave`, ver StepClinic).
+  const save = useLightSave();
   const [error, setError] = useState<string | null>(null);
 
   const starts = Array.from({ length: BUSINESS_HOUR_MAX - BUSINESS_HOUR_MIN }, (_, i) => BUSINESS_HOUR_MIN + i);
   const ends = Array.from({ length: BUSINESS_HOUR_MAX - BUSINESS_HOUR_MIN }, (_, i) => BUSINESS_HOUR_MIN + 1 + i);
 
   const onSubmit = (fd: FormData) => {
+    if (save.busy) return;
     setError(null);
     const s = Number(fd.get("start"));
     const e = Number(fd.get("end"));
@@ -282,7 +299,7 @@ export function StepHours({ tenant }: { tenant: OnboardingTenant }) {
       setError("El cierre tiene que ser después de la apertura.");
       return;
     }
-    start(async () => {
+    save.run("hours", async () => {
       const r = await setBusinessHours({ start: s, end: e, slotMinutes: Number(fd.get("slot")) });
       if (!r.ok) {
         setError(r.error);
@@ -349,7 +366,8 @@ export function StepHours({ tenant }: { tenant: OnboardingTenant }) {
           </div>
         </fieldset>
         {error && <InlineError>{error}</InlineError>}
-        <StepFooter primaryType="submit" primaryLabel="Guardar y seguir" pending={pending} onBack={onBack} />
+        {save.thrown && <InlineError>{save.thrown}</InlineError>}
+        <StepFooter primaryType="submit" primaryLabel="Guardar y seguir" pending={save.busy} onBack={onBack} />
       </form>
     </>
   );
@@ -375,14 +393,15 @@ export function StepDone({
   const router = useRouter();
   const { label } = useStepNav();
   const { ownerClinical } = useOnboardingFlow();
-  const [pending, start] = useTransition();
+  // CF5-F: try/catch + busy (`useLightSave`, ver StepClinic).
+  const save = useLightSave();
   const [error, setError] = useState<string | null>(null);
   const particular = insurers.find((i) => i.isParticular);
   const others = insurers.filter((i) => !i.isParticular);
 
   const finish = () => {
     setError(null);
-    start(async () => {
+    save.run("finish", async () => {
       const r = await completeOnboarding();
       if (!r.ok) {
         setError(r.error);
@@ -488,11 +507,12 @@ export function StepDone({
         ))}
       </div>
       {error && <InlineError>{error}</InlineError>}
+      {save.thrown && <InlineError>{save.thrown}</InlineError>}
       <StepFooter
         back={STEP.team}
         primaryLabel={ownerClinical ? "Ir a mi agenda" : "Ir al panel"}
         onPrimary={finish}
-        pending={pending}
+        pending={save.busy}
       />
     </>
   );

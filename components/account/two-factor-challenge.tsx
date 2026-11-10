@@ -212,14 +212,21 @@ export function TwoFactorChallenge({
             type="button"
             variant="primary"
             onClick={sendEmail}
-            disabled={pending}
+            busy={pending}
+            busyText="Mandando…"
             style={{ width: "100%", justifyContent: "center", padding: "12px 18px" }}
           >
-            {pending ? "Mandando…" : "Mandame el código"}
+            Mandame el código
           </Button>
         ) : (
-          <Button type="submit" variant="primary" disabled={pending} style={{ width: "100%", justifyContent: "center", padding: "12px 18px" }}>
-            {pending ? "Verificando…" : submitLabel}
+          <Button
+            type="submit"
+            variant="primary"
+            busy={pending}
+            busyText="Verificando…"
+            style={{ width: "100%", justifyContent: "center", padding: "12px 18px" }}
+          >
+            {submitLabel}
           </Button>
         )}
         {mode === "email" && sentTo && (

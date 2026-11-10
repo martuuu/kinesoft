@@ -41,6 +41,9 @@ export function paletteSearchPlaceholder(
   return `Buscar ${parts.join(", ")}…`;
 }
 
+/** CF5-F: lo que dice el panel si la búsqueda tiró (sin red). Exportado para el test. */
+export const PALETTE_SEARCH_FAILED = "No pudimos buscar. Revisá la conexión y probá de nuevo.";
+
 /**
  * ⌘K / Ctrl+K command palette.
  *
@@ -56,6 +59,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [active, setActive] = useState(0);
   const [pending, start] = useTransition();
+  // CF5-F: la búsqueda es una LECTURA (sin toast, §6), pero corre en una transition async: en el React canary de Next un
+  // throw ahí (sin red, deploy nuevo) llegaba al error boundary del shell y tapaba la pantalla de atrás con «Algo salió
+  // mal». Ahora se atrapa y el panel dice que no pudo buscar.
+  const [failed, setFailed] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -78,8 +85,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   // ── Al abrir: atajos de entrada (el panel nunca se ve vacío) y foco en el input ──
   useEffect(() => {
     start(async () => {
-      const r = await globalSearch("");
-      setHits(r);
+      try {
+        const r = await globalSearch("");
+        setHits(r);
+        setFailed(false);
+      } catch {
+        setFailed(true);
+      }
     });
     const t = setTimeout(() => inputRef.current?.focus(), 10);
     return () => clearTimeout(t);
@@ -94,10 +106,17 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     let cancelled = false;
     debounceRef.current = setTimeout(() => {
       start(async () => {
-        const r = await globalSearch(q);
-        if (cancelled) return;
-        setHits(r);
-        setActive(0);
+        try {
+          const r = await globalSearch(q);
+          if (cancelled) return;
+          setHits(r);
+          setActive(0);
+          setFailed(false);
+        } catch {
+          if (cancelled) return;
+          setHits([]);
+          setFailed(true);
+        }
       });
     }, 200);
     return () => {
@@ -204,6 +223,18 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                 }}
               >
                 Buscando…
+              </div>
+            ) : hits.length === 0 && failed ? (
+              <div
+                role="alert"
+                style={{
+                  padding: 24,
+                  textAlign: "center",
+                  color: "var(--navy-500)",
+                  fontSize: 13,
+                }}
+              >
+                {PALETTE_SEARCH_FAILED}
               </div>
             ) : hits.length === 0 ? (
               <div

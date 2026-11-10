@@ -18,13 +18,15 @@
  * Plataforma el superadmin puede no tener consultorio (o tenerlo en Clínica
  * general, donde /biblioteca redirige), así que solo lo pide Biblioteca.
  */
-import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { FormField } from "@/components/ui/form-field";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS } from "@/lib/path-hints";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import { TagCombobox, type TagOption } from "@/components/ui/tag-combobox";
 import { ensurePlatformTag } from "@/lib/tags-admin";
 import {
@@ -54,11 +56,15 @@ export function ExerciseDrawer({
   /** Muestra «Ver ficha completa → /biblioteca/<slug>». Solo desde Biblioteca (ver cabecera). */
   showFichaLink?: boolean;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-Y: crear, guardar, archivar y borrar por el hook (un throw adentro de la transition async tiraba la pantalla al
+  // error boundary y se perdía el formulario). §1d: crear/archivar/borrar cierran el drawer → toast; guardar en modo
+  // edición deja el drawer abierto → «Guardado ✓» en el botón, sin toast. Re-render: (a) las actions revalidan la
+  // lista de Plataforma/Biblioteca; el formulario abierto ya muestra lo que se escribió.
+  const save = usePlatformSave({ errorTo: "inline" });
+  const pending = save.busy;
+  const error = save.error;
 
   // Full data for edit (media/article/current fields) — loaded lazily.
   const [full, setFull] = useState<FullExercise>(null);
@@ -91,47 +97,45 @@ export function ExerciseDrawer({
   };
 
   const submit = (fd: FormData) => {
-    setError(null);
-    start(async () => {
-      const base = {
-        name: String(fd.get("name") ?? "").trim(),
-        kind,
-        difficulty: String(fd.get("difficulty") ?? "1"),
-        // Send null (not "") for cleared numerics so updateGlobalExercise can
-        // NULL a previously-set value (converting reps↔tiempo).
-        defaultSets: fd.get("defaultSets") ? Number(fd.get("defaultSets")) : null,
-        defaultReps: fd.get("defaultReps") ? Number(fd.get("defaultReps")) : null,
-        durationSeconds: fd.get("durationSeconds") ? Number(fd.get("durationSeconds")) : null,
-        description: String(fd.get("description") ?? ""),
-        instructions: String(fd.get("instructions") ?? ""),
-        cues: String(fd.get("cues") ?? ""),
-        tagSlugs,
-      };
-      const result =
-        mode === "create"
-          ? await createGlobalExercise(base)
-          : await updateGlobalExercise({ ...base, id: exerciseId });
-      if (!result.ok) {
-        setError(result.error);
-        toast.error("No se pudo guardar", { description: result.error });
-        return;
-      }
-      toast.success(mode === "create" ? "Ejercicio creado" : "Ejercicio actualizado");
-      if (mode === "create") onClose();
-    });
+    if (save.busy) return;
+    save.clearError();
+    const base = {
+      name: String(fd.get("name") ?? "").trim(),
+      kind,
+      difficulty: String(fd.get("difficulty") ?? "1"),
+      // Send null (not "") for cleared numerics so updateGlobalExercise can
+      // NULL a previously-set value (converting reps↔tiempo).
+      defaultSets: fd.get("defaultSets") ? Number(fd.get("defaultSets")) : null,
+      defaultReps: fd.get("defaultReps") ? Number(fd.get("defaultReps")) : null,
+      durationSeconds: fd.get("durationSeconds") ? Number(fd.get("durationSeconds")) : null,
+      description: String(fd.get("description") ?? ""),
+      instructions: String(fd.get("instructions") ?? ""),
+      cues: String(fd.get("cues") ?? ""),
+      tagSlugs,
+    };
+    void save
+      .run<unknown>(() => (mode === "create" ? createGlobalExercise(base) : updateGlobalExercise({ ...base, id: exerciseId })), {
+        key: "save",
+        errorTo: "both",
+        errorTitle: "No se pudo guardar",
+        success: mode === "create" ? "Ejercicio creado" : undefined,
+      })
+      .then((o) => {
+        if (o.kind === "ok" && mode === "create") onClose();
+      });
   };
 
   const doArchive = (archived: boolean) => {
     if (!exerciseId) return;
-    start(async () => {
-      const r = archived ? await archiveGlobalExercise(exerciseId) : await restoreGlobalExercise(exerciseId);
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-      toast.success(archived ? "Archivado" : "Restaurado");
-      onClose();
-    });
+    void save
+      .run(() => (archived ? archiveGlobalExercise(exerciseId) : restoreGlobalExercise(exerciseId)), {
+        key: "archive",
+        errorTo: "toast",
+        success: archived ? "Archivado" : "Restaurado",
+      })
+      .then((o) => {
+        if (o.kind === "ok") onClose();
+      });
   };
 
   const doDelete = async () => {
@@ -144,15 +148,12 @@ export function ExerciseDrawer({
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await hardDeleteGlobalExercise(exerciseId);
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-      toast.success("Ejercicio borrado");
-      onClose();
+    const o = await save.run(() => hardDeleteGlobalExercise(exerciseId), {
+      key: "delete",
+      errorTo: "toast",
+      success: "Ejercicio borrado",
     });
+    if (o.kind === "ok") onClose();
   };
 
   const ex = full;
@@ -196,7 +197,7 @@ export function ExerciseDrawer({
               Ver ficha completa →
             </a>
           )}
-          <form action={submit} style={{ display: "grid", gap: 12 }}>
+          <form action={submit} onInput={() => save.markEdited("save")} style={{ display: "grid", gap: 12 }}>
             <FormField label="Nombre" name="name" required defaultValue={ex?.name ?? ""} />
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
@@ -248,7 +249,10 @@ export function ExerciseDrawer({
               <TagCombobox
                 suggestions={tagOptions}
                 value={tagSlugs}
-                onChange={setTagSlugs}
+                onChange={(v) => {
+                  setTagSlugs(v);
+                  save.markEdited("save");
+                }}
                 onCreate={async (label) => {
                   // BO3-E: action de Plataforma (`requirePlatformAdmin`), no `ensureTag` del consultorio: un
                   // superadmin sin consultorio propio no tiene Actor y el alta del tag fallaba.
@@ -261,7 +265,7 @@ export function ExerciseDrawer({
                 }}
               />
               <span style={{ fontSize: 10.5, color: "var(--navy-300)" }}>
-                Grupo muscular, elementos, disciplina… Creá categorías nuevas en Plataforma → Tags.
+                Grupo muscular, elementos, disciplina… Creá categorías nuevas en <PathHintLink hint={PATH_HINTS["plataforma/tags"]} />.
               </span>
             </div>
 
@@ -292,8 +296,8 @@ export function ExerciseDrawer({
               <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
                 Cancelar
               </Button>
-              <Button type="submit" variant="primary" disabled={pending}>
-                {mode === "create" ? "Crear" : "Guardar"}
+              <Button type="submit" variant="primary" disabled={pending} busy={save.isBusy("save")} busyText="Guardando…">
+                {mode === "edit" && save.justSaved("save") ? "Guardado ✓" : mode === "create" ? "Crear" : "Guardar"}
               </Button>
             </div>
           </form>
@@ -347,18 +351,19 @@ export function ExerciseDrawer({
                 }}
               >
                 {ex.archivedAt ? (
-                  <Button type="button" variant="ghost" onClick={() => doArchive(false)} disabled={pending}>
+                  <Button type="button" variant="ghost" onClick={() => doArchive(false)} disabled={pending} busy={save.isBusy("archive")} busyText="Restaurando…">
                     Restaurar
                   </Button>
                 ) : (
-                  <Button type="button" variant="ghost" onClick={() => doArchive(true)} disabled={pending}>
+                  <Button type="button" variant="ghost" onClick={() => doArchive(true)} disabled={pending} busy={save.isBusy("archive")} busyText="Archivando…">
                     Archivar
                   </Button>
                 )}
                 <button
                   type="button"
-                  onClick={doDelete}
+                  onClick={() => void doDelete()}
                   disabled={pending}
+                  aria-busy={save.isBusy("delete") || undefined}
                   style={{
                     background: "none",
                     border: "none",
@@ -368,7 +373,7 @@ export function ExerciseDrawer({
                     cursor: "pointer",
                   }}
                 >
-                  Borrar definitivamente
+                  {save.isBusy("delete") ? "Borrando…" : "Borrar definitivamente"}
                 </button>
               </section>
             </>

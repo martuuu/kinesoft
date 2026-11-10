@@ -77,6 +77,7 @@ import {
 import { PractitionerStep } from "./wizard/practitioner-step";
 import { EmptyBox, StepHeader, focusStepHeadingWhenReady, formatWhenAR } from "./wizard/shared";
 import { rememberWaSaved } from "./wa-saved-flag";
+import { lightThrownMessage } from "@/components/screens/light-save";
 import s from "./public-booking.module.css";
 
 // TP-3h: «Tus datos» + cobro online en un chunk diferido (ver cabecera de `wizard/data-step.tsx`). Un solo loader para
@@ -354,60 +355,76 @@ export function PublicBookingWizard({
   }, [interstitial]);
 
   const submit = () => {
+    if (pending) return;
     setError(null);
     if (!practitionerId || !serviceId || !slotISO) {
       setError("Faltan datos para confirmar.");
       return;
     }
+    // CF5-F: try/catch explícito (no `useSaveAction`: el turnero no puede cargar toast/modal/step-up, guard
+    // `public-surface-imports`, y su presupuesto es 135 kB). Antes, sin red o con un deploy nuevo, el throw llegaba al
+    // error boundary y el paciente perdía sus datos. El reintento usa la misma `idempotencyKey`: mismo turno (TP-D29).
     start(async () => {
-      const r = await submitPublicBooking({
-        tenantSlug: clinic.slug,
-        idempotencyKey: keyFor(attemptSignature({ practitionerId, serviceId, slotISO })),
-        practitionerId,
-        serviceId,
-        scheduledFor: slotISO,
-        patient: {
-          ...hc,
-          email: hc.email.trim().toLowerCase(),
-        },
-        payNow: payNowFor(payment, payChoice),
-        waConsent: waConsentForSubmit(clinic, waConsent),
-      });
-      if (!r.ok) {
-        // T3: el server marca `fieldErrors.scheduledFor` cuando el horario ya no se puede reservar: volver a la ventana
-        // (se recarga al montar) sin el horario elegido, en vez de dejar al paciente trabado en «Tus datos».
-        if (r.fieldErrors?.scheduledFor) {
-          setSlot(null, null);
-          setSlotGone(r.error);
-          setStep(2);
-          return;
-        }
-        setError(r.error);
-        return;
-      }
-      // WA-U4: la confirmación dice «Te vamos a avisar por WhatsApp» solo con `saved` (marca en la sesión del navegador,
-      // ver `wa-saved-flag`: sobrevive también la ida y vuelta de Mercado Pago).
-      rememberWaSaved(r.data.bookingId, r.data.whatsappConsent); // claim-ok: lib/public-booking-types.ts:92
-      // `reserved` → resultado (/ok); `checkout` → Mercado Pago. Navegación dura (`location.assign`, TP-UI-D3: sin
-      // tocar la CSP) a propósito: el resultado consulta el estado real y no hay nada del wizard que conservar.
-      // Antes de irse, el interstitial si el server cobra otro monto (TP-UI-D6) o si Mercado Pago no respondió en
-      // OPTIONAL (el turno quedó reservado). REQUIRED con MP caído llega como error y el reintento usa la misma key,
-      // o sea el mismo cobro (TP-D29).
-      if (r.data.notice === "payment-unavailable") {
-        setInterstitial({ kind: "unavailable", amountCents: null, href: destinationAfterSubmit(r.data) });
-      } else if (amountDiffers(r.data, quotedForInterstitial(payment, checkout.online))) {
-        // TP-ZF2: `reserved` acá = el wizard cotizó un cobro y el server no cobró (copago $ 0): se avisa en vez de ir
-        // directo a `/ok` después de prometer «Pagar y reservar».
-        setInterstitial({
-          // CF3 (D-CF3-3): con el precio oculto no hubo número que «cambie»: el interstitial lo muestra por primera vez.
-          kind: r.data.next === "reserved" ? "reserved" : payment?.amountHidden ? "hidden" : "amount",
-          amountCents: r.data.amountCents,
-          href: destinationAfterSubmit(r.data),
-        });
-      } else {
-        window.location.assign(destinationAfterSubmit(r.data));
+      try {
+        await submitOnce();
+      } catch (err) {
+        const msg = lightThrownMessage(err);
+        if (msg === null) throw err;
+        setError(msg);
       }
     });
+  };
+
+  /** El envío en sí (lo que antes vivía adentro de la transition). Los faltantes ya los atajó `submit`. */
+  const submitOnce = async () => {
+    if (!practitionerId || !serviceId || !slotISO) return;
+    const r = await submitPublicBooking({
+      tenantSlug: clinic.slug,
+      idempotencyKey: keyFor(attemptSignature({ practitionerId, serviceId, slotISO })),
+      practitionerId,
+      serviceId,
+      scheduledFor: slotISO,
+      patient: {
+        ...hc,
+        email: hc.email.trim().toLowerCase(),
+      },
+      payNow: payNowFor(payment, payChoice),
+      waConsent: waConsentForSubmit(clinic, waConsent),
+    });
+    if (!r.ok) {
+      // T3: el server marca `fieldErrors.scheduledFor` cuando el horario ya no se puede reservar: volver a la ventana
+      // (se recarga al montar) sin el horario elegido, en vez de dejar al paciente trabado en «Tus datos».
+      if (r.fieldErrors?.scheduledFor) {
+        setSlot(null, null);
+        setSlotGone(r.error);
+        setStep(2);
+        return;
+      }
+      setError(r.error);
+      return;
+    }
+    // WA-U4: la confirmación dice «Te vamos a avisar por WhatsApp» solo con `saved` (marca en la sesión del navegador,
+    // ver `wa-saved-flag`: sobrevive también la ida y vuelta de Mercado Pago).
+    rememberWaSaved(r.data.bookingId, r.data.whatsappConsent); // claim-ok: lib/public-booking-types.ts:92
+    // `reserved` → resultado (/ok); `checkout` → Mercado Pago. Navegación dura (`location.assign`, TP-UI-D3: sin
+    // tocar la CSP) a propósito: el resultado consulta el estado real y no hay nada del wizard que conservar.
+    // Antes de irse, el interstitial si el server cobra otro monto (TP-UI-D6) o si Mercado Pago no respondió en
+    // OPTIONAL (el turno quedó reservado). REQUIRED con MP caído llega como error y el reintento usa la misma key,
+    // o sea el mismo cobro (TP-D29).
+    if (r.data.notice === "payment-unavailable") {
+      setInterstitial({ kind: "unavailable", amountCents: null, href: destinationAfterSubmit(r.data) });
+    } else if (amountDiffers(r.data, quotedForInterstitial(payment, checkout.online))) {
+      // TP-ZF2: `reserved` acá = el wizard cotizó un cobro y el server no cobró (copago $ 0): se avisa en vez de ir
+      // directo a `/ok` después de prometer «Pagar y reservar».
+      setInterstitial({
+        // CF3 (D-CF3-3): con el precio oculto no hubo número que «cambie»: el interstitial lo muestra por primera vez.
+        kind: r.data.next === "reserved" ? "reserved" : payment?.amountHidden ? "hidden" : "amount",
+        amountCents: r.data.amountCents,
+        href: destinationAfterSubmit(r.data),
+      });
+    } else {
+      window.location.assign(destinationAfterSubmit(r.data));
+    }
   };
 
   return (
@@ -529,7 +546,7 @@ export function PublicBookingWizard({
             ) : (
               <span />
             )}
-            <Button variant="primary" size="md" onClick={next} disabled={!canAdvance || pending}>
+            <Button variant="primary" size="md" onClick={next} busy={pending} disabled={!canAdvance}>
               {step === 3
                 ? pending
                   ? checkout.ctaPending

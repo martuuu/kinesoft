@@ -111,7 +111,7 @@ export function InboxThreadView({ thread }: { thread: TicketDetail }) {
             </p>
           )}
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Button type="submit" disabled={pending || reply.trim() === ""}>
+            <Button type="submit" disabled={pending || reply.trim() === ""} busy={pending}>
               {pending ? "Enviando…" : "Responder"}
             </Button>
           </div>

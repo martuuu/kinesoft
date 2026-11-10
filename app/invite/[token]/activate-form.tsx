@@ -10,6 +10,7 @@ import { activateInvitationAction } from "./activate-action";
 import { inviteLoginHref } from "./invite-state";
 import { InviteNotice } from "./invite-notice";
 import { BRAND_NAME } from "@/lib/brand";
+import { lightThrownMessage } from "@/components/screens/light-save";
 
 /**
  * Lo que el form le manda a `activateInvitationAction`. Exportado para el render test (sin DOM no hay submit).
@@ -57,14 +58,24 @@ export function ActivateForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
 
   const onSubmit = (fd: FormData) => {
+    // Enter con el botón ocupado: no se manda dos veces ni se borra el error del envío en vuelo.
+    if (pending) return;
     setError(null);
     setFieldErrors({});
+    // CF5-F: try/catch explícito (`/invite` es superficie pública: sin `useSaveAction`, que trae toast/modal). Antes,
+    // sin red, el throw llegaba al boundary de `/invite` y el invitado perdía nombre y contraseña ya escritos.
     start(async () => {
-      const r = await activateInvitationAction(activationInputFrom(token, fd));
-      // Éxito = la action redirige (no vuelve nada).
-      if (!r) return;
-      setError({ code: r.code, message: r.error });
-      setFieldErrors(r.fieldErrors ?? {});
+      try {
+        const r = await activateInvitationAction(activationInputFrom(token, fd));
+        // Éxito = la action redirige (no vuelve nada).
+        if (!r) return;
+        setError({ code: r.code, message: r.error });
+        setFieldErrors(r.fieldErrors ?? {});
+      } catch (err) {
+        const msg = lightThrownMessage(err);
+        if (msg === null) throw err;
+        setError({ code: "thrown", message: msg });
+      }
     });
   };
 
@@ -131,8 +142,8 @@ export function ActivateForm({
         </InviteNotice>
       )}
 
-      <Button variant="primary" type="submit" size="lg" block disabled={pending}>
-        {pending ? "Activando tu cuenta…" : `Activar mi cuenta y unirme a ${tenantName}`}
+      <Button variant="primary" type="submit" size="lg" block busy={pending} busyText="Activando tu cuenta…">
+        {`Activar mi cuenta y unirme a ${tenantName}`}
       </Button>
 
       <p style={{ fontSize: 14, color: "var(--navy-500)", textAlign: "center", margin: 0 }}>

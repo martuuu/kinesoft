@@ -24,7 +24,7 @@ export default async function PlataformaMensajesPage({ searchParams }: { searchP
       <PageHeader
         eyebrow="Plataforma"
         title="Tickets"
-        description="Todo lo que llega por la web, el alta, las pantallas de cuenta y Configuración → Soporte. Tomalo, anotá cómo seguiste y marcalo resuelto."
+        description="Todo lo que llega por la web, el alta, las pantallas de cuenta y la pestaña «Soporte» de Configuración. Tomalo, anotá cómo seguiste y marcalo resuelto."
       />
       <InboxList page={page} query={query} />
     </div>

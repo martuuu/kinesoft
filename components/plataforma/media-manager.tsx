@@ -18,14 +18,14 @@
  * pide por `mediaId` a una action con `requirePlatformAdmin` que llame a
  * `signExerciseMedia` — nunca pasando `url`.
  */
-import { useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Tag } from "@/components/ui/tag";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import {
   addExerciseMedia,
   deleteExerciseMedia,
@@ -78,11 +78,19 @@ export function MediaManager({
    *  the exercise (the `media` prop otherwise stays stale in an open drawer). */
   onChanged?: () => void;
 }): JSX.Element {
-  const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-Y: agregar, reordenar y eliminar por el hook (un throw adentro de la transition async tiraba la pantalla al error
+  // boundary). Re-render: (c) `onChanged` recarga el ejercicio (la prop `media` queda vieja en un drawer abierto).
+  // §1d: reordenar no lleva toast de éxito (la lista se reacomoda); agregar/eliminar sí.
+  const save = usePlatformSave({ errorTo: "both" });
+  const pending = save.busy;
+  const [localError, setLocalError] = useState<string | null>(null);
+  const error = localError ?? save.error;
+  const setError = (msg: string | null) => {
+    setLocalError(msg);
+    if (msg === null) save.clearError();
+  };
 
   const [mode, setMode] = useState<"upload" | "youtube">("upload");
   const [fileName, setFileName] = useState<string | null>(null);
@@ -91,15 +99,10 @@ export function MediaManager({
   const uploadRef = useRef<HTMLFormElement>(null);
 
   const runAdd = (fd: FormData, onDone?: () => void) => {
+    if (save.busy) return;
     setError(null);
-    start(async () => {
-      const r = await addExerciseMedia(fd);
-      if (!r.ok) {
-        setError(r.error);
-        toast.error(r.error);
-        return;
-      }
-      toast.success("Media agregada");
+    void save.run(() => addExerciseMedia(fd), { key: "add", success: "Media agregada" }).then((o) => {
+      if (o.kind !== "ok") return;
       onDone?.();
       onChanged?.();
     });
@@ -141,15 +144,8 @@ export function MediaManager({
     ids[index] = ids[target];
     ids[target] = tmp;
     setError(null);
-    start(async () => {
-      const r = await reorderExerciseMedia(exerciseId, ids);
-      if (!r.ok) {
-        setError(r.error);
-        toast.error(r.error);
-        return;
-      }
-      toast.success("Orden actualizado");
-      onChanged?.();
+    void save.run(() => reorderExerciseMedia(exerciseId, ids), { key: "reorder" }).then((o) => {
+      if (o.kind === "ok") onChanged?.();
     });
   };
 
@@ -162,16 +158,8 @@ export function MediaManager({
     });
     if (!ok) return;
     setError(null);
-    start(async () => {
-      const r = await deleteExerciseMedia(item.id);
-      if (!r.ok) {
-        setError(r.error);
-        toast.error(r.error);
-        return;
-      }
-      toast.success("Media eliminada");
-      onChanged?.();
-    });
+    const o = await save.run(() => deleteExerciseMedia(item.id), { key: `delete:${item.id}`, success: "Media eliminada" });
+    if (o.kind === "ok") onChanged?.();
   };
 
   return (
@@ -250,7 +238,7 @@ export function MediaManager({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onDelete(m)}
+                  onClick={() => void onDelete(m)}
                   disabled={pending}
                   aria-label="Eliminar media"
                   style={{
@@ -263,8 +251,9 @@ export function MediaManager({
                     padding: "5px 8px",
                     borderRadius: 8,
                   }}
+                  aria-busy={save.isBusy(`delete:${m.id}`) || undefined}
                 >
-                  Eliminar
+                  {save.isBusy(`delete:${m.id}`) ? "Eliminando…" : "Eliminar"}
                 </button>
               </li>
             );
@@ -335,8 +324,8 @@ export function MediaManager({
 
             {error && <ErrorBox>{error}</ErrorBox>}
 
-            <Button type="submit" variant="primary" disabled={pending} style={{ justifyContent: "center" }}>
-              {pending ? "Subiendo…" : "Subir media"}
+            <Button type="submit" variant="primary" disabled={pending} busy={save.isBusy("add")} busyText="Subiendo…" style={{ justifyContent: "center" }}>
+              Subir media
             </Button>
           </form>
         ) : (
@@ -368,9 +357,11 @@ export function MediaManager({
               variant="primary"
               onClick={onAddYoutube}
               disabled={pending}
+              busy={save.isBusy("add")}
+              busyText="Agregando…"
               style={{ justifyContent: "center" }}
             >
-              {pending ? "Agregando…" : "Agregar"}
+              Agregar
             </Button>
           </div>
         )}

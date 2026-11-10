@@ -7,6 +7,7 @@
  *
  * Pendiente de Martin (C-WA9): el texto legal del consentimiento (`WA_CONSENT_TEXT`) lo revisa él antes del live.
  */
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 import type {
   WaAccountStatus,
   WaChannelBlockReason,
@@ -102,7 +103,7 @@ export const WA_ERROR_CLASS_LABEL: Record<WaErrorClass, string> = {
   recipient: "No se le pudo entregar a ese número (puede que no tenga WhatsApp).",
   account: "Meta marcó un problema con la cuenta de WhatsApp del consultorio.",
   payment: "Falta cargar o actualizar el medio de pago en Meta.",
-  template: "La plantilla no está disponible en Meta. Revisá su estado en Configuración → WhatsApp.",
+  template: `La plantilla no está disponible en Meta. Revisá su estado en ${pathHintText(PATH_HINTS.whatsapp)}.`,
   auth: "Hay que volver a conectar WhatsApp.",
 };
 

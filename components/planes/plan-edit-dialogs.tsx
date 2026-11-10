@@ -83,6 +83,8 @@ import { PLAN_MAX_SESSIONS } from "@/lib/plans-constants";
 import { localToARIso } from "@/lib/datetime-ar";
 import { formatARS } from "@/lib/format";
 import { Choice, PLAN_DIALOG_COPY, PackageChoice, PlanDialogShell } from "@/components/planes/plan-dialog-shell";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { planWriteError, runPlanWrite } from "@/components/planes/plan-save";
 
 export type {
   CustomSessionDialogProps,
@@ -233,6 +235,18 @@ export function addCommitLabel(sessions: number, bookings: number): string {
   return bookings > 0 ? `Agregar ${s} y ${nTurnos(bookings)}` : `Agregar ${s}`;
 }
 
+/** Texto del toast de cambiar el precio. */
+export function repriceDoneMessage(stampedBookings: number): string {
+  return stampedBookings > 0 ? `Precio actualizado · ${nTurnos(stampedBookings)}` : "Precio actualizado";
+}
+
+/** Rechazo de renovar → error del form + el primero de cada campo (los que el form pinta). */
+export function renewErrorsOf(error: string, fieldErrors: Record<string, string[]> | undefined): RenewErrors {
+  const fe = fieldErrors ?? {};
+  const pick = (k: keyof RenewErrors) => (fe[k as string]?.[0] ? { [k]: fe[k as string]![0] } : {});
+  return { form: error, ...pick("code"), ...pick("authorizedSessions"), ...pick("startsOnDayKey"), ...pick("expiresOnDayKey") };
+}
+
 /** Texto del toast de reducir la cantidad. */
 export function reduceDoneMessage(d: { totalSessions: number; archivedSessionIds: string[]; cancelledBookings: number }): string {
   const a = d.archivedSessionIds.length;
@@ -335,7 +349,10 @@ function useAddSessionsFlow(opts: {
   const [resolutions, setResolutions] = useState<Record<number, PlanRowResolution>>({});
   const [staleIndexes, setStaleIndexes] = useState<Set<number> | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  const [committing, setCommitting] = useState(false);
+  // CF5-L: el commit pasa por `useSaveAction` (`errorTo: "none"`: flujo con preview). `stale-preview`, `stale` y
+  // `needs-confirmation` se resuelven DESPUÉS de que `run` resolvió; el reenvío con `confirmReopen` es otro `run`.
+  const save = useSaveAction({ errorTo: "none" });
+  const committing = save.busy;
   const [error, setError] = useState<string | null>(null);
 
   const currentKey = useMemo(() => (base ? previewRequestKey(base, resolutions) : null), [base, resolutions]);
@@ -396,35 +413,29 @@ function useAddSessionsFlow(opts: {
 
   const commit = async (confirmReopen = false): Promise<void> => {
     if (!preview || !previewBase || !fresh || committing) return;
-    setCommitting(true);
     setError(null);
-    try {
-      const r = await addPlanSessions({
-        ...previewBase,
-        rows: commitResolutions(preview, resolutions),
-        stateToken: preview.stateToken,
-        ...(confirmReopen ? { confirmReopen: true as const } : {}),
-      });
-      if (r.ok) {
-        onDone(r.notice, r.data);
-        return;
-      }
-      if ("kind" in r && r.kind === "stale-preview") return applyStale(r.preview);
-      if ("kind" in r && r.kind === "needs-confirmation") {
-        setCommitting(false);
-        const ok = await confirm({ title: r.error, message: "El plan vuelve a quedar activo con las sesiones nuevas.", confirmLabel: "Reactivar y agregar" });
-        if (ok) return commit(true);
-        return;
-      }
-      setError(r.error);
-      if ("kind" in r && r.kind === "stale") {
-        onStale?.();
-        void runPreview(previewBase, resolutions);
-      }
-    } catch {
-      setError(PLAN_EDIT_COPY.network);
-    } finally {
-      setCommitting(false);
+    const out = await runPlanWrite(
+      save.run,
+      () =>
+        addPlanSessions({
+          ...previewBase,
+          rows: commitResolutions(preview, resolutions),
+          stateToken: preview.stateToken,
+          ...(confirmReopen ? { confirmReopen: true as const } : {}),
+        }),
+      { key: "commit" }
+    );
+    if (out.kind === "ok") return onDone(out.result.notice, out.result.data);
+    if (out.kind === "failed" && out.fail === "stale-preview" && "preview" in out.result) return applyStale(out.result.preview);
+    if (out.kind === "failed" && out.fail === "needs-confirmation") {
+      const ok = await confirm({ title: out.error, message: "El plan vuelve a quedar activo con las sesiones nuevas.", confirmLabel: "Reactivar y agregar" });
+      if (ok) return commit(true);
+      return;
+    }
+    setError(planWriteError(out));
+    if (out.kind === "failed" && out.fail === "stale") {
+      onStale?.();
+      void runPreview(previewBase, resolutions);
     }
   };
 
@@ -434,6 +445,8 @@ function useAddSessionsFlow(opts: {
     staleIndexes,
     previewing,
     committing,
+    /** El botón de commit dice «Guardando…» (key propia del flujo). */
+    commitBusy: save.isBusy("commit"),
     error,
     setError,
     fresh,
@@ -497,7 +510,9 @@ function PlanCountDialogBody({ open, onClose, onChanged, onStale, plan }: PlanCo
   const { money } = usePlanMoney(open, plan.programId, plan.updatedAt, isPackage);
   const [targetText, setTargetText] = useState(String(plan.totalLive));
   const [choice, setChoice] = useState<PackageCountPricing>("keep-total");
-  const [reducing, setReducing] = useState(false);
+  // CF5-L: reducir por `useSaveAction` (error inline en el diálogo; `stale` recarga la card).
+  const reduceSave = useSaveAction({ errorTo: "none" });
+  const reducing = reduceSave.busy;
   const [reduceError, setReduceError] = useState<string | null>(null);
 
   const target = targetText.trim() === "" ? null : Number(targetText);
@@ -533,28 +548,26 @@ function PlanCountDialogBody({ open, onClose, onChanged, onStale, plan }: PlanCo
       tone: "danger",
     });
     if (!ok) return;
-    setReducing(true);
     setReduceError(null);
-    try {
-      const r = await archivePlanSessions({
-        programId: plan.programId,
-        expectedUpdatedAt: plan.updatedAt,
-        totalSessions: change.totalSessions,
-        ...(isPackage ? { packagePricing: choice } : {}),
-      });
-      if (r.ok) {
-        toast.success(reduceDoneMessage(r.data));
-        onChanged({ notice: r.notice });
-        onClose();
-        return;
-      }
-      setReduceError(r.error);
-      if ("kind" in r && r.kind === "stale") onStale?.();
-    } catch {
-      setReduceError(PLAN_EDIT_COPY.network);
-    } finally {
-      setReducing(false);
+    const out = await runPlanWrite(
+      reduceSave.run,
+      () =>
+        archivePlanSessions({
+          programId: plan.programId,
+          expectedUpdatedAt: plan.updatedAt,
+          totalSessions: change.totalSessions,
+          ...(isPackage ? { packagePricing: choice } : {}),
+        }),
+      // Diálogo que cierra → toast; la card recarga (`onChanged`) y muestra la cantidad nueva.
+      { key: "reduce", success: (r) => reduceDoneMessage(r.data) }
+    );
+    if (out.kind === "ok") {
+      onChanged({ notice: out.result.notice });
+      onClose();
+      return;
     }
+    setReduceError(planWriteError(out));
+    if (out.kind === "failed" && out.fail === "stale") onStale?.();
   };
 
   const dirty = targetText !== String(plan.totalLive) || flow.dirtyResolutions;
@@ -601,12 +614,19 @@ function PlanCountDialogBody({ open, onClose, onChanged, onStale, plan }: PlanCo
             Cancelar
           </Button>
           {change.kind === "reduce" ? (
-            <Button type="button" variant="primary" onClick={() => void reduce()} disabled={busy}>
-              {reducing ? "Guardando…" : `Reducir a ${change.totalSessions}`}
+            <Button type="button" variant="primary" onClick={() => void reduce()} disabled={busy} busy={reduceSave.isBusy("reduce")} busyText="Guardando…">
+              {`Reducir a ${change.totalSessions}`}
             </Button>
           ) : (
-            <Button type="button" variant="primary" onClick={flow.commit} disabled={change.kind !== "add" || !flow.fresh || flow.committing}>
-              {flow.committing ? "Guardando…" : change.kind === "add" ? addCommitLabel(change.count, counts?.bookings ?? 0) : "Guardar"}
+            <Button
+              type="button"
+              variant="primary"
+              onClick={flow.commit}
+              disabled={change.kind !== "add" || !flow.fresh || flow.committing}
+              busy={flow.commitBusy}
+              busyText="Guardando…"
+            >
+              {change.kind === "add" ? addCommitLabel(change.count, counts?.bookings ?? 0) : "Guardar"}
             </Button>
           )}
         </footer>
@@ -633,7 +653,6 @@ const PRICE_OPTIONS: ReadonlyArray<{ value: PlanPriceMode; label: string }> = [
  * `plan.updatedAt` y el preview se vuelve a pedir solo).
  */
 function PlanPriceDialogBody({ open, onClose, onChanged, onStale, plan }: PlanPriceDialogProps): JSX.Element | null {
-  const toast = useToast();
   const { money, error: loadError } = usePlanMoney(open, plan.programId, plan.updatedAt, true);
   const [baseline, setBaseline] = useState<PriceDraft | null>(null);
   const [draft, setDraft] = useState<PriceDraft | null>(null);
@@ -641,7 +660,9 @@ function PlanPriceDialogBody({ open, onClose, onChanged, onStale, plan }: PlanPr
   const [preview, setPreview] = useState<RepricePlanPreview | null>(null);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  const [committing, setCommitting] = useState(false);
+  // CF5-L: `repricePlan` por `useSaveAction` (error inline; `stale` re-pide el preview y recarga la card).
+  const save = useSaveAction({ errorTo: "none" });
+  const committing = save.busy;
   const [error, setError] = useState<string | null>(null);
   const sequencer = useRef(createPreviewSequencer());
 
@@ -694,30 +715,24 @@ function PlanPriceDialogBody({ open, onClose, onChanged, onStale, plan }: PlanPr
 
   const commit = async () => {
     if (!input || !preview || !fresh || preview.error || committing) return;
-    setCommitting(true);
     setError(null);
-    try {
-      const r = await repricePlan(input);
-      if (r.ok) {
-        toast.success(
-          r.data.stampedBookings > 0 ? `Precio actualizado · ${nTurnos(r.data.stampedBookings)}` : "Precio actualizado"
-        );
-        onChanged({ notice: r.notice });
-        onClose();
-        return;
-      }
-      setError(r.error);
-      if ("kind" in r && r.kind === "stale") {
-        // El preview que se ve ya no vale: se vuelve a pedir con el `updatedAt`
-        // nuevo cuando el caller recargue (y, si no recarga, con el actual).
-        setPreview(null);
-        setPreviewKey(null);
-        onStale?.();
-      }
-    } catch {
-      setError(PLAN_EDIT_COPY.network);
-    } finally {
-      setCommitting(false);
+    const out = await runPlanWrite(save.run, () => repricePlan(input), {
+      key: "reprice",
+      // Diálogo que cierra → toast; la card recarga (`onChanged`): saldo y precio nuevos a la vista.
+      success: (r) => repriceDoneMessage(r.data.stampedBookings),
+    });
+    if (out.kind === "ok") {
+      onChanged({ notice: out.result.notice });
+      onClose();
+      return;
+    }
+    setError(planWriteError(out));
+    if (out.kind === "failed" && out.fail === "stale") {
+      // El preview que se ve ya no vale: se vuelve a pedir con el `updatedAt`
+      // nuevo cuando el caller recargue (y, si no recarga, con el actual).
+      setPreview(null);
+      setPreviewKey(null);
+      onStale?.();
     }
   };
 
@@ -787,8 +802,15 @@ function PlanPriceDialogBody({ open, onClose, onChanged, onStale, plan }: PlanPr
           <Button type="button" variant="ghost" onClick={onClose} disabled={committing}>
             Cancelar
           </Button>
-          <Button type="button" variant="primary" onClick={() => void commit()} disabled={!fresh || !!preview?.error || busy}>
-            {committing ? "Guardando…" : "Cambiar precio"}
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => void commit()}
+            disabled={!fresh || !!preview?.error || busy}
+            busy={save.isBusy("reprice")}
+            busyText="Guardando…"
+          >
+            Cambiar precio
           </Button>
         </footer>
       </div>
@@ -865,8 +887,8 @@ function CustomSessionDialogBody({ open, onClose, onChanged, onStale, plan }: Cu
           <Button type="button" variant="ghost" onClick={onClose} disabled={flow.committing}>
             Cancelar
           </Button>
-          <Button type="button" variant="primary" onClick={flow.commit} disabled={!flow.fresh || flow.committing}>
-            {flow.committing ? "Guardando…" : addCommitLabel(1, counts?.bookings ?? 0)}
+          <Button type="button" variant="primary" onClick={flow.commit} disabled={!flow.fresh || flow.committing} busy={flow.commitBusy} busyText="Guardando…">
+            {addCommitLabel(1, counts?.bookings ?? 0)}
           </Button>
         </footer>
       </div>
@@ -888,11 +910,12 @@ type CurrentAuth = { state: "loading" } | { state: "forbidden" } | { state: "err
  * server, se recarga la vigente (si la cargó el diálogo) y `onStale()`.
  */
 function RenewAuthorizationDialogBody({ open, onClose, onChanged, onStale, programId, patientId, current }: RenewAuthorizationDialogProps): JSX.Element | null {
-  const toast = useToast();
   const [today] = useState(() => planEditorToday());
   const [draft, setDraft] = useState<RenewDraft>(() => emptyRenewDraft(today));
   const [errors, setErrors] = useState<RenewErrors>({});
-  const [saving, setSaving] = useState(false);
+  // CF5-L: renovar por `useSaveAction` (errores por campo en el form; `stale` recarga la vigente y la card).
+  const save = useSaveAction({ errorTo: "none" });
+  const saving = save.busy;
   const [loaded, setLoaded] = useState<CurrentAuth>(current === undefined ? { state: "loading" } : { state: "ready", current });
   const [reload, setReload] = useState(0);
 
@@ -923,29 +946,25 @@ function RenewAuthorizationDialogBody({ open, onClose, onChanged, onStale, progr
     const r0 = renewInputOf(programId, loaded.current?.id ?? null, draft);
     if (!r0.ok) return setErrors(r0.errors);
     setErrors({});
-    setSaving(true);
-    try {
-      const r = await renewPlanAuthorization(r0.input);
-      if (r.ok) {
-        toast.success(loaded.current ? "Autorización renovada" : "Autorización cargada");
-        onChanged({ notice: r.notice });
-        onClose();
-        return;
-      }
-      if ("kind" in r && r.kind === "stale") {
-        setErrors({ form: r.error });
-        if (current === undefined) setReload((n) => n + 1);
-        onStale?.();
-        return;
-      }
-      const fe = "fieldErrors" in r && r.fieldErrors ? r.fieldErrors : {};
-      const pick = (k: keyof RenewErrors) => (fe[k as string]?.[0] ? { [k]: fe[k as string]![0] } : {});
-      setErrors({ form: r.error, ...pick("code"), ...pick("authorizedSessions"), ...pick("startsOnDayKey"), ...pick("expiresOnDayKey") });
-    } catch {
-      setErrors({ form: PLAN_EDIT_COPY.network });
-    } finally {
-      setSaving(false);
+    const renewing = loaded.current != null;
+    const out = await runPlanWrite(save.run, () => renewPlanAuthorization(r0.input), {
+      key: "renew",
+      // Diálogo que cierra → toast; la card recarga y muestra la línea «Obra social: …» nueva.
+      success: renewing ? "Autorización renovada" : "Autorización cargada",
+    });
+    if (out.kind === "ok") {
+      onChanged({ notice: out.result.notice });
+      onClose();
+      return;
     }
+    if (out.kind === "failed" && out.fail === "stale") {
+      setErrors({ form: out.error });
+      if (current === undefined) setReload((n) => n + 1);
+      onStale?.();
+      return;
+    }
+    if (out.kind === "silent") return;
+    setErrors(renewErrorsOf(out.error, out.kind === "failed" ? out.fieldErrors : undefined));
   };
 
   const dirty = canonicalKey(draft) !== canonicalKey(emptyRenewDraft(today));
@@ -1016,8 +1035,8 @@ function RenewAuthorizationDialogBody({ open, onClose, onChanged, onStale, progr
             Cancelar
           </Button>
           {loaded.state === "ready" && (
-            <Button type="button" variant="primary" onClick={() => void submit()} disabled={saving}>
-              {saving ? "Guardando…" : loaded.current ? "Renovar" : "Cargar autorización"}
+            <Button type="button" variant="primary" onClick={() => void submit()} disabled={saving} busy={save.isBusy("renew")} busyText="Guardando…">
+              {loaded.current ? "Renovar" : "Cargar autorización"}
             </Button>
           )}
         </footer>

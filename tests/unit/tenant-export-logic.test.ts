@@ -215,7 +215,7 @@ describe("[BO5-C] mail «descargá tu export»", () => {
     expect(mail.subject).not.toMatch(/[<>\n]/);
     expect(mail.html).not.toContain('<a href="x">');
     expect(mail.html).toContain("https://app.kinesoft.ar/configuracion?tab=exportar");
-    expect(mail.text).toContain("Configuración → Exportar datos");
+    expect(mail.text).toContain("también lo encontrás en Exportar datos, en Configuración"); // CF5-X
     const bad = tenantExportRequestEmail({ tenantName: "K", url: "javascript:alert(1)" });
     expect(bad.html).not.toContain("javascript:");
   });
