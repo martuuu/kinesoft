@@ -91,7 +91,9 @@ export function StatusTag({ s, hold = null }: { s: BookingStatus; hold?: Payment
         {PAYMENT_HOLD_LABEL.vencida}
       </Pill>
     ) : (
-      <Pill tone="hold" status={s} title="Reserva online esperando el pago (tiene 15 minutos para pagar).">
+      // CF4 ZF2 (ZB-11): sin número. El paciente tiene 15 min, pero la pastilla sigue «Pendiente de pago» hasta que vence
+      // el cupo (25 min, margen de E2): un «15 minutos» contradecía lo que ve la Secretaria entre el 15 y el 25.
+      <Pill tone="hold" status={s} title="Reserva online esperando el pago: retiene el horario hasta que se confirme o venza.">
         {PAYMENT_HOLD_LABEL.pendiente}
       </Pill>
     );

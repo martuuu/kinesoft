@@ -19,6 +19,7 @@ import { toARDateKey } from "@/lib/datetime-ar";
 import { shortcutsFor } from "@/lib/nav";
 import { modulesFor } from "@/lib/tenant-modules";
 import { escapeLike } from "@/lib/email-match";
+import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 
 import type { SearchHit } from "@/lib/search-types";
 
@@ -118,6 +119,8 @@ export async function globalSearch(q: string): Promise<SearchHit[]> {
           lt: new Date(Date.now() + 7 * 86_400_000),
         },
         status: { notIn: ["CANCELLED"] },
+        // CF4 ZF1 (ZA-2): la reserva del turnero vencida sin pago no es un turno (`isLapsedPublicHold`): ⌘K no la ofrece.
+        AND: [notLapsedPublicHoldWhere(new Date())],
         OR: [
           { patient: { firstName: { contains: like, mode: insensitive } } },
           { patient: { lastName: { contains: like, mode: insensitive } } },

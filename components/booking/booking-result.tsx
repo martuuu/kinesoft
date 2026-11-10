@@ -133,7 +133,8 @@ export const RESULT_COPY: Record<BookingResultVariant, { title: string; lead: st
   },
   unassigned: {
     title: "El turno no quedó reservado",
-    lead: "Recibimos tu pago, pero el turno ya no estaba disponible. El consultorio ya tiene el aviso para reintegrarte el pago o darte otro horario.",
+    // CF4 ZF2 (ZB-9): activo y para el paciente (antes «El consultorio ya tiene el aviso…»).
+    lead: "Recibimos tu pago, pero el turno ya no estaba disponible. Ya le avisamos al consultorio para que te reintegre el pago o te dé otro horario.",
     state: "Sin turno",
   },
   refunded: {
@@ -152,7 +153,9 @@ export const RESULT_RETRY_COPY = {
   retry: "Intentar de nuevo",
   failedLead: "Tu horario sigue reservado mientras te quede tiempo para pagar.",
   expiredTitle: "Se terminó el tiempo para pagar",
-  expiredLead: "El horario se liberó y el turno no quedó reservado. Elegí otro horario para reservar.",
+  // CF4 ZF2 (ZB-10): no afirma «se liberó»: el cupo se retiene 10 min más (margen invisible de E2) y en `/pending` el
+  // pago puede seguir confirmándose. Dice solo lo que es cierto para el paciente.
+  expiredLead: "Ya no tenés el horario reservado. Elegí otro para reservar.",
   chooseOther: "Elegir otro horario",
 } as const;
 

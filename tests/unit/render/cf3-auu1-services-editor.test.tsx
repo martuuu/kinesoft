@@ -35,6 +35,7 @@ import {
   ServiceRowEditor,
   ServicesEditor,
   ServicesEmptyState,
+  headerNewServiceVisible,
   type RowState,
 } from "@/components/configuracion/panels/practitioners/services-editor";
 import { OwnServiceFields } from "@/components/configuracion/panels/practitioners/own-service-form";
@@ -198,5 +199,18 @@ describe("[CF3-AUU1] fuente: contratos que no se ven en el render", () => {
     const cfg = renderToStaticMarkup(<ServicesEmptyState self={false} onCreate={noop} />);
     expect(text(cfg)).toContain("Crealos en la pestaña Servicios");
     expect(cfg).not.toContain("Crear mi primer servicio");
+  });
+});
+
+describe("[CF4-ZF2-6] con 0 servicios, un solo primario: «Crear mi primer servicio» (sin «Nuevo servicio» arriba)", () => {
+  it("la cabecera solo muestra «Nuevo servicio» en «Mi agenda», cargado, sin error y con al menos un servicio", () => {
+    const base = { self: true, loaded: true, loadError: false, shownCount: 2 };
+    expect(headerNewServiceVisible(base)).toBe(true);
+    expect(headerNewServiceVisible({ ...base, shownCount: 0 })).toBe(false);
+    expect(headerNewServiceVisible({ ...base, self: false })).toBe(false);
+    expect(headerNewServiceVisible({ ...base, loaded: false })).toBe(false);
+    expect(headerNewServiceVisible({ ...base, loadError: true })).toBe(false);
+    // El del estado vacío sigue siendo el primario.
+    expect(renderToStaticMarkup(<ServicesEmptyState self onCreate={() => {}} />)).toContain("k-btn-primary");
   });
 });

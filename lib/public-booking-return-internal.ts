@@ -42,12 +42,28 @@ export function returnedPaymentId(searchParams: Record<string, string | string[]
 
 export type ConfirmReturnResult = "applied" | "replay" | "ignored" | "mismatch" | "skipped" | "retry" | "error";
 
+/**
+ * CF4 ZF1 (ZA-4/ZA-5): presupuesto de llamadas a MP que una página ANÓNIMA puede gastar con el token del vendedor.
+ *   - por IP: 20/min (el de siempre; por instancia mientras Upstash esté diferido, hallazgo 1 de CF4);
+ *   - por RESERVA: 5 cada 10 min. Con el tope solo por IP, cualquiera hacía su propia reserva REQUIRED y pegaba
+ *     `/booking/<id>/ok?payment_id=<n>` con `n` distintos desde varias IPs: un GET a MP por carga, que gasta la cuota de
+ *     la API de ESA cuenta (los webhooks reales reciben 429 → 503 → reintento). Un paciente real carga `/ok` una o dos
+ *     veces; el poller de la página no pasa por acá.
+ * Lo comparten el GET del pago (`confirmReturnedPayment`) y la creación de la preferencia (`loadPublicPayRetry`).
+ */
+const RETURN_IP_LIMIT = { limit: 20, windowMs: 60_000 };
+const RETURN_BOOKING_LIMIT = { limit: 5, windowMs: 10 * 60_000 };
+
+async function mpCallBudget(bookingId: string): Promise<boolean> {
+  const ip = await rateLimit(`pub:return:${clientIp(headers())}`, RETURN_IP_LIMIT);
+  if (!ip.ok) return false;
+  const booking = await rateLimit(`pub:return:b:${bookingId}`, RETURN_BOOKING_LIMIT);
+  return booking.ok;
+}
+
 export async function confirmReturnedPayment(bookingId: string, paymentId: string | null): Promise<ConfirmReturnResult> {
   if (!paymentId || !BookingIdSchema.safeParse(bookingId).success) return "skipped";
   try {
-    // Cada regreso cuesta un GET a MP con el token del vendedor: tope por IP, aparte del poller del estado.
-    const rl = await rateLimit(`pub:return:${clientIp(headers())}`, { limit: 20, windowMs: 60_000 });
-    if (!rl.ok) return "skipped";
     const b = await prisma.booking.findUnique({
       where: { id: bookingId },
       select: {
@@ -63,8 +79,14 @@ export async function confirmReturnedPayment(bookingId: string, paymentId: strin
     });
     const c = b?.onlineCharges[0];
     if (!b || !isPublicReservation(b) || !c || c.mpAccount.tenantId !== b.tenantId) return "skipped";
-    // Ya resuelto (el webhook llegó antes): nada que consultar.
-    if (c.status === "PAID" || c.status === "REFUNDED") return "skipped";
+    // CF4 ZF1 (ZA-4): solo un cobro que todavía espera el pago (ACTIVE) o lo tiene en revisión (AUTHORIZED) justifica
+    // consultar a MP. PAID/REFUNDED = ya resuelto (el webhook llegó antes); EXPIRED/CANCELLED = la pasarela cerró: un
+    // pago tardío lo resuelve el webhook (fuera de término, D-CF4-8), no esta página. Antes EXPIRED/CANCELLED seguían
+    // consultando con cualquier `payment_id`.
+    if (c.status !== "ACTIVE" && c.status !== "AUTHORIZED") return "skipped";
+    // Cada regreso cuesta un GET a MP con el token del vendedor: tope por IP y por reserva (`mpCallBudget`), aparte del
+    // poller del estado. Después de los cortes de arriba, así una carga que no iba a consultar no gasta presupuesto.
+    if (!(await mpCallBudget(bookingId))) return "skipped";
     const r = await consumeConnectWebhook({ acct: c.mpAccount.webhookRef, paymentId });
     return r.status === 503 ? "retry" : r.result;
   } catch (e) {
@@ -107,6 +129,11 @@ export async function loadPublicPayRetry(bookingId: string, now: Date = new Date
     // La preferencia del cobro (vence con la pasarela, `turneroChargeExpiresAt`). Sin preferencia (MP estaba caído al
     // reservar, TP-D29) se pide una para EL MISMO cobro; si MP sigue caído, no se ofrece el botón (el poller sigue).
     if (c.checkoutUrl) return { kind: "retry", remainingMs: step.remainingMs, url: c.checkoutUrl };
+    // CF4 ZF1 (ZA-5): crearla cuesta un POST a MP desde una página anónima (cada carga de /failed, /pending y /ok sin
+    // aprobar): mismo presupuesto que el GET del pago. Sin presupuesto no se ofrece el botón en ESTA carga (el poller
+    // sigue). Dos cargas a la vez de la misma instancia piden UNA preferencia (single-flight en `openTurneroPreference`);
+    // entre instancias, el CAS de siempre deja una sola guardada y vence la otra.
+    if (!(await mpCallBudget(bookingId))) return null;
     const pref = await openTurneroPreference({ tenantId: b.tenantId, chargeId: c.id, mode: "REQUIRED" });
     return pref.ok ? { kind: "retry", remainingMs: step.remainingMs, url: pref.initPoint } : null;
   } catch (e) {

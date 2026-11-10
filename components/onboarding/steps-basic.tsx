@@ -38,7 +38,9 @@ const VERTICAL_OPTIONS: ReadonlyArray<{ value: OnboardingVertical; label: string
   {
     value: "KINESIOLOGY",
     label: "Kinesiología y osteopatía",
-    help: "Agenda, pacientes y cobros, más planes de tratamiento, sesiones y ejercicios.",
+    // CF4 ZF2 (ZB-12): salió del menú la PANTALLA de Diagnóstico, no el módulo (diagnóstico en el perfil, Configuración ›
+    // Diagnósticos, fichas): la vertical lo sigue teniendo.
+    help: "Agenda, pacientes y cobros, más planes de tratamiento, sesiones, diagnóstico y ejercicios.",
   },
   {
     value: "GENERAL",

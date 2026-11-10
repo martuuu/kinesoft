@@ -641,6 +641,8 @@ function AttendNow({ entry }: { entry: DeskEntry }) {
       data-kind="attend"
       aria-label={`En atención: ${deskRowLabel(entry.row)}`}
       disabled={api.pendingIds.has(entry.row.id)}
+      // CF4 ZF2 (BTN-3): ver desk-css (`.desk-act[aria-busy=true]`).
+      aria-busy={api.pendingIds.has(entry.row.id) || undefined}
       onClick={() => api.run(entry, "en-atencion")}
     >
       En atención

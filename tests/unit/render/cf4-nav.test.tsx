@@ -105,17 +105,17 @@ describe("[CF4-NAV3] aviso «sin servicios» según quién lo lee", () => {
     expect(SELF.canConfigure).toBe(false);
     expect(OWNER.canConfigure).toBe(true);
     expect(servicesFixHint(SELF, "pr-1")).toEqual({
-      where: "Configuración → Mi agenda → Servicios y precios",
+      where: "Configuración › Mi agenda › Servicios y precios",
       href: "/configuracion?tab=mi-agenda#servicios",
     });
-    expect(servicesFixHint(OWNER, "pr-1")).toEqual({ where: "Configuración → Profesionales", href: ADMIN_SERVICES_HREF });
+    expect(servicesFixHint(OWNER, "pr-1")).toEqual({ where: "Configuración › Profesionales", href: ADMIN_SERVICES_HREF });
     // El Titular mirando su propia agenda también va a Profesionales (configura el consultorio).
     expect(servicesFixHint(OWNER, "pr-owner").href).toBe(ADMIN_SERVICES_HREF);
     // Profesional mirando a OTRO: no puede abrir Profesionales → texto sin link.
-    expect(servicesFixHint(SELF, "pr-2")).toEqual({ where: "Configuración → Profesionales", href: null });
+    expect(servicesFixHint(SELF, "pr-2")).toEqual({ where: "Configuración › Profesionales", href: null });
     expect(servicesFixHint(ASSISTANT, "pr-1").href).toBeNull();
     // Sin visor: falla cerrado al texto de siempre, sin link.
-    expect(servicesFixHint(null, "pr-1")).toEqual({ where: "Configuración → Profesionales", href: null });
+    expect(servicesFixHint(null, "pr-1")).toEqual({ where: "Configuración › Profesionales", href: null });
     expect(ADMIN_SERVICES_HREF).toBe("/configuracion?tab=profesionales");
     expect(parseConfigTab("profesionales")).toBe("profesionales");
     expect(SELF_SERVICES_HREF.startsWith(`${MY_AGENDA_HREF}#`)).toBe(true);
@@ -138,7 +138,7 @@ describe("[CF4-NAV3] aviso «sin servicios» según quién lo lee", () => {
 
   it("ServiceSection sin servicios: el propio profesional ve Mi agenda con link", () => {
     const html = section(SELF);
-    expect(text(html)).toContain(noServicesCopy("Lucía Méndez", "Configuración → Mi agenda → Servicios y precios"));
+    expect(text(html)).toContain(noServicesCopy("Lucía Méndez", "Configuración › Mi agenda › Servicios y precios"));
     expect(html).toContain(`href="${SELF_SERVICES_HREF}"`);
     expect(html).not.toContain("tab=profesionales");
   });
@@ -151,9 +151,9 @@ describe("[CF4-NAV3] aviso «sin servicios» según quién lo lee", () => {
 
   it("ServiceSection «no atiende este servicio»: mismo criterio", () => {
     const self = section(SELF, false, true);
-    expect(text(self)).toContain("(se habilita en Configuración → Mi agenda → Servicios y precios)");
+    expect(text(self)).toContain("(se habilita en Configuración › Mi agenda › Servicios y precios)");
     const owner = section(OWNER, false, true);
-    expect(text(owner)).toContain("(se habilita en Configuración → Profesionales)");
+    expect(text(owner)).toContain("(se habilita en Configuración › Profesionales)");
     expect(owner).toContain(`href="${ADMIN_SERVICES_HREF}"`);
   });
 
@@ -175,14 +175,14 @@ describe("[CF4-NAV3] aviso «sin servicios» según quién lo lee", () => {
     const self = renderToStaticMarkup(
       <PractitionerGrid data={data} value={null} onPick={() => {}} insurerAsked={false} viewer={SELF} />
     );
-    expect(text(self)).toContain("habilitalo en Configuración → Mi agenda → Servicios y precios.");
+    expect(text(self)).toContain("habilitalo en Configuración › Mi agenda › Servicios y precios.");
     expect(self).toContain(`href="${SELF_SERVICES_HREF}"`);
     const owner = renderToStaticMarkup(
       <PractitionerGrid data={data} value={null} onPick={() => {}} insurerAsked={false} viewer={OWNER} />
     );
-    expect(text(owner)).toContain("habilitalo en Configuración → Profesionales.");
+    expect(text(owner)).toContain("habilitalo en Configuración › Profesionales.");
     const legacy = renderToStaticMarkup(<PractitionerGrid data={data} value={null} onPick={() => {}} insurerAsked={false} />);
-    expect(text(legacy)).toContain("habilitalo en Configuración → Profesionales.");
+    expect(text(legacy)).toContain("habilitalo en Configuración › Profesionales.");
     expect(legacy).not.toContain("tab=profesionales");
   });
 });

@@ -2,7 +2,7 @@
  * CF2 (§29, D-CF2-12, brief T.C «Push»): tipos, constantes y lógica PURA del push web al profesional.
  *
  * Sin imports a propósito: lo usan el sender (`lib/web-push-internal.ts`, server-only), las actions de dispositivos, el
- * cliente de «Mi agenda» (botón «Activar en este dispositivo») y los tests. Nada de acá puede arrastrar Prisma, `web-push`
+ * cliente de «Configuración › Avisos» (botón «Activar en este dispositivo») y los tests. Nada de acá puede arrastrar Prisma, `web-push`
  * ni `lib/env.ts` a un bundle de cliente.
  */
 
@@ -15,7 +15,7 @@ export type PushSendResult = { sent: number; removed: number; failed: number };
 /** Lo que guarda `savePushSubscription` (la forma de `PushSubscription.toJSON()` del navegador, sin `expirationTime`). */
 export type PushSubscriptionInput = { endpoint: string; keys: { p256dh: string; auth: string } };
 
-/** Un dispositivo en «Mi agenda › Avisos de turnos online». `current` = el de la cookie `ks_push_sub` de este navegador. */
+/** Un dispositivo en «Configuración › Avisos» (tarjeta «Dispositivos»). `current` = el de la cookie `ks_push_sub` de este navegador. */
 export type PushDeviceView = {
   id: string;
   label: string | null;
@@ -96,7 +96,7 @@ export function parsePushSubscriptionInput(raw: unknown): ParsedPushSubscription
 }
 
 /**
- * Etiqueta legible del dispositivo para la lista de «Mi agenda» («Chrome en Android»). Solo orientativa (el UA se
+ * Etiqueta legible del dispositivo para la lista de «Configuración › Avisos» («Chrome en Android»). Solo orientativa (el UA se
  * puede falsear y no decide nada). El orden de los navegadores importa: Edge, Opera y Samsung también dicen «Chrome»,
  * y todos dicen «Safari». En iOS todos son WebKit, pero el usuario reconoce la marca (CriOS → Chrome).
  */
@@ -156,7 +156,7 @@ export type PushSupportInput = {
 };
 
 /**
- * Qué puede mostrar «Avisos de turnos online › Este dispositivo».
+ * Qué puede mostrar «Configuración › Avisos › Este dispositivo».
  *   needs-install-ios = iPhone/iPad en una pestaña: Safari solo da push a la app instalada (iOS ≥ 16.4), y en la
  *                       pestaña ni siquiera existe `PushManager`; por eso va ANTES del chequeo de soporte (si no, le
  *                       diríamos «no soportado» a alguien que con instalar la app lo tiene).

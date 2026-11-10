@@ -280,6 +280,8 @@ export function DeskPrimaryAction({ entry, block = false, cash = false }: { entr
         data-block={block || undefined}
         aria-label={`Cobrar a ${b.patientName}, ${formatARS(deskOwedCents(b))}`}
         disabled={pending}
+        // CF4 ZF2 (ZB-4/BTN-3): mientras manda, «cargando» (`cursor: progress` de desk-css), no «no se puede».
+        aria-busy={pending || undefined}
         onClick={() => api.collect(entry)}
       >
         {p.label}
@@ -296,6 +298,7 @@ export function DeskPrimaryAction({ entry, block = false, cash = false }: { entr
       data-block={block || undefined}
       aria-label={`${p.label}: ${deskRowLabel(b)}`}
       disabled={pending}
+      aria-busy={pending || undefined}
       onClick={() => api.run(entry, p.action)}
     >
       <ActionIcon kind={kind} />

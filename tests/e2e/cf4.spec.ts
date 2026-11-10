@@ -22,9 +22,9 @@ import { pvLoginAs } from "./support/pv";
  *  (d) [CF4-E4] pasarela de 15 min: vive en `turnero-pasarela.spec.ts` (tiene que correr DESPUÉS de `mp-connect.spec.ts`,
  *      que exige arrancar sin cuenta de MP conectada; los E2E van en orden alfabético con `workers: 1`).
  *  (e) [CF4-E5] pestaña «Avisos» (§31.5, D-CF4-5): la Secretaria no la ve; el Profesional sí. El E2E corre SIN claves
- *      VAPID (`start-server.mjs` no las pone y `.env.local` no las tiene): «Este dispositivo» muestra «Los avisos al
- *      celular todavía no están habilitados en este consultorio» y la tarjeta de los 4 eventos NO se dibuja (serían
- *      switches sin efecto, regla del panel). Los 4 interruptores los cubre el render test de PNU y el QA manual.
+ *      VAPID (`start-server.mjs` no las pone y `.env.local` no las tiene): «Este dispositivo» muestra «Los avisos en
+ *      el celular y la compu todavía no están disponibles.», la tarjeta de los 4 eventos NO se dibuja (serían
+ *      switches sin efecto, regla del panel) y el pie tampoco (ZF2/ZB-2). Los 4 interruptores los cubre el render test de PNU y el QA manual.
  *  (f) [CF4-E6] Diagnóstico (NAV): `/diagnostico` → /dashboard y fuera del menú, también para el Profesional (el
  *      Titular del consultorio de siempre lo cubre `[CF4-NAV1]` en `cf-misc.spec.ts`).
  *  (g) [CF4-E7] «Profesional» (PRO): la columna de Pacientes del Titular dice «Profesional», nunca «Kinesiólogo» (la de
@@ -175,14 +175,15 @@ test("[CF4-E5] «Avisos»: la Secretaria no ve la pestaña; el Profesional sí (
     await expect(tablist(pro.page).getByRole("tab", { name: "Avisos" })).toHaveAttribute("aria-selected", "true");
     const devices = pro.page.locator('[data-avisos-section="dispositivos"]');
     await expect(devices).toBeVisible();
-    await expect(devices.locator('[data-push-state="no-vapid"]')).toHaveText("Los avisos al celular todavía no están habilitados en este consultorio");
+    await expect(devices.locator('[data-push-state="no-vapid"]')).toHaveText("Los avisos en el celular y la compu todavía no están disponibles.");
     // Sin VAPID la tarjeta de los 4 eventos no se dibuja (switches sin efecto). Con VAPID serían los 4 de §31.5.
     await expect(pro.page.locator('[data-avisos-section="eventos"]')).toHaveCount(0);
     // Turnos online: el mail sí (no depende del push); la notificación no.
     const online = pro.page.locator('[data-avisos-section="turnos-online"]');
     await expect(online.getByRole("switch", { name: "Avisarme por mail" })).toBeVisible();
     await expect(online.getByRole("switch")).toHaveCount(1);
-    await expect(pro.page.locator("[data-avisos-footer]")).toHaveText("Los avisos al celular no muestran el nombre del paciente: se ven en la pantalla bloqueada.");
+    // CF4 ZF2 (ZB-2): sin VAPID el pie no se dibuja (no llega ningún aviso al dispositivo).
+    await expect(pro.page.locator("[data-avisos-footer]")).toHaveCount(0);
   } finally {
     await pro.ctx.close();
   }

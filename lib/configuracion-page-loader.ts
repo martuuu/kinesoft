@@ -358,6 +358,10 @@ type Gates = {
    * CF4 PNU (D-CF4-6, A.6): «Avisos» = quien tiene al menos un evento que le puede llegar: quien atiende (`clinicalSelf`)
    * o el Titular / co-titular (`isPatientOwnerRecipient`: «Paciente nuevo» del consultorio). Nunca el soporte. La
    * Secretaria con «Configuración» no la ve aunque el server le acepte un dispositivo (A.8: no tiene eventos).
+   * CF4 ZF2 (ZB-2): el Titular / co-titular que NO atiende solo tiene un evento de push («Paciente nuevo») y ningún
+   * mail; sin VAPID en el server la pestaña quedaba vacía (solo «todavía no disponibles» y el pie). Regla de Martin
+   * «lo que no funciona se quita»: sin VAPID, para él no existe. Quien atiende la sigue viendo (el mail de «Turnos
+   * online» no depende del push).
    */
   avisos: boolean;
   /** `avisos` por ser Titular / co-titular (el «Paciente nuevo» de todo el consultorio). */
@@ -401,7 +405,7 @@ function gatesFor(actor: Actor, caps: ReadonlySet<Capability>): Gates {
     directory: tenantAdmin && sensitive && directoryMode() !== "off",
     fichas: clinicalSelf,
     miAgenda: clinicalSelf,
-    avisos: clinicalSelf || patientOwner,
+    avisos: clinicalSelf || (patientOwner && webPushVapid() !== null),
     patientOwner,
     // TP-3z (decisión del orquestador, regla de Martin «lo que no tiene funcionalidad se quita»): con
     // `MP_CONNECT_MODE=off` las dos pestañas no existen (ni sus lecturas: las cuentas no se piden).

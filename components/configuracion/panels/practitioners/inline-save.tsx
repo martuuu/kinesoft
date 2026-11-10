@@ -13,6 +13,12 @@
  * - guardando → «Guardando…», `busy` (deshabilitado + `aria-busy`, el único que lleva cursor de progreso);
  * - recién guardado → «Guardado ✓» al lado (role=status), hasta que se vuelve a editar.
  *
+ * CF4 ZF2 (ZB-5): «deshabilitado» es `aria-disabled` + el clic cortado acá, NO el `disabled` nativo. Con el nativo, al
+ * guardar con el teclado (Enter/Espacio sobre el botón) el botón pasaba a disabled («Guardando…» y después «Sin
+ * cambios») y el navegador tiraba el foco al `<body>`: quien usa teclado o lector perdía dónde estaba. El CSS trata
+ * igual `.k-btn[aria-disabled="true"]` y `:disabled` (not-allowed, 0,5) y `aria-busy` le gana con el de progreso. Solo
+ * acá: el resto de la app sigue con `disabled`/`busy` de `Button`.
+ *
  * El `role="status"` se monta SIEMPRE (vacío cuando no hay nada): una región viva que aparece junto con su texto no la
  * anuncian todos los lectores de pantalla.
  */
@@ -65,7 +71,15 @@ export function InlineSave({
           {st.showSaved ? INLINE_SAVE_COPY.saved : ""}
         </span>
       )}
-      <Button type="button" variant="primary" onClick={onSave} disabled={st.disabled} busy={st.busy}>
+      <Button
+        type="button"
+        variant="primary"
+        onClick={() => {
+          if (!st.disabled) onSave();
+        }}
+        aria-disabled={st.disabled || undefined}
+        aria-busy={st.busy || undefined}
+      >
         {st.text}
       </Button>
     </div>

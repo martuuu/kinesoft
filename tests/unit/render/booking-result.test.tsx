@@ -339,4 +339,12 @@ describe("[CF4-TPX3] BookingResult: reintento dentro de la pasarela, «Elegir ot
     expect(h).not.toContain(RESULT_COPY.ok.title);
     expect(h).toContain(RESULT_RETRY_COPY.chooseOther);
   });
+
+  it("[CF4-ZF2-9/10] copy: «Ya le avisamos al consultorio…» y el vencido no afirma que el horario «se liberó»", () => {
+    expect(RESULT_COPY.unassigned.lead).toContain("Ya le avisamos al consultorio para que te reintegre el pago o te dé otro horario.");
+    expect(RESULT_COPY.unassigned.lead).not.toContain("ya tiene el aviso");
+    // El cupo se retiene 10 min más que la ventana de pago (E2) y en /pending el pago puede seguir confirmándose.
+    expect(RESULT_RETRY_COPY.expiredLead).toBe("Ya no tenés el horario reservado. Elegí otro para reservar.");
+    expect(RESULT_RETRY_COPY.expiredLead).not.toMatch(/liber/);
+  });
 });

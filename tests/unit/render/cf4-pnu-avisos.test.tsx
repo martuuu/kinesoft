@@ -198,7 +198,7 @@ describe("[CF4-PNU] pestaña «Avisos» por rol", () => {
     // «Este dispositivo» (movida desde «Mi agenda»): SSR «revisando», nunca pide el permiso.
     expect(t).toContain(MI_AGENDA_COPY.deviceTitle);
     expect(t).toContain(MI_AGENDA_COPY.pushChecking);
-    expect(t).toContain("Los avisos al celular no muestran el nombre del paciente: se ven en la pantalla bloqueada.");
+    expect(t).toContain("Los avisos no muestran el nombre del paciente: se ven en la pantalla bloqueada.");
     // Orden de las tarjetas: dispositivos → eventos → turnos online.
     expect(Array.from(html.matchAll(/data-avisos-section="([^"]+)"/g), (m) => m[1])).toEqual([
       "dispositivos",
@@ -270,5 +270,38 @@ describe("[CF4-PNU] lógica pura de «Avisos»", () => {
     expect(rows.map((r) => r.key)).toEqual(["patientNew", "bookingForMe"]);
     expect(rows[0].hint).toBe(AVISOS_EVENT_COPY.patientNew.hint);
     expect(avisosTogglePatch("bookingChanged", false)).toEqual({ push: { bookingChanged: false } });
+  });
+});
+
+describe("[CF4-ZF2] Avisos: copy y pie (cierre de CF4, revisor ZB)", () => {
+  it("[CF4-ZF2-1] el switch de notificación de «Turnos online» apunta a los dispositivos de ARRIBA", () => {
+    const html = wrap(<AvisosPanel data={{ ...PRO_AVISOS, onlineBooking: { email: true, push: true } }} />);
+    const t = text(html);
+    expect(t).toContain(AVISOS_COPY.onlinePushHint);
+    expect(AVISOS_COPY.onlinePushHint).toBe("En los dispositivos que actives arriba.");
+    expect(t).not.toContain("acá abajo");
+    // La tarjeta de dispositivos está antes que la de «Turnos online» (lo que hace verdadero el «arriba»).
+    expect(html.indexOf('data-avisos-section="dispositivos"')).toBeLessThan(html.indexOf('data-avisos-section="turnos-online"'));
+  });
+
+  it("[CF4-ZF2-2] sin VAPID no se dibuja el pie (no hay avisos al dispositivo que describir); con VAPID sí", () => {
+    expect(wrap(<AvisosPanel data={{ ...PRO_AVISOS, pushConfigured: false, vapidPublicKey: null }} />)).not.toContain(
+      "data-avisos-footer"
+    );
+    expect(wrap(<AvisosPanel data={PRO_AVISOS} />)).toContain("data-avisos-footer");
+  });
+
+  it("[CF4-ZF2-8] sin VAPID: la plataforma, no «este consultorio», con punto; título sin «al celular»", () => {
+    expect(MI_AGENDA_COPY.pushNoVapid).toBe("Los avisos en el celular y la compu todavía no están disponibles.");
+    expect(MI_AGENDA_COPY.pushNoVapid).not.toContain("consultorio");
+    expect(AVISOS_COPY.eventsTitle).toBe("Avisos en tus dispositivos");
+    expect(AVISOS_COPY.footer).not.toContain("al celular");
+  });
+
+  it("[CF4-ZF2-13] la línea de «Mi agenda» no dice «ahora» y el camino usa «›»", () => {
+    const html = page({ role: "PRACTITIONER", access: NONE, miAgenda: MI_AGENDA, avisos: PRO_AVISOS, tab: "mi-agenda" });
+    const t = text(html);
+    expect(t).not.toContain("ahora están");
+    expect(t).toMatch(/Los avisos de turnos por mail y al celular están en Configuración › Avisos\s*\./);
   });
 });

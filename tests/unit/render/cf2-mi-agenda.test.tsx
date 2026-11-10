@@ -256,7 +256,7 @@ describe("[CF2-TU1] pestaña «Mi agenda»", () => {
   it("[CF2-TU1-27] sin VAPID: el texto de «todavía no habilitados» y nada de activar ni probar", () => {
     const html = wrap(<AvisosPanel data={{ ...AVISOS, pushConfigured: false, vapidPublicKey: null }} />);
     const t = text(html);
-    expect(t).toContain("Los avisos al celular todavía no están habilitados en este consultorio");
+    expect(t).toContain("Los avisos en el celular y la compu todavía no están disponibles.");
     expect(t).not.toContain(MI_AGENDA_COPY.activate);
     expect(t).not.toContain(MI_AGENDA_COPY.test);
     // El mail sigue.

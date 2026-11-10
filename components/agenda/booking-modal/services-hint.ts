@@ -26,9 +26,11 @@ export type ServicesFixHint = {
   href: string | null;
 };
 
-export const ADMIN_SERVICES_WHERE = "Configuración → Profesionales";
+// CF4 ZF2 (ZB-13): «›» como en los caminos nuevos de CF4 («Configuración › Avisos» de Mi agenda y los mails). Los
+// dos del aviso cambian juntos: el mismo aviso no mezcla separadores según quién lo lea.
+export const ADMIN_SERVICES_WHERE = "Configuración › Profesionales";
 export const ADMIN_SERVICES_HREF = "/configuracion?tab=profesionales";
-export const SELF_SERVICES_WHERE = "Configuración → Mi agenda → Servicios y precios";
+export const SELF_SERVICES_WHERE = "Configuración › Mi agenda › Servicios y precios";
 /** `#servicios` = la sección de Mi agenda (`Section id="servicios"` de `mi-agenda-panel.tsx`). */
 export const SELF_SERVICES_HREF = "/configuracion?tab=mi-agenda#servicios";
 

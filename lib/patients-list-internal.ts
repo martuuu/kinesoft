@@ -36,6 +36,7 @@ import { escapeLike } from "@/lib/email-match";
 import { PARTICULAR_INSURER_KEY } from "@/lib/patients-os-filter";
 import { liveProgramWhere, liveSessionWhere } from "@/lib/plan-predicates";
 import { toARDateKey } from "@/lib/datetime-ar";
+import { notLapsedPublicHoldSql, notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 import {
   PATIENT_LAST_VISIT_EXCLUDED_STATUSES,
   clampPatientsPage,
@@ -461,6 +462,9 @@ async function upcomingByPatient(
       patientId: { not: null },
       scheduledFor: { gte: now },
       status: { not: "CANCELLED" },
+      // CF4 ZF1 (ZA-2): la reserva del turnero vencida sin pago no es «el próximo turno» (`isLapsedPublicHold`); mismo
+      // predicado que el `nextAt` de `bookingFactsByPatient`. Misma sentencia.
+      AND: [notLapsedPublicHoldWhere(now)],
     },
     _min: { scheduledFor: true },
   });
@@ -492,7 +496,8 @@ async function lastSeenByPatient(
 /**
  * CF2 (P.1) · hechos de turnos por paciente × profesional en UN `$queryRaw` agrupado (el `groupBy` de Prisma no
  * expresa tres agregados con `FILTER` distintos en una sentencia: serían tres). Lo pliega `foldPatientBookingFacts`:
- *  - `nextAt` = MIN(scheduledFor) de turnos ≥ now no cancelados (el «Próximo turno» de siempre);
+ *  - `nextAt` = MIN(scheduledFor) de turnos ≥ now no cancelados (el «Próximo turno» de siempre), sin la reserva del
+ *    turnero vencida sin pago (CF4 ZF1, ZA-2: `notLapsedPublicHoldSql`; también saca su «activo» de `activity`);
  *  - `lastCompletedAt` = MAX de COMPLETED (compatibilidad; ya no es la «última visita»);
  *  - `lastSeenAt` = MAX de turnos < now que no son CANCELLED, NO_SHOW ni PENDING (D-CF2-15; la lista sale de
  *    `PATIENT_LAST_VISIT_EXCLUDED_STATUSES`, la misma del filtro).
@@ -517,6 +522,7 @@ export async function bookingFactsByPatient(
     SELECT b."patientId", b."practitionerId",
       MIN(b."scheduledFor") FILTER (
         WHERE b."scheduledFor" >= (${$now}::timestamptz AT TIME ZONE 'UTC') AND b."status" <> 'CANCELLED'
+          AND ${notLapsedPublicHoldSql(now, "b")}
       ) AS "nextAt",
       MAX(b."scheduledFor") FILTER (WHERE b."status" = 'COMPLETED') AS "lastCompletedAt",
       MAX(b."scheduledFor") FILTER (

@@ -31,6 +31,28 @@ import { turneroInviteText, whatsAppShareUrl } from "@/lib/booking-share";
 /** CF4 PNU: la pestaña «Avisos» (el link de «Mi agenda»; los mails y el push de prueba usan la misma ruta). */
 export const AVISOS_TAB_HREF = "/configuracion?tab=avisos";
 
+/**
+ * CF4 ZF2 (ZB-7): baja a la sección del ancla (`#servicios`) una vez montado el panel. Sin `behavior: "smooth"`: el
+ * salto es instantáneo, así no hay animación que respetar con `prefers-reduced-motion` (y el estado final es el mismo).
+ * Devuelve si encontró la sección (para el test; el panel lo ignora). `byId` inyectado: lógica pura, sin `document`.
+ */
+export function scrollToHashSection(
+  hash: string,
+  byId: (id: string) => { scrollIntoView: (opts?: ScrollIntoViewOptions) => void } | null
+): boolean {
+  if (!hash.startsWith("#") || hash.length < 2) return false;
+  let id: string;
+  try {
+    id = decodeURIComponent(hash.slice(1));
+  } catch {
+    return false; // «#%E0» mal formado: no es ninguna sección
+  }
+  const el = byId(id);
+  if (!el) return false;
+  el.scrollIntoView({ block: "start" });
+  return true;
+}
+
 export const MI_AGENDA_COPY = {
   cardTurnero: "Turnero online",
   turneroIntro:
@@ -43,7 +65,8 @@ export const MI_AGENDA_COPY = {
   sectionProfile: "Tu perfil",
   profileIntro: "Tu foto y tu matrícula: son tuyas, no del consultorio, y valen en todos los consultorios donde atendés.",
   // CF4 PNU (D-CF4-5): lo que queda de la sección «Avisos» en «Mi agenda».
-  avisosLine: "Los avisos de turnos por mail y al celular ahora están en su propia pestaña:",
+  // ZF2 (ZB-13): sin «ahora» (envejece).
+  avisosLine: "Los avisos de turnos por mail y al celular están en",
   avisosLink: "Configuración › Avisos",
   sectionWeek: "Días y horarios",
   weekIntro: "Los días y horarios en que atendés cada semana, en cada sede.",
@@ -94,7 +117,6 @@ export const MI_AGENDA_COPY = {
   emailLabel: "Avisarme por mail",
   emailHint: "Te llega un mail a la casilla de tu usuario con el día y la hora del turno.",
   pushLabel: "Avisarme con una notificación",
-  pushHint: "En los dispositivos que actives acá abajo (celular o compu).",
   deviceTitle: "Este dispositivo",
   activate: "Activar en este dispositivo",
   activating: "Activando…",
@@ -110,7 +132,9 @@ export const MI_AGENDA_COPY = {
   removeConfirmTitle: "¿Quitar este dispositivo?",
   // CF4 PNU: desde CF4 el dispositivo recibe todos los avisos de la persona, no solo los de turnos online.
   removeConfirmMessage: "Deja de recibir tus avisos. Lo podés volver a activar desde ese dispositivo.",
-  pushNoVapid: "Los avisos al celular todavía no están habilitados en este consultorio",
+  // CF4 ZF2 (ZB-8): las claves VAPID son de la PLATAFORMA, no del consultorio («en este consultorio» mandaba al
+  // Titular a buscar un ajuste que no existe).
+  pushNoVapid: "Los avisos en el celular y la compu todavía no están disponibles.",
   pushChecking: "Revisando este dispositivo…",
   pushIos:
     "En iPhone y iPad las notificaciones funcionan con la app instalada: Compartir → Agregar a inicio, y activalas desde ahí",

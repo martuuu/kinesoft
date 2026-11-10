@@ -162,6 +162,8 @@ export function PhotoSection({
                 className={styles.input}
                 aria-describedby={formatsId}
                 disabled={busy !== null}
+                // CF4 ZF2 (BTN-4): la regla `.input[aria-busy="true"] + .label` del módulo pone el cursor de carga.
+                aria-busy={busy !== null || undefined}
                 onChange={onPick}
               />
               <label htmlFor={inputId} className={buttonClassName({ variant: "primary", size: "sm", className: styles.label })}>

@@ -43,6 +43,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Actor } from "@/lib/session";
 import type { DbClient } from "@/lib/rls";
+import { releaseLapsedPublicHoldInTx } from "@/lib/booking-lapsed-hold-internal";
 import { auditInTx } from "@/lib/audit";
 import { capabilitiesForMembership, MEMBER_ACCESS_SELECT, type Capability } from "@/lib/capabilities";
 import { isClinicalMember } from "@/lib/roles";
@@ -426,6 +427,7 @@ async function classifyInTx(
     durationMin: ctx.durationMin,
     rows,
     extraInstants,
+    now,
   });
   const excludeBookingIds = rows.map((r) => r.excludeBookingId).filter((x): x is string => !!x);
   const classifications = classifyPlanRows(
@@ -1032,6 +1034,22 @@ export async function commitPlanRowsInTx(
         pricedByPlan: stamp.pricedByPlan,
       } satisfies Prisma.BookingUncheckedCreateInput;
     });
+    // CF4 ZF1 (ZA-1): la reserva del turnero vencida sin pago del paciente en el instante de un turno nuevo
+    // (`lapsedPatientHolds`, del mismo loader: 0 sentencias sin candidatos). Se libera acá, con los locks de cupo/día
+    // y de sedes ya tomados (C2: advisory → filas) y en la MISMA tx que el INSERT (si el commit falla, vuelve). Sin
+    // esto el `createManyAndReturn` chocaba con el índice parcial (tenant, paciente, instante) por un turno que la
+    // agenda no muestra. Count 0 (el webhook la pagó en el medio) → el INSERT choca como antes.
+    const lapsedHolds = p.rows.availability.lapsedPatientHolds;
+    if (lapsedHolds.size > 0) {
+      const releaseAt = new Date();
+      for (const x of toCreate) {
+        const hold = lapsedHolds.get(+x.at);
+        if (!hold) continue;
+        const released = await releaseLapsedPublicHoldInTx(tx, { tenantId, hold, now: releaseAt });
+        // Sala de Espera realtime: la reserva sale; sin `notify` (nunca estuvo en la agenda del profesional).
+        if (released) refs.push({ bookingId: released.id, practitionerId: released.practitionerId, scheduledFor: released.scheduledFor, roomId: released.roomId, prev: null, kind: "booking" });
+      }
+    }
     const rows = await tx.booking.createManyAndReturn({
       data,
       select: { id: true, idempotencyKey: true, practitionerId: true, scheduledFor: true, roomId: true },

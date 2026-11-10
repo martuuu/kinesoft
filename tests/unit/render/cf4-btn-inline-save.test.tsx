@@ -61,7 +61,9 @@ describe("[CF4-BTN1] sin cambios → «Sin cambios», deshabilitado, sin aria-bu
     const h = wrap(<PractitionerLeadEditor practitionerId="p1" practitionerName="Ana" own={180} tenant={60} self />);
     const b = saveButton(h);
     expect(b).toContain(`>${INLINE_SAVE_COPY.noChanges}</button>`);
-    expect(b).toMatch(/<button[^>]*disabled=""/);
+    // [CF4-ZF2-5] aria-disabled, no el nativo (el foco no se cae al <body> al guardar con teclado).
+    expect(b).toMatch(/<button[^>]*aria-disabled="true"/);
+    expect(b).not.toMatch(/ disabled=""/);
     expect(b).not.toContain("aria-busy");
     // No dice «Guardar anticipación» deshabilitado (eso era lo que parecía colgado).
     expect(b).not.toContain("Guardar anticipación");
@@ -83,7 +85,9 @@ describe("[CF4-BTN1] sin cambios → «Sin cambios», deshabilitado, sin aria-bu
     );
     const b = saveButton(h);
     expect(b).toContain(`>${INLINE_SAVE_COPY.noChanges}</button>`);
-    expect(b).toMatch(/<button[^>]*disabled=""/);
+    // [CF4-ZF2-5] aria-disabled, no el nativo (el foco no se cae al <body> al guardar con teclado).
+    expect(b).toMatch(/<button[^>]*aria-disabled="true"/);
+    expect(b).not.toMatch(/ disabled=""/);
     expect(b).not.toContain("aria-busy");
     expect(b).not.toContain("Guardar reglas");
     expect(status(h)).toBe("");
@@ -96,7 +100,9 @@ describe("[CF4-BTN1] sin cambios → «Sin cambios», deshabilitado, sin aria-bu
     );
     const b = saveButton(h);
     expect(b).toContain(`>${INLINE_SAVE_COPY.noChanges}</button>`);
-    expect(b).toMatch(/<button[^>]*disabled=""/);
+    // [CF4-ZF2-5] aria-disabled, no el nativo (el foco no se cae al <body> al guardar con teclado).
+    expect(b).toMatch(/<button[^>]*aria-disabled="true"/);
+    expect(b).not.toMatch(/ disabled=""/);
     expect(b).not.toContain("aria-busy");
     expect(b).not.toContain("Guardar tope");
     expect(h).not.toContain("Tope guardado.");
@@ -116,7 +122,9 @@ describe("[CF4-BTN2] guardando → aria-busy", () => {
     const h = renderToStaticMarkup(<InlineSave dirty busy justSaved label="Guardar reglas" onSave={noop} />);
     const b = saveButton(h);
     expect(b).toContain(`>${INLINE_SAVE_COPY.saving}</button>`);
-    expect(b).toMatch(/<button[^>]*disabled=""/);
+    // [CF4-ZF2-5] aria-disabled, no el nativo (el foco no se cae al <body> al guardar con teclado).
+    expect(b).toMatch(/<button[^>]*aria-disabled="true"/);
+    expect(b).not.toMatch(/ disabled=""/);
     expect(b).toMatch(/<button[^>]*aria-busy="true"/);
     expect(status(h)).toBe("");
   });
@@ -134,6 +142,30 @@ describe("[CF4-BTN2] guardando → aria-busy", () => {
     const plain = renderToStaticMarkup(<Button busy={false} onClick={noop}>Guardar</Button>);
     expect(plain).not.toContain("disabled");
     expect(plain).not.toContain("aria-busy");
+  });
+});
+
+describe("[CF4-ZF2-5] InlineSave deshabilitado sin `disabled` nativo: el foco no se pierde", () => {
+  // El elemento real que arma InlineSave (sin DOM): el Button del pie y su onClick.
+  const footButton = (p: Parameters<typeof InlineSave>[0]) => {
+    const root = InlineSave(p) as ReactElement<{ children: ReactElement[] }>;
+    return root.props.children[1] as ReactElement<{ onClick: () => void; "aria-disabled"?: boolean; disabled?: boolean }>;
+  };
+  it("sin cambios o guardando, el clic (o Enter) no llama a onSave; con cambios sí", () => {
+    const onSave = vi.fn();
+    footButton({ dirty: false, busy: false, justSaved: false, label: "Guardar", onSave }).props.onClick();
+    footButton({ dirty: true, busy: true, justSaved: false, label: "Guardar", onSave }).props.onClick();
+    expect(onSave).not.toHaveBeenCalled();
+    const live = footButton({ dirty: true, busy: false, justSaved: false, label: "Guardar", onSave });
+    expect(live.props["aria-disabled"]).toBeUndefined();
+    live.props.onClick();
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+  it("nunca pasa `disabled` ni `busy` (los dos ponen el nativo) al Button", () => {
+    const b = footButton({ dirty: true, busy: true, justSaved: false, label: "Guardar", onSave: noop });
+    expect(b.props.disabled).toBeUndefined();
+    expect((b.props as { busy?: boolean }).busy).toBeUndefined();
+    expect(b.props["aria-disabled"]).toBe(true);
   });
 });
 

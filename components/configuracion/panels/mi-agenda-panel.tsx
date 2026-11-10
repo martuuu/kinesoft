@@ -69,6 +69,7 @@ import {
   leadFieldErrorsOf,
   ownBookingLinkOf,
   ownBookingWhatsAppHref,
+  scrollToHashSection,
   validateLeadContactDraft,
   type LeadContactDraft,
   type LeadContactErrors,
@@ -167,6 +168,11 @@ export function MiAgendaPanel({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+  // CF4 ZF2 (ZB-7): `?tab=mi-agenda#servicios` (aviso «sin servicios» de la agenda) no bajaba: este panel es
+  // `dynamic()` y cuando el navegador resolvía el ancla el `id` todavía no existía. Al montar, el panel lo resuelve.
+  useEffect(() => {
+    scrollToHashSection(window.location.hash, (id) => document.getElementById(id));
+  }, []);
   const catalog = useAgendaCatalog(agendaCatalog);
 
   return (
@@ -742,6 +748,7 @@ function AvisosLine({ onGoToAvisos }: { onGoToAvisos?: () => void }) {
         >
           {COPY.avisosLink}
         </a>
+        .
       </p>
     </Card>
   );

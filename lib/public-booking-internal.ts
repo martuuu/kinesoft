@@ -13,7 +13,6 @@ import { prismaService as prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { PUBLIC_HOLD_CAPACITY_MS, isHoldingCapacity, isPublicReservation } from "@/lib/booking-capacity";
 import { lockCapacityWindow } from "@/lib/booking-cap-lock";
-import { expireOwnHoldChargeInTx } from "@/lib/public-booking-charge-internal";
 import { isPublicBookingOpen, type TenantEntitlements } from "@/lib/tenant-modules";
 import { tenantAccessEnforcement, type WhatsappMode } from "@/lib/env";
 import { tenantWhatsAppActiveFor } from "@/lib/whatsapp/active-internal";
@@ -519,50 +518,10 @@ export async function resolvePublicPatient(
  * `afterBookingsCommitted`, en la MISMA llamada que el alta nueva (un commit =
  * un publish). Se lee en el mismo `findFirst`: 0 statements nuevos.
  */
-export async function releaseOwnExpiredPublicHold(
-  tx: Prisma.TransactionClient,
-  o: { tenantId: string; patientId: string; scheduledFor: Date; now: Date }
-): Promise<{ id: string; practitionerId: string; scheduledFor: Date; roomId: string | null } | null> {
-  const own = await tx.booking.findFirst({
-    where: {
-      tenantId: o.tenantId,
-      patientId: o.patientId,
-      scheduledFor: o.scheduledFor,
-      status: { not: "CANCELLED" },
-    },
-    select: {
-      id: true,
-      status: true,
-      paymentStatus: true,
-      createdAt: true,
-      patientId: true,
-      idempotencyKey: true,
-      updatedAt: true,
-      practitionerId: true,
-      scheduledFor: true,
-      roomId: true,
-    },
-  });
-  if (!own || isHoldingCapacity(own, o.now)) return null;
-  const res = await tx.booking.updateMany({
-    where: {
-      id: own.id,
-      tenantId: o.tenantId,
-      updatedAt: own.updatedAt,
-      status: "PENDING",
-      paymentStatus: { in: ["UNPAID", "FAILED"] },
-      // T5 (TP-2c): un turno con un pago de MP en curso o acreditado (cobro TURNERO AUTHORIZED/PAID) no se libera,
-      // aunque el webhook todavía no haya movido el turno: lo resuelve el webhook, no una reserva nueva.
-      NOT: { onlineCharges: { some: { origin: "TURNERO", status: { in: ["AUTHORIZED", "PAID"] } } } },
-    },
-    data: { status: "CANCELLED" },
-  });
-  if (res.count !== 1) return null;
-  // T5 (C-TP8): su cobro vence en la MISMA tx (si el create de la reserva nueva falla, vuelve todo). Sin esto quedaba
-  // un cobro ACTIVE de un turno cancelado: el cron lo vencía recién a la hora y, mientras, bloqueaba links y cobros.
-  await expireOwnHoldChargeInTx(tx, { tenantId: o.tenantId, bookingId: own.id });
-  return { id: own.id, practitionerId: own.practitionerId, scheduledFor: own.scheduledFor, roomId: own.roomId };
-}
+// CF4 ZF1 (ZA-1): la implementación se mudó a `lib/booking-lapsed-hold-internal.ts` para que el alta del staff, el
+// lote y el motor de planes liberen la reserva vencida con el MISMO código (sin arrastrar este módulo del turnero). El
+// contrato de arriba sigue valiendo tal cual; el `updateMany` ahora además repite el corte de 25 min y la key `pub:`.
+export { releaseOwnExpiredPublicHold } from "@/lib/booking-lapsed-hold-internal";
 
 // ──────────────────────────────────────────────────────────────────────
 // Reserva sin cobro online (TP-0, H-TP0, plan §22.5)

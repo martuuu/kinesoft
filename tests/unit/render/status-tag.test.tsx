@@ -125,6 +125,12 @@ describe("[P0-S04b] StatusTag único", () => {
     expect(expired).toContain("dashed var(--st-hold-expired-border)");
   });
 
+  it("[CF4-ZF2-11] el tooltip de «Pendiente de pago» no promete minutos (la pastilla dura hasta que vence el cupo, 25)", () => {
+    const live = renderToStaticMarkup(<StatusTag s="PENDING" hold="pendiente" />);
+    expect(live).toContain('title="Reserva online esperando el pago: retiene el horario hasta que se confirme o venza."');
+    expect(live).not.toMatch(/\d+ minutos/);
+  });
+
   it("StatusTag no tiene colores literales ni agrega tonos a Tag", () => {
     const src = readFileSync(join(process.cwd(), "components/ui/status-tag.tsx"), "utf8");
     expect(src).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);

@@ -648,6 +648,8 @@ export function SitePaletteField({
               className={`${styles.paletteOption} ${on ? styles.paletteOptionOn : ""}`}
               onClick={() => onChange(p)}
               disabled={disabled}
+              // CF4 ZF2 (BTN-5): `disabled` acá es solo «guardando el form» → cursor de carga (`.paletteOption[aria-busy]`).
+              aria-busy={disabled || undefined}
             >
               <span className={styles.paletteSwatch} aria-hidden="true">
                 {o.swatch.map((c) => (

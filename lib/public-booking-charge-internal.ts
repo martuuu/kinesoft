@@ -216,11 +216,34 @@ function storableCheckoutUrl(u: string): boolean {
  * `mode`: REQUIRED = `binary_mode` y sin efectivo (TP-D15); OPTIONAL = sin esas restricciones (el turno ya está
  * reservado, un pago pendiente no retiene nada).
  */
+type OpenPreferenceResult = { ok: true; initPoint: string } | { ok: false; error: "preference_failed" };
+
+/**
+ * CF4 ZF1 (ZA-5): pedidos en vuelo por cobro (y modo), por instancia. Dos cargas a la vez de `/failed` o `/pending` (el
+ * poller y otra pestaña) entraban las dos sin preferencia y cada una hacía su POST a MP: la perdedora del CAS quedaba
+ * huérfana (se vencía best effort). Con esto la segunda espera la respuesta de la primera: UNA preferencia. Entre
+ * instancias no hay memoria compartida: ahí sigue mandando el CAS de abajo (una sola guardada, la otra se vence).
+ */
+const preferenceInFlight = new Map<string, Promise<OpenPreferenceResult>>();
+
 export async function openTurneroPreference(o: {
   tenantId: string;
   chargeId: string;
   mode: "REQUIRED" | "OPTIONAL";
-}): Promise<{ ok: true; initPoint: string } | { ok: false; error: "preference_failed" }> {
+}): Promise<OpenPreferenceResult> {
+  const key = `${o.tenantId}:${o.chargeId}:${o.mode}`;
+  const inFlight = preferenceInFlight.get(key);
+  if (inFlight) return inFlight;
+  const p = openTurneroPreferenceOnce(o).finally(() => preferenceInFlight.delete(key));
+  preferenceInFlight.set(key, p);
+  return p;
+}
+
+async function openTurneroPreferenceOnce(o: {
+  tenantId: string;
+  chargeId: string;
+  mode: "REQUIRED" | "OPTIONAL";
+}): Promise<OpenPreferenceResult> {
   const fail = { ok: false as const, error: "preference_failed" as const };
   const c = await prisma.onlineCharge.findFirst({
     where: { id: o.chargeId, tenantId: o.tenantId, origin: "TURNERO" },

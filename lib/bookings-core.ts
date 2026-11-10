@@ -34,7 +34,8 @@ import "server-only";
 import { NotificationKind, Prisma, type BookingStatus } from "@prisma/client";
 import type { z } from "zod";
 import { runWithRls } from "@/lib/rls";
-import { isHoldingCapacity, overlapBlocks, patientDayStatus } from "@/lib/booking-capacity";
+import { isHoldingCapacity, isLapsedPublicHold, overlapBlocks, patientDayStatus } from "@/lib/booking-capacity";
+import { releaseLapsedPublicHoldInTx, type LapsedHoldCandidate } from "@/lib/booking-lapsed-hold-internal";
 import {
   addDays,
   arWallOf,
@@ -493,7 +494,12 @@ export async function checkPatientOverlap(
     excludeId?: string;
     excludeKey?: string | null;
   }
-): Promise<{ sameInstant: boolean; overlapISO: string | null; sameDayStarts: Date[] }> {
+): Promise<{
+  sameInstant: boolean;
+  overlapISO: string | null;
+  sameDayStarts: Date[];
+  lapsedAtInstant: LapsedHoldCandidate | null;
+}> {
   // Día AR del turno como instantes. B3.1: antes era el literal
   // `${dayKey}T03:00:00Z` (medianoche AR a mano); ahora el único puente día ↔
   // instante del motor (`dayWindow`, sobre `lib/datetime-ar.ts`).
@@ -502,7 +508,7 @@ export async function checkPatientOverlap(
   // Hasta el fin del día AR o del turno nuevo (un turno de 23:30 que cruza la
   // medianoche también puede pisar uno del día siguiente).
   const windowEnd = new Date(Math.max(dayEnd.getTime(), o.end.getTime()));
-  const rows = await tx.booking.findMany({
+  const all = await tx.booking.findMany({
     where: {
       tenantId: o.tenantId,
       patientId: o.patientId,
@@ -511,8 +517,29 @@ export async function checkPatientOverlap(
       ...(o.excludeId ? { id: { not: o.excludeId } } : {}),
       ...(o.excludeKey ? { idempotencyKey: { not: o.excludeKey } } : {}),
     },
-    select: { scheduledFor: true, durationMin: true },
+    // CF4 ZF1 (ZA-1): + lo que pide `isLapsedPublicHold` y la ref para liberarla. Misma sentencia.
+    select: {
+      id: true,
+      scheduledFor: true,
+      durationMin: true,
+      status: true,
+      paymentStatus: true,
+      createdAt: true,
+      patientId: true,
+      idempotencyKey: true,
+      updatedAt: true,
+      practitionerId: true,
+      roomId: true,
+    },
   });
+  // CF4 ZF1 (ZA-1): la reserva temporal del turnero vencida sin pago no es un turno del paciente (E2: no se muestra en
+  // ningún lado). Antes la contaba: «ya tiene un turno que arranca exactamente a esa hora» / «se superpone» / «ya tiene
+  // un turno hoy» con un turno que la agenda no muestra. La del MISMO instante se devuelve para que el alta la libere
+  // en su tx (`releaseLapsedPublicHoldInTx`: el índice parcial la sigue contando). `now` = el de esta lectura; el
+  // `updateMany` de la liberación vuelve a exigir el corte con el `now` del lock.
+  const now = new Date();
+  const lapsedAtInstant = all.find((c) => +c.scheduledFor === +o.start && isLapsedPublicHold(c, now)) ?? null;
+  const rows = all.filter((c) => !isLapsedPublicHold(c, now));
   const sameInstant = rows.some((c) => +c.scheduledFor === +o.start);
   let overlapISO: string | null = null;
   if (patientDayStatus(rows, o.start, o.end) === "overlap") {
@@ -531,7 +558,20 @@ export async function checkPatientOverlap(
     .map((c) => c.scheduledFor)
     .filter((d) => d >= dayStart && d < dayEnd)
     .sort((a, b) => a.getTime() - b.getTime());
-  return { sameInstant, overlapISO, sameDayStarts };
+  return {
+    sameInstant,
+    overlapISO,
+    sameDayStarts,
+    lapsedAtInstant: lapsedAtInstant
+      ? {
+          id: lapsedAtInstant.id,
+          practitionerId: lapsedAtInstant.practitionerId,
+          scheduledFor: lapsedAtInstant.scheduledFor,
+          roomId: lapsedAtInstant.roomId,
+          updatedAt: lapsedAtInstant.updatedAt,
+        }
+      : null,
+  };
 }
 
 /**
@@ -1709,6 +1749,8 @@ export async function applyBookingUpdateInTx(
   /** T3: aviso informativo del 2.º+ turno del intervalo nuevo (el nombre se lee recién después del UPDATE). */
   let intervalNotice: { used: number; time: string; to: string; intervalMin: number } | null = null;
 
+  /** CF4 ZF1 (ZA-1): la reserva vencida del paciente en el instante nuevo, a liberar justo antes del UPDATE. */
+  let lapsedHold: LapsedHoldCandidate | null = null;
   if (finalStatus !== "CANCELLED") {
     const pat =
       finalPatientId && (windowChanged || patientChanged)
@@ -1721,6 +1763,7 @@ export async function applyBookingUpdateInTx(
           })
         : null;
     if (pat?.sameInstant) return { kind: "patient-slot" };
+    lapsedHold = pat?.lapsedAtInstant ?? null;
 
     // B3.1: franjas y bloqueos (motor), solo si cambia el horario o la sede
     // — editar notas de un turno ya cargado fuera de horario no re-pregunta.
@@ -2130,6 +2173,15 @@ export async function applyBookingUpdateInTx(
     stamp = r.stamp;
   }
 
+  // CF4 ZF1 (ZA-1): mover (o pasar a otro paciente) un turno al instante de una reserva del turnero vencida sin pago de
+  // ESE paciente. La reserva no se ve en ningún lado, pero el índice parcial la cuenta y el UPDATE daba P2002 («ya
+  // tiene un turno que arranca exactamente a esa hora»). Se libera acá: después de los locks de agenda (C2) y antes
+  // del UPDATE, en la misma tx (si la edición falla, vuelve). Sin candidato, 0 sentencias. Count 0 (el webhook la pagó
+  // en el medio) → el UPDATE choca como antes.
+  const released = lapsedHold
+    ? await releaseLapsedPublicHoldInTx(tx, { tenantId: actor.tenantId, hold: lapsedHold, now: new Date() })
+    : null;
+
   // `updatedAt` in the where makes the optimistic lock atomic: a concurrent
   // write between the read above and here → P2025 → "stale", instead of
   // last-write-wins.
@@ -2188,6 +2240,9 @@ export async function applyBookingUpdateInTx(
       kind: "booking",
       ...bookingUpdateNotify(before.status, finalStatus, slotChanged),
     },
+    // CF4 ZF1: la reserva liberada también cambió (la Sala de Espera realtime la saca). Sin `notify`: nunca estuvo en la
+    // agenda del profesional, no hay nada que avisarle.
+    ...(released ? [{ bookingId: released.id, practitionerId: released.practitionerId, scheduledFor: released.scheduledFor, roomId: released.roomId, kind: "booking" as const }] : []),
   ];
   // T3: el nombre del aviso informativo, recién con el UPDATE hecho y solo en ese camino (+1 sentencia SOLO cuando
   // hay aviso; sin tope o con el intervalo libre, la edición cuesta lo de siempre).

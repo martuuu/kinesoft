@@ -14,12 +14,16 @@ export const AVISOS_COPY = {
   title: "Avisos",
   devicesSection: "Dispositivos",
   intro: "Activá los avisos en el celular o la compu donde los quieras recibir.",
-  eventsTitle: "Avisos al celular",
+  // CF4 ZF2 (ZB-8): «al celular» contradecía la intro («el celular o la compu»): los avisos llegan a cualquier
+  // dispositivo activado.
+  eventsTitle: "Avisos en tus dispositivos",
   eventsIntro: "Te llegan en los dispositivos que actives arriba. Podés apagar los que no te sirvan.",
   onlineTitle: "Turnos online",
   onlineIntro: "Cuando un paciente reserva un turno con vos desde el turnero, te avisamos.",
-  // Pie (A.6, literal).
-  footer: "Los avisos al celular no muestran el nombre del paciente: se ven en la pantalla bloqueada.",
+  // CF4 ZF2 (ZB-1): el de «Mi agenda» decía «acá abajo», pero desde CF4 los dispositivos están en la PRIMERA tarjeta.
+  onlinePushHint: "En los dispositivos que actives arriba.",
+  // Pie (A.6; ZF2/ZB-8: sin «al celular», llegan también a la compu). Solo con VAPID: sin push no hay avisos que mostrar.
+  footer: "Los avisos no muestran el nombre del paciente: se ven en la pantalla bloqueada.",
   network: "No pudimos guardar. Revisá la conexión y probá de nuevo.",
 } as const;
 

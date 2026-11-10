@@ -28,6 +28,7 @@ vi.mock("@/lib/two-factor-step-up", async (importOriginal) => ({
 }));
 
 import type { PrismaClient } from "@prisma/client";
+import { createECDH } from "node:crypto";
 import { cookies } from "next/headers";
 import { measure } from "@/tests/helpers/query-counter";
 import { asUser } from "@/tests/helpers/actor";
@@ -188,6 +189,56 @@ describe.skipIf(!RUN)("[CF2-TL] /configuracion: «Mi agenda» y la anticipación
       await db.supportSession.deleteMany({ where: { superadminId: H.userId } });
       await H.cleanup();
     }
+  });
+});
+
+/**
+ * [CF4-ZF2-2] (ZB-2): «Avisos» del Titular que NO atiende depende de VAPID. Sin claves solo tendría «todavía no
+ * disponibles» (su único evento es push, «Paciente nuevo», y no recibe mails de turnos): la pestaña no existe. Quien
+ * atiende la sigue teniendo sin VAPID (el mail de «Turnos online» no depende del push).
+ */
+describe.skipIf(!RUN)("[CF4-ZF2-2] /configuracion: «Avisos» del Titular que no atiende, con y sin VAPID", () => {
+  let db: PrismaClient;
+  let W: EphemeralTenant;
+  const b64url = (buf: Buffer) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const stubVapid = (on: boolean) => {
+    vi.stubEnv("WEB_PUSH_VAPID_PUBLIC_KEY", on ? b64url(ecdh.getPublicKey()) : "");
+    vi.stubEnv("WEB_PUSH_VAPID_PRIVATE_KEY", on ? b64url(ecdh.getPrivateKey()) : "");
+    vi.stubEnv("WEB_PUSH_VAPID_SUBJECT", on ? "mailto:avisos@consultorio.online" : "");
+  };
+
+  beforeAll(async () => {
+    db = ownerClient();
+    W = await createEphemeralTenant(db, { saasPlan: "CLINICA" });
+    // El Titular deja de atender (`clinical: false`): `clinicalSelf` falso, solo `patientOwner`.
+    await db.membership.updateMany({ where: { tenantId: W.tenantId, userId: W.userId }, data: { clinical: false } });
+  }, 60_000);
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    if (db) {
+      await W?.cleanup();
+      await db.$disconnect();
+    }
+  });
+
+  async function loadOwner() {
+    asUser(W.userId);
+    const actor = await getActor();
+    return loadConfiguracionPage(actor, await capabilitiesForActor(actor));
+  }
+
+  it("sin VAPID: `avisos` null (sin pestaña vacía); con VAPID: la pestaña con «Paciente nuevo» del consultorio", async () => {
+    stubVapid(false);
+    const off = await loadOwner();
+    expect(off.miAgenda).toBeNull();
+    expect(off.avisos).toBeNull();
+
+    stubVapid(true);
+    const on = await loadOwner();
+    expect(on.avisos).toMatchObject({ events: ["patientNew"], patientNewScope: "clinic", onlineBooking: null, pushConfigured: true });
   });
 });
 

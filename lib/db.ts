@@ -20,7 +20,7 @@ if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
  * security events of `lib/audit.ts#auditSecurityEvent` (exports, descarga de adjunto). It connects on a channel that BYPASSes RLS, so
  * these paths keep working once RLS is forced on the Actor-facing `prisma`.
  *
- * Connection resolution (first defined wins):
+ * Connection resolution (first NON-EMPTY wins, see `resolveServiceDbUrl`):
  *   - DATABASE_URL_SERVICE → dedicated BYPASSRLS role (prod: `kinesoft_service`)
  *   - DIRECT_URL           → the migration/owner connection (local default:
  *                            `kinesoft`, the Docker superuser → bypasses RLS)
@@ -30,10 +30,20 @@ if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
  * DIRECT_URL); prod sets DATABASE_URL_SERVICE to the `kinesoft_service`
  * connection string. Until RLS is forced, this behaves exactly like `prisma`.
  */
-const serviceDbUrl =
-  process.env.DATABASE_URL_SERVICE ??
-  process.env.DIRECT_URL ??
-  process.env.DATABASE_URL;
+/**
+ * CF4 ZF1 (fila 5 de los hallazgos de CF4): antes era `??`, y un `DATABASE_URL_SERVICE=""` (variable cargada vacía en
+ * Vercel o clave sin valor en un `.env`) GANABA: Prisma recibía un datasource vacío, el spread de abajo lo descartaba y
+ * el cliente "service" quedaba en la URL por defecto = el rol de la APP (RLS, sin GUC de tenant). Un vacío o solo
+ * espacios cuenta como «no está»; la URL elegida va sin espacios alrededor. Exportada para el test [CF4-ZF1-6].
+ */
+export function resolveServiceDbUrl(env: Record<string, string | undefined>): string | undefined {
+  for (const v of [env.DATABASE_URL_SERVICE, env.DIRECT_URL, env.DATABASE_URL]) {
+    const t = v?.trim();
+    if (t) return t;
+  }
+  return undefined;
+}
+const serviceDbUrl = resolveServiceDbUrl(process.env);
 
 export const prismaService =
   globalForPrisma.prismaService ??

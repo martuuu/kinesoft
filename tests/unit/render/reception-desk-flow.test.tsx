@@ -330,6 +330,13 @@ describe("[RX-2b] acciones por rol", () => {
     expect(ticket(sala, "tarde")).not.toContain("disabled");
   });
 
+  it("[CF4-ZF2-4] fila con una acción en vuelo: los `.desk-act` llevan aria-busy (cursor de carga, no «no se puede»)", () => {
+    const sala = section(flow(SECRETARIA, { api: { pendingIds: new Set(["sala"]) } }), "Sala de espera");
+    expect(ticket(sala, "sala")).toMatch(/aria-label="Llamar: Paciente sala, 10:40" disabled="" aria-busy="true"/);
+    expect(ticket(sala, "sala")).toMatch(/aria-label="En atención: Paciente sala, 10:40" disabled="" aria-busy="true"/);
+    expect(ticket(sala, "tarde")).not.toContain("aria-busy");
+  });
+
   it("llegada nueva: el ticket se marca para el pulso (decorativo, con reduced motion no anima)", () => {
     const html = flow(SECRETARIA, { live: { pulseIds: new Set(["sala"]) } });
     expect(ticket(section(html, "Sala de espera"), "sala")).toContain('data-just="true"');

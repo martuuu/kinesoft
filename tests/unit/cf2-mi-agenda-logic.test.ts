@@ -154,7 +154,7 @@ describe("[CF2-TU1] «Este dispositivo»", () => {
   it("[CF2-TU1-7] estados y copy: sin VAPID, iPhone, sin soporte, bloqueado, listo, activo", () => {
     expect(pushDeviceState({ vapid: false, support: "ready", subscribed: false })).toMatchObject({
       kind: "no-vapid",
-      message: "Los avisos al celular todavía no están habilitados en este consultorio",
+      message: "Los avisos en el celular y la compu todavía no están disponibles.",
       canActivate: false,
     });
     expect(pushDeviceState({ vapid: true, support: null, subscribed: null }).kind).toBe("checking");
@@ -297,5 +297,20 @@ describe("[CF2-TU1] «Activar en este dispositivo»", () => {
 
   it("[CF2-TU1-15] withTimeout deja pasar lo que llega a tiempo", async () => {
     await expect(withTimeout(Promise.resolve(7), 50)).resolves.toBe(7);
+  });
+});
+
+describe("[CF4-ZF2-7] ancla `#servicios` de «Mi agenda» (el panel es dynamic: se resuelve al montar)", () => {
+  it("baja a la sección del hash, al toque (sin smooth) y solo si existe", async () => {
+    const { scrollToHashSection } = await import("@/components/configuracion/panels/mi-agenda-logic");
+    const calls: Array<{ id: string; opts?: ScrollIntoViewOptions }> = [];
+    const byId = (id: string) => (id === "servicios" ? { scrollIntoView: (opts?: ScrollIntoViewOptions) => calls.push({ id, opts }) } : null);
+    expect(scrollToHashSection("#servicios", byId)).toBe(true);
+    expect(calls).toEqual([{ id: "servicios", opts: { block: "start" } }]);
+    expect(scrollToHashSection("", byId)).toBe(false);
+    expect(scrollToHashSection("#", byId)).toBe(false);
+    expect(scrollToHashSection("#otra", byId)).toBe(false);
+    expect(scrollToHashSection("#%E0%A4%A", byId)).toBe(false);
+    expect(calls).toHaveLength(1);
   });
 });

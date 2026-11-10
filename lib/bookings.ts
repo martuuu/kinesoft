@@ -18,7 +18,7 @@ import { logger } from "@/lib/logger";
 import { notify } from "@/lib/notifications-internal";
 import { getParticularCopagoCents, resolveBookingCopagoCents } from "@/lib/billing-internal";
 import { particularQuoteCents } from "@/lib/copago";
-import { isPublicReservation, overlapBlocks } from "@/lib/booking-capacity";
+import { isLapsedPublicHold, isPublicReservation, overlapBlocks } from "@/lib/booking-capacity";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { lockPlanPatient } from "@/lib/plan-lock";
 import { bookingHasMoney, priorPaidStamp } from "@/lib/plan-pricing";
@@ -167,6 +167,7 @@ import type { ReceptionAction } from "@/lib/reception-state";
 import { bookablePractitionerWhere, isActorPractitioner } from "@/lib/practitioner-scope";
 import { readOnlyFailure, withReadOnlyResult } from "@/lib/read-only-result";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
+import { releaseLapsedPublicHoldInTx, releaseOwnExpiredPublicHold, type LapsedHoldCandidate } from "@/lib/booking-lapsed-hold-internal";
 
 /** Clave del mapa de precios por profesional × servicio (CF3, D-CF3-1). */
 const practitionerPriceKey = (practitionerId: string, serviceId: string) => `${practitionerId}:${serviceId}`;
@@ -1172,6 +1173,25 @@ export async function createBooking(
           };
         }
       }
+      // CF4 ZF1 (ZA-1): la reserva del turnero vencida sin pago de ESTE paciente en ESTE instante (el paciente reservó
+      // online, no pagó y llamó: la Secretaria le carga el turno en ese horario). No se ve en ningún lado (E2), pero el
+      // índice parcial la cuenta: se libera acá, con los locks de agenda ya tomados (C2: advisory → filas) y en la
+      // MISMA tx que el upsert (si falla, vuelve). El candidato sale de la lectura del guard del paciente (0
+      // sentencias sin candidato, techo estricto de `f.createBooking`); si el guard no corrió (los dos avisos ya
+      // confirmados) se busca acá (+1 sentencia solo en ese camino). Una reserva que retiene cupo o con pago en curso
+      // no se toca (count 0) y el upsert choca como antes (SAME_INSTANT_ERROR).
+      const released = !data.patientId
+        ? null
+        : pat
+          ? pat.lapsedAtInstant
+            ? await releaseLapsedPublicHoldInTx(tx, { tenantId: actor.tenantId, hold: pat.lapsedAtInstant, now: new Date() })
+            : null
+          : await releaseOwnExpiredPublicHold(tx, {
+              tenantId: actor.tenantId,
+              patientId: data.patientId,
+              scheduledFor: data.scheduledFor,
+              now: new Date(),
+            });
       const row = await tx.booking.upsert({
         where: { idempotencyKey },
         update: {
@@ -1229,7 +1249,7 @@ export async function createBooking(
           : null;
       // CF4: `replay` = la key ya tenía fila (lo leyó `holder`, sin sentencia extra) → el upsert fue por la rama
       // `update`: es el reintento del mismo modal, no un turno nuevo, y no avisa.
-      return { kind: "ok" as const, row, notice, replay: !!holder };
+      return { kind: "ok" as const, row, notice, replay: !!holder, released };
     });
     if (w.kind === "room-busy") {
       return {
@@ -1347,6 +1367,10 @@ export async function createBooking(
           roomId: b.roomId,
           ...(w.replay ? {} : { notify: "created" as const }),
         },
+        // CF4 ZF1: la reserva vencida que se liberó (la Sala de Espera la saca), sin `notify` (nunca se vio en la agenda).
+        ...(w.released
+          ? [{ bookingId: w.released.id, practitionerId: w.released.practitionerId, scheduledFor: w.released.scheduledFor, roomId: w.released.roomId, kind: "booking" as const }]
+          : []),
       ],
       { by: changeBy(actor) }
     );
@@ -2760,6 +2784,24 @@ async function createBookingsBatchImpl(
   // el re-conteo de cada fecha, para que una fecha no pueda decir «libre» en uno y contar otro servicio en el otro
   // por la regla (sí por lo commiteado en el medio, que es lo que el re-conteo está para ver).
   const exclusiveService = input.agendaRules[data.practitionerId]?.exclusiveService ?? true;
+  // CF4 ZF1 (ZA-1): las reservas del turnero vencidas sin pago de ESTE paciente no son turnos suyos (E2: no se ven en
+  // ningún lado). Antes la fecha que caía en una salía «duplicado» (nunca creable) por un turno que la agenda no
+  // muestra. Se sacan del pool que clasifica (de los otros pacientes no hace falta: una vencida no retiene cupo, ni
+  // tope, ni otro servicio, ni sala) y la del instante de cada fecha se libera en la tx de esa fecha, antes del upsert.
+  // Del mismo loader: 0 sentencias sin candidatos.
+  const lapsedByInstant = new Map<number, LapsedHoldCandidate>();
+  const poolBookings = data.patientId
+    ? input.bookings.filter((b) => {
+        if (b.patientId !== data.patientId || !isLapsedPublicHold(b, now)) return true;
+        lapsedByInstant.set(+b.scheduledFor, {
+          id: b.id,
+          practitionerId: b.practitionerId,
+          scheduledFor: b.scheduledFor,
+          roomId: b.roomId ?? null,
+        });
+        return false;
+      })
+    : input.bookings;
 
   const plan = loaded.perDate.map(({ when, locationId, roomId: roomTarget, roomLocationId }) => {
     // Por defecto archivada (o de otra sede que la de la fecha) → sin sala.
@@ -2790,7 +2832,7 @@ async function createBookingsBatchImpl(
       cap: rule.cap,
       rangesFor,
       blocks: input.blocks,
-      bookings: input.bookings,
+      bookings: poolBookings,
       now,
       intervalCap: icap,
       ...(exclusiveService ? { exclusiveService: true } : {}),
@@ -2991,6 +3033,13 @@ async function createBookingsBatchImpl(
         }
         // Same tagging the single-create path uses, so reports can tell them apart.
         const notes = isOverbook ? `[SOBRETURNO] ${own.notes ?? ""}`.trim() : own.notes;
+        // CF4 ZF1 (ZA-1): la reserva vencida del paciente en ESTA fecha, con los locks de la fecha ya tomados (C2) y en
+        // la MISMA tx que el upsert. Count 0 (el webhook la pagó en el medio) → el upsert choca y la fecha cuenta como
+        // duplicado, como antes. Sin candidato, 0 sentencias (techo estricto del lote).
+        const lapsed = lapsedByInstant.get(+when);
+        const released = lapsed
+          ? await releaseLapsedPublicHoldInTx(tx, { tenantId: actor.tenantId, hold: lapsed, now: new Date() })
+          : null;
         // `update: {}`: un reintento con la misma key converge a la fila que ya
         // existe sin pisarla. S07c: los mismos datos de fila que el alta simple.
         const row = await tx.booking.upsert({
@@ -3020,7 +3069,7 @@ async function createBookingsBatchImpl(
           }),
           select: { id: true, practitionerId: true, scheduledFor: true, roomId: true },
         });
-        return { kind: "ok" as const, isOverbook, row, otherBusy };
+        return { kind: "ok" as const, isOverbook, row, otherBusy, released };
       });
       // CF: el re-conteo vio otro servicio que el preflight no (commiteado en el medio): se informa en esa fecha,
       // como lo hubiera dicho el preflight (el status queda el del preflight, igual que con un bloqueo en vivo).
@@ -3039,6 +3088,16 @@ async function createBookingsBatchImpl(
         // CF4: el paso 4 agrupa por profesional → un lote de 20 suena UNA vez («Te agendaron 20 turnos»).
         notify: "created",
       });
+      // CF4 ZF1: la reserva vencida liberada (Sala de Espera), sin `notify`.
+      if (w.released) {
+        refs.push({
+          bookingId: w.released.id,
+          practitionerId: w.released.practitionerId,
+          scheduledFor: w.released.scheduledFor,
+          kind: "booking",
+          roomId: w.released.roomId,
+        });
+      }
       if (w.isOverbook) sobreturnos++;
     } catch (e) {
       // BO3-F: la tx de la fecha chocó contra el modo lectura / soporte: no se escribió nada y las demás fechas

@@ -137,7 +137,7 @@ describe("[AS-0a] Servicio sin servicios habilitados: copy explícito", () => {
 
   it("copy con el nombre y dónde se habilita", () => {
     expect(noServicesCopy("Lucía Méndez")).toBe(
-      "Lucía Méndez no tiene servicios habilitados · Configuración → Profesionales"
+      "Lucía Méndez no tiene servicios habilitados · Configuración › Profesionales"
     );
   });
 
@@ -154,7 +154,7 @@ describe("[AS-0a] Servicio sin servicios habilitados: copy explícito", () => {
       />
     );
     expect(empty).toContain("— Lucía Méndez no tiene servicios habilitados —");
-    expect(empty).toMatch(/role="status"[^>]*>Lucía Méndez no tiene servicios habilitados · Configuración → Profesionales/);
+    expect(empty).toMatch(/role="status"[^>]*>Lucía Méndez no tiene servicios habilitados · Configuración › Profesionales/);
 
     const ok = renderToStaticMarkup(
       <ServiceSection

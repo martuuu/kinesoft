@@ -9,12 +9,13 @@
  * Tres tarjetas, en este orden:
  *   1. «Dispositivos»: «Este dispositivo» y la lista (`PushDeviceCard`, movida tal cual desde «Mi agenda»): sin un
  *      dispositivo activo no llega ningún aviso, por eso va primero.
- *   2. «Avisos al celular»: los eventos que le aplican (`data.events`), uno por switch. Se guardan al tocar
+ *   2. «Avisos en tus dispositivos»: los eventos que le aplican (`data.events`), uno por switch. Se guardan al tocar
  *      (`updateNotificationPrefs`, una clave por patch) y optimistas con vuelta atrás. Sin VAPID en el server no se
  *      muestran: serían switches sin efecto (misma regla que el push de «Turnos online» en CF2).
  *   3. «Turnos online» (solo quien atiende): mail y notificación del turnero, la MISMA action de CF2
  *      (`setOwnBookingNotifications`, columnas del profesional en este consultorio).
- * Pie fijo (A.6): los avisos no muestran el nombre del paciente (D-CF2-11: se ven en la pantalla bloqueada).
+ * Pie (A.6): los avisos no muestran el nombre del paciente (D-CF2-11: se ven en la pantalla bloqueada). Solo con VAPID
+ * (ZF2/ZB-2): sin push no llega ningún aviso al dispositivo y el pie no describe nada.
  *
  * Consultorio en modo lectura: se ve todo y los switches quedan deshabilitados (las actions lo rechazan igual con
  * `writableError`). «Este dispositivo» sigue activo: registrar un dispositivo no escribe datos del consultorio.
@@ -115,7 +116,7 @@ export function AvisosPanel({ data, readOnly = false }: { data: ConfiguracionAvi
           {data.pushConfigured && (
             <SwitchRow
               label={MI_AGENDA_COPY.pushLabel}
-              hint={MI_AGENDA_COPY.pushHint}
+              hint={COPY.onlinePushHint}
               on={online.prefs.push}
               disabled={readOnly || online.pending}
               onToggle={() => online.prefs && online.write({ ...online.prefs, push: !online.prefs.push })}
@@ -125,9 +126,11 @@ export function AvisosPanel({ data, readOnly = false }: { data: ConfiguracionAvi
         </Section>
       )}
 
-      <p data-avisos-footer="" style={{ ...hintStyle, fontSize: 12.5, margin: "0 4px" }}>
-        {COPY.footer}
-      </p>
+      {data.pushConfigured && (
+        <p data-avisos-footer="" style={{ ...hintStyle, fontSize: 12.5, margin: "0 4px" }}>
+          {COPY.footer}
+        </p>
+      )}
     </div>
   );
 }

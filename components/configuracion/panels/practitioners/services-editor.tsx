@@ -23,7 +23,7 @@
  * apilada con etiquetas visibles (la fila tiene 7 columnas: no entra).
  *
  * CF2 (§29, T.C): sale la columna del aviso al reservar. El aviso de los turnos online
- * pasa a ser del profesional (mail / push en Configuración › Mi agenda), no por
+ * pasa a ser del profesional (mail / push en Configuración › Avisos), no por
  * servicio: el switch por servicio no mandaba nada que el profesional viera.
  * La columna `notifyOnBooking` sigue en la base y el borrador manda el valor
  * guardado (`rowToDraft` → `draftToInput`), así que guardar otra celda no lo
@@ -124,6 +124,14 @@ const freshState = (row: PractitionerServiceRow): RowState => freshServiceRowSta
  * `"self"`, CF4 §31.4: el profesional sin servicios llegaba acá sin saber qué hacer; el CTA abre el mismo drawer que
  * «Nuevo servicio». En `"config"` los servicios se crean en la pestaña Servicios, como siempre.
  */
+/**
+ * CF4 ZF2 (ZB-6): «Nuevo servicio» de la cabecera solo cuando ya hay servicios. Con 0, el estado vacío trae «Crear mi
+ * primer servicio» (el mismo drawer) y dos primarios que hacen lo mismo en el mismo bloque confundían el CTA.
+ */
+export function headerNewServiceVisible(i: { self: boolean; loaded: boolean; loadError: boolean; shownCount: number }): boolean {
+  return i.self && i.loaded && !i.loadError && i.shownCount > 0;
+}
+
 export function ServicesEmptyState({ self, onCreate }: { self: boolean; onCreate?: () => void }) {
   return (
     <div style={{ padding: 28, display: "grid", gap: 12, justifyItems: "center", textAlign: "center", color: "var(--navy-500)", fontSize: 13 }}>
@@ -392,7 +400,7 @@ export function ServicesEditor({
               )}
             </div>
           </div>
-          {self && rows !== null && !loadError && (
+          {headerNewServiceVisible({ self, loaded: rows !== null, loadError: !!loadError, shownCount: shownIds.size }) && (
             <div style={{ display: "grid", gap: 4, justifyItems: "end" }}>
               {/* CF3b (SV): con el tope de propios lleno se puede seguir creando para todo el consultorio. */}
               <Button

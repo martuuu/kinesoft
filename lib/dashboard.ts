@@ -43,6 +43,7 @@ import {
 import type { ActionResult } from "@/lib/validation";
 import type { Prisma } from "@prisma/client";
 import { dayWindow } from "@/lib/availability/day";
+import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 import { cajaScopeFor, cashTodayFrom } from "@/lib/caja-logic";
 import { collectedGroupsInTx } from "@/lib/caja-internal";
 import type { CashTodayRow, CashTodaySummary, CollectedGroup } from "@/lib/caja-types";
@@ -299,12 +300,18 @@ const _loadDashboardCounts = unstable_cache(
 
       // En una tx interactiva las sentencias van en serie por la misma conexión: el `Promise.all` de antes no
       // ganaba nada salvo conexiones (mismo razonamiento que `revenueAmountsInTx`). Mismas sentencias.
+      // CF4 ZF1 (ZA-2): la reserva del turnero vencida sin pago no es un turno (E2: «no aparece»; `isLapsedPublicHold`).
+      // Inicio la contaba en «Turnos de hoy» y la listaba en «Próximos turnos» con el nombre del paciente, aunque la
+      // agenda ya no la muestra. El corte usa el reloj REAL (no el `now` de mediodía del cache): con el cache de 60 s
+      // una reserva que vence en ese minuto puede verse hasta el próximo refresco. Mismas sentencias.
+      const lapsedCut = notLapsedPublicHoldWhere(new Date());
       const todayCount = await tx.booking.count({
         where: {
           tenantId,
           ...bookingWhere,
           scheduledFor: { gte: today, lt: tomorrow },
           status: { not: "CANCELLED" },
+          AND: [lapsedCut],
         },
       });
       const weekBookings = await tx.booking.findMany({
@@ -312,6 +319,7 @@ const _loadDashboardCounts = unstable_cache(
           tenantId,
           ...bookingWhere,
           scheduledFor: { gte: weekStart, lt: nextWeekStart },
+          AND: [lapsedCut],
         },
         select: { scheduledFor: true, status: true },
       });
@@ -415,6 +423,8 @@ const _loadDashboardCounts = unstable_cache(
                         where: {
                           scheduledFor: { gte: now },
                           status: { notIn: ["CANCELLED", "COMPLETED"] },
+                          // CF4 ZF1 (ZA-2): el próximo turno de «Recientes» tampoco es una reserva vencida.
+                          AND: [lapsedCut],
                         },
                         orderBy: { scheduledFor: "asc" },
                         take: 1,
@@ -442,6 +452,7 @@ const _loadDashboardCounts = unstable_cache(
           ...bookingWhere,
           scheduledFor: { gte: now },
           status: { notIn: ["CANCELLED", "COMPLETED"] },
+          AND: [lapsedCut],
         },
         orderBy: { scheduledFor: "asc" },
         take: 3,

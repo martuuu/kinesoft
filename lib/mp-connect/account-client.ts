@@ -100,9 +100,15 @@ function openField(accountId: string, box: string, field: MpCredentialField): st
   }
 }
 
-/** Espera máxima del lock de refresh: > `MP_HTTP_TIMEOUT_MS` (8 s), así quien espera ve terminar al que canjea. */
-export const MP_REFRESH_LOCK_TIMEOUT_MS = 10_000;
-/** La tx del refresh: lock (≤ 10 s) + HTTP (≤ 8 s) + escrituras. Pasado esto Prisma aborta con P2028. */
+/**
+ * Espera máxima del lock de refresh. CF4 ZF1 (ZA-3): era 10 s (> `MP_HTTP_TIMEOUT_MS`, 8 s, para que quien espera viera
+ * terminar al que canjea), pero 10 + 8 + escrituras quedaba pegado al `timeout` de 20 s de la tx: un P2028 DESPUÉS del
+ * canje pierde los tokens nuevos (MP ya rotó el refresh) y el próximo refresh da `invalid_grant` → «Reconectá» falso.
+ * Con 5 s, lock + HTTP + escrituras ≤ ~14 s. El costo: quien espera más de 5 s cae al camino de contención (token viejo
+ * si todavía vale, si no «network» → el webhook responde 503 y MP reintenta), que no rompe nada.
+ */
+export const MP_REFRESH_LOCK_TIMEOUT_MS = 5_000;
+/** La tx del refresh: lock (≤ 5 s) + HTTP (≤ 8 s) + escrituras. Pasado esto Prisma aborta con P2028. */
 const MP_REFRESH_TX_TIMEOUT_MS = 20_000;
 const MP_REFRESH_TX_MAX_WAIT_MS = 5_000;
 
@@ -161,12 +167,20 @@ async function ensureAccessToken(account: MpAccountRef, minValidityMs: number, o
   if (account.status !== "ACTIVE") return nonActive(account.status, access, expiresMs, nowMs);
 
   // ── Camino lento: serializado por cuenta. ──
+  // CF4 ZF1 (ZA-3): `exchange` lo llena `refreshUnderLock` cuando MP ya devolvió tokens nuevos. Si la tx muere después
+  // (P2028, deadlock, la lambda cortada antes del COMMIT), MP ya rotó el refresh y el guardado quedó inservible: no se
+  // puede deshacer, pero se deja rastro (sin tokens) y el request en curso usa el access NUEVO, que vale igual.
+  const exchange: RefreshExchange = { accessToken: null };
   try {
-    return await prismaService.$transaction((tx) => refreshUnderLock(tx, account, minValidityMs, opts), {
+    return await prismaService.$transaction((tx) => refreshUnderLock(tx, account, minValidityMs, opts, exchange), {
       timeout: MP_REFRESH_TX_TIMEOUT_MS,
       maxWait: MP_REFRESH_TX_MAX_WAIT_MS,
     });
   } catch (err) {
+    if (exchange.accessToken !== null) {
+      logger.error("mp_connect.refresh.tx_aborted_after_exchange", { accountId: account.id, error: errName(err) });
+      return { accessToken: exchange.accessToken, refreshed: false };
+    }
     if (!isRefreshContention(err)) throw err;
     // Otro refresher tiene el lock hace más de 10 s (MP colgado) o hubo deadlock: no se espera más. Se re-lee AFUERA:
     // si el otro ya guardó, ese token; si el viejo todavía no venció, sirve unos minutos; si no, «network» (el webhook
@@ -192,11 +206,15 @@ function errName(e: unknown): string {
   return (e as Error)?.name ?? "unknown";
 }
 
+/** Lo que el canje dejó en memoria (solo el caller de `refreshUnderLock` lo lee, nunca sale del módulo). */
+type RefreshExchange = { accessToken: string | null };
+
 async function refreshUnderLock(
   tx: Prisma.TransactionClient,
   account: MpAccountRef,
   minValidityMs: number,
-  opts: RefreshOpts
+  opts: RefreshOpts,
+  exchange: RefreshExchange
 ): Promise<TokenResult> {
   const lockMs = lockTimeoutOverrideMs ?? MP_REFRESH_LOCK_TIMEOUT_MS;
   // `set_config(…, true)` = SET LOCAL parametrizado: vale solo para esta tx.
@@ -254,6 +272,8 @@ async function refreshUnderLock(
       logger.error("mp_connect.refresh.user_mismatch", { accountId: account.id });
       return { error: "reauth", marked: false };
     }
+    // Desde acá MP ya rotó el refresh: si la tx se cae antes del COMMIT, el caller lo registra (ZA-3).
+    exchange.accessToken = r.accessToken;
 
     const accessTokenBox = sealSecret(r.accessToken, mpCredentialAad(account.id, "accessToken"));
     const refreshTokenBox = sealSecret(r.refreshToken, mpCredentialAad(account.id, "refreshToken"));

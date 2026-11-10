@@ -7,7 +7,7 @@
  *   `AppShell` como prop `userPhotoUrl` y se publica acá: la leen el menú de cuenta de la barra superior y de la barra
  *   móvil (`TopbarAccountMenu`) y el `ProfileMenu` del dashboard (chrome «Barra lateral") sin pasar props por `TopBar`
  *   ni por el dashboard. `TenantBrand` NO cambia (contrato): la foto es de la persona, no del consultorio.
- * - Setter: «Tu foto» (Configuración › Mi agenda) lo llama al subir o quitar la foto para que el avatar cambie al toque.
+ * - Setter: «Tu foto» (Configuración › Mi agenda › Tu perfil) lo llama al subir o quitar la foto para que el avatar cambie al toque.
  *   El layout solo se vuelve a pintar si la action revalida (o en la próxima carga completa); cuando llega un valor
  *   nuevo del server, manda ese.
  * - Fuera del provider (tests, render suelto): null y un setter que no hace nada → el avatar de siempre (iniciales).

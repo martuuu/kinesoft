@@ -32,6 +32,8 @@ import "server-only";
  */
 import type { Prisma } from "@prisma/client";
 import type { DbClient } from "@/lib/rls";
+import { isLapsedPublicHold } from "@/lib/booking-capacity";
+import type { LapsedHoldCandidate } from "@/lib/booking-lapsed-hold-internal";
 import {
   addDays,
   dayKeyOf,
@@ -133,6 +135,13 @@ export type PlanAvailability = {
   bookings: PlanAvailabilityBooking[];
   /** Detalle de los turnos del paciente en el pool, por id. */
   patientBookings: Map<string, PatientBookingDetail>;
+  /**
+   * CF4 ZF1 (ZA-1): reservas del turnero del paciente vencidas sin pago (`isLapsedPublicHold`), por instante
+   * (`+scheduledFor`). NO están en `bookings`: no son turnos (E2), y antes la fila que caía en una salía «duplicado»
+   * no adoptable («mover» o «sin turno») por un turno que la agenda no muestra. El commit libera la del instante de
+   * cada turno que crea (`commitPlanRowsInTx`, misma tx, antes del INSERT: el índice parcial la sigue contando).
+   */
+  lapsedPatientHolds: Map<number, LapsedHoldCandidate>;
 };
 
 /**
@@ -155,6 +164,8 @@ export async function loadPlanAvailabilityInTx(
     rows: ReadonlyArray<{ at: Date }>;
     /** Destinos explícitos (`move.at`) que tienen que estar cargados. */
     extraInstants?: ReadonlyArray<Date>;
+    /** Reloj del clasificador (para `isLapsedPublicHold`); default: ahora. */
+    now?: Date;
   }
 ): Promise<PlanAvailability> {
   const days = planCandidateDays(o.rows, { durationMin: o.durationMin, extraInstants: o.extraInstants });
@@ -192,11 +203,26 @@ export async function loadPlanAvailabilityInTx(
   // Los de otros pacientes quedan con `programId/sessionId` AUSENTES (undefined):
   // `isAdoptable` los trata como "no se sabe" → no adoptables. Nunca son
   // duplicado de una fila de este paciente igual.
-  const bookings: PlanAvailabilityBooking[] = input.bookings.map((b) => {
+  const now = o.now ?? new Date();
+  const lapsedPatientHolds = new Map<number, LapsedHoldCandidate>();
+  const bookings: PlanAvailabilityBooking[] = [];
+  for (const b of input.bookings) {
     const d = patientBookings.get(b.id);
-    return d ? { ...b, updatedAt: d.updatedAt, programId: d.programId, sessionId: d.sessionId } : { ...b };
-  });
-  return { input, rangesFor, bookings, patientBookings };
+    // CF4 ZF1 (ZA-1): la vencida del paciente sale del pool (ver `lapsedPatientHolds`). Las de otros pacientes se
+    // quedan: no retienen cupo, ni otro servicio (`isHoldingCapacity` ya las ignora) y nunca son duplicado de esta fila.
+    if (b.patientId === o.patientId && isLapsedPublicHold(b, now)) {
+      lapsedPatientHolds.set(+b.scheduledFor, {
+        id: b.id,
+        practitionerId: b.practitionerId,
+        scheduledFor: b.scheduledFor,
+        roomId: b.roomId ?? null,
+        ...(d ? { updatedAt: d.updatedAt } : {}),
+      });
+      continue;
+    }
+    bookings.push(d ? { ...b, updatedAt: d.updatedAt, programId: d.programId, sessionId: d.sessionId } : { ...b });
+  }
+  return { input, rangesFor, bookings, patientBookings, lapsedPatientHolds };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

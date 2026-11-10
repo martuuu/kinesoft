@@ -78,6 +78,11 @@ describe("[VX2-e] paso Consultorio", () => {
     expect(h).toContain('id="onb-owner-clinical-help"');
   });
 
+  it("[CF4-ZF2-12] la ayuda de «Kinesiología y osteopatía» sigue nombrando el diagnóstico (salió la pantalla, no el módulo)", () => {
+    const t = text(html(<StepClinic tenant={null} patientIdentity={false} legalAccepted />));
+    expect(t).toContain("Agenda, pacientes y cobros, más planes de tratamiento, sesiones, diagnóstico y ejercicios.");
+  });
+
   it("re-entrando (con tenant) no se pregunta: el paso no lo cambia", () => {
     const t = text(html(<StepClinic tenant={TENANT} patientIdentity={false} legalAccepted />));
     expect(t).not.toContain("¿Atendés pacientes?");
