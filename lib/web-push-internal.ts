@@ -35,10 +35,28 @@ class PushTimeoutError extends Error {
   }
 }
 
-async function loadWebPush(): Promise<WebPushModule> {
-  const mod = (await import("web-push")) as WebPushModule & { default?: WebPushModule };
-  // CommonJS: según el bundler llega como namespace o como `default`.
-  return mod.default ?? mod;
+/**
+ * CF4: una sola carga por proceso, compartida. Desde CF4 el paso de avisos manda a VARIOS usuarios en paralelo
+ * (`Promise.allSettled` en `push-events-internal`), y con N `import()` concurrentes el mocker de vitest a veces
+ * resolvía el paquete REAL en uno de ellos (medido en `[CF4-PNK16]`: `ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY` del
+ * `web-push` verdadero con las claves de prueba). Memoizar la promesa lo evita y en prod ahorra re-resolver el módulo
+ * en cada envío. Si la carga falla, se olvida la promesa para que el próximo envío reintente.
+ */
+let webPushLoad: Promise<WebPushModule> | null = null;
+
+function loadWebPush(): Promise<WebPushModule> {
+  webPushLoad ??= import("web-push").then(
+    (m) => {
+      const mod = m as WebPushModule & { default?: WebPushModule };
+      // CommonJS: según el bundler llega como namespace o como `default`.
+      return mod.default ?? mod;
+    },
+    (err) => {
+      webPushLoad = null;
+      throw err;
+    }
+  );
+  return webPushLoad;
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -62,13 +80,14 @@ async function deliver(
   vapid: WebPushVapid,
   sub: SubRow,
   body: string,
-  timeoutMs: number
+  timeoutMs: number,
+  ttlSeconds: number
 ): Promise<{ outcome: Outcome; status: number | null; timeout: boolean }> {
   try {
     await withTimeout(
       wp.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, body, {
         vapidDetails: { subject: vapid.subject, publicKey: vapid.publicKey, privateKey: vapid.privateKey },
-        TTL: PUSH_TTL_SECONDS,
+        TTL: ttlSeconds,
         urgency: "high",
         // Timeout de socket de web-push: aborta el request colgado. No alcanza solo (es por inactividad, no total), por
         // eso además el `Promise.race`.
@@ -102,14 +121,21 @@ async function deliver(
   }
 }
 
+/**
+ * `opts.ttlSeconds` (CF4, aditivo): cuánto guarda el push service el aviso si el teléfono está apagado. Default
+ * `PUSH_TTL_SECONDS` (1 h, el de CF2). «Llegó tu paciente» usa 900 s: si el teléfono vuelve una hora después, el
+ * paciente ya está atendido y el aviso solo confunde. Valores fuera de rango caen al default.
+ */
 export async function sendPushToUser(
   userId: string,
   payload: PushPayload,
-  opts?: { timeoutMs?: number }
+  opts?: { timeoutMs?: number; ttlSeconds?: number }
 ): Promise<PushSendResult> {
   const vapid = webPushVapid();
   if (!vapid) return { ...EMPTY };
   const timeoutMs = opts?.timeoutMs ?? PUSH_SEND_TIMEOUT_MS;
+  const ttl = opts?.ttlSeconds;
+  const ttlSeconds = typeof ttl === "number" && Number.isInteger(ttl) && ttl > 0 && ttl <= PUSH_TTL_SECONDS ? ttl : PUSH_TTL_SECONDS;
   try {
     const subs = await prismaService.pushSubscription.findMany({
       where: { userId },
@@ -120,7 +146,7 @@ export async function sendPushToUser(
     const wp = await loadWebPush();
     const body = JSON.stringify(clampPushPayload(payload));
     // ≤ 10 por usuario (D-CF2-12): en paralelo, para que el tope de tiempo sea el de UNA entrega.
-    const results = await Promise.allSettled(subs.map((s) => deliver(wp, vapid, s, body, timeoutMs)));
+    const results = await Promise.allSettled(subs.map((s) => deliver(wp, vapid, s, body, timeoutMs, ttlSeconds)));
 
     const out: PushSendResult = { ...EMPTY };
     const statuses: number[] = [];

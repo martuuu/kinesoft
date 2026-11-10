@@ -225,8 +225,14 @@ export async function updateService(...args: Parameters<typeof updateServiceImpl
 
 async function updateServiceImpl(
   id: string,
-  raw: Partial<z.input<typeof ServiceInput>>
-): Promise<ActionResult> {
+  raw: Partial<z.input<typeof ServiceInput>>,
+  /**
+   * CF4 (LU, hallazgo M2, D-CF4-10): ISO del `Service.updatedAt` (M25) que leyó el drawer; si la fila cambió desde
+   * entonces, «stale» sin escribir. `undefined` = sin chequeo (onboarding, scripts, tests, bundle viejo en el deploy).
+   */
+  expectedUpdatedAt?: string
+): Promise<ActionResult<{ updatedAt: string }>> {
+  if (expectedUpdatedAt !== undefined && typeof expectedUpdatedAt !== "string") return { ok: false, error: "Datos inválidos" };
   const { actor, via } = await serviceWriteScope();
   const owned = await runWithRls(actor.tenantId, (tx) => tx.service.findFirst({
     where: { id, tenantId: actor.tenantId },
@@ -261,23 +267,27 @@ async function updateServiceImpl(
     }));
     if (!ownedPrac) return { ok: false, error: PRACTITIONER_NOT_BOOKABLE };
   }
+  const checked = expectedUpdatedAt !== undefined;
+  let written: Date;
   try {
     // Lectura del "antes", update y audit en la misma transacción: el audit
     // antes/después (A2b-S-cfg) tiene que describir exactamente lo que
     // pisó este update, no lo que otro guardado dejó un instante antes, y
     // (PL-A2, §20.5.9) un rollback no deja audit de un cambio de precio que no pasó.
     const ownPid = via === "self" ? actor.practitionerId : null;
-    await runWithRls(actor.tenantId, async (tx) => {
+    written = await runWithRls(actor.tenantId, async (tx) => {
       // Vía propia: la pertenencia se vuelve a exigir DENTRO de la tx (si el Titular lo reasignó entre la lectura de
       // arriba y acá, no se pisa) y el profesional tiene que seguir siendo reservable y del usuario.
       if (via === "self" && actor.practitionerId) await assertOwnPractitioner(tx, actor, actor.practitionerId);
       const beforeRow = await tx.service.findFirst({
         // IAM-4a: por la vía propia el gate garantizó `actor.practitionerId`; `ownPid` nunca es null acá (sin `null === null`).
         where: { id, tenantId: actor.tenantId, ...(via === "self" && ownPid ? { practitionerId: ownPid } : {}) },
-        select: { name: true, priceCents: true, practiceId: true, discipline: true, practitionerId: true },
+        select: { name: true, priceCents: true, practiceId: true, discipline: true, practitionerId: true, updatedAt: true },
       });
       if (!beforeRow) throw new ServiceGone();
-      const { practitionerId: ownerBefore, ...before } = beforeRow;
+      // CF4 (LU): la versión que vio el drawer contra la de ahora (milisegundos: TIMESTAMP(3) y el ISO del cliente).
+      if (expectedUpdatedAt !== undefined && beforeRow.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)) throw new StaleService();
+      const { practitionerId: ownerBefore, updatedAt: versionBefore, ...before } = beforeRow;
       // La FK practiceId saltea RLS: práctica existente y no archivada, acá.
       // Solo si CAMBIA: si Plataforma archiva la práctica que el servicio ya
       // tenía, editar el precio no puede empezar a fallar por eso.
@@ -293,16 +303,25 @@ async function updateServiceImpl(
       // sobre la versión nueva de la fila (READ COMMITTED), no matchea y Prisma tira P2025 → «Servicio no
       // encontrado.». Sin esto, el propio pisaba el precio de un servicio que ya era de otro. `tenantId` a mano
       // (BYPASSRLS en prod). Misma sentencia: +0.
-      const { practitionerId: ownerAfter, ...after } = await tx.service.update({
-        where: { id, tenantId: actor.tenantId, ...(via === "self" && ownPid ? { practitionerId: ownPid } : {}) },
+      // CF4 (LU): con versión, también va en el WHERE (CAS en la misma sentencia: el SELECT de arriba no lockea); si
+      // otro guardó en el medio, P2025 → stale. La versión nueva es estrictamente mayor que la vieja (dos guardados en
+      // el mismo milisegundo darían la misma y el segundo editor no se enteraría).
+      const { practitionerId: ownerAfter, updatedAt: versionAfter, ...after } = await tx.service.update({
+        where: {
+          id,
+          tenantId: actor.tenantId,
+          ...(via === "self" && ownPid ? { practitionerId: ownPid } : {}),
+          ...(checked ? { updatedAt: versionBefore } : {}),
+        },
         data: {
           ...parsed.data,
+          updatedAt: new Date(Math.max(Date.now(), versionBefore.getTime() + 1)),
           description: parsed.data.description === "" ? null : parsed.data.description,
           color: parsed.data.color === "" ? null : parsed.data.color,
           practitionerId:
             parsed.data.practitionerId === "" ? null : parsed.data.practitionerId,
         },
-        select: { name: true, priceCents: true, practiceId: true, discipline: true, practitionerId: true },
+        select: { name: true, priceCents: true, practiceId: true, discipline: true, practitionerId: true, updatedAt: true },
       });
       // CF3 ZF3 (M): en un servicio PROPIO el precio se edita solo en «Editar» (el Drawer); un `priceCents` viejo en
       // la fila del dueño (PractitionerService) ganaría en la escalera y el cambio del Drawer no tendría efecto. Si el
@@ -353,6 +372,7 @@ async function updateServiceImpl(
         // el fallback del copago) y hasta A2 el audit no decía de cuánto a cuánto.
         ...(changes ? { payload: via === "self" ? { ...changes, via } : changes } : via === "self" ? { payload: { via } } : {}),
       });
+      return versionAfter;
     });
   } catch (e) {
     // EV1-E2 (readonly-residual-actions): modo lectura / soporte → su copy, no el genérico de abajo.
@@ -360,8 +380,12 @@ async function updateServiceImpl(
     if (ro) return ro;
     if (e instanceof PracticeNotFound) return { ok: false, error: e.message };
     if (e instanceof ServiceGone) return { ok: false, error: "Servicio no encontrado." };
-    // B4: el UPDATE con la pertenencia en el WHERE no encontró la fila (reasignada o borrada en el medio).
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") return { ok: false, error: "Servicio no encontrado." };
+    if (e instanceof StaleService) return { ok: false, error: SERVICES_COPY.stale };
+    // B4: el UPDATE con la pertenencia en el WHERE no encontró la fila (reasignada o borrada en el medio). CF4 (LU):
+    // con versión, lo más probable es que otro la haya guardado en el medio (una reasignación también la cambia).
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
+      return { ok: false, error: checked ? SERVICES_COPY.stale : "Servicio no encontrado." };
+    }
     if (e instanceof OwnPractitionerGone) return { ok: false, error: SERVICES_COPY.notBookable };
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       return { ok: false, error: "Ya existe un servicio con ese nombre." };
@@ -370,13 +394,15 @@ async function updateServiceImpl(
     return { ok: false, error: "No pudimos guardar el servicio." };
   }
   revalidateServices(actor.tenantId);
-  return { ok: true, data: undefined };
+  return { ok: true, data: { updatedAt: written.toISOString() } };
 }
 
 /** Corta (y revierte) la tx de update cuando el `practiceId` pedido no es utilizable. */
 class PracticeNotFound extends Error {}
 /** Corta la tx de update cuando el servicio ya no existe (o, por la vía propia, dejó de ser del actor). */
 class ServiceGone extends Error {}
+/** CF4 (LU): el servicio cambió desde que el drawer lo leyó (versión distinta). Corta y revierte la tx. */
+class StaleService extends Error {}
 
 /**
  * Vía propia: el `Practitioner` del Actor sigue siendo del USUARIO, del tenant y reservable (`writablePractitionerWhere`;
@@ -420,7 +446,12 @@ export async function deleteService(...args: Parameters<typeof deleteServiceImpl
   return withReadOnlyResult(() => withSupportWritable("lib/services.ts#deleteService", () => deleteServiceImpl(...args)));
 }
 
-async function deleteServiceImpl(id: string): Promise<ActionResult> {
+async function deleteServiceImpl(
+  id: string,
+  /** CF4 (LU, D-CF4-10): versión que vio el drawer; `undefined` = sin chequeo (onboarding, scripts, tests). */
+  expectedUpdatedAt?: string
+): Promise<ActionResult> {
+  if (expectedUpdatedAt !== undefined && typeof expectedUpdatedAt !== "string") return { ok: false, error: "Datos inválidos" };
   const { actor, via } = await serviceWriteScope();
   // ES2a → S13: M1 dejó `TreatmentProgram.serviceId` en RESTRICT (un plan no
   // puede quedar sin servicio en silencio) y `Booking.serviceId` ya lo era.
@@ -429,23 +460,32 @@ async function deleteServiceImpl(id: string): Promise<ActionResult> {
   // cuentan todos los planes, archivados y cancelados incluidos: la FK no mira
   // el estado. `PlanTemplate.serviceId` es SET NULL: una plantilla no bloquea,
   // queda sin servicio y el editor lo pide al usarla.
-  let outcome: "not-found" | "in-use" | "deleted";
+  let outcome: "not-found" | "in-use" | "stale" | "deleted";
+  const checked = expectedUpdatedAt !== undefined;
   // Por la vía propia el gate garantizó `actor.practitionerId` (IAM-4a: nunca `null` como dueño).
   const ownPid = via === "self" ? actor.practitionerId : null;
   try {
     outcome = await runWithRls(actor.tenantId, async (tx) => {
       const owned = await tx.service.findFirst({
         where: { id, tenantId: actor.tenantId },
-        select: { practitionerId: true, _count: { select: { bookings: true, programs: true } } },
+        select: { practitionerId: true, updatedAt: true, _count: { select: { bookings: true, programs: true } } },
       });
       if (!owned) return "not-found" as const;
       // CF3 (D-CF3-6): por la vía propia, solo un servicio suyo (el del consultorio o el de otro = lo de siempre).
       if (via === "self" && !isActorPractitioner(actor, owned.practitionerId)) throw new ForbiddenError(ADMIN_MSG);
+      // CF4 (LU, M2): no se borra algo distinto de lo que el usuario estaba mirando (otro le cambió nombre o precio).
+      if (expectedUpdatedAt !== undefined && owned.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)) return "stale" as const;
       if (owned._count.bookings > 0 || owned._count.programs > 0) return "in-use" as const;
       // CF3 ZF1 (B4): pertenencia también en el WHERE del DELETE (la lectura de arriba no lockea): un servicio
       // reasignado en el medio no lo borra el profesional anterior (P2025 → «Servicio no encontrado.»).
+      // CF4 (LU): con versión, también en el WHERE (CAS; P2025 → stale).
       await tx.service.delete({
-        where: { id, tenantId: actor.tenantId, ...(via === "self" && ownPid ? { practitionerId: ownPid } : {}) },
+        where: {
+          id,
+          tenantId: actor.tenantId,
+          ...(via === "self" && ownPid ? { practitionerId: ownPid } : {}),
+          ...(checked ? { updatedAt: owned.updatedAt } : {}),
+        },
       });
       await auditInTx(tx, {
         tenantId: actor.tenantId,
@@ -468,13 +508,16 @@ async function deleteServiceImpl(id: string): Promise<ActionResult> {
       if (e instanceof ForbiddenError) throw e;
       const ro = readOnlyFailure(e);
       if (ro) return ro;
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") return { ok: false, error: "Servicio no encontrado." };
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
+        return { ok: false, error: checked ? SERVICES_COPY.staleDelete : "Servicio no encontrado." };
+      }
       logger.error("service.delete.failed", { err: e instanceof Error ? e.message : String(e) });
       return { ok: false, error: "No pudimos borrar el servicio." };
     }
   }
   if (outcome === "not-found") return { ok: false, error: "Servicio no encontrado." };
   if (outcome === "in-use") return { ok: false, error: DELETE_IN_USE_MSG };
+  if (outcome === "stale") return { ok: false, error: SERVICES_COPY.staleDelete };
   revalidateServices(actor.tenantId);
   return { ok: true, data: undefined };
 }

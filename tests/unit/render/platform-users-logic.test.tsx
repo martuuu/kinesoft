@@ -55,7 +55,7 @@ describe("[BO3-D] users-logic · detalle", () => {
 
   it("[BO3 integrador] rótulo del rol con la vertical del consultorio", () => {
     expect(membershipRoleLabel("PRACTITIONER", "GENERAL")).toBe("Profesional");
-    expect(membershipRoleLabel("PRACTITIONER", "KINESIOLOGY")).toBe("Kinesiólogo/a");
+    expect(membershipRoleLabel("PRACTITIONER", "KINESIOLOGY")).toBe("Profesional"); // CF4-PRO
     expect(membershipRoleLabel("OWNER", "GENERAL")).toBe("Titular");
   });
 

@@ -5,12 +5,12 @@
 import type { Role, TenantVertical } from "@prisma/client";
 
 /**
- * Etiqueta del rol. Solo el profesional depende de la vertical: un
- * consultorio General no es de kinesiología (EV0, `Tenant.vertical`). Sin
- * vertical (pantallas fuera del consultorio, o un componente que todavía no
- * la recibe) cae a «Kinesiólogo/a», que es lo que veía todo el mundo antes.
+ * Etiqueta del rol. CF4 (PRO, decisión de Martin del 09-nov): el PRACTITIONER es «Profesional» en TODAS las verticales
+ * (antes, en Kinesiología, «Kinesiólogo/a», que no le cabe al osteópata ni a quien no es kinesiólogo). La etiqueta ya
+ * no depende de la vertical; el parámetro queda para no romper a los ~20 consumidores que la pasan (Usuarios,
+ * invitación, Plataforma, selector, onboarding) y por si un rol vuelve a necesitarla.
  */
-export function roleLabel(role: Role, vertical?: TenantVertical | null, opts?: { clinical?: boolean }): string {
+export function roleLabel(role: Role, _vertical?: TenantVertical | null, opts?: { clinical?: boolean }): string {
   // PL-1b (C-PL5, decisión 8): el Titular que no atiende se rotula «(sin agenda)» para que en Usuarios y en la banda
   // se entienda por qué no tiene agenda ni ve historias clínicas. El Administrador/a no: desde §20.17 nunca atiende,
   // así que el sufijo no distingue nada. Sin `opts.clinical` (o `true`) la etiqueta es la de siempre.
@@ -23,7 +23,7 @@ export function roleLabel(role: Role, vertical?: TenantVertical | null, opts?: {
     case "ADMIN":
       return "Administrador/a";
     case "PRACTITIONER":
-      return vertical === "GENERAL" ? "Profesional" : "Kinesiólogo/a";
+      return "Profesional";
     case "ASSISTANT":
       return "Secretario/a";
     case "BILLING":

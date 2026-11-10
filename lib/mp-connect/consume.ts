@@ -10,6 +10,13 @@ import { afterBookingsCommitted } from "@/lib/booking-events-internal";
 import { notifyTenantOwners } from "@/lib/notifications-internal";
 import { notifyPractitionerOfOnlineBooking } from "@/lib/booking-pro-notify-internal";
 import { applyOnlineChargeToBookingInTx } from "@/lib/booking-copago-internal";
+import { lockAgendaKeysMany } from "@/lib/booking-cap-lock";
+import {
+  lateConfirmLockKeys,
+  lateConfirmVerdictInTx,
+  sameLateConfirmWindow,
+  type LateConfirmWindow,
+} from "@/lib/booking-late-confirm-internal";
 import { findAccountByWebhookRef } from "@/lib/mp-connect/accounts-internal";
 import { mpExpirePreference, withAccountToken, type MpAccountRef } from "@/lib/mp-connect/account-client";
 import { mpFetch, type MpFetchResult } from "@/lib/mp-connect/http";
@@ -17,6 +24,7 @@ import {
   bookingEffectFor,
   mapMpStatus,
   nextChargeStatus,
+  paidWithinHold,
   receiptColumnsFrom,
   type BookingEffect,
   type ChargeKind,
@@ -37,9 +45,19 @@ import {
  *   3. Chequeos (cualquiera falla → 200 ignorado, no hay nada que reintentar): pago visible para ese token (404 = de otro
  *      vendedor), `collector_id` = la cuenta, `live_mode` según el modo, ARS, `external_reference` = `oc:<id>` de un cobro
  *      de ESA cuenta y ESE consultorio.
- *   4. Tx: `Booking FOR UPDATE` → `OnlineCharge FOR UPDATE` (mismo orden que el cobro a mano; el trigger de la seña
- *      escribe Booking con ese lock ya tomado) → idempotencia por (id, estado, reintegrado) en los intentos → monto ±5
- *      centavos → `nextChargeStatus` → comprobante (`receiptColumnsFrom`) → efecto sobre el turno por el escritor único.
+ *   4. Tx: [reserva temporal del turnero: locks de agenda] → `Booking FOR UPDATE` → `OnlineCharge FOR UPDATE` (mismo
+ *      orden que el cobro a mano; el trigger de la seña escribe Booking con ese lock ya tomado) → idempotencia por (id,
+ *      estado, reintegrado) en los intentos → monto ±5 centavos → `nextChargeStatus` → comprobante
+ *      (`receiptColumnsFrom`) → efecto sobre el turno por el escritor único.
+ *
+ *      CF4 (E2, decisión 16 de Martin: cobro obligatorio = pasarela de 15 min; reemplaza TP-D24): el pago CONFIRMA la
+ *      reserva temporal solo si MP lo aprobó dentro del plazo (`paidWithinHold`, con el `date_approved` del GET de arriba)
+ *      y el horario sigue libre. Con la reserva todavía reteniendo cupo (`isHoldingCapacity`) el horario es suyo y no se
+ *      consulta nada; si ya no lo retiene, `lateConfirmVerdictInTx` (cupo / otro servicio / tope del intervalo) con los
+ *      locks de agenda tomados ANTES del lock de fila (orden C2). En cualquier otro caso el turno NO se confirma (queda la
+ *      reserva vencida, nunca sobreturno), el cobro queda PAID para conciliar y se avisa «Pago recibido fuera de
+ *      término». Las claves salen del horario leído ANTES de la tx: si la agenda lo movió en el medio, se relee y se
+ *      reintenta una vez; si vuelve a pasar, 503 y MP reintenta.
  *   5. Después del commit (nunca adentro: un rollback no puede dejar un aviso de algo que no quedó escrito): la
  *      campana (`notifyTenantOwners`), `afterBookingsCommitted`, el aviso al profesional si el pago confirmó un turno
  *      del turnero, y al pasar a PAID vencer la preferencia (evita un segundo pago).
@@ -140,6 +158,27 @@ async function fetchPayment(account: MpAccountRef, paymentId: string): Promise<F
 
 type Notice = { title: string; body: string };
 
+/**
+ * El turno cambió de profesional, servicio u horario entre la lectura de afuera (de donde salen las claves de agenda)
+ * y el lock de fila: las claves tomadas no lo cubren. Revierte la tx y el caller reintenta con una lectura nueva.
+ */
+class LateConfirmRelock extends Error {
+  constructor() {
+    super("late_confirm_relock");
+  }
+}
+
+const windowOf = (
+  tenantId: string,
+  b: { practitionerId: string; serviceId: string; scheduledFor: Date; durationMin: number }
+): LateConfirmWindow => ({
+  tenantId,
+  practitionerId: b.practitionerId,
+  serviceId: b.serviceId,
+  start: b.scheduledFor,
+  end: new Date(b.scheduledFor.getTime() + b.durationMin * 60_000),
+});
+
 type TxOutcome =
   | { kind: "replay" }
   | {
@@ -153,6 +192,8 @@ type TxOutcome =
       bookingWritten: boolean;
       /** El pago aplicó el efecto `confirm` (PENDING del turnero → CONFIRMED): el turno online recién quedó reservado. */
       bookingConfirmed: boolean;
+      /** CF4 (E2): el pago iba a confirmar la reserva temporal pero llegó fuera de término o el horario ya no estaba libre. */
+      holdLapsed: "late" | "occupied" | null;
       notice: Notice | null;
       charge: { practitionerId: string; patientId: string; createdByUserId: string | null; preferenceId: string | null };
       booking: { id: string; practitionerId: string; scheduledFor: Date; roomId: string | null } | null;
@@ -194,10 +235,18 @@ export async function consumeConnectWebhook(o: {
   const ref = typeof pay.external_reference === "string" ? OC_RE.exec(pay.external_reference.trim()) : null;
   if (!ref) return ignore("not_ours");
   const chargeId = ref[1];
-  const head = await prismaService.onlineCharge.findFirst({
-    where: { id: chargeId, tenantId: account.tenantId, mpAccountId: account.id },
-    select: { id: true, bookingId: true },
-  });
+  const readHead = () =>
+    prismaService.onlineCharge.findFirst({
+      where: { id: chargeId, tenantId: account.tenantId, mpAccountId: account.id },
+      select: {
+        id: true,
+        bookingId: true,
+        origin: true,
+        // CF4 (E2): el horario de la reserva para las claves de agenda (+1 sentencia por la relación).
+        booking: { select: { status: true, practitionerId: true, serviceId: true, scheduledFor: true, durationMin: true } },
+      },
+    });
+  let head = await readHead();
   if (!head) return ignore("charge_not_found");
 
   const mpId = o.paymentId;
@@ -209,10 +258,17 @@ export async function consumeConnectWebhook(o: {
   const now = new Date();
   const tenantId = account.tenantId;
 
-  const outcome = await prismaService.$transaction(async (tx): Promise<TxOutcome> => {
+  // CF4 (E2): solo la reserva temporal del turnero (cobro TURNERO + turno PENDING) puede recibir el efecto `confirm`;
+  // para el resto (links, turnos ya confirmados o cancelados) no se toma ningún lock de agenda (0 sentencias nuevas).
+  const lockWindowOf = (h: NonNullable<typeof head>): LateConfirmWindow | null =>
+    h.origin === "TURNERO" && h.booking?.status === "PENDING" ? windowOf(tenantId, h.booking) : null;
+
+  const runTx = (bookingId: string | null, lockWindow: LateConfirmWindow | null) => prismaService.$transaction(async (tx): Promise<TxOutcome> => {
+    // Orden C2 (`lib/booking-cap-lock.ts`): locks de agenda (cupo → día → hora, una sentencia) ANTES de las filas.
+    if (lockWindow) await lockAgendaKeysMany(tx, lateConfirmLockKeys(lockWindow));
     // Orden de locks de M18: turno → cobro (el cobro a mano también toma el turno primero).
-    if (head.bookingId) {
-      await tx.$queryRaw`SELECT "id" FROM "Booking" WHERE "id" = ${head.bookingId} AND "tenantId" = ${tenantId} FOR UPDATE`;
+    if (bookingId) {
+      await tx.$queryRaw`SELECT "id" FROM "Booking" WHERE "id" = ${bookingId} AND "tenantId" = ${tenantId} FOR UPDATE`;
     }
     await tx.$queryRaw`SELECT "id" FROM "OnlineCharge" WHERE "id" = ${chargeId} AND "tenantId" = ${tenantId} FOR UPDATE`;
     const c = await tx.onlineCharge.findFirstOrThrow({
@@ -243,15 +299,24 @@ export async function consumeConnectWebhook(o: {
             copagoPaymentMethod: true,
             copagoCollectedById: true,
             practitionerId: true,
+            serviceId: true,
             scheduledFor: true,
+            durationMin: true,
             roomId: true,
             createdAt: true,
             patientId: true,
             idempotencyKey: true,
-            service: { select: { name: true } },
+            service: { select: { name: true, id: true, durationMin: true, maxConcurrent: true, practitionerId: true } },
           },
         })
       : null;
+    // CF4 (E2): con la fila ya bloqueada, ¿las claves de agenda tomadas cubren este turno? Una reserva del turnero que
+    // sigue PENDING tiene que llegar con su ventana exacta (la agenda pudo moverla, o «Deshacer» volverla a PENDING,
+    // entre la lectura de afuera y el lock). Si no, se revierte y se reintenta: confirmar sin el lock correcto es la
+    // carrera de [CF4-MPW4] (dos turnos en un cupo 1).
+    if (bk && c.origin === "TURNERO" && bk.status === "PENDING" && (!lockWindow || !sameLateConfirmWindow(lockWindow, windowOf(tenantId, bk)))) {
+      throw new LateConfirmRelock();
+    }
 
     // Idempotencia por (id, estado, reintegrado): el mismo evento reenviado no escribe, no avisa ni emite. El monto
     // reintegrado entra en la clave porque un reintegro PARCIAL llega como `approved` con el mismo id.
@@ -306,6 +371,7 @@ export async function consumeConnectWebhook(o: {
     // ── Efecto sobre el turno (escritor único) ──
     let bookingWritten = false;
     let bookingConfirmed = false;
+    let holdLapsed: "late" | "occupied" | null = null;
     const bookingWasPaid = bk?.paymentStatus === "PAID";
     if (bk && transition) {
       // ¿El copago del turno lo pagó ESTE cobro? Solo entonces su reintegro devuelve el turno a REFUNDED: si lo cobró
@@ -317,17 +383,32 @@ export async function consumeConnectWebhook(o: {
         });
         paidByMp = others === 0;
       }
-      const effects: BookingEffect[] = bookingEffectFor(
-        {
-          origin: c.origin as ChargeOrigin,
-          kind: c.kind as ChargeKind,
-          bookingStatus: bk.status,
-          bookingPaymentStatus: bk.paymentStatus,
-          paidByMp,
-        },
-        from,
-        to
-      );
+      const effectInput = {
+        origin: c.origin as ChargeOrigin,
+        kind: c.kind as ChargeKind,
+        bookingStatus: bk.status,
+        bookingPaymentStatus: bk.paymentStatus,
+        paidByMp,
+      };
+      let effects: BookingEffect[] = bookingEffectFor(effectInput, from, to);
+      if (effects.includes("confirm")) {
+        // CF4 (E2): «pagó a tiempo» con el `date_approved` del GET a MP (`receipt.approvedAt`; sin fecha, nuestro reloj
+        // al recibir, que nunca es anterior a la aprobación). `now` DESPUÉS del lock (como
+        // `promoteHeldPublicBookingInTx`): quien entró antes ya escribió y, para nosotros, el plazo corrió.
+        if (!paidWithinHold(receipt.approvedAt, bk.createdAt)) {
+          holdLapsed = "late";
+        } else if (!isHoldingCapacity(bk, new Date())) {
+          const verdict = await lateConfirmVerdictInTx(tx, {
+            ...windowOf(tenantId, bk),
+            bookingId: bk.id,
+            patientId: bk.patientId,
+            service: { id: bk.service.id, durationMin: bk.service.durationMin, maxConcurrent: bk.service.maxConcurrent, practitionerId: bk.service.practitionerId },
+            now: new Date(),
+          });
+          if (verdict.occupied) holdLapsed = "occupied";
+        }
+        if (holdLapsed) effects = bookingEffectFor(effectInput, from, to, { holdLapsed: true });
+      }
       for (const effect of effects) {
         const r = await applyOnlineChargeToBookingInTx(tx, { tenantId, bookingId: bk.id, effect, copagoBasisCents: c.copagoBasisCents });
         bookingWritten ||= r.written;
@@ -360,8 +441,14 @@ export async function consumeConnectWebhook(o: {
         };
       } else if (from === "CANCELLED") {
         notice = { title: `Pago de un link anulado · ${amount}`, body: base };
-      } else if (c.origin === "TURNERO" && bk?.status === "PENDING" && (from === "EXPIRED" || !isHoldingCapacity(bk, now))) {
-        notice = { title: `Pago recibido (reserva vencida) · ${amount}`, body: `${base}. Revisá que el horario siga libre.` };
+      } else if (holdLapsed) {
+        // CF4 (E2; reemplaza «Pago recibido (reserva vencida) · revisá que el horario siga libre» de TP-D24): no hay
+        // turno. Mismos destinatarios que cualquier pago (Titulares, operadores de agenda, profesional, creador).
+        logger.info("mp_connect.webhook.hold_lapsed", { chargeId, reason: holdLapsed });
+        notice = {
+          title: `Pago recibido fuera de término · ${amount}`,
+          body: `${base}. No se asignó turno. Reintegralo desde Mercado Pago o escribile al paciente para darle otro horario.`,
+        };
       } else if (from === "EXPIRED") {
         notice = { title: `Pago de un link vencido · ${amount}`, body: base };
       } else if (c.kind === "DEPOSIT") {
@@ -387,11 +474,33 @@ export async function consumeConnectWebhook(o: {
       duplicate,
       bookingWritten,
       bookingConfirmed,
+      holdLapsed,
       notice,
       charge: { practitionerId: c.practitionerId, patientId: c.patientId, createdByUserId: c.createdByUserId, preferenceId: c.preferenceId },
       booking: bk ? { id: bk.id, practitionerId: bk.practitionerId, scheduledFor: bk.scheduledFor, roomId: bk.roomId } : null,
     };
-  });
+  // CF4 (E2): con la reserva del turnero la tx puede ESPERAR los locks de agenda (un alta del staff en curso) y correr
+  // el veredicto (~5 sentencias): el default de 5 s de Prisma la abortaba bajo carga (500 → MP reintenta, pero el
+  // aviso se demora). Mismo techo que los commits de la agenda (`COMMIT_TX` de plans: 15 s); MP espera ~20 s.
+  }, lockWindow ? { timeout: 15_000, maxWait: 5_000 } : undefined);
+
+  let outcome: TxOutcome | null = null;
+  for (let attempt = 0; attempt < 2 && !outcome; attempt++) {
+    if (attempt > 0) {
+      head = await readHead();
+      if (!head) return ignore("charge_not_found");
+    }
+    try {
+      outcome = await runTx(head!.bookingId, lockWindowOf(head!));
+    } catch (err) {
+      if (!(err instanceof LateConfirmRelock)) throw err;
+    }
+  }
+  if (!outcome) {
+    // Dos veces seguidas la agenda movió la reserva entre la lectura y el lock: nada quedó escrito; MP reintenta.
+    logger.warn("mp_connect.webhook.retry", { accountId: account.id, reason: "late_confirm_relock" });
+    return RETRY;
+  }
 
   if (outcome.kind === "replay") return { ok: true, status: 200, result: "replay" };
 

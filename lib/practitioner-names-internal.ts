@@ -1,6 +1,6 @@
 /**
  * CF2 (§29, decisión 2 de Martin) · nombres de TODOS los profesionales del consultorio, para la celda
- * «Kinesiólogo»/«Profesional» del directorio de pacientes (`/pacientes`).
+ * «Profesional» del directorio de pacientes (`/pacientes`).
  *
  * Por qué no `listPractitioners` (lib/bookings.ts): ese filtra reservables y sin suspender (es el selector del alta y de
  * la agenda). La celda muestra el a cargo y los que tuvieron turnos con el paciente: un profesional suspendido o quitado

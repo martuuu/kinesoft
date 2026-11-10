@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
  * `TenantModulesProvider` de cada vertical; solo se mockea el router de Next y la server action del menú de fila.
  *
  *  - Mismas columnas para todos los roles y verticales: checkbox · Nombre y apellido · OS · Próx. turno · Última
- *    visita · Kinesiólogo/Profesional · Estado · acciones. Sin «Plan activo» ni las pastillas «Con plan/Sin plan».
+ *    visita · Profesional (CF4: en todas las verticales) · Estado · acciones. Sin «Plan activo» ni las pastillas «Con plan/Sin plan».
  *  - Celda profesional: el a cargo primero con «a cargo», un segundo nombre y «+N»; `title` con todos; sin a cargo
  *    ni turnos, «Consultorio común».
  *  - Estado desde `activity` (Activo/Inactivo/Archivado); la Secretaria (fila `admin`) ve estado y última visita; la
@@ -29,7 +29,7 @@ import { AdvancedPatientFilters } from "@/components/patients/advanced-filters";
 import {
   patientsGridColumns,
   practitionerCellView,
-  practitionerColumnLabel,
+  PRACTITIONER_COLUMN_LABEL,
 } from "@/components/patients/patients-grid";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
 import { BulkSelectProvider } from "@/components/patients/bulk-select";
@@ -110,22 +110,21 @@ function prosCells(html: string): string[] {
 }
 
 describe("[CF2-U1] columnas por vertical", () => {
-  it("[CF2-U1-1] Kine: encabezados del contrato, «Kinesiólogo» y sin «Plan activo»", () => {
+  it("[CF2-U1-1] Kine: encabezados del contrato, «Profesional» (CF4-PRO) y sin «Plan activo»", () => {
     const html = wrap(KINE, <PatientsListHead selectableIds={["p1"]} />, "KINESIOLOGY");
     const heads = Array.from(html.matchAll(/<span[^>]*>([^<]+)<\/span>/g)).map((m) => m[1]);
-    expect(heads).toEqual(["Nombre y apellido", "Obra social", "Próx. turno", "Última visita", "Kinesiólogo", "Estado"]);
+    expect(heads).toEqual(["Nombre y apellido", "Obra social", "Próx. turno", "Última visita", "Profesional", "Estado"]);
     expect(html).not.toContain("Plan activo");
     expect(html).toContain(patientsGridColumns());
     expect(patientsGridColumns().split(" ")).toHaveLength(8);
   });
 
-  it("[CF2-U1-2] General: «Profesional» en vez de «Kinesiólogo»; misma grilla", () => {
+  it("[CF2-U1-2] General: «Profesional» igual que Kine; misma grilla", () => {
     const html = wrap(GENERAL, <PatientsListHead selectableIds={[]} />, "GENERAL");
     expect(html).toContain(">Profesional<");
     expect(html).not.toContain("Kinesiólogo");
     expect(html).toContain(patientsGridColumns());
-    expect(practitionerColumnLabel("GENERAL")).toBe("Profesional");
-    expect(practitionerColumnLabel("KINESIOLOGY")).toBe("Kinesiólogo");
+    expect(PRACTITIONER_COLUMN_LABEL).toBe("Profesional");
   });
 
   it("[CF2-U1-3] la fila Kine no pinta plan (chips, título, «Sin plan activo»)", () => {
@@ -228,7 +227,7 @@ describe("[CF2-U1] estado y última visita (D-CF2-14/15)", () => {
     expect(html).not.toContain('aria-label="Acciones"');
   });
 
-  it("[CF2-U1-10] basic: «Kinesiólogo» visible, estado y última visita «—»", () => {
+  it("[CF2-U1-10] basic: «Profesional» visible, estado y última visita «—»", () => {
     const html = wrap(
       GENERAL,
       <PatientsList rows={[row({ access: "basic", activity: null, obraSocial: null })]} archived={false} practitionerNames={NAMES} />,
@@ -273,6 +272,6 @@ describe("[CF2-U1] sin pastillas, filtros por permiso, mobile", () => {
     expect(DIR_CSS).not.toMatch(/\.cellPlan/);
     // El rótulo de la card dice el nombre de la columna.
     const html = wrap(KINE, <PatientsList rows={[row()]} archived={false} practitionerNames={NAMES} />, "KINESIOLOGY");
-    expect(prosCells(html)[0]).toMatch(/_cardLabel_[^"]*"[^>]*>Kinesiólogo:/);
+    expect(prosCells(html)[0]).toMatch(/_cardLabel_[^"]*"[^>]*>Profesional:/);
   });
 });

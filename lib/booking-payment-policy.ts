@@ -14,22 +14,23 @@
  * - Optimistic lock por `updatedAt` (`expectedUpdatedAt`; null = «no había fila»): dos personas editando la política a
  *   la vez no se pisan en silencio.
  * - Audit `bookingPaymentPolicy.update {from,to}` en la misma tx (plata: PL-A).
+ *
+ * CF4 MPR (cf4-design §C.e): la LECTURA (`getOnlinePaymentsSettings`) se fue a `lib/online-payments-settings-internal.ts`
+ * (server-only). Estaba exportada desde dos archivos `"use server"` (este y un wrapper en mp-connect-actions) sin que
+ * ningún cliente la llamara: eran dos endpoints POST públicos de más. /configuracion arma la vista en su loader.
  */
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { runWithRls } from "@/lib/rls";
 import { auditInTx } from "@/lib/audit";
-import { ForbiddenError, writableError } from "@/lib/session";
-import { capabilitiesForActor, requireTenantSensitive } from "@/lib/authz";
+import { writableError } from "@/lib/session";
+import { requireTenantSensitive } from "@/lib/authz";
 import { withReadOnlyResult } from "@/lib/read-only-result";
-import { mpConnectMode } from "@/lib/env";
-import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
-import { loadAccountViews, mpAccountViewOf } from "@/lib/mp-connect/accounts-internal";
+import { POLICY_SELECT, policyOf } from "@/lib/online-payments-settings-internal";
 import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
 import { DEFAULT_PAYMENT_POLICY, PaymentPolicySchema, type PaymentPolicyInput } from "@/lib/booking-payment-policy-types";
 import type { ActionResult } from "@/lib/validation";
-import type { OnlinePaymentsSettingsView } from "@/lib/mp-connect-types";
 
 const ExpectedSchema = z.string().datetime({ offset: true }).nullable();
 
@@ -38,27 +39,6 @@ const COPY = {
   noClinicAccount: "Para usar la cuenta del consultorio, primero conectá su Mercado Pago.",
   invalid: "Revisá los datos de la política.",
 } as const;
-
-const POLICY_SELECT = {
-  mode: true,
-  chargeKind: true,
-  fixedCents: true,
-  percentBps: true,
-  useClinicAccount: true,
-  cancellationNote: true,
-  updatedAt: true,
-} as const;
-
-function policyOf(row: PaymentPolicyInput): PaymentPolicyInput {
-  return {
-    mode: row.mode,
-    chargeKind: row.chargeKind,
-    fixedCents: row.fixedCents,
-    percentBps: row.percentBps,
-    useClinicAccount: row.useClinicAccount,
-    cancellationNote: row.cancellationNote,
-  };
-}
 
 function samePolicy(a: PaymentPolicyInput, b: PaymentPolicyInput): boolean {
   return (Object.keys(DEFAULT_PAYMENT_POLICY) as (keyof PaymentPolicyInput)[]).every((k) => a[k] === b[k]);
@@ -148,61 +128,4 @@ async function savePaymentPolicyImpl(
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return { ok: false, error: COPY.stale };
     throw err;
   }
-}
-
-/**
- * Lo que necesita el panel «Cobros online» (`tenant.sensitive`). `null` = sin el permiso: la pestaña no existe para
- * ese actor (no es un error que mostrar). Soporte la ve (tiene `tenant.sensitive`) pero no maneja la cuenta.
- */
-export async function getOnlinePaymentsSettings(): Promise<OnlinePaymentsSettingsView | null> {
-  let actor;
-  try {
-    actor = await requireTenantSensitive();
-  } catch (e) {
-    if (e instanceof ForbiddenError) return null;
-    throw e;
-  }
-  const tenantId = actor.tenantId;
-  const caps = await capabilitiesForActor(actor);
-  const mode = mpConnectMode();
-
-  const { row, practitioners, particular } = await runWithRls(tenantId, async (tx) => {
-    const row = await tx.bookingPaymentPolicy.findUnique({ where: { tenantId }, select: POLICY_SELECT });
-    const practitioners = await tx.practitioner.findMany({
-      where: bookablePractitionerWhere(tenantId, { includeDisabledFilter: true }),
-      orderBy: { createdAt: "asc" },
-      select: { id: true, user: { select: { fullName: true } } },
-    });
-    // TP-ZF3 (A1): el precio de Particular para el aviso «Particular está en $ 0». Mismo orden que `listInsurersInTx`
-    // (lo que usa la página): si hubiera dos filas Particular, las dos lecturas eligen la misma.
-    const particular = await tx.insurer.findFirst({
-      where: { tenantId, isParticular: true },
-      orderBy: [{ active: "desc" }, { name: "asc" }],
-      select: { copagoCents: true },
-    });
-    return { row, practitioners, particular };
-  });
-  const views = await loadAccountViews({ tenantId, practitionerIds: practitioners.map((p) => p.id), includeClinic: true });
-
-  const rows = practitioners.map((p) => {
-    const v = views.byPractitioner.get(p.id) ?? null;
-    return {
-      practitionerId: p.id,
-      name: p.user.fullName?.trim() || "Profesional",
-      status: v ? v.status : ("NONE" as const),
-      linksDelegated: v ? v.status !== "DISCONNECTED" && v.linksDelegated : false,
-    };
-  });
-
-  return {
-    policy: row ? policyOf(row) : DEFAULT_PAYMENT_POLICY,
-    policyUpdatedAt: row ? row.updatedAt.toISOString() : null,
-    connectMode: mode,
-    publicBookingEnabled: actor.entitlements.publicBookingEnabled,
-    clinicAccount: mpAccountViewOf(views.clinic, mode),
-    canManageClinicAccount: !actor.support && caps.has("account.owner"),
-    practitioners: rows,
-    withoutMpCount: rows.filter((r) => r.status !== "ACTIVE").length,
-    particularCopagoCents: particular ? particular.copagoCents : null,
-  };
 }

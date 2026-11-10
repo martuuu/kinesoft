@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
@@ -28,6 +29,9 @@ import { durationOptionsWith } from "@/lib/service-durations";
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
+// CF4 · sesión LU (hallazgo M2): la única excepción es el rechazo por versión («stale»). Ese camino no escribe ni
+// revalida, así que sin `router.refresh()` la lista seguiría mostrando lo viejo. El drawer queda abierto con el error
+// (y su dirty-guard) y conserva la versión fijada al abrirlo: el próximo guardado sigue rebotando hasta reabrirlo.
 
 // CF3b · sesión SV (decisión de Martin del 05-nov): el alta tiene el checkbox «Para todo el consultorio» cuando quien
 // la usa ATIENDE (`ownPractitionerId`, el `Practitioner` del propio usuario). Marcado (default de esta pestaña: es el
@@ -252,6 +256,13 @@ function ServiceModal({
   onClose: () => void;
 }) {
   const [pending, start] = useTransition();
+  const router = useRouter();
+  // CF4 (LU): versión fijada al abrir el drawer; un re-render con la lista refrescada no la cambia (ver arriba).
+  const [version] = useState<string | undefined>(() => service?.updatedAt);
+  const failed = (message: string) => {
+    setError(message);
+    if (message === SERVICES_COPY.stale || message === SERVICES_COPY.staleDelete) router.refresh(); // refresh-ok: stale de versión (CF4 LU): la action no revalidó
+  };
   const scopeChoice = !service && !!ownPractitionerId;
   const [forClinic, setForClinic] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -312,9 +323,9 @@ function ServiceModal({
       // CF3b (SV): el checkbox solo viaja en el alta de quien atiende. Marcado, el selector no está en el form
       // (practitionerId "") y el server lo deja del consultorio; desmarcado, el elegido. Sin el campo, como antes.
       const r = service
-        ? await updateService(service.id, payload)
+        ? await updateService(service.id, payload, version)
         : await createService(scopeChoice ? { ...payload, forClinic } : payload);
-      if (!r.ok) setError(r.error);
+      if (!r.ok) failed(r.error);
       else {
         onClose();
       }
@@ -331,8 +342,8 @@ function ServiceModal({
     });
     if (!ok) return;
     start(async () => {
-      const r = await deleteService(service.id);
-      if (!r.ok) setError(r.error);
+      const r = await deleteService(service.id, version);
+      if (!r.ok) failed(r.error);
       else {
         onClose();
       }

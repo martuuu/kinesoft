@@ -23,6 +23,8 @@ import {
   ownServicesLeft,
   ownServiceToPayload,
   visibleServiceRows,
+  mergeReloaded,
+  freshServiceRowState,
   type ServiceDraft,
 } from "@/lib/practitioner-editors-state";
 import { OWN_SERVICES_MAX, SERVICES_COPY } from "@/lib/services-types";
@@ -51,6 +53,8 @@ const baseRow: PractitionerServiceRow = {
   notifyOnBooking: false,
   priceCents: null,
   servicePriceCents: 0,
+  updatedAt: null,
+  serviceUpdatedAt: "2026-11-09T12:00:00.000Z",
 };
 
 const draft = (over: Partial<ServiceDraft> = {}): ServiceDraft => ({
@@ -373,5 +377,43 @@ describe("[CF3-AUU1] alcance «self» y servicios propios", () => {
     expect(isOwnServiceDirty({ ...base, priceCents: null }, base)).toBe(false);
     expect(isOwnServiceDirty({ ...base, color: "#A6D8F0" }, base)).toBe(true);
     expect(isOwnServiceDirty({ ...base, durationMin: "60" }, base)).toBe(true);
+  });
+});
+
+describe("[CF4-LU7] mergeReloaded: el borrador solo sobrevive a la recarga si la fila no cambió en el server", () => {
+  const v1 = "2026-11-09T12:00:00.000Z";
+  const v2 = "2026-11-09T12:00:05.123Z";
+  const row = { ...baseRow, hasRow: true, priceCents: 1000, updatedAt: v1 };
+  const dirty = () => {
+    const s = freshServiceRowState(row);
+    return { ...s, draft: { ...s.draft, price: 5000 } };
+  };
+
+  it("misma versión: conserva el borrador (recargar no borra lo que se está tipeando)", () => {
+    const [m] = mergeReloaded([dirty()], [{ ...row, serviceName: "Renombrado" }]);
+    expect(m.draft.price).toBe(5000);
+    expect(m.baseline.price).toBe(1000);
+    expect(m.row.serviceName).toBe("Renombrado");
+  });
+
+  it("versión distinta: descarta el borrador y toma lo del server (si no, el próximo guardado pisaba en silencio)", () => {
+    const [m] = mergeReloaded([dirty()], [{ ...row, priceCents: 2000, updatedAt: v2 }]);
+    expect(m.row.updatedAt).toBe(v2);
+    expect(m.draft.price).toBe(2000);
+    expect(m.baseline.price).toBe(2000);
+    expect(isDraftDirty(m.draft, m.baseline)).toBe(false);
+  });
+
+  it("de «sin fila» a fila creada por otro (null → versión): también descarta", () => {
+    const s = freshServiceRowState({ ...row, hasRow: false, updatedAt: null, priceCents: null });
+    const [m] = mergeReloaded([{ ...s, draft: { ...s.draft, price: 7000 } }], [{ ...row, updatedAt: v2 }]);
+    expect(m.draft.price).toBe(1000);
+  });
+
+  it("fila limpia o nueva: toma lo del server", () => {
+    const [a, b] = mergeReloaded([freshServiceRowState(row)], [{ ...row, updatedAt: v2, priceCents: 3000 }, { ...row, serviceId: "nuevo" }]);
+    expect(a.draft.price).toBe(3000);
+    expect(b.row.serviceId).toBe("nuevo");
+    expect(mergeReloaded(null, [row])).toHaveLength(1);
   });
 });

@@ -896,7 +896,12 @@ body {
 .k-btn-block { width: 100%; justify-content: center; }
 .k-btn-dark { background: var(--navy-900); color: #fff; }
 .k-btn:focus-visible { border-radius: 999px; }
-.k-btn[aria-disabled="true"], .k-btn:disabled { cursor: progress; transform: none; opacity: 0.85; }
+/* CF4 BTN (§31.2): deshabilitado = «no se puede» (not-allowed, 0,5), no «cargando». Con `cursor: progress` y 0,85 un
+   «Guardar» sin cambios parecía un botón normal colgado (Mi agenda › anticipación). El progreso queda SOLO para
+   `aria-busy` (prop `busy` de Button), que va después para ganarle a `:disabled` con la misma especificidad.
+   El ratchet de tests/unit/ui-ratchets.test.ts prohíbe volver a poner `cursor: progress` en un `:disabled`. */
+.k-btn[aria-disabled="true"], .k-btn:disabled { cursor: not-allowed; transform: none; opacity: 0.5; }
+.k-btn[aria-busy="true"] { cursor: progress; transform: none; opacity: 0.7; }
 /* Táctil: 44 px mínimos por debajo de 768 (WCAG 2.5.5 / criterio §5). */
 @media (max-width: 767px) { .k-btn-sm { min-height: 44px; } }
 

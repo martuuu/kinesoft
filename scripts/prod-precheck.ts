@@ -5,11 +5,13 @@
  *
  * Lo corre Martin, nunca un agente (decisión 1 del 22-oct). Pega la salida en el chat y el agente la verifica antes
  * de cada paso:
- *   1. `--pre`  → backup (`db:prod:backup`) → `db:prod:deploy`. M12..M21 ya están en prod (M20 y M21 desde el 02-nov) y
- *      las pendientes son M22 `cf3_precios_sede` (CF3, 04-nov), M23 `cf3_co_titular` y M24 `cf3_practitioner_photo`
- *      (CF3b, 05-nov), las tres en el mismo deploy; MIGRACIONES-RUNBOOK «M22 en prod», «M23 en prod» y «M24 en prod».
- *   2. `--post` → push. `--booking-relfilenode=<el que imprimió el --pre>` es opcional: ni M22, ni M23, ni M24 tocan
- *      "Booking".
+ *   1. `--pre`  → backup (`db:prod:backup`) → `db:prod:deploy`. M12..M24 ya están en prod (M22..M24 desde el push de
+ *      CF3 del 05-nov) y la pendiente es M25 `cf4_version_servicios_avisos` (CF4, 09-nov), sola; MIGRACIONES-RUNBOOK
+ *      «M25 en prod».
+ *   2. `--post` → push. `--booking-relfilenode=<el que imprimió el --pre>` es opcional: M25 no toca "Booking".
+ *   3. `--roles` (CF4 OPS, plan §31.6): solo los roles de base (`kinesoft_app` / `kinesoft_service`: atributos, GRANTs
+ *      sobre todas las tablas y secuencias, default privileges, RLS en las tablas con tenantId, `max_connections`).
+ *      Antes y después de `prisma/roles.supabase.sql` (DEPLOYMENT §1); no mira migraciones.
  *
  * Seguridad:
  *  - Una sola tx `READ ONLY`: Postgres rechaza cualquier write.
@@ -24,8 +26,9 @@
  *   npm run db:prod:precheck -- --pre                      (= dotenv -e .env.prod.local -- tsx scripts/prod-precheck.ts)
  *   KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre
  *   KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --post [--booking-relfilenode=<n>]
+ *   KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --roles
  * Local (Docker :5433, para ensayar):
- *   npx dotenv -e .env.local -- npx tsx scripts/prod-precheck.ts --post
+ *   npx dotenv -e .env.local -- npx tsx scripts/prod-precheck.ts --post   (o --roles)
  */
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -49,13 +52,14 @@ function pgDumpVersion(): string | null {
 }
 
 async function main(): Promise<number> {
-  const pre = process.argv.includes("--pre");
-  const post = process.argv.includes("--post");
-  if (pre === post) {
-    console.error(`[${NAME}] Indicá UNO: --pre (antes del backup y el deploy) o --post (después del deploy).`);
+  const modes = (["pre", "post", "roles"] as const).filter((m) => process.argv.includes(`--${m}`));
+  if (modes.length !== 1) {
+    console.error(
+      `[${NAME}] Indicá UNO: --pre (antes del backup y el deploy), --post (después del deploy) o --roles (roles de base, DEPLOYMENT §1).`
+    );
     return 1;
   }
-  const mode: PrecheckMode = pre ? "pre" : "post";
+  const mode: PrecheckMode = modes[0];
   const rfnArg = arg("booking-relfilenode");
   const bookingRelfilenode = rfnArg !== undefined ? Number(rfnArg) : null;
   if (rfnArg !== undefined && !(Number.isInteger(bookingRelfilenode) && (bookingRelfilenode ?? 0) > 0)) {

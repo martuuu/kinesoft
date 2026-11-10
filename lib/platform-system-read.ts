@@ -28,9 +28,14 @@ import "server-only";
  * `(status, expiresAt)` de M18 (agregado, sin filas: guard de BO2) + nombre y slug del consultorio; el conteo y el vencimiento más viejo, nada del
  * paciente ni del cobro. Y la presencia (sí/no) de las variables nuevas de T6/T7 (`ENV_PRESENCE_VARS`), leída CRUDA de
  * `process.env`: varias tienen default en `lib/env.ts`, y el `env` validado no distingue «no está» de «vale el default».
+ *
+ * CF4 OPS (plan §31.6): tarjeta «Base de datos». `current_user` y `rolbypassrls` de las DOS conexiones (`prisma` y
+ * `prismaService`, `probeDbRole`) y la presencia cruda (sí/no) de `DATABASE_URL_SERVICE`: sin ella `lib/db.ts` cae a
+ * `DIRECT_URL`, el dueño. Es lo que Martin mira después de cada paso del cambio de roles (DEPLOYMENT §1).
  */
 import { createHash } from "node:crypto";
-import { prismaService } from "@/lib/db";
+import { prisma, prismaService } from "@/lib/db";
+import { probeDbRole } from "@/lib/db-role-probe-internal";
 import { env, mpConnectMode, mpConnectSignatureMode, saasBillingMode, tenantAccessEnforcement, whatsappMode } from "@/lib/env";
 import { secretBoxStatus } from "@/lib/secret-box";
 import { pingDb } from "@/lib/db-ping";
@@ -192,12 +197,14 @@ function envPresence(): Record<string, boolean> {
 export async function getPlatformSystemStatus(): Promise<PlatformSystemStatus> {
   await requirePlatformAdmin("platform.read");
   const now = new Date();
-  const [migrations, ping, emailFailures, mpConnect, stuckCharges] = await Promise.all([
+  const [migrations, ping, emailFailures, mpConnect, stuckCharges, appRole, serviceRole] = await Promise.all([
     readMigrations(),
     pingDb(),
     readEmailFailures(),
     readMpConnect(),
     readStuckCharges(now),
+    probeDbRole(prisma, "app"),
+    probeDbRole(prismaService, "service"),
   ]);
   if (!ping.up) logger.error("platform.system.db_down", { reason: ping.reason });
 
@@ -224,6 +231,8 @@ export async function getPlatformSystemStatus(): Promise<PlatformSystemStatus> {
       envPresence: envPresence(),
       // INT: modos que APLICA este deploy (getters de lib/env, en cada request), no el crudo.
       appliedModes: { whatsapp: whatsappMode(), saasBilling: saasBillingMode() },
+      // CF4 OPS: crudo de process.env (como `lib/db.ts`, que es quien decide a qué conexión cae el canal service).
+      dbRoles: { app: appRole, service: serviceRole, serviceUrlPresent: (process.env.DATABASE_URL_SERVICE ?? "").trim() !== "" },
     },
     migrations,
     { up: ping.up, ms: ping.ms },

@@ -207,7 +207,7 @@ describe.skipIf(!RUN)("[BR-P] paleta del consultorio: escritores y Apariencia", 
 
   it("[BR-P-16] el turnero recibe la paleta del consultorio (`getPublicClinic`)", async () => {
     await db.tenant.update({ where: { id: A.tenantId }, data: { publicBookingEnabled: true } });
-    const { getPublicClinic } = await import("@/lib/public-booking");
+    const { getPublicClinic } = await import("@/lib/public-booking-read-internal");
     const clinic = await getPublicClinic(A.slug);
     expect(clinic?.palette).toBe("tmp");
   });

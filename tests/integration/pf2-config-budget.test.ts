@@ -58,7 +58,8 @@ import { getPractitionerScheduleSummary } from "@/lib/practitioner-schedule";
 import { listSupportSessionsForTenant } from "@/lib/platform-support";
 import { addStaff } from "@/tests/helpers/tenant-factory";
 import { connectFakeAccount, installFakeMp, setPaymentPolicy, type InstalledFakeMp } from "@/tests/helpers/mp-connect-fake";
-import { getMyMpAccount, getOnlinePaymentsSettings } from "@/lib/mp-connect-actions";
+import { getMyMpAccount } from "@/lib/mp-connect-actions";
+import { getOnlinePaymentsSettings } from "@/lib/online-payments-settings-internal";
 
 // [DIR-3c] Entrar como soporte pide el step-up de 2FA; se da por hecho (el corte real lo prueba two-factor.test.ts).
 vi.mock("@/lib/two-factor-step-up", async (importOriginal) => ({

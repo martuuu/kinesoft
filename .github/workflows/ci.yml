@@ -63,8 +63,9 @@ jobs:
         run: node scripts/check-bundle-budget.mjs
 
   # Capa 3 (A1.1): integración contra Postgres real, con las server actions
-  # REALES y dos corridas: el rol app `kinesoft_app` (RLS aplicada) y el owner
-  # con BYPASSRLS, que es como corre producción hasta el flip de RLS.
+  # REALES y dos corridas: el rol app `kinesoft_app` (RLS aplicada) con el canal
+  # service como `kinesoft_service` (CF4, la config objetivo), y el owner con
+  # BYPASSRLS en las dos conexiones, que es como corre producción hasta el flip.
   # Solo credenciales del Postgres efímero del runner: nada de secretos.
   integration:
     runs-on: ubuntu-latest
@@ -83,6 +84,7 @@ jobs:
     env:
       OWNER_URL: postgresql://kinesoft:kinesoft@localhost:5432/kinesoft?schema=public
       APP_URL_DB: postgresql://kinesoft_app:kinesoft_app@localhost:5432/kinesoft?schema=public
+      SERVICE_URL_DB: postgresql://kinesoft_service:kinesoft_service@localhost:5432/kinesoft?schema=public
       TZ: UTC
       INTEGRATION: "1"
     steps:
@@ -98,12 +100,16 @@ jobs:
         env:
           DATABASE_URL: ${{ env.OWNER_URL }}
           DIRECT_URL: ${{ env.OWNER_URL }}
-      - name: Rol de app sin BYPASSRLS
+      - name: Roles kinesoft_app (sin BYPASSRLS) y kinesoft_service (BYPASSRLS, sin superuser)
         run: psql "postgresql://kinesoft:kinesoft@localhost:5432/kinesoft" -v ON_ERROR_STOP=1 -f prisma/roles.local.sql
-      - name: Integración con RLS (kinesoft_app)
+      # CF4 OPS (plan §31.6): esta corrida es la config OBJETIVO de prod: app como kinesoft_app y el canal service como
+      # kinesoft_service (no superusuario). Así un GRANT que le falte al rol service se ve acá y no el día del cambio.
+      # Va en la misma corrida y no en una tercera: no suma minutos, y la del owner de abajo sigue cubriendo «prod hoy».
+      - name: Integración con RLS (kinesoft_app + kinesoft_service)
         run: npx vitest run -c vitest.integration.config.ts
         env:
           DATABASE_URL: ${{ env.APP_URL_DB }}
+          DATABASE_URL_SERVICE: ${{ env.SERVICE_URL_DB }}
           DIRECT_URL: ${{ env.OWNER_URL }}
       - name: Integración como prod hoy (owner BYPASSRLS)
         run: npx vitest run -c vitest.integration.config.ts

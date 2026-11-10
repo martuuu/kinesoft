@@ -142,7 +142,21 @@ export type PractitionerServiceRow = {
   priceCents: number | null;
   /** CF3: `Service.priceCents` (lo que se hereda cuando `priceCents` es null; para el «hereda $ X» del editor). */
   servicePriceCents: number;
+  /**
+   * CF4 (LU, M2/M3): versión de la fila `PractitionerService` (ISO de `updatedAt`) para el lock optimista de
+   * `upsertPractitionerService`; null = no hay fila todavía (`hasRow: false`). El editor la manda tal cual la leyó.
+   */
+  updatedAt: string | null;
+  /** CF4 (LU): versión del `Service` (M25) para `updateService`/`deleteService` desde el drawer del servicio propio. */
+  serviceUpdatedAt: string;
 };
+
+/**
+ * CF4 (LU, hallazgo M3): otra pantalla guardó la misma fila después de que este editor la leyera. Antes ganaba el
+ * último guardado en silencio; ahora el server rechaza y el editor recarga la fila (el borrador se descarta).
+ */
+export const PRACTITIONER_SERVICE_STALE =
+  "Alguien más cambió este servicio mientras lo editabas. Te mostramos lo último guardado: revisalo y volvé a guardar.";
 
 /**
  * Fila de `listPractitionerPayers`: todas las obras sociales del tenant (incl.

@@ -22,6 +22,8 @@ const PROD_OK = {
   // HD-6: obligatorias en Production.
   RESEND_API_KEY: "re_test",
   EMAIL_FROM: "KineSoft <no-reply@mail.kinesoft.com.ar>",
+  // CF4 M4: CRON_SECRET obligatoria en Production.
+  CRON_SECRET: "cron-secret",
 };
 const KEYS = `k1:${Buffer.alloc(32, 7).toString("base64")}`;
 const VERIFY = "v".repeat(32);

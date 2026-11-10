@@ -23,6 +23,8 @@ export type ServiceRow = {
    * guarda sola. null = la práctica no la implica (o es ambigua).
    */
   suggestedDiscipline: Discipline | null;
+  /** CF4 (LU, M2, M25): versión (ISO de `Service.updatedAt`) para el lock optimista de `updateService`/`deleteService`. */
+  updatedAt: string;
 };
 
 /**
@@ -38,6 +40,12 @@ export const SERVICES_COPY = {
   ownOnly: "Solo podés crear o editar tus propios servicios. Para los del consultorio hace falta el permiso «Configuración».",
   ownLimit: `Llegaste al máximo de ${OWN_SERVICES_MAX} servicios propios. Borrá alguno que no uses o crealo para todo el consultorio.`,
   notBookable: "Tu usuario no está habilitado para atender en este consultorio.",
+  /**
+   * CF4 (LU, hallazgo M2): dos personas editando el mismo servicio se pisaban en silencio (ganaba el último guardado).
+   * Con la versión que leyó el drawer, el server rechaza el guardado viejo.
+   */
+  stale: "Otra persona cambió este servicio mientras lo editabas. Cerrá y volvé a abrirlo para ver lo último guardado.",
+  staleDelete: "Otra persona cambió este servicio. Abrilo de nuevo y revisalo antes de borrarlo.",
   /** CF3b (SV): checkbox del alta, en «Mi agenda» y en Configuración › Servicios. */
   forClinicLabel: "Para todo el consultorio",
   /** «Mi agenda», desmarcado (el default): servicio propio. */

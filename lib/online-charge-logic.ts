@@ -35,6 +35,9 @@ export const MAX_ONLINE_CHARGE_CENTS = 100_000_000;
 const CONNECT_MODES_ON: ReadonlySet<string> = new Set(["fake", "sandbox", "live"]);
 
 import { formatARS } from "@/lib/format";
+// Puro (sin DB ni server-only): el plazo de la reserva temporal se lee POR SÍMBOLO, así TPX (W3) lo baja de 30 a 15
+// min (E2) y la regla del webhook lo sigue sin tocar este archivo.
+import { PENDING_PUBLIC_HOLD_MS } from "@/lib/booking-capacity";
 
 const isCents = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n);
 
@@ -213,12 +216,20 @@ type BookingPaymentStatusLike = "UNPAID" | "AUTHORIZED" | "PAID" | "REFUNDED" | 
  * `applyOnlineChargeToBookingInTx` (`lib/booking-copago-internal.ts`). Devuelve `["none"]` si no hay nada que escribir.
  *
  * - Sin turno (link FREE), sin cambio de estado o transición que el guard SQL no admite → nada.
- * - Turno CANCELLED / NO_SHOW: el pago se registra en el cobro pero el turno NO revive ni se marca cobrado (la app
- *   avisa «si corresponde, reintegralo desde Mercado Pago»). Excepción: el reintegro de un FULL que ya había marcado
- *   el copago por MP (`paidByMp`) sí lo refleja, porque si no el turno seguiría diciendo «Pagado».
+ * - Turno CANCELLED / NO_SHOW: el turno NUNCA revive (la app avisa «si corresponde, reintegralo desde Mercado Pago»).
+ *   CF4 (D-CF4-8, C.c): la plata que entró sí se refleja. Un FULL aprobado → `mark-paid` (el cancelado con cobro se ve
+ *   en Facturación y Caja, SR-D4F; Caja ya excluye el copago de MP de lo «manual», sin doble conteo), igual que el
+ *   camino legado (`lib/mercadopago.ts`). La seña del turnero que estaba AUTHORIZED → `revert-authorized` (vuelve a
+ *   «Por cobrar»: la seña nunca marca el copago, TP-D7). Antes era `["none"]` y el cancelado seguía «Por cobrar» con el
+ *   pago acreditado en MP. El reintegro posterior de ese FULL sale solo (`paidByMp` → `mark-refunded`).
  * - → PAID:
- *   - turnero con el turno PENDING (REQUIRED, hold) → `confirm`; también con el hold vencido (TP-D24, como el legado:
- *     se confirma y se avisa «revisá que el horario siga libre»);
+ *   - turnero con el turno PENDING (REQUIRED, reserva temporal) → `confirm`. CF4 (E2, decisión 16 de Martin; reemplaza
+ *     TP-D24, que confirmaba igual con el hold vencido y avisaba «revisá que el horario siga libre»): el consumidor
+ *     confirma SOLO si el pago se aprobó dentro del plazo (`paidWithinHold`) y el horario sigue libre (re-chequeo con
+ *     los locks de agenda, `lib/booking-late-confirm-internal.ts`). Si no, recalcula con `holdLapsed`: sin `confirm` y
+ *     sin `mark-paid` (un PENDING + PAID retendría el cupo para siempre, `isHoldingCapacity` solo libera UNPAID/FAILED);
+ *     solo la vuelta de AUTHORIZED a «Por cobrar». El cobro queda PAID para conciliar y el consumidor avisa «Pago
+ *     recibido fuera de término»;
  *   - FULL con el copago todavía no PAID → `mark-paid` (PAID + MERCADO_PAGO, sin quién cobró). Si ya estaba PAID (a mano
  *     o por otro cobro) no se pisa: es un duplicado y lo avisa el consumidor;
  *   - DEPOSIT: nada en el copago (TP-D7; la seña la suma el trigger `online_charge_sync_booking`).
@@ -237,7 +248,9 @@ export function bookingEffectFor(
     paidByMp: boolean;
   },
   from: ChargeStatus,
-  to: ChargeStatus
+  to: ChargeStatus,
+  /** CF4 (E2): el pago del turnero llegó fuera de término o el horario ya no está libre: el turno no se confirma. */
+  o: { holdLapsed?: boolean } = {}
 ): BookingEffect[] {
   // Una transición que el guard SQL rechaza nunca llega a escribirse: no tiene efecto sobre el turno.
   if (from === to || !canTransitionCharge(from, to) || c.kind === "FREE" || c.bookingStatus == null) return ["none"];
@@ -252,7 +265,14 @@ export function bookingEffectFor(
   const effects: BookingEffect[] = [];
 
   if (to === "PAID") {
-    if (dead) return ["none"];
+    if (dead) {
+      if (full && ps !== "PAID") return ["mark-paid"];
+      if (turneroDeposit && ps === "AUTHORIZED") return ["revert-authorized"];
+      return ["none"];
+    }
+    if (c.origin === "TURNERO" && c.bookingStatus === "PENDING" && o.holdLapsed) {
+      return (full || turneroDeposit) && ps === "AUTHORIZED" ? ["revert-authorized"] : ["none"];
+    }
     if (c.origin === "TURNERO" && c.bookingStatus === "PENDING") effects.push("confirm");
     if (full && ps !== "PAID") effects.push("mark-paid");
     else if (turneroDeposit && ps === "AUTHORIZED") effects.push("revert-authorized");
@@ -266,6 +286,29 @@ export function bookingEffectFor(
     else if ((full || turneroDeposit) && ps === "AUTHORIZED") effects.push("revert-authorized");
   }
   return effects.length > 0 ? effects : ["none"];
+}
+
+/** CF4 (E2): tolerancia de reloj entre MP (`date_approved`) y nosotros al medir «pagó a tiempo». */
+export const LATE_CONFIRM_CLOCK_SKEW_MS = 2 * 60_000;
+
+/**
+ * CF4 (E2, decisión 16 de Martin: cobro obligatorio = pasarela de 15 min): ¿el pago se aprobó dentro del plazo de la
+ * reserva temporal? `dateApproved` = `date_approved` del pago RE-CONSULTADO a MP con el token de la cuenta (nunca el
+ * del POST, que no se usa para nada); `holdCreatedAt` = `Booking.createdAt` (el alta de la reserva, como
+ * `isHoldingCapacity`). Límite inclusivo: alta + `PENDING_PUBLIC_HOLD_MS` + `LATE_CONFIRM_CLOCK_SKEW_MS`.
+ *
+ * Se mide la aprobación y no la llegada del webhook: MP puede notificar minutos después, y el margen invisible que
+ * TPX agrega al cupo (`PUBLIC_HOLD_CONFIRM_GRACE_MS`) es justamente para que el horario siga libre mientras tanto. Una
+ * fecha ausente o que no parsea → false (fail closed: no se asigna turno y el cobro queda PAID para conciliar). El
+ * consumidor le pasa `receiptColumnsFrom(...).approvedAt`, que sin fecha de MP cae en NUESTRO reloj al recibir (≥ la
+ * aprobación real), así que tampoco ahí se confirma algo que MP aprobó tarde.
+ */
+export function paidWithinHold(dateApproved: Date | string | null | undefined, holdCreatedAt: Date): boolean {
+  if (dateApproved == null) return false;
+  const t = (dateApproved instanceof Date ? dateApproved : new Date(dateApproved)).getTime();
+  const c = holdCreatedAt.getTime();
+  if (!Number.isFinite(t) || !Number.isFinite(c)) return false;
+  return t <= c + PENDING_PUBLIC_HOLD_MS + LATE_CONFIRM_CLOCK_SKEW_MS;
 }
 
 /**

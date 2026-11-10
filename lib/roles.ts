@@ -85,7 +85,7 @@ export function memberRoleLabel(
 
 /**
  * Roles que se pueden invitar (OWNER no: se transfiere, no se invita). El
- * orden es el del selector del modal de invitar: Kinesiólogo/a primero
+ * orden es el del selector del modal de invitar: Profesional primero
  * porque es el default y el caso más común, y la Secretaria segunda porque
  * es lo que el dueño busca después.
  */

@@ -16,7 +16,6 @@ import { DisciplineChip } from "@/components/planes/discipline-chip";
 import type { HeroPlanChip, PatientHeroProps } from "@/components/planes/plan-editor-types";
 import { disciplineLabel } from "@/lib/plan-display";
 import type { PatientArchivePlansAction } from "@/lib/plans-lifecycle-state";
-import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import type { Capability } from "@/lib/capabilities";
 import type { ContactPaymentLinkInput } from "@/components/patients/contact-actions-logic";
@@ -139,7 +138,6 @@ export function PatientHero({
   }, [editRequest]);
   const [askPlans, setAskPlans] = useState(false);
   const livePlanCount = plansEnabled ? plans.length : 0;
-  const practitionerFact = usePractitionerFactLabel();
   // CF3 (SH-U): el estado de «Enviar al portal» sube acá para que el menú del teléfono dispare el MISMO flujo que el
   // botón (mismo aviso, mismo «Enviando…»).
   const portal = usePortalInvite(patient.id);
@@ -199,7 +197,7 @@ export function PatientHero({
             <HeroFact label="Email" value={patient.email ?? "—"} />
             <HeroFact label="Cobertura" value={coverageLabel} />
             <HeroFact
-              label={practitionerFact}
+              label={PRACTITIONER_FACT_LABEL}
               value={
                 patient.assignedPractitionerId
                   ? practitioners.find((p) => p.id === patient.assignedPractitionerId)?.name ?? "—"
@@ -297,7 +295,6 @@ export function PatientAdminHero({
     : null;
   const cov = patient.coverage;
   const coverageLabel = cov ? `${cov.insurer}${cov.planName ? " " + cov.planName : ""}` : "Particular";
-  const practitionerFact = usePractitionerFactLabel();
   return (
     <>
       <Card glass style={{ padding: 18, display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
@@ -329,7 +326,7 @@ export function PatientAdminHero({
             />
             <HeroFact label="Email" value={patient.email ?? "—"} />
             <HeroFact label="Cobertura" value={coverageLabel} />
-            <HeroFact label={practitionerFact} value={patient.assignedPractitionerName ?? "Consultorio común"} />
+            <HeroFact label={PRACTITIONER_FACT_LABEL} value={patient.assignedPractitionerName ?? "Consultorio común"} />
           </div>
         </div>
         {(canBook || canEdit) && (
@@ -719,13 +716,10 @@ export function PortalInviteNotice({ result, canSeeReason }: { result: PortalInv
 }
 
 /**
- * EV1-C2: rótulo del profesional asignado en el hero. «Kine» es de kinesiología;
- * un consultorio de Clínica general dice «Profesional». Vertical real del
- * contexto (EV1; antes se deducía de `has("sesiones")`).
+ * Rótulo del profesional asignado en el hero. EV1-C2 lo hacía depender de la vertical («Kine» en Kinesiología); CF4
+ * (PRO, decisión de Martin del 09-nov): «Profesional» en todas, como `roleLabel`, porque también atienden osteópatas.
  */
-function usePractitionerFactLabel(): string {
-  return useTenantModules().vertical === "KINESIOLOGY" ? "Kine" : "Profesional";
-}
+const PRACTITIONER_FACT_LABEL = "Profesional";
 
 function HeroFact({ label, value }: { label: string; value: ReactNode }) {
   return (

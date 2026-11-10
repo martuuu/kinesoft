@@ -36,6 +36,7 @@
     "saas:reanchor": "tsx --conditions=react-server scripts/saas-reanchor.ts",
     "test:tz-ar": "TZ=America/Argentina/Buenos_Aires vitest run",
     "test:integration:owner": "dotenv -e .env.local -- sh -c 'TZ=UTC INTEGRATION=1 DATABASE_URL=\"$DIRECT_URL\" vitest run -c vitest.integration.config.ts \"$@\"' --",
+    "test:integration:service": "dotenv -e .env.local -- sh -c 'DATABASE_URL_SERVICE=$(printf %s \"$DIRECT_URL\" | sed -E \"s#^(postgres(ql)?://)[^@]*@#\\\\1kinesoft_service:kinesoft_service@#\") TZ=UTC INTEGRATION=1 vitest run -c vitest.integration.config.ts \"$@\"' --",
     "test:e2e": "dotenv -e .env.local -- playwright test",
     "test:e2e:ui": "dotenv -e .env.local -- playwright test --ui",
     "test:pooler": "dotenv -e .env.local -- sh -c 'TZ=UTC INTEGRATION=1 POOLER_REQUIRED=1 vitest run -c vitest.integration.config.ts tests/integration/pooler.test.ts && TZ=UTC INTEGRATION=1 POOLER_REQUIRED=1 DATABASE_URL=\"$DIRECT_URL\" vitest run -c vitest.integration.config.ts tests/integration/pooler.test.ts'",

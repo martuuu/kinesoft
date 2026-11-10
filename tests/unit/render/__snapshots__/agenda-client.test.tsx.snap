@@ -45,7 +45,7 @@ exports[`[SV09] agenda en vivo > golden: con realtime off, el markup de cada vis
 .rcp-btn { display: inline-flex; align-items: center; padding: 6px 11px; min-height: 32px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid rgba(15,30,51,0.14); background: #fff; color: var(--navy-900); cursor: pointer; white-space: nowrap; }
 .rcp-btn-primary { background: var(--sky-700); border-color: var(--sky-700); color: #fff; }
 .rcp-btn-ghost { background: transparent; color: var(--navy-700); }
-.rcp-btn:disabled { opacity: 0.5; cursor: progress; }
+.rcp-btn:disabled { opacity: 0.5; cursor: not-allowed; } .rcp-row[aria-busy=true] .rcp-btn { cursor: progress; }
 .rcp-btn:focus-visible, .rcp-chip:focus-visible, .rcp-link:focus-visible, .rcp-sec-btn:focus-visible { outline: 2px solid var(--sky-700); outline-offset: 2px; }
 /* AS-0d: secciones plegables, solo bajo 640 (ver la regla de abajo). */
 .rcp-m { display: none; }

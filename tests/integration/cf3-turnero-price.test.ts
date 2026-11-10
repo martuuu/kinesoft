@@ -29,13 +29,8 @@ vi.mock("@/lib/rate-limit", () => ({
 
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import {
-  getInsuredContact,
-  getPublicBookingStatus,
-  getPublicClinic,
-  listPublicSlots,
-  submitPublicBooking,
-} from "@/lib/public-booking";
+import { getInsuredContact, listPublicSlots, submitPublicBooking } from "@/lib/public-booking";
+import { getPublicBookingStatus, getPublicClinic } from "@/lib/public-booking-read-internal";
 import type { PublicClinic, SubmitPublicBookingInput } from "@/lib/public-booking-types";
 import {
   amountDiffers,

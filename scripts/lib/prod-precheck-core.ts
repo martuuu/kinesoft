@@ -33,7 +33,11 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 
 export type CheckStatus = "PASS" | "WARN" | "FAIL" | "SKIP";
 export type CheckRow = { id: string; group: string; title: string; status: CheckStatus; detail: string };
-export type PrecheckMode = "pre" | "post";
+/**
+ * `roles` (CF4 OPS, plan §31.6): solo los chequeos de roles de base (`rolesChecks`), sin migraciones: es el paso 1 y
+ * el 4 del cambio a `kinesoft_app` / `kinesoft_service` (DEPLOYMENT §1), antes y después de `roles.supabase.sql`.
+ */
+export type PrecheckMode = "pre" | "post" | "roles";
 
 /**
  * Las 7 de T3..PV, en el orden en que `migrate deploy` las aplicó (timestamp). `sha256` = el checksum que Prisma
@@ -1453,11 +1457,200 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   );
 }
 
+// ─── roles de base (CF4 OPS, plan §31.6) ─────────────────────────────────────
+
+/** Los dos roles de `prisma/roles.supabase.sql` (y de `roles.local.sql` para el ensayo local). */
+export const DB_ROLES = {
+  kinesoft_app: { bypassRls: false },
+  kinesoft_service: { bypassRls: true },
+} as const;
+type DbRoleName = keyof typeof DB_ROLES;
+const DB_ROLE_NAMES = Object.keys(DB_ROLES) as DbRoleName[];
+
+const TABLE_PRIVS = ["SELECT", "INSERT", "UPDATE", "DELETE"] as const;
+const SEQ_PRIVS = ["USAGE", "SELECT"] as const;
+
+/**
+ * Tablas con `tenantId` SIN RLS a propósito: el ALLOWLIST de `scripts/guard-tenant-isolation.mjs` (son del usuario, el
+ * `tenantId` es un puntero, no la pertenencia). Si el guard suma una, va acá también.
+ */
+export const RLS_TENANT_EXEMPT = ["UserPreferences", "Favorite"] as const;
+
+async function existingRoles(tx: Tx): Promise<Set<string>> {
+  const r = await rows<{ rolname: string }>(tx, `SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])`, DB_ROLE_NAMES);
+  return new Set(r.map((x) => x.rolname));
+}
+
+/**
+ * Chequeos de `--roles` (CF4 OPS, plan §31.6). Por qué: el cambio de roles de prod es un GRANT faltante de distancia de
+ * dejar el turnero o el webhook sin poder escribir una tabla (la app como `postgres` lo tapaba todo). Antes del cambio
+ * lo esperado es FAIL en «existen» (y SKIP en lo que depende de los roles); después de `roles.supabase.sql`, todo PASS.
+ *
+ * - Atributos: los dos LOGIN y NOSUPERUSER; la app NOBYPASSRLS (si no, la RLS no aplica) y el service BYPASSRLS (si
+ *   no, las superficies sin Actor no ven ningún consultorio).
+ * - GRANTs: `has_table_privilege` / `has_sequence_privilege` (cuentan herencia y PUBLIC) sobre TODAS las tablas y
+ *   secuencias de `public`, listando las que faltan. `_prisma_migrations` incluida: Sistema la lee por el service.
+ * - Default privileges: por cada dueño de tablas de `public` (el que corre las migraciones: `postgres` en Supabase,
+ *   `kinesoft` en el Docker), `pg_default_acl` del schema `public` (o global) tiene que dar a cada rol
+ *   SELECT/INSERT/UPDATE/DELETE en tablas y USAGE/SELECT en secuencias. Sin eso, la próxima migración que cree una
+ *   tabla la deja sin permisos para la app (el `GRANT … ON ALL TABLES` es una foto).
+ * - RLS: toda tabla de `public` con columna `tenantId` (salvo `RLS_TENANT_EXEMPT`) con ENABLE + FORCE. El guard
+ *   (`npm run guard:isolation`) mira las migraciones del repo; esto mira la base viva.
+ * - `max_connections` y las conexiones abiertas ahora: informativo (WARN arriba del 80 %), para dimensionar el
+ *   `connection_limit` de cada URL del pooler.
+ */
+export async function collectRolesChecks(tx: Tx): Promise<CheckRow[]> {
+  const c = new Collector(tx);
+  await rolesChecks(c, tx);
+  return c.rows;
+}
+
+async function rolesChecks(c: Collector, tx: Tx): Promise<void> {
+  const G = "roles";
+  let have = new Set<string>();
+  await c.check("roles.exist", G, "Roles kinesoft_app y kinesoft_service existen", async () => {
+    have = await existingRoles(tx);
+    const missing = DB_ROLE_NAMES.filter((r) => !have.has(r));
+    return missing.length === 0
+      ? pass("los dos existen")
+      : fail(`faltan: ${list(missing)} (antes del cambio es lo esperado: corré roles.supabase.sql, DEPLOYMENT §1)`);
+  });
+
+  for (const role of DB_ROLE_NAMES) {
+    const wantBypass = DB_ROLES[role].bypassRls;
+    if (!have.has(role)) {
+      for (const [id, title] of [
+        ["attrs", "atributos"],
+        ["schema", "USAGE en el schema public"],
+        ["tables", "GRANT sobre todas las tablas"],
+        ["sequences", "GRANT sobre todas las secuencias"],
+        ["defaults", "default privileges (tablas y secuencias futuras)"],
+      ] as const) {
+        c.add(`roles.${role}.${id}`, G, `${role}: ${title}`, skip("el rol no existe"));
+      }
+      continue;
+    }
+    await c.check(`roles.${role}.attrs`, G, `${role}: atributos`, async () => {
+      const [r] = await rows<{ login: boolean; sup: boolean; bypass: boolean }>(
+        tx,
+        `SELECT rolcanlogin AS login, rolsuper AS sup, rolbypassrls AS bypass FROM pg_roles WHERE rolname = $1`,
+        role
+      );
+      const problems: string[] = [];
+      if (!r.login) problems.push("sin LOGIN");
+      if (r.sup) problems.push("es SUPERUSER (ignora la RLS)");
+      if (r.bypass !== wantBypass) problems.push(wantBypass ? "sin BYPASSRLS (las superficies sin Actor no verían nada)" : "con BYPASSRLS (la RLS no aplica)");
+      const label = `LOGIN · ${wantBypass ? "BYPASSRLS" : "NOBYPASSRLS"} · NOSUPERUSER`;
+      return problems.length === 0 ? pass(label) : fail(`esperado ${label}: ${problems.join(", ")}`);
+    });
+    await c.check(`roles.${role}.schema`, G, `${role}: USAGE en el schema public`, async () =>
+      (await scalar(tx, `SELECT count(*) AS n WHERE has_schema_privilege($1, 'public', 'USAGE')`, role)) === 1
+        ? pass("USAGE")
+        : fail("sin USAGE en public: no ve ninguna tabla")
+    );
+    await c.check(`roles.${role}.tables`, G, `${role}: GRANT sobre todas las tablas`, async () => {
+      const r = await rows<{ t: string; missing: string[] }>(
+        tx,
+        `SELECT c.relname AS t,
+                array_remove(ARRAY[
+                  CASE WHEN has_table_privilege($1, c.oid, 'SELECT') THEN NULL ELSE 'SELECT' END,
+                  CASE WHEN has_table_privilege($1, c.oid, 'INSERT') THEN NULL ELSE 'INSERT' END,
+                  CASE WHEN has_table_privilege($1, c.oid, 'UPDATE') THEN NULL ELSE 'UPDATE' END,
+                  CASE WHEN has_table_privilege($1, c.oid, 'DELETE') THEN NULL ELSE 'DELETE' END
+                ], NULL) AS missing
+           FROM pg_class c
+          WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+          ORDER BY c.relname`,
+        role
+      );
+      const bad = r.filter((x) => x.missing.length > 0).map((x) => `${x.t} (${x.missing.join("/")})`);
+      return bad.length === 0
+        ? pass(`${r.length} tablas con ${TABLE_PRIVS.join("/")}`)
+        : fail(`faltan GRANTs en ${bad.length} de ${r.length}: ${list(bad, 10)}`);
+    });
+    await c.check(`roles.${role}.sequences`, G, `${role}: GRANT sobre todas las secuencias`, async () => {
+      const r = await rows<{ s: string; usage: boolean; sel: boolean }>(
+        tx,
+        `SELECT c.relname AS s, has_sequence_privilege($1, c.oid, 'USAGE') AS usage, has_sequence_privilege($1, c.oid, 'SELECT') AS sel
+           FROM pg_class c
+          WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S'
+          ORDER BY c.relname`,
+        role
+      );
+      const bad = r.filter((x) => !x.usage || !x.sel).map((x) => `${x.s} (${[x.usage ? "" : "USAGE", x.sel ? "" : "SELECT"].filter(Boolean).join("/")})`);
+      return bad.length === 0
+        ? pass(r.length === 0 ? "no hay secuencias en public" : `${r.length} secuencias con ${SEQ_PRIVS.join("/")}`)
+        : fail(`faltan GRANTs en ${bad.length} de ${r.length}: ${list(bad, 10)}`);
+    });
+    await c.check(`roles.${role}.defaults`, G, `${role}: default privileges (tablas y secuencias futuras)`, async () => {
+      // Por dueño de tablas de public (quien corre las migraciones). `defaclnamespace = 0` = global para ese dueño.
+      const r = await rows<{ owner: string; objtype: string; privs: string[] | null }>(
+        tx,
+        `WITH owners AS (
+           SELECT DISTINCT c.relowner AS oid FROM pg_class c
+            WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+         ), kinds AS (SELECT unnest(ARRAY['r', 'S']) AS objtype)
+         SELECT pg_get_userbyid(o.oid) AS owner, k.objtype,
+                (SELECT array_agg(DISTINCT e.privilege_type)
+                   FROM pg_default_acl d, aclexplode(d.defaclacl) e
+                  WHERE d.defaclrole = o.oid
+                    AND d.defaclobjtype::text = k.objtype
+                    AND d.defaclnamespace IN (0, 'public'::regnamespace)
+                    AND e.grantee = (SELECT oid FROM pg_roles WHERE rolname = $1)) AS privs
+           FROM owners o CROSS JOIN kinds k
+          ORDER BY 1, 2`,
+        role
+      );
+      const problems: string[] = [];
+      for (const x of r) {
+        const want: readonly string[] = x.objtype === "r" ? TABLE_PRIVS : SEQ_PRIVS;
+        const lack = want.filter((p) => !(x.privs ?? []).includes(p));
+        if (lack.length) problems.push(`${x.owner} · ${x.objtype === "r" ? "tablas" : "secuencias"} sin ${lack.join("/")}`);
+      }
+      const owners = [...new Set(r.map((x) => x.owner))];
+      return problems.length === 0
+        ? pass(`para tablas y secuencias nuevas de ${list(owners)}`)
+        : fail(`${list(problems, 6)} (ALTER DEFAULT PRIVILEGES FOR ROLE <dueño> de roles.supabase.sql)`);
+    });
+  }
+
+  await c.check("roles.rls", G, "RLS ENABLE + FORCE en las tablas con tenantId", async () => {
+    const r = await rows<{ t: string; e: boolean; f: boolean }>(
+      tx,
+      `SELECT c.relname AS t, c.relrowsecurity AS e, c.relforcerowsecurity AS f
+         FROM pg_class c
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+          AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenantId' AND NOT a.attisdropped)
+          AND c.relname <> ALL($1::text[])
+        ORDER BY c.relname`,
+      [...RLS_TENANT_EXEMPT]
+    );
+    const bad = r.filter((x) => !x.e || !x.f).map((x) => `${x.t}${x.e ? "" : " sin ENABLE"}${x.f ? "" : " sin FORCE"}`);
+    return bad.length === 0
+      ? pass(`${r.length} tablas con ENABLE + FORCE (exentas a propósito: ${list(RLS_TENANT_EXEMPT)})`)
+      : fail(`sin RLS completa: ${list(bad, 10)}`);
+  });
+
+  await c.check("roles.maxConnections", G, "max_connections y conexiones abiertas", async () => {
+    const [r] = await rows<{ max: number; open: unknown }>(
+      tx,
+      `SELECT current_setting('max_connections')::int AS max, (SELECT count(*) FROM pg_stat_activity) AS open`
+    );
+    const open = num(r.open);
+    const detail = `max_connections = ${r.max} · abiertas ahora: ${open} (app connection_limit=3 + service 1 por instancia, por el pooler)`;
+    return open > r.max * 0.8 ? warn(`${detail}: más del 80 % en uso`) : pass(detail);
+  });
+}
+
 // ─── entrada ────────────────────────────────────────────────────────────────
 
 export async function runProdPrecheck(o: PrecheckOptions): Promise<PrecheckResult> {
   const out = await withReadOnlyTx(o.db, async (tx) => {
     const c = new Collector(tx);
+    if (o.mode === "roles") {
+      await rolesChecks(c, tx);
+      return c.rows;
+    }
     const ms = await loadMigState(tx, o.migrationsDir);
     await commonChecks(c, tx, o, o.mode);
     if (o.mode === "pre") await preChecks(c, tx, o, ms);
@@ -1472,7 +1665,7 @@ export function formatPrecheckTable(r: PrecheckResult): string {
   const lines: string[] = [];
   // Agrupado por bloque (Base y después M12 → M25 en orden de aplicación), estable dentro de cada uno: los chequeos
   // se ejecutan en el orden que conviene a la tx, pero se leen por migración.
-  const rank = (g: string) => (g === "base" ? 0 : 1 + TRACKED_MIGRATIONS.findIndex((m) => m.key === g));
+  const rank = (g: string) => (g === "base" || g === "roles" ? 0 : 1 + TRACKED_MIGRATIONS.findIndex((m) => m.key === g));
   const sorted = r.rows.map((row, i) => ({ row, i })).sort((a, b) => rank(a.row.group) - rank(b.row.group) || a.i - b.i);
   const counts = { PASS: 0, WARN: 0, FAIL: 0, SKIP: 0 } as Record<CheckStatus, number>;
   let group = "";
@@ -1480,7 +1673,7 @@ export function formatPrecheckTable(r: PrecheckResult): string {
     counts[row.status] += 1;
     if (row.group !== group) {
       group = row.group;
-      lines.push("", `── ${group === "base" ? "Base" : group} ──`);
+      lines.push("", `── ${group === "base" ? "Base" : group === "roles" ? "Roles de base" : group} ──`);
     }
     lines.push(`[${row.status}] ${row.title}`, `       ${row.detail}`);
   }

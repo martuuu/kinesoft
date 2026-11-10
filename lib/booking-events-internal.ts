@@ -2,7 +2,9 @@ import "server-only";
 import { revalidateTag } from "next/cache";
 import { tags } from "@/lib/cache-tags";
 import { logger } from "@/lib/logger";
-import { whatsappMode } from "@/lib/env";
+import { webPushVapid, whatsappMode } from "@/lib/env";
+// Puro (0 queries, sin env): decide si hay a quién avisar ANTES de cargar el módulo del paso 4.
+import { hasBookingPushCandidates, type BookingChangeBy, type BookingNotifyKind } from "@/lib/push-events-logic";
 import { publishAvailability, publishBookingChanges } from "@/lib/realtime-publisher-internal";
 
 /**
@@ -25,7 +27,11 @@ import { publishAvailability, publishBookingChanges } from "@/lib/realtime-publi
  *   2. publica los refs (`publishBookingChanges`): 1 POST por commit. Con
  *      `refs` vacío no publica (SV-D12): no hay turno que avisar;
  *   3. (WA-S2) encola y manda los avisos de WhatsApp (`runWhatsAppBookingHook`),
- *      solo si `WHATSAPP_MODE` no es `off`.
+ *      solo si `WHATSAPP_MODE` no es `off`;
+ *   4. (CF4, enmienda aditiva a C-SV3) avisos push al profesional que atiende
+ *      el turno («Turno nuevo para vos», cancelado, movido, «Llegó»), solo con
+ *      `opts.by`, VAPID y algún ref etiquetado (`notify`) de otro profesional.
+ *      Corre EN PARALELO con el 3: el peor caso es max(2,5 s, 3 s), no la suma.
  *
  * Por qué invalidar ANTES de publicar: el cliente que recibe el evento re-pide
  * enseguida; si el publish saliera primero, ese refetch podía leer el cache
@@ -67,12 +73,23 @@ export type BookingChangeRef = {
   /** `roomId` = sala de antes (SR): un cambio de sala avisa a las dos salas. */
   prev?: { practitionerId: string; scheduledFor: Date; roomId?: string | null } | null;
   kind?: "booking" | "reception" | "called";
+  /**
+   * CF4: qué le pasó al turno, para la persona que lo atiende. Ausente = sin push (notas, cobro, «Llamar», «En
+   * atención», reactivaciones). Lo pone quien ARMA el ref, porque es el único que sabe si fue una cancelación o una
+   * edición de notas (las dos llegan con `prev = null`). No viaja en el mensaje realtime: `buildRealtimeMessages`
+   * copia solo campos con nombre.
+   */
+  notify?: BookingNotifyKind;
 };
 
 export async function afterBookingsCommitted(
   tenantId: string,
   refs: ReadonlyArray<BookingChangeRef>,
-  opts?: { invalidateCaches?: boolean }
+  opts?: {
+    invalidateCaches?: boolean;
+    /** CF4: quién hizo el cambio. Sin `by` no sale ningún push (fail-safe: un writer olvidado calla, no hace ruido). */
+    by?: BookingChangeBy;
+  }
 ): Promise<void> {
   if (opts?.invalidateCaches !== false) {
     // Aunque `refs` venga vacío se invalida igual: es lo que hacía
@@ -100,14 +117,32 @@ export async function afterBookingsCommitted(
   //    envío inline puede tardar hasta 2,5 s). Con `WHATSAPP_MODE=off` se corta acá, ANTES del import: cero sentencias
   //    y ni siquiera se carga el módulo (el write path cuesta lo mismo que antes de T6). `import()` dinámico para que
   //    la cola, Graph y el secret-box no entren al grafo de cada importador del hook. Su propio try: nunca tira.
-  try {
-    if (whatsappMode() !== "off") {
-      const { runWhatsAppBookingHook } = await import("@/lib/whatsapp/booking-hook-internal");
-      await runWhatsAppBookingHook(tenantId, refs);
+  const whatsapp = async (): Promise<void> => {
+    try {
+      if (whatsappMode() !== "off") {
+        const { runWhatsAppBookingHook } = await import("@/lib/whatsapp/booking-hook-internal");
+        await runWhatsAppBookingHook(tenantId, refs);
+      }
+    } catch (e) {
+      safeLog(tenantId, refs.length, "whatsapp", e);
     }
-  } catch (e) {
-    safeLog(tenantId, refs.length, "whatsapp", e);
-  }
+  };
+  // 4. CF4 (A.3/A.5): push al profesional del turno. El chequeo va ANTES del `import()`: sin `by`, sin VAPID o sin
+  //    candidatos (refs sin etiqueta, todo hecho por el mismo profesional, turnos de hace más de 1 h) → 0 sentencias y
+  //    el módulo ni se carga. Así una edición de notas o un «Llamar» con VAPID prendido cuesta lo mismo que antes.
+  //    En paralelo con WhatsApp (cada uno tiene su tope y su try): el peor caso es el mayor de los dos, no la suma.
+  const push = async (): Promise<void> => {
+    try {
+      const by = opts?.by;
+      if (by && webPushVapid() && hasBookingPushCandidates(refs, by, new Date())) {
+        const { runBookingPushStep } = await import("@/lib/push-events-internal");
+        await runBookingPushStep(tenantId, refs, by);
+      }
+    } catch (e) {
+      safeLog(tenantId, refs.length, "push", e);
+    }
+  };
+  await Promise.all([whatsapp(), push()]);
 }
 
 /**
@@ -145,7 +180,7 @@ export async function afterAvailabilityCommitted(
 }
 
 /** El log tampoco puede tirar: "nunca tira" es el contrato. */
-function safeLog(tenantId: string, refs: number, stage: "invalidate" | "publish" | "whatsapp", e: unknown): void {
+function safeLog(tenantId: string, refs: number, stage: "invalidate" | "publish" | "whatsapp" | "push", e: unknown): void {
   try {
     logger.error("booking.events.after_commit_failed", {
       tenantId,

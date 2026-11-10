@@ -32,15 +32,12 @@ import { useTenantModules } from "@/components/layout/tenant-modules-context";
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
 
 /**
- * EV1-C2: en Kinesiología la prestadora paga «al kine por sesión»; en Clínica
- * general la unidad es el turno y quien cobra es «el profesional». Vertical
- * real del contexto (EV1, antes se deducía de `has("sesiones")`).
+ * EV1-C2: en Kinesiología la unidad es la sesión; en Clínica general, el turno. CF4 (PRO, decisión de Martin del
+ * 09-nov): quien cobra es «el profesional» en las dos (antes «al kine» en Kinesiología, que no le cabe al osteópata).
  */
 function usePayeeCopy() {
   const isKine = useTenantModules().vertical === "KINESIOLOGY";
-  return isKine
-    ? { payee: "al kine", unit: "por sesión" }
-    : { payee: "al profesional", unit: "por turno" };
+  return { payee: "al profesional", unit: isKine ? "por sesión" : "por turno" };
 }
 
 export function InsurersPanel({ insurers }: { insurers: InsurerRow[] }) {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
-import { getPublicClinic } from "@/lib/public-booking";
+import { getPublicClinic } from "@/lib/public-booking-read-internal";
 import { getPublicBookingGate, loadPublicBookingPage } from "@/lib/public-booking-internal";
 import { PublicBookingWizard } from "@/components/booking/public-booking-wizard";
 import { BookingUnavailable } from "@/components/booking/booking-unavailable";

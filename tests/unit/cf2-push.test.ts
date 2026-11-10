@@ -55,6 +55,8 @@ const PROD_OK = {
   NEXT_PUBLIC_APP_URL: "https://app.kinesoft.com.ar",
   RESEND_API_KEY: "re_test",
   EMAIL_FROM: "KineSoft <no-reply@mail.kinesoft.com.ar>",
+  // CF4 M4: CRON_SECRET obligatoria en Production.
+  CRON_SECRET: "cron-secret",
 };
 const VAPID = { WEB_PUSH_VAPID_PUBLIC_KEY: PUB, WEB_PUSH_VAPID_PRIVATE_KEY: PRIV, WEB_PUSH_VAPID_SUBJECT: SUBJECT };
 

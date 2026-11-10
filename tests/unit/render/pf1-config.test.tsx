@@ -38,7 +38,7 @@ vi.mock("@/lib/tenant-settings", () => ({
 }));
 vi.mock("@/lib/services", () => ({
   createService: async () => ({ ok: true, data: undefined }),
-  updateService: async () => ({ ok: true, data: undefined }),
+  updateService: async () => ({ ok: true, data: { updatedAt: "2026-11-09T12:00:00.000Z" } }),
   deleteService: async () => ({ ok: true, data: undefined }),
 }));
 vi.mock("@/lib/preferences", () => ({ updateUserPreferences: async () => ({ ok: true, data: undefined }) }));
@@ -209,6 +209,7 @@ describe("[PF1.1-config · C6] Servicios", () => {
     practiceName: null,
     discipline: null,
     suggestedDiscipline: null,
+    updatedAt: "2026-11-09T12:00:00.000Z",
     ...over,
   });
 

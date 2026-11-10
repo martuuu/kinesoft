@@ -1,7 +1,9 @@
 // EV1-C2 · copy de Clínica general en pacientes, Configuración, portal y turnero.
 //
 // Contrato: un consultorio GENERAL no ve «Kine», «kinesiólogo», «por sesión» ni
-// el fallback «Kinesiología»; Kinesiología queda igual (golden). Render real sin
+// el fallback «Kinesiología». CF4 (PRO, decisión de Martin del 09-nov): la PERSONA
+// es «Profesional» también en Kinesiología (rótulo del hero, «al profesional» de
+// Obras sociales, sin fallback «Kinesiología» en el turnero); «por sesión» sigue. Render real sin
 // jsdom con el `TenantModulesProvider` de cada vertical (la app lo monta en el
 // AppShell); en el turnero (sin Actor ni provider) la vertical viaja en el
 // `clinic`. Se mockean solo las server actions (DB) y la navegación.
@@ -82,12 +84,13 @@ const insurer: InsurerRow = {
 };
 
 describe("[EV1-C2] copy por vertical", () => {
-  it("hero administrativo: General dice «Profesional»; Kine sigue con «Kine»", () => {
+  it("[CF4-PRO1] hero administrativo: «Profesional» en General y en Kine (antes Kine decía «Kine»)", () => {
     const g = inV(GENERAL, <PatientAdminHero patient={admin} canBook={false} />);
     const k = inV(KINE, <PatientAdminHero patient={admin} canBook={false} />);
     expect(g).toContain("Profesional");
     expect(g).not.toMatch(/>Kine</);
-    expect(k).toMatch(/>Kine</);
+    expect(k).not.toMatch(/>Kine</);
+    expect(k).toMatch(/>Profesional</);
     expect(g).toContain("Juan Pérez");
   });
 
@@ -103,18 +106,19 @@ describe("[EV1-C2] copy por vertical", () => {
     expect(k).toContain("historia clínica o su plan de tratamiento");
   });
 
-  it("obras sociales: General «al profesional por turno»; Kine «al kine por sesión»", () => {
+  it("[CF4-PRO1] obras sociales: General «al profesional por turno»; Kine «al profesional por sesión»", () => {
     const g = inV(GENERAL, <InsurersPanel insurers={[insurer]} />);
     const k = inV(KINE, <InsurersPanel insurers={[insurer]} />);
     expect(g).toContain("le abona la prestadora al profesional por turno.");
     expect(g).not.toMatch(/\bkine\b|por sesión/);
-    expect(k).toContain("le abona la prestadora al kine por sesión.");
+    expect(k).toContain("le abona la prestadora al profesional por sesión.");
+    expect(k).not.toMatch(/\bal kine\b/);
   });
 
   // CF (30-oct): acá estaba «check-in del portal: «Tu profesional», sin kinesiólogo». El check-in se borró con la EVA
   // (decisión de Martin §28.1 punto 4); que el portal no lo pinte lo fija `[CF-L3]` en render/portal-sign-in.test.tsx.
 
-  it("turnero, paso Profesional: sin especialidad, General no inventa «Kinesiología»; Kine sí (golden)", () => {
+  it("[CF4-PRO1] turnero, paso Profesional: sin especialidad no se inventa «Kinesiología» en ninguna vertical", () => {
     const clinic = (vertical?: "GENERAL" | "KINESIOLOGY"): PublicClinic & { vertical?: "GENERAL" | "KINESIOLOGY" } => ({
       slug: "demo",
       name: "Demo",
@@ -140,7 +144,8 @@ describe("[EV1-C2] copy por vertical", () => {
     expect(g).toContain("MN 123");
     for (const v of ["KINESIOLOGY", undefined] as const) {
       const k = renderToStaticMarkup(<PractitionerStep clinic={clinic(v)} {...props} />);
-      expect(k).toContain("Kinesiología · MN 123");
+      expect(k).not.toContain("Kinesiología");
+      expect(k).toContain("MN 123");
     }
   });
 });

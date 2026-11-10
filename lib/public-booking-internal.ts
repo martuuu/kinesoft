@@ -26,9 +26,6 @@ import {
   type TenantAccessInput,
 } from "@/lib/tenant-access";
 import { getVerifiedSessionUser } from "@/lib/session-user";
-// Ciclo de imports benigno: `public-booking.ts` importa helpers de este archivo
-// y este usa `getPublicClinic` solo dentro de una función (nunca al cargar).
-import { getPublicClinic } from "@/lib/public-booking";
 import { emailEqualsFilter, sameEmail } from "@/lib/email-match";
 import {
   normalizeDocumentId,
@@ -196,6 +193,11 @@ export async function loadPublicBookingPage(slug: string): Promise<PublicBooking
 
   // Re-chequea el switch adentro: si lo apagaron entre las dos lecturas, null
   // (404 de un request) es aceptable; mostrar el wizard con datos, no.
+  // CF4 PUB (M6): `getPublicClinic` se mudó a `public-booking-read-internal.ts`, que importa de ESTE archivo el
+  // switch del turnero, la nota de particular y el aviso de WhatsApp. Un import estático cerraría el ciclo
+  // internal ↔ read-internal (antes era internal ↔ el "use server"); con el import dinámico, recién al llamar, el grafo
+  // estático queda acíclico y el orden de evaluación de los módulos deja de importar.
+  const { getPublicClinic } = await import("@/lib/public-booking-read-internal");
   const clinic = await getPublicClinic(slug);
   if (!clinic) return null;
 

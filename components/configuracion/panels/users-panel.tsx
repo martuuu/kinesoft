@@ -58,7 +58,7 @@ const ASSIGNABLE_ROLES: readonly Role[] = ROLE_ORDER.filter((r) => r !== "OWNER"
 
 /**
  * Rótulo de un miembro (PL-3b): «Titular» / «Titular (sin agenda)» según atienda; el resto por su rol
- * («Administrador/a», «Kinesiólogo/a» o «Profesional», «Secretario/a», «Facturación»). CF3b: «Co-titular» para el
+ * («Administrador/a», «Profesional», «Secretario/a», «Facturación»). CF3b: «Co-titular» para el
  * profesional que lo tiene (lo dicen las confirmaciones: «De Co-titular a Administrador/a…»). Exportada para el test.
  */
 export function memberRoleLabel(
@@ -219,8 +219,8 @@ export function UsersPanel({
 }
 
 /**
- * Vertical del consultorio para la etiqueta del profesional (IAM-0c):
- * «Kinesiólogo/a» o «Profesional». Desde EV1 el contexto trae la vertical real
+ * Vertical del consultorio para la etiqueta del profesional (IAM-0c; desde CF4
+ * es «Profesional» en todas, pero `roleLabel` la sigue recibiendo). Desde EV1 el contexto trae la vertical real
  * (antes se deducía de `has("sesiones")`). Fuera del provider (render tests)
  * el default es Kine, igual que el resto del contexto.
  */

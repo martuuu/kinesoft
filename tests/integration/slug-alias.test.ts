@@ -15,7 +15,7 @@ import type { PrismaClient } from "@prisma/client";
 import { changePlatformTenantSlug } from "@/lib/platform-tenant-lifecycle";
 import { getPlatformTenantDetail, listPlatformTenants } from "@/lib/platform-tenants-read";
 import { getPublicBookingGate, loadPublicBookingPage, resolveSlugAlias } from "@/lib/public-booking-internal";
-import { getPublicClinic } from "@/lib/public-booking";
+import { getPublicClinic } from "@/lib/public-booking-read-internal";
 import PublicBookingPage from "@/app/(booking)/c/[slug]/booking/page";
 import { __rateLimitInternals } from "@/lib/rate-limit";
 import { revalidatePathSpy } from "@/tests/helpers/integration-setup";

@@ -613,7 +613,7 @@ export async function loadConfiguracionInTx(
             },
           })
         : null,
-      // TP-3a: = la lectura de la política de `getOnlinePaymentsSettings` (lib/booking-payment-policy.ts).
+      // TP-3a: = la lectura de la política de `getOnlinePaymentsSettings` (lib/online-payments-settings-internal.ts, CF4).
       g.onlinePayments
         ? tx.bookingPaymentPolicy.findUnique({
             where: { tenantId },

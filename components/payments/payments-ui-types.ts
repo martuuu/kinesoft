@@ -111,7 +111,7 @@ export type BookingMoneySectionProps = {
 // ── Configuración (TP-3a / TP-3b) ───────────────────────────────────────────────────────────────────────────────────
 
 export type OnlinePaymentsPanelProps = {
-  /** `getOnlinePaymentsSettings()` (tenant.sensitive). Las acciones de la cuenta del consultorio: `canManageClinicAccount`. */
+  /** La vista de `getOnlinePaymentsSettings()` (tenant.sensitive; la arma el loader de /configuracion). Las acciones de la cuenta del consultorio: `canManageClinicAccount`. */
   settings: OnlinePaymentsSettingsView;
   /** Precio de referencia para la vista previa de «¿Cuánto se cobra online?»; null = sin vista previa. */
   previewServicePriceCents: number | null;

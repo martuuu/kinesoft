@@ -24,6 +24,10 @@
  * siguen AUTHORIZED más de 7 días después de vencer y el vencimiento más viejo. El DTO no trae nada del paciente ni del
  * cobro (`StuckChargesInfo`). Sin el dato (un DTO armado a mano, viejo) la Card no aparece. Las filas sí/no de las
  * variables de T6/T7 salen como un grupo más (`env-t6t7`), sin código propio acá.
+ *
+ * CF4 OPS (plan §31.6): la Card «Base de datos» (`db-roles`, segunda después de «Este deploy») dice con qué rol entra
+ * cada conexión (`kinesoft_app · RLS aplicada`, `postgres · BYPASSRLS`…) y si falta `DATABASE_URL_SERVICE`. La arma
+ * `buildDbRolesGroup` como un grupo más; acá solo se le suma la línea de qué esperar después del cambio de roles.
  */
 import { Card } from "@/components/ui/card";
 import { buttonClassName } from "@/components/ui/button";
@@ -159,6 +163,12 @@ export function SystemView({ status }: { status: PlatformSystemStatus }) {
               ))}
             </ul>
             {g.id === "realtime" ? <RealtimeProbe /> : null}
+            {g.id === "db-roles" ? (
+              <p style={{ fontSize: 12, color: "var(--navy-500)", margin: 0, lineHeight: 1.4 }}>
+                Después del cambio de roles (DEPLOYMENT §1) tiene que decir «kinesoft_app · RLS aplicada» y «kinesoft_service ·
+                BYPASSRLS».
+              </p>
+            ) : null}
             {isFakeMpGroup(g) ? (
               <a href={MP_FAKE_PANEL_HREF} target="_blank" rel="noopener noreferrer" className={buttonClassName({ variant: "ghost", size: "sm" })} style={{ justifySelf: "start" }}>
                 Abrir el simulador

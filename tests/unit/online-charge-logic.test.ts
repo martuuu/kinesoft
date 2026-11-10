@@ -15,6 +15,8 @@ import {
   depositRefundNotice,
   mapMpStatus,
   nextChargeStatus,
+  paidWithinHold,
+  LATE_CONFIRM_CLOCK_SKEW_MS,
   quoteOnlineCharge,
   receiptColumnsFrom,
   remainingOf,
@@ -23,6 +25,7 @@ import {
   type OnlineChargePolicy,
 } from "@/lib/online-charge-logic";
 import { copagoRemainingCents } from "@/lib/booking-collect";
+import { PENDING_PUBLIC_HOLD_MS } from "@/lib/booking-capacity";
 
 const policy = (over: Partial<OnlineChargePolicy> = {}): OnlineChargePolicy => ({
   mode: "REQUIRED",
@@ -247,8 +250,28 @@ describe("[TP-P3] bookingEffectFor (matriz)", () => {
     expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "ACTIVE", "PAID")).toEqual(["confirm", "mark-paid"]);
     expect(bookingEffectFor(c({ bookingStatus: "PENDING", kind: "DEPOSIT" }), "ACTIVE", "PAID")).toEqual(["confirm"]);
     expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "AUTHORIZED", "PAID")).toEqual(["confirm", "mark-paid"]);
-    // pago tardío sobre un hold vencido (cobro EXPIRED): se confirma igual (TP-D24)
+    // Cobro EXPIRED pagado: `bookingEffectFor` sigue proponiendo `confirm`; si el pago entró a tiempo y el horario está
+    // libre lo decide el consumidor (CF4, E2: reemplaza TP-D24) y, si no, recalcula con `holdLapsed` (abajo).
     expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "EXPIRED", "PAID")).toEqual(["confirm", "mark-paid"]);
+  });
+
+  // [CF4-MPW] E2 (decisión 16 de Martin): pago fuera de término o con el horario ocupado → el turno NO se confirma y
+  // tampoco se marca cobrado (un PENDING + PAID retendría el cupo para siempre: `isHoldingCapacity` solo libera
+  // UNPAID/FAILED). Lo único que se escribe es la vuelta de AUTHORIZED a «Por cobrar», que suelta el cupo.
+  it("[CF4-MPW] holdLapsed: sin confirm ni mark-paid; AUTHORIZED → revert-authorized", () => {
+    const lapsed = { holdLapsed: true } as const;
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "ACTIVE", "PAID", lapsed)).toEqual(["none"]);
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "EXPIRED", "PAID", lapsed)).toEqual(["none"]);
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING", bookingPaymentStatus: "AUTHORIZED" }), "AUTHORIZED", "PAID", lapsed)).toEqual([
+      "revert-authorized",
+    ]);
+    expect(
+      bookingEffectFor(c({ bookingStatus: "PENDING", kind: "DEPOSIT", bookingPaymentStatus: "AUTHORIZED" }), "AUTHORIZED", "PAID", lapsed)
+    ).toEqual(["revert-authorized"]);
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING", kind: "DEPOSIT" }), "ACTIVE", "PAID", lapsed)).toEqual(["none"]);
+    // Sin el turno PENDING del turnero, `holdLapsed` no cambia nada (un link, un turno ya confirmado).
+    expect(bookingEffectFor(c(), "ACTIVE", "PAID", lapsed)).toEqual(["mark-paid"]);
+    expect(bookingEffectFor(c({ origin: "LINK", bookingStatus: "PENDING" }), "ACTIVE", "PAID", lapsed)).toEqual(["mark-paid"]);
   });
 
   it("[TP-P3] FULL confirmado o atendido → mark-paid; DEPOSIT → nada (TP-D7)", () => {
@@ -264,10 +287,18 @@ describe("[TP-P3] bookingEffectFor (matriz)", () => {
     expect(bookingEffectFor(c({ bookingPaymentStatus: "PAID", bookingStatus: "PENDING" }), "ACTIVE", "PAID")).toEqual(["confirm"]);
   });
 
-  it("[TP-P3] turno cancelado o ausente: no revive ni marca", () => {
+  // CF4 (D-CF4-8, C.c): el turno muerto no revive, pero la plata que entró se refleja. FULL → `mark-paid` (visible en
+  // Facturación y Caja, SR-D4F; lo mismo que ya hacía el legado); la seña del turnero AUTHORIZED vuelve a «Por
+  // cobrar». Antes (T5) era `["none"]` y el turno cancelado seguía «Por cobrar» con el pago acreditado en MP.
+  it("[CF4-MPW] turno cancelado o ausente: no revive; FULL → mark-paid, seña AUTHORIZED → revert", () => {
     for (const bookingStatus of ["CANCELLED", "NO_SHOW"]) {
-      expect(bookingEffectFor(c({ bookingStatus }), "ACTIVE", "PAID")).toEqual(["none"]);
-      expect(bookingEffectFor(c({ bookingStatus }), "CANCELLED", "PAID")).toEqual(["none"]);
+      expect(bookingEffectFor(c({ bookingStatus }), "ACTIVE", "PAID")).toEqual(["mark-paid"]);
+      expect(bookingEffectFor(c({ bookingStatus }), "CANCELLED", "PAID")).toEqual(["mark-paid"]);
+      expect(bookingEffectFor(c({ bookingStatus, bookingPaymentStatus: "AUTHORIZED" }), "AUTHORIZED", "PAID")).toEqual(["mark-paid"]);
+      expect(bookingEffectFor(c({ bookingStatus, bookingPaymentStatus: "PAID" }), "ACTIVE", "PAID")).toEqual(["none"]);
+      const dep = c({ bookingStatus, kind: "DEPOSIT", bookingPaymentStatus: "AUTHORIZED" });
+      expect(bookingEffectFor(dep, "AUTHORIZED", "PAID")).toEqual(["revert-authorized"]);
+      expect(bookingEffectFor(c({ bookingStatus, kind: "DEPOSIT" }), "ACTIVE", "PAID")).toEqual(["none"]);
       expect(bookingEffectFor(c({ bookingStatus }), "ACTIVE", "AUTHORIZED")).toEqual(["none"]);
     }
     // pero el reintegro de un FULL que había marcado el copago por MP se refleja
@@ -388,5 +419,32 @@ describe("[TP-P3] receiptColumnsFrom y depositRefundNotice", () => {
 
   it("[TP-P3] aviso de reintegro con formatARS", () => {
     expect(depositRefundNotice(200_000)).toMatch(/^Este turno tiene una seña de \$\s?2\.000: si corresponde, reintegrala desde Mercado Pago\.$/);
+  });
+});
+
+// [CF4-MPW] E2 (decisión 16): «pagó a tiempo» = `date_approved` de MP (del pago re-consultado, nunca del payload) ≤ alta
+// de la reserva + `PENDING_PUBLIC_HOLD_MS` + 2 min de tolerancia de reloj (MP y nosotros no comparten reloj). Se mide
+// con el SÍMBOLO: TPX baja el plazo de 30 a 15 min sin tocar esta regla ni este test.
+describe("[CF4-MPW] paidWithinHold", () => {
+  const created = new Date("2026-11-09T13:00:00.000Z");
+  const limit = created.getTime() + PENDING_PUBLIC_HOLD_MS + LATE_CONFIRM_CLOCK_SKEW_MS;
+
+  it("[CF4-MPW] dentro del plazo + tolerancia → true; un ms después → false", () => {
+    expect(LATE_CONFIRM_CLOCK_SKEW_MS).toBe(2 * 60_000);
+    expect(paidWithinHold(created, created)).toBe(true);
+    expect(paidWithinHold(new Date(created.getTime() + PENDING_PUBLIC_HOLD_MS), created)).toBe(true);
+    expect(paidWithinHold(new Date(limit), created)).toBe(true);
+    expect(paidWithinHold(new Date(limit + 1), created)).toBe(false);
+    // MP manda ISO con offset (-03:00): se parsea, no se compara como string.
+    expect(paidWithinHold(new Date(limit - 1000).toISOString().replace("Z", "+00:00"), created)).toBe(true);
+    // Reloj de MP un poco atrasado (aprobado «antes» del alta) sigue siendo a tiempo.
+    expect(paidWithinHold(new Date(created.getTime() - 30_000), created)).toBe(true);
+  });
+
+  it("[CF4-MPW] fecha ausente o basura → false (fail closed: sin turno, el cobro queda para conciliar)", () => {
+    expect(paidWithinHold(null, created)).toBe(false);
+    expect(paidWithinHold(undefined, created)).toBe(false);
+    expect(paidWithinHold("no-fecha", created)).toBe(false);
+    expect(paidWithinHold(new Date(Number.NaN), created)).toBe(false);
   });
 });

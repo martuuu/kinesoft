@@ -124,7 +124,7 @@ describe.skipIf(!RUN)("[CF3-SDS] logo público de la sede", () => {
   });
 
   it("[PH-S-L1] sede apagada con el turnero abierto → 200 (la marca sale en el turnero), 308 por v y la URL = PublicClinic.logoUrl", async () => {
-    const { getPublicClinic } = await import("@/lib/public-booking");
+    const { getPublicClinic } = await import("@/lib/public-booking-read-internal");
     const vigente = String(logoAt.getTime());
     const clinic = await getPublicClinic(OFF.slug);
     expect(clinic?.logoUrl).toBe(`/${OFF.slug}/logo?v=${vigente}`);

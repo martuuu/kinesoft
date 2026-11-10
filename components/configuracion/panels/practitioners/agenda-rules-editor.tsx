@@ -12,7 +12,7 @@
  * (`parsePractitionerAgendaRules`) y sus errores vuelven por campo.
  */
 import { useEffect, useState, useTransition } from "react";
-import { Button } from "@/components/ui/button";
+import { InlineSave } from "./inline-save";
 import { Switch } from "@/components/ui/switch";
 import { setPractitionerAgendaRules } from "@/lib/practitioner-schedule";
 import { AGENDA_RULES_COPY, SLOT_STEP_OPTIONS } from "@/lib/agenda-rules-config";
@@ -68,7 +68,10 @@ export function PractitionerAgendaRulesEditor({
   // Lo guardado se mueve al guardar (la action revalida y el loader trae lo mismo); el panel remonta por `key`.
   const [saved, setSaved] = useState<Draft>(() => toDraft(rules));
   const [draft, setDraft] = useState<Draft>(saved);
-  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  // CF4 BTN (§31.2): el «Reglas guardadas.» pasó a ser el «Guardado ✓» de `InlineSave` (igual en los tres editores en
+  // línea de Horarios); el error sin campo sigue abajo, con role=alert.
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
   const [fieldErr, setFieldErr] = useState<Partial<Record<Field, string>>>({});
 
   const dirty =
@@ -86,11 +89,13 @@ export function PractitionerAgendaRulesEditor({
   const inheritPublic = `Como el consultorio (${tenantPublic == null ? "automático" : `cada ${tenantPublic} min`})`;
   const set = (p: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...p }));
-    setMsg(null);
+    setErrMsg(null);
+    setJustSaved(false);
   };
 
   const save = () => {
-    setMsg(null);
+    setErrMsg(null);
+    setJustSaved(false);
     setFieldErr({});
     const sent = draft;
     start(async () => {
@@ -103,11 +108,11 @@ export function PractitionerAgendaRulesEditor({
           publicSlotStepMin: fe.publicSlotStepMin?.[0],
         });
         // Con campo, el error va al lado del campo; sin campo («Profesional no encontrado.», permiso), abajo.
-        if (!r.fieldErrors) setMsg({ tone: "err", text: r.error });
+        if (!r.fieldErrors) setErrMsg(r.error);
         return;
       }
       setSaved(sent);
-      setMsg({ tone: "ok", text: "Reglas guardadas." });
+      setJustSaved(true);
     });
   };
 
@@ -196,19 +201,14 @@ export function PractitionerAgendaRulesEditor({
         </label>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 12, flexWrap: "wrap" }}>
-        {msg && (
-          <span
-            role={msg.tone === "err" ? "alert" : "status"}
-            style={{ fontSize: 12.5, fontWeight: 600, color: msg.tone === "ok" ? "var(--navy-900)" : "var(--danger-fg)" }}
-          >
-            {msg.text}
-          </span>
-        )}
-        <Button type="button" variant="primary" onClick={save} disabled={pending || !dirty}>
-          {pending ? "Guardando…" : "Guardar reglas"}
-        </Button>
-      </div>
+      <InlineSave
+        dirty={dirty}
+        busy={pending}
+        justSaved={justSaved}
+        label="Guardar reglas"
+        onSave={save}
+        error={errMsg}
+      />
     </fieldset>
   );
 }

@@ -34,9 +34,30 @@ ALTER DEFAULT PRIVILEGES FOR ROLE kinesoft IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE kinesoft IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO kinesoft_app;
 
-COMMIT;
+-- 4) CF4 OPS (plan §31.6) · Rol del canal service: LOGIN + BYPASSRLS, SIN
+--    SUPERUSER, igual que el `kinesoft_service` de roles.supabase.sql. Por qué:
+--    hasta acá el canal service local era el owner `kinesoft` (superuser), que
+--    no necesita GRANTs; un GRANT que le faltara al rol real de prod no se veía
+--    hasta el cambio de roles. Con este rol, `npm run test:integration:service`
+--    corre la integración con DATABASE_URL_SERVICE apuntando acá y lo muestra.
+--    El canal service sigue cayendo a DIRECT_URL (el owner) si la variable no
+--    está (lib/db.ts): el resto de la suite no cambia.
+--    Password literal: es el Docker local, igual que kinesoft_app. En prod se
+--    pasa por `psql -v` (roles.supabase.sql).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kinesoft_service') THEN
+    CREATE ROLE kinesoft_service LOGIN PASSWORD 'kinesoft_service'
+      NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE;
+  END IF;
+END $$;
 
--- Canal service-role LOCAL: no hace falta un rol aparte. El propio owner
--- `kinesoft` es superuser → ya hace bypass de RLS, sirve como canal sin-Actor
--- (webhook MP, booking público, auditoría de jobs). En prod sí se crea uno
--- dedicado (ver roles.supabase.sql).
+GRANT USAGE ON SCHEMA public TO kinesoft_service;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES    IN SCHEMA public TO kinesoft_service;
+GRANT USAGE, SELECT                  ON ALL SEQUENCES IN SCHEMA public TO kinesoft_service;
+ALTER DEFAULT PRIVILEGES FOR ROLE kinesoft IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO kinesoft_service;
+ALTER DEFAULT PRIVILEGES FOR ROLE kinesoft IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO kinesoft_service;
+
+COMMIT;

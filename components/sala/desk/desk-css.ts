@@ -154,7 +154,9 @@ export const DESK_CSS = `
 .desk-acts { display: inline-flex; gap: 4px; justify-content: flex-end; align-items: center; }
 .desk-act { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid transparent; font: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer; transition: background-color ${T_FAST}, border-color ${T_FAST}, transform ${T_FAST}; }
 .desk-act:active:not(:disabled) { transform: scale(0.97); }
-.desk-act:disabled { opacity: 0.55; cursor: progress; }
+/* CF4 BTN (§31.2): deshabilitado ≠ cargando. El progreso solo con aria-busy (lo pone la acción mientras manda). */
+.desk-act:disabled { opacity: 0.5; cursor: not-allowed; }
+.desk-act[aria-busy=true] { cursor: progress; }
 .desk-act-ico { display: inline-flex; }
 .desk-act[data-kind=arrive] { background: var(--navy-900); color: var(--card-bg); }
 .desk-act[data-kind=arrive]:hover:not(:disabled) { background: var(--navy-700); }

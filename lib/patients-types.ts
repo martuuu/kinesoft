@@ -58,7 +58,7 @@ export type PatientRow = {
    */
   assignedPractitionerId?: string | null;
   /**
-   * CF2: profesionales de la celda «Kinesiólogo»/«Profesional» = el a cargo primero + los que tienen un turno próximo o
+   * CF2: profesionales de la celda «Profesional» = el a cargo primero + los que tienen un turno próximo o
    * del último mes con el paciente (`patientPractitionerIds`), sin duplicados. Visible también en filas `basic`.
    */
   practitionerIds?: string[];

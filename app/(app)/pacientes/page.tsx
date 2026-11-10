@@ -86,7 +86,7 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
   // WA-U3: casilla de WhatsApp del alta. Con `WHATSAPP_MODE=off`, 0 sentencias; con cuenta, cacheada por tag.
   // HD-10: `listPatients` devuelve UNA página (50) con `total` y `totals` calculados sobre todas las filas visibles.
   // CF2 (decisión 2): nombres de TODOS los profesionales (también suspendidos y quitados) para la celda
-  // «Kinesiólogo»/«Profesional»; cacheado por tag `practitioners`, 0 sentencias en caliente.
+  // «Profesional»; cacheado por tag `practitioners`, 0 sentencias en caliente.
   const [patientsPage, facets, insurers, caps, actor, assigneeRows, whatsappActive, practitionerNameRows] = await Promise.all([
     listPatients({
       q,

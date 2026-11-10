@@ -20,12 +20,12 @@ vi.mock("react", async (importOriginal) => {
 });
 vi.mock("@/lib/services", () => ({
   createService: async () => ({ ok: true, data: { id: "new" } }),
-  updateService: async () => ({ ok: true, data: undefined }),
+  updateService: async () => ({ ok: true, data: { updatedAt: "2026-11-09T12:00:00.000Z" } }),
   deleteService: async () => ({ ok: true, data: undefined }),
 }));
 vi.mock("@/lib/practitioner-services", () => ({
   listPractitionerServices: async () => ({ ok: true, data: [] }),
-  upsertPractitionerService: async () => ({ ok: true, data: undefined }),
+  upsertPractitionerService: async () => ({ ok: true, data: { id: "ps1", updatedAt: "2026-11-09T12:00:00.000Z" } }),
 }));
 
 import { ForClinicCheckbox } from "@/components/configuracion/panels/practitioners/own-service-form";
@@ -100,7 +100,7 @@ describe("[CF3-SV] fuente: contratos del alta que no se ven en el render", () =>
   it("[CF3-SV12] Servicios: el checkbox solo viaja en el alta de quien atiende; la edición manda lo de siempre", () => {
     expect(panel).toContain("const scopeChoice = !service && !!ownPractitionerId;");
     expect(panel).toContain("await createService(scopeChoice ? { ...payload, forClinic } : payload)");
-    expect(panel).toContain("await updateService(service.id, payload)");
+    expect(panel).toContain("await updateService(service.id, payload, version)");
     // Default marcado en esta pestaña (el alta de antes nacía en «Todos los profesionales»).
     expect(panel).toContain("const [forClinic, setForClinic] = useState(true);");
     // Auditoría de paso: el Drawer de Servicios suma el dirty-guard (AGENTS §5).

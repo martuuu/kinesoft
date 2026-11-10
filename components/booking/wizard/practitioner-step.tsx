@@ -51,9 +51,6 @@ export function PractitionerStep({
   const coverages = coverageOptions(clinic);
   const pros = filterPractitioners(clinic, filters);
   const filtered = filters.insurerId !== null || filters.locationId !== null;
-  // EV1-C2: sin especialidad cargada, Kine mostraba «Kinesiología»; en Clínica
-  // general eso es falso, así que ahí no se muestra nada (solo la matrícula, si hay).
-  const specialtyFallback = clinic.vertical === "GENERAL" ? null : "Kinesiología";
   const logoUrl = clinic.logoUrl ?? null;
 
   return (
@@ -139,7 +136,9 @@ export function PractitionerStep({
             </button>
           )}
           {pros.map((p) => {
-            const line = [p.specialty ?? specialtyFallback, p.licenseNumber ? `MN ${p.licenseNumber}` : null]
+            // CF4 (PRO): sin especialidad cargada no se muestra nada (solo la matrícula, si hay). Antes Kinesiología
+            // rellenaba «Kinesiología», falso para el osteópata del mismo consultorio (EV1-C2 ya lo sacaba en General).
+            const line = [p.specialty, p.licenseNumber ? `MN ${p.licenseNumber}` : null]
               .filter(Boolean)
               .join(" · ");
             return (

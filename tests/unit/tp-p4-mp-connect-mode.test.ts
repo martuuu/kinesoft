@@ -18,6 +18,8 @@ const PROD_OK = {
   // HD-6: obligatorias en Production.
   RESEND_API_KEY: "re_test",
   EMAIL_FROM: "KineSoft <no-reply@mail.kinesoft.com.ar>",
+  // CF4 M4: CRON_SECRET obligatoria en Production.
+  CRON_SECRET: "cron-secret",
 };
 // Claves de prueba (32 bytes de ceros / de unos en base64): nunca una clave real.
 const KEY_A = Buffer.alloc(32, 0).toString("base64");

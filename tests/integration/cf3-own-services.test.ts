@@ -116,7 +116,7 @@ describe.skipIf(!RUN)("[CF3-AUC] servicios propios y switches de «Mi agenda»",
     asUser(P1.userId);
     const own = await createService({ name: "Propio P1", durationMin: 30, priceCents: 100 });
     if (!own.ok) throw new Error(own.error);
-    expect(await updateService(own.data.id, { priceCents: 999, name: "Propio P1 v2" })).toEqual({ ok: true, data: undefined });
+    expect(await updateService(own.data.id, { priceCents: 999, name: "Propio P1 v2" })).toMatchObject({ ok: true });
     expect(await svc(own.data.id)).toEqual({ name: "Propio P1 v2", priceCents: 999, practitionerId: P1.practitionerId });
     const up = await audits("service.update", own.data.id);
     expect(up.at(-1)?.payload).toMatchObject({ via: "self", before: { priceCents: 100 }, after: { priceCents: 999 } });
@@ -155,7 +155,7 @@ describe.skipIf(!RUN)("[CF3-AUC] servicios propios y switches de «Mi agenda»",
     const shared = await createService({ name: "Titular compartido", durationMin: 30, priceCents: 0 });
     if (!shared.ok) throw new Error(shared.error);
     expect(await svc(shared.data.id)).toMatchObject({ practitionerId: null });
-    expect(await updateService(p2ServiceId, { priceCents: 2500 })).toEqual({ ok: true, data: undefined });
+    expect(await updateService(p2ServiceId, { priceCents: 2500 })).toMatchObject({ ok: true });
     expect((await audits("service.create", shared.data.id))[0].payload).not.toHaveProperty("via");
   });
 
@@ -365,7 +365,7 @@ describe.skipIf(!RUN)("[CF3-SV] «Para todo el consultorio» al crear un servici
     expect(await svc(r.data.id)).toEqual({ name: "SV compartido a editar", priceCents: 700, practitionerId: null });
 
     asUser(C.userId);
-    expect(await updateService(r.data.id, { priceCents: 800 })).toEqual({ ok: true, data: undefined });
+    expect(await updateService(r.data.id, { priceCents: 800 })).toMatchObject({ ok: true });
     expect(await deleteService(r.data.id)).toEqual({ ok: true, data: undefined });
     expect(await svc(r.data.id)).toBeNull();
   });

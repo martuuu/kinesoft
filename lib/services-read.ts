@@ -44,5 +44,7 @@ export async function listServicesWithCountsInTx(tx: DbClient, tenantId: string)
     suggestedDiscipline: s.practice
       ? suggestDisciplineFromSpecialties(s.practice.specialties.map((ps) => ps.specialty.slug))
       : null,
+    // CF4 (LU): la versión viaja en la fila que ya se lee (sin query nueva); `unstable_cache` la serializa como string.
+    updatedAt: s.updatedAt.toISOString(),
   }));
 }

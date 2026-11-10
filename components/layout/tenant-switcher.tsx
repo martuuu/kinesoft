@@ -12,7 +12,7 @@
  * - Con 1 consultorio: el nombre, sin flecha ni lista (no hay nada que cambiar). Sin provider (render suelto, actor
  *   demo): nada, el sidebar queda como antes.
  * - Con 2+: botón `aria-haspopup="listbox"` → lista con nombre, rol (`roleLabel` con la vertical de CADA consultorio:
- *   en uno General es «Profesional», en uno de Kine «Kinesiólogo/a»), tipo y check en el activo; «Ver todos» lleva a
+ *   desde CF4 el profesional es «Profesional» en todas), tipo y check en el activo; «Ver todos» lleva a
  *   `/elegir-consultorio`.
  * - CF3 (BR-L): con logo, el del consultorio activo va al lado del nombre (28 px; 32 contraído) y cada fila de la
  *   lista lleva el suyo en lugar de las iniciales. El activo sale de `useTenantBrand()` (el layout lo arma de la misma

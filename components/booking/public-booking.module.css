@@ -669,8 +669,12 @@
   outline: 2px solid var(--sky-500);
   outline-offset: 2px;
 }
+/* CF4 BTN (§31.2): deshabilitado ≠ cargando; el botón ya pone aria-busy mientras pide el contacto. */
 .insuredButton:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.insuredButton[aria-busy="true"] {
   cursor: progress;
 }
 

@@ -19,7 +19,7 @@ import * as React from "react";
 import type { ReactElement } from "react";
 import type { PrismaClient } from "@prisma/client";
 import PublicBookingPage from "@/app/(booking)/c/[slug]/booking/page";
-import { getPublicClinic } from "@/lib/public-booking";
+import { getPublicClinic } from "@/lib/public-booking-read-internal";
 import { loadPublicBookingPage } from "@/lib/public-booking-internal";
 import { initialWizardSelection } from "@/lib/public-wizard-state";
 import { asAnonymous } from "@/tests/helpers/actor";

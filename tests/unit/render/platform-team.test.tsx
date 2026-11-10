@@ -107,7 +107,9 @@ describe("[BO3-C] PlatformTeamPanel", () => {
     // Invitación: estado, rol por vertical, último envío en hora AR (01:30 UTC del 2 = 22:30 del 1), mail rechazado.
     expect(html).toContain("Nico Nuevo");
     expect(html).toContain("Vencida");
-    expect(html).toContain("Kinesiólogo/a");
+    // CF4-PRO: «Profesional» también en Kinesiología (antes «Kinesiólogo/a»).
+    expect(html).toContain("Profesional");
+    expect(html).not.toContain("Kinesiólogo/a");
     expect(html).toContain("Último envío: 01/09/2026 22:30");
     expect(html).toContain("2 envíos");
     expect(html).toContain("Mail rechazado por el proveedor");
@@ -224,7 +226,7 @@ describe("[BO3-C] transferir titularidad: confirmación tipeada", () => {
     const html = renderToStaticMarkup(<TransferOwnershipForm {...props} typed="" />);
     expect(html).toContain("Para confirmar, escribí el email de Sole Recepción");
     // §20.17: el titular anterior que atiende queda como Profesional (no como Administrador/a, que nunca atiende).
-    expect(html).toContain("Ana Dueña deja de ser titular y queda como Kinesiólogo/a (conserva su agenda), con «Configuración»");
+    expect(html).toContain("Ana Dueña deja de ser titular y queda como Profesional (conserva su agenda), con «Configuración»");
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Transferir titularidad</);
   });
   it("con otro email sigue apagado", () => {

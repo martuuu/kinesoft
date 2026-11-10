@@ -253,6 +253,44 @@ export function visibleServiceRows<R extends Pick<PractitionerServiceRow, "servi
   return rows.filter((r) => r.serviceOwnerPractitionerId === null || r.serviceOwnerPractitionerId === practitionerId);
 }
 
+export type ServiceRowStatus =
+  | { kind: "idle" }
+  | { kind: "saving" }
+  | { kind: "saved" }
+  | { kind: "error"; message: string };
+
+/** Estado de una fila del editor de servicios (`services-editor.tsx`). */
+export type ServiceRowState = {
+  /** Lo último leído del server, con su versión (`row.updatedAt`, la que viaja como `expectedUpdatedAt`). */
+  row: PractitionerServiceRow;
+  baseline: ServiceDraft;
+  draft: ServiceDraft;
+  errors: ServiceDraftErrors;
+  status: ServiceRowStatus;
+  /** El texto del precio no se puede leer («1,2,3»): la fila no se guarda hasta corregirlo. */
+  priceInvalid?: boolean;
+};
+
+export function freshServiceRowState(row: PractitionerServiceRow, status: ServiceRowStatus = { kind: "idle" }): ServiceRowState {
+  const d = rowToDraft(row);
+  return { row, baseline: d, draft: d, errors: {}, status };
+}
+
+/**
+ * Lista recargada sobre el estado actual (tras crear o editar un servicio propio, o un «stale» del drawer). Una fila
+ * con cambios sin guardar conserva su borrador SOLO si el server no la cambió en el medio (misma versión): recargar
+ * no le borra lo que estaba tipeando. CF4 (LU, M3): si la versión cambió, se descarta el borrador y se toma lo del
+ * server. Conservarlo con la versión nueva era el bug: el borrador quedaba sobre un baseline viejo y el próximo
+ * «Guardar» pisaba en silencio lo que había guardado el otro (el CAS no lo frena porque la versión ya es la vigente).
+ */
+export function mergeReloaded(prev: ServiceRowState[] | null, next: PractitionerServiceRow[]): ServiceRowState[] {
+  return next.map((row) => {
+    const ex = prev?.find((s) => s.row.serviceId === row.serviceId);
+    if (ex && isDraftDirty(ex.draft, ex.baseline) && ex.row.updatedAt === row.updatedAt) return { ...ex, row };
+    return freshServiceRowState(row);
+  });
+}
+
 /** Servicios propios contados para el tope `OWN_SERVICES_MAX` (D-CF3-6). Lo hace cumplir el server; esto es la UX. */
 export function ownServicesLeft(
   rows: Pick<PractitionerServiceRow, "serviceOwnerPractitionerId">[],

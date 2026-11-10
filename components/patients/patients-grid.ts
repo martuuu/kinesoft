@@ -1,5 +1,3 @@
-import type { TenantVertical } from "@prisma/client";
-
 /**
  * Columnas del directorio de pacientes (EV1-B; CF2 §29). Las comparten el encabezado (`PatientsListHead`) y las filas
  * (`PatientsList`): si se desalinean, cada celda cae bajo el título equivocado. Va en un módulo puro (sin "use client")
@@ -7,7 +5,7 @@ import type { TenantVertical } from "@prisma/client";
  *
  * CF2 (decisión 3 de Martin): «Plan activo» salió para todos (el plan queda en la ficha), así que la grilla ya no
  * depende de módulos ni de rol: checkbox · Nombre y apellido · Obra social · Próx. turno · Última visita ·
- * Kinesiólogo/Profesional · Estado · acciones. La columna de profesionales toma el ancho que dejó el plan (dos líneas
+ * Profesional · Estado · acciones. La columna de profesionales toma el ancho que dejó el plan (dos líneas
  * de nombre; ver `practitionerCellView`).
  */
 export function patientsGridColumns(): string {
@@ -15,12 +13,11 @@ export function patientsGridColumns(): string {
 }
 
 /**
- * Rótulo de la columna de profesionales (CF2, decisión 2). Mismo criterio que `roleLabel` (lib/role-label.ts): en un
- * consultorio General el que atiende es «Profesional»; en Kinesiología, «Kinesiólogo».
+ * Rótulo de la columna de profesionales (CF2, decisión 2). CF4 (PRO, decisión de Martin del 09-nov): «Profesional» en
+ * todas las verticales, igual que `roleLabel` (lib/role-label.ts). Antes un consultorio de Kinesiología decía
+ * «Kinesiólogo», que no le cabe al osteópata del mismo equipo; por eso dejó de depender de la vertical.
  */
-export function practitionerColumnLabel(vertical: TenantVertical): string {
-  return vertical === "GENERAL" ? "Profesional" : "Kinesiólogo";
-}
+export const PRACTITIONER_COLUMN_LABEL = "Profesional";
 
 /** Nombre de un profesional cuyo id no está en el mapa (no debería pasar: el mapa trae también suspendidos y quitados). */
 export const PRACTITIONER_NAME_FALLBACK = "Profesional";
@@ -39,7 +36,7 @@ export type PractitionerCellView = {
 };
 
 /**
- * Celda «Kinesiólogo»/«Profesional» (CF2, decisión 2 de Martin: «el a cargo + los que tienen turnos con ese
+ * Celda «Profesional» (CF2, decisión 2 de Martin: «el a cargo + los que tienen turnos con ese
  * paciente»). `practitionerIds` ya viene ordenado del server (`patientPractitionerIds`: a cargo primero); igual se
  * re-asegura acá que el a cargo vaya primero y una sola vez, porque la marca «a cargo» se apoya en eso y una fila
  * vieja del cache (W2: campos opcionales) podría no traerlo. Nunca se muestra un id: sin nombre, «Profesional».

@@ -101,6 +101,13 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   });
   if (foreignPrograms.length) {
     const programIds = foreignPrograms.map((p) => p.id);
+    // CF4 (C.d, [CF4-MPW9]): un turno de ese plan ajeno puede tener un cobro online (OnlineCharge es RESTRICT hacia
+    // Booking y su trigger `online_charge_guard` rechaza DELETE): sin esto, el `booking.deleteMany` de abajo tiraba
+    // 23503. Misma salida que la rama propia de abajo: modo réplica LOCAL a la tx (solo Docker local / tests).
+    await db.$transaction([
+      db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
+      db.$executeRaw`DELETE FROM "OnlineCharge" WHERE "bookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))`,
+    ]);
     await db.payment.deleteMany({ where: { booking: { programId: { in: programIds } } } });
     await db.booking.deleteMany({ where: { programId: { in: programIds } } });
     await db.programAuthorization.deleteMany({ where: { programId: { in: programIds } } });

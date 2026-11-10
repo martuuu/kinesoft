@@ -109,6 +109,27 @@ export function countStatusLiterals(files: FileText[]): Record<string, number> {
   return out;
 }
 
+/**
+ * [CF4-BTN4] Reglas CSS cuyo selector es un deshabilitado (`:disabled` o `[aria-disabled…]`) y que ponen
+ * `cursor: progress`. Con eso un «Guardar» sin cambios parecía colgado (Mi agenda › anticipación, §31.2): el cursor de
+ * «cargando» va SOLO con `[aria-busy=true]` (prop `busy` de Button). Se ignora lo que está dentro de `:not(…)`
+ * (`:hover:not(:disabled)` no es un selector de deshabilitado). Sirve para .css y para los CSS en string de .ts/.tsx
+ * (sala, escritorio, Recepción): busca `selector { … }` sin llaves anidadas.
+ */
+export function findDisabledProgressCursor(files: FileText[]): string[] {
+  const out: string[] = [];
+  const rule = /([^{}]*)\{([^{}]*)\}/g;
+  for (const f of files) {
+    for (const m of f.text.matchAll(rule)) {
+      const selector = m[1].replace(/:not\([^)]*\)/g, "");
+      if (!/:disabled\b|\[aria-disabled/.test(selector)) continue;
+      if (!/cursor\s*:\s*["']?progress/.test(m[2])) continue;
+      out.push(`${f.rel}: ${selector.trim().split("\n").pop()?.trim()}`);
+    }
+  }
+  return out;
+}
+
 function ratchet(name: string, now: number, base: number) {
   if (now < base) {
     // Bajó: se avisa para regrabar el baseline (el integrador de la ola lo hace).
@@ -143,6 +164,27 @@ describe("[VX F-b2] ratchets de UI (solo bajan)", () => {
       expect(base[lit], `falta ${lit} en el baseline`).toBeTypeOf("number");
       ratchet(`statusLiterals ${lit}`, now[lit], base[lit]);
     }
+  });
+
+  it("[CF4-BTN4] ningún :disabled / [aria-disabled] con cursor: progress (globals.css incluido)", () => {
+    // Acá SÍ entra globals.css: es donde nació el bug (la regla de .k-btn:disabled de VX F).
+    const globals = { rel: "app/globals.css", text: readFileSync(join(ROOT, "app/globals.css"), "utf8") };
+    expect(findDisabledProgressCursor([...files, globals])).toEqual([]);
+  });
+
+  it("[CF4-BTN4] el guard detecta lo que dice (sin falso verde)", () => {
+    const fake: FileText[] = [
+      { rel: "app/a.css", text: '.k-btn[aria-disabled="true"], .k-btn:disabled { cursor: progress; opacity: .85; }' },
+      { rel: "components/b.ts", text: "const CSS = `\n.x { color: red; }\n.x:disabled { opacity: 0.5; cursor:progress; }\n`;" },
+      { rel: "components/c.module.css", text: ".input:disabled + .label {\n  cursor: progress;\n}" },
+      // Lo que se permite: progreso con aria-busy, not-allowed en :disabled, y :not(:disabled).
+      { rel: "components/ok.css", text: '.b:disabled { cursor: not-allowed; }\n.b[aria-busy="true"] { cursor: progress; }\n.b:hover:not(:disabled) { cursor: progress; }' },
+    ];
+    expect(findDisabledProgressCursor(fake)).toEqual([
+      'app/a.css: .k-btn[aria-disabled="true"], .k-btn:disabled',
+      "components/b.ts: .x:disabled",
+      "components/c.module.css: .input:disabled + .label",
+    ]);
   });
 
   it("los contadores detectan lo que dicen (sin falso verde)", () => {

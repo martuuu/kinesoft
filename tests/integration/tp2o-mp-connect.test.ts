@@ -46,8 +46,9 @@ import {
   disconnectMpAccount,
   setMpLinksDelegated,
   getMyMpAccount,
-  getOnlinePaymentsSettings,
 } from "@/lib/mp-connect-actions";
+// CF4 MPR: la lectura salió de "use server" (cf4-design §C.e).
+import { getOnlinePaymentsSettings } from "@/lib/online-payments-settings-internal";
 import { savePaymentPolicy } from "@/lib/booking-payment-policy";
 import { GET as oauthCallback } from "@/app/api/mp/oauth/callback/route";
 import { withAccountToken, mpCreatePreference, type MpAccountRef } from "@/lib/mp-connect/account-client";
@@ -585,7 +586,10 @@ describe.skipIf(!RUN)("[TP-2o] OAuth y cuentas", () => {
     const row = await db.mpAccount.findUniqueOrThrow({ where: { id: acc.accountId } });
     const ref: MpAccountRef = { id: row.id, tenantId: T.tenantId, kind: row.kind, status: row.status, mpUserId: row.mpUserId, webhookRef: row.webhookRef };
 
-    // Dos requests a la vez: uno rota el refresh token; el otro recibe invalid_grant, ve la versión nueva y NO marca.
+    // Dos requests a la vez. Desde CF4 (MPR) el refresh va serializado por cuenta (advisory lock `kinesoft:mpref:`): el
+    // segundo espera, re-lee y usa el token del primero sin ir a MP. Antes este caso era flaky con el rol owner (el que
+    // perdía recibía invalid_grant y a veces marcaba REAUTH); la versión determinística (canje demorado 300 ms, 1 sola
+    // llamada a MP, el mismo token) es [CF4-MPR1] en cf4-mp-refresh.test.ts.
     const [a, b] = await Promise.all([withAccountToken(ref, async (t) => t), withAccountToken(ref, async (t) => t)]);
     for (const t of [a, b]) {
       expect(typeof t).toBe("string");
@@ -600,7 +604,8 @@ describe.skipIf(!RUN)("[TP-2o] OAuth y cuentas", () => {
     // Revocado en MP: el refresh da invalid_grant sin que nadie más haya rotado → REAUTH_REQUIRED + audit.
     await db.mpCredential.update({ where: { mpAccountId: acc.accountId }, data: { accessExpiresAt: new Date(Date.now() + 60_000) } });
     fakeMpForceReauth(acc.mpUserId);
-    expect(await withAccountToken(ref, async (t) => t)).toEqual({ error: "reauth" });
+    // CF4 MPR: `marked` = esta llamada marcó la cuenta (el cron avisa «Reconectá» solo con eso).
+    expect(await withAccountToken(ref, async (t) => t)).toEqual({ error: "reauth", marked: true });
     expect(await db.mpAccount.findUniqueOrThrow({ where: { id: acc.accountId } })).toMatchObject({ status: "REAUTH_REQUIRED" });
     expect(await db.auditEvent.count({ where: { tenantId: T.tenantId, action: "mpAccount.reauth_required", entityId: acc.accountId } })).toBe(1);
     asUser(kine.userId);

@@ -23,15 +23,15 @@ describe("[IAM-0c] roleLabel", () => {
   it("una etiqueta por rol, la Secretaria es «Secretario/a»", () => {
     expect(roleLabel("OWNER")).toBe("Titular");
     expect(roleLabel("ADMIN")).toBe("Administrador/a");
-    expect(roleLabel("PRACTITIONER")).toBe("Kinesiólogo/a");
+    expect(roleLabel("PRACTITIONER")).toBe("Profesional");
     expect(roleLabel("ASSISTANT")).toBe("Secretario/a");
     expect(roleLabel("BILLING")).toBe("Facturación");
   });
 
-  it("el profesional depende de la vertical: Kinesiología o sin vertical → Kinesiólogo/a; General → Profesional", () => {
-    expect(roleLabel("PRACTITIONER", "KINESIOLOGY")).toBe("Kinesiólogo/a");
-    expect(roleLabel("PRACTITIONER", null)).toBe("Kinesiólogo/a");
-    expect(roleLabel("PRACTITIONER", undefined)).toBe("Kinesiólogo/a");
+  it("[CF4-PRO1] el profesional es «Profesional» en todas las verticales y sin vertical (antes Kinesiólogo/a en Kine)", () => {
+    expect(roleLabel("PRACTITIONER", "KINESIOLOGY")).toBe("Profesional");
+    expect(roleLabel("PRACTITIONER", null)).toBe("Profesional");
+    expect(roleLabel("PRACTITIONER", undefined)).toBe("Profesional");
     expect(roleLabel("PRACTITIONER", "GENERAL")).toBe("Profesional");
   });
 
@@ -106,7 +106,7 @@ describe("[IAM-0c] conjuntos de roles", () => {
     }
   });
 
-  it("invitables: todos menos OWNER, con Kinesiólogo/a primero (es el default del selector)", () => {
+  it("invitables: todos menos OWNER, con Profesional primero (es el default del selector)", () => {
     expect(new Set(INVITABLE_ROLES)).toEqual(new Set(["ADMIN", "PRACTITIONER", "ASSISTANT", "BILLING"]));
     expect(INVITABLE_ROLES).not.toContain("OWNER");
     expect([...INVITABLE_ROLES]).toEqual(["PRACTITIONER", "ASSISTANT", "ADMIN", "BILLING"]);

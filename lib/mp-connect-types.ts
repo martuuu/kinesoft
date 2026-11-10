@@ -57,7 +57,7 @@ export const ONLINE_PAYMENTS_TAB = "cobros-online";
 export const MY_MP_TAB = "mercado-pago";
 
 /**
- * Lo que necesita el panel «Cobros online» (`getOnlinePaymentsSettings`, `tenant.sensitive`). El Anexo B lo nombra sin
+ * Lo que necesita el panel «Cobros online» (`getOnlinePaymentsSettings` de lib/online-payments-settings-internal.ts, server-only desde CF4; `tenant.sensitive`). El Anexo B lo nombra sin
  * forma; TP-K1 la fija a partir de §25.10:
  * - `policy` + `policyUpdatedAt`: la política vigente (sin fila = `DEFAULT_PAYMENT_POLICY` y `policyUpdatedAt` null; el
  *   null es el `expectedUpdatedAt` del primer guardado).

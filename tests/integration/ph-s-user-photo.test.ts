@@ -41,7 +41,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
 
 import { removeOwnPhoto, setOwnShowPhotoPublic, uploadOwnPhoto } from "@/lib/user-photo";
 import { PUBLIC_PHOTO_BYTES_RATE_LIMIT, USER_PHOTO_COPY, USER_PHOTO_LIMITS, ownPhotoUrlFor } from "@/lib/user-photo-logic";
-import { getPublicClinic } from "@/lib/public-booking";
+import { getPublicClinic } from "@/lib/public-booking-read-internal";
 import { buildClinicSiteSnapshot } from "@/lib/clinic-site-internal";
 import { expandClinicSite } from "@/lib/clinic-site-logic";
 import { clinicSiteSchema } from "@/lib/clinic-site-types";

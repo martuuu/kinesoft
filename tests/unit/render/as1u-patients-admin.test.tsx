@@ -267,7 +267,7 @@ describe("[AS-1u] «Editar datos» en modo admin", () => {
     }
     // T3e-2p: la proyección admin trae `insurerId` (antes se reconocía por nombre).
     expect(html).toMatch(/<option value="ins:os_1"[^>]*selected/);
-    for (const s of ["Diagnóstico", "Motivo de consulta", "Notas generales", 'name="notes"', "Kinesiólogo asignado"]) {
+    for (const s of ["Diagnóstico", "Motivo de consulta", "Notas generales", 'name="notes"', "Profesional asignado"]) {
       expect(html).not.toContain(s);
     }
   });

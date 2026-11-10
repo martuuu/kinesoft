@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { getPublicBookingStatus } from "@/lib/public-booking";
+import { getPublicBookingStatus } from "@/lib/public-booking-read-internal";
 import { BookingResult } from "@/components/booking/booking-result";
 
 export const dynamic = "force-dynamic";

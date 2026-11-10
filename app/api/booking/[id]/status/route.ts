@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getPublicBookingStatus } from "@/lib/public-booking";
+import { getPublicBookingStatus } from "@/lib/public-booking-read-internal";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

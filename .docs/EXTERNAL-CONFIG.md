@@ -30,8 +30,8 @@ Antes de cualquier migración nueva. Anotá acá los resultados (sin valores sec
 3. **Vercel → Environment Variables:** qué scopes tienen `DATABASE_URL`, `DIRECT_URL`, `DATABASE_URL_SERVICE`,
    `SUPABASE_SERVICE_ROLE_KEY`, `MP_*`, `NEXT_PUBLIC_APP_URL`. **¿El scope Preview apunta a la DB de prod?**
    Settings → Git (¿se buildean previews de `develop`/`feat/*`?) y Deployment Protection de los previews.
-4. **Roles:** `SELECT rolname, rolbypassrls FROM pg_roles WHERE rolname LIKE 'kinesoft%';` — si existen, rotarlos
-   ya con `prisma/roles.supabase.sql` (se habrían creado con el password placeholder del repo).
+4. **Roles:** `npm run db:prod:precheck -- --roles` (solo lectura). Crearlos o rotarlos con `prisma/roles.supabase.sql`
+   por psql: runbook en [DEPLOYMENT «Setup de prod» §1](DEPLOYMENT.md).
 5. **Tenant vivo:** `SELECT slug, name, plan FROM "Tenant" ORDER BY "createdAt";` — ¿existe `movare`,
    `demo-kinesoft` o `test-%`?
 6. **Servicios:** `SELECT name, "durationMin", "maxConcurrent" FROM "Service" WHERE "tenantId" = '<vivo>';` — si
@@ -606,20 +606,22 @@ prod: el middleware se comporta como antes y `*.vercel.app` nunca matchea). Para
 ### 3. Base de datos gestionada — Supabase (Postgres + Auth + Storage)
 - **Qué configura:**
   1. **Rol de app sin BYPASSRLS `kinesoft_app`** (residual único de la RLS wholesale): hoy prod usa
-     `postgres.<ref>`, que tiene BYPASSRLS → las policies no se evalúan. El script ya está escrito:
-     correr `prisma/roles.supabase.sql` en el SQL editor (crea el rol `NOSUPERUSER NOBYPASSRLS` +
-     GRANT DML + default privileges), reemplazar los passwords placeholder, y apuntar `DATABASE_URL`
-     a ese rol. Verificar con `SELECT rolname, rolbypassrls FROM pg_roles WHERE rolname LIKE 'kinesoft%'`.
-     **En local ya está hecho** (`prisma/roles.local.sql`, `.env.local` → `kinesoft_app`) y el test
-     `tests/integration/rls-isolation.test.ts` pasa en verde; falta solo el flip de prod.
+     `postgres.<ref>`, que tiene BYPASSRLS → las policies no se evalúan. `prisma/roles.supabase.sql` crea los
+     dos roles (`kinesoft_app` NOBYPASSRLS y `kinesoft_service` BYPASSRLS) con GRANT DML + default privileges;
+     se corre con **psql** y las passwords por `psql -v` (no en el SQL Editor: usa variables de psql; ya no
+     hay passwords placeholder en el repo). **Runbook único, con verificación por paso y vuelta atrás:
+     [DEPLOYMENT «Setup de prod» §1](DEPLOYMENT.md)** (`db:prod:precheck -- --roles` antes y después, primero
+     `DATABASE_URL_SERVICE`, después `DATABASE_URL`, verificar en `/plataforma/sistema` → «Base de datos»).
+     **En local ya está hecho** (`prisma/roles.local.sql` crea los dos roles, `.env.local` → `kinesoft_app`;
+     `npm run test:integration:service` ensaya el canal service como `kinesoft_service`); falta el flip de prod.
   2. **Rol de servicio `kinesoft_service` (BYPASSRLS) + `DATABASE_URL_SERVICE`** — lo crea el mismo
      `prisma/roles.supabase.sql`. Es el canal de `prismaService` (`lib/db.ts`) para las superficies
      **sin Actor** (webhook MP, booking público, auditoría de jobs) **y para todas las escrituras del
      panel Plataforma al catálogo global**. Sin esta env var, apenas se flipee `DATABASE_URL` al rol
      con RLS forzada el superadmin **no puede escribir el catálogo global**: el rol de app no puede
      tocar filas `tenantId IS NULL` (`exercise_write` exige `tenantId = app_current_tenant_id()`) y
-     `ExerciseMedia`/`ExerciseArticle` no tienen policy de escritura. En local no hace falta: cae a
-     `DIRECT_URL` (el owner del Docker, superuser).
+     `ExerciseMedia`/`ExerciseArticle` no tienen policy de escritura. En local, sin la variable, cae a
+     `DIRECT_URL` (el owner del Docker, superuser); `test:integration:service` la apunta a `kinesoft_service`.
   3. **Bucket `patient-files` PRIVADO** — verificación bloqueante del corte E1 (el auditor no pudo
      confirmarlo). Debe ser privado; el acceso es solo por signed URL (`getDownloadUrl`, 10 min). Desde T4,
      con límite de 25 MB, y dos buckets privados más: `patient-documents` y `practice-assets` (§0.11).

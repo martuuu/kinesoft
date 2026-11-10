@@ -597,7 +597,8 @@ export function EditPatientModal(props: EditPatientModalProps) {
         </Section>
 
         {canReassign && (
-          <Section title={isKine ? "Asignación - Kinesiólogo asignado" : "Asignación - Profesional asignado"}>
+          <Section title="Asignación - Profesional asignado">
+            {/* CF4 (PRO): «Profesional» en todas las verticales (antes «Kinesiólogo asignado» en Kinesiología). */}
             <FormField
               as="select"
               label="Profesional asignado"

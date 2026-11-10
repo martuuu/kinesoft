@@ -5,20 +5,29 @@
  * NOMBRE del error (nunca el mensaje: puede traer datos de la query), y el cobro sigue con el token nuevo.
  *
  * Se mockea lo externo (DB service, MP y el módulo de cuentas); el cliente y el secret-box son los reales.
+ * CF4 MPR: el refresh corre en una tx con el advisory lock `mpref` y el restore va en la MISMA tx
+ * (`restoreActiveAfterRefreshInTx`, dentro de un SAVEPOINT): la tx falsa ejecuta el callback con el mismo cliente
+ * falso y registra el SQL crudo (lock, savepoint, rollback al savepoint).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { findFirst, updateMany, refreshTokens, restoreActiveAfterRefresh } = vi.hoisted(() => ({
-  findFirst: vi.fn(),
-  updateMany: vi.fn(),
-  refreshTokens: vi.fn(),
-  restoreActiveAfterRefresh: vi.fn(),
-}));
-vi.mock("@/lib/db", () => ({ prismaService: { mpCredential: { findFirst, updateMany } } }));
+const { findFirst, updateMany, refreshTokens, restoreActiveAfterRefresh, rawSql, client } = vi.hoisted(() => {
+  const findFirst = vi.fn();
+  const updateMany = vi.fn();
+  const rawSql: string[] = [];
+  const raw = async (q: TemplateStringsArray) => {
+    rawSql.push(q.join("?"));
+    return [];
+  };
+  const client: Record<string, unknown> = { mpCredential: { findFirst, updateMany }, $queryRaw: raw, $executeRaw: raw };
+  client.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(client);
+  return { findFirst, updateMany, refreshTokens: vi.fn(), restoreActiveAfterRefresh: vi.fn(), rawSql, client };
+});
+vi.mock("@/lib/db", () => ({ prismaService: client }));
 vi.mock("@/lib/mp-connect/oauth-client", () => ({ refreshTokens }));
 vi.mock("@/lib/mp-connect/accounts-internal", () => ({
-  restoreActiveAfterRefresh,
-  markAccountReauthRequired: vi.fn(),
+  restoreActiveAfterRefreshInTx: restoreActiveAfterRefresh,
+  markAccountReauthRequiredInTx: vi.fn(),
 }));
 
 import { withAccountToken, type MpAccountRef } from "@/lib/mp-connect/account-client";
@@ -42,6 +51,7 @@ function arrangeExpiringCredential() {
     // Vence en 1 minuto: menos que el margen de 5 → refresca.
     accessExpiresAt: new Date(Date.now() + 60_000),
     version: 3,
+    mpAccount: { status: "ACTIVE" },
   });
   refreshTokens.mockResolvedValue({ accessToken: "new-access", refreshToken: "new-refresh", expiresIn: 3600, userId: "mp-user-1" });
   updateMany.mockResolvedValue({ count: 1 });
@@ -53,6 +63,7 @@ afterEach(() => {
   updateMany.mockReset();
   refreshTokens.mockReset();
   restoreActiveAfterRefresh.mockReset();
+  rawSql.length = 0;
 });
 
 describe("[HD-7] account-client · restore tras ganar el CAS", () => {
@@ -67,7 +78,9 @@ describe("[HD-7] account-client · restore tras ganar el CAS", () => {
     const out = await withAccountToken(ACCOUNT, async (t) => t);
 
     expect(out).toBe("new-access");
-    expect(restoreActiveAfterRefresh).toHaveBeenCalledWith({ tenantId: ACCOUNT.tenantId, accountId: ACCOUNT.id, credentialVersion: 4 });
+    expect(restoreActiveAfterRefresh).toHaveBeenCalledWith(client, { tenantId: ACCOUNT.tenantId, accountId: ACCOUNT.id, credentialVersion: 4 });
+    // El restore que falla vuelve a su SAVEPOINT: no aborta la tx que guardó los tokens nuevos.
+    expect(rawSql.some((q) => q.includes("ROLLBACK TO SAVEPOINT mpref_restore"))).toBe(true);
     expect(warn).toHaveBeenCalledWith("mp_connect.refresh.restore_active_failed", {
       accountId: ACCOUNT.id,
       error: "PrismaClientKnownRequestError",
@@ -81,5 +94,7 @@ describe("[HD-7] account-client · restore tras ganar el CAS", () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     expect(await withAccountToken(ACCOUNT, async (t) => t)).toBe("new-access");
     expect(warn).not.toHaveBeenCalledWith("mp_connect.refresh.restore_active_failed", expect.anything());
+    expect(rawSql.some((q) => q.includes("pg_advisory_xact_lock"))).toBe(true);
+    expect(rawSql.some((q) => q.includes("RELEASE SAVEPOINT mpref_restore"))).toBe(true);
   });
 });

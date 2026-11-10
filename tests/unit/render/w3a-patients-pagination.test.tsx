@@ -264,7 +264,7 @@ describe("[CF2-U1] /pacientes: columnas y filtros de CF2 en la página real", ()
     const html = await renderPage({});
     expect(html).not.toContain("Plan activo");
     expect(html).toContain(">Nombre y apellido<");
-    expect(html).toContain(">Kinesiólogo<");
+    expect(html).toContain(">Profesional<"); // CF4-PRO: «Profesional» en todas las verticales
     expect(html).toContain('title="Ana López (a cargo)"');
   });
 

@@ -81,7 +81,7 @@ export type PlatformUserMembership = {
   tenantName: string;
   tenantSlug: string;
   tenantStatus: TenantStatus;
-  /** BO3 (integrador): para el rótulo del rol («Profesional» en Clínica general, no «Kinesiólogo/a»). */
+  /** BO3 (integrador): para el rótulo del rol (`roleLabel`; desde CF4 «Profesional» en todas las verticales). */
   tenantVertical: TenantVertical;
   role: Role;
   /** PL-1 (C-PL5): ¿atiende? (`Membership.clinical`; solo cuenta en el Titular, ver `isClinicalMember`). */

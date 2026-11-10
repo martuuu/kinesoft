@@ -26,9 +26,13 @@
   border-radius: 999px;
 }
 
+/* CF4 BTN (§31.2): deshabilitado ≠ cargando. El progreso solo con aria-busy en el input (mientras sube o borra). */
 .input:disabled + .label {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.input[aria-busy="true"] + .label {
   cursor: progress;
-  opacity: 0.6;
 }
 
 .row {

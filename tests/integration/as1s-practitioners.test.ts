@@ -21,7 +21,8 @@ vi.mock("@/lib/rate-limit", () => ({
 
 import type { PrismaClient } from "@prisma/client";
 import { listPractitioners } from "@/lib/bookings";
-import { getPublicClinic, listPublicSlots } from "@/lib/public-booking";
+import { listPublicSlots } from "@/lib/public-booking";
+import { getPublicClinic } from "@/lib/public-booking-read-internal";
 import { loadAvailabilityInputs } from "@/lib/availability-loader";
 import { acceptedPractitionerIds } from "@/lib/agenda-defaults";
 import { createService, updateService } from "@/lib/services";

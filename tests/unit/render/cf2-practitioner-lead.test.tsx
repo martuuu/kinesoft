@@ -26,7 +26,7 @@ vi.mock("@/lib/practitioner-schedule", () => ({
 }));
 vi.mock("@/lib/practitioner-services", () => ({
   listPractitionerServices: async () => ({ ok: true, data: [] }),
-  upsertPractitionerService: async () => ({ ok: true, data: undefined }),
+  upsertPractitionerService: async () => ({ ok: true, data: { id: "ps1", updatedAt: "2026-11-09T12:00:00.000Z" } }),
 }));
 vi.mock("@/lib/practitioner-self-settings", () => ({
   setPractitionerPublicLead: async () => ({ ok: true, data: { publicMinLeadMinutes: null } }),
@@ -204,6 +204,8 @@ describe("[CF2-TU2] Servicios del profesional: sin «Avisarme» (T.C)", () => {
       notifyOnBooking: true,
       priceCents: null,
       servicePriceCents: 0,
+      updatedAt: "2026-11-09T12:00:00.000Z",
+      serviceUpdatedAt: "2026-11-09T12:00:00.000Z",
     };
     const r = draftToInput(rowToDraft(row));
     expect(r.ok && r.input.notifyOnBooking).toBe(true);

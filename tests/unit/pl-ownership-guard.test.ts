@@ -66,6 +66,9 @@ const ROLE_EQ = /(?:===|!==)\s*["'](?:OWNER|ADMIN)["']|["'](?:OWNER|ADMIN)["']\s
 
 /** Congelado en PL-1b. `lib/roles.ts` y `lib/capabilities.ts` son LA regla (`isClinicalMember`, `capabilitiesForMember`). */
 const ROLE_EQ_ALLOW: Record<string, number> = {
+  // CF4 PNK (D-CF4-2): «Paciente nuevo» va al Titular principal (OWNER) y al co-titular; es el destinatario del push,
+  // no un permiso (`isPatientOwnerRecipient`).
+  "lib/push-events-logic.ts": 1,
   // CT-INT (CF3b, H4): 0 (era 1): los titulares de los consultorios bloqueados salen de `canExportTenantData`.
   "app/(app)/configuracion/page.tsx": 0,
   "app/(app)/pacientes/[id]/page.tsx": 2,

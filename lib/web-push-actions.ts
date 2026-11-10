@@ -1,8 +1,8 @@
 "use server";
 
 /**
- * CF2 (§29, D-CF2-12, brief T.C «Push»): dispositivos de push web del profesional («Mi agenda › Avisos de turnos
- * online»). Alta, baja, lista y una prueba.
+ * CF2 (§29, D-CF2-12, brief T.C «Push»): dispositivos de push web de la persona (CF4: «Configuración › Avisos»).
+ * Alta, baja, lista y una prueba.
  *
  * Canal: `prismaService`. `PushSubscription` es SERVICE_ONLY (M21: sin `tenantId`, ENABLE + FORCE, cero policies): el
  * dispositivo es de la PERSONA, no del consultorio (una persona con dos consultorios recibe los avisos de los dos en
@@ -10,9 +10,11 @@
  * perfil público: el `userId` sale SIEMPRE de la sesión verificada (`getActor`), nunca del input. Ninguna action recibe
  * un `userId`; si el cliente lo manda en el objeto, se ignora (no está en el tipo y no se lee).
  *
- * Gate (`resolvePushUser`): actor del consultorio activo que atiende (`practitionerId`) y que NO es una sesión de
- * soporte. Por qué el profesional: el aviso es «te reservaron un turno online» y solo le llega a quien atiende; la
- * Secretaria y Facturación no tienen nada que activar. Por qué no el soporte: el superadmin en un consultorio ajeno
+ * Gate (`resolvePushUser`): cualquier miembro del consultorio activo que NO es una sesión de soporte (CF4, D-CF4-6).
+ * Hasta CF2 era solo quien atiende (`practitionerId`), porque el único aviso era «te reservaron un turno online»; desde
+ * CF4 el Titular sin agenda propia recibe «Paciente nuevo», y el dispositivo es de la PERSONA (le sirve en otro
+ * consultorio donde sí atiende). Registrar un dispositivo sin eventos aplicables no hace daño: nadie le manda nada.
+ * Por qué no el soporte: el superadmin en un consultorio ajeno
  * registraría SU navegador como dispositivo de su propia persona desde una sesión que no es suya (y el soporte es de
  * solo lectura, C-BO4). No se corta por consultorio en solo lectura: el dispositivo no es dato del consultorio y
  * desactivarlo tiene que andar siempre.
@@ -43,7 +45,7 @@ import {
 } from "@/lib/web-push-types";
 
 const NO_SESSION = "Tu sesión venció. Volvé a entrar.";
-const NOT_PRACTITIONER = "Los avisos de turnos online son para quienes atienden en el consultorio.";
+const FORBIDDEN = "No tenés acceso a este consultorio.";
 const SUPPORT = "En una sesión de soporte no se activan avisos.";
 const UNSUPPORTED_BROWSER = "Este navegador no es compatible con los avisos de turnos. Te siguen llegando por mail.";
 const SAVE_FAILED = "No pudimos activar los avisos en este dispositivo. Probá de nuevo.";
@@ -68,11 +70,10 @@ async function resolvePushUser(): Promise<PushUser> {
   try {
     const actor = await getActor();
     if (actor.support) return { ok: false, error: SUPPORT };
-    if (!actor.practitionerId) return { ok: false, error: NOT_PRACTITIONER };
     return { ok: true, userId: actor.userId };
   } catch (e) {
     if (e instanceof UnauthenticatedError) return { ok: false, error: NO_SESSION };
-    if (e instanceof ForbiddenError) return { ok: false, error: e.message || NOT_PRACTITIONER };
+    if (e instanceof ForbiddenError) return { ok: false, error: e.message || FORBIDDEN };
     throw e;
   }
 }
@@ -182,7 +183,7 @@ export async function deletePushSubscription(endpoint: string): Promise<ActionRe
 const DeviceIdInput = z.string().trim().min(1).max(64);
 
 /**
- * «Quitar» un dispositivo de la lista de «Mi agenda» (otro teléfono, una compu vieja): la lista no trae el endpoint
+ * «Quitar» un dispositivo de la lista de «Avisos» (otro teléfono, una compu vieja): la lista no trae el endpoint
  * (es una capacidad), así que se borra por id. Solo filas del usuario de la sesión; una ajena o inexistente responde
  * igual (`removed: false`). Si era el de este navegador, se limpia la cookie.
  */
@@ -232,9 +233,10 @@ export async function sendTestPush(): Promise<ActionResult<PushSendResult>> {
   if (!rl.ok) return { ok: false, error: rateLimitedMessage(rl.retryAfterMs) };
 
   const result = await sendPushToUser(who.userId, {
-    title: "Probando avisos de turnos",
-    body: "Si ves esto, los avisos de turnos online te llegan a este dispositivo.",
-    url: "/configuracion?tab=mi-agenda",
+    title: "Probando avisos",
+    body: "Si ves esto, los avisos te llegan a este dispositivo.",
+    // CF4 (D-CF4-5): todos los avisos viven en la pestaña «Avisos».
+    url: "/configuracion?tab=avisos",
     tag: "push-test",
   });
   if (result.sent === 0 && result.failed === 0 && result.removed === 0) return { ok: false, error: NO_DEVICES };

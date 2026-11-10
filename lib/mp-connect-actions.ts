@@ -43,9 +43,8 @@ import {
   setLinksDelegatedInternal,
 } from "@/lib/mp-connect/accounts-internal";
 import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
-import { getOnlinePaymentsSettings as getOnlinePaymentsSettingsImpl } from "@/lib/booking-payment-policy";
 import type { ActionResult } from "@/lib/validation";
-import type { MpAccountView, OnlinePaymentsSettingsView } from "@/lib/mp-connect-types";
+import type { MpAccountView } from "@/lib/mp-connect-types";
 
 const TargetSchema = z.object({ target: z.enum(["own", "clinic"]) }).strict();
 const DelegationSchema = z.object({ target: z.enum(["own", "clinic"]), delegated: z.boolean() }).strict();
@@ -172,12 +171,4 @@ export async function getMyMpAccount(): Promise<MpAccountView | null> {
     includeClinic: false,
   });
   return mpAccountViewOf(byPractitioner.get(actor.practitionerId) ?? null, mpConnectMode());
-}
-
-/**
- * Contrato: `null` = sin `tenant.sensitive` (la pestaña «Cobros online» no existe para ese actor). Vive en
- * `lib/booking-payment-policy.ts` (es la lectura de la política); acá se expone con el nombre del contrato C-TP4.
- */
-export async function getOnlinePaymentsSettings(): Promise<OnlinePaymentsSettingsView | null> {
-  return getOnlinePaymentsSettingsImpl();
 }

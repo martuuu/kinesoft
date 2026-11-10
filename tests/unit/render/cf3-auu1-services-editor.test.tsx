@@ -17,11 +17,11 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/practitioner-services", () => ({
   listPractitionerServices: async () => ({ ok: true, data: [] }),
-  upsertPractitionerService: async () => ({ ok: true, data: undefined }),
+  upsertPractitionerService: async () => ({ ok: true, data: { id: "ps1", updatedAt: "2026-11-09T12:00:00.000Z" } }),
 }));
 vi.mock("@/lib/services", () => ({
   createService: async () => ({ ok: true, data: { id: "new" } }),
-  updateService: async () => ({ ok: true, data: undefined }),
+  updateService: async () => ({ ok: true, data: { updatedAt: "2026-11-09T12:00:00.000Z" } }),
   deleteService: async () => ({ ok: true, data: undefined }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}, unstable_cache: (f: unknown) => f }));
@@ -34,6 +34,7 @@ import {
   CUPO_SCOPE_HINT,
   ServiceRowEditor,
   ServicesEditor,
+  ServicesEmptyState,
   type RowState,
 } from "@/components/configuracion/panels/practitioners/services-editor";
 import { OwnServiceFields } from "@/components/configuracion/panels/practitioners/own-service-form";
@@ -68,6 +69,8 @@ const ROW: PractitionerServiceRow = {
   notifyOnBooking: false,
   priceCents: null,
   servicePriceCents: 2_000_000,
+  updatedAt: "2026-11-09T12:00:00.000Z",
+  serviceUpdatedAt: "2026-11-09T12:00:00.000Z",
 };
 const state = (row: PractitionerServiceRow): RowState => {
   const d = rowToDraft(row);
@@ -134,9 +137,10 @@ describe("[CF3-AUU1] editor de servicios del profesional", () => {
     expect(text(h)).toContain("Vacío: usa el precio del servicio ($ 20.000)");
   });
 
-  it("[CF3-AUU1-14] cabecera: «self» dice «Servicios y precios» sin el hint del cupo; «config» queda como antes", () => {
+  // CF4 §31.4 punto 4: el título «Servicios y precios» lo pone la sección de «Mi agenda»; el editor ya no lo repite.
+  it("[CF3-AUU1-14] cabecera: «self» sin el título duplicado ni el hint del cupo; «config» queda como antes", () => {
     const self = text(wrap(<ServicesEditor practitionerId="p1" practitionerName="Ana Pérez" scope="self" />));
-    expect(self).toContain("Servicios y precios");
+    expect(self).not.toContain("Servicios y precios");
     expect(self).toContain("Si dejás el precio vacío, se usa el del consultorio");
     expect(self).not.toContain(CUPO_SCOPE_HINT);
     const cfg = text(wrap(<ServicesEditor practitionerId="p1" practitionerName="Ana Pérez" />));
@@ -185,5 +189,14 @@ describe("[CF3-AUU1] fuente: contratos que no se ven en el render", () => {
     expect(css).toMatch(/@media \(max-width: 767px\) \{[\s\S]*\.pse \.pse-input \{ min-height: 44px; font-size: 16px; \}/);
     expect(css).toMatch(/\.pse \.pse-price input \{ min-height: 44px; font-size: 16px !important; \}/);
     expect(css).toMatch(/\.pse \.pse-actions button, \.pse \.pse-new \{ min-height: 44px; \}/);
+  });
+
+  it("[CF4-LU9] estado vacío en «Mi agenda»: «Crear mi primer servicio» (el mismo drawer); en Configuración, sin botón", () => {
+    const self = renderToStaticMarkup(<ServicesEmptyState self onCreate={noop} />);
+    expect(text(self)).toContain("Todavía no tenés servicios");
+    expect(self).toMatch(/<button[^>]*type="button"[^>]*>\s*Crear mi primer servicio\s*<\/button>/);
+    const cfg = renderToStaticMarkup(<ServicesEmptyState self={false} onCreate={noop} />);
+    expect(text(cfg)).toContain("Crealos en la pestaña Servicios");
+    expect(cfg).not.toContain("Crear mi primer servicio");
   });
 });

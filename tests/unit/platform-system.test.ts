@@ -8,7 +8,15 @@
  *     (`requirePlatformAdmin`), la base (`prismaService.$queryRaw`) y el ping; nunca la función bajo test.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { buildSystemStatus, buildRecentEmailFailures, emailFailureLabel, type SystemConfigInput } from "@/lib/platform-system-logic";
+import {
+  buildSystemStatus,
+  buildRecentEmailFailures,
+  buildDbRolesGroup,
+  emailFailureLabel,
+  DB_APP_BYPASS_DETAIL,
+  DB_SERVICE_URL_MISSING_DETAIL,
+  type SystemConfigInput,
+} from "@/lib/platform-system-logic";
 
 const MARKED: Required<SystemConfigInput> = {
   RESEND_API_KEY: "re_SECRETO-RESEND-1234567890",
@@ -50,6 +58,8 @@ const MARKED: Required<SystemConfigInput> = {
   envPresence: { WHATSAPP_APP_SECRET: true },
   // INT: modos aplicados (enums, no secretos).
   appliedModes: { whatsapp: "off", saasBilling: "off" },
+  // CF4 OPS: un rol con forma rara (alguien metió otra cosa) no sale tal cual.
+  dbRoles: { app: { available: true, user: "SECRETO-ROL", bypassRls: false }, service: { available: false }, serviceUrlPresent: true },
 };
 
 const allChecks = (s: ReturnType<typeof buildSystemStatus>) => s.groups.flatMap((g) => g.checks);
@@ -247,9 +257,15 @@ describe("[BO3-E] getPlatformSystemStatus · el export real con env marcado", ()
     const requirePlatformAdmin = vi.fn(requireImpl);
     vi.doMock("@/lib/platform-actor", () => ({ requirePlatformAdmin }));
     vi.doMock("@/lib/db", () => ({
-      prisma: {},
+      // CF4 OPS: la conexión de la app entra como dueño (prod hoy): la tarjeta lo tiene que decir.
+      prisma: { $queryRaw: vi.fn(async () => [{ current_user: "postgres", rolbypassrls: true }]) },
       prismaService: {
-        $queryRaw: vi.fn(async () => [{ applied: BigInt(42), last: "20261014000000_identity_access" }]),
+        // CF4 OPS: la misma `$queryRaw` responde migraciones o el rol según el SQL (tagged template: el 1er arg son las partes).
+        $queryRaw: vi.fn(async (parts: TemplateStringsArray) =>
+          parts.join("?").includes("pg_roles")
+            ? [{ current_user: "kinesoft_service", rolbypassrls: true }]
+            : [{ applied: BigInt(42), last: "20261014000000_identity_access" }]
+        ),
         // OPS-1a: la tarjeta de mails que no salieron lee EmailLog por el canal service.
         emailLog: { findMany: emailLogFindMany },
         // TP-2h: conteos del grupo «Cobros online».
@@ -293,6 +309,27 @@ describe("[BO3-E] getPlatformSystemStatus · el export real con env marcado", ()
     expect(args.take).toBe(10);
     expect(args.orderBy).toEqual({ createdAt: "desc" });
     expect(Object.keys(args.select).sort()).toEqual(["createdAt", "kind", "reason", "status", "toMasked", "transport"]);
+  });
+
+  it("[CF4-OPS3] tarjeta «Base de datos»: rol de cada conexión por el export real; sin DATABASE_URL_SERVICE avisa", async () => {
+    const { mod } = await load(async () => ({ userId: "u", email: "e", homeTenantId: null }));
+    vi.stubEnv("DATABASE_URL_SERVICE", "");
+    const s = await mod.getPlatformSystemStatus();
+    expect(s.groups[1]).toMatchObject({ id: "db-roles", title: "Base de datos" });
+    const byKey = Object.fromEntries(s.groups.flatMap((g) => g.checks).map((c) => [c.key, c]));
+    expect(byKey.db_role_app).toMatchObject({ value: "postgres · BYPASSRLS", detail: DB_APP_BYPASS_DETAIL });
+    expect(byKey.db_role_service).toMatchObject({ state: "ok", value: "kinesoft_service · BYPASSRLS" });
+    expect(byKey.DATABASE_URL_SERVICE).toMatchObject({ value: null, detail: DB_SERVICE_URL_MISSING_DETAIL });
+  });
+
+  it("[CF4-OPS3] si la consulta del rol falla, la tarjeta dice «no se pudo leer» y la página no se cae", async () => {
+    const { mod } = await load(async () => ({ userId: "u", email: "e", homeTenantId: null }));
+    const db = (await import("@/lib/db")) as unknown as { prisma: { $queryRaw: ReturnType<typeof vi.fn> } };
+    db.prisma.$queryRaw.mockRejectedValueOnce(new Error("permission denied for postgres://u:SECRETO@host"));
+    const s = await mod.getPlatformSystemStatus();
+    const byKey = Object.fromEntries(s.groups.flatMap((g) => g.checks).map((c) => [c.key, c]));
+    expect(byKey.db_role_app).toMatchObject({ state: "warn", value: null });
+    expect(JSON.stringify(s)).not.toMatch(/SECRETO/);
   });
 
   it("[INT] los modos de WhatsApp y de la suscripción salen de los getters (fake fuera de lugar → off)", async () => {
@@ -392,5 +429,44 @@ describe("[INT] Sistema · modos aplicados de WhatsApp y de la suscripción (§2
   it("sin modos ni presencia no hay grupo de T6/T7 (DTO armado a mano)", () => {
     const s = buildSystemStatus({}, MIG, { up: true, ms: 1 });
     expect(s.groups.some((g) => g.id === "env-t6t7")).toBe(false);
+  });
+});
+
+describe("[CF4-OPS3] buildDbRolesGroup · «Base de datos»", () => {
+  const ok = (user: string, bypassRls: boolean) => ({ available: true as const, user, bypassRls });
+  const byKey = (g: ReturnType<typeof buildDbRolesGroup>) => Object.fromEntries(g.checks.map((c) => [c.key, c]));
+
+  it("prod hoy: app y service como dueño, sin DATABASE_URL_SERVICE → los dos avisos en rojo", () => {
+    const g = byKey(buildDbRolesGroup({ app: ok("postgres", true), service: ok("postgres", true), serviceUrlPresent: false }, "production"));
+    expect(g.db_role_app).toMatchObject({ state: "missing", value: "postgres · BYPASSRLS", detail: "La RLS no protege la app: entra como dueño." });
+    expect(g.db_role_service).toMatchObject({ state: "warn", value: "postgres · BYPASSRLS" });
+    expect(g.DATABASE_URL_SERVICE).toMatchObject({
+      state: "missing",
+      value: null,
+      detail: "Falta DATABASE_URL_SERVICE: el canal service usa la conexión del dueño.",
+    });
+  });
+  it("después del cambio de §31.6: app con RLS aplicada y service con su rol → todo OK", () => {
+    const g = byKey(buildDbRolesGroup({ app: ok("kinesoft_app", false), service: ok("kinesoft_service", true), serviceUrlPresent: true }, "production"));
+    expect(g.db_role_app).toMatchObject({ state: "ok", value: "kinesoft_app · RLS aplicada" });
+    expect(g.db_role_service).toMatchObject({ state: "ok", value: "kinesoft_service · BYPASSRLS" });
+    expect(g.DATABASE_URL_SERVICE).toMatchObject({ state: "ok", value: null });
+  });
+  it("fuera de Production el dueño es «Revisar», no «Falta»; un service sin BYPASSRLS siempre «Falta»", () => {
+    const g = byKey(buildDbRolesGroup({ app: ok("kinesoft", true), service: ok("kinesoft_app", false), serviceUrlPresent: false }, "local"));
+    expect(g.db_role_app.state).toBe("warn");
+    expect(g.DATABASE_URL_SERVICE.state).toBe("warn");
+    expect(g.db_role_service).toMatchObject({ state: "missing", value: "kinesoft_app · RLS aplicada" });
+  });
+  it("un nombre de rol con forma rara sale «inválido»; sin lectura, «no se pudo leer»", () => {
+    const g = byKey(buildDbRolesGroup({ app: ok("x.SECRETO-ref", false), service: { available: false }, serviceUrlPresent: true }, "production"));
+    expect(g.db_role_app.value).toBe("inválido · RLS aplicada");
+    expect(g.db_role_service).toMatchObject({ state: "warn", value: null });
+    const s = buildSystemStatus(MARKED, { available: false }, { up: true, ms: 1 });
+    expect(JSON.stringify(s)).not.toMatch(/SECRETO/);
+  });
+  it("sin el dato (DTO armado a mano) no hay tarjeta", () => {
+    const s = buildSystemStatus({}, { available: false }, { up: true, ms: 1 });
+    expect(s.groups.some((x) => x.id === "db-roles")).toBe(false);
   });
 });

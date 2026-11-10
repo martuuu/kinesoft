@@ -885,7 +885,8 @@ function SessionNotes({
   return (
     <Card className={className} style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
       <div className="k-display" style={{ fontSize: 14, fontWeight: 700 }}>
-        Anotaciones del kinesiólogo
+        {/* CF4 (PRO): «del profesional», también la carga un osteópata. */}
+        Anotaciones del profesional
       </div>
       {/* CF-L2: sin EVA pre/post (sale de la app); el RPE queda. Una columna de 1/3 para que el campo no se estire. */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>

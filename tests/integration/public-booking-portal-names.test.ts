@@ -17,7 +17,7 @@ vi.mock("@/lib/rate-limit", async (orig) => ({
 
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { getPublicClinic, getPublicBookingStatus } from "@/lib/public-booking";
+import { getPublicClinic, getPublicBookingStatus } from "@/lib/public-booking-read-internal";
 import { getPortalAuth } from "@/lib/portal";
 import { asUser } from "@/tests/helpers/actor";
 import {
@@ -58,7 +58,9 @@ describe.skipIf(!RUN)("DIR-0 · el email nunca como nombre del profesional", () 
         scheduledFor: new Date(Date.now() + 7 * 86_400_000),
         durationMin: 45,
         status: "CONFIRMED",
-        idempotencyKey: randomUUID(),
+        // CF4 PUB (M1): `getPublicBookingStatus` solo responde por reservas del turnero (clave `pub:` + ficha); el
+        // portal la sigue listando igual.
+        idempotencyKey: `pub:${T.tenantId}:${randomUUID()}`,
       },
     });
     bookingId = b.id;

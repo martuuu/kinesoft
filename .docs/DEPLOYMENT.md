@@ -131,9 +131,9 @@ contraseñas.
 
 | Variable | Scope | Default seguro | Quién | Secreta | Nota |
 | --- | --- | --- | --- | --- | --- |
-| `DATABASE_URL` | P Pv L | — (**obligatoria en P**) | Martin | sí | Runtime de la app (pooler 6543, `pgbouncer=true&connection_limit=3`). Objetivo: rol `kinesoft_app` **sin** BYPASSRLS (OPS-3, pendiente: hoy prod conecta con BYPASSRLS y el `where: { tenantId }` es la barrera) |
-| `DIRECT_URL` | P Pv L | — (**obligatoria en P**) | Martin | sí | Owner, 5432 sin pooler: `migrate deploy` y fallback del canal service |
-| `DATABASE_URL_SERVICE` | P | cae a `DIRECT_URL` | Martin | sí | `kinesoft_service` (BYPASSRLS) para superficies sin Actor. Recomendada en P (aviso al boot) |
+| `DATABASE_URL` | P Pv L | — (**obligatoria en P**) | Martin | sí | Runtime de la app (pooler 6543, `pgbouncer=true&connection_limit=3`). Objetivo: rol `kinesoft_app` **sin** BYPASSRLS (OPS-3, runbook en «Setup de prod» §1; hoy prod conecta con BYPASSRLS y el `where: { tenantId }` es la barrera) |
+| `DIRECT_URL` | P Pv L | — (**obligatoria en P**) | Martin | sí | Owner, puerto 5432 (en Supabase, el pooler en modo sesión; nunca el 6543 de transacción): `migrate deploy` y fallback del canal service. Queda con el dueño después del cambio de roles |
+| `DATABASE_URL_SERVICE` | P | cae a `DIRECT_URL` | Martin | sí | `kinesoft_service` (BYPASSRLS) para superficies sin Actor, `connection_limit=1`. Recomendada en P (aviso al boot); Sistema → «Base de datos» avisa si falta |
 | `NEXT_PUBLIC_SUPABASE_URL` | P Pv L | — (**obligatoria en P**) | Martin | no | Se inlinea en el build (ver «nunca `next build` pelado») |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | P Pv L | — (**obligatoria en P**) | Martin | no (pública) | Recortada: un `\n` rompía el socket (HF-1a) |
 | `SUPABASE_SERVICE_ROLE_KEY` | P Pv | — (**obligatoria en P**) | Martin | **sí** | Auth admin, Storage, Broadcast |
@@ -178,7 +178,7 @@ contraseñas.
 | --- | --- | --- | --- | --- | --- |
 | `SENTRY_DSN` | P | sin setear (no-op, aviso al boot) | Martin | no | Errores + reportes de CSP. PUSH-DIA G3 |
 | `SENTRY_AUTH_TOKEN` / `SENTRY_ORG` / `SENTRY_PROJECT` | P (build) | sin setear (sin sourcemaps) | Martin | token **sí** | Solo `next.config.mjs`, para subir sourcemaps |
-| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | P | sin setear (memoria por lambda, aviso al boot) | Martin | token **sí** | sa-east-1. PUSH-DIA G2 |
+| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | P | sin setear (memoria por lambda, aviso al boot) | Martin | token **sí** | sa-east-1. PUSH-DIA G2. Recomendadas, no obligatorias: diferido por Martin el 09-nov hasta contratar Upstash |
 
 ### Interruptores de producto
 
@@ -197,7 +197,7 @@ contraseñas.
 
 | Variable | Scope | Default seguro | Quién | Secreta | Nota |
 | --- | --- | --- | --- | --- | --- |
-| `CRON_SECRET` | P | — (sin él: **503** y los crons no corren) | Martin | **sí** | `openssl rand -hex 32`. Vercel lo manda como `Authorization: Bearer` |
+| `CRON_SECRET` | P | — (**obligatoria en P** desde CF4: sin ella el deploy no arranca) | Martin | **sí** | `openssl rand -hex 32`. Vercel lo manda como `Authorization: Bearer` |
 
 `vercel.json` tiene **2 crons** (solo corren en Production; en Hobby disparan dentro de la hora indicada):
 
@@ -206,7 +206,8 @@ contraseñas.
 | `/api/cron/daily` | `0 11 * * *` | 08:00 | Cobros de la suscripción, invitaciones vencidas, recordatorios de prueba, resumen de salud (60 s) |
 | `/api/cron/whatsapp` | `0 21 * * *` | 18:00 | Recordatorios de WhatsApp del día siguiente, re-drenado de la cola, sync de plantillas y calidad (60 s). Con `WHATSAPP_MODE=off` no hace nada |
 
-Sin `Bearer` correcto → **401**; sin `CRON_SECRET` en Production → **503** (`lib/cron-auth.ts`).
+Sin `Bearer` correcto → **401**; sin `CRON_SECRET` en Production → **503** (`lib/cron-auth.ts`). Desde CF4 (M4) el boot de
+Production no arranca sin ella (`REQUIRED_IN_PRODUCTION`), así que el 503 solo se ve fuera de Vercel.
 
 ### Mercado Pago: checkout legado (cuenta de la plataforma)
 
@@ -262,24 +263,51 @@ Sin `Bearer` correcto → **401**; sin `CRON_SECRET` en Production → **503** (
 
 ## Setup de prod que va una sola vez (Martin)
 
-### 1. Roles de la base (OPS-3, opcional; destraba RLS real)
+### 1. Roles de la base (OPS-3; plan §31.6, después del push de CF4)
 
-`prisma/roles.supabase.sql` con **psql** y la conexión owner, **después** de `migrate deploy`. Las contraseñas van como
-variables de psql (nunca en el archivo) y re-correrlo las **rota**. **`-hex` y no `-base64`:** `/`, `+` y `=` rompen las
-URLs de conexión.
+**Hoy** prod entra como el dueño (`postgres`, BYPASSRLS) por las dos conexiones: la RLS no protege nada y la única
+barrera es el `where: { tenantId }` de cada action. Si `DATABASE_URL_SERVICE` no está en Vercel, `prismaService` cae a
+`DIRECT_URL` (`lib/db.ts`). El cambio pasa la app a `kinesoft_app` (NOBYPASSRLS) y el canal sin Actor (turnero, webhook
+de MP, cron, Plataforma) a `kinesoft_service` (BYPASSRLS, sin ser dueño). No toca datos. Horario tranquilo; cada paso
+con su verificación, y no se sigue si la verificación no da.
 
-```bash
-set -a; . ./.env.prod.local; set +a
-APP_PW="$(openssl rand -hex 24)"; SVC_PW="$(openssl rand -hex 24)"
-psql "$DIRECT_URL" -v app_password="$APP_PW" -v service_password="$SVC_PW" -f prisma/roles.supabase.sql
-```
+1. **Foto de antes:** `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --roles` (solo lectura, tx READ ONLY) y
+   pegar la salida en el chat. Antes del cambio lo esperado es FAIL en «existen» y SKIP en lo que depende de los roles;
+   tienen que dar PASS «RLS ENABLE + FORCE en las tablas con tenantId» y anotar `max_connections`.
+2. **Passwords:** `openssl rand -hex 24` (dos, una por rol), al gestor de contraseñas. **`-hex` y no `-base64`:** `/`,
+   `+` y `=` rompen las URLs de conexión.
+3. **Crear o rotar los roles** con **psql** (no el SQL Editor de Supabase: el archivo usa variables de psql) y la
+   conexión del dueño, **después** de `migrate deploy`. Re-correrlo rota las passwords.
 
-- `kinesoft_app` (`NOSUPERUSER NOBYPASSRLS`) → **`DATABASE_URL`**. Este cambio es el que hace que RLS deje de ser inerte
-  en prod.
-- `kinesoft_service` (`BYPASSRLS`) → **`DATABASE_URL_SERVICE`** (cargarla **antes** del cambio).
+   ```bash
+   set -a; . ./.env.prod.local; set +a
+   APP_PW="$(openssl rand -hex 24)"; SVC_PW="$(openssl rand -hex 24)"
+   psql "${DIRECT_URL%%\?*}" -v app_password="$APP_PW" -v service_password="$SVC_PW" -f prisma/roles.supabase.sql
+   ```
 
-Verificar: `SELECT rolname, rolbypassrls FROM pg_roles WHERE rolname LIKE 'kinesoft%';`. Los `ALTER DEFAULT PRIVILEGES`
-cubren tablas futuras **solo si las crea `postgres`**; ante la duda, re-correr los dos bloques de GRANT.
+   (`${DIRECT_URL%%\?*}` le saca los parámetros de Prisma como `?schema=public`, que psql rechaza.)
+4. **Foto de después:** `--roles` de nuevo → **todo PASS** (los dos roles con sus atributos, GRANT sobre todas las
+   tablas y secuencias, default privileges para el dueño que corre las migraciones, RLS). Un FAIL nombra la tabla.
+5. **Primero el canal service.** Vercel → Production: `DATABASE_URL_SERVICE` =
+   `postgresql://kinesoft_service.<ref>:<SVC_PW>@<host del pooler>:6543/postgres?pgbouncer=true&connection_limit=1` →
+   redeploy. `/plataforma/sistema` → «Base de datos» tiene que decir «Rol del canal service: kinesoft_service ·
+   BYPASSRLS» y «Conexión del canal service: OK». Smoke: turnero público (reservar y cancelar), un cron con el secreto
+   (`curl -H "Authorization: Bearer $CRON_SECRET" https://<dominio>/api/cron/daily`), Plataforma (consultorios,
+   sistema).
+6. **Después la app.** `DATABASE_URL` =
+   `postgresql://kinesoft_app.<ref>:<APP_PW>@<host del pooler>:6543/postgres?pgbouncer=true&connection_limit=3` →
+   redeploy. Sistema: «Rol de la app: kinesoft_app · RLS aplicada». Smoke **por rol** (Titular, profesional,
+   Secretaria): agenda, pacientes, ficha, caja, configuración, sala.
+7. **Quedan con el dueño:** `DIRECT_URL` (lo usa `migrate deploy` en el build) y `.env.prod.local` (los scripts
+   `create-tenant` / `set-platform-admin` y los `db:prod:*` lo necesitan).
+
+**Vuelta atrás:** promover el deploy anterior en Vercel (Deployments → el previo → Promote), o volver la variable al
+valor anterior + redeploy. No toca datos ni roles; los roles pueden quedar creados.
+
+Los `ALTER DEFAULT PRIVILEGES` cubren tablas futuras **solo si las crea `postgres`** (el que corre `migrate deploy`):
+el `--roles` lo verifica por dueño. Ensayo local del canal service como no-superusuario: `prisma/roles.local.sql`
+crea también `kinesoft_service` y `npm run test:integration:service` corre la integración con `DATABASE_URL_SERVICE`
+apuntando a ese rol.
 
 ### 2. Buckets de Storage (privados)
 

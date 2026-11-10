@@ -20,6 +20,9 @@
  *  - Todo corre en UNA transacción READ ONLY: un write adentro rebota (25006).
  *  - El chequeo de `pg_dump` compara la versión local contra la del server (el backup con un pg_dump viejo falla).
  *  - La tabla impresa no lleva la URL de conexión.
+ *  - [CF4-OPS2] `--roles` (plan §31.6) con los roles de `prisma/roles.local.sql` (kinesoft_app y, desde CF4,
+ *    kinesoft_service): PASS en todo (max_connections puede ser WARN). Y una tabla nueva con `tenantId`, sin RLS y sin
+ *    el INSERT del service, da FAIL nombrándola en los GRANTs y en la RLS (en una tx que termina en ROLLBACK).
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import path from "node:path";
@@ -31,6 +34,7 @@ import {
   M22_NEW_RESERVED_SLUGS,
   PENDING_MIGRATIONS,
   TRACKED_MIGRATIONS,
+  collectRolesChecks,
   formatPrecheckTable,
   runProdPrecheck,
   withReadOnlyTx,
@@ -242,5 +246,50 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     const u = new URL(url);
     const pwd = decodeURIComponent(u.password);
     if (pwd.length >= 4 && pwd !== decodeURIComponent(u.username)) expect(out).not.toContain(pwd);
+  });
+
+  it("[CF4-OPS2] --roles en local: con los roles de roles.local.sql da PASS donde aplica", async () => {
+    const r = await runProdPrecheck({ db, mode: "roles", migrationsDir: MIGRATIONS_DIR, pgDumpVersion: null });
+    const byId = Object.fromEntries(r.rows.map((x) => [x.id, x]));
+    if (process.env.INF_S_PRINT === "1") console.log(formatPrecheckTable(r));
+    // Sin migraciones ni pg_dump: `--roles` solo mira roles (pgDumpVersion null no da FAIL acá).
+    expect(r.rows.every((x) => x.group === "roles")).toBe(true);
+    expect(byId["roles.exist"]).toMatchObject({ status: "PASS" });
+    for (const role of ["kinesoft_app", "kinesoft_service"]) {
+      for (const k of ["attrs", "schema", "tables", "sequences", "defaults"]) {
+        expect(byId[`roles.${role}.${k}`], `${role}.${k}: ${byId[`roles.${role}.${k}`]?.detail}`).toMatchObject({ status: "PASS" });
+      }
+    }
+    expect(byId["roles.kinesoft_app.attrs"].detail).toBe("LOGIN · NOBYPASSRLS · NOSUPERUSER");
+    expect(byId["roles.kinesoft_service.attrs"].detail).toBe("LOGIN · BYPASSRLS · NOSUPERUSER");
+    expect(byId["roles.rls"]).toMatchObject({ status: "PASS" });
+    expect(["PASS", "WARN"]).toContain(byId["roles.maxConnections"].status);
+    expect(byId["roles.maxConnections"].detail).toMatch(/^max_connections = \d+/);
+    expect(r.failed).toBe(false);
+    expect(formatPrecheckTable(r)).toMatch(/── Roles de base ──/);
+  });
+
+  it("[CF4-OPS2] sin un GRANT (o sin RLS en una tabla con tenantId) da FAIL nombrando la tabla; todo en ROLLBACK", async () => {
+    const t = `cf4_ops2_probe_${Date.now().toString(36)}`;
+    const ROLLBACK = new Error("rollback a propósito");
+    let got: Awaited<ReturnType<typeof collectRolesChecks>> = [];
+    await expect(
+      db.$transaction(async (tx) => {
+        // La crea el dueño: los default privileges de roles.local.sql le dan los GRANTs a los dos roles…
+        await tx.$executeRawUnsafe(`CREATE TABLE public."${t}" ("tenantId" text)`);
+        // …y se le saca uno al service, como si la tabla la hubiera creado otro rol o un GRANT se hubiera perdido.
+        await tx.$executeRawUnsafe(`REVOKE INSERT ON public."${t}" FROM kinesoft_service`);
+        got = await collectRolesChecks(tx);
+        throw ROLLBACK;
+      })
+    ).rejects.toBe(ROLLBACK);
+    const byId = Object.fromEntries(got.map((x) => [x.id, x]));
+    expect(byId["roles.kinesoft_service.tables"].status).toBe("FAIL");
+    expect(byId["roles.kinesoft_service.tables"].detail).toContain(`${t} (INSERT)`);
+    expect(byId["roles.kinesoft_app.tables"].status).toBe("PASS");
+    expect(byId["roles.rls"].status).toBe("FAIL");
+    expect(byId["roles.rls"].detail).toContain(`${t} sin ENABLE sin FORCE`);
+    const [left] = await db.$queryRawUnsafe<Array<{ r: string | null }>>(`SELECT to_regclass('public."${t}"')::text AS r`);
+    expect(left.r).toBeNull();
   });
 });

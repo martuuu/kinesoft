@@ -18,8 +18,15 @@
  * propios lleno, el checkbox queda marcado y fijo (el tope cuenta solo los propios). Se manda SIEMPRE el booleano
  * explícito: con `false`, el Titular que crea desde «Mi agenda» se lleva un servicio suyo (antes, sin el campo,
  * «Configuración» lo dejaba compartido aunque el copy dijera «Queda como tuyo»).
+ *
+ * CF4 · sesión LU (hallazgo M2): al abrir para editar se fija la versión del servicio (`row.serviceUpdatedAt`) y viaja
+ * como `expectedUpdatedAt` en «Guardar» y «Borrar». Si otro lo cambió en el medio, el server rechaza: el error queda
+ * en el drawer (abierto, con lo tipeado y su dirty-guard), se refresca la página y el editor recarga la lista
+ * (`onStale`). La versión fijada NO se actualiza con esa recarga: el próximo guardado desde este drawer sigue
+ * rebotando hasta cerrarlo y volver a abrirlo, que es lo que dice el copy («Cerrá y volvé a abrirlo»).
  */
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Drawer, DRAWER_FOOTER_ATTR } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -199,15 +206,21 @@ export function OwnServiceDrawer({
   row,
   onClose,
   onSaved,
+  onStale,
   ownLimitReached = false,
 }: {
   row?: PractitionerServiceRow;
   onClose: () => void;
   onSaved: (result: OwnServiceSaved) => void;
+  /** CF4 (LU): otro cambió el servicio mientras se editaba; el editor recarga su lista (el drawer queda abierto). */
+  onStale?: () => void;
   /** Alta con el tope de propios lleno: solo se puede crear «Para todo el consultorio». */
   ownLimitReached?: boolean;
 }) {
+  const router = useRouter();
   const [original] = useState<OwnServiceDraft>(() => ownServiceDraftFrom(row));
+  // CF4 (LU): versión fijada al abrir (ver la cabecera): un re-render con la fila recargada no la refresca.
+  const [version] = useState<string | undefined>(() => row?.serviceUpdatedAt);
   const [draft, setDraft] = useState<OwnServiceDraft>(original);
   // Desmarcado por defecto (servicio propio), salvo con el tope lleno.
   const [initialForClinic] = useState(ownLimitReached);
@@ -220,6 +233,15 @@ export function OwnServiceDrawer({
   const confirm = useConfirm();
   const editing = !!row;
   const dirty = isOwnServiceDirty(draft, original) || (!editing && forClinic !== initialForClinic);
+
+  /** Rechazo por versión: error en línea, drawer abierto, página y lista refrescadas. */
+  const failed = (message: string) => {
+    setError(message);
+    if (message === SERVICES_COPY.stale || message === SERVICES_COPY.staleDelete) {
+      router.refresh(); // refresh-ok: stale de versión (CF4 LU): la action no revalidó, hay que traer lo último guardado
+      onStale?.();
+    }
+  };
 
   const change = (c: Partial<OwnServiceDraft>) => {
     setDraft((d) => ({ ...d, ...c }));
@@ -240,8 +262,8 @@ export function OwnServiceDrawer({
     start(async () => {
       try {
         if (row) {
-          const r = await updateService(row.serviceId, parsed.payload);
-          if (!r.ok) return setError(r.error);
+          const r = await updateService(row.serviceId, parsed.payload, version);
+          if (!r.ok) return failed(r.error);
           onSaved({ kind: "updated", serviceId: row.serviceId, draft, payload: parsed.payload });
         } else {
           // Sin `practitionerId`: el dueño lo pone el server (el propio usuario, o nadie si es del consultorio).
@@ -268,8 +290,8 @@ export function OwnServiceDrawer({
     if (!ok) return;
     start(async () => {
       try {
-        const r = await deleteService(row.serviceId);
-        if (!r.ok) return setError(r.error);
+        const r = await deleteService(row.serviceId, version);
+        if (!r.ok) return failed(r.error);
         onSaved({ kind: "deleted", serviceId: row.serviceId });
       } catch {
         setError("No pudimos borrar el servicio. Revisá la conexión y reintentá.");

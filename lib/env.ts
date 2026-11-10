@@ -545,11 +545,17 @@ const REQUIRED_IN_PRODUCTION = [
   // Production hay que cargar el dominio de envío en Resend y las dos claves en Vercel. Solo con VERCEL_ENV=production (Preview, CI y el build local siguen sin exigirlas).
   "RESEND_API_KEY",
   "EMAIL_FROM",
+  // CF4 M4 (OPS): sin secreto los cron de Vercel contestan 503 (`app/api/cron/*`): no se renuevan los tokens de MP, no
+  // vencen las reservas del turnero ni salen los recordatorios, y nada avisa salvo la tarjeta de Sistema. Mismo patrón
+  // que HD-6: solo con VERCEL_ENV=production; Preview, CI y local siguen sin exigirlo.
+  "CRON_SECRET",
 ] as const;
 
 /** Still owner-pending (bucket C): logged loudly in prod, not fatal yet. */
 const RECOMMENDED_IN_PRODUCTION = [
   "DATABASE_URL_SERVICE",
+  // CF4 M5 diferido por Martin (09-nov, enmienda E1): Upstash sigue recomendado y pasa a REQUIRED cuando se contrate.
+  // Hasta entonces el rate limit es por instancia (en Vercel casi no frena) y Sistema lo marca.
   "UPSTASH_REDIS_REST_URL",
   "UPSTASH_REDIS_REST_TOKEN",
   "SENTRY_DSN",

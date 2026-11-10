@@ -28,16 +28,31 @@ export function buttonClassName(o?: ButtonLookProps & { className?: string }): s
   return cn("k-btn", VARIANT_CLASS[variant], o?.size && SIZE_CLASS[o.size], o?.block && "k-btn-block", o?.className);
 }
 
+/**
+ * `busy` (CF4 BTN, §31.2): «está guardando/enviando». Deshabilita y pone `aria-busy`, que es lo ÚNICO que lleva
+ * `cursor: progress` en `globals.css`. Antes todo `:disabled` tenía ese cursor y un botón «sin cambios» parecía colgado.
+ * Deshabilitado sin `busy` = no se puede (cursor `not-allowed`, opacidad 0,5). El texto («Guardando…») lo pone el que
+ * lo usa: acá no se cambia `children` para no romper los usos existentes.
+ */
 export function Button({
   variant = "primary",
   size,
   block,
   className,
   children,
+  busy,
+  disabled,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & ButtonLookProps) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & ButtonLookProps & { busy?: boolean }) {
   return (
-    <button className={buttonClassName({ variant, size, block, className })} {...rest}>
+    <button
+      className={buttonClassName({ variant, size, block, className })}
+      // `disabled` y `aria-busy` ANTES del spread: conserva el orden de atributos de antes de CF4 (tests y snapshots
+      // que buscan `disabled` antes de `data-testid`). `rest` ya no trae `disabled` (se desestructura arriba).
+      disabled={busy || disabled}
+      aria-busy={busy || rest["aria-busy"] || undefined}
+      {...rest}
+    >
       {children}
     </button>
   );

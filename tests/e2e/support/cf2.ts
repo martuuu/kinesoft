@@ -20,7 +20,7 @@ import { E2E_PASSWORD, E2E_STATE_DIR, E2E_USERS_FILE } from "./e2e-constants.mjs
  * barre a los 30' (slug `test-`).
  *
  * Por qué consultorio propio:
- *  - CF2 es de consultorios con VARIOS profesionales y Secretaria (título «Todos los profesionales (N)», «Kinesiólogo»
+ *  - CF2 es de consultorios con VARIOS profesionales y Secretaria (título «Todos los profesionales (N)», «Profesional»
  *    en Pacientes, reparto en la Caja); el de siempre es Individual (cupo 1, sin Recepción).
  *  - Plan CLÍNICA: la vista Recepción es del módulo `salaEspera` (Clínica/Libre, `lib/tenant-modules.ts`), y ahí cobra
  *    la Secretaria (D-CF2-3, [CF2-RC]).
@@ -31,7 +31,7 @@ import { E2E_PASSWORD, E2E_STATE_DIR, E2E_USERS_FILE } from "./e2e-constants.mjs
  *  - `paid`: turno de Martín de hoy 10:00, ya cobrado por la Secretaria ($70, Transferencia, `copagoPaidAt` = ahora):
  *    la Caja y «Cobrado hoy» lo cuentan. Transferencia (no Efectivo) para que no se confunda con el que cobra el spec.
  *  - `visited`: paciente a cargo de Laura con un turno de Martín AYER 11:00 (no cancelado) → «Última visita» = ayer,
- *    «Estado» = Activo y la columna «Kinesiólogo» con los dos (Laura «a cargo» primero).
+ *    «Estado» = Activo y la columna «Profesional» con los dos (Laura «a cargo» primero).
  *  - Regla de reparto: Martín destina el 50 % de copagos y cobros online a Laura, vigente desde hace 1 h.
  */
 type User = { id: string; email: string; password: string; fullName: string };

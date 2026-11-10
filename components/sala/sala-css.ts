@@ -173,7 +173,10 @@ export const SALA_CSS = `
 .sala-btn[data-kind=ghost] { background: transparent; border-color: transparent; color: inherit; text-decoration: underline; text-underline-offset: 2px; padding-left: 6px; padding-right: 6px; }
 .sala-card[data-state=llamado] .sala-btn[data-kind=primary], .sala-card[data-state=en-atencion] .sala-btn[data-kind=primary] { background: var(--card-bg); border-color: var(--card-bg); color: var(--navy-900); box-shadow: none; }
 .sala-card[data-state=llamado] .sala-btn[data-kind=secondary], .sala-card[data-state=en-atencion] .sala-btn[data-kind=secondary] { background: transparent; border-color: rgba(255,255,255,0.5); color: var(--card-bg); }
-.sala-btn:disabled { opacity: 0.55; cursor: progress; }
+/* CF4 BTN (§31.2): deshabilitado ≠ cargando. El progreso solo con aria-busy: la tarjeta lo pone mientras manda
+   (sala-card.tsx), y entonces sus botones están deshabilitados por esa misma razón. */
+.sala-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.sala-card[aria-busy=true] .sala-btn, .sala-btn[aria-busy=true] { cursor: progress; }
 .sala-btn:focus-visible, .sala-seg-btn:focus-visible, .sala-later:focus-visible, .sala-search-clear:focus-visible, .sala-otherday:focus-visible { outline: 2px solid var(--sky-700); outline-offset: 2px; }
 .sala-card[data-state=llamado] .sala-btn:focus-visible, .sala-card[data-state=en-atencion] .sala-btn:focus-visible, .sala-card[data-state=llamado]:focus-visible, .sala-card[data-state=en-atencion]:focus-visible { outline-color: var(--navy-900); }
 

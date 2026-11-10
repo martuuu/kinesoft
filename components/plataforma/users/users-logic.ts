@@ -120,7 +120,7 @@ export const TENANT_STATUS_LABEL: Record<TenantStatus, string> = {
   CLOSED: "Dado de baja",
 };
 
-/** Con la vertical del consultorio: un PRACTITIONER de Clínica general es «Profesional», no «Kinesiólogo/a». */
+/** Rótulo del rol en el consultorio. Desde CF4 (PRO) el PRACTITIONER es «Profesional» en todas las verticales. */
 export function membershipRoleLabel(role: Role, vertical: TenantVertical): string {
   return roleLabel(role, vertical);
 }

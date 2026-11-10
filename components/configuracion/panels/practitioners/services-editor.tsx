@@ -47,6 +47,15 @@
  *     propios se editan y borran desde «Editar»; los del consultorio solo se habilitan y se les pone precio.
  *   - CF3b (SV, 05-nov): el alta tiene «Para todo el consultorio». El botón ya no se apaga con el tope de propios
  *     lleno (el tope cuenta solo los propios): abre el alta con el checkbox fijo en marcado y el hint lo explica.
+ *
+ * CF4 · sesión LU (hallazgo M3, cf4-design §B.2): lock optimista por fila. Cada fila guarda su versión
+ * (`row.updatedAt`, null = sin fila) y la manda como `expectedUpdatedAt`; al guardar bien, la versión pasa a ser la
+ * que devolvió el server (si no, el segundo guardado de la misma fila rebotaría solo). Si otra pantalla guardó en el
+ * medio, el server responde «stale»: se recarga la lista y ESA fila toma lo del server (el borrador se descarta, con el
+ * aviso en la fila). Antes, Configuración › Profesionales y «Mi agenda» se pisaban en silencio.
+ *
+ * CF4 (§31.4 punto 4, «Nuevo servicio»): en `"self"` el estado vacío trae «Crear mi primer servicio» (el mismo drawer)
+ * y la cabecera ya no repite «Servicios y precios» (lo dice la sección de «Mi agenda» que lo monta).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -60,20 +69,23 @@ import {
   upsertPractitionerService,
 } from "@/lib/practitioner-services";
 import {
+  PRACTITIONER_SERVICE_STALE,
   PS_MAX_CONCURRENT_MAX,
   PS_MAX_LEAD_DAYS_MAX,
   type PractitionerServiceRow,
 } from "@/lib/practitioner-config-schemas";
 import {
   draftToInput,
+  freshServiceRowState,
+  mergeReloaded,
   inheritedPriceHint,
   isDraftDirty,
   isOwnService,
   ownServicesLeft,
-  rowToDraft,
   visibleServiceRows,
   type ServiceDraft,
   type ServiceDraftErrors,
+  type ServiceRowState,
   type ServicesEditorScope,
 } from "@/lib/practitioner-editors-state";
 import { OwnServiceDrawer, type OwnServiceSaved } from "./own-service-form";
@@ -84,21 +96,8 @@ import { durationOptionsWith } from "@/lib/service-durations";
 export const CUPO_SCOPE_HINT =
   "El cupo es por servicio. Un profesional no atiende servicios distintos a la vez salvo que lo actives en Profesionales → Horarios («Atiende servicios distintos a la vez»).";
 
-type RowStatus =
-  | { kind: "idle" }
-  | { kind: "saving" }
-  | { kind: "saved" }
-  | { kind: "error"; message: string };
-
-export type RowState = {
-  row: PractitionerServiceRow;
-  baseline: ServiceDraft;
-  draft: ServiceDraft;
-  errors: ServiceDraftErrors;
-  status: RowStatus;
-  /** El texto del precio no se puede leer («1,2,3»): la fila no se guarda hasta corregirlo. */
-  priceInvalid?: boolean;
-};
+/** CF4 (LU): el estado de fila y su recarga viven en `lib/practitioner-editors-state.ts` (lógica pura, con unit test). */
+export type RowState = ServiceRowState;
 
 export type { ServicesEditorScope };
 
@@ -118,21 +117,28 @@ export type ServicesEditorProps = {
   scope?: ServicesEditorScope;
 };
 
-const freshState = (row: PractitionerServiceRow): RowState => {
-  const d = rowToDraft(row);
-  return { row, baseline: d, draft: d, errors: {}, status: { kind: "idle" } };
-};
+const freshState = (row: PractitionerServiceRow): RowState => freshServiceRowState(row);
 
 /**
- * Lista recargada (tras crear un servicio propio) sobre el estado actual: una fila con cambios sin guardar conserva
- * su borrador (recargar no le borra lo que estaba tipeando); el resto toma lo del server.
+ * Estado vacío (exportado para los render tests: `renderToStaticMarkup` no corre el efecto que carga la lista). En
+ * `"self"`, CF4 §31.4: el profesional sin servicios llegaba acá sin saber qué hacer; el CTA abre el mismo drawer que
+ * «Nuevo servicio». En `"config"` los servicios se crean en la pestaña Servicios, como siempre.
  */
-function mergeReloaded(prev: RowState[] | null, next: PractitionerServiceRow[]): RowState[] {
-  return next.map((row) => {
-    const ex = prev?.find((s) => s.row.serviceId === row.serviceId);
-    if (ex && isDraftDirty(ex.draft, ex.baseline)) return { ...ex, row };
-    return freshState(row);
-  });
+export function ServicesEmptyState({ self, onCreate }: { self: boolean; onCreate?: () => void }) {
+  return (
+    <div style={{ padding: 28, display: "grid", gap: 12, justifyItems: "center", textAlign: "center", color: "var(--navy-500)", fontSize: 13 }}>
+      <div>
+        {self
+          ? "Todavía no tenés servicios. Creá el primero con su duración y su precio."
+          : "Todavía no cargaste servicios. Crealos en la pestaña Servicios y después volvé acá."}
+      </div>
+      {self && onCreate && (
+        <Button type="button" variant="primary" onClick={onCreate}>
+          Crear mi primer servicio
+        </Button>
+      )}
+    </div>
+  );
 }
 
 export function ServicesEditor({
@@ -212,6 +218,17 @@ export function ServicesEditor({
     );
   }, []);
 
+  /** Recarga la lista sobre el estado actual (`mergeReloaded`: el borrador sobrevive solo con la misma versión). */
+  const reloadMerged = useCallback(async () => {
+    try {
+      const r = await listPractitionerServices(practitionerId);
+      if (r.ok) setRows((prev) => mergeReloaded(prev, r.data));
+      else setReloadKey((k) => k + 1);
+    } catch {
+      setReloadKey((k) => k + 1);
+    }
+  }, [practitionerId]);
+
   const onOwnSaved = useCallback(
     async (result: OwnServiceSaved) => {
       setOwnDrawer(null);
@@ -221,44 +238,22 @@ export function ServicesEditor({
         return;
       }
       if (result.kind === "updated") {
-        const p = result.payload;
-        setRows((prev) =>
-          prev
-            ? prev.map((s) =>
-                s.row.serviceId === result.serviceId
-                  ? {
-                      ...s,
-                      row: {
-                        ...s.row,
-                        serviceName: p.name,
-                        serviceColor: p.color || null,
-                        serviceDurationMin: p.durationMin,
-                        servicePriceCents: p.priceCents,
-                        serviceMaxConcurrent: p.maxConcurrent === "" ? null : Number(p.maxConcurrent),
-                      },
-                    }
-                  : s
-              )
-            : prev
-        );
+        // CF4 (LU): siempre recargar. Antes se parchaba la fila con el payload, pero el server además puede cambiar la
+        // fila `PractitionerService` del dueño (un cambio de precio le limpia el override, lib/services.ts), y con la
+        // versión vieja el próximo guardado de esa fila rebotaba como «stale» sin que nadie más la hubiera tocado.
+        await reloadMerged();
         setNotice("Servicio actualizado.");
         return;
       }
       // Alta: la fila nueva (y su `PractitionerService` habilitado por el server) sale de recargar la lista.
-      try {
-        const r = await listPractitionerServices(practitionerId);
-        if (r.ok) setRows((prev) => mergeReloaded(prev, r.data));
-        else setReloadKey((k) => k + 1);
-      } catch {
-        setReloadKey((k) => k + 1);
-      }
+      await reloadMerged();
       setNotice(
         result.forClinic
           ? "Servicio creado para todo el consultorio. Ya aparece en tu agenda."
           : "Servicio creado. Ya aparece en tu agenda."
       );
     },
-    [practitionerId]
+    [reloadMerged]
   );
 
   const patch = useCallback((serviceId: string, change: Partial<ServiceDraft>) => {
@@ -323,9 +318,28 @@ export function ServicesEditor({
       setRow((s) => ({ ...s, errors: {}, status: { kind: "saving" } }));
       let message: string | null = null;
       let fieldErrors: ServiceDraftErrors = {};
+      let version: string | null = null;
       try {
-        const r = await upsertPractitionerService(practitionerId, serviceId, parsed.input);
-        if (!r.ok) {
+        // CF4 (LU): la versión que vio esta fila (null = no había fila); el server rechaza si cambió.
+        const r = await upsertPractitionerService(practitionerId, serviceId, parsed.input, current.row.updatedAt);
+        if (r.ok) version = r.data.updatedAt;
+        else if (r.error === PRACTITIONER_SERVICE_STALE) {
+          // Otra pantalla guardó esta fila: se recarga y la fila toma lo del server (el borrador se descarta; el
+          // mensaje dice que revise y vuelva a guardar). Solo ESTA fila: las demás conservan su estado y su versión.
+          const staleMsg = r.error;
+          try {
+            const fresh = await listPractitionerServices(practitionerId);
+            const row = fresh.ok ? fresh.data.find((x) => x.serviceId === serviceId) : undefined;
+            if (row) {
+              setRow(() => freshServiceRowState(row, { kind: "error", message: staleMsg }));
+              return;
+            }
+          } catch {
+            // Sin la recarga, queda el error en la fila (el próximo guardado vuelve a rebotar hasta recargar).
+          }
+          setRow((s) => ({ ...s, status: { kind: "error", message: staleMsg } }));
+          return;
+        } else {
           message = r.error;
           const fe = r.fieldErrors ?? {};
           fieldErrors = {
@@ -345,9 +359,10 @@ export function ServicesEditor({
       }
       // El baseline pasa a ser lo que se mandó. Si el usuario siguió tipeando
       // mientras se guardaba, su draft nuevo queda (y la fila sigue "sucia").
+      // CF4 (LU): la versión nueva es la que devolvió el server (la próxima vez se compara contra esa).
       setRow((s) => ({
         ...s,
-        row: { ...s.row, hasRow: true },
+        row: { ...s.row, hasRow: true, updatedAt: version },
         baseline: sent,
         status: { kind: "saved" },
       }));
@@ -361,8 +376,9 @@ export function ServicesEditor({
       <header style={{ padding: "16px 20px", borderBottom: "1px solid rgba(15,30,51,0.06)" }}>
         <div className="pse-top">
           <div style={{ minWidth: 0 }}>
-            <EyebrowLabel>{self ? "Servicios y precios" : "Servicios que atiende"}</EyebrowLabel>
-            <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 4 }}>
+            {/* CF4 §31.4: en «Mi agenda» el título «Servicios y precios» lo pone la sección que monta el editor. */}
+            {!self && <EyebrowLabel>Servicios que atiende</EyebrowLabel>}
+            <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: self ? 0 : 4 }}>
               {self ? (
                 <>
                   Elegí qué servicios atendés, cuánto dura cada uno, si aparece en el turnero online y cuánto cobrás.
@@ -424,11 +440,7 @@ export function ServicesEditor({
           Cargando servicios…
         </div>
       ) : shownIds.size === 0 ? (
-        <div style={{ padding: 28, textAlign: "center", color: "var(--navy-500)", fontSize: 13 }}>
-          {self
-            ? "Todavía no hay servicios. Creá el tuyo con «Nuevo servicio»."
-            : "Todavía no cargaste servicios. Crealos en la pestaña Servicios y después volvé acá."}
-        </div>
+        <ServicesEmptyState self={self} onCreate={() => setOwnDrawer({})} />
       ) : (
         <div className="pse-scroll" data-scope={scope}>
           <div className="pse-head" aria-hidden="true">
@@ -469,6 +481,7 @@ export function ServicesEditor({
           row={ownDrawer.row}
           onClose={() => setOwnDrawer(null)}
           onSaved={onOwnSaved}
+          onStale={reloadMerged}
           ownLimitReached={!ownDrawer.row && !own.canCreate}
         />
       )}

@@ -83,6 +83,28 @@ describe.skipIf(!RUN)("[BO3-E] getPlatformSystemStatus", () => {
     }
   });
 
+  it("[CF4-OPS3] «Base de datos»: el rol real de cada conexión (app y service), según con qué rol corre la suite", async () => {
+    asUser(superId);
+    const s = await getPlatformSystemStatus();
+    const byKey = Object.fromEntries(s.groups.flatMap((g) => g.checks).map((c) => [c.key, c]));
+    // La app: `npm run test:integration` entra como kinesoft_app (RLS aplicada); `:owner` como el dueño (BYPASSRLS).
+    // `db` es el ownerClient (DIRECT_URL): su current_user es el dueño al que cae el canal service sin la variable.
+    const [owner] = await db.$queryRawUnsafe<Array<{ u: string }>>(`SELECT current_user::text AS u`);
+    const appUrlIsOwner = process.env.DATABASE_URL === process.env.DIRECT_URL;
+    expect(owner.u).toBeTruthy();
+    if (appUrlIsOwner) expect(byKey.db_role_app.value).toMatch(/ · BYPASSRLS$/);
+    else expect(byKey.db_role_app).toMatchObject({ state: "ok", value: "kinesoft_app · RLS aplicada" });
+    // El service: con `:service` es kinesoft_service (BYPASSRLS sin ser dueño); si no, cae al dueño (DIRECT_URL).
+    if (process.env.DATABASE_URL_SERVICE) {
+      expect(byKey.db_role_service).toMatchObject({ state: "ok", value: "kinesoft_service · BYPASSRLS" });
+      expect(byKey.DATABASE_URL_SERVICE.state).toBe("ok");
+    } else {
+      expect(byKey.db_role_service).toMatchObject({ state: "warn", value: `${owner.u} · BYPASSRLS` });
+      expect(byKey.DATABASE_URL_SERVICE).toMatchObject({ state: "warn", detail: /Falta DATABASE_URL_SERVICE/ });
+    }
+    expect(JSON.stringify(s.groups.find((g) => g.id === "db-roles"))).not.toMatch(/postgres(ql)?:\/\/|5433|password/i);
+  });
+
   it("[BO3-E] no superadmin → ForbiddenError", async () => {
     asUser(A.userId);
     await expect(getPlatformSystemStatus()).rejects.toBeInstanceOf(ForbiddenError);

@@ -443,8 +443,19 @@ describe.skipIf(!RUN)("[TP-2k] cron diario · etapa mp_connect", () => {
 
     // Una falla de la etapa no frena la siguiente (el barrido del Storage corre igual).
     fake = installFakeMp();
-    vi.spyOn(prismaService.mpCredential, "findMany").mockRejectedValueOnce(new Error("boom"));
-    const failed = await runDaily(new Date());
+    // CF4 MPR: sin `vi.spyOn` sobre el delegate: los delegates de Prisma son proxies y `restoreAllMocks` lo dejaba sin
+    // `findMany` en el cliente service, que es GLOBAL (globalThis) y lo comparten todos los archivos del fork único
+    // (rompía a cf4-mp-refresh, que corre el cron después). Se reemplaza a mano y se repone el MISMO valor.
+    const delegate = prismaService.mpCredential as unknown as { findMany: unknown };
+    const original = delegate.findMany;
+    delegate.findMany = () => Promise.reject(new Error("boom"));
+    let failed: Awaited<ReturnType<typeof runDaily>>;
+    try {
+      failed = await runDaily(new Date());
+    } finally {
+      delegate.findMany = original;
+    }
+    expect(typeof prismaService.mpCredential.findMany).toBe("function");
     expect(failed.mpConnect).toEqual({ ok: false, error: "Error" });
     expect(failed.healthDigest.ok).toBe(true);
     expect(failed.storagePending.ok).toBe(true);

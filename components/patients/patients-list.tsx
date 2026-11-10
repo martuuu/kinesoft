@@ -5,11 +5,10 @@ import { Avatar } from "@/components/ui/avatar";
 import { Tag } from "@/components/ui/tag";
 import { BulkSelectCheckbox, BulkSelectPageCheckbox } from "@/components/patients/bulk-select";
 import { PatientRowActions } from "@/components/patients/patient-row-actions";
-import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import {
   patientsGridColumns,
   practitionerCellView,
-  practitionerColumnLabel,
+  PRACTITIONER_COLUMN_LABEL,
 } from "@/components/patients/patients-grid";
 import type { PatientRow } from "@/lib/patients-types";
 import styles from "./patients-directory.module.css";
@@ -31,13 +30,11 @@ export function rowEnterDelayMs(index: number): number {
 }
 
 /**
- * Encabezado del directorio (CF2). Vivía en `app/(app)/pacientes/page.tsx`; se mudó acá porque el rótulo de la columna
- * de profesionales depende de la vertical (`useTenantModules().vertical`) y así encabezado y filas leen la MISMA
- * grilla y el MISMO rótulo en el mismo archivo (si se desalinean, cada celda cae bajo el título equivocado).
+ * Encabezado del directorio (CF2). Vivía en `app/(app)/pacientes/page.tsx`; se mudó acá para que encabezado y filas
+ * lean la MISMA grilla y el MISMO rótulo (`PRACTITIONER_COLUMN_LABEL`) en el mismo archivo (si se desalinean, cada celda cae bajo el título equivocado).
  * `selectableIds` = filas `full` de la página (las únicas que el server deja archivar en lote).
  */
 export function PatientsListHead({ selectableIds }: { selectableIds: string[] }) {
-  const { vertical } = useTenantModules();
   return (
     <div className={styles.head} style={{ gridTemplateColumns: patientsGridColumns() }}>
       <span>
@@ -47,7 +44,7 @@ export function PatientsListHead({ selectableIds }: { selectableIds: string[] })
       <span>Obra social</span>
       <span>Próx. turno</span>
       <span>Última visita</span>
-      <span>{practitionerColumnLabel(vertical)}</span>
+      <span>{PRACTITIONER_COLUMN_LABEL}</span>
       <span className={styles.right}>Estado</span>
       <span />
     </div>
@@ -55,7 +52,7 @@ export function PatientsListHead({ selectableIds }: { selectableIds: string[] })
 }
 
 /**
- * Celda «Kinesiólogo»/«Profesional» (CF2, decisión 2 de Martin). Dos líneas como mucho (a cargo primero con la marca
+ * Celda «Profesional» (CF2, decisión 2 de Martin). Dos líneas como mucho (a cargo primero con la marca
  * «a cargo», un segundo nombre) y «+N» para el resto. El `title` los dice todos (mouse) y el texto `k-sr-only` también
  * (lectores): un `aria-label` en un `div` genérico lo ignoran los lectores (ARIA lo prohíbe en `generic`), así que la
  * lista visible va `aria-hidden` y el nombre completo se lee una sola vez.
@@ -126,7 +123,7 @@ export function PatientsList({
   practitionerNames: Readonly<Record<string, string>>;
 }) {
   const signature = rows.map((r) => r.id).join(",");
-  const prosLabel = practitionerColumnLabel(useTenantModules().vertical);
+  const prosLabel = PRACTITIONER_COLUMN_LABEL;
   const cols: React.CSSProperties = { gridTemplateColumns: patientsGridColumns() };
 
   return (

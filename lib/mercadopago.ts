@@ -378,6 +378,12 @@ export async function consumeWebhook(paymentId: string) {
         await tx.payment.update({ where: { bookingId: id }, data: { rawPayload } });
       }
 
+      // CF4 (E2, decisión 16; AUDIT): esta rama legada sigue confirmando un PENDING pagado aunque la reserva haya
+      // vencido («reserva vencida», ex TP-D24). La rama de cuentas conectadas (`lib/mp-connect/consume.ts`) ya no:
+      // confirma solo si el pago entró a tiempo (`paidWithinHold`) y el horario sigue libre. No se replica acá a
+      // propósito: `createCheckoutPreference` no tiene callers y después del reset del 29-oct no quedan preferencias
+      // legadas vivas (cf4-design §0.3), así que este camino es inalcanzable. El turno muerto + pago (PAID sin
+      // reactivar) ya era la regla que Connect adopta en CF4 (D-CF4-8).
       const bookingWritten = applied && next !== bk.paymentStatus;
       if (bookingWritten) {
         await tx.booking.update({

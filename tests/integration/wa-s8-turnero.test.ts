@@ -27,7 +27,8 @@ vi.mock("@/lib/rate-limit", () => ({
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { measure } from "@/tests/helpers/query-counter";
-import { getPublicClinic, listPublicSlots, submitPublicBooking } from "@/lib/public-booking";
+import { listPublicSlots, submitPublicBooking } from "@/lib/public-booking";
+import { getPublicClinic } from "@/lib/public-booking-read-internal";
 import type { SubmitPublicBookingInput } from "@/lib/public-booking-types";
 import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
 import { localToARIso, toARDateKey, toARDow } from "@/lib/datetime-ar";

@@ -12,6 +12,8 @@ const PROD_OK = {
   // HD-6: sin mail Production ya no arranca (antes era un aviso; ver el describe de mail).
   RESEND_API_KEY: "re_test",
   EMAIL_FROM: "KineSoft <no-reply@mail.kinesoft.com.ar>",
+  // CF4 M4: sin secreto de cron Production ya no arranca.
+  CRON_SECRET: "cron-secret",
 };
 
 describe("parseEnv — fail-fast solo en Production", () => {
@@ -210,10 +212,22 @@ describe("parseEnv — flags de Plataforma (BO1/BO4/BO5)", () => {
       else process.env.VERCEL_ENV = prev.v;
     }
   });
-  it("CRON_SECRET: opcional, vacío = no seteada", () => {
+  it("CRON_SECRET: opcional fuera de Production (local, CI, Preview), vacío = no seteada", () => {
     expect(parseEnv({}).CRON_SECRET).toBeUndefined();
     expect(parseEnv({ CRON_SECRET: "" }).CRON_SECRET).toBeUndefined();
     expect(parseEnv({ CRON_SECRET: "s3cr3t" }).CRON_SECRET).toBe("s3cr3t");
+    expect(() => parseEnv({ VERCEL_ENV: "preview" })).not.toThrow();
+    expect(() => parseEnv({ NODE_ENV: "production" })).not.toThrow();
+  });
+  it("[CF4-OPS1] Production sin CRON_SECRET (o vacío / solo espacios) falla", () => {
+    expect(() => parseEnv({ ...PROD_OK, CRON_SECRET: undefined })).toThrow(/CRON_SECRET: obligatoria en Production/);
+    expect(() => parseEnv({ ...PROD_OK, CRON_SECRET: "" })).toThrow(/CRON_SECRET/);
+    expect(() => parseEnv({ ...PROD_OK, CRON_SECRET: "  " })).toThrow(/CRON_SECRET/);
+  });
+  it("[CF4-OPS1] Upstash sigue recomendado (E1): Production sin UPSTASH_* arranca", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => parseEnv({ ...PROD_OK, UPSTASH_REDIS_REST_URL: undefined, UPSTASH_REDIS_REST_TOKEN: undefined })).not.toThrow();
+    spy.mockRestore();
   });
 });
 

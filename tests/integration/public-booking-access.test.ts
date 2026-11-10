@@ -45,13 +45,8 @@ vi.mock("@/lib/rate-limit", () => ({
 
 import crypto, { randomUUID } from "node:crypto";
 import type { PrismaClient, TenantStatus } from "@prisma/client";
-import {
-  submitPublicBooking,
-  listPublicSlots,
-  getPublicClinic,
-  findFirstPublicSlot,
-  getPublicBookingStatus,
-} from "@/lib/public-booking";
+import { submitPublicBooking, listPublicSlots, findFirstPublicSlot } from "@/lib/public-booking";
+import { getPublicClinic, getPublicBookingStatus } from "@/lib/public-booking-read-internal";
 import { getPublicBookingGate, loadPublicBookingPage } from "@/lib/public-booking-internal";
 import type { SubmitPublicBookingInput } from "@/lib/public-booking-types";
 import { POST } from "@/app/api/webhooks/mercadopago/route";

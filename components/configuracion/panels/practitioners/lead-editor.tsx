@@ -20,6 +20,7 @@
  */
 import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { InlineSave } from "./inline-save";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { hidePractitionerLeadContact, setPractitionerPublicLead } from "@/lib/practitioner-self-settings";
@@ -92,6 +93,9 @@ export function PractitionerLeadEditor({
   const [saved, setSaved] = useState<PractitionerLeadDraft>(() => practitionerLeadDraft(own));
   const [draft, setDraft] = useState<PractitionerLeadDraft>(saved);
   const [fieldErr, setFieldErr] = useState<string | null>(null);
+  // CF4 BTN (§31.2): «Guardado ✓» al lado del botón hasta que se vuelve a editar (el toast se va solo y el botón, ya sin
+  // cambios, quedaba igual que antes de guardar: parecía que no había pasado nada).
+  const [justSaved, setJustSaved] = useState(false);
 
   const dirty = !sameDraft(draft, saved);
   useEffect(() => {
@@ -102,6 +106,7 @@ export function PractitionerLeadEditor({
   const set = (p: Partial<PractitionerLeadDraft>) => {
     setDraft((d) => ({ ...d, ...p }));
     setFieldErr(null);
+    setJustSaved(false);
   };
 
   const inheritLabel = `Usar la del consultorio (${formatLeadTime(effectivePublicMinLead(null, tenant))})`;
@@ -125,6 +130,7 @@ export function PractitionerLeadEditor({
       }
       setSaved(practitionerLeadDraft(r.data.publicMinLeadMinutes));
       setDraft(practitionerLeadDraft(r.data.publicMinLeadMinutes));
+      setJustSaved(true);
       toast.success(self ? "Guardaste tu anticipación" : `Guardaste la anticipación de ${practitionerName}`);
     });
   };
@@ -206,11 +212,7 @@ export function PractitionerLeadEditor({
           {fieldErr}
         </span>
       )}
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        <Button type="button" variant="primary" onClick={save} disabled={pending || !dirty}>
-          {pending ? "Guardando…" : "Guardar anticipación"}
-        </Button>
-      </div>
+      <InlineSave dirty={dirty} busy={pending} justSaved={justSaved} label="Guardar anticipación" onSave={save} />
     </fieldset>
   );
 }
@@ -274,7 +276,7 @@ export function PractitionerLeadContactHide({
       <span style={{ fontSize: 12.5, color: "var(--navy-500)", lineHeight: 1.45, flex: "1 1 240px" }}>
         {practitionerName} muestra su WhatsApp en el turnero a quien busca un turno antes de su anticipación.
       </span>
-      <Button type="button" variant="ghost" onClick={() => void hide()} disabled={pending}>
+      <Button type="button" variant="ghost" onClick={() => void hide()} busy={pending}>
         {pending ? "Ocultando…" : "Ocultar su contacto del turnero"}
       </Button>
     </div>

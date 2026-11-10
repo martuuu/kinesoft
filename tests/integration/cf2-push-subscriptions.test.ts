@@ -18,8 +18,8 @@
  *               5 min por usuario (el 4.º no llega a la red).
  *   [CF2-TS4-9] Quitar por id: el propio sí (y si es el de la cookie, la limpia); el ajeno no, con la misma respuesta
  *               que uno inexistente.
- *   [CF2-TS4-8] Gates: Secretaria (sin profesional), sesión de soporte y sin sesión → rechazo en las 5 actions, sin
- *               filas ni red.
+ *   [CF2-TS4-8] Gates: sesión de soporte y sin sesión → rechazo en las 5 actions, sin filas ni red. CF4 (D-CF4-6): la
+ *               Secretaria (sin profesional) SÍ registra, lista, prueba y borra su dispositivo.
  */
 import { createECDH } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -332,8 +332,13 @@ describe.skipIf(!RUN)("[CF2-TS4] dispositivos de push del profesional", () => {
     }
     expect(net.calls.map((c) => c.endpoint)).toEqual([mine, mine, mine]);
     const body = JSON.parse(net.calls[0].body);
-    expect(body.title).toBe("Probando avisos de turnos");
-    expect(body.url.startsWith("/")).toBe(true);
+    // CF4 (D-CF4-5): copy genérico y la pestaña «Avisos».
+    expect(body).toMatchObject({
+      title: "Probando avisos",
+      body: "Si ves esto, los avisos te llegan a este dispositivo.",
+      url: "/configuracion?tab=avisos",
+      tag: "push-test",
+    });
     // Sin PHI ni datos de la sesión: el consultorio y el usuario de la factory se llaman «Test <sufijo>».
     expect(net.calls[0].body).not.toContain("Test ");
     expect(net.calls[0].body).not.toContain(A.userId);
@@ -348,7 +353,7 @@ describe.skipIf(!RUN)("[CF2-TS4] dispositivos de push del profesional", () => {
     expect((await sendTestPush()).ok).toBe(true);
   });
 
-  it("[CF2-TS4-8] Secretaria, soporte y sin sesión: rechazo en las 4 actions, sin filas ni red", async () => {
+  it("[CF2-TS4-8] soporte y sin sesión: rechazo en las 5 actions, sin filas ni red; la Secretaria sí (CF4)", async () => {
     stubVapid(true);
     const endpoint = endpointOf("gate-");
 
@@ -366,8 +371,22 @@ describe.skipIf(!RUN)("[CF2-TS4] dispositivos de push del profesional", () => {
       expect(net.calls, who).toHaveLength(0);
     };
 
+    // CF4 (D-CF4-6): cualquier miembro que no sea soporte registra su dispositivo (el Titular sin agenda recibe
+    // «Paciente nuevo»; la Secretaria, el día que haya un evento para ella). Ciclo completo con la sesión de ella.
     asUser(SEC.userId);
-    await expectAllRejected("secretaria");
+    const secEndpoint = endpointOf("sec-");
+    const saved = await savePushSubscription(sub(secEndpoint));
+    if (!saved.ok) throw new Error(saved.error);
+    expect(await rowsOf(SEC.userId)).toMatchObject([{ id: saved.data.deviceId, endpoint: secEndpoint }]);
+    expect(cookieValue()).toBe(saved.data.deviceId);
+    const listed = await listMyPushDevices();
+    expect(listed.ok && listed.data.map((d) => d.id)).toEqual([saved.data.deviceId]);
+    expect(await sendTestPush()).toEqual({ ok: true, data: { sent: 1, removed: 0, failed: 0 } });
+    expect(net.calls.map((c) => c.endpoint)).toEqual([secEndpoint]);
+    expect(await deletePushSubscription(secEndpoint)).toEqual({ ok: true, data: { removed: true } });
+    expect(await rowsOf(SEC.userId)).toHaveLength(0);
+    expect(cookieValue()).toBeUndefined();
+    net.calls.length = 0;
 
     // Soporte: sesión real; el superadmin tiene su propio profesional en S, pero en soporte no es él.
     asUser(S.userId);

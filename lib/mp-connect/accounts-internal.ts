@@ -378,50 +378,67 @@ export async function resolveChargeAccount(o: {
  * la inversa porque cron-internal ya importa este módulo por `account-client` (al revés quedaba un ciclo).
  * `superseded` = la credencial ya no está en `credentialVersion` (leída con `FOR UPDATE`).
  */
-export async function markAccountReauthRequired(o: {
+export type MarkReauthInput = {
   tenantId: string;
   accountId: string;
   credentialVersion: number;
   now?: Date;
   source?: "cron" | "webhook" | "request";
-}): Promise<{ marked: boolean; superseded: boolean }> {
+};
+
+/**
+ * CF4 MPR: el cuerpo de `markAccountReauthRequired`, dentro de una tx AJENA. Lo usa `ensureAccessToken`
+ * (account-client) adentro de la tx que tiene el advisory lock `kinesoft:mpref:` de la cuenta: así el `invalid_grant`
+ * se decide y se marca sin soltar el lock (otro refresher no puede rotar el token entre el canje y la marca). Orden de
+ * locks: `mpref` → credencial → cuenta.
+ */
+export async function markAccountReauthRequiredInTx(
+  tx: Prisma.TransactionClient,
+  o: MarkReauthInput
+): Promise<{ marked: boolean; superseded: boolean }> {
   const now = o.now ?? new Date();
   const source = o.source ?? "request";
-  return prismaService.$transaction(async (tx) => {
-    // 1. La credencial `FOR UPDATE` ANTES de decidir: si otro request está commiteando su refresh (CAS sobre `version`),
-    //    se espera y se lee la versión commiteada (READ COMMITTED re-lee tras el lock). Un EXISTS sin lock leía la
-    //    versión vieja en esa carrera y marcaba REAUTH a una cuenta sana (lo vio tp2o-mp-connect con el rol owner).
-    //    Orden de locks: credencial → cuenta (el mismo que tenía esta función antes de TP-2i).
-    const [cred] = await tx.$queryRaw<{ version: number }[]>`
-      SELECT "version" FROM "MpCredential"
-       WHERE "mpAccountId" = ${o.accountId} AND "tenantId" = ${o.tenantId}
-       FOR UPDATE`;
-    if (!cred) return { marked: false, superseded: false };
-    if (cred.version !== o.credentialVersion) return { marked: false, superseded: true };
-    // 2. SQL crudo y no `updateMany`: el `status = 'ACTIVE'` se re-evalúa sobre la fila bloqueada si dos marcadores
-    //    corren a la vez (el segundo no la marca de nuevo ni audita dos veces). Las columnas son TIMESTAMP sin zona en
-    //    UTC: el parámetro pasa a UTC explícito (molde de lib/dashboard.ts).
-    const n = await tx.$executeRaw`
-      UPDATE "MpAccount" a
-         SET "status" = 'REAUTH_REQUIRED',
-             "reauthRequiredAt" = (${now}::timestamptz AT TIME ZONE 'UTC'),
-             "updatedAt" = (${now}::timestamptz AT TIME ZONE 'UTC')
-       WHERE a."id" = ${o.accountId} AND a."tenantId" = ${o.tenantId} AND a."status" = 'ACTIVE'`;
-    if (n !== 1) return { marked: false, superseded: false };
-    await tx.mpCredential.updateMany({
-      where: { mpAccountId: o.accountId, tenantId: o.tenantId },
-      data: { refreshFailures: { increment: 1 } },
-    });
-    await auditInTx(tx, {
-      tenantId: o.tenantId,
-      action: ONLINE_PAYMENTS_AUDIT.mpAccountReauthRequired,
-      entity: "MpAccount",
-      entityId: o.accountId,
-      payload: { accountId: o.accountId, source },
-    });
-    logger.warn("mp_connect.reauth_required", { tenantId: o.tenantId, accountId: o.accountId, source });
-    return { marked: true, superseded: false };
+  // 1. La credencial `FOR UPDATE` ANTES de decidir: si otro request está commiteando su refresh (CAS sobre `version`),
+  //    se espera y se lee la versión commiteada (READ COMMITTED re-lee tras el lock). Un EXISTS sin lock leía la
+  //    versión vieja en esa carrera y marcaba REAUTH a una cuenta sana (lo vio tp2o-mp-connect con el rol owner).
+  //    Orden de locks: credencial → cuenta (el mismo que tenía esta función antes de TP-2i).
+  const [cred] = await tx.$queryRaw<{ version: number }[]>`
+    SELECT "version" FROM "MpCredential"
+     WHERE "mpAccountId" = ${o.accountId} AND "tenantId" = ${o.tenantId}
+     FOR UPDATE`;
+  if (!cred) return { marked: false, superseded: false };
+  if (cred.version !== o.credentialVersion) return { marked: false, superseded: true };
+  // 2. SQL crudo y no `updateMany`: el `status = 'ACTIVE'` se re-evalúa sobre la fila bloqueada si dos marcadores
+  //    corren a la vez (el segundo no la marca de nuevo ni audita dos veces). Las columnas son TIMESTAMP sin zona en
+  //    UTC: el parámetro pasa a UTC explícito (molde de lib/dashboard.ts).
+  const n = await tx.$executeRaw`
+    UPDATE "MpAccount" a
+       SET "status" = 'REAUTH_REQUIRED',
+           "reauthRequiredAt" = (${now}::timestamptz AT TIME ZONE 'UTC'),
+           "updatedAt" = (${now}::timestamptz AT TIME ZONE 'UTC')
+     WHERE a."id" = ${o.accountId} AND a."tenantId" = ${o.tenantId} AND a."status" = 'ACTIVE'`;
+  if (n !== 1) return { marked: false, superseded: false };
+  await tx.mpCredential.updateMany({
+    where: { mpAccountId: o.accountId, tenantId: o.tenantId },
+    data: { refreshFailures: { increment: 1 } },
   });
+  await auditInTx(tx, {
+    tenantId: o.tenantId,
+    action: ONLINE_PAYMENTS_AUDIT.mpAccountReauthRequired,
+    entity: "MpAccount",
+    entityId: o.accountId,
+    payload: { accountId: o.accountId, source },
+  });
+  logger.warn("mp_connect.reauth_required", { tenantId: o.tenantId, accountId: o.accountId, source });
+  return { marked: true, superseded: false };
+}
+
+/**
+ * Wrapper en su propia tx (escritores fuera del lock de refresh: tests de carreras, `markMpAccountReauthRequired` del
+ * cron). Desde CF4 el refresh marca con `markAccountReauthRequiredInTx` dentro de su tx con el advisory lock.
+ */
+export async function markAccountReauthRequired(o: MarkReauthInput): Promise<{ marked: boolean; superseded: boolean }> {
+  return prismaService.$transaction((tx) => markAccountReauthRequiredInTx(tx, o));
 }
 
 /**
@@ -438,14 +455,17 @@ export async function markAccountReauthRequired(o: {
  * el próximo uso vuelve a marcar). DISCONNECTED nunca se toca (lo decidió una persona). +1 sentencia SOLO tras un
  * refresh ganado (raro: los tokens duran 180 días).
  */
-export async function restoreActiveAfterRefresh(o: {
+export type RestoreActiveInput = {
   tenantId: string;
   accountId: string;
   /** La versión que dejó el CAS ganador (la anterior + 1). */
   credentialVersion: number;
-}): Promise<boolean> {
+};
+
+/** CF4 MPR: el cuerpo de `restoreActiveAfterRefresh` sobre una tx ajena (la del refresh, con el lock `mpref`). */
+export async function restoreActiveAfterRefreshInTx(tx: Prisma.TransactionClient, o: RestoreActiveInput): Promise<boolean> {
   const nowIso = new Date().toISOString();
-  const n = await prismaService.$executeRaw`
+  const n = await tx.$executeRaw`
     UPDATE "MpAccount" a
        SET "status" = 'ACTIVE', "reauthRequiredAt" = NULL, "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
      WHERE a."id" = ${o.accountId} AND a."tenantId" = ${o.tenantId} AND a."status" = 'REAUTH_REQUIRED'
@@ -454,6 +474,15 @@ export async function restoreActiveAfterRefresh(o: {
                       AND c."purgeAfter" IS NULL)`;
   if (n === 1) logger.info("mp_connect.reauth_cleared_by_refresh", { tenantId: o.tenantId, accountId: o.accountId });
   return n === 1;
+}
+
+/**
+ * Wrapper en su propia sentencia: queda como cinturón para escritores fuera del lock de refresh. Desde CF4 el refresh
+ * (account-client, también el del cron) lo hace con `restoreActiveAfterRefreshInTx` en la misma tx del CAS.
+ */
+export async function restoreActiveAfterRefresh(o: RestoreActiveInput): Promise<boolean> {
+  // Una sentencia suelta (sin BEGIN/COMMIT), como antes de CF4: el cliente service sirve de `TransactionClient`.
+  return restoreActiveAfterRefreshInTx(prismaService, o);
 }
 
 // ── Vistas (sin tokens, sin `webhookRef`, sin `mpUserId`: C-TP4) ────────────────────────────────────────────────────

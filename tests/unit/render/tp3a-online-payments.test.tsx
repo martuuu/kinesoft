@@ -64,14 +64,12 @@ vi.mock("@/lib/two-factor", () => ({ getStepUpOptions: async () => ({ ok: false,
 // Server actions de T5 (red).
 vi.mock("@/lib/booking-payment-policy", () => ({
   savePaymentPolicy: async () => ({ ok: true, data: { updatedAt: "2026-10-22T12:00:00.000Z" } }),
-  getOnlinePaymentsSettings: async () => null,
 }));
 vi.mock("@/lib/mp-connect-actions", () => ({
   startMpConnect: async () => ({ ok: true, data: { url: "https://auth.example/x" } }),
   disconnectMpAccount: async () => ({ ok: true, data: { cancelledLinks: 0 } }),
   setMpLinksDelegated: async () => ({ ok: true, data: undefined }),
   getMyMpAccount: async () => null,
-  getOnlinePaymentsSettings: async () => null,
 }));
 
 import { readFileSync } from "node:fs";

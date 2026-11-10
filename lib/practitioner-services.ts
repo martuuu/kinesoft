@@ -26,6 +26,11 @@
  * §20.5.9). Por «Configuración» sin cambio de precio sigue sin audit: ruido
  * operativo del recorte PL-A ([PL-A2]).
  *
+ * CF4 · sesión LU (hallazgo M3, cf4-design §B.2): lock optimista. El `upsert` de Prisma no sirve para comparar y
+ * escribir (convierte en silencio un alta en carrera en un update), así que se parte en `create` + `updateMany` con la
+ * versión en el WHERE (el patrón de `lib/booking-payment-policy.ts`). Antes, Configuración › Profesionales y «Mi
+ * agenda» (o dos pestañas) editando la misma fila se pisaban y ganaba el último guardado sin aviso.
+ *
  * Aislamiento: `where: { tenantId }` a mano en cada lectura (en prod la
  * conexión tiene BYPASSRLS) y el profesional y el servicio se validan contra
  * el tenant DENTRO de la tx de escritura: las FK de PractitionerService
@@ -40,9 +45,11 @@ import { assertSelfOrScheduleConfigure, writablePractitionerWhere } from "@/lib/
 import { logger } from "@/lib/logger";
 import { tags } from "@/lib/cache-tags";
 import { readOnlyFailure, withReadOnlyResult } from "@/lib/read-only-result";
+import { Prisma } from "@prisma/client";
 import type { ActionResult } from "@/lib/validation";
 import {
   EntityId,
+  PRACTITIONER_SERVICE_STALE,
   PractitionerServiceInput,
   type PractitionerServiceInputT,
   type PractitionerServiceRow,
@@ -84,6 +91,7 @@ export async function listPractitionerServices(
           maxConcurrent: true,
           practitionerId: true,
           priceCents: true,
+          updatedAt: true,
         },
       }),
       tx.practitionerService.findMany({
@@ -114,6 +122,9 @@ export async function listPractitionerServices(
         notifyOnBooking: r?.notifyOnBooking ?? false,
         priceCents: r?.priceCents ?? null,
         servicePriceCents: s.priceCents,
+        // CF4 (LU): versiones para el lock optimista; salen de las mismas filas que ya se leen (sin query nueva).
+        updatedAt: r ? r.updatedAt.toISOString() : null,
+        serviceUpdatedAt: s.updatedAt.toISOString(),
       };
     });
   });
@@ -127,15 +138,27 @@ export async function upsertPractitionerService(...args: Parameters<typeof upser
   return withReadOnlyResult(() => upsertPractitionerServiceImpl(...args));
 }
 
+/** CF4 (LU): la fila cambió (o nació) después de que el editor la leyera. Corta y revierte la tx. */
+class StalePractitionerService extends Error {}
+
 async function upsertPractitionerServiceImpl(
   practitionerId: string,
   serviceId: string,
-  raw: PractitionerServiceInputT
-): Promise<ActionResult<{ id: string }>> {
+  raw: PractitionerServiceInputT,
+  /**
+   * CF4 (LU, D-CF4-10): ISO del `updatedAt` de la fila que editó el usuario; `null` = el editor no vio fila
+   * (`hasRow: false`); `undefined` = sin chequeo (onboarding, scripts, tests y un bundle viejo durante el deploy).
+   */
+  expectedUpdatedAt?: string | null
+): Promise<ActionResult<{ id: string; updatedAt: string }>> {
   const actor = await getActor();
   const pid = EntityId.safeParse(practitionerId);
   const sid = EntityId.safeParse(serviceId);
   if (!pid.success || !sid.success) return { ok: false, error: "Datos inválidos" };
+  // Es un argumento de una server action (RPC): llega lo que mande el cliente. Un no-string no se compara.
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== null && typeof expectedUpdatedAt !== "string") {
+    return { ok: false, error: "Datos inválidos" };
+  }
   const { via } = await assertSelfOrScheduleConfigure(actor, pid.data, CONFIG_MSG);
   const parsed = PractitionerServiceInput.safeParse(raw);
   if (!parsed.success) {
@@ -149,7 +172,7 @@ async function upsertPractitionerServiceImpl(
   const tenantId = actor.tenantId;
 
   let result:
-    | { kind: "ok"; id: string; before: Record<string, unknown> | null }
+    | { kind: "ok"; id: string; updatedAt: Date; before: Record<string, unknown> | null }
     | { kind: "error"; error: string };
   try {
     result = await runWithRls(tenantId, async (tx) => {
@@ -181,6 +204,15 @@ async function upsertPractitionerServiceImpl(
       if (before && before.tenantId !== tenantId) {
         return { kind: "error" as const, error: "Servicio no encontrado." };
       }
+      // CF4 (LU): la versión que vio el editor contra la fila de ahora. Comparación por milisegundos (`getTime`): la
+      // columna es TIMESTAMP(3) y el ISO del cliente también.
+      if (expectedUpdatedAt !== undefined) {
+        if (!before) {
+          if (expectedUpdatedAt !== null) throw new StalePractitionerService();
+        } else if (expectedUpdatedAt === null || before.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)) {
+          throw new StalePractitionerService();
+        }
+      }
       // CF3 ZF1 (M2, D-CF3-7): por el camino propio la capacidad del servicio (cupo propio por horario) y su ventana de
       // reserva (anticipación y horizonte) siguen siendo del consultorio: se conservan las de la fila (o los defaults
       // sin fila) aunque el pedido traiga otras. La anticipación del profesional va por «Mi agenda» (por profesional,
@@ -195,12 +227,26 @@ async function upsertPractitionerServiceImpl(
               maxLeadDays: before?.maxLeadDays ?? null,
             }
           : data;
-      const row = await tx.practitionerService.upsert({
-        where: { practitionerId_serviceId: { practitionerId: prac.id, serviceId: svc.id } },
-        create: { tenantId, practitionerId: prac.id, serviceId: svc.id, ...write },
-        update: write,
-        select: { id: true },
-      });
+      // CF4 (LU): create + updateMany en vez de `upsert` (ver la cabecera). Sin fila: un alta simultánea de la misma
+      // (profesional, servicio) choca con la clave única → P2002, que el catch traduce a stale. Con fila: CAS con la
+      // versión leída en el WHERE (entre el SELECT y el UPDATE pudo guardar otro; READ COMMITTED re-evalúa el WHERE).
+      // La versión nueva es estrictamente mayor que la vieja: dos guardados en el mismo milisegundo darían la misma
+      // `updatedAt` y el segundo editor no se enteraría.
+      let row: { id: string; updatedAt: Date };
+      if (!before) {
+        row = await tx.practitionerService.create({
+          data: { tenantId, practitionerId: prac.id, serviceId: svc.id, ...write },
+          select: { id: true, updatedAt: true },
+        });
+      } else {
+        const updatedAt = new Date(Math.max(Date.now(), before.updatedAt.getTime() + 1));
+        const u = await tx.practitionerService.updateMany({
+          where: { id: before.id, tenantId, updatedAt: before.updatedAt },
+          data: { ...write, updatedAt },
+        });
+        if (u.count === 0) throw new StalePractitionerService();
+        row = { id: before.id, updatedAt };
+      }
       const fromPrice = before?.priceCents ?? null;
       const priceChanged = data.priceCents !== undefined && data.priceCents !== fromPrice;
       if (via === "self" || priceChanged) {
@@ -223,6 +269,7 @@ async function upsertPractitionerServiceImpl(
       return {
         kind: "ok" as const,
         id: row.id,
+        updatedAt: row.updatedAt,
         before: before ? configSnapshot(before) : null,
       };
     });
@@ -230,6 +277,11 @@ async function upsertPractitionerServiceImpl(
     // EV1-E2 (readonly-residual-actions): modo lectura / soporte → su copy, no el genérico de abajo.
     const ro = readOnlyFailure(e);
     if (ro) return ro;
+    // CF4 (LU): otra pantalla guardó primero (versión distinta, o alta simultánea de la misma fila).
+    if (e instanceof StalePractitionerService) return { ok: false, error: PRACTITIONER_SERVICE_STALE };
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      return { ok: false, error: PRACTITIONER_SERVICE_STALE };
+    }
     logger.error("practitionerService.upsert.failed", {
       err: e instanceof Error ? e.message : String(e),
     });
@@ -243,7 +295,7 @@ async function upsertPractitionerServiceImpl(
   revalidatePath("/configuracion");
   // DIR-2b (C-DIR4): la visibilidad PUBLIC de un servicio decide si el profesional es reservable (directorio).
   revalidateTag(tags.directory());
-  return { ok: true, data: { id: result.id } };
+  return { ok: true, data: { id: result.id, updatedAt: result.updatedAt.toISOString() } };
 }
 
 /** Lo que se audita de una fila (y el `before` del resultado): solo config, sin ids del tenant ni timestamps. */

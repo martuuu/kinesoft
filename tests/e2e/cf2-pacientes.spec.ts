@@ -6,7 +6,7 @@ import { blockExternal, loginAs } from "./support/plans";
 /**
  * CF2-E2E (§29.3 P «Lista»; decisiones 2 y 3 de Martin, D-CF2-14, D-CF2-15) · el directorio de pacientes de la
  * Secretaria en un consultorio Kine con dos profesionales (`support/cf2.ts`):
- *  - columnas Nombre y apellido · Obra social · Próx. turno · Última visita · Kinesiólogo · Estado, sin «Plan activo»
+ *  - columnas Nombre y apellido · Obra social · Próx. turno · Última visita · Profesional · Estado, sin «Plan activo»
  *    ni las pastillas «Todos / Con plan / Sin plan»;
  *  - la Secretaria ve «Última visita» y «Estado» (salen de los turnos, no de la HC) y los profesionales del paciente: el
  *    a cargo primero, con la marca «a cargo», y el que lo atendió.
@@ -35,7 +35,7 @@ test.beforeEach(async ({ context }) => {
   await blockExternal(context);
 });
 
-test("[CF2-E2E] Pacientes (Secretaria): columnas nuevas, sin «Plan activo» ni pastillas, con última visita, estado y kinesiólogos", async ({ browser }) => {
+test("[CF2-E2E] Pacientes (Secretaria): columnas nuevas, sin «Plan activo» ni pastillas, con última visita, estado y profesionales", async ({ browser }) => {
   const f = fx!;
   const s = await loginAs(browser, f.assistant);
   try {
@@ -43,7 +43,7 @@ test("[CF2-E2E] Pacientes (Secretaria): columnas nuevas, sin «Plan activo» ni 
     const head = s.page.getByText("Nombre y apellido", { exact: true }).locator("xpath=..");
     await expect(head).toBeVisible();
     const cols = (await head.locator(":scope > span").allTextContents()).map((t) => t.trim()).filter(Boolean);
-    expect(cols).toEqual(["Nombre y apellido", "Obra social", "Próx. turno", "Última visita", "Kinesiólogo", "Estado"]);
+    expect(cols).toEqual(["Nombre y apellido", "Obra social", "Próx. turno", "Última visita", "Profesional", "Estado"]);
 
     await expect(s.page.getByText("Plan activo", { exact: true })).toHaveCount(0);
     for (const pill of ["Con plan", "Sin plan"]) {
@@ -63,7 +63,7 @@ test("[CF2-E2E] Pacientes (Secretaria): columnas nuevas, sin «Plan activo» ni 
       timeZone: "America/Argentina/Buenos_Aires",
     });
     const cells = row.locator(":scope > *");
-    // Orden de la grilla: checkbox · nombre · OS · próx. · última · kinesiólogo · estado · acciones.
+    // Orden de la grilla: checkbox · nombre · OS · próx. · última · profesional · estado · acciones.
     await expect(cells.nth(4)).toHaveText(yesterday);
     await expect(cells.nth(4)).not.toHaveText("—");
   } finally {

@@ -28,8 +28,8 @@ type InvitableRole = "PRACTITIONER" | "ADMIN" | "ASSISTANT" | "BILLING";
 /**
  * Etiqueta única de `lib/roles.ts` (IAM-0c). Acá el rol llega como `string`
  * (`OnboardingInvitation`/`PendingInvite`): uno desconocido se muestra tal
- * cual en vez de romper. Sin vertical → «Kinesiólogo/a» (el alta todavía no
- * le pasa la del consultorio: handoff de IAM-0c a `app/onboarding/page.tsx`).
+ * cual en vez de romper. Desde CF4 el profesional es «Profesional» con o sin
+ * vertical.
  */
 const ROLE_SET: ReadonlySet<string> = new Set(["OWNER", "ADMIN", "PRACTITIONER", "ASSISTANT", "BILLING"]);
 const roleLabel = (r: string, vertical?: TenantVertical | null) =>
@@ -61,7 +61,7 @@ export function StepTeam({
   vertical,
 }: {
   invitations: OnboardingInvitation[];
-  /** Vertical del consultorio en alta, para «Kinesiólogo/a» vs «Profesional». */
+  /** Vertical del consultorio en alta (la recibe `roleLabel`; desde CF4 no cambia la etiqueta). */
   vertical?: TenantVertical | null;
 }) {
   const { go, refresh, label } = useStepNav();

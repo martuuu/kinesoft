@@ -532,7 +532,7 @@ describe("[CF-L2] Seguimiento sin EVA", () => {
     expect(out).not.toMatch(/EVA/);
     expect(out).not.toContain("Dolor");
     expect(out).toContain("RPE");
-    expect(out).toContain("Anotaciones del kinesiólogo");
+    expect(out).toContain("Anotaciones del profesional"); // CF4-PRO
     expect(out).toContain("Cerrar sesión");
   });
 

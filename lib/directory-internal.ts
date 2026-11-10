@@ -21,7 +21,7 @@ import { unstable_cache } from "next/cache";
 // No-Actor surface (directorio público, anónimo) → service channel (BYPASSRLS). See lib/db.ts#prismaService.
 import { prismaService as prisma } from "@/lib/db";
 import { DIRECTORY_TAG } from "@/lib/cache-tags";
-import { getPublicClinic } from "@/lib/public-booking";
+import { getPublicClinic } from "@/lib/public-booking-read-internal";
 import {
   assembleDirectorySnapshot,
   compactDirectorySnapshot,

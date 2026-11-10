@@ -5,10 +5,9 @@ import { mpConnectMode } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { auditInTx } from "@/lib/audit";
 import { notify } from "@/lib/notifications-internal";
-import { mpCredentialAad, openSecret, sealSecret, sealedKid, SecretBoxError } from "@/lib/secret-box";
-import { refreshTokens } from "@/lib/mp-connect/oauth-client";
-import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
-import { markAccountReauthRequired, restoreActiveAfterRefresh } from "@/lib/mp-connect/accounts-internal";
+import { SecretBoxError } from "@/lib/secret-box";
+import { expirePreferencesBestEffort, refreshAccountToken, type MpAccountRef } from "@/lib/mp-connect/account-client";
+import { markAccountReauthRequired } from "@/lib/mp-connect/accounts-internal";
 import { MP_CONNECT_COPY } from "@/lib/online-payments-copy";
 import { MY_MP_TAB, ONLINE_PAYMENTS_TAB } from "@/lib/mp-connect-types";
 import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
@@ -20,11 +19,13 @@ import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
  *
  * Qué hace, en este orden:
  *   1. **Refresh** (solo con el modo ≠ off): las credenciales de cuentas ACTIVE con el access token a menos de 30 días
- *      de vencer (MP lo da por 180 días con refresh ROTATIVO: el refresh viejo deja de servir apenas se usa). CAS sobre
- *      `MpCredential.version`: si otro (el webhook por `withAccountToken`, o la rotación de claves) cambió la fila
- *      mientras tanto, no se pisa. `invalid_grant` → la cuenta pasa a REAUTH_REQUIRED + aviso «Reconectá tu Mercado
- *      Pago» + audit `mpAccount.reauth_required` (actor nulo), UNA vez: el UPDATE exige `status = ACTIVE` y la misma
- *      `version` que se leyó; si otro refrescó primero (su refresh nos dejó el nuestro inválido), no se marca.
+ *      de vencer (MP lo da por 180 días con refresh ROTATIVO: el refresh viejo deja de servir apenas se usa). CF4 MPR:
+ *      delega en `refreshAccountToken` (account-client), el MISMO camino que los requests, serializado por cuenta con el
+ *      advisory lock `kinesoft:mpref:` y doble chequeo. Antes el cron tenía su propio canje: leía `version` fuera de
+ *      todo lock, y si un request refrescaba a la vez, el cron recibía `invalid_grant` por esa rotación y podía marcar
+ *      REAUTH y mandar un «Reconectá tu Mercado Pago» FALSO. Ahora `invalid_grant` adentro del lock es una revocación
+ *      real → REAUTH_REQUIRED + audit `mpAccount.reauth_required` (actor nulo) + aviso, UNA vez: el aviso sale solo si
+ *      `marked` (ESTA corrida la marcó).
  *   2. **Vencidos**: cobros ACTIVE con `expiresAt` hace más de 5 min → EXPIRED (los 5 min cubren un pago aprobado en
  *      el último segundo cuyo webhook todavía no llegó: igual entraría, el guard deja pasar EXPIRED → PAID, pero así el
  *      staff no ve «Vencido» y enseguida «Pagado»). Y cobros ACTIVE (links y, desde TP-ZF1, también TURNERO) de turnos
@@ -69,9 +70,7 @@ type DueCredential = {
   id: string;
   tenantId: string;
   mpAccountId: string;
-  refreshTokenBox: string;
-  version: number;
-  mpAccount: { kind: "PRACTITIONER" | "CLINIC"; practitionerId: string | null; mpUserId: string };
+  mpAccount: MpAccountRef & { practitionerId: string | null };
 };
 
 /**
@@ -131,93 +130,23 @@ async function notifyReauth(c: DueCredential): Promise<void> {
   if (prac?.userId) await notify({ tenantId: c.tenantId, userId: prac.userId, ...base, link: `/configuracion?tab=${MY_MP_TAB}` });
 }
 
-type RefreshOutcome = "refreshed" | "reauth" | "lost" | "error";
+type RefreshOutcome = "refreshed" | "reauth" | "skipped" | "error";
 
+/**
+ * CF4 MPR: una cuenta = `refreshAccountToken` (lock + doble chequeo + CAS + REAUTH en account-client). Lo que antes
+ * era «perdí la carrera» (`lost`) ahora es `ok` sin refresh (otro guardó primero, o el CAS lo ganó otro escritor): no
+ * cuenta. El aviso «Reconectá» SOLO con `marked`: un `reauth` sin marca es una cuenta que ya estaba en REAUTH (otro la
+ * marcó y avisó) o un `user_mismatch` (no se escribe nada; se cuenta como error y lo ve el log).
+ */
 async function refreshOne(c: DueCredential, now: Date): Promise<RefreshOutcome> {
-  let refreshToken: string;
-  try {
-    refreshToken = openSecret(c.refreshTokenBox, mpCredentialAad(c.mpAccountId, "refreshToken"));
-  } catch (err) {
-    logger.warn("cron.mp_connect.open_failed", { accountId: c.mpAccountId, error: errCode(err) });
-    return "error";
+  const r = await refreshAccountToken(c.mpAccount, MP_REFRESH_WINDOW_MS, { source: "cron", now });
+  if ("ok" in r) return r.refreshed ? "refreshed" : "skipped";
+  if (r.error === "reauth" && r.marked) {
+    await notifyReauth(c);
+    return "reauth";
   }
-
-  const r = await refreshTokens(refreshToken);
-  if ("error" in r) {
-    if (r.error === "invalid_grant") {
-      const marked = await markMpAccountReauthRequired({
-        tenantId: c.tenantId,
-        accountId: c.mpAccountId,
-        credentialVersion: c.version,
-        now,
-        source: "cron",
-      });
-      if (!marked) return "lost";
-      await notifyReauth(c);
-      return "reauth";
-    }
-    // MP caído o respuesta rara: se reintenta mañana (quedan días de margen). Sin tocar `version`.
-    await prismaService.mpCredential.updateMany({
-      where: { id: c.id, tenantId: c.tenantId, version: c.version },
-      data: { refreshFailures: { increment: 1 } },
-    });
-    logger.warn("cron.mp_connect.refresh_failed", { accountId: c.mpAccountId, error: r.error });
-    return "error";
-  }
-  // Un refresh que devuelve OTRA cuenta de MP no se guarda: los cobros de esta fila son de `mpUserId`.
-  if (r.userId !== c.mpAccount.mpUserId) {
-    logger.error("cron.mp_connect.refresh_user_mismatch", { accountId: c.mpAccountId });
-    return "error";
-  }
-
-  const accessTokenBox = sealSecret(r.accessToken, mpCredentialAad(c.mpAccountId, "accessToken"));
-  const refreshTokenBox = sealSecret(r.refreshToken, mpCredentialAad(c.mpAccountId, "refreshToken"));
-  const keyId = sealedKid(accessTokenBox);
-  if (!keyId) return "error";
-  const data = {
-    accessTokenBox,
-    refreshTokenBox,
-    keyId,
-    accessExpiresAt: new Date(now.getTime() + r.expiresIn * 1000),
-    lastRefreshedAt: now,
-    refreshFailures: 0,
-  };
-
-  let version = c.version;
-  // Dos intentos: el segundo solo si `version` cambió pero el refresh guardado sigue siendo el mismo que usamos (algún
-  // escritor que sube `version` sin rotar el refresh). Si cambió porque otro refrescó, sus tokens son los buenos.
-  // TP-ZF1 (B5, corrige el comentario anterior): el RE-SELLADO de la rotación de claves (`resealMpCredentials`) NO sube
-  // `version` (CAS por version + cajas; ver lib/secret-box-rotate-internal.ts), así que no hace fallar este CAS: si el
-  // re-sellado entró antes, este UPDATE lo pisa con cajas selladas con la clave VIGENTE (lo mismo que buscaba el
-  // re-sellado); si entra después, su CAS por cajas da conflicto y lo reintenta la próxima corrida.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const n = await prismaService.mpCredential.updateMany({
-      where: { id: c.id, tenantId: c.tenantId, version, purgeAfter: null },
-      data: { ...data, version: version + 1 },
-    });
-    if (n.count === 1) {
-      // TP-ZF1 (B5): un REAUTH marcado por un `invalid_grant` de NUESTRA rotación (carrera) se deshace acá.
-      // Best effort: los tokens ya quedaron guardados; si esto falla, la cuenta sigue en REAUTH como antes del fix.
-      await restoreActiveAfterRefresh({ tenantId: c.tenantId, accountId: c.mpAccountId, credentialVersion: version + 1 }).catch(
-        (err) => logger.warn("cron.mp_connect.reauth_restore_failed", { accountId: c.mpAccountId, error: errCode(err) })
-      );
-      return "refreshed";
-    }
-    const cur = await prismaService.mpCredential.findFirst({
-      where: { id: c.id, tenantId: c.tenantId },
-      select: { version: true, refreshTokenBox: true, purgeAfter: true },
-    });
-    if (!cur || cur.purgeAfter) return "lost";
-    let same = false;
-    try {
-      same = openSecret(cur.refreshTokenBox, mpCredentialAad(c.mpAccountId, "refreshToken")) === refreshToken;
-    } catch {
-      same = false;
-    }
-    if (!same) return "lost";
-    version = cur.version;
-  }
-  return "lost";
+  logger.warn("cron.mp_connect.refresh_failed", { accountId: c.mpAccountId, error: r.error });
+  return "error";
 }
 
 /**
@@ -253,9 +182,7 @@ export async function runMpConnectMaintenance(
         id: true,
         tenantId: true,
         mpAccountId: true,
-        refreshTokenBox: true,
-        version: true,
-        mpAccount: { select: { kind: true, practitionerId: true, mpUserId: true } },
+        mpAccount: { select: { id: true, tenantId: true, kind: true, status: true, mpUserId: true, webhookRef: true, practitionerId: true } },
       },
     });
     if (due.length === REFRESH_TAKE) out.truncated = true;

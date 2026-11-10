@@ -407,12 +407,19 @@ describe.skipIf(!RUN)("[TP-2w] webhook de cobros online (rama ?acct=)", () => {
     });
   });
 
-  it("[TP-2w] turno CANCELLED → el pago se registra, el turno no revive y se avisa reintegrar", async () => {
+  // CF4 (D-CF4-8, C.c): el turno no revive, pero el cobro completo se refleja (PAID por Mercado Pago, sin quién cobró):
+  // el cancelado con cobro se ve en Facturación y Caja (SR-D4F), como ya hacía el legado. Antes quedaba UNPAID.
+  it("[TP-2w] turno CANCELLED → el pago se registra, el turno no revive, el copago queda PAID por MP y se avisa reintegrar", async () => {
     await setup();
     const c = await makeCharge({ bookingStatus: "CANCELLED" });
     await payFake(c.prefId, "approved");
     expect((await db.onlineCharge.findUniqueOrThrow({ where: { id: c.chargeId } })).status).toBe("PAID");
-    expect(await db.booking.findUniqueOrThrow({ where: { id: c.bookingId! } })).toMatchObject({ status: "CANCELLED", paymentStatus: "UNPAID" });
+    expect(await db.booking.findUniqueOrThrow({ where: { id: c.bookingId! } })).toMatchObject({
+      status: "CANCELLED",
+      paymentStatus: "PAID",
+      copagoPaymentMethod: "MERCADO_PAGO",
+      copagoCollectedById: null,
+    });
     const n = await notifs();
     expect(n[0].title).toBe(`Pago de un turno cancelado · ${formatARS(5000)}`);
     expect(n[0].body).toContain("si corresponde, reintegralo desde Mercado Pago.");

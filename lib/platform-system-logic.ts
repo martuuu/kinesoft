@@ -313,7 +313,7 @@ export function buildRecentEmailFailures(rows: EmailFailureRow[]): RecentEmailFa
   });
 }
 
-/** Entrada del builder: las variables tal como las tiene `lib/env.ts` (+ CRON_SECRET, que todavía no está ahí). */
+/** Entrada del builder: las variables tal como las tiene `lib/env.ts` (CRON_SECRET incluida: obligatoria en Production desde CF4 M4). */
 export type SystemConfigInput = {
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
@@ -349,6 +349,26 @@ export type SystemConfigInput = {
    * `process.env`: la presencia de arriba dice si la variable está; esto dice qué hace el deploy con ella.
    */
   appliedModes?: { whatsapp: string; saasBilling: string } | null;
+  /**
+   * CF4 OPS (plan §31.6): con qué rol entra cada conexión (`lib/db-role-probe-internal.ts`) y si `DATABASE_URL_SERVICE`
+   * está cargada (sí/no). Sin el dato (DTO armado a mano) la tarjeta «Base de datos» no aparece.
+   */
+  dbRoles?: DbRolesInfo | null;
+};
+
+/**
+ * CF4 OPS · lo que devolvió `SELECT current_user, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user` por
+ * una conexión. El nombre del rol no es un secreto (no es la URL ni la password) y es justo lo que hay que ver para
+ * saber si el cambio de roles de §31.6 quedó aplicado; igual se re-valida acá (`DB_ROLE_NAME`).
+ */
+export type DbRoleProbe = { available: true; user: string; bypassRls: boolean } | { available: false };
+export type DbRolesInfo = {
+  /** `prisma` (DATABASE_URL): la conexión de las requests con Actor. */
+  app: DbRoleProbe;
+  /** `prismaService` (DATABASE_URL_SERVICE → DIRECT_URL → DATABASE_URL, `lib/db.ts`). */
+  service: DbRoleProbe;
+  /** Presencia (sí/no) de `DATABASE_URL_SERVICE`, leída cruda en el read. Nunca el valor. */
+  serviceUrlPresent: boolean;
 };
 
 /** Lo que el read le pasa al builder del grupo «Cobros online (Mercado Pago)». Nada de esto es un secreto. */
@@ -644,6 +664,77 @@ function secretBoxCheck(box: MpConnectSystemInfo["secretBox"], real: boolean): S
   };
 }
 
+/**
+ * Un nombre de rol de Postgres «normal» (`postgres`, `kinesoft_app`, `kinesoft_service`). Supabase le saca al usuario
+ * del pooler el `.<ref>`, así que `current_user` nunca trae el ref; si algo no tiene esta forma, no sale tal cual.
+ */
+const DB_ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+
+/** Los roles de §31.6 (`prisma/roles.supabase.sql`). Otro nombre con BYPASSRLS en la app = el dueño. */
+const APP_ROLE = "kinesoft_app";
+const SERVICE_ROLE = "kinesoft_service";
+
+export const DB_APP_BYPASS_DETAIL = "La RLS no protege la app: entra como dueño.";
+export const DB_SERVICE_URL_MISSING_DETAIL = "Falta DATABASE_URL_SERVICE: el canal service usa la conexión del dueño.";
+
+function roleLabel(p: DbRoleProbe & { available: true }): string {
+  const name = DB_ROLE_NAME.test(p.user) ? p.user : "inválido";
+  return `${name} · ${p.bypassRls ? "BYPASSRLS" : "RLS aplicada"}`;
+}
+
+/**
+ * CF4 OPS (plan §31.6, hueco 1) · tarjeta «Base de datos»: la verificación del cambio de roles sin leer env. Hasta el
+ * cambio, prod entra como `postgres` (BYPASSRLS) por las dos conexiones y la RLS no protege nada; después tiene que
+ * decir «app: kinesoft_app · RLS aplicada» y «service: kinesoft_service · BYPASSRLS».
+ *
+ * Estados: en Production lo que deja la RLS sin efecto es «Falta» (rojo); fuera de Production, «Revisar» (local y CI
+ * suelen correr como dueño a propósito).
+ */
+export function buildDbRolesGroup(info: DbRolesInfo, vercelEnv: string): SystemGroup {
+  const bad: SystemCheckState = vercelEnv === "production" ? "missing" : "warn";
+  const app: SystemCheck = !info.app.available
+    ? { key: "db_role_app", label: "Rol de la app", state: "warn", value: null, detail: "No se pudo leer el rol de la conexión de la app." }
+    : info.app.bypassRls
+      ? { key: "db_role_app", label: "Rol de la app", state: bad, value: roleLabel(info.app), detail: DB_APP_BYPASS_DETAIL }
+      : {
+          key: "db_role_app",
+          label: "Rol de la app",
+          state: "ok",
+          value: roleLabel(info.app),
+          detail:
+            info.app.user === APP_ROLE
+              ? "La base filtra por consultorio además del where de cada action."
+              : "Sin BYPASSRLS: la RLS aplica (no es el rol kinesoft_app de prisma/roles.supabase.sql).",
+        };
+  let service: SystemCheck;
+  if (!info.service.available) {
+    service = { key: "db_role_service", label: "Rol del canal service", state: "warn", value: null, detail: "No se pudo leer el rol del canal service." };
+  } else if (!info.service.bypassRls) {
+    // Sin BYPASSRLS el turnero, el webhook de MP, los cron y Plataforma no ven filas de ningún consultorio.
+    service = {
+      key: "db_role_service",
+      label: "Rol del canal service",
+      state: "missing",
+      value: roleLabel(info.service),
+      detail: "Sin BYPASSRLS: el turnero, el webhook de Mercado Pago, los cron y Plataforma no ven ningún consultorio.",
+    };
+  } else if (info.service.user !== SERVICE_ROLE) {
+    service = {
+      key: "db_role_service",
+      label: "Rol del canal service",
+      state: "warn",
+      value: roleLabel(info.service),
+      detail: "Entra como dueño: funciona, pero un GRANT faltante del rol kinesoft_service no se vería hasta el cambio.",
+    };
+  } else {
+    service = { key: "db_role_service", label: "Rol del canal service", state: "ok", value: roleLabel(info.service), detail: "Rol propio con BYPASSRLS, sin ser dueño de las tablas." };
+  }
+  const url: SystemCheck = info.serviceUrlPresent
+    ? { key: "DATABASE_URL_SERVICE", label: "Conexión del canal service", state: "ok", value: null, detail: "Cargada. El valor no se muestra." }
+    : { key: "DATABASE_URL_SERVICE", label: "Conexión del canal service", state: bad, value: null, detail: DB_SERVICE_URL_MISSING_DETAIL };
+  return { id: "db-roles", title: "Base de datos", checks: [app, service, url] };
+}
+
 function enumValue(v: string | undefined, allowed: readonly string[], fallback: string): string {
   const t = (v ?? "").trim();
   if (!t) return fallback;
@@ -790,6 +881,8 @@ export function buildSystemStatus(
       checks: [presence("CRON_SECRET", "Secreto de los cron", input.CRON_SECRET, "Sin secreto, los cron no pueden autenticarse.", "Cargado.")],
     },
   ];
+  // CF4 OPS: la tarjeta va segunda (después de «Este deploy»): es lo que se mira justo después del cambio de roles.
+  if (input.dbRoles) groups.splice(1, 0, buildDbRolesGroup(input.dbRoles, vercelEnv));
   if (input.envPresence || input.appliedModes) {
     groups.push({
       id: "env-t6t7",
