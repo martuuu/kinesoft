@@ -367,7 +367,8 @@ describe.skipIf(!RUN)("[CF4-TPX] pasarela de 15 min del turnero", () => {
     const pid = await payQuietly(h.charge.preferenceId!, new Date(createdAt.getTime() + PENDING_PUBLIC_HOLD_MS + 5 * MIN));
     expect(await confirmReturnedPayment(h.bookingId, pid)).toBe("applied");
     const b = await db.booking.findUniqueOrThrow({ where: { id: h.bookingId } });
-    expect(b).toMatchObject({ status: "CANCELLED", paymentStatus: "UNPAID", isOverbooked: false });
+    // CF5 (D-CF5-1, [CF5-K1]): CANCELLED con el copago PAID por Mercado Pago (como «turno muerto + FULL», D-CF4-8).
+    expect(b).toMatchObject({ status: "CANCELLED", paymentStatus: "PAID", copagoPaymentMethod: "MERCADO_PAGO", isOverbooked: false });
     expect((await db.onlineCharge.findUniqueOrThrow({ where: { id: h.charge.id } })).status).toBe("PAID");
     const titles = (await db.notification.findMany({ where: { tenantId: T.tenantId, kind: "PAYMENT_RECEIVED" }, select: { title: true } })).map(
       (x) => x.title

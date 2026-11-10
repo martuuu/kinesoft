@@ -360,9 +360,12 @@ export type PlanBalance = {
   agreedCents: number | null;
   /** Σ cuotas de las sesiones realizadas. */
   accruedCents: number;
-  /** Σ copagos PAID del plan, incluidos cancelados y ausentes. */
+  /**
+   * Σ copagos PAID del plan, incluidos cancelados y ausentes, + las señas online de los turnos que todavía no están
+   * PAID (D-CF5-14).
+   */
   collectedCents: number;
-  /** Σ copagos AUTHORIZED: "en proceso", no cuenta como cobrado. */
+  /** Σ copagos AUTHORIZED menos su seña: "en proceso", no cuenta como cobrado. */
   inProcessCents: number;
   /** devengado − cobrado, si es positivo. */
   pendingCents: number;
@@ -374,7 +377,8 @@ export type PlanBalance = {
  * Saldo de un plan (P7). Se calcula en el server (S14 agrega las filas) y se
  * muestra tal cual. `sessions` = las vivas; `bookings` = TODOS los turnos del
  * plan, en cualquier estado: un cancelado o ausente cobrado sigue siendo plata
- * cobrada. REFUNDED no cuenta.
+ * cobrada. REFUNDED no cuenta. D-CF5-14: la seña online de un turno no PAID
+ * (`onlineDepositCents`) también es cobrado.
  *
  * pendiente y a favor se devuelven recortados en 0: son las dos caras de la
  * misma resta y la UI muestra la que no es cero.
@@ -391,7 +395,16 @@ export type PlanBalance = {
 export function planBalance(input: {
   pricing: PlanPricing;
   sessions: readonly { priceCents: number | null; completed: boolean }[];
-  bookings: readonly { status: PricingBookingStatus; paymentStatus: PricingPaymentStatus; copagoCents: number | null }[];
+  bookings: readonly {
+    status: PricingBookingStatus;
+    paymentStatus: PricingPaymentStatus;
+    copagoCents: number | null;
+    /**
+     * `Booking.onlineDepositCents` (D-CF5-14): señas online PAID del turno EFECTIVO, también las imputadas (lo mantiene
+     * el trigger de M18/M26). Opcional para no romper callers: sin el dato, el saldo es el de antes.
+     */
+    onlineDepositCents?: number | null;
+  }[];
   /** `TreatmentProgram.status`. Solo CANCELLED cambia algo (pactado = devengado). */
   programStatus?: "ACTIVE" | "COMPLETED" | "PAUSED" | "CANCELLED";
 }): PlanBalance {
@@ -408,8 +421,17 @@ export function planBalance(input: {
   let collectedCents = 0;
   let inProcessCents = 0;
   for (const b of bookings) {
+    // D-CF5-14 (CF5, aprobada el 10-nov; enmienda P7): la seña online de un turno que todavía no está PAID es plata
+    // cobrada del plan. Antes P7 la ignoraba: un turno realizado con seña de $3.000 daba «pendiente» el copago entero
+    // aunque el paciente ya hubiera pagado parte (y una seña imputada desde otro turno, CF5 M26, tampoco se veía). En
+    // un PAID ya está adentro de `copagoCents` (el cobro a mano congela el copago entero y «Pagado» cubre el resto), así
+    // que no se suma de nuevo. Cancelado o ausente con seña: la plata está en Mercado Pago hasta que se reintegre o se
+    // impute, y entonces el trigger la saca de ESTE turno (`onlineDepositCents` solo suma las PAID efectivas).
+    const deposit = b.paymentStatus === "PAID" ? 0 : Math.max(0, b.onlineDepositCents ?? 0);
+    collectedCents += deposit;
     if (b.paymentStatus === "PAID") collectedCents += b.copagoCents ?? 0;
-    else if (b.paymentStatus === "AUTHORIZED") inProcessCents += b.copagoCents ?? 0;
+    // AUTHORIZED con seña: lo que Mercado Pago retiene es el resto (el link o el turnero cobran copago − seña).
+    else if (b.paymentStatus === "AUTHORIZED") inProcessCents += Math.max(0, (b.copagoCents ?? 0) - deposit);
   }
   const diff = accruedCents - collectedCents;
   return {

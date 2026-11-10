@@ -17,6 +17,7 @@ import {
 } from "@/lib/online-charges-view";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUv"; // 22
+const F0 = { duplicate: false, amountMismatch: false, lapsed: null, duplicateRefund: null, refundState: null, refundedCents: 0 } as const;
 
 function row(over: Partial<OnlineChargeRow> = {}): OnlineChargeRow {
   return {
@@ -43,7 +44,7 @@ function row(over: Partial<OnlineChargeRow> = {}): OnlineChargeRow {
     cancelledAt: null,
     accountKind: "PRACTITIONER",
     practitionerName: "Ana Kine",
-    flags: { duplicate: false, amountMismatch: false },
+    flags: { ...F0 },
     ...over,
   };
 }
@@ -116,15 +117,17 @@ describe("[TP-2h] avisos", () => {
     expect(chargeNoticesOf(paid({ mpStatusDetail: "partially_refunded" }))).toEqual(["partial-refund"]);
     expect(chargeNoticesOf(paid({ mpStatus: "charged_back", status: "REFUNDED", refundedAt: new Date() }))).toEqual(["disputed"]);
     expect(chargeNoticesOf(paid(), { siblingPaid: true })).toEqual(["duplicate"]);
-    expect(chargeNoticesOf(row({ flags: { duplicate: true, amountMismatch: true } }))).toEqual(["duplicate", "amount-mismatch"]);
+    expect(chargeNoticesOf(row({ flags: { ...F0, duplicate: true, amountMismatch: true } }))).toEqual(["duplicate", "amount-mismatch"]);
     expect(chargeNoticesOf(row())).toEqual([]);
   });
 
-  it("chargeFlagsOf solo reconoce dos banderas booleanas del rawPayload", () => {
-    expect(chargeFlagsOf({ flags: { duplicate: true, amountMismatch: true, payer: "x" } })).toEqual({ duplicate: true, amountMismatch: true });
-    expect(chargeFlagsOf({ flags: { duplicate: "true" } })).toEqual({ duplicate: false, amountMismatch: false });
-    expect(chargeFlagsOf(null)).toEqual({ duplicate: false, amountMismatch: false });
-    expect(chargeFlagsOf([1, 2])).toEqual({ duplicate: false, amountMismatch: false });
+  // CF5 (K5): ahora son seis campos reducidos (el detalle, en tests/unit/cf5-k-view.test.ts); los dos booleanos de T5
+  // siguen igual.
+  it("chargeFlagsOf solo reconoce las banderas exactas del rawPayload", () => {
+    expect(chargeFlagsOf({ flags: { duplicate: true, amountMismatch: true, payer: "x" } })).toEqual({ ...F0, duplicate: true, amountMismatch: true });
+    expect(chargeFlagsOf({ flags: { duplicate: "true" } })).toEqual(F0);
+    expect(chargeFlagsOf(null)).toEqual(F0);
+    expect(chargeFlagsOf([1, 2])).toEqual(F0);
   });
 
   it("duplicatePaidIds: el segundo FULL pagado del mismo turno (por aprobación) es el duplicado", () => {

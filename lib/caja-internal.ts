@@ -11,7 +11,10 @@ import "server-only";
  * PARIDAD con Ingresos: los predicados de cada fuente son LITERALMENTE los de `revenueAmountsInTx` (`lib/dashboard.ts`,
  * que no se toca): MP legado por `Payment.createdAt`; `OnlineCharge` PAID por `approvedAt` al profesional de la CARGA
  * (inmutable); copago manual PAID por `copagoPaidAt` NETO de las señas vistas al cobrar (el LATERAL `d`, C-TP10 +
- * enmienda TP-ZF1 M1), sin el turno con `Payment` legado ni el pagado total online por el webhook; OS por
+ * enmienda TP-ZF1 M1; CF5 M26: por el turno y el efecto EFECTIVOS del cobro, `lib/online-charge-effective-sql.ts`, y
+ * «visto al cobrar» = `COALESCE(imputedAt, settledAt) <= copagoPaidAt`: un cobro imputado a este turno antes del cobro
+ * a mano se resta como una seña; antes contaba en el turno de origen y el manual sumaba el copago entero → la plata dos
+ * veces), sin el turno con `Payment` legado ni el pagado total online por el webhook; OS por
  * `insurerPaidAt` × el arancel de la cobertura vigente del paciente (la de id mayor) resuelto AL LEER (D-CF2-19).
  * Σ grupos = lo que muestra el widget de Ingresos, tenant y por profesional (`tests/integration/cf2-caja.test.ts`
  * `[CF2-PS2-2]`). Si se cambia un predicado acá, se cambia allá (y al revés).
@@ -40,6 +43,7 @@ import { toARDateKey } from "@/lib/datetime-ar";
 import { buildCajaPageData, cajaPeriodFor, cajaScopeFor, cajaSourcesFor, parseCajaSearchParams } from "@/lib/caja-logic";
 import type { CajaPageData, CajaRosterEntry, CollectedGroup, CollectedMethod } from "@/lib/caja-types";
 import type { RevenueShareRuleView, RevenueSource } from "@/lib/revenue-share-types";
+import { chargeSeenAtCollectSql, effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
 
 /** `[start, end)` en instantes reales (de `cajaPeriodFor` o `dayWindow`). */
 export type CajaRange = { start: Date; end: Date };
@@ -100,9 +104,9 @@ export async function collectedGroupsInTx(
              GREATEST(0, COALESCE(b."copagoCents", 0) - COALESCE(d."cents", 0))::bigint
         FROM "Booking" b
         LEFT JOIN LATERAL (SELECT sum(c."amountCents") AS "cents" FROM "OnlineCharge" c
-           WHERE c."tenantId" = b."tenantId" AND c."bookingId" = b."id" AND c."kind" = 'DEPOSIT'
+           WHERE c."tenantId" = b."tenantId" AND ${effectiveBookingSql("c", Prisma.sql`b."id"`)} AND ${effectiveKindSql("c", "DEPOSIT")}
              AND (c."status" = 'PAID' OR (c."status" = 'REFUNDED' AND c."refundedAt" > b."copagoPaidAt"))
-             AND c."settledAt" <= b."copagoPaidAt") d ON true
+             AND ${chargeSeenAtCollectSql("c", Prisma.sql`b."copagoPaidAt"`)}) d ON true
        WHERE b."tenantId" = ${$t} AND b."paymentStatus" = 'PAID'
          AND b."copagoPaidAt" >= ${S} AND b."copagoPaidAt" < ${E}
          AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."bookingId" = b."id" AND p."status" = 'PAID')

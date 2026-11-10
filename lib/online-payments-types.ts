@@ -9,6 +9,7 @@
  * `tests/unit/tp-k1-types.test.ts` en tipo y en runtime: un valor nuevo en el enum sin tocar acá rompe ese test.
  */
 import type { ChargeKind, ChargeOrigin, ChargeStatus } from "@/lib/online-charge-logic";
+import type { ChargeActionsView, ChargeImputationView } from "@/lib/online-charge-actions-types";
 
 export type { BookingEffect, ChargeKind, ChargeOrigin, ChargeStatus, MpPaymentStatus } from "@/lib/online-charge-logic";
 
@@ -50,8 +51,22 @@ export const CHARGE_CANCEL_REASONS = [
   "slot_blocked",
 ] as const satisfies readonly ChargeCancelReason[];
 
-/** Avisos de un cobro que la UI muestra como chip/nota (C-TP9, `OnlineChargeView.notices`). */
-export type OnlineChargeNotice = "duplicate" | "late-after-cancel" | "partial-refund" | "disputed" | "amount-mismatch";
+/**
+ * Avisos de un cobro que la UI muestra como chip/nota (C-TP9, `OnlineChargeView.notices`). CF5 suma: el duplicado de
+ * MP ya reintegrado solo (D-CF5-8), un reintegro pedido o fallido, la reserva anulada porque el profesional bloqueó el
+ * horario (D-CF5-9) y el pago de una reserva que llegó fuera de término u ocupada (sin turno).
+ */
+export type OnlineChargeNotice =
+  | "duplicate"
+  | "late-after-cancel"
+  | "partial-refund"
+  | "disputed"
+  | "amount-mismatch"
+  | "duplicate-refunded"
+  | "refund-pending"
+  | "refund-failed"
+  | "slot-blocked"
+  | "late-hold";
 
 /**
  * Un cobro online como lo ven el drawer del turno, Facturación del paciente y `/cobros` (C-TP9, literal; los campos
@@ -74,6 +89,13 @@ export type OnlineChargeView = {
   receipt: null | OnlineChargeReceiptView;
   link: null | { url: string; canCancel: boolean; canResend: boolean };
   notices: OnlineChargeNotice[];
+  /**
+   * CF5: a qué turno se imputó (o de dónde vino, visto desde el destino). OPCIONAL a propósito: los fixtures y las
+   * superficies previas a CF5 no lo traen; `chargeViewOf` lo manda siempre (`null` = sin imputar).
+   */
+  imputation?: ChargeImputationView;
+  /** CF5: qué puede hacer el viewer (imputar, reintegrar). OPCIONAL por lo mismo; ausente = ninguna acción. */
+  actions?: ChargeActionsView;
 };
 
 /** Comprobante de un cobro PAID/REFUNDED (TP-D20). `approvedAt` en ISO; `approvedAtLabel` ya formateado en hora AR. */

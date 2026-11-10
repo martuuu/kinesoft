@@ -4,12 +4,10 @@ import { prismaService } from "@/lib/db";
 import { mpConnectMode } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { auditInTx } from "@/lib/audit";
-import { notify } from "@/lib/notifications-internal";
 import { SecretBoxError } from "@/lib/secret-box";
 import { expirePreferencesBestEffort, refreshAccountToken, type MpAccountRef } from "@/lib/mp-connect/account-client";
 import { markAccountReauthRequired } from "@/lib/mp-connect/accounts-internal";
-import { MP_CONNECT_COPY } from "@/lib/online-payments-copy";
-import { MY_MP_TAB, ONLINE_PAYMENTS_TAB } from "@/lib/mp-connect-types";
+import { notifyMpReauth } from "@/lib/mp-connect/reauth-notify-internal";
 import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
 
 /**
@@ -89,47 +87,6 @@ export async function markMpAccountReauthRequired(o: {
   return (await markAccountReauthRequired(o)).marked;
 }
 
-/**
- * Membresía usable en el consultorio: no suspendida, invitación aceptada y usuario no deshabilitado en Plataforma. El
- * mismo criterio que `ACTIVE_MEMBER` de `notifyTenantOwners` (HD-12): a quien ya no entra no le llegan avisos.
- */
-const ACTIVE_MEMBER = { disabledAt: null, acceptedAt: { not: null }, user: { disabledAt: null } } as const;
-
-/**
- * «Reconectá tu Mercado Pago»: al profesional dueño de la cuenta, o al Titular PRINCIPAL si es la del consultorio.
- *
- * CF3 ZF4a (B, auditoría de CT-I): reconectar la cuenta del consultorio es `account.owner` (solo el principal: lib/
- * capabilities.ts, `canManageClinicAccount` del loader de Configuración). Hasta ZF4a iba por `notifyTenantOwners`, que
- * avisa también al Administrador/a y al co-titular: abrían el link y no tenían el botón. Ahora 1 lectura de la membresía
- * OWNER (la de `notifyTenantOwners` era 1 también) y el aviso; si el principal está suspendido o deshabilitado no cae a
- * nadie más (nadie más puede reconectarla; el estado REAUTH se ve igual en «Cobros online»).
- *
- * El profesional: el dueño de la cuenta, solo con membresía usable en ESTE consultorio (antes bastaba el `Practitioner`:
- * un profesional suspendido seguía recibiendo el aviso de un consultorio al que no entra). Misma sentencia.
- */
-async function notifyReauth(c: DueCredential): Promise<void> {
-  const base = { kind: "SYSTEM" as const, title: MP_CONNECT_COPY.reauthTitle, body: MP_CONNECT_COPY.reauthBody };
-  if (c.mpAccount.kind === "CLINIC" || !c.mpAccount.practitionerId) {
-    const owners = await prismaService.membership.findMany({
-      where: { tenantId: c.tenantId, role: "OWNER", ...ACTIVE_MEMBER },
-      select: { userId: true },
-    });
-    for (const o of owners) {
-      await notify({ tenantId: c.tenantId, userId: o.userId, ...base, link: `/configuracion?tab=${ONLINE_PAYMENTS_TAB}` });
-    }
-    return;
-  }
-  const prac = await prismaService.practitioner.findFirst({
-    where: {
-      id: c.mpAccount.practitionerId,
-      tenantId: c.tenantId,
-      user: { disabledAt: null, memberships: { some: { tenantId: c.tenantId, disabledAt: null, acceptedAt: { not: null } } } },
-    },
-    select: { userId: true },
-  });
-  if (prac?.userId) await notify({ tenantId: c.tenantId, userId: prac.userId, ...base, link: `/configuracion?tab=${MY_MP_TAB}` });
-}
-
 type RefreshOutcome = "refreshed" | "reauth" | "skipped" | "error";
 
 /**
@@ -142,7 +99,9 @@ async function refreshOne(c: DueCredential, now: Date): Promise<RefreshOutcome> 
   const r = await refreshAccountToken(c.mpAccount, MP_REFRESH_WINDOW_MS, { source: "cron", now });
   if ("ok" in r) return r.refreshed ? "refreshed" : "skipped";
   if (r.error === "reauth" && r.marked) {
-    await notifyReauth(c);
+    // CF5 MPX: el aviso vive en la hoja `reauth-notify-internal` (la misma que usa `account-client` cuando un pedido o
+    // un webhook marcan la cuenta). Con source "cron" el cliente NO avisa: lo hace el cron acá, una vez, con `marked`.
+    await notifyMpReauth({ tenantId: c.tenantId, accountId: c.mpAccountId });
     return "reauth";
   }
   logger.warn("cron.mp_connect.refresh_failed", { accountId: c.mpAccountId, error: r.error });

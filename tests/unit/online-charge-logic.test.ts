@@ -259,14 +259,21 @@ describe("[TP-P3] bookingEffectFor (matriz)", () => {
   // tampoco se marca cobrado (un PENDING + PAID retendría el cupo para siempre: `isHoldingCapacity` solo libera
   // UNPAID/FAILED). [CF4-TPX5] (H-MPW-1): la reserva se CANCELA en la misma tx (si quedaba PENDING, el índice único
   // parcial del paciente bloqueaba volver a reservar ese horario); antes, la vuelta de AUTHORIZED a «Por cobrar».
-  it("[CF4-MPW][CF4-TPX5] holdLapsed: sin confirm ni mark-paid; cancel-lapsed (AUTHORIZED → revert-authorized primero)", () => {
+  // CF5 (D-CF5-1): el FULL ahora también deja el copago PAID por Mercado Pago DESPUÉS de cancelar ([CF5-K1], arriba);
+  // nunca `confirm` y nunca PENDING + PAID.
+  it("[CF4-MPW][CF4-TPX5] holdLapsed: sin confirm; cancel-lapsed (FULL + mark-paid, CF5; seña AUTHORIZED → revert primero)", () => {
     const lapsed = { holdLapsed: true } as const;
-    expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "ACTIVE", "PAID", lapsed)).toEqual(["cancel-lapsed"]);
-    expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "EXPIRED", "PAID", lapsed)).toEqual(["cancel-lapsed"]);
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "ACTIVE", "PAID", lapsed)).toEqual(["cancel-lapsed", "mark-paid"]);
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "EXPIRED", "PAID", lapsed)).toEqual(["cancel-lapsed", "mark-paid"]);
     expect(bookingEffectFor(c({ bookingStatus: "PENDING", bookingPaymentStatus: "AUTHORIZED" }), "AUTHORIZED", "PAID", lapsed)).toEqual([
-      "revert-authorized",
       "cancel-lapsed",
+      "mark-paid",
     ]);
+    for (const from of ["ACTIVE", "EXPIRED", "AUTHORIZED"] as const) {
+      const eff = bookingEffectFor(c({ bookingStatus: "PENDING", bookingPaymentStatus: from === "AUTHORIZED" ? "AUTHORIZED" : "UNPAID" }), from, "PAID", lapsed);
+      expect(eff).not.toContain("confirm");
+      expect(eff[0]).toBe("cancel-lapsed");
+    }
     expect(
       bookingEffectFor(c({ bookingStatus: "PENDING", kind: "DEPOSIT", bookingPaymentStatus: "AUTHORIZED" }), "AUTHORIZED", "PAID", lapsed)
     ).toEqual(["revert-authorized", "cancel-lapsed"]);
@@ -274,6 +281,28 @@ describe("[TP-P3] bookingEffectFor (matriz)", () => {
     // Sin el turno PENDING del turnero, `holdLapsed` no cambia nada (un link, un turno ya confirmado).
     expect(bookingEffectFor(c(), "ACTIVE", "PAID", lapsed)).toEqual(["mark-paid"]);
     expect(bookingEffectFor(c({ origin: "LINK", bookingStatus: "PENDING" }), "ACTIVE", "PAID", lapsed)).toEqual(["mark-paid"]);
+  });
+
+  // [CF5-K1] D-CF5-1 (unificar): el pago FULL tardío (u ocupado / bloqueado) deja la reserva CANCELLED y el copago PAID
+  // por Mercado Pago, igual que «turno muerto + FULL» (D-CF4-8). Antes quedaba CANCELLED + UNPAID y Facturación lo
+  // escondía. La seña sigue igual (el trigger la suma a `onlineDepositCents` del cancelado).
+  it("[CF5-K1] holdLapsed FULL → [cancel-lapsed, mark-paid] desde ACTIVE, EXPIRED y AUTHORIZED; seña igual que hoy", () => {
+    const lapsed = { holdLapsed: true } as const;
+    for (const from of ["ACTIVE", "EXPIRED", "CANCELLED"] as const) {
+      expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), from, "PAID", lapsed)).toEqual(["cancel-lapsed", "mark-paid"]);
+    }
+    // FULL AUTHORIZED: `mark-paid` pasa AUTHORIZED → PAID directo (su WHERE es «no PAID»), sin el revert intermedio.
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING", bookingPaymentStatus: "AUTHORIZED" }), "AUTHORIZED", "PAID", lapsed)).toEqual([
+      "cancel-lapsed",
+      "mark-paid",
+    ]);
+    // Copago ya PAID (a mano): no se pisa, solo se cancela la reserva.
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING", bookingPaymentStatus: "PAID" }), "ACTIVE", "PAID", lapsed)).toEqual(["cancel-lapsed"]);
+    // Seña del turnero: igual que hoy.
+    expect(
+      bookingEffectFor(c({ bookingStatus: "PENDING", kind: "DEPOSIT", bookingPaymentStatus: "AUTHORIZED" }), "AUTHORIZED", "PAID", lapsed)
+    ).toEqual(["revert-authorized", "cancel-lapsed"]);
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING", kind: "DEPOSIT" }), "ACTIVE", "PAID", lapsed)).toEqual(["cancel-lapsed"]);
   });
 
   it("[TP-P3] FULL confirmado o atendido → mark-paid; DEPOSIT → nada (TP-D7)", () => {

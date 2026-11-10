@@ -284,13 +284,16 @@ export type PublicBookingStatus = {
 
 /**
  * CF4 (E2, TPX): qué ofrece la página de regreso de Mercado Pago en una reserva de cobro obligatorio
- * (`loadPublicPayRetry`, `lib/public-booking-return-internal.ts`). `retry.url` = el checkout del MISMO cobro;
- * `remainingMs` = lo que le queda a la pasarela de 15 min al renderizar. null = nada que ofrecer (confirmado, pagado,
- * pago en proceso, sin cobro).
+ * (`loadPublicPayRetry`, `lib/public-booking-return-internal.ts`). `remainingMs` = lo que le queda a la pasarela de
+ * 15 min al renderizar. null = nada que ofrecer (confirmado, pagado, pago en proceso, sin cobro).
+ * `retry.url`: CF5 (F6, D-CF5-12) pasa a ser `/booking/<id>/pagar` (`publicPayRetryUrl`), un POST que verifica con
+ * Mercado Pago antes de reabrir; en CF4 era el `checkoutUrl` del cobro, que el prefetch de `next/link` pedía solo.
+ * `blocked` (CF5, D-CF5-9): el profesional bloqueó el horario mientras el paciente pagaba → «Elegí otro».
  */
 export type PublicPayRetryView =
   | { kind: "retry"; remainingMs: number; url: string }
   | { kind: "expired"; bookAgainUrl: string }
+  | { kind: "blocked"; bookAgainUrl: string }
   | null;
 
 /** C-TP8: `PublicBookingStatus.onlineCharge`. Endpoint sin auth: sin token, sin cuenta, sin datos del paciente. */
@@ -300,6 +303,12 @@ export type PublicBookingOnlineCharge = {
   amountCents: number;
   remainingCents: number;
   receipt: { operationId: string; approvedAtLabel: string; methodLabel: string } | null;
+  /**
+   * CF5 (D-CF5-9): la reserva se cayó porque el profesional bloqueó el horario (cobro `slot_blocked`, o pago aprobado
+   * después del bloqueo: `flags.lapsed = "blocked"`). Ausente = no. Se calcula en el server: el `rawPayload` del cobro
+   * nunca viaja al cliente ([CF5-PUBK4]).
+   */
+  blockedByPractitioner?: boolean;
 };
 
 /**

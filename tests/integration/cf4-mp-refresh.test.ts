@@ -173,7 +173,11 @@ describe.skipIf(!RUN)("[CF4-MPR] refresh del token de Mercado Pago serializado p
     expect(r2).toMatchObject({ refreshed: 0, reauth: 0 });
     expect(await reauthAudits(clinic.accountId)).toBe(1);
     const notes = await db.notification.findMany({ where: { tenantId: T.tenantId, kind: "SYSTEM" } });
-    expect(notes.map((n) => [n.userId, n.title])).toEqual([[T.userId, "Reconectá tu Mercado Pago"]]);
+    // CF5 MPX (F5): el pedido que marca REAUTH también avisa (al profesional dueño); el cron avisa la del consultorio.
+    expect(notes.map((n) => [n.userId, n.title, n.link]).sort()).toEqual([
+      [T.userId, "Reconectá tu Mercado Pago", "/configuracion?tab=cobros-online"],
+      [T.userId, "Reconectá tu Mercado Pago", "/configuracion?tab=mercado-pago"],
+    ]);
   });
 
   it("[CF4-MPR3] revocación con cron y pedido a la vez → una sola marca y un solo audit", async () => {
@@ -192,7 +196,8 @@ describe.skipIf(!RUN)("[CF4-MPR] refresh del token de Mercado Pago serializado p
     expect(await reauthAudits(acc.accountId)).toBe(1);
     const markedByRequest = "error" in req && req.marked === true;
     expect(cron.reauth).toBe(markedByRequest ? 0 : 1);
-    expect(await db.notification.count({ where: { tenantId: T.tenantId, kind: "SYSTEM" } })).toBe(markedByRequest ? 0 : 1);
+    // CF5 MPX (F5): avisa quien marcó (el pedido desde CF5, o el cron): siempre uno.
+    expect(await db.notification.count({ where: { tenantId: T.tenantId, kind: "SYSTEM" } })).toBe(1);
   });
 
   it("[CF4-MPR4] camino rápido (token vigente): sin tx, sin SQL crudo, sin advisory lock y sin MP", async () => {

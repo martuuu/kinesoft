@@ -53,7 +53,8 @@ import {
   type RevenueSummary,
 } from "@/lib/dashboard-revenue";
 import type { ActionResult } from "@/lib/validation";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { chargeSeenAtCollectSql, effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
 import { dayWindow } from "@/lib/availability/day";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 import { cajaScopeFor, cashTodayFrom } from "@/lib/caja-logic";
@@ -868,7 +869,11 @@ async function revenueAmountsInTx(
   const own = practitionerId ? { practitionerId } : {};
   // C-TP11 literal (enmienda TP-ZF1 M1: una seña reintegrada DESPUÉS del cobro a mano se sigue restando del manual —
   // la recepción cobró solo el resto y la seña ya salió de MP al reintegrarse; antes el manual volvía al copago entero y
-  // Ingresos contaba de más). Los bordes viajan como ISO y se convierten a la hora de pared UTC de las columnas `timestamp(3)`
+  // Ingresos contaba de más). CF5 (M26, sesión EFF): el LATERAL va por el turno y el efecto EFECTIVOS del cobro
+  // (`lib/online-charge-effective-sql.ts`) y «visto al cobrar» = `COALESCE(imputedAt, settledAt) <= copagoPaidAt`: un
+  // cobro imputado a este turno antes del cobro a mano se resta como una seña; con `c."bookingId"` seguía en el turno de
+  // origen y el manual del destino sumaba el copago entero (la plata dos veces). Mismo cambio en `collectedGroupsInTx`
+  // (lib/caja-internal.ts): Caja total = Ingresos (`[CF2-PS2-2]`, `[CF5-EFF1]`). Los bordes viajan como ISO y se convierten a la hora de pared UTC de las columnas `timestamp(3)`
   // (mismo molde que `lib/booking-rooms-internal.ts`): un `Date` crudo dependería del TimeZone de la sesión.
   const $t = tenantId;
   const $prof = practitionerId;
@@ -884,9 +889,9 @@ async function revenueAmountsInTx(
            AND c."approvedAt" >= (${$start}::timestamptz AT TIME ZONE 'UTC') AND c."approvedAt" < (${$end}::timestamptz AT TIME ZONE 'UTC')), 0)::int AS "onlineMp",
       COALESCE((SELECT sum(GREATEST(0, COALESCE(b."copagoCents", 0) - COALESCE(d."cents", 0))) FROM "Booking" b
          LEFT JOIN LATERAL (SELECT sum(c."amountCents") AS "cents" FROM "OnlineCharge" c
-            WHERE c."tenantId" = b."tenantId" AND c."bookingId" = b."id" AND c."kind" = 'DEPOSIT'
+            WHERE c."tenantId" = b."tenantId" AND ${effectiveBookingSql("c", Prisma.sql`b."id"`)} AND ${effectiveKindSql("c", "DEPOSIT")}
               AND (c."status" = 'PAID' OR (c."status" = 'REFUNDED' AND c."refundedAt" > b."copagoPaidAt"))
-              AND c."settledAt" <= b."copagoPaidAt") d ON true
+              AND ${chargeSeenAtCollectSql("c", Prisma.sql`b."copagoPaidAt"`)}) d ON true
          WHERE b."tenantId" = ${$t} AND (${$prof}::text IS NULL OR b."practitionerId" = ${$prof}) AND b."paymentStatus" = 'PAID'
            AND b."copagoPaidAt" >= (${$start}::timestamptz AT TIME ZONE 'UTC') AND b."copagoPaidAt" < (${$end}::timestamptz AT TIME ZONE 'UTC')
            AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."bookingId" = b."id" AND p."status" = 'PAID')

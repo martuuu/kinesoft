@@ -18,14 +18,19 @@
 import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import {
+  fakeMpFailNext,
   fakeMpForceReauth,
   fakeMpGetPayment,
+  fakeMpRefunds,
+  fakeMpRevokeApp,
   fakeMpGetPreference,
   fakeMpIssueTokens,
   resetFakeMp,
   simulateFakePayment,
   type FakeMpMethod,
   type FakeMpOutcome,
+  type FakeMpRefundRec,
+  type FakeMpRoute,
   fakeMpHandle,
 } from "@/lib/mp-connect/fake-mp";
 import { MP_FAKE_PATH } from "@/lib/mp-connect/constants";
@@ -34,6 +39,12 @@ import { DEFAULT_PAYMENT_POLICY, type PaymentPolicyInput } from "@/lib/booking-p
 import type { MpAccountKind, MpAccountStatus } from "@/lib/online-payments-types";
 
 export { fakeMpForceReauth, fakeMpGetPayment, fakeMpGetPreference, fakeMpIssueTokens, resetFakeMp };
+/**
+ * CF5 MPX: `fakeMpRefunds()` = los reintegros que hizo el fake (para afirmar «un solo POST efectivo» con la misma clave);
+ * `fakeMpFailNext(route, status, body?)` = la próxima llamada a esa ruta responde eso (5xx, 429, 401 con token vigente,
+ * «sin saldo»); `fakeMpRevokeApp(seller)` = la app revocada desde Mercado Pago (401 en todo + `invalid_grant`).
+ */
+export { fakeMpFailNext, fakeMpRefunds, fakeMpRevokeApp, type FakeMpRefundRec, type FakeMpRoute };
 
 /** Literales de prueba (los mismos que `scripts/dev-mp-fake.mjs` y el E2E): nunca valores de `.env*`. */
 export const FAKE_APP_URL = "http://localhost:3000";

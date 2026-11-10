@@ -98,7 +98,9 @@ export const PLAN_READ_SELECT = {
   service: { select: { name: true } },
   // Todos los turnos del plan, en cualquier estado: el saldo (P7) cuenta los
   // cancelados y ausentes cobrados, y R-LEGACY mira si hay alguno.
-  bookings: { select: { status: true, paymentStatus: true, copagoCents: true, insurerPaidAt: true } },
+  // D-CF5-14: `onlineDepositCents` (seña online efectiva, también la imputada) = cobrado de un turno no PAID. Columna
+  // del mismo SELECT de la relación: +0 sentencias.
+  bookings: { select: { status: true, paymentStatus: true, copagoCents: true, onlineDepositCents: true, insurerPaidAt: true } },
   sessions: {
     orderBy: { index: "asc" },
     select: {

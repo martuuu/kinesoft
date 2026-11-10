@@ -44,6 +44,7 @@ import { maskEmail } from "@/lib/email/transport";
 import { paymentLinkEmail } from "@/lib/email/templates-payments";
 import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
 import { resolveChargeAccount } from "@/lib/mp-connect/accounts-internal";
+import { effectiveBookingWhere } from "@/lib/online-charge-effective-sql";
 import { PAYMENT_LINK_COPY } from "@/lib/online-payments-copy";
 import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
 import { CreatePaymentLinkSchema, type CreatePaymentLinkInput, type CreatePaymentLinkResult } from "@/lib/payment-links-types";
@@ -106,13 +107,22 @@ const BOOKING_FOR_LINK_SELECT = {
 
 type BookingForLink = Prisma.BookingGetPayload<{ select: typeof BOOKING_FOR_LINK_SELECT }>;
 
+/**
+ * El turno y sus cobros. CF5 (M26, sesión EFF): los cobros por el turno EFECTIVO (`effectiveBookingWhere`) y con el
+ * efecto EFECTIVO (`imputedKind ?? kind`). Un pago total imputado a este turno lo deja «ya cobrado» aunque su
+ * `paymentStatus` lo marque recién IMP; antes, con `bookingId`, se veía sin cobros y se podía generar un link encima
+ * (cobrar dos veces). Uno imputado como parcial cuenta como seña (el trigger de M26 ya lo suma a `onlineDepositCents`).
+ * El cobro que se imputó AFUERA deja de contar acá (su turno de origen está cancelado o ausente: «turno inactivo»).
+ * Misma sentencia: el OR va en el `where`.
+ */
 async function loadBookingForLink(tx: Tx, tenantId: string, bookingId: string) {
   const b = await tx.booking.findFirst({ where: { id: bookingId, tenantId }, select: BOOKING_FOR_LINK_SELECT });
   if (!b) return null;
-  const charges = await tx.onlineCharge.findMany({
-    where: { tenantId, bookingId, status: { in: ["ACTIVE", "AUTHORIZED", "PAID"] } },
-    select: { origin: true, kind: true, status: true },
+  const rows = await tx.onlineCharge.findMany({
+    where: { tenantId, status: { in: ["ACTIVE", "AUTHORIZED", "PAID"] }, AND: [effectiveBookingWhere(bookingId)] },
+    select: { origin: true, kind: true, imputedKind: true, status: true },
   });
+  const charges: LinkBookingFacts["charges"] = rows.map((c) => ({ origin: c.origin, kind: c.imputedKind ?? c.kind, status: c.status }));
   return { b, charges };
 }
 

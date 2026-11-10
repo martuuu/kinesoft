@@ -26,9 +26,17 @@ import { basename, join, relative, sep } from "node:path";
 import {
   BOOKING_MONEY_COPY,
   CHARGE_STATUS_LABEL,
+  HOLDS_COPY,
+  IMPUTATION_VIEW_COPY,
+  IMPUTE_COPY,
   MONEY_BADGE_COPY,
+  ONLINE_PAYMENT_NOTIFICATION_COPY,
   ONLINE_PAYMENTS_VOCAB,
   PAYMENT_LINK_COPY,
+  PUBLIC_SLOT_BLOCKED_COPY,
+  REFUND_COPY,
+  SLOT_BLOCKED_ERROR,
+  bookingWhenLabel,
   defaultLinkConcept,
   missingMpAccountsNotice,
 } from "@/lib/online-payments-copy";
@@ -303,6 +311,14 @@ const T5_BASENAMES = new Set<string>([
   "pay-link-view.tsx",
   "pay-link-poller.tsx",
   "templates-payments.ts",
+  // CF5 (MON): imputar y reintegrar cobros, reservas bajo un bloqueo y el reintento del pago (se miran cuando existen).
+  "online-charge-imputation-logic.ts",
+  "online-charge-actions.ts",
+  "online-charge-actions-types.ts",
+  "online-charges-view.ts",
+  "online-charge-imputation-internal.ts",
+  "online-charge-refund-internal.ts",
+  "public-booking-retry-internal.ts",
 ]);
 const T5_DIRS = ["lib/mp-connect/", "app/api/mp/", "components/payments/", "components/cobros/", "app/(app)/cobros/", "app/(booking)/pagar/"];
 
@@ -412,5 +428,96 @@ describe("[TP-P5] copy de T5", () => {
     expect(defaultLinkConcept(new Date("2026-10-21T02:30:00.000Z"))).toBe("Turno del mar 20/10 a las 23:30");
     expect(missingMpAccountsNotice(1)).toBe("1 profesional sin Mercado Pago conectado");
     expect(missingMpAccountsNotice(3)).toBe("3 profesionales sin Mercado Pago conectado");
+  });
+});
+
+// ── CF5 (K7) ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Tuteo (y «usted») en copy: la app habla en voseo rioplatense (AGENTS §5). Palabras exactas, sin tildes de voseo. */
+const TUTEO = /\b(elige|eliges|puedes|tienes|quieres|debes|prueba|intenta|espera|reconecta|resuélvelo|reintégralo|impútalo|hazlo|tú|usted)\b/i;
+
+/** Todos los textos de CF5, con argumentos de ejemplo (los formateados vienen de `formatARS` / `bookingWhenLabel`). */
+function cf5Texts(): string[] {
+  const out: string[] = [];
+  const add = (v: unknown) => {
+    if (typeof v === "string") out.push(v);
+    else if (typeof v === "function") {
+      for (const args of [["$ 10.000", "lun 26/10 a las 10:00", "$ 2.000"], ["$ 10.000", "lun 26/10 a las 10:00", null], [1], [3]]) {
+        const r = (v as (...a: unknown[]) => unknown)(...args);
+        if (typeof r === "string") out.push(r);
+      }
+    }
+  };
+  for (const o of [IMPUTE_COPY, REFUND_COPY, HOLDS_COPY, PUBLIC_SLOT_BLOCKED_COPY, IMPUTATION_VIEW_COPY]) Object.values(o).forEach(add);
+  for (const k of [
+    "lateHoldBody",
+    "blockedHoldTitle",
+    "blockedHoldBody",
+    "duplicateRefundedTitle",
+    "duplicateRefundedBody",
+    "duplicateRefundFailedBody",
+    "deadPaidBody",
+  ] as const) {
+    add(ONLINE_PAYMENT_NOTIFICATION_COPY[k]);
+  }
+  return out;
+}
+
+describe("[CF5-K7] copy de CF5: voseo, «reintegro», «link de pago», «Mercado Pago»", () => {
+  it("el detector de tuteo ve «Elige» y no confunde el voseo «Elegí» / «Esperá» / «Reconectá» (anti-false-green)", () => {
+    expect(TUTEO.test("Elige otro horario.")).toBe(true);
+    expect(TUTEO.test("Probá de nuevo. Prueba de nuevo.")).toBe(true);
+    expect(TUTEO.test("Elegí otro. Esperá unos segundos. Reconectá tu Mercado Pago. Probá de nuevo.")).toBe(false);
+  });
+
+  it("ningún texto de CF5 usa jerga, «reembolso», «MP» suelto ni tuteo", () => {
+    const texts = cf5Texts();
+    expect(texts.length).toBeGreaterThan(40);
+    const bad: string[] = [];
+    for (const t of texts) {
+      for (const r of T5_FORBIDDEN) if (r.re.test(t)) bad.push(`${r.id}: ${t}`);
+      if (TUTEO.test(t)) bad.push(`tuteo: ${t}`);
+    }
+    expect(bad).toEqual([]);
+    // El vocabulario se usa de verdad: reintegro (no devolución a secas), link de pago, Mercado Pago completo.
+    expect(texts.some((t) => /reintegr/.test(t))).toBe(true);
+    expect(texts.some((t) => t.includes("Link de pago"))).toBe(true);
+    expect(texts.filter((t) => t.includes("Mercado Pago")).length).toBeGreaterThan(5);
+  });
+
+  it("literales de §3.1 (los que ven el paciente y la campana)", () => {
+    expect(ONLINE_PAYMENT_NOTIFICATION_COPY.lateHoldBody).toBe(
+      "No se asignó turno. Imputalo a otro turno del paciente con el mismo profesional, o reintegralo desde Cobros."
+    );
+    expect(ONLINE_PAYMENT_NOTIFICATION_COPY.blockedHoldTitle("$ 5.000")).toBe("Pago de un horario bloqueado · $ 5.000");
+    expect(ONLINE_PAYMENT_NOTIFICATION_COPY.duplicateRefundedTitle("$ 5.000")).toBe("Pago duplicado reintegrado · $ 5.000");
+    expect(ONLINE_PAYMENT_NOTIFICATION_COPY.deadPaidBody).toBe(
+      "El turno no se reactivó. Imputalo a otro turno del paciente o reintegralo desde Cobros."
+    );
+    expect(SLOT_BLOCKED_ERROR).toBe("El profesional bloqueó ese horario. Elegí otro.");
+    expect(PUBLIC_SLOT_BLOCKED_COPY.paidBlockedLead).toBe(
+      "Recibimos tu pago, pero el profesional bloqueó ese horario. El consultorio te va a reintegrar el pago o darte otro turno."
+    );
+    expect(PUBLIC_SLOT_BLOCKED_COPY.verifyUnavailable).toBe(
+      "No pudimos verificar tu pago con Mercado Pago. Esperá unos segundos y probá de nuevo."
+    );
+    expect(IMPUTE_COPY.confirmBody("$ 10.000", "lun 26/10 a las 10:00", "$ 2.000")).toBe(
+      "$ 10.000 pasa al turno del lun 26/10 a las 10:00. Queda $ 2.000 por cobrar. No se puede deshacer."
+    );
+    expect(IMPUTE_COPY.confirmBody("$ 10.000", "lun 26/10 a las 10:00", null)).toBe(
+      "$ 10.000 pasa al turno del lun 26/10 a las 10:00. El turno queda pagado. No se puede deshacer."
+    );
+    expect(HOLDS_COPY.warn(1)).toBe(
+      "Hay 1 reserva online pagándose en ese horario: se van a anular y el paciente va a ver «El profesional bloqueó ese horario»."
+    );
+    expect(HOLDS_COPY.inFlight(2)).toContain("no se pueden anular");
+    expect(HOLDS_COPY.done(1)).toBe("Se anuló 1 reserva online que se estaba pagando.");
+    expect(HOLDS_COPY.done(3)).toBe("Se anularon 3 reservas online que se estaban pagando.");
+  });
+
+  it("bookingWhenLabel en hora AR (23:30 AR es del día anterior en UTC) y el concepto del link no cambia", () => {
+    expect(bookingWhenLabel(new Date("2026-10-21T02:30:00.000Z"))).toBe("mar 20/10 a las 23:30");
+    expect(bookingWhenLabel("basura")).toBe("");
+    expect(defaultLinkConcept("basura")).toBe("Turno");
   });
 });

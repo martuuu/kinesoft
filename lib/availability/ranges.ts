@@ -89,11 +89,15 @@ function templateRanges(practitionerId: string, dayKey: DayKey, input: RangesInp
     );
 }
 
-/** La excepción que manda ese día: la del profesional, si no la del consultorio. */
-function winningException(
+/**
+ * La excepción que manda ese día: la del profesional, si no la del consultorio.
+ * CF5 (HOLD): exportada (sin cambiar la lógica) para que el veredicto de bloqueo de una reserva en pasarela
+ * (`lib/slot-holds-logic.ts#slotBlockedVerdict`) aplique la MISMA precedencia que el motor; solo lee `exceptions`.
+ */
+export function winningException(
   practitionerId: string,
   dayKey: DayKey,
-  input: RangesInput
+  input: Pick<RangesInput, "exceptions">
 ): ScheduleExceptionInput | null {
   const sameDay = input.exceptions.filter((e) => e.date === dayKey);
   return (

@@ -26,6 +26,15 @@
  *   [S9]  `PUT /checkout/preferences/:id` con `expires` en el pasado vence la preferencia (no se puede pagar).
  *   [S10] El pago trae `collector_id` = el vendedor, `external_reference` (`oc:<id>`), ARS y el monto.
  *   [S11] Un reintegro deja el pago en `refunded` con `transaction_amount_refunded`.
+ *   CF5 MPX (reintegro desde la app, búsqueda antes de reabrir, reapertura; cf5-design-mon §3.2):
+ *   [S12] Un reintegro TOTAL con el token del vendedor y `X-Idempotency-Key` deja el pago `refunded`; repetir la MISMA
+ *         clave no reintegra dos veces (misma respuesta). El fake además exige la clave (400 sin ella).
+ *   [S13] Un reintegro PARCIAL deja `approved` + `partially_refunded` + `transaction_amount_refunded`.
+ *   [S14] `GET /v1/payments/search?external_reference=…` devuelve los pagos de ESTE vendedor; con el token de otro,
+ *         nada.
+ *   [S15] `PUT /checkout/preferences/:id` con `expiration_date_to` FUTURA reabre una preferencia vencida (se puede pagar).
+ *   [S16] (manual) Un token SIN el scope `write` hace fallar el reintegro con 401/403 (decide si hay que pedir
+ *         reconectar a las cuentas conectadas antes del cambio de scope, EXTERNAL-CONFIG §0.12).
  *
  * Seguridad: imprime ✓/✗ y códigos. Nunca tokens, códigos de autorización, secretos ni el `code_verifier` completo.
  *
@@ -35,6 +44,9 @@
  *   #   1) MP_CONNECT_MODE=sandbox … scripts/diagnose-mp-connect.ts --sandbox                 → imprime la URL de [S1]
  *   #   2) … --sandbox --code <code de la vuelta> --verifier-file <archivo que dejó el paso 1>  → S2, S4, S6, S8, S9
  *   #   3) pagar la preferencia de [S6] con el comprador de prueba y mirar el log del webhook (S3, S5, S10, S11 manuales)
+ *   #   4) CF5: con un code NUEVO (paso 1 otra vez) y el id del pago del paso 3:
+ *   #      … --sandbox --code <code> --verifier-file <archivo> --refund-payment <id>       → S13, S12, S14 (y S15 con [S6])
+ *   #      Reintegra ESE pago de prueba (primero la mitad, después el resto). Solo sandbox: con `live` el script no corre.
  * Sale con código 1 si algún supuesto automático da ✗.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -291,6 +303,89 @@ async function runFake(): Promise<void> {
       !("error" in r1) && r1.refreshToken !== tokens.a.refreshToken && r1.accessToken !== tokens.a.accessToken && "error" in r2 && r2.error === "invalid_grant";
     return { pass, detail: `reuso → ${"error" in r2 ? r2.error : "ACEPTADO"}` };
   });
+
+  // ── CF5 MPX: reintegro, búsqueda y reapertura (S12-S16) ──
+  /** Preferencia nueva del vendedor A y un pago aprobado (cada supuesto con el suyo: no dependen del orden). */
+  async function paidPreference(amountCents: number): Promise<{ prefId: string; paymentId: string; ext: string }> {
+    if (!tokens.a) throw new Error("sin token de S2");
+    const id = `diag${randomUUID().replace(/-/g, "").slice(0, 20)}`;
+    const body = buildChargePreference({
+      charge: { id, amountCents },
+      tenantName: "Consultorio de diagnóstico",
+      mode: "LINK",
+      notificationUrl: connectNotificationUrl(FAKE.appUrl, "diag-acct-ref-0000000000"),
+      backUrls: { success: `${FAKE.appUrl}/a`, failure: `${FAKE.appUrl}/b`, pending: `${FAKE.appUrl}/c` },
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    const r = await mpFetch("/checkout/preferences", { method: "POST", token: tokens.a.accessToken, body });
+    const pid = ((r.ok ? r.json : {}) as { id?: string }).id ?? "";
+    const pay = await fakeMp.simulateFakePayment({ preferenceId: pid, outcome: "approved" });
+    return { prefId: pid, paymentId: pay.paymentId, ext: `oc:${id}` };
+  }
+  const refund = (token: string, paymentId: string, key: string | undefined, body: Record<string, unknown>) =>
+    mpFetch(`/v1/payments/${paymentId}/refunds`, { method: "POST", token, body, idempotencyKey: key });
+
+  await step("S12", "reintegro total con X-Idempotency-Key → refunded; la misma clave no reintegra dos veces", async () => {
+    if (!tokens.a) return { pass: false, detail: "sin token de S2" };
+    const { paymentId: pid } = await paidPreference(2_500_00);
+    const hooksBefore = hooks.length;
+    const noKey = await refund(tokens.a.accessToken, pid, undefined, {});
+    const key = `kinesoft-refund-diag-${randomUUID().slice(0, 8)}`;
+    const r1 = await refund(tokens.a.accessToken, pid, key, {});
+    const r2 = await refund(tokens.a.accessToken, pid, key, {});
+    const g = await mpFetch(`/v1/payments/${pid}`, { token: tokens.a.accessToken });
+    const p = (g.ok ? g.json : {}) as Record<string, unknown>;
+    const id1 = (r1.ok ? r1.json : {}) as { id?: unknown };
+    const id2 = (r2.ok ? r2.json : {}) as { id?: unknown };
+    const once = fakeMp.fakeMpRefunds().filter((x) => x.paymentId === pid).length === 1;
+    const hooked = hooks.slice(hooksBefore).filter((h) => h.signatureOk).length === 1;
+    const pass = !noKey.ok && noKey.status === 400 && r1.ok && r2.ok && id1.id === id2.id && once && p.status === "refunded" && p.transaction_amount_refunded === 2500 && hooked;
+    return { pass, detail: `sin clave → ${noKey.ok ? "ACEPTADO" : noKey.status}, aviso firmado ${hooked ? "sí" : "NO"}` };
+  });
+
+  await step("S13", "reintegro parcial → approved + partially_refunded + transaction_amount_refunded", async () => {
+    if (!tokens.a) return { pass: false, detail: "sin token de S2" };
+    const { paymentId: pid } = await paidPreference(1_000_00);
+    const r = await refund(tokens.a.accessToken, pid, `kinesoft-refund-diag-${randomUUID().slice(0, 8)}`, { amount: 400 });
+    const g = await mpFetch(`/v1/payments/${pid}`, { token: tokens.a.accessToken });
+    const p = (g.ok ? g.json : {}) as Record<string, unknown>;
+    return { pass: r.ok && p.status === "approved" && p.status_detail === "partially_refunded" && p.transaction_amount_refunded === 400 };
+  });
+
+  await step("S14", "búsqueda por external_reference: los pagos de este vendedor; con otro token, nada", async () => {
+    if (!tokens.a || !tokens.b) return { pass: false, detail: "sin tokens de S2/S7" };
+    const { paymentId: pid, ext } = await paidPreference(500_00);
+    const q = `/v1/payments/search?${new URLSearchParams({ external_reference: ext, sort: "date_created", criteria: "desc", limit: "30" })}`;
+    const mine = await mpFetch(q, { token: tokens.a.accessToken });
+    const theirs = await mpFetch(q, { token: tokens.b.accessToken });
+    const ids = (r: typeof mine) => (((r.ok ? r.json : {}) as { results?: { id?: unknown }[] }).results ?? []).map((x) => String(x.id));
+    const pass = mine.ok && ids(mine).includes(pid) && theirs.ok && ids(theirs).length === 0;
+    return { pass, detail: `propios ${ids(mine).length}, de otro vendedor ${ids(theirs).length}` };
+  });
+
+  await step("S15", "PUT con expiration_date_to futura reabre una preferencia vencida", async () => {
+    if (!tokens.a) return { pass: false, detail: "sin token de S2" };
+    const { prefId: pr } = await paidPreference(300_00);
+    const put = (to: Date) =>
+      mpFetch(`/checkout/preferences/${encodeURIComponent(pr)}`, { method: "PUT", token: tokens.a!.accessToken, body: { expires: true, expiration_date_to: to.toISOString() } });
+    await put(new Date(Date.now() - 60_000));
+    let closed = false;
+    try {
+      await fakeMp.simulateFakePayment({ preferenceId: pr, outcome: "approved" });
+    } catch (e) {
+      closed = e instanceof fakeMp.FakeMpError && e.code === "preference_expired";
+    }
+    const reopened = await put(new Date(Date.now() + 15 * 60_000));
+    let paid = false;
+    try {
+      paid = (await fakeMp.simulateFakePayment({ preferenceId: pr, outcome: "approved" })).paymentId !== "";
+    } catch {
+      paid = false;
+    }
+    return { pass: closed && reopened.ok && paid, detail: `vencida ${closed ? "cerrada" : "PAGABLE"}, reabierta ${paid ? "pagable" : "CERRADA"}` };
+  });
+
+  check("S16", "token sin scope write → el reintegro falla con 401/403", null, "solo en sandbox (el fake no modela scopes)");
 }
 
 // ── Sandbox (lo corre Martin) ───────────────────────────────────────────────────────────────────────────────────────
@@ -360,13 +455,78 @@ async function runSandbox(): Promise<number> {
   const r2 = await oauth.refreshTokens(t.refreshToken);
   check("S8", "refresh rotativo (el usado deja de servir)", !("error" in r1) && "error" in r2, "error" in r2 ? r2.error : "REUSABLE");
 
+  const refundPaymentId = argValue("refund-payment");
+  if (refundPaymentId) await sandboxRefundChecks(mpFetch, t.accessToken, refundPaymentId, pj.id ?? "");
+  else check("S12", "reintegro total + misma clave", null, "con --refund-payment <id> (paso 4)");
+
   check("S3", "aviso firmado con el secreto de nuestra app", null, "manual: mirá en el log del túnel mp_connect.webhook (firma ok/mismatch)");
   check("S5", "notifica la notification_url con ?acct=", null, "manual: el log tiene que mostrar acct=diag-sandbox-acct-00000");
   check("S7", "pago invisible con el token de otro vendedor", null, "manual: con el 2.º vendedor, GET /v1/payments/<id> → 404");
   check("S9", "PUT vence la preferencia", null, "manual: después de pagar, vencerla y probar de nuevo el link");
   check("S10", "collector_id, external_reference, ARS y monto", null, `manual: external_reference = oc:${chargeId}`);
   check("S11", "reintegro → refunded", null, "manual: reintegrá desde la cuenta del vendedor y mirá el log");
+  check("S16", "token sin scope write → el reintegro falla con 401/403", null, "manual: con una app SIN write, --refund-payment tiene que dar 401/403 en S13");
   return results.some((r) => r.pass === false) ? 1 : 0;
+}
+
+/**
+ * CF5 MPX en sandbox (paso 4): sobre un pago de PRUEBA ya aprobado (el de [S6] pagado por el comprador de prueba).
+ * Orden: S13 (la mitad) → S12 (el resto, dos veces con la MISMA clave) → S14 (búsqueda por su external_reference) →
+ * S15 (vencer y reabrir la preferencia nueva de [S6] de esta corrida). Imprime códigos de MP, nunca tokens.
+ */
+async function sandboxRefundChecks(
+  mpFetch: typeof import("../lib/mp-connect/http").mpFetch,
+  token: string,
+  paymentId: string,
+  prefId: string
+): Promise<void> {
+  if (!/^[0-9]{1,20}$/.test(paymentId)) {
+    check("S12", "reintegro total + misma clave", false, "--refund-payment tiene que ser el id numérico del pago");
+    return;
+  }
+  const get = async () => {
+    const g = await mpFetch(`/v1/payments/${paymentId}`, { token });
+    return { ok: g.ok, status: g.ok ? 200 : g.status, p: (g.ok ? g.json : {}) as Record<string, unknown> };
+  };
+  const before = await get();
+  const total = typeof before.p.transaction_amount === "number" ? before.p.transaction_amount : 0;
+  if (!before.ok || before.p.status !== "approved" || total <= 0) {
+    check("S12", "reintegro total + misma clave", false, `el pago tiene que estar approved (está ${String(before.p.status ?? before.status)})`);
+    return;
+  }
+  const half = Math.round((total / 2) * 100) / 100;
+  const rp = await mpFetch(`/v1/payments/${paymentId}/refunds`, { method: "POST", token, body: { amount: half }, idempotencyKey: `kinesoft-refund-diag-p-${paymentId}` });
+  const mid = await get();
+  check(
+    "S13",
+    "reintegro parcial → approved + partially_refunded",
+    rp.ok && mid.p.status === "approved" && mid.p.status_detail === "partially_refunded" && mid.p.transaction_amount_refunded === half,
+    rp.ok ? `status ${String(mid.p.status)} / ${String(mid.p.status_detail)}` : `MP respondió ${rp.status ?? rp.kind} (401/403 = falta el scope write, S16)`
+  );
+  const key = `kinesoft-refund-diag-t-${paymentId}`;
+  const r1 = await mpFetch(`/v1/payments/${paymentId}/refunds`, { method: "POST", token, body: {}, idempotencyKey: key });
+  const r2 = await mpFetch(`/v1/payments/${paymentId}/refunds`, { method: "POST", token, body: {}, idempotencyKey: key });
+  const end = await get();
+  const id = (r: typeof r1) => ((r.ok ? r.json : {}) as { id?: unknown }).id;
+  check(
+    "S12",
+    "reintegro total + misma clave → refunded, un solo reintegro",
+    r1.ok && r2.ok && id(r1) === id(r2) && end.p.status === "refunded" && end.p.transaction_amount_refunded === total,
+    `${r1.ok ? "ok" : r1.status}/${r2.ok ? "ok (misma respuesta)" : r2.status}, final ${String(end.p.status)}`
+  );
+  const ext = typeof before.p.external_reference === "string" ? before.p.external_reference : "";
+  const s = await mpFetch(`/v1/payments/search?${new URLSearchParams({ external_reference: ext, sort: "date_created", criteria: "desc", limit: "30" })}`, { token });
+  const found = (((s.ok ? s.json : {}) as { results?: { id?: unknown }[] }).results ?? []).some((x) => String(x.id) === paymentId);
+  check("S14", "búsqueda por external_reference encuentra el pago (con otro vendedor: manual)", s.ok && found, ext ? "" : "el pago no trae external_reference");
+  if (prefId) {
+    const put = (to: Date) =>
+      mpFetch(`/checkout/preferences/${encodeURIComponent(prefId)}`, { method: "PUT", token, body: { expires: true, expiration_date_to: to.toISOString() } });
+    const closed = await put(new Date(Date.now() - 60_000));
+    const reopened = await put(new Date(Date.now() + 15 * 60_000));
+    const pj = (reopened.ok ? reopened.json : {}) as { expiration_date_to?: unknown };
+    const future = typeof pj.expiration_date_to === "string" && Date.parse(pj.expiration_date_to) > Date.now();
+    check("S15", "PUT con fecha futura reabre la preferencia de [S6]", closed.ok && reopened.ok && future, "abrí el init_point de [S6]: tiene que dejar pagar");
+  }
 }
 
 async function main(): Promise<number> {

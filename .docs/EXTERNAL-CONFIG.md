@@ -338,7 +338,7 @@ planning** (§22.14: consolas, push y migraciones juntos). Orden en [RUNBOOK «M
 [SECURITY §24](SECURITY.md); QA en [QA «T5»](QA.md). En T5 nada tocó Mercado Pago real: todo corrió contra el MP falso.
 
 **Progresión:** `MP_CONNECT_MODE=off` en el deploy (nada cambia para el usuario: se esconden «Cobros», «Mi Mercado Pago» y
-«Cobros online») → consola de MP → **sandbox** S1-S11 en local por túnel → `live` + redeploy → un pago real de $ 1 y su
+«Cobros online») → consola de MP → **sandbox** S1-S16 en local por túnel → `live` + redeploy → un pago real de $ 1 y su
 reintegro desde MP. En local, para QA: `npm run dev:mpfake` (MP falso, nunca lee `.env*`).
 
 **Variables (Vercel → Production; Preview con valores propios o sin setear):**
@@ -356,19 +356,26 @@ reintegro desde MP. En local, para QA: `npm run dev:mpfake` (MP falso, nunca lee
 
 | Qué | Cómo |
 |---|---|
-| App con OAuth | Tipo «Pagos online», con **OAuth** activado, **PKCE** (S256) activado y el scope `offline_access` (refresh token de 180 días). Términos para profesionales: la plataforma no retiene fondos ni cobra comisión (TP-D11) |
+| App con OAuth | Tipo «Pagos online», con **OAuth** activado, **PKCE** (S256) activado y los scopes `offline_access` (refresh token de 180 días), `read` y **`write`** (CF5: el reintegro desde la app, «Reintegrar» y el automático de pagos duplicados, es un POST con el token del vendedor; sin `write` MP lo rechaza con 401/403, S16). **Si agregás `write` a una app que ya tenía cuentas conectadas, esos tokens siguen sin el scope: cada cuenta tiene que reconectar** (el reintegro les falla con «Reconectá tu Mercado Pago» hasta que lo hagan). Términos para profesionales: la plataforma no retiene fondos ni cobra comisión (TP-D11) |
 | Redirect URIs (exactas) | `https://<dominio de prod>/api/mp/oauth/callback`; la de staging/Preview si hay una URL fija (`https://<staging>/api/mp/oauth/callback`); y una URL de túnel **reservada** para el sandbox local (`https://<túnel>/api/mp/oauth/callback`). Tiene que coincidir carácter por carácter con `APP_URL` + `/api/mp/oauth/callback` |
 | Webhooks | Evento **«Pagos»**, URL `https://<dominio>/api/webhooks/mercadopago` (la `notification_url` de cada preferencia agrega `?acct=…` y tiene prioridad). Generar el **secreto** → `MP_CONNECT_WEBHOOK_SECRET` |
 | Usuarios de prueba | Crear **3**: 2 vendedores (para probar dos profesionales y la cuenta del consultorio) y 1 comprador. Guardar usuario y contraseña en el gestor de contraseñas |
 
-**Sandbox S1-S11** (lo corrés vos, en local, con `MP_CONNECT_MODE=sandbox`, la app de prueba y un túnel; nunca un
+**Sandbox S1-S16** (lo corrés vos, en local, con `MP_CONNECT_MODE=sandbox`, la app de prueba y un túnel; nunca un
 agente): `scripts/diagnose-mp-connect.ts` verifica los supuestos que el MP falso hace sobre MP real. Sin flags corre
-contra el fake (lo mismo que CI: `npm run diagnose:mp-connect`). Imprime ✓/✗, nunca tokens.
+contra el fake (lo mismo que CI: `npm run diagnose:mp-connect`; desde CF5 S12-S15 también son automáticos ahí y los
+fija `[CF5-MPX7]`). Imprime ✓/✗, nunca tokens.
 
 1. `MP_CONNECT_MODE=sandbox … npx tsx --conditions=react-server scripts/diagnose-mp-connect.ts --sandbox` → imprime la URL
    de autorización [S1]; autorizar con el vendedor de prueba 1.
 2. `… --sandbox --code <code de la vuelta> --verifier-file <archivo del paso 1>` → S2, S4, S6, S8, S9.
 3. Pagar la preferencia de [S6] con el comprador de prueba y mirar el log del webhook → S3, S5, S10, S11 (manuales).
+4. **CF5 (antes del push de CF5a):** paso 1 de nuevo (un `code` nuevo: es de un uso) y
+   `… --sandbox --code <code> --verifier-file <archivo> --refund-payment <id del pago del paso 3>` → S13 (reintegra la
+   mitad), S12 (el resto, dos veces con la misma clave: un solo reintegro), S14 (búsqueda) y S15 (vence y reabre la
+   preferencia nueva de [S6]: abrí su link y tiene que dejar pagar). Si S13 da 401/403, falta el scope `write` (S16).
+5. **S16 (manual):** con una app de prueba SIN `write`, el paso 4 tiene que fallar con 401/403. Confirma que un token
+   viejo (de antes de agregar el scope) no reintegra y que hay que pedir reconectar.
 
 | Supuesto | Qué verifica | Qué decide |
 |---|---|---|
@@ -383,6 +390,11 @@ contra el fake (lo mismo que CI: `npm run diagnose:mp-connect`). Imprime ✓/✗
 | S9 | `PUT /checkout/preferences/:id` con `expires` en el pasado vence la preferencia | — |
 | S10 | El pago trae `collector_id` del vendedor, `external_reference` `oc:<id>`, ARS y el monto | — |
 | S11 | Un reintegro deja el pago `refunded` con `transaction_amount_refunded` | — |
+| S12 | Reintegro **total** con el token del vendedor y `X-Idempotency-Key` → `refunded`; repetir la **misma** clave no reintegra dos veces | Que un reintento tras un timeout no devuelva la plata dos veces (D-CF5-7/8) |
+| S13 | Reintegro **parcial** → `approved` + `partially_refunded` + `transaction_amount_refunded` | Cómo llega un parcial hecho desde MP (F4: la app no los ofrece) |
+| S14 | `GET /v1/payments/search?external_reference=…` devuelve los pagos de **este** vendedor; con el token de otro, nada | El reintento del paciente busca antes de reabrir (D-CF5-12) |
+| S15 | `PUT /checkout/preferences/:id` con `expiration_date_to` **futura** reabre una preferencia vencida | El reintento reabre la misma preferencia (no crea otra) |
+| S16 | Un token **sin** `write` hace fallar el reintegro con 401/403 (manual) | Si hay que pedir reconectar a las cuentas de antes del scope |
 
 **Pasar a `live`:** credenciales de producción de la app → `MP_CONNECT_MODE=live` → redeploy → conectar tu cuenta real
 desde «Mi Mercado Pago» → un turno o link de $ 1 → pagar → ver «Pagado por Mercado Pago» → reintegrarlo **desde Mercado
@@ -783,7 +795,8 @@ prod `supabase` + redeploy. Volver atrás = `REALTIME_DRIVER=off` + redeploy.
      Legado: era con la cuenta de la plataforma y desde T5 no lo usa nadie (`TURNERO_CHECKOUT` sin setear). El webhook
      sigue igual (AUDIT §5.4).
   1b. **Cobros online con la cuenta del vendedor (T5, ADR-026):** app de MP con OAuth + PKCE, webhook «Pagos» con
-     secreto, usuarios de prueba, sandbox S1-S11 y progresión off → sandbox → live: **§0.12**.
+     secreto, usuarios de prueba, sandbox S1-S16 (S12-S16 = reintegro, búsqueda y reapertura de CF5; scope `write`) y
+     progresión off → sandbox → live: **§0.12**.
   2. **Suscripción:** transferencia con comprobante (PL-2b, §0.6, ADR-016) y, desde T6, débito automático y «Pagar con
      Mercado Pago» con la cuenta de la plataforma (MPS, cobro el día 4, MPS-D7, ADR-027): webhooks «Pagos» + «Planes y
      suscripciones», sandbox S1-S10 y `off → manual → mp` en **§0.14**.

@@ -149,7 +149,9 @@ function tenantHoursOf(t: { businessHoursStart: number; businessHoursEnd: number
 // la sala solo decide la sala por defecto, no si el día abre. Que la sala sea
 // del tenant, de esa sede y activa lo valida el write-path del turno
 // (`lockActiveRoomInTx`, SR1d → bad-room), no el loader.
-const ExceptionRangesJson = z.array(
+// CF5 (HOLD): exportado (sin cambiar la regla) para que `lib/slot-holds-internal.ts#slotBlockedInTx` lea el JSON de
+// una excepción con el MISMO criterio que el motor (roto ⇒ día sin franjas).
+export const ExceptionRangesJson = z.array(
   z.object({
     startMin: z.number().int().min(0).max(MINUTES_PER_DAY),
     endMin: z.number().int().min(0).max(MINUTES_PER_DAY),

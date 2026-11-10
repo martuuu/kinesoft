@@ -1,14 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   MIN_ONLINE_CHARGE_CENTS,
   publicOnlineChargeView,
   publicPayRetryStep,
+  publicPayRetryUrl,
   publicStatusAmountCents,
   turneroChargeExpiresAt,
   turneroReplayStep,
   type TurneroReplayStep,
 } from "@/lib/public-booking-payment";
 import type { ChargeStatus } from "@/lib/online-charge-logic";
+import type { PublicBookingOnlineCharge, PublicBookingStatus, PublicPayRetryView } from "@/lib/public-booking-types";
 import { payMinutesLeft } from "@/lib/booking-capacity";
 
 // TP-0 (H-TP2) y T5 (TP-2c, C-TP8): reglas puras del cobro del turnero (vencimiento, replay, vista pública) y el monto
@@ -175,5 +177,81 @@ describe("publicPayRetryStep", () => {
     expect(payMinutesLeft(4 * 60_000 + 1)).toBe(5);
     expect(payMinutesLeft(30_000)).toBe(1);
     expect(payMinutesLeft(0)).toBe(1);
+  });
+});
+
+// ── CF5 (MON-W1, PUBK): el lado del paciente cuando el profesional bloquea el horario mientras paga (D-CF5-9/10) y el
+// reintento que pasa por el server (D-CF5-12, F6: «Intentar de nuevo» reusaba el checkoutUrl con un `next/link` que
+// prefetcheaba y nunca preguntaba a Mercado Pago). Lo que pasa contra Postgres y MP: tests de PUB ([CF5-PUB*]).
+describe("CF5 · horario bloqueado y reintento (PUBK)", () => {
+  const ch = (status: ChargeStatus, cancelReason: string | null = null, hasPreference = true) => ({
+    status,
+    hasPreference,
+    cancelReason,
+  });
+
+  it("[CF5-PUBK1] replay de un turno anulado por bloqueo → «slot-blocked» (no el «cancelled» genérico)", () => {
+    expect(
+      turneroReplayStep({ bookingStatus: "CANCELLED", holdAlive: false, charge: ch("CANCELLED", "slot_blocked") })
+    ).toBe("slot-blocked");
+    // Otro motivo, o sin cobro, sigue siendo el «cancelled» de siempre.
+    expect(turneroReplayStep({ bookingStatus: "CANCELLED", holdAlive: false, charge: ch("CANCELLED", "booking_cancelled") })).toBe("cancelled");
+    expect(turneroReplayStep({ bookingStatus: "CANCELLED", holdAlive: false, charge: null })).toBe("cancelled");
+    // El motivo solo cuenta con el turno ANULADO: un CONFIRMED con un cobro anulado así sigue reservado.
+    expect(turneroReplayStep({ bookingStatus: "CONFIRMED", holdAlive: true, charge: ch("CANCELLED", "slot_blocked") })).toBe("reserved");
+  });
+
+  it("[CF5-PUBK2] pasos del reintento con el horario bloqueado → «blocked»", () => {
+    const createdAt = new Date("2026-11-10T13:00:00.000Z");
+    const now = new Date(createdAt.getTime() + 5 * 60_000);
+    const step = (bookingStatus: string, status: ChargeStatus | null, cancelReason: string | null, blocked: boolean) =>
+      publicPayRetryStep({ bookingStatus, createdAt, now, charge: status ? { status, cancelReason } : null, blocked });
+    // Ya anulado por el bloqueo (BLK/EXC): turno CANCELLED, cobro CANCELLED con slot_blocked.
+    expect(step("CANCELLED", "CANCELLED", "slot_blocked", false)).toEqual({ kind: "blocked" });
+    // Todavía PENDING pero el server vio el bloqueo (`slotBlockedVerdict`): no se reabre, se avisa.
+    expect(step("PENDING", "ACTIVE", null, true)).toEqual({ kind: "blocked" });
+    // Bloqueado con la pasarela ya cerrada: el motivo concreto le gana a «se terminó el tiempo».
+    expect(
+      publicPayRetryStep({ bookingStatus: "PENDING", createdAt, now: new Date(createdAt.getTime() + 20 * 60_000), charge: { status: "ACTIVE" }, blocked: true })
+    ).toEqual({ kind: "blocked" });
+    // AUTHORIZED no se anula (el guard de M18 lo prohíbe, D-CF5-9): se espera al webhook, aunque esté bloqueado.
+    expect(step("PENDING", "AUTHORIZED", null, true)).toEqual({ kind: "wait" });
+    // Pagado: no hay nada que reintentar (el «Recibimos tu pago, pero…» sale de `blockedByPractitioner`).
+    expect(step("CANCELLED", "PAID", null, true)).toEqual({ kind: "none" });
+    // Sin bloqueo, lo de CF4 tal cual.
+    expect(step("PENDING", "ACTIVE", null, false)).toEqual({ kind: "retry", remainingMs: 10 * 60_000 });
+    expect(step("CANCELLED", "CANCELLED", "booking_cancelled", false)).toEqual({ kind: "none" });
+    // Compatibilidad: el caller viejo (sin `blocked` ni `cancelReason`) sigue igual.
+    expect(publicPayRetryStep({ bookingStatus: "PENDING", createdAt, now, charge: { status: "ACTIVE" } })).toEqual({
+      kind: "retry",
+      remainingMs: 10 * 60_000,
+    });
+  });
+
+  it("[CF5-PUBK3] el reintento es un POST a /booking/<id>/pagar, nunca el checkoutUrl de MP", () => {
+    expect(publicPayRetryUrl("clx123abc")).toBe("/booking/clx123abc/pagar");
+    expect(publicPayRetryUrl("a/b?c")).toBe("/booking/a%2Fb%3Fc/pagar");
+    // La vista del reintento admite la variante «blocked» con el link a elegir otro horario.
+    const blocked: PublicPayRetryView = { kind: "blocked", bookAgainUrl: "/c/tmp/booking" };
+    expect(blocked.kind).toBe("blocked");
+  });
+
+  it("[CF5-PUBK4] el estado público lleva `blockedByPractitioner` y nunca `rawPayload`", () => {
+    const base = { kind: "FULL" as const, amountCents: 8000, copagoCents: 0, onlineDepositCents: 0, receipt: null };
+    // El caller pasa la fila del cobro; si trae `rawPayload` (PUB lo lee para `lapsed`), no tiene que filtrarse.
+    const leaky = { ...base, status: "CANCELLED" as const, cancelReason: "slot_blocked", rawPayload: { flags: { lapsed: "blocked" } } };
+    const v = publicOnlineChargeView(leaky);
+    expect(v.blockedByPractitioner).toBe(true);
+    // Pagado DESPUÉS del bloqueo (AUTHORIZED que se aprobó): lo marca el consumer en `flags.lapsed`.
+    expect(publicOnlineChargeView({ ...base, status: "PAID", lapse: "blocked" }).blockedByPractitioner).toBe(true);
+    // Fuera de término por tiempo u ocupado: no es un bloqueo del profesional.
+    expect(publicOnlineChargeView({ ...base, status: "PAID", lapse: "late" }).blockedByPractitioner).toBeUndefined();
+    // Solo campos de la lista blanca: nada del payload de MP (pagador, tarjeta, tokens) llega a un endpoint sin auth.
+    const allowed = ["kind", "status", "amountCents", "remainingCents", "receipt", "blockedByPractitioner"];
+    for (const k of Object.keys(v)) expect(allowed, k).toContain(k);
+    expect(JSON.stringify(v)).not.toContain("rawPayload");
+    // A nivel tipo (lo chequea `tsc`): ni el cobro ni el estado público tienen `rawPayload`.
+    expectTypeOf<PublicBookingOnlineCharge>().not.toHaveProperty("rawPayload");
+    expectTypeOf<PublicBookingStatus>().not.toHaveProperty("rawPayload");
   });
 });

@@ -93,6 +93,20 @@ type PaymentRec = {
   /** MPS-1b: los débitos de una suscripción traen `point_of_interaction.transaction_data.subscription_id`. */
   pointOfInteraction?: Record<string, unknown>;
 };
+/** CF5 MPX: un reintegro hecho por `POST /v1/payments/:id/refunds` (lo lee `fakeMpRefunds()` en los tests). */
+export type FakeMpRefundRec = {
+  id: string;
+  paymentId: string;
+  collectorId: string;
+  amountCents: number;
+  idempotencyKey: string;
+  createdAt: string;
+  /** Respuesta del webhook `payment.updated` que salió con el reintegro (0 si no respondió; null si no había a quién). */
+  webhookStatus: number | null;
+};
+/** CF5 MPX: rutas a las que `fakeMpFailNext` les puede inyectar una respuesta. */
+export type FakeMpRoute = "refund" | "search" | "payment" | "preference.create" | "preference.update" | "token";
+type FailRec = { status: number; body?: unknown };
 type Store = {
   codes: Map<string, CodeRec>;
   tokens: Map<string, { sellerUserId: string; expMs: number }>;
@@ -102,12 +116,28 @@ type Store = {
   /** «Forzar reconexión»: el refresh de estos vendedores responde invalid_grant hasta un canje de código nuevo. */
   reauth: Set<string>;
   seq: number;
+  /** CF5 MPX: reintegros hechos, y la respuesta guardada por `<vendedor>:<X-Idempotency-Key>` (replay idéntico). */
+  refunds: FakeMpRefundRec[];
+  refundReplies: Map<string, { status: number; body: unknown }>;
+  /** CF5 MPX: respuestas inyectadas por ruta (`fakeMpFailNext`), en orden. */
+  failNext: Map<FakeMpRoute, FailRec[]>;
 };
 
 const STORE_KEY = "__kinesoftFakeMpStore";
 
 function freshStore(): Store {
-  return { codes: new Map(), tokens: new Map(), refresh: new Map(), prefs: new Map(), payments: new Map(), reauth: new Set(), seq: 0 };
+  return {
+    codes: new Map(),
+    tokens: new Map(),
+    refresh: new Map(),
+    prefs: new Map(),
+    payments: new Map(),
+    reauth: new Set(),
+    seq: 0,
+    refunds: [],
+    refundReplies: new Map(),
+    failNext: new Map(),
+  };
 }
 
 function store(): Store {
@@ -188,6 +218,32 @@ export function fakeMpForceReauth(sellerUserId: string): void {
   const s = store();
   s.reauth.add(sellerUserId);
   for (const r of s.refresh.values()) if (r.sellerUserId === sellerUserId) r.used = true;
+}
+
+/**
+ * CF5 MPX: la app REVOCADA desde Mercado Pago (lo que hace el vendedor en «Aplicaciones conectadas»): además de lo de
+ * «Forzar reconexión», sus access tokens dejan de valer (401 en todo). Es el caso de D-CF5-15: un 401 con el token
+ * vigente → refresh forzado → `invalid_grant` → REAUTH + aviso. `fakeMpForceReauth` solo no alcanza: con él el access
+ * token sigue sirviendo hasta que vence (180 días) y nadie se entera.
+ */
+export function fakeMpRevokeApp(sellerUserId: string): void {
+  fakeMpForceReauth(sellerUserId);
+  const s = store();
+  for (const [tok, t] of s.tokens) if (t.sellerUserId === sellerUserId) s.tokens.delete(tok);
+}
+
+/**
+ * CF5 MPX: la PRÓXIMA llamada a esa ruta responde `status` (con `body`, o un error con forma de MP). Se encolan: dos
+ * llamadas = dos respuestas. Para probar el mapeo de errores (5xx, 429, 403, sin saldo) y el 401 con token vigente.
+ */
+export function fakeMpFailNext(route: FakeMpRoute, status: number, body?: unknown): void {
+  const s = store();
+  s.failNext.set(route, [...(s.failNext.get(route) ?? []), { status, body }]);
+}
+
+/** CF5 MPX: los reintegros hechos (copias), en orden. */
+export function fakeMpRefunds(): FakeMpRefundRec[] {
+  return store().refunds.map((r) => ({ ...r }));
 }
 
 export function fakeMpGetPreference(id: string): (PrefRec & { expired: boolean }) | null {
@@ -294,6 +350,9 @@ export async function fakeMpHandle(req: Request): Promise<Response> {
   const method = req.method.toUpperCase();
   const [a, b, c] = parts;
 
+  const injected = takeFailNext(routeOf(method, parts));
+  if (injected) return injected;
+
   if (method === "GET" && (parts.length === 0 || (a === "panel" && parts.length === 1))) return panelPage();
   // MPS-1b (C-MPS4): `/preapproval[/:id]`, `/authorized_payments/:id`, `/subscriptions/checkout`, `/panel/suscripciones`.
   const saas = await fakeMpSaasHandle(req, url, parts, method);
@@ -306,7 +365,10 @@ export async function fakeMpHandle(req: Request): Promise<Response> {
     if (method === "POST" && !c) return createPreference(req);
     if (c && (method === "PUT" || method === "GET")) return preferenceById(req, c, method);
   }
-  if (method === "GET" && a === "v1" && b === "payments" && c) return paymentById(req, c);
+  // CF5 MPX: búsqueda y reintegros ANTES de `/v1/payments/:id` («search» no es un id).
+  if (method === "GET" && a === "v1" && b === "payments" && c === "search" && parts.length === 3) return searchPayments(req, url);
+  if (method === "POST" && a === "v1" && b === "payments" && c && parts[3] === "refunds" && parts.length === 4) return refundPayment(req, c);
+  if (method === "GET" && a === "v1" && b === "payments" && c && parts.length === 3) return paymentById(req, c);
   if (a === "checkout" && b && b !== "preferences") {
     if (method === "GET" && !c) return checkoutPage(b);
     if (method === "POST" && c === "simulate") return checkoutSimulate(req, b);
@@ -502,6 +564,124 @@ function paymentById(req: Request, id: string): Response {
   // 404 (no 403) si el pago es de otro vendedor: como MP, no se confirma que exista.
   if (!p || p.collectorId !== sellerUserId) return mpError(404, "not_found", "Payment not found");
   return json(paymentJson(p));
+}
+
+// ── Reintegros, búsqueda y fallas inyectadas (CF5 MPX) ───────────────────────────────────────────────────────────
+
+function routeOf(method: string, parts: string[]): FakeMpRoute | null {
+  const [a, b, c] = parts;
+  if (a === "oauth" && b === "token" && method === "POST") return "token";
+  if (a === "checkout" && b === "preferences") return c ? (method === "PUT" ? "preference.update" : null) : method === "POST" ? "preference.create" : null;
+  if (a === "v1" && b === "payments" && c) {
+    if (c === "search" && method === "GET") return "search";
+    if (parts[3] === "refunds" && method === "POST") return "refund";
+    if (parts.length === 3 && method === "GET") return "payment";
+  }
+  return null;
+}
+
+function takeFailNext(route: FakeMpRoute | null): Response | null {
+  if (!route) return null;
+  const q = store().failNext.get(route);
+  const next = q?.shift();
+  if (!next) return null;
+  return next.body === undefined ? mpError(next.status, "fake_failure", "Falla simulada por el test") : json(next.body, next.status);
+}
+
+let refundSeq = 0;
+
+/**
+ * POST /v1/payments/:id/refunds como MP (S12/S13 lo verifican en sandbox):
+ * - `X-Idempotency-Key` obligatoria (MP la exige en los POST desde 2024): sin ella, 400;
+ * - la misma clave del mismo vendedor devuelve la MISMA respuesta y no reintegra de nuevo (ni avisa de nuevo);
+ * - `{}` = el resto del pago; `{ amount }` = parcial. Parcial deja `approved` + `partially_refunded`; llegar al total
+ *   deja `refunded`. Más que lo disponible o un pago no aprobado → 400; ya reintegrado entero → 400 «already refunded»;
+ * - un pago de otro vendedor → 404 (como el GET: no se confirma que exista);
+ * - cada reintegro nuevo POSTea el aviso FIRMADO `payment.updated` a la `notification_url` de su preferencia, ANTES de
+ *   responder (determinístico para los tests; en MP llega después, por eso el consumidor es idempotente).
+ * Las respuestas de error no se guardan bajo la clave: un 400 por estado puede cambiar si cambia el pago.
+ */
+async function refundPayment(req: Request, id: string): Promise<Response> {
+  const collectorId = bearerSeller(req);
+  if (!collectorId) return mpError(401, "unauthorized", "invalid access token");
+  const key = (req.headers.get("x-idempotency-key") ?? "").trim();
+  if (!key) return mpError(400, "bad_request", "X-Idempotency-Key header is required");
+  const s = store();
+  const replay = s.refundReplies.get(`${collectorId}:${key}`);
+  if (replay) return json(replay.body, replay.status);
+
+  const p = s.payments.get(id);
+  if (!p || p.collectorId !== collectorId) return mpError(404, "not_found", "Payment not found");
+  const b = await readBody(req);
+  const remaining = p.amountCents - p.refundedCents;
+  if (p.status === "refunded" || remaining <= 0) return mpError(400, "bad_request", "Payment already refunded");
+  if (p.status !== "approved") return mpError(400, "bad_request", "Invalid payment status for refund");
+  let amountCents = remaining;
+  if (b.amount !== undefined) {
+    const c = typeof b.amount === "number" ? parseARS(b.amount) : null;
+    if (c === null || c <= 0) return mpError(400, "bad_request", "Invalid refund amount");
+    if (c > remaining) return mpError(400, "bad_request", "The refund amount exceeds the available amount");
+    amountCents = c;
+  }
+
+  const now = nowIso();
+  p.refundedCents += amountCents;
+  p.status = p.refundedCents >= p.amountCents ? "refunded" : "approved";
+  p.statusDetail = p.status === "refunded" ? "refunded" : "partially_refunded";
+  p.updatedAt = now;
+  refundSeq += 1;
+  const rec: FakeMpRefundRec = {
+    id: `${Date.now()}${String(refundSeq % 1000).padStart(3, "0")}`,
+    paymentId: p.id,
+    collectorId,
+    amountCents,
+    idempotencyKey: key,
+    createdAt: now,
+    webhookStatus: null,
+  };
+  s.refunds.push(rec);
+  const body = {
+    id: Number(rec.id),
+    payment_id: Number(p.id),
+    amount: amountCents / 100,
+    status: "approved",
+    refund_mode: "standard",
+    adjustment_amount: 0,
+    date_created: now,
+    source: { id: collectorId, type: "collector" },
+    metadata: {},
+  };
+  s.refundReplies.set(`${collectorId}:${key}`, { status: 201, body });
+
+  const pref = p.preferenceId ? s.prefs.get(p.preferenceId) : undefined;
+  if (pref?.notificationUrl) {
+    try {
+      rec.webhookStatus = (await postWebhook(pref, p, "payment.updated")).webhookStatus;
+    } catch {
+      rec.webhookStatus = 0; // el aviso es de MP: si no llega, el reintegro igual quedó hecho
+    }
+  }
+  return json(body, 201);
+}
+
+/**
+ * GET /v1/payments/search como MP: SOLO los pagos del vendedor del token (S14), filtrados por `external_reference` si
+ * viene, ordenados por `date_created` (`criteria` asc/desc, default desc) y con `limit` (default 30, tope 1000 como MP).
+ */
+function searchPayments(req: Request, url: URL): Response {
+  const collectorId = bearerSeller(req);
+  if (!collectorId) return mpError(401, "unauthorized", "invalid access token");
+  const q = url.searchParams;
+  const ext = q.get("external_reference");
+  const asc = (q.get("criteria") ?? "desc").toLowerCase() === "asc";
+  const rawLimit = Number(q.get("limit") ?? 30);
+  const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 1000) : 30;
+  const all = [...store().payments.values()]
+    .filter((p) => p.collectorId === collectorId && (ext === null || p.externalReference === ext))
+    .sort((x, y) => (x.createdAt === y.createdAt ? x.id.localeCompare(y.id) : x.createdAt < y.createdAt ? -1 : 1));
+  if (!asc) all.reverse();
+  const results = all.slice(0, limit).map(paymentJson);
+  return json({ paging: { total: all.length, limit, offset: 0 }, results });
 }
 
 // ── Simulador ────────────────────────────────────────────────────────────────────────────────────────────────────

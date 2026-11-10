@@ -188,6 +188,13 @@ export const COBRO_NOTICE_LABEL: Readonly<Record<OnlineChargeNotice, string>> = 
   "partial-refund": "Reintegro parcial",
   disputed: "En disputa",
   "amount-mismatch": "Monto distinto",
+  // CF5 (K): reintegro automático del duplicado (D-CF5-8), reintegro pedido desde la app, reserva anulada por un bloqueo
+  // (D-CF5-9) y pago de una reserva sin turno (fuera de término u ocupada).
+  "duplicate-refunded": "Duplicado reintegrado",
+  "refund-pending": "Reintegro en curso",
+  "refund-failed": "Reintegro sin hacer",
+  "slot-blocked": "Horario bloqueado",
+  "late-hold": "Sin turno asignado",
 };
 
 export type CobroRowView = {

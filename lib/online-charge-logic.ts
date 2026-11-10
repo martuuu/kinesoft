@@ -214,7 +214,42 @@ export type BookingEffect =
   | "mark-refunded"
   /** CF4 (H-MPW-1): la reserva temporal pagada fuera de término (u ocupada) pasa a CANCELLED; nunca se reactiva. */
   | "cancel-lapsed"
+  /**
+   * CF5 (M26, IMP): revierte un `mark-paid` de Mercado Pago (vuelve a UNPAID sin medio). Lo usa SOLO la imputación de un
+   * FULL: el turno de origen (cancelado) deja de figurar pagado porque la plata pasa a cubrir otro turno.
+   * `bookingEffectFor` nunca lo propone (el webhook no imputa).
+   */
+  | "unmark-paid"
   | "none";
+
+/** CF5 (M26): efecto de un cobro imputado sobre el turno destino. FULL = cubre lo que faltaba · DEPOSIT = parcial. */
+export type ImputedKind = "FULL" | "DEPOSIT";
+
+/**
+ * CF5: por qué el pago de una reserva temporal no asignó turno (`rawPayload.flags.lapsed`, lo escribe el consumidor).
+ * `late` = aprobado fuera del plazo · `occupied` = el horario lo tomó otro turno · `blocked` = el profesional lo bloqueó
+ * mientras el paciente pagaba (D-CF5-9/11).
+ */
+export type HoldLapse = "late" | "occupied" | "blocked";
+
+/**
+ * CF5 (M26): turno y efecto EFECTIVOS de un cobro. Imputado → el turno destino y `imputedKind` (un FULL de $10.000
+ * imputado a un turno que debe $12.000 cuenta como seña: DEPOSIT); si no, `bookingId` y `kind` tal cual. Es la misma
+ * regla que el SQL (`COALESCE(imputedBookingId, bookingId)` / `COALESCE(imputedKind, kind)`, trigger de M26 y los
+ * helpers de `lib/online-charge-effective-sql.ts`): un lector que filtre solo por `bookingId` ignora lo imputado.
+ *
+ * El CHECK `OnlineCharge_imputation_check` de M26 exige `imputedKind` con el destino; un `imputedKind` null con destino
+ * (no debería existir) cae en `kind` en vez de inventar un efecto.
+ */
+export function effectiveChargeTarget(c: {
+  bookingId: string | null;
+  kind: ChargeKind;
+  imputedBookingId: string | null;
+  imputedKind: ImputedKind | null;
+}): { bookingId: string | null; kind: ChargeKind; imputed: boolean } {
+  if (c.imputedBookingId) return { bookingId: c.imputedBookingId, kind: c.imputedKind ?? c.kind, imputed: true };
+  return { bookingId: c.bookingId, kind: c.kind, imputed: false };
+}
 
 /** Estado del copago del turno (`PaymentStatus` de Prisma, como string para no importar el cliente). */
 type BookingPaymentStatusLike = "UNPAID" | "AUTHORIZED" | "PAID" | "REFUNDED" | "FAILED" | null;
@@ -234,11 +269,17 @@ type BookingPaymentStatusLike = "UNPAID" | "AUTHORIZED" | "PAID" | "REFUNDED" | 
  *   - turnero con el turno PENDING (REQUIRED, reserva temporal) → `confirm`. CF4 (E2, decisión 16 de Martin; reemplaza
  *     TP-D24, que confirmaba igual con el hold vencido y avisaba «revisá que el horario siga libre»): el consumidor
  *     confirma SOLO si el pago se aprobó dentro del plazo (`paidWithinHold`) y el horario sigue libre (re-chequeo con
- *     los locks de agenda, `lib/booking-late-confirm-internal.ts`). Si no, recalcula con `holdLapsed`: sin `confirm` y
- *     sin `mark-paid` (un PENDING + PAID retendría el cupo para siempre, `isHoldingCapacity` solo libera UNPAID/FAILED);
- *     la vuelta de AUTHORIZED a «Por cobrar» y `cancel-lapsed` (TPX, H-MPW-1: la reserva pasa a CANCELLED en la misma
+ *     los locks de agenda, `lib/booking-late-confirm-internal.ts`). Si no, recalcula con `holdLapsed`: sin `confirm`,
+ *     y nunca un PENDING + PAID (retendría el cupo para siempre, `isHoldingCapacity` solo libera UNPAID/FAILED):
+ *     `cancel-lapsed` (TPX, H-MPW-1: la reserva pasa a CANCELLED en la misma
  *     tx; si quedaba PENDING, el índice único parcial del paciente le impedía a él o al staff volver a reservar ese
- *     horario). El cobro queda PAID para conciliar y el consumidor avisa «Pago recibido fuera de término»;
+ *     horario). El cobro queda PAID para conciliar y el consumidor avisa «Pago recibido fuera de término».
+ *     CF5 (D-CF5-1, unificar con D-CF4-8): un FULL tardío también deja el copago PAID por Mercado Pago
+ *     (`["cancel-lapsed", "mark-paid"]`, en ese orden: el UPDATE de la cancelación exige el turno PENDING y el de
+ *     `mark-paid` solo «no PAID»). Antes la reserva quedaba CANCELLED + UNPAID y Facturación la escondía, mientras que
+ *     «turno muerto + FULL» sí se veía pagado: dos reglas para la misma plata. Caja no la cuenta dos veces (la rama
+ *     manual excluye Mercado Pago sin quién cobró). Un FULL AUTHORIZED va directo a PAID (sin el revert intermedio). La
+ *     seña del turnero sigue igual: AUTHORIZED → `revert-authorized` + `cancel-lapsed`; si no, solo `cancel-lapsed`;
  *   - FULL con el copago todavía no PAID → `mark-paid` (PAID + MERCADO_PAGO, sin quién cobró). Si ya estaba PAID (a mano
  *     o por otro cobro) no se pisa: es un duplicado y lo avisa el consumidor;
  *   - DEPOSIT: nada en el copago (TP-D7; la seña la suma el trigger `online_charge_sync_booking`).
@@ -280,8 +321,11 @@ export function bookingEffectFor(
       return ["none"];
     }
     if (c.origin === "TURNERO" && c.bookingStatus === "PENDING" && o.holdLapsed) {
-      // Primero la vuelta a «Por cobrar» (su UPDATE exige el turno tal cual), después la cancelación.
-      return (full || turneroDeposit) && ps === "AUTHORIZED" ? ["revert-authorized", "cancel-lapsed"] : ["cancel-lapsed"];
+      // CF5 (D-CF5-1): el FULL refleja la plata que entró, como el turno muerto (D-CF4-8). Primero la cancelación (exige
+      // el turno PENDING), después `mark-paid` (con el copago ya PAID a mano no se pisa).
+      if (full) return ps === "PAID" ? ["cancel-lapsed"] : ["cancel-lapsed", "mark-paid"];
+      // Seña: primero la vuelta a «Por cobrar» (su UPDATE exige el turno tal cual), después la cancelación.
+      return turneroDeposit && ps === "AUTHORIZED" ? ["revert-authorized", "cancel-lapsed"] : ["cancel-lapsed"];
     }
     if (c.origin === "TURNERO" && c.bookingStatus === "PENDING") effects.push("confirm");
     if (full && ps !== "PAID") effects.push("mark-paid");

@@ -70,6 +70,10 @@ export function publicStatusAmountCents(o: {
  *   - `promote`: PENDING SIN cobro de T5 (nació con el checkout legado o antes de TP-0) → la promoción de TP-0.
  *   - `reserved` / `reserved-notice`: ya está reservado (OPTIONAL, pagado, confirmado por la recepción…); con
  *     `-notice` si el «Pagar ahora» se cayó (`preference_failed`), para que el resultado repita el aviso.
+ *   - `slot-blocked` (CF5, D-CF5-9/10): el profesional bloqueó el horario mientras el paciente pagaba y la reserva se
+ *     anuló con el cobro en `slot_blocked` (M26). Antes caía en `cancelled` («la reserva se canceló»), que no le decía
+ *     por qué ni qué hacer; el wizard lo mapea a `SLOT_BLOCKED_ERROR` («Elegí otro»). Solo con el turno CANCELLED: el
+ *     motivo vive en el cobro, y un turno vivo con un cobro anulado así no existe (si lo hubiera, sigue reservado).
  */
 export type TurneroReplayStep =
   | "cancelled"
@@ -80,7 +84,11 @@ export type TurneroReplayStep =
   | "preference-error"
   | "promote"
   | "reserved"
-  | "reserved-notice";
+  | "reserved-notice"
+  | "slot-blocked";
+
+/** M26 (CF5): `OnlineCharge.cancelReason` de una reserva anulada porque el profesional bloqueó el horario. */
+const SLOT_BLOCKED_REASON = "slot_blocked";
 
 export function turneroReplayStep(o: {
   bookingStatus: string;
@@ -88,7 +96,7 @@ export function turneroReplayStep(o: {
   holdAlive: boolean;
   charge: { status: ChargeStatus; hasPreference: boolean; cancelReason: string | null } | null;
 }): TurneroReplayStep {
-  if (o.bookingStatus === "CANCELLED") return "cancelled";
+  if (o.bookingStatus === "CANCELLED") return o.charge?.cancelReason === SLOT_BLOCKED_REASON ? "slot-blocked" : "cancelled";
   const pending = o.bookingStatus === "PENDING";
   const c = o.charge;
   if (!c) return pending ? "promote" : "reserved";
@@ -117,6 +125,14 @@ export function turneroReplayStep(o: {
  *     el turno ya no espera otro cobro online) → 0; FULL sin pagar → el monto del cobro; seña → copago − señas
  *     pagadas (`remainingOf`, la misma cuenta que la agenda y la Sala).
  *   - `receipt`: solo con PAID/REFUNDED y un comprobante sano (`buildMpReceipt` devuelve null si la fila está rota).
+ *   - `blockedByPractitioner` (CF5, D-CF5-9): true si la reserva se cayó porque el profesional bloqueó el horario:
+ *     el cobro se anuló con `slot_blocked`, o el pago (AUTHORIZED, que no se puede anular) se aprobó después del bloqueo
+ *     y el consumer lo marcó con `flags.lapsed = "blocked"`. Con eso la pantalla dice «El profesional bloqueó ese
+ *     horario» / «Recibimos tu pago, pero…» sin leer el audit log. Se OMITE si es false: los fixtures y el JSON de
+ *     siempre no cambian.
+ *   - El objeto se arma campo por campo a propósito: el caller pasa la fila del cobro (`receipt: c`) y PUB le suma el
+ *     `rawPayload` para sacar `lapsed`; nada de eso (pagador, tarjeta, intentos) puede salir por un endpoint sin auth.
+ *     `lapse` es el valor YA leído con `chargeFlagsOf` (K): el payload crudo no entra a este módulo.
  */
 export function publicOnlineChargeView(o: {
   kind: "FULL" | "DEPOSIT";
@@ -126,6 +142,10 @@ export function publicOnlineChargeView(o: {
   copagoCents: number;
   onlineDepositCents: number;
   receipt: MpReceiptInput | null;
+  /** CF5: `OnlineCharge.cancelReason` (`slot_blocked` = anulado por un bloqueo del profesional). */
+  cancelReason?: string | null;
+  /** CF5: `chargeFlagsOf(rawPayload).lapsed` (`"late" | "occupied" | "blocked"`), ya leído por el caller. */
+  lapse?: string | null;
 }): PublicBookingOnlineCharge {
   const settled = o.status === "PAID" || o.status === "REFUNDED";
   const remainingCents =
@@ -135,13 +155,25 @@ export function publicOnlineChargeView(o: {
         : o.amountCents
       : remainingOf({ resolvedCopagoCents: o.copagoCents, onlineDepositCents: o.onlineDepositCents });
   const view = settled && o.receipt ? buildMpReceipt(o.receipt) : null;
-  return {
+  const out: PublicBookingOnlineCharge = {
     kind: o.kind,
     status: o.status,
     amountCents: o.amountCents,
     remainingCents,
     receipt: view ? mpReceiptSummary(view) : null,
   };
+  if (o.cancelReason === SLOT_BLOCKED_REASON || o.lapse === "blocked") out.blockedByPractitioner = true;
+  return out;
+}
+
+/**
+ * CF5 (F6, D-CF5-12): adónde apunta «Intentar de nuevo». Antes era el `checkoutUrl` del cobro en un `next/link`: el
+ * prefetch lo pedía solo, nadie le preguntaba a Mercado Pago si ya había un pago aprobado sin notificar y el paciente
+ * podía pagar dos veces. Ahora es un POST al server (`app/(booking)/booking/[id]/pagar/route.ts`, PUB), que vence la
+ * preferencia, busca el pago, lo consume si existe y solo si no hay ninguno la reabre (fail closed).
+ */
+export function publicPayRetryUrl(bookingId: string): string {
+  return `/booking/${encodeURIComponent(bookingId)}/pagar`;
 }
 
 /**
@@ -154,28 +186,46 @@ export function publicOnlineChargeView(o: {
  *   - `expired`: PENDING con la pasarela cerrada, o con el cobro vencido/anulado → «Se terminó el tiempo para pagar» →
  *     «Elegir otro horario».
  *   - `wait`: MP está procesando un pago (AUTHORIZED): reintentar sería un segundo pago; se espera al webhook.
+ *   - `blocked` (CF5, D-CF5-9): el profesional bloqueó el horario. O ya se anuló (cobro `slot_blocked`), o sigue
+ *     PENDING y el server lo vio con `slotBlockedVerdict` (`blocked: true`): no se reabre el pago, «Elegí otro». Le gana
+ *     a `retry` y a `expired` (es el motivo concreto); no a `wait` (un AUTHORIZED no se anula: si se aprueba, el
+ *     backstop no da turno y el «Recibimos tu pago, pero…» sale de `blockedByPractitioner`) ni a PAID/REFUNDED.
  *   - `none`: no es una reserva esperando pago (confirmada, cancelada, pagada, OPTIONAL…): la página sigue como antes.
  * `remainingMs` solo con `retry`. Puro: `now` del caller.
+ * `charge.cancelReason` y `blocked` son opcionales solo por compatibilidad con el caller de CF4
+ * (`loadPublicPayRetry`) hasta que PUB lo cablee; sin ellos, el comportamiento es el de CF4.
  */
 export type PublicPayRetry =
   | { kind: "retry"; remainingMs: number }
   | { kind: "expired" }
   | { kind: "wait" }
+  | { kind: "blocked" }
   | { kind: "none" };
 
 export function publicPayRetryStep(o: {
   bookingStatus: string;
   createdAt: Date;
-  charge: { status: ChargeStatus } | null;
+  charge: { status: ChargeStatus; cancelReason?: string | null } | null;
+  /** CF5: el server vio un bloqueo sobre el horario (`slotBlockedVerdict`) con la reserva todavía PENDING. */
+  blocked?: boolean;
   now: Date;
 }): PublicPayRetry {
-  if (o.bookingStatus !== "PENDING" || !o.charge) return { kind: "none" };
-  switch (o.charge.status) {
+  if (!o.charge) return { kind: "none" };
+  const c = o.charge;
+  // Anulada por el bloqueo (BLK/EXC): el turno ya está CANCELLED, por eso va antes del filtro de PENDING.
+  if (o.bookingStatus === "CANCELLED" && c.status === "CANCELLED" && c.cancelReason === SLOT_BLOCKED_REASON) {
+    return { kind: "blocked" };
+  }
+  if (o.bookingStatus !== "PENDING") return { kind: "none" };
+  switch (c.status) {
     case "PAID":
     case "REFUNDED":
       return { kind: "none" };
     case "AUTHORIZED":
       return { kind: "wait" };
+  }
+  if (o.blocked || c.cancelReason === SLOT_BLOCKED_REASON) return { kind: "blocked" };
+  switch (c.status) {
     case "ACTIVE":
       return publicPaymentWindowOpen(o.createdAt, o.now)
         ? { kind: "retry", remainingMs: publicPaymentRemainingMs(o.createdAt, o.now) }

@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import type { DbClient } from "@/lib/rls";
+import type { ChargeCancelReason } from "@/lib/online-payments-types";
 
 /**
  * Cancelación en LOTE dentro de una transacción ajena (B4.1, para el candado
@@ -37,7 +38,18 @@ import type { DbClient } from "@/lib/rls";
  *
  * Lock order: el caller ya tomó lo suyo (p. ej. el lock de sedes); esto solo
  * agrega locks de fila sobre Booking, en orden de id (sin ciclos entre dos
- * lotes que se pisen).
+ * lotes que se pisen) y, con `liveCharges`, DESPUÉS el UPDATE de OnlineCharge
+ * (orden C2 (1e): Booking → OnlineCharge, el mismo del webhook de MP).
+ *
+ * CF5 (HOLD, D-CF5-9 / D-CF5-16) — `liveCharges`: además anula, en UNA
+ * sentencia (`UPDATE … RETURNING`), los cobros ACTIVE (TURNERO y LINK) de los
+ * turnos que efectivamente se cancelaron, y devuelve sus ids para que el caller
+ * venza las preferencias después del COMMIT. Motivo (F7): un bloqueo cancelaba
+ * la reserva del turnero y dejaba su cobro vivo, así que el paciente podía
+ * pagar un turno ya cancelado. Un cobro AUTHORIZED (pago en curso) NO se toca:
+ * el guard de M18 no permite AUTHORIZED→CANCELLED y su turno ya se saltea como
+ * `has-payment`. Sin el flag (Planes) todo queda como antes, salida incluida:
+ * Planes sigue dependiendo del cron, que además vence la preferencia.
  */
 export type CancelSkipReason = "not-found" | "not-active" | "has-payment";
 
@@ -61,19 +73,37 @@ const ACTIVE = new Set(["PENDING", "CONFIRMED"]);
 const MONEY = ["PAID", "AUTHORIZED", "REFUNDED"] as const;
 const MONEY_SET = new Set<string>(MONEY);
 
+/** Motivos con los que un lote anula los cobros vivos de sus turnos (`OnlineCharge_cancel_check` de M26). */
+export type LiveChargesCancelReason = Extract<ChargeCancelReason, "slot_blocked" | "booking_cancelled">;
+
+type CancelBookingsInput = {
+  tenantId: string;
+  bookingIds: readonly string[];
+  reason: string;
+  actorId: string | null;
+  /** Acción del audit; default `booking.cancel.bulk`. */
+  auditAction?: string;
+  /** CF5 (D-CF5-16): anular también los cobros ACTIVE de los turnos cancelados (ver cabecera). */
+  liveCharges?: { cancelReason: LiveChargesCancelReason };
+};
+
+export type CancelBookingsWithChargesResult = CancelBookingsResult & { cancelledChargeIds: string[] };
+
+// Sobrecargas: sin `liveCharges` la salida es EXACTAMENTE la de antes (hay tests y callers de Planes que la comparan
+// con `toEqual`); con el flag suma `cancelledChargeIds`.
 export async function cancelBookingsInTx(
   tx: DbClient,
-  o: {
-    tenantId: string;
-    bookingIds: readonly string[];
-    reason: string;
-    actorId: string | null;
-    /** Acción del audit; default `booking.cancel.bulk`. */
-    auditAction?: string;
-  }
-): Promise<CancelBookingsResult> {
+  o: CancelBookingsInput & { liveCharges: { cancelReason: LiveChargesCancelReason } }
+): Promise<CancelBookingsWithChargesResult>;
+export async function cancelBookingsInTx(tx: DbClient, o: CancelBookingsInput): Promise<CancelBookingsResult>;
+export async function cancelBookingsInTx(
+  tx: DbClient,
+  o: CancelBookingsInput
+): Promise<CancelBookingsResult | CancelBookingsWithChargesResult> {
+  const withCharges = <R extends CancelBookingsResult>(r: R, chargeIds: string[] = []) =>
+    o.liveCharges ? { ...r, cancelledChargeIds: chargeIds } : r;
   const ids = [...new Set(o.bookingIds)].sort();
-  if (ids.length === 0) return { cancelled: [], skipped: [] };
+  if (ids.length === 0) return withCharges({ cancelled: [], skipped: [] });
 
   await tx.$queryRaw`
     SELECT id FROM "Booking"
@@ -112,7 +142,7 @@ export async function cancelBookingsInTx(
       skipped.push({ id, reason: "has-payment" });
     } else toCancel.push(r);
   }
-  if (toCancel.length === 0) return { cancelled: [], skipped };
+  if (toCancel.length === 0) return withCharges({ cancelled: [], skipped });
 
   const res = await tx.booking.updateMany({
     where: {
@@ -143,14 +173,37 @@ export async function cancelBookingsInTx(
       payload: { reason: o.reason, previousStatus: r.status },
     })),
   });
-  return {
-    cancelled: toCancel.map((r) => ({
-      id: r.id,
-      patientId: r.patientId,
-      practitionerId: r.practitionerId,
-      scheduledFor: r.scheduledFor,
-      roomId: r.roomId,
-    })),
-    skipped,
-  };
+  let cancelledChargeIds: string[] = [];
+  if (o.liveCharges) {
+    // UNA sentencia para todo el lote (no una por turno: un candado de rango puede cancelar decenas). Solo ACTIVE:
+    // AUTHORIZED→CANCELLED lo rechaza el guard de M18 y un PAID/EXPIRED ya no se paga por esta preferencia. Reloj
+    // y forma de `cancelLiveLinksForBookingInTx` (lib/payment-links-internal.ts): columnas TIMESTAMP(3) en UTC.
+    const nowIso = new Date().toISOString();
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE "OnlineCharge"
+         SET "status" = 'CANCELLED',
+             "cancelledAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC'),
+             "cancelledByUserId" = ${o.actorId},
+             "cancelReason" = ${o.liveCharges.cancelReason},
+             "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
+       WHERE "tenantId" = ${o.tenantId}
+         AND "bookingId" IN (${Prisma.join(toCancel.map((r) => r.id))})
+         AND "origin" IN ('TURNERO', 'LINK')
+         AND "status" = 'ACTIVE'
+      RETURNING "id"`;
+    cancelledChargeIds = rows.map((r) => r.id).sort();
+  }
+  return withCharges(
+    {
+      cancelled: toCancel.map((r) => ({
+        id: r.id,
+        patientId: r.patientId,
+        practitionerId: r.practitionerId,
+        scheduledFor: r.scheduledFor,
+        roomId: r.roomId,
+      })),
+      skipped,
+    },
+    cancelledChargeIds
+  );
 }

@@ -26,6 +26,8 @@ import { bookingFieldAccess } from "@/lib/booking-field-access";
 import { getParticularCopagoCents, resolveBookingCopagoCents } from "@/lib/billing-internal";
 import type { PatientAdminCore, PatientBookingFull, PatientCoreWithAccess } from "@/lib/patients-types";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
+import { Prisma } from "@prisma/client";
+import { chargeSeenAtCollectSql, effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
 
 /**
  * P0-S07sp (E1, PD-13): ¿el actor ve la lista de turnos y el estado de cobro
@@ -409,6 +411,9 @@ export async function patientBookingsAllInTx(
   // `manualNet` (lib/dashboard.ts, TP-ZF1 M1): DEPOSIT, REFUNDED con `refundedAt > copagoPaidAt` y acreditada antes del
   // cobro (`settledAt <= copagoPaidAt`), solo con cobro a mano (no un PAID que escribió el webhook: MERCADO_PAGO sin
   // quién cobró). En el LATERAL y no en otra query: el perfil tiene presupuesto de sentencias (pf2-profile-budget).
+  // CF5 (M26, sesión EFF): por el turno y el efecto EFECTIVOS del cobro (`lib/online-charge-effective-sql.ts`) y «visto al
+  // cobrar» = `COALESCE(imputedAt, settledAt) <= copagoPaidAt`: una seña imputada a este turno y reintegrada después del
+  // cobro a mano también deja el percibido en el resto (`[CF5-EFF2]`); con `c."bookingId"` quedaba en el turno de origen.
   const extras = ids.length
     ? await tx.$queryRaw<
         {
@@ -430,8 +435,9 @@ export async function patientBookingsAllInTx(
         JOIN "Practitioner" p ON p."id" = b."practitionerId"
         JOIN "UserProfile" u ON u."id" = p."userId"
         LEFT JOIN LATERAL (SELECT sum(c."amountCents") AS "cents" FROM "OnlineCharge" c
-            WHERE c."tenantId" = b."tenantId" AND c."bookingId" = b."id" AND c."kind" = 'DEPOSIT'
-              AND c."status" = 'REFUNDED' AND c."refundedAt" > b."copagoPaidAt" AND c."settledAt" <= b."copagoPaidAt"
+            WHERE c."tenantId" = b."tenantId" AND ${effectiveBookingSql("c", Prisma.sql`b."id"`)} AND ${effectiveKindSql("c", "DEPOSIT")}
+              AND c."status" = 'REFUNDED' AND c."refundedAt" > b."copagoPaidAt"
+              AND ${chargeSeenAtCollectSql("c", Prisma.sql`b."copagoPaidAt"`)}
               AND b."paymentStatus" = 'PAID'
               AND NOT COALESCE(b."copagoPaymentMethod" = 'MERCADO_PAGO' AND b."copagoCollectedById" IS NULL, false)) r ON true
         WHERE b."tenantId" = ${actor.tenantId} AND b."id" = ANY(${ids})`

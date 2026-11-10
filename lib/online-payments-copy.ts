@@ -184,13 +184,23 @@ const AR_WEEKDAY_SHORT = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"] as 
  * `lib/datetime-ar.ts`: un turno de las 23:30 AR es del día siguiente en UTC.
  */
 export function defaultLinkConcept(startsAt: Date | string): string {
+  const when = bookingWhenLabel(startsAt);
+  return when ? `Turno del ${when}` : "Turno";
+}
+
+/**
+ * «lun 20/10 a las 10:00» en hora AR (CF5): el «cuándo» de un turno en el copy de la imputación y el reintegro («pasa al
+ * turno del …», «Este pago cubre el turno del …»). Misma forma que el concepto del link (TP-UI-D12), sin el servicio.
+ * Fecha inválida → "".
+ */
+export function bookingWhenLabel(startsAt: Date | string): string {
   const d = typeof startsAt === "string" ? new Date(startsAt) : startsAt;
-  if (Number.isNaN(d.getTime())) return "Turno";
+  if (Number.isNaN(d.getTime())) return "";
   const [, mm, dd] = toARDateKey(d).split("-");
   const min = toARMinutes(d);
   const hh = String(Math.floor(min / 60)).padStart(2, "0");
   const mi = String(min % 60).padStart(2, "0");
-  return `Turno del ${AR_WEEKDAY_SHORT[toARDow(d)]} ${dd}/${mm} a las ${hh}:${mi}`;
+  return `${AR_WEEKDAY_SHORT[toARDow(d)]} ${dd}/${mm} a las ${hh}:${mi}`;
 }
 
 // ── Turnero (§25.5 / §25.10) ────────────────────────────────────────────────────────────────────────────────────────
@@ -251,7 +261,20 @@ export const ONLINE_PAYMENT_NOTIFICATION_COPY = {
   // TP-D24): el pago llegó fuera de término o el horario ya no estaba libre → no hay turno. Lo emite
   // `lib/mp-connect/consume.ts` (cuerpo = `<servicio> · <paciente>. ` + esto).
   lateHoldTitle: (amount: string) => `Pago recibido fuera de término · ${amount}`,
-  lateHoldBody: "No se asignó turno. Reintegralo desde Mercado Pago o escribile al paciente para darle otro horario.",
+  // CF5 (D-CF5-2..7): la app ya imputa y reintegra (Cobros); antes decía «Reintegralo desde Mercado Pago o escribile al
+  // paciente para darle otro horario».
+  lateHoldBody: "No se asignó turno. Imputalo a otro turno del paciente con el mismo profesional, o reintegralo desde Cobros.",
+  // CF5 (D-CF5-9/11): el profesional bloqueó el horario (bloqueo, día cerrado, horario especial) mientras el paciente
+  // pagaba. Lo emite el consumidor con `cancelReason = slot_blocked` o `flags.lapsed = blocked`.
+  blockedHoldTitle: (amount: string) => `Pago de un horario bloqueado · ${amount}`,
+  blockedHoldBody:
+    "El horario se bloqueó mientras el paciente pagaba: no se asignó turno. Imputalo a otro turno del paciente o reintegralo desde Cobros.",
+  // CF5 (D-CF5-8): el único reintegro automático, el del segundo pago de MP sobre el mismo cobro.
+  duplicateRefundedTitle: (amount: string) => `Pago duplicado reintegrado · ${amount}`,
+  duplicateRefundedBody: "El paciente pagó dos veces: el segundo pago se reintegró solo.",
+  duplicateRefundFailedBody: "No pudimos reintegrarlo solo: reintegralo desde Cobros o desde Mercado Pago.",
+  // CF5: turno muerto (CANCELLED / NO_SHOW) + pago. Reemplaza «si corresponde, reintegralo desde Mercado Pago».
+  deadPaidBody: "El turno no se reactivó. Imputalo a otro turno del paciente o reintegralo desde Cobros.",
   cancelledLinkTitle: (amount: string) => `Pago de un link anulado · ${amount}`,
   mismatchTitle: (amount: string) => `Pago con monto distinto · ${amount}`,
   mismatchBody: (expected: string) => `Esperábamos ${expected}. Revisalo en Mercado Pago.`,
@@ -259,3 +282,88 @@ export const ONLINE_PAYMENT_NOTIFICATION_COPY = {
   disputeTitle: (amount: string) => `Pago en disputa · ${amount}`,
   linkBody: (patient: string) => `Link de pago · ${patient}`,
 } as const;
+
+// ── CF5: imputar y reintegrar (cf5-design-mon §3.1, literales) ──────────────────────────────────────────────────────
+
+/**
+ * Imputar un pago a otro turno del MISMO paciente y profesional (D-CF5-2..6). `amount`, `rest` y `owed` llegan ya
+ * formateados con `formatARS`; `when` con `bookingWhenLabel` («lun 20/10 a las 10:00»).
+ */
+export const IMPUTE_COPY = {
+  action: "Imputar a un turno",
+  title: "Imputar el pago a otro turno",
+  lead: (amount: string, pro: string) => `${amount} con ${pro}. Elegí el turno impago al que corresponde.`,
+  fitExact: "Lo cubre entero",
+  fitPartial: (rest: string) => `Queda ${rest} por cobrar`,
+  fitExcess: (owed: string) => `El pago supera lo que falta (${owed})`,
+  confirmTitle: "¿Imputar el pago?",
+  confirmLabel: "Imputar",
+  confirmBody: (amount: string, when: string, rest: string | null) =>
+    `${amount} pasa al turno del ${when}. ${rest ? `Queda ${rest} por cobrar.` : "El turno queda pagado."} No se puede deshacer.`,
+  done: (when: string) => `Pago imputado al turno del ${when}`,
+  empty: "No hay turnos impagos de este paciente con este profesional.",
+  stale: "Ese turno cambió. Recargamos la lista.",
+  excess: "El pago supera lo que falta cobrar de ese turno. Elegí otro turno o reintegralo.",
+  otherPractitioner:
+    "Solo se imputa a un turno del mismo profesional. Si es de otro, reintegralo y que el paciente reserve con ese profesional.",
+  alreadyImputed: "Este pago ya se imputó a otro turno.",
+  notPaid: "Este pago no está acreditado.",
+  sourceLive: "Este pago es de un turno vigente: no se puede mover.",
+  sourceCollected: "El turno de origen se cobró en el consultorio: reintegrá la seña en vez de imputarla.",
+  disputed: "Hay un reclamo abierto en Mercado Pago: resolvelo desde Mercado Pago.",
+  partialRefund: "Este pago tiene un reintegro parcial en Mercado Pago: no se puede imputar.",
+  refundPending: "Hay un reintegro en curso.",
+  inFlight: "Hay un pago de Mercado Pago en proceso para ese turno.",
+  notLive: "Ese turno ya no está por cobrar. Elegí otro.",
+} as const;
+
+/** De dónde vino un pago imputado, visto desde el turno destino (`ChargeImputationView` «in»). */
+export const IMPUTATION_VIEW_COPY = {
+  fromBooking: (when: string) => `Turno del ${when}`,
+  fromFreeLink: "Link de pago sin turno",
+  fromUnknown: "Otro turno",
+} as const;
+
+/** Reintegrar desde la app (D-CF5-7: siempre total, solo el dueño de la cuenta). */
+export const REFUND_COPY = {
+  action: "Reintegrar",
+  confirmTitle: (amount: string) => `¿Reintegrar ${amount}?`,
+  confirmLabel: "Reintegrar",
+  confirmBody: "Mercado Pago le devuelve el pago entero al paciente. No se puede deshacer.",
+  imputedWarning: (when: string) => `Este pago cubre el turno del ${when}: si lo reintegrás, ese turno vuelve a quedar por cobrar.`,
+  done: (amount: string) => `Reintegro hecho: Mercado Pago ya le devolvió ${amount}.`,
+  requested: "Pedimos el reintegro: Mercado Pago lo confirma en unos minutos.",
+  failed: (why: string) => `Mercado Pago no hizo el reintegro (${why}). Probá de nuevo o hacelo desde Mercado Pago.`,
+  ownerPractitioner: (pro: string) => `Lo reintegra ${pro} desde Cobros o desde su Mercado Pago.`,
+  ownerClinic: "Lo reintegra el Titular desde Cobros (con la verificación en dos pasos) o desde Mercado Pago.",
+  disconnected: "La cuenta de Mercado Pago está desconectada: reintegralo desde Mercado Pago.",
+  reauth: "Reconectá tu Mercado Pago para reintegrar.",
+  // CF5-K (no está en §3.1): el motivo `already-refunded` de `refundBlocker` necesita su texto.
+  alreadyRefunded: "Este pago ya se reintegró.",
+} as const;
+
+/** Reservas online que se están pagando bajo un bloqueo nuevo (D-CF5-9: avisar y anular). */
+export const HOLDS_COPY = {
+  warn: (n: number) =>
+    `Hay ${n} ${n === 1 ? "reserva online pagándose" : "reservas online pagándose"} en ese horario: se van a anular y el paciente va a ver «El profesional bloqueó ese horario».`,
+  inFlight: (n: number) =>
+    `${n} con un pago en proceso en Mercado Pago no se ${n === 1 ? "puede" : "pueden"} anular: si se acredita, no se asigna turno y te avisamos para reintegrarlo.`,
+  confirm: "Bloquear igual",
+  // CF5-K: el literal de §3.1 decía «Se anuló 1 reserva online que se estaban pagando» (concordancia en singular).
+  done: (n: number) =>
+    n === 1 ? "Se anuló 1 reserva online que se estaba pagando." : `Se anularon ${n} reservas online que se estaban pagando.`,
+} as const;
+
+/**
+ * Lo que ve el PACIENTE (turnero y pantalla del resultado) cuando el profesional bloqueó el horario mientras pagaba, o
+ * cuando no pudimos consultar el pago a MP (D-CF5-12: fail closed, no se reabre el pago). `slotBlocked` es el error del
+ * replay del wizard (`SLOT_BLOCKED_ERROR`); `paidBlockedLead`, la bajada de la variante `blocked` con el pago acreditado.
+ * La pantalla del resultado copia estos literales con paridad fijada por test (no importa este módulo: peso de ruta).
+ */
+export const PUBLIC_SLOT_BLOCKED_COPY = {
+  slotBlocked: "El profesional bloqueó ese horario. Elegí otro.",
+  paidBlockedLead:
+    "Recibimos tu pago, pero el profesional bloqueó ese horario. El consultorio te va a reintegrar el pago o darte otro turno.",
+  verifyUnavailable: "No pudimos verificar tu pago con Mercado Pago. Esperá unos segundos y probá de nuevo.",
+} as const;
+export const SLOT_BLOCKED_ERROR = PUBLIC_SLOT_BLOCKED_COPY.slotBlocked;

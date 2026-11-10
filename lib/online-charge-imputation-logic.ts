@@ -1,0 +1,241 @@
+/**
+ * [CF5-K] Reglas puras de la imputación de un cobro online a otro turno y de su reintegro (CF5, `cf5-design-mon.md`
+ * §3.1; decisiones D-CF5-2..8, confirmadas por Martin el 10-nov: imputación exacta y parcial, siempre al mismo
+ * profesional; reintegro por el dueño de la cuenta, siempre total).
+ *
+ * Por qué fuera del server: la UI (UIM: drawer «Imputar», botón «Reintegrar») habilita y explica con estas mismas
+ * funciones, y el server (IMP/ACT) las vuelve a correr con los hechos leídos BAJO LOCK. Si fueran dos copias, el botón
+ * y la action divergirían (el mismo cuidado que `canCollectCopago`). Puro y client-safe: sin DB, sin red, sin
+ * `@prisma/client`; los estados van como string (como `lib/online-charge-logic.ts`).
+ *
+ * Lo que NO decide esto: que el destino sea del mismo paciente y profesional lo frena además el guard de M26 (P0001) y
+ * la FK compuesta (23503); que no haya dos imputaciones, el guard. Esto es la primera barrera y el copy, no la única.
+ */
+import { remainingOf, type ChargeStatus } from "@/lib/online-charge-logic";
+import { IMPUTE_COPY, REFUND_COPY } from "@/lib/online-payments-copy";
+import type { Capability } from "@/lib/capabilities";
+
+const isCents = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n);
+const DISPUTED: ReadonlySet<string> = new Set(["in_mediation", "charged_back"]);
+
+// ── Origen (D-CF5-4) ────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type ImputationSourceFacts = {
+  status: ChargeStatus;
+  imputedBookingId: string | null;
+  /** El turno de origen (`bookingId`); null = link FREE sin turno. */
+  source: { status: string; paymentStatus: string; copagoPaymentMethod: string | null; copagoCollectedById: string | null } | null;
+  mpStatus: string | null;
+  /** máx. attempts[].refundedCents (F4) */
+  refundedCents: number;
+  refundState: "requested" | "failed" | null;
+};
+
+export type ImputationBlocker =
+  | "not-paid"
+  | "already-imputed"
+  | "source-live"
+  | "source-collected"
+  | "disputed"
+  | "partial-refund"
+  | "refund-pending";
+
+/**
+ * ¿Se puede mover este pago a otro turno? `null` = sí. Precedencia = el orden del union (lo primero que hay que
+ * resolver):
+ * - `not-paid`: solo un cobro PAID (el guard de M26 exige lo mismo, y no cambiar el estado en el mismo UPDATE);
+ * - `already-imputed`: la imputación es write-once (D-CF5-5: un error se corrige reintegrando);
+ * - `source-live`: el turno de origen tiene que estar CANCELLED o NO_SHOW (un pago de un turno vigente es de ese turno);
+ * - `source-collected`: el origen se cobró EN EL CONSULTORIO (con quién cobró, o con otro medio que Mercado Pago). Pasa
+ *   con la seña de un turno que después se cobró entero a mano: imputar la seña sumaría plata que el paciente ya pagó
+ *   dos veces; lo que corresponde es reintegrarla (F9). PAID por Mercado Pago sin quién cobró es el `mark-paid` del
+ *   propio cobro (D-CF4-8 / D-CF5-1) y sí se puede mover (IMP le hace `unmark-paid`);
+ * - `disputed`: reclamo abierto en MP (mediación o contracargo): la plata puede volver sola;
+ * - `partial-refund`: MP informa un reintegro parcial como `approved` sin transición (F4): el cobro sigue PAID pero ya
+ *   no vale su `amountCents`; Caja, Ingresos y Facturación suman `amountCents` (TP-D25), así que no se imputa;
+ * - `refund-pending`: hay un reintegro pedido que MP todavía no confirmó. Uno que FALLÓ no bloquea: la plata sigue en
+ *   la cuenta del consultorio.
+ */
+export function imputationBlocker(s: ImputationSourceFacts): ImputationBlocker | null {
+  if (s.status !== "PAID") return "not-paid";
+  if (s.imputedBookingId) return "already-imputed";
+  if (s.source) {
+    if (s.source.status !== "CANCELLED" && s.source.status !== "NO_SHOW") return "source-live";
+    const byHand =
+      s.source.paymentStatus === "PAID" && (s.source.copagoPaymentMethod !== "MERCADO_PAGO" || s.source.copagoCollectedById !== null);
+    if (byHand) return "source-collected";
+  }
+  if (s.mpStatus && DISPUTED.has(s.mpStatus)) return "disputed";
+  // Un valor basura (no entero / negativo) no es «sin reintegro»: fail closed.
+  if (!isCents(s.refundedCents) || s.refundedCents !== 0) return "partial-refund";
+  if (s.refundState === "requested") return "refund-pending";
+  return null;
+}
+
+// ── Destino (D-CF5-3) ───────────────────────────────────────────────────────────────────────────────────────────────
+
+export type ImputationTargetFacts = {
+  id: string;
+  patientId: string | null;
+  practitionerId: string;
+  status: string;
+  paymentStatus: string;
+  /** Un `Payment` legado PAID o AUTHORIZED del turno. */
+  legacyPaid: boolean;
+  /** Un cobro online AUTHORIZED (efectivo) sobre el turno. */
+  inFlight: boolean;
+  resolvedCopagoCents: number;
+  onlineDepositCents: number;
+};
+
+export type TargetBlocker =
+  | "same-booking"
+  | "other-patient"
+  | "other-practitioner"
+  | "not-live"
+  | "already-paid"
+  | "in-flight"
+  | "nothing-owed";
+
+/**
+ * ¿Este turno puede recibir el pago? `null` = sí.
+ * - mismo paciente y mismo profesional (D-CF5-6, decisión de Martin): un pago a la cuenta de un profesional no cubre el
+ *   turno de otro; si es de otro, se reintegra y el paciente reserva con ese profesional;
+ * - CONFIRMED o COMPLETED: una reserva PENDING del turnero queda afuera (imputar sería confirmarla, y eso pide los
+ *   locks de agenda); CANCELLED/NO_SHOW no tienen nada que cobrar;
+ * - copago UNPAID o FAILED, sin `Payment` legado ni pago de Mercado Pago en proceso (cobrar dos veces);
+ * - y que falte algo (`remainingOf`, la misma cuenta que «Por cobrar»).
+ */
+export function targetBlocker(
+  charge: { bookingId: string | null; patientId: string; practitionerId: string },
+  t: ImputationTargetFacts
+): TargetBlocker | null {
+  if (charge.bookingId != null && t.id === charge.bookingId) return "same-booking";
+  if (t.patientId == null || t.patientId !== charge.patientId) return "other-patient";
+  if (t.practitionerId !== charge.practitionerId) return "other-practitioner";
+  if (t.status !== "CONFIRMED" && t.status !== "COMPLETED") return "not-live";
+  if (t.paymentStatus === "AUTHORIZED" || t.inFlight) return "in-flight";
+  if (t.legacyPaid || (t.paymentStatus !== "UNPAID" && t.paymentStatus !== "FAILED")) return "already-paid";
+  if (remainingOf(t) <= 0) return "nothing-owed";
+  return null;
+}
+
+/**
+ * Cuánto del turno cubre el pago (D-CF5-2: sin excedente; no hay «saldo a favor» fuera de los planes).
+ * - `exact`: lo cubre entero → el turno queda PAID por Mercado Pago (`imputedKind` FULL);
+ * - `partial`: cubre una parte → cuenta como seña (`imputedKind` DEPOSIT; el trigger de M26 la suma a
+ *   `onlineDepositCents`) y queda `afterCents` por cobrar;
+ * - `excess`: el pago supera lo que falta → no se imputa (se reintegra). `afterCents` = lo que falta hoy, sin cambios.
+ * Un monto o un saldo que no son centavos enteros > 0 → `excess` (fail closed: nunca se imputa algo que no sale limpio).
+ */
+export function imputationFit(
+  amountCents: number,
+  remainingCents: number
+):
+  | { fit: "exact"; imputedKind: "FULL"; afterCents: 0 }
+  | { fit: "partial"; imputedKind: "DEPOSIT"; afterCents: number }
+  | { fit: "excess"; imputedKind: null; afterCents: number } {
+  const remaining = isCents(remainingCents) && remainingCents > 0 ? remainingCents : 0;
+  if (!isCents(amountCents) || amountCents <= 0 || remaining === 0 || amountCents > remaining) {
+    return { fit: "excess", imputedKind: null, afterCents: remaining };
+  }
+  if (amountCents === remaining) return { fit: "exact", imputedKind: "FULL", afterCents: 0 };
+  return { fit: "partial", imputedKind: "DEPOSIT", afterCents: remaining - amountCents };
+}
+
+/** Copy de cada motivo por el que no se imputa (IMPUTE_COPY, literal de §3.1). Los del destino sin texto propio = «ya no está por cobrar». */
+export function imputationBlockerCopy(r: ImputationBlocker | TargetBlocker | "excess" | "stale"): string {
+  switch (r) {
+    case "not-paid":
+      return IMPUTE_COPY.notPaid;
+    case "already-imputed":
+      return IMPUTE_COPY.alreadyImputed;
+    case "source-live":
+      return IMPUTE_COPY.sourceLive;
+    case "source-collected":
+      return IMPUTE_COPY.sourceCollected;
+    case "disputed":
+      return IMPUTE_COPY.disputed;
+    case "partial-refund":
+      return IMPUTE_COPY.partialRefund;
+    case "refund-pending":
+      return IMPUTE_COPY.refundPending;
+    case "other-practitioner":
+      return IMPUTE_COPY.otherPractitioner;
+    case "in-flight":
+      return IMPUTE_COPY.inFlight;
+    case "excess":
+      return IMPUTE_COPY.excess;
+    case "stale":
+      return IMPUTE_COPY.stale;
+    case "same-booking":
+    case "other-patient":
+    case "not-live":
+    case "already-paid":
+    case "nothing-owed":
+      return IMPUTE_COPY.notLive;
+  }
+}
+
+// ── Reintegro (D-CF5-7) ─────────────────────────────────────────────────────────────────────────────────────────────
+
+export type RefundPermission = { kind: "allowed"; stepUp: boolean } | { kind: "owner-only"; owner: "practitioner" | "clinic-owner" } | null;
+
+/**
+ * Quién reintegra (D-CF5-7, decisión de Martin: el dueño de la cuenta, porque la plata sale de SU Mercado Pago):
+ * - soporte nunca (no tiene `billing.*` y además no mueve plata ajena) → null;
+ * - quien no puede cobrar ese turno (`canCollectCopago` con el profesional del cobro) ni lo ve → null;
+ * - cuenta de un PROFESIONAL: solo ese profesional (sin step-up: es su cuenta, como conectarla); el resto
+ *   (Secretaría, Titular, co-titular) ve «Lo reintegra <profesional>…» (`owner-only`);
+ * - cuenta del CONSULTORIO: el Titular principal (`account.owner`; el co-titular no lo tiene) con verificación en dos
+ *   pasos, igual que conectar o desconectar esa cuenta (`lib/mp-connect-actions.ts`); el resto, `owner-only`.
+ */
+export function refundPermission(o: {
+  support: boolean;
+  caps: ReadonlySet<Capability>;
+  actorPractitionerId: string | null;
+  chargePractitionerId: string;
+  account: { kind: "PRACTITIONER" | "CLINIC"; practitionerId: string | null };
+}): RefundPermission {
+  if (o.support) return null;
+  // = canCollectCopago (lib/capabilities.ts) inline: este módulo es client-safe y capabilities trae el mapa de roles.
+  const collects =
+    o.caps.has("billing.collect") ||
+    (o.caps.has("billing.collectOwn") && o.actorPractitionerId != null && o.actorPractitionerId === o.chargePractitionerId);
+  if (!collects) return null;
+  if (o.account.kind === "PRACTITIONER") {
+    const owner = o.account.practitionerId != null && o.actorPractitionerId === o.account.practitionerId;
+    return owner ? { kind: "allowed", stepUp: false } : { kind: "owner-only", owner: "practitioner" };
+  }
+  return o.caps.has("account.owner") ? { kind: "allowed", stepUp: true } : { kind: "owner-only", owner: "clinic-owner" };
+}
+
+export type RefundBlocker = "not-paid" | "already-refunded" | "disputed" | "refund-pending";
+
+/**
+ * ¿Se puede pedir el reintegro? `null` = sí. Siempre TOTAL (D-CF5-7: Caja, Ingresos y Facturación suman `amountCents`
+ * de los PAID, TP-D25; un parcial dejaría esos números mal). Un reintegro que falló se puede reintentar: la clave de
+ * idempotencia es la misma (`kinesoft-refund-<id>`), así que MP no devuelve dos veces.
+ */
+export function refundBlocker(o: { status: ChargeStatus; mpStatus: string | null; refundState: "requested" | "failed" | null }): RefundBlocker | null {
+  if (o.status === "REFUNDED") return "already-refunded";
+  if (o.status !== "PAID") return "not-paid";
+  if (o.mpStatus && DISPUTED.has(o.mpStatus)) return "disputed";
+  if (o.refundState === "requested") return "refund-pending";
+  return null;
+}
+
+/** Copy de cada motivo por el que no se reintegra. */
+export function refundBlockerCopy(r: RefundBlocker): string {
+  switch (r) {
+    case "not-paid":
+      return IMPUTE_COPY.notPaid;
+    case "already-refunded":
+      return REFUND_COPY.alreadyRefunded;
+    case "disputed":
+      return IMPUTE_COPY.disputed;
+    case "refund-pending":
+      return IMPUTE_COPY.refundPending;
+  }
+}
+

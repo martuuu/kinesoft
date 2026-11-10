@@ -3,9 +3,10 @@ import { Prisma } from "@prisma/client";
 import { prismaService } from "@/lib/db";
 import { mpConnectMode } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { mpFetch } from "@/lib/mp-connect/http";
+import { mpFetch, type MpFetchResult } from "@/lib/mp-connect/http";
 import { refreshTokens } from "@/lib/mp-connect/oauth-client";
 import { markAccountReauthRequiredInTx, restoreActiveAfterRefreshInTx } from "@/lib/mp-connect/accounts-internal";
+import { notifyMpReauth } from "@/lib/mp-connect/reauth-notify-internal";
 import { SecretBoxError, mpCredentialAad, openSecret, sealSecret, sealedKid, type MpCredentialField } from "@/lib/secret-box";
 import type { MpAccountKind, MpAccountStatus } from "@/lib/online-payments-types";
 
@@ -40,6 +41,19 @@ import type { MpAccountKind, MpAccountStatus } from "@/lib/online-payments-types
  * - Los tokens NUNCA salen de este módulo: ni en logs, ni en audit, ni en lo que devuelve. `mpFetch` ya redacta el
  *   path y nunca loguea cuerpos; acá solo se loguean ids y códigos.
  *
+ * CF5 MPX (cf5-design-mon §3.2, F5, D-CF5-12/15):
+ * - `source` llega a todas las llamadas (`WithTokenOpts`): antes `withAccountToken` no lo recibía y la marca de REAUTH
+ *   decía «request» aunque viniera del webhook (F5).
+ * - Aviso «Reconectá»: si ESTA llamada marcó REAUTH (`marked`) y no es el cron, `ensureAccessToken` llama a
+ *   `notifyMpReauth` (hoja `reauth-notify-internal.ts`) DESPUÉS del commit. Antes solo avisaba el cron, y una app
+ *   revocada desde MP quedaba muda hasta su ventana de 30 días. El cron sigue avisando él (con `source: "cron"` acá no).
+ * - 401 con el token vigente (D-CF5-15): `withAccountToken(…, { unauthorized })` hace UN refresh forzado bajo el mismo
+ *   lock `mpref` y UN reintento. Si el refresh da `invalid_grant`, la app se revocó en MP → REAUTH + aviso. Antes un
+ *   401/403 se devolvía como «reauth» sin marcar nada: el turnero seguía intentando cobrar con una cuenta muerta.
+ * - Reintegro (`mpRefundPayment`, siempre con `X-Idempotency-Key`), búsqueda por `external_reference`
+ *   (`mpSearchPaymentsByReference`, ≤ 30) y reapertura de la preferencia (`mpReopenPreference`): los usan el reintegro
+ *   desde la app (MPW/ACT) y el reintento del paciente que primero busca un pago aprobado sin avisar (PUB).
+ *
  * Canal service (`prismaService`) con `tenantId` A MANO en cada `where`: `MpCredential` no tiene policy (SERVICE_ONLY,
  * M18) y quien llama puede no tener Actor (webhook, turnero, cron).
  */
@@ -61,6 +75,9 @@ export type AccountTokenError = {
 };
 
 export type MpRefreshSource = "cron" | "webhook" | "request";
+
+/** CF5 MPX: quién pide el token. Va a la marca de REAUTH (audit) y decide si el cliente avisa (no con «cron»). */
+export type WithTokenOpts = { source?: MpRefreshSource };
 
 export type MpPreferenceCreated = { ok: true; preferenceId: string; initPoint: string };
 export type MpCallError = { ok: false; error: "reauth" | "no_credential" | "network" | "http" | "bad_response" };
@@ -126,7 +143,16 @@ export function setMpRefreshLockTimeoutForTests(ms: number | null): void {
   lockTimeoutOverrideMs = ms === null ? null : Math.max(1, Math.trunc(ms));
 }
 
-type RefreshOpts = { source?: MpRefreshSource; now?: Date };
+type RefreshOpts = {
+  source?: MpRefreshSource;
+  now?: Date;
+  /**
+   * CF5 MPX (D-CF5-15): refresh FORZADO porque MP respondió 401 a este access token aunque no venció. Bajo el lock: si
+   * el guardado ya no es este (otro lo renovó mientras tanto), se usa el guardado sin ir a MP; si es este, se canjea
+   * aunque le quede validez.
+   */
+  staleAccess?: string;
+};
 type TokenResult = { accessToken: string; refreshed: boolean } | AccountTokenError;
 
 /**
@@ -151,6 +177,17 @@ function isRefreshContention(e: unknown): boolean {
  * cron de TP-2h pasa 30 días para refrescar con tiempo). Devuelve el token en claro SOLO al caller de este módulo.
  */
 async function ensureAccessToken(account: MpAccountRef, minValidityMs: number, opts: RefreshOpts = {}): Promise<TokenResult> {
+  const t = await ensureAccessTokenInner(account, minValidityMs, opts);
+  // CF5 MPX (F5): ESTA llamada marcó REAUTH → aviso, ya commiteada la marca (la tx del refresh terminó). Una sola vez:
+  // `marked` sale de UNA transición ACTIVE → REAUTH (los demás ven la cuenta en REAUTH bajo el lock y no marcan). El
+  // cron avisa él mismo (y así lo cuenta en su resultado). `notifyMpReauth` nunca tira.
+  if ("error" in t && t.error === "reauth" && t.marked && opts.source !== "cron") {
+    await notifyMpReauth({ tenantId: account.tenantId, accountId: account.id });
+  }
+  return t;
+}
+
+async function ensureAccessTokenInner(account: MpAccountRef, minValidityMs: number, opts: RefreshOpts): Promise<TokenResult> {
   // ── Camino rápido, sin lock: 1 SELECT (lo que paga cada cobro y cada webhook). ──
   const cred = await loadCredential(account);
   if (!cred) return { error: "no_credential" };
@@ -159,12 +196,16 @@ async function ensureAccessToken(account: MpAccountRef, minValidityMs: number, o
 
   const nowMs = opts.now?.getTime() ?? Date.now();
   const expiresMs = cred.accessExpiresAt.getTime();
-  if (expiresMs - nowMs > minValidityMs) return { accessToken: access, refreshed: false };
+  const forced = opts.staleAccess !== undefined;
+  if (forced) {
+    // Otro ya lo renovó (el 401 fue con un token que ya no es el guardado): ese sirve, sin lock ni MP.
+    if (access !== opts.staleAccess && expiresMs > nowMs) return { accessToken: access, refreshed: false };
+  } else if (expiresMs - nowMs > minValidityMs) return { accessToken: access, refreshed: false };
 
   // Una cuenta desconectada conserva la credencial 7 días SOLO para conciliar pagos tardíos y vencer preferencias:
   // no se refresca (sería mantener viva una autorización que el dueño cortó). REAUTH_REQUIRED ya sabe que el refresh
   // no anda: no se insiste contra MP en cada request.
-  if (account.status !== "ACTIVE") return nonActive(account.status, access, expiresMs, nowMs);
+  if (account.status !== "ACTIVE") return forced ? nonActiveForced(account.status) : nonActive(account.status, access, expiresMs, nowMs);
 
   // ── Camino lento: serializado por cuenta. ──
   // CF4 ZF1 (ZA-3): `exchange` lo llena `refreshUnderLock` cuando MP ya devolvió tokens nuevos. Si la tx muere después
@@ -197,6 +238,15 @@ async function ensureAccessToken(account: MpAccountRef, minValidityMs: number, o
 
 function nonActive(status: MpAccountStatus, access: string, expiresMs: number, nowMs: number): TokenResult {
   if (expiresMs > nowMs) return { accessToken: access, refreshed: false };
+  return status === "REAUTH_REQUIRED" ? { error: "reauth" } : { error: "no_credential" };
+}
+
+/**
+ * Refresh forzado (D-CF5-15) sobre una cuenta no ACTIVE: el token vigente ya dio 401, así que devolverlo de nuevo sería
+ * reintentar con algo que MP rechazó. REAUTH → «reauth» (sin `marked`: la marcó otro, que ya avisó); desconectada →
+ * no se refresca nunca (lo decidió una persona).
+ */
+function nonActiveForced(status: MpAccountStatus): TokenResult {
   return status === "REAUTH_REQUIRED" ? { error: "reauth" } : { error: "no_credential" };
 }
 
@@ -234,10 +284,15 @@ async function refreshUnderLock(
     if (access === null) return { error: "no_credential" };
     const nowMs = opts.now?.getTime() ?? Date.now();
     const expiresMs = cred.accessExpiresAt.getTime();
-    // Otro refrescó mientras esperábamos el lock: su token sirve, 0 llamadas a MP.
-    if (expiresMs - nowMs > minValidityMs) return { accessToken: access, refreshed: false };
+    // Otro refrescó mientras esperábamos el lock: su token sirve, 0 llamadas a MP. Forzado (401): solo si el guardado ya
+    // NO es el que MP rechazó (si es el mismo, hay que canjear aunque le quede validez).
+    if (opts.staleAccess !== undefined) {
+      if (access !== opts.staleAccess && expiresMs > nowMs) return { accessToken: access, refreshed: false };
+    } else if (expiresMs - nowMs > minValidityMs) return { accessToken: access, refreshed: false };
     // La cuenta pudo cambiar de estado mientras tanto (desconectada, o marcada REAUTH por el refresher anterior).
-    if (cred.mpAccount.status !== "ACTIVE") return nonActive(cred.mpAccount.status, access, expiresMs, nowMs);
+    if (cred.mpAccount.status !== "ACTIVE") {
+      return opts.staleAccess !== undefined ? nonActiveForced(cred.mpAccount.status) : nonActive(cred.mpAccount.status, access, expiresMs, nowMs);
+    }
 
     const refresh = openField(account.id, cred.refreshTokenBox, "refreshToken");
     if (refresh === null) return { error: "no_credential" };
@@ -337,14 +392,37 @@ async function restoreInSavepoint(tx: Prisma.TransactionClient, account: MpAccou
   }
 }
 
+/**
+ * Corre `fn` con un access token vigente de la cuenta. `opts.source` va a la marca de REAUTH y al aviso.
+ *
+ * `opts.unauthorized` (D-CF5-15): si `fn` devolvió un 401 con el token que acabamos de validar, la autorización pudo
+ * revocarse en MP (o MP invalidó el token antes de tiempo). UN refresh forzado bajo el lock `mpref` y UN reintento:
+ * - el refresh da `invalid_grant` → REAUTH + aviso (`marked`) y se devuelve `{ error: "reauth" }`;
+ * - el refresh sale bien → se reintenta con el token nuevo y se devuelve ESE resultado (si vuelve a ser 401, se
+ *   devuelve tal cual: no se marca nada que no se pudo probar, y no hay un segundo refresh);
+ * - otro ya lo había renovado → se reintenta con el guardado, sin ir a MP.
+ * Sin el predicado, el comportamiento es el de CF4 (quien llama clasifica el 401).
+ */
 export async function withAccountToken<T>(
   account: MpAccountRef,
-  fn: (accessToken: string) => Promise<T>
+  fn: (accessToken: string) => Promise<T>,
+  opts: WithTokenOpts & { unauthorized?: (r: T) => boolean } = {}
 ): Promise<T | AccountTokenError> {
-  const t = await ensureAccessToken(account, ACCESS_REFRESH_MARGIN_MS);
+  const source = opts.source ?? "request";
+  const t = await ensureAccessToken(account, ACCESS_REFRESH_MARGIN_MS, { source });
   if ("error" in t) return t;
-  return fn(t.accessToken);
+  const r = await fn(t.accessToken);
+  if (!opts.unauthorized?.(r)) return r;
+  logger.warn("mp_connect.token.unauthorized", { accountId: account.id, source });
+  const f = await ensureAccessToken(account, ACCESS_REFRESH_MARGIN_MS, { source, staleAccess: t.accessToken });
+  if ("error" in f) return f;
+  // Contención del lock con el token viejo todavía «vigente»: es el mismo que MP rechazó; no se reintenta en vano.
+  if (f.accessToken === t.accessToken) return r;
+  return fn(f.accessToken);
 }
+
+/** El 401 de `mpFetch` (lo que dispara el refresh forzado de D-CF5-15). El 403 no: suele ser permiso/scope, no token. */
+const isUnauthorized = (r: MpFetchResult): boolean => !r.ok && r.kind === "http" && r.status === 401;
 
 /**
  * Para el cron (TP-2h, etapa `mp_connect`): refresca si el token vence dentro de `withinMs` (C-TP13: 30 días). No
@@ -374,12 +452,21 @@ function httpError(status: number | undefined): "reauth" | "http" | "network" {
   return "http";
 }
 
+/** Opciones comunes de las llamadas a MP con la cuenta (CF5 MPX): `source` default «request». */
+export type MpCallOpts = { source?: MpRefreshSource };
+
 /** POST /checkout/preferences con el token del vendedor (el body lo arma `buildChargePreference`). */
-export async function mpCreatePreference(account: MpAccountRef, body: Record<string, unknown>): Promise<MpPreferenceCreated | MpCallError> {
+export async function mpCreatePreference(
+  account: MpAccountRef,
+  body: Record<string, unknown>,
+  opts: MpCallOpts = {}
+): Promise<MpPreferenceCreated | MpCallError> {
   // `X-Idempotency-Key` atado al cobro (`oc:<id>`): un reintento del mismo cobro no crea dos preferencias en MP.
   const ext = typeof body.external_reference === "string" ? body.external_reference : null;
-  const r = await withAccountToken(account, (token) =>
-    mpFetch("/checkout/preferences", { token, method: "POST", body, idempotencyKey: ext ? `kinesoft-pref-${ext}` : undefined })
+  const r = await withAccountToken(
+    account,
+    (token) => mpFetch("/checkout/preferences", { token, method: "POST", body, idempotencyKey: ext ? `kinesoft-pref-${ext}` : undefined }),
+    { source: opts.source, unauthorized: isUnauthorized }
   );
   if ("error" in r) return { ok: false, error: r.error };
   if (!r.ok) {
@@ -397,11 +484,17 @@ export async function mpCreatePreference(account: MpAccountRef, body: Record<str
   return { ok: true, preferenceId, initPoint };
 }
 
+/** Ids de pago de MP: solo dígitos (vienen del webhook o de la base; nada de `../` en el path). */
+const PAYMENT_ID_RE = /^[0-9]{1,20}$/;
+
 /** GET /v1/payments/:id con el token del vendedor (404 si el pago no es suyo → `not_found`). */
-export async function mpGetPayment(account: MpAccountRef, paymentId: string): Promise<MpPaymentFetched | MpPaymentError> {
+export async function mpGetPayment(account: MpAccountRef, paymentId: string, opts: MpCallOpts = {}): Promise<MpPaymentFetched | MpPaymentError> {
   // El id viene del webhook (`data.id`, input externo): solo dígitos, como los ids de pago de MP. Nada de `../`.
-  if (!/^[0-9]{1,20}$/.test(paymentId)) return { ok: false, error: "not_found" };
-  const r = await withAccountToken(account, (token) => mpFetch(`/v1/payments/${paymentId}`, { token }));
+  if (!PAYMENT_ID_RE.test(paymentId)) return { ok: false, error: "not_found" };
+  const r = await withAccountToken(account, (token) => mpFetch(`/v1/payments/${paymentId}`, { token }), {
+    source: opts.source,
+    unauthorized: isUnauthorized,
+  });
   if ("error" in r) return { ok: false, error: r.error };
   if (!r.ok) {
     if (r.kind !== "http") return { ok: false, error: "network" };
@@ -413,13 +506,16 @@ export async function mpGetPayment(account: MpAccountRef, paymentId: string): Pr
   return { ok: true, payment: r.json as Record<string, unknown> };
 }
 
-/** PUT /checkout/preferences/:id con `expires` en el pasado (evita un segundo pago de un cobro cerrado). */
-export async function mpExpirePreference(account: MpAccountRef, preferenceId: string): Promise<{ ok: true } | MpCallError> {
-  if (!preferenceId || preferenceId.length > 100 || /[/?#]/.test(preferenceId)) return { ok: false, error: "bad_response" };
-  // Un minuto para atrás: el reloj de MP no tiene por qué coincidir con el nuestro al milisegundo.
-  const body = { expires: true, expiration_date_to: new Date(Date.now() - 60_000).toISOString() };
-  const r = await withAccountToken(account, (token) =>
-    mpFetch(`/checkout/preferences/${encodeURIComponent(preferenceId)}`, { token, method: "PUT", body })
+/** Id de preferencia que entra en un path (mismas cotas que el CHECK de la columna). */
+const prefIdOk = (id: string) => !!id && id.length <= 100 && !/[/?#]/.test(id);
+
+/** PUT /checkout/preferences/:id con `expiration_date_to`. Lo comparten vencer y reabrir. */
+async function putPreferenceExpiry(account: MpAccountRef, preferenceId: string, to: Date, opts: MpCallOpts): Promise<{ ok: true } | MpCallError> {
+  const body = { expires: true, expiration_date_to: to.toISOString() };
+  const r = await withAccountToken(
+    account,
+    (token) => mpFetch(`/checkout/preferences/${encodeURIComponent(preferenceId)}`, { token, method: "PUT", body }),
+    { source: opts.source, unauthorized: isUnauthorized }
   );
   if ("error" in r) return { ok: false, error: r.error };
   if (!r.ok) {
@@ -429,12 +525,167 @@ export async function mpExpirePreference(account: MpAccountRef, preferenceId: st
   return { ok: true };
 }
 
+/** PUT /checkout/preferences/:id con `expires` en el pasado (evita un segundo pago de un cobro cerrado). */
+export async function mpExpirePreference(account: MpAccountRef, preferenceId: string, opts: MpCallOpts = {}): Promise<{ ok: true } | MpCallError> {
+  if (!prefIdOk(preferenceId)) return { ok: false, error: "bad_response" };
+  // Un minuto para atrás: el reloj de MP no tiene por qué coincidir con el nuestro al milisegundo.
+  return putPreferenceExpiry(account, preferenceId, new Date(Date.now() - 60_000), opts);
+}
+
+/**
+ * CF5 MPX (D-CF5-12): REABRE una preferencia vencida hasta `expiresAt` (el reintento del paciente en `/pagar`, que la
+ * venció antes de buscar el pago). Mismo PUT que vencer, con la fecha futura: MP vuelve a dejar pagarla (S15 lo
+ * verifica en sandbox; el fake lo cumple). Una fecha que ya pasó no tiene sentido: no se llama a MP.
+ * Quien llama SOLO reabre si la búsqueda (`mpSearchPaymentsByReference`) respondió y no encontró un pago vivo: si la
+ * búsqueda falla, no se reabre (fail closed: mejor un «verificá en un rato» que un segundo cobro).
+ */
+export async function mpReopenPreference(
+  account: MpAccountRef,
+  preferenceId: string,
+  expiresAt: Date,
+  opts: MpCallOpts = {}
+): Promise<{ ok: true } | MpCallError> {
+  if (!prefIdOk(preferenceId)) return { ok: false, error: "bad_response" };
+  if (!(expiresAt instanceof Date) || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+    return { ok: false, error: "bad_response" };
+  }
+  return putPreferenceExpiry(account, preferenceId, expiresAt, opts);
+}
+
+// ── Reintegro (CF5 MPX, D-CF5-7/8) ───────────────────────────────────────────────────────────────────────────────
+
+export type MpRefundOk = { ok: true; refundId: string; amountCents: number; status: string };
+export type MpRefundError = {
+  ok: false;
+  error: "reauth" | "no_credential" | "network" | "not_found" | "already_refunded" | "insufficient_funds" | "rejected" | "bad_response";
+};
+
+/** Clave de idempotencia aceptable en un header: la arman `refundKey`/`duplicateRefundKey` (MPW); nada libre. */
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9:_-]{1,100}$/;
+
+/** Texto de error de MP (message + error + descripciones de `cause`) en minúscula, para clasificar. Nunca se loguea. */
+function mpErrorText(json: unknown): string {
+  if (!json || typeof json !== "object") return "";
+  const j = json as Record<string, unknown>;
+  const parts = [j.message, j.error];
+  if (Array.isArray(j.cause)) for (const c of j.cause) if (c && typeof c === "object") parts.push((c as Record<string, unknown>).description, (c as Record<string, unknown>).code);
+  return parts.filter((p) => typeof p === "string" || typeof p === "number").join(" ").toLowerCase();
+}
+
+/**
+ * Error de MP al reintegrar → código propio. El mapeo es LITERAL del contrato (cf5-design-mon §3.2):
+ * - 401/403 → `reauth` (el 401 ya pasó por el refresh forzado de D-CF5-15; el 403 suele ser el token SIN scope `write`,
+ *   S16: hay que reconectar con el scope nuevo);
+ * - 404 → `not_found` (el pago no es de este vendedor: MP no confirma que exista);
+ * - 429, 5xx, timeout, red → `network` (se reintenta después con la MISMA clave: MP no reintegra dos veces);
+ * - otro 4xx: «ya reintegrado» → `already_refunded`; sin saldo del vendedor → `insufficient_funds`; el resto (monto
+ *   mayor a lo disponible, pago fuera de plazo, estado que no admite reintegro) → `rejected`.
+ * Los textos de MP no son contrato: S12/S13 del diagnóstico los miran en sandbox. Lo que no se reconoce cae en
+ * `rejected`, cuyo copy lleva a «reintegralo desde Mercado Pago» (riesgo 4 del diseño).
+ */
+function refundErrorOf(r: Exclude<MpFetchResult, { ok: true }>): MpRefundError["error"] {
+  if (r.kind !== "http") return "network";
+  const st = r.status ?? 0;
+  if (st === 401 || st === 403) return "reauth";
+  if (st === 404) return "not_found";
+  if (st === 429 || st >= 500 || st === 0) return "network";
+  const text = mpErrorText(r.json);
+  if (/already[ _-]?(been[ _-]?)?refunded|fully[ _-]?refunded|ya (fue )?reintegrad/.test(text)) return "already_refunded";
+  if (/insufficient|not[ _-]enough[ _-](money|balance|funds)|saldo insuficiente/.test(text)) return "insufficient_funds";
+  return "rejected";
+}
+
+/**
+ * POST /v1/payments/:id/refunds con el token del vendedor. **`X-Idempotency-Key` SIEMPRE** (sin clave válida no se
+ * llama a MP): la misma clave devuelve el mismo reintegro, así un reintento después de un timeout (la respuesta se
+ * perdió pero MP lo hizo) no reintegra dos veces. Body `{}` = total; `{ amount }` = parcial (pesos con centavos, el
+ * double exacto de `cents / 100`, como `unit_price`). La app solo pide totales (D-CF5-7); el parcial existe para el
+ * diagnóstico (S13) y el fake.
+ * `timeoutMs`: el reintegro automático de duplicados corre dentro del webhook (≤ 5 s, riesgo 5 del diseño).
+ */
+export async function mpRefundPayment(
+  account: MpAccountRef,
+  paymentId: string,
+  o: { idempotencyKey: string; amountCents?: number; source?: MpRefreshSource; timeoutMs?: number }
+): Promise<MpRefundOk | MpRefundError> {
+  if (!PAYMENT_ID_RE.test(paymentId)) return { ok: false, error: "not_found" };
+  if (typeof o.idempotencyKey !== "string" || !IDEMPOTENCY_KEY_RE.test(o.idempotencyKey)) {
+    logger.error("mp_connect.refund.bad_key", { accountId: account.id });
+    return { ok: false, error: "bad_response" };
+  }
+  if (o.amountCents !== undefined && (!Number.isInteger(o.amountCents) || o.amountCents <= 0)) return { ok: false, error: "bad_response" };
+  const body = o.amountCents === undefined ? {} : { amount: o.amountCents / 100 };
+  const r = await withAccountToken(
+    account,
+    (token) =>
+      mpFetch(`/v1/payments/${paymentId}/refunds`, { token, method: "POST", body, idempotencyKey: o.idempotencyKey, timeoutMs: o.timeoutMs }),
+    { source: o.source, unauthorized: isUnauthorized }
+  );
+  if ("error" in r) return { ok: false, error: r.error };
+  if (!r.ok) {
+    const error = refundErrorOf(r);
+    logger.warn("mp_connect.refund.failed", { accountId: account.id, status: r.kind === "http" ? r.status : r.kind, error });
+    return { ok: false, error };
+  }
+  const j = (r.json && typeof r.json === "object" && !Array.isArray(r.json) ? r.json : {}) as Record<string, unknown>;
+  const refundId = str(j.id);
+  const amount = typeof j.amount === "number" && Number.isFinite(j.amount) && j.amount > 0 ? Math.round(j.amount * 100) : null;
+  if (!refundId || refundId.length > 40 || amount === null) return { ok: false, error: "bad_response" };
+  return { ok: true, refundId, amountCents: amount, status: str(j.status) ?? "approved" };
+}
+
+// ── Búsqueda (CF5 MPX, D-CF5-12) ─────────────────────────────────────────────────────────────────────────────────
+
+/** Tope de la búsqueda: un cobro tiene a lo sumo unos pocos pagos (rechazos + el aprobado); 30 sobra. */
+export const MP_SEARCH_MAX = 30;
+/** `external_reference` de un cobro (`oc:<id>`) u otra de la app: sin `&`, `=` ni espacios (va en la query). */
+const EXTERNAL_REF_RE = /^[A-Za-z0-9:_-]{1,64}$/;
+
+/**
+ * GET /v1/payments/search por `external_reference`, más nuevos primero. Lo usa el reintento del paciente (PUB) ANTES de
+ * reabrir la preferencia: un pago aprobado cuyo webhook no llegó se consume en vez de abrir un segundo checkout (F6).
+ * MP filtra por el vendedor del token (S14); igual se descarta acá cualquier resultado de otra referencia o de otro
+ * `collector_id` (si MP lo informa): un pago ajeno consumido como propio sería peor que no encontrarlo.
+ * Errores: sin `not_found` (una búsqueda sin resultados es `payments: []`); 4xx que no sea de token → `bad_response`.
+ */
+export async function mpSearchPaymentsByReference(
+  account: MpAccountRef,
+  externalReference: string,
+  o: { source?: MpRefreshSource; limit?: number } = {}
+): Promise<{ ok: true; payments: Record<string, unknown>[] } | { ok: false; error: "reauth" | "no_credential" | "network" | "bad_response" }> {
+  if (typeof externalReference !== "string" || !EXTERNAL_REF_RE.test(externalReference)) return { ok: false, error: "bad_response" };
+  const limit = Math.min(MP_SEARCH_MAX, Math.max(1, Math.trunc(o.limit ?? MP_SEARCH_MAX)));
+  const q = new URLSearchParams({ external_reference: externalReference, sort: "date_created", criteria: "desc", limit: String(limit) });
+  const r = await withAccountToken(account, (token) => mpFetch(`/v1/payments/search?${q.toString()}`, { token }), {
+    source: o.source,
+    unauthorized: isUnauthorized,
+  });
+  if ("error" in r) return { ok: false, error: r.error };
+  if (!r.ok) {
+    if (r.kind !== "http") return { ok: false, error: "network" };
+    const e = httpError(r.status);
+    return { ok: false, error: e === "http" ? "bad_response" : e };
+  }
+  const j = r.json as { results?: unknown } | null;
+  if (!j || typeof j !== "object" || !Array.isArray(j.results)) return { ok: false, error: "bad_response" };
+  const payments = j.results
+    .filter((p): p is Record<string, unknown> => !!p && typeof p === "object" && !Array.isArray(p))
+    .filter((p) => p.external_reference === externalReference)
+    .filter((p) => p.collector_id === undefined || p.collector_id === null || String(p.collector_id) === account.mpUserId)
+    .slice(0, limit);
+  return { ok: true, payments };
+}
+
 /**
  * Vence las preferencias de esos cobros, best effort y DESPUÉS del commit (anular un link, cobrar a mano, desconectar):
  * una falla de MP no deshace lo que ya se decidió en la base; el cobro ya no se acepta igual (guard + consumidor).
  * Nunca tira: es limpieza, y quien la llama ya respondió por lo importante.
  */
-export async function expirePreferencesBestEffort(tenantId: string, chargeIds: string[]): Promise<{ expired: number; failed: number }> {
+export async function expirePreferencesBestEffort(
+  tenantId: string,
+  chargeIds: string[],
+  opts: MpCallOpts = {}
+): Promise<{ expired: number; failed: number }> {
   const ids = [...new Set(chargeIds)].filter((id) => typeof id === "string" && id.length > 0);
   if (ids.length === 0) return { expired: 0, failed: 0 };
   let expired = 0;
@@ -451,7 +702,7 @@ export async function expirePreferencesBestEffort(tenantId: string, chargeIds: s
     // Sin preferencia (MP nunca la creó) no hay nada que vencer: no cuenta como falla.
     for (const c of charges) {
       try {
-        const r = await mpExpirePreference(c.mpAccount, c.preferenceId as string);
+        const r = await mpExpirePreference(c.mpAccount, c.preferenceId as string, opts);
         if (r.ok) expired++;
         else {
           failed++;

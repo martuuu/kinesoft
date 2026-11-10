@@ -76,7 +76,8 @@ const RUN = process.env.INTEGRATION === "1";
 const HOOK_URL = `${FAKE_APP_URL}/api/webhooks/mercadopago`;
 const MIN = 60_000;
 const LATE_TITLE = (cents: number) => `Pago recibido fuera de término · ${formatARS(cents)}`;
-const LATE_BODY = "No se asignó turno. Reintegralo desde Mercado Pago o escribile al paciente para darle otro horario.";
+// CF5 (D-CF5-2..7): la app ya imputa y reintegra; el aviso lo dice (literal fijado en tests/unit/online-payments-copy.test.ts).
+const LATE_BODY = "No se asignó turno. Imputalo a otro turno del paciente con el mismo profesional, o reintegralo desde Cobros.";
 
 describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pago", () => {
   let db: PrismaClient;
@@ -251,7 +252,9 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
     expect(spies.proNotify).toBe(1);
   });
 
-  it("[CF4-MPW2] aprobado fuera de término → sin turno, cobro PAID, aviso «fuera de término» al consultorio; sin aviso de turno online", async () => {
+  // [CF5-K1] D-CF5-1 (unificar con D-CF4-8): el FULL tardío deja la reserva CANCELLED y el copago PAID por Mercado Pago
+  // (visible en Facturación como «turno muerto + pago»). Antes quedaba CANCELLED + UNPAID.
+  it("[CF4-MPW2][CF5-K1] aprobado fuera de término → sin turno (CANCELLED + PAID por Mercado Pago), aviso «fuera de término»; sin aviso de turno online", async () => {
     // Destinatarios: Titular (acá también el profesional del turno) + la Secretaria (operadora de agenda). El cobro del
     // turnero no tiene creador (`createdByUserId` es del link e inmutable en M18); el mismo `notifyTenantOwners` lo suma
     // cuando existe.
@@ -261,9 +264,16 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
     expect(await hook(pid)).toMatchObject({ status: 200, body: { result: "applied" } });
 
     const b = await db.booking.findUniqueOrThrow({ where: { id: h.bookingId } });
-    // Ni CONFIRMED, ni sobreturno, ni cobrada (PENDING + PAID retendría el cupo). TPX (H-MPW-1): CANCELLED en la misma tx
-    // (antes quedaba PENDING y el índice único parcial impedía volver a reservar ese horario).
-    expect(b).toMatchObject({ status: "CANCELLED", isOverbooked: false, paymentStatus: "UNPAID", copagoPaymentMethod: null });
+    // Ni CONFIRMED ni sobreturno. TPX (H-MPW-1): CANCELLED en la misma tx (antes quedaba PENDING y el índice único parcial
+    // impedía volver a reservar ese horario). CF5 (D-CF5-1): con el copago PAID por Mercado Pago, sin quién cobró (nunca
+    // PENDING + PAID: retendría el cupo).
+    expect(b).toMatchObject({
+      status: "CANCELLED",
+      isOverbooked: false,
+      paymentStatus: "PAID",
+      copagoPaymentMethod: "MERCADO_PAGO",
+      copagoCollectedById: null,
+    });
     expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: h.chargeId } })).toMatchObject({ status: "PAID", mpPaymentId: pid });
     const n = await notifs();
     expect(n.length).toBeGreaterThan(0);
@@ -275,7 +285,7 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
     expect(spies.proNotify).toBe(0);
   });
 
-  it("[CF4-MPW3] dentro del plazo pero el horario lo tomó un turno del staff → sin turno + aviso", async () => {
+  it("[CF4-MPW3][CF5-K1] dentro del plazo pero el horario lo tomó un turno del staff → sin turno (CANCELLED + PAID por Mercado Pago) + aviso", async () => {
     const h = await makeHold({ createdAgoMs: EXPIRED_AGO });
     const staff = await staffBooking(h.scheduledFor);
     expect(staff, JSON.stringify(staff)).toMatchObject({ ok: true });
@@ -285,8 +295,15 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
     expect(await db.booking.findUniqueOrThrow({ where: { id: h.bookingId } })).toMatchObject({
       status: "CANCELLED", // TPX (H-MPW-1)
       isOverbooked: false,
-      paymentStatus: "UNPAID",
+      paymentStatus: "PAID", // CF5 (D-CF5-1)
+      copagoPaymentMethod: "MERCADO_PAGO",
     });
+    // El turno del staff que ganó el horario sigue igual (sin cobrar): la plata quedó en el cancelado, para imputar.
+    const others = await db.booking.findMany({
+      where: { tenantId: T.tenantId, scheduledFor: h.scheduledFor, id: { not: h.bookingId } },
+      select: { status: true, paymentStatus: true },
+    });
+    expect(others).toEqual([{ status: "CONFIRMED", paymentStatus: "UNPAID" }]);
     expect((await db.onlineCharge.findUniqueOrThrow({ where: { id: h.chargeId } })).status).toBe("PAID");
     const n = await notifs();
     expect(n.map((x) => x.title)).toEqual([LATE_TITLE(5000)]);

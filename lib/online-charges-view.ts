@@ -9,11 +9,13 @@
  * Qué NUNCA sale al DTO (C-TP9): `publicToken` suelto (solo la URL armada en `link`, y solo para quien puede
  * re-compartirlo), `rawPayload`, `idempotencyKey`, `preferenceId`/`checkoutUrl` ni nada de la credencial. La fila que
  * recibe `chargeViewOf` ya viene con un `select` que no los trae, salvo `publicToken` (para la URL) y las banderas de
- * `rawPayload` que `chargeFlagsOf` reduce a booleanos ANTES de llegar acá.
+ * `rawPayload` que `chargeFlagsOf` reduce a seis campos (CF5) ANTES de llegar acá.
  */
 import { buildMpReceipt, chargeReceiptOf } from "@/lib/mp-receipt";
-import { CHARGE_STATUS_LABEL } from "@/lib/online-payments-copy";
-import type { ChargeKind, ChargeOrigin, ChargeStatus } from "@/lib/online-charge-logic";
+import { bookingWhenLabel, CHARGE_STATUS_LABEL, IMPUTATION_VIEW_COPY } from "@/lib/online-payments-copy";
+import type { ChargeKind, ChargeOrigin, ChargeStatus, HoldLapse, ImputedKind } from "@/lib/online-charge-logic";
+import { imputationBlocker, refundBlocker, type RefundPermission } from "@/lib/online-charge-imputation-logic";
+import type { ChargeActionsView, ChargeImputationView } from "@/lib/online-charge-actions-types";
 import type { OnlineChargeNotice, OnlineChargeView } from "@/lib/online-payments-types";
 
 /** Lo que `online-charges-read.ts` lee de cada cobro (el `select` exacto, más los nombres ya resueltos). */
@@ -43,22 +45,98 @@ export type OnlineChargeRow = {
   practitionerName: string | null;
   /** Banderas que el webhook (TP-2a) deja en `rawPayload.flags`, ya reducidas por `chargeFlagsOf`. */
   flags: ChargeFlags;
+  // ── CF5 (M26). OPCIONALES: los agrega el lector en W2 (RD); sin ellos la vista sale como antes (sin imputación y sin
+  //    poder imputar un cobro con turno, fail closed). ──
+  imputedBookingId?: string | null;
+  imputedKind?: ImputedKind | null;
+  /** `OnlineCharge.cancelReason` (p. ej. `slot_blocked`, D-CF5-9). */
+  cancelReason?: string | null;
+  /**
+   * El turno de `bookingId` (el de ORIGEN si el cobro se imputó). `paymentStatus`/`copagoPaymentMethod`/
+   * `copagoCollectedById` son opcionales: con ellos la vista ya descarta «cobrado en el consultorio» (`source-collected`);
+   * sin ellos lo frena el server. `undefined` con `bookingId` = el lector no lo trajo → no se ofrece imputar.
+   */
+  booking?: {
+    status: string;
+    scheduledFor: Date;
+    paymentStatus?: string;
+    copagoPaymentMethod?: string | null;
+    copagoCollectedById?: string | null;
+  } | null;
+  imputedBooking?: { scheduledFor: Date } | null;
 };
 
-export type ChargeFlags = { duplicate: boolean; amountMismatch: boolean };
+/**
+ * Lo único de `rawPayload` que llega a la vista (CF5, contrato de §3.1): dos booleanos del webhook, por qué una reserva
+ * pagada no tuvo turno, el estado agregado de los reintegros automáticos de duplicados (D-CF5-8), el del reintegro
+ * pedido desde la app, y cuánto reintegró MP de ESTE pago (F4: un reintegro parcial llega como `approved` sin
+ * transición, así que es la única forma de verlo).
+ */
+export type ChargeFlags = {
+  duplicate: boolean;
+  amountMismatch: boolean;
+  lapsed: HoldLapse | null;
+  duplicateRefund: "done" | "pending" | "failed" | null;
+  refundState: "requested" | "failed" | null;
+  refundedCents: number;
+};
+
+const LAPSES: ReadonlySet<string> = new Set<HoldLapse>(["late", "occupied", "blocked"]);
+/** Topes del contrato de `rawPayload` (CHECK de 64 kB de M18): 10 duplicados y 20 intentos. Más que eso no se lee. */
+const MAX_DUPLICATES_READ = 10;
+const MAX_ATTEMPTS_READ = 20;
+
+const objectOf = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
 /**
- * `rawPayload.flags` → booleanos. Defensivo a propósito: `rawPayload` es JSONB que escribe el webhook con lo que manda
- * MP (redactado) y su forma puede crecer; acá solo se reconocen dos banderas y cualquier otra cosa es «no». Así nada
- * del payload (ids de MP, datos del pagador) llega al DTO.
+ * `rawPayload` → `ChargeFlags`. Defensivo a propósito: `rawPayload` es JSONB que escriben el consumidor del webhook y el
+ * reintegro con lo que manda MP (redactado), y su forma puede crecer. Acá se reconocen solo valores exactos (un `true`
+ * literal, un estado de la lista) y cualquier otra cosa es «no». Así nada del payload (ids de MP, claves de
+ * idempotencia, usuario que pidió el reintegro, texto del error, datos del pagador) llega al DTO.
+ *
+ * `refundedCents` = el máximo de `attempts[].refundedCents` del pago DE ESTE cobro (`mpPaymentId`, o `payment.id` del
+ * payload): el reintegro automático de un duplicado es OTRO pago y no es un parcial de este. Sin ningún id, todos.
  */
-export function chargeFlagsOf(rawPayload: unknown): ChargeFlags {
-  const flags =
-    rawPayload && typeof rawPayload === "object" && !Array.isArray(rawPayload)
-      ? (rawPayload as { flags?: unknown }).flags
-      : null;
-  const f = flags && typeof flags === "object" && !Array.isArray(flags) ? (flags as Record<string, unknown>) : {};
-  return { duplicate: f.duplicate === true, amountMismatch: f.amountMismatch === true || f.amount_mismatch === true };
+export function chargeFlagsOf(rawPayload: unknown, o: { mpPaymentId?: string | null } = {}): ChargeFlags {
+  const raw = objectOf(rawPayload) ?? {};
+  const f = objectOf(raw.flags) ?? {};
+  const lapsed = typeof f.lapsed === "string" && LAPSES.has(f.lapsed) ? (f.lapsed as HoldLapse) : null;
+
+  const dups = Array.isArray(raw.duplicates) ? raw.duplicates.slice(0, MAX_DUPLICATES_READ).map(objectOf).filter((d) => d !== null) : [];
+  let failed = false;
+  let pending = false;
+  let done = false;
+  for (const d of dups) {
+    const st = objectOf(d.refund)?.state;
+    if (st === "failed") failed = true;
+    else if (st === "pending" || st === "requested") pending = true;
+    else if (st === "done") done = true;
+  }
+  const duplicateRefund = failed ? "failed" : pending ? "pending" : done ? "done" : null;
+
+  const rs = objectOf(raw.refund)?.state;
+  const refundState = rs === "requested" || rs === "failed" ? rs : null;
+
+  const payId = o.mpPaymentId ?? objectOf(raw.payment)?.id;
+  const ownId = typeof payId === "string" || typeof payId === "number" ? String(payId) : null;
+  let refundedCents = 0;
+  const attempts = Array.isArray(raw.attempts) ? raw.attempts.slice(-MAX_ATTEMPTS_READ) : [];
+  for (const a of attempts.map(objectOf)) {
+    if (!a) continue;
+    if (ownId !== null && String(a.id) !== ownId) continue;
+    const c = a.refundedCents;
+    if (typeof c === "number" && Number.isInteger(c) && c > refundedCents) refundedCents = c;
+  }
+
+  return {
+    duplicate: f.duplicate === true || dups.length > 0,
+    amountMismatch: f.amountMismatch === true || f.amount_mismatch === true,
+    lapsed,
+    duplicateRefund,
+    refundState,
+    refundedCents,
+  };
 }
 
 /** Tolerancia del control de monto del webhook (§25.6: «monto ±5 centavos»). Fuera de esto, el aviso. */
@@ -74,13 +152,21 @@ export const AMOUNT_TOLERANCE_CENTS = 5;
  * - `disputed`: en mediación o con contracargo;
  * - `duplicate`: el webhook lo marcó (el turno ya estaba cobrado), o `siblingPaid` (otro cobro FULL pagado del
  *   mismo turno en la misma lectura).
+ * CF5:
+ * - `partial-refund` también con `refundedCents > 0` (F4: el parcial de MP casi nunca actualiza `status_detail`);
+ * - `duplicate-refunded` / `refund-pending` / `refund-failed`: el reintegro automático del duplicado (D-CF5-8) y el
+ *   pedido desde la app, mientras el cobro siga PAID (ya REFUNDED, el pedido terminó);
+ * - `slot-blocked`: anulado porque el profesional bloqueó el horario, o pagado con el horario bloqueado (D-CF5-9). Si
+ *   además se pagó después de anulado, reemplaza a `late-after-cancel` (es el mismo hecho, con su motivo);
+ * - `late-hold`: el pago de la reserva llegó fuera de término o con el horario ocupado (no hubo turno).
  */
 export function chargeNoticesOf(r: OnlineChargeRow, o: { siblingPaid?: boolean } = {}): OnlineChargeNotice[] {
   const out: OnlineChargeNotice[] = [];
   const paid = r.status === "PAID" || r.status === "REFUNDED";
+  const blocked = r.cancelReason === "slot_blocked" || r.flags.lapsed === "blocked";
   if (r.flags.duplicate || (paid && o.siblingPaid)) out.push("duplicate");
-  if (paid && r.cancelledAt) out.push("late-after-cancel");
-  if (r.status === "PAID" && r.mpStatusDetail === "partially_refunded") out.push("partial-refund");
+  if (paid && r.cancelledAt && !blocked) out.push("late-after-cancel");
+  if (r.status === "PAID" && (r.mpStatusDetail === "partially_refunded" || r.flags.refundedCents > 0)) out.push("partial-refund");
   if (r.mpStatus === "in_mediation" || r.mpStatus === "charged_back") out.push("disputed");
   if (
     r.flags.amountMismatch ||
@@ -88,6 +174,11 @@ export function chargeNoticesOf(r: OnlineChargeRow, o: { siblingPaid?: boolean }
   ) {
     out.push("amount-mismatch");
   }
+  if (r.flags.duplicateRefund === "done") out.push("duplicate-refunded");
+  if (r.status === "PAID" && (r.flags.refundState === "requested" || r.flags.duplicateRefund === "pending")) out.push("refund-pending");
+  if (r.status === "PAID" && (r.flags.refundState === "failed" || r.flags.duplicateRefund === "failed")) out.push("refund-failed");
+  if (blocked) out.push("slot-blocked");
+  if (r.flags.lapsed === "late" || r.flags.lapsed === "occupied") out.push("late-hold");
   return out;
 }
 
@@ -100,10 +191,71 @@ export function paymentLinkUrl(appUrl: string, publicToken: string | null): stri
 export type ChargeViewContext = {
   appUrl: string;
   /** ¿El viewer puede anular/reenviar ESTE cobro? (`canCollectCopago` con el profesional del cobro, sin soporte). */
-  canManage: boolean;
+  canManage?: boolean;
   /** Otro cobro FULL del mismo turno ya está pagado (lo calcula el caller con todas las filas del turno). */
   siblingPaid?: boolean;
+  // ── CF5 ──
+  /** ¿El viewer puede imputar cobros de este profesional? (`canCollectCopago` sin soporte, D-CF5-6). */
+  canImpute?: boolean;
+  /** `refundPermission(...)` del viewer para este cobro (D-CF5-7). Ausente = sin reintegro. */
+  refund?: RefundPermission;
+  /** El turno desde el que se mira (drawer del turno): si es el destino de la imputación, la vista dice «in». */
+  perspectiveBookingId?: string | null;
 };
+
+/** La imputación del cobro vista desde el cobro (`out`) o desde el turno destino (`in`). */
+function imputationViewOf(r: OnlineChargeRow, perspective: string | null | undefined): ChargeImputationView {
+  if (!r.imputedBookingId || !r.imputedKind) return null;
+  if (perspective && perspective === r.imputedBookingId) {
+    const fromLabel = !r.bookingId
+      ? IMPUTATION_VIEW_COPY.fromFreeLink
+      : r.booking
+        ? IMPUTATION_VIEW_COPY.fromBooking(bookingWhenLabel(r.booking.scheduledFor))
+        : IMPUTATION_VIEW_COPY.fromUnknown;
+    return { direction: "in", fromBookingId: r.bookingId, fromLabel, kind: r.imputedKind };
+  }
+  return {
+    direction: "out",
+    bookingId: r.imputedBookingId,
+    whenLabel: r.imputedBooking ? bookingWhenLabel(r.imputedBooking.scheduledFor) : "",
+    kind: r.imputedKind,
+  };
+}
+
+/**
+ * Qué puede hacer el viewer con el cobro. Mismas reglas puras que el server (`imputationBlocker` / `refundBlocker`),
+ * con lo que trajo el lector: el botón y la action no pueden divergir, y el server las vuelve a correr bajo lock.
+ * - imputar: el contexto lo permite y el cobro es imputable. Un cobro con turno cuyo turno no vino en la fila → no
+ *   (fail closed: sin el estado del origen no se sabe si sigue vivo);
+ * - reintegrar: el permiso del contexto, solo sobre un PAID sin reclamo (en curso → `refundPending`, la UI lo explica).
+ */
+function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeActionsView {
+  const refundPending = r.status === "PAID" && r.flags.refundState === "requested";
+  let impute = false;
+  if (ctx.canImpute && (r.bookingId == null || r.booking)) {
+    const b = r.booking;
+    impute =
+      imputationBlocker({
+        status: r.status,
+        imputedBookingId: r.imputedBookingId ?? null,
+        source:
+          r.bookingId == null || !b
+            ? null
+            : {
+                status: b.status,
+                paymentStatus: b.paymentStatus ?? "UNPAID",
+                copagoPaymentMethod: b.copagoPaymentMethod ?? null,
+                copagoCollectedById: b.copagoCollectedById ?? null,
+              },
+        mpStatus: r.mpStatus,
+        refundedCents: r.flags.refundedCents,
+        refundState: r.flags.refundState,
+      }) === null;
+  }
+  const rb = refundBlocker({ status: r.status, mpStatus: r.mpStatus, refundState: r.flags.refundState });
+  const refund = rb === null || rb === "refund-pending" ? (ctx.refund ?? null) : null;
+  return { impute, refund, refundPending };
+}
 
 export function chargeViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): OnlineChargeView {
   const receiptView =
@@ -147,6 +299,8 @@ export function chargeViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): Online
     // La URL solo para quien puede re-compartirla: el token es la llave de pago del link (C-TP9).
     link: url && ctx.canManage ? { url, canCancel: live, canResend: live } : null,
     notices: chargeNoticesOf(r, { siblingPaid: ctx.siblingPaid }),
+    imputation: imputationViewOf(r, ctx.perspectiveBookingId),
+    actions: actionsViewOf(r, ctx),
   };
 }
 
