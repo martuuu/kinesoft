@@ -222,6 +222,7 @@ describe("resultado", () => {
         { id: "k1", practitionerId: PRAC, scheduledFor: "2026-10-06T11:30:00.000Z", durationMin: 60, patientName: null },
       ],
     },
+    paymentHolds: { cancelled: 0, inFlight: 0 },
   };
   it("titular singular/plural/ninguno", () => {
     expect(affectedHeadline(0)).toBe("Bloqueado. No hay turnos en ese horario.");

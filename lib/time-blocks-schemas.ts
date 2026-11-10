@@ -321,11 +321,8 @@ export type CreateTimeBlockResult = {
   endsAt: string;
   /** Turnos activos que quedaron debajo (sin las reservas en pasarela que se anularon). */
   affected: { count: number; bookings: AffectedBooking[] };
-  /**
-   * CF5: el server SIEMPRE lo manda (un bloqueo de sala, `{ 0, 0 }`). Opcional en el tipo solo para no romper los
-   * fixtures de la UI (`tests/unit/block-mode-state.test.ts`), que son de UIB en MON-W3.
-   */
-  paymentHolds?: PaymentHoldsOutcome;
+  /** CF5: reservas en pasarela anuladas / con el pago en curso (un bloqueo de sala, `{ 0, 0 }`). Requerido desde UIB. */
+  paymentHolds: PaymentHoldsOutcome;
 };
 
 export type CreateTimeBlockActionResult = ActionResult<CreateTimeBlockResult> | CreateTimeBlockHoldConfirm;
@@ -526,10 +523,9 @@ export type DayLockAffected = AffectedBooking & {
   /**
    * CF5 (D-CF5-9): reserva online que se está pagando (`paymentHoldKind`): `cancellable` = el candado la anula SIEMPRE,
    * se elija mantener o cancelar; `in-flight` = pago en curso, queda y se vence su preferencia; null = turno común (o
-   * candado de SALA, que no mira reservas). El server siempre lo manda; opcional en el tipo solo por los fixtures de la
-   * UI (`tests/unit/day-lock-state.test.ts`, `tests/unit/render/*`), que son de UIB en MON-W3.
+   * candado de SALA, que no mira reservas). Requerido desde UIB (MON-W3): el diálogo marca la fila con un chip.
    */
-  paymentHold?: PaymentHoldKind | null;
+  paymentHold: PaymentHoldKind | null;
 };
 
 export type DayLockPreview = {
@@ -563,10 +559,9 @@ export type DayLockApplyData = {
   skipped: { booking: DayLockAffected; reason: DayLockSkipReason }[];
   /**
    * CF5 (D-CF5-9): reservas en pasarela anuladas (también con «Mantener»; van en `cancelled`, no en `kept`) y las que
-   * quedaron con el pago en curso (van en `kept` o en `skipped`). Siempre presente desde el server; opcional en el tipo
-   * por los fixtures de la UI (UIB, MON-W3).
+   * quedaron con el pago en curso (van en `kept` o en `skipped`). Requerido desde UIB (MON-W3).
    */
-  paymentHolds?: PaymentHoldsOutcome;
+  paymentHolds: PaymentHoldsOutcome;
 };
 
 export type ApplyDayLockResult =

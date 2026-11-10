@@ -22,6 +22,12 @@
  *   uno vivo lo muestra en vez de abrir el formulario.
  * - el comprobante y el `PaymentLinkDrawer` bajan por `next/dynamic` recién cuando hacen falta (§25.11; lo fija
  *   `tests/unit/online-payments-first-load-guard.test.ts`).
+ *
+ * CF5-UIM (D-CF5-2..8): cada pago muestra a qué turno se imputó («Imputado al turno del …») o, en el turno destino, de
+ * dónde vino («Viene de: …»), con el mismo texto que /cobros (`cobroImputationLabel`). Quien cobra ese turno ve
+ * «Imputar a un turno» (drawer diferido, `impute-charge-drawer.tsx`) y el dueño de la cuenta «Reintegrar»
+ * (`use-refund-charge.tsx`); los demás, el botón deshabilitado con quién lo hace. Después de imputar o reintegrar se
+ * vuelve a leer la sección y se avisa al drawer (`onChanged`): el estado del turno cambió en el server.
  */
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
@@ -29,17 +35,21 @@ import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { bookingMoneyLines, type BookingMoneyLines } from "@/lib/booking-money-view";
+import { cobroImputationLabel } from "@/lib/cobros-view";
 import { formatARS } from "@/lib/format";
 import { buildMpReceipt } from "@/lib/mp-receipt";
 import { getBookingOnlineCharges } from "@/lib/online-charges-read";
-import { BOOKING_MONEY_COPY, PAYMENT_LINK_COPY } from "@/lib/online-payments-copy";
+import { BOOKING_MONEY_COPY, IMPUTE_COPY, PAYMENT_LINK_COPY, REFUND_COPY } from "@/lib/online-payments-copy";
 import type { OnlineChargeView } from "@/lib/online-payments-types";
 import { cancelPaymentLink, getPaymentLinkShare, getPaymentLinkSuggestions } from "@/lib/payment-links";
 import type { ActionResult } from "@/lib/validation";
 import type { BookingMoneySectionBooking, BookingMoneySectionProps, MpReceiptData } from "./payments-ui-types";
+import { RefundControl, refundTargetOf, useRefundCharge } from "./use-refund-charge";
 
 const PaymentLinkDrawer = dynamic(() => import("./payment-link-drawer").then((m) => m.PaymentLinkDrawer), { ssr: false });
 const MpReceiptView = dynamic(() => import("./mp-receipt-view").then((m) => m.MpReceiptView), { ssr: false });
+// CF5-UIM: el drawer de imputar baja recién al tocar «Imputar a un turno» (el mismo chunk que Facturación y /cobros).
+const ImputeChargeDrawer = dynamic(() => import("./impute-charge-drawer").then((m) => m.ImputeChargeDrawer), { ssr: false });
 
 /**
  * ¿Vale la pena preguntar por los cobros online del turno? Solo con alguna pista: seña (`od`), pagado online (`po`),
@@ -89,6 +99,19 @@ function shownCharges(charges: readonly OnlineChargeView[] | null): OnlineCharge
   return (charges ?? []).filter((c) => c.status === "PAID" || c.status === "REFUNDED" || c.status === "AUTHORIZED");
 }
 
+/**
+ * CF5-UIM: «Reintegrar» desde el vacío del drawer de imputar, solo si el viewer puede reintegrar ESE cobro (si no, el
+ * drawer deja el texto «reintegralo» sin botón). Lo comparten las tres superficies.
+ */
+export function refundInsteadFor(
+  charges: readonly OnlineChargeView[] | null,
+  chargeId: string,
+  refund: (c: OnlineChargeView) => void
+): (() => void) | null {
+  const c = charges?.find((x) => x.id === chargeId);
+  return c && c.actions?.refund?.kind === "allowed" && !c.actions.refundPending ? () => refund(c) : null;
+}
+
 const KIND_LABEL: Record<OnlineChargeView["kind"], string> = { DEPOSIT: "Seña", FULL: "Pago", FREE: "Pago" };
 
 export const LINK_CANCEL_CONFIRM = {
@@ -126,13 +149,32 @@ export type BookingMoneyBodyProps = {
   onGenerate: () => void;
   onCopy: (url: string) => void;
   onCancelLink: (chargeId: string) => void;
+  /** CF5-UIM: «Imputar a un turno» (solo si el server lo ofrece: `actions.impute`). Omitido = sin acciones de plata. */
+  onImpute?: (chargeId: string) => void;
+  /** CF5-UIM: «Reintegrar» (lo decide `actions.refund`). */
+  onRefund?: (c: OnlineChargeView) => void;
+  /** CF5-UIM: el reintegro de ese cobro está en vuelo («Reintegrando…»). */
+  isRefunding?: (chargeId: string) => boolean;
 };
 
 /**
  * Lo que se ve, sin estado ni red (exportado para el render test: el componente de arriba trae los datos en efectos,
  * que el render de servidor no corre). Devuelve `null` si no hay nada que mostrar: el drawer queda como antes de T5.
  */
-export function BookingMoneyBody({ lines, charges, canGenerate, hint, busy, waUrl, onGenerate, onCopy, onCancelLink }: BookingMoneyBodyProps) {
+export function BookingMoneyBody({
+  lines,
+  charges,
+  canGenerate,
+  hint,
+  busy,
+  waUrl,
+  onGenerate,
+  onCopy,
+  onCancelLink,
+  onImpute,
+  onRefund,
+  isRefunding,
+}: BookingMoneyBodyProps) {
   const live = liveLinkOf(charges);
   const shown = shownCharges(charges);
   const remainingLine = lines.depositLine ? lines.remainingLine : null;
@@ -147,12 +189,38 @@ export function BookingMoneyBody({ lines, charges, canGenerate, hint, busy, waUr
         {remainingLine && <p style={{ margin: 0, fontWeight: 600, color: "var(--navy-500)" }}>{remainingLine}</p>}
         {shown.map((c) => {
           const receipt = receiptOf(c);
+          const imputed = cobroImputationLabel(c);
+          const impute = Boolean(onImpute && c.actions?.impute);
+          const refund = onRefund ? refundTargetOf(c) : null;
+          const named = (action: string) => `${action} · ${formatARS(c.amountCents)}`;
           return (
             <div key={c.id} data-charge={c.id} style={{ display: "grid", gap: 4 }}>
               <p style={muted}>
                 {KIND_LABEL[c.kind]} · {formatARS(c.amountCents)} · {c.statusLabel}
               </p>
+              {imputed && (
+                <p style={{ ...muted, fontWeight: 600, color: "var(--navy-700)" }} data-imputation={c.imputation?.direction}>
+                  {imputed}
+                </p>
+              )}
               {receipt && <MpReceiptView receipt={receipt} variant="collapsible" />}
+              {(impute || refund) && (
+                <div style={actionsRow} data-money-actions>
+                  {impute && (
+                    <Button type="button" variant="ghost" size="sm" aria-label={named(IMPUTE_COPY.action)} onClick={() => onImpute!(c.id)}>
+                      {IMPUTE_COPY.action}
+                    </Button>
+                  )}
+                  {refund && (
+                    <RefundControl
+                      target={refund}
+                      busy={isRefunding?.(c.id) ?? false}
+                      ariaLabel={named(REFUND_COPY.action)}
+                      onRefund={() => onRefund!(c)}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
@@ -213,7 +281,16 @@ export function BookingMoneySection({ booking, canCollect, onlineHint, onChanged
   const [busy, setBusy] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [share, setShare] = useState<{ chargeId: string; waUrl: string | null } | null>(null);
+  const [imputeId, setImputeId] = useState<string | null>(null);
   const inFlight = useRef(false);
+  // CF5-UIM: imputar o reintegrar cambia el turno en el server (pagado, por cobrar, seña): se relee la sección y el
+  // drawer recarga el turno (`onChanged`, diseño UX §1d (c)).
+  const afterMoneyChange = () => {
+    setTouched(true);
+    setReload((n) => n + 1);
+    onChanged?.();
+  };
+  const refunds = useRefundCharge({ onRefunded: afterMoneyChange });
 
   useEffect(() => {
     const pending = loadOnlineChargesIfHinted(booking, onlineHint || touched);
@@ -326,7 +403,19 @@ export function BookingMoneySection({ booking, canCollect, onlineHint, onChanged
         onGenerate={() => void generate()}
         onCopy={(url) => void copy(url)}
         onCancelLink={(id) => void cancelLink(id)}
+        onImpute={setImputeId}
+        onRefund={(c) => void refunds.refund(refundTargetOf(c))}
+        isRefunding={refunds.isBusy}
       />
+      {imputeId && (
+        <ImputeChargeDrawer
+          key={imputeId}
+          chargeId={imputeId}
+          onClose={() => setImputeId(null)}
+          onImputed={afterMoneyChange}
+          onRefundInstead={refundInsteadFor(charges, imputeId, (c) => void refunds.refund(refundTargetOf(c)))}
+        />
+      )}
       {linkOpen && booking.patientId && (
         <PaymentLinkDrawer
           open

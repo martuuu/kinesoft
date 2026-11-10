@@ -6,9 +6,14 @@
  * `CobrosClient`. El estado va SIEMPRE en texto (Anexo C 3g): el tono del Tag acompaña, no informa solo (AGENTS §5).
  * Las acciones sobre el link (copiar, reenviar, anular) aparecen solo si el server mandó `link` para este viewer
  * (C-TP9: la URL es la llave de pago, solo para quien puede cobrar ese turno).
+ *
+ * CF5-UIM (contrato de RD): la imputación se lee en el concepto («Imputado al turno del …» / «Viene de: …»,
+ * `row.imputationLabel`) y las acciones de PLATA van aparte de las del link (`row.moneyActions`, no `row.actions`, cuya
+ * forma fija tp3g): «Imputar a un turno» y «Reintegrar» (owner-only = deshabilitado con quién lo hace; en curso = texto).
  */
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
+import { RefundControl, type RefundTarget } from "@/components/payments/use-refund-charge";
 import { COBROS_COPY as C, type CobroRowView, type CobroStatusTone } from "@/lib/cobros-view";
 import styles from "./cobros.module.css";
 
@@ -17,7 +22,34 @@ export type CobrosRowHandlers = {
   onCopy: (url: string) => void;
   onResend: (id: string) => void;
   onCancel: (id: string) => void;
+  /** CF5-UIM: abre el drawer de imputar. Omitido = sin acciones de plata (fixtures previos a CF5). */
+  onImpute?: (id: string) => void;
+  /** CF5-UIM: confirma y pide el reintegro (lo arma `CobrosClient` con la vista completa del cobro, para los avisos). */
+  onRefund?: (id: string) => void;
+  isRefunding?: (id: string) => boolean;
 };
+
+/**
+ * Lo que necesita `RefundControl` para PINTARSE desde la fila (`moneyActions`). Los avisos de la confirmación (imputado,
+ * duplicado fallido) los arma `CobrosClient` con la vista completa: acá no hacen falta.
+ */
+export function rowRefundTarget(row: Pick<CobroRowView, "id" | "moneyActions">): RefundTarget {
+  const m = row.moneyActions;
+  return {
+    chargeId: row.id,
+    amountCents: 0,
+    permission:
+      m.refund === "allowed"
+        ? { kind: "allowed", stepUp: m.refundStepUp }
+        : m.refund === "owner-only"
+          ? { kind: "owner-only", owner: "clinic-owner" }
+          : null,
+    pending: m.refundPending,
+    ownerHint: m.refundHint,
+    imputedWarning: null,
+    duplicateRefundFailed: false,
+  };
+}
 
 const TONE: Record<CobroStatusTone, { tone: "lime" | "sky" | "soft"; variant: "fill" | "outline" }> = {
   live: { tone: "sky", variant: "fill" },
@@ -29,7 +61,10 @@ const TONE: Record<CobroStatusTone, { tone: "lime" | "sky" | "soft"; variant: "f
 export function CobrosRow({ row, busy, handlers }: { row: CobroRowView; busy: boolean; handlers: CobrosRowHandlers }) {
   const t = TONE[row.statusTone];
   const a = row.actions;
-  const any = a.receipt || a.copyUrl || a.resend || a.cancel;
+  const m = row.moneyActions;
+  const impute = Boolean(handlers.onImpute && m.impute);
+  const refund = handlers.onRefund && (m.refund !== null || m.refundPending) ? rowRefundTarget(row) : null;
+  const any = a.receipt || a.copyUrl || a.resend || a.cancel || impute || refund;
   // TP-ZF3 (a11y): en la tabla hay un «Copiar»/«Anular» por fila; el lector de pantalla los leía todos iguales. El
   // nombre accesible suma de qué cobro es (el texto visible no cambia: sigue empezando igual, WCAG 2.5.3).
   const named = (action: string) => `${action} · ${row.title}`;
@@ -40,6 +75,11 @@ export function CobrosRow({ row, busy, handlers }: { row: CobroRowView; busy: bo
         <span className={styles.meta}>
           {row.originLabel} · {row.accountLabel}
         </span>
+        {row.imputationLabel && (
+          <span className={styles.imputation} data-imputation>
+            {row.imputationLabel}
+          </span>
+        )}
         {row.noticeLabels.length > 0 && (
           <span className={styles.notices}>
             {row.noticeLabels.map((n) => (
@@ -88,6 +128,20 @@ export function CobrosRow({ row, busy, handlers }: { row: CobroRowView; busy: bo
               <Button type="button" variant="ghost" size="sm" disabled={busy} aria-label={named(C.cancel)} onClick={() => handlers.onCancel(row.id)}>
                 {C.cancel}
               </Button>
+            )}
+            {impute && (
+              <Button type="button" variant="ghost" size="sm" aria-label={named(C.impute)} onClick={() => handlers.onImpute!(row.id)}>
+                {C.impute}
+              </Button>
+            )}
+            {refund && (
+              <RefundControl
+                target={refund}
+                busy={handlers.isRefunding?.(row.id) ?? false}
+                ariaLabel={named(C.refund)}
+                hintClassName={styles.moneyHint}
+                onRefund={() => handlers.onRefund!(row.id)}
+              />
             )}
           </span>
         ) : null}

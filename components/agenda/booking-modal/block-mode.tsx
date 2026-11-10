@@ -15,12 +15,25 @@
  * Dirty-guard: el modal (B5.1) es dueño del cierre; este componente le avisa
  * por `onDirtyChange` si hay algo cargado. Después de crear el bloqueo ya no
  * hay nada que perder → `false`.
+ *
+ * CF5-UIB (§32, D-CF5-9): las reservas online que se están pagando SÍ se anulan
+ * (si no, el paciente pagaba un horario que el profesional había cerrado). Antes
+ * de escribir se avisa: el primer envío va con `cancelPaymentHolds: false`; si el
+ * server encuentra reservas en pasarela no escribe nada y acá se muestra el aviso
+ * con la lista (`PaymentHoldsWarning`). «Bloquear igual» reenvía el mismo payload
+ * con `true`; «Volver» no escribe. El resultado avisa con un toast
+ * (`HOLDS_COPY.done`). El guardado pasa por `useSaveAction` (E3): un throw de la
+ * action ya no tira la pantalla y el botón dice «Bloqueando…» en el mismo clic.
  */
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
+import { PaymentHoldsWarning } from "@/components/schedule/payment-holds-warning";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { SAVE_COPY } from "@/lib/save-action-core";
 import { createTimeBlock } from "@/lib/time-blocks";
 import type { CreateTimeBlockResult } from "@/lib/time-blocks-schemas";
+import { confirmPaymentHolds, holdsDoneToast, type HoldPrompt } from "@/lib/payment-holds-confirm";
 import {
   BLOCK_REASON_MAX,
   BLOCK_REASON_SUGGESTIONS,
@@ -166,7 +179,12 @@ export function BlockMode({
   const [errors, setErrors] = useState<BlockFormErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CreateTimeBlockResult | null>(null);
-  const [pending, start] = useTransition();
+  const save = useSaveAction();
+  const pending = save.busy;
+  // Aviso de reservas en pasarela abierto: `answer` resuelve el `ask` de `confirmPaymentHolds` (la action espera).
+  const [holds, setHolds] = useState<{ prompt: HoldPrompt; answer: (ok: boolean) => void; confirming: boolean } | null>(
+    null
+  );
 
   useEffect(() => {
     setForm(initial);
@@ -187,6 +205,7 @@ export function BlockMode({
   };
 
   const submit = () => {
+    if (save.busy) return;
     const built = buildBlockPayload(form, { practitionerId, canBlockAll });
     if (!built.ok) {
       setErrors(built.errors);
@@ -195,20 +214,29 @@ export function BlockMode({
     }
     setErrors({});
     setError(null);
-    start(async () => {
-      try {
-        const r = await createTimeBlock(built.payload);
-        if (!r.ok) {
-          setErrors(routeEndsAtError(mapServerFieldErrors(r.fieldErrors), form.kind));
-          setError(r.error);
-          return;
+    const kind = form.kind;
+    void save
+      .run<CreateTimeBlockResult>(
+        () =>
+          confirmPaymentHolds(
+            (cancelPaymentHolds) => createTimeBlock({ ...built.payload, cancelPaymentHolds }),
+            (prompt) => new Promise<boolean>((answer) => setHolds({ prompt, answer, confirming: false }))
+          ),
+        // Error inline (con los campos marcados), no toast: el formulario sigue abierto y es donde se corrige.
+        { errorTo: "none", success: (d) => holdsDoneToast(d.paymentHolds) }
+      )
+      .then((o) => {
+        setHolds(null);
+        if (o.kind === "ok") setResult(o.data);
+        else if (o.kind === "rejected") {
+          setErrors(routeEndsAtError(mapServerFieldErrors(o.fieldErrors), kind));
+          setError(o.error);
+        } else if (o.kind === "thrown") {
+          // Authz (`ForbiddenError`) sale como throw de la action; en prod llega redactado (`digest`) y el genérico de
+          // `useSaveAction` («Algo falló al guardar») dice menos que el de siempre de este formulario.
+          setError(o.error === SAVE_COPY.digest ? blockThrownMessage(null) : o.error);
         }
-        setResult(r.data);
-      } catch (e) {
-        // Authz (`ForbiddenError`) sale como throw de la action.
-        setError(blockThrownMessage(e));
-      }
-    });
+      });
   };
 
   if (result) {
@@ -219,6 +247,9 @@ export function BlockMode({
         <div style={{ fontSize: 14, fontWeight: 700, color: "var(--navy-900)" }}>
           {affectedHeadline(result.affected.count)}
         </div>
+        {holdsDoneToast(result.paymentHolds) && (
+          <div style={{ fontSize: 13, color: "var(--navy-700)" }}>{holdsDoneToast(result.paymentHolds)}</div>
+        )}
         {result.affected.count > 0 && (
           <>
             <ul
@@ -417,7 +448,8 @@ export function BlockMode({
       </div>
 
       <div style={{ fontSize: 11, color: "var(--navy-500)" }}>
-        Los turnos que ya estén en ese horario no se cancelan: te los mostramos al bloquear.
+        Los turnos que ya estén en ese horario no se cancelan: te los mostramos al bloquear. Si hay reservas online
+        pagándose, te avisamos antes.
       </div>
 
       {error && (
@@ -426,14 +458,26 @@ export function BlockMode({
         </div>
       )}
 
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
-          Cancelar
-        </Button>
-        <Button type="button" onClick={submit} disabled={pending}>
-          {pending ? "Bloqueando…" : "Bloquear horario"}
-        </Button>
-      </div>
+      {holds ? (
+        <PaymentHoldsWarning
+          prompt={holds.prompt}
+          confirming={holds.confirming}
+          onBack={() => holds.answer(false)}
+          onConfirm={() => {
+            setHolds({ ...holds, confirming: true });
+            holds.answer(true);
+          }}
+        />
+      ) : (
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
+            Cancelar
+          </Button>
+          <Button type="button" onClick={submit} disabled={pending} busy={save.isBusy()} busyText="Bloqueando…">
+            Bloquear horario
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

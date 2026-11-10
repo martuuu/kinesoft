@@ -15,6 +15,12 @@
  *
  * `CobrosView` (sin estado ni red) está exportado para el render test: este componente usa `useConfirm`/`useToast`,
  * que exigen sus providers.
+ *
+ * CF5-UIM (D-CF5-2..8): «Imputar a un turno» abre el drawer diferido (`impute-charge-drawer.tsx`) y «Reintegrar» pasa
+ * por `use-refund-charge.tsx` (confirmación con los avisos de imputado y de duplicado fallido, step-up para la cuenta
+ * del consultorio). Las filas son estado local (`useState(initial)`): la revalidación de la action no las refresca, así
+ * que se parchean EN SU LUGAR con lo que devolvió el server (`afterImpute` / `afterRefund`, como `afterCancel`), sin
+ * perder las páginas de «Ver más».
  */
 import { useRef, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
@@ -38,9 +44,15 @@ import {
 import { formatARS } from "@/lib/format";
 import { buildMpReceipt } from "@/lib/mp-receipt";
 import { listOnlineCharges } from "@/lib/online-charges-read";
+import type {
+  ImputationTargetView,
+  ImputeOnlineChargeResult,
+  RefundOnlineChargeResult,
+} from "@/lib/online-charge-actions-types";
 import { CHARGE_STATUS_LABEL } from "@/lib/online-payments-copy";
 import type { ListOnlineChargesResult, OnlineChargeView } from "@/lib/online-payments-types";
 import { cancelPaymentLink } from "@/lib/payment-links";
+import { refundTargetOf, useRefundCharge } from "@/components/payments/use-refund-charge";
 import { CobrosRow, type CobrosRowHandlers } from "./cobros-row";
 import styles from "./cobros.module.css";
 
@@ -50,6 +62,10 @@ const MpReceiptView = dynamic(() => import("@/components/payments/mp-receipt-vie
   ssr: false,
 });
 const PaymentLinkShare = dynamic(() => import("@/components/payments/payment-link-share").then((m) => m.PaymentLinkShare), {
+  ssr: false,
+});
+// CF5-UIM: recién al tocar «Imputar a un turno» (el mismo chunk que el drawer del turno y Facturación).
+const ImputeChargeDrawer = dynamic(() => import("@/components/payments/impute-charge-drawer").then((m) => m.ImputeChargeDrawer), {
   ssr: false,
 });
 
@@ -227,6 +243,72 @@ export function afterCancel(
   };
 }
 
+/**
+ * CF5-UIM: después de imputar, la fila dice a qué turno fue («Imputado al turno del …» / «en parte») y ya no ofrece
+ * imputar (D-CF5-5: una sola vez). Es lo que devolvería una relectura para esa fila (`chargeViewOf` con `out`).
+ */
+export function afterImpute(
+  rows: readonly OnlineChargeView[],
+  id: string,
+  r: Pick<ImputeOnlineChargeResult, "targetBookingId" | "imputedKind">,
+  target: Pick<ImputationTargetView, "whenLabel">
+): OnlineChargeView[] {
+  return rows.map((x) =>
+    x.id === id
+      ? {
+          ...x,
+          imputation: { direction: "out", bookingId: r.targetBookingId, whenLabel: target.whenLabel, kind: r.imputedKind },
+          actions: x.actions ? { ...x.actions, impute: false } : x.actions,
+        }
+      : x
+  );
+}
+
+/**
+ * CF5-UIM: después de reintegrar. «refunded» (Mercado Pago ya devolvió): la fila queda «Reintegrado», sin acciones de
+ * plata, y sale del «Cobrado» del resumen (que suma los PAID). «requested» (lo confirma el webhook): «Reintegro en
+ * curso», sin volver a ofrecer el botón.
+ */
+export function afterRefund(
+  rows: readonly OnlineChargeView[],
+  summary: OnlineChargeSummary,
+  id: string,
+  r: Pick<RefundOnlineChargeResult, "state">
+): { rows: OnlineChargeView[]; summary: OnlineChargeSummary } {
+  const hit = rows.find((x) => x.id === id);
+  if (!hit) return { rows: [...rows], summary };
+  if (r.state === "refunded") {
+    return {
+      rows: rows.map((x) =>
+        x.id === id
+          ? {
+              ...x,
+              status: "REFUNDED",
+              statusLabel: CHARGE_STATUS_LABEL.REFUNDED,
+              actions: { impute: false, refund: null, refundPending: false },
+              notices: x.notices.filter((n) => n !== "refund-pending" && n !== "refund-failed"),
+            }
+          : x
+      ),
+      summary: hit.status === "PAID" ? { ...summary, paidCents: Math.max(0, summary.paidCents - hit.amountCents) } : summary,
+    };
+  }
+  return {
+    rows: rows.map((x) =>
+      x.id === id
+        ? {
+            ...x,
+            actions: { impute: false, refund: x.actions?.refund ?? null, refundPending: true },
+            notices: x.notices.includes("refund-pending")
+              ? x.notices.filter((n) => n !== "refund-failed")
+              : [...x.notices.filter((n) => n !== "refund-failed"), "refund-pending"],
+          }
+        : x
+    ),
+    summary,
+  };
+}
+
 export type CobrosClientProps = {
   filters: CobrosFilters;
   initial: ListOnlineChargesResult | null;
@@ -248,8 +330,22 @@ export function CobrosClient({ filters, initial, initialError, practitioners, pe
   const [busy, setBusy] = useState(false);
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const [resendId, setResendId] = useState<string | null>(null);
+  const [imputeId, setImputeId] = useState<string | null>(null);
   // Doble click = una llamada (anular y «Ver más» no son idempotentes desde la UI).
   const inFlight = useRef(false);
+  // CF5-UIM: el reintegro (confirmación, step-up, toast) y el parche de la fila con lo que devolvió el server.
+  const refunds = useRefundCharge({
+    // El hook guarda este callback en un ref que se renueva en cada render: `rows`/`summary` son los de ahora.
+    onRefunded: (id, r) => {
+      const next = afterRefund(rows, summary, id, r);
+      setRows(next.rows);
+      setSummary(next.summary);
+    },
+  });
+  const refundRow = (id: string) => {
+    const v = rows.find((x) => x.id === id);
+    if (v) void refunds.refund(refundTargetOf(v));
+  };
 
   function onFilter(patch: Partial<CobrosFilters>) {
     startNav(() => router.push(cobrosHref(filters, patch)));
@@ -338,8 +434,23 @@ export function CobrosClient({ filters, initial, initialError, practitioners, pe
           onCopy: (url) => void onCopy(url),
           onResend: setResendId,
           onCancel: (id) => void onCancel(id),
+          onImpute: setImputeId,
+          onRefund: refundRow,
+          isRefunding: refunds.isBusy,
         }}
       />
+      {imputeId && (
+        <ImputeChargeDrawer
+          key={imputeId}
+          chargeId={imputeId}
+          onClose={() => setImputeId(null)}
+          onImputed={(r, target) => setRows((prev) => afterImpute(prev, imputeId, r, target))}
+          onRefundInstead={(() => {
+            const v = rows.find((x) => x.id === imputeId);
+            return v && v.actions?.refund?.kind === "allowed" && !v.actions.refundPending ? () => refundRow(imputeId) : null;
+          })()}
+        />
+      )}
       {receipt && (
         <Modal open onClose={() => setReceiptId(null)} title={C.receipt} width={440}>
           <MpReceiptView receipt={receipt} variant="plain" />

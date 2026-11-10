@@ -181,6 +181,23 @@
   color: var(--navy-500);
 }
 
+/* CF5 (H-PUB-1): `/pagar` no pudo verificar el pago con Mercado Pago (`?verify=1`). Caja de aviso y no texto gris
+   como `.note`: es lo primero que el paciente tiene que leer antes de volver a tocar «Intentar de nuevo». */
+.verify {
+  margin: 20px 0 0;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-fg);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+  text-align: left;
+}
+.actions > .verify {
+  margin-top: 0;
+}
+
 /* ── Turnos online apagados: canales de contacto ─────────────── */
 .channels {
   list-style: none;

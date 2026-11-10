@@ -227,6 +227,18 @@ export async function startPublicPayRetry(bookingId: string, now: Date = new Dat
         logger.warn("booking.public.pay_retry_reopen_failed", { bookingId, error: re.error });
         return { kind: "status", path: pathOf(bookingId, "failed"), reason: "unavailable" };
       }
+      // CF5 RACE ([CF5-RACE6], H-RACE-1): el webhook del primer pago pudo aplicarse ENTRE la relectura de arriba y la
+      // reapertura (la búsqueda de MP se atrasa, riesgo 3): el cobro ya está PAID y acabamos de reabrir su preferencia.
+      // Se relee DESPUÉS de reabrir: si ya no está ACTIVE, se vuelve a vencer y va al estado real. Si el webhook
+      // commitea después de esta relectura, su propio vencimiento post-commit llega después de la reapertura: en los
+      // dos órdenes la preferencia termina vencida. +1 sentencia solo en esta rama; +1 llamada a MP solo si perdió.
+      const afterReopen = await prisma.onlineCharge.findFirst({ where: { id: c.id, tenantId }, select: { status: true } });
+      if (afterReopen?.status !== "ACTIVE") {
+        const exp = await mpExpirePreference(account, cur.preferenceId, { source: "request" });
+        if (!exp.ok) logger.warn("booking.public.pay_retry_expire_failed", { bookingId, error: exp.error });
+        logger.info("booking.public.pay_retry", { bookingId, outcome: "reopen_lost", charge: afterReopen?.status ?? null });
+        return { kind: "status", path: pathOf(bookingId, afterReopen?.status === "PAID" ? "ok" : "pending"), reason: "found" };
+      }
       logger.info("booking.public.pay_retry", { bookingId, outcome: "reopened" });
       return { kind: "checkout", url: cur.checkoutUrl };
     }

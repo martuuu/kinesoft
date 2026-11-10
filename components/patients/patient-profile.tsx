@@ -736,6 +736,9 @@ export function PatientProfile({
               patientId={patient.id}
               onlinePayments={onlinePayments}
               linkPractitioners={practitioners}
+              // CF5-UIM: imputar o reintegrar un pago de Mercado Pago cambia turnos en el server (destino pagado o con
+              // seña, origen fuera de Facturación, turno reabierto): se descarta la lista y se vuelve a pedir con planes y saldos.
+              onBookingsChanged={onPlansChanged}
             />
           )}
           {tab === "actividad" && <ActivityView patientId={patient.id} />}
@@ -923,6 +926,18 @@ export function PatientAdminProfile({
       setLoadingMore(false);
     }
   }, [nextCursor, patient.id]);
+  // CF5-UIM: después de imputar o reintegrar un pago de Mercado Pago los turnos cambiaron en el server: primera página
+  // de nuevo (como el perfil completo, que descarta la lista). Si falla, queda la lista anterior.
+  const reloadBookings = useCallback(async () => {
+    try {
+      const page = await getPatientBookingsAll(patient.id, BOOKINGS_PAGE);
+      setBookings(page.rows);
+      setNextCursor(page.hasMore ? page.nextCursor : null);
+    } catch (e) {
+      console.error("getPatientBookingsAll (recarga, admin) failed", e);
+    }
+    void reloadBalances();
+  }, [patient.id, reloadBalances]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -982,6 +997,7 @@ export function PatientAdminProfile({
           billingAccess={billingAccess}
           patientId={patient.id}
           onlinePayments={onlinePayments}
+          onBookingsChanged={() => void reloadBookings()}
         />
       )}
 

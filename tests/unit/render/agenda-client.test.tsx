@@ -53,6 +53,11 @@ vi.mock("@/lib/diagnosis", () => proxy());
 // FC-3c: el drawer del turno llega a FichaForm → DiagnosisField → lib/diagnoses ("use server").
 vi.mock("@/lib/diagnoses", () => proxy());
 vi.mock("@/lib/session", () => proxy());
+// CF5 (INT): el mock de `next/dynamic` resuelve cada `import()`, también el challenge de 2FA del modal de step-up que
+// trae `useSaveAction` (`lib/two-factor` es "use server" → `two-factor-step-up` → `lib/session`).
+vi.mock("@/lib/two-factor", () => proxy());
+// CF5 (INT): el drawer de imputar (UIM, diferido) importa las actions de cobros ("use server" → `lib/authz` → `cache`).
+vi.mock("@/lib/online-charge-actions", () => proxy());
 vi.mock("@/lib/conditions", () => proxy());
 vi.mock("@/lib/clinical-notes", () => proxy());
 vi.mock("@/lib/clinical-notes-read", () => proxy());

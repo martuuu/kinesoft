@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Tag } from "@/components/ui/tag";
-import { ButtonLink } from "@/components/ui/button";
+import { ButtonLink, buttonClassName } from "@/components/ui/button";
 import { IconArrow, IconCheck, IconClock, IconX } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 import { formatARS } from "@/lib/format";
@@ -27,7 +27,12 @@ export type BookingResultVariant =
   | "failed-optional"
   | "refunded"
   /** CF4 (E2, TPX): el pago entró pero el turno no se asignó (fuera de término / horario ocupado → CANCELLED). */
-  | "unassigned";
+  | "unassigned"
+  /**
+   * CF5 (D-CF5-9, UIP): el profesional bloqueó el horario mientras el paciente pagaba y la reserva se anuló (o se va a
+   * anular en `/pagar`). Antes `retry.kind === "blocked"` no caía en ningún estado y la pantalla quedaba sin salida.
+   */
+  | "blocked";
 
 /**
  * Literales de `TURNERO_PAYMENT_COPY` y `RECEIPT_COPY` (`lib/online-payments-copy.ts`, TP-P5), copiados con paridad
@@ -68,13 +73,20 @@ export function effectiveVariantFor(status: PublicBookingStatus, variant: Bookin
   const c = status.onlineCharge;
   if (c) {
     if (c.status === "REFUNDED") return "refunded";
+    // CF5 (D-CF5-9): reserva anulada por un bloqueo del profesional (`cancelReason: slot_blocked`). Va antes del PAID
+    // a propósito solo para lo NO pagado: un pago acreditado sobre el horario bloqueado sigue siendo «unassigned» (con
+    // la bajada `paidBlockedLead`), porque ahí hay plata del paciente que el consultorio tiene que resolver.
+    if (c.blockedByPractitioner && c.status !== "PAID" && status.status === "CANCELLED") return "blocked";
     // CF4 (E2, H-MPW-1): un pago que llegó fuera de término (o con el horario ya ocupado) deja el cobro PAID y el turno
     // CANCELLED. Antes de TPX esta rama decía «¡Turno confirmado!» de un turno que no existe.
     if (c.status === "PAID" && status.status === "CANCELLED") return "unassigned";
     if (c.status === "PAID") return c.kind === "DEPOSIT" ? "deposit" : "paid";
     const reserved = status.status === "CONFIRMED";
     if (c.status === "ACTIVE" || c.status === "AUTHORIZED") {
-      if (variant !== "failed") return "pending";
+      // CF5 (UIP): AUTHORIZED = Mercado Pago está revisando un pago (in_process). Aunque MP haya vuelto por `/failed`
+      // (lo hace con los pagos en revisión, F6), decir «El pago no se completó» y ofrecer «Volver a reservar» invitaba a
+      // un segundo pago. Ahora es «procesando» y corre el poller de `pending` hasta que se acredite o se rechace.
+      if (variant !== "failed" || c.status === "AUTHORIZED") return "pending";
       return reserved ? "failed-optional" : "failed";
     }
     if (!reserved) return "failed";
@@ -142,7 +154,24 @@ export const RESULT_COPY: Record<BookingResultVariant, { title: string; lead: st
     lead: "Mercado Pago te devolvió el pago de este turno. Si tenés dudas, consultá con el consultorio.",
     state: RESULT_MONEY_COPY.refunded,
   },
+  blocked: {
+    title: "El turno no quedó reservado",
+    lead: "El profesional bloqueó ese horario. Elegí otro.",
+    state: "Sin turno",
+  },
 };
+
+/**
+ * CF5 (UIP): literales de `PUBLIC_SLOT_BLOCKED_COPY` (`lib/online-payments-copy.ts`, K) copiados con paridad fijada por
+ * `tests/unit/render/booking-result.test.tsx`, por el mismo motivo que `RESULT_MONEY_COPY`: importar el módulo de copy
+ * suma ~2 kB gz a `/booking/[id]/*` (turnero ≤ 135 kB).
+ */
+export const RESULT_SLOT_BLOCKED_COPY = {
+  slotBlocked: "El profesional bloqueó ese horario. Elegí otro.",
+  paidBlockedLead:
+    "Recibimos tu pago, pero el profesional bloqueó ese horario. El consultorio te va a reintegrar el pago o darte otro turno.",
+  verifyUnavailable: "No pudimos verificar tu pago con Mercado Pago. Esperá unos segundos y probá de nuevo.",
+} as const;
 
 /**
  * CF4 (E2, decisión 16 de Martin): la pasarela de 15 min en `/failed` y `/pending` (y `/ok` si el pago no se aprobó).
@@ -157,10 +186,19 @@ export const RESULT_RETRY_COPY = {
   // pago puede seguir confirmándose. Dice solo lo que es cierto para el paciente.
   expiredLead: "Ya no tenés el horario reservado. Elegí otro para reservar.",
   chooseOther: "Elegir otro horario",
+  // CF5 (UIP): mientras el POST a `/pagar` busca el pago en Mercado Pago y abre el checkout (puede tardar 1-3 s).
+  retryBusy: "Abriendo Mercado Pago…",
 } as const;
 
 /** Cada cuánto baja la cuenta regresiva (los minutos se redondean hacia arriba: alcanza con 15 s). */
 const COUNTDOWN_MS = 15_000;
+
+/**
+ * CF5 (UIP): consulta en `/failed` mientras la pasarela sigue abierta. Más espaciado que el de `pending` (3 s): acá no
+ * se espera un webhook inminente sino un cambio posible (el pago que se acreditó en otra pestaña, el bloqueo del
+ * profesional). La pasarela dura ≤ 15 min → ≤ 90 consultas, y solo con la pestaña visible.
+ */
+export const RETRY_POLL_MS = 10_000;
 
 const DONE: ReadonlySet<BookingResultVariant> = new Set(["ok", "paid", "deposit", "reserved", "failed-optional"]);
 
@@ -179,6 +217,7 @@ export function BookingResult({
   variant,
   waNoticeSaved = false,
   retry = null,
+  verifyUnavailable = false,
 }: {
   initial: PublicBookingStatus;
   variant: BookingResultVariant;
@@ -186,6 +225,11 @@ export function BookingResult({
   retry?: PublicPayRetryView;
   /** WA-U4: forzado (render test); en la app sale de la marca de la sesión (`wa-saved-flag`), después de hidratar. */
   waNoticeSaved?: boolean;
+  /**
+   * CF5 (H-PUB-1): `/pagar` volvió con `?verify=1` porque no pudo verificar con Mercado Pago (búsqueda caída, tope,
+   * pago vivo que no se pudo aplicar). El reintento se ofrece igual: es `/pagar` otra vez, que vuelve a buscar.
+   */
+  verifyUnavailable?: boolean;
 }) {
   const [status, setStatus] = useState(initial);
   // En un efecto y no en el estado inicial: el server no ve `sessionStorage` y el HTML hidratado tiene que coincidir.
@@ -194,7 +238,11 @@ export function BookingResult({
     if (readWaSaved(initial.bookingId)) setWaSaved(true);
   }, [initial.bookingId]);
   const [attempts, setAttempts] = useState(0);
-  const effective = effectiveVariantFor(status, variant);
+  const fromStatus = effectiveVariantFor(status, variant);
+  // CF5 (D-CF5-9): el server vio el bloqueo sobre una reserva todavía PENDING (`slotBlockedVerdict`): `/pagar` la va a
+  // anular, así que no se ofrece pagar. Solo pisa los estados «esperando el pago»: si el pago ya entró, manda el cobro.
+  const effective: BookingResultVariant =
+    retry?.kind === "blocked" && (fromStatus === "failed" || fromStatus === "pending") ? "blocked" : fromStatus;
 
   useEffect(() => {
     // `reserved` también es final: no hay webhook que esperar.
@@ -220,19 +268,58 @@ export function BookingResult({
     const t = setInterval(() => setLeftMs(Math.max(0, deadline - Date.now())), COUNTDOWN_MS);
     return () => clearInterval(t);
   }, [retry]);
+  const c = status.onlineCharge;
   const waitingPay = effective === "failed" || effective === "pending";
-  const canRetry = waitingPay && retry?.kind === "retry" && leftMs > 0;
+  // Con un pago en revisión (AUTHORIZED, p. ej. lo que trajo el poller) no se ofrece otro: sería un segundo pago.
+  const canRetry = waitingPay && retry?.kind === "retry" && leftMs > 0 && c?.status !== "AUTHORIZED";
   const payExpired = waitingPay && (retry?.kind === "expired" || (retry?.kind === "retry" && leftMs <= 0));
-  const bookAgainUrl = retry?.kind === "expired" ? retry.bookAgainUrl : `/c/${status.tenantSlug}/booking`;
+  const bookAgainUrl =
+    retry?.kind === "expired" || retry?.kind === "blocked" ? retry.bookAgainUrl : `/c/${status.tenantSlug}/booking`;
+
+  // CF5 (UIP): en `/failed` con la pasarela abierta también se consulta, con la pestaña visible: si el pago se acreditó
+  // (otra pestaña, un pago en revisión que MP aprobó) o el profesional bloqueó el horario, la pantalla lo dice sola en
+  // vez de seguir ofreciendo «Intentar de nuevo». Se corta cuando vence la pasarela (`canRetry` pasa a false con la
+  // cuenta regresiva) o cuando el estado deja de ser `failed`. Al volver a la pestaña se consulta en el momento.
+  const pollRetry = effective === "failed" && canRetry;
+  useEffect(() => {
+    if (!pollRetry) return;
+    let alive = true;
+    let inFlight = false;
+    const check = async () => {
+      if (inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      try {
+        const res = await fetch(`/api/booking/${initial.bookingId}/status`, { cache: "no-store" });
+        if (alive && res.ok) setStatus((await res.json()) as PublicBookingStatus);
+      } catch {
+        // Sin red: se reintenta en el próximo tick. El botón sigue funcionando (es un POST, no depende de esto).
+      } finally {
+        inFlight = false;
+      }
+    };
+    const t = setInterval(check, RETRY_POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [pollRetry, initial.bookingId]);
 
   const baseCopy = RESULT_COPY[effective];
   const copy = payExpired
     ? { ...baseCopy, title: RESULT_RETRY_COPY.expiredTitle, lead: RESULT_RETRY_COPY.expiredLead }
     : canRetry && effective === "failed"
       ? { ...baseCopy, lead: RESULT_RETRY_COPY.failedLead }
-      : baseCopy;
-  const c = status.onlineCharge;
+      : effective === "unassigned" && c?.blockedByPractitioner
+        ? // CF5 (D-CF5-9): pagó a tiempo pero el profesional bloqueó el horario; el motivo es otro que «ya no estaba».
+          { ...baseCopy, lead: RESULT_SLOT_BLOCKED_COPY.paidBlockedLead }
+        : baseCopy;
   const timedOut = effective === "pending" && attempts >= MAX_POLL_ATTEMPTS;
+  const showVerify = verifyUnavailable && waitingPay && !payExpired;
 
   return (
     <BookingFrame clinicName={status.tenantName} topRight={<BookAgainLink slug={status.tenantSlug} />}>
@@ -291,16 +378,16 @@ export function BookingResult({
           </ButtonLink>
         </div>
       )}
+      {showVerify && !canRetry && <p className={s.verify}>{RESULT_SLOT_BLOCKED_COPY.verifyUnavailable}</p>}
       {canRetry && retry?.kind === "retry" && (
         <div className={s.actions}>
+          {showVerify && <p className={s.verify}>{RESULT_SLOT_BLOCKED_COPY.verifyUnavailable}</p>}
           <p className={s.note}>{RESULT_RETRY_COPY.minutesLeft(payMinutesLeft(leftMs))}</p>
           {/* El checkout del MISMO cobro (misma reserva): nunca otro turno ni otro cobro. */}
-          <ButtonLink href={retry.url} size="lg" block>
-            {RESULT_RETRY_COPY.retry} <IconArrow size={14} />
-          </ButtonLink>
+          <RetryForm action={retry.url} />
         </div>
       )}
-      {payExpired && (
+      {(payExpired || effective === "blocked") && (
         <div className={s.actions}>
           <ButtonLink href={bookAgainUrl} size="lg" block>
             {RESULT_RETRY_COPY.chooseOther} <IconArrow size={14} />
@@ -316,6 +403,51 @@ export function BookingResult({
       )}
       {timedOut && <p className={s.note}>{PENDING_TIMEOUT_NOTE}</p>}
     </BookingFrame>
+  );
+}
+
+/**
+ * CF5 (F6, PUBK §4): «Intentar de nuevo» es un `<form method="post">` a `/booking/<id>/pagar`, no un `ButtonLink`:
+ * `next/link` prefetchea el href (y el router lo pide como RSC), y `/pagar` es lo que busca el pago en Mercado Pago y
+ * reabre el checkout. El GET de `/pagar` queda solo para el replay del wizard. Funciona sin JS (submit nativo, 303 al
+ * checkout); con JS, `aria-busy` y el texto «Abriendo Mercado Pago…» mientras el server responde, y un segundo toque
+ * no manda otro POST. Sin `disabled`: deshabilitar el submitter dentro del submit cancela el envío en algunos
+ * navegadores (mismo criterio que `components/auth/auth-submit.tsx`). `pageshow` con bfcache (el paciente vuelve con
+ * «atrás» desde Mercado Pago) devuelve el botón a su estado normal.
+ */
+function RetryForm({ action }: { action: string }) {
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setSent(false);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+  return (
+    <form
+      method="post"
+      action={action}
+      onSubmit={(e) => {
+        if (sent) e.preventDefault();
+        else setSent(true);
+      }}
+    >
+      <button
+        type="submit"
+        className={buttonClassName({ variant: "primary", size: "lg", block: true })}
+        aria-busy={sent || undefined}
+        aria-disabled={sent || undefined}
+      >
+        {sent ? (
+          RESULT_RETRY_COPY.retryBusy
+        ) : (
+          <>
+            {RESULT_RETRY_COPY.retry} <IconArrow size={14} />
+          </>
+        )}
+      </button>
+    </form>
   );
 }
 

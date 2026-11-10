@@ -1,5 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
 vi.mock("@/lib/time-blocks", () => ({ previewDayLock: async () => null, applyDayLock: async () => null, removeDayLock: async () => null }));
+// CF5-UIB: el diálogo usa `useSaveAction` → `step-up-modal` → `lib/two-factor` → `lib/session.ts`, que usa `cache` de
+// React (solo existe en el server; vitest corre React 18.3.1 estable). Mismo arreglo que `wa-u1-panel`.
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return { ...actual, default: actual, cache: <T,>(fn: T) => fn };
+});
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}, unstable_cache: (f: unknown) => f }));
 import { renderToStaticMarkup } from "react-dom/server";
 import { DayLockButton } from "@/components/agenda/day-lock/day-lock-button";
@@ -10,6 +16,7 @@ import {
   dayLockTitle,
 } from "@/components/agenda/day-lock/day-lock-dialog";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
+import { ToastProvider } from "@/components/ui/toast";
 
 describe("render B4.4", () => {
   it("button states", () => {
@@ -22,7 +29,7 @@ describe("render B4.4", () => {
   });
   it("dialog form with existing blocks", () => {
     const html = renderToStaticMarkup(
-      <ConfirmProvider>
+      <ToastProvider><ConfirmProvider>
         <DayLockDialog
           open
           dayKey="2027-03-09"
@@ -35,7 +42,7 @@ describe("render B4.4", () => {
           onClose={() => {}}
           onDone={() => {}}
         />
-      </ConfirmProvider>
+      </ConfirmProvider></ToastProvider>
     );
     expect(html).toContain("Bloquear el día");
     expect(html).toContain("martes");
@@ -51,7 +58,7 @@ describe("render B4.4", () => {
   ];
   const dialog = (extra: Partial<React.ComponentProps<typeof DayLockDialog>>) =>
     renderToStaticMarkup(
-      <ConfirmProvider>
+      <ToastProvider><ConfirmProvider>
         <DayLockDialog
           open
           dayKey="2027-03-09"
@@ -63,7 +70,7 @@ describe("render B4.4", () => {
           onDone={() => {}}
           {...extra}
         />
-      </ConfirmProvider>
+      </ConfirmProvider></ToastProvider>
     );
   it("[SR-BU] sin salas no aparece 'Una sala'; con salas sí (y solo con agenda.manageBlocks)", () => {
     expect(dialog({})).not.toContain("Una sala");
@@ -111,7 +118,7 @@ describe("render B4.4", () => {
     const html = renderToStaticMarkup(
       <DayLockAffectedList
         affected={[
-          { id: "b1", practitionerId: "p1", scheduledFor: "2027-03-09T13:00:00.000Z", durationMin: 45, patientName: "Juana", status: "CONFIRMED", hasPayment: false, inPlan: true },
+          { id: "b1", practitionerId: "p1", scheduledFor: "2027-03-09T13:00:00.000Z", durationMin: 45, patientName: "Juana", status: "CONFIRMED", hasPayment: false, inPlan: true, paymentHold: null },
         ]}
         practitioners={[{ id: "p1", name: "Ana" }]}
         planesEnabled

@@ -11,6 +11,12 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/lib/availability-actions", () => ({ previewRecurrence: vi.fn(async () => ({ ok: false, error: "x" })) }));
 vi.mock("@/lib/time-blocks", () => ({ previewDayLock: async () => null, applyDayLock: async () => null, removeDayLock: async () => null }));
+// CF5-UIB: el diálogo usa `useSaveAction` → `step-up-modal` → `lib/two-factor` → `lib/session.ts`, que usa `cache` de
+// React (solo existe en el server; vitest corre React 18.3.1 estable). Mismo arreglo que `wa-u1-panel`.
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return { ...actual, default: actual, cache: <T,>(fn: T) => fn };
+});
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}, unstable_cache: (f: unknown) => f }));
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -220,6 +226,7 @@ describe("[P3-S18b] aviso L11 del candado", () => {
     status: "CONFIRMED" as const,
     hasPayment: false,
     inPlan,
+    paymentHold: null,
   });
 
   it("solo con el módulo planes y con turnos afectados; sin sesiones de plan no hay aviso", () => {

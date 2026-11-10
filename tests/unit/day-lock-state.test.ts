@@ -200,6 +200,7 @@ describe("formato AR", () => {
         status: "CONFIRMED",
         hasPayment: true,
         inPlan: true,
+        paymentHold: null,
       },
       {
         id: "b2",
@@ -210,6 +211,7 @@ describe("formato AR", () => {
         status: "PENDING",
         hasPayment: false,
         inPlan: false,
+        paymentHold: null,
       },
     ];
     expect(affectedLines(a, practitioners)).toEqual([
@@ -231,8 +233,9 @@ describe("resultado", () => {
     status: "CONFIRMED",
     hasPayment: false,
     inPlan: false,
+    paymentHold: null,
   });
-  const base = { ids: ["t"], groupId: null, startsAt: "", endsAt: "", reused: false };
+  const base = { ids: ["t"], groupId: null, startsAt: "", endsAt: "", reused: false, paymentHolds: { cancelled: 0, inFlight: 0 } };
   it("cancelar: cancelados y los que tenían cobro", () => {
     expect(
       applySummary({
@@ -465,7 +468,7 @@ describe("[SR-BU] alcance Una sala", () => {
     expect(affectedHeadline(2, true, "Consultorio 2")).toBe("Hay 2 turnos en Consultorio 2 ese día.");
     expect(affectedHeadline(1, false, "Consultorio 2")).toBe("Hay 1 turno en Consultorio 2 en esa franja.");
     expect(affectedHeadline(0, true, "Consultorio 2")).toBe("No hay turnos en Consultorio 2 ese día.");
-    const base = { ids: ["t"], groupId: null, startsAt: "", endsAt: "", decision: "keep" as const, kept: [], cancelled: [], skipped: [] };
+    const base = { ids: ["t"], groupId: null, startsAt: "", endsAt: "", decision: "keep" as const, kept: [], cancelled: [], skipped: [], paymentHolds: { cancelled: 0, inFlight: 0 } };
     expect(applySummary({ ...base, reused: false }, { room: true }).headline).toBe("Listo, la sala quedó bloqueada.");
     expect(applySummary({ ...base, reused: true }, { room: true }).headline).toBe("La sala ya estaba bloqueada así.");
     expect(roomNameOf("r1", rooms)).toBe("Consultorio 2");
@@ -553,7 +556,7 @@ describe("[CF-N1] rango de días", () => {
     expect(affectedHeadline(2, true, null, 5)).toBe("Hay 2 turnos en esos días.");
     expect(affectedHeadline(0, false, null, 5)).toBe("No hay turnos en esas franjas.");
     expect(affectedHeadline(1, true, "Box 1", 3)).toBe("Hay 1 turno en Box 1 esos días.");
-    const data = { ids: ["a"], groupId: "g", startsAt: "", endsAt: "", reused: false, decision: "keep" as const, kept: [], cancelled: [], skipped: [] };
+    const data = { ids: ["a"], groupId: "g", startsAt: "", endsAt: "", reused: false, decision: "keep" as const, kept: [], cancelled: [], skipped: [], paymentHolds: { cancelled: 0, inFlight: 0 } };
     expect(applySummary(data, { days: 5 }).headline).toBe("Listo, quedaron bloqueados 5 días.");
     expect(applySummary({ ...data, reused: true }, { days: 5 }).headline).toBe("Esos días ya estaban bloqueados así.");
   });

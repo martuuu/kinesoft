@@ -16,10 +16,12 @@ import {
   RESULT_COPY,
   RESULT_MONEY_COPY,
   RESULT_RETRY_COPY,
+  RESULT_SLOT_BLOCKED_COPY,
+  RETRY_POLL_MS,
   type BookingResultVariant,
 } from "@/components/booking/booking-result";
 import type { PublicBookingStatus, PublicPayRetryView } from "@/lib/public-booking-types";
-import { RECEIPT_COPY, TURNERO_PAYMENT_COPY } from "@/lib/online-payments-copy";
+import { PUBLIC_SLOT_BLOCKED_COPY, RECEIPT_COPY, TURNERO_PAYMENT_COPY } from "@/lib/online-payments-copy";
 
 const base: PublicBookingStatus = {
   bookingId: "bk_1",
@@ -288,12 +290,14 @@ describe("[CF4-TPX3] BookingResult: reintento dentro de la pasarela, «Elegir ot
   };
   const renderR = (over: Partial<PublicBookingStatus>, variant: BookingResultVariant, retry: PublicPayRetryView) =>
     renderToStaticMarkup(<BookingResult initial={{ ...base, ...over }} variant={variant} retry={retry} />);
-  const MP = "https://mp.test/checkout/pref-1";
+  // CF5 (D-CF5-12): el reintento ya no es el checkout de MP sino `/pagar` (busca el pago y reabre la preferencia), y
+  // va en un `<form method="post">` (no `href`): por eso afirman `action=`.
+  const MP = "/booking/bk_1/pagar";
 
   it("[CF4-TPX3] failed con tiempo: «Te quedan N min para pagar» + «Intentar de nuevo» al checkout de la MISMA reserva", () => {
     const h = renderR(pendingReq, "failed", { kind: "retry", remainingMs: 4 * 60_000 + 10_000, url: MP });
     expect(h).toContain(RESULT_RETRY_COPY.minutesLeft(5));
-    expect(h).toContain(`href="${MP}"`);
+    expect(h).toContain(`action="${MP}"`);
     expect(h).toContain(RESULT_RETRY_COPY.retry);
     expect(h).toContain(RESULT_RETRY_COPY.failedLead);
     expect(h).not.toContain("Volver a reservar");
@@ -304,7 +308,7 @@ describe("[CF4-TPX3] BookingResult: reintento dentro de la pasarela, «Elegir ot
     const h = renderR(pendingReq, "pending", { kind: "retry", remainingMs: 60_000, url: MP });
     expect(h).toContain(RESULT_COPY.pending.title);
     expect(h).toContain(RESULT_RETRY_COPY.minutesLeft(1));
-    expect(h).toContain(`href="${MP}"`);
+    expect(h).toContain(`action="${MP}"`);
   });
 
   it("[CF4-TPX3] vencida: «Se terminó el tiempo para pagar» → «Elegir otro horario» (turnero del consultorio), sin reintento", () => {
@@ -346,5 +350,127 @@ describe("[CF4-TPX3] BookingResult: reintento dentro de la pasarela, «Elegir ot
     // El cupo se retiene 10 min más que la ventana de pago (E2) y en /pending el pago puede seguir confirmándose.
     expect(RESULT_RETRY_COPY.expiredLead).toBe("Ya no tenés el horario reservado. Elegí otro para reservar.");
     expect(RESULT_RETRY_COPY.expiredLead).not.toMatch(/liber/);
+  });
+});
+
+// ── CF5 (UIP, MON-W3): bloqueo durante la pasarela, pago sobre horario bloqueado, verificación caída, reintento POST ──
+describe("[CF5-UIP] BookingResult: blocked, paidBlocked, verifyUnavailable y reintento como form", () => {
+  type OC = NonNullable<PublicBookingStatus["onlineCharge"]>;
+  const oc = (over: Partial<OC>): OC => ({
+    kind: "FULL", status: "ACTIVE", amountCents: 1_500_000, remainingCents: 1_500_000, receipt: null, ...over,
+  });
+  const hold: Partial<PublicBookingStatus> = { status: "PENDING", paymentStatus: "UNPAID", onlineCharge: oc({}) };
+  const PAGAR = "/booking/bk_1/pagar";
+  const renderR = (
+    over: Partial<PublicBookingStatus>,
+    variant: BookingResultVariant,
+    retry: PublicPayRetryView,
+    verifyUnavailable?: boolean
+  ) =>
+    renderToStaticMarkup(
+      <BookingResult initial={{ ...base, ...over }} variant={variant} retry={retry} verifyUnavailable={verifyUnavailable} />
+    );
+
+  it("[CF5-UIP1] los literales copiados son los de PUBLIC_SLOT_BLOCKED_COPY (paridad; no se importa por el peso de ruta)", () => {
+    expect(RESULT_SLOT_BLOCKED_COPY).toEqual(PUBLIC_SLOT_BLOCKED_COPY);
+    expect(RESULT_COPY.blocked.lead).toBe(PUBLIC_SLOT_BLOCKED_COPY.slotBlocked);
+  });
+
+  it("[CF5-UIP2] retry `blocked` (hold PENDING bajo un bloqueo): «bloqueó ese horario» + «Elegir otro horario» a bookAgainUrl, sin pagar", () => {
+    for (const v of ["failed", "pending"] as const) {
+      const h = renderR(hold, v, { kind: "blocked", bookAgainUrl: "/c/norte/booking?d=2026-10-14" });
+      expect(h, v).toContain(RESULT_COPY.blocked.title);
+      expect(h, v).toContain(PUBLIC_SLOT_BLOCKED_COPY.slotBlocked);
+      expect(h, v).toMatch(/<a class="k-btn[^"]*" href="\/c\/norte\/booking\?d=2026-10-14">Elegir otro horario/);
+      expect(h, v).not.toContain(RESULT_RETRY_COPY.retry);
+      expect(h, v).not.toContain(PAGAR);
+      expect(h, v).not.toContain(RESULT_COPY.pending.title);
+      expect(h, v).not.toContain("Volver a reservar");
+      expect(h, v).not.toContain(RESULT_RETRY_COPY.expiredTitle);
+    }
+  });
+
+  it("[CF5-UIP2] reserva ya anulada por el bloqueo (`blockedByPractitioner`, cobro CANCELLED): variante blocked aunque no venga `retry`", () => {
+    const over: Partial<PublicBookingStatus> = {
+      status: "CANCELLED",
+      paymentStatus: "UNPAID",
+      onlineCharge: oc({ status: "CANCELLED", blockedByPractitioner: true }),
+    };
+    expect(effectiveVariantFor({ ...base, ...over }, "failed")).toBe("blocked");
+    expect(effectiveVariantFor({ ...base, ...over }, "ok")).toBe("blocked");
+    const h = renderR(over, "failed", null);
+    expect(h).toContain(PUBLIC_SLOT_BLOCKED_COPY.slotBlocked);
+    expect(h).toMatch(/href="\/c\/norte\/booking">Elegir otro horario/);
+    // Sin el flag sigue como antes (vencido/anulado con el turno caído = «El pago no se completó»).
+    expect(effectiveVariantFor({ ...base, ...over, onlineCharge: oc({ status: "CANCELLED" }) }, "failed")).toBe("failed");
+  });
+
+  it("[CF5-UIP3] paidBlocked: cobro PAID con `blockedByPractitioner` → «Recibimos tu pago, pero el profesional bloqueó…», nunca confirmado", () => {
+    const over: Partial<PublicBookingStatus> = {
+      status: "CANCELLED",
+      paymentStatus: "UNPAID",
+      onlineCharge: oc({ status: "PAID", remainingCents: 0, blockedByPractitioner: true }),
+    };
+    expect(effectiveVariantFor({ ...base, ...over }, "ok")).toBe("unassigned");
+    for (const v of ["ok", "failed", "pending"] as const) {
+      const h = renderR(over, v, null);
+      expect(h, v).toContain(RESULT_COPY.unassigned.title);
+      expect(h, v).toContain(PUBLIC_SLOT_BLOCKED_COPY.paidBlockedLead);
+      expect(h, v).not.toContain(RESULT_COPY.unassigned.lead);
+      expect(h, v).not.toContain(RESULT_COPY.ok.title);
+      expect(h, v).toContain(RESULT_RETRY_COPY.chooseOther);
+    }
+    // Pago fuera de término SIN bloqueo: la bajada de CF4 no cambia.
+    const late = renderR({ ...over, onlineCharge: oc({ status: "PAID", remainingCents: 0 }) }, "ok", null);
+    expect(late).toContain(RESULT_COPY.unassigned.lead);
+    expect(late).not.toContain(PUBLIC_SLOT_BLOCKED_COPY.paidBlockedLead);
+  });
+
+  it("[CF5-UIP4] verifyUnavailable: el aviso arriba del reintento, que se sigue ofreciendo; sin el flag no aparece", () => {
+    const h = renderR(hold, "failed", { kind: "retry", remainingMs: 5 * 60_000, url: PAGAR }, true);
+    expect(h).toContain(PUBLIC_SLOT_BLOCKED_COPY.verifyUnavailable);
+    expect(h).toContain(`action="${PAGAR}"`);
+    expect(h.indexOf(PUBLIC_SLOT_BLOCKED_COPY.verifyUnavailable)).toBeLessThan(h.indexOf(RESULT_RETRY_COPY.retry));
+    expect(renderR(hold, "failed", { kind: "retry", remainingMs: 5 * 60_000, url: PAGAR })).not.toContain(
+      PUBLIC_SLOT_BLOCKED_COPY.verifyUnavailable
+    );
+    // Pasarela vencida: no se dice «probá de nuevo» al lado de «Elegir otro horario».
+    const expired = renderR(hold, "failed", { kind: "expired", bookAgainUrl: "/c/norte/booking" }, true);
+    expect(expired).not.toContain(PUBLIC_SLOT_BLOCKED_COPY.verifyUnavailable);
+    expect(expired).toContain(RESULT_RETRY_COPY.chooseOther);
+    // Pago ya acreditado: el aviso no aplica.
+    const paid = renderR({ status: "CONFIRMED", paymentStatus: "PAID", onlineCharge: oc({ status: "PAID", remainingCents: 0 }) }, "failed", null, true);
+    expect(paid).not.toContain(PUBLIC_SLOT_BLOCKED_COPY.verifyUnavailable);
+  });
+
+  it("[CF5-UIP5] el reintento es un <form method=\"post\"> a /pagar con un <button type=\"submit\">, no un <a> (next/link prefetchea)", () => {
+    const h = renderR(hold, "failed", { kind: "retry", remainingMs: 5 * 60_000, url: PAGAR });
+    expect(h).toMatch(new RegExp(`<form method="post" action="${PAGAR}"><button type="submit" class="k-btn k-btn-primary k-btn-lg k-btn-block">${RESULT_RETRY_COPY.retry}`));
+    expect(h).not.toMatch(/<a[^>]*href="\/booking\/bk_1\/pagar"/);
+    // Al renderizar no está ocupado: `aria-busy` aparece recién al enviar.
+    expect(h).not.toContain("aria-busy");
+    expect(h).not.toContain(RESULT_RETRY_COPY.retryBusy);
+  });
+
+  it("[CF5-UIP6] un pago en revisión (AUTHORIZED) que volvió por /failed es «Procesando», sin reintento (sería un segundo pago)", () => {
+    const over: Partial<PublicBookingStatus> = { ...hold, onlineCharge: oc({ status: "AUTHORIZED" }) };
+    expect(effectiveVariantFor({ ...base, ...over }, "failed")).toBe("pending");
+    const h = renderR(over, "failed", { kind: "retry", remainingMs: 5 * 60_000, url: PAGAR });
+    expect(h).toContain(RESULT_COPY.pending.title);
+    expect(h).not.toContain(RESULT_RETRY_COPY.retry);
+    expect(h).not.toContain("Volver a reservar");
+  });
+
+  it("[CF5-UIP7] polling en /failed: intervalo moderado, solo con la pestaña visible y cortado al vencer la pasarela (fuente)", () => {
+    expect(RETRY_POLL_MS).toBeGreaterThanOrEqual(5_000);
+    expect(RETRY_POLL_MS).toBeLessThanOrEqual(15_000);
+    // `renderToStaticMarkup` no corre efectos: se fija la forma del efecto en la fuente (sin librerías, visibilidad,
+    // limpieza) en vez de afirmar nada que el render no ejecuta.
+    const src = readFileSync("components/booking/booking-result.tsx", "utf8");
+    expect(src).toMatch(/const pollRetry = effective === "failed" && canRetry;/);
+    expect(src).toMatch(/document\.visibilityState !== "visible"/);
+    expect(src).toMatch(/setInterval\(check, RETRY_POLL_MS\)/);
+    expect(src).toMatch(/clearInterval\(t\);\s*document\.removeEventListener\("visibilitychange"/);
+    expect(src).not.toMatch(/from "(swr|@tanstack\/react-query|framer-motion)"/);
   });
 });

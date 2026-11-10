@@ -23,5 +23,6 @@ export default async function BookingPendingPage({
   if (!status) notFound();
   // CF4 (E2, TPX): «Te quedan N min para pagar» + «Intentar de nuevo» (la MISMA reserva) o «Elegir otro horario».
   const retry = await loadPublicPayRetry(params.id);
-  return <BookingResult initial={status} variant="pending" retry={retry} />;
+  // CF5 (H-PUB-1): `/pagar` vuelve con `?verify=1` cuando no pudo verificar el pago con Mercado Pago.
+  return <BookingResult initial={status} variant="pending" retry={retry} verifyUnavailable={searchParams?.verify === "1"} />;
 }

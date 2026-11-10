@@ -17,8 +17,16 @@
  * las rutas). El `PaymentLinkDrawer` sí baja por `import()`, el MISMO que usa la sección de plata del drawer del turno,
  * así webpack reusa su chunk. La lista se pide una vez al abrir la pestaña y solo si la card se monta
  * (`linksCardWanted`); el comprobante de un turno, recién al tocar «Comprobante».
+ *
+ * CF5-UIM (D-CF5-2..8, decisión de Martin del 10-nov): en el comprobante de un turno y en cada link, el pago dice a
+ * qué turno se imputó («Imputado al turno del …») o de dónde vino («Viene de: …»), con el texto de /cobros
+ * (`cobroImputationLabel`), y ofrece «Imputar a un turno» (si el server lo permite: `actions.impute`) y «Reintegrar»
+ * (dueño de la cuenta; los demás ven el botón deshabilitado con quién lo hace). El drawer de imputar baja por
+ * `next/dynamic` (el mismo chunk que el drawer del turno y /cobros) y el reintegro es `use-refund-charge.tsx`. Después
+ * de imputar o reintegrar se relee la lista o el comprobante y se avisa al caller (`onMoneyChanged`): los turnos del
+ * paciente cambiaron en el server (pagado, por cobrar, seña).
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -30,14 +38,19 @@ import { toARDateKey } from "@/lib/datetime-ar";
 import { formatARS } from "@/lib/format";
 import { buildMpReceipt } from "@/lib/mp-receipt";
 import { getBookingOnlineCharges, listPatientOnlineCharges } from "@/lib/online-charges-read";
-import { BOOKING_MONEY_COPY, CHARGE_KIND_LABEL, RECEIPT_COPY } from "@/lib/online-payments-copy";
+import { cobroImputationLabel } from "@/lib/cobros-view";
+import type { ImputationTargetView, ImputeOnlineChargeResult, RefundOnlineChargeResult } from "@/lib/online-charge-actions-types";
+import { BOOKING_MONEY_COPY, CHARGE_KIND_LABEL, IMPUTE_COPY, RECEIPT_COPY, REFUND_COPY } from "@/lib/online-payments-copy";
 import type { OnlineChargeView } from "@/lib/online-payments-types";
 import { cancelPaymentLink } from "@/lib/payment-links";
 import { MpReceiptView } from "./mp-receipt-view";
 import { PaymentLinkShare } from "./payment-link-share";
 import type { PaymentLinkPractitionerOption } from "./payments-ui-types";
+import { RefundControl, refundTargetOf, useRefundCharge } from "./use-refund-charge";
 
 const PaymentLinkDrawer = dynamic(() => import("./payment-link-drawer").then((m) => m.PaymentLinkDrawer), { ssr: false });
+// CF5-UIM: el drawer de imputar baja recién al tocar «Imputar a un turno» (mismo chunk que el drawer del turno y /cobros).
+const ImputeChargeDrawer = dynamic(() => import("./impute-charge-drawer").then((m) => m.ImputeChargeDrawer), { ssr: false });
 
 const NETWORK_ERROR = "Revisá la conexión y reintentá.";
 
@@ -135,6 +148,95 @@ function receiptOf(c: OnlineChargeView) {
   return c.receipt ? buildMpReceipt({ mpPaymentId: c.receipt.operationId, ...c.receipt }) : null;
 }
 
+// ── Imputar y reintegrar (CF5-UIM) ──────────────────────────────────────────────────────────────────────────────────
+
+/** Qué cambió en el server después de imputar o reintegrar (el caller pinta el valor nuevo, diseño UX §1d). */
+export type ChargeMoneyChange =
+  | { kind: "imputed"; chargeId: string; amountCents: number; result: ImputeOnlineChargeResult; target: ImputationTargetView }
+  | { kind: "refunded"; chargeId: string; result: RefundOnlineChargeResult };
+
+/** Las acciones de plata de una lista de cobros: cada superficie decide si las pasa (omitidas = solo lectura). */
+export type ChargeMoneyHandlers = {
+  onImpute: (chargeId: string) => void;
+  onRefund: (c: OnlineChargeView) => void;
+  isRefunding: (chargeId: string) => boolean;
+};
+
+/**
+ * El drawer de imputar y el reintegro para una lista de cobros (los links del paciente o el comprobante de un turno).
+ * `beforeImpute`: el comprobante es un Modal y el drawer no se apila arriba de un Modal: se cierra antes.
+ */
+function useChargeMoneyActions(o: {
+  charges: readonly OnlineChargeView[];
+  onChange: (e: ChargeMoneyChange) => void;
+  beforeImpute?: () => void;
+}): { handlers: ChargeMoneyHandlers; drawer: ReactNode } {
+  const [imputeId, setImputeId] = useState<string | null>(null);
+  const live = useRef(o);
+  live.current = o;
+  const refunds = useRefundCharge({ onRefunded: (chargeId, result) => live.current.onChange({ kind: "refunded", chargeId, result }) });
+  const { refund, isBusy } = refunds;
+  const onRefund = useCallback((c: OnlineChargeView) => void refund(refundTargetOf(c)), [refund]);
+  const handlers: ChargeMoneyHandlers = {
+    onImpute: (id) => {
+      live.current.beforeImpute?.();
+      setImputeId(id);
+    },
+    onRefund,
+    isRefunding: isBusy,
+  };
+  const charge = imputeId ? (o.charges.find((c) => c.id === imputeId) ?? null) : null;
+  const drawer = imputeId ? (
+    <ImputeChargeDrawer
+      key={imputeId}
+      chargeId={imputeId}
+      onClose={() => setImputeId(null)}
+      onImputed={(result, target) =>
+        live.current.onChange({ kind: "imputed", chargeId: imputeId, amountCents: charge?.amountCents ?? 0, result, target })
+      }
+      onRefundInstead={charge && charge.actions?.refund?.kind === "allowed" && !charge.actions.refundPending ? () => onRefund(charge) : null}
+    />
+  ) : null;
+  return { handlers, drawer };
+}
+
+/** Línea de imputación + «Imputar a un turno» / «Reintegrar» de un cobro (presentacional; null si no hay nada). */
+export function ChargeMoneyLine({ c, money }: { c: OnlineChargeView; money?: ChargeMoneyHandlers | null }) {
+  const imputed = cobroImputationLabel(c);
+  const impute = Boolean(money && c.actions?.impute);
+  const refund = money ? refundTargetOf(c) : null;
+  const refundShown = refund !== null && (refund.permission !== null || refund.pending);
+  if (!imputed && !impute && !refundShown) return null;
+  const named = (action: string) => `${action} · ${formatARS(c.amountCents)}`;
+  return (
+    <div style={{ display: "grid", gap: 4 }} data-money-line={c.id}>
+      {imputed && (
+        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--navy-700)" }} data-imputation={c.imputation?.direction}>
+          {imputed}
+        </span>
+      )}
+      {(impute || refundShown) && (
+        <div style={actionsRow} data-money-actions>
+          {impute && (
+            <Button type="button" variant="ghost" size="sm" className="k-tap-m" aria-label={named(IMPUTE_COPY.action)} onClick={() => money!.onImpute(c.id)}>
+              {IMPUTE_COPY.action}
+            </Button>
+          )}
+          {refund && (
+            <RefundControl
+              target={refund}
+              busy={money!.isRefunding(c.id)}
+              className="k-tap-m"
+              ariaLabel={named(REFUND_COPY.action)}
+              onRefund={() => money!.onRefund(c)}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Comprobante ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type ReceiptsState =
@@ -142,8 +244,11 @@ export type ReceiptsState =
   | { status: "error"; error: string }
   | { status: "ready"; charges: readonly OnlineChargeView[] };
 
-/** Cuerpo del modal «Comprobante»: un comprobante plano por cada pago acreditado (seña, pago, reintegrado). */
-export function ChargeReceiptsBody({ state }: { state: ReceiptsState }) {
+/**
+ * Cuerpo del modal «Comprobante»: un comprobante plano por cada pago acreditado (seña, pago, reintegrado). CF5-UIM: con
+ * `money`, cada pago suma su imputación y sus acciones (imputar, reintegrar).
+ */
+export function ChargeReceiptsBody({ state, money }: { state: ReceiptsState; money?: ChargeMoneyHandlers | null }) {
   if (state.status === "loading") return <p style={mutedP}>{PATIENT_LINKS_COPY.receiptsLoading}</p>;
   if (state.status === "error") {
     return (
@@ -167,6 +272,9 @@ export function ChargeReceiptsBody({ state }: { state: ReceiptsState }) {
             </p>
           )}
           <MpReceiptView receipt={r} variant="plain" />
+          <div style={{ marginTop: 8 }}>
+            <ChargeMoneyLine c={c} money={money} />
+          </div>
         </section>
       ))}
     </div>
@@ -180,13 +288,32 @@ export function ChargeReceiptsBody({ state }: { state: ReceiptsState }) {
 export function ChargeReceiptsModal({
   source,
   onClose,
+  title,
+  onMoneyChanged,
 }: {
   source: { bookingId: string } | { charge: OnlineChargeView } | null;
   onClose: () => void;
+  /** CF5-UIM: «Pago de Mercado Pago» cuando se abre para imputar o reintegrar (default «Comprobante»). */
+  title?: string;
+  /**
+   * CF5-UIM: con esto el comprobante de un turno ofrece imputar y reintegrar; se llama después de cada uno (el caller
+   * recarga los turnos). Sin esto, solo lectura (como antes de CF5). No aplica a `{ charge }` (link de la lista: sus
+   * acciones viven en la fila).
+   */
+  onMoneyChanged?: (e: ChargeMoneyChange) => void;
 }) {
   const [state, setState] = useState<ReceiptsState>({ status: "loading" });
+  const [reload, setReload] = useState(0);
   const bookingId = source && "bookingId" in source ? source.bookingId : null;
   const direct = source && "charge" in source ? source.charge : null;
+  const money = useChargeMoneyActions({
+    charges: state.status === "ready" ? state.charges : [],
+    onChange: (e) => {
+      setReload((n) => n + 1);
+      onMoneyChanged?.(e);
+    },
+    beforeImpute: onClose,
+  });
   useEffect(() => {
     if (!bookingId) return;
     let alive = true;
@@ -197,12 +324,15 @@ export function ChargeReceiptsModal({
     return () => {
       alive = false;
     };
-  }, [bookingId]);
+  }, [bookingId, reload]);
   const shown: ReceiptsState = direct ? { status: "ready", charges: [direct] } : state;
   return (
-    <Modal open={source != null} onClose={onClose} title={RECEIPT_COPY.title} width={460}>
-      {source && <ChargeReceiptsBody state={shown} />}
-    </Modal>
+    <>
+      <Modal open={source != null} onClose={onClose} title={title ?? RECEIPT_COPY.title} width={460}>
+        {source && <ChargeReceiptsBody state={shown} money={onMoneyChanged && bookingId ? money.handlers : null} />}
+      </Modal>
+      {money.drawer}
+    </>
   );
 }
 
@@ -220,6 +350,8 @@ export type PatientLinksBodyProps = {
   onResend: (c: OnlineChargeView) => void;
   onCancel: (chargeId: string) => void;
   onReceipt: (c: OnlineChargeView) => void;
+  /** CF5-UIM: imputar y reintegrar cada link pagado. Omitido = solo lectura (la imputación igual se lee). */
+  money?: ChargeMoneyHandlers | null;
 };
 
 const mutedP = { margin: 0, fontSize: 12.5, color: "var(--navy-500)" } as const;
@@ -227,7 +359,7 @@ const actionsRow = { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "cen
 const LIVE: ReadonlySet<OnlineChargeView["status"]> = new Set(["ACTIVE", "AUTHORIZED"]);
 
 /** Lo que se ve, sin estado ni red (exportado para el render test: los efectos no corren en el render de servidor). */
-export function PatientLinksBody({ rows, loading, error, canCreate, busyId, onNew, onCopy, onResend, onCancel, onReceipt }: PatientLinksBodyProps) {
+export function PatientLinksBody({ rows, loading, error, canCreate, busyId, onNew, onCopy, onResend, onCancel, onReceipt, money }: PatientLinksBodyProps) {
   return (
     <Card data-testid="patient-links" style={{ padding: 0, overflow: "hidden" }}>
       <div
@@ -293,6 +425,7 @@ export function PatientLinksBody({ rows, loading, error, canCreate, busyId, onNe
                   <span style={{ fontSize: 12, color: "var(--navy-500)", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {[c.concept, when, c.practitionerName].filter(Boolean).join(" · ")}
                   </span>
+                  <ChargeMoneyLine c={c} money={money} />
                 </div>
                 <div style={actionsRow}>
                   {/* TP-ZF3 (a11y): un «Copiar»/«Anular» por link; el nombre accesible dice de cuál (monto). */}
@@ -344,9 +477,11 @@ export type PatientLinksListProps = {
   defaultPractitionerId: string | null;
   /** Se creó o anuló un link (o cambió la plata): el caller puede refrescar lo suyo. */
   onChanged?: () => void;
+  /** CF5-UIM: se imputó o reintegró un link (los turnos del paciente cambiaron en el server). */
+  onMoneyChanged?: (e: ChargeMoneyChange) => void;
 };
 
-export function PatientLinksList({ patientId, patientName, practitioners, defaultPractitionerId, onChanged }: PatientLinksListProps) {
+export function PatientLinksList({ patientId, patientName, practitioners, defaultPractitionerId, onChanged, onMoneyChanged }: PatientLinksListProps) {
   const toast = useToast();
   const confirm = useConfirm();
   const [charges, setCharges] = useState<OnlineChargeView[] | null>(null);
@@ -358,6 +493,14 @@ export function PatientLinksList({ patientId, patientName, practitioners, defaul
   const [resending, setResending] = useState<OnlineChargeView | null>(null);
   const [receipt, setReceipt] = useState<OnlineChargeView | null>(null);
   const inFlight = useRef(false);
+  const money = useChargeMoneyActions({
+    charges: charges ?? [],
+    onChange: (e) => {
+      setReload((n) => n + 1);
+      onChanged?.();
+      onMoneyChanged?.(e);
+    },
+  });
 
   useEffect(() => {
     let alive = true;
@@ -419,7 +562,9 @@ export function PatientLinksList({ patientId, patientName, practitioners, defaul
         onResend={setResending}
         onCancel={(id) => void cancelLink(id)}
         onReceipt={setReceipt}
+        money={money.handlers}
       />
+      {money.drawer}
       {newLinkKey != null && (
         <PaymentLinkDrawer
           key={newLinkKey}

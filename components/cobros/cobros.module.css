@@ -150,6 +150,24 @@
   gap: 6px;
   justify-content: flex-end;
 }
+/* CF5-UIM: a qué turno se imputó el pago (o de dónde vino). Texto, no chip: no es un aviso, es dónde quedó la plata. */
+.imputation {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--navy-700);
+}
+/* CF5-UIM: «Lo reintegra …» debajo del «Reintegrar» deshabilitado, y «Reintegro en curso». Ocupa el renglón entero
+   para no correr los botones de al lado; alineado como ellos (a la derecha en la tabla, a la izquierda en la card). */
+.moneyHint {
+  flex-basis: 100%;
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+  text-align: right;
+  max-width: 32ch;
+  margin-left: auto;
+}
 .more {
   display: grid;
   justify-items: center;
@@ -223,6 +241,11 @@
   }
   .actions {
     justify-content: flex-start;
+  }
+  .moneyHint {
+    text-align: left;
+    max-width: none;
+    margin-left: 0;
   }
   /* 44 px de blanco táctil en mobile (MB-0d). */
   .actions :global(.k-btn) {

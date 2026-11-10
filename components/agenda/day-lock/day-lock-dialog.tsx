@@ -31,16 +31,33 @@
  * Dirty-guard: cerrar con algo cargado (o con la decisión pendiente) pide
  * confirmación con `useConfirm`. Después de aplicar no hay nada que perder.
  * La lógica (estado inicial, validación, copy) vive en `lib/day-lock-form.ts`.
+ *
+ * CF5-UIB (§32, D-CF5-9 «avisar y anular»): el preview marca las reservas online
+ * que se están pagando (`DayLockAffected.paymentHold`) con un chip de texto, y
+ * arriba de «Mantener / Cancelar» va el aviso (`dayLockHoldsNote`): `applyDayLock`
+ * anula las `cancellable` SIEMPRE, también con «Mantener», así que la decisión
+ * del paso «affected» ES la confirmación previa. Las del pago en curso quedan.
+ * El resultado lo dice con un toast (`HOLDS_COPY.done`). Todas las escrituras
+ * pasan por `useSaveAction` (E3): un throw ya no tira la agenda entera.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import sheetStyles from "../booking-modal/booking-modal.module.css";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useSaveAction, type SaveOutcome } from "@/hooks/use-save-action";
+import { SAVE_COPY } from "@/lib/save-action-core";
+import {
+  PAYMENT_HOLD_HINT,
+  PAYMENT_HOLD_LABEL,
+  dayLockHoldsNote,
+  holdsDoneToast,
+} from "@/lib/payment-holds-confirm";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { applyDayLock, dayLockGroupSpans, previewDayLock, removeDayLock } from "@/lib/time-blocks";
 import type {
+  ApplyDayLockResult,
   DayLockAffected,
   DayLockApplyData,
   DayLockGroupSpan,
@@ -150,6 +167,7 @@ export function DayLockAffectedList({
   showDay?: boolean;
 }) {
   const inPlan = new Set(planesEnabled ? affected.filter((a) => a.inPlan).map((a) => a.id) : []);
+  const holdOf = new Map(affected.filter((a) => a.paymentHold).map((a) => [a.id, a.paymentHold!]));
   return (
     <ul style={listStyle} aria-label="Turnos en ese horario">
       {affectedLines(affected, practitioners).map((l) => (
@@ -177,9 +195,28 @@ export function DayLockAffectedList({
               Con cobro
             </span>
           )}
+          {holdOf.get(l.id) && <PaymentHoldChip kind={holdOf.get(l.id)!} />}
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * CF5-UIB: chip de una reserva online en pasarela (canal no cromático, AGENTS §5: el estado va en el texto). Lo usa la
+ * lista del preview y la de «Cancelados» del resultado.
+ */
+export function PaymentHoldChip({ kind }: { kind: NonNullable<DayLockAffected["paymentHold"]> }) {
+  return (
+    <span
+      data-testid="day-lock-hold-chip"
+      data-hold-kind={kind}
+      className="k-tag k-tag-soft"
+      title={PAYMENT_HOLD_HINT[kind]}
+      style={{ fontSize: 11 }}
+    >
+      {PAYMENT_HOLD_LABEL[kind]}
+    </span>
   );
 }
 
@@ -412,7 +449,10 @@ export function DayLockDialog({
   const [applied, setApplied] = useState<DayLockApplyData | null>(null);
   const [removed, setRemoved] = useState<RemoveDayLockData | null>(null);
   const [toRemove, setToRemove] = useState<Set<string>>(new Set());
-  const [pending, start] = useTransition();
+  // Un solo hook: una escritura a la vez (la compuerta evita el doble clic entre «Mantener» y «Cancelar»); la `key`
+  // dice qué botón muestra «…» mientras tanto.
+  const save = useSaveAction();
+  const pending = save.busy;
   // Algo se escribió (bloqueo o desbloqueo): al cerrar se avisa al padre para refrescar.
   const wrote = useRef(false);
 
@@ -470,7 +510,7 @@ export function DayLockDialog({
   }, [onClose, onDone]);
 
   const requestClose = useCallback(async () => {
-    // En «done» la escritura ya terminó: `pending` (useTransition) sigue en true mientras llega el árbol del
+    // En «done» la escritura ya terminó: `pending` (`save.busy`, que incluye la transition) sigue en true mientras llega el árbol del
     // `revalidatePath`, y Esc / la X no hacían nada durante ese rato (el «Listo» sí cerraba, llama a `finish`).
     if (pending && step !== "done") return;
     if (dirty) {
@@ -516,37 +556,55 @@ export function DayLockDialog({
     setError(null);
   };
 
+  /**
+   * Error de una escritura del diálogo (inline, como siempre: el diálogo sigue abierto). Un throw redactado (authz en
+   * prod) dice lo de siempre de este diálogo («Revisá que tengas permiso…»), que es más útil que el genérico.
+   */
+  const showFailure = (o: SaveOutcome<unknown>) => {
+    if (o.kind === "rejected") setError(o.error);
+    else if (o.kind === "thrown") setError(o.error === SAVE_COPY.digest ? dayLockThrownMessage(null) : o.error);
+  };
+
+  /** Lo que devolvió `applyDayLock` → paso siguiente. `changed`: la agenda cambió entre el preview y el apply. */
+  const afterApply = (r: ApplyDayLockResult): boolean => {
+    if (r.ok) {
+      wrote.current = true;
+      setApplied(r.data);
+      setStep("done");
+      return true;
+    }
+    if ("changed" in r && r.changed) {
+      // Nada se aplicó: se re-muestra la lista nueva (con sus reservas en pasarela marcadas).
+      setPreview(r.affected);
+      setChangedNotice(r.error);
+      setStep("affected");
+      return true;
+    }
+    return false;
+  };
+
   const apply = (
     s: { input: DayLockPreviewInput; reason: string | null },
     decision: "keep" | "cancel",
     expected: string[]
   ) => {
-    start(async () => {
-      try {
-        const r = await applyDayLock({
-          ...s.input,
-          reason: s.reason,
-          bookingsDecision: decision,
-          expectedAffectedIds: expected,
-        });
-        if (r.ok) {
-          wrote.current = true;
-          setApplied(r.data);
-          setStep("done");
-          return;
-        }
-        if ("changed" in r && r.changed) {
-          // La agenda cambió entre el preview y el apply: nada se aplicó.
-          setPreview(r.affected);
-          setChangedNotice(r.error);
-          setStep("affected");
-          return;
-        }
-        setError(r.error);
-      } catch (e) {
-        setError(dayLockThrownMessage(e));
-      }
-    });
+    // En un objeto y no en un `let`: TS angosta un `let` asignado adentro de un callback a su valor inicial (null).
+    const got: { r: ApplyDayLockResult | null } = { r: null };
+    void save
+      .run<DayLockApplyData>(
+        async () =>
+          (got.r = await applyDayLock({
+            ...s.input,
+            reason: s.reason,
+            bookingsDecision: decision,
+            expectedAffectedIds: expected,
+          })),
+        { key: `apply-${decision}`, errorTo: "none", success: (d) => holdsDoneToast(d.paymentHolds) }
+      )
+      .then((o) => {
+        if (got.r && afterApply(got.r)) return;
+        showFailure(o);
+      });
   };
 
   const submitForm = () => {
@@ -559,54 +617,53 @@ export function DayLockDialog({
     const s = { input: built.scope, reason: built.reason };
     setScope(s);
     setError(null);
-    start(async () => {
-      try {
-        const p = await previewDayLock(s.input);
-        if (!p.ok) {
-          setError(p.error);
-          return;
-        }
-        if (p.data.affected.length === 0) {
-          // Sin turnos debajo: no hay nada que decidir, se aplica directo.
-          const r = await applyDayLock({
+    // Preview y, si no hay turnos debajo, el apply directo: un solo `run` (una sola compuerta para los dos pasos).
+    const got: { applied: ApplyDayLockResult | null; previewed: DayLockPreview | null } = { applied: null, previewed: null };
+    void save
+      .run<unknown>(
+        async () => {
+          const p = await previewDayLock(s.input);
+          if (!p.ok) return p;
+          if (p.data.affected.length > 0) {
+            got.previewed = p.data;
+            return { ok: true as const, data: null };
+          }
+          // Sin turnos debajo (tampoco reservas en pasarela: van en `affected`): nada que decidir, se aplica directo.
+          got.applied = await applyDayLock({
             ...s.input,
             reason: s.reason,
             bookingsDecision: "keep",
             expectedAffectedIds: [],
           });
-          if (r.ok) {
-            wrote.current = true;
-            setApplied(r.data);
-            setStep("done");
-          } else if ("changed" in r && r.changed) {
-            setPreview(r.affected);
-            setChangedNotice(r.error);
-            setStep("affected");
-          } else {
-            setError(r.error);
-          }
+          return got.applied;
+        },
+        { key: "preview", errorTo: "none" }
+      )
+      .then((o) => {
+        if (got.previewed) {
+          setPreview(got.previewed);
+          setChangedNotice(null);
+          setStep("affected");
           return;
         }
-        setPreview(p.data);
-        setChangedNotice(null);
-        setStep("affected");
-      } catch (e) {
-        setError(dayLockThrownMessage(e));
-      }
-    });
+        if (got.applied && afterApply(got.applied)) return;
+        showFailure(o);
+      });
   };
 
   const decide = async (decision: "keep" | "cancel") => {
     if (!scope || !preview) return;
     const ids = preview.affected.map((a) => a.id);
     if (decision === "cancel") {
-      const cancellable = preview.affected.filter((a) => !a.hasPayment).length;
+      // CF5-UIB: una reserva con el pago en curso tampoco se cancela (queda y se vence su link de pago).
+      const cancellable = preview.affected.filter((a) => !a.hasPayment && a.paymentHold !== "in-flight").length;
       const ok = await confirm({
         title: cancellable === 1 ? "¿Cancelar 1 turno?" : `¿Cancelar ${cancellable} turnos?`,
         // TP-3k: con cobros en la lista, la confirmación repite que esos no se cancelan (y el reintegro va por MP).
         message: [
           `${(preview.days ?? 1) > 1 ? "Se bloquean los días" : "Se bloquea el día"} y se cancelan los turnos de la lista. El paciente no recibe aviso: avisale vos.`,
           dayLockPaymentNote(preview.affected),
+          dayLockHoldsNote(preview.affected),
         ]
           .filter(Boolean)
           .join(" "),
@@ -631,30 +688,32 @@ export function DayLockDialog({
     // `roomId` solo esa sala) → una llamada por alcance, en serie. Si una
     // falla después de otra que ya quitó algo, se avisa y al cerrar se refresca.
     const requests = removeDayLockRequests(dayKey, selected, ctx);
-    start(async () => {
-      let deleted = 0;
-      const remaining = new Map<string, DayLockRemainingBlock>();
-      try {
-        for (const req of requests) {
-          const r = await removeDayLock(req);
-          if (!r.ok) {
-            setError(r.error);
-            return;
+    void save
+      .run<RemoveDayLockData>(
+        async () => {
+          let deleted = 0;
+          const remaining = new Map<string, DayLockRemainingBlock>();
+          for (const req of requests) {
+            const r = await removeDayLock(req);
+            if (!r.ok) return r;
+            wrote.current = true;
+            deleted += r.data.deleted;
+            for (const b of r.data.remaining) remaining.set(b.id, b);
           }
-          wrote.current = true;
-          deleted += r.data.deleted;
-          for (const b of r.data.remaining) remaining.set(b.id, b);
-        }
-        setRemoved({ deleted, remaining: [...remaining.values()] });
-        setStep("unlocked");
-      } catch (e) {
-        setError(dayLockThrownMessage(e));
-      }
-    });
+          return { ok: true as const, data: { deleted, remaining: [...remaining.values()] } };
+        },
+        { key: "remove", errorTo: "none" }
+      )
+      .then((o) => {
+        if (o.kind === "ok") {
+          setRemoved(o.data);
+          setStep("unlocked");
+        } else showFailure(o);
+      });
   };
 
   /** CF-LOCK: «Quitar todo el bloqueo (…)»: todas las filas del rango, de todos sus días. */
-  const submitRemoveGroup = async (g: { days: number; block: ExistingDayBlock }) => {
+  const submitRemoveGroup = async (g: { groupId: string; days: number; block: ExistingDayBlock }) => {
     const ok = await confirm({
       title: `¿Quitar los ${g.days} días del bloqueo?`,
       message: "Se desbloquean todos los días de ese bloqueo, no solo este. Los turnos no cambian.",
@@ -663,20 +722,18 @@ export function DayLockDialog({
     });
     if (!ok) return;
     setError(null);
-    start(async () => {
-      try {
-        const r = await removeDayLock(removeGroupRequest(dayKey, g.block, ctx));
-        if (!r.ok) {
-          setError(r.error);
-          return;
-        }
-        wrote.current = true;
-        setRemoved(r.data);
-        setStep("unlocked");
-      } catch (e) {
-        setError(dayLockThrownMessage(e));
-      }
-    });
+    void save
+      .run<RemoveDayLockData>(() => removeDayLock(removeGroupRequest(dayKey, g.block, ctx)), {
+        key: `remove-group-${g.groupId}`,
+        errorTo: "none",
+      })
+      .then((o) => {
+        if (o.kind === "ok") {
+          wrote.current = true;
+          setRemoved(o.data);
+          setStep("unlocked");
+        } else showFailure(o);
+      });
   };
 
   const dayLabel = dayKeyLongLabel(dayKey);
@@ -751,12 +808,21 @@ export function DayLockDialog({
                       variant="ghost"
                       onClick={() => void submitRemoveGroup(g)}
                       disabled={pending}
+                      busy={save.isBusy(`remove-group-${g.groupId}`)}
+                      busyText="Desbloqueando…"
                     >
                       {g.label}
                     </Button>
                   ))}
-                  <Button type="button" variant="ghost" onClick={submitRemove} disabled={pending}>
-                    {pending ? "Desbloqueando…" : "Desbloquear lo marcado"}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={submitRemove}
+                    disabled={pending}
+                    busy={save.isBusy("remove")}
+                    busyText="Desbloqueando…"
+                  >
+                    Desbloquear lo marcado
                   </Button>
                 </div>
               )}
@@ -983,10 +1049,8 @@ export function DayLockDialog({
             <Button type="button" variant="ghost" onClick={() => void requestClose()} disabled={pending}>
               Cancelar
             </Button>
-            <Button type="button" onClick={submitForm} disabled={pending}>
-              {pending
-                ? "Revisando…"
-                : roomMode
+            <Button type="button" onClick={submitForm} disabled={pending} busy={save.isBusy("preview")} busyText="Revisando…">
+              {roomMode
                   ? "Bloquear la sala"
                   : formDays > 1
                     ? // ZB B21: con franja, «Bloquear N días» sonaba a días enteros; dice que es la franja de esos días.
@@ -1040,6 +1104,15 @@ export function DayLockDialog({
               })()}
             </div>
           )}
+          {(() => {
+            // CF5-UIB: aviso PREVIO (decisión de Martin): estas se anulan con cualquiera de los dos botones.
+            const holdsNote = dayLockHoldsNote(preview.affected);
+            return holdsNote ? (
+              <div role="note" data-testid="day-lock-holds-note" style={warnStyle}>
+                {holdsNote}
+              </div>
+            ) : null;
+          })()}
 
           {error && (
             <div role="alert" style={{ fontSize: 12, color: "var(--danger-fg)" }}>
@@ -1061,12 +1134,25 @@ export function DayLockDialog({
               Volver
             </Button>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <Button type="button" variant="ghost" onClick={() => void decide("keep")} disabled={pending}>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => void decide("keep")}
+                disabled={pending}
+                busy={save.isBusy("apply-keep")}
+                busyText="Aplicando…"
+              >
                 {preview.affected.length === 0 ? "Bloquear" : "Mantenerlos y bloquear"}
               </Button>
               {preview.affected.length > 0 && (
-                <Button type="button" onClick={() => void decide("cancel")} disabled={pending}>
-                  {pending ? "Aplicando…" : "Cancelarlos y bloquear"}
+                <Button
+                  type="button"
+                  onClick={() => void decide("cancel")}
+                  disabled={pending}
+                  busy={save.isBusy("apply-cancel")}
+                  busyText="Aplicando…"
+                >
+                  Cancelarlos y bloquear
                 </Button>
               )}
             </div>
@@ -1082,6 +1168,9 @@ export function DayLockDialog({
               <>
                 <div style={{ fontSize: 14, fontWeight: 700, color: "var(--navy-900)" }}>{s.headline}</div>
                 {s.detail && <div style={{ fontSize: 13, color: "var(--navy-700)" }}>{s.detail}</div>}
+                {holdsDoneToast(applied.paymentHolds) && (
+                  <div style={{ fontSize: 13, color: "var(--navy-700)" }}>{holdsDoneToast(applied.paymentHolds)}</div>
+                )}
               </>
             );
           })()}
@@ -1097,6 +1186,10 @@ export function DayLockDialog({
                     <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600, minWidth: 44 }}>{l.time}</span>
                     <span style={{ color: "var(--navy-500)" }}>{l.practitioner}</span>
                     <span style={{ color: "var(--navy-900)", flex: 1 }}>{l.patient}</span>
+                    {(() => {
+                      const kind = applied.cancelled.find((c) => c.id === l.id)?.paymentHold;
+                      return kind ? <PaymentHoldChip kind={kind} /> : null;
+                    })()}
                   </li>
                 ))}
               </ul>

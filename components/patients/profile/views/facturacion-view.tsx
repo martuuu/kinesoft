@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState, useTransition, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { IconCheck } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { rememberPaymentMethod } from "@/components/billing/payment-method-picker";
 import { CollectForm, validateCollect } from "@/components/agenda/booking-drawer/collect-modal";
 import { setBookingInsurerPaid, setBookingCopagoPaid } from "@/lib/bookings";
@@ -44,6 +45,7 @@ import {
   linkPractitionerOptions,
   linksCardWanted,
   rowReceiptWanted,
+  type ChargeMoneyChange,
 } from "@/components/payments/patient-links-list";
 import type { PaymentLinkPractitionerOption } from "@/components/payments/payments-ui-types";
 import { BOOKING_MONEY_COPY } from "@/lib/online-payments-copy";
@@ -148,6 +150,38 @@ function PaidCell({
   );
 }
 
+/** CF5-UIM: textos de imputar / reintegrar en Facturación (los de las acciones son `IMPUTE_COPY` / `REFUND_COPY`). */
+export const FACT_MONEY_COPY = {
+  /** Fila de un turno cancelado o ausente con un pago de Mercado Pago (D-CF5-1: el pago tardío queda visible). */
+  money: "Imputar o reintegrar",
+  modalTitle: "Pago de Mercado Pago",
+} as const;
+
+/**
+ * CF5-UIM: ¿la fila ofrece «Imputar o reintegrar»? Turno cancelado o ausente con plata de Mercado Pago que todavía no
+ * se reintegró (`rowReceiptWanted` sin REFUNDED), y el viewer cobra ese turno. Lo que se puede hacer de verdad lo dice
+ * el server adentro del Modal (`actions.impute` / `actions.refund`): esto solo decide el rótulo del acceso.
+ */
+export function rowMoneyWanted(b: Pick<PatientBookingFull, "status" | "paymentStatus" | "onlineDepositCents" | "copagoPaymentMethod" | "copagoCollectedById">): boolean {
+  if (b.status !== "CANCELLED" && b.status !== "NO_SHOW") return false;
+  if (b.paymentStatus === "REFUNDED") return false;
+  return rowReceiptWanted(b);
+}
+
+/**
+ * CF5-UIM: el parche de la fila destino cuando el caller no recarga los turnos (`onBookingsChanged` ausente). FULL: el
+ * turno quedó pagado por Mercado Pago (sin quién cobró, C-TP10: «Pagado por Mercado Pago», sin deshacer); parcial: la
+ * seña del turno sube por el monto imputado (el trigger de M26 la mueve). El origen no se parchea: sus efectos dependen
+ * de otros cobros que la fila no trae (lo resuelve la relectura).
+ */
+export function imputedTargetPatch(
+  e: Extract<ChargeMoneyChange, { kind: "imputed" }>,
+  target: Pick<PatientBookingFull, "onlineDepositCents"> | undefined
+): Partial<PatientBookingFull> {
+  if (e.result.imputedKind === "FULL") return { paymentStatus: "PAID", copagoPaymentMethod: "MERCADO_PAGO", copagoCollectedById: null };
+  return { onlineDepositCents: (target?.onlineDepositCents ?? 0) + e.amountCents };
+}
+
 /**
  * Monto + estado/acción del copago (T3-Z, A3/M1). El estado sale de `copagoCollectViewFor`, el mismo del drawer: un
  * cobro AUTHORIZED de Mercado Pago dice «Pago retenido por Mercado Pago» sin botón (antes se ofrecía como
@@ -163,6 +197,7 @@ function CopagoCell({
   onCollect,
   onUndo,
   onReceipt,
+  onMoney,
 }: {
   amountCents: number;
   /** TP-3f2: Σ de señas PAID (`Booking.onlineDepositCents`). */
@@ -173,6 +208,11 @@ function CopagoCell({
   onUndo: () => void;
   /** TP-3f2: «Comprobante» (Modal) del pago de Mercado Pago del turno; sin esto no se ofrece. */
   onReceipt?: () => void;
+  /**
+   * CF5-UIM: turno cancelado o ausente con plata de Mercado Pago: «Imputar o reintegrar» abre el mismo Modal con las
+   * acciones (D-CF5-1..8). Reemplaza a «Comprobante» en esa fila (el comprobante está adentro igual).
+   */
+  onMoney?: () => void;
 }) {
   const paid = view.label?.startsWith("Pagado") ?? false;
   // TP-3f2: con seña, «Por cobrar» dice lo que FALTA (copago − seña), lo mismo que cobra el modal; si la seña cubre todo
@@ -221,14 +261,15 @@ function CopagoCell({
       {view.action === "collect" && depositCents > 0 && label && (
         <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--navy-500)" }}>{label}</span>
       )}
-      {onReceipt && (
+      {(onMoney ?? onReceipt) && (
         <button
           type="button"
-          onClick={onReceipt}
+          onClick={onMoney ?? onReceipt}
           className="k-tap-m"
+          data-fact-money={onMoney ? "" : undefined}
           style={{ border: "none", background: "none", padding: 0, cursor: "pointer", fontSize: 10.5, fontWeight: 700, color: "var(--sky-700)", textDecoration: "underline" }}
         >
-          {BOOKING_MONEY_COPY.receipt}
+          {onMoney ? FACT_MONEY_COPY.money : BOOKING_MONEY_COPY.receipt}
         </button>
       )}
     </div>
@@ -283,6 +324,12 @@ export type FacturacionViewProps = {
   onlinePayments?: boolean;
   /** TP-3f2: profesionales del consultorio para un link sin turno. Sin esto, los de los turnos del paciente. */
   linkPractitioners?: readonly PaymentLinkPractitionerOption[];
+  /**
+   * CF5-UIM: se imputó o reintegró un pago de Mercado Pago y los turnos del paciente cambiaron en el server (el destino
+   * quedó pagado o con seña, el origen salió de Facturación, un reintegro reabrió un turno). El perfil vuelve a pedir la
+   * lista (diseño UX §1d (c)). Sin esto, se parchea solo la fila destino de una imputación (`imputedTargetPatch`).
+   */
+  onBookingsChanged?: () => void;
 };
 
 export function FacturacionView({
@@ -299,17 +346,23 @@ export function FacturacionView({
   patientId,
   onlinePayments = false,
   linkPractitioners,
+  onBookingsChanged,
 }: FacturacionViewProps) {
   const toast = useToast();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
+  // CF5-UIM (E3): los toggles de la OS y el «deshacer cobro» pasan por `useSaveAction`: antes eran transitions async
+  // sin try y un throw (sin red, la action redactada en prod) tiraba la pestaña entera a «Algo salió mal» (diseño UX §0).
+  // Siguen optimistas (§1d: sin toast de éxito en el toggle; error + volver atrás).
+  const save = useSaveAction();
+  const pending = save.busy;
   // T3: el turno cuyo cobro se está registrando (modal con el medio de pago, obligatorio) y el medio elegido.
   const [collecting, setCollecting] = useState<PatientBookingFull | null>(null);
   const [method, setMethod] = useState<PaymentMethod | null>(null);
   const [methodError, setMethodError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  // TP-3f2: el turno cuyo «Comprobante» está abierto (Modal; los cobros se leen recién al abrirlo).
-  const [receiptFor, setReceiptFor] = useState<string | null>(null);
+  // TP-3f2: el turno cuyo «Comprobante» está abierto (Modal; los cobros se leen recién al abrirlo). CF5-UIM: `money` =
+  // se abrió desde «Imputar o reintegrar» (cambia el título).
+  const [receiptFor, setReceiptFor] = useState<{ bookingId: string; money: boolean } | null>(null);
   const caps = useMemo(
     () => (billingAccess ? new Set<Capability>(billingAccess.capabilities) : null),
     [billingAccess]
@@ -336,18 +389,23 @@ export function FacturacionView({
   // Without that patch the second toggle in a row (OS, then copago) would carry
   // the old version and bounce as "cambió en otra sesión".
   const confirmOS = (b: PatientBookingFull, next: boolean) => {
+    if (save.busy) return;
     patchBooking(b.id, { insurerPaidAt: next ? new Date() : null });
-    start(async () => {
-      const r = await setBookingInsurerPaid(b.id, next, new Date(b.updatedAt).toISOString());
-      if (!r.ok) {
+    void save
+      .run(() => setBookingInsurerPaid(b.id, next, new Date(b.updatedAt).toISOString()), { key: `os:${b.id}`, errorTo: "none" })
+      .then((out) => {
+        if (out.kind === "ok") {
+          patchBooking(b.id, { updatedAt: new Date(out.data.updatedAt) });
+          if (out.data.notice) toast.info(out.data.notice);
+          onBillingChanged?.();
+          return;
+        }
         patchBooking(b.id, { insurerPaidAt: b.insurerPaidAt });
-        toast.error("No pudimos actualizar el pago de la obra social", { description: r.error });
-        return;
-      }
-      patchBooking(b.id, { updatedAt: new Date(r.data.updatedAt) });
-      if (r.data.notice) toast.info(r.data.notice);
-      onBillingChanged?.();
-    });
+        // `skipped` = otro guardado en vuelo (doble toque): se vuelve atrás sin ruido.
+        if (out.kind === "rejected" || out.kind === "thrown") {
+          toast.error("No pudimos actualizar el pago de la obra social", { description: out.error });
+        }
+      });
   };
   // T3-Z (A2): deshacer pregunta con el MISMO confirm que el drawer (antes un toque al chip lo deshacía sin avisar).
   // Confirmado, va optimista como el toggle de la OS.
@@ -359,17 +417,28 @@ export function FacturacionView({
     );
     if (!ok) return;
     patchBooking(b.id, { paymentStatus: "UNPAID", copagoPaymentMethod: null });
-    start(async () => {
-      const r = await setBookingCopagoPaid(b.id, { paid: false }, new Date(b.updatedAt).toISOString());
-      if (!r.ok) {
-        patchBooking(b.id, { paymentStatus: b.paymentStatus, copagoPaymentMethod: b.copagoPaymentMethod });
-        toast.error(COLLECT_COPY.undoFailed, { description: r.error });
-        return;
-      }
-      patchBooking(b.id, { updatedAt: new Date(r.data.updatedAt), copagoPaymentMethod: null });
-      toast.success("Cobro deshecho", r.data.notice ? { description: r.data.notice } : undefined);
-      onBillingChanged?.();
+    const out = await save.run(() => setBookingCopagoPaid(b.id, { paid: false }, new Date(b.updatedAt).toISOString()), {
+      key: `undo:${b.id}`,
+      errorTo: "none",
     });
+    if (out.kind !== "ok") {
+      patchBooking(b.id, { paymentStatus: b.paymentStatus, copagoPaymentMethod: b.copagoPaymentMethod });
+      if (out.kind === "rejected" || out.kind === "thrown") toast.error(COLLECT_COPY.undoFailed, { description: out.error });
+      return;
+    }
+    patchBooking(b.id, { updatedAt: new Date(out.data.updatedAt), copagoPaymentMethod: null });
+    toast.success("Cobro deshecho", out.data.notice ? { description: out.data.notice } : undefined);
+    onBillingChanged?.();
+  };
+
+  // CF5-UIM: después de imputar o reintegrar, los turnos cambiaron en el server (diseño UX §1d (c)).
+  const onMoneyChanged = (e: ChargeMoneyChange) => {
+    if (onBookingsChanged) onBookingsChanged();
+    else if (e.kind === "imputed") {
+      const id = e.result.targetBookingId;
+      patchBooking(id, imputedTargetPatch(e, bookings.find((x) => x.id === id)));
+    }
+    onBillingChanged?.();
   };
   const openCollect = (b: PatientBookingFull) => {
     setMethod(null);
@@ -486,7 +555,8 @@ export function FacturacionView({
             onCollect={() => openCollect(b)}
             onUndo={() => void undoCopago(b)}
             // Quien no cobra ese turno tampoco ve sus cobros online (`getBookingOnlineCharges`, mismo criterio).
-            onReceipt={rowReceiptWanted(b) && canCollect(b) ? () => setReceiptFor(b.id) : undefined}
+            onReceipt={rowReceiptWanted(b) && canCollect(b) ? () => setReceiptFor({ bookingId: b.id, money: false }) : undefined}
+            onMoney={rowMoneyWanted(b) && canCollect(b) ? () => setReceiptFor({ bookingId: b.id, money: true }) : undefined}
           />
         </div>
         {/* B4b: el estado del turno va arriba a la derecha de la card bajo 768, al lado de la fecha. */}
@@ -538,9 +608,17 @@ export function FacturacionView({
         patientName={patientName ?? ""}
         practitioners={linkTargets.options}
         defaultPractitionerId={linkTargets.defaultId}
+        onMoneyChanged={onMoneyChanged}
       />
     ) : null;
-  const receiptModal = <ChargeReceiptsModal source={receiptFor ? { bookingId: receiptFor } : null} onClose={() => setReceiptFor(null)} />;
+  const receiptModal = (
+    <ChargeReceiptsModal
+      source={receiptFor ? { bookingId: receiptFor.bookingId } : null}
+      onClose={() => setReceiptFor(null)}
+      title={receiptFor?.money ? FACT_MONEY_COPY.modalTitle : undefined}
+      onMoneyChanged={onMoneyChanged}
+    />
+  );
 
   const collectModal = (
     <FacturacionCollectModal

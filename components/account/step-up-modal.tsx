@@ -23,8 +23,14 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { TwoFactorChallenge } from "@/components/account/two-factor-challenge";
-import { getStepUpOptions } from "@/lib/two-factor";
+import dynamic from "next/dynamic";
+// CF5 (INT): `lib/two-factor` es "use server" y arrastra `lib/session`. Desde CF5 todo guardado del cliente pasa por
+// `useSaveAction` → este modal, así que cargarlo estático metía esa cadena en cada pantalla (y rompía los render tests).
+// El challenge y las opciones se cargan recién cuando se pide la verificación.
+const TwoFactorChallenge = dynamic(
+  () => import("@/components/account/two-factor-challenge").then((m) => m.TwoFactorChallenge),
+  { ssr: false },
+);
 import { classifyStepUpError } from "@/lib/two-factor-logic";
 import type { StepUpOptions } from "@/lib/two-factor-types";
 
@@ -91,7 +97,8 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
     setOptions(null);
     setLoadError(null);
     if (a.kind === "step_up") {
-      getStepUpOptions()
+      import("@/lib/two-factor")
+        .then(({ getStepUpOptions }) => getStepUpOptions())
         .then((r) => (r.ok ? setOptions(r.data) : setLoadError(r.error)))
         .catch(() => setLoadError("No pudimos cargar tus métodos de verificación. Revisá la conexión."));
     }

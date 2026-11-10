@@ -14,17 +14,36 @@
  *
  * Fechas: `<input type="date">` da "YYYY-MM-DD" = DayKey AR tal cual (la
  * excepción de TZ permitida por AGENTS.md); "hoy" sale de `toARDateKey`.
+ *
+ * CF5-UIB (§32, D-CF5-9 «avisar y anular»): un día cerrado o un horario especial
+ * puede dejar afuera reservas del turnero que se están pagando. El server no
+ * escribe nada en el primer envío (`cancelPaymentHolds: false`) y devuelve
+ * `needsHoldConfirm`: al GUARDAR, el drawer muestra el aviso con la lista
+ * (`PaymentHoldsWarning`); al BORRAR (la propia de un profesional deja regir la
+ * del consultorio), un segundo `useConfirm` con el mismo texto. «Bloquear igual»
+ * reenvía con `true`; «Volver» no escribe. El resultado: toast con
+ * `HOLDS_COPY.done`. Las dos escrituras pasan por `useSaveAction` (E3): antes un
+ * throw de la action tiraba Configuración entera («Algo salió mal»).
  */
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { FormField } from "@/components/ui/form-field";
 import { Tag } from "@/components/ui/tag";
 import { IconChevL, IconChevR, IconPlus } from "@/components/ui/icons";
-import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
+import { PaymentHoldsWarning } from "@/components/schedule/payment-holds-warning";
+import { useSaveAction } from "@/hooks/use-save-action";
+import {
+  HOLDS_COPY,
+  confirmPaymentHolds,
+  holdPromptText,
+  holdsDoneToast,
+  type HoldPrompt,
+} from "@/lib/payment-holds-confirm";
 import type { LocationRow } from "@/lib/locations-schemas";
 import type {
+  ExceptionHoldsDone,
   PractitionerScheduleView,
   ScheduleExceptionRow,
 } from "@/lib/practitioner-schedule-schemas";
@@ -77,15 +96,15 @@ export function ExceptionsEditor({
   /** SR-U2: catálogo de salas (archivadas incluidas). Sin salas, todo igual que antes. */
   rooms?: ReadonlyArray<RoomCatalogEntry>;
 }) {
-  const toast = useToast();
   const confirm = useConfirm();
+  const save = useSaveAction();
   const today = toARDateKey(new Date());
   const [month, setMonth] = useState(() => monthOf(today));
   const [rows, setRows] = useState<ScheduleExceptionRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [template, setTemplate] = useState<PractitionerScheduleView | null>(null);
   const [drawer, setDrawer] = useState<{ edit?: ScheduleExceptionRow } | null>(null);
-  const [pending, start] = useTransition();
+  const pending = save.busy;
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -126,14 +145,17 @@ export function ExceptionsEditor({
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => {
-      const res = await deleteException(r.id);
-      if (!res.ok) toast.error("No se pudo borrar", { description: res.error });
-      else {
-        toast.success("Excepción borrada");
-        await load();
+    // Paso 2 (solo si hace falta): borrar la propia deja regir la del consultorio, que puede cerrar el día con reservas
+    // online pagándose. El `useConfirm` lleva el copy del server y las horas (`holdPromptText`); «Volver» = `null`.
+    const out = await save.run<ExceptionHoldsDone>(
+      () => deleteExceptionWithHolds(r.id, { del: deleteException, confirm }),
+      {
+        key: `delete:${r.id}`,
+        errorTitle: "No se pudo borrar",
+        success: (d) => exceptionToast("Excepción borrada", d),
       }
-    });
+    );
+    if (out.kind === "ok") await load();
   };
 
   return (
@@ -143,7 +165,8 @@ export function ExceptionsEditor({
           Días puntuales en que {practitionerName} no atiende o atiende en otro horario: feriados, vacaciones,
           capacitaciones.
         </div>
-        <Button variant="primary" onClick={() => setDrawer({})} disabled={pending}>
+        {/* Abre el drawer: no espera a un borrado en curso (antes quedaba deshabilitado sin decir por qué). */}
+        <Button variant="primary" onClick={() => setDrawer({})}>
           <IconPlus size={14} /> Nueva excepción
         </Button>
       </div>
@@ -255,10 +278,11 @@ export function ExceptionsEditor({
                   <button
                     type="button"
                     style={{ ...linkBtn, color: "var(--danger-fg)" }}
-                    onClick={() => onDelete(r)}
+                    onClick={() => void onDelete(r)}
                     disabled={pending}
+                    aria-busy={save.isBusy(`delete:${r.id}`) || undefined}
                   >
-                    Borrar
+                    {save.isBusy(`delete:${r.id}`) ? "Borrando…" : "Borrar"}
                   </button>
                 </div>
               </li>
@@ -313,8 +337,12 @@ function ExceptionDrawer({
   onClose: () => void;
   onSaved: (date: string) => void;
 }) {
-  const toast = useToast();
-  const [pending, start] = useTransition();
+  const save = useSaveAction();
+  const pending = save.busy;
+  // Aviso de reservas en pasarela abierto: `answer` resuelve el `ask` de `confirmPaymentHolds` (la action espera).
+  const [holds, setHolds] = useState<{ prompt: HoldPrompt; answer: (ok: boolean) => void; confirming: boolean } | null>(
+    null
+  );
   const active = locations.filter((l) => l.active);
   const primary = active.find((l) => l.isPrimary) ?? active[0] ?? null;
   // Sin plantilla cargada (falló o todavía no llegó): el default de
@@ -424,7 +452,8 @@ function ExceptionDrawer({
       )
     : undefined;
 
-  const save = () => {
+  const submit = () => {
+    if (save.busy) return;
     setAttempted(true);
     setError(null);
     setFieldErrors({});
@@ -443,24 +472,34 @@ function ExceptionDrawer({
         return;
       }
     }
-    start(async () => {
-      const r = await upsertException({
-        practitionerId: scope === "tenant" ? null : practitionerId,
-        date,
-        kind,
-        // SR-U2: la sala viaja por franja; la de todo el consultorio va sin sala.
-        ranges: kind === "CUSTOM_HOURS" ? exceptionPayloadRanges(rows, scope) : null,
-        reason,
+    const payload = {
+      practitionerId: scope === "tenant" ? null : practitionerId,
+      date,
+      kind,
+      // SR-U2: la sala viaja por franja; la de todo el consultorio va sin sala.
+      ranges: kind === "CUSTOM_HOURS" ? exceptionPayloadRanges(rows, scope) : null,
+      reason,
+    };
+    const rowKeys = rows.map((x) => x.key);
+    void save
+      .run<{ id: string } & ExceptionHoldsDone>(
+        () =>
+          upsertExceptionWithHolds(payload, {
+            upsert: upsertException,
+            ask: (prompt) => new Promise<boolean>((answer) => setHolds({ prompt, answer, confirming: false })),
+          }),
+        // Error inline (con las franjas marcadas): el drawer sigue abierto y es donde se corrige.
+        { errorTo: "none", success: (d) => exceptionToast(edit ? "Excepción guardada" : "Excepción creada", d) }
+      )
+      .then((o) => {
+        setHolds(null);
+        if (o.kind === "ok") onSaved(date);
+        else if (o.kind === "rejected") {
+          setError(o.error);
+          setFieldErrors(o.fieldErrors ?? {});
+          setServerRowErrors(fieldErrorsToRowErrors(o.fieldErrors, rowKeys));
+        } else if (o.kind === "thrown") setError(o.error);
       });
-      if (!r.ok) {
-        setError(r.error);
-        setFieldErrors(r.fieldErrors ?? {});
-        setServerRowErrors(fieldErrorsToRowErrors(r.fieldErrors, rows.map((x) => x.key)));
-        return;
-      }
-      toast.success(edit ? "Excepción guardada" : "Excepción creada");
-      onSaved(date);
-    });
   };
 
   const segBtn = (on: boolean): React.CSSProperties => ({
@@ -606,29 +645,79 @@ function ExceptionDrawer({
 
         {error && <ErrorBox>{error}</ErrorBox>}
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <Button
-            type="button"
-            variant="primary"
-            onClick={save}
-            disabled={pending || (!!edit && !dirty)}
-            style={{ width: "100%", justifyContent: "center" }}
-          >
-            {pending ? "Guardando…" : "Guardar"}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={onClose}
-            disabled={pending}
-            style={{ width: "100%", justifyContent: "center" }}
-          >
-            Cancelar
-          </Button>
-        </div>
+        {holds ? (
+          <PaymentHoldsWarning
+            prompt={holds.prompt}
+            confirming={holds.confirming}
+            confirmingText="Guardando…"
+            onBack={() => holds.answer(false)}
+            onConfirm={() => {
+              setHolds({ ...holds, confirming: true });
+              holds.answer(true);
+            }}
+          />
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={submit}
+              disabled={pending || (!!edit && !dirty)}
+              busy={save.isBusy()}
+              busyText="Guardando…"
+              style={{ width: "100%", justifyContent: "center" }}
+            >
+              Guardar
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onClose}
+              disabled={pending}
+              style={{ width: "100%", justifyContent: "center" }}
+            >
+              Cancelar
+            </Button>
+          </div>
+        )}
       </div>
     </Drawer>
   );
+}
+
+/**
+ * CF5-UIB · borrar con el aviso en dos pasos (contrato de EXC): `deleteException(id, { cancelPaymentHolds: false })`;
+ * si vuelve `needsHoldConfirm`, un `useConfirm` con el copy del server y las horas; «Bloquear igual» → reenvía con
+ * `true`, «Volver» → `null` (no se escribe nada). Exportada con las dependencias inyectadas para probar el símbolo real
+ * sin DOM (los render tests corren con `renderToStaticMarkup`, sin clics).
+ */
+export function deleteExceptionWithHolds<R>(
+  id: string,
+  deps: { del: (id: string, opts: { cancelPaymentHolds: boolean }) => Promise<R>; confirm: (o: ConfirmOptions) => Promise<boolean> }
+): Promise<R | null> {
+  return confirmPaymentHolds(
+    (cancelPaymentHolds) => deps.del(id, { cancelPaymentHolds }),
+    (p) => deps.confirm(holdsConfirmOptions(p))
+  );
+}
+
+/** El `useConfirm` del segundo paso al borrar: título y lista del aviso, «Bloquear igual» / «Volver». */
+export function holdsConfirmOptions(p: HoldPrompt): ConfirmOptions {
+  return { title: p.title, message: holdPromptText(p), confirmLabel: HOLDS_COPY.confirm, cancelLabel: "Volver", tone: "danger" };
+}
+
+/** CF5-UIB · guardar con el aviso en dos pasos: el MISMO payload, primero con `false` y, si se confirma, con `true`. */
+export function upsertExceptionWithHolds<P extends object, R>(
+  payload: P,
+  deps: { upsert: (raw: P & { cancelPaymentHolds: boolean }) => Promise<R>; ask: (p: HoldPrompt) => Promise<boolean> }
+): Promise<R | null> {
+  return confirmPaymentHolds((cancelPaymentHolds) => deps.upsert({ ...payload, cancelPaymentHolds }), deps.ask);
+}
+
+/** Toast del resultado: el título de siempre y, si se anularon reservas online, `HOLDS_COPY.done` como descripción. */
+export function exceptionToast(title: string, d: ExceptionHoldsDone | undefined): { title: string; description?: string } {
+  const done = holdsDoneToast(d?.paymentHolds);
+  return done ? { title, description: done } : { title };
 }
 
 /** Antes del primer intento no se grita "Elegí la sede" (la fila recién nace). */
