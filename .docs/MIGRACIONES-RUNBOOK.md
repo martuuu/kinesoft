@@ -9,10 +9,10 @@
 
 ## Estado y orden vigente (09-nov-2026) — **manda sobre todo lo de abajo**
 
-> Prod se reseteó el 29/30-oct ([RESET-PROD.md](RESET-PROD.md)): `db:prod:deploy` aplicó desde cero las 47 del repo
+> Prod se reseteó el 29/30-oct ([RESET-PROD.md](historico/RESET-PROD.md)): `db:prod:deploy` aplicó desde cero las 47 del repo
 > (hasta **M19**) y desde ahí prod tiene **un cliente vivo**. M20 y M21 se aplicaron el 02-nov con el push de CF2
 > (`c288e5d`); M22, M23 y M24, el 05-nov con el push de CF3 + CF3b. Esta sección y las «Mxx en prod» son la referencia
-> técnica de cada migración; [PUSH-DIA.md](PUSH-DIA.md) fue la guía del push de T3..PV.
+> técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push de T3..PV (archivada).
 
 - **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 53.**
 - **Pendiente en prod: 1**, **M25** `20261109120000_cf4_version_servicios_avisos` (tanda CF4: versión de `Service` para
@@ -49,7 +49,7 @@ FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r';
 prod» quedan como inventario de objetos (el `--post` los sigue verificando).
 
 El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DIRECTORY_MODE` en `off`
-([PUSH-DIA.md](PUSH-DIA.md) paso B).
+([PUSH-DIA.md](historico/PUSH-DIA.md) paso B).
 
 **Estado y objetos por migración** (desde M1; la tabla numerada completa está en §2 «Tabla de migraciones»):
 
@@ -81,7 +81,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261104120000_cf3_precios_sede` (**M22**) | MIG (CF3, ola W0, sola) | **commiteada por el agente a pedido de Martin (05-nov, CF3 + CF3b juntas), ✅ en prod (05-nov, push de CF3)**. sha256 de `migration.sql` = `82ac0f6fdc7d8998264720f1b0347b4a69c77a5dcb4c995032f2bd557fb2c238` (SQL literal del plan §30.3). Aditiva, una tx, `lock_timeout` 5 s, sin backfill, no toca Booking. Objetos: `PractitionerService.priceCents` INTEGER NULL (precio por profesional; NULL = hereda), `Practitioner.showPublicPrice` BOOLEAN NOT NULL DEFAULT true, `Practitioner.showContactForInsured` BOOLEAN NOT NULL DEFAULT false, `Tenant.siteEnabled` BOOLEAN NOT NULL DEFAULT false, `Tenant.siteEnabledAt` TIMESTAMP(3) NULL, `Tenant.siteTagline` TEXT NULL + 3 CHECK (`PractitionerService_priceCents_check` 0..100 000 000, `Practitioner_insuredContact_check` flag ⇒ número + consentimiento + versión, `Tenant_siteTagline_check` 1..120). Drift aceptado: los CHECK. Verificada objeto por objeto (catálogo + `tests/integration/m22-cf3.test.ts` `[CF3-MIG1..5]`, 2 roles; `--post` del precheck en verde); `migrate status` al día (50); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M22 en prod» |
 | `20261105120000_cf3_co_titular` (**M23**) | MIG2 (CF3b, sola) | **commiteada por el agente a pedido de Martin (05-nov, CF3 + CF3b juntas), ✅ en prod (05-nov, push de CF3)**. sha256 de `migration.sql` = `35ddd0dc4e658a72bdf1a4f617f93f367e492edde6ce6067e9e765eb2c41efa6`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, no toca Booking; va con M22 en el mismo deploy. Objetos: `Membership.grantCoOwner` BOOLEAN NOT NULL DEFAULT false + CHECK `Membership_coOwner_role_check` (solo PRACTITIONER); `UserProfile.licenseKind` / `licenseNumber` / `licenseJurisdiction` TEXT NULL y `licenseUpdatedAt` TIMESTAMP(3) NULL + 3 CHECK (`UserProfile_licenseNumber_check`, `UserProfile_licenseJurisdiction_check`, `UserProfile_license_check`) + función `user_profile_license_stamp()` (md5 `112d2ddbe23470c7762896c6987f721f`) y trigger `UserProfile_license_stamp`. Drift aceptado: CHECKs, función y trigger. Verificada objeto por objeto (catálogo + `tests/integration/m23-cf3.test.ts` `[CF3-MIG2-1..5]`, 2 roles; `--post` del precheck en verde); `migrate status` al día (51); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M23 en prod» |
 | `20261105130000_cf3_practitioner_photo` (**M24**) | MIG3 (CF3b, sola) | **commiteada por el agente a pedido de Martin (05-nov, CF3 + CF3b juntas), ✅ en prod (05-nov, push de CF3)**. sha256 de `migration.sql` = `cbb3d8383ff96e0d1afdf8c957aa3bded28fc8ba2cfb0d11f73b7fbb6ffd0e30`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin trigger, no toca Booking; va con M22 y M23 en el mismo deploy. Objetos: `UserProfile.photoStorageKey` TEXT NULL y `UserProfile.photoUpdatedAt` TIMESTAMP(3) NULL (foto de la PERSONA en el bucket privado `practice-assets`, canal service) + 2 CHECK (`UserProfile_photoStorageKey_check`: clave bajo `users/<id de la fila>/`, ≤ 200, segmentos `[A-Za-z0-9._-]` sin «.» inicial; `UserProfile_photo_check`: las dos o ninguna); `Practitioner.showPhotoPublic` BOOLEAN NOT NULL DEFAULT false (opt-in por consultorio: turnero y sede). Drift aceptado: los 2 CHECK. Verificada objeto por objeto (catálogo con psql + `tests/integration/m24-cf3.test.ts` `[CF3-MIG3-1..5]`, 2 roles; `--post` del precheck en verde, con la definición exacta de los CHECK); `migrate status` al día (52); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M24 en prod» |
-| `20261109120000_cf4_version_servicios_avisos` (**M25**) | MIG (CF4, ola W0, sola) | **escrita y aplicada solo en el Docker local (09-nov), sin commit ni push** (commitea el orquestador). sha256 de `migration.sql` = `b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2` (SQL literal del plan §31.7 / `cf4-design` B.1). Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin trigger, no toca Booking. Objetos: `Service.updatedAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (versión del lock optimista de servicios; solo catálogo, `atthasmissing = t`, sin reescribir la tabla) y `UserPreferences.notificationPrefs` JSONB NULL + CHECK `UserPreferences_notificationPrefs_object_check` (NULL u objeto). Drift aceptado: el CHECK. Verificada objeto por objeto (catálogo con psql + `tests/integration/cf4-mig.test.ts` `[CF4-MIG1..3]`, 2 roles; `--post` del precheck en verde, `[CF4-MIG4]`); `migrate status` al día (53); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M25 en prod» |
+| `20261109120000_cf4_version_servicios_avisos` (**M25**) | MIG (CF4, ola W0, sola) | **commiteada (`d95c15a`, sin push), aplicada solo en el Docker local (09-nov)**. sha256 de `migration.sql` = `b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2` (SQL literal del plan §31.7 / `cf4-design` B.1). Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin trigger, no toca Booking. Objetos: `Service.updatedAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (versión del lock optimista de servicios; solo catálogo, `atthasmissing = t`, sin reescribir la tabla) y `UserPreferences.notificationPrefs` JSONB NULL + CHECK `UserPreferences_notificationPrefs_object_check` (NULL u objeto). Drift aceptado: el CHECK. Verificada objeto por objeto (catálogo con psql + `tests/integration/cf4-mig.test.ts` `[CF4-MIG1..3]`, 2 roles; `--post` del precheck en verde, `[CF4-MIG4]`); `migrate status` al día (53); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M25 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -796,7 +796,7 @@ policies.
 **M16 en prod (MIG, T6 · suscripción con Mercado Pago).** ⚠️ **Migración nueva** (`20261025120000_saas_mp_subscriptions`,
 commit `b019d7c`, sin push). sha256 de `migration.sql` = `b235454f0ceceef95394d752f1fe879ec2ec0baf6b7f052ae3e253e47f207798`.
 Aditiva, una tx, `lock_timeout` 5 s, **sin backfill**: el re-anclaje al día 4 lo hace `scripts/saas-reanchor.ts`
-**después** del deploy ([PUSH-DIA.md](PUSH-DIA.md) paso F1). Va **última** y **antes** del push. ADR-027.
+**después** del deploy ([PUSH-DIA.md](historico/PUSH-DIA.md) paso F1). Va **última** y **antes** del push. ADR-027.
 Objetos: enums `SaasCollectionMethod` (AUTO_DEBIT/MP_CHECKOUT/TRANSFER) y `SaasAdjustmentKind`
 (PRORATION/CREDIT/DEBIT/CARRYOVER); `SaasSubscription`: `anchorDay` **SET DEFAULT 4** y `autoDebitAllowed` **SET DEFAULT
 true** (solo para filas nuevas), 19 columnas (`collectionMethod`, `billableFrom`, `cancel*`, `pendingPlan*`,
@@ -845,7 +845,7 @@ CHECK nuevos las recorren). No toca Booking/Patient/Tenant salvo la FK a Tenant 
      'SaasPayment_mpPayload_check','SaasPayment_source_mp_check');                     -- 7
    SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261025120000_saas_mp_subscriptions';  -- el sha256 de arriba
    ```
-4. Después del deploy del código: `saas-reanchor` dry-run → `--apply` → dry-run = todo «skip» (PUSH-DIA F1), con
+4. Después del deploy del código: `saas-reanchor` dry-run → `--apply` → dry-run = todo «skip» ([historico/PUSH-DIA](historico/PUSH-DIA.md) F1), con
    `SAAS_BILLING_MODE` en `off` y fuera de las 08:00 AR (cron diario).
 5. Rollback: revertir el código sin tocar M16 (columnas con default y tabla sin lector son inocuas; el CHECK de
    `source` nuevo es más laxo). `SaasAdjustment` no se puede vaciar ni como owner (trigger). Si el guard rompiera algo,
@@ -1349,7 +1349,7 @@ que el deploy no cambia el comportamiento de nadie salvo lo que se describe abaj
 |---|---|---|
 | `.env` | El objetivo es **solo DEV**, pero **puede apuntar a PRODUCCIÓN** (AGENTS §4): tratalo como prod. Nunca un `prisma …` pelado ni un `next build` pelado en el repo | Prisma CLI y `@prisma/client` (lo cargan solos), `next dev`/`next build` (debajo de `.env.local`) |
 | `.env.local` | Docker :5433, rol app `kinesoft_app` (RLS activa) | `npm run dev:local` (diario), scripts `prisma:*`, tests |
-| `.env.prod.local` | **Supabase PROD** (owner): `DIRECT_URL` + `DATABASE_URL` (+ las de Auth para `qa-tenants`, PUSH-DIA F2) | los scripts `db:prod:*` y los de PUSH-DIA F (con `npx dotenv -e .env.prod.local --`) |
+| `.env.prod.local` | **Supabase PROD** (owner): `DIRECT_URL` + `DATABASE_URL` (+ las de Auth para `qa-tenants`, historico/PUSH-DIA F2) | los scripts `db:prod:*` y los de historico/PUSH-DIA F (con `npx dotenv -e .env.prod.local --`) |
 
 `.env.prod.local` lo creás vos (está en `.gitignore` por `.env*.local`) con dos líneas:
 
@@ -1451,7 +1451,7 @@ npm run db:prod:status      # → "Database schema is up to date!"
 ```
 
 **6) Postcheck** objeto por objeto (`npm run db:prod:precheck -- --post`, o las queries de cada «Mxx en prod») y
-recién ahí el push. Para T3-T7 el paso a paso completo es [PUSH-DIA.md](PUSH-DIA.md).
+recién ahí el push. Para T3-T7 el paso a paso completo es [PUSH-DIA.md](historico/PUSH-DIA.md).
 
 ### Tabla de migraciones (después de las 15 de base)
 
@@ -1554,7 +1554,7 @@ DATABASE_URL="$DIRECT_URL" KINESOFT_CONFIRM_PROD=<project-ref> \
 - `DATABASE_URL_SERVICE` → `kinesoft_service` (BYPASSRLS) — **sin esto el panel Plataforma no escribe**
 - `KINESOFT_ALLOW_DEMO_ACTOR` → **NO debe existir en prod** (es el bypass de login local)
 - La tabla completa (T3-T7 incluidas, con defaults seguros) está en [DEPLOYMENT.md «Variables de entorno»](DEPLOYMENT.md);
-  la lista del día del push, en [PUSH-DIA.md](PUSH-DIA.md) paso B.
+  la lista del día del push, en [PUSH-DIA.md](historico/PUSH-DIA.md) paso B.
 
 ---
 
@@ -1578,7 +1578,7 @@ prod».
 ### Go-live con reset (07-oct-2026) — no se hizo
 
 
-> **Paso a paso con comandos, consolas y variables: [GO-LIVE-PASO-A-PASO.md](GO-LIVE-PASO-A-PASO.md)** (14-oct). Esta
+> **Paso a paso con comandos, consolas y variables: [GO-LIVE-PASO-A-PASO.md](historico/GO-LIVE-PASO-A-PASO.md)** (14-oct). Esta
 > sección es la referencia técnica; si hay diferencias, manda la guía.
 >
 > ⚠️ **Antes del reset:** `DROP SCHEMA public` borra también la biblioteca global (ejercicios, condiciones de

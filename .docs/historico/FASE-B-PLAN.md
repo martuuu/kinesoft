@@ -1,6 +1,8 @@
 # Fase B — Fundaciones Etapa 2 · Plan de ejecución
 
-> Audit profundo + plan concreto de la Fase B del [ROADMAP.md](ROADMAP.md): splits → tests → RLS
+> 📦 **Archivado (CF4, 10-nov-2026).** Plan histórico de la Fase B; el vigente es el [ROADMAP](../ROADMAP.md).
+
+> Audit profundo + plan concreto de la Fase B del [ROADMAP.md](../ROADMAP.md): splits → tests → RLS
 > wholesale → multi-profesional → realtime. Cada ola con cut-points exactos, mapa de riesgo y qué
 > necesita del dueño (migración/QA). **Ruta crítica: B2b → B2** (RLS) es el cuello de botella; B0 y
 > B1 pueden arrancar ya en paralelo.
@@ -16,7 +18,7 @@ local (rol `kinesoft` = superuser del Docker) y en prod (rol Supabase con BYPASS
 ## Estado de ejecución (actualizado 2026-08-15)
 
 Marcas: ✅ hecho · 🟡 parcial o pendiente de un paso del dueño · ⏳ pendiente.
-Fuente: [AUDIT.md §Estado de ejecución](AUDIT.md) (rondas 1-9) + verificación contra el código.
+Fuente: [AUDIT.md §Estado de ejecución](../AUDIT.md) (rondas 1-9) + verificación contra el código.
 
 | Ola | Estado | Evidencia / qué falta |
 |---|---|---|
@@ -184,7 +186,7 @@ sesiones del mismo tenant, ver el turno aparecer en vivo.
 
 | Ola | Depende de | Necesita del dueño | Estado |
 |---|---|---|---|
-| B0 splits | — (arranca ya) | QA visual de las 4 pantallas. Sin migración. | ✅ hecho (QA visual → [QA.md](QA.md) Ronda 3) |
+| B0 splits | — (arranca ya) | QA visual de las 4 pantallas. Sin migración. | ✅ hecho (QA visual → [QA.md](../QA.md) Ronda 3) |
 | B1 tests | B0 (agenda-utils) | aprobar el estándar; DB de test = Docker. | 🟡 parcial |
 | B2b rol app | — (habilita B2) | **migración de rol + GRANTs**; decisión conexión dual. | 🟡 local ✅ (`roles.local.sql`) · **prod ⏳** (`roles.supabase.sql` sin correr) |
 | B2 RLS | B2b + B1 | **migración** (9 policies + UserPreferences + backfill); QA por módulo. | 🟡 migración aplicada en local + tripwire verde · **flip de prod ⏳** |

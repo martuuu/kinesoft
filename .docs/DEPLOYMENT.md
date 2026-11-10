@@ -1,7 +1,9 @@
 # KineSoft — Deployment y operación
 
 Cómo encajan los entornos, cómo viajan las migraciones y los procedimientos que muerden si se hacen mal.
-**El día del push de T3-T7 se sigue [PUSH-DIA.md](PUSH-DIA.md)** (el único checklist); este documento es la referencia.
+Cada push con migración sigue su sección «Mxx en prod» de [MIGRACIONES-RUNBOOK.md](MIGRACIONES-RUNBOOK.md) (precheck → backup →
+deploy → postcheck → push). Las guías del push de T3..PV y del reset del 29-oct están archivadas en `historico/`
+([PUSH-DIA](historico/PUSH-DIA.md), [RESET-PROD](historico/RESET-PROD.md)); este documento es la referencia.
 
 ## Los entornos (leer primero)
 
@@ -9,7 +11,7 @@ Cómo encajan los entornos, cómo viajan las migraciones y los procedimientos qu
 | --- | --- | --- |
 | `.env` | El objetivo es **solo DEV**, pero **puede apuntar a PRODUCCIÓN** (AGENTS §4): se trata como prod. Nunca se leen ni se imprimen sus valores | Prisma CLI y `@prisma/client` (lo cargan solos); `next dev` y `next build` (debajo de `.env.local`) |
 | `.env.local` | **Docker local** (`localhost:5433`, rol app `kinesoft_app`) | `npm run dev:local`, los scripts `prisma:*`, los tests |
-| `.env.prod.local` | **Supabase prod** (owner: `DIRECT_URL` + `DATABASE_URL`; para `qa-tenants` también las de Auth) — gitignored, lo crea Martin | solo `db:prod:*` y los scripts de PUSH-DIA F (`npx dotenv -e .env.prod.local -- …`) |
+| `.env.prod.local` | **Supabase prod** (owner: `DIRECT_URL` + `DATABASE_URL`; para `qa-tenants` también las de Auth) — gitignored, lo crea Martin | solo `db:prod:*` y los scripts de [historico/PUSH-DIA](historico/PUSH-DIA.md) F (`npx dotenv -e .env.prod.local -- …`) |
 
 **La trampa:** Next carga `.env.local` por encima de `.env`, pero **el Prisma CLI y `@prisma/client` cargan `.env`**, y lo
 que `.env.local` no define (p. ej. las claves de Supabase) Next lo toma de `.env`. Por eso:
@@ -93,7 +95,7 @@ frena el deploy). Hasta A0b cada Preview migraba también y compartía la base d
 
 ### Estado de las migraciones
 
-46 en el repo. Las 15 de base (aplicadas en prod desde el principio):
+53 en el repo. Las 15 de base (aplicadas en prod desde el principio):
 
 | # | Migración |
 | --- | --- |
@@ -113,9 +115,9 @@ frena el deploy). Hasta A0b cada Preview migraba también y compartía la base d
 | 14 | `20260725120000_rls_policies` |
 | 15 | `20260730120000_service_max_concurrent` |
 
-Las 34 siguientes, con qué hace cada una y su estado en prod: [MIGRACIONES-RUNBOOK §2 «Tabla de migraciones»](MIGRACIONES-RUNBOOK.md).
-Prod tiene **47** (hasta M19, desde el reset del 29/30-oct); **pendientes: M20 → M21** (CF y CF2), antes del push
-([RUNBOOK «Estado y orden vigente»](MIGRACIONES-RUNBOOK.md)). Local: 49.
+Las 38 siguientes, con qué hace cada una y su estado en prod: [MIGRACIONES-RUNBOOK §2 «Tabla de migraciones»](MIGRACIONES-RUNBOOK.md).
+Prod tiene **52** (47 desde el reset del 29/30-oct, M20 + M21 el 02-nov, M22-M24 el 05-nov); **pendiente: M25** (CF4),
+sola y antes del push ([RUNBOOK «M25 en prod»](MIGRACIONES-RUNBOOK.md)). Local: 53.
 
 ## Variables de entorno
 
@@ -176,9 +178,9 @@ contraseñas.
 
 | Variable | Scope | Default seguro | Quién | Secreta | Nota |
 | --- | --- | --- | --- | --- | --- |
-| `SENTRY_DSN` | P | sin setear (no-op, aviso al boot) | Martin | no | Errores + reportes de CSP. PUSH-DIA G3 |
+| `SENTRY_DSN` | P | sin setear (no-op, aviso al boot) | Martin | no | Errores + reportes de CSP ([EXTERNAL-CONFIG §5](EXTERNAL-CONFIG.md)) |
 | `SENTRY_AUTH_TOKEN` / `SENTRY_ORG` / `SENTRY_PROJECT` | P (build) | sin setear (sin sourcemaps) | Martin | token **sí** | Solo `next.config.mjs`, para subir sourcemaps |
-| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | P | sin setear (memoria por lambda, aviso al boot) | Martin | token **sí** | sa-east-1. PUSH-DIA G2. Recomendadas, no obligatorias: diferido por Martin el 09-nov hasta contratar Upstash |
+| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | P | sin setear (memoria por lambda, aviso al boot) | Martin | token **sí** | sa-east-1 ([EXTERNAL-CONFIG §4](EXTERNAL-CONFIG.md)). Recomendadas, no obligatorias: diferido por Martin el 09-nov hasta contratar Upstash |
 
 ### Interruptores de producto
 
@@ -258,7 +260,7 @@ Production no arranca sin ella (`REQUIRED_IN_PRODUCTION`), así que el 503 solo 
 | `PERF_TIMING` / `PERF_TIMING_IDLE_MS` | línea de comando | Server-Timing de diagnóstico (`lib/server-timing.ts`) |
 | `POOLER_HOST` / `POOLER_PORT` | `.env.local` | Solo `tests/helpers/pooler.ts` (`npm run test:pooler`) |
 | `KINESOFT_CONFIRM_PROD` | línea de comando | `<ref>` que exigen los scripts que van a prod (`assertSafeTarget`) |
-| `QA_EMAIL_BASE` / `QA_PASSWORD` | `.env.prod.local` | `scripts/qa-tenants.ts` (PUSH-DIA F2) |
+| `QA_EMAIL_BASE` / `QA_PASSWORD` | `.env.prod.local` | `scripts/qa-tenants.ts` (historico/PUSH-DIA F2) |
 | `CI` | CI | Lo lee `next.config.mjs` |
 
 ## Setup de prod que va una sola vez (Martin)
@@ -329,8 +331,9 @@ DATABASE_URL="<owner>" KINESOFT_CONFIRM_PROD=<ref> npx tsx scripts/set-platform-
 ## Reset de la base
 
 - **Local:** `npm run prisma:reset` (solo Martin).
-- **Prod:** no hay reset (decisión del 14-oct: prod conserva sus datos). Si algún día se decide, es un procedimiento
-  aparte con backup, aviso y re-carga; nunca `prisma/seed.ts` (es demo y aborta contra una base remota).
+- **Prod:** se reseteó **una sola vez**, el 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md)), cuando solo tenía
+  datos demo. Desde ahí tiene un cliente vivo: **no hay más reset**. Nunca `prisma/seed.ts` (es demo y aborta contra una
+  base remota).
 
 ## Flujo de deploy
 

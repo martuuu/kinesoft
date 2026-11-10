@@ -27,7 +27,7 @@
  *
  * `lib/tenant-entitlements-internal.ts` y el puerto de Auth son `server-only`: tsx corre con `--conditions=react-server`.
  *
- * Uso (prod demo, después del push y del postcheck; PUSH-DIA paso F):
+ * Uso (prod demo, después del push y del postcheck; `.docs/historico/PUSH-DIA.md` paso F):
  *   QA_EMAIL_BASE=… QA_PASSWORD=… KINESOFT_CONFIRM_PROD=<ref> \
  *     npx dotenv -e .env.prod.local -- npx tsx --conditions=react-server scripts/qa-tenants.ts --target prod --sample-data
  *   … scripts/qa-tenants.ts --target prod --state qa-individual-kinesiologia read-only

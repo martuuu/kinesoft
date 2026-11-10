@@ -2,7 +2,7 @@
 
 > ✅ **Ejecutado el 29/30-oct.** Desde ahí prod tiene **un cliente vivo**: esta guía **no se repite**. Las migraciones
 > siguientes son incrementales con precheck → backup → deploy → postcheck → push; la primera es **M20** (tanda CF,
-> [RUNBOOK «M20 en prod»](MIGRACIONES-RUNBOOK.md)).
+> [RUNBOOK «M20 en prod»](../MIGRACIONES-RUNBOOK.md)).
 
 **Manda sobre [PUSH-DIA.md](PUSH-DIA.md)** para esta salida: prod se resetea, así que no hay migraciones incrementales,
 precheck `--pre` ni backup (decisión de Martin, 27/29-oct: «solo hay data demo»). Todo lo de esta guía lo corre Martin;
@@ -262,7 +262,7 @@ migrations to apply»). Si el build falla por una variable, el log la nombra: co
 ## G · Después (sin apuro, cada uno con su redeploy)
 Upstash (`UPSTASH_REDIS_REST_URL/_TOKEN`), Sentry (`SENTRY_DSN`), Google OAuth en Supabase, precios en
 `/plataforma/precios` + `SAAS_BILLING_MODE=manual` cuando quieras cobrar, MP Connect y WhatsApp con sus sandboxes
-(PUSH-DIA §G y [EXTERNAL-CONFIG.md](EXTERNAL-CONFIG.md)). QA manual: [QA.md «PV»](QA.md).
+(PUSH-DIA §G y [EXTERNAL-CONFIG.md](../EXTERNAL-CONFIG.md)). QA manual: [QA.md «PV»](../QA.md).
 
 **Rollback:** si el deploy sale mal, Vercel → Deployments → el anterior → «Promote to Production» (la base ya es la
 nueva: el código viejo no la entiende del todo, así que lo correcto es corregir y redeployar `main`).

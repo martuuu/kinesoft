@@ -1,10 +1,11 @@
 > ⛔ **Superado por [PUSH-DIA.md](PUSH-DIA.md) (22-oct).** No seguir esta guía: el día del push se usa solo PUSH-DIA.
-> Esto queda como historia del go-live incremental del 14-oct (el reset nunca se hizo).
+> Esto queda como historia del go-live incremental del 14-oct. Después prod se reseteó el 29/30-oct con
+> [RESET-PROD.md](RESET-PROD.md). 📦 Archivado en CF4 (10-nov-2026).
 
 # Go-live a producción · paso a paso (para Martin)
 
 > Escrito el 14-oct-2026, después de SV. Es la versión **con comandos y consolas** de la sección «Go-live con reset»
-> del [MIGRACIONES-RUNBOOK.md](MIGRACIONES-RUNBOOK.md) (que queda como referencia técnica). Todo lo que dice «tuyo» lo
+> del [MIGRACIONES-RUNBOOK.md](../MIGRACIONES-RUNBOOK.md) (que queda como referencia técnica). Todo lo que dice «tuyo» lo
 > hacés vos: el agente no toca prod. Marcá las casillas a medida que avanzás.
 >
 > **Decisiones de Martin del 14-oct (mandan sobre lo de abajo):**
@@ -111,7 +112,7 @@ versiones de la consola.
 | 1 | Confirmar email | Authentication → Providers → Email | **Confirm email: ON**. **Secure password change: OFF** |
 | 2 | URLs de redirección | Authentication → URL Configuration | **Site URL** = `https://tu-dominio`. **Redirect URLs**: `https://tu-dominio/auth/confirm**`, `/auth/callback`, `/invite/**`, `/onboarding`, `/reset`, `/portal/**` (cada una con el dominio delante) |
 | 3 | SMTP propio | Authentication → SMTP Settings | Custom SMTP con las credenciales de Resend/Postmark |
-| 4 | Plantillas de mail | Authentication → Email Templates | El link de **Confirm signup** y **Reset password** tiene que ir a `/auth/confirm` con `token_hash` (texto exacto en [EXTERNAL-CONFIG.md §0.1](EXTERNAL-CONFIG.md)). Sin esto el mail llega pero el link no funciona |
+| 4 | Plantillas de mail | Authentication → Email Templates | El link de **Confirm signup** y **Reset password** tiene que ir a `/auth/confirm` con `token_hash` (texto exacto en [EXTERNAL-CONFIG.md §0.1](../EXTERNAL-CONFIG.md)). Sin esto el mail llega pero el link no funciona |
 | 5 | Google (solo si lo usás) | Authentication → Providers → Google | Client ID y Secret de Google Cloud; en Google, la redirect URI `https://<ref>.supabase.co/auth/v1/callback` |
 | 6 | Buckets privados | Storage | Existen `patient-files` y `exercise-media`, ambos **Public: OFF**. Ninguna policy de `storage.objects` para `anon` ni `authenticated` |
 | 7 | Data API | Settings → API (Data API) | **Desactivada** (o `public` fuera de los schemas expuestos). La app nunca la usa |

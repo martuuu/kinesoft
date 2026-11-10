@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> CF3b. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> CF4. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -371,7 +371,7 @@
 
 ---
 
-## §3 · Vigente por tanda (T3 a T7, PV, CF, CF2 y CF3)
+## §3 · Vigente por tanda (T3 a T7, PV, CF, CF2, CF3 y CF4)
 
 ## T3 · Agenda, Secretaria, cobros y módulos (19-oct-2026)
 
@@ -1049,7 +1049,7 @@ sobre el de TMP. Cada pantalla a **1366×768** y a **390**.
 ## CF3b · Marca TMP, servicios, co-titular, matrícula y foto (05-nov-2026)
 
 Decisiones y pedidos de Martin del 05-nov, **con migraciones M23** (`cf3_co_titular`) **y M24** (`cf3_practitioner_photo`),
-que van con M22 en un solo `db:prod:deploy` ([RUNBOOK «M23 en prod» y «M24 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en
+en prod desde el 05-nov con M22 ([RUNBOOK «M23 en prod» y «M24 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en
 ARCHITECTURE ADR-036 (encabezado y logo público), ADR-037 (co-titular y matrícula) y ADR-038 (foto y marca); hallazgos en
 [AUDIT «Ronda CF3b»](AUDIT.md#ronda-cf3b). En local con `npm run dev:local` y un consultorio de QA (Titular que atiende +
 otro profesional + Secretaria, turnero y «Sitio web» prendidos, con logo). **En prod**, la paleta de TMP es una activación
@@ -1119,3 +1119,70 @@ a **390**.
   ya no la pide. Con foto en dos consultorios, el switch es por consultorio.
 - [ ] `/cuenta/seguridad` → actividad: «Cambiaste tu foto» / «Borraste tu foto». Una foto con GPS en el EXIF: la descargada desde
   `/api/public/pro-photo/…` no lo trae.
+
+## CF4 · Bug del guardado, Mercado Pago listo, avisos push y «Profesional» (09-nov-2026)
+
+**Con migración M25** (`cf4_version_servicios_avisos`, sola y antes del push: [RUNBOOK «M25 en prod»](MIGRACIONES-RUNBOOK.md)).
+Diseño en ARCHITECTURE ADR-039 (avisos push) y «Pasarela de pago de 15 min»; hallazgos en
+[AUDIT «Ronda CF4»](AUDIT.md#ronda-cf4). En local con `npm run dev:local` (y `npm run dev:mpfake` para la pasarela) y un
+consultorio de QA con Titular que atiende + otro profesional + Secretaria. **En prod**, en un consultorio de QA propio.
+Cada pantalla a **1366×768** y a **390**.
+
+### 🔴 P0 · El botón «colgado» (el bug del profesional, en Windows)
+- [ ] En una PC con **Windows** (Chrome o Edge), como profesional sin «Configuración»: Mi agenda → «Tu anticipación del
+  turnero» → cambiar y «Guardar anticipación» → «Guardado ✓» junto al botón; sin cambios el botón dice «Sin cambios»,
+  con el cursor de «no se puede» (círculo tachado), **nunca** la flecha con el círculo de «cargando».
+- [ ] Mientras guarda: «Guardando…» con el cursor de «cargando». Con el teclado (Tab + Enter) el foco no se pierde al
+  guardar. Lo mismo en el tope y las reglas de Mi agenda.
+- [ ] Si el profesional dice que el botón quedaba en «Guardando…» y nunca volvía, pedirle una captura (es otra cosa).
+
+### 🔴 P0 · Servicio pisado entre dos pestañas
+- [ ] Dos pestañas (o dos personas) en Configuración → Servicios con el mismo servicio: cambiar el precio en la A y
+  guardar; después cambiar la duración en la B y guardar → «Alguien más cambió este servicio. Recargamos los datos para
+  que no se pise.» y la lista se recarga con lo de la A. Borrar desde la B con la versión vieja → mismo aviso, no borra.
+- [ ] Lo mismo con el precio propio del profesional en Mi agenda → «Servicios y precios».
+
+### Estado público del turno
+- [ ] Una reserva del turnero: la página de resultado y el poller muestran iniciales, servicio y hora.
+- [ ] `/api/booking/<id>/status` con el id de un turno **cargado por el staff** → 404, igual que un id inexistente o
+  con forma rara.
+
+### 🔴 P0 · Pasarela de 15 min (con MP falso en local; en prod, recién con `MP_CONNECT_MODE=sandbox`)
+- [ ] Cobros online en **Obligatorio**: reservar → MP → pagar dentro de los 15 min → volver a `/ok` → «¡Turno
+  reservado!» aunque el webhook no haya llegado (lo confirma `/ok` consultando el pago).
+- [ ] Rechazar el pago → `/failed`: «Te quedan N min para pagar» + «Intentar de nuevo» reabre el pago de la **misma**
+  reserva; pagar → confirmado.
+- [ ] Dejar pasar los 15 min → «Se terminó el tiempo para pagar» → «Elegir otro horario». La reserva **no** aparece en la
+  agenda, Mes, Inicio, ficha, lista de Pacientes, ⌘K, portal ni ICS. La ficha del paciente sí quedó creada.
+- [ ] Entre el minuto 15 y el 25 nadie más puede tomar ese horario en el turnero; después del 25, sí.
+- [ ] Ese mismo paciente llama y la Secretaria le carga el turno en ese horario → se crea sin «ya tiene un turno».
+- [ ] Pago aprobado fuera de término (el MP falso lo permite) → no hay turno; aviso «Pago recibido fuera de término: no
+  se asignó turno…» al Titular, la agenda, el profesional y quien hizo el link; el cobro figura en Cobros.
+- [ ] Modos Apagado y Opcional: igual que antes.
+
+### Avisos por rol (con VAPID cargadas; ver [EXTERNAL-CONFIG §0.17](EXTERNAL-CONFIG.md#push-cf2))
+- [ ] Profesional, Titular y Secretaria: Configuración → **Avisos** → «Activar en este dispositivo» → «Probar
+  notificación». Los 4 interruptores están prendidos de entrada.
+- [ ] La Secretaria carga un turno para el profesional P → a P le llega «Turno nuevo para vos · …» en **todos** sus
+  dispositivos; a la Secretaria no. Una serie de 10 → **un** aviso «Te agendaron 10 turnos».
+- [ ] Cancelar o mover ese turno → «Se canceló…» / «Se movió un turno tuyo · … → …». El candado del día → un aviso.
+- [ ] Recepción marca «Llegó» → «Llegó tu paciente · Turno de las HH:MM». «Llamar» y «En atención» no avisan.
+- [ ] Paciente nuevo cargado por la Secretaria → al profesional a cargo y al Titular; desde el turnero → solo al Titular.
+- [ ] Ningún aviso muestra el nombre del paciente ni el servicio. Apagar un interruptor → ese evento deja de llegar.
+- [ ] Sin VAPID: la tarjeta de eventos no aparece y un Titular que no atiende no ve la pestaña.
+
+### Menú, «Profesional» y Mi agenda
+- [ ] Diagnóstico no está en el menú, la barra inferior, «Más» ni ⌘K; `/diagnostico` lleva al Inicio. Configuración →
+  Diagnósticos y el diagnóstico del paciente siguen.
+- [ ] «Profesional» (no «Kinesiólogo») en Usuarios, invitación y su mail, Pacientes (columna y tarjeta), «Profesional
+  asignado», Obras sociales, Plataforma y el selector de consultorio. Sigue «Kinesiología» como vertical y disciplina.
+- [ ] Todo miembro ve «Configuración» y cae en su pestaña (Mi agenda el profesional; Avisos o Soporte el resto). «Mi
+  agenda» en el menú de cuenta de quien atiende.
+- [ ] Mi agenda: «Servicios y precios» primero; foto y matrícula al final en «Tu perfil». Sin servicios → un solo
+  «Crear mi primer servicio». El aviso de la agenda «sin servicios» lleva al propio profesional a
+  `?tab=mi-agenda#servicios` (baja a la sección) y a quien configura, a Profesionales.
+
+### Plataforma → Sistema → Base de datos
+- [ ] Muestra el rol de la app y del canal service (`current_user` y BYPASSRLS), sin secretos. Hoy en prod: aviso «La
+  RLS no protege la app» (y, si falta, el de `DATABASE_URL_SERVICE`). Después del cambio de [DEPLOYMENT §1](DEPLOYMENT.md):
+  «app: kinesoft_app · RLS aplicada» y «service: kinesoft_service · BYPASSRLS».

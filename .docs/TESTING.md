@@ -29,7 +29,8 @@
 >   el runtime de cache de Next (`tests/helpers/integration-setup.ts`). CI la corre con **los dos roles**.
 > - **E2E (capa 4):** Playwright (OPS-6, 18-oct): **49 tests en 19 specs** al cierre de T6/T7 (23-oct; + el login del
 >   proyecto `setup`) (`tests/e2e/`), `npm run test:e2e`. Ver «Capa 4». Los conteos de unit e integración de arriba son
->   del 01-oct: al 23-oct hay 463 archivos de unit y 274 de integración (los números de tests, en el gate de cada ronda).
+>   del 01-oct: al 10-nov (CF4) hay 602 archivos de unit (con `render/`), 358 de integración y 36 specs E2E
+>   (los números de tests, en el gate de cada ronda).
 > - **CI:** typecheck → unit (TZ=UTC y TZ=AR) → guard → build → reporte de bundle; y el job `integration`
 >   (Postgres efímero, migraciones desde cero, rol app + owner). En todas las PR y ramas de trabajo.
 > - **Performance:** baseline de A1 y multi-profesional de B4.6 en [PERF.md](PERF.md) (`npm run test:perf`, solo
@@ -481,6 +482,33 @@ su alcance queda vacío (anti falso verde).
   pone tope a lo que suma el tag de cobro (1.100 B, `[CF2-MU10]`); `[CF2-MU8]` comprueba que el recorrido no pasa en
   vacío. Las piezas pesadas nuevas (Mes, modal de cobro de Recepción, drawer de `/sala`, panel de la campana, diálogo de
   `useConfirm`) van por chunk diferido (ZF4).
+
+### Patrones nuevos de CF4 (pasarela de 15 min, avisos push por evento y roles, M25, 09-nov-2026)
+
+- **Conteos:** gate de CF4 (10-nov): unit 9314 (601 archivos) · integración 4461 (358 archivos) en los 3 roles · E2E 100. Detalle en [AUDIT «Ronda CF4»](AUDIT.md#ronda-cf4).
+- **IDs `[CF4-<sesión><n>]`** (ej. `[CF4-BTN1]`, `[CF4-MPW3]`, `[CF4-TPX2]`, `[CF4-PNK7]`, `[CF4-MIG1]`); los fixers del
+  cierre usan archivos `cf4-zf1-*`. No existe `[CF4-D*]` (chocaría con D-CF4-1..11).
+- **Canal service como no-superusuario:** `npm run test:integration:service` corre la integración con
+  `DATABASE_URL_SERVICE` apuntando a `kinesoft_service` (BYPASSRLS, sin superuser), así un GRANT que falte se ve en local y
+  no el día del cambio de roles en prod. Requiere re-aplicar `prisma/roles.local.sql` en cada máquina (crea los dos roles).
+  CI hace lo mismo en la corrida con RLS (`kinesoft_app` + `kinesoft_service`); la owner sigue reproduciendo prod de hoy.
+- **Push con `web-push` mockeado y VAPID de test** (como CF2): `vi.mock("web-push")` con contador de cargas y VAPID P-256
+  generadas en el test con `vi.stubEnv`. Afirma: 0 sentencias y `web-push` sin cargar sin VAPID o si todo lo hizo uno
+  mismo (`[CF4-PNK*]`); un push por destinatario y commit en lotes, series y candado (`cf4-push-bulk`, `[CF4-PNW1..3]`);
+  ningún nombre del fixture en ningún payload; preferencia apagada o membresía suspendida → nada; servicio colgado → la
+  action vuelve en ~3 s. El E2E corre **sin** VAPID (cambiaría el push de toda la suite): los 4 interruptores van por
+  render test (`cf4-pnu-avisos`) y QA manual.
+- **Pasarela con reloj inyectado y MP falso:** `cf4-tpx-pasarela` y `cf4-webhook-late` mueven `createdAt` y
+  `date_approved` (15 + 10 + 2 de tolerancia, todo en `TZ=UTC`); `[CF4-MPW3]` corre 10 rondas de webhook ∥ alta del staff
+  con cupo 1 en los dos roles (nunca dos turnos activos normales). Los `vi.mock` de `cf4-webhook-late` **envuelven** la
+  función real con un contador, no la reemplazan. E2E `turnero-pasarela.spec.ts` (reintento y vencimiento con el fake).
+- **Reservas vencidas ocultas:** `cf4-zf1-lapsed-holds` siembra una vencida y recorre agenda, Mes, ficha, portal, ICS,
+  Inicio, lista de Pacientes y búsqueda, y prueba que el alta del staff (suelta, lote, plan) del mismo paciente en ese
+  instante la libera en la misma tx.
+- **Lock optimista de servicios** (`cf4-lost-updates`, `[CF4-LU1..8]`): dos editores con la misma versión → el segundo
+  recibe stale y la fila conserva lo del primero; primer alta concurrente → 1 ok y 1 stale; `undefined` = sin chequeo.
+- **Guard de cursor** en `ui-ratchets`: ningún `:disabled` con `cursor: progress`. **Guard de superficie RPC**
+  (`cf4-pub-surface`): `getPublicClinic` y compañía ya no salen de un `"use server"`.
 
 ### Build local (`next build`) — siempre con el env local explícito
 

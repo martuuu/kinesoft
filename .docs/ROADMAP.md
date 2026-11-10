@@ -14,83 +14,101 @@
 > 3. **Etapa 3 — Productiva final.** Guía de diagnóstico completa, planes, IA local, módulo
 >    contable, features Pro.
 
-## ⭐ Plan vigente (18-oct): §22.13 (T3 en §23, T4 en §24, T5 en §25, T6/T7 en §26) + PV (§27) + CF (§28) + CF2 (§29) + CF3 (§30, con CF3b) · ✅ en prod hasta CF2; CF3 + CF3b en develop
+## ⭐ Plan vigente (18-oct): §22.13 (T3 en §23, T4 en §24, T5 en §25, T6/T7 en §26) + PV (§27) + CF (§28) + CF2 (§29) + CF3 (§30, con CF3b) + CF4 (§31) · ✅ en prod hasta CF3b; CF4 en develop
 
 > **Manda sobre §20 y §21 donde choque.** Feedback del 17-oct del cliente principal (turnero que no dejaba terminar,
 > agenda que nunca entraba en vivo, «Llegó», 2FA, ventana de 5 días, cobro de turnos por profesional, video en la TV).
-> Detalle en §21-§22 del plan (`~/.claude/plans/necesito-que-asumas-el-piped-engelbart.md`); hallazgos en
-> [AUDIT.md §Ronda 30 y 31](AUDIT.md). Metodología: tandas de 4-5 sesiones, commit por sesión, suite + revisores +
+> Detalle en §21-§31 del plan (`~/.claude/plans/necesito-que-asumas-el-piped-engelbart.md`); hallazgos en
+> [AUDIT.md](AUDIT.md), una «Ronda» por tanda. Metodología: tandas de 4-8 sesiones, commit por sesión, suite + revisores +
 > relevamiento de hallazgos y decisiones al cerrar cada tanda. Nunca push ni nada contra prod.
 
 | # | Tanda | Qué incluye | Migración | Estado |
 |---|---|---|---|---|
-| 1 | **A** | HF-1a/1b realtime (secreto recortado, huella y prueba en Sistema, agenda en vivo en **todos los planes**, diagnóstico y polling con driver off) · HF-2a/2c «Llegó» en el drawer + latido · HF-3 2FA del superadmin en pausa · TP-0 turnero sin cobro · TP-1 ventana de 5 días hábiles | — | ✅ commiteada (`59ca0a7`..`4e504ee`); falta el QA de prod ([QA «Tanda A»](QA.md)) y lo de Martin en [EXTERNAL-CONFIG §0.8](EXTERNAL-CONFIG.md) |
-| 2 | **B** | OPS-1 (Resend, pooler, guard de Preview, guard de marca) · AS-0 (bug del modal, campana, Recepción) · WA-0 (`wa.me` al celular) · prototipo de logo y marca → Martin elige → OPS-4 · «Mantenerme conectado» (tildado = sesión persistente) · pulido mobile (AS-3a..d) · E2E Playwright (OPS-6, no bloqueante 2 semanas) | — | ✅ commiteada (`7e71aa7`..`b1272b8`, [AUDIT Ronda 31](AUDIT.md)); **falta el logo elegido por Martin → renombrado (OPS-4)**. QA en [QA «Tanda B»](QA.md), consola en [EXTERNAL-CONFIG §0.9](EXTERNAL-CONFIG.md) |
-| 3 | **T3** | AS (§23): cobros con medio de pago (Secretaria, Admin, Facturación; profesional sus turnos), lo delicado de Configuración con `tenant.sensitive`, Secretaria edita contacto y cobertura y da de alta pacientes, tope «N turnos cada X min», filas y servicios de 15', paso del turnero por duración, filtro por obra social, Ocupación, módulos y precio por consultorio desde Plataforma, terminar soporte desde el consultorio, bundle de `/agenda` | **M12** `agenda_secretaria_config` | ✅ **local, sin push** (`fd5e6af`..`d25c5a7` + T3-Z); **M12 solo en el Docker local**, a prod al final del planning ([RUNBOOK «M12 en prod»](MIGRACIONES-RUNBOOK.md)). Hallazgos en [AUDIT «Ronda T3»](AUDIT.md), QA en [QA «T3»](QA.md) |
-| 4 | **T4** | FC fichas clínicas (§24): texto con formato, diagnósticos CIE-11 + propios + kine, PDF/Word con membrete, logo y firma, compartir con el paciente (portal «Documentos» + mail sin datos clínicos), importar Word, carpeta de respaldo, «Historia clínica» como primera pestaña, archivos de 25 MB con subida firmada. Antes, T3-Y (`59b6181`: la Secretaria cambia emails, el cobro dice a quién se imputa) | **M14** `fichas_clinicas` | ✅ **local, sin push** (`5d07636`..`a2d1dcd`, T4a → T4-Z); **M14 solo en el Docker local**, a prod al final del planning ([RUNBOOK «M14 en prod»](MIGRACIONES-RUNBOOK.md); buckets y CIE-11 en [EXTERNAL-CONFIG §0.11](EXTERNAL-CONFIG.md), sin mail a la OMS). Hallazgos en [AUDIT «Ronda T4»](AUDIT.md), QA en [QA «T4»](QA.md), diseño en ARCHITECTURE ADR-025 |
-| 5 | **T5** | TP (§25): el turnero cobra online con la cuenta de Mercado Pago **de cada profesional** (OAuth + PKCE; la del consultorio solo el Titular con 2FA), política OFF/OPTIONAL/REQUIRED con valor del turno, seña fija o %, links de pago a nombre de un paciente (WhatsApp/email, página pública `/pagar`), seña descontada del cobro a mano y de Ingresos, comprobante, `/cobros`, reintegros desde MP, Mercado Pago falso local (`npm run dev:mpfake`). Antes, T4-Y (`6f56c03`: aviso al paciente al anular una ficha compartida) | **M18** `turnero_cobros_mp` | ✅ **local, sin push** (`a31337c`..`92c600c` + el commit de docs TP-ZD, T5a → T5-Z); **M18 solo en el Docker local**, a prod al final del planning ([RUNBOOK «M18 en prod»](MIGRACIONES-RUNBOOK.md); consola de MP, sandbox S1-S11 y `live` en [EXTERNAL-CONFIG §0.12](EXTERNAL-CONFIG.md)). Hallazgos en [AUDIT «Ronda T5»](AUDIT.md), QA en [QA «T5»](QA.md), diseño en ARCHITECTURE ADR-026 |
-| 6 | **T7** | TV (§26.4): `/tv` para la sala con código de vínculo de un uso, cookie de dispositivo, feed sin PHI, llamado en vivo con el token del staff, video de YouTube nocookie, kiosco; «Pantallas» en `/sala`; CSP **enforced** en `/tv` y `.com.ar` en el Report-Only | **M17** `reception_displays` | ✅ **local, sin push** (`b019d7c`..`609da3c`, olas X0-X9 junto con T6); **M17 solo en el Docker local**. Diseño en ARCHITECTURE ADR-028; falta el spike en una TV real (QA) |
-| 7 | **T6** | WA (§26.5): WhatsApp Cloud API por consultorio con simulador de Meta (alta embebida, plantillas, turno agendado/movido, recordatorio de las 18:00 con «Confirmo»/«No puedo ir», BAJA/ALTA, compartir ficha, consentimiento) · MPS (§26.6): débito automático, «Pagar con Mercado Pago» o transferencia, cobro el día 4, subida con proporcional, bajada programada, baja a fin de período, ajustes · INF (PUSH-DIA, precheck de prod, `dev` seguro) · QA-P (consultorios QA, matriz por plan) · PEND de T5 | **M15** `whatsapp_messaging`, **M16** `saas_mp_subscriptions` | ✅ **local, sin push** (mismos commits); **M15 y M16 solo en el Docker local**, todo apagado por flag. Diseño en ADR-027 (MPS) y ADR-029 (WA); hallazgos en [AUDIT «Ronda T6/T7»](AUDIT.md) |
-| 8 | **PV** | Antes de vender (§27, 27-oct): **TK** tickets (`/contacto` decide por sesión, sin `mailto:`; «Tickets» en `/plataforma/mensajes` con etapas, origen, «Tomar» y notas internas; ADR-030) · **LG** `/terminos` y `/privacidad` + casilla en alta, onboarding, invitaciones y alta asistida · **IN** cierre por inactividad con «Mantenerme conectado» destildado (ADR-031) · **BR** renombre a «Consultorio Online» (logo Sello C, títulos, mails, MP) · **HD-1..18** endurecimiento (guard RPC, webhook MP con tope, Resend obligatorio, lookback 480, `/pacientes` paginado, centavos, limpieza) | **M19** `support_tickets` | ✅ commits `f9099b1`..`dcec562`; **en prod con el reset del 29/30-oct** ([RESET-PROD](RESET-PROD.md)) |
-| 9 | **CF** | Feedback del primer cliente en prod (§28, 30-oct): un profesional **no atiende servicios distintos a la vez** salvo con su interruptor (staff avisa y deja forzar, turnero bloquea; lock `pday`, ADR-032) · pasos de la agenda y del turnero por consultorio y profesional · anticipación del turnero por consultorio · formulario del turnero (diagnóstico obligatorio, fecha opcional) · **realtime que nunca anduvo** (action del token sin registrar + guard `check:actions`) · notificaciones · errores del mail del portal · favicon · Secretaría sin Diagnóstico/Planes/Ejercicios/Seguimiento/Terapia manual · Diagnóstico «Próximamente» · EVA fuera · MoneyInput · HC 24 h · bloquear varios días | **M20** `cf_agenda_rules` | ✅ **en prod desde el 02-nov** (`476bdf5` + push de `c288e5d`; M20 aplicada). Gate ZG (30-oct) ✅: tsc app+scripts 0 · unit 8197/8197 en UTC y AR · guard:isolation · migrate status 48 al día · integración app 3927 ✓ / owner 3876 ✓ · perf sin regresiones (55 escenarios; `updateBooking.patientChange` 14→16 con errata) · build seguro + `perf:bundle` ok (/agenda 175,9 · turnero 114,7 · públicas ≤105,6 kB) · `check:actions` 421/421 en el manifest · 0 `supabase.co` en `.next/static` · E2E 86/86 · `prod-precheck --post` 47 PASS contra el Docker. Hallazgos en [AUDIT «Ronda CF»](AUDIT.md#ronda-cf), QA en [QA «CF»](QA.md), diseño en ADR-032 |
-| 10 | **CF2** | Feedback de los clientes, 2.ª ronda (§29, 02-nov): agenda con título «de quién es» y selección recordada · cobro visible («Pagado · medio» / «Por cobrar») en agenda, Recepción (que ahora cobra) y `/sala` (Tablero con «Por cobrar», sede, «Llamados», link al turno) · encabezado único de Semana · **vista Mes** · anticipación del turnero **por profesional** y su contacto (WhatsApp/llamar) dentro de la anticipación · **avisos de turno online por mail y Web Push** (ADR-034; bug de orden campana → realtime) · pestaña «Mi agenda» · Pacientes sin plan, con profesionales, «Última visita» y «Estado» para la Secretaria · **`/caja`** y «Cobrado hoy» · **reparto de %** con vigencia por instante (ADR-033) | **M21** `cf2_profesional_caja` | ✅ **en prod desde el 02-nov** (`c288e5d`, push `develop:main`; M21 aplicada, `--post` 55 PASS). Gate ZG (02-nov) ✅: tsc app+scripts 0 · unit 8780/8780 en UTC y AR · guard:isolation · migrate status 49 al día · integración app 4079 ✓ / owner 4024 ✓ (el `pf2-config-budget` del Titular se corrigió al cierre; `tp2o-mp-connect` falló 1 vez con el rol app y pasa solo 16/16: carrera intermitente conocida de MP Connect) · perf sin regresiones (62 escenarios, 32 nuevos; `listPatients` ≤9) · build seguro + `perf:bundle` ok (/agenda 177,4 · /sala 157,8 · /dashboard 148,9 · /caja 137,7 · turnero 115,0 kB) · `check:actions` 434 en el manifest (448) · 0 `supabase.co` en `.next/static` · E2E 88 ✓ / 5 skip. Hallazgos en [AUDIT «Ronda CF2»](AUDIT.md#ronda-cf2). QA en [QA «CF2»](QA.md), Web Push en [EXTERNAL-CONFIG §0.17](EXTERNAL-CONFIG.md#push-cf2) |
-| 11 | **CF3** | Feedback de los clientes, 3.ª ronda (§30, 04-nov): **precio por profesional** en la escalera del copago (ADR-035, enmienda §5.5) con precio visible u oculto en el turnero y WhatsApp del profesional para pacientes con OS · el profesional **se configura solo** en «Mi agenda» (servicios propios y precios, días y horarios, vacaciones, turnero; pestaña inicial con 5 secciones) · **link propio** del turnero · **compartir desde el perfil** del paciente (menú del teléfono y por turno) · **sede digital** `/<slug>` («Sitio web», logo público, slugs reservados, robots exactos, subdominio dormido; ADR-036) · **CF3b** (decisiones del 05-nov): marca TMP (paleta `tmp`, logo en la app, encabezado con foto en la sede), servicios con «Para todo el consultorio», **co-titular** y matrícula de la persona (ADR-037), **foto de la persona** con opt-in por consultorio (ADR-038) | **M22** `cf3_precios_sede`, **M23** `cf3_co_titular`, **M24** `cf3_practitioner_photo` | ✅ **en local** (`develop`, commit del agente a pedido de Martin el 05-nov, **sin push**); **M22-M24 solo en el Docker local**, las 3 pendientes en prod en un solo deploy. Gate CF3 ZG ✅ (unit 9013, integración 4189 / 4133, E2E 93). **Gate CF3b ✅:** unit 9199 en UTC y AR · integración app 4343 / owner 4287 · perf sin regresiones · bundle OK con `/agenda` 179/180 y `/pacientes/[id]` 178,4/180 (**margen casi agotado**) · `check:actions` 448 · 0 `supabase.co` en `.next/static` · E2E 93 ✓. Hallazgos en [AUDIT «Ronda CF3»](AUDIT.md#ronda-cf3) y [«Ronda CF3b»](AUDIT.md#ronda-cf3b), QA en [QA «CF3» y «CF3b»](QA.md), consola en [EXTERNAL-CONFIG §0.18](EXTERNAL-CONFIG.md#sede-cf3) |
-| 12 | **CF4** | Decisiones del 09-nov (plan §31): bug del guardado (cursor de «cargando» en todo botón deshabilitado) · riesgos medios M1-M4 y M6 (estado público solo de reservas online, `getPublicClinic` fuera de `"use server"`, servicios sin pisarse, `CRON_SECRET` obligatorio; **Upstash diferido por Martin**) · Mercado Pago listo: renovación del token serializada, **cobro obligatorio = pasarela de 15 min, sin pago no hay turno**, pago de turno cancelado · **avisos push por evento** configurables por persona (turno nuevo para vos, cancelado o movido, llegó tu paciente, paciente nuevo) · «Profesional» en toda la app · Diagnóstico afuera · «Configuración» para todo miembro · herramientas para pasar prod a los roles con RLS · poda de docs y memoria | **M25** `cf4_version_servicios_avisos` | 🔄 en ejecución (`develop`, commits por sesión, sin push) |
+| 1 | **A** | HF-1a/1b realtime (secreto recortado, huella y prueba en Sistema, agenda en vivo en **todos los planes**, diagnóstico y polling con driver off) · HF-2a/2c «Llegó» en el drawer + latido · HF-3 2FA del superadmin en pausa · TP-0 turnero sin cobro · TP-1 ventana de 5 días hábiles | — | ✅ en prod (`59ca0a7`..`4e504ee`, desde el reset del 29/30-oct). QA en [QA «Tanda A»](QA.md) |
+| 2 | **B** | OPS-1 (Resend, pooler, guard de Preview, guard de marca) · AS-0 (bug del modal, campana, Recepción) · WA-0 (`wa.me` al celular) · «Mantenerme conectado» · pulido mobile (AS-3a..d) · E2E Playwright (OPS-6) | — | ✅ en prod (`7e71aa7`..`b1272b8`, [AUDIT Ronda 31](AUDIT.md)); el logo y el renombre (OPS-4) entraron en PV (BR) |
+| 3 | **T3** | AS (§23): cobros con medio de pago, `tenant.sensitive`, Secretaria edita contacto y cobertura y da de alta pacientes, tope «N turnos cada X min», filas de 15', Ocupación, módulos y precio por consultorio desde Plataforma, bundle de `/agenda` | **M12** `agenda_secretaria_config` | ✅ en prod desde el reset del 29/30-oct. Hallazgos en [AUDIT «Ronda T3»](AUDIT.md), QA en [QA «T3»](QA.md) |
+| 4 | **T4** | FC fichas clínicas (§24): texto con formato, CIE-11 + propios, PDF/Word con membrete, compartir con el paciente, importar Word, archivos de 25 MB. Antes, T3-Y | **M14** `fichas_clinicas` | ✅ en prod desde el reset (la CIE-11 es el paso D2 de [historico/RESET-PROD](historico/RESET-PROD.md)). [AUDIT «Ronda T4»](AUDIT.md), [QA «T4»](QA.md), ADR-025 |
+| 5 | **T5** | TP (§25): el turnero cobra online con la cuenta de Mercado Pago **de cada profesional**, política OFF/OPTIONAL/REQUIRED, seña, links de pago, `/cobros`, reintegros, MP falso local (`npm run dev:mpfake`). Antes, T4-Y | **M18** `turnero_cobros_mp` | ✅ en prod desde el reset, **apagado** (`MP_CONNECT_MODE=off`); consola, sandbox S1-S11 y `live` en [EXTERNAL-CONFIG §0.12](EXTERNAL-CONFIG.md). [AUDIT «Ronda T5»](AUDIT.md), [QA «T5»](QA.md), ADR-026 |
+| 6 | **T7** | TV (§26.4): `/tv` con código de vínculo, feed sin PHI, llamado en vivo, video de YouTube nocookie, kiosco; «Pantallas» en `/sala` | **M17** `reception_displays` | ✅ en prod desde el reset. ADR-028; falta probarla en una TV real (plan §31.9) |
+| 7 | **T6** | WA (§26.5): WhatsApp Cloud API con simulador de Meta · MPS (§26.6): suscripción con Mercado Pago · INF (precheck de prod, `dev` seguro) · QA-P · PEND de T5 | **M15** `whatsapp_messaging`, **M16** `saas_mp_subscriptions` | ✅ en prod desde el reset, todo **apagado por flag** (`WHATSAPP_MODE`, `SAAS_BILLING_MODE` off). ADR-027 (MPS) y ADR-029 (WA); [AUDIT «Ronda T6/T7»](AUDIT.md) |
+| 8 | **PV** | Antes de vender (§27, 27-oct): **TK** tickets (ADR-030) · **LG** `/terminos` y `/privacidad` · **IN** cierre por inactividad (ADR-031) · **BR** renombre a «Consultorio Online» · **HD-1..18** endurecimiento | **M19** `support_tickets` | ✅ commits `f9099b1`..`dcec562`; **en prod con el reset del 29/30-oct** ([historico/RESET-PROD](historico/RESET-PROD.md)) |
+| 9 | **CF** | Feedback del primer cliente en prod (§28, 30-oct): un profesional **no atiende servicios distintos a la vez** salvo con su interruptor (ADR-032, lock `pday`) · pasos de la agenda y del turnero · anticipación del turnero · formulario del turnero · **realtime que nunca anduvo** (guard `check:actions`) · notificaciones · Secretaría sin módulos clínicos · EVA fuera · HC 24 h | **M20** `cf_agenda_rules` | ✅ **en prod desde el 02-nov** (`476bdf5` + push de `c288e5d`). Gate ZG (30-oct): unit 8197 · integración 3927 / 3876 · E2E 86. [AUDIT «Ronda CF»](AUDIT.md#ronda-cf), [QA «CF»](QA.md), ADR-032 |
+| 10 | **CF2** | 2.ª ronda (§29, 02-nov): agenda «de quién es» · cobro visible en agenda, Recepción y `/sala` · **vista Mes** · anticipación del turnero **por profesional** · **avisos de turno online por mail y Web Push** (ADR-034) · «Mi agenda» · Pacientes para la Secretaria · **`/caja`** · **reparto de %** (ADR-033) | **M21** `cf2_profesional_caja` | ✅ **en prod desde el 02-nov** (`c288e5d`; `--post` 55 PASS). Gate ZG: unit 8780 · integración 4079 / 4024 · E2E 88. [AUDIT «Ronda CF2»](AUDIT.md#ronda-cf2), [QA «CF2»](QA.md), Web Push en [EXTERNAL-CONFIG §0.17](EXTERNAL-CONFIG.md#push-cf2) |
+| 11 | **CF3** | 3.ª ronda (§30, 04-nov): **precio por profesional** (ADR-035) · el profesional **se configura solo** en «Mi agenda» · **link propio** del turnero · **compartir desde el perfil** · **sede digital** `/<slug>` (ADR-036) · **CF3b** (05-nov): marca TMP, servicios «Para todo el consultorio», **co-titular** y matrícula (ADR-037), **foto de la persona** (ADR-038) | **M22** `cf3_precios_sede`, **M23** `cf3_co_titular`, **M24** `cf3_practitioner_photo` | ✅ **en prod desde el 05-nov** (push de CF3 + CF3b; M22-M24 aplicadas). Gate CF3b: unit 9199 · integración 4343 / 4287 · E2E 93 · bundle `/agenda` 179/180 y `/pacientes/[id]` 178,4/180. [AUDIT «Ronda CF3»](AUDIT.md#ronda-cf3) y [«Ronda CF3b»](AUDIT.md#ronda-cf3b), [QA «CF3» y «CF3b»](QA.md), [EXTERNAL-CONFIG §0.18](EXTERNAL-CONFIG.md#sede-cf3) |
+| 12 | **CF4** | Decisiones del 09-nov (plan §31): bug del guardado (cursor de «cargando» en todo botón deshabilitado) · riesgos medios M1-M4 y M6 (estado público solo de reservas online, `getPublicClinic` fuera de `"use server"`, servicios sin pisarse, `CRON_SECRET` obligatorio; **Upstash diferido por Martin**) · Mercado Pago listo: renovación del token serializada, **cobro obligatorio = pasarela de 15 min, sin pago no hay turno**, pago de turno cancelado · **avisos push por evento** configurables por persona (ADR-039) · «Profesional» en toda la app · Diagnóstico afuera · «Configuración» para todo miembro · herramientas para pasar prod a los roles con RLS · poda de docs y memoria | **M25** `cf4_version_servicios_avisos` | ✅ **en develop** (commits `e91db22`..`d92736b`), **sin push**; **M25 solo local**. Gate ZG: Gate ZG (10-nov) ✅: tsc app+scripts 0 · unit 9314/9314 en UTC y AR · guard:isolation · migrate status 53 al día · integración app 4434 ✓ / owner 4378 ✓ / **service (`kinesoft_service` no-superusuario) 4434 ✓, sin GRANTs faltantes** · perf sin regresiones (62 escenarios) · build seguro + `perf:bundle` ok (/agenda 179,1/180 · /pacientes/[id] 178,5/180 · turnero ≤107,2/135) · `check:actions` 445/445 · 0 `supabase.co` en `.next/static` · E2E 100/100. [AUDIT «Ronda CF4»](AUDIT.md#ronda-cf4), [QA «CF4»](QA.md), ADR-039 y nota de la pasarela en ARCHITECTURE |
 
-- **Prod:** reseteada el 29/30-oct con [RESET-PROD](RESET-PROD.md) (47 migraciones, hasta M19) y **viva con un cliente**
-  desde ahí: no hay más reset. CF + CF2 entraron el 02-nov (`c288e5d`, M20 + M21; 49 migraciones). **Pendientes: M22, M23
-  y M24** (CF3 + CF3b), aditivas y **antes** del push, en un solo `db:prod:deploy`: `db:prod:precheck -- --pre` (que
-  `pre.M22.reservedSlugs` dé 0) → `db:prod:backup` → `db:prod:deploy` → `db:prod:precheck -- --post` → push ([RUNBOOK
-  «M22 en prod», «M23 en prod» y «M24 en prod»](MIGRACIONES-RUNBOOK.md)). Los corre Martin; el agente verifica la
-  salida.
+- **Prod:** reseteada el 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md), 47 migraciones hasta M19) y **viva
+  con un cliente** desde ahí: no hay más reset. CF + CF2 entraron el 02-nov (M20 + M21) y CF3 + CF3b el 05-nov (M22-M24):
+  **52 migraciones en prod, 53 en el repo**. Pendiente: **M25**, sola, aditiva y **antes** del push de CF4.
+- **Decisiones de Martin del 09-nov** (plan §31.1, filas 1-19, resumidas):
+  - **Mercado Pago se prende pronto** (5): las 3 carreras que lo bloqueaban entraron en CF4. **Cobro obligatorio = sin
+    pago no hay turno** (16): pasarela de 15 min, reintento mientras quede tiempo; la ficha del paciente se crea igual
+    (17); quedan los 3 modos (18). Hasta prender MP, el turnero reserva sin cobrar (3).
+  - **Upstash diferido** (2, enmienda E1): lo contrata Martin al final; `CRON_SECRET` sí es obligatorio. Suscripción a la
+    plataforma 1-2 semanas más gratis (6). WhatsApp sigue diferido (4). Bloque D espera (11).
+  - **Push** (7): VAPID de Martin + 4 eventos por persona (turno nuevo para vos, cancelado o movido, llegó tu paciente,
+    paciente nuevo). Diagnóstico afuera para todos, el código queda (9). «Kinesiólogo» → «Profesional» en toda la app
+    (14). Servicios por profesional ya existían: se mejoró cómo se llega (1).
+  - **Mobile completo es urgente** (10) y **Bloque C es clave** (12): Importar pacientes y Reportes; también HC por
+    registro, cargos por ausencia (pasa de D a C) y chat interno. Se compara contra drapp con los exports del cliente (13).
+    MB2 y Bloque C, cada uno con su planning (15). **Portal del paciente completo y pulido: «no olvidemos»** (19).
+  - Pantalla TV con Chromecast: respuesta en plan §31.9 (8).
 - **Lo que sigue, en orden:**
-  1. **CF3 + CF3b a prod** (diseño A, consentimiento v2, precio oculto y co-titular ya aprobados por Martin el 05-nov;
-     commit hecho): precheck → backup → M22 + M23 + M24 con el runbook → postcheck → push → Plataforma → TMP → Ciclo de
-     vida → «TMP (de marca)» → cada profesional de TMP carga precio, servicios, foto y matrícula en «Mi agenda»; el
-     Titular prende «Sitio web», carga frase y descripción, sube el isotipo como logo en General y, si quiere, nombra
-     co-titular en Usuarios → [QA «CF3» y «CF3b»](QA.md). Defaults de ZF5 a confirmar: reglas de reparto del principal
-     y confirmación al dejar la paleta de marca ([AUDIT «Ronda CF3b»](AUDIT.md#ronda-cf3b)).
-     Pendiente de CF2: claves VAPID en Vercel ([EXTERNAL-CONFIG §0.17](EXTERNAL-CONFIG.md#push-cf2)), backup
-     post-migración, [QA «CF»](QA.md) / [QA «CF2»](QA.md) y, si quedó pendiente, prender «Atiende servicios distintos a la
-     vez» a quien listó `pre.M20.crossService` y la consulta a `EmailLog` / Resend. El slug «tmp» se queda (decisión 3 de
-     Martin, 04-nov: es la sede `/tmp`). Antes de vender: `LEGAL_ENTITY` (`lib/legal.ts:27`) y las
+  1. **Push de CF4 con M25** ([RUNBOOK «M25 en prod»](MIGRACIONES-RUNBOOK.md)): `db:prod:precheck -- --pre` → backup →
+     `db:prod:deploy` → `--post` → push. Antes, **avisarle a TMP** que quien ya activó avisos en el celular empieza a recibir
+     los 4 eventos nuevos (se apagan en Configuración → Avisos). Upstash **no** hace falta (E1). Después, [QA «CF4»](QA.md).
+     VAPID ([EXTERNAL-CONFIG §0.17](EXTERNAL-CONFIG.md#push-cf2)) en cualquier momento: sin ellas no hay push.
+  2. **Roles de base en prod** ([DEPLOYMENT «Setup de prod» §1](DEPLOYMENT.md)), en un horario tranquilo: `--roles` →
+     `roles.supabase.sql` → `--roles` PASS → primero `DATABASE_URL_SERVICE`, después `DATABASE_URL`, verificando en
+     Plataforma → Sistema → «Base de datos». La herramienta ya existe (OPS); falta el cambio en la consola.
+  3. **Mercado Pago sandbox → live** ([EXTERNAL-CONFIG §0.12](EXTERNAL-CONFIG.md)): app OAuth y webhook,
+     `MP_CONNECT_MODE=sandbox` → `scripts/diagnose-mp-connect.ts` S1-S11 → `live` → cada profesional conecta «Mi Mercado
+     Pago» → el Titular arma «Cobros online». Antes de prender: el aviso «Reconectá» cuando lo marca un pedido o el webhook
+     (AUDIT «Ronda CF4», fila 12) y las decisiones 23, 24 y 28 de abajo. Avisarle a TMP: con Obligatorio el paciente
+     tiene 15 min para pagar.
+  4. **Plannings, de a uno y solo cuando Martin lo pida:** **MB2** (mobile completo, urgente; insumo: el relevamiento
+     R-MB `wip-20/mb2-relevamiento.md` + los abiertos `mbz-*` de AUDIT, incluye 1024×768, 1366×768 y la PWA) →
+     **Bloque C** (C-IMP Importar pacientes con la estructura del export de §31.13 y C-REP Reportes; ver el benchmark de
+     drapp `wip-20/drapp-benchmark-2026-11.md`) → **PP** (portal del paciente completo y pulido, va junto a MB2 o justo
+     después). Después: HC por registro, cargos por ausencia, chat interno.
+  5. **Activaciones que quedan**, de a una: Sentry (2 semanas → CSP enforce) → Google OAuth → `SAAS_BILLING_MODE=manual`
+     (cuando Martin quiera cobrar) → Meta / WhatsApp (diferido) → TV real (§31.9). **Upstash al final** (diferido por
+     Martin): con las claves cargadas pasan a obligatorias. Antes de vender: `LEGAL_ENTITY` (`lib/legal.ts:27`) y las
      consolas de marca ([EXTERNAL-CONFIG §0.16](EXTERNAL-CONFIG.md#marca-pv)).
-  2. **Siguiente tanda: WhatsApp y SMS al profesional** cuando entra un turno online (diferidos por Martin a la semana
-     que viene): canales nuevos del notificador de ADR-034, con su opt-in en «Mi agenda».
-  3. **QA por plan en prod** con consultorios de QA propios (nunca sobre el del cliente): una tarjeta por consultorio ×
-     rol en [QA.md](QA.md), con los `--state` de bloqueo. Pagos y WhatsApp se prueban en local con los simuladores.
-  4. **Activaciones**, de a una: Resend → Upstash → Sentry (2 semanas → CSP enforce global) → Google OAuth →
-     `SAAS_BILLING_MODE=manual` (precios + datos de transferencia) → sandbox S1-S10 → `mp` → MP Connect sandbox S1-S11
-     → `live` → Meta (verificación del negocio, Tech Provider) → sandbox WA S1-S13 → `live` → spike de TV real → roles
-     RLS (OPS-3) y staging (OPS-0), opcionales. Consola en [EXTERNAL-CONFIG](EXTERNAL-CONFIG.md).
-- **CF3 · backlog y decisiones** ([AUDIT «Ronda CF3»](AUDIT.md#ronda-cf3)): `save` del editor de servicios lee el closure
-  (C) · `own-service-form` estático en `/configuracion` (vigilar el tope) · comentario viejo de `RESERVED_SLUGS` · el slug
-  reservado avisa y no bloquea (default). Martin decide: prototipo de la sede (paleta SD-2, horarios por profesional SD-4)
-  · texto del consentimiento v2 · monto del precio oculto recién antes de Mercado Pago (rec.: dejarlo) · el status sin
-  cobro cotiza particular también con OS (rec.: dejarlo) · defaults D-CF3-1..13 (§30.2). Subdominio dormido hasta Vercel Pro.
+- **CF4 · Martin decide** ([AUDIT «Ronda CF4»](AUDIT.md#ronda-cf4)): (6) CI con el rol service en la corrida RLS (rec.:
+  aprobar) · (23) bloqueo creado mientras la reserva retiene el cupo no frena un pago a tiempo (rec.: dejarlo) · (24)
+  «Intentar de nuevo» con un pago todavía en proceso puede dar un segundo pago, tratado como duplicado (rec.: dejarlo) ·
+  (28) pago completo fuera de término queda CANCELLED + UNPAID, el de un turno cancelado por el staff queda PAID (rec.:
+  unificar con D-CF4-8 para que se vea en Caja) · defaults D-CF4-1..11 (plan §31.12).
+- **CF4 · backlog** (mismo lugar): «Sin cambios» y `busy` en el resto de los botones de guardar (filas 4, 26, 29) · un
+  solo separador «›» (30) · la doble preferencia del reintento sin Upstash (31) · `suggestNextFreeSlot` con una reserva
+  vencida (34).
+- **CF3 · backlog y decisiones** ([AUDIT «Ronda CF3»](AUDIT.md#ronda-cf3) y [«CF3b»](AUDIT.md#ronda-cf3b)): `own-service-form`
+  estático en `/configuracion` (vigilar el tope) · comentario viejo de `RESERVED_SLUGS` · el slug reservado avisa y no
+  bloquea (default) · bundle de `/agenda` y `/pacientes/[id]` al tope. Martin decide: monto del precio oculto recién
+  antes de Mercado Pago (rec.: dejarlo) · el status sin cobro cotiza particular también con OS (rec.: dejarlo) · reglas
+  de reparto del principal y confirmación al dejar la paleta de marca (ZF5) · defaults D-CF3-1..13 (§30.2). Subdominio
+  dormido hasta Vercel Pro.
 - **CF2 · backlog y decisiones** ([AUDIT «Ronda CF2»](AUDIT.md#ronda-cf2)): aviso de receptor inactivo en el editor y la
   caja (C) · el reintegro reescribe días cerrados de la caja (aceptado por paridad con Ingresos) · dropear
-  `PractitionerService.notifyOnBooking` en una tanda de *contract*. Martin decide: rótulo «Kinesiólogo» → «Profesional»
-  en Pacientes (ZB-5, rec.: sí) · un Profesional con «Configuración» puede crear una regla que le destine a él (rec.:
-  dejarlo, está auditado; alternativa `billing.manage`) · texto del consentimiento del teléfono · el tag de cobro suma
-  ~0,6 kB a `/agenda` (rec.: aceptar) · defaults D-CF2-1..20 (§29.2).
-- **CF · backlog** ([AUDIT «Ronda CF»](AUDIT.md#ronda-cf)): carrera intermitente de `withAccountToken` en MP Connect
-  (`tp2o-mp-connect.test.ts:591`, **B, plata**: antes de prender `MP_CONNECT_MODE`) · advisory locks del candado de 31 días
-  contra `max_locks_per_transaction` (C1) · `plans.perf` sin JSON de referencia (C1) · `describeSessionDate` con otro
-  servicio · TV recargando ante respuesta no-ok · columnas de M20 en el export · restos de EVA. Martin decide: `firstFree`
-  en 15 con paso 30 (rec.: aceptar).
-- **PV · backlog** ([AUDIT «Ronda PV»](AUDIT.md#ronda-pv)): topbar a 1366 y en `/agenda` (ZB M7) · `getOnlinePaymentsSettings` a
-  server-only · tag-combobox sin catch · `/opengraph-image` por el middleware · índice
-  `SupportThread(createdById, createdAt)` · `seatLimitFor`/`PLAN_CATALOG` solo en tests · fake de MP sin notificar en el PUT.
-- **Para Martin (decide):** re-basar los topes de bundle de `/configuracion` (142,0), `/sala` (156,1) y `/agenda`
-  (172,4); el trade-off de `not_saved` en el turnero; los textos de las plantillas de WhatsApp, del consentimiento y de
-  las respuestas automáticas; desbloquear el débito de las suscripciones de antes de M16; confirmar los defaults TV-D*,
-  WA-D17..D30 y MPS-D8..D24 ([AUDIT «Ronda T6/T7»](AUDIT.md), [documento de decisiones](plannings-claude/decisiones-pendientes-18-oct.md)).
-- **T4 y T5:** falta el QA manual de [QA «T4»](QA.md) y [QA «T5»](QA.md) (`npm run dev:local`) y la CIE-11 en prod al
-  final ([EXTERNAL-CONFIG §0.11](EXTERNAL-CONFIG.md)). Los pendientes de T5 (Particular en $ 0, AUTHORIZED trabados,
-  seña reintegrada en Facturación, `npm run dev` pelado) se cerraron en T6/T7.
-- **Decisiones con default** de la Tanda A (D-HF1..7, D-LL1, TP-D1..3) en §22.10; las de T5 en §25.16 y las de T6/T7 en
-  §26.4-§26.6 del plan, más el documento de decisiones pendientes, para que Martin las firme.
+  `PractitionerService.notifyOnBooking` en una tanda de *contract*. Martin decide: un Profesional con «Configuración»
+  puede crear una regla que le destine a él (rec.: dejarlo) · texto del consentimiento del teléfono · defaults
+  D-CF2-1..20 (§29.2; D-CF2-20 enmendada por D-CF4-4).
+- **CF · backlog** ([AUDIT «Ronda CF»](AUDIT.md#ronda-cf)): advisory locks del candado de 31 días contra
+  `max_locks_per_transaction` (C1) · `plans.perf` sin JSON de referencia (C1) · `describeSessionDate` con otro servicio ·
+  TV recargando ante respuesta no-ok · columnas de M20 en el export · restos de EVA. Martin decide: `firstFree` en 15 con
+  paso 30 (rec.: aceptar).
+- **PV · backlog** ([AUDIT «Ronda PV»](AUDIT.md#ronda-pv)): topbar a 1366 y en `/agenda` (ZB M7) · tag-combobox sin catch ·
+  `/opengraph-image` por el middleware · índice `SupportThread(createdById, createdAt)` · `seatLimitFor`/`PLAN_CATALOG`
+  solo en tests · fake de MP sin notificar en el PUT.
+- **Para Martin (decide, de T6/T7):** el trade-off de `not_saved` en el turnero; los textos de las plantillas de
+  WhatsApp, del consentimiento y de las respuestas automáticas; desbloquear el débito de las suscripciones de antes de
+  M16; confirmar los defaults TV-D*, WA-D17..D30 y MPS-D8..D24 ([AUDIT «Ronda T6/T7»](AUDIT.md),
+  [documento de decisiones](plannings-claude/decisiones-pendientes-18-oct.md)).
+- **QA manual pendiente:** [QA «T4»](QA.md) y [QA «T5»](QA.md) (`npm run dev:local`), [QA «CF»](QA.md), [«CF2»](QA.md),
+  [«CF3»/«CF3b»](QA.md) y [«CF4»](QA.md).
+- **Decisiones con default** de la Tanda A (D-HF1..7, D-LL1, TP-D1..3) en §22.10; las de T5 en §25.16 (TP-D24 reemplazada
+  por D-CF4-11) y las de T6/T7 en §26.4-§26.6 del plan, más el documento de decisiones pendientes, para que Martin las firme.
 
 ## Plan del 15-oct: §20 ✅ (historia; el orden vigente es §22.13, arriba)
 
@@ -322,7 +340,7 @@ Gate final del Bloque A (30-sep): `tsc` 0 · unit 252/252 (UTC y AR) · guard �
 **Próximos pasos del Bloque A** (commiteado en `ef3281f`):
 1. Dueño: prerrequisitos de EXTERNAL-CONFIG §0.1 (SMTP, plantillas, Redirect URLs, "Confirm email", Upstash,
    `SENTRY_DSN`, System Env Vars). A salió con B en el go-live del 14-oct (incremental, sin reset; el SMTP
-   propio quedó superado por IAM, EXTERNAL-CONFIG §0.4). Los roles de la app (flip de RLS) están en [GO-LIVE-PASO-A-PASO.md](GO-LIVE-PASO-A-PASO.md) paso 6.4.
+   propio quedó superado por IAM, EXTERNAL-CONFIG §0.4). Los roles de la app (flip de RLS): [DEPLOYMENT «Setup de prod» §1](DEPLOYMENT.md) (desde CF4).
 
 **Hallazgos nuevos de A2/A3, ya clasificados** (filas en [AUDIT.md §2](AUDIT.md)):
 - **C0:** los write-paths (turnos, reasignar paciente, servicios, sesión a medida) validan practitioner ∈ tenant
@@ -354,7 +372,7 @@ Gate final del Bloque A (30-sep): `tsc` 0 · unit 252/252 (UTC y AR) · guard �
 | **SV** (13/14-oct) | Sala de Espera realtime para las dos verticales: Broadcast privado por tenant, estado «Llamado», `/sala`, avisos «Llegó» / «Pase …», agenda y Recepción en vivo; evento y "Llamar" con `roomId`. **Migración M5 `20261013120000_reception_call_realtime`** (sola) | ✅ **ejecutada (14-oct), commit `d70513a`**; M5 aplicada en prod el 14-oct. Cierres en [AUDIT.md §Ronda 20](AUDIT.md), QA en [QA.md §Sala de Espera realtime (SV)](QA.md), ADR-006, resumen abajo («SV») |
 | **ES4** (P4) | Cierre de Planes ([PLANES.md](PLANES.md)) | ✅ 16-oct (P4.0a..P4.Z, sin migración), sin E2E ni legacy |
 | **EV1** (14-oct) | Barrido de la vertical General (dashboard, perfil, copy neutral, lista de pacientes, Plataforma "Común/Pro" muerto), ILIKE escapado en todas las búsquedas, solo lectura en las actions que faltaban. R-LEGACY se dejó (decisión del 08-oct) | ✅ **en develop, sin migración**. Cierres en [AUDIT.md §Ronda 23](AUDIT.md), QA en [QA.md §EV1](QA.md) |
-| **Go-live de B** | Migraciones incrementales sobre la base viva, **sin reset ni staging** (decisiones del 14-oct) | ✅ 14-oct ([GO-LIVE-PASO-A-PASO.md](GO-LIVE-PASO-A-PASO.md)) |
+| **Go-live de B** | Migraciones incrementales sobre la base viva, **sin reset ni staging** (decisiones del 14-oct) | ✅ 14-oct ([GO-LIVE-PASO-A-PASO.md](historico/GO-LIVE-PASO-A-PASO.md)) |
 
 > ⚠️ **IDs que chocan:** las olas internas de B-pre se llamaron B1-B5 (y así las citan los comentarios del código:
 > "B1.7", "B3.1", "B4.6"…); no son las olas de Planes. Para no chocar, **las olas de Planes se llaman P0-P4** (= B0-B4
@@ -450,7 +468,7 @@ Gate de cierre (01-oct): `tsc` 0 · unit 1156/1156 en 51 archivos (UTC y AR) · 
    - **No se usa `classifyBatchInstant`** (colapsa "bloqueado" y "superposición" en "sobreturno"): va `classifyPlanRows`
      (`lib/availability/plan.ts`, ADR-003).
 3. **Go-live:** hecho el 14-oct con migraciones incrementales sobre la base viva (prod = datos demo; **sin reset ni
-   staging**, decisiones del 14-oct, [GO-LIVE-PASO-A-PASO.md](GO-LIVE-PASO-A-PASO.md)). Desde ahí cada migración nueva
+   staging**, decisiones del 14-oct, [GO-LIVE-PASO-A-PASO.md](historico/GO-LIVE-PASO-A-PASO.md)). Desde ahí cada migración nueva
    (M6, M7…) va con precheck → backup → `db:prod:deploy` ([MIGRACIONES-RUNBOOK](MIGRACIONES-RUNBOOK.md)).
 4. **C1 perf** (en paralelo cuando haya lugar): payload de /agenda (~1 MB/semana), batch y `createBooking` en una
    tx, `weekOccupancy`, bundles sobre presupuesto, harness de EXPLAIN con literales (PERF.md §B4.6).

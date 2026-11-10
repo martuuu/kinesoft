@@ -139,7 +139,7 @@ código; prod migra sola en el deploy.
 ## Fase A — COMPLETA ✅ (rondas 1 + 2)
 
 Todo lo de las olas A0-A4 está implementado y en verde. Lo que sigue es la **Fase B** (Fundaciones
-Etapa 2), planificada en detalle en [FASE-B-PLAN.md](FASE-B-PLAN.md): splits de archivos gigantes →
+Etapa 2), planificada en detalle en [FASE-B-PLAN.md](historico/FASE-B-PLAN.md): splits de archivos gigantes →
 tests → RLS wholesale → multi-profesional → realtime.
 
 **Diferidos menores** (registrados, no bloqueantes): optimistic lock en `setBookingInsurerPaid`/

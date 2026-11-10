@@ -90,7 +90,7 @@ AUDIT: `data-api-anon-sin-rls` (bloque A, crítico): código cerrado; **la acci�
 | 4 | **SV** ✅ (`d70513a`) | Sala de Espera realtime (transporte, "Llamar", avisos, `/sala`, agenda en vivo); el evento y "Llamar" llevan `roomId` (§7) | **M5 `20261013120000_reception_call_realtime`** (sola) |
 | 5 | ES4 (P4) | Ídem, sin las sesiones de legacy; S26a/S26b cubren verticales y realtime | — |
 | 6 | **EV1** ✅ (14-oct) | Barrido de la vertical General (dashboard, perfil, copy neutral —"Kinesiólogo" en users-panel, step-team, placeholder de steps-catalog y hero "Kinesiólogo asignado"; "Título (diagnóstico)" en modal/drawer de turno—, lista de pacientes, `isBasic` muerto en Plataforma —tag "Común/Pro", toggle del exercise-drawer, `validation.ts`—, link a `/biblioteca` del exercise-drawer en tenant General, canal de soporte para el "escribinos") + limpieza R-LEGACY opcional (no se hizo: R-LEGACY y los sobrevivientes de `programs.ts` se quedan, decisiones del 08-oct). Cierres en [AUDIT §Ronda 23](AUDIT.md) | — |
-| 7 | ~~Deploy único de B~~ | Reemplazado por el go-live del 14-oct: migraciones incrementales sobre la base viva, sin reset ([GO-LIVE-PASO-A-PASO.md](GO-LIVE-PASO-A-PASO.md)) | — |
+| 7 | ~~Deploy único de B~~ | Reemplazado por el go-live del 14-oct: migraciones incrementales sobre la base viva, sin reset ([GO-LIVE-PASO-A-PASO.md](historico/GO-LIVE-PASO-A-PASO.md)) | — |
 
 **Orden del 14-oct (historia; el vigente es el de §20, arriba):** ES3 ✅ → SR ✅ → SV ✅ → IAM ✅ → BO ✅ → EV1 ✅ → VX → ES4 → DIR. SR fue
 antes de SV para que el evento y "Llamar" nacieran con la sala.
@@ -286,7 +286,7 @@ el detalle está en [ARCHITECTURE.md §Sala de Espera realtime + ADR-006](ARCHIT
 
 ## 9. Bootstrap después del reset (orden de prod)
 
-> **Historia:** no se usó (go-live sin reset, 14-oct). El orden real está en [GO-LIVE-PASO-A-PASO.md](GO-LIVE-PASO-A-PASO.md).
+> **Historia:** no se usó (go-live sin reset, 14-oct). El orden real está en [GO-LIVE-PASO-A-PASO.md](historico/GO-LIVE-PASO-A-PASO.md).
 
 1. `migrate deploy` desde vacío (cadena completa: … `catalog_global` → `agenda_foundations` → M1 → M2 → M3a → M4 → M5).
 2. Roles SQL.

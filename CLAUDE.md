@@ -168,6 +168,19 @@
     «Matrícula» de CF3b es la de la PERSONA (`UserProfile.license*`, dato de seguridad, no se publica): no es
     `Practitioner.licenseNumber` (por consultorio, pública) ni la del directorio. «TMP» como paleta (`Tenant.palette =
     "tmp"`, «de marca») no es el consultorio TMP en sí.
+  - **§31 del plan (09-nov; «CF4» = bug del guardado, riesgos medios, MP listo, avisos push y roles de base):** olas
+    «Paso 0», «W0..W4», «INT» y «Z». Sesiones «MIG» (W0, = **M25**), «BTN», «OPS», «PUB», «MPR», «MPW», «LU», «PRO», «PNK»
+    (W1), «PNB», «PNW», «PNP», «PNU», «NAV», «R-DR» (W2, benchmark de drapp), «TPX» (W3, pasarela de 15 min) y «E2E»
+    (W4). Cierre: «ZA/ZB» (revisores), «ZF1/ZF2» (fixers: **no** son los ZF de T4, T6/T7, PV, CF, CF2 ni CF3, ni TP-ZF),
+    «ZG» (gate), «DOC» y «R-MB» (relevamiento mobile para MB2). «M1..M6» de §31.3 son los **riesgos medios** de la
+    auditoría del 09-nov (no migraciones); «ZA-1..6» y «ZB-1..13» son hallazgos de los revisores y las filas «1..34» de
+    AUDIT «Ronda CF4» la numeración de `wip-20/cf4-hallazgos.md`. «E1..E4» son las enmiendas del brief. «D-CF4-1..11»
+    son decisiones con default (D-CF4-11 = pasarela de 15 min, reemplaza TP-D24; D-CF4-4 enmienda D-CF2-20). «M25» =
+    `cf4_version_servicios_avisos`; ADR-039 = avisos push por evento. IDs de test `[CF4-<sesión><n>]` (ej. `[CF4-MPW3]`,
+    `[CF4-TPX2]`); no existe `[CF4-D*]`. **«Avisos»** es la pestaña personal de Configuración (`?tab=avisos`, push por
+    evento y dispositivos): no es la campana (`Notification`). «Pasarela» es el plazo de 15 min para pagar en el modo
+    Obligatorio; el cupo se retiene 25 (15 + 10 de margen). «MB2» = mobile completo, «C-IMP» / «C-REP» = Importar
+    pacientes y Reportes (Bloque C), «PP» = portal del paciente completo: plannings futuros, no olas de CF4.
   - «Plan» choca en tres sentidos: plan de tratamiento, plan SaaS del tenant y plan de la obra social.
   - «Vertical» (`Tenant.vertical`: General / Kinesiología) es el tipo de consultorio: no es la «disciplina» de un
     servicio o plan (Kine / Osteo) ni el plan SaaS (`Tenant.plan`). «Kine PRO» = vertical Kinesiología + plan PRO.

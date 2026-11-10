@@ -1,5 +1,5 @@
 /**
- * INF-S · Prechecks y postchecks de SOLO LECTURA del día del push (plan §26.7, `.docs/PUSH-DIA.md` paso D) —
+ * INF-S · Prechecks y postchecks de SOLO LECTURA del día del push (plan §26.7, `.docs/historico/PUSH-DIA.md` paso D) —
  * wrapper fino del CLI. La lógica vive en `scripts/lib/prod-precheck-core.ts` (con su test de integración contra el
  * Docker, `tests/integration/inf-prod-precheck.test.ts`).
  *

@@ -1,4 +1,6 @@
-# KineSoft — Configuración externa (servicios del dueño)
+# Consultorio Online — Configuración externa (servicios del dueño)
+
+> El producto se llama **Consultorio Online** desde PV (27-oct); «KineSoft» queda solo como nombre del repo y del código.
 
 > **Qué es este documento.** Los servicios de terceros que dependen **exclusivamente del dueño del
 > proyecto** — no se resuelven con código. Separado de la auditoría técnica para que ninguno de los
@@ -11,14 +13,21 @@
 
 Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 
-> **Día del push (T3-T7): [PUSH-DIA.md](PUSH-DIA.md)** dice qué consola va antes (paso C: buckets y Data API) y en qué
-> orden se activa el resto después (paso G: Resend → Upstash → Sentry/CSP → Google → suscripción §0.14 → MP Connect
-> §0.12 → WhatsApp §0.13 → TV §0.15).
-> CF2 (02-nov) suma el Web Push: §0.17.
+> **Estado al 10-nov-2026.** Prod viva con un cliente desde el reset del 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md)):
+> ya están hechos el dominio, Resend con `EMAIL_FROM` (el build de Production los exige desde HD-6), la URL Configuration
+> de Supabase, los buckets privados, la Data API, `CRON_SECRET` (desde el 16-oct; obligatorio desde CF4), `SECRET_BOX_KEYS`,
+> el realtime (`REALTIME_DRIVER=supabase`), el catálogo y el superadmin. **Pendiente de Martin, en este orden:**
+> 1. Claves **VAPID** (§0.17): sin ellas no sale ningún push, ni los de turnos online (CF2) ni los **4 eventos de CF4**.
+> 2. **Roles de base** (§3 y [DEPLOYMENT «Setup de prod» §1](DEPLOYMENT.md)), después del push de CF4.
+> 3. **Mercado Pago Connect** sandbox → `live` (§0.12).
+> 4. Sentry (§5) → Google OAuth (§8) → `SAAS_BILLING_MODE=manual` cuando quiera cobrar (§0.14) → WhatsApp (§0.13,
+>    diferido) → TV real (§0.15). **Upstash (§4) diferido por Martin (09-nov)** hasta el final.
+>
+> Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 
 ---
 
-### 0. Bloque A0 — chequeos y tareas del dueño (2026-09-29) 🔴
+### 0. Bloque A0 — chequeos y tareas del dueño (2026-09-29) 🟢 (superado por el reset del 29/30-oct; quedan vigentes el `--roles` del punto 4 y A0d, staging opcional)
 
 Antes de cualquier migración nueva. Anotá acá los resultados (sin valores secretos).
 
@@ -72,7 +81,7 @@ en Supabase y las plantillas de Supabase ya no hacen falta:** la app manda los m
 8. *(Opcional)* Registrar el dominio en **hstspreload.org** si se quiere el preload real (el header ya lo
    declara; salir de la lista tarda meses: hacerlo solo con el dominio definitivo).
 
-### 0.2 B-pre — tareas del dueño (01-oct-2026) 🔴
+### 0.2 B-pre — tareas del dueño (01-oct-2026) 🟢 (catálogo cargado en el reset; el curado del punto 3 queda a gusto)
 
 B-pre **no suma servicios externos, env vars ni configuración de consola**. Lo único del dueño, además del deploy
 (MIGRACIONES-RUNBOOK §2.2):
@@ -100,7 +109,7 @@ SV suma **tres variables** y configuración de consola de Supabase. No bloquea e
 2. Variables `REALTIME_DRIVER`, `SUPABASE_JWT_SECRET`, `SUPABASE_JWT_KID` en Vercel.
 3. **V1-V7** en staging con `scripts/realtime-verify.ts`; recién después, prod en `supabase`.
 
-### 0.4 IAM — Mails (Resend) y Auth de Supabase (14-oct-2026) 🔴
+### 0.4 IAM — Mails (Resend) y Auth de Supabase (14-oct-2026) 🟢 (hecho en el reset: [historico/RESET-PROD](historico/RESET-PROD.md) A1-A3)
 
 Desde IAM **la app manda todos los mails y Supabase solo emite tokens** (ARCHITECTURE ADR-007). Orden:
 
@@ -114,7 +123,7 @@ Desde IAM **la app manda todos los mails y Supabase solo emite tokens** (ARCHITE
    | Variable | Valor | Nota |
    |---|---|---|
    | `RESEND_API_KEY` | key de Resend con permiso de envío | server-only, nunca `NEXT_PUBLIC_` |
-   | `EMAIL_FROM` | `KineSoft <no-reply@mail.<dominio>>` | el remitente sale como «Consultorio X vía KineSoft» |
+   | `EMAIL_FROM` | `Consultorio Online <no-reply@mail.<dominio>>` | el remitente sale como «Consultorio X vía Consultorio Online» |
    | `EMAIL_REPLY_TO` | opcional | Reply-To por defecto si el emisor no pasa uno |
    | `EMAIL_TRANSPORT` | **no cargar en prod** | solo pesa fuera de Production: `mailpit` en local, `resend` para el script |
 
@@ -134,7 +143,7 @@ Desde IAM **la app manda todos los mails y Supabase solo emite tokens** (ARCHITE
      # local con mailpit
      EMAIL_TRANSPORT=mailpit npx tsx --conditions=react-server scripts/diagnose-email.ts --to vos@ejemplo.com --all
      # Resend de verdad (manda un mail REAL; exige --confirm)
-     RESEND_API_KEY=… EMAIL_FROM="KineSoft <no-reply@mail.<dominio>>" EMAIL_TRANSPORT=resend \
+     RESEND_API_KEY=… EMAIL_FROM="Consultorio Online <no-reply@mail.<dominio>>" EMAIL_TRANSPORT=resend \
        npx tsx --conditions=react-server scripts/diagnose-email.ts --to vos@ejemplo.com --url https://<dominio> --confirm
      ```
    - Auth: `scripts/diagnose-auth.ts` verifica contra Supabase real los supuestos del fake de GoTrue
@@ -186,14 +195,15 @@ corre. Un superadmin no puede resetear la 2FA de otro superadmin (recuperación:
 
 **Vercel: Hobby vs Pro.**
 - Crons: en Hobby corren **una vez por día y a una hora inexacta** dentro de la hora configurada; en Pro, a la hora exacta.
-  Solo en Production. Desde PL-2 hay **uno solo**: `/api/cron/daily` a las 11:00 UTC (§0.6).
+  Solo en Production. Hay **dos**: `/api/cron/daily` a las 11:00 UTC (§0.6) y, desde T6, `/api/cron/whatsapp` a las
+  21:00 UTC (§0.13). Los dos piden `CRON_SECRET`, obligatorio en Production desde CF4.
 - `maxDuration`: Hobby 60 s (el export del consultorio está en 60 s; uno grande puede cortarse), Pro hasta 300 s
   (subirlo en `vercel.json`). Pro además es el plan para uso comercial (§19.9 del plan).
 
 **Monitor externo:** apuntar un monitor (UptimeRobot o similar) a `GET /api/health` cada 1-5 min: `200 { ok: true }`;
 `503` = base caída; `maintenance: true` = cerrado a propósito.
 
-### 0.6 PL-2 — Facebook, comprobantes, cron único, cobro y bandeja (15-oct-2026) 🔴
+### 0.6 PL-2 — Facebook, comprobantes, crons, cobro y bandeja (15-oct-2026) 🟡 (`CRON_SECRET` y el bucket de comprobantes, hechos)
 
 | Qué | Dónde | Cuándo |
 |---|---|---|
@@ -317,6 +327,11 @@ planning** (§22.14: consolas, push y migraciones juntos). Orden en [RUNBOOK «M
 
 ### 0.12 T5 — Cobros online con Mercado Pago (22-oct-2026) 🔴
 
+> **CF4 (09-nov): MP quedó listo para prender** (renovación del token serializada, pago de turno cancelado, pasarela de
+> 15 min). Con el modo **Obligatorio**, sin pago no hay turno: el paciente tiene 15 min para pagar y reintentar; un pago
+> fuera de término no asigna turno y queda para reintegrar (avisarle a TMP). Antes de `live`: AUDIT «Ronda CF4» fila 12
+> (aviso «Reconectá» cuando lo marca un pedido o el webhook) y las decisiones 23, 24 y 28. No hay variables nuevas.
+
 **Con migración M18** (`turnero_cobros_mp`) y variables nuevas. ⚠️ Todo esto va **al final de todo el planning**
 (§22.14: consolas, push y migraciones juntos), **antes del push**. Orden de la migración en
 [RUNBOOK «M18 en prod»](MIGRACIONES-RUNBOOK.md); diseño en [ARCHITECTURE ADR-026](ARCHITECTURE.md); seguridad en
@@ -378,7 +393,7 @@ las claves, firma, cuentas por estado, último webhook y última renovación.
 
 **Con migración M15** (`whatsapp_messaging`, [RUNBOOK «M15 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en
 [ARCHITECTURE ADR-029](ARCHITECTURE.md). Cada consultorio conecta **su propio número** por Embedded Signup y paga sus
-conversaciones a Meta; KineSoft es el **Tech Provider**. En T6 nada tocó Meta real: todo corrió contra el Meta falso
+conversaciones a Meta; Consultorio Online es el **Tech Provider**. En T6 nada tocó Meta real: todo corrió contra el Meta falso
 (`npm run dev:local`). Reemplaza al viejo §13 (Twilio / 360dialog, descartados).
 
 **Progresión:** `WHATSAPP_MODE=off` en el deploy (no se encola nada, no hay queries extra en los write paths de turnos y
@@ -386,7 +401,7 @@ no sale ningún request a Meta) → verificación del negocio → app de Meta �
 `fake` en Vercel frena el boot; `live` en Preview se lee como `off` (D26: un «copiar de Production» no manda WhatsApps).
 
 1. **Verificación del negocio en Meta Business Manager, desde el día 1.** Es lo que más tarda (días a semanas) y sin ella
-   no hay Tech Provider ni números reales. Datos fiscales de KineSoft, dominio verificado y sitio con política de
+   no hay Tech Provider ni números reales. Datos fiscales de Consultorio Online, dominio verificado y sitio con política de
    privacidad y condiciones.
 2. **App aparte** en developers.facebook.com, de tipo **Empresa** (Business), **separada de la de Facebook Login** (§0.6):
    mezclarlas pide revisiones cruzadas y un problema en una frena la otra. Producto **WhatsApp** agregado.
@@ -447,7 +462,7 @@ no sale ningún request a Meta) → verificación del negocio → app de Meta �
 Mercado Pago» por cargo, o transferencia con comprobante. Usa la cuenta de Mercado Pago **de la plataforma**
 (`MP_ACCESS_TOKEN`), no la de los vendedores de §0.12.
 
-**Progresión:** `SAAS_BILLING_MODE=off` en el deploy → `saas-reanchor` (PUSH-DIA F1) → **`manual`** (precios en
+**Progresión:** `SAAS_BILLING_MODE=off` en el deploy → `saas-reanchor` ([historico/PUSH-DIA](historico/PUSH-DIA.md) F1) → **`manual`** (precios en
 /plataforma + `SAAS_BILLING_TRANSFER_INFO` + bucket `billing-receipts`, §0.6) → **sandbox S1-S10** → **`mp`** + redeploy.
 `mp` = todo lo de `manual` **más** débito y checkout; en Production exige `MP_ACCESS_TOKEN` (y por eso
 `MP_WEBHOOK_SECRET`).
@@ -486,7 +501,7 @@ estado de la suscripción en MP, el débito permitido, los ajustes y el re-ancla
 
 **Con migración M17** (`reception_displays`, [RUNBOOK «M17 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en
 [ARCHITECTURE ADR-028](ARCHITECTURE.md). Sin consola externa: lo arma el consultorio. El riesgo es el navegador de cada
-Smart TV: el **spike en una TV real** va al QA después del push (PUSH-DIA G8).
+Smart TV: el **spike en una TV real** va al QA después del push (plan §31.9: Chromecast con Google TV + TV Bro, o una mini PC en kiosco).
 
 1. **Hardware recomendado:** un **Chromecast con Google TV** o un **Fire TV Stick** con Chrome/Silk, o una mini PC con
    Chrome. El navegador propio de las Smart TV (Tizen, webOS) es el riesgo: probarlo antes de recomendarlo.
@@ -511,7 +526,7 @@ Smart TV: el **spike en una TV real** va al QA después del push (PUSH-DIA G8).
 ### <a id="marca-pv"></a>0.16 PV — Marca «Consultorio Online», legales y mails obligatorios (27-oct-2026) 🔴
 
 **Con migración M19** (`support_tickets`, [RUNBOOK «M19 en prod»](MIGRACIONES-RUNBOOK.md)), que no pide consola. Plan
-§27.6; orden del día en [PUSH-DIA](PUSH-DIA.md) B y B2. El código ya dice «Consultorio Online» (`lib/brand.ts:10`);
+§27.6; orden del día en [PUSH-DIA](historico/PUSH-DIA.md) B y B2. El código ya dice «Consultorio Online» (`lib/brand.ts:10`);
 lo que queda son las consolas, que muestran el nombre que tengan cargado:
 
 1. **Vercel Production: `RESEND_API_KEY` + `EMAIL_FROM` obligatorias** (HD-6, `lib/env.ts:69`): sin ellas el build de
@@ -537,11 +552,17 @@ lo que queda son las consolas, que muestran el nombre que tengan cargado:
    `kinesoft:*` (locks, HMAC, secret-box), roles `kinesoft_*`, envs `KINESOFT_*`, dominio `kinesoft.app`, plantillas de
    WhatsApp y migraciones. No hay nada que renombrar en Supabase ni en Vercel.
 
-### <a id="push-cf2"></a>0.17 CF2 — Web Push de los avisos de turno online (02-nov-2026) 🔴
+### <a id="push-cf2"></a>0.17 CF2 + CF4 — Web Push de los avisos (02-nov / 09-nov-2026) 🔴 pendiente de Martin
 
-**Con migración M21** (`cf2_profesional_caja`, [RUNBOOK «M21 en prod»](MIGRACIONES-RUNBOOK.md)), que no pide consola.
-Diseño en ARCHITECTURE ADR-034. **Sin estas tres variables el push queda apagado** (en Configuración → «Mi agenda» no
-aparece «Activar en este dispositivo») y el resto anda: los avisos por mail salen igual.
+> **CF4 (09-nov) suma 4 eventos por persona** (ADR-039): turno nuevo para vos, turno cancelado o movido, llegó tu
+> paciente y paciente nuevo. Usan **las mismas tres variables**: no hay nada nuevo que cargar. Los activa cada persona en
+> Configuración → **Avisos** (ya no en «Mi agenda»), y cualquier miembro puede registrar su dispositivo (también la
+> Secretaria). **Antes del push de CF4, avisarle a TMP:** quien ya activó un dispositivo empieza a recibir los 4 eventos
+> y los puede apagar ahí. Sin VAPID la pestaña muestra que los avisos no están disponibles y no sale ningún push.
+
+M21 y M25 ya no piden consola. Diseño en ARCHITECTURE ADR-034 y ADR-039. **Sin estas tres variables el push queda
+apagado** (en Configuración → «Avisos» no aparece «Activar en este dispositivo») y el resto anda: los avisos por mail
+salen igual.
 
 1. **Generar las claves una sola vez**, en tu máquina: `npx web-push generate-vapid-keys --json` → `publicKey` (87
    caracteres, empieza con «B») y `privateKey` (43). Guardalas en el gestor de contraseñas.
@@ -553,15 +574,15 @@ aparece «Activar en este dispositivo») y el resto anda: los avisos por mail sa
    | `WEB_PUSH_VAPID_PRIVATE_KEY` | `privateKey` | **Sensitive** |
    | `WEB_PUSH_VAPID_SUBJECT` | `mailto:<casilla de soporte>` (o `https://…`) | normal (Apple exige uno válido) |
 
-   Después, **redeploy**. Van antes del push de CF2 o en cualquier momento después (se leen en cada envío).
+   Después, **redeploy**. Se pueden cargar en cualquier momento (se leen en cada envío).
 3. **No rotarlas** salvo filtración: las suscripciones quedan atadas a la clave pública, así que rotar **invalida todos
-   los dispositivos** activados (cada profesional lo vuelve a activar desde «Mi agenda»; mientras, le llega el mail).
+   los dispositivos** activados (cada persona lo vuelve a activar desde «Avisos»; mientras, al profesional le llega el mail de turnos online).
 4. **`NEXT_PUBLIC_PWA`: dejarla sin setear** (§0.7). `off` desregistra el service worker y con él se corta el push.
 5. Nada que configurar en Google, Apple ni Microsoft: el endpoint de cada navegador ya es de su push service (la app
    solo acepta FCM, Mozilla, Apple y WNS). En iPhone/iPad el push necesita la app instalada (Compartir → Agregar a
-   inicio): avisalo a los clientes junto con «cada profesional activa sus avisos y su teléfono en Configuración → Mi
-   agenda» y «el reparto lo configura el Titular en Profesionales → Reparto» (plan §29.8).
-6. QA en [QA «CF2»](QA.md) (Android Chrome, Chrome/Edge de escritorio, iPhone con la app instalada).
+   inicio): avisalo a los clientes junto con «cada persona activa sus avisos en Configuración → Avisos y el profesional su teléfono en
+   Mi agenda» y «el reparto lo configura el Titular en Profesionales → Reparto» (plan §29.8).
+6. QA en [QA «CF2»](QA.md) y [QA «CF4»](QA.md) (Android Chrome, Chrome/Edge de escritorio, iPhone con la app instalada).
 
 ### <a id="sede-cf3"></a>0.18 CF3 / CF3b — Sede digital, subdominio y marca (04/05-nov-2026) 🟡
 
@@ -738,7 +759,9 @@ prod `supabase` + redeploy. Volver atrás = `REALTIME_DRIVER=off` + redeploy.
 - **Bloquea:** corte E1 #1 (rate-limit real en superficies públicas). Findings `c1-ratelimit-inmemory`,
   `rate-limit-inmemory-activo-prod`.
 - **Responsable:** dueño.
-- **Estado:** 🔴
+- **Estado:** ⏸ **diferido por Martin (09-nov)**: lo contrata al final de todo. Hasta entonces las dos variables siguen
+  **recomendadas** (no obligatorias: enmienda E1 de CF4) y el rate limit es por lambda. Cuando las cargue, pasan a
+  `REQUIRED_IN_PRODUCTION` en `lib/env.ts` (cambio de código chico) y se cierran AUDIT CF4 filas 1 y 31.
 - **Gate de activación:** `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` presentes.
 - **No tocar:** el fallback a `memory()` ante error de transporte debe preservarse.
 
@@ -788,7 +811,7 @@ prod `supabase` + redeploy. Volver atrás = `REALTIME_DRIVER=off` + redeploy.
   - Google: Google Cloud → credenciales OAuth (cliente web) con la redirect URI `https://<ref>.supabase.co/auth/v1/callback`
     → Supabase de prod → Authentication → Providers → **Google** (Client ID y Secret). Depende de la Site URL y de
     `/auth/callback**` en Redirect URLs (§0.4). Verificar: `GET https://<ref>.supabase.co/auth/v1/settings` →
-    `"google": true`. Se prueba de verdad recién después del push (PUSH-DIA G4).
+    `"google": true`. Se prueba de verdad recién después de cargarlo en Supabase.
   - Facebook: app de Meta para Login (**no** la de WhatsApp, §0.13) + provider en Supabase (§0.6).
   - **Apple** requiere cuenta de Apple Developer (paga).
 - **Bloquea:** nada del push: sin provider, el botón termina en «Ese método de ingreso no está disponible por ahora».
@@ -835,7 +858,7 @@ prod `supabase` + redeploy. Volver atrás = `REALTIME_DRIVER=off` + redeploy.
 ### 13. Mensajería — WhatsApp Business (Cloud API de Meta)
 - **Qué configura:** avisos automáticos por WhatsApp (turno agendado/reprogramado, recordatorio con «Confirmo» / «No
   puedo ir», compartir ficha) con el número **de cada consultorio**, por Embedded Signup v4 y la Cloud API de Meta, con
-  KineSoft como Tech Provider. **Se descartaron Twilio y 360dialog** (T6, ADR-029): sin intermediario, el consultorio paga
+  Consultorio Online como Tech Provider. **Se descartaron Twilio y 360dialog** (T6, ADR-029): sin intermediario, el consultorio paga
   sus conversaciones a Meta. El link `wa.me` de «Compartir turno» sigue igual y no necesita nada.
 - **Bloquea:** solo los avisos automáticos. El código está completo y probado con el Meta falso.
 - **Responsable:** dueño (verificación del negocio, app, Tech Provider, sandbox) + cada consultorio (su número y su

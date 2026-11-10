@@ -99,7 +99,7 @@ Pure logic lives outside `"use server"` files so it can be unit-tested
 
 | Module | What it owns |
 | --- | --- |
-| `lib/booking-capacity.ts` | **Capacity contract.** `isHoldingCapacity(b, now)`: every non-cancelled booking holds its slot except a public reservation that is PENDING + UNPAID/FAILED and older than 30 min (`PENDING_PUBLIC_HOLD_MS`). `isPublicReservation({idempotencyKey, patientId})` decides "public" **by the key** (`pub:<tenant>:<uuid>` or the pre-A2 `<tenant>:<prof>:<ISO>:<patientId>`); when in doubt it holds. Also `overlapBlocks`, `patientDayStatus`. Pure, `now` injected. Used by the availability engine (`lib/availability/*`, B-pre), create/update/batch, the public booking and the MP webhook. AUDIT §5.18 |
+| `lib/booking-capacity.ts` | **Capacity contract.** `isHoldingCapacity(b, now)`: every non-cancelled booking holds its slot except a public reservation that is PENDING + UNPAID/FAILED and older than 25 min (`PUBLIC_HOLD_CAPACITY_MS` = the 15-min payment window `PENDING_PUBLIC_HOLD_MS` + 10 min of confirmation grace; was 30 min until CF4, D-CF4-11). `isLapsedPublicHold` marks those rows as non-existent for every staff/portal read (`lib/booking-visibility.ts`). `isPublicReservation({idempotencyKey, patientId})` decides "public" **by the key** (`pub:<tenant>:<uuid>` or the pre-A2 `<tenant>:<prof>:<ISO>:<patientId>`); when in doubt it holds. Also `overlapBlocks`, `patientDayStatus`. Pure, `now` injected. Used by the availability engine (`lib/availability/*`, B-pre), create/update/batch, the public booking and the MP webhook. AUDIT §5.18 |
 | `lib/public-booking-slots.ts` | `buildPublicSlots` / `checkPublicSlot`: the public grid — the same check on list and on submit. Since B-pre a stable-signature wrapper over the engine (`buildSlots` + `workingRanges`: per-practitioner ranges, exceptions, blocks; 45-min step, lead `minLeadMinutes ?? 60`, only PUBLIC + enabled services) |
 | `lib/bookings-export-internal.ts` · `lib/patients-export-internal.ts` | ICS and CSV exports (`server-only`, basic rows masked, CSV audited) |
 | `lib/csv.ts` | `csvCell`/`csvRow` + `neutralizeFormula` (`= + - @`, TAB/CR) against CSV injection |
@@ -137,7 +137,7 @@ la tx con `withTxConflictRetry` y después del commit llama una vez a `afterBook
 | Módulo | Qué es |
 | --- | --- |
 | `lib/bookings-core.ts` (`server-only`) | **Core de turnos** extraído de `lib/bookings.ts` (S07c, S12): gate de la Secretaria y `bookingFieldAccess` **adentro** de `applyBookingUpdateInTx` (así "mover", "este y los siguientes" y la sincronía no lo saltean), `validateBookingRefsInTx`, `buildBookingCreateData` (nunca escribe el vínculo), sincronía turno→sesión (`syncPlanSessionAfterBookingWriteInTx`, I3, reactivación, `planStampData`). Devuelve outcomes, nunca tira por stale ni emite. Copys en `lib/bookings-constants.ts` |
-| `lib/booking-events-internal.ts` (`server-only`) | `afterBookingsCommitted(tenantId, refs, opts?)`: único post-commit de un write-path que toca `Booking`. Revalida días y dashboard (salvo `invalidateCaches:false`) y **después publica** los refs en el canal realtime (SV; firma intacta, C-SV3); `refs: []` no publica. `afterAvailabilityCommitted(tenantId, {practitionerId, day: string\|null}, opts?)` para candado y bloqueos (`day:null` = varios días, 1 aviso). Nunca tira. Ver §Sala de Espera realtime |
+| `lib/booking-events-internal.ts` (`server-only`) | `afterBookingsCommitted(tenantId, refs, opts?)`: único post-commit de un write-path que toca `Booking`. Revalida días y dashboard (salvo `invalidateCaches:false`) y **después publica** los refs en el canal realtime (SV; firma intacta, C-SV3); `refs: []` no publica. CF4 (ADR-039, enmienda aditiva): `ref.notify` + `opts.by` → paso 4 de push por evento, en paralelo con WhatsApp. `afterAvailabilityCommitted(tenantId, {practitionerId, day: string\|null}, opts?)` para candado y bloqueos (`day:null` = varios días, 1 aviso). Nunca tira. Ver §Sala de Espera realtime |
 | `lib/plans.ts` + `lib/plans-engine-internal.ts` + `lib/plans-load-internal.ts` | **Motor**: `previewPlan`/`createPlan`; primitivas `previewProgramRowsInTx` → `reclassifyOrThrowStaleInTx` → `commitPlanRowsInTx` (modos `create`/`generate`/`replan`/`add`), `createPlanInTx` (con hook `clinicalCase` para Diagnóstico), `validatePlanRefsInTx` (la FK `locationId`/`practitionerId`/`serviceId` es simple: validar contra el tenant es obligatorio). Keys `plan:<generationId>:<index>`. Solo `createPlanInTx` gatea |
 | `lib/plans-read.ts` (+ `-internal`, `-types`) | Lecturas: `listPlans`, `getPlanDetail`/`getPlanHistory` (solo full), `getPatientPlans`, `getPatientPlanBalances` (saldo P7 en el server), `listSchedulablePlanSessions` (allowlist sin título). Devuelven `PlanReadResult<T>` |
 | `lib/plans-lifecycle.ts` (+ `-internal`, `-state` puro) | Estados (D7: futuros impagos cancelar/mantener), `updatePlanDetails` (título y notas, CAS), `archivePlan`, `restoreProgram`; L9 (archivar paciente → pausa sus planes) |
@@ -1738,8 +1738,8 @@ La suscripción del consultorio con Mercado Pago (MPS, T6) es **ADR-027**; Whats
     `approvedAt` y lo manual **neto** de las señas que la recepción vio al cobrar (`:803`, enmienda T5-Z para señas
     reintegradas después del cobro a mano).
   - **Turnero y links.** `decideOnlineCharge` (puro, `lib/online-charge-logic.ts`) decide cobro y monto con el **mismo
-    resolver de copago** que la agenda (§5.5). REQUIRED = hold de 30 min + preferencia con `binary_mode` que vence con el
-    hold; OPTIONAL deja elegir. Los links (`lib/payment-links*.ts`) exigen `billing.collect` (o `collectOwn` para lo
+    resolver de copago** que la agenda (§5.5). REQUIRED = pasarela de 15 min (era hold de 30 min y TP-D24 confirmaba el pago tardío; **CF4 lo reemplaza**, ver «Pasarela
+    de pago de 15 min») + preferencia con `binary_mode` que vence con ella; OPTIONAL deja elegir. Los links (`lib/payment-links*.ts`) exigen `billing.collect` (o `collectOwn` para lo
     propio) y **delegación** del dueño de la cuenta salvo que el actor sea su dueño; uno vivo por turno; página pública
     `app/(booking)/pagar/[token]` server, sin datos del paciente y con un GET que nunca escribe.
   - **Modos y Mercado Pago falso** (C-TP2/C-TP12): `MP_CONNECT_MODE=off|fake|sandbox|live` (default `off`, leído en cada
@@ -1772,7 +1772,7 @@ Plan §26 (brief `wip-20/brief-t6t7.md`; olas X0-X9, contratos C-TV, C-WA1..9 y 
 (MIG) .. `609da3c` (ZF3), **local, sin push**. Migraciones solo en el Docker local, en orden de timestamp:
 **M17** `20261023120000_reception_displays` → **M15** `20261024120000_whatsapp_messaging` → **M16**
 `20261025120000_saas_mp_subscriptions` (las tres aditivas y **antes** del deploy; orden para prod en
-[PUSH-DIA](PUSH-DIA.md) y el RUNBOOK). Las tres features se despliegan **apagadas por flag** (`WHATSAPP_MODE=off`,
+[PUSH-DIA](historico/PUSH-DIA.md) y el RUNBOOK). Las tres features se despliegan **apagadas por flag** (`WHATSAPP_MODE=off`,
 `SAAS_BILLING_MODE=off`; `/tv` sin pantallas dadas de alta no muestra nada) y se construyeron contra simuladores
 locales: nada contra Meta, Mercado Pago ni una TV reales. «Preservar»: AUDIT §5.69-81 y §5.4 enmendado; hallazgos en
 [AUDIT «Ronda T6/T7»](AUDIT.md).
@@ -1832,7 +1832,7 @@ locales: nada contra Meta, Mercado Pago ni una TV reales. «Preservar»: AUDIT �
 - **Consecuencias.** Con `SaasPlanConfig.priceCents` en null el débito solo funciona con precio a medida (queda
   pausado, `no_price`). Los supuestos de MP sin consola (S1-S10 de `scripts/diagnose-mp-subscriptions.ts`: firma de los
   avisos de preapproval, mínimo de débito, `billing_day`) se verifican en sandbox; hasta entonces todo se re-pide.
-  Activación: `off` → `manual` → sandbox S1-S10 → `mp` ([PUSH-DIA](PUSH-DIA.md) G).
+  Activación: `off` → `manual` → sandbox S1-S10 → `mp` ([PUSH-DIA](historico/PUSH-DIA.md) G).
 
 ### ADR-028 — Pantalla de la sala (TV) como dispositivo sin Actor (status: ACCEPTED, T7/TV, 22-oct-2026)
 
@@ -1974,7 +1974,7 @@ locales: nada contra Meta, Mercado Pago ni una TV reales. «Preservar»: AUDIT �
 
 Plan §27 (brief `wip-20/brief-pv.md`; olas Q0..Q5 y Z). Commits `f9099b1` (Q0, M19) .. `dcec562` (ZF2), **local, sin
 push**. Una migración: **M19** `20261027120000_support_tickets`, aditiva y **antes** del deploy, última del orden M12 →
-M14 → M18 → M17 → M15 → M16 → M19 ([PUSH-DIA](PUSH-DIA.md), [RUNBOOK «M19 en prod»](MIGRACIONES-RUNBOOK.md)).
+M14 → M18 → M17 → M15 → M16 → M19 ([PUSH-DIA](historico/PUSH-DIA.md), [RUNBOOK «M19 en prod»](MIGRACIONES-RUNBOOK.md)).
 Hallazgos y enmiendas de §5.4 / §5.27 en [AUDIT «Ronda PV»](AUDIT.md#ronda-pv).
 
 ### ADR-030 — Tickets: todo contacto y soporte entra a Plataforma (status: ACCEPTED, PV/TK, 27-oct-2026)
@@ -2266,7 +2266,8 @@ WhatsApp y SMS la semana que viene, cada profesional prende los que quiera.
   total, y el caller lo **espera** antes de responder (Vercel corta las promesas sueltas y Next 14.2 no tiene `after()`);
   con los dos canales apagados (default de M21) vuelve con 0 queries. Solo turnos online confirmados (al reservar, o el
   webhook cuando el pago confirma un REQUIRED), al profesional del turno con membresía activa; exige la key `pub:`, así
-  que un turno del staff nunca avisa (D-CF2-20). Log `booking.pro_notify` solo con ids y outcomes.
+  que un turno del staff nunca avisa por este camino (D-CF2-20; **enmendada por D-CF4-4**: desde CF4 el turno del staff
+  manda push al profesional por ADR-039, mail no). Log `booking.pro_notify` solo con ids y outcomes.
 - **Sin PHI.** Mail `booking_created_pro`: «Juan P.», día, hora, duración, sede, sin servicio ni datos clínicos. Push:
   «Nuevo turno online · lun 3/11 · 10:30 · {Consultorio}», **sin el nombre del paciente** (se ve en la pantalla
   bloqueada).
@@ -2612,6 +2613,113 @@ arma la URL a mano. Una paleta de marca nueva = su key en `BRAND_PALETTES`, su b
 | `components/ui/practitioner-photo.tsx` · `lib/person-initials.ts` | Marco de la foto e iniciales únicas (ADR-038) |
 | `lib/tenant-logo.ts` · `app/api/consultorio/logo/` · `components/layout/tenant-logo.tsx` · `tenant-brand-context.tsx` | Logo del consultorio en la app (ADR-038) |
 | `lib/brand-palettes.ts` | Paletas generales y de marca (`tmp`, ADR-038) |
+
+## CF4 (09-nov-2026): bug del guardado, riesgos medios, Mercado Pago listo, avisos push y roles de base
+
+Plan §31, hallazgos en AUDIT [«Ronda CF4»](AUDIT.md#ronda-cf4). Migración **M25** `cf4_version_servicios_avisos`
+(`Service.updatedAt` para el lock optimista de servicios y `UserPreferences.notificationPrefs`). Decisiones con default
+D-CF4-1..11 (plan §31.12).
+
+### ADR-039 — Avisos push por evento (status: ACCEPTED, CF4, 09-nov-2026)
+
+**Contexto.** CF2 (ADR-034) avisa solo los turnos online. Martin (decisión 7 del 09-nov) pide 4 eventos más,
+configurables por persona: turno nuevo para vos, turno cancelado o movido, llegó tu paciente y paciente nuevo.
+
+**Decisión.**
+- **Eventos y destinatarios.** Turnos: el profesional del turno, si lo hizo otro (Secretaria, plan, serie, candado,
+  otro miembro). «Llegó» cuando recepción lo marca. Paciente nuevo: alta del staff → profesional a cargo + Titular y
+  co-titulares; alta del turnero → solo Titular y co-titulares (el profesional ya recibe «Nuevo turno online»);
+  reasignación → «Te asignaron un paciente» al nuevo a cargo. **Nunca** a quien hizo la acción (D-CF4-2).
+- **No avisa (D-CF4-3):** turnos de hace más de 1 h (`PUSH_PAST_GRACE_MS`), ausente, reactivar, «Llamar», «En atención»,
+  lo propio y las reservas `pub:` al crearse (ya tienen su aviso de ADR-034).
+- **D-CF2-20 cambia (D-CF4-4):** un turno cargado por el staff ahora manda push al profesional; mail sigue sin mandar.
+- **Disparo híbrido.** *Turnos:* quien arma el ref lo marca con `BookingChangeRef.notify` (`"created" | "cancelled" |
+  "moved" | "arrived"`) y le pasa el autor al hook con `afterBookingsCommitted(tenantId, refs, { by })`
+  (`lib/booking-events-internal.ts:63-91`). El hook suma un **paso 4** (`runBookingPushStep`,
+  `lib/push-events-internal.ts:140`) que corre **en paralelo con el paso 3** (WhatsApp). **Enmienda aditiva a C-SV3**
+  (como el `roomId` de SR): la firma vieja sigue valiendo, y el realtime no ve los campos nuevos porque
+  `buildRealtimeMessages` copia campos con nombre. *Pacientes:* llamada explícita a `notifyPatientPush`
+  (`lib/push-events-internal.ts:207`). Inferir el evento adentro del hook costaba una query en **cada** escritura de
+  turno (cobros, notas, «Llamar») sin poder distinguir una cancelación de una edición.
+- **Lotes y tags.** Un commit = un push por destinatario («Te agendaron 20 turnos», «Se cancelaron 5 turnos tuyos del lun
+  10/11»). Tag con prefijo por tipo (`bk-new-`, `bk-cxl-`, `bk-mv-`, `bk-arr-`, `pt-new-`): una cancelación no
+  reemplaza en silencio al aviso anterior. El reintento de un lote con la misma key vuelve a mandar el agregado con el
+  mismo tag: reemplaza la notificación sin sonar.
+- **Sin PHI** (D-CF2-11): ni paciente ni servicio en título o cuerpo («Turno nuevo para vos · lun 10/11 · 10:30 ·
+  {Consultorio}», «Llegó tu paciente · Turno de las 10:30», «Paciente nuevo a tu cargo»).
+- **Preferencias por persona** (D-CF4-1): `UserPreferences.notificationPrefs` (M25, JSON con CHECK de objeto),
+  `PUSH_EVENT_KEYS = ["bookingForMe","bookingChanged","patientArrived","patientNew"]` (`lib/notification-prefs.ts:13`);
+  `NULL` = los 4 prendidos. Solo salen a los dispositivos que esa persona activó. Lo de turnos online sigue en
+  `Practitioner.notifyBookingPush/Email`.
+- **Destinatarios en una sentencia:** profesional + usuario no deshabilitado + membresía aceptada y no deshabilitada +
+  preferencias + `EXISTS` de dispositivo, con `tenantId` a mano.
+- **Costo:** **0 sentencias sin VAPID** o si todo lo hizo uno mismo (el chequeo va antes del `import()` de `web-push`,
+  que además quedó memoizado); con destinatarios, 1 sentencia + envío, tope de 3 s (2 s y TTL de 15 min para «Llegó»).
+  Nunca tira. Los presupuestos de perf no se movieron.
+- **Dispositivos (D-CF4-6):** cualquier miembro menos soporte puede activarlos (`resolvePushUser`); antes solo quien
+  atendía.
+- **UI (D-CF4-5, D-CF4-7):** pestaña personal **«Avisos»** (`?tab=avisos`) para quien atiende y para Titular /
+  co-titular: «Este dispositivo», los 4 eventos y, para profesionales, mail y push de turnos online. Sin VAPID, la
+  tarjeta de eventos se oculta y la pestaña no aparece para quien no atiende. «Mi agenda › Avisos» pasa a link. La
+  campana no cambia.
+
+**Descartados.** Inferir el evento en el hook (costo por escritura); un push por turno en los lotes (ruido); mail para
+los turnos del staff; preferencias por consultorio (el dispositivo y la atención son de la persona).
+
+**Consecuencias.** Antes del deploy hay que avisarle a TMP: quien ya activó un dispositivo en CF2 empieza a recibir los 4
+eventos. Sin VAPID en Vercel ([EXTERNAL-CONFIG §0.17](EXTERNAL-CONFIG.md#push-cf2)) no sale ningún push.
+
+### Pasarela de pago de 15 min (enmienda de ADR-026; D-CF4-11, reemplaza TP-D24)
+
+**Contexto.** Con cobro REQUIRED la reserva retenía el horario 30 min y un pago tardío se confirmaba aunque la reserva
+hubiera vencido (TP-D24), sin re-chequear el cupo (AUDIT `cupo-1-toctou`). Martin (decisión 16 del 09-nov): **sin pago
+no hay turno**; 15 min para pagar; reintento mientras quede tiempo; si no, volver a elegir horario. La ficha del
+paciente se crea igual (17); los modos Apagado y Opcional no cambian (18).
+
+**Decisión.**
+- **Plazos** (`lib/booking-capacity.ts:72-90`): `PENDING_PUBLIC_HOLD_MS` = 15 min es la pasarela (la preferencia de MP
+  vence con ella, `binary_mode`). Para el **cupo** la reserva cuenta 10 min más (`PUBLIC_HOLD_CONFIRM_GRACE_MS`, invisible
+  para el paciente): `PUBLIC_HOLD_CAPACITY_MS` = 25 min, así nadie toma el horario mientras llega la confirmación.
+- **«Pagó a tiempo»** = `paidWithinHold(date_approved, createdAt)` (`lib/online-charge-logic.ts:316`): `date_approved` del
+  pago **re-consultado** a MP ≤ alta + 15 min + 2 min de tolerancia de reloj; sin fecha → false (fail closed).
+- **Confirmación** (webhook y `/ok`): toma los locks de agenda (`lateConfirmLockKeys`: cupo + día + hora, como el submit)
+  **antes** de `Booking FOR UPDATE` y de `OnlineCharge FOR UPDATE` (orden C2), con reintento si el turno se movió entre
+  la lectura y el lock, y re-chequea con `lateConfirmVerdictInTx` (cupo, otro servicio, tope y bloqueos). Confirma solo
+  si pagó a tiempo **y** el horario sigue libre. Si no: `cancel-lapsed` (el turno queda CANCELLED: el índice parcial no
+  traba un nuevo turno del mismo paciente), el cobro queda PAID para conciliar y sale «Pago recibido fuera de término: no
+  se asignó turno. Reintegralo desde Mercado Pago o escribile al paciente para darle otro horario.» a Titulares,
+  operadores de agenda, profesional y creador del link. Nunca `isOverbooked` por esto.
+- **`/ok`** (`lib/public-booking-return-internal.ts`) consulta el pago por id con el token del profesional (nunca lee el
+  estado de la URL) y confirma por el mismo camino. Topes por IP y por reserva (`pub:return:b:<id>`); corta si el cobro
+  no está ACTIVE/AUTHORIZED. `failed` / `pending` muestran «Te quedan N min para pagar» + «Intentar de nuevo» (reabre el
+  pago de la misma reserva; la preferencia se guarda con CAS) o, vencido, «Se terminó el tiempo para pagar» → «Elegir
+  otro horario».
+- **Reserva vencida sin pago = no existe para nadie** (`isLapsedPublicHold`, `notLapsedPublicHoldWhere/Sql` en
+  `lib/booking-visibility.ts`): fuera de agenda, Mes, ocupación, ficha, portal, ICS, Inicio, lista de Pacientes y ⌘K.
+  Queda en la base para auditoría. Si ese paciente vuelve a tener turno en ese instante (alta suelta, lote, motor de
+  planes), `lib/booking-lapsed-hold-internal.ts` la cancela en la misma tx del INSERT, después de los locks, y vence su
+  cobro ACTIVE; no toca una con pago AUTHORIZED/PAID (lo resuelve el webhook).
+- **Turno muerto + pago (D-CF4-8):** cobro completo → `mark-paid` (PAID · Mercado Pago, sin reactivar); seña AUTHORIZED →
+  `revert-authorized`. **Pendiente de Martin (AUDIT CF4 fila 28):** el pago completo fuera de término hoy queda CANCELLED
+  + UNPAID (solo en Cobros); la recomendación es unificarlo con `mark-paid`.
+
+**Descartados.** «Confirmar como sobreturno» el pago tardío (diseño previo: rompe el cupo); token firmado en la URL de
+estado (D-CF4-9); un cron que cancele las vencidas (se resuelve al leer y al dar de alta, sin escrituras de fondo).
+
+**Consecuencias.** El webhook sostiene los locks de agenda mientras confirma: un alta del staff en ese horario espera
+milisegundos (fila 10). Sin Upstash, dos instancias pueden crear dos preferencias en un reintento (fila 31; el CAS deja
+una). Con el modo Obligatorio hay que avisarle a TMP que el paciente tiene 15 min para pagar.
+
+### Módulos nuevos de CF4
+
+| Módulo | Qué es |
+| --- | --- |
+| `lib/notification-prefs.ts` · `lib/push-events-{logic,internal}.ts` · `components/configuracion/panels/avisos-panel.tsx` · `avisos-logic.ts` | Avisos push por evento (ADR-039) |
+| `lib/booking-late-confirm-internal.ts` · `lib/booking-visibility.ts` · `lib/booking-lapsed-hold-internal.ts` · `lib/public-booking-return-internal.ts` | Pasarela de 15 min |
+| `lib/public-booking-read-internal.ts` | Lecturas públicas fuera de `"use server"` (M1/M6) |
+| `lib/online-payments-settings-internal.ts` | `getOnlinePaymentsSettings` server-only |
+| `components/configuracion/panels/practitioners/inline-save.tsx` | Pie «Guardar / Sin cambios / Guardado ✓» de los editores en línea |
+| `prisma/roles.local.sql` (+`kinesoft_service`) · `scripts/prod-precheck` `--roles` · tarjeta «Base de datos» de Sistema | Roles de base ([DEPLOYMENT §1](DEPLOYMENT.md)) |
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 

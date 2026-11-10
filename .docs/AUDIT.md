@@ -52,7 +52,7 @@ QA manual pendiente del dueño en [QA.md](QA.md) (los de pago requieren sandbox 
   `lib/observability.ts`; activación = instalar `@sentry/nextjs` + `SENTRY_DSN`, bucket C) · CSP
   (Report-Only; activar como bloqueante tras 2 semanas sin violaciones propias).
 - 🔴 **Diferido menor:** booking-paid-toggles-no-optimistic-lock. **Próxima fase (B):** todo Etapa 2
-  (ver [ROADMAP.md](ROADMAP.md) + [FASE-B-PLAN.md](FASE-B-PLAN.md)).
+  (ver [ROADMAP.md](ROADMAP.md) + [FASE-B-PLAN.md](historico/FASE-B-PLAN.md)).
 
 **Ronda 3 — Fase B, olas B0+B1 (2026-07-24):** splits + tests. Gate: `tsc` ✅ · `next build` ✅ ·
 `vitest` 35/35 ✅. Sin migración (cero-cambio conductual).
@@ -66,7 +66,7 @@ QA manual pendiente del dueño en [QA.md](QA.md) (los de pago requieren sandbox 
   (**helper y tests eliminados en la Ronda 9**, cuando el timeline dejó de calcular grupos de solape);
   fábrica de tenant efímero en `tests/helpers/tenant-factory.ts` (lista para capa 3).
 - 🔴 **Próxima (gated en el rol sin BYPASSRLS que arma el dueño):** B2 RLS wholesale, B3 multi-profesional,
-  B4 realtime — ver [FASE-B-PLAN.md](FASE-B-PLAN.md). Diferido menor: test de `diagnosis-engine`
+  B4 realtime — ver [FASE-B-PLAN.md](historico/FASE-B-PLAN.md). Diferido menor: test de `diagnosis-engine`
   (puro, listo para cuando se retome Etapa 3).
 
 **Ronda 4 — Wave features + RLS local (2026-08-02):** Gate: `tsc` 0 · `next build` 0 · `vitest`
@@ -1087,17 +1087,26 @@ de turno online por mail y Web Push (ADR-034), Pacientes sin plan y con profesio
 «Última visita».
 
 **Ronda 39 · CF3 (04-nov-2026):** feedback de los clientes, 3.ª ronda (plan §30). **Con migración M22**
-(`20261104120000_cf3_precios_sede`, solo en local; orden para prod en RUNBOOK «M22 en prod»). En `develop` sobre
-`c288e5d`, commiteada junto con CF3b por el agente a pedido de Martin (05-nov), **sin push**. Precio por profesional
+(`20261104120000_cf3_precios_sede`). **En prod desde el 05-nov** (commiteada junto con CF3b; M22-M24 aplicadas antes
+del push). Precio por profesional
 (ADR-035, enmienda §5.5), autoconfiguración del profesional en «Mi agenda», link propio del turnero, compartir desde
 el perfil del paciente, sede digital `/<slug>` (ADR-036); tabla [«Ronda CF3»](#ronda-cf3) en §2; §5.5 enmendado y
 §5.82-87 nuevos.
 
 **Ronda 40 · CF3b (05-nov-2026):** decisiones y pedidos de Martin del 05-nov sobre CF3. **Con migraciones M23**
-(`20261105120000_cf3_co_titular`) **y M24** (`20261105130000_cf3_practitioner_photo`), solo en local; van con M22 en
-un solo `db:prod:deploy` (RUNBOOK «M23 en prod» y «M24 en prod»). Marca TMP (paleta `tmp`, logo en la app, encabezado
+(`20261105120000_cf3_co_titular`) **y M24** (`20261105130000_cf3_practitioner_photo`), en prod desde el 05-nov con M22
+(RUNBOOK «M23 en prod» y «M24 en prod»). Marca TMP (paleta `tmp`, logo en la app, encabezado
 con foto en la sede), servicios con «Para todo el consultorio», co-titular (ADR-037), matrícula de la persona y foto de
 la persona (ADR-038); tabla [«Ronda CF3b»](#ronda-cf3b) en §2; §5.86 enmendado y §5.88-90 nuevos.
+
+**Ronda 41 · CF4 (09-nov-2026):** bug del guardado, riesgos medios, Mercado Pago listo, avisos push y roles de base (plan
+§31). **Con migración M25** (`20261109120000_cf4_version_servicios_avisos`, solo en local; orden para prod en RUNBOOK
+«M25 en prod»). Commits `e91db22`..`d92736b`, **sin push**. Cursor de los botones deshabilitados, M1-M4 y M6, pasarela de
+15 min (D-CF4-11, reemplaza TP-D24), avisos push por evento (ADR-039, enmienda D-CF2-20), «Profesional», Diagnóstico
+afuera, «Configuración» para todo miembro, herramientas de roles; tabla [«Ronda CF4»](#ronda-cf4) en §2.
+
+> **Estado en prod (10-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
+> CF3b desde el 05-nov (M22-M24). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
 
 ## Cómo leer la severidad
 
@@ -1572,7 +1581,7 @@ Evidencia de cada cierre en §Ronda 12.
 | logs-y-sentry-con-pii | media | A | lib/redact.ts | 🟢 | A3b-S-obs |
 | write-paths-sin-membresia-aceptada | media | C0 | lib/bookings.ts (create/batch) · lib/patients.ts (reasignar) · lib/services.ts · lib/sessions.ts (sesión a medida) | 🟡 | C0 — validan practitioner ∈ tenant pero no membresía aceptada; los pickers ya no ofrecen removidos | · **IAM-2e/4b (Ronda 21):** turnos (create/batch/mover, `bookings-core.ts:731`) y reasignar paciente (`patients.ts:1922`) validan con `bookablePractitionerWhere` (membresía aceptada, rol clínico, sin suspender); falta revisar `services.ts` y la sesión a medida (C0)
 | batch-key-otro-tenant-no-rechaza | baja | C | lib/bookings.ts:1465 | 🔴 | C — usa `update: {}` (no escribe nada ajeno), pero debería rechazar como `createBooking` |
-| cupo-1-toctou | media | C | lib/booking-cap-lock.ts · lib/bookings.ts · lib/public-booking.ts · lib/mercadopago.ts | 🟡 | **B-pre cerró agenda y turnero** (lock de cupo por profesional+servicio+día AR dentro de la tx; test con `pg_locks`). Sigue 🔴 en C: el pago tardío del webhook sobre una reserva vencida confirma y avisa sin revalidar el cupo |
+| cupo-1-toctou | media | C | lib/booking-cap-lock.ts · lib/bookings.ts · lib/public-booking.ts · lib/mercadopago.ts | 🟢 B-pre + CF4 (MPW/TPX) | **B-pre cerró agenda y turnero** (lock de cupo por profesional+servicio+día AR dentro de la tx; test con `pg_locks`). **CF4 cerró el pago tardío:** pasarela de 15 min (D-CF4-11): el webhook y `/ok` confirman solo si `paidWithinHold` y el horario sigue libre, re-chequeado con los locks de agenda antes del lock de fila (orden C2, `lateConfirmVerdictInTx`, bloqueos incluidos); si no, `cancel-lapsed`, cobro PAID para conciliar y aviso «Pago recibido fuera de término». `[CF4-MPW1..3]`, `[CF4-TPX1..4]`. Ver «Ronda CF4» |
 | formatars-sin-centavos-en-listados | baja | C1 | lib/format.ts | 🔴 | C1 — $1.500,50 se ve "$1.501" |
 | destildar-copago-publica-la-vence | baja | C1 | components/agenda | ⏸ | aceptado: vuelve UNPAID y puede quedar vencida |
 | seguimiento-7-queries | baja | C1 | app/(app)/seguimiento/page.tsx | 🔴 | C1 perf — medido al cierre de A: 8→28 statements en 1 tx, 15→47 ms (PERF.md) |
@@ -1876,7 +1885,7 @@ integrador, y se verificó en el archivo.
 | avisos-sin-card-con-off | baja | B | components/configuracion/panels/general-panel.tsx:292 | 🟢 | FX2b · M4 — la Card se ve con `off`, con nota; el menú de la agenda la oculta |
 | short-name-duplicado | baja | B | lib/patient-short-name.ts | 🟢 | Integrador — fuente única para tablero y avisos (sin deps en el bundle del provider) |
 | turnero-revalidatepath-doble | baja | B | lib/public-booking.ts (submit) | 🟢 | **VX2-d1** — `lib/public-booking.ts` ya no llama `revalidatePath("/agenda","/dashboard")`: alcanza el hook de invalidación |
-| reset-borra-biblioteca-global | baja | **A** | `DROP SCHEMA public` del go-live; `prisma/seed.ts` | 🟡 | **No bloquea (Martin, 14-oct): todo el catálogo clínico de prod es demo y por ahora no hay reset.** Vuelve a ser alto el día que haya contenido real cargado desde Plataforma. El reset borra ejercicios globales, condiciones de Diagnóstico, tags, regiones y media; el único loader es `prisma/seed.ts` (solo local, se niega a correr contra una base remota). `scripts/catalog-import.ts` cubre obras sociales y prácticas, no lo clínico. Fix: script `catalog-global export/restore` de las tablas globales (filas con `tenantId IS NULL`) con tests, o no resetear y migrar la base viva. Paso 1 de [GO-LIVE-PASO-A-PASO.md](GO-LIVE-PASO-A-PASO.md) |
+| reset-borra-biblioteca-global | baja | **A** | `DROP SCHEMA public` del go-live; `prisma/seed.ts` | 🟡 | **No bloquea (Martin, 14-oct): todo el catálogo clínico de prod es demo y por ahora no hay reset.** Vuelve a ser alto el día que haya contenido real cargado desde Plataforma. El reset borra ejercicios globales, condiciones de Diagnóstico, tags, regiones y media; el único loader es `prisma/seed.ts` (solo local, se niega a correr contra una base remota). `scripts/catalog-import.ts` cubre obras sociales y prácticas, no lo clínico. Fix: script `catalog-global export/restore` de las tablas globales (filas con `tenantId IS NULL`) con tests, o no resetear y migrar la base viva. Paso 1 de [GO-LIVE-PASO-A-PASO.md](historico/GO-LIVE-PASO-A-PASO.md) |
 | sala-canoperate-ui-vs-server | baja | C0 | components/agenda/reception/reception-operable.ts · lib/sala-board-state.ts | 🟢 AS-0d `70f2ef9` + `1270505` | `receptionRowOperable` = misma regla que `markReceptionAction`: el turno **propio** es operable aunque el paciente sea `basic`. SV-D2 se mantiene: el profesional opera solo sus filas; quien opera la agenda, todas |
 | guard-realtime-por-archivo | baja | C1 | scripts/guard-realtime.mjs:340-370 | 🔴 | **C1** — la regla (c) mira por archivo, no por función: una action nueva que escriba sin emitir en un archivo que ya emite pasa. Hoy lo cubre `realtime-emission` caso por caso |
 | flash-agenda-rerender | baja | C1 | components/agenda/grid/booking-card.tsx:~204 | 🔴 | **C1** — un segundo cambio de la misma card mientras sigue marcada no reinicia el flash; cada cambio re-renderiza todas las `BookingCard` por `useContext` |
@@ -2500,7 +2509,7 @@ tope de 3/h por paciente con compartir, `PATIENT_NOTIFY_RATE_LIMIT`).
 |---|---|---|---|---|---|
 | t5z B4 authorized-sin-vencimiento | baja | C | lib/platform-system-logic.ts:67,98 | 🟢 PEND-b `2a05d51` | Plataforma → Sistema lista los AUTHORIZED con más de 7 días desde `expiresAt` (tope 20). El cobro sigue sin vencer solo (a propósito: hay un pago en proceso) |
 | t5z facturacion-percibido-de-mas | media | C | components/planes/plan-booking-groups.ts:220-223 · lib/patients-profile-internal.ts:342 | 🟢 PEND-b `2a05d51` | `refundedDepositAfterCollectCents` con el mismo criterio que el LATERAL de `manualNet` (C-TP11) |
-| t5z cancelled-authorized-aprobado | baja | C | lib/booking-copago-internal.ts · lib/mercadopago.ts | 🔴 abierto (preexistente) | Un turno CANCELLED con copago AUTHORIZED que después se aprueba queda AUTHORIZED. Pasaba con el legado; ahora también con seña |
+| t5z cancelled-authorized-aprobado | baja | C | lib/online-charge-logic.ts (`bookingEffectFor`) · lib/booking-copago-internal.ts | 🟢 CF4 MPW (D-CF4-8) | Un turno CANCELLED con copago AUTHORIZED que después se aprobaba quedaba AUTHORIZED. Ahora, turno muerto + cobro completo → `mark-paid` (PAID · Mercado Pago, sin reactivar el turno); seña AUTHORIZED → `revert-authorized` («Por cobrar»); sigue el aviso «Pago de un turno cancelado… reintegralo». `[CF4-MPW6..8]` |
 | t5z particular-en-cero-cotiza | media | T5 (enmienda C-TP8) | lib/public-booking-types.ts:97,116 · lib/public-booking.ts:268 | 🟢 PEND-a `6249d2c` (default §26.1 #5) | El wizard cotiza con `particularCopagoCents`; con obra social dice «El monto final depende de tu cobertura» |
 | t5z tenant-modules-3-chunks | baja | C (PF) | `/agenda` | 🔴 abierto | `tenant-modules-context` queda duplicado en 3 chunks de `/agenda` |
 | t5z copy-no-la-cierres | baja | C | components/booking/booking-result.tsx | 🟢 WA-U4 `4c00f08` | La frase salió (la sacó WA-U4, no PEND-b como decía el plan) |
@@ -2509,7 +2518,7 @@ tope de 3/h por paciente con compartir, `PATIENT_NOTIFY_RATE_LIMIT`).
 | t5-s3-s5 sandbox | — | T5 (final) | lib/mp-connect/consume.ts · scripts/diagnose-mp-connect.ts | 🔴 al final | S3 (¿el pago con token de vendedor llega firmado con nuestro secreto?) decide `MP_CONNECT_WEBHOOK_SIGNATURE`; S5 (¿MP también notifica la URL del panel sin `acct`?) decide un pre-despacho por `user_id`. Sandbox con túnel, lo corre Martin ([EXTERNAL-CONFIG §0.12](EXTERNAL-CONFIG.md)) |
 | t5-csp-com-ar | baja | **T7** | next.config.mjs:43-47 | 🟢 TV-1c `20cb351` | `MP_FRAME` suma `https://*.mercadopago.com.ar` en el Report-Only (frame-src y form-action) |
 | t5-secret-box-rotate-cabecera | — | docs | lib/secret-box-rotate-internal.ts (cabecera) | 🔴 limpieza | Dice «el cliente Prisma de T5a no la conoce»: ya la conoce (M18 generada). Corregir en la próxima sesión que toque el archivo |
-| t5-bajos-c | baja | C | varios | 🔴 abierto | `notifyTenantOwners` no filtra `disabledAt` en OWNER/ADMIN (`lib/notifications-internal.ts:~92`, previo a T5); `deleteTenantDeep` rama `foreignPrograms` no limpia `OnlineCharge`; `casUpdate` usa `CURRENT_TIMESTAMP` en columna sin zona; saldo P7 de planes y `patientBillableCountInTx` no cuentan la seña; Esc cierra los dos drawers a la vez (`components/ui/drawer.tsx:257`); Semana mobile sin badge; `actorCapsInTx` duplicado en `lib/payment-links.ts` (mover a un módulo de capabilities); `X-Robots-Tag`/`Cache-Control` explícitos para `/pagar`; `data.id` alfanumérico en minúsculas en el manifiesto de firma (hoy ids numéricos); `setBookingCopagoPaid` no devuelve `copagoCollectedById`; REFUNDED legado ofrece «Comprobante» vacío |
+| t5-bajos-c | baja | C | varios | 🔴 abierto (dos cerrados) | ~~`notifyTenantOwners` no filtra `disabledAt`~~ (🟢 PV HD-12: solo miembros activos y aceptados); ~~`deleteTenantDeep` rama `foreignPrograms` no limpia `OnlineCharge`~~ (🟢 CF4 MPW, `[CF4-MPW9]`); `casUpdate` usa `CURRENT_TIMESTAMP` en columna sin zona; saldo P7 de planes y `patientBillableCountInTx` no cuentan la seña; Esc cierra los dos drawers a la vez (`components/ui/drawer.tsx:257`); Semana mobile sin badge; `actorCapsInTx` duplicado en `lib/payment-links.ts` (mover a un módulo de capabilities); `X-Robots-Tag`/`Cache-Control` explícitos para `/pagar`; `data.id` alfanumérico en minúsculas en el manifiesto de firma (hoy ids numéricos); `setBookingCopagoPaid` no devuelve `copagoCollectedById`; REFUNDED legado ofrece «Comprobante» vacío |
 
 **Enmiendas de contrato (T5-Z, texto literal; mandan sobre el Anexo B del brief)**
 
@@ -2532,7 +2541,7 @@ Particular en $ 0 se cerraron con el default de §26.1 #5 (ver «Ronda T6/T7»).
 
 Ronda 35. Plan §26 (brief `wip-20/brief-t6t7.md`; olas X0-X9), commits `b019d7c` (MIG) .. `609da3c` (ZF3), **local, sin
 push**. M17, M15 y M16 aplicadas solo en el Docker local, en ese orden (después de M12, M14 y M18); orden para prod en
-[PUSH-DIA](PUSH-DIA.md) y el RUNBOOK. Diseño en ARCHITECTURE ADR-027 (MPS), ADR-028 (TV) y ADR-029 (WA), más ADR-016
+[PUSH-DIA](historico/PUSH-DIA.md) y el RUNBOOK. Diseño en ARCHITECTURE ADR-027 (MPS), ADR-028 (TV) y ADR-029 (WA), más ADR-016
 enmendado; «preservar» nuevos §5.69-81 y enmienda de §5.4. Revisores de solo lectura: **ZA** (seguridad, plata, PHI,
 webhooks, simuladores, RLS) y **ZB** (UX, a11y, mobile, bundle, copy, routing por plan); fixers ZF1 (MPS + `dev`),
 ZF2 (WA) y ZF3 (UI). Todo contra simuladores: nada contra Meta, Mercado Pago, una TV real ni prod.
@@ -2591,7 +2600,7 @@ B4, `facturacion-percibido-de-mas`, `particular-en-cero-cotiza` y `copy-no-la-ci
 
 Ronda 36. Plan §27 (brief `wip-20/brief-pv.md`; olas Q0..Q5 y Z), commits `f9099b1` (Q0, M19) .. `dcec562` (ZF2),
 **local, sin push**. M19 `20261027120000_support_tickets` aplicada solo en el Docker local, última del orden M12 → M14 →
-M18 → M17 → M15 → M16 → M19 ([PUSH-DIA](PUSH-DIA.md), [RUNBOOK «M19 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en
+M18 → M17 → M15 → M16 → M19 ([PUSH-DIA](historico/PUSH-DIA.md), [RUNBOOK «M19 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en
 ARCHITECTURE ADR-030 (tickets), ADR-031 (inactividad) y «Legales y renombre»; §5.4 y §5.27 enmendados (abajo). El
 relevamiento de §27.0 no encontró críticos ni altos en el código (SQL injection, cache por tenant, firmas de webhooks y
 crons, `safeNext`: limpios). Revisores de solo lectura **ZA** (seguridad, plata, PHI, concurrencia, tickets, legales) y
@@ -2611,7 +2620,7 @@ pasa a 🟡: `npm run dev` ya frena con `DATABASE_URL_SERVICE` remota (HD-17), l
 | HD-3 zod-y-topes | baja | lib/patients.ts · lib/patients-profile-internal.ts · lib/exercises.ts · lib/sessions{,-schemas}.ts · lib/search.ts · lib/files.ts · lib/diagnosis.ts · lib/clinical-notes-read.ts · lib/exercise-media.ts · lib/notifications.ts · lib/dashboard.ts | 🟢 W1c `6c654da` · W1h `368f9e3` · W1a | EVA 0..10, diagnóstico, `take` de perfil y actividad, `createExercise` sin upsert masivo de `Tag` global ni slugs reservados (vinculaba el tag de disciplina), `listExercises` ≤ 1000, sesiones, `dismissReminder`, `getMonthBookingDays`, `globalSearch` (`?q=a&q=b` tiraba `/biblioteca`), archivo y descripción de `uploadPatientFile`, búsquedas de diagnóstico, timeline y media |
 | HD-4 webhook-mp-body | media | app/api/webhooks/mercadopago/route.ts:18,54-57 · lib/http/capped-body.ts:13 | 🟢 W1b `4cc2018` | Body leído una vez con tope de 64 KiB → 413. Enmienda §5.4 (abajo); `mp-webhook.test.ts` sin tocar |
 | HD-5 tokens-en-logs | baja | lib/client-error-report.ts:68 · lib/server-timing.ts | 🟢 W1b | `scrubTokenPaths` cubre `/invite/<t>`, `/pagar/<t>` y `?t=` / `token=` / `token_hash=` / `code=` en `PERF_TIMING` y en los beacons |
-| HD-6 resend-obligatorio | media | lib/env.ts:69 | 🟢 W1g `60a0483` | `RESEND_API_KEY` + `EMAIL_FROM` en `REQUIRED_IN_PRODUCTION` (solo `VERCEL_ENV=production`). **Martin las carga antes del push o el build falla** ([PUSH-DIA](PUSH-DIA.md) B) |
+| HD-6 resend-obligatorio | media | lib/env.ts:69 | 🟢 W1g `60a0483` | `RESEND_API_KEY` + `EMAIL_FROM` en `REQUIRED_IN_PRODUCTION` (solo `VERCEL_ENV=production`). **Martin las carga antes del push o el build falla** ([PUSH-DIA](historico/PUSH-DIA.md) B) |
 | HD-7 catch-mudo | baja | lib/mp-connect/account-client.ts:156 | 🟢 W1g | El `.catch(()=>{})` loguea |
 | HD-8 error-boundary-raiz | baja | app/error.tsx · app/(app)/terapia-manual/loading.tsx · app/cuenta/loading.tsx | 🟢 W1i `27aefc3` | `/cuenta`, `/sin-acceso`, `/suspendido`, `/verificar-acceso`, `/elegir-consultorio` y la landing tenían solo `global-error` sin CSS |
 | HD-9 perfil-publico-off | baja | app/cuenta/perfil-publico/page.tsx · components/layout/* | 🟢 IN-S + W1i | Con `DIRECTORY_MODE=off` «Mi perfil público» se oculta y la página da 404 |
@@ -2653,7 +2662,7 @@ aunque la TV también anda con polling, y el chip «Plan Clínica» (sala de esp
 |---|---|---|---|---|---|
 | pv za-M1 reenvio-sin-aceptar | media | C0 | lib/platform-provisioning-internal.ts · app/(auth)/forgot | 🟢 LG-G | Cerrado con un gate para TODOS en `app/(app)/layout.tsx` (decisión de Martin 27-oct: prod se resetea, no hay cuentas viejas que cuidar): sin la aceptación vigente → `/aceptar-terminos?next=…&via=app_gate` (`lib/legal-gate.ts`, `lib/legal-gate-internal.ts`). Exentos: acceso de soporte y actor demo. +1 sentencia por carga completa (`UserSecurityEvent_userId_createdAt_idx`). Límite: server actions y API routes no pasan por el layout |
 | pv zb-M7 topbar-1366 | baja | VX | components/layout/topbar* | 🔴 abierto | La topbar desborda a 1366 (pre-PV); en `/agenda` también |
-| pv online-payments-settings-rpc | baja | C | lib/mp-connect-actions.ts:181 · lib/booking-payment-policy.ts:157 | 🔴 abierto | `getOnlinePaymentsSettings` exportada desde `"use server"` sin llamador de cliente (en el allowlist RPC). Mover a `lib/online-payments-settings-internal.ts` (server-only); la usan `pf2-config-budget`, `authz-matrix`, `tp2o` (esfuerzo alto) |
+| pv online-payments-settings-rpc | baja | C | lib/online-payments-settings-internal.ts | 🟢 CF4 MPR | `getOnlinePaymentsSettings` salió de los dos `"use server"` hacia `lib/online-payments-settings-internal.ts` (server-only) y se borró su entrada del allowlist del guard RPC |
 | pv eva-coerce | baja | C | lib/validation.ts:324 (`EvaScoreCreate`) | 🟢 sin escritor (CF) | `recordEvaScore` se borró con la EVA (CF-EVA1, decisión 4): el schema quedó sin uso. Borrarlo en la próxima limpieza |
 | pv tag-combobox-sin-catch | baja | C | components/exercises/tag-combobox · create-exercise-drawer | 🔴 abierto | No atrapan el error de `ensureTag` (> 40 / rate limit): `maxLength` 40 + try/catch con toast |
 | pv og-por-middleware | baja | C | middleware.ts:246 | 🔴 abierto | `/opengraph-image` pasa por el middleware: con mantenimiento prendido el 503 rompe la vista previa |
@@ -2723,7 +2732,7 @@ un día = solo ese día (CF-LOCK D2/D3) · ⌘K sin `clinical.read` no busca eje
 
 | Slug | Sev | Bloque | Ubicación | Estado | Detalle / destino |
 |---|---|---|---|---|---|
-| cf mp-connect-withaccounttoken-carrera | media | **B** (plata) | tests/integration/tp2o-mp-connect.test.ts:591 · lib/mp-connect/* (`withAccountToken`) | 🔴 abierto | Intermitente en la integración owner completa: `withAccountToken` concurrente devolvió `null` bajo carga (2 reruns 16/16). Posible carrera del CAS del refresh de MP Connect: dos refresh a la vez, uno pierde y no relee. Ajeno a CF; investigar antes de prender `MP_CONNECT_MODE` |
+| cf mp-connect-withaccounttoken-carrera | media | **B** (plata) | lib/mp-connect/account-client.ts · lib/mp-connect/cron-internal.ts | 🟢 CF4 MPR + ZF1 | Era una carrera real: dos refresh a la vez (y el cron por su propio `refreshOne`, con un falso «Reconectá»). Ahora la renovación va serializada por cuenta con `pg_advisory_xact_lock(kinesoft:mpref:<tenant>:<cuenta>)` y doble chequeo después del lock; el cron delega en el mismo camino y avisa solo si esa llamada marcó REAUTH. ZF1 (ZA-3): `lock_timeout` 5 s y log `mp_connect.refresh.tx_aborted_after_exchange`. `[CF4-MPR1..4]` (reemplaza el flaky `tp2o:583-605`) |
 | cf candado-max-locks | baja | C1 (perf) | lib/time-blocks.ts (`lockCapacityMany` del candado) | 🔴 abierto | El candado de 31 días toma un advisory lock por profesional × servicio × día: con muchos profesionales y servicios puede agotar `max_locks_per_transaction` (64 × conexiones). Medir; si hace falta, lock por (profesional, día) |
 | cf plans-perf-sin-json | baja | C1 (perf) | tests/perf/plans.perf.test.ts · tests/perf/compare.ts | 🔴 abierto | No tiene JSON de referencia: `compare.ts` no lo vigila (CF-PL lo verificó a mano: mismas sentencias) |
 | cf sessions-mode-copy | baja | C | lib/sessions-mode-state.ts:285 (`describeSessionDate`) | 🟡 tapado en el render | Dice «El cupo de ese horario está completo» también para otro servicio; arreglar el helper con `otherServiceBusy` |
@@ -2814,7 +2823,7 @@ suma ~0,6 kB al first load de `/agenda` (objetivo 0,4; rec.: aceptarlo, hay marg
 |---|---|---|---|---|---|
 | cf2 aviso-receptor-inactivo | baja | C | revenue-share-editor.tsx · caja-view.tsx | 🔴 abierto | La regla se cierra sola (ZF3), pero el editor y la caja no explican por qué dejó de descontarse (ZA-1, parte UI) |
 | cf2 reintegro-reescribe-dias | — | — | lib/caja-internal.ts | 🟡 aceptado | Paridad con Ingresos (ZA-7). Congelar la caja por día = otra tanda, junto con congelar el arancel de OS (D-CF2-19) |
-| cf2 rotulo-kinesiologo | media | Martin | components/patients/patients-grid.ts:22 | 🔴 decide Martin | ZB-5: «Kinesiólogo» también para osteópatas → rec. «Profesional» |
+| cf2 rotulo-kinesiologo | media | Martin | components/patients/patients-grid.ts:22 | 🟢 CF4 PRO | Martin (09-nov): «Profesional» en toda la app. Ver «Ronda CF4» |
 | cf2 reparto-autoasignado | — | Martin | lib/revenue-share.ts (gate `tenant.sensitive`) | 🟡 decide Martin | Un Profesional con «Configuración» puede crear una regla donde otro le destine el 100 % a él: permitido por D-CF2-18 y auditado. Alternativa: exigir `billing.manage` u OWNER |
 | cf2 texto-consentimiento | — | Martin | lib/public-lead-contact.ts:28 | 🟡 revisar | Redacción del consentimiento del teléfono (`cf2-lead-contact-v1`); cambiarla = subir la versión (re-aceptar) |
 | cf2 avisarme-contract | baja | C | `PractitionerService.notifyOnBooking` | 🔴 abierto | La columna queda sin lector: se dropea en una tanda de *contract* (D-CF2-13) |
@@ -2824,8 +2833,8 @@ suma ~0,6 kB al first load de `/agenda` (objetivo 0,4; rec.: aceptarlo, hay marg
 ### <a id="ronda-cf3"></a>Ronda CF3 (04-nov): precio por profesional, autoconfiguración, compartir y sede digital (M22, ADR-035/036)
 
 Ronda 39. Plan §30 (brief `wip-20/brief-cf3.md`; olas W0..W5 y Z), en `develop` sobre `c288e5d`; la corrida no
-commiteó y el commit (CF3 + CF3b juntas) lo hizo el agente a pedido de Martin el 05-nov, **sin push**. M22 `20261104120000_cf3_precios_sede` aplicada solo en el Docker local; en prod va
-**antes** del push ([RUNBOOK «M22 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en ARCHITECTURE ADR-035 (precio por
+commiteó y el commit (CF3 + CF3b juntas) lo hizo el agente a pedido de Martin el 05-nov. **En prod desde el 05-nov**: M22
+`20261104120000_cf3_precios_sede` aplicada antes del push ([RUNBOOK «M22 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en ARCHITECTURE ADR-035 (precio por
 profesional) y ADR-036 (sede digital). Revisores **ZA** (plata y paridad de la escalera, propio vs. ajeno, PHI en
 mensajes, consentimiento, slugs y rutas) y **ZB** (UI, densidad, 390 y 1366×768, copy, a11y); fixers ZF1 (plata y
 permisos), ZF2 (lecturas, logo, copy) y ZF3 (UI). **Gate ZG (05-nov) ✅:** `tsc` app y scripts 0 · unit 9013/9013 en UTC y AR · `guard:isolation` OK · `migrate status` 50 al día · integración completa app 4189 ✓ / owner 4133 ✓ (el único rojo, `pf2-config-budget`, era el test sin los campos nuevos del loader: arreglado, 11/11 en los dos roles) · perf sin regresiones (62 escenarios, 32 nuevos) · build seguro + `perf:bundle` OK (`/pacientes/[id]` 176/180, `/agenda` 177,4, `/configuracion` 143,7, turnero 116,4/135, `/<slug>` 101 grupo public) · `check:actions` 442 ids en el manifest · 0 `supabase.co` en `.next/static` · E2E 93 ✓ (sin specs nuevas de CF3: lo cubren integración y render).
@@ -2894,9 +2903,8 @@ Ronda 40. Decisiones y pedidos de Martin del 05-nov sobre CF3 (handoffs en `wip-
 BR-L (logo en la app), BR-P (paletas), BR-H (encabezado de la sede), SV (servicios), MIG2 (**M23**
 `20261105120000_cf3_co_titular`), MIG3 (**M24** `20261105130000_cf3_practitioner_photo`), CT-K1/CT-K2/CT-U/CT-L
 (co-titular y matrícula), CT-I (integrador), PH-S/PH-U1/PH-U2 (foto); revisor **ZA2**; fixers ZF4a, ZF4b y ZF5. M23 y
-M24 aplicadas solo en el Docker local; van con M22 en un solo `db:prod:deploy`, **antes** del push ([RUNBOOK «M23 en
-prod» y «M24 en prod»](MIGRACIONES-RUNBOOK.md)). Commit de CF3 + CF3b hecho por el agente a pedido de Martin, **sin
-push**. Diseño en ARCHITECTURE ADR-036 (enmendado), ADR-037 (co-titular y matrícula) y ADR-038 (foto y marca). **Gate de
+M24 **en prod desde el 05-nov** (con M22, en un solo `db:prod:deploy` antes del push de CF3 + CF3b; [RUNBOOK «M23 en
+prod» y «M24 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en ARCHITECTURE ADR-036 (enmendado), ADR-037 (co-titular y matrícula) y ADR-038 (foto y marca). **Gate de
 CF3b ✅:** unit 9199/9199 en UTC y AR · integración completa app 4343 ✓ / owner 4287 ✓ · perf sin regresiones · build
 seguro + `perf:bundle` OK con `/agenda` 179/180 y `/pacientes/[id]` 178,4/180 (**margen casi agotado**: lo próximo en
 esas dos rutas va lazy o se recorta antes) · `check:actions` 448 · E2E: ver el mensaje del commit.
@@ -2967,10 +2975,82 @@ disco vacío (PH-U2, el marco no es componente de cliente) · el fondo del turne
 | cf3b menores | baja | C | scripts/lib/qa-tenants-core.ts:485 · lib/platform-export-request.ts:43 · lib/public-profile-logic.ts:51 | 🔴 abierto | El sembrado de QA deja fotos huérfanas en el bucket; el mail del export pedido por Plataforma va solo al principal; la regex de matrícula del directorio acepta «.» o «-» solos |
 | cf3b bundle-al-tope | — | C1 (perf) | `/agenda` 179/180 · `/pacientes/[id]` 178,4/180 | 🟡 vigilar | Lo próximo en esas rutas entra lazy (`next/dynamic`) o se recorta antes |
 
+### <a id="ronda-cf4"></a>Ronda CF4 (09-nov): bug del guardado, riesgos medios, Mercado Pago listo, avisos push y roles de base (M25, ADR-039)
+
+Ronda 41. Plan §31 (brief `wip-20/brief-cf4.md` con las enmiendas E1-E4; hallazgos en `wip-20/cf4-hallazgos.md`,
+revisores en `cf4-za.md` y `cf4-zb.md`). Olas: Paso 0 → W0 (MIG, **M25** `20261109120000_cf4_version_servicios_avisos`)
+→ W1 (BTN, OPS, PUB, MPR, MPW, LU, PRO, PNK) → W2 (PNB, PNW, PNP, PNU, NAV, R-DR) → W3 (TPX) → W4 (E2E) → INT → Z (ZA,
+ZB → ZF1, ZF2 → ZG → DOC → R-MB). Commits `e91db22`..`d92736b` en `develop`, **sin push**; **M25 solo en el Docker
+local**, va sola y **antes** del push ([RUNBOOK «M25 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en ARCHITECTURE ADR-039
+(avisos push por evento) y «Pasarela de pago de 15 min» (enmienda de ADR-026). **Gate ZG (10-nov) ✅:** tsc app+scripts 0 · unit 9314/9314 en UTC y AR · guard:isolation · migrate status 53 al día · integración app 4434 ✓ / owner 4378 ✓ / **service (`kinesoft_service` no-superusuario) 4434 ✓, sin GRANTs faltantes** · perf sin regresiones (62 escenarios) · build seguro + `perf:bundle` ok (/agenda 179,1/180 · /pacientes/[id] 178,5/180 · turnero ≤107,2/135) · `check:actions` 445/445 · 0 `supabase.co` en `.next/static` · E2E 100/100.
+
+**Lo implementado (cerrado)**
+
+| Slug | Sev | Ubicación | Estado | Cierre |
+|---|---|---|---|---|
+| cf4 cursor-boton-deshabilitado | media (el bug reportado) | app/globals.css · components/ui/button.tsx · practitioners/lead-editor.tsx · practitioners/inline-save.tsx · CSS locales de sala, recepción, turnero, foto y sitio | 🟢 BTN + ZF2 | «Tu anticipación del turnero» no se colgaba: desde VX F todo `.k-btn:disabled` tenía `cursor: progress` (en Windows, la flecha de «cargando») y opacidad 0,85. Ahora deshabilitado = `not-allowed` + 0,5; `progress` solo con `[aria-busy=true]` (prop `busy` de `Button`). Los editores en línea de Mi agenda dicen «Sin cambios» / «Guardado ✓». Guard en `ui-ratchets`. ZF2: `aria-busy` en el mostrador (ZB-4) y foco que no se cae al guardar (ZB-5). `[CF4-BTN1..3]` |
+| cf4 m1 estado-publico-del-turno | media | lib/public-booking-read-internal.ts · app/api/booking/[id]/status/route.ts | 🟢 PUB | Solo responde para reservas del turnero (`isPublicReservation`); id validado con zod antes del rate limit y de la query; un turno del staff da 404 como uno inexistente. Sin token en la URL (D-CF4-9). `[CF4-PUB1..2]` |
+| cf4 m6 getPublicClinic-rpc | media | lib/public-booking-read-internal.ts (server-only) | 🟢 PUB | `getPublicClinic`, `publicPractitionerWhere` y `getPublicBookingStatus` salieron de `"use server"`: ya no son invocables como action anónima. `[CF4-PUB3]` |
+| cf4 m2-m3 servicios-que-se-pisan | media | lib/services.ts · lib/practitioner-services.ts · services-editor.tsx · M25 (`Service.updatedAt`) | 🟢 LU | Lock optimista con `expectedUpdatedAt` en `upsertPractitionerService`, `updateService` y `deleteService` (el upsert se parte en create + `updateMany` con la versión en el WHERE). Opcional: `undefined` = sin chequeo (D-CF4-10). Copy «Alguien más cambió este servicio…» y recarga. `[CF4-LU1..8]`, `[CF4-MIG1..3]` |
+| cf4 m4 cron-secret-obligatorio | media | lib/env.ts (`REQUIRED_IN_PRODUCTION`) | 🟢 OPS | Sin `CRON_SECRET` el build de Production no arranca. **M5 (Upstash obligatorio) no entró** (E1: diferido por Martin); `UPSTASH_*` siguen recomendadas. `[CF4-OPS1..2]` |
+| cf4 mp-a renovacion-del-token | media (plata) | lib/mp-connect/account-client.ts · cron-internal.ts | 🟢 MPR + ZF1 | Ver la fila original `cf mp-connect-withaccounttoken-carrera` (Ronda CF). `[CF4-MPR1..4]`, `[CF4-ZF1…]` |
+| cf4 mp-b pasarela-de-15-min | **alta** (plata) | lib/booking-capacity.ts · lib/online-charge-logic.ts (`paidWithinHold`) · lib/booking-late-confirm-internal.ts · lib/mp-connect/consume.ts · lib/public-booking-return-internal.ts · lib/booking-visibility.ts · lib/booking-lapsed-hold-internal.ts | 🟢 MPW + TPX + ZF1 | Cobro obligatorio = sin pago no hay turno (D-CF4-11). Cierra `cupo-1-toctou` (C). Detalle en ARCHITECTURE «Pasarela de pago de 15 min». `[CF4-MPW1..3]`, `[CF4-TPX1..4]` |
+| cf4 mp-c pago-de-turno-cancelado | baja (plata) | lib/online-charge-logic.ts | 🟢 MPW | Ver `t5z cancelled-authorized-aprobado` (Ronda T5). D-CF4-8 |
+| cf4 mp-d deleteTenantDeep-onlinecharge | baja | lib/tenant-factory.ts | 🟢 MPW | La rama de programas ajenos borra `OnlineCharge` (solo tests y QA). `[CF4-MPW9]` |
+| cf4 mp-e online-payments-settings-rpc | baja | lib/online-payments-settings-internal.ts | 🟢 MPR | Ver `pv online-payments-settings-rpc` (Ronda PV) |
+| cf4 avisos-push-por-evento | media | lib/notification-prefs.ts · lib/push-events-{logic,internal}.ts · lib/booking-events-internal.ts · lib/bookings*.ts · lib/patients.ts · avisos-panel.tsx | 🟢 PNK/PNB/PNW/PNP/PNU | 4 eventos por persona, un push por destinatario y commit, sin PHI, 0 sentencias sin VAPID. ADR-039. `[CF4-PNK1..16]`, `[CF4-PNB1..5]`, `[CF4-PNW1..3]`, `[CF4-PNP1..4]` |
+| cf4 profesional | baja | lib/role-label.ts y consumidores | 🟢 PRO | «Kinesiólogo» → «Profesional» donde nombra a la persona (cierra ZB-5 de CF2). Quedan la vertical, la disciplina y la landing |
+| cf4 diagnostico-fuera | baja | lib/nav.ts · app/(app)/diagnostico/page.tsx | 🟢 NAV + ZF2 | Fuera del menú, la barra inferior, «Más» y ⌘K; `/diagnostico` → `/dashboard`. El módulo y el código quedan. ZF2 devolvió «diagnóstico» a la ayuda de la vertical en el alta (ZB-12) |
+| cf4 nuevo-servicio-inalcanzable | media (UX) | lib/nav.ts · profile-menu · topbar-account-menu · service-section.tsx · slot-picker.tsx · mi-agenda-panel.tsx · services-editor.tsx | 🟢 NAV + LU + PNU + ZF2 | «Configuración» para todo miembro (abre en su pestaña personal); «Mi agenda» en el menú de cuenta; avisos «sin servicios» según el rol (`?tab=mi-agenda#servicios`); «Servicios y precios» primera sección; «Crear mi primer servicio». ZF2: el ancla baja después de cargar (ZB-7) y un solo primario con 0 servicios (ZB-6) |
+| cf4 roles-de-base-herramientas | media (seguridad) | lib/platform-system-*.ts · system-view · scripts/prod-precheck* (`--roles`) · prisma/roles.local.sql · `test:integration:service` · CI · lib/db.ts | 🟢 OPS + ZF1 | Sistema → «Base de datos» muestra con qué rol entra cada conexión; `db:prod:precheck -- --roles` (solo lectura); `kinesoft_service` local no-superusuario y su corrida de integración. ZF1 (fila 5): `DATABASE_URL_SERVICE=""` ya no cae al rol de la app (`||` + `trim`). El cambio en prod lo hace Martin ([DEPLOYMENT §1](DEPLOYMENT.md)) |
+| za-1 reserva-vencida-bloquea | media | lib/booking-lapsed-hold-internal.ts · lib/bookings{,-core}.ts · lib/plans-engine-internal.ts | 🟢 ZF1 | La reserva vencida oculta seguía bloqueando el alta del staff para ese paciente en ese instante: el alta suelta, el lote y el motor de planes la liberan en la misma tx (orden C2) y `checkPatientOverlap` la ignora. `cf4-zf1-lapsed-holds` |
+| za-2 superficies-sin-ocultar | media | lib/dashboard.ts · lib/patients-list-internal.ts · lib/search.ts | 🟢 ZF1 | Inicio, lista de Pacientes («Próximo turno») y ⌘K ya no muestran reservas vencidas (`notLapsedPublicHoldWhere/Sql`) |
+| za-3 refresh-abortado | baja | lib/mp-connect/account-client.ts | 🟢 ZF1 | `lock_timeout` 5 s y log `mp_connect.refresh.tx_aborted_after_exchange` (fila 32: mirar si aparece) |
+| za-4/5 ok-y-reintento-sin-tope | baja | lib/public-booking-return-internal.ts · lib/public-booking-charge-internal.ts | 🟢 ZF1 | Tope por reserva (`pub:return:b:<id>`) además del de IP; corta si el cobro no está ACTIVE/AUTHORIZED; la preferencia del reintento se guarda con CAS. `cf4-zf1-public-return` |
+| zb-1/2/8/9/10/11/13 copys | baja | avisos-panel/logic · mi-agenda-logic · configuracion-page-loader · booking-result.tsx · status-tag.tsx · services-hint.ts | 🟢 ZF2 | «Avisos» sin dispositivos contradictorios ni pestaña vacía sin VAPID; copys del resultado del pago y del tooltip sin afirmar que el horario «se liberó» a los 15 min; separador «›» en los caminos nuevos |
+
+**Decisiones con default (rigen si Martin no dice otra cosa; plan §31.12):** D-CF4-1 preferencias por persona, todo
+prendido (`NULL`) · D-CF4-2 destinatarios de «Paciente nuevo» · D-CF4-3 qué no avisa (turnos de hace > 1 h, ausente,
+reactivar, «Llamar», «En atención», lo propio, las `pub:` al crearse) · **D-CF4-4: enmienda D-CF2-20** (un turno cargado
+por el staff ahora manda push al profesional; mail no) · D-CF4-5 pestaña «Avisos» · D-CF4-6 cualquier miembro (menos
+soporte) registra dispositivos · D-CF4-7 la campana no cambia · D-CF4-8 turno muerto + pago (`mark-paid` /
+`revert-authorized`) · D-CF4-9 sin token en la URL de estado · D-CF4-10 `expectedUpdatedAt` opcional · **D-CF4-11:
+pasarela de 15 min + 10 de margen para el cupo; reemplaza TP-D24** (hold de 30 min y «confirmar aunque haya vencido»).
+
+**Abierto y decisiones** (numeración de `wip-20/cf4-hallazgos.md`)
+
+| # | Sev | Bloque | Qué | Recomendación | Estado |
+|---|---|---|---|---|---|
+| 1 | media | INF | Upstash diferido: `UPSTASH_*` siguen recomendadas, el rate limit es por lambda | Volverlas obligatorias cuando Martin las cargue | ⏸ diferido (Martin) |
+| 2 | — | INF | El `--pre` da M22-M24 por aplicadas en prod | Confirmarlo con el primer `--pre` de Martin | 🟡 vigilar |
+| 3 | — | INF | `post.M25.checks` compara texto de PG16 local contra PG17 de prod | Un FAIL solo por definición, con el CHECK presente y convalidado, se revisa a ojo (RUNBOOK) | 🟡 vigilar |
+| 4, 26, 29 | baja | C (pulido) | Otros «Guardar» sin «Sin cambios» (general, directorio, matrícula, prestadoras, especialidades, reparto, «Reglas de la agenda»); ~128 archivos deshabilitan mientras guardan sin `busy` y muestran `not-allowed` (ZB-3) | Tanda de pulido (PF/MB2): `busy` en los submit + ratchet | 🔴 abierto |
+| **6** | — | INF | CI: la corrida con RLS usa también `DATABASE_URL_SERVICE=kinesoft_service` | Aprobar (no suma minutos) | ❓ **decide Martin** |
+| 7 | — | INF | Antes de `test:integration:service` hay que re-aplicar `prisma/roles.local.sql` en cada máquina | — | informativa |
+| 10 | — | — | Con la pasarela, el webhook sostiene los locks de agenda: un alta del staff en ese horario espera (ms; bajo carga extrema puede pasar 5 s) | El invariante se cumple | informativa |
+| 12 | media (plata) | B | Si un pedido o el webhook (no el cron) marca la cuenta de MP como «reconectá», nadie avisa al profesional (ya pasaba) | Encolar el aviso post-commit cuando `marked`, o que el cron avise a las REAUTH sin aviso | 🔴 **antes de prender MP** |
+| 13 | — | — | Tests que espían el `prismaService` global (`wa-s3-webhook`, `wa-s4-reminders`) pueden contaminar en `singleFork` | Revisar si aparecen fallas cruzadas | informativa |
+| 19 | — | — | Si el turnero crea la ficha y el turno falla después, esa ficha no avisa «Paciente nuevo» | Aceptar | informativa |
+| 20, 21, 22, 27 | — | — | Sin VAPID la tarjeta de eventos se oculta · `updateNotificationPrefs` acepta a cualquier miembro · ⌘K sigue mostrando condiciones · el E2E no tiene VAPID (los 4 interruptores van por render + QA) | Dejar así | default |
+| **23** | baja | — | Bloqueo creado mientras la reserva todavía retiene el cupo: un pago a tiempo confirma igual; el bloqueo solo frena el camino tardío | Dejar así (la alternativa suma ~6 sentencias por pago) | ❓ **decide Martin** |
+| **24** | baja (plata) | — | «Intentar de nuevo» en `/pending` con un pago que MP todavía procesa puede dar un segundo pago (entra como «Pago duplicado») | Dejar así | ❓ **decide Martin** |
+| 25 | — | — | Reservas con la key pre-A2 no se ocultan como vencidas (en prod no hay desde el reset) | — | informativa |
+| **28** | baja (plata) | — | Dos reglas para «turno sin vida + pago completo»: cancelado por el staff → PAID (se ve en Caja, D-CF4-8); pagado fuera de término → CANCELLED + UNPAID (solo en Cobros) (ZA-6) | Unificar con D-CF4-8 (`cancel-lapsed` + `mark-paid`) o anotarlo como intencional | ❓ **decide Martin** |
+| 30 | baja | C (pulido) | Separadores mezclados: «→» en 158 lugares, «›» en 41 (`lib/bookings-constants.ts:48`) | Unificar a «›» | 🔴 abierto |
+| 31 | baja | INF | Reintento de pago: dos instancias a la vez todavía pueden crear dos preferencias (el CAS guarda una y vence la otra) | Hasta Upstash (o claim con columna = migración) | ⏸ Upstash |
+| 32 | — | — | Refresh de MP: no se agregó «no marcar REAUTH ante `invalid_grant` con un refresh de < 1 min» | Mirar el log en prod antes | informativa |
+| 33 | — | — | Inicio cachea 60 s: una reserva que vence en ese minuto puede verse hasta el próximo refresco | Aceptable | informativa |
+| 34 | baja | C | `suggestNextFreeSlot` con paciente trata una reserva vencida como duplicado (no sugiere ese instante; el alta anda) | Pulido | 🔴 abierto |
+
+Cerradas en la corrida: 5 (ZF1), 8 y 9 (TPX: el pago tardío cancela la reserva y el veredicto mira bloqueos), 11 (TPX),
+14 (dato local), 15 (el camino no existe), 16 (PNU), 17 y 18 (se mantienen). Revisado sin hallazgos por ZA y ZB: M1/M6,
+CAS de servicios, orden de locks del webhook y `/ok`, PHI y destinatarios del push, `--roles` READ ONLY, «Profesional»,
+menú, cuenta regresiva y bundle (`/agenda` solo suma ~1 kB dentro del modal diferido).
+
 ### Resumen del checklist (al 2026-09-29)
 
 > **Histórico.** Los conteos son del 29-sep y no se recuentan: el estado vivo está en cada tabla de ronda (la última,
-> «Ronda CF3b»).
+> «Ronda CF4»).
 
 93 filas en total (26 confirmados + 62 menores + 5 ítems nuevos). No incluye los hallazgos de la
 auditoría del 23-sep ni los de A2/A3 (tabla de arriba). *Los conteos de abajo son del 29-sep; los cierres
@@ -3139,8 +3219,12 @@ era intencional.
     100% dinero en `*Cents Int`. No revertir.
 18. **`lib/booking-capacity.ts` — contrato de `isHoldingCapacity` (A2, 30-sep).** Puro, sin reloj propio
     (`now` lo pasa el caller). Deja de contar para el cupo **solo** la reserva pública impaga y vencida:
-    `isPublicReservation` && `status = PENDING` && `paymentStatus ∈ {UNPAID, FAILED}` && `now - createdAt > 30 min`
-    (exactamente 30 min todavía retiene). El filtro de CANCELLED es del caller. Lo consumen el motor de
+    `isPublicReservation` && `status = PENDING` && `paymentStatus ∈ {UNPAID, FAILED}` && `now - createdAt >
+    PUBLIC_HOLD_CAPACITY_MS` (exactamente en el límite todavía retiene). **Enmienda CF4 (D-CF4-11):** el plazo era 30 min;
+    ahora son 25 = la pasarela de pago de 15 (`PENDING_PUBLIC_HOLD_MS`) + 10 de margen invisible para la confirmación de
+    MP (`PUBLIC_HOLD_CONFIRM_GRACE_MS`). Una reserva así vencida además se **oculta** en toda lectura del staff y del
+    portal (`lib/booking-visibility.ts`) y se libera en la misma tx si ese paciente vuelve a tener turno en ese instante
+    (`lib/booking-lapsed-hold-internal.ts`). El filtro de CANCELLED es del caller. Lo consumen el motor de
     disponibilidad (`lib/availability/classify.ts`, `next-free.ts`, `slots.ts`; B-pre), create/update/batch de
     `lib/bookings.ts`, el turnero público y el webhook. **El discriminante es la
     key, no `patientId != null`:** `isPublicReservation({idempotencyKey, patientId})` (`:97`) reconoce

@@ -4,7 +4,7 @@
 > prod se reseteó con [RESET-PROD.md](RESET-PROD.md), que aplicó las 47 desde cero, y desde ahí está viva con un cliente.
 > Las partes D1-D4 ya no corren: desde CF el `--pre` **exige M12..M19 presentes** (daría FAIL «pendiente») y
 > `--booking-relfilenode` ya no hace falta (M20 no toca Booking; el flag quedó opcional). Para la próxima migración
-> (**M20**, tanda CF): [RUNBOOK «M20 en prod»](MIGRACIONES-RUNBOOK.md). Las listas de variables (B, B1, B2) siguen
+> (**M20**, tanda CF): [RUNBOOK «M20 en prod»](../MIGRACIONES-RUNBOOK.md). Las listas de variables (B, B1, B2) siguen
 > sirviendo de referencia.
 
 > **El único checklist del día del push** de T3 → T7 + PV (§27) a producción. Reemplaza a [GO-LIVE-PASO-A-PASO.md](GO-LIVE-PASO-A-PASO.md)
@@ -12,8 +12,8 @@
 > (decisión 1 del 22-oct, plan §26.1). En cada paso marcado con 📋 **pegás la salida en el chat** y el agente la verifica
 > antes de que sigas. Si algo da FAIL, frenás ahí.
 >
-> Detalle técnico de cada migración: [MIGRACIONES-RUNBOOK.md](MIGRACIONES-RUNBOOK.md) («M12 en prod» … «M16 en prod» y «M19 en prod»).
-> Variables: [DEPLOYMENT.md «Variables de entorno»](DEPLOYMENT.md). Consolas: [EXTERNAL-CONFIG.md](EXTERNAL-CONFIG.md).
+> Detalle técnico de cada migración: [MIGRACIONES-RUNBOOK.md](../MIGRACIONES-RUNBOOK.md) («M12 en prod» … «M16 en prod» y «M19 en prod»).
+> Variables: [DEPLOYMENT.md «Variables de entorno»](../DEPLOYMENT.md). Consolas: [EXTERNAL-CONFIG.md](../EXTERNAL-CONFIG.md).
 > Sin staging y sin reset: **precheck → backup → deploy de la base → push**.
 
 `<ref>` = el project ref de Supabase de prod (el subdominio de `<ref>.supabase.co`, el mismo valor que `PROD_SUPABASE_REF`).
@@ -44,7 +44,7 @@
 ## B · Variables de Vercel (Production), con los defaults seguros
 
 Vercel → Project → Settings → Environment Variables → **Production**. Cargar o confirmar **antes** del push (el build
-nuevo las valida al arrancar: un typo frena el deploy). Tabla completa en [DEPLOYMENT.md](DEPLOYMENT.md).
+nuevo las valida al arrancar: un typo frena el deploy). Tabla completa en [DEPLOYMENT.md](../DEPLOYMENT.md).
 
 - [ ] `WHATSAPP_MODE=off` (o sin setear: el default es `off`).
 - [ ] `SAAS_BILLING_MODE=off` (o sin setear).
@@ -88,13 +88,13 @@ nuevo las valida al arrancar: un typo frena el deploy). Tabla completa en [DEPLO
 - [ ] **Aviso de 2FA a quienes ya la enrolaron** (vos y el cliente vivo): la app de autenticación sigue mostrando la
       entrada con el nombre viejo («KineSoft»); los códigos funcionan igual. Las enrolaciones nuevas salen como
       «Consultorio Online» (`lib/two-factor.ts:190`). Si molesta, desenrolar y volver a enrolar desde Cuenta → Seguridad.
-- [ ] Consolas de marca (Google OAuth, apps de MP y Meta): [EXTERNAL-CONFIG «Consolas de marca»](EXTERNAL-CONFIG.md#marca-pv).
+- [ ] Consolas de marca (Google OAuth, apps de MP y Meta): [EXTERNAL-CONFIG «Consolas de marca»](../EXTERNAL-CONFIG.md#marca-pv).
 
 ## C · Consola mínima (Supabase de prod)
 
 - [ ] Storage: buckets **privados** `patient-documents` (10 MB, solo `application/pdf`) y `billing-receipts` (4 MB, PDF e
       imágenes). Ya deberían estar `patient-files` y `practice-assets` (T4); el `--pre` los revisa a los cuatro
-      ([EXTERNAL-CONFIG §0.11 y §0.6](EXTERNAL-CONFIG.md)).
+      ([EXTERNAL-CONFIG §0.11 y §0.6](../EXTERNAL-CONFIG.md)).
 - [ ] Settings → API → **Data API apagada** (o `public` fuera de los schemas expuestos). El `--pre` lo confirma
       (`dataapi.anon`).
 
@@ -187,12 +187,12 @@ nuevo las valida al arrancar: un typo frena el deploy). Tabla completa en [DEPLO
   KINESOFT_CONFIRM_PROD=<ref> npx dotenv -e .env.prod.local -- $Q --cleanup          # al terminar el QA
   ```
 
-  Es idempotente. El QA por plan está en [QA.md «QA de producción por plan»](QA.md).
+  Es idempotente. El QA por plan está en [QA.md «QA de producción por plan»](../QA.md).
 
 ## G · Activaciones posteriores (en este orden, cada una con su redeploy)
 
 1. [ ] **Resend** (las variables ya están desde B; acá se verifica que salgan): diagnóstico del rechazo (`scripts/diagnose-email.ts --from-name "" --expect-domain <dominio>`) y la
-       tarjeta «Últimos mails que no salieron» ([EXTERNAL-CONFIG §0.4 y §0.9](EXTERNAL-CONFIG.md)).
+       tarjeta «Últimos mails que no salieron» ([EXTERNAL-CONFIG §0.4 y §0.9](../EXTERNAL-CONFIG.md)).
 2. [ ] **Upstash** (`UPSTASH_REDIS_REST_URL/_TOKEN`, §4).
 3. [ ] **Sentry** (`SENTRY_DSN`, §5) → **2 semanas** de reportes de CSP → CSP enforce global (hoy solo `/tv` es enforce).
 4. [ ] **Google OAuth:** provider en Supabase de prod (§8). El código ya está.
