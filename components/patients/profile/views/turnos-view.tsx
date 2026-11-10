@@ -292,11 +292,14 @@ export function TurnosView({
     if (depositConfirm && !(await confirm(depositConfirm))) return;
     const prevStatus = b.status;
     const expected = versionOf(b);
+    // CF5 FR-5: el optimismo va AFUERA de `fn`. Adentro, el `setState` quedaba retenido por la transition del `run`
+    // hasta que el server contestaba (la fila no cambiaba al instante y el aviso de sobreturno aparecía sobre la fila
+    // vieja). La compuerta se mira antes: con otra escritura en vuelo no se toca la fila. Como `save.busy` es estado
+    // de render (puede ir un tick atrasado), si el `run` igual vuelve `skipped`, `settleTurnoMutation` deshace.
+    if (save.busy) return;
+    patchBooking(b.id, { status });
     const outcome = await save.run(
       async () => {
-        // El optimismo va adentro de `fn`: si la compuerta devuelve `skipped` (otra escritura en vuelo) la fila no se
-        // toca y no hay nada que deshacer.
-        patchBooking(b.id, { status });
         // Una confirmación por aviso forzable (bloqueo, fuera de horario, cupo, tope por intervalo de T3, paciente
         // superpuesto, sala), acumulando los flags; un aviso ya aceptado que vuelve es error real. T3e-2u2: antes era
         // un `for` fijo de 5 intentos que, con 6 clases, podía salir sin la última llamada y revertir la fila en
@@ -329,11 +332,12 @@ export function TurnosView({
       tone: "danger",
     });
     if (!ok) return;
+    // CF5 FR-5: quitar la fila va AFUERA de `fn` (adentro quedaba retenido hasta la respuesta del server); con otra
+    // escritura en vuelo no se toca, y un `skipped` tardío la restaura (`settleTurnoMutation`).
+    if (save.busy) return;
+    if (restoreBooking) dropBooking(b.id);
     const outcome = await save.run(
-      async () => {
-        if (restoreBooking) dropBooking(b.id);
-        return deleteBooking(b.id, versionOf(b));
-      },
+      () => deleteBooking(b.id, versionOf(b)),
       { key: `delete:${b.id}`, success: TURNO_DELETE_COPY.success, errorTitle: TURNO_DELETE_COPY.errorTitle }
     );
     settleTurnoMutation(outcome, {

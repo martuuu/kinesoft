@@ -430,7 +430,10 @@ describe("[TP-3a] cuenta del consultorio", () => {
     // CF5-U: `assign` marca «Conectando…» hasta que el navegador se va y llama a `window.location.assign`.
     expect(src).toMatch(/connectClinicAccount\(\{ runStepUp, start: startMpConnect, assign \}\)/);
     expect(src).toMatch(/const assign = \(url: string\) => \{\s*setNavigating\(true\);\s*window\.location\.assign\(url\);/);
-    expect(src).toMatch(/disconnectClinicAccount\(\{ confirm, runStepUp, disconnect: disconnectMpAccount \}\)/);
+    // CF5-ZF6 (FR-2): la card confirma ANTES de `save.run` con el mismo copy y le pasa a la helper `async () => true`
+    // (adentro de la transition el diálogo no se pintaba nunca; ver tests/unit/cf5-confirm-before-await.test.ts).
+    expect(src).toMatch(/await confirm\(CLINIC_DISCONNECT_CONFIRM\)/);
+    expect(src).toMatch(/disconnectClinicAccount\(\{ confirm: async \(\) => true, runStepUp, disconnect: disconnectMpAccount \}\)/);
     expect(src).not.toMatch(/await\s+(startMpConnect|disconnectMpAccount)\(/);
     // El panel monta el provider del desafío.
     const panelSrc = readFileSync(join(__dirname, "..", "..", "..", "components/configuracion/panels/online-payments-panel.tsx"), "utf8");

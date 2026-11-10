@@ -327,6 +327,8 @@ export function EditPatientModal(props: EditPatientModalProps) {
   const expectedUpdatedAt = useRef<string | null>(patient.updatedAt);
   // Dirty-guard (A2b-S-ui): Esc / fondo / X piden confirmación si hay cambios.
   const formRef = useRef<HTMLFormElement | null>(null);
+  // CF5 FR-3: un envío en curso (incluye el diálogo de la obra social, que va antes de `save.run`).
+  const submitting = useRef(false);
   const { dirty, onFormInput } = useFormDirty(formRef, {
     coverageMode,
     otherInsurerName,
@@ -491,9 +493,22 @@ export function EditPatientModal(props: EditPatientModalProps) {
 
   return (
     <Drawer open onClose={onClose} title={mode === "admin" ? "Editar datos" : "Editar paciente"} width={560} dirty={dirty}>
+      {/* CF5 FR-3: `onSubmit` y no `action`. Una form action es una transition async (en el React canary de Next 14.2) y
+          el `useConfirm` de «Cambiar la obra social» (antes del primer `await` de `submit`) quedaba retenido por ella,
+          que a su vez esperaba al diálogo: el diálogo no aparecía nunca y «Guardar» no hacía nada. La validación nativa
+          (`required`) corre igual antes del evento `submit`. */}
       <form
         ref={formRef}
-        action={submit}
+        onSubmit={(e) => {
+          e.preventDefault();
+          // Doble envío: `save.busy` cubre el guardado; `submitting` cubre además la ventana del diálogo de la obra
+          // social (antes de `save.run`), en la que Enter otra vez abriría un segundo diálogo.
+          if (submitting.current) return;
+          submitting.current = true;
+          void submit(new FormData(e.currentTarget)).finally(() => {
+            submitting.current = false;
+          });
+        }}
         onInput={onFormInput}
         onChange={onFormInput}
         style={{ display: "flex", flexDirection: "column", gap: 14 }}

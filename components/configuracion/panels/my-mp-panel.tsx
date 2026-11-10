@@ -103,8 +103,9 @@ export type MpBusyKey = keyof typeof MP_BUSY_TEXT;
  * confirmación seguía abierto (parecía colgado detrás del modal).
  * - connect: desde el clic (`isBusy`) y después, mientras el navegador se va a Mercado Pago (`navigating`): con éxito
  *   no se libera a propósito (sin doble clic).
- * - disconnect: solo DESPUÉS de confirmar (`confirming` = el diálogo sigue abierto). La confirmación vive adentro del
- *   flujo exportado (`disconnectOwnMp`, `disconnectClinicAccount`), que corre adentro del `run`.
+ * - disconnect: solo DESPUÉS de confirmar (`confirming` = el diálogo sigue abierto). Desde CF5 FR-1/FR-2 la card
+ *   confirma ANTES de `save.run` (adentro, el diálogo quedaba retenido por la transition async y nunca aparecía), así
+ *   que `confirming` ya no coincide con `isBusy("disconnect")`; se deja como defensa por si otro caller confirma adentro.
  */
 export function mpButtonBusy(
   key: MpBusyKey,
@@ -210,11 +211,14 @@ export function MyMpPanel({ account, mpReturn, support = false }: MyMpPanelProps
   }
 
   async function disconnect() {
-    // `null` = canceló la confirmación: sin feedback. Desconectar es como borrar → toast (§1d). El valor nuevo llega
+    // CF5 FR-1 (= H-E2E2-2): la confirmación va ANTES de `save.run`, fuera de su transition. Adentro, el `setState` que
+    // abre el diálogo quedaba retenido por la transition async (que esperaba la respuesta del diálogo): «Desconectando…»
+    // para siempre, sin diálogo. Cancelar = sin feedback. Desconectar es como borrar → toast (§1d). El valor nuevo llega
     // por props (la action revalida `/configuracion`).
+    if (!(await confirm(DISCONNECT_CONFIRM))) return;
     await save.run(
       async () => {
-        const r = await disconnectOwnMp(confirm);
+        const r = await disconnectOwnMp(async () => true);
         if (r.kind === "cancelled") return null;
         return r.kind === "error" ? { ok: false as const, error: r.error } : { ok: true as const, data: r.cancelledLinks };
       },

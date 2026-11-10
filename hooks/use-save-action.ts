@@ -46,8 +46,9 @@
  * genérico.
  *
  * REGLA (CF5-E2E2, H-E2E2-2): nada que abra UI con `setState` (`useConfirm`, un modal) ANTES del primer `await` adentro
- * de `fn`: corre dentro de `startTransition(async…)` y ese `setState` queda retenido hasta que la transition termina,
- * que a su vez espera la respuesta del diálogo → se cuelga. Confirmá ANTES de `save.run`.
+ * de `fn`: corre dentro de un `startTransition` con callback async y ese `setState` queda retenido hasta que la
+ * transition termina, que a su vez espera la respuesta del diálogo → se cuelga. Confirmá ANTES de `save.run`. Lo vigila
+ * `tests/unit/cf5-confirm-before-await.test.ts` (CF5-ZF6), también para las `<form action>` async.
  */
 import { useCallback, useRef, useState, useTransition } from "react";
 import { useToast } from "@/components/ui/toast";
@@ -126,6 +127,13 @@ export function useSaveAction(defaults?: SaveDefaults): SaveAction {
     setActiveKey(key);
     runKey.current = key;
     setSavedKey((k) => (k === key ? null : k));
+    // CF5 FR-6: `runSave` también limpia (`fx.setInline(null)`), pero adentro de la transition: ese `setState` queda
+    // retenido hasta que la action termina y el error inline del intento anterior (y sus `fieldErrors`) seguía
+    // pintado al lado de «Guardando…». Acá, antes de `startTransition`, se pinta en el mismo clic.
+    if (o.errorTo !== "none") {
+      setError(null);
+      setFieldErrors(undefined);
+    }
     // CF5 Z (ZB2-2): un flujo que corre su propio step-up (Mercado Pago del consultorio, WhatsApp) devuelve el mismo
     // «Cancelaste la verificación…»: también es cancelar, sin aviso rojo (decisión 55), aunque no pase `stepUp`.
     const call = o.stepUp

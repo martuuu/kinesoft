@@ -52,13 +52,14 @@ export const TURNO_ROW_BUSY_TEXT = "Guardando…";
  * Qué se hace con el resultado de `save.run` en una escritura de Turnos:
  * - `ok` → `commit` (versión nueva en la fila / quitar la fila) y `onChanged` (recargar planes y saldos).
  * - `rejected` / `thrown` / `cancelled` → `rollback` (la fila vuelve a como estaba); `onChanged` NO.
- * - `skipped` (había otra escritura en vuelo) → nada: `fn` no corrió, no hay optimismo que deshacer.
+ * - `skipped` (había otra escritura en vuelo) → `rollback` y `onChanged` NO. CF5 FR-5: el parche optimista va ANTES del
+ *   `run` (adentro de `fn` quedaba retenido por la transition hasta la respuesta del server), así que si la compuerta
+ *   igual rechaza la corrida (`save.busy` iba un tick atrasado) hay una fila tocada que deshacer. Antes: «nada».
  */
 export function settleTurnoMutation<T>(
   outcome: SaveOutcome<T>,
   h: { commit?: (data: T) => void; rollback?: () => void; onChanged?: () => void }
 ): void {
-  if (outcome.kind === "skipped") return;
   if (outcome.kind === "ok") {
     h.commit?.(outcome.data);
     h.onChanged?.();

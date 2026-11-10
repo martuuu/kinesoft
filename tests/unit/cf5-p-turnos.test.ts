@@ -40,10 +40,11 @@ type StatusResult =
 async function statusChange(server: () => Promise<StatusResult>, ask: () => Promise<boolean> = async () => true) {
   const { calls, effects } = fx();
   const log: string[] = [];
+  // CF5-ZF6 FR-5: el optimismo va ANTES del `run` (adentro de `fn` quedaba retenido por la transition).
+  log.push("optimistic");
   const outcome: SaveOutcome<StatusChangeData> = await runSave(
     createSaveGate(),
     async () => {
-      log.push("optimistic");
       const out = await retryWithForce(() => server() as never, ask, "reactivate");
       return statusChangeSaveable(out as never);
     },
@@ -61,12 +62,10 @@ async function statusChange(server: () => Promise<StatusResult>, ask: () => Prom
 async function remove(server: () => Promise<Saveable<undefined>>) {
   const { calls, effects } = fx();
   const log: string[] = [];
+  log.push("drop");
   const outcome = await runSave(
     createSaveGate(),
-    async () => {
-      log.push("drop");
-      return server();
-    },
+    () => server(),
     { key: "delete:b1", success: TURNO_DELETE_COPY.success, errorTitle: TURNO_DELETE_COPY.errorTitle },
     effects
   );
@@ -120,10 +119,10 @@ describe("[CF5-P1] Turnos del perfil: planes y saldos se recargan después de un
     expect(bad.calls.error.map(([t]) => t)).toEqual(["No pudimos eliminar el turno"]);
   });
 
-  it("skipped (otra escritura en vuelo) → ni rollback ni recarga", () => {
+  it("skipped (otra escritura en vuelo) → rollback y NO recarga (CF5-ZF6 FR-5: el parche ya se aplicó antes del `run`)", () => {
     const log: string[] = [];
     settleTurnoMutation({ kind: "skipped" }, { rollback: () => log.push("rollback"), onChanged: () => log.push("reload") });
-    expect(log).toEqual([]);
+    expect(log).toEqual(["rollback"]);
   });
 
   it("cableado: la vista llama a `onChanged` vía settle y el perfil completo le pasa `reloadPlans`", () => {

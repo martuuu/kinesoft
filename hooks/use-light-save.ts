@@ -42,6 +42,15 @@ export function lightThrownMessage(err: unknown): string | null {
   return LIGHT_SAVE_COPY.digest;
 }
 
+/**
+ * CF5 FR-4 (= H-E2E2-1 portado): qué botón dice que está trabajando. `activeKey` es estado y, si `run` se llamó desde un
+ * `<form action={…}>` (una transition de React), su `setState` queda retenido hasta que la action termina; mientras
+ * tanto `isPending` ya es true y la clave sale del ref (`lastKey`). Pura: exportada para el test `[CF5-ZF6-…]`.
+ */
+export function lightBusyKey(activeKey: string | null, isPending: boolean, lastKey: string | null): string | null {
+  return activeKey ?? (isPending ? lastKey : null);
+}
+
 export type LightSave = {
   /**
    * Corre `body` adentro de una transition con try/catch. Un segundo `run` mientras hay uno en vuelo no hace nada
@@ -61,14 +70,17 @@ export function useLightSave(): LightSave {
   const [isPending, startTransition] = useTransition();
   const gate = useRef(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const [lastKey, setLastKey] = useState<string | null>(null);
+  // CF5 FR-4 (= H-E2E2-1, como `runKey` en `use-save-action.ts`): la última clave en un ref y no en estado. Desde un
+  // `<form action>` (el «Invitar» del alta, `step-team.tsx`) el `setState` quedaba retenido por la transition del form:
+  // `busy` daba true pero `isBusy("invite")` false → botón apagado sin «Invitando…».
+  const lastKey = useRef<string | null>(null);
   const [thrown, setThrown] = useState<string | null>(null);
 
   const run = useCallback((key: string, body: () => Promise<void>) => {
     if (gate.current) return;
     gate.current = true;
     setActiveKey(key);
-    setLastKey(key);
+    lastKey.current = key;
     setThrown(null);
     startTransition(async () => {
       try {
@@ -86,8 +98,8 @@ export function useLightSave(): LightSave {
 
   const busy = isPending || activeKey !== null;
   const isBusy = useCallback(
-    (key: string) => (activeKey ?? (isPending ? lastKey : null)) === key,
-    [activeKey, isPending, lastKey]
+    (key: string) => lightBusyKey(activeKey, isPending, lastKey.current) === key,
+    [activeKey, isPending]
   );
   const clearThrown = useCallback(() => setThrown(null), []);
   return { run, busy, isBusy, thrown, clearThrown };

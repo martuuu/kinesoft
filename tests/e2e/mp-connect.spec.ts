@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ownerClient } from "../helpers/tenant-factory";
 import { E2E_BASE_URL } from "./support/e2e-constants.mjs";
 import { readFixture } from "./support/fixture";
+import { connectFakeMpViaUi } from "./support/mp";
 
 /**
  * [TP-E] El profesional conecta SU cuenta de Mercado Pago por OAuth contra el simulador local (`MP_CONNECT_MODE=fake`,
@@ -77,6 +78,67 @@ test("[TP-E] Mi Mercado Pago: conectar la cuenta del simulador → «Conectada �
     await page.reload();
     await expect(panel.locator('[data-mp-status="ACTIVE"]').getByText("Simulador local", { exact: true })).toBeVisible();
     await expect(delegation).toHaveAttribute("aria-checked", "true");
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+/**
+ * [CF5-ZF6-E2] (revisión final FR-1, = H-E2E2-2) · «Desconectar» tu Mercado Pago. Mientras la confirmación corría
+ * ADENTRO de `save.run` (CF5b), el `setState` que abre el diálogo quedaba retenido por la transition async, que a su vez
+ * esperaba la respuesta: el botón decía «Desconectando…» para siempre y el diálogo no aparecía. El [TP-E] de arriba solo
+ * afirmaba que el botón se veía. Al final se vuelve a conectar (y a delegar) para dejar la cuenta como la encontró:
+ * `payment-link` y `turnero-cobro` la reusan.
+ */
+test("[CF5-ZF6-E2] Mi Mercado Pago: «Desconectar» muestra el diálogo; Cancelar no cuelga el botón; confirmar desconecta", async ({ page }) => {
+  test.setTimeout(90_000);
+  const fx = readFixture();
+  await connectFakeMpViaUi(page);
+  const db = ownerClient();
+  try {
+    await page.goto("/configuracion?tab=mercado-pago");
+    const panel = page.locator("[data-my-mp-panel]");
+    await expect(panel.locator('[data-mp-status="ACTIVE"]')).toBeVisible();
+    const disconnect = panel.getByRole("button", { name: "Desconectar" });
+    const ask = page.getByRole("dialog", { name: "¿Desconectar tu Mercado Pago?" });
+
+    // 1) Clic → el diálogo aparece. Cancelar → el botón vuelve a «Desconectar» (no «Desconectando…») y nada cambió.
+    await disconnect.click();
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Cancelar" }).click();
+    await expect(ask).toBeHidden();
+    await expect(panel.getByRole("button", { name: "Desconectando…" })).toHaveCount(0);
+    await expect(disconnect).toBeEnabled();
+    const account = await db.mpAccount.findFirstOrThrow({
+      where: { tenantId: fx.tenantId, practitionerId: fx.practitionerId, status: "ACTIVE" },
+      select: { id: true },
+    });
+
+    // 2) Clic → confirmar → la cuenta queda DISCONNECTED (en la base y en la card).
+    await disconnect.click();
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "Desconectar" }).click();
+    await expect(panel.locator('[data-mp-status="DISCONNECTED"]')).toBeVisible({ timeout: 20_000 });
+    await expect
+      .poll(async () => (await db.mpAccount.findUniqueOrThrow({ where: { id: account.id }, select: { status: true } })).status)
+      .toBe("DISCONNECTED");
+
+    // 3) Dejarla como estaba: «Volver a conectar» por el simulador y la delegación prendida.
+    await panel.getByRole("button", { name: "Volver a conectar" }).click();
+    await page.waitForURL(/\/api\/mp\/fake\/authorization/);
+    await page.getByRole("button", { name: "Autorizar como Vendedor de prueba 1" }).click();
+    await page.waitForURL(/\/configuracion/);
+    await expect(panel.locator('[data-mp-status="ACTIVE"]')).toBeVisible();
+    const delegation = panel.getByRole("switch", {
+      name: "Permitir que la Secretaría y los administradores generen links de pago a mi cuenta",
+    });
+    if ((await delegation.getAttribute("aria-checked")) === "false") {
+      await delegation.click();
+      await expect(delegation).toHaveAttribute("aria-checked", "true");
+    }
+    await expect
+      .poll(async () => db.mpAccount.count({ where: { tenantId: fx.tenantId, practitionerId: fx.practitionerId, status: "ACTIVE" } }))
+      .toBe(1);
   } finally {
     await db.$disconnect();
   }

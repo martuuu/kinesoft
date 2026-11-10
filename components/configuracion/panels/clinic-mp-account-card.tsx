@@ -57,6 +57,17 @@ export const CLINIC_MP_COPY = {
 } as const;
 
 /**
+ * CF5 FR-2: las opciones del diálogo de «Desconectar», en un solo lugar. Las usa la card (que confirma ANTES de
+ * `save.run`) y la helper `disconnectClinicAccount` (para quien la llame con su propio `confirm`): el copy no se separa.
+ */
+export const CLINIC_DISCONNECT_CONFIRM: ConfirmOptions = {
+  title: CLINIC_MP_COPY.disconnectTitle,
+  message: CLINIC_MP_COPY.disconnectMessage,
+  confirmLabel: CLINIC_MP_COPY.disconnect,
+  tone: "danger",
+};
+
+/**
  * Aviso de la vuelta del callback (`?mp=`, `MP_CONNECT_RETURNS`). `in_use` casi no aplica a la cuenta del consultorio
  * (puede coincidir con la de un profesional, §25.4), pero el callback lo puede devolver y no se deja sin texto.
  */
@@ -87,19 +98,15 @@ export async function connectClinicAccount(deps: {
 
 /**
  * Click en «Desconectar»: confirma con `useConfirm` (AGENTS §5) y la action corre dentro de `runStepUp`. `null` =
- * canceló la confirmación (no se llamó a nada).
+ * canceló la confirmación (no se llamó a nada). OJO (CF5 FR-2): si corre adentro de `save.run`, el caller confirma
+ * ANTES y pasa `confirm: async () => true` (un diálogo abierto adentro de la transition async no se pinta nunca).
  */
 export async function disconnectClinicAccount(deps: {
   confirm: (o: ConfirmOptions) => Promise<boolean>;
   runStepUp: RunStepUpAction;
   disconnect: typeof disconnectMpAccount;
 }): Promise<ActionResult<{ cancelledLinks: number }> | StepUpFailure | null> {
-  const ok = await deps.confirm({
-    title: CLINIC_MP_COPY.disconnectTitle,
-    message: CLINIC_MP_COPY.disconnectMessage,
-    confirmLabel: CLINIC_MP_COPY.disconnect,
-    tone: "danger",
-  });
+  const ok = await deps.confirm(CLINIC_DISCONNECT_CONFIRM);
   if (!ok) return null;
   return deps.runStepUp(() => deps.disconnect({ target: "clinic" }));
 }
@@ -182,8 +189,12 @@ export function ClinicMpAccountCard({
   }
 
   async function onDisconnect() {
-    // `null` = canceló la confirmación: sin feedback. Desconectar → toast (§1d); el estado nuevo llega por props.
-    await save.run(() => disconnectClinicAccount({ confirm, runStepUp, disconnect: disconnectMpAccount }), {
+    // CF5 FR-2 (= H-E2E2-2): confirmar ANTES de `save.run`, fuera de su transition. Adentro (la helper hace
+    // `await deps.confirm` en su primera línea), el `setState` que abre el diálogo quedaba retenido por la transition
+    // async, que a su vez esperaba la respuesta del diálogo: «Desconectando…» para siempre, sin diálogo.
+    // Cancelar = sin feedback. Desconectar → toast (§1d); el estado nuevo llega por props.
+    if (!(await confirm(CLINIC_DISCONNECT_CONFIRM))) return;
+    await save.run(() => disconnectClinicAccount({ confirm: async () => true, runStepUp, disconnect: disconnectMpAccount }), {
       key: "disconnect",
       success: (d) => CLINIC_MP_COPY.disconnected(d.cancelledLinks),
     });
