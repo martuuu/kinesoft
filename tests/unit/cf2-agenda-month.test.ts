@@ -8,6 +8,8 @@
  *   - `getAgendaMonthSummary` (real): gate `agenda.viewAll` con `requireCapability` + `capabilitiesForActor` reales. Se
  *     mockea solo la sesión (`@/lib/session`: cookie) y la puerta a la base (`runWithRls`), para afirmar que un
  *     rechazo NO llega a la base. Lo que sale de la base lo cubre tests/integration/cf2-agenda-month.test.ts.
+ *   - CF5-MES [CF5-MES34]: la misma puerta en `getAgendaMonthDayList` y en el resumen con `include` (los modos con
+ *     nombres cortos no abren otra puerta). Lo que sale de la base: tests/integration/cf5-agenda-month-modes.test.ts.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { AvailabilityInput, ScheduleTemplateRange } from "@/lib/availability/types";
@@ -42,7 +44,7 @@ vi.mock("@/lib/rls", () => ({
 
 import { aggregateMonthSummary, type MonthBookingRow } from "@/lib/agenda-month-internal";
 import { AgendaMonthQuery } from "@/lib/agenda-month-schemas";
-import { getAgendaMonthSummary } from "@/lib/agenda-month";
+import { getAgendaMonthDayList, getAgendaMonthSummary } from "@/lib/agenda-month";
 import { AGENDA_MONTH_MAX_DAYS } from "@/lib/agenda-month-types";
 import { addDays } from "@/lib/availability/day";
 
@@ -233,6 +235,46 @@ describe("[CF2-MS] getAgendaMonthSummary: puerta", () => {
     const r = await getAgendaMonthSummary({ from: "2027-11-02", to: TO });
     expect(r.ok).toBe(false);
     expect(!r.ok && r.fieldErrors?.from).toBeTruthy();
+    expect(rls.calls).toBe(0);
+  });
+});
+
+describe("[CF5-MES34] getAgendaMonthDayList y los modos del resumen: misma puerta", () => {
+  const actorWith = (role: string) => ({
+    tenantId: "t1",
+    userId: "u1",
+    practitionerId: null,
+    support: null,
+    membership: { role, clinical: false, grantSettings: false, grantBilling: false },
+  });
+  beforeEach(() => {
+    rls.calls = 0;
+  });
+
+  it("[CF5-MES34] sin agenda.viewAll → { ok: false } y no toca la base, en las dos acciones y con cualquier modo", async () => {
+    session.actor = actorWith("ROL_FUTURO");
+    const msg = { ok: false, error: "No tenés permiso para ver la agenda del equipo." };
+    expect(await getAgendaMonthDayList({ dayKey: "2027-11-03" })).toEqual(msg);
+    expect(await getAgendaMonthSummary({ from: FROM, to: TO, include: "turnos", pros: [P1] })).toEqual(msg);
+    expect(await getAgendaMonthSummary({ from: FROM, to: TO, include: "carga" })).toEqual(msg);
+    expect(rls.calls).toBe(0);
+  });
+
+  it("[CF5-MES34] BILLING pasa en la lista del día (una tx)", async () => {
+    session.actor = actorWith("BILLING");
+    const r = await getAgendaMonthDayList({ dayKey: "2027-11-03", pros: [P2, P1], noShow: false });
+    expect(r.ok).toBe(true);
+    expect(rls.calls).toBe(1);
+  });
+
+  it("[CF5-MES34] zod después de la puerta: día inválido, pros repetidos o modo desconocido → fieldErrors sin base", async () => {
+    session.actor = actorWith("ASSISTANT");
+    const bad = await getAgendaMonthDayList({ dayKey: "2027-02-30" });
+    expect(!bad.ok && bad.fieldErrors?.dayKey).toBeTruthy();
+    const dup = await getAgendaMonthDayList({ dayKey: "2027-11-03", pros: [P1, P1] });
+    expect(!dup.ok && dup.fieldErrors?.pros).toBeTruthy();
+    const mode = await getAgendaMonthSummary({ from: FROM, to: TO, include: "semana" as never });
+    expect(!mode.ok && mode.fieldErrors?.include).toBeTruthy();
     expect(rls.calls).toBe(0);
   });
 });

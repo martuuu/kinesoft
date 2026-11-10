@@ -63,6 +63,11 @@ vi.mock("@/lib/agenda-month", () => ({
     monthAction.calls.push(q);
     return { ok: false, error: "sin red en el test" };
   },
+  // CF5-MES: la lista del día del panel de mobile (la vista la pasa como prop; en SSR no se llama).
+  getAgendaMonthDayList: async (q: unknown) => {
+    monthAction.calls.push(q);
+    return { ok: false, error: "sin red en el test" };
+  },
 }));
 // Toolbar, chips, Mes y Recepción: el componente REAL, con sus props guardadas (son la vista; la lógica bajo test es
 // lo que la agenda les pasa).
@@ -313,6 +318,10 @@ describe("[CF2-AG2-3] vista Mes", () => {
     expect(p.showSunday).toBe(false);
     expect(typeof p.onCounts).toBe("function");
     expect(typeof p.todayKey).toBe("string");
+    // CF5-MES: densidad y modo guardado de las prefs; el toggle «Turnos | Carga» se pinta en la card del Mes.
+    expect(p.density).toBe(DEFAULT_AGENDA_VIEW_PREFS.density);
+    expect(p.initialMode).toBeUndefined();
+    expect(html).toContain('role="radiogroup" aria-label="Qué ver en el mes"');
     // El resumen del loader es de esta grilla: no se pide nada.
     expect(monthAction.calls).toEqual([]);
   });

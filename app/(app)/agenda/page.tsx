@@ -47,7 +47,14 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
   // PF2-c (C-PF8): ≤ 3 tx (turnos, bootstrap en una, disponibilidad) y sin el directorio de pacientes; el detalle,
   // las fallas sueltas y el cable compacto de los turnos están en `lib/agenda-page-loader.ts`.
   const actor = await getActor();
-  let data = await loadAgendaPage(actor, { monday, patientId: searchParams.patient ?? null, monthRange });
+  // CF5-MES (MES-LD): con Mes, el loader calcula la selección de «Turnos» con la MISMA `initialPractitionerSelection` de
+  // abajo; le pasa la URL cruda para que URL > guardada > rol dé lo mismo en los dos lados ([CF5-MES37]).
+  let data = await loadAgendaPage(actor, {
+    monday,
+    patientId: searchParams.patient ?? null,
+    monthRange,
+    monthUrlSelection: monthRange ? { pros: searchParams.pros, practitioner: searchParams.practitioner } : null,
+  });
   // CF2 (A-K): el Mes es de `agenda.viewAll` (la puerta de `getAgendaMonthSummary`; hoy la tienen todos los roles con
   // membresía). Sin ella `?view=month` cae al Día y el loader, que con `monthRange` no leyó la semana, devolvió los
   // turnos vacíos: se vuelve a pedir la semana como siempre. Se decide con las capabilities que ya trae el loader (sin

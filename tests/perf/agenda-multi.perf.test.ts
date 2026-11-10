@@ -68,7 +68,12 @@ import {
   type AgendaAvailability,
 } from "@/lib/availability-actions-types";
 import { buildPractitionerColumns, weekOccupancy, type AgendaZoom } from "@/lib/agenda-layout";
-import { getAgendaMonthSummary } from "@/lib/agenda-month";
+import { getAgendaMonthSummary, getAgendaMonthDayList } from "@/lib/agenda-month";
+import { aggregateMonthLoad } from "@/lib/agenda-month-load";
+import { MONTH_DAY_LIST_MAX } from "@/lib/agenda-month-types";
+import { loadAvailabilityInputs } from "@/lib/availability-loader";
+import { dayWindow } from "@/lib/availability/day";
+import { runWithRls } from "@/lib/rls";
 import { addDays } from "@/lib/availability/day";
 import { toBookingDTO } from "@/components/agenda/agenda-utils";
 import { localToARIso } from "@/lib/datetime-ar";
@@ -96,6 +101,8 @@ type Row = { scenario: string; runs: number; note?: string } & Omit<Measurement,
   explain?: Explain;
   /** Resultado de la última corrida (ok / prompt / filas), para no medir un camino de error sin saberlo. */
   outcome?: string;
+  /** CF5-MES-PF: bytes UTF-8 del `data` de la última corrida (lo que viaja al cliente), donde hay presupuesto de cable. */
+  bytes?: number;
   /** Statements de la última corrida por tabla (primer FROM/INTO/UPDATE): de dónde sale el conteo. */
   byTable?: Record<string, number>;
   /** Escenario comparable del baseline de A1 (`tests/perf/baseline.json`). */
@@ -214,7 +221,7 @@ describe.skipIf(!RUN)("perf B4.6 — agenda multi-profesional (6 profesionales, 
   async function bench<R>(
     scenario: string,
     fn: () => Promise<R>,
-    opts: { runs?: number; a1?: string; note?: string; outcome?: (r: R) => string } = {},
+    opts: { runs?: number; a1?: string; note?: string; outcome?: (r: R) => string; bytes?: (r: R) => number | undefined } = {},
   ): Promise<R> {
     const runs = opts.runs ?? 3;
     await fn();
@@ -241,6 +248,7 @@ describe.skipIf(!RUN)("perf B4.6 — agenda multi-profesional (6 profesionales, 
       byTable: statementsByTable(),
       explain: await explainSlowest(last),
       outcome: opts.outcome?.(result),
+      bytes: opts.bytes?.(result),
       vsA1: ref
         ? { scenario: ref.scenario, statements: ref.statements, transactions: ref.transactions, dbMs: ref.dbMs, wallMs: ref.wallMs }
         : undefined,
@@ -449,9 +457,14 @@ describe.skipIf(!RUN)("perf B4.6 — agenda multi-profesional (6 profesionales, 
   // Presupuesto: 1 tx, ≤ 12 sentencias, ≤ 24 kB. 5 semanas alrededor de la semana cargada (lunes − 14 días: el
   // fixture tiene turnos antes y después). Si dbMs > 40 ms acá, el conteo pasa a GROUP BY raw (brief A.4).
 
+  /** Bytes UTF-8 del `data` (lo que viaja): base de los deltas de CF5-MES. */
+  const dataBytes = (r: { ok: boolean; data?: unknown }) => (r.ok ? Buffer.byteLength(JSON.stringify(r.data), "utf8") : undefined);
+  const kB = (b: number | undefined) => (b == null ? "?" : `${Math.round(b / 102.4) / 10} kB`);
+
   it("(g) [CF2-MS] getAgendaMonthSummary — 5 semanas, todos", async () => {
     const from = addDays(monday, -14);
     const r = await bench("g.getAgendaMonthSummary.5w", () => getAgendaMonthSummary({ from, to: addDays(from, 34) }), {
+      bytes: dataBytes,
       outcome: (r) => (r.ok ? `ok: ${r.data.days.length} días, ${Math.round(JSON.stringify(r.data).length / 102.4) / 10} kB` : okOf(r)),
     });
     const row = rows[rows.length - 1];
@@ -465,12 +478,153 @@ describe.skipIf(!RUN)("perf B4.6 — agenda multi-profesional (6 profesionales, 
     const r = await bench(
       "g.getAgendaMonthSummary.6w.primary",
       () => getAgendaMonthSummary({ from, to: addDays(from, 41), locationId: T.primaryLocationId }),
-      { outcome: (r) => (r.ok ? `ok: ${r.data.days.length} días, ${Math.round(JSON.stringify(r.data).length / 102.4) / 10} kB` : okOf(r)) },
+      { bytes: dataBytes, outcome: (r) => (r.ok ? `ok: ${r.data.days.length} días, ${Math.round(JSON.stringify(r.data).length / 102.4) / 10} kB` : okOf(r)) },
     );
     const row = rows[rows.length - 1];
     expect(row.transactions).toBe(1);
     expect(row.statements).toBeLessThanOrEqual(12);
     expect(r.ok && Buffer.byteLength(JSON.stringify(r.data), "utf8")).toBeLessThanOrEqual(24 * 1024);
+  });
+
+  // ── (g) CF5-MES (cf5-design-mes §2 «Presupuestos», §7 46-47): Mes con «Turnos | Carga» ─────────────────────────
+  // Los extras viajan como DELTA sobre la base, que en MS18 ya roza los 24 kB (riesgo 2): Carga = mismas sentencias
+  // (sale del mismo select de Booking + el input del loader que la base ya lee) y ≤ base + 6 kB; Turnos = ≤ base + 1
+  // sentencia (los nombres de los elegidos) y ≤ base + 4 kB. Techo duro de la tanda: 1 tx, ≤ 12 sentencias, ≤ 30 kB.
+  // Riesgo 6: Turnos lee más columnas sobre ~4.000 filas; si su dbMs pasa 40 ms, se pasa a GROUP BY con ventana en
+  // SQL crudo (brief A.4). Se REPORTA (outcome/nota), no falla por ms: el Docker compartido mete ruido.
+
+  it("(g) [CF5-MES46] getAgendaMonthSummary — 5 semanas, todos, include turnos", async () => {
+    const base = rowOf("g.getAgendaMonthSummary.5w");
+    const from = addDays(monday, -14);
+    const r = await bench(
+      "g.getAgendaMonthSummary.5w.turnos",
+      () => getAgendaMonthSummary({ from, to: addDays(from, 34), include: "turnos" }),
+      {
+        bytes: dataBytes,
+        outcome: (r) =>
+          r.ok
+            ? `ok: ${r.data.days.length} días, ${r.data.t?.d.filter((x) => x !== 0).length ?? 0} con turnos, ${r.data.t?.p.length ?? 0} profesionales, ${kB(dataBytes(r))}`
+            : okOf(r),
+      },
+    );
+    expect(r.ok && r.data.t).toBeTruthy();
+    const row = rowOf("g.getAgendaMonthSummary.5w.turnos");
+    if (row.dbMs > 40) console.warn(`[CF5-MES-PF] riesgo 6: dbMs de Turnos ${row.dbMs} ms > 40 ms`);
+    expect(row.transactions).toBe(1);
+    expect(row.statements).toBeLessThanOrEqual(12);
+    expect(row.statements).toBeLessThanOrEqual(base.statements + 1);
+    expect(row.bytes).toBeLessThanOrEqual(30 * 1024);
+    expect(row.bytes!).toBeLessThanOrEqual(Math.min(base.bytes! + 4 * 1024, 28 * 1024));
+  });
+
+  it("(g) [CF5-MES46] getAgendaMonthSummary — 5 semanas, todos, include carga", async () => {
+    const base = rowOf("g.getAgendaMonthSummary.5w");
+    const from = addDays(monday, -14);
+    const r = await bench(
+      "g.getAgendaMonthSummary.5w.carga",
+      () => getAgendaMonthSummary({ from, to: addDays(from, 34), include: "carga" }),
+      {
+        bytes: dataBytes,
+        outcome: (r) =>
+          r.ok ? `ok: ${r.data.days.length} días, ${r.data.m?.p.length ?? 0} profesionales, ${kB(dataBytes(r))}` : okOf(r),
+      },
+    );
+    expect(r.ok && r.data.m).toBeTruthy();
+    const row = rowOf("g.getAgendaMonthSummary.5w.carga");
+    expect(row.transactions).toBe(1);
+    expect(row.statements).toBeLessThanOrEqual(12);
+    expect(row.statements).toBe(base.statements);
+    expect(row.bytes).toBeLessThanOrEqual(30 * 1024);
+    expect(row.bytes!).toBeLessThanOrEqual(base.bytes! + 6 * 1024);
+  });
+
+  it("(g) [CF5-MES46] getAgendaMonthSummary — 6 semanas, sede principal, include carga", async () => {
+    const base = rowOf("g.getAgendaMonthSummary.6w.primary");
+    const from = addDays(monday, -14);
+    const r = await bench(
+      "g.getAgendaMonthSummary.6w.primary.carga",
+      () => getAgendaMonthSummary({ from, to: addDays(from, 41), locationId: T.primaryLocationId, include: "carga" }),
+      {
+        bytes: dataBytes,
+        outcome: (r) =>
+          r.ok ? `ok: ${r.data.days.length} días, ${r.data.m?.p.length ?? 0} profesionales, ${kB(dataBytes(r))}` : okOf(r),
+      },
+    );
+    expect(r.ok && r.data.m).toBeTruthy();
+    const row = rowOf("g.getAgendaMonthSummary.6w.primary.carga");
+    expect(row.transactions).toBe(1);
+    expect(row.statements).toBeLessThanOrEqual(12);
+    expect(row.statements).toBe(base.statements);
+    expect(row.bytes).toBeLessThanOrEqual(30 * 1024);
+    expect(row.bytes!).toBeLessThanOrEqual(base.bytes! + 6 * 1024);
+  });
+
+  it("(g) [CF5-MES46] CPU de aggregateMonthLoad — 6 semanas del fixture, todas las sedes", async () => {
+    // Los mismos inputs que arma `loadAgendaMonthSummaryInTx` con `include: "carga"` (loader rangesOnly + el select de
+    // Booking con duración y sobreturno), leídos una vez fuera de la medición: acá se mide solo la CPU de la función
+    // pura con el volumen real (6 profesionales × 42 días, ~4.000 turnos), no la red.
+    const from = addDays(monday, -14);
+    const to = addDays(from, 41);
+    const input = await runWithRls(T.tenantId, (tx) =>
+      loadAvailabilityInputs(tx, { tenantId: T.tenantId, from, to, rangesOnly: true }),
+    );
+    const bookings = await db.booking.findMany({
+      where: { tenantId: T.tenantId, scheduledFor: { gte: dayWindow(from).start, lt: dayWindow(to).end }, status: { not: "CANCELLED" } },
+      select: { practitionerId: true, scheduledFor: true, status: true, durationMin: true, isOverbooked: true },
+    });
+    const q = { from, to, locationId: null };
+    let out = aggregateMonthLoad(input, bookings, q, []);
+    for (let i = 0; i < 10; i++) out = aggregateMonthLoad(input, bookings, q, []); // calentar el JIT
+    const samples: number[] = [];
+    for (let i = 0; i < 50; i++) {
+      const t0 = performance.now();
+      out = aggregateMonthLoad(input, bookings, q, []);
+      samples.push(performance.now() - t0);
+    }
+    samples.sort((a, b) => a - b);
+    const r2 = (x: number) => Math.round(x * 100) / 100;
+    const row: CpuRow = {
+      scenario: "g.aggregateMonthLoad.6w",
+      bookings: bookings.length,
+      columns: out.p.length,
+      rows: out.d.length,
+      cells: out.p.length * out.d.length,
+      iterations: samples.length,
+      medianMs: r2(samples[Math.floor(samples.length / 2)]),
+      p95Ms: r2(samples[Math.floor(samples.length * 0.95)]),
+      maxMs: r2(samples[samples.length - 1]),
+      overFrameBudget: samples[Math.floor(samples.length * 0.95)] > FRAME_BUDGET_MS,
+    };
+    cpu.push(row);
+    expect(out.d).toHaveLength(42);
+    // [CF5-MES10] fija 16 ms de mediana para 8 × 42 × 10 sintético; el fixture es más denso (gimnasio: 80 por día).
+    expect(row.medianMs).toBeLessThanOrEqual(FRAME_BUDGET_MS);
+  });
+
+  it("(g) [CF5-MES47] getAgendaMonthDayList — martes de la semana cargada (~273 turnos)", async () => {
+    const dayKey = addDays(monday, 1);
+    // Lo que la lista tiene que cubrir (items + more): los del día sin cancelados; `noShow` default true = los ausentes
+    // se ven; el fixture no tiene reservas online, así que `notLapsedPublicHoldWhere` no saca nada.
+    const expected = await db.booking.count({
+      where: {
+        tenantId: T.tenantId,
+        scheduledFor: { gte: dayWindow(dayKey).start, lt: dayWindow(dayKey).end },
+        status: { not: "CANCELLED" },
+      },
+    });
+    const r = await bench("g.getAgendaMonthDayList.busyDay", () => getAgendaMonthDayList({ dayKey }), {
+      bytes: dataBytes,
+      outcome: (r) => (r.ok ? `ok: ${r.data.items.length} + ${r.data.more} más (de ${expected}), ${kB(dataBytes(r))}` : okOf(r)),
+    });
+    const row = rowOf("g.getAgendaMonthDayList.busyDay");
+    expect(row.transactions).toBe(1);
+    expect(row.statements).toBeLessThanOrEqual(3);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(expected).toBeGreaterThan(MONTH_DAY_LIST_MAX);
+    expect(r.data.items).toHaveLength(MONTH_DAY_LIST_MAX);
+    expect(r.data.more).toBe(expected - MONTH_DAY_LIST_MAX);
+    expect(row.bytes).toBeLessThanOrEqual(8 * 1024);
   });
 
   // ── (c) slots del día ───────────────────────────────────────────────────────

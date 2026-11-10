@@ -8,6 +8,9 @@
  * `dayLockState` que devuelve `getAgendaAvailability` (la Semana), profesionales con turnos y sin franjas, aislamiento
  * de tenant, la puerta (BILLING pasa: tiene `agenda.viewAll`; sin sesión no), ≤ 12 sentencias en 1 tx y ≤ 24 kB con
  * 8 profesionales × 42 días.
+ *
+ * CF5-MES: el fixture de volumen (MS18) también mide los presupuestos de los modos «Turnos» y «Carga» ([CF5-MES36]);
+ * el resto de los modos y la lista del día viven en tests/integration/cf5-agenda-month-modes.test.ts.
  */
 import { vi, describe, it, expect, beforeAll, afterAll } from "vitest";
 
@@ -29,6 +32,7 @@ import {
   ownerClient,
   createEphemeralTenant,
   addPractitioner,
+  addPatient,
   addStaff,
   sweepOrphanTestTenants,
   type EphemeralTenant,
@@ -285,6 +289,13 @@ describe.skipIf(!RUN)("[CF2-MS] getAgendaMonthSummary (vista Mes)", () => {
       const LV = (await db.location.create({ data: { tenantId: V.tenantId, name: "Centro", isPrimary: true } })).id;
       const pracs = [V.practitionerId];
       for (let i = 0; i < 7; i++) pracs.push((await addPractitioner(db, V)).practitionerId);
+      // CF5 [CF5-MES36]: un paciente por profesional (nombres reales de largo típico) para que «Turnos» lea y mande
+      // nombres cortos de verdad, no «Invitado». No cambia la base: el resumen sin `include` no lee pacientes.
+      const FIRST = ["Martina", "Joaquín", "Valentina", "Santiago", "Florencia", "Maximiliano", "Guadalupe", "Bautista"];
+      const pats: string[] = [];
+      for (let i = 0; i < pracs.length; i++) {
+        pats.push(await addPatient(db, V, { firstName: FIRST[i], lastName: `Fernández de la Fuente ${i}` }));
+      }
       await db.practitionerSchedule.createMany({
         data: pracs.flatMap((practitionerId) =>
           [1, 2, 3, 4, 5, 6].map((dow) => ({ tenantId: V.tenantId, practitionerId, locationId: LV, dow, startMin: 480, endMin: 1200 }))
@@ -302,7 +313,8 @@ describe.skipIf(!RUN)("[CF2-MS] getAgendaMonthSummary (vista Mes)", () => {
               serviceId: V.serviceId,
               scheduledFor: ar(`${k}T${String(8 + h).padStart(2, "0")}:00`),
               durationMin: 45,
-              guestName: "Invitado",
+              // Pares con paciente (uno por profesional: el índice único paciente+horario no choca), impares invitados.
+              ...(h % 2 === 0 ? { patientId: pats[i] } : { guestName: "Invitado" }),
               status: h === 9 ? "NO_SHOW" : h === 8 ? "CANCELLED" : "CONFIRMED",
               locationId: LV,
               idempotencyKey: randomUUID(),
@@ -341,6 +353,42 @@ describe.skipIf(!RUN)("[CF2-MS] getAgendaMonthSummary (vista Mes)", () => {
       expect(bytes).toBeLessThanOrEqual(24 * 1024);
       expect(m.transactions).toBe(1);
       expect(m.statements).toBeLessThanOrEqual(12);
+    });
+
+    it("[CF5-MES36] presupuestos de los modos: carga ≤ base + 6 kB y ≤ 30 kB; turnos ≤ base + 4 kB y ≤ 28 kB; 1 tx, ≤ 12", async () => {
+      asUser(V.userId);
+      const q = { from: FROM42, to: TO42 };
+      await getAgendaMonthSummary(q); // calentamiento (memo del actor)
+      const base = await measure(() => getAgendaMonthSummary(q));
+      if (!base.result.ok) throw new Error(base.result.error);
+      const baseBytes = Buffer.byteLength(JSON.stringify(base.result.data), "utf8");
+      expect(baseBytes).toBeLessThanOrEqual(24 * 1024);
+      for (const include of ["carga", "turnos"] as const) {
+        const { result, m } = await measure(() => getAgendaMonthSummary({ ...q, include }));
+        if (!result.ok) throw new Error(result.error);
+        const bytes = Buffer.byteLength(JSON.stringify(result.data), "utf8");
+        console.log(
+          `[CF5-MES36] ${include}: ${bytes} B (base ${baseBytes} B, +${bytes - baseBytes}), ${m.statements} sentencias ` +
+            `(base ${base.m.statements}), ${m.transactions} tx, dbMs ${m.dbMs}`
+        );
+        // La base viaja igual (misma foto): los extras se presupuestan como delta sobre ella.
+        expect(result.data.days).toEqual(base.result.data.days);
+        expect(m.transactions).toBe(1);
+        expect(m.statements).toBeLessThanOrEqual(12);
+        if (include === "carga") {
+          expect(result.data.m!.p).toHaveLength(8);
+          expect(bytes - baseBytes).toBeLessThanOrEqual(6 * 1024);
+          expect(bytes).toBeLessThanOrEqual(30 * 1024);
+          expect(m.statements).toBe(base.m.statements);
+        } else {
+          // 3 por día (el fixture tiene turnos los 42 días), con nombre corto y sin apellido.
+          expect(result.data.t!.d.every((d) => d !== 0 && d.length === 3)).toBe(true);
+          expect(JSON.stringify(result.data.t)).not.toContain("Fernández");
+          expect(bytes - baseBytes).toBeLessThanOrEqual(4 * 1024);
+          expect(bytes).toBeLessThanOrEqual(28 * 1024);
+          expect(m.statements).toBeLessThanOrEqual(base.m.statements + 1);
+        }
+      }
     });
   });
 });

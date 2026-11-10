@@ -6,9 +6,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 // La action es la red: se mockea. En SSR los effects no corren, así que con un `initial` que coincide no se llama.
 const getAgendaMonthSummary = vi.fn();
-vi.mock("@/lib/agenda-month", () => ({ getAgendaMonthSummary: (...a: unknown[]) => getAgendaMonthSummary(...a) }));
+vi.mock("@/lib/agenda-month", () => ({
+  getAgendaMonthSummary: (...a: unknown[]) => getAgendaMonthSummary(...a),
+  getAgendaMonthDayList: async () => ({ ok: false, error: "sin red en el test" }),
+}));
+// CF5-MES: el toggle «Turnos | Carga» guarda la preferencia (action de server): es red, se mockea.
+vi.mock("@/lib/preferences", () => ({ updateAgendaViewPrefs: async () => ({ ok: true, data: {} }) }));
 
 import { MonthGrid, MonthView, type MonthViewProps } from "@/components/agenda/views/month-view";
+import { ToastProvider } from "@/components/ui/toast";
 import { monthGridModel } from "@/lib/agenda-month-view-state";
 import { monthGridRange } from "@/lib/agenda-client-state";
 import { dayKeyRange } from "@/lib/availability/day";
@@ -58,7 +64,12 @@ const props = (over: Partial<MonthViewProps> = {}): MonthViewProps => ({
   ...over,
 });
 
-const view = (over: Partial<MonthViewProps> = {}) => renderToStaticMarkup(<MonthView {...props(over)} />);
+const view = (over: Partial<MonthViewProps> = {}) =>
+  renderToStaticMarkup(
+    <ToastProvider>
+      <MonthView {...props(over)} />
+    </ToastProvider>
+  );
 
 /** El `<button>` de un día en el HTML (por su `data-day-key`). */
 function cellHtml(html: string, key: string): string {

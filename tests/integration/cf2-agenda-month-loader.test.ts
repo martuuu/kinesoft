@@ -12,6 +12,11 @@
  *   - Sin `agenda.viewAll`: el mes no se calcula (null, ninguna sentencia de franjas ni de turnos).
  *
  * Los dos `vi.mock` de abajo NO reemplazan nada: envuelven la función real en un `vi.fn` para contar las llamadas.
+ *
+ * CF5-MES (MES-LD, [CF5-MES37..38]): el Mes del loader trae el extra del modo guardado (`monthMode`, default «turnos»)
+ * con la selección de la página (URL > guardada > rol, `initialPractitionerSelection`) y `noShow: true`. [CF2-LD1] y
+ * [CF2-LD2] comparan contra `getAgendaMonthSummary` con ESE `include` y esa selección. Corre también con
+ * `npm run test:integration:service` (el loader no toca `prismaService` salvo WhatsApp, apagado en tests).
  */
 import { vi, describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 
@@ -30,7 +35,7 @@ vi.mock("@/lib/availability-actions", async (importOriginal) => {
 });
 
 import { randomUUID } from "node:crypto";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { loadAgendaPage, loadAgendaBootstrapInTx } from "@/lib/agenda-page-loader";
 import { getAgendaMonthSummary } from "@/lib/agenda-month";
 import type { AgendaMonthSummary } from "@/lib/agenda-month-types";
@@ -38,7 +43,8 @@ import { listAgendaBookings } from "@/lib/bookings";
 import { getAgendaAvailability } from "@/lib/availability-actions";
 import { getUserPreferences } from "@/lib/preferences";
 import { capabilitiesForActor } from "@/lib/authz";
-import { monthGridRange } from "@/lib/agenda-client-state";
+import { initialPractitionerSelection, monthGridRange } from "@/lib/agenda-client-state";
+import type { AgendaMonthMode } from "@/lib/agenda-month-types";
 import { agendaRowToDTO, encodeAgendaWire } from "@/lib/agenda-wire";
 import { addDays, dayKeyToDbDate, dayWindow } from "@/lib/availability/day";
 import { getActor, type Actor } from "@/lib/session";
@@ -49,6 +55,7 @@ import {
   createEphemeralTenant,
   addPractitioner,
   addStaff,
+  addPatient,
   type EphemeralTenant,
 } from "@/tests/helpers/tenant-factory";
 import { asUser } from "@/tests/helpers/actor";
@@ -62,10 +69,43 @@ const ar = (local: string) => new Date(`${local}:00-03:00`);
 const bookingsSpy = vi.mocked(listAgendaBookings);
 const availabilitySpy = vi.mocked(getAgendaAvailability);
 
-async function actionSummary(locationId: string | null): Promise<AgendaMonthSummary> {
-  const r = await getAgendaMonthSummary({ from: GRID.from, to: GRID.to, locationId });
+/** La acción con el extra que el loader pide por default (modo «turnos», `noShow: true`) salvo que se indique otro. */
+async function actionSummary(
+  locationId: string | null,
+  extra: { include?: AgendaMonthMode | null; pros?: string[] } = {}
+): Promise<AgendaMonthSummary> {
+  const r = await getAgendaMonthSummary({
+    from: GRID.from,
+    to: GRID.to,
+    locationId,
+    include: extra.include === undefined ? "turnos" : extra.include,
+    pros: extra.pros ?? [],
+    noShow: true,
+  });
   if (!r.ok) throw new Error(`getAgendaMonthSummary: ${r.error}`);
   return r.data;
+}
+
+type QueryEv = { query: string; client: "app" | "service" };
+/**
+ * Sentencias de la ÚLTIMA tx del cliente app de la medición: en `/agenda?view=month` es la del resumen, que arranca
+ * recién cuando terminaron prefs, capabilities y bootstrap (`Promise.all` en el loader). Sin BEGIN/COMMIT ni
+ * `set_config`, como `measure`.
+ */
+function lastAppTxStatements(): number {
+  const ev = (globalThis as unknown as { __kineQueryRecorder: { events: QueryEv[] } }).__kineQueryRecorder.events
+    .filter((e) => e.client === "app" && e.query.trim() !== "SELECT 1");
+  let begin = -1;
+  ev.forEach((e, i) => {
+    if (/^BEGIN\b/i.test(e.query.trim())) begin = i;
+  });
+  if (begin < 0) throw new Error("sin tx en la medición");
+  let n = 0;
+  for (const e of ev.slice(begin + 1)) {
+    if (/^(COMMIT|ROLLBACK)\b/i.test(e.query.trim())) break;
+    if (!/set_config\('app\.current_tenant_id'/.test(e.query)) n++;
+  }
+  return n;
 }
 
 describe.skipIf(!RUN)("[CF2-LD] loadAgendaPage · vista Mes", () => {
@@ -79,7 +119,9 @@ describe.skipIf(!RUN)("[CF2-LD] loadAgendaPage · vista Mes", () => {
   const afterAllCleanups: Array<() => Promise<unknown>> = [];
 
   async function setPrefsLocation(userId: string, locationId: string | null) {
-    const agendaPrefs = locationId ? { locationId } : {};
+    await setAgendaPrefs(userId, locationId ? { locationId } : {});
+  }
+  async function setAgendaPrefs(userId: string, agendaPrefs: Prisma.InputJsonObject) {
     await db.userPreferences.upsert({
       where: { userId },
       create: { userId, tenantId: T.tenantId, agendaPrefs },
@@ -125,6 +167,22 @@ describe.skipIf(!RUN)("[CF2-LD] loadAgendaPage · vista Mes", () => {
     await book("2027-11-10T11:00", L1, "NO_SHOW");
     await book("2027-11-10T12:00", L1, "CANCELLED");
     await book("2027-12-03T10:00", L1);
+    // CF5-MES37: un turno con paciente (día que ningún test de CF2 mira) para que «Turnos» lea nombres (+1 sentencia,
+    // la que acota «tx del Mes ≤ 9») y para afirmar el nombre corto sin el apellido completo.
+    const mariaId = await addPatient(db, T, { firstName: "María", lastName: "Gonzálezlópez" });
+    await db.booking.create({
+      data: {
+        tenantId: T.tenantId,
+        practitionerId: P1,
+        serviceId: T.serviceId,
+        patientId: mariaId,
+        scheduledFor: ar("2027-11-23T09:00"),
+        durationMin: 45,
+        status: "CONFIRMED",
+        locationId: L1,
+        idempotencyKey: randomUUID(),
+      },
+    });
   }, 120_000);
 
   afterAll(async () => {
@@ -144,7 +202,10 @@ describe.skipIf(!RUN)("[CF2-LD] loadAgendaPage · vista Mes", () => {
       await setPrefsLocation(userId, null);
       asUser(userId);
       const actor = await getActor();
-      const expected = await actionSummary(null);
+      // CF5-MES: sin `monthMode` guardado = «turnos», con la selección por rol (sin URL ni guardada): el Titular atiende
+      // en un consultorio con 2 profesionales → su agenda; la Secretaria no atiende → Todos ([]).
+      const pros = who === "owner" ? [T.practitionerId] : [];
+      const expected = await actionSummary(null, { include: "turnos", pros });
       bookingsSpy.mockClear();
       availabilitySpy.mockClear();
 
@@ -158,6 +219,9 @@ describe.skipIf(!RUN)("[CF2-LD] loadAgendaPage · vista Mes", () => {
       expect(data.bookings).toEqual([]);
       expect(data.availability).toBeNull();
       expect(data.month).toEqual(expected);
+      expect(data.month!.t?.pros).toEqual(pros);
+      expect(data.month!.t?.ns).toBe(true);
+      expect(data.month!.m).toBeUndefined();
       // El fixture ejerce el resumen (si no, la igualdad sería trivial): 2 turnos el 2 (uno 23:30 AR), ausente el 10,
       // cancelado fuera, candado «l» el 15 (excepción CLOSED) y el último día de la grilla (3-dic) contado.
       const day = (k: string) => data.month!.days.find((d) => d.k === k);
@@ -176,7 +240,7 @@ describe.skipIf(!RUN)("[CF2-LD] loadAgendaPage · vista Mes", () => {
     const actor = await getActor();
     await setPrefsLocation(T.userId, L2);
     const norte = await loadAgendaPage(actor, { monday: GRID.from, monthRange: { from: GRID.from, to: GRID.to } });
-    expect(norte.month).toEqual(await actionSummary(L2));
+    expect(norte.month).toEqual(await actionSummary(L2, { pros: [T.practitionerId] }));
     expect(norte.month!.locationId).toBe(L2);
     expect(norte.month!.days.find((d) => d.k === "2027-11-09")?.c?.[P1]).toEqual([1, 0]);
     expect(norte.month!.days.find((d) => d.k === "2027-11-02")?.c).toBeUndefined();
@@ -184,20 +248,129 @@ describe.skipIf(!RUN)("[CF2-LD] loadAgendaPage · vista Mes", () => {
     await setPrefsLocation(T.userId, "loc-que-no-existe");
     const gone = await loadAgendaPage(actor, { monday: GRID.from, monthRange: { from: GRID.from, to: GRID.to } });
     expect(gone.month!.locationId).toBeNull();
-    expect(gone.month).toEqual(await actionSummary(null));
+    expect(gone.month).toEqual(await actionSummary(null, { pros: [T.practitionerId] }));
     await setPrefsLocation(T.userId, null);
   });
 
-  it("[CF2-LD3] Semana sin monthRange: mismas sentencias que las piezas de siempre y month null", async () => {
+  // ─── CF5-MES (MES-LD) ────────────────────────────────────────────────────────────────────────────────────────────
+  const loadMonth = (actor: Actor, url?: { pros?: string; practitioner?: string }) =>
+    measure(() =>
+      loadAgendaPage(actor, {
+        monday: GRID.from,
+        patientId: null,
+        monthRange: { from: GRID.from, to: GRID.to },
+        monthUrlSelection: url ?? null,
+      })
+    );
+
+  it("[CF5-MES37a] modo guardado «turnos»: `month.t` con la selección URL > guardada > rol, `ns` true, ≤ 2 tx y la tx del Mes ≤ 9", async () => {
     asUser(T.userId);
     const actor = await getActor();
+    const validIds = [T.practitionerId, P1];
+
+    // 1. Rol (sin URL ni guardada): el Titular atiende → su agenda.
+    await setAgendaPrefs(T.userId, { monthMode: "turnos" });
+    const byRole = await loadMonth(actor);
+    expect(byRole.result.month!.t?.pros).toEqual([T.practitionerId]);
+
+    // 2. Guardada > rol: eligió a P1 en los chips.
+    await setAgendaPrefs(T.userId, { monthMode: "turnos", selectedPractitionerIds: [P1] });
+    const { result: saved, m } = await loadMonth(actor);
+    const monthTx = lastAppTxStatements();
+    console.log(`[CF5-MES37a] /agenda?view=month turnos: ${m.transactions} tx, ${m.statements} sentencias (Mes ${monthTx}), ${m.dbMs} ms db`);
+    expect(m.transactions).toBeLessThanOrEqual(2);
+    expect(monthTx).toBeLessThanOrEqual(9);
+    expect(bookingsSpy).not.toHaveBeenCalled();
+    expect(availabilitySpy).not.toHaveBeenCalled();
+    const t = saved.month!.t!;
+    expect(t.pros).toEqual([P1]);
+    expect(t.ns).toBe(true);
+    expect(saved.month!.m).toBeUndefined();
+    expect(saved.month).toEqual(await actionSummary(null, { include: "turnos", pros: [P1] }));
+    // Ejerce el extra: el 2 tiene los 2 turnos de P1 (10:00 y 23:30 AR) con el nombre del invitado, y el ausente del 10
+    // está (ns = true).
+    const di = (k: string) => saved.month!.days.findIndex((d) => d.k === k);
+    const d2 = t.d[di("2027-11-02")];
+    expect(d2 && d2.map((x) => [x[0], x[1]])).toEqual([
+      [600, "Invitado"],
+      [1410, "Invitado"],
+    ]);
+    expect(t.d[di("2027-11-10")]).not.toBe(0);
+    // Con paciente: nombre corto armado en el server; el apellido completo nunca viaja.
+    const d23 = t.d[di("2027-11-23")];
+    expect(d23 && d23.map((x) => [x[0], x[1]])).toEqual([[540, "María G."]]);
+    expect(JSON.stringify(saved.month)).not.toContain("Gonzálezlópez");
+    // La selección es la MISMA que la página les da a los chips (riesgo 10 del diseño: se calcula dos veces).
+    expect(t.pros).toEqual(
+      initialPractitionerSelection({
+        url: {},
+        saved: [P1],
+        ownPractitionerId: actor.practitionerId ?? null,
+        validIds,
+      }).ids
+    );
+
+    // 3. URL > guardada: `?pros=` y el legado `?practitioner=`; un id que no existe no cuenta (cae a la guardada).
+    const byUrl = await loadMonth(actor, { pros: T.practitionerId });
+    expect(byUrl.result.month!.t?.pros).toEqual([T.practitionerId]);
+    expect(byUrl.result.month).toEqual(await actionSummary(null, { include: "turnos", pros: [T.practitionerId] }));
+    const legacy = await loadMonth(actor, { practitioner: T.practitionerId });
+    expect(legacy.result.month!.t?.pros).toEqual([T.practitionerId]);
+    const bogus = await loadMonth(actor, { pros: "no-existe" });
+    expect(bogus.result.month!.t?.pros).toEqual([P1]);
+    // Todos marcados en la URL colapsa a `[]` (Todos), como los chips.
+    const all = await loadMonth(actor, { pros: `${P1},${T.practitionerId}` });
+    expect(all.result.month!.t?.pros).toEqual([]);
+
     await setPrefsLocation(T.userId, null);
+  });
+
+  it("[CF5-MES37b] sin profesional propio (guard IAM-4a): la Secretaria cae a Todos aunque el Actor no traiga `practitionerId`", async () => {
+    asUser(assistantUser);
+    const actor = await getActor();
+    expect(actor.practitionerId ?? null).toBeNull();
+    await setAgendaPrefs(assistantUser, {});
+    const { result } = await loadMonth(actor);
+    expect(result.month!.t?.pros).toEqual([]);
+    expect(result.month!.t?.ns).toBe(true);
+    expect(result.month).toEqual(await actionSummary(null, { include: "turnos", pros: [] }));
+  });
+
+  it("[CF5-MES37c] modo guardado «carga»: `month.m` sin `t`, ≤ 2 tx y la tx del Mes ≤ 9", async () => {
+    asUser(T.userId);
+    const actor = await getActor();
+    // La selección guardada no cambia la carga (viaja para todos; el cliente filtra).
+    await setAgendaPrefs(T.userId, { monthMode: "carga", selectedPractitionerIds: [P1] });
+    const { result, m } = await loadMonth(actor, { pros: P1 });
+    const monthTx = lastAppTxStatements();
+    console.log(`[CF5-MES37c] /agenda?view=month carga: ${m.transactions} tx, ${m.statements} sentencias (Mes ${monthTx})`);
+    expect(m.transactions).toBeLessThanOrEqual(2);
+    expect(monthTx).toBeLessThanOrEqual(9);
+    expect(result.month!.t).toBeUndefined();
+    expect(result.month!.m).toBeDefined();
+    expect(result.month).toEqual(await actionSummary(null, { include: "carga" }));
+    // Ejerce la carga: P1 está en `p` y el lunes 2 (franja 9-13 = 240 min) tiene minutos disponibles.
+    const pi = result.month!.m!.p.indexOf(P1);
+    expect(pi).toBeGreaterThanOrEqual(0);
+    const di = result.month!.days.findIndex((d) => d.k === "2027-11-02");
+    const day = result.month!.m!.d[di];
+    expect(day && day[pi] && (day[pi] as readonly number[])[0]).toBe(240);
+    await setPrefsLocation(T.userId, null);
+  });
+
+  it("[CF2-LD3][CF5-MES38] Semana sin monthRange: mismas sentencias que las piezas de siempre y month null (aun con monthMode y URL)", async () => {
+    asUser(T.userId);
+    const actor = await getActor();
+    // [CF5-MES38] Un `monthMode` guardado y la URL de selección no cambian nada fuera del Mes: sin `monthRange` la
+    // selección no se calcula y no se lee ni una sentencia más.
+    await setAgendaPrefs(T.userId, { monthMode: "carga", selectedPractitionerIds: [P1] });
+    const weekArgs = { monday: MONDAY, patientId: null, monthUrlSelection: { pros: P1 } };
     // Calentar (cache de React / pool) para que las dos mediciones vean lo mismo.
-    await loadAgendaPage(actor, { monday: MONDAY, patientId: null });
+    await loadAgendaPage(actor, weekArgs);
     bookingsSpy.mockClear();
     availabilitySpy.mockClear();
 
-    const { result: data, m } = await measure(() => loadAgendaPage(actor, { monday: MONDAY, patientId: null }));
+    const { result: data, m } = await measure(() => loadAgendaPage(actor, weekArgs));
     expect(bookingsSpy).toHaveBeenCalledTimes(1);
     expect(availabilitySpy).toHaveBeenCalledTimes(1);
     expect(m.transactions).toBeLessThanOrEqual(3);
@@ -215,7 +388,7 @@ describe.skipIf(!RUN)("[CF2-LD] loadAgendaPage · vista Mes", () => {
     );
     const { result: av, m: mA } = await measure(() => getAgendaAvailability({ from: MONDAY, to: sunday, locationId: null }));
     const sum = mB.statements + mP.statements + mS.statements + mA.statements;
-    console.log(`[CF2-LD3] semana: ${m.statements} sentencias (piezas: ${mB.statements}+${mP.statements}+${mS.statements}+${mA.statements})`);
+    console.log(`[CF2-LD3][CF5-MES38] semana: ${m.statements} sentencias (piezas: ${mB.statements}+${mP.statements}+${mS.statements}+${mA.statements})`);
     expect(m.statements).toBe(sum);
     // Payload: el cable y la disponibilidad, idénticos a las piezas.
     expect(JSON.stringify(data.bookings)).toBe(
@@ -223,6 +396,7 @@ describe.skipIf(!RUN)("[CF2-LD] loadAgendaPage · vista Mes", () => {
     );
     expect(av.ok && data.availability).toEqual(av.ok ? av.data : false);
     expect(data.bookings.length).toBe(3); // 9 y 10 (ausente y cancelado: la Semana trae los cancelados)
+    await setPrefsLocation(T.userId, null);
   });
 
   it("[CF2-LD4] sin agenda.viewAll el mes no se calcula (null, sin leer franjas ni turnos)", async () => {

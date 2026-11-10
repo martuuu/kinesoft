@@ -43,7 +43,8 @@
   text-align: center;
 }
 
-/* Un botón por día. `min-height` 96 px en desktop: entra número + cantidad + 2 líneas de iniciales (6 profesionales). */
+/* Un botón por día. `min-height` 96 px en desktop: entra número + cantidad + 2 líneas de iniciales (6 profesionales), o
+   (CF5 «Turnos») la fila del número + 3 líneas de 14 px + «+N más». */
 .cell {
   position: relative;
   min-width: 0;
@@ -172,6 +173,364 @@
   margin: 0;
 }
 
+/* ── CF5-MES (cf5-design-mes §4): encabezado con el modo y, en Carga, la leyenda ─────────────────────────────── */
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+/* «Turnos | Carga»: radiogroup con dos radios. Sin pastilla animada: el elegido se marca con fondo + borde + peso. */
+.modes {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: rgba(15, 30, 51, 0.05);
+}
+.mode {
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--navy-700);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mode[aria-checked="true"] {
+  background: var(--card-bg);
+  border-color: rgba(15, 30, 51, 0.14);
+  color: var(--navy-900);
+  font-weight: 700;
+}
+.mode:focus-visible {
+  outline: 2px solid var(--sky-700);
+  outline-offset: 2px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-left: auto;
+}
+.legendList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--navy-700);
+  white-space: nowrap;
+}
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 30, 51, 0.12);
+}
+.swatchLocked {
+  background-image: repeating-linear-gradient(135deg, rgba(15, 30, 51, 0.25) 0 3px, rgba(15, 30, 51, 0.04) 3px 6px);
+}
+.swatchOff {
+  background-color: rgba(15, 30, 51, 0.12);
+}
+.total {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+/* Densidad compacta: 2 turnos por celda (D-CF5-MES2), celda de 80 px. */
+.card[data-density="compact"] .cell {
+  min-height: 80px;
+}
+
+/* Turnos: la cantidad sube a la fila del número (la de CF2 iba abajo) para dejar las 3 líneas debajo. */
+.top {
+  align-self: stretch;
+  min-width: 0;
+}
+.countTop {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+}
+
+/* Hasta 3 «10:30 Martina G.» de 14 px (11 px, cifras tabulares, recortadas con «…») y «+9 más». */
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+}
+.lines[data-stale] {
+  opacity: 0.55;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 14px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--navy-900);
+}
+.lineTime {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.lineName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Ausente: tachado (canal no cromático; el aria-label lo dice en palabras). */
+.line[data-no-show] .lineName {
+  text-decoration: line-through;
+}
+/* Badge del profesional: solo con ≥ 1280 px y más de un visible (en 1024 la celda no tiene lugar, §4). */
+.lineBadge {
+  display: none;
+  flex: none;
+}
+.more {
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 700;
+  color: var(--navy-700);
+}
+/* Puntos de mobile: fuera en desktop. */
+.dots {
+  display: none;
+}
+
+/* Carga: «62 %» grande, «12 turnos» chico, ▲ sobreturnos. 5 niveles fijos por quintil con --sky-100..500
+   (D-CF5-MES10, los tokens de Ocupación). Texto navy-900 en todos: ≥ 4,5:1 sobre --sky-500 de todas las paletas
+   ([CF5-MES41] lo mide). El color nunca va solo: el % está siempre escrito. */
+.pct {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy-900);
+}
+.loadCount {
+  font-size: 11px;
+}
+.over {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+.cell.l0,
+.cell.l0:hover,
+.swatch.l0 {
+  background-color: rgba(15, 30, 51, 0.03);
+}
+.cell.l1,
+.cell.l1:hover,
+.swatch.l1 {
+  background-color: var(--sky-100);
+}
+.cell.l2,
+.cell.l2:hover,
+.swatch.l2 {
+  background-color: var(--sky-200);
+}
+.cell.l3,
+.cell.l3:hover,
+.swatch.l3 {
+  background-color: var(--sky-300);
+}
+.cell.l4,
+.cell.l4:hover,
+.swatch.l4 {
+  background-color: var(--sky-400);
+}
+.cell.l5,
+.cell.l5:hover,
+.swatch.l5 {
+  background-color: var(--sky-500);
+}
+.cell[data-load-level],
+.cell[data-load-level] .count strong,
+.cell[data-load-level] .num {
+  color: var(--navy-900);
+}
+
+/* Paletas que reasignan --sky-* (riesgo 9 de cf5-design-mes): navy-900 no llega a 4,5:1 sobre violet 400/500 ni
+   sobre coral 500 (medido: 3,8 / 2,4 / 4,2). Violet 500 pasa con texto blanco (6,9:1); violet 400 y coral 500 no pasan
+   ni con blanco (4,4 / 4,0), así que se aclaran un 15 % hacia blanco (literal: el mismo tono, ≥ 4,9:1 con navy-900) y
+   siguen más oscuros que su nivel anterior. [CF5-MES41] mide las 5 paletas × 5 niveles. */
+:global([data-palette="violet"]) .cell.l4,
+:global([data-palette="violet"]) .swatch.l4 {
+  background-color: #937ae4;
+}
+:global([data-palette="coral"]) .cell.l5,
+:global([data-palette="coral"]) .swatch.l5 {
+  background-color: #d1794d;
+}
+:global([data-palette="violet"]) .cell.l5,
+:global([data-palette="violet"]) .cell.l5 .num,
+:global([data-palette="violet"]) .cell.l5 .count strong,
+:global([data-palette="violet"]) .cell.l5 .pct,
+:global([data-palette="violet"]) .cell.l5 .over {
+  color: #fff;
+}
+
+/* Columna por semana (Carga, `.withWeekSide`): 76 px a la derecha; por CLASE, sin variable CSS nueva. */
+.withWeekSide .head,
+.withWeekSide .week {
+  grid-template-columns: repeat(var(--month-cols, 7), minmax(0, 1fr)) 76px;
+}
+.weekSideHead {
+  text-align: left;
+}
+.weekSide {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 2px 4px 6px;
+  border-left: 1px solid rgba(15, 30, 51, 0.1);
+}
+.weekSideNum {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--navy-500);
+}
+.weekSidePct {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--navy-900);
+}
+
+/* Panel del día elegido: solo mobile (en desktop la celda ya dice todo y el clic abre el Día). */
+.panel {
+  display: none;
+}
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.panelTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+.panelList,
+.panelWeeks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.panelWeeks {
+  margin-top: 8px;
+  border-top: 1px solid rgba(15, 30, 51, 0.08);
+}
+.panelRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 4px;
+  border: 0;
+  border-bottom: 1px solid rgba(15, 30, 51, 0.06);
+  background: transparent;
+  color: var(--navy-900);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+button.panelRow {
+  cursor: pointer;
+}
+button.panelRow:focus-visible {
+  outline: 2px solid var(--sky-700);
+  outline-offset: -2px;
+}
+.panelTime {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.panelName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panelPro {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--navy-700);
+}
+.panelTag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--navy-700);
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 30, 51, 0.2);
+}
+.panelNote,
+.panelLoad {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--navy-700);
+}
+.panelLoad {
+  color: var(--navy-900);
+}
+.panelLoadRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--navy-900);
+  border-bottom: 1px solid rgba(15, 30, 51, 0.06);
+}
+
+@media (min-width: 1280px) {
+  .lineBadge {
+    display: inline-flex;
+  }
+}
+
 /* Mobile (< 768): 7 columnas a ~50 px en 390. Celda mínima de 44 px (blanco táctil), número + glifo + cantidad. El
    desglose y las palabras salen de la vista (el aria-label del botón sigue diciendo todo). */
 @media (max-width: 767px) {
@@ -208,8 +567,58 @@
     min-height: 44px;
     border-radius: 8px;
   }
+  /* CF5-MES (§4 Mobile): 44 px por celda; Turnos = número, glifo y hasta 3 puntos; Carga = número y «62 %». Las
+     líneas, la cantidad, la columna semanal y la leyenda larga se van: el detalle va en el panel del día. */
+  .card[data-density="compact"] .cell {
+    min-height: 44px;
+  }
+  .top {
+    justify-content: center;
+  }
+  .lines,
+  .countTop,
+  .loadCount,
+  .over,
+  .weekSide,
+  .weekSideHead {
+    display: none;
+  }
+  .withWeekSide .head,
+  .withWeekSide .week {
+    grid-template-columns: repeat(var(--month-cols, 7), minmax(0, 1fr));
+  }
+  .dots {
+    display: inline-flex;
+    gap: 3px;
+    height: 6px;
+    align-items: center;
+  }
+  .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--navy-700);
+  }
+  .pct {
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .legendList {
+    gap: 2px 8px;
+  }
+  .panel {
+    display: block;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(15, 30, 51, 0.1);
+  }
+  .cell[aria-pressed="true"] {
+    outline: 2px solid var(--navy-900);
+    outline-offset: 1px;
+  }
 }
 
+/* Nada nuevo de CF5 se anima: la regla de `.cell` alcanza y el toggle no tiene transición (estado final completo). */
 @media (prefers-reduced-motion: reduce) {
   .cell {
     transition: none;

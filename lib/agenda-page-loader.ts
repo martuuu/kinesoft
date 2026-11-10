@@ -41,6 +41,14 @@ import "server-only";
  * bootstrap. `bookings` = [] y `availability` = null; el cliente del Mes pinta `month`. Sin `monthRange`, la Semana
  * corre EXACTAMENTE como antes (mismas sentencias, mismo payload; `month` = null). Lo fija
  * `tests/integration/cf2-agenda-month-loader.test.ts`.
+ *
+ * CF5-MES (MES-LD, diseño §3 «Loader»): el resumen viene con el extra del modo guardado (`prefs.monthMode ?? "turnos"`)
+ * para que el Mes pinte su modo SIN pedir nada al montar ([CF5-MES45]). Con «Turnos» la selección de profesionales es
+ * la MISMA que la página le da a los chips (`initialPractitionerSelection`: URL > guardada > rol, con la URL que la
+ * página pasa en `monthUrlSelection`): si fueran distintas, el cliente recibiría un `t` de otra selección y tendría que
+ * re-pedirlo (y mientras, mostraría nombres de profesionales que no eligió). `noShow: true` = el default de la
+ * visibilidad de «Ausentes» (el cliente re-pide si la vista los oculta). Mismo número de tx (≤ 2): el extra va en la tx
+ * del resumen (+1 sentencia con Turnos, la de los nombres; +0 con Carga).
  */
 import type { DbClient } from "@/lib/rls";
 import { runWithRls } from "@/lib/rls";
@@ -68,6 +76,7 @@ import { tenantWhatsAppActiveFor } from "@/lib/whatsapp/active-internal";
 import type { AgendaMonthSummary } from "@/lib/agenda-month-types";
 import { AgendaMonthQuery } from "@/lib/agenda-month-schemas";
 import { loadAgendaMonthSummaryInTx } from "@/lib/agenda-month-internal";
+import { initialPractitionerSelection } from "@/lib/agenda-client-state";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -143,6 +152,12 @@ export type AgendaPageData = AgendaBootstrap & {
 
 /** CF2: rango de la grilla del Mes (`monthGridRange(dayKey)` → `{ from, to }`: lunes a domingo, ≤ 42 días). */
 export type AgendaMonthRange = { from: DayKey; to: DayKey };
+
+/**
+ * CF5-MES: los parámetros de selección de la URL de `/agenda` (`?pros=`, `?practitioner=` legado), crudos. El loader
+ * los pasa a `initialPractitionerSelection` igual que la página, así el `t` del Mes es de la selección que ven los chips.
+ */
+export type AgendaMonthUrlSelection = { pros?: string | null; practitioner?: string | null };
 
 /**
  * Lecturas del bootstrap sobre una tx ya abierta. Cada una replica el `where`/orden del lector de antes
@@ -251,7 +266,13 @@ export async function agendaWhatsAppFor(tenantId: string, mode?: WhatsappMode): 
  */
 export async function loadAgendaPage(
   actor: Actor,
-  args: { monday: DayKey; patientId?: string | null; monthRange?: AgendaMonthRange | null }
+  args: {
+    monday: DayKey;
+    patientId?: string | null;
+    monthRange?: AgendaMonthRange | null;
+    /** CF5-MES: la URL de la página (solo cuenta con `monthRange`); ausente = sin `?pros=` (guardada > rol). */
+    monthUrlSelection?: AgendaMonthUrlSelection | null;
+  }
 ): Promise<AgendaPageData> {
   const { monday } = args;
   const sunday = addDays(monday, 6);
@@ -306,12 +327,34 @@ export async function loadAgendaPage(
     : Promise.all([prefsP, bootP, capsP]).then(async ([prefs, boot, caps]) => {
         if (!caps.has("agenda.viewAll")) return null;
         const locationId = boot.locations.some((l) => l.id === prefs.locationId) ? prefs.locationId : null;
-        const parsed = AgendaMonthQuery.safeParse({ ...args.monthRange, locationId });
+        // CF5-MES: un `monthMode` desconocido no llega acá (`sanitizeAgendaViewPrefs` lo omite) → «turnos».
+        const mode = prefs.monthMode ?? "turnos";
+        // Misma llamada que `app/(app)/agenda/page.tsx` (mismos `validIds` = profesionales del bootstrap, la guardada
+        // cruda y `?? null` explícito del guard [IAM-4a]: null = el actor no atiende → nunca «su agenda», cae a Todos).
+        // Con «Carga» no se usa: la carga viaja para todos y el cliente filtra (diseño §3).
+        const pros =
+          mode === "turnos"
+            ? initialPractitionerSelection({
+                url: { pros: args.monthUrlSelection?.pros, practitioner: args.monthUrlSelection?.practitioner },
+                saved: prefs.selectedPractitionerIds,
+                ownPractitionerId: actor.practitionerId ?? null,
+                validIds: boot.practitioners.map((p) => p.id),
+              }).ids
+            : [];
+        const parsed = AgendaMonthQuery.safeParse({ ...args.monthRange, locationId, include: mode, pros, noShow: true });
         if (!parsed.success) {
           logger.warn("agenda.bootstrap.monthRange_invalid", { from: args.monthRange?.from, to: args.monthRange?.to });
           return null;
         }
-        const q = { from: parsed.data.from, to: parsed.data.to, locationId: parsed.data.locationId ?? null };
+        // `pros` sale del zod ORDENADO: es el eco `t.pros` que la cache del cliente compara (`pickMonthData`).
+        const q = {
+          from: parsed.data.from,
+          to: parsed.data.to,
+          locationId: parsed.data.locationId ?? null,
+          include: parsed.data.include ?? null,
+          pros: parsed.data.pros,
+          noShow: parsed.data.noShow,
+        };
         try {
           return await runWithRls(actor.tenantId, (tx) => loadAgendaMonthSummaryInTx(tx, actor, q));
         } catch (e) {
