@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import type { Role, TenantVertical } from "@prisma/client";
@@ -25,6 +25,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SkelForm } from "@/components/ui/skeleton";
 import styles from "./configuracion.module.css";
 import { TabsBar, initialConfigTab, visibleConfigTabs, type ConfigTabAccess, type Tab } from "./controls";
+import { ConfigTabNavProvider, scrollToConfigHash, type ConfigTabNav } from "./config-tab-nav";
+import { configTabLocation } from "@/lib/path-hints";
 import type { SupportDraft } from "./panels/support-messages-panel";
 import type { PlanChoice } from "./panels/plan-change-drawer";
 import type { ExportBlockedTenant } from "./panels/export-panel";
@@ -280,9 +282,18 @@ export function ConfiguracionClient(props: Props) {
   // PL-3a: «Consultanos» del plan Libre abre Soporte con un mensaje prellenado. TK-U3: también `?nuevo=`.
   const [supportDraft, setSupportDraft] = useState<SupportDraft | null>(props.initialSupportDraft ?? null);
   const confirm = useConfirm();
+  // CF5-B: `hash` = la sección de destino (`PathHintLink` → `goTo`, «en [Horarios de Profesionales]»). La URL se
+  // actualiza ANTES de montar el panel nuevo: el que interpreta su hash al montar (Profesionales, `subTabFromHash`) ya
+  // lo encuentra. En la misma pestaña no hay nada que descartar: solo se va a la sección.
   const setTab = useCallback(
-    async (t: Tab) => {
-      if (t === tab) return;
+    async (t: Tab, hash?: string | null) => {
+      if (t === tab) {
+        if (hash) {
+          replaceConfigUrl(t, hash);
+          scrollToConfigHash(hash);
+        }
+        return;
+      }
       if (generalDirty || practitionerDirty || directoryDirty || fichasDirty || paymentsDirty || miAgendaDirty || siteDirty) {
         const where = generalDirty
           ? "General"
@@ -313,29 +324,35 @@ export function ConfiguracionClient(props: Props) {
         setMiAgendaDirty(false);
         setSiteDirty(false);
       }
-      setTabRaw(t);
-      setMpReturn(null);
       // Que la URL siga a la pestaña: un refresh (o el link copiado) vuelve a la misma. `replaceState` y no el router:
       // cambiar de pestaña no tiene que re-renderizar el server ni sumar entradas al historial.
-      try {
-        const url = new URL(window.location.href);
-        if (t === "general") url.searchParams.delete("tab");
-        else url.searchParams.set("tab", t);
-        url.searchParams.delete("mp");
-        window.history.replaceState(window.history.state, "", url);
-      } catch {
-        /* sin history: la pestaña vale igual */
-      }
+      replaceConfigUrl(t, hash);
+      setTabRaw(t);
+      setMpReturn(null);
+      if (hash) scrollToConfigHash(hash);
     },
     [tab, generalDirty, practitionerDirty, directoryDirty, fichasDirty, paymentsDirty, miAgendaDirty, siteDirty, confirm]
   );
   const can = (t: Tab) => visible.includes(t);
+  // CF5-B: lo que usan los `PathHintLink` de los paneles. `canOpen` = la misma visibilidad de la barra: un link a una
+  // pestaña que el lector no ve queda como texto (y `goTo` tampoco la abre: no hay panel que montar).
+  const visibleKey = visible.join(",");
+  const tabNav = useMemo<ConfigTabNav>(() => {
+    const open = (t: Tab) => visibleKey.split(",").includes(t);
+    return {
+      goTo: (t, hash) => {
+        if (open(t)) void setTab(t, hash);
+      },
+      canOpen: open,
+    };
+  }, [visibleKey, setTab]);
   // «Accesos de soporte»: PL-F1b (decisión de Martin, 16-oct), cualquier miembro, si la página pudo leerlos. Antes
   // era solo Titular y Administrador/a; ahora el filtro es solo el del server (`listSupportSessionsForTenant`).
   const supportAccessVisible = props.supportSessions !== null;
   const overview = props.billingOverview ?? null;
   return (
     // MB-1e: `.page` = el mismo flex de antes + el ancla de los 44 px < 768 (configuracion.module.css).
+    <ConfigTabNavProvider value={tabNav}>
     <div className={styles.page}>
       <PageHeader eyebrow="Panel del consultorio" title="Configuración" />
 
@@ -479,5 +496,14 @@ export function ConfiguracionClient(props: Props) {
         />
       )}
     </div>
+    </ConfigTabNavProvider>
   );
+}
+
+function replaceConfigUrl(t: Tab, hash?: string | null): void {
+  try {
+    window.history.replaceState(window.history.state, "", configTabLocation(window.location.href, t, hash));
+  } catch {
+    /* sin history: la pestaña vale igual */
+  }
 }

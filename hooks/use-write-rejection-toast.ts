@@ -18,21 +18,40 @@ export type WriteRejectionToastOptions = {
   matches: (reason: unknown) => boolean;
   description: (reason: unknown) => string;
   title?: string;
+  /**
+   * CF5-A: clave de dedupe del Toast (`id`). Varios rechazos seguidos (un «Guardar» repetido sin red) reemplazan el
+   * mismo Toast en vez de apilar cinco. Omitido = como antes (uno por rechazo).
+   */
+  toastId?: string;
+  /** CF5-A: se llama una vez por rechazo atrapado (la red global lo reporta con kind `action`). */
+  onMatch?: (reason: unknown) => void;
 };
 
-export function useWriteRejectionToast({ enabled, matches, description, title = "No se guardó" }: WriteRejectionToastOptions) {
+export function useWriteRejectionToast({
+  enabled,
+  matches,
+  description,
+  title = "No se guardó",
+  toastId,
+  onMatch,
+}: WriteRejectionToastOptions) {
   const toast = useToast();
   useEffect(() => {
     if (!enabled) return;
     const onRejection = (e: PromiseRejectionEvent) => {
       if (!matches(e.reason)) return;
       e.preventDefault();
-      toast.error(title, { description: description(e.reason) });
+      toast.error(title, toastId ? { description: description(e.reason), id: toastId } : { description: description(e.reason) });
+      try {
+        onMatch?.(e.reason);
+      } catch {
+        // Reportar nunca puede romper la red.
+      }
     };
     window.addEventListener("unhandledrejection", onRejection);
     return () => window.removeEventListener("unhandledrejection", onRejection);
     // `matches`/`description` suelen ser funciones de módulo; si llegan inline, re-suscribir es barato.
-  }, [enabled, matches, description, title, toast]);
+  }, [enabled, matches, description, title, toastId, onMatch, toast]);
 }
 
 /**

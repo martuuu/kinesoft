@@ -24,17 +24,19 @@ export function PinKpiModal({
   currentPinned,
   onClose,
   revenueScope = "tenant",
+  seesPlans = true,
 }: {
   open: boolean;
   currentPinned: KpiKey[];
   onClose: () => void;
   revenueScope?: KpiRevenueScope;
+  seesPlans?: boolean;
 }) {
   // EV1-A: sin `planes` (General) el picker no ofrece KPIs de planes y rotula
   // con turnos (`kpiOptionsFor`). Fuera del AppShell el default es Kine PRO.
   const modules = useTenantModules();
-  const options = kpiOptionsFor(revenueScope, modules);
-  const [pinned, setPinned] = useState<KpiKey[]>(() => pinnableKpis(currentPinned, revenueScope, modules));
+  const options = kpiOptionsFor(revenueScope, modules, seesPlans);
+  const [pinned, setPinned] = useState<KpiKey[]>(() => pinnableKpis(currentPinned, revenueScope, modules, seesPlans));
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +45,7 @@ export function PinKpiModal({
   // exit animation).
   useEffect(() => {
     if (open) {
-      setPinned(pinnableKpis(currentPinned, revenueScope, modules));
+      setPinned(pinnableKpis(currentPinned, revenueScope, modules, seesPlans));
       setError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

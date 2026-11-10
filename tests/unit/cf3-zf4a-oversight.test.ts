@@ -34,10 +34,14 @@ describe("[CF3-ZF4a6] isOversightMember", () => {
   });
 
   it("visibility.ts y dashboard.ts usan el predicado (sin copia local de OVERSIGHT_ROLES)", () => {
-    for (const f of ["lib/visibility.ts", "lib/dashboard.ts"]) {
+    // CF5-D: el token del dashboard pasó a `dashboardScopeToken` (lib/dashboard-logic.ts, puro); `dashboard.ts` lo usa.
+    for (const f of ["lib/visibility.ts", "lib/dashboard-logic.ts"]) {
       const src = readFileSync(join(process.cwd(), f), "utf8");
       expect(src, f).not.toMatch(/OVERSIGHT_ROLES\s*[:=]/);
       expect(src, f).toMatch(/isOversightMember\(/);
     }
+    const dash = readFileSync(join(process.cwd(), "lib/dashboard.ts"), "utf8");
+    expect(dash).not.toMatch(/OVERSIGHT_ROLES\s*[:=]/);
+    expect(dash).toMatch(/dashboardScopeToken\(/);
   });
 });

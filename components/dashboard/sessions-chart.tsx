@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { m } from "framer-motion";
 import { Card } from "@/components/ui/card";
 import { springSoft } from "@/lib/motion";
 import { getSessionsChart, type ChartBar, type ChartRange } from "@/lib/dashboard";
+import { barsSignature, chartSync } from "@/lib/dashboard-logic";
 import styles from "./dashboard.module.css";
 
 const RANGES: { value: ChartRange; label: string }[] = [
@@ -61,13 +62,43 @@ export function SessionsChart({
   const [failed, setFailed] = useState(false);
   const [pending, start] = useTransition();
 
+  // CF5-D (Stale-UI bug 2): antes `initialBars` se copiaba al estado una sola vez y, al marcar un turno desde
+  // «Pacientes recientes» (revalida `/dashboard`), los KPIs cambiaban y el gráfico no. Con barras nuevas del server:
+  // en Semana se adoptan; en Mes o 3 meses se vuelve a pedir ese rango (`chartSync`). La señal es la firma de las
+  // barras, no la identidad del array: `BottomRow` lo rearma en cada render y eso dispararía un pedido por render.
+  const signature = barsSignature(initialBars);
+  const lastSignature = useRef(signature);
+  const rangeRef = useRef(range);
+  rangeRef.current = range;
+  useEffect(() => {
+    if (lastSignature.current === signature) return;
+    lastSignature.current = signature;
+    const r = rangeRef.current;
+    if (chartSync(r) === "adopt") {
+      setBars(initialBars);
+      return;
+    }
+    // Lectura de fondo: si falla, quedan las barras que había (no se cambia de rango ni se muestra error).
+    let alive = true;
+    getSessionsChart(r)
+      .then((data) => {
+        if (alive && rangeRef.current === r) setBars(data);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // `initialBars` va por su firma: la identidad cambia en cada render del padre.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
+
   const setRangeAndFetch = (r: ChartRange) => {
     if (r === range) return;
     const prev = range;
     setRange(r);
+    // Estado de error: antes una lectura caída dejaba el botón marcado en un período cuyos números no llegaron (o
+    // tiraba en la transición). Ahora vuelve al anterior y lo dice.
     start(async () => {
-      // Estado de error: antes una lectura caída dejaba el botón marcado en un período cuyos números no llegaron (o
-      // tiraba en la transición). Ahora vuelve al anterior y lo dice.
       try {
         const data = await getSessionsChart(r);
         setBars(data);

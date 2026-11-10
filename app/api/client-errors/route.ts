@@ -41,6 +41,7 @@ const PayloadSchema = z.object({
   stack: trimmed(CLIENT_ERROR_LIMITS.stack).optional(),
   digest: trimmed(CLIENT_ERROR_LIMITS.digest).optional(),
   path: z.string().optional(),
+  // Lista cerrada de `lib/client-error-report.ts` (CF5-A sumó `action`: guardados que tiraron y `runSave` atrapó).
   kind: z.enum(CLIENT_ERROR_KINDS),
 });
 

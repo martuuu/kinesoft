@@ -27,9 +27,12 @@ const PinKpiModal = dynamic(() => loadPinKpiModal().then((m) => m.PinKpiModal), 
 export function PinKpiButton({
   currentPinned,
   revenueScope = "tenant",
+  seesPlans = true,
 }: {
   currentPinned: KpiKey[];
   revenueScope?: KpiRevenueScope;
+  /** CF5-D (decisión 2): sin `plans.manage` no se ofrecen las KPIs de planes. */
+  seesPlans?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // Una vez abierto queda montado: el Modal anima la salida y la segunda apertura no vuelve a pedir el chunk.
@@ -58,6 +61,7 @@ export function PinKpiButton({
           open={open}
           currentPinned={currentPinned}
           revenueScope={revenueScope}
+          seesPlans={seesPlans}
           onClose={() => setOpen(false)}
         />
       )}

@@ -21,16 +21,17 @@
  *
  * El `role="status"` se monta SIEMPRE (vacío cuando no hay nada): una región viva que aparece junto con su texto no la
  * anuncian todos los lectores de pantalla.
+ *
+ * CF5-A (§32): la lógica se generalizó en `components/ui/save-button.tsx` (`saveButtonState`, `saveButtonGuard`,
+ * `SAVE_BUTTON_COPY`) para el resto de la app. Esto queda como wrapper con los mismos exports y el mismo HTML (el
+ * «Guardado ✓» VISIBLE al lado, que los editores en línea ya usan), y lo fija `tests/unit/render/cf4-btn-inline-save`.
  */
 import { Button } from "@/components/ui/button";
+import { SAVE_BUTTON_COPY, saveButtonGuard, saveButtonState, type SaveButtonInput } from "@/components/ui/save-button";
 
-export const INLINE_SAVE_COPY = {
-  noChanges: "Sin cambios",
-  saving: "Guardando…",
-  saved: "Guardado ✓",
-} as const;
+export const INLINE_SAVE_COPY = SAVE_BUTTON_COPY;
 
-export type InlineSaveInput = { dirty: boolean; busy: boolean; justSaved: boolean; label: string };
+export type InlineSaveInput = SaveButtonInput;
 
 /** Puro: qué dice y cómo queda el botón. `busy` manda sobre todo (mientras guarda no hay «Sin cambios» ni «Guardado»). */
 export function inlineSaveState(s: InlineSaveInput): {
@@ -39,9 +40,7 @@ export function inlineSaveState(s: InlineSaveInput): {
   busy: boolean;
   showSaved: boolean;
 } {
-  if (s.busy) return { text: INLINE_SAVE_COPY.saving, disabled: true, busy: true, showSaved: false };
-  if (!s.dirty) return { text: INLINE_SAVE_COPY.noChanges, disabled: true, busy: false, showSaved: s.justSaved };
-  return { text: s.label, disabled: false, busy: false, showSaved: false };
+  return saveButtonState(s);
 }
 
 export function InlineSave({
@@ -71,15 +70,7 @@ export function InlineSave({
           {st.showSaved ? INLINE_SAVE_COPY.saved : ""}
         </span>
       )}
-      <Button
-        type="button"
-        variant="primary"
-        onClick={() => {
-          if (!st.disabled) onSave();
-        }}
-        aria-disabled={st.disabled || undefined}
-        aria-busy={st.busy || undefined}
-      >
+      <Button type="button" variant="primary" {...saveButtonGuard(st, onSave)}>
         {st.text}
       </Button>
     </div>

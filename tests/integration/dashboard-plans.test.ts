@@ -44,6 +44,7 @@ import {
 } from "@/tests/helpers/tenant-factory";
 import { addPlanSession } from "@/tests/helpers/plan-factory";
 import { asUser, asAnonymous } from "@/tests/helpers/actor";
+import { arIsoWeekKey } from "@/lib/datetime-ar";
 
 const RUN = process.env.INTEGRATION === "1";
 const DAY = 86_400_000;
@@ -174,7 +175,12 @@ describe.skipIf(!RUN)("S14 · dashboard sobre Planes", () => {
     expect(d.recent.some((r) => r.id === archivedPatientId)).toBe(false);
     expect(d.pinned.activePrograms).toBe(1);
     expect(d.pinned.activePatients).toBe(1);
-    expect(d.pinned.nearingDischarge).toBe(1);
+    // CF5-D (decisión 10): «cerca del alta» = la última sesión viva del plan es esta semana (antes: cualquier plan
+    // activo con una sesión cerrada, y este daba 1 siempre). La última viva es la de index 3 (hace 2 días): cuenta solo
+    // si cae en la semana AR de hoy. El caso completo (semana que viene, archivadas, plan no activo) está en
+    // `cf5-d-dashboard.test.ts` [CF5-D7].
+    const lastLive = new Date(Date.now() - 2 * DAY);
+    expect(d.pinned.nearingDischarge).toBe(arIsoWeekKey(lastLive) === arIsoWeekKey(new Date()) ? 1 : 0);
   });
 
   it("la Secretaria (sin clinical.read) ve la fila sin condición ni progreso", async () => {

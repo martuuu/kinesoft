@@ -242,11 +242,17 @@ describe.skipIf(!RUN)("[IAM-4a] Actor sin profesional para roles no clínicos", 
     const d = await getDashboardData();
     expect(d.revenueScope).toBe("tenant");
     expect(d.monthRevenue).not.toBeNull();
-    // Sin profesional: los KPIs «propios» no caen en lo sin asignar.
-    expect(d.todayCount).toBe(0);
-    expect(d.pinned.newPatientsMonth).toBe(0);
+    // CF5-D (decisión 2 de Martin, 10-nov): quien no atiende ve los números de TODO el consultorio, los mismos que el
+    // Titular (antes: 0, «sin profesional los KPIs propios no caen en lo sin asignar»). Ya no hay «propios» que
+    // confundir con `IS NULL`: el scope es `"all"` explícito (`dashboardScopeToken`).
+    asUser(T.userId);
+    const owner = await getDashboardData();
+    expect(d.todayCount).toBe(owner.todayCount);
+    expect(d.pinned.newPatientsMonth).toBe(owner.pinned.newPatientsMonth);
+    expect(d.pinned.newPatientsMonth).toBeGreaterThan(0);
     // PL-Z (FX4): sin ficha no hay switch del propio turnero en el menú de perfil.
     expect(d.ownPublicBooking).toBeNull();
+    asUser(billing);
     const r = await getRevenue("month");
     expect(r.ok).toBe(true);
   });
@@ -265,7 +271,9 @@ describe.skipIf(!RUN)("[IAM-4a] Actor sin profesional para roles no clínicos", 
     const d = await getDashboardData();
     expect(d.revenueScope).toBe("none");
     expect(d.monthRevenue).toBeNull();
-    expect(d.pinned.newPatientsMonth).toBe(0);
+    // CF5-D (decisión 2): los números del consultorio (antes 0), sin ingresos ni KPIs de planes.
+    expect(d.pinned.newPatientsMonth).toBeGreaterThan(0);
+    expect(d.seesPlans).toBe(false);
     // PL-Z (FX4): sin ficha no hay switch del propio turnero en el menú de perfil.
     expect(d.ownPublicBooking).toBeNull();
     const r = await getRevenue("month");

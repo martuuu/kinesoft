@@ -12,9 +12,8 @@ import { runWithRls, type DbClient } from "@/lib/rls";
 import { getActor, type Actor } from "@/lib/session";
 import { getMemberAccess, memberCapabilitiesForActor } from "@/lib/authz";
 import { isClinicalMember } from "@/lib/roles";
-import { isOversightMember } from "@/lib/roles-core";
 import { modulesFor } from "@/lib/tenant-modules";
-import { visibilityForActor, bulkPatientAccess } from "@/lib/visibility";
+import { bulkPatientAccess } from "@/lib/visibility";
 import { liveProgramWhere, liveSessionWhere } from "@/lib/plan-predicates";
 import { planSessionOrdinals } from "@/lib/plan-display";
 import { getUserPreferences } from "@/lib/preferences";
@@ -26,6 +25,19 @@ import {
 } from "@/lib/billing-internal";
 import { tags, ttl } from "@/lib/cache-tags";
 import { toARDateKey, toARDow, localToARIso, arIsoWeekKey } from "@/lib/datetime-ar";
+import {
+  NO_PRACTITIONER_SCOPE,
+  adherencePctOf,
+  countBookings,
+  dashboardScopeToken,
+  dashboardWindows,
+  greetingHonorific,
+  resolveDashboardScope,
+  scopeNeedsSharedView,
+  weekBars,
+  type ChartBar as LogicChartBar,
+  type ChartRange as LogicChartRange,
+} from "@/lib/dashboard-logic";
 import { formatARS } from "@/lib/format";
 import type { KpiKey, Preferences } from "@/lib/preferences-constants";
 import { RevenueRangeSchema } from "@/lib/preferences-schemas";
@@ -70,6 +82,20 @@ export type DashboardCashToday = Omit<CashTodaySummary, "rows"> & { rows: Dashbo
 
 export type DashboardData = {
   greetingName: string;
+  /**
+   * CF5-D (decisión 3): honorífico del saludo («Klga.», «Dr.», «Lic.» de respaldo en Kine) o `null` (Secretaria, Titular
+   * que no atiende, General sin honorífico cargado). Lo arma `greetingHonorific` (`lib/dashboard-logic.ts`) con
+   * `Practitioner.honorific`, leído en el mismo `select` de la ficha propia (0 sentencias más). Antes la pantalla le
+   * ponía «Lic.» a cualquiera en un consultorio de Kine. Opcional en el TIPO solo por los fixtures de render de otras
+   * sesiones (como `cashToday`): `loadDashboard` SIEMPRE lo setea.
+   */
+  greetingHonorific?: string | null;
+  /**
+   * CF5-D (decisión 2): el actor tiene `plans.manage`. Sin eso no se dibujan los KPIs de planes («Planes en curso»,
+   * «Cerca del alta») ni el recordatorio de altas, y sus números viajan en 0 (salen de la entrada `"all"` del cache que
+   * comparte con el Titular). Opcional en el tipo por los fixtures (ausente = `true`, lo de antes de CF5).
+   */
+  seesPlans?: boolean;
   /**
    * PL-Z (FX4): el switch «Aparece en el turnero online» del propio profesional va en el menú de perfil (el
    * Profesional no tiene Configuración). `null` = el actor no tiene ficha de profesional (Secretaria, Admin que no
@@ -147,7 +173,8 @@ export type DashboardData = {
    * `pf1-dashboard`, `revenue-card`): `loadDashboard` SIEMPRE lo setea (objeto o `null`).
    *
    * Cache: NO va en `dashboard:counts`. Esa clave es por tenant + token de visibilidad, y la Secretaria comparte el
-   * token `no-practitioner` con Facturación: cacheada ahí, Facturación heredaría la tarjeta, y un cobro (que no
+   * token con Facturación (desde CF5-D, `"all"`, también con el Titular): cacheada ahí, los demás heredarían la
+   * tarjeta, y un cobro (que no
    * siempre revalida el tag `dashboard`: el webhook de MP no lo hace) quedaría viejo hasta el TTL. Se calcula en la
    * tx de la página, por request, como los ingresos: nunca más vieja que la carga.
    */
@@ -165,6 +192,8 @@ export type DashboardData = {
 type DashboardCounts = Omit<
   DashboardData,
   | "greetingName"
+  | "greetingHonorific"
+  | "seesPlans"
   | "pinnedKpis"
   | "reminderDismissed"
   | "reminderKey"
@@ -184,48 +213,24 @@ type DashboardCounts = Omit<
   next: (DashboardData["next"][number] & { patientId: string | null; serviceName: string })[];
 };
 
-/**
- * IAM-4a: token de scope de un actor SIN profesional (Secretaria, Facturación) que tampoco «ve todo». No choca con
- * un id real (los ids son cuid) ni con `"all"`. Va en la clave del cache como cualquier scope.
- */
-const NO_PRACTITIONER_SCOPE = "no-practitioner";
-
-/**
- * PF2-a: prefijo del token de un profesional clínico que no es Titular. Si ve todo depende de
- * `Tenant.sharedPatientView`, que no viene en el Actor: se lee ADENTRO de la tx de los counts (solo en un miss).
- * Antes el scope salía de `visibilityForActor` en una tx propia previa a los counts, y con el acceso por fila
- * (A2b) DESPUÉS de los counts eran 3 tx en serie como mínimo (C-PF8: ≤ 2 en frío). Este token tampoco choca con
- * un id ni con `"all"`. Un profesional de un consultorio con vista compartida tiene así su propia entrada (mismos
- * números que la de `"all"`): más cardinalidad, ninguna mezcla. Cambiar `sharedPatientView` revalida
- * `/dashboard` (`setSharedPatientView`), y eso vence estas entradas (tag implícito de la ruta en `unstable_cache`).
- */
-const SHARED_VIEW_PENDING = "pending-shared:";
-
 /** Filas de «Pacientes recientes» y cuántas sesiones cerradas se miran para juntar esos pacientes distintos. */
 const RECENT_ROWS = 4;
 const RECENT_SCAN = 40;
 
-/** Scope de visibilidad del actor como token primitivo (va en las claves de cache). */
-function dashboardScopeFor(actor: { practitionerId: string | null }, seesAll: boolean): "all" | string {
-  return seesAll ? "all" : actor.practitionerId ?? NO_PRACTITIONER_SCOPE;
-}
-
 /**
- * PF2-a: el token de scope de los counts SIN query. Espeja `memberTier` + `visibilityForActor`
- * (lib/visibility.ts): soporte o miembro no clínico (PD-13) → nunca «ve todo»; Titular clínico (oversight) →
- * `"all"`; el resto (profesional) → `"all"` solo con `sharedPatientView`, que se resuelve adentro
- * (`SHARED_VIEW_PENDING`). La membresía sale del Actor (`getMemberAccess`, misma fila de la foto: cero queries);
- * sin fila, el mismo default que `memberTier` (PRACTITIONER clínico).
+ * El token de scope de los counts SIN query: `dashboardScopeToken` (`lib/dashboard-logic.ts`, puro, con el porqué).
+ * La membresía sale del Actor (`getMemberAccess`, misma fila de la foto: cero queries).
+ *
+ * PF2-a: `SHARED_VIEW_PENDING` (profesional clínico que no es Titular) se resuelve ADENTRO de la tx de los counts, solo
+ * en un miss: antes el scope salía de `visibilityForActor` en una tx propia previa a los counts y eran 3 tx en serie
+ * como mínimo (C-PF8: ≤ 2 en frío). Un profesional de un consultorio con vista compartida tiene así su propia entrada
+ * (mismos números que la de `"all"`): más cardinalidad, ninguna mezcla. Cambiar `sharedPatientView` revalida
+ * `/dashboard` (`setSharedPatientView`), y eso vence estas entradas (tag implícito de la ruta en `unstable_cache`).
+ *
+ * CF5-D: quien no atiende y el soporte → `"all"` (antes su token «propio»: ceros). Ver `dashboardScopeToken`.
  */
 async function countsScopeTokenFor(actor: Actor): Promise<string> {
-  const own = actor.practitionerId ?? NO_PRACTITIONER_SCOPE;
-  if (actor.support) return own;
-  const m = (await getMemberAccess(actor)) ?? { role: "PRACTITIONER" as const, clinical: true };
-  if (!isClinicalMember(m)) return own;
-  // El mismo predicado que `memberTier` (lib/visibility.ts), co-titular incluido (CT-INT, H2): si no coincidieran, los
-  // counts del dashboard no serían lo que `visibilityForActor` le abre. CF3 ZF4a: antes era una copia de OVERSIGHT_ROLES.
-  if (isOversightMember(m)) return "all";
-  return `${SHARED_VIEW_PENDING}${own}`;
+  return dashboardScopeToken(await getMemberAccess(actor), !!actor.support, actor.practitionerId);
 }
 
 /**
@@ -265,26 +270,19 @@ const _loadDashboardCounts = unstable_cache(
     // argumento porque adentro del cache no hay actor.
     withPlans: boolean
   ): Promise<DashboardCounts> => {
-    // `dayKey` is the AR "YYYY-MM-DD"; anchor every period boundary to the
-    // AR wall-clock so ranges don't drift into the prev/next day on a UTC
-    // host. AR has no DST, so day math via fixed 24h steps is exact.
+    // `dayKey` is the AR "YYYY-MM-DD"; los bordes van anclados a la hora de pared AR (`dashboardWindows`).
+    // CF5-D: `now` es el reloj REAL del cálculo (antes, las 12:00 AR del día: «Próximos» perdía los turnos de la
+    // mañana y mostraba los de la tarde que ya pasaron). Con el TTL de 60 s, el mismo margen que `lapsedCut`.
     const DAY_MS = 86_400_000;
-    const today = new Date(localToARIso(`${dayKey}T00:00:00`));
-    const tomorrow = new Date(today.getTime() + DAY_MS);
-    // Mid-day AR anchor for "upcoming" lower bounds (stable within the day).
-    const now = new Date(localToARIso(`${dayKey}T12:00:00`));
-    const mondayOffset = (toARDow(today) + 6) % 7; // 0 = Monday
-    const weekStart = new Date(today.getTime() - mondayOffset * DAY_MS);
-    const nextWeekStart = new Date(weekStart.getTime() + 7 * DAY_MS);
-    const ym = dayKey.slice(0, 7); // "YYYY-MM" in AR
-    const monthStart = new Date(localToARIso(`${ym}-01T00:00:00`));
+    const clock = new Date();
+    const { today, tomorrow, weekStart, nextWeekStart, monthStart, upcomingFrom: now } = dashboardWindows(dayKey, clock);
 
     return runWithRls(tenantId, async (tx) => {
       // PF2-a: el profesional ve todo solo con la vista compartida del consultorio (`visibilityForActor`).
       let scope: "all" | string = scopeToken;
-      if (scopeToken.startsWith(SHARED_VIEW_PENDING)) {
+      if (scopeNeedsSharedView(scopeToken)) {
         const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { sharedPatientView: true } });
-        scope = t?.sharedPatientView ? "all" : scopeToken.slice(SHARED_VIEW_PENDING.length);
+        scope = resolveDashboardScope(scopeToken, t?.sharedPatientView === true);
       }
       const seesAll = scope === "all";
       // IAM-4a: sin profesional, condiciones imposibles (no `IS NULL`): los KPIs «propios» valen 0.
@@ -302,9 +300,9 @@ const _loadDashboardCounts = unstable_cache(
       // ganaba nada salvo conexiones (mismo razonamiento que `revenueAmountsInTx`). Mismas sentencias.
       // CF4 ZF1 (ZA-2): la reserva del turnero vencida sin pago no es un turno (E2: «no aparece»; `isLapsedPublicHold`).
       // Inicio la contaba en «Turnos de hoy» y la listaba en «Próximos turnos» con el nombre del paciente, aunque la
-      // agenda ya no la muestra. El corte usa el reloj REAL (no el `now` de mediodía del cache): con el cache de 60 s
-      // una reserva que vence en ese minuto puede verse hasta el próximo refresco. Mismas sentencias.
-      const lapsedCut = notLapsedPublicHoldWhere(new Date());
+      // agenda ya no la muestra. El corte usa el reloj REAL: con el cache de 60 s una reserva que vence en ese minuto
+      // puede verse hasta el próximo refresco. Mismas sentencias.
+      const lapsedCut = notLapsedPublicHoldWhere(clock);
       const todayCount = await tx.booking.count({
         where: {
           tenantId,
@@ -334,17 +332,19 @@ const _loadDashboardCounts = unstable_cache(
           })
         // EV1-A: sin planes "Pacientes activos" valía 0 siempre. En General la
         // misma KPI es "Pacientes atendidos" (`GENERAL_KPI_COPY`): pacientes
-        // distintos con un turno COMPLETED en los últimos 30 días, con el mismo
-        // scope de turnos que `todayCount` (sin profesional → 0). Una sola query
-        // acotada por fecha; no se agrega para Kine.
+        // distintos con un turno realizado en los últimos 30 días, con el mismo
+        // scope de turnos que `todayCount`. Una sola query acotada por fecha;
+        // no se agrega para Kine. CF5-D (decisión 1): «realizado» = COMPLETED o
+        // CONFIRMED que ya pasó, como en las barras (`bookingOutcome`): un
+        // consultorio que nunca marca «Realizado» veía 0 atendidos.
         : (
             await tx.booking.findMany({
               where: {
                 tenantId,
                 ...bookingWhere,
-                status: "COMPLETED",
                 patientId: { not: null },
                 scheduledFor: { gte: new Date(tomorrow.getTime() - 30 * DAY_MS), lt: tomorrow },
+                OR: [{ status: "COMPLETED" }, { status: "CONFIRMED", scheduledFor: { lte: clock } }],
               },
               distinct: ["patientId"],
               select: { patientId: true },
@@ -360,13 +360,20 @@ const _loadDashboardCounts = unstable_cache(
             },
           })
         : 0;
+      // CF5-D (decisión 10): «cerca del alta» = la ÚLTIMA sesión viva del plan es esta semana (lunes→domingo AR): una
+      // sesión viva en la semana y ninguna viva desde el lunes que viene. Antes contaba cualquier plan activo con una
+      // sesión cerrada (casi todos), y el recordatorio decía «N pacientes terminan su plan esta semana». Misma
+      // sentencia (un `count` con dos subconsultas), misma tx: el presupuesto de `pf2-dashboard-budget` no se mueve.
       const nearingDischarge = withPlans
         ? await tx.treatmentProgram.count({
             where: {
               tenantId,
               status: "ACTIVE",
               ...liveProgramWhere,
-              sessions: { some: { ...liveSessionWhere, completedAt: { not: null } } },
+              AND: [
+                { sessions: { some: { ...liveSessionWhere, scheduledFor: { gte: weekStart, lt: nextWeekStart } } } },
+                { sessions: { none: { ...liveSessionWhere, scheduledFor: { gte: nextWeekStart } } } },
+              ],
               ...(seesAll ? {} : { patient: patientWhere }),
             },
           })
@@ -496,26 +503,12 @@ const _loadDashboardCounts = unstable_cache(
         nextAppts.map((b) => ({ practitionerId: b.practitionerId, serviceId: b.serviceId }))
       );
 
-      const bars = ["L", "M", "M", "J", "V", "S", "D"].map((d, i) => {
-        const dayStart = new Date(weekStart.getTime() + i * DAY_MS);
-        const dayEnd = new Date(dayStart.getTime() + DAY_MS);
-        let c = 0;
-        let a = 0;
-        for (const b of weekBookings) {
-          if (b.scheduledFor >= dayStart && b.scheduledFor < dayEnd) {
-            if (b.status === "COMPLETED" || b.status === "CONFIRMED") c++;
-            else if (b.status === "NO_SHOW" || b.status === "CANCELLED") a++;
-          }
-        }
-        return { d, c, a };
-      });
-
+      // CF5-D: el resultado de cada turno es `bookingOutcome` (lib/dashboard-logic.ts), el mismo que el gráfico por
+      // rango (`getSessionsChart`). Antes: CONFIRMED futuro = realizado y CANCELLED = ausente.
+      const bars = weekBars(weekBookings, weekStart, clock);
       const weekSessions = bars.reduce((s, b) => s + b.c, 0);
-      const totalSlots = weekSessions + bars.reduce((s, b) => s + b.a, 0);
-      // [PF2-a] D4 de VX0-b: sin turnos con resultado no hay adherencia que mostrar. Antes valía 100 y un
-      // consultorio nuevo veía «100 % de adherencia» sin un solo turno; la UI lo tapaba recalculando el
-      // denominador con `weeklyBars` (components/dashboard/kpi-view.ts).
-      const adherencePct = totalSlots ? Math.round((weekSessions / totalSlots) * 100) : null;
+      // [PF2-a] D4 de VX0-b: sin turnos con resultado no hay adherencia que mostrar (`null`, nunca 100 sobre 0).
+      const adherencePct = adherencePctOf(bars);
 
       return {
         todayCount,
@@ -635,8 +628,11 @@ async function loadDashboard(
 ): Promise<{ data: DashboardData; preferences: Preferences; bookingDays: number[] }> {
   const now = new Date();
   const dayKey = toARDateKey(now);
-  const withPlans = modulesFor(actor.entitlements).has("planes");
-  const scopeToken = await countsScopeTokenFor(actor);
+  const modules = modulesFor(actor.entitlements);
+  const withPlans = modules.has("planes");
+  // CF5-D: la membresía se lee una vez (sale del Actor, sin query) para el scope y para el saludo.
+  const member = await getMemberAccess(actor);
+  const scopeToken = dashboardScopeToken(member, !!actor.support, actor.practitionerId);
 
   // Per-tenant cache via dynamically tagged wrapper. The static
   // `_loadDashboardCounts` provides the underlying compute; this thin
@@ -699,7 +695,8 @@ async function loadDashboard(
     const own = practitionerId
       ? await tx.practitioner.findFirst({
           where: { id: practitionerId, tenantId },
-          select: { id: true, publicBookingEnabled: true },
+          // CF5-D: + `honorific` para el saludo (decisión 3), en el mismo select: 0 sentencias más.
+          select: { id: true, publicBookingEnabled: true, honorific: true },
         })
       : null;
     // S14r: el widget arranca en el período que el usuario dejó elegido. El mes va siempre (KPI); la semana se
@@ -725,6 +722,7 @@ async function loadDashboard(
       ownPublicBooking: own
         ? { practitionerId: own.id, enabled: own.publicBookingEnabled, myMp: mpConnectMode() !== "off" }
         : null,
+      ownHonorific: own?.honorific ?? null,
       monthRevenue,
       revenue,
       bookingDays,
@@ -742,8 +740,13 @@ async function loadDashboard(
   // string. Se rehidratan acá para que el cliente reciba `Date` de verdad.
   const toDate = (d: Date | string | null) => (d ? new Date(d) : null);
 
+  // CF5-D (decisión 2): los KPIs de planes y el recordatorio, solo con `plans.manage`. Quien no lo tiene comparte la
+  // entrada `"all"` del cache con el Titular: los números de planes se pisan con 0 acá, por request, y no viajan.
+  const seesPlans = caps.has("plans.manage");
   const data: DashboardData = {
     ...counts,
+    pinned: seesPlans ? counts.pinned : { ...counts.pinned, activePrograms: 0, nearingDischarge: 0 },
+    seesPlans,
     monthRevenue: page.monthRevenue,
     revenue: page.revenue,
     revenueScope: revenueScope.kind,
@@ -774,6 +777,12 @@ async function loadDashboard(
     ),
     // DIR-0: sin nombre real el saludo va sin nombre («Hola 👋»), no «Hola, Usuario».
     greetingName: greetingFirstName(actor.practitionerName),
+    // CF5-D (decisión 3): «Lic.» de respaldo solo para quien atiende en Kine (`sesiones`, el criterio de la pantalla).
+    greetingHonorific: greetingHonorific({
+      honorific: page.ownHonorific,
+      clinical: !actor.support && !!practitionerId && isClinicalMember(member ?? { role: "PRACTITIONER", clinical: true }),
+      kine: modules.has("sesiones"),
+    }),
     pinnedKpis: prefs.pinnedKpis,
     reminderDismissed: page.reminderDismissed,
     reminderKey,
@@ -990,9 +999,65 @@ export async function getRevenue(range: RevenueRange): Promise<ActionResult<Reve
 // Sessions chart — refetchable from the client via range toggle
 // ──────────────────────────────────────────────────────────────────────
 
-export type ChartRange = "week" | "month" | "3m";
+export type ChartRange = LogicChartRange;
 
-export type ChartBar = { label: string; done: number; missed: number };
+export type ChartBar = LogicChartBar;
+
+/** Un balde del gráfico: rótulo y `[start, end)`. */
+type ChartBucket = { label: string; start: Date; end: Date };
+
+/** Los baldes del rango para el día AR de `now` (semana por día, mes por semana, 3 meses por mes calendario). */
+function chartBuckets(range: ChartRange, now: Date): ChartBucket[] {
+  const DAY_MS = 86_400_000;
+  const nowKey = toARDateKey(now); // "YYYY-MM-DD" in AR
+
+  if (range === "week") {
+    const weekStart = startOfWeek(now); // AR Monday midnight
+    return ["L", "M", "M", "J", "V", "S", "D"].map((label, i) => {
+      const ds = new Date(weekStart.getTime() + i * DAY_MS);
+      return { label, start: ds, end: new Date(ds.getTime() + DAY_MS) };
+    });
+  }
+
+  if (range === "month") {
+    const ym = nowKey.slice(0, 7); // "YYYY-MM" in AR
+    const [my, mm] = ym.split("-").map(Number);
+    const start = new Date(localToARIso(`${ym}-01T00:00:00`));
+    const nextYm = mm === 12 ? `${my + 1}-01` : `${my}-${String(mm + 1).padStart(2, "0")}`;
+    const end = new Date(localToARIso(`${nextYm}-01T00:00:00`));
+    // Bucket by ISO-week within the month.
+    const buckets: ChartBucket[] = [];
+    let cur = new Date(start);
+    let w = 1;
+    while (cur < end) {
+      const next = new Date(cur.getTime() + 7 * DAY_MS);
+      buckets.push({ label: `S${w}`, start: cur, end: next < end ? next : end });
+      cur = next;
+      w++;
+    }
+    return buckets;
+  }
+
+  // 3m: bucket by AR calendar month for the last 3 months.
+  const [cy, cm] = nowKey.slice(0, 7).split("-").map(Number); // cm is 1-based
+  const buckets: ChartBucket[] = [];
+  for (let i = 2; i >= 0; i--) {
+    // Absolute 0-based month index, normalised across year boundaries.
+    const abs = cy * 12 + (cm - 1) - i;
+    const sy = Math.floor(abs / 12);
+    const sm = abs % 12; // 0-based month
+    const startYm = `${sy}-${String(sm + 1).padStart(2, "0")}`;
+    const start = new Date(localToARIso(`${startYm}-01T00:00:00`));
+    const nextYm = sm === 11 ? `${sy + 1}-01` : `${sy}-${String(sm + 2).padStart(2, "0")}`;
+    const end = new Date(localToARIso(`${nextYm}-01T00:00:00`));
+    buckets.push({
+      label: start.toLocaleDateString("es-AR", { month: "short", timeZone: "America/Argentina/Buenos_Aires" }),
+      start,
+      end,
+    });
+  }
+  return buckets;
+}
 
 export async function getSessionsChart(range: ChartRange): Promise<ChartBar[]> {
   const actor = await getActor();
@@ -1006,92 +1071,28 @@ export async function getSessionsChart(range: ChartRange): Promise<ChartBar[]> {
   //
   // Mismo scope que `weeklyBars` (`_loadDashboardCounts`): antes esta action
   // contaba TODO el consultorio y un profesional sin «ver todo» veía sus turnos
-  // en la carga inicial y los de todos al tocar "Semana". Sin profesional (y
-  // sin ver todo) no hay turnos propios: barras en 0.
-  const own = bookingScopeWhere(dashboardScopeFor(actor, (await visibilityForActor(actor)).seesAll));
-  const load = (start: Date, end: Date) =>
-    runWithRls(actor.tenantId, (tx) => tx.booking.findMany({
-      where: { tenantId: actor.tenantId, ...own, scheduledFor: { gte: start, lt: end } },
-      select: { scheduledFor: true, status: true },
-    }));
-
-  const DAY_MS = 86_400_000;
-  const nowKey = toARDateKey(now); // "YYYY-MM-DD" in AR
-
-  if (range === "week") {
-    const weekStart = startOfWeek(now); // AR Monday midnight
-    const end = new Date(weekStart.getTime() + 7 * DAY_MS);
-    const rows = await load(weekStart, end);
-    const labels = ["L", "M", "M", "J", "V", "S", "D"];
-    return labels.map((label, i) => {
-      const ds = new Date(weekStart.getTime() + i * DAY_MS);
-      const de = new Date(ds.getTime() + DAY_MS);
-      return countBookings(rows, ds, de, label);
-    });
-  }
-
-  if (range === "month") {
-    const ym = nowKey.slice(0, 7); // "YYYY-MM" in AR
-    const [my, mm] = ym.split("-").map(Number);
-    const start = new Date(localToARIso(`${ym}-01T00:00:00`));
-    const nextYm = mm === 12 ? `${my + 1}-01` : `${my}-${String(mm + 1).padStart(2, "0")}`;
-    const end = new Date(localToARIso(`${nextYm}-01T00:00:00`));
-    const rows = await load(start, end);
-    // Bucket by ISO-week within the month.
-    const buckets: ChartBar[] = [];
-    let cur = new Date(start);
-    let w = 1;
-    while (cur < end) {
-      const next = new Date(cur.getTime() + 7 * DAY_MS);
-      buckets.push(countBookings(rows, cur, next < end ? next : end, `S${w}`));
-      cur = next;
-      w++;
+  // en la carga inicial y los de todos al tocar "Semana".
+  //
+  // CF5-D: el scope es el MISMO token que los counts (`dashboardScopeToken`), resuelto en la misma tx. Antes salía de
+  // `visibilityForActor` (una tx previa) y, para quien no atiende, daba barras en 0 como la carga inicial. Y es UNA tx
+  // con UNA lectura del rango entero (antes, 3 meses = 3 tx en serie + la de visibilidad). Cada turno se clasifica con
+  // `bookingOutcome`, igual que `weeklyBars`.
+  const token = await countsScopeTokenFor(actor);
+  const buckets = chartBuckets(range, now);
+  const from = buckets[0].start;
+  const to = buckets[buckets.length - 1].end;
+  const rows = await runWithRls(actor.tenantId, async (tx) => {
+    let scope: "all" | string = token;
+    if (scopeNeedsSharedView(token)) {
+      const t = await tx.tenant.findUnique({ where: { id: actor.tenantId }, select: { sharedPatientView: true } });
+      scope = resolveDashboardScope(token, t?.sharedPatientView === true);
     }
-    return buckets;
-  }
-
-  // 3m: bucket by AR calendar month for the last 3 months.
-  const [cy, cm] = nowKey.slice(0, 7).split("-").map(Number); // cm is 1-based
-  const buckets: ChartBar[] = [];
-  for (let i = 2; i >= 0; i--) {
-    // Absolute 0-based month index, normalised across year boundaries.
-    const abs = cy * 12 + (cm - 1) - i;
-    const sy = Math.floor(abs / 12);
-    const sm = abs % 12; // 0-based month
-    const startYm = `${sy}-${String(sm + 1).padStart(2, "0")}`;
-    const start = new Date(localToARIso(`${startYm}-01T00:00:00`));
-    const nextYm = sm === 11 ? `${sy + 1}-01` : `${sy}-${String(sm + 2).padStart(2, "0")}`;
-    const end = new Date(localToARIso(`${nextYm}-01T00:00:00`));
-    const rows = await load(start, end);
-    buckets.push(
-      countBookings(
-        rows,
-        start,
-        end,
-        start.toLocaleDateString("es-AR", {
-          month: "short",
-          timeZone: "America/Argentina/Buenos_Aires",
-        })
-      )
-    );
-  }
-  return buckets;
-}
-
-function countBookings(
-  rows: { scheduledFor: Date; status: string }[],
-  start: Date,
-  end: Date,
-  label: string
-): ChartBar {
-  let done = 0;
-  let missed = 0;
-  for (const r of rows) {
-    if (r.scheduledFor < start || r.scheduledFor >= end) continue;
-    if (r.status === "COMPLETED" || r.status === "CONFIRMED") done++;
-    else if (r.status === "NO_SHOW" || r.status === "CANCELLED") missed++;
-  }
-  return { label, done, missed };
+    return tx.booking.findMany({
+      where: { tenantId: actor.tenantId, ...bookingScopeWhere(scope), scheduledFor: { gte: from, lt: to } },
+      select: { scheduledFor: true, status: true },
+    });
+  });
+  return buckets.map((b) => countBookings(rows, b.start, b.end, b.label, now));
 }
 
 // ──────────────────────────────────────────────────────────────────────

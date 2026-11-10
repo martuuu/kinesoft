@@ -31,6 +31,11 @@ export const CLIENT_ERROR_LIMITS = { message: 1024, stack: 4096, digest: 128, pa
  * HF-1a: `realtime` no es un boundary sino el beacon del hub de tiempo real (HF-1b): cuando el canal queda rechazado
  * de forma permanente (auth del `phx_join`, action vieja), el motivo no salía del navegador y en prod nadie lo veía.
  * El mensaje es el `diag` del hub (paso + código + motivo recortado), nunca el token.
+ *
+ * CF5-A: `action` no es un boundary sino un guardado que TIRÓ (red, error redactado con `digest`, bug del cliente) y
+ * que `runSave` (`lib/save-action-core.ts`) atrapó para que no llegue al error boundary. Sin este reporte, sacar esos
+ * throws del boundary los habría escondido (diseño UX §7 riesgo 2). También lo usa la red global
+ * (`components/layout/write-rejection-net.tsx`) para lo que se escapa del hook.
  */
 export const CLIENT_ERROR_KINDS = [
   "global",
@@ -42,11 +47,14 @@ export const CLIENT_ERROR_KINDS = [
   "onboarding",
   "invite",
   "realtime",
+  "action",
 ] as const;
 export type ClientErrorKind = (typeof CLIENT_ERROR_KINDS)[number];
 /** HF-1a: el kind del beacon de realtime (lo usa HF-1b), exportado para no repetir el literal. */
 export type RealtimeClientErrorKind = Extract<ClientErrorKind, "realtime">;
 export const REALTIME_CLIENT_ERROR_KIND: RealtimeClientErrorKind = "realtime";
+/** CF5-A: el kind de los guardados que tiraron (`runSave` y la red global). */
+export const ACTION_CLIENT_ERROR_KIND: Extract<ClientErrorKind, "action"> = "action";
 
 export type ClientErrorPayload = {
   message: string;

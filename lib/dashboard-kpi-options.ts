@@ -9,15 +9,22 @@
  */
 import type { TenantModule } from "@/lib/tenant-modules";
 import { DEFAULT_PREFERENCES, type KpiKey } from "@/lib/preferences-constants";
+/**
+ * CF5-D (§3.6 del diseño): rótulos y descripciones que dicen lo que se cuenta. Antes: «Pacientes activos» para los que
+ * tienen un plan en curso, «Programs ACTIVE» (inglés y jerga), «Altas este mes» para los pacientes NUEVOS (en un
+ * consultorio «alta» es el fin del tratamiento) y «Confirmadas + completadas», que contaba también lo que todavía no
+ * pasó. Desde CF5-D un turno confirmado que ya pasó cuenta como realizado, los futuros no tienen resultado y los
+ * cancelados no son ausentes (`bookingOutcome`, decisión 1).
+ */
 export const KPI_OPTIONS: { key: KpiKey; label: string; description: string }[] = [
-  { key: "activePatients", label: "Pacientes activos", description: "Con plan en curso" },
-  { key: "weekSessions", label: "Sesiones esta semana", description: "Confirmadas + completadas" },
-  { key: "activePrograms", label: "Planes en curso", description: "Programs ACTIVE" },
+  { key: "activePatients", label: "Pacientes con plan en curso", description: "Con al menos un plan activo" },
+  { key: "weekSessions", label: "Sesiones esta semana", description: "Realizadas en lo que va de la semana" },
+  { key: "activePrograms", label: "Planes en curso", description: "Planes activos del consultorio" },
   { key: "todayCount", label: "Turnos de hoy", description: "Sin contar cancelados" },
   { key: "monthRevenue", label: "Ingresos del mes", description: "Mercado Pago + copagos cobrados" },
-  { key: "adherence", label: "Adherencia semanal", description: "Realizadas / total" },
-  { key: "nearingDischarge", label: "Cerca del alta", description: "Programas casi terminados" },
-  { key: "newPatientsMonth", label: "Pacientes nuevos", description: "Altas este mes" },
+  { key: "adherence", label: "Adherencia semanal", description: "Realizadas sobre realizadas y ausentes" },
+  { key: "nearingDischarge", label: "Cerca del alta", description: "Planes cuya última sesión es esta semana" },
+  { key: "newPatientsMonth", label: "Pacientes nuevos", description: "Cargados este mes" },
 ];
 
 /**
@@ -41,15 +48,25 @@ export type KpiRevenueScope = "tenant" | "own" | "none";
  * rol: es una preferencia de pantalla, no un dato; lo que filtra la plata es
  * `revenueScopeFor` en `lib/dashboard.ts`.
  */
-export function kpiOptionsFor(scope: KpiRevenueScope, modules?: KpiModules): typeof KPI_OPTIONS {
+export function kpiOptionsFor(scope: KpiRevenueScope, modules?: KpiModules, seesPlans = true): typeof KPI_OPTIONS {
   const byScope =
     scope === "tenant"
       ? KPI_OPTIONS
       : scope === "none"
         ? KPI_OPTIONS.filter((o) => o.key !== "monthRevenue")
         : KPI_OPTIONS.map((o) => (o.key === "monthRevenue" ? { ...o, label: "Tus ingresos del mes" } : o));
-  return modules ? byModules(byScope, modules) : byScope;
+  const byPlans = seesPlans ? byScope : byScope.filter((o) => !PLAN_KPIS.has(o.key));
+  return modules ? byModules(byPlans, modules) : byPlans;
 }
+
+/**
+ * CF5-D (decisión 2 de Martin): los KPIs que son de PLANES. Sin `plans.manage` (Secretaria, Facturación, Titular que no
+ * atiende) no se ofrecen ni se dibujan: desde CF5-D esos roles ven los números de todo el consultorio y el loader les
+ * manda estos dos en 0 (`DashboardData.seesPlans`). «Pacientes con plan en curso» no está: es un conteo de pacientes.
+ * `seesPlans` es opcional en las tres funciones (default `true` = lo de antes) para no romper a los callers que todavía
+ * no lo pasan (el selector y «Ajustes»: handoff CF5-D).
+ */
+const PLAN_KPIS: ReadonlySet<KpiKey> = new Set<KpiKey>(["activePrograms", "nearingDischarge"]);
 
 /**
  * EV1-A: lo que hace falta de los módulos del consultorio. Lo cumplen tanto el
@@ -84,8 +101,8 @@ function byModules(opts: typeof KPI_OPTIONS, modules: KpiModules): typeof KPI_OP
 /** EV1-A: rótulos de General. Los usa también la tarjeta del dashboard (mismo texto en picker y KPI). */
 export const GENERAL_KPI_COPY = {
   activePatients: { label: "Pacientes atendidos", description: "Con un turno realizado en los últimos 30 días" },
-  weekSessions: { label: "Turnos esta semana", description: "Confirmados + realizados" },
-  adherence: { label: "Asistencia semanal", description: "Realizados / total" },
+  weekSessions: { label: "Turnos esta semana", description: "Realizados en lo que va de la semana" },
+  adherence: { label: "Asistencia semanal", description: "Realizados sobre realizados y ausentes" },
 } as const;
 
 /** EV1-A: la fila por defecto de un consultorio sin `planes` (la de Kine trae dos KPIs de planes). */
@@ -102,15 +119,16 @@ export const GENERAL_DEFAULT_PINNED_KPIS: KpiKey[] = ["activePatients", "weekSes
 export function effectivePinnedKpis(
   pinned: readonly KpiKey[],
   scope: KpiRevenueScope,
-  modules?: KpiModules
+  modules?: KpiModules,
+  seesPlans = true
 ): KpiKey[] {
-  const keep = pinnableKpis(pinned, scope, modules);
+  const keep = pinnableKpis(pinned, scope, modules, seesPlans);
   if (!modules || modules.has("planes")) return keep;
   const isKineDefault =
     pinned.length === DEFAULT_PREFERENCES.pinnedKpis.length &&
     pinned.every((k, i) => k === DEFAULT_PREFERENCES.pinnedKpis[i]);
   if (!isKineDefault && keep.length > 0) return keep;
-  return pinnableKpis(GENERAL_DEFAULT_PINNED_KPIS, scope, modules);
+  return pinnableKpis(GENERAL_DEFAULT_PINNED_KPIS, scope, modules, seesPlans);
 }
 
 /**
@@ -118,7 +136,12 @@ export function effectivePinnedKpis(
  * oculta (ingresos para la Secretaria) no cuenta para el "N de 6" ni se
  * re-guarda: al guardar desde el picker se cae, porque ese rol nunca la ve.
  */
-export function pinnableKpis(pinned: readonly KpiKey[], scope: KpiRevenueScope, modules?: KpiModules): KpiKey[] {
-  const keys = new Set(kpiOptionsFor(scope, modules).map((o) => o.key));
+export function pinnableKpis(
+  pinned: readonly KpiKey[],
+  scope: KpiRevenueScope,
+  modules?: KpiModules,
+  seesPlans = true
+): KpiKey[] {
+  const keys = new Set(kpiOptionsFor(scope, modules, seesPlans).map((o) => o.key));
   return pinned.filter((k) => keys.has(k));
 }

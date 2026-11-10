@@ -59,6 +59,8 @@ const zeroWeek = ["L", "M", "M", "J", "V", "S", "D"].map((d) => ({ d, c: 0, a: 0
 
 const base: DashboardData = {
   greetingName: "Martina",
+  // CF5-D: el honorífico lo arma el server (`greetingHonorific`); acá, el de una profesional de Kine sin cargarlo.
+  greetingHonorific: "Lic.",
   todayCount: 0,
   weeklyBars: zeroWeek,
   pinned: {

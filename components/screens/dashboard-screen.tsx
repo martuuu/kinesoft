@@ -24,6 +24,7 @@ import type { DashboardData } from "@/lib/dashboard";
 import { dismissReminder, restoreReminder } from "@/lib/notifications";
 import type { KpiKey, Preferences } from "@/lib/preferences-constants";
 import { effectivePinnedKpis } from "@/lib/dashboard-kpi-options";
+import { greetingLine } from "@/lib/dashboard-logic";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { MiniCalendar } from "@/components/dashboard/mini-calendar";
 import { SessionsChart } from "@/components/dashboard/sessions-chart";
@@ -73,9 +74,12 @@ export function DashboardScreen({
   // la tarjeta "Últimas sesiones registradas" (siempre vacía ahí) no se monta.
   // Fuera del provider el default es Kine PRO: lo de siempre.
   const modules = useTenantModules();
-  const hasPlans = modules.has("planes");
   const hasSessions = modules.has("sesiones");
-  const pinnedKpis = effectivePinnedKpis(data.pinnedKpis, data.revenueScope, modules);
+  // CF5-D (decisión 2): sin `plans.manage` (Secretaria, Facturación, Titular que no atiende) no hay KPIs de planes ni
+  // recordatorio de altas. Ausente en el DTO (fixtures viejos) = lo de antes.
+  const seesPlans = data.seesPlans ?? true;
+  const hasPlans = modules.has("planes") && seesPlans;
+  const pinnedKpis = effectivePinnedKpis(data.pinnedKpis, data.revenueScope, modules, seesPlans);
 
   // PL-F1c: acá había un efecto que, al montar, pisaba la paleta de Tweaks con `preferences.palette`: elegías otra
   // en Tweaks (que solo iba a localStorage) y al pasar por Inicio volvía la anterior. Ahora la paleta del server la
@@ -86,11 +90,13 @@ export function DashboardScreen({
       <div className={styles.main}>
         <DashHeader
           name={data.greetingName}
+          honorific={data.greetingHonorific ?? null}
           todayCount={data.todayCount}
           kine={hasSessions}
           withSearch={useSidebar}
         />
-        {hasPlans && (
+        {/* CF5-D: con 0 no hay recordatorio (ni la píldora «Recordatorio oculto · 0 pacientes»). */}
+        {hasPlans && data.pinned.nearingDischarge > 0 && (
           <ReminderSlot
             initiallyDismissed={data.reminderDismissed}
             nearingDischarge={data.pinned.nearingDischarge}
@@ -110,6 +116,7 @@ export function DashboardScreen({
           })}
           pinnedKpis={pinnedKpis}
           revenueScope={data.revenueScope}
+          seesPlans={seesPlans}
         />
         <BottomRow bars={data.weeklyBars} recent={hasSessions ? data.recent : null} />
       </div>
@@ -188,16 +195,21 @@ function DashSettingsButton({
  * como acción (solo con sidebar: el topbar y la barra mobile tienen el suyo). Antes era un `<div>` a mano con un emoji
  * en el saludo y, con la barra superior, la página no tenía `<h1>`.
  *
- * `kine` = el consultorio tiene `sesiones` (Kinesiología). El "Lic." y las "sesiones" son de Kine; en General el
- * profesional no es necesariamente licenciado y lo que se agenda son turnos.
+ * `kine` = el consultorio tiene `sesiones` (Kinesiología): lo que se agenda son «sesiones»; en General, turnos.
+ *
+ * CF5-D (decisión 3): el honorífico lo decide el server (`DashboardData.greetingHonorific`: el de la ficha del
+ * profesional, o «Lic.» de respaldo solo para quien atiende en Kine). Antes acá se le ponía «Lic.» a cualquiera en un
+ * consultorio de Kine, también a la Secretaria.
  */
 function DashHeader({
   name,
+  honorific,
   todayCount,
   kine,
   withSearch,
 }: {
   name: string;
+  honorific: string | null;
   todayCount: number;
   kine: boolean;
   withSearch: boolean;
@@ -208,7 +220,7 @@ function DashHeader({
     <div className={styles.oHeader}>
       <PageHeader
         // DIR-0: sin nombre cargado el saludo va sin nombre (`greetingName` = ""), nunca con el email.
-        eyebrow={name ? `Hola, ${kine ? "Lic. " : ""}${name}` : "Hola"}
+        eyebrow={greetingLine(name, honorific)}
         title={
           <>
             Hoy tenés{" "}
@@ -262,32 +274,44 @@ function ReminderSlot({
           nearingDischarge={nearingDischarge}
           reminderKey={reminderKey}
           onRestore={() => setHidden(false)}
+          onFail={() => setHidden(true)}
         />
       ) : (
         <HeroReminder
           nearingDischarge={nearingDischarge}
           reminderKey={reminderKey}
           onDismiss={() => setHidden(true)}
+          onFail={() => setHidden(false)}
         />
       )}
     </div>
   );
 }
 
+/**
+ * CF5-D: «Mostrar» y «Más tarde» son optimistas (§1d del diseño: sin toast de éxito; si falla, vuelve al estado
+ * anterior). Antes no había try y un throw de la action (sin red) tiraba Inicio entero al `error.tsx`.
+ */
 function RestoreReminderPill({
   nearingDischarge,
   reminderKey,
   onRestore,
+  onFail,
 }: {
   nearingDischarge: number;
   reminderKey: string;
   onRestore: () => void;
+  onFail: () => void;
 }) {
   const [pending, start] = useTransition();
   const restore = () => {
     onRestore();
     start(async () => {
-      await restoreReminder(reminderKey);
+      try {
+        if (!(await restoreReminder(reminderKey)).ok) onFail();
+      } catch {
+        onFail();
+      }
     });
   };
   return (
@@ -296,7 +320,7 @@ function RestoreReminderPill({
         Recordatorio oculto · {nearingDischarge}{" "}
         {nearingDischarge === 1 ? "paciente" : "pacientes"} cerca del alta
       </span>
-      <Button variant="primary" type="button" onClick={restore} disabled={pending} style={{ padding: "6px 14px" }}>
+      <Button variant="primary" type="button" onClick={restore} disabled={pending} busy={pending} style={{ padding: "6px 14px" }}>
         {pending ? "Restaurando…" : "Mostrar"}
       </Button>
     </div>
@@ -311,17 +335,23 @@ function HeroReminder({
   nearingDischarge,
   reminderKey,
   onDismiss,
+  onFail,
 }: {
   nearingDischarge: number;
   reminderKey: string;
   onDismiss: () => void;
+  onFail: () => void;
 }) {
   const [pending, start] = useTransition();
   const dismiss = () => {
-    // Optimistic — hide immediately, persist in the background.
+    // Optimistic — hide immediately, persist in the background (si falla, vuelve: ver `RestoreReminderPill`).
     onDismiss();
     start(async () => {
-      await dismissReminder({ key: reminderKey, hours: 24 * 7 });
+      try {
+        if (!(await dismissReminder({ key: reminderKey, hours: 24 * 7 })).ok) onFail();
+      } catch {
+        onFail();
+      }
     });
   };
   return (
@@ -356,10 +386,12 @@ function PinnedRow({
   kpis,
   pinnedKpis,
   revenueScope,
+  seesPlans,
 }: {
   kpis: KpiView[];
   pinnedKpis: KpiKey[];
   revenueScope: DashboardData["revenueScope"];
+  seesPlans: boolean;
 }) {
   return (
     <section className={styles.oKpis} aria-labelledby="dash-kpis-title">
@@ -367,7 +399,7 @@ function PinnedRow({
         <h2 id="dash-kpis-title" className={styles.kpiHeadLabel} style={{ margin: 0 }}>
           <IconBookmark size={14} /> Indicadores fijados
         </h2>
-        <PinKpiButton currentPinned={pinnedKpis} revenueScope={revenueScope} />
+        <PinKpiButton currentPinned={pinnedKpis} revenueScope={revenueScope} seesPlans={seesPlans} />
       </div>
       <div className={styles.kpiGrid}>
         {kpis.length === 0 ? (

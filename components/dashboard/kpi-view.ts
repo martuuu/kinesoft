@@ -8,7 +8,7 @@
  * (`weeklyBars`, la misma fuente que usa el server) y sin turnos se muestra «—» y «Sin turnos esta semana».
  */
 import type { KpiKey } from "@/lib/preferences-constants";
-import { GENERAL_KPI_COPY } from "@/lib/dashboard-kpi-options";
+import { GENERAL_KPI_COPY, KPI_OPTIONS } from "@/lib/dashboard-kpi-options";
 import { formatARS } from "@/lib/format";
 import type { DashboardData } from "@/lib/dashboard";
 
@@ -27,6 +27,11 @@ export function weekSlots(bars: DashboardData["weeklyBars"]): number {
 /** «90%», o «—» si la semana no tiene turnos con resultado (nunca un 100 % sobre 0). */
 export function adherenceText(pct: number | null, slots: number): string {
   return pct != null && slots > 0 ? `${pct}%` : "—";
+}
+
+/** El rótulo del selector (`KPI_OPTIONS`): la tarjeta y el selector dicen lo mismo. */
+function labelOf(key: KpiKey): string {
+  return KPI_OPTIONS.find((o) => o.key === key)?.label ?? key;
 }
 
 export function dashboardKpis(p: {
@@ -51,8 +56,11 @@ export function dashboardKpis(p: {
     activePatients: {
       icon: "users",
       n: pinned.activePatients.toString(),
-      l: hasPlans ? "Pacientes activos" : GENERAL_KPI_COPY.activePatients.label,
-      delta: hasPlans ? `+${pinned.newPatientsMonth} este mes` : "Últimos 30 días",
+      // CF5-D (§3.6): el número son los pacientes con un plan activo, no «activos» en general; y el delta son los
+      // pacientes NUEVOS del mes (`newPatientsMonth`), no los que se sumaron a un plan: antes «+2 este mes» se leía
+      // como «2 planes más». Mismo rótulo que el selector (`KPI_OPTIONS`).
+      l: hasPlans ? labelOf("activePatients") : GENERAL_KPI_COPY.activePatients.label,
+      delta: hasPlans ? `+${pinned.newPatientsMonth} ${pinned.newPatientsMonth === 1 ? "nuevo" : "nuevos"} este mes` : "Últimos 30 días",
       tone: "sky",
     },
     weekSessions: {
@@ -66,7 +74,8 @@ export function dashboardKpis(p: {
       icon: "activity",
       n: pinned.activePrograms.toString(),
       l: "Planes en curso",
-      delta: `${pinned.nearingDischarge} cerca del alta`,
+      // CF5-D (decisión 10): «cerca del alta» = la última sesión del plan es esta semana. Se dice así.
+      delta: `${pinned.nearingDischarge} ${pinned.nearingDischarge === 1 ? "termina" : "terminan"} esta semana`,
       tone: "soft",
     },
     todayCount: {
@@ -102,7 +111,7 @@ export function dashboardKpis(p: {
       icon: "heart",
       n: pinned.nearingDischarge.toString(),
       l: "Cerca del alta",
-      delta: "Planes a revisar",
+      delta: "Última sesión esta semana",
       tone: "soft",
     },
     newPatientsMonth: {

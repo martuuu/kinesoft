@@ -133,6 +133,8 @@ reset). Este archivo resume cómo se ejecuta; el detalle vive en `.docs/`.
   de crear. **Nada de librerías de UI nuevas.**
 - Los formularios de carga van en **Drawer**, con un dirty-guard. Las confirmaciones, con `useConfirm`: nunca
   `window.confirm/alert`.
+- Toda escritura del cliente pasa por `useSaveAction` (`hooks/use-save-action.ts`): botón «Guardando…» al instante,
+  sin doble clic, toast según sus reglas y ningún throw al error boundary. Ratchets CF5 (`cf5-save-ratchets`) solo bajan.
 - **Color en la agenda:** la barra lateral es el servicio, el fondo es el estado y la opacidad es el filtro. El plan
   y el profesional se marcan con canales **no cromáticos** (chip, avatar, iniciales).
 - **La agenda de la Secretaria es crítica:** varios profesionales, días y pacientes simultáneos. Toda pantalla de

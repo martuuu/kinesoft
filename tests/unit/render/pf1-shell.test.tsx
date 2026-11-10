@@ -79,7 +79,7 @@ const SHELL_ENTRIES = [
   "components/layout/tweaks-context.tsx",
   "components/providers/ui-providers.tsx",
   "components/layout/access-banner.tsx",
-  "components/layout/read-only-write-guard.tsx",
+  "components/layout/write-rejection-net.tsx",
   "components/layout/support-banner.tsx",
 ];
 const EXTS = [".ts", ".tsx"];

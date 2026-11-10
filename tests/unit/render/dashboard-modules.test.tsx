@@ -184,6 +184,7 @@ describe("DashboardScreen · General", () => {
     expect(text).not.toContain("Planes en curso");
     expect(text).not.toContain("Cerca del alta");
     expect(text).not.toContain("Pacientes activos");
+    expect(text).not.toContain("Pacientes con plan en curso");
   });
 
   it("gráfico 'Turnos' y sin 'Últimas sesiones registradas'", () => {
@@ -203,12 +204,16 @@ describe("DashboardScreen · Kine (golden)", () => {
     ["Kine FREE", KINE_FREE],
   ] as const) {
     it(`${name}: lo de siempre`, () => {
-      const text = screen(modules).replace(/<[^>]+>/g, " ");
+      // CF5-D (decisión 3): el «Lic.» lo decide el server (`greetingHonorific`), no el módulo: acá llega armado.
+      const text = screen(modules, { ...data, greetingHonorific: "Lic." }).replace(/<[^>]+>/g, " ");
       expect(text).toContain("Hola, Lic. Martina");
       expect(text).toMatch(/Hoy tenés\s+3\s+sesiones\s+agendadas/);
       expect(text).toContain("Buscar paciente, ejercicio…");
       expect(text).toContain("paciente termina su plan");
-      expect(text).toContain("Pacientes activos");
+      // [CF5-D8] «Pacientes con plan en curso» con «+N nuevos este mes» (antes «Pacientes activos» / «+N este mes»).
+      expect(text).toContain("Pacientes con plan en curso");
+      expect(text).toContain("+2 nuevos este mes");
+      expect(text).toContain("1 termina esta semana");
       expect(text).toContain("Sesiones esta semana");
       expect(text).toContain("90% adherencia");
       expect(text).toContain("Planes en curso");
@@ -248,5 +253,56 @@ describe("[PL-Z FX4] menú de perfil del dashboard", () => {
     expect(profileMenuProps.at(-1)?.ownPublicBooking).toEqual({ practitionerId: "pr-1", enabled: false });
     screen(null, data);
     expect(profileMenuProps.at(-1)?.ownPublicBooking).toBeNull();
+  });
+});
+
+describe("[CF5-D] Inicio de quien no atiende, recordatorio y textos de los KPIs", () => {
+  // La Secretaria: lo que arma `loadDashboard` para ella (sin `plans.manage` y sin honorífico).
+  const secretaria: DashboardData = { ...data, greetingName: "María", greetingHonorific: null, seesPlans: false };
+
+  it("[CF5-D4] la Secretaria ve «Hola, María», nunca «Hola, Lic. María» (aunque el consultorio sea de Kine)", () => {
+    const text = screen(KINE_FREE, secretaria).replace(/<[^>]+>/g, " ");
+    expect(text).toContain("Hola, María");
+    expect(text).not.toContain("Lic.");
+  });
+
+  it("[CF5-D6] sin `plans.manage`: ni KPIs de planes (aunque estén fijados) ni recordatorio de altas", () => {
+    const pinned: KpiKey[] = ["activePrograms", "nearingDischarge", "todayCount"];
+    const text = screen(KINE_FREE, { ...secretaria, pinnedKpis: pinned }).replace(/<[^>]+>/g, " ");
+    expect(text).not.toContain("Planes en curso");
+    expect(text).not.toContain("Cerca del alta");
+    expect(text).not.toContain("Recordatorio");
+    expect(text).toContain("Turnos hoy");
+    expect(effectivePinnedKpis(pinned, "none", KINE_FREE, false)).toEqual(["todayCount"]);
+    expect(kpiOptionsFor("none", KINE_FREE, false).map((o) => o.key)).not.toEqual(
+      expect.arrayContaining(["activePrograms"])
+    );
+    // Control: el Profesional (con `plans.manage`) los sigue viendo.
+    const pro = screen(KINE_FREE, { ...data, pinnedKpis: pinned, seesPlans: true }).replace(/<[^>]+>/g, " ");
+    expect(pro).toContain("Planes en curso");
+    expect(pro).toContain("Cerca del alta");
+  });
+
+  it("[CF5-D7] con 0 planes que terminan esta semana no hay recordatorio ni la píldora «Recordatorio oculto»", () => {
+    const zero = { ...data, pinned: { ...data.pinned, nearingDischarge: 0 } };
+    for (const reminderDismissed of [false, true]) {
+      const text = screen(KINE_FREE, { ...zero, reminderDismissed }).replace(/<[^>]+>/g, " ");
+      expect(text).not.toContain("Recordatorio");
+      expect(text).not.toContain("terminan su plan");
+    }
+    // Control: con 1, el recordatorio está.
+    expect(screen(KINE_FREE, data).replace(/<[^>]+>/g, " ")).toContain("paciente termina su plan esta semana");
+  });
+
+  it("[CF5-D8] el selector dice qué cuenta cada KPI (sin jerga ni «alta» por «paciente nuevo»)", () => {
+    const by = Object.fromEntries(KPI_OPTIONS.map((o) => [o.key, o]));
+    expect(by.activePatients).toMatchObject({ label: "Pacientes con plan en curso", description: "Con al menos un plan activo" });
+    expect(by.weekSessions.description).toBe("Realizadas en lo que va de la semana");
+    expect(by.activePrograms.description).toBe("Planes activos del consultorio");
+    expect(by.adherence.description).toBe("Realizadas sobre realizadas y ausentes");
+    expect(by.nearingDischarge.description).toBe("Planes cuya última sesión es esta semana");
+    expect(by.newPatientsMonth.description).toBe("Cargados este mes");
+    const all = KPI_OPTIONS.map((o) => `${o.label} ${o.description}`).join(" | ");
+    expect(all).not.toMatch(/Programs|ACTIVE|Altas|Confirmadas \+/);
   });
 });

@@ -14,7 +14,7 @@ import { ownPhotoUrlFor } from "@/lib/user-photo-logic";
 import { getAccessSnapshot, getSessionBlock, tryGetActor } from "@/lib/session";
 import { mpConnectMode, tenantAccessEnforcement } from "@/lib/env";
 import { AccessBanner, bannerAudienceFor } from "@/components/layout/access-banner";
-import { ReadOnlyWriteGuard } from "@/components/layout/read-only-write-guard";
+import { WriteRejectionNet, type WriteNetMode } from "@/components/layout/write-rejection-net";
 import { canWrite, effectiveMode } from "@/lib/tenant-access";
 import { SupportBanner } from "@/components/layout/support-banner";
 import { shellTenantChoice } from "@/components/layout/shell-tenant-choice";
@@ -261,6 +261,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     palette: brandRow.palette,
   };
   const enforcement = tenantAccessEnforcement();
+  // CF5-A (§32, decisión 4 de Martin): la red de escrituras que se escapan del hook va SIEMPRE (antes solo en lectura
+  // real). En soporte, `off`: la banda de soporte tiene su propia red con su copy (las dos juntas = dos Toasts). Envuelve
+  // al shell entero porque además le da el modo por contexto a `useSaveAction` (copy de un error redactado).
+  const netMode: WriteNetMode = actor.support
+    ? "off"
+    : !canWrite(effectiveMode(actor.access.mode, enforcement))
+      ? "read-only"
+      : "normal";
   return (
     <UIProviders>
       {/* VX F-d: paleta sin flash. Corre antes del primer pintado del shell (está antes en el HTML) y pone
@@ -283,54 +291,53 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         // escritorio arranquen con la elegida, sin flash.
         initialReceptionLayout={prefs.agendaView.receptionLayout}
       >
-        <AppShell
-          isPlatformAdmin={actor.isPlatformAdmin}
-          // PL-F1c: avatar y menú de cuenta de la barra superior. `practitionerName` ya pasa por `displayUserName`
-          // (nunca el email, decisión 19).
-          userName={actor.practitionerName}
-          ownPublicBooking={ownPublicBooking}
-          modules={modules}
-          vertical={actor.entitlements.vertical}
-          caps={caps}
-          // CF2 (P-NAV): sin cobros online no hay «Cobros» en el nav (`onlinePaymentsOnly`). Antes se sacaba
-          // `billing.collect` de `caps` (`shellNavCaps`), y eso le habría escondido «Caja» a la Secretaria.
-          onlinePayments={onlinePayments}
-          realtime={realtime}
-          alertViewer={alertViewer}
-          initialAlertPrefs={initialAlertPrefs}
-          // IAM-3b (decisión 6: un usuario, varios consultorios): el selector del sidebar usa la MISMA foto que el
-          // gate (`getTenantChoiceState` de arriba, cache por request): ninguna query más. Solo los consultorios
-          // usables de esta sesión. El activo es el del Actor (lo que la app está mostrando).
-          // BO3-F: en soporte, sin selector (porqué en `shellTenantChoice`).
-          tenantOptions={shellChoice.options}
-          activeTenantId={actor.tenantId}
-          switchTenantAction={shellChoice.switchAction}
-          banner={
-            actor.support ? <SupportBanner tenantName={actor.tenantName} endSupportAction={endSupport} /> : null
-          }
-          // IN (§27): sesión «de navegador» → `IdleLogout` con minutos, tag de la sesión y hora del server.
-          idle={idle.kind === "on" ? idle.idle : null}
-          // HD-9 (§27): con el directorio apagado, «Mi perfil público» no se ofrece (la página da 404). 0 sentencias.
-          publicProfile={directoryMode() !== "off"}
-          brand={brand}
-          // CF3b PH-U1: avatar con la foto propia (null = iniciales). Ver `userPhotoP`.
-          userPhotoUrl={userPhotoUrl}
-        >
-          {/* BO1-A: prueba por vencer, gracia o solo lectura (modo REAL; visible con `banner`/`enforce`). BO3-F: en
-              soporte habla en tercera persona del consultorio (el superadmin no es el titular) y suma suspendido/baja,
-              que el soporte sí puede mirar. */}
-          {/* BO-Z B4: el llamado a escribir a soporte es para titular/admin; el resto lee «Avisale al titular». */}
-          <AccessBanner
-            access={actor.access}
-            enforcement={enforcement}
-            support={!!actor.support}
-            audience={bannerAudienceFor(role)}
-          />
-          {/* BO-Z B10: red de escrituras rechazadas en solo lectura REAL (modo efectivo). En soporte no: ya la monta la
-              banda de soporte con su propio copy. */}
-          {!actor.support && !canWrite(effectiveMode(actor.access.mode, enforcement)) && <ReadOnlyWriteGuard />}
-          {children}
-        </AppShell>
+        <WriteRejectionNet mode={netMode}>
+          <AppShell
+            isPlatformAdmin={actor.isPlatformAdmin}
+            // PL-F1c: avatar y menú de cuenta de la barra superior. `practitionerName` ya pasa por `displayUserName`
+            // (nunca el email, decisión 19).
+            userName={actor.practitionerName}
+            ownPublicBooking={ownPublicBooking}
+            modules={modules}
+            vertical={actor.entitlements.vertical}
+            caps={caps}
+            // CF2 (P-NAV): sin cobros online no hay «Cobros» en el nav (`onlinePaymentsOnly`). Antes se sacaba
+            // `billing.collect` de `caps` (`shellNavCaps`), y eso le habría escondido «Caja» a la Secretaria.
+            onlinePayments={onlinePayments}
+            realtime={realtime}
+            alertViewer={alertViewer}
+            initialAlertPrefs={initialAlertPrefs}
+            // IAM-3b (decisión 6: un usuario, varios consultorios): el selector del sidebar usa la MISMA foto que el
+            // gate (`getTenantChoiceState` de arriba, cache por request): ninguna query más. Solo los consultorios
+            // usables de esta sesión. El activo es el del Actor (lo que la app está mostrando).
+            // BO3-F: en soporte, sin selector (porqué en `shellTenantChoice`).
+            tenantOptions={shellChoice.options}
+            activeTenantId={actor.tenantId}
+            switchTenantAction={shellChoice.switchAction}
+            banner={
+              actor.support ? <SupportBanner tenantName={actor.tenantName} endSupportAction={endSupport} /> : null
+            }
+            // IN (§27): sesión «de navegador» → `IdleLogout` con minutos, tag de la sesión y hora del server.
+            idle={idle.kind === "on" ? idle.idle : null}
+            // HD-9 (§27): con el directorio apagado, «Mi perfil público» no se ofrece (la página da 404). 0 sentencias.
+            publicProfile={directoryMode() !== "off"}
+            brand={brand}
+            // CF3b PH-U1: avatar con la foto propia (null = iniciales). Ver `userPhotoP`.
+            userPhotoUrl={userPhotoUrl}
+          >
+            {/* BO1-A: prueba por vencer, gracia o solo lectura (modo REAL; visible con `banner`/`enforce`). BO3-F: en
+                soporte habla en tercera persona del consultorio (el superadmin no es el titular) y suma suspendido/baja,
+                que el soporte sí puede mirar. */}
+            {/* BO-Z B4: el llamado a escribir a soporte es para titular/admin; el resto lee «Avisale al titular». */}
+            <AccessBanner
+              access={actor.access}
+              enforcement={enforcement}
+              support={!!actor.support}
+              audience={bannerAudienceFor(role)}
+            />
+            {children}
+          </AppShell>
+        </WriteRejectionNet>
       </TweaksProvider>
     </UIProviders>
   );

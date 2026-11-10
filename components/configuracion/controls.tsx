@@ -4,66 +4,21 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import type { Role } from "@prisma/client";
 import styles from "./configuracion.module.css";
 import type { TenantModule } from "@/lib/tenant-modules";
+import { CONFIG_TAB_KEYS, CONFIG_TAB_LABEL, type ConfigTabKey } from "@/lib/path-hints";
 
-export type Tab =
-  | "general"
-  | "sedes"
-  | "profesionales"
-  | "servicios"
-  | "obras-sociales"
-  | "cobros-online"
-  | "whatsapp"
-  | "diagnosticos"
-  | "directorio"
-  | "sitio-web"
-  | "usuarios"
-  | "plan"
-  | "facturacion"
-  | "mi-agenda"
-  | "avisos"
-  | "mis-fichas"
-  | "mercado-pago"
-  | "soporte"
-  | "exportar";
+/**
+ * CF5-B: la lista de pestañas, su orden y sus rótulos viven en `lib/path-hints.ts` (`ConfigTabKey`), para que los
+ * links de los avisos («habilitalo en [Profesionales] de Configuración»), los errores del server y los mails nombren
+ * una pestaña con el mismo tipo y el mismo rótulo que la barra. Qué pestaña ve cada uno sigue acá (`TAB_DEFS`).
+ */
+export type Tab = ConfigTabKey;
 
 /**
  * BO3-F: las pestañas se pueden abrir por URL (`/configuracion?tab=soporte`: el mail `support_access` lleva a
- * «Accesos de soporte»). Lo que no sea una pestaña conocida cae en General.
+ * «Accesos de soporte»). Lo que no sea una pestaña conocida cae en General. Para qué link existe cada `?tab=`, ver
+ * `CONFIG_TAB_KEYS`.
  */
-export const CONFIG_TABS: readonly Tab[] = [
-  "general",
-  "sedes",
-  "profesionales",
-  "servicios",
-  "obras-sociales",
-  // TP-3a: `?tab=cobros-online` es la vuelta del callback de Mercado Pago (cuenta del consultorio) y el link de la
-  // campana «Reconectá el Mercado Pago del consultorio». Quien no la ve (la Secretaría, Facturación) cae en su primera.
-  "cobros-online",
-  // WA-U1 (C-WA9): `?tab=whatsapp` es el link de la campana WHATSAPP_ACCOUNT (reconectar, medio de pago en Meta).
-  "whatsapp",
-  "diagnosticos",
-  // DIR-3c: `?tab=directorio` (el link «Configurar» de una futura comunicación del directorio).
-  "directorio",
-  // CF3 (D-CF3-10): `?tab=sitio-web` = Configuración › «Sitio web» (activar la sede `/<slug>`, frase y descripción).
-  "sitio-web",
-  "usuarios",
-  "plan",
-  // PL-3a (PL-D21): `?tab=facturacion` es el link de los mails de cobro (cargo nuevo, vencido, comprobante revisado).
-  "facturacion",
-  // CF2 (T.C): `?tab=mi-agenda` = «Configuración › Mi agenda» (CF4: el pie del mail «Nuevo turno online» ahora manda a
-  // «Avisos»). CF4 NAV: `?tab=mi-agenda#servicios` = la sección «Servicios y precios» (aviso «sin servicios» de la agenda).
-  "mi-agenda",
-  // CF4 PNU (D-CF4-5): `?tab=avisos` = «Configuración › Avisos», adonde mandan el pie del mail «Nuevo turno online», la
-  // notificación de prueba y la línea de «Mi agenda».
-  "avisos",
-  // FC-3i: `?tab=mis-fichas` (firma, matrícula y carpeta de respaldo de cada profesional).
-  "mis-fichas",
-  // TP-3a: `?tab=mercado-pago` = vuelta del callback (cuenta propia) y link de la campana «Reconectá tu Mercado Pago».
-  "mercado-pago",
-  "soporte",
-  // BO5-C: `?tab=exportar` es el link del mail `tenant_export_request` (Plataforma le pide el export al titular).
-  "exportar",
-];
+export const CONFIG_TABS: readonly Tab[] = CONFIG_TAB_KEYS;
 
 export function parseConfigTab(raw: string | string[] | null | undefined): Tab {
   const v = Array.isArray(raw) ? raw[0] : raw;
@@ -150,46 +105,46 @@ const admin = (a: ConfigTabAccess) => a.tenantAdmin;
 // `module`: la pestaña solo existe si el consultorio tiene ese módulo (EV0). Diagnósticos = condiciones propias del
 // catálogo de diagnóstico: un consultorio General no lo tiene. Es UX; cada action tiene su propio gate.
 const TAB_DEFS: readonly TabDef[] = [
-  { key: "general", label: "General", visible: admin },
-  { key: "sedes", label: "Sedes", visible: admin },
-  { key: "profesionales", label: "Profesionales", visible: admin },
-  { key: "servicios", label: "Servicios", visible: admin },
+  { key: "general", label: CONFIG_TAB_LABEL["general"], visible: admin },
+  { key: "sedes", label: CONFIG_TAB_LABEL["sedes"], visible: admin },
+  { key: "profesionales", label: CONFIG_TAB_LABEL["profesionales"], visible: admin },
+  { key: "servicios", label: CONFIG_TAB_LABEL["servicios"], visible: admin },
   // [PF1.1-config · C5] Sentence case en todas («Obras sociales», como «Plan y uso» y «Exportar datos»).
-  { key: "obras-sociales", label: "Obras sociales", visible: admin },
+  { key: "obras-sociales", label: CONFIG_TAB_LABEL["obras-sociales"], visible: admin },
   // TP-3a: la plata del turnero es lo delicado (decisión 1 de Martin, 19-oct): nunca la Secretaría ni Facturación.
-  { key: "cobros-online", label: "Cobros online", visible: (a) => !!a.sensitive && !!a.onlinePayments },
+  { key: "cobros-online", label: CONFIG_TAB_LABEL["cobros-online"], visible: (a) => !!a.sensitive && !!a.onlinePayments },
   // WA-U1: con `WHATSAPP_MODE=off` (default de prod hasta que Meta apruebe) la pestaña no existe.
-  { key: "whatsapp", label: "WhatsApp", visible: (a) => !!a.sensitive && !!a.whatsapp },
-  { key: "diagnosticos", label: "Diagnósticos", module: "diagnostico", visible: admin },
+  { key: "whatsapp", label: CONFIG_TAB_LABEL["whatsapp"], visible: (a) => !!a.sensitive && !!a.whatsapp },
+  { key: "diagnosticos", label: CONFIG_TAB_LABEL["diagnosticos"], module: "diagnostico", visible: admin },
   // DIR-3c: con el directorio en `off` (default de prod hasta que Martin lo prenda) la pestaña no existe: publicar en
   // algo que el público todavía no ve sería un switch sin efecto.
   // T3d-1g: Directorio y Usuarios son lo delicado (`tenant.sensitive`): la Secretaria con «Configuración» no los ve.
-  { key: "directorio", label: "Directorio", visible: (a) => a.tenantAdmin && !!a.sensitive && !!a.directory },
+  { key: "directorio", label: CONFIG_TAB_LABEL["directorio"], visible: (a) => a.tenantAdmin && !!a.sensitive && !!a.directory },
   // CF3 (D-CF3-10): la sede pública del consultorio la prende el Titular (`tenant.sensitive`, lo mismo que exigen
   // `getSiteSettings`/`updateSiteSettings`). Después de «Directorio»: las dos son la cara pública del consultorio.
-  { key: "sitio-web", label: "Sitio web", visible: (a) => !!a.sensitive },
-  { key: "usuarios", label: "Usuarios", visible: (a) => a.team && !!a.sensitive },
+  { key: "sitio-web", label: CONFIG_TAB_LABEL["sitio-web"], visible: (a) => !!a.sensitive },
+  { key: "usuarios", label: CONFIG_TAB_LABEL["usuarios"], visible: (a) => a.team && !!a.sensitive },
   // CF3b: la suscripción a la plataforma es del Titular principal (o de quien él delegue «Planes y pagos»), nunca del
   // co-titular.
-  { key: "plan", label: "Plan y uso", visible: (a) => a.billing && !a.coOwner },
-  { key: "facturacion", label: "Facturación", visible: (a) => a.billing && !a.coOwner },
+  { key: "plan", label: CONFIG_TAB_LABEL["plan"], visible: (a) => a.billing && !a.coOwner },
+  { key: "facturacion", label: CONFIG_TAB_LABEL["facturacion"], visible: (a) => a.billing && !a.coOwner },
   // CF2 (T.C): lo personal del turnero y los avisos, primera de las personales (antes de «Mis fichas»). CF3
   // (D-CF3-13): además servicios y precios, semana y excepciones propias; es la inicial de quien no tiene
   // «Configuración» (`initialConfigTab`). El Titular que atiende la ve además de las del consultorio.
-  { key: "mi-agenda", label: "Mi agenda", visible: (a) => !!a.miAgenda },
+  { key: "mi-agenda", label: CONFIG_TAB_LABEL["mi-agenda"], visible: (a) => !!a.miAgenda },
   // CF4 PNU (D-CF4-5): todos los avisos de la persona, después de «Mi agenda» (de donde salió la sección «Avisos»).
-  { key: "avisos", label: "Avisos", visible: (a) => !!a.avisos },
+  { key: "avisos", label: CONFIG_TAB_LABEL["avisos"], visible: (a) => !!a.avisos },
   // FC-3i: lo personal de las fichas, antes de Soporte (para un Profesional sin delegaciones es la pestaña inicial).
-  { key: "mis-fichas", label: "Mis fichas", module: "evoluciones", visible: (a) => !!a.fichas },
+  { key: "mis-fichas", label: CONFIG_TAB_LABEL["mis-fichas"], module: "evoluciones", visible: (a) => !!a.fichas },
   // TP-3a (TP-UI-D2): la cuenta propia de Mercado Pago, personal como «Mis fichas».
-  { key: "mercado-pago", label: "Mi Mercado Pago", visible: (a) => !!a.myMp },
+  { key: "mercado-pago", label: CONFIG_TAB_LABEL["mercado-pago"], visible: (a) => !!a.myMp },
   // PL-2d: «Soporte» = Mensajes + Accesos de soporte (la key no cambia: los mails ya linkean `?tab=soporte`).
   // PL-F1b: visible para cualquier miembro (antes `tenantAdmin || billing`, PL-D20).
-  { key: "soporte", label: "Soporte", visible: () => true },
+  { key: "soporte", label: CONFIG_TAB_LABEL["soporte"], visible: () => true },
   // BO5-C (BO-D4): el export completo es SOLO del titular (la route también lo exige), no de ADMIN. CF3b: y del
   // co-titular (decisión de Martin del 05-nov). Desde CT-INT `canExport` ya lo incluye (configuracion-client lo arma
   // con `account.export`, no con el rol); `coOwner` queda de red para quien pase `access` a mano (tests, TabsBar).
-  { key: "exportar", label: "Exportar datos", visible: (a) => a.canExport || !!a.coOwner },
+  { key: "exportar", label: CONFIG_TAB_LABEL["exportar"], visible: (a) => a.canExport || !!a.coOwner },
 ];
 
 /** Pestañas visibles, en orden. */

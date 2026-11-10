@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ComponentProps } from "react";
+import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
 
@@ -31,8 +31,11 @@ export function buttonClassName(o?: ButtonLookProps & { className?: string }): s
 /**
  * `busy` (CF4 BTN, §31.2): «está guardando/enviando». Deshabilita y pone `aria-busy`, que es lo ÚNICO que lleva
  * `cursor: progress` en `globals.css`. Antes todo `:disabled` tenía ese cursor y un botón «sin cambios» parecía colgado.
- * Deshabilitado sin `busy` = no se puede (cursor `not-allowed`, opacidad 0,5). El texto («Guardando…») lo pone el que
- * lo usa: acá no se cambia `children` para no romper los usos existentes.
+ * Deshabilitado sin `busy` = no se puede (cursor `not-allowed`, opacidad 0,5).
+ *
+ * `busyText` (CF5-A, §32): el texto mientras `busy` («Guardando…», «Eliminando…»). Reemplaza `children` SOLO con
+ * `busy` y si se pasó: sin `busyText` el botón se ve exactamente como antes (los usos existentes ponen el texto ellos).
+ * Así el botón cambia de texto en el mismo render en que `useSaveAction` marca su `key`, sin ternarios en cada pantalla.
  */
 export function Button({
   variant = "primary",
@@ -41,8 +44,9 @@ export function Button({
   className,
   children,
   busy,
+  busyText,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & ButtonLookProps & { busy?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & ButtonLookProps & { busy?: boolean; busyText?: ReactNode }) {
   // `disabled` NO se desestructura: queda en la posición en que lo pasó el que llama, así el HTML conserva el orden de
   // atributos de antes de CF4 (hay tests que lo afirman). Con `busy` se reasigna la misma clave (no cambia de lugar).
   const props: ButtonHTMLAttributes<HTMLButtonElement> = { ...rest };
@@ -52,7 +56,7 @@ export function Button({
   }
   return (
     <button className={buttonClassName({ variant, size, block, className })} {...props}>
-      {children}
+      {busy && busyText !== undefined ? busyText : children}
     </button>
   );
 }

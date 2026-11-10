@@ -63,7 +63,8 @@ describe("PinKpiModal (+ Agregar)", () => {
     const html = pinModal("none");
     expect(html).not.toContain("Ingresos del mes");
     expect(html).not.toContain("ingresos");
-    expect(html).toContain("Pacientes activos");
+    // [CF5-D8] rótulo nuevo (antes «Pacientes activos»).
+    expect(html).toContain("Pacientes con plan en curso");
     expect(html).toContain("2 de 6 seleccionados");
   });
   it("PRACTITIONER (own): 'Tus ingresos del mes'", () => {

@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { IconArrow, IconCheck, IconPlus, IconX } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useToast } from "@/components/ui/toast";
+import { statusToastPayload } from "@/components/agenda/booking-drawer/status-actions";
 import { setBookingStatus } from "@/lib/bookings";
+import { thrownActionText } from "@/lib/dashboard-logic";
 import {
   forcePromptConfirm,
   nextForcePrompt,
@@ -22,6 +25,8 @@ import styles from "./dashboard.module.css";
  * PF1.1-dashboard (C-PF2): módulo aparte, bajado con `next/dynamic` al abrir el «⋯» (precarga en hover/foco). Trae la
  * action de turnos, `useConfirm` y los flags de forzado, que ninguna carga del tablero necesita hasta el click.
  */
+type QuickStatus = "CONFIRMED" | "COMPLETED" | "NO_SHOW";
+
 export function QuickMenu({
   patient,
   onClose,
@@ -31,42 +36,66 @@ export function QuickMenu({
 }) {
   const router = useRouter();
   const confirm = useConfirm();
+  const toast = useToast();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // CF5-D: qué botón dice «Guardando…». Se marca en el click (sincrónico), no cuando arranca la transición; el ref
+  // frena el doble click mientras la action vuela (antes los dos clicks mandaban dos cambios de estado).
+  const [busyStatus, setBusyStatus] = useState<QuickStatus | null>(null);
+  const inFlight = useRef(false);
   const canEdit = patient.access === "full" && !!patient.nextBookingId;
 
-  const setStatus = (
-    status: "CONFIRMED" | "COMPLETED" | "NO_SHOW",
-    force: ForceFlags = {}
-  ) => {
-    if (!canEdit) return;
+  const setStatus = (status: QuickStatus) => {
+    if (!canEdit || inFlight.current) return;
+    inFlight.current = true;
+    setBusyStatus(status);
     setError(null);
+    // CF5-D (§0 del diseño): un throw adentro de una transición async no es silencioso, tira la pantalla entera al
+    // `error.tsx` («Algo salió mal»). Antes no había try: sin red, marcar «Realizado» desde Inicio rompía Inicio.
     start(async () => {
-      const r = await setBookingStatus(
-        patient.nextBookingId!,
-        status,
-        patient.nextBookingUpdatedAt ? new Date(patient.nextBookingUpdatedAt).toISOString() : undefined,
-        force
-      );
-      if (!r.ok) {
-        // Cupo, superposición y (B5.7) bloqueo / fuera de horario: se confirma
-        // y se re-llama acumulando el flag (`lib/booking-force-flags.ts`).
-        const prompt = nextForcePrompt(r, force);
-        if (prompt) {
-          const ok = await confirm(forcePromptConfirm(prompt, "edit"));
-          if (ok) setStatus(status, withForce(force, prompt));
+      try {
+        let force: ForceFlags = {};
+        // Cupo, superposición y (B5.7) bloqueo / fuera de horario: se confirma y se re-llama acumulando el flag
+        // (`lib/booking-force-flags.ts`). En un loop y no recursivo, para que el «Guardando…» y el freno de doble
+        // click duren hasta el final (cada flag se pide una sola vez: termina).
+        for (;;) {
+          const r = await setBookingStatus(
+            patient.nextBookingId!,
+            status,
+            patient.nextBookingUpdatedAt ? new Date(patient.nextBookingUpdatedAt).toISOString() : undefined,
+            force
+          );
+          if (r.ok) {
+            // CF5-D: antes no había confirmación; el menú se cerraba y nada decía que el cambio se guardó.
+            const payload = statusToastPayload(status);
+            toast.success(payload.title, payload.options);
+            // C-PF4: el éxito pasa por `updateBooking`, que hace `revalidatePath("/dashboard")`: Next trae el RSC nuevo
+            // con la respuesta de la action (KPIs y, desde CF5-D, también el gráfico: `chartSync`).
+            onClose();
+            return;
+          }
+          const prompt = nextForcePrompt(r, force);
+          if (prompt) {
+            if (!(await confirm(forcePromptConfirm(prompt, "edit")))) return;
+            force = withForce(force, prompt);
+            continue;
+          }
+          setError(r.error);
+          // Un rechazo por lock ("stale") deja el `updatedAt` viejo en pantalla:
+          // refrescamos para que el próximo intento use el valor actual.
+          // refresh-ok: el rechazo sale de `updateBooking` antes de cualquier `revalidatePath` (no hay RSC nuevo).
+          router.refresh();
           return;
         }
-        setError(r.error);
-        // Un rechazo por lock ("stale") deja el `updatedAt` viejo en pantalla:
-        // refrescamos para que el próximo intento use el valor actual.
-        // refresh-ok: el rechazo sale de `updateBooking` antes de cualquier `revalidatePath` (no hay RSC nuevo).
-        router.refresh();
-        return;
+      } catch (err) {
+        const text = thrownActionText(err);
+        // `redirect()`/`notFound()` de Next (sesión vencida): no es un error de guardado, que lo maneje Next.
+        if (text === null) throw err;
+        setError(text);
+      } finally {
+        inFlight.current = false;
+        setBusyStatus(null);
       }
-      // C-PF4: el éxito pasa por `updateBooking`, que hace `revalidatePath("/dashboard")`: Next trae el RSC nuevo con
-      // la respuesta de la action. El `router.refresh()` que había acá era un segundo render del tablero.
-      onClose();
     });
   };
 
@@ -116,13 +145,15 @@ export function QuickMenu({
           {canEdit && (
             <>
               <MenuButton
-                disabled={pending}
+                disabled={pending || busyStatus !== null}
+                busy={busyStatus === "COMPLETED"}
                 icon={<IconCheck size={12} stroke={3} />}
                 label="Marcar realizado"
                 onClick={() => setStatus("COMPLETED")}
               />
               <MenuButton
-                disabled={pending}
+                disabled={pending || busyStatus !== null}
+                busy={busyStatus === "NO_SHOW"}
                 icon={<IconX size={12} style={{ color: "var(--danger-fg)" }} />}
                 label="Marcar ausente"
                 onClick={() => setStatus("NO_SHOW")}
@@ -147,6 +178,7 @@ export function QuickMenu({
       )}
       {error && (
         <div
+          role="alert"
           style={{
             padding: "6px 12px",
             fontSize: 11,
@@ -190,23 +222,31 @@ function MenuLink({
   );
 }
 
+/**
+ * Ítem del menú. No es `Button` del design system (es un `menuitem` con su propio aspecto), pero sigue su contrato de
+ * CF4 BTN: `busy` deshabilita y pone `aria-busy` (lo único que lleva `cursor: progress`) y el texto pasa a «Guardando…»
+ * solo en el ítem tocado.
+ */
 function MenuButton({
   icon,
   label,
   onClick,
   disabled,
+  busy,
 }: {
   icon: React.ReactNode;
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  busy?: boolean;
 }) {
   return (
     <button
       type="button"
       role="menuitem"
       onClick={onClick}
-      disabled={disabled}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
       style={{
         width: "100%",
         display: "flex",
@@ -219,11 +259,11 @@ function MenuButton({
         background: "transparent",
         border: "none",
         fontWeight: 500,
-        cursor: disabled ? "wait" : "pointer",
+        cursor: busy ? "progress" : disabled ? "not-allowed" : "pointer",
         textAlign: "left",
       }}
     >
-      {icon} {label}
+      {icon} {busy ? "Guardando…" : label}
     </button>
   );
 }
