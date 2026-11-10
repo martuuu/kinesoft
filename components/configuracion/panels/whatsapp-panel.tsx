@@ -489,10 +489,19 @@ function WhatsAppPanelView({
   async function onDisconnect() {
     setError(null);
     setNotice(null);
-    // `null` = canceló la confirmación: sin feedback.
+    // CF5-E2E2 (H-E2E2-2): la confirmación va ANTES de `save.run`, fuera de su transition. Adentro, el `setState` que
+    // abre el diálogo quedaba retenido por la transition async (que a su vez esperaba la respuesta del diálogo): el
+    // botón se quedaba en «Desconectando…» sin diálogo, para siempre.
+    const ok = await confirm({
+      title: WA_U1_COPY.disconnectTitle,
+      message: WA_COPY.disconnectConfirm,
+      confirmLabel: WA_COPY.disconnect,
+      tone: "danger",
+    });
+    if (!ok) return;
     const o = await save.run(
       async () => {
-        const r = await disconnectWhatsAppFlow({ confirm, runStepUp, disconnect: disconnectWhatsApp });
+        const r = await disconnectWhatsAppFlow({ confirm: async () => true, runStepUp, disconnect: disconnectWhatsApp });
         if (r?.ok) await onReload();
         return r;
       },

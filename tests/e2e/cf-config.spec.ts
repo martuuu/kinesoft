@@ -40,7 +40,7 @@ test("[CF-E2E] «Horarios de la agenda cada» 30 → el modal dice «Horarios ca
     await step.selectOption("30");
     await expect(step).toHaveValue("30");
     await card.getByRole("button", { name: "Guardar reglas" }).click();
-    await expect(card.getByRole("status")).toHaveText("Reglas guardadas.");
+    await expect(card.getByRole("status")).toHaveText("Guardado ✓"); // CF5-G: inline sin toast (§1d)
     await expect
       .poll(async () => (await db.tenant.findUniqueOrThrow({ where: { id: fx.tenantId }, select: { agendaSlotStepMin: true } })).agendaSlotStepMin)
       .toBe(30);

@@ -21,7 +21,7 @@
  *   `action`.
  * - `busy = isPending || activeKey !== null`. Los `setState` después de un `await` no son parte de la transition (se
  *   pintan enseguida), pero `isPending` sigue hasta que se pinta el árbol revalidado: la `key` se guarda también en un
- *   segundo estado (`lastKey`) para que el botón correcto siga diciendo «Guardando…» hasta ahí.
+ *   ref (`runKey`), que se lee aunque el `setState` de la clave quede retenido por una transition de afuera (form action) para que el botón correcto siga diciendo «Guardando…» hasta ahí.
  * - `stepUp: true`: `fn` se envuelve con `useStepUpAction()` ANTES de clasificar (el step-up llega como throw con
  *   `digest` y, sin esto, se mostraría «Algo falló al guardar»).
  * - `fn` devuelve `null` = el usuario canceló a mitad de camino (un confirm adentro): sin feedback.
@@ -44,6 +44,10 @@
  *
  * Requiere `ToastProvider` (lo monta `UIProviders`). Fuera de la red de `(app)` el copy de un error redactado es el
  * genérico.
+ *
+ * REGLA (CF5-E2E2, H-E2E2-2): nada que abra UI con `setState` (`useConfirm`, un modal) ANTES del primer `await` adentro
+ * de `fn`: corre dentro de `startTransition(async…)` y ese `setState` queda retenido hasta que la transition termina,
+ * que a su vez espera la respuesta del diálogo → se cuelga. Confirmá ANTES de `save.run`.
  */
 import { useCallback, useRef, useState, useTransition } from "react";
 import { useToast } from "@/components/ui/toast";
@@ -100,7 +104,10 @@ export function useSaveAction(defaults?: SaveDefaults): SaveAction {
   const [isPending, startTransition] = useTransition();
   const gate = useRef(createSaveGate());
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const [lastKey, setLastKey] = useState<string | null>(null);
+  // CF5-E2E2 (H-E2E2-1): la clave de la corrida en un ref y no en estado. Llamado desde un `<form action={…}>` (form
+  // action de React = transition), un `setState` de `run` queda entrelazado con la transition async y no se pinta hasta
+  // que la action termina: `isPending` ya era true pero `isBusy(key)` daba false (botón apagado sin «Guardando…»).
+  const runKey = useRef<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]> | undefined>(undefined);
@@ -117,7 +124,7 @@ export function useSaveAction(defaults?: SaveDefaults): SaveAction {
     const o: SaveOptions<T> = { ...d, ...options };
     const key = o.key ?? DEFAULT_SAVE_KEY;
     setActiveKey(key);
-    setLastKey(key);
+    runKey.current = key;
     setSavedKey((k) => (k === key ? null : k));
     // CF5 Z (ZB2-2): un flujo que corre su propio step-up (Mercado Pago del consultorio, WhatsApp) devuelve el mismo
     // «Cancelaste la verificación…»: también es cancelar, sin aviso rojo (decisión 55), aunque no pase `stepUp`.
@@ -155,8 +162,8 @@ export function useSaveAction(defaults?: SaveDefaults): SaveAction {
   }, []);
 
   const isBusy = useCallback(
-    (key: string = DEFAULT_SAVE_KEY) => activeKey === key || (isPending && activeKey === null && lastKey === key),
-    [activeKey, isPending, lastKey]
+    (key: string = DEFAULT_SAVE_KEY) => activeKey === key || (isPending && activeKey === null && runKey.current === key),
+    [activeKey, isPending]
   );
   const justSaved = useCallback((key: string = DEFAULT_SAVE_KEY) => savedKey === key, [savedKey]);
   const markEdited = useCallback((key?: string) => {
