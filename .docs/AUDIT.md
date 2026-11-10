@@ -3242,6 +3242,19 @@ y `consultorio-online.com.ar` → 308 a www, `www.consultorio-online.com.ar` →
 sirviendo producción sin redirigir** (abierto `dominio-vercel-app-sin-redirect`, 🟡: recomendación redirigir a www;
 PWA, push y cookies quedan atados al origen). MB-D9 («no promocionar instalar hasta cambiar el dominio») queda retirado.
 
+**Gate de la Ola 0 (10-nov):** Ola 0 ✅ (prototipos `design_source/mb2/` y `design_source/pp0/`, gitignored;
+plugin `scripts/postcss-ui-tier.cjs`; auditoría de targets con baseline 767; diseño del cobro por plan
+`wip-20/pp-design-planpay.md`). Martin aprobó MB2 entero con lo recomendado y PP con «Va», con estas enmiendas
+(detalle literal en plan §33.1b): barra **flotante + oculta al scrollear** por defecto (dos ejes en Apariencia); agenda
+del celular en **una fila** sin tira de días, vistas dentro de «⋯»; **diagnóstico obligatorio** en el turnero (se
+mantiene CF-FORM); WhatsApp y teléfono del consultorio en todo lo que requiera al consultorio; una sola instalación
+(paciente y profesional en dos consultorios); aviso del mismo día con hora del consultorio (cron horario por GitHub
+Actions, D-PP-26); **«Archivados» completo diferido al Bloque C** (`wip-20/anexo-bloque-c-archivados.md`; en PP solo baja
+lógica); R1 pedido de vínculo al consultorio (`PortalLinkRequest`, M27); R9/R11 «Agregar al calendario» (Google y
+Apple) para pacientes y profesionales (C-CAL); R10 plazos apagados al deploy; P1 reintegro parcial del plan en **M29**
+aparte (Bloque C arranca en M30); P5 el pago del plan cubre turnos de cualquier profesional del plan (Caja = cuenta que
+cobró, Reparto = quien atendió + «A transferir»); P7 cancelar el plan libera lo asignado al crédito.
+
 **Enmiendas que asienta esta ronda:** D15 «portal sin precios» quedó superada por el estado de cuenta de ES4 (montos
 por allow-list) · el check-in del portal se quitó en CF: `portal-checkin-sin-js` 🔴 → ⚪ (obsoleto) y SECURITY.md lo
 poda · ADR-022/MB-D4 «push = roadmap» superado por ADR-034/039.
