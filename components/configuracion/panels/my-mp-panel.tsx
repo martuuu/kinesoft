@@ -27,7 +27,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
-import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
+import type { ConfirmOptions } from "@/components/ui/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Tag } from "@/components/ui/tag";
 import { formatDateAR } from "@/lib/format";
@@ -35,6 +35,8 @@ import { disconnectMpAccount, setMpLinksDelegated, startMpConnect } from "@/lib/
 import { MP_ACCOUNT_STATUS_LABEL, MP_CONNECT_COPY } from "@/lib/online-payments-copy";
 import type { MpConnectReturn } from "@/lib/mp-connect-types";
 import type { MyMpPanelProps } from "@/components/payments/payments-ui-types";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { useTrackedConfirm } from "./use-tracked-confirm";
 
 type NoticeTone = "success" | "warn" | "danger";
 
@@ -88,6 +90,35 @@ export async function disconnectOwnMp(confirm: (o: ConfirmOptions) => Promise<bo
 export async function toggleOwnDelegation(delegated: boolean): Promise<string | null> {
   const res = await setMpLinksDelegated({ target: "own", delegated });
   return res.ok ? null : res.error;
+}
+
+/** CF5-U: qué dice cada botón de Mercado Pago mientras corre (las dos cards: la propia y la del consultorio). */
+export const MP_BUSY_TEXT = { connect: "Conectando…", disconnect: "Desconectando…" } as const;
+
+export type MpBusyKey = keyof typeof MP_BUSY_TEXT;
+
+/**
+ * CF5-U ([CF5-U2]) · busy SEPARADO para conectar y desconectar. Antes las dos cards tenían un solo `pending`: al
+ * desconectar, «Reconectar» también quedaba apagado sin texto, y «Desconectar» se apagaba mientras el diálogo de
+ * confirmación seguía abierto (parecía colgado detrás del modal).
+ * - connect: desde el clic (`isBusy`) y después, mientras el navegador se va a Mercado Pago (`navigating`): con éxito
+ *   no se libera a propósito (sin doble clic).
+ * - disconnect: solo DESPUÉS de confirmar (`confirming` = el diálogo sigue abierto). La confirmación vive adentro del
+ *   flujo exportado (`disconnectOwnMp`, `disconnectClinicAccount`), que corre adentro del `run`.
+ */
+export function mpButtonBusy(
+  key: MpBusyKey,
+  s: { isBusy: (key: string) => boolean; confirming: boolean; navigating: boolean }
+): boolean {
+  if (key === "connect") return s.navigating || s.isBusy("connect");
+  return s.isBusy("disconnect") && !s.confirming;
+}
+
+/** Mensaje del toast al desconectar la propia (antes un aviso verde en la card que quedaba para siempre). */
+export function ownDisconnectedToast(cancelledLinks: number): string {
+  return cancelledLinks > 0
+    ? `Desconectaste tu Mercado Pago. Se ${cancelledLinks === 1 ? "anuló 1 link de pago activo" : `anularon ${cancelledLinks} links de pago activos`}.`
+    : "Desconectaste tu Mercado Pago.";
 }
 
 /**
@@ -147,12 +178,16 @@ const STATUS_TONE: Record<MyMpPanelProps["account"]["status"], React.CSSProperti
 const muted: React.CSSProperties = { margin: 0, fontSize: 13.5, lineHeight: 1.5, color: "var(--navy-500)" };
 
 export function MyMpPanel({ account, mpReturn, support = false }: MyMpPanelProps) {
-  const confirm = useConfirm();
+  const [confirm, confirming] = useTrackedConfirm();
+  // CF5-U: conectar, desconectar y la delegación pasan por `useSaveAction` con su `key` (un throw de red ya no traba
+  // nada: el hook lo clasifica y lo muestra acá, `errorTo: "inline"`). La propia no pide step-up (sí la del consultorio).
+  const save = useSaveAction({ errorTo: "inline" });
+  const [navigating, setNavigating] = useState(false);
   const [delegated, setDelegated] = useState(account.linksDelegated);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [delegating, setDelegating] = useState(false);
+  const error = save.error;
+  const pending = save.busy || navigating;
+  const delegating = save.isBusy("delegation");
+  const busyOf = (key: MpBusyKey) => mpButtonBusy(key, { isBusy: save.isBusy, confirming, navigating });
   const { status } = account;
 
   // Desconectar/reconectar revalida `/configuracion` y llegan props nuevas: el switch sigue a la fila, no al estado viejo.
@@ -161,61 +196,45 @@ export function MyMpPanel({ account, mpReturn, support = false }: MyMpPanelProps
   useDropMpReturnParam(mpReturn);
 
   async function connect() {
-    setPending(true);
-    setError(null);
-    setDone(null);
-    let err: string | null;
-    try {
-      err = await connectOwnMp((url) => window.location.assign(url));
-    } catch {
-      err = MP_NETWORK_ERROR;
-    }
-    // Con éxito queda `pending`: el navegador ya se está yendo a Mercado Pago (evita el doble click).
-    if (err) {
-      setError(err);
-      setPending(false);
-    }
+    // Con éxito queda «Conectando…» (`navigating`): el navegador ya se está yendo a Mercado Pago (sin doble clic).
+    await save.run(
+      async () => {
+        const err = await connectOwnMp((url) => {
+          setNavigating(true);
+          window.location.assign(url);
+        });
+        return err ? { ok: false as const, error: err } : { ok: true as const, data: null };
+      },
+      { key: "connect" }
+    );
   }
 
   async function disconnect() {
-    setError(null);
-    setDone(null);
-    setPending(true);
-    try {
-      const r = await disconnectOwnMp(confirm);
-      if (r.kind === "error") setError(r.error);
-      if (r.kind === "done") {
-        setDone(
-          r.cancelledLinks > 0
-            ? `Desconectaste tu Mercado Pago. Se ${r.cancelledLinks === 1 ? "anuló 1 link de pago activo" : `anularon ${r.cancelledLinks} links de pago activos`}.`
-            : "Desconectaste tu Mercado Pago.",
-        );
-      }
-    } catch {
-      setError(MP_NETWORK_ERROR);
-    } finally {
-      setPending(false);
-    }
+    // `null` = canceló la confirmación: sin feedback. Desconectar es como borrar → toast (§1d). El valor nuevo llega
+    // por props (la action revalida `/configuracion`).
+    await save.run(
+      async () => {
+        const r = await disconnectOwnMp(confirm);
+        if (r.kind === "cancelled") return null;
+        return r.kind === "error" ? { ok: false as const, error: r.error } : { ok: true as const, data: r.cancelledLinks };
+      },
+      { key: "disconnect", success: ownDisconnectedToast }
+    );
   }
 
   async function toggleDelegation() {
-    if (delegating) return;
+    // Switch optimista (§1d): sin toast; con error vuelve atrás y se muestra.
+    if (save.busy) return;
     const next = !delegated;
     setDelegated(next);
-    setDelegating(true);
-    setError(null);
-    let err: string | null;
-    try {
-      err = await toggleOwnDelegation(next);
-    } catch {
-      err = MP_NETWORK_ERROR;
-    } finally {
-      setDelegating(false);
-    }
-    if (err) {
-      setDelegated(!next);
-      setError(err);
-    }
+    const o = await save.run(
+      async () => {
+        const err = await toggleOwnDelegation(next);
+        return err ? { ok: false as const, error: err } : { ok: true as const, data: null };
+      },
+      { key: "delegation" }
+    );
+    if (o.kind !== "ok") setDelegated(!next);
   }
 
   const since =
@@ -275,7 +294,13 @@ export function MyMpPanel({ account, mpReturn, support = false }: MyMpPanelProps
         ) : (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             {status !== "ACTIVE" && (
-              <Button type="button" disabled={pending} onClick={() => void connect()}>
+              <Button
+                type="button"
+                disabled={pending}
+                busy={busyOf("connect")}
+                busyText={MP_BUSY_TEXT.connect}
+                onClick={() => void connect()}
+              >
                 {status === "NONE"
                   ? "Conectar Mercado Pago"
                   : status === "REAUTH_REQUIRED"
@@ -284,14 +309,20 @@ export function MyMpPanel({ account, mpReturn, support = false }: MyMpPanelProps
               </Button>
             )}
             {hasSwitch && (
-              <Button type="button" variant="ghost" disabled={pending} onClick={() => void disconnect()}>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={pending}
+                busy={busyOf("disconnect")}
+                busyText={MP_BUSY_TEXT.disconnect}
+                onClick={() => void disconnect()}
+              >
                 Desconectar
               </Button>
             )}
           </div>
         )}
 
-        {done && <Notice tone="success">{done}</Notice>}
         {error && <Notice tone="danger">{error}</Notice>}
       </Card>
 

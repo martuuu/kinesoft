@@ -136,8 +136,9 @@ describe("[AS-0a] Servicio sin servicios habilitados: copy explícito", () => {
   const pros = [{ id: "p1", name: "Lucía Méndez" }] as never;
 
   it("copy con el nombre y dónde se habilita", () => {
+    // CF5-M: sin «Configuración › Profesionales» (E5); el lugar se lee como en el link.
     expect(noServicesCopy("Lucía Méndez")).toBe(
-      "Lucía Méndez no tiene servicios habilitados · Configuración › Profesionales"
+      "Lucía Méndez no tiene servicios habilitados. Habilitalos en Profesionales de Configuración."
     );
   });
 
@@ -154,7 +155,9 @@ describe("[AS-0a] Servicio sin servicios habilitados: copy explícito", () => {
       />
     );
     expect(empty).toContain("— Lucía Méndez no tiene servicios habilitados —");
-    expect(empty).toMatch(/role="status"[^>]*>Lucía Méndez no tiene servicios habilitados · Configuración › Profesionales/);
+    expect(empty.replace(/<(?!div)[^>]+>/g, "")).toMatch(
+      /role="status"[^>]*>Lucía Méndez no tiene servicios habilitados\. Habilitalos en Profesionales de Configuración\./
+    );
 
     const ok = renderToStaticMarkup(
       <ServiceSection

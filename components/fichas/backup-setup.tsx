@@ -247,6 +247,8 @@ export function BackupSetupView(p: BackupSetupViewProps) {
             </Button>
           )}
           {pickable && (
+            // busy-ok: no es una escritura al server: `busy` es el selector de carpetas del sistema abierto (o «Dejar
+            // de usarla» borrando del IndexedDB); el botón solo se bloquea mientras tanto.
             <Button type="button" onClick={p.onChoose} disabled={p.busy} aria-describedby={hintId}>
               {configured ? COPY.change : COPY.choose}
             </Button>

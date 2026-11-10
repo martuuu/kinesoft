@@ -160,7 +160,8 @@ describe("[CF2-TU1] «Este dispositivo»", () => {
     expect(pushDeviceState({ vapid: true, support: null, subscribed: null }).kind).toBe("checking");
     const ios = pushDeviceState({ vapid: true, support: "needs-install-ios", subscribed: null });
     expect(ios.message).toBe(
-      "En iPhone y iPad las notificaciones funcionan con la app instalada: Compartir → Agregar a inicio, y activalas desde ahí"
+      // CF5-R (E5): en prosa, sin «Compartir → Agregar a inicio».
+      "En iPhone y iPad las notificaciones funcionan con la app instalada: tocá Compartir y después Agregar a inicio. Activalas desde la app"
     );
     expect(ios.canActivate).toBe(false);
     expect(pushDeviceState({ vapid: true, support: "unsupported", subscribed: null })).toMatchObject({

@@ -231,7 +231,8 @@ describe("[DIR-3c] Profesionales → Especialidades", () => {
     const admin = wrap(<SpecialtiesEditor practitionerId="p1" practitionerName="Ana Pérez" catalog={DIR.specialtyCatalog} initial={["s1"]} />);
     expect(admin).toContain("Deportología");
     expect(admin).toContain("1 de 5");
-    expect(admin).toContain("Guardar especialidades");
+    // CF5-R: `SaveButton` recién montado (sin cambios) dice «Sin cambios»; «Guardar especialidades» aparece al editar.
+    expect(admin).toMatch(/data-save-state="clean"[^>]*>Sin cambios<\/button>/);
     expect(admin).toContain('placeholder=""'); // con una elegida, el input queda sin placeholder (TagCombobox)
     const sup = wrap(
       <SpecialtiesEditor practitionerId="p1" practitionerName="Ana Pérez" catalog={DIR.specialtyCatalog} initial={["s1"]} readOnly />
@@ -239,6 +240,7 @@ describe("[DIR-3c] Profesionales → Especialidades", () => {
     expect(sup).toContain("Deportología");
     expect(sup).toContain("Soporte puede ver las especialidades, pero no cambiarlas.");
     expect(sup).not.toContain("Guardar especialidades");
+    expect(sup).not.toContain("data-save-state");
     expect(sup).not.toContain("<input");
   });
 

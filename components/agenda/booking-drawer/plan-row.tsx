@@ -28,7 +28,8 @@
  * sesiones "sin turno" del paciente y vincula). El resto de las mutaciones las
  * dispara `index.tsx`, dueño del `pending`, del toast y del `onSaved`.
  */
-import { useEffect, useMemo, useState, useTransition, type CSSProperties, type MouseEvent } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from "react";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
@@ -212,6 +213,7 @@ export function PlanRow({
   model,
   nextSession,
   pending,
+  removing = false,
   onSchedule,
   onRemove,
   onLink,
@@ -223,6 +225,8 @@ export function PlanRow({
   /** Resultado de `pickNextPlanSession`; sin ella no se ofrece "Agendar próxima sesión". */
   nextSession: SchedulablePlanSession | null;
   pending: boolean;
+  /** CF5-T: «Sacar del plan» en vuelo (`save.isBusy("plan:remove")` del drawer). */
+  removing?: boolean;
   onSchedule: () => void;
   onRemove: () => void;
   onLink: () => void;
@@ -281,8 +285,14 @@ export function PlanRow({
             </a>
           )}
           {model.canRemove && (
-            <button type="button" style={miniGhostBtn} onClick={onRemove} disabled={pending}>
-              Sacar del plan
+            <button
+              type="button"
+              style={miniGhostBtn}
+              onClick={onRemove}
+              disabled={pending || removing}
+              aria-busy={removing || undefined}
+            >
+              {removing ? "Guardando…" : "Sacar del plan"}
             </button>
           )}
           {model.canRenewAuthorization && (
@@ -404,7 +414,9 @@ export function LinkSessionModal({
   const [plans, setPlans] = useState<PlanDTO[] | null>(null);
   const [choice, setChoice] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  // CF5-T: «Vincular» por `useSaveAction` (un throw ya no tira la agenda al error boundary).
+  const save = useSaveAction();
+  const pending = save.busy;
 
   useEffect(() => {
     if (!open || !booking.patientId) return;
@@ -430,30 +442,41 @@ export function LinkSessionModal({
   );
   const selected = options.find((o) => o.sessionId === choice) ?? options[0] ?? null;
 
-  const submit = () => {
+  const submit = async () => {
     if (!selected) return;
     setError(null);
-    start(async () => {
-      const r = await linkBookingToSession({
-        programId: selected.programId,
-        sessionId: selected.sessionId,
-        bookingId: booking.id,
-        expectedBookingUpdatedAt: booking.updatedAt,
-        expectedUpdatedAt: selected.programUpdatedAt,
-      });
-      const outcome = linkSessionOutcome(r);
-      if (!r.ok && outcome === "stale") {
-        toast.error(r.error);
-        onLinked(); // refresca la agenda (turno y plan frescos) y cierra el modal
-        return;
-      }
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      toast.success("Turno vinculado al plan", r.notice ? { description: r.notice } : undefined);
-      onLinked();
-    });
+    const res = await save.run(
+      async () => ({
+        ok: true as const,
+        data: await linkBookingToSession({
+          programId: selected.programId,
+          sessionId: selected.sessionId,
+          bookingId: booking.id,
+          expectedBookingUpdatedAt: booking.updatedAt,
+          expectedUpdatedAt: selected.programUpdatedAt,
+        }),
+      }),
+      // `none`: el stale cierra y refresca, el resto va al `error` del modal (lo resuelve abajo, como antes).
+      { key: "link", errorTo: "none" }
+    );
+    if (res.kind === "thrown") {
+      setError(res.error);
+      return;
+    }
+    if (res.kind !== "ok") return;
+    const r = res.data;
+    const outcome = linkSessionOutcome(r);
+    if (!r.ok && outcome === "stale") {
+      toast.error(r.error);
+      onLinked(); // refresca la agenda (turno y plan frescos) y cierra el modal
+      return;
+    }
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    toast.success("Turno vinculado al plan", r.notice ? { description: r.notice } : undefined);
+    onLinked();
   };
 
   return (
@@ -499,8 +522,15 @@ export function LinkSessionModal({
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="button" variant="primary" onClick={submit} disabled={!selected || pending}>
-            {pending ? "Vinculando…" : "Vincular"}
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => void submit()}
+            disabled={!selected || pending}
+            busy={save.isBusy("link")}
+            busyText="Vinculando…"
+          >
+            Vincular
           </Button>
         </div>
       </div>

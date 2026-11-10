@@ -34,6 +34,7 @@ import { TenantChoiceProvider } from "@/components/layout/tenant-switcher";
 import { TopbarAccountMenu, MY_MP_HREF } from "@/components/layout/topbar-account-menu";
 import { ProfileMenu } from "@/components/global/profile-menu";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
+import { ToastProvider } from "@/components/ui/toast";
 import { MP_ACCOUNT_NONE, MP_CONNECT_RETURNS, MY_MP_TAB, type MpAccountView } from "@/lib/mp-connect-types";
 import { MP_ACCOUNT_STATUS_LABEL, MP_CONNECT_COPY } from "@/lib/online-payments-copy";
 import { DEFAULT_PREFERENCES } from "@/lib/preferences-constants";
@@ -44,7 +45,12 @@ const acct = (over: Partial<MpAccountView>): MpAccountView => ({ ...MP_ACCOUNT_N
 const ACTIVE = acct({ status: "ACTIVE", nickname: "KINE.ANA", connectedAt: "2026-10-20T13:00:00.000Z", linksDelegated: true });
 
 const panel = (account: MpAccountView, extra: Partial<Parameters<typeof MyMpPanel>[0]> = {}) =>
-  renderToStaticMarkup(<MyMpPanel account={account} mpReturn={null} {...extra} />);
+  // CF5-U: el panel usa `useSaveAction` (toasts) → `ToastProvider`, como en la app (`UIProviders`).
+  renderToStaticMarkup(
+    <ToastProvider>
+      <MyMpPanel account={account} mpReturn={null} {...extra} />
+    </ToastProvider>
+  );
 
 beforeEach(() => {
   actions.startMpConnect.mockClear();

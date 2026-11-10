@@ -20,7 +20,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { MoneyInput } from "@/components/ui/money-input";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { formatARS, formatMoneyInput } from "@/lib/format";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { submitPaymentReceipt } from "@/lib/saas-billing";
@@ -35,7 +35,6 @@ import {
   type ReceiptFormErrors,
 } from "@/lib/saas-billing-view";
 
-const NETWORK_ERROR = "No pudimos conectarnos. Revisá la conexión y probá de nuevo.";
 export const RECEIPT_ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp";
 
 /**
@@ -81,7 +80,10 @@ export function ReceiptUploadDrawer({
   charges: readonly BillingChargeRow[];
   onSubmitted: () => void | Promise<void>;
 }) {
-  const toast = useToast();
+  // CF5-U: el envío pasa por `useSaveAction` («Enviando…» desde el clic; un throw de red no llega al boundary). Los
+  // errores siguen en el drawer (por campo y general): `errorTo: "none"` y se pintan acá.
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
   const payable = useMemo(() => payableChargesNewestFirst(charges), [charges]);
   // PL-F1a: el sugerido es el último impago (no el más viejo). No se puede deber dos meses: con uno vencido la cuenta
   // ya queda en solo lectura, así que en la práctica hay uno solo.
@@ -98,7 +100,6 @@ export function ReceiptUploadDrawer({
   const [preparing, setPreparing] = useState(false);
   const [errors, setErrors] = useState<ReceiptFormErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
   const [fileKey, setFileKey] = useState(0);
 
   function reset() {
@@ -171,23 +172,23 @@ export function ReceiptUploadDrawer({
     fd.set("method", method);
     // PL-F1a: la nota va tal cual (antes llevaba «Medio: …» adelante porque M8 no tenía columna).
     if (note.trim()) fd.set("note", note.trim());
-    setPending(true);
-    try {
-      const r = await submitPaymentReceipt(fd);
-      if (!r.ok) {
-        setFormError(r.error);
-        const fe = r.fieldErrors ?? {};
-        setErrors({ file: fe.file?.[0], amount: fe.amount?.[0], paidOn: fe.paidOn?.[0], note: fe.note?.[0], method: fe.method?.[0] });
-        return;
-      }
-      toast.success("Comprobante enviado", { description: "Lo revisamos y te avisamos por mail." });
-      reset();
-      await onSubmitted();
-    } catch {
-      setFormError(NETWORK_ERROR);
-    } finally {
-      setPending(false);
-    }
+    const o = await save.run(
+      async () => {
+        const r = await submitPaymentReceipt(fd);
+        // La recarga (`onSubmitted`) adentro del `run`: el botón sigue en «Enviando…» hasta que llega el dato nuevo.
+        if (r.ok) {
+          reset();
+          await onSubmitted();
+        }
+        return r;
+      },
+      { key: "receipt", success: { title: "Comprobante enviado", description: "Lo revisamos y te avisamos por mail." } }
+    );
+    if (o.kind === "rejected") {
+      setFormError(o.error);
+      const fe = o.fieldErrors ?? {};
+      setErrors({ file: fe.file?.[0], amount: fe.amount?.[0], paidOn: fe.paidOn?.[0], note: fe.note?.[0], method: fe.method?.[0] });
+    } else if (o.kind === "thrown") setFormError(o.error);
   }
 
   return (
@@ -310,8 +311,8 @@ export function ReceiptUploadDrawer({
           >
             Cancelar
           </Button>
-          <Button type="submit" disabled={pending || preparing}>
-            {pending ? "Enviando…" : "Enviar comprobante"}
+          <Button type="submit" disabled={pending || preparing} busy={pending} busyText="Enviando…">
+            Enviar comprobante
           </Button>
         </div>
       </form>

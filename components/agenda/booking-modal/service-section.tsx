@@ -15,7 +15,9 @@
  */
 import { Select } from "../controls";
 import type { PractitionerOption, ServiceOption } from "./types";
-import { ADMIN_SERVICES_WHERE, servicesFixHint, type ServicesFixHint, type ServicesHintViewer } from "./services-hint";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS, type PathHint } from "@/lib/path-hints";
+import { hintPlainText, servicesFixHint, teamFixHint, type ServicesHintViewer } from "./services-hint";
 
 /**
  * IAM-4b: profesional inicial del turno nuevo. El default (columna, chip o el
@@ -33,27 +35,26 @@ export function initialPractitionerId(
   return practitioners.length === 1 ? practitioners[0].id : "";
 }
 
-export const NO_BOOKABLE_PRACTITIONERS_COPY =
-  "No hay profesionales con agenda en este consultorio. Sumá uno desde Configuración → Usuarios.";
+/** CF5-M: sin «Configuración → Usuarios»; el lugar va aparte, como link (`teamFixHint`). */
+export const NO_BOOKABLE_PRACTITIONERS_COPY = "No hay profesionales con agenda en este consultorio.";
 
 /**
  * [AS-0a] Profesional sin servicios habilitados (`enabledServiceIds[pid] = []`, todos sus PractitionerService
  * apagados): el select quedaba con un placeholder genérico y parecía roto. Ahora dice quién y dónde se arregla.
  */
-export function noServicesCopy(practitionerName: string, where: string = ADMIN_SERVICES_WHERE): string {
-  return `${practitionerName} no tiene servicios habilitados · ${where}`;
+export function noServicesCopy(practitionerName: string, hint: PathHint = PATH_HINTS.profesionales): string {
+  return `${practitionerName} no tiene servicios habilitados. Habilitalos en ${hintPlainText(hint)}.`;
 }
 
 /**
- * CF4-NAV: el camino del aviso «sin servicios», con link si el lector puede abrir esa pestaña (`servicesFixHint`).
- * `<a>` y no `next/link`: sale de la agenda a Configuración (navegación completa, como los links del menú de perfil).
+ * CF4-NAV / CF5-M: el lugar del aviso «sin servicios», con link si el lector puede abrir esa pestaña
+ * (`servicesFixHint`). Antes era un `<a>` propio con «Configuración › Profesionales»; ahora `PathHintLink`
+ * («[Profesionales] de Configuración»), el mismo de toda la app. El estilo `inherit` es el de antes: el aviso va en
+ * color de advertencia y un link azul ahí se leía como otro mensaje.
  */
-export function ServicesHintPath({ hint }: { hint: ServicesFixHint }) {
-  if (!hint.href) return <>{hint.where}</>;
+export function ServicesHintPath({ hint }: { hint: PathHint }) {
   return (
-    <a href={hint.href} data-services-hint style={{ color: "inherit", fontWeight: 600, textDecoration: "underline" }}>
-      {hint.where}
-    </a>
+    <PathHintLink hint={hint} className="" style={{ color: "inherit", fontWeight: 600, textDecoration: "underline" }} />
   );
 }
 
@@ -107,7 +108,7 @@ export function ServiceSection({
       </Select>
       {practitioners.length === 0 && (
         <div role="status" style={{ fontSize: 12, color: "var(--navy-500)" }}>
-          {NO_BOOKABLE_PRACTITIONERS_COPY}
+          {NO_BOOKABLE_PRACTITIONERS_COPY} Sumá uno desde <ServicesHintPath hint={teamFixHint(viewer)} />.
         </div>
       )}
       <div style={{ display: "grid", gap: 4 }}>
@@ -133,7 +134,7 @@ export function ServiceSection({
         </Select>
         {practitionerId && services.length === 0 && (
           <div role="status" style={{ fontSize: 12, color: "var(--warn-fg)" }}>
-            {practitionerName} no tiene servicios habilitados · <ServicesHintPath hint={hint} />
+            {practitionerName} no tiene servicios habilitados. Habilitalos en <ServicesHintPath hint={hint} />.
           </div>
         )}
         {/* G6: la ayuda va pegada al control que la resuelve (antes quedaba abajo, entre Título y Fecha). */}

@@ -22,6 +22,17 @@ import { CLINICAL_NOTES_UI_COPY, noteActions, shortDateTime } from "@/components
 export const CARD_COPY = FICHA_CARD_COPY;
 export const SHARE_COPY = SHARE_FICHA_COPY;
 
+/**
+ * CF5-H (§32): el «⋯» de la tarjeta mientras se deja de compartir. «Dejar de compartir» es un ítem del menú (que se
+ * cierra al elegirlo), así que la carga se muestra en el disparador: ocupado (`aria-busy`, no abre otro menú ni un
+ * segundo «Dejar de compartir») y un estado por texto al lado. Antes no había nada hasta que llegaba el toast.
+ */
+export function fichaMenuTriggerBusy(unsharing: boolean): { disabled: boolean; ariaBusy: true | undefined; status: string } {
+  return unsharing
+    ? { disabled: true, ariaBusy: true, status: CARD_COPY.unsharing }
+    : { disabled: false, ariaBusy: undefined, status: "" };
+}
+
 // ─── Raíz, URL y nombres ────────────────────────────────────────────────────────────────────────────────────────
 
 /** La ruta de descarga y el respaldo van SIEMPRE por la raíz (una enmienda da 404, handoff de FC-2g). */

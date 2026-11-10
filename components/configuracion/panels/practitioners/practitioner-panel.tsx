@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Configuración › Profesionales (B3.4 CFG-UI-1, B-pre): shell con la lista de
+ * Pestaña Profesionales de Configuración (B3.4 CFG-UI-1, B-pre): shell con la lista de
  * profesionales (con su horario resumido, de `getPractitionerScheduleSummary`)
  * y, para el elegido, las sub-pestañas Horarios, Excepciones, Servicios y
  * Coberturas.
@@ -42,9 +42,13 @@
  * Layout: tarjetas que se acomodan solas (grid auto-fill) arriba y el detalle
  * abajo; en un celular quedan apiladas sin necesitar un breakpoint.
  */
-import { useCallback, useEffect, useId, useState, useTransition } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
+import { subTabFromHash } from "./practitioner-panel-logic";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { bookingHref } from "@/lib/public-booking-links";
 import { turneroInviteText, whatsAppShareUrl } from "@/lib/booking-share";
@@ -174,6 +178,16 @@ export function PractitionerPanel({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  // CF5-R (handoff 3 de CF5-B): `#horarios` / `#excepciones` («Horarios de Profesionales», `PATH_HINTS`) eligen la
+  // sub-pestaña inicial. En un efecto al montar y NO en el inicializador de `useState`: el hash no viaja al server, así
+  // que leerlo en el primer render desincronizaba la hidratación cuando la pestaña llega con SSR. `goTo` de
+  // Configuración deja el hash en la URL antes de montar este panel. Al montar no hay nada sin guardar: sin guard.
+  const subKeys = subTabs.map((t) => t.key).join(",");
+  useEffect(() => {
+    const fromHash = subTabFromHash(window.location.hash, subKeys.split(",") as SubTab[]);
+    if (fromHash) setSub(fromHash);
+  }, [subKeys]);
 
   // Después de un router.refresh el profesional elegido puede no estar más
   // (membresía removida en otra pestaña): caer en el primero.
@@ -469,6 +483,8 @@ export function PractitionerPanel({
   );
 }
 
+const CAP_SAVE_KEY = "cap";
+
 const CAP_MODE_LABEL: Record<BookingCapMode, string> = {
   INHERIT: "Usar el del consultorio",
   NONE: "Sin tope",
@@ -490,13 +506,15 @@ export function BookingCapEditor({
   cap: PractitionerBookingCapView;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [pending, start] = useTransition();
+  // CF5-R (§32): el guardado pasa por `useSaveAction` (un throw ya no llega al error boundary) y el pie es `InlineSave`
+  // («Sin cambios / Guardando… / Guardado ✓», sin toast: §1d). El error de validación local y el del server, abajo.
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
   const [mode, setMode] = useState<BookingCapMode>(cap.mode);
   const [count, setCount] = useState(cap.count == null ? "" : String(cap.count));
   const [interval, setIntervalMin] = useState(String(cap.intervalMin ?? cap.tenant?.intervalMin ?? 15));
-  // CF4 BTN (§31.2): «Tope guardado.» pasó a ser el «Guardado ✓» de InlineSave; el error sigue abajo (role=alert).
-  const [errMsg, setErrMsg] = useState<string | null>(null);
-  const [justSaved, setJustSaved] = useState(false);
+  const [localErr, setLocalErr] = useState<string | null>(null);
+  const errMsg = localErr ?? save.error;
   // Lo guardado (se mueve al guardar; la action revalida y el loader trae lo mismo).
   const [saved, setSaved] = useState(cap);
 
@@ -511,28 +529,28 @@ export function BookingCapEditor({
   const inherited = `${CAP_MODE_LABEL.INHERIT} (${cap.tenant ? bookingCapLabel(cap.tenant) : "hoy, sin tope"})`;
   const group = `cap-${practitionerId}`;
 
-  const save = () => {
-    setErrMsg(null);
-    setJustSaved(false);
+  const edited = () => {
+    save.markEdited(CAP_SAVE_KEY);
+    save.clearError();
+    setLocalErr(null);
+  };
+
+  const submit = async () => {
+    if (save.busy || !dirty) return;
+    setLocalErr(null);
     const input = { mode, count: count.trim() === "" ? null : Number(count), intervalMin: Number(interval) };
     const parsed = parsePractitionerBookingCap(input);
     if (!parsed.ok) {
-      setErrMsg(parsed.error);
+      setLocalErr(parsed.error);
       return;
     }
-    start(async () => {
-      const r = await setPractitionerBookingCap(practitionerId, input);
-      if (!r.ok) {
-        setErrMsg(r.error);
-        return;
-      }
-      setSaved({
-        ...saved,
-        mode: parsed.data.bookingCapMode,
-        count: parsed.data.bookingCapCount,
-        intervalMin: parsed.data.bookingCapIntervalMin,
-      });
-      setJustSaved(true);
+    const out = await save.run(() => setPractitionerBookingCap(practitionerId, input), { key: CAP_SAVE_KEY });
+    if (out.kind !== "ok") return;
+    setSaved({
+      ...saved,
+      mode: parsed.data.bookingCapMode,
+      count: parsed.data.bookingCapCount,
+      intervalMin: parsed.data.bookingCapIntervalMin,
     });
   };
 
@@ -564,8 +582,7 @@ export function BookingCapEditor({
               checked={mode === m}
               onChange={() => {
                 setMode(m);
-                setJustSaved(false);
-                setErrMsg(null);
+                edited();
               }}
               disabled={pending}
             />
@@ -582,8 +599,7 @@ export function BookingCapEditor({
                   onChange={(e) => {
                     setCount(e.target.value);
                     setMode("CUSTOM");
-                    setJustSaved(false);
-                    setErrMsg(null);
+                    edited();
                   }}
                   disabled={pending}
                   aria-label={`Máximo de turnos de ${practitionerName}`}
@@ -602,8 +618,7 @@ export function BookingCapEditor({
                   onChange={(e) => {
                     setIntervalMin(e.target.value);
                     setMode("CUSTOM");
-                    setJustSaved(false);
-                    setErrMsg(null);
+                    edited();
                   }}
                   disabled={pending}
                   aria-label={`Intervalo del tope de ${practitionerName}`}
@@ -627,7 +642,14 @@ export function BookingCapEditor({
           </label>
         ))}
       </div>
-      <InlineSave dirty={dirty} busy={pending} justSaved={justSaved} label="Guardar tope" onSave={save} error={errMsg} />
+      <InlineSave
+        dirty={dirty}
+        busy={save.isBusy(CAP_SAVE_KEY)}
+        justSaved={save.justSaved(CAP_SAVE_KEY)}
+        label="Guardar tope"
+        onSave={() => void submit()}
+        error={errMsg}
+      />
     </fieldset>
   );
 }
@@ -636,7 +658,9 @@ export function BookingCapEditor({
 export const TURNERO_LINK_COPY = {
   title: "Link directo a su turnero",
   hint: "Quien entra con este link ve solo los turnos de este profesional.",
-  tenantOff: "El consultorio tiene los turnos online apagados. Se prenden en Configuración › General.",
+  // CF5-R (E5): sin «Configuración › General». El dónde va aparte (`tenantOffWhere` + link a General, abajo del motivo).
+  tenantOff: "El consultorio tiene los turnos online apagados.",
+  tenantOffWhere: "Se prenden en",
   practitionerOff: (name: string) => `Prendé «Aparece en el turnero online» de ${name} para que el link funcione.`,
   copy: "Copiar",
   whatsapp: "Compartir por WhatsApp",
@@ -759,6 +783,12 @@ function PractitionerTurneroLink({
         style={{ fontSize: 12, lineHeight: 1.45, color: st.disabledReason ? "var(--navy-700)" : "var(--navy-500)", fontWeight: st.disabledReason ? 600 : undefined }}
       >
         {st.disabledReason ?? TURNERO_LINK_COPY.hint}
+        {!tenantOpen && (
+          <>
+            {" "}
+            {TURNERO_LINK_COPY.tenantOffWhere} <PathHintLink hint={PATH_HINTS.general} />.
+          </>
+        )}
       </div>
     </div>
   );
@@ -777,29 +807,27 @@ export function PractitionerInsuredContactHide({
   practitionerName: string;
 }) {
   const confirm = useConfirm();
-  const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-R (§32): pasa por `useSaveAction` (un throw no llega al error boundary). Ocultar = toast (§1d: la fila se va).
+  const save = useSaveAction({ errorTo: "toast", errorTitle: "No pudimos ocultar el WhatsApp" });
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
 
   const hide = async () => {
+    if (save.busy) return;
     const ok = await confirm({
       title: `¿Ocultar el WhatsApp de ${practitionerName} para obras sociales?`,
-      message: `Los pacientes con obra social dejan de ver su WhatsApp en el turnero. Volver a mostrarlo lo decide ${practitionerName} desde Configuración › Mi agenda.`,
+      // CF5-R (E5): sin «Configuración › Mi agenda». El titular no puede abrir la «Mi agenda» de otro: texto, sin link.
+      message: `Los pacientes con obra social dejan de ver su WhatsApp en el turnero. Volver a mostrarlo lo decide ${practitionerName} desde ${pathHintText(PATH_HINTS["mi-agenda"])}.`,
       tone: "danger",
       confirmLabel: "Ocultar",
       cancelLabel: "Cancelar",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await hidePractitionerInsuredContact(practitionerId);
-      if (!r.ok) {
-        toast.error("No pudimos ocultar el WhatsApp", { description: r.error });
-        return;
-      }
-      setHidden(true);
-      toast.success(`Ocultaste el WhatsApp de ${practitionerName} para obras sociales`);
+    const out = await save.run(() => hidePractitionerInsuredContact(practitionerId), {
+      key: "hide",
+      success: `Ocultaste el WhatsApp de ${practitionerName} para obras sociales`,
     });
+    if (out.kind === "ok") setHidden(true);
   };
 
   return (
@@ -821,8 +849,8 @@ export function PractitionerInsuredContactHide({
         {practitionerName} muestra su WhatsApp en el turnero a los pacientes con obra social, para que consulten su
         cobertura.
       </span>
-      <Button type="button" variant="ghost" onClick={() => void hide()} disabled={pending}>
-        {pending ? "Ocultando…" : "Ocultar su WhatsApp para obras sociales"}
+      <Button type="button" variant="ghost" onClick={() => void hide()} busy={save.isBusy("hide")} busyText="Ocultando…">
+        Ocultar su WhatsApp para obras sociales
       </Button>
     </div>
   );

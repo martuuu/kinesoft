@@ -77,16 +77,15 @@
  * (array) y `viewerPractitionerId`. Todas opcionales: sin ellas el modal
  * muestra todos los servicios, no muestra sede ni el modo bloquear.
  */
-import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import dynamic from "next/dynamic";
 import { Skel } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { FormField } from "@/components/ui/form-field";
 import styles from "./booking-modal.module.css";
-import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
-import { IconArrow } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { createBooking, createBookingsBatch } from "@/lib/bookings";
@@ -141,6 +140,7 @@ import { BillingSection } from "./billing-section";
 import { ScheduleSection } from "./schedule-section";
 import { SlotPicker } from "./slot-picker";
 import { TelemedicineSection } from "./telemedicine-section";
+import { CreateFooter } from "./create-footer";
 import {
   BatchConflictPrompt,
   BlockedPrompt,
@@ -152,7 +152,9 @@ import {
   OtherServicePrompt,
   focusRoomSelect,
   promptFocusTarget,
+  PROMPT_BUSY_KEYS,
   SamePatientPrompt,
+  type PromptBusy,
   type IntervalCapState,
   type OtherServiceState,
   type RoomBusyState,
@@ -204,6 +206,11 @@ const NO_SERVICE_DURATION_PLACEHOLDER = 45;
 /** Espera antes de preguntar la regla profesional × servicio (duración/habilitado). */
 const RULE_PROBE_DEBOUNCE_MS = 200;
 
+/** CF5-M: `key` de `useSaveAction` del submit del alta (los avisos usan `prompt:<acción>`, `PROMPT_BUSY_KEYS`). */
+const CREATE_KEY = "create";
+/** `work` de `runCreate` ya mostró lo suyo (prompts, errores, toasts): para el hook la escritura terminó bien. */
+const CREATE_STEP_DONE = { ok: true as const, data: undefined };
+
 export function BookingModal({
   defaultISO,
   defaultPatientId,
@@ -251,7 +258,15 @@ export function BookingModal({
    *  sala"; ausente = según el horario del profesional). */
   defaultRoomId?: string | null;
 }) {
-  const [pending, start] = useTransition();
+  // CF5-M (§32): el alta corría `createBooking` en una transition async sin try. En el React canary de Next un
+  // throw ahí (red caída, error redactado del server con `digest`) llega al error boundary de `(app)`: «Algo salió
+  // mal» y el modal se perdía con todo lo cargado (paciente nuevo, notas, sesiones). Ahora cada escritura corre en
+  // `save.run` (nunca tira): el modal queda abierto con sus datos y el error se pinta en su caja de siempre.
+  // `errorTo: "none"`: los rechazos del server los clasifica `finalizeCreate` / `runBatch` (avisos de fuerza, error
+  // del campo de telemedicina), que ya los mostraban; lo único que llega como outcome es un throw (`runCreate`).
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
+  const busyPrompt: PromptBusy | null = PROMPT_BUSY_KEYS.find((k) => save.isBusy(`prompt:${k}`)) ?? null;
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
@@ -714,8 +729,32 @@ export function BookingModal({
     onSaved();
   };
 
+  /**
+   * CF5-M: una escritura del alta (submit, avisos de fuerza, preflight de Varias sesiones) como un `save.run` con su
+   * `key` (el botón que se clickeó dice «Creando…»). `work` maneja sus propios rechazos (prompts, `setError`, toasts):
+   * acá solo se pinta un throw, en la caja de error del modal y como toast, sin cerrar nada.
+   */
+  const runCreate = (key: string, errorTitle: string, work: () => Promise<void>) => {
+    void save
+      .run(
+        async () => {
+          await work();
+          return CREATE_STEP_DONE;
+        },
+        { key }
+      )
+      .then((outcome) => {
+        if (outcome.kind !== "thrown") return;
+        setError(outcome.error);
+        toast.error(errorTitle, { description: outcome.error });
+      });
+  };
+
   const submit = (formData: FormData) => {
     if (mode === "block") return; // BlockMode tiene su propio botón (y no está en este form).
+    // Enter en un campo envía el form aunque el botón esté deshabilitado por `busy` (`aria-disabled` no frena el
+    // submit implícito): la compuerta del hook igual devolvería `skipped`, pero sin limpiar errores ni prompts.
+    if (save.busy) return;
     setError(null);
     setInlineErrors({});
     clearPrompts();
@@ -733,7 +772,8 @@ export function BookingModal({
       setError(urlError);
       return;
     }
-    start(async () => {
+    const batch = isBatchSubmit(mode, count);
+    runCreate(CREATE_KEY, batch ? "No pudimos crear los turnos" : "No pudimos crear el turno", async () => {
       let patientId = String(formData.get("patientId") ?? "") || undefined;
 
       // "Nuevo paciente" switch: register the patient first, then book
@@ -819,7 +859,7 @@ export function BookingModal({
       // Varias sesiones: preflight first so the user is TOLD about conflicts
       // (sobreturno, bloqueado, fuera de horario, duplicado) and chooses what
       // to do, instead of slots being dropped silently.
-      if (isBatchSubmit(mode, count)) {
+      if (batch) {
         const batchPayload: BatchPayload = buildBatchPayload(
           payload,
           toBatchFields({ count, daysOfWeek: weekdays, frequency })
@@ -846,12 +886,13 @@ export function BookingModal({
     });
   };
 
-  /** Re-llamar con la confirmación del prompt sumada a las anteriores. */
-  const confirmWith = (payload: CreatePayload | undefined, kind: PromptConfirmation) => {
+  /**
+   * Re-llamar con la confirmación del prompt sumada a las anteriores. `busy` = el botón del aviso que dice
+   * «Creando…» (`confirm` en los avisos del paciente, `force` en los de sobreturno / cargar igual).
+   */
+  const confirmWith = (payload: CreatePayload | undefined, kind: PromptConfirmation, busy: PromptBusy = "force") => {
     if (!payload) return;
-    start(async () => {
-      await finalizeCreate(withConfirmation(payload, kind));
-    });
+    runCreate(`prompt:${busy}`, "No pudimos crear el turno", () => finalizeCreate(withConfirmation(payload, kind)));
   };
 
   /** "Usar próximo libre": mismo turno en el instante sugerido, confirmaciones de cero. */
@@ -859,9 +900,7 @@ export function BookingModal({
     if (!payload || !iso) return;
     // El formulario muestra el instante nuevo (y un reintento manual lo usa).
     onInstantChange(iso);
-    start(async () => {
-      await finalizeCreate(withNextFree(payload, iso));
-    });
+    runCreate("prompt:next", "No pudimos crear el turno", () => finalizeCreate(withNextFree(payload, iso)));
   };
 
   const blockPractitionerId = perm.onlyPractitionerId ?? practitionerId;
@@ -1111,15 +1150,16 @@ export function BookingModal({
               promptRef={promptRef}
               batchConflict={batchConflict}
               pending={pending}
+              busy={busyPrompt}
               onCreateAll={(forceRoom, forceCap) =>
-                start(async () => {
-                  await runBatch(batchConflict.payload, true, forceRoom, forceCap);
-                })
+                runCreate("prompt:all", "No pudimos crear los turnos", () =>
+                  runBatch(batchConflict.payload, true, forceRoom, forceCap)
+                )
               }
               onCreateFreeOnly={(forceRoom, forceCap) =>
-                start(async () => {
-                  await runBatch(batchConflict.payload, false, forceRoom, forceCap);
-                })
+                runCreate("prompt:free", "No pudimos crear los turnos", () =>
+                  runBatch(batchConflict.payload, false, forceRoom, forceCap)
+                )
               }
               onBack={() => setBatchConflict(null)}
             />
@@ -1129,6 +1169,7 @@ export function BookingModal({
               promptRef={promptRef}
               blocked={blockedPrompt}
               pending={pending}
+              busy={busyPrompt}
               onForce={() => confirmWith(blockedPrompt.payload, "blocked")}
               onUseSuggestedSlot={() => applyNextFree(blockedPrompt.payload, blockedPrompt.nextFreeISO)}
               onBack={() => setBlockedPrompt(null)}
@@ -1139,6 +1180,7 @@ export function BookingModal({
               promptRef={promptRef}
               outOfHours={outOfHoursPrompt}
               pending={pending}
+              busy={busyPrompt}
               onForce={() => confirmWith(outOfHoursPrompt.payload, "outOfHours")}
               onUseSuggestedSlot={() => applyNextFree(outOfHoursPrompt.payload, outOfHoursPrompt.nextFreeISO)}
               onBack={() => setOutOfHoursPrompt(null)}
@@ -1149,9 +1191,10 @@ export function BookingModal({
               promptRef={promptRef}
               patientOverlap={patientOverlap}
               pending={pending}
+              busy={busyPrompt}
               // Confirming the overlap implies the weaker same-day confirmation
               // too, so the user isn't asked twice for the same turno.
-              onConfirm={() => confirmWith(patientOverlap.payload, "patientOverlap")}
+              onConfirm={() => confirmWith(patientOverlap.payload, "patientOverlap", "confirm")}
               onCancel={() => setPatientOverlap(null)}
             />
           )}
@@ -1160,7 +1203,8 @@ export function BookingModal({
               promptRef={promptRef}
               samePatient={samePatient}
               pending={pending}
-              onConfirm={() => confirmWith(samePatient.payload, "samePatientDay")}
+              busy={busyPrompt}
+              onConfirm={() => confirmWith(samePatient.payload, "samePatientDay", "confirm")}
               onCancel={() => setSamePatient(null)}
             />
           )}
@@ -1169,6 +1213,7 @@ export function BookingModal({
               promptRef={promptRef}
               conflict={conflict}
               pending={pending}
+              busy={busyPrompt}
               onUseSuggestedSlot={() => applyNextFree(conflict.payload, conflict.nextFreeISO)}
               onForceOverbooking={() => confirmWith(conflict.payload, "overbooking")}
               onBack={() => setConflict(null)}
@@ -1179,6 +1224,7 @@ export function BookingModal({
               promptRef={promptRef}
               otherService={otherServicePrompt}
               pending={pending}
+              busy={busyPrompt}
               onForce={() => confirmWith(otherServicePrompt.payload, "otherService")}
               onBack={() => {
                 setOtherServicePrompt(null);
@@ -1193,6 +1239,7 @@ export function BookingModal({
               promptRef={promptRef}
               intervalCap={intervalCapPrompt}
               pending={pending}
+              busy={busyPrompt}
               onForce={() => confirmWith(intervalCapPrompt.payload, "intervalCap")}
               onUseSuggestedSlot={() => applyNextFree(intervalCapPrompt.payload, intervalCapPrompt.nextFreeISO)}
               onBack={() => setIntervalCapPrompt(null)}
@@ -1203,6 +1250,7 @@ export function BookingModal({
               promptRef={promptRef}
               roomBusy={roomBusyPrompt}
               pending={pending}
+              busy={busyPrompt}
               onForce={() => confirmWith(roomBusyPrompt.payload, "roomConflict")}
               onBack={() => {
                 setRoomBusyPrompt(null);
@@ -1211,25 +1259,12 @@ export function BookingModal({
             />
           )}
           {/* Footer apilado, full-width y pegado al pie (G7): una sola primaria. */}
-          <div className={styles.footer} data-drawer-footer="">
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={pending}
-              style={{ justifyContent: "center" }}
-            >
-              {submitLabel(mode, count, pending)} <IconArrow size={12} />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={onClose}
-              disabled={pending}
-              style={{ justifyContent: "center" }}
-            >
-              Cancelar
-            </Button>
-          </div>
+          <CreateFooter
+            label={submitLabel(mode, count, save.isBusy(CREATE_KEY))}
+            busy={save.isBusy(CREATE_KEY)}
+            pending={pending}
+            onCancel={onClose}
+          />
         </form>
       </div>
     </Drawer>

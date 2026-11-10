@@ -58,6 +58,8 @@ export function EditDetailsForm({
   notesWritable,
   values,
   pending,
+  saving = false,
+  savingDiagnosis = false,
   conflict,
   onPatientChange,
   onChange,
@@ -71,6 +73,14 @@ export function EditDetailsForm({
   notesWritable: boolean;
   values: EditDetailsValues;
   pending: boolean;
+  /**
+   * CF5-T: «Guardar cambios» en vuelo (`save.isBusy("details")`). `pending` apaga todo el form mientras el drawer
+   * guarda cualquier cosa; `saving` dice cuál: solo este botón pasa a «Guardando…» (antes lo decía también cuando lo
+   * que guardaba era «Usar como diagnóstico» o un cambio de estado).
+   */
+  saving?: boolean;
+  /** CF5-T: «Usar como diagnóstico del paciente» en vuelo (`save.isBusy("diagnosis")`). */
+  savingDiagnosis?: boolean;
   conflict: ForcePrompt | null;
   onPatientChange: (p: PickedPatient | null) => void;
   onChange: (patch: Partial<EditDetailsValues>) => void;
@@ -168,11 +178,12 @@ export function EditDetailsForm({
             <button
               type="button"
               onClick={onApplyAsPatientDiagnosis}
-              disabled={pending}
+              disabled={pending || savingDiagnosis}
+              aria-busy={savingDiagnosis || undefined}
               style={{ ...miniGhostBtn, alignSelf: "flex-start" }}
               title="Guardar este título y descripción como el diagnóstico del paciente (se aplica a sus turnos futuros)"
             >
-              Usar como diagnóstico del paciente
+              {savingDiagnosis ? "Guardando…" : "Usar como diagnóstico del paciente"}
             </button>
           )}
         </>
@@ -202,9 +213,11 @@ export function EditDetailsForm({
           variant="primary"
           onClick={onSubmit}
           disabled={pending}
+          busy={saving}
+          busyText="Guardando…"
           style={{ fontSize: 12, padding: "8px 14px" }}
         >
-          {pending ? "Guardando…" : "Guardar cambios"}
+          Guardar cambios
         </Button>
       </div>
       {conflict && (

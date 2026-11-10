@@ -26,7 +26,7 @@ import { Tag } from "@/components/ui/tag";
 import { Drawer } from "@/components/ui/drawer";
 import { FormField } from "@/components/ui/form-field";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { SupportMessageList } from "@/components/plataforma/inbox/message-list";
 import {
   createSupportThread,
@@ -67,7 +67,6 @@ export function SupportMessagesPanel({
   /** Avisa que el borrador ya se volcó al formulario (para no reabrirlo al volver a la pestaña). */
   onDraftUsed?: () => void;
 }) {
-  const toast = useToast();
   const [threads, setThreads] = useState<SupportThreadRow[] | null>(initialThreads ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [composeOpen, setComposeOpen] = useState(!!draft && !support);
@@ -205,7 +204,6 @@ export function SupportMessagesPanel({
         onCreated={async (threadId) => {
           setComposeOpen(false);
           setComposeSeed(null);
-          toast.success("Mensaje enviado", { description: "Te avisamos por mail cuando te respondamos." });
           await reload();
           setOpenId(threadId);
         }}
@@ -246,35 +244,30 @@ function ComposeDrawer({
     setBody(seed.body);
     setSource(seed.source);
   }, [seed]);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  // CF5-V (§32, §1d): Drawer que se cierra al mandar → toast «Mensaje enviado» (lo dispara el hook en el ok); el
+  // error queda inline en el Drawer. Re-render (regla (c)): `onCreated` recarga la lista y abre la conversación nueva.
+  const save = useSaveAction({ errorTo: "inline" });
+  const error = save.error;
   const dirty = subject.trim() !== "" || body.trim() !== "";
 
   function reset() {
     setSubject("");
     setBody("");
     setSource(undefined);
-    setError(null);
+    save.clearError();
   }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (pending) return;
-    setPending(true);
-    setError(null);
-    try {
-      const r = await createSupportThread(supportComposeInput(subject, body, source));
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      reset();
-      await onCreated(r.data.threadId);
-    } catch {
-      setError(NETWORK_ERROR);
-    } finally {
-      setPending(false);
-    }
+    // Enter envía igual: la guardia va acá (§1b).
+    if (save.busy || !dirty) return;
+    const out = await save.run(() => createSupportThread(supportComposeInput(subject, body, source)), {
+      key: "send",
+      success: { title: "Mensaje enviado", description: "Te avisamos por mail cuando te respondamos." },
+    });
+    if (out.kind !== "ok") return;
+    reset();
+    await onCreated(out.data.threadId);
   }
 
   return (
@@ -322,8 +315,8 @@ function ComposeDrawer({
           >
             Cancelar
           </Button>
-          <Button type="submit" disabled={pending || !dirty}>
-            {pending ? "Enviando…" : "Enviar"}
+          <Button type="submit" disabled={!dirty} busy={save.isBusy("send")} busyText="Enviando…">
+            Enviar
           </Button>
         </div>
       </form>
@@ -345,7 +338,9 @@ function ThreadDrawer({
   const [detail, setDetail] = useState<SupportThreadDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState("");
-  const [pending, setPending] = useState(false);
+  // CF5-V (§1d): responder deja el Drawer abierto y la respuesta aparece en la conversación (regla (c): se recarga el
+  // hilo): sin toast. El error, en el mismo `role="alert"` de la carga.
+  const save = useSaveAction({ errorTo: "none" });
 
   const load = useCallback(async (id: string) => {
     try {
@@ -375,22 +370,16 @@ function ThreadDrawer({
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!threadId || pending) return;
-    setPending(true);
+    if (!threadId || save.busy || reply.trim() === "") return;
     setError(null);
-    try {
-      const r = await replySupportThread({ threadId, body: reply });
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      setReply("");
-      await load(threadId);
-    } catch {
-      setError(NETWORK_ERROR);
-    } finally {
-      setPending(false);
+    const out = await save.run(() => replySupportThread({ threadId, body: reply }), { key: "reply" });
+    if (out.kind === "rejected" || out.kind === "thrown") {
+      setError(out.error);
+      return;
     }
+    if (out.kind !== "ok") return;
+    setReply("");
+    await load(threadId);
   }
 
   return (
@@ -424,8 +413,8 @@ function ThreadDrawer({
               hint={NO_PATIENT_DATA_COPY}
             />
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-              <Button type="submit" disabled={pending || reply.trim() === ""}>
-                {pending ? "Enviando…" : "Responder"}
+              <Button type="submit" disabled={reply.trim() === ""} busy={save.isBusy("reply")} busyText="Enviando…">
+                Responder
               </Button>
             </div>
           </form>

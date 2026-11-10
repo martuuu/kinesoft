@@ -66,7 +66,7 @@ test("[CF2-E2E] profesional: «Mi agenda» guarda su anticipación propia y pren
     await s.page.getByLabel("Unidad de tu anticipación").selectOption("hours");
     const leadBox = s.page.locator("fieldset").filter({ has: lead });
     await leadBox.getByRole("button", { name: "Guardar anticipación" }).click();
-    await expect(s.page.getByText("Guardaste tu anticipación")).toBeVisible();
+    // CF5-R (§1d): editor en línea → «Guardado ✓» y sin toast de éxito («Guardaste tu anticipación» ya no sale).
     // CF4 BTN-2: «Guardado ✓» junto al botón, que queda «Sin cambios» (deshabilitado, sin cursor de carga).
     await expect(leadBox.getByRole("status")).toHaveText("Guardado ✓");
     const noChanges = leadBox.getByRole("button", { name: "Sin cambios" });

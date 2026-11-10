@@ -24,7 +24,8 @@
  * Se recarga el panel al cambiar de turno, cuando el cable trae otra respuesta (`patientReply`, que el webhook escribe
  * SIN mover `updatedAt`, WA-D22) o cuando el turno cambió (`updatedAt`), y después de cada acción.
  */
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSaveAction } from "@/hooks/use-save-action";
 import {
   WA_CHANNEL_BLOCK_LABEL,
   WA_COPY,
@@ -190,6 +191,7 @@ export function WhatsAppSectionBody({
   panel,
   now,
   pending,
+  sending,
   error,
   onSend,
   onDismiss,
@@ -198,6 +200,11 @@ export function WhatsAppSectionBody({
   panel: BookingWaPanel | null;
   now: Date;
   pending: boolean;
+  /**
+   * CF5-T: el recordatorio está saliendo (`save.isBusy("wa:send")`): solo ese botón dice «Enviando…» con `aria-busy`.
+   * Sin pasar = `pending` (lo de antes): «Ya no llegó» también decía «Enviando…» en el botón de enviar.
+   */
+  sending?: boolean;
   error: string | null;
   onSend: () => void;
   onDismiss: () => void;
@@ -253,8 +260,14 @@ export function WhatsAppSectionBody({
       {showSend && (
         <div style={{ display: "grid", gap: 4 }}>
           <div>
-            <button type="button" style={btn} disabled={pending || !!blocked || cooling} onClick={onSend}>
-              {pending ? WA_SECTION_COPY.sending : WA_COPY.sendReminder}
+            <button
+              type="button"
+              style={btn}
+              disabled={pending || !!blocked || cooling}
+              aria-busy={(sending ?? pending) || undefined}
+              onClick={onSend}
+            >
+              {(sending ?? pending) ? WA_SECTION_COPY.sending : WA_COPY.sendReminder}
             </button>
           </div>
           {cooling && <div style={muted}>{WA_COPY.reminderCooldown}</div>}
@@ -299,7 +312,9 @@ export function WhatsAppSection({ booking }: { booking: SectionBooking }) {
   const toast = useToast();
   const [state, setState] = useState<{ id: string; panel: BookingWaPanel | null } | "loading">("loading");
   const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  // CF5-T: enviar y descartar por `useSaveAction` (un throw ya no tira la agenda al error boundary). `errorTo: "none"`:
+  // el rechazo del server va al `error` de la sección (como antes) y un throw, también, con el copy del hook.
+  const save = useSaveAction();
   const keyRef = useRef<string | null>(null);
   const bookingId = booking.id;
 
@@ -327,43 +342,56 @@ export function WhatsAppSection({ booking }: { booking: SectionBooking }) {
     return <Skel h={72} r={14} />;
   }
 
-  const send = () =>
-    start(async () => {
-      setError(null);
-      keyRef.current ??= newReminderKey();
-      const r = await runReminder(bookingId, keyRef.current);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      keyRef.current = null;
-      if (r.tone === "success") toast.success(r.title);
-      else if (r.tone === "info") toast.info(r.title);
-      else toast.error(r.title);
-      await load();
-    });
+  const send = async () => {
+    setError(null);
+    keyRef.current ??= newReminderKey();
+    const idem = keyRef.current;
+    const res = await save.run(
+      async () => {
+        const r = await runReminder(bookingId, idem);
+        // La recarga del panel va adentro: el botón sigue en «Enviando…» hasta que el historial muestra el envío.
+        if (r.ok) await load();
+        return { ok: true as const, data: r };
+      },
+      { key: "wa:send", errorTo: "none" }
+    );
+    // Un throw (red) deja la misma `idempotencyKey`: el reintento no duplica el mensaje si el primero sí salió.
+    if (res.kind === "thrown") return setError(res.error);
+    if (res.kind !== "ok") return;
+    const r = res.data;
+    if (!r.ok) return setError(r.error);
+    keyRef.current = null;
+    if (r.tone === "success") toast.success(r.title);
+    else if (r.tone === "info") toast.info(r.title);
+    else toast.error(r.title);
+  };
 
-  const dismiss = () =>
-    start(async () => {
-      setError(null);
-      const r = await runDismiss(bookingId);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      toast.success(WA_SECTION_COPY.dismissed);
-      await load();
-    });
+  const dismiss = async () => {
+    setError(null);
+    const res = await save.run(
+      async () => {
+        const r = await runDismiss(bookingId);
+        if (r.ok) await load();
+        return { ok: true as const, data: r };
+      },
+      { key: "wa:dismiss", errorTo: "none" }
+    );
+    if (res.kind === "thrown") return setError(res.error);
+    if (res.kind !== "ok") return;
+    if (!res.data.ok) return setError(res.data.error);
+    toast.success(WA_SECTION_COPY.dismissed);
+  };
 
   return (
     <WhatsAppSectionBody
       booking={booking}
       panel={state.panel}
       now={new Date()}
-      pending={pending}
+      pending={save.busy}
+      sending={save.isBusy("wa:send")}
       error={error}
-      onSend={send}
-      onDismiss={dismiss}
+      onSend={() => void send()}
+      onDismiss={() => void dismiss()}
     />
   );
 }

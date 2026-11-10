@@ -32,8 +32,8 @@ import { Drawer } from "@/components/ui/drawer";
 import { FormField } from "@/components/ui/form-field";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
 import { StepUpProvider, useStepUpAction } from "@/components/account/step-up-modal";
+import { useSaveAction } from "@/hooks/use-save-action";
 import {
   cancelPendingAutoDebit,
   cancelScheduledPlanChange,
@@ -102,10 +102,17 @@ const actions: React.CSSProperties = { display: "flex", gap: 8, flexWrap: "wrap"
 function SubscriptionInner({ overview: o, onChanged }: Props) {
   const runStepUp = useStepUpAction();
   const confirm = useConfirm();
-  const toast = useToast();
   const router = useRouter();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // CF5-U: las acciones pasan por `useSaveAction` (una `key` por botón: el que se tocó dice «Guardando…» desde el
+  // clic; antes se apagaban todos iguales, sin texto). El error del server (o de red) queda en el `role="alert"` de la
+  // tarjeta, como antes (`errorTo: "inline"`). `returning` = la vuelta de Mercado Pago que se procesa al montar;
+  // `navigating` = ya nos vamos a Mercado Pago (el botón sigue en «Abriendo Mercado Pago…», sin doble clic).
+  const save = useSaveAction({ errorTo: "inline" });
+  const [returning, setReturning] = useState(false);
+  const [navigating, setNavigating] = useState(false);
+  const busy = returning || navigating || save.busy;
+  const [localError, setError] = useState<string | null>(null);
+  const error = localError ?? save.error;
   const [notice, setNotice] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [debitOpen, setDebitOpen] = useState(false);
@@ -129,7 +136,7 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
     if (!ret || ret.kind === "none") return;
     const r = ret;
     void (async () => {
-      setBusy("return");
+      setReturning(true);
       try {
         if (r.kind === "checkout") {
           const res = await confirmCheckoutReturn({ paymentId: r.paymentId, ...(r.chargeId ? { chargeId: r.chargeId } : {}) });
@@ -144,36 +151,39 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
       } catch {
         setError(NETWORK_ERROR);
       } finally {
-        setBusy(null);
+        setReturning(false);
       }
     })();
   }, [mp, onChanged, router]);
 
-  /** Corre una action (con step-up si `stepUp`), muestra su error como el resto del panel y recarga si salió bien. */
+  /**
+   * Corre una action (con step-up si `stepUp`) en `save.run`: su error va al `role="alert"` de la tarjeta, y si salió
+   * bien recarga (`onChanged`, §1d (c)) ANTES de soltar el «Guardando…» y del toast (así el toast no llega antes que el
+   * dato nuevo). `after` devuelve true si navegó a Mercado Pago: sin recarga ni toast (la página se va).
+   */
   async function run<T>(
     key: string,
     fn: () => Promise<{ ok: true; data: T } | { ok: false; error: string }>,
     o2: { stepUp?: boolean; success?: string; after?: (data: T) => boolean | void } = {}
   ) {
     if (busy) return;
-    setBusy(key);
     setError(null);
     setNotice(null);
-    try {
-      const r = o2.stepUp ? await runStepUp(fn) : await fn();
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      // `after` devuelve true si navegó a Mercado Pago: no hace falta recargar (la página se va).
-      if (o2.after?.(r.data) === true) return;
-      if (o2.success) toast.success(o2.success);
-      await onChanged();
-    } catch {
-      setError(NETWORK_ERROR);
-    } finally {
-      setBusy(null);
-    }
+    let left = false;
+    await save.run(
+      async () => {
+        const r = await fn();
+        if (!r.ok) return r;
+        if (o2.after?.(r.data) === true) {
+          left = true;
+          setNavigating(true);
+          return r;
+        }
+        await onChanged();
+        return r;
+      },
+      { key, stepUp: o2.stepUp, success: () => (left ? null : (o2.success ?? null)) }
+    );
   }
 
   const cancelled = o.subscriptionStatus === "CANCELLED";
@@ -220,7 +230,10 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
 
   function continuePendingDebit() {
     const url = o.autoDebit?.initPoint;
-    if (url && goTo(url)) return;
+    if (url && goTo(url)) {
+      setNavigating(true);
+      return;
+    }
     // Sin link guardado (venció o no se pudo leer): se arma uno nuevo con el email.
     setDebitOpen(true);
   }
@@ -272,7 +285,7 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
                 : ` Ese día ${o.pendingPlan.disableCount} personas pierden el acceso.`)}
           </span>
           <div style={actions}>
-            <Button type="button" variant="ghost" disabled={!!busy} onClick={() => void run("plan:cancel", () => cancelScheduledPlanChange(), { success: "Listo: seguís con tu plan." })}>
+            <Button type="button" variant="ghost" disabled={busy} busy={save.isBusy("plan:cancel")} busyText="Guardando…" onClick={() => void run("plan:cancel", () => cancelScheduledPlanChange(), { success: "Listo: seguís con tu plan." })}>
               {C.cancelPendingPlan}
             </Button>
           </div>
@@ -286,7 +299,7 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
             solo lectura.
           </span>
           <div style={actions}>
-            <Button type="button" variant="ghost" disabled={!!busy} onClick={() => void run("undo", () => undoCancel(), { success: "Listo: deshiciste la baja." })}>
+            <Button type="button" variant="ghost" disabled={busy} busy={save.isBusy("undo")} busyText="Guardando…" onClick={() => void run("undo", () => undoCancel(), { success: "Listo: deshiciste la baja." })}>
               {C.undoCancel}
             </Button>
           </div>
@@ -297,7 +310,7 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
         <div data-cancelled style={warnBand}>
           <span>{C.cancelledBand}</span>
           <div style={actions}>
-            <Button type="button" disabled={!!busy} onClick={() => void run("reactivate", () => reactivateSubscription(), { stepUp: true, success: "Listo: reactivaste la suscripción." })}>
+            <Button type="button" disabled={busy} busy={save.isBusy("reactivate")} busyText="Reactivando…" onClick={() => void run("reactivate", () => reactivateSubscription(), { stepUp: true, success: "Listo: reactivaste la suscripción." })}>
               {C.reactivate}
             </Button>
           </div>
@@ -309,28 +322,28 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
           <span>{debitBand.text}</span>
           {debitBand.kind === "pending" && (
             <div style={actions}>
-              <Button type="button" disabled={!!busy} onClick={continuePendingDebit}>
+              <Button type="button" disabled={busy} busy={navigating} busyText="Abriendo Mercado Pago…" onClick={continuePendingDebit}>
                 {C.continueMp}
               </Button>
-              <Button type="button" variant="ghost" disabled={!!busy} onClick={cancelPendingDebit}>
+              <Button type="button" variant="ghost" disabled={busy} busy={save.isBusy("debit:cancel")} busyText="Cancelando…" onClick={cancelPendingDebit}>
                 {C.cancel}
               </Button>
             </div>
           )}
           {debitBand.kind === "active" && !choosing && (
             <div style={actions}>
-              <Button type="button" variant="ghost" disabled={!!busy} onClick={() => setDebitOpen(true)}>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setDebitOpen(true)}>
                 {C.changeCard}
               </Button>
-              <Button type="button" variant="ghost" disabled={!!busy} onClick={() => setChoosing(true)}>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setChoosing(true)}>
                 {C.stopDebit}
               </Button>
             </div>
           )}
           {debitBand.kind === "failed" && (
             <div style={actions}>
-              <Button type="button" disabled={!!busy} onClick={payLastCharge}>
-                {busy === "pay" ? "Abriendo Mercado Pago…" : C.payMp}
+              <Button type="button" disabled={busy} busy={save.isBusy("pay") || navigating} busyText="Abriendo Mercado Pago…" onClick={payLastCharge}>
+                {C.payMp}
               </Button>
             </div>
           )}
@@ -354,14 +367,14 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
                 key={m}
                 method={m}
                 checked={!choosing && o.collectionMethod === m}
-                disabled={!!busy}
+                disabled={busy}
                 onChoose={() => chooseMethod(m)}
               />
             ))}
           </div>
           {choosing && (
             <div>
-              <Button type="button" variant="ghost" disabled={!!busy} onClick={() => setChoosing(false)}>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setChoosing(false)}>
                 Seguir con el débito
               </Button>
             </div>
@@ -393,7 +406,7 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
 
       {!cancelled && !cancelPending && (
         <div>
-          <Button type="button" variant="ghost" disabled={!!busy} onClick={() => void askCancel()} data-cancel-subscription>
+          <Button type="button" variant="ghost" disabled={busy} busy={save.isBusy("cancel")} busyText="Guardando…" onClick={() => void askCancel()} data-cancel-subscription>
             {C.cancelButton}
           </Button>
         </div>
@@ -475,7 +488,11 @@ function AutoDebitDrawer({
 }) {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  // CF5-U: `useSaveAction` («Abriendo Mercado Pago…» desde el clic; un throw de red no llega al boundary). El error
+  // sigue en el campo (`errorTo: "none"` + `setError`). Con éxito el navegador se va: queda `leaving` (sin doble clic).
+  const save = useSaveAction();
+  const [leaving, setLeaving] = useState(false);
+  const pending = save.busy || leaving;
 
   useEffect(() => {
     if (!open) {
@@ -491,16 +508,16 @@ function AutoDebitDrawer({
       setError("Revisá el email: tiene que ser el de tu cuenta de Mercado Pago.");
       return;
     }
-    setPending(true);
     setError(null);
-    try {
-      const e = await onStart(v);
-      if (e) setError(e);
-    } catch {
-      setError(NETWORK_ERROR);
-    } finally {
-      setPending(false);
-    }
+    const o = await save.run(
+      async () => {
+        const e = await onStart(v);
+        return e ? { ok: false as const, error: e } : { ok: true as const, data: null };
+      },
+      { key: "debit", errorTo: "none" }
+    );
+    if (o.kind === "rejected" || o.kind === "thrown") setError(o.error);
+    else if (o.kind === "ok") setLeaving(true);
   }
 
   return (
@@ -525,8 +542,8 @@ function AutoDebitDrawer({
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="submit" disabled={pending}>
-            {pending ? "Abriendo Mercado Pago…" : C.continueMp}
+          <Button type="submit" disabled={pending} busy={pending} busyText="Abriendo Mercado Pago…">
+            {C.continueMp}
           </Button>
         </div>
       </form>

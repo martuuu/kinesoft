@@ -302,6 +302,7 @@ describe("[CF4-ZF2] Avisos: copy y pie (cierre de CF4, revisor ZB)", () => {
     const html = page({ role: "PRACTITIONER", access: NONE, miAgenda: MI_AGENDA, avisos: PRO_AVISOS, tab: "mi-agenda" });
     const t = text(html);
     expect(t).not.toContain("ahora están");
-    expect(t).toMatch(/Los avisos de turnos por mail y al celular están en Configuración › Avisos\s*\./);
+    // CF5-R (E5): adentro de Configuración, «en [Avisos]» (sin «Configuración ›»).
+    expect(t).toMatch(/Los avisos de turnos por mail y al celular están en Avisos\s*\./);
   });
 });

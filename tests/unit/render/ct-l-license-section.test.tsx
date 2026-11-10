@@ -41,7 +41,8 @@ describe("[CT-L-5] LicenseSection", () => {
     expect(html).not.toContain('name="licenseJurisdiction"');
     expect(t).toContain("Opcional. La ve el titular del consultorio; no se publica.");
     expect(t).not.toContain("Última modificación");
-    expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""/);
+    // CF5-V: `SaveButton` («Sin cambios», `aria-disabled` en lugar del `disabled` nativo: el foco no se va al <body>).
+    expect(html).toMatch(/<button(?=[^>]*type="submit")(?=[^>]*aria-disabled="true")[^>]*>Sin cambios<\/button>/);
     expect(html).toContain('data-license-form="none"');
   });
 

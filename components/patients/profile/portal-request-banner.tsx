@@ -20,12 +20,12 @@
  * ve el pedido (para saber que el teléfono está por cambiar) pero no lo decide; antes veía los botones y el server la
  * rechazaba al hacer clic.
  */
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { formatARS } from "@/lib/format";
 import {
   decidePatientPortalRequest,
@@ -121,8 +121,10 @@ export function PortalRequestCard({
   canDecide: boolean;
 }) {
   const confirm = useConfirm();
-  const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-P: la decisión pasa por `useSaveAction` (un throw ya no tira «Algo salió mal» sobre el perfil). El error se
+  // pinta en la tarjeta (`errorTo: "none"` + `setError`, el estado es del padre); el éxito, toast como antes.
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
   // El preview es una ida al server: los botones quedan deshabilitados desde el clic (antes un doble clic disparaba
   // dos previews y dos confirmaciones).
   const [previewing, setPreviewing] = useState(false);
@@ -132,7 +134,16 @@ export function PortalRequestCard({
     setError(null);
     if (row.changes?.coverage) {
       setPreviewing(true);
-      const impact = await previewPortalRequestImpact({ id: row.id }).finally(() => setPreviewing(false));
+      let impact: Awaited<ReturnType<typeof previewPortalRequestImpact>>;
+      try {
+        impact = await previewPortalRequestImpact({ id: row.id });
+      } catch (e) {
+        console.error("previewPortalRequestImpact failed", e);
+        setError("No pudimos conectar. Revisá la conexión y probá de nuevo.");
+        return;
+      } finally {
+        setPreviewing(false);
+      }
       if (!impact.ok) {
         setError(impact.error);
         return;
@@ -158,7 +169,7 @@ export function PortalRequestCard({
         if (!ok) return;
       }
     }
-    decide("APPROVE");
+    void decide("APPROVE");
   };
 
   const reject = async () => {
@@ -169,21 +180,20 @@ export function PortalRequestCard({
       confirmLabel: "Rechazar",
       tone: "danger",
     });
-    if (ok) decide("REJECT");
+    if (ok) void decide("REJECT");
   };
 
-  const decide = (decision: "APPROVE" | "REJECT") =>
-    start(async () => {
-      const r = await decidePatientPortalRequest({ id: row.id, expectedUpdatedAt: row.updatedAt, decision });
-      if (!r.ok) {
-        setError(r.error);
-        // Stale o ya resuelto: se recarga para mostrar la versión actual (o nada).
-        await reload();
-        return;
-      }
-      toast.success(decision === "APPROVE" ? "Datos actualizados" : "Pedido rechazado");
-      await reload();
-    });
+  const decide = async (decision: "APPROVE" | "REJECT") => {
+    const outcome = await save.run(
+      () => decidePatientPortalRequest({ id: row.id, expectedUpdatedAt: row.updatedAt, decision }),
+      { key: decision, success: decision === "APPROVE" ? "Datos actualizados" : "Pedido rechazado" }
+    );
+    if (outcome.kind === "skipped" || outcome.kind === "cancelled") return;
+    if (outcome.kind !== "ok") setError(outcome.error);
+    // Re-render (diseño §1d (c)): el pedido es estado de la tarjeta; se recarga siempre. Rechazado por stale o ya
+    // resuelto: muestra la versión actual (o nada). Un throw (red) también recarga: si volvió, no cuesta nada.
+    await reload();
+  };
 
   return (
     <Card
@@ -240,11 +250,11 @@ export function PortalRequestCard({
       {canDecide ? (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {row.changes && (
-            <Button variant="primary" size="sm" disabled={busy} onClick={() => void approve()}>
+            <Button variant="primary" size="sm" disabled={busy} busy={save.isBusy("APPROVE") || previewing} busyText="Aplicando…" onClick={() => void approve()}>
               Aprobar y aplicar
             </Button>
           )}
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void reject()}>
+          <Button variant="ghost" size="sm" disabled={busy} busy={save.isBusy("REJECT")} busyText="Rechazando…" onClick={() => void reject()}>
             Rechazar
           </Button>
         </div>

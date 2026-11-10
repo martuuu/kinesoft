@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { Drawer } from "@/components/ui/drawer";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { FormField } from "@/components/ui/form-field";
@@ -83,6 +84,9 @@ type EditablePatient = {
   diagnosisNote: string | null;
   notes: string | null;
 };
+
+/** CF5-P (diseño §1d: Drawer que se cierra al guardar → toast). Antes el drawer se cerraba sin confirmar nada. */
+export const PATIENT_SAVED_TOAST = "Datos guardados";
 
 const toIso = (d: Date | string) => new Date(d).toISOString();
 
@@ -183,8 +187,13 @@ export function EditPatientModal(props: EditPatientModalProps) {
     props.mode === "admin" ? fromAdmin(props.patient) : fromFull(props.patient)
   );
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-P: el guardado pasa por `useSaveAction`: un throw de red ya no tira «Algo salió mal» (se perdía lo editado), el
+  // error del server sigue inline (el drawer queda abierto) y el éxito confirma con «Datos guardados» al cerrar.
+  const save = useSaveAction({ errorTo: "inline", errorTitle: "No pudimos guardar los cambios" });
+  const pending = save.busy;
+  // Validación del cliente y la carga del consentimiento de WhatsApp; los errores de las actions los guarda `save`.
+  const [clientError, setError] = useState<string | null>(null);
+  const error = clientError ?? save.error;
   const currentCoverage = patient.coverage;
   const initialCoverageMode = currentCoverage
     ? currentCoverage.insurerId
@@ -332,6 +341,8 @@ export function EditPatientModal(props: EditPatientModalProps) {
   const initialOther = currentCoverage && !currentCoverage.insurerId ? currentCoverage.insurer : "";
 
   const submit = async (formData: FormData) => {
+    // Enter envía aunque el botón esté deshabilitado: la guarda va acá (diseño §1b).
+    if (save.busy) return;
     setError(null);
     const planName = String(formData.get("coveragePlan") ?? "").trim();
     const memberId = String(formData.get("coverageMember") ?? "").trim();
@@ -376,14 +387,13 @@ export function EditPatientModal(props: EditPatientModalProps) {
       resetCopago = true;
     }
 
-    start(async () => {
+    const outcome = await save.run(async () => {
       // T3d-1u: en modo admin el payload sale SIN claves clínicas (`patientUpdatePayload`).
       const updateResult = await updatePatient(
         patientUpdatePayload(mode, patient.id, expectedUpdatedAt.current, formData)
       );
       if (!updateResult.ok) {
-        setError(updateResult.error);
-        return;
+        return { ok: false as const, error: updateResult.error };
       }
       expectedUpdatedAt.current = updateResult.data.updatedAt;
 
@@ -409,8 +419,7 @@ export function EditPatientModal(props: EditPatientModalProps) {
             if (planChoice === OTHER_PLAN) {
               const proposed = await proposePayerPlan(payerId, newPlanName.trim());
               if (!proposed.ok) {
-                setError(proposed.error);
-                return;
+                return { ok: false as const, error: proposed.error };
               }
               payerPlanId = proposed.data.id;
             } else if (planChoice && (plans === null || plans.some((p) => p.id === planChoice))) {
@@ -432,8 +441,7 @@ export function EditPatientModal(props: EditPatientModalProps) {
           });
         }
         if (!cov.ok) {
-          setError(cov.error);
-          return;
+          return { ok: false as const, error: cov.error };
         }
       }
 
@@ -442,8 +450,7 @@ export function EditPatientModal(props: EditPatientModalProps) {
       if (copago.kind === "set") {
         const r = await setPatientDefaultCopago({ patientId: patient.id, copagoCents: copago.cents });
         if (!r.ok) {
-          setError(r.error);
-          return;
+          return { ok: false as const, error: r.error };
         }
       }
 
@@ -454,8 +461,7 @@ export function EditPatientModal(props: EditPatientModalProps) {
           practitionerId: assignedKine || null,
         });
         if (!r.ok) {
-          setError(r.error);
-          return;
+          return { ok: false as const, error: r.error };
         }
       }
 
@@ -466,20 +472,18 @@ export function EditPatientModal(props: EditPatientModalProps) {
           const { setPatientWhatsAppConsent } = await import("@/lib/whatsapp-consent-actions");
           const r = await setPatientWhatsAppConsent({ patientId: patient.id, granted: true, version: WA_CONSENT_VERSION });
           if (!r.ok) {
-            setError(WA_CONSENT_UI_COPY.savedWithoutConsent + r.error);
-            return;
+            return { ok: false as const, error: WA_CONSENT_UI_COPY.savedWithoutConsent + r.error };
           }
         } catch {
-          setError(WA_CONSENT_UI_COPY.savedWithoutConsent + WA_CONSENT_UI_COPY.loadFailed);
-          return;
+          return { ok: false as const, error: WA_CONSENT_UI_COPY.savedWithoutConsent + WA_CONSENT_UI_COPY.loadFailed };
         }
       }
 
-      onClose();
-      // PF-0d: sin `router.refresh()`. `updatePatient`, `setPatientCoverage` y
-      // `assignPatientToPractitioner` revalidan `/pacientes/<id>` en su OK:
-      // cada respuesta trae la ficha nueva (la última, el estado final).
-    });
+      return { ok: true as const, data: undefined };
+    }, { success: PATIENT_SAVED_TOAST });
+    // PF-0d: sin `router.refresh()`. `updatePatient`, `setPatientCoverage` y `assignPatientToPractitioner` revalidan
+    // `/pacientes/<id>` en su OK: cada respuesta trae la ficha nueva (la última, el estado final). Re-render: (a).
+    if (outcome.kind === "ok") onClose();
   };
 
   // `dateOfBirth` es fecha civil (excepción de AGENTS §4): el ISO tal cual, sin TZ.
@@ -661,8 +665,8 @@ export function EditPatientModal(props: EditPatientModalProps) {
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" disabled={pending}>
-            {pending ? "Guardando…" : "Guardar cambios"}
+          <Button type="submit" variant="primary" disabled={pending} busy={save.isBusy()} busyText="Guardando…">
+            Guardar cambios
           </Button>
         </div>
       </form>

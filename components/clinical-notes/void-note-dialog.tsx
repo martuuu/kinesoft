@@ -15,11 +15,11 @@
  *   - Mientras guarda, Esc y la X no cierran: cerrar en el medio dejaba la anulación corriendo sin que nadie viera el
  *     resultado (ni el `stale` ni el error).
  */
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import {
   CLINICAL_NOTES_UI_COPY as COPY,
   noteDateLabel,
@@ -81,15 +81,16 @@ export function VoidNoteForm({
   sharedWithPatient?: boolean;
   onSavingChange?: (saving: boolean) => void;
 }) {
-  const toast = useToast();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [saving, setSavingState] = useState(false);
-  const setSaving = (v: boolean) => {
-    setSavingState(v);
-    onSavingChange?.(v);
-  };
+  // CF5-H (§32): el guardado pasa por el hook (toast «Ficha anulada» al cerrar, §1d; el error del server o de la red
+  // queda adentro del modal, con el motivo escrito). Re-render: (d) `onVoided` con la ficha que devolvió el server.
+  const save = useSaveAction({ errorTo: "inline" });
+  const saving = save.busy;
+  // El modal no cierra con Esc ni la X mientras anula: se entera por acá.
+  useEffect(() => {
+    onSavingChange?.(saving);
+  }, [saving, onSavingChange]);
   const isAmendment = note.amendsNoteId !== null;
   const shared = isAmendment
     ? sharedWithPatient === true
@@ -101,19 +102,14 @@ export function VoidNoteForm({
     const err = voidReasonError(reason);
     setError(err);
     if (err) return;
-    setServerError(null);
-    setSaving(true);
-    try {
-      const res = await voidClinicalNote({ noteId: note.id, expectedRevision: note.revision, reason: reason.trim() });
-      if (!res.ok) return setServerError(res.error);
-      toast.success(COPY.voided);
-      onVoided(res.data.note);
-      onCancel();
-    } catch {
-      setServerError("No se pudo anular. Revisá la conexión y probá de nuevo.");
-    } finally {
-      setSaving(false);
-    }
+    // La regla de las 24 h y la revisión (ADR-020) las decide el server: acá solo cambia el feedback.
+    const out = await save.run(
+      () => voidClinicalNote({ noteId: note.id, expectedRevision: note.revision, reason: reason.trim() }),
+      { key: "void", success: COPY.voided }
+    );
+    if (out.kind !== "ok") return;
+    onVoided(out.data.note);
+    onCancel();
   }
 
   return (
@@ -160,7 +156,7 @@ export function VoidNoteForm({
           {voidReasonCounter(reason)}
         </div>
       </div>
-      {serverError && (
+      {save.error && (
         <div
           role="alert"
           style={{
@@ -171,7 +167,7 @@ export function VoidNoteForm({
             fontSize: 13,
           }}
         >
-          {serverError}
+          {save.error}
         </div>
       )}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
@@ -181,10 +177,12 @@ export function VoidNoteForm({
         <Button
           type="submit"
           disabled={saving}
+          busy={save.isBusy("void")}
+          busyText={COPY.voiding}
           // Mismo rojo que el `useConfirm` con tone="danger": anular es irreversible.
           style={{ background: "var(--danger-fg)", boxShadow: "0 4px 14px rgba(159,31,31,0.3)" }}
         >
-          {saving ? COPY.voiding : COPY.voidConfirm}
+          {COPY.voidConfirm}
         </Button>
       </div>
     </form>

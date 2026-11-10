@@ -1,10 +1,11 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DateTime24Picker } from "@/components/ui/datetime-24-picker";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import {
   PLAN_PREVIEW_STALE_COPY,
@@ -61,6 +62,7 @@ export function RescheduleForm({
   value,
   onChange,
   pending,
+  saving = false,
   conflict,
   onSubmit,
   onUseNextFree,
@@ -73,6 +75,11 @@ export function RescheduleForm({
   value: string;
   onChange: (v: string) => void;
   pending: boolean;
+  /**
+   * CF5-T: «Guardar nuevo horario» en vuelo (`save.isBusy("reschedule")`): solo ese botón dice «Guardando…». Antes lo
+   * decía con cualquier guardado del drawer (`pending` compartido).
+   */
+  saving?: boolean;
   conflict: ForcePrompt | null;
   onSubmit: () => void;
   onUseNextFree: (iso: string) => void;
@@ -148,9 +155,11 @@ export function RescheduleForm({
               variant="primary"
               onClick={onSubmit}
               disabled={pending}
+              busy={saving}
+              busyText="Guardando…"
               style={{ fontSize: 12, padding: "8px 14px" }}
             >
-              {pending ? "Guardando…" : "Guardar nuevo horario"}
+              Guardar nuevo horario
             </Button>
           </div>
 
@@ -345,7 +354,9 @@ function SeriesMove({
 }) {
   const toast = useToast();
   const confirm = useConfirm();
-  const [busy, start] = useTransition();
+  // CF5-T: preview y commit por `useSaveAction` (un throw ya no llega al error boundary de la agenda). Claves
+  // separadas para que el botón diga «Revisando…» o «Moviendo…» según lo que se clickeó.
+  const save = useSaveAction();
   const [preview, setPreview] = useState<PlanPreview | null>(null);
   /** Instante (ISO) con el que se pidió el preview: el token del server lo ata. */
   const [previewAt, setPreviewAt] = useState<string | null>(null);
@@ -354,78 +365,99 @@ function SeriesMove({
   const [error, setError] = useState<string | null>(null);
 
   const at = seriesInstant(value);
-  const pending = busy || parentPending;
+  const pending = save.busy || parentPending;
   // Cambiar la fecha invalida el preview (el commit con otro `at` daría stale
   // de borrador): se oculta y se vuelve a pedir.
   const fresh = preview !== null && previewAt !== null && previewAt === at;
 
-  const runPreview = () => {
+  const runPreview = async () => {
     if (!at) {
       setError(SERIES_MOVE_COPY.invalidDate);
       return;
     }
     setError(null);
-    start(async () => {
-      const r = await previewMovePlanSeries({ ...target, at, rows: [] });
-      if (!r.ok) {
-        setPreview(null);
-        setError(r.error);
-        return;
-      }
-      setPreview(r.preview);
-      setPreviewAt(at);
-      setChosen({});
-      setStaleIndexes(null);
-    });
+    // `errorTo: "none"`: un rechazo del server se pinta en el `error` de la sección (como antes); un throw (red, digest)
+    // también, con el copy del hook.
+    const res = await save.run(
+      async () => ({ ok: true as const, data: await previewMovePlanSeries({ ...target, at, rows: [] }) }),
+      { key: "series:preview", errorTo: "none" }
+    );
+    if (res.kind === "thrown") {
+      setPreview(null);
+      setError(res.error);
+      return;
+    }
+    if (res.kind !== "ok") return;
+    const r = res.data;
+    if (!r.ok) {
+      setPreview(null);
+      setError(r.error);
+      return;
+    }
+    setPreview(r.preview);
+    setPreviewAt(at);
+    setChosen({});
+    setStaleIndexes(null);
   };
 
-  const commit = () => {
+  const commit = async () => {
     if (!preview || !at || !fresh) return;
     setError(null);
     const prev = preview;
     const picked = chosen;
-    start(async () => {
-      const r = await movePlanSeries({
-        ...target,
-        at,
-        rows: moveCommitRows(prev, picked),
-        stateToken: prev.stateToken,
-      });
-      const out = seriesMoveOutcome(r);
-      switch (out.kind) {
-        case "done":
-          // `notice` del server (aviso no bloqueante) como descripción del toast,
-          // igual que los demás write-paths del drawer.
-          toast.success(out.message, out.notice ? { description: out.notice } : undefined);
-          setPreview(null);
-          onMoved();
-          return;
-        case "stale-preview": {
-          // C13: la agenda cambió entre el preview y el commit → filas marcadas
-          // y confirmar de nuevo (nada se movió: rollback total).
-          const rec = reconcileStalePreview(prev, out.preview, picked);
-          setPreview(out.preview);
-          setChosen(rec.resolutions);
-          setStaleIndexes(rec.staleIndexes);
-          return;
-        }
-        case "stale":
-          setPreview(null);
-          setError(out.message);
-          return;
-        case "confirm": {
-          // Mover en serie no tiene flag de confirmación: se avisa con
-          // `useConfirm` y se vuelve a revisar con un preview fresco.
-          const ok = await confirm({ title: "Revisá antes de mover", message: out.message, confirmLabel: "Revisar de nuevo" });
-          if (ok) runPreview();
-          return;
-        }
-        case "error":
-          setError(out.message);
-          toast.error("No pudimos mover los turnos", { description: out.message });
-          return;
+    const res = await save.run(
+      async () => ({
+        ok: true as const,
+        data: await movePlanSeries({
+          ...target,
+          at,
+          rows: moveCommitRows(prev, picked),
+          stateToken: prev.stateToken,
+        }),
+      }),
+      { key: "series:commit", errorTo: "none" }
+    );
+    if (res.kind === "thrown") {
+      setError(res.error);
+      toast.error("No pudimos mover los turnos", { description: res.error });
+      return;
+    }
+    if (res.kind !== "ok") return;
+    const out = seriesMoveOutcome(res.data);
+    switch (out.kind) {
+      case "done":
+        // `notice` del server (aviso no bloqueante) como descripción del toast,
+        // igual que los demás write-paths del drawer.
+        toast.success(out.message, out.notice ? { description: out.notice } : undefined);
+        setPreview(null);
+        onMoved();
+        return;
+      case "stale-preview": {
+        // C13: la agenda cambió entre el preview y el commit → filas marcadas
+        // y confirmar de nuevo (nada se movió: rollback total).
+        const rec = reconcileStalePreview(prev, out.preview, picked);
+        setPreview(out.preview);
+        setChosen(rec.resolutions);
+        setStaleIndexes(rec.staleIndexes);
+        return;
       }
-    });
+      case "stale":
+        setPreview(null);
+        setError(out.message);
+        return;
+      case "confirm": {
+        // Mover en serie no tiene flag de confirmación: se avisa con
+        // `useConfirm` y se vuelve a revisar con un preview fresco. Va DESPUÉS de que `run` resolvió: un `run`
+        // adentro de otro vuelve `skipped` (CF5, diseño §1a).
+        const ok = await confirm({ title: "Revisá antes de mover", message: out.message, confirmLabel: "Revisar de nuevo" });
+        if (ok) await runPreview();
+        return;
+      }
+      case "error":
+        setError(out.message);
+        toast.error("No pudimos mover los turnos", { description: out.message });
+        return;
+    }
   };
 
   const summary = fresh ? moveSeriesSummary(preview, chosen) : null;
@@ -482,17 +514,26 @@ function SeriesMove({
 
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, flexWrap: "wrap" }}>
         {fresh && summary && summary.moving > 0 ? (
-          <Button variant="primary" onClick={commit} disabled={pending} style={{ fontSize: 12, padding: "8px 14px" }}>
-            {busy ? SERIES_MOVE_COPY.moving : moveCommitLabel(summary.moving)}
+          <Button
+            variant="primary"
+            onClick={() => void commit()}
+            disabled={pending}
+            busy={save.isBusy("series:commit")}
+            busyText={SERIES_MOVE_COPY.moving}
+            style={{ fontSize: 12, padding: "8px 14px" }}
+          >
+            {moveCommitLabel(summary.moving)}
           </Button>
         ) : (
           <Button
             variant="primary"
-            onClick={runPreview}
+            onClick={() => void runPreview()}
             disabled={pending || (fresh && preview.rows.length === 0)}
+            busy={save.isBusy("series:preview")}
+            busyText={SERIES_MOVE_COPY.previewing}
             style={{ fontSize: 12, padding: "8px 14px" }}
           >
-            {busy ? SERIES_MOVE_COPY.previewing : SERIES_MOVE_COPY.previewBtn}
+            {SERIES_MOVE_COPY.previewBtn}
           </Button>
         )}
       </div>

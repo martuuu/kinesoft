@@ -92,9 +92,13 @@ import { OwnServiceDrawer, type OwnServiceSaved } from "./own-service-form";
 import { ErrorBox } from "../../controls";
 import { durationOptionsWith } from "@/lib/service-durations";
 
-/** CF-U4: la misma línea en Servicios (catálogo) y en los servicios del profesional. */
+/**
+ * CF-U4: la misma regla que en Servicios (catálogo). Solo se muestra en la ficha del profesional (Profesionales, no
+ * «Mi agenda»), donde la sub-pestaña «Horarios» está a la vista: CF5-R (E5) la nombra en prosa en vez de
+ * «Profesionales → Horarios» (un link a la pestaña en la que ya se está no cambiaría la sub-pestaña).
+ */
 export const CUPO_SCOPE_HINT =
-  "El cupo es por servicio. Un profesional no atiende servicios distintos a la vez salvo que lo actives en Profesionales → Horarios («Atiende servicios distintos a la vez»).";
+  "El cupo es por servicio. Un profesional no atiende servicios distintos a la vez salvo que lo actives en su pestaña Horarios («Atiende servicios distintos a la vez»).";
 
 /** CF4 (LU): el estado de fila y su recarga viven en `lib/practitioner-editors-state.ts` (lógica pura, con unit test). */
 export type RowState = ServiceRowState;
@@ -161,7 +165,6 @@ export function ServicesEditor({
   const self = scope === "self";
   /** Drawer del servicio propio: alta (`row` ausente) o edición. */
   const [ownDrawer, setOwnDrawer] = useState<{ row?: PractitionerServiceRow } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -237,29 +240,20 @@ export function ServicesEditor({
     }
   }, [practitionerId]);
 
+  // CF5-R (§1d): el aviso de alta / edición / borrado es el toast del drawer (`OwnServiceDrawer`, se cierra al
+  // guardar); acá solo se refleja el cambio en la lista (antes un «Servicio creado.» fijo en la cabecera).
   const onOwnSaved = useCallback(
     async (result: OwnServiceSaved) => {
       setOwnDrawer(null);
       if (result.kind === "deleted") {
         setRows((prev) => (prev ? prev.filter((s) => s.row.serviceId !== result.serviceId) : prev));
-        setNotice("Servicio borrado.");
         return;
       }
-      if (result.kind === "updated") {
-        // CF4 (LU): siempre recargar. Antes se parchaba la fila con el payload, pero el server además puede cambiar la
-        // fila `PractitionerService` del dueño (un cambio de precio le limpia el override, lib/services.ts), y con la
-        // versión vieja el próximo guardado de esa fila rebotaba como «stale» sin que nadie más la hubiera tocado.
-        await reloadMerged();
-        setNotice("Servicio actualizado.");
-        return;
-      }
+      // CF4 (LU): siempre recargar. Antes se parchaba la fila con el payload, pero el server además puede cambiar la
+      // fila `PractitionerService` del dueño (un cambio de precio le limpia el override, lib/services.ts), y con la
+      // versión vieja el próximo guardado de esa fila rebotaba como «stale» sin que nadie más la hubiera tocado.
       // Alta: la fila nueva (y su `PractitionerService` habilitado por el server) sale de recargar la lista.
       await reloadMerged();
-      setNotice(
-        result.forClinic
-          ? "Servicio creado para todo el consultorio. Ya aparece en tu agenda."
-          : "Servicio creado. Ya aparece en tu agenda."
-      );
     },
     [reloadMerged]
   );
@@ -424,11 +418,6 @@ export function ServicesEditor({
             «Atiende servicios distintos a la vez» de la ficha (sub-pestaña Horarios). En «Mi agenda» no hay columna de
             cupo ni pestaña Horarios: el hint no se muestra. */}
         {!self && <div style={{ fontSize: 12, color: "var(--navy-500)", marginTop: 4 }}>{CUPO_SCOPE_HINT}</div>}
-        {notice && (
-          <div role="status" style={{ fontSize: 12, color: "var(--success-fg)", marginTop: 6, fontWeight: 600 }}>
-            {notice}
-          </div>
-        )}
         {dirtyCount > 0 && (
           <div role="status" style={{ fontSize: 12, color: "var(--warn-fg)", marginTop: 6, fontWeight: 600 }}>
             {dirtyCount === 1 ? "1 servicio con cambios sin guardar" : `${dirtyCount} servicios con cambios sin guardar`}
@@ -780,15 +769,19 @@ export function ServiceRowEditor({
 
       {/* Acción + estado */}
       <div className="pse-cell pse-actions">
+        {/* CF5-R: `busy` (aria-busy + «Guardando…» en el botón de ESTA fila). No es `SaveButton`: cada fila necesita
+            su `aria-label` («Guardar <servicio>») y el «Guardado» ya vive abajo, por fila. */}
         <Button
           variant="primary"
           type="button"
+          busy={saving}
+          busyText="Guardando…"
           disabled={!dirty || saving || priceInvalid}
           onClick={() => onSave(sid)}
           aria-label={`Guardar ${n}`}
           style={{ padding: "8px 14px", fontSize: 13 }}
         >
-          {saving ? "Guardando…" : "Guardar"}
+          Guardar
         </Button>
         {dirty && !saving && (
           <button type="button" className="pse-link" onClick={() => onDiscard(sid)} aria-label={`Deshacer cambios de ${n}`}>

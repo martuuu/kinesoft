@@ -11,6 +11,8 @@ import {
   archivePatientDialogCopy,
   shouldAskArchivePlans,
 } from "@/components/patients/archive-patient-dialog";
+// CF5-P: el diálogo guarda con `useSaveAction` (usa `useToast`): se monta adentro del provider, como en la app.
+import { ToastProvider } from "@/components/ui/toast";
 import { DEFAULT_PATIENT_ARCHIVE_PLANS_ACTION, PATIENT_ARCHIVE_PLANS_ACTIONS } from "@/lib/plans-lifecycle-state";
 
 describe("[P3-S22h] L9: diálogo de archivar paciente", () => {
@@ -43,13 +45,15 @@ describe("[P3-S22h] L9: diálogo de archivar paciente", () => {
 
   it("[P3-S22h] abierto: dos radios, 'Pausar' marcado por default", () => {
     const html = renderToStaticMarkup(
+      <ToastProvider>
       <ArchivePatientDialog
         open
         onClose={() => {}}
         patientName="Lucía Gómez"
         livePlanCount={2}
         onConfirm={async () => ({ ok: true })}
-      />,
+      />
+      </ToastProvider>,
     );
     expect(html).toContain('role="dialog"');
     expect(html).toContain("Archivar paciente");
@@ -65,7 +69,9 @@ describe("[P3-S22h] L9: diálogo de archivar paciente", () => {
 
   it("[P3-S22h] cerrado no renderiza nada", () => {
     const html = renderToStaticMarkup(
-      <ArchivePatientDialog open={false} onClose={() => {}} livePlanCount={1} onConfirm={async () => ({ ok: true })} />,
+      <ToastProvider>
+      <ArchivePatientDialog open={false} onClose={() => {}} livePlanCount={1} onConfirm={async () => ({ ok: true })} />
+      </ToastProvider>,
     );
     expect(html).toBe("");
   });

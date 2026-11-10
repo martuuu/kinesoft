@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { formatARS } from "@/lib/format";
 import { getBillingOverview, getReceiptUrl } from "@/lib/saas-billing";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { payChargeWithMp } from "@/lib/saas-billing-mp";
 import { paymentMethodLabel, type BillingOverview } from "@/lib/saas-billing-types";
 import { BRAND_NAME } from "@/lib/brand";
@@ -83,7 +84,12 @@ export function BillingPanel({ initial }: { initial: BillingOverview }) {
   const [uploadMounted, setUploadMounted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
-  const [paying, setPaying] = useState<string | null>(null);
+  // CF5-U: «Pagar con Mercado Pago» pasa por `useSaveAction` (`key` por cargo: dice «Abriendo Mercado Pago…» el que
+  // se tocó, desde el clic). Con éxito el navegador se va: queda `leavingFor` (antes el botón volvía a su texto en el
+  // `finally` mientras la página todavía se iba, y se podía tocar de nuevo).
+  const save = useSaveAction({ errorTo: "none" });
+  const [leavingFor, setLeavingFor] = useState<string | null>(null);
+  const paying = save.busy || leavingFor !== null;
 
   // Estable: la sección de la suscripción la usa en el efecto que procesa la vuelta de Mercado Pago.
   const reload = useCallback(async () => {
@@ -97,22 +103,25 @@ export function BillingPanel({ initial }: { initial: BillingOverview }) {
   /** «Pagar con Mercado Pago» de un cargo: arma (o reusa) el link y navega a MP; vuelve a `?cargo=…&payment_id=…`. */
   async function payWithMp(chargeId: string) {
     if (paying) return;
-    setPaying(chargeId);
     setError(null);
-    try {
-      const r = await payChargeWithMp({ chargeId });
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      const u = new URL(r.data.initPoint);
-      if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error("init_point");
-      window.location.assign(u.toString());
-    } catch {
-      setError(NETWORK_ERROR);
-    } finally {
-      setPaying(null);
-    }
+    const o = await save.run(
+      async () => {
+        const r = await payChargeWithMp({ chargeId });
+        if (!r.ok) return r;
+        let u: URL | null = null;
+        try {
+          u = new URL(r.data.initPoint);
+        } catch {
+          u = null;
+        }
+        if (!u || (u.protocol !== "https:" && u.protocol !== "http:")) return { ok: false as const, error: NETWORK_ERROR };
+        setLeavingFor(chargeId);
+        window.location.assign(u.toString());
+        return { ok: true as const, data: null };
+      },
+      { key: `pay:${chargeId}` }
+    );
+    if (o.kind === "rejected" || o.kind === "thrown") setError(o.error);
   }
 
   async function openReceipt(paymentId: string) {
@@ -243,8 +252,8 @@ export function BillingPanel({ initial }: { initial: BillingOverview }) {
                       <span className="k-mono" style={{ fontSize: 14, fontWeight: 600 }}>{formatARS(c.amountCents)}</span>
                       <Tag tone={st.tone}>{st.label}</Tag>
                       {mp && c.status === "OPEN" && c.remainingCents > 0 && (
-                        <Button type="button" variant="ghost" data-pay-mp={c.id} disabled={paying !== null} onClick={() => void payWithMp(c.id)}>
-                          {paying === c.id ? "Abriendo…" : SUBSCRIPTION_COPY.payMp}
+                        <Button type="button" variant="ghost" data-pay-mp={c.id} disabled={paying} busy={save.isBusy(`pay:${c.id}`) || leavingFor === c.id} busyText="Abriendo…" onClick={() => void payWithMp(c.id)}>
+                          {SUBSCRIPTION_COPY.payMp}
                         </Button>
                       )}
                     </span>
@@ -298,7 +307,7 @@ export function BillingPanel({ initial }: { initial: BillingOverview }) {
                     <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <Tag tone={st.tone}>{st.label}</Tag>
                       {p.hasReceipt && (
-                        <Button type="button" variant="ghost" onClick={() => void openReceipt(p.id)} disabled={opening === p.id}>
+                        <Button type="button" variant="ghost" onClick={() => void openReceipt(p.id)} disabled={opening === p.id} busy={opening === p.id}>
                           {opening === p.id ? "Abriendo…" : "Ver comprobante"}
                         </Button>
                       )}

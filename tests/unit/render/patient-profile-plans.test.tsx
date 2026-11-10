@@ -48,6 +48,8 @@ import {
 import { ResumenView, resumenPlanSummary } from "@/components/patients/profile/views/resumen-view";
 import { pickProfilePlans } from "@/components/patients/patient-profile";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
+// CF5-P: el hero confirma el archivar con un toast (`useToast`): va adentro del provider, como en la app.
+import { ToastProvider } from "@/components/ui/toast";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
 import { modulesFor } from "@/lib/tenant-modules";
 import { heroPlanChips, NO_PLAN_PERMISSIONS, type PlanPermissions } from "@/components/planes/plan-editor-types";
@@ -132,6 +134,7 @@ function plan(p: Partial<PlanDTO> & { sessionsSpec?: SessionSpec[] }): PlanDTO {
 
 function renderHero(plans: PlanDTO[], opts: { plansEnabled?: boolean; onOpenPlan?: (id: string) => void } = {}) {
   return renderToStaticMarkup(
+    <ToastProvider>
     <ConfirmProvider>
       <PatientHero
         patient={patient}
@@ -144,7 +147,8 @@ function renderHero(plans: PlanDTO[], opts: { plansEnabled?: boolean; onOpenPlan
         practitioners={[]}
         canReassign={false}
       />
-    </ConfirmProvider>,
+    </ConfirmProvider>
+    </ToastProvider>,
   );
 }
 

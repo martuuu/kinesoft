@@ -22,14 +22,15 @@
  * Va en su propio chunk (`next/dynamic` desde `configuracion-client.tsx`, techo `/configuracion` +0,5 kB, §25.11).
  * La lógica del formulario es pura y exportada (el repo no tiene DOM en los tests de render).
  */
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { SaveButton } from "@/components/ui/save-button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { StepUpProvider } from "@/components/account/step-up-modal";
 import { formatARS } from "@/lib/format";
 import { quoteOnlineCharge, MAX_ONLINE_CHARGE_CENTS, MIN_ONLINE_CHARGE_CENTS } from "@/lib/online-charge-logic";
@@ -89,7 +90,8 @@ export const ONLINE_PAYMENTS_COPY = {
   discard: "Descartar",
   discardTitle: "¿Descartar los cambios?",
   discardMessage: "Los cobros online vuelven a como estaban guardados.",
-  saved: "Guardamos los cobros online",
+  /** CF5-U: con algún campo en rojo, el clic en «Guardar cambios» lo dice (el botón ya no se apaga sin explicar). */
+  fixErrors: "Revisá los datos marcados antes de guardar.",
   unsaved: "Tenés cambios sin guardar.",
   practitionersEmpty: "Todavía no hay profesionales que atiendan.",
   linksAllowed: "Autorizó links de pago",
@@ -331,14 +333,18 @@ function PolicyCard({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const confirm = useConfirm();
-  const toast = useToast();
+  // CF5-U (§1d): editor en línea que queda abierto → «Guardando…» / «Guardado ✓» / «Sin cambios» en el botón, sin
+  // toast (antes: toast «Guardamos los cobros online» y el botón apagado igual que «no se puede»). El valor nuevo
+  // queda en `saved` + `expected` (copia sincronizada con su prop, §1d (b)).
+  const saveAction = useSaveAction({ errorTo: "inline" });
+  const pending = saveAction.busy;
   const ids = useId();
   const [saved, setSaved] = useState<PaymentPolicyInput>(settings.policy);
   const [expected, setExpected] = useState<string | null>(settings.policyUpdatedAt);
   const [draft, setDraft] = useState<PolicyDraft>(() => draftOf(settings.policy));
-  const [error, setError] = useState<string | null>(null);
+  const [localError, setError] = useState<string | null>(null);
+  const error = localError ?? saveAction.error;
   const [moneyInvalid, setMoneyInvalid] = useState(false);
-  const [pending, start] = useTransition();
 
   const next = policyOfDraft(draft);
   const dirty = !samePolicyInput(next, saved);
@@ -373,6 +379,8 @@ function PolicyCard({
 
   const set = (patch: Partial<PolicyDraft>) => {
     setError(null);
+    saveAction.clearError();
+    saveAction.markEdited("policy");
     setDraft((d) => ({ ...d, ...patch }));
   };
 
@@ -382,8 +390,12 @@ function PolicyCard({
     if (r) set({ on: r.on, allowWithoutPaying: r.allowWithoutPaying });
   };
 
-  const save = () => {
-    if (readOnly || !dirty || hasErrors || pending) return;
+  const save = async () => {
+    if (readOnly || !dirty || pending) return;
+    if (hasErrors) {
+      setError(ONLINE_PAYMENTS_COPY.fixErrors);
+      return;
+    }
     // Red final: el mismo schema que la action (y que los CHECK de M18).
     const parsed = PaymentPolicySchema.safeParse(next);
     if (!parsed.success) {
@@ -391,17 +403,11 @@ function PolicyCard({
       return;
     }
     setError(null);
-    start(async () => {
-      const r = await savePaymentPolicy(next, expected);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      setSaved(next);
-      setExpected(r.data.updatedAt);
-      setDraft(draftOf(next));
-      toast.success(ONLINE_PAYMENTS_COPY.saved);
-    });
+    const o = await saveAction.run(() => savePaymentPolicy(next, expected), { key: "policy" });
+    if (o.kind !== "ok") return;
+    setSaved(next);
+    setExpected(o.data.updatedAt);
+    setDraft(draftOf(next));
   };
 
   const discard = async () => {
@@ -414,6 +420,7 @@ function PolicyCard({
     });
     if (!ok) return;
     setError(null);
+    saveAction.clearError();
     setMoneyInvalid(false);
     setDraft(draftOf(saved));
   };
@@ -593,9 +600,15 @@ function PolicyCard({
 
       {!readOnly && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <Button type="button" size="sm" disabled={!dirty || hasErrors || pending} onClick={save}>
-            {ONLINE_PAYMENTS_COPY.save}
-          </Button>
+          <SaveButton
+            size="sm"
+            dirty={dirty}
+            busy={saveAction.isBusy("policy")}
+            justSaved={saveAction.justSaved("policy")}
+            label={ONLINE_PAYMENTS_COPY.save}
+            onSave={() => void save()}
+            data-testid="online-payments-save"
+          />
           {dirty && (
             <>
               <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => void discard()}>

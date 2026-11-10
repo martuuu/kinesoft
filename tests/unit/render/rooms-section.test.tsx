@@ -56,6 +56,7 @@ import type { LocationRow } from "@/lib/locations-schemas";
 import { ROOM_CAPACITY_HELP, ROOM_CAPACITY_LABEL } from "@/lib/rooms-constants";
 import { RoomCreate } from "@/lib/rooms-schemas";
 import type { RoomRow } from "@/lib/rooms-types";
+import { PATH_HINTS } from "@/lib/path-hints";
 
 const render = (el: ReactElement) =>
   renderToStaticMarkup(
@@ -178,15 +179,16 @@ describe("[SR-U1] Subir/Bajar (sortOrder vía updateRoom)", () => {
 });
 
 describe("[SR-U1] bloqueos de archivo", () => {
+  // CF5-G (UX §4): el camino «Profesionales › Horarios» pasa a link (`hint`); el texto queda antes del link.
   it("los 3 conteos con su camino, en singular y plural", () => {
     expect(roomArchiveBlockerItems({ activeSchedules: 2, futureBookings: 1, futureExceptions: 3 })).toEqual([
-      { n: 2, text: "franjas de horario. Cambiales la sala en Profesionales › Horarios." },
+      { n: 2, text: "franjas de horario. Cambiales la sala en", hint: PATH_HINTS["profesionales#horarios"] },
       { n: 1, text: "turno a futuro. Cambiales la sala desde la agenda." },
-      { n: 3, text: "días con horario especial. Editalos en Profesionales › Excepciones." },
+      { n: 3, text: "días con horario especial. Editalos en", hint: PATH_HINTS["profesionales#excepciones"] },
     ]);
     expect(roomArchiveBlockerItems({ activeSchedules: 1, futureBookings: 0, futureExceptions: 1 })).toEqual([
-      { n: 1, text: "franja de horario. Cambiales la sala en Profesionales › Horarios." },
-      { n: 1, text: "día con horario especial. Editalos en Profesionales › Excepciones." },
+      { n: 1, text: "franja de horario. Cambiales la sala en", hint: PATH_HINTS["profesionales#horarios"] },
+      { n: 1, text: "día con horario especial. Editalos en", hint: PATH_HINTS["profesionales#excepciones"] },
     ]);
   });
 
@@ -200,9 +202,13 @@ describe("[SR-U1] bloqueos de archivo", () => {
     );
     const t = text(html);
     expect(t).toContain("Todavía no se puede archivar. Tiene:");
-    expect(t).toContain("2 franjas de horario. Cambiales la sala en Profesionales › Horarios.");
+    // Fuera del contexto de Configuración el link suma « de Configuración» (adentro, cambia de pestaña y no lo dice).
+    expect(t).toContain("2 franjas de horario. Cambiales la sala en Horarios de Profesionales de Configuración.");
     expect(t).toContain("5 turnos a futuro. Cambiales la sala desde la agenda.");
-    expect(t).toContain("1 día con horario especial. Editalos en Profesionales › Excepciones.");
+    expect(t).toContain("1 día con horario especial. Editalos en Excepciones de Profesionales de Configuración.");
+    expect(html).toContain('href="/configuracion?tab=profesionales#horarios"');
+    expect(html).toContain('href="/configuracion?tab=profesionales#excepciones"');
+    expect(t).not.toMatch(/Profesionales [›→] /);
     expect(t).toContain("Entendido");
     const sin = text(render(<RoomArchiveBlockers error="No pudimos archivar la sala." onDismiss={() => {}} />));
     expect(sin).toContain("No pudimos archivar la sala.");

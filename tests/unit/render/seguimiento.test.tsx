@@ -403,7 +403,8 @@ describe("[EV2-3c] Seguimiento: evolución de HC del turno de la sesión (EV2-D1
       />
     );
     expect(out).not.toContain("Registrar sesión");
-    expect(out).toContain("Guardar anotaciones");
+    // CF5-H: es el botón de «Guardar anotaciones» (`SaveButton`); sin cambios en el borrador dice «Sin cambios».
+    expect(out).toMatch(/data-testid="session-notes-save"[^>]*>Sin cambios</);
     expect(out).not.toContain(">Sin ficha<");
   });
 

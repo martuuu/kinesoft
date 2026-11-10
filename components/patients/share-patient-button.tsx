@@ -79,18 +79,26 @@ export function SharePatientButton({
   const save = () => {
     setError(null);
     setSaved(false);
+    // CF5-P: try/catch explícito y NO `useSaveAction`: este botón entra estático al first load de `/pacientes/[id]`
+    // (178,9 de 180 kB) y el hook arrastra el step-up y la red. Un throw (red caída) ya no tira «Algo salió mal» sobre
+    // el perfil: queda el error en el panel. El éxito ya se ve en el panel («Guardado ✓», editor en línea: sin toast).
     start(async () => {
-      const r = await setPatientShares({
-        patientId,
-        practitionerIds: Array.from(selected),
-      });
-      if (!r.ok) {
-        setError(r.error);
-        return;
+      try {
+        const r = await setPatientShares({
+          patientId,
+          practitionerIds: Array.from(selected),
+        });
+        if (!r.ok) {
+          setError(r.error);
+          return;
+        }
+        setSaved(true);
+        // Auto-close after a moment so the user sees the confirmation.
+        setTimeout(() => setOpen(false), 800);
+      } catch (e) {
+        console.error("setPatientShares failed", e);
+        setError("No pudimos conectar. Revisá la conexión y probá de nuevo.");
       }
-      setSaved(true);
-      // Auto-close after a moment so the user sees the confirmation.
-      setTimeout(() => setOpen(false), 800);
     });
   };
 
@@ -220,9 +228,11 @@ export function SharePatientButton({
               variant="primary"
               onClick={save}
               disabled={pending || !initialised}
+              busy={pending}
+              busyText="Guardando…"
               style={{ fontSize: 12, padding: "8px 14px" }}
             >
-              {pending ? "Guardando…" : "Guardar"}
+              Guardar
             </Button>
           </div>
         </div>

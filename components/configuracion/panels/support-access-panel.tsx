@@ -1,11 +1,10 @@
 "use client";
 
-import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { Tag } from "@/components/ui/tag";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { formatDateAR } from "@/lib/format";
@@ -67,7 +66,10 @@ export function SupportAccessPanel({
   canEnd?: boolean;
 }) {
   return (
-    <div style={{ display: "grid", gap: 14 }}>
+    // CF5-V (handoff 2 de CF5-B): ancla `#accesos` de `PATH_HINTS["soporte#accesos"]` («Accesos de soporte»: mails de
+    // soporte, términos/privacidad, Plataforma). `scrollMarginTop: 80` como el `Section` de Mi agenda (la barra de arriba
+    // no tapa el título al saltar).
+    <div id="accesos" style={{ display: "grid", gap: 14, scrollMarginTop: 80 }}>
       <Card style={{ padding: 20 }}>
         <EyebrowLabel>Qué puede hacer soporte</EyebrowLabel>
         <ul
@@ -165,11 +167,14 @@ export function SupportAccessPanel({
  */
 function EndSupportAccessButton({ id, email }: { id: string; email: string }) {
   const confirm = useConfirm();
-  const toast = useToast();
   const router = useRouter();
-  const [pending, start] = useTransition();
+  // CF5-V (§32, §1d): terminar un acceso = acción que cambia el estado de una fila → toast (ok y error). Pasa por
+  // `useSaveAction`: «Terminando…» desde el mismo clic y el `ForbiddenError` que tira la action (sin
+  // `tenant.sensitive`, o el propio soporte) no llega al error boundary; sale como toast con este título.
+  const save = useSaveAction({ errorTitle: "No pudimos terminar el acceso" });
 
   const end = async () => {
+    if (save.busy) return;
     const ok = await confirm({
       title: "¿Terminar el acceso de soporte?",
       message: `${email} deja de ver tu consultorio en su próxima acción.`,
@@ -178,22 +183,14 @@ function EndSupportAccessButton({ id, email }: { id: string; email: string }) {
       cancelLabel: "Cancelar",
     });
     if (!ok) return;
-    start(async () => {
-      try {
-        const r = await endSupportAccessForTenant({ id });
-        // Ya terminado (soporte salió, u otro miembro lo cortó): la action devuelve el error SIN revalidar.
-        if (!r.ok) toast.error(r.error);
-        // T3-Z M4: el ok también avisa; sin esto la fila solo cambiaba de estado tras el refresh, sin confirmación.
-        else toast.success("Acceso terminado");
-      } catch {
-        // La action tira `ForbiddenError` (sin `tenant.sensitive`, o el propio soporte): nunca un rechazo mudo.
-        toast.error("No pudimos terminar el acceso. Reintentá en un momento.");
-        return;
-      }
-      // refresh-ok: el rechazo «ya estaba terminado» no revalida y la fila seguiría «En curso»; en el ok es un render
-      // de más en una acción rara (no de alta frecuencia como la agenda), a cambio de un solo camino.
-      router.refresh();
-    });
+    // T3-Z M4: el ok también avisa; sin esto la fila solo cambiaba de estado tras el refresh, sin confirmación.
+    const out = await save.run(() => endSupportAccessForTenant({ id }), { key: "end", success: "Acceso terminado" });
+    // Ya terminado (soporte salió, u otro miembro lo cortó): la action devuelve el error SIN revalidar. Si tiró, no
+    // cambió nada: no hay qué refrescar.
+    if (out.kind !== "ok" && out.kind !== "rejected") return;
+    // refresh-ok: el rechazo «ya estaba terminado» no revalida y la fila seguiría «En curso»; en el ok es un render
+    // de más en una acción rara (no de alta frecuencia como la agenda), a cambio de un solo camino.
+    router.refresh();
   };
 
   return (
@@ -201,11 +198,13 @@ function EndSupportAccessButton({ id, email }: { id: string; email: string }) {
       type="button"
       variant="ghost"
       onClick={() => void end()}
-      disabled={pending}
+      disabled={save.busy}
+      busy={save.isBusy("end")}
+      busyText="Terminando…"
       style={{ marginLeft: "auto" }}
       data-support-end={id}
     >
-      {pending ? "Terminando…" : "Terminar acceso"}
+      Terminar acceso
     </Button>
   );
 }

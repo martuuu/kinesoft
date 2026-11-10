@@ -89,6 +89,7 @@ export function ClinicalNoteRow({
           {view.canCreate && (
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <span style={{ fontSize: 12.5, color: "var(--navy-500)" }}>{CLINICAL_NOTE_ROW_COPY.empty}</span>
+              {/* busy-ok: abre el editor de la ficha (no guarda); solo se apaga mientras el drawer guarda otra cosa */}
               <Button type="button" variant="primary" onClick={onCreate} disabled={pending}>
                 {CLINICAL_NOTE_ROW_COPY.create}
               </Button>

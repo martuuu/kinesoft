@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useState, useTransition } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { IconArrow, IconPlus } from "@/components/ui/icons";
 import { getTemplatePrefill, listPlanTemplates } from "@/lib/plan-templates";
 import type { PlanTemplateRow } from "@/lib/plan-templates-types";
@@ -70,8 +71,12 @@ export function PlanTemplateApplyModal({
   const [templates, setTemplates] = useState<PlanTemplateRow[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-P: es una lectura (el borrador de la plantilla), pero corre en el clic y un throw de red tiraba «Algo salió
+  // mal» sobre el perfil: va por `useSaveAction` con el error inline y sin toast de éxito (se abre el editor).
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
+  const [clientError, setError] = useState<string | null>(null);
+  const error = clientError ?? save.error;
 
   useEffect(() => {
     let alive = true;
@@ -93,21 +98,18 @@ export function PlanTemplateApplyModal({
   }, []);
 
   const submit = () => {
+    if (save.busy) return;
     if (!selected) {
       setError("Elegí una plantilla.");
       return;
     }
     setError(null);
-    start(async () => {
-      // Validar ANTES de abrir el editor: una plantilla archivada o ajena se
-      // rechaza acá con su copy, en vez de abrir un editor que falla al cargar.
-      const r = await getTemplatePrefill(selected);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
+    // Validar ANTES de abrir el editor: una plantilla archivada o ajena se rechaza acá con su copy, en vez de abrir un
+    // editor que falla al cargar.
+    void save.run(() => getTemplatePrefill(selected), { key: "apply" }).then((outcome) => {
+      if (outcome.kind !== "ok") return;
       onClose();
-      onOpenEditor({ mode: "create", patientId, prefill: r.data.prefill, templateId: r.data.templateId });
+      onOpenEditor({ mode: "create", patientId, prefill: outcome.data.prefill, templateId: outcome.data.templateId });
     });
   };
 
@@ -177,8 +179,14 @@ export function PlanTemplateApplyModal({
           <Button variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button variant="primary" onClick={submit} disabled={pending || !selected || templates.length === 0}>
-            {pending ? "Abriendo…" : "Usar plantilla"} <IconArrow size={12} />
+          <Button
+            variant="primary"
+            onClick={submit}
+            disabled={pending || !selected || templates.length === 0}
+            busy={save.isBusy("apply")}
+            busyText="Abriendo…"
+          >
+            Usar plantilla <IconArrow size={12} />
           </Button>
         </div>
       </div>

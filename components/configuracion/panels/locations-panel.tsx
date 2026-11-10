@@ -20,7 +20,7 @@
  * los consultorios no carga salas (sin salas, todo se ve como antes salvo la
  * línea "Sin salas" y el link).
  */
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -30,8 +30,10 @@ import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { IconPlus } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { PATH_HINTS } from "@/lib/path-hints";
 import type { LocationArchiveBlockers, LocationRow } from "@/lib/locations-schemas";
 import type { RoomRow } from "@/lib/rooms-types";
 import {
@@ -99,9 +101,11 @@ export function LocationsPanel({
   /** CF3b: ¿el actor ve «Plan y uso»? Cambia el cierre del aviso de salas (link a la pestaña o «pedile al titular»). */
   seesPlan?: boolean;
 }) {
-  const toast = useToast();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
+  // CF5-G: principal / archivar / restaurar pasan por `useSaveAction` (un throw ya no tira la pantalla; toasts de
+  // éxito y error del hook). Una compuerta para las tres: son acciones sobre la misma lista.
+  const save = useSaveAction();
+  const pending = save.busy;
   const [editing, setEditing] = useState<LocationRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -132,14 +136,12 @@ export function LocationsPanel({
       confirmLabel: "Hacer principal",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await setPrimaryLocation(l.id);
-      if (!r.ok) toast.error("No se pudo cambiar la principal", { description: r.error });
-      else {
-        toast.success(`${l.name} es ahora la sede principal`);
-        setBlocked(null);
-      }
+    const out = await save.run(() => setPrimaryLocation(l.id), {
+      key: `primary:${l.id}`,
+      errorTitle: "No se pudo cambiar la principal",
+      success: `${l.name} es ahora la sede principal`,
     });
+    if (out.kind === "ok") setBlocked(null);
   };
 
   const onArchive = async (l: LocationRow) => {
@@ -151,26 +153,27 @@ export function LocationsPanel({
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await archiveLocation(l.id);
-      if (!r.ok) {
-        setBlocked({ id: l.id, error: r.error, blockers: r.blockers });
-        return;
-      }
-      setBlocked(null);
-      toast.success(`${l.name} archivada`);
-    });
+    // El rechazo trae `blockers` (qué impide archivar), que el `SaveOutcome` no lleva: se guardan acá y el error va a
+    // la fila (`errorTo: "none"`), como antes. Un throw (sin red) también cae en la fila.
+    let blockers: LocationArchiveBlockers | undefined;
+    const out = await save.run(
+      async () => {
+        const r = await archiveLocation(l.id);
+        if (!r.ok) blockers = r.blockers;
+        return r;
+      },
+      { key: `archive:${l.id}`, errorTo: "none", success: `${l.name} archivada` }
+    );
+    if (out.kind === "ok") setBlocked(null);
+    else if (out.kind === "rejected" || out.kind === "thrown") setBlocked({ id: l.id, error: out.error, blockers });
   };
 
-  const onRestore = (l: LocationRow) => {
-    start(async () => {
-      const r = await restoreLocation(l.id);
-      if (!r.ok) toast.error("No se pudo restaurar", { description: r.error });
-      else {
-        toast.success(`${l.name} restaurada`);
-      }
+  const onRestore = (l: LocationRow) =>
+    void save.run(() => restoreLocation(l.id), {
+      key: `restore:${l.id}`,
+      errorTitle: "No se pudo restaurar",
+      success: `${l.name} restaurada`,
     });
-  };
 
   return (
     <Card style={{ padding: 0, overflow: "hidden" }}>
@@ -191,7 +194,9 @@ export function LocationsPanel({
             Dónde atendés. Cada franja de horario de un profesional va en una sede.
           </div>
         </div>
-        <Button variant="primary" onClick={() => setCreating(true)} disabled={pending}>
+        {/* CF5-G: sin `disabled={pending}`: abre un Drawer, no escribe; apagarlo mientras se archivaba otra sede no
+            protegía nada y parecía colgado. */}
+        <Button variant="primary" onClick={() => setCreating(true)}>
           <IconPlus size={14} /> Nueva sede
         </Button>
       </header>
@@ -258,16 +263,23 @@ export function LocationsPanel({
                   </button>
                   {!l.isPrimary && (
                     <>
-                      <button type="button" style={linkBtn} onClick={() => onMakePrimary(l)} disabled={pending}>
-                        Hacer principal
+                      <button
+                        type="button"
+                        style={linkBtn}
+                        onClick={() => void onMakePrimary(l)}
+                        disabled={pending}
+                        aria-busy={save.isBusy(`primary:${l.id}`) || undefined}
+                      >
+                        {save.isBusy(`primary:${l.id}`) ? "Guardando…" : "Hacer principal"}
                       </button>
                       <button
                         type="button"
                         style={{ ...linkBtn, color: "var(--danger-fg)" }}
-                        onClick={() => onArchive(l)}
+                        onClick={() => void onArchive(l)}
                         disabled={pending}
+                        aria-busy={save.isBusy(`archive:${l.id}`) || undefined}
                       >
-                        Archivar
+                        {save.isBusy(`archive:${l.id}`) ? "Archivando…" : "Archivar"}
                       </button>
                     </>
                   )}
@@ -329,8 +341,14 @@ export function LocationsPanel({
                       <div style={{ fontSize: 11, color: "var(--navy-300)" }}>{addressLine(l)}</div>
                     )}
                   </div>
-                  <button type="button" style={linkBtn} onClick={() => onRestore(l)} disabled={pending}>
-                    Restaurar
+                  <button
+                    type="button"
+                    style={linkBtn}
+                    onClick={() => onRestore(l)}
+                    disabled={pending}
+                    aria-busy={save.isBusy(`restore:${l.id}`) || undefined}
+                  >
+                    {save.isBusy(`restore:${l.id}`) ? "Restaurando…" : "Restaurar"}
                   </button>
                 </li>
               ))}
@@ -355,12 +373,17 @@ function ArchiveBlockers({
   blockers?: LocationArchiveBlockers;
   onDismiss: () => void;
 }) {
+  type Item = { n: number; what: string; how: ReactNode };
   const items = blockers
-    ? [
+    ? ([
         blockers.activeSchedules > 0 && {
           n: blockers.activeSchedules,
           what: blockers.activeSchedules === 1 ? "franja de horario" : "franjas de horario",
-          how: "Movelas a otra sede en Profesionales › Horarios.",
+          how: (
+            <>
+              Movelas a otra sede en <PathHintLink hint={PATH_HINTS["profesionales#horarios"]} />.
+            </>
+          ),
         },
         blockers.futureBookings > 0 && {
           n: blockers.futureBookings,
@@ -370,9 +393,13 @@ function ArchiveBlockers({
         blockers.futureExceptions > 0 && {
           n: blockers.futureExceptions,
           what: blockers.futureExceptions === 1 ? "día con horario especial" : "días con horario especial",
-          how: "Editalos o borralos en Profesionales › Excepciones.",
+          how: (
+            <>
+              Editalos o borralos en <PathHintLink hint={PATH_HINTS["profesionales#excepciones"]} />.
+            </>
+          ),
         },
-      ].filter((x): x is { n: number; what: string; how: string } => !!x)
+      ] as Array<Item | false>).filter((x): x is Item => !!x)
     : [];
   return (
     <ErrorBox>
@@ -402,16 +429,18 @@ function ArchiveBlockers({
 }
 
 function LocationDrawer({ location, onClose }: { location?: LocationRow; onClose: () => void }) {
-  const toast = useToast();
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
+  // CF5-G: `useSaveAction` (antes `useTransition`): «Guardando…» al instante, error y `fieldErrors` inline (el Drawer
+  // queda abierto con lo cargado), toast al cerrar. Un throw ya no tira la pantalla.
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
+  const error = save.error;
+  const fieldErrors: Record<string, string[] | undefined> = save.fieldErrors ?? {};
   const formRef = useRef<HTMLFormElement>(null);
   const { dirty, onFormInput } = useFormDirty(formRef);
 
   const submit = (fd: FormData) => {
-    setError(null);
-    setFieldErrors({});
+    // Enter envía igual con el botón ocupado: la guardia va acá (diseño §1b).
+    if (save.busy) return;
     const str = (k: string) => String(fd.get(k) ?? "");
     // Se mandan TODOS los campos: "" = borrar (updateLocation lo guarda null). Menos `province`: con provincia elegida
     // el server la escribe con el nombre, y sin elegir el texto viejo se conserva (DIR-3c).
@@ -424,16 +453,13 @@ function LocationDrawer({ location, onClose }: { location?: LocationRow; onClose
       postalCode: str("postalCode"),
       phone: str("phone"),
     };
-    start(async () => {
-      const r = location ? await updateLocation(location.id, payload) : await createLocation(payload);
-      if (!r.ok) {
-        setError(r.error);
-        setFieldErrors(r.fieldErrors ?? {});
-        return;
-      }
-      toast.success(location ? "Sede guardada" : "Sede creada");
-      onClose();
-    });
+    void save
+      .run<unknown>(() => (location ? updateLocation(location.id, payload) : createLocation(payload)), {
+        success: location ? "Sede guardada" : "Sede creada",
+      })
+      .then((out) => {
+        if (out.kind === "ok") onClose();
+      });
   };
 
   const fe = (k: string) => fieldErrors[k]?.[0];
@@ -502,16 +528,23 @@ function LocationDrawer({ location, onClose }: { location?: LocationRow; onClose
         />
         {!location && (
           <div style={{ fontSize: 12, color: "var(--navy-500)" }}>
-            Después de crearla, cargá en qué días y horarios atiende cada profesional en esta sede desde
-            Profesionales › Horarios.
+            Después de crearla, cargá en qué días y horarios atiende cada profesional en esta sede desde{" "}
+            <PathHintLink hint={PATH_HINTS["profesionales#horarios"]} />.
           </div>
         )}
 
         {error && <ErrorBox>{error}</ErrorBox>}
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}>
-          <Button type="submit" variant="primary" disabled={pending} style={{ width: "100%", justifyContent: "center" }}>
-            {pending ? "Guardando…" : "Guardar"}
+          <Button
+            type="submit"
+            variant="primary"
+            busy={save.isBusy()}
+            busyText="Guardando…"
+            disabled={pending}
+            style={{ width: "100%", justifyContent: "center" }}
+          >
+            Guardar
           </Button>
           <Button
             type="button"

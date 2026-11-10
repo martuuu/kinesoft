@@ -259,6 +259,31 @@ describe("resultado", () => {
       detail: null,
     });
   });
+  // CF5-M (hallazgo 35): las reservas online en pasarela se anulan también con «Mantener» y vienen en `cancelled`.
+  it("[CF5-M] mantener con reservas online anuladas: el detail las menciona", () => {
+    const hold = { ...b("h"), paymentHold: "cancellable" as const };
+    expect(
+      applySummary({ ...base, decision: "keep", kept: [b("1")], cancelled: [hold], skipped: [], paymentHolds: { cancelled: 1, inFlight: 0 } })
+        .detail
+    ).toBe("El turno que había sigue en la agenda. Se anuló 1 reserva online que se estaba pagando.");
+    expect(
+      applySummary({ ...base, decision: "keep", kept: [], cancelled: [hold, { ...hold, id: "h2" }], skipped: [], paymentHolds: { cancelled: 2, inFlight: 0 } })
+        .detail
+    ).toBe("Se anularon 2 reservas online que se estaban pagando.");
+  });
+  it("[CF5-M] cancelar con reservas online: no las cuenta como turnos cancelados", () => {
+    const hold = { ...b("h"), paymentHold: "cancellable" as const };
+    expect(
+      applySummary({
+        ...base,
+        decision: "cancel",
+        kept: [],
+        cancelled: [b("1"), hold],
+        skipped: [],
+        paymentHolds: { cancelled: 1, inFlight: 0 },
+      }).detail
+    ).toBe("Se canceló 1 turno. Se anuló 1 reserva online que se estaba pagando.");
+  });
 });
 
 describe("desbloquear", () => {

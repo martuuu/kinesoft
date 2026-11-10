@@ -19,7 +19,7 @@ import { join, relative } from "path";
  */
 
 /** Medido el 10-nov (CF5-B) sobre `eccd10e`. Solo baja: la sesión que convierte copy lo baja en su handoff. */
-const MAX = 70;
+const MAX = 49; // CF5b A-W1: 70 → 49 (M 6, G 7, R 7, U 1). A-W2 (X, Y, L, S, F) lo baja a 0.
 
 /**
  * Excepciones que tienen la forma de un camino y no lo son. `file` + un pedazo literal del texto (no una línea: que

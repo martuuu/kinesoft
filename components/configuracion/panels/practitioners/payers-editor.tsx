@@ -27,7 +27,8 @@ import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { IconSearch } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { SaveButton } from "@/components/ui/save-button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { listPractitionerPayers, setPractitionerPayers } from "@/lib/practitioner-payers";
 import type { PractitionerPayerRow } from "@/lib/practitioner-config-schemas";
 import {
@@ -39,6 +40,8 @@ import {
   togglePayer,
 } from "@/lib/practitioner-editors-state";
 import { ErrorBox } from "../../controls";
+
+const SAVE_KEY = "payers";
 
 const PARTICULAR_TIP =
   "Particular siempre queda activa: es la cobertura de los pacientes sin obra social.";
@@ -53,22 +56,25 @@ export function PayersEditor({
   /** Opcional: avisa al shell si hay cambios sin guardar. */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const toast = useToast();
+  // CF5-R (§32, §1d): editor en línea → `SaveButton` («Sin cambios / Guardando… / Guardado ✓»), sin toast de éxito.
+  // El error (rechazo o red) va al `ErrorBox` de abajo (`errorTo: "inline"`).
+  const save = useSaveAction({ errorTo: "inline" });
+  const saving = save.busy;
+  const { clearError, markEdited } = save;
   const confirm = useConfirm();
   const [rows, setRows] = useState<PractitionerPayerRow[] | null>(null);
   const [baseline, setBaseline] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const saveError = save.error;
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setRows(null);
     setLoadError(null);
-    setSaveError(null);
+    clearError();
     setQuery("");
     (async () => {
       try {
@@ -91,7 +97,7 @@ export function PayersEditor({
     return () => {
       cancelled = true;
     };
-  }, [practitionerId, reloadKey]);
+  }, [practitionerId, reloadKey, clearError]);
 
   const dirty = useMemo(
     () => (rows ? isPayerSelectionDirty(rows, baseline, selected) : false),
@@ -118,26 +124,19 @@ export function PayersEditor({
   const nonParticular = useMemo(() => (rows ?? []).filter((r) => !r.isParticular), [rows]);
   const selectedCount = nonParticular.filter((r) => selected.has(r.insurerId)).length;
 
-  const save = useCallback(async () => {
-    if (!rows) return;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const r = await setPractitionerPayers(practitionerId, payerIdsForSave(rows, selected));
-      if (!r.ok) {
-        setSaveError(r.error);
-        return;
-      }
-      setBaseline(new Set(selected));
-      toast.success("Coberturas guardadas", {
-        description: `${practitionerName}: ${r.data.active} activas.`,
-      });
-    } catch {
-      setSaveError("No pudimos guardar. Revisá la conexión y reintentá.");
-    } finally {
-      setSaving(false);
-    }
-  }, [rows, selected, practitionerId, practitionerName, toast]);
+  // Re-render (§1d, d): lo mandado pasa a ser el baseline (la lista no cambia: son las mismas filas).
+  const submit = async () => {
+    if (!rows || save.busy || !dirty) return;
+    const sent = new Set(selected);
+    const out = await save.run(() => setPractitionerPayers(practitionerId, payerIdsForSave(rows, sent)), { key: SAVE_KEY });
+    if (out.kind === "ok") setBaseline(sent);
+  };
+
+  const edit = (fn: (s: Set<string>) => Set<string>) => {
+    markEdited(SAVE_KEY);
+    clearError();
+    setSelected(fn);
+  };
 
   const discard = useCallback(async () => {
     const ok = await confirm({
@@ -148,9 +147,9 @@ export function PayersEditor({
     });
     if (ok) {
       setSelected(new Set(baseline));
-      setSaveError(null);
+      clearError();
     }
-  }, [confirm, baseline]);
+  }, [confirm, baseline, clearError]);
 
   const headerId = `ppe-${practitionerId}-title`;
 
@@ -198,7 +197,7 @@ export function PayersEditor({
                   variant="ghost"
                   type="button"
                   disabled={saving}
-                  onClick={() => setSelected((s) => applyBulk(s, visible, "all"))}
+                  onClick={() => edit((s) => applyBulk(s, visible, "all"))}
                   style={{ padding: "7px 12px", fontSize: 12.5 }}
                 >
                   {query.trim() ? "Marcar filtradas" : "Todas"}
@@ -207,7 +206,7 @@ export function PayersEditor({
                   variant="ghost"
                   type="button"
                   disabled={saving}
-                  onClick={() => setSelected((s) => applyBulk(s, visible, "none"))}
+                  onClick={() => edit((s) => applyBulk(s, visible, "none"))}
                   style={{ padding: "7px 12px", fontSize: 12.5 }}
                 >
                   {query.trim() ? "Desmarcar filtradas" : "Ninguna"}
@@ -248,7 +247,7 @@ export function PayersEditor({
                       checked={checked}
                       disabled={r.isParticular}
                       aria-describedby={tipId}
-                      onChange={() => setSelected((s) => togglePayer(s, r))}
+                      onChange={() => edit((s) => togglePayer(s, r))}
                     />
                     <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{r.name}</span>
                     {r.isParticular && (
@@ -274,7 +273,8 @@ export function PayersEditor({
 
           <div className="ppe-actions">
             <span role="status" style={{ fontSize: 12, color: dirty ? "var(--warn-fg)" : "var(--navy-300)", fontWeight: dirty ? 600 : 400 }}>
-              {dirty ? "Tenés cambios sin guardar" : "Sin cambios"}
+              {/* «Sin cambios» lo dice el botón (CF5-R): acá solo el aviso de lo pendiente. */}
+              {dirty ? "Tenés cambios sin guardar" : ""}
             </span>
             <div style={{ display: "flex", gap: 8 }}>
               {dirty && (
@@ -282,9 +282,13 @@ export function PayersEditor({
                   Descartar
                 </Button>
               )}
-              <Button variant="primary" type="button" onClick={save} disabled={!dirty || saving}>
-                {saving ? "Guardando…" : "Guardar coberturas"}
-              </Button>
+              <SaveButton
+                dirty={dirty}
+                busy={save.isBusy(SAVE_KEY)}
+                justSaved={save.justSaved(SAVE_KEY)}
+                label="Guardar coberturas"
+                onSave={() => void submit()}
+              />
             </div>
           </div>
         </div>

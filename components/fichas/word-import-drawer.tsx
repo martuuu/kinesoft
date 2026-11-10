@@ -257,6 +257,8 @@ export function WordImportDrawer({ open, onClose, patientId, patientName, onImpo
               e.target.value = ""; // volver a elegir el mismo archivo dispara onChange
             }}
           />
+          {/* busy-ok: solo se bloquea mientras corre «Importar» (ese botón lleva `busy` y el progreso); primario recién sin
+              archivos, cuando no puede haber una importación en curso. */}
           <Button type="button" variant={rows.length ? "ghost" : "primary"} disabled={busy} onClick={() => inputRef.current?.click()}>
             {rows.length ? COPY.pickMore : COPY.pick}
           </Button>
@@ -304,6 +306,8 @@ export function WordImportDrawer({ open, onClose, patientId, patientName, onImpo
               <Button
                 type="button"
                 disabled={!canImport}
+                // CF5-H: `aria-busy` mientras importa (el texto ya dice «Importando n de N»).
+                busy={busy}
                 onClick={() => void runImport()}
                 data-testid="word-import-confirm"
                 aria-describedby={needsReview ? `${uid}-review-hint` : undefined}

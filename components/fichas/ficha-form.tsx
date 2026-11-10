@@ -28,7 +28,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ClinicalNoteKind } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { IconPlus } from "@/components/ui/icons";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { DateTime24Picker } from "@/components/ui/datetime-24-picker";
 import { HcEditorField } from "@/components/fichas/hc-editor-field";
@@ -111,7 +111,6 @@ export function FichaForm({
   now: nowProp,
   carry,
 }: FichaFormProps) {
-  const toast = useToast();
   const confirm = useConfirm();
   const formRef = useRef<HTMLFormElement>(null);
   // useId: el composer inline y el FichaDrawer pueden estar montados a la vez (ids repetidos rompen los <label>).
@@ -152,8 +151,13 @@ export function FichaForm({
   const persist = boot.persist;
   const [resetKey, setResetKey] = useState(0);
   const [errors, setErrors] = useState<FichaFormErrors>({});
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  // CF5-H (§32): crear / editar / enmendar pasan por el hook. Los toasts eran los mismos («Ficha guardada», «Cambios
+  // guardados», «Enmienda guardada»); cambia que un throw ya no puede llegar al error boundary y que el botón dice
+  // «Guardando…» desde el clic. La regla de las 24 h (ADR-020) sigue en el server: su mensaje llega como `save.error`
+  // igual que antes (`offersAmendAfterError` lo sigue leyendo). Re-render: (d) `onSaved` con la ficha del server.
+  const save = useSaveAction({ errorTo: "inline" });
+  const saving = save.busy;
+  const serverError = save.error;
   // Composer inline (A1): título y diagnósticos plegados detrás de «Agregar título y diagnósticos». Arrancan abiertos
   // en el Drawer, al editar/enmendar y si el borrador restaurado ya los tiene (nunca se esconde algo cargado).
   const compact = variant === "inline" && mode.type === "create";
@@ -218,7 +222,7 @@ export function FichaForm({
     setInitial(fresh);
     setDraft(fresh);
     setErrors({});
-    setServerError(null);
+    save.clearError();
     setResetKey((k) => k + 1);
     setExtrasOpen(!compact);
   };
@@ -251,33 +255,28 @@ export function FichaForm({
       return;
     }
     setErrors({});
-    setServerError(null);
-    setSaving(true);
-    try {
-      if (mode.type === "create") {
-        const res = await createClinicalNote(buildFichaCreateInput(mode.patientId, draft, v.doc));
-        if (!res.ok) return setServerError(res.error);
-        if (scope) hcDraftStore.clear(scope);
-        toast.success(COPY.saved);
-        onSaved(res.data.note, { type: "create", replayed: res.data.replayed });
-        if (variant === "inline") resetToFresh(draft.bookingId);
-      } else if (mode.type === "edit") {
-        const input = buildFichaEditInput(mode.note, initial, draft, v.doc);
-        if (!input) return onCancel?.(); // nada cambió: no se escribe una revisión vacía
-        const res = await editClinicalNote(input);
-        if (!res.ok) return setServerError(res.error);
-        toast.success(COPY.savedEdit);
-        onSaved(res.data.note, { type: "edit", replayed: false });
-      } else {
-        const res = await amendClinicalNote(buildFichaAmendInput(mode.note, draft, v.doc));
-        if (!res.ok) return setServerError(res.error);
-        toast.success(COPY.savedAmend);
-        onSaved(res.data.note, { type: "amend", replayed: res.data.replayed });
-      }
-    } catch {
-      setServerError(COPY.network);
-    } finally {
-      setSaving(false);
+    if (mode.type === "create") {
+      const out = await save.run(() => createClinicalNote(buildFichaCreateInput(mode.patientId, draft, v.doc)), {
+        key: "ficha",
+        success: COPY.saved,
+      });
+      if (out.kind !== "ok") return;
+      if (scope) hcDraftStore.clear(scope);
+      onSaved(out.data.note, { type: "create", replayed: out.data.replayed });
+      if (variant === "inline") resetToFresh(draft.bookingId);
+    } else if (mode.type === "edit") {
+      const input = buildFichaEditInput(mode.note, initial, draft, v.doc);
+      if (!input) return onCancel?.(); // nada cambió: no se escribe una revisión vacía
+      const out = await save.run(() => editClinicalNote(input), { key: "ficha", success: COPY.savedEdit });
+      if (out.kind !== "ok") return;
+      onSaved(out.data.note, { type: "edit", replayed: false });
+    } else {
+      const out = await save.run(() => amendClinicalNote(buildFichaAmendInput(mode.note, draft, v.doc)), {
+        key: "ficha",
+        success: COPY.savedAmend,
+      });
+      if (out.kind !== "ok") return;
+      onSaved(out.data.note, { type: "amend", replayed: out.data.replayed });
     }
   }
 
@@ -548,8 +547,15 @@ export function FichaForm({
             {COPY.cancel}
           </Button>
         )}
-        <Button type="submit" disabled={saving} aria-keyshortcuts="Control+Enter Meta+Enter" title={COPY.saveShortcut}>
-          {saving ? COPY.saving : submitLabel}
+        <Button
+          type="submit"
+          disabled={saving}
+          busy={save.isBusy("ficha")}
+          busyText={COPY.saving}
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+          title={COPY.saveShortcut}
+        >
+          {submitLabel}
         </Button>
       </div>
     </form>

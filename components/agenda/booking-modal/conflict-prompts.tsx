@@ -76,6 +76,16 @@ export type OtherServiceState = OtherServicePromptData & { payload: CreatePayloa
 type PromptRef = MutableRefObject<HTMLDivElement | null>;
 
 /**
+ * CF5-M (§32): el botón del aviso que se clickeó dice «Creando…» al instante. Antes todos se deshabilitaban con el
+ * mismo `pending` y ninguno decía nada: con la red lenta parecía que el click no había entrado. `index.tsx` corre cada
+ * acción con su `key` de `useSaveAction` (`prompt:<acción>`) y pasa acá la que está en vuelo.
+ *  - `confirm`: «Agendar igual» de los avisos del paciente; `next`: «Usar próximo libre»; `force`: sobreturno /
+ *    cargar igual / agendar igual; `all` / `free`: las dos salidas del preflight de Varias sesiones.
+ */
+export const PROMPT_BUSY_KEYS = ["confirm", "next", "force", "all", "free"] as const;
+export type PromptBusy = (typeof PROMPT_BUSY_KEYS)[number];
+
+/**
  * PF1-Z-F1 (#1): a qué botón va el foco cuando aparece un aviso. El marcado con `data-prompt-primary` (la primaria
  * de cada aviso; en el de sala, la salida segura) y, si no hay, el primer botón habilitado. Solo habilitados: el
  * aviso puede pintarse con `pending` todavía en true; `index.tsx` reintenta cuando termina la transición.
@@ -119,6 +129,7 @@ export function BatchConflictPrompt({
   promptRef,
   batchConflict,
   pending,
+  busy = null,
   onCreateAll,
   onCreateFreeOnly,
   onBack,
@@ -126,6 +137,8 @@ export function BatchConflictPrompt({
   promptRef: PromptRef;
   batchConflict: BatchConflictState;
   pending: boolean;
+  /** CF5-M: qué botón del aviso se clickeó (dice «Creando…»); `pending` deshabilita el resto. */
+  busy?: PromptBusy | null;
   /** Crear todas: libres + sobreturnos + bloqueadas como sobreturno (`allowOverbooking: true`).
    *  `forceRoom` = agendar igual las fechas con la sala ocupada (`allowRoomConflict`, SR-D7).
    *  `forceCap` = «Agendar igual esas fechas» del tope por intervalo (`allowIntervalCap`, T3). */
@@ -243,12 +256,22 @@ export function BatchConflictPrompt({
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {plan.conflicted > 0 ? (
           <>
-            <Button type="button" variant="primary" data-prompt-primary="true" disabled={pending} onClick={() => onCreateAll(forceRoom, forceCap)}>
+            <Button
+              type="button"
+              variant="primary"
+              data-prompt-primary="true"
+              busy={busy === "all"}
+              busyText="Creando…"
+              disabled={pending}
+              onClick={() => onCreateAll(forceRoom, forceCap)}
+            >
               Crear todas ({creatable.all}, bloqueadas y sobreturnos como sobreturno)
             </Button>
             <Button
               type="button"
               variant="ghost"
+              busy={busy === "free"}
+              busyText="Creando…"
               disabled={pending || creatable.freeOnly === 0}
               onClick={() => onCreateFreeOnly(forceRoom, forceCap)}
               style={WARN_GHOST}
@@ -262,6 +285,8 @@ export function BatchConflictPrompt({
           <Button
             type="button"
             variant="primary" data-prompt-primary="true"
+            busy={busy === "free"}
+            busyText="Creando…"
             disabled={pending || creatable.freeOnly === 0}
             onClick={() => onCreateFreeOnly(forceRoom, forceCap)}
           >
@@ -283,12 +308,15 @@ export function PatientOverlapPrompt({
   promptRef,
   patientOverlap,
   pending,
+  busy = null,
   onConfirm,
   onCancel,
 }: {
   promptRef: PromptRef;
   patientOverlap: PatientOverlapState;
   pending: boolean;
+  /** CF5-M: qué botón del aviso se clickeó (dice «Creando…»); `pending` deshabilita el resto. */
+  busy?: PromptBusy | null;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -320,7 +348,7 @@ export function PatientOverlapPrompt({
         paralelo). ¿Crear igual?
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <Button type="button" variant="primary" data-prompt-primary="true" onClick={onConfirm} disabled={pending}>
+        <Button busy={busy === "confirm"} busyText="Creando…" type="button" variant="primary" data-prompt-primary="true" onClick={onConfirm} disabled={pending}>
           Sí, crear superpuesto
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
@@ -335,12 +363,15 @@ export function SamePatientPrompt({
   promptRef,
   samePatient,
   pending,
+  busy = null,
   onConfirm,
   onCancel,
 }: {
   promptRef: PromptRef;
   samePatient: SamePatientState;
   pending: boolean;
+  /** CF5-M: qué botón del aviso se clickeó (dice «Creando…»); `pending` deshabilita el resto. */
+  busy?: PromptBusy | null;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -371,7 +402,7 @@ export function SamePatientPrompt({
         . ¿Agregar otro turno para hoy?
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <Button type="button" variant="primary" data-prompt-primary="true" onClick={onConfirm} disabled={pending}>
+        <Button busy={busy === "confirm"} busyText="Creando…" type="button" variant="primary" data-prompt-primary="true" onClick={onConfirm} disabled={pending}>
           Sí, agregar otro turno
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
@@ -386,6 +417,7 @@ export function ConflictPrompt({
   promptRef,
   conflict,
   pending,
+  busy = null,
   onUseSuggestedSlot,
   onForceOverbooking,
   onBack,
@@ -393,6 +425,8 @@ export function ConflictPrompt({
   promptRef: PromptRef;
   conflict: ConflictState;
   pending: boolean;
+  /** CF5-M: qué botón del aviso se clickeó (dice «Creando…»); `pending` deshabilita el resto. */
+  busy?: PromptBusy | null;
   /** Solo se ofrece si hay `nextFreeISO`. */
   onUseSuggestedSlot: () => void;
   onForceOverbooking: () => void;
@@ -423,7 +457,7 @@ export function ConflictPrompt({
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {conflict.nextFreeISO && (
-          <Button
+          <Button busy={busy === "next"} busyText="Creando…"
             type="button"
             variant="primary" data-prompt-primary="true"
             onClick={onUseSuggestedSlot}
@@ -441,7 +475,7 @@ export function ConflictPrompt({
             })}
           </Button>
         )}
-        <Button
+        <Button busy={busy === "force"} busyText="Creando…"
           type="button"
           variant="ghost"
           onClick={onForceOverbooking}
@@ -468,6 +502,7 @@ export function BlockedPrompt({
   promptRef,
   blocked,
   pending,
+  busy = null,
   onForce,
   onUseSuggestedSlot,
   onBack,
@@ -475,6 +510,8 @@ export function BlockedPrompt({
   promptRef: PromptRef;
   blocked: BlockedState;
   pending: boolean;
+  /** CF5-M: qué botón del aviso se clickeó (dice «Creando…»); `pending` deshabilita el resto. */
+  busy?: PromptBusy | null;
   /** Re-llamar con `allowBlocked: true`. */
   onForce: () => void;
   /** Solo se ofrece si hay `nextFreeISO`. */
@@ -492,11 +529,11 @@ export function BlockedPrompt({
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {blocked.nextFreeISO && (
-          <Button type="button" variant="primary" data-prompt-primary="true" onClick={onUseSuggestedSlot} disabled={pending}>
+          <Button busy={busy === "next"} busyText="Creando…" type="button" variant="primary" data-prompt-primary="true" onClick={onUseSuggestedSlot} disabled={pending}>
             Usar próximo libre · {fmtSlot(blocked.nextFreeISO)}
           </Button>
         )}
-        <Button type="button" variant="ghost" onClick={onForce} disabled={pending} style={WARN_GHOST}>
+        <Button busy={busy === "force"} busyText="Creando…" type="button" variant="ghost" onClick={onForce} disabled={pending} style={WARN_GHOST}>
           Cargar como sobreturno
         </Button>
         <Button type="button" variant="ghost" onClick={onBack} disabled={pending}>
@@ -512,6 +549,7 @@ export function OutOfHoursPrompt({
   promptRef,
   outOfHours,
   pending,
+  busy = null,
   onForce,
   onUseSuggestedSlot,
   onBack,
@@ -519,6 +557,8 @@ export function OutOfHoursPrompt({
   promptRef: PromptRef;
   outOfHours: OutOfHoursState;
   pending: boolean;
+  /** CF5-M: qué botón del aviso se clickeó (dice «Creando…»); `pending` deshabilita el resto. */
+  busy?: PromptBusy | null;
   /** Re-llamar con `allowOutOfHours: true`. */
   onForce: () => void;
   /** Solo se ofrece si hay `nextFreeISO`. */
@@ -536,11 +576,11 @@ export function OutOfHoursPrompt({
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {outOfHours.nextFreeISO && (
-          <Button type="button" variant="primary" data-prompt-primary="true" onClick={onUseSuggestedSlot} disabled={pending}>
+          <Button busy={busy === "next"} busyText="Creando…" type="button" variant="primary" data-prompt-primary="true" onClick={onUseSuggestedSlot} disabled={pending}>
             Usar próximo libre · {fmtSlot(outOfHours.nextFreeISO)}
           </Button>
         )}
-        <Button type="button" variant="ghost" onClick={onForce} disabled={pending} style={WARN_GHOST}>
+        <Button busy={busy === "force"} busyText="Creando…" type="button" variant="ghost" onClick={onForce} disabled={pending} style={WARN_GHOST}>
           Cargar igual
         </Button>
         <Button type="button" variant="ghost" onClick={onBack} disabled={pending}>
@@ -571,12 +611,15 @@ export function RoomBusyPrompt({
   promptRef,
   roomBusy,
   pending,
+  busy = null,
   onForce,
   onBack,
 }: {
   promptRef: PromptRef;
   roomBusy: RoomBusyResult;
   pending: boolean;
+  /** CF5-M: qué botón del aviso se clickeó (dice «Creando…»); `pending` deshabilita el resto. */
+  busy?: PromptBusy | null;
   onForce: () => void;
   onBack: () => void;
 }) {
@@ -586,7 +629,7 @@ export function RoomBusyPrompt({
       <div style={{ fontSize: 13, color: "var(--warn-fg)", fontWeight: 700 }}>{copy.title}</div>
       <div style={{ fontSize: 12, color: "var(--navy-700)", lineHeight: 1.45 }}>{copy.detail}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <Button type="button" variant="ghost" onClick={onForce} disabled={pending} style={WARN_GHOST}>
+        <Button busy={busy === "force"} busyText="Creando…" type="button" variant="ghost" onClick={onForce} disabled={pending} style={WARN_GHOST}>
           {copy.confirmLabel}
         </Button>
         {/* PF1-Z-F1: sin primaria visual; el foco va a la salida segura (un Enter de más no agenda la sala llena). */}
@@ -609,6 +652,7 @@ export function IntervalCapPrompt({
   promptRef,
   intervalCap,
   pending,
+  busy = null,
   onForce,
   onUseSuggestedSlot,
   onBack,
@@ -616,6 +660,8 @@ export function IntervalCapPrompt({
   promptRef: PromptRef;
   intervalCap: IntervalCapPromptData;
   pending: boolean;
+  /** CF5-M: qué botón del aviso se clickeó (dice «Creando…»); `pending` deshabilita el resto. */
+  busy?: PromptBusy | null;
   /** Re-llamar con `allowIntervalCap: true`. */
   onForce: () => void;
   /** Solo se ofrece si hay `nextFreeISO`. */
@@ -629,11 +675,11 @@ export function IntervalCapPrompt({
       <div style={{ fontSize: 12, color: "var(--navy-700)", lineHeight: 1.45 }}>{copy.detail}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {intervalCap.nextFreeISO && (
-          <Button type="button" variant="primary" data-prompt-primary="true" onClick={onUseSuggestedSlot} disabled={pending}>
+          <Button busy={busy === "next"} busyText="Creando…" type="button" variant="primary" data-prompt-primary="true" onClick={onUseSuggestedSlot} disabled={pending}>
             Usar próximo libre · {fmtSlot(intervalCap.nextFreeISO)}
           </Button>
         )}
-        <Button type="button" variant="ghost" onClick={onForce} disabled={pending} style={WARN_GHOST}>
+        <Button busy={busy === "force"} busyText="Creando…" type="button" variant="ghost" onClick={onForce} disabled={pending} style={WARN_GHOST}>
           {copy.confirmLabel}
         </Button>
         <Button type="button" variant="ghost" onClick={onBack} disabled={pending}>
@@ -655,12 +701,15 @@ export function OtherServicePrompt({
   promptRef,
   otherService,
   pending,
+  busy = null,
   onForce,
   onBack,
 }: {
   promptRef: PromptRef;
   otherService: OtherServicePromptData;
   pending: boolean;
+  /** CF5-M: qué botón del aviso se clickeó (dice «Creando…»); `pending` deshabilita el resto. */
+  busy?: PromptBusy | null;
   /** Re-llamar con `allowOtherService: true` (más los flags ya confirmados). */
   onForce: () => void;
   /** Cierra el aviso y deja el horario a mano. */
@@ -680,7 +729,7 @@ export function OtherServicePrompt({
         )}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        <Button type="button" variant="ghost" onClick={onForce} disabled={pending} style={WARN_GHOST}>
+        <Button busy={busy === "force"} busyText="Creando…" type="button" variant="ghost" onClick={onForce} disabled={pending} style={WARN_GHOST}>
           {copy.confirmLabel}
         </Button>
         <Button type="button" variant="ghost" data-prompt-primary="true" onClick={onBack} disabled={pending}>

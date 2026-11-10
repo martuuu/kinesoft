@@ -23,14 +23,15 @@
  * con aviso de cambios sin guardar, «Descartar» con `useConfirm`, `beforeunload` y `onDirtyChange` (el shell frena el
  * cambio de pestaña).
  */
-import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { IconAlert, IconCheck, IconX } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { SAVE_BUTTON_COPY } from "@/components/ui/save-button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { setDirectoryListed, setPublicDescription } from "@/lib/directory-settings";
 import { DIRECTORY_SUPPORT_DENIED, PUBLIC_DESCRIPTION_MAX } from "@/lib/directory-constants";
 import { BRAND_NAME } from "@/lib/brand";
@@ -170,26 +171,22 @@ function ListedCard({
   visible: boolean;
   publicPath: string;
 }) {
-  const toast = useToast();
   const [on, setOn] = useState(d.listed);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  // CF5-V (§32, §1d): toggle optimista → sin toast de éxito (antes salía «El consultorio se va a mostrar…», que repetía
+  // lo que ya dice «Hoy aparece en el directorio» debajo); solo el error, inline, y la vuelta atrás. Pasa por
+  // `useSaveAction`: antes un throw de la action (red caída) llegaba al error boundary de la pestaña.
+  // Re-render (regla (b)): la copia sigue a `d.listed` cuando llega el árbol revalidado.
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
+  const error = save.error;
   useEffect(() => setOn(d.listed), [d.listed]);
 
-  const toggle = () => {
+  const toggle = async () => {
     if (support || pending) return;
     const next = !on;
     setOn(next);
-    setError(null);
-    start(async () => {
-      const r = await setDirectoryListed(next);
-      if (!r.ok) {
-        setOn(!next);
-        setError(r.error);
-        return;
-      }
-      toast.success(next ? "El consultorio se va a mostrar en el directorio" : "El consultorio ya no se muestra en el directorio");
-    });
+    const out = await save.run(() => setDirectoryListed(next), { key: "listed" });
+    if (out.kind === "rejected" || out.kind === "thrown") setOn(!next);
   };
 
   // Lo que el server devolvió manda; mientras tanto, el switch optimista.
@@ -209,7 +206,7 @@ function ListedCard({
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <Switch
           on={on}
-          onChange={toggle}
+          onChange={() => void toggle()}
           disabled={support || pending}
           aria-label="Mostrar el consultorio en el directorio"
         />
@@ -287,12 +284,15 @@ function DescriptionCard({
   support: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const toast = useToast();
   const confirm = useConfirm();
   const [baseline, setBaseline] = useState(initial ?? "");
   const [value, setValue] = useState(initial ?? "");
+  // CF5-V (§32, §1d): editor en línea que queda abierto → el pie dice «Guardado ✓» (antes toast «Descripción
+  // guardada»); el error, inline (el del campo si vino). Re-render: (d) lo que devolvió el server pasa a ser la base, y
+  // (b) la base sigue a `initial` cuando llega el árbol nuevo (salvo cambios sin guardar).
+  const save = useSaveAction({ errorTo: "none" });
   const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  const pending = save.busy;
   const fieldId = useId();
   const counterId = `${fieldId}-count`;
   const errorId = `${fieldId}-error`;
@@ -326,20 +326,17 @@ function DescriptionCard({
   const len = descriptionLength(value);
   const over = len > PUBLIC_DESCRIPTION_MAX;
 
-  const save = () => {
-    if (support || over) return;
+  const submit = async () => {
+    if (support || over || !dirty || save.busy) return;
     setError(null);
-    start(async () => {
-      const r = await setPublicDescription(value);
-      if (!r.ok) {
-        setError(r.fieldErrors?.publicDescription?.[0] ?? r.error);
-        return;
-      }
-      const saved = r.data.description ?? "";
+    const out = await save.run(() => setPublicDescription(value), { key: "description" });
+    if (out.kind === "rejected") setError(out.fieldErrors?.publicDescription?.[0] ?? out.error);
+    else if (out.kind === "thrown") setError(out.error);
+    else if (out.kind === "ok") {
+      const saved = out.data.description ?? "";
       setBaseline(saved);
       setValue(saved);
-      toast.success("Descripción guardada");
-    });
+    }
   };
 
   const discard = useCallback(async () => {
@@ -370,7 +367,10 @@ function DescriptionCard({
         className="k-input"
         rows={5}
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={(e) => {
+          setValue(e.target.value);
+          save.markEdited("description");
+        }}
         readOnly={support}
         aria-readonly={support || undefined}
         aria-invalid={over || !!error || undefined}
@@ -407,7 +407,7 @@ function DescriptionCard({
             role="status"
             style={{ fontSize: 12, color: dirty ? "var(--warn-fg)" : "var(--navy-300)", fontWeight: dirty ? 600 : 400 }}
           >
-            {dirty ? "Tenés cambios sin guardar" : "Sin cambios"}
+            {dirty ? "Tenés cambios sin guardar" : save.justSaved("description") ? SAVE_BUTTON_COPY.saved : "Sin cambios"}
           </span>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {dirty && (
@@ -415,8 +415,15 @@ function DescriptionCard({
                 Descartar
               </Button>
             )}
-            <Button variant="primary" type="button" onClick={save} disabled={!dirty || over || pending}>
-              {pending ? "Guardando…" : "Guardar descripción"}
+            <Button
+              variant="primary"
+              type="button"
+              onClick={() => void submit()}
+              disabled={!dirty || over || pending}
+              busy={save.isBusy("description")}
+              busyText="Guardando…"
+            >
+              Guardar descripción
             </Button>
           </div>
         </div>

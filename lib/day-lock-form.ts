@@ -26,6 +26,7 @@ import type {
   DayLockSkipReason,
 } from "@/lib/time-blocks-schemas";
 import { arDayStart, TIME_BLOCK_MAX_DAYS } from "@/lib/time-blocks-window";
+import { holdsDoneToast } from "@/lib/payment-holds-confirm";
 import type { RoomOption } from "@/lib/rooms-types";
 
 /** Motivos sugeridos (decisión 10: no hay feriados automáticos en B-pre). */
@@ -360,7 +361,13 @@ export function applySummary(
   data: DayLockApplyData,
   opts?: { room?: boolean; days?: number }
 ): { headline: string; detail: string | null } {
-  const c = data.cancelled.length;
+  // CF5-M (hallazgo 35): las reservas online en pasarela se anulan SIEMPRE (D-CF5-9, también con «Mantener») y el
+  // server las devuelve dentro de `cancelled`. Con «Mantener» el resumen decía «Los turnos que había siguen en la
+  // agenda» y nada de las anuladas (lo cubría una línea suelta del diálogo); con «Cancelar» las contaba como turnos
+  // cancelados y la línea suelta las volvía a contar. Ahora el `detail` las nombra una vez, aparte de los turnos.
+  const holds = Math.max(0, Math.min(data.paymentHolds?.cancelled ?? 0, data.cancelled.length));
+  const holdsLine = holdsDoneToast(data.paymentHolds);
+  const c = data.cancelled.length - holds;
   const s = data.skipped.length;
   const k = data.kept.length;
   const days = opts?.days ?? 1;
@@ -375,19 +382,14 @@ export function applySummary(
     : data.reused
       ? "El día ya estaba bloqueado así."
       : "Listo, el día quedó bloqueado.";
-  if (data.decision === "keep") {
-    return {
-      headline,
-      detail:
-        k === 0
-          ? null
-          : k === 1
-            ? "El turno que había sigue en la agenda."
-            : `Los ${k} turnos que había siguen en la agenda.`,
-    };
-  }
   const parts: string[] = [];
+  if (data.decision === "keep") {
+    if (k > 0) parts.push(k === 1 ? "El turno que había sigue en la agenda." : `Los ${k} turnos que había siguen en la agenda.`);
+    if (holdsLine) parts.push(holdsLine);
+    return { headline, detail: parts.length ? parts.join(" ") : null };
+  }
   if (c > 0) parts.push(c === 1 ? "Se canceló 1 turno." : `Se cancelaron ${c} turnos.`);
+  if (holdsLine) parts.push(holdsLine);
   if (s > 0) parts.push(s === 1 ? "1 turno no se pudo cancelar." : `${s} turnos no se pudieron cancelar.`);
   return { headline, detail: parts.length ? parts.join(" ") : null };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { useToast } from "@/components/ui/toast";
 import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/avatar";
@@ -62,6 +63,14 @@ const PortalRequestBanner = dynamic(() => import("./portal-request-banner").then
   ssr: false,
   loading: () => null,
 });
+
+/** CF5-P: copy del archivar del hero (el éxito antes no decía nada; la ficha solo cambiaba la etiqueta). */
+export const HERO_ARCHIVE_COPY = {
+  archived: "Paciente archivado",
+  restored: "Paciente reactivado",
+  thrown: "No pudimos conectar. Revisá la conexión y probá de nuevo.",
+  portalThrown: "No pudimos conectar. Revisá la conexión y probá de nuevo.",
+} as const;
 
 const loadArchiveDialog = () => import("@/components/patients/archive-patient-dialog");
 function preloadArchiveDialog() {
@@ -230,6 +239,7 @@ export function PatientHero({
           patientName={`${patient.firstName} ${patient.lastName}`}
           livePlanCount={livePlanCount}
           onConfirm={archiveWithPlans}
+          successToast={HERO_ARCHIVE_COPY.archived}
         />
       )}
 
@@ -392,6 +402,7 @@ function PatientHeroActions({
   portal: PortalInviteState;
 }) {
   const confirm = useConfirm();
+  const toast = useToast();
   const [archiving, startArchive] = useTransition();
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const isArchived = !!patient.archivedAt;
@@ -434,14 +445,23 @@ function PatientHeroActions({
     );
     if (!ok) return;
     setArchiveError(null);
+    // CF5-P: try/catch explícito y NO `useSaveAction`: el hero entra estático al first load de `/pacientes/[id]`
+    // (178,9 de 180 kB) y el hook arrastra el step-up y la red (~20 módulos). Un throw (red caída) ya no tira «Algo
+    // salió mal» sobre el perfil: queda el error al lado del botón. El éxito confirma con un toast (diseño §1d).
     startArchive(async () => {
-      const r = await setPatientArchived({ id: patient.id, archived: !isArchived });
-      if (!r.ok) {
-        setArchiveError(r.error);
-        return;
+      try {
+        const r = await setPatientArchived({ id: patient.id, archived: !isArchived });
+        if (!r.ok) {
+          setArchiveError(r.error);
+          return;
+        }
+        toast.success(isArchived ? HERO_ARCHIVE_COPY.restored : HERO_ARCHIVE_COPY.archived);
+        // PF-0d: sin `router.refresh()`; `setPatientArchived` revalida la ficha y la respuesta de la action ya trae el
+        // árbol nuevo (re-render: (a) props).
+      } catch (e) {
+        console.error("setPatientArchived failed", e);
+        setArchiveError(HERO_ARCHIVE_COPY.thrown);
       }
-      // PF-0d: sin `router.refresh()`; `setPatientArchived` revalida la ficha
-      // y la respuesta de la action ya trae el árbol nuevo.
     });
   };
 
@@ -537,10 +557,17 @@ function usePortalInvite(patientId: string): PortalInviteState {
   const [result, setResult] = useState<PortalInviteResult | null>(null);
   const send = () => {
     setResult(null);
+    // CF5-P: try/catch (mismo motivo que archivar: estático en el first load, sin el hook). El resultado ya se pinta
+    // en `PortalInviteNotice`; un throw se pinta igual, como error.
     start(async () => {
-      const r = await sendPatientPortalInvite({ patientId });
-      if (r.ok) setResult({ ok: true, ...r.data });
-      else setResult({ ok: false, error: r.error });
+      try {
+        const r = await sendPatientPortalInvite({ patientId });
+        if (r.ok) setResult({ ok: true, ...r.data });
+        else setResult({ ok: false, error: r.error });
+      } catch (e) {
+        console.error("sendPatientPortalInvite failed", e);
+        setResult({ ok: false, error: HERO_ARCHIVE_COPY.portalThrown });
+      }
     });
   };
   return { sending, result, send };

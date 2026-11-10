@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save-button";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { PATH_HINTS } from "@/lib/path-hints";
 import { FormField } from "@/components/ui/form-field";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -99,80 +103,84 @@ export function GeneralPanel({
   }, [capDirty, rulesDirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const { agenda, setAgenda } = useTweaks();
-  const [pending, start] = useTransition();
+  // CF5-G (§32, diseño UX §2): un `useSaveAction` por tarjeta, cada uno con su `key` (`basics` / `hours` / `shared`;
+  // `cap` y `rules` viven en sus tarjetas). Antes «Datos del consultorio», «Horario» y el radio de la HC compartían
+  // un solo `pending`: al guardar el nombre, TODOS los botones decían «Guardando…» y quedaban apagados. Cada tarjeta
+  // es inline (no cierra nada): al guardar, el botón dice «Guardado ✓», sin toast (§1d).
+  const basicsSave = useSaveAction();
+  const hoursSave = useSaveAction({ errorTo: "inline" });
+  // [T4-Z] El radio de la HC tiene su guardado y su error propios (el error va en su Card, no en el fondo).
+  const sharedSave = useSaveAction({ errorTo: "inline" });
   const [shared, setShared] = useState(tenant.sharedPatientView);
-  // [T4-Z] Transición y error propios del radio de la HC: con el `pending`/`error` del panel, «Guardando…» se
-  // encendía también al guardar el horario y el error del radio caía en el ErrorBox del fondo, lejos de la Card.
-  const [sharedPending, startShared] = useTransition();
-  const [sharedError, setSharedError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [hoursStart, setHoursStart] = useState(tenant.businessHoursStart);
   const [hoursEnd, setHoursEnd] = useState(tenant.businessHoursEnd);
   const [slotMinutes, setSlotMinutes] = useState(tenant.agendaSlotMinutes);
-  const [hoursMsg, setHoursMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
-  const [basicsMsg, setBasicsMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [basicsError, setBasicsError] = useState<string | null>(null);
   const [basicsStale, setBasicsStale] = useState(false);
 
   // Sync when the server re-renders the tenant prop (the action's `revalidatePath` brings the new tree, PF-0d).
   useEffect(() => { setHoursStart(tenant.businessHoursStart); }, [tenant.businessHoursStart]);
   useEffect(() => { setHoursEnd(tenant.businessHoursEnd); }, [tenant.businessHoursEnd]);
   useEffect(() => { setSlotMinutes(tenant.agendaSlotMinutes); }, [tenant.agendaSlotMinutes]);
+  // CF5-G (§1d, re-render (b)): el radio era un `useState(inicial)` sin sincronizar; otro usuario que cambiaba la
+  // visibilidad (o una revalidación) no se veía hasta recargar.
+  useEffect(() => { setShared(tenant.sharedPatientView); }, [tenant.sharedPatientView]);
 
   const canAdmin = admin;
+  const hoursDirty =
+    hoursStart !== tenant.businessHoursStart ||
+    hoursEnd !== tenant.businessHoursEnd ||
+    slotMinutes !== tenant.agendaSlotMinutes;
 
   const saveHours = () => {
-    setHoursMsg(null);
-    start(async () => {
-      const r = await setBusinessHours({ start: hoursStart, end: hoursEnd, slotMinutes });
-      if (!r.ok) {
-        setHoursMsg({ tone: "err", text: r.error });
-      } else {
-        // [PF1.1-config · C-PF4] Sin `router.refresh()`: la action revalida `/configuracion`.
-        setHoursMsg({ tone: "ok", text: "Horario actualizado." });
-      }
-    });
+    if (hoursSave.busy || !hoursDirty || !canAdmin) return;
+    // [PF1.1-config · C-PF4] Sin `router.refresh()`: la action revalida `/configuracion` y el valor vuelve por props
+    // (los `useEffect` de arriba). Éxito = «Guardado ✓» en el botón.
+    void hoursSave.run(() => setBusinessHours({ start: hoursStart, end: hoursEnd, slotMinutes }), { key: "hours" });
   };
+  const editHours = () => hoursSave.markEdited("hours");
 
-  // [FC-3i] El radio (`HcVisibilityCard`) ya confirmó si amplía; acá solo se aplica, optimista con vuelta atrás.
+  // [FC-3i] El radio (`HcVisibilityCard`) ya confirmó si amplía; acá solo se aplica, optimista con vuelta atrás. Toggle
+  // optimista (§1d): sin toast de éxito, solo el error (en la Card) y la vuelta atrás.
   const applyShared = (value: boolean) => {
-    setSharedError(null);
+    if (sharedSave.busy) return;
     setShared(value);
-    startShared(async () => {
-      const r = await setSharedPatientView(value);
-      if (!r.ok) {
-        setShared(!value);
-        setSharedError(r.error);
-      }
-      // [PF1.1-config · C-PF4] Sin `router.refresh()`: la action revalida `/configuracion`.
+    void sharedSave.run(() => setSharedPatientView(value), { key: "shared" }).then((out) => {
+      if (out.kind === "rejected" || out.kind === "thrown") setShared(!value);
     });
+    // [PF1.1-config · C-PF4] Sin `router.refresh()`: la action revalida `/configuracion`.
   };
 
   const onBasicsSubmit = (formData: FormData) => {
-    setError(null);
-    setBasicsMsg(null);
+    // Enter envía igual con el botón ocupado: la guardia va acá (diseño §1b).
+    if (basicsSave.busy) return;
+    setBasicsError(null);
     setBasicsStale(false);
-    start(async () => {
-      const r = await updateTenantBasics({
-        name: String(formData.get("name") ?? ""),
-        legalName: String(formData.get("legalName") ?? ""),
-        taxId: String(formData.get("taxId") ?? ""),
-        expectedUpdatedAt: tenant.updatedAt,
-      });
-      if (!r.ok) {
-        if (r.error === TENANT_BASICS_STALE_ERROR) {
+    void basicsSave
+      .run(
+        () =>
+          updateTenantBasics({
+            name: String(formData.get("name") ?? ""),
+            legalName: String(formData.get("legalName") ?? ""),
+            taxId: String(formData.get("taxId") ?? ""),
+            expectedUpdatedAt: tenant.updatedAt,
+          }),
+        // El rechazo por versión no es un error común (se ofrece recargar): lo maneja esta tarjeta.
+        { key: "basics", errorTo: "none" }
+      )
+      .then((out) => {
+        if (out.kind === "rejected" && out.error === TENANT_BASICS_STALE_ERROR) {
           // No se pisa: se avisa y se ofrece recargar (lo tipeado queda en el form hasta que recargue).
           setBasicsStale(true);
-          return;
+        } else if (out.kind === "rejected" || out.kind === "thrown") {
+          setBasicsError(out.error);
         }
-        setError(r.error);
-        setBasicsMsg({ tone: "err", text: r.error });
-      } else {
-        setBasicsMsg({ tone: "ok", text: "Guardado." });
-        // refresh-ok: el nombre del consultorio se ve en el shell (selector de consultorio); la action revalida
-        // `/configuracion` pero no re-renderiza el layout `(app)` (mismo caso que el cambio de plan).
-        router.refresh();
-      }
-    });
+        // CF5-G (decisión 7 de Martin, diseño §0): sin `router.refresh()` después de guardar. El comentario de antes
+        // («la action no re-renderiza el layout `(app)`») era falso: en Next 14.2 la server action viaja sin el header
+        // `RSC`, así que no hay `flightRouterState` y la respuesta se renderiza desde la raíz, layout `(app)` incluido
+        // (el nombre del shell sale por request, `app/(app)/layout.tsx`). Además `updateTenantBasics` revalida
+        // `/` (layout) cuando cambia el nombre. El refresh era un segundo render entero, redundante.
+      });
   };
 
   return (
@@ -185,7 +193,11 @@ export function GeneralPanel({
       {sensitive && (
       <Card style={{ padding: 20 }}>
         <EyebrowLabel>Datos del consultorio</EyebrowLabel>
-        <form action={onBasicsSubmit} style={{ display: "grid", gap: 12, marginTop: 10 }}>
+        <form
+          action={onBasicsSubmit}
+          onInput={() => basicsSave.markEdited("basics")}
+          style={{ display: "grid", gap: 12, marginTop: 10 }}
+        >
           {/* `key` = updatedAt: al recargar (o después de guardar) los defaultValue vuelven a leer lo último del server. */}
           <FormField key={`name-${tenant.updatedAt}`} label="Nombre del consultorio" name="name" defaultValue={tenant.name} required />
           <div className={styles.twoCol}>
@@ -228,20 +240,22 @@ export function GeneralPanel({
             </div>
           )}
           <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12 }}>
-            {basicsMsg && (
-              <span
-                role={basicsMsg.tone === "err" ? "alert" : "status"}
-                style={{
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  color: basicsMsg.tone === "ok" ? "var(--navy-900)" : "var(--danger-fg)",
-                }}
-              >
-                {basicsMsg.text}
+            {basicsError && (
+              <span role="alert" style={{ fontSize: 12.5, fontWeight: 600, color: "var(--danger-fg)" }}>
+                {basicsError}
               </span>
             )}
-            <Button type="submit" variant="primary" disabled={pending}>
-              Guardar cambios
+            {/* Los campos no son controlados (`defaultValue`): no hay «Sin cambios», pero sí «Guardando…» al instante
+                (solo en ESTE botón) y «Guardado ✓» hasta que se vuelve a tipear. */}
+            <Button
+              type="submit"
+              variant="primary"
+              busy={basicsSave.isBusy("basics")}
+              busyText="Guardando…"
+              disabled={basicsSave.busy}
+              data-save-state={basicsSave.justSaved("basics") ? "saved" : undefined}
+            >
+              {basicsSave.justSaved("basics") ? "Guardado ✓" : "Guardar cambios"}
             </Button>
           </div>
         </form>
@@ -254,9 +268,9 @@ export function GeneralPanel({
         <HcVisibilityCard
           shared={shared}
           onApply={applyShared}
-          pending={pending || sharedPending}
-          saving={sharedPending}
-          error={sharedError}
+          pending={sharedSave.busy}
+          saving={sharedSave.isBusy("shared")}
+          error={sharedSave.error}
           support={support}
         />
       )}
@@ -279,6 +293,7 @@ export function GeneralPanel({
             label="Apertura"
             value={hoursStart}
             onChange={(v) => {
+              editHours();
               setHoursStart(v);
               if (v >= hoursEnd) setHoursEnd(Math.min(BUSINESS_HOUR_MAX, v + 1));
             }}
@@ -289,7 +304,10 @@ export function GeneralPanel({
           <HourSelect
             label="Cierre"
             value={hoursEnd}
-            onChange={setHoursEnd}
+            onChange={(v) => {
+              editHours();
+              setHoursEnd(v);
+            }}
             min={Math.max(BUSINESS_HOUR_MIN + 1, hoursStart + 1)}
             max={BUSINESS_HOUR_MAX}
             disabled={!canAdmin}
@@ -301,7 +319,10 @@ export function GeneralPanel({
             <select
               className={styles.select}
               value={slotMinutes}
-              onChange={(e) => setSlotMinutes(Number(e.target.value))}
+              onChange={(e) => {
+                editHours();
+                setSlotMinutes(Number(e.target.value));
+              }}
               disabled={!canAdmin}
             >
               {/* T3 (§23.8): 15 también (el server ya lo aceptaba; la grilla de 15' la dibuja Día/Semana). */}
@@ -312,40 +333,17 @@ export function GeneralPanel({
               ))}
             </select>
           </label>
-          <Button
-            type="button"
-            variant="primary"
-            onClick={saveHours}
-            disabled={
-              pending ||
-              !canAdmin ||
-              (hoursStart === tenant.businessHoursStart &&
-                hoursEnd === tenant.businessHoursEnd &&
-                slotMinutes === tenant.agendaSlotMinutes)
-            }
-            style={{ marginLeft: "auto" }}
-          >
-            {pending ? "Guardando…" : "Guardar horario"}
-          </Button>
+          <span data-save-key="hours" style={{ marginLeft: "auto" }}>
+            <SaveButton
+              dirty={canAdmin && hoursDirty}
+              busy={hoursSave.isBusy("hours")}
+              justSaved={hoursSave.justSaved("hours")}
+              label="Guardar horario"
+              onSave={saveHours}
+            />
+          </span>
         </div>
-        {hoursMsg && (
-          <div
-            role={hoursMsg.tone === "err" ? "alert" : "status"}
-            style={{
-              marginTop: 12,
-              padding: 10,
-              borderRadius: 10,
-              background:
-                hoursMsg.tone === "ok"
-                  ? "var(--success-bg)"
-                  : "var(--danger-bg)",
-              color: hoursMsg.tone === "ok" ? "var(--success-fg)" : "var(--danger-fg)",
-              fontSize: 12,
-            }}
-          >
-            {hoursMsg.text}
-          </div>
-        )}
+        {hoursSave.error && <InlineError>{hoursSave.error}</InlineError>}
       </Card>
 
       <BookingCapCard tenant={tenant} admin={canAdmin} onDirtyChange={setCapDirty} />
@@ -385,8 +383,25 @@ export function GeneralPanel({
       )}
 
       {!support && <AlertPrefsCard />}
+    </div>
+  );
+}
 
-      {error && <ErrorBox>{error}</ErrorBox>}
+/** Error del guardado de una tarjeta, debajo de su botón. */
+function InlineError({ children }: { children: ReactNode }) {
+  return (
+    <div
+      role="alert"
+      style={{
+        marginTop: 12,
+        padding: 10,
+        borderRadius: 10,
+        background: "var(--danger-bg)",
+        color: "var(--danger-fg)",
+        fontSize: 12,
+      }}
+    >
+      {children}
     </div>
   );
 }
@@ -461,12 +476,14 @@ function BookingCapCard({
   admin: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [pending, start] = useTransition();
+  // CF5-G: su propio `useSaveAction` (key `cap`): «Guardando…» solo acá, «Guardado ✓» al terminar (inline, sin toast).
+  const save = useSaveAction({ errorTo: "inline" });
   const savedCount = tenant.bookingCapCount == null ? "" : String(tenant.bookingCapCount);
   const savedInterval = String(tenant.bookingCapIntervalMin ?? 15);
   const [count, setCount] = useState(savedCount);
   const [interval, setIntervalMin] = useState(savedInterval);
-  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  // Error de la validación local (antes de ir al server); el del server es `save.error`.
+  const [localError, setLocalError] = useState<string | null>(null);
   useEffect(() => { setCount(savedCount); }, [savedCount]);
   useEffect(() => { setIntervalMin(savedInterval); }, [savedInterval]);
 
@@ -477,19 +494,25 @@ function BookingCapCard({
   const dirty = empty ? tenant.bookingCapCount != null : count.trim() !== savedCount || interval !== savedInterval;
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
-  const save = () => {
-    setMsg(null);
+  const onSave = () => {
+    if (save.busy || !dirty || !admin) return;
+    setLocalError(null);
     if (!parsed.ok) {
-      setMsg({ tone: "err", text: parsed.error });
+      save.clearError();
+      setLocalError(parsed.error);
       return;
     }
-    start(async () => {
-      const r = await setTenantBookingCap({ count: parsed.cap?.count ?? null, intervalMin: parsed.cap?.intervalMin ?? null });
-      if (!r.ok) setMsg({ tone: "err", text: r.error });
-      // [PF1.1-config · C-PF4] Sin `router.refresh()`: la action revalida `/configuracion`.
-      else setMsg({ tone: "ok", text: parsed.cap ? "Tope guardado." : "Sin tope: guardado." });
-    });
+    // [PF1.1-config · C-PF4] Sin `router.refresh()`: la action revalida `/configuracion` y el valor vuelve por props.
+    void save.run(
+      () => setTenantBookingCap({ count: parsed.cap?.count ?? null, intervalMin: parsed.cap?.intervalMin ?? null }),
+      { key: "cap" }
+    );
   };
+  const edit = () => {
+    save.markEdited("cap");
+    setLocalError(null);
+  };
+  const error = localError ?? save.error;
 
   return (
     <Card style={{ padding: 20 }} data-booking-cap-card>
@@ -514,7 +537,10 @@ function BookingCapCard({
             step={1}
             placeholder="Sin tope"
             value={count}
-            onChange={(e) => setCount(e.target.value)}
+            onChange={(e) => {
+              edit();
+              setCount(e.target.value);
+            }}
             disabled={!admin}
             aria-label="Máximo de turnos por profesional (vacío: sin tope)"
             style={{ width: 120, cursor: "text" }}
@@ -527,7 +553,10 @@ function BookingCapCard({
           <select
             className={styles.select}
             value={interval}
-            onChange={(e) => setIntervalMin(e.target.value)}
+            onChange={(e) => {
+              edit();
+              setIntervalMin(e.target.value);
+            }}
             disabled={!admin}
             aria-label="Intervalo del tope"
           >
@@ -538,31 +567,17 @@ function BookingCapCard({
             ))}
           </select>
         </label>
-        <Button
-          type="button"
-          variant="primary"
-          onClick={save}
-          disabled={pending || !admin || !dirty}
-          style={{ marginLeft: "auto" }}
-        >
-          {pending ? "Guardando…" : "Guardar tope"}
-        </Button>
+        <span data-save-key="cap" style={{ marginLeft: "auto" }}>
+          <SaveButton
+            dirty={admin && dirty}
+            busy={save.isBusy("cap")}
+            justSaved={save.justSaved("cap")}
+            label="Guardar tope"
+            onSave={onSave}
+          />
+        </span>
       </div>
-      {msg && (
-        <div
-          role={msg.tone === "err" ? "alert" : "status"}
-          style={{
-            marginTop: 12,
-            padding: 10,
-            borderRadius: 10,
-            background: msg.tone === "ok" ? "var(--success-bg)" : "var(--danger-bg)",
-            color: msg.tone === "ok" ? "var(--success-fg)" : "var(--danger-fg)",
-            fontSize: 12,
-          }}
-        >
-          {msg.text}
-        </div>
-      )}
+      {error && <InlineError>{error}</InlineError>}
     </Card>
   );
 }
@@ -626,7 +641,10 @@ export function tenantAgendaRulesInput(
  * de un servicio del profesional manda sobre esta. `tenant.admin`, como el tope.
  */
 function AgendaRulesCard({ tenant, onDirtyChange }: { tenant: TenantSettings; onDirtyChange?: (dirty: boolean) => void }) {
-  const [pending, start] = useTransition();
+  // CF5-G: su propio `useSaveAction` (key `rules`). El error lo maneja la tarjeta (`errorTo: "none"`): con campo va al
+  // lado del campo; sin campo, abajo.
+  const save = useSaveAction();
+  const pending = save.busy;
   // `?? null`: fixtures viejos (cast) sin los campos de M20 no rompen el render.
   const saved: TenantAgendaRulesSaved = {
     agendaSlotStepMin: tenant.agendaSlotStepMin ?? null,
@@ -635,7 +653,7 @@ function AgendaRulesCard({ tenant, onDirtyChange }: { tenant: TenantSettings; on
   };
   const savedKey = `${saved.agendaSlotStepMin}|${saved.publicSlotStepMin}|${saved.publicMinLeadMinutes}`;
   const [draft, setDraft] = useState<TenantAgendaRulesDraft>(() => tenantAgendaRulesDraft(saved));
-  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
   const [fieldErr, setFieldErr] = useState<Partial<Record<keyof TenantAgendaRulesWrite, string>>>({});
   // Sync cuando la action revalida y llega el tenant nuevo (mismo criterio que el horario).
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -652,9 +670,11 @@ function AgendaRulesCard({ tenant, onDirtyChange }: { tenant: TenantSettings; on
     setDraft((d) => ({ ...d, ...p }));
     setMsg(null);
     setFieldErr({});
+    save.markEdited("rules");
   };
 
-  const save = () => {
+  const onSave = () => {
+    if (save.busy || !dirty) return;
     setMsg(null);
     setFieldErr({});
     const r0 = tenantAgendaRulesInput(draft, saved);
@@ -663,20 +683,19 @@ function AgendaRulesCard({ tenant, onDirtyChange }: { tenant: TenantSettings; on
       setFieldErr({ [r0.field]: r0.error });
       return;
     }
-    start(async () => {
-      const r = await setTenantAgendaRules(r0.input);
-      if (!r.ok) {
-        const fe: Partial<Record<string, string[]>> = r.fieldErrors ?? {};
-        setFieldErr({
-          agendaSlotStepMin: fe.agendaSlotStepMin?.[0],
-          publicSlotStepMin: fe.publicSlotStepMin?.[0],
-          publicMinLeadMinutes: fe.publicMinLeadMinutes?.[0],
-        });
-        // Con campo, el error va al lado del campo; sin campo (permiso, «Datos inválidos»), abajo.
-        if (!r.fieldErrors) setMsg({ tone: "err", text: r.error });
-      }
-      // [PF1.1-config · C-PF4] Sin `router.refresh()`: la action revalida `/configuracion`.
-      else setMsg({ tone: "ok", text: "Reglas guardadas." });
+    // [PF1.1-config · C-PF4] Sin `router.refresh()`: la action revalida `/configuracion` y el form vuelve por props
+    // (`savedKey`). Éxito = «Guardado ✓» en el botón (inline, sin toast).
+    void save.run(() => setTenantAgendaRules(r0.input), { key: "rules", errorTo: "none" }).then((r) => {
+      if (r.kind === "thrown") setMsg(r.error);
+      if (r.kind !== "rejected") return;
+      const fe: Partial<Record<string, string[]>> = r.fieldErrors ?? {};
+      setFieldErr({
+        agendaSlotStepMin: fe.agendaSlotStepMin?.[0],
+        publicSlotStepMin: fe.publicSlotStepMin?.[0],
+        publicMinLeadMinutes: fe.publicMinLeadMinutes?.[0],
+      });
+      // Con campo, el error va al lado del campo; sin campo (permiso, «Datos inválidos»), abajo.
+      if (!r.fieldErrors) setMsg(r.error);
     });
   };
 
@@ -771,31 +790,17 @@ function AgendaRulesCard({ tenant, onDirtyChange }: { tenant: TenantSettings; on
           </span>
           {errLine(fieldErr.publicMinLeadMinutes)}
         </div>
-        <Button
-          type="button"
-          variant="primary"
-          onClick={save}
-          disabled={pending || !dirty}
-          style={{ marginLeft: "auto", alignSelf: "flex-end" }}
-        >
-          {pending ? "Guardando…" : "Guardar reglas"}
-        </Button>
+        <span data-save-key="rules" style={{ marginLeft: "auto", alignSelf: "flex-end" }}>
+          <SaveButton
+            dirty={dirty}
+            busy={save.isBusy("rules")}
+            justSaved={save.justSaved("rules")}
+            label="Guardar reglas"
+            onSave={onSave}
+          />
+        </span>
       </div>
-      {msg && (
-        <div
-          role={msg.tone === "err" ? "alert" : "status"}
-          style={{
-            marginTop: 12,
-            padding: 10,
-            borderRadius: 10,
-            background: msg.tone === "ok" ? "var(--success-bg)" : "var(--danger-bg)",
-            color: msg.tone === "ok" ? "var(--success-fg)" : "var(--danger-fg)",
-            fontSize: 12,
-          }}
-        >
-          {msg.text}
-        </div>
-      )}
+      {msg && <InlineError>{msg}</InlineError>}
     </Card>
   );
 }
@@ -848,9 +853,14 @@ function HourSelect({
 function FeaturesCard({ tenant, seesPlan }: { tenant: TenantSettings; seesPlan: boolean }) {
   const router = useRouter();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
+  // CF5-G: el switch es optimista (§1d): sin toast de éxito, solo el error en la tarjeta y la vuelta atrás. Antes
+  // tenía su `try/catch` a mano; ahora lo cubre `useSaveAction` (clasifica red / digest y reporta).
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
   const [booking, setBooking] = useState(tenant.publicBookingEnabled);
-  const [error, setError] = useState<string | null>(null);
+  // Error de copiar el link (no es un guardado).
+  const [copyError, setError] = useState<string | null>(null);
+  const error = save.error ?? copyError;
   const [copied, setCopied] = useState(false);
   // El origin solo existe en el browser: se completa después de montar para no
   // romper la hidratación (el server renderiza la ruta relativa).
@@ -860,6 +870,7 @@ function FeaturesCard({ tenant, seesPlan }: { tenant: TenantSettings; seesPlan: 
   useEffect(() => { setBooking(tenant.publicBookingEnabled); }, [tenant.publicBookingEnabled]);
 
   const toggleBooking = async () => {
+    if (save.busy) return;
     const next = !booking;
     if (!next) {
       const ok = await confirm({
@@ -874,22 +885,13 @@ function FeaturesCard({ tenant, seesPlan }: { tenant: TenantSettings; seesPlan: 
     }
     setError(null);
     setBooking(next);
-    start(async () => {
-      try {
-        const r = await setPublicBookingEnabled(next);
-        if (!r.ok) {
-          setBooking(!next);
-          setError(r.error);
-        } else {
-          // refresh-ok: los turnos online son un módulo del consultorio (entitlements): cambian el shell, que la
-          // action revalida con `revalidatePath("/", "layout")` pero el árbol de la action no re-renderiza `(app)`.
-          router.refresh();
-        }
-      } catch {
-        setBooking(!next);
-        setError("No pudimos guardar el cambio. Reintentá en un momento.");
-      }
-    });
+    const out = await save.run(() => setPublicBookingEnabled(next), { key: "booking" });
+    if (out.kind === "rejected" || out.kind === "thrown") setBooking(!next);
+    else if (out.kind === "ok") {
+      // refresh-ok: los turnos online son un módulo del consultorio (entitlements): cambian el shell, que la
+      // action revalida con `revalidatePath("/", "layout")` pero el árbol de la action no re-renderiza `(app)`.
+      router.refresh();
+    }
   };
 
   const copy = () => {
@@ -903,7 +905,9 @@ function FeaturesCard({ tenant, seesPlan }: { tenant: TenantSettings; seesPlan: 
   };
 
   return (
-    <Card style={{ padding: 20 }}>
+    // CF5-G (handoff de CF5-B): ancla de `PATH_HINTS["general#funciones"]` («Se prenden y se apagan en [Funciones del
+    // consultorio]», Plan y uso). `scrollMarginTop` como el `Section` de Mi agenda: que el encabezado no la tape.
+    <Card id="funciones" style={{ padding: 20, scrollMarginTop: 80 }}>
       <EyebrowLabel>Funciones del consultorio</EyebrowLabel>
       <div style={{ marginTop: 8 }}>
         <PrefRow
@@ -912,9 +916,10 @@ function FeaturesCard({ tenant, seesPlan }: { tenant: TenantSettings; seesPlan: 
             <>
               {/* PL-Z A1: el turnero también filtra por profesional (PL-1); sin decirlo, prender el del consultorio
                   parecía no hacer nada si nadie tenía prendido el suyo. */}
+              {/* CF5-G (UX §4): el camino «Configuración → Profesionales» pasa a link (cambia de pestaña en el lugar). */}
               Tus pacientes reservan solos desde un link público. Solo se ofrecen los servicios marcados como
-              públicos y los profesionales que tengan prendido «Aparece en el turnero online» (Configuración →
-              Profesionales).
+              públicos y los profesionales que tengan prendido «Aparece en el turnero online» (en{" "}
+              <PathHintLink hint={PATH_HINTS.profesionales} />).
             </>
           }
           on={booking}

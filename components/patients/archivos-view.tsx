@@ -13,6 +13,7 @@ import { IconFile, IconX } from "@/components/ui/icons";
 import styles from "./archivos-view.module.css";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import {
   confirmPatientFileUpload,
   deletePatientFile,
@@ -72,8 +73,13 @@ export function ArchivosView({
   const [files, setFiles] = useState<PatientFileRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [listFailed, setListFailed] = useState(false);
-  const [pending, start] = useTransition();
+  // Solo la descarga (una lectura que abre una pestaña) sigue en una transition; el borrado va por `useSaveAction`.
+  const [, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const save = useSaveAction();
+  // CF5-P: qué fila se está borrando. Antes el borrado no mostraba nada hasta que la fila desaparecía (y un error se
+  // pintaba en la card de subida, lejos de la fila): ahora la fila dice «Eliminando…» y el resultado sale en un toast.
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [bump, setBump] = useState(0);
   const confirm = useConfirm();
   const toast = useToast();
@@ -184,14 +190,15 @@ export function ArchivosView({
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await deletePatientFile(id);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      setFiles((s) => s.filter((f) => f.id !== id));
+    setDeletingId(id);
+    const outcome = await save.run(() => deletePatientFile(id), {
+      key: `delete:${id}`,
+      success: ARCHIVO_DELETE_COPY.success,
+      errorTitle: ARCHIVO_DELETE_COPY.errorTitle,
     });
+    setDeletingId(null);
+    // Re-render (diseño §1d (d)): la lista es estado local de la pestaña; se quita la fila solo si el server borró.
+    if (outcome.kind === "ok") setFiles((s) => s.filter((f) => f.id !== id));
   };
 
   /**
@@ -327,7 +334,9 @@ export function ArchivosView({
               Cancelar subida
             </Button>
           ) : (
-            <Button type="submit" variant="primary" disabled={pending}>
+            // CF5-P: ya no se deshabilita con la transition de la descarga/borrado (no tenía que ver con subir); la subida
+            // en curso cambia este botón por «Cancelar subida» y `onUpload` corta si ya hay una.
+            <Button type="submit" variant="primary">
               Subir
             </Button>
           )}
@@ -423,25 +432,12 @@ export function ArchivosView({
                   </button>
                 )}
                 {!readOnly && (
-                <button
-                  type="button"
-                  className={styles.action}
-                  // Era un ícono solo, sin nombre accesible (el lector decía «botón»).
-                  aria-label={`Eliminar ${f.name}`}
-                  onClick={() => onDelete(f.id)}
-                  style={{
-                    background: "transparent",
-                    color: "var(--danger-fg)",
-                    border: "none",
-                    padding: "5px 8px",
-                    borderRadius: 8,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  <IconX size={11} />
-                </button>
+                  <FileDeleteButton
+                    name={f.name}
+                    deleting={deletingId === f.id}
+                    disabled={deletingId !== null}
+                    onClick={() => void onDelete(f.id)}
+                  />
                 )}
               </div>
             </div>
@@ -451,6 +447,53 @@ export function ArchivosView({
         </div>
       </Card>
     </div>
+  );
+}
+
+export const ARCHIVO_DELETE_COPY = {
+  success: "Archivo eliminado",
+  errorTitle: "No pudimos eliminar el archivo",
+  busy: "Eliminando…",
+} as const;
+
+/**
+ * CF5-P: «Eliminar» de una fila. Mientras se borra ESTA fila dice «Eliminando…» con `aria-busy`; con otra fila borrando
+ * queda deshabilitado (un borrado por vez, como la compuerta de `useSaveAction`). Exportado para el render test.
+ */
+export function FileDeleteButton({
+  name,
+  deleting,
+  disabled,
+  onClick,
+}: {
+  name: string;
+  deleting: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={styles.action}
+      // Era un ícono solo, sin nombre accesible (el lector decía «botón»).
+      aria-label={deleting ? `${ARCHIVO_DELETE_COPY.busy} ${name}` : `Eliminar ${name}`}
+      aria-busy={deleting || undefined}
+      disabled={disabled}
+      onClick={onClick}
+      style={{
+        background: "transparent",
+        color: "var(--danger-fg)",
+        border: "none",
+        padding: "5px 8px",
+        borderRadius: 8,
+        fontSize: 11,
+        fontWeight: 600,
+        cursor: disabled ? "default" : "pointer",
+        opacity: disabled && !deleting ? 0.5 : 1,
+      }}
+    >
+      {deleting ? ARCHIVO_DELETE_COPY.busy : <IconX size={11} />}
+    </button>
   );
 }
 

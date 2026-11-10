@@ -260,7 +260,9 @@ describe("[MB-1d] pestaña Archivos a 390", () => {
 
   it("el botón de eliminar (solo ícono) tiene nombre accesible", () => {
     const tsx = readFileSync(join(ROOT, "components/patients/archivos-view.tsx"), "utf8");
-    expect(tsx).toMatch(/aria-label=\{`Eliminar \$\{f\.name\}`\}/);
+    // CF5-P: el botón salió a `FileDeleteButton` (con «Eliminando…» mientras borra); el nombre sigue siendo el archivo.
+    expect(tsx).toMatch(/`Eliminar \$\{name\}`/);
+    expect(tsx).toMatch(/<FileDeleteButton\s+name=\{f\.name\}/);
   });
 });
 

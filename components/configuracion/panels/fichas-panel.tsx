@@ -15,7 +15,7 @@
  * El honorífico y la matrícula se editan en línea (dos campos): el dirty sube a `ConfiguracionClient` para que el
  * cambio de pestaña pida confirmación, como en Profesionales. Renombrar va en Drawer con dirty-guard.
  */
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,8 @@ import { FormField } from "@/components/ui/form-field";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { SaveButton } from "@/components/ui/save-button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { FICHAS_SETTINGS_COPY as COPY } from "./fichas-settings-copy";
 import type { FichaBackupScope } from "@/components/fichas/fichas-ui-types";
 import { HONORIFIC_OPTIONS, type Honorific } from "@/lib/directory-constants";
@@ -63,8 +65,6 @@ export type FichasPanelMe = {
   licenseNumber: string | null;
   signature: PracticeAssetState;
 };
-
-type Msg = { tone: "ok" | "err"; text: string } | null;
 
 export function FichasPanel({
   me,
@@ -120,8 +120,10 @@ function SignatureInfoForm({
   const [saved, setSaved] = useState({ honorific: me.honorific, licenseNumber: me.licenseNumber });
   const [honorific, setHonorific] = useState<Honorific | "">(me.honorific ?? "");
   const [license, setLicense] = useState(me.licenseNumber ?? "");
-  const [msg, setMsg] = useState<Msg>(null);
-  const [pending, start] = useTransition();
+  // CF5-V (§32, §1d): editor en línea que queda abierto → `SaveButton` («Sin cambios» / «Guardando…» / «Guardado ✓»),
+  // sin toast; el error de la action, inline. Re-render (regla (d)): lo guardado se copia a `saved`, que es contra lo
+  // que se mide el dirty (la action no devuelve la fila; lo que mandamos es lo que quedó, ya normalizado).
+  const save = useSaveAction({ errorTo: "inline" });
   const dirty = (honorific || null) !== saved.honorific || normalizeLicenseInput(license) !== saved.licenseNumber;
 
   useEffect(() => {
@@ -130,30 +132,21 @@ function SignatureInfoForm({
   // Al desmontar (cambio de pestaña confirmado) no queda un dirty colgado en el padre.
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
-  const save = () => {
-    setMsg(null);
+  const submit = async () => {
+    // Enter envía igual con el botón en `aria-disabled` (§1b): la guardia va acá.
+    if (!dirty || save.busy || readOnly) return;
     const next = { honorific: (honorific || null) as Honorific | null, licenseNumber: normalizeLicenseInput(license) };
-    start(async () => {
-      try {
-        const r = await updateOwnSignatureInfo(next);
-        if (!r.ok) {
-          setMsg({ tone: "err", text: r.error });
-          return;
-        }
-        setSaved(next);
-        setLicense(next.licenseNumber ?? "");
-        setMsg({ tone: "ok", text: COPY.savedInfo });
-      } catch {
-        setMsg({ tone: "err", text: COPY.network });
-      }
-    });
+    const out = await save.run(() => updateOwnSignatureInfo(next), { key: "info" });
+    if (out.kind !== "ok") return;
+    setSaved(next);
+    setLicense(next.licenseNumber ?? "");
   };
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (dirty && !pending && !readOnly) save();
+        void submit();
       }}
       style={{ display: "grid", gap: 12, marginTop: 12 }}
     >
@@ -163,7 +156,10 @@ function SignatureInfoForm({
           label={COPY.honorificLabel}
           name="honorific"
           value={honorific}
-          onChange={(v) => setHonorific(v as Honorific | "")}
+          onChange={(v) => {
+            setHonorific(v as Honorific | "");
+            save.markEdited("info");
+          }}
           options={[{ value: "", label: COPY.honorificNone }, ...HONORIFIC_OPTIONS.map((o) => ({ value: o.value, label: o.label }))]}
           disabled={readOnly}
         />
@@ -171,24 +167,30 @@ function SignatureInfoForm({
           label={COPY.license}
           name="licenseNumber"
           value={license}
-          onChange={setLicense}
+          onChange={(v) => {
+            setLicense(v);
+            save.markEdited("info");
+          }}
           hint={COPY.licenseHint}
           disabled={readOnly}
           autoComplete="off"
         />
       </div>
       <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        {msg && (
-          <span
-            role={msg.tone === "err" ? "alert" : "status"}
-            style={{ fontSize: 12.5, fontWeight: 600, color: msg.tone === "ok" ? "var(--navy-900)" : "var(--danger-fg)" }}
-          >
-            {msg.text}
+        {save.error && (
+          <span role="alert" style={{ fontSize: 12.5, fontWeight: 600, color: "var(--danger-fg)" }}>
+            {save.error}
           </span>
         )}
-        <Button type="submit" variant="primary" size="sm" disabled={!dirty || pending || readOnly}>
-          {pending ? COPY.saving : COPY.saveInfo}
-        </Button>
+        <SaveButton
+          type="submit"
+          variant="primary"
+          size="sm"
+          dirty={dirty && !readOnly}
+          busy={save.isBusy("info")}
+          justSaved={save.justSaved("info")}
+          label={COPY.saveInfo}
+        />
       </div>
     </form>
   );
@@ -202,8 +204,8 @@ type ListState =
 function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
   const [list, setList] = useState<ListState>({ status: "loading" });
   const [editing, setEditing] = useState<TenantDiagnosisRow | null>(null);
-  const [msg, setMsg] = useState<Msg>(null);
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  // CF5-V (§1d): archivar = toast; el error también va a toast (la lista no tiene dónde pintarlo junto a la fila).
+  const save = useSaveAction();
   const confirm = useConfirm();
 
   const load = useCallback(() => {
@@ -225,20 +227,13 @@ function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
       tone: "danger",
     });
     if (!ok) return;
-    setMsg(null);
-    setPendingId(row.id);
-    try {
-      const r = await archiveTenantDiagnosis({ id: row.id });
-      if (!r.ok) {
-        setMsg({ tone: "err", text: r.error });
-        return;
-      }
+    const out = await save.run(() => archiveTenantDiagnosis({ id: row.id }), {
+      key: `archive:${row.id}`,
+      success: COPY.archivedDone,
+    });
+    // Re-render (regla (d)): parche local de la lista (se pidió al abrir la pestaña, no viene por props).
+    if (out.kind === "ok") {
       setList((l) => (l.status === "ready" ? { status: "ready", rows: applyDiagnosisChange(l.rows, { kind: "archived", id: row.id }) } : l));
-      setMsg({ tone: "ok", text: COPY.archivedDone });
-    } catch {
-      setMsg({ tone: "err", text: COPY.network });
-    } finally {
-      setPendingId(null);
     }
   };
 
@@ -270,7 +265,8 @@ function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
             <DiagnosisRowItem
               key={row.id}
               row={row}
-              busy={pendingId === row.id}
+              busy={save.isBusy(`archive:${row.id}`)}
+              locked={save.busy}
               readOnly={readOnly}
               onRename={() => setEditing(row)}
               onArchive={() => void archive(row)}
@@ -291,14 +287,6 @@ function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
           </ul>
         </details>
       )}
-      {msg && (
-        <div
-          role={msg.tone === "err" ? "alert" : "status"}
-          style={{ marginTop: 10, fontSize: 12.5, fontWeight: 600, color: msg.tone === "ok" ? "var(--success-fg)" : "var(--danger-fg)" }}
-        >
-          {msg.text}
-        </div>
-      )}
       {editing && (
         <RenameDiagnosisDrawer
           row={editing}
@@ -306,7 +294,6 @@ function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
           onSaved={(row) => {
             setEditing(null);
             setList((l) => (l.status === "ready" ? { status: "ready", rows: applyDiagnosisChange(l.rows, { kind: "renamed", row }) } : l));
-            setMsg({ tone: "ok", text: COPY.renamedDone });
           }}
         />
       )}
@@ -318,12 +305,16 @@ function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
 export function DiagnosisRowItem({
   row,
   busy,
+  locked = false,
   readOnly,
   onRename,
   onArchive,
 }: {
   row: TenantDiagnosisRow;
+  /** Archivando ESTA fila: su «Archivar» dice «Archivando…» (CF5-V). */
   busy: boolean;
+  /** Hay otra escritura en vuelo en la lista: los botones se deshabilitan sin cambiar de texto. */
+  locked?: boolean;
   readOnly: boolean;
   onRename?: () => void;
   onArchive?: () => void;
@@ -361,10 +352,19 @@ export function DiagnosisRowItem({
       {manage && (
         <div style={{ display: "flex", gap: 8 }}>
           {/* [T4-Z] El nombre del diagnóstico en el `aria-label`: en la lista hay un «Renombrar»/«Archivar» por fila. */}
-          <Button type="button" variant="ghost" size="sm" onClick={onRename} disabled={busy} aria-label={`${COPY.rename} «${row.title}»`}>
+          <Button type="button" variant="ghost" size="sm" onClick={onRename} disabled={busy || locked} aria-label={`${COPY.rename} «${row.title}»`}>
             {COPY.rename}
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={onArchive} disabled={busy} aria-label={`${COPY.archive} «${row.title}»`}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onArchive}
+            disabled={locked}
+            busy={busy}
+            busyText={COPY.archiving}
+            aria-label={`${COPY.archive} «${row.title}»`}
+          >
             {COPY.archive}
           </Button>
         </div>
@@ -384,8 +384,8 @@ function RenameDiagnosisDrawer({
 }) {
   const [title, setTitle] = useState(row.title);
   const [code, setCode] = useState(row.code ?? "");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  // CF5-V (§1d): Drawer que se cierra al guardar → toast; el error queda inline en el Drawer.
+  const save = useSaveAction({ errorTo: "inline" });
   const confirm = useConfirm();
   const dirty = title.trim() !== row.title.trim() || code.trim() !== (row.code ?? "").trim();
   // «Cancelar» pasa por el mismo aviso que Esc, el fondo y la X (el Drawer solo guarda esos tres).
@@ -394,46 +394,48 @@ function RenameDiagnosisDrawer({
     onClose();
   };
 
-  const submit = () => {
-    setError(null);
-    start(async () => {
-      try {
-        const r = await updateTenantDiagnosis({
+  const submit = async () => {
+    if (!dirty || save.busy) return;
+    const out = await save.run(
+      () =>
+        updateTenantDiagnosis({
           id: row.id,
           title: title.trim(),
           code: code.trim() || null,
           expectedUpdatedAt: row.updatedAt,
-        });
-        if (!r.ok) {
-          setError(r.error);
-          return;
-        }
-        onSaved(r.data.row);
-      } catch {
-        setError(COPY.network);
-      }
-    });
+        }),
+      { key: "rename", success: COPY.renamedDone }
+    );
+    // Re-render (regla (d)): la fila que devuelve el server (con su `updatedAt` nuevo) reemplaza a la de la lista.
+    if (out.kind === "ok") onSaved(out.data.row);
   };
 
   return (
-    <Drawer open onClose={onClose} title={COPY.renameTitle} dirty={dirty && !pending} dirtyMessage={COPY.dirty}>
+    <Drawer open onClose={onClose} title={COPY.renameTitle} dirty={dirty && !save.busy} dirtyMessage={COPY.dirty}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (dirty && !pending) submit();
+          void submit();
         }}
         style={{ display: "grid", gap: 12 }}
       >
         <FormField label={COPY.diagnosisTitle} name="title" value={title} onChange={setTitle} required autoFocus />
         <FormField label={COPY.diagnosisCode} name="code" value={code} onChange={setCode} autoComplete="off" />
         {/* `ErrorBox` ya trae `role="alert"`. */}
-        {error && <ErrorBox>{error}</ErrorBox>}
+        {save.error && <ErrorBox>{save.error}</ErrorBox>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button type="button" variant="ghost" size="sm" onClick={() => void cancel()} disabled={pending}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => void cancel()} disabled={save.busy}>
             {COPY.cancel}
           </Button>
-          <Button type="submit" variant="primary" size="sm" disabled={!dirty || pending}>
-            {pending ? COPY.saving : COPY.saveRename}
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            disabled={!dirty}
+            busy={save.isBusy("rename")}
+            busyText={COPY.saving}
+          >
+            {COPY.saveRename}
           </Button>
         </div>
       </form>

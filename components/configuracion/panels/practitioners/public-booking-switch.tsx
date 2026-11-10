@@ -3,12 +3,12 @@
 /**
  * «Aparece en el turnero online» de UN profesional (PL-3b, plan §20.5.12, H-TURN; decisión 20 de Martin).
  *
- * El turnero se prende en el consultorio (Configuración → General) y, si está prendido, por profesional
+ * El turnero se prende en el consultorio (pestaña General de Configuración) y, si está prendido, por profesional
  * (`Practitioner.publicBookingEnabled`, opt-in: un profesional nuevo nace apagado). Con el del consultorio apagado el
  * switch se ve deshabilitado con «Primero prendé el turnero del consultorio»: el valor del profesional queda guardado
  * y rige cuando se prenda (la action no depende del switch general, `lib/practitioner-public.ts`).
  *
- * Lo usan Configuración → Profesionales (ficha de cada uno), Configuración → Usuarios (fila de quien atiende) y el
+ * Lo usan Profesionales (ficha de cada uno) y Usuarios (fila de quien atiende) de Configuración, y el
  * menú de perfil (PL-Z: el profesional sin Configuración prende/apaga el suyo). Quién
  * puede: el propio profesional siempre; el de otro, solo con `tenant.sensitive` (T3, C-AS1: antes `tenant.admin`, y la
  * Secretaria con «Configuración» prendía el turnero de cualquiera). La barrera es la action
@@ -29,6 +29,9 @@ export const TURNERO_OFF_HINT = "Primero prendé el turnero del consultorio.";
  * prendé…» le pedía algo imposible: se le dice quién tiene que hacerlo.
  */
 export const OWN_TURNERO_OFF_HINT = "Primero el consultorio tiene que prender el turnero.";
+
+/** Un throw (red, o un error del server redactado en prod): el mismo copy de red que el resto de Configuración. */
+export const PUBLIC_BOOKING_NETWORK_ERROR = "No pudimos guardar. Revisá la conexión y probá de nuevo.";
 
 /** Pura: el copy de abajo del switch (exportada para el test). */
 export function publicBookingHint(tenantOpen: boolean, on: boolean, offHint: string = TURNERO_OFF_HINT): string {
@@ -70,12 +73,21 @@ export function PublicBookingSwitch({
     const next = !on;
     setOn(next);
     setError(null);
+    // CF5-R (§32): try/catch explícito y NO `useSaveAction`: este switch viaja en el menú de la cuenta de todas las rutas
+    // del equipo (ver el import de `Switch`), y el hook arrastra el step-up y la red de rechazos al first-load de
+    // `/agenda` (al techo, 179,4/180). Toggle optimista (§1d): sin toast de éxito; error = vuelta atrás + el motivo. Antes
+    // un throw (red, ForbiddenError redactado) llegaba al error boundary («Algo salió mal») con el switch ya movido.
     start(async () => {
-      const r = await setPractitionerPublicBooking(practitionerId, next);
-      // Sin `router.refresh()`: la action revalida `/configuracion` y su respuesta trae el árbol nuevo (PF-0d).
-      if (!r.ok) {
+      try {
+        const r = await setPractitionerPublicBooking(practitionerId, next);
+        // Sin `router.refresh()`: la action revalida `/configuracion` y su respuesta trae el árbol nuevo (PF-0d).
+        if (!r.ok) {
+          setOn(!next);
+          setError(r.error);
+        }
+      } catch {
         setOn(!next);
-        setError(r.error);
+        setError(PUBLIC_BOOKING_NETWORK_ERROR);
       }
     });
   };

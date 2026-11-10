@@ -693,6 +693,9 @@ export function PatientProfile({
               planBalances={planBalances}
               showPlanTitles={showPlanTitles}
               patientFirstName={patient.firstName}
+              // CF5-P: cancelar / marcar ausente / borrar un turno cambia «Sesión n de N» y el saldo del plan; los
+              // planes y saldos son copia en estado (la revalidación no los toca): se recargan después de un éxito.
+              onChanged={() => void reloadPlans()}
             />
           )}
           {tab === "sesiones" && (

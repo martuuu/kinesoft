@@ -59,6 +59,59 @@ export const SEGUIMIENTO_COPY = {
   scheduleStale: "La agenda cambió mientras lo revisabas. Revisá el turno y confirmá de nuevo.",
 } as const;
 
+/**
+ * CF5-H (§32, diseño UX §2): el feedback de los guardados de la sesión. Toasts: los botones que terminan algo
+ * («Cerrar sesión», «Registrar sesión») y «Guardar anotaciones» (diseño §2, además del «Guardado ✓» del botón);
+ * agregar un ejercicio sale de un picker que se cierra (§1d). Lo optimista (orden, quitar, series/reps, estado de un
+ * ejercicio) no tiene toast de éxito.
+ */
+export const SEGUIMIENTO_SAVE_COPY = {
+  saveNotes: "Guardar anotaciones",
+  notesSaved: "Anotaciones guardadas",
+  closing: "Cerrando…",
+  sessionClosed: "Sesión cerrada",
+  sessionRecorded: "Sesión registrada",
+  exerciseAdded: "Ejercicio agregado",
+  scheduling: "Agendando…",
+} as const;
+
+/**
+ * Toast de «Registrar sesión». `loaded:false` = ya tenía registro (una EVA vieja que el DTO no trae): el server no
+ * pisa y la pantalla avisa con `evolutionAlreadyLoaded`, así que no hay toast de éxito (sería mentir).
+ */
+export function sessionRecordToast(d: { loaded: boolean }): string | null {
+  return d.loaded ? SEGUIMIENTO_SAVE_COPY.sessionRecorded : null;
+}
+
+/**
+ * Las opciones de `save.run` de cada guardado de la meta de la sesión (key del botón + toast). Acá y no inline en el
+ * componente: el test corre `runSave` con estas mismas y afirma el toast.
+ */
+export const SESSION_SAVE_OPTIONS = {
+  notes: { key: "notes", success: SEGUIMIENTO_SAVE_COPY.notesSaved },
+  finish: { key: "finish", success: SEGUIMIENTO_SAVE_COPY.sessionClosed },
+  evolution: { key: "evolution", success: sessionRecordToast },
+} as const;
+
+/**
+ * CF5-H (§32): junta los cambios de una fila que llegan mientras otro guardado está en vuelo (el hook los devuelve
+ * `skipped`) para mandarlos todos juntos al terminar. Gana el último valor de cada campo. Sin esto, tipear «12» en
+ * series mandaba «1» y el «2» se perdía (el input decía 12, la base 1).
+ */
+export function createPatchCoalescer<P extends object>() {
+  let held: P | null = null;
+  return {
+    hold(patch: P) {
+      held = { ...(held ?? {}), ...patch } as P;
+    },
+    take(): P | null {
+      const p = held;
+      held = null;
+      return p;
+    },
+  };
+}
+
 /** Prefijo de "Sesión n de N". Sin ordinal (archivada) no hay contador. */
 export function sessionCounterLabel(ordinal: number | null | undefined, totalLive: number | null | undefined): string {
   if (ordinal == null || totalLive == null) return SEGUIMIENTO_COPY.archived;

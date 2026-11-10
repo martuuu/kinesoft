@@ -56,6 +56,7 @@ export const FICHAS_SETTINGS_COPY = {
   saving: "Guardando…",
   cancel: "Cancelar",
   archive: "Archivar",
+  archiving: "Archivando…",
   archiveTitle: (title: string) => `¿Archivar «${title}»?`,
   archiveMessage: "Deja de aparecer al buscar diagnósticos. Las fichas que ya lo usan lo conservan como estaba.",
   archivedDone: "Diagnóstico archivado.",

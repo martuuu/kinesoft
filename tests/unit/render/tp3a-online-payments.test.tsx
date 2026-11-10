@@ -427,7 +427,9 @@ describe("[TP-3a] cuenta del consultorio", () => {
       .split("\n")
       .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
       .join("\n");
-    expect(src).toMatch(/connectClinicAccount\(\{ runStepUp, start: startMpConnect, assign: \(url\) => window\.location\.assign\(url\) \}\)/);
+    // CF5-U: `assign` marca «Conectando…» hasta que el navegador se va y llama a `window.location.assign`.
+    expect(src).toMatch(/connectClinicAccount\(\{ runStepUp, start: startMpConnect, assign \}\)/);
+    expect(src).toMatch(/const assign = \(url: string\) => \{\s*setNavigating\(true\);\s*window\.location\.assign\(url\);/);
     expect(src).toMatch(/disconnectClinicAccount\(\{ confirm, runStepUp, disconnect: disconnectMpAccount \}\)/);
     expect(src).not.toMatch(/await\s+(startMpConnect|disconnectMpAccount)\(/);
     // El panel monta el provider del desafío.
@@ -436,8 +438,9 @@ describe("[TP-3a] cuenta del consultorio", () => {
   });
 
   it("[TP-ZF3] errores de red: los botones de las dos cards de Mercado Pago no quedan trabados y el switch vuelve", () => {
-    // Sin DOM no hay click: se fija la forma de los handlers en la fuente (sin comentarios). Cada uno atrapa el rechazo
-    // de la action con el texto de red y libera el «pendiente» en un `finally` (o en el catch, si con éxito navega).
+    // Sin DOM no hay click: se fija la forma de los handlers en la fuente (sin comentarios). CF5-U: cada handler corre
+    // adentro de `save.run` (`useSaveAction`), que nunca tira (un rechazo de red se clasifica y se muestra) y libera
+    // la `key` en su `finally` ([CF5-A3]); el switch vuelve con cualquier resultado que no sea `ok`.
     const strip = (f: string) =>
       readFileSync(join(__dirname, "..", "..", "..", f), "utf8")
         .split("\n")
@@ -451,11 +454,10 @@ describe("[TP-3a] cuenta del consultorio", () => {
     ] as const) {
       for (const fn of fns) {
         const body = src.slice(src.indexOf(`async function ${fn}()`), src.indexOf("\n  }\n", src.indexOf(`async function ${fn}()`)));
-        expect(body, fn).toMatch(/catch \{\s*(err = MP_NETWORK_ERROR|setError\(MP_NETWORK_ERROR\))/);
+        expect(body, fn).toMatch(/save\.run\(/);
       }
+      expect(src).toMatch(/if \(o\.kind !== "ok"\) setDelegated\(!next\);/);
     }
-    expect(card).toMatch(/err = MP_NETWORK_ERROR;\s*\} finally \{\s*setPending\(false\);/);
-    expect(mine).toMatch(/err = MP_NETWORK_ERROR;\s*\} finally \{\s*setDelegating\(false\);/);
     expect(CLINIC_MP_RETURN_NOTICE.in_use.text).toBe(
       "Esa cuenta de Mercado Pago ya está conectada como cuenta de un profesional del consultorio."
     );

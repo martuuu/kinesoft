@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
@@ -12,8 +12,12 @@ import { createPatient } from "@/lib/patients";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { patientCreatePayload } from "@/components/patients/patient-form-payload";
 import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { WA_CONSENT_UI_COPY, WhatsAppConsentField, consentPhoneError } from "@/components/patients/whatsapp-consent-field";
 import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
+
+/** CF5-P (diseño §1d: alta que navega a lo nuevo → toast, sobrevive a la navegación). */
+export const PATIENT_CREATED_TOAST = "Paciente creado";
 
 type InsurerOption = { id: string; name: string };
 type PractitionerOption = { id: string; name: string };
@@ -45,12 +49,18 @@ export function NewPatientModal({
 }) {
   const mode = assignees ? "admin" : "full";
   const router = useRouter();
-  const [pending, start] = useTransition();
+  // CF5-P: el alta pasa por `useSaveAction` (un throw de red ya no tira «Algo salió mal» y pierde la ficha cargada).
+  // El error del server sigue inline (el drawer queda abierto); el éxito es un toast que sobrevive a la navegación.
+  const save = useSaveAction({ errorTo: "inline", errorTitle: "No pudimos crear el paciente" });
+  const pending = save.busy;
   // EV1-C2: Clínica general no tiene `diagnostico` (lib/tenant-modules.ts). Los
   // campos son los mismos (`diagnosisTitle/Note`), rotulados como motivo de consulta.
   const isKine = useTenantModules().has("diagnostico");
-  const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  // Validación del cliente (antes de llamar al server); los errores del server los guarda `save`.
+  const [clientError, setError] = useState<string | null>(null);
+  const [clientFieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const error = clientError ?? save.error;
+  const fieldErrors: Record<string, string[]> = { ...(save.fieldErrors ?? {}), ...clientFieldErrors };
   // Coverage (obra social): "particular" | "ins:<id>" | "other".
   const [coverage, setCoverage] = useState("particular");
   const [otherInsurer, setOtherInsurer] = useState("");
@@ -63,6 +73,8 @@ export function NewPatientModal({
   const { dirty, onFormInput } = useFormDirty(formRef, { coverage, otherInsurer, assignTo, waConsent });
 
   const submit = (formData: FormData) => {
+    // Enter envía aunque el botón esté deshabilitado: la guarda va acá (diseño §1b).
+    if (save.busy) return;
     setError(null);
     setFieldErrors({});
     if (mode === "admin" && !assignTo) {
@@ -77,37 +89,40 @@ export function NewPatientModal({
       setFieldErrors({ phone: [phoneError] });
       return;
     }
-    start(async () => {
-      const result = await createPatient(
-        patientCreatePayload(mode, formData, coverage, otherInsurer),
-        mode === "admin" ? { assignTo } : undefined
-      );
-      if (!result.ok) {
-        setError(result.error);
-        if (result.fieldErrors) setFieldErrors(result.fieldErrors);
-        return;
-      }
-      // WA-U3: después del alta (la action ancla al teléfono guardado). Si falla, el paciente ya quedó creado: se avisa
-      // con un toast (sobrevive a la navegación) y se sigue a su ficha, donde se puede volver a registrar.
-      if (wantsWa) {
-        try {
-          const { setPatientWhatsAppConsent } = await import("@/lib/whatsapp-consent-actions");
-          const c = await setPatientWhatsAppConsent({
-            patientId: result.data.id,
-            granted: true,
-            version: WA_CONSENT_VERSION,
-          });
-          if (!c.ok) toast.warning(WA_CONSENT_UI_COPY.createdWithoutConsent, { description: c.error });
-        } catch {
-          toast.warning(WA_CONSENT_UI_COPY.createdWithoutConsent, { description: "Probá de nuevo desde «Editar paciente»." });
-        }
-      }
-      onClose();
-      // PF-0d: sin `router.refresh()` antes del push: `createPatient` ya
-      // revalidó "/pacientes" (la respuesta trajo la lista) y la navegación
-      // renderiza la ficha nueva igual. Eran dos renders de más.
-      router.push(`/pacientes/${result.data.id}`);
-    });
+    void save
+      .run(
+        async () => {
+          const result = await createPatient(
+            patientCreatePayload(mode, formData, coverage, otherInsurer),
+            mode === "admin" ? { assignTo } : undefined
+          );
+          if (!result.ok) return result;
+          // WA-U3: después del alta (la action ancla al teléfono guardado). Si falla, el paciente ya quedó creado: se
+          // avisa con un toast (sobrevive a la navegación) y se sigue a su ficha, donde se puede volver a registrar.
+          if (wantsWa) {
+            try {
+              const { setPatientWhatsAppConsent } = await import("@/lib/whatsapp-consent-actions");
+              const c = await setPatientWhatsAppConsent({
+                patientId: result.data.id,
+                granted: true,
+                version: WA_CONSENT_VERSION,
+              });
+              if (!c.ok) toast.warning(WA_CONSENT_UI_COPY.createdWithoutConsent, { description: c.error });
+            } catch {
+              toast.warning(WA_CONSENT_UI_COPY.createdWithoutConsent, { description: "Probá de nuevo desde «Editar paciente»." });
+            }
+          }
+          return result;
+        },
+        { success: PATIENT_CREATED_TOAST }
+      )
+      .then((outcome) => {
+        if (outcome.kind !== "ok") return;
+        onClose();
+        // PF-0d: sin `router.refresh()` antes del push: `createPatient` ya revalidó "/pacientes" (la respuesta trajo la
+        // lista) y la navegación renderiza la ficha nueva igual. Eran dos renders de más.
+        router.push(`/pacientes/${outcome.data.id}`);
+      });
   };
 
   return (
@@ -216,8 +231,8 @@ export function NewPatientModal({
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" disabled={pending || assignees?.length === 0}>
-            {pending ? "Creando…" : "Crear paciente"}
+          <Button type="submit" variant="primary" disabled={pending || assignees?.length === 0} busy={save.isBusy()} busyText="Creando…">
+            Crear paciente
           </Button>
         </div>
       </form>

@@ -212,7 +212,9 @@ export function ViewOptionsPanel({
         Ocupación
       </Link>
       <div style={{ fontSize: 11.5, color: "var(--navy-300)", padding: "2px 4px", lineHeight: 1.4 }}>
-        El encabezado de días (tira + grilla) se controla desde Tweaks → «Vista semanal».
+        {/* CF5-M (E5): era «Tweaks → «Vista semanal»», un camino con el nombre viejo del panel (hoy «Apariencia», en la
+            barra lateral y en el menú de tu cuenta). En prosa, con el nombre de la sección tal como se lee ahí. */}
+        El encabezado de días (tira + grilla) se elige en Apariencia, en la sección «Vista semanal de la agenda».
       </div>
     </>
   );

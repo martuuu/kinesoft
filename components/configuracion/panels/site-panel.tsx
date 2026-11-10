@@ -48,6 +48,8 @@ import { IconAlert } from "@/components/ui/icons";
 import { Switch } from "@/components/ui/switch";
 import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
+import { SAVE_BUTTON_COPY } from "@/components/ui/save-button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { getSiteSettings, updateSiteSettings } from "@/lib/clinic-site-settings";
 import { brandPaletteFor, palettesForTenant, type AppPalette } from "@/lib/brand-palettes";
 import { BRAND_NAME } from "@/lib/brand";
@@ -300,7 +302,12 @@ export function SiteForm({
   const [error, setError] = useState<string | null>(initialErrors?.error ?? null);
   const [fieldErrors, setFieldErrors] = useState<SiteFieldErrors>(initialErrors?.fieldErrors ?? {});
   const [stale, setStale] = useState(initialStale);
-  const [pending, setPending] = useState(false);
+  // CF5-V (§32, §1d): guardar y publicar pasan por `useSaveAction` (compuerta contra el doble clic, «Guardando…» desde
+  // el mismo clic y ningún throw al error boundary). `saveSiteForm` ya no tira y arma sus propios errores por campo /
+  // `stale`, así que va con `errorTo: "none"` y el resultado lo reparte `applyFailure` como siempre. Re-render (regla
+  // (d)): lo guardado (normalizado por el mismo zod) pasa a ser la base y el `updatedAt` nuevo, la versión del CAS.
+  const saveAction = useSaveAction({ errorTo: "none" });
+  const pending = saveAction.busy;
   const [origin, setOrigin] = useState<string | null>(null);
   // BR-P: la guardada (base) y la elegida. `undefined` = el server no la mandó (fixtures viejos): no se muestra ni viaja.
   const [basePalette, setBasePalette] = useState<AppPalette | undefined>(settings.palette);
@@ -329,6 +336,7 @@ export function SiteForm({
   }, [dirty]);
 
   const set = (k: SiteFieldKey, v: string) => {
+    saveAction.markEdited("site");
     setForm((f) => ({ ...f, [k]: v }));
     if (fieldErrors[k]) setFieldErrors((fe) => ({ ...fe, [k]: undefined }));
   };
@@ -343,12 +351,15 @@ export function SiteForm({
     if (pending || !dirty) return;
     // CF3 ZF5: dejar la paleta de marca no tiene vuelta desde acá (ver la cabecera): se pregunta antes de mandar.
     if (!(await confirmBrandPaletteLeave(confirm, basePalette, palette))) return;
-    setPending(true);
     setError(null);
     setFieldErrors({});
     setStale(false);
-    const o = await saveSiteForm(form, enabled, version, update, palette);
-    setPending(false);
+    const out = await saveAction.run(async () => ({ ok: true as const, data: await saveSiteForm(form, enabled, version, update, palette) }), {
+      key: "site",
+    });
+    if (out.kind === "thrown") return applyFailure({ ok: false, error: out.error, fieldErrors: {}, stale: false });
+    if (out.kind !== "ok") return;
+    const o = out.data;
     if (!o.ok) return applyFailure(o);
     setVersion(o.updatedAt);
     setBaseline(o.saved);
@@ -358,7 +369,7 @@ export function SiteForm({
       // Dejar la de marca la saca de la lista (para volver la asigna Plataforma): mismo cálculo que el server.
       setPaletteOptions(palettesForTenant(o.palette));
     }
-    toast.success(SITE_PANEL_COPY.saved);
+    // Editor en línea que queda abierto (§1d): sin toast; el pie dice «Guardado ✓» hasta que se vuelva a editar.
   };
 
   const toggle = async () => {
@@ -374,12 +385,16 @@ export function SiteForm({
       });
       if (!ok) return;
     }
-    setPending(true);
     setError(null);
     setStale(false);
     // La BASE con el switch cambiado: lo que esté a medio escribir no viaja con el switch.
-    const o = await saveSiteForm(baseline, next, version, update, basePalette);
-    setPending(false);
+    const out = await saveAction.run(
+      async () => ({ ok: true as const, data: await saveSiteForm(baseline, next, version, update, basePalette) }),
+      { key: "publish" }
+    );
+    if (out.kind === "thrown") return applyFailure({ ok: false, error: out.error, fieldErrors: {}, stale: false });
+    if (out.kind !== "ok") return;
+    const o = out.data;
     if (!o.ok) return applyFailure({ ...o, fieldErrors: {} });
     setEnabled(next);
     setVersion(o.updatedAt);
@@ -564,6 +579,7 @@ export function SiteForm({
               disabled={pending}
               onChange={(p) => {
                 setPalette(p);
+                saveAction.markEdited("site");
                 if (fieldErrors.palette) setFieldErrors((fe) => ({ ...fe, palette: undefined }));
               }}
             />
@@ -588,7 +604,7 @@ export function SiteForm({
 
         <div className={styles.footer}>
           <span role="status" className={dirty ? styles.dirty : styles.clean}>
-            {dirty ? "Tenés cambios sin guardar" : "Sin cambios"}
+            {dirty ? "Tenés cambios sin guardar" : saveAction.justSaved("site") ? SAVE_BUTTON_COPY.saved : "Sin cambios"}
           </span>
           <div className={styles.footerActions}>
             {dirty && (
@@ -601,8 +617,10 @@ export function SiteForm({
               variant="primary"
               onClick={() => void save()}
               disabled={!dirty || pending || taglineOver || descOver}
+              busy={saveAction.isBusy("site")}
+              busyText="Guardando…"
             >
-              {pending ? "Guardando…" : "Guardar"}
+              Guardar
             </Button>
           </div>
         </div>

@@ -20,7 +20,8 @@
  * Consultorio en modo lectura: se ve todo y los switches quedan deshabilitados (las actions lo rechazan igual con
  * `writableError`). «Este dispositivo» sigue activo: registrar un dispositivo no escribe datos del consultorio.
  */
-import { useCallback, useEffect, useId, useState, useTransition } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { Card } from "@/components/ui/card";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Switch } from "@/components/ui/switch";
@@ -138,29 +139,21 @@ export function AvisosPanel({ data, readOnly = false }: { data: ConfiguracionAvi
 /** Los eventos de push: optimista por toque, con vuelta atrás SOLO de la clave que falló. */
 function EventSwitches({ data, readOnly }: { data: ConfiguracionAvisosData; readOnly: boolean }) {
   const [prefs, setPrefs] = useState<NotificationPrefs>(data.prefs);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  // Árbol nuevo del server (otra pestaña, refresh): manda el server.
+  // CF5-V (§32, §1d): toggles optimistas → sin toast de éxito; solo el error (inline) y la vuelta atrás de la clave
+  // que falló. Pasa por `useSaveAction` (un throw no llega al error boundary; un segundo toque en vuelo no sale).
+  // Re-render: (d) lo que devuelve el server reemplaza las prefs; (b) árbol nuevo del server (otra pestaña, refresh).
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
+  const error = save.error;
   useEffect(() => setPrefs(data.prefs), [data.prefs]);
 
-  const toggle = (key: PushEventKey) => {
+  const toggle = async (key: PushEventKey) => {
+    if (save.busy) return;
     const next = !prefs.push[key];
     setPrefs((p) => applyAvisosToggle(p, key, next));
-    setError(null);
-    start(async () => {
-      try {
-        const r = await updateNotificationPrefs(avisosTogglePatch(key, next));
-        if (!r.ok) {
-          setPrefs((p) => applyAvisosToggle(p, key, !next));
-          setError(r.error);
-          return;
-        }
-        setPrefs(r.data);
-      } catch {
-        setPrefs((p) => applyAvisosToggle(p, key, !next));
-        setError(COPY.network);
-      }
-    });
+    const out = await save.run(() => updateNotificationPrefs(avisosTogglePatch(key, next)), { key: `event:${key}` });
+    if (out.kind === "ok") setPrefs(out.data);
+    else if (out.kind === "rejected" || out.kind === "thrown") setPrefs((p) => applyAvisosToggle(p, key, !next));
   };
 
   return (
@@ -173,7 +166,7 @@ function EventSwitches({ data, readOnly }: { data: ConfiguracionAvisosData; read
           hint={row.hint}
           on={row.on}
           disabled={readOnly || pending}
-          onToggle={() => toggle(row.key)}
+          onToggle={() => void toggle(row.key)}
         />
       ))}
       {error && <ErrorBox>{error}</ErrorBox>}
@@ -186,8 +179,11 @@ type OnlinePrefs = { email: boolean; push: boolean };
 /** Mail y push de «Turnos online» (CF2, `setOwnBookingNotifications`). Movido desde «Mi agenda» sin cambios de regla. */
 function useOnlineBookingPrefs(initial: OnlinePrefs | null, readOnly: boolean) {
   const [prefs, setPrefs] = useState<OnlinePrefs | null>(initial);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  // CF5-V: mismo trato que los eventos (toggle optimista: solo error inline + vuelta atrás).
+  const save = useSaveAction({ errorTo: "inline" });
+  const { run } = save;
+  const pending = save.busy;
+  const error = save.error;
   const email = initial?.email;
   const push = initial?.push;
   useEffect(() => {
@@ -195,28 +191,17 @@ function useOnlineBookingPrefs(initial: OnlinePrefs | null, readOnly: boolean) {
   }, [email, push]);
 
   const write = useCallback(
-    (next: OnlinePrefs) => {
+    async (next: OnlinePrefs) => {
       const prev = prefs;
       setPrefs(next);
-      setError(null);
-      start(async () => {
-        try {
-          const r = await setOwnBookingNotifications(next);
-          if (!r.ok) {
-            setPrefs(prev);
-            setError(r.error);
-          }
-        } catch {
-          setPrefs(prev);
-          setError(COPY.network);
-        }
-      });
+      const out = await run(() => setOwnBookingNotifications(next), { key: "online" });
+      if (out.kind === "rejected" || out.kind === "thrown" || out.kind === "skipped") setPrefs(prev);
     },
-    [prefs]
+    [prefs, run]
   );
 
   const ensurePushOn = useCallback(() => {
-    if (prefs && !prefs.push && !readOnly) write({ ...prefs, push: true });
+    if (prefs && !prefs.push && !readOnly) void write({ ...prefs, push: true });
   }, [prefs, readOnly, write]);
 
   return { prefs, error, pending, write, ensurePushOn };

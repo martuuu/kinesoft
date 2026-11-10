@@ -45,7 +45,7 @@
  * (SR-D2: no es sobreturno). Sin `rooms` (o sin salas en la sede y sin sala en
  * el turno) el drawer es el de antes.
  */
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -67,6 +67,7 @@ import type { PatientBookingSummary } from "@/lib/patients-types";
 import { localToARIso, isoToARLocalInput } from "@/lib/datetime-ar";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useSaveAction } from "@/hooks/use-save-action";
 import type { PickedPatient } from "@/components/patients/patient-picker";
 import { recordsDiffer } from "@/lib/form-dirty";
 import type { BookingStatus } from "@prisma/client";
@@ -83,12 +84,13 @@ import {
   bookingHasClinicalNote,
   clinicalNoteRowEligible,
   offersNoteAfterStatus,
+  statusActionOptions,
   statusToastPayload,
 } from "./status-actions";
 import type { BookingClinicalNoteView } from "@/lib/clinical-notes-types";
 import type { FichaDrawerProps, FichaFormCreateMode } from "@/components/fichas/fichas-ui-types";
 import { sectionCard } from "./styles";
-import { successInfoText } from "./force-outcome";
+import { editDetailsToast, rescheduleToast, successInfoText } from "./force-outcome";
 import {
   forcePromptConfirm,
   nextForcePrompt,
@@ -195,6 +197,9 @@ const WhatsAppSection = dynamic(() => import("./whatsapp-section").then((m) => m
   loading: () => <Skel h={72} r={14} />,
 });
 
+/** CF5-T: los estados de «Cambiar estado» (todos: sin `current`), para saber cuál tiene su `status:<S>` en vuelo. */
+const STATUS_KEYS: readonly BookingStatus[] = statusActionOptions().map((o) => o.status);
+
 const readBookingClinicalNote = (bookingId: string) =>
   import("@/lib/clinical-notes-read").then((m) => m.getBookingClinicalNote(bookingId));
 
@@ -254,7 +259,16 @@ export function BookingDrawer({
    */
   whatsapp?: boolean;
 }) {
-  const [pending, start] = useTransition();
+  // CF5-T (§32, diseño UX §2): UN `useSaveAction` para todas las escrituras del drawer, con una clave por botón
+  // (`status:<S>`, `reception:<a>`, `reschedule`, `details`, `room`, `delete`, `diagnosis`, `plan:remove`). Antes era
+  // un `useTransition` compartido: un throw (red caída, digest de prod) adentro de la transition async tiraba la agenda al
+  // error boundary («Algo salió mal», se perdía lo tipeado) y los botones se apagaban todos iguales, sin decir cuál se
+  // había tocado. `pending` (todo apagado) sigue siendo el «hay algo en vuelo»; el «Guardando…» va solo en el botón de
+  // esa clave. Las acciones devuelven forzables (sobreturno, choques), así que corren con `errorTo: "none"` y el drawer
+  // resuelve el resultado; el reintento con el flag va DESPUÉS de que `run` resolvió (un `run` adentro de otro vuelve
+  // `skipped`, ver `./force-outcome`).
+  const save = useSaveAction();
+  const pending = save.busy;
   const [error, setError] = useState<string | null>(null);
   // HF-2c: lo que devolvió `markReceptionAction` para el turno abierto. Las acciones de recepción NO cierran el
   // drawer (la Secretaria marca «Llegó» y sigue con el turno), así que hasta que la agenda traiga la fila nueva
@@ -431,56 +445,70 @@ export function BookingDrawer({
     };
   }, [booking?.id]);
 
-  const setStatus = (
-    status: BookingStatus,
-    force: ForceFlags = {}
-  ) => {
+  /**
+   * CF5-T: corre `call` adentro del hook con la clave del botón y devuelve el resultado CRUDO de la action (con sus
+   * forzables: `nextForcePrompt` necesita el objeto entero, no solo el `error`). `errorTo: "none"`: el drawer pinta el
+   * rechazo en su `error` del pie y su toast, como antes; un throw llega como `{ kind: "thrown" }` con el copy del hook
+   * (red, digest) y se muestra igual (`showFailure`).
+   */
+  const runRaw = <R,>(key: string, call: () => Promise<R>) =>
+    save.run<R>(async () => ({ ok: true as const, data: await call() }), { key, errorTo: "none" });
+
+  const showFailure = (title: string, message: string, toastToo = true) => {
+    setError(message);
+    if (toastToo) toast.error(title, { description: message });
+  };
+
+  const setStatus = async (status: BookingStatus, force: ForceFlags = {}): Promise<void> => {
     if (!booking) return;
+    const b = booking;
     setError(null);
-    start(async () => {
-      const r = await setBookingStatus(booking.id, status, booking.updatedAt, force);
-      if (!r.ok) {
-        // Reactivating a CANCELLED turno re-checks the cupo, the patient's own
-        // overlap and (B3.1) the agenda: bloqueo / fuera de horario. Offer the
-        // explicit override and re-send with the flags accumulated.
-        const prompt = nextForcePrompt(r, force);
-        if (prompt) {
-          const ok = await confirm(forcePromptConfirm(prompt, "reactivate"));
-          if (ok) setStatus(status, withForce(force, prompt));
-          return;
-        }
-        setError(r.error);
-        toast.error("No pudimos actualizar el turno", { description: r.error });
+    // EV2-3b: al marcar Realizado, si el actor puede crear la ficha de ESTE turno (se relee después del cambio:
+    // `canCreate` depende del estado), el toast ofrece «Cargar ficha». Solo para quien tiene acceso de lectura (la
+    // Secretaria no paga el viaje); la barrera es la action. La relectura va adentro del `run`: el botón sigue en
+    // «Guardando…» hasta que el toast sale.
+    const out = await runRaw(`status:${status}`, async () => {
+      const r = await setBookingStatus(b.id, status, b.updatedAt, force);
+      const view =
+        r.ok && status === "COMPLETED" && noteRowEligible && b.patientId && !noteView?.note
+          ? await readBookingClinicalNote(b.id).catch(() => null)
+          : null;
+      return { r, view };
+    });
+    if (out.kind === "thrown") return showFailure("No pudimos actualizar el turno", out.error);
+    if (out.kind !== "ok") return;
+    const { r, view } = out.data;
+    if (!r.ok) {
+      // Reactivating a CANCELLED turno re-checks the cupo, the patient's own
+      // overlap and (B3.1) the agenda: bloqueo / fuera de horario. Offer the
+      // explicit override and re-send with the flags accumulated (después de que `run` resolvió).
+      const prompt = nextForcePrompt(r, force);
+      if (prompt) {
+        if (await confirm(forcePromptConfirm(prompt, "reactivate"))) await setStatus(status, withForce(force, prompt));
         return;
       }
-      // S19c: en un turno de plan, Ausente / Cancelado avisan que la sesión
-      // queda "sin turno" (C13, PQ-05); el `notice` del core (p. ej. "la sesión
-      // queda realizada") manda si viene.
-      // T3e-2u2: al reactivar, el 2.º turno del intervalo bajo el tope suma el aviso informativo de C-AS3.
-      const description =
-        successInfoText(r) ?? planStatusToastDescription(status, { isPlan: isPlanBooking, ordinal: planOrdinal });
-      // EV2-3b: al marcar Realizado, si el actor puede crear la ficha de
-      // ESTE turno (se relee después del cambio: `canCreate` depende del estado),
-      // el toast ofrece «Cargar ficha». Solo para quien tiene acceso de
-      // lectura (la Secretaria no paga el viaje); la barrera es la action.
-      let target: NoteEditorTarget | null = null;
-      if (status === "COMPLETED" && noteRowEligible && booking.patientId && !noteView?.note) {
-        const view = await readBookingClinicalNote(booking.id).catch(() => null);
-        if (offersNoteAfterStatus(status, view)) target = noteTargetOf(booking, booking.patientId);
-      }
-      const payload = statusToastPayload(status, {
-        description,
-        onCreateNote: target ? () => setNoteEditor(target) : null,
-      });
-      toast.success(payload.title, payload.options);
-      onSaved();
+      return showFailure("No pudimos actualizar el turno", r.error);
+    }
+    // S19c: en un turno de plan, Ausente / Cancelado avisan que la sesión
+    // queda "sin turno" (C13, PQ-05); el `notice` del core (p. ej. "la sesión
+    // queda realizada") manda si viene.
+    // T3e-2u2: al reactivar, el 2.º turno del intervalo bajo el tope suma el aviso informativo de C-AS3.
+    const description =
+      successInfoText(r) ?? planStatusToastDescription(status, { isPlan: isPlanBooking, ordinal: planOrdinal });
+    const target = b.patientId && offersNoteAfterStatus(status, view) ? noteTargetOf(b, b.patientId) : null;
+    const payload = statusToastPayload(status, {
+      description,
+      onCreateNote: target ? () => setNoteEditor(target) : null,
     });
+    toast.success(payload.title, payload.options);
+    onSaved();
   };
 
   // S19c · "Sacar del plan" (`plans.manage`): queda suelto, sin la cuota del
   // plan, y su sesión "sin turno". Con cobro el server rechaza (PD-08).
   const removeFromPlan = async () => {
     if (!booking) return;
+    const b = booking;
     const session = planOrdinal != null ? `la sesión ${planOrdinal}` : "su sesión";
     const ok = await confirm({
       title: "¿Sacar este turno del plan?",
@@ -489,16 +517,15 @@ export function BookingDrawer({
     });
     if (!ok) return;
     setError(null);
-    start(async () => {
-      const r = await removeBookingFromPlan({ bookingId: booking.id, expectedUpdatedAt: booking.updatedAt });
-      if (!r.ok) {
-        setError(r.error);
-        toast.error("No pudimos sacar el turno del plan", { description: r.error });
-        return;
-      }
-      toast.success("Turno fuera del plan", r.notice ? { description: r.notice } : undefined);
-      onSaved();
-    });
+    const out = await runRaw("plan:remove", () =>
+      removeBookingFromPlan({ bookingId: b.id, expectedUpdatedAt: b.updatedAt })
+    );
+    if (out.kind === "thrown") return showFailure("No pudimos sacar el turno del plan", out.error);
+    if (out.kind !== "ok") return;
+    const r = out.data;
+    if (!r.ok) return showFailure("No pudimos sacar el turno del plan", r.error);
+    toast.success("Turno fuera del plan", r.notice ? { description: r.notice } : undefined);
+    onSaved();
   };
 
   // S19c · "Cancelalo" en lugar de "Eliminar" (C13): un turno de plan no se
@@ -511,18 +538,19 @@ export function BookingDrawer({
       confirmLabel: "Cancelar turno",
       tone: "danger",
     });
-    if (ok) setStatus("CANCELLED");
+    if (ok) await setStatus("CANCELLED");
   };
 
   // PF1-Z-F1 (#6): «Cancelar turno» de «Cambiar estado» pasa por confirmación (antes un click). El «Cancelalo» de
   // un turno de plan ya confirma por su lado (`cancelPlanBooking`).
   const confirmCancel = async () => {
     if (!booking) return;
-    if (await confirm(cancelBookingConfirm(booking))) setStatus("CANCELLED");
+    if (await confirm(cancelBookingConfirm(booking))) await setStatus("CANCELLED");
   };
 
   const remove = async () => {
     if (!booking) return;
+    const b = booking;
     const ok = await confirm({
       title: "¿Eliminar este turno?",
       message: "Se quitará de la agenda de forma permanente. Esta acción no se puede deshacer.",
@@ -531,16 +559,12 @@ export function BookingDrawer({
     });
     if (!ok) return;
     setError(null);
-    start(async () => {
-      const r = await deleteBooking(booking.id, booking.updatedAt);
-      if (!r.ok) {
-        setError(r.error);
-        toast.error("No pudimos eliminar el turno", { description: r.error });
-        return;
-      }
-      toast.success("Turno eliminado");
-      onSaved();
-    });
+    const out = await runRaw("delete", () => deleteBooking(b.id, b.updatedAt));
+    if (out.kind === "thrown") return showFailure("No pudimos eliminar el turno", out.error);
+    if (out.kind !== "ok") return;
+    if (!out.data.ok) return showFailure("No pudimos eliminar el turno", out.data.error);
+    toast.success("Turno eliminado");
+    onSaved();
   };
 
   // Back to the booking's values — "Cancelar edición" used to reset only
@@ -556,10 +580,9 @@ export function BookingDrawer({
     setEditConflict(null);
   };
 
-  const submitEditDetails = (
-    force: ForceFlags = {}
-  ) => {
+  const submitEditDetails = async (force: ForceFlags = {}): Promise<void> => {
     if (!booking) return;
+    const b = booking;
     setError(null);
     // "Cambiar" paciente cleared the picker but nothing was picked: saving
     // used to send `""` and silently unlink the patient. Require a choice.
@@ -578,19 +601,19 @@ export function BookingDrawer({
       description?: string;
       patientId?: string;
     } = {};
-    if (dur !== booking.durationMin) changes.durationMin = dur;
+    if (dur !== b.durationMin) changes.durationMin = dur;
     // Un campo que el actor no puede escribir no viaja nunca (P0-S07u): llega
     // null del server y el form lo tendría como "", así que cualquier
     // comparación rara terminaría pisando el valor real que no ve.
-    if (access.notesWritable && editNotes !== (booking.notes ?? "")) changes.notes = editNotes;
-    if (access.clinicalWritable && editTitle !== (booking.title ?? "")) changes.title = editTitle;
-    if (access.clinicalWritable && editDescription !== (booking.description ?? ""))
+    if (access.notesWritable && editNotes !== (b.notes ?? "")) changes.notes = editNotes;
+    if (access.clinicalWritable && editTitle !== (b.title ?? "")) changes.title = editTitle;
+    if (access.clinicalWritable && editDescription !== (b.description ?? ""))
       changes.description = editDescription;
-    if (editPatient && editPatient.id !== booking.patientId) {
+    if (editPatient && editPatient.id !== b.patientId) {
       // S19c · paciente bloqueado en un turno de plan (I1): el core lo rechaza
       // (`plan-patient-change`); se frena acá con el MISMO copy para no hacer
       // un viaje que va a rebotar. Sin C9 (`programId` undefined) decide el server.
-      if (typeof booking.programId === "string") {
+      if (typeof b.programId === "string") {
         setError(PLAN_PATIENT_CHANGE_ERROR);
         return;
       }
@@ -602,39 +625,44 @@ export function BookingDrawer({
       return;
     }
     setEditConflict(null);
-    start(async () => {
-      const r = await updateBooking({
-        id: booking.id,
+    const out = await runRaw("details", () =>
+      updateBooking({
+        id: b.id,
         ...changes,
         ...force,
-        expectedUpdatedAt: booking.updatedAt,
-      });
-      if (!r.ok) {
-        const prompt = nextForcePrompt(r, force);
-        // The patient's own overlap stays a confirm (no slot to suggest);
-        // cupo / bloqueo / fuera de horario → banner (B5.7).
-        if (prompt?.kind === "patientOverlap") {
-          const ok = await confirm({
-            title: "El paciente ya tiene un turno superpuesto",
-            message: "Con este cambio el turno se superpone con otro del mismo paciente. ¿Guardar igual?",
-            confirmLabel: "Guardar igual",
-          });
-          if (ok) submitEditDetails(withForce(force, prompt));
-          return;
-        }
-        if (prompt) {
-          setEditConflict({ prompt, sent: force });
-          return;
-        }
-        setError(r.error);
+        expectedUpdatedAt: b.updatedAt,
+      })
+    );
+    // Sin toast en el rechazo (como antes): el form queda abierto con el error al pie.
+    if (out.kind === "thrown") return showFailure("No se guardó", out.error, false);
+    if (out.kind !== "ok") return;
+    const r = out.data;
+    if (!r.ok) {
+      const prompt = nextForcePrompt(r, force);
+      // The patient's own overlap stays a confirm (no slot to suggest);
+      // cupo / bloqueo / fuera de horario → banner (B5.7).
+      if (prompt?.kind === "patientOverlap") {
+        const ok = await confirm({
+          title: "El paciente ya tiene un turno superpuesto",
+          message: "Con este cambio el turno se superpone con otro del mismo paciente. ¿Guardar igual?",
+          confirmLabel: "Guardar igual",
+        });
+        if (ok) await submitEditDetails(withForce(force, prompt));
         return;
       }
-      setEditingDetails(false);
-      setEditPatient(undefined);
-      const info = successInfoText(r);
-      if (info) toast.info("Turno actualizado", { description: info });
-      onSaved();
-    });
+      if (prompt) {
+        setEditConflict({ prompt, sent: force });
+        return;
+      }
+      setError(r.error);
+      return;
+    }
+    setEditingDetails(false);
+    setEditPatient(undefined);
+    // CF5-T: toast de éxito SIEMPRE (antes solo con línea informativa: sin ella el form se cerraba en silencio).
+    const t = editDetailsToast(r);
+    toast.success(t.title, t.description ? { description: t.description } : undefined);
+    onSaved();
   };
 
   // Write the current title/description as the patient's default diagnosis, so
@@ -645,41 +673,37 @@ export function BookingDrawer({
     if (!booking?.patientId || !access.clinicalWritable || !diagnosisModule) return;
     const pid = booking.patientId;
     setError(null);
-    start(async () => {
-      const r = await setPatientDiagnosis(pid, editTitle, editDescription);
-      if (!r.ok) {
-        toast.error("No pudimos guardar el diagnóstico del paciente", { description: r.error });
-        return;
-      }
-      toast.success("Diagnóstico del paciente actualizado");
+    // Sin forzables: el hook resuelve el toast de éxito y el de error (mismo copy que antes).
+    void save.run(() => setPatientDiagnosis(pid, editTitle, editDescription), {
+      key: "diagnosis",
+      success: "Diagnóstico del paciente actualizado",
+      errorTitle: "No pudimos guardar el diagnóstico del paciente",
     });
   };
 
   // SR-U5b: cambio de sala (payload y lectura de la respuesta, puros en
   // `./room-row`). "Elegir otra" deja el select abierto con lo elegido.
-  const submitRoom = (roomId: string | null, force: ForceFlags = {}) => {
+  const submitRoom = async (roomId: string | null, force: ForceFlags = {}): Promise<void> => {
     if (!booking) return;
+    const b = booking;
     setError(null);
-    start(async () => {
-      const r = await updateBooking(roomUpdatePayload(booking, roomId, force));
-      const outcome = roomChangeOutcome(r, force);
-      if (outcome.kind === "confirm") {
-        if (await confirm(outcome.options)) submitRoom(roomId, outcome.next);
-        return;
-      }
-      if (outcome.kind === "error") {
-        setError(outcome.error);
-        toast.error("No pudimos cambiar la sala", { description: outcome.error });
-        return;
-      }
-      setEditingRoom(false);
-      toast.success("Sala cambiada");
-      onSaved();
-    });
+    const out = await runRaw("room", () => updateBooking(roomUpdatePayload(b, roomId, force)));
+    if (out.kind === "thrown") return showFailure("No pudimos cambiar la sala", out.error);
+    if (out.kind !== "ok") return;
+    const outcome = roomChangeOutcome(out.data, force);
+    if (outcome.kind === "confirm") {
+      if (await confirm(outcome.options)) await submitRoom(roomId, outcome.next);
+      return;
+    }
+    if (outcome.kind === "error") return showFailure("No pudimos cambiar la sala", outcome.error);
+    setEditingRoom(false);
+    toast.success("Sala cambiada");
+    onSaved();
   };
 
-  const submitReschedule = (opts: { iso?: string; force?: ForceFlags } = {}) => {
+  const submitReschedule = async (opts: { iso?: string; force?: ForceFlags } = {}): Promise<void> => {
     if (!booking) return;
+    const b = booking;
     // The datetime-local input is AR wall-clock; tag it with the
     // -03:00 offset before sending so the server parses unambiguously.
     // If a server-suggested slot ISO is passed in, it's already
@@ -688,42 +712,46 @@ export function BookingDrawer({
     const force = opts.force ?? {};
     setError(null);
     setReschConflict(null);
-    start(async () => {
-      const r = await updateBooking({
-        id: booking.id,
+    const out = await runRaw("reschedule", () =>
+      updateBooking({
+        id: b.id,
         scheduledFor: iso,
         ...force,
-        expectedUpdatedAt: booking.updatedAt,
-      });
-      if (!r.ok) {
-        const prompt = nextForcePrompt(r, force);
-        // The patient's own overlap (A2a-S06: now checked on reschedule too).
-        if (prompt?.kind === "patientOverlap") {
-          const ok = await confirm({
-            title: "El paciente ya tiene un turno superpuesto",
-            message: "En ese horario el paciente ya tiene otro turno. ¿Reprogramar igual?",
-            confirmLabel: "Reprogramar igual",
-          });
-          if (ok) submitReschedule({ iso, force: withForce(force, prompt) });
-          return;
-        }
-        // Cupo lleno, bloqueo de agenda o fuera de horario (B5.7): banner con
-        // "Usar próximo libre" / forzar / "Volver".
-        if (prompt) {
-          setReschConflict({ prompt, sent: force });
-          // Sync the input so the user sees the slot we just tried.
-          setNewWhenLocal(isoToARLocalInput(iso));
-          return;
-        }
-        setError(r.error);
+        expectedUpdatedAt: b.updatedAt,
+      })
+    );
+    if (out.kind === "thrown") return showFailure("No se guardó", out.error, false);
+    if (out.kind !== "ok") return;
+    const r = out.data;
+    if (!r.ok) {
+      const prompt = nextForcePrompt(r, force);
+      // The patient's own overlap (A2a-S06: now checked on reschedule too).
+      if (prompt?.kind === "patientOverlap") {
+        const ok = await confirm({
+          title: "El paciente ya tiene un turno superpuesto",
+          message: "En ese horario el paciente ya tiene otro turno. ¿Reprogramar igual?",
+          confirmLabel: "Reprogramar igual",
+        });
+        if (ok) await submitReschedule({ iso, force: withForce(force, prompt) });
         return;
       }
-      setEditingWhen(false);
-      // T3e-2u2 (C-AS3): «Ya hay 1 turno de Ana a las 10:00.» es informativo (no se confirma ni manda flag).
-      const info = successInfoText(r);
-      if (info) toast.info("Turno reprogramado", { description: info });
-      onSaved();
-    });
+      // Cupo lleno, bloqueo de agenda o fuera de horario (B5.7): banner con
+      // "Usar próximo libre" / forzar / "Volver".
+      if (prompt) {
+        setReschConflict({ prompt, sent: force });
+        // Sync the input so the user sees the slot we just tried.
+        setNewWhenLocal(isoToARLocalInput(iso));
+        return;
+      }
+      setError(r.error);
+      return;
+    }
+    setEditingWhen(false);
+    // CF5-T: «Turno reprogramado» SIEMPRE; T3e-2u2 (C-AS3): «Ya hay 1 turno de Ana a las 10:00.» es informativo (no
+    // se confirma ni manda flag) y va como descripción.
+    const t = rescheduleToast(r);
+    toast.success(t.title, t.description ? { description: t.description } : undefined);
+    onSaved();
   };
 
   // P0-S07u (handoff S02p H7): era `patientAccess !== "basic"`, y la
@@ -750,36 +778,44 @@ export function BookingDrawer({
    * la del drawer, o la que devolvió la acción anterior (el «Deshacer» del toast, que puede llegar con el drawer ya
    * cerrado o con otro turno abierto: actúa sobre ESA versión y, si alguien la cambió en el medio, es stale).
    */
-  const runReception = (
+  const runReception = async (
     action: ReceptionAction,
     from: { id: string; updatedAt: string; patientName: string } | null = booking
-  ) => {
+  ): Promise<void> => {
     if (!from) return;
     setError(null);
-    start(async () => {
-      const r = await markReceptionAction(from.id, action, from.updatedAt);
-      if (!r.ok) {
-        if (isStaleError(r.error)) {
-          toast.error("El turno cambió en otra sesión", {
-            description: "Traemos la versión nueva de la agenda: revisalo y probá de nuevo.",
-          });
-          // refresh-ok: con «cambió en otra sesión» la action NO revalida; hay que traer la fila vigente.
-          router.refresh();
-        } else {
-          toast.error("No pudimos actualizar la recepción", { description: r.error });
-        }
-        return;
+    const out = await runRaw(`reception:${action}`, () => markReceptionAction(from.id, action, from.updatedAt));
+    if (out.kind === "thrown") {
+      toast.error("No pudimos actualizar la recepción", { description: out.error });
+      return;
+    }
+    if (out.kind !== "ok") return;
+    const r = out.data;
+    if (!r.ok) {
+      if (isStaleError(r.error)) {
+        toast.error("El turno cambió en otra sesión", {
+          description: "Traemos la versión nueva de la agenda: revisalo y probá de nuevo.",
+        });
+        // refresh-ok: con «cambió en otra sesión» la action NO revalida; hay que traer la fila vigente.
+        router.refresh();
+      } else {
+        toast.error("No pudimos actualizar la recepción", { description: r.error });
       }
-      setReceptionResult({ id: from.id, result: r.data });
-      const next = { id: from.id, updatedAt: r.data.updatedAt, patientName: from.patientName };
-      toast.success(receptionToastTitle(action, from.patientName), {
-        ...(r.data.notice ? { description: r.data.notice } : {}),
-        ...(action === "deshacer"
-          ? {}
-          : { action: { label: "Deshacer", onClick: () => runReception("deshacer", next) } }),
-      });
+      return;
+    }
+    setReceptionResult({ id: from.id, result: r.data });
+    const next = { id: from.id, updatedAt: r.data.updatedAt, patientName: from.patientName };
+    toast.success(receptionToastTitle(action, from.patientName), {
+      ...(r.data.notice ? { description: r.data.notice } : {}),
+      ...(action === "deshacer"
+        ? {}
+        : { action: { label: "Deshacer", onClick: () => void runReception("deshacer", next) } }),
     });
   };
+
+  // CF5-T: qué botón de estado / recepción dice «Guardando…» (la clave del `run` en vuelo).
+  const busyStatus = STATUS_KEYS.find((s) => save.isBusy(`status:${s}`)) ?? null;
+  const busyReception = receptionActions.find((a) => save.isBusy(`reception:${a}`)) ?? null;
 
   // Dirty-guard (A2b-S-ui): con "Editar" o "Reprogramar" abiertos y algo
   // cambiado, Esc / fondo / X preguntan antes de tirar la edición. El paciente
@@ -904,7 +940,8 @@ export function BookingDrawer({
                       setRoomDraft(booking.roomId ?? NO_ROOM_VALUE);
                     }}
                     onDraftChange={setRoomDraft}
-                    onSubmit={(id) => submitRoom(id)}
+                    onSubmit={(id) => void submitRoom(id)}
+                    saving={save.isBusy("room")}
                   />
                 ) : undefined
               }
@@ -913,8 +950,9 @@ export function BookingDrawer({
               booking={booking}
               actions={receptionActions}
               pending={pending}
+              busyAction={busyReception}
               now={receptionNow}
-              onAction={(a) => runReception(a)}
+              onAction={(a) => void runReception(a)}
             />
             {!canOperate && (
               <div style={{ fontSize: 11.5, color: "var(--navy-500)", marginTop: 4 }}>
@@ -956,6 +994,7 @@ export function BookingDrawer({
               model={planModel}
               nextSession={nextSession}
               pending={pending}
+              removing={save.isBusy("plan:remove")}
               onSchedule={() => {
                 if (nextSession && typeof booking.programId === "string")
                   void openPlanDialog({
@@ -1000,6 +1039,8 @@ export function BookingDrawer({
                 notes: editNotes,
               }}
               pending={pending}
+              saving={save.isBusy("details")}
+              savingDiagnosis={save.isBusy("diagnosis")}
               conflict={editConflict?.prompt ?? null}
               onPatientChange={(p) => setEditPatient(p)}
               onChange={(patch) => {
@@ -1009,9 +1050,9 @@ export function BookingDrawer({
                 if (patch.notes !== undefined) setEditNotes(patch.notes);
               }}
               onApplyAsPatientDiagnosis={diagnosisModule ? applyAsPatientDiagnosis : undefined}
-              onSubmit={() => submitEditDetails()}
+              onSubmit={() => void submitEditDetails()}
               onForce={() => {
-                if (editConflict) submitEditDetails(withForce(editConflict.sent, editConflict.prompt));
+                if (editConflict) void submitEditDetails(withForce(editConflict.sent, editConflict.prompt));
               }}
               onDismissConflict={() => setEditConflict(null)}
             />
@@ -1034,13 +1075,14 @@ export function BookingDrawer({
                 setReschConflict(null);
               }}
               pending={pending}
+              saving={save.isBusy("reschedule")}
               conflict={reschConflict?.prompt ?? null}
-              onSubmit={() => submitReschedule()}
-              onUseNextFree={(iso) => submitReschedule({ iso })}
+              onSubmit={() => void submitReschedule()}
+              onUseNextFree={(iso) => void submitReschedule({ iso })}
               onForce={() => {
                 if (!reschConflict) return;
                 // Same slot that produced the warning (the input was synced to it).
-                submitReschedule({ force: withForce(reschConflict.sent, reschConflict.prompt) });
+                void submitReschedule({ force: withForce(reschConflict.sent, reschConflict.prompt) });
               }}
               onDismissConflict={() => setReschConflict(null)}
             />
@@ -1076,8 +1118,9 @@ export function BookingDrawer({
               <span>Es de un plan: no se elimina.</span>
               <button
                 type="button"
-                onClick={cancelPlanBooking}
+                onClick={() => void cancelPlanBooking()}
                 disabled={pending}
+                aria-busy={busyStatus === "CANCELLED" || undefined}
                 style={{
                   background: "transparent",
                   border: "none",
@@ -1088,15 +1131,16 @@ export function BookingDrawer({
                   padding: 0,
                 }}
               >
-                Cancelalo
+                {busyStatus === "CANCELLED" ? "Cancelando…" : "Cancelalo"}
               </button>
             </div>
           )}
 
           {canDelete && typeof booking.programId !== "string" && (
             <DeleteBookingButton
-              onDelete={remove}
+              onDelete={() => void remove()}
               pending={pending}
+              busy={save.isBusy("delete")}
               blockedByNote={bookingHasClinicalNote(noteRowEligible ? noteView : null)}
             />
           )}
@@ -1122,7 +1166,8 @@ export function BookingDrawer({
               {canOperate && (
                 <StatusActions
                   pending={pending}
-                  onSetStatus={(s) => (s === "CANCELLED" ? void confirmCancel() : setStatus(s))}
+                  busyStatus={busyStatus}
+                  onSetStatus={(s) => void (s === "CANCELLED" ? confirmCancel() : setStatus(s))}
                   planSession={isPlanBooking ? { ordinal: planOrdinal } : null}
                   current={booking.status}
                 />

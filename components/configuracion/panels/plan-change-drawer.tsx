@@ -22,14 +22,13 @@
  * baja programada no hay cambio de plan. «No hay prorrateo ni reintegros» dejó de ser cierto y se fue. Cada apertura
  * lleva su `idempotencyKey` (UUID): un reintento después de un error de red da el MISMO proporcional, no dos.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SaasPlan, TenantVertical } from "@prisma/client";
 import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
-import { useStepUpAction } from "@/components/account/step-up-modal";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { applyPlanChange, previewPlanChange } from "@/lib/saas-billing";
 import { cancelScheduledPlanChange } from "@/lib/saas-billing-mp";
 import type { PlanChangePreview } from "@/lib/saas-plan-change-types";
@@ -128,9 +127,13 @@ export function PlanChangeDrawer({
   /** MPS-4a: primer período sin cargos (`overview.billableFrom` + `nextCharge.periodStart`) para el proporcional del alta. */
   firstPeriod?: FirstPeriod | null;
 }) {
-  const runStepUp = useStepUpAction();
   const confirm = useConfirm();
-  const toast = useToast();
+  // CF5-U: «Cambiar de plan» y «Anular el cambio de plan» pasan por `useSaveAction` (cada botón con su `key` y su
+  // «…» desde el clic; un throw de red ya no llega al boundary). El step-up lo hace el hook (`stepUp`); cancelar el
+  // modal de la verificación es sin feedback (antes: error «Cancelaste…» en el drawer). El error queda en el drawer.
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
+  const failReason = useRef<string | undefined>(undefined);
   const all = useMemo(() => planChoicesWithDefaults(choices), [choices]);
   const [to, setTo] = useState<SaasPlan | null>(null);
   const [preview, setPreview] = useState<PlanChangePreviewWithBilling | null>(null);
@@ -139,7 +142,6 @@ export function PlanChangeDrawer({
   const [canRefresh, setCanRefresh] = useState(false);
   const [disable, setDisable] = useState<ReadonlySet<string>>(new Set());
   const [reactivate, setReactivate] = useState<ReadonlySet<string>>(new Set());
-  const [pending, setPending] = useState(false);
   // Una clave por apertura del drawer (AGENTS §4): se renueva al cerrar, no en cada reintento.
   const [idempotencyKey, setIdempotencyKey] = useState(() => newPlanChangeKey());
   const [pendingCancelled, setPendingCancelled] = useState(false);
@@ -201,22 +203,12 @@ export function PlanChangeDrawer({
 
   async function onCancelPendingPlan() {
     if (pending) return;
-    setPending(true);
     setError(null);
-    try {
-      const r = await cancelScheduledPlanChange();
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      setPendingCancelled(true);
-      toast.success("Listo: seguís con tu plan.");
-      onChanged();
-    } catch {
-      setError(NETWORK_ERROR);
-    } finally {
-      setPending(false);
-    }
+    const o = await save.run(() => cancelScheduledPlanChange(), { key: "pendingPlan", success: "Listo: seguís con tu plan." });
+    if (o.kind === "rejected" || o.kind === "thrown") return setError(o.error);
+    if (o.kind !== "ok") return;
+    setPendingCancelled(true);
+    onChanged();
   }
 
   async function onConfirm() {
@@ -234,39 +226,41 @@ export function PlanChangeDrawer({
       });
       if (!ok) return;
     }
-    setPending(true);
     setError(null);
-    try {
-      const r = await runStepUp(() =>
-        applyPlanChange({
+    failReason.current = undefined;
+    const o = await save.run(
+      async () => {
+        const r = await applyPlanChange({
           to,
           disableMembershipIds: [...disable],
           reactivateMembershipIds: [...reactivate],
           expectedUpdatedAt: preview.tenantUpdatedAt,
           idempotencyKey,
-        })
-      );
-      if (!r.ok) {
-        setError(r.error);
-        const reason = "reason" in r ? r.reason : undefined;
-        setCanRefresh(reason === "stale" || reason === "does_not_fit" || reason === "invalid_selection");
-        return;
-      }
-      const done = "data" in r ? r.data : null;
-      if (done?.billing?.kind === "scheduled_downgrade") {
-        toast.success(`Listo: tu plan pasa a ${toLabel} el ${dayMonthKey(done.billing.effectiveOn)}`, {
-          description: "Hasta ese día nadie pierde el acceso.",
         });
-      } else if (done) {
-        toast.success(`Listo: ahora tenés el plan ${toLabel}`, { description: planChangeToastDescription(done) });
+        if (!r.ok) failReason.current = "reason" in r ? r.reason : undefined;
+        return r;
+      },
+      {
+        key: "apply",
+        stepUp: true,
+        success: (done) =>
+          done.billing?.kind === "scheduled_downgrade"
+            ? {
+                title: `Listo: tu plan pasa a ${toLabel} el ${dayMonthKey(done.billing.effectiveOn)}`,
+                description: "Hasta ese día nadie pierde el acceso.",
+              }
+            : { title: `Listo: ahora tenés el plan ${toLabel}`, description: planChangeToastDescription(done) },
       }
-      onChanged();
-      onClose();
-    } catch {
-      setError(NETWORK_ERROR);
-    } finally {
-      setPending(false);
+    );
+    if (o.kind === "rejected" || o.kind === "thrown") {
+      setError(o.error);
+      const reason = failReason.current;
+      setCanRefresh(reason === "stale" || reason === "does_not_fit" || reason === "invalid_selection");
+      return;
     }
+    if (o.kind !== "ok") return;
+    onChanged();
+    onClose();
   }
 
   const dirty = disable.size > 0 || reactivate.size > 0;
@@ -287,7 +281,14 @@ export function PlanChangeDrawer({
               Ya programaste el cambio: tu plan pasa a {pendingPlan.planLabel} el {dayMonthKey(pendingPlan.effectiveOn)}.
             </span>
             <div>
-              <Button type="button" variant="ghost" onClick={() => void onCancelPendingPlan()} disabled={pending}>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => void onCancelPendingPlan()}
+                disabled={pending}
+                busy={save.isBusy("pendingPlan")}
+                busyText="Guardando…"
+              >
                 {SUBSCRIPTION_COPY.cancelPendingPlan}
               </Button>
             </div>
@@ -336,8 +337,14 @@ export function PlanChangeDrawer({
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="button" onClick={() => void onConfirm()} disabled={!canConfirm || pending || loading}>
-            {pending ? "Cambiando…" : to ? (scheduled ? `Programar el cambio a ${toLabel}` : `Pasar a ${toLabel}`) : "Elegí un plan"}
+          <Button
+            type="button"
+            onClick={() => void onConfirm()}
+            disabled={!canConfirm || pending || loading}
+            busy={save.isBusy("apply")}
+            busyText="Cambiando…"
+          >
+            {to ? (scheduled ? `Programar el cambio a ${toLabel}` : `Pasar a ${toLabel}`) : "Elegí un plan"}
           </Button>
         </div>
       </div>

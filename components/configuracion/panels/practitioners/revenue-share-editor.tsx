@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { endRevenueShare, listRevenueShares, setRevenueShare } from "@/lib/revenue-share";
 import {
   formatSharePct,
@@ -291,7 +291,11 @@ export function RevenueShareEditorBody({
   now?: Date;
 }) {
   const confirm = useConfirm();
-  const toast = useToast();
+  // CF5-R (§32): guardar y terminar pasan por `useSaveAction` (un throw no llega al error boundary; el botón clickeado
+  // dice «Guardando…»/«Terminando…» en el mismo clic). Toast de éxito: el cuerpo se REMONTA con la recarga (`key` de
+  // arriba), así que un «Guardado ✓» en el botón no sobreviviría; el valor nuevo reaparece por `onReload` (§1d, c).
+  // `errorTo: "none"`: el error va al `ErrorBox` con «Recargar el reparto» si es conflicto.
+  const save = useSaveAction({ errorTo: "none" });
   const clock = now ?? new Date();
   const open = openRuleForGiver(data.rules, practitionerId);
   const history = rulesForGiver(data.rules, practitionerId);
@@ -302,7 +306,7 @@ export function RevenueShareEditorBody({
   const [draft, setDraft] = useState<RevenueShareDraft>(base);
   const [errors, setErrors] = useState<RevenueShareFormError[]>([]);
   const [serverError, setServerError] = useState<{ text: string; conflict: boolean } | null>(null);
-  const [pending, setPending] = useState(false);
+  const pending = save.busy;
 
   const dirty = isRevenueShareDraftDirty(draft, base);
   const onDirtyRef = useRef(onDirtyChange);
@@ -323,7 +327,8 @@ export function RevenueShareEditorBody({
 
   const showServerError = (text: string) => setServerError({ text, conflict: text === REVENUE_SHARE_COPY.conflict });
 
-  const save = async () => {
+  const submit = async () => {
+    if (save.busy || !dirty) return;
     setServerError(null);
     const res = revenueShareFormInput(draft, { giverPractitionerId: practitionerId, rules: data.rules });
     if (!res.ok) {
@@ -340,25 +345,18 @@ export function RevenueShareEditorBody({
       });
       if (!ok) return;
     }
-    setPending(true);
-    try {
-      const r = await setRevenueShare(res.input);
-      if (!r.ok) {
-        showServerError(r.error);
-        return;
-      }
-      toast.success("Reparto guardado", { description: `${practitionerName}: rige desde ahora.` });
-      onDirtyRef.current?.(false);
-      onReload();
-    } catch {
-      showServerError("No pudimos guardar el reparto. Revisá la conexión y reintentá.");
-    } finally {
-      setPending(false);
-    }
+    const out = await save.run(() => setRevenueShare(res.input), {
+      key: "save",
+      success: { title: "Reparto guardado", description: `${practitionerName}: rige desde ahora.` },
+    });
+    if (out.kind === "rejected" || out.kind === "thrown") return showServerError(out.error);
+    if (out.kind !== "ok") return;
+    onDirtyRef.current?.(false);
+    onReload();
   };
 
   const end = async () => {
-    if (!open) return;
+    if (!open || save.busy) return;
     setServerError(null);
     const ok = await confirm({
       title: "¿Dejar de destinar?",
@@ -368,21 +366,14 @@ export function RevenueShareEditorBody({
       tone: "danger",
     });
     if (!ok) return;
-    setPending(true);
-    try {
-      const r = await endRevenueShare({ giverPractitionerId: practitionerId, expectedOpenId: open.id });
-      if (!r.ok) {
-        showServerError(r.error);
-        return;
-      }
-      toast.success("Reparto terminado", { description: `${practitionerName} ya no destina un porcentaje.` });
-      onDirtyRef.current?.(false);
-      onReload();
-    } catch {
-      showServerError("No pudimos terminar el reparto. Revisá la conexión y reintentá.");
-    } finally {
-      setPending(false);
-    }
+    const out = await save.run(() => endRevenueShare({ giverPractitionerId: practitionerId, expectedOpenId: open.id }), {
+      key: "end",
+      success: { title: "Reparto terminado", description: `${practitionerName} ya no destina un porcentaje.` },
+    });
+    if (out.kind === "rejected" || out.kind === "thrown") return showServerError(out.error);
+    if (out.kind !== "ok") return;
+    onDirtyRef.current?.(false);
+    onReload();
   };
 
   // Recibe de alguien y no destina: D-CF2-18 no permite cadenas, así que no hay formulario (se explica por qué).
@@ -425,7 +416,7 @@ export function RevenueShareEditorBody({
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            void submit();
           }}
           style={box}
         >
@@ -531,12 +522,19 @@ export function RevenueShareEditorBody({
             </span>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {open && (
-                <Button variant="ghost" type="button" onClick={() => void end()} disabled={pending}>
+                <Button
+                  variant="ghost"
+                  type="button"
+                  onClick={() => void end()}
+                  busy={save.isBusy("end")}
+                  busyText="Terminando…"
+                  disabled={pending}
+                >
                   Dejar de destinar
                 </Button>
               )}
-              <Button variant="primary" type="submit" disabled={pending || !dirty}>
-                {pending ? "Guardando…" : "Guardar desde ahora"}
+              <Button variant="primary" type="submit" busy={save.isBusy("save")} busyText="Guardando…" disabled={pending || !dirty}>
+                Guardar desde ahora
               </Button>
             </div>
           </div>

@@ -22,6 +22,7 @@ vi.mock("@/lib/invitations", () => proxy());
 vi.mock("@/lib/two-factor", () => proxy());
 vi.mock("@/lib/practitioner-public", () => proxy());
 
+import { ToastProvider } from "@/components/ui/toast";
 import { UsersPanel } from "@/components/configuracion/panels/users-panel";
 import type { InvitationRow, TeamMemberRow } from "@/lib/invitations-types";
 import { passwordResetEmailStatusCopy, reassignBeforeRoleChangeCopy } from "@/lib/invitations-constants";
@@ -77,9 +78,13 @@ const PENDING: InvitationRow[] = [
   },
 ];
 
+
+// CF5-U: `UsersPanel` usa `useSaveAction` (toasts) → `ToastProvider`, como en la app (`UIProviders`).
+const renderPanel = (ui: React.ReactElement) => renderToStaticMarkup(<ToastProvider>{ui}</ToastProvider>);
+
 describe("[IAM-4c] UsersPanel · administración del equipo", () => {
   it("ADMIN: menú de acciones para los miembros, no para sí mismo ni para el dueño", () => {
-    const html = renderToStaticMarkup(<UsersPanel team={TEAM} pending={PENDING} viewerRole="ADMIN" />);
+    const html = renderPanel(<UsersPanel team={TEAM} pending={PENDING} viewerRole="ADMIN" />);
     expect(html).toContain('aria-label="Acciones para Kine Tres"');
     expect(html).toContain('aria-label="Acciones para Secre Cuatro"');
     expect(html).not.toContain('aria-label="Acciones para Admin Dos"');
@@ -88,20 +93,20 @@ describe("[IAM-4c] UsersPanel · administración del equipo", () => {
 
   it("OWNER: puede mandarle el link a otro miembro; su fila propia no tiene menú", () => {
     const team = TEAM.map((m) => ({ ...m, isYou: m.membershipId === "own" }));
-    const html = renderToStaticMarkup(<UsersPanel team={team} pending={[]} viewerRole="OWNER" />);
+    const html = renderPanel(<UsersPanel team={team} pending={[]} viewerRole="OWNER" />);
     expect(html).not.toContain('aria-label="Acciones para Dueña Uno"');
     expect(html).toContain('aria-label="Acciones para Admin Dos"');
   });
 
   it("muestra el badge «Suspendido» con la fecha (en hora AR) y el último link de contraseña enviado", () => {
-    const html = renderToStaticMarkup(<UsersPanel team={TEAM} pending={PENDING} viewerRole="OWNER" />);
+    const html = renderPanel(<UsersPanel team={TEAM} pending={PENDING} viewerRole="OWNER" />);
     expect(html.match(/Suspendido/g)).toHaveLength(1);
     expect(html).toContain("Sin acceso desde el 10/10/2026");
     expect(html).toContain("Link de contraseña enviado · 12/10/2026");
   });
 
   it("las pendientes ya no dicen «Compartí el link» (la lista nunca lo muestra)", () => {
-    const html = renderToStaticMarkup(<UsersPanel team={TEAM} pending={PENDING} viewerRole="OWNER" />);
+    const html = renderPanel(<UsersPanel team={TEAM} pending={PENDING} viewerRole="OWNER" />);
     expect(html).not.toContain("Compartí el link con el invitado");
     // [PF1.1-config · C7] Reenviar / Generar link nuevo / Anular viven en el menú «⋯» de la invitación (cerrado en el
     // render inicial); el rol va en texto, sin el Tag en mayúsculas.
@@ -141,6 +146,8 @@ describe("[PL-Z FX3 H4] cambiar el rol pasa por el step-up", () => {
       .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
       .join("\n");
     expect(code).not.toMatch(/await\s+changeMemberRole\(/);
-    expect(code).toMatch(/run(StepUp)?\(\(\) => changeMemberRole\(/);
+    // CF5-U: `run` de la fila = `useSaveAction({ stepUp: true })` con la `key` de la acción.
+    expect(code).toMatch(/run\("role", \(\) => changeMemberRole\(/);
+    expect(code).toMatch(/useSaveAction\(\{ stepUp: true, errorTo: "inline" \}\)/);
   });
 });

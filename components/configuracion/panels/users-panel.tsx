@@ -1,7 +1,7 @@
 "use client";
 
 import { displayUserName } from "@/lib/display-name";
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Role, TenantVertical } from "@prisma/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,8 @@ import { FormField } from "@/components/ui/form-field";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { IconCheck, IconPlus } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { StepUpProvider, useStepUpAction } from "@/components/account/step-up-modal";
+import { StepUpProvider } from "@/components/account/step-up-modal";
+import { useSaveAction, type Saveable } from "@/hooks/use-save-action";
 import type { InvitationRow, InvitationSendResult, TeamMemberRow } from "@/lib/invitations-types";
 import { CO_OWNER_LABEL, roleLabelWithCoOwner, type TeamMemberView } from "@/lib/co-owner-types";
 import type { TenantPlanUsageView } from "@/lib/tenant-plan-usage-logic";
@@ -48,6 +49,7 @@ import {
   teamRowAccess,
   type TeamViewer,
 } from "./users-co-owner-logic";
+import { TEAM_BUSY_TEXT, TEAM_TOAST, activeTeamAction, emailToast, suspendNotice, type TeamActionKey } from "./users-actions-logic";
 import styles from "../configuracion.module.css";
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
@@ -255,9 +257,17 @@ function TeamRow({
   const isOwnerRow = member.role === "OWNER";
   const vertical = useTenantVertical();
   const label = (r: Role) => roleLabel(r, vertical);
-  const runStepUp = useStepUpAction();
-  const [pending, start] = useTransition();
+  // CF5-U: un `useSaveAction` por fila con una `key` por acción (`users-actions-logic.ts`); antes era un solo
+  // `useTransition` que deshabilitaba la fila sin decir nada y, al salir bien, tampoco. `stepUp` en todas: rol,
+  // «Atiendo pacientes», permisos, co-titular y transferir lo piden (PL-D11, PL-Z H4); en el resto no cuesta nada y,
+  // si el server lo empieza a pedir, abre el modal en vez de mostrar el error crudo. Error → debajo de la fila
+  // (`errorTo: "inline"`, como antes); éxito → toast.
+  const save = useSaveAction({ stepUp: true, errorTo: "inline" });
+  const pending = save.busy;
+  const busyAction = activeTeamAction(save.isBusy);
+  // El modal de transferir dice «Transfiriendo…» en su botón: la fila no lo repite.
   const [notice, setNotice] = useState<RowNotice | null>(null);
+  const rowLine = busyAction && busyAction !== "transfer" ? TEAM_BUSY_TEXT[busyAction] : (save.error ?? notice?.text ?? null);
   const [transferring, setTransferring] = useState(false);
   const suspended = !!member.disabledAt;
   const attends = isClinicalMember(member);
@@ -276,16 +286,13 @@ function TeamRow({
   const confirm = useConfirm();
 
   /**
-   * Corre la action (con step-up si la pide); error → aviso debajo de la fila. Sin `router.refresh()`: las tres
-   * revalidan `/configuracion` y la respuesta de la action ya trae el árbol nuevo (PF-0d, ratchet de refresh).
+   * Corre la action con su `key` y su toast (con step-up si la pide); error → debajo de la fila (`save.error`). Sin
+   * `router.refresh()`: todas revalidan `/configuracion` y la respuesta de la action ya trae el árbol nuevo (PF-0d,
+   * ratchet de refresh): el valor nuevo llega por props (§1d (a)).
    */
-  const run = (fn: () => Promise<{ ok: true } | { ok: false; error: string }>, onOk?: () => void) => {
+  const run = <T,>(key: TeamActionKey, fn: () => Promise<Saveable<T>>, success: string | ((data: T) => string | null)) => {
     setNotice(null);
-    start(async () => {
-      const r = await runStepUp(fn);
-      if (!r.ok) return setNotice({ tone: "error", text: r.error });
-      onOk?.();
-    });
+    return save.run(fn, { key, success });
   };
 
   const changeRole = async (role: Role) => {
@@ -310,7 +317,7 @@ function TeamRow({
     // PL-Z (FX3 H4): pasar a Administrador/a pide step-up (`changeMemberRoleImpl` → `requireStepUp`). Sin `runStepUp`
     // el digest del step-up llegaba crudo como error de la fila; ahora abre el modal y reintenta. Sin
     // `router.refresh()`: la action revalida `/configuracion` (como `run`).
-    run(() => changeMemberRole(member.membershipId, role));
+    void run("role", () => changeMemberRole(member.membershipId, role), TEAM_TOAST.role);
   };
 
   const toggleAttends = async () => {
@@ -324,7 +331,7 @@ function TeamRow({
       tone: next ? undefined : "danger",
     });
     if (!ok) return;
-    run(() => setMemberClinical({ membershipId: member.membershipId, clinical: next }));
+    void run("attends", () => setMemberClinical({ membershipId: member.membershipId, clinical: next }), TEAM_TOAST.attends(next));
   };
 
   const setGrant = async (key: "grantSettings" | "grantBilling", value: boolean) => {
@@ -338,7 +345,9 @@ function TeamRow({
       tone: value ? undefined : "danger",
     });
     if (!ok) return;
-    run(() =>
+    void run(
+      "grant",
+      () =>
       setMemberGrants({
         membershipId: member.membershipId,
         grantSettings: key === "grantSettings" ? value : member.grantSettings,
@@ -346,26 +355,28 @@ function TeamRow({
         // server rechazara también el cambio de «Configuración» (`setMemberGrantsInTx`). No le daba nada (el corte de
         // staff ya le saca `account.billing`), así que se manda en `false`.
         grantBilling: key === "grantBilling" ? value : staff ? false : member.grantBilling,
-      })
+      }),
+      TEAM_TOAST.grant(value)
     );
   };
 
   /**
    * CF3b: «Co-titular» (solo el Titular principal). Confirma al prender (con la matrícula en el texto) y al apagar; corre
-   * con `runStepUp` por si la action pide el código (como los permisos delegados). El aviso de la fila confirma el
-   * cambio para el lector de pantalla (el badge aparece con el árbol nuevo de la action).
+   * con step-up por si la action pide el código (como los permisos delegados). CF5-U: el toast (región viva) confirma
+   * el cambio, también para el lector de pantalla (el badge aparece con el árbol nuevo de la action).
    */
   const toggleCoOwner = async () => {
     const next = !coOwner;
     const ok = await confirm(coOwnerConfirm(who, next, member.license));
     if (!ok) return;
-    run(
-      () => setMemberCoOwner(member.membershipId, next),
-      () => setNotice({ tone: "ok", text: next ? `${who} ahora es co-titular.` : `${who} dejó de ser co-titular.` })
-    );
+    void run("coOwner", () => setMemberCoOwner(member.membershipId, next), TEAM_TOAST.coOwner(who, next));
   };
 
-  const transfer = () => run(() => transferOwnership(member.membershipId), () => setTransferring(false));
+  const transfer = async () => {
+    // El modal se cierra solo si salió (con error queda abierto con lo tipeado y el error debajo de la fila).
+    const o = await run("transfer", () => transferOwnership(member.membershipId), TEAM_TOAST.transfer);
+    if (o.kind === "ok") setTransferring(false);
+  };
 
   const suspend = async () => {
     const ok = await confirm({
@@ -376,18 +387,9 @@ function TeamRow({
       tone: "danger",
     });
     if (!ok) return;
-    setNotice(null);
-    start(async () => {
-      const r = await suspendMember(member.membershipId);
-      if (!r.ok) return setNotice({ tone: "error", text: r.error });
-      const n = r.data.futureBookings;
-      if (n > 0) {
-        setNotice({
-          tone: "warn",
-          text: `Tiene ${n} turno${n === 1 ? "" : "s"} futuro${n === 1 ? "" : "s"}: siguen agendados. Reasignalos o cancelalos si no los va a atender.`,
-        });
-      }
-    });
+    const o = await run("suspend", () => suspendMember(member.membershipId), TEAM_TOAST.suspend);
+    const warn = o.kind === "ok" ? suspendNotice(o.data.futureBookings) : null;
+    if (warn) setNotice({ tone: "warn", text: warn });
   };
 
   const reactivate = async () => {
@@ -397,11 +399,7 @@ function TeamRow({
       confirmLabel: "Reactivar",
     });
     if (!ok) return;
-    setNotice(null);
-    start(async () => {
-      const r = await reactivateMember(member.membershipId);
-      if (!r.ok) setNotice({ tone: "error", text: r.error });
-    });
+    void run("reactivate", () => reactivateMember(member.membershipId), TEAM_TOAST.reactivate);
   };
 
   const sendReset = async () => {
@@ -411,12 +409,13 @@ function TeamRow({
       confirmLabel: "Mandar link",
     });
     if (!ok) return;
-    setNotice(null);
-    start(async () => {
-      const r = await sendMemberPasswordReset(member.membershipId);
-      if (!r.ok) return setNotice({ tone: "error", text: r.error });
-      setNotice(passwordResetEmailStatusCopy(r.data.emailStatus, r.data.emailReason));
-    });
+    // El toast solo si el mail salió; si no, el motivo queda en la fila (es lo que hay que hacer después).
+    const o = await run("reset", () => sendMemberPasswordReset(member.membershipId), (d) =>
+      emailToast(d.emailStatus === "sent", TEAM_TOAST.reset)
+    );
+    if (o.kind === "ok" && o.data.emailStatus !== "sent") {
+      setNotice(passwordResetEmailStatusCopy(o.data.emailStatus, o.data.emailReason));
+    }
   };
 
   const remove = async () => {
@@ -428,11 +427,7 @@ function TeamRow({
       tone: "danger",
     });
     if (!ok) return;
-    setNotice(null);
-    start(async () => {
-      const r = await removeMember(member.membershipId);
-      if (!r.ok) setNotice({ tone: "error", text: r.error });
-    });
+    void run("remove", () => removeMember(member.membershipId), TEAM_TOAST.remove(who));
   };
 
   const lastReset = member.lastPasswordResetEmail;
@@ -492,7 +487,7 @@ function TeamRow({
             Sin acceso desde el {member.disabledAt.toLocaleDateString("es-AR", tz)}
           </div>
         )}
-        {!notice && lastReset && (
+        {!notice && !save.error && lastReset && (
           <div style={{ fontSize: 11, marginTop: 2, color: lastReset.status === "sent" ? "var(--navy-500)" : "var(--danger-fg)" }}>
             {lastReset.status === "sent" ? "Link de contraseña enviado" : "Link de contraseña no enviado"}
             {` · ${lastReset.at.toLocaleDateString("es-AR", tz)}`}
@@ -508,6 +503,7 @@ function TeamRow({
         <select
           value={member.role}
           disabled={member.isYou || pending || locked}
+          aria-busy={save.isBusy("role") || undefined}
           onChange={(e) => changeRole(e.target.value as Role)}
           aria-label={`Rol de ${who}`}
           aria-describedby={locked ? lockId : undefined}
@@ -531,7 +527,7 @@ function TeamRow({
       )}
       <div style={{ textAlign: "right", flex: "0 0 32px" }}>
         {/* Sin menú en la fila propia; quien no es Titular no toca al Titular (IAM-D3) ni, CF3b, a otro co-titular. */}
-        {!member.isYou && !locked && <MemberActionsMenu who={who} actions={actions} disabled={pending} />}
+        {!member.isYou && !locked && <MemberActionsMenu who={who} actions={actions} disabled={pending} busy={busyAction !== null && busyAction !== "role"} />}
       </div>
 
       {(showAttends || showCoOwner || showGrants || showTurnero) && (
@@ -616,11 +612,16 @@ function TeamRow({
         </div>
       )}
 
-      {notice && (
-        <div role="status" style={{ flex: "1 1 100%", fontSize: 11.5, color: NOTICE_COLOR[notice.tone] }}>
-          {notice.text}
-        </div>
-      )}
+      {/* CF5-U: mientras guarda, la fila lo dice desde el clic; el error del server queda acá (como antes). La región
+          viva se monta siempre (una que aparece junto con su texto no la anuncian todos los lectores). */}
+      <div
+        role="status"
+        data-row-status
+        className={rowLine ? undefined : "k-sr-only"}
+        style={{ flex: "1 1 100%", fontSize: 11.5, color: rowLineColor(busyAction, save.error, notice) }}
+      >
+        {rowLine}
+      </div>
       {transferring && (
         <TransferOwnershipModal
           member={member}
@@ -636,6 +637,12 @@ function TeamRow({
 }
 
 /** Un permiso delegado: checkbox nativo (teclado y lector de pantalla sin trabajo extra), 44 px de alto táctil. */
+function rowLineColor(busy: TeamActionKey | null, error: string | null, notice: RowNotice | null): string {
+  if (busy) return "var(--navy-500)";
+  if (error) return NOTICE_COLOR.error;
+  return notice ? NOTICE_COLOR[notice.tone] : NOTICE_COLOR.ok;
+}
+
 function GrantCheckbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--navy-900)", minHeight: 44, cursor: "pointer" }}>
@@ -708,8 +715,8 @@ function TransferOwnershipModal({
           <Button type="button" variant="ghost" onClick={onCancel} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" disabled={!ok || pending}>
-            {pending ? "Transfiriendo…" : "Transferir titularidad"}
+          <Button type="submit" variant="primary" disabled={!ok || pending} busy={pending} busyText="Transfiriendo…">
+            Transferir titularidad
           </Button>
         </div>
       </form>
@@ -720,7 +727,18 @@ function TransferOwnershipModal({
 type MemberAction = { label: string; onSelect: () => void; danger?: boolean };
 
 /** Menú «⋯» de la fila (mismo patrón que `components/patients/patient-row-actions.tsx`: cierra con click afuera o Escape). */
-function MemberActionsMenu({ who, actions, disabled }: { who: string; actions: MemberAction[]; disabled?: boolean }) {
+function MemberActionsMenu({
+  who,
+  actions,
+  disabled,
+  busy,
+}: {
+  who: string;
+  actions: MemberAction[];
+  disabled?: boolean;
+  /** CF5-U: una acción del menú está guardando (cursor de progreso; el texto lo dice la fila). */
+  busy?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -749,6 +767,7 @@ function MemberActionsMenu({ who, actions, disabled }: { who: string; actions: M
         aria-label={`Acciones para ${who}`}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-busy={busy || undefined}
         // PL-Z M4: era 28×28, por debajo del target táctil de 44 px.
         style={{
           width: 44,
@@ -757,7 +776,7 @@ function MemberActionsMenu({ who, actions, disabled }: { who: string; actions: M
           border: "none",
           background: open ? "rgba(31,79,190,0.1)" : "transparent",
           color: "var(--navy-500)",
-          cursor: disabled ? "default" : "pointer",
+          cursor: busy ? "progress" : disabled ? "default" : "pointer",
           fontSize: 16,
           fontWeight: 700,
         }}
@@ -808,28 +827,26 @@ function MemberActionsMenu({ who, actions, disabled }: { who: string; actions: M
  */
 function PendingInviteRow({ invite }: { invite: InvitationRow }) {
   const vertical = useTenantVertical();
-  const [pending, start] = useTransition();
+  // CF5-U: claves por acción y toast (solo si el mail salió: si no, el modal del resultado dice por qué).
+  const save = useSaveAction({ stepUp: true, errorTo: "inline" });
+  const pending = save.busy;
+  const busyAction = activeTeamAction(save.isBusy);
   const [shareResult, setShareResult] = useState<InvitationSendResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const error = save.error;
   const confirm = useConfirm();
 
-  const run = (fn: () => Promise<{ ok: true; data: InvitationSendResult } | { ok: false; error: string }>) => {
-    setError(null);
-    start(async () => {
-      const r = await fn();
-      if (r.ok) {
-        setShareResult(r.data);
-      } else setError(r.error);
-    });
+  const run = async (key: "resend" | "regen", fn: () => Promise<Saveable<InvitationSendResult>>) => {
+    const o = await save.run(fn, { key, success: (d) => emailToast(d.emailSent, TEAM_TOAST[key]) });
+    if (o.kind === "ok") setShareResult(o.data);
   };
-  const resend = () => run(() => resendInvitation(invite.id));
+  const resend = () => void run("resend", () => resendInvitation(invite.id));
   const regen = async () => {
     const ok = await confirm({
       title: "¿Generar un link nuevo?",
       message: "Los links que ya mandaste dejan de funcionar y le llega un mail nuevo al invitado.",
       confirmLabel: "Generar link nuevo",
     });
-    if (ok) run(() => regenerateInvitationUrl(invite.id));
+    if (ok) await run("regen", () => regenerateInvitationUrl(invite.id));
   };
   const revoke = async () => {
     const ok = await confirm({
@@ -839,11 +856,7 @@ function PendingInviteRow({ invite }: { invite: InvitationRow }) {
       tone: "danger",
     });
     if (!ok) return;
-    setError(null);
-    start(async () => {
-      const r = await revokeInvitation(invite.id);
-      if (!r.ok) setError(r.error);
-    });
+    await save.run(() => revokeInvitation(invite.id), { key: "revoke", success: TEAM_TOAST.revoke });
   };
 
   const tz = { timeZone: "America/Argentina/Buenos_Aires" } as const;
@@ -882,7 +895,10 @@ function PendingInviteRow({ invite }: { invite: InvitationRow }) {
               {invite.sendCount > 1 && ` · ${invite.sendCount} envíos`}
             </div>
           )}
-          {error && <div style={{ fontSize: 11, color: "var(--danger-fg)", marginTop: 2 }}>{error}</div>}
+          {/* CF5-U: «Reenviando…» desde el clic (el menú «⋯» no tiene botón que lo diga); después, el error si lo hubo. */}
+          <div role="status" data-invite-status className={busyAction || error ? undefined : "k-sr-only"} style={{ fontSize: 11, color: busyAction ? "var(--navy-500)" : "var(--danger-fg)", marginTop: 2 }}>
+            {busyAction ? TEAM_BUSY_TEXT[busyAction] : error}
+          </div>
         </div>
         {/* C7: el rol en texto, como lo muestra el selector de un miembro (el Tag lo ponía en mayúsculas). */}
         <span data-invite-role style={{ fontSize: 12.5, fontWeight: 600, color: "var(--navy-700)", flex: "0 0 auto" }}>
@@ -893,7 +909,7 @@ function PendingInviteRow({ invite }: { invite: InvitationRow }) {
           {invite.expiresAt.toLocaleDateString("es-AR", tz)}
         </span>
         <div style={{ textAlign: "right", flex: "0 0 32px" }}>
-          <MemberActionsMenu who={`${invite.firstName} ${invite.lastName}`.trim() || "la invitación"} actions={actions} disabled={pending} />
+          <MemberActionsMenu who={`${invite.firstName} ${invite.lastName}`.trim() || "la invitación"} actions={actions} disabled={pending} busy={pending} />
         </div>
       </li>
       {shareResult && <ShareInviteModal result={shareResult} onClose={() => setShareResult(null)} />}
@@ -910,8 +926,10 @@ function InviteModal({
   onSuccess: (result: InvitationSendResult) => void;
   seats?: TenantPlanUsageView["seats"];
 }) {
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-U: «Creando…» desde el clic y toast al cerrar (§1d: Modal que se cierra → toast); error en el modal.
+  const save = useSaveAction({ stepUp: true, errorTo: "inline" });
+  const pending = save.busy;
+  const error = save.error;
   const vertical = useTenantVertical();
   // Controlado solo para mostrar la descripción del rol elegido debajo: un
   // <option> nativo no admite una segunda línea. El valor sigue viajando por
@@ -921,10 +939,12 @@ function InviteModal({
   // (el server igual lo frena con `seatsFullCopy`).
   const noSeat = !!seats && !canAddSeat(seats.byKind, seatKindOf({ role, clinical: role === "PRACTITIONER" }));
 
-  const submit = (formData: FormData) => {
-    setError(null);
-    start(async () => {
-      const r = await createInvitation({
+  const submit = async (formData: FormData) => {
+    // Enter envía igual con el botón en «Creando…»: la guardia va acá (§1b).
+    if (save.busy || noSeat) return;
+    const o = await save.run(
+      () =>
+        createInvitation({
         email: String(formData.get("email") ?? ""),
         firstName: String(formData.get("firstName") ?? ""),
         lastName: String(formData.get("lastName") ?? ""),
@@ -934,17 +954,21 @@ function InviteModal({
           | "ASSISTANT"
           | "BILLING",
         specialty: String(formData.get("specialty") ?? ""),
-      });
-      if (!r.ok) setError(r.error);
-      else {
-        onSuccess(r.data);
-      }
-    });
+        }),
+      { key: "invite", success: TEAM_TOAST.invite }
+    );
+    if (o.kind === "ok") onSuccess(o.data);
   };
 
   return (
     <Modal onClose={onClose} title="Invitar usuario" width={520}>
-      <form action={submit} style={{ display: "grid", gap: 12 }}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit(new FormData(e.currentTarget));
+        }}
+        style={{ display: "grid", gap: 12 }}
+      >
         <FormField label="Email" name="email" type="email" required placeholder="nombre@ejemplo.com" />
         <div className={styles.twoCol}>
           <FormField label="Nombre" name="firstName" required />
@@ -979,8 +1003,8 @@ function InviteModal({
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" disabled={pending || noSeat}>
-            {pending ? "Creando…" : "Crear invitación"}
+          <Button type="submit" variant="primary" disabled={pending || noSeat} busy={save.isBusy("invite")} busyText="Creando…">
+            Crear invitación
           </Button>
         </div>
       </form>

@@ -67,7 +67,8 @@ export const MI_AGENDA_COPY = {
   // CF4 PNU (D-CF4-5): lo que queda de la sección «Avisos» en «Mi agenda».
   // ZF2 (ZB-13): sin «ahora» (envejece).
   avisosLine: "Los avisos de turnos por mail y al celular están en",
-  avisosLink: "Configuración › Avisos",
+  // CF5-R (E5): el nombre de la pestaña, que es lo que el link abre (adentro de Configuración «Configuración ›» sobraba).
+  avisosLink: "Avisos",
   sectionWeek: "Días y horarios",
   weekIntro: "Los días y horarios en que atendés cada semana, en cada sede.",
   sectionExceptions: "Vacaciones y días especiales",
@@ -137,7 +138,8 @@ export const MI_AGENDA_COPY = {
   pushNoVapid: "Los avisos en el celular y la compu todavía no están disponibles.",
   pushChecking: "Revisando este dispositivo…",
   pushIos:
-    "En iPhone y iPad las notificaciones funcionan con la app instalada: Compartir → Agregar a inicio, y activalas desde ahí",
+    // CF5-R (E5): un camino fuera de la app (el menú de Safari) va en prosa, no con «Compartir → Agregar a inicio».
+    "En iPhone y iPad las notificaciones funcionan con la app instalada: tocá Compartir y después Agregar a inicio. Activalas desde la app",
   // CF4 PNU: sin «te siguen llegando por mail»: al Titular que no atiende no le llega ningún mail de turnos.
   pushUnsupported: "Este navegador no permite notificaciones.",
   pushDenied:

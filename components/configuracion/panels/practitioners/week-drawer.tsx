@@ -8,11 +8,14 @@
  * tocar «Editar horario» (con precarga en hover/foco del botón). Es el formulario más pesado de Configuración y la
  * mayoría de las visitas a Profesionales solo miran la semana.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS, pathHintFor } from "@/lib/path-hints";
 import type { LocationRow } from "@/lib/locations-schemas";
 import type { PractitionerScheduleView } from "@/lib/practitioner-schedule-schemas";
 import { getPractitionerSchedule, savePractitionerWeek } from "@/lib/practitioner-schedule";
@@ -44,7 +47,9 @@ import { RangeRowsEditor, infoBox, linkBtn } from "@/components/schedule/range-r
  * el server la conserva al guardar (`savePractitionerWeek`); cambiar la sede de la franja la suelta (la FK la ata a
  * su sede). Esconder es UX: la barrera es el server (403 a una sala nueva).
  */
-const ROOMS_UPSELL = "Las salas vienen con los planes Clínica y Libre. El plan se cambia en Configuración → Plan y uso.";
+// CF5-R (E5, UX §4): sin «Configuración → Plan y uso»: el lugar es un link (`PathHintLink`; adentro de Configuración
+// cambia de pestaña con el dirty-guard, y si el lector no ve «Plan y uso» queda el texto sin link).
+const ROOMS_UPSELL = "Las salas vienen con los planes Clínica y Libre. El plan se cambia en";
 
 const CONFLICT_CHECK_EVERY_MS = 5_000;
 
@@ -72,7 +77,10 @@ export function WeekDrawer({
 }) {
   const toast = useToast();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
+  // CF5-R (§32): el guardado pasa por `useSaveAction` (un throw ya no llega al error boundary y el botón dice
+  // «Guardando…» en el mismo clic). `errorTo: "none"`: el error va al `ErrorBox` del drawer junto con las filas marcadas.
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
   const [draft, setDraft] = useState<WeekDraft>(() => draftFromView(view, primaryLocationId));
   const [baseline, setBaseline] = useState(() => weekSignature(draft));
   const [version, setVersion] = useState<string | null>(view.version);
@@ -182,7 +190,8 @@ export function WeekDrawer({
     setAttempted(false);
   };
 
-  const save = () => {
+  const submit = () => {
+    if (save.busy) return;
     setAttempted(true);
     setFormError(null);
     setServerErrors({});
@@ -197,12 +206,15 @@ export function WeekDrawer({
       setFormError("Revisá las franjas marcadas.");
       return;
     }
-    start(async () => {
-      const r = await savePractitionerWeek(practitionerId, ranges, version);
-      if (r.ok) {
-        toast.success(`Horario de ${practitionerName} guardado`);
+    void (async () => {
+      const out = await save.run(() => savePractitionerWeek(practitionerId, ranges, version), {
+        key: "week",
+        // Drawer que se cierra al guardar → toast (§1d). El valor nuevo reaparece por `onSaved` (recarga la semana).
+        success: `Horario de ${practitionerName} guardado`,
+      });
+      if (out.kind === "ok") {
         // SR1c: choques con horarios especiales futuros de otros = aviso, se guarda igual.
-        const warnings = r.data?.warnings ?? [];
+        const warnings = out.data?.warnings ?? [];
         if (warnings.length > 0) {
           toast.warning(warnings.length === 1 ? "Revisá un día" : `Revisá ${warnings.length} días`, {
             description: warnings.join(" "),
@@ -211,11 +223,16 @@ export function WeekDrawer({
         onSaved();
         return;
       }
-      setServerErrors(fieldErrorsToRowErrors(r.fieldErrors, keys));
-      setFormError(r.error);
+      if (out.kind === "thrown") {
+        setFormError(out.error);
+        return;
+      }
+      if (out.kind !== "rejected") return;
+      setServerErrors(fieldErrorsToRowErrors(out.fieldErrors, keys));
+      setFormError(out.error);
       // ¿Fue el optimistic lock? La action no tipa el motivo: se confirma
       // mirando si la versión guardada cambió.
-      if (!r.fieldErrors) {
+      if (!out.fieldErrors) {
         try {
           const fresh = await getPractitionerSchedule(practitionerId);
           if (fresh && fresh.version !== version) setConflict(true);
@@ -223,7 +240,7 @@ export function WeekDrawer({
           /* el mensaje del server ya está a la vista */
         }
       }
-    });
+    })();
   };
 
   const openCopy = (dow: number) => {
@@ -416,7 +433,13 @@ export function WeekDrawer({
           })}
         </div>
 
-        {!roomsOn && <div style={{ fontSize: 12, color: "var(--navy-500)" }}>{ROOMS_UPSELL}</div>}
+        {!roomsOn && (
+          <div style={{ fontSize: 12, color: "var(--navy-500)" }} data-rooms-upsell>
+            {/* Con la semana editada, sin link: cambiar de pestaña desmonta este drawer y el dirty-guard de
+                Configuración no ve su borrador (solo el de los editores en línea). Se lee igual, sin perder nada. */}
+            {ROOMS_UPSELL} <PathHintLink hint={pathHintFor(PATH_HINTS.plan, !dirty)} />.
+          </div>
+        )}
 
         {formError && <ErrorBox>{formError}</ErrorBox>}
 
@@ -424,11 +447,13 @@ export function WeekDrawer({
           <Button
             type="button"
             variant="primary"
-            onClick={save}
+            onClick={submit}
+            busy={save.isBusy("week")}
+            busyText="Guardando…"
             disabled={pending || (!dirty && !view.isFallback)}
             style={{ width: "100%", justifyContent: "center" }}
           >
-            {pending ? "Guardando…" : view.isFallback && !dirty ? "Guardar como horario propio" : "Guardar horario"}
+            {view.isFallback && !dirty ? "Guardar como horario propio" : "Guardar horario"}
           </Button>
           <Button
             type="button"

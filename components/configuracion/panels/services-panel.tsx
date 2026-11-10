@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,9 @@ import { IconPlus } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { MoneyInput } from "@/components/ui/money-input";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { PATH_HINTS } from "@/lib/path-hints";
 import { formatARS } from "@/lib/format";
 import { SERVICE_COLORS } from "@/lib/service-colors";
 import { DISCIPLINES, type Discipline } from "@/lib/plans-constants";
@@ -26,6 +29,7 @@ import { ErrorBox } from "../controls";
 import styles from "../configuracion.module.css";
 import { PracticePicker, type PickedPractice } from "../catalog/practice-picker";
 import { durationOptionsWith } from "@/lib/service-durations";
+import { CATALOG_SAVE_COPY } from "./catalog-save-copy";
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
@@ -255,17 +259,22 @@ function ServiceModal({
   ownPractitionerId?: string | null;
   onClose: () => void;
 }) {
-  const [pending, start] = useTransition();
+  // CF5-G: alta, edición y baja con `useSaveAction`: «Guardando…»/«Eliminando…» en el botón al instante, error
+  // inline (el Drawer queda abierto con lo cargado y su dirty-guard) y toast al cerrar (§1d). Un throw (sin red) ya no
+  // tira la pantalla entera. La lista se actualiza por la revalidación de `/configuracion`.
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
   const router = useRouter();
   // CF4 (LU): versión fijada al abrir el drawer; un re-render con la lista refrescada no la cambia (ver arriba).
   const [version] = useState<string | undefined>(() => service?.updatedAt);
   const failed = (message: string) => {
-    setError(message);
     if (message === SERVICES_COPY.stale || message === SERVICES_COPY.staleDelete) router.refresh(); // refresh-ok: stale de versión (CF4 LU): la action no revalidó
   };
   const scopeChoice = !service && !!ownPractitionerId;
   const [forClinic, setForClinic] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Error local (precio inválido, antes de llamar al server) o el del guardado.
+  const [localError, setError] = useState<string | null>(null);
+  const error = localError ?? save.error;
   const [color, setColor] = useState<string | null>(service?.color ?? null);
   // Precio controlado en centavos (MoneyInput). Antes era `type=number
   // step=50` leído con `parseARS`: "1500.5" del input numérico se leía como
@@ -301,12 +310,14 @@ function ServiceModal({
   const { dirty, onFormInput } = useFormDirty(formRef, { priceCents, color, practiceId: practice?.id ?? null });
 
   const submit = (formData: FormData) => {
+    // Enter envía igual con el botón ocupado: la guardia va acá (diseño §1b).
+    if (save.busy) return;
     setError(null);
     if (priceInvalid) {
       setError("Revisá el precio: el monto no es válido.");
       return;
     }
-    start(async () => {
+    void save.run<unknown>(async () => {
       const payload = {
         name: String(formData.get("name") ?? ""),
         description: String(formData.get("description") ?? ""),
@@ -325,29 +336,29 @@ function ServiceModal({
       const r = service
         ? await updateService(service.id, payload, version)
         : await createService(scopeChoice ? { ...payload, forClinic } : payload);
-      if (!r.ok) failed(r.error);
-      else {
-        onClose();
-      }
+      return r;
+    }, { success: service ? CATALOG_SAVE_COPY.serviceSaved : CATALOG_SAVE_COPY.serviceCreated }).then((out) => {
+      if (out.kind === "rejected") failed(out.error);
+      else if (out.kind === "ok") onClose();
     });
   };
 
   const confirm = useConfirm();
   const onDelete = async () => {
-    if (!service) return;
+    if (!service || save.busy) return;
     const ok = await confirm({
       title: `¿Eliminar el servicio "${service.name}"?`,
       confirmLabel: "Eliminar",
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await deleteService(service.id, version);
-      if (!r.ok) failed(r.error);
-      else {
-        onClose();
-      }
+    setError(null);
+    const out = await save.run(() => deleteService(service.id, version), {
+      key: "delete",
+      success: CATALOG_SAVE_COPY.serviceDeleted,
     });
+    if (out.kind === "rejected") failed(out.error);
+    else if (out.kind === "ok") onClose();
   };
 
   return (
@@ -469,9 +480,15 @@ function ServiceModal({
             (hasPlanes
               ? "Vacío = ilimitado (kinesiología: varios pacientes en paralelo). Poné 1 para osteopatía (un turno por horario)."
               : "Vacío = ilimitado (varios pacientes en paralelo). Poné 1 para un solo turno por horario.") +
-            " El cupo es por servicio. Un profesional no atiende servicios distintos a la vez salvo que lo actives en Profesionales → Horarios («Atiende servicios distintos a la vez»)."
+            " El cupo es por servicio."
           }
         />
+        {/* CF5-G (UX §4): el camino a «Horarios de Profesionales» pasa a link (cambia de pestaña con el dirty-guard). Va
+            fuera del `hint` porque `FormField` solo acepta texto ahí. */}
+        <div data-cupo-scope-hint style={{ fontSize: 12, color: "var(--navy-500)", marginTop: -6, lineHeight: 1.45 }}>
+          Un profesional no atiende servicios distintos a la vez salvo que lo actives en{" "}
+          <PathHintLink hint={PATH_HINTS["profesionales#horarios"]} /> («Atiende servicios distintos a la vez»).
+        </div>
         <ServiceOwnerFields
           practitioners={practitioners}
           ownPractitionerId={scopeChoice ? ownPractitionerId : null}
@@ -525,10 +542,12 @@ function ServiceModal({
           <Button
             type="submit"
             variant="primary"
+            busy={save.isBusy()}
+            busyText="Guardando…"
             disabled={pending}
             style={{ width: "100%", justifyContent: "center" }}
           >
-            {pending ? "Guardando…" : "Guardar"}
+            Guardar
           </Button>
           <Button
             type="button"
@@ -542,8 +561,9 @@ function ServiceModal({
           {service && (
             <button
               type="button"
-              onClick={onDelete}
+              onClick={() => void onDelete()}
               disabled={pending}
+              aria-busy={save.isBusy("delete") || undefined}
               style={{
                 background: "transparent",
                 border: "none",
@@ -556,7 +576,7 @@ function ServiceModal({
                 padding: "6px 0",
               }}
             >
-              Eliminar
+              {save.isBusy("delete") ? "Eliminando…" : "Eliminar"}
             </button>
           )}
         </div>

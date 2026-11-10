@@ -69,3 +69,27 @@ export async function retryWithForce<R extends ({ ok: true } | ({ ok: false; err
   }
   return { kind: "error", error: "No pudimos actualizar el turno" };
 }
+
+/**
+ * CF5-T (§32, diseño UX §1d) · toasts de éxito de «Reprogramar» y «Editar» del drawer. Antes solo salía un toast
+ * (`info`) cuando había una línea informativa (`notice` del plan o el aviso del tope por intervalo): sin ella el drawer
+ * cerraba el form en silencio y no se sabía si había guardado. Regla de §1d: un form que se cierra al guardar → toast
+ * de éxito; la línea informativa (`successInfoText`) va como descripción. Puros, para el test `[CF5-T4]`.
+ */
+export type DrawerSuccessToast = { title: string; description?: string };
+
+export const RESCHEDULE_TOAST_TITLE = "Turno reprogramado";
+export const EDIT_DETAILS_TOAST_TITLE = "Cambios guardados";
+
+function withInfo(title: string, r: Parameters<typeof successInfoText>[0]): DrawerSuccessToast {
+  const info = successInfoText(r);
+  return info ? { title, description: info } : { title };
+}
+
+export function rescheduleToast(r: Parameters<typeof successInfoText>[0]): DrawerSuccessToast {
+  return withInfo(RESCHEDULE_TOAST_TITLE, r);
+}
+
+export function editDetailsToast(r: Parameters<typeof successInfoText>[0]): DrawerSuccessToast {
+  return withInfo(EDIT_DETAILS_TOAST_TITLE, r);
+}

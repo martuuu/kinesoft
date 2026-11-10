@@ -205,12 +205,15 @@ describe("SR-U4 RoomDayView — render", () => {
     expect(render({ fallback: "Centro" }).html).toContain("Mostrando las salas de Centro. Elegí otra sede arriba.");
   });
 
-  it("[SRZ-FX2a B3] vacío con permiso de configurar: 'Cargalas en Configuración › Sedes.'", () => {
+  it("[SRZ-FX2a B3][CF5-M] vacío con permiso de configurar: «Cargalas en [Sedes] de Configuración.» con link", () => {
     const empty = buildRoomColumns([], [], { dayKey: DAY, zoom: 30, now: NOW, assignments: {} });
     const html = renderToStaticMarkup(
       <RoomDayView dayKey={DAY} layout={empty} zoom={30} density="compact" now={NOW} onSlotClick={() => {}} onBookingClick={() => {}} practitionerById={{}} canConfigureRooms />
     );
-    expect(html).toContain("Esta sede no tiene salas. Cargalas en Configuración › Sedes.");
+    const text = html.replace(/<[^>]+>/g, "");
+    expect(text).toContain("Esta sede no tiene salas. Cargalas en Sedes de Configuración.");
+    expect(html).toContain('href="/configuracion?tab=sedes"');
+    expect(text).not.toMatch(/[→›]/);
     expect(html).not.toContain("Pedile");
   });
 

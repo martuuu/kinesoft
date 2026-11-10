@@ -3,11 +3,13 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SessionExerciseStatus } from "@prisma/client";
 import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { Button } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save-button";
+import { useSaveAction, type SaveAction } from "@/hooks/use-save-action";
 import { Avatar } from "@/components/ui/avatar";
 import { IconArrow, IconCheck, IconPlus, IconX } from "@/components/ui/icons";
 import { SortableList } from "@/components/ui/sortable-list";
@@ -32,6 +34,9 @@ import type { FichaDrawerProps, FichaFormCreateMode } from "@/components/fichas/
 import {
   AGENDAR_PARAM,
   SEGUIMIENTO_COPY,
+  SEGUIMIENTO_SAVE_COPY,
+  SESSION_SAVE_OPTIONS,
+  createPatchCoalescer,
   dischargeCopy,
   isSessionWithoutEvolution,
   sameSessionMetaDraft,
@@ -157,8 +162,15 @@ export function SessionDetail({
   const editable = !completed || unrecorded;
   const diagnosis = session.program.case?.diagnoses?.[0]?.condition?.name ?? null;
   const discipline = session.program.discipline ?? null;
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-H (§32): un solo hook para «Cerrar sesión», «Registrar sesión» y «Guardar anotaciones» (las tres escriben la
+  // meta de la misma sesión: nunca dos a la vez). Antes eran transitions async sin try: un throw (sin red, deploy
+  // nuevo) llegaba al error boundary y se perdían las anotaciones sin guardar. Re-render: (a) las tres revalidan
+  // /seguimiento/[id] y el borrador vuelve a coincidir con las props.
+  const save = useSaveAction({ errorTo: "inline" });
+  // Dónde se pinta `save.error`: el de «Guardar anotaciones» en la tarjeta de anotaciones (como antes), el resto arriba.
+  const [errorAt, setErrorAt] = useState<"top" | "notes">("top");
+  // Validación del cliente (antes de llamar al server): no pasa por el hook.
+  const [localError, setLocalError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   // D22: el cierre devolvió `suggestDischarge` → banner "¿Le das el alta?".
   // Nunca se autocompleta el plan: el alta se da desde la tab Planes.
@@ -189,44 +201,54 @@ export function SessionDetail({
   });
 
   const finish = async () => {
-    setError(null);
+    if (save.busy) return;
+    setLocalError(null);
     const ok = await confirm({
       title: "¿Cerrar la sesión?",
       message: "Se marca como realizada con las anotaciones y el RPE que cargaste. Los ejercicios pendientes quedan como hechos.",
       confirmLabel: "Cerrar sesión",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await completeSessionFromSeguimiento(session.id, sessionMetaPayload(draft));
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      if (r.data.suggestDischarge) setDischargeSuggested(true);
-      // PF1.2 (C-PF4): `completeSessionFromSeguimiento` revalida /seguimiento/[id]: sin `router.refresh()`.
-    });
+    setErrorAt("top");
+    const out = await save.run(
+      () => completeSessionFromSeguimiento(session.id, sessionMetaPayload(draft)),
+      SESSION_SAVE_OPTIONS.finish
+    );
+    // PF1.2 (C-PF4): `completeSessionFromSeguimiento` revalida /seguimiento/[id]: sin `router.refresh()`.
+    if (out.kind === "ok" && out.data.suggestDischarge) setDischargeSuggested(true);
   };
 
-  const loadEvolution = () => {
-    setError(null);
+  const loadEvolution = async () => {
+    // `aria-disabled` no frena un Enter ni un segundo clic en el mismo tick: la guardia va acá también.
+    if (save.busy || !dirty) return;
+    setLocalError(null);
     setInfo(null);
     const meta = sessionMetaPayload(draft);
     if (Object.values(meta).every((v) => v == null)) {
-      setError(SEGUIMIENTO_COPY.evolutionEmpty);
+      setLocalError(SEGUIMIENTO_COPY.evolutionEmpty);
       return;
     }
-    start(async () => {
-      const r = await loadSessionEvolution(session.id, meta);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      // `loaded:false` = ya tenía evolución (p. ej. una EVA vieja que el DTO no trae):
-      // el server no pisa y se avisa en vez de fingir que se guardó.
-      if (!r.data.loaded) setInfo(SEGUIMIENTO_COPY.evolutionAlreadyLoaded);
-      // PF1.2 (C-PF4): `loadSessionEvolution` revalida /seguimiento/[id]: sin `router.refresh()`.
-    });
+    setErrorAt("top");
+    // `loaded:false` = ya tenía evolución: se avisa abajo, sin toast de éxito (`sessionRecordToast`).
+    const out = await save.run(() => loadSessionEvolution(session.id, meta), SESSION_SAVE_OPTIONS.evolution);
+    // PF1.2 (C-PF4): `loadSessionEvolution` revalida /seguimiento/[id]: sin `router.refresh()`.
+    if (out.kind === "ok" && !out.data.loaded) setInfo(SEGUIMIENTO_COPY.evolutionAlreadyLoaded);
   };
+
+  const saveNotes = async () => {
+    if (save.busy || !dirty) return;
+    setLocalError(null);
+    setErrorAt("notes");
+    // Antes un error acá se tragaba: el kine veía sus notas en pantalla y creía que estaban guardadas. PF1.2 (C-PF4):
+    // `updateSessionMeta` revalida /seguimiento/[id]: sin refresh. CF5-H: «Guardado ✓» en el botón + toast (diseño §2).
+    await save.run(
+      () => updateSessionMeta({ sessionId: session.id, ...sessionMetaPayload(draft) }),
+      SESSION_SAVE_OPTIONS.notes
+    );
+  };
+
+  const topError = localError ?? (errorAt === "top" ? save.error : null);
+  const notesError = errorAt === "notes" ? save.error : null;
 
   return (
     // ev2-seguimiento-detalle-1024: la grilla fija 260 / 1fr / 320 dejaba la columna central en ~130 px a 1024 con el
@@ -319,12 +341,18 @@ export function SessionDetail({
             ) : (
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
                 {canSchedule && (
-                  <Button variant="ghost" onClick={() => setScheduleOpen(true)} disabled={pending}>
+                  <Button variant="ghost" onClick={() => setScheduleOpen(true)} disabled={save.busy}>
                     {SEGUIMIENTO_COPY.agendar}
                   </Button>
                 )}
-                <Button variant="primary" onClick={finish} disabled={pending}>
-                  {pending ? "Cerrando…" : "Cerrar sesión"} <IconArrow size={12} />
+                <Button
+                  variant="primary"
+                  onClick={() => void finish()}
+                  disabled={save.busy}
+                  busy={save.isBusy(SESSION_SAVE_OPTIONS.finish.key)}
+                  busyText={SEGUIMIENTO_SAVE_COPY.closing}
+                >
+                  Cerrar sesión <IconArrow size={12} />
                 </Button>
               </div>
             )}
@@ -342,7 +370,7 @@ export function SessionDetail({
                     }}
                     onPointerEnter={() => void loadNoteEditor()}
                     onFocus={() => void loadNoteEditor()}
-                    disabled={pending}
+                    disabled={save.busy}
                   >
                     {SEGUIMIENTO_COPY.cargarEvolucionHc}
                   </Button>
@@ -390,7 +418,7 @@ export function SessionDetail({
             </div>
           )}
 
-          {error && (
+          {topError && (
             <div
               role="alert"
               style={{
@@ -401,7 +429,7 @@ export function SessionDetail({
                 fontSize: 13,
               }}
             >
-              {error}
+              {topError}
             </div>
           )}
 
@@ -423,10 +451,17 @@ export function SessionDetail({
           className={styles.side}
           session={session}
           draft={draft}
-          onChange={setDraft}
+          onChange={(d) => {
+            setDraft(d);
+            // Volvió a editar: se va el «Guardado ✓» (el botón vuelve a «Guardar anotaciones»).
+            save.markEdited(SESSION_SAVE_OPTIONS.notes.key);
+          }}
           dirty={dirty}
           disabled={!editable}
-          evolution={unrecorded ? { onLoad: loadEvolution, pending } : null}
+          save={save}
+          onSave={() => void saveNotes()}
+          error={notesError}
+          evolution={unrecorded ? { onLoad: () => void loadEvolution() } : null}
         />
 
         {clinicalNote && noteAction?.kind === "create" && noteMounted && (
@@ -492,39 +527,36 @@ function ExerciseSequencer({
   // No useEffect-sync anti-pattern needed.
   const [local, setLocal] = useState(exercises);
   const [picker, setPicker] = useState(false);
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-H (§32): reordenar y quitar son optimistas (§1d: sin toast de éxito, solo error + volver atrás); agregar sale
+  // de un picker que se cierra → toast. Re-render: (d) el parche optimista acá, y (a) las tres revalidan
+  // /seguimiento/[id] (el componente se re-monta por la `key` del orden).
+  const save = useSaveAction({ errorTo: "inline" });
 
-  const reorder = (nextIds: string[]) => {
+  const reorder = async (nextIds: string[]) => {
+    const before = local;
     const next = nextIds
       .map((id) => local.find((sx) => sx.id === id))
       .filter(Boolean) as SessionDTO["exercises"];
     setLocal(next);
-    start(async () => {
-      const r = await reorderSessionExercises({ sessionId, orderedIds: nextIds });
-      if (!r.ok) {
-        setError(r.error);
-        router.refresh(); // refresh-ok: rollback del optimista; la action falló y no revalidó
-      }
-    });
+    const out = await save.run(() => reorderSessionExercises({ sessionId, orderedIds: nextIds }), { key: "reorder" });
+    // Otro guardado en vuelo (`skipped`): no se mandó nada, se vuelve al orden de antes en vez de mentir.
+    if (out.kind === "skipped") setLocal(before);
+    else if (out.kind === "rejected" || out.kind === "thrown") router.refresh(); // refresh-ok: rollback del optimista; la action falló y no revalidó
   };
 
   const onRemove = async (id: string) => {
+    if (save.busy) return;
     const ok = await confirm({
       title: "¿Quitar este ejercicio de la sesión?",
       confirmLabel: "Quitar",
       tone: "danger",
     });
     if (!ok) return;
-    setError(null);
+    const before = local;
     setLocal((s) => s.filter((x) => x.id !== id));
-    start(async () => {
-      const r = await removeSessionExercise(id);
-      if (!r.ok) {
-        setError(r.error);
-        router.refresh(); // refresh-ok: rollback del optimista; la action falló y no revalidó
-      }
-    });
+    const out = await save.run(() => removeSessionExercise(id), { key: `remove:${id}` });
+    if (out.kind === "skipped") setLocal(before);
+    else if (out.kind === "rejected" || out.kind === "thrown") router.refresh(); // refresh-ok: rollback del optimista; la action falló y no revalidó
   };
 
   return (
@@ -547,7 +579,7 @@ function ExerciseSequencer({
 
       <SortableList
         items={local}
-        onReorder={reorder}
+        onReorder={(ids) => void reorder(ids)}
         emptyLabel="Sin ejercicios. Apretá Agregar para sumar uno."
         renderRow={(sx, i) => (
           <ExerciseRow
@@ -559,8 +591,9 @@ function ExerciseSequencer({
         )}
       />
 
-      {error && (
+      {save.error && (
         <div
+          role="alert"
           style={{
             padding: 10,
             borderRadius: 10,
@@ -569,7 +602,7 @@ function ExerciseSequencer({
             fontSize: 12,
           }}
         >
-          {error}
+          {save.error}
         </div>
       )}
 
@@ -579,26 +612,24 @@ function ExerciseSequencer({
         disciplineSlug={disciplineSlug}
         onClose={() => setPicker(false)}
         onPick={(ex) => {
-          setError(null);
-          start(async () => {
-            const r = await addSessionExercise({ sessionId, exerciseId: ex.id });
-            if (r.ok) {
-              // PF1.2 (C-PF4): `addSessionExercise` revalida /seguimiento/[id]; la respuesta trae la lista nueva.
-              setPicker(false);
-            } else {
-              setPicker(false);
-              setError(r.error);
-            }
+          // El picker se cierra igual que antes (con éxito o con error, que queda abajo de la lista). PF1.2 (C-PF4):
+          // `addSessionExercise` revalida /seguimiento/[id]; la respuesta trae la lista nueva.
+          setPicker(false);
+          void save.run(() => addSessionExercise({ sessionId, exerciseId: ex.id }), {
+            key: "add",
+            success: SEGUIMIENTO_SAVE_COPY.exerciseAdded,
           });
         }}
       />
 
-      {pending && (
+      {save.busy && (
         <div style={{ fontSize: 10.5, color: "var(--navy-300)", textAlign: "right" }}>guardando…</div>
       )}
     </Card>
   );
 }
+
+type ExercisePatch = { status?: SessionExerciseStatus; sets?: number; reps?: number; notes?: string };
 
 function ExerciseRow({
   sx,
@@ -611,26 +642,32 @@ function ExerciseRow({
   disabled: boolean;
   onRemove?: () => void;
 }) {
-  const [pending, start] = useTransition();
   const [sets, setSets] = useState(sx.sets);
   const [reps, setReps] = useState(sx.reps);
   const [notes, setNotes] = useState(sx.notes ?? "");
   const [openNotes, setOpenNotes] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // CF5-H (§32): edición en línea autoguardada (series/reps por tecla, estado por clic): §1d, sin toast de éxito, solo
+  // el error. Re-render: (d) el valor tipeado ya está en pantalla y (a) la action revalida /seguimiento/[id].
+  const saver = useSaveAction({ errorTo: "inline" });
+  // Antes cada tecla mandaba su request en una transition; con el hook, la que llega con otra en vuelo vuelve
+  // `skipped` (sin esto, tipear «12» guardaba «1»). Lo retenido se junta acá y se manda al terminar: gana lo último.
+  const queue = useRef(createPatchCoalescer<ExercisePatch>());
 
-  const save = (patch: { status?: SessionExerciseStatus; sets?: number; reps?: number; notes?: string }) => {
-    setError(null);
-    start(async () => {
-      const r = await updateSessionExercise({ sessionExerciseId: sx.id, ...patch });
-      // Antes el error se tragaba y el valor tipeado quedaba en pantalla como
-      // si se hubiera guardado. PF1.2 (C-PF4): `updateSessionExercise` revalida /seguimiento/[id]: sin refresh.
-      if (!r.ok) setError(r.error);
-    });
+  const save = async (patch: ExercisePatch): Promise<void> => {
+    // Antes el error se tragaba y el valor tipeado quedaba en pantalla como si se hubiera guardado. PF1.2 (C-PF4):
+    // `updateSessionExercise` revalida /seguimiento/[id]: sin refresh.
+    const out = await saver.run(() => updateSessionExercise({ sessionExerciseId: sx.id, ...patch }), { key: "row" });
+    if (out.kind === "skipped") {
+      queue.current.hold(patch);
+      return;
+    }
+    const next = queue.current.take();
+    if (next) await save(next);
   };
 
   const flipStatus = (next: SessionExerciseStatus) => {
     if (disabled) return;
-    save({ status: next });
+    void save({ status: next });
   };
 
   return (
@@ -665,7 +702,7 @@ function ExerciseRow({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             onBlur={() => {
-              if (notes !== (sx.notes ?? "")) save({ notes });
+              if (notes !== (sx.notes ?? "")) void save({ notes });
               setOpenNotes(false);
             }}
             rows={2}
@@ -681,9 +718,9 @@ function ExerciseRow({
             }}
           />
         )}
-        {error && (
+        {saver.error && (
           <div role="alert" style={{ marginTop: 4, fontSize: 11, color: "var(--danger-fg)" }}>
-            No se guardó: {error}
+            No se guardó: {saver.error}
           </div>
         )}
       </div>
@@ -693,7 +730,7 @@ function ExerciseRow({
         label="series"
         onChange={(v) => {
           setSets(v);
-          save({ sets: v });
+          void save({ sets: v });
         }}
         disabled={disabled}
       />
@@ -703,7 +740,7 @@ function ExerciseRow({
         label="reps"
         onChange={(v) => {
           setReps(v);
-          save({ reps: v });
+          void save({ reps: v });
         }}
         disabled={disabled}
       />
@@ -711,7 +748,7 @@ function ExerciseRow({
         <StatusButton
           on={sx.status === "DONE"}
           onClick={() => flipStatus(sx.status === "DONE" ? "PENDING" : "DONE")}
-          disabled={disabled || pending}
+          disabled={disabled || saver.busy}
           tone="done"
         >
           {sx.status === "DONE" ? (
@@ -725,7 +762,7 @@ function ExerciseRow({
         <StatusButton
           on={sx.status === "SKIPPED"}
           onClick={() => flipStatus(sx.status === "SKIPPED" ? "PENDING" : "SKIPPED")}
-          disabled={disabled || pending}
+          disabled={disabled || saver.busy}
           tone="skip"
         >
           Skip
@@ -845,13 +882,17 @@ function StatusButton({
   );
 }
 
-function SessionNotes({
+/** Exportado para el render test (CF5-H1: estados del botón con un `save` de prueba); lo monta `SessionDetail`. */
+export function SessionNotes({
   className,
   session,
   draft,
   onChange,
   dirty,
   disabled,
+  save,
+  onSave,
+  error,
   evolution,
 }: {
   className?: string;
@@ -860,27 +901,20 @@ function SessionNotes({
   onChange: (d: SessionMetaDraft) => void;
   dirty: boolean;
   disabled: boolean;
+  /** El hook de `SessionDetail` (keys `notes` / `evolution` / `finish`): uno solo para la meta de la sesión. */
+  save: SaveAction;
+  onSave: () => void;
+  /** El error de «Guardar anotaciones» (los de cerrar/registrar se pintan arriba). */
+  error: string | null;
   /**
    * Sesión realizada "Sin evolución" (S12b): el botón pasa a ser "Registrar
    * sesión" (EV2-D19; antes "Cargar evolución", que ahora es la evolución de
    * HC) con `loadSessionEvolution`, que además marca los ejercicios
    * pendientes como hechos, igual que el cierre.
    */
-  evolution?: { onLoad: () => void; pending: boolean } | null;
+  evolution?: { onLoad: () => void } | null;
 }) {
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof SessionMetaDraft>(k: K, v: SessionMetaDraft[K]) => onChange({ ...draft, [k]: v });
-
-  const save = () => {
-    setError(null);
-    start(async () => {
-      const r = await updateSessionMeta({ sessionId: session.id, ...sessionMetaPayload(draft) });
-      // Antes un error acá se tragaba: el kine veía sus notas en pantalla y
-      // creía que estaban guardadas. PF1.2 (C-PF4): `updateSessionMeta` revalida /seguimiento/[id]: sin refresh.
-      if (!r.ok) setError(r.error);
-    });
-  };
 
   return (
     <Card className={className} style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
@@ -931,13 +965,27 @@ function SessionNotes({
         </div>
       )}
       {evolution ? (
-        <Button variant="primary" onClick={evolution.onLoad} disabled={evolution.pending || !dirty}>
-          {evolution.pending ? "Guardando…" : SEGUIMIENTO_COPY.registrarSesion}
+        <Button
+          variant="primary"
+          onClick={evolution.onLoad}
+          disabled={save.busy || !dirty}
+          busy={save.isBusy(SESSION_SAVE_OPTIONS.evolution.key)}
+          busyText="Guardando…"
+        >
+          {SEGUIMIENTO_COPY.registrarSesion}
         </Button>
       ) : (
-        <Button variant="ghost" onClick={save} disabled={pending || disabled || !dirty}>
-          {pending ? "Guardando…" : "Guardar anotaciones"}
-        </Button>
+        // CF5-H (§32): «Sin cambios» / «Guardando…» / «Guardado ✓» por texto. Antes era «Guardar anotaciones»
+        // deshabilitado igual con o sin cambios, y al guardar no quedaba ninguna señal de que se guardó.
+        <SaveButton
+          variant="ghost"
+          dirty={dirty && !disabled}
+          busy={save.isBusy(SESSION_SAVE_OPTIONS.notes.key)}
+          justSaved={save.justSaved(SESSION_SAVE_OPTIONS.notes.key)}
+          label={SEGUIMIENTO_SAVE_COPY.saveNotes}
+          onSave={onSave}
+          data-testid="session-notes-save"
+        />
       )}
       {session.program.case?.diagnoses?.[0]?.condition && (
         <div

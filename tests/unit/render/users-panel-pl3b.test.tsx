@@ -32,6 +32,7 @@ vi.mock("@/lib/directory-settings", () => proxy());
 // CF2 (P-U4): la sub-pestaña «Reparto» (con `sensitive`) importa las actions del reparto.
 vi.mock("@/lib/revenue-share", () => proxy());
 
+import { ToastProvider } from "@/components/ui/toast";
 import type { ReactElement } from "react";
 import type { TenantVertical } from "@prisma/client";
 import {
@@ -78,9 +79,12 @@ function inTenant(ui: ReactElement, opts: { vertical?: TenantVertical; turnero?:
   const vertical = opts.vertical ?? "GENERAL";
   const modules = modulesFor({ vertical, plan: "CLINICA", publicBookingEnabled: opts.turnero ?? true, moduleGrants: [], moduleRevokes: [] });
   return renderToStaticMarkup(
+    // CF5-U: `UsersPanel` usa `useSaveAction` (toasts) → `ToastProvider`, como en la app.
+    <ToastProvider>
     <TenantModulesProvider modules={[...modules]} vertical={vertical}>
       {ui}
     </TenantModulesProvider>
+    </ToastProvider>
   );
 }
 

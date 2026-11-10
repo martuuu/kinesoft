@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
@@ -10,6 +10,7 @@ import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { IconPlus } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { MoneyInput } from "@/components/ui/money-input";
 import { formatARS } from "@/lib/format";
 import type { InsurerRow } from "@/lib/insurers-types";
@@ -27,6 +28,7 @@ import styles from "../configuracion.module.css";
 import { PayerPickerModal } from "../catalog/payer-picker";
 import { PayerPlansInfo } from "../catalog/payer-plans-info";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
+import { CATALOG_SAVE_COPY, insurerDeleteToast } from "./catalog-save-copy";
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
@@ -46,7 +48,10 @@ export function InsurersPanel({ insurers }: { insurers: InsurerRow[] }) {
   const [editing, setEditing] = useState<InsurerRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [pickingFromCatalog, setPickingFromCatalog] = useState(false);
-  const [busy, startBusy] = useTransition();
+  // CF5-G: vincular y agregar del catálogo pasan por `useSaveAction` (un throw ya no tira la pantalla; los toasts de
+  // siempre ahora los arma el hook). Una sola compuerta: mientras una corre, la otra no arranca.
+  const save = useSaveAction();
+  const busy = save.busy;
   // Alta desde el catálogo: al volver el refresh con la OS nueva, se abre su
   // editor para cargar copago y monto fijo (nacen en 0).
   const [openAfterRefresh, setOpenAfterRefresh] = useState<string | null>(null);
@@ -80,41 +85,41 @@ export function InsurersPanel({ insurers }: { insurers: InsurerRow[] }) {
   );
 
   const link = (insurer: Pick<InsurerRow, "id" | "name">, payer: PayerOption) =>
-    startBusy(async () => {
-      const r = await linkInsurerToPayer(insurer.id, payer.id);
-      if (!r.ok) toast.error("No pudimos vincular", { description: r.error });
-      else {
-        toast.success(`«${insurer.name}» quedó vinculada a ${payer.name}`);
-      }
+    save.run(() => linkInsurerToPayer(insurer.id, payer.id), {
+      key: "link",
+      errorTitle: "No pudimos vincular",
+      success: `«${insurer.name}» quedó vinculada a ${payer.name}`,
     });
 
-  const addFromCatalog = (payer: PayerOption) =>
-    startBusy(async () => {
-      const r = await addInsurerFromCatalog(payer.id);
-      if (!r.ok) {
-        toast.error("No pudimos agregarla", { description: r.error });
-        return;
-      }
-      setPickingFromCatalog(false);
-      if (r.data.status === "created") {
-        toast.success(`Agregaste ${payer.name}`, { description: "Cargá el copago y el monto fijo." });
-        setOpenAfterRefresh(r.data.insurerId);
-        return;
-      }
-      // Ya hay una OS con ese nombre (único por consultorio): no se duplica.
-      if (r.data.linkedPayerId === payer.id) {
-        toast.info(`«${payer.name}» ya está cargada y vinculada al catálogo.`);
-        return;
-      }
-      const ok = await confirm({
-        title: `Ya tenés «${payer.name}» cargada`,
-        message: r.data.linkedPayerId
-          ? "Está vinculada a otra prestadora del catálogo. ¿Querés vincularla a esta? El copago y el monto fijo no cambian."
-          : "¿Querés vincularla a la prestadora del catálogo? El copago y el monto fijo no cambian.",
-        confirmLabel: "Vincular",
-      });
-      if (ok) link({ id: r.data.insurerId, name: payer.name }, payer);
+  const addFromCatalog = async (payer: PayerOption) => {
+    const out = await save.run(() => addInsurerFromCatalog(payer.id), {
+      key: "catalog",
+      errorTitle: "No pudimos agregarla",
+      success: (d) =>
+        d.status === "created" ? { title: `Agregaste ${payer.name}`, description: "Cargá el copago y el monto fijo." } : null,
     });
+    if (out.kind !== "ok") return;
+    const r = out;
+    setPickingFromCatalog(false);
+    if (r.data.status === "created") {
+      setOpenAfterRefresh(r.data.insurerId);
+      return;
+    }
+    // Ya hay una OS con ese nombre (único por consultorio): no se duplica.
+    if (r.data.linkedPayerId === payer.id) {
+      toast.info(`«${payer.name}» ya está cargada y vinculada al catálogo.`);
+      return;
+    }
+    // El confirm y el vínculo van DESPUÉS de que `run` resolvió: un `run` adentro de otro vuelve `skipped`.
+    const ok = await confirm({
+      title: `Ya tenés «${payer.name}» cargada`,
+      message: r.data.linkedPayerId
+        ? "Está vinculada a otra prestadora del catálogo. ¿Querés vincularla a esta? El copago y el monto fijo no cambian."
+        : "¿Querés vincularla a la prestadora del catálogo? El copago y el monto fijo no cambian.",
+      confirmLabel: "Vincular",
+    });
+    if (ok) await link({ id: r.data.insurerId, name: payer.name }, payer);
+  };
 
   return (
     <Card style={{ padding: 0, overflow: "hidden" }}>
@@ -197,7 +202,7 @@ export function InsurersPanel({ insurers }: { insurers: InsurerRow[] }) {
                       disabled={busy}
                       onClick={(e) => {
                         e.stopPropagation();
-                        link(i, suggestion);
+                        void link(i, suggestion);
                       }}
                       style={{
                         marginTop: 4,
@@ -232,7 +237,7 @@ export function InsurersPanel({ insurers }: { insurers: InsurerRow[] }) {
           description="Elegí la prestadora: la agregamos con su nombre y después cargás el copago y el monto fijo."
           linkedPayerIds={linkedPayerIds}
           busy={busy}
-          onPick={addFromCatalog}
+          onPick={(p) => void addFromCatalog(p)}
           onClose={() => setPickingFromCatalog(false)}
         />
       )}
@@ -270,8 +275,13 @@ function InsurerModal({
   suggestion?: PayerOption;
   onClose: () => void;
 }) {
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-G: alta, edición y baja con `useSaveAction`: botón con «Guardando…»/«Eliminando…» al instante, error inline
+  // (el Modal queda abierto con lo cargado) y toast al cerrar (§1d). La lista se actualiza por la revalidación.
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
+  // Error local (montos inválidos, antes de llamar al server) o el del guardado.
+  const [localError, setError] = useState<string | null>(null);
+  const error = localError ?? save.error;
   const [active, setActive] = useState(insurer?.active ?? true);
   const payeeCopy = usePayeeCopy();
   // Montos controlados en centavos (MoneyInput, A2b-S-cfg). Antes eran
@@ -282,32 +292,32 @@ function InsurerModal({
   const copagoChanged = !!insurer && (copagoCents ?? 0) !== insurer.copagoCents;
 
   const submit = (formData: FormData) => {
+    // Enter envía igual con el botón ocupado: la guardia va acá (diseño §1b).
+    if (save.busy) return;
     setError(null);
     if (invalid.copago || invalid.fixedFee) {
       setError("Revisá los montos: hay uno que no es válido.");
       return;
     }
-    start(async () => {
-      const payload = {
-        name: String(formData.get("name") ?? ""),
-        copagoCents: copagoCents ?? 0,
-        fixedFeeCents: fixedFeeCents ?? 0,
-        active,
-        notes: String(formData.get("notes") ?? ""),
-      };
-      const r = insurer
-        ? await updateInsurer(insurer.id, payload)
-        : await createInsurer(payload);
-      if (!r.ok) setError(r.error);
-      else {
-        onClose();
-      }
-    });
+    const payload = {
+      name: String(formData.get("name") ?? ""),
+      copagoCents: copagoCents ?? 0,
+      fixedFeeCents: fixedFeeCents ?? 0,
+      active,
+      notes: String(formData.get("notes") ?? ""),
+    };
+    void save
+      .run<unknown>(() => (insurer ? updateInsurer(insurer.id, payload) : createInsurer(payload)), {
+        success: insurer ? CATALOG_SAVE_COPY.insurerSaved : CATALOG_SAVE_COPY.insurerCreated,
+      })
+      .then((out) => {
+        if (out.kind === "ok") onClose();
+      });
   };
 
   const confirm = useConfirm();
   const onDelete = async () => {
-    if (!insurer) return;
+    if (!insurer || save.busy) return;
     const ok = await confirm({
       title: `¿Eliminar "${insurer.name}"?`,
       message: "Si tiene pacientes asociados, se desactiva en su lugar.",
@@ -315,13 +325,12 @@ function InsurerModal({
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await deleteInsurer(insurer.id);
-      if (!r.ok) setError(r.error);
-      else {
-        onClose();
-      }
+    setError(null);
+    const out = await save.run(() => deleteInsurer(insurer.id), {
+      key: "delete",
+      success: insurerDeleteToast(insurer.patientsCount),
     });
+    if (out.kind === "ok") onClose();
   };
 
   return (
@@ -379,8 +388,9 @@ function InsurerModal({
           {insurer && !insurer.isParticular && (
             <button
               type="button"
-              onClick={onDelete}
+              onClick={() => void onDelete()}
               disabled={pending}
+              aria-busy={save.isBusy("delete") || undefined}
               style={{
                 background: "transparent",
                 border: "none",
@@ -390,15 +400,15 @@ function InsurerModal({
                 fontWeight: 700,
               }}
             >
-              Eliminar
+              {save.isBusy("delete") ? "Eliminando…" : "Eliminar"}
             </button>
           )}
           <div style={{ display: "flex", gap: 8 }}>
             <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
               Cancelar
             </Button>
-            <Button type="submit" variant="primary" disabled={pending}>
-              {pending ? "Guardando…" : "Guardar"}
+            <Button type="submit" variant="primary" busy={save.isBusy()} busyText="Guardando…" disabled={pending}>
+              Guardar
             </Button>
           </div>
         </div>
@@ -421,22 +431,22 @@ function CatalogLinkSection({
   suggestion?: PayerOption;
   onLinked: () => void;
 }) {
-  const toast = useToast();
   const confirm = useConfirm();
   const [picking, setPicking] = useState(false);
-  const [pending, start] = useTransition();
+  // CF5-G: el vínculo con el catálogo es una action propia (no viaja con el submit): su propio `useSaveAction`.
+  const save = useSaveAction();
+  const pending = save.busy;
 
-  const setPayer = (payer: PayerOption | null) =>
-    start(async () => {
-      const r = await linkInsurerToPayer(insurer.id, payer?.id ?? null);
-      if (!r.ok) {
-        toast.error(payer ? "No pudimos vincular" : "No pudimos desvincular", { description: r.error });
-        return;
-      }
-      toast.success(payer ? `Vinculada a ${payer.name}` : "Desvinculada del catálogo");
-      setPicking(false);
-      onLinked();
+  const setPayer = async (payer: PayerOption | null) => {
+    const out = await save.run(() => linkInsurerToPayer(insurer.id, payer?.id ?? null), {
+      key: "link",
+      errorTitle: payer ? "No pudimos vincular" : "No pudimos desvincular",
+      success: payer ? `Vinculada a ${payer.name}` : "Desvinculada del catálogo",
     });
+    if (out.kind !== "ok") return;
+    setPicking(false);
+    onLinked();
+  };
 
   const unlink = async () => {
     const ok = await confirm({
@@ -444,7 +454,7 @@ function CatalogLinkSection({
       message: "La obra social, sus pacientes, el copago y el monto fijo quedan igual.",
       confirmLabel: "Desvincular",
     });
-    if (ok) setPayer(null);
+    if (ok) await setPayer(null);
   };
 
   const linkStyle = {
@@ -475,7 +485,7 @@ function CatalogLinkSection({
             <button type="button" disabled={pending} onClick={() => setPicking(true)} style={linkStyle}>
               Cambiar
             </button>
-            <button type="button" disabled={pending} onClick={unlink} style={{ ...linkStyle, color: "var(--danger-fg)" }}>
+            <button type="button" disabled={pending} onClick={() => void unlink()} style={{ ...linkStyle, color: "var(--danger-fg)" }}>
               Desvincular
             </button>
           </>
@@ -483,7 +493,7 @@ function CatalogLinkSection({
           <>
             <span style={{ color: "var(--navy-300)" }}>sin vincular</span>
             {suggestion && (
-              <button type="button" disabled={pending} onClick={() => setPayer(suggestion)} style={linkStyle}>
+              <button type="button" disabled={pending} onClick={() => void setPayer(suggestion)} style={linkStyle}>
                 Vincular a {suggestion.name}
               </button>
             )}
@@ -498,7 +508,7 @@ function CatalogLinkSection({
         <PayerPickerModal
           title={`Vincular «${insurer.name}» al catálogo`}
           busy={pending}
-          onPick={(p) => setPayer(p)}
+          onPick={(p) => void setPayer(p)}
           onClose={() => setPicking(false)}
         />
       )}

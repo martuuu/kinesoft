@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { KindTag } from "@/components/clinical-notes/kind-tag";
 import { HcBody } from "@/components/hc/hc-doc-view";
 import {
@@ -35,6 +36,7 @@ import {
   fichaBackupTarget,
   fichaChips,
   fichaMenuItems,
+  fichaMenuTriggerBusy,
   fichaRootId,
   isFoldableBody,
   type FichaCardContext,
@@ -129,6 +131,10 @@ export function NoteCard({
   const menuId = useId();
   const toast = useToast();
   const confirm = useConfirm();
+  // CF5-H (§32): «Dejar de compartir» (toast de éxito y de error; §1d, borrar). Re-render: (d) `onNoteChange` con
+  // `sharedDocument: none` (el chip «Compartida» se va en el acto).
+  const save = useSaveAction();
+  const unshareBusy = fichaMenuTriggerBusy(save.isBusy("unshare"));
   const now = nowProp ?? new Date();
   const isAmendment = variant === "amendment";
   const rootNote = isAmendment ? root ?? null : note;
@@ -244,7 +250,7 @@ export function NoteCard({
 
   const unshare = async () => {
     const sd = note.sharedDocument;
-    if (!sd || sd.status === "none") return;
+    if (!sd || sd.status === "none" || save.busy) return;
     const ok = await confirm({
       title: CARD_COPY.unshare,
       message: SHARE_COPY.unshareConfirm,
@@ -252,21 +258,17 @@ export function NoteCard({
       tone: "danger",
     });
     if (!ok) return;
-    try {
-      // La referencia a la action se carga recién acá (después del confirm): desde la tarjeta estática es un import
-      // del módulo `"use server"` entero en el grafo de tests y del drawer del turno, por una acción que casi nadie usa.
-      const { revokePatientDocument } = await import("@/lib/patient-documents");
-      const r = await revokePatientDocument({ documentId: sd.documentId });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-    } catch {
-      toast.error(CARD_COPY.unshareFailed);
-      return;
-    }
-    onNoteChange?.({ ...note, sharedDocument: { status: "none" } });
-    toast.success(SHARE_COPY.unshared);
+    const out = await save.run(
+      async () => {
+        // La referencia a la action se carga recién acá (después del confirm): desde la tarjeta estática es un import
+        // del módulo `"use server"` entero en el grafo de tests y del drawer del turno, por una acción que casi nadie
+        // usa. Si el chunk no baja (sin red), el hook lo clasifica como error de red.
+        const { revokePatientDocument } = await import("@/lib/patient-documents");
+        return revokePatientDocument({ documentId: sd.documentId });
+      },
+      { key: "unshare", success: SHARE_COPY.unshared, errorTitle: CARD_COPY.unshareFailedTitle }
+    );
+    if (out.kind === "ok") onNoteChange?.({ ...note, sharedDocument: { status: "none" } });
   };
 
   /** Corre SINCRÓNICO dentro del click del ítem: «Guardar en la carpeta» no puede tener un await antes (§24.6). */
@@ -347,6 +349,8 @@ export function NoteCard({
                 onPointerEnter={() => void loadFichaMenu()}
                 onFocus={() => void loadFichaMenu()}
                 onClick={() => setMenuOpen((v) => !v)}
+                disabled={unshareBusy.disabled}
+                aria-busy={unshareBusy.ariaBusy}
                 style={{
                   minWidth: 44,
                   minHeight: 44,
@@ -378,6 +382,19 @@ export function NoteCard({
         {chips.some((c) => c.key === "sharedStale") && (
           <span style={{ fontSize: 12, color: "var(--navy-500)" }} aria-hidden="true">
             {CARD_COPY.sharedStaleHint}
+          </span>
+        )}
+        {/* CF5-H: la región viva se monta con la ficha compartida (antes de que haga falta: una región que aparece
+            junto con su texto no la anuncian todos los lectores) y dice «Dejando de compartir…» mientras corre. */}
+        {note.sharedDocument && note.sharedDocument.status !== "none" && (
+          <span
+            role="status"
+            data-unshare-status=""
+            // Vacía va fuera del flujo (si no, la grilla del encabezado le suma un hueco de 4 px a toda ficha compartida).
+            className={unshareBusy.status ? undefined : "k-sr-only"}
+            style={{ fontSize: 12, color: "var(--navy-500)" }}
+          >
+            {unshareBusy.status}
           </span>
         )}
         {note.title && <strong style={{ fontSize: isAmendment ? 14 : 15 }}>{note.title}</strong>}

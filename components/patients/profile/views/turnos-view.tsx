@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -9,7 +9,16 @@ import { IconPlus } from "@/components/ui/icons";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { setBookingStatus, deleteBooking } from "@/lib/bookings";
-import { retryWithForce, successInfoText } from "@/components/agenda/booking-drawer/force-outcome";
+import { retryWithForce } from "@/components/agenda/booking-drawer/force-outcome";
+import { useSaveAction } from "@/hooks/use-save-action";
+import {
+  TURNO_DELETE_COPY,
+  TURNO_ROW_BUSY_TEXT,
+  TURNO_STATUS_ERROR_TITLE,
+  settleTurnoMutation,
+  statusChangeSaveable,
+  turnoStatusToast,
+} from "./turnos-view-logic";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { formatARS } from "@/lib/format";
 import { BookingStatusTag } from "../ui";
@@ -191,6 +200,12 @@ export type TurnosViewProps = {
   showPlanTitles?: boolean;
   /** CF3 (SH-U): nombre de pila para el recordatorio por fila si el bundle no llega (el bundle trae el suyo). */
   patientFirstName?: string;
+  /**
+   * CF5-P: se llama después de un cambio de estado o un borrado EXITOSO (nunca después de un error ni de un confirm
+   * cancelado). El perfil recarga planes + saldos: son una copia en estado que la revalidación no toca, y cancelar o
+   * marcar ausente un turno de plan cambia «Sesión n de N» y el saldo (antes quedaban viejos hasta recargar).
+   */
+  onChanged?: () => void;
 };
 
 export function TurnosView({
@@ -207,12 +222,14 @@ export function TurnosView({
   planBalances = null,
   showPlanTitles = false,
   patientFirstName = "",
+  onChanged,
 }: TurnosViewProps) {
   const readOnly = readOnlyProp || admin;
   const toast = useToast();
   const share = useRowShare(patientId, patientFirstName);
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
+  // CF5-P: las dos escrituras pasan por `useSaveAction` (un throw ya no tira «Algo salió mal», doble clic = nada).
+  const save = useSaveAction();
   // `setBookingStatus` devuelve la nueva versión (`data.updatedAt`): se guarda
   // en la fila para que la acción siguiente mande el lock vigente y no rebote
   // como "cambiado en otra pestaña".
@@ -275,23 +292,29 @@ export function TurnosView({
     if (depositConfirm && !(await confirm(depositConfirm))) return;
     const prevStatus = b.status;
     const expected = versionOf(b);
-    patchBooking(b.id, { status });
-    start(async () => {
-      // Una confirmación por aviso forzable (bloqueo, fuera de horario, cupo,
-      // tope por intervalo de T3, paciente superpuesto, sala), acumulando los
-      // flags; un aviso ya aceptado que vuelve es error real. T3e-2u2: antes era
-      // un `for` fijo de 5 intentos que, con 6 clases, podía salir sin la última
-      // llamada y revertir la fila en silencio (ver `retryWithForce`).
-      const out = await retryWithForce((force) => setBookingStatus(b.id, status, expected, force), confirm, "reactivate");
-      if (out.kind === "ok") {
-        patchBooking(b.id, { updatedAt: new Date(out.result.data.updatedAt) });
-        // S12/C4 + T3 (C-AS3): aviso no bloqueante (sesión del plan, 2.º turno del intervalo).
-        const info = successInfoText(out.result);
-        if (info) toast.info(info);
-        return;
+    const outcome = await save.run(
+      async () => {
+        // El optimismo va adentro de `fn`: si la compuerta devuelve `skipped` (otra escritura en vuelo) la fila no se
+        // toca y no hay nada que deshacer.
+        patchBooking(b.id, { status });
+        // Una confirmación por aviso forzable (bloqueo, fuera de horario, cupo, tope por intervalo de T3, paciente
+        // superpuesto, sala), acumulando los flags; un aviso ya aceptado que vuelve es error real. T3e-2u2: antes era
+        // un `for` fijo de 5 intentos que, con 6 clases, podía salir sin la última llamada y revertir la fila en
+        // silencio (ver `retryWithForce`).
+        const out = await retryWithForce((force) => setBookingStatus(b.id, status, expected, force), confirm, "reactivate");
+        return statusChangeSaveable(out);
+      },
+      {
+        key: `status:${b.id}`,
+        // S12/C4 + T3 (C-AS3): el aviso no bloqueante (sesión del plan, 2.º turno del intervalo) va de descripción.
+        success: (data) => turnoStatusToast(status, data),
+        errorTitle: TURNO_STATUS_ERROR_TITLE,
       }
-      if (out.kind === "error") toast.error("No pudimos actualizar el turno", { description: out.error });
-      patchBooking(b.id, { status: prevStatus });
+    );
+    settleTurnoMutation(outcome, {
+      commit: (data) => patchBooking(b.id, { updatedAt: new Date(data.updatedAt) }),
+      rollback: () => patchBooking(b.id, { status: prevStatus }),
+      onChanged,
     });
   };
   // Borrado: confirmación con `useConfirm` (no `window.confirm`), lock y
@@ -306,16 +329,21 @@ export function TurnosView({
       tone: "danger",
     });
     if (!ok) return;
-    if (restoreBooking) dropBooking(b.id);
-    start(async () => {
-      const r = await deleteBooking(b.id, versionOf(b));
-      if (!r.ok) {
+    const outcome = await save.run(
+      async () => {
+        if (restoreBooking) dropBooking(b.id);
+        return deleteBooking(b.id, versionOf(b));
+      },
+      { key: `delete:${b.id}`, success: TURNO_DELETE_COPY.success, errorTitle: TURNO_DELETE_COPY.errorTitle }
+    );
+    settleTurnoMutation(outcome, {
+      commit: () => {
+        if (!restoreBooking) dropBooking(b.id);
+      },
+      rollback: () => {
         if (restoreBooking) restoreBooking(b);
-        toast.error("No pudimos eliminar el turno", { description: r.error });
-        return;
-      }
-      if (!restoreBooking) dropBooking(b.id);
-      toast.success("Turno eliminado");
+      },
+      onChanged,
     });
   };
 
@@ -406,7 +434,8 @@ export function TurnosView({
               booking={b}
               onStatus={(s) => void setStatus(b, s)}
               onDelete={canDeleteFromProfile(b) ? () => void remove(b) : undefined}
-              disabled={pending}
+              disabled={save.busy}
+              busy={save.isBusy(`status:${b.id}`) || save.isBusy(`delete:${b.id}`)}
               share={rowShare}
             />
           )}
@@ -465,6 +494,7 @@ function TurnoActionsMenu({
   onStatus,
   onDelete,
   disabled,
+  busy = false,
   share = null,
   admin = false,
 }: {
@@ -474,6 +504,11 @@ function TurnoActionsMenu({
   /** Ausente = sin "Eliminar" (turno de plan, `canDeleteFromProfile`). */
   onDelete?: () => void;
   disabled: boolean;
+  /**
+   * CF5-P: esta fila se está guardando (cambio de estado o borrado). El menú se cierra al elegir, así que la carga se
+   * ve en el botón de la fila: `aria-busy` + «Guardando…» en vez de «⋯» (antes no se veía nada hasta la respuesta).
+   */
+  busy?: boolean;
   /** CF3 (SH-U): «Compartir por WhatsApp» / «Copiar recordatorio» (solo filas futuras no canceladas). */
   share?: RowShareActions | null;
   /**
@@ -538,7 +573,8 @@ function TurnoActionsMenu({
         ref={triggerRef}
         type="button"
         className={admin ? contactStyles.rowMenuTrigger : contactStyles.rowMenuDots}
-        aria-label={admin ? CONTACT_MENU_COPY.rowMenuLabel : "Acciones del turno"}
+        aria-label={admin ? CONTACT_MENU_COPY.rowMenuLabel : busy ? TURNO_ROW_BUSY_TEXT : "Acciones del turno"}
+        aria-busy={busy || undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
@@ -553,7 +589,7 @@ function TurnoActionsMenu({
             : { borderRadius: 8, border: "none", background: open ? "rgba(15,30,51,0.06)" : "transparent", cursor: "pointer", color: "var(--navy-500)", fontSize: 18, lineHeight: 1, fontWeight: 700 }
         }
       >
-        {admin ? `${CONTACT_MENU_COPY.rowMenu} ▾` : "⋯"}
+        {admin ? `${CONTACT_MENU_COPY.rowMenu} ▾` : busy ? <span style={{ fontSize: 11.5 }}>{TURNO_ROW_BUSY_TEXT}</span> : "⋯"}
       </button>
       {open && (
         <div ref={menuRef} role="menu" aria-label={admin ? CONTACT_MENU_COPY.rowMenuLabel : "Acciones del turno"} onKeyDown={onMenuKeyDown} className="k-glass-strong" style={{ position: "absolute", top: "calc(100% + 2px)", right: 0, width: 210, borderRadius: 12, padding: 6, zIndex: 30, display: "grid", gap: 2 }}>

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { setPatientArchived } from "@/lib/patients";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import {
   ArchivePatientDialog,
@@ -60,8 +60,8 @@ export function PatientRowActions({
 }) {
   const [open, setOpen] = useState(false);
   const [askPlans, setAskPlans] = useState(false);
-  const [pending, start] = useTransition();
-  const toast = useToast();
+  const save = useSaveAction();
+  const pending = save.busy;
   const plansEnabled = useTenantModules().has("planes");
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -87,21 +87,12 @@ export function PatientRowActions({
       setAskPlans(true);
       return;
     }
-    start(async () => {
-      const r = await setPatientArchived({ id: patientId, archived: !archived });
-      // Antes se ignoraba el resultado: un rechazo (acceso básico, paciente
-      // ajeno) no mostraba nada. El menú ya no se renderiza para filas de
-      // acceso básico (patients-list), esto cubre el resto.
-      if (!r.ok) {
-        toast.error(archived ? "No pudimos reactivar el paciente" : "No pudimos archivar el paciente", {
-          description: r.error,
-        });
-        return;
-      }
-      toast.success(archived ? "Paciente reactivado" : "Paciente archivado");
-      // PF-0d: sin `router.refresh()`. `setPatientArchived` hace
-      // `revalidatePath("/pacientes")` en el OK y la respuesta de la action ya
-      // trae la lista nueva (el refresh era un segundo render, +139 ms).
+    // Antes se ignoraba el resultado: un rechazo (acceso básico, paciente ajeno) no mostraba nada. El menú ya no se
+    // renderiza para filas de acceso básico (patients-list), esto cubre el resto. PF-0d: sin `router.refresh()`:
+    // `setPatientArchived` hace `revalidatePath("/pacientes")` en el OK y la respuesta ya trae la lista nueva.
+    void save.run(() => setPatientArchived({ id: patientId, archived: !archived }), {
+      success: archived ? "Paciente reactivado" : "Paciente archivado",
+      errorTitle: archived ? "No pudimos reactivar el paciente" : "No pudimos archivar el paciente",
     });
   };
 
@@ -110,7 +101,9 @@ export function PatientRowActions({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-label="Acciones"
+        // CF5-P: el menú se cierra al elegir; mientras se archiva la carga se ve acá (antes no se veía nada).
+        aria-label={pending ? "Guardando…" : "Acciones"}
+        aria-busy={pending || undefined}
         // MB-1d: 28 px en la tabla, 44 en la card < 768: el tamaño va por clase (un `width` inline no se pisa).
         className={styles.rowMenuBtn}
         style={{
@@ -168,11 +161,8 @@ export function PatientRowActions({
           onClose={() => setAskPlans(false)}
           patientName={patientName}
           livePlanCount={livePlanCount}
-          onConfirm={async (plansAction) => {
-            const r = await archiveRowWithPlans(patientId, plansAction);
-            if (r.ok) toast.success("Paciente archivado");
-            return r;
-          }}
+          successToast="Paciente archivado"
+          onConfirm={(plansAction) => archiveRowWithPlans(patientId, plansAction)}
         />
       ) : null}
     </div>

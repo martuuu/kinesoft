@@ -22,10 +22,13 @@ import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { TagCombobox } from "@/components/ui/tag-combobox";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { SaveButton } from "@/components/ui/save-button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { setPractitionerSpecialties } from "@/lib/directory-settings";
 import { MAX_PRACTITIONER_SPECIALTIES } from "@/lib/directory-constants";
 import { ErrorBox } from "../../controls";
+
+const SAVE_KEY = "specialties";
 
 /** Puro: misma selección sin importar el orden (el server reemplaza el set). */
 export function sameSpecialtySet(a: readonly string[], b: readonly string[]): boolean {
@@ -57,12 +60,15 @@ export function SpecialtiesEditor({
   readOnly?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const toast = useToast();
   const confirm = useConfirm();
+  // CF5-R (§32, §1d): editor en línea → `SaveButton` («Sin cambios / Guardando… / Guardado ✓») y sin toast de éxito.
+  // El error (rechazo o red) va al `ErrorBox` de la tarjeta (`errorTo: "inline"`).
+  const save = useSaveAction({ errorTo: "inline" });
+  const saving = save.busy;
   const [baseline, setBaseline] = useState<string[]>(() => [...initial]);
   const [selected, setSelected] = useState<string[]>(() => [...initial]);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const error = save.error;
+  const { clearError } = save;
 
   // Cuando llega el árbol nuevo (la action revalida) manda el server, salvo que haya cambios sin guardar.
   const initialKey = [...initial].sort().join(",");
@@ -104,28 +110,20 @@ export function SpecialtiesEditor({
   const atMax = selected.length >= MAX_PRACTITIONER_SPECIALTIES;
 
   const onChange = (next: string[]) => {
-    setError(null);
+    save.clearError();
+    save.markEdited(SAVE_KEY);
     setSelected(capSpecialties(next));
   };
 
-  const save = useCallback(async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      const r = await setPractitionerSpecialties(practitionerId, selected);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      setBaseline([...r.data.specialtyIds]);
-      setSelected([...r.data.specialtyIds]);
-      toast.success("Especialidades guardadas", { description: practitionerName });
-    } catch {
-      setError("No pudimos guardar. Revisá la conexión y reintentá.");
-    } finally {
-      setSaving(false);
-    }
-  }, [practitionerId, practitionerName, selected, toast]);
+  // Re-render (§1d, d): lo que devuelve el server pasa a ser el baseline y la selección; la revalidación de
+  // `/configuracion` trae el mismo `initial` (el efecto de arriba lo toma solo sin cambios pendientes).
+  const submit = async () => {
+    if (save.busy || !dirty) return;
+    const out = await save.run(() => setPractitionerSpecialties(practitionerId, selected), { key: SAVE_KEY });
+    if (out.kind !== "ok") return;
+    setBaseline([...out.data.specialtyIds]);
+    setSelected([...out.data.specialtyIds]);
+  };
 
   const discard = useCallback(async () => {
     const ok = await confirm({
@@ -136,9 +134,9 @@ export function SpecialtiesEditor({
     });
     if (ok) {
       setSelected([...baseline]);
-      setError(null);
+      clearError();
     }
-  }, [confirm, baseline]);
+  }, [confirm, baseline, clearError]);
 
   const titleId = `spe-${practitionerId}-title`;
   const hintId = `spe-${practitionerId}-hint`;
@@ -219,7 +217,8 @@ export function SpecialtiesEditor({
               role="status"
               style={{ fontSize: 12, color: dirty ? "var(--warn-fg)" : "var(--navy-300)", fontWeight: dirty ? 600 : 400 }}
             >
-              {dirty ? "Tenés cambios sin guardar" : "Sin cambios"}
+              {/* «Sin cambios» lo dice el botón (CF5-R): acá solo el aviso de lo pendiente. */}
+              {dirty ? "Tenés cambios sin guardar" : ""}
             </span>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {dirty && (
@@ -227,9 +226,13 @@ export function SpecialtiesEditor({
                   Descartar
                 </Button>
               )}
-              <Button variant="primary" type="button" onClick={save} disabled={!dirty || saving}>
-                {saving ? "Guardando…" : "Guardar especialidades"}
-              </Button>
+              <SaveButton
+                dirty={dirty}
+                busy={save.isBusy(SAVE_KEY)}
+                justSaved={save.justSaved(SAVE_KEY)}
+                label="Guardar especialidades"
+                onSave={() => void submit()}
+              />
             </div>
           </div>
         )}

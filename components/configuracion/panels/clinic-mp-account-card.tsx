@@ -21,16 +21,17 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
-import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import type { ConfirmOptions } from "@/components/ui/confirm-dialog";
 import { useStepUpAction, type RunStepUpAction, type StepUpFailure } from "@/components/account/step-up-modal";
 import { disconnectMpAccount, setMpLinksDelegated, startMpConnect } from "@/lib/mp-connect-actions";
 import { formatDateAR } from "@/lib/format";
 import { MP_ACCOUNT_STATUS_LABEL, MP_CONNECT_COPY } from "@/lib/online-payments-copy";
 import type { MpAccountView, MpConnectReturn } from "@/lib/mp-connect-types";
 import type { ActionResult } from "@/lib/validation";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { ErrorBox, Switch } from "../controls";
-import { MP_NETWORK_ERROR } from "./my-mp-panel";
+import { MP_BUSY_TEXT, mpButtonBusy, type MpBusyKey } from "./my-mp-panel";
+import { useTrackedConfirm } from "./use-tracked-confirm";
 
 /** Copy de la card (vocabulario de §25.10: «Mercado Pago» completo, «link de pago», «Secretaría» con tilde). */
 export const CLINIC_MP_COPY = {
@@ -142,11 +143,16 @@ export function ClinicMpAccountCard({
   mpReturn: MpConnectReturn | null;
   support?: boolean;
 }) {
-  const confirm = useConfirm();
-  const toast = useToast();
+  const [confirm, confirming] = useTrackedConfirm();
+  // CF5-U: conectar, desconectar y la delegación pasan por `useSaveAction` con su `key` ([CF5-U2]: busy separado).
+  // El step-up lo sigue haciendo `runStepUp` ADENTRO de los flujos exportados (el test los llama tal cual), así que el
+  // `run` va sin `stepUp`. Un throw de red ya no traba los botones: el hook lo clasifica y lo pinta acá (`inline`).
   const runStepUp = useStepUpAction();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const save = useSaveAction({ errorTo: "inline" });
+  const [navigating, setNavigating] = useState(false);
+  const pending = save.busy || navigating;
+  const error = save.error;
+  const busyOf = (key: MpBusyKey) => mpButtonBusy(key, { isBusy: save.isBusy, confirming, navigating });
   const [delegated, setDelegated] = useState(account.linksDelegated);
   const [syncedFrom, setSyncedFrom] = useState(account);
   // El árbol nuevo (revalidatePath) manda sobre el switch optimista.
@@ -161,58 +167,35 @@ export function ClinicMpAccountCard({
   const notice = mpReturn ? CLINIC_MP_RETURN_NOTICE[mpReturn] : null;
 
   async function onConnect() {
-    setPending(true);
-    setError(null);
-    let err: string | null;
-    try {
-      err = await connectClinicAccount({ runStepUp, start: startMpConnect, assign: (url) => window.location.assign(url) });
-    } catch {
-      err = MP_NETWORK_ERROR;
-    }
-    // Si navegó, la página se va: el botón queda en «pendiente» a propósito (sin doble click).
-    if (err) {
-      setError(err);
-      setPending(false);
-    }
+    // Si navegó, la página se va: el botón queda en «Conectando…» a propósito (`navigating`, sin doble clic).
+    const assign = (url: string) => {
+      setNavigating(true);
+      window.location.assign(url);
+    };
+    await save.run(
+      async () => {
+        const err = await connectClinicAccount({ runStepUp, start: startMpConnect, assign });
+        return err ? { ok: false as const, error: err } : { ok: true as const, data: null };
+      },
+      { key: "connect" }
+    );
   }
 
   async function onDisconnect() {
-    setError(null);
-    setPending(true);
-    try {
-      const r = await disconnectClinicAccount({ confirm, runStepUp, disconnect: disconnectMpAccount });
-      if (!r) return;
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      toast.success(CLINIC_MP_COPY.disconnected("data" in r ? r.data.cancelledLinks : 0));
-    } catch {
-      setError(MP_NETWORK_ERROR);
-    } finally {
-      setPending(false);
-    }
+    // `null` = canceló la confirmación: sin feedback. Desconectar → toast (§1d); el estado nuevo llega por props.
+    await save.run(() => disconnectClinicAccount({ confirm, runStepUp, disconnect: disconnectMpAccount }), {
+      key: "disconnect",
+      success: (d) => CLINIC_MP_COPY.disconnected(d.cancelledLinks),
+    });
   }
 
   async function onToggleDelegation() {
-    if (pending) return;
+    // Switch optimista (§1d): sin toast; con error vuelve atrás y se muestra.
+    if (save.busy) return;
     const next = !delegated;
     setDelegated(next);
-    setError(null);
-    setPending(true);
-    let err: string | null;
-    try {
-      const r = await setMpLinksDelegated({ target: "clinic", delegated: next });
-      err = r.ok ? null : r.error;
-    } catch {
-      err = MP_NETWORK_ERROR;
-    } finally {
-      setPending(false);
-    }
-    if (err) {
-      setDelegated(!next);
-      setError(err);
-    }
+    const o = await save.run(() => setMpLinksDelegated({ target: "clinic", delegated: next }), { key: "delegation" });
+    if (o.kind !== "ok") setDelegated(!next);
   }
 
   return (
@@ -244,12 +227,27 @@ export function ClinicMpAccountCard({
           {!live && <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-500)" }}>{CLINIC_MP_COPY.connectHint}</p>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {account.status !== "ACTIVE" && (
-              <Button type="button" size="sm" disabled={pending} onClick={() => void onConnect()}>
+              <Button
+                type="button"
+                size="sm"
+                disabled={pending}
+                busy={busyOf("connect")}
+                busyText={MP_BUSY_TEXT.connect}
+                onClick={() => void onConnect()}
+              >
                 {account.status === "REAUTH_REQUIRED" ? CLINIC_MP_COPY.reconnect : CLINIC_MP_COPY.connect}
               </Button>
             )}
             {live && (
-              <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => void onDisconnect()}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={pending}
+                busy={busyOf("disconnect")}
+                busyText={MP_BUSY_TEXT.disconnect}
+                onClick={() => void onDisconnect()}
+              >
                 {CLINIC_MP_COPY.disconnect}
               </Button>
             )}

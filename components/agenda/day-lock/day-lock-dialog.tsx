@@ -599,7 +599,7 @@ export function DayLockDialog({
             bookingsDecision: decision,
             expectedAffectedIds: expected,
           })),
-        { key: `apply-${decision}`, errorTo: "none", success: (d) => holdsDoneToast(d.paymentHolds) }
+        { key: `apply-${decision}`, errorTo: "none" } // CF5b INT: sin toast; el diálogo queda abierto y su resumen ya nombra las reservas anuladas (§1d)
       )
       .then((o) => {
         if (got.r && afterApply(got.r)) return;
@@ -1167,10 +1167,9 @@ export function DayLockDialog({
             return (
               <>
                 <div style={{ fontSize: 14, fontWeight: 700, color: "var(--navy-900)" }}>{s.headline}</div>
+                {/* CF5-M (hallazgo 35): las reservas online anuladas van en `detail` (`applySummary`); antes eran una
+                    línea aparte que con «Cancelar» repetía lo que el conteo de cancelados ya incluía. */}
                 {s.detail && <div style={{ fontSize: 13, color: "var(--navy-700)" }}>{s.detail}</div>}
-                {holdsDoneToast(applied.paymentHolds) && (
-                  <div style={{ fontSize: 13, color: "var(--navy-700)" }}>{holdsDoneToast(applied.paymentHolds)}</div>
-                )}
               </>
             );
           })()}

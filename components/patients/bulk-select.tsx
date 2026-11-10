@@ -1,9 +1,9 @@
 "use client";
 
-import { createContext, useContext, useState, useTransition } from "react";
+import { createContext, useContext, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { bulkArchivePatients } from "@/lib/patients";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import {
@@ -117,6 +117,15 @@ export function BulkSelectPageCheckbox({ ids }: { ids: string[] }) {
 }
 
 /** HD-10: contador de la barra, por página. */
+/**
+ * CF5-P (diseño §1d: archivar / en lote → toast). Antes el éxito no decía nada: la barra desaparecía y la lista se
+ * recargaba, sin confirmar cuántos se archivaron.
+ */
+export function bulkArchiveToast(n: number, archived: boolean): string {
+  const verb = archived ? "archivado" : "reactivado";
+  return n === 1 ? `1 paciente ${verb}` : `${n} pacientes ${verb}s`;
+}
+
 export function bulkSelectionLabel(n: number): string {
   return n === 1 ? "1 paciente de esta página seleccionado" : `${n} pacientes de esta página seleccionados`;
 }
@@ -139,9 +148,9 @@ export function BulkSelectCheckbox({ patientId }: { patientId: string }) {
 
 export function BulkActionBar({ archivedView = false }: { archivedView?: boolean }) {
   const ctx = useContext(BulkCtx);
-  const [pending, start] = useTransition();
+  const save = useSaveAction();
+  const pending = save.busy;
   const [askPlans, setAskPlans] = useState(false);
-  const toast = useToast();
   const plansEnabled = useTenantModules().has("planes");
   if (!ctx) return null;
   const ids = Array.from(ctx.selected);
@@ -152,19 +161,19 @@ export function BulkActionBar({ archivedView = false }: { archivedView?: boolean
       setAskPlans(true);
       return;
     }
-    start(async () => {
-      const r = await bulkArchivePatients({ ids, archived });
-      // Todo-o-nada (A2b): si un paciente de la selección no se puede tocar
-      // (acceso básico, de otro tenant), no se archiva ninguno. Antes el
-      // rechazo era silencioso y la barra quedaba como si nada.
-      if (!r.ok) {
-        toast.error(archived ? "No pudimos archivar" : "No pudimos reactivar", { description: r.error });
-        return;
-      }
-      ctx.clear();
-      // PF-0d: sin `router.refresh()`. `bulkArchivePatients` revalida
-      // "/pacientes" en el OK: la lista nueva llega con la respuesta.
-    });
+    // Todo-o-nada (A2b): si un paciente de la selección no se puede tocar (acceso básico, de otro tenant), no se
+    // archiva ninguno y sale el toast de error. PF-0d: sin `router.refresh()`: `bulkArchivePatients` revalida
+    // "/pacientes" en el OK y la lista nueva llega con la respuesta.
+    const n = ids.length;
+    void save
+      .run(() => bulkArchivePatients({ ids, archived }), {
+        key: archived ? "archive" : "restore",
+        success: bulkArchiveToast(n, archived),
+        errorTitle: archived ? "No pudimos archivar" : "No pudimos reactivar",
+      })
+      .then((outcome) => {
+        if (outcome.kind === "ok") ctx.clear();
+      });
   };
 
   const exportCsv = () => {
@@ -207,11 +216,11 @@ export function BulkActionBar({ archivedView = false }: { archivedView?: boolean
         Exportar CSV
       </button>
       {archivedView ? (
-        <Button variant="primary" onClick={() => archive(false)} disabled={pending}>
+        <Button variant="primary" onClick={() => archive(false)} disabled={pending} busy={save.isBusy("restore")} busyText="Restaurando…">
           Restaurar
         </Button>
       ) : (
-        <Button variant="primary" onClick={() => archive(true)} disabled={pending}>
+        <Button variant="primary" onClick={() => archive(true)} disabled={pending} busy={save.isBusy("archive")} busyText="Archivando…">
           Archivar
         </Button>
       )}
@@ -233,6 +242,7 @@ export function BulkActionBar({ archivedView = false }: { archivedView?: boolean
             onClose={() => setAskPlans(false)}
             count={ids.length}
             livePlanCount={null}
+            successToast={bulkArchiveToast(ids.length, true)}
             onConfirm={async (plansAction) => {
               const r = await bulkArchiveWithPlans(ids, plansAction);
               if (r.ok) ctx.clear();

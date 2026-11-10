@@ -178,7 +178,8 @@ describe("[CF3-AUU1] fuente: contratos que no se ven en el render", () => {
 
   it("[CF3-AUU1-18] el alta propia no manda practitionerId; drawer con dirty-guard y borrar con useConfirm", () => {
     // CF3b (SV): el alta suma el checkbox «Para todo el consultorio», siempre explícito; el dueño lo sigue poniendo el server.
-    expect(form).toContain("await createService({ ...parsed.payload, forClinic })");
+    // CF5-R: la llamada va adentro de `save.run(() => …)` (useSaveAction), sin `await` propio.
+    expect(form).toContain("createService({ ...parsed.payload, forClinic })");
     expect(form).not.toMatch(/createService\([^)]*practitionerId/);
     expect(form).toMatch(/<Drawer[\s\S]*?dirty=\{dirty && !pending\}/);
     expect(form).toContain("useConfirm");

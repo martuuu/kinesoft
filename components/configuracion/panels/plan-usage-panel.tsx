@@ -1,5 +1,7 @@
 "use client";
 
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS } from "@/lib/path-hints";
 import { useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -237,7 +239,13 @@ export function PlanUsagePanel({
         {usage && (
           <Row
             label="Turnos online"
-            hint="Se prenden y se apagan en General → Funciones del consultorio."
+            // CF5-U (UX §4): link a la card en vez de «General → Funciones…»; adentro de Configuración cambia de pestaña
+            // con el dirty-guard (si quien mira no ve «General», queda el texto sin link).
+            hint={
+              <>
+                Se prenden y se apagan en <PathHintLink hint={PATH_HINTS["general#funciones"]} />.
+              </>
+            }
             value={<Tag tone={usage.publicBookingEnabled ? "lime" : "soft"}>{usage.publicBookingEnabled ? "Activos" : "Apagados"}</Tag>}
           />
         )}

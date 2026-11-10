@@ -165,6 +165,7 @@ export function RoomRow({
   onCancel,
   onDraftChange,
   onSubmit,
+  saving = false,
 }: {
   model: DrawerRoomModel;
   canOperate: boolean;
@@ -178,6 +179,8 @@ export function RoomRow({
   onCancel: () => void;
   onDraftChange: (value: string) => void;
   onSubmit: (roomId: string | null) => void;
+  /** CF5-T: el cambio de sala está en vuelo (`save.isBusy("room")`): «Guardar» dice «Guardando…» con `aria-busy`. */
+  saving?: boolean;
 }) {
   const changeRef = useRef<HTMLButtonElement | null>(null);
   const wasEditing = useRef(editing);
@@ -213,6 +216,8 @@ export function RoomRow({
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            // Enter envía aunque el botón esté apagado: el guardado en vuelo se chequea acá (CF5, diseño §1b).
+            if (pending || saving) return;
             if (draft !== currentValue) onSubmit(roomDraftToId(draft));
           }}
           style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 6 }}
@@ -244,8 +249,13 @@ export function RoomRow({
               </option>
             ))}
           </select>
-          <button type="submit" disabled={pending || draft === currentValue} style={miniGhostBtn}>
-            Guardar
+          <button
+            type="submit"
+            disabled={pending || saving || draft === currentValue}
+            aria-busy={saving || undefined}
+            style={miniGhostBtn}
+          >
+            {saving ? "Guardando…" : "Guardar"}
           </button>
           <button type="button" onClick={onCancel} disabled={pending} style={miniGhostBtn}>
             Cancelar

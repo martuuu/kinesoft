@@ -18,9 +18,10 @@
  *    cambio, nunca en el SSR (no hace falta para pintar la página y vencería en el HTML cacheado).
  *  - Quitar pide confirmación (`useConfirm`): las fichas que se impriman desde ahora salen sin la imagen.
  */
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { FICHAS_SETTINGS_COPY as COPY } from "./fichas-settings-copy";
 import { checkPracticeAsset, type PracticeAssetKind } from "@/lib/file-sniff";
 import {
@@ -56,10 +57,16 @@ export function PracticeAssetField({
   const [state, setState] = useState<PracticeAssetState>(initial);
   const [preview, setPreview] = useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
+  // Solo lo que NO sale de `save`: el chequeo rápido del cliente (antes de la action) y el «Imagen guardada.» de la
+  // subida. Los errores de la action (y los de la red) los pinta `save.error` (inline).
   const [msg, setMsg] = useState<Msg>(null);
-  const [pending, start] = useTransition();
-  // [T4-Z] Qué operación corre: con un solo `pending`, al quitar el botón decía «Subiendo…».
-  const [op, setOp] = useState<"upload" | "remove">("upload");
+  // CF5-V (§32, diseño UX §1d): subir y quitar pasan por `useSaveAction`. Antes era un `useTransition` con try/catch a
+  // mano y un `op` para saber qué botón decía «Subiendo…»; ahora la `key` de cada operación lo dice desde el MISMO
+  // clic (`isBusy`), un doble clic no dispara dos subidas y un throw nunca llega al error boundary. Re-render (regla
+  // (d) de §1d): el `updatedAt` que devuelve el server se guarda acá (vista previa y próximo `expectedUpdatedAt`); la
+  // barra de arriba y la sede se refrescan por la revalidación de la action (solo si salió bien, [CF5-V1]).
+  const save = useSaveAction({ errorTo: "inline" });
+  const busy = save.busy;
   const inputRef = useRef<HTMLInputElement>(null);
   const confirm = useConfirm();
   const inputId = `practice-asset-${kind}`;
@@ -84,43 +91,41 @@ export function PracticeAssetField({
     };
   }, [kind, state.has, state.updatedAt]);
 
-  const onFile = (file: File | undefined) => {
-    if (!file) return;
+  const clearInput = () => {
+    if (inputRef.current) inputRef.current.value = "";
+  };
+
+  const onFile = async (file: File | undefined) => {
+    if (!file || save.busy) return;
     setMsg(null);
+    save.clearError();
     const quick = precheckPracticeAssetFile(kind, file);
     if (quick) {
       setMsg({ tone: "err", text: quick });
-      if (inputRef.current) inputRef.current.value = "";
+      clearInput();
       return;
     }
-    setOp("upload");
-    start(async () => {
-      try {
+    const out = await save.run(
+      async () => {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const checked = checkPracticeAsset(kind, bytes, file.type);
-        if (!checked.ok) {
-          setMsg({ tone: "err", text: checked.error });
-          return;
-        }
+        if (!checked.ok) return { ok: false as const, error: checked.error };
         const fd = new FormData();
         fd.set("file", file);
         fd.set("expectedUpdatedAt", state.updatedAt ?? "");
-        const r = kind === "logo" ? await uploadTenantLogo(fd) : await uploadOwnSignature(fd);
-        if (!r.ok) {
-          setMsg({ tone: "err", text: r.error });
-          return;
-        }
-        setState({ has: true, updatedAt: r.data.updatedAt });
-        setMsg({ tone: "ok", text: COPY.uploaded });
-      } catch {
-        setMsg({ tone: "err", text: COPY.network });
-      } finally {
-        if (inputRef.current) inputRef.current.value = "";
-      }
-    });
+        return kind === "logo" ? uploadTenantLogo(fd) : uploadOwnSignature(fd);
+      },
+      // Editor en línea que queda abierto (§1d): sin toast, el «Imagen guardada.» de abajo y la vista previa nueva.
+      { key: "upload" }
+    );
+    clearInput();
+    if (out.kind !== "ok") return;
+    setState({ has: true, updatedAt: out.data.updatedAt });
+    setMsg({ tone: "ok", text: COPY.uploaded });
   };
 
   const onRemove = async () => {
+    if (save.busy) return;
     const ok = await confirm({
       title: kind === "logo" ? COPY.removeLogoTitle : COPY.removeSignatureTitle,
       message: kind === "logo" ? COPY.removeLogoMessage : COPY.removeSignatureMessage,
@@ -130,21 +135,18 @@ export function PracticeAssetField({
     });
     if (!ok) return;
     setMsg(null);
-    setOp("remove");
-    start(async () => {
-      try {
-        const r = kind === "logo" ? await removeTenantLogo() : await removeOwnSignature();
-        if (!r.ok) {
-          setMsg({ tone: "err", text: r.error });
-          return;
-        }
-        setState({ has: false, updatedAt: null });
-        setMsg({ tone: "ok", text: COPY.removed });
-      } catch {
-        setMsg({ tone: "err", text: COPY.network });
-      }
+    save.clearError();
+    // Quitar = borrar (§1d): toast. Sin texto inline de éxito (se veían los dos).
+    const out = await save.run(() => (kind === "logo" ? removeTenantLogo() : removeOwnSignature()), {
+      key: "remove",
+      success: COPY.removed,
     });
+    if (out.kind === "ok") setState({ has: false, updatedAt: null });
   };
+
+  const uploadText = state.has ? COPY.replace : COPY.upload;
+  const errorText = msg?.tone === "err" ? msg.text : save.error;
+  const okText = !errorText && msg?.tone === "ok" ? msg.text : null;
 
   return (
     <div data-practice-asset={kind} style={{ display: "grid", gap: 10 }}>
@@ -191,8 +193,8 @@ export function PracticeAssetField({
             id={inputId}
             type="file"
             accept={PRACTICE_ASSET_ACCEPT}
-            disabled={disabled || pending}
-            onChange={(e) => onFile(e.target.files?.[0])}
+            disabled={disabled || busy}
+            onChange={(e) => void onFile(e.target.files?.[0])}
             style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
             tabIndex={-1}
             aria-hidden="true"
@@ -203,32 +205,36 @@ export function PracticeAssetField({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={disabled || pending}
-            aria-label={`${pending && op === "upload" ? COPY.uploading : state.has ? COPY.replace : COPY.upload}: ${label}`}
+            disabled={disabled || busy}
+            busy={save.isBusy("upload")}
+            busyText={COPY.uploading}
+            aria-label={`${save.isBusy("upload") ? COPY.uploading : uploadText}: ${label}`}
             onClick={() => inputRef.current?.click()}
           >
-            {pending && op === "upload" ? COPY.uploading : state.has ? COPY.replace : COPY.upload}
+            {uploadText}
           </Button>
           {state.has && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              disabled={disabled || pending}
-              aria-label={`${pending && op === "remove" ? COPY.removing : COPY.remove}: ${label}`}
+              disabled={disabled || busy}
+              busy={save.isBusy("remove")}
+              busyText={COPY.removing}
+              aria-label={`${save.isBusy("remove") ? COPY.removing : COPY.remove}: ${label}`}
               onClick={() => void onRemove()}
             >
-              {pending && op === "remove" ? COPY.removing : COPY.remove}
+              {COPY.remove}
             </Button>
           )}
         </div>
       </div>
-      {msg && (
+      {(errorText || okText) && (
         <div
-          role={msg.tone === "err" ? "alert" : "status"}
-          style={{ fontSize: 12.5, fontWeight: 600, color: msg.tone === "ok" ? "var(--success-fg)" : "var(--danger-fg)" }}
+          role={errorText ? "alert" : "status"}
+          style={{ fontSize: 12.5, fontWeight: 600, color: errorText ? "var(--danger-fg)" : "var(--success-fg)" }}
         >
-          {msg.text}
+          {errorText ?? okText}
         </div>
       )}
     </div>

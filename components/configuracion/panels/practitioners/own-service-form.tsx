@@ -25,7 +25,8 @@
  * (`onStale`). La versión fijada NO se actualiza con esa recarga: el próximo guardado desde este drawer sigue
  * rebotando hasta cerrarlo y volver a abrirlo, que es lo que dice el copy («Cerrá y volvé a abrirlo»).
  */
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { useRouter } from "next/navigation";
 import { Drawer, DRAWER_FOOTER_ATTR } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
@@ -229,7 +230,12 @@ export function OwnServiceDrawer({
   const [errors, setErrors] = useState<OwnServiceErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [priceInvalid, setPriceInvalid] = useState(false);
-  const [pending, start] = useTransition();
+  // CF5-R (§32): alta, edición y borrado pasan por `useSaveAction` (un throw ya no llega al error boundary; el botón
+  // clickeado dice «Guardando…»/«Borrando…» en el mismo clic). Drawer que se cierra al guardar → toast (§1d); el valor
+  // nuevo reaparece por `onSaved` (el editor recarga la lista). `errorTo: "none"`: el error queda en el `ErrorBox` del
+  // drawer, que sigue abierto con lo tipeado (y el stale de versión recarga, `failed`).
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
   const confirm = useConfirm();
   const editing = !!row;
   const dirty = isOwnServiceDirty(draft, original) || (!editing && forClinic !== initialForClinic);
@@ -249,7 +255,8 @@ export function OwnServiceDrawer({
     setError(null);
   };
 
-  const submit = () => {
+  const submit = async () => {
+    if (save.busy || (editing && !dirty)) return;
     if (priceInvalid) {
       setError("Revisá el precio: el monto no es válido.");
       return;
@@ -259,28 +266,32 @@ export function OwnServiceDrawer({
       setErrors(parsed.errors);
       return;
     }
-    start(async () => {
-      try {
-        if (row) {
-          const r = await updateService(row.serviceId, parsed.payload, version);
-          if (!r.ok) return failed(r.error);
-          onSaved({ kind: "updated", serviceId: row.serviceId, draft, payload: parsed.payload });
-        } else {
-          // Sin `practitionerId`: el dueño lo pone el server (el propio usuario, o nadie si es del consultorio).
-          // `forClinic` va siempre explícito (ver la cabecera: con «Configuración», ausente = compartido).
-          const r = await createService({ ...parsed.payload, forClinic });
-          if (!r.ok) return setError(r.error);
-          onSaved({ kind: "created", serviceId: r.data.id, forClinic });
-        }
-      } catch {
-        // ForbiddenError (perdió el profesional / no tiene permiso): Next oculta el mensaje en prod.
-        setError("No pudimos guardar el servicio. Revisá la conexión y reintentá.");
-      }
+    if (row) {
+      const out = await save.run(() => updateService(row.serviceId, parsed.payload, version), {
+        key: "save",
+        success: "Servicio actualizado",
+      });
+      if (out.kind === "rejected") return failed(out.error);
+      if (out.kind === "thrown") return setError(out.error);
+      if (out.kind === "ok") onSaved({ kind: "updated", serviceId: row.serviceId, draft, payload: parsed.payload });
+      return;
+    }
+    // Sin `practitionerId`: el dueño lo pone el server (el propio usuario, o nadie si es del consultorio).
+    // `forClinic` va siempre explícito (ver la cabecera: con «Configuración», ausente = compartido).
+    const out = await save.run(() => createService({ ...parsed.payload, forClinic }), {
+      key: "save",
+      success: {
+        title: forClinic ? "Servicio creado para todo el consultorio" : "Servicio creado",
+        description: "Ya aparece en tu agenda.",
+      },
     });
+    if (out.kind === "rejected") return setError(out.error);
+    if (out.kind === "thrown") return setError(out.error);
+    if (out.kind === "ok") onSaved({ kind: "created", serviceId: out.data.id, forClinic });
   };
 
   const remove = async () => {
-    if (!row) return;
+    if (!row || save.busy) return;
     const ok = await confirm({
       title: `¿Borrar «${row.serviceName}»?`,
       message: "Deja de aparecer en tu agenda y en el turnero. Si ya tiene turnos o planes, no se puede borrar.",
@@ -288,15 +299,10 @@ export function OwnServiceDrawer({
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => {
-      try {
-        const r = await deleteService(row.serviceId, version);
-        if (!r.ok) return failed(r.error);
-        onSaved({ kind: "deleted", serviceId: row.serviceId });
-      } catch {
-        setError("No pudimos borrar el servicio. Revisá la conexión y reintentá.");
-      }
-    });
+    const out = await save.run(() => deleteService(row.serviceId, version), { key: "delete", success: "Servicio borrado" });
+    if (out.kind === "rejected") return failed(out.error);
+    if (out.kind === "thrown") return setError(out.error);
+    if (out.kind === "ok") onSaved({ kind: "deleted", serviceId: row.serviceId });
   };
 
   return (
@@ -310,7 +316,7 @@ export function OwnServiceDrawer({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          submit();
+          void submit();
         }}
         style={{ display: "grid", gap: 16 }}
       >
@@ -336,11 +342,26 @@ export function OwnServiceDrawer({
         />
         {error && <ErrorBox>{error}</ErrorBox>}
         <div {...{ [DRAWER_FOOTER_ATTR]: "" }} style={{ display: "grid", gap: 8 }}>
-          <Button type="submit" variant="primary" disabled={pending || (editing && !dirty)} style={{ width: "100%", justifyContent: "center" }}>
-            {pending ? "Guardando…" : editing ? "Guardar cambios" : "Crear servicio"}
+          <Button
+            type="submit"
+            variant="primary"
+            busy={save.isBusy("save")}
+            busyText="Guardando…"
+            disabled={pending || (editing && !dirty)}
+            style={{ width: "100%", justifyContent: "center" }}
+          >
+            {editing ? "Guardar cambios" : "Crear servicio"}
           </Button>
           {editing && (
-            <Button type="button" variant="ghost" disabled={pending} onClick={remove} style={{ width: "100%", justifyContent: "center", color: "var(--danger-fg)" }}>
+            <Button
+              type="button"
+              variant="ghost"
+              busy={save.isBusy("delete")}
+              busyText="Borrando…"
+              disabled={pending}
+              onClick={() => void remove()}
+              style={{ width: "100%", justifyContent: "center", color: "var(--danger-fg)" }}
+            >
               Borrar servicio
             </Button>
           )}

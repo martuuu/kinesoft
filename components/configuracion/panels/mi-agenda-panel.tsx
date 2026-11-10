@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * CF2 (§29, T-U1; brief T.C «Pestaña Mi agenda») — Configuración › «Mi agenda»: lo PERSONAL de cada profesional. Mismo
+ * CF2 (§29, T-U1; brief T.C «Pestaña Mi agenda») — pestaña «Mi agenda» de Configuración: lo PERSONAL de cada profesional. Mismo
  * gate que «Mis fichas» (lo decide el loader: `miAgenda` null = sin pestaña). Todo es del profesional del actor: las
  * actions toman el profesional de la sesión, nunca de un id del input (salvo el turnero, la anticipación, los servicios,
  * la semana y las excepciones, que también edita Configuración › Profesionales con su permiso; AU-S decide «propio o
@@ -35,6 +35,8 @@ import { useCallback, useEffect, useId, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
 import { Button, buttonClassName } from "@/components/ui/button";
+import { SaveButton } from "@/components/ui/save-button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { FormField } from "@/components/ui/form-field";
 import { Switch } from "@/components/ui/switch";
@@ -560,13 +562,15 @@ function InsuredContactSwitch({ data, readOnly }: { data: ConfiguracionMiAgendaD
               type="button"
               variant="primary"
               size="sm"
+              busy={pending}
+              busyText={COPY.saving}
               disabled={!accept || disabled}
               onClick={() => {
                 setOn(true);
                 write(true, true);
               }}
             >
-              {pending ? COPY.saving : COPY.insuredAccept}
+              {COPY.insuredAccept}
             </Button>
           </div>
         </div>
@@ -576,7 +580,10 @@ function InsuredContactSwitch({ data, readOnly }: { data: ConfiguracionMiAgendaD
   );
 }
 
-function LeadContactForm({
+const LEAD_CONTACT_KEY = "lead-contact";
+
+/** Exportado para el render test ([CF5-R2]). */
+export function LeadContactForm({
   data,
   readOnly,
   onDirtyChange,
@@ -590,8 +597,10 @@ function LeadContactForm({
   // El server pidió el consentimiento aunque la UI creía que no hacía falta (texto de versión vieja).
   const [forceConsent, setForceConsent] = useState(false);
   const [errors, setErrors] = useState<LeadContactErrors>({});
-  const [ok, setOk] = useState(false);
-  const [pending, start] = useTransition();
+  // CF5-R (§32, §1d): editor en línea → `SaveButton` («Sin cambios / Guardando… / Guardado ✓»), sin toast. `errorTo:
+  // "none"`: los errores se reparten por campo (`leadFieldErrorsOf`) o van al `ErrorBox` del form.
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
   const dirty = leadContactDirty(draft, saved);
   const needsConsent = leadContactNeedsConsent(draft, saved, forceConsent);
   const consentId = useId();
@@ -602,47 +611,47 @@ function LeadContactForm({
   const edit = (patch: Partial<LeadContactDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));
     setErrors({});
-    setOk(false);
+    save.markEdited(LEAD_CONTACT_KEY);
   };
 
-  const save = () => {
+  const submit = async () => {
+    if (save.busy || !dirty || readOnly) return;
     const v = validateLeadContactDraft(draft, saved, forceConsent);
     if (!v.ok) {
       setErrors(v.errors);
       return;
     }
     setErrors({});
-    setOk(false);
-    start(async () => {
-      try {
-        const r = await setOwnLeadContact(v.input);
-        if (!r.ok) {
-          const fe = leadFieldErrorsOf(r);
-          if (fe.acceptConsent) setForceConsent(true);
-          setErrors(fe);
-          return;
-        }
-        const next: LeadContactSaved = {
-          contactWhatsapp: r.data.contactWhatsapp,
-          show: r.data.show,
-          // Aceptado ahora: el sello lo puso el server (la fecha exacta no se muestra; alcanza con saber que hay).
-          consentAt: v.input.acceptConsent ? new Date().toISOString() : saved.consentAt,
-        };
-        setSaved(next);
-        setDraft(leadContactDraftOf(next));
-        setForceConsent(false);
-        setOk(true);
-      } catch {
-        setErrors({ form: COPY.network });
-      }
-    });
+    const out = await save.run(() => setOwnLeadContact(v.input), { key: LEAD_CONTACT_KEY });
+    if (out.kind === "rejected") {
+      const fe = leadFieldErrorsOf({ ok: false, error: out.error, fieldErrors: out.fieldErrors });
+      if (fe.acceptConsent) setForceConsent(true);
+      setErrors(fe);
+      return;
+    }
+    if (out.kind === "thrown") {
+      setErrors({ form: out.error });
+      return;
+    }
+    if (out.kind !== "ok") return;
+    // Re-render (§1d, d): lo que devolvió el server pasa a ser lo guardado y el borrador.
+    const next: LeadContactSaved = {
+      contactWhatsapp: out.data.contactWhatsapp,
+      show: out.data.show,
+      // Aceptado ahora: el sello lo puso el server (la fecha exacta no se muestra; alcanza con saber que hay).
+      consentAt: v.input.acceptConsent ? new Date().toISOString() : saved.consentAt,
+    };
+    setSaved(next);
+    setDraft(leadContactDraftOf(next));
+    setForceConsent(false);
   };
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (dirty && !pending && !readOnly) save();
+        // Enter envía aunque el botón esté `aria-disabled`: `submit` chequea `save.busy || !dirty` (§1b).
+        void submit();
       }}
       style={{ display: "grid", gap: 12, marginTop: 12 }}
       noValidate
@@ -714,14 +723,15 @@ function LeadContactForm({
       )}
       {errors.form && <ErrorBox>{errors.form}</ErrorBox>}
       <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        {ok && !dirty && (
-          <span role="status" style={{ fontSize: 12.5, fontWeight: 600, color: "var(--navy-900)" }}>
-            {COPY.saved}
-          </span>
-        )}
-        <Button type="submit" variant="primary" size="sm" disabled={!dirty || pending || readOnly}>
-          {pending ? COPY.saving : COPY.save}
-        </Button>
+        {/* Antes «Listo, quedó guardado.» al lado de un «Guardar» deshabilitado; ahora el botón dice los tres estados. */}
+        <SaveButton
+          type="submit"
+          size="sm"
+          dirty={dirty && !readOnly}
+          busy={save.isBusy(LEAD_CONTACT_KEY)}
+          justSaved={save.justSaved(LEAD_CONTACT_KEY)}
+          label={COPY.save}
+        />
       </div>
     </form>
   );
@@ -736,6 +746,7 @@ function AvisosLine({ onGoToAvisos }: { onGoToAvisos?: () => void }) {
   return (
     <Card style={{ padding: "14px 20px", minWidth: 0 }} data-mi-agenda-section="avisos">
       <p style={{ ...intro, margin: 0, color: "var(--navy-700)" }}>
+        {/* CF5-R (E5): «… están en [Avisos].» (antes «Configuración › Avisos»: adentro de Configuración sobra). */}
         {COPY.avisosLine}{" "}
         <a
           href={AVISOS_TAB_HREF}

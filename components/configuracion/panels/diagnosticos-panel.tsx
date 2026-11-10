@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormField } from "@/components/ui/form-field";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import {
   createCustomCondition,
   updateCustomCondition,
@@ -16,6 +16,7 @@ import {
   type CustomConditionRow,
 } from "@/lib/conditions";
 import styles from "../configuracion.module.css";
+import { CATALOG_SAVE_COPY } from "./catalog-save-copy";
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
@@ -153,11 +154,12 @@ function DeleteConditionButton({
   name: string;
   onDone?: () => void;
 }) {
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-G: la baja pasa por `useSaveAction` (toast de éxito y de error; antes un throw tiraba «Algo salió mal» y el
+  // éxito no decía nada). La fila desaparece por la revalidación de `/configuracion` (re-render (a) de §1d).
+  const save = useSaveAction();
   const confirm = useConfirm();
-  const toast = useToast();
   const onClick = async () => {
+    if (save.busy) return;
     const ok = await confirm({
       title: `¿Eliminar "${name}"?`,
       message: "Esta acción es definitiva.",
@@ -165,26 +167,24 @@ function DeleteConditionButton({
       tone: "danger",
     });
     if (!ok) return;
-    setError(null);
-    start(async () => {
-      const r = await deleteCustomCondition(id);
-      if (!r.ok) {
-        setError(r.error);
-        toast.error(r.error);
-        return;
-      }
-      onDone?.();
+    const out = await save.run(() => deleteCustomCondition(id), {
+      key: "delete",
+      success: CATALOG_SAVE_COPY.conditionDeleted,
+      errorTitle: "No se eliminó",
     });
+    if (out.kind === "ok") onDone?.();
   };
+  const deleting = save.isBusy("delete");
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={pending}
+      disabled={save.busy}
+      aria-busy={deleting || undefined}
       style={{ ...miniBtn, color: "var(--danger-fg)", borderColor: "var(--danger-border)" }}
-      title={error ?? undefined}
+      title={save.error ?? undefined}
     >
-      {pending ? "…" : "Eliminar"}
+      {deleting ? "Eliminando…" : "Eliminar"}
     </button>
   );
 }
@@ -198,10 +198,14 @@ function CustomConditionModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-G: alta y edición con `useSaveAction`: «Guardando…» en el botón al instante, error inline (el Modal queda
+  // abierto con lo cargado) y toast al cerrar (§1d). La lista se actualiza por la revalidación de `/configuracion`.
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
+  const error = save.error;
   const submit = (formData: FormData) => {
-    setError(null);
+    // Enter envía igual con el botón ocupado: la guardia va acá (diseño §1b).
+    if (save.busy) return;
     const payload = {
       name: String(formData.get("name") ?? ""),
       cie10: String(formData.get("cie10") ?? ""),
@@ -212,16 +216,13 @@ function CustomConditionModal({
       mechanism: String(formData.get("mechanism") ?? ""),
       redFlags: String(formData.get("redFlags") ?? ""),
     };
-    start(async () => {
-      const r = existing
-        ? await updateCustomCondition(existing.id, payload)
-        : await createCustomCondition(payload);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      onSaved();
-    });
+    void save
+      .run<unknown>(() => (existing ? updateCustomCondition(existing.id, payload) : createCustomCondition(payload)), {
+        success: existing ? CATALOG_SAVE_COPY.conditionSaved : CATALOG_SAVE_COPY.conditionCreated,
+      })
+      .then((out) => {
+        if (out.kind === "ok") onSaved();
+      });
   };
   return (
     <Modal
@@ -289,8 +290,8 @@ function CustomConditionModal({
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" disabled={pending}>
-            {pending ? "Guardando…" : existing ? "Guardar cambios" : "Crear diagnóstico"}
+          <Button type="submit" variant="primary" busy={save.isBusy()} busyText="Guardando…" disabled={pending}>
+            {existing ? "Guardar cambios" : "Crear diagnóstico"}
           </Button>
         </div>
       </form>

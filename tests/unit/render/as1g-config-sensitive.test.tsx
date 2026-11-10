@@ -210,7 +210,8 @@ describe("[AS-1g] Secretaria con «Configuración»: lo operativo sí, lo delica
   it("[AS-1g] General: horario sí; turnero, «quién ve la HC» y datos del consultorio no (ocultos, con la línea)", () => {
     const html = page("ASSISTANT", false, "general");
     expect(html).toContain("Horario del consultorio");
-    expect(html).toContain("Guardar horario");
+    // CF5-G: el botón del horario es un `SaveButton`: sin cambios dice «Sin cambios» (antes «Guardar horario» apagado).
+    expect(html).toMatch(/data-save-key="hours"[\s\S]*?Sin cambios/);
     expect(html).not.toMatch(/<select[^>]*disabled/);
     expect(html).not.toContain("Funciones del consultorio");
     expect(html).not.toContain("Turnos online");

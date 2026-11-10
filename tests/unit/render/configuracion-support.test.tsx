@@ -338,9 +338,13 @@ describe("[BO3-F] General cuando mira el soporte", () => {
   });
 
   it("[PL-Z A1] el hint del turnero dice que también depende del switch de cada profesional", () => {
-    const html = general(false).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    // CF5-G (UX §4): «Configuración → Profesionales» pasa a link; fuera del contexto de Configuración suma « de
+    // Configuración» (adentro cambia de pestaña en el lugar y no lo dice).
+    const raw = general(false);
+    const html = raw.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     expect(html).toContain(
-      "Tus pacientes reservan solos desde un link público. Solo se ofrecen los servicios marcados como públicos y los profesionales que tengan prendido «Aparece en el turnero online» (Configuración → Profesionales)."
+      "Tus pacientes reservan solos desde un link público. Solo se ofrecen los servicios marcados como públicos y los profesionales que tengan prendido «Aparece en el turnero online» (en Profesionales de Configuración)."
     );
+    expect(raw).toContain('href="/configuracion?tab=profesionales"');
   });
 });

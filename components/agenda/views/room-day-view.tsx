@@ -2,6 +2,8 @@
 
 import { useMemo } from "react";
 import { Card } from "@/components/ui/card";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS } from "@/lib/path-hints";
 import type { AgendaZoom, SlotCell as SlotCellData } from "@/lib/agenda-layout";
 import { NO_ROOM_COLUMN_ID, type RoomColumn, type RoomDayLayout } from "@/lib/agenda-layout-rooms";
 import { formatWallTime } from "@/lib/availability/day";
@@ -150,9 +152,16 @@ export function RoomDayView<B extends PractitionerDayBooking>({
     return (
       <Card style={{ padding: 24, height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
         <p role="status" style={{ margin: 0, fontSize: 13, color: "var(--navy-500)", textAlign: "center" }}>
-          {canConfigureRooms
-            ? "Esta sede no tiene salas. Cargalas en Configuración › Sedes."
-            : "Esta sede no tiene salas. Pedile a quien administra el consultorio que las cargue."}
+          {/* CF5-M (E5): «Configuración › Sedes» pasa a link. `canConfigureRooms` (`tenant.admin` o
+              `schedule.configure`, que se delegan juntas: `CONFIG_DELEGATED`) es quien ve la pestaña Sedes; sin él,
+              el pedido de siempre, sin camino ni link. */}
+          {canConfigureRooms ? (
+            <>
+              Esta sede no tiene salas. Cargalas en <PathHintLink hint={PATH_HINTS.sedes} />.
+            </>
+          ) : (
+            "Esta sede no tiene salas. Pedile a quien administra el consultorio que las cargue."
+          )}
         </p>
       </Card>
     );

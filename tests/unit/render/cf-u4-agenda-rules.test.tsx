@@ -284,7 +284,8 @@ describe("[CF-ZF4] revisión de UX (B15/B17)", () => {
 });
 
 describe("[CF-U4] Servicios › hint del cupo", () => {
-  const HINT = "El cupo es por servicio. Un profesional no atiende servicios distintos a la vez salvo que lo actives en Profesionales → Horarios («Atiende servicios distintos a la vez»).";
+  // CF5-R (E5): sin «Profesionales → Horarios» (la sub-pestaña está a la vista: en prosa).
+  const HINT = "El cupo es por servicio. Un profesional no atiende servicios distintos a la vez salvo que lo actives en su pestaña Horarios («Atiende servicios distintos a la vez»).";
   it("la sub-pestaña Servicios del profesional lo dice", () => {
     expect(text(wrap(<ServicesEditor practitionerId="p1" practitionerName="Ana Pérez" />))).toContain(HINT);
   });

@@ -92,6 +92,12 @@ export function statusToastPayload(
   return Object.keys(options).length > 0 ? { title, options } : { title };
 }
 
+/** CF5-T: texto de «Eliminar turno» mientras borra. */
+export const DELETE_BUSY_TEXT = "Eliminando…";
+
+/** CF5-T: texto del botón de estado que se clickeó mientras guarda (el resto queda apagado, sin texto nuevo). */
+export const STATUS_BUSY_TEXT = "Guardando…";
+
 /**
  * «Eliminar turno» (turno suelto; el de plan ofrece «Cancelalo»). EV2-Z bajo: con una evolución (viva o anulada) el
  * server rechaza el borrado (la FK protege la HC): se deshabilita con el porqué en vez de dejar apretar y fallar.
@@ -101,10 +107,16 @@ export function statusToastPayload(
 export function DeleteBookingButton({
   onDelete,
   pending,
+  busy = false,
   blockedByNote,
 }: {
   onDelete: () => void;
   pending: boolean;
+  /**
+   * CF5-T: el borrado de ESTE botón está en vuelo (`save.isBusy("delete")`). Antes el botón solo se apagaba con el
+   * `pending` compartido del drawer y se veía igual que «no se puede»: el usuario volvía a hacer clic.
+   */
+  busy?: boolean;
   blockedByNote: boolean;
 }) {
   return (
@@ -112,7 +124,8 @@ export function DeleteBookingButton({
       <button
         type="button"
         onClick={onDelete}
-        disabled={pending || blockedByNote}
+        disabled={pending || busy || blockedByNote}
+        aria-busy={busy || undefined}
         aria-describedby={blockedByNote ? "booking-delete-hint" : undefined}
         style={{
           background: "transparent",
@@ -124,7 +137,7 @@ export function DeleteBookingButton({
           padding: 0,
         }}
       >
-        Eliminar turno
+        {busy ? DELETE_BUSY_TEXT : "Eliminar turno"}
       </button>
       {blockedByNote && (
         <span id="booking-delete-hint" style={{ fontSize: 12, color: "var(--navy-500)" }}>
@@ -150,11 +163,18 @@ export function DeleteBookingButton({
  */
 export function StatusActions({
   pending,
+  busyStatus = null,
   onSetStatus,
   planSession,
   current,
 }: {
   pending: boolean;
+  /**
+   * CF5-T: el estado cuyo botón se clickeó y está guardando (`status:<S>` del `useSaveAction` del drawer). SOLO ese
+   * botón dice «Guardando…» con `aria-busy`; los otros quedan apagados por `pending`. Antes los cuatro se apagaban
+   * iguales y no se sabía qué se había tocado.
+   */
+  busyStatus?: BookingStatus | null;
   onSetStatus: (status: BookingStatus) => void;
   /** Turno de plan: `ordinal` de la sesión (null si la proyección no lo trae). */
   planSession?: { ordinal: number | null } | null;
@@ -173,6 +193,8 @@ export function StatusActions({
             variant="primary"
             onClick={() => onSetStatus(primary.status)}
             disabled={pending}
+            busy={busyStatus === primary.status}
+            busyText={STATUS_BUSY_TEXT}
             style={{ justifyContent: "center" }}
           >
             <IconCheck size={12} stroke={3} /> {primary.label}
@@ -185,6 +207,8 @@ export function StatusActions({
               variant="ghost"
               onClick={() => onSetStatus(o.status)}
               disabled={pending}
+              busy={busyStatus === o.status}
+              busyText={STATUS_BUSY_TEXT}
               style={{
                 justifyContent: "center",
                 ...(o.status === "CANCELLED" ? { color: "var(--danger-fg)" } : null),

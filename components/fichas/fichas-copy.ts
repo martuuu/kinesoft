@@ -146,7 +146,10 @@ export const FICHA_CARD_COPY = {
   sharedOn: (when: string) => `Compartida con el paciente el ${when}`,
   sharedStaleHint: "La ficha cambió después de compartirla: el paciente ve la versión anterior.",
   lateEntryHint: "Cargada más de 24 h después de la atención.",
-  unshareFailed: "No pudimos dejar de compartir la ficha. Probá de nuevo.",
+  /** CF5-H: título del toast de error (la descripción es el motivo del server o el de la red). */
+  unshareFailedTitle: "No pudimos dejar de compartir la ficha",
+  /** CF5-H: mientras corre (el «⋯» queda ocupado; antes no había ninguna señal hasta el toast). */
+  unsharing: "Dejando de compartir…",
 } as const;
 
 /** Compartir (FC-3e2, `ShareFichaDialog`). */

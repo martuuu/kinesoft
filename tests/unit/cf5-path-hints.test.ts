@@ -52,7 +52,7 @@ const ANCHORS: Record<string, { file: string; test: (src: string, hash: string) 
   "soporte#accesos": { file: `${PANELS}/support-access-panel.tsx`, test: hasId, owner: "CF5-V" },
 };
 /** Al 10-nov todavía no existen: los pone su sesión dueña en CF5b (handoff) y el integrador da vuelta el `it.fails`. */
-const PENDING = new Set(["general#funciones", "profesionales#horarios", "profesionales#excepciones", "soporte#accesos"]);
+const PENDING = new Set<string>([]); // CF5b: las 4 anclas ya existen (G, R, V).
 
 function hasId(src: string, hash: string): boolean {
   return new RegExp(`\\bid=(?:"${hash}"|\\{"${hash}"\\})`).test(src);

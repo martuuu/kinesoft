@@ -11,7 +11,8 @@
  * Se manda el form ENTERO (`setPractitionerAgendaRules`, CF-K); la validación de valores es la del server
  * (`parsePractitionerAgendaRules`) y sus errores vuelven por campo.
  */
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { InlineSave } from "./inline-save";
 import { Switch } from "@/components/ui/switch";
 import { setPractitionerAgendaRules } from "@/lib/practitioner-schedule";
@@ -30,6 +31,8 @@ export type PractitionerAgendaRulesView = {
   publicSlotStepMin: number | null;
   tenant: { agendaSlotStepMin: number | null; publicSlotStepMin: number | null };
 };
+
+const SAVE_KEY = "agenda-rules";
 
 type Draft = { allowParallelServices: boolean; agendaStep: string; publicStep: string };
 type Field = "allowParallelServices" | "agendaSlotStepMin" | "publicSlotStepMin";
@@ -64,15 +67,22 @@ export function PractitionerAgendaRulesEditor({
   rules: PractitionerAgendaRulesView;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [pending, start] = useTransition();
+  // CF5-R (§32): el guardado pasa por `useSaveAction` (un throw ya no llega al error boundary) y el pie es
+  // `InlineSave` con sus tres estados (§1d: editor en línea → «Guardado ✓», sin toast). `errorTo: "inline"`: los
+  // errores por campo van al lado del campo y el que no tiene campo («Profesional no encontrado.», permiso, red) abajo.
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
   // Lo guardado se mueve al guardar (la action revalida y el loader trae lo mismo); el panel remonta por `key`.
   const [saved, setSaved] = useState<Draft>(() => toDraft(rules));
   const [draft, setDraft] = useState<Draft>(saved);
-  // CF4 BTN (§31.2): el «Reglas guardadas.» pasó a ser el «Guardado ✓» de `InlineSave` (igual en los tres editores en
-  // línea de Horarios); el error sin campo sigue abajo, con role=alert.
-  const [errMsg, setErrMsg] = useState<string | null>(null);
-  const [justSaved, setJustSaved] = useState(false);
-  const [fieldErr, setFieldErr] = useState<Partial<Record<Field, string>>>({});
+  const fe: Partial<Record<string, string[]>> = save.fieldErrors ?? {};
+  const fieldErr: Partial<Record<Field, string>> = {
+    allowParallelServices: fe.allowParallelServices?.[0],
+    agendaSlotStepMin: fe.agendaSlotStepMin?.[0],
+    publicSlotStepMin: fe.publicSlotStepMin?.[0],
+  };
+  // Con campo, el error va al lado del campo; sin campo, abajo.
+  const errMsg = save.fieldErrors ? null : save.error;
 
   const dirty =
     draft.allowParallelServices !== saved.allowParallelServices ||
@@ -89,31 +99,17 @@ export function PractitionerAgendaRulesEditor({
   const inheritPublic = `Como el consultorio (${tenantPublic == null ? "automático" : `cada ${tenantPublic} min`})`;
   const set = (p: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...p }));
-    setErrMsg(null);
-    setJustSaved(false);
+    save.clearError();
+    save.markEdited(SAVE_KEY);
   };
 
-  const save = () => {
-    setErrMsg(null);
-    setJustSaved(false);
-    setFieldErr({});
+  const submit = async () => {
+    if (save.busy || !dirty) return;
     const sent = draft;
-    start(async () => {
-      const r = await setPractitionerAgendaRules(practitionerId, practitionerAgendaRulesInput(sent));
-      if (!r.ok) {
-        const fe: Partial<Record<string, string[]>> = r.fieldErrors ?? {};
-        setFieldErr({
-          allowParallelServices: fe.allowParallelServices?.[0],
-          agendaSlotStepMin: fe.agendaSlotStepMin?.[0],
-          publicSlotStepMin: fe.publicSlotStepMin?.[0],
-        });
-        // Con campo, el error va al lado del campo; sin campo («Profesional no encontrado.», permiso), abajo.
-        if (!r.fieldErrors) setErrMsg(r.error);
-        return;
-      }
-      setSaved(sent);
-      setJustSaved(true);
+    const out = await save.run(() => setPractitionerAgendaRules(practitionerId, practitionerAgendaRulesInput(sent)), {
+      key: SAVE_KEY,
     });
+    if (out.kind === "ok") setSaved(sent);
   };
 
   const idp = `agr-${practitionerId}`;
@@ -203,10 +199,10 @@ export function PractitionerAgendaRulesEditor({
 
       <InlineSave
         dirty={dirty}
-        busy={pending}
-        justSaved={justSaved}
+        busy={save.isBusy(SAVE_KEY)}
+        justSaved={save.justSaved(SAVE_KEY)}
         label="Guardar reglas"
-        onSave={save}
+        onSave={() => void submit()}
         error={errMsg}
       />
     </fieldset>

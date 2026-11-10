@@ -15,10 +15,10 @@
  * pestaña, como «Si te piden un turno antes»). No respeta el modo lectura del consultorio a propósito: el dato no es del
  * consultorio y la action no pasa por `runWithRls` (lo que no se bloquea, no se muestra bloqueado).
  */
-import { useEffect, useState, useTransition } from "react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState } from "react";
 import { FormField } from "@/components/ui/form-field";
-import { useToast } from "@/components/ui/toast";
+import { SaveButton } from "@/components/ui/save-button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { formatDateAR } from "@/lib/format";
 import { setOwnLicense } from "@/lib/user-license";
 import {
@@ -59,11 +59,15 @@ export function LicenseSection({
   initial: UserLicenseView;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  const toast = useToast();
   const [saved, setSaved] = useState<UserLicenseView>(initial);
   const [draft, setDraft] = useState<UserLicenseDraft>(() => licenseDraftOf(initial.license));
   const [errors, setErrors] = useState<Errors>({});
-  const [pending, start] = useTransition();
+  // CF5-V (§32, §1d): editor en línea que queda abierto → `SaveButton` («Sin cambios» / «Guardando…» / «Guardado ✓»)
+  // y SIN toast (antes salía «Matrícula guardada»; ahora lo dice el botón). `errorTo: "none"`: los errores por campo los
+  // reparte `errorsOf` (el hook pinta un solo texto); lo que tira la red lo clasifica el hook y cae en `form`.
+  // Re-render (regla (d)): lo que devuelve el server (normalizado, con su `updatedAt`) reemplaza `saved` y el borrador.
+  const save = useSaveAction({ errorTo: "none" });
+  const pending = save.busy;
   const dirty = licenseDraftDirty(draft, saved.license);
 
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
@@ -71,40 +75,40 @@ export function LicenseSection({
   const edit = (next: UserLicenseDraft) => {
     setDraft(next);
     setErrors({});
+    save.markEdited("license");
   };
 
-  const save = () => {
+  const submit = async () => {
+    // Enter envía igual con el botón en `aria-disabled` (§1b): la guardia va acá.
+    if (!dirty || save.busy) return;
     const v = parseUserLicenseInput(draft);
     if (!v.ok) {
       setErrors(errorsOf(v.fieldErrors, v.error));
       return;
     }
     setErrors({});
-    start(async () => {
-      try {
-        const r = await setOwnLicense({
+    const out = await save.run(
+      () =>
+        setOwnLicense({
           kind: v.data?.kind ?? null,
           number: v.data?.number ?? null,
           jurisdiction: v.data?.jurisdiction ?? null,
-        });
-        if (!r.ok) {
-          setErrors(errorsOf(r.fieldErrors, r.error));
-          return;
-        }
-        setSaved(r.data);
-        setDraft(licenseDraftOf(r.data.license));
-        toast.success(r.data.license ? COPY.savedToast : COPY.clearedToast);
-      } catch {
-        setErrors({ form: COPY.network });
-      }
-    });
+        }),
+      { key: "license" }
+    );
+    if (out.kind === "rejected") setErrors(errorsOf(out.fieldErrors, out.error));
+    else if (out.kind === "thrown") setErrors({ form: out.error });
+    else if (out.kind === "ok") {
+      setSaved(out.data);
+      setDraft(licenseDraftOf(out.data.license));
+    }
   };
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (dirty && !pending) save();
+        void submit();
       }}
       style={{ display: "grid", gap: 12 }}
       noValidate
@@ -160,9 +164,15 @@ export function LicenseSection({
       {saved.updatedAt && saved.license && <p style={hintStyle}>{COPY.updatedAt(formatDateAR(saved.updatedAt))}</p>}
       {errors.form && <ErrorBox>{errors.form}</ErrorBox>}
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        <Button type="submit" variant="primary" size="sm" disabled={!dirty || pending}>
-          {pending ? COPY.saving : COPY.save}
-        </Button>
+        <SaveButton
+          type="submit"
+          variant="primary"
+          size="sm"
+          dirty={dirty}
+          busy={save.isBusy("license")}
+          justSaved={save.justSaved("license")}
+          label={COPY.save}
+        />
       </div>
     </form>
   );

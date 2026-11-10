@@ -29,7 +29,7 @@ import { Button, buttonClassName } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { SkelForm } from "@/components/ui/skeleton";
-import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
+import type { ConfirmOptions } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { StepUpProvider, useStepUpAction, type RunStepUpAction, type StepUpFailure } from "@/components/account/step-up-modal";
 import {
@@ -53,7 +53,9 @@ import {
 import type { WaConnectStart, WaPanel, WaSettingsInput, WaSetupOutcome, WaTestResult } from "@/lib/whatsapp/account-types";
 import type { WaAccountMode, WaAccountView, WaTemplateStatus } from "@/lib/whatsapp/types";
 import type { ActionResult } from "@/lib/validation";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { ErrorBox, Switch } from "../controls";
+import { useTrackedConfirm } from "./use-tracked-confirm";
 import {
   WA_SIGNUP_WINDOW,
   WA_SIGNUP_WINDOW_FEATURES,
@@ -340,9 +342,14 @@ function WhatsAppPanelView({
   support: boolean;
   onReload: () => Promise<void>;
 }) {
-  const confirm = useConfirm();
+  const [confirm, confirming] = useTrackedConfirm();
   const toast = useToast();
   const runStepUp = useStepUpAction();
+  // CF5-U: «Seguir con la configuración» y «Desconectar» pasan por `useSaveAction` con su `key` (cada botón dice lo
+  // suyo desde el clic; un throw de red no traba nada). El step-up lo siguen haciendo los flujos exportados
+  // (`resumeWhatsAppFlow`, `disconnectWhatsAppFlow`) con `runStepUp`, así que el `run` va sin `stepUp`. Conectar es la
+  // máquina de estados de la ventana de Meta (`flow`), que ya atrapa todo; su botón dice «Conectando…» mientras arranca.
+  const save = useSaveAction({ errorTo: "none" });
   const state = waPanelState(panel);
   const account = panel.account;
   // El panel manda (lo recalcula la action); el loader es el respaldo si la action todavía no volvió.
@@ -352,7 +359,7 @@ function WhatsAppPanelView({
   const [flow, setFlow] = useState<Flow>({ kind: "idle" });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const pending = save.busy;
   const session = useRef<WaSignupSession | null>(null);
 
   useEffect(() => () => session.current?.dispose(), []);
@@ -464,44 +471,38 @@ function WhatsAppPanelView({
   async function onResume() {
     setError(null);
     setNotice(null);
-    setPending(true);
-    try {
-      const r = await resumeWhatsAppFlow({ runStepUp, resume: resumeWhatsAppSetup });
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      const text = r.data.done ? WA_U1_COPY.connected : WA_U1_COPY.connectedPartial;
-      setNotice(text);
-      if (r.data.done) toast.success(text);
-      else if (r.data.errorCode) setError(waErrorLabel(r.data.errorCode));
-      await onReload();
-    } catch {
-      setError(WA_U1_COPY.network);
-    } finally {
-      setPending(false);
-    }
+    // La recarga va adentro del `run`: el botón sigue en «Guardando…» hasta que llega el estado nuevo.
+    const o = await save.run(
+      async () => {
+        const r = await resumeWhatsAppFlow({ runStepUp, resume: resumeWhatsAppSetup });
+        if (r.ok) await onReload();
+        return r;
+      },
+      { key: "resume", success: (d) => (d.done ? WA_U1_COPY.connected : null) }
+    );
+    if (o.kind === "rejected" || o.kind === "thrown") return setError(o.error);
+    if (o.kind !== "ok") return;
+    setNotice(o.data.done ? WA_U1_COPY.connected : WA_U1_COPY.connectedPartial);
+    if (!o.data.done && o.data.errorCode) setError(waErrorLabel(o.data.errorCode));
   }
 
   async function onDisconnect() {
     setError(null);
     setNotice(null);
-    setPending(true);
-    try {
-      const r = await disconnectWhatsAppFlow({ confirm, runStepUp, disconnect: disconnectWhatsApp });
-      if (!r) return;
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      toast.success(WA_U1_COPY.disconnected("data" in r ? r.data.cancelledMessages : 0));
-      await onReload();
-    } catch {
-      setError(WA_U1_COPY.network);
-    } finally {
-      setPending(false);
-    }
+    // `null` = canceló la confirmación: sin feedback.
+    const o = await save.run(
+      async () => {
+        const r = await disconnectWhatsAppFlow({ confirm, runStepUp, disconnect: disconnectWhatsApp });
+        if (r?.ok) await onReload();
+        return r;
+      },
+      { key: "disconnect", success: (d) => WA_U1_COPY.disconnected(d.cancelledMessages) }
+    );
+    if (o.kind === "rejected" || o.kind === "thrown") setError(o.error);
   }
+
+  const connecting = flow.kind === "starting" || flow.kind === "loading_sdk";
+  const disconnectBusy = save.isBusy("disconnect") && !confirming;
 
   const statusText = FLOW_STATUS[flow.kind] ?? notice ?? "";
 
@@ -558,7 +559,7 @@ function WhatsAppPanelView({
                   connectButtons
                 ) : (
                   <div>
-                    <Button type="button" size="sm" disabled={busy} onClick={() => void onConnect()}>
+                    <Button type="button" size="sm" disabled={busy} busy={connecting} busyText="Conectando…" onClick={() => void onConnect()}>
                       {WA_U1_COPY.connect}
                     </Button>
                   </div>
@@ -579,10 +580,10 @@ function WhatsAppPanelView({
             {account.lastErrorCode && <ErrorBox>{waErrorLabel(account.lastErrorCode)}</ErrorBox>}
             {manage ? (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <Button type="button" size="sm" disabled={busy} onClick={() => void onResume()}>
+                <Button type="button" size="sm" disabled={busy} busy={save.isBusy("resume")} busyText="Guardando…" onClick={() => void onResume()}>
                   {WA_U1_COPY.resume}
                 </Button>
-                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void onDisconnect()}>
+                <Button type="button" size="sm" variant="ghost" disabled={busy} busy={disconnectBusy} busyText="Desconectando…" onClick={() => void onDisconnect()}>
                   {WA_COPY.disconnect}
                 </Button>
               </div>
@@ -602,11 +603,11 @@ function WhatsAppPanelView({
               ) : (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {state === "reauth" && (
-                    <Button type="button" size="sm" disabled={busy} onClick={() => void onConnect()}>
+                    <Button type="button" size="sm" disabled={busy} busy={connecting} busyText="Conectando…" onClick={() => void onConnect()}>
                       {WA_COPY.reconnect}
                     </Button>
                   )}
-                  <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void onDisconnect()}>
+                  <Button type="button" size="sm" variant="ghost" disabled={busy} busy={disconnectBusy} busyText="Desconectando…" onClick={() => void onDisconnect()}>
                     {WA_COPY.disconnect}
                   </Button>
                 </div>
@@ -729,28 +730,16 @@ function SettingsCard({ account, disabled }: { account: WaAccountView; disabled:
     autoReminder: account.autoReminder,
     autoReplyText: account.autoReplyText,
   });
-  const [saving, setSaving] = useState<keyof WaSettingsInput | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // CF5-U: switches optimistas (§1d): sin toast; con error vuelven atrás y el error queda en la card.
+  const save = useSaveAction({ errorTo: "inline" });
+  const error = save.error;
 
   async function onToggle(key: keyof WaSettingsInput) {
-    if (saving) return;
+    if (save.busy) return;
     const next = !values[key];
     setValues((v) => ({ ...v, [key]: next }));
-    setSaving(key);
-    setError(null);
-    let err: string | null;
-    try {
-      const r = await toggleWhatsAppSetting(updateWhatsAppSettings, key, next);
-      err = r.ok ? null : r.error;
-    } catch {
-      err = WA_U1_COPY.network;
-    } finally {
-      setSaving(null);
-    }
-    if (err) {
-      setValues((v) => ({ ...v, [key]: !next }));
-      setError(err);
-    }
+    const o = await save.run(() => toggleWhatsAppSetting(updateWhatsAppSettings, key, next), { key });
+    if (o.kind !== "ok") setValues((v) => ({ ...v, [key]: !next }));
   }
 
   return (
@@ -761,7 +750,7 @@ function SettingsCard({ account, disabled }: { account: WaAccountView; disabled:
           <Switch
             on={values[s.key]}
             onChange={() => void onToggle(s.key)}
-            disabled={disabled || saving !== null}
+            disabled={disabled || save.busy}
             aria-label={s.label}
           />
           <div style={{ minWidth: 0 }}>
@@ -779,22 +768,23 @@ function TestCard({ disabled, initialLeft }: { disabled: boolean; initialLeft: n
   const id = useId();
   const [phone, setPhone] = useState("");
   const [left, setLeft] = useState(initialLeft);
-  const [sending, setSending] = useState(false);
+  // CF5-U: el envío de prueba pasa por `useSaveAction` («Enviando…» desde el clic). El resultado (salió / por qué no)
+  // sigue en la línea de estado de la card, no en un toast: es la respuesta a la prueba.
+  const save = useSaveAction({ errorTo: "none" });
+  const sending = save.busy;
   const [result, setResult] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
   async function onSend() {
     if (!phone.trim() || sending) return;
-    setSending(true);
     setResult(null);
-    try {
+    const o = await save.run(async () => {
       const r = await sendWhatsAppTest({ phone: phone.trim() });
       if (r.ok) setLeft(r.data.testsLeftToday);
       setResult(testResultNotice(r));
-    } catch {
-      setResult({ tone: "error", text: WA_U1_COPY.network });
-    } finally {
-      setSending(false);
-    }
+      // El rechazo ya quedó en `result` (con su copy de `testResultNotice`): para el hook es un ok.
+      return { ok: true as const, data: null };
+    }, { key: "test" });
+    if (o.kind === "thrown") setResult({ tone: "error", text: o.error });
   }
 
   const off = disabled || left <= 0;
@@ -825,7 +815,7 @@ function TestCard({ disabled, initialLeft }: { disabled: boolean; initialLeft: n
             aria-describedby={`${id}-hint`}
             style={{ flex: "1 1 200px", minWidth: 0 }}
           />
-          <Button type="submit" size="sm" disabled={off || sending || !phone.trim()}>
+          <Button type="submit" size="sm" disabled={off || sending || !phone.trim()} busy={sending} busyText="Enviando…">
             {WA_U1_COPY.testSend}
           </Button>
         </div>

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { generatePlanBookings, previewGeneratePlanBookings } from "@/lib/plans-adopt";
 import type { PlanPreview, PlanPreviewRow, PlanRowResolution } from "@/lib/plans-types";
@@ -13,7 +13,7 @@ import {
   planRowStatus,
   resolutionOptions,
 } from "@/components/planes/plan-preview-table";
-import { SEGUIMIENTO_COPY, scheduleOutcome } from "@/components/seguimiento/seguimiento-model";
+import { SEGUIMIENTO_COPY, SEGUIMIENTO_SAVE_COPY, scheduleOutcome } from "@/components/seguimiento/seguimiento-model";
 
 /**
  * "Agendar" de una sesión "sin turno" desde Seguimiento (S20, C13).
@@ -46,14 +46,18 @@ export function ScheduleSessionModal({
   /** "Sesión 3 de 10". */
   sessionLabel: string;
 }) {
-  const toast = useToast();
   const confirm = useConfirm();
   const [preview, setPreview] = useState<PlanPreview | null>(null);
   const [choice, setChoice] = useState<PlanRowResolution | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [pending, start] = useTransition();
+  // CF5-H (§32): antes era una transition async sin try; un throw (sin red) mostraba «Algo salió mal» con el modal abierto.
+  // `scheduleOutcome` sigue decidiendo qué se muestra: la action nunca es «rejected» para el hook (el resultado del
+  // motor va entero como `data`), así el estado stale/confirm/error se maneja acá igual que antes; solo un throw lo
+  // pinta el hook (`save.error`). Re-render: (c) `onScheduled` refresca la página.
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
 
   useEffect(() => {
     if (!open) return;
@@ -81,36 +85,46 @@ export function ScheduleSessionModal({
   const resolution = row ? (choice ?? effectiveRowResolution(row, {})) : null;
   const canSubmit = !!row && !!resolution && resolution.kind !== "none" && !pending && !loading;
 
-  const submit = () => {
-    if (!preview || !resolution) return;
+  const submit = async () => {
+    if (!preview || !resolution || !canSubmit) return;
     setError(null);
-    start(async () => {
-      const r = await generatePlanBookings({
-        programId,
-        sessionIds: [sessionId],
-        rows: [resolution],
-        stateToken: preview.stateToken,
-      });
-      const o = scheduleOutcome(r);
-      if (o.kind === "done") {
-        toast.success(o.message, o.notice ? { description: o.notice } : undefined);
-        onScheduled();
-        return;
+    const out = await save.run(
+      async () => ({
+        ok: true as const,
+        data: await generatePlanBookings({
+          programId,
+          sessionIds: [sessionId],
+          rows: [resolution],
+          stateToken: preview.stateToken,
+        }),
+      }),
+      {
+        key: "schedule",
+        success: (r) => {
+          const o = scheduleOutcome(r);
+          return o.kind === "done" ? (o.notice ? { title: o.message, description: o.notice } : o.message) : null;
+        },
       }
-      if (o.kind === "stale") {
-        setStale(true);
-        setChoice(null);
-        if (o.preview) setPreview(o.preview);
-        return;
-      }
-      if (o.kind === "confirm") {
-        // Hoy generar no pide confirmaciones; si el server empieza a pedirla,
-        // se muestra y no se reenvía a ciegas.
-        await confirm({ title: o.message, confirmLabel: "Entendido" });
-        return;
-      }
-      setError(o.message);
-    });
+    );
+    if (out.kind !== "ok") return;
+    const o = scheduleOutcome(out.data);
+    if (o.kind === "done") {
+      onScheduled();
+      return;
+    }
+    if (o.kind === "stale") {
+      setStale(true);
+      setChoice(null);
+      if (o.preview) setPreview(o.preview);
+      return;
+    }
+    if (o.kind === "confirm") {
+      // Hoy generar no pide confirmaciones; si el server empieza a pedirla,
+      // se muestra y no se reenvía a ciegas.
+      await confirm({ title: o.message, confirmLabel: "Entendido" });
+      return;
+    }
+    setError(o.message);
   };
 
   const status = row ? planRowStatus(row) : null;
@@ -169,17 +183,24 @@ export function ScheduleSessionModal({
             )}
           </div>
         )}
-        {error && (
+        {(error ?? save.error) && (
           <div role="alert" style={{ ...notice, background: "var(--danger-bg)", color: "var(--danger-fg)", border: "none" }}>
-            {error}
+            {error ?? save.error}
           </div>
         )}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="button" variant="primary" onClick={submit} disabled={!canSubmit}>
-            {pending ? "Agendando…" : SEGUIMIENTO_COPY.scheduleConfirm}
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => void submit()}
+            disabled={!canSubmit}
+            busy={save.isBusy("schedule")}
+            busyText={SEGUIMIENTO_SAVE_COPY.scheduling}
+          >
+            {SEGUIMIENTO_COPY.scheduleConfirm}
           </Button>
         </div>
       </div>

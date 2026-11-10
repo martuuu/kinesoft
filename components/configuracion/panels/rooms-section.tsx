@@ -31,15 +31,17 @@
  * un aviso corto: ni lista ni «Nueva sala» (las actions tiran 403 y `listRooms` da `[]`). Las salas cargadas en
  * Clínica no se borran: «duermen» y vuelven al subir de plan.
  */
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { FormField } from "@/components/ui/form-field";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { IconPlus } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { PATH_HINTS, type PathHint } from "@/lib/path-hints";
 import {
   ROOM_CAPACITY_DEFAULT,
   ROOM_CAPACITY_HELP,
@@ -130,13 +132,21 @@ export function moveRoomPatches(
   return next.flatMap((r, idx) => (r.sortOrder === idx ? [] : [{ id: r.id, sortOrder: idx }]));
 }
 
+/**
+ * Un renglón de los bloqueos: `text` y, si el camino es una pestaña de Configuración, `hint` (link) y el punto final.
+ * CF5-G (UX §4): antes el camino era texto con un separador entre pestaña y sub-pestaña; ahora es un `PathHintLink` que cambia de
+ * pestaña en el lugar (con el dirty-guard).
+ */
+export type RoomBlockerItem = { n: number; text: string; hint?: PathHint };
+
 /** Renglones de los bloqueos de archivo (SR-D8), con el camino para resolver cada uno. */
-export function roomArchiveBlockerItems(b: Blockers): Array<{ n: number; text: string }> {
-  const out: Array<{ n: number; text: string }> = [];
+export function roomArchiveBlockerItems(b: Blockers): RoomBlockerItem[] {
+  const out: RoomBlockerItem[] = [];
   if (b.activeSchedules > 0) {
     out.push({
       n: b.activeSchedules,
-      text: `${b.activeSchedules === 1 ? "franja" : "franjas"} de horario. Cambiales la sala en Profesionales › Horarios.`,
+      text: `${b.activeSchedules === 1 ? "franja" : "franjas"} de horario. Cambiales la sala en`,
+      hint: PATH_HINTS["profesionales#horarios"],
     });
   }
   if (b.futureBookings > 0) {
@@ -148,7 +158,8 @@ export function roomArchiveBlockerItems(b: Blockers): Array<{ n: number; text: s
   if (b.futureExceptions > 0) {
     out.push({
       n: b.futureExceptions,
-      text: `${b.futureExceptions === 1 ? "día" : "días"} con horario especial. Editalos en Profesionales › Excepciones.`,
+      text: `${b.futureExceptions === 1 ? "día" : "días"} con horario especial. Editalos en`,
+      hint: PATH_HINTS["profesionales#excepciones"],
     });
   }
   return out;
@@ -242,9 +253,11 @@ export function RoomsSection({ seesPlan = true, ...props }: RoomsSectionProps) {
 }
 
 function RoomsSectionBody({ locationId, locationName, rooms }: RoomsSectionProps) {
-  const toast = useToast();
   const confirm = useConfirm();
-  const [pending, start] = useTransition();
+  // CF5-G: ordenar / archivar / restaurar pasan por `useSaveAction` (un throw ya no tira la pantalla). Una compuerta
+  // para las tres: son escrituras sobre la misma lista de la sede.
+  const save = useSaveAction();
+  const pending = save.busy;
   const [editing, setEditing] = useState<RoomRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -256,18 +269,20 @@ function RoomsSectionBody({ locationId, locationName, rooms }: RoomsSectionProps
   const onMove = (r: RoomRow, dir: -1 | 1) => {
     const patches = moveRoomPatches(active, r.id, dir);
     if (patches.length === 0) return;
-    start(async () => {
-      // En serie: cada updateRoom toma el lock exclusivo de sedes; en paralelo
-      // solo se harían cola. Si uno falla se corta y se refresca igual, para
-      // que la lista muestre lo que quedó guardado.
-      for (const p of patches) {
-        const res = await updateRoom(p);
-        if (!res.ok) {
-          toast.error("No se pudo cambiar el orden", { description: res.error });
-          break;
+    // Reordenar: sin toast de éxito (§1d), solo el error.
+    void save.run(
+      async () => {
+        // En serie: cada updateRoom toma el lock exclusivo de sedes; en paralelo
+        // solo se harían cola. Si uno falla se corta y se refresca igual, para
+        // que la lista muestre lo que quedó guardado.
+        for (const p of patches) {
+          const res = await updateRoom(p);
+          if (!res.ok) return res;
         }
-      }
-    });
+        return { ok: true as const, data: undefined };
+      },
+      { key: `move:${r.id}`, errorTitle: "No se pudo cambiar el orden" }
+    );
   };
 
   const onArchive = async (r: RoomRow) => {
@@ -278,28 +293,29 @@ function RoomsSectionBody({ locationId, locationName, rooms }: RoomsSectionProps
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => {
-      const res = await archiveRoom({ id: r.id });
-      if (!res.ok) {
-        setBlocked({ id: r.id, error: res.error, blockers: res.blockers });
-        return;
-      }
-      setBlocked(null);
-      toast.success(ROOMS_COPY.archived(r.name));
-    });
+    // El rechazo trae `blockers`, que el `SaveOutcome` no lleva: se guardan acá y el error va a la fila
+    // (`errorTo: "none"`). Un throw (sin red) también cae en la fila.
+    let blockers: Blockers | undefined;
+    const out = await save.run(
+      async () => {
+        const res = await archiveRoom({ id: r.id });
+        if (!res.ok) blockers = res.blockers;
+        return res;
+      },
+      { key: `archive:${r.id}`, errorTo: "none", success: ROOMS_COPY.archived(r.name) }
+    );
+    if (out.kind === "ok") setBlocked(null);
+    else if (out.kind === "rejected" || out.kind === "thrown") setBlocked({ id: r.id, error: out.error, blockers });
   };
 
-  const onRestore = (r: RoomRow) => {
-    start(async () => {
-      const res = await restoreRoom({ id: r.id });
-      // Nombre tomado por otra activa → el mensaje del server dice qué pasa;
-      // hay que renombrar una de las dos (la archivada se puede editar).
-      if (!res.ok) toast.error("No se pudo restaurar", { description: res.error });
-      else {
-        toast.success(ROOMS_COPY.restored(r.name));
-      }
+  // Nombre tomado por otra activa → el mensaje del server dice qué pasa;
+  // hay que renombrar una de las dos (la archivada se puede editar).
+  const onRestore = (r: RoomRow) =>
+    void save.run(() => restoreRoom({ id: r.id }), {
+      key: `restore:${r.id}`,
+      errorTitle: "No se pudo restaurar",
+      success: ROOMS_COPY.restored(r.name),
     });
-  };
 
   return (
     <section aria-label={`Salas de ${locationName}`} style={{ display: "grid", gap: 10, minWidth: 0 }}>
@@ -308,7 +324,8 @@ function RoomsSectionBody({ locationId, locationName, rooms }: RoomsSectionProps
           <EyebrowLabel>{ROOMS_COPY.title}</EyebrowLabel>
           <div style={{ fontSize: 12, color: "var(--navy-500)", marginTop: 2 }}>{ROOMS_COPY.lead}</div>
         </div>
-        <Button variant="ghost" onClick={() => setCreating(true)} disabled={pending}>
+        {/* CF5-G: sin `disabled={pending}`: abre un Drawer, no escribe. */}
+        <Button variant="ghost" onClick={() => setCreating(true)}>
           <IconPlus size={13} /> {ROOMS_COPY.add}
         </Button>
       </div>
@@ -377,11 +394,12 @@ function RoomsSectionBody({ locationId, locationName, rooms }: RoomsSectionProps
                   <button
                     type="button"
                     style={{ ...linkBtn, color: "var(--danger-fg)" }}
-                    onClick={() => onArchive(r)}
+                    onClick={() => void onArchive(r)}
                     disabled={pending}
+                    aria-busy={save.isBusy(`archive:${r.id}`) || undefined}
                     aria-label={`Archivar ${r.name}`}
                   >
-                    Archivar
+                    {save.isBusy(`archive:${r.id}`) ? "Archivando…" : "Archivar"}
                   </button>
                 </div>
               </div>
@@ -444,9 +462,10 @@ function RoomsSectionBody({ locationId, locationName, rooms }: RoomsSectionProps
                       style={linkBtn}
                       onClick={() => onRestore(r)}
                       disabled={pending}
+                      aria-busy={save.isBusy(`restore:${r.id}`) || undefined}
                       aria-label={`Restaurar ${r.name}`}
                     >
-                      Restaurar
+                      {save.isBusy(`restore:${r.id}`) ? "Restaurando…" : "Restaurar"}
                     </button>
                   </div>
                 </li>
@@ -484,6 +503,12 @@ export function RoomArchiveBlockers({
             {items.map((it) => (
               <li key={it.text}>
                 <strong>{it.n}</strong> {it.text}
+                {it.hint && (
+                  <>
+                    {" "}
+                    <PathHintLink hint={it.hint} />.
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -533,8 +558,10 @@ export function RoomForm({ draft, errors, autoFocus }: { draft: RoomDraft; error
 }
 
 function RoomDrawer({ locationId, room, onClose }: { locationId: string; room?: RoomRow; onClose: () => void }) {
-  const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-G: `useSaveAction` (antes `useTransition`): «Guardando…» al instante, un throw no tira la pantalla. El error
+  // del server lo maneja este form (`errorTo: "none"`): si ya se ve en un campo no se repite abajo.
+  const save = useSaveAction();
+  const pending = save.busy;
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<RoomDraftErrors>({});
   const formRef = useRef<HTMLFormElement>(null);
@@ -542,29 +569,34 @@ function RoomDrawer({ locationId, room, onClose }: { locationId: string; room?: 
   const [initial] = useState<RoomDraft>(() => (room ? roomDraftFromRow(room) : emptyRoomDraft()));
 
   const submit = (fd: FormData) => {
+    // Enter envía igual con el botón ocupado: la guardia va acá (diseño §1b).
+    if (save.busy) return;
     setError(null);
     const draft = draftFromForm(fd);
     const local = validateRoomDraft(draft);
     setErrors(local);
     if (Object.keys(local).length > 0) return;
     const payload = roomDraftToPayload(draft);
-    start(async () => {
-      const r = room ? await updateRoom({ id: room.id, ...payload }) : await createRoom({ locationId, ...payload });
-      if (!r.ok) {
-        const fe = r.fieldErrors ?? {};
-        const fieldErrs: RoomDraftErrors = {
-          name: fe.name?.[0],
-          kind: fe.kind?.[0],
-          capacity: fe.capacity?.[0],
-        };
-        setErrors(fieldErrs);
-        // Si el error ya se ve en un campo (p. ej. nombre tomado), no se repite abajo.
-        if (!fieldErrs.name && !fieldErrs.kind && !fieldErrs.capacity) setError(r.error);
-        return;
-      }
-      toast.success(room ? ROOMS_COPY.saved : ROOMS_COPY.created);
-      onClose();
-    });
+    void save
+      .run<unknown>(() => (room ? updateRoom({ id: room.id, ...payload }) : createRoom({ locationId, ...payload })), {
+        errorTo: "none",
+        success: room ? ROOMS_COPY.saved : ROOMS_COPY.created,
+      })
+      .then((r) => {
+        if (r.kind === "ok") onClose();
+        else if (r.kind === "thrown") setError(r.error);
+        else if (r.kind === "rejected") {
+          const fe = r.fieldErrors ?? {};
+          const fieldErrs: RoomDraftErrors = {
+            name: fe.name?.[0],
+            kind: fe.kind?.[0],
+            capacity: fe.capacity?.[0],
+          };
+          setErrors(fieldErrs);
+          // Si el error ya se ve en un campo (p. ej. nombre tomado), no se repite abajo.
+          if (!fieldErrs.name && !fieldErrs.kind && !fieldErrs.capacity) setError(r.error);
+        }
+      });
   };
 
   return (
@@ -580,8 +612,15 @@ function RoomDrawer({ locationId, room, onClose }: { locationId: string; room?: 
         <RoomForm draft={initial} errors={errors} autoFocus={!room} />
         {error && <ErrorBox>{error}</ErrorBox>}
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}>
-          <Button type="submit" variant="primary" disabled={pending} style={{ width: "100%", justifyContent: "center" }}>
-            {pending ? "Guardando…" : "Guardar"}
+          <Button
+            type="submit"
+            variant="primary"
+            busy={save.isBusy()}
+            busyText="Guardando…"
+            disabled={pending}
+            style={{ width: "100%", justifyContent: "center" }}
+          >
+            Guardar
           </Button>
           <Button
             type="button"

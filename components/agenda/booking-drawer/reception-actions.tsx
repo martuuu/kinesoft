@@ -92,16 +92,22 @@ const VARIANT: Partial<Record<ReceptionAction, ButtonVariant>> = {
   "en-atencion": "primary",
 };
 
+/** CF5-T: texto del botón de recepción que se clickeó mientras guarda. */
+export const RECEPTION_BUSY_TEXT = "Guardando…";
+
 export function ReceptionActions({
   booking,
   actions,
   pending,
+  busyAction = null,
   now,
   onAction,
 }: {
   booking: ReceptionRow;
   actions: readonly ReceptionAction[];
   pending: boolean;
+  /** CF5-T: la acción que se clickeó y está guardando (`reception:<a>`): solo ese botón dice «Guardando…». */
+  busyAction?: ReceptionAction | null;
   now: Date;
   onAction: (action: ReceptionAction) => void;
 }) {
@@ -118,6 +124,8 @@ export function ReceptionActions({
             variant={VARIANT[a] ?? "ghost"}
             data-reception-action={a}
             disabled={pending}
+            busy={busyAction === a}
+            busyText={RECEPTION_BUSY_TEXT}
             aria-label={hint ? `${RECEPTION_ACTION_LABEL[a]} (${hint})` : undefined}
             title={hint ?? undefined}
             onClick={() => onAction(a)}

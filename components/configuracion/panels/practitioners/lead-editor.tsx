@@ -16,13 +16,14 @@
  * Dos opciones en radio (no un select: «Propia» abre dos campos y se tiene que ver qué hay en cada una sin abrir nada,
  * igual que `BookingCapEditor`). El borrador abre con `leadToParts` (la mayor unidad que divide exacto) para que abrir
  * y guardar sin tocar sea la identidad; la validación final es la del server (`parsePublicMinLead`, el mismo copy del
- * consultorio). El resultado va por toast (voseo) y el error de rango, al lado del campo.
+ * consultorio). El resultado es el «Guardado ✓» del pie (CF5-R: ya sin toast) y el error de rango, al lado del campo.
  */
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
+import { useSaveAction } from "@/hooks/use-save-action";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 import { Button } from "@/components/ui/button";
 import { InlineSave } from "./inline-save";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
 import { hidePractitionerLeadContact, setPractitionerPublicLead } from "@/lib/practitioner-self-settings";
 import { AGENDA_RULES_COPY, PUBLIC_MIN_LEAD_MAX_MINUTES, parsePublicMinLead } from "@/lib/agenda-rules-config";
 import { effectivePublicMinLead } from "@/lib/availability/agenda-rules";
@@ -38,6 +39,8 @@ export type PractitionerPublicLeadView = { own: number | null; tenant: number | 
 export type PractitionerLeadDraft = { mode: "inherit" | "own"; value: string; unit: LeadUnit };
 
 const UNIT_LABEL: Record<LeadUnit, string> = { hours: "horas", days: "días", weeks: "semanas" };
+
+const SAVE_KEY = "lead";
 
 const EMPTY_OWN = "Completá la anticipación o elegí la del consultorio.";
 
@@ -87,15 +90,19 @@ export function PractitionerLeadEditor({
   self?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-R (§32, §1d): editor en línea → `InlineSave` («Sin cambios / Guardando… / Guardado ✓») y SIN toast de éxito
+  // (antes «Guardaste tu anticipación» además del «Guardado ✓»: dos avisos para lo mismo). `errorTo: "inline"`: el
+  // error de rango va al lado del campo; el que no tiene campo (permiso, «no encontrado», red), al pie.
+  const save = useSaveAction({ errorTo: "inline" });
+  const pending = save.busy;
   // Lo guardado se mueve al guardar (la action revalida y el loader trae lo mismo); el panel remonta por `key`.
   const [saved, setSaved] = useState<PractitionerLeadDraft>(() => practitionerLeadDraft(own));
   const [draft, setDraft] = useState<PractitionerLeadDraft>(saved);
-  const [fieldErr, setFieldErr] = useState<string | null>(null);
-  // CF4 BTN (§31.2): «Guardado ✓» al lado del botón hasta que se vuelve a editar (el toast se va solo y el botón, ya sin
-  // cambios, quedaba igual que antes de guardar: parecía que no había pasado nada).
-  const [justSaved, setJustSaved] = useState(false);
+  // Validación local (vacío, no entero, rango) antes de llamar.
+  const [localErr, setLocalErr] = useState<string | null>(null);
+  const serverFieldErr = save.fieldErrors?.publicMinLeadMinutes?.[0] ?? null;
+  const fieldErr = localErr ?? serverFieldErr;
+  const formErr = serverFieldErr ? null : save.error;
 
   const dirty = !sameDraft(draft, saved);
   useEffect(() => {
@@ -105,34 +112,27 @@ export function PractitionerLeadEditor({
 
   const set = (p: Partial<PractitionerLeadDraft>) => {
     setDraft((d) => ({ ...d, ...p }));
-    setFieldErr(null);
-    setJustSaved(false);
+    setLocalErr(null);
+    save.clearError();
+    save.markEdited(SAVE_KEY);
   };
 
   const inheritLabel = `Usar la del consultorio (${formatLeadTime(effectivePublicMinLead(null, tenant))})`;
   const title = self ? "Tu anticipación del turnero" : `Anticipación del turnero de ${practitionerName}`;
   const group = `lead-${practitionerId}`;
 
-  const save = () => {
-    setFieldErr(null);
+  const submit = async () => {
+    if (save.busy || !dirty) return;
+    setLocalErr(null);
     const r0 = practitionerLeadInput(draft);
     if (!r0.ok) {
-      setFieldErr(r0.error);
+      setLocalErr(r0.error);
       return;
     }
-    start(async () => {
-      const r = await setPractitionerPublicLead(practitionerId, r0.minutes);
-      if (!r.ok) {
-        // Con campo (rango), al lado del campo; sin campo (permiso, «no encontrado», modo lectura), toast.
-        if (r.fieldErrors?.publicMinLeadMinutes?.[0]) setFieldErr(r.fieldErrors.publicMinLeadMinutes[0]);
-        else toast.error("No pudimos guardar la anticipación", { description: r.error });
-        return;
-      }
-      setSaved(practitionerLeadDraft(r.data.publicMinLeadMinutes));
-      setDraft(practitionerLeadDraft(r.data.publicMinLeadMinutes));
-      setJustSaved(true);
-      toast.success(self ? "Guardaste tu anticipación" : `Guardaste la anticipación de ${practitionerName}`);
-    });
+    const out = await save.run(() => setPractitionerPublicLead(practitionerId, r0.minutes), { key: SAVE_KEY });
+    if (out.kind !== "ok") return;
+    setSaved(practitionerLeadDraft(out.data.publicMinLeadMinutes));
+    setDraft(practitionerLeadDraft(out.data.publicMinLeadMinutes));
   };
 
   return (
@@ -212,7 +212,14 @@ export function PractitionerLeadEditor({
           {fieldErr}
         </span>
       )}
-      <InlineSave dirty={dirty} busy={pending} justSaved={justSaved} label="Guardar anticipación" onSave={save} />
+      <InlineSave
+        dirty={dirty}
+        busy={save.isBusy(SAVE_KEY)}
+        justSaved={save.justSaved(SAVE_KEY)}
+        label="Guardar anticipación"
+        onSave={() => void submit()}
+        error={formErr}
+      />
     </fieldset>
   );
 }
@@ -232,30 +239,29 @@ export function PractitionerLeadContactHide({
   onHidden?: () => void;
 }) {
   const confirm = useConfirm();
-  const toast = useToast();
-  const [pending, start] = useTransition();
+  // CF5-R (§32): pasa por `useSaveAction` (un throw no llega al error boundary). Ocultar = toast (§1d: la fila se va).
+  const save = useSaveAction({ errorTo: "toast", errorTitle: "No pudimos ocultar el contacto" });
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
 
   const hide = async () => {
+    if (save.busy) return;
     const ok = await confirm({
       title: `¿Ocultar el contacto de ${practitionerName}?`,
-      message: `Los pacientes dejan de ver su WhatsApp y teléfono en el turnero. Volver a mostrarlo lo decide ${practitionerName} desde Configuración › Mi agenda.`,
+      // CF5-R (E5): sin «Configuración › Mi agenda». El titular no puede abrir la «Mi agenda» de otro: texto, sin link.
+      message: `Los pacientes dejan de ver su WhatsApp y teléfono en el turnero. Volver a mostrarlo lo decide ${practitionerName} desde ${pathHintText(PATH_HINTS["mi-agenda"])}.`,
       tone: "danger",
       confirmLabel: "Ocultar",
       cancelLabel: "Cancelar",
     });
     if (!ok) return;
-    start(async () => {
-      const r = await hidePractitionerLeadContact(practitionerId);
-      if (!r.ok) {
-        toast.error("No pudimos ocultar el contacto", { description: r.error });
-        return;
-      }
-      setHidden(true);
-      onHidden?.();
-      toast.success(`Ocultaste el contacto de ${practitionerName}`);
+    const out = await save.run(() => hidePractitionerLeadContact(practitionerId), {
+      key: "hide",
+      success: `Ocultaste el contacto de ${practitionerName}`,
     });
+    if (out.kind !== "ok") return;
+    setHidden(true);
+    onHidden?.();
   };
 
   return (
@@ -276,8 +282,8 @@ export function PractitionerLeadContactHide({
       <span style={{ fontSize: 12.5, color: "var(--navy-500)", lineHeight: 1.45, flex: "1 1 240px" }}>
         {practitionerName} muestra su WhatsApp en el turnero a quien busca un turno antes de su anticipación.
       </span>
-      <Button type="button" variant="ghost" onClick={() => void hide()} busy={pending}>
-        {pending ? "Ocultando…" : "Ocultar su contacto del turnero"}
+      <Button type="button" variant="ghost" onClick={() => void hide()} busy={save.isBusy("hide")} busyText="Ocultando…">
+        Ocultar su contacto del turnero
       </Button>
     </div>
   );

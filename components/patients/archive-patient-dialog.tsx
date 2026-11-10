@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { useSaveAction } from "@/hooks/use-save-action";
 import {
   DEFAULT_PATIENT_ARCHIVE_PLANS_ACTION,
   type PatientArchivePlansAction,
@@ -38,6 +39,11 @@ export type ArchivePatientDialogProps = {
   livePlanCount: number | null;
   /** Llama a la action con la elección; el diálogo muestra el error si vuelve `ok:false`. */
   onConfirm: (plansAction: PatientArchivePlansAction) => Promise<ArchivePatientResult>;
+  /**
+   * CF5-P (diseño §1d: Modal que se cierra al guardar → toast): el toast de éxito. Lo arma el caller porque solo él
+   * sabe cuántos fueron («Paciente archivado» / «3 pacientes archivados»). Omitido = sin toast.
+   */
+  successToast?: string;
 };
 
 /**
@@ -97,38 +103,37 @@ export function ArchivePatientDialog({
   count,
   livePlanCount,
   onConfirm,
+  successToast,
 }: ArchivePatientDialogProps) {
   const [choice, setChoice] = useState<PatientArchivePlansAction>(DEFAULT_PATIENT_ARCHIVE_PLANS_ACTION);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // CF5-P: el error sigue inline (el diálogo queda abierto para reintentar); un throw ya no se traga con un copy fijo:
+  // `useSaveAction` lo clasifica (red, solo lectura) y lo reporta.
+  const save = useSaveAction({ errorTo: "inline", errorTitle: "No pudimos archivar" });
+  const pending = save.busy;
+  const error = save.error;
+  const { clearError } = save;
 
   // Cada apertura arranca en el default (pausar): una elección de "cancelar"
   // de una apertura anterior no se arrastra en silencio.
   useEffect(() => {
     if (open) {
       setChoice(DEFAULT_PATIENT_ARCHIVE_PLANS_ACTION);
-      setError(null);
-      setPending(false);
+      clearError();
     }
-  }, [open]);
+  }, [open, clearError]);
 
   const copy = archivePatientDialogCopy({ patientName, count, livePlanCount });
 
   const submit = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      const r = await onConfirm(choice);
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      onClose();
-    } catch {
-      setError("No pudimos archivar. Probá de nuevo.");
-    } finally {
-      setPending(false);
-    }
+    if (save.busy) return;
+    const outcome = await save.run(
+      async () => {
+        const r = await onConfirm(choice);
+        return r.ok ? { ok: true as const, data: undefined } : r;
+      },
+      { key: "archive", success: successToast }
+    );
+    if (outcome.kind === "ok") onClose();
   };
 
   return (
@@ -200,8 +205,8 @@ export function ArchivePatientDialog({
         <Button variant="ghost" onClick={onClose} disabled={pending}>
           Volver
         </Button>
-        <Button variant="primary" onClick={submit} disabled={pending}>
-          {pending ? "Archivando…" : copy.confirmLabel}
+        <Button variant="primary" onClick={() => void submit()} disabled={pending} busy={save.isBusy("archive")} busyText="Archivando…">
+          {copy.confirmLabel}
         </Button>
       </div>
     </Modal>

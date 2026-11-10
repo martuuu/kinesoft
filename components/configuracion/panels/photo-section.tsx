@@ -20,17 +20,17 @@
  * Modo lectura del consultorio: la foto es de la PERSONA (como la matrícula de `license-section.tsx`), así que subir y
  * quitar no se bloquean acá (decide la action); el switch sí, porque es un dato del consultorio.
  */
-import { useEffect, useId, useState, useTransition } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { PractitionerPhoto } from "@/components/ui/practitioner-photo";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { useTenantBrand } from "@/components/layout/tenant-brand-context";
 import { useSetUserPhotoUrl } from "@/components/layout/user-photo-context";
 import { removeOwnPhoto, setOwnShowPhotoPublic, uploadOwnPhoto } from "@/lib/user-photo";
 import { PHOTO_ACCEPT, preparePhotoUpload } from "@/lib/photo-resize";
-import { MI_AGENDA_COPY, PHOTO_COPY as COPY, photoSwitchUiOf } from "./mi-agenda-logic";
+import { PHOTO_COPY as COPY, photoSwitchUiOf } from "./mi-agenda-logic";
 import { ErrorBox } from "../controls";
 import styles from "./photo-section.module.css";
 
@@ -39,8 +39,6 @@ const rowLabel: React.CSSProperties = { fontSize: 13, fontWeight: 600, color: "v
 
 /** `ConfiguracionMiAgendaData.photo` (contrato FOTO). */
 export type PhotoSectionData = { url: string | null; showPublic: boolean };
-
-type Busy = "upload" | "remove" | null;
 
 export function PhotoSection({
   initial,
@@ -52,20 +50,23 @@ export function PhotoSection({
   name: string;
   readOnly?: boolean;
 }) {
-  const toast = useToast();
   const confirm = useConfirm();
   const { logoUrl } = useTenantBrand();
   const setShellPhoto = useSetUserPhotoUrl();
   const [url, setUrl] = useState<string | null>(initial.url);
   const [showPublic, setShowPublic] = useState(initial.showPublic);
-  const [busy, setBusy] = useState<Busy>(null);
-  const [photoError, setPhotoError] = useState<string | null>(null);
-  const [switchError, setSwitchError] = useState<string | null>(null);
-  const [switchPending, start] = useTransition();
+  // CF5-V (§32, §1d): subir y quitar pasan por `useSaveAction` (keys `upload` / `remove`: el texto del botón cambia en
+  // el mismo clic, un doble clic no sube dos veces y un throw no llega al error boundary). Subir/quitar → toast (como
+  // antes); el error, inline en el `ErrorBox`. El switch tiene su PROPIO hook: es un toggle optimista (solo error +
+  // vuelta atrás) y no tiene que quedar trabado detrás de una subida lenta.
+  const photoSave = useSaveAction({ errorTo: "inline" });
+  const switchSave = useSaveAction({ errorTo: "inline" });
+  const busy = photoSave.busy;
   const inputId = useId();
   const formatsId = useId();
   const switchHintId = useId();
-  // Cuando llega el árbol nuevo (las actions de PH-S revalidan `"/", "layout"`) manda el server.
+  // Re-render (reglas (b) y (d)): la copia sigue a su prop cuando llega el árbol nuevo (las actions de PH-S revalidan
+  // `"/", "layout"`) y, mientras tanto, lo que devolvió el server ya se pintó acá y en el avatar del shell.
   useEffect(() => setUrl(initial.url), [initial.url]);
   useEffect(() => setShowPublic(initial.showPublic), [initial.showPublic]);
 
@@ -74,80 +75,46 @@ export function PhotoSection({
     // Vaciar el input: elegir la MISMA foto otra vez (después de un error) tiene que volver a disparar `change`.
     e.target.value = "";
     if (!file || busy) return;
-    setPhotoError(null);
-    setBusy("upload");
-    try {
-      const prepared = await preparePhotoUpload(file);
-      if (!prepared.ok) {
-        setPhotoError(prepared.error);
-        return;
-      }
-      const form = new FormData();
-      form.append("file", prepared.file);
-      const r = await uploadOwnPhoto(form);
-      if (!r.ok) {
-        setPhotoError(r.error);
-        return;
-      }
-      setUrl(r.data.photoUrl);
-      setShellPhoto(r.data.photoUrl);
-      toast.success(COPY.uploaded);
-    } catch {
-      setPhotoError(MI_AGENDA_COPY.network);
-    } finally {
-      setBusy(null);
-    }
+    const out = await photoSave.run(
+      async () => {
+        const prepared = await preparePhotoUpload(file);
+        if (!prepared.ok) return { ok: false as const, error: prepared.error };
+        const form = new FormData();
+        form.append("file", prepared.file);
+        return uploadOwnPhoto(form);
+      },
+      { key: "upload", success: COPY.uploaded }
+    );
+    if (out.kind !== "ok") return;
+    setUrl(out.data.photoUrl);
+    setShellPhoto(out.data.photoUrl);
   };
 
   const onRemove = async () => {
     if (busy || !url) return;
     const ok = await confirm({ title: COPY.removeTitle, message: COPY.removeMessage, confirmLabel: COPY.remove, tone: "danger" });
     if (!ok) return;
-    setPhotoError(null);
-    setBusy("remove");
-    try {
-      const r = await removeOwnPhoto();
-      if (!r.ok) {
-        setPhotoError(r.error);
-        return;
-      }
-      setUrl(null);
-      setShellPhoto(null);
-      toast.success(COPY.removed);
-    } catch {
-      setPhotoError(MI_AGENDA_COPY.network);
-    } finally {
-      setBusy(null);
-    }
+    const out = await photoSave.run(() => removeOwnPhoto(), { key: "remove", success: COPY.removed });
+    if (out.kind !== "ok") return;
+    setUrl(null);
+    setShellPhoto(null);
   };
 
-  const sw = photoSwitchUiOf({ hasPhoto: url !== null, showPublic, readOnly, pending: switchPending });
-  const toggle = () => {
+  const sw = photoSwitchUiOf({ hasPhoto: url !== null, showPublic, readOnly, pending: switchSave.busy });
+  const toggle = async () => {
     if (sw.disabled) return;
     const prev = showPublic;
     const next = !prev;
     setShowPublic(next);
-    setSwitchError(null);
-    start(async () => {
-      try {
-        const r = await setOwnShowPhotoPublic(next);
-        if (!r.ok) {
-          setShowPublic(prev);
-          setSwitchError(r.error);
-          return;
-        }
-        setShowPublic(r.data.showPhotoPublic);
-      } catch {
-        setShowPublic(prev);
-        setSwitchError(MI_AGENDA_COPY.network);
-      }
-    });
+    const out = await switchSave.run(() => setOwnShowPhotoPublic(next), { key: "public" });
+    if (out.kind === "ok") setShowPublic(out.data.showPhotoPublic);
+    else if (out.kind !== "skipped") setShowPublic(prev);
   };
 
   return (
     <div style={{ display: "grid", gap: 14 }} data-photo-section={url ? "with-photo" : "empty"}>
       <div className={styles.row}>
-        <div aria-busy={busy !== null || undefined} style={{ flex: "none" }}>
+        <div aria-busy={busy || undefined} style={{ flex: "none" }}>
           {/* `eager`: es lo primero de la pestaña (el default `lazy` es para tarjetas debajo del pliegue). */}
           <PractitionerPhoto src={url} name={name} logoUrl={logoUrl} size={96} loading="eager" />
         </div>
@@ -161,18 +128,26 @@ export function PhotoSection({
                 accept={PHOTO_ACCEPT}
                 className={styles.input}
                 aria-describedby={formatsId}
-                disabled={busy !== null}
+                disabled={busy}
                 // CF4 ZF2 (BTN-4): la regla `.input[aria-busy="true"] + .label` del módulo pone el cursor de carga.
-                aria-busy={busy !== null || undefined}
+                aria-busy={photoSave.isBusy("upload") || undefined}
                 onChange={onPick}
               />
               <label htmlFor={inputId} className={buttonClassName({ variant: "primary", size: "sm", className: styles.label })}>
-                {busy === "upload" ? COPY.uploading : url ? COPY.change : COPY.upload}
+                {photoSave.isBusy("upload") ? COPY.uploading : url ? COPY.change : COPY.upload}
               </label>
             </span>
             {url && (
-              <Button type="button" variant="ghost" size="sm" onClick={onRemove} disabled={busy !== null}>
-                {busy === "remove" ? COPY.removing : COPY.remove}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onRemove}
+                disabled={busy}
+                busy={photoSave.isBusy("remove")}
+                busyText={COPY.removing}
+              >
+                {COPY.remove}
               </Button>
             )}
           </div>
@@ -182,17 +157,17 @@ export function PhotoSection({
           <p style={{ ...hintStyle, color: "var(--navy-700)" }}>{COPY.note}</p>
         </div>
       </div>
-      {photoError && <ErrorBox>{photoError}</ErrorBox>}
+      {photoSave.error && <ErrorBox>{photoSave.error}</ErrorBox>}
 
       <div style={{ borderTop: "1px solid rgba(15,30,51,0.08)", paddingTop: 14, display: "grid", gap: 4 }}>
         <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: sw.disabled ? "default" : "pointer" }}>
-          <Switch on={sw.on} onChange={toggle} disabled={sw.disabled} aria-label={COPY.publicLabel} aria-describedby={switchHintId} />
+          <Switch on={sw.on} onChange={() => void toggle()} disabled={sw.disabled} aria-label={COPY.publicLabel} aria-describedby={switchHintId} />
           <span style={rowLabel}>{COPY.publicLabel}</span>
         </label>
         <div id={switchHintId} style={hintStyle} data-photo-public-hint>
           {sw.hint}
         </div>
-        {switchError && <ErrorBox>{switchError}</ErrorBox>}
+        {switchSave.error && <ErrorBox>{switchSave.error}</ErrorBox>}
       </div>
     </div>
   );

@@ -28,6 +28,9 @@ const { dynamicLoads, router, seen, monthAction, pageMocks } = vi.hoisted(() => 
   monthAction: { calls: [] as unknown[] },
   pageMocks: { actor: null as unknown, loaded: [] as unknown[], calls: [] as unknown[] },
 }));
+// CF5 (H-UIB-1): desde CF5 el modal, el bloqueo y el candado usan `useSaveAction`; el mock de `next/dynamic` resuelve
+// todos los `import()`, también el challenge diferido del step-up (`lib/two-factor`, "use server" → `lib/session`).
+vi.mock("@/lib/two-factor", () => ({ getStepUpOptions: async () => null }));
 vi.mock("next/dynamic", () => ({
   default: (loader: () => Promise<React.ComponentType<Record<string, unknown>>>) => {
     let Loaded: React.ComponentType<Record<string, unknown>> | null = null;
