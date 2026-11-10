@@ -3034,3 +3034,15 @@ since BO4).
   Local: build con el env local explícito (`NODE_ENV=production` y Supabase en loopback con literales de prueba),
   porque `next build` inlinea Supabase del `.env`, que puede ser prod. Comando en TESTING «Build local».
 - Migrations + env split: see [DEPLOYMENT.md](DEPLOYMENT.md).
+
+### Chunks por layout de sección (CF5, ZF7, 11-nov)
+
+En el App Router el layout y la página son entradas de webpack separadas que el navegador baja juntas. Con el `minSize`
+de 20 kB de splitChunks, un módulo compartido por «layout + páginas» que no llegaba al mínimo se copiaba una vez del lado
+del layout y otra del lado de la página: cualquier import nuevo cambiaba qué combinaciones pasaban el mínimo (por eso
+`/agenda` saltó a 184,9 kB con cambios que no la tocaban). `next.config.mjs` (`withShellChunks`, solo en el build de
+producción del cliente) agrega un cacheGroup nombrado por cada layout de sección (`SHELL_LAYOUTS`) que toma solo los
+módulos JS del chunk de ese layout, nunca los del root, y solo de chunks de su sección. Cada ruta baja el mismo conjunto
+de módulos, sin copias. **Un layout de primer nivel nuevo se suma a `SHELL_LAYOUTS`** (`tests/unit/cf5-zf7-shell-chunks.test.ts`
+falla si falta). Descartados: recortar imports uno a uno (se vuelve a mover), `minSize: 0` global (cientos de chunks).
+

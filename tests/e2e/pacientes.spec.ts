@@ -47,11 +47,27 @@ test("[CF5-ZF6-E1] Editar paciente: cambiar la obra social con copago propio mue
   let insurerB: string;
   try {
     const insurerA = await addInsurer(db, t, { name: nameA, copagoCents: 300_000 });
-    insurerB = await addInsurer(db, t, { name: nameB, copagoCents: 400_000 });
     patientId = await addPatient(db, t, { firstName: "Olga", lastName: `Cobertura ZF6 ${s}` });
     await db.coverage.create({ data: { patientId, insurer: nameA, insurerId: insurerA, copagoCents: 600_000 } });
   } finally {
     await db.$disconnect();
+  }
+
+  // [CF5-ZF7] B se crea por la UI y no con la factory: «Editar paciente» lista las obras sociales con `listInsurers`
+  // (`unstable_cache` por tag, 5 min). En la suite completa otra spec ya abrió un perfil y dejó el cache tibio, así que
+  // las creadas directo en la base no aparecían en el selector (la spec pasaba sola y fallaba en la corrida entera).
+  // `createInsurer` hace `revalidateTag(tags.insurers)`: la próxima lectura trae A (base) y B.
+  await page.goto("/configuracion?tab=obras-sociales");
+  await page.getByRole("button", { name: "Nueva obra social" }).click();
+  const newInsurer = page.getByRole("dialog", { name: "Nueva obra social" });
+  await newInsurer.getByLabel("Nombre").fill(nameB);
+  await newInsurer.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(newInsurer).toBeHidden({ timeout: 15_000 });
+  const dbB = ownerClient();
+  try {
+    insurerB = (await dbB.insurer.findFirstOrThrow({ where: { tenantId: fx.tenantId, name: nameB }, select: { id: true } })).id;
+  } finally {
+    await dbB.$disconnect();
   }
 
   await page.goto(`/pacientes/${patientId}`);

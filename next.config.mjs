@@ -296,7 +296,86 @@ export const HC_PDFKIT_STANDARD_FONTS_GLOB = "./node_modules/pdfkit/js/standard-
 // FC-2h: la descarga del portal re-renderiza el snapshot si falta el PDF guardado (acotado a «documentos»).
 export const HC_PDF_ROUTES = ["/api/pacientes/**", "/pacientes/**", "/portal/c/*/documentos/**"];
 
+// --- Chunks de los shells (CF5-ZF7) ----------------------------------
+// El bug que lo motivó: /agenda pasó de 179,4 a 184,9 kB gz y /seguimiento/[sessionId] a 180,7 (tope 180) en CF5b/CF5c
+// sin que su código propio creciera eso. Medido módulo por módulo contra el build de c6feda8: los módulos que el
+// layout `(app)` y la página usan los DOS (icons, motion, realtime-provider, client-error-report, write-rejection-net,
+// datetime-ar, el runtime de `next/dynamic`, confirm-dialog…) viajaban DUPLICADOS en el first load: una copia en un chunk
+// del layout y otra en uno de la página (agenda: 2,1 kB gz duplicados en c6feda8 → 7,8 en HEAD; seguimiento: 6,5 → 9,7).
+// Por qué: en el App Router el layout y la página son ENTRADAS distintas de webpack que el browser baja juntas, y el
+// splitChunks de Next (minSize 20 kB) descarta el chunk común a «layout + estas páginas» cuando es chico y elige
+// subconjuntos más grandes, uno del lado del layout y otro del lado de las páginas. Cualquier import nuevo cambia qué
+// combinaciones pasan el mínimo: por eso el número saltaba con cambios que no tocaban esas rutas.
+// Arreglo: todo módulo JS que use el layout de un «shell» (el layout de más arriba de cada sección: `(app)`, `(platform)`,
+// el portal, /cuenta, el alta…) va a UN chunk con nombre de ese shell, separado solo de los chunks de esa sección: el
+// layout lo baja siempre, así que la página lo reusa en vez de traer su copia. Un grupo por shell y no solo `(app)`:
+// el primer intento con `(app)` sola bajó /agenda a 175,2 pero le cambió el reparto al resto y Plataforma pasó a traer
+// framer-motion TRES veces (/plataforma/consultorios/[id]/equipo 171,2 → 205,4; /onboarding 161,2): la misma
+// enfermedad en otra sección. Se descartó: (a) recortar imports de a uno (el reparto vuelve a cambiar con el próximo
+// import); (b) `minSize: 0` global (cientos de chunks chicos en todas las rutas).
+// Quedan afuera los módulos del root (`main-app`, `app/layout`): ya están en el first load de TODA ruta y moverlos
+// los duplicaría al revés. La unión de módulos que baja cada ruta no cambia (un chunk partido solo se cuelga de chunks
+// que tenían TODOS sus módulos): lo único que se va son copias. Lo fija `tests/unit/cf5-zf7-shell-chunks.test.ts`,
+// que también exige que `SHELL_LAYOUTS` siga a los layouts de `app/`.
+/** Segmentos (desde `app/`) de los layouts «shell»: los que no tienen otro layout arriba salvo el root. */
+export const SHELL_LAYOUTS = [
+  "(app)",
+  "(platform)",
+  "(portal)/portal",
+  "(directory)",
+  "(display)/tv",
+  "(legal)",
+  "(sede)/[slug]",
+  "cuenta",
+  "onboarding",
+  "plataforma-mfa",
+];
+/** Chunks que ya están en el first load de toda ruta (rootMainFiles + root layout): sus módulos no se mueven. */
+export const SHELL_ROOT_CHUNKS = ["main-app", "app/layout"];
+
+/** Nombre del chunk del shell: `shell-app`, `shell-portal-portal`, `shell-sede-slug`… */
+export function shellChunkName(seg) {
+  return "shell-" + seg.replace(/[()[\]]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+/** Cache group de un shell (pura, exportada para el test). */
+export function shellCacheGroup(seg) {
+  const layoutChunk = `app/${seg}/layout`;
+  const prefix = `app/${seg}/`;
+  return {
+    name: shellChunkName(seg),
+    chunks: (chunk) => typeof chunk.name === "string" && chunk.name.startsWith(prefix),
+    test: (module, { chunkGraph }) => {
+      if (typeof module.type !== "string" || !module.type.startsWith("javascript")) return false;
+      let inShell = false;
+      for (const c of chunkGraph.getModuleChunksIterable(module)) {
+        if (SHELL_ROOT_CHUNKS.includes(c.name)) return false;
+        if (c.name === layoutChunk) inShell = true;
+      }
+      return inShell;
+    },
+    // Sobre `default` (-20) y `defaultVendors` (-10); debajo de `lib` (30, módulos > 160 kB) y `framework` (40).
+    priority: 10,
+    // Sin `minSize` / `maxInitialRequests`: es un solo chunk y tiene que existir aunque quede chico.
+    enforce: true,
+  };
+}
+
+/** `{ "shell-app": {...}, ... }` para `splitChunks.cacheGroups`. */
+export function shellCacheGroups() {
+  return Object.fromEntries(SHELL_LAYOUTS.map((seg) => [shellChunkName(seg), shellCacheGroup(seg)]));
+}
+
+/** `webpack()` de la config: suma el grupo solo al build de producción del cliente (dev y server, como estaban). */
+export function withShellChunks(config, { isServer, dev }) {
+  const split = config.optimization?.splitChunks;
+  if (isServer || dev || !split || !split.cacheGroups) return config;
+  Object.assign(split.cacheGroups, shellCacheGroups());
+  return config;
+}
+
 const nextConfig = {
+  webpack: withShellChunks,
   reactStrictMode: true,
   // CF-RT: el id que compara el cliente (ver `buildIdFrom`). Sin id no se define: `process.env.NEXT_PUBLIC_BUILD_ID`
   // queda `undefined` en el bundle y el probe responde «no se sabe».

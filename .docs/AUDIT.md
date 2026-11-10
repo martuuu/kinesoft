@@ -1115,7 +1115,7 @@ rol, imputar y reintegrar cobros (ADR-040), bloqueos que anulan reservas en pasa
 guardado área por área sobre el núcleo (`useSaveAction`, `useLightSave` en superficies públicas, `usePlatformSave` en
 Plataforma), ratchets del guardado y separadores fijados en **0**, Ficha › Turnos recarga planes y saldos, mails sin
 separadores. **CF5c** (`d62fed2`, `ac336c3`, `8e4b497`, `57907c6`): Mes con «Turnos» y «Carga» (enmienda D-CF2-7). Tabla
-en [«Ronda CF5»](#ronda-cf5); gate pendiente de ZG.
+en [«Ronda CF5»](#ronda-cf5); gate ✅ (11-nov).
 
 > **Estado en prod (10-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
@@ -3070,8 +3070,7 @@ tree), **sin push**; **M26 solo en el Docker local**, va con su runbook y **ante
 RLS, M26) y `cf5-zb.md` (UI, copy, a11y, bundle). Diseño en ARCHITECTURE ADR-040 y la enmienda C2 (1e) de ADR-004.
 **CF5b ✅ y CF5c ✅ en develop** (CF5b: `9f1d819` A-W1, `b2dd0cc` A-W2, `a607566` Z; CF5c: `d62fed2` MES-W0, `ac336c3`
 MES-W1, `8e4b497` MES-W2, `57907c6` Z), sin migración y **sin push**. Revisores de solo lectura `wip-20/cf5-zb.md` (ZB2:
-guardado, 2FA, links, bundle de CF5b) y `wip-20/cf5c-zm.md` (ZM: PHI, server, UX y a11y del Mes). **Gate ZG de CF5b/CF5c:
-pendiente.** **Gate ZG de CF5a (10-nov) ✅:** tsc app+scripts 0 · unit 9583 en UTC y AR · guard:isolation · migrate status 54 al día · integración app 4564 ✓ / owner 4508 ✓ / service 4564 ✓ · perf sin regresiones (62 escenarios) · build seguro + `perf:bundle` sin excesos (/agenda 179,4/180 · /pacientes/[id] 178,9/180 · /cobros 162,6 · turnero ≤107,9/135) · `check:actions` 448/448 · 0 `supabase.co` en `.next/static` · E2E 107/107.
+guardado, 2FA, links, bundle de CF5b) y `wip-20/cf5c-zm.md` (ZM: PHI, server, UX y a11y del Mes). **Gate ZG de CF5b/CF5c (11-nov) ✅:** tsc app+scripts 0 · unit 9941 en UTC y AR (ratchets de guardado, separadores y `cf5-confirm-before-await` en 0) · guard:isolation · migrate status 54 al día · integración app 4582 ✓ / owner 4526 ✓ / service 4582 ✓ · perf sin regresiones (66 escenarios; Mes: Turnos +1 sentencia, 14 ms de DB) · build seguro + `perf:bundle` sin excesos (/agenda 175,0/180 · /seguimiento/[sessionId] 170,0 · /pacientes/[id] 169,1 · /cobros 152,6) · `check:actions` 449/449 · 0 `supabase.co` · E2E 120/120. Revisor final (FR-1..6) y correctores ZF6/ZF7 aplicados: el «Desconectar» de Mercado Pago (propio y del consultorio) se colgaba (confirm dentro de la transition del guardado), y cambiar la obra social con copago propio no hacía nada (bug en prod desde el 16-oct, `<form action>` → `onSubmit`); ratchet estático nuevo. Bundle: chunk nombrado por layout de sección (`next.config.mjs` `withShellChunks`) para que layout y página no bajen dos veces los mismos módulos (/agenda había llegado a 184,9). **Gate ZG de CF5a (10-nov) ✅:** tsc app+scripts 0 · unit 9583 en UTC y AR · guard:isolation · migrate status 54 al día · integración app 4564 ✓ / owner 4508 ✓ / service 4564 ✓ · perf sin regresiones (62 escenarios) · build seguro + `perf:bundle` sin excesos (/agenda 179,4/180 · /pacientes/[id] 178,9/180 · /cobros 162,6 · turnero ≤107,9/135) · `check:actions` 448/448 · 0 `supabase.co` en `.next/static` · E2E 107/107.
 
 **Decisiones de Martin (10-nov), cierran las 6 abiertas de CF4 (filas 6, 23, 24, 28 de la Ronda CF4):**
 
