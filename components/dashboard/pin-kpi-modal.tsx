@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { IconCheck } from "@/components/ui/icons";
@@ -8,6 +8,7 @@ import { updateUserPreferences } from "@/lib/preferences";
 import type { KpiKey } from "@/lib/preferences-constants";
 import { kpiOptionsFor, pinnableKpis, type KpiRevenueScope } from "@/lib/dashboard-kpi-options";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
+import { useSaveAction } from "@/hooks/use-save-action";
 
 /**
  * Selector de indicadores fijados del «+ Agregar» de la fila (antes en `pin-kpi-button.tsx`).
@@ -37,8 +38,11 @@ export function PinKpiModal({
   const modules = useTenantModules();
   const options = kpiOptionsFor(revenueScope, modules, seesPlans);
   const [pinned, setPinned] = useState<KpiKey[]>(() => pinnableKpis(currentPinned, revenueScope, modules, seesPlans));
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-ZF3 (ZB-3): antes la transición async sin try: sin red (o con la action redactada) «Guardar» tiraba Inicio entero a
+  // «Algo salió mal», y al guardar bien el modal se cerraba sin decir nada. El hook no tira nunca, pinta el error acá
+  // (`errorTo: "inline"`) y el toast de éxito es el de un Modal que se cierra (diseño §1d).
+  const save = useSaveAction({ errorTo: "inline" });
+  const { clearError } = save;
 
   // Reset the draft selection each time the picker opens so a prior
   // cancelled edit doesn't linger (the component stays mounted for the
@@ -46,7 +50,7 @@ export function PinKpiModal({
   useEffect(() => {
     if (open) {
       setPinned(pinnableKpis(currentPinned, revenueScope, modules, seesPlans));
-      setError(null);
+      clearError();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -59,18 +63,11 @@ export function PinKpiModal({
       s.includes(key) ? s.filter((k) => k !== key) : s.length >= MAX_PINNED_KPIS ? s : [...s, key]
     );
 
-  const save = () => {
-    setError(null);
-    start(async () => {
-      const r = await updateUserPreferences({ pinnedKpis: pinned });
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      // C-PF4: `updateUserPreferences` hace `revalidatePath("/dashboard")` y Next ya trae el RSC nuevo con la
-      // respuesta de la action; el `router.refresh()` que había acá era un segundo render del tablero entero.
-      onClose();
-    });
+  const onSave = async () => {
+    // C-PF4: `updateUserPreferences` hace `revalidatePath("/dashboard")` y Next ya trae el RSC nuevo con la respuesta de
+    // la action; el `router.refresh()` que había acá era un segundo render del tablero entero.
+    const o = await save.run(() => updateUserPreferences({ pinnedKpis: pinned }), { success: "Indicadores guardados" });
+    if (o.kind === "ok") onClose();
   };
 
   return (
@@ -138,8 +135,9 @@ export function PinKpiModal({
           })}
         </div>
 
-        {error && (
+        {save.error && (
           <div
+            role="alert"
             style={{
               marginTop: 12,
               padding: 10,
@@ -149,7 +147,7 @@ export function PinKpiModal({
               fontSize: 12,
             }}
           >
-            {error}
+            {save.error}
           </div>
         )}
 
@@ -166,11 +164,11 @@ export function PinKpiModal({
             <IconCheck size={12} stroke={3} /> {pinned.length} de {MAX_PINNED_KPIS} seleccionados
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <Button variant="ghost" onClick={onClose} disabled={pending}>
+            <Button variant="ghost" onClick={onClose} disabled={save.busy}>
               Cancelar
             </Button>
-            <Button variant="primary" onClick={save} disabled={pending}>
-              {pending ? "Guardando…" : "Guardar"}
+            <Button variant="primary" onClick={() => void onSave()} busy={save.isBusy()} busyText="Guardando…">
+              Guardar
             </Button>
           </div>
         </div>

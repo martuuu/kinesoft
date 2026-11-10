@@ -32,11 +32,13 @@ import {
   dashboardScopeToken,
   dashboardWindows,
   greetingHonorific,
+  nextApptTimeLabel,
   resolveDashboardScope,
   scopeNeedsSharedView,
   weekBars,
   type ChartBar as LogicChartBar,
   type ChartRange as LogicChartRange,
+  type CountsScope,
 } from "@/lib/dashboard-logic";
 import { formatARS } from "@/lib/format";
 import type { KpiKey, Preferences } from "@/lib/preferences-constants";
@@ -104,6 +106,13 @@ export type DashboardData = {
    */
   ownPublicBooking: { practitionerId: string; enabled: boolean; myMp?: boolean } | null;
   todayCount: number;
+  /**
+   * CF5-ZF3 (ZB-8): de quién son los números (`"all"` = todo el consultorio, `"own"` = los del profesional). El título
+   * de Inicio dice «Hoy hay N …» o «Hoy tenés N …» (`todayHeadlineLead`). Sale del scope YA resuelto adentro del cache
+   * (también la vista compartida del profesional, que el token del Actor no sabe): 0 sentencias más. Opcional en el
+   * TIPO solo por los fixtures de render (ausente = «Hoy tenés», lo de antes): `loadDashboard` siempre lo trae.
+   */
+  countsScope?: CountsScope;
   weeklyBars: { d: string; c: number; a: number }[];
   pinned: {
     activePatients: number;
@@ -513,6 +522,7 @@ const _loadDashboardCounts = unstable_cache(
 
       return {
         todayCount,
+        countsScope: seesAll ? "all" : "own",
         weeklyBars: bars,
         pinned: {
           activePatients,
@@ -540,12 +550,9 @@ const _loadDashboardCounts = unstable_cache(
           id: b.id,
           patientId: b.patientId,
           serviceName: b.service.name,
-          time: b.scheduledFor.toLocaleTimeString("es-AR", {
-            hour: "2-digit",
-            minute: "2-digit",
-            hourCycle: "h23",
-            timeZone: "America/Argentina/Buenos_Aires",
-          }),
+          // CF5-ZF3 (ZB-7): la lista son los 3 próximos de cualquier día; si no es hoy, la hora va con el día
+          // («Mañana 09:00», «jue 13/11 09:00»). Antes solo la hora, bajo un subtítulo «Hoy».
+          time: nextApptTimeLabel(b.scheduledFor, dayKey),
           name: b.patient
             ? `${b.patient.firstName} ${b.patient.lastName}`
             : b.guestName ?? "Sin asignar",
@@ -746,7 +753,16 @@ async function loadDashboard(
   const seesPlans = caps.has("plans.manage");
   const data: DashboardData = {
     ...counts,
-    pinned: seesPlans ? counts.pinned : { ...counts.pinned, activePrograms: 0, nearingDischarge: 0 },
+    // CF5-ZF3 (ZB-11, decisión: ocultar): con `planes`, «Pacientes con plan en curso» también es de planes y viaja en 0.
+    // En General ese KPI es «Pacientes atendidos» (turnos, no planes) y se queda.
+    pinned: seesPlans
+      ? counts.pinned
+      : {
+          ...counts.pinned,
+          activePrograms: 0,
+          nearingDischarge: 0,
+          ...(withPlans ? { activePatients: 0 } : {}),
+        },
     seesPlans,
     monthRevenue: page.monthRevenue,
     revenue: page.revenue,

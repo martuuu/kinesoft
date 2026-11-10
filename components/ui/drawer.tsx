@@ -15,6 +15,21 @@ export function drawerHandlesEscape(e: { key: string; defaultPrevented: boolean 
 }
 
 /**
+ * CF5-ZF2 (ZB-2): pila de drawers abiertos, como `openModals` de `modal.tsx`. Cada Drawer escuchaba `keydown` en
+ * burbuja sobre `window` sin pila: con «Imputar el pago a otro turno» abierto ADENTRO del drawer del turno, un Esc lo
+ * procesaban los dos; el del turno (sin cambios) se cerraba y desmontaba al de imputar, y el «¿Descartar los cambios?»
+ * de imputar quedaba colgado o desaparecía (dirty-guard salteado). Ahora solo el de arriba (el último que se abrió)
+ * responde al Esc. El fondo no necesita pila: el del drawer de arriba tapa al de abajo.
+ */
+let drawerSeq = 0;
+const openDrawers: number[] = [];
+
+/** Pura (para el test): ¿el drawer `id` es el de arriba de la pila? */
+export function drawerOwnsEscape(stack: readonly number[], id: number): boolean {
+  return stack.length > 0 && stack[stack.length - 1] === id;
+}
+
+/**
  * PF1-Z-F1 (#1/#3): atributo con el que un hijo marca su footer `position: sticky; bottom` («Nuevo turno», drawer
  * del turno). El Drawer lo mide y reserva ese alto como `scroll-padding-bottom` del panel: sin eso, el
  * `scrollIntoView` de los avisos de conflicto y el scroll del navegador al tabular dejaban el elemento DEBAJO del
@@ -251,19 +266,31 @@ export function Drawer({
     }
   }, [dirty, dirtyMessage, onClose, confirm]);
 
+  // CF5-ZF2 (ZB-2): el lugar en la pila depende SOLO de `armed`. Si el efecto dependiera de `requestClose` (cambia con
+  // `dirty` y con cada `onClose` inline del que llama), el drawer de abajo se re-registraría en cada render y quedaría
+  // «arriba» del que abrió. Por eso `requestClose` se lee de un ref.
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
   useEffect(() => {
     if (!armed) return;
+    const id = ++drawerSeq;
+    openDrawers.push(id);
     const onKey = (e: KeyboardEvent) => {
-      if (drawerHandlesEscape(e)) void requestClose();
+      if (!drawerHandlesEscape(e) || !drawerOwnsEscape(openDrawers, id)) return;
+      // Marca el Esc como consumido: cualquier otro listener que respete `defaultPrevented` ya no lo procesa.
+      e.preventDefault();
+      void requestCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
+      const i = openDrawers.indexOf(id);
+      if (i >= 0) openDrawers.splice(i, 1);
       document.body.style.overflow = prev;
     };
-  }, [armed, requestClose]);
+  }, [armed]);
 
   return (
     <OverlayPortal>

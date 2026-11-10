@@ -62,6 +62,9 @@ vi.mock("@/lib/web-push-actions", () => ({
 }));
 vi.mock("@/lib/practitioner-public", () => ({ setPractitionerPublicBooking: async () => ({ ok: true, data: undefined }) }));
 vi.mock("@/lib/preferences", () => ({ updateUserPreferences: async () => ({ ok: true, data: undefined }) }));
+// CF5-ZF3: «Ajustes» guarda con `useSaveAction` → `step-up-modal`, y el mock de `next/dynamic` corre todos los loaders
+// (también el del challenge de la 2FA, que trae `lib/two-factor`, "use server", con `lib/session`). Es red: se mockea.
+vi.mock("@/lib/two-factor", () => ({ getStepUpOptions: async () => ({ ok: false, error: "x" }) }));
 vi.mock("@/lib/notifications", () => ({
   listNotifications: async () => ({ rows: [], unread: 0 }),
   markAllNotificationsRead: async () => ({ ok: true }),

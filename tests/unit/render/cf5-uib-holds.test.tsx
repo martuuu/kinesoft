@@ -149,13 +149,14 @@ describe("[CF5-UIB8] excepciones: aviso en dos pasos al guardar y al borrar", ()
     expect(confirm).toHaveBeenCalledWith({
       title: "Hay 2 reservas online pagándose",
       message: `${holds.error} Horarios: 10:00 (se anula), 11:30 (pago en proceso).`,
-      confirmLabel: "Bloquear igual",
+      // CF5-ZF2 (ZB-13): al BORRAR el botón dice lo que hace el usuario.
+      confirmLabel: "Borrar igual",
       cancelLabel: "Volver",
       tone: "danger",
     });
   });
 
-  it("borrar · «Bloquear igual»: reenvía con `true`", async () => {
+  it("borrar · «Borrar igual»: reenvía con `true`", async () => {
     const ok = { ok: true as const, data: { paymentHolds: { cancelled: 1, inFlight: 1 } } };
     const del = vi.fn(async (_id: string, o: { cancelPaymentHolds: boolean }) => (o.cancelPaymentHolds ? ok : holds));
     expect(await deleteExceptionWithHolds("e1", { del, confirm: async () => true })).toBe(ok);
@@ -194,6 +195,6 @@ describe("[CF5-UIB8] excepciones: aviso en dos pasos al guardar y al borrar", ()
     expect(exceptionToast("Excepción creada", { paymentHolds: { cancelled: 0, inFlight: 2 } })).toEqual({
       title: "Excepción creada",
     });
-    expect(holdsConfirmOptions(holdPromptOf(holds)).confirmLabel).toBe(HOLDS_COPY.confirm);
+    expect(holdsConfirmOptions(holdPromptOf(holds)).confirmLabel).toBe("Borrar igual");
   });
 });

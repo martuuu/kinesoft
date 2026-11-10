@@ -84,6 +84,7 @@ describe.skipIf(!RUN)("M26 cf5_cobros_imputacion", () => {
 
   // ─── fixtures dentro de la tx (se van con el ROLLBACK) ───────────────────────────────────────────────────────
 
+  let bookingSeq = 0;
   async function booking(
     tx: Tx,
     o: { status?: BookingStatus; practitionerId?: string; patientId?: string } = {}
@@ -94,7 +95,8 @@ describe.skipIf(!RUN)("M26 cf5_cobros_imputacion", () => {
         patientId: o.patientId ?? patientId,
         practitionerId: o.practitionerId ?? A.practitionerId,
         serviceId: A.serviceId,
-        scheduledFor: new Date(Date.now() + 3 * 86_400_000),
+        // Un minuto distinto por llamada: dos turnos en el mismo milisegundo chocaban con el único (tenant, paciente, instante).
+        scheduledFor: new Date(Date.now() + 3 * 86_400_000 + ++bookingSeq * 60_000),
         durationMin: 45,
         status: o.status ?? "CONFIRMED",
         idempotencyKey: `cf5mig-${randomUUID()}`,

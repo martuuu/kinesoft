@@ -321,7 +321,9 @@ describe("[CF5-UIM] drawer «Imputar el pago a otro turno»", () => {
     expect(withRefund).toContain('data-impute="refund-instead"');
     const noRefund = body({ state: empty, onRefundInstead: null });
     expect(noRefund).toContain(IMPUTE_COPY.empty);
-    expect(noRefund).toContain(IMPUTE_DRAWER_COPY.emptyHint);
+    // CF5-ZF2 (ZB-12): quien no puede reintegrar no recibe la orden «reintegralo»: se le dice quién lo hace y dónde.
+    expect(noRefund).toContain(IMPUTE_DRAWER_COPY.emptyHintNoRefund);
+    expect(noRefund).not.toContain("reintegralo");
     expect(noRefund).not.toContain('data-impute="refund-instead"');
   });
 

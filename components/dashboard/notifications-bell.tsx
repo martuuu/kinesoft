@@ -223,9 +223,15 @@ export function NotificationsBell({ placement = "below" }: { placement?: "below"
         rows: s.rows.map((r) => (r.id === row.id ? { ...r, readAt: new Date() } : r)),
         unread: Math.max(0, s.unread - 1),
       }));
+      // CF5-ZF3: mismo efecto que el `.catch(() => ({ ok: false }))` de antes (vuelve atrás si falla), escrito con `try`
+      // para que el ratchet del guardado (`unguardedTransitions`) lo reconozca y el archivo quede en cero.
       start(async () => {
-        const r = await markNotificationRead(row.id).catch(() => ({ ok: false as const }));
-        if (!r.ok) feed.patch(() => ({ rows: prevRows, unread: prevUnread }));
+        try {
+          const r = await markNotificationRead(row.id);
+          if (!r.ok) feed.patch(() => ({ rows: prevRows, unread: prevUnread }));
+        } catch {
+          feed.patch(() => ({ rows: prevRows, unread: prevUnread }));
+        }
       });
     }
     if (row.link) {
@@ -241,8 +247,12 @@ export function NotificationsBell({ placement = "below" }: { placement?: "below"
     const prevUnread = unread;
     feed.patch((s) => ({ rows: s.rows.map((r) => (r.readAt ? r : { ...r, readAt: new Date() })), unread: 0 }));
     start(async () => {
-      const r = await markAllNotificationsRead().catch(() => ({ ok: false as const }));
-      if (!r.ok) feed.patch(() => ({ rows: prevRows, unread: prevUnread }));
+      try {
+        const r = await markAllNotificationsRead();
+        if (!r.ok) feed.patch(() => ({ rows: prevRows, unread: prevUnread }));
+      } catch {
+        feed.patch(() => ({ rows: prevRows, unread: prevUnread }));
+      }
     });
   };
 

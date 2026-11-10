@@ -49,10 +49,15 @@ export const IMPUTE_DRAWER_COPY = {
   owes: (amount: string) => `Falta cobrar ${amount}`,
   deposit: (amount: string) => `ya tiene seña de ${amount}`,
   inPlan: "Del plan",
-  status: { CONFIRMED: "Confirmado", COMPLETED: "Atendido" } as const,
+  // CF5-ZF2 (ZB-12): «Realizado», como el resto de la app (toast de estado, KPI «Realizadas»); decía «Atendido».
+  status: { CONFIRMED: "Confirmado", COMPLETED: "Realizado" } as const,
   paidOn: (when: string) => `Acreditado el ${when}`,
   truncated: "Te mostramos los 30 turnos más cercanos.",
   emptyHint: "Si el pago no corresponde a ningún turno de este profesional, reintegralo.",
+  // CF5-ZF2 (ZB-12): sin «Reintegrar» (Secretaría, o la cuenta es de otro) el «reintegralo» era una orden que esa persona
+  // no puede cumplir. Dice quién lo hace y dónde.
+  emptyHintNoRefund:
+    "Si el pago no corresponde a ningún turno de este profesional, hay que reintegrarlo: lo hace quien tiene la cuenta de Mercado Pago, desde Cobros.",
   refundInstead: "Reintegrar",
   cancel: "Cancelar",
   busy: "Imputando…",
@@ -193,7 +198,7 @@ export function ImputeChargeBody({ state, selectedId, onSelect, error, busy, onR
       {targets.length === 0 ? (
         <div style={{ display: "grid", gap: 10, justifyItems: "start" }} data-impute="empty">
           <p style={{ ...noteStyle, color: "var(--navy-700)" }}>{IMPUTE_COPY.empty}</p>
-          <p style={noteStyle}>{IMPUTE_DRAWER_COPY.emptyHint}</p>
+          <p style={noteStyle}>{onRefundInstead ? IMPUTE_DRAWER_COPY.emptyHint : IMPUTE_DRAWER_COPY.emptyHintNoRefund}</p>
           {onRefundInstead && (
             <Button type="button" variant="ghost" size="sm" onClick={onRefundInstead} data-impute="refund-instead">
               {IMPUTE_DRAWER_COPY.refundInstead}

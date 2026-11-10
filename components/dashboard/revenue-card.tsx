@@ -112,9 +112,9 @@ export function RevenueCard({
     if (r === range) return;
     const prev = range;
     setRange(r);
+    // La lectura y la preferencia van juntas; si la preferencia falla, el
+    // widget igual muestra el período (solo no se recuerda al recargar).
     start(async () => {
-      // La lectura y la preferencia van juntas; si la preferencia falla, el
-      // widget igual muestra el período (solo no se recuerda al recargar).
       let res: Awaited<ReturnType<typeof getRevenue>> | null = null;
       try {
         [res] = await Promise.all([getRevenue(r), updateDashboardPrefs({ revenueRange: r }).catch(() => null)]);

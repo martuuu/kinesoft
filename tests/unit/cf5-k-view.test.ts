@@ -3,14 +3,14 @@
  * (`lib/online-charges-view.ts`, CF5 `cf5-design-mon.md` §3.1). Símbolo real, sin mocks.
  *
  * Por qué importa K5: `rawPayload` guarda lo que mandó MP (redactado) más lo que escriben el consumidor y el reintegro
- * (`flags`, `duplicates[]`, `refund`). Solo `chargeFlagsOf` lo lee, y a la vista llegan SEIS campos: ningún id de MP,
+ * (`flags`, `duplicates[]`, `refund`). Solo `chargeFlagsOf` lo lee, y a la vista llegan SIETE campos (CF5 ZA-1 sumó `refundRequestedAt`): ningún id de MP,
  * clave de idempotencia, usuario ni texto de error del payload.
  */
 import { describe, expect, it } from "vitest";
 import { chargeFlagsOf, chargeNoticesOf, chargeViewOf, type OnlineChargeRow } from "@/lib/online-charges-view";
 import { IMPUTATION_VIEW_COPY } from "@/lib/online-payments-copy";
 
-const FLAGS0 = { duplicate: false, amountMismatch: false, lapsed: null, duplicateRefund: null, refundState: null, refundedCents: 0 } as const;
+const FLAGS0 = { duplicate: false, amountMismatch: false, lapsed: null, duplicateRefund: null, refundState: null, refundRequestedAt: null, refundedCents: 0 } as const;
 
 describe("[CF5-K5] chargeFlagsOf pasa solo las banderas reducidas", () => {
   it("sin payload, basura o forma desconocida → todo apagado", () => {
@@ -19,7 +19,7 @@ describe("[CF5-K5] chargeFlagsOf pasa solo las banderas reducidas", () => {
     }
   });
 
-  it("devuelve EXACTAMENTE seis claves, aunque el payload traiga ids, claves y errores", () => {
+  it("devuelve EXACTAMENTE siete claves, aunque el payload traiga ids, claves y errores", () => {
     const raw = {
       payment: { id: 111, status: "approved", payer: { email: "x@y.z" } },
       attempts: [{ id: 111, status: "approved", refundedCents: 0, receivedAt: "2026-11-10T10:00:00Z", applied: true }],
@@ -30,8 +30,8 @@ describe("[CF5-K5] chargeFlagsOf pasa solo las banderas reducidas", () => {
       refund: { state: "failed", key: "kinesoft-refund-c1", requestedAt: "2026-11-10T10:00:00Z", byUserId: "u1", error: "insufficient_funds" },
     };
     const f = chargeFlagsOf(raw);
-    expect(Object.keys(f).sort()).toEqual(["amountMismatch", "duplicate", "duplicateRefund", "lapsed", "refundState", "refundedCents"]);
-    expect(f).toEqual({ duplicate: true, amountMismatch: true, lapsed: "blocked", duplicateRefund: "done", refundState: "failed", refundedCents: 0 });
+    expect(Object.keys(f).sort()).toEqual(["amountMismatch", "duplicate", "duplicateRefund", "lapsed", "refundRequestedAt", "refundState", "refundedCents"]);
+    expect(f).toEqual({ duplicate: true, amountMismatch: true, lapsed: "blocked", duplicateRefund: "done", refundState: "failed", refundRequestedAt: "2026-11-10T10:00:00Z", refundedCents: 0 });
     expect(JSON.stringify(f)).not.toMatch(/kinesoft-|u1|insufficient|222|secreto|x@y/);
   });
 

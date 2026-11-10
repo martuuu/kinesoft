@@ -4,7 +4,6 @@ import { USER_NO_NAME } from "@/lib/display-name";
 import { useState, useTransition } from "react";
 import { Card } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/avatar";
-import { Tag } from "@/components/ui/tag";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import {
@@ -24,7 +23,9 @@ import type { DashboardData } from "@/lib/dashboard";
 import { dismissReminder, restoreReminder } from "@/lib/notifications";
 import type { KpiKey, Preferences } from "@/lib/preferences-constants";
 import { effectivePinnedKpis } from "@/lib/dashboard-kpi-options";
-import { greetingLine } from "@/lib/dashboard-logic";
+import { greetingLine, todayHeadlineLead, type CountsScope } from "@/lib/dashboard-logic";
+import { SAVE_COPY, classifyThrown } from "@/lib/save-action-core";
+import { useToast } from "@/components/ui/toast";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { MiniCalendar } from "@/components/dashboard/mini-calendar";
 import { SessionsChart } from "@/components/dashboard/sessions-chart";
@@ -92,6 +93,7 @@ export function DashboardScreen({
           name={data.greetingName}
           honorific={data.greetingHonorific ?? null}
           todayCount={data.todayCount}
+          countsScope={data.countsScope}
           kine={hasSessions}
           withSearch={useSidebar}
         />
@@ -126,13 +128,19 @@ export function DashboardScreen({
           <div className={`${styles.accountRow} ${styles.oAccount}`}>
             {/* CF-NOT: con la barra lateral la campana la monta el AppShell en el Sidebar y, bajo 768 px, en la barra móvil
                 (ZF3 A1: pide solo la que se ve). Acá sería una segunda campana visible. */}
-            <ProfileMenu name={data.greetingName || USER_NO_NAME} preferences={preferences} revenueScope={data.revenueScope} ownPublicBooking={data.ownPublicBooking} />
+            <ProfileMenu
+              name={data.greetingName || USER_NO_NAME}
+              preferences={preferences}
+              revenueScope={data.revenueScope}
+              seesPlans={seesPlans}
+              ownPublicBooking={data.ownPublicBooking}
+            />
           </div>
         ) : (
           // PL-F (handoff 8): con la barra superior el `ProfileMenu` no se monta (lo reemplaza el menú de cuenta del
           // topbar), y «Ajustes» (paleta y KPIs fijadas) quedaba sin entrada. Este botón abre el mismo modal.
           <div className={`${styles.accountRow} ${styles.oAccount}`}>
-            <DashSettingsButton preferences={preferences} revenueScope={data.revenueScope} />
+            <DashSettingsButton preferences={preferences} revenueScope={data.revenueScope} seesPlans={seesPlans} />
           </div>
         )}
         <MiniCalendar initialBookingDays={initialBookingDays} className={styles.oCalendar} />
@@ -157,9 +165,12 @@ export function DashboardScreen({
 function DashSettingsButton({
   preferences,
   revenueScope,
+  seesPlans,
 }: {
   preferences: Preferences;
   revenueScope: DashboardData["revenueScope"];
+  /** CF5-ZF3 (handoff CF5-D 4): el mismo filtro de KPIs de planes que la fila y el «+ Agregar». */
+  seesPlans: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -183,6 +194,7 @@ function DashSettingsButton({
           open={open}
           preferences={preferences}
           revenueScope={revenueScope}
+          seesPlans={seesPlans}
           onClose={() => setOpen(false)}
         />
       )}
@@ -200,17 +212,22 @@ function DashSettingsButton({
  * CF5-D (decisión 3): el honorífico lo decide el server (`DashboardData.greetingHonorific`: el de la ficha del
  * profesional, o «Lic.» de respaldo solo para quien atiende en Kine). Antes acá se le ponía «Lic.» a cualquiera en un
  * consultorio de Kine, también a la Secretaria.
+ *
+ * CF5-ZF3 (ZB-8): con números de todo el consultorio (`countsScope: "all"`) el título dice «Hoy hay N …»; «Hoy tenés N
+ * …» solo cuando son los del profesional. Antes la Secretaria leía «Hoy tenés 23 sesiones agendadas».
  */
 function DashHeader({
   name,
   honorific,
   todayCount,
+  countsScope,
   kine,
   withSearch,
 }: {
   name: string;
   honorific: string | null;
   todayCount: number;
+  countsScope: CountsScope | undefined;
   kine: boolean;
   withSearch: boolean;
 }) {
@@ -223,7 +240,7 @@ function DashHeader({
         eyebrow={greetingLine(name, honorific)}
         title={
           <>
-            Hoy tenés{" "}
+            {todayHeadlineLead(countsScope)}{" "}
             <span className={styles.titleAccent}>
               {todayCount} {unit}
             </span>{" "}
@@ -266,6 +283,13 @@ function ReminderSlot({
   reminderKey: string;
 }) {
   const [hidden, setHidden] = useState(initiallyDismissed);
+  const toast = useToast();
+  // CF5-ZF3 (ZB-10): optimista, y si falla vuelve atrás CON aviso (diseño §1d: error + volver). Antes volvía en silencio
+  // y parecía que «Más tarde» no hacía nada. Mismo `id`: dos fallas seguidas no apilan toasts.
+  const failed = (backToHidden: boolean, description: string) => {
+    setHidden(backToHidden);
+    toast.error(SAVE_COPY.errorTitle, { description, id: "dash-reminder" });
+  };
 
   return (
     <div className={styles.oHero}>
@@ -274,18 +298,28 @@ function ReminderSlot({
           nearingDischarge={nearingDischarge}
           reminderKey={reminderKey}
           onRestore={() => setHidden(false)}
-          onFail={() => setHidden(true)}
+          onFail={(d) => failed(true, d)}
         />
       ) : (
         <HeroReminder
           nearingDischarge={nearingDischarge}
           reminderKey={reminderKey}
           onDismiss={() => setHidden(true)}
-          onFail={() => setHidden(false)}
+          onFail={(d) => failed(false, d)}
         />
       )}
     </div>
   );
+}
+
+/**
+ * Lo que se le dice por un throw de la action del recordatorio (sin red, redactada). `redirect()`/`notFound()` de Next
+ * (sesión vencida) se re-tira para que navegue: no es un error de guardado. Mismo copy que el núcleo del guardado.
+ */
+function thrownText(err: unknown): string {
+  const c = classifyThrown(err);
+  if (c.kind === "rethrow") throw err;
+  return c.message;
 }
 
 /**
@@ -301,16 +335,18 @@ function RestoreReminderPill({
   nearingDischarge: number;
   reminderKey: string;
   onRestore: () => void;
-  onFail: () => void;
+  /** Volvió atrás: `description` es el porqué para el toast (el error de la action o el de `classifyThrown`). */
+  onFail: (description: string) => void;
 }) {
   const [pending, start] = useTransition();
   const restore = () => {
     onRestore();
     start(async () => {
       try {
-        if (!(await restoreReminder(reminderKey)).ok) onFail();
-      } catch {
-        onFail();
+        const r = await restoreReminder(reminderKey);
+        if (!r.ok) onFail(r.error);
+      } catch (err) {
+        onFail(thrownText(err));
       }
     });
   };
@@ -340,7 +376,8 @@ function HeroReminder({
   nearingDischarge: number;
   reminderKey: string;
   onDismiss: () => void;
-  onFail: () => void;
+  /** Volvió atrás: `description` es el porqué para el toast (el error de la action o el de `classifyThrown`). */
+  onFail: (description: string) => void;
 }) {
   const [pending, start] = useTransition();
   const dismiss = () => {
@@ -348,9 +385,10 @@ function HeroReminder({
     onDismiss();
     start(async () => {
       try {
-        if (!(await dismissReminder({ key: reminderKey, hours: 24 * 7 })).ok) onFail();
-      } catch {
-        onFail();
+        const r = await dismissReminder({ key: reminderKey, hours: 24 * 7 });
+        if (!r.ok) onFail(r.error);
+      } catch (err) {
+        onFail(thrownText(err));
       }
     });
   };
@@ -447,6 +485,23 @@ function BottomRow({
   );
 }
 
+/**
+ * CF5-ZF3 (ZB-7): `time` llega armado del server («09:00», «Mañana 09:00», «jue 13/11 09:00»,
+ * `nextApptTimeLabel`). El día va arriba, chico, y la hora abajo: la columna es angosta y así los nombres siguen
+ * alineados. El espacio queda adentro del texto (un lector lee «Mañana 09:00», no «Mañana09:00»).
+ */
+function NextTime({ label }: { label: string }) {
+  const cut = label.lastIndexOf(" ");
+  const day = cut > 0 ? label.slice(0, cut) : null;
+  const hour = cut > 0 ? label.slice(cut + 1) : label;
+  return (
+    <div className={`k-mono ${styles.nextTime}`}>
+      {day && <span className={styles.nextDay}>{day} </span>}
+      {hour}
+    </div>
+  );
+}
+
 function NextAppts({ items }: { items: DashboardData["next"] }) {
   return (
     <Card className={styles.oNext} style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
@@ -455,16 +510,17 @@ function NextAppts({ items }: { items: DashboardData["next"] }) {
           <h2 className="k-display" style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>
             Próximos turnos
           </h2>
-          <div style={{ fontSize: 11, color: "var(--navy-500)" }}>Hoy</div>
+          {/* CF5-ZF3 (ZB-7, texto decidido): son los 3 próximos de cualquier día, no «Hoy». Sin el chip «N turnos»: contaba
+              solo lo listado (`take: 3`) y no informaba. */}
+          <div style={{ fontSize: 11, color: "var(--navy-500)" }}>Desde ahora</div>
         </div>
-        <Tag tone="lime">{items.length} {items.length === 1 ? "turno" : "turnos"}</Tag>
       </div>
       {items.length === 0 && (
-        <div style={{ fontSize: 12.5, color: "var(--navy-500)", padding: 8 }}>No te quedan turnos por hoy.</div>
+        <div style={{ fontSize: 12.5, color: "var(--navy-500)", padding: 8 }}>No hay turnos próximos.</div>
       )}
       {items.map((a) => (
         <div key={a.id} className={styles.nextRow}>
-          <div className={`k-mono ${styles.nextTime}`}>{a.time}</div>
+          <NextTime label={a.time} />
           <Avatar name={a.name} size={30} tone="sky" />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className={styles.ellipsis} title={a.name} style={{ fontSize: 12.5, fontWeight: 600, color: "var(--navy-900)" }}>

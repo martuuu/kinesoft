@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useSaveAction } from "@/hooks/use-save-action";
+import { StepUpProvider } from "@/components/account/step-up-modal";
 import { rememberPaymentMethod } from "@/components/billing/payment-method-picker";
 import { CollectForm, validateCollect } from "@/components/agenda/booking-drawer/collect-modal";
 import { setBookingInsurerPaid, setBookingCopagoPaid } from "@/lib/bookings";
@@ -332,7 +333,24 @@ export type FacturacionViewProps = {
   onBookingsChanged?: () => void;
 };
 
-export function FacturacionView({
+/**
+ * CF5-ZF2 (ZB-1): el reintegro con la cuenta del consultorio pide la verificación en dos pasos (`requireStepUp`), y
+ * `useStepUpAction()` solo abre «Confirmá que sos vos» si hay un `<StepUpProvider>` arriba. En `(app)` no hay uno global
+ * (no va en el shell: sumaría el modal al first-load de /agenda, 179/180 kB), así que sin este wrapper corría el
+ * fallback y el Titular veía «Esta acción pide confirmar que sos vos» en cada intento: el reintegro no andaba nunca.
+ * El hook (`useRefundCharge` → `useSaveAction`) tiene que quedar DEBAJO del provider: por eso el cuerpo va en `…Inner`.
+ *
+ * Cubre también `PatientLinksList` y `ChargeReceiptsModal`, que se renderizan adentro.
+ */
+export function FacturacionView(p: FacturacionViewProps) {
+  return (
+    <StepUpProvider>
+      <FacturacionViewInner {...p} />
+    </StepUpProvider>
+  );
+}
+
+function FacturacionViewInner({
   bookings,
   loading,
   patchBooking,

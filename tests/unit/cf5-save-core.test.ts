@@ -32,8 +32,8 @@ import {
   netMatches,
   netShouldReport,
   netTitle,
-  redactedMessageFor,
-} from "@/components/layout/write-rejection-net";
+} from "@/components/layout/write-rejection-listener";
+import { redactedMessageFor } from "@/components/layout/write-rejection-net";
 import { isReadOnlyWriteRejection } from "@/components/layout/read-only-write-guard";
 import { SUPPORT_CONFIG_ERROR_MESSAGE } from "@/components/layout/support-banner";
 import { CLIENT_ERROR_KINDS, buildClientErrorPayload } from "@/lib/client-error-report";
@@ -241,7 +241,8 @@ describe("[CF5-A4] segundo run en vuelo → skipped, fn no se llama", () => {
     expect(src.indexOf("setActiveKey(key)")).toBeLessThan(src.indexOf("startTransition(async"));
     // runSave adentro de un try/finally dentro de la transition (nada llega al boundary salvo redirect/notFound).
     expect(src).toMatch(/startTransition\(async \(\) => \{\s*try \{\s*resolve\(await runSave\(/);
-    expect(src).toMatch(/stepUp \? \(\) => stepUp\(fn\) : fn/);
+    // CF5-ZF2 (ZB-9): el step-up va por `withStepUp` (cancelar la 2FA = `cancelled`, sin toast; ver cf5-zf2-ui.test.tsx).
+    expect(src).toMatch(/stepUp \? withStepUp\(stepUp, fn\) : fn/);
   });
 });
 
@@ -304,6 +305,15 @@ describe("[CF5-A8] red global: matchers y modos", () => {
   it("ReadOnlyWriteGuard sigue exportando su matcher de siempre (BO-Z B10)", () => {
     expect(isReadOnlyWriteRejection(digestError())).toBe(true);
     expect(isReadOnlyWriteRejection(net)).toBe(false);
+  });
+
+  it("[CF5-ZF4] el provider no arrastra el clasificador: el listener baja con import() diferido (bundle de /agenda)", () => {
+    const net = readFileSync("components/layout/write-rejection-net.tsx", "utf8");
+    expect(net).not.toMatch(/from\s*["']@\/lib\/save-action-core["']/);
+    expect(net).not.toMatch(/from\s*["']@\/components\/layout\/write-rejection-listener["']/);
+    expect(net).toMatch(/import\("@\/components\/layout\/write-rejection-listener"\)/);
+    // Si el chunk no baja, sin red (nunca «Algo salió mal» en todo (app)): el import() tiene su catch.
+    expect(net).toMatch(/import\("@\/components\/layout\/write-rejection-listener"\)[\s\S]*?\.catch\(/);
   });
 
   it("el layout de (app) monta la red SIEMPRE con mode = soporte ? off : lectura ? read-only : normal", () => {

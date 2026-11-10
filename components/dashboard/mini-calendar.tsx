@@ -57,8 +57,8 @@ export function MiniCalendar({ initialBookingDays, className }: { initialBooking
       return;
     }
     let cancelled = false;
+    // Error de red: el mes se ve sin puntos (no con los del mes anterior, que mentirían sobre qué días hay turnos).
     start(async () => {
-      // Error de red: el mes se ve sin puntos (no con los del mes anterior, que mentirían sobre qué días hay turnos).
       let days: number[] = [];
       try {
         days = await getMonthBookingDays(year, month);

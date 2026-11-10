@@ -162,6 +162,9 @@ describe("[PF1.0-a] grafo estático del shell de (app)", () => {
       "components/ui/drawer.tsx",
       // [CF2-ZF4] el desplegable de la campana baja aparte (idle / hover / al abrir).
       "components/dashboard/notifications-panel.tsx",
+      // [CF5-ZF4] (ZB-4) la red global monta su listener diferido: el clasificador del guardado no va al first-load.
+      "components/layout/write-rejection-listener.tsx",
+      "lib/save-action-core.ts",
     ]) {
       expect(g.files.has(f), `${f}: ${g.chain(f)}`).toBe(false);
     }

@@ -16,8 +16,8 @@
  *   `startTransition`). Antes había pantallas que esperaban la respuesta para mostrar algo.
  * - **Sin doble clic:** la compuerta es un `useRef` que se toma de forma sincrónica; un segundo `run` mientras hay uno
  *   en vuelo vuelve `{ kind: "skipped" }` sin llamar a `fn`.
- * - **Nunca «Algo salió mal»:** en el React canary de Next un throw adentro de `start(async …)` llega al error boundary
- *   (diseño §0). `runSave` no tira nunca (salvo `redirect`/`notFound` de Next): clasifica, muestra y reporta con kind
+ * - **Nunca «Algo salió mal»:** en el React canary de Next un throw adentro de una transition con callback async
+ *   llega al error boundary (diseño §0). `runSave` no tira nunca (salvo `redirect`/`notFound` de Next): clasifica, muestra y reporta con kind
  *   `action`.
  * - `busy = isPending || activeKey !== null`. Los `setState` después de un `await` no son parte de la transition (se
  *   pintan enseguida), pero `isPending` sigue hasta que se pinta el árbol revalidado: la `key` se guarda también en un
@@ -47,7 +47,7 @@
  */
 import { useCallback, useRef, useState, useTransition } from "react";
 import { useToast } from "@/components/ui/toast";
-import { useStepUpAction } from "@/components/account/step-up-modal";
+import { STEP_UP_CANCELLED, useStepUpAction, type RunStepUpAction } from "@/components/account/step-up-modal";
 import { redactedMessageFor, useWriteNetMode } from "@/components/layout/write-rejection-net";
 import { ACTION_CLIENT_ERROR_KIND, reportClientError } from "@/lib/client-error-report";
 import {
@@ -79,6 +79,20 @@ export type SaveAction = {
   clearError(): void;
 };
 
+/**
+ * CF5-ZF2 (ZB-9): envuelve `fn` con el step-up. Si el usuario CANCELA el modal de la verificación en dos pasos, el
+ * provider devuelve `{ ok:false, error: STEP_UP_CANCELLED }` y salía el toast «No se hizo … · Cancelaste la
+ * verificación…» como si fuera un error; cancelar a mitad de camino es sin feedback (diseño §1a), así que se traduce a
+ * `null` (= `cancelled` en `runSave`). El resto de los fallos del step-up (falta configurar la 2FA, la cookie no quedó)
+ * sí se muestran. Exportada para el test.
+ */
+export function withStepUp<T>(stepUp: RunStepUpAction, fn: () => Promise<Saveable<T> | null>): () => Promise<Saveable<T> | null> {
+  return async () => {
+    const r: Saveable<T> | null = await stepUp(fn);
+    return r && r.ok === false && r.error === STEP_UP_CANCELLED ? null : r;
+  };
+}
+
 export function useSaveAction(defaults?: SaveDefaults): SaveAction {
   const toast = useToast();
   const runStepUp = useStepUpAction();
@@ -105,7 +119,7 @@ export function useSaveAction(defaults?: SaveDefaults): SaveAction {
     setActiveKey(key);
     setLastKey(key);
     setSavedKey((k) => (k === key ? null : k));
-    const call = o.stepUp ? () => stepUp(fn) : fn;
+    const call = o.stepUp ? withStepUp(stepUp, fn) : fn;
     const fx: SaveEffects = {
       toast: t,
       setInline: (msg, fe) => {

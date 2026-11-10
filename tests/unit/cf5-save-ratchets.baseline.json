@@ -1,5 +1,5 @@
 {
-  "measuredAt": "2026-11-10 sobre HEAD eccd10e + CF5-A (167 bloques start*(async en app/ + components/; los nuevos de CF5-A en 0). Solo bajan: lo regraba el integrador de la ola (CF5-Z), no cada sesión.",
-  "unguardedTransitions": 142,
-  "primaryActionWithoutBusy": 136
+  "measuredAt": "2026-11-10, cierre de CF5a (bec01de + Z). Antes: 142 / 136 sobre eccd10e. Solo bajan: lo regraba el integrador de cada ola; CF5b los lleva a 0 área por área.",
+  "unguardedTransitions": 127,
+  "primaryActionWithoutBusy": 128
 }

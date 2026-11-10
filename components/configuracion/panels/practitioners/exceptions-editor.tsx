@@ -649,6 +649,9 @@ function ExceptionDrawer({
           <PaymentHoldsWarning
             prompt={holds.prompt}
             confirming={holds.confirming}
+            // CF5-ZF2 (ZB-13): la acción del usuario acá es GUARDAR la excepción; «Bloquear igual» (el default del
+            // aviso, pensado para «Bloquear horario») no decía lo que pasaba.
+            confirmLabel="Guardar igual"
             confirmingText="Guardando…"
             onBack={() => holds.answer(false)}
             onConfirm={() => {
@@ -687,7 +690,7 @@ function ExceptionDrawer({
 
 /**
  * CF5-UIB · borrar con el aviso en dos pasos (contrato de EXC): `deleteException(id, { cancelPaymentHolds: false })`;
- * si vuelve `needsHoldConfirm`, un `useConfirm` con el copy del server y las horas; «Bloquear igual» → reenvía con
+ * si vuelve `needsHoldConfirm`, un `useConfirm` con el copy del server y las horas; «Borrar igual» → reenvía con
  * `true`, «Volver» → `null` (no se escribe nada). Exportada con las dependencias inyectadas para probar el símbolo real
  * sin DOM (los render tests corren con `renderToStaticMarkup`, sin clics).
  */
@@ -701,9 +704,12 @@ export function deleteExceptionWithHolds<R>(
   );
 }
 
-/** El `useConfirm` del segundo paso al borrar: título y lista del aviso, «Bloquear igual» / «Volver». */
+/**
+ * El `useConfirm` del segundo paso al borrar: título y lista del aviso, «Borrar igual» / «Volver». CF5-ZF2 (ZB-13): era
+ * «Bloquear igual» (`HOLDS_COPY.confirm`), pero quien toca esto está BORRANDO una excepción.
+ */
 export function holdsConfirmOptions(p: HoldPrompt): ConfirmOptions {
-  return { title: p.title, message: holdPromptText(p), confirmLabel: HOLDS_COPY.confirm, cancelLabel: "Volver", tone: "danger" };
+  return { title: p.title, message: holdPromptText(p), confirmLabel: "Borrar igual", cancelLabel: "Volver", tone: "danger" };
 }
 
 /** CF5-UIB · guardar con el aviso en dos pasos: el MISMO payload, primero con `false` y, si se confirma, con `true`. */

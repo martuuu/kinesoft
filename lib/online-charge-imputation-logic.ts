@@ -213,15 +213,41 @@ export function refundPermission(o: {
 export type RefundBlocker = "not-paid" | "already-refunded" | "disputed" | "refund-pending";
 
 /**
+ * CF5 ZA-1: a partir de cuánto un reintegro pedido desde la app y todavía `requested` se puede volver a pedir. El POST
+ * a MP sale DESPUÉS del commit que marca `requested` (`beginChargeRefundInTx` → `refundChargeAfterCommit`): si la
+ * función muere en el medio (timeout o redeploy de Vercel), o MP lo aceptó y se perdió el webhook con el consumidor
+ * en 503, el cobro quedaba PAID «en curso» para siempre, sin botón y sin proceso que lo destrabe. 15 min = holgado
+ * contra el ciclo normal (POST + consumidor tardan segundos; el webhook de MP, minutos como mucho).
+ */
+export const REFUND_REQUEST_STALE_MS = 15 * 60_000;
+
+/** ¿El pedido `requested` ya es viejo? Sin `now` o sin fecha legible → no (fail closed: sigue «en curso»). */
+export function refundRequestStale(requestedAt: string | null | undefined, now: Date | null | undefined): boolean {
+  if (!now || !requestedAt) return false;
+  const at = Date.parse(requestedAt);
+  return Number.isFinite(at) && now.getTime() - at > REFUND_REQUEST_STALE_MS;
+}
+
+/**
  * ¿Se puede pedir el reintegro? `null` = sí. Siempre TOTAL (D-CF5-7: Caja, Ingresos y Facturación suman `amountCents`
  * de los PAID, TP-D25; un parcial dejaría esos números mal). Un reintegro que falló se puede reintentar: la clave de
  * idempotencia es la misma (`kinesoft-refund-<id>`), así que MP no devuelve dos veces.
+ *
+ * CF5 ZA-1: un `requested` de más de `REFUND_REQUEST_STALE_MS` también se puede reintentar, con la MISMA clave: si MP ya
+ * lo había hecho devuelve el mismo reintegro (o `already_refunded`) y el consumidor cierra el cobro; nunca hay dos.
+ * Solo el reintegro: `imputationBlocker` sigue en `refund-pending` (la plata pudo haber vuelto).
  */
-export function refundBlocker(o: { status: ChargeStatus; mpStatus: string | null; refundState: "requested" | "failed" | null }): RefundBlocker | null {
+export function refundBlocker(o: {
+  status: ChargeStatus;
+  mpStatus: string | null;
+  refundState: "requested" | "failed" | null;
+  requestedAt?: string | null;
+  now?: Date | null;
+}): RefundBlocker | null {
   if (o.status === "REFUNDED") return "already-refunded";
   if (o.status !== "PAID") return "not-paid";
   if (o.mpStatus && DISPUTED.has(o.mpStatus)) return "disputed";
-  if (o.refundState === "requested") return "refund-pending";
+  if (o.refundState === "requested" && !refundRequestStale(o.requestedAt, o.now)) return "refund-pending";
   return null;
 }
 

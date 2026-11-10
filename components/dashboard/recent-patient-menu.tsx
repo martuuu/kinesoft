@@ -8,7 +8,8 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { statusToastPayload } from "@/components/agenda/booking-drawer/status-actions";
 import { setBookingStatus } from "@/lib/bookings";
-import { thrownActionText } from "@/lib/dashboard-logic";
+import { classifyThrown } from "@/lib/save-action-core";
+import { redactedMessageFor, useWriteNetMode } from "@/components/layout/write-rejection-net";
 import {
   forcePromptConfirm,
   nextForcePrompt,
@@ -37,6 +38,7 @@ export function QuickMenu({
   const router = useRouter();
   const confirm = useConfirm();
   const toast = useToast();
+  const netMode = useWriteNetMode();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   // CF5-D: qué botón dice «Guardando…». Se marca en el click (sincrónico), no cuando arranca la transición; el ref
@@ -88,10 +90,15 @@ export function QuickMenu({
           return;
         }
       } catch (err) {
-        const text = thrownActionText(err);
+        // CF5-ZF3 (ZB-14): el copy sale del núcleo del guardado (`classifyThrown`, el mismo de `useSaveAction`). Antes
+        // `thrownActionText` lo repetía con los mismos literales y, si cambiaba `SAVE_COPY`, Inicio quedaba distinto. Con
+        // el contexto de la red: un error redactado en modo lectura o en soporte dice lo que es, no el genérico.
+        const c = classifyThrown(err, {
+          redactedMessage: (e) => redactedMessageFor(netMode, window.location.pathname, e),
+        });
         // `redirect()`/`notFound()` de Next (sesión vencida): no es un error de guardado, que lo maneje Next.
-        if (text === null) throw err;
-        setError(text);
+        if (c.kind === "rethrow") throw err;
+        setError(c.message);
       } finally {
         inFlight.current = false;
         setBusyStatus(null);
@@ -224,8 +231,12 @@ function MenuLink({
 
 /**
  * Ítem del menú. No es `Button` del design system (es un `menuitem` con su propio aspecto), pero sigue su contrato de
- * CF4 BTN: `busy` deshabilita y pone `aria-busy` (lo único que lleva `cursor: progress`) y el texto pasa a «Guardando…»
- * solo en el ítem tocado.
+ * CF4 BTN: `busy` pone `aria-busy` (lo único que lleva `cursor: progress`) y el texto pasa a «Guardando…» solo en el
+ * ítem tocado.
+ *
+ * CF5-ZF3 (ZB-5): mientras guarda NO lleva `disabled` nativo: un botón con foco que pasa a `disabled` lo suelta y el foco
+ * cae al `<body>` (con teclado o lector, había que volver a entrar al menú). Va `aria-disabled` y el clic se corta acá,
+ * como `saveButtonGuard` de `SaveButton`. El `setStatus` de arriba igual tiene su freno (`inFlight`).
  */
 function MenuButton({
   icon,
@@ -240,12 +251,19 @@ function MenuButton({
   disabled?: boolean;
   busy?: boolean;
 }) {
+  const off = !!(disabled || busy);
   return (
     <button
       type="button"
       role="menuitem"
-      onClick={onClick}
-      disabled={disabled || busy}
+      onClick={(e) => {
+        if (off) {
+          e.preventDefault();
+          return;
+        }
+        onClick();
+      }}
+      aria-disabled={off || undefined}
       aria-busy={busy || undefined}
       style={{
         width: "100%",

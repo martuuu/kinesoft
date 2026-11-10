@@ -79,12 +79,15 @@ export function ProfileMenu({
   name,
   preferences,
   revenueScope = "tenant",
+  seesPlans = true,
   ownPublicBooking = null,
   defaultOpen = false,
 }: {
   name: string;
   preferences: Preferences;
   revenueScope?: KpiRevenueScope;
+  /** CF5-ZF3 (handoff CF5-D 4): sin `plans.manage`, «Ajustes» no ofrece las KPIs de planes (`DashboardData.seesPlans`). */
+  seesPlans?: boolean;
   /**
    * Ficha propia del usuario y su `publicBookingEnabled`. null = no atiende (sin switch). `myMp` (TP-3z): existe
    * «Mi Mercado Pago» (cobros online prendidos); sin él no hay ítem.
@@ -259,6 +262,7 @@ export function ProfileMenu({
           open={showSettings}
           preferences={preferences}
           revenueScope={revenueScope}
+          seesPlans={seesPlans}
           onClose={() => setShowSettings(false)}
         />
       )}

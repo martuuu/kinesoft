@@ -19,10 +19,13 @@ import {
   greetingHonorific,
   greetingLine,
   resolveDashboardScope,
-  thrownActionText,
+  nextApptTimeLabel,
+  todayHeadlineLead,
   weekBars,
 } from "@/lib/dashboard-logic";
 import { loadScanFiles, saveOffenders, formatOffenders } from "@/tests/helpers/save-scan";
+import { classifyThrown } from "@/lib/save-action-core";
+import { readFileSync } from "node:fs";
 
 /** Martes 10-nov-2026 09:30 AR (12:30 UTC): ANTES del mediodía, donde el piso viejo de «Próximos» fallaba. */
 const NOW = new Date("2026-11-10T12:30:00.000Z");
@@ -175,15 +178,23 @@ describe("[CF5-D10] chartSync: barras nuevas del server", () => {
 });
 
 describe("[CF5-D] menú rápido: un throw de la action no tira Inicio", () => {
-  it("red, solo lectura y genérico tienen su texto; redirect/notFound se re-tiran (null)", () => {
-    expect(thrownActionText(new TypeError("Failed to fetch"))).toBe("No pudimos conectar. Revisá la conexión y probá de nuevo.");
-    const ro = Object.assign(new Error("El consultorio está en modo lectura."), { name: "ReadOnlyModeError" });
-    expect(thrownActionText(ro)).toBe("El consultorio está en modo lectura.");
-    expect(thrownActionText(Object.assign(new Error("x"), { digest: "123" }))).toBe(
-      "Algo falló al guardar. Probá de nuevo en un momento."
-    );
-    expect(thrownActionText(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/login;307;" }))).toBeNull();
-    expect(thrownActionText(Object.assign(new Error("NEXT_NOT_FOUND"), { digest: "NEXT_NOT_FOUND" }))).toBeNull();
+  // CF5-ZF3 (ZB-14): `thrownActionText` se fue; el menú usa `classifyThrown` del núcleo (un solo copy, `SAVE_COPY`).
+  it("[CF5-ZF3-14] el menú rápido clasifica con `classifyThrown`: red, genérico y redirect/notFound se re-tiran", () => {
+    expect(classifyThrown(new TypeError("Failed to fetch"))).toEqual({
+      kind: "message",
+      message: "No pudimos conectar. Revisá la conexión y probá de nuevo.",
+    });
+    expect(classifyThrown(Object.assign(new Error("x"), { digest: "123" }))).toEqual({
+      kind: "message",
+      message: "Algo falló al guardar. Probá de nuevo en un momento.",
+    });
+    expect(classifyThrown(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/login;307;" }))).toEqual({
+      kind: "rethrow",
+    });
+    expect(classifyThrown(Object.assign(new Error("NEXT_NOT_FOUND"), { digest: "NEXT_NOT_FOUND" }))).toEqual({ kind: "rethrow" });
+    const menu = readFileSync("components/dashboard/recent-patient-menu.tsx", "utf8");
+    expect(menu).toContain("classifyThrown(err");
+    expect(menu).not.toMatch(/import \{[^}]*thrownActionText/);
   });
 
   it("los archivos de Inicio quedan en cero para el ratchet del guardado (CF5-A)", () => {
@@ -194,5 +205,29 @@ describe("[CF5-D] menú rápido: un throw de la action no tira Inicio", () => {
     ]);
     const off = saveOffenders(files);
     expect(off, formatOffenders(off)).toEqual([]);
+  });
+});
+
+describe("[CF5-ZF3] «Próximos turnos» y el título de Inicio (ZB-7, ZB-8)", () => {
+  // NOW = martes 10-nov-2026 09:30 AR. Todo en TZ=UTC: el día sale de `datetime-ar`, no del host.
+  const TODAY = "2026-11-10";
+  it("[CF5-ZF3-7] hoy solo la hora; mañana «Mañana HH:MM»; otro día «jue 12/11 HH:MM»", () => {
+    expect(nextApptTimeLabel(at("2026-11-10T13:00:00Z"), TODAY)).toBe("10:00");
+    expect(nextApptTimeLabel(at("2026-11-11T12:00:00Z"), TODAY)).toBe("Mañana 09:00");
+    expect(nextApptTimeLabel(at("2026-11-12T12:00:00Z"), TODAY)).toBe("jue 12/11 09:00");
+    expect(nextApptTimeLabel(at("2026-11-13T12:00:00Z"), TODAY)).toBe("vie 13/11 09:00");
+    // 23:30 AR del martes = 02:30 UTC del miércoles: sigue siendo HOY en AR (en UTC el host diría mañana).
+    expect(nextApptTimeLabel(at("2026-11-11T02:30:00Z"), TODAY)).toBe("23:30");
+    // 00:15 AR del miércoles = 03:15 UTC: mañana.
+    expect(nextApptTimeLabel(at("2026-11-11T03:15:00Z"), TODAY)).toBe("Mañana 00:15");
+    // Cambio de mes y de año.
+    expect(nextApptTimeLabel(at("2026-12-01T11:05:00Z"), "2026-11-30")).toBe("Mañana 08:05");
+    expect(nextApptTimeLabel(at("2027-01-02T20:00:00Z"), "2026-12-30")).toBe("sáb 02/01 17:00");
+  });
+
+  it("[CF5-ZF3-8] «Hoy hay» con números de todo el consultorio; «Hoy tenés» con los propios o sin dato", () => {
+    expect(todayHeadlineLead("all")).toBe("Hoy hay");
+    expect(todayHeadlineLead("own")).toBe("Hoy tenés");
+    expect(todayHeadlineLead(undefined)).toBe("Hoy tenés");
   });
 });

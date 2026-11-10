@@ -17,44 +17,46 @@
  *   La falla de red sí dice que es la red: con el consultorio en lectura un «Failed to fetch» no es el modo lectura.
  * - `off` (soporte): sin listener. La banda de soporte tiene su red con su copy (dos juntas = dos Toasts por rechazo).
  *
+ * Los matchers, el copy y el listener viven en `write-rejection-listener.tsx` (CF5-ZF4: carga diferida).
+ *
  * Además provee el modo por contexto: `useSaveAction` lo usa para el copy de un error REDACTADO (en lectura real es
  * casi seguro el modo lectura; en soporte, el de soporte o el de Configuración). Por eso envuelve al shell: el hook
  * se puede usar en cualquier lado de `(app)`. Fuera del provider (portal, Plataforma) = `normal` sin red.
  */
-import { createContext, useCallback, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { READ_ONLY_MESSAGE } from "@/lib/tenant-access";
-import { SAVE_COPY, classifyThrown, isNetworkError, isNextControlFlowError, isReadOnlyError } from "@/lib/save-action-core";
-import { ACTION_CLIENT_ERROR_KIND, reportClientError } from "@/lib/client-error-report";
-import { isWriteRejection, useWriteRejectionToast } from "@/hooks/use-write-rejection-toast";
 import { supportRejectionMessage } from "@/components/layout/support-banner";
 
 export type WriteNetMode = "off" | "read-only" | "normal";
 
-/** Dedupe del Toast de la red (diseño §1c). */
-export const NET_TOAST_ID = "action-failure";
-export const NET_READ_ONLY_TITLE = "No se guardó";
+type ListenerComponent = ComponentType<{ mode: WriteNetMode }>;
 
-/** ¿La red se ocupa de este rechazo no atrapado? Nunca del control de flujo de Next (`redirect`/`notFound`). */
-export function netMatches(mode: WriteNetMode, reason: unknown): boolean {
-  if (mode === "off") return false;
-  if (isNextControlFlowError(reason)) return false;
-  return isWriteRejection(reason, [READ_ONLY_MESSAGE]) || isNetworkError(reason);
-}
-
-export function netTitle(mode: WriteNetMode): string {
-  return mode === "read-only" ? NET_READ_ONLY_TITLE : SAVE_COPY.netTitle;
-}
-
-export function netDescription(mode: WriteNetMode, reason: unknown): string {
-  if (isNetworkError(reason)) return SAVE_COPY.network;
-  if (mode === "read-only") return READ_ONLY_MESSAGE;
-  const c = classifyThrown(reason);
-  return c.kind === "message" ? c.message : SAVE_COPY.digest;
-}
-
-/** Solo en `normal` y si no es el rechazo esperado del modo lectura (eso no es una falla para investigar). */
-export function netShouldReport(mode: WriteNetMode, reason: unknown): boolean {
-  return mode === "normal" && !isReadOnlyError(reason);
+/**
+ * CF5-ZF4 (ZB-4): el listener (matchers, copy, reporte) baja aparte después de hidratar. Con el listener estático acá,
+ * `lib/save-action-core.ts` entraba al first-load de todo `(app)` y `/agenda` pasó su presupuesto (180,5/180 kB gz).
+ * Porqué y qué se pierde (nada visible: antes de hidratar no hubo clic que rechace) en `write-rejection-listener.tsx`.
+ *
+ * `import()` en un efecto con `catch` y NO `next/dynamic`: si el chunk no baja (red caída, o un deploy nuevo cambió
+ * los hashes con la pestaña abierta), `next/dynamic` tira `ChunkLoadError` al render y TODO `(app)` cae en «Algo salió
+ * mal» por una red de errores que es opcional. Acá, sin el chunk, simplemente no hay red (lo de antes de CF5-A).
+ */
+function useLazyListener(enabled: boolean): ListenerComponent | null {
+  const [Listener, setListener] = useState<ListenerComponent | null>(null);
+  useEffect(() => {
+    if (!enabled || Listener) return;
+    let alive = true;
+    import("@/components/layout/write-rejection-listener")
+      .then((m) => {
+        if (alive) setListener(() => m.WriteRejectionListener);
+      })
+      .catch(() => {
+        // Sin listener = sin red global; nunca rompe el shell.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [enabled, Listener]);
+  return enabled ? Listener : null;
 }
 
 /**
@@ -75,21 +77,13 @@ export function useWriteNetMode(): WriteNetMode | null {
   return useContext(NetModeContext);
 }
 
-const report = (reason: unknown) => reportClientError(reason, { kind: ACTION_CLIENT_ERROR_KIND });
-
 export function WriteRejectionNet({ mode, children }: { mode: WriteNetMode; children?: ReactNode }) {
-  const matches = useCallback((reason: unknown) => netMatches(mode, reason), [mode]);
-  const description = useCallback((reason: unknown) => netDescription(mode, reason), [mode]);
-  const onMatch = useCallback((reason: unknown) => {
-    if (netShouldReport(mode, reason)) report(reason);
-  }, [mode]);
-  useWriteRejectionToast({
-    enabled: mode !== "off",
-    matches,
-    description,
-    title: netTitle(mode),
-    toastId: NET_TOAST_ID,
-    onMatch,
-  });
-  return <NetModeContext.Provider value={mode}>{children}</NetModeContext.Provider>;
+  // En soporte (`off`) ni se baja: la banda de soporte tiene su propia red.
+  const Listener = useLazyListener(mode !== "off");
+  return (
+    <NetModeContext.Provider value={mode}>
+      {Listener && <Listener mode={mode} />}
+      {children}
+    </NetModeContext.Provider>
+  );
 }

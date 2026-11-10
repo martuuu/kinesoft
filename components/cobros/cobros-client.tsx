@@ -53,6 +53,7 @@ import { CHARGE_STATUS_LABEL } from "@/lib/online-payments-copy";
 import type { ListOnlineChargesResult, OnlineChargeView } from "@/lib/online-payments-types";
 import { cancelPaymentLink } from "@/lib/payment-links";
 import { refundTargetOf, useRefundCharge } from "@/components/payments/use-refund-charge";
+import { StepUpProvider } from "@/components/account/step-up-modal";
 import { CobrosRow, type CobrosRowHandlers } from "./cobros-row";
 import styles from "./cobros.module.css";
 
@@ -317,7 +318,22 @@ export type CobrosClientProps = {
   periodOptions: readonly CobrosOption[];
 };
 
-export function CobrosClient({ filters, initial, initialError, practitioners, periodOptions }: CobrosClientProps) {
+/**
+ * CF5-ZF2 (ZB-1): el reintegro con la cuenta del consultorio pide la verificación en dos pasos (`requireStepUp`), y
+ * `useStepUpAction()` solo abre «Confirmá que sos vos» si hay un `<StepUpProvider>` arriba. En `(app)` no hay uno global
+ * (no va en el shell: sumaría el modal al first-load de /agenda, 179/180 kB), así que sin este wrapper corría el
+ * fallback y el Titular veía «Esta acción pide confirmar que sos vos» en cada intento: el reintegro no andaba nunca.
+ * El hook (`useRefundCharge` → `useSaveAction`) tiene que quedar DEBAJO del provider: por eso el cuerpo va en `…Inner`.
+ */
+export function CobrosClient(p: CobrosClientProps) {
+  return (
+    <StepUpProvider>
+      <CobrosClientInner {...p} />
+    </StepUpProvider>
+  );
+}
+
+function CobrosClientInner({ filters, initial, initialError, practitioners, periodOptions }: CobrosClientProps) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();

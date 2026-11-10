@@ -112,7 +112,8 @@ export class ChargeRefundRelockError extends Error {
  * efectivo), `OnlineCharge FOR UPDATE` + relectura, UPDATE del payload, audit.
  *
  * Bloquea igual que la vista (`refundBlocker`): no PAID, ya reintegrado, en disputa, o con un pedido en curso
- * (`refund.state = requested`). Un pedido que FALLÓ se puede repetir: la clave es la misma.
+ * (`refund.state = requested` de menos de 15 min). Un pedido que FALLÓ, o uno `requested` viejo (CF5 ZA-1), se puede
+ * repetir: la clave es la misma.
  * Devuelve la cuenta y el pago para `refundChargeAfterCommit`, que corre DESPUÉS del commit (nunca HTTP dentro de una tx).
  */
 export async function beginChargeRefundInTx(
@@ -158,7 +159,15 @@ export async function beginChargeRefundInTx(
   if (eff.bookingId !== lockedBookingId) throw new ChargeRefundRelockError();
 
   const flags = chargeFlagsOf(c.rawPayload, { mpPaymentId: c.mpPaymentId });
-  const blocked = refundBlocker({ status: c.status as ChargeStatus, mpStatus: c.mpStatus, refundState: flags.refundState });
+  // CF5 ZA-1: un `requested` viejo (la función murió antes del POST, o se perdió el webhook) se vuelve a pedir: el
+  // UPDATE de abajo renueva `requestedAt` y el POST sale con la MISMA `refundKey` (MP no reintegra dos veces).
+  const blocked = refundBlocker({
+    status: c.status as ChargeStatus,
+    mpStatus: c.mpStatus,
+    refundState: flags.refundState,
+    requestedAt: flags.refundRequestedAt,
+    now: o.now,
+  });
   if (blocked) return { kind: "blocked", reason: blocked };
   // PAID siempre tiene comprobante (CHECK de M18); sin número de pago no hay a qué reintegrar.
   if (!c.mpPaymentId) return { kind: "blocked", reason: "not-paid" };

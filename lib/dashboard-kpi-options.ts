@@ -55,16 +55,24 @@ export function kpiOptionsFor(scope: KpiRevenueScope, modules?: KpiModules, sees
       : scope === "none"
         ? KPI_OPTIONS.filter((o) => o.key !== "monthRevenue")
         : KPI_OPTIONS.map((o) => (o.key === "monthRevenue" ? { ...o, label: "Tus ingresos del mes" } : o));
-  const byPlans = seesPlans ? byScope : byScope.filter((o) => !PLAN_KPIS.has(o.key));
+  // CF5-ZF3 (ZB-11): con `planes`, «Pacientes con plan en curso» también se va (sin módulos = Kine, como `byModules`).
+  const withPlansModule = modules ? modules.has("planes") : true;
+  const byPlans = seesPlans
+    ? byScope
+    : byScope.filter((o) => !PLAN_KPIS.has(o.key) && !(withPlansModule && o.key === "activePatients"));
   return modules ? byModules(byPlans, modules) : byPlans;
 }
 
 /**
  * CF5-D (decisión 2 de Martin): los KPIs que son de PLANES. Sin `plans.manage` (Secretaria, Facturación, Titular que no
  * atiende) no se ofrecen ni se dibujan: desde CF5-D esos roles ven los números de todo el consultorio y el loader les
- * manda estos dos en 0 (`DashboardData.seesPlans`). «Pacientes con plan en curso» no está: es un conteo de pacientes.
- * `seesPlans` es opcional en las tres funciones (default `true` = lo de antes) para no romper a los callers que todavía
- * no lo pasan (el selector y «Ajustes»: handoff CF5-D).
+ * manda estos dos en 0 (`DashboardData.seesPlans`).
+ *
+ * CF5-ZF3 (ZB-11, decisión: ocultar): con el módulo `planes`, «Pacientes con plan en curso» (`activePatients`) también
+ * nombra planes y se oculta (el loader lo manda en 0). No va en este set porque en General la misma clave es «Pacientes
+ * atendidos» (turnos), que sí se ofrece: el filtro está en `kpiOptionsFor`.
+ * `seesPlans` es opcional en las funciones (default `true` = lo de antes); desde ZF3 lo pasan el selector, «Ajustes» y
+ * la fila.
  */
 const PLAN_KPIS: ReadonlySet<KpiKey> = new Set<KpiKey>(["activePrograms", "nearingDischarge"]);
 
@@ -109,6 +117,12 @@ export const GENERAL_KPI_COPY = {
 export const GENERAL_DEFAULT_PINNED_KPIS: KpiKey[] = ["activePatients", "weekSessions", "todayCount"];
 
 /**
+ * CF5-ZF3 (ZB-11): la fila por defecto de quien no tiene `plans.manage` en un consultorio con `planes` (Secretaria,
+ * Facturación, Titular que no atiende): ninguna de planes. «Turnos de hoy» primero, que es lo que mira la recepción.
+ */
+export const NO_PLANS_DEFAULT_PINNED_KPIS: KpiKey[] = ["todayCount", "weekSessions", "newPatientsMonth"];
+
+/**
  * EV1-A: lo que se DIBUJA en la fila de KPIs fijados. Las claves guardadas que
  * no aplican (ingresos sin acceso, planes en General) se ignoran al render; la
  * preferencia guardada no se toca (si el consultorio vuelve a Kine, reaparecen).
@@ -123,10 +137,16 @@ export function effectivePinnedKpis(
   seesPlans = true
 ): KpiKey[] {
   const keep = pinnableKpis(pinned, scope, modules, seesPlans);
-  if (!modules || modules.has("planes")) return keep;
   const isKineDefault =
     pinned.length === DEFAULT_PREFERENCES.pinnedKpis.length &&
     pinned.every((k, i) => k === DEFAULT_PREFERENCES.pinnedKpis[i]);
+  if (!modules || modules.has("planes")) {
+    // CF5-ZF3 (ZB-11): la default de Kine son tres KPIs de planes menos una («Sesiones esta semana»); sin `plans.manage`
+    // quedaba una sola tarjeta. Mismo criterio que General: si nunca eligió (o no le queda ninguna), la default sin
+    // planes. Lo que eligió a mano se respeta.
+    if (seesPlans || (!isKineDefault && keep.length > 0)) return keep;
+    return pinnableKpis(NO_PLANS_DEFAULT_PINNED_KPIS, scope, modules, seesPlans);
+  }
   if (!isKineDefault && keep.length > 0) return keep;
   return pinnableKpis(GENERAL_DEFAULT_PINNED_KPIS, scope, modules, seesPlans);
 }

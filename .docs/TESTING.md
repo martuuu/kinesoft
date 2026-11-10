@@ -510,6 +510,48 @@ su alcance queda vacío (anti falso verde).
 - **Guard de cursor** en `ui-ratchets`: ningún `:disabled` con `cursor: progress`. **Guard de superficie RPC**
   (`cf4-pub-surface`): `getPublicClinic` y compañía ya no salen de un `"use server"`.
 
+### Patrones nuevos de CF5a (guardado, imputación y reintegro, bloqueos y `/pagar`, M26, 10-nov-2026)
+
+- **Conteos (gate ZG de CF5a):** unit 9583 · integración app 4564 / owner 4508 / service 4564 · E2E 107. E2E nuevos
+  `tests/e2e/cf5-cobros.spec.ts` (7 casos) y `cf5-write-net.spec.ts`. En `idle.spec.ts`, `settleChunks(page)` antes de
+  cada `clock.fastForward`: el reloj falso vencía el timeout de 120 s del loader de chunks de webpack (ChunkLoadError).
+- **IDs `[CF5-<sesión><n>]`** (ej. `[CF5-A3]`, `[CF5-IMP4]`, `[CF5-RACE6]`, `[CF5-MIG5]`); revisores y fixers del cierre:
+  `[CF5-ZA1]`, `[CF5-ZA4]`, `[CF5-ZF2-1]`, `[CF5-ZF3-7]`. No existe `[CF5-D*]` como decisión: `[CF5-D…]` es la sesión D
+  (Inicio), no las D-CF5-1..16.
+- **Ratchets del guardado que solo bajan** (`tests/helpers/save-scan.ts`, `tests/unit/cf5-save-ratchets.test.ts` +
+  `.baseline.json`): `unguardedTransitions` (`start*(async` sin `try` ni `// save-ok:`) y `primaryActionWithoutBusy`
+  (`<Button>` primario o submit con `disabled={…pending|saving|busy…}` sin `busy=`/`aria-busy=`, escape `// busy-ok:`).
+  El baseline lo regraba **solo** el integrador de cada ola y nunca sube (cierre de CF5a: 127 / 128, desde 142 / 136).
+  Cada superficie que adopta el hook queda en **cero** con su propio `tests/unit/cf5-<sesión>-zero.test.ts`
+  (`saveOffenders(loadScanFiles([...sus archivos]))` → `[]`): así nadie edita una lista compartida.
+- **`hold-action` en E2E** (`tests/e2e/support/hold-action.ts`): `holdNextAction(page)` retiene el POST de la próxima
+  server action (header `Next-Action`) para afirmar «Guardando…» / `aria-busy` sin depender de la máquina; `seen` →
+  afirmar → `release()` o `failNetwork()` (abortado como `internetdisconnected` = `TypeError: Failed to fetch`, lo que
+  `classifyThrown` toma como red) → `dispose()`; `extraWhileHeld()` cuenta los POST de un doble clic (tiene que dar 0).
+- **Carreras de plata con portón** (`tests/integration/cf5-races.test.ts`, en los tres roles): una tx del test toma **el**
+  lock que los dos escritores necesitan (la fila del turno o la clave `kinesoft:cap:`), se larga A, se espera que quede
+  bloqueado (`pg_blocking_pids` encadenado, o `pg_locks` por la clave con `countAdvisoryWaiters`), se larga B, se espera
+  lo mismo y se abre el portón; rondas pares A primero, impares B primero, y cada test exige haber visto los dos órdenes.
+  Un escritor que no llega al portón hace fallar la ronda (timeout de 20 s con `pg_stat_activity` en el error). El MP
+  falso se controla con **promesas** (`deferred()`): un interceptor de `fetch` demora o vacía la búsqueda y la reapertura
+  de la preferencia, y el webhook del reintegro se suelta en el momento justo. Sin `sleep` fijos.
+- **MP falso con reintegros, búsqueda y reapertura** (`lib/mp-connect/fake-mp.ts`, reexportado en
+  `tests/helpers/mp-connect-fake.ts`): `POST /v1/payments/<id>/refunds` con `X-Idempotency-Key` (la misma clave devuelve
+  el mismo reintegro) y su webhook, `fakeMpRefunds()` para afirmar cuántos salieron, búsqueda de pagos por referencia,
+  vencer y reabrir preferencias, `fakeMpRevokeApp()` (401 con token vigente, D-CF5-15) y `fakeMpForceReauth()`
+  (`invalid_grant`), y **`fakeMpFailNext(ruta, status, body?)`** para que la próxima llamada a una ruta falle (reintegro
+  rechazado, búsqueda caída → `/pagar` falla cerrado). Desde MPW, un duplicado se afirma con `fakeMpRefunds()` y no con
+  `payFake(pref2, "refunded")`: se reintegra solo.
+- **Render tests y `next/dynamic`:** el mock habitual de `next/dynamic` de los render tests **resuelve todos los
+  `import()`**, así que un componente con el drawer de imputar, el hook de reintegro o `useSaveAction` con `stepUp`
+  arrastra módulos `"use server"` aunque en el bundle real estén diferidos. Esos tests mockean `@/lib/two-factor`
+  (`getStepUpOptions: async () => null`) y/o `@/lib/online-charge-actions` (`listImputationTargets`,
+  `imputeOnlineCharge`, `refundOnlineCharge` como `vi.fn()`), como se hace con cualquier `"use server"` del grafo; si no,
+  fallan con «cache is not a function» o «No "ForbiddenError" export…» de `@/lib/session`.
+- **Ratchets de contrato:** `[CF5-ZA4]` (`tests/unit/cf5-za4-ratchet.test.ts`: `BookingUpdate` sin `practitionerId` y
+  ningún UPDATE de `Booking` que lo escriba) y el de EFF (`tests/unit/cf5-eff-sql.test.ts`: lecturas de plata por el
+  turno efectivo, sin `"bookingId" =` crudos nuevos). Si uno se rompe, se discute el contrato antes de tocar el test.
+
 ### Build local (`next build`) — siempre con el env local explícito
 
 Dos problemas. `.env.local` define `NODE_ENV`, y `next build` con ese valor falla en el prerender. Y, más grave, `next build`

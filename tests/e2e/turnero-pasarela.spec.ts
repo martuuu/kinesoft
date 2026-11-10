@@ -76,7 +76,7 @@ test.describe("[CF4-E4] pasarela de 15 min", () => {
     const bookingId = new URL(page.url()).pathname.split("/")[2];
     await expect(page.getByText(/^Te quedan (1[0-5]|[1-9]) min para pagar$/)).toBeVisible();
     await expect(page.getByText("Tu horario sigue reservado mientras te quede tiempo para pagar.")).toBeVisible();
-    const retry = page.getByRole("link", { name: /Intentar de nuevo/ });
+    const retry = page.getByRole("button", { name: /Intentar de nuevo/ });
     await expect(retry).toBeVisible();
     await expect(page.getByRole("link", { name: /Elegir otro horario/ })).toHaveCount(0);
 

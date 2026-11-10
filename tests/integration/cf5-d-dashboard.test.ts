@@ -153,6 +153,8 @@ describe.skipIf(!RUN)("[CF5-D] Inicio: scope, próximos con reloj real, cerca de
     expect(a.pinned.newPatientsMonth).toBe(2);
     expect(a.seesPlans).toBe(true);
     expect(a.pinned.activePrograms).toBe(1);
+    // [CF5-ZF3-8] números propios → «Hoy tenés N …».
+    expect(a.countsScope).toBe("own");
     asUser(kineB.userId);
     const b = await getDashboardData();
     expect(b.todayCount).toBe(todayOf(kineB.practitionerId));
@@ -184,6 +186,10 @@ describe.skipIf(!RUN)("[CF5-D] Inicio: scope, próximos con reloj real, cerca de
       expect(d.seesPlans, label).toBe(false);
       expect(d.pinned.activePrograms, label).toBe(0);
       expect(d.pinned.nearingDischarge, label).toBe(0);
+      // [CF5-ZF3-11] «Pacientes con plan en curso» también es de planes (decisión: ocultar): viaja en 0.
+      expect(d.pinned.activePatients, label).toBe(0);
+      // [CF5-ZF3-8] números de todo el consultorio → «Hoy hay N …».
+      expect(d.countsScope, label).toBe("all");
       // El gráfico por rango, el mismo universo que la carga inicial (antes también en 0).
       const week = await getSessionsChart("week");
       expect(week, label).toEqual(d.weeklyBars.map((x) => ({ label: x.d, done: x.c, missed: x.a })));
@@ -211,6 +217,8 @@ describe.skipIf(!RUN)("[CF5-D] Inicio: scope, próximos con reloj real, cerca de
     const ids = d.next.map((n) => n.id);
     expect(ids).toContain(nextHalfHour);
     expect(ids).not.toContain(pastHalfHour);
+    // [CF5-ZF3-7] la hora lleva el día cuando no es hoy (AR): «HH:MM», «Mañana HH:MM» o «jue 12/11 HH:MM».
+    for (const n of d.next) expect(n.time).toMatch(/^(\d\d:\d\d|Mañana \d\d:\d\d|(lun|mar|mié|jue|vie|sáb|dom) \d\d\/\d\d \d\d:\d\d)$/);
     const row = d.recent.find((r) => r.id === patientA);
     expect(row?.nextBookingId).toBe(nextHalfHour);
   });

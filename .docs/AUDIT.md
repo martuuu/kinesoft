@@ -1105,6 +1105,12 @@ la persona (ADR-038); tabla [«Ronda CF3b»](#ronda-cf3b) en §2; §5.86 enmenda
 15 min (D-CF4-11, reemplaza TP-D24), avisos push por evento (ADR-039, enmienda D-CF2-20), «Profesional», Diagnóstico
 afuera, «Configuración» para todo miembro, herramientas de roles; tabla [«Ronda CF4»](#ronda-cf4) en §2.
 
+**Ronda 42 · CF5a (10-nov-2026):** guardado que responde y Mercado Pago sin huecos (plan §32). **Con migración M26**
+(`20261110120000_cf5_cobros_imputacion`, solo en local; orden para prod en RUNBOOK «M26 en prod»). Commits
+`458c87c`..`bec01de` + fixers del cierre, **sin push**. Núcleo del guardado (`useSaveAction`), núcleo de links, Inicio por
+rol, imputar y reintegrar cobros (ADR-040), bloqueos que anulan reservas en pasarela, `/pagar` sin doble cobro, aviso
+«Reconectá»; tabla [«Ronda CF5»](#ronda-cf5) en §2; §5.4/62/65 enmendados, §5.91-93 nuevos. CF5b y CF5c pendientes.
+
 > **Estado en prod (10-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
 
@@ -2518,7 +2524,7 @@ tope de 3/h por paciente con compartir, `PATIENT_NOTIFY_RATE_LIMIT`).
 | t5-s3-s5 sandbox | — | T5 (final) | lib/mp-connect/consume.ts · scripts/diagnose-mp-connect.ts | 🔴 al final | S3 (¿el pago con token de vendedor llega firmado con nuestro secreto?) decide `MP_CONNECT_WEBHOOK_SIGNATURE`; S5 (¿MP también notifica la URL del panel sin `acct`?) decide un pre-despacho por `user_id`. Sandbox con túnel, lo corre Martin ([EXTERNAL-CONFIG §0.12](EXTERNAL-CONFIG.md)) |
 | t5-csp-com-ar | baja | **T7** | next.config.mjs:43-47 | 🟢 TV-1c `20cb351` | `MP_FRAME` suma `https://*.mercadopago.com.ar` en el Report-Only (frame-src y form-action) |
 | t5-secret-box-rotate-cabecera | — | docs | lib/secret-box-rotate-internal.ts (cabecera) | 🔴 limpieza | Dice «el cliente Prisma de T5a no la conoce»: ya la conoce (M18 generada). Corregir en la próxima sesión que toque el archivo |
-| t5-bajos-c | baja | C | varios | 🔴 abierto (dos cerrados) | ~~`notifyTenantOwners` no filtra `disabledAt`~~ (🟢 PV HD-12: solo miembros activos y aceptados); ~~`deleteTenantDeep` rama `foreignPrograms` no limpia `OnlineCharge`~~ (🟢 CF4 MPW, `[CF4-MPW9]`); `casUpdate` usa `CURRENT_TIMESTAMP` en columna sin zona; saldo P7 de planes y `patientBillableCountInTx` no cuentan la seña; Esc cierra los dos drawers a la vez (`components/ui/drawer.tsx:257`); Semana mobile sin badge; `actorCapsInTx` duplicado en `lib/payment-links.ts` (mover a un módulo de capabilities); `X-Robots-Tag`/`Cache-Control` explícitos para `/pagar`; `data.id` alfanumérico en minúsculas en el manifiesto de firma (hoy ids numéricos); `setBookingCopagoPaid` no devuelve `copagoCollectedById`; REFUNDED legado ofrece «Comprobante» vacío |
+| t5-bajos-c | baja | C | varios | 🔴 abierto (cuatro cerrados) | ~~`notifyTenantOwners` no filtra `disabledAt`~~ (🟢 PV HD-12: solo miembros activos y aceptados); ~~`deleteTenantDeep` rama `foreignPrograms` no limpia `OnlineCharge`~~ (🟢 CF4 MPW, `[CF4-MPW9]`); `casUpdate` usa `CURRENT_TIMESTAMP` en columna sin zona; ~~saldo P7 de planes no cuenta la seña~~ (🟢 CF5a, D-CF5-14) y `patientBillableCountInTx` todavía no la cuenta; ~~Esc cierra los dos drawers a la vez~~ (🟢 CF5a ZF2, pila de drawers); Semana mobile sin badge; `actorCapsInTx` duplicado en `lib/payment-links.ts` (mover a un módulo de capabilities); `X-Robots-Tag`/`Cache-Control` explícitos para `/pagar`; `data.id` alfanumérico en minúsculas en el manifiesto de firma (hoy ids numéricos); `setBookingCopagoPaid` no devuelve `copagoCollectedById`; REFUNDED legado ofrece «Comprobante» vacío |
 
 **Enmiendas de contrato (T5-Z, texto literal; mandan sobre el Anexo B del brief)**
 
@@ -3024,19 +3030,19 @@ pasarela de 15 min + 10 de margen para el cupo; reemplaza TP-D24** (hold de 30 m
 | 1 | media | INF | Upstash diferido: `UPSTASH_*` siguen recomendadas, el rate limit es por lambda | Volverlas obligatorias cuando Martin las cargue | ⏸ diferido (Martin) |
 | 2 | — | INF | El `--pre` da M22-M24 por aplicadas en prod | Confirmarlo con el primer `--pre` de Martin | 🟡 vigilar |
 | 3 | — | INF | `post.M25.checks` compara texto de PG16 local contra PG17 de prod | Un FAIL solo por definición, con el CHECK presente y convalidado, se revisa a ojo (RUNBOOK) | 🟡 vigilar |
-| 4, 26, 29 | baja | C (pulido) | Otros «Guardar» sin «Sin cambios» (general, directorio, matrícula, prestadoras, especialidades, reparto, «Reglas de la agenda»); ~128 archivos deshabilitan mientras guardan sin `busy` y muestran `not-allowed` (ZB-3) | Tanda de pulido (PF/MB2): `busy` en los submit + ratchet | 🔴 abierto |
-| **6** | — | INF | CI: la corrida con RLS usa también `DATABASE_URL_SERVICE=kinesoft_service` | Aprobar (no suma minutos) | ❓ **decide Martin** |
+| 4, 26, 29 | baja | C (pulido) | Otros «Guardar» sin «Sin cambios» (general, directorio, matrícula, prestadoras, especialidades, reparto, «Reglas de la agenda»); ~128 archivos deshabilitan mientras guardan sin `busy` y muestran `not-allowed` (ZB-3) | Tanda de pulido: `busy` en los submit + ratchet | 🟡 CF5: núcleo y ratchet en CF5a (`[CF5-A*]`), adopción área por área en CF5b |
+| **6** | — | INF | CI: la corrida con RLS usa también `DATABASE_URL_SERVICE=kinesoft_service` | Aprobar (no suma minutos) | 🟢 aprobado por Martin (10-nov, decisión 5 de CF5) |
 | 7 | — | INF | Antes de `test:integration:service` hay que re-aplicar `prisma/roles.local.sql` en cada máquina | — | informativa |
 | 10 | — | — | Con la pasarela, el webhook sostiene los locks de agenda: un alta del staff en ese horario espera (ms; bajo carga extrema puede pasar 5 s) | El invariante se cumple | informativa |
-| 12 | media (plata) | B | Si un pedido o el webhook (no el cron) marca la cuenta de MP como «reconectá», nadie avisa al profesional (ya pasaba) | Encolar el aviso post-commit cuando `marked`, o que el cron avise a las REAUTH sin aviso | 🔴 **antes de prender MP** |
+| 12 | media (plata) | B | Si un pedido o el webhook (no el cron) marca la cuenta de MP como «reconectá», nadie avisa al profesional (ya pasaba) | Encolar el aviso post-commit cuando `marked`, o que el cron avise a las REAUTH sin aviso | 🟢 CF5a MPX (ver «Ronda CF5», `cf5 aviso-reconecta`) |
 | 13 | — | — | Tests que espían el `prismaService` global (`wa-s3-webhook`, `wa-s4-reminders`) pueden contaminar en `singleFork` | Revisar si aparecen fallas cruzadas | informativa |
 | 19 | — | — | Si el turnero crea la ficha y el turno falla después, esa ficha no avisa «Paciente nuevo» | Aceptar | informativa |
 | 20, 21, 22, 27 | — | — | Sin VAPID la tarjeta de eventos se oculta · `updateNotificationPrefs` acepta a cualquier miembro · ⌘K sigue mostrando condiciones · el E2E no tiene VAPID (los 4 interruptores van por render + QA) | Dejar así | default |
-| **23** | baja | — | Bloqueo creado mientras la reserva todavía retiene el cupo: un pago a tiempo confirma igual; el bloqueo solo frena el camino tardío | Dejar así (la alternativa suma ~6 sentencias por pago) | ❓ **decide Martin** |
-| **24** | baja (plata) | — | «Intentar de nuevo» en `/pending` con un pago que MP todavía procesa puede dar un segundo pago (entra como «Pago duplicado») | Dejar así | ❓ **decide Martin** |
+| **23** | baja | — | Bloqueo creado mientras la reserva todavía retiene el cupo: un pago a tiempo confirma igual; el bloqueo solo frena el camino tardío | Dejar así (la alternativa suma ~6 sentencias por pago) | 🟢 Martin (10-nov): avisar y anular; CF5a HOLD/BLK/EXC (`cf5 bloqueos-anulan-reservas`) |
+| **24** | baja (plata) | — | «Intentar de nuevo» en `/pending` con un pago que MP todavía procesa puede dar un segundo pago (entra como «Pago duplicado») | Dejar así | 🟢 Martin (10-nov): sin cobro duplicado; CF5a PUB (`cf5 pagar-sin-doble-cobro`) |
 | 25 | — | — | Reservas con la key pre-A2 no se ocultan como vencidas (en prod no hay desde el reset) | — | informativa |
-| **28** | baja (plata) | — | Dos reglas para «turno sin vida + pago completo»: cancelado por el staff → PAID (se ve en Caja, D-CF4-8); pagado fuera de término → CANCELLED + UNPAID (solo en Cobros) (ZA-6) | Unificar con D-CF4-8 (`cancel-lapsed` + `mark-paid`) o anotarlo como intencional | ❓ **decide Martin** |
-| 30 | baja | C (pulido) | Separadores mezclados: «→» en 158 lugares, «›» en 41 (`lib/bookings-constants.ts:48`) | Unificar a «›» | 🔴 abierto |
+| **28** | baja (plata) | — | Dos reglas para «turno sin vida + pago completo»: cancelado por el staff → PAID (se ve en Caja, D-CF4-8); pagado fuera de término → CANCELLED + UNPAID (solo en Cobros) (ZA-6) | Unificar con D-CF4-8 (`cancel-lapsed` + `mark-paid`) o anotarlo como intencional | 🟢 Martin (10-nov): unificar; CF5a K (D-CF5-1) |
+| 30 | baja | C (pulido) | Separadores mezclados: «→» en 158 lugares, «›» en 41 (`lib/bookings-constants.ts:48`) | Unificar a «›» | 🟡 superada: Martin (10-nov) decidió quitar los separadores de ruta (links); núcleo en CF5a, adopción en CF5b |
 | 31 | baja | INF | Reintento de pago: dos instancias a la vez todavía pueden crear dos preferencias (el CAS guarda una y vence la otra) | Hasta Upstash (o claim con columna = migración) | ⏸ Upstash |
 | 32 | — | — | Refresh de MP: no se agregó «no marcar REAUTH ante `invalid_grant` con un refresh de < 1 min» | Mirar el log en prod antes | informativa |
 | 33 | — | — | Inicio cachea 60 s: una reserva que vence en ese minuto puede verse hasta el próximo refresco | Aceptable | informativa |
@@ -3052,7 +3058,11 @@ menú, cuenta regresiva y bundle (`/agenda` solo suma ~1 kB dentro del modal dif
 Ronda 42. Plan §32 (brief `wip-20/brief-cf5.md` con las enmiendas E1-E9; diseños literales en
 `wip-20/cf5-design-{ux,mon,mes}.md`; hallazgos en `wip-20/cf5-hallazgos.md`). Tres tandas con su cierre: **CF5a** (A-W0 →
 MON-W0 **M26** `20261110120000_cf5_cobros_imputacion` → MON-W1..W3 → E2E → Z), **CF5b** (UX W1, W2) y **CF5c** (Mes).
-🟡 En ejecución.
+**CF5a ✅ en develop** (commits `458c87c`..`bec01de` sobre `eccd10e`, más los fixers ZF1-ZF3 del cierre en el working
+tree), **sin push**; **M26 solo en el Docker local**, va con su runbook y **antes** del push
+([RUNBOOK «M26 en prod»](MIGRACIONES-RUNBOOK.md)). Revisores de solo lectura `wip-20/cf5-za.md` (plata, concurrencia,
+RLS, M26) y `cf5-zb.md` (UI, copy, a11y, bundle). Diseño en ARCHITECTURE ADR-040 y la enmienda C2 (1e) de ADR-004.
+**CF5b y CF5c: pendientes.** **Gate ZG de CF5a (10-nov) ✅:** tsc app+scripts 0 · unit 9583 en UTC y AR · guard:isolation · migrate status 54 al día · integración app 4564 ✓ / owner 4508 ✓ / service 4564 ✓ · perf sin regresiones (62 escenarios) · build seguro + `perf:bundle` sin excesos (/agenda 179,4/180 · /pacientes/[id] 178,9/180 · /cobros 162,6 · turnero ≤107,9/135) · `check:actions` 448/448 · 0 `supabase.co` en `.next/static` · E2E 107/107.
 
 **Decisiones de Martin (10-nov), cierran las 6 abiertas de CF4 (filas 6, 23, 24, 28 de la Ronda CF4):**
 
@@ -3071,10 +3081,76 @@ MON-W0 **M26** `20261110120000_cf5_cobros_imputacion` → MON-W1..W3 → E2E →
 | 11 | Mes | Dos modos, **Turnos** y **Carga** |
 | 12 | Orden | Núcleo de A → B → resto de A → C |
 
+**Lo implementado en CF5a (cerrado)**
+
+| Slug | Sev | Ubicación | Estado | Cierre |
+|---|---|---|---|---|
+| cf5 nucleo-del-guardado | media (el bug de «Algo salió mal») | lib/save-action-core.ts · hooks/use-save-action.ts · components/ui/save-button.tsx · components/ui/button.tsx (`busyText`) · components/layout/write-rejection-net.tsx · app/(app)/layout.tsx | 🟢 A + INT + ZF2/ZF3 | `useSaveAction`: el botón tocado pasa a «Guardando…» en el mismo clic (compuerta sincrónica: el doble clic no manda dos veces), `runSave` nunca tira (red caída, action redactada o modo solo lectura dan un mensaje, no el error boundary), aviso o «Guardado ✓» según la regla del JSDoc, «Sin cambios» con `aria-disabled`. Red global `WriteRejectionNet` en el layout para lo que escapa del hook (dedupe por id de toast). ZF2: cancelar la 2FA no es error (ZB-9). Ratchets que solo bajan (`unguardedTransitions` 142 → 127, `primaryActionWithoutBusy` 136 → 128) y archivos de UI nuevos en cero. Ver ARCHITECTURE «Núcleo del guardado». `[CF5-A*]`, `[CF5-ZF2-9]` |
+| cf5 links-en-lugar-de-separadores | baja | lib/path-hints.ts · components/ui/path-hint-link.tsx · components/configuracion/config-tab-nav.tsx · configuracion-client.tsx · controls.tsx | 🟢 B (núcleo) + ZF2 | El núcleo: `PathHint` con texto sin «→/›», link que cambia de pestaña en Configuración sin recargar (respeta el dirty-guard) y texto sin link si el lector no puede abrir la pestaña (falla cerrado). ZF2: el foco y el scroll van al destino (ZB-6). **La adopción en cada pantalla es de CF5b** (filas 6 y 8). `[CF5-B*]`, `[CF5-ZF2-6]` |
+| cf5 inicio-numeros-reales | media | lib/dashboard.ts · lib/dashboard-logic.ts · lib/dashboard-kpi-options.ts · components/screens/dashboard-screen.tsx · kpi-view.ts · sessions-chart.tsx · pin-kpi-* · settings-modal.tsx · recent-patient-menu.tsx | 🟢 D + ZF3 | Quien no tiene agenda propia ve los números de todo el consultorio (decisión 9); confirmado pasado = realizado, cancelado ≠ ausente (`bookingOutcome`); saludo con `Practitioner.honorific` («Hola, María» para la Secretaria); «Pacientes con plan en curso»; KPIs y recordatorio de planes solo con `plans.manage` (también en «Ajustes» y el selector, ZB-11); «Próximos turnos» desde ahora (ZB-7, cierra la fila 1); «Hoy hay N…» con números del consultorio (ZB-8); fijar indicadores, recordatorio y menú rápido sin tirar Inicio (ZB-3/5/10/14). `[CF5-D*]`, `[CF5-ZF3-*]` |
+| cf5 m26 imputacion-de-cobros | **alta** (plata) | prisma/migrations/20261110120000_cf5_cobros_imputacion · lib/online-charge-imputation-{logic,internal}.ts · lib/online-charge-actions.ts · components/payments/impute-charge-drawer.tsx | 🟢 MIG + K + IMP + ACT + UIM | Un cobro PAID sin turno vivo (pago tardío, turno cancelado o ausente, link libre) se imputa a un turno impago del **mismo paciente y profesional**, exacto (FULL: el turno queda PAID por Mercado Pago) o parcial (cuenta como seña), sin excedente. Columnas `imputed*` write-once (M26); el guard valida destino vivo, paciente y profesional; FK compuesta. Todos los chequeos antes de la primera escritura (desvío del diseño, anotado en ADR-040). Quien cobra para ese profesional; soporte nunca. ADR-040. `[CF5-MIG1..6]`, `[CF5-K*]`, `[CF5-IMP*]`, `[CF5-ACT*]`, `[CF5-UIM*]` |
+| cf5 pago-tardio-visible | media (plata) | lib/online-charge-logic.ts (`bookingEffectFor`) | 🟢 K (D-CF5-1) | Cierra la fila 28 de CF4: un FULL pagado fuera de término queda `cancel-lapsed` + `mark-paid` (se ve en Caja y Facturación), igual que «turno muerto + pago» (D-CF4-8). La seña sigue igual |
+| cf5 reintegro-desde-la-app | **alta** (plata) | lib/online-charge-refund-internal.ts · lib/online-charge-actions.ts · lib/mp-connect/account-client.ts · components/payments/use-refund-charge.tsx · cobros-client · facturacion-view · booking-money-section | 🟢 MPX + MPW + ACT + UIM + ZF1 + ZF2 | Reintegro **total** por el dueño de la cuenta: el profesional la suya; la del consultorio, el Titular con step-up (`StepUpProvider` en las 3 superficies: ZB-1, **alta**, ZF2). Marca `requested` y commitea; el POST a MP va después, con clave fija `kinesoft-refund-<id>`; el estado lo escribe el consumidor con un solo aviso «Reintegro registrado». ZF1 (ZA-1): un `requested` de más de 15 min se puede reintentar con la misma clave (no reintegra dos veces). `[CF5-MPW*]`, `[CF5-ACT*]`, `[CF5-ZA1]`, `[CF5-ZF2-1]` |
+| cf5 reintegro-automatico-de-duplicados | media (plata) | lib/mp-connect/consume.ts · lib/online-charge-refund-internal.ts (`autoRefundDuplicates`, `retryPendingDuplicateRefunds`) · cron-internal.ts | 🟢 MPW + ZF1 | Solo el aprobado de **otro** pago sobre un cobro que ya tiene comprobante (D-CF5-8), con clave `kinesoft-dup-<cobro>-<pago>`, después del commit y con presupuesto de tiempo; lo que falla lo barre el cron. «Turno ya cobrado a mano» sigue con aviso + «Reintegrar» a mano. ZF1 (ZA-2): pagar un link que anuló una imputación parcial cuenta como duplicado (aviso con «Reintegrar»). `[CF5-MPW*]`, `[CF5-ZA2]` |
+| cf5 bloqueos-anulan-reservas | media (plata/agenda) | lib/slot-holds-{logic,internal}.ts · lib/time-blocks.ts · lib/practitioner-schedule.ts · lib/bookings-cancel-internal.ts · lib/payment-holds-confirm.ts · payment-holds-warning.tsx · block-mode.tsx · day-lock-dialog.tsx · exceptions-editor.tsx | 🟢 HOLD + BLK + EXC + UIB + ZF2 | «Bloquear horario», el candado del día, el día cerrado y el horario especial **avisan antes** si hay reservas del turnero pagándose y, con «Bloquear igual», las anulan (`slot_blocked`); un AUTHORIZED no se anula (lo cubre el respaldo de la confirmación). La confirmación mira bloqueos y excepciones con los locks de cupo tomados, también con la reserva reteniendo cupo (cierra la fila 23 de CF4). `upsertException` toma el cupo primero (C2 (1e)). El bloqueo de sala no anula. ZF2: foco en «Volver» (ZB-5) y rótulos «Borrar igual» / «Guardar igual» (ZB-13). `[CF5-HOLD*]`, `[CF5-BLK*]`, `[CF5-EXC*]`, `[CF5-UIB*]` |
+| cf5 pagar-sin-doble-cobro | **alta** (plata) | app/(booking)/booking/[id]/pagar/route.ts · lib/public-booking-retry-internal.ts · lib/public-booking-payment.ts · components/booking/booking-result.tsx | 🟢 PUBK + PUB + UIP + RACE | «Intentar de nuevo» es un form POST a `/pagar` (antes un `next/link` que prefetcheaba): vence la preferencia, **busca en MP** si ya hubo un pago, lo consume y recién ahí reabre; si la búsqueda falla, no reabre (falla cerrado → `verify`). Tope propio `pub:pay:b:<id>`. **H-RACE-1 (doble cobro real)**: el webhook del primer pago podía entrar entre la relectura y la reapertura; ahora relee después de reabrir y la vuelve a vencer (`[CF5-RACE6]`, 3 roles). El paciente ve «El profesional bloqueó ese horario. Elegí otro.»; un AUTHORIZED que vuelve por `/failed` dice «Procesando» (fila 32). Cierra la fila 24 de CF4. `[CF5-PUB*]`, `[CF5-UIP*]`, `[CF5-RACE*]` |
+| cf5 webhook-turno-efectivo | media (plata) | lib/mp-connect/consume.ts | 🟢 MPW | La rama `?acct=` lockea el turno **efectivo** (relock con 2 reintentos y después 503), escribe `rawPayload.flags` y `duplicates` en la misma escritura del intento (antes `flags` se leía y nunca se escribía: «Monto distinto» casi nunca salía), y corre `slotBlockedInTx` con los locks de cupo. Firma, anti-replay, redact y la rama legada sin cambios (§5.4, enmienda abajo). `[CF5-MPW*]` |
+| cf5 aviso-reconecta | media (plata) | lib/mp-connect/account-client.ts · lib/mp-connect/reauth-notify-internal.ts · consume.ts | 🟢 MPX + MPW | Cierra la fila 12 de CF4: un 401 con token vigente fuerza **un** refresh; `invalid_grant` marca REAUTH y avisa «Reconectá tu Mercado Pago» también desde un pedido o el webhook (no solo el cron), sin repetirlo si hay uno igual sin leer de los últimos 10 min. Un 403 (sin scope `write`) se muestra como «reconectá» sin marcar la cuenta. `[CF5-MPX*]` |
+| cf5 lecturas-efectivas | media (plata) | lib/online-charge-effective-sql.ts · caja-internal.ts · dashboard.ts (Ingresos) · patients-profile-internal.ts (Facturación) · bookings.ts (`toggleBilling`) · payment-links.ts · tenant-export-logic.ts · plan-pricing.ts · cobros-view.ts · online-charges-{read,view}.ts | 🟢 EFF + BK + RD | Toda lectura de plata por turno usa el turno y el efecto **efectivos** (`COALESCE(imputedBookingId, bookingId)` / `COALESCE(imputedKind, kind)`) con los helpers únicos; ratchet de EFF contra `"bookingId" =` crudos. Los EXISTS «¿tiene cobro?» (borrar turno, cambiar paciente) miran las dos columnas (fila 14). Chips nuevos en Cobros (fila 12). **P7 enmendado (D-CF5-14):** el saldo del plan cuenta la seña de turnos impagos (abajo). `[CF5-EFF*]`, `[CF5-BK*]`, `[CF5-RD*]` |
+| cf5 drawers-apilados | media | components/ui/drawer.tsx | 🟢 ZF2 (ZB-2) | Esc cierra solo el drawer de arriba (pila a nivel de módulo, como `modal.tsx`): el de imputar dentro del del turno ya no se saltea el dirty-guard. Cierra también el «Esc cierra los dos drawers» de `t5-bajos-c` |
+
+**Hallazgos de la corrida** (numeración de `wip-20/cf5-hallazgos.md`; las ✅ tomadas y cerradas no se repiten)
+
+| # | Sev | Bloque | Qué | Recomendación | Estado |
+|---|---|---|---|---|---|
+| 3 | — | perf | `tests/perf/baseline.json` es anterior a PF2 (15 sentencias en Inicio; hoy 2) | Regrabarlo en el gate | 🟡 sin regrabar: `compare.ts` usa los JSON de PF2 (`pf.json`), sin regresiones |
+| 6, 8 | baja | CF5b | Quedan caminos fuera de la app con separador (Supabase → JWT Keys, iOS Compartir → Agregar a inicio, Tweaks → «Vista semanal») y anclas faltantes (`#funciones`, `#accesos`, `#horarios`/`#excepciones`) | Los reescriben X, R, M, G, V en CF5b | 🟡 CF5b |
+| **11** | — | prod | M25 y M26 en un solo deploy, o CF4 primero con M25 sola | Pushear CF4 con M25 sola primero (cada deploy con una migración) | ❓ **decide Martin** |
+| **13** | media (plata) | B | D-CF5-14 cuenta la seña de cualquier turno del plan que no esté PAID (también cancelado o ausente) hasta reintegrarla o imputarla; AUTHORIZED con seña = «en proceso» copago − seña. Mueve también el saldo del portal | Mantener y avisar a TMP | ❓ **confirma Martin** |
+| 19 | — | consola | Scope `write` en la app OAuth de MP + diagnóstico S12-S16 en sandbox | Antes del push de CF5a | 🔴 tarea de Martin |
+| 25 → 47 | — | plata | Riesgo 9: reasignar el turno destino a otro profesional después de imputar | **No aplica hoy**: `BookingUpdate` no acepta `practitionerId` y ningún UPDATE de `Booking` lo escribe (ZA-4). Ratchet `[CF5-ZA4]` (`tests/unit/cf5-za4-ratchet.test.ts`): el día que exista «reasignar turno», ese action lleva el chequeo de cobros efectivos en la misma sentencia | 🟢 cerrada |
+| 30 | baja (plata) | — | Un pago que entra como `in_process` (AUTHORIZED) después de la relectura de `/pagar` deja la preferencia abierta mientras MP revisa | Respaldo: reintegro automático del duplicado | informativa |
+| **33** | baja | UX | La imputación se ve en el comprobante y en «Links de pago», no en la fila del turno de Facturación (`PatientBookingFull` no la trae) | Mantener; si Martin la quiere en la fila, un campo nuevo en el lector | ❓ **decide Martin** |
+| 34 | baja | contrato | El duplicado con reintegro fallido se deduce de los avisos (`duplicate` + `refund-failed`) en la UI | Sumar `actions.duplicateRefundFailed` a la vista | 🔴 abierto (CF5b) |
+| 35 | baja | UX | «Mantener» del candado no menciona las reservas anuladas en el resumen (sí en el resultado) | `day-lock-form.ts` en CF5b | 🟡 CF5b |
+| **37** | baja (plata) | B | (ZA-3) Un pago imputado **en parte** a un turno que después se cancela queda en un turno muerto y solo sale reintegrando (guard write-once de M26, D-CF5-5); una seña nativa en un turno cancelado sí se imputa | **(a) vigente:** documentado en QA y copy, sin tocar M26. (b) re-imputar solo si el destino está CANCELLED/NO_SHOW: ya sería **M27** (`CREATE OR REPLACE` del guard), no editar M26. Recomiendo (a) y (b) solo si TMP lo pide | ❓ **decide Martin** (default a) |
+| 42 | — | perf | `WriteRejectionNet` siempre en el layout suma `save-action-core` y `client-error-report` al first-load de `(app)` (/agenda estaba en 179,1/180) (ZB-4) | Si ZG mide > 180: cargar el reporte por `import()` al primer rechazo | ✅ ZF4: listener diferido por `import()` con catch (provider chico estático); /agenda 180,5 → 179,4 |
+| **44** | baja | UX | «Hoy hay N…» para quien ve números del consultorio (también el Titular clínico y la vista compartida); sin `plans.manage` se oculta «Pacientes con plan en curso» y el default sin planes es hoy / semana / nuevos | Mantener | ❓ **confirma Martin** |
+| 48 | baja (plata) | B | Duplicado de un link anulado por imputación: el copy no lo distingue y «Reintegrar» ahí deja el turno REFUNDED con la seña imputada | Copy propio que diga «reintegrar la seña» | 🟡 CF5b o C |
+| 49 | baja | B | El cron no barre un `rawPayload.refund` viejo (se destraba a mano con «Reintegrar», ZA-1) | Mejora futura | informativa |
+| 50 | — | test | E2E «Titular reintegra con la cuenta del consultorio → 2FA» (H-ZF2-1): falta un fixture de 2FA en el GoTrue falso y una cuenta en modo consultorio; hoy lo fija el render test `[CF5-ZF2-1]` | CF5b / E2E | 🟡 abierto |
+
+Cerradas en la corrida: 1 y 43 (ZF3), 14 (BK: dos columnas), 20 (copy «desde Mercado Pago, no desde Cobros» y UIM sin
+«Reintegrar» con el duplicado fallido), 21, 28 (ACT resuelve `MpAccount.status` al reintegrar), 29 (H-RACE-1), 31 (INT:
+2FA por import dinámico), 38-41, 45, 46 (ZF1-ZF3) y las ✅ tomadas. Revisado sin hallazgos por ZA: M26 (guard de M18
+literal + bloque nuevo, CHECK, FK RESTRICT, trigger de la seña), locks de imputar y reintegrar, webhook (relock,
+`slotBlockedInTx`, `KEEP`/`redactPayment`), `/pagar` (204 del prefetch, `no-store`, fail closed, logs con ids), bloqueos
+y excepciones (AUTHORIZED nunca se anula, preferencias vencidas después del COMMIT), lecturas efectivas e Inicio (cache
+por tenant, token, día y planes: sin fuga entre roles). ZB: `runSave`, compuerta y dedupe de toasts, Enter con
+`aria-disabled`, sin separadores nuevos, turnero sin `useSaveAction`, drawers por `next/dynamic`.
+
+**Decisiones con default (rigen si Martin no dice otra cosa; diseño MON §1):** D-CF5-1 unificar el pago tardío
+(`cancel-lapsed` + `mark-paid`) · D-CF5-2 sin excedente ni saldo a favor fuera de planes · D-CF5-3 destino = CONFIRMED o
+COMPLETED, impago, sin AUTHORIZED ni `Payment` legado, mismo paciente y profesional (los PENDING del turnero no) · D-CF5-4
+origen = PAID sin imputar con turno CANCELLED/NO_SHOW o link libre; sin reclamo, reintegro parcial ni cobro a mano ·
+D-CF5-5 imputación write-once · D-CF5-6 imputa quien cobra para ese profesional · **D-CF5-7 reintegra el dueño de la
+cuenta, siempre total** · **D-CF5-8 automático solo duplicados de MP** · **D-CF5-9 los bloqueos anulan reservas** (no el
+bloqueo de sala) · D-CF5-10 `slot_blocked` en el CHECK · D-CF5-11 el respaldo mira bloqueos y excepciones, no la
+plantilla semanal · D-CF5-12 reintento por el server, falla cerrado · D-CF5-13 un bundle viejo anula sin aviso previo ·
+**D-CF5-14 saldo P7 con seña** · D-CF5-15 un refresh forzado ante 401 · D-CF5-16 `cancelBookingsInTx` anula cobros solo
+si se le pide (Planes sigue con el cron). Las negritas las confirmó Martin el 10-nov (brief E4).
+
+**Enmiendas de CF5a a otros documentos:**
+- **§5.4 / §5.62 / §5.65** (webhook y `OnlineCharge`; §5.63 no cambia): ver las enmiendas CF5 en cada ítem; «preservar» nuevos
+  §5.91-93.
+- **P7** ([PLANES «Saldo (P7)»](PLANES.md)): D-CF5-14, el cobrado suma `onlineDepositCents` de los turnos no PAID
+  (`lib/plan-pricing.ts`, `planBalance`). Cierra el «saldo P7 de planes no cuenta la seña» de `t5-bajos-c`.
+- **ADR-004 / C2 (1e)** y **ADR-040** en ARCHITECTURE; la pasarela de CF4 ya no tiene la fila 28 pendiente.
+
 ### Resumen del checklist (al 2026-09-29)
 
 > **Histórico.** Los conteos son del 29-sep y no se recuentan: el estado vivo está en cada tabla de ronda (la última,
-> «Ronda CF4»).
+> «Ronda CF5»).
 
 93 filas en total (26 confirmados + 62 menores + 5 ítems nuevos). No incluye los hallazgos de la
 auditoría del 23-sep ni los de A2/A3 (tabla de arriba). *Los conteos de abajo son del 29-sep; los cierres
@@ -3173,6 +3249,14 @@ era intencional.
    o chunked que se pasa → 413 sin consumir). Mismos fallbacks; JSON inválido = null. Siguen iguales: HMAC con
    `MP_WEBHOOK_SECRET`, anti-replay 5', redact, orden rate limit → query → `?acct=` → SaaS → legado;
    `mp-webhook.test.ts` sin tocar. Test: `tests/unit/hd4-mp-webhook-cap.test.ts`.
+   **Enmienda CF5a (10-nov, ADR-040):** la ruta y la rama legada **no cambian** (`app/api/**` fuera del diff,
+   `mp-webhook.test.ts` intacto). Cambia solo el consumidor de la rama `?acct=` (`lib/mp-connect/consume.ts`): lockea el
+   turno **efectivo** (`COALESCE(imputedBookingId, bookingId)`, relock con 2 reintentos y después 503), escribe
+   `rawPayload.flags` (duplicado, monto distinto, motivo de lapso) y `rawPayload.duplicates` (tope 10) **en la misma
+   escritura** del intento, corre `slotBlockedInTx` con los locks de cupo tomados y, **después del commit**, reintegra
+   solo los duplicados de MP (`autoRefundDuplicates`, clave `kinesoft-dup-<cobro>-<pago>`, con presupuesto de tiempo;
+   lo que falla lo barre el cron). Siguen iguales: HMAC con `MP_WEBHOOK_SECRET`, anti-replay 5', tope de 64 KiB, `KEEP` /
+   `redactPayment` y el re-pedido del pago con el token del vendedor (§5.63). No mover el reintegro adentro de la tx.
 5. **`lib/copago.ts`** (re-exportado por `lib/billing-internal.ts`) — `resolveBookingCopagoCents` con precedencia estricta nullable
    (`Booking.copagoCents` → `Coverage.copagoCents` → insurer → Particular → service); 0 es
    intencional. Fuente única de copago. No duplicar el cálculo.
@@ -3552,6 +3636,11 @@ era intencional.
     `OnlineCharge_tenantId_approvedAt_paid_idx`, `MpAccount_tenant_practitioner_live_key`, `MpAccount_tenant_clinic_live_key`
     y `MpCredential_purgeAfter_idx` no están en Prisma: no se borran si `migrate dev` lo propone. No mover estas reglas a
     la app ni «limpiar» cobros con DELETE.
+    **Enmienda CF5a (M26):** el guard suma un bloque de imputación (las 4 columnas `imputed*` nacen NULL, se escriben
+    **una vez**, solo sobre PAID con destino vivo del mismo paciente y profesional) y `slot_blocked` en el CHECK de
+    anulación; `OnlineCharge_imputedBookingId_idx` (parcial), `OnlineCharge_imputation_check` y la FK compuesta
+    `OnlineCharge_imputed_booking_tenant_patient_fkey` tampoco están en Prisma. Cambiar el guard = migración nueva
+    (`CREATE OR REPLACE`), nunca editar M26 (fila 37 de CF5).
 63. **La rama connect siempre vuelve a pedir el pago (C-TP6/C-TP7).** `consumeConnectWebhook`
     (`lib/mp-connect/consume.ts:157`) nunca confía en el cuerpo del aviso ni solo en la firma: busca la cuenta por
     `webhookRef`, hace GET del pago con **el token del vendedor** y exige `collector_id` de esa cuenta, `live_mode` según el
@@ -3568,6 +3657,9 @@ era intencional.
     trigger `online_charge_sync_booking()` (que además mueve `updatedAt`). Orden de locks **Booking → OnlineCharge** en el
     webhook (`consume.ts:211-213`) y en el cobro a mano (`lib/bookings.ts:2012-2033`, una sola sentencia que también
     trae los cobros vivos a anular). No escribir la columna desde la app ni invertir el orden.
+    **Enmienda CF5a (M26):** el trigger suma la seña al turno **efectivo** con el efecto **efectivo** y dispara también con
+    `UPDATE OF "imputedBookingId"` (al imputar recalcula origen y destino). Imputar: Booking origen/destino (id asc) →
+    OnlineCharge; registrar un reintegro: solo OnlineCharge (nunca Booking después). ARCHITECTURE C2 (1e).
 66. **Ingresos netos de señas, lo online por `approvedAt` (C-TP11).** `lib/dashboard.ts` suma en **una** sentencia el
     legado (`Payment.createdAt`), lo online (`OnlineCharge` PAID por `approvedAt`) y lo manual neto
     (Σ max(0, copago − señas que la recepción vio al cobrar), `:803`), excluyendo lo pagado por MP con `COALESCE` para
@@ -3673,6 +3765,20 @@ era intencional.
     `setPlatformTenantSite`; «Sitio web» ofrece las generales + la asignada y nunca otra de marca; un usuario con la de
     otro consultorio guardada ve la de siempre (`effectivePalette`). Los colores de marca van como `--sky-*` del bloque
     `[data-palette]`, nunca como hex en un componente.
+91. **Turno y efecto efectivos de un cobro, por un solo helper (CF5a, ADR-040).** Toda lectura de plata por turno (Caja,
+    Ingresos, Facturación, `toggleBilling`, links, export, P7, Cobros) usa `lib/online-charge-effective-sql.ts` /
+    `effectiveChargeTarget` (`COALESCE(imputedBookingId, bookingId)`, `COALESCE(imputedKind, kind)`). Un `"bookingId" =`
+    crudo nuevo cuenta mal lo imputado; los que quedan miran solo ACTIVE, AUTHORIZED o CANCELLED (nunca imputados) y los
+    EXISTS «¿tiene cobro?» miran las **dos** columnas (FK RESTRICT). Ratchet en `tests/unit/cf5-eff-sql.test.ts`.
+92. **Mercado Pago nunca dentro de la tx de plata (CF5a).** Imputar, reintegrar, bloquear y `/pagar` deciden y escriben
+    bajo lock, commitean y **después** llaman a MP (reintegro, vencer preferencias) con clave de idempotencia fija
+    (`kinesoft-refund-<id>`, `kinesoft-dup-<cobro>-<pago>`); el estado final lo escribe el consumidor del webhook. Todo
+    `blocked` vuelve antes de la primera escritura. `/pagar` busca el pago antes de reabrir y falla cerrado; después de
+    reabrir relee y, si ya está pagado, vuelve a vencer (H-RACE-1). No reabrir sin buscar ni «optimizar» la relectura.
+93. **El profesional de un turno existente no cambia (CF5a, `[CF5-ZA4]`).** `BookingUpdate` no acepta `practitionerId` y
+    ningún UPDATE de `Booking` lo escribe; por eso un cobro imputado nunca queda apuntando a otro profesional (riesgo 9).
+    Si algún día existe «reasignar turno», ese action rechaza el cambio con cobros efectivos en la misma sentencia que lee
+    el turno, y el ratchet se actualiza a conciencia.
 
 ---
 

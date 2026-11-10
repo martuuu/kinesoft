@@ -876,6 +876,12 @@ ya tomó cupo y día (y hora, salvo Planes)».
 
 Pendiente y a favor se recortan a 0 (nunca negativos). Plan que pasa a "sin precio" → se desestampa (unstamp).
 
+**Enmienda CF5a (D-CF5-14, 10-nov):** **cobrado** también suma `Booking.onlineDepositCents` de los turnos del plan que
+**no** están PAID (incluidos cancelados y ausentes: la seña está en Mercado Pago hasta que se reintegra o se imputa a otro
+turno, y ahí el trigger de M26 la saca de ese turno). En un PAID no se suma de nuevo (ya está en el copago). AUTHORIZED con
+seña: «en proceso» = copago − seña. Mueve el saldo de la ficha y el del portal (`lib/plan-pricing.ts`, `planBalance`;
+AUDIT «Ronda CF5», fila 13: avisar a TMP).
+
 Se calcula en el server.
 
 **Q8** (fuera de plan): al marcar "Cobrado", si `copagoCents` es null, se congela el copago resuelto. **Cierra parcialmente** AUDIT:940; el resto (impagos pasados, `insurerPaidAt`) va a C0.

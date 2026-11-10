@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { IconCheck } from "@/components/ui/icons";
@@ -14,6 +14,7 @@ import { useTweaks } from "@/components/layout/tweaks-context";
 import { paletteOptionsFor } from "@/components/layout/appearance-options";
 import { useTenantBrand } from "@/components/layout/tenant-brand-context";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
+import { useSaveAction } from "@/hooks/use-save-action";
 
 /**
  * «Ajustes» del menú de perfil: paleta (la misma de Apariencia, guardada en el server) + indicadores fijados.
@@ -27,19 +28,25 @@ export function SettingsModal({
   onClose,
   open = true,
   revenueScope = "tenant",
+  seesPlans = true,
 }: {
   preferences: Preferences;
   onClose: () => void;
   /** Para animar la salida: quien lo monta lo deja montado y baja `open`. */
   open?: boolean;
   revenueScope?: KpiRevenueScope;
+  /**
+   * CF5-ZF3 (handoff CF5-D punto 4, ZB-11): sin `plans.manage` no se ofrecen las KPIs de planes, igual que el «+ Agregar»
+   * de la fila. Antes «Ajustes» se las ofrecía a la Secretaria y las contaba en el tope de 6, y la fila no las dibujaba.
+   */
+  seesPlans?: boolean;
 }) {
   const { t, set } = useTweaks();
   // EV1-A: el picker de Ajustes ofrece y preselecciona lo mismo que la fila del dashboard
   // (`PinKpiModal`): en Clínica general sin las KPIs de planes y con los rótulos de turnos.
   // Antes ofrecía «Planes en curso»/«Cerca del alta», que en General valen 0 siempre.
   const modules = useTenantModules();
-  const kpiOptions = kpiOptionsFor(revenueScope, modules);
+  const kpiOptions = kpiOptionsFor(revenueScope, modules, seesPlans);
   const palettes = paletteOptionsFor(useTenantBrand().palette);
   // CF3 (ZF4b, B de BR-P): arranca con la paleta EFECTIVA del TweaksProvider, la que se está viendo. `preferences.palette`
   // es lo guardado y puede no ser lo pintado: «TMP» guardada en un consultorio que no la tiene se pinta «Celeste» (no
@@ -47,31 +54,26 @@ export function SettingsModal({
   // compara contra `t.palette`, abrir y guardar sin tocar nada tampoco reescribe la paleta.
   const [palette, setPalette] = useState<Palette>(t.palette);
   const [pinned, setPinned] = useState<KpiKey[]>(() =>
-    effectivePinnedKpis(preferences.pinnedKpis, revenueScope, modules)
+    effectivePinnedKpis(preferences.pinnedKpis, revenueScope, modules, seesPlans)
   );
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  // CF5-ZF3 (ZB-3, misma familia): antes la transición async sin try, que sin red tiraba Inicio a «Algo salió mal», y el
+  // modal se cerraba sin decir que guardó. El hook no tira nunca; error en el modal, toast al cerrar (diseño §1d).
+  const save = useSaveAction({ errorTo: "inline" });
 
   const togglePinned = (key: KpiKey) => {
     // Tope de 6 también en la UI (el server rechaza la séptima: «Máx 6 KPIs fijados.»).
     setPinned((s) => (s.includes(key) ? s.filter((k) => k !== key) : s.length >= 6 ? s : [...s, key]));
   };
 
-  const save = () => {
-    setError(null);
-    start(async () => {
-      // PL-F: la paleta se guardaba dos veces (acá y otra vez en `set("palette")`, que desde PL-F1c también la
-      // persiste). Ahora este guardado lleva solo las KPIs y la paleta la escribe `set` una vez, si cambió.
-      const r = await updateUserPreferences({ pinnedKpis: pinned });
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
-      // Aplica `data-palette` en vivo vía el contexto de Tweaks (y la guarda en el server).
-      if (palette !== t.palette) set("palette", palette);
-      // C-PF4: `updateUserPreferences` hace `revalidatePath("/dashboard")`: sin `router.refresh()` (doble render).
-      onClose();
-    });
+  const onSave = async () => {
+    // PL-F: la paleta se guardaba dos veces (acá y otra vez en `set("palette")`, que desde PL-F1c también la persiste).
+    // Ahora este guardado lleva solo las KPIs y la paleta la escribe `set` una vez, si cambió.
+    const o = await save.run(() => updateUserPreferences({ pinnedKpis: pinned }), { success: "Ajustes guardados" });
+    if (o.kind !== "ok") return;
+    // Aplica `data-palette` en vivo vía el contexto de Tweaks (y la guarda en el server).
+    if (palette !== t.palette) set("palette", palette);
+    // C-PF4: `updateUserPreferences` hace `revalidatePath("/dashboard")`: sin `router.refresh()` (doble render).
+    onClose();
   };
 
   return (
@@ -190,8 +192,9 @@ export function SettingsModal({
           </div>
         </section>
 
-        {error && (
+        {save.error && (
           <div
+            role="alert"
             style={{
               padding: 10,
               borderRadius: 10,
@@ -201,16 +204,16 @@ export function SettingsModal({
               marginBottom: 12,
             }}
           >
-            {error}
+            {save.error}
           </div>
         )}
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button variant="ghost" onClick={onClose} disabled={pending}>
+          <Button variant="ghost" onClick={onClose} disabled={save.busy}>
             Cancelar
           </Button>
-          <Button variant="primary" onClick={save} disabled={pending}>
-            {pending ? "Guardando…" : "Guardar"}
+          <Button variant="primary" onClick={() => void onSave()} busy={save.isBusy()} busyText="Guardando…">
+            Guardar
           </Button>
         </div>
     </Modal>

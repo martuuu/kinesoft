@@ -37,8 +37,55 @@ export function scrollToConfigHash(hash: string, tries = 40): void {
   const el = document.getElementById(hash);
   if (el) {
     el.scrollIntoView?.({ block: "start" });
+    focusConfigTarget(el);
     return;
   }
   if (tries <= 0) return;
   window.setTimeout(() => scrollToConfigHash(hash, tries - 1), 50);
+}
+
+/** Lo mínimo de un elemento que tocan los helpers de foco (para el test sin DOM). */
+export type FocusableLike = {
+  hasAttribute(name: string): boolean;
+  setAttribute(name: string, value: string): void;
+  focus(options?: FocusOptions): void;
+  getClientRects?(): { length: number };
+};
+
+/**
+ * CF5-ZF2 (ZB-6, a11y): el `PathHintLink` clickeado se desmonta con el panel viejo y el foco caía al `<body>`: con
+ * teclado había que volver a tabular desde arriba y el lector no anunciaba nada. Se lleva el foco a la sección de
+ * destino (una sección no es focuseable: `tabindex="-1"`, que no la suma al orden de Tab). `preventScroll`: el scroll
+ * ya lo hizo `scrollIntoView` y un segundo salto del foco movería la vista. Exportada para el test.
+ */
+export function focusConfigTarget(el: FocusableLike): void {
+  if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+  el.focus({ preventScroll: true });
+}
+
+/** Lo mínimo del `document` que usa `focusActiveConfigTab` (para el test sin DOM). */
+export type FocusRootLike = { querySelector(selector: string): FocusableLike | null };
+
+/** La pestaña activa de la barra y, si está oculta (< 768 la barra se esconde por CSS), el `select` de secciones. */
+export const ACTIVE_CONFIG_TAB_SELECTORS = [
+  '[role="tab"][aria-selected="true"]',
+  'select[aria-label="Sección de Configuración"]',
+] as const;
+
+/**
+ * CF5-ZF2 (ZB-6): un link a una pestaña SIN sección (`hash`) cambiaba de pestaña sin mover el foco ni la vista: con un
+ * link al pie de un panel largo, el panel nuevo aparecía con el scroll abajo. Va arriba y el foco a la pestaña activa
+ * (o al `select` en el celular: enfocar un elemento con `display:none` no hace nada). Devuelve si enfocó algo.
+ */
+export function focusActiveConfigTab(root: FocusRootLike, scrollTop?: () => void): boolean {
+  scrollTop?.();
+  for (const sel of ACTIVE_CONFIG_TAB_SELECTORS) {
+    const el = root.querySelector(sel);
+    if (!el) continue;
+    // Sin layout (`display:none`) `getClientRects()` viene vacío. Sin el método (test), se toma como visible.
+    if (el.getClientRects && el.getClientRects().length === 0) continue;
+    el.focus({ preventScroll: true });
+    return true;
+  }
+  return false;
 }

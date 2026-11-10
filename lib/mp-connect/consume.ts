@@ -485,8 +485,15 @@ export async function consumeConnectWebhook(o: {
     // TP-ZF1 (B1 del revisor de T5-Z): un aprobado de OTRO pago es duplicado sea cual sea el estado del cobro. Antes
     // exigía `from === "PAID"`: con el cobro ya REFUNDED (o con otro monto), el segundo checkout no movía nada ni avisaba
     // y la plata quedaba en MP sin que nadie se enterara. `otherPayment` implica comprobante (PAID o REFUNDED).
+    // CF5 ZA-2: un link que se anuló porque el turno se cobró o se le imputó un pago (`collected`) y aun así se pagó (MP
+    // no llegó a vencer la preferencia, o el paciente ya estaba en el checkout) es plata de más aunque el turno no esté
+    // PAID: con una imputación PARCIAL el turno queda UNPAID con la seña imputada, `bookingWasPaid` daba false y el
+    // excedente entraba como «Pago de un link anulado» sin pista de reintegrar. El efecto `mark-paid` se mantiene (el
+    // copago quedó cubierto); lo de más es lo imputado, que se devuelve con «Reintegrar» (aviso de duplicado, D-CF5-8).
+    const collectedLink = from === "CANCELLED" && c.cancelReason === "collected";
     const duplicate =
-      incoming === "approved" && (otherPayment || (!amountMismatch && to === "PAID" && from !== "PAID" && bookingWasPaid));
+      incoming === "approved" &&
+      (otherPayment || (!amountMismatch && to === "PAID" && from !== "PAID" && (bookingWasPaid || collectedLink)));
 
     // ── rawPayload: intento + banderas + duplicados en UNA escritura (contrato §3.1; lo lee solo `chargeFlagsOf`) ──
     const history: Attempt[] = [

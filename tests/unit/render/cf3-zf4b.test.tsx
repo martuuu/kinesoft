@@ -202,7 +202,9 @@ describe("[CF3-ZF4b] «Ajustes» arranca con la paleta efectiva (t.palette), no 
     renderToStaticMarkup(
       <TweaksProvider initialPalette={initialPalette} tenantPalette={tenantPalette}>
         <TenantBrandProvider value={{ name: "Consultorio", logoUrl: null, palette: tenantPalette }}>
-          <SettingsModal preferences={{ ...DEFAULT_PREFERENCES, palette: prefPalette }} onClose={() => {}} />
+          <ToastProvider>
+            <SettingsModal preferences={{ ...DEFAULT_PREFERENCES, palette: prefPalette }} onClose={() => {}} />
+          </ToastProvider>
         </TenantBrandProvider>
       </TweaksProvider>
     );

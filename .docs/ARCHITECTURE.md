@@ -1175,6 +1175,21 @@ See §Agenda profesional y catálogo (B-pre). Adjusts the plan's §11.3.
     (`pdayKeysFromCapacityKeys`), `:424` (`orderedAgendaLockKeys`), `:439` (`lockAgendaKeysMany`); turnero
     `lib/public-booking.ts:864`; Planes `lib/plans-engine-internal.ts:388` y `lib/plans-move-internal.ts:448,745`.
     Carreras `[CF-R1..3]` en los dos roles. Enmienda AUDIT §5.28/§5.40 y [PLANES §4 C2](PLANES.md).
+  - **Enmienda C2 (1e), CF5a (10-nov; imputación, reintegro y bloqueos que anulan reservas, ADR-040):**
+    - **Imputar** (`imputeChargeInTx`): `Booking FOR UPDATE` de origen y destino, **id asc** → `OnlineCharge FOR UPDATE`. Sin
+      advisory locks: no cambia el cupo.
+    - **Reintegrar** (`beginChargeRefundInTx`): turno efectivo → `OnlineCharge` → commit; el HTTP a MP va **sin** tx y el
+      estado lo escribe el consumidor con su orden. Si el cobro se imputó entre la lectura y el lock, tira
+      `ChargeRefundRelockError` y la action reintenta **una** vez (no toma el turno nuevo con el cobro ya bloqueado).
+    - **Registrar un reintegro automático** (duplicados): **solo** `OnlineCharge FOR UPDATE`, nunca `Booking` después.
+    - **Webhook / `/ok` / `/pagar` (consumir):** [cupo → día → hora, solo TURNERO + PENDING] → `Booking` **efectivo** →
+      `OnlineCharge`; relock si el turno efectivo cambió (2 reintentos, después 503).
+    - **`createTimeBlock` / `applyDayLock`:** cupo (scope) → [sala] → sedes compartido → `Booking` id asc
+      (`cancelBookingsInTx`) → UPDATE `OnlineCharge`.
+    - **`upsertException` / `deleteException`** (nuevo): **cupo (scope)** → sedes compartido → `room-schedule` →
+      `schedexc` → `Booking` → `OnlineCharge`. Antes no tomaba el cupo y no se serializaba con el webhook.
+    - **`/pagar` con la reserva bloqueada:** `Booking` → `OnlineCharge` (sin cupo: cancelar libera).
+    Carreras `[CF5-RACE*]` en `tests/integration/cf5-races.test.ts`, en los tres roles.
   - **Seguimiento y `rescheduleSession`** lockean el plan con **`FOR NO KEY UPDATE`** (`lib/sessions.ts:706,996`),
     no `FOR UPDATE`: el INSERT de un turno con FK al plan pide `FOR KEY SHARE` sobre el plan, que choca con
     `FOR UPDATE` pero no con `FOR NO KEY UPDATE`. Sigue serializando dos cierres concurrentes (A4 de ES1).
@@ -2700,8 +2715,8 @@ paciente se crea igual (17); los modos Apagado y Opcional no cambian (18).
   planes), `lib/booking-lapsed-hold-internal.ts` la cancela en la misma tx del INSERT, después de los locks, y vence su
   cobro ACTIVE; no toca una con pago AUTHORIZED/PAID (lo resuelve el webhook).
 - **Turno muerto + pago (D-CF4-8):** cobro completo → `mark-paid` (PAID · Mercado Pago, sin reactivar); seña AUTHORIZED →
-  `revert-authorized`. **Pendiente de Martin (AUDIT CF4 fila 28):** el pago completo fuera de término hoy queda CANCELLED
-  + UNPAID (solo en Cobros); la recomendación es unificarlo con `mark-paid`.
+  `revert-authorized`. **Enmienda CF5a (D-CF5-1, AUDIT CF4 fila 28):** el pago completo fuera de término también queda
+  `cancel-lapsed` + `mark-paid` (se ve en Caja y Facturación) y se puede imputar a otro turno (ADR-040).
 
 **Descartados.** «Confirmar como sobreturno» el pago tardío (diseño previo: rompe el cupo); token firmado en la URL de
 estado (D-CF4-9); un cron que cancele las vencidas (se resuelve al leer y al dar de alta, sin escrituras de fondo).
@@ -2709,6 +2724,9 @@ estado (D-CF4-9); un cron que cancele las vencidas (se resuelve al leer y al dar
 **Consecuencias.** El webhook sostiene los locks de agenda mientras confirma: un alta del staff en ese horario espera
 milisegundos (fila 10). Sin Upstash, dos instancias pueden crear dos preferencias en un reintento (fila 31; el CAS deja
 una). Con el modo Obligatorio hay que avisarle a TMP que el paciente tiene 15 min para pagar.
+**Enmiendas CF5a:** el reintento ya no es un link a la misma preferencia sino un POST a `/booking/<id>/pagar`, que busca
+el pago en MP antes de reabrir (ADR-040); la confirmación mira bloqueos y excepciones también con la reserva reteniendo
+cupo, y un bloqueo nuevo anula las reservas que se están pagando (`slot_blocked`).
 
 ### Módulos nuevos de CF4
 
@@ -2720,6 +2738,126 @@ una). Con el modo Obligatorio hay que avisarle a TMP que el paciente tiene 15 mi
 | `lib/online-payments-settings-internal.ts` | `getOnlinePaymentsSettings` server-only |
 | `components/configuracion/panels/practitioners/inline-save.tsx` | Pie «Guardar / Sin cambios / Guardado ✓» de los editores en línea |
 | `prisma/roles.local.sql` (+`kinesoft_service`) · `scripts/prod-precheck` `--roles` · tarjeta «Base de datos» de Sistema | Roles de base ([DEPLOYMENT §1](DEPLOYMENT.md)) |
+
+## CF5a (10-nov-2026): guardado que responde y Mercado Pago sin huecos
+
+Plan §32, hallazgos en AUDIT [«Ronda CF5»](AUDIT.md#ronda-cf5). Migración **M26** `cf5_cobros_imputacion` (imputación de
+cobros online y motivo `slot_blocked`). Decisiones con default D-CF5-1..16 (`wip-20/cf5-design-mon.md` §1). Enmienda
+de locks C2 (1e) en ADR-004. CF5b (resto del guardado, área por área) y CF5c (Mes con «Turnos» y «Carga») pendientes.
+
+### ADR-040 — Imputación y reintegro de cobros online (status: ACCEPTED, CF5a, 10-nov-2026)
+
+**Contexto.** Con la pasarela de 15 min (CF4) aparecieron cobros PAID sin turno vivo: el pago tardío, el turno que se
+canceló o quedó ausente después de pagar, el link libre. La plata estaba en Mercado Pago pero la app solo sabía avisar
+«reintegralo desde Mercado Pago»: no se podía usar para otro turno ni devolver desde la app, y había dos reglas para la
+misma plata (fila 28 de CF4). Además, «Intentar de nuevo» reabría la preferencia sin preguntarle a MP si ya había un
+pago (doble cobro posible), un bloqueo creado durante la pasarela no frenaba la confirmación, y `rawPayload.flags` se
+leía pero nunca se escribía. Decisiones 2, 3, 4, 6 y 8 de Martin del 10-nov.
+
+**Decisión.**
+- **Columnas nuevas, write-once (M26).** `bookingId` no se puede mover (identidad del guard de M18, FK compuesta e índice
+  del turnero), así que M26 suma `imputedBookingId`, `imputedKind`, `imputedAt` e `imputedByUserId`: las 4 juntas o
+  ninguna, solo sobre PAID/REFUNDED, distinto de `bookingId`. Se escriben **una vez**, como el comprobante (D-CF5-5): un
+  error se corrige reintegrando. FK compuesta `(imputedBookingId, tenantId, patientId)` → Booking RESTRICT (mismo
+  consultorio y paciente por la base; las FK saltean RLS y prod es BYPASSRLS); profesional y estado del destino los valida
+  el guard (una FK con `practitionerId` rompería en 500 cualquier reasignación futura).
+- **Turno y efecto efectivos.** Turno = `COALESCE(imputedBookingId, bookingId)`, efecto = `COALESCE(imputedKind, kind)`.
+  Un helper único (`lib/online-charge-effective-sql.ts` en SQL, `effectiveChargeTarget` en TS) y un ratchet contra los
+  `"bookingId" =` crudos. El trigger de la seña va al turno efectivo y dispara también con `UPDATE OF "imputedBookingId"`
+  (recalcula origen y destino). Caja, Ingresos, Facturación, `toggleBilling`, links, export, P7 y Cobros leen así.
+- **Imputar** (`imputeChargeInTx`, action `imputeOnlineCharge`). Origen = cobro PAID sin imputar con turno CANCELLED o
+  NO_SHOW, o link libre; sin reclamo, reintegro parcial, reintegro en curso ni cobro a mano del origen (D-CF5-4).
+  Destino = turno CONFIRMED o COMPLETED, UNPAID o FAILED, **mismo paciente y mismo profesional**, sin AUTHORIZED ni
+  `Payment` legado, que deba algo (D-CF5-3). **Exacto** (FULL: el destino queda PAID por Mercado Pago) o **parcial**
+  (DEPOSIT: suma como seña); **sin excedente** ni saldo a favor fuera de planes (D-CF5-2): lo que sobra se reintegra.
+  Imputa quien cobra para ese profesional (`canCollectCopago`); soporte nunca (D-CF5-6). Si el origen era un FULL que lo
+  dejaba PAID, `unmark-paid` lo vuelve a «Por cobrar» (salvo que lo cubra otro pago). Los links vivos del destino se anulan
+  (`collected`) y sus preferencias se vencen después del commit.
+  - **Desvío del diseño:** todos los chequeos (copago, `imputationFit`, bloqueadores) van **antes** de anular links:
+    con el orden literal, un `excess` devolvía `blocked` con links ya anulados dentro de una tx que el caller commitea.
+    Un `blocked` nunca deja nada escrito; si el guard de M26 rechaza igual (P0001), `ImputationGuardError` revierte todo.
+- **Reintegrar** (`refundOnlineCharge`). Siempre **total** (Caja, Ingresos y Facturación suman `amountCents`, TP-D25). Lo
+  hace **el dueño de la cuenta** (D-CF5-7): la de un profesional, ese profesional; la del consultorio, el Titular con
+  `requireStepUp` **antes** de la tx (`StepUpProvider` en Cobros, Facturación y la sección de plata del turno). Marca
+  `rawPayload.refund = requested` bajo lock y commitea; el POST a MP va después, con clave fija `kinesoft-refund-<id>`
+  (un doble clic da `refund-pending`; un `requested` de más de 15 min se puede reintentar con la misma clave y MP devuelve
+  el mismo reintegro). El estado del cobro y del turno lo escribe el consumidor (`source: "request"`), con **un** aviso.
+- **Automático solo para duplicados de MP** (D-CF5-8): el aprobado de **otro** pago sobre un cobro que ya tiene
+  comprobante, clave `kinesoft-dup-<cobro>-<pago>`, después del commit del webhook y con presupuesto de tiempo; lo que falla
+  queda en `rawPayload.duplicates` y lo barre el cron. Un duplicado nunca puede ser el `mpPaymentId` del cobro. «Turno ya
+  cobrado a mano» y el pago de un link que anuló una imputación parcial quedan con aviso + «Reintegrar» manual.
+- **Bloqueos que anulan reservas en pasarela** (D-CF5-9). «Bloquear horario», el candado del día, el día cerrado y el
+  horario especial **avisan antes** (`needsHoldConfirm` → «Bloquear igual») y anulan las reservas del turnero que se están
+  pagando: el turno se cancela y el cobro ACTIVE pasa a CANCELLED con `slot_blocked` (M26); la preferencia se vence después
+  del commit. Un AUTHORIZED no se anula (el guard lo prohíbe): se avisa y, si el pago entra, el respaldo de la
+  confirmación (`slotBlockedInTx`: TimeBlock + ScheduleException CLOSED/CUSTOM_HOURS, no la plantilla semanal, D-CF5-11)
+  no da turno, la plata queda visible y se avisa al staff. El bloqueo de sala no anula. `cancelBookingsInTx` anula cobros
+  solo si se le pide (`liveCharges`, D-CF5-16): Planes sigue con el cron. Un bundle viejo sin `cancelPaymentHolds` anula
+  sin aviso previo (D-CF5-13). El paciente ve «El profesional bloqueó ese horario. Elegí otro.».
+- **`/pagar` sin doble cobro** (D-CF5-12). «Intentar de nuevo» es un form POST a `/booking/<id>/pagar` (antes un
+  `next/link` que prefetcheaba la preferencia; el prefetch ahora da 204 sin efectos y todo va con `no-store`). El server
+  vence la preferencia, **busca en MP** un pago de esa referencia, lo consume si existe y recién ahí reabre. **Falla
+  cerrado**: si la búsqueda no responde, no reabre (→ `verify`). Después de reabrir relee el cobro y, si el webhook del
+  primer pago entró en el medio, la vuelve a vencer (H-RACE-1, el único doble cobro real que encontró la corrida). Tope
+  propio `pub:pay:b:<id>` además del de IP.
+- **Aviso «Reconectá»** (D-CF5-15): un 401 con token vigente fuerza **un** refresh; `invalid_grant` marca REAUTH y avisa
+  desde un pedido o el webhook, no solo el cron (`withAccountToken` recibe `source`), sin repetir un aviso igual sin leer
+  de los últimos 10 min. Un 403 (falta el scope `write` de los reintegros) se muestra como «reconectá» sin marcar la cuenta.
+
+**Descartados.** Mover `bookingId` (rompe la identidad del guard, la FK compuesta y el índice del turnero); imputar a otro
+profesional (se reintegra); saldo a favor fuera de planes; reintegros parciales (Caja suma `amountCents`; un parcial hecho
+en MP bloquea imputar y reintegrar); deshacer una imputación (write-once; queda la fila 37 de CF5 como M27 si TMP lo pide);
+reintegro automático de todo pago sobrante (solo duplicados de MP: lo demás puede ser un acuerdo con el paciente);
+llamar a MP dentro de la tx (sostendría locks de agenda durante el HTTP).
+
+**Consecuencias y riesgos.**
+- Toda lectura nueva de plata por turno usa el helper efectivo (AUDIT §5.91); MP siempre después del commit (§5.92).
+- El profesional de un turno no cambia (§5.93, `[CF5-ZA4]`): por eso un cobro imputado no queda en otro profesional.
+- Un pago imputado **en parte** a un turno que después se cancela solo sale reintegrando (fila 37, decide Martin).
+- La búsqueda de MP puede atrasarse unos segundos: el respaldo de un pago que no aparece es el reintegro automático del
+  duplicado. Un pago `in_process` que entra después de la relectura deja la preferencia abierta mientras MP revisa
+  (fila 30).
+- MP puede rechazar un reintegro (saldo insuficiente, plazo vencido, falta el scope `write`): el copy manda a hacerlo
+  desde Mercado Pago. Martin verifica el scope con S12-S16 del diagnóstico en sandbox.
+- D-CF5-14 cambia los saldos de planes con seña que TMP ya ve (fila 13). `rawPayload` tiene tope de 64 kB: `duplicates`
+  10 entradas, `attempts` 20.
+- La migración toma SHARE ROW EXCLUSIVE sobre `Booking` por las FK hasta el COMMIT: correrla sin turnero activo
+  ([RUNBOOK «M26 en prod»](MIGRACIONES-RUNBOOK.md)).
+
+### Núcleo del guardado (CF5a, decisión 1 del 10-nov)
+
+- **Hook único:** `useSaveAction` (`hooks/use-save-action.ts`) sobre `runSave` / `classifyThrown` puros
+  (`lib/save-action-core.ts`). Compuerta sincrónica (`useRef`): un segundo `run` en vuelo vuelve `skipped`; la `key` del
+  botón tocado se fija en el mismo clic (solo ese botón dice «Guardando…»). `runSave` **nunca tira** salvo el control de
+  flujo de Next (`NEXT_REDIRECT` / `NEXT_NOT_FOUND`): red caída → «No pudimos conectar…», error con `digest` → «Algo falló
+  al guardar…», `ReadOnlyModeError` → el copy del modo (en prod llega sin mensaje). Reporta con `reportClientError(…,
+  { kind: "action" })`. `stepUp: true` envuelve en `useStepUpAction`; cancelar la 2FA o un confirm devuelve `null` = sin
+  aviso. Reglas de feedback en el JSDoc: drawer o modal que se cierra → toast; editor en línea → «Guardado ✓»; toggles y
+  reorden → solo error y vuelta atrás.
+- **Botones:** `Button` suma `busyText`; `SaveButton` («Sin cambios» / «Guardando…» / «Guardado ✓») con `aria-disabled` y
+  guard del clic (Enter ignora `aria-disabled`: el submit chequea `busy || !dirty`).
+- **Red global:** `WriteRejectionNet` siempre montada en el layout de `(app)` (reemplaza `ReadOnlyWriteGuard`, que queda
+  como wrapper) para lo que escapa del hook (`void action()`), dedupe por id de toast. Vigilar el first-load de `/agenda`
+  (ZB-4, se mide en el gate).
+- **Links en lugar de separadores:** `lib/path-hints.ts` (`PathHint`, `pathHintText`, `pathHintFor` que falla cerrado) +
+  `PathHintLink`, que dentro de Configuración cambia de pestaña con `goTo(tab, hash)` respetando el dirty-guard y lleva
+  el foco al destino. La adopción es de CF5b.
+- **Ratchets que solo bajan** (`tests/helpers/save-scan.ts`): `unguardedTransitions` y `primaryActionWithoutBusy`, con
+  baseline 127 / 128 al cierre de CF5a; cada superficie nueva queda en cero con su `cf5-*-zero.test.ts` (TESTING).
+
+### Módulos nuevos de CF5a
+
+| Módulo | Qué es |
+| --- | --- |
+| `lib/save-action-core.ts` · `hooks/use-save-action.ts` · `components/ui/save-button.tsx` · `components/layout/write-rejection-net.tsx` | Núcleo del guardado |
+| `lib/path-hints.ts` · `components/ui/path-hint-link.tsx` · `components/configuracion/config-tab-nav.tsx` | Links en lugar de separadores |
+| `lib/dashboard-logic.ts` | Inicio: `bookingOutcome`, `dashboardScopeToken`, textos (puro) |
+| `lib/online-charge-effective-sql.ts` | Turno y efecto efectivos en SQL (único permitido) |
+| `lib/online-charge-imputation-{logic,internal}.ts` · `lib/online-charge-refund-internal.ts` · `lib/online-charge-actions{,-types}.ts` | Imputar y reintegrar (ADR-040) |
+| `lib/slot-holds-{logic,internal}.ts` · `lib/payment-holds-confirm.ts` · `components/schedule/payment-holds-warning.tsx` | Reservas en pasarela frente a bloqueos |
+| `lib/public-booking-retry-internal.ts` · `app/(booking)/booking/[id]/pagar/route.ts` | Reintento sin cobro duplicado |
+| `lib/mp-connect/reauth-notify-internal.ts` | Aviso «Reconectá tu Mercado Pago» desde pedido o webhook |
+| `components/payments/impute-charge-drawer.tsx` · `use-refund-charge.tsx` | UI de imputar y reintegrar (diferida) |
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 

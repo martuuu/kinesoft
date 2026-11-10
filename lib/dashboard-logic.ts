@@ -10,7 +10,7 @@
  *   - «Próximos» arrancaba a las 12:00 AR y no con el reloj.
  */
 import type { BookingStatus } from "@prisma/client";
-import { localToARIso, toARDow } from "@/lib/datetime-ar";
+import { localToARIso, toARDateKey, toARDow, toARMinutes } from "@/lib/datetime-ar";
 import { HONORIFIC_OPTIONS } from "@/lib/directory-constants";
 import { isClinicalMember, isOversightMember } from "@/lib/roles-core";
 import type { MemberAccess } from "@/lib/saas-plans-types";
@@ -209,26 +209,35 @@ export function barsSignature(bars: readonly ChartBar[]): string {
 }
 
 // ──────────────────────────────────────────────────────────────────────
-// 6 · Error tirado por una action del menú rápido
+// 6 · «Próximos turnos»: la hora con el día cuando no es hoy
 // ──────────────────────────────────────────────────────────────────────
 
+const AR_DOW_SHORT = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"] as const;
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
 /**
- * Texto para un throw de la action (no un `{ ok:false }`). `null` = re-tirar: un `redirect()`/`notFound()` de Next
- * (sesión vencida) no es un error de guardado. Mismo copy que `classifyThrown` de la sesión A (CF5 §1a), repetido
- * acá porque esa pieza se escribe en paralelo; el menú migra al hook cuando exista.
+ * CF5-ZF3 (ZB-7, texto decidido): la lista son los 3 próximos de CUALQUIER día (desde el reloj real, CF5-D5), pero
+ * solo llevaba la hora y el subtítulo decía «Hoy»: un turno de mañana a las 09:00 se leía «09:00» bajo «Hoy». Ahora:
+ * hoy → «09:00»; mañana → «Mañana 09:00»; otro día → «jue 13/11 09:00». Todo en hora AR (`datetime-ar`), sin
+ * `toLocale*` del host. `todayKey` = el `dayKey` AR con el que se armó el cache (la etiqueta vive lo que vive ese día).
  */
-export function thrownActionText(err: unknown): string | null {
-  const e = (err ?? {}) as { name?: unknown; message?: unknown; digest?: unknown };
-  if (typeof e.digest === "string" && (e.digest.startsWith("NEXT_REDIRECT") || e.digest.startsWith("NEXT_NOT_FOUND"))) {
-    return null;
-  }
-  if (e.name === "ReadOnlyModeError" && typeof e.message === "string" && e.message) return e.message;
-  if (
-    e.name === "TypeError" &&
-    typeof e.message === "string" &&
-    /Failed to fetch|Load failed|NetworkError/i.test(e.message)
-  ) {
-    return "No pudimos conectar. Revisá la conexión y probá de nuevo.";
-  }
-  return "Algo falló al guardar. Probá de nuevo en un momento.";
+export function nextApptTimeLabel(at: Date, todayKey: string): string {
+  const min = toARMinutes(at);
+  const hhmm = `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
+  const key = toARDateKey(at);
+  if (key === todayKey) return hhmm;
+  const tomorrowKey = toARDateKey(new Date(new Date(localToARIso(`${todayKey}T00:00:00`)).getTime() + DAY_MS));
+  if (key === tomorrowKey) return `Mañana ${hhmm}`;
+  return `${AR_DOW_SHORT[toARDow(at)]} ${key.slice(8, 10)}/${key.slice(5, 7)} ${hhmm}`;
+}
+
+/**
+ * CF5-ZF3 (ZB-8): de quién son los números de Inicio. `"all"` = todo el consultorio (quien no atiende, el Titular y
+ * el co-titular, el profesional con la vista compartida): el título dice «Hoy hay N …»; `"own"` = los del profesional,
+ * «Hoy tenés N …». Antes la Secretaria leía «Hoy tenés 23 sesiones agendadas» sobre la agenda de todos.
+ */
+export type CountsScope = "own" | "all";
+
+export function todayHeadlineLead(scope: CountsScope | undefined): string {
+  return scope === "all" ? "Hoy hay" : "Hoy tenés";
 }

@@ -9,12 +9,12 @@
  * Qué NUNCA sale al DTO (C-TP9): `publicToken` suelto (solo la URL armada en `link`, y solo para quien puede
  * re-compartirlo), `rawPayload`, `idempotencyKey`, `preferenceId`/`checkoutUrl` ni nada de la credencial. La fila que
  * recibe `chargeViewOf` ya viene con un `select` que no los trae, salvo `publicToken` (para la URL) y las banderas de
- * `rawPayload` que `chargeFlagsOf` reduce a seis campos (CF5) ANTES de llegar acá.
+ * `rawPayload` que `chargeFlagsOf` reduce a siete campos (CF5) ANTES de llegar acá.
  */
 import { buildMpReceipt, chargeReceiptOf } from "@/lib/mp-receipt";
 import { bookingWhenLabel, CHARGE_STATUS_LABEL, IMPUTATION_VIEW_COPY } from "@/lib/online-payments-copy";
 import type { ChargeKind, ChargeOrigin, ChargeStatus, HoldLapse, ImputedKind } from "@/lib/online-charge-logic";
-import { imputationBlocker, refundBlocker, type RefundPermission } from "@/lib/online-charge-imputation-logic";
+import { imputationBlocker, refundBlocker, refundRequestStale, type RefundPermission } from "@/lib/online-charge-imputation-logic";
 import type { ChargeActionsView, ChargeImputationView } from "@/lib/online-charge-actions-types";
 import type { OnlineChargeNotice, OnlineChargeView } from "@/lib/online-payments-types";
 
@@ -78,6 +78,11 @@ export type ChargeFlags = {
   lapsed: HoldLapse | null;
   duplicateRefund: "done" | "pending" | "failed" | null;
   refundState: "requested" | "failed" | null;
+  /**
+   * CF5 ZA-1: cuándo se pidió el reintegro desde la app (`rawPayload.refund.requestedAt`, ISO). Solo para decidir si un
+   * `requested` ya es viejo y se puede reintentar (`refundBlocker`); ni el usuario ni la clave salen de acá.
+   */
+  refundRequestedAt: string | null;
   refundedCents: number;
 };
 
@@ -115,8 +120,12 @@ export function chargeFlagsOf(rawPayload: unknown, o: { mpPaymentId?: string | n
   }
   const duplicateRefund = failed ? "failed" : pending ? "pending" : done ? "done" : null;
 
-  const rs = objectOf(raw.refund)?.state;
+  const rf = objectOf(raw.refund);
+  const rs = rf?.state;
   const refundState = rs === "requested" || rs === "failed" ? rs : null;
+  // Solo una fecha ISO legible: cualquier otra cosa es «sin fecha» y el pedido sigue «en curso» (fail closed).
+  const ra = rf?.requestedAt;
+  const refundRequestedAt = typeof ra === "string" && Number.isFinite(Date.parse(ra)) ? ra : null;
 
   const payId = o.mpPaymentId ?? objectOf(raw.payment)?.id;
   const ownId = typeof payId === "string" || typeof payId === "number" ? String(payId) : null;
@@ -135,6 +144,7 @@ export function chargeFlagsOf(rawPayload: unknown, o: { mpPaymentId?: string | n
     lapsed,
     duplicateRefund,
     refundState,
+    refundRequestedAt,
     refundedCents,
   };
 }
@@ -201,6 +211,8 @@ export type ChargeViewContext = {
   refund?: RefundPermission;
   /** El turno desde el que se mira (drawer del turno): si es el destino de la imputación, la vista dice «in». */
   perspectiveBookingId?: string | null;
+  /** Reloj para decidir si un reintegro `requested` ya es viejo (CF5 ZA-1). Default: ahora (los tests lo fijan). */
+  now?: Date;
 };
 
 /** La imputación del cobro vista desde el cobro (`out`) o desde el turno destino (`in`). */
@@ -228,9 +240,13 @@ function imputationViewOf(r: OnlineChargeRow, perspective: string | null | undef
  * - imputar: el contexto lo permite y el cobro es imputable. Un cobro con turno cuyo turno no vino en la fila → no
  *   (fail closed: sin el estado del origen no se sabe si sigue vivo);
  * - reintegrar: el permiso del contexto, solo sobre un PAID sin reclamo (en curso → `refundPending`, la UI lo explica).
+ *   CF5 ZA-1: un pedido `requested` viejo deja de ser `refundPending` y vuelve el botón (reintento con la misma clave);
+ *   el aviso «Reintegro en curso» se mantiene (no se sabe si MP lo hizo) y la imputación sigue bloqueada.
  */
 function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeActionsView {
-  const refundPending = r.status === "PAID" && r.flags.refundState === "requested";
+  const now = ctx.now ?? new Date();
+  const refundPending =
+    r.status === "PAID" && r.flags.refundState === "requested" && !refundRequestStale(r.flags.refundRequestedAt, now);
   let impute = false;
   if (ctx.canImpute && (r.bookingId == null || r.booking)) {
     const b = r.booking;
@@ -252,7 +268,13 @@ function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeAction
         refundState: r.flags.refundState,
       }) === null;
   }
-  const rb = refundBlocker({ status: r.status, mpStatus: r.mpStatus, refundState: r.flags.refundState });
+  const rb = refundBlocker({
+    status: r.status,
+    mpStatus: r.mpStatus,
+    refundState: r.flags.refundState,
+    requestedAt: r.flags.refundRequestedAt,
+    now,
+  });
   const refund = rb === null || rb === "refund-pending" ? (ctx.refund ?? null) : null;
   return { impute, refund, refundPending };
 }

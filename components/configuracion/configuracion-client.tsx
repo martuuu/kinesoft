@@ -25,7 +25,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SkelForm } from "@/components/ui/skeleton";
 import styles from "./configuracion.module.css";
 import { TabsBar, initialConfigTab, visibleConfigTabs, type ConfigTabAccess, type Tab } from "./controls";
-import { ConfigTabNavProvider, scrollToConfigHash, type ConfigTabNav } from "./config-tab-nav";
+import { ConfigTabNavProvider, focusActiveConfigTab, scrollToConfigHash, type ConfigTabNav } from "./config-tab-nav";
 import { configTabLocation } from "@/lib/path-hints";
 import type { SupportDraft } from "./panels/support-messages-panel";
 import type { PlanChoice } from "./panels/plan-change-drawer";
@@ -285,14 +285,15 @@ export function ConfiguracionClient(props: Props) {
   // CF5-B: `hash` = la sección de destino (`PathHintLink` → `goTo`, «en [Horarios de Profesionales]»). La URL se
   // actualiza ANTES de montar el panel nuevo: el que interpreta su hash al montar (Profesionales, `subTabFromHash`) ya
   // lo encuentra. En la misma pestaña no hay nada que descartar: solo se va a la sección.
+  // CF5-ZF2 (ZB-6): devuelve si se fue (false = el dirty-guard lo frenó), para que `goTo` sepa si mover el foco.
   const setTab = useCallback(
-    async (t: Tab, hash?: string | null) => {
+    async (t: Tab, hash?: string | null): Promise<boolean> => {
       if (t === tab) {
         if (hash) {
           replaceConfigUrl(t, hash);
           scrollToConfigHash(hash);
         }
-        return;
+        return true;
       }
       if (generalDirty || practitionerDirty || directoryDirty || fichasDirty || paymentsDirty || miAgendaDirty || siteDirty) {
         const where = generalDirty
@@ -315,7 +316,7 @@ export function ConfiguracionClient(props: Props) {
           confirmLabel: "Descartar",
           cancelLabel: "Seguir editando",
         });
-        if (!ok) return;
+        if (!ok) return false;
         setGeneralDirty(false);
         setPractitionerDirty(false);
         setDirectoryDirty(false);
@@ -330,6 +331,7 @@ export function ConfiguracionClient(props: Props) {
       setTabRaw(t);
       setMpReturn(null);
       if (hash) scrollToConfigHash(hash);
+      return true;
     },
     [tab, generalDirty, practitionerDirty, directoryDirty, fichasDirty, paymentsDirty, miAgendaDirty, siteDirty, confirm]
   );
@@ -340,8 +342,17 @@ export function ConfiguracionClient(props: Props) {
   const tabNav = useMemo<ConfigTabNav>(() => {
     const open = (t: Tab) => visibleKey.split(",").includes(t);
     return {
+      // CF5-ZF2 (ZB-6): con `hash`, `scrollToConfigHash` ya lleva vista y foco a la sección. Sin `hash`, la vista va
+      // arriba y el foco a la pestaña activa, un frame después de que se pinte (la barra marca la nueva recién ahí).
+      // Solo desde un link: el clic en la barra ya deja el foco en la pestaña y no tiene que mover el scroll.
       goTo: (t, hash) => {
-        if (open(t)) void setTab(t, hash);
+        if (!open(t)) return;
+        void setTab(t, hash).then((went) => {
+          if (!went || hash) return;
+          requestAnimationFrame(() =>
+            focusActiveConfigTab({ querySelector: (sel) => document.querySelector<HTMLElement>(sel) }, () => window.scrollTo({ top: 0 }))
+          );
+        });
       },
       canOpen: open,
     };

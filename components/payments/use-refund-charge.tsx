@@ -12,7 +12,10 @@
  *   `ownerClinic`): esconderlo dejaba a la Secretaría buscando dónde se reintegraba; null = nada.
  * - **Cuenta del consultorio**: el Titular pasa la verificación en dos pasos (`useSaveAction({ stepUp: true })`, que
  *   envuelve la action con `useStepUpAction`: el server corta con `requireStepUp` ANTES de la tx, se abre el modal y se
- *   reintenta una vez). Con la cuenta del profesional no hay step-up (la cuenta ya es suya).
+ *   reintenta una vez). El modal solo se abre si hay un `<StepUpProvider>` arriba: lo montan las tres superficies
+ *   (`CobrosClient`, `BookingMoneySection`, `FacturacionView`; CF5-ZF2, ZB-1). Sin provider corre el fallback, que
+ *   devuelve «Esta acción pide confirmar que sos vos» sin modal (así estuvo hasta ZF2: el reintegro con la cuenta del
+ *   consultorio no andaba nunca). Con la cuenta del profesional no hay step-up (la cuenta ya es suya).
  * - **Confirmación** (`useConfirm`, nunca `window.confirm`): `REFUND_COPY.confirmTitle/Body`, más dos avisos:
  *   - el pago está imputado: el turno al que se imputó vuelve a quedar por cobrar (`REFUND_COPY.imputedWarning`);
  *   - hallazgo 20 de CF5 (MPW): con el reintegro AUTOMÁTICO de un duplicado fallido, «Reintegrar» no devuelve el

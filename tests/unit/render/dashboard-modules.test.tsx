@@ -234,7 +234,9 @@ describe("PinKpiModal · General", () => {
   it("no ofrece KPIs de planes y rotula con turnos", () => {
     const html = renderToStaticMarkup(
       <TenantModulesProvider modules={Array.from(GENERAL)}>
-        <PinKpiModal open currentPinned={["activePrograms", "todayCount"]} onClose={() => {}} revenueScope="tenant" />
+        <ToastProvider>
+          <PinKpiModal open currentPinned={["activePrograms", "todayCount"]} onClose={() => {}} revenueScope="tenant" />
+        </ToastProvider>
       </TenantModulesProvider>
     );
     expect(html).not.toContain("Planes en curso");

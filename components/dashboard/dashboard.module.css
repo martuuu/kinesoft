@@ -296,8 +296,16 @@
   font-size: 12px;
   color: var(--sky-700);
   font-weight: 600;
-  width: 40px;
+  /* CF5-ZF3 (ZB-7): 40px entraba solo «09:00»; con el día arriba («jue 13/11», 9 caracteres mono a 10px) hacen falta 56. */
+  width: 56px;
   flex-shrink: 0;
+}
+.nextDay {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--navy-500);
+  white-space: nowrap;
 }
 .ellipsis {
   overflow: hidden;

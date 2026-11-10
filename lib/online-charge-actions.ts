@@ -298,10 +298,14 @@ export async function refundOnlineCharge(raw: RefundOnlineChargeInput): Promise<
     }
     const accountCopy = accountStatusCopy(head.accountStatus);
     if (accountCopy) return fail(accountCopy);
+    const preFlags = chargeFlagsOf(head.rawPayload, { mpPaymentId: head.mpPaymentId });
+    // CF5 ZA-1: mismo criterio que la vista y que `beginChargeRefundInTx` (un `requested` viejo se reintenta).
     const pre = refundBlocker({
       status: head.status,
       mpStatus: head.mpStatus,
-      refundState: chargeFlagsOf(head.rawPayload, { mpPaymentId: head.mpPaymentId }).refundState,
+      refundState: preFlags.refundState,
+      requestedAt: preFlags.refundRequestedAt,
+      now: new Date(),
     });
     if (pre) return fail(refundBlockerCopy(pre));
 

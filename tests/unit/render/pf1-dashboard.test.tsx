@@ -207,7 +207,8 @@ describe("[PF1.1-dashboard] tablero completo", () => {
 
   it("vacíos con texto: próximos turnos, recientes e indicadores", () => {
     const t = text(screen({ ...base, pinnedKpis: [] as DashboardData["pinnedKpis"] }));
-    expect(t).toContain("No te quedan turnos por hoy.");
+    // CF5-ZF3 (ZB-7): vacío que sirve para el profesional y para la Secretaria (antes «No te quedan turnos por hoy.»).
+    expect(t).toContain("No hay turnos próximos.");
     expect(t).toContain("Todavía no se cargaron sesiones recientes.");
     const none = text(
       renderToStaticMarkup(
@@ -295,7 +296,11 @@ describe("[PF1.1-dashboard] calendario", () => {
 
 describe("[PF1.1-dashboard] Ajustes y menú de perfil", () => {
   it("SettingsModal usa el Modal del design system (diálogo modal con rótulo y botón de cerrar)", () => {
-    const html = renderToStaticMarkup(<SettingsModal preferences={DEFAULT_PREFERENCES} onClose={() => {}} />);
+    const html = renderToStaticMarkup(
+      <ToastProvider>
+        <SettingsModal preferences={DEFAULT_PREFERENCES} onClose={() => {}} />
+      </ToastProvider>
+    );
     expect(html).toMatch(/role="dialog"[^>]*aria-modal="true"[^>]*aria-label="Ajustes"/);
     expect(html).toContain('aria-label="Cerrar"');
     // Paletas y KPIs como toggles accesibles.

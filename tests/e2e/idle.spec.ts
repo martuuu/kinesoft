@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { freshContext, readPvFixture, submitLogin } from "./support/pv";
 
 /**
@@ -18,6 +18,23 @@ import { freshContext, readPvFixture, submitLogin } from "./support/pv";
  */
 
 const MIN = 60_000;
+
+/**
+ * CF5-ZF4: espera a que no haya ningún chunk de webpack en vuelo ANTES de mover el reloj falso.
+ *
+ * Por qué: el loader de webpack arma un `setTimeout(…, 120 s)` por cada chunk diferido que pide (`next/dynamic`, los
+ * `import()` de prefetch de la agenda) y, si vence antes del `onload`, rechaza con `ChunkLoadError` → «Algo salió mal»
+ * (route error boundary) y después el #310 de React en el router. Bajo `page.clock` ese timer es falso: un
+ * `fastForward(13 min)` con un chunk todavía bajando lo vence en el acto. Pasó 1 vez en la suite completa del gate de
+ * CF5a (trace: el chunk 4880 se pidió 44 ms antes del `fastForward`; terminó después) — con el server cargado el chunk
+ * tarda más y la carrera se abre. No es un bug de la app: con el reloj real 120 s no vencen. El loader saca su
+ * `<script data-webpack>` del DOM al terminar (bien o mal), así que «0 scripts así» = nada en vuelo. Sin sleeps fijos.
+ */
+async function settleChunks(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => document.querySelectorAll("script[data-webpack]").length), { timeout: 15_000 })
+    .toBe(0);
+}
 
 async function idleCookie(ctx: BrowserContext): Promise<string | null> {
   return (await ctx.cookies()).find((c) => c.name === "kine_idle")?.value ?? null;
@@ -44,11 +61,13 @@ test.describe("[IN-E] cierre por inactividad", () => {
       await expect(page.getByTestId("idle-warning")).toHaveCount(0);
 
       // 13 min: todavía nada.
+      await settleChunks(page);
       await page.clock.fastForward(13 * MIN);
       await page.clock.runFor(6_000);
       await expect(page.getByTestId("idle-warning")).toHaveCount(0);
 
       // T−60 s: aparece el aviso con el foco en «Seguir conectado».
+      await settleChunks(page);
       await page.clock.fastForward(1 * MIN);
       await page.clock.runFor(6_000);
       const warning = page.getByTestId("idle-warning");
@@ -82,6 +101,7 @@ test.describe("[IN-E] cierre por inactividad", () => {
 
       // Sin actividad hasta T: POST de sign-out y al login con el aviso.
       const signOut = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/auth/sign-out");
+      await settleChunks(page);
       await page.clock.fastForward(15 * MIN);
       await page.clock.runFor(6_000);
       const req = await signOut;
@@ -156,8 +176,10 @@ test.describe("[IN-E] cierre por inactividad", () => {
       await submitLogin(page, fx.idle.owner, { remember: true });
       await page.goto("/agenda");
       await expect(page).toHaveURL(/\/agenda/);
+      await settleChunks(page);
       await page.clock.fastForward(16 * MIN);
       await page.clock.runFor(6_000);
+      await settleChunks(page);
       await page.clock.fastForward(16 * MIN);
       await page.clock.runFor(6_000);
       await expect(page.getByTestId("idle-warning")).toHaveCount(0);

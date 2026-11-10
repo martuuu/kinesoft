@@ -68,6 +68,7 @@ describe("[CF5-A9] scanner: self-test", () => {
       "components/ui/button.tsx",
       "components/configuracion/panels/practitioners/inline-save.tsx",
       "components/layout/write-rejection-net.tsx",
+      "components/layout/write-rejection-listener.tsx",
       "components/layout/read-only-write-guard.tsx",
       "app/(app)/layout.tsx",
     ]);

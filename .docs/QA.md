@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> CF4. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> CF5a. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -371,7 +371,7 @@
 
 ---
 
-## §3 · Vigente por tanda (T3 a T7, PV, CF, CF2, CF3 y CF4)
+## §3 · Vigente por tanda (T3 a T7, PV, CF, CF2, CF3, CF4 y CF5a)
 
 ## T3 · Agenda, Secretaria, cobros y módulos (19-oct-2026)
 
@@ -1186,3 +1186,78 @@ Cada pantalla a **1366×768** y a **390**.
 - [ ] Muestra el rol de la app y del canal service (`current_user` y BYPASSRLS), sin secretos. Hoy en prod: aviso «La
   RLS no protege la app» (y, si falta, el de `DATABASE_URL_SERVICE`). Después del cambio de [DEPLOYMENT §1](DEPLOYMENT.md):
   «app: kinesoft_app · RLS aplicada» y «service: kinesoft_service · BYPASSRLS».
+
+## CF5a · Guardado que responde y Mercado Pago sin huecos (10-nov-2026)
+
+**Con migración M26** (`cf5_cobros_imputacion`, antes del push y en un horario sin turnero activo:
+[RUNBOOK «M26 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en ARCHITECTURE ADR-040 y «Núcleo del guardado»; hallazgos en
+[AUDIT «Ronda CF5»](AUDIT.md#ronda-cf5). **Primero en local** con `npm run dev:mpfake` (= `dev:local`, `TZ=UTC`, panel del
+MP falso en `http://localhost:3000/api/mp/fake/panel`) y un consultorio de QA con Titular que atiende + otro profesional +
+Secretaria, cuenta de Mercado Pago del profesional **y** del consultorio. **Después en sandbox** (`MP_CONNECT_MODE=sandbox`,
+con el scope `write` en la app OAuth y S12-S16 del diagnóstico en verde), nunca en el consultorio del cliente. Cada pantalla
+a **1366×768** y a **390**.
+
+### 🔴 P0 · Imputar un pago a otro turno
+- [ ] Armá un cobro sin turno: link de pago de un turno pagado en el MP falso y después cancelá ese turno (o un pago fuera
+  de término, como en «CF4»). En Cobros la fila dice «Sin turno asignado» y en la ficha del paciente → Facturación el
+  turno cancelado figura pagado por Mercado Pago.
+- [ ] **Exacto:** «Imputar a un turno» → el drawer «Imputar el pago a otro turno» lista solo turnos confirmados o realizados, impagos, del **mismo
+  paciente y profesional** → elegir uno que deba lo mismo → confirmar → el turno destino queda «Pagado · Mercado Pago», el
+  origen vuelve a «Por cobrar» y en **Caja** el ingreso aparece una sola vez, en el turno destino.
+- [ ] **Parcial:** imputar un pago de $3.000 a un turno de $10.000 → el destino muestra «Seña pagada · $3.000» y «Por cobrar ·
+  $7.000»; «Cobrar» cobra el resto. Un pago mayor a lo que debe ningún turno no se puede imputar: «reintegralo».
+- [ ] Un turno de otro profesional u otro paciente no aparece. La Secretaria imputa; el mensaje para reintegrar le dice
+  quién lo hace («lo hace quien tiene la cuenta de Mercado Pago, desde Cobros»), no «reintegralo».
+- [ ] Una imputación no se deshace. **Sabido (fila 37):** si el turno destino de una imputación parcial se cancela
+  después, ese pago solo sale reintegrando.
+- [ ] La imputación se ve en el comprobante y en «Links de pago» del paciente (no en la fila del turno: fila 33).
+
+### 🔴 P0 · Reintegrar
+- [ ] **Profesional** con su cuenta: Cobros → «Reintegrar» → confirmar → «Reintegro en curso» y al rato «Reintegrado»;
+  **un** aviso «Reintegro registrado» para el Titular y la Secretaria. No pide 2FA.
+- [ ] **Titular** con la cuenta **del consultorio**: «Reintegrar» → aparece «Confirmá que sos vos» (2FA). Cancelar → sin
+  toast de error y el cobro sigue «Pagado». Confirmar → reintegra. Lo mismo desde Facturación y desde el turno.
+- [ ] La Secretaria y otro profesional ven «Lo reintegra…» sin botón. Doble clic en «Reintegrar» → un solo reintegro.
+- [ ] Con la cuenta caída o sin scope `write` (sandbox) → el mensaje manda a hacerlo desde Mercado Pago o a reconectar.
+
+### 🔴 P0 · Bloquear con una reserva pagándose
+- [ ] Cobros online en **Obligatorio**: desde el turnero reservar y quedarse en el checkout del MP falso sin pagar.
+- [ ] En la agenda, «Bloquear horario» sobre ese horario → **antes** de bloquear aparece el aviso de reservas online
+  pagándose, con el foco en «Volver». «Volver» no bloquea nada. «Bloquear igual» bloquea y anula la reserva.
+- [ ] Repetir con el **candado** del día y con un **día cerrado** (Configuración → profesional → Excepciones: «Guardar
+  igual»; al borrar una excepción que deja regir un cierre: «Borrar igual»).
+- [ ] El paciente que vuelve al checkout no puede pagar; en el resultado ve «El profesional bloqueó ese horario. Elegí
+  otro.». En Cobros el link figura «Horario bloqueado».
+- [ ] Un bloqueo de **sala** no anula reservas.
+
+### 🔴 P0 · Reintento sin cobro duplicado
+- [ ] Rechazar el pago → `/failed` → «Intentar de nuevo» (ahora es un botón) → vuelve al checkout de la **misma** reserva →
+  pagar → «¡Turno reservado!».
+- [ ] Abrir el checkout en **dos pestañas** y aprobar en las dos → un solo turno; el segundo pago se reintegra solo
+  (Cobros: «Duplicado reintegrado») con un aviso «Pago duplicado».
+- [ ] Pagar en una pestaña y tocar «Intentar de nuevo» en otra → no abre un segundo checkout: muestra el turno reservado.
+- [ ] Un pago «pendiente» que vuelve por `/failed` muestra «Procesando», no «Volver a reservar».
+
+### Aviso «Reconectá tu Mercado Pago»
+- [ ] Panel del MP falso → «Forzar reconexión» del profesional → tocar algo que use la cuenta (reintegrar, armar un link
+  o un pago del turnero) → **un** aviso «Reconectá tu Mercado Pago» en la campana (no uno por intento) y la cuenta figura
+  «a reconectar». Reconectar → vuelve a cobrar.
+
+### Inicio por rol
+- [ ] **Secretaria:** «Hola, María» (su nombre, sin «Lic.»); «Hoy hay N sesiones…» con números de **todo** el
+  consultorio; sin «Pacientes con plan en curso» ni «Planes en curso» / «Cerca del alta» (tampoco en «+ Agregar» ni en
+  «Ajustes»). Profesional: «Hoy tenés N…» con lo suyo.
+- [ ] Un turno confirmado de hoy que ya pasó cuenta como realizado; un cancelado no cuenta como ausente.
+- [ ] «Próximos turnos»: subtítulo «Desde ahora»; hoy solo la hora, mañana «Mañana 09:00», otro día «jue 13/11 09:00»;
+  vacío «No hay turnos próximos.».
+- [ ] Fijar indicadores → «Guardar» → toast «Indicadores guardados»; con la red cortada (DevTools → Offline) → aviso de
+  conexión, **nunca** «Algo salió mal».
+
+### Guardado y links
+- [ ] Con la red cortada, guardar en cualquier pantalla tocada en CF5a (imputar, reintegrar, bloqueo, excepción,
+  indicadores, recordatorio de altas, menú rápido de recientes) → «No pudimos conectar. Revisá la conexión…» y la pantalla
+  sigue ahí. El botón dice «Guardando…» apenas se toca; doble clic no manda dos veces.
+- [ ] En Configuración, un link a otra pestaña (los que ya existan) cambia de pestaña sin recargar, pregunta si hay
+  cambios sin guardar y deja el foco y la vista en el destino. Para quien no puede abrir esa pestaña, el texto va sin link.
+- [ ] Drawer de imputar abierto desde el turno → Esc cierra **solo** el de imputar (con su «¿Cerrar igual?» si elegiste
+  algo); el del turno queda.
