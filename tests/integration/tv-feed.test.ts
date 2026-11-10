@@ -246,7 +246,7 @@ describe.skipIf(!RUN)("TV-2d · loadDisplayFeed", () => {
     roomS = (await addRoom(db, A, { locationId: secondaryId, name: "Box Norte" })).roomId;
 
     const maria = await addPatient(db, A, { firstName: "María", lastName: "Zapiola", documentId: "DNI-TV-777", phone: "1155554444" });
-    const ana = await addPatient(db, A, { firstName: "Ana", lastName: "Lopezgarcía", documentId: "DNI-TV-888" });
+    const ana = await addPatient(db, A, { firstName: "Ana Laura", lastName: "Lopezgarcía", documentId: "DNI-TV-888" }); // CF5: nombre compuesto entero
     const lucia = await addPatient(db, A, { firstName: "Lucía", lastName: "Fernandezpaz", documentId: "DNI-TV-999" });
     const norte = await addPatient(db, A, { firstName: "Pedro", lastName: "Norteño" });
     const other = await addPatient(db, A, { firstName: "Otro", lastName: "Excluido" });
@@ -323,7 +323,7 @@ describe.skipIf(!RUN)("TV-2d · loadDisplayFeed", () => {
     expect(feed.dayKey).toBe("2026-11-10");
     expect(feed.locationName).toBe("Sede Centro");
     expect(feed.hero).toMatchObject({ label: "Lucía F.", room: "Box 3", practitioner: practitionerName });
-    expect(labels(feed.waiting)).toEqual(["Ana L.", "Juan P.", "María Z."]);
+    expect(labels(feed.waiting)).toEqual(["Ana Laura L.", "Juan P.", "María Z."]);
     expect(feed.waitingCount).toBe(3);
     expect(labels(feed.recent)).toEqual([]); // el llamado de la sede Norte no se ve acá
     assertNoPhi(feed, id);

@@ -32,6 +32,7 @@ import { publicSurfacesOpenFor } from "@/lib/public-booking-internal";
 import { modulesFor, parseModuleOverrides } from "@/lib/tenant-modules";
 import { publicPractitionerName } from "@/lib/display-name";
 import { buildDisplayFeed, finalizeDisplayFeed, type DisplayFeedRow } from "@/lib/display-feed-state";
+import { givenWordsOf } from "@/lib/patient-short-name";
 import { parseDisplayCookie, secretMatches, type DisplayCookie } from "@/lib/display-pairing-internal";
 import {
   DISPLAY_COOKIE,
@@ -212,6 +213,7 @@ export async function loadDisplayFeed(s: PairedDisplaySession, now: Date): Promi
     startTime: b.scheduledFor,
     status: b.status,
     patientName: b.patient ? `${b.patient.firstName} ${b.patient.lastName}`.trim() : null,
+    ...(b.patient && givenWordsOf(b.patient.firstName) !== undefined ? { patientGivenWords: givenWordsOf(b.patient.firstName) } : {}),
     guestName: b.guestName,
     arrivedAt: b.arrivedAt,
     calledAt: b.calledAt,

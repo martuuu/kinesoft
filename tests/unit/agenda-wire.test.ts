@@ -104,6 +104,9 @@ const ROWS: Record<string, AgendaBookingRow> = {
   servicioLibre: row({ serviceId: "svc_libre", serviceName: "Libre", serviceColor: null }),
   // T3 (C-AS2): cobrado con medio.
   pagadoConMedio: row({ status: "COMPLETED", paymentStatus: "PAID", copagoPaymentMethod: "TRANSFER" }),
+  // CF5 (nombre corto): nombre de pila compuesto y vacío viajan como `gw`.
+  nombreCompuesto: row({ patientName: "María José González", patientGivenWords: 2 }),
+  sinNombreDePila: row({ patientName: " González", patientGivenWords: 0 }),
 };
 
 describe("[PF2-c] cable de la agenda", () => {
@@ -354,6 +357,19 @@ describe("[WA-S7] respuesta del paciente en el cable (`rp`)", () => {
       }
     });
   }
+
+  it("[CF5-SN4] `gw` con plata online, respuesta y obra social: ida y vuelta exacta y compacta", () => {
+    const r: AgendaBookingRow = { ...REPLY.conPlataYObraSocial, patientName: "María José González", patientGivenWords: 2 };
+    const dto = agendaRowToDTO(r);
+    for (const cat of [catalog, withInsurers]) {
+      const [w] = encodeAgendaWire([dto], cat);
+      expect(w.gw).toBe(2);
+      expect(JSON.stringify(decodeAgendaWire([w], cat)[0])).toBe(JSON.stringify(dto));
+    }
+    // Nombre de una palabra: ni la clave ni bytes de más.
+    const [plain] = encodeAgendaWire([agendaRowToDTO(ROWS.neutro)], catalog);
+    expect(Object.keys(plain)).not.toContain("gw");
+  });
 
   it("[WA-S7] `rp` va al final, después de `od`/`po`; en el DTO antes de `insurerKey`", () => {
     const [w] = encodeAgendaWire([agendaRowToDTO(REPLY.conPlataYObraSocial)], catalog);

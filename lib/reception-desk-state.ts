@@ -410,13 +410,13 @@ export function practitionerPulse(
     const line: PractitionerPulse["line"] = current
       ? {
           kind: "with",
-          patient: shortPatientName(current.patientName),
+          patient: shortPatientName(current),
           minutes: Math.max(0, Math.floor((t - ms(current.attendingAt)) / MIN_MS)),
         }
       : called
-        ? { kind: "called", patient: shortPatientName(called.patientName) }
+        ? { kind: "called", patient: shortPatientName(called) }
         : waitingFor
-          ? { kind: "waiting-for", patient: shortPatientName(waitingFor.patientName) }
+          ? { kind: "waiting-for", patient: shortPatientName(waitingFor) }
           : nextRoom
             ? { kind: "room", room: nextRoom }
             : { kind: "idle" };

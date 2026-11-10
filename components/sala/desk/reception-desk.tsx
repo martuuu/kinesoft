@@ -185,7 +185,7 @@ export function ReceptionDesk({
     const t = applyReceptionAction(row, action, new Date());
     void cur.act(row, action).then(() => {
       if (action === "deshacer" || !t.ok) return;
-      setUndoCheck({ id: row.id, action, name: shortPatientName(row.patientName), prevUpdatedAt: row.updatedAt, to: t.to });
+      setUndoCheck({ id: row.id, action, name: shortPatientName(row), prevUpdatedAt: row.updatedAt, to: t.to });
     });
   }, []);
   const runRef = useRef(run);

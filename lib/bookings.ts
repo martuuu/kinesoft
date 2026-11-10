@@ -12,6 +12,7 @@ import { revalidatePath, unstable_cache } from "next/cache";
 import { Prisma, type BookingStatus } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { runWithRls } from "@/lib/rls";
+import { givenWordsOf } from "@/lib/patient-short-name";
 import { getActor } from "@/lib/session";
 import { auditInTx } from "@/lib/audit";
 import { logger } from "@/lib/logger";
@@ -634,6 +635,8 @@ export async function listAgendaBookings(raw: AgendaBookingsQueryInput): Promise
       practitionerId: b.practitionerId,
       patientId: b.patientId,
       patientName: b.patient ? `${b.patient.firstName} ${b.patient.lastName}` : b.guestName ?? "Sin asignar",
+      // Nombre de pila compuesto: cuántas palabras ocupa, para el nombre corto de Sala / avisos («María José G.»).
+      ...(b.patient && givenWordsOf(b.patient.firstName) !== undefined ? { patientGivenWords: givenWordsOf(b.patient.firstName) } : {}),
       patientCondition: null,
       obraSocial,
       copagoCents,

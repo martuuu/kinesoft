@@ -24,7 +24,7 @@
  * {nameMode, now})` y nadie arme keys con otro hash por error. El test la compara contra `node:crypto` con entradas
  * multibyte y de varios bloques. No es para secretos: es un identificador opaco del llamado (el id del turno no sale).
  */
-import { shortPatientName } from "@/lib/patient-short-name";
+import { disambiguateShortNames, shortPatientName } from "@/lib/patient-short-name";
 import { toARDateKey, toARMinutes } from "@/lib/datetime-ar";
 import {
   DisplayFeedSchema,
@@ -48,6 +48,8 @@ export type DisplayFeedRow = {
   status: "PENDING" | "CONFIRMED" | "CANCELLED" | "NO_SHOW" | "COMPLETED";
   /** `firstName lastName` del paciente; `null` en un guest. */
   patientName: string | null;
+  /** Nombre de pila compuesto: cuántas palabras ocupa en `patientName` («María José G.»). Ausente = una palabra. */
+  patientGivenWords?: number;
   guestName: string | null;
   arrivedAt: Date | string | null;
   calledAt: Date | string | null;
@@ -61,19 +63,29 @@ export type DisplayFeedLists = Pick<DisplayFeed, "hero" | "recent" | "waiting" |
 const ms = (d: Date | string) => (typeof d === "string" ? Date.parse(d) : d.getTime());
 const iso = (d: Date | string) => new Date(ms(d)).toISOString();
 
-/** «Turno de las 10:30» con la hora AR del turno (nunca la del host: en Vercel es UTC). */
-function turnTimeLabel(startTime: Date | string): string {
+/** «10:30»: hora AR del turno (nunca la del host: en Vercel es UTC). */
+function hhmm(startTime: Date | string): string {
   const m = toARMinutes(startTime);
-  return `Turno de las ${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** «Turno de las 10:30». */
+function turnTimeLabel(startTime: Date | string): string {
+  return `Turno de las ${hhmm(startTime)}`;
 }
 
 /**
  * Etiqueta pública del turno. SHORT_NAME = `shortPatientName` del paciente o, en un guest, del `guestName`; sin ningún
  * nombre utilizable cae a la hora del turno (mejor que un renglón vacío en la TV). TURN_TIME nunca muestra nombre.
  */
-export function displayLabel(row: Pick<DisplayFeedRow, "startTime" | "patientName" | "guestName">, nameMode: DisplayNameMode): string {
+export function displayLabel(
+  row: Pick<DisplayFeedRow, "startTime" | "patientName" | "guestName" | "patientGivenWords">,
+  nameMode: DisplayNameMode,
+): string {
   if (nameMode === "SHORT_NAME") {
-    const short = shortPatientName(row.patientName ?? row.guestName ?? "");
+    const short = row.patientName
+      ? shortPatientName({ patientName: row.patientName, patientGivenWords: row.patientGivenWords })
+      : shortPatientName(row.guestName ?? "");
     if (short) return short.slice(0, 80);
   }
   return turnTimeLabel(row.startTime);
@@ -84,14 +96,14 @@ export function feedKey(bookingId: string, calledAt: Date | string | null): stri
   return base64url(sha256(utf8(`${bookingId}|${calledAt == null ? "" : iso(calledAt)}`))).slice(0, 16);
 }
 
-function toItem(row: DisplayFeedRow, nameMode: DisplayNameMode): DisplayFeedItem {
+function toItem(row: DisplayFeedRow, nameMode: DisplayNameMode, labels?: ReadonlyMap<string, string>): DisplayFeedItem {
   const text = (s: string | null) => {
     const t = s?.trim();
     return t ? t.slice(0, 80) : null;
   };
   return {
     key: feedKey(row.bookingId, row.calledAt),
-    label: displayLabel(row, nameMode),
+    label: labels?.get(row.bookingId) ?? displayLabel(row, nameMode),
     room: text(row.room),
     practitioner: text(row.practitioner),
     calledAt: row.calledAt == null ? null : iso(row.calledAt),
@@ -117,10 +129,25 @@ export function buildDisplayFeed(rows: readonly DisplayFeedRow[], opts: { nameMo
     .filter((r) => r.arrivedAt != null && r.calledAt == null && r.attendingAt == null && WAITING_STATUSES.has(r.status))
     .sort((a, b) => ms(a.startTime) - ms(b.startTime) || ms(a.arrivedAt!) - ms(b.arrivedAt!) || (a.bookingId < b.bookingId ? -1 : 1));
 
+  // Dos personas en la sala con el mismo nombre corto («María G.» y «María G.»): a las dos se les suma la hora del
+  // turno («María G. · 10:30»), así nadie se levanta cuando llaman a la otra. Se compara entre todos los que la TV
+  // puede mostrar hoy (llamados recientes y los que esperan), no solo los que entran en pantalla.
+  const labels =
+    opts.nameMode === "SHORT_NAME"
+      ? disambiguateShortNames(
+          [...calls, ...waitingRows].map((r) => ({
+            key: r.bookingId,
+            short: displayLabel(r, "SHORT_NAME"),
+            time: hhmm(r.startTime),
+          })),
+        )
+      : undefined;
+  const label80 = labels && new Map([...labels].map(([k, v]) => [k, v.slice(0, 80)] as const));
+
   return {
-    hero: heroRow ? toItem(heroRow, opts.nameMode) : null,
-    recent: recentRows.map((r) => toItem(r, opts.nameMode)),
-    waiting: waitingRows.slice(0, WAITING_MAX).map((r) => toItem(r, opts.nameMode)),
+    hero: heroRow ? toItem(heroRow, opts.nameMode, label80) : null,
+    recent: recentRows.map((r) => toItem(r, opts.nameMode, label80)),
+    waiting: waitingRows.slice(0, WAITING_MAX).map((r) => toItem(r, opts.nameMode, label80)),
     waitingCount: waitingRows.length,
   };
 }

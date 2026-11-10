@@ -3159,7 +3159,7 @@ guardado, 2FA, links, bundle de CF5b) y `wip-20/cf5c-zm.md` (ZM: PHI, server, UX
 | 68, 69 | — | perf | La tx del Mes en Turnos queda justo en el techo de 9 sentencias (sin la del paciente); la base del Mes (MS18) está a 912 B del tope de 24 kB | Mantener los techos; nada más entra a la base | informativa |
 | **76** | baja (PHI) | CF5c | Un invitado cargado con una sola palabra se ve tal cual en el Mes (no hay apellido que acortar) | Dejarlo | ✅ **decidido: se deja** (Martin, 10-nov) |
 | **77** | — | perf | Ratchet del chunk del Mes con 40 B de aire (9.810 / 9.850) | No subirlo sin decisión: lo próximo del Mes va diferido o se recorta antes | ❓ **Martin** (informativa) |
-| **78** | baja | UX | `shortPatientName` con nombre compuesto («María José González») da «María J.» (Sala, Pantalla y Mes) | Mejora futura (C pulido) | ❓ **Martin** (informativa) |
+| **78** | baja | UX | `shortPatientName` con nombre compuesto («María José González») daba «María J.» (Sala, Pantalla y Mes) | Nombre de pila completo + inicial del apellido; la agenda manda `patientGivenWords` (`gw`, compacto) solo con nombre compuesto o vacío; la TV agrega la hora del turno si dos nombres cortos chocan; el mail del profesional usa la misma regla | 🟢 **arreglado** (Martin, 10-nov: «que no confunda a los pacientes cuando son llamados»). `lib/patient-short-name.ts`, `[CF5-SN1..5]` |
 
 Cerradas en la corrida: 1 y 43 (ZF3), 14 (BK: dos columnas), 20 (copy «desde Mercado Pago, no desde Cobros» y UIM sin
 «Reintegrar» con el duplicado fallido), 21, 28 (ACT resuelve `MpAccount.status` al reintegrar), 29 (H-RACE-1), 31 (INT:

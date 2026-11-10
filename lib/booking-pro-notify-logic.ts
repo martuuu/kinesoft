@@ -12,6 +12,7 @@
  *  - Día y hora en hora argentina con `lib/datetime-ar.ts`: en Vercel el host es UTC, y un turno de las 23:30 AR
  *    (02:30 UTC del día siguiente) con `getDay`/`getHours` diría «mar 3/11 02:30» y abriría la agenda del día que no es.
  */
+import { shortNameFromParts } from "@/lib/patient-short-name";
 import { toARDateKey, toARDow, toARMinutes } from "@/lib/datetime-ar";
 import type { PushPayload } from "@/lib/web-push-types";
 
@@ -34,15 +35,16 @@ function clip(s: string, max: number): string {
 }
 
 /**
- * «Juan P.»: el PRIMER nombre y la inicial del primer apellido. Solo el primer nombre a propósito (D-CF2-11 pide lo
- * mínimo para reconocer el turno; «María José Pérez» queda «María P.»). Sin nombre → «P.»; sin nada → «Paciente».
- * Un salto o un control en el nombre corta ahí la palabra: el turnero es público y el texto termina en un asunto.
+ * «Juan P.» / «María José P.»: la misma regla de nombre corto que la Sala, la TV y el Mes (`shortNameFromParts`,
+ * Martin 10-nov: nombre de pila completo + inicial del apellido, sin partículas: «de la Fuente» → «F.»). Antes era
+ * solo la primera palabra y la primera letra del apellido («María D.»). Sin nombre → «P.»; sin nada → «Paciente».
+ * Un salto o un control en el nombre corta ahí: el turnero es público y el texto termina en un asunto.
  */
 export function patientShortName(first: string | null | undefined, last: string | null | undefined): string {
-  const firstWord = oneLine(first).split(" ")[0] ?? "";
-  const lastInitial = Array.from(oneLine(last))[0]?.toLocaleUpperCase("es-AR") ?? "";
-  const initial = lastInitial ? `${lastInitial}.` : "";
-  return [firstWord, initial].filter(Boolean).join(" ") || "Paciente";
+  // El nombre de pila se corta en el primer salto o control (lo tipea el paciente en el turnero: «Juan\nBcc: …» queda
+  // «Juan»); el apellido solo aporta su inicial.
+  const given = (first ?? "").split(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/)[0];
+  return shortNameFromParts(oneLine(given), oneLine(last)) || "Paciente";
 }
 
 const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;

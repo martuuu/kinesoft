@@ -201,13 +201,13 @@ import { shortPatientName } from "@/lib/patient-short-name";
  * solo el nombre.
  */
 export function callAnnouncement(
-  entry: { row: Pick<BookingDTO, "patientName"> } | Pick<BookingDTO, "patientName">,
+  entry: { row: Pick<BookingDTO, "patientName" | "patientGivenWords"> } | Pick<BookingDTO, "patientName" | "patientGivenWords">,
   roomName: string | null,
   practitionerName: string | null
 ): string {
   const row = "row" in entry ? entry.row : entry;
   const where = roomName ?? practitionerName;
-  const who = shortPatientName(row.patientName);
+  const who = shortPatientName(row);
   return where ? `Pase ${who} · ${where}` : `Pase ${who}`;
 }
 

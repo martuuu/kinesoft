@@ -10,6 +10,7 @@
  * `clinical.read`, y la Secretaria); BILLING no entra.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { shortPatientName } from "@/lib/patient-short-name";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { listSalaBookings } from "@/lib/sala-bookings";
@@ -131,6 +132,24 @@ describe.skipIf(!RUN)("FX2a · listSalaBookings (PD-13 proyectado en el server)"
       expectNoClinical(rows);
     } finally {
       await db.booking.update({ where: { id: ids.owner }, data: { onlineDepositCents: 0 } });
+    }
+  });
+
+  it("[CF5-SN5] nombre de pila compuesto: la sala recibe el corte y anuncia «María José G.»", async () => {
+    const b = await db.booking.findUniqueOrThrow({ where: { id: ids.owner }, select: { patientId: true } });
+    const before = await db.patient.findUniqueOrThrow({ where: { id: b.patientId! }, select: { firstName: true, lastName: true } });
+    await db.patient.update({ where: { id: b.patientId! }, data: { firstName: "María José", lastName: "González" } });
+    try {
+      asUser(A.userId);
+      const rows = await listSalaBookings({ from: window.start, to: window.end });
+      const r = rows.find((x) => x.id === ids.owner)!;
+      expect(r.patientName).toBe("María José González");
+      expect(r.patientGivenWords).toBe(2);
+      expect(shortPatientName(r)).toBe("María José G.");
+      // Nombre de una palabra: la clave no viaja.
+      expect(Object.keys(rows.find((x) => x.id === ids.kine)!)).not.toContain("patientGivenWords");
+    } finally {
+      await db.patient.update({ where: { id: b.patientId! }, data: before });
     }
   });
 

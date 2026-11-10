@@ -36,6 +36,8 @@ export type AlertRow = {
   id: string;
   practitionerId: string;
   patientName: string;
+  /** Nombre de pila compuesto (`shortPatientName`): ausente = una palabra. */
+  patientGivenWords?: number;
   scheduledFor: Date | string;
   status: string;
   roomId: string | null;
@@ -52,6 +54,7 @@ export type Announcement = {
   key: string;
   bookingId: string;
   patientName: string;
+  patientGivenWords?: number;
   scheduledFor: string;
   practitionerId: string;
   roomId: string | null;
@@ -111,6 +114,7 @@ function diff(
       key,
       bookingId: r.id,
       patientName: r.patientName,
+      ...(typeof r.patientGivenWords === "number" ? { patientGivenWords: r.patientGivenWords } : {}),
       scheduledFor: iso(r.scheduledFor) as string,
       practitionerId: r.practitionerId,
       roomId: r.roomId,
@@ -191,7 +195,7 @@ export function hhmmAR(d: Date | string): string {
 
 /** «Llegó María G. · 10:30» (la hora es la del turno: así sabe cuál de sus pacientes es). */
 export function formatArrival(a: Announcement): string {
-  return `Llegó ${shortPatientName(a.patientName)} · ${hhmmAR(a.scheduledFor)}`;
+  return `Llegó ${shortPatientName(a)} · ${hhmmAR(a.scheduledFor)}`;
 }
 
 /** «Pase María G. · Consultorio 2 · Dra. Pérez»; sin sala o sin nombre, se omite ese tramo. */
@@ -199,7 +203,7 @@ export function formatCall(
   a: Announcement,
   names: { roomName: string | null; practitionerName: string | null },
 ): string {
-  return [`Pase ${shortPatientName(a.patientName)}`, names.roomName, names.practitionerName]
+  return [`Pase ${shortPatientName(a)}`, names.roomName, names.practitionerName]
     .filter((s): s is string => !!s)
     .join(" · ");
 }
@@ -210,7 +214,7 @@ export function formatGroupTitle(type: AnnouncementType, n: number): string {
 
 /** «María G., Juan P. y 2 más» para la descripción del toast agrupado. */
 export function formatGroupDescription(items: ReadonlyArray<Announcement>, max = 3): string {
-  const names = items.map((a) => shortPatientName(a.patientName));
+  const names = items.map((a) => shortPatientName(a));
   if (names.length <= max) {
     return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
   }

@@ -95,8 +95,8 @@
   `LEGAL_VERSION`, **se mantiene** · (76) invitado de una palabra tal cual en el Mes, **se deja** · **AFIP se difiere: no
   entra en el Bloque C** (sigue en D) · **chat interno, diferido** (es muy grande). Quedan con su default, sin respuesta
   explícita: (11) CF4 con M25 sola primero · (13) saldo de planes con la seña, avisar a TMP · (33) la imputación se ve en
-  el comprobante, no en la fila del turno · (77) ratchet del Mes con 40 B de aire, sin subirlo · (78) «María J.» como
-  mejora futura · (D-CF5-MES11) Carga visible para todo el que ve el Mes.
+  el comprobante, no en la fila del turno · (77) ratchet del Mes con 40 B de aire, sin subirlo · (D-CF5-MES11) Carga visible para todo el que ve el Mes. (78) Nombre de pila compuesto: **arreglado** el 10-nov
+  («María José G.» en Sala, TV, avisos, Mes y mail; en la TV, la hora del turno si dos nombres cortos chocan).
 - **CF5 · backlog** (C pulido): `actions.duplicateRefundFailed` en la vista (34) · copy de «reintegrar la seña» del
   duplicado de un link anulado (48) · E2E del reintegro con 2FA (50) · el cron no barre un reintegro pedido viejo (49) ·
   `runCoalesced` en el hook (53) · hint de «Servicios y precios de Mi agenda» más corto (58) · baseline de perf (3) ·

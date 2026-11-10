@@ -22,8 +22,8 @@ describe("[CF2-SE] patientShortName", () => {
   });
 
   it("[CF2-SE11] solo el primer nombre y la inicial del primer apellido; mayúscula y espacios normalizados", () => {
-    expect(patientShortName("  juan pablo ", " pérez  gómez")).toBe("juan P.");
-    expect(patientShortName("María José", "de la Fuente")).toBe("María D.");
+    expect(patientShortName("  juan pablo ", " pérez  gómez")).toBe("juan pablo P.");
+    expect(patientShortName("María José", "de la Fuente")).toBe("María José F.");
     expect(patientShortName("Iñaki", "ñandú")).toBe("Iñaki Ñ.");
   });
 

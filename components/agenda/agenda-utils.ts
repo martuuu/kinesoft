@@ -16,6 +16,8 @@ export type BookingDTO = {
   practitionerId: string;
   patientId: string | null;
   patientName: string;
+  /** Nombre de pila compuesto: cuántas palabras ocupa en `patientName` (ver `AgendaBookingRow`). Ausente = una. */
+  patientGivenWords?: number;
   patientCondition: string | null;
   /** Obra social ("Particular" when uninsured/guest). */
   obraSocial: string;
@@ -181,6 +183,8 @@ export function toBookingDTO(row: BookingRow | AgendaBookingRow): BookingDTO {
     ...compactRoomField(row),
     ...compactCalledField(row),
     ...compactPlanFields(row),
+    // Al final del bloque de la agenda (el orden de claves es contrato del cable: `gw` va después de `pd`).
+    ...(typeof row.patientGivenWords === "number" ? { patientGivenWords: row.patientGivenWords } : {}),
   };
 }
 

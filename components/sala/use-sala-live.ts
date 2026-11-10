@@ -279,7 +279,7 @@ export function useSalaLive({
       // regiones vivas diciendo lo mismo se pisan en el lector.
       if (action !== "llamar") {
         const after = sortForReception([begun.optimistic], new Date())[0];
-        setSrAnnounce(`${shortPatientName(b.patientName)}: ${after ? stateTagText(after) : RECEPTION_ACTION_LABEL[action]}`);
+        setSrAnnounce(`${shortPatientName(b)}: ${after ? stateTagText(after) : RECEPTION_ACTION_LABEL[action]}`);
       }
 
       let res: Awaited<ReturnType<typeof markReceptionAction>>;
@@ -307,10 +307,10 @@ export function useSalaLive({
       setFocusReq((f) => ({ id: b.id, n: (f?.n ?? 0) + 1 }));
       // Un «Pase …» de un llamado que no se guardó no puede quedar en pantalla.
       setCall((c) => (c && c.id === b.id ? null : c));
-      setSrAnnounce(`${shortPatientName(b.patientName)}: no se guardó el cambio.`);
+      setSrAnnounce(`${shortPatientName(b)}: no se guardó el cambio.`);
       if (isStaleError(res.error)) {
         toastRef.current.warning(SALA_COPY.stale, {
-          description: `Actualizamos la sala con lo último de ${shortPatientName(b.patientName)}. Revisalo y reintentá.`,
+          description: `Actualizamos la sala con lo último de ${shortPatientName(b)}. Revisalo y reintentá.`,
         });
         void refetch();
       } else {

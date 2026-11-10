@@ -186,6 +186,11 @@ export type BatchDateOutcome = {
  *     Son la fuente para la UI (no deducirlos de `patientAccess`).
  */
 export type AgendaBookingRow = BookingRow & {
+  /**
+   * Cuántas palabras ocupa el nombre de pila dentro de `patientName`, SOLO si es compuesto («María José»: 2) o vacío
+   * (0). Ausente con un nombre de una palabra o en un invitado. Lo usa `shortPatientName` («María José G.», no «María J.»).
+   */
+  patientGivenWords?: number;
   /** Sobreturno (reemplaza el prefijo "[SOBRETURNO]" de notes, M-agenda). */
   isOverbooked: boolean;
   /** null = sede principal (contrato de M-agenda; el loader lo normaliza igual). */

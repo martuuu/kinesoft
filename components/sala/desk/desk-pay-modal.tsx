@@ -92,7 +92,7 @@ export function DeskPayModal({
 
   async function confirm() {
     if (!row || saving || !canCollectRow(viewer, row)) return;
-    const name = shortPatientName(row.patientName);
+    const name = shortPatientName(row);
     if (SETTLED.has(row.paymentStatus ?? "UNPAID")) {
       toast.info(`${name} ya tenía el cobro registrado`);
       onClose();

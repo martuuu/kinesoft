@@ -151,6 +151,8 @@ const FIELDS: ReadonlyArray<Field> = [
   { key: "plan", wire: "pl" },
   { key: "serviceDiscipline", wire: "sd" },
   { key: "patientActiveLinkedPlanDisciplines", wire: "pd" },
+  // Nombre de pila compuesto (`shortPatientName`): compacto, solo cuando el nombre de pila tiene más de una palabra.
+  { key: "patientGivenWords", wire: "gw" },
   // T5 (C-TP10): al final y compactas (ausentes cuando son neutras, ver `agendaRowToDTO`): un turno sin plata online
   // no suma bytes ni claves.
   { key: "onlineDepositCents", wire: "od" },

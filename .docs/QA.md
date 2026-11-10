@@ -1325,6 +1325,13 @@ sobreturno, un invitado y una reserva del turnero en pasarela. Probar a **1366×
   apellido completo; en DevTools → Network, la respuesta del Mes tampoco lo trae.
 - [ ] Facturación y la Secretaria ven los nombres (ven la Semana). Un invitado «Pérez, Juan» sale «Juan P.»; uno de una
   sola palabra sale tal cual (fila 76).
+- [ ] **Nombre de pila compuesto** (fila 78, regla de Martin del 10-nov): un paciente «María José» «González» se ve
+  «María José G.» en el Mes, la Sala (tablero, escritorio y anuncio «Pase …»), el toast de llegada o llamado, la
+  pantalla TV y el mail «Nuevo turno online» del profesional. Antes salía «María J.». Uno con apellido «de la Torre»
+  sale «… T.», nunca «… d.».
+- [ ] **TV, dos nombres cortos iguales:** con «María González» y «María Gómez» el mismo día (una llamada y otra
+  esperando), la pantalla muestra «María G. · 10:00» y «María G. · 10:30» (la hora del turno). Con nombres distintos
+  no aparece la hora.
 
 ### Turnos
 - [ ] Los turnos son de los profesionales elegidos en el filtro; con más de uno visible, cada línea lleva las iniciales

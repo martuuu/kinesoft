@@ -22,7 +22,7 @@
 import type { BookingStatus, PaymentStatus } from "@prisma/client";
 import { isPublicReservation, isUnpaidPublicPending } from "@/lib/booking-capacity";
 import { toARDateKey, toARMinutes } from "@/lib/datetime-ar";
-import { shortPatientName } from "@/lib/patient-short-name";
+import { shortNameFromParts, shortPatientName } from "@/lib/patient-short-name";
 import type { DayKey } from "@/lib/availability/types";
 import {
   MONTH_DAY_LIST_MAX,
@@ -112,13 +112,11 @@ export function pickMonthTurnos(
 }
 
 /**
- * Nombre corto del turno: paciente → `shortPatientName("firstName lastName")` («María González» → «María G.»; las
- * partículas en minúscula no dan inicial); invitado → `shortPatientName(guestName)`; si no, «Sin asignar».
- *
- * Bordes que se cubren a propósito para que el apellido NUNCA salga entero:
- *   - paciente sin nombre de pila (`firstName` vacío): `shortPatientName` devolvería la primera palabra del apellido
- *     entera; acá va solo su inicial («Z.»).
- *   - paciente que no vino en `names` (otro consultorio o borrado entre lecturas): «Sin asignar», no se inventa.
+ * Nombre corto del turno (`lib/patient-short-name.ts`, fuente única): paciente → nombre de pila completo + inicial
+ * del apellido desde los dos campos de la base («María José González» → «María José G.»; sin nombre de pila, solo
+ * «G.»: el apellido NUNCA sale entero); invitado → `shortPatientName(guestName)` (que da vuelta «Pérez, Juan» →
+ * «Juan P.»; una sola palabra queda tal cual, decisión de Martin del 10-nov). Paciente que no vino en `names` (otro
+ * consultorio o borrado entre lecturas): «Sin asignar», no se inventa.
  */
 export function monthTurnoName(
   row: Pick<MonthTurnoRow, "patientId" | "guestName">,
@@ -127,21 +125,11 @@ export function monthTurnoName(
   if (row.patientId) {
     const n = names.get(row.patientId);
     if (!n) return NO_ASSIGNED;
-    const first = n.firstName.trim();
-    const last = n.lastName.trim();
-    if (!first) return last ? `${last.charAt(0).toUpperCase()}.` : NO_ASSIGNED;
-    return shortPatientName(`${first} ${last}`) || NO_ASSIGNED;
+    return shortNameFromParts(n.firstName, n.lastName) || NO_ASSIGNED;
   }
   const guest = row.guestName?.trim();
   if (!guest) return NO_ASSIGNED;
-  // CF5-ZF5 (ZM-3): el invitado es texto libre (`guestName`, ≤ 120). Tipeado «Pérez, Juan» (apellido primero, con
-  // coma) salía «Pérez, J.»: el apellido viajaba entero a todos los roles. Se da vuelta a «Juan Pérez» → «Juan P.».
-  // Solo en el Mes: `shortPatientName` lo usan Sala y la Pantalla y no se toca acá.
-  // Una sola palabra («Pérez») NO se distingue de un nombre de pila y queda como está (decisión de Martin pendiente,
-  // default: dejarla): en invitados el nombre corto depende de cómo lo tipeó la recepción.
-  const comma = /^([^,]+),\s*(.+)$/.exec(guest);
-  const ordered = comma ? `${comma[2].trim()} ${comma[1].trim()}` : guest;
-  return shortPatientName(ordered) || NO_ASSIGNED;
+  return shortPatientName(guest) || NO_ASSIGNED;
 }
 
 /**
