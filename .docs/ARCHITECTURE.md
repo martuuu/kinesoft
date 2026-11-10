@@ -3035,7 +3035,7 @@ since BO4).
   porque `next build` inlinea Supabase del `.env`, que puede ser prod. Comando en TESTING «Build local».
 - Migrations + env split: see [DEPLOYMENT.md](DEPLOYMENT.md).
 
-### Chunks por layout de sección (CF5, ZF7, 11-nov)
+### Chunks por layout de sección (CF5, ZF7, 10-nov)
 
 En el App Router el layout y la página son entradas de webpack separadas que el navegador baja juntas. Con el `minSize`
 de 20 kB de splitChunks, un módulo compartido por «layout + páginas» que no llegaba al mínimo se copiaba una vez del lado
