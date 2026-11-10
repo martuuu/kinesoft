@@ -163,3 +163,40 @@ describe("[WA-U2] WhatsApp: solo el badge mínimo en el first load; la sección 
     expect(WA_ANY.test("@/lib/booking-money-badge")).toBe(false);
   });
 });
+
+/**
+ * [CF5-MES27] Mes con Turnos y Carga (CF5c, `cf5-design-mes.md` §5): `/agenda` está en 179,4 / 180 kB y todo lo del Mes
+ * (toggle, panel del día, modelos de Turnos y Carga, formateadores) vive en el chunk `month`. La agenda solo le pasa
+ * props y navega; un import estático de la vista o de sus modelos los metería enteros al first load.
+ */
+describe("[CF5-MES27] agenda-client no importa estáticamente el Mes", () => {
+  const MONTH_HEAVY = /(?:^|\/)(?:views\/month-[^/]*|lib\/agenda-month-(?:view-state|load|turnos))$/;
+
+  it("[CF5-MES27] el detector reconoce los módulos del Mes (y deja pasar tipos e `import()`)", () => {
+    const src = [
+      'import { MonthView } from "./views/month-view";',
+      'import { a } from "@/components/agenda/views/month-day-panel";',
+      'import { b } from "@/lib/agenda-month-view-state";',
+      'import { c } from "@/lib/agenda-month-load";',
+      'import { d } from "@/lib/agenda-month-turnos";',
+      'import type { AgendaMonthSummary } from "@/lib/agenda-month-types";',
+      'import type { X } from "@/lib/agenda-month-view-state";',
+      'const M = dynamic(() => import("./views/month-view"));',
+    ].join("\n");
+    expect(staticValueSpecifiers(src).filter((s) => MONTH_HEAVY.test(s))).toEqual([
+      "./views/month-view",
+      "@/components/agenda/views/month-day-panel",
+      "@/lib/agenda-month-view-state",
+      "@/lib/agenda-month-load",
+      "@/lib/agenda-month-turnos",
+    ]);
+    expect(MONTH_HEAVY.test("@/lib/agenda-month-types")).toBe(false);
+  });
+
+  it("[CF5-MES27] components/agenda/agenda-client.tsx no los importa; la vista del Mes baja por `import()`", () => {
+    const src = read("components/agenda/agenda-client.tsx");
+    expect(staticValueSpecifiers(src).filter((s) => MONTH_HEAVY.test(s))).toEqual([]);
+    // Anti-false-green: el Mes sigue existiendo en la agenda, diferido.
+    expect(src).toMatch(/import\(\s*["']\.\/views\/month-view["']\s*\)/);
+  });
+});

@@ -348,13 +348,30 @@ export function agendaHref(p: {
   selectedIds?: ReadonlyArray<string>;
   /** [AS-2o] filtro de obra social ya efectivo (`effectiveInsurerFilter`); null/ausente = sin `?os=`. */
   insurerKey?: string | null;
+  /**
+   * [CF5-MES24] Turno a abrir en el destino (`?open=<id>`, el mismo parámetro que «Ver turno» de /sala). Va al final y
+   * solo si viene: sin él la URL es idéntica a la de antes de CF5.
+   */
+  open?: string | null;
 }): string {
   const sp = new URLSearchParams({ view: p.view, date: p.dayKey });
   if (p.selectedIds && p.selectedIds.length > 0) sp.set("pros", p.selectedIds.join(","));
   // [AS-2o] Como `pros`: el filtro de obra social viaja en la URL para que navegar de día/semana, un refresh o un
   // link lo conserven (antes `go()` armaba la URL de cero y lo perdía).
   if (p.insurerKey) sp.set("os", p.insurerKey);
+  if (p.open) sp.set("open", p.open);
   return `/agenda?${sp.toString()}`;
+}
+
+/**
+ * [CF5-MES26] ¿Qué turno abrir cuando cambia `openBookingId` sin remontar? Un `router.push` dentro de /agenda no
+ * remonta `AgendaClient` (Next 14.2.35 arma la key de la página sin los search params, `layout-router.js:447`), así que
+ * el estado inicial de `editing` no vuelve a leer `?open=`. La agenda guarda el último id visto (`seen`, arranca en el del
+ * montaje, que ya abrió el estado inicial) y abre solo uno distinto; como `seen` vuelve a null con la prop, el mismo turno
+ * se puede reabrir después de pasar por una URL sin `open` (Mes → Día → Mes → Día).
+ */
+export function openOnParamChange(seen: string | null | undefined, id: string | null | undefined): string | null {
+  return id && id !== seen ? id : null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

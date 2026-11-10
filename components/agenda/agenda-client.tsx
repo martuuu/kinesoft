@@ -82,6 +82,7 @@ import {
   insurerAccessHiddenLabel,
   isDayScoped,
   mergeBookingOverrides,
+  openOnParamChange,
   roomsInScope,
   scopeHeadingOf,
   segmentOf,
@@ -712,8 +713,17 @@ export function AgendaClient(props: Props) {
   // [CF2-AG1] `?open=<id>` (mismo criterio que `?new=1`): el drawer ya arrancó abierto (estado inicial de `editing`); el
   // parámetro se saca SIEMPRE, también si el turno no estaba en la semana (otro día, borrado): un refresh no tiene que
   // reintentar ni abrir un turno viejo.
+  // [CF5-MES26] Y cuando la prop CAMBIA sin remontar (Mes mobile → Día con `?open=`, D-CF5-8: `router.push` no remonta la
+  // agenda), abre acá. `openSeen` arranca en el id del montaje (ese lo abrió el estado inicial) y sigue a la prop, así el
+  // mismo turno se reabre después de pasar por una URL sin `open` (`openOnParamChange`).
+  const openSeen = useRef(props.openBookingId);
   useEffect(() => {
-    if (!props.openBookingId) return;
+    const id = props.openBookingId;
+    const show = openOnParamChange(openSeen.current, id);
+    openSeen.current = id;
+    const b = props.bookings.find((x) => x.id === show);
+    if (b) setEditing(b);
+    if (!id) return;
     try {
       const next = withoutOpenParam(window.location.href);
       if (next) window.history.replaceState(null, "", next);
@@ -721,7 +731,7 @@ export function AgendaClient(props: Props) {
       /* sin history: queda el parámetro, el drawer ya se abrió */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [props.openBookingId]);
 
   // ── Capabilities y profesionales ───────────────────────────────────────────
   const caps = useMemo(() => capabilitySet(props.capabilities), [props.capabilities]);
@@ -1349,8 +1359,10 @@ export function AgendaClient(props: Props) {
   }, [dayKey, hours.start]);
 
   // ── Navegación (DayKeys AR, `lib/agenda-client-state`) ─────────────────────
-  const go = (next: { view?: AgendaView; dayKey?: string }) =>
-    router.push(agendaHref({ view: next.view ?? view, dayKey: next.dayKey ?? dayKey, selectedIds, insurerKey }));
+  const go = (next: { view?: AgendaView; dayKey?: string; open?: string }) =>
+    router.push(
+      agendaHref({ view: next.view ?? view, dayKey: next.dayKey ?? dayKey, selectedIds, insurerKey, open: next.open })
+    );
   const segment = segmentOf(view);
   // CF2 (A.4, A-K): Día / Semana / Mes / Lista / Recepción. «Mes» solo con `agenda.viewAll` (la puerta del resumen).
   const segments: ViewSegment[] = [
@@ -1680,7 +1692,12 @@ export function AgendaClient(props: Props) {
                     hideNoShow={!visibility.showNoShow}
                     showSaturday={agenda.agendaShowSaturday}
                     showSunday={agenda.agendaShowSunday}
-                    onPickDay={(k) => go({ view: dayViewFor(prefs.mode, practitionerCount, roomCount), dayKey: k })}
+                    density={prefs.density}
+                    initialMode={prefs.monthMode}
+                    // [CF5-MES25] Un turno de la lista del día (mobile) abre el Día con su drawer (`?open=`).
+                    onPickDay={(k, o) =>
+                      go({ view: dayViewFor(prefs.mode, practitionerCount, roomCount), dayKey: k, open: o?.open })
+                    }
                     onCounts={setMonthCounts}
                   />
                 )}

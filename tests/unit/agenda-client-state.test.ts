@@ -943,3 +943,53 @@ describe("[AS-2o] ?os= y filtro efectivo", () => {
     expect(agendaHref({ view: "week", dayKey: "2026-09-30", insurerKey: null })).toBe("/agenda?view=week&date=2026-09-30");
   });
 });
+
+import { openOnParamChange } from "@/lib/agenda-client-state";
+
+/**
+ * [CF5-MES24] Mes → Día con el turno abierto (D-CF5-8, mobile): `agendaHref` suma `?open=<id>` al final. Sin `open`, la
+ * URL es la de siempre (todo lo que navega hoy por `go()` no cambia ni un carácter).
+ */
+describe("[CF5-MES24] agendaHref con `open`", () => {
+  it("[CF5-MES24] con `open` lo agrega al final; sin `open` (o vacío/null) es idéntica a la de hoy", () => {
+    const base = { view: "timeline" as const, dayKey: "2026-11-10", selectedIds: ["a", "b"], insurerKey: "ins_osde" };
+    expect(agendaHref({ ...base, open: "bk_1" })).toBe(
+      "/agenda?view=timeline&date=2026-11-10&pros=a%2Cb&os=ins_osde&open=bk_1"
+    );
+    expect(agendaHref({ view: "practitioner", dayKey: "2026-11-10", open: "bk_1" })).toBe(
+      "/agenda?view=practitioner&date=2026-11-10&open=bk_1"
+    );
+    for (const open of [undefined, null, ""]) {
+      expect(agendaHref({ ...base, open })).toBe(agendaHref(base));
+    }
+    expect(agendaHref(base)).toBe("/agenda?view=timeline&date=2026-11-10&pros=a%2Cb&os=ins_osde");
+  });
+});
+
+/**
+ * [CF5-MES26] `?open=` sin remontar: un `router.push` dentro de /agenda no remonta `AgendaClient` (Next 14.2 arma la key
+ * de la página sin los search params), así que el estado inicial de `editing` no vuelve a correr. La agenda recuerda el
+ * último `openBookingId` visto (ref `openSeen`) y abre solo cuando cambia a un id nuevo; vuelve a null → se puede
+ * reabrir el mismo id. Secuencia como la vive el effect: (visto, prop) → qué abrir.
+ */
+describe("[CF5-MES26] openOnParamChange", () => {
+  it("[CF5-MES26] el id del montaje no reabre (ya lo abrió el estado inicial); uno nuevo sí; el mismo no", () => {
+    expect(openOnParamChange("b1", "b1")).toBeNull();
+    expect(openOnParamChange(null, "b1")).toBe("b1");
+    expect(openOnParamChange("b1", "b2")).toBe("b2");
+    expect(openOnParamChange("b2", null)).toBeNull();
+    expect(openOnParamChange("b2", undefined)).toBeNull();
+    expect(openOnParamChange(null, "")).toBeNull();
+  });
+
+  it("[CF5-MES26] secuencia: montaje b1 → Mes (null) → b1 de nuevo reabre; repetir b1 no", () => {
+    let seen: string | null = "b1"; // montaje con ?open=b1: lo abre el estado inicial
+    const opened: string[] = [];
+    for (const prop of [null, "b1", "b1", "b2", null, null, "b2"] as const) {
+      const id = openOnParamChange(seen, prop);
+      if (id) opened.push(id);
+      seen = prop;
+    }
+    expect(opened).toEqual(["b1", "b2", "b2"]);
+  });
+});
