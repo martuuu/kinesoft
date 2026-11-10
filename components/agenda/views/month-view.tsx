@@ -137,6 +137,32 @@ export function monthFetchPlan(
   return { query: monthQueryFor(want), delayMs };
 }
 
+/**
+ * CF5-ZF5 (ZM-2): ¿el extra del modo que se mira falló? Con base presente, un pedido del modo que fallaba dejaba la
+ * grilla en silencio (sin %, sin líneas) y con `aria-busy` para siempre: el `planKey` no cambiaba y no se re-pedía. La
+ * falla se recuerda por el pedido (`JSON.stringify(query)`), así otro mes, sede, modo o selección no la heredan.
+ */
+export function monthExtraFailed(extraFailure: string | null, plan: { query: AgendaMonthQueryInput } | null): boolean {
+  return !!plan && extraFailure !== null && extraFailure === JSON.stringify(plan.query);
+}
+
+/** `aria-busy` de la grilla: el extra viaja (sin interino). Si falló, NO: un busy perpetuo calla la grilla en NVDA/JAWS. */
+export function monthGridBusy(pick: Pick<MonthDataPick, "exact" | "stale"> | null, extraFailed: boolean): boolean {
+  return !!pick && !pick.exact && !pick.stale && !extraFailed;
+}
+
+/** Aviso de la falla del extra, SIN hooks (el render test invoca el `onClick` real de «Reintentar»). */
+export function MonthExtraFailure({ mode, onRetry }: { mode: AgendaMonthMode; onRetry: () => void }) {
+  return (
+    <p className={styles.note} role="status" data-month-extra-failure={mode}>
+      {mode === "carga" ? "No pudimos cargar la carga del mes." : "No pudimos cargar los turnos del mes."}{" "}
+      <Button variant="ghost" size="sm" onClick={onRetry}>
+        Reintentar
+      </Button>
+    </p>
+  );
+}
+
 export type MonthCache = {
   /** El `initial` con el que se pidió todo lo de `list` (identidad). */
   base: AgendaMonthSummary | null;
@@ -345,6 +371,17 @@ function TurnoLines({ turnos }: { turnos: MonthTurnosCellModel }) {
         >
           <span className={styles.lineTime}>{l.time}</span>
           <span className={styles.lineName}>{l.name}</span>
+          {/* ZM-4: el estado también a la vista (el aria-label del botón ya lo dice; esto va dentro del aria-hidden). */}
+          {l.pending && (
+            <span className={styles.lineFlag} data-month-flag="pending" title="Pendiente de pago">
+              Pend.
+            </span>
+          )}
+          {l.overbooked && (
+            <span className={styles.lineFlag} data-month-flag="overbooked" title="Sobreturno">
+              ▲
+            </span>
+          )}
           {l.initials && l.practitionerName && (
             <span className={styles.lineBadge}>
               <PractitionerBadge initials={l.initials} name={l.practitionerName} size={14} decorative />
@@ -550,6 +587,8 @@ export function MonthView(props: MonthViewProps) {
   // ── Cache ────────────────────────────────────────────────────────────────────────────────────────────────────────
   const [cache, setCache] = useState<MonthCache>(EMPTY_MONTH_CACHE);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  /** ZM-2: el pedido del extra (no en vivo) que falló con base presente, como `JSON.stringify(query)`. */
+  const [extraFailure, setExtraFailure] = useState<string | null>(null);
   const candidates = useMemo(() => monthCandidates(cache, initial), [cache, initial]);
   const pick = useMemo(() => pickMonthData(candidates, want), [candidates, want]);
   const summary = pick?.base ?? null;
@@ -560,9 +599,15 @@ export function MonthView(props: MonthViewProps) {
     liveRef.current = { ...liveRef.current, want, initial, hasSummary: summary != null };
   });
   const seq = useRef(0);
+  // Precarga del modo inactivo (hover / foco del toggle), una vez por grilla y selección. Va antes de `request`: un
+  // pedido en vivo la vacía (ZM-6).
+  const prefetched = useRef(new Set<string>());
 
   const request = useCallback(async (query: AgendaMonthQueryInput, opts: { live?: boolean } = {}) => {
     const my = ++seq.current;
+    const queryKey = JSON.stringify(query);
+    // Se vuelve a intentar ese mismo extra (plan, «Reintentar» o precarga): el aviso de falla se va mientras viaja.
+    if (!opts.live) setExtraFailure((f) => (f === queryKey ? null : f));
     const base = liveRef.current.initial;
     const key = `${query.from}|${query.to}|${query.locationId ?? ""}`;
     let res: Awaited<ReturnType<typeof getAgendaMonthSummary>> | null = null;
@@ -574,12 +619,19 @@ export function MonthView(props: MonthViewProps) {
     // Mientras volaba, el usuario cambió de mes o de sede: esta respuesta ya no corresponde a la grilla.
     if (res && res.ok && monthSummaryMatches(res.data, liveRef.current.want)) {
       const data = res.data;
+      // ZM-6: el pedido en vivo descarta los extras de los otros modos (`monthCacheAdd`): sin vaciar el registro, el
+      // próximo hover no volvía a precargar y el cambio de modo dejaba de ser instantáneo después de cualquier aviso.
+      if (opts.live) prefetched.current.clear();
       setCache((c) => monthCacheAdd(c, base, my, data, opts));
       setFailure(null);
+      setExtraFailure((f) => (f === queryKey ? null : f));
       return;
     }
     // Un re-pedido en vivo que falla no tapa lo que se ve: el error solo se muestra si no hay nada que mostrar.
     if (!liveRef.current.hasSummary) setFailure({ key, message: res && !res.ok ? res.error : LOAD_ERROR });
+    // ZM-2: con base presente, el extra del modo no llegó: se avisa y se deja reintentar (el `planKey` no cambia, así
+    // que el effect no lo vuelve a pedir solo). Un re-pedido en vivo que falla sigue sin avisar.
+    else if (!opts.live) setExtraFailure(queryKey);
   }, []);
 
   // Falta la base o el extra del modo → pedirlo (al montar, al cambiar de mes, sede, modo, chips o ausentes).
@@ -594,8 +646,6 @@ export function MonthView(props: MonthViewProps) {
     return () => clearTimeout(t);
   }, [planKey, request]);
 
-  // Precarga del modo inactivo (hover / foco del toggle), una vez por grilla y selección.
-  const prefetched = useRef(new Set<string>());
   const prefetch = useCallback(
     (m: AgendaMonthMode) => {
       const w = { ...liveRef.current.want, mode: m };
@@ -718,7 +768,8 @@ export function MonthView(props: MonthViewProps) {
   const columns = 5 + (props.showSaturday ? 1 : 0) + (props.showSunday ? 1 : 0);
   const shownFailure = !summary && failure && failure.key === rangeKey ? failure : null;
   const panelCell = cells.find((c) => c.key === panelDay) ?? null;
-  const extraMissing = !!pick && !pick.exact && !pick.stale;
+  const extraFailed = monthExtraFailed(extraFailure, plan);
+  const extraMissing = monthGridBusy(pick, extraFailed);
 
   return (
     <Card className={styles.card} data-month-view data-month-mode-active={mode} data-density={props.density === "compact" ? "compact" : undefined}>
@@ -733,6 +784,15 @@ export function MonthView(props: MonthViewProps) {
               No hay turnos en {monthLabel(range.monthKey)}
               {selectedPractitionerIds.length > 0 ? " para los profesionales elegidos" : ""}.
             </p>
+          )}
+          {extraFailed && plan && (
+            <MonthExtraFailure
+              mode={mode}
+              onRetry={() => {
+                setExtraFailure(null);
+                void request(plan.query);
+              }}
+            />
           )}
           <MonthGrid
             model={view.model}

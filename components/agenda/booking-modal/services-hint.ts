@@ -62,7 +62,16 @@ export function teamFixHint(viewer: ServicesHintViewer | null | undefined): Path
   return pathHintFor(PATH_HINTS.usuarios, viewer?.canManageTeam === true);
 }
 
+/**
+ * CF5-ZF5 (hallazgo 58): « de Configuración» después del link, salvo cuando el rótulo ya nombra el lugar.
+ * «Servicios y precios de Mi agenda de Configuración» se leía pesado (dos «de» seguidos): Mi agenda ya dice dónde está,
+ * así que ahí va solo «Servicios y precios de Mi agenda». Para el resto (`"auto"`) manda la regla de `PathHintLink`.
+ */
+export function servicesHintShowWithin(h: Pick<PathHint, "label">): false | "auto" {
+  return h.label === PATH_HINTS["mi-agenda#servicios"].label ? false : "auto";
+}
+
 /** El lugar en texto plano, tal como lo lee `PathHintLink` afuera de Configuración («Profesionales de Configuración»). */
 export function hintPlainText(h: Pick<PathHint, "label" | "within">): string {
-  return h.within ? `${h.label} de ${h.within}` : h.label;
+  return h.within && servicesHintShowWithin(h) !== false ? `${h.label} de ${h.within}` : h.label;
 }

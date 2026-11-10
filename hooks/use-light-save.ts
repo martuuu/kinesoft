@@ -15,6 +15,9 @@
  * una transition con callback async se tira durante el render y el boundary muestra «Algo salió mal» (en el turnero, el paciente
  * pierde el formulario de reserva). Sin imports de la app: el copy repite el de `SAVE_COPY` y el test
  * `[CF5-F2]` fija que no se separen.
+ *
+ * CF5-ZF5 (hallazgo 62): vivía en `components/screens/light-save.ts`; es un hook y lo usan onboarding, portal, turnero
+ * e `/invite`, así que va con los demás en `hooks/`. Sigue sin importar `use-save-action` ([CF5-F3]).
  */
 import { useCallback, useRef, useState, useTransition } from "react";
 

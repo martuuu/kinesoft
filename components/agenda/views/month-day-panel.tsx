@@ -3,8 +3,8 @@
 /**
  * CF5-MES (D-CF5-MES8, cf5-design-mes §4 «Mobile») — panel del día elegido debajo de la grilla del Mes, en celulares
  * (<768). En mobile la celda mide 44 px: no entran los turnos ni la carga detallada, así que tocar un día lo ELIGE
- * (`aria-pressed`) y el detalle va acá abajo, en una región `aria-live="polite"` (el lector oye el día nuevo sin perder
- * el foco de la grilla).
+ * (`aria-pressed`) y el detalle va acá abajo, con una línea de estado `aria-live="polite"` (el lector oye el día nuevo
+ * sin perder el foco de la grilla).
  *   • «Turnos»: al instante, los 3 que ya trae el resumen (`t`); después, la lista completa del día
  *     (`getAgendaMonthDayList`, ≤ 60 + «y N más»). Cada fila es un botón de 44 px que abre el Día CON el drawer del turno
  *     (`onPickDay(k, { open: id })`); los 3 previos no tienen id (el resumen no los manda), por eso no son botones.
@@ -15,7 +15,12 @@
  * desktop y el layout lo resuelve el CSS, así no hay salto de hidratación (cf5-design-mes §8 riesgo 8).
  *
  * La lista se pide SOLO para el día, la sede, la selección y los ausentes del momento (`listKey`): una respuesta de otro
- * día que llega tarde no se pinta. `refreshKey` la invalida cuando el canal avisa que ese día cambió.
+ * día que llega tarde no se pinta. `refreshKey` la vuelve a pedir cuando el canal avisa que ese día cambió.
+ *
+ * CF5-ZF5 (ZM-1): `refreshKey` NO es parte de `listKey`. Antes sí, y cada aviso del canal (o un resync) dejaba la
+ * lista sin dueño: los botones se desmontaban por el adelanto, el foco caía al body y la región entera (`aria-live`)
+ * volvía a leer hasta 60 filas. Ahora la lista anterior se queda mientras llega la nueva (un re-pedido que falla
+ * tampoco la tapa), y lo único vivo es UNA línea de estado («Martes 3 de noviembre: 12 turnos»).
  */
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -189,10 +194,31 @@ export type MonthDayPanelProps = {
 
 const LIST_ERROR = "No pudimos cargar los turnos del día.";
 
+/** Identidad de la lista del día: día, sede, selección y ausentes. SIN `refreshKey` (ZM-1). */
+export function monthDayListKey(dayKey: DayKey, locationId: string | null, pros: ReadonlyArray<string>, hideNoShow: boolean): string {
+  return `${dayKey}|${locationId ?? ""}|${pros.join(",")}|${hideNoShow ? 0 : 1}`;
+}
+
+type MonthDayListState = { key: string; data: AgendaMonthDayList } | { key: string; error: string };
+
+/**
+ * Qué queda tras una respuesta. Un re-pedido (misma `key`) que falla no tapa la lista que ya se veía: queda la anterior
+ * hasta el próximo aviso (mismo criterio que el Mes, `month-view.tsx`). Otra `key` siempre reemplaza.
+ */
+export function monthDayListNext(prev: MonthDayListState | null, next: MonthDayListState): MonthDayListState {
+  if ("error" in next && prev && prev.key === next.key && "data" in prev) return prev;
+  return next;
+}
+
+/** La línea de estado viva del panel (la única `aria-live`). */
+export function monthDayPanelStatus(dayLabel: string, count: number): string {
+  return `${dayLabel}: ${count === 1 ? "1 turno" : `${count} turnos`}`;
+}
+
 export function MonthDayPanel(props: MonthDayPanelProps) {
   const { mode, dayKey, active, locationId, pros, hideNoShow, refreshKey, loadList } = props;
-  const listKey = `${dayKey}|${locationId ?? ""}|${pros.join(",")}|${hideNoShow ? 0 : 1}|${refreshKey}`;
-  const [list, setList] = useState<{ key: string; data: AgendaMonthDayList } | { key: string; error: string } | null>(null);
+  const listKey = monthDayListKey(dayKey, locationId, pros, hideNoShow);
+  const [list, setList] = useState<MonthDayListState | null>(null);
   const seq = useRef(0);
   const loadRef = useRef(loadList);
   useEffect(() => {
@@ -205,20 +231,25 @@ export function MonthDayPanel(props: MonthDayPanelProps) {
     loadRef
       .current({ dayKey, locationId, pros: [...pros], noShow: !hideNoShow })
       .then(
-        (r) => (r.ok ? { key: listKey, data: r.data } : { key: listKey, error: r.error }),
-        () => ({ key: listKey, error: LIST_ERROR })
+        (r): MonthDayListState => (r.ok ? { key: listKey, data: r.data } : { key: listKey, error: r.error }),
+        (): MonthDayListState => ({ key: listKey, error: LIST_ERROR })
       )
       .then((next) => {
         // Otro día / otra selección pedidos mientras volaba: esta respuesta ya no corresponde.
-        if (my === seq.current) setList(next);
+        if (my === seq.current) setList((prev) => monthDayListNext(prev, next));
       });
-    // `pros` entra por `listKey` (ya es un string estable): un array nuevo por render no re-pide.
+    // `pros` entra por `listKey` (ya es un string estable): un array nuevo por render no re-pide. `refreshKey` re-pide
+    // sin cambiar la identidad de la lista (ZM-1): mientras viaja, se ve la de antes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, mode, listKey]);
+  }, [active, mode, listKey, refreshKey]);
 
+  // Mismo día y selección: se queda la lista anterior mientras llega la nueva (sin desmontar botones ni perder el foco).
   const current = list && list.key === listKey ? list : null;
   return (
-    <section className={styles.panel} aria-live="polite" aria-label="Día elegido" data-month-day-panel={dayKey}>
+    <section className={styles.panel} aria-label="Día elegido" data-month-day-panel={dayKey}>
+      <p className="k-sr-only" aria-live="polite" data-month-day-status>
+        {monthDayPanelStatus(props.dayLabel, props.count)}
+      </p>
       <MonthDayPanelHead dayKey={dayKey} dayLabel={props.dayLabel} onPickDay={props.onPickDay} />
       {mode === "turnos" ? (
         <TurnosBody {...props} current={current} />
@@ -238,7 +269,7 @@ function TurnosBody({
   onPickDay,
   current,
 }: MonthDayPanelProps & {
-  current: { key: string; data: AgendaMonthDayList } | { key: string; error: string } | null;
+  current: MonthDayListState | null;
 }) {
   if (count === 0) return <p className={styles.panelNote}>Sin turnos.</p>;
   if (current && "data" in current) {
@@ -271,6 +302,14 @@ function TurnosBody({
                   <span className={styles.panelPro}>{l.initials}</span>
                 </>
               )}
+              {/* ZM-4: el estado en texto, igual que la lista completa (antes el adelanto no lo mostraba). */}
+              {monthTurnoTags(
+                (l.noShow ? MONTH_TURNO_NO_SHOW : 0) | (l.pending ? MONTH_TURNO_PENDING : 0) | (l.overbooked ? MONTH_TURNO_OVERBOOKED : 0)
+              ).map((t) => (
+                <span key={t} className={styles.panelTag}>
+                  {t}
+                </span>
+              ))}
             </li>
           ))}
         </ul>

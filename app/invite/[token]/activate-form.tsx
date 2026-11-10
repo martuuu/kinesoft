@@ -10,7 +10,7 @@ import { activateInvitationAction } from "./activate-action";
 import { inviteLoginHref } from "./invite-state";
 import { InviteNotice } from "./invite-notice";
 import { BRAND_NAME } from "@/lib/brand";
-import { lightThrownMessage } from "@/components/screens/light-save";
+import { lightThrownMessage } from "@/hooks/use-light-save";
 
 /**
  * Lo que el form le manda a `activateInvitationAction`. Exportado para el render test (sin DOM no hay submit).

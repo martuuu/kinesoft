@@ -18,7 +18,7 @@ import { openPendingInvitation } from "@/lib/onboarding";
 import { formatDateAR } from "@/lib/format";
 import { STEP } from "@/lib/onboarding-logic";
 import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
-import { useLightSave } from "@/components/screens/light-save";
+import { useLightSave } from "@/hooks/use-light-save";
 import { INVITABLE_ROLES, roleLabel as labelOf, roleDescription } from "@/lib/roles";
 import type { Role, TenantVertical } from "@prisma/client";
 import type { OnboardingInvitation, PendingInvite } from "@/lib/onboarding-internal";

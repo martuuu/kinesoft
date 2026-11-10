@@ -38,7 +38,7 @@ import type { OnboardingInsurer, OnboardingService } from "@/lib/onboarding-inte
 import type { TenantVertical } from "@prisma/client";
 import { StepHeader } from "./onboarding-shell";
 import { InlineError, ItemRow, StepFooter, useStepNav } from "./step-nav";
-import { useLightSave } from "@/components/screens/light-save";
+import { useLightSave } from "@/hooks/use-light-save";
 import { durationOptionsWith } from "@/lib/service-durations";
 
 // T3 (§23.8): la grilla de 15 de `lib/service-durations.ts` (antes 30/40/45/50/60/90, que dejaba huecos con las filas

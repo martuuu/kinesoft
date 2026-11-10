@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { formatOffenders, loadScanFiles, saveOffenders } from "../helpers/save-scan";
 import { findPathSeparators } from "./cf5-path-separators.test";
-import { LIGHT_SAVE_COPY, lightThrownMessage } from "@/components/screens/light-save";
+import { LIGHT_SAVE_COPY, lightThrownMessage } from "@/hooks/use-light-save";
 import { SAVE_COPY } from "@/lib/save-action-core";
 import { PREFS_SAVE_TOAST_ID, PREFS_SAVE_WARNING, persistPreference } from "@/components/layout/tweaks-context";
 import { showToast, type ToastItem } from "@/components/ui/toast";
@@ -53,7 +53,8 @@ export const CF5_F_FILES = [
   "components/booking/public-booking-wizard.tsx",
   "components/booking/booking-result.tsx",
   // pantallas (login/alta: try/catch explícito)
-  "components/screens/light-save.ts",
+  // CF5-ZF5 (hallazgo 62): el hook liviano vive con los demás hooks.
+  "hooks/use-light-save.ts",
   "components/screens/resend-verification.tsx",
   "components/screens/login-screen.tsx",
   "components/screens/signup-screen.tsx",
@@ -95,7 +96,9 @@ describe("[CF5-F3] superficies livianas sin useSaveAction", () => {
   it.each(LIGHT_FILES)("%s usa light-save y no importa el hook", (f) => {
     const src = readFileSync(f, "utf8");
     expect(src).not.toMatch(/hooks\/use-save-action/);
-    expect(src).toMatch(/components\/screens\/light-save|\.\/light-save/);
+    // [CF5-ZF5-10] hallazgo 62: `hooks/use-light-save` (antes `components/screens/light-save`).
+    expect(src).toMatch(/hooks\/use-light-save/);
+    expect(src).not.toMatch(/screens\/light-save/);
   });
 });
 

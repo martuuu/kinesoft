@@ -20,7 +20,7 @@ import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { setMyWhatsAppConsent, type getMyWhatsAppConsent } from "@/lib/portal-whatsapp-consent";
 import { WA_CONSENT_TEXT } from "@/lib/whatsapp/copy";
-import { useLightSave } from "@/components/screens/light-save";
+import { useLightSave } from "@/hooks/use-light-save";
 
 export type PortalWaConsent = NonNullable<Awaited<ReturnType<typeof getMyWhatsAppConsent>>>;
 

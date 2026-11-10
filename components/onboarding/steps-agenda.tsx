@@ -41,7 +41,7 @@ import {
 } from "@/lib/schedule-editor-state";
 import type { LocationRow } from "@/lib/locations-schemas";
 import type { OnboardingLocation, OnboardingSchedule } from "@/lib/onboarding-internal";
-import { useLightSave } from "@/components/screens/light-save";
+import { useLightSave } from "@/hooks/use-light-save";
 import { StepHeader } from "./onboarding-shell";
 import { InlineError, StepFooter, useOnboardingFlow, useStepNav } from "./step-nav";
 

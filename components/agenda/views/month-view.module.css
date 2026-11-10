@@ -312,6 +312,14 @@
 .line[data-no-show] .lineName {
   text-decoration: line-through;
 }
+/* CF5-ZF5 (ZM-4): «Pend.» (pendiente de pago, la pasarela) y «▲» (sobreturno) en TEXTO: el lector ya los oía por el
+   aria-label, pero a la vista la línea no los marcaba. Es el canal no cromático, como el tachado de los ausentes. */
+.lineFlag {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--navy-700);
+}
 /* Badge del profesional: solo con ≥ 1280 px y más de un visible (en 1024 la celda no tiene lugar, §4). */
 .lineBadge {
   display: none;
@@ -605,6 +613,10 @@ button.panelRow:focus-visible {
   }
   .legendList {
     gap: 2px 8px;
+  }
+  /* CF5-ZF5 (ZM-5): el toggle «Turnos | Carga» también con 44 px de blanco táctil (medía 32), como la celda y el panel. */
+  .mode {
+    min-height: 44px;
   }
   .panel {
     display: block;

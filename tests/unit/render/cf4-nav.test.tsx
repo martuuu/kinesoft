@@ -141,6 +141,10 @@ describe("[CF4-NAV3] aviso «sin servicios» según quién lo lee", () => {
   it("ServiceSection sin servicios: el propio profesional ve Mi agenda con link", () => {
     const html = section(SELF);
     expect(text(html)).toContain(noServicesCopy("Lucía Méndez", servicesFixHint(SELF, "pr-1")));
+    // [CF5-ZF5-9] hallazgo 58: el texto plano sigue la misma regla que el link.
+    expect(noServicesCopy("Lucía Méndez", servicesFixHint(SELF, "pr-1"))).toBe(
+      "Lucía Méndez no tiene servicios habilitados. Habilitalos en Servicios y precios de Mi agenda."
+    );
     expect(html).toContain(`href="${SELF_SERVICES_HREF}"`);
     expect(html).not.toContain("tab=profesionales");
   });
@@ -153,7 +157,9 @@ describe("[CF4-NAV3] aviso «sin servicios» según quién lo lee", () => {
 
   it("ServiceSection «no atiende este servicio»: mismo criterio", () => {
     const self = section(SELF, false, true);
-    expect(text(self)).toContain("(se habilita en Servicios y precios de Mi agenda de Configuración)");
+    // [CF5-ZF5-9] hallazgo 58: sin « de Configuración» cuando el rótulo ya dice dónde está.
+    expect(text(self)).toContain("(se habilita en Servicios y precios de Mi agenda)");
+    expect(text(self)).not.toContain("Mi agenda de Configuración");
     const owner = section(OWNER, false, true);
     expect(text(owner)).toContain("(se habilita en Profesionales de Configuración)");
     expect(owner).toContain(`href="${ADMIN_SERVICES_HREF}"`);
@@ -177,7 +183,8 @@ describe("[CF4-NAV3] aviso «sin servicios» según quién lo lee", () => {
     const self = renderToStaticMarkup(
       <PractitionerGrid data={data} value={null} onPick={() => {}} insurerAsked={false} viewer={SELF} />
     );
-    expect(text(self)).toContain("habilitalo en Servicios y precios de Mi agenda de Configuración.");
+    expect(text(self)).toContain("habilitalo en Servicios y precios de Mi agenda.");
+    expect(text(self)).not.toContain("Mi agenda de Configuración");
     expect(self).toContain(`href="${SELF_SERVICES_HREF}"`);
     const owner = renderToStaticMarkup(
       <PractitionerGrid data={data} value={null} onPick={() => {}} insurerAsked={false} viewer={OWNER} />

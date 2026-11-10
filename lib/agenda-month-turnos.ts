@@ -133,7 +133,15 @@ export function monthTurnoName(
     return shortPatientName(`${first} ${last}`) || NO_ASSIGNED;
   }
   const guest = row.guestName?.trim();
-  return (guest && shortPatientName(guest)) || NO_ASSIGNED;
+  if (!guest) return NO_ASSIGNED;
+  // CF5-ZF5 (ZM-3): el invitado es texto libre (`guestName`, ≤ 120). Tipeado «Pérez, Juan» (apellido primero, con
+  // coma) salía «Pérez, J.»: el apellido viajaba entero a todos los roles. Se da vuelta a «Juan Pérez» → «Juan P.».
+  // Solo en el Mes: `shortPatientName` lo usan Sala y la Pantalla y no se toca acá.
+  // Una sola palabra («Pérez») NO se distingue de un nombre de pila y queda como está (decisión de Martin pendiente,
+  // default: dejarla): en invitados el nombre corto depende de cómo lo tipeó la recepción.
+  const comma = /^([^,]+),\s*(.+)$/.exec(guest);
+  const ordered = comma ? `${comma[2].trim()} ${comma[1].trim()}` : guest;
+  return shortPatientName(ordered) || NO_ASSIGNED;
 }
 
 /**

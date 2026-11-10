@@ -24,7 +24,7 @@ import type { OnboardingClinicInputType } from "@/lib/validation";
 import { StepHeader } from "./onboarding-shell";
 import { PathHintLink } from "@/components/ui/path-hint-link";
 import { PATH_HINTS, pathHintFor } from "@/lib/path-hints";
-import { useLightSave } from "@/components/screens/light-save";
+import { useLightSave } from "@/hooks/use-light-save";
 import { InlineError, StepFooter, useOnboardingFlow, useStepNav } from "./step-nav";
 import css from "./onboarding.module.css";
 

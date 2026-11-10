@@ -37,6 +37,22 @@
 .l4 { background: var(--sky-400); }
 .l5 { background: var(--sky-500); }
 .cap { background: var(--sky-700) !important; color: #fff !important; outline: 2px solid #fff; outline-offset: -4px; }
+
+/* CF5-ZF5 (hallazgo 70): el mismo contraste AA que el Mes ([CF5-MES41f]) en las paletas que reasignan --sky-*.
+   - La lista de mobile escribía en navy-700 sobre el nivel: no llega a 4,5:1 sobre --sky-500 (base 4,2; mint 4,4). En un
+     día con nivel, el texto va en navy-900 como la tabla.
+   - navy-900 no llega sobre violet 400/500 ni coral 500 (3,8 / 2,4 / 4,2). Mismos literales que `month-view.module.css`:
+     violet 400 y coral 500 se aclaran un 15 % hacia blanco (4,9 / 5,2 con navy-900) y violet 500 lleva texto blanco
+     (6,9). «En el tope» (--sky-700 con blanco) pasa en las 5 paletas. [CF5-ZF5-8] las mide todas. */
+.day li.l1,
+.day li.l2,
+.day li.l3,
+.day li.l4,
+.day li.l5 { color: var(--navy-900); }
+:global([data-palette="violet"]) .l4 { background: #937ae4; }
+:global([data-palette="coral"]) .l5 { background: #d1794d; }
+:global([data-palette="violet"]) .l5,
+:global([data-palette="violet"]) .day li.l5 { color: #fff; }
 .mark { margin-left: 3px; font-size: 9px; vertical-align: 1px; }
 
 .list { display: none; }

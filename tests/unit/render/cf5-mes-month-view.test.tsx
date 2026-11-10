@@ -19,16 +19,27 @@ import {
   EMPTY_MONTH_CACHE,
   MONTH_CACHE_MAX,
   MONTH_REFETCH_DEBOUNCE_MS,
+  MonthExtraFailure,
   MonthGrid,
   MonthView,
   monthCacheAdd,
+  monthExtraFailed,
+  monthGridBusy,
   monthCandidates,
   monthFetchPlan,
   monthQueryFor,
   type MonthViewProps,
 } from "@/components/agenda/views/month-view";
 import { MonthModeToggle } from "@/components/agenda/views/month-mode-toggle";
-import { MonthDayListRows, MonthDayPanel, MonthDayPanelHead, monthDayRows } from "@/components/agenda/views/month-day-panel";
+import {
+  MonthDayListRows,
+  MonthDayPanel,
+  MonthDayPanelHead,
+  monthDayListKey,
+  monthDayListNext,
+  monthDayPanelStatus,
+  monthDayRows,
+} from "@/components/agenda/views/month-day-panel";
 import { ToastProvider } from "@/components/ui/toast";
 import { monthGridModel, monthTurnosGridModel, pickMonthData, type MonthDataWant } from "@/lib/agenda-month-view-state";
 import { monthGridRange } from "@/lib/agenda-client-state";
@@ -480,7 +491,10 @@ describe("[CF5-MES43] panel del día (mobile)", () => {
     });
     const cell = t.weeks.flat().find((c) => c.key === "2026-11-03")!;
     const html = renderToStaticMarkup(<MonthDayPanel {...panelProps} turnos={cell.turnos} />);
-    expect(html).toContain('aria-live="polite" aria-label="Día elegido" data-month-day-panel="2026-11-03"');
+    // ZM-1: la sección ya no es `aria-live`; lo vivo es una sola línea de estado.
+    expect(html).toContain('aria-label="Día elegido" data-month-day-panel="2026-11-03"');
+    expect(html.match(/aria-live=/g)).toHaveLength(1);
+    expect(html).toContain('<p class="k-sr-only" aria-live="polite" data-month-day-status="true">Martes 3 de noviembre: 12 turnos</p>');
     expect(html).toContain(">Martes 3 de noviembre</h2>");
     expect(html).toContain("data-month-day-preview");
     expect(html.match(/<li class="[^"]*"><span[^>]*>\d\d:\d\d</g)).toHaveLength(3);
@@ -662,5 +676,139 @@ describe("[CF5-MES45] con el `initial` del modo guardado no se pide nada al mont
     const code = src("components/agenda/views/month-view.tsx");
     expect(code).toMatch(/const planKey = plan \? JSON\.stringify\(plan\) : null;/);
     expect(code).toMatch(/\}, \[planKey, request\]\);/);
+  });
+});
+
+describe("[CF5-ZF5] correcciones del revisor del Mes (ZM-1, ZM-2, ZM-4, ZM-5, ZM-6)", () => {
+  it("[CF5-ZF5-2] ZM-1: un aviso del canal (refreshKey 0 → 1) no cambia la identidad de la lista: queda la anterior", () => {
+    // La identidad no depende de `refreshKey`: con la misma clave, `current` sigue siendo la lista ya cargada.
+    const k = monthDayListKey("2026-11-03", null, ["p1", "p2"], false);
+    expect(k).toBe("2026-11-03||p1,p2|1");
+    const code = src("components/agenda/views/month-day-panel.tsx");
+    expect(code).toMatch(/const listKey = monthDayListKey\(dayKey, locationId, pros, hideNoShow\);/);
+    expect(code).toMatch(/\}, \[active, mode, listKey, refreshKey\]\);/);
+    expect(code).not.toMatch(/\|\$\{refreshKey\}/);
+    // Un re-pedido de la misma clave que falla no tapa la lista; otra clave (otro día) reemplaza siempre.
+    const data = { key: k, data: { items: [[630, "Martina G.", 0, 0, "b1"]], p: ["p1"], more: 0 } } as unknown as Parameters<typeof monthDayListNext>[0];
+    expect(monthDayListNext(data, { key: k, error: "x" })).toBe(data);
+    const other = { key: "otro", error: "x" };
+    expect(monthDayListNext(data, other)).toBe(other);
+    const fresh = { ...data!, data: { items: [], p: [], more: 0 } } as unknown as Parameters<typeof monthDayListNext>[1];
+    expect(monthDayListNext(data, fresh)).toBe(fresh);
+    expect(monthDayPanelStatus("Hoy, martes 3 de noviembre", 1)).toBe("Hoy, martes 3 de noviembre: 1 turno");
+    // En Carga también hay una sola región viva.
+    const html = renderToStaticMarkup(
+      <MonthDayPanel
+        mode="carga"
+        dayKey="2026-11-03"
+        dayLabel="Martes 3 de noviembre"
+        count={0}
+        turnos={null}
+        load={null}
+        weeks={[]}
+        active={false}
+        locationId={null}
+        pros={[]}
+        hideNoShow={false}
+        practitioners={PRACS}
+        refreshKey={1}
+        loadList={getAgendaMonthDayList}
+        onPickDay={() => {}}
+      />
+    );
+    expect(html.match(/aria-live=/g)).toHaveLength(1);
+  });
+
+  it("[CF5-ZF5-3] ZM-2: si falla el extra con base presente, sin `aria-busy`, aviso por modo y «Reintentar»", () => {
+    const initial = summary({ t: turnos() });
+    const toCarga = WANT({ mode: "carga" });
+    const pick = pickMonthData([initial], toCarga);
+    const plan = monthFetchPlan(pick, toCarga)!;
+    // Viajando: busy. Falló ese mismo pedido: sin busy. Una falla de otro pedido (otro mes/selección) no cuenta.
+    expect(monthGridBusy(pick, monthExtraFailed(null, plan))).toBe(true);
+    expect(monthExtraFailed(JSON.stringify(plan.query), plan)).toBe(true);
+    expect(monthGridBusy(pick, monthExtraFailed(JSON.stringify(plan.query), plan))).toBe(false);
+    expect(monthExtraFailed(JSON.stringify(monthQueryFor(WANT({ mode: "carga", locationId: "s2" }))), plan)).toBe(false);
+    expect(monthExtraFailed(JSON.stringify(plan.query), null)).toBe(false);
+
+    let retried = 0;
+    for (const [mode, copy] of [
+      ["carga", "No pudimos cargar la carga del mes."],
+      ["turnos", "No pudimos cargar los turnos del mes."],
+    ] as const) {
+      const el = MonthExtraFailure({ mode, onRetry: () => retried++ });
+      const html = renderToStaticMarkup(el);
+      expect(html).toContain('role="status"');
+      expect(html).toContain(copy);
+      expect(html).toContain("Reintentar");
+      const btn = collect(el, (e) => typeof e.props.onClick === "function");
+      (btn[0].props.onClick as () => void)();
+    }
+    expect(retried).toBe(2);
+
+    const code = src("components/agenda/views/month-view.tsx");
+    // Con base presente y fuera de un re-pedido en vivo, la falla se recuerda por el pedido.
+    expect(code).toMatch(/else if \(!opts\.live\) setExtraFailure\(queryKey\);/);
+    expect(code).toMatch(/const extraMissing = monthGridBusy\(pick, extraFailed\);/);
+    expect(code).toMatch(/busy=\{extraMissing\}/);
+  });
+
+  it("[CF5-ZF5-4] ZM-4: «Pend.» y «▲» a la vista en las líneas de desktop y las etiquetas en el adelanto mobile", () => {
+    const html = view({ initial: summary({ t: turnos() }) });
+    const tue = cellHtml(html, "2026-11-03");
+    expect(tue).toMatch(/data-month-flag="overbooked" title="Sobreturno">▲<\/span>/);
+    const wed = cellHtml(html, "2026-11-04");
+    expect(wed).toMatch(/data-month-flag="pending" title="Pendiente de pago">Pend\.<\/span>/);
+    // Sin marca donde no corresponde.
+    expect((wed.match(/data-month-flag=/g) ?? []).length).toBe(1);
+    const css = src("components/agenda/views/month-view.module.css");
+    expect(css).toMatch(/\.lineFlag \{\s*flex: none;\s*font-size: 10px;\s*font-weight: 700;\s*color: var\(--navy-700\);/);
+
+    const t = monthTurnosGridModel(summary({ t: turnos() }), {
+      monthKey: R.monthKey,
+      todayKey: TODAY,
+      selectedIds: [],
+      practitioners: PRACS,
+      hideNoShow: false,
+      showSaturday: true,
+      showSunday: true,
+      perCell: 3,
+    });
+    const cell = t.weeks.flat().find((c) => c.key === "2026-11-03")!;
+    const panel = renderToStaticMarkup(
+      <MonthDayPanel
+        mode="turnos"
+        dayKey="2026-11-03"
+        dayLabel="Martes 3 de noviembre"
+        count={12}
+        turnos={cell.turnos!}
+        load={null}
+        weeks={[]}
+        active={false}
+        locationId={null}
+        pros={[]}
+        hideNoShow={false}
+        practitioners={PRACS}
+        refreshKey={0}
+        loadList={getAgendaMonthDayList}
+        onPickDay={() => {}}
+      />
+    );
+    const preview = panel.slice(panel.indexOf("data-month-day-preview"));
+    expect(preview).toMatch(/Juan P\.<\/span>.*?>Ausente<\/span>/);
+    expect(preview).toMatch(/Sin asignar<\/span>.*?>Sobreturno<\/span>/);
+  });
+
+  it("[CF5-ZF5-5] ZM-5: el toggle «Turnos | Carga» mide 44 px en mobile", () => {
+    const css = src("components/agenda/views/month-view.module.css");
+    const mobile = css.slice(css.indexOf("@media (max-width: 767px)"), css.indexOf("@media (prefers-reduced-motion"));
+    expect(mobile).toMatch(/\.mode \{\s*min-height: 44px;\s*\}/);
+  });
+
+  it("[CF5-ZF5-6] ZM-6: un pedido en vivo vacía el registro de precargas (se puede volver a precargar)", () => {
+    const code = src("components/agenda/views/month-view.tsx");
+    expect(code).toMatch(/if \(opts\.live\) prefetched\.current\.clear\(\);\s*setCache\(\(c\) => monthCacheAdd\(c, base, my, data, opts\)\);/);
+    // `prefetched` existe antes de `request` (lo usa adentro).
+    expect(code.indexOf("const prefetched = useRef")).toBeLessThan(code.indexOf("const request = useCallback"));
   });
 });

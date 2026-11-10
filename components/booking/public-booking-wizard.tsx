@@ -77,7 +77,7 @@ import {
 import { PractitionerStep } from "./wizard/practitioner-step";
 import { EmptyBox, StepHeader, focusStepHeadingWhenReady, formatWhenAR } from "./wizard/shared";
 import { rememberWaSaved } from "./wa-saved-flag";
-import { lightThrownMessage } from "@/components/screens/light-save";
+import { lightThrownMessage } from "@/hooks/use-light-save";
 import s from "./public-booking.module.css";
 
 // TP-3h: «Tus datos» + cobro online en un chunk diferido (ver cabecera de `wizard/data-step.tsx`). Un solo loader para

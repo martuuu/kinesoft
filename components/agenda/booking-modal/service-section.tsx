@@ -17,7 +17,7 @@ import { Select } from "../controls";
 import type { PractitionerOption, ServiceOption } from "./types";
 import { PathHintLink } from "@/components/ui/path-hint-link";
 import { PATH_HINTS, type PathHint } from "@/lib/path-hints";
-import { hintPlainText, servicesFixHint, teamFixHint, type ServicesHintViewer } from "./services-hint";
+import { hintPlainText, servicesFixHint, servicesHintShowWithin, teamFixHint, type ServicesHintViewer } from "./services-hint";
 
 /**
  * IAM-4b: profesional inicial del turno nuevo. El default (columna, chip o el
@@ -50,11 +50,17 @@ export function noServicesCopy(practitionerName: string, hint: PathHint = PATH_H
  * CF4-NAV / CF5-M: el lugar del aviso «sin servicios», con link si el lector puede abrir esa pestaña
  * (`servicesFixHint`). Antes era un `<a>` propio con «Configuración › Profesionales»; ahora `PathHintLink`
  * («[Profesionales] de Configuración»), el mismo de toda la app. El estilo `inherit` es el de antes: el aviso va en
- * color de advertencia y un link azul ahí se leía como otro mensaje.
+ * color de advertencia y un link azul ahí se leía como otro mensaje. CF5-ZF5 (hallazgo 58): sin « de Configuración»
+ * cuando el rótulo ya dice dónde está («Servicios y precios de Mi agenda», `servicesHintShowWithin`).
  */
 export function ServicesHintPath({ hint }: { hint: PathHint }) {
   return (
-    <PathHintLink hint={hint} className="" style={{ color: "inherit", fontWeight: 600, textDecoration: "underline" }} />
+    <PathHintLink
+      hint={hint}
+      showWithin={servicesHintShowWithin(hint)}
+      className=""
+      style={{ color: "inherit", fontWeight: 600, textDecoration: "underline" }}
+    />
   );
 }
 

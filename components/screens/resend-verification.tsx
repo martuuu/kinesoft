@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { resendVerification } from "@/lib/auth";
 import type { ActionResult } from "@/lib/validation";
-import { lightThrownMessage } from "./light-save";
+import { lightThrownMessage } from "@/hooks/use-light-save";
 import {
   RESEND_COOLDOWN_S,
   RESEND_VERIFICATION_SENT,

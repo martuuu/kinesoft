@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { LegalAcceptCheckbox } from "@/components/legal/legal-accept";
 import { acceptInvite } from "./accept-action";
 import { InviteNotice } from "./invite-notice";
-import { lightThrownMessage } from "@/components/screens/light-save";
+import { lightThrownMessage } from "@/hooks/use-light-save";
 
 /**
  * Lo que va como `acceptLegal` a `acceptInvite`: la casilla tildada (checkbox nativo, "on"). Exportado para el render

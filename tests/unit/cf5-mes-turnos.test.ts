@@ -123,6 +123,15 @@ describe("[CF5-MES12] nombre corto: el apellido completo nunca sale", () => {
     expect(monthTurnoName({ patientId: "p", guestName: null }, odd)).toBe("Z.");
   });
 
+  it("[CF5-ZF5-1] invitado «Apellido, Nombre» se da vuelta: «Pérez, Juan» → «Juan P.» (el apellido no viaja entero)", () => {
+    expect(monthTurnoName({ patientId: null, guestName: "Pérez, Juan" }, names)).toBe("Juan P.");
+    expect(monthTurnoName({ patientId: null, guestName: "  González ,  María " }, names)).toBe("María G.");
+    // Una sola palabra no se distingue de un nombre de pila: queda (default documentado, decide Martin).
+    expect(monthTurnoName({ patientId: null, guestName: "Pérez" }, names)).toBe("Pérez");
+    // Coma sin nada después: no se inventa un orden.
+    expect(monthTurnoName({ patientId: null, guestName: "Pérez," }, names)).toBe("Pérez,");
+  });
+
   it("[CF5-MES12] ningún `lastName` aparece en JSON.stringify de buildMonthTurnos ni de buildMonthDayList", () => {
     const rows = [
       row({ patientId: "pat1", scheduledFor: at("2026-11-10", "10:30") }),
