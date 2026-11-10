@@ -7,7 +7,34 @@ import { preloadAppearance } from "./appearance-loader";
 import { CHOOSE_TENANT_HREF, useTenantChoice } from "./tenant-switcher";
 import { useTenantBrand } from "./tenant-brand-context";
 import { UserAvatar } from "./user-photo-context";
+import type { InstallEntryVariant } from "./install-entry";
 import type { TenantOption } from "@/lib/tenant-choice";
+
+/**
+ * [MB2-W2 integrador · E10] «Instalar la app» (MB2-PWA) baja aparte, igual que el switch de abajo: este menú está en el
+ * first load de todas las rutas del equipo, la entrada solo se ve con el menú abierto y traía su ícono, su copy y
+ * `pwa-install-core` (~0,7 kB gz; /agenda estaba en 182,9/180). Se pide en un idle después de montar y al pasar el
+ * puntero / enfocar / tocar el avatar; cargada, se dibuja directo (sin `React.lazy`, que suspendería un tick y la haría
+ * aparecer tarde, corriendo los ítems de abajo). Si se abre antes de que llegue, aparece al llegar.
+ */
+type EntryModule = typeof import("./install-entry");
+let entryModule: EntryModule | undefined;
+let entryLoad: Promise<EntryModule> | undefined;
+function loadInstallEntry() {
+  entryLoad ??= import("./install-entry").then(
+    (m) => (entryModule = m),
+    (err) => {
+      entryLoad = undefined; // se reintenta en la próxima apertura
+      throw err;
+    }
+  );
+  return entryLoad;
+}
+/** Mismo nombre y props que el real: el menú lo usa igual; sin el módulo todavía, no pinta nada (como en el SSR). */
+function InstallEntry(props: { variant: InstallEntryVariant; onOpen?: () => void }) {
+  const Loaded = entryModule?.InstallEntry;
+  return Loaded ? <Loaded {...props} /> : null;
+}
 
 /**
  * [CF2-ZF4] El switch «Aparece en el turnero online» (con su action y el `Switch`) baja aparte: este menú está en el
@@ -68,6 +95,7 @@ export function showsPublicProfileEntry(attendsHere: boolean, options: readonly 
  *   - «Mi perfil público» → `/cuenta/perfil-publico` (DIR-3d), solo para quien atiende (`showsPublicProfileEntry`);
  *   - «Mi Mercado Pago» → `/configuracion?tab=mercado-pago` (TP-3b), solo con ficha propia (`ownPublicBooking`);
  *   - «Mi agenda» → `/configuracion?tab=mi-agenda` (CF4-NAV), solo con ficha propia (`ownPublicBooking`);
+ *   - «Instalar la app» → abre la guía de instalación (MB2-PWA, `InstallEntry`; no se ve en la app instalada);
  *   - «Cerrar sesión» → `POST /api/auth/sign-out` (el mismo form del sidebar).
  * `<a>` y no `next/link`: esas pantallas están fuera de `(app)` (navegación dura, como en `ProfileMenu`).
  *
@@ -115,7 +143,33 @@ export function TopbarAccountMenu({
   const hasSwitch = ownPublicBooking !== null;
   const preloadSwitch = () => {
     if (hasSwitch) void loadSwitch().catch(() => {});
+    void loadInstallEntry().catch(() => {});
   };
+  const [, setEntryReady] = useState(Boolean(entryModule));
+
+  // «Instalar la app»: en un idle, y sí o sí al abrir (ver `loadInstallEntry`).
+  useEffect(() => {
+    if (entryModule) return;
+    let alive = true;
+    const go = () =>
+      void loadInstallEntry().then(
+        () => alive && setEntryReady(true),
+        () => {}
+      );
+    if (open) {
+      go();
+      return () => {
+        alive = false;
+      };
+    }
+    const ric = typeof window.requestIdleCallback === "function" ? window.requestIdleCallback : null;
+    const id = ric ? ric(go, { timeout: 4000 }) : window.setTimeout(go, 1500);
+    return () => {
+      alive = false;
+      if (ric) window.cancelIdleCallback(id);
+      else window.clearTimeout(id);
+    };
+  }, [open]);
 
   // [CF2-ZF4] El switch: en un idle con ficha propia, y sí o sí al abrir.
   useEffect(() => {
@@ -237,6 +291,9 @@ export function TopbarAccountMenu({
               <IconSettings size={14} /> Apariencia
             </button>
           )}
+          {/* MB2-PWA (C-MB2-INSTALL): reabre la guía de instalación (se oculta sola en la app instalada). Cierra el
+              menú antes, si no queda abierto detrás de la guía. */}
+          <InstallEntry variant="account-menu" onOpen={() => setOpen(false)} />
           {/* CF4-NAV: quien atiende llega a sus servicios, horarios y turnero sin pasar por «Ayuda y soporte». */}
           {ownPublicBooking && (
             <a href={MY_AGENDA_HREF} role="menuitem" data-my-agenda style={itemStyle}>

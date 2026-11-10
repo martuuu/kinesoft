@@ -120,8 +120,11 @@ function SalaCardImpl({ entry, now, context, pending, pulseKey, onAction }: Sala
           <span className="sala-card-tag">{stateTagText(entry)}</span>
         </div>
         <div className="sala-card-name">
+          {/* MB2-REC (R-MB-23): el link medía 20 px de alto; `.sala-card-link` le da 44 de área tocable con un
+              pseudo-elemento, sin agrandar la card. */}
           <Link
             href={salaCardAgendaHref(b, now)}
+            className="sala-card-link"
             style={NAME_LINK_STYLE}
             title="Ver turno en la agenda"
             aria-label={`Ver turno en la agenda: ${b.patientName}, ${time}`}

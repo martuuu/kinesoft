@@ -1,0 +1,245 @@
+/* [MB2-AG] Hojas del encabezado de la agenda (`agenda-toolbar-sheets.tsx`). Filas de 44 (área tocable, E4). */
+
+.more {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 8px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--navy-500);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--navy-900);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row[aria-checked="true"] {
+  background: var(--sky-50, rgba(31, 79, 190, 0.06));
+}
+
+.row:focus-visible,
+.calDay:focus-visible,
+.calNav:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
+}
+
+/* Círculo del radio: el estado se lee por la forma (relleno + punto), no solo por el color (AGENTS §5). */
+.check {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 2px var(--navy-200, rgba(15, 30, 51, 0.25));
+}
+
+.row[aria-checked="true"] .check {
+  background: radial-gradient(circle, #fff 0 4px, var(--sky-700) 4.5px);
+  box-shadow: none;
+}
+
+.hint {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--navy-500);
+}
+
+.lockRow {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+}
+
+/* El candado del día a 44 tocables (R-MB-13: medía 68×20 en la columna). */
+.lockRow [data-lock-status] {
+  min-height: 44px;
+  padding: 0 14px !important;
+  font-size: 14px !important;
+}
+
+.filters:empty {
+  display: none;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.panel {
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(15, 30, 51, 0.03);
+}
+
+.ics {
+  min-height: 44px;
+  justify-content: flex-start;
+  text-decoration: none;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.note {
+  margin: 0 0 8px;
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--navy-500);
+}
+
+.pros {
+  padding: 4px 0 8px;
+}
+
+/* Los chips llegan con `layout="heading"` (fila sin wrap con scroll de costado, para la barra): en la hoja hay alto, así
+   que bajan de renglón y se ven todos. */
+.pros [role="group"] {
+  flex-wrap: wrap !important;
+  overflow-x: visible !important;
+}
+
+/* ── Calendario ─────────────────────────────────────────────────────────────────────────────────────────────── */
+.cal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.calTitle {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.calTitle::first-letter {
+  text-transform: uppercase;
+}
+
+.calNav {
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--navy-700);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.calGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.calRow {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.calDow {
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--navy-400, var(--navy-500));
+  padding: 4px 0;
+}
+
+.calEmpty {
+  min-height: 44px;
+}
+
+.calDay {
+  width: 100%;
+  min-height: 44px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--navy-900);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.calNum {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.1;
+}
+
+.calCount {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--navy-500);
+  line-height: 1;
+}
+
+.calDay[data-today] .calNum {
+  color: var(--sky-700);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.calDay[aria-current="date"] {
+  background: var(--sky-700);
+  color: #fff;
+}
+
+.calDay[aria-current="date"] .calNum,
+.calDay[aria-current="date"] .calCount {
+  color: #fff;
+}

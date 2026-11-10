@@ -7,11 +7,30 @@
  * El alto disponible se mide (el tope de la tabla depende de la toolbar de la agenda, que es de otra sesión y cambia
  * de alto con los chips y los filtros) en vez de restar una constante adivinada. Solo en el escritorio chico: en los
  * monitores altos la página queda como siempre, y en el celular el documento scrollea con la barra inferior.
+ *
+ * [MB2-REC · C-MB2-TIER] Antes era `matchMedia("(min-width: 1024px) and (max-height: 820px)")`: con el modo tablet
+ * forzado (≥ 1024 con `data-ui-tier="tablet"`) la vista es de cards y el documento scrollea, pero el ancho igual daba
+ * «escritorio» y la tabla oculta se medía y se recortaba. Ahora el ancho lo decide `useUiTier()` (el mismo corte que el
+ * CSS del plugin) y acá queda solo el alto: hasta 820 px de ventana (1366/1024 × 625/695/768).
  */
-export const RECEPTION_FIT_MQ = "(min-width: 1024px) and (max-height: 820px)";
+export const RECEPTION_FIT_MAX_H = 820;
 
 /** Piso del scroller: con mucho encima (avisos, filtros en dos renglones) la tabla no se achica a nada. */
 export const RECEPTION_FIT_MIN_PX = 200;
+
+/**
+ * [MB2-REC] Pura: el alto del scroller si el ajuste aplica (tier desktop y ventana baja), null si no (el llamador
+ * limpia el `max-height`: en tablet, teléfono y monitores altos el documento scrollea como siempre).
+ */
+export function receptionFitMaxHeight(
+  tier: "phone" | "tablet" | "desktop",
+  viewportH: number,
+  topInDoc: number,
+  bottomGap?: number
+): number | null {
+  if (tier !== "desktop" || !(viewportH <= RECEPTION_FIT_MAX_H)) return null;
+  return receptionScrollMaxHeight(viewportH, topInDoc, bottomGap);
+}
 
 /**
  * Pura (para el test): alto máximo del scroller de la tabla. `topInDoc` = tope del scroller en coordenadas del

@@ -256,8 +256,9 @@ describe("[PF1.0-a] mobile clase A (S1) y sidebar (S3, S4)", () => {
     expect(css).toMatch(/\.mobileBar\s*\{\s*display:\s*none;\s*\}/);
     const appShell = src("components/layout/app-shell.tsx");
     expect(appShell).toMatch(/<Sidebar\s+className=\{styles\.desktopOnly\}/);
-    // MB-Z: el wrapper lleva además el ref que mide la barra (`--k-topbar-h`).
-    expect(appShell).toMatch(/<div ref=\{topbarRef\} className=\{styles\.desktopOnly\}>\s*<TopBar/);
+    // MB-Z: el wrapper lleva además el ref que mide la barra (`--k-topbar-h`). MB2-CHROME: y la ranura que el CSS
+    // muestra u oculta según chrome y tier.
+    expect(appShell).toMatch(/<div ref=\{topbarRef\} className=\{`\$\{styles\.desktopOnly\} \$\{styles\.topbarSlot\}`\}>\s*<TopBar/);
     // Táctil: los botones de la barra móvil miden 44 px como mínimo.
     expect(css).toMatch(/\.mobileButton\s*\{[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;/);
   });
@@ -323,14 +324,15 @@ describe("[PF1.0-a] mobile clase A (S1) y sidebar (S3, S4)", () => {
 });
 
 describe("[PF1.0-a] Apariencia: cada opción viva tiene un lector (§20.18)", () => {
-  it("Navegación → el AppShell monta Sidebar o TopBar según `dashChrome`", () => {
-    tweaks.chrome = "sidebar";
-    expect(shell()).toContain('aria-label="Navegación principal"');
-    tweaks.chrome = "topbar";
-    const top = shell();
-    // El del sidebar (`<aside>`); la barra inferior (MB-0c) también se llama así y está en los dos chromes.
-    expect(top).not.toMatch(/<aside[^>]*aria-label="Navegación principal"/);
-    expect(top).toContain('aria-label="Menú de cuenta de Ana Pérez"');
+  it("Navegación → el AppShell monta Sidebar Y TopBar; `dashChrome` llega al CSS por html[data-k-chrome] (MB2-CHROME)", () => {
+    // MB2-CHROME (C-MB2-T): en tablet el riel va aunque la preferencia sea «Barra superior», y el server no sabe el
+    // ancho: los dos chromes salen siempre y `shell.module.css` elige (`mb2-chrome.test.tsx` prueba esas reglas).
+    for (const c of ["sidebar", "topbar"] as const) {
+      tweaks.chrome = c;
+      const html = shell();
+      expect(html, c).toMatch(/<aside[^>]*aria-label="Navegación principal"/);
+      expect(html, c).toMatch(/<div class="[^"]*topbarSlot[^"]*">\s*<header/);
+    }
     tweaks.chrome = "sidebar";
   });
 
@@ -360,7 +362,8 @@ describe("[PF1.0-a] Apariencia: cada opción viva tiene un lector (§20.18)", ()
   it("[CF2-W6] Tira de días → la pref apaga la tira picker; en Semana no hay tira de afuera", () => {
     const code = src("components/agenda/agenda-client.tsx");
     // En Semana el encabezado es el de la grilla: la tira de afuera no se dibuja (era un segundo encabezado).
-    expect(code).toMatch(/showDayHeader\s*&&\s*view\s*!==\s*"week"\s*&&\s*\(\s*<WeekStrip/);
+    // [MB2-AG] La tira va envuelta en `.stripWrap` (solo escritorio alto, E3/E5); la pref sigue mandando.
+    expect(code).toMatch(/showDayHeader\s*&&\s*view\s*!==\s*"week"\s*&&\s*\(\s*<div className=\{viewStyles\.stripWrap\}>\s*<SsrHold ready=\{weekStripReady\}>\s*<WeekStrip/);
     // El picker muestra el candado de cada día (no interactivo).
     expect(code).toMatch(/<WeekStrip[^/]*?dayLocks=\{weekLocks\}/);
     // Clic en un día del encabezado de Semana → ese día en Día; la pref ya no viaja a la grilla.

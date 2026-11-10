@@ -178,21 +178,23 @@ describe("[PL-F1c] AppShell: «Barra lateral / Barra superior» de Apariencia ap
       </AppShell>
     );
 
-  it("barra lateral: monta el Sidebar (con su «Apariencia» y «Cerrar sesión») y no el topbar", () => {
+  // MB2-CHROME (C-MB2-T): el AppShell monta los dos chromes y el CSS elige (`html[data-k-chrome]` en escritorio; en
+  // tablet, el riel). Lo que se afirma acá es que cada uno trae lo suyo; qué se ve lo prueba `mb2-chrome.test.tsx`.
+  it("barra lateral: el Sidebar trae su «Apariencia» y «Cerrar sesión»; el avatar del <aside> es solo del riel", () => {
     tweaks.chrome = "sidebar";
     const html = shell();
-    expect(html).toContain("<aside");
-    expect(html).toContain('aria-label="Apariencia"');
-    // MB-0c (C-MB1): la barra móvil (oculta en escritorio) también lleva el avatar; el chrome de escritorio no.
-    expect(html.replace(/<header[^>]*data-mobile-bar[\s\S]*?<\/header>/, "")).not.toContain("Menú de cuenta");
+    const aside = html.match(/<aside[\s\S]*?<\/aside>/)?.[0] ?? "";
+    expect(aside).toContain('aria-label="Apariencia"');
+    expect(aside).toContain('aria-label="Cerrar sesión"');
+    expect(aside).toMatch(/class="[^"]*railAccount[^"]*"[^>]*>[\s\S]*Menú de cuenta de Ana Pérez/);
   });
 
-  it("barra superior: monta el TopBar con el usuario real y no el Sidebar", () => {
+  it("barra superior: el TopBar trae el usuario real (en su ranura, que el CSS muestra con data-k-chrome=topbar)", () => {
     tweaks.chrome = "topbar";
     const html = shell();
-    expect(html).toContain("<header");
-    expect(html).toContain('aria-label="Menú de cuenta de Ana Pérez"');
-    expect(html).not.toContain('aria-label="Apariencia"'); // el del sidebar; acá vive en el menú de cuenta
+    const slot = html.match(/<div class="[^"]*topbarSlot[^"]*">[\s\S]*?<\/header>/)?.[0] ?? "";
+    expect(slot).toContain('aria-label="Menú de cuenta de Ana Pérez"');
+    expect(slot).not.toContain('aria-label="Apariencia"'); // el del sidebar; acá vive en el menú de cuenta
   });
 
   it("panel minimizado: no queda ningún engranaje flotante", () => {

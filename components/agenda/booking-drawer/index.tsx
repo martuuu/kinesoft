@@ -77,6 +77,7 @@ import { EditToggles } from "./edit-toggles";
 import { PatientHeader } from "./patient-header";
 import { RecentBookings } from "./recent-bookings";
 import { ShareActions } from "./share-actions";
+import { CalendarActions } from "./calendar-actions";
 import {
   DeleteBookingButton,
   StatusActions,
@@ -1098,6 +1099,9 @@ export function BookingDrawer({
               <span aria-hidden>→</span>
             </Link>
           )}
+
+          {/* MB2-BOOK (C-CAL): Google Calendar y `.ics` (route con permiso), la plataforma detectada primero. */}
+          <CalendarActions booking={booking} practitionerName={practitionerName} />
 
           <ShareActions booking={booking} />
 

@@ -58,20 +58,31 @@ function cardRoom(roomById: RoomNameMap | null, b: BookingDTO): { name: string }
  * profesional): con 10+ turnos en una franja del gimnasio, lo resaltado no
  * puede quedar oculto. Sin resaltado el orden sigue siendo por hora.
  */
-/** [AS-2g] Alto mínimo de fila del Día por minutos de fila (plan §23.8). 60/30 son los de antes de T3. */
-const DAY_ROW_COMFORTABLE: Readonly<Record<AgendaSlotMinutes, number>> = { 60: 58, 30: 44, 15: 36 };
-const DAY_ROW_COMPACT: Readonly<Record<AgendaSlotMinutes, number>> = { 60: 44, 30: 34, 15: 28 };
+/**
+ * [AS-2g] Alto mínimo de fila del Día por minutos de fila (plan §23.8).
+ * [MB2-AG] E5 / C-MB2-D: 36 px por media hora en escritorio (antes 44): a 1366×625 se veían ~4 h y el contrato pide
+ * ≥ 6 (≥ 5 a 1024×625). La fila de 15' baja a 20 (media fila de 30, con la hora de 10 px que entra). La de 60 queda en
+ * 58 (ya es más densa que 2 × 36). En tablet el CSS lo sube a 44 (`.dayRow`, target táctil) y en el celular la hora
+ * de la fila ya mide 44 (`.slotLabel`). Va como variable (`--day-row-min`) porque un `minHeight` inline no se pisa
+ * desde una media query.
+ */
+const DAY_ROW_COMFORTABLE: Readonly<Record<AgendaSlotMinutes, number>> = { 60: 58, 30: 36, 15: 20 };
+const DAY_ROW_COMPACT: Readonly<Record<AgendaSlotMinutes, number>> = { 60: 44, 30: 30, 15: 18 };
 const MAX_PER_ROW = 5;
 const CARD_MIN = 186;
-const CARD_MAX = 280;
+/** [MB2-AG] R-MB-04: tope de la card que crece (antes 280 con base fija de 1/5: ~228 px a 1366 y nombres cortados). */
+const CARD_MAX = 420;
 const CARD_GAP = 8;
 /** Cards shown per slot before the "+N" reveal (2 full rows). */
 const COLLAPSED_LIMIT = MAX_PER_ROW * 2;
-/** Up to 5 per row, but never wider than CARD_MAX — a lone turno keeps a sane
- *  width instead of stretching across the whole agenda. */
+/**
+ * [MB2-AG] R-MB-04: ancho FLUIDO. Antes base 1/5 del ancho sin crecer (`flexGrow: 0`): a 1366 cada card medía ~228 px
+ * fijos, cortaba «Agustina Ferná…» y dejaba el 60 % de la fila vacío. Ahora arranca en 240, crece a repartir la fila
+ * y se corta en 420 (un turno solo no se vuelve una franja ilegible de 1000 px); bajan de renglón cuando no entran.
+ */
 const timelineCardSizing: BookingCardSizing = {
-  flexBasis: `calc((100% - ${(MAX_PER_ROW - 1) * CARD_GAP}px) / ${MAX_PER_ROW})`,
-  flexGrow: 0,
+  flexBasis: 240,
+  flexGrow: 1,
   flexShrink: 1,
   minWidth: CARD_MIN,
   maxWidth: CARD_MAX,
@@ -295,11 +306,12 @@ function SlotRow({
 
   return (
     <div
+      className={viewStyles.dayRow}
       style={{
         display: "flex",
         alignItems: "stretch",
         gap: 8,
-        minHeight: rowMin,
+        ["--day-row-min" as string]: `${rowMin}px`,
         borderTop: isHalfLabel ? "1px dashed rgba(15,30,51,0.05)" : "1px solid rgba(15,30,51,0.07)",
         padding: "5px 0",
         background: blocked ? BLOCKED_STRIPES : undefined,

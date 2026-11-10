@@ -121,7 +121,6 @@ import { AgendaToolbar } from "./agenda-toolbar";
 import { AGENDA_MODE_OPTIONS, ModeToggle } from "./mode-toggle";
 import { LocationFilter } from "./location-filter";
 import { DayLockButton } from "./day-lock/day-lock-button";
-import { WeekStrip } from "./views/week-strip";
 import { TimelineView } from "./views/timeline-view";
 import { adjacentVisibleDay, createSwipeTracker } from "@/lib/agenda-swipe";
 import viewStyles from "./views/views.module.css";
@@ -244,6 +243,14 @@ const PractitionerChips = dynamic(() => import("./practitioner-chips").then((m) 
 let practitionerChipsModule: typeof import("./practitioner-chips") | undefined;
 const loadPractitionerChips = () => import("./practitioner-chips").then((m) => void (practitionerChipsModule = m));
 const PractitionerChipsC = preferLoaded(PractitionerChips, () => practitionerChipsModule?.PractitionerChips);
+// [MB2-AG] E10: la tira de días solo se ve en escritorio alto (`.stripWrap`, ≥ 1024 × 900); en el resto la reemplaza
+// el selector de día. Sale del first load de /agenda con el mismo patrón (SSR + `SsrHold` + `preferLoaded`): las hojas
+// y el selector nuevos costaban ~2 kB y /agenda no puede pasar 178,5 (medido: 178,8 con la tira estática).
+const WeekStrip = dynamic(() => import("./views/week-strip").then((m) => m.WeekStrip));
+let weekStripModule: typeof import("./views/week-strip") | undefined;
+const loadWeekStrip = () => import("./views/week-strip").then((m) => void (weekStripModule = m));
+const WeekStripC = preferLoaded(WeekStrip, () => weekStripModule?.WeekStrip);
+const weekStripLoaded = () => !!weekStripModule;
 /** `true` cuando el chunk está (o falló la red: se suelta igual, como las vistas). `load` tiene que ser estable. */
 function useChunkReady(enabled: boolean, isLoaded: () => boolean, load: () => Promise<unknown>): boolean {
   const [ready, setReady] = useState(isLoaded);
@@ -920,6 +927,11 @@ export function AgendaClient(props: Props) {
   // [AS-0z] Mismas condiciones con las que se dibujan abajo (sin el `view !== "room"` de los chips: pedir el chunk de
   // más en «Por sala» no cuesta nada y deja los chips listos al volver).
   const planLegendReady = useChunkReady(plansEnabled, planLegendLoaded, loadPlanLegend);
+  const weekStripReady = useChunkReady(
+    agenda.agendaShowWeekHeader && view !== "month" && view !== "week",
+    weekStripLoaded,
+    loadWeekStrip
+  );
   const practitionerChipsReady = useChunkReady(practitionerCount > 1, practitionerChipsLoaded, loadPractitionerChips);
   // SRZ B4: parado en "Por sala" en una sede sin salas (se cambió de sede con
   // la página abierta), el toggle igual ofrece "Por sala" marcado y la salida
@@ -1430,6 +1442,85 @@ export function AgendaClient(props: Props) {
 
   const hasServiceLegend = props.services.some((s) => s.color);
   const anchorDate = useMemo(() => instantAt(dayKey, 12 * 60), [dayKey]);
+  // [MB2-AG] La leyenda (servicios + plan) es un nodo: abajo de la grilla en tablet/escritorio y en la hoja de «⋯» en el
+  // celular. Es el mismo resaltado en los dos lugares (`toggleLegend`).
+  const legendContent =
+    hasServiceLegend || plansEnabled ? (
+      <>
+      {hasServiceLegend && (
+        <span
+          style={{
+            fontSize: 10.5,
+            fontWeight: 700,
+            textTransform: "uppercase",
+            letterSpacing: "0.06em",
+            color: "var(--navy-300)",
+            marginRight: 4,
+          }}
+        >
+          Servicios
+        </span>
+      )}
+      {props.services
+        .filter((s) => s.color)
+        .map((s) => {
+          const own: AgendaHighlight = { kind: "service", serviceId: s.id };
+          const active = sameHighlight(highlight, own);
+          return (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => toggleLegend(own)}
+              title={active ? "Quitar resaltado" : "Resaltar estos turnos"}
+              className={viewStyles.legendBtn}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "4px 10px",
+                borderRadius: 999,
+                border:
+                  "1px solid " + (active ? "var(--navy-900)" : "rgba(15,30,51,0.12)"),
+                background: active ? "rgba(15,30,51,0.06)" : "transparent",
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: "var(--navy-700)",
+                cursor: "pointer",
+              }}
+            >
+              <span
+                style={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: 999,
+                  background: s.color ?? "rgba(15,30,51,0.2)",
+                  flexShrink: 0,
+                }}
+              />
+              {s.name}
+            </button>
+          );
+        })}
+      {plansEnabled && (
+        <>
+          {hasServiceLegend && (
+            <span
+              aria-hidden="true"
+              style={{ width: 1, height: 16, background: "rgba(15,30,51,0.12)", margin: "0 4px" }}
+            />
+          )}
+          <SsrHold ready={planLegendReady}>
+            <PlanLegendC highlight={highlight} onToggle={toggleLegend} counts={planCounts} />
+          </SsrHold>
+        </>
+      )}
+      </>
+    ) : null;
+  // [MB2-AG] Turnos por día de la semana cargada, para el calendario del selector de día.
+  const dayCounts = useMemo(
+    () => Object.fromEntries(weekDays.map((k) => [k, bookingsByDay.get(k)?.length ?? 0])),
+    [weekDays, bookingsByDay]
+  );
   const multi = practitionerCount > 1;
 
   return (
@@ -1444,6 +1535,22 @@ export function AgendaClient(props: Props) {
         hiddenLabel={hiddenLabel}
         onShowAll={() => setVisibility(DEFAULT_AGENDA_VISIBILITY)}
         onNavigateWeeks={(w) => go({ dayKey: shiftDayKey(dayKey, w * 7) })}
+        // [MB2-AG] E5: sin la tira de días (celular, tablet y escritorio bajo), las flechas de las vistas de un día
+        // mueven de a un día, salteando los que la agenda no muestra (mismo criterio que el swipe).
+        onNavigateDays={(d) =>
+          go({
+            dayKey: adjacentVisibleDay(dayKey, d, {
+              showSaturday: agenda.agendaShowSaturday,
+              showSunday: agenda.agendaShowSunday,
+            }),
+          })
+        }
+        // [MB2-AG] E3: el selector de día dice cuántos turnos tiene el día (los mismos que contaba la tira) y su hoja
+        // muestra el calendario con los conteos de la semana cargada.
+        dayCount={bookingsByDay.get(dayKey)?.length ?? 0}
+        dayCounts={dayCounts}
+        todayKey={toARDateKey(now)}
+        onPickDay={(k) => go({ dayKey: k })}
         // CF2 (A.4): ±1 mes con el día acotado al último del mes de destino (31-ene + 1 = 28-feb, `shiftMonthDay`).
         onNavigateMonths={(d) => go({ dayKey: shiftMonthDay(dayKey, d) })}
         scopeHeading={scopeHeading}
@@ -1473,11 +1580,25 @@ export function AgendaClient(props: Props) {
             />
           ) : null
         }
+        modeState={
+          showModeToggle(view, practitionerCount, toggleRoomCount)
+            ? {
+                mode: view === "room" ? "room" : view === "practitioner" ? "practitioner" : "day",
+                options:
+                  toggleRoomCount > 0
+                    ? availableAgendaModes(practitionerCount, toggleRoomCount).map((m) => AGENDA_MODE_OPTIONS[m])
+                    : [AGENDA_MODE_OPTIONS.day, AGENDA_MODE_OPTIONS.practitioner],
+                onChange: onModeChange,
+              }
+            : null
+        }
+        practitionersCount={multi && view !== "room" ? (selectedIds.length > 0 ? selectedIds.length : practitionerCount) : null}
         practitionerChips={
           multi && view !== "room" ? (
             <SsrHold ready={practitionerChipsReady}>
               <PractitionerChipsC
-                // CF2 (D-CF2-2): debajo del título de alcance, alto 36 y scroll horizontal en mobile.
+                // CF2 (D-CF2-2): alto 36 y scroll horizontal. [MB2-AG] En la hoja de «Profesionales (n)» bajan de
+                // renglón (CSS de la hoja); en línea solo en escritorio alto.
                 layout="heading"
                 practitioners={ordered.map((p) => ({ ...p, count: chipCounts[p.id] ?? 0 }))}
                 selectedIds={selectedIds}
@@ -1510,13 +1631,12 @@ export function AgendaClient(props: Props) {
         // (SV09). Con realtime `off` el indicador no dibuja nada y el header
         // es el de SR byte a byte (golden en el render test).
         dayLock={
-          <>
-            {view === "timeline" || view === "list" || view === "practitioner" || view === "room"
-              ? renderDayLock(dayKey, todayLock, false)
-              : null}
-            {liveIndicator}
-          </>
+          view === "timeline" || view === "list" || view === "practitioner" || view === "room"
+            ? renderDayLock(dayKey, todayLock, false)
+            : null
         }
+        live={liveIndicator}
+        legend={isMonth ? null : legendContent}
         // [AS-2g] La «Franja» se ve en todos los modos (antes solo Por profesional/sala) y marca la de la vista:
         // en Día/Semana, la del consultorio hasta que el usuario elige una (`zoomSet`, que escribe esta elección).
         // CF2 (A.4): en Mes no hay filas ni tarjetas: sin «Franja» ni alcance de plan en el menú Vista.
@@ -1535,16 +1655,23 @@ export function AgendaClient(props: Props) {
       />
 
       {/* [CF2-AG1] D-CF2-6: en Semana no va la tira de afuera; el encabezado es el de la grilla (ver `weekLocks`). */}
+      {/* [MB2-AG] E3/E5: la tira solo en escritorio alto (≥ 1024 y ≥ 900 de alto, `.stripWrap`). En el celular, la
+          tablet y el escritorio bajo la reemplaza el selector de día con su conteo (cada píxel de cabecera es grilla
+          que no se ve: R-MB-03/R-MB-12). La opción «Tira de días» de Apariencia sigue mandando donde se dibuja. */}
       {showDayHeader && view !== "week" && (
-        <WeekStrip
-          weekDays={weekDays}
-          dayKey={dayKey}
-          bookingsByDay={bookingsByDay}
-          showSaturday={agenda.agendaShowSaturday}
-          showSunday={agenda.agendaShowSunday}
-          onPick={(k) => go({ dayKey: k })}
-          dayLocks={weekLocks}
-        />
+        <div className={viewStyles.stripWrap}>
+          <SsrHold ready={weekStripReady}>
+            <WeekStripC
+              weekDays={weekDays}
+              dayKey={dayKey}
+              bookingsByDay={bookingsByDay}
+              showSaturday={agenda.agendaShowSaturday}
+              showSunday={agenda.agendaShowSunday}
+              onPick={(k) => go({ dayKey: k })}
+              dayLocks={weekLocks}
+            />
+          </SsrHold>
+        </div>
       )}
 
       {/* G5 (PF1.1): en Lista el contenedor no estira hasta el pie de la pantalla, así la leyenda queda pegada a la
@@ -1736,8 +1863,10 @@ export function AgendaClient(props: Props) {
         </BookingFlashContext.Provider>
       </div>
 
-      {(hasServiceLegend || plansEnabled) && !isMonth && (
+      {/* [MB2-AG] < 768 la leyenda va en la hoja de «⋯» (G1): abajo de la grilla quedaba lejos y empujaba la página. */}
+      {legendContent && !isMonth && (
         <div
+          className={viewStyles.legendRow}
           style={{
             display: "flex",
             flexWrap: "wrap",
@@ -1746,73 +1875,7 @@ export function AgendaClient(props: Props) {
             alignItems: "center",
           }}
         >
-          {hasServiceLegend && (
-            <span
-              style={{
-                fontSize: 10.5,
-                fontWeight: 700,
-                textTransform: "uppercase",
-                letterSpacing: "0.06em",
-                color: "var(--navy-300)",
-                marginRight: 4,
-              }}
-            >
-              Servicios
-            </span>
-          )}
-          {props.services
-            .filter((s) => s.color)
-            .map((s) => {
-              const own: AgendaHighlight = { kind: "service", serviceId: s.id };
-              const active = sameHighlight(highlight, own);
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => toggleLegend(own)}
-                  title={active ? "Quitar resaltado" : "Resaltar estos turnos"}
-                  className={viewStyles.legendBtn}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                    padding: "4px 10px",
-                    borderRadius: 999,
-                    border:
-                      "1px solid " + (active ? "var(--navy-900)" : "rgba(15,30,51,0.12)"),
-                    background: active ? "rgba(15,30,51,0.06)" : "transparent",
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    color: "var(--navy-700)",
-                    cursor: "pointer",
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: 999,
-                      background: s.color ?? "rgba(15,30,51,0.2)",
-                      flexShrink: 0,
-                    }}
-                  />
-                  {s.name}
-                </button>
-              );
-            })}
-          {plansEnabled && (
-            <>
-              {hasServiceLegend && (
-                <span
-                  aria-hidden="true"
-                  style={{ width: 1, height: 16, background: "rgba(15,30,51,0.12)", margin: "0 4px" }}
-                />
-              )}
-              <SsrHold ready={planLegendReady}>
-                <PlanLegendC highlight={highlight} onToggle={toggleLegend} counts={planCounts} />
-              </SsrHold>
-            </>
-          )}
+          {legendContent}
         </div>
       )}
 

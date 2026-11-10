@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { FormField } from "@/components/ui/form-field";
-import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Section } from "@/components/patients/profile/ui";
 import { createPatient } from "@/lib/patients";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
@@ -15,6 +14,7 @@ import { useToast } from "@/components/ui/toast";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { WA_CONSENT_UI_COPY, WhatsAppConsentField, consentPhoneError } from "@/components/patients/whatsapp-consent-field";
 import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
+import footerStyles from "./new-patient-drawer.module.css";
 
 /** CF5-P (diseño §1d: alta que navega a lo nuevo → toast, sobrevive a la navegación). */
 export const PATIENT_CREATED_TOAST = "Paciente creado";
@@ -126,13 +126,10 @@ export function NewPatientModal({
   };
 
   return (
-    <Drawer open onClose={onClose} width={560} dirty={dirty}>
-      <header style={{ marginBottom: 16, paddingRight: 40 }}>
-        <EyebrowLabel tone="accent">Nuevo paciente</EyebrowLabel>
-        <h2 className="k-display" style={{ fontSize: 22, margin: "6px 0 0", fontWeight: 700 }}>
-          Cargar paciente
-        </h2>
-      </header>
+    // MB2-PAC (R-MB-25): el título va en el encabezado del Drawer (en la hoja del celular es sticky, al lado de la ×;
+    // antes el encabezado quedaba vacío con solo la × y el título scrolleaba con el formulario), como «Nuevo turno». Se
+    // queda el texto «Cargar paciente» (el h2 de antes): los E2E de pacientes, WhatsApp y planes lo buscan por rol.
+    <Drawer open onClose={onClose} width={560} dirty={dirty} title="Cargar paciente">
 
       <form
         ref={formRef}
@@ -227,12 +224,21 @@ export function NewPatientModal({
           </div>
         )}
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-            Cancelar
-          </Button>
-          <Button type="submit" variant="primary" disabled={pending || assignees?.length === 0} busy={save.isBusy()} busyText="Creando…">
+        {/* MB2-PAC (R-MB-25): pie fijo (`data-drawer-footer`), como «Nuevo turno». La primaria va primera en el DOM
+            (lectura y tabulación); en escritorio se ve a la derecha por `row-reverse`. */}
+        <div className={footerStyles.footer} data-drawer-footer="">
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending || assignees?.length === 0}
+            busy={save.isBusy()}
+            busyText="Creando…"
+            style={{ justifyContent: "center" }}
+          >
             Crear paciente
+          </Button>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={pending} style={{ justifyContent: "center" }}>
+            Cancelar
           </Button>
         </div>
       </form>

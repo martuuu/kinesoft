@@ -1,100 +1,76 @@
 /*
  * [PF1.1-agenda-a] Encabezado de la agenda: segmentados (Día/Semana/Lista/Recepción y Por día/Por profesional/Por sala),
- * navegación de semana y la fila de acciones. Antes eran estilos inline + `motion.button whileTap`: el `whileTap` metía
- * framer completo en el first load de /agenda (C-PF1) y el `style` de la pastilla con `layoutId` daba *style mismatch*
- * de hidratación (S5). Ahora el «apretado» es CSS (`:active`) y la pastilla lleva clase, no `style`.
+ * navegación y la fila de acciones. Antes eran estilos inline + `motion.button whileTap`: el `whileTap` metía framer
+ * completo en el first load de /agenda (C-PF1) y el `style` de la pastilla con `layoutId` daba *style mismatch* de
+ * hidratación (S5). Ahora el «apretado» es CSS (`:active`) y la pastilla lleva clase, no `style`.
+ *
+ * [MB2-AG] (§33, C-MB2-SCR / C-MB2-T / C-MB2-D). Un solo árbol (ver `agenda-toolbar.tsx`) que este archivo acomoda:
+ * - `.topRow` es el contenedor flex y `.actions` es `display: contents`, así título y controles comparten las filas.
+ * - Tablet y escritorio: dos filas cortadas por `.rowBreak` (≤ 120 px: 2 × 36-44 + 8). Antes ~290 px a 1024/1366
+ *   (R-MB-03): título con rótulo, fila de acciones que partía en dos a 1024, fila de chips y tira de días.
+ * - Celular: una fila sin wrap (E3). Antes ~412 px a 360 antes del primer turno (R-MB-12).
+ * - `--ag-ctl-h`: alto de los controles. 36 en escritorio (puntero fino: el default vive en `:root` de globals.css),
+ *   44 en tablet (D-MB2-17) y en el celular (lo sube `.header` abajo).
  */
 
 .header {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
+  /* Container query: la vista y el modo pasan a menú según el ancho de la BARRA (no del viewport): a 1024 con la
+     barra lateral abierta quedan ~750 px y contraída ~950; con el viewport no se podía distinguir. */
+  container-type: inline-size;
+  container-name: agtb;
 }
 
 .topRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
+  row-gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.topRowScoped {
+  row-gap: 8px;
+}
+
+/* Los controles son hijos directos de la fila (comparten las dos filas con el título). */
+.actions {
+  display: contents;
 }
 
 .titleBlock {
   min-width: 0;
-}
-
-/* ZB-9: navy-300 sobre el fondo de la app no llegaba a AA (4,5:1) en texto de 12 px; navy-500 sí. */
-.eyebrow {
-  font-size: var(--fs-xs);
-  color: var(--navy-500);
-  font-weight: 500;
-}
-
-.titleRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
+  overflow: hidden;
 }
 
 .title {
-  font-size: var(--fs-2xl);
-  margin: 2px 0 0;
-  /* La fecha larga («miércoles, 15 de octubre») no se corta: baja de línea antes que salirse a 390. */
-  overflow-wrap: anywhere;
+  font-size: 22px;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* [CF2 · D-CF2-2] Con título de alcance la fecha es subtítulo; el candado y «En vivo» siguen al lado (mismo slot). */
-.subtitleRow {
+/* El título de alcance (`AgendaScopeHeading`, 24 px en su módulo) va a 22 en la barra compacta (prototipo aprobado):
+   `.titleBlock h1` le gana a `.title` del módulo por especificidad, sin tocar su CSS. */
+.titleBlock h1 {
+  font-size: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notices {
   display: flex;
-  align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
-  margin-top: 2px;
-}
-
-.subtitle {
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--navy-500);
-}
-
-/* Chips debajo del título. En el DOM van entre el título y las acciones: < 768 se ven ahí (antes quedaban debajo de
-   las 2 filas de navegación, lejos de lo que filtran). ≥ 768 pasan a la fila de abajo a todo el ancho (`order`),
-   como antes: al lado del título solo tendrían el hueco que dejan las acciones. */
-.topRowScoped {
-  row-gap: 10px;
-}
-
-.scopeChips {
-  flex-basis: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.scopeChipsLabel {
-  flex-shrink: 0;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--navy-500);
-}
-
-/* `min-width: 0`: sin esto, en el celular la fila sin wrap de los chips estira el header y la página scrollea de costado. */
-.scopeChipsScroll {
-  flex: 1;
-  min-width: 0;
-}
-
-@media (min-width: 768px) {
-  .scopeChips {
-    order: 1;
-  }
+  gap: 4px 16px;
 }
 
 .hidden {
-  margin-top: 4px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -113,12 +89,15 @@
   border-radius: 4px;
 }
 
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+.grow,
+.grow2 {
+  flex: 1 1 0;
   min-width: 0;
+}
+
+.rowBreak {
+  flex-basis: 100%;
+  height: 0;
 }
 
 .pillGroup {
@@ -127,13 +106,14 @@
   gap: 2px;
   padding: 3px;
   border-radius: 999px;
-  height: 36px;
+  height: var(--ag-ctl-h);
   max-width: 100%;
+  flex-shrink: 0;
 }
 
 .navBtn {
-  width: 30px;
-  height: 30px;
+  width: calc(var(--ag-ctl-h) - 6px);
+  height: calc(var(--ag-ctl-h) - 6px);
   border-radius: 999px;
   background: transparent;
   border: none;
@@ -154,7 +134,7 @@
 
 .segBtn {
   position: relative;
-  height: 30px;
+  height: calc(var(--ag-ctl-h) - 6px);
   padding: 0 14px;
   border-radius: 999px;
   border: none;
@@ -173,14 +153,19 @@
 }
 
 .navBtn:active,
-.segBtn:active {
-  transform: scale(0.95);
+.segBtn:active,
+.dateBtn:active,
+.prosBtn:active {
+  transform: scale(0.97);
 }
 
 .navBtn:focus-visible,
 .segBtn:focus-visible,
 .linkBtn:focus-visible,
 .select:focus-visible,
+.menuSelect:focus-visible,
+.dateBtn:focus-visible,
+.prosBtn:focus-visible,
 .moreBtn:focus-visible {
   outline: 2px solid transparent; /* forced-colors lo pinta; el anillo visible es el box-shadow */
   box-shadow: var(--focus-ring);
@@ -200,8 +185,138 @@
   z-index: 1;
 }
 
+/* ── Selector de día (E3/E5): fecha + cantidad de turnos; abre la hoja con el calendario. ─────────────────────── */
+.dateBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--ag-ctl-h);
+  padding: 0 10px;
+  min-width: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--navy-900);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+
+.dateBtn:hover {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.dateShort {
+  display: none;
+}
+
+.dateLong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dateLong::first-letter {
+  text-transform: uppercase;
+}
+
+/* Conteo del día: número en mono, sin la palabra (el `aria-label` del botón la dice entera). */
+.dateCount {
+  flex-shrink: 0;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(31, 79, 190, 0.1);
+  color: var(--sky-700);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.chev {
+  flex-shrink: 0;
+  color: var(--navy-400);
+}
+
+.liveSlot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+/* ── «Profesionales (n)» (antes la fila de chips a todo el ancho). ───────────────────────────────────────────── */
+.prosBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--ag-ctl-h);
+  padding: 0 12px;
+  min-width: 0;
+  max-width: 260px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 30, 51, 0.08);
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--navy-700);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.prosLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Menús de la barra angosta (vista y modo): `<select>` nativo con look de chip. ───────────────────────────── */
+.menuSelect {
+  display: none;
+  height: var(--ag-ctl-h);
+  padding: 0 30px 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 30, 51, 0.08);
+  background-color: rgba(255, 255, 255, 0.7);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237a8aa3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  appearance: none;
+  -webkit-appearance: none;
+  color: var(--navy-700);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.modeSlot {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lockSlot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .select {
-  height: 36px;
+  height: var(--ag-ctl-h);
   padding: 0 12px;
   border-radius: 999px;
   font-size: 12.5px;
@@ -212,15 +327,15 @@
   max-width: 220px;
 }
 
-/* Acciones secundarias (.ics y Vista). ≥ 480 van en la fila; < 480 detrás de «⋯» (G9), y «Nuevo turno» queda visible. */
+/* Acciones secundarias (.ics y Vista): en la 2.ª fila desde 768; < 768 van en la hoja de «⋯». */
 .secondary {
   display: contents;
 }
 
 .moreBtn {
   display: none;
-  width: 36px;
-  height: 36px;
+  width: var(--ag-ctl-h);
+  height: var(--ag-ctl-h);
   border-radius: 999px;
   border: 1px solid rgba(15, 30, 51, 0.08);
   background: rgba(255, 255, 255, 0.7);
@@ -228,20 +343,19 @@
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .icsLink {
-  height: 36px;
+  height: var(--ag-ctl-h);
   padding: 0 14px;
   text-decoration: none;
 }
 
-/* La primaria va última en la fila (como siempre) aunque en el DOM esté antes de las secundarias: así < 480, con las
-   secundarias detrás de «⋯», queda a mano y en el orden de Tab antes que el menú desplegado. */
 .createBtn {
-  height: 36px;
+  height: var(--ag-ctl-h);
   padding: 0 18px;
-  order: 1;
+  flex-shrink: 0;
 }
 
 /* FAB «Nuevo turno» (MB-1a): solo < 768. Dos clases para ganarle a `.k-fab` de globals sin depender del orden. */
@@ -249,35 +363,151 @@
   display: none;
 }
 
-/* [MB-1a · C-MB3] < 768: «Nuevo turno» es el FAB y «.ics»/«Vista» van detrás de «⋯» (G9 lo hacía < 480; entre 480 y
-   767 la fila igual partía en 3). Con eso la barra queda en 2 filas: navegación · vista + «⋯» (con varios
-   profesionales suma el toggle Por día / Por profesional). Controles a 44 px: target táctil (AGENTS §5, C-MB1). */
+/* ── Chips en línea (escritorio alto, como la tira de días: `views.module.css` `.stripWrap`). ───────────────────── */
+.chipsRow {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chipsLabel {
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--navy-500);
+}
+
+/* `min-width: 0`: sin esto la fila sin wrap de los chips estira el header y la página scrollea de costado. */
+.chipsScroll {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Escritorio alto (≥ 1024 × 900, sin el modo tablet): chips en lugar de «Profesionales (n)». `--k-desktop` ya excluye
+   el tablet forzado, así que no hace falta un bloque que lo deshaga (C-MB2-TIER: sin breakpoints crudos de 1024). */
+@media (--k-desktop) {
+  @media (min-height: 900px) {
+    .chipsRow {
+      display: flex;
+    }
+    .prosBtn {
+      display: none;
+    }
+  }
+}
+
+/* ── Barra angosta (container query sobre el header). Umbrales medidos a 1024 con la barra lateral abierta (~750 px)
+   y contraída (~950), E5: «Por día / Por profesional» pasa a menú (antes partía la fila en dos). ─────────────── */
+@container agtb (max-width: 1099px) {
+  .modeSlot {
+    display: none;
+  }
+  .modeSelect {
+    display: inline-flex;
+  }
+  /* El candado queda solo con el ícono (el texto va en el `aria-label` y el tooltip): a 1024 con el riel, «Bloquear
+     días» mandaba el candado a una 3.ª fila (header de 124 px, medido). */
+  .lockSlot [data-lock-status] > span {
+    display: none;
+  }
+}
+
+@container agtb (max-width: 859px) {
+  .viewSeg {
+    display: none;
+  }
+  .viewSelect {
+    display: inline-flex;
+  }
+  /* Fila de arriba a 768 (tablet natural, ~690 px): título, «‹ Hoy ›», fecha y «Nuevo turno» no entraban en una
+     línea (header de 156 px, medido). Fecha corta, «Nuevo turno» solo con el «+» y título un escalón más chico. */
+  .dateShort {
+    display: inline;
+  }
+  .dateLong {
+    display: none;
+  }
+  .createBtn {
+    width: var(--ag-ctl-h);
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+    gap: 0;
+  }
+  .title,
+  .titleBlock h1 {
+    font-size: 18px;
+  }
+}
+
+/* ── Tablet (768-1023 natural y ≥ 1024 forzado, E7): controles a 44 (D-MB2-17). 2 × 44 + 8 = 96 ≤ 120. ──────── */
+@media (--k-tablet) {
+  .header {
+    --ag-ctl-h: 44px;
+  }
+  .navBtn {
+    width: 40px;
+    height: 40px;
+  }
+  .navBtnText {
+    width: auto;
+  }
+  .segBtn {
+    height: 40px;
+  }
+  .lockSlot [data-lock-status] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* [MB-1a · C-MB3] + [MB2-AG · E3] < 768: UNA fila sin wrap: «Hoy», selector de día, «Profesionales (n)» y «⋯». El
+   resto (vista, modo, candado, filtros, «Vista», .ics, leyenda) va en la hoja de «⋯»; «Nuevo turno» es el FAB. Sin
+   flechas: el swipe cambia de día y el calendario salta lejos. Controles a 44 px (target táctil, AGENTS §5). */
 @media (max-width: 767px) {
+  .header {
+    --ag-ctl-h: 44px;
+  }
+  .topRow {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  /* El título queda para el lector de pantalla (un solo h1 en la página) sin ocupar alto: la fecha está en el
+     selector de día y el alcance en «Profesionales (n)». */
+  .titleBlock {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
   .actions > .fab {
     display: inline-flex;
   }
   .actions > .createBtn {
     display: none;
   }
-  .moreBtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
+  .rowBreak,
+  .viewSeg,
+  .viewSelect,
+  .modeSlot,
+  .modeSelect,
+  .filters,
+  .lockSlot,
+  .grow2,
+  .createBtn {
+    display: none;
   }
   .secondary {
     display: none;
   }
-  .secondaryOpen {
-    display: flex;
-    flex-basis: 100%;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
+  .grow {
+    display: none;
   }
-  .pillGroup {
-    height: auto;
+  .navArrow {
+    display: none;
   }
   .navBtn {
     width: 44px;
@@ -285,11 +515,39 @@
   }
   .navBtnText {
     width: auto;
+    padding: 0 12px;
+    font-size: 14px;
   }
-  /* MB-Z: «Día» medía 39 de ancho a 390 (texto corto con el relleno de 10 de abajo); 44 como todo target táctil. */
+  .pillGroup {
+    height: auto;
+    padding: 0;
+  }
   .segBtn {
     height: 44px;
     min-width: 44px;
+  }
+  .dateBtn {
+    flex: 1 1 auto;
+    padding: 0 6px;
+    font-size: 15px;
+  }
+  .dateShort {
+    display: inline;
+  }
+  .dateLong {
+    display: none;
+  }
+  .prosBtn {
+    flex: 0 1 auto;
+    padding: 0 10px;
+    border-radius: 999px;
+  }
+  .moreBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
   }
   .select,
   .icsLink {
@@ -301,42 +559,24 @@
   }
 }
 
-@media (max-width: 479px) {
-  .title {
-    font-size: var(--fs-xl);
-  }
-  /* El selector de vista cabe a 390 sin cortar «Recepción»: se achica el relleno, no el texto. CF2 (A.4): con «Mes»
-     son 5 segmentos: a 8 px de relleno el grupo mide 291 px con Onest (304 a 10) y deja lugar a «⋯» en la misma fila
-     (291 + 10 + 44 = 345 de los ~354-362 útiles a 390). */
-  .segBtn {
-    padding: 0 8px;
-  }
-  .pillGroup {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-}
-
-/* [MB-1a · C-MB4] Monitores de recepción (1366/1024 × 768 de pantalla: 625-695 px útiles, MB-D12). Cada píxel de
-   cabecera es grilla que no se ve: sin el rótulo «Agenda» (el sidebar ya marca la sección) y título un escalón más
-   chico. Ancho de escritorio igual que antes. */
-@media (min-width: 768px) and (max-height: 760px) {
-  .eyebrow {
+/* A 360-419 «Profesionales (3)» no entra al lado de «Hoy», la fecha y «⋯»: queda el ícono y «(3)». */
+@media (max-width: 419px) {
+  .prosWord {
     display: none;
-  }
-  .title {
-    font-size: var(--fs-xl);
-    margin-top: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .navBtn,
-  .segBtn {
+  .segBtn,
+  .dateBtn,
+  .prosBtn {
     transition: none;
   }
   .navBtn:active,
-  .segBtn:active {
+  .segBtn:active,
+  .dateBtn:active,
+  .prosBtn:active {
     transform: none;
   }
 }

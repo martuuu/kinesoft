@@ -1,6 +1,7 @@
 import type { BookingStatus } from "@prisma/client";
 import { StatusTag } from "@/components/ui/status-tag";
 import type { PatientWithRelations } from "./types";
+import uiStyles from "./ui.module.css";
 
 export function Section({
   title,
@@ -37,10 +38,9 @@ export function Section({
   );
 }
 
+/** Dos columnas; una bajo 480 (MB2-PAC, R-MB-06: ver `ui.module.css`). */
 export function Grid2({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>{children}</div>
-  );
+  return <div className={uiStyles.grid2}>{children}</div>;
 }
 
 export function Detail({ label, children }: { label: string; children: React.ReactNode }) {

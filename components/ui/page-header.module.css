@@ -55,3 +55,43 @@
     width: 100%;
   }
 }
+
+/* [MB2-CHROME · C-MB2-T] Tablet (768-1023 y forzado): una fila ≤ 56 px, sin eyebrow. El alto es lo que falta a 625
+   (escritorio chico con el diseño tablet): el encabezado apilado comía ~100-130 px antes del contenido. La descripción
+   queda en una línea con «…» pero sigue en el DOM (lectores de pantalla). Pasa por el plugin de tier (E7). */
+@media (--k-tablet) {
+  .root {
+    flex-wrap: nowrap;
+    align-items: center;
+    max-height: 56px;
+  }
+  .eyebrow {
+    display: none;
+  }
+  .text {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .title {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: var(--fs-xl);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+  }
+  .description {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .actions {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+}

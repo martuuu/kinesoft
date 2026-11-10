@@ -41,6 +41,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { listAvailableSlots } from "@/lib/availability-actions";
 import { ServicesHintPath } from "./service-section";
+import styles from "./booking-modal.module.css";
+import { dayChips } from "./day-chips";
 import { servicesFixHint, type ServicesHintViewer } from "./services-hint";
 import type {
   AnySlots,
@@ -216,7 +218,9 @@ export function SlotPicker(props: SlotPickerProps) {
         gap: 8,
       }}
     >
+      {/* MB2-BOOK: ‹ Hoy › en el escritorio, chips de día en el celular (CSS: uno u otro). */}
       <DayNav day={day} today={today} onGo={goTo} />
+      <DayChips day={day} today={today} onGo={goTo} />
 
       {!serviceId ? (
         <Muted>Elegí una práctica para ver los horarios disponibles.</Muted>
@@ -277,7 +281,7 @@ const navBtn: React.CSSProperties = {
 
 function DayNav({ day, today, onGo }: { day: string; today: string; onGo: (d: string) => void }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+    <div className={styles.dayNav}>
       <button type="button" style={navBtn} onClick={() => onGo(shiftDay(day, -1))} aria-label="Día anterior">
         ‹
       </button>
@@ -299,6 +303,54 @@ function DayNav({ day, today, onGo }: { day: string; today: string; onGo: (d: st
       >
         {dayLabelLong(day, today)}
       </span>
+    </div>
+  );
+}
+
+/**
+ * MB2-BOOK (C-MB2-SCR): chips de día del celular (dos semanas desde hoy, `dayChips`). Radiogroup con roving tabindex
+ * como la grilla de horarios: ←/→ mueven y eligen. Bajo 768 reemplaza al `DayNav` (CSS); en el escritorio no se ve.
+ */
+export function DayChips({ day, today, onGo }: { day: string; today: string; onGo: (d: string) => void }) {
+  const chips = dayChips(day, today);
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const current = chips.findIndex((c) => c.key === day);
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!delta) return;
+    e.preventDefault();
+    const next = Math.max(0, Math.min(chips.length - 1, i + delta));
+    refs.current[next]?.focus();
+    onGo(chips[next].key);
+  };
+  return (
+    <div role="radiogroup" aria-label="Día" className={styles.dayChips}>
+      {chips.map((c, i) => {
+        const on = c.key === day;
+        return (
+          <button
+            key={c.key}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={c.label}
+            tabIndex={on || (current < 0 && i === 0) ? 0 : -1}
+            className={styles.dayChip}
+            onClick={() => onGo(c.key)}
+            onKeyDown={(e) => onKey(e, i)}
+          >
+            <span className={styles.dayChipTop} aria-hidden="true">
+              {c.top}
+            </span>
+            <span className={styles.dayChipBottom} aria-hidden="true">
+              {c.bottom}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -656,17 +708,11 @@ function ChipGroup({
         tabIndex={i === entry ? 0 : -1}
         onClick={() => v.selectable && onPick(s.iso)}
         onKeyDown={(e) => onKey(e, i)}
+        // MB2-BOOK: medidas en `.slotChip` (44 px en la grilla de 3 columnas del celular); acá solo el tono.
+        className={styles.slotChip}
         style={{
           ...chipStyle(v.tone, selected),
-          borderRadius: 999,
-          padding: "4px 9px",
-          fontSize: 12,
-          fontWeight: 600,
-          fontVariantNumeric: "tabular-nums",
           cursor: v.selectable ? "pointer" : "not-allowed",
-          display: "inline-flex",
-          alignItems: "baseline",
-          gap: 4,
         }}
       >
         {s.time}
@@ -684,16 +730,18 @@ function ChipGroup({
 
   if (!byHour) {
     return (
-      <div role="radiogroup" aria-label={label} style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+      <div role="radiogroup" aria-label={label} className={styles.slotHour}>
         {slots.map(chip)}
       </div>
     );
   }
   let i = 0;
+  // MB2-BOOK: `.slotGroup` = filas por hora con tope de 220 px en el escritorio (156 en el escritorio chico, C-MB2-D);
+  // en el celular las filas se disuelven (`display: contents`) en una grilla pareja de 3 columnas sin tope.
   return (
-    <div role="radiogroup" aria-label={label} style={{ display: "grid", gap: 4, maxHeight: 220, overflowY: "auto" }}>
+    <div role="radiogroup" aria-label={label} className={styles.slotGroup}>
       {groupByHour(slots).map((g) => (
-        <div key={g.hour} style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+        <div key={g.hour} className={styles.slotHour}>
           {g.slots.map((s) => chip(s, i++))}
         </div>
       ))}

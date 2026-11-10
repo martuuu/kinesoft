@@ -1,0 +1,31 @@
+/*
+ * [MB2-PAC] (R-MB-25): pie fijo del alta de paciente, como el de «Nuevo turno» (booking-modal.module.css `.footer`).
+ * Antes «Crear paciente» quedaba al final del scroll: a 360 había que bajar toda la ficha para guardar. `sticky` con
+ * `bottom: -22px` y márgenes de −22: el panel del Drawer tiene 22 de padding (escritorio y hoja < 640) y el pie va de
+ * borde a borde. `data-drawer-footer` hace que el Drawer reserve su alto (`scroll-padding-bottom`: el foco no queda
+ * tapado) y suba el toast; la safe-area de abajo la pone globals.css sobre `[data-drawer-footer]` < 640.
+ */
+.footer {
+  position: sticky;
+  bottom: -22px;
+  z-index: 1;
+  display: flex;
+  /* Primaria primera en el DOM y a la derecha en pantalla (como estaba: «Cancelar» · «Crear paciente»). */
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  gap: 8px;
+  margin: 4px -22px -22px;
+  padding: 12px 22px 22px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--navy-100);
+  border-radius: 0 0 22px 22px;
+}
+
+@media (max-width: 639px) {
+  /* Hoja del celular: de borde a borde y apilado, la primaria ancha arriba (como «Nuevo turno»). */
+  .footer {
+    border-radius: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

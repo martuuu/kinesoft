@@ -143,6 +143,10 @@
 /* Raíz del workspace. `100dvh` con `100vh` de respaldo: en Safari iOS y en la PWA standalone `100vh` incluye la barra
    de direcciones (o no es el alto de la ventana) y sobraba scroll (C-MB2). */
 .shell {
+  /* MB2-CHROME: siempre flex (antes `block` con «Barra superior», inline en el AppShell). El AppShell monta sidebar y
+     topbar siempre y el CSS esconde el que no va: con el sidebar oculto, `.column` (flex: 1) ocupa todo igual que un
+     bloque. */
+  display: flex;
   min-height: 100vh;
   min-height: 100dvh;
 }
@@ -151,6 +155,14 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+/* MB2-CHROME: relleno de `main` por chrome (antes inline según `dashChrome`). Lo elige el atributo `data-k-chrome` de
+   <html> (bootScript, lo cambia Apariencia al instante), igual que la visibilidad de sidebar/topbar: React y CSS no
+   pueden quedar en desacuerdo durante el cambio. 14 = «Barra lateral»; con «Barra superior» va en `--k-desktop`. */
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: 14px;
 }
 
 /* ── Barra móvil (S1) ──────────────────────────────────────────────────────── */
@@ -240,6 +252,496 @@
   place-items: center;
   font-size: 13px;
   color: var(--navy-500);
+}
+
+/* MB2-TWK (handoff): en el celular Apariencia es una hoja (`Drawer side="bottom"`); mientras baja su chunk el esqueleto
+   tiene la misma forma y lugar (antes la caja flotante de 296 abajo a la derecha: un salto de forma). */
+@media (max-width: 767px) {
+  .appearanceSkeleton {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: 560px;
+    margin-inline: auto;
+    height: 360px;
+    border-radius: 28px 28px 0 0;
+    z-index: 46;
+  }
+}
+
+/* ── Rótulos, marca y piezas del riel (MB2-CHROME, C-MB2-T + E5) ─────────────────────────────────────────────
+   El riel de tablet lleva el rótulo BAJO el ícono (10,5 px). El server no sabe si la pantalla es tablet (768-1023 o
+   forzado desde la cookie): el markup sale igual siempre y el CSS decide. Por eso cada ítem lleva su rótulo aunque el
+   sidebar esté contraído (en escritorio contraído no se ve: el nombre lo dan el aria-label y el tooltip), y el corto
+   («Sala», «Config») va en un span aparte que solo se ve en el riel. */
+.navShort {
+  display: none;
+}
+.navItemCollapsed .navLabel {
+  display: none;
+}
+/* Solo en el riel: ⌘K y el avatar con el menú de cuenta (en escritorio están en la barra superior o en el pie). */
+.railOnly {
+  display: none;
+}
+/* Marca: expandido lleva la caja ancha (160×32) y, aparte, la de 40×40 que usa el riel si el sidebar estaba expandido. */
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 4px 6px 18px;
+}
+.brandCollapsed {
+  justify-content: center;
+  padding: 8px 0 14px;
+}
+.brandRail {
+  display: none;
+}
+.bellSlot {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 6px 10px;
+}
+.bellSlotCollapsed {
+  justify-content: center;
+  padding: 2px 0 8px;
+}
+.railIconButton {
+  appearance: none;
+  font: inherit;
+  margin: 0;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  color: var(--navy-700);
+  background: rgba(255, 255, 255, 0.7);
+}
+
+/* ── Barra superior (C-MB2-D, zb-M7) ──────────────────────────────────────────────────────────────────────────────
+   A 1366 y 1024 las pastillas del menú se partían en dos líneas y la barra medía 135 px (la agenda y /sala perdían ese
+   alto). Ahora: pastillas en una línea (`nowrap`), el nav recorta y lo que no entra va a «Más ▾» (`topbarFit`, lo mide
+   el TopBar con un ResizeObserver). */
+.topbar {
+  margin: 18px;
+  padding: 10px 18px;
+  border-radius: var(--r-xl);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+}
+.topBrandWide,
+.topBrandMark {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.topBrandMark {
+  display: none;
+}
+/* El ancho disponible para pastillas + «Más». No recorta (el panel de «Más» cuelga de acá); recorta `.topNav`. */
+.topNavWrap {
+  /* Base 0 y no `auto`: el ancho no depende de cuántas pastillas hay adentro (si dependiera, mudar una a «Más»
+     achicaría la caja, el ResizeObserver volvería a medir y podría oscilar). */
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.topNav {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+.topLink {
+  flex: none;
+  white-space: nowrap;
+  text-decoration: none;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--navy-500);
+}
+.topLinkOn {
+  font-weight: 600;
+  background: var(--navy-900);
+  color: #fff;
+}
+/* Fuera de lugar: sigue en el DOM para medirlo (ancho real con la fuente cargada), invisible e inerte. */
+.topLinkHidden {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.topMoreWrap {
+  position: relative;
+  flex: none;
+}
+.topMore {
+  appearance: none;
+  font: inherit;
+  margin: 0;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  padding: 8px 12px 8px 16px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--navy-500);
+  background: transparent;
+}
+.topMore[hidden] {
+  display: none;
+}
+.topMore:hover {
+  background-color: rgba(15, 30, 51, 0.04);
+}
+.topMoreOn {
+  font-weight: 600;
+  background: var(--navy-900);
+  color: #fff;
+}
+.topMoreOn:hover {
+  background: var(--navy-900);
+}
+.topMorePanel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  background: var(--card-bg);
+  border: 1px solid rgba(15, 30, 51, 0.08);
+  box-shadow: 0 1px 2px rgba(15, 30, 51, 0.06), 0 18px 48px rgba(15, 30, 51, 0.16);
+}
+.topMoreItem {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 10px;
+  text-decoration: none;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--navy-700);
+}
+.topMoreItem:hover {
+  background-color: rgba(15, 30, 51, 0.04);
+}
+.topMoreItemOn {
+  font-weight: 700;
+  color: var(--sky-700);
+}
+.topSearch {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  min-width: 260px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--navy-300);
+  background: rgba(255, 255, 255, 0.5);
+  border: none;
+  cursor: pointer;
+}
+.topSearchText {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.topRight {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.topSwitcher {
+  width: 220px;
+  flex: none;
+}
+/* Sin consultorios (actor demo) el selector no pinta nada: la caja de 220 quedaba vacía y le robaba lugar al menú. */
+.topSwitcher:empty {
+  display: none;
+}
+/* El selector trae 14 px de aire abajo (pensado para el sidebar): en la barra estiraba la fila. */
+.topSwitcher > div {
+  padding: 0 !important;
+}
+
+/* Notebook / PC de recepción (< 1280): el logo del consultorio va en su caja de 40×40 (hallazgo 1 de MB2: la de
+   160×32 le sacaba ~120 px a las pastillas), el buscador queda en el ícono (⌘K sigue igual) y el selector se angosta.
+   Solo escritorio: en tablet la barra superior no se ve (riel). */
+@media (max-width: 1279px) {
+  .topbar {
+    gap: 12px;
+    padding: 8px 14px;
+  }
+  .topBrandWide {
+    display: none;
+  }
+  .topBrandMark {
+    display: inline-flex;
+  }
+  .topSearch {
+    min-width: 0;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+  .topSearchText {
+    display: none;
+  }
+  .topSwitcher {
+    width: 170px;
+  }
+}
+
+/* ── Escritorio (≥ 1024 sin el modo tablet forzado): qué chrome se ve ─────────────────────────────────────────────
+   El AppShell monta los dos; acá se elige con `data-k-chrome` (bootScript, desde la cookie `ks_ui`). Dentro de
+   `--k-desktop`: en tablet forzado manda el riel aunque la preferencia sea «Barra superior». */
+@media (--k-desktop) {
+  html[data-k-chrome="topbar"] .sidebar {
+    display: none;
+  }
+  html:not([data-k-chrome="topbar"]) .topbarSlot {
+    display: none;
+  }
+  html[data-k-chrome="topbar"] .main {
+    padding: 0 18px 18px;
+  }
+  /* Monitores de recepción (1024/1366 × 768 de pantalla = 625-695 px útiles): el sidebar flotante con sus 13 ítems
+     (10 secciones + Configuración, Apariencia y Cerrar sesión) medía ~760 px y la lista scrolleaba. Con ítems de 36 y
+     menos aire entra a 625; en escritorio se usa con mouse (los 44 táctiles son de tablet y teléfono, E4). */
+  @media (max-height: 720px) {
+    .sidebar {
+      top: 10px;
+      height: calc(100vh - 20px);
+      height: calc(100dvh - 20px);
+      margin: 10px 0 10px 10px;
+      gap: 2px;
+    }
+    .navList {
+      gap: 0;
+    }
+    .navItemCollapsed {
+      height: 36px;
+    }
+    /* Expandido a 1024×625 la lista scrolleaba 43 px (medido): 6 + 6 por ítem la hace entrar. */
+    .navItemExpanded {
+      padding-top: 6px;
+      padding-bottom: 6px;
+    }
+    .footer {
+      padding-top: 6px;
+      gap: 0;
+    }
+    .brandCollapsed {
+      padding: 2px 0 6px;
+    }
+    .brand:not(.brandCollapsed) {
+      padding-bottom: 10px;
+    }
+    .bellSlotCollapsed {
+      padding: 0 0 4px;
+    }
+  }
+}
+
+/* ── Tablet (768-1023, y ≥ 1024 con el modo tablet forzado): riel de 64 px (C-MB2-T, E5) ─────────────────────────
+   Pegado al borde, alto completo, sin topbar (el alto es lo que falta a 625 px): logo arriba, secciones con rótulo de
+   10,5 px y, abajo, ⌘K, campana y avatar con el menú de cuenta (Apariencia y Cerrar sesión viven ahí). Vale con el
+   sidebar contraído o expandido en Apariencia: el ancho y el relleno inline del `<aside>` se pisan con !important. */
+@media (--k-tablet) {
+  .shell {
+    --k-topbar-h: 0px;
+  }
+  .topbarSlot {
+    display: none;
+  }
+  /* 10 + 8 = 18: lo mismo que descuentan agenda y /sala con «Barra superior» (`--k-topbar-h` 0 + 18); con «Barra
+     lateral» descuentan 30 y sobran 12 abajo, sin scroll del documento en ninguno de los dos. */
+  .main {
+    padding: 10px 16px 8px;
+  }
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    width: 64px !important;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0;
+    padding: 8px 0 !important;
+    border-radius: 0;
+    border-width: 0 1px 0 0;
+    border-color: var(--line);
+    box-shadow: none;
+    align-items: center;
+    gap: 2px;
+  }
+  .sidebar .brand {
+    width: 100%;
+    justify-content: center;
+    padding: 0 0 6px;
+  }
+  .sidebar .brandWide {
+    display: none;
+  }
+  .sidebar .brandRail {
+    display: inline-flex;
+  }
+  /* Logo del consultorio con el sidebar expandido: la misma imagen, en la caja de 40×40 del riel y sin el nombre al
+     lado (`tenant-logo.tsx` fija la caja inline; los `data-shell-brand*` son sus ganchos estables). */
+  .sidebar .brandFit [data-shell-brand] {
+    width: 40px !important;
+    height: 40px !important;
+    justify-content: center !important;
+  }
+  .sidebar .brandFit [data-shell-brand] img {
+    width: 40px !important;
+    height: 40px !important;
+    object-position: center !important;
+  }
+  .sidebar .brandFit [data-shell-brand-name] {
+    display: none;
+  }
+  /* El consultorio activo se cambia desde el menú de cuenta («Cambiar de consultorio»): en 64 px no entra. */
+  .sidebar .switcherSlot {
+    display: none;
+  }
+  .sidebar .navList,
+  .sidebar .footer {
+    width: 100%;
+    align-items: center !important;
+    gap: 2px;
+  }
+  .sidebar .footer {
+    flex: none;
+    padding-top: 4px;
+  }
+  .sidebar .navItem {
+    width: 62px;
+    height: auto;
+    min-height: 46px;
+    flex: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 3px 1px;
+    border-radius: 14px;
+    color: var(--navy-500);
+  }
+  .sidebar .navItemInner {
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* El ícono ocupa la pastilla de 28 px de alto (la del activo) y el rótulo va abajo. */
+  .sidebar .navItem svg {
+    flex: none;
+    margin: 4px 0;
+  }
+  .sidebar .navLabel,
+  .sidebar .navShort {
+    display: block;
+    max-width: 62px;
+    font-size: 10.5px;
+    font-weight: 650;
+    line-height: 1.2;
+    /* «Seguimiento» (la palabra más larga sin corto) mide 62,7 px a 10,5/650 sin tracking y se salía del ítem
+       (medido en la app con Onest); con -0,02em mide 59,8 y entra en los 62 del ítem. «Terapia Manual» parte en dos. */
+    letter-spacing: -0.02em;
+    text-align: center;
+    white-space: normal;
+  }
+  .sidebar .navLabelLong {
+    display: none;
+  }
+  .sidebar .navItemOn,
+  .sidebar .navItemFooterOn {
+    color: var(--sky-700);
+  }
+  /* Activo: pastilla clara detrás del ícono (prototipo `tablet-forzado.html`), no el bloque sólido del escritorio. */
+  .sidebar .activePill {
+    inset: 3px 8px auto 8px;
+    height: 26px;
+    border-radius: 999px;
+    background: var(--sky-100);
+    box-shadow: none;
+  }
+  /* !important: el form de Cerrar sesión trae `display: flex` inline (medido en la app: se veía en el riel). */
+  .sidebar .railHide {
+    display: none !important;
+  }
+  .sidebar .railOnly {
+    display: inline-flex;
+  }
+  .sidebar .railSearch {
+    order: 1;
+    flex: none;
+    margin-top: 4px;
+  }
+  .sidebar .railIconButton {
+    display: inline-flex;
+  }
+  .sidebar .bellSlot {
+    order: 2;
+    flex: none;
+    justify-content: center;
+    padding: 2px 0 0;
+  }
+  .sidebar .railAccount {
+    order: 3;
+    flex: none;
+    margin-top: 2px;
+  }
+  /* Avatar de 36 con área tocable de 44 (E4). */
+  .sidebar .railAccount > div > button {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* El menú de cuenta cae hacia abajo y a la izquierda (pensado para la barra superior): desde el pie del riel se
+     salía de la ventana. Acá abre a la derecha del avatar, apoyado abajo. `topbar-account-menu.tsx` lo posiciona
+     inline: por eso !important. */
+  .sidebar .railAccount [role="menu"] {
+    top: auto !important;
+    right: auto !important;
+    bottom: 0 !important;
+    left: calc(100% + 18px) !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

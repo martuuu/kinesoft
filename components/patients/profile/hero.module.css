@@ -12,3 +12,319 @@
     min-height: 44px;
   }
 }
+
+/*
+ * [MB2-PAC] (C-MB2-SCR, R-MB-16): hero del perfil. Antes el layout vivía inline (flex con wrap) y a 390 apilaba avatar
+ * de 72, rótulos, cuatro datos y cinco botones: ~550 px antes de las pestañas. Ahora el layout va por clase (un
+ * `style` inline no se pisa desde una media query) y bajo 768 es una grilla de ≤ 200 px: avatar 48 + nombre + «edad ·
+ * DNI · cobertura», el próximo turno, y una fila con contacto (44) + «⋯» + «Turno». Lo secundario (Compartir, Portal,
+ * Editar, Archivar) va detrás de «⋯» (disclosure en el flujo, no un popover: no tapa nada ni pide portal).
+ *
+ * Bajo 768 `.info`, `.actions` y `.actionRow` son `display: contents`: sus hijos pasan a ser celdas de la grilla del
+ * hero sin duplicar markup (cada acción existe una sola vez en el DOM; el server no conoce el ancho). El orden visual
+ * lo da `order` y no mueve el orden del DOM más que en la fila de abajo (contacto antes que acciones, como se lee).
+ * `minmax(0, 1fr)` en la columna del texto: sin eso un nombre o un email largo empuja la grilla y desborda en X.
+ *
+ * Escritorio (≥ 768) queda como estaba: estas clases reproducen los valores inline de antes.
+ */
+.hero {
+  padding: 18px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.avatar {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.info {
+  flex: 1;
+  min-width: 220px;
+}
+.badges {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.nameRow {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.name {
+  font-size: 28px;
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+.meta {
+  font-size: 13px;
+  color: var(--navy-500);
+}
+/* La cobertura ya está en «Cobertura» de los datos; en el celular sube a la línea del nombre. */
+.metaCoverage {
+  display: none;
+}
+.facts {
+  display: flex;
+  gap: 24px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--navy-500);
+  flex-wrap: wrap;
+}
+.factLabel {
+  font-size: 9.5px;
+  color: var(--navy-300);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+.factValue {
+  font-size: 12.5px;
+  color: var(--navy-900);
+  font-weight: 500;
+  margin-top: 1px;
+}
+.emailLink {
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.emailLink:hover {
+  text-decoration: underline;
+}
+.emailIcon {
+  display: none;
+}
+/* El próximo turno es del hero del celular: en escritorio ya está en Resumen / Datos. */
+.next {
+  display: none;
+}
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-end;
+}
+.actionRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.secondary {
+  display: contents;
+}
+.moreToggle {
+  display: none;
+}
+.turnoShort {
+  display: none;
+}
+.notice {
+  max-width: 320px;
+}
+.updated {
+  font-size: 11px;
+  color: var(--navy-500);
+}
+
+@media (max-width: 767px) {
+  .hero {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 10px;
+    padding: 14px;
+  }
+  /* El menú del teléfono y el panel de «Compartir» son `absolute` dentro del Card glass (contexto de apilamiento por
+     el backdrop-filter): sin esto las pestañas sticky (z 15) los tapaban al abrirse hacia abajo. Solo mientras hay
+     uno abierto: si no, al scrollear el hero pasaría por encima de las pestañas pegadas. */
+  .hero:has([aria-expanded="true"]:not(.moreToggle)) {
+    position: relative;
+    z-index: 16;
+  }
+  .info,
+  .actions,
+  .actionRow {
+    display: contents;
+  }
+  .avatar {
+    order: 1;
+    grid-column: 1;
+  }
+  /* `Avatar` fija el tamaño inline (72): solo `!important` le gana desde acá. */
+  .avatar > span {
+    width: 48px !important;
+    height: 48px !important;
+    font-size: 17px !important;
+    border-radius: 14px !important;
+  }
+  .badges,
+  .factSecondary,
+  .factLabel,
+  .factEmpty,
+  .updated,
+  .emailText,
+  .phoneNumber,
+  .turnoLong {
+    display: none;
+  }
+  .nameRow {
+    order: 2;
+    grid-column: 2 / -1;
+    display: block;
+    min-width: 0;
+  }
+  .name {
+    font-size: 20px;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+  .meta {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-top: 2px;
+    font-size: 13.5px;
+    line-height: 1.35;
+  }
+  .metaCoverage {
+    display: inline;
+  }
+  .next {
+    order: 3;
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 8px 0 12px;
+    border-radius: 14px;
+    background: var(--sky-50, rgba(14, 116, 184, 0.06));
+    box-shadow: inset 0 0 0 1px rgba(15, 30, 51, 0.08);
+    color: var(--navy-900);
+    font-size: 14px;
+    text-decoration: none;
+  }
+  .nextIcon {
+    flex: none;
+    display: inline-flex;
+    color: var(--sky-700);
+  }
+  .nextText {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nextChevron {
+    flex: none;
+    display: inline-flex;
+    color: var(--navy-300);
+  }
+  .facts {
+    order: 4;
+    grid-column: 1 / 3;
+    margin: 0;
+    gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .factValue {
+    margin: 0;
+  }
+  /* Contacto como íconos de 44: el teléfono abre el mismo menú (WhatsApp, llamar, copiar…), el email es `mailto:`.
+     `.facts` delante: `.trigger` de contact-actions.module.css pesa lo mismo y, según el orden de carga, ganaba
+     (padding y margen negativo de escritorio, sin caja). */
+  .facts .phoneTrigger,
+  .facts .emailLink {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.7);
+    border: 1px solid rgba(15, 30, 51, 0.08);
+    color: var(--sky-700);
+  }
+  .emailIcon {
+    display: inline-flex;
+  }
+  .moreToggle {
+    order: 5;
+    grid-column: 3;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.7);
+    border: 1px solid rgba(15, 30, 51, 0.08);
+    color: var(--navy-700);
+    font: inherit;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .moreToggle[aria-expanded="true"] {
+    background: var(--sky-100);
+    color: var(--sky-700);
+  }
+  .actionRow > a {
+    order: 6;
+    grid-column: 4;
+  }
+  .turnoShort {
+    display: inline;
+  }
+  .secondary {
+    order: 7;
+    grid-column: 1 / -1;
+    display: none;
+  }
+  .secondary[data-open] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  /* El primero es «Compartir con un profesional» (texto largo, panel anclado a la derecha de su caja): fila entera. */
+  .secondary[data-open] > :first-child {
+    grid-column: 1 / -1;
+  }
+  .secondary[data-open] button {
+    width: 100%;
+    justify-content: center;
+  }
+  .notice {
+    order: 8;
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+}
+
+/*
+ * [MB2-PAC] Tablet (768-1023 y forzado ≥ 1024, D-MB2-17): el hero conserva el layout de escritorio, pero sus
+ * controles llegan a 44 de alto (a 768 medían 36-41 y el teléfono 25). El celular ya lo tiene en su bloque.
+ */
+@media (--k-tablet) {
+  .action,
+  .chip {
+    min-height: 44px;
+  }
+  .facts .phoneTrigger {
+    min-height: 44px;
+  }
+}

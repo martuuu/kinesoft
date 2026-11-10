@@ -29,6 +29,7 @@ import type { TenantModule } from "@/lib/tenant-modules";
 import { useTenantModules } from "./tenant-modules-context";
 import { TenantSwitcher } from "./tenant-switcher";
 import { ShellBrandMark } from "./shell-brand-mark";
+import { useTenantBrand } from "./tenant-brand-context";
 import styles from "./shell.module.css";
 
 /**
@@ -56,6 +57,16 @@ export const NAV_ICONS: Record<NavIconKey, ComponentType<{ size?: number }>> = {
 
 export const CONFIG_HREF = "/configuracion";
 export const PLATFORM_HREF = "/plataforma";
+
+/**
+ * MB2-CHROME (E5): rótulo del riel de tablet (10,5 px en 60 px de ancho). «Sala de espera» usa el `shortLabel` de la
+ * barra inferior; «Configuración» no entra en una línea y va «Config», como en la barra superior. El resto entra (o
+ * parte en dos líneas: «Terapia / Manual»). Sin corto, el riel muestra el rótulo de siempre.
+ */
+export function railShortLabel(it: Pick<NavItem, "href" | "label" | "shortLabel">): string | null {
+  if (it.href === CONFIG_HREF) return "Config";
+  return it.shortLabel && it.shortLabel !== it.label ? it.shortLabel : null;
+}
 
 /**
  * Entradas del nav para el actor: módulos del tenant + capabilities del rol.
@@ -207,6 +218,17 @@ type SidebarProps = {
    * sidebar se renderiza suelto en varios tests del shell.
    */
   bell?: ReactNode;
+  /**
+   * MB2-CHROME (C-MB2-T): avatar con el menú de cuenta al pie del riel de tablet (lo arma el AppShell con
+   * `TopbarAccountMenu`, el mismo de la barra superior y la móvil). En escritorio no se ve: ahí están Apariencia y
+   * Cerrar sesión en el pie.
+   */
+  account?: ReactNode;
+  /**
+   * MB2-CHROME: botón ⌘K del riel (lo arma el AppShell, que ya importa el lanzador; por prop y no importado acá por lo
+   * mismo que la campana: el sidebar se renderiza suelto en tests y el lanzador arrastra el chunk de ⌘K).
+   */
+  search?: ReactNode;
 };
 
 /**
@@ -222,6 +244,8 @@ export function Sidebar({
   onPreloadAppearance,
   className,
   bell,
+  account,
+  search,
 }: SidebarProps & { className?: string }) {
   const w = collapsed ? 64 : 232;
   return (
@@ -239,6 +263,10 @@ export function Sidebar({
         onPreloadAppearance={onPreloadAppearance}
         bell={bell}
       />
+      {/* MB2-CHROME: ⌘K y la cuenta, solo en el riel de tablet (abajo, con la campana entre los dos: `order` en
+          shell.module.css). Fuera del `SidebarBody` porque el Drawer móvil lo reusa y ahí no van. */}
+      {search && <div className={`${styles.railOnly} ${styles.railSearch}`}>{search}</div>}
+      {account && <div className={`${styles.railOnly} ${styles.railAccount}`}>{account}</div>}
     </aside>
   );
 }
@@ -273,6 +301,7 @@ export function SidebarBody({
   const { list: modules } = useTenantModules();
   const capSet = useCapSet(caps);
   const onlinePayments = useOnlinePayments();
+  const { logoUrl } = useTenantBrand();
   const items = useMemo(() => shellNavItems(modules, capSet, onlinePayments), [modules, capSet, onlinePayments]);
   // Configuración va al pie (junto a Plataforma y Cerrar sesión), como antes de EV0.
   const main = items.filter((it) => it.href !== CONFIG_HREF);
@@ -296,35 +325,38 @@ export function SidebarBody({
 
   return (
     <>
-      <div
-        style={{
-          padding: collapsed ? "8px 0 14px" : "4px 6px 18px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: collapsed ? "center" : "flex-start",
-        }}
-      >
+      <div className={collapsed ? `${styles.brand} ${styles.brandCollapsed}` : styles.brand}>
         {/* MB2-BRAND (D-MB2-8): con logo del consultorio va el suyo (caja de 160×32; 40×40 contraído) y no el de la
             plataforma. Sin logo, `KineLogo` como antes. PV BR-a: 24 y no 26 expandido. El wordmark de dos palabras
             (BRAND_NAME) es ~2× el anterior y a 26 llenaba justo los ~184 px útiles del sidebar de 232; a 24 queda
             margen (wordmark al 60 % del lado). Colapsado, solo la baldosa. */}
-        <ShellBrandMark collapsed={collapsed} kineSize={collapsed ? 32 : 24} kineMarkOnly={collapsed} />
+        {/* MB2-CHROME: expandido en Apariencia pero en el riel de tablet (el server no sabe si es tablet: el CSS
+            decide). Con logo del consultorio va UNA sola imagen y el riel la mete en la caja de 40×40 por CSS
+            (`.brandFit`: sin el nombre al lado); sin logo, la baldosa de la plataforma aparte (sin imagen). */}
+        {collapsed ? (
+          <ShellBrandMark collapsed kineSize={32} kineMarkOnly />
+        ) : logoUrl ? (
+          <span className={styles.brandFit}>
+            <ShellBrandMark kineSize={24} />
+          </span>
+        ) : (
+          <>
+            <span className={styles.brandWide}>
+              <ShellBrandMark kineSize={24} />
+            </span>
+            <span className={styles.brandRail}>
+              <ShellBrandMark collapsed kineSize={32} kineMarkOnly />
+            </span>
+          </>
+        )}
       </div>
       {/* IAM-3b (decisión 6: un usuario, varios consultorios): debajo del logo, el consultorio activo. Con 2+ es el
           selector (también colapsado, con las iniciales); con 1, solo el nombre; sin provider, nada. Las opciones
           llegan por `TenantChoiceProvider` (AppShell), no por props. */}
-      <TenantSwitcher collapsed={collapsed} />
-      {bell && (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: collapsed ? "center" : "flex-start",
-            padding: collapsed ? "2px 0 8px" : "0 6px 10px",
-          }}
-        >
-          {bell}
-        </div>
-      )}
+      <div className={styles.switcherSlot}>
+        <TenantSwitcher collapsed={collapsed} />
+      </div>
+      {bell && <div className={collapsed ? `${styles.bellSlot} ${styles.bellSlotCollapsed}` : styles.bellSlot}>{bell}</div>}
       <nav aria-label="Secciones" className={styles.navList} style={{ alignItems: collapsed ? "center" : "stretch" }}>
         {main.map((it) => {
           const on = active === it.href;
@@ -353,7 +385,7 @@ export function SidebarBody({
                 ))}
               <span className={styles.navItemInner}>
                 <I size={18} />
-                {!collapsed && <span>{it.label}</span>}
+                <NavLabel label={it.label} short={railShortLabel(it)} />
               </span>
             </Link>
           );
@@ -370,7 +402,7 @@ export function SidebarBody({
             {...bind("Plataforma")}
           >
             <IconBookmark size={18} />
-            {!collapsed && <span>Plataforma</span>}
+            <NavLabel label="Plataforma" />
           </Link>
         )}
         {config && (
@@ -394,7 +426,8 @@ export function SidebarBody({
               onOpenAppearance();
             }}
             aria-label="Apariencia"
-            className={`${styles.navButton} ${itemClass()}`}
+            // MB2-CHROME: en el riel de tablet Apariencia está en el menú de cuenta (avatar del pie).
+            className={`${styles.navButton} ${itemClass(styles.railHide)}`}
             {...appearanceTip}
             onPointerEnter={(e) => {
               onPreloadAppearance?.();
@@ -406,10 +439,15 @@ export function SidebarBody({
             }}
           >
             <IconPalette size={18} />
-            {!collapsed && <span>Apariencia</span>}
+            <NavLabel label="Apariencia" />
           </button>
         )}
-        <form action="/api/auth/sign-out" method="post" style={{ width: "100%", display: "flex", justifyContent: "center" }}>
+        <form
+          action="/api/auth/sign-out"
+          method="post"
+          className={styles.railHide}
+          style={{ width: "100%", display: "flex", justifyContent: "center" }}
+        >
           <button
             type="submit"
             aria-label="Cerrar sesión"
@@ -417,7 +455,7 @@ export function SidebarBody({
             {...bind("Cerrar sesión")}
           >
             <IconLogout size={18} />
-            {!collapsed && <span>Cerrar sesión</span>}
+            <NavLabel label="Cerrar sesión" />
           </button>
         </form>
       </div>
@@ -455,7 +493,20 @@ function FooterLink({
       {...tip}
     >
       <Icon size={18} />
-      {!collapsed && <span>{label}</span>}
+      <NavLabel label={label} short={href === CONFIG_HREF ? "Config" : null} />
     </Link>
+  );
+}
+
+/**
+ * MB2-CHROME: rótulo del ítem. Siempre en el HTML (el CSS lo esconde en escritorio contraído y lo pone bajo el ícono
+ * en el riel de tablet). Con `short`, el riel muestra el corto y esconde el largo.
+ */
+function NavLabel({ label, short = null }: { label: string; short?: string | null }) {
+  return (
+    <>
+      <span className={short ? `${styles.navLabel} ${styles.navLabelLong}` : styles.navLabel}>{label}</span>
+      {short && <span className={styles.navShort}>{short}</span>}
+    </>
   );
 }

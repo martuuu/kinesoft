@@ -1,0 +1,378 @@
+/*
+ * [MB2-REC · C-MB2-T / C-MB2-D / E7] Lo de Recepción que depende del tier (tablet natural 768-1023, tablet forzado ≥ 1024
+ * con `html[data-ui-tier="tablet"]`, escritorio ≥ 1024 sin el atributo). Vive acá y no en `RECEPTION_CSS` (el string de
+ * `reception-view.tsx`) porque el plugin `scripts/postcss-ui-tier.cjs` solo ve los archivos .css del build: el custom
+ * media `--k-tablet-down` adentro de un string JS llegaría crudo al navegador, que descarta la regla en silencio.
+ *
+ * Todo cuelga de `.root` (la `<section class="rcp">` de la vista) con `:global(.rcp-*)`: las clases de la vista siguen
+ * siendo las de siempre (tests, E2E y `RECEPTION_CSS` las usan) y la especificidad (0,2,0) le gana al string sin
+ * `!important`. Las cards y el menú «⋯» también están acá: solo existen en este diseño.
+ */
+
+/* ── Menú «⋯» (portal al body cuando está abierto: por eso es una clase propia y no cuelga de `.root`) ── */
+.menu:not([hidden]) {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 2px;
+  min-width: 200px;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--card-bg);
+  box-shadow: 0 0 0 1px rgba(15, 30, 51, 0.08), 0 18px 40px rgba(15, 30, 51, 0.18);
+}
+.menu :global(.rcp-menu-item) {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--navy-900);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.menu :global(.rcp-menu-item:hover:not(:disabled)) {
+  background: var(--bg-panel);
+}
+.menu :global(.rcp-menu-item:focus-visible) {
+  background: var(--bg-panel);
+  outline: 2px solid var(--sky-700);
+  outline-offset: -2px;
+}
+.menu :global(.rcp-menu-item:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── Tablet y celular (≤ 1023, y el tablet forzado ≥ 1024): cards en vez de la tabla; KPIs = chips que filtran ── */
+@media (--k-tablet-down) {
+  .root {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 12px;
+  }
+  .root > :global(*) {
+    grid-column: 1 / -1;
+  }
+  /* La franja de KPIs es la fila de chips (C-MB2-T: «KPIs en una línea ≤ 40 px que además filtran»): «En sala ahora»,
+     «Demorados» y «Atendidos n/N» están en los chips, así que la grilla de contadores sobra y se va (~50 px menos arriba
+     de la primera card). Una sola línea con scroll de costado; el fade del borde derecho avisa que sigue (R-MB-07: la
+     tira se cortaba sin pista). El `::after` vacío deja que el último chip salga entero del fade al final del scroll. */
+  .root :global(.rcp-counters) {
+    display: none;
+  }
+  .root :global(.rcp-filters) {
+    grid-row: 1;
+    grid-column: 1;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    /* 2 px arriba y abajo: el área tocable de 44 de cada chip (su ::after) no queda recortada por el scroller. */
+    padding: 2px 1px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .root :global(.rcp-filters)::-webkit-scrollbar {
+    display: none;
+  }
+  .root :global(.rcp-filters)::after {
+    content: "";
+    flex: 0 0 24px;
+  }
+  .root :global(.rcp-head) {
+    grid-row: 1;
+    grid-column: 2;
+    align-self: center;
+  }
+  .root :global(.rcp-desk-link) {
+    min-height: 44px;
+  }
+  /* 40 visibles, 44 tocables (E4 / D-MB2-17). */
+  .root :global(.rcp-chip) {
+    position: relative;
+    flex-shrink: 0;
+    height: 40px;
+    padding: 0 14px;
+    font-size: 13.5px;
+  }
+  /* El absoluto se mide desde adentro del borde (1 px): -3 da 40 + 2 × 2 = 44 desde el borde exterior (medido: con -2
+     quedaba en 42). */
+  .root :global(.rcp-chip)::after {
+    content: "";
+    position: absolute;
+    left: -1px;
+    right: -1px;
+    top: -3px;
+    bottom: -3px;
+  }
+  .root :global(.rcp-chip-n) {
+    font-size: 13px;
+    font-weight: 700;
+    opacity: 1;
+  }
+  .root :global(.rcp-chip-of) {
+    display: inline;
+    opacity: 0.6;
+  }
+
+  .root :global(.rcp-d) {
+    display: none;
+  }
+  .root :global(.rcp-m) {
+    display: grid;
+    gap: 4px;
+  }
+  /* Secciones por estado (AS-0d) como rótulos, no como cajas: las cards ya son la superficie (prototipo aprobado). */
+  .root :global(.rcp-sec) {
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
+    overflow: visible;
+  }
+  .root :global(.rcp-sec-btn) {
+    padding: 0 4px;
+    font-size: 12px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--navy-500);
+  }
+  .root :global(.rcp-sec-body) {
+    border-top: 0;
+    padding-bottom: 6px;
+  }
+  .root :global(.rcp-link) {
+    position: relative;
+  }
+  /* El nombre es el botón que abre el turno: 44 de área tocable sin agrandar la card (crece solo lo que falta). */
+  .root :global(.rcp-link)::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: min(0px, calc(50% - 22px));
+    bottom: min(0px, calc(50% - 22px));
+  }
+  .menu :global(.rcp-menu-item) {
+    min-height: 44px;
+  }
+}
+
+/* Celular: el link al escritorio de Recepción vuelve a su renglón (a 390 no entra al lado de los chips). */
+@media (max-width: 767px) {
+  .root {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .root :global(.rcp-head),
+  .root :global(.rcp-filters) {
+    grid-row: auto;
+    grid-column: 1 / -1;
+  }
+}
+
+/* ── Cards (solo se ven en tablet y celular: `.rcp-m` es `display: none` en escritorio) ── */
+.root :global(.rcp-grid) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+@media (min-width: 900px) {
+  .root :global(.rcp-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Dos líneas: «hora · nombre · estado» y «servicio · profesional · sala · cobro | próximo estado ⋯». El nombre tiene
+   todo el ancho que dejan la hora y el tag (a 390 ~230 px: antes ~12 caracteres, R-MB-07); ~86 px por card (antes ~150). */
+.root :global(.rcp-card) {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "t n s"
+    "m m a";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 4px;
+  min-width: 0;
+  padding: 10px 10px 8px 14px;
+  border-radius: 16px;
+  background: var(--card-bg);
+  box-shadow: var(--shadow-card);
+}
+.root :global(.rcp-card:not([data-actions])) {
+  grid-template-areas:
+    "t n s"
+    "m m m";
+}
+/* Barra lateral = servicio (AGENTS §5). Con su propio radio: la card no lleva `overflow: hidden`, que recortaría el
+   área tocable del nombre. */
+.root :global(.rcp-card-bar) {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  border-radius: 16px 0 0 16px;
+}
+/* Fondo = estado: los tonos de la paleta de estados (los sólidos de llamado/en atención quedan en el tag). */
+.root :global(.rcp-card[data-state="en-sala"]) {
+  background: linear-gradient(var(--rc-insala-bg), var(--rc-insala-bg)), var(--card-bg);
+}
+.root :global(.rcp-card[data-state="atendido"]) {
+  background: linear-gradient(var(--st-completed-bg), var(--st-completed-bg)), var(--card-bg);
+}
+.root :global(.rcp-card[data-state="ausente"]) {
+  background: linear-gradient(var(--st-noshow-bg), var(--st-noshow-bg)), var(--card-bg);
+}
+.root :global(.rcp-card[data-highlight]) {
+  background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--card-bg);
+  box-shadow: var(--shadow-card), inset 0 0 0 1px var(--warn-border);
+}
+.root :global(.rcp-card-time) {
+  grid-area: t;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--navy-700);
+}
+.root :global(.rcp-card-name) {
+  grid-area: n;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.root :global(.rcp-card-name .rcp-link) {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  font-size: 15px;
+}
+.root :global(.rcp-card-state) {
+  grid-area: s;
+  justify-self: end;
+}
+.root :global(.rcp-card-meta) {
+  grid-area: m;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--navy-500);
+  white-space: nowrap;
+}
+.root :global(.rcp-card-meta > *) {
+  flex-shrink: 0;
+}
+.root :global(.rcp-card-meta > .rcp-ellipsis) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.root :global(.rcp-card-room) {
+  font-weight: 600;
+  color: var(--navy-700);
+}
+.root :global(.rcp-card-acts) {
+  grid-area: a;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.root :global(.rcp-card-acts .rcp-btn) {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+.root :global(.rcp-card-acts .rcp-more) {
+  width: 44px;
+  padding: 0;
+}
+/* Tablet de una columna (768-899): todo en «una» fila de dos líneas, con las acciones a la derecha de las dos. */
+@media (min-width: 768px) and (max-width: 899px) {
+  .root :global(.rcp-card) {
+    grid-template-columns: 50px minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "t n s a"
+      "t m s a";
+    row-gap: 2px;
+  }
+  .root :global(.rcp-card:not([data-actions])) {
+    grid-template-areas:
+      "t n s s"
+      "t m s s";
+  }
+}
+
+/* ── Escritorio (≥ 1024 sin el modo tablet) con poca altura: 1366/1024 × 625 en el navegador, 695 en la PWA ──
+   [MB-1b · C-MB4] KPIs en una línea (franja de ~38 px; antes ~75), el link al escritorio de Recepción a la derecha de
+   los filtros (antes un renglón propio) y filas de ~42 px; la tabla scrollea adentro con el encabezado sticky (el alto
+   lo fija `reception-fit.ts`, que ahora corre solo con tier desktop). MB2-REC: antes era
+   `(min-width: 1024px) and (max-height: 820px)` en el string y le pegaba también al tablet forzado. */
+@media (--k-desktop) {
+  @media (max-height: 820px) {
+    .root {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 10px 12px;
+    }
+    .root > :global(*) {
+      grid-column: 1 / -1;
+    }
+    .root :global(.rcp-counters) {
+      grid-row: 1;
+    }
+    .root :global(.rcp-filters) {
+      grid-row: 2;
+      grid-column: 1;
+    }
+    .root :global(.rcp-head) {
+      grid-row: 2;
+      grid-column: 2;
+      align-self: center;
+    }
+    .root :global(.rcp-counter) {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+      padding: 6px 12px;
+    }
+    .root :global(.rcp-counter-label),
+    .root :global(.rcp-counter-hint) {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .root :global(.rcp-counter-value) {
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .root :global(.rcp-table thead th) {
+      padding-top: 8px;
+      padding-bottom: 8px;
+    }
+    .root :global(.rcp-row > td),
+    .root :global(.rcp-row > th) {
+      padding-top: 5px;
+      padding-bottom: 5px;
+    }
+    .root :global(.rcp-scroll) {
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    .root :global(.rcp-scroll thead th) {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: var(--card-bg);
+    }
+  }
+}

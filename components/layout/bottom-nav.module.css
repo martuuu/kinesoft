@@ -1,11 +1,14 @@
 /*
- * Barra de navegación inferior (MB-0c, C-MB1, variante fija). Oculta en escritorio; bajo 768 px (el corte de
- * `.desktopOnly` en `shell.module.css`) queda fija abajo. El alto suma `safe-area-inset-bottom`: en iPhone sin eso la
- * barra quedaba debajo del indicador de inicio (`viewport-fit=cover` lo pone el layout de `(app)`, MB-0b).
+ * Barra de navegación inferior (MB-0c, C-MB1; MB2-NAV, C-MB2-NAV). Oculta en escritorio; bajo 768 px (el corte de
+ * `.desktopOnly` en `shell.module.css`) va abajo. El alto suma `safe-area-inset-bottom`: en iPhone sin eso la barra
+ * quedaba debajo del indicador de inicio (`viewport-fit=cover` lo pone el layout de `(app)`, MB-0b).
  *
- * El mismo alto lo publica `globals.css` en `--k-bottom-nav-h` (MB-0d) mientras esta barra (`[data-k-bottom-nav]`)
- * está montada y visible, para que `main`, toast, FAB y el panel de Apariencia no queden tapados. Sin transición de
- * entrada/salida: con `reducedMotion` el estado final es el mismo.
+ * Dos estilos por el atributo del `<html>` (lo pone el bootScript de TIER desde la cookie `ks_ui`, antes de pintar):
+ * - fija (`data-k-bnav="fixed"` y SIN atributo, el respaldo si el bootScript no corrió) = la de MB-0c;
+ * - flotante (`data-k-bnav="floating"`, el default) = píldora de 60 px del prototipo aprobado
+ *   (`design_source/mb2/shared.css`, `.bnav`).
+ * El alto de la franja lo publica `globals.css` en `--k-bottom-nav-h` (PRIM) para `main`, toast, FAB y composer; esta
+ * hoja no la toca, tampoco al ocultarse.
  */
 .bar {
   display: none;
@@ -30,12 +33,59 @@
     border-top: 1px solid var(--line);
     border-radius: 0;
     box-shadow: 0 -6px 20px rgba(31, 79, 190, 0.08);
+    /* Vuelve en 200 ms desacelerando (`--ease-out`); se va en 160 acelerando (abajo): los mismos tiempos que el FAB y
+       el toaster (globals.css, PRIM), que se trasladan con la barra en el mismo frame. */
+    transition: transform 200ms var(--ease-out);
+  }
+  /* Flotante: tarjeta centrada (máx. 560, como la hoja «Más»), separada de los bordes por la safe-area o 12/10 px. El
+     borde de 4 lados y el vidrio son los de `k-glass-strong`; la sombra, la del prototipo (más corta y más oscura que
+     la de tarjeta: tiene que leerse sobre la lista que pasa por debajo). 60 − 2 × 6 = 48 de alto útil por ítem. */
+  html[data-k-bnav="floating"] .bar {
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    max-width: 560px;
+    margin-inline: auto;
+    height: 60px;
+    padding: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: 22px;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.85) inset,
+      0 12px 32px rgba(15, 30, 51, 0.16),
+      0 2px 8px rgba(15, 30, 51, 0.08);
+  }
+  /* Oculta al scrollear (`html[data-k-bnav-hidden]`, lo pone `bottom-nav-autohide.ts`): se desliza entera fuera de la
+     pantalla. Solo `transform`: sigue en el árbol de accesibilidad y un Tab la trae (focusin). */
+  html[data-k-bnav-hidden] .bar {
+    transform: translateY(calc(100% + 2px));
+    transition: transform 160ms var(--ease-in);
+  }
+  /* La flotante está despegada del borde: baja además esa distancia y lo que asoma su sombra (32 de blur − 12 de
+     offset ≈ 20, redondeado a 24). */
+  html[data-k-bnav="floating"][data-k-bnav-hidden] .bar {
+    transform: translateY(calc(100% + max(10px, env(safe-area-inset-bottom, 0px)) + 24px));
+  }
+  html[data-k-bnav-autohide] .bar {
+    will-change: transform;
   }
   /* Teclado virtual abierto (`hidden`, lo pone `useVirtualKeyboardOpen`): en iOS la barra fija saltaba sobre el
      teclado. El `display: flex` de arriba le gana al `[hidden]` del navegador: hay que repetirlo. Con `hidden`, la regla
      de globals.css (`:root:has([data-k-bottom-nav]:not([hidden]))`) devuelve `--k-bottom-nav-h` a 0. */
   .bar[hidden] {
     display: none;
+  }
+}
+
+/* Reduced motion (D-MB2-1): nunca se ve oculta (el controlador ya no pone el atributo; esto cubre el instante en que el
+   usuario lo prende con la barra oculta) y no anima. */
+@media (prefers-reduced-motion: reduce) {
+  .bar {
+    transition: none;
+  }
+  html[data-k-bnav-hidden] .bar,
+  html[data-k-bnav="floating"][data-k-bnav-hidden] .bar {
+    transform: none;
   }
 }
 
@@ -96,4 +146,74 @@
 }
 .itemOn:active .icon {
   background: var(--sky-100);
+}
+
+/* ── «Más» (hoja inferior, `mobile-nav-drawer.tsx`) ──────────────────────────────────────────────────────────────
+   Filas y grupos los da globals.css (`.k-sheet-row` / `.k-sheet-group`, PRIM); acá el interior de la fila del
+   prototipo (`design_source/mb2/shared.css`, `.row .r-*`): ícono en caja de 36, texto con bajada, chevron. */
+.rowIco {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  color: var(--sky-700);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rowTxt {
+  flex: 1;
+  min-width: 0;
+}
+.rowSub {
+  display: block;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--navy-500);
+  margin-top: 1px;
+}
+.rowEnd {
+  flex: none;
+  color: var(--navy-300);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.rowCount {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--navy-500);
+}
+/* Sección activa: además de `aria-current`, el ícono se rellena (canal de forma, no solo color). */
+.rowOn {
+  color: var(--sky-700);
+  font-weight: 700;
+}
+.rowOn .rowIco {
+  background: var(--sky-100);
+  box-shadow: none;
+}
+.rowDanger,
+.rowDanger .rowIco {
+  color: var(--danger-fg);
+}
+/* Quién y dónde (no interactivo): avatar de 44 y nombre + «Rol · Consultorio». */
+.sheetMe {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 12px 12px;
+  font-size: 16px;
+  color: var(--navy-900);
+}
+.sheetMe b {
+  font-weight: 700;
+}
+/* Envoltorios que no tienen que existir para el layout (el form de «Cerrar sesión», la fila de PWA). */
+.contents {
+  display: contents;
 }

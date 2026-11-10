@@ -30,7 +30,12 @@ import {
 import type { ProfilePlanIntent } from "@/lib/plans-deeplink";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { useToast } from "@/components/ui/toast";
-import { PatientHero, PatientAdminHero, PatientPhoneAction } from "@/components/patients/profile/hero";
+import {
+  PatientHero,
+  PatientAdminHero,
+  PatientPhoneAction,
+  type HeroNextBookingData,
+} from "@/components/patients/profile/hero";
 import { TabsBar } from "@/components/patients/profile/tabs-bar";
 import {
   heroPlanChips,
@@ -244,6 +249,11 @@ export type PatientProfileProps = {
   onlinePayments?: boolean;
   /** WA-U3: el consultorio manda avisos por WhatsApp (la página, sin sentencias con `off`). */
   whatsappActive?: boolean;
+  /**
+   * MB2-PAC (C-MB2-SCR): el próximo turno real que ya carga el loader (`nextBooking`, CF3); lo pinta el hero del
+   * celular. Opcional: sin él el hero no muestra la fila.
+   */
+  nextBooking?: HeroNextBookingData | null;
 };
 
 export function PatientProfile({
@@ -268,6 +278,7 @@ export function PatientProfile({
   viewerPractitionerId = null,
   onlinePayments = false,
   whatsappActive = false,
+  nextBooking = null,
 }: PatientProfileProps) {
   const modules = useTenantModules();
   const toast = useToast();
@@ -623,6 +634,7 @@ export function PatientProfile({
         // CF3 (SH-U): link de pago desde el menú del teléfono (a quién, con el mismo filtro que `createPaymentLink`).
         capabilities={capabilities}
         viewerPractitionerId={viewerPractitionerId}
+        nextBooking={nextBooking}
       />
 
       <TabsBar

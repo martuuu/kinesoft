@@ -123,9 +123,9 @@ describe("[PF1.1-agenda-a] Encabezado (G9)", () => {
     expect(html).not.toMatch(/<a [^>]*>(?:(?!<\/a>).)*<button/);
   });
 
-  it("«⋯» controla las secundarias (.ics y Vista) y «Nuevo turno» queda fuera del menú", () => {
+  it("«⋯» abre la hoja (MB2-AG, E3); las secundarias (.ics y Vista) siguen juntas y «Nuevo turno» queda fuera", () => {
     const html = toolbar();
-    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-controls="agenda-toolbar-more"/);
+    expect(html).toMatch(/<button[^>]*data-agenda-more[^>]*aria-haspopup="dialog"[^>]*aria-expanded="false"/);
     const more = html.slice(html.indexOf('id="agenda-toolbar-more"'));
     expect(more).toContain(".ics");
     expect(more).not.toContain("Nuevo turno");
@@ -136,7 +136,7 @@ describe("[PF1.1-agenda-a] Encabezado (G9)", () => {
     const html = toolbar();
     expect(html).toContain('role="group" aria-label="Vista de la agenda"');
     expect(html).toMatch(/aria-pressed="true"[^>]*>.*?Día/);
-    expect(html).toContain("lunes, 05 de octubre");
+    expect(html).toContain("lunes 5 de octubre");
   });
 });
 

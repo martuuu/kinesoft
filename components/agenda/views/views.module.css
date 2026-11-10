@@ -394,18 +394,42 @@
   touch-action: pan-y pinch-zoom;
 }
 
-/* ── [MB-1a · C-MB3] «Por profesional» / «Por sala» en el celular: la página no tiene alto fijo (< 768 la agenda
-   crece con la página), así que la grilla se acota a la ventana menos las barras para que su scroll sea interno y el
-   encabezado `sticky top` + la columna de horas `sticky left` funcionen. Quedan ~120 px de página arriba para
-   volver a scrollear la página con el dedo; `overscroll-behavior: contain` evita que el borde del scroll de la
-   grilla tire de la página (pull-to-refresh, «atrás» con el swipe horizontal). ──────────────────────────────── */
+/* ── «Por profesional» / «Por sala» en el celular. [MB2-AG] R-MB-09: antes (MB-1a) la Card se acotaba a la ventana
+   menos las barras para que su scroll fuera interno: a 390 eso era un scroll vertical ANIDADO en el de la página (el
+   dedo agarraba uno u otro), la 2.ª columna cortada y ~120 px de página arriba. Ahora la grilla crece con la página
+   (scroll vertical = el del documento) y el contenedor solo scrollea de costado, con la columna de horas `sticky left`.
+   El encabezado de profesionales deja de ser sticky en el celular (con el scroll de la página no tiene contra qué
+   pegarse); el nombre de cada columna está en su card y en el encabezado al empezar. ──────────────────────────── */
 @media (max-width: 767px) {
   .columnsCard {
-    max-height: calc(100vh - var(--k-bottom-nav-h, 0px) - 120px);
-    max-height: calc(100dvh - var(--k-bottom-nav-h, 0px) - 120px);
+    max-height: none;
+    height: auto !important;
   }
+}
+
+@media (max-width: 767px) {
   .columnsScroll {
-    overscroll-behavior: contain;
+    overflow-y: visible !important;
+    overflow-x: auto !important;
+    overscroll-behavior-x: contain;
+  }
+}
+
+/* [MB2-AG] R-MB-13: el candado de la columna («Abierto», bloquear el día) medía 68×20. Bajo 1024 (y en tablet
+   forzado) el botón llega a 44 de alto con el chip visual adentro igual que antes (E4: área tocable). */
+.colLock {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+@media (--k-tablet-down) {
+  .colLock {
+    min-height: 44px;
+    min-width: 44px;
   }
 }
 
@@ -413,6 +437,62 @@
 @media (max-width: 767px) {
   .legendBtn {
     min-height: 44px;
+  }
+}
+
+/* ── [MB2-AG] Tira de días (E3/E5): solo en escritorio alto. En el celular, la tablet y los monitores de recepción
+   (1366/1024 × 625-695, 1280 × 880) la reemplaza el selector de día del encabezado (fecha + turnos del día): la tira
+   eran 52-60 px de cabecera, la grilla que no se veía (R-MB-03, R-MB-12). ─────────────────────────────────────── */
+.stripWrap {
+  display: none;
+}
+
+/* Escritorio alto (≥ 1024 × 900, sin el modo tablet). `--k-desktop` ya excluye el tablet forzado (C-MB2-TIER: sin
+   breakpoints crudos de 1024 ni un bloque que lo deshaga). */
+@media (--k-desktop) {
+  @media (min-height: 900px) {
+    .stripWrap {
+      display: block;
+    }
+  }
+}
+
+/* ── [MB2-AG] Leyenda abajo de la grilla solo desde 768: en el celular va en la hoja de «⋯» (G1 del gate 1b). ── */
+@media (max-width: 767px) {
+  .legendRow {
+    display: none !important;
+  }
+}
+
+/* ── [MB2-AG] Día: alto mínimo de fila. `--day-row-min` lo pone `timeline-view` por minutos de fila y densidad
+   (escritorio: 36 px por media hora, E5, para ver ≥ 6 h a 1366×625). Tablet: nunca menos de 44 (target táctil,
+   D-MB2-17). Celular: la hora de la fila ya lleva 44 (`.slotLabel`). ──────────────────────────────────────────── */
+.dayRow {
+  min-height: var(--day-row-min);
+}
+
+@media (--k-tablet) {
+  .dayRow {
+    min-height: max(var(--day-row-min), 44px);
+  }
+}
+
+/* ── [MB2-AG] Semana angosta (R-MB-05): cada celda de líneas es un contenedor; bajo 150 px (1024 con 7 días ≈ 118)
+   la hora del turno que arranca en el borde de la fila se esconde y los huecos bajan a 3: el nombre pasa de 1-3
+   letras a ~12. ─────────────────────────────────────────────────────────────────────────────────────────────── */
+.wkCell {
+  container-type: inline-size;
+}
+
+@container (max-width: 150px) {
+  .wkHour[data-on-row] {
+    display: none;
+  }
+  .wkHour[data-on-row] ~ .wkName {
+    padding-left: 5px;
+  }
+  .wkCell [data-week-line] {
+    gap: 3px !important;
   }
 }
 
@@ -439,3 +519,4 @@
     min-height: 44px;
   }
 }
+

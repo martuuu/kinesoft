@@ -7,6 +7,7 @@ import { recordatorioHtml } from "@/components/agenda/recordatorio-turno";
 import { useToast } from "@/components/ui/toast";
 import { bookingReminderText, bookingShareUrl, shareNotice, type ShareContact } from "@/lib/booking-share";
 import { miniGhostBtn, sectionCard } from "./styles";
+import drawerStyles from "./booking-drawer.module.css";
 import type { DrawerBooking } from "./types";
 
 /**
@@ -116,6 +117,8 @@ export function ShareActions({ booking }: { booking: DrawerBooking }) {
           aria-disabled={loading || undefined}
           // Mientras se busca el número (una lectura chica), un click saldría sin destinatario: se espera.
           onClick={(e) => loading && e.preventDefault()}
+          // MB2-BOOK: un `<a>` no entra en el 44 de `.sheet` (es para botones): caja propia en el celular.
+          className={drawerStyles.tapLink}
           style={{ ...btn, textDecoration: "none", opacity: loading ? 0.6 : 1, cursor: loading ? "progress" : "pointer" }}
         >
           Compartir por WhatsApp

@@ -1,7 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
-import { useTweaks, type Palette, type WaitingCue } from "./tweaks-context";
+import { useEffect, useId, useRef, useState } from "react";
+import { useTweaks, type WaitingCue } from "./tweaks-context";
+import { useUiPrefsOptional, useUiTier, type useUiPrefs } from "./ui-prefs-context";
+import { Drawer } from "@/components/ui/drawer";
+import { DUR } from "@/lib/motion";
+import type { UiBarStyle, UiPrefs, UiTierPref } from "@/lib/ui-tier";
 import { useTenantModules } from "./tenant-modules-context";
 import { IconX } from "@/components/ui/icons";
 import { useToast } from "@/components/ui/toast";
@@ -24,11 +28,18 @@ import { useTenantBrand } from "./tenant-brand-context";
  *   - RX-1e «Recepción» → «Escritorio de recepción» (`receptionLayout`, server-backed), lo lee `SalaClient` para
  *     elegir la cara de `/sala`. Solo con el módulo `salaEspera` y la capacidad `agenda.reception` (`canReception`,
  *     la calcula `AppShell` con sus `caps`); test en `tests/unit/render/tweaks-panel.test.tsx`.
+ *   - MB2-TWK (E2, C-MB2-NAV) «Barra inferior» (solo < 768): «Estilo: Fija / Flotante» → `ks_ui` `bar` y
+ *     `data-k-bnav`; «Ocultar al scrollear: Sí / No» → `hide` y `data-k-bnav-autohide`. Los lee la barra (NAV) y el CSS
+ *     de PRIM. Default Flotante + Sí.
+ *   - MB2-TWK (C-MB2-T) «Diseño de pantalla» (desde 768): Automático / Tablet → `ks_ui` `tier` y `data-ui-tier`; lo leen
+ *     las reglas de tier del plugin `scripts/postcss-ui-tier.cjs`. Con [Deshacer]. Tests de las dos en
+ *     `tests/unit/render/mb2-twk.test.tsx`. Navegación y contraída ya van a la misma cookie (vía `tweaks-context`).
  * Se quitaron «Timeline / Semana / Lista» y «Card de paciente»: nadie los leía (regla del 16-oct).
  *
  * Arranca cerrado y, cerrado, no deja nada flotando: el engranaje fijo abajo a la derecha (zIndex 100) tapaba el pie
- * de los Drawers («Guardar»). Se abre desde el pie del sidebar o el menú de cuenta de la barra superior; abierto va
- * debajo de modales, Drawers y toasts (zIndex 35 < 40/45/90).
+ * de los Drawers («Guardar»). Se abre desde el pie del sidebar, el menú de cuenta de la barra superior o «Más» de la
+ * barra inferior; abierto, el panel va debajo de modales, Drawers y toasts (zIndex 35 < 40/45/90). En el celular es
+ * una hoja inferior (MB2-TWK, ver `TweaksPanel`).
  */
 // PF1.0-a: las paletas viven en `appearance-options.ts` (solo datos) para que quien solo las lista no baje el panel.
 export { PALETTE_OPTIONS } from "./appearance-options";
@@ -61,23 +72,85 @@ export function receptionRolledBack(
   return pending !== null && pending.next !== pending.prev && current === pending.prev;
 }
 
+/** MB2-TWK (C-MB2-NAV, E2): ayuda de «Barra inferior», una línea por estilo (copy del prototipo aprobado). */
+export const BAR_STYLE_HINT: Record<UiBarStyle, string> = {
+  fixed: "Pegada abajo, siempre a la vista.",
+  floating: "Una píldora que flota sobre el contenido. Nada queda tapado: la lista deja lugar abajo.",
+};
+export const BAR_HIDE_HINT =
+  "Se esconde al bajar y vuelve al subir o al llegar al final. Si tu celular tiene «Reducir movimiento», queda siempre visible.";
+
+/** MB2-TWK (C-MB2-T): ayuda de «Diseño de pantalla». */
+export const TIER_HELP_TEXT = "En pantallas chicas, el diseño tablet muestra el menú en un riel y barras más compactas.";
+export const TIER_NATURAL_TEXT = "Esta pantalla mide menos de 1024 px: ya usa el diseño tablet.";
+
+/** Lo que dura la salida de la hoja (`sheetVariants.exit`, DUR.base): recién ahí se desmonta Apariencia. */
+const SHEET_EXIT_MS = Math.round(DUR.base * 1000) + 20;
+
+type UiPrefsSetter = { set: (partial: Partial<UiPrefs>) => void };
+type ToastSuccess = {
+  success: (title: string, opts?: { action?: { label: string; onClick: () => void } }) => string;
+};
+
+/**
+ * MB2-TWK: cambia «Diseño de pantalla» al instante (cookie `ks_ui` + `data-ui-tier` en `<html>`, sin recargar: lo hace
+ * `useUiPrefs().set`) y avisa con [Deshacer] que vuelve a `prev`. El cambio le rearma toda la pantalla (riel, sin
+ * topbar): si fue sin querer, el Deshacer está a un toque. Elegir el que ya está no escribe ni avisa.
+ */
+export function changeTier(ui: UiPrefsSetter, prev: UiTierPref, next: UiTierPref, toast: ToastSuccess): void {
+  if (next === prev) return;
+  ui.set({ tier: next });
+  toast.success(next === "tablet" ? "Diseño tablet activado en este dispositivo." : "Volviste al diseño automático.", {
+    action: { label: "Deshacer", onClick: () => ui.set({ tier: prev }) },
+  });
+}
+
+/**
+ * Apariencia. MB2-TWK (C-MB2-NAV): en el celular (< 768) es una hoja inferior (`Drawer side="bottom"`: modal, foco
+ * atrapado, filas de 52 y cierre de 44); desde 768 sigue el panel flotante, con cierre y switches de área tocable 44
+ * (`.k-hit44`, D-MB2-17). Elegir hoja o panel por `useUiTier()` es comportamiento y no markup del SSR: el panel se baja
+ * con `next/dynamic` sin SSR y se monta recién al abrirlo (AppShell), así que no hay hidratación que pueda saltar.
+ */
 export function TweaksPanel({ canReception = false }: { canReception?: boolean } = {}) {
-  const { t, set, agenda, setAgenda } = useTweaks();
-  const modules = useTenantModules();
-  const paletteOptions = paletteOptionsFor(useTenantBrand().palette);
-  const showReception = canReception && modules.has("salaEspera");
-  const open = !t.minimised;
+  const { t } = useTweaks();
+  const tier = useUiTier();
+  if (t.minimised) return null;
+  return tier === "phone" ? (
+    <AppearanceSheet canReception={canReception} />
+  ) : (
+    <AppearancePanel canReception={canReception} />
+  );
+}
+
+function AppearanceSheet({ canReception }: { canReception: boolean }) {
+  const { set } = useTweaks();
+  // Abierta mientras está montada; al cerrar se deja salir la hoja (300/220 ms) y recién después se marca minimizada
+  // (eso la desmonta en el AppShell). Con «reducir movimiento» la salida dura 0 y los 240 ms no se notan.
+  const [open, setOpen] = useState(true);
+  const exitTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(exitTimer.current), []);
+  const close = () => {
+    setOpen(false);
+    window.clearTimeout(exitTimer.current);
+    exitTimer.current = window.setTimeout(() => set("minimised", true), SHEET_EXIT_MS);
+  };
+  return (
+    <Drawer open={open} onClose={close} title="Apariencia" side="bottom">
+      <AppearanceBody variant="sheet" canReception={canReception} />
+    </Drawer>
+  );
+}
+
+function AppearancePanel({ canReception }: { canReception: boolean }) {
+  const { set } = useTweaks();
 
   useEffect(() => {
-    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") set("minimised", true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, set]);
-
-  if (!open) return null;
+  }, [set]);
 
   return (
     <aside
@@ -116,16 +189,18 @@ export function TweaksPanel({ canReception = false }: { canReception?: boolean }
         >
           Apariencia
         </h2>
+        {/* Se ve de 32 (no agranda el encabezado); se toca en 44 en tablet (`.k-hit44`, E4). */}
         <button
           type="button"
           aria-label="Cerrar Apariencia"
+          className="k-hit44"
           onClick={() => set("minimised", true)}
           style={{
             border: "none",
             background: "rgba(255,255,255,0.6)",
             borderRadius: 8,
-            width: 28,
-            height: 28,
+            width: 32,
+            height: 32,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -136,9 +211,36 @@ export function TweaksPanel({ canReception = false }: { canReception?: boolean }
           <IconX size={14} />
         </button>
       </header>
+      <AppearanceBody variant="panel" canReception={canReception} />
+    </aside>
+  );
+}
 
-      <Section label="Paleta">
-        <div style={{ display: "flex", gap: 8 }}>
+type Variant = "sheet" | "panel";
+
+/**
+ * Las opciones. Qué aparece en cada variante:
+ *   - Hoja (< 768): Paleta, Barra inferior (E2: «Estilo» y «Ocultar al scrollear»), Vista semanal (sábado y domingo),
+ *     Agenda (aviso de espera), Recepción. Sin Navegación (en el celular no hay sidebar ni topbar de escritorio: hay
+ *     barra superior móvil + barra inferior), sin «Tira de días» (E3: no aplica bajo 768) y sin «Diseño de pantalla»
+ *     (el teléfono gana siempre al tier forzado, `uiTierFrom`).
+ *   - Panel (≥ 768): Paleta, Diseño de pantalla, Navegación, Vista semanal, Agenda, Recepción. Sin «Barra inferior»
+ *     (solo existe bajo 768).
+ * «Barra inferior» y «Diseño de pantalla» escriben la cookie `ks_ui` por `useUiPrefs().set` (por dispositivo); fuera de
+ * `UiPrefsProvider` (render tests sueltos) no se muestran.
+ */
+function AppearanceBody({ variant, canReception }: { variant: Variant; canReception: boolean }) {
+  const { t, set, agenda, setAgenda } = useTweaks();
+  const ui = useUiPrefsOptional();
+  const modules = useTenantModules();
+  const paletteOptions = paletteOptionsFor(useTenantBrand().palette);
+  const showReception = canReception && modules.has("salaEspera");
+  const sheet = variant === "sheet";
+
+  return (
+    <>
+      <Group variant={variant} label="Paleta">
+        <div style={{ display: "flex", gap: 8, padding: sheet ? "4px 8px 8px" : 0 }}>
           {paletteOptions.map((p) => {
             const on = p.value === t.palette;
             return (
@@ -151,93 +253,182 @@ export function TweaksPanel({ canReception = false }: { canReception?: boolean }
                 title={p.label}
                 style={{
                   flex: 1,
+                  minHeight: sheet ? 52 : 44,
                   padding: 6,
                   borderRadius: 12,
-                  border: on
-                    ? "2px solid var(--sky-700)"
-                    : "1px solid rgba(15,30,51,0.08)",
+                  border: on ? "2px solid var(--sky-700)" : "1px solid rgba(15,30,51,0.08)",
                   background: "rgba(255,255,255,0.7)",
                   cursor: "pointer",
                   display: "flex",
+                  alignItems: "stretch",
                   gap: 3,
                 }}
               >
                 {p.swatch.map((c) => (
-                  <span
-                    key={c}
-                    style={{
-                      flex: 1,
-                      height: 22,
-                      borderRadius: 6,
-                      background: c,
-                    }}
-                  />
+                  <span key={c} style={{ flex: 1, minHeight: 22, borderRadius: 6, background: c }} />
                 ))}
               </button>
             );
           })}
         </div>
-      </Section>
+      </Group>
 
-      <Section label="Navegación">
-        <Radio
-          value={t.dashChrome}
-          options={[
-            { value: "sidebar", label: "Barra lateral" },
-            { value: "topbar", label: "Barra superior" },
-          ]}
-          onChange={(v) => set("dashChrome", v as typeof t.dashChrome)}
-        />
-        {/* Solo con barra lateral: con la superior no hay nada que contraer. */}
-        {t.dashChrome === "sidebar" && (
-          <Toggle
-            label="Barra lateral contraída"
-            value={t.sidebarCollapsed}
-            onChange={(v) => set("sidebarCollapsed", v)}
+      {sheet && ui && (
+        <Group variant={variant} label="Barra inferior">
+          <BarStyleControls bar={ui.prefs.bar} hide={ui.prefs.hide} onChange={ui.set} />
+        </Group>
+      )}
+
+      {!sheet && ui && <TierSection ui={ui} />}
+
+      {!sheet && (
+        <Group variant={variant} label="Navegación">
+          <Radio
+            ariaLabel="Navegación"
+            value={t.dashChrome}
+            options={[
+              { value: "sidebar", label: "Barra lateral" },
+              { value: "topbar", label: "Barra superior" },
+            ]}
+            onChange={(v) => set("dashChrome", v as typeof t.dashChrome)}
           />
-        )}
-      </Section>
+          {/* Solo con barra lateral: con la superior no hay nada que contraer. */}
+          {t.dashChrome === "sidebar" && (
+            <Toggle
+              variant={variant}
+              label="Barra lateral contraída"
+              value={t.sidebarCollapsed}
+              onChange={(v) => set("sidebarCollapsed", v)}
+            />
+          )}
+        </Group>
+      )}
 
-      <Section label="Vista semanal de la agenda">
+      <Group variant={variant} label="Vista semanal de la agenda">
         {/* [CF2-WS] D-CF2-6: la pref solo controla la tira de Día, Lista y Recepción; en Semana el encabezado siempre
             está. ZB-8: mismo nombre que en Configuración («Tira de días») y el hint dice dónde aparece; Recepción
-            solo se nombra a quien la tiene (el resto del panel ya la oculta con `showReception`). */}
+            solo se nombra a quien la tiene (el resto del panel ya la oculta con `showReception`). MB2 (E3): en el
+            celular la agenda no tiene tira de días, así que en la hoja no se ofrece. */}
+        {!sheet && (
+          <Toggle
+            variant={variant}
+            label="Tira de días"
+            hint={showReception ? "Arriba de Día, Lista y Recepción." : "Arriba de Día y Lista."}
+            value={agenda.agendaShowWeekHeader}
+            onChange={(v) => setAgenda("agendaShowWeekHeader", v)}
+          />
+        )}
         <Toggle
-          label="Tira de días"
-          hint={showReception ? "Arriba de Día, Lista y Recepción." : "Arriba de Día y Lista."}
-          value={agenda.agendaShowWeekHeader}
-          onChange={(v) => setAgenda("agendaShowWeekHeader", v)}
-        />
-        <Toggle
+          variant={variant}
           label="Mostrar sábado"
           value={agenda.agendaShowSaturday}
           onChange={(v) => setAgenda("agendaShowSaturday", v)}
         />
         <Toggle
+          variant={variant}
           label="Mostrar domingo"
           value={agenda.agendaShowSunday}
           onChange={(v) => setAgenda("agendaShowSunday", v)}
         />
-      </Section>
+      </Group>
 
       {/* [HF-2a] (D-LL1): cómo marca la agenda a quien está en sala de espera. «Punto» es el default. */}
-      <Section label="Agenda">
-        <div style={{ fontSize: 12.5, color: "var(--navy-700)", padding: "0 4px 6px" }}>Aviso de espera</div>
+      <Group variant={variant} label="Agenda">
+        <SubLabel>Aviso de espera</SubLabel>
         <Radio
+          ariaLabel="Aviso de espera"
           value={t.waitingCue}
           options={WAITING_CUE_OPTIONS}
           onChange={(v) => set("waitingCue", v)}
         />
-      </Section>
+      </Group>
 
       {/* Componente aparte: el `useToast` solo corre cuando la sección se ve (los render tests de PL-F1c montan el
           panel sin `ToastProvider`; en la app lo pone `UIProviders` en el layout raíz). */}
-      {showReception && <ReceptionSection />}
-    </aside>
+      {showReception && <ReceptionSection variant={variant} />}
+    </>
   );
 }
 
-function ReceptionSection() {
+/**
+ * MB2-TWK (E2): los dos ejes de la barra inferior, independientes. Sin hooks y exportado: el test lo llama como función
+ * y dispara el `onClick` real de cada botón contra el `set` real de `useUiPrefs` (cookie + atributo de `<html>`).
+ */
+export function BarStyleControls({
+  bar,
+  hide,
+  onChange,
+}: {
+  bar: UiBarStyle;
+  hide: boolean;
+  onChange: (partial: Partial<UiPrefs>) => void;
+}) {
+  return (
+    <>
+      <SubLabel>Estilo</SubLabel>
+      <Radio
+        ariaLabel="Estilo de la barra inferior"
+        value={bar}
+        options={[
+          { value: "fixed", label: "Fija" },
+          { value: "floating", label: "Flotante" },
+        ]}
+        onChange={(v) => onChange({ bar: v })}
+      />
+      <SubLabel>Ocultar al scrollear</SubLabel>
+      <Radio
+        ariaLabel="Ocultar la barra inferior al scrollear"
+        value={hide ? "1" : "0"}
+        options={[
+          { value: "1", label: "Sí" },
+          { value: "0", label: "No" },
+        ]}
+        onChange={(v) => onChange({ hide: v === "1" })}
+      />
+      <p style={HINT_STYLE}>
+        {BAR_STYLE_HINT[bar]}
+        {hide ? ` ${BAR_HIDE_HINT}` : ""}
+      </p>
+    </>
+  );
+}
+
+/** MB2-TWK (C-MB2-T): Automático / Tablet. Sin hooks y exportado (mismo motivo que `BarStyleControls`). */
+export function TierControl({ tier, onChange }: { tier: UiTierPref; onChange: (v: UiTierPref) => void }) {
+  return (
+    <Radio
+      ariaLabel="Diseño de pantalla"
+      value={tier}
+      options={[
+        { value: "auto", label: "Automático" },
+        { value: "tablet", label: "Tablet" },
+      ]}
+      onChange={onChange}
+    />
+  );
+}
+
+/**
+ * «Diseño de pantalla» (solo en el panel: < 768 el teléfono gana siempre). Entre 768 y 1023 la pantalla YA es tablet
+ * (natural): elegir no cambiaría nada, así que se dice eso en vez de ofrecer el segmentado (prototipo
+ * `design_source/mb2/apariencia.html`). Con el tablet forzado sí se ofrece, para poder volver a Automático.
+ */
+function TierSection({ ui }: { ui: ReturnType<typeof useUiPrefs> }) {
+  const toast = useToast();
+  const naturalTablet = useUiTier() === "tablet" && ui.prefs.tier === "auto";
+  return (
+    <Group variant="panel" label="Diseño de pantalla">
+      {naturalTablet ? (
+        <p style={{ ...HINT_STYLE, color: "var(--navy-700)" }}>{TIER_NATURAL_TEXT}</p>
+      ) : (
+        <TierControl tier={ui.prefs.tier} onChange={(v) => changeTier(ui, ui.prefs.tier, v, toast)} />
+      )}
+      <p style={HINT_STYLE}>{TIER_HELP_TEXT} Se guarda solo en este dispositivo.</p>
+    </Group>
+  );
+}
+
+function ReceptionSection({ variant }: { variant: Variant }) {
   const { receptionLayout, setReceptionLayout } = useTweaks();
   const toast = useToast();
   // Último cambio pedido desde acá. Se limpia al detectar el rechazo para no avisar dos veces.
@@ -251,7 +442,7 @@ function ReceptionSection() {
   }, [receptionLayout, toast]);
 
   return (
-    <Section label="Recepción">
+    <Group variant={variant} label="Recepción">
       <ReceptionLayoutControl
         value={receptionLayout}
         onChange={(v) => {
@@ -260,7 +451,7 @@ function ReceptionSection() {
           setReceptionLayout(v);
         }}
       />
-    </Section>
+    </Group>
   );
 }
 
@@ -303,6 +494,7 @@ export function ReceptionLayoutControl({
               flexDirection: "column",
               alignItems: "flex-start",
               gap: 2,
+              minHeight: 44,
               padding: "7px 10px",
               borderRadius: 9,
               border: "none",
@@ -323,37 +515,58 @@ export function ReceptionLayoutControl({
   );
 }
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+const HINT_STYLE: React.CSSProperties = { margin: 0, padding: "2px 4px 6px", fontSize: 12, lineHeight: 1.45, color: "var(--navy-500)" };
+
+/**
+ * Sección. En el panel, el rótulo chico de siempre; en la hoja, el grupo del prototipo (`.k-sheet-group`, tarjeta
+ * blanca con sus filas; globals.css de PRIM) con el rótulo arriba, adentro.
+ */
+function Group({ variant, label, children }: { variant: Variant; label: string; children: React.ReactNode }) {
+  const sheet = variant === "sheet";
   return (
-    <div style={{ marginBottom: 16 }}>
+    <div className={sheet ? "k-sheet-group" : undefined} style={sheet ? undefined : { marginBottom: 16 }}>
       <div
         style={{
-          fontSize: 10,
+          fontSize: sheet ? 11 : 10,
           fontWeight: 700,
           letterSpacing: "0.06em",
           textTransform: "uppercase",
-          color: "var(--navy-300)",
-          marginBottom: 8,
+          color: sheet ? "var(--navy-500)" : "var(--navy-300)",
+          padding: sheet ? "10px 12px 6px" : 0,
+          marginBottom: sheet ? 0 : 8,
         }}
       >
         {label}
       </div>
-      {children}
+      <div style={sheet ? { padding: "0 4px 4px" } : undefined}>{children}</div>
     </div>
   );
 }
 
+function SubLabel({ children }: { children: React.ReactNode }) {
+  return <div style={{ fontSize: 12.5, color: "var(--navy-700)", padding: "0 4px 6px" }}>{children}</div>;
+}
+
+/**
+ * Segmentado. MB2-TWK: cada opción mide 44 de alto (área tocable real, no un pseudo: son vecinas a 4 px y un `::after`
+ * de 44 se pisaría con la de al lado; E4, D-MB2-17). `aria-pressed` y no radios: es lo que ya leían los tests y los
+ * lectores de pantalla lo anuncian bien en un grupo con nombre.
+ */
 function Radio<T extends string>({
+  ariaLabel,
   value,
   options,
   onChange,
 }: {
+  ariaLabel: string;
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
 }) {
   return (
     <div
+      role="group"
+      aria-label={ariaLabel}
       style={{
         display: "flex",
         gap: 4,
@@ -373,10 +586,11 @@ function Radio<T extends string>({
             onClick={() => onChange(o.value)}
             style={{
               flex: 1,
+              minHeight: 44,
               padding: "7px 10px",
               borderRadius: 9,
               border: "none",
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: 600,
               cursor: "pointer",
               background: on ? "#fff" : "transparent",
@@ -392,12 +606,18 @@ function Radio<T extends string>({
   );
 }
 
+/**
+ * Switch con rótulo. En la hoja la fila entera es el `<label>` (`.k-sheet-row`, 52 de alto): tocar el texto activa el
+ * switch (un `<button>` es etiquetable). En el panel, el switch se ve de 44×26 (prototipo) y se toca en 44 (`.k-hit44`).
+ */
 function Toggle({
+  variant,
   label,
   hint,
   value,
   onChange,
 }: {
+  variant: Variant;
   label: string;
   /** ZB-8: aclaración corta bajo el rótulo (el switch la anuncia con `aria-describedby`). */
   hint?: string;
@@ -405,17 +625,24 @@ function Toggle({
   onChange: (v: boolean) => void;
 }) {
   const hintId = useId();
+  const sheet = variant === "sheet";
   return (
     <label
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        fontSize: 12.5,
-        color: "var(--navy-700)",
-        padding: "8px 4px",
-        cursor: "pointer",
-      }}
+      className={sheet ? "k-sheet-row" : undefined}
+      style={
+        sheet
+          ? { justifyContent: "space-between" }
+          : {
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              fontSize: 12.5,
+              color: "var(--navy-700)",
+              padding: "8px 4px",
+              cursor: "pointer",
+            }
+      }
     >
       {hint ? (
         <span style={{ display: "grid", gap: 2 }}>
@@ -433,10 +660,12 @@ function Toggle({
         aria-checked={value}
         aria-label={label}
         aria-describedby={hint ? hintId : undefined}
+        className="k-hit44"
         onClick={() => onChange(!value)}
         style={{
-          width: 36,
-          height: 20,
+          flex: "none",
+          width: 44,
+          height: 26,
           borderRadius: 999,
           border: "none",
           cursor: "pointer",
@@ -448,10 +677,10 @@ function Toggle({
         <span
           style={{
             position: "absolute",
-            top: 2,
-            left: value ? 18 : 2,
-            width: 16,
-            height: 16,
+            top: 3,
+            left: value ? 21 : 3,
+            width: 20,
+            height: 20,
             borderRadius: "50%",
             background: "#fff",
             boxShadow: "0 1px 2px rgba(15,30,51,0.2)",

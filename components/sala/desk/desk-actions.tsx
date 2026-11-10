@@ -359,7 +359,6 @@ export function DeskMenu({ entry }: { entry: DeskEntry }) {
     const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w));
     const top = r.bottom + h + 8 > window.innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6;
     setPos({ left, top });
-    menu.querySelector<HTMLElement>(".desk-menu-item")?.focus();
 
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node | null;
@@ -374,7 +373,7 @@ export function DeskMenu({ entry }: { entry: DeskEntry }) {
         return;
       }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-      const list = Array.from(menu.querySelectorAll<HTMLElement>(".desk-menu-item"));
+      const list = Array.from(menu.querySelectorAll<HTMLElement>(".desk-menu-item:not(:disabled)"));
       if (list.length === 0) return;
       e.preventDefault();
       const i = list.indexOf(document.activeElement as HTMLElement);
@@ -394,6 +393,14 @@ export function DeskMenu({ entry }: { entry: DeskEntry }) {
       window.removeEventListener("scroll", onMove, true);
     };
   }, [open, close]);
+
+  // [MB2-W2 revisor M1] El foco va al primer ítem recién cuando el menú ya está ubicado: en el efecto de arriba todavía
+  // tiene `visibility:hidden` (sin `pos`) y un elemento invisible no toma foco; quedaba en el botón «⋯» y las flechas
+  // no entraban al menú. Mismo arreglo que `reception-actions.tsx` (REC). Los ítems deshabilitados no reciben foco.
+  const placed = pos != null;
+  useEffect(() => {
+    if (open && placed) menuRef.current?.querySelector<HTMLElement>(".desk-menu-item:not(:disabled)")?.focus();
+  }, [open, placed]);
 
   const time = fmtHour(new Date(b.scheduledFor));
   const hint = open && openedAt ? undoHint(b, openedAt) : null;

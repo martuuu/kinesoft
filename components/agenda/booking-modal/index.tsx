@@ -77,7 +77,7 @@
  * (array) y `viewerPractitionerId`. Todas opcionales: sin ellas el modal
  * muestra todos los servicios, no muestra sede ni el modo bloquear.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Skel } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
@@ -141,6 +141,7 @@ import { ScheduleSection } from "./schedule-section";
 import { SlotPicker } from "./slot-picker";
 import { TelemedicineSection } from "./telemedicine-section";
 import { CreateFooter } from "./create-footer";
+import { createSummary, modeShortLabel } from "./create-summary";
 import {
   BatchConflictPrompt,
   BlockedPrompt,
@@ -981,17 +982,20 @@ export function BookingModal({
           style={{ display: mode === "block" ? "none" : "grid", gap: 10 }}
           aria-hidden={mode === "block" ? true : undefined}
         >
-          <ServiceSection
-            practitioners={practitioners}
-            practitionerId={practitionerId}
-            onPractitionerChange={onPractitionerChange}
-            services={visibleServices}
-            serviceId={serviceId}
-            onServiceChange={applyService}
-            serviceEnabled={serviceEnabled}
-            durationHint={ruleHit?.durationMin ?? null}
-            viewer={hintViewer}
-          />
+          {/* MB2-BOOK (C-MB2-D): `proSvc` = el flujo de siempre; en el escritorio chico, Profesional y Servicio lado a lado. */}
+          <div className={styles.proSvc}>
+            <ServiceSection
+              practitioners={practitioners}
+              practitionerId={practitionerId}
+              onPractitionerChange={onPractitionerChange}
+              services={visibleServices}
+              serviceId={serviceId}
+              onServiceChange={applyService}
+              serviceEnabled={serviceEnabled}
+              durationHint={ruleHit?.durationMin ?? null}
+              viewer={hintViewer}
+            />
+          </div>
           {/* Patient / Guest selector */}
           <PatientSection
             isGuest={isGuest}
@@ -1260,6 +1264,12 @@ export function BookingModal({
           )}
           {/* Footer apilado, full-width y pegado al pie (G7): una sola primaria. */}
           <CreateFooter
+            summary={createSummary({
+              hasPatient: isGuest || !!selectedPatient,
+              instantIso,
+              serviceName: services.find((x) => x.id === serviceId)?.name ?? null,
+              practitionerName: practitionerLabels[practitionerId] ?? null,
+            })}
             label={submitLabel(mode, count, save.isBusy(CREATE_KEY))}
             busy={save.isBusy(CREATE_KEY)}
             pending={pending}
@@ -1275,6 +1285,11 @@ export function BookingModal({
  * «Turno · Varias sesiones · Bloquear horario». Radiogroup con el mismo look
  * de pastilla que el selector de la agenda (sin animación: el estado activo
  * se lee por color, `aria-checked` y texto en blanco).
+ *
+ * MB2-BOOK (C-MB2-SCR, R-MB-17): segmentos PAREJOS y, en el celular, el rótulo corto («Turno · Sesiones · Bloqueo»;
+ * `modeShortLabel`). El largo sigue en el DOM, oculto solo a la vista bajo 768 (`.modeLong`), así el nombre accesible
+ * es el de siempre en todos los anchos; el corto es `aria-hidden` para no leerlo dos veces. Medidas en
+ * `booking-modal.module.css` (antes inline: un inline no se pisa desde un @media).
  */
 function ModeSelector({
   modes,
@@ -1288,25 +1303,11 @@ function ModeSelector({
   disabled?: boolean;
 }) {
   const modules = useTenantModules();
-  const btn = (on: boolean): CSSProperties => ({
-    flex: 1,
-    height: 32,
-    padding: "0 10px",
-    borderRadius: 999,
-    border: "none",
-    fontSize: 12.5,
-    fontWeight: 600,
-    background: on ? "var(--navy-900)" : "transparent",
-    color: on ? "#fff" : "var(--navy-500)",
-    cursor: disabled ? "not-allowed" : "pointer",
-    whiteSpace: "nowrap",
-  });
   return (
     <div
       role="radiogroup"
       aria-label="Qué querés cargar"
-      className="k-glass"
-      style={{ display: "flex", borderRadius: 999, padding: 3, gap: 2 }}
+      className={`k-glass ${styles.modeSeg}`}
       onPointerEnter={preloadModeChunks}
       onFocus={preloadModeChunks}
     >
@@ -1321,6 +1322,7 @@ function ModeSelector({
             tabIndex={on ? 0 : -1}
             disabled={disabled}
             data-mode={m}
+            className={styles.modeBtn}
             onClick={() => onChange(m)}
             onKeyDown={(e) => {
               // Radiogroup: las flechas cambian la opción (patrón WAI-ARIA).
@@ -1332,9 +1334,16 @@ function ModeSelector({
               const group = e.currentTarget.parentElement;
               requestAnimationFrame(() => group?.querySelector<HTMLElement>(`[data-mode="${next}"]`)?.focus());
             }}
-            style={btn(on)}
+            style={{
+              background: on ? "var(--navy-900)" : "transparent",
+              color: on ? "#fff" : "var(--navy-500)",
+              cursor: disabled ? "not-allowed" : "pointer",
+            }}
           >
-            {bookingModalModeLabel(m, modules.has)}
+            <span className={styles.modeLong}>{bookingModalModeLabel(m, modules.has)}</span>
+            <span className={styles.modeShort} aria-hidden="true">
+              {modeShortLabel(m, modules.has("sesiones"))}
+            </span>
           </button>
         );
       })}

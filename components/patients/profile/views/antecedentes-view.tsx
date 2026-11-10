@@ -1,5 +1,5 @@
 import { Card } from "@/components/ui/card";
-import { Detail } from "../ui";
+import { Detail, Grid2 } from "../ui";
 import type { PatientWithRelations } from "../types";
 
 export function AntecedentesView({ patient }: { patient: PatientWithRelations }) {
@@ -8,7 +8,8 @@ export function AntecedentesView({ patient }: { patient: PatientWithRelations })
       <div className="k-display" style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>
         Antecedentes y contacto
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+      {/* MB2-PAC: `Grid2` (una columna bajo 480; antes `1fr 1fr` inline, R-MB-06). */}
+      <Grid2>
         <Detail label="Coberturas">
           {patient.coverages.length ? (
             patient.coverages.map((c) => (
@@ -41,7 +42,7 @@ export function AntecedentesView({ patient }: { patient: PatientWithRelations })
             {patient.createdAt.toLocaleDateString("es-AR", { dateStyle: "long", timeZone: "America/Argentina/Buenos_Aires" })}
           </span>
         </Detail>
-      </div>
+      </Grid2>
     </Card>
   );
 }

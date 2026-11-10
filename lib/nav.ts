@@ -193,8 +193,8 @@ export function navFor(
 }
 
 /**
- * Barra de navegación inferior (MB-0c, C-MB1, variante fija MB-D1). Prioridad de los destinos: lo que la Secretaria
- * alterna decenas de veces por hora (Agenda ↔ Sala) más Inicio y Pacientes.
+ * Barra de navegación inferior (MB-0c, C-MB1; fija o flotante desde MB2, C-MB2-NAV). Prioridad de los destinos: lo
+ * que la Secretaria alterna decenas de veces por hora (Agenda ↔ Sala) más Inicio y Pacientes.
  */
 export const BOTTOM_NAV_PRIORITY: readonly string[] = ["/dashboard", "/agenda", "/sala", "/pacientes"];
 const BOTTOM_NAV_MAX_LINKS = 4;
@@ -207,7 +207,7 @@ export type BottomNavEntry =
  * Destinos de la barra inferior: sale de `navFor` (misma fuente que sidebar y ⌘K, nunca una lista aparte). Toma los
  * de `BOTTOM_NAV_PRIORITY` que el actor ve; si falta alguno (sin Sala en General/Individual o para BILLING), completa
  * con los siguientes de `navFor` en su orden hasta 4. El 5.º es siempre «Más», que abre el menú completo
- * (`MobileNavDrawer`: el resto del nav, Configuración, Apariencia, cuenta y cambiar de consultorio).
+ * (`MobileNavDrawer`, hoja inferior: el resto del nav, `moreNavFor`, más ajustes y cuenta).
  */
 export function bottomNavFor(
   modules: ReadonlySet<TenantModule>,
@@ -233,6 +233,24 @@ export function bottomNavFor(
       .map((it): BottomNavEntry => ({ kind: "link", href: it.href, label: it.shortLabel ?? it.label, icon: it.icon })),
     { kind: "more", label: "Más" },
   ];
+}
+
+const CONFIG_NAV_HREF = "/configuracion";
+
+/**
+ * MB2-NAV (C-MB2-NAV, prototipo `design_source/mb2/shared.js` `moreSheet`): las secciones de la hoja «Más» = el nav
+ * del actor menos lo que ya está en la barra inferior y menos Configuración (va en el grupo de ajustes de la hoja,
+ * con Apariencia e «Instalar la app»). Antes «Más» repetía el nav entero (el `SidebarBody`): con la barra abajo, la
+ * mitad de la lista eran destinos que ya estaban a un toque. Unión con la barra (+ Configuración) = `navFor`, en su
+ * orden; sale de `bottomNavFor`, así nunca se desincronizan.
+ */
+export function moreNavFor(
+  modules: ReadonlySet<TenantModule>,
+  caps?: ReadonlySet<Capability>,
+  opts?: NavOpts
+): NavItem[] {
+  const inBar = new Set(bottomNavFor(modules, caps, opts).flatMap((e) => (e.kind === "link" ? [e.href] : [])));
+  return navFor(modules, caps, opts).filter((it) => !inBar.has(it.href) && it.href !== CONFIG_NAV_HREF);
 }
 
 /** `nav:dashboard` para `/dashboard`, `nav:agenda` para `/agenda?view=…`. */

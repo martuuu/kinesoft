@@ -74,9 +74,10 @@ describe("[CF2-HD] título de alcance (D-CF2-2)", () => {
     expect(html).toMatch(/<h1 class="k-display [^"]*"/);
     // Iniciales decorativas (el nombre ya está escrito en el h1).
     expect(html).toMatch(/<span aria-hidden="true" data-initials="LP"/);
-    // La fecha fuera del h1, en el subtítulo, y el candado al lado.
+    // La fecha fuera del h1. [MB2-AG] E5: en el selector de día (antes subtítulo) y el candado en la 2.ª fila.
     const sub = html.slice(html.indexOf("</h1>"));
-    expect(sub).toMatch(/lunes, 05 de octubre<\/span><button type="button" data-test-lock="1">/);
+    expect(sub).toContain('aria-label="Elegir día: lunes 5 de octubre"');
+    expect(sub).toMatch(/<span class="[^"]+"><button type="button" data-test-lock="1">/);
   });
 
   it("[CF2-HD2] otro, dos, tres o más y todos", () => {
@@ -92,28 +93,28 @@ describe("[CF2-HD] título de alcance (D-CF2-2)", () => {
     expect(h1s(toolbar({ scopeHeading: heading(["p1"], "room") }))).toEqual(["Por sala · todos los profesionales"]);
   });
 
-  it("[CF2-HD3] sin slot (o null, un profesional): el markup de hoy, la fecha como h1", () => {
+  it("[CF2-HD3] sin slot (o null, un profesional): h1 «Agenda» y la fecha en el selector de día", () => {
     expect(scopeHeadingOf({ view: "timeline", selectedIds: [], ordered: PEOPLE.slice(0, 1), ownPractitionerId: "p1" })).toBeNull();
     const today = toolbar({ dayLock: LOCK, practitionerChips: CHIPS });
     expect(toolbar({ scopeHeading: null, dayLock: LOCK, practitionerChips: CHIPS })).toBe(today);
-    expect(h1s(today)).toEqual(["lunes, 05 de octubre"]);
-    expect(today).toMatch(/lunes, 05 de octubre<\/h1><button type="button" data-test-lock="1">/);
-    expect(today).not.toContain("Profesionales</");
-    // Chips donde siempre: después de la fila de arriba, al final del header.
-    expect(today).toMatch(/data-test-chips="1"><\/div><\/header>$/);
+    // [MB2-AG] E5 (prototipo `tablet-forzado.html`): «Agenda» + botón de fecha + «‹ Hoy ›». Antes el h1 era la fecha.
+    expect(h1s(today)).toEqual(["Agenda"]);
+    expect(today).toContain('aria-label="Elegir día: lunes 5 de octubre"');
+    expect(today).toContain('data-test-lock="1"');
+    // [MB2-AG] Chips: botón «Profesionales (n)» con la hoja; en línea solo en su fila de escritorio alto, al final.
+    expect(today).toContain("data-agenda-pros");
+    expect(today.indexOf('data-test-chips="1"')).toBeGreaterThan(today.indexOf("data-agenda-more"));
   });
 
-  it("[CF2-HD4] chips debajo del título con «Profesionales», antes de las acciones en el DOM", () => {
+  it("[CF2-HD4] [MB2-AG] chips → «Profesionales (n)» (abre la hoja), después del título y de la navegación", () => {
     const html = toolbar({ scopeHeading: heading([]), practitionerChips: CHIPS });
     const iTitle = html.indexOf("</h1>");
-    const iLabel = html.indexOf(">Profesionales</span>");
-    const iChips = html.indexOf('data-test-chips="1"');
     const iNav = html.indexOf('aria-label="Semana anterior"');
+    const iPros = html.indexOf("data-agenda-pros");
     expect(iTitle).toBeGreaterThan(-1);
-    expect(iLabel).toBeGreaterThan(iTitle);
-    expect(iChips).toBeGreaterThan(iLabel);
-    expect(iNav).toBeGreaterThan(iChips);
-    expect(html).not.toMatch(/data-test-chips="1"><\/div><\/header>$/);
+    expect(iNav).toBeGreaterThan(iTitle);
+    expect(iPros).toBeGreaterThan(iNav);
+    expect(html.indexOf('data-test-chips="1"')).toBeGreaterThan(iPros);
   });
 
   it("[CF2-HD5] a11y: un solo h1 en todos los casos", () => {
@@ -129,8 +130,10 @@ describe("[CF2-HD] Mes: navegación ±1 mes y título del mes (A.4)", () => {
     expect(agendaMonthTitle(new Date("2026-11-30T12:00:00-03:00"))).toBe("noviembre de 2026");
     // 31-oct 22:30 AR = 1-nov 01:30 UTC: con la zona del host (UTC) diría noviembre.
     expect(agendaMonthTitle(new Date("2026-10-31T22:30:00-03:00"))).toBe("octubre de 2026");
+    // [MB2-AG] El mes va en el selector (antes era el h1 sin alcance).
     const html = toolbar({ segment: "month", anchor: new Date("2026-11-03T12:00:00-03:00") });
-    expect(h1s(html)).toEqual(["noviembre de 2026"]);
+    expect(h1s(html)).toEqual(["Agenda"]);
+    expect(html).toContain('aria-label="Elegir mes: noviembre de 2026"');
     const scoped = toolbar({ segment: "month", anchor: new Date("2026-11-03T12:00:00-03:00"), scopeHeading: heading([]) });
     expect(h1s(scoped)).toEqual(["Todos los profesionales (5)"]);
     expect(scoped).toContain("noviembre de 2026</span>");

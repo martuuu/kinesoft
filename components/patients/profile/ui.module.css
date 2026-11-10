@@ -1,0 +1,22 @@
+/*
+ * [MB2-PAC] `Grid2` del perfil (R-MB-06): era `1fr 1fr` inline. A 360 «Datos administrativos» (dos `Grid2` anidados:
+ * Contacto / Cobertura y adentro Teléfono / Email…) desbordaba 385 px y la tarjeta Cobertura quedaba cortada: `1fr`
+ * tiene mínimo `auto` (el ancho del contenido: un email o un número largo no se achica). Con `minmax(0, 1fr)` cada
+ * columna puede achicarse, y bajo 480 pasa a una sola columna (contrato C-MB2-SCR). La usa también el drawer de
+ * edición (Nombre/Apellido, etc.): una columna en el celular es la forma de formulario del resto de la app.
+ */
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.grid2 > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 479px) {
+  .grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

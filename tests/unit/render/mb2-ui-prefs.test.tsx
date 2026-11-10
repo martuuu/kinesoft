@@ -161,9 +161,11 @@ describe("[MB2-TIER10] Tweaks: chrome y riel salen de la cookie (SSR sin salto)"
       </UiPrefsProvider>
     );
 
-  it("[MB2-TIER10] cookie chrome=topbar → el SSR pinta la barra superior, no el sidebar", () => {
+  it("[MB2-TIER10] cookie chrome=topbar → el SSR trae la barra superior (MB2-CHROME: el sidebar también; elige el CSS)", () => {
     const top = shell("v1:tier=auto&bar=floating&hide=1&chrome=topbar&rail=1");
-    expect(top).not.toMatch(/<aside[^>]*aria-label="Navegación principal"/);
+    // MB2-CHROME (C-MB2-T): los dos chromes salen siempre y `html[data-k-chrome]` (bootScript) + el tier eligen en el
+    // CSS; lo que se ve con cada cookie lo prueba `mb2-chrome.test.tsx`.
+    expect(top).toMatch(/<div class="[^"]*topbarSlot[^"]*">\s*<header/);
     expect(top).toContain('aria-label="Menú de cuenta de Ana Pérez"');
     expect(top).toContain("<p>contenido</p>");
   });
@@ -241,7 +243,7 @@ describe("[MB2-TIER13] cableado del layout (app), el shell y Playwright", () => 
     expect(shell).toContain("<UiTierSuggest onOpenAppearance={openAppearance} />");
   });
 
-  it("[MB2-TIER14] los stubs de W2 no pintan nada todavía", () => {
+  it("[MB2-TIER14] en el server InstallGuideLauncher / UiTierSuggest / InstallEntry no pintan nada", () => {
     expect(renderToStaticMarkup(<InstallGuideLauncher />)).toBe("");
     expect(renderToStaticMarkup(<UiTierSuggest onOpenAppearance={() => {}} />)).toBe("");
     for (const v of ["more", "account-menu", "settings"] as const) expect(renderToStaticMarkup(<InstallEntry variant={v} />)).toBe("");

@@ -96,10 +96,13 @@ export const SALA_CSS = `
 .sala-search input::-webkit-search-cancel-button { display: none; }
 .sala-search-clear { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: none; border-radius: 999px; background: rgba(15,30,51,0.06); color: var(--navy-700); cursor: pointer; transition: background-color ${T_FAST}; }
 .sala-search-clear:hover { background: rgba(15,30,51,0.1); }
-.sala-status { flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; align-items: center; min-height: 20px; font-size: 12.5px; color: var(--navy-500); }
-.sala-status-msg { margin: 0; display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.sala-status-msg strong { color: var(--navy-900); font-weight: 600; white-space: nowrap; }
-.sala-status-msg span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* MB2-REC (R-MB-10): con la sala vacía el mensaje de estado del header (sin nadie esperando) quedaba en un ítem de
+   ancho 0 (flex 1 1 0) y su texto en nowrap desbordaba la página (141 px a 768, 68 a 1024, medido). Ahora el
+   estado pide 240 px o baja a su propio renglón (la fila de herramientas ya envuelve) y el texto envuelve. */
+.sala-status { flex: 1 1 240px; min-width: 0; display: flex; justify-content: flex-end; align-items: center; min-height: 20px; font-size: 12.5px; color: var(--navy-500); }
+.sala-status-msg { margin: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; max-width: 100%; }
+.sala-status-msg strong { color: var(--navy-900); font-weight: 600; }
+.sala-status-msg span { min-width: 0; overflow-wrap: anywhere; }
 .sala-status-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 999px; background: var(--navy-300); }
 
 .sala-call { position: absolute; left: 0; right: 0; top: calc(100% + 10px); z-index: 6; display: flex; justify-content: center; padding: 0 12px; pointer-events: none; }
@@ -158,6 +161,11 @@ export const SALA_CSS = `
 .sala-card[data-state=demorado] .sala-card-tag, .sala-card[data-state=demorado] .sala-card-time, .sala-card[data-state=demorado] .sala-card-meta { color: var(--rc-late-fg); }
 .sala-card[data-state=demorado] .sala-card-tag { background: rgba(255,255,255,0.6); }
 .sala-card-name { font-size: 15px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+/* MB2-REC (R-MB-23): el nombre es el link Ver turno en la agenda y medía 19 px de alto (360-1366). 13 px de padding
+   arriba y abajo compensados con margen negativo: 44 de área tocable sin mover la card (sin pseudo-elemento: este CSS
+   va en un style del server y no puede llevar comillas, ver MB-1c). Encima de sus vecinos (z-index), que no son
+   interactivos. inline-block: con un nombre largo en dos renglones el link es UNA caja. */
+.sala-card-link { position: relative; z-index: 1; display: inline-block; max-width: 100%; padding: 13px 0; margin: -13px 0; }
 .sala-card-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; font-size: 12px; color: var(--navy-500); }
 .sala-card-service { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sala-pill { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
@@ -243,7 +251,7 @@ export const SALA_CSS = `
   .sala-loc { order: 5; }
   .sala-otherday { order: 6; }
   .sala-displays { order: 7; }
-  .sala-status { order: 8; flex: 1 1 0; }
+  .sala-status { order: 8; flex: 1 1 240px; }
   .sala-counters { order: 9; margin-left: auto; flex-wrap: nowrap; gap: 6px; }
   .sala-counter { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: baseline; gap: 6px; min-width: 0; padding: 5px 10px; }
   .sala-counter-n { font-size: 18px; }

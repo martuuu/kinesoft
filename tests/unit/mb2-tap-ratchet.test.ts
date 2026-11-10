@@ -8,7 +8,9 @@ import baseline from "../e2e/mb2-tap-baseline.json";
  * El total solo puede bajar respecto de `TOTAL_CAP` (el de HEAD 2ac0635, post-CF5, medido el 10-nov por MB2-BASE). Cuando
  * una ola de MB2 lo baja, su integrador regraba el JSON y baja este tope al total nuevo, en el mismo cambio.
  */
-const TOTAL_CAP = 767;
+// MB2-W2 (integrador, 10-nov): 767 → 401 (360: 84 → 24, 390: 84 → 24, 768: 599 → 353), regrabado sobre el árbol
+// integrado de W2 (agenda, Recepción, Pacientes, perfil, «Nuevo turno» y el chrome de tablet a 44).
+const TOTAL_CAP = 401;
 const WIDTHS = ["360", "390", "768"];
 
 type Baseline = {

@@ -250,6 +250,13 @@
   /* [MB2-PRIM] Cuánto sube el FAB del celular con un toast abierto (E4): un toast de un renglón (52) + 12 de aire. Si
      el Toaster publica el alto real en el <html>, pisa este valor. */
   --k-toast-lift: 64px;
+  /* [MB2-AG · W2 integrador] Agenda. `--ag-ctl-h` = alto de los controles de la barra de agenda: 36 en escritorio
+     (puntero fino); `agenda-toolbar.module.css` lo sube a 44 en `.header` en tablet (D-MB2-17) y en el celular.
+     `--day-row-min` = alto mínimo de la fila del Día: lo pone inline `timeline-view.tsx` por minutos de fila y
+     densidad; 0 acá es solo el piso si una fila se pintara sin él. Se definen acá porque sin definición global el
+     guard `[P0-S04a] tokens inexistentes` no distingue «variable local» de «token que no existe» (el bug que cuida). */
+  --ag-ctl-h: 36px;
+  --day-row-min: 0px;
 
   /* Fondo público sin blur (D-VX9): gradientes pintados, no blobs con filter: blur (cuestan GPU en mobile). */
   --bg-public:

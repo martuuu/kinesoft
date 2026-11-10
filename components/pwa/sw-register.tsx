@@ -1,6 +1,15 @@
 "use client";
 
 import { useEffect } from "react";
+import { safeLocalStorage } from "@/lib/pwa-install-core";
+import { captureInstallPrompt } from "./install-prompt";
+
+/**
+ * [MB2-PWA · C-MB2-INSTALL] Captura del `beforeinstallprompt` al EVALUAR el módulo, no en un efecto: Chrome lo dispara
+ * una vez por carga y puede llegar antes de que React monte nada (ver `install-prompt.ts`). Este módulo está en el
+ * first load del shell del staff y de Plataforma, que es donde se ofrece instalar (MB-D5). En el server no hay window.
+ */
+if (typeof window !== "undefined") captureInstallPrompt(window, safeLocalStorage());
 
 /**
  * [MB-0a · C-MB5] Registra el service worker de instalación (`public/sw.js`). Se monta en `AppShell` y en

@@ -263,3 +263,102 @@
     min-height: 44px;
   }
 }
+
+/*
+ * [MB2-PAC] (C-MB2-T «Pacientes en cards», R-MB-02 A): a 768 la tabla de 8 columnas dejaba el nombre en 3 letras y
+ * los profesionales ilegibles. En tablet (768-1023, y ≥ 1024 con el modo tablet forzado) cada fila es una card de dos
+ * renglones: nombre (avatar + nombre + DNI) a la izquierda en los dos, profesionales arriba al medio, cobertura y
+ * próximo turno abajo, estado y «⋯» a la derecha. No es la card del celular (una columna, tres renglones): en tablet
+ * sobra ancho y alcanzan dos. Sin checkbox ni «Última visita», como en el celular: el archivo masivo es tarea de
+ * escritorio (la fila sigue archivando desde «⋯»). El escritorio normal (≥ 1024 sin el atributo) sigue con la tabla.
+ * Las columnas de escritorio van inline: la card las pisa con `!important` (mismo motivo que la del celular).
+ */
+@media (--k-tablet) {
+  .head {
+    display: none;
+  }
+  .row {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto auto !important;
+    grid-template-areas:
+      "name pros state actions"
+      "name meta meta meta";
+    gap: 4px 16px;
+    padding: 12px 16px;
+  }
+  .cellCheck,
+  .cellLast {
+    display: none;
+  }
+  .cellName {
+    grid-area: name;
+  }
+  .cellPros {
+    grid-area: pros;
+  }
+  .prosList {
+    flex-direction: row;
+    flex-wrap: wrap;
+    column-gap: 10px;
+  }
+  .cellState {
+    grid-area: state;
+  }
+  .cellActions {
+    grid-area: actions;
+  }
+  .cellInsurer,
+  .cellNext {
+    grid-area: meta;
+    font-size: 12px;
+  }
+  .cellInsurer {
+    justify-self: start;
+    max-width: 50%;
+  }
+  .cellNext {
+    justify-self: end;
+  }
+  .cardLabel {
+    display: inline;
+    color: var(--navy-500);
+    margin-right: 4px;
+  }
+  .rowMenuBtn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* [MB2-PAC] (R-MB-24): la fila entera de la card se toca por el nombre; el link medía 36 (el avatar). */
+@media (--k-tablet-down) {
+  .nameLink {
+    min-height: 44px;
+  }
+  /* «Filtros avanzados» medía 31 px; sus campos y botones, 30-34. */
+  .filtersToggle,
+  .filtersForm :where(input:not([type="hidden"]), select, button, a) {
+    min-height: 44px;
+  }
+  .filtersForm :where(a) {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/*
+ * [MB2-PAC] (R-MB-24): la fila de orden scrollea en una línea (< 768) y cortaba «Más recient…» sin pista. `ScrollFadeRow`
+ * prende `data-fade-start` / `data-fade-end` según el overflow real (mismo criterio que las pestañas del perfil); acá
+ * va la máscara. Es solo `mask-image`: no mueve layout ni tapa clicks. Sin overflow (escritorio) no se prende.
+ */
+.sortRow[data-fade-end] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+.sortRow[data-fade-start] {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+}
+.sortRow[data-fade-start][data-fade-end] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}

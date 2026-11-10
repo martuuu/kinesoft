@@ -9,7 +9,8 @@ import { join } from "node:path";
  * Qué se cuida: `<nav aria-label="Navegación principal">` con `<Link>`, `aria-current="page"` sobre el destino activo
  * (el mismo `activeNavHref` del sidebar), «Más» como `<button aria-haspopup="dialog" aria-expanded>`, el teclado
  * virtual la oculta (lógica pura `isVirtualKeyboardOpen` + el atributo que lee el CSS), y el CSS: solo bajo 768 px,
- * 56 px + safe-area, z-index del token, targets ≥ 48 px, sin animación de entrada/salida.
+ * 56 px + safe-area, z-index del token, targets ≥ 48 px. MB2-NAV (C-MB2-NAV): la única animación es la de «Ocultar al
+ * scrollear» (transform, `mb2-bnav-render.test.tsx`); entrar o salir por el teclado sigue sin animación (`hidden`).
  */
 const nav = vi.hoisted(() => ({ pathname: "/sala" }));
 vi.mock("next/navigation", () => ({
@@ -112,9 +113,13 @@ describe("[MB-0c] BottomNav: CSS (C-MB1)", () => {
     expect(media).toMatch(/z-index:\s*var\(--z-bottom-nav, 30\);/);
   });
 
-  it("targets ≥ 48×48 y sin transición de entrada/salida de la barra", () => {
+  it("targets ≥ 48×48; la barra solo anima `transform` (ocultarse al scrollear), nunca entra/sale con animación", () => {
     expect(css).toMatch(/\.item\s*\{[^}]*min-height:\s*48px;[^}]*min-width:\s*48px;/);
     const bar = css.match(/@media \(max-width: 767px\)\s*\{\s*\.bar\s*\{([^}]*)\}/)?.[1] ?? "";
-    expect(bar).not.toMatch(/transition|animation/);
+    // MB2-NAV: «Ocultar al scrollear» desliza la barra (200 ms al volver); ni animation ni transición de otra propiedad.
+    expect(bar).not.toMatch(/animation/);
+    expect(bar.match(/transition:[^;]*/g)).toEqual(["transition: transform 200ms var(--ease-out)"]);
+    // El teclado la saca con `hidden` (display), sin animación.
+    expect(css).toMatch(/\.bar\[hidden\]\s*\{\s*display:\s*none;/);
   });
 });

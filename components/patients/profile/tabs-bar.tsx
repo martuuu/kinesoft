@@ -5,22 +5,13 @@ import { m } from "framer-motion";
 import { DUR, EASE_OUT } from "@/lib/motion";
 import type { Tab } from "./types";
 import styles from "./tabs-bar.module.css";
-
-/** Margen de los cálculos de overflow: el zoom deja subpíxeles que no son contenido escondido. */
-const FADE_EPSILON = 1;
+import { scrollFadeState } from "@/components/patients/scroll-fade";
 
 /**
  * MB-1d (puro): qué bordes de la barra se desvanecen. Inicio = se scrolleó; final = queda contenido a la derecha.
+ * MB2-PAC: la cuenta vive en `scroll-fade.ts` (la reusa la fila de orden de Pacientes sin arrastrar framer).
  */
-export function tabsFadeState(box: { scrollLeft: number; clientWidth: number; scrollWidth: number }): {
-  start: boolean;
-  end: boolean;
-} {
-  return {
-    start: box.scrollLeft > FADE_EPSILON,
-    end: box.scrollLeft + box.clientWidth < box.scrollWidth - FADE_EPSILON,
-  };
-}
+export const tabsFadeState = scrollFadeState;
 
 /**
  * MB-1d (puro): cuánto scrollear la barra para que la pestaña activa quede a la vista, con 32 px de aire (el ancho

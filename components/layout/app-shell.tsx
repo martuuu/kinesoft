@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { OnlinePaymentsProvider, Sidebar } from "./sidebar";
 import { TopBar } from "./topbar";
 import { NotificationsBell } from "@/components/dashboard/notifications-bell";
 import { MobileBar } from "./mobile-bar";
+import { TopbarAccountMenu } from "./topbar-account-menu";
 import { BottomNav } from "./bottom-nav";
-import { CommandPaletteLauncher } from "./command-palette-launcher";
+import { CommandPaletteLauncher, openCommandPalette, preloadCommandPalette } from "./command-palette-launcher";
+import { IconSearch } from "@/components/ui/icons";
 import { useTweaks } from "./tweaks-context";
 import { TenantModulesProvider } from "./tenant-modules-context";
 import { loadTweaksPanel, preloadAppearance } from "./appearance-loader";
@@ -24,11 +26,8 @@ import { TenantChoiceProvider, type SwitchTenantAction } from "./tenant-switcher
 import { DEFAULT_TENANT_BRAND, TenantBrandProvider, type TenantBrand } from "./tenant-brand-context";
 import { UserPhotoProvider } from "./user-photo-context";
 import { SwRegister } from "@/components/pwa/sw-register";
-import { IdleLogout } from "./idle-logout";
 import { useUiPrefsOptional } from "./ui-prefs-context";
 import { applyUiRootAttributes, clearUiRootAttributes } from "@/lib/ui-tier";
-import { InstallGuideLauncher } from "@/components/pwa/install-guide-launcher";
-import { UiTierSuggest } from "./ui-tier-suggest";
 
 /**
  * Authenticated workspace shell. Picks chrome (sidebar vs. topbar) based
@@ -103,13 +102,39 @@ import { UiTierSuggest } from "./ui-tier-suggest";
  * MB2-TIER (C-MB2-TIER): el chrome (sidebar/topbar) y el riel salen de la cookie `ks_ui` desde el SSR (`useTweaks().t`
  * los toma de `UiPrefsProvider`, que monta el layout arriba de Tweaks). Los atributos de `<html>` que pone el script de
  * arranque (`data-palette`, `data-k-chrome`, `data-k-bnav`, `data-k-bnav-autohide`, `data-ui-tier`) se sacan al
- * desmontar el shell. `InstallGuideLauncher` (PWA, C-MB2-INSTALL) y `UiTierSuggest` (TWK, C-MB2-T) se completan en W2:
- * hoy devuelven null.
+ * desmontar el shell. `InstallGuideLauncher` (PWA, C-MB2-INSTALL) y `UiTierSuggest` (TWK, C-MB2-T) no pintan nada en el
+ * server y bajan con `next/dynamic` (ver abajo).
+ *
+ * MB2-CHROME (C-MB2-T + E5): Sidebar y TopBar se renderizan SIEMPRE y el CSS (`shell.module.css`) elige: en escritorio
+ * con `html[data-k-chrome]` (el atributo que pone el bootScript y que Apariencia cambia al instante); en tablet (768-1023
+ * o ≥ 1024 con `html[data-ui-tier="tablet"]`) el sidebar es un riel de 64 px pegado (logo arriba; ⌘K, campana y avatar
+ * abajo; rótulos de 10,5 px) y la barra superior no se ve, aunque la preferencia sea «Barra superior». Antes el chrome
+ * se elegía con `dashChrome` en React: el server no sabe el ancho y `useUiTier` no decide markup (saltaría al
+ * hidratar), así que no había forma de mostrar el riel a 768-1023 con «Barra superior». La campana oculta no pide
+ * (`createBellGate`) y el `main` toma el relleno del CSS según chrome y tier.
  */
 /** HF-1c: ¿arranca el motor de avisos de llegada? Canal realtime y módulo `salaEspera`, los dos. */
 export function arrivalAlertsLive(realtime: Pick<RealtimeBootstrap, "driver">, modules: readonly TenantModule[]): boolean {
   return realtime.driver !== "off" && modules.includes("salaEspera");
 }
+
+// En el server no hay layout: `useEffect` (no corre) en lugar del aviso de `useLayoutEffect` (mismo molde que topbar.tsx).
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+// [MB2-W2 integrador · E10] La guía de instalación y la sugerencia de tablet no pintan nada en el server ni al hidratar
+// (la guía espera a un pedido o a 3 s de quietud; la sugerencia, a 5 s): `ssr: false` no cambia el HTML y las saca del
+// first load de TODAS las rutas del equipo. Estáticas sumaban ~2 kB gz a `shell-app` y /agenda quedaba en 182,9/180.
+// Un «Instalar la app» tocado antes de que baje el launcher no se pierde (`install-guide-events.ts`).
+const InstallGuideLauncher = dynamic(
+  () => import("@/components/pwa/install-guide-launcher").then((m) => m.InstallGuideLauncher),
+  { ssr: false }
+);
+const UiTierSuggest = dynamic(() => import("./ui-tier-suggest").then((m) => m.UiTierSuggest), { ssr: false });
+// Ídem el cierre por inactividad (IN, §27): solo arma timers, escucha actividad y deja un `<form hidden>`; no pinta nada
+// visible hasta T−60 s. Estático eran ~1,5 kB gz en el first load de cada ruta. La barrera real es el layout `(app)`
+// (compara la cookie con su reloj); acá el reloj arranca unos ms más tarde, y el offset con el server (medido al montar)
+// queda corrido esos ms hacia el lado conservador: vence antes, nunca después, contra minutos de política.
+const IdleLogout = dynamic(() => import("./idle-logout").then((m) => m.IdleLogout), { ssr: false });
 
 const TweaksPanel = dynamic(() => loadTweaksPanel().then((m) => m.TweaksPanel), {
   ssr: false,
@@ -173,7 +198,6 @@ export function AppShell({
   switchTenantAction?: SwitchTenantAction | null;
 }) {
   const { t, set } = useTweaks();
-  const useSidebar = t.dashChrome === "sidebar";
   const openAppearance = () => set("minimised", false);
   // MB2-TIER: el script de arranque puso los atributos antes de pintar; al desmontar (navegación blanda fuera del
   // workspace) se sacan, para que el tier forzado o la paleta no pinten `/plataforma`, el portal o una pública. Al montar
@@ -181,18 +205,23 @@ export function AppShell({
   const ui = useUiPrefsOptional();
   const uiPrefsRef = useRef(ui?.prefs);
   uiPrefsRef.current = ui?.prefs;
-  useEffect(() => {
+  // [MB2-W2 revisor B2] Layout effect (antes de pintar): desde W2 el chrome lo decide solo el CSS por `html[data-k-chrome]`;
+  // al entrar por navegación blanda desde Plataforma (que limpió los atributos) un `useEffect` dejaba un frame con el
+  // sidebar para quien eligió «Barra superior».
+  useIsoLayoutEffect(() => {
     if (uiPrefsRef.current) applyUiRootAttributes(document.documentElement, uiPrefsRef.current);
     return () => clearUiRootAttributes(document.documentElement);
   }, []);
   // MB-Z (integrador): alto real de la barra superior → `--k-topbar-h` (globals.css, default 94 px). La agenda y `/sala`
   // descontaban un fijo de 112 (94 + 18 de `main`), medido a 1728; a 1366 y 1024 los ítems del menú pasan a dos
   // líneas, la barra mide 135 y el documento scrolleaba 41 px en Recepción y en el Tablero (C-MB4).
+  // MB2-CHROME: la barra está siempre montada; oculta (otro chrome, tablet, teléfono) mide 0 y publica 0. En tablet
+  // además `.shell` fija `--k-topbar-h: 0` en el CSS (vale desde el primer pintado, antes de este effect).
   const topbarRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = topbarRef.current;
     const root = document.documentElement;
-    if (useSidebar || !el || typeof ResizeObserver === "undefined") return;
+    if (!el || typeof ResizeObserver === "undefined") return;
     const publish = () => {
       const h = el.getBoundingClientRect().height;
       // Bajo 768 `.desktopOnly` no se ve (0 px). MB2-TIER: antes, con 0 no se escribía nada y quedaba el valor de la
@@ -208,7 +237,7 @@ export function AppShell({
       ro.disconnect();
       root.style.removeProperty("--k-topbar-h");
     };
-  }, [useSidebar]);
+  }, []);
 
   return (
     <TenantBrandProvider value={brand}>
@@ -223,25 +252,35 @@ export function AppShell({
         <OnlinePaymentsProvider value={onlinePayments}>
         <RealtimeProvider bootstrap={realtime}>
           <ArrivalAlerts viewer={alertViewer} initialPrefs={initialAlertPrefs} live={arrivalAlertsLive(realtime, modules)}>
-            <div
-              className={`k-app ${styles.shell}`}
-              style={{
-                background: "var(--bg-app)",
-                display: useSidebar ? "flex" : "block",
-              }}
-            >
-              {useSidebar && (
-                <Sidebar
-                  className={styles.desktopOnly}
-                  collapsed={t.sidebarCollapsed}
-                  isPlatformAdmin={isPlatformAdmin}
-                  caps={caps}
-                  onOpenAppearance={openAppearance}
-                  onPreloadAppearance={preloadAppearance}
-                  // [CF-F] Campana también con la barra lateral (antes solo en el dashboard). Panel al costado, por portal.
-                  bell={<NotificationsBell placement="side" />}
-                />
-              )}
+            <div className={`k-app ${styles.shell}`} style={{ background: "var(--bg-app)" }}>
+              <Sidebar
+                className={styles.desktopOnly}
+                collapsed={t.sidebarCollapsed}
+                isPlatformAdmin={isPlatformAdmin}
+                caps={caps}
+                onOpenAppearance={openAppearance}
+                onPreloadAppearance={preloadAppearance}
+                // [CF-F] Campana también con la barra lateral (antes solo en el dashboard). Panel al costado, por portal.
+                bell={<NotificationsBell placement="side" />}
+                // MB2-CHROME: ⌘K y avatar con el menú de cuenta al pie del riel de tablet (en escritorio no se ven).
+                search={
+                  <button
+                    type="button"
+                    className={`${styles.railIconButton} k-hit44`}
+                    aria-label="Abrir búsqueda rápida"
+                    onClick={openCommandPalette}
+                    onPointerEnter={preloadCommandPalette}
+                    onFocus={preloadCommandPalette}
+                  >
+                    <IconSearch size={19} />
+                  </button>
+                }
+                account={
+                  userName ? (
+                    <TopbarAccountMenu name={userName} onOpenAppearance={openAppearance} ownPublicBooking={ownPublicBooking} />
+                  ) : null
+                }
+              />
               <div className={styles.column}>
                 {banner}
                 {/* [ZF3] A1: campana también en la barra móvil. Cada campana pide solo si se ve (`createBellGate`): en
@@ -252,22 +291,21 @@ export function AppShell({
                   onOpenAppearance={openAppearance}
                   bell={<NotificationsBell placement="bar" />}
                 />
-                {!useSidebar && (
-                  <div ref={topbarRef} className={styles.desktopOnly}>
-                    <TopBar
-                      caps={caps}
-                      isPlatformAdmin={isPlatformAdmin}
-                      userName={userName}
-                      ownPublicBooking={ownPublicBooking}
-                      onOpenAppearance={openAppearance}
-                    />
-                  </div>
-                )}
-                <main className={styles.main} style={{ flex: 1, minWidth: 0, padding: useSidebar ? 14 : "0 18px 18px" }}>
+                <div ref={topbarRef} className={`${styles.desktopOnly} ${styles.topbarSlot}`}>
+                  <TopBar
+                    caps={caps}
+                    isPlatformAdmin={isPlatformAdmin}
+                    userName={userName}
+                    ownPublicBooking={ownPublicBooking}
+                    onOpenAppearance={openAppearance}
+                  />
+                </div>
+                <main className={styles.main}>
                   {children}
                 </main>
               </div>
-              <BottomNav isPlatformAdmin={isPlatformAdmin} caps={caps} onOpenAppearance={openAppearance} />
+              {/* MB2-NAV (handoff): el nombre arma el encabezado «quién y dónde» de la hoja «Más». */}
+              <BottomNav isPlatformAdmin={isPlatformAdmin} caps={caps} onOpenAppearance={openAppearance} userName={userName} />
               {/* Montado solo abierto: cerrado, Apariencia no baja ni un byte (C-PF2). */}
               {!t.minimised && <TweaksPanel canReception={caps.includes("agenda.reception")} />}
               <CommandPaletteLauncher />

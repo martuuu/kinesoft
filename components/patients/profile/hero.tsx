@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/avatar";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
-import { IconPlus } from "@/components/ui/icons";
+import { IconCal, IconChevR, IconMail, IconPlus } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { sendPatientPortalInvite, setPatientArchived } from "@/lib/patients";
 import type { PatientAdminCore } from "@/lib/patients-types";
@@ -19,6 +19,8 @@ import { disciplineLabel } from "@/lib/plan-display";
 import type { PatientArchivePlansAction } from "@/lib/plans-lifecycle-state";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import type { Capability } from "@/lib/capabilities";
+import { formatDateAR } from "@/lib/format";
+import { toARDateKey } from "@/lib/datetime-ar";
 import type { ContactPaymentLinkInput } from "@/components/patients/contact-actions-logic";
 import type { PatientWithRelations, InsurerOption, PractitionerOption } from "./types";
 
@@ -86,7 +88,9 @@ const ArchivePatientDialog = dynamic(() => loadArchiveDialog().then((m) => m.Arc
  * `PhotoSlot` rayado con el rótulo «paciente» en monoespaciada (un placeholder de maqueta en producción).
  */
 function HeroAvatar({ firstName, lastName }: { firstName: string; lastName: string }) {
+  // MB2-PAC: el envoltorio deja que el celular lo baje a 48 (el tamaño de `Avatar` va inline).
   return (
+    <span className={heroStyles.avatar}>
     <Avatar
       // Primer nombre + apellido: «María José Pérez» → «MP», no «MJ».
       name={`${firstName.trim().split(/\s+/)[0] ?? ""} ${lastName.trim()}`}
@@ -94,6 +98,7 @@ function HeroAvatar({ firstName, lastName }: { firstName: string; lastName: stri
       tone="sky"
       style={{ borderRadius: 20 }}
     />
+    </span>
   );
 }
 
@@ -121,7 +126,13 @@ export function PatientHero({
   canSeeEmailReason = false,
   capabilities = [],
   viewerPractitionerId = null,
+  nextBooking = null,
 }: PatientHeroProps & {
+  /**
+   * MB2-PAC (C-MB2-SCR): el próximo turno real (futuro, no cancelado ni ausente) que ya carga el loader
+   * (`nextBooking`, CF3). Solo lo pinta el hero del celular; null = sin turnos próximos (no se muestra la fila).
+   */
+  nextBooking?: HeroNextBookingData | null;
   /**
    * PF1.1 (D6): contador que sube cuando otra superficie de la ficha pide «Editar paciente» (el «Cargar diagnóstico»
    * de Resumen). Cada cambio > 0 abre el drawer; el estado del drawer sigue viviendo acá.
@@ -161,10 +172,10 @@ export function PatientHero({
 
   return (
     <>
-      <Card glass style={{ padding: 18, display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+      <Card glass className={heroStyles.hero} data-testid="patient-hero">
         <HeroAvatar firstName={patient.firstName} lastName={patient.lastName} />
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6, flexWrap: "wrap" }}>
+        <div className={heroStyles.info}>
+          <div className={heroStyles.badges}>
             <span
               className="k-mono"
               style={{
@@ -180,18 +191,22 @@ export function PatientHero({
             </span>
             {plansEnabled && <HeroPlanChips plans={plans} onOpenPlan={onOpenPlan} />}
           </div>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
-            <h1 className="k-display" style={{ fontSize: 28, margin: 0, letterSpacing: "-0.02em" }}>
+          <div className={heroStyles.nameRow}>
+            <h1 className={`k-display ${heroStyles.name}`}>
               {patient.firstName} {patient.lastName}
             </h1>
-            <span style={{ fontSize: 13, color: "var(--navy-500)" }}>
-              {age != null ? `${age} años` : ""}
-              {patient.documentId ? ` · DNI ${patient.documentId}` : ""}
+            <span className={heroStyles.meta}>
+              {heroMetaLine(age, patient.documentId)}
+              <span className={heroStyles.metaCoverage}>
+                {age != null || patient.documentId ? " · " : ""}
+                {coverageLabel}
+              </span>
             </span>
           </div>
-          <div style={{ display: "flex", gap: 24, marginTop: 12, fontSize: 12, color: "var(--navy-500)", flexWrap: "wrap" }}>
+          <div className={heroStyles.facts}>
             <HeroFact
               label="Tel."
+              empty={!patient.phone?.trim()}
               value={
                 <PatientPhoneAction
                   patientId={patient.id}
@@ -200,12 +215,14 @@ export function PatientHero({
                   paymentLink={{ practitioners, capabilities, viewerPractitionerId }}
                   onPortalInvite={portal.send}
                   portalLinked={!!patient.userId}
+                  hero
                 />
               }
             />
-            <HeroFact label="Email" value={patient.email ?? "—"} />
-            <HeroFact label="Cobertura" value={coverageLabel} />
+            <HeroFact label="Email" empty={!patient.email} value={<HeroEmail email={patient.email} />} />
+            <HeroFact secondary label="Cobertura" value={coverageLabel} />
             <HeroFact
+              secondary
               label={PRACTITIONER_FACT_LABEL}
               value={
                 patient.assignedPractitionerId
@@ -214,6 +231,7 @@ export function PatientHero({
               }
             />
           </div>
+          <HeroNextBooking booking={nextBooking} />
         </div>
         <PatientHeroActions
           patient={patient}
@@ -307,58 +325,70 @@ export function PatientAdminHero({
   const coverageLabel = cov ? `${cov.insurer}${cov.planName ? " " + cov.planName : ""}` : "Particular";
   return (
     <>
-      <Card glass style={{ padding: 18, display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+      <Card glass className={heroStyles.hero} data-testid="patient-hero">
         <HeroAvatar firstName={patient.firstName} lastName={patient.lastName} />
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6, flexWrap: "wrap" }}>
+        <div className={heroStyles.info}>
+          <div className={heroStyles.badges}>
             <Tag tone="soft">Datos administrativos</Tag>
           </div>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
-            <h1 className="k-display" style={{ fontSize: 28, margin: 0, letterSpacing: "-0.02em" }}>
+          <div className={heroStyles.nameRow}>
+            <h1 className={`k-display ${heroStyles.name}`}>
               {patient.firstName} {patient.lastName}
             </h1>
-            <span style={{ fontSize: 13, color: "var(--navy-500)" }}>
-              {age != null ? `${age} años` : ""}
-              {patient.documentId ? `${age != null ? " · " : ""}DNI ${patient.documentId}` : ""}
+            <span className={heroStyles.meta}>
+              {heroMetaLine(age, patient.documentId)}
+              <span className={heroStyles.metaCoverage}>
+                {age != null || patient.documentId ? " · " : ""}
+                {coverageLabel}
+              </span>
             </span>
           </div>
-          <div style={{ display: "flex", gap: 24, marginTop: 12, fontSize: 12, color: "var(--navy-500)", flexWrap: "wrap" }}>
+          <div className={heroStyles.facts}>
             <HeroFact
               label="Tel."
+              empty={!patient.phone?.trim()}
               value={
                 <PatientPhoneAction
                   patientId={patient.id}
                   patientName={`${patient.firstName} ${patient.lastName}`}
                   phone={patient.phone}
                   paymentLink={paymentLink}
+                  hero
                 />
               }
             />
-            <HeroFact label="Email" value={patient.email ?? "—"} />
-            <HeroFact label="Cobertura" value={coverageLabel} />
-            <HeroFact label={PRACTITIONER_FACT_LABEL} value={patient.assignedPractitionerName ?? "Consultorio común"} />
+            <HeroFact label="Email" empty={!patient.email} value={<HeroEmail email={patient.email} />} />
+            <HeroFact secondary label="Cobertura" value={coverageLabel} />
+            <HeroFact secondary label={PRACTITIONER_FACT_LABEL} value={patient.assignedPractitionerName ?? "Consultorio común"} />
           </div>
+          <HeroNextBooking
+            booking={patient.nextBookingAt ? { startsAt: new Date(patient.nextBookingAt).toISOString() } : null}
+          />
         </div>
         {(canBook || canEdit) && (
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            {canBook && (
-              // PF1-Z-F2: un solo <a> con aspecto de botón (antes <Link><Button/></Link>: <button> dentro de <a>).
-              <ButtonLink href={`/agenda?new=1&patient=${patient.id}`} variant="primary" className={heroStyles.action} style={{ fontSize: 12, padding: "8px 14px" }}>
-                <IconPlus size={12} /> Agregar turno
-              </ButtonLink>
-            )}
-            {canEdit && (
-              <Button
-                variant="ghost"
-                onClick={() => setEditing(true)}
-                className={heroStyles.action}
-                onPointerEnter={preloadEditPatient}
-                onFocus={preloadEditPatient}
-                style={{ fontSize: 12, padding: "8px 14px" }}
-              >
-                Editar datos
-              </Button>
-            )}
+          <div className={heroStyles.actions}>
+            <div className={heroStyles.actionRow}>
+              {canBook && (
+                // PF1-Z-F2: un solo <a> con aspecto de botón (antes <Link><Button/></Link>: <button> dentro de <a>).
+                <ButtonLink href={`/agenda?new=1&patient=${patient.id}`} variant="primary" className={heroStyles.action} style={{ fontSize: 12, padding: "8px 14px" }}>
+                  <IconPlus size={12} /> <HeroTurnoLabel />
+                </ButtonLink>
+              )}
+              {canEdit && (
+                <HeroSecondary>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setEditing(true)}
+                    className={heroStyles.action}
+                    onPointerEnter={preloadEditPatient}
+                    onFocus={preloadEditPatient}
+                    style={{ fontSize: 12, padding: "8px 14px" }}
+                  >
+                    Editar datos
+                  </Button>
+                </HeroSecondary>
+              )}
+            </div>
           </div>
         )}
       </Card>
@@ -468,11 +498,12 @@ function PatientHeroActions({
   const { sending: portalSending, result: portalResult, send: sendToPortal } = portal;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end" }}>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+    <div className={heroStyles.actions}>
+      <div className={heroStyles.actionRow}>
         <ButtonLink href={`/agenda?new=1&patient=${patient.id}`} variant="primary" className={heroStyles.action} style={{ fontSize: 12, padding: "8px 14px" }}>
-          <IconPlus size={12} /> Agregar turno
+          <IconPlus size={12} /> <HeroTurnoLabel />
         </ButtonLink>
+        <HeroSecondary>
         <SharePatientButton
           patientId={patient.id}
           ownerPractitionerId={patient.assignedPractitionerId}
@@ -514,11 +545,12 @@ function PatientHeroActions({
         >
           {archiving ? "Guardando…" : isArchived ? "Reactivar" : "Archivar"}
         </Button>
+        </HeroSecondary>
       </div>
       {archiveError && (
         <div
+          className={heroStyles.notice}
           style={{
-            maxWidth: 320,
             padding: 8,
             borderRadius: 8,
             fontSize: 11.5,
@@ -530,8 +562,12 @@ function PatientHeroActions({
           {archiveError}
         </div>
       )}
-      {portalResult && <PortalInviteNotice result={portalResult} canSeeReason={canSeeEmailReason} />}
-      <div style={{ fontSize: 11, color: "var(--navy-500)" }}>
+      {portalResult && (
+        <div className={heroStyles.notice}>
+          <PortalInviteNotice result={portalResult} canSeeReason={canSeeEmailReason} />
+        </div>
+      )}
+      <div className={heroStyles.updated}>
         Última actualización:{" "}
         {patient.updatedAt.toLocaleString("es-AR", {
           dateStyle: "short",
@@ -588,6 +624,7 @@ export function PatientPhoneAction({
   paymentLink = null,
   onPortalInvite,
   portalLinked = false,
+  hero = false,
 }: {
   patientId: string;
   patientName: string;
@@ -595,6 +632,11 @@ export function PatientPhoneAction({
   paymentLink?: ContactPaymentLinkInput | null;
   onPortalInvite?: () => void;
   portalLinked?: boolean;
+  /**
+   * MB2-PAC: el del hero. Bajo 768 el botón pasa a ícono de 44 (el número se esconde; el `aria-label` ya lo dice) y
+   * en escritorio queda igual. «Datos» del perfil admin lo sigue usando con el número a la vista.
+   */
+  hero?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // El panel se monta al primer click y queda montado: el `PaymentLinkDrawer` que abre vive en él.
@@ -608,7 +650,7 @@ export function PatientPhoneAction({
       <button
         ref={triggerRef}
         type="button"
-        className={contactStyles.trigger}
+        className={hero ? `${contactStyles.trigger} ${heroStyles.phoneTrigger}` : contactStyles.trigger}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -621,8 +663,8 @@ export function PatientPhoneAction({
         onPointerEnter={preloadContactActions}
         onFocus={preloadContactActions}
       >
-        <WhatsAppIcon size={14} brand />
-        <span>{shown}</span>
+        <WhatsAppIcon size={hero ? 18 : 14} brand />
+        <span className={hero ? heroStyles.phoneNumber : undefined}>{shown}</span>
       </button>
       {armed && (
         <ContactActionsPanel
@@ -748,24 +790,130 @@ export function PortalInviteNotice({ result, canSeeReason }: { result: PortalInv
  */
 const PRACTITIONER_FACT_LABEL = "Profesional";
 
-function HeroFact({ label, value }: { label: string; value: ReactNode }) {
+/**
+ * Un dato del hero. MB2-PAC: los estilos pasaron a clases (bajo 768 el rótulo se esconde y el valor es un ícono de
+ * 44). `secondary` = no va en el hero del celular (Cobertura sube a la línea del nombre; el profesional está en
+ * Resumen / Datos); `empty` = sin dato («—»): en el celular no se pinta un ícono que no lleva a ningún lado.
+ */
+function HeroFact({
+  label,
+  value,
+  secondary = false,
+  empty = false,
+}: {
+  label: string;
+  value: ReactNode;
+  secondary?: boolean;
+  empty?: boolean;
+}) {
+  const cls = [secondary && heroStyles.factSecondary, empty && heroStyles.factEmpty].filter(Boolean).join(" ");
   return (
-    <div>
-      <div
-        style={{
-          fontSize: 9.5,
-          color: "var(--navy-300)",
-          textTransform: "uppercase",
-          letterSpacing: "0.06em",
-          fontWeight: 600,
-        }}
-      >
-        {label}
-      </div>
-      <div style={{ fontSize: 12.5, color: "var(--navy-900)", fontWeight: 500, marginTop: 1 }}>
-        {value}
-      </div>
+    <div className={cls || undefined}>
+      <div className={heroStyles.factLabel}>{label}</div>
+      <div className={heroStyles.factValue}>{value}</div>
     </div>
+  );
+}
+
+/** «34 años · DNI 30.111.222» (puro; lo usa el test). Sin ninguno de los dos, vacío. */
+export function heroMetaLine(age: number | null, documentId: string | null | undefined): string {
+  const parts: string[] = [];
+  if (age != null) parts.push(`${age} años`);
+  if (documentId) parts.push(`DNI ${documentId}`);
+  return parts.join(" · ");
+}
+
+/**
+ * Email del hero: en escritorio el texto de siempre (ahora también `mailto:`), en el celular un ícono de 44. Sin email,
+ * «—» (y `HeroFact empty` lo saca del hero del celular).
+ */
+function HeroEmail({ email }: { email: string | null | undefined }) {
+  if (!email) return <>—</>;
+  return (
+    <a href={`mailto:${email}`} className={heroStyles.emailLink} aria-label={`Escribir a ${email}`}>
+      <span className={heroStyles.emailIcon} aria-hidden>
+        <IconMail size={20} />
+      </span>
+      <span className={heroStyles.emailText}>{email}</span>
+    </a>
+  );
+}
+
+/** Lo mínimo del próximo turno que pinta el hero (`PatientShareBooking` del loader lo cumple; admin solo trae la hora). */
+export type HeroNextBookingData = {
+  startsAt: string;
+  serviceName?: string | null;
+  practitionerName?: string | null;
+};
+
+/** «jue., 12 nov., 10:30 · Kinesiología · Laura Pérez» en hora AR (puro; lo usa el test). */
+export function heroNextBookingText(b: HeroNextBookingData): { when: string; rest: string } {
+  const when = `${formatDateAR(b.startsAt, "weekdayDayMonth")}, ${formatDateAR(b.startsAt, "time")}`;
+  const rest = [b.serviceName, b.practitionerName].filter((x): x is string => !!x && x.trim() !== "").join(" · ");
+  return { when, rest };
+}
+
+/**
+ * MB2-PAC (C-MB2-SCR): «Próximo: …» del hero del celular, un solo link de 44 a la agenda de ese día (en escritorio no
+ * se pinta: ya está en Resumen / Datos). Sin turno próximo no ocupa lugar.
+ */
+function HeroNextBooking({ booking }: { booking: HeroNextBookingData | null | undefined }) {
+  if (!booking) return null;
+  const { when, rest } = heroNextBookingText(booking);
+  return (
+    <a
+      href={`/agenda?date=${toARDateKey(booking.startsAt)}`}
+      className={heroStyles.next}
+      data-testid="hero-next-booking"
+    >
+      <span className={heroStyles.nextIcon} aria-hidden>
+        <IconCal size={20} />
+      </span>
+      <span className={heroStyles.nextText}>
+        Próximo: <b>{when}</b>
+        {rest ? ` · ${rest}` : ""}
+      </span>
+      <span className={heroStyles.nextChevron} aria-hidden>
+        <IconChevR size={18} />
+      </span>
+    </a>
+  );
+}
+
+/** «Agregar turno» en escritorio, «Turno» en el celular (el `display: none` también lo saca del nombre accesible). */
+function HeroTurnoLabel() {
+  return (
+    <>
+      <span className={heroStyles.turnoLong}>Agregar turno</span>
+      <span className={heroStyles.turnoShort}>Turno</span>
+    </>
+  );
+}
+
+/**
+ * MB2-PAC: las acciones secundarias del hero. En escritorio `display: contents` (siguen en la fila, como antes) y el
+ * «⋯» no existe; bajo 768 quedan detrás de «⋯» (disclosure: `aria-expanded` + `aria-controls`, en el flujo). Cada
+ * acción se monta una sola vez: el CSS decide, no el ancho que el server no conoce.
+ */
+function HeroSecondary({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <button
+        type="button"
+        className={heroStyles.moreToggle}
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label="Más acciones del paciente"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span aria-hidden>⋯</span>
+      </button>
+      <div id={id} className={heroStyles.secondary} data-open={open ? "" : undefined}>
+        {children}
+      </div>
+    </>
   );
 }
 

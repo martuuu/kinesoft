@@ -136,6 +136,7 @@ function WeekBookingLine({
   roomName,
   now,
   pulseAnimated,
+  onRowStart = false,
 }: {
   b: BookingDTO;
   onEdit: (b: BookingDTO) => void;
@@ -145,6 +146,8 @@ function WeekBookingLine({
   now: Date;
   /** [HF-2a] Dentro del tope de puntos que laten (D-HF5). */
   pulseAnimated: boolean;
+  /** [MB2-AG] El turno arranca en el borde de una fila (su hora es la de la fila). */
+  onRowStart?: boolean;
 }) {
   const date = new Date(b.scheduledFor);
   const tone = bookingStatusTone(b.status, paymentHoldState(b, now) === "vencida");
@@ -191,10 +194,17 @@ function WeekBookingLine({
         flexShrink: 0,
       }}
     >
-      <span className="k-mono" style={{ fontSize: 10, fontWeight: 600, color: "var(--sky-700)", paddingLeft: 4, flexShrink: 0 }}>
+      {/* [MB2-AG] R-MB-05: a 1024 con 7 días la columna mide ~118 px y el nombre quedaba en 1-3 letras. En una celda
+          angosta (`.wkCell`, container query) la hora se esconde cuando el turno arranca en el borde de la fila (la
+          hora ya la dice la fila; sigue en el `title` y el aria); un turno a las :30 de una fila de 60 la conserva. */}
+      <span
+        className={`k-mono ${styles.wkHour}`}
+        data-on-row={onRowStart || undefined}
+        style={{ fontSize: 10, fontWeight: 600, color: "var(--sky-700)", paddingLeft: 4, flexShrink: 0 }}
+      >
         {fmtHour(date)}
       </span>
-      <span style={{ fontSize: 11, fontWeight: 600, minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      <span className={styles.wkName} style={{ fontSize: 11, fontWeight: 600, minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {b.patientName}
       </span>
       {/* [TP-3e] La Semana muestra la seña: el badge corto entra en la línea de 22 px (cede el nombre, con elipsis).
@@ -470,6 +480,7 @@ export function WeekGridView({
                 <div
                   key={cellKey}
                   data-week-cell="lines"
+                  className={styles.wkCell}
                   style={{
                     gridColumn: colPos + 2,
                     gridRow: `${rowStart} / span ${span}`,
@@ -493,6 +504,7 @@ export function WeekGridView({
                       roomName={roomNameOf(roomById, b)}
                       now={clock}
                       pulseAnimated={pulseIds.has(b.id)}
+                      onRowStart={toARMinutes(b.scheduledFor) % slotMinutes === 0}
                     />
                   ))}
                 </div>

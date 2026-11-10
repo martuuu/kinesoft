@@ -56,12 +56,19 @@ function mobileBlocks(source: string): string {
   }
   return out.join("\n");
 }
-/** Lo que queda FUERA de los bloques `@media (max-width: 767px)` (= escritorio). */
+/**
+ * Lo que queda FUERA de los bloques `@media (max-width: 767px)` y de los de tier `@media (--k-…)` (= escritorio).
+ * MB2-PAC: las reglas de tablet (E7, D-MB2-17: targets de 44 también en tablet) tampoco son escritorio.
+ */
 function desktopOnly(source: string): string {
   let out = "";
   let from = 0;
+  const next = (f: number) => {
+    const hits = [source.indexOf("@media (max-width: 767px)", f), source.indexOf("@media (--k-", f)].filter((x) => x >= 0);
+    return hits.length ? Math.min(...hits) : -1;
+  };
   for (;;) {
-    const at = source.indexOf("@media (max-width: 767px)", from);
+    const at = next(from);
     if (at < 0) return out + source.slice(from);
     out += source.slice(from, at);
     let depth = 1;
@@ -113,15 +120,17 @@ describe("[MB-Z-F3 · B2] «Mi perfil público» en «Más» antes del pie de cu
       </TenantModulesProvider>
     );
 
-  it("quien atiende: una sola entrada, dentro del pie, antes de Apariencia y de Cerrar sesión", () => {
+  // MB2-NAV (C-MB2-NAV): «Más» es una hoja inferior con grupos; «Mi perfil público» va en el grupo de cuenta, después
+  // de las secciones y de Apariencia y antes de «Cerrar sesión» (el fondo de B2 era que no quedara DEBAJO de salir).
+  it("quien atiende: una sola entrada, en el grupo de cuenta, antes de Cerrar sesión", () => {
     const html = drawer(Array.from(capabilitiesFor("PRACTITIONER")));
     expect(html.match(/Mi perfil público/g)).toHaveLength(1);
     const profile = html.indexOf("Mi perfil público");
     expect(profile).toBeGreaterThan(html.indexOf('aria-label="Secciones"'));
-    expect(profile).toBeLessThan(html.indexOf('aria-label="Apariencia"'));
-    expect(profile).toBeLessThan(html.indexOf('aria-label="Cerrar sesión"'));
-    // Sigue siendo `<a>` (navegación dura a /cuenta/*) con la forma de ítem del pie.
-    expect(html).toMatch(/<a href="\/cuenta\/perfil-publico" class="[^"]*navItem[^"]*"/);
+    expect(profile).toBeGreaterThan(html.indexOf(">Apariencia<"));
+    expect(profile).toBeLessThan(html.indexOf(">Cerrar sesión<"));
+    // Sigue siendo `<a>` (navegación dura a /cuenta/*), con la forma de fila de la hoja.
+    expect(html).toMatch(/<a href="\/cuenta\/perfil-publico" class="k-sheet-row"/);
   });
 
   it("la Secretaria no la ve", () => {

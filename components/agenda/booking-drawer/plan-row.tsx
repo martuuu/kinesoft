@@ -45,6 +45,7 @@ import { linkBookingToSession } from "@/lib/plans-adopt";
 import type { LinkBookingToSessionResult } from "@/lib/plans-edit-types";
 import type { PlanDTO, SchedulablePlanSession } from "@/lib/plans-read-types";
 import { menuLabel, miniGhostBtn, sectionCard } from "./styles";
+import drawerStyles from "./booking-drawer.module.css";
 import type { DrawerBooking } from "./types";
 
 // ─── Modelo puro ─────────────────────────────────────────────────────────────
@@ -280,7 +281,13 @@ export function PlanRow({
             </button>
           )}
           {createHref && (
-            <a href={createHref} onClick={guardedClick(createHref, onNavigate)} style={{ ...miniGhostBtn, textDecoration: "none" }}>
+            <a
+              href={createHref}
+              onClick={guardedClick(createHref, onNavigate)}
+              // MB2-BOOK (R-MB-26): caja de 44 en el celular (`tapLink`, booking-drawer.module.css).
+              className={drawerStyles.tapLink}
+              style={{ ...miniGhostBtn, textDecoration: "none" }}
+            >
               Crear plan desde este turno
             </a>
           )}
@@ -301,7 +308,12 @@ export function PlanRow({
             </button>
           )}
           {planHref && (
-            <a href={planHref} onClick={guardedClick(planHref, onNavigate)} style={{ ...miniGhostBtn, textDecoration: "none" }}>
+            <a
+              href={planHref}
+              onClick={guardedClick(planHref, onNavigate)}
+              className={drawerStyles.tapLink}
+              style={{ ...miniGhostBtn, textDecoration: "none" }}
+            >
               Ver plan <span aria-hidden>→</span>
             </a>
           )}

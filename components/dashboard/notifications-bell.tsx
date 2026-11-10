@@ -16,13 +16,14 @@ import { IconBell } from "@/components/ui/icons";
 import { useRealtime } from "@/components/providers/realtime-provider";
 import {
   BELL_PAGE,
-  BELL_VIEWPORT_QUERY,
   bellIsShown,
   createBellFeed,
   createBellGate,
   createBellLive,
   type BellFeedState,
 } from "@/lib/notifications-live";
+import { useUiTier } from "@/components/layout/ui-prefs-context";
+import { UI_PREFS_EVENT } from "@/lib/ui-tier";
 import dash from "./dashboard.module.css";
 
 /**
@@ -46,6 +47,20 @@ function loadPanel() {
   return panelLoad;
 }
 const preloadPanel = () => void loadPanel().catch(() => {});
+
+type SideRect = { top: number; bottom: number; right: number };
+type BellAnchor = { top?: number; bottom?: number; left?: number; right?: number };
+
+/**
+ * MB2-CHROME: dónde abre el panel «side». En el sidebar de escritorio la campana está arriba y el panel baja desde el
+ * tope del botón (como siempre). En el riel de tablet está ABAJO (⌘K, campana, avatar): bajando desde ahí el panel
+ * quedaba con ~90 px de alto. En la mitad de abajo de la ventana se apoya por abajo y crece hacia arriba.
+ */
+export function bellSideAnchor(r: SideRect, viewportHeight: number): BellAnchor {
+  const left = r.right + 12;
+  if (r.top > viewportHeight / 2) return { bottom: Math.round(viewportHeight - r.bottom), left };
+  return { top: r.top, left };
+}
 
 /**
  * Notification bell + dropdown.
@@ -82,7 +97,7 @@ export function NotificationsBell({ placement = "below" }: { placement?: "below"
   });
   const { rows, unread } = feedState;
   const [pending, start] = useTransition();
-  const [anchor, setAnchor] = useState<{ top: number; left?: number; right?: number } | null>(null);
+  const [anchor, setAnchor] = useState<BellAnchor | null>(null);
   // [ZF3] A1: false hasta medir (server y primer render): ninguna campana pide antes de saber si se ve.
   const [shown, setShown] = useState(false);
   const popRef = useRef<HTMLDivElement | null>(null);
@@ -93,24 +108,35 @@ export function NotificationsBell({ placement = "below" }: { placement?: "below"
   // [CF2-ZF4] Re-render cuando llega el chunk del panel (si se abrió antes de que estuviera).
   const [, setPanelReady] = useState(Boolean(panelModule));
 
-  // [ZF3] A1: ¿se ve esta campana? Se vuelve a mirar al cruzar los 768 px (un frame después, con el CSS ya aplicado).
+  // [ZF3] A1: ¿se ve esta campana? Se vuelve a mirar un frame después (con el CSS ya aplicado) cuando puede haber
+  // cambiado. MB2-CHROME (C-MB2-TIER): antes con un `matchMedia` propio de 768 px; ahora el shell monta sidebar Y
+  // topbar siempre y la visible depende del tier (teléfono / tablet natural o forzado / escritorio, `useUiTier`) y del
+  // chrome de Apariencia (`data-k-chrome`, que no cambia el tier: llega por el evento `k:ui-prefs`).
+  const tier = useUiTier();
+  const gateRef = useRef<ReturnType<typeof createBellGate> | null>(null);
   useEffect(() => {
     const gate = createBellGate({
       isShown: () => bellIsShown(btnRef.current),
       watch: (recheck) => {
-        const mq = typeof window.matchMedia === "function" ? window.matchMedia(BELL_VIEWPORT_QUERY) : null;
-        if (!mq) return () => {};
         const onChange = () => requestAnimationFrame(recheck);
-        mq.addEventListener("change", onChange);
-        return () => mq.removeEventListener("change", onChange);
+        window.addEventListener(UI_PREFS_EVENT, onChange);
+        return () => window.removeEventListener(UI_PREFS_EVENT, onChange);
       },
       onActive: (v) => {
         setShown(v);
         if (!v) setOpen(false);
       },
     });
-    return () => gate.stop();
+    gateRef.current = gate;
+    return () => {
+      gate.stop();
+      gateRef.current = null;
+    };
   }, []);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => gateRef.current?.recheck());
+    return () => cancelAnimationFrame(raf);
+  }, [tier]);
 
   // Contador inicial + campana en vivo (AS-0c). Solo la campana visible (A1).
   useEffect(() => {
@@ -172,7 +198,7 @@ export function NotificationsBell({ placement = "below" }: { placement?: "below"
   useEffect(() => {
     if (!open || placement === "below" || !btnRef.current) return;
     const r = btnRef.current.getBoundingClientRect();
-    setAnchor(placement === "side" ? { top: r.top, left: r.right + 12 } : { top: r.bottom + 8, right: 16 });
+    setAnchor(placement === "side" ? bellSideAnchor(r, window.innerHeight) : { top: r.bottom + 8, right: 16 });
   }, [open, placement]);
 
   // [ZF3] M9: al abrir, foco al primer control del panel (el panel aparece por AnimatePresence, o tras medir el
@@ -271,13 +297,23 @@ export function NotificationsBell({ placement = "below" }: { placement?: "below"
           exit={{ opacity: 0, scale: 0.97, y: -4 }}
           transition={{ duration: DUR.fast, ease: EASE_OUT }}
           style={{
-            ...(side && anchor
+            ...(side && anchor && anchor.bottom !== undefined
+              ? {
+                  // MB2-CHROME: campana al pie del riel de tablet: el panel se apoya abajo y crece hacia arriba.
+                  position: "fixed",
+                  bottom: anchor.bottom,
+                  left: anchor.left,
+                  maxHeight: `min(560px, calc(100dvh - ${anchor.bottom + 16}px))`,
+                  zIndex: 40,
+                  transformOrigin: "bottom left",
+                }
+              : side && anchor
               ? {
                   position: "fixed",
                   top: anchor.top,
                   left: anchor.left,
                   // El panel no se sale por abajo aunque la campana quede baja en una pantalla chica.
-                  maxHeight: `min(560px, calc(100vh - ${Math.round(anchor.top) + 16}px))`,
+                  maxHeight: `min(560px, calc(100vh - ${Math.round(anchor.top ?? 0) + 16}px))`,
                   zIndex: 40,
                   transformOrigin: "top left",
                 }
@@ -286,7 +322,7 @@ export function NotificationsBell({ placement = "below" }: { placement?: "below"
                     position: "fixed",
                     top: anchor.top,
                     right: anchor.right,
-                    maxHeight: `min(560px, calc(100dvh - ${Math.round(anchor.top) + 16}px - var(--k-bottom-nav-h, 0px)))`,
+                    maxHeight: `min(560px, calc(100dvh - ${Math.round(anchor.top ?? 0) + 16}px - var(--k-bottom-nav-h, 0px)))`,
                     zIndex: 40,
                     transformOrigin: "top right",
                   }
@@ -337,8 +373,8 @@ export function NotificationsBell({ placement = "below" }: { placement?: "below"
         aria-label="Notificaciones"
         aria-haspopup="true"
         aria-expanded={open}
-        // MB-1d: `.tap` = 44 px de área táctil < 768.
-        className={`k-glass ${dash.tap}`}
+        // MB-1d: `.tap` = 44 px de área táctil < 768. MB2-CHROME: `k-hit44` = 44 también en tablet (riel; E4).
+        className={`k-glass ${dash.tap} k-hit44`}
         style={{
           width: 36,
           height: 36,

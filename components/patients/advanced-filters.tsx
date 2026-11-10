@@ -54,6 +54,8 @@ export function AdvancedPatientFilters({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
+        // MB2-PAC (R-MB-24): 31 px en el celular → 44 en tablet hacia abajo (por clase: el inline no se pisa).
+        className={styles.filtersToggle}
         style={{
           padding: "6px 12px",
           borderRadius: 999,
@@ -98,6 +100,7 @@ export function AdvancedPatientFilters({
         <form
           action="/pacientes"
           method="get"
+          className={styles.filtersForm}
           style={{
             marginTop: 10,
             padding: 14,

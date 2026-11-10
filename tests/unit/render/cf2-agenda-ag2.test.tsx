@@ -233,7 +233,8 @@ describe("[CF2-AG2-1] título de alcance (D-CF2-2) y chips debajo", () => {
   it("[CF2-AG2-1a] propia: «Tu agenda · Ana Pérez»; la fecha baja a subtítulo", () => {
     const html = render({ initialSelectedIds: ["p1"] });
     expect(h1Of(html)).toBe("Tu agenda · Ana Pérez");
-    expect(html).toContain("martes, 10 de noviembre");
+    // [MB2-AG] E5: la fecha va en el selector de día (antes subtítulo).
+    expect(html).toContain("martes 10 de noviembre");
     expect((html.match(/<h1/g) ?? []).length).toBe(1);
   });
   it("[CF2-AG2-1b] otro profesional, dos, tres y todos", () => {
@@ -260,7 +261,9 @@ describe("[CF2-AG2-1] título de alcance (D-CF2-2) y chips debajo", () => {
   it("[CF2-AG2-1d] un solo profesional: sin título de alcance, el h1 es la fecha (markup de siempre)", () => {
     const html = render({ practitioners: [pracs[0]], bookings: [] });
     expect(seen.toolbar?.scopeHeading).toBeNull();
-    expect(h1Of(html)).toBe("martes, 10 de noviembre");
+    // [MB2-AG] E5 (prototipo aprobado): h1 «Agenda» y la fecha en el selector de día.
+    expect(h1Of(html)).toBe("Agenda");
+    expect(html).toContain('aria-label="Elegir día: martes 10 de noviembre');
   });
   it("[CF2-AG2-1e] los chips van con `layout=\"heading\"` debajo del título", () => {
     const html = render({ initialSelectedIds: ["p1"] });
@@ -347,7 +350,8 @@ describe("[CF2-AG2-3] vista Mes", () => {
   });
   it("[CF2-AG2-3d] título del mes y botones «Mes anterior» / «Mes siguiente»", () => {
     const html = month({ practitioners: [pracs[0]] });
-    expect(h1Of(html)).toBe("noviembre de 2026");
+    // [MB2-AG] El mes va en el selector (el h1 es «Agenda» o el título de alcance).
+    expect(html).toContain('aria-label="Elegir mes: noviembre de 2026"');
     expect(html).toContain('aria-label="Mes anterior"');
     expect(html).toContain('aria-label="Mes siguiente"');
     expect(seen.toolbar?.segment).toBe("month");

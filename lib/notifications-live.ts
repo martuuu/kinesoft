@@ -232,10 +232,10 @@ export function bellFooter(count: number, limit: number): { label: string; canLo
  * en mobile, con «Barra lateral», no quedaba ninguna). Ahora cada campana mira si su botón está pintado y solo la
  * visible arranca el feed; al cruzar los 768 px se apaga una y se prende la otra.
  * Se decide por el botón pintado (`getClientRects`) y no por el ancho: así sigue al CSS real (`display: none` de
- * `.desktopOnly` / `.mobileBar`) sin copiar el breakpoint en la lógica; `BELL_VIEWPORT_QUERY` es solo el aviso de que
- * hay que volver a mirar.
+ * `.desktopOnly` / `.mobileBar`) sin copiar el breakpoint en la lógica; el re-chequeo lo dispara la campana con
+ * `useUiTier()` y el evento `k:ui-prefs` (el shell monta sidebar y topbar siempre; la visible depende del tier y de
+ * `data-k-chrome`).
  */
-export const BELL_VIEWPORT_QUERY = "(min-width: 768px)";
 
 /** ¿El botón de la campana está pintado? `display: none` en él o en un ancestro = sin cajas. Sin elemento, no. */
 export function bellIsShown(el: { getClientRects(): { length: number } } | null | undefined): boolean {

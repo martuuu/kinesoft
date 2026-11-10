@@ -1,35 +1,46 @@
 "use client";
 
 /**
- * Barra de navegación inferior del workspace (MB-0c, contrato C-MB1, variante **fija** MB-D1).
+ * Barra de navegación inferior del workspace (MB-0c, C-MB1; MB2-NAV, C-MB2-NAV con las enmiendas E2/E4).
  *
- * Por qué fija y no flotante ni oculta al scrollear: una píldora flotante tapa la última fila de las listas y el pie de
- * los Drawers (el mismo problema que tuvo el engranaje de Tweaks, VX0-b S2), y la Secretaria alterna Agenda ↔ Sala
- * decenas de veces por hora: esconderla al scrollear le agrega un gesto y genera toques fallidos cuando reaparece.
+ * Dos ejes por dispositivo (cookie `ks_ui`, Apariencia; D-MB2-1 enmendada, default **flotante + oculta al scrollear**):
+ * - Estilo (`html[data-k-bnav="fixed" | "floating"]`, lo pone el bootScript de TIER antes de pintar): *fija* = la de
+ *   MB-0c, borde de pantalla; *flotante* = píldora de 60 px. Lo decide el CSS por el atributo, no el markup: el server
+ *   pinta lo mismo en los dos y no hay salto al hidratar. Lo que hizo descartar la flotante en MB-D1 (tapaba la última
+ *   fila y el pie de los Drawers) lo resuelve PRIM: `--k-bottom-nav-h` cubre toda la franja y los Drawers (z ≥ 45) la tapan.
+ * - «Ocultar al scrollear» (`html[data-k-bnav-autohide]`): el controlador `bottom-nav-autohide.ts` baja con `import()`
+ *   solo en el celular, con la opción prendida y sin reduced motion (con reduced motion nunca se oculta). Al ocultarse
+ *   pone `html[data-k-bnav-hidden]` (la barra, el FAB y el toast se deslizan juntos; la variable NO cambia). Vuelve con
+ *   foco dentro de la barra, en cada cambio de ruta y al cerrarse el teclado (acá abajo).
  *
  * Se renderiza siempre y decide el CSS (`bottom-nav.module.css`: visible solo bajo 768 px, el mismo corte que
- * `.desktopOnly`): el server no conoce el ancho y así no hay salto al hidratar. Los destinos salen de `bottomNavFor`
- * (`lib/nav.ts`, única fuente del nav); el activo, del mismo `activeNavHref` del sidebar.
+ * `.desktopOnly`). Los destinos salen de `bottomNavFor` (`lib/nav.ts`, única fuente del nav); el activo, del mismo
+ * `activeNavHref` del sidebar.
  *
- * «Más» abre el `MobileNavDrawer` (antes lo abría el botón «Menú» de la barra superior, que se fue): el Drawer baja con
- * `next/dynamic` recién al primer toque (precarga en hover/foco/toque), así en escritorio nunca se descarga (C-PF2).
+ * «Más» abre el `MobileNavDrawer` (hoja inferior, `Drawer side="bottom"`): baja con `next/dynamic` recién al primer
+ * toque (precarga en hover/foco/toque), así en escritorio nunca se descarga (C-PF2).
  *
  * Teclado virtual: en iOS una barra `position: fixed` salta sobre el teclado y tapa el campo. Con un campo enfocado y
- * el viewport visual por debajo del 75 % del alto, la barra se oculta (`hidden`), sin animación: con
- * `reducedMotion` el estado final es el mismo.
+ * el viewport visual por debajo del 75 % del alto, la barra se oculta (`hidden`, sin animación) y el `<html>` lleva
+ * `data-k-keyboard` (globals.css saca el FAB, que también tapaba el campo; E4).
  */
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { IconMenu } from "@/components/ui/icons";
 import { bottomNavFor } from "@/lib/nav";
+import { UI_DEFAULTS } from "@/lib/ui-tier";
 import type { Capability } from "@/lib/capabilities";
 import { useTenantModules } from "./tenant-modules-context";
+import { usePrefersReducedMotion, useUiPrefsOptional, useUiTier } from "./ui-prefs-context";
+import type { AutohideController } from "./bottom-nav-autohide";
 import { NAV_ICONS, activeNavHref, useCapSet, useOnlinePayments } from "./sidebar";
 import styles from "./bottom-nav.module.css";
 
 const loadDrawer = () => import("./mobile-nav-drawer");
+// El autohide (reducer + listeners) no va al first load: lo baja el efecto de abajo solo cuando aplica.
+const loadAutohide = () => import("./bottom-nav-autohide");
 const preloadDrawer = () => void loadDrawer();
 
 const MobileNavDrawer = dynamic(() => loadDrawer().then((m) => m.MobileNavDrawer), {
@@ -63,6 +74,14 @@ export function isVirtualKeyboardOpen(p: { editable: boolean; viewportHeight: nu
   return p.editable && p.innerHeight > 0 && p.viewportHeight < 0.75 * p.innerHeight;
 }
 
+type AttrTarget = { setAttribute(name: string, value: string): void; removeAttribute(name: string): void };
+
+/** `html[data-k-keyboard]` mientras el teclado virtual está abierto (lo lee globals.css: FAB fuera y franja en 0). */
+export function applyKeyboardMark(root: AttrTarget, open: boolean): void {
+  if (open) root.setAttribute("data-k-keyboard", "");
+  else root.removeAttribute("data-k-keyboard");
+}
+
 function useVirtualKeyboardOpen(initial: boolean): boolean {
   const [open, setOpen] = useState(initial);
   useEffect(() => {
@@ -94,12 +113,15 @@ export function BottomNav({
   caps,
   isPlatformAdmin,
   onOpenAppearance,
+  userName,
   defaultMoreOpen = false,
   defaultKeyboardOpen = false,
 }: {
   caps: readonly Capability[];
   isPlatformAdmin: boolean;
   onOpenAppearance?: () => void;
+  /** Nombre del usuario para el encabezado de «Más» (`actor.practitionerName`); sin él, la hoja va sin encabezado. */
+  userName?: string;
   /** Solo para el test de render (sin jsdom no hay click). */
   defaultMoreOpen?: boolean;
   /** Solo para el test de render (sin jsdom no hay visualViewport). */
@@ -121,14 +143,61 @@ export function BottomNav({
     search
   );
 
-  // Navegar (también con atrás/adelante) cierra el menú.
+  // «Ocultar al scrollear»: solo en el teléfono (en tablet y escritorio la barra no se ve; `useUiTier` es comportamiento,
+  // no markup), con la opción prendida y sin reduced motion. Sin `UiPrefsProvider` (render tests sueltos), los defaults.
+  // Reduced motion por la media query nativa y no por framer: la barra no es animación de framer y el import la sumaba
+  // al ratchet de importadores (C-F3.7).
+  const prefs = useUiPrefsOptional()?.prefs ?? UI_DEFAULTS;
+  const tier = useUiTier();
+  const reduceMotion = usePrefersReducedMotion();
+  const reduceRef = useRef(reduceMotion);
+  reduceRef.current = reduceMotion;
+  const navRef = useRef<HTMLElement | null>(null);
+  const ctrlRef = useRef<AutohideController | null>(null);
+  const autohide = prefs.hide && tier === "phone" && !reduceMotion;
+  useEffect(() => {
+    if (!autohide) return;
+    let ctrl: AutohideController | null = null;
+    let cancelled = false;
+    void loadAutohide()
+      .then((m) => {
+        if (cancelled || !navRef.current) return;
+        ctrl = m.attachBottomNavAutohide({
+          doc: document,
+          win: window,
+          nav: navRef.current,
+          reducedMotion: () => reduceRef.current,
+        });
+        ctrlRef.current = ctrl;
+      })
+      .catch(() => {
+        /* sin el chunk (red caída): la barra queda fija, que es el estado seguro */
+      });
+    return () => {
+      cancelled = true;
+      ctrl?.dispose();
+      ctrlRef.current = null;
+    };
+  }, [autohide]);
+
+  // Navegar (también con atrás/adelante) cierra el menú y trae la barra.
   useEffect(() => {
     setOpen(false);
+    ctrlRef.current?.show();
   }, [pathname]);
+
+  // Teclado: `data-k-keyboard` en el `<html>` mientras esté abierto; al cerrarse, la barra vuelve visible (si se había
+  // ocultado al scrollear mientras se escribía, volver del teclado sin barra desorienta).
+  useEffect(() => {
+    applyKeyboardMark(document.documentElement, keyboardOpen);
+    if (!keyboardOpen) ctrlRef.current?.show();
+  }, [keyboardOpen]);
+  useEffect(() => () => applyKeyboardMark(document.documentElement, false), []);
 
   return (
     <>
       <nav
+        ref={navRef}
         aria-label="Navegación principal"
         className={`k-glass-strong ${styles.bar}`}
         data-k-bottom-nav
@@ -183,6 +252,7 @@ export function BottomNav({
           isPlatformAdmin={isPlatformAdmin}
           caps={caps}
           onOpenAppearance={onOpenAppearance}
+          userName={userName}
         />
       )}
     </>

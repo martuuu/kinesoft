@@ -10,6 +10,7 @@ import { SlotCell, type PractitionerDayBooking } from "../grid/slot-cell";
 import { WaitingPulseContext } from "../grid/booking-card";
 import { animatedPulseIds } from "@/lib/agenda-client-state";
 import { LockIcon } from "../grid/unavailable-overlay";
+import viewStyles from "./views.module.css";
 import { DayColumnsGrid, gridDayLabel } from "./day-columns-grid";
 
 export type { PractitionerDayBooking } from "../grid/slot-cell";
@@ -364,9 +365,10 @@ function ColumnHeader<B extends PractitionerDayBooking>({
                   ? `Día bloqueado para ${column.name}${status.detail ? ` (${status.detail})` : ""}. Desbloquear`
                   : `Día ${status.label.toLowerCase()} para ${column.name}${status.detail ? ` (${status.detail})` : ""}. Bloquear el día`
               }
-              style={{ ...statusStyle, cursor: "pointer" }}
+              // [MB2-AG] R-MB-13: el botón llega a 44 tocables bajo 1024 (`.colLock`); el chip se ve igual que antes.
+              className={viewStyles.colLock}
             >
-              {statusContent}
+              <span style={statusStyle}>{statusContent}</span>
             </button>
           ) : (
             <span title={statusTitle} aria-label={`Día: ${statusTitle}`} role="img" style={statusStyle}>

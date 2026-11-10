@@ -140,11 +140,14 @@ describe("[MB-Z-F2] Día y Recepción a 390", () => {
     expect(tl).toContain("className={viewStyles.slotFiller}");
   });
 
+  // MB2-REC (C-MB2-T, R-MB-07): bajo 1024 (y en el tablet forzado) los KPIs SON los chips de filtro: una sola franja
+  // con scroll de costado y fade de borde; la grilla de contadores se va (ya no hay dos franjas a 390).
   it("Recepción < 640: KPIs en una franja y filtros en una fila, con scroll de costado", () => {
-    const code = src("components/agenda/reception/reception-view.tsx");
-    const m = code.slice(code.indexOf("@media (max-width: 639px)"));
-    expect(m).toMatch(/\.rcp-counters \{ display: flex; gap: 6px; overflow-x: auto;/);
-    expect(m).toMatch(/\.rcp-filters \{ flex-wrap: nowrap; overflow-x: auto;/);
+    const mod = src("components/agenda/reception/reception.module.css");
+    const i = mod.indexOf("@media (--k-tablet-down)");
+    const m = mod.slice(i, mod.indexOf("\n}\n", i));
+    expect(m).toMatch(/\.rcp-counters\) \{\s*display: none;/);
+    expect(m).toMatch(/\.rcp-filters\) \{[^}]*flex-wrap: nowrap;\s*overflow-x: auto;[^}]*mask-image: linear-gradient/);
     expect(m).not.toContain("repeat(2, minmax(0, 1fr))");
   });
 });

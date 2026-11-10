@@ -20,6 +20,7 @@ import { NewPatientButton } from "@/components/patients/new-patient-button";
 import { PatientsSearchBar } from "@/components/patients/patients-search-bar";
 import { PatientsList, PatientsListHead } from "@/components/patients/patients-list";
 import { AdvancedPatientFilters } from "@/components/patients/advanced-filters";
+import { ScrollFadeRow } from "@/components/patients/scroll-fade-row";
 import { InsurerFilterSelect } from "@/components/patients/insurer-filter-select";
 import { BulkActionBar, BulkSelectProvider } from "@/components/patients/bulk-select";
 import { PatientsPageIndicator, PatientsPagination } from "@/components/patients/patients-pagination";
@@ -191,7 +192,8 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
       <PatientsSearchBar />
 
       {/* Sort + advanced filters row */}
-      <div
+      {/* MB2-PAC (R-MB-24): `ScrollFadeRow` prende el fade de borde cuando la fila scrollea (< 768). */}
+      <ScrollFadeRow
         className={directory.sortRow}
         style={{
           display: "flex",
@@ -257,7 +259,7 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
             hrefFor={(p) => `/pacientes${baseQS({ page: String(p) })}`}
           />
         )}
-      </div>
+      </ScrollFadeRow>
 
       <AdvancedPatientFilters
         conditions={facets.conditions}

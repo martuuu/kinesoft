@@ -179,3 +179,35 @@ export function useUiTier(): UiTier {
   const forced = useContext(UiPrefsContext)?.prefs.tier === "tablet";
   return useSyncExternalStore(subscribeUiTier, readUiTier, () => (forced ? "tablet" : "desktop"));
 }
+
+// ── usePrefersReducedMotion ──────────────────────────────────────────────────────────────────────────────────────
+// [MB2-W2 integrador] La barra inferior usaba `useReducedMotionConfig` de framer solo para LEER esta preferencia: eso la
+// sumaba como importador nº 22 de framer-motion (ratchet C-F3.7 de `public-surface-imports.test.ts`, tope 21). Con
+// `MotionConfig reducedMotion="user"` (ui-providers) framer responde exactamente esta media query, así que leerla
+// nativa da el mismo valor sin arrastrar framer al archivo. Vive acá porque este módulo ya es el único del shell que
+// pregunta media queries por JS.
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+function subscribeReducedMotion(onChange: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const m = window.matchMedia(REDUCED_MOTION_QUERY);
+  // Safari < 14 solo tiene `addListener`.
+  if (typeof m.addEventListener === "function") m.addEventListener("change", onChange);
+  else m.addListener(onChange);
+  return () => {
+    if (typeof m.removeEventListener === "function") m.removeEventListener("change", onChange);
+    else m.removeListener(onChange);
+  };
+}
+
+function readReducedMotion(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
+/**
+ * ¿El sistema pide «reducir movimiento»? Server = false (el SSR no lo sabe; quien lo usa es comportamiento, como el
+ * autohide de la barra, nunca markup). Se actualiza en vivo si el usuario cambia la preferencia.
+ */
+export function usePrefersReducedMotion(): boolean {
+  return useSyncExternalStore(subscribeReducedMotion, readReducedMotion, () => false);
+}

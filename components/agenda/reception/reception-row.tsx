@@ -9,19 +9,26 @@ import { DisciplineChip } from "@/components/planes/discipline-chip";
 import { formatARS } from "@/lib/format";
 import { SERVICE_COLOR_FALLBACK } from "@/lib/service-colors";
 import {
-  RECEPTION_ACTION_LABEL,
   RECEPTION_STATE_LABEL,
   type ReceptionAction,
   type ReceptionEntry,
   type ReceptionState,
 } from "@/lib/reception-state";
-import { stateTagText, undoHint, waitText, type ReceptionDayEntry } from "@/lib/reception-view-state";
+import { stateTagText, waitText, type ReceptionDayEntry } from "@/lib/reception-view-state";
 import { ARCHIVED_ROOM_LABEL, fmtHour, type BookingDTO } from "../agenda-utils";
+import { receptionRowPlan } from "./reception-next";
+import { ReceptionMoreMenu, ReceptionPrimaryButton, type ReceptionStepContext } from "./reception-actions";
 
 /**
  * Una fila del modo Recepción (B4.5). Es un `<tr>` de la tabla de
- * `ReceptionView`; debajo de 640 px el CSS de la vista la convierte en card
- * (cada celda con su `data-label` como rótulo).
+ * `ReceptionView`, que solo se ve en escritorio (≥ 1024 sin el modo tablet): en
+ * tablet y celular la misma entry se dibuja como `ReceptionCard` (MB2-REC).
+ *
+ * [MB2-REC · C-MB2-D / D-MB2-10] Acciones = el botón del próximo estado + «⋯»
+ * (`receptionRowPlan`), y bajo 1280 px Servicio, Profesional y Espera salen de
+ * la tabla (CSS del módulo) y servicio · profesional pasan a la línea de abajo
+ * del nombre (`.rcp-sub`): a 1024 la tabla medía 1038 px en 918 y Acciones
+ * quedaba fuera de la vista (R-MB-01).
  *
  * Color nunca es el único canal (AGENTS §5): el estado lleva ícono + texto,
  * el profesional va con iniciales + nombre, y el servicio con su punto de
@@ -76,18 +83,6 @@ export function ReceptionStateTag({
   );
 }
 
-/**
- * La acción principal de la fila (botón lleno): la primera de
- * `allowedTransitions` que avanza el turno. En sala → «Llamar» (y «En
- * atención» queda secundario: entrar sin llamar es la excepción); llamado →
- * «En atención»; en atención → «Atendido»; por llegar → «Llegó». Fuera de hoy
- * (`visibleActions` saca Llamar/En atención) cae en «Atendido». «Ausente» y
- * «Deshacer» nunca son primarios.
- */
-function primaryAction(actions: ReadonlyArray<ReceptionAction>): ReceptionAction | undefined {
-  return actions.find((a) => a !== "deshacer" && a !== "ausente");
-}
-
 export function ReceptionRow({
   entry,
   actions,
@@ -129,17 +124,21 @@ export function ReceptionRow({
   const wait = waitText(b, entry.state, now, { today: !entry.offDay });
   const cancelled = entry.state === "cancelado";
   const plan = bookingPlanMarks(b);
-  const primary = primaryAction(actions);
   // SV10b: quién opera ESTA fila. `canOperate` del DTO (S07sb) = full ||
   // `agenda.operateAll`: el profesional en las suyas, la Secretaria/OWNER/ADMIN
   // en todas (SV-D2: la Secretaria llama en nombre del profesional). Sin el
   // campo (proyecciones viejas) se asume operable; el server decide igual.
   // AS-0d: la vista pasa `operable` con el turno propio sumado (el server lo acepta aunque el paciente sea basic).
   const operable = operableProp ?? b.canOperate !== false;
+  // MB2-REC: el primario es la primera transición que avanza el turno (en sala → «Llamar»; llamado → «En atención»;
+  // en atención → «Atendido»; por llegar → «Llegó»); «Ausente», «Deshacer» y las transiciones que saltean un paso
+  // («En atención» sin llamar) van al «⋯». En la tabla el «Cobrar» sigue en la columna «Cobro» (`owes: false`).
+  const steps = receptionRowPlan({ actions, operates: canOperate && operable && !cancelled, owes: false });
+  const ctx: ReceptionStepContext = { b, who, now, owedCents: collect?.owedCents ?? null, onAction, onCollect: collect?.onCollect };
   // [CF2-ZF1] (ZB-7) «Cobrar» con la jerarquía de /sala (`deskPrimary`): es el PRIMARIO cuando es lo único que queda
   // por hacer en la fila (el atendido que debe, o quien cobra sin operar la fila); al lado de una transición primaria
   // («Llamar», «En atención») queda secundario, como el «Cobrar ahora» del menú ⋯ de /sala. Un solo primario por fila.
-  const collectPrimary = !(canOperate && operable && !cancelled && primary);
+  const collectPrimary = steps.primary == null;
 
   return (
     <tr
@@ -153,28 +152,28 @@ export function ReceptionRow({
         {time}
       </td>
       <th scope="row" data-label="Paciente" className="rcp-patient">
-        <button
-          type="button"
-          className="rcp-link"
-          title={b.patientName}
-          onClick={() => onOpen(b)}
-          aria-label={`Abrir el turno de ${who}`}
-        >
-          {b.patientName}
-        </button>
-        {guest && <span className="rcp-guest">Invitado</span>}
-        {b.isOverbooked && <span className="rcp-guest">Sobreturno</span>}
-        {/* Planes (S19a): chip `Kine · 3/10` (sin título, también para la
-            Secretaria) o "Fuera de plan" con el pill de texto de la fila,
-            punteado para distinguirlo de Invitado/Sobreturno. */}
-        {plan.chip && <DisciplineChip {...plan.chip} size="xs" style={{ marginLeft: 6, verticalAlign: "middle" }} />}
-        {plan.outOfPlan && (
-          <span className="rcp-guest" data-badge="fuera-de-plan" style={{ borderStyle: "dashed" }}>
-            Fuera de plan
+        {/* MB2-REC: nombre y marcas en una línea flexible (el nombre corta con «…» y su `title`; las marcas no se
+            achican); debajo, solo bajo 1280, servicio · profesional (las columnas de poco valor salen, C-MB2-D). */}
+        <span className="rcp-pline">
+          <button
+            type="button"
+            className="rcp-link"
+            title={b.patientName}
+            onClick={() => onOpen(b)}
+            aria-label={`Abrir el turno de ${who}`}
+          >
+            <span className="rcp-link-t">{b.patientName}</span>
+          </button>
+          <ReceptionBadges b={b} guest={guest} plan={plan} />
+        </span>
+        <span className="rcp-sub">
+          <span aria-hidden className="rcp-dot" style={{ background: b.serviceColor ?? SERVICE_COLOR_FALLBACK }} />
+          <span className="rcp-ellipsis" title={practitioner ? `${b.serviceName} · ${practitioner.name}` : b.serviceName}>
+            {practitioner ? `${b.serviceName} · ${practitioner.name}` : b.serviceName}
           </span>
-        )}
+        </span>
       </th>
-      <td data-label="Servicio">
+      <td data-label="Servicio" className="rcp-c-svc">
         <span className="rcp-service">
           <span
             aria-hidden
@@ -184,7 +183,7 @@ export function ReceptionRow({
           <span className="rcp-ellipsis" title={b.serviceName}>{b.serviceName}</span>
         </span>
       </td>
-      <td data-label="Profesional">
+      <td data-label="Profesional" className="rcp-c-pro">
         {practitioner ? (
           <span className="rcp-service">
             <PractitionerBadge initials={practitioner.initials} name={practitioner.name} size={24} decorative />
@@ -212,7 +211,7 @@ export function ReceptionRow({
       <td data-label="Estado">
         <ReceptionStateTag entry={entry} />
       </td>
-      <td data-label="Espera" className="k-mono rcp-wait">
+      <td data-label="Espera" className="k-mono rcp-wait rcp-c-wait">
         {wait ?? <span style={{ color: "var(--navy-300)" }}>—</span>}
       </td>
       {collect && (
@@ -236,26 +235,10 @@ export function ReceptionRow({
       )}
       {canOperate && (
       <td data-label="Acciones" className="rcp-actions-cell">
-        {!cancelled && operable ? (
+        {steps.primary || steps.menu.length > 0 ? (
           <div className="rcp-actions">
-            {actions.map((a) => (
-              <button
-                key={a}
-                type="button"
-                className={a === "deshacer" ? "rcp-btn rcp-btn-ghost" : a === primary ? "rcp-btn rcp-btn-primary" : "rcp-btn"}
-                disabled={pending}
-                onClick={() => onAction(b, a)}
-                aria-label={
-                  a === "deshacer"
-                    ? // SV10b: el destino sale de `undoTarget` (en atención vuelve a
-                      // Llamado solo si hubo llamado), no de una tabla local.
-                      `Deshacer (${undoHint(b, now) ?? "vuelve un paso"}): ${who}`
-                    : `Marcar ${RECEPTION_ACTION_LABEL[a]}: ${who}`
-                }
-              >
-                {RECEPTION_ACTION_LABEL[a]}
-              </button>
-            ))}
+            <ReceptionPrimaryButton step={steps.primary} ctx={ctx} pending={pending} />
+            <ReceptionMoreMenu plan={steps} ctx={ctx} pending={pending} />
             {/* PL-F1c quitó el «Cobrar» deshabilitado que había acá. [CF2-RC] El cobro volvió, de verdad, en la columna
                 «Cobro» (no acá): cobrar no es una transición de recepción y lo decide `billing.collect*`, no
                 `agenda.reception`; un viewer que cobra sin operar la fila igual tiene que poder cobrar. */}
@@ -266,5 +249,25 @@ export function ReceptionRow({
       </td>
       )}
     </tr>
+  );
+}
+
+/**
+ * Invitado · Sobreturno · chip del plan · «Fuera de plan», al lado del nombre (fila y card). Planes (S19a): chip
+ * `Kine · 3/10` (sin título, también para la Secretaria) o "Fuera de plan" con el pill de texto de la fila, punteado
+ * para distinguirlo de Invitado/Sobreturno.
+ */
+export function ReceptionBadges({ b, guest, plan }: { b: BookingDTO; guest: boolean; plan: ReturnType<typeof bookingPlanMarks> }) {
+  return (
+    <>
+      {guest && <span className="rcp-guest">Invitado</span>}
+      {b.isOverbooked && <span className="rcp-guest">Sobreturno</span>}
+      {plan.chip && <DisciplineChip {...plan.chip} size="xs" style={{ marginLeft: 6, verticalAlign: "middle", flexShrink: 0 }} />}
+      {plan.outOfPlan && (
+        <span className="rcp-guest" data-badge="fuera-de-plan" style={{ borderStyle: "dashed" }}>
+          Fuera de plan
+        </span>
+      )}
+    </>
   );
 }

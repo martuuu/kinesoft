@@ -1,5 +1,4 @@
 import { displayMemberName } from "@/lib/display-name";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { canWriteClinicalNotes } from "@/lib/clinical-notes-logic";
 import { getActor } from "@/lib/session";
@@ -10,6 +9,7 @@ import { parseProfilePlanParams, type SearchParamsLike } from "@/lib/plans-deepl
 import { loadPatientProfilePage, profileNoteBookingId } from "@/lib/patient-profile-loader";
 import { PatientProfile, PatientAdminProfile } from "@/components/patients/patient-profile";
 import { PatientBasicView } from "@/components/patients/patient-basic-view";
+import { PatientBreadcrumbs } from "@/components/patients/profile/breadcrumbs";
 import { mpConnectMode } from "@/lib/env";
 import { tenantWhatsAppActive } from "@/lib/whatsapp-patient-ui-internal";
 
@@ -72,7 +72,7 @@ export default async function PatientPage({
     ]);
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <Breadcrumbs name={`${data.core.firstName} ${data.core.lastName}`} />
+        <PatientBreadcrumbs name={`${data.core.firstName} ${data.core.lastName}`} />
         <PatientAdminProfile
           patient={data.core}
           initialBookings={data.bookingsPage}
@@ -96,7 +96,7 @@ export default async function PatientPage({
   if (data.access !== "full") {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <Breadcrumbs name={`${data.core.firstName} ${data.core.lastName}`} />
+        <PatientBreadcrumbs name={`${data.core.firstName} ${data.core.lastName}`} />
         <PatientBasicView patient={data.core} />
       </div>
     );
@@ -128,7 +128,7 @@ export default async function PatientPage({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <Breadcrumbs name={`${core.firstName} ${core.lastName}`} />
+      <PatientBreadcrumbs name={`${core.firstName} ${core.lastName}`} />
       <PatientProfile
         patientCore={patientCore}
         recentBookings={data.recentBookings}
@@ -158,6 +158,8 @@ export default async function PatientPage({
         // TP-3f2/TP-3z: la card «Links de pago» de Facturación, solo con los cobros online prendidos (0 sentencias).
         onlinePayments={mpConnectMode() !== "off"}
         whatsappActive={whatsappActive}
+        // MB2-PAC: el próximo turno que el loader ya trae (CF3, sin sentencias nuevas) para el hero del celular.
+        nextBooking={data.nextBooking}
         noteBooking={
           noteBookingRow
             ? {
@@ -169,34 +171,6 @@ export default async function PatientPage({
             : null
         }
       />
-    </div>
-  );
-}
-
-function Breadcrumbs({ name }: { name: string }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--navy-300)" }}>
-      <Link href="/pacientes" style={{ color: "inherit", textDecoration: "none" }}>
-        Pacientes
-      </Link>
-      <span>›</span>
-      <span style={{ color: "var(--navy-900)", fontWeight: 600 }}>{name}</span>
-      <div style={{ flex: 1 }} />
-      <Link
-        href="/pacientes"
-        style={{
-          padding: "6px 12px",
-          borderRadius: 999,
-          background: "rgba(255,255,255,0.6)",
-          border: "1px solid rgba(15,30,51,0.06)",
-          fontSize: 12,
-          color: "var(--navy-700)",
-          fontWeight: 600,
-          textDecoration: "none",
-        }}
-      >
-        ← Volver
-      </Link>
     </div>
   );
 }

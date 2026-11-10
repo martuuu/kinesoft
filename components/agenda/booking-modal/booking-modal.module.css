@@ -111,6 +111,202 @@
   }
 }
 
+
+/*
+ * ── MB2-BOOK (C-MB2-SCR «Nuevo turno», prototipo `design_source/mb2/nuevo-turno-390.html`) ──
+ * Las piezas de abajo eran `style` inline (selector de modo, chips de horario, navegador de días): un inline no se
+ * pisa desde un @media, así que para el celular pasaron a clases con el MISMO valor de escritorio que tenían.
+ */
+
+/*
+ * Selector «Turno · Varias sesiones · Bloquear horario». R-MB-17: a 360 el tercero quedaba cortado, porque un ítem
+ * flex no achica por debajo de su contenido (`min-width: auto`) y los rótulos largos no entraban en 3 × 105 px.
+ * `flex: 1 1 0` + `min-width: 0` = segmentos PAREJOS (mismo ancho sea cual sea el rótulo); en el celular el rótulo es
+ * el corto («Turno · Sesiones · Bloqueo») y el largo queda para el lector de pantalla.
+ */
+.modeSeg {
+  display: flex;
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+}
+.modeBtn {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.modeShort {
+  display: none;
+}
+
+/* Profesional + Servicio: en el flujo de siempre (`display: contents`); en el escritorio chico, lado a lado (abajo). */
+.proSvc {
+  display: contents;
+}
+
+/* Navegador de días del escritorio y chips de día del celular (uno u otro, nunca los dos). */
+.dayNav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dayChips {
+  display: none;
+}
+
+/* Grilla de horarios: por fila de hora en el escritorio (con su tope de alto y scroll propio, como siempre). */
+.slotGroup {
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.slotHour {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.slotChip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Resumen del pie («Falta elegir paciente y horario» / el turno armado): solo en el celular, como en el prototipo. */
+.summary {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .modeBtn {
+    height: auto;
+    min-height: 44px;
+    padding: 0 6px;
+    font-size: 14.5px;
+  }
+  .modeShort {
+    display: inline;
+  }
+  .modeLong {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .dayNav {
+    display: none;
+  }
+  /* Tira horizontal de dos semanas, a sangre hasta el borde de la tarjeta del selector (padding 10). */
+  .dayChips {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    margin: 0 -10px;
+    padding: 2px 10px 4px;
+  }
+  .dayChips::-webkit-scrollbar {
+    display: none;
+  }
+  .dayChip {
+    flex: none;
+    scroll-snap-align: start;
+    min-width: 72px;
+    height: 56px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 12px;
+    border-radius: 14px;
+    border: 1px solid var(--navy-100);
+    background: #fff;
+    color: var(--navy-900);
+    cursor: pointer;
+  }
+  .dayChip[aria-checked="true"] {
+    background: var(--navy-900);
+    border-color: var(--navy-900);
+    color: #fff;
+  }
+  .dayChipTop {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.75;
+  }
+  .dayChipBottom {
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Horarios: grilla PAREJA de 3 columnas con chips de 44 px; sin tope de alto (scrollea la hoja, no una cajita). */
+  .slotGroup {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    max-height: none;
+    overflow: visible;
+  }
+  .slotHour {
+    display: contents;
+  }
+  .slotChip {
+    height: 44px;
+    justify-content: center;
+    align-items: center;
+    padding: 0 6px;
+    border-radius: 12px;
+    font-size: 15px;
+  }
+
+  .summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    min-height: 20px;
+    font-size: 13.5px;
+    color: var(--navy-500);
+  }
+  .summaryMiss {
+    color: var(--warn-fg);
+    font-weight: 600;
+  }
+  /* En el celular «Cancelar» sale del pie (prototipo): la × del encabezado cierra con el mismo aviso de cambios. */
+  .footerCancel {
+    display: none !important;
+  }
+}
+
+/*
+ * C-MB2-D (escritorio chico). UNA sola query con la del pie de MB-1b (no suma breakpoints crudos) y al final del
+ * archivo, para ganarle a las reglas base de arriba (`.slotGroup`, `.proSvc`) con la misma especificidad. Con el selector
+ * de horarios abierto el camino principal no entraba a 1366×695: Profesional y Servicio van lado a lado (~76 px) y la
+ * grilla de horarios topa en 5 filas (156 px) para que su primera fila y el pie entren sin scroll interno.
+ * `vx-formfield-densidad`: el token de `.k-input` (44 px / 16 px, D-VX13) NO se toca; se gana alto con el layout.
+ */
 /*
  * [MB-1b · C-MB4] Escritorio chico (1366/1024 × 625 en el navegador, 695 en la PWA, MB-D12): el camino principal
  * (profesional → servicio → paciente → fecha y hora → Guardar) tiene que entrar sin scroll interno. El pie apilado
@@ -121,5 +317,17 @@
   .footer {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
+  }
+  .proSvc {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+  }
+  .proSvc > [role="status"] {
+    grid-column: 1 / -1;
+  }
+  .slotGroup {
+    max-height: 156px;
   }
 }

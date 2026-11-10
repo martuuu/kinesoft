@@ -33,3 +33,27 @@
     min-height: 44px;
   }
 }
+
+/*
+ * [MB2-PAC] (C-MB2-SCR): pestañas sticky. En el celular quedan debajo de la barra móvil del shell (sticky en 8 px, 56
+ * de alto + 8 de aire: el mismo `top: 72px` que el buscador de Pacientes) y por debajo de su z-index (20); en tablet
+ * (riel, sin barra arriba) pegadas al borde. Fondo translúcido con blur: lo que scrollea por debajo no se lee encima
+ * de las pestañas. En escritorio no cambia (no es sticky). El hero sube su z-index solo mientras tiene un menú
+ * abierto (hero.module.css), para que el menú del teléfono no quede debajo.
+ */
+@media (--k-tablet-down) {
+  .tabs {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    background: var(--glass-bg-strong);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    backdrop-filter: blur(18px) saturate(160%);
+    border-radius: 12px 12px 0 0;
+  }
+}
+@media (max-width: 767px) {
+  .tabs {
+    top: 72px;
+  }
+}

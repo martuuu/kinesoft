@@ -44,7 +44,7 @@ import type { DrawerBooking } from "@/components/agenda/booking-drawer/types";
 import { ReceptionView } from "@/components/agenda/reception/reception-view";
 import {
   RECEPTION_FIT_MIN_PX,
-  RECEPTION_FIT_MQ,
+  RECEPTION_FIT_MAX_H,
   receptionScrollMaxHeight,
 } from "@/components/agenda/reception/reception-fit";
 import type { BookingDTO } from "@/components/agenda/agenda-utils";
@@ -161,8 +161,10 @@ describe("[MB-1b] Recepción de la agenda", () => {
     expect(receptionScrollMaxHeight(Number.NaN, 300, 14)).toBeNull();
   });
 
-  it("la media query del ajuste es la del escritorio chico (desde 1024 de ancho y hasta 820 de alto)", () => {
-    expect(RECEPTION_FIT_MQ).toBe("(min-width: 1024px) and (max-height: 820px)");
+  // MB2-REC (C-MB2-TIER): el ancho ya no va por `matchMedia`: lo decide el tier desktop (`receptionFitMaxHeight`, ver
+  // tests/unit/render/mb2-rec.test.tsx [MB2-REC6]); acá queda el corte de alto.
+  it("el ajuste es del escritorio chico: hasta 820 de alto (el ancho lo decide el tier desktop)", () => {
+    expect(RECEPTION_FIT_MAX_H).toBe(820);
   });
 
   it("la tabla vive en un scroller propio (scroll adentro, encabezado sticky en el escritorio chico)", () => {
@@ -180,12 +182,18 @@ describe("[MB-1b] Recepción de la agenda", () => {
   it("CSS: < 768 todo lo tocable a 44 px; escritorio chico con KPIs en una línea, link en la fila de filtros y filas compactas", () => {
     const css = src("components/agenda/reception/reception-view.tsx");
     const mobile = mediaBlock(css, "(max-width: 767px)");
-    for (const sel of [".rcp-btn", ".rcp-chip", ".rcp-desk-link", ".rcp-link"]) expect(mobile).toContain(sel);
+    for (const sel of [".rcp-btn", ".rcp-chip", ".rcp-desk-link"]) expect(mobile).toContain(sel);
     expect(mobile).toMatch(/min-height: 44px/);
-    const fit = mediaBlock(css, "(min-width: 1024px) and (max-height: 820px)");
-    expect(fit).toMatch(/\.rcp-counter\s*\{[^}]*display: flex/);
-    expect(fit).toMatch(/\.rcp-head\s*\{[^}]*grid-row: 2/);
-    expect(fit).toMatch(/\.rcp-scroll\s*\{[^}]*overflow: auto/);
-    expect(fit).toMatch(/\.rcp-scroll thead th\s*\{[^}]*position: sticky/);
+    // MB2-REC: el nombre (ahora en la card, que es lo que se ve bajo 1024) llega a 44 con su área tocable, y el ajuste
+    // del escritorio chico pasó al módulo, dentro de `(--k-desktop)` (antes también le pegaba al tablet forzado).
+    const mod = src("components/agenda/reception/reception.module.css");
+    const tablet = mediaBlock(mod, "(--k-tablet-down)");
+    expect(tablet).toMatch(/\.rcp-link\)::after\s*\{[^}]*calc\(50% - 22px\)/);
+    expect(mod.indexOf("@media (--k-desktop)")).toBeLessThan(mod.indexOf("@media (max-height: 820px)"));
+    const fit = mediaBlock(mod, "(max-height: 820px)");
+    expect(fit).toMatch(/\.rcp-counter\)\s*\{[^}]*display: flex/);
+    expect(fit).toMatch(/\.rcp-head\)\s*\{[^}]*grid-row: 2/);
+    expect(fit).toMatch(/\.rcp-scroll\)\s*\{[^}]*overflow: auto/);
+    expect(fit).toMatch(/\.rcp-scroll thead th\)\s*\{[^}]*position: sticky/);
   });
 });

@@ -89,6 +89,18 @@ const stackedCardSizing: BookingCardSizing = {
  * profesional" y a "Por sala"). Define el atributo `data-practitioner` /
  * `data-room` y la preposición del "+N más" ("de Ana Pérez" / "en Consultorio 2").
  */
+/**
+ * [MB2-AG] R-MB-27: el rótulo de capacidad «1/∞» / «2/3» era críptico (la Secretaria no sabía qué contaba). Ahora
+ * «Sin tope» (servicio sin cupo: el número no dice nada contra infinito) o «1 de 3», con el detalle en el `title`.
+ * `data-occupancy` sigue siendo «2/3» / «4/∞» (`capLabel` de `lib/agenda-layout.ts`): es la clave estable de tests.
+ */
+export function occupancyText(used: number, cap: number | null): { text: string; title: string } {
+  if (cap == null) {
+    return { text: "Sin tope", title: `${used} ${used === 1 ? "turno" : "turnos"} en esta franja, sin tope de cupo` };
+  }
+  return { text: `${used} de ${cap}`, title: `${used} de ${cap} lugares ocupados` };
+}
+
 export type SlotColumnKind = "practitioner" | "room";
 
 export function SlotCell<B extends PractitionerDayBooking>({
@@ -218,6 +230,9 @@ export function SlotCell<B extends PractitionerDayBooking>({
             ? `${cell.time}, ${columnLabel}: ${stateText}`
             : (createAriaLabel ?? practitionerCreateAriaLabel(columnLabel))(cell.time, stateText)
         }
+        // [MB2-AG] R-MB-27: el detalle de la capacidad en el tooltip de la celda (el rótulo de arriba es `aria-hidden`
+        // y sin eventos de puntero, para no robarle el click de alta a la celda).
+        title={cell.label ? occupancyText(cell.used, cell.cap).title : undefined}
         onClick={() => {
           if (!blocked) onSlotClick(columnId, iso);
         }}
@@ -273,6 +288,7 @@ export function SlotCell<B extends PractitionerDayBooking>({
             <span
               className="k-mono"
               data-occupancy={cell.label}
+              title={occupancyText(cell.used, cell.cap).title}
               style={{
                 fontSize: 10,
                 fontWeight: 700,
@@ -282,7 +298,7 @@ export function SlotCell<B extends PractitionerDayBooking>({
                 padding: "0 4px",
               }}
             >
-              {cell.label}
+              {occupancyText(cell.used, cell.cap).text}
             </span>
           )}
         </div>

@@ -99,9 +99,11 @@ describe("[MB-1a] FAB «Nuevo turno» y barra en 2 filas (< 768)", () => {
     expect(m).toMatch(/\.moreBtn \{[^}]*width: 44px;[^}]*height: 44px;/);
   });
 
-  it("monitores bajos: sin rótulo «Agenda» y título más chico (solo ≥ 768 y ≤ 760 de alto)", () => {
-    const m = media(src("components/agenda/agenda-toolbar.module.css"), "(min-width: 768px) and (max-height: 760px)");
-    expect(m).toMatch(/\.eyebrow \{\s*display: none;/);
+  it("monitores bajos: sin rótulo «Agenda» arriba del título y título de 22 (MB2-AG: en todos los altos)", () => {
+    // [MB2-AG] C-MB2-D: el encabezado compacto (≤ 120 px) vale en cualquier alto; ya no hay eyebrow que esconder.
+    const css = src("components/agenda/agenda-toolbar.module.css");
+    expect(toolbar()).not.toContain("eyebrow");
+    expect(css).toMatch(/\.title \{\s*font-size: 22px;/);
   });
 });
 
@@ -201,9 +203,9 @@ describe("[MB-1a] Swipe de día y alto de la agenda (C-MB3 / C-MB4)", () => {
     expect(m).toMatch(/\.agendaRoot\[data-fit\]\[data-chrome="topbar"\] \{\s*height: calc\(100vh - var\(--k-topbar-h\) - 18px\);\s*height: calc\(100dvh - var\(--k-topbar-h\) - 18px\);/);
   });
 
-  it("«Por profesional»/«Por sala» < 768: grilla acotada con scroll interno y overscroll contenido", () => {
+  it("«Por profesional»/«Por sala» < 768: [MB2-AG] R-MB-09 sin scroll anidado: crece con la página, scroll de costado", () => {
     expect(src("components/agenda/views/day-columns-grid.tsx")).toContain("className={styles.columnsCard}");
-    expect(css).toMatch(/\.columnsScroll \{\s*overscroll-behavior: contain;/);
-    expect(css).toMatch(/\.columnsCard \{\s*max-height: calc\(100vh/);
+    expect(css).toMatch(/\.columnsScroll \{[^}]*overflow-x: auto !important;[^}]*overscroll-behavior-x: contain;/);
+    expect(css).toMatch(/\.columnsCard \{\s*max-height: none;/);
   });
 });

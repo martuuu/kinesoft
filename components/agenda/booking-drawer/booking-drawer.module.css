@@ -54,3 +54,20 @@
   min-height: 44px;
   text-decoration: none;
 }
+
+/*
+ * [MB2-BOOK · R-MB-26] Links con forma de botón chico (`miniGhostBtn`): «Crear plan desde este turno», «Ver plan»,
+ * «Compartir por WhatsApp» y «Agregar a mi calendario». El 44 de `.sheet` de arriba no los alcanzaba: es para
+ * `button`/`select`/…, y un `<a>` sin `display` es inline, donde `min-height` no aplica (medía 179×29 a 390). Son links
+ * de verdad (abrir en otra pestaña, el `.ics` por la route), no se cambian a `button`: se les da caja.
+ */
+.tapLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 767px) {
+  .tapLink {
+    min-height: 44px;
+  }
+}
