@@ -191,15 +191,8 @@ staff (con `Membership`) ≠ paciente.
 - **Logs del portal:** slug, motivo y nombres de campo; **nunca** email, token, valores del pedido ni `e.message` de un
   error que pueda traerlos (ES4-Z B5).
 
-`submitCheckIn` (`lib/portal.ts:196`):
+El check-in del portal (`submitCheckIn`) se quitó en CF (30-oct): no hay escrituras del paciente sobre la HC.
 
-- Rate-limited per IP (4/min).
-- Refuses a second check-in for the same session id.
-- **Never writes `Patient.notes`** (since A3b, 30-sep-2026). It creates the
-  `EvaScore`, notifies the assigned practitioner (or OWNER/ADMIN) and writes an
-  `AuditEvent` `portal.checkin` with the text (capped at 500 chars). Before, the
-  text was prepended to `Patient.notes` and the field truncated to 4 kB, which
-  cut off the practitioner's older notes.
 - ~~Known gap: `getPortalPlan` returns `Session.notes`~~ — cerrado en P0-S02p (el select no las pide).
 
 ## 4. Mercado Pago webhook

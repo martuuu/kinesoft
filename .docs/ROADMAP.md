@@ -79,12 +79,15 @@
      pasado = realizado); **CF5b/CF5c** (sin migración, mismo push que CF5a): todo botón dice «Guardando…» al instante y
      los avisos de «guardado» de los editores en línea pasaron al propio botón; el Mes tiene «Turnos» (con nombres cortos
      de pacientes) y «Carga» (% ocupado). Después, [QA «CF5a», «CF5b» y «CF5c»](QA.md).
-  4. **Plannings, de a uno y solo cuando Martin lo pida:** **MB2** (mobile completo, urgente; insumo: el relevamiento
-     R-MB `wip-20/mb2-relevamiento.md` + los abiertos `mbz-*` de AUDIT, incluye 1024×768, 1366×768 y la PWA) →
-     **Bloque C** (C-IMP Importar pacientes con la estructura del export de §31.13 y C-REP Reportes; ver el benchmark de
-     drapp `wip-20/drapp-benchmark-2026-11.md`; después HC por registro y cargos por ausencia; **AFIP y chat interno quedan
-     afuera**, diferidos, 10-nov) → **PP** (portal del paciente completo y pulido; Martin propone planificarlo junto a MB2
-     porque el portal se usa casi siempre desde el celular. Recomendación: un planning para MB2 + PP y otro para el Bloque C).
+  4. **MB2 + PP en curso (plan §33, 10-nov; [AUDIT «Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp)):** Ola 0 (prototipos
+     `design_source/mb2/` y `design_source/pp0/`, diseño del cobro por plan, spikes) → gate de Martin → **MB2** (mobile
+     completo: celular, tablet, monitores 1024×768/1280×1024/1366×768 con modo tablet forzable, barra inferior en 3
+     variantes, guía de instalación de la PWA, ficha rápida; sin migración, push propio) → **PP** (portal del paciente
+     multi-consultorio con marca del consultorio, código por email + Google + Meta, cancelar/reprogramar con ventana del
+     consultorio y reintegro automático, pago por turno y por plan, domicilios, ejercicios compartidos; M27 + M28).
+     Después, **Bloque C** (C-IMP Importar pacientes, C-REP Reportes, HC por registro, cargos por ausencia; AFIP y chat
+     interno afuera) y el planning aparte de **Atención a domicilio** (decisión 3 de MB2+PP: config del
+     consultorio/profesional para pedir atención en el domicilio, con cargos y turnos especiales).
   5. **Activaciones que quedan**, de a una: Sentry (2 semanas → CSP enforce) → Google OAuth → `SAAS_BILLING_MODE=manual`
      (cuando Martin quiera cobrar) → Meta / WhatsApp (diferido) → TV real (§31.9). **Upstash al final** (diferido por
      Martin): con las claves cargadas pasan a obligatorias. Antes de vender: `LEGAL_ENTITY` (`lib/legal.ts:27`) y las
@@ -937,10 +940,14 @@ al kine; los profesionales no pagan.*
 
 ### Ola 2.6 — Cuentas de paciente + Portal v2 (feature A, mobile-first) · ⏳ pendiente
 
-> Base existente: portal mobile-first (<150kB), invitación por email (el check-in EVA salió en CF, 30-oct). Regla de dominio:
+> Base existente: portal mobile-first (≤ 125 kB gz, bloqueante), invitación por email (el check-in EVA salió en CF, 30-oct). Regla de dominio:
 > **una cuenta Paciente nunca puede ser Usuario de una clínica** (emails distintos, enforced).
 
-- ⏳ **`portal-userid-link`** *(migración/refactor)* — Migrar la auth del portal de match-por-email a
+> **10-nov:** PP (plan §33.5) cubre `patient-signup` (alta con código/Google/Meta), `patient-invite-poderoso` (link de
+> gestión del turno + reclamo de la ficha creada online), `portal-turnos`, `portal-cuenta` (sin contraseña: código) y
+> `oauth-extra` (Meta; Apple no hace falta para una PWA). `portal-userid-link` ya está hecho (ES4).
+
+- ✅ **`portal-userid-link`** *(migración/refactor)* — Migrar la auth del portal de match-por-email a
   `Patient.userId`. Cierra `portal-auth-por-email-no-userid`. Dep: Ola 2.2. *(Primera del bloque.)*
 - ⏳ **`patient-signup`** — Alta self-serve de paciente con validación dura zod + rate-limit + regla
   email-no-clínica + honeypot; endurecer contra injection/exploits en superficies públicas.

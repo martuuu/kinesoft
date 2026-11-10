@@ -54,6 +54,25 @@ export default defineConfig({
       dependencies: ["setup"],
       use: { storageState: `${E2E_STATE_DIR}/owner.json`, viewport: { width: 390, height: 844 }, hasTouch: true },
     },
+    {
+      // MB2-BASE (§33 §6): las PCs de recepción con monitor chico, en el modo tablet forzado (cookie `ks_ui`,
+      // C-MB2-TIER / C-MB2-T): riel, Recepción sin scroll X y ≥ 6 filas. Solo los tests marcados `@tablet`; igual que
+      // con `@390`, `chromium` no los excluye (los corre a 1366: el test fija lo que necesite).
+      name: "tablet-1024",
+      testMatch: /\.spec\.ts$/,
+      grep: /@tablet/,
+      dependencies: ["setup"],
+      use: { storageState: `${E2E_STATE_DIR}/owner.json`, viewport: { width: 1024, height: 695 } },
+    },
+    {
+      // MB2-BASE (§33 §6): escritorio chico SIN modo tablet, con los números de C-MB2-D (header de agenda ≤ 120,
+      // Recepción con Acciones visibles y ≥ 6 filas a 625…). Solo los tests `@desk`.
+      name: "desk-small",
+      testMatch: /\.spec\.ts$/,
+      grep: /@desk/,
+      dependencies: ["setup"],
+      use: { storageState: `${E2E_STATE_DIR}/owner.json`, viewport: { width: 1024, height: 625 } },
+    },
   ],
   webServer: {
     command: "node tests/e2e/support/start-server.mjs",

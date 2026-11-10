@@ -2330,7 +2330,7 @@ tandas. «M*/B*» = hallazgos de (a), «b-*» = de (b). Decisiones con default e
 | billing-aprueba-cobertura | baja | ES4 — **decide Martin** | lib/patient-portal-requests.ts (`canDecide`) | 🟢 T3c-1b `287ce14` (decidido 19-oct, #26) | BILLING aprueba pedidos de cobertura del portal (contrato §3.6) pero no edita cobertura a mano. Recomendado: restringir `decidePatientPortalRequest` a ASSISTANT/OWNER/ADMIN (C0 o ya) · `canDecide = full || (admin && patients.editAdmin)`: Facturación afuera |
 | patientUniqueError-sin-campo | baja | C | lib/patients.ts (`patientUniqueError`) | 🔴 abierto | Tras `updateMany` el P2002 llega con `meta.target = null` y el mensaje no nombra el campo. El portal ya hace pre-check; falta en `updatePatient` |
 | p2002-reintento-ruido-log | baja | C | lib/portal-profile-internal.ts | 🟡 aceptado | El P2002 del INSERT de la PENDING (carrera) se reintenta como UPDATE, pero Prisma lo loguea como `prisma:error`: ruido, no falla |
-| portal-checkin-sin-js | baja | PF | components/portal/check-in-form.tsx | 🔴 abierto | El check-in sigue necesitando JS (los otros forms del portal no). Pasar a `useFormState` con action directa |
+| portal-checkin-sin-js | baja | PF | components/portal/check-in-form.tsx | ⚪ obsoleto | El check-in se quitó del portal en CF (30-oct); cerrado en la Ronda MB2+PP |
 
 ### Hallazgos de la Tanda A (§22, 18-oct-2026)
 
@@ -3214,6 +3214,37 @@ para Martin: «como Ocupación»).
 - **AGENTS.md §5:** la regla del guardado ya está («Toda escritura del cliente pasa por `useSaveAction`…»). Falta que
   nombre `useLightSave` (superficies públicas) y `usePlatformSave` (Plataforma) y que diga que los ratchets están **en
   cero** (hoy dice «solo bajan»): lo edita Martin (AGENTS.md no es de las sesiones de docs).
+
+### <a id="ronda-mb2-pp"></a>Ronda MB2+PP (10-nov): mobile completo y portal del paciente (M27, M28 planificadas)
+
+Ronda 43. Plan §33 (copia en `wip-20/plan-33-mb2-pp.md`; brief de la Ola 0 `wip-20/brief-ola0.md`; diseños
+`wip-20/pp-design.md` y `wip-20/pp-design-planpay.md`). Orden: Ola 0 (prototipos + diseño del cobro por plan + spikes)
+→ gate de Martin → **MB2** (sin migración, push propio) → **PP** (M27 `pp_portal_paciente`, M28 `pp_cobro_plan`).
+Insumo: relevamiento R-MB (`wip-20/mb2-relevamiento.md`, 33 hallazgos R-MB-01..33; los A son Recepción a 1024×768 y
+Pacientes a 768).
+
+**Decisiones de Martin (10-nov):**
+
+| # | Decisión |
+|---|---|
+| 1 | Email del paciente = código de 6 dígitos sin contraseña (+ Google y Meta) |
+| 2 | Cancelación del paciente dentro del plazo con seña pagada → reintegro automático total por Mercado Pago; fuera de plazo «Avisar que no puedo ir»; al reprogramar, la seña viaja con el turno |
+| 3 | Domicilio = dato de contacto; **atención a domicilio → planning aparte** (config del consultorio/profesional) |
+| 4 | Solo el logo del consultorio en su contexto; crédito en texto chico solo en turnero, sede y mails |
+| 5 | Barra inferior fija / flotante / oculta al scrollear en Tweaks; default según prototipo |
+| 6 | Prototipo antes del código |
+| 7 | Turnos de plan: reprogramar sí, cancelar no («Avisar que no puedo ir») |
+| 8 | Pago desde el portal por turno **y por plan**; el plan se paga total o por turno según lo configure el consultorio/profesional |
+| 9 | Orden: prototipos → MB2 y su push → PP |
+
+**Dominio (10-nov, captura de Vercel de Martin):** host canónico `www.consultorio-online.com`; `consultorio-online.com`
+y `consultorio-online.com.ar` → 308 a www, `www.consultorio-online.com.ar` → 307 a www. `kinesoft.vercel.app` **sigue
+sirviendo producción sin redirigir** (abierto `dominio-vercel-app-sin-redirect`, 🟡: recomendación redirigir a www;
+PWA, push y cookies quedan atados al origen). MB-D9 («no promocionar instalar hasta cambiar el dominio») queda retirado.
+
+**Enmiendas que asienta esta ronda:** D15 «portal sin precios» quedó superada por el estado de cuenta de ES4 (montos
+por allow-list) · el check-in del portal se quitó en CF: `portal-checkin-sin-js` 🔴 → ⚪ (obsoleto) y SECURITY.md lo
+poda · ADR-022/MB-D4 «push = roadmap» superado por ADR-034/039.
 
 ### Resumen del checklist (al 2026-09-29)
 

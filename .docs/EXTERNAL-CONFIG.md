@@ -129,7 +129,7 @@ Desde IAM **la app manda todos los mails y Supabase solo emite tokens** (ARCHITE
 
    Sin `RESEND_API_KEY` o `EMAIL_FROM` en Production la app arranca igual (warning, no error) y los mails van a `log`.
 4. **Supabase → Authentication → URL Configuration** (prod):
-   - **Site URL** = el dominio real (`https://<dominio>`; mientras tanto `https://kinesoft.vercel.app`). Nunca localhost.
+   - **Site URL** = el dominio real (`https://www.consultorio-online.com`, el host canónico). Nunca localhost.
    - **Redirect URLs**: `<APP_URL>/auth/callback**`, `<APP_URL>/auth/confirm**`, `<APP_URL>/invite/**`,
      `<APP_URL>/portal/**`, `<APP_URL>/reset`, `<APP_URL>/onboarding`.
    - Solo **Google OAuth** depende de la Site URL y de esta lista (`/auth/callback`). Los links de mail los arma la app.
@@ -233,7 +233,7 @@ corre. Un superadmin no puede resetear la 2FA de otro superadmin (recuperación:
 |---|---|---|
 | `DIRECTORY_MODE` | Vercel → Production | **Sin setear = `off`** (default seguro, DIR-D2): `/profesionales` y `/consultorios/*` dan 404 y sitemap, robots y landing quedan como antes de DIR. `preview`: las rutas responden con `noindex, nofollow`, fuera del sitemap y sin link en la landing (para revisar con el link). `public`: indexables, en el sitemap y con «Buscá un profesional» en la landing. Cualquier otro valor lo rechaza el boot (`lib/env.ts`); en runtime cae a `off`. Se lee en cada request, pero las páginas son ISR: al cambiar de modo, **redeploy** (si no, una ficha ya generada puede seguir sirviéndose hasta 10 min). Pasar a `public` **después** de M11 en prod, de revisar en `preview` y de la **revisión legal del texto de consentimiento** (DIR-D20) |
 | `NEXT_PUBLIC_PWA` | Vercel → Production | **Sin setear = prendido**: el workspace y Plataforma registran `/sw.js` (instalable; offline muestra «Sin conexión», nada de datos en caché, ADR-022). `off` es el **interruptor de emergencia** (MB-D6): en la próxima carga desregistra todos los service workers. Es `NEXT_PUBLIC_*`: se inlinea en el build, así que cambiarlo **requiere redeploy** |
-| Instalar la app | Teléfono / PC real | QA manual de [QA.md «MB»](QA.md): Android (Chrome «Instalar app»), iOS (Safari → Compartir → «Agregar a inicio»), macOS (Safari «Agregar al Dock» / Chrome) y Windows (Edge/Chrome). No se promociona hasta el cambio de dominio (MB-D9): una PWA instalada en el dominio viejo no migra |
+| Instalar la app | Teléfono / PC real | QA manual de [QA.md «MB»](QA.md): Android (Chrome «Instalar app»), iOS (Safari → Compartir → «Agregar a inicio»), macOS (Safari «Agregar al Dock» / Chrome) y Windows (Edge/Chrome). La guía de instalación (MB2) se ofrece solo en el host canónico `www.consultorio-online.com` (MB-D9 retirado, 10-nov) |
 
 ### 0.8 Tanda A — turnero sin cobro, realtime y 2FA (18-oct-2026) 🔴
 
@@ -633,7 +633,11 @@ prod: el middleware se comporta como antes y `*.vercel.app` nunca matchea). Para
   (`<slug>.dominio`, sede digital) queda dormido: cómo prenderlo en [§0.18](#sede-cf3).
 - **Bloquea:** email transaccional (SPF/DKIM viven acá), corte E2.
 - **Responsable:** dueño.
-- **Estado:** 🔴
+- **Estado:** 🟢 (verificado por Martin en Vercel › Domains, 10-nov): host canónico **`www.consultorio-online.com`**
+  (Production); `consultorio-online.com` y `consultorio-online.com.ar` → 308 a www; `www.consultorio-online.com.ar` →
+  307 a www. **Pendiente 🟡:** `kinesoft.vercel.app` sigue sirviendo producción sin redirigir: conviene redirigirlo a
+  www (Vercel › Domains › Edit › Redirect to `www.consultorio-online.com`, 308), porque una PWA instalada, sus avisos
+  push y las cookies de sesión quedan atados al origen donde se abrieron.
 - **Gate de activación:** —
 
 ### 3. Base de datos gestionada — Supabase (Postgres + Auth + Storage)

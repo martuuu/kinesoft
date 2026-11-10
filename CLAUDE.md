@@ -181,6 +181,20 @@
     evento y dispositivos): no es la campana (`Notification`). «Pasarela» es el plazo de 15 min para pagar en el modo
     Obligatorio; el cupo se retiene 25 (15 + 10 de margen). «MB2» = mobile completo, «C-IMP» / «C-REP» = Importar
     pacientes y Reportes (Bloque C), «PP» = portal del paciente completo: plannings futuros, no olas de CF4.
+  - **§33 del plan (10-nov; «MB2 + PP» = mobile completo + portal del paciente):** «Ola 0» (prototipos y spikes, común)
+    → tanda **33a = MB2** (olas «MB2-W1..W3», cierre «MB2-Z») → tanda **33b = PP** (olas «PP-W0a» = **M27**
+    `pp_portal_paciente`, «PP-W0b» = **M28** `pp_cobro_plan`, «PP-W1..W5», cierre «PP-Z»). Sesiones «MB2-<X>» (PROTO,
+    BASE, SPIKE, TIER, PRIM, BRAND, NAV, CHROME, TWK, PWA, AG, REC, PAC, BOOK, HC, CFG, PLAT, DASH, E2E) y «PP-<X>»
+    (PROTO, PLANPAY-D, MIG, MIG2, K-NAV, K-SELF, K-TOK, K-PAY, K-ACC, OTP-PORT, K-MAIL, UI-K, ID, OTP, CLAIM-TRN, ACC,
+    CXL, RSC, PAY, PLANPAY, XS, MGA, PWA, PUSH, STAFF1..3, UI-TRN, BR, UI-*, E2E-a/b, MTX, PERF); ZA/ZB/ZF*/ZG/DOC de
+    cada cierre **no** son los de tandas anteriores. **«PP»** acá es el portal del paciente: no es el «PS/PP» de B2 del
+    ROADMAP. «MB2-*» no son las sesiones «MB-0a…» de MB (16-oct). «R-MB-01..33» = hallazgos del relevamiento mobile.
+    «C-MB2-*» y «C-PP1..6», «C-PP-M1..M5» son sus contratos (no los C1-C14 de Planes); «D-MB2-n» y «D-PP-n» sus
+    decisiones con default; decisiones de Martin 1-9 en AUDIT «Ronda MB2+PP». IDs de test `[MB2-<X><n>]` / `[PP-<X><n>]`.
+    «S13..S17» de `scripts/diagnose-auth.ts` son supuestos del OTP. ADR-042 = UI tier, ADR-043 = identidad del paciente,
+    ADR-044 = autogestión, reintegro automático y cobro por plan, ADR-045 = PWA y marca del consultorio. «Hub» = `/portal`
+    (marca de la plataforma); «contexto de consultorio» = `/portal/c/<slug>` (solo su marca). «Modo tablet» / «UI tier»
+    = cookie `ks_ui` por dispositivo. «Atención a domicilio» = planning aparte (no confundir con el domicilio como dato).
   - «Plan» choca en tres sentidos: plan de tratamiento, plan SaaS del tenant y plan de la obra social.
   - «Vertical» (`Tenant.vertical`: General / Kinesiología) es el tipo de consultorio: no es la «disciplina» de un
     servicio o plan (Kine / Osteo) ni el plan SaaS (`Tenant.plan`). «Kine PRO» = vertical Kinesiología + plan PRO.
