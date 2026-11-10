@@ -4,6 +4,7 @@ import { NotificationKind, Prisma } from "@prisma/client";
 import { prismaService } from "@/lib/db";
 import { mpConnectMode } from "@/lib/env";
 import { formatARS } from "@/lib/format";
+import { ONLINE_PAYMENT_NOTIFICATION_COPY } from "@/lib/online-payments-copy";
 import { logger } from "@/lib/logger";
 import { isHoldingCapacity } from "@/lib/booking-capacity";
 import { afterBookingsCommitted } from "@/lib/booking-events-internal";
@@ -54,9 +55,10 @@ import {
  *      reserva temporal solo si MP lo aprobó dentro del plazo (`paidWithinHold`, con el `date_approved` del GET de arriba)
  *      y el horario sigue libre. Con la reserva todavía reteniendo cupo (`isHoldingCapacity`) el horario es suyo y no se
  *      consulta nada; si ya no lo retiene, `lateConfirmVerdictInTx` (cupo / otro servicio / tope del intervalo) con los
- *      locks de agenda tomados ANTES del lock de fila (orden C2). En cualquier otro caso el turno NO se confirma (queda la
- *      reserva vencida, nunca sobreturno), el cobro queda PAID para conciliar y se avisa «Pago recibido fuera de
- *      término». Las claves salen del horario leído ANTES de la tx: si la agenda lo movió en el medio, se relee y se
+ *      locks de agenda tomados ANTES del lock de fila (orden C2; desde TPX también el bloqueo, D-MPW-1). En cualquier
+ *      otro caso el turno NO se confirma: TPX (H-MPW-1) lo pasa a CANCELLED en la misma tx (nunca sobreturno, nunca se
+ *      reactiva; así el índice único del paciente no le impide a él ni al staff volver a reservar ese horario), el
+ *      cobro queda PAID para conciliar y se avisa «Pago recibido fuera de término». Las claves salen del horario leído ANTES de la tx: si la agenda lo movió en el medio, se relee y se
  *      reintenta una vez; si vuelve a pasar, 503 y MP reintenta.
  *   5. Después del commit (nunca adentro: un rollback no puede dejar un aviso de algo que no quedó escrito): la
  *      campana (`notifyTenantOwners`), `afterBookingsCommitted`, el aviso al profesional si el pago confirmó un turno
@@ -303,6 +305,8 @@ export async function consumeConnectWebhook(o: {
             scheduledFor: true,
             durationMin: true,
             roomId: true,
+            // TPX (D-MPW-1): la sede del turno para el bloqueo del veredicto. Columna de la misma lectura.
+            locationId: true,
             createdAt: true,
             patientId: true,
             idempotencyKey: true,
@@ -402,6 +406,7 @@ export async function consumeConnectWebhook(o: {
             ...windowOf(tenantId, bk),
             bookingId: bk.id,
             patientId: bk.patientId,
+            locationId: bk.locationId,
             service: { id: bk.service.id, durationMin: bk.service.durationMin, maxConcurrent: bk.service.maxConcurrent, practitionerId: bk.service.practitionerId },
             now: new Date(),
           });
@@ -446,8 +451,8 @@ export async function consumeConnectWebhook(o: {
         // turno. Mismos destinatarios que cualquier pago (Titulares, operadores de agenda, profesional, creador).
         logger.info("mp_connect.webhook.hold_lapsed", { chargeId, reason: holdLapsed });
         notice = {
-          title: `Pago recibido fuera de término · ${amount}`,
-          body: `${base}. No se asignó turno. Reintegralo desde Mercado Pago o escribile al paciente para darle otro horario.`,
+          title: ONLINE_PAYMENT_NOTIFICATION_COPY.lateHoldTitle(amount),
+          body: `${base}. ${ONLINE_PAYMENT_NOTIFICATION_COPY.lateHoldBody}`,
         };
       } else if (from === "EXPIRED") {
         notice = { title: `Pago de un link vencido · ${amount}`, body: base };

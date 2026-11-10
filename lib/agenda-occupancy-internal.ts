@@ -16,7 +16,7 @@ import "server-only";
  *
  * Reservas públicas impagas (AUDIT §5.18): la regla de vencimiento es `isHoldingCapacity` y vive en JS (reconoce la
  * reserva pública por el formato de la `idempotencyKey`, que no se replica en SQL). La sentencia devuelve SUELTAS solo
- * las filas que podrían haber vencido (PENDING, UNPAID/FAILED, con paciente y creadas hace más de 30 min respecto de
+ * las filas que podrían haber vencido (PENDING, UNPAID/FAILED, con paciente y creadas hace más del plazo del cupo, 25 min, respecto de
  * `now`); todo lo demás retiene cupo seguro y va agregado. Mismo `now` en el filtro y en `isHoldingCapacity`.
  *
  * Seguridad: `"tenantId" = ${tenantId}` a mano (en prod la conexión es BYPASSRLS). El profesional del filtro sale de
@@ -31,7 +31,7 @@ import { capabilitiesForActor } from "@/lib/authz";
 import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
 import { displayMemberName } from "@/lib/display-name";
 import { toARDateKey } from "@/lib/datetime-ar";
-import { PENDING_PUBLIC_HOLD_MS } from "@/lib/booking-capacity";
+import { PUBLIC_HOLD_CAPACITY_MS } from "@/lib/booking-capacity";
 import { effectiveIntervalCap } from "@/lib/availability/interval-cap";
 import {
   OCCUPANCY_ROW_LIMIT,
@@ -115,7 +115,9 @@ export async function loadAgendaOccupancy(
 
     const fromIso = win.from.toISOString();
     const toIso = win.to.toISOString();
-    const holdCutoffIso = new Date(now.getTime() - PENDING_PUBLIC_HOLD_MS).toISOString();
+    // CF4 (E2): el plazo del CUPO (pasarela 15 + margen 10), el mismo de `isHoldingCapacity`; con los 15 de la
+    // pasarela marcaba de más (las filas de 15 a 25 min las volvía a retener `isHoldingCapacity`, pero viajaban una a una).
+    const holdCutoffIso = new Date(now.getTime() - PUBLIC_HOLD_CAPACITY_MS).toISOString();
     const pracId = scope.practitionerId;
     // «Lo que pasó» agrupa por día de la semana × hora; «Lo que viene», por fecha × hora × cuarto de hora (el tope de
     // 15/30 se arma sumando cuartos en `upcomingCell`).

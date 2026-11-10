@@ -164,9 +164,9 @@ describe("intervalStartsUsed", () => {
       status: "PENDING",
       paymentStatus: "UNPAID",
       idempotencyKey: "pub:t1:3f1c2a4e-0000-4000-8000-000000000000",
-      createdAt: new Date(NOW.getTime() - 31 * 60_000),
+      createdAt: new Date(NOW.getTime() - 26 * 60_000),
     });
-    const livePublic = { ...expiredPublic, id: "live", createdAt: new Date(NOW.getTime() - 30 * 60_000) };
+    const livePublic = { ...expiredPublic, id: "live", createdAt: new Date(NOW.getTime() - 25 * 60_000) };
     const rows = [self, bk("2026-10-20T10:01:00", { status: "CANCELLED" }), expiredPublic, livePublic];
     expect(intervalStartsUsed(rows, base)).toBe(2); // self + livePublic
     expect(intervalStartsUsed(rows, { ...base, excludeId: self.id })).toBe(1);

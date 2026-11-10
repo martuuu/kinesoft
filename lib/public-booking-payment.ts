@@ -16,26 +16,28 @@ import type { ChargeStatus } from "@/lib/online-charge-logic";
 import { remainingOf } from "@/lib/online-charge-logic";
 import { buildMpReceipt, mpReceiptSummary, type MpReceiptInput } from "@/lib/mp-receipt";
 import type { PublicBookingOnlineCharge } from "@/lib/public-booking-types";
+import { PENDING_PUBLIC_HOLD_MS, publicPaymentRemainingMs, publicPaymentWindowOpen } from "@/lib/booking-capacity";
 
 /** Por debajo de $1 no se manda a pagar (el piso es el de TP-P3; se re-exporta para el wizard y sus tests). */
 export { MIN_ONLINE_CHARGE_CENTS } from "@/lib/online-charge-logic";
 
-/** El hold de un PENDING público (`PENDING_PUBLIC_HOLD_MS` de lib/booking-capacity.ts): lo repite el vencimiento. */
-const HOLD_MS = 30 * 60_000;
 /** OPTIONAL (TP-D16): el link del «Pagar ahora» vale 48 h o hasta que empieza el turno, lo que llegue antes. */
 const OPTIONAL_CHARGE_MS = 48 * 3_600_000;
 
 /**
  * `OnlineCharge.expiresAt` de un cobro del turnero (C-TP8):
- *   - REQUIRED: el fin del hold (alta + 30 min). La preferencia vence con él: pasado el hold el cupo se puede dar a
- *     otro y un pago tardío entra como «reserva vencida» (TP-D24), no como un turno que el paciente creía tener.
+ *   - REQUIRED: el fin de la pasarela de pago (alta + `PENDING_PUBLIC_HOLD_MS`, CF4: 15 min). La preferencia vence
+ *     con ella: pasado ese plazo MP ya no deja pagar, y un pago que igual se aprobara tarde NO asigna turno (CF4, E2:
+ *     el webhook cancela la reserva, deja el cobro PAID para conciliar y avisa «Pago recibido fuera de término»). El
+ *     margen de 10 min del cupo (`PUBLIC_HOLD_CONFIRM_GRACE_MS`) no se suma acá: es para que llegue la confirmación
+ *     de un pago a tiempo, no más tiempo para pagar.
  *   - OPTIONAL: min(alta + 48 h, inicio del turno). El turno ya está reservado; pagar después de que empezó no tiene
  *     sentido online (se cobra en el consultorio).
  * `createdAt` es el de la fila del turno (la misma tx que el cobro), así el CHECK `expiresAt > createdAt` de M18 se
  * cumple aunque el reloj del host y el de Postgres difieran.
  */
 export function turneroChargeExpiresAt(o: { required: boolean; createdAt: Date; scheduledFor: Date }): Date {
-  if (o.required) return new Date(o.createdAt.getTime() + HOLD_MS);
+  if (o.required) return new Date(o.createdAt.getTime() + PENDING_PUBLIC_HOLD_MS);
   return new Date(Math.min(o.createdAt.getTime() + OPTIONAL_CHARGE_MS, o.scheduledFor.getTime()));
 }
 
@@ -140,4 +142,46 @@ export function publicOnlineChargeView(o: {
     remainingCents,
     receipt: view ? mpReceiptSummary(view) : null,
   };
+}
+
+/**
+ * CF4 (E2, decisión 16 de Martin): qué ofrecen `/booking/<id>/failed` y `/pending` en una reserva con cobro
+ * OBLIGATORIO. «Solo deja insistir nuevamente si le queda tiempo pendiente de reserva por la pasarela de pago, caso
+ * contrario, tiene que volver al menú de selección de hora».
+ *   - `retry`: la reserva sigue PENDING, el cobro del turnero sigue vivo para pagar (ACTIVE) y la pasarela está
+ *     abierta (`publicPaymentWindowOpen`) → «Te quedan N min para pagar» + «Intentar de nuevo» (reabre el pago de la
+ *     MISMA reserva: la misma preferencia, o una nueva del mismo cobro si MP no la había creado, TP-D29).
+ *   - `expired`: PENDING con la pasarela cerrada, o con el cobro vencido/anulado → «Se terminó el tiempo para pagar» →
+ *     «Elegir otro horario».
+ *   - `wait`: MP está procesando un pago (AUTHORIZED): reintentar sería un segundo pago; se espera al webhook.
+ *   - `none`: no es una reserva esperando pago (confirmada, cancelada, pagada, OPTIONAL…): la página sigue como antes.
+ * `remainingMs` solo con `retry`. Puro: `now` del caller.
+ */
+export type PublicPayRetry =
+  | { kind: "retry"; remainingMs: number }
+  | { kind: "expired" }
+  | { kind: "wait" }
+  | { kind: "none" };
+
+export function publicPayRetryStep(o: {
+  bookingStatus: string;
+  createdAt: Date;
+  charge: { status: ChargeStatus } | null;
+  now: Date;
+}): PublicPayRetry {
+  if (o.bookingStatus !== "PENDING" || !o.charge) return { kind: "none" };
+  switch (o.charge.status) {
+    case "PAID":
+    case "REFUNDED":
+      return { kind: "none" };
+    case "AUTHORIZED":
+      return { kind: "wait" };
+    case "ACTIVE":
+      return publicPaymentWindowOpen(o.createdAt, o.now)
+        ? { kind: "retry", remainingMs: publicPaymentRemainingMs(o.createdAt, o.now) }
+        : { kind: "expired" };
+    case "EXPIRED":
+    case "CANCELLED":
+      return { kind: "expired" };
+  }
 }

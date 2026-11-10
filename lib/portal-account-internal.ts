@@ -26,6 +26,7 @@ import { balanceOf, loadPlansInTx } from "@/lib/plans-read-internal";
 import { portalSectionsFor } from "@/lib/portal-nav";
 import type { PortalPatientRef } from "@/lib/portal-identity-internal";
 import type { PortalAccountDTO, PortalMoney } from "@/lib/portal-account-types";
+import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 
 /** ES4-D7: turnos sueltos de los últimos 12 meses + futuros, máx. 50. */
 export const LOOSE_WINDOW_DAYS = 365;
@@ -119,6 +120,8 @@ export async function loadPortalAccount(
           { tenantId, patientId, programId: null },
           { scheduledFor: { gte: new Date(now.getTime() - LOOSE_WINDOW_DAYS * 86_400_000) } },
           LOOSE_VISIBLE,
+          // CF4 (E2, TPX): la reserva temporal vencida sin pago no es un turno del paciente (`isLapsedPublicHold`).
+          notLapsedPublicHoldWhere(now),
         ],
       },
       orderBy: [{ scheduledFor: "desc" }, { id: "asc" }],

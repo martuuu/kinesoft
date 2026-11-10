@@ -23,6 +23,7 @@ import { dayLockState, type RangesInput } from "@/lib/availability/ranges";
 import type { DayKey } from "@/lib/availability/types";
 import type { AgendaMonthDay, AgendaMonthSummary, MonthLockCode } from "@/lib/agenda-month-types";
 import type { AgendaMonthQueryParsed } from "@/lib/agenda-month-schemas";
+import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 
 /** Lo que `aggregateMonthSummary` necesita de cada turno (el select de la query 2). */
 export type MonthBookingRow = { practitionerId: string; scheduledFor: Date; status: BookingStatus };
@@ -113,6 +114,8 @@ export async function loadAgendaMonthSummaryInTx(
       scheduledFor: { gte: dayWindow(q.from).start, lt: dayWindow(q.to).end },
       status: { not: "CANCELLED" },
       ...locationWhere,
+      // CF4 (E2, TPX): la reserva temporal vencida sin pago no cuenta en el Mes (`isLapsedPublicHold`).
+      AND: [notLapsedPublicHoldWhere(new Date())],
     },
     select: { practitionerId: true, scheduledFor: true, status: true },
   });

@@ -60,7 +60,7 @@ function bk(local: string, durationMin: number, over: Partial<AvailabilityBookin
     ...over,
   };
 }
-/** Reserva pública impaga creada hace `ageMin` minutos (retiene 30', AUDIT §5.18). */
+/** Reserva pública impaga creada hace `ageMin` minutos (retiene 25' desde CF4, AUDIT §5.18). */
 const pub = (local: string, durationMin: number, ageMin: number) =>
   bk(local, durationMin, {
     status: "PENDING",
@@ -182,8 +182,8 @@ describe("[CF-E1] classifyInstant — otro-servicio, precedencia y bordes del pr
     expect(classifyInstant(ci({ ...EX, bookings: [bk("2026-10-05T10:00", 60, { status: "CANCELLED" })] }))).toMatchObject(
       { class: "libre", otherServiceBusy: false }
     );
-    expect(classifyInstant(ci({ ...EX, bookings: [pub("2026-10-05T10:00", 60, 31)] })).class).toBe("libre");
-    expect(classifyInstant(ci({ ...EX, bookings: [pub("2026-10-05T10:00", 60, 30)] })).class).toBe("otro-servicio");
+    expect(classifyInstant(ci({ ...EX, bookings: [pub("2026-10-05T10:00", 60, 26)] })).class).toBe("libre");
+    expect(classifyInstant(ci({ ...EX, bookings: [pub("2026-10-05T10:00", 60, 25)] })).class).toBe("otro-servicio");
   });
 
   it("otro profesional no cuenta; el turno que se edita (excludeBookingId) tampoco", () => {
@@ -347,7 +347,7 @@ describe("[CF-E4] buildSlots — razón otro-servicio", () => {
       bk("2026-10-05T10:00", 30, { patientId: "pat-nuevo" }),
       bk("2026-10-05T10:00", 30, { serviceId: KINE }),
       bk("2026-10-05T10:00", 30, { status: "CANCELLED" }),
-      pub("2026-10-05T10:00", 30, 31),
+      pub("2026-10-05T10:00", 30, 26),
     ];
     expect(buildSlots(slotsInput({ exclusive: exclusive(rows, "pat-nuevo") }))[0].available).toBe(true);
     expect(buildSlots(slotsInput({ exclusive: exclusive(rows, null) }))[0].reason).toBe("otro-servicio");

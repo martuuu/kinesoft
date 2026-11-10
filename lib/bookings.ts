@@ -166,6 +166,7 @@ import {
 import type { ReceptionAction } from "@/lib/reception-state";
 import { bookablePractitionerWhere, isActorPractitioner } from "@/lib/practitioner-scope";
 import { readOnlyFailure, withReadOnlyResult } from "@/lib/read-only-result";
+import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 
 /** Clave del mapa de precios por profesional × servicio (CF3, D-CF3-1). */
 const practitionerPriceKey = (practitionerId: string, serviceId: string) => `${practitionerId}:${serviceId}`;
@@ -230,6 +231,8 @@ export async function listBookingsInRange(raw: BookingsRangeQueryInput): Promise
         tenantId: actor.tenantId,
         scheduledFor: { gte: opts.from, lt: opts.to },
         ...(opts.practitionerId ? { practitionerId: opts.practitionerId } : {}),
+        // CF4 (E2, TPX): la reserva temporal vencida sin pago no existe (`isLapsedPublicHold`).
+        AND: [notLapsedPublicHoldWhere(new Date())],
       },
       orderBy: { scheduledFor: "asc" },
       include: {
@@ -452,6 +455,10 @@ export async function listAgendaBookings(raw: AgendaBookingsQueryInput): Promise
         // PL-2f: sin el módulo `salas` el filtro no existe (una pref guardada en Clínica no esconde turnos cuya
         // sala ahora «duerme»).
         ...(!roomsOn ? {} : q.roomId === "none" ? { roomId: null } : q.roomId ? { roomId: q.roomId } : {}),
+        // CF4 (E2, decisión 16 de Martin; TPX): «si el pago online no se concretó, no hay ningún tipo de reserva». La
+        // reserva temporal del turnero que venció sin pago (`isLapsedPublicHold`, 25 min) no se lista; antes se veía
+        // como «Pendiente de pago · vencida». Mismo WHERE: 0 sentencias. Queda en la base.
+        AND: [notLapsedPublicHoldWhere(new Date())],
       },
       orderBy: [{ scheduledFor: "asc" }, { id: "asc" }],
       select: {

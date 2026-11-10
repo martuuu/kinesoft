@@ -9,7 +9,7 @@
  *   - «Lo que viene»: turnos YA dados de los próximos 7/14/28 días desde HOY (incluido), conteo real por fecha × hora.
  *
  * Qué cuenta: lo que retiene cupo (`isHoldingCapacity`, AUDIT §5.18): no cancelado y, de las reservas públicas
- * impagas, solo las que siguen dentro de los 30 min. Es el mismo universo que el tope por intervalo
+ * impagas, solo las que siguen dentro del plazo del cupo (CF4: 25 min). Es el mismo universo que el tope por intervalo
  * (`lib/availability/interval-cap.ts`), así el «x/tope» de acá dice lo mismo que el modal y el turnero. NO_SHOW y
  * COMPLETED cuentan: ocuparon el horario.
  *

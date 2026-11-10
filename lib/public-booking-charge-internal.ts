@@ -313,8 +313,9 @@ export async function cancelTurneroChargeWithoutPreference(o: { tenantId: string
 
 /**
  * La reserva vencida que `releaseOwnExpiredPublicHold` cancela se lleva su cobro: ACTIVE → EXPIRED en la misma tx. La
- * preferencia ya venció en MP con el hold (`expiration_date_to`); si igual llega un pago, el webhook lo registra como
- * «reserva vencida» (EXPIRED → PAID, TP-D24). Un cobro AUTHORIZED/PAID no llega acá: el caller no libera ese turno.
+ * preferencia ya venció en MP con la pasarela (`expiration_date_to`); si igual llega un pago, el turno ya está
+ * CANCELLED → el webhook hace `mark-paid` sin reactivarlo y avisa «Pago de un turno cancelado» (D-CF4-8). Un cobro
+ * AUTHORIZED/PAID no llega acá: el caller no libera ese turno.
  */
 export async function expireOwnHoldChargeInTx(
   tx: Prisma.TransactionClient,

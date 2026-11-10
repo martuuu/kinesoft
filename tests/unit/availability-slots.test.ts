@@ -194,8 +194,8 @@ describe("buildSlots — cupo", () => {
   });
   it("reserva pública impaga VENCIDA no cuenta; la vigente sí", () => {
     const now = new Date("2026-10-02T12:00:00.000Z");
-    const expired = publicPending(at9, new Date(now.getTime() - 31 * 60_000), { durationMin: 60 });
-    const fresh = publicPending(at9, new Date(now.getTime() - 29 * 60_000), { durationMin: 60 });
+    const expired = publicPending(at9, new Date(now.getTime() - 26 * 60_000), { durationMin: 60 });
+    const fresh = publicPending(at9, new Date(now.getTime() - 24 * 60_000), { durationMin: 60 });
     expect(buildSlots(base({ now, bookings: [expired] }))[0]).toMatchObject({ used: 0, available: true });
     expect(buildSlots(base({ now, bookings: [fresh] }))[0]).toMatchObject({ used: 1, available: false });
   });

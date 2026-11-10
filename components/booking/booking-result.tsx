@@ -6,7 +6,8 @@ import { ButtonLink } from "@/components/ui/button";
 import { IconArrow, IconCheck, IconClock, IconX } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 import { formatARS } from "@/lib/format";
-import type { PublicBookingStatus } from "@/lib/public-booking-types";
+import type { PublicBookingStatus, PublicPayRetryView } from "@/lib/public-booking-types";
+import { payMinutesLeft } from "@/lib/booking-capacity";
 import { BookAgainLink, BookingFrame } from "./booking-unavailable";
 import { readWaSaved } from "./wa-saved-flag";
 import s from "./booking-result.module.css";
@@ -16,7 +17,17 @@ import s from "./booking-result.module.css";
  * turno sin cobro online) y, con el cobro de T5 (TP-3h, C-TP8 `onlineCharge`), `paid` (pagado total), `deposit` (seña
  * pagada), `failed-optional` (OPTIONAL «Pagar ahora» rechazado: el turno sigue reservado) y `refunded`.
  */
-export type BookingResultVariant = "ok" | "pending" | "failed" | "reserved" | "paid" | "deposit" | "failed-optional" | "refunded";
+export type BookingResultVariant =
+  | "ok"
+  | "pending"
+  | "failed"
+  | "reserved"
+  | "paid"
+  | "deposit"
+  | "failed-optional"
+  | "refunded"
+  /** CF4 (E2, TPX): el pago entró pero el turno no se asignó (fuera de término / horario ocupado → CANCELLED). */
+  | "unassigned";
 
 /**
  * Literales de `TURNERO_PAYMENT_COPY` y `RECEIPT_COPY` (`lib/online-payments-copy.ts`, TP-P5), copiados con paridad
@@ -57,6 +68,9 @@ export function effectiveVariantFor(status: PublicBookingStatus, variant: Bookin
   const c = status.onlineCharge;
   if (c) {
     if (c.status === "REFUNDED") return "refunded";
+    // CF4 (E2, H-MPW-1): un pago que llegó fuera de término (o con el horario ya ocupado) deja el cobro PAID y el turno
+    // CANCELLED. Antes de TPX esta rama decía «¡Turno confirmado!» de un turno que no existe.
+    if (c.status === "PAID" && status.status === "CANCELLED") return "unassigned";
     if (c.status === "PAID") return c.kind === "DEPOSIT" ? "deposit" : "paid";
     const reserved = status.status === "CONFIRMED";
     if (c.status === "ACTIVE" || c.status === "AUTHORIZED") {
@@ -117,12 +131,33 @@ export const RESULT_COPY: Record<BookingResultVariant, { title: string; lead: st
     lead: "Te esperamos. El pago lo hacés en el consultorio.",
     state: "Reservado",
   },
+  unassigned: {
+    title: "El turno no quedó reservado",
+    lead: "Recibimos tu pago, pero el turno ya no estaba disponible. El consultorio ya tiene el aviso para reintegrarte el pago o darte otro horario.",
+    state: "Sin turno",
+  },
   refunded: {
     title: "Pago reintegrado",
     lead: "Mercado Pago te devolvió el pago de este turno. Si tenés dudas, consultá con el consultorio.",
     state: RESULT_MONEY_COPY.refunded,
   },
 };
+
+/**
+ * CF4 (E2, decisión 16 de Martin): la pasarela de 15 min en `/failed` y `/pending` (y `/ok` si el pago no se aprobó).
+ * «Solo deja insistir nuevamente si le queda tiempo… caso contrario, tiene que volver al menú de selección de hora».
+ */
+export const RESULT_RETRY_COPY = {
+  minutesLeft: (n: number) => `Te quedan ${n} min para pagar`,
+  retry: "Intentar de nuevo",
+  failedLead: "Tu horario sigue reservado mientras te quede tiempo para pagar.",
+  expiredTitle: "Se terminó el tiempo para pagar",
+  expiredLead: "El horario se liberó y el turno no quedó reservado. Elegí otro horario para reservar.",
+  chooseOther: "Elegir otro horario",
+} as const;
+
+/** Cada cuánto baja la cuenta regresiva (los minutos se redondean hacia arriba: alcanza con 15 s). */
+const COUNTDOWN_MS = 15_000;
 
 const DONE: ReadonlySet<BookingResultVariant> = new Set(["ok", "paid", "deposit", "reserved", "failed-optional"]);
 
@@ -140,9 +175,12 @@ export function BookingResult({
   initial,
   variant,
   waNoticeSaved = false,
+  retry = null,
 }: {
   initial: PublicBookingStatus;
   variant: BookingResultVariant;
+  /** CF4 (TPX): lo que calculó el server al renderizar (`loadPublicPayRetry`). */
+  retry?: PublicPayRetryView;
   /** WA-U4: forzado (render test); en la app sale de la marca de la sesión (`wa-saved-flag`), después de hidratar. */
   waNoticeSaved?: boolean;
 }) {
@@ -170,7 +208,26 @@ export function BookingResult({
     return () => clearTimeout(t);
   }, [attempts, effective, initial.bookingId]);
 
-  const copy = RESULT_COPY[effective];
+  // CF4 (TPX): cuenta regresiva relativa al reloj del navegador (desde que llegó la página), no a la hora del server:
+  // un reloj de celular corrido no adelanta ni atrasa el plazo. Al llegar a 0 la página pasa a «Se terminó el tiempo».
+  const [leftMs, setLeftMs] = useState(retry?.kind === "retry" ? retry.remainingMs : 0);
+  useEffect(() => {
+    if (retry?.kind !== "retry") return;
+    const deadline = Date.now() + retry.remainingMs;
+    const t = setInterval(() => setLeftMs(Math.max(0, deadline - Date.now())), COUNTDOWN_MS);
+    return () => clearInterval(t);
+  }, [retry]);
+  const waitingPay = effective === "failed" || effective === "pending";
+  const canRetry = waitingPay && retry?.kind === "retry" && leftMs > 0;
+  const payExpired = waitingPay && (retry?.kind === "expired" || (retry?.kind === "retry" && leftMs <= 0));
+  const bookAgainUrl = retry?.kind === "expired" ? retry.bookAgainUrl : `/c/${status.tenantSlug}/booking`;
+
+  const baseCopy = RESULT_COPY[effective];
+  const copy = payExpired
+    ? { ...baseCopy, title: RESULT_RETRY_COPY.expiredTitle, lead: RESULT_RETRY_COPY.expiredLead }
+    : canRetry && effective === "failed"
+      ? { ...baseCopy, lead: RESULT_RETRY_COPY.failedLead }
+      : baseCopy;
   const c = status.onlineCharge;
   const timedOut = effective === "pending" && attempts >= MAX_POLL_ATTEMPTS;
 
@@ -231,10 +288,26 @@ export function BookingResult({
           </ButtonLink>
         </div>
       )}
-      {effective === "failed" && (
+      {canRetry && retry?.kind === "retry" && (
+        <div className={s.actions}>
+          <p className={s.note}>{RESULT_RETRY_COPY.minutesLeft(payMinutesLeft(leftMs))}</p>
+          {/* El checkout del MISMO cobro (misma reserva): nunca otro turno ni otro cobro. */}
+          <ButtonLink href={retry.url} size="lg" block>
+            {RESULT_RETRY_COPY.retry} <IconArrow size={14} />
+          </ButtonLink>
+        </div>
+      )}
+      {payExpired && (
+        <div className={s.actions}>
+          <ButtonLink href={bookAgainUrl} size="lg" block>
+            {RESULT_RETRY_COPY.chooseOther} <IconArrow size={14} />
+          </ButtonLink>
+        </div>
+      )}
+      {(effective === "failed" || effective === "unassigned") && !canRetry && !payExpired && (
         <div className={s.actions}>
           <ButtonLink href={`/c/${status.tenantSlug}/booking`} size="lg" block>
-            Volver a reservar <IconArrow size={14} />
+            {effective === "unassigned" ? RESULT_RETRY_COPY.chooseOther : "Volver a reservar"} <IconArrow size={14} />
           </ButtonLink>
         </div>
       )}

@@ -38,7 +38,7 @@ import {
   openTurneroPreference,
   resolvePublicCopagoCents,
 } from "@/lib/public-booking-charge-internal";
-import { isHoldingCapacity } from "@/lib/booking-capacity";
+import { isHoldingCapacity, publicPaymentWindowOpen } from "@/lib/booking-capacity";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
 // CF4 (PNP, D-CF4-2): «Paciente nuevo» a los Titulares cuando el turnero crea la ficha. Sin VAPID: 0 sentencias.
 import { notifyPatientPush, type PushEventsOutcome } from "@/lib/push-events-internal";
@@ -456,7 +456,7 @@ const slotGone = (error: string) => ({ ok: false as const, error, fieldErrors: {
 const SAME_SLOT_ERROR = "Ya tenés un turno reservado en ese horario.";
 const GENERIC_SUBMIT_ERROR = "No pudimos registrar la reserva. Probá de nuevo en unos minutos.";
 const CANCELLED_REPLAY_ERROR = "Ese turno fue cancelado. Recargá la página para reservar de nuevo.";
-/** TP-0: el reintento de un PENDING cuyo plazo de 30 min ya pasó (el cupo se pudo dar a otro). */
+/** TP-0: el reintento de un PENDING cuyo plazo ya pasó (CF4: la pasarela de 15 min con cobro; el cupo se pudo dar a otro). */
 const HOLD_EXPIRED_ERROR = "Tu reserva venció. Volvé a elegir el horario.";
 /** TP-0: hay un pago AUTHORIZED en curso sobre ese turno; lo resuelve el webhook, no un reintento del wizard. */
 const PAYMENT_IN_FLIGHT_ERROR = "Ya hay un pago en proceso para este turno. Esperá la confirmación de Mercado Pago.";
@@ -527,7 +527,7 @@ class PublicSlotGoneError extends Error {}
  *     (lib/online-charge-logic.ts) con la política del consultorio, `MP_CONNECT_MODE`, la cuenta del profesional (o
  *     la del consultorio con `useClinicAccount`), el «Pagar ahora» del paciente y el copago resuelto como la agenda.
  *       · sin cobro (OFF, modo off, sin cuenta, < $1, OPTIONAL sin «Pagar ahora») → CONFIRMED/UNPAID, `reserved`;
- *       · REQUIRED → PENDING (hold de 30 min) + cobro ACTIVE en la misma tx + preferencia después del commit →
+ *       · REQUIRED → PENDING (pasarela de 15 min, CF4) + cobro ACTIVE en la misma tx + preferencia después del commit →
  *         `checkout`; MP caído → error y el reintento usa el MISMO cobro (TP-D29: no se degrada);
  *       · OPTIONAL «Pagar ahora» → CONFIRMED + cobro → `checkout`; MP caído → reservado sin cobro +
  *         `notice: "payment-unavailable"`.
@@ -885,7 +885,7 @@ export async function submitPublicBooking(
             guestEmail: resolution.contactSnapshot?.guestEmail ?? null,
             guestPhone: resolution.contactSnapshot?.guestPhone ?? null,
             idempotencyKey,
-            // PENDING solo con cobro OBLIGATORIO (REQUIRED): es el único estado que vence a los 30 min
+            // PENDING solo con cobro OBLIGATORIO (REQUIRED): es el único estado que vence (CF4: 15 min de pasarela)
             // (`isHoldingCapacity`). Sin cobro, o con OPTIONAL «Pagar ahora» (TP-D16), nace reservado.
             status: decision.kind === "charge" && decision.required ? "PENDING" : "CONFIRMED",
             paymentStatus: "UNPAID",
@@ -1128,9 +1128,15 @@ export async function submitPublicBooking(
   });
   if (!row) return { ok: false, error: GENERIC_SUBMIT_ERROR };
   const charge = row.onlineCharges[0] ?? null;
+  const replayNow = new Date();
   const step = turneroReplayStep({
     bookingStatus: row.status,
-    holdAlive: isHoldingCapacity(row, new Date()),
+    // CF4 (E2): con cobro del turnero manda la PASARELA (15 min): pasado ese plazo la preferencia ya venció en MP y
+    // reabrirla sería cobrar fuera de término (pago sin turno). Los 10 min de margen del cupo no son para pagar.
+    // Sin cobro (PENDING legado), el cupo de siempre (`isHoldingCapacity`).
+    holdAlive: row.onlineCharges[0]
+      ? publicPaymentWindowOpen(row.createdAt, replayNow) && isHoldingCapacity(row, replayNow)
+      : isHoldingCapacity(row, replayNow),
     charge: charge && { status: charge.status, hasPreference: !!charge.checkoutUrl, cancelReason: charge.cancelReason },
   });
   switch (step) {

@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { isOtherServiceConflict, otherServiceConflicts } from "@/lib/availability/exclusive-service";
-import { PENDING_PUBLIC_HOLD_MS } from "@/lib/booking-capacity";
+import { PUBLIC_HOLD_CAPACITY_MS } from "@/lib/booking-capacity";
 
 const ar = (local: string) => new Date(`${local}-03:00`);
 const NOW = ar("2026-11-02T08:00:00");
@@ -98,8 +98,8 @@ describe("[CF-K3] isOtherServiceConflict", () => {
         idempotencyKey: "pub:t1:6f1c2a52-7f43-4c43-9b8e-6b3a1f0c9d11",
         createdAt,
       });
-    const expired = pub(new Date(NOW.getTime() - PENDING_PUBLIC_HOLD_MS - 1));
-    const live = pub(new Date(NOW.getTime() - PENDING_PUBLIC_HOLD_MS));
+    const expired = pub(new Date(NOW.getTime() - PUBLIC_HOLD_CAPACITY_MS - 1));
+    const live = pub(new Date(NOW.getTime() - PUBLIC_HOLD_CAPACITY_MS));
     expect(isOtherServiceConflict(expired, q())).toBe(false);
     expect(isOtherServiceConflict(live, q())).toBe(true);
   });

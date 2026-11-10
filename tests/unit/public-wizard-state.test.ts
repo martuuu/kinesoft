@@ -390,9 +390,10 @@ describe("[TP-3h] elección OPTIONAL (sin preselección, TP-UI-D5) y payNow", ()
     expect(now.note).toContain("el turno queda reservado");
   });
 
-  it("REQUIRED: nota de los 30 minutos del hold (paridad con PENDING_PUBLIC_HOLD_MS)", () => {
+  it("[CF4-TPX1] REQUIRED: nota de los 15 minutos de la pasarela (paridad con PENDING_PUBLIC_HOLD_MS)", () => {
     const c = checkoutCopyFor({ payment: pay("REQUIRED", "FULL", 100_000), priceCents: 100_000 });
     expect(c.note).toContain(`${PENDING_PUBLIC_HOLD_MS / 60_000} minutos`);
+    expect(c.note).toContain("Tenés 15 minutos para completar el pago");
   });
 
   it("con seña: «Seña a pagar ahora» / «Resto en el consultorio» = valor − seña", () => {
@@ -681,7 +682,7 @@ describe("[PEND-a] cotización con el copago de Particular", () => {
       const c = checkoutCopyFor({ payment: p, priceCents: PRICE });
       expect(c).toMatchObject({ online: true, cta: "Pagar y reservar", totalLabel: "Valor del turno", totalCents: PRICE, split: null });
       expect(c.note).toMatch(/^El monto final depende de tu cobertura/);
-      expect(c.note).toContain("30 minutos");
+      expect(c.note).toContain("Tenés 15 minutos para completar el pago");
       expect(paymentAmountText(p!)).toBe("El monto final depende de tu cobertura");
       const q = quotedForInterstitial(p, c.online);
       expect(q).toBe("coverage");

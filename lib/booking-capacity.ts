@@ -60,11 +60,51 @@ export function patientDayStatus(
 }
 
 /**
- * Cuánto sostiene el cupo una reserva pública impaga (decisión del dueño,
- * 30-sep): pasado este plazo deja de contar para la disponibilidad y se ve como
- * "Pendiente de pago · vencida". Sin cron ni migración: se aplica al calcular.
+ * Plazo para PAGAR una reserva pública con cobro obligatorio: la «pasarela de pago».
+ *
+ * Historia: 30 min desde el 30-sep (decisión del dueño). CF4 (E2, decisión 16 de Martin, 09-nov: «el turno no se
+ * reserva sin pagar… arranca la "Pasarela de pago" que le da 15 min para pagar») → 15 min. La preferencia de Mercado
+ * Pago vence con este plazo (`turneroChargeExpiresAt`) y el webhook confirma solo si MP aprobó el pago dentro de él
+ * (`paidWithinHold`, con 2 min de tolerancia de reloj). Sin cron ni migración: se aplica al calcular.
+ *
+ * NO es lo que retiene el cupo: eso es `PUBLIC_HOLD_CAPACITY_MS` (este plazo + el margen de abajo).
  */
-export const PENDING_PUBLIC_HOLD_MS = 30 * 60_000;
+export const PENDING_PUBLIC_HOLD_MS = 15 * 60_000;
+
+/**
+ * CF4 (E2): margen invisible para el paciente que el horario sigue retenido DESPUÉS de los 15 min de la pasarela. Un
+ * pago aprobado en el minuto 14 puede notificarse minutos después (MP reintenta el webhook, el paciente tarda en volver
+ * a `/ok`): sin margen, otro paciente o el staff tomaban el horario en el medio y el pago a tiempo terminaba «fuera de
+ * término» (sin turno, a reintegrar). Solo entra en el CUPO (`publicHoldExpired` / `isHoldingCapacity`), nunca en la
+ * ventana de pago (`paidWithinHold`): el paciente ve 15 min y pagar en el minuto 20 no confirma.
+ */
+export const PUBLIC_HOLD_CONFIRM_GRACE_MS = 10 * 60_000;
+
+/** Lo que una reserva pública impaga retiene el cupo: la pasarela (15) + el margen de confirmación (10) = 25 min. */
+export const PUBLIC_HOLD_CAPACITY_MS = PENDING_PUBLIC_HOLD_MS + PUBLIC_HOLD_CONFIRM_GRACE_MS;
+
+/**
+ * CF4 (E2): ¿sigue abierta la pasarela de pago de esta reserva? Inclusivo, como el cupo: a los 15 min justos todavía se
+ * puede pagar. Lo usan el reintento («Intentar de nuevo» de `/failed` y `/pending`, el replay del wizard) y la cuenta
+ * regresiva «Te quedan N min para pagar». Puro, `now` del caller.
+ */
+export function publicPaymentWindowOpen(createdAt: Date, now: Date): boolean {
+  return now.getTime() - createdAt.getTime() <= PENDING_PUBLIC_HOLD_MS;
+}
+
+/**
+ * «Te quedan N min para pagar»: minutos enteros hacia arriba (con 30 s quedan «1 min», nunca «0 min»: con la pasarela
+ * cerrada la página ya no muestra el reintento). Acá y no en `public-booking-payment.ts` para que `/booking/[id]/*` no
+ * arrastre el comprobante de MP a su bundle.
+ */
+export function payMinutesLeft(remainingMs: number): number {
+  return Math.max(1, Math.ceil(remainingMs / 60_000));
+}
+
+/** Milisegundos que le quedan a la pasarela (0 si ya se cerró). */
+export function publicPaymentRemainingMs(createdAt: Date, now: Date): number {
+  return Math.max(0, createdAt.getTime() + PENDING_PUBLIC_HOLD_MS - now.getTime());
+}
 
 /**
  * Formato de key de la reserva pública ACTUAL (A2b-S-pub):
@@ -113,7 +153,8 @@ export function isPublicReservation(b: {
  *   - Deja de contar SOLO la reserva pública impaga y vencida:
  *     `isPublicReservation` (por la key, ver arriba) && `status === "PENDING"`
  *     && `paymentStatus ∈ {UNPAID, FAILED}` && `createdAt` quedó hace MÁS de
- *     30 min (`now - createdAt > 30 min`; exactamente 30 min todavía sostiene).
+ *     `PUBLIC_HOLD_CAPACITY_MS` (CF4: 15 de pasarela + 10 de margen = 25 min;
+ *     exactamente 25 min todavía sostiene).
  *   - Todo lo demás sostiene el cupo, incluido un CANCELLED que llegara igual
  *     (ese filtro es del caller, no de acá).
  *
@@ -159,10 +200,32 @@ export function isUnpaidPublicPending(b: {
   );
 }
 
-/** Reserva pública impaga cuyo plazo de 30 min ya pasó (no retiene cupo). */
+/**
+ * Reserva pública impaga cuyo plazo de cupo ya pasó (no retiene cupo). CF4 (E2): el plazo es
+ * `PUBLIC_HOLD_CAPACITY_MS` (pasarela de 15 + margen de 10), no los 15 de la pasarela.
+ */
 export function publicHoldExpired(
   b: { status: string; paymentStatus: string; publicReservation: boolean; createdAt: Date },
   now: Date
 ): boolean {
-  return isUnpaidPublicPending(b) && now.getTime() - b.createdAt.getTime() > PENDING_PUBLIC_HOLD_MS;
+  return isUnpaidPublicPending(b) && now.getTime() - b.createdAt.getTime() > PUBLIC_HOLD_CAPACITY_MS;
+}
+
+/**
+ * CF4 (E2, decisión 16 de Martin): «reserva temporal vencida sin pago = no existe». El predicado ÚNICO de qué filas
+ * NO se muestran en agenda, Mes, Ocupación, turnos de la ficha, portal ni ICS: la reserva pública impaga (PENDING +
+ * UNPAID/FAILED, key del turnero) que ya no retiene el cupo. Es exactamente `!isHoldingCapacity` (el mismo plazo de
+ * 25 min): mientras el horario esté retenido la reserva se ve como «Pendiente de pago»; cuando el horario se libera,
+ * desaparece. La fila queda en la base (rastro del intento y de su cobro).
+ *
+ * Su par para las consultas es `notLapsedPublicHoldWhere` / `notLapsedPublicHoldSql` (`lib/booking-visibility.ts`):
+ * mismas condiciones, con la key por prefijo `pub:` (ver allí por qué es equivalente).
+ *
+ * Un pago que llega fuera de término deja el turno CANCELLED (H-MPW-1), así que no cae acá: se ve como cancelado.
+ */
+export function isLapsedPublicHold(
+  b: { status: string; paymentStatus: string; createdAt: Date; patientId: string | null; idempotencyKey: string },
+  now: Date
+): boolean {
+  return !isHoldingCapacity(b, now);
 }

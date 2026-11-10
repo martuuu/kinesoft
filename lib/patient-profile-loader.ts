@@ -56,6 +56,7 @@ import { getPatientClinicalHome } from "@/lib/clinical-notes-read";
 import type { PatientClinicalHome } from "@/lib/clinical-notes-types";
 import { publicPractitionerName } from "@/lib/display-name";
 import type { PatientShareBooking } from "@/lib/patient-share-types";
+import { notLapsedPublicHoldSql } from "@/lib/booking-visibility";
 
 /** Turnos del perfil `admin` (mismo tope que pedía la página: 100). */
 export const PROFILE_ADMIN_BOOKINGS = 100;
@@ -241,6 +242,8 @@ export async function patientUpcomingBookingsInTx(
       AND b."patientId" = ${patientId}
       AND b."scheduledFor" >= ${now}
       AND b."status" NOT IN ('CANCELLED', 'NO_SHOW')
+      -- CF4 (E2, TPX): la reserva temporal vencida sin pago no es un turno para compartir (isLapsedPublicHold).
+      AND ${notLapsedPublicHoldSql(now, "b")}
     ORDER BY b."scheduledFor" ASC, b."id" ASC
     LIMIT ${limit}
   `;

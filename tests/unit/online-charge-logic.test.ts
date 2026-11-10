@@ -257,18 +257,20 @@ describe("[TP-P3] bookingEffectFor (matriz)", () => {
 
   // [CF4-MPW] E2 (decisión 16 de Martin): pago fuera de término o con el horario ocupado → el turno NO se confirma y
   // tampoco se marca cobrado (un PENDING + PAID retendría el cupo para siempre: `isHoldingCapacity` solo libera
-  // UNPAID/FAILED). Lo único que se escribe es la vuelta de AUTHORIZED a «Por cobrar», que suelta el cupo.
-  it("[CF4-MPW] holdLapsed: sin confirm ni mark-paid; AUTHORIZED → revert-authorized", () => {
+  // UNPAID/FAILED). [CF4-TPX5] (H-MPW-1): la reserva se CANCELA en la misma tx (si quedaba PENDING, el índice único
+  // parcial del paciente bloqueaba volver a reservar ese horario); antes, la vuelta de AUTHORIZED a «Por cobrar».
+  it("[CF4-MPW][CF4-TPX5] holdLapsed: sin confirm ni mark-paid; cancel-lapsed (AUTHORIZED → revert-authorized primero)", () => {
     const lapsed = { holdLapsed: true } as const;
-    expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "ACTIVE", "PAID", lapsed)).toEqual(["none"]);
-    expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "EXPIRED", "PAID", lapsed)).toEqual(["none"]);
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "ACTIVE", "PAID", lapsed)).toEqual(["cancel-lapsed"]);
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING" }), "EXPIRED", "PAID", lapsed)).toEqual(["cancel-lapsed"]);
     expect(bookingEffectFor(c({ bookingStatus: "PENDING", bookingPaymentStatus: "AUTHORIZED" }), "AUTHORIZED", "PAID", lapsed)).toEqual([
       "revert-authorized",
+      "cancel-lapsed",
     ]);
     expect(
       bookingEffectFor(c({ bookingStatus: "PENDING", kind: "DEPOSIT", bookingPaymentStatus: "AUTHORIZED" }), "AUTHORIZED", "PAID", lapsed)
-    ).toEqual(["revert-authorized"]);
-    expect(bookingEffectFor(c({ bookingStatus: "PENDING", kind: "DEPOSIT" }), "ACTIVE", "PAID", lapsed)).toEqual(["none"]);
+    ).toEqual(["revert-authorized", "cancel-lapsed"]);
+    expect(bookingEffectFor(c({ bookingStatus: "PENDING", kind: "DEPOSIT" }), "ACTIVE", "PAID", lapsed)).toEqual(["cancel-lapsed"]);
     // Sin el turno PENDING del turnero, `holdLapsed` no cambia nada (un link, un turno ya confirmado).
     expect(bookingEffectFor(c(), "ACTIVE", "PAID", lapsed)).toEqual(["mark-paid"]);
     expect(bookingEffectFor(c({ origin: "LINK", bookingStatus: "PENDING" }), "ACTIVE", "PAID", lapsed)).toEqual(["mark-paid"]);

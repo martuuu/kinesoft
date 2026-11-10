@@ -14,6 +14,8 @@ import type { BookingEffect } from "@/lib/online-charge-logic";
  *   después cambia el precio del servicio o la cobertura, el turno sigue diciendo lo que el paciente pagó.
  * - `mark-authorized` / `revert-authorized`: «Pago retenido» (bloquea el cobro a mano) y su vuelta a «Por cobrar».
  * - `mark-refunded`: turno REFUNDED con el medio puesto (el CHECK `Booking_copago_method_check` de M12 lo admite).
+ * - `cancel-lapsed` (CF4, H-MPW-1): la reserva temporal del turnero pagada fuera de término (u ocupada) pasa a
+ *   CANCELLED. Solo un PENDING (nunca toca un turno confirmado). El copago no se toca: el cobro PAID queda para conciliar.
  * - DEPOSIT no escribe el copago (TP-D7): la seña la suma el trigger `online_charge_sync_booking` de M18.
  *
  * Cada UPDATE lleva su precondición en el WHERE (p. ej. `mark-paid` solo si el turno no está PAID): si otro camino ya
@@ -58,6 +60,10 @@ export async function applyOnlineChargeToBookingInTx(
     case "revert-authorized":
       n = await tx.$executeRaw`UPDATE "Booking" SET "paymentStatus" = 'UNPAID'::"PaymentStatus", ${BUMP}
         WHERE ${where} AND "paymentStatus" = 'AUTHORIZED'::"PaymentStatus"`;
+      break;
+    case "cancel-lapsed":
+      n = await tx.$executeRaw`UPDATE "Booking" SET "status" = 'CANCELLED'::"BookingStatus", ${BUMP}
+        WHERE ${where} AND "status" = 'PENDING'::"BookingStatus"`;
       break;
     case "mark-refunded":
       // Solo el copago que marcó Mercado Pago (sin quién cobró): un cobro a mano no lo revierte un reintegro online.

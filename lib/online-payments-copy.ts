@@ -247,8 +247,11 @@ export const ONLINE_PAYMENT_NOTIFICATION_COPY = {
   duplicateBody: "El turno ya estaba cobrado: revisá el reintegro en Mercado Pago.",
   cancelledBookingTitle: (amount: string) => `Pago de un turno cancelado · ${amount}`,
   cancelledBookingBody: "si corresponde, reintegralo desde Mercado Pago.",
-  lateHoldTitle: (amount: string) => `Pago recibido (reserva vencida) · ${amount}`,
-  lateHoldBody: "revisá que el horario siga libre.",
+  // CF4 (E2, decisión 16 de Martin; reemplaza «Pago recibido (reserva vencida) · revisá que el horario siga libre» de
+  // TP-D24): el pago llegó fuera de término o el horario ya no estaba libre → no hay turno. Lo emite
+  // `lib/mp-connect/consume.ts` (cuerpo = `<servicio> · <paciente>. ` + esto).
+  lateHoldTitle: (amount: string) => `Pago recibido fuera de término · ${amount}`,
+  lateHoldBody: "No se asignó turno. Reintegralo desde Mercado Pago o escribile al paciente para darle otro horario.",
   cancelledLinkTitle: (amount: string) => `Pago de un link anulado · ${amount}`,
   mismatchTitle: (amount: string) => `Pago con monto distinto · ${amount}`,
   mismatchBody: (expected: string) => `Esperábamos ${expected}. Revisalo en Mercado Pago.`,

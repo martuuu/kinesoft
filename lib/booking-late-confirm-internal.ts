@@ -8,8 +8,10 @@ import {
   type AgendaLockKeys,
 } from "@/lib/booking-cap-lock";
 import {
+  classifyForWrite,
   countAgendaOccupancy,
   intervalCapVerdict,
+  liveBlocksInTx,
   loadInstantAvailability,
   practitionerServiceRule,
   type ServiceForRule,
@@ -53,21 +55,37 @@ export function sameLateConfirmWindow(a: LateConfirmWindow, b: LateConfirmWindow
   );
 }
 
-export type LateConfirmVerdict = { occupied: boolean; reason: "capacity" | "other-service" | "interval-cap" | null };
+export type LateConfirmVerdict = {
+  occupied: boolean;
+  reason: "blocked" | "capacity" | "other-service" | "interval-cap" | null;
+};
 
 /**
  * Veredicto con los locks ya tomados (si no, no protege nada) y `now` tomado DESPUÉS del lock (misma regla que
- * `promoteHeldPublicBookingInTx`): las tres razones con las que la agenda marca sobreturno salvo el bloqueo
- * (`lib/bookings.ts`, createBooking: cupo, otro servicio, tope del intervalo), en el mismo orden y con las mismas
- * funciones, excluyendo el propio turno (`excludeId`). La regla (cupo efectivo del profesional, tope e
- * «atiende servicios distintos a la vez») se lee acá, DENTRO de la tx y después del lock.
+ * `promoteHeldPublicBookingInTx`): las cuatro razones con las que la agenda marca sobreturno (`lib/bookings.ts`,
+ * createBooking: bloqueo, cupo, otro servicio, tope del intervalo), en el mismo orden y con las mismas funciones,
+ * excluyendo el propio turno (`excludeId`). La regla (cupo efectivo del profesional, tope e «atiende servicios
+ * distintos a la vez») se lee acá, DENTRO de la tx y después del lock.
  *
- * Cuesta ~5 sentencias (regla + carga del instante + conteo) y solo corre en el camino raro: pago a tiempo con la
- * reserva que ya no retiene cupo. Con la reserva vigente el caller no la llama (el cupo es suyo).
+ * TPX (D-MPW-1, default de CF4): el bloqueo también cuenta. Antes (MPW) un candado o bloqueo que el profesional puso
+ * mientras el paciente pagaba no frenaba la confirmación tardía: el turno aparecía confirmado dentro del bloqueo. Igual
+ * que createBooking: `liveBlocksInTx` (+1 sentencia, solo en este camino) DESPUÉS del lock de cupo, que `applyDayLock`
+ * también toma, así que un bloqueo commiteado antes se ve y uno posterior espera y cuenta este turno como afectado.
+ *
+ * Cuesta ~6 sentencias (regla + carga del instante + bloqueos + conteo) y solo corre en el camino raro: pago a tiempo
+ * con la reserva que ya no retiene cupo. Con la reserva vigente el caller no la llama (el cupo es suyo, como el de un
+ * turno ya dado: un bloqueo nuevo no lo saca).
  */
 export async function lateConfirmVerdictInTx(
   tx: Prisma.TransactionClient,
-  o: LateConfirmWindow & { bookingId: string; patientId: string | null; service: ServiceForRule; now: Date }
+  o: LateConfirmWindow & {
+    bookingId: string;
+    patientId: string | null;
+    /** Sede del turno (null = la deciden las franjas, como en la agenda). */
+    locationId: string | null;
+    service: ServiceForRule;
+    now: Date;
+  }
 ): Promise<LateConfirmVerdict> {
   const rule = await practitionerServiceRule(tx, o.tenantId, o.practitionerId, o.service);
   const input = await loadInstantAvailability(tx, {
@@ -77,6 +95,20 @@ export async function lateConfirmVerdictInTx(
     start: o.start,
     end: o.end,
   });
+  const live = classifyForWrite(
+    { ...input, blocks: await liveBlocksInTx(tx, { tenantId: o.tenantId, practitionerId: o.practitionerId, start: o.start, end: o.end }) },
+    {
+      when: o.start,
+      durationMin: Math.round((o.end.getTime() - o.start.getTime()) / 60_000),
+      practitionerId: o.practitionerId,
+      serviceId: o.serviceId,
+      locationId: o.locationId,
+      cap: rule.cap,
+      now: o.now,
+      excludeBookingId: o.bookingId,
+    }
+  );
+  if (live.blocked) return { occupied: true, reason: "blocked" };
   const icap = input.intervalCaps[o.practitionerId] ?? null;
   // `?? true`: default de M20, como el alta y la edición de la agenda (un profesional que ya no es reservable no trae
   // entrada; ante la duda, la regla más estricta).

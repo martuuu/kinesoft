@@ -40,6 +40,7 @@ import { loadAgendaPlanProjection } from "@/lib/agenda-plan-projection-internal"
 import { disciplineShortLabel } from "@/lib/plan-display";
 import type { Actor } from "@/lib/session";
 import { BRAND_NAME } from "@/lib/brand";
+import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 
 export async function exportBookingsIcs(
   actor: Actor,
@@ -52,6 +53,8 @@ export async function exportBookingsIcs(
           tenantId: actor.tenantId,
           scheduledFor: { gte: opts.from, lt: opts.to },
           status: { notIn: ["CANCELLED"] },
+          // CF4 (E2, TPX): la reserva temporal vencida sin pago no va al calendario (`isLapsedPublicHold`).
+          AND: [notLapsedPublicHoldWhere(new Date())],
         },
         select: {
           id: true,

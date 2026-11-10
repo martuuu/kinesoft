@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { getPublicBookingStatus } from "@/lib/public-booking-read-internal";
+import { loadPublicPayRetry } from "@/lib/public-booking-return-internal";
 import { BookingResult } from "@/components/booking/booking-result";
 
 export const dynamic = "force-dynamic";
@@ -10,5 +11,7 @@ export const metadata: Metadata = { title: "Pago no completado", robots: { index
 export default async function BookingFailedPage({ params }: { params: { id: string } }) {
   const status = await getPublicBookingStatus(params.id);
   if (!status) notFound();
-  return <BookingResult initial={status} variant="failed" />;
+  // CF4 (E2, TPX): «Te quedan N min para pagar» + «Intentar de nuevo» (la MISMA reserva) o «Elegir otro horario».
+  const retry = await loadPublicPayRetry(params.id);
+  return <BookingResult initial={status} variant="failed" retry={retry} />;
 }

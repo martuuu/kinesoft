@@ -52,6 +52,7 @@ import {
   promoteHeldPublicBookingInTx,
 } from "@/lib/public-booking-internal";
 import { listAgendaBookings } from "@/lib/bookings";
+import { PENDING_PUBLIC_HOLD_MS } from "@/lib/booking-capacity";
 import type { SubmitPublicBookingInput } from "@/lib/public-booking-types";
 import { localToARIso, toARDateKey, toARDow } from "@/lib/datetime-ar";
 import {
@@ -274,7 +275,7 @@ describe.skipIf(!RUN)("[TP-2t] turnero con cobro online", () => {
       idempotencyKey: `turnero:${b.id}`,
       checkoutUrl: r.data.initPoint,
     });
-    expect(c.expiresAt.getTime()).toBe(b.createdAt.getTime() + 30 * 60_000);
+    expect(c.expiresAt.getTime()).toBe(b.createdAt.getTime() + PENDING_PUBLIC_HOLD_MS); // CF4 (TPX): la pasarela, 15 min
     const pref = fakeMpGetPreference(c.preferenceId!);
     expect(pref).not.toBeNull();
     expect(pref!.binary).toBe(true);

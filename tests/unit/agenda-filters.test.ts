@@ -89,7 +89,7 @@ describe("persistencia (localStorage)", () => {
   });
 });
 
-describe("paymentHoldState (reserva pública impaga, 30 min)", () => {
+describe("paymentHoldState (reserva pública impaga, 25 min de cupo)", () => {
   const now = new Date("2027-03-10T13:00:00.000Z"); // 10:00 AR
   const agoIso = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
   const pub = (createdAt: string, extra: Record<string, unknown> = {}) => ({
@@ -100,13 +100,15 @@ describe("paymentHoldState (reserva pública impaga, 30 min)", () => {
     ...extra,
   });
 
-  it("dentro de los 30 min → pendiente; exactamente 30 todavía retiene", () => {
+  // CF4 (E2): el cupo retiene 25 min (pasarela de 15 + margen de 10). En la agenda la «vencida» ya no se lista
+  // (`notLapsedPublicHoldWhere`), pero el rótulo sigue para la fila que el cliente tenía cargada cuando venció.
+  it("dentro de los 25 min → pendiente; exactamente 25 todavía retiene", () => {
     expect(paymentHoldState(pub(agoIso(5)), now)).toBe("pendiente");
-    expect(paymentHoldState(pub(agoIso(30)), now)).toBe("pendiente");
+    expect(paymentHoldState(pub(agoIso(25)), now)).toBe("pendiente");
   });
 
-  it("pasados los 30 min → vencida, con la etiqueta del contrato", () => {
-    const s = paymentHoldState(pub(agoIso(31)), now);
+  it("pasados los 25 min → vencida, con la etiqueta del contrato", () => {
+    const s = paymentHoldState(pub(agoIso(26)), now);
     expect(s).toBe("vencida");
     expect(PAYMENT_HOLD_LABEL[s!]).toBe("Pendiente de pago · vencida");
   });
@@ -129,7 +131,7 @@ describe("paymentHoldState (reserva pública impaga, 30 min)", () => {
 
   it("revisión A2: PENDING/FAILED (tarjeta rechazada) se rotula igual que UNPAID", () => {
     expect(paymentHoldState(pub(agoIso(5), { paymentStatus: "FAILED" }), now)).toBe("pendiente");
-    expect(paymentHoldState(pub(agoIso(31), { paymentStatus: "FAILED" }), now)).toBe("vencida");
+    expect(paymentHoldState(pub(agoIso(26), { paymentStatus: "FAILED" }), now)).toBe("vencida");
   });
 
   it("hasTickingPaymentHold: solo si hay alguna todavía pendiente (la vencida ya no cambia)", () => {

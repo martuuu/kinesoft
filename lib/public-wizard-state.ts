@@ -12,6 +12,7 @@
 import { addDays, dowOfDayKey, isDayKey } from "@/lib/availability/day";
 // `formatARS` ya está en el first load del turnero (resumen y `payment-choice.tsx`): importarlo acá no suma bytes.
 import { formatARS } from "@/lib/format";
+import { PENDING_PUBLIC_HOLD_MS } from "@/lib/booking-capacity";
 import type { TenantVertical } from "@prisma/client";
 import type {
   PublicClinic,
@@ -502,7 +503,7 @@ export type InsuredCheckoutCopy = { kind: "insured"; contactAvailable: boolean; 
 
 /**
  * Copy del cierre del wizard y del resumen. Sin cobro (o OPTIONAL «pagar en el consultorio»): «Confirmar turno» y «Lo
- * pagás en el consultorio.», como TP-0. Con cobro: «Pagar y reservar»; REQUIRED avisa el hold de 30 min
+ * pagás en el consultorio.», como TP-0. Con cobro: «Pagar y reservar»; REQUIRED avisa la pasarela de 15 min
  * (`PENDING_PUBLIC_HOLD_MS`, paridad en el test) y OPTIONAL que el turno queda reservado igual. Con una seña, el resumen
  * parte el valor en lo que se paga ahora y el resto.
  */
@@ -543,7 +544,8 @@ function checkoutCopyCore(args: {
     const deposit = exact && p.quote.chargeKind === "DEPOSIT";
     const mp =
       p.mode === "REQUIRED"
-        ? "El pago se hace en Mercado Pago. Tenés 30 minutos para completarlo; si no, el horario se libera."
+        ? // CF4 (E2, decisión 16 de Martin): la pasarela de pago. El número sale del símbolo (paridad en el test).
+          `El pago se hace en Mercado Pago. Tenés ${PENDING_PUBLIC_HOLD_MS / 60_000} minutos para completar el pago; si no, el horario se libera.`
         : "El pago se hace en Mercado Pago. Si no se completa, el turno queda reservado y lo pagás en el consultorio.";
     return {
       online: true,

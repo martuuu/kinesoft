@@ -33,6 +33,7 @@ import { planSessionOrdinals } from "@/lib/plan-display";
 import { rateLimit } from "@/lib/rate-limit";
 import { publicPractitionerName } from "@/lib/display-name";
 import type { Prisma } from "@prisma/client";
+import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 import type {
   PortalAuth,
   PortalPatient,
@@ -90,6 +91,8 @@ export async function getPortalAuth(): Promise<PortalAuth> {
         OR: refs.map((ref) => ({ patientId: ref.patientId, tenantId: ref.tenantId })),
         scheduledFor: { gte: now },
         status: { notIn: ["CANCELLED"] },
+        // CF4 (E2, TPX): la reserva temporal vencida sin pago no es un turno del paciente (`isLapsedPublicHold`).
+        AND: [notLapsedPublicHoldWhere(now)],
       },
       orderBy: [{ scheduledFor: "asc" }, { id: "asc" }],
       select: {

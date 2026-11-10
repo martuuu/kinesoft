@@ -375,8 +375,8 @@ describe("classifyInstant — paciente-superpuesto y sobreturno", () => {
   });
 
   it("reserva pública impaga vencida no ocupa cupo; vigente sí (isHoldingCapacity)", () => {
-    expect(cls({ when, bookings: [pubPending("2027-03-10T10:15", 30, 31)] }).class).toBe("libre");
-    expect(cls({ when, bookings: [pubPending("2027-03-10T10:15", 30, 30)] }).class).toBe("sobreturno");
+    expect(cls({ when, bookings: [pubPending("2027-03-10T10:15", 30, 26)] }).class).toBe("libre");
+    expect(cls({ when, bookings: [pubPending("2027-03-10T10:15", 30, 25)] }).class).toBe("sobreturno");
   });
 
   it("si el paciente se superpone Y el cupo está lleno, gana paciente-superpuesto (orden del batch)", () => {

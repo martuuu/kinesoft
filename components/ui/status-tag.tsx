@@ -18,7 +18,7 @@ import { PAYMENT_HOLD_LABEL, type PaymentHoldState } from "@/lib/agenda-filters"
  * lleva check y la reserva vencida, borde punteado.
  *
  * `hold`: reserva pública impaga (A2b-S-ui). Mientras sostiene el cupo se lee
- * "Pendiente de pago"; pasados los 30 min, "Pendiente de pago · vencida" en
+ * "Pendiente de pago"; pasado el plazo del cupo (CF4: 25 min), "Pendiente de pago · vencida" en
  * gris punteado (ya no ocupa el horario: se puede dar a otro paciente).
  */
 
@@ -86,12 +86,12 @@ export function StatusTag({ s, hold = null }: { s: BookingStatus; hold?: Payment
       <Pill
         tone="hold-expired"
         status={s}
-        title="La reserva online no se pagó en 30 minutos: ya no retiene el horario."
+        title="La reserva online no se pagó a tiempo: ya no retiene el horario."
       >
         {PAYMENT_HOLD_LABEL.vencida}
       </Pill>
     ) : (
-      <Pill tone="hold" status={s} title="Reserva online esperando el pago (retiene el horario 30 minutos).">
+      <Pill tone="hold" status={s} title="Reserva online esperando el pago (tiene 15 minutos para pagar).">
         {PAYMENT_HOLD_LABEL.pendiente}
       </Pill>
     );

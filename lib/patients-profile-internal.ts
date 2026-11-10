@@ -25,6 +25,7 @@ import { memberCapabilitiesForActor } from "@/lib/authz";
 import { bookingFieldAccess } from "@/lib/booking-field-access";
 import { getParticularCopagoCents, resolveBookingCopagoCents } from "@/lib/billing-internal";
 import type { PatientAdminCore, PatientBookingFull, PatientCoreWithAccess } from "@/lib/patients-types";
+import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 
 /**
  * P0-S07sp (E1, PD-13): ¿el actor ve la lista de turnos y el estado de cobro
@@ -188,6 +189,8 @@ export async function patientCoreInTx(
         // CF3 ZF2: tampoco NO_SHOW (un ausente marcado por adelantado no es «el próximo turno»), igual que el perfil
         // `full` y el bundle de compartir (`patientUpcomingBookingsInTx`, lib/patient-profile-loader.ts).
         status: { notIn: ["CANCELLED", "NO_SHOW"] },
+        // CF4 (E2, TPX): la reserva temporal vencida sin pago no es «el próximo turno» (`isLapsedPublicHold`).
+        AND: [notLapsedPublicHoldWhere(new Date())],
       },
       orderBy: { scheduledFor: "asc" },
       select: { scheduledFor: true },
@@ -242,6 +245,8 @@ export async function patientCoreInTx(
         // CF3 ZF2: tampoco NO_SHOW (un ausente marcado por adelantado no es «el próximo turno»), igual que el perfil
         // `full` y el bundle de compartir (`patientUpcomingBookingsInTx`, lib/patient-profile-loader.ts).
         status: { notIn: ["CANCELLED", "NO_SHOW"] },
+        // CF4 (E2, TPX): la reserva temporal vencida sin pago no es «el próximo turno» (`isLapsedPublicHold`).
+        AND: [notLapsedPublicHoldWhere(new Date())],
       },
       orderBy: { scheduledFor: "asc" },
       select: { scheduledFor: true },
@@ -303,7 +308,8 @@ export async function patientBookingsSummaryInTx(
   // final. Los llamadores reales piden 4 (drawer) y 5 (perfil).
   const cappedTake = Math.min(Math.max(Math.trunc(take) || 5, 1), 50);
   const rows = await tx.booking.findMany({
-    where: { patientId, tenantId: actor.tenantId },
+    // CF4 (E2, TPX): la reserva temporal vencida sin pago no aparece en los turnos de la ficha (`isLapsedPublicHold`).
+    where: { patientId, tenantId: actor.tenantId, AND: [notLapsedPublicHoldWhere(new Date())] },
     orderBy: { scheduledFor: "desc" },
     take: cappedTake,
     select: {
@@ -379,7 +385,8 @@ export async function patientBookingsAllInTx(
   const size = Math.min(Math.max(Math.trunc(take) || 100, 1), 200);
   if (!seesBookings(access)) return { rows: [], hasMore: false, nextCursor: null };
   const found = await tx.booking.findMany({
-    where: { patientId, tenantId: actor.tenantId },
+    // CF4 (E2, TPX): ídem resumen (`isLapsedPublicHold`). El cursor sigue funcionando: la fila oculta nunca es cursor.
+    where: { patientId, tenantId: actor.tenantId, AND: [notLapsedPublicHoldWhere(new Date())] },
     orderBy: [{ scheduledFor: "desc" }, { id: "desc" }],
     take: size + 1, // +1 = sonda de "hay más"
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),

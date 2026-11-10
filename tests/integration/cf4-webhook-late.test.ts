@@ -9,8 +9,7 @@
  *   - `lateConfirmVerdictInTx` (para afirmar que con la reserva vigente NO se corre la query de ocupación, [CF4-MPW5]);
  *   - `notifyPractitionerOfOnlineBooking` (el aviso de turno online al profesional no sale si no hubo turno).
  *
- * Las fechas se arman con el SÍMBOLO `PENDING_PUBLIC_HOLD_MS` (hoy 30 min; TPX lo baja a 15 y suma un margen de 10 para
- * el cupo): «vencida» = alta hace plazo + 20 min (no retiene cupo ni con el margen), «a tiempo» = aprobado 1 min antes
+ * Las fechas se arman con el SÍMBOLO `PENDING_PUBLIC_HOLD_MS` (15 min desde TPX, más un margen de 10 para el cupo): «vencida» = alta hace plazo + 20 min (no retiene cupo ni con el margen), «a tiempo» = aprobado 1 min antes
  * del fin del plazo, «fuera de término» = 5 min después (más que la tolerancia de 2 min).
  *
  * Corre igual en `test:integration` (kinesoft_app: la alta del staff de [CF4-MPW4] va con RLS) y en `:owner`.
@@ -262,8 +261,9 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
     expect(await hook(pid)).toMatchObject({ status: 200, body: { result: "applied" } });
 
     const b = await db.booking.findUniqueOrThrow({ where: { id: h.bookingId } });
-    // Queda la reserva vencida, tal cual: ni CONFIRMED, ni sobreturno, ni cobrada (PENDING + PAID retendría el cupo).
-    expect(b).toMatchObject({ status: "PENDING", isOverbooked: false, paymentStatus: "UNPAID", copagoPaymentMethod: null });
+    // Ni CONFIRMED, ni sobreturno, ni cobrada (PENDING + PAID retendría el cupo). TPX (H-MPW-1): CANCELLED en la misma tx
+    // (antes quedaba PENDING y el índice único parcial impedía volver a reservar ese horario).
+    expect(b).toMatchObject({ status: "CANCELLED", isOverbooked: false, paymentStatus: "UNPAID", copagoPaymentMethod: null });
     expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: h.chargeId } })).toMatchObject({ status: "PAID", mpPaymentId: pid });
     const n = await notifs();
     expect(n.length).toBeGreaterThan(0);
@@ -283,7 +283,7 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
     expect(await hook(pid)).toMatchObject({ status: 200, body: { result: "applied" } });
 
     expect(await db.booking.findUniqueOrThrow({ where: { id: h.bookingId } })).toMatchObject({
-      status: "PENDING",
+      status: "CANCELLED", // TPX (H-MPW-1)
       isOverbooked: false,
       paymentStatus: "UNPAID",
     });
@@ -302,7 +302,7 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
     // PENDING + AUTHORIZED retenía el cupo sin plazo (TP-ZF1); con el pago resuelto tarde vuelve a UNPAID y deja de
     // retenerlo. La seña igual se suma (trigger de M18): queda para conciliar, como el cobro PAID.
     expect(await db.booking.findUniqueOrThrow({ where: { id: h.bookingId } })).toMatchObject({
-      status: "PENDING",
+      status: "CANCELLED", // TPX (H-MPW-1)
       paymentStatus: "UNPAID",
       onlineDepositCents: 2000,
     });
@@ -336,7 +336,7 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
       expect(confirmed, `ronda ${round}`).toHaveLength(1);
       expect(rows.some((r) => r.isOverbooked), `ronda ${round}`).toBe(false);
       // Uno de los dos ganó: o el pago confirmó la reserva (y el staff recibió el aviso de cupo), o entró el staff (y la
-      // reserva quedó vencida con el cobro PAID).
+      // reserva quedó CANCELLED con el cobro PAID, TPX/H-MPW-1).
       const holdWon = confirmed[0].id === h.bookingId;
       expect(s.ok, `ronda ${round}`).toBe(!holdWon);
       expect((await db.onlineCharge.findUniqueOrThrow({ where: { id: h.chargeId } })).status).toBe("PAID");

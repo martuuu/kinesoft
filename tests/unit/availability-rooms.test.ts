@@ -320,7 +320,7 @@ describe("roomOccupancyAt", () => {
     expect(roomOccupancyAt(rows, Q)).toEqual({ used: 0, capacity: 1, atCapacity: false, practitionerIds: [], blocked: null });
   });
 
-  it("cancelado y reserva pública impaga vencida (isHoldingCapacity §5.18) no cuentan; a los 30 min justos sí", () => {
+  it("cancelado y reserva pública impaga vencida (isHoldingCapacity §5.18) no cuentan; a los 25 min justos sí (CF4: pasarela 15 + margen 10)", () => {
     const pub = (createdAt: Date) =>
       bk({
         practitionerId: P2,
@@ -332,9 +332,9 @@ describe("roomOccupancyAt", () => {
         createdAt,
       });
     const cancelled = bk({ practitionerId: P3, scheduledFor: ar("2026-10-05T10:00"), status: "CANCELLED" });
-    const expired = pub(new Date(NOW.getTime() - 31 * 60_000));
+    const expired = pub(new Date(NOW.getTime() - 26 * 60_000));
     expect(roomOccupancyAt([cancelled, expired], Q).used).toBe(0);
-    const justHeld = pub(new Date(NOW.getTime() - 30 * 60_000));
+    const justHeld = pub(new Date(NOW.getTime() - 25 * 60_000));
     expect(roomOccupancyAt([justHeld], Q)).toMatchObject({ used: 1, atCapacity: true, practitionerIds: [P2] });
     // Un guest PENDING/UNPAID de la recepción (key sin "pub:") retiene siempre.
     const guest = bk({ practitionerId: P3, scheduledFor: ar("2026-10-05T10:00"), status: "PENDING", patientId: null, createdAt: new Date(0) });

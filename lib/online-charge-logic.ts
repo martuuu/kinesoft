@@ -206,7 +206,15 @@ export function nextChargeStatus(cur: ChargeStatus, incoming: MpPaymentStatus, o
   return canTransitionCharge(cur, next) ? next : cur;
 }
 
-export type BookingEffect = "confirm" | "mark-paid" | "mark-authorized" | "revert-authorized" | "mark-refunded" | "none";
+export type BookingEffect =
+  | "confirm"
+  | "mark-paid"
+  | "mark-authorized"
+  | "revert-authorized"
+  | "mark-refunded"
+  /** CF4 (H-MPW-1): la reserva temporal pagada fuera de término (u ocupada) pasa a CANCELLED; nunca se reactiva. */
+  | "cancel-lapsed"
+  | "none";
 
 /** Estado del copago del turno (`PaymentStatus` de Prisma, como string para no importar el cliente). */
 type BookingPaymentStatusLike = "UNPAID" | "AUTHORIZED" | "PAID" | "REFUNDED" | "FAILED" | null;
@@ -228,8 +236,9 @@ type BookingPaymentStatusLike = "UNPAID" | "AUTHORIZED" | "PAID" | "REFUNDED" | 
  *     confirma SOLO si el pago se aprobó dentro del plazo (`paidWithinHold`) y el horario sigue libre (re-chequeo con
  *     los locks de agenda, `lib/booking-late-confirm-internal.ts`). Si no, recalcula con `holdLapsed`: sin `confirm` y
  *     sin `mark-paid` (un PENDING + PAID retendría el cupo para siempre, `isHoldingCapacity` solo libera UNPAID/FAILED);
- *     solo la vuelta de AUTHORIZED a «Por cobrar». El cobro queda PAID para conciliar y el consumidor avisa «Pago
- *     recibido fuera de término»;
+ *     la vuelta de AUTHORIZED a «Por cobrar» y `cancel-lapsed` (TPX, H-MPW-1: la reserva pasa a CANCELLED en la misma
+ *     tx; si quedaba PENDING, el índice único parcial del paciente le impedía a él o al staff volver a reservar ese
+ *     horario). El cobro queda PAID para conciliar y el consumidor avisa «Pago recibido fuera de término»;
  *   - FULL con el copago todavía no PAID → `mark-paid` (PAID + MERCADO_PAGO, sin quién cobró). Si ya estaba PAID (a mano
  *     o por otro cobro) no se pisa: es un duplicado y lo avisa el consumidor;
  *   - DEPOSIT: nada en el copago (TP-D7; la seña la suma el trigger `online_charge_sync_booking`).
@@ -271,7 +280,8 @@ export function bookingEffectFor(
       return ["none"];
     }
     if (c.origin === "TURNERO" && c.bookingStatus === "PENDING" && o.holdLapsed) {
-      return (full || turneroDeposit) && ps === "AUTHORIZED" ? ["revert-authorized"] : ["none"];
+      // Primero la vuelta a «Por cobrar» (su UPDATE exige el turno tal cual), después la cancelación.
+      return (full || turneroDeposit) && ps === "AUTHORIZED" ? ["revert-authorized", "cancel-lapsed"] : ["cancel-lapsed"];
     }
     if (c.origin === "TURNERO" && c.bookingStatus === "PENDING") effects.push("confirm");
     if (full && ps !== "PAID") effects.push("mark-paid");

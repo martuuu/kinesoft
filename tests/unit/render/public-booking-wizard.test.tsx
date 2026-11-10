@@ -413,7 +413,7 @@ describe("[TP-3h] resumen con seña y nota de cancelación", () => {
     const html = render(policy({ mode: "REQUIRED", chargeKind: "PERCENT", percentBps: 3000 }), null);
     expect(html).toMatch(/Seña a pagar ahora<\/span><span[^>]*>\$\s?6\.000/);
     expect(html).toMatch(/Resto en el consultorio<\/span><span[^>]*>\$\s?14\.000/);
-    expect(html).toContain("30 minutos");
+    expect(html).toContain("Tenés 15 minutos para completar el pago");
   });
 
   it("OPTIONAL «en el consultorio»: sin seña en el resumen", () => {

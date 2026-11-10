@@ -15,9 +15,10 @@ import {
   PENDING_TIMEOUT_NOTE,
   RESULT_COPY,
   RESULT_MONEY_COPY,
+  RESULT_RETRY_COPY,
   type BookingResultVariant,
 } from "@/components/booking/booking-result";
-import type { PublicBookingStatus } from "@/lib/public-booking-types";
+import type { PublicBookingStatus, PublicPayRetryView } from "@/lib/public-booking-types";
 import { RECEIPT_COPY, TURNERO_PAYMENT_COPY } from "@/lib/online-payments-copy";
 
 const base: PublicBookingStatus = {
@@ -275,5 +276,67 @@ describe("[TP-3h] resultado con cobro online", () => {
       });
     const offenders = walk("components").filter((f) => /import[^;]*\bdevMarkBookingPaid\b|\bdevMarkBookingPaid\s*\(/.test(readFileSync(f, "utf8")));
     expect(offenders).toEqual([]);
+  });
+});
+
+// ── CF4 (E2, decisión 16 de Martin; TPX): pasarela de 15 min en las páginas de regreso ─────────────────────────────
+describe("[CF4-TPX3] BookingResult: reintento dentro de la pasarela, «Elegir otro horario» vencida", () => {
+  const pendingReq: Partial<PublicBookingStatus> = {
+    status: "PENDING",
+    paymentStatus: "UNPAID",
+    onlineCharge: { kind: "FULL", status: "ACTIVE", amountCents: 1_500_000, remainingCents: 1_500_000, receipt: null },
+  };
+  const renderR = (over: Partial<PublicBookingStatus>, variant: BookingResultVariant, retry: PublicPayRetryView) =>
+    renderToStaticMarkup(<BookingResult initial={{ ...base, ...over }} variant={variant} retry={retry} />);
+  const MP = "https://mp.test/checkout/pref-1";
+
+  it("[CF4-TPX3] failed con tiempo: «Te quedan N min para pagar» + «Intentar de nuevo» al checkout de la MISMA reserva", () => {
+    const h = renderR(pendingReq, "failed", { kind: "retry", remainingMs: 4 * 60_000 + 10_000, url: MP });
+    expect(h).toContain(RESULT_RETRY_COPY.minutesLeft(5));
+    expect(h).toContain(`href="${MP}"`);
+    expect(h).toContain(RESULT_RETRY_COPY.retry);
+    expect(h).toContain(RESULT_RETRY_COPY.failedLead);
+    expect(h).not.toContain("Volver a reservar");
+    expect(h).not.toContain(RESULT_RETRY_COPY.chooseOther);
+  });
+
+  it("[CF4-TPX3] pending con tiempo: sigue «Procesando» y además ofrece reintentar", () => {
+    const h = renderR(pendingReq, "pending", { kind: "retry", remainingMs: 60_000, url: MP });
+    expect(h).toContain(RESULT_COPY.pending.title);
+    expect(h).toContain(RESULT_RETRY_COPY.minutesLeft(1));
+    expect(h).toContain(`href="${MP}"`);
+  });
+
+  it("[CF4-TPX3] vencida: «Se terminó el tiempo para pagar» → «Elegir otro horario» (turnero del consultorio), sin reintento", () => {
+    for (const v of ["failed", "pending"] as const) {
+      const h = renderR(pendingReq, v, { kind: "expired", bookAgainUrl: "/c/norte/booking" });
+      expect(h, v).toContain(RESULT_RETRY_COPY.expiredTitle);
+      expect(h, v).toContain(RESULT_RETRY_COPY.chooseOther);
+      expect(h, v).toContain('href="/c/norte/booking"');
+      expect(h, v).not.toContain(RESULT_RETRY_COPY.retry);
+      expect(h, v).not.toContain(MP);
+    }
+  });
+
+  it("[CF4-TPX3] confirmado: el reintento no se muestra aunque el server lo mande", () => {
+    const h = renderR({ status: "CONFIRMED", onlineCharge: { kind: "FULL", status: "PAID", amountCents: 1, remainingCents: 0, receipt: null } }, "ok", {
+      kind: "retry",
+      remainingMs: 60_000,
+      url: MP,
+    });
+    expect(h).not.toContain(RESULT_RETRY_COPY.retry);
+  });
+
+  it("[CF4-TPX5] pago fuera de término (cobro PAID, turno CANCELLED) → «El turno no quedó reservado», nunca «¡Turno confirmado!»", () => {
+    const over: Partial<PublicBookingStatus> = {
+      status: "CANCELLED",
+      paymentStatus: "UNPAID",
+      onlineCharge: { kind: "FULL", status: "PAID", amountCents: 1_500_000, remainingCents: 0, receipt: null },
+    };
+    expect(effectiveVariantFor({ ...base, ...over }, "ok")).toBe("unassigned");
+    const h = renderR(over, "ok", null);
+    expect(h).toContain(RESULT_COPY.unassigned.title);
+    expect(h).not.toContain(RESULT_COPY.ok.title);
+    expect(h).toContain(RESULT_RETRY_COPY.chooseOther);
   });
 });

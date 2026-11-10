@@ -11,7 +11,7 @@ import "server-only";
 // Cross-tenant prefill lookup, no single-tenant Actor → service channel (BYPASSRLS). See lib/db.ts#prismaService.
 import { prismaService as prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { PENDING_PUBLIC_HOLD_MS, isHoldingCapacity, isPublicReservation } from "@/lib/booking-capacity";
+import { PUBLIC_HOLD_CAPACITY_MS, isHoldingCapacity, isPublicReservation } from "@/lib/booking-capacity";
 import { lockCapacityWindow } from "@/lib/booking-cap-lock";
 import { expireOwnHoldChargeInTx } from "@/lib/public-booking-charge-internal";
 import { isPublicBookingOpen, type TenantEntitlements } from "@/lib/tenant-modules";
@@ -584,7 +584,7 @@ export type PublicHoldPromotion =
   /** Ya no estaba PENDING (otro submit la promovió, el webhook la pagó, la confirmó la recepción): no se escribe. */
   | { kind: "already-confirmed" }
   | { kind: "cancelled" }
-  /** Pasaron los 30 min (`isHoldingCapacity`): el cupo ya se pudo dar a otro. No se escribe. */
+  /** Pasó el plazo del cupo (`isHoldingCapacity`, CF4: 25 min): el cupo ya se pudo dar a otro. No se escribe. */
   | { kind: "expired" }
   /** Hay un pago en curso (AUTHORIZED: efectivo, revisión): lo resuelve el webhook, no esta reserva. */
   | { kind: "payment-in-flight" }
@@ -602,7 +602,7 @@ export type PublicHoldPromotion =
  *
  * Condiciones (las mismas del `updateMany`, que las repite para no pisar una carrera): de este tenant, key pública
  * (`isPublicReservation`: nunca un PENDING de la agenda), PENDING, UNPAID|FAILED, sin `Payment` AUTHORIZED, sin cobro TURNERO vivo (T5: `LIVE_TURNERO_CHARGE`) y DENTRO del
- * plazo de 30 min (`createdAt >= now - PENDING_PUBLIC_HOLD_MS`, el complemento exacto de `publicHoldExpired`). Un
+ * plazo del cupo (`createdAt >= now - PUBLIC_HOLD_CAPACITY_MS`, el complemento exacto de `publicHoldExpired`). Un
  * FAILED promovido pasa a UNPAID: el turno ya no espera pago online, se cobra en el consultorio; la fila `Payment`
  * FAILED queda como historia.
  *
@@ -683,7 +683,7 @@ export async function promoteHeldPublicBookingInTx(
         status: "PENDING",
         paymentStatus: { in: ["UNPAID", "FAILED"] },
         idempotencyKey: { startsWith: "pub:" },
-        createdAt: { gte: new Date(now.getTime() - PENDING_PUBLIC_HOLD_MS) },
+        createdAt: { gte: new Date(now.getTime() - PUBLIC_HOLD_CAPACITY_MS) },
         NOT: [{ payment: { is: { status: "AUTHORIZED" } } }, { onlineCharges: { some: LIVE_TURNERO_CHARGE } }],
       },
       data: { status: "CONFIRMED", paymentStatus: "UNPAID" },

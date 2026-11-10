@@ -320,10 +320,10 @@ describe.each([
 
   it("una reserva pública impaga vencida no sostiene el cupo; una vigente sí", () => {
     expect(
-      impl.suggest(sug({ from: ar("2027-03-10T10:00"), rows: [pubPending("2027-03-10T10:15", 60, 31)] }))
+      impl.suggest(sug({ from: ar("2027-03-10T10:00"), rows: [pubPending("2027-03-10T10:15", 60, 26)] }))
     ).toBe(iso("2027-03-10T10:15"));
     expect(
-      impl.suggest(sug({ from: ar("2027-03-10T10:00"), rows: [pubPending("2027-03-10T10:15", 60, 30)] }))
+      impl.suggest(sug({ from: ar("2027-03-10T10:00"), rows: [pubPending("2027-03-10T10:15", 60, 25)] }))
     ).toBe(iso("2027-03-10T11:15"));
   });
 
@@ -437,8 +437,8 @@ describe.each([
   });
 
   it("reserva pública impaga vencida no ocupa cupo; vigente sí", () => {
-    expect(impl.classify(when, data, 60, 1, [pubPending("2027-03-10T10:15", 30, 31)], NOW)).toBe("libre");
-    expect(impl.classify(when, data, 60, 1, [pubPending("2027-03-10T10:15", 30, 30)], NOW)).toBe("sobreturno");
+    expect(impl.classify(when, data, 60, 1, [pubPending("2027-03-10T10:15", 30, 26)], NOW)).toBe("libre");
+    expect(impl.classify(when, data, 60, 1, [pubPending("2027-03-10T10:15", 30, 25)], NOW)).toBe("sobreturno");
   });
 
   it("sin paciente (guest) no corre los chequeos de paciente", () => {

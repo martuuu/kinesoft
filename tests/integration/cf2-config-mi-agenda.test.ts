@@ -105,7 +105,9 @@ describe.skipIf(!RUN)("[CF2-TL] /configuracion: «Mi agenda» y la anticipación
     expect(m.transactions).toBeLessThanOrEqual(1);
     // +1 declarada: la anticipación del consultorio (el Profesional sin delegaciones no lee la fila del Tenant).
     // [CT-L] +1 más DECLARADA (05-nov): la matrícula de la persona para «Mi agenda» (UserProfile, `ownLicenseInTx`).
-    expect(m.statements).toBeLessThanOrEqual(PRO_BASELINE_STATEMENTS + 2);
+    // [CF4 PNU] +1 más DECLARADA (09-nov): las preferencias de avisos de la pestaña «Avisos» (UserPreferences.notificationPrefs),
+    // la misma que sube pf2-config-budget (Profesional 6 → 7).
+    expect(m.statements).toBeLessThanOrEqual(PRO_BASELINE_STATEMENTS + 3);
     expect(plain(r.miAgenda)).toEqual({
       practitionerId: pro.practitionerId,
       name: expect.any(String),
@@ -143,7 +145,8 @@ describe.skipIf(!RUN)("[CF2-TL] /configuracion: «Mi agenda» y la anticipación
     // Mismo techo que pf2-config-budget (42): «Mi agenda» y la anticipación de Profesionales son columnas de selects
     // que ya corrían.
     // [CT-L] 42 → 43: la matrícula de la persona, +1 declarada (también en pf2-config-budget).
-    expect(m.statements).toBeLessThanOrEqual(43);
+    // [CF4 PNU] 43 → 44: preferencias de «Avisos», +1 declarada (también en pf2-config-budget).
+    expect(m.statements).toBeLessThanOrEqual(44);
     expect(r.miAgenda).toMatchObject({
       practitionerId: T.practitionerId,
       publicMinLeadMinutes: null,

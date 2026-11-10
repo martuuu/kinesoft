@@ -282,6 +282,17 @@ export type PublicBookingStatus = {
   onlineCharge?: PublicBookingOnlineCharge | null;
 };
 
+/**
+ * CF4 (E2, TPX): qué ofrece la página de regreso de Mercado Pago en una reserva de cobro obligatorio
+ * (`loadPublicPayRetry`, `lib/public-booking-return-internal.ts`). `retry.url` = el checkout del MISMO cobro;
+ * `remainingMs` = lo que le queda a la pasarela de 15 min al renderizar. null = nada que ofrecer (confirmado, pagado,
+ * pago en proceso, sin cobro).
+ */
+export type PublicPayRetryView =
+  | { kind: "retry"; remainingMs: number; url: string }
+  | { kind: "expired"; bookAgainUrl: string }
+  | null;
+
 /** C-TP8: `PublicBookingStatus.onlineCharge`. Endpoint sin auth: sin token, sin cuenta, sin datos del paciente. */
 export type PublicBookingOnlineCharge = {
   kind: "FULL" | "DEPOSIT";

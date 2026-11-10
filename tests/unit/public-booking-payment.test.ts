@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   MIN_ONLINE_CHARGE_CENTS,
   publicOnlineChargeView,
+  publicPayRetryStep,
   publicStatusAmountCents,
   turneroChargeExpiresAt,
   turneroReplayStep,
   type TurneroReplayStep,
 } from "@/lib/public-booking-payment";
 import type { ChargeStatus } from "@/lib/online-charge-logic";
+import { payMinutesLeft } from "@/lib/booking-capacity";
 
 // TP-0 (H-TP2) y T5 (TP-2c, C-TP8): reglas puras del cobro del turnero (vencimiento, replay, vista pública) y el monto
 // de la pantalla de estado del checkout legado. Lo que pasa con el turno y el cobro contra Postgres:
@@ -23,9 +25,9 @@ describe("MIN_ONLINE_CHARGE_CENTS", () => {
 
 describe("turneroChargeExpiresAt", () => {
   const createdAt = new Date("2026-10-22T13:00:00.000Z");
-  it("[TP-2c] REQUIRED vence al final del hold (alta + 30 min)", () => {
+  it("[TP-2c][CF4-TPX1] REQUIRED vence al final de la pasarela (alta + 15 min, sin el margen del cupo)", () => {
     const at = turneroChargeExpiresAt({ required: true, createdAt, scheduledFor: new Date("2026-10-30T13:00:00.000Z") });
-    expect(at.toISOString()).toBe("2026-10-22T13:30:00.000Z");
+    expect(at.toISOString()).toBe("2026-10-22T13:15:00.000Z");
   });
   it("[TP-2c] OPTIONAL vence a las 48 h o al empezar el turno, lo que llegue antes", () => {
     expect(
@@ -139,5 +141,39 @@ describe("publicStatusAmountCents", () => {
     ).toBe(7500);
     // Sin pago online (reservado): el precio del servicio, lo que se paga en el consultorio.
     expect(publicStatusAmountCents({ priceCents: 8000, payment: null })).toBe(8000);
+  });
+});
+
+// [CF4-TPX3] E2 (decisión 16 de Martin): «solo deja insistir nuevamente si le queda tiempo pendiente de reserva por la
+// pasarela de pago, caso contrario, tiene que volver al menú de selección de hora». Puro, en TZ=UTC.
+describe("publicPayRetryStep", () => {
+  const createdAt = new Date("2026-11-09T13:00:00.000Z");
+  const at = (min: number) => new Date(createdAt.getTime() + min * 60_000);
+  const step = (min: number, status: ChargeStatus | null, bookingStatus = "PENDING") =>
+    publicPayRetryStep({ bookingStatus, createdAt, charge: status ? { status } : null, now: at(min) });
+
+  it("[CF4-TPX3] dentro de los 15 min con el cobro vivo → reintento con lo que queda", () => {
+    expect(step(0, "ACTIVE")).toEqual({ kind: "retry", remainingMs: 15 * 60_000 });
+    expect(step(11, "ACTIVE")).toEqual({ kind: "retry", remainingMs: 4 * 60_000 });
+    expect(step(15, "ACTIVE")).toEqual({ kind: "retry", remainingMs: 0 });
+  });
+  it("[CF4-TPX3] vencida la pasarela (aunque el cupo siga retenido por el margen) → sin reintento", () => {
+    expect(step(15.01, "ACTIVE")).toEqual({ kind: "expired" });
+    expect(step(20, "ACTIVE")).toEqual({ kind: "expired" });
+    expect(step(5, "EXPIRED")).toEqual({ kind: "expired" });
+    expect(step(5, "CANCELLED")).toEqual({ kind: "expired" });
+  });
+  it("[CF4-TPX3] pago en proceso → esperar; pagado, confirmado, cancelado o sin cobro → nada que ofrecer", () => {
+    expect(step(5, "AUTHORIZED")).toEqual({ kind: "wait" });
+    expect(step(5, "PAID")).toEqual({ kind: "none" });
+    expect(step(5, "ACTIVE", "CONFIRMED")).toEqual({ kind: "none" });
+    expect(step(5, "ACTIVE", "CANCELLED")).toEqual({ kind: "none" });
+    expect(step(5, null)).toEqual({ kind: "none" });
+  });
+  it("[CF4-TPX3] «Te quedan N min»: hacia arriba y nunca 0", () => {
+    expect(payMinutesLeft(4 * 60_000)).toBe(4);
+    expect(payMinutesLeft(4 * 60_000 + 1)).toBe(5);
+    expect(payMinutesLeft(30_000)).toBe(1);
+    expect(payMinutesLeft(0)).toBe(1);
   });
 });
