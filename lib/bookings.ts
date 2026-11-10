@@ -23,6 +23,7 @@ import { toARDateKey } from "@/lib/datetime-ar";
 import { lockPlanPatient } from "@/lib/plan-lock";
 import { bookingHasMoney, priorPaidStamp } from "@/lib/plan-pricing";
 import { formatARS } from "@/lib/format";
+import { effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
 import { classifyBatchInstant, dayKeyOf, defaultRoomFor, expandDates, roomOccupancyAt } from "@/lib/availability";
 import { loadAvailabilityInputs } from "@/lib/availability-loader";
 import {
@@ -2022,10 +2023,16 @@ async function deleteBookingImpl(
     // se borra: `OnlineCharge` nunca se borra y su FK al turno es RESTRICT (23503 → 500). El chequeo se pliega a la
     // MISMA sentencia de la evolución (dos EXISTS): +0 sentencias. Solo con paciente: un cobro exige paciente (la FK
     // compuesta turno-tenant-paciente), así que un guest no puede tener cobros.
+    //
+    // CF5 BK (M26): las DOS columnas, no el turno efectivo. Las dos FK son RESTRICT (la de M18 por `bookingId` y la de
+    // M26 por `imputedBookingId`): un cobro imputado a otro turno sigue colgando de su origen, y uno imputado A este
+    // turno también lo ata. Antes el destino seguía de largo: con el FULL imputado (PAID por MP) daba «tiene cobro» en
+    // vez de «tiene cobro online», y sin él el DELETE chocaba con la FK (lo salvaba el P2003 de abajo, con la tx ya
+    // perdida). Misma sentencia: +0.
     if (row.patientId) {
       const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean }[]>`
         SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = ${actor.tenantId} AND n."bookingId" = ${id}) AS "note",
-          EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND c."bookingId" = ${id}) AS "charge"`;
+          EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id})) AS "charge"`;
       if (links.note) return { kind: "has-clinical-note" as const };
       if (links.charge) return { kind: "has-online-charge" as const };
     }
@@ -2240,12 +2247,20 @@ async function toggleBilling(
       // «Pagar ahora» OPTIONAL con checkout de 48 h: cobrarlo a mano y dejarlo vivo era un doble cobro). Con el turno
       // PENDING (REQUIRED) el cobro ES la reserva: no se toca. El estado sale de la fila YA bloqueada (`turneroToo`), no
       // de `row` (leído antes del lock). Misma sentencia: +0.
+      //
+      // CF5 BK (M26, F9): `paidOnline` y `depositPaidCents` van por el turno y el efecto EFECTIVOS
+      // (`COALESCE("imputedBookingId","bookingId")`, `COALESCE("imputedKind","kind")`, helper de
+      // `online-charge-effective-sql.ts`). Por `c."bookingId"` un FULL imputado a ESTE turno no lo bloqueaba (desmarcarlo
+      // lo dejaba «por cobrar» con la plata de Mercado Pago acreditada) y una imputación parcial no se restaba al cobrar
+      // a mano (copago entero → la plata dos veces); el turno de ORIGEN seguía viendo como suya la seña que se fue.
+      // `inFlight` (AUTHORIZED) y `liveLinkIds` (ACTIVE) siguen por `"bookingId"`: M26 imputa solo cobros PAID. +0
+      // sentencias (el OR usa `OnlineCharge_bookingId_idx` y el parcial de `imputedBookingId`).
       const [mp] = await tx.$queryRaw<{ legacyStatus: string | null; paidOnline: boolean; inFlight: boolean; depositPaidCents: number; liveLinkIds: string[]; turneroToo: boolean }[]>`
         WITH k AS (SELECT NOT EXISTS (SELECT 1 FROM "Booking" b WHERE b."id" = ${id} AND b."tenantId" = ${actor.tenantId} AND b."status" = 'PENDING') AS "turneroToo")
         SELECT (SELECT p."status"::text FROM "Payment" p WHERE p."bookingId" = ${id}) AS "legacyStatus",
-          EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND c."bookingId" = ${id} AND c."kind" = 'FULL' AND c."status" = 'PAID') AS "paidOnline",
+          EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND ${effectiveBookingSql("c", Prisma.sql`${id}`)} AND ${effectiveKindSql("c", "FULL")} AND c."status" = 'PAID') AS "paidOnline",
           EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND c."bookingId" = ${id} AND c."status" = 'AUTHORIZED') AS "inFlight",
-          COALESCE((SELECT sum(c."amountCents") FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND c."bookingId" = ${id} AND c."kind" = 'DEPOSIT' AND c."status" = 'PAID'), 0)::int AS "depositPaidCents",
+          COALESCE((SELECT sum(c."amountCents") FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND ${effectiveBookingSql("c", Prisma.sql`${id}`)} AND ${effectiveKindSql("c", "DEPOSIT")} AND c."status" = 'PAID'), 0)::int AS "depositPaidCents",
           COALESCE((SELECT array_agg(c."id" ORDER BY c."id") FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND c."bookingId" = ${id} AND (c."origin" = 'LINK' OR (k."turneroToo" AND c."origin" = 'TURNERO')) AND c."status" = 'ACTIVE'), ARRAY[]::text[]) AS "liveLinkIds",
           k."turneroToo"
         FROM k`;

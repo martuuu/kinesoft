@@ -21,6 +21,7 @@ import type { Prisma } from "@prisma/client";
 // No-Actor surface (anonymous turnero) → service channel (BYPASSRLS). See lib/db.ts#prismaService.
 import { prismaService as prisma } from "@/lib/db";
 import { publicOnlineChargeView, publicStatusAmountCents } from "@/lib/public-booking-payment";
+import { chargeFlagsOf } from "@/lib/online-charges-view";
 import { loadPublicOnlinePayment, resolvePublicCopagoCents } from "@/lib/public-booking-charge-internal";
 import { isPublicReservation } from "@/lib/booking-capacity";
 import { getParticularCopagoCents, getPractitionerPriceCentsInTx } from "@/lib/billing-internal";
@@ -423,6 +424,10 @@ export async function getPublicBookingStatus(
           installments: true,
           mpStatus: true,
           refundedAt: true,
+          // CF5 (D-CF5-9, PUBK handoff 3): para `blockedByPractitioner`. Columnas de la MISMA lectura. `rawPayload` se
+          // lee SOLO para sacar `flags.lapsed` con `chargeFlagsOf`: nunca se devuelve (pagador, tarjeta, intentos).
+          cancelReason: true,
+          rawPayload: true,
         },
       },
     },
@@ -456,6 +461,8 @@ export async function getPublicBookingStatus(
       copagoCents: copago,
       onlineDepositCents: b.onlineDepositCents,
       receipt: c,
+      cancelReason: c.cancelReason,
+      lapse: chargeFlagsOf(c.rawPayload, { mpPaymentId: c.mpPaymentId }).lapsed ?? null,
     });
   }
 

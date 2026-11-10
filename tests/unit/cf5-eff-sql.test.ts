@@ -4,8 +4,8 @@
  *   - los helpers de `lib/online-charge-effective-sql.ts` (texto y parámetros exactos de la SQL, y su par de Prisma);
  *   [CF5-EFF4] D-CF5-14: el saldo P7 (`planBalance`) cuenta la seña de los turnos impagos del plan como cobrado;
  *   [CF5-EFF5] ratchet: en `lib/**` ninguna SQL sobre "OnlineCharge" filtra el cobro por `"bookingId" =` crudo junto a
- *              `'DEPOSIT'`/`'FULL'` (ni compara `"kind"` crudo con esos efectos) fuera del helper. Lo de
- *              `lib/bookings.ts` lo convierte BK en W2 (MON-W2): está en `ALLOW` con «BK W2».
+ *              `'DEPOSIT'`/`'FULL'` (ni compara `"kind"` crudo con esos efectos) fuera del helper. Sin excepciones:
+ *              `toggleBilling` (`lib/bookings.ts`) lo convirtió BK en MON-W2 y sacó su entrada de `ALLOW`.
  * La lectura real contra Postgres (Caja, Ingresos, Facturación, link de pago, plan) está en
  * `tests/integration/cf5-eff.test.ts`.
  */
@@ -110,15 +110,9 @@ describe("[CF5-EFF4] D-CF5-14: P7 cuenta la seña de un turno impago del plan co
 
 /**
  * Lo que queda crudo A PROPÓSITO, con su porqué. `file` + un pedazo literal de la SQL (no una línea: mover código no la
- * rompe). Esta lista no crece: una SQL nueva usa el helper. BK lo convierte en W2 y saca la entrada.
+ * rompe). Esta lista no crece: una SQL nueva usa el helper. Quedó vacía en MON-W2 (BK convirtió `toggleBilling`).
  */
-const ALLOW: { file: string; text: string; why: string }[] = [
-  {
-    file: "lib/bookings.ts",
-    text: `AS "depositPaidCents"`,
-    why: "BK W2: `toggleBilling` (C-TP10, `paidOnline`/`depositPaidCents`); `lib/bookings.ts` es serial y solo lo toca BK en MON-W2 (E8)",
-  },
-];
+const ALLOW: { file: string; text: string; why: string }[] = [];
 
 const HELPER = "lib/online-charge-effective-sql.ts";
 
@@ -247,13 +241,15 @@ export function findRawChargePredicates(file: string, src: string): RawChargeHit
 }
 
 describe("[CF5-EFF5] ratchet: el turno efectivo es la única forma en lib/**", () => {
-  it("[CF5-EFF5] ninguna SQL sobre OnlineCharge filtra por turno o efecto crudos fuera del helper (salvo ALLOW «BK W2»)", () => {
+  it("[CF5-EFF5] ninguna SQL sobre OnlineCharge filtra por turno o efecto crudos fuera del helper (ALLOW vacío)", () => {
     const root = process.cwd();
     const files = walk(join(root, "lib"))
       .map((p) => relative(root, p).split("\\").join("/"))
       .filter((f) => f !== HELPER);
     const hits = files.flatMap((f) => findRawChargePredicates(f, readFileSync(join(root, f), "utf8")));
     expect(hits, hits.map((h) => `${h.file}:${h.line} · ${h.reason}\n    ${h.snippet}`).join("\n")).toEqual([]);
+    // [CF5-BK] Los turnos (serial: `lib/bookings*.ts`) no vuelven a tener excepción: `toggleBilling` usa el helper.
+    expect(ALLOW.filter((x) => x.file.startsWith("lib/bookings"))).toEqual([]);
   });
 
   it("[CF5-EFF5] el detector ve lo que tiene que ver (y no el Payment ni el helper)", () => {

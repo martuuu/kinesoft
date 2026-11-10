@@ -47,6 +47,7 @@ import crypto, { randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { POST } from "@/app/api/webhooks/mercadopago/route";
 import { formatARS } from "@/lib/format";
+import { ONLINE_PAYMENT_NOTIFICATION_COPY } from "@/lib/online-payments-copy";
 import { mpFetch } from "@/lib/mp-connect/http";
 import { buildChargePreference, connectNotificationUrl } from "@/lib/mp-connect/preference";
 import { signMpNotification } from "@/lib/mp-connect/signature";
@@ -56,6 +57,7 @@ import {
   fakeMpForceReauth,
   fakeMpGetPayment,
   fakeMpGetPreference,
+  fakeMpRefunds,
   FAKE_APP_URL,
   FAKE_HOOK_SECRET,
   installFakeMp,
@@ -422,7 +424,8 @@ describe.skipIf(!RUN)("[TP-2w] webhook de cobros online (rama ?acct=)", () => {
     });
     const n = await notifs();
     expect(n[0].title).toBe(`Pago de un turno cancelado · ${formatARS(5000)}`);
-    expect(n[0].body).toContain("si corresponde, reintegralo desde Mercado Pago.");
+    // CF5 (MPW): la app ya imputa y reintegra; antes «si corresponde, reintegralo desde Mercado Pago.».
+    expect(n[0].body).toContain(ONLINE_PAYMENT_NOTIFICATION_COPY.deadPaidBody);
   });
 
   it("[TP-2w] link anulado o vencido que igual se paga → PAID + aviso", async () => {
@@ -513,9 +516,11 @@ describe.skipIf(!RUN)("[TP-2w] webhook de cobros online (rama ?acct=)", () => {
     expect(dup.webhookResult).toBe("applied");
     const row = await db.onlineCharge.findUniqueOrThrow({ where: { id: c.chargeId } });
     expect(row).toMatchObject({ status: "PAID", mpPaymentId: ok.paymentId });
-    expect((await notifs()).map((x) => x.title)).toContain(`Pago duplicado · ${formatARS(5000)}`);
-    // Y el reintegro del duplicado no reintegra el cobro.
-    await payFake(pref2, "refunded");
+    // CF5 (D-CF5-8, [CF5-MPW5]): el duplicado de MP se reintegra solo y el aviso lo dice. Antes «Pago duplicado» y el
+    // reintegro se hacía a mano en MP.
+    expect((await notifs()).map((x) => x.title)).toContain(ONLINE_PAYMENT_NOTIFICATION_COPY.duplicateRefundedTitle(formatARS(5000)));
+    // Y el reintegro del duplicado (el automático, solo de ESE pago) no reintegra el cobro.
+    expect(fakeMpRefunds().map((r) => r.paymentId)).toEqual([dup.paymentId]);
     expect((await db.onlineCharge.findUniqueOrThrow({ where: { id: c.chargeId } })).status).toBe("PAID");
   });
 
@@ -535,7 +540,8 @@ describe.skipIf(!RUN)("[TP-2w] webhook de cobros online (rama ?acct=)", () => {
     expect(row).toMatchObject({ status: "REFUNDED", mpPaymentId: ok.paymentId });
     const n = await notifs();
     expect(n.length).toBeGreaterThan(before);
-    expect(n.map((x) => x.title)).toContain(`Pago duplicado · ${formatARS(5000)}`);
+    // CF5 (D-CF5-8): también con el cobro REFUNDED el duplicado se reintegra solo.
+    expect(n.map((x) => x.title)).toContain(ONLINE_PAYMENT_NOTIFICATION_COPY.duplicateRefundedTitle(formatARS(5000)));
   });
 
   it("[TP-2w] al pasar a PAID vence la preferencia (evita un segundo pago)", async () => {

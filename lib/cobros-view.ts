@@ -16,7 +16,13 @@
 import { toARDateKey } from "@/lib/datetime-ar";
 import { formatARS } from "@/lib/format";
 import { formatArDateTime } from "@/lib/mp-receipt";
-import { CHARGE_KIND_LABEL, CHARGE_ORIGIN_LABEL, RECEIPT_COPY } from "@/lib/online-payments-copy";
+import {
+  CHARGE_KIND_LABEL,
+  CHARGE_ORIGIN_LABEL,
+  IMPUTE_COPY,
+  RECEIPT_COPY,
+  REFUND_COPY,
+} from "@/lib/online-payments-copy";
 import {
   CHARGE_STATUSES,
   type ChargeStatus,
@@ -212,6 +218,17 @@ export type CobroRowView = {
   practitionerLabel: string;
   accountLabel: string;
   noticeLabels: string[];
+  /**
+   * CF5 (M26): «Imputado al turno del …» si el pago se movió a otro turno (D-CF5-2..6), «Viene del turno del …» si la
+   * vista se armó desde el destino. Null sin imputación.
+   */
+  imputationLabel: string | null;
+  /**
+   * CF5: imputar y reintegrar (D-CF5-6/7). Aparte de `actions` a propósito: esas cuatro son las del link (TP-3g) y su
+   * forma está fijada por test. `refund`: «allowed» = el botón; «owner-only» = sin botón y `refundHint` explica quién
+   * lo hace; null = nada (no es PAID, hay reclamo, ya se reintegró o el viewer no cobra ese turno).
+   */
+  moneyActions: CobroMoneyActions;
   actions: {
     /** La URL del link (solo viene para quien puede re-compartirlo, C-TP9). */
     copyUrl: string | null;
@@ -220,6 +237,43 @@ export type CobroRowView = {
     receipt: boolean;
   };
 };
+
+export type CobroMoneyActions = {
+  impute: boolean;
+  refund: "allowed" | "owner-only" | null;
+  /** Cuenta del consultorio: el Titular pasa la verificación en dos pasos antes de reintegrar (D-CF5-7). */
+  refundStepUp: boolean;
+  /** Para «owner-only»: quién lo reintegra (REFUND_COPY). */
+  refundHint: string | null;
+  /** Ya se pidió el reintegro y Mercado Pago no lo confirmó: el botón no se vuelve a ofrecer como nuevo. */
+  refundPending: boolean;
+};
+
+/** Texto de la imputación para la fila. «Al turno» = lo cubre entero; «en parte» = imputado como seña (DEPOSIT). */
+export function cobroImputationLabel(v: Pick<OnlineChargeView, "imputation">): string | null {
+  const imp = v.imputation;
+  if (!imp) return null;
+  if (imp.direction === "in") return COBROS_COPY.imputedFrom(imp.fromLabel);
+  return imp.kind === "FULL" ? COBROS_COPY.imputedTo(imp.whenLabel) : COBROS_COPY.imputedPartTo(imp.whenLabel);
+}
+
+/** Lo que el viewer puede hacer con la plata del cobro, desde `OnlineChargeView.actions` (lo arma el server). */
+export function cobroMoneyActions(v: Pick<OnlineChargeView, "actions" | "accountKind" | "practitionerName">): CobroMoneyActions {
+  const a = v.actions;
+  const refund = a?.refund ?? null;
+  return {
+    impute: Boolean(a?.impute),
+    refund: refund ? refund.kind : null,
+    refundStepUp: refund?.kind === "allowed" ? refund.stepUp : false,
+    refundHint:
+      refund?.kind === "owner-only"
+        ? refund.owner === "clinic-owner"
+          ? REFUND_COPY.ownerClinic
+          : REFUND_COPY.ownerPractitioner(v.practitionerName ?? "el profesional")
+        : null,
+    refundPending: Boolean(a?.refundPending),
+  };
+}
 
 const TURNERO_TITLE: Record<OnlineChargeView["kind"], string> = {
   DEPOSIT: "Seña del turnero",
@@ -243,6 +297,8 @@ export function cobroRowView(v: OnlineChargeView): CobroRowView {
     accountLabel:
       v.accountKind === "CLINIC" ? RECEIPT_COPY.clinicAccount : RECEIPT_COPY.practitionerAccount(v.practitionerName ?? "el profesional"),
     noticeLabels: v.notices.map((n) => COBRO_NOTICE_LABEL[n]),
+    imputationLabel: cobroImputationLabel(v),
+    moneyActions: cobroMoneyActions(v),
     actions: {
       copyUrl: live && v.link ? v.link.url : null,
       resend: Boolean(v.link?.canResend),
@@ -292,6 +348,13 @@ export const COBROS_COPY = {
   cancelFailed: "No pudimos anular el link",
   resendTitle: "Reenviar el link de pago",
   networkError: "Revisá la conexión y reintentá.",
+  // CF5 (M26): imputación y reintegro en la fila (los botones los pinta UIM en W3 con estos textos).
+  impute: IMPUTE_COPY.action,
+  refund: REFUND_COPY.action,
+  refundPendingLabel: "Reintegro en curso",
+  imputedTo: (when: string) => (when ? `Imputado al turno del ${when}` : "Imputado a otro turno"),
+  imputedPartTo: (when: string) => (when ? `Imputado en parte al turno del ${when}` : "Imputado en parte a otro turno"),
+  imputedFrom: (from: string) => `Viene de: ${from}`,
 } as const;
 
 /** Misma confirmación que el drawer del turno (`LINK_CANCEL_CONFIRM` de booking-money-section): copia, no import, para

@@ -16,6 +16,8 @@ import type { BookingEffect } from "@/lib/online-charge-logic";
  * - `mark-refunded`: turno REFUNDED con el medio puesto (el CHECK `Booking_copago_method_check` de M12 lo admite).
  * - `cancel-lapsed` (CF4, H-MPW-1): la reserva temporal del turnero pagada fuera de término (u ocupada) pasa a
  *   CANCELLED. Solo un PENDING (nunca toca un turno confirmado). El copago no se toca: el cobro PAID queda para conciliar.
+ * - `unmark-paid` (CF5, M26): revierte el `mark-paid` de Mercado Pago del turno de ORIGEN cuando ese pago total se
+ *   imputa a otro turno (`lib/online-charge-imputation-internal.ts`). El webhook nunca lo usa.
  * - DEPOSIT no escribe el copago (TP-D7): la seña la suma el trigger `online_charge_sync_booking` de M18.
  *
  * Cada UPDATE lleva su precondición en el WHERE (p. ej. `mark-paid` solo si el turno no está PAID): si otro camino ya
@@ -68,6 +70,19 @@ export async function applyOnlineChargeToBookingInTx(
     case "mark-refunded":
       // Solo el copago que marcó Mercado Pago (sin quién cobró): un cobro a mano no lo revierte un reintegro online.
       n = await tx.$executeRaw`UPDATE "Booking" SET "paymentStatus" = 'REFUNDED'::"PaymentStatus", ${BUMP}
+        WHERE ${where} AND "paymentStatus" = 'PAID'::"PaymentStatus"
+          AND "copagoPaymentMethod" = 'MERCADO_PAGO'::"BookingPaymentMethod" AND "copagoCollectedById" IS NULL`;
+      break;
+    case "unmark-paid":
+      // CF5 (M26, IMP): el pago TOTAL de un turno muerto (cancelado / ausente: D-CF4-8 y D-CF5-1 lo dejaron PAID por
+      // Mercado Pago) se imputa a otro turno. La plata pasa a cubrir el destino: si el origen siguiera PAID, Facturación
+      // mostraría el mismo pago en los dos turnos. Vuelve a UNPAID sin medio (el CHECK de M12 exige medio NULL fuera de
+      // PAID/REFUNDED). Misma precondición que `mark-refunded`: SOLO lo que marcó Mercado Pago sin quién cobró; un cobro
+      // a mano nunca lo desmarca la imputación (ese caso ni llega: `source-collected`). `copagoCents` queda como estaba
+      // (el congelado del `mark-paid`): es un turno cancelado, no se vuelve a cotizar. Quien llama decide si corresponde
+      // (que no haya OTRO pago total que siga cubriendo el origen): esto solo escribe.
+      n = await tx.$executeRaw`UPDATE "Booking" SET "paymentStatus" = 'UNPAID'::"PaymentStatus",
+          "copagoPaymentMethod" = NULL, ${BUMP}
         WHERE ${where} AND "paymentStatus" = 'PAID'::"PaymentStatus"
           AND "copagoPaymentMethod" = 'MERCADO_PAGO'::"BookingPaymentMethod" AND "copagoCollectedById" IS NULL`;
       break;

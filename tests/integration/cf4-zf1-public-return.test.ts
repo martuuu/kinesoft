@@ -27,6 +27,7 @@ vi.mock("@/lib/rate-limit", () => ({
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { confirmReturnedPayment, loadPublicPayRetry } from "@/lib/public-booking-return-internal";
+import { startPublicPayRetry } from "@/lib/public-booking-retry-internal";
 import { asUser } from "@/tests/helpers/actor";
 import {
   connectFakeAccount,
@@ -142,26 +143,36 @@ describe.skipIf(!RUN)("[CF4-ZF1] regreso de MP: topes y preferencia única", () 
 
   // ── ZA-5 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it("[CF4-ZF1-5] dos cargas a la vez sin preferencia piden UNA a MP; la siguiente reusa la guardada", async () => {
+  // CF5 (F6, D-CF5-12): la página ya no crea la preferencia (ni devuelve el checkout): el botón va a `/pagar`, que la
+  // crea con el tope `pub:pay:b:` después de buscar un pago ([CF5-PUB3]). La garantía de ZA-5 (una sola preferencia
+  // con cargas a la vez) se mudó ahí: `openTurneroPreference` sigue siendo single-flight.
+  it("[CF4-ZF1-5] cargar la página sin preferencia no llama a MP: el botón va a /pagar", async () => {
     const h = await holdWithoutPreference();
     const [a, b] = await Promise.all([loadPublicPayRetry(h.bookingId), loadPublicPayRetry(h.bookingId)]);
-    expect(a).toMatchObject({ kind: "retry" });
-    const urlOf = (v: typeof a) => (v?.kind === "retry" ? v.url : null);
-    expect(urlOf(b)).toBe(urlOf(a));
-    expect(prefCalls()).toBe(1);
-    const stored = await db.onlineCharge.findUniqueOrThrow({ where: { id: h.chargeId }, select: { checkoutUrl: true } });
-    expect(urlOf(a)).toBe(stored.checkoutUrl);
-
-    const again = await loadPublicPayRetry(h.bookingId);
-    expect(urlOf(again)).toBe(urlOf(a));
-    expect(prefCalls()).toBe(1);
+    for (const v of [a, b]) expect(v).toMatchObject({ kind: "retry", url: `/booking/${h.bookingId}/pagar` });
+    expect(prefCalls()).toBe(0);
+    expect([...rlHits.keys()].some((k) => k.includes(h.bookingId))).toBe(false);
   });
 
-  it("[CF4-ZF1-5] crear la preferencia desde la página anónima lleva el tope por reserva", async () => {
+  it("[CF4-ZF1-5] dos /pagar a la vez sin preferencia piden UNA a MP; el siguiente reusa la guardada", async () => {
     const h = await holdWithoutPreference();
-    // Agota el tope de la reserva (como si /ok hubiera consultado 5 veces).
-    rlHits.set(`pub:return:b:${h.bookingId}`, 5);
-    expect(await loadPublicPayRetry(h.bookingId)).toBeNull();
+    const [a, b] = await Promise.all([startPublicPayRetry(h.bookingId), startPublicPayRetry(h.bookingId)]);
+    const urlOf = (v: typeof a) => (v.kind === "checkout" ? v.url : null);
+    expect(a.kind).toBe("checkout");
+    expect(urlOf(b)).toBe(urlOf(a));
+    const creates = () => fake!.calls.filter((u) => /\/checkout\/preferences$/.test(u)).length;
+    expect(creates()).toBe(1);
+    const stored = await db.onlineCharge.findUniqueOrThrow({ where: { id: h.chargeId }, select: { checkoutUrl: true } });
+    expect(urlOf(a)).toBe(stored.checkoutUrl);
+    const again = await startPublicPayRetry(h.bookingId);
+    expect(urlOf(again)).toBe(urlOf(a));
+    expect(creates()).toBe(1);
+  });
+
+  it("[CF4-ZF1-5] crear la preferencia desde /pagar lleva el tope por reserva", async () => {
+    const h = await holdWithoutPreference();
+    rlHits.set(`pub:pay:b:${h.bookingId}`, 5);
+    expect(await startPublicPayRetry(h.bookingId)).toMatchObject({ kind: "status", reason: "verify" });
     expect(prefCalls()).toBe(0);
   });
 });

@@ -388,7 +388,8 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
     });
     const n = await notifs();
     expect(n[0].title).toBe(`Pago de un turno cancelado · ${formatARS(5000)}`);
-    expect(n[0].body).toContain("reintegralo desde Mercado Pago");
+    // CF5 (MPW): `deadPaidBody` (la app ya imputa y reintegra); antes «si corresponde, reintegralo desde Mercado Pago».
+    expect(n[0].body?.endsWith("El turno no se reactivó. Imputalo a otro turno del paciente o reintegralo desde Cobros.")).toBe(true);
     expect(spies.proNotify).toBe(0);
   });
 

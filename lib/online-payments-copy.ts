@@ -272,7 +272,9 @@ export const ONLINE_PAYMENT_NOTIFICATION_COPY = {
   // CF5 (D-CF5-8): el único reintegro automático, el del segundo pago de MP sobre el mismo cobro.
   duplicateRefundedTitle: (amount: string) => `Pago duplicado reintegrado · ${amount}`,
   duplicateRefundedBody: "El paciente pagó dos veces: el segundo pago se reintegró solo.",
-  duplicateRefundFailedBody: "No pudimos reintegrarlo solo: reintegralo desde Cobros o desde Mercado Pago.",
+  // CF5 (INT, hallazgo de MPW): «Reintegrar» de Cobros devuelve el pago PRINCIPAL del cobro, no el duplicado; mandar ahí
+  // podía reintegrar los dos. El duplicado se reintegra desde Mercado Pago (y el cron lo sigue reintentando 7 días).
+  duplicateRefundFailedBody: "No pudimos reintegrarlo solo: lo seguimos intentando. Si querés hacerlo ya, reintegralo desde Mercado Pago (no desde Cobros: eso devuelve el pago bueno).",
   // CF5: turno muerto (CANCELLED / NO_SHOW) + pago. Reemplaza «si corresponde, reintegralo desde Mercado Pago».
   deadPaidBody: "El turno no se reactivó. Imputalo a otro turno del paciente o reintegralo desde Cobros.",
   cancelledLinkTitle: (amount: string) => `Pago de un link anulado · ${amount}`,

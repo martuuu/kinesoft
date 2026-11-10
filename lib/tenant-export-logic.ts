@@ -148,7 +148,11 @@ export const EXPORT_FIELDS = {
     "id", "origin", "kind", "status", "mpAccountId", "practitionerId", "patientId", "bookingId", "amountCents",
     "currency", "copagoBasisCents", "concept", "expiresAt", "createdByUserId", "mpPaymentId", "mpStatus",
     "mpStatusDetail", "paymentMethodId", "paymentTypeId", "installments", "paidAmountCents", "approvedAt", "settledAt",
-    "refundedAt", "cancelledAt", "cancelledByUserId", "cancelReason", "createdAt", "updatedAt",
+    "refundedAt", "cancelledAt", "cancelledByUserId", "cancelReason",
+    // CF5 (M26): la imputación a otro turno (una vez). Sin ellas el export mostraba el cobro en el turno de ORIGEN
+    // (cancelado) y no en el que pagó. `imputedByUserId` es un id opaco del equipo (cruza con `team.userId`).
+    "imputedBookingId", "imputedKind", "imputedAt", "imputedByUserId",
+    "createdAt", "updatedAt",
   ],
   clinicalCases: ["id", "authorId", "patientId", "selectedZones", "refinements", "notes", "createdAt"],
   // OJO (hallazgo 10 de T4): `diagnoses` es el resultado del ASISTENTE de diagnóstico (`Diagnosis`); los diagnósticos

@@ -14,6 +14,8 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import type { AgendaRoomBlockView } from "@/lib/availability-actions-types";
+import type { PaymentHoldKind } from "@/lib/slot-holds-logic";
+import type { ActionResult } from "@/lib/validation";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { arDayStart, TIME_BLOCK_MAX_DAYS as MAX_DAYS } from "@/lib/time-blocks-window";
 
@@ -95,6 +97,15 @@ export const TimeBlockCreate = z
       .optional()
       .nullable()
       .transform((v) => (v ? v : null)),
+    /**
+     * CF5 (D-CF5-9 / D-CF5-13): qué hacer con las reservas online que se están pagando debajo del bloqueo.
+     *   - `false`: si hay alguna, NO se escribe nada y vuelve `needsHoldConfirm` (el aviso previo que pidió Martin);
+     *   - `true`: se bloquea y se anulan (las que tienen el pago en curso solo se avisan y se vence su preferencia);
+     *   - ausente (un bundle viejo durante el deploy): igual que `true`, sin aviso previo. Dejarlas vivas es el bug F7:
+     *     el webhook las confirmaba DENTRO del bloqueo.
+     * Un bloqueo de sala no mira reservas: el flag se ignora.
+     */
+    cancelPaymentHolds: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.roomId) {
@@ -269,14 +280,55 @@ export type AffectedBooking = {
   patientName: string | null;
 };
 
+/**
+ * CF5 (D-CF5-9): qué pasó con las reservas online en pasarela debajo de un bloqueo.
+ *   - `cancelled`: anuladas con su cobro (`slot_blocked`); el paciente ve «El profesional bloqueó ese horario».
+ *   - `inFlight`: con el pago en curso en Mercado Pago (AUTHORIZED): no se pueden anular (el guard de M18 lo prohíbe),
+ *     quedan debajo del bloqueo y se vence su preferencia; si el pago igual entra, el respaldo de la confirmación no da
+ *     turno y avisa al staff para reintegrarlo.
+ */
+export type PaymentHoldsOutcome = { cancelled: number; inFlight: number };
+
+/** Reserva en pasarela que el aviso previo lista (lo de `AffectedBooking` + de qué tipo es). */
+export type PaymentHoldBooking = AffectedBooking & { paymentHold: PaymentHoldKind };
+
+/**
+ * Respuesta de `createTimeBlock` con `cancelPaymentHolds: false` y reservas en pasarela debajo: NO se escribió nada.
+ * `error` = `HOLDS_COPY.warn(count)` (+ `HOLDS_COPY.inFlight(inFlight)` si hay pagos en curso). La UI muestra el
+ * aviso y reintenta con `cancelPaymentHolds: true` («Bloquear igual»). `fieldErrors?: undefined` para que el código
+ * que ya lee `r.fieldErrors` tras `!r.ok` siga compilando sin distinguir la variante.
+ */
+export type CreateTimeBlockHoldConfirm = {
+  ok: false;
+  error: string;
+  fieldErrors?: undefined;
+  needsHoldConfirm: true;
+  paymentHolds: {
+    /** Todas las reservas en pasarela (anulables + en curso). */
+    count: number;
+    /** Las que tienen el pago en curso (no se anulan). */
+    inFlight: number;
+    /** Hasta `AFFECTED_LIST_LIMIT`, por hora. */
+    bookings: PaymentHoldBooking[];
+  };
+};
+
 export type CreateTimeBlockResult = {
   ids: string[];
   groupId: string | null;
   /** Ventana efectiva guardada (allDay ya normalizado). */
   startsAt: string;
   endsAt: string;
+  /** Turnos activos que quedaron debajo (sin las reservas en pasarela que se anularon). */
   affected: { count: number; bookings: AffectedBooking[] };
+  /**
+   * CF5: el server SIEMPRE lo manda (un bloqueo de sala, `{ 0, 0 }`). Opcional en el tipo solo para no romper los
+   * fixtures de la UI (`tests/unit/block-mode-state.test.ts`), que son de UIB en MON-W3.
+   */
+  paymentHolds?: PaymentHoldsOutcome;
 };
+
+export type CreateTimeBlockActionResult = ActionResult<CreateTimeBlockResult> | CreateTimeBlockHoldConfirm;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Candado de día (B4.4 AG-lock): preview → aplicar (con mantener/cancelar los
@@ -471,6 +523,13 @@ export type DayLockAffected = AffectedBooking & {
    * booleano: ni título ni id del plan (PD-13: la Secretaria opera el candado).
    */
   inPlan: boolean;
+  /**
+   * CF5 (D-CF5-9): reserva online que se está pagando (`paymentHoldKind`): `cancellable` = el candado la anula SIEMPRE,
+   * se elija mantener o cancelar; `in-flight` = pago en curso, queda y se vence su preferencia; null = turno común (o
+   * candado de SALA, que no mira reservas). El server siempre lo manda; opcional en el tipo solo por los fixtures de la
+   * UI (`tests/unit/day-lock-state.test.ts`, `tests/unit/render/*`), que son de UIB en MON-W3.
+   */
+  paymentHold?: PaymentHoldKind | null;
 };
 
 export type DayLockPreview = {
@@ -502,6 +561,12 @@ export type DayLockApplyData = {
   cancelled: DayLockAffected[];
   /** No cancelados: con cobro ("resolver a mano") o que cambiaron de estado. */
   skipped: { booking: DayLockAffected; reason: DayLockSkipReason }[];
+  /**
+   * CF5 (D-CF5-9): reservas en pasarela anuladas (también con «Mantener»; van en `cancelled`, no en `kept`) y las que
+   * quedaron con el pago en curso (van en `kept` o en `skipped`). Siempre presente desde el server; opcional en el tipo
+   * por los fixtures de la UI (UIB, MON-W3).
+   */
+  paymentHolds?: PaymentHoldsOutcome;
 };
 
 export type ApplyDayLockResult =

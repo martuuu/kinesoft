@@ -30,6 +30,7 @@ import { NotificationKind, Prisma } from "@prisma/client";
 import { prismaService as prisma } from "@/lib/db";
 import { notifyTenantOwners } from "@/lib/notifications-internal";
 import { turneroChargeExpiresAt, turneroReplayStep } from "@/lib/public-booking-payment";
+import { SLOT_BLOCKED_ERROR } from "@/lib/online-payments-copy";
 import { decideOnlineCharge, type OnlineChargeDecision } from "@/lib/online-charge-logic";
 import {
   cancelTurneroChargeWithoutPreference,
@@ -659,7 +660,14 @@ export async function submitPublicBooking(
     }
     // Un CANCELLED no se revive (antes el upsert devolvía el turno cancelado y
     // el paciente pagaba un turno que la agenda ya no mostraba como activo).
-    if (prior.status === "CANCELLED") return { ok: false, error: CANCELLED_REPLAY_ERROR };
+    if (prior.status === "CANCELLED") {
+      // CF5 (D-CF5-9, [CF5-PUB5]): si se anuló porque el profesional bloqueó el horario mientras el paciente pagaba
+      // (cobro `slot_blocked`), se le dice eso y que elija otro. +1 lectura solo en este caso (turno ya CANCELLED).
+      const blocked = await prisma.onlineCharge.count({
+        where: { tenantId: prior.tenantId, bookingId: prior.id, origin: "TURNERO", cancelReason: "slot_blocked" },
+      });
+      return { ok: false, error: blocked > 0 ? SLOT_BLOCKED_ERROR : CANCELLED_REPLAY_ERROR };
+    }
     bookingId = prior.id;
     replayPatientId = prior.patientId;
   } else {
@@ -1146,9 +1154,30 @@ export async function submitPublicBooking(
       return reserved();
     case "reserved-notice":
       return reserved("payment-unavailable");
-    case "checkout":
-      // C-TP8: el MISMO `initPoint` (el paciente que vuelve atrás desde MP no genera otra preferencia).
-      return checkout(charge!.checkoutUrl!, charge!.amountCents);
+    case "slot-blocked":
+      // CF5 (D-CF5-9): el profesional bloqueó el horario mientras el paciente pagaba y la reserva se anuló con el cobro
+      // en `slot_blocked`. Antes caía al `promote`, que releía el turno CANCELLED y devolvía el genérico «fue
+      // cancelado» ([CF5-PUB5]): sin efectos, pero sin decirle por qué ni qué hacer.
+      return { ok: false, error: SLOT_BLOCKED_ERROR };
+    case "checkout": {
+      // OPTIONAL (el turno ya está reservado, `CONFIRMED`): el MISMO `initPoint` (C-TP8). Su preferencia no se vence ni
+      // se reabre (vale 48 h o hasta el turno) y la pasarela de `/pagar` no aplica: `publicPayRetryStep` la ve como
+      // `none`. Un segundo pago ahí lo cubre el reintegro automático del duplicado (D-CF5-8).
+      if (row.status !== "PENDING") return checkout(charge!.checkoutUrl!, charge!.amountCents);
+      // CF5 (F6, D-CF5-12): REQUIRED. Antes se devolvía el MISMO `initPoint` sin preguntarle nada a MP: si el pago ya se
+      // había aprobado y el webhook no llegaba, el paciente que volvía atrás y tocaba «Reservar» de nuevo pagaba dos
+      // veces. Ahora el replay pasa por el reintento del server (vencer → buscar → consumir o reabrir, fail closed).
+      // Import dinámico a propósito: el reintento arrastra la agenda (`slot-holds-internal` → `bookings-core` →
+      // `react.cache`) y este módulo está en la cadena de imports del wizard (la sede lo renderiza en tests de render,
+      // `cf3-sede-page`). Solo lo paga el replay REQUIRED.
+      const { startPublicPayRetry } = await import("@/lib/public-booking-retry-internal");
+      const r = await startPublicPayRetry(bookingId, replayNow);
+      if (r.kind === "checkout") return checkout(r.url, charge!.amountCents);
+      if (r.reason === "blocked") return { ok: false, error: SLOT_BLOCKED_ERROR };
+      // Pago encontrado, en revisión o sin verificar: el wizard navega a esa pantalla de estado (`destinationAfterSubmit`
+      // usa `initPoint` tal cual; es una ruta propia, no Mercado Pago).
+      return checkout(r.path, charge!.amountCents);
+    }
     case "open-preference": {
       const required = row.status === "PENDING";
       const pref = await openTurneroPreference({ tenantId: tenant.id, chargeId: charge!.id, mode: required ? "REQUIRED" : "OPTIONAL" });

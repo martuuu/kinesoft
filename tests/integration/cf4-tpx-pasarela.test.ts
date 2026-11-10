@@ -36,6 +36,7 @@ import { notLapsedPublicHoldSql, notLapsedPublicHoldWhere } from "@/lib/booking-
 import { addDays, dowOfDayKey } from "@/lib/availability/day";
 import { localToARIso, toARDateKey, toARDow } from "@/lib/datetime-ar";
 import { formatARS } from "@/lib/format";
+import { ONLINE_PAYMENT_NOTIFICATION_COPY } from "@/lib/online-payments-copy";
 import type { SubmitPublicBookingInput } from "@/lib/public-booking-types";
 import { asUser } from "@/tests/helpers/actor";
 import {
@@ -309,8 +310,11 @@ describe.skipIf(!RUN)("[CF4-TPX] pasarela de 15 min del turnero", () => {
 
   it("[CF4-TPX3] dentro de los 15 min el reintento reabre el pago de la MISMA reserva; vencido, sin reintento", async () => {
     const h = await reserve();
+    // CF5 (F6, D-CF5-12): el botón ya no lleva al checkout sino a `/pagar`, que busca un pago antes de reabrir
+    // ([CF5-PUB2..4]); el replay del wizard (abajo) sigue dando el MISMO checkout cuando no hay pago.
+    const payUrl = `/booking/${h.bookingId}/pagar`;
     const retry = await loadPublicPayRetry(h.bookingId);
-    expect(retry).toMatchObject({ kind: "retry", url: h.initPoint });
+    expect(retry).toMatchObject({ kind: "retry", url: payUrl });
     if (retry?.kind === "retry") {
       expect(retry.remainingMs).toBeGreaterThan(PENDING_PUBLIC_HOLD_MS - MIN);
       expect(retry.remainingMs).toBeLessThanOrEqual(PENDING_PUBLIC_HOLD_MS);
@@ -319,7 +323,7 @@ describe.skipIf(!RUN)("[CF4-TPX] pasarela de 15 min del turnero", () => {
     await payQuietly(h.charge.preferenceId!, null, "rejected");
     await age(h.bookingId, 11 * MIN);
     const again = await loadPublicPayRetry(h.bookingId);
-    expect(again).toMatchObject({ kind: "retry", url: h.initPoint });
+    expect(again).toMatchObject({ kind: "retry", url: payUrl });
     if (again?.kind === "retry") expect(again.remainingMs).toBeLessThanOrEqual(4 * MIN);
     // El replay del wizard (misma key) también: el MISMO checkout, sin turno ni cobro nuevo.
     const replay = await submitPublicBooking(input({ slot: h.slot, key: h.key }));
@@ -415,6 +419,7 @@ describe.skipIf(!RUN)("[CF4-TPX] pasarela de 15 min del turnero", () => {
     const titles = (await db.notification.findMany({ where: { tenantId: T.tenantId, kind: "PAYMENT_RECEIVED" }, select: { title: true } })).map(
       (x) => x.title
     );
-    expect(titles.every((t) => t === LATE_TITLE) && titles.length > 0).toBe(true);
+    // CF5 (D-CF5-9, MPW): el aviso dice que el horario se BLOQUEÓ (no «fuera de término»): el pago llegó a tiempo.
+    expect(titles.every((t) => t === ONLINE_PAYMENT_NOTIFICATION_COPY.blockedHoldTitle(formatARS(PRICE))) && titles.length > 0).toBe(true);
   });
 });

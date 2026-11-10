@@ -13,11 +13,25 @@
  * encontrado», nunca una lista vacía «ok» (no se confirma que el id existe).
  *
  * El DTO lo arma `chargeViewOf` (lib/online-charges-view.ts, puro): sin `rawPayload`, `idempotencyKey`, preferencia ni
- * credencial; la URL del link solo para quien puede anularlo o reenviarlo. Sentencias: 2 en el drawer (turno + cobros),
- * 2 en la ficha, 2 en /cobros (página + resumen en un solo agregado).
+ * credencial; la URL del link solo para quien puede anularlo o reenviarlo.
+ *
+ * CF5 (RD, M26): un cobro PAID sin turno vivo se IMPUTA a otro turno del mismo paciente y profesional. El drawer lo
+ * muestra en los DOS turnos: en el de origen (cancelado) como «Imputado al turno del …» y en el destino como «Viene del
+ * turno del …» (por eso el filtro es `bookingId` OR el turno efectivo, no solo `bookingId`). Cada fila trae además qué
+ * puede hacer ESE viewer: imputar (D-CF5-6: quien cobra ese turno, `canCollectCopago` con el profesional del cobro, nunca
+ * soporte) y reintegrar (D-CF5-7: `refundPermission`, el dueño de la cuenta de Mercado Pago). La UI pinta los botones
+ * con esto; las actions (ACT) vuelven a correr las mismas reglas bajo lock.
+ *
+ * Sentencias (medidas en `[CF5-RD3]`, con el getActor): 8 en el drawer, 8 en la ficha, 8 en /cobros. Antes de CF5 eran
+ * 6/6/6: las +2 son las relaciones nuevas `booking` e `imputedBooking`, que Prisma 5 resuelve con UN `SELECT … IN (…)`
+ * cada una para toda la página (no por fila). `mpAccount.practitionerId` viaja en la sentencia de MpAccount de antes.
+ * Se descartó traer los turnos con un JOIN crudo: perdería el `select` tipado que impide que se filtre `rawPayload`.
  */
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
+import { effectiveChargeTarget } from "@/lib/online-charge-logic";
+import { refundPermission } from "@/lib/online-charge-imputation-logic";
+import { effectiveBookingWhere } from "@/lib/online-charge-effective-sql";
 import { getActor, type Actor } from "@/lib/session";
 import { runWithRls, type DbClient } from "@/lib/rls";
 import { capabilitiesForActor } from "@/lib/authz";
@@ -79,7 +93,18 @@ const CHARGE_SELECT = {
   refundedAt: true,
   cancelledAt: true,
   rawPayload: true,
-  mpAccount: { select: { kind: true } },
+  // CF5 (M26): la imputación, el motivo de anulación (slot_blocked) y los turnos de origen y destino (para «Imputado al
+  // turno del …» / «Viene del turno del …» y para saber si el origen está muerto y no se cobró a mano: imputable).
+  imputedBookingId: true,
+  imputedKind: true,
+  imputedAt: true,
+  cancelReason: true,
+  booking: {
+    select: { status: true, scheduledFor: true, paymentStatus: true, copagoPaymentMethod: true, copagoCollectedById: true },
+  },
+  imputedBooking: { select: { scheduledFor: true } },
+  // `practitionerId` de la cuenta: quién es el dueño de la plata (D-CF5-7, reintegra solo él).
+  mpAccount: { select: { kind: true, practitionerId: true } },
   practitioner: { select: { user: { select: { fullName: true } } } },
 } satisfies Prisma.OnlineChargeSelect;
 
@@ -110,8 +135,23 @@ function rowOf(c: ChargeRecord): OnlineChargeRow {
     cancelledAt: c.cancelledAt,
     accountKind: c.mpAccount.kind,
     practitionerName: displayMemberName(c.practitioner.user.fullName) || null,
-    // `rawPayload` muere acá: solo pasan dos booleanos.
-    flags: chargeFlagsOf(c.rawPayload),
+    // `rawPayload` muere acá: solo pasan las banderas reducidas (`chargeFlagsOf`). Con `mpPaymentId`, `refundedCents` es
+    // el reintegro de ESTE pago (F4) y no el del duplicado reintegrado solo (otro pago).
+    flags: chargeFlagsOf(c.rawPayload, { mpPaymentId: c.mpPaymentId }),
+    imputedBookingId: c.imputedBookingId,
+    // La columna es el enum `OnlineChargeKind`, pero el CHECK de M26 la cierra a FULL | DEPOSIT (nunca FREE).
+    imputedKind: c.imputedKind === "FULL" || c.imputedKind === "DEPOSIT" ? c.imputedKind : null,
+    cancelReason: c.cancelReason,
+    booking: c.booking
+      ? {
+          status: c.booking.status,
+          scheduledFor: c.booking.scheduledFor,
+          paymentStatus: c.booking.paymentStatus,
+          copagoPaymentMethod: c.booking.copagoPaymentMethod,
+          copagoCollectedById: c.booking.copagoCollectedById,
+        }
+      : null,
+    imputedBooking: c.imputedBooking ? { scheduledFor: c.imputedBooking.scheduledFor } : null,
   };
 }
 
@@ -132,18 +172,55 @@ function scopeOf(caps: ReadonlySet<Capability>, actor: Actor): { all: true } | {
   return null;
 }
 
-function viewsOf(rows: ChargeRecord[], caps: ReadonlySet<Capability>, actor: Actor): OnlineChargeView[] {
+/**
+ * `perspectiveBookingId`: el turno del drawer. Si es el DESTINO de una imputación, el cobro sale «in» («Viene del turno
+ * del …»); desde la ficha y /cobros no hay turno desde el que mirar y sale «out».
+ */
+function viewsOf(
+  rows: ChargeRecord[],
+  caps: ReadonlySet<Capability>,
+  actor: Actor,
+  perspectiveBookingId: string | null = null
+): OnlineChargeView[] {
   const parsed = rows.map(rowOf);
-  const dupes = duplicatePaidIds(parsed);
-  const url = appUrl();
-  // Soporte nunca gestiona (y además no llega: no tiene billing.*). Anular/reenviar = cobrar ese turno (C-TP9).
-  return parsed.map((r) =>
-    chargeViewOf(r, {
-      appUrl: url,
-      canManage: !actor.support && canCollectCopago(caps, actor.practitionerId, r.practitionerId),
-      siblingPaid: dupes.has(r.id),
+  // «Duplicado» por el turno y el efecto EFECTIVOS (M26): un FULL imputado ya no compite con otro FULL del turno de
+  // origen (se fue a cubrir otro turno), y uno imputado como parcial (`imputedKind` DEPOSIT) no es un pago total.
+  const dupes = duplicatePaidIds(
+    parsed.map((r) => {
+      const eff = effectiveChargeTarget({
+        bookingId: r.bookingId,
+        kind: r.kind,
+        imputedBookingId: r.imputedBookingId ?? null,
+        imputedKind: r.imputedKind ?? null,
+      });
+      return { id: r.id, status: r.status, approvedAt: r.approvedAt, bookingId: eff.bookingId, kind: eff.kind };
     })
   );
+  const url = appUrl();
+  const accountOf = new Map(rows.map((c) => [c.id, c.mpAccount] as const));
+  // IAM-4a: alias del profesional del viewer (null = no tiene agenda). `refundPermission` lo chequea no-null antes de
+  // compararlo con el dueño de la cuenta, igual que `canCollectCopago`.
+  const me = actor.practitionerId;
+  return parsed.map((r) => {
+    // Soporte nunca gestiona (y además no llega: no tiene billing.*). Anular/reenviar = cobrar ese turno (C-TP9);
+    // imputar, lo mismo (D-CF5-6: quien cobra para el profesional del cobro).
+    const collects = !actor.support && canCollectCopago(caps, actor.practitionerId, r.practitionerId);
+    const account = accountOf.get(r.id)!;
+    return chargeViewOf(r, {
+      appUrl: url,
+      canManage: collects,
+      siblingPaid: dupes.has(r.id),
+      canImpute: collects,
+      refund: refundPermission({
+        support: Boolean(actor.support),
+        caps,
+        actorPractitionerId: me,
+        chargePractitionerId: r.practitionerId,
+        account: { kind: account.kind, practitionerId: account.practitionerId },
+      }),
+      perspectiveBookingId,
+    });
+  });
 }
 
 export async function getBookingOnlineCharges(raw: { bookingId: string }): Promise<ActionResult<OnlineChargeView[]>> {
@@ -159,8 +236,12 @@ export async function getBookingOnlineCharges(raw: { bookingId: string }): Promi
     const booking = await tx.booking.findFirst({ where: { id: bookingId, tenantId }, select: { practitionerId: true } });
     if (!booking) return { ok: false as const, error: BOOKING_NOT_FOUND };
     if (!canCollectCopago(caps, actor.practitionerId, booking.practitionerId)) return { ok: false as const, error: NO_ACCESS };
+    // Los dos sentidos de la imputación (M26): lo que tiene este turno como `bookingId` (también lo que se fue imputado a
+    // otro: el origen sigue mostrándolo, con «Imputado al turno del …») y lo imputado A este turno (turno efectivo).
+    // `bookingId` solo dejaba al destino sin ver el pago que lo cubre. Ambas ramas usan índice (bookingId y el parcial
+    // de imputedBookingId).
     const rows = await tx.onlineCharge.findMany({
-      where: { tenantId, bookingId },
+      where: { tenantId, OR: [{ bookingId }, effectiveBookingWhere(bookingId)] },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: CHARGE_SELECT,
       // Un turno junta a lo sumo un cobro del turnero y unos pocos links (uno vivo a la vez): el techo es defensivo.
@@ -169,7 +250,7 @@ export async function getBookingOnlineCharges(raw: { bookingId: string }): Promi
     return { ok: true as const, rows };
   });
   if (!res.ok) return { ok: false, error: res.error };
-  return { ok: true, data: viewsOf(res.rows, caps, actor) };
+  return { ok: true, data: viewsOf(res.rows, caps, actor, bookingId) };
 }
 
 export async function listPatientOnlineCharges(raw: { patientId: string }): Promise<ActionResult<OnlineChargeView[]>> {

@@ -73,19 +73,39 @@ import {
   type RoomUsageRow,
 } from "@/lib/room-schedule-validate";
 import { BAD_ROOM_ERROR } from "@/lib/bookings-constants";
-import { dowOfDayKey } from "@/lib/availability/day";
+import { dayWindow, dowOfDayKey } from "@/lib/availability/day";
 import {
   EntityId,
+  ExceptionHoldsOptionsSchema,
   ExceptionRangeInput,
   MAX_EXCEPTION_WINDOW_DAYS,
   SaveWeekInput,
   UpsertExceptionInput,
+  type ExceptionHoldConfirm,
+  type ExceptionHoldsDone,
+  type ExceptionHoldsOptions,
+  type ExceptionPaymentHold,
   type PractitionerScheduleSummaryRow,
   type PractitionerScheduleView,
   type ScheduleExceptionRow,
   type UpsertExceptionRaw,
 } from "@/lib/practitioner-schedule-schemas";
-import { FALLBACK_WORKING_DOWS, type DayKey, type ScheduleRange } from "@/lib/availability/types";
+import {
+  FALLBACK_WORKING_DOWS,
+  NO_LOCATION_ID,
+  type DayKey,
+  type ScheduleExceptionInput,
+  type ScheduleRange,
+} from "@/lib/availability/types";
+// CF5 EXC (D-CF5-9): reservas en pasarela frente a un día cerrado / horario especial (ver «Excepciones por día»).
+import { ExceptionRangesJson } from "@/lib/availability-loader";
+import { holdChargeIdsInTx, lockCapacityScopeInTx } from "@/lib/slot-holds-internal";
+import { paymentHoldKind, slotBlockedVerdict } from "@/lib/slot-holds-logic";
+import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
+import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
+import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
+import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
+import { HOLDS_COPY } from "@/lib/online-payments-copy";
 import type { ActionResult } from "@/lib/validation";
 import { bookablePractitionerWhere, isActorPractitioner } from "@/lib/practitioner-scope";
 import { auditInTx } from "@/lib/audit";
@@ -197,9 +217,9 @@ async function versionOf(tx: DbClient, tenantId: string, practitionerId: string)
   return agg._max.updatedAt?.toISOString() ?? null;
 }
 
-/** Corta y revierte la tx con un resultado ya armado para la UI. */
+/** Corta y revierte la tx con un resultado ya armado para la UI (CF5 EXC: también el aviso de reservas en pasarela). */
 class Abort extends Error {
-  constructor(public result: { ok: false; error: string; fieldErrors?: Record<string, string[]> }) {
+  constructor(public result: { ok: false; error: string; fieldErrors?: Record<string, string[]> } | ExceptionHoldConfirm) {
     super(result.error);
   }
 }
@@ -789,6 +809,207 @@ function toExceptionRow(r: Prisma.ScheduleExceptionGetPayload<{ select: typeof E
   };
 }
 
+// ── CF5 EXC: reservas en pasarela frente a la excepción (D-CF5-9, D-CF5-11, D-CF5-13; diseño cf5-design-mon §3.2) ──
+//
+// Por qué (F7/F8 de la auditoría del 10-nov): cerrar un día o achicarle el horario no miraba las reservas del turnero
+// que el paciente estaba pagando, y `upsertException` no tomaba ningún lock de cupo. La reserva seguía reteniendo el
+// horario y el webhook de Mercado Pago la confirmaba DENTRO del día cerrado (el veredicto de ocupación solo corre con
+// la reserva ya vencida). Ahora, con el cupo del alcance tomado ANTES que todo lo demás (enmienda C2 (1e): cap (alcance)
+// → sedes compartido → room-schedule → schedexc → Booking → OnlineCharge), se buscan las reservas en pasarela de ese
+// día y se evalúan con `slotBlockedVerdict` contra las excepciones como quedan DESPUÉS del write: la que tapan se
+// anulan con su cobro (`slot_blocked`), las de pago en curso (AUTHORIZED) se avisan y se les vence la preferencia.
+// Con el cupo tomado, o el webhook confirma antes (y la reserva ya no es «en pasarela»: es un turno CONFIRMED que el
+// staff resuelve) o espera a este COMMIT y su respaldo (`slotBlockedInTx`, MPW) ya ve la excepción.
+//
+// Alcance: un solo día AR (la excepción es de un día) y las reservas que EMPIEZAN ese día (la clave de cupo del webhook
+// es la del día de inicio; un turno del turnero que cruza la medianoche AR no existe: las franjas no la cruzan). La
+// plantilla semanal no se mira (D-CF5-11) y los bloqueos (TimeBlock) tampoco: los resuelve su propio flujo (BLK).
+
+/** Profesionales del alcance: el de la excepción, o todos los del tenant si es de todo el consultorio. */
+async function exceptionScopePractitionerIds(tx: DbClient, tenantId: string, practitionerId: string | null): Promise<string[]> {
+  if (practitionerId) return [practitionerId];
+  const rows = await tx.practitioner.findMany({ where: { tenantId }, select: { id: true }, orderBy: { id: "asc" } });
+  return rows.map((r) => r.id);
+}
+
+type DayExceptionRow = {
+  primaryLocationId: string | null;
+  id: string | null;
+  practitionerId: string | null;
+  kind: "CLOSED" | "CUSTOM_HOURS" | null;
+  ranges: unknown;
+};
+
+/** Cómo queda la excepción de la clave después del write: la nueva, o null si se borra. */
+type ExceptionAfterWrite = { kind: "CLOSED" | "CUSTOM_HOURS"; ranges: ReadonlyArray<{ startMin: number; endMin: number; locationId: string }> | null } | null;
+
+/**
+ * Reservas en pasarela (`paymentHoldKind`) que la excepción de `key` deja afuera, con la excepción ya escrita como
+ * `after` (reemplaza a la de la misma clave; null = borrada → rige la del consultorio, si hay). Lo llama el caller CON
+ * los locks de cupo del alcance tomados y ANTES de escribir (con `cancelPaymentHolds: false` no se escribe nada).
+ *
+ * Sentencias: 1 (reservas PENDING del día) y, solo si hay alguna en pasarela, 1 más (excepciones del día + la sede
+ * principal en la MISMA fila, como `slotBlockedInTx`: la principal resuelve el null de la base). Una reserva en la
+ * principal con `locationId` null se tomaría si no como «sede desconocida» y una franja de otra sede la «cubriría».
+ */
+async function blockedHoldsInTx(
+  tx: DbClient,
+  o: { tenantId: string; key: { practitionerId: string | null; date: DayKey }; after: ExceptionAfterWrite; now: Date }
+): Promise<ExceptionPaymentHold[]> {
+  const w = dayWindow(o.key.date);
+  const rows = await tx.booking.findMany({
+    where: {
+      tenantId: o.tenantId,
+      status: "PENDING",
+      scheduledFor: { gte: w.start, lt: w.end },
+      ...(o.key.practitionerId ? { practitionerId: o.key.practitionerId } : {}),
+    },
+    select: {
+      id: true,
+      status: true,
+      paymentStatus: true,
+      createdAt: true,
+      patientId: true,
+      idempotencyKey: true,
+      practitionerId: true,
+      locationId: true,
+      scheduledFor: true,
+      durationMin: true,
+    },
+    orderBy: [{ scheduledFor: "asc" }, { id: "asc" }],
+  });
+  const holds = rows.flatMap((b) => {
+    const kind = paymentHoldKind(b, o.now);
+    return kind ? [{ ...b, kind }] : [];
+  });
+  if (holds.length === 0) return [];
+
+  // DayKey como texto + `::date` (como `slotBlockedInTx`): un `Date` viajaría como timestamp y el cast dependería del
+  // TimeZone de la sesión.
+  const exRows = await tx.$queryRaw<DayExceptionRow[]>`
+    SELECT p."primaryLocationId", e."id", e."practitionerId", e."kind"::text AS "kind", e."ranges"
+      FROM (SELECT (SELECT l."id" FROM "Location" l
+                     WHERE l."tenantId" = ${o.tenantId} AND l."isPrimary"
+                     ORDER BY l."id" LIMIT 1) AS "primaryLocationId") p
+      LEFT JOIN "ScheduleException" e
+        ON e."tenantId" = ${o.tenantId}
+       AND e."date" = ${o.key.date}::date
+     ORDER BY e."id"`;
+  const primaryLocationId = exRows[0]?.primaryLocationId ?? null;
+  const resolveLocation = (id: string | null | undefined): string => id || primaryLocationId || NO_LOCATION_ID;
+  const sameKey = (practitionerId: string | null) => practitionerId === o.key.practitionerId;
+
+  const exceptions: ScheduleExceptionInput[] = [];
+  for (const e of exRows) {
+    if (e.id == null || e.kind == null || sameKey(e.practitionerId)) continue; // fila del LEFT JOIN / la que se reemplaza
+    let ranges: ScheduleExceptionInput["ranges"] = null;
+    if (e.kind === "CUSTOM_HOURS") {
+      // JSON roto ⇒ día sin franjas, como el loader y `slotBlockedInTx` (cerrar de más es recuperable).
+      const parsed = ExceptionRangesJson.safeParse(e.ranges);
+      ranges = parsed.success
+        ? parsed.data
+            .filter((r) => r.startMin < r.endMin)
+            .map((r) => ({ startMin: r.startMin, endMin: r.endMin, locationId: resolveLocation(r.locationId) }))
+        : [];
+    }
+    exceptions.push({ id: e.id, practitionerId: e.practitionerId, date: o.key.date, kind: e.kind, ranges, reason: null });
+  }
+  if (o.after) {
+    exceptions.push({
+      id: "after-write",
+      practitionerId: o.key.practitionerId,
+      date: o.key.date,
+      kind: o.after.kind,
+      ranges:
+        o.after.kind === "CUSTOM_HOURS"
+          ? (o.after.ranges ?? []).map((r) => ({ startMin: r.startMin, endMin: r.endMin, locationId: resolveLocation(r.locationId) }))
+          : null,
+      reason: null,
+    });
+  }
+
+  return holds.flatMap((h) => {
+    const verdict = slotBlockedVerdict({
+      practitionerId: h.practitionerId,
+      locationId: resolveLocation(h.locationId),
+      start: h.scheduledFor,
+      end: new Date(h.scheduledFor.getTime() + h.durationMin * 60_000),
+      blocks: [],
+      exceptions,
+    });
+    return verdict.blocked
+      ? [{ id: h.id, practitionerId: h.practitionerId, scheduledFor: h.scheduledFor.toISOString(), kind: h.kind }]
+      : [];
+  });
+}
+
+/** El aviso de `cancelPaymentHolds: false`: las que se anulan + las de pago en curso, con el copy de K. */
+function holdConfirmOf(holds: ExceptionPaymentHold[]): ExceptionHoldConfirm {
+  const inFlight = holds.filter((h) => h.kind === "in-flight").length;
+  const cancellable = holds.length - inFlight;
+  const error = [cancellable > 0 ? HOLDS_COPY.warn(cancellable) : null, inFlight > 0 ? HOLDS_COPY.inFlight(inFlight) : null]
+    .filter((x): x is string => x != null)
+    .join(" ");
+  return { ok: false, error, needsHoldConfirm: true, paymentHolds: { count: holds.length, inFlight, bookings: holds } };
+}
+
+type HoldsCancelled = ExceptionHoldsDone["paymentHolds"] & { chargeIds: string[]; refs: BookingChangeRef[] };
+
+/**
+ * En la tx del write, DESPUÉS de escribir la excepción: anula las `cancellable` con su cobro (`cancelBookingsInTx` con
+ * `liveCharges: slot_blocked`, audit `booking.cancel.slotBlocked` en la misma tx; Booking FOR UPDATE id asc →
+ * OnlineCharge, C2 (1e)). Las `in-flight` no se tocan (el guard de M18 no deja AUTHORIZED→CANCELLED). Los cobros a
+ * vencer en Mercado Pago (los anulados y los de pago en curso) se juntan ANTES de cancelar (`holdChargeIdsInTx`) y se
+ * vencen después del COMMIT (`afterHoldsCommitted`).
+ */
+async function cancelBlockedHoldsInTx(
+  tx: DbClient,
+  o: { tenantId: string; actorId: string | null; holds: ExceptionPaymentHold[]; reason: string }
+): Promise<HoldsCancelled> {
+  const inFlight = o.holds.filter((h) => h.kind === "in-flight").length;
+  if (o.holds.length === 0) return { cancelled: 0, inFlight, chargeIds: [], refs: [] };
+  const holdCharges = await holdChargeIdsInTx(tx, { tenantId: o.tenantId, bookingIds: o.holds.map((h) => h.id) });
+  const cancellable = o.holds.filter((h) => h.kind === "cancellable").map((h) => h.id);
+  if (cancellable.length === 0) return { cancelled: 0, inFlight, chargeIds: holdCharges, refs: [] };
+  const res = await cancelBookingsInTx(tx, {
+    tenantId: o.tenantId,
+    bookingIds: cancellable,
+    reason: o.reason,
+    actorId: o.actorId,
+    auditAction: ONLINE_PAYMENTS_AUDIT.bookingCancelSlotBlocked,
+    liveCharges: { cancelReason: "slot_blocked" },
+  });
+  return {
+    cancelled: res.cancelled.length,
+    inFlight,
+    chargeIds: [...new Set([...holdCharges, ...res.cancelledChargeIds])].sort(),
+    refs: res.cancelled.map((c) => ({
+      bookingId: c.id,
+      practitionerId: c.practitionerId,
+      scheduledFor: c.scheduledFor,
+      roomId: c.roomId,
+      // Como el candado (CF4 A.4): push «Se cancelaron N turnos tuyos» al profesional; si cerró su propio día, el
+      // despachador lo descarta.
+      notify: "cancelled" as const,
+    })),
+  };
+}
+
+/** Después del COMMIT: realtime + caches de los turnos anulados y vencer las preferencias (best effort, nunca tira). */
+async function afterHoldsCommitted(
+  tenantId: string,
+  actor: { userId: string | null; practitionerId: string | null },
+  done: HoldsCancelled
+): Promise<void> {
+  if (done.refs.length > 0) {
+    // `?? null` como el candado: `by` acepta null («no atiende»), y el guard IAM-4a no deja el id crudo como valor.
+    await afterBookingsCommitted(tenantId, done.refs, {
+      by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null },
+    });
+  }
+  if (done.chargeIds.length > 0) await expirePreferencesBestEffort(tenantId, done.chargeIds);
+}
+
 /**
  * Excepciones entre `from` y `to` (DayKeys AR, inclusive). Con
  * `practitionerId`: las de ese profesional + las de todo el consultorio.
@@ -834,13 +1055,21 @@ export async function listExceptions(range: {
  * sumo una por clave (índices únicos parciales `ScheduleException_*_key`);
  * como Prisma no puede hacer `upsert` sobre un índice parcial, se busca y se
  * actualiza o crea bajo un advisory lock de la clave.
+ *
+ * CF5 EXC: si la excepción deja afuera reservas del turnero que se están pagando, `cancelPaymentHolds` decide
+ * (`ExceptionHoldsOptions`): `false` → `ExceptionHoldConfirm` sin escribir; `true`/omitido → guarda y las anula
+ * (ver «reservas en pasarela frente a la excepción» arriba). Locks: cap (alcance) → sedes compartido → room-schedule
+ * → schedexc → Booking → OnlineCharge (C2 (1e)).
  */
 export async function upsertException(...args: Parameters<typeof upsertExceptionImpl>): ReturnType<typeof upsertExceptionImpl> {
   return withReadOnlyResult(() => withSupportWritable("lib/practitioner-schedule.ts#upsertException", () => upsertExceptionImpl(...args)));
 }
 
-async function upsertExceptionImpl(raw: UpsertExceptionRaw): Promise<ActionResult<{ id: string }>> {
+async function upsertExceptionImpl(
+  raw: UpsertExceptionRaw
+): Promise<ActionResult<{ id: string } & ExceptionHoldsDone> | ExceptionHoldConfirm> {
   const actor = await getActor();
+  const now = new Date();
   const parsed = UpsertExceptionInput.safeParse(raw);
   if (!parsed.success) {
     const rawPid = (raw as { practitionerId?: unknown } | null)?.practitionerId;
@@ -882,8 +1111,16 @@ async function upsertExceptionImpl(raw: UpsertExceptionRaw): Promise<ActionResul
 
   try {
     const res = await runWithRls(actor.tenantId, async (tx) => {
+      // CF5 EXC (C2 (1e), F8): el cupo del alcance PRIMERO (el profesional o todos, ese día): la misma clave que toma
+      // el webhook de Mercado Pago antes de confirmar una reserva. Sin esto la excepción no se serializaba con él.
+      // Un `practitionerId` ajeno todavía no validado solo toma claves inocuas (hash con el tenant del actor).
+      await lockCapacityScopeInTx(tx, {
+        tenantId: actor.tenantId,
+        practitionerIds: await exceptionScopePractitionerIds(tx, actor.tenantId, input.practitionerId),
+        dayKeys: [input.date],
+      });
       await lockTenantLocationsShared(tx, actor.tenantId);
-      // Orden fijo: sedes compartido → room-schedule → schedexc (ver "Salas en franjas").
+      // Orden fijo: cap → sedes compartido → room-schedule → schedexc (ver "Salas en franjas").
       if (roomIds.length > 0) await lockKey(tx, roomScheduleLockKey(actor.tenantId));
       await lockKey(tx, `kinesoft:schedexc:${actor.tenantId}:${input.practitionerId ?? "*"}:${input.date}`);
       if (input.practitionerId && !(await findBookablePractitioner(tx, actor, input.practitionerId, via))) {
@@ -979,6 +1216,23 @@ async function upsertExceptionImpl(raw: UpsertExceptionRaw): Promise<ActionResul
           }
         }
       }
+      // CF5 EXC: reservas en pasarela que esta excepción (ya validada) deja afuera. ANTES de escribir: con `false` se
+      // aborta sin tocar nada y la UI pregunta.
+      const holds = await blockedHoldsInTx(tx, {
+        tenantId: actor.tenantId,
+        key: { practitionerId: input.practitionerId, date: input.date },
+        after: { kind: input.kind, ranges },
+        now,
+      });
+      if (holds.length > 0 && input.cancelPaymentHolds === false) throw new Abort(holdConfirmOf(holds));
+      const cancelHolds = () =>
+        cancelBlockedHoldsInTx(tx, {
+          tenantId: actor.tenantId,
+          actorId: actor.userId,
+          holds,
+          reason: `${input.kind === "CLOSED" ? "Día cerrado" : "Horario especial"} del ${input.date}`,
+        });
+
       const data = {
         kind: input.kind,
         // Json nullable: null de SQL es `Prisma.DbNull` (un `null` JS sería JSON null).
@@ -1007,7 +1261,7 @@ async function upsertExceptionImpl(raw: UpsertExceptionRaw): Promise<ActionResul
           data,
         });
         await auditSelf(existing.id, false);
-        return { id: existing.id, created: false };
+        return { id: existing.id, created: false, holds: await cancelHolds() };
       }
       const row = await tx.scheduleException.create({
         data: {
@@ -1020,10 +1274,14 @@ async function upsertExceptionImpl(raw: UpsertExceptionRaw): Promise<ActionResul
         select: { id: true },
       });
       await auditSelf(row.id, true);
-      return { id: row.id, created: true };
+      return { id: row.id, created: true, holds: await cancelHolds() };
     });
     revalidateAll();
-    return { ok: true, data: { id: res.id } };
+    await afterHoldsCommitted(actor.tenantId, actor, res.holds);
+    return {
+      ok: true,
+      data: { id: res.id, paymentHolds: { cancelled: res.holds.cancelled, inFlight: res.holds.inFlight } },
+    };
   } catch (e) {
     // EV1-E2 (readonly-residual-actions): modo lectura / soporte → su copy, no el genérico de abajo.
     const ro = readOnlyFailure(e);
@@ -1042,8 +1300,19 @@ export async function deleteException(...args: Parameters<typeof deleteException
   return withReadOnlyResult(() => withSupportWritable("lib/practitioner-schedule.ts#deleteException", () => deleteExceptionImpl(...args)));
 }
 
-async function deleteExceptionImpl(id: string): Promise<ActionResult> {
+/**
+ * CF5 EXC: borrar la excepción PROPIA de un profesional deja regir la de todo el consultorio de ese día, si hay: un
+ * CERRADO o un horario especial más chico también le cierra el día (el otro camino de este archivo que puede tapar una
+ * reserva en pasarela). Mismo trato que `upsertException`: `opts.cancelPaymentHolds` (`false` → aviso sin borrar;
+ * `true`/omitido → borra y anula) y el cupo de (profesional, día) ANTES de escribir. Borrar la del consultorio solo
+ * abre (cada profesional vuelve a su excepción propia o a su plantilla, que no se mira: D-CF5-11): sin locks nuevos.
+ */
+async function deleteExceptionImpl(
+  id: string,
+  opts?: ExceptionHoldsOptions
+): Promise<ActionResult<ExceptionHoldsDone> | ExceptionHoldConfirm> {
   const actor = await getActor();
+  const now = new Date();
   const caps = await capabilitiesForActor(actor);
   const config = caps.has("schedule.configure");
   // CF3 AU-S: sin «Configuración» y sin profesional propio (Secretaria, Facturación, soporte) → el 403 de siempre, sin
@@ -1051,7 +1320,10 @@ async function deleteExceptionImpl(id: string): Promise<ActionResult> {
   if (!config && !actor.practitionerId) throw new ForbiddenError(SELF_WRITE_MSG);
   const idOk = EntityId.safeParse(id);
   if (!idOk.success) return { ok: false, error: "Excepción no encontrada." };
-  const deleted = await runWithRls(actor.tenantId, async (tx) => {
+  const optsOk = ExceptionHoldsOptionsSchema.safeParse(opts);
+  if (!optsOk.success) return { ok: false, error: "Datos inválidos" };
+  const cancelPaymentHolds = optsOk.data?.cancelPaymentHolds;
+  const out = await runWithRls(actor.tenantId, async (tx) => {
     const row = await tx.scheduleException.findFirst({
       where: { id: idOk.data, tenantId: actor.tenantId },
       select: { id: true, practitionerId: true, date: true, kind: true },
@@ -1067,6 +1339,23 @@ async function deleteExceptionImpl(id: string): Promise<ActionResult> {
         (await findBookablePractitioner(tx, actor, row.practitionerId!, via));
       if (!mine) throw new ForbiddenError(SELF_WRITE_MSG);
     }
+    const dayKey = dbDateToDayKey(row.date);
+    let holds: ExceptionPaymentHold[] = [];
+    if (row.practitionerId) {
+      // Cupo (profesional, día) antes del write (C2 (1e)). Lo de antes son lecturas sin lock. Con el cupo tomado, un
+      // upsert de la misma clave o de todo el consultorio ese día espera (toma el mismo cupo), así que las excepciones
+      // que lee `blockedHoldsInTx` no cambian hasta el COMMIT. Si otro borró la fila en el medio, el deleteMany no
+      // borra nada y las reservas se evalúan igual contra lo que queda (correcto: es lo que rige).
+      await lockCapacityScopeInTx(tx, { tenantId: actor.tenantId, practitionerIds: [row.practitionerId], dayKeys: [dayKey] });
+      holds = await blockedHoldsInTx(tx, {
+        tenantId: actor.tenantId,
+        key: { practitionerId: row.practitionerId, date: dayKey },
+        after: null,
+        now,
+      });
+      // Nada escrito todavía: devolver sin escribir es el aviso (la tx solo tomó locks y leyó).
+      if (holds.length > 0 && cancelPaymentHolds === false) return { kind: "confirm" as const, confirm: holdConfirmOf(holds) };
+    }
     await tx.scheduleException.deleteMany({ where: { id: row.id, tenantId: actor.tenantId } });
     if (via === "self") {
       await auditInTx(tx, {
@@ -1075,14 +1364,22 @@ async function deleteExceptionImpl(id: string): Promise<ActionResult> {
         action: "scheduleException.delete",
         entity: "ScheduleException",
         entityId: row.id,
-        payload: { via, practitionerId: row.practitionerId, date: dbDateToDayKey(row.date), kind: row.kind },
+        payload: { via, practitionerId: row.practitionerId, date: dayKey, kind: row.kind },
       });
     }
-    return row;
+    const done = await cancelBlockedHoldsInTx(tx, {
+      tenantId: actor.tenantId,
+      actorId: actor.userId,
+      holds,
+      reason: `Excepción borrada del ${dayKey}: rige la de todo el consultorio`,
+    });
+    return { kind: "done" as const, done };
   });
-  if (!deleted) return { ok: false, error: "Excepción no encontrada." };
+  if (!out) return { ok: false, error: "Excepción no encontrada." };
+  if (out.kind === "confirm") return out.confirm;
   revalidateAll();
-  return { ok: true, data: undefined };
+  await afterHoldsCommitted(actor.tenantId, actor, out.done);
+  return { ok: true, data: { paymentHolds: { cancelled: out.done.cancelled, inFlight: out.done.inFlight } } };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

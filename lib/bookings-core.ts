@@ -1613,10 +1613,16 @@ export async function applyBookingUpdateInTx(
     // T5 (§25.8): lo mismo con un cobro online (`OnlineCharge_booking_tenant_patient_fkey`: el cobro es del paciente de
     // ESE turno y nunca se borra). Se pliega a la MISMA sentencia (dos EXISTS): +0 sentencias en esta rama. Un guest no
     // puede tener cobros (exigen paciente).
+    //
+    // CF5 BK (M26): las DOS columnas, no el turno efectivo. La FK compuesta nueva de M26
+    // (`OnlineCharge_imputed_booking_tenant_patient_fkey`: imputedBookingId, tenantId, patientId) también es RESTRICT:
+    // un cobro imputado A este turno lo ata a su paciente, y uno imputado a OTRO turno sigue atándolo por `bookingId`.
+    // Antes el destino seguía hasta el UPDATE y lo frenaba la FK (23503 → P2003 atrapado afuera, con +8 sentencias y la
+    // tx perdida); el predicado efectivo dejaría pasar el origen. Misma sentencia: +0.
     if (before.patientId != null) {
       const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean }[]>`
         SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = ${actor.tenantId} AND n."bookingId" = ${id}) AS "note",
-          EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND c."bookingId" = ${id}) AS "charge"`;
+          EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id})) AS "charge"`;
       // EV2-Z a1: `clinical` viaja para que el action no le revele a quien no ve HC (Secretaria) que el turno tiene
       // evolución: sin clínico recibe el copy genérico de «datos clínicos» (CLINICAL_RELINK_ERROR).
       if (links.note) return { kind: "clinical-note-patient", clinical: gate.clinical };

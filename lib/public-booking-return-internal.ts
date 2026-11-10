@@ -8,8 +8,8 @@ import { logger } from "@/lib/logger";
 import { rateLimit } from "@/lib/rate-limit";
 import { isPublicReservation } from "@/lib/booking-capacity";
 import { consumeConnectWebhook } from "@/lib/mp-connect/consume";
-import { openTurneroPreference } from "@/lib/public-booking-charge-internal";
-import { publicPayRetryStep } from "@/lib/public-booking-payment";
+import { publicPayRetryStep, publicPayRetryUrl } from "@/lib/public-booking-payment";
+import { slotBlockedInTx } from "@/lib/slot-holds-internal";
 import type { ChargeStatus } from "@/lib/online-charge-logic";
 import type { PublicPayRetryView } from "@/lib/public-booking-types";
 
@@ -25,6 +25,9 @@ import type { PublicPayRetryView } from "@/lib/public-booking-types";
  *     se imputa donde corresponde, igual que si hubiera llegado su webhook. `status=approved` de la URL ni se lee.
  *   - `loadPublicPayRetry` (`/failed`, `/pending`, también `/ok` si el pago no se aprobó): «Intentar de nuevo» reabre
  *     el pago de la MISMA reserva mientras quede pasarela (`publicPayRetryStep`); si no, «Elegir otro horario».
+ *     CF5 (F6, D-CF5-12): el botón ya no lleva al `checkoutUrl` sino a `/booking/<id>/pagar` (POST), que antes de
+ *     reabrir le pregunta a Mercado Pago si ya hay un pago (`lib/public-booking-retry-internal.ts`). Esta lectura no
+ *     llama a MP nunca: la preferencia (y su creación si MP estaba caído al reservar) la resuelve `/pagar`.
  *
  * Nunca tiran: la página tiene que mostrarse aunque MP o la base fallen (el poller y el webhook siguen).
  */
@@ -54,10 +57,17 @@ export type ConfirmReturnResult = "applied" | "replay" | "ignored" | "mismatch" 
 const RETURN_IP_LIMIT = { limit: 20, windowMs: 60_000 };
 const RETURN_BOOKING_LIMIT = { limit: 5, windowMs: 10 * 60_000 };
 
-async function mpCallBudget(bookingId: string): Promise<boolean> {
+/**
+ * CF5 (PUB): `scope` separa el tope por reserva de `/pagar` (`"pay"`) del de las páginas de regreso (`"return"`). Con
+ * una sola cuenta, un ciclo normal (regreso a `/failed?payment_id=…` + «Intentar de nuevo») gastaba 2 de las 5 cargas y
+ * el tercer intento dentro de la pasarela de 15 min ya no podía ni verificar el pago. Cada `/pagar` cuesta hasta 3
+ * llamadas (vencer, buscar, reabrir): 5 por reserva cada 10 min = ≤ 15 llamadas, y el tope por IP es el mismo para las
+ * dos (20/min).
+ */
+export async function mpCallBudget(bookingId: string, scope: "return" | "pay" = "return"): Promise<boolean> {
   const ip = await rateLimit(`pub:return:${clientIp(headers())}`, RETURN_IP_LIMIT);
   if (!ip.ok) return false;
-  const booking = await rateLimit(`pub:return:b:${bookingId}`, RETURN_BOOKING_LIMIT);
+  const booking = await rateLimit(`pub:${scope}:b:${bookingId}`, RETURN_BOOKING_LIMIT);
   return booking.ok;
 }
 
@@ -87,7 +97,8 @@ export async function confirmReturnedPayment(bookingId: string, paymentId: strin
     // Cada regreso cuesta un GET a MP con el token del vendedor: tope por IP y por reserva (`mpCallBudget`), aparte del
     // poller del estado. Después de los cortes de arriba, así una carga que no iba a consultar no gasta presupuesto.
     if (!(await mpCallBudget(bookingId))) return "skipped";
-    const r = await consumeConnectWebhook({ acct: c.mpAccount.webhookRef, paymentId });
+    // CF5 (H-MPX-2): `request`, no `webhook`: una marca de REAUTH desde acá la audita como pedido del paciente.
+    const r = await consumeConnectWebhook({ acct: c.mpAccount.webhookRef, paymentId, source: "request" });
     return r.status === 503 ? "retry" : r.result;
   } catch (e) {
     logger.error("booking.public.return_confirm_failed", { bookingId, err: e instanceof Error ? e.name : "unknown" });
@@ -107,35 +118,53 @@ export async function loadPublicPayRetry(bookingId: string, now: Date = new Date
         createdAt: true,
         patientId: true,
         idempotencyKey: true,
+        // CF5 (D-CF5-9): el horario de la reserva para ver si un bloqueo la tapa (columnas de la MISMA lectura).
+        practitionerId: true,
+        locationId: true,
+        scheduledFor: true,
+        durationMin: true,
         tenant: { select: { slug: true } },
         onlineCharges: {
           where: { origin: "TURNERO" },
           take: 1,
-          select: { id: true, status: true, checkoutUrl: true },
+          select: { id: true, status: true, cancelReason: true },
         },
       },
     });
     if (!b || !isPublicReservation(b)) return null;
     const c = b.onlineCharges[0] ?? null;
+    // CF5 (D-CF5-9): una reserva todavía PENDING con su cobro vivo puede haber quedado bajo un bloqueo que no la anuló
+    // (creado antes de CF5, o por un camino que no mira reservas). Ofrecerle «Intentar de nuevo» sería mandarla a pagar
+    // un horario que el profesional sacó: se le dice «bloqueó ese horario» (+2 sentencias, solo en ese caso; `/pagar` la
+    // anula si el paciente igual insiste). Sin los locks de cupo: es una lectura para mostrar, no decide nada.
+    const blocked =
+      !!c &&
+      b.status === "PENDING" &&
+      c.status === "ACTIVE" &&
+      (
+        await slotBlockedInTx(prisma, {
+          tenantId: b.tenantId,
+          practitionerId: b.practitionerId,
+          locationId: b.locationId,
+          start: b.scheduledFor,
+          end: new Date(b.scheduledFor.getTime() + b.durationMin * 60_000),
+        })
+      ).blocked;
     const step = publicPayRetryStep({
       bookingStatus: b.status,
       createdAt: b.createdAt,
-      charge: c && { status: c.status as ChargeStatus },
+      charge: c && { status: c.status as ChargeStatus, cancelReason: c.cancelReason },
+      blocked,
       now,
     });
     const bookAgainUrl = `/c/${b.tenant.slug}/booking`;
+    if (step.kind === "blocked") return { kind: "blocked", bookAgainUrl };
     if (step.kind === "expired") return { kind: "expired", bookAgainUrl };
     if (step.kind !== "retry" || !c) return null;
-    // La preferencia del cobro (vence con la pasarela, `turneroChargeExpiresAt`). Sin preferencia (MP estaba caído al
-    // reservar, TP-D29) se pide una para EL MISMO cobro; si MP sigue caído, no se ofrece el botón (el poller sigue).
-    if (c.checkoutUrl) return { kind: "retry", remainingMs: step.remainingMs, url: c.checkoutUrl };
-    // CF4 ZF1 (ZA-5): crearla cuesta un POST a MP desde una página anónima (cada carga de /failed, /pending y /ok sin
-    // aprobar): mismo presupuesto que el GET del pago. Sin presupuesto no se ofrece el botón en ESTA carga (el poller
-    // sigue). Dos cargas a la vez de la misma instancia piden UNA preferencia (single-flight en `openTurneroPreference`);
-    // entre instancias, el CAS de siempre deja una sola guardada y vence la otra.
-    if (!(await mpCallBudget(bookingId))) return null;
-    const pref = await openTurneroPreference({ tenantId: b.tenantId, chargeId: c.id, mode: "REQUIRED" });
-    return pref.ok ? { kind: "retry", remainingMs: step.remainingMs, url: pref.initPoint } : null;
+    // CF5 (F6, D-CF5-12): el botón va a `/pagar`, que vence la preferencia, busca un pago aprobado sin avisar y solo si
+    // no hay ninguno la reabre (o la crea, si MP estaba caído al reservar: TP-D29). Antes acá se devolvía el
+    // `checkoutUrl` tal cual (o se creaba la preferencia en cada carga anónima, ZA-5): el paciente podía pagar dos veces.
+    return { kind: "retry", remainingMs: step.remainingMs, url: publicPayRetryUrl(bookingId) };
   } catch (e) {
     logger.error("booking.public.retry_load_failed", { bookingId, err: e instanceof Error ? e.name : "unknown" });
     return null;

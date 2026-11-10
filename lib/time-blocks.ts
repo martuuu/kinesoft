@@ -6,11 +6,21 @@
  * los RESTA de las franjas; el turnero y Planes los tratan como bloqueo duro y
  * el staff puede confirmar encima como sobreturno (decisión 1, `allowBlocked`).
  *
- * Crear, listar y borrar (soft, `deletedAt`): `createTimeBlock` **no cancela
- * ni toca ningún turno**, devuelve los activos que quedaron debajo para que la
+ * Crear, listar y borrar (soft, `deletedAt`): `createTimeBlock` no cancela
+ * turnos de la agenda, devuelve los activos que quedaron debajo para que la
  * UI decida. El candado de día (B4.4: `previewDayLock` / `applyDayLock` /
- * `removeDayLock`, al final del archivo) es el único camino que cancela, con
+ * `removeDayLock`, al final del archivo) cancela por decisión del staff, con
  * preview recalculado y cancelación en la MISMA tx que crea el bloqueo.
+ *
+ * Excepción (CF5, D-CF5-9, decisión de Martin del 10-nov «avisar y anular»):
+ * las reservas online que se están PAGANDO debajo del bloqueo (`paymentHoldKind`)
+ * se anulan siempre, en la misma tx, con su cobro (`slot_blocked`) — en los dos
+ * flujos y aunque el candado elija «Mantener». Antes (F7) quedaban vivas, seguían
+ * reteniendo el cupo y el webhook de MP las confirmaba DENTRO del bloqueo.
+ * `createTimeBlock` avisa antes (`cancelPaymentHolds: false` → `needsHoldConfirm`
+ * sin escribir). Una con el pago en curso (AUTHORIZED) no se puede anular (guard
+ * de M18): queda, se avisa y se vence su preferencia después del COMMIT. Un
+ * bloqueo de SALA no mira reservas (no le saca el horario a nadie).
  *
  * Authz (`lib/capabilities.ts#canManageBlocksFor`):
  *   - PRACTITIONER (`agenda.manageOwnBlocks`): solo su propia agenda;
@@ -63,10 +73,15 @@ import { roomsEnabled } from "@/lib/tenant-modules";
 import { canManageBlocksFor, type Capability } from "@/lib/capabilities";
 import { isHoldingCapacity } from "@/lib/booking-capacity";
 import { lockTenantLocationsShared } from "@/lib/location-lock";
-import { lockCapacityAndRoomsMany, lockCapacityMany, roomKeysForWindow, type CapacityLockKey } from "@/lib/booking-cap-lock";
+import { lockCapacityAndRoomsMany, roomKeysForWindow } from "@/lib/booking-cap-lock";
+import { holdChargeIdsInTx, lockCapacityScopeInTx } from "@/lib/slot-holds-internal";
+import { paymentHoldKind } from "@/lib/slot-holds-logic";
+import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
+import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
+import { HOLDS_COPY } from "@/lib/online-payments-copy";
 import { BAD_ROOM_ERROR } from "@/lib/bookings-constants";
 import { dayKeyOf, dayKeyRange } from "@/lib/availability/day";
-import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
+import { cancelBookingsInTx, type CancelBookingsResult } from "@/lib/bookings-cancel-internal";
 import {
   afterAvailabilityCommitted,
   afterBookingsCommitted,
@@ -91,6 +106,8 @@ import {
   normalizeBlockWindow,
   type AffectedBooking,
   type ApplyDayLockResult,
+  type CreateTimeBlockActionResult,
+  type CreateTimeBlockHoldConfirm,
   type CreateTimeBlockResult,
   type DayLockAffected,
   type DayLockApplyData,
@@ -100,6 +117,7 @@ import {
   type DayLockPreview,
   type DayLockPreviewInput,
   type DayLockRemoveInput,
+  type PaymentHoldsOutcome,
   type RemoveDayLockData,
   type TimeBlockCreateInput,
   type TimeBlockDeleteInput,
@@ -137,11 +155,14 @@ async function emitAvailability(
   tenantId: string,
   practitionerId: string | null,
   startsAt: Date,
-  endsAt: Date
+  endsAt: Date,
+  // CF5: cuando el bloqueo además anuló reservas en pasarela, `afterBookingsCommitted` ya invalidó `bookingDays` en
+  // este request (el mismo criterio que el candado: no se repite).
+  opts?: { invalidateCaches?: boolean }
 ): Promise<void> {
   const first = dayKeyOf(startsAt);
   const last = dayKeyOf(new Date(Math.max(startsAt.getTime(), endsAt.getTime() - 1)));
-  await afterAvailabilityCommitted(tenantId, { practitionerId, day: first === last ? first : null });
+  await afterAvailabilityCommitted(tenantId, { practitionerId, day: first === last ? first : null }, opts);
 }
 
 /** Un solo profesional concreto → su id; "todos", sala o varios → null. */
@@ -265,41 +286,6 @@ function assertCanManageRoom(actor: Actor, caps: ReadonlySet<Capability>): void 
   }
 }
 
-/**
- * Locks de cupo (`lib/booking-cap-lock.ts`) de TODO el alcance de un bloqueo:
- * cada (profesional, servicio del tenant, día AR) — la misma clave que toman
- * create/update/batch de la agenda y el submit del turnero ANTES de contar y
- * escribir. Ver "Carrera bloqueo vs alta" en la cabecera del candado.
- * Orden fijo (profesional, servicio, día), ids con `sort()` por defecto: un
- * alta toma UNA clave (profesional, servicio) en días ascendentes y el
- * candado un solo día, así que ningún par de transacciones se espera en ciclo.
- * Va ANTES del lock de sedes (orden cupo → sedes de `lib/bookings.ts`).
- * Costo: profesionales × servicios × días — un bloqueo de 31 días para todos
- * en un consultorio chico son cientos de `pg_advisory_xact_lock` (baratos,
- * una ida y vuelta cada uno) en una acción rara; preferible a dejar entrar
- * un turno sin marca.
- */
-async function lockCapacityScope(
-  tx: DbClient,
-  o: { tenantId: string; practitionerIds: string[]; dayKeys: string[] }
-): Promise<void> {
-  const serviceIds = (await tx.service.findMany({ where: { tenantId: o.tenantId }, select: { id: true } })).map(
-    (x) => x.id
-  );
-  const keys: CapacityLockKey[] = [];
-  for (const practitionerId of o.practitionerIds) {
-    for (const serviceId of serviceIds) {
-      for (const dayKey of o.dayKeys) keys.push({ tenantId: o.tenantId, practitionerId, serviceId, dayKey });
-    }
-  }
-  // CF-LOCK: antes era un `pg_advisory_xact_lock` por clave (una ida y vuelta cada una). Con el candado de rango (31
-  // días × profesionales × servicios) eso eran cientos o miles de sentencias en una tx. `lockCapacityMany` toma las
-  // MISMAS claves en el MISMO orden global del contrato C2 (`orderedCapacityLockKeys`: tenant, profesional, servicio,
-  // día, por componente — el de los `for` con `sort()` de antes) en UNA sentencia, y espera en la primera ocupada sin
-  // tener tomadas las siguientes. Dedup incluido.
-  await lockCapacityMany(tx, keys);
-}
-
 // Mismo criterio de "cobro registrado" que `cancelBookingsInTx` (H1): acá solo
 // sirve para AVISAR en el preview; la barrera real es la de la cancelación.
 const MONEY = new Set(["PAID", "AUTHORIZED", "REFUNDED"]);
@@ -400,7 +386,96 @@ async function findAffectedBookings(
         (b.payment != null && MONEY.has(b.payment.status)) ||
         b.onlineDepositCents > 0,
       inPlan: b.programId != null,
+      // CF5 (D-CF5-9): reserva en pasarela, con las columnas que ya trae el select (0 sentencias). Un bloqueo de SALA no
+      // mira reservas: no le saca el horario al profesional, así que no hay nada que anular ni avisar.
+      paymentHold: o.roomId ? null : paymentHoldKind(b, o.now),
     }));
+}
+
+/**
+ * CF5 (D-CF5-9): anula, dentro de la tx del bloqueo y CON los locks de cupo tomados, las reservas en pasarela de
+ * `holds` (las `paymentHold` de `findAffectedBookings`):
+ *   1. `holdChargeIdsInTx` ANTES de cancelar (después los anulados ya son CANCELLED y no vuelven): los cobros del
+ *      turnero ACTIVE y AUTHORIZED, cuyas preferencias el caller vence DESPUÉS del COMMIT. Los AUTHORIZED también: el
+ *      pago en curso no se puede anular, pero sin vencer la preferencia el paciente podría reintentar y pagar otra vez;
+ *   2. `cancelBookingsInTx` solo con las `cancellable`, con `liveCharges: slot_blocked` (el paciente ve «El profesional
+ *      bloqueó ese horario», `turneroReplayStep`) y el audit `booking.cancel.slotBlocked`. Las `in-flight` ni se pasan:
+ *      saldrían como `has-payment` y el guard de M18 no deja AUTHORIZED→CANCELLED.
+ * Orden de locks (C2 (1e)): cupo → [sedes] → Booking FOR UPDATE (id asc) → UPDATE OnlineCharge, el del webhook.
+ */
+async function cancelPaymentHoldsInTx(
+  tx: DbClient,
+  o: { tenantId: string; holds: readonly DayLockAffected[]; reason: string; actorId: string | null }
+): Promise<{
+  cancelled: CancelBookingsResult["cancelled"];
+  skipped: CancelBookingsResult["skipped"];
+  chargeIds: string[];
+  inFlight: number;
+}> {
+  const inFlight = o.holds.filter((h) => h.paymentHold === "in-flight").length;
+  if (o.holds.length === 0) return { cancelled: [], skipped: [], chargeIds: [], inFlight };
+  const holdCharges = await holdChargeIdsInTx(tx, { tenantId: o.tenantId, bookingIds: o.holds.map((h) => h.id) });
+  const cancellable = o.holds.filter((h) => h.paymentHold === "cancellable").map((h) => h.id);
+  if (cancellable.length === 0) return { cancelled: [], skipped: [], chargeIds: holdCharges, inFlight };
+  const res = await cancelBookingsInTx(tx, {
+    tenantId: o.tenantId,
+    bookingIds: cancellable,
+    reason: o.reason,
+    actorId: o.actorId,
+    auditAction: ONLINE_PAYMENTS_AUDIT.bookingCancelSlotBlocked,
+    liveCharges: { cancelReason: "slot_blocked" },
+  });
+  return {
+    cancelled: res.cancelled,
+    skipped: res.skipped,
+    // Unión: un LINK vivo de la reserva (raro, pero `liveCharges` lo anula) no sale en `holdChargeIdsInTx`.
+    chargeIds: [...new Set([...holdCharges, ...res.cancelledChargeIds])].sort(),
+    inFlight,
+  };
+}
+
+/** Refs del publish realtime (SV06b) de turnos cancelados bajo lock (fechas `Date` y sala de la fila). */
+function cancelledRefs(cancelled: CancelBookingsResult["cancelled"]): BookingChangeRef[] {
+  return cancelled
+    .map((c) => ({
+      bookingId: c.id,
+      practitionerId: c.practitionerId,
+      scheduledFor: c.scheduledFor,
+      roomId: c.roomId,
+      // CF4 (A.4): push «Se cancelaron N turnos tuyos» (uno por profesional por commit); si el bloqueo lo puso el
+      // propio profesional sobre su agenda, el despachador lo descarta.
+      notify: "cancelled" as const,
+    }))
+    .sort((a, b) => a.bookingId.localeCompare(b.bookingId));
+}
+
+/** Aviso previo de `createTimeBlock` (`HOLDS_COPY`): las que se anulan y, si hay, las que tienen el pago en curso. */
+function holdsWarning(count: number, inFlight: number): string {
+  // CF5 (INT): «se van a anular» cuenta solo las anulables; las que tienen el pago en curso no se anulan (D-CF5-9) y van
+  // con su propia frase. Mismo criterio que `holdConfirmOf` de las excepciones.
+  const cancellable = count - inFlight;
+  return [cancellable > 0 ? HOLDS_COPY.warn(cancellable) : null, inFlight > 0 ? HOLDS_COPY.inFlight(inFlight) : null]
+    .filter((x): x is string => x != null)
+    .join(" ");
+}
+
+/**
+ * Vence en MP, DESPUÉS del COMMIT, las preferencias de los cobros de las reservas anuladas o con el pago en curso.
+ * `expirePreferencesBestEffort` nunca tira; el `catch` es cinturón: el bloqueo ya está commiteado y la respuesta al
+ * staff no puede depender de MP. Si no se vence, el cobro ya
+ * quedó CANCELLED (o la reserva sin cupo para confirmar): un pago que igual entre lo frena el respaldo de la
+ * confirmación (`slotBlockedVerdict`) y queda visible para reintegrar.
+ */
+async function expireHoldPreferences(tenantId: string, chargeIds: string[], where: string): Promise<void> {
+  if (chargeIds.length === 0) return;
+  try {
+    await expirePreferencesBestEffort(tenantId, chargeIds);
+  } catch (err) {
+    logger.warn(`${where}: no se pudieron vencer las preferencias de las reservas en pasarela`, {
+      tenantId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 export async function listTimeBlocks(
@@ -446,13 +521,11 @@ export async function listTimeBlocks(
 
 // BO3-F: el cuerpo va en `createTimeBlockImpl`; el wrapper convierte el ReadOnlyModeError (modo lectura / soporte)
 // en `{ ok:false, error }` para que en prod Next no redacte el mensaje (lib/read-only-result.ts).
-export async function createTimeBlock(...args: Parameters<typeof createTimeBlockImpl>): Promise<ActionResult<CreateTimeBlockResult>> {
+export async function createTimeBlock(...args: Parameters<typeof createTimeBlockImpl>): Promise<CreateTimeBlockActionResult> {
   return withReadOnlyResult(() => createTimeBlockImpl(...args));
 }
 
-async function createTimeBlockImpl(
-  raw: TimeBlockCreateInput
-): Promise<ActionResult<CreateTimeBlockResult>> {
+async function createTimeBlockImpl(raw: TimeBlockCreateInput): Promise<CreateTimeBlockActionResult> {
   const parsed = TimeBlockCreate.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, error: "Datos inválidos", fieldErrors: parsed.error.flatten().fieldErrors };
@@ -500,11 +573,15 @@ async function createTimeBlockImpl(
 
   type TxOut =
     | { kind: "error"; error: string }
+    | { kind: "holds"; holds: CreateTimeBlockHoldConfirm["paymentHolds"] }
     | {
         kind: "ok";
         ids: string[];
         locationId: string | null;
         affected: CreateTimeBlockResult["affected"];
+        paymentHolds: PaymentHoldsOutcome;
+        refs: BookingChangeRef[];
+        chargeIds: string[];
       };
   let out: TxOut;
   try {
@@ -534,7 +611,7 @@ async function createTimeBlockImpl(
         // veía a ella: el turno entraba sin marca de sobreturno y sin figurar en
         // `affected`. Con ellos: o el alta entró antes (esperamos su COMMIT y
         // `findAffectedBookings` la reporta) o espera el nuestro y ve el bloqueo.
-        await lockCapacityScope(tx, {
+        await lockCapacityScopeInTx(tx, {
           tenantId,
           practitionerIds: targets.includes(null)
             ? (await tx.practitioner.findMany({ where: { tenantId }, select: { id: true } })).map((p) => p.id)
@@ -549,6 +626,38 @@ async function createTimeBlockImpl(
           if (!loc.ok) return { kind: "error", error: loc.error };
           locationIsPrimary = loc.isPrimary;
         }
+      }
+
+      // Turnos activos debajo del bloqueo, ANTES de escribir (CF5): con reservas en pasarela y `cancelPaymentHolds:
+      // false` se vuelve sin crear nada. Bajo los locks de cupo: una reserva del turnero en vuelo o ya entró (y sale
+      // acá) o espera nuestro COMMIT y ve el bloqueo. El resto sigue siendo SOLO lectura (el candado B4.4 decide).
+      const hit = await findAffectedBookings(tx, {
+        tenantId,
+        startsAt: win.startsAt,
+        endsAt: win.endsAt,
+        practitionerIds: targets.includes(null) ? null : pracIds,
+        locationId,
+        locationIsPrimary,
+        roomId,
+        now,
+      });
+      const holds = hit.filter((b) => b.paymentHold != null);
+      if (holds.length > 0 && input.cancelPaymentHolds === false) {
+        return {
+          kind: "holds",
+          holds: {
+            count: holds.length,
+            inFlight: holds.filter((b) => b.paymentHold === "in-flight").length,
+            bookings: holds.slice(0, AFFECTED_LIST_LIMIT).map((b) => ({
+              id: b.id,
+              practitionerId: b.practitionerId,
+              scheduledFor: b.scheduledFor,
+              durationMin: b.durationMin,
+              patientName: b.patientName,
+              paymentHold: b.paymentHold!,
+            })),
+          },
+        };
       }
 
       const ids: string[] = [];
@@ -571,25 +680,32 @@ async function createTimeBlockImpl(
         ids.push(row.id);
       }
 
-      // Turnos activos debajo del bloqueo — SOLO lectura (el candado B4.4 decide).
-      const hit = await findAffectedBookings(tx, {
+      // CF5 (D-CF5-9 / D-CF5-13): con `true` o sin el flag, las reservas en pasarela se anulan en esta misma tx.
+      const held = await cancelPaymentHoldsInTx(tx, {
         tenantId,
-        startsAt: win.startsAt,
-        endsAt: win.endsAt,
-        practitionerIds: targets.includes(null) ? null : pracIds,
-        locationId,
-        locationIsPrimary,
-        roomId,
-        now,
+        holds,
+        reason: `Bloqueo de horario${input.reason ? `: ${input.reason}` : ""}`,
+        actorId: actor.userId,
       });
-      const bookings: AffectedBooking[] = hit.slice(0, AFFECTED_LIST_LIMIT).map((b) => ({
+      // Lo que quedó debajo: sin las anuladas (ya no ocupan el horario). Las del pago en curso siguen.
+      const gone = new Set(held.cancelled.map((c) => c.id));
+      const remaining = hit.filter((b) => !gone.has(b.id));
+      const bookings: AffectedBooking[] = remaining.slice(0, AFFECTED_LIST_LIMIT).map((b) => ({
         id: b.id,
         practitionerId: b.practitionerId,
         scheduledFor: b.scheduledFor,
         durationMin: b.durationMin,
         patientName: b.patientName,
       }));
-      return { kind: "ok", ids, locationId, affected: { count: hit.length, bookings } };
+      return {
+        kind: "ok",
+        ids,
+        locationId,
+        affected: { count: remaining.length, bookings },
+        paymentHolds: { cancelled: held.cancelled.length, inFlight: held.inFlight },
+        refs: cancelledRefs(held.cancelled),
+        chargeIds: held.chargeIds,
+      };
     });
   } catch (e) {
     // BO3-F: el modo lectura / soporte sube al wrapper con su copy (no el genérico de acá).
@@ -598,11 +714,34 @@ async function createTimeBlockImpl(
     return { ok: false, error: "No pudimos crear el bloqueo." };
   }
   if (out.kind === "error") return { ok: false, error: out.error };
+  if (out.kind === "holds") {
+    return {
+      ok: false,
+      error: holdsWarning(out.holds.count, out.holds.inFlight),
+      needsHoldConfirm: true,
+      paymentHolds: out.holds,
+    };
+  }
 
+  // CF5: primero vencer las preferencias (achica la ventana en la que el paciente todavía puede pagar en MP).
+  await expireHoldPreferences(tenantId, out.chargeIds, "timeBlock.create");
   revalidatePath("/agenda");
-  // SV06b: el alta no toca turnos, pero cambia los slots (o la ocupación de la
-  // sala): las agendas abiertas hacen `router.refresh()` al recibirlo.
-  await emitAvailability(tenantId, availabilityScopeOf(targets, roomId), win.startsAt, win.endsAt);
+  // CF5: si se anularon reservas en pasarela, publicarlas como el candado (invalida `bookingDays` + `dashboard` y avisa
+  // a las agendas abiertas). Sin anuladas, nada cambia respecto de antes: ningún publish de turnos.
+  if (out.refs.length > 0) {
+    await afterBookingsCommitted(tenantId, out.refs, {
+      by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null },
+    });
+  }
+  // SV06b: el alta no toca turnos de la agenda, pero cambia los slots (o la
+  // ocupación de la sala): las agendas abiertas hacen `router.refresh()` al recibirlo.
+  await emitAvailability(
+    tenantId,
+    availabilityScopeOf(targets, roomId),
+    win.startsAt,
+    win.endsAt,
+    out.refs.length > 0 ? { invalidateCaches: false } : undefined
+  );
   return {
     ok: true,
     data: {
@@ -611,6 +750,7 @@ async function createTimeBlockImpl(
       startsAt: win.startsAt.toISOString(),
       endsAt: win.endsAt.toISOString(),
       affected: out.affected,
+      paymentHolds: out.paymentHolds,
     },
   };
 }
@@ -696,8 +836,10 @@ async function deleteTimeBlockImpl(
 //      que VIO (`expectedAffectedIds`);
 //   3. `applyDayLock`, en UNA tx: locks → recalcula afectados → si difieren de
 //      lo que vio el usuario NO aplica (`changed`, la UI re-muestra) → crea
-//      el/los TimeBlock → si eligió cancelar, `cancelBookingsInTx` (los que
-//      tienen cobro NO se cancelan: H1, se resuelven a mano).
+//      el/los TimeBlock → anula SIEMPRE las reservas en pasarela (CF5,
+//      D-CF5-9; el preview las marca con `paymentHold`) → si eligió cancelar,
+//      `cancelBookingsInTx` con el resto (los que tienen cobro NO se cancelan:
+//      H1, se resuelven a mano).
 //
 // Carrera bloqueo vs alta (riesgo del diseño de B-pre). Recalcular dentro de
 // la tx cubre el turno que se COMMITEÓ entre el preview y el apply. Para el
@@ -712,9 +854,12 @@ async function deleteTimeBlockImpl(
 // El alta de la AGENDA re-chequea los bloqueos DENTRO de su tx, después del
 // lock de cupo (`liveBlocksInTx` en `lib/bookings.ts`), así que también ve un
 // candado commiteado mientras esperaba. `createTimeBlock` (bloqueo suelto)
-// toma los mismos locks (`lockCapacityScope`) desde la revisión de B-pre.
+// toma los mismos locks desde la revisión de B-pre (`lockCapacityScopeInTx`,
+// `lib/slot-holds-internal.ts`: CF5 lo comparte con `upsertException` para que
+// las claves no diverjan). Con ellos, el webhook de MP que confirma una
+// reserva en pasarela (toma el cupo antes) se serializa con el bloqueo (C2 1e).
 // Orden de locks = el de `lib/bookings.ts` y `lib/public-booking.ts`: cupo →
-// sedes. Las claves de cupo en orden fijo (profesional, servicio): dos
+// sedes → Booking → OnlineCharge. Las claves de cupo en orden fijo (profesional, servicio): dos
 // candados simultáneos no se esperan en ciclo, y un alta toma una sola clave
 // por día.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -882,7 +1027,7 @@ async function applyDayLockImpl(raw: DayLockApplyInput): Promise<ApplyDayLockRes
   type TxOut =
     | { kind: "error"; error: string }
     | { kind: "changed"; affected: DayLockAffected[] }
-    | { kind: "ok"; data: DayLockApplyData; refs: BookingChangeRef[] };
+    | { kind: "ok"; data: DayLockApplyData; refs: BookingChangeRef[]; chargeIds: string[] };
   let out: TxOut;
   try {
     out = await runWithRls(tenantId, async (tx): Promise<TxOut> => {
@@ -917,7 +1062,7 @@ async function applyDayLockImpl(raw: DayLockApplyInput): Promise<ApplyDayLockRes
 
         // 2. Locks de cupo de TODOS los días del rango (ver cabecera de la sección), en orden fijo: sin los del 2.º día
         //    en adelante, un alta en vuelo ese día no se vería en el recálculo ni vería el bloqueo.
-        await lockCapacityScope(tx, { tenantId, practitionerIds: lockPracIds, dayKeys: win.dayKeys });
+        await lockCapacityScopeInTx(tx, { tenantId, practitionerIds: lockPracIds, dayKeys: win.dayKeys });
 
         // 3. Sede: lock compartido y después validar.
         if (locationId) {
@@ -1008,36 +1153,54 @@ async function applyDayLockImpl(raw: DayLockApplyInput): Promise<ApplyDayLockRes
 
       // 6. Turnos de debajo.
       const byId = new Map(affected.map((a) => [a.id, a]));
-      let kept: DayLockAffected[] = affected;
-      let cancelled: DayLockAffected[] = [];
-      let skipped: DayLockApplyData["skipped"] = [];
+      const reason = `${roomId ? "Bloqueo de sala" : "Candado"} ${dayLockSpanText(win.dayKeys)}${input.reason ? `: ${input.reason}` : ""}`;
+      // 6a. CF5 (D-CF5-9): las reservas en pasarela se anulan SIEMPRE, se elija mantener o cancelar (con «Mantener»
+      //     seguían reteniendo el cupo y el webhook las confirmaba dentro del candado, F7). Un candado de sala no las
+      //     marca (`paymentHold` null): no hay nada que anular. Las del pago en curso quedan y se vence su preferencia.
+      const held = await cancelPaymentHoldsInTx(tx, {
+        tenantId,
+        holds: affected.filter((a) => a.paymentHold != null),
+        reason,
+        actorId: actor.userId,
+      });
+      const holdCancelled = new Set(held.cancelled.map((c) => c.id));
+      const holdSkipped = new Set(held.skipped.map((s) => s.id));
+      let restCancelled: CancelBookingsResult["cancelled"] = [];
+      let restSkipped: CancelBookingsResult["skipped"] = [];
+      let restChargeIds: string[] = [];
+      if (input.bookingsDecision === "cancel") {
+        // 6b. El resto, como siempre (H1: los que tienen cobro no se cancelan y vuelven en `skipped`). CF5 (D-CF5-16):
+        //     con `liveCharges` el link de pago vivo de un turno cancelado se anula con él (`booking_cancelled`, como
+        //     cancelar desde el drawer): si no, el paciente podía pagar un turno ya cancelado. Las reservas con el pago
+        //     en curso entran acá y salen como `has-payment`.
+        const rest = affected.filter((a) => !holdCancelled.has(a.id) && !holdSkipped.has(a.id));
+        if (rest.length > 0) {
+          const res = await cancelBookingsInTx(tx, {
+            tenantId,
+            bookingIds: rest.map((a) => a.id),
+            reason,
+            actorId: actor.userId,
+            auditAction: "booking.cancel.dayLock",
+            liveCharges: { cancelReason: "booking_cancelled" },
+          });
+          restCancelled = res.cancelled;
+          restSkipped = res.skipped;
+          restChargeIds = res.cancelledChargeIds;
+        }
+      }
+      const allCancelled = [...held.cancelled, ...restCancelled];
+      const cancelledIds = new Set(allCancelled.map((c) => c.id));
+      // En el orden del preview (por hora), no en el de los lotes.
+      const cancelled = affected.filter((a) => cancelledIds.has(a.id));
+      const skipped: DayLockApplyData["skipped"] = [...held.skipped, ...restSkipped]
+        .filter((s) => byId.has(s.id))
+        .map((s) => ({ booking: byId.get(s.id)!, reason: s.reason }));
+      const kept =
+        input.bookingsDecision === "cancel" ? [] : affected.filter((a) => !cancelledIds.has(a.id) && !holdSkipped.has(a.id));
       // SV06b: refs del publish realtime armados con lo que devolvió
       // `cancelBookingsInTx` bajo lock (fechas `Date` y sala de la fila), no
       // con `DayLockAffected` (ISO, pensado para la UI, sin sala).
-      let refs: BookingChangeRef[] = [];
-      if (input.bookingsDecision === "cancel" && affected.length > 0) {
-        const res = await cancelBookingsInTx(tx, {
-          tenantId,
-          bookingIds: affected.map((a) => a.id),
-          reason: `${roomId ? "Bloqueo de sala" : "Candado"} ${dayLockSpanText(win.dayKeys)}${input.reason ? `: ${input.reason}` : ""}`,
-          actorId: actor.userId,
-          auditAction: "booking.cancel.dayLock",
-        });
-        cancelled = res.cancelled.map((c) => byId.get(c.id)!).filter(Boolean);
-        refs = res.cancelled.map((c) => ({
-          bookingId: c.id,
-          practitionerId: c.practitionerId,
-          scheduledFor: c.scheduledFor,
-          roomId: c.roomId,
-          // CF4 (A.4): el candado cancela turnos de otros → push «Se cancelaron N turnos tuyos» (uno por profesional
-          // por commit). Si el candado lo puso el propio profesional sobre su agenda, el despachador lo descarta.
-          notify: "cancelled" as const,
-        }));
-        skipped = res.skipped
-          .filter((s) => byId.has(s.id))
-          .map((s) => ({ booking: byId.get(s.id)!, reason: s.reason }));
-        kept = [];
-      }
+      const refs = cancelledRefs(allCancelled);
       return {
         kind: "ok",
         data: {
@@ -1050,8 +1213,10 @@ async function applyDayLockImpl(raw: DayLockApplyInput): Promise<ApplyDayLockRes
           kept,
           cancelled,
           skipped,
+          paymentHolds: { cancelled: held.cancelled.length, inFlight: held.inFlight },
         },
         refs,
+        chargeIds: [...new Set([...held.chargeIds, ...restChargeIds])].sort(),
       };
     });
   } catch (e) {
@@ -1079,6 +1244,8 @@ async function applyDayLockImpl(raw: DayLockApplyInput): Promise<ApplyDayLockRes
   }
 
   const data = out.data;
+  // CF5: vencer en MP las preferencias de las reservas anuladas / en curso y de los links anulados, antes que nada.
+  await expireHoldPreferences(tenantId, out.chargeIds, "dayLock.apply");
   revalidatePath("/agenda");
   // SV06b: antes acá se revalidaban `bookingDays`/`dashboard` inline y no se
   // avisaba a nadie (§18.1: el candado era un write-path de Booking fuera del
@@ -1086,7 +1253,8 @@ async function applyDayLockImpl(raw: DayLockApplyInput): Promise<ApplyDayLockRes
   //   1. `afterBookingsCommitted` invalida `bookingDays` + `dashboard` (cancelar
   //      mueve los conteos y los días con turnos) y publica los cancelados con
   //      su sala. «Mantener» → `refs: []` → invalida igual pero NO publica
-  //      turnos (SV-D12: ninguno cambió);
+  //      turnos (SV-D12: ninguno cambió), salvo las reservas en pasarela que
+  //      el candado anuló igual (CF5, D-CF5-9);
   //   2. `afterAvailabilityCommitted` avisa el bloqueo en sí (el día ya no
   //      ofrece slots). Un candado de varios profesionales, de "todos" o de
   //      sala va con `practitionerId: null`. No re-invalida `bookingDays`: ya

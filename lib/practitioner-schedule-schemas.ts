@@ -78,6 +78,8 @@ export const UpsertExceptionInput = z
       .optional()
       .transform((v) => (typeof v === "string" && v.trim() ? v.trim() : null))
       .pipe(z.string().max(200, "Máximo 200 caracteres").nullable()),
+    /** CF5 EXC: ver `ExceptionHoldsOptions`. Sin el campo acá, zod lo descartaba y el aviso nunca llegaba. */
+    cancelPaymentHolds: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.kind === "CUSTOM_HOURS" && (!v.ranges || v.ranges.length === 0)) {
@@ -89,6 +91,54 @@ export const UpsertExceptionInput = z
     }
   });
 export type UpsertExceptionRaw = z.input<typeof UpsertExceptionInput>;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CF5 EXC: reservas en pasarela frente a un día cerrado / horario especial (D-CF5-9, D-CF5-13)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Confirmación en dos pasos, como los `allow*` de la agenda y los bloqueos (BLK):
+ *   - `false`: si la excepción tapa reservas del turnero que se están pagando, no se escribe nada y vuelve
+ *     `ExceptionHoldConfirm` (la UI muestra `HOLDS_COPY` y reintenta con `true`);
+ *   - `true`: se guarda y se anulan;
+ *   - omitido: igual que `true` SIN aviso previo (D-CF5-13: un bundle viejo durante el deploy no manda el flag, y
+ *     dejar la reserva viva dentro de un día cerrado es justo el bug F7).
+ */
+export type ExceptionHoldsOptions = { cancelPaymentHolds?: boolean };
+/** Las opciones de `deleteException` (2.º argumento, opcional: la UI de antes de CF5 no lo manda). */
+export const ExceptionHoldsOptionsSchema = z.object({ cancelPaymentHolds: z.boolean().optional() }).optional();
+
+/**
+ * Una reserva en pasarela que la excepción deja afuera. Sin datos del paciente (va al cliente): la UI solo cuenta y,
+ * si quiere, muestra la hora. `kind` = `PaymentHoldKind` de `lib/slot-holds-logic.ts` (`cancellable` se anula;
+ * `in-flight` = pago en curso en Mercado Pago, no se puede anular: se avisa y se vence su preferencia).
+ */
+export type ExceptionPaymentHold = {
+  id: string;
+  practitionerId: string;
+  /** ISO. */
+  scheduledFor: string;
+  kind: "cancellable" | "in-flight";
+};
+
+/** `count` = todas las reservas tapadas (las dos clases); `inFlight` = las que tienen el pago en curso. */
+export type ExceptionPaymentHolds = { count: number; inFlight: number; bookings: ExceptionPaymentHold[] };
+
+/**
+ * Respuesta con `cancelPaymentHolds: false` y reservas tapadas: NADA se escribió. `error` ya trae el copy
+ * (`HOLDS_COPY.warn` de las que se anulan + `HOLDS_COPY.inFlight` de las que tienen el pago en curso).
+ * `fieldErrors?` está para que un caller que lee `r.fieldErrors` de cualquier `ok: false` siga tipando.
+ */
+export type ExceptionHoldConfirm = {
+  ok: false;
+  error: string;
+  fieldErrors?: Record<string, string[]>;
+  needsHoldConfirm: true;
+  paymentHolds: ExceptionPaymentHolds;
+};
+
+/** Lo que pasó con las reservas en pasarela al guardar o borrar (0 y 0 = no había ninguna tapada). */
+export type ExceptionHoldsDone = { paymentHolds: { cancelled: number; inFlight: number } };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Salidas

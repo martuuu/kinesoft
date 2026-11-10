@@ -8,6 +8,7 @@ import { SecretBoxError } from "@/lib/secret-box";
 import { expirePreferencesBestEffort, refreshAccountToken, type MpAccountRef } from "@/lib/mp-connect/account-client";
 import { markAccountReauthRequired } from "@/lib/mp-connect/accounts-internal";
 import { notifyMpReauth } from "@/lib/mp-connect/reauth-notify-internal";
+import { retryPendingDuplicateRefunds } from "@/lib/online-charge-refund-internal";
 import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
 
 /**
@@ -30,6 +31,9 @@ import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
  *      CANCELLED/NO_SHOW → CANCELLED (`booking_cancelled`) + vencer su preferencia en MP (best effort, después del
  *      commit). Red de seguridad: cancelar / ausente desde la agenda y la Sala ya los anula en su tx (TP-ZF1 M3); esto
  *      cubre los caminos que no (cancelación masiva de un plan, `cancelBookingsInTx`).
+ *   2b. **Reintegros de duplicados pendientes** (CF5 MPW, D-CF5-8): los que el webhook no llegó a hacer (presupuesto de
+ *      5 s, MP caído, cuenta a reconectar) se reintentan con la MISMA clave de idempotencia (MP no devuelve dos veces),
+ *      dentro de lo que quede del presupuesto. Antes de la purga: necesita la credencial.
  *   3. **Purga**: credenciales con `purgeAfter` pasado (desconectar = +7 días), de cuentas no ACTIVE y sin cobros
  *      vivos (ACTIVE/AUTHORIZED: un pago en proceso todavía necesita el token para volver a pedirlo). Va DESPUÉS de los
  *      vencidos a propósito (el contrato los lista al revés): así un cobro vencido hoy no deja la credencial para
@@ -224,6 +228,22 @@ export async function runMpConnectMaintenance(
       logger.warn("cron.mp_connect.cancel_links_failed", { error: errCode(err) });
     }
   } else out.truncated = true;
+
+  // ── 2b. Reintegros automáticos de duplicados pendientes (CF5 MPW) ──
+  // `MpConnectCronResult` no cambia a propósito (el contrato C-TP13 lo fijan los tests del cron con `toEqual`): lo que
+  // no se pudo reintegrar se cuenta en `errors` y el detalle va al log de la etapa.
+  if (mode !== "off") {
+    if (!overBudget()) {
+      try {
+        const r = await retryPendingDuplicateRefunds(now, Math.max(0, deadline - Date.now()), opts);
+        out.errors += r.failed;
+        if (r.retried || r.failed) logger.info("cron.mp_connect.duplicate_refunds", r);
+      } catch (err) {
+        out.errors++;
+        logger.warn("cron.mp_connect.duplicate_refunds_failed", { error: errCode(err) });
+      }
+    } else out.truncated = true;
+  }
 
   // ── 3. Purga ── (siempre, también con el modo off: es borrar secretos que ya no se usan)
   if (!overBudget()) {

@@ -32,6 +32,7 @@ import {
 } from "@/lib/booking-cap-lock";
 import { lockPlanPatient, planPatientLockKey, withTxConflictRetry, isRetryableTxConflict } from "@/lib/plan-lock";
 import { applyDayLock, createTimeBlock } from "@/lib/time-blocks";
+import { upsertException } from "@/lib/practitioner-schedule";
 import {
   ownerClient,
   createEphemeralTenant,
@@ -360,6 +361,39 @@ describe.skipIf(!RUN)("orden de locks contra Postgres (S07i, C2)", () => {
     });
     expect(rows.map((r) => r.reason).sort()).toEqual(["Congreso S07i", "Feriado S07i"]);
     expect(rows.every((r) => r.practitionerId === null)).toBe(true);
+  });
+
+  it("[CF5-EXC4] upsertException (C2 1e): toma el cupo del alcance ANTES que el lock compartido de sedes", async () => {
+    // F8: antes tomaba sedes → room-schedule → schedexc y NINGÚN lock de cupo, así que no se serializaba con el webhook
+    // de Mercado Pago (que confirma una reserva bajo el cupo de ese día). Enmienda C2 (1e): cap (alcance) → sedes
+    // compartido → room-schedule → schedexc → Booking → OnlineCharge. Se toma la PRIMERA clave de cupo del profesional
+    // ese día: la action tiene que quedar esperándola sin haber tomado todavía el de sedes.
+    const D = "2027-06-07";
+    const P = pracIds[0];
+    const first = orderedCapacityLockKeys(serviceIds.map((serviceId) => ({ tenantId: A.tenantId, practitionerId: P, serviceId, dayKey: D })))[0];
+    const locationsKey = `kinesoft:locations:${A.tenantId}`;
+    const h = await hold(first);
+    let pending: ReturnType<typeof upsertException> | undefined;
+    try {
+      asUser(A.userId);
+      pending = upsertException({ practitionerId: P, date: D, kind: "CLOSED", reason: "Orden C2 1e" });
+      await waitForAdvisoryWaiter(db, first);
+      // Esperando el cupo: nadie tiene (ni espera) el de sedes de este tenant.
+      const held = await db.$queryRaw<{ n: number }[]>`
+        WITH k AS (SELECT hashtextextended(${locationsKey}, 0) AS v)
+        SELECT count(*)::int AS n FROM pg_locks l, k
+        WHERE l.locktype = 'advisory' AND l.objsubid = 1
+          AND l.classid = ((k.v >> 32) & 4294967295)::oid
+          AND l.objid = (k.v & 4294967295)::oid`;
+      expect(held[0]?.n ?? 0).toBe(0);
+    } finally {
+      h.release();
+      await h.done;
+    }
+    expect(await pending!).toMatchObject({ ok: true });
+    expect(
+      await db.scheduleException.count({ where: { tenantId: A.tenantId, practitionerId: P, reason: "Orden C2 1e" } })
+    ).toBe(1);
   });
 
   it("lockPlanPatient: exclusivo por paciente, no frena a otro paciente y se suelta con la tx", async () => {

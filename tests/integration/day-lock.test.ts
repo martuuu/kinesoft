@@ -231,10 +231,10 @@ describe.skipIf(!RUN)("candado de día (B4.4)", () => {
       [loose.id, false],
       [inPlan, true],
     ]);
-    // Sin PHI del plan en el cable: ni título ni programId.
+    // Sin PHI del plan en el cable: ni título ni programId. CF5: `paymentHold` (reserva en pasarela, D-CF5-9).
     for (const a of p.data.affected) {
       expect(Object.keys(a).sort()).toEqual(
-        ["durationMin", "hasPayment", "id", "inPlan", "patientName", "practitionerId", "scheduledFor", "status"]
+        ["durationMin", "hasPayment", "id", "inPlan", "patientName", "paymentHold", "practitionerId", "scheduledFor", "status"]
       );
     }
   });
@@ -775,7 +775,7 @@ describe.skipIf(!RUN)("bloqueo de sala (SR-B, §17.5)", () => {
     ]);
     for (const x of p.data.affected) {
       expect(Object.keys(x).sort()).toEqual(
-        ["durationMin", "hasPayment", "id", "inPlan", "patientName", "practitionerId", "scheduledFor", "status"]
+        ["durationMin", "hasPayment", "id", "inPlan", "patientName", "paymentHold", "practitionerId", "scheduledFor", "status"]
       );
     }
   });
