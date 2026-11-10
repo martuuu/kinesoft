@@ -1051,7 +1051,8 @@ Según el área:
 **Editor**, en este orden:
 1. Paciente (solo si falta; `PatientPicker requireFull`).
 2. Disciplina: segmentado Kinesiología / Osteopatía.
-3. Servicio: los de la disciplina + los sin disciplina, con el hint *"Asigná la disciplina en Configuración → Servicios"*.
+3. Servicio: los de la disciplina + los sin disciplina, con el hint *"Asigná la disciplina desde Servicios, en Configuración"*
+   (`PLAN_EDITOR_COPY.serviceHint`; enmienda CF5b del 10-nov: sin separador de ruta, AUDIT «Ronda CF5» fila 60).
 4. Profesional responsable.
 5. Sede.
 6. Inicio, cantidad y horario por día.

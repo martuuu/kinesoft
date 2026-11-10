@@ -134,7 +134,9 @@ reset). Este archivo resume cómo se ejecuta; el detalle vive en `.docs/`.
 - Los formularios de carga van en **Drawer**, con un dirty-guard. Las confirmaciones, con `useConfirm`: nunca
   `window.confirm/alert`.
 - Toda escritura del cliente pasa por `useSaveAction` (`hooks/use-save-action.ts`): botón «Guardando…» al instante,
-  sin doble clic, toast según sus reglas y ningún throw al error boundary. Ratchets CF5 (`cf5-save-ratchets`) solo bajan.
+  sin doble clic, toast según sus reglas y ningún throw al error boundary. En superficies livianas (turnero, portal,
+  login, onboarding, `/invite`) va `useLightSave` (`hooks/use-light-save.ts`) y en Plataforma `usePlatformSave`. Los
+  ratchets de CF5 (`cf5-save-ratchets`, `cf5-path-separators`) están en **0**: un caso nuevo es un error.
 - **Color en la agenda:** la barra lateral es el servicio, el fondo es el estado y la opacidad es el filtro. El plan
   y el profesional se marcan con canales **no cromáticos** (chip, avatar, iniciales).
 - **La agenda de la Secretaria es crítica:** varios profesionales, días y pacientes simultáneos. Toda pantalla de

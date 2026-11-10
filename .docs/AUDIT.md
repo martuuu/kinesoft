@@ -1109,7 +1109,13 @@ afuera, «Configuración» para todo miembro, herramientas de roles; tabla [«Ro
 (`20261110120000_cf5_cobros_imputacion`, solo en local; orden para prod en RUNBOOK «M26 en prod»). Commits
 `458c87c`..`bec01de` + fixers del cierre, **sin push**. Núcleo del guardado (`useSaveAction`), núcleo de links, Inicio por
 rol, imputar y reintegrar cobros (ADR-040), bloqueos que anulan reservas en pasarela, `/pagar` sin doble cobro, aviso
-«Reconectá»; tabla [«Ronda CF5»](#ronda-cf5) en §2; §5.4/62/65 enmendados, §5.91-93 nuevos. CF5b y CF5c pendientes.
+«Reconectá»; tabla [«Ronda CF5»](#ronda-cf5) en §2; §5.4/62/65 enmendados, §5.91-93 nuevos.
+
+**Ronda 43 · CF5b y CF5c (10-nov-2026):** sin migración. **CF5b** (`9f1d819`, `b2dd0cc`, `a607566`): el resto del
+guardado área por área sobre el núcleo (`useSaveAction`, `useLightSave` en superficies públicas, `usePlatformSave` en
+Plataforma), ratchets del guardado y separadores fijados en **0**, Ficha › Turnos recarga planes y saldos, mails sin
+separadores. **CF5c** (`d62fed2`, `ac336c3`, `8e4b497`, `57907c6`): Mes con «Turnos» y «Carga» (enmienda D-CF2-7). Tabla
+en [«Ronda CF5»](#ronda-cf5); gate pendiente de ZG.
 
 > **Estado en prod (10-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
@@ -3030,7 +3036,7 @@ pasarela de 15 min + 10 de margen para el cupo; reemplaza TP-D24** (hold de 30 m
 | 1 | media | INF | Upstash diferido: `UPSTASH_*` siguen recomendadas, el rate limit es por lambda | Volverlas obligatorias cuando Martin las cargue | ⏸ diferido (Martin) |
 | 2 | — | INF | El `--pre` da M22-M24 por aplicadas en prod | Confirmarlo con el primer `--pre` de Martin | 🟡 vigilar |
 | 3 | — | INF | `post.M25.checks` compara texto de PG16 local contra PG17 de prod | Un FAIL solo por definición, con el CHECK presente y convalidado, se revisa a ojo (RUNBOOK) | 🟡 vigilar |
-| 4, 26, 29 | baja | C (pulido) | Otros «Guardar» sin «Sin cambios» (general, directorio, matrícula, prestadoras, especialidades, reparto, «Reglas de la agenda»); ~128 archivos deshabilitan mientras guardan sin `busy` y muestran `not-allowed` (ZB-3) | Tanda de pulido: `busy` en los submit + ratchet | 🟡 CF5: núcleo y ratchet en CF5a (`[CF5-A*]`), adopción área por área en CF5b |
+| 4, 26, 29 | baja | C (pulido) | Otros «Guardar» sin «Sin cambios» (general, directorio, matrícula, prestadoras, especialidades, reparto, «Reglas de la agenda»); ~128 archivos deshabilitan mientras guardan sin `busy` y muestran `not-allowed` (ZB-3) | Tanda de pulido: `busy` en los submit + ratchet | 🟢 CF5: núcleo en CF5a (`[CF5-A*]`), adopción en CF5b; ratchets en 0 / 0 |
 | **6** | — | INF | CI: la corrida con RLS usa también `DATABASE_URL_SERVICE=kinesoft_service` | Aprobar (no suma minutos) | 🟢 aprobado por Martin (10-nov, decisión 5 de CF5) |
 | 7 | — | INF | Antes de `test:integration:service` hay que re-aplicar `prisma/roles.local.sql` en cada máquina | — | informativa |
 | 10 | — | — | Con la pasarela, el webhook sostiene los locks de agenda: un alta del staff en ese horario espera (ms; bajo carga extrema puede pasar 5 s) | El invariante se cumple | informativa |
@@ -3042,7 +3048,7 @@ pasarela de 15 min + 10 de margen para el cupo; reemplaza TP-D24** (hold de 30 m
 | **24** | baja (plata) | — | «Intentar de nuevo» en `/pending` con un pago que MP todavía procesa puede dar un segundo pago (entra como «Pago duplicado») | Dejar así | 🟢 Martin (10-nov): sin cobro duplicado; CF5a PUB (`cf5 pagar-sin-doble-cobro`) |
 | 25 | — | — | Reservas con la key pre-A2 no se ocultan como vencidas (en prod no hay desde el reset) | — | informativa |
 | **28** | baja (plata) | — | Dos reglas para «turno sin vida + pago completo»: cancelado por el staff → PAID (se ve en Caja, D-CF4-8); pagado fuera de término → CANCELLED + UNPAID (solo en Cobros) (ZA-6) | Unificar con D-CF4-8 (`cancel-lapsed` + `mark-paid`) o anotarlo como intencional | 🟢 Martin (10-nov): unificar; CF5a K (D-CF5-1) |
-| 30 | baja | C (pulido) | Separadores mezclados: «→» en 158 lugares, «›» en 41 (`lib/bookings-constants.ts:48`) | Unificar a «›» | 🟡 superada: Martin (10-nov) decidió quitar los separadores de ruta (links); núcleo en CF5a, adopción en CF5b |
+| 30 | baja | C (pulido) | Separadores mezclados: «→» en 158 lugares, «›» en 41 (`lib/bookings-constants.ts:48`) | Unificar a «›» | 🟢 superada: Martin (10-nov) decidió quitar los separadores de ruta (links); núcleo en CF5a, adopción en CF5b, separadores en 0 |
 | 31 | baja | INF | Reintento de pago: dos instancias a la vez todavía pueden crear dos preferencias (el CAS guarda una y vence la otra) | Hasta Upstash (o claim con columna = migración) | ⏸ Upstash |
 | 32 | — | — | Refresh de MP: no se agregó «no marcar REAUTH ante `invalid_grant` con un refresh de < 1 min» | Mirar el log en prod antes | informativa |
 | 33 | — | — | Inicio cachea 60 s: una reserva que vence en ese minuto puede verse hasta el próximo refresco | Aceptable | informativa |
@@ -3062,7 +3068,10 @@ MON-W0 **M26** `20261110120000_cf5_cobros_imputacion` → MON-W1..W3 → E2E →
 tree), **sin push**; **M26 solo en el Docker local**, va con su runbook y **antes** del push
 ([RUNBOOK «M26 en prod»](MIGRACIONES-RUNBOOK.md)). Revisores de solo lectura `wip-20/cf5-za.md` (plata, concurrencia,
 RLS, M26) y `cf5-zb.md` (UI, copy, a11y, bundle). Diseño en ARCHITECTURE ADR-040 y la enmienda C2 (1e) de ADR-004.
-**CF5b y CF5c: pendientes.** **Gate ZG de CF5a (10-nov) ✅:** tsc app+scripts 0 · unit 9583 en UTC y AR · guard:isolation · migrate status 54 al día · integración app 4564 ✓ / owner 4508 ✓ / service 4564 ✓ · perf sin regresiones (62 escenarios) · build seguro + `perf:bundle` sin excesos (/agenda 179,4/180 · /pacientes/[id] 178,9/180 · /cobros 162,6 · turnero ≤107,9/135) · `check:actions` 448/448 · 0 `supabase.co` en `.next/static` · E2E 107/107.
+**CF5b ✅ y CF5c ✅ en develop** (CF5b: `9f1d819` A-W1, `b2dd0cc` A-W2, `a607566` Z; CF5c: `d62fed2` MES-W0, `ac336c3`
+MES-W1, `8e4b497` MES-W2, `57907c6` Z), sin migración y **sin push**. Revisores de solo lectura `wip-20/cf5-zb.md` (ZB2:
+guardado, 2FA, links, bundle de CF5b) y `wip-20/cf5c-zm.md` (ZM: PHI, server, UX y a11y del Mes). **Gate ZG de CF5b/CF5c:
+pendiente.** **Gate ZG de CF5a (10-nov) ✅:** tsc app+scripts 0 · unit 9583 en UTC y AR · guard:isolation · migrate status 54 al día · integración app 4564 ✓ / owner 4508 ✓ / service 4564 ✓ · perf sin regresiones (62 escenarios) · build seguro + `perf:bundle` sin excesos (/agenda 179,4/180 · /pacientes/[id] 178,9/180 · /cobros 162,6 · turnero ≤107,9/135) · `check:actions` 448/448 · 0 `supabase.co` en `.next/static` · E2E 107/107.
 
 **Decisiones de Martin (10-nov), cierran las 6 abiertas de CF4 (filas 6, 23, 24, 28 de la Ronda CF4):**
 
@@ -3086,7 +3095,7 @@ RLS, M26) y `cf5-zb.md` (UI, copy, a11y, bundle). Diseño en ARCHITECTURE ADR-04
 | Slug | Sev | Ubicación | Estado | Cierre |
 |---|---|---|---|---|
 | cf5 nucleo-del-guardado | media (el bug de «Algo salió mal») | lib/save-action-core.ts · hooks/use-save-action.ts · components/ui/save-button.tsx · components/ui/button.tsx (`busyText`) · components/layout/write-rejection-net.tsx · app/(app)/layout.tsx | 🟢 A + INT + ZF2/ZF3 | `useSaveAction`: el botón tocado pasa a «Guardando…» en el mismo clic (compuerta sincrónica: el doble clic no manda dos veces), `runSave` nunca tira (red caída, action redactada o modo solo lectura dan un mensaje, no el error boundary), aviso o «Guardado ✓» según la regla del JSDoc, «Sin cambios» con `aria-disabled`. Red global `WriteRejectionNet` en el layout para lo que escapa del hook (dedupe por id de toast). ZF2: cancelar la 2FA no es error (ZB-9). Ratchets que solo bajan (`unguardedTransitions` 142 → 127, `primaryActionWithoutBusy` 136 → 128) y archivos de UI nuevos en cero. Ver ARCHITECTURE «Núcleo del guardado». `[CF5-A*]`, `[CF5-ZF2-9]` |
-| cf5 links-en-lugar-de-separadores | baja | lib/path-hints.ts · components/ui/path-hint-link.tsx · components/configuracion/config-tab-nav.tsx · configuracion-client.tsx · controls.tsx | 🟢 B (núcleo) + ZF2 | El núcleo: `PathHint` con texto sin «→/›», link que cambia de pestaña en Configuración sin recargar (respeta el dirty-guard) y texto sin link si el lector no puede abrir la pestaña (falla cerrado). ZF2: el foco y el scroll van al destino (ZB-6). **La adopción en cada pantalla es de CF5b** (filas 6 y 8). `[CF5-B*]`, `[CF5-ZF2-6]` |
+| cf5 links-en-lugar-de-separadores | baja | lib/path-hints.ts · components/ui/path-hint-link.tsx · components/configuracion/config-tab-nav.tsx · configuracion-client.tsx · controls.tsx | 🟢 B (núcleo) + ZF2 | El núcleo: `PathHint` con texto sin «→/›», link que cambia de pestaña en Configuración sin recargar (respeta el dirty-guard) y texto sin link si el lector no puede abrir la pestaña (falla cerrado). ZF2: el foco y el scroll van al destino (ZB-6). Adoptado en todas las pantallas en CF5b (filas 6 y 8, abajo). `[CF5-B*]`, `[CF5-ZF2-6]` |
 | cf5 inicio-numeros-reales | media | lib/dashboard.ts · lib/dashboard-logic.ts · lib/dashboard-kpi-options.ts · components/screens/dashboard-screen.tsx · kpi-view.ts · sessions-chart.tsx · pin-kpi-* · settings-modal.tsx · recent-patient-menu.tsx | 🟢 D + ZF3 | Quien no tiene agenda propia ve los números de todo el consultorio (decisión 9); confirmado pasado = realizado, cancelado ≠ ausente (`bookingOutcome`); saludo con `Practitioner.honorific` («Hola, María» para la Secretaria); «Pacientes con plan en curso»; KPIs y recordatorio de planes solo con `plans.manage` (también en «Ajustes» y el selector, ZB-11); «Próximos turnos» desde ahora (ZB-7, cierra la fila 1); «Hoy hay N…» con números del consultorio (ZB-8); fijar indicadores, recordatorio y menú rápido sin tirar Inicio (ZB-3/5/10/14). `[CF5-D*]`, `[CF5-ZF3-*]` |
 | cf5 m26 imputacion-de-cobros | **alta** (plata) | prisma/migrations/20261110120000_cf5_cobros_imputacion · lib/online-charge-imputation-{logic,internal}.ts · lib/online-charge-actions.ts · components/payments/impute-charge-drawer.tsx | 🟢 MIG + K + IMP + ACT + UIM | Un cobro PAID sin turno vivo (pago tardío, turno cancelado o ausente, link libre) se imputa a un turno impago del **mismo paciente y profesional**, exacto (FULL: el turno queda PAID por Mercado Pago) o parcial (cuenta como seña), sin excedente. Columnas `imputed*` write-once (M26); el guard valida destino vivo, paciente y profesional; FK compuesta. Todos los chequeos antes de la primera escritura (desvío del diseño, anotado en ADR-040). Quien cobra para ese profesional; soporte nunca. ADR-040. `[CF5-MIG1..6]`, `[CF5-K*]`, `[CF5-IMP*]`, `[CF5-ACT*]`, `[CF5-UIM*]` |
 | cf5 pago-tardio-visible | media (plata) | lib/online-charge-logic.ts (`bookingEffectFor`) | 🟢 K (D-CF5-1) | Cierra la fila 28 de CF4: un FULL pagado fuera de término queda `cancel-lapsed` + `mark-paid` (se ve en Caja y Facturación), igual que «turno muerto + pago» (D-CF4-8). La seña sigue igual |
@@ -3099,26 +3108,59 @@ RLS, M26) y `cf5-zb.md` (UI, copy, a11y, bundle). Diseño en ARCHITECTURE ADR-04
 | cf5 lecturas-efectivas | media (plata) | lib/online-charge-effective-sql.ts · caja-internal.ts · dashboard.ts (Ingresos) · patients-profile-internal.ts (Facturación) · bookings.ts (`toggleBilling`) · payment-links.ts · tenant-export-logic.ts · plan-pricing.ts · cobros-view.ts · online-charges-{read,view}.ts | 🟢 EFF + BK + RD | Toda lectura de plata por turno usa el turno y el efecto **efectivos** (`COALESCE(imputedBookingId, bookingId)` / `COALESCE(imputedKind, kind)`) con los helpers únicos; ratchet de EFF contra `"bookingId" =` crudos. Los EXISTS «¿tiene cobro?» (borrar turno, cambiar paciente) miran las dos columnas (fila 14). Chips nuevos en Cobros (fila 12). **P7 enmendado (D-CF5-14):** el saldo del plan cuenta la seña de turnos impagos (abajo). `[CF5-EFF*]`, `[CF5-BK*]`, `[CF5-RD*]` |
 | cf5 drawers-apilados | media | components/ui/drawer.tsx | 🟢 ZF2 (ZB-2) | Esc cierra solo el drawer de arriba (pila a nivel de módulo, como `modal.tsx`): el de imputar dentro del del turno ya no se saltea el dirty-guard. Cierra también el «Esc cierra los dos drawers» de `t5-bajos-c` |
 
+**Lo implementado en CF5b (cerrado)** (sesiones A-W1: T, M, P, H, G, U, V, R; A-W2: L, S, F, X, Y; cierre Z con ZB2)
+
+| Slug | Sev | Ubicación | Estado | Cierre |
+|---|---|---|---|---|
+| cf5b guardado-area-por-area | media (el bug de «Algo salió mal») | components/agenda/booking-drawer/* · booking-modal/* (`create-footer.tsx` nuevo) · day-lock/* · components/patients/** · seguimiento/* · clinical-notes/* · configuracion/panels/** · planes/** (`plan-save.ts`) · sala/cobros/caja/payments · fichas, biblioteca, cuenta, layout/tweaks-context | 🟢 T + M + P + H + G + U + V + R + L + S + F + Z | Toda escritura del cliente de `(app)` pasa por `useSaveAction`: solo el botón tocado dice «Guardando…» (keys por acción: `status:<S>`, `reception:<a>`, `delete`…), un throw nunca llega al error boundary, toasts según §1d (drawer o modal que cierra, borrar, lote, crear y navegar) y «Guardado ✓» sin toast en los editores en línea (`SaveButton` con «Sin cambios»). Cancelar la 2FA es silencioso también en Usuarios, plan y Facturación (fila 55) y en el step-up propio de MP del consultorio y WhatsApp (ZB2-2, `[CF5-ZB2-2]`). Plantillas recargan dentro del guardado (ZB2-3). Cada sesión deja sus archivos en cero (`tests/unit/cf5-<sesión>-zero.test.ts`) |
+| cf5b superficies-livianas | media | hooks/use-light-save.ts · onboarding · portal · turnero · `/invite` · login/alta | 🟢 F + ZF5 | `useLightSave`: lo mismo que el hook en lo que importa (sin throw al boundary, botón ocupado, sin doble envío) sin `step-up-modal`/framer/toast, prohibidos en superficies públicas (C-F3.5) y fuera de sus presupuestos (turnero ≤135, portal ≤125, onboarding ≤160). El copy repite `SAVE_COPY` y `[CF5-F2]` fija que no se separen; `[CF5-F3]`: no importa `use-save-action`. ZF5 (fila 62): de `components/screens/light-save.ts` a `hooks/`. `hero.tsx`, `share-patient-button.tsx` y `public-booking-switch.tsx` usan try/catch + `busy` explícito porque cargan estáticos en `/pacientes/[id]` o en el menú de todas las rutas (fila 52) |
+| cf5b plataforma | baja | components/plataforma/use-platform-save.ts · components/plataforma/** · app/(platform)/** | 🟢 Y | `usePlatformSave`: el hook con `fn` envuelta en `usePlatformAction()` (re-verificación TOTP de Plataforma + step-up por usuario ya compuestos), así que **no** usa el `stepUp` del hook (si no, dos veces el mismo step-up). Cancelar cualquiera de los dos modales = sin aviso. `[CF5-Y*]` |
+| cf5b ficha-recarga-planes-y-saldos | media (**el bug pedido por Martin**) | components/patients/profile/views/turnos-view-logic.ts · turnos-view · perfil | 🟢 P | Ficha › Turnos: un cambio de estado o un borrado exitoso llama `onChanged`, que recarga planes y saldos (antes quedaban viejos hasta recargar la página). Toast con `statusToastPayload`. `[CF5-P*]` (fila 51) |
+| cf5b ratchets-en-cero | — | tests/unit/cf5-save-ratchets{.test.ts,.baseline.json} · tests/unit/cf5-path-separators.test.ts | 🟢 INT + Z | `unguardedTransitions` / `primaryActionWithoutBusy`: 142 / 136 (`eccd10e`) → 127 / 128 (CF5a) → **0 / 0**; separadores de ruta 70 → 49 (A-W1) → **0** (A-W2). **Fijados en cero:** ya no se regraban; un caso nuevo es un error (usar el hook o, en superficies livianas, `useLightSave` / try-catch + `busy`) (fila 65) |
+| cf5b links-adoptados | baja | lib/path-hints.ts · PathHintLink en cada panel · general-panel (`#funciones`) · support-access-panel (`#accesos`) · practitioner-panel (`subTabFromHash`, `#horarios`/`#excepciones`) · day-lock-form.ts | 🟢 G + R + V + M + Z | Todos los «X → Y» de ruta son links (afuera de Configuración «… de Configuración», adentro solo el destino); anclas que faltaban (cierra filas 6 y 8). Los caminos fuera de la app (Supabase, iOS «Compartir», Tweaks) se reescribieron en prosa. ZB2-1: `PLAN_CHANGE_HINT` es literal en `lib/tenant-modules.ts` y `lib/path-hints` ya no entra al first-load de todo `(app)` (`[CF5-ZB2-1a/b]`). Candado: con «Mantener» el resumen nombra las reservas anuladas una sola vez (cierra la fila 35) |
+| cf5b mails-y-copy-del-server | baja | lib/email/templates{,-bookings,-billing,-support}.ts · lib/whatsapp/* · lib/{bookings-constants,tenant-modules,team-internal,tickets-types,plan-editor-state,reception-displays-types}.ts · legales · faq | 🟢 X | Mails sin «Configuración → …»: el lugar va en texto («Facturación, en Configuración») y el botón lleva con **URL absoluta** a la misma pestaña; «Nuevo turno online» suma «Configurar mis avisos» (fila 61). En texto plano (errores, push) `pathHintText`. Legales: solo cambió cómo se nombra el camino, sin subir `LEGAL_VERSION` (fila 59). Enmienda C13 de Planes (fila 60, abajo). `[CF5-X*]` |
+
+**Lo implementado en CF5c (cerrado)** (MES-W0 contratos → MES-W1 L, T, V, AC → MES-W2 S, LD, UI, PF → Z con ZM y ZF5)
+
+| Slug | Sev | Ubicación | Estado | Cierre |
+|---|---|---|---|---|
+| cf5c mes-turnos | media (PHI) | lib/agenda-month{,-types,-schemas,-internal}.ts · lib/agenda-month-turnos.ts · components/agenda/views/month-view.tsx | 🟢 MES-T + S + UI + ZF5 | Modo «Turnos»: hasta 3 por día (2 en compacta) de los profesionales elegidos, «10:30 Martina G.» + «+N más»; ausentes ocultos (D-CF5-MES9). **Nombre corto armado en el server** con `shortPatientName` (D-CF5-MES1, **enmienda D-CF2-7**): el apellido completo no viaja, solo lo ve quien tiene `agenda.viewAll` (la misma información que la Semana). ZF5 (ZM-3): un invitado «Apellido, Nombre» se normaliza antes de acortar. «Pendiente» y «Sobreturno» se ven además de oírse (ZM-4). +1 sentencia (pacientes de los elegidos). `[CF5-MES*]` |
+| cf5c mes-carga | media | lib/agenda-month-load.ts · month-view.tsx · month-view.module.css | 🟢 MES-L + S + UI | Modo «Carga»: **% ocupado = minutos ocupados / minutos disponibles** (D-CF5-MES3). Disponibles = franjas del día después de excepciones y bloqueos en la sede elegida (`workingRanges`); ocupados por profesional: con tope N/X cada intervalo aporta min(1, turnos que empiezan / N) × su parte en la franja, sin tope el tiempo cubierto por al menos un turno. Nunca pasa de 100 %: sobreturnos y fuera de franja van a «▲». Varios profesionales = Σ/Σ. Sin tope se mide por tiempo (D-CF5-MES4); día sin atención o bloqueado entero sin % (MES5); tope de hoy para todo el mes (MES6). 5 niveles fijos por quintil con el «62 %» siempre visible, resumen por semana ISO («sem 46 · 62 % ocupado») y total del mes. +0 sentencias |
+| cf5c mes-contrato-include | — | lib/agenda-month.ts (`getAgendaMonthSummary`, `getAgendaMonthDayList`) · lib/agenda-page-loader.ts · lib/preferences-constants.ts (`agendaPrefs.monthMode`) | 🟢 MES-W0 + S + LD | Una sola acción con `include: "turnos" \| "carga"`: la base viaja siempre y los extras salen de la misma fila de Booking (conteos y turnos coinciden por construcción). `getAgendaMonthDayList` (lista completa del día, ≤60, para mobile) con la misma puerta, sede y selección. El loader pide el modo guardado (default «Turnos», D-CF5-MES7). Presupuestos medidos en ARCHITECTURE «Mes con Turnos y Carga» |
+| cf5c mes-abre-el-dia | media | components/agenda/agenda-client.tsx · lib/agenda-client-state.ts | 🟢 MES-AC | Tocar un turno (mobile) lleva al Día con el drawer abierto por `?open=`: un efecto nuevo en `agenda-client`, porque un `router.push` dentro de `/agenda` no remonta la página (Next arma la key sin search params). Δ first-load de `/agenda` +0,12 kB (techo 0,15) |
+| cf5c mes-mobile | media | components/agenda/views/month-day-panel.tsx · month-mode-toggle.tsx | 🟢 UI + ZF5 | <768: tocar un día lo elige y abajo va su lista o el detalle de la carga. ZF5: el panel ya no parpadea ni re-anuncia con cada aviso del canal (ZM-1), la falla del modo muestra «Reintentar» (ZM-2), toggle de 44 px (ZM-5) y precarga del modo inactivo después de un aviso (ZM-6) |
+| cf5c contraste-por-paleta | baja (a11y) | month-view.module.css · components/agenda/occupancy/occupancy.module.css | 🟢 UI + ZF5 | El mapa de calor no llegaba a AA en violet/coral: overrides por paleta (violet 400 y coral 500 aclarados, violet 500 con texto blanco); el mismo arreglo en **Ocupación** y su lista mobile a navy-900 (filas 70 y 79, `[CF5-ZF5-*]`) |
+| cf5c chunk-del-mes | — | tests/unit/cf5-mes-month-chunk-guard.test.ts | 🟢 MES-AC + ZF5 | Chunk del Mes +6,2 kB gz (tope 9); ratchet 9.810 / 9.850 B. ZM-7: el first-load se mide desde `agenda-client.tsx` (la frontera `"use client"`), no desde `page.tsx` |
+
 **Hallazgos de la corrida** (numeración de `wip-20/cf5-hallazgos.md`; las ✅ tomadas y cerradas no se repiten)
 
 | # | Sev | Bloque | Qué | Recomendación | Estado |
 |---|---|---|---|---|---|
 | 3 | — | perf | `tests/perf/baseline.json` es anterior a PF2 (15 sentencias en Inicio; hoy 2) | Regrabarlo en el gate | 🟡 sin regrabar: `compare.ts` usa los JSON de PF2 (`pf.json`), sin regresiones |
-| 6, 8 | baja | CF5b | Quedan caminos fuera de la app con separador (Supabase → JWT Keys, iOS Compartir → Agregar a inicio, Tweaks → «Vista semanal») y anclas faltantes (`#funciones`, `#accesos`, `#horarios`/`#excepciones`) | Los reescriben X, R, M, G, V en CF5b | 🟡 CF5b |
+| 6, 8 | baja | CF5b | Caminos fuera de la app con separador y anclas faltantes (`#funciones`, `#accesos`, `#horarios`/`#excepciones`) | Reescribirlos en CF5b | 🟢 CF5b (G, R, V, X): en prosa, anclas creadas, separadores en 0 |
 | **11** | — | prod | M25 y M26 en un solo deploy, o CF4 primero con M25 sola | Pushear CF4 con M25 sola primero (cada deploy con una migración) | ❓ **decide Martin** |
 | **13** | media (plata) | B | D-CF5-14 cuenta la seña de cualquier turno del plan que no esté PAID (también cancelado o ausente) hasta reintegrarla o imputarla; AUTHORIZED con seña = «en proceso» copago − seña. Mueve también el saldo del portal | Mantener y avisar a TMP | ❓ **confirma Martin** |
 | 19 | — | consola | Scope `write` en la app OAuth de MP + diagnóstico S12-S16 en sandbox | Antes del push de CF5a | 🔴 tarea de Martin |
 | 25 → 47 | — | plata | Riesgo 9: reasignar el turno destino a otro profesional después de imputar | **No aplica hoy**: `BookingUpdate` no acepta `practitionerId` y ningún UPDATE de `Booking` lo escribe (ZA-4). Ratchet `[CF5-ZA4]` (`tests/unit/cf5-za4-ratchet.test.ts`): el día que exista «reasignar turno», ese action lleva el chequeo de cobros efectivos en la misma sentencia | 🟢 cerrada |
 | 30 | baja (plata) | — | Un pago que entra como `in_process` (AUTHORIZED) después de la relectura de `/pagar` deja la preferencia abierta mientras MP revisa | Respaldo: reintegro automático del duplicado | informativa |
 | **33** | baja | UX | La imputación se ve en el comprobante y en «Links de pago», no en la fila del turno de Facturación (`PatientBookingFull` no la trae) | Mantener; si Martin la quiere en la fila, un campo nuevo en el lector | ❓ **decide Martin** |
-| 34 | baja | contrato | El duplicado con reintegro fallido se deduce de los avisos (`duplicate` + `refund-failed`) en la UI | Sumar `actions.duplicateRefundFailed` a la vista | 🔴 abierto (CF5b) |
-| 35 | baja | UX | «Mantener» del candado no menciona las reservas anuladas en el resumen (sí en el resultado) | `day-lock-form.ts` en CF5b | 🟡 CF5b |
+| 34 | baja | contrato | El duplicado con reintegro fallido se deduce de los avisos (`duplicate` + `refund-failed`) en la UI | Sumar `actions.duplicateRefundFailed` a la vista | 🔴 abierto (no entró en CF5b; pasa a C) |
+| 35 | baja | UX | «Mantener» del candado no mencionaba las reservas anuladas en el resumen | `day-lock-form.ts` | 🟢 CF5b M (`applySummary` las nombra una sola vez, también con «Cancelar») |
 | **37** | baja (plata) | B | (ZA-3) Un pago imputado **en parte** a un turno que después se cancela queda en un turno muerto y solo sale reintegrando (guard write-once de M26, D-CF5-5); una seña nativa en un turno cancelado sí se imputa | **(a) vigente:** documentado en QA y copy, sin tocar M26. (b) re-imputar solo si el destino está CANCELLED/NO_SHOW: ya sería **M27** (`CREATE OR REPLACE` del guard), no editar M26. Recomiendo (a) y (b) solo si TMP lo pide | ❓ **decide Martin** (default a) |
 | 42 | — | perf | `WriteRejectionNet` siempre en el layout suma `save-action-core` y `client-error-report` al first-load de `(app)` (/agenda estaba en 179,1/180) (ZB-4) | Si ZG mide > 180: cargar el reporte por `import()` al primer rechazo | ✅ ZF4: listener diferido por `import()` con catch (provider chico estático); /agenda 180,5 → 179,4 |
 | **44** | baja | UX | «Hoy hay N…» para quien ve números del consultorio (también el Titular clínico y la vista compartida); sin `plans.manage` se oculta «Pacientes con plan en curso» y el default sin planes es hoy / semana / nuevos | Mantener | ❓ **confirma Martin** |
-| 48 | baja (plata) | B | Duplicado de un link anulado por imputación: el copy no lo distingue y «Reintegrar» ahí deja el turno REFUNDED con la seña imputada | Copy propio que diga «reintegrar la seña» | 🟡 CF5b o C |
+| 48 | baja (plata) | B | Duplicado de un link anulado por imputación: el copy no lo distingue y «Reintegrar» ahí deja el turno REFUNDED con la seña imputada | Copy propio que diga «reintegrar la seña» | 🟡 no entró en CF5b; pasa a C |
 | 49 | baja | B | El cron no barre un `rawPayload.refund` viejo (se destraba a mano con «Reintegrar», ZA-1) | Mejora futura | informativa |
-| 50 | — | test | E2E «Titular reintegra con la cuenta del consultorio → 2FA» (H-ZF2-1): falta un fixture de 2FA en el GoTrue falso y una cuenta en modo consultorio; hoy lo fija el render test `[CF5-ZF2-1]` | CF5b / E2E | 🟡 abierto |
+| 50 | — | test | E2E «Titular reintegra con la cuenta del consultorio → 2FA» (H-ZF2-1): falta un fixture de 2FA en el GoTrue falso y una cuenta en modo consultorio; hoy lo fija el render test `[CF5-ZF2-1]` | E2E en una tanda futura | 🟡 abierto (sin cambios en CF5b) |
+| 53 | baja | núcleo | El hook descarta (`skipped`) un guardado en vuelo: el autoguardado por tecla de Seguimiento usa `createPatchCoalescer` aparte | Subirlo a `useSaveAction().runCoalesced` | 🟡 abierto (no entró en Z; C pulido) |
+| **54** | baja | UX | Editores en línea sin toast de éxito (§1d literal): se quitaron «Matrícula guardada», «Sitio web guardado», «Descripción guardada», «Guardaste tu anticipación», «Guardamos los cobros online»; queda «Guardado ✓» en el botón | Mantener | ❓ **confirma Martin** |
+| 57 | — | — | `router.refresh()` del switch de turnos online (`general-panel.tsx`) sobraría como el de la decisión 7 | Dejarlo (cambia el shell) | informativa |
+| 58 | baja | copy | `PathHintLink` arma «Servicios y precios de Mi agenda de Configuración» (pesado) | `showWithin={false}` en ese hint | 🟢 ZF5 (`servicesHintShowWithin`, `services-hint.ts`) |
+| **59** | — | legal | Legales: solo cambió cómo se nombra el camino; no se subió `LEGAL_VERSION` (nadie re-acepta) | Mantener | ❓ **confirma Martin** |
+| 68, 69 | — | perf | La tx del Mes en Turnos queda justo en el techo de 9 sentencias (sin la del paciente); la base del Mes (MS18) está a 912 B del tope de 24 kB | Mantener los techos; nada más entra a la base | informativa |
+| **76** | baja (PHI) | CF5c | Un invitado cargado con una sola palabra se ve tal cual en el Mes (no hay apellido que acortar) | Dejarlo | ❓ **confirma Martin** |
+| **77** | — | perf | Ratchet del chunk del Mes con 40 B de aire (9.810 / 9.850) | No subirlo sin decisión: lo próximo del Mes va diferido o se recorta antes | ❓ **Martin** (informativa) |
+| **78** | baja | UX | `shortPatientName` con nombre compuesto («María José González») da «María J.» (Sala, Pantalla y Mes) | Mejora futura (C pulido) | ❓ **Martin** (informativa) |
 
 Cerradas en la corrida: 1 y 43 (ZF3), 14 (BK: dos columnas), 20 (copy «desde Mercado Pago, no desde Cobros» y UIM sin
 «Reintegrar» con el duplicado fallido), 21, 28 (ACT resuelve `MpAccount.status` al reintegrar), 29 (H-RACE-1), 31 (INT:
@@ -3128,6 +3170,13 @@ literal + bloque nuevo, CHECK, FK RESTRICT, trigger de la seña), locks de imput
 y excepciones (AUTHORIZED nunca se anula, preferencias vencidas después del COMMIT), lecturas efectivas e Inicio (cache
 por tenant, token, día y planes: sin fuga entre roles). ZB: `runSave`, compuerta y dedupe de toasts, Enter con
 `aria-disabled`, sin separadores nuevos, turnero sin `useSaveAction`, drawers por `next/dynamic`.
+
+Cerradas en CF5b/CF5c: 6, 8 y 35 (arriba), 51 (el bug de la ficha), 52, 55, 56, 60-65 (fila 62 con ZF5), 66, 67, 70-75
+(ZB2-1..3 en `a607566`; ZM-1..6 con ZF5), 79. ZB2 revisó sin hallazgo el resto de CF5b (runSave en cada área, toasts
+§1d, `aria-disabled`, separadores en 0); ZB2-4 (el hook entra estático en `/seguimiento/[sessionId]`, `/pacientes`,
+`/biblioteca` y Plataforma, todas con margen contra 180) queda para medir en ZG. ZM revisó sin hallazgo la puerta
+`agenda.viewAll`, RLS y `tenantId` a mano en las dos acciones, la ausencia del apellido completo en el payload y los
+presupuestos de sentencias (corrió 224 unit + 27 de integración app y 8 owner).
 
 **Decisiones con default (rigen si Martin no dice otra cosa; diseño MON §1):** D-CF5-1 unificar el pago tardío
 (`cancel-lapsed` + `mark-paid`) · D-CF5-2 sin excedente ni saldo a favor fuera de planes · D-CF5-3 destino = CONFIRMED o
@@ -3140,12 +3189,32 @@ plantilla semanal · D-CF5-12 reintento por el server, falla cerrado · D-CF5-13
 **D-CF5-14 saldo P7 con seña** · D-CF5-15 un refresh forzado ante 401 · D-CF5-16 `cancelBookingsInTx` anula cobros solo
 si se le pide (Planes sigue con el cron). Las negritas las confirmó Martin el 10-nov (brief E4).
 
+**Defaults de UX y del Mes (plan §32.5; `wip-20/cf5-design-{ux,mes}.md`):** D-CF5-UX1..10 (confirmado pasado =
+realizado, números del consultorio, honorific, red global, spinner opcional, regla de los links, sin el refresh
+redundante, regla de AGENTS §5, toast en Ficha › Turnos, `nearingDischarge`) · **D-CF5-MES1** nombre corto armado en el
+server (confirmada, decisión 10) · MES2 tope de 3 por día (2 en compacta) · **MES3** fórmula del % · MES4 sin tope se mide
+por tiempo · MES5 día sin atención o bloqueado entero sin % · MES6 semana ISO de días visibles, tope de hoy para todo el
+mes · MES7 «Turnos» por defecto, recordado en `agendaPrefs.monthMode` · MES8 desktop: la celda es un solo botón al Día;
+mobile: tocar elige el día y un turno abre el Día con `?open=` · MES9 ausentes ocultos en Turnos, contados en Carga ·
+MES10 quintiles fijos con `--sky-*` · MES11 Carga visible para todo el que ve el Mes (distinto de Ocupación; alternativa
+para Martin: «como Ocupación»).
+
 **Enmiendas de CF5a a otros documentos:**
 - **§5.4 / §5.62 / §5.65** (webhook y `OnlineCharge`; §5.63 no cambia): ver las enmiendas CF5 en cada ítem; «preservar» nuevos
   §5.91-93.
 - **P7** ([PLANES «Saldo (P7)»](PLANES.md)): D-CF5-14, el cobrado suma `onlineDepositCents` de los turnos no PAID
   (`lib/plan-pricing.ts`, `planBalance`). Cierra el «saldo P7 de planes no cuenta la seña» de `t5-bajos-c`.
 - **ADR-004 / C2 (1e)** y **ADR-040** en ARCHITECTURE; la pasarela de CF4 ya no tiene la fila 28 pendiente.
+
+**Enmiendas de CF5b y CF5c:**
+- **D-CF2-7** (Mes v1 «sin nombres de pacientes»): enmendada por D-CF5-MES1 (decisión 10 de Martin). El modo «Turnos»
+  muestra «10:30 Martina G.» a quien tiene `agenda.viewAll`; el nombre corto se arma en el server y el apellido completo
+  no viaja. El header de `lib/agenda-month.ts` ya no dice «Sin PHI».
+- **C13 de Planes** ([PLANES «C13 · UX literal»](PLANES.md)): `PLAN_EDITOR_COPY.serviceHint` pasa a «Asigná la disciplina
+  desde Servicios, en Configuración» (`pathHintText`, sin flecha) (fila 60, enmienda E5).
+- **AGENTS.md §5:** la regla del guardado ya está («Toda escritura del cliente pasa por `useSaveAction`…»). Falta que
+  nombre `useLightSave` (superficies públicas) y `usePlatformSave` (Plataforma) y que diga que los ratchets están **en
+  cero** (hoy dice «solo bajan»): lo edita Martin (AGENTS.md no es de las sesiones de docs).
 
 ### Resumen del checklist (al 2026-09-29)
 

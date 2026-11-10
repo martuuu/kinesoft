@@ -521,7 +521,7 @@ su alcance queda vacío (anti falso verde).
 - **Ratchets del guardado que solo bajan** (`tests/helpers/save-scan.ts`, `tests/unit/cf5-save-ratchets.test.ts` +
   `.baseline.json`): `unguardedTransitions` (`start*(async` sin `try` ni `// save-ok:`) y `primaryActionWithoutBusy`
   (`<Button>` primario o submit con `disabled={…pending|saving|busy…}` sin `busy=`/`aria-busy=`, escape `// busy-ok:`).
-  El baseline lo regraba **solo** el integrador de cada ola y nunca sube (cierre de CF5a: 127 / 128, desde 142 / 136).
+  Desde el cierre de CF5b el baseline está **fijo en 0 / 0** y no se regraba (142 / 136 → 127 / 128 → 0 / 0).
   Cada superficie que adopta el hook queda en **cero** con su propio `tests/unit/cf5-<sesión>-zero.test.ts`
   (`saveOffenders(loadScanFiles([...sus archivos]))` → `[]`): así nadie edita una lista compartida.
 - **`hold-action` en E2E** (`tests/e2e/support/hold-action.ts`): `holdNextAction(page)` retiene el POST de la próxima
@@ -551,6 +551,38 @@ su alcance queda vacío (anti falso verde).
 - **Ratchets de contrato:** `[CF5-ZA4]` (`tests/unit/cf5-za4-ratchet.test.ts`: `BookingUpdate` sin `practitionerId` y
   ningún UPDATE de `Booking` que lo escriba) y el de EFF (`tests/unit/cf5-eff-sql.test.ts`: lecturas de plata por el
   turno efectivo, sin `"bookingId" =` crudos nuevos). Si uno se rompe, se discute el contrato antes de tocar el test.
+
+### Patrones nuevos de CF5b/CF5c (guardado área por área y Mes con Turnos y Carga, sin migración, 10-nov-2026)
+
+- **IDs:** `[CF5-<sesión><n>]` con las sesiones de CF5b (`[CF5-T…]`, `[CF5-P…]`, `[CF5-F2]`, `[CF5-Y…]`, `[CF5-ZB2-1a]`) y
+  del Mes (`[CF5-MES27]`, `[CF5-MES41f]`); los fixers del cierre de CF5c son `[CF5-ZF5-*]`. Gate ZG de CF5b/CF5c
+  pendiente: los conteos se anotan ahí.
+- **Zero-tests por sesión, baselines en 0.** Cada sesión que adoptó el guardado deja su
+  `tests/unit/cf5-<sesión>-zero.test.ts` con `saveOffenders(loadScanFiles([...sus archivos]))` → `[]` (helper
+  `tests/helpers/save-scan.ts`; escapes `// save-ok:` / `// busy-ok:` solo con motivo). Así nadie edita una lista
+  compartida. Además, `cf5-save-ratchets.baseline.json` quedó en **0 / 0** y `MAX = 0` en
+  `tests/unit/cf5-path-separators.test.ts`: ya no se regraban, un caso nuevo en cualquier archivo es rojo. Un archivo
+  nuevo de UI usa `useSaveAction` (o `useLightSave` / try-catch + `busy` en superficies livianas, `usePlatformSave` en
+  Plataforma).
+- **Helpers puros para lo que vitest no ejecuta.** Los render tests usan `renderToStaticMarkup` (no hay clics ni
+  effects): la lógica que vive en un efecto o en un handler se saca a un módulo puro y se testea ahí
+  (`turnos-view-logic.ts` para «recargar planes y saldos» `[CF5-P*]`, `practitioner-panel-logic.ts` con `subTabFromHash`,
+  `users-actions-logic.ts`, `plan-save.ts`, `withPlatformRun` de `use-platform-save.ts`, `openOnParamChange` del `?open=`
+  del Mes). El render afirma solo estados: busy, «Sin cambios», copy, links.
+- **Chunk guard del Mes medido desde `agenda-client`** (`tests/unit/cf5-mes-month-chunk-guard.test.ts`): el first-load
+  se calcula desde `components/agenda/agenda-client.tsx`, la frontera `"use client"`, no desde `page.tsx` (ZM-7: el
+  closure del server component descontaba del chunk módulos que el navegador no baja). Ratchet 9.850 B (hoy 9.810: 40 B
+  de aire, no se sube sin decisión) y `[CF5-MES27]`: `agenda-client` no importa nada del Mes en forma estática.
+- **Perf del Mes con bytes.** `tests/perf/agenda-multi.perf.test.ts` registra, además de sentencias y ms, `bytes` =
+  UTF-8 del `data` que viaja al cliente; `tests/integration/cf5-agenda-month-modes.test.ts` afirma los presupuestos del
+  fixture MS18 como **delta contra la base** (Carga +0 sentencias / ≤ +6 kB; Turnos ≤ +1 / ≤ +4 kB; lista del día ≤ 3
+  sentencias, ≤ 8 kB) y que la base no crezca (≤ 24 kB). También corre en owner.
+- **Render tests con `next/dynamic` que resuelve todos los `import()`** (sigue el patrón de CF5a): todo componente con
+  `useSaveAction` arrastra en el test el challenge diferido de la 2FA, así que el test hace
+  `vi.mock("@/lib/two-factor", …)` y mockea las acciones `"use server"` del grafo como `vi.fn()`; lo que usa el hook va
+  envuelto en `ToastProvider`. Sin eso fallan con «cache is not a function» o un export faltante de `@/lib/session`.
+- **Contraste por paleta como test** (`[CF5-MES41f]`, `tests/unit/cf5-zf5-occupancy-contrast.test.ts`): 5 paletas × 5
+  niveles a 4,5:1 en el Mes y en Ocupación, leyendo los overrides del CSS module.
 
 ### Build local (`next build`) — siempre con el env local explícito
 

@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> CF5a. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> CF5c. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -371,7 +371,7 @@
 
 ---
 
-## §3 · Vigente por tanda (T3 a T7, PV, CF, CF2, CF3, CF4 y CF5a)
+## §3 · Vigente por tanda (T3 a T7, PV, CF, CF2, CF3, CF4, CF5a, CF5b y CF5c)
 
 ## T3 · Agenda, Secretaria, cobros y módulos (19-oct-2026)
 
@@ -1261,3 +1261,95 @@ a **1366×768** y a **390**.
   cambios sin guardar y deja el foco y la vista en el destino. Para quien no puede abrir esa pestaña, el texto va sin link.
 - [ ] Drawer de imputar abierto desde el turno → Esc cierra **solo** el de imputar (con su «¿Cerrar igual?» si elegiste
   algo); el del turno queda.
+
+## CF5b · El resto del guardado, área por área (10-nov-2026)
+
+**Sin migración.** Va con CF5a (M26) en el mismo push. Diseño en ARCHITECTURE «Núcleo del guardado» (tres variantes);
+hallazgos en [AUDIT «Ronda CF5»](AUDIT.md#ronda-cf5). En local con `npm run dev:local` (`TZ=UTC`), un consultorio de QA
+con Titular que atiende + otro profesional + Secretaria. Cada pantalla a **1366×768** y a **390**. «Red cortada» =
+DevTools → Network → **Offline** justo antes de tocar el botón.
+
+### 🔴 P0 · La ficha recarga planes y saldos (el bug pedido)
+- [ ] Paciente con un plan en curso → Ficha → **Turnos** → cambiar un turno a «Atendido» → sin recargar la página, el plan
+  suma la sesión y el saldo cambia; toast con el estado nuevo.
+- [ ] Borrar un turno del plan desde la misma pestaña → el plan y el saldo se actualizan solos.
+
+### 🔴 P0 · Red cortada no tira la pantalla
+- [ ] Con la red cortada, guardar en cada área: drawer del turno (estado, recepción, reprogramar, detalles, sala,
+  borrar), alta de turno y de bloqueo, editar paciente y archivar en lote, HC / Seguimiento («Guardar anotaciones»,
+  «Registrar sesión»), Configuración (General, obras sociales, servicios, sedes, salas, equipo, pagos, Mercado Pago,
+  WhatsApp, marca, sitio, fichas, avisos, soporte, Profesionales, Mi agenda), Planes, biblioteca, Sala, Cobros, Caja,
+  Tweaks → «No pudimos conectar. Revisá la conexión…» y la pantalla sigue ahí. **Nunca** «Algo salió mal».
+- [ ] Lo mismo en las superficies livianas: turnero público (reservar), portal del paciente, `/invite`, onboarding y
+  alta / login. El paciente no pierde el formulario.
+- [ ] Plataforma (superadmin): suspender un consultorio, editar un catálogo → con red cortada, aviso de conexión;
+  cancelar la re-verificación → sin aviso rojo.
+
+### Carga al instante, solo en el botón tocado
+- [ ] En el drawer del turno, tocar «Atendido» → solo ese botón dice «Guardando…»; «Ausente», «Cancelar» y «Eliminar»
+  siguen con su texto. Doble clic → un solo cambio.
+- [ ] En un editor en línea (matrícula, sitio web, descripción, anticipación, cobros online): sin cambios el botón dice
+  «Sin cambios»; al guardar, «Guardando…» y después «Guardado ✓» en el propio botón, **sin** toast (fila 54). Enter con
+  «Sin cambios» no manda nada.
+- [ ] Drawer o modal que se cierra al guardar (editar paciente, servicio, obra social, plan) → toast. Borrar, archivar o
+  un lote → toast («3 pacientes archivados»). Toggle optimista (un switch) → sin toast al acertar; con la red cortada
+  vuelve atrás y avisa.
+- [ ] Cancelar la 2FA en Usuarios, plan, Facturación, Mercado Pago del consultorio y WhatsApp → sin aviso rojo, nada
+  cambia.
+- [ ] Plantillas (fichas): archivar o borrar → el toast sale cuando la fila ya no está.
+
+### Links en lugar de separadores
+- [ ] No queda ningún «Configuración → …» ni «… › …» de ruta en la app: los hints son links («habilitalo en
+  Profesionales de Configuración»). Las flechas de antes → después, rangos y «A→Z» siguen.
+- [ ] En Configuración con un cambio sin guardar, tocar un link a otra pestaña → pregunta «¿Salir sin guardar?»; con
+  «Quedarme» no se mueve. Sin cambios, cambia de pestaña sin recargar y deja el foco y la vista en el destino
+  (`#funciones` en General, `#accesos` en Soporte, `#horarios` / `#excepciones` en Profesionales).
+- [ ] La Secretaria (sin acceso a esa pestaña) ve el texto sin link.
+- [ ] Candado del día con una reserva online pagándose → «Mantener» → el resumen nombra la reserva anulada una vez.
+
+### Mails sin flechas, con link
+- [ ] Con el mail falso local, disparar: turno online nuevo (al profesional), un mail de cobro de la suscripción, uno de
+  plan / uso y una respuesta de soporte → ninguno dice «Configuración → …»: el lugar va en texto («Facturación, en
+  Configuración») y el botón abre esa misma pantalla (link absoluto, funciona desde el celular). «Nuevo turno online»
+  trae además «Configurar mis avisos».
+- [ ] Términos y privacidad: solo cambió cómo se nombra el camino; nadie tiene que volver a aceptar (fila 59).
+
+## CF5c · Mes con «Turnos» y «Carga» (10-nov-2026)
+
+**Sin migración.** Diseño en ARCHITECTURE ADR-041; hallazgos en [AUDIT «Ronda CF5»](AUDIT.md#ronda-cf5). Consultorio de
+QA con 3+ profesionales, un tope «N turnos cada X min» en uno, un día cerrado, un bloqueo parcial, ausentes, un
+sobreturno, un invitado y una reserva del turnero en pasarela. Probar a **1366×768**, **1024×768**, **390** y **360**.
+
+### 🔴 P0 · Nombres (PHI)
+- [ ] Mes → «Turnos»: cada celda muestra hasta 3 «10:30 Martina G.» (2 en densidad compacta) y «+N más». **Nunca** el
+  apellido completo; en DevTools → Network, la respuesta del Mes tampoco lo trae.
+- [ ] Facturación y la Secretaria ven los nombres (ven la Semana). Un invitado «Pérez, Juan» sale «Juan P.»; uno de una
+  sola palabra sale tal cual (fila 76).
+
+### Turnos
+- [ ] Los turnos son de los profesionales elegidos en el filtro; con más de uno visible, cada línea lleva las iniciales
+  del profesional. Cambiar la selección → la celda cambia; «+N» = turnos del día − los que se ven.
+- [ ] Ocultar «Ausentes» → salen de la lista y del «+N». La reserva en pasarela se ve como pendiente y el sobreturno
+  marcado (se ve y se oye con lector).
+- [ ] Desktop: clic en la celda → Día de ese día (un solo tab stop por día; flechas, Home/End y Enter en la grilla).
+
+### Carga
+- [ ] Mes → «Carga»: cada día con «62 %» visible y un color de 5 niveles; leyenda en texto; columna de semana («sem 46 ·
+  62 % ocupado», solo días visibles) y total del mes (solo días del mes).
+- [ ] El profesional con tope: 2 turnos que empiezan en el mismo intervalo con tope 2 = ese intervalo lleno; sin tope, se
+  mide por tiempo. Un sobreturno o un turno fuera de horario no sube el % por encima de 100: aparece «▲».
+- [ ] Día cerrado o bloqueado entero → sin %, con su glifo, y no entra en la semana ni en el total.
+- [ ] Ausentes cuentan en la carga; cancelados no.
+
+### Modo y mobile
+- [ ] Elegir «Carga», recargar la página → sigue en «Carga» (también en otra PC con el mismo usuario).
+- [ ] A 390 y 360: entran las 7 columnas; tocar un día lo elige y abajo aparece su lista completa (Turnos) o el detalle de
+  la carga. Tocar un turno → Día con el drawer de ese turno abierto; cerrarlo y volver al Mes → otro turno abre bien.
+- [ ] Con otro usuario moviendo un turno en paralelo: el panel del día se actualiza sin parpadear ni perder el foco.
+- [ ] Cortar la red y cambiar de modo → la grilla muestra el error con «Reintentar»; volver la red y reintentar anda.
+- [ ] El toggle «Turnos | Carga» mide 44 px en el celular.
+
+### Paletas y movimiento
+- [ ] «Apariencia» (menú de perfil) con paleta **violet** y **coral**: el «%» se lee en los 5 niveles del Mes y en
+  **Ocupación** (también su lista mobile).
+- [ ] Sistema con movimiento reducido: cambiar de modo y de mes sin animación, con el estado final completo.

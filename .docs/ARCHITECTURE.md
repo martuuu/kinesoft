@@ -2739,11 +2739,12 @@ cupo, y un bloqueo nuevo anula las reservas que se están pagando (`slot_blocked
 | `components/configuracion/panels/practitioners/inline-save.tsx` | Pie «Guardar / Sin cambios / Guardado ✓» de los editores en línea |
 | `prisma/roles.local.sql` (+`kinesoft_service`) · `scripts/prod-precheck` `--roles` · tarjeta «Base de datos» de Sistema | Roles de base ([DEPLOYMENT §1](DEPLOYMENT.md)) |
 
-## CF5a (10-nov-2026): guardado que responde y Mercado Pago sin huecos
+## CF5 (10-nov-2026): guardado que responde, Mercado Pago sin huecos (CF5a) y Mes con Turnos y Carga (CF5c)
 
 Plan §32, hallazgos en AUDIT [«Ronda CF5»](AUDIT.md#ronda-cf5). Migración **M26** `cf5_cobros_imputacion` (imputación de
 cobros online y motivo `slot_blocked`). Decisiones con default D-CF5-1..16 (`wip-20/cf5-design-mon.md` §1). Enmienda
-de locks C2 (1e) en ADR-004. CF5b (resto del guardado, área por área) y CF5c (Mes con «Turnos» y «Carga») pendientes.
+de locks C2 (1e) en ADR-004. CF5b (resto del guardado, área por área) y CF5c (Mes con «Turnos» y «Carga», ADR-041)
+cerradas en develop el mismo día, sin migración: abajo.
 
 ### ADR-040 — Imputación y reintegro de cobros online (status: ACCEPTED, CF5a, 10-nov-2026)
 
@@ -2824,7 +2825,7 @@ llamar a MP dentro de la tx (sostendría locks de agenda durante el HTTP).
 - La migración toma SHARE ROW EXCLUSIVE sobre `Booking` por las FK hasta el COMMIT: correrla sin turnero activo
   ([RUNBOOK «M26 en prod»](MIGRACIONES-RUNBOOK.md)).
 
-### Núcleo del guardado (CF5a, decisión 1 del 10-nov)
+### Núcleo del guardado (CF5a y CF5b, decisión 1 del 10-nov)
 
 - **Hook único:** `useSaveAction` (`hooks/use-save-action.ts`) sobre `runSave` / `classifyThrown` puros
   (`lib/save-action-core.ts`). Compuerta sincrónica (`useRef`): un segundo `run` en vuelo vuelve `skipped`; la `key` del
@@ -2836,14 +2837,35 @@ llamar a MP dentro de la tx (sostendría locks de agenda durante el HTTP).
   reorden → solo error y vuelta atrás.
 - **Botones:** `Button` suma `busyText`; `SaveButton` («Sin cambios» / «Guardando…» / «Guardado ✓») con `aria-disabled` y
   guard del clic (Enter ignora `aria-disabled`: el submit chequea `busy || !dirty`).
+- **Tres variantes, una sola regla** (CF5b). El núcleo de `runSave` (nunca tira, mensaje por tipo de falla, botón
+  tocado ocupado, sin doble envío) es el mismo; cambia qué arrastra cada una al bundle:
+  - **`useSaveAction`** (`hooks/use-save-action.ts`) en toda la app `(app)`: trae `step-up-modal` (con `Modal` →
+    framer-motion), la red y `toast`, porque ahí hay step-up y modo solo lectura del consultorio.
+  - **`useLightSave`** (`hooks/use-light-save.ts`) en turnero, portal, `/invite`, onboarding y login/alta: sin esos
+    imports, que en superficies públicas están prohibidos (C-F3.5, `public-surface-imports.test.ts`) y no entran en sus
+    presupuestos (turnero ≤135 kB, portal ≤125, onboarding ≤160). Ahí no hay step-up ni modo lectura. Repite el copy de
+    `SAVE_COPY` (`[CF5-F2]` fija que no se separen) y no importa el hook (`[CF5-F3]`). Tres componentes que cargan
+    estáticos en `/pacientes/[id]` o en el menú de todas las rutas (`hero`, `share-patient-button`,
+    `public-booking-switch`) usan try/catch + `busy` explícito por el mismo motivo.
+  - **`usePlatformSave`** (`components/plataforma/use-platform-save.ts`) en Plataforma: el hook con `fn` envuelta en
+    `usePlatformAction()`, que ya compone la re-verificación TOTP de Plataforma con el step-up por usuario. Con
+    `stepUp: true` del hook se pediría dos veces; cancelar cualquiera de los dos modales = `null` = sin aviso.
+- **Step-up diferido:** el challenge y las opciones de 2FA de `step-up-modal` se cargan por `import()` (CF5a INT): estático
+  metía `lib/two-factor` (`"use server"`) en el first-load de toda pantalla con el hook. Cancelar el step-up (también el
+  propio de MP del consultorio y WhatsApp, ZB2-2) es `cancelled`, sin aviso.
 - **Red global:** `WriteRejectionNet` siempre montada en el layout de `(app)` (reemplaza `ReadOnlyWriteGuard`, que queda
-  como wrapper) para lo que escapa del hook (`void action()`), dedupe por id de toast. Vigilar el first-load de `/agenda`
-  (ZB-4, se mide en el gate).
+  como wrapper) para lo que escapa del hook (`void action()`), dedupe por id de toast. **El listener se difiere** (CF5a
+  ZF4, ZB-4): matchers, copy y reporte viven en `write-rejection-listener.tsx` y bajan por `import()` en un efecto con
+  `catch` después de hidratar (no `next/dynamic`: si el chunk no baja, la red no puede tirar la pantalla). El provider que
+  queda estático es chico; /agenda pasó de 180,5 a 179,4.
 - **Links en lugar de separadores:** `lib/path-hints.ts` (`PathHint`, `pathHintText`, `pathHintFor` que falla cerrado) +
   `PathHintLink`, que dentro de Configuración cambia de pestaña con `goTo(tab, hash)` respetando el dirty-guard y lleva
-  el foco al destino. La adopción es de CF5b.
-- **Ratchets que solo bajan** (`tests/helpers/save-scan.ts`): `unguardedTransitions` y `primaryActionWithoutBusy`, con
-  baseline 127 / 128 al cierre de CF5a; cada superficie nueva queda en cero con su `cf5-*-zero.test.ts` (TESTING).
+  el foco al destino. Adoptado en todas las pantallas en CF5b; en mails el lugar va en texto y el botón lleva con URL
+  absoluta. `lib/path-hints` no entra al first-load de `(app)`: `PLAN_CHANGE_HINT` es literal en `lib/tenant-modules.ts`
+  con test de paridad (ZB2-1).
+- **Ratchets en cero** (`tests/helpers/save-scan.ts`): `unguardedTransitions` y `primaryActionWithoutBusy` 142 / 136 →
+  127 / 128 (CF5a) → **0 / 0** (CF5b), y separadores de ruta 70 → **0**. Ya no se regraban: un caso nuevo es un error
+  (TESTING «Patrones nuevos de CF5b/CF5c»).
 
 ### Módulos nuevos de CF5a
 
@@ -2858,6 +2880,70 @@ llamar a MP dentro de la tx (sostendría locks de agenda durante el HTTP).
 | `lib/public-booking-retry-internal.ts` · `app/(booking)/booking/[id]/pagar/route.ts` | Reintento sin cobro duplicado |
 | `lib/mp-connect/reauth-notify-internal.ts` | Aviso «Reconectá tu Mercado Pago» desde pedido o webhook |
 | `components/payments/impute-charge-drawer.tsx` · `use-refund-charge.tsx` | UI de imputar y reintegrar (diferida) |
+
+### Mes con Turnos y Carga (CF5c, decisiones 10 y 11 del 10-nov)
+
+#### ADR-041 — El Mes trae turnos y carga por `include`, con el nombre corto armado en el server (status: ACCEPTED, CF5c, 10-nov-2026)
+
+**Contexto.** El Mes de CF2 (D-CF2-7) mostraba solo cantidades e iniciales del profesional. Martin pidió dos modos:
+**Turnos** («10:30 Martina G.» para quien ve la Semana) y **Carga** (cuánto de lo disponible está ocupado). La base del
+Mes ya estaba casi en su tope (23,7 kB de 24 en el fixture MS18) y `/agenda` en 179,4/180 de first-load.
+
+**Decisión.**
+- **Una sola acción con `include`.** `getAgendaMonthSummary({ from, to, locationId, include?: "turnos" | "carga", pros?,
+  noShow? })`: la base (conteos y estado del día) viaja siempre y el extra sale de la **misma** fila de Booking, en la
+  misma tx, así conteos y turnos coinciden por construcción. Sin SQL crudo y sin cache en el server (cambia con cada
+  turno). El loader pide el modo guardado (`agendaPrefs.monthMode`, default «Turnos»); realtime re-pide solo el modo
+  activo (los mensajes del canal no traen nombres ni duraciones). La lista completa de un día (mobile, ≤60) es otra
+  acción perezosa, `getAgendaMonthDayList`, con la misma puerta, sede y selección. Las dos piden `agenda.viewAll` antes
+  de zod y de la tx, y llevan `tenantId` a mano en cada where.
+- **Nombre en el server** (D-CF5-MES1, enmienda D-CF2-7). `monthTurnoName` arma `shortPatientName` (fuente única,
+  también de Sala y Pantalla) y solo eso viaja: el apellido completo, `patientId`, `paymentStatus` e `idempotencyKey`
+  no salen. Así el payload no crece con nombres que no se ven, el cliente no puede «desacortar» y la regla PHI se audita
+  en un solo módulo puro (`lib/agenda-month-turnos.ts`). Se piden los pacientes **solo de los elegidos** (hasta 3 por día).
+  Un invitado «Apellido, Nombre» se reordena antes de acortar (ZM-3).
+- **Fórmula de Carga** (`lib/agenda-month-load.ts`, fuente única, D-CF5-MES3..6). % ocupado = minutos ocupados /
+  minutos disponibles. Disponibles = `workingRanges` del día (plantilla o red de seguridad → excepción → menos bloqueos →
+  sede elegida). Ocupados, por profesional: **con tope N cada X min**, cada intervalo aporta min(1, turnos que empiezan
+  / N) × su parte dentro de las franjas (cuentan los que **empiezan**, alineados a la hora AR; la duración no entra);
+  **sin tope**, la unión del tiempo cubierto por al menos un turno, recortada a las franjas (un servicio con cupo sin
+  tope se mide por tiempo, MES4). Cuentan los que retienen cupo (atendidos y ausentes; cancelados y reservas online
+  vencidas no). `busy ≤ avail` por construcción: los sobreturnos (fuera de franja, exceso del tope o `isOverbooked`) van
+  aparte, a «▲». Varios profesionales = Σ ocupados / Σ disponibles. Día sin franjas o bloqueado entero: sin % (MES5). El
+  tope de hoy rige todo el mes (`intervalCaps` no tiene historia, MES6). La celda viaja como `[disponibles, ocupados,
+  sobreturnos?]` en minutos; el % y los quintiles los calcula la vista.
+- **`?open=` sin remontar.** Mes → Día con un turno usa `router.push` con `?open=<id>`; como Next 14 arma la key de la
+  página sin los search params, `/agenda` no se remonta y el efecto inicial no corre: un efecto nuevo en `agenda-client`
+  abre el drawer cuando cambia el parámetro, solo si el turno está en `props.bookings` (un id ajeno no abre nada) y
+  siempre lo saca de la URL.
+- **Todo en el chunk lazy del Mes.** `agenda-client` no importa nada del Mes en forma estática (`[CF5-MES27]`); Δ del
+  first-load de `/agenda` +0,12 kB (techo 0,15). El chunk del Mes creció 6,2 kB gz (tope 9); ratchet 9.810 / 9.850 B.
+
+**Presupuestos medidos** (fixture MS18: 8 profesionales × 42 días; integración `cf5-agenda-month-modes` y perf
+`agenda-multi`, con bytes UTF-8 del payload):
+
+| Llamada | Sentencias | Bytes | Δ contra la base |
+|---|---|---|---|
+| base (sin `include`) | 9 | 23,7 kB (tope 24) | — |
+| `include: "carga"` | 9 | 27,4 kB | **+0** sentencias / **+3,8 kB** (techo +6) |
+| `include: "turnos"` | 10 | 26,6 kB | **+1** sentencia / **+3,0 kB** (techo +4) |
+| `getAgendaMonthDayList` | 3 | ≤ 8 kB con 60 turnos | — |
+
+Turnos: 14 ms de DB (tope 40); CPU de la carga 2,6 ms. La base queda a 912 B de su tope: nada más entra a la base. En
+`/agenda?view=month` con Turnos, la tx del Mes del loader queda justo en su techo de 9 sentencias (filas 68 y 69).
+
+**Consecuencias.** Lo nuevo del Mes va como extra de `include` o en la lista del día, nunca en la base. Un cambio en la
+regla del nombre o de la carga se hace en los módulos puros y sus tests (`cf5-mes-turnos`, `cf5-mes-load`). Contraste
+del mapa de calor con overrides por paleta (violet/coral) en el Mes y en Ocupación.
+
+### Módulos nuevos de CF5b y CF5c
+
+| Módulo | Qué es |
+| --- | --- |
+| `hooks/use-light-save.ts` · `components/plataforma/use-platform-save.ts` | Variantes del guardado (superficies públicas y Plataforma) |
+| `components/planes/plan-save.ts` · `components/patients/profile/views/turnos-view-logic.ts` · `components/configuracion/panels/{use-tracked-confirm,users-actions-logic,catalog-save-copy}.ts` · `practitioners/practitioner-panel-logic.ts` · `components/agenda/booking-modal/create-footer.tsx` | Lógica pura o liviana del guardado por área (CF5b) |
+| `lib/agenda-month-load.ts` · `lib/agenda-month-turnos.ts` | Carga y Turnos del Mes, puros (ADR-041) |
+| `components/agenda/views/month-day-panel.tsx` · `month-mode-toggle.tsx` | Panel del día (mobile) y toggle «Turnos \| Carga» |
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 
