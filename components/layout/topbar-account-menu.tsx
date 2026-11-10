@@ -6,7 +6,6 @@ import { MY_AGENDA_HREF, SUPPORT_HELP_HREF } from "./shell-links";
 import { preloadAppearance } from "./appearance-loader";
 import { CHOOSE_TENANT_HREF, useTenantChoice } from "./tenant-switcher";
 import { useTenantBrand } from "./tenant-brand-context";
-import { TenantLogo } from "./tenant-logo";
 import { UserAvatar } from "./user-photo-context";
 import type { TenantOption } from "@/lib/tenant-choice";
 
@@ -78,8 +77,13 @@ export function showsPublicProfileEntry(attendsHere: boolean, options: readonly 
  *
  * `name` es `actor.practitionerName` (ya pasa por `displayUserName`: nunca el email, decisión 19).
  *
- * CF3 (BR-L): debajo del usuario, el consultorio activo (logo, si tiene, y nombre; `useTenantBrand`). En mobile es el
- * único lugar donde se lee en qué consultorio se está, justo arriba de «Cambiar de consultorio».
+ * CF3 (BR-L): debajo del usuario, el nombre del consultorio activo (`useTenantBrand`). En mobile es el único lugar donde
+ * se lee en texto en qué consultorio se está, justo arriba de «Cambiar de consultorio». MB2-BRAND: sin el logo (desde
+ * MB2 ya es la marca de la barra, al lado de este avatar: repetirlo era ruido).
+ *
+ * MB2-BRAND (R-MB-14, relevamiento a 360/390): el panel era vidrio (`k-glass-strong`, 72 % de blanco) y el H1 del
+ * dashboard se leía a través de los ítems; los ítems medían 40 px. Ahora es opaco (`--card-bg`, como `.k-solid` del
+ * prototipo) y cada ítem tiene 44 px de área tocable.
  *
  * CF3b PH-U1: el avatar es la foto propia si hay (`UserAvatar`, del `UserPhotoProvider` del AppShell); si no, las
  * iniciales de siempre.
@@ -180,7 +184,6 @@ export function TopbarAccountMenu({
       {open && (
         <div
           role="menu"
-          className="k-glass-strong"
           style={{
             position: "absolute",
             top: 44,
@@ -189,6 +192,9 @@ export function TopbarAccountMenu({
             borderRadius: 14,
             padding: 6,
             zIndex: 30,
+            background: "var(--card-bg)",
+            border: "1px solid rgba(15,30,51,0.08)",
+            boxShadow: "0 1px 2px rgba(15,30,51,0.06), 0 18px 48px rgba(15,30,51,0.16)",
           }}
         >
           <div
@@ -208,7 +214,6 @@ export function TopbarAccountMenu({
               data-active-tenant
               style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 12px 10px", minWidth: 0 }}
             >
-              {brand.logoUrl && <TenantLogo src={brand.logoUrl} size={24} />}
               <span
                 title={brand.name}
                 style={{ fontSize: 13, fontWeight: 600, color: "var(--navy-900)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
@@ -304,6 +309,9 @@ export function TopbarAccountMenu({
 }
 
 const itemStyle: React.CSSProperties = {
+  // R-MB-14: 44 px de área tocable (antes 40: 10 + 13 × ~1,5 + 10).
+  minHeight: 44,
+  boxSizing: "border-box",
   padding: "10px 12px",
   fontSize: 13,
   fontWeight: 500,

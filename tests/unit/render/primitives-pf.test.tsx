@@ -138,8 +138,9 @@ describe("[PF1.0-b] FormField layout", () => {
 
   it("el CSS de inline no achica el control (44 px / 16 px, D-VX13) y solo pone el rótulo a la izquierda desde 1024", () => {
     expect(GLOBALS).toMatch(/\.k-input \{[^}]*height: 44px;[^}]*font-size: 16px;/);
-    const media = GLOBALS.slice(GLOBALS.indexOf("@media (min-width: 1024px) {\n  .k-field-inline"));
-    expect(media).toMatch(/^@media \(min-width: 1024px\) \{\s*\.k-field-inline \{[^}]*grid-template-columns/);
+    // [MB2-PRIM · E7] `(--k-desktop)` = ≥ 1024 sin el modo tablet forzado (lo expande scripts/postcss-ui-tier.cjs).
+    const media = GLOBALS.slice(GLOBALS.indexOf("@media (--k-desktop) {\n  .k-field-inline"));
+    expect(media).toMatch(/^@media \(--k-desktop\) \{\s*\.k-field-inline \{[^}]*grid-template-columns/);
     const inlineRules = GLOBALS.match(/\.k-field-inline[^{]*\{[^}]*\}/g) ?? [];
     expect(inlineRules.length).toBeGreaterThan(0);
     for (const r of inlineRules) expect(r).not.toMatch(/height|font-size/);

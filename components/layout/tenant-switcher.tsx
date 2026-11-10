@@ -14,9 +14,10 @@
  * - Con 2+: botón `aria-haspopup="listbox"` → lista con nombre, rol (`roleLabel` con la vertical de CADA consultorio:
  *   desde CF4 el profesional es «Profesional» en todas), tipo y check en el activo; «Ver todos» lleva a
  *   `/elegir-consultorio`.
- * - CF3 (BR-L): con logo, el del consultorio activo va al lado del nombre (28 px; 32 contraído) y cada fila de la
- *   lista lleva el suyo en lugar de las iniciales. El activo sale de `useTenantBrand()` (el layout lo arma de la misma
- *   foto); las filas, de `TenantOption.logoUrl`. Sin logo, todo como antes.
+ * - CF3 (BR-L): cada fila de la lista lleva el logo de su consultorio en lugar de las iniciales
+ *   (`TenantOption.logoUrl`, `tenant-switcher-panel.tsx`). MB2-BRAND (C-MB2-BRAND): el del consultorio ACTIVO ya no se
+ *   repite acá: desde MB2 es la marca del shell (`ShellBrandMark`, justo arriba en el sidebar y a la izquierda en el
+ *   topbar), y el botón lo nombra en texto (o con las iniciales, contraído).
  * - Al elegir: `switchTenant` (valida en el server) y navegación DURA a /dashboard. Una navegación blanda dejaría
  *   montados el canal realtime, los avisos de llegada y el estado cliente del consultorio anterior (y la página
  *   actual puede tener ids que en el otro consultorio no existen).
@@ -27,8 +28,6 @@ import type { TenantOption } from "@/lib/tenant-choice";
 import { tenantOptionRoleLabel } from "@/lib/co-owner-types";
 import { IconChevD } from "@/components/ui/icons";
 import { nameStyle } from "./tenant-switcher-styles";
-import { useTenantBrand } from "./tenant-brand-context";
-import { TenantLogo } from "./tenant-logo";
 import type { ActionResult } from "@/lib/validation";
 import { tenantInitials } from "@/lib/person-initials";
 
@@ -139,7 +138,6 @@ export function TenantSwitcher({
   defaultOpen?: boolean;
 }) {
   const { options, active, canSwitch, switchTenant } = useTenantChoice();
-  const { logoUrl } = useTenantBrand();
   const [open, setOpen] = useState(defaultOpen);
   const activeIndex = Math.max(0, options.findIndex((o) => o.tenantId === active?.tenantId));
   const [focusIndex, setFocusIndex] = useState(activeIndex);
@@ -173,19 +171,12 @@ export function TenantSwitcher({
   if (options.length === 0) return null;
 
   if (!canSwitch) {
-    // Un solo consultorio: el nombre como referencia, sin nada clickeable. Colapsado el nombre no entra: queda el logo
-    // del producto y, si el consultorio tiene, el suyo (con el nombre como `alt`/`title`: no está escrito en ningún lado).
-    if (!active) return null;
-    if (collapsed) {
-      return logoUrl ? (
-        <div style={{ padding: "0 0 12px", display: "flex", justifyContent: "center" }}>
-          <TenantLogo src={logoUrl} size={32} alt={active.name} title={active.name} />
-        </div>
-      ) : null;
-    }
+    // Un solo consultorio: el nombre como referencia, sin nada clickeable. Colapsado el nombre no entra y no se pinta
+    // nada: arriba queda la marca del shell (el logo del consultorio con su nombre como `alt`/`title`, o el de la
+    // plataforma si no tiene).
+    if (!active || collapsed) return null;
     return (
       <div style={{ padding: "0 6px 14px", minWidth: 0, display: "flex", alignItems: "center", gap: 8 }}>
-        {logoUrl && <TenantLogo src={logoUrl} size={28} />}
         <div style={{ ...nameStyle, flex: 1, minWidth: 0 }} title={active.name}>
           {active.name}
         </div>
@@ -263,14 +254,9 @@ export function TenantSwitcher({
         style={collapsed ? collapsedButtonStyle(open) : buttonStyle(open)}
       >
         {collapsed ? (
-          logoUrl ? (
-            <TenantLogo src={logoUrl} size={32} fallback={<span aria-hidden>{tenantInitials(active?.name ?? "?")}</span>} />
-          ) : (
-            <span aria-hidden>{tenantInitials(active?.name ?? "?")}</span>
-          )
+          <span aria-hidden>{tenantInitials(active?.name ?? "?")}</span>
         ) : (
           <>
-            {logoUrl && <TenantLogo src={logoUrl} size={28} />}
             <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
               <span style={nameStyle}>{active?.name ?? "Elegí un consultorio"}</span>
               {active && (

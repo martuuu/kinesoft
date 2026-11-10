@@ -506,7 +506,7 @@ describe("[BR-P-9] layout (app): la paleta del consultorio llega a TweaksProvide
   const src = readFileSync(join(process.cwd(), "app/(app)/layout.tsx"), "utf8");
   it("TweaksProvider recibe tenantPalette={brand.palette} y el script usa la lista de ESTE consultorio", () => {
     expect(src).toContain("tenantPalette={brand.palette}");
-    expect(src).toContain("paletteScript(prefs.palette, brand.palette)");
+    expect(src).toContain("bootScript(prefs.palette, brand.palette, ");
     expect(src).toMatch(/const allowed = palettesForTenant\(tenantPalette\);/);
     expect(src).toMatch(/effectivePalette\(serverPalette, tenantPalette\)/);
     expect(src).not.toMatch(/\["sky", "mint", "coral", "violet"\]/);

@@ -50,6 +50,8 @@ const COOKIES: { name: string; what: string }[] = [
   { name: "ks_recovery", what: "permite usar una sola vez el link para restablecer tu contraseña." },
   // claim-ok: lib/web-push-types.ts PUSH_SUB_COOKIE (la setea savePushSubscription, la borra el sign-out)
   { name: "ks_push_sub", what: "recuerda qué dispositivo activó los avisos de turnos, para borrarlo cuando cerrás sesión." },
+  // claim-ok: lib/ui-tier.ts UI_COOKIE (MB2 · C-MB2-TIER; la escribe useUiPrefs().set y la lee el layout del consultorio)
+  { name: "ks_ui", what: "recuerda cómo preferís ver la app en este dispositivo: barra inferior, menú y diseño tablet." },
 ];
 
 export const AAIP_ACCESS_NOTICE =

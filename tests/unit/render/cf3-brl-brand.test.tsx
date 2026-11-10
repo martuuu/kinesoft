@@ -125,14 +125,17 @@ describe("[CF3-BRL] contrato TenantBrandProvider / useTenantBrand", () => {
 });
 
 describe("[CF3-BRL] sidebar y selector", () => {
-  it("un consultorio con logo: img de 28 px al lado del nombre, alt vacío (el nombre ya está escrito)", () => {
+  // MB2-BRAND (C-MB2-BRAND) cambió DÓNDE va el logo del activo: ya no al lado del nombre en el selector, sino como la
+  // marca del shell (caja de 160×32, en lugar de `KineLogo`); el nombre sigue escrito debajo. Lo afirmado se mantiene:
+  // un solo logo del activo, su URL, tamaño fijo y el nombre en texto.
+  it("un consultorio con logo: un solo img (la marca del shell, caja fija de 160×32) y el nombre escrito", () => {
     const html = shell([A], brandA, <Sidebar caps={[]} />);
     const [img, ...rest] = logos(html);
     expect(rest).toEqual([]);
     expect(unescape(attr(img, "src"))).toBe(URL_A);
-    expect(attr(img, "alt")).toBe("");
-    expect(attr(img, "width")).toBe("28");
-    expect(attr(img, "height")).toBe("28");
+    expect(attr(img, "alt")).toBe(A.name);
+    expect(attr(img, "width")).toBe("160");
+    expect(attr(img, "height")).toBe("32");
     expect(html).toContain("Centro Kinésico Movare");
   });
 
@@ -142,45 +145,49 @@ describe("[CF3-BRL] sidebar y selector", () => {
   });
 
   it("contraído con un solo consultorio: el logo con el nombre como alt (no hay nombre escrito)", () => {
-    const [img] = logos(shell([A], brandA, <Sidebar caps={[]} collapsed />));
-    expect(attr(img, "alt")).toBe(A.name);
-    expect(attr(img, "width")).toBe("32");
+    // MB2-BRAND: es la marca del riel (40×40); antes, el del selector a 32.
+    const imgs = logos(shell([A], brandA, <Sidebar caps={[]} collapsed />));
+    expect(imgs).toHaveLength(1);
+    expect(attr(imgs[0], "alt")).toBe(A.name);
+    expect(attr(imgs[0], "width")).toBe("40");
   });
 
-  it("2+ consultorios: el botón del selector lleva el logo del activo (alt vacío: el botón ya se llama con el nombre)", () => {
+  // MB2-BRAND: el botón del selector ya no repite el logo del activo (está justo arriba, como marca del shell).
+  it("2+ consultorios: el botón del selector se llama con el nombre y no repite el logo del activo", () => {
     const html = shell([A, B], brandA, <TenantSwitcher />);
     expect(html).toContain('aria-label="Consultorio activo: Centro Kinésico Movare. Cambiar de consultorio"');
-    const [img] = logos(html);
-    expect(unescape(attr(img, "src"))).toBe(URL_A);
-    expect(attr(img, "alt")).toBe("");
+    expect(logos(html)).toEqual([]);
+    // En el sidebar entero, un solo logo del activo: el de la marca.
+    expect(logos(shell([A, B], brandA, <Sidebar caps={[]} />)).map((t) => unescape(attr(t, "src")))).toEqual([URL_A]);
   });
 
-  it("2+ contraído: el logo reemplaza las iniciales dentro del botón", () => {
+  it("2+ contraído: las iniciales dentro del botón, con o sin logo", () => {
     const html = shell([A, B], brandA, <TenantSwitcher collapsed />);
-    expect(logos(html)).toHaveLength(1);
-    expect(html).not.toMatch(/<span aria-hidden="true">CK<\/span>/);
-    // Sin logo, las iniciales de siempre.
+    expect(logos(html)).toEqual([]);
+    expect(html).toMatch(/<span aria-hidden="true">CK<\/span>/);
     expect(shell([A, B], noLogoA, <TenantSwitcher collapsed />)).toMatch(/<span aria-hidden="true">CK<\/span>/);
   });
 
   it("lista abierta: cada consultorio con su logo; el que no tiene, con sus iniciales", () => {
     const html = shell([A, B], brandA, <TenantSwitcher defaultOpen />);
     const srcs = logos(html).map((t) => unescape(attr(t, "src")));
-    // Botón (activo) + fila de A en la lista; B no tiene logo.
-    expect(srcs).toEqual([URL_A, URL_A]);
+    // Fila de A en la lista (el botón ya no lo repite, MB2-BRAND); B no tiene logo.
+    expect(srcs).toEqual([URL_A]);
     expect(html).toContain(">CS</span>");
     expect(srcs).not.toContain(URL_B);
   });
 });
 
 describe("[CF3-BRL] barra móvil y menú de cuenta", () => {
-  it("barra móvil con logo: baldosa del producto + logo del consultorio con su nombre como alt", () => {
+  // MB2-BRAND (D-MB2-8): con logo va SOLO el del consultorio (caja de 160×32), ya no al lado de la baldosa del producto.
+  it("barra móvil con logo: solo el logo del consultorio, con su nombre como alt, sin la marca del producto", () => {
     const html = shell([A], brandA, <MobileBar userName="Ana" />);
-    const [img] = logos(html);
-    expect(attr(img, "alt")).toBe(A.name);
-    expect(attr(img, "width")).toBe("28");
-    // Con logo el wordmark se achica a la baldosa (a 320 px no entran los dos).
+    const imgs = logos(html);
+    expect(imgs).toHaveLength(1);
+    expect(attr(imgs[0], "alt")).toBe(A.name);
+    expect(attr(imgs[0], "width")).toBe("160");
     expect(html).not.toContain(BRAND_NAME.split(" ").slice(1).join(" "));
+    expect(html).not.toContain("M30.88 14.17"); // glifo de KineLogo
   });
 
   it("barra móvil sin logo: el wordmark de hoy, sin img", () => {
@@ -189,11 +196,11 @@ describe("[CF3-BRL] barra móvil y menú de cuenta", () => {
     expect(html).toContain(BRAND_NAME.split(" ").slice(1).join(" "));
   });
 
-  it("menú de cuenta abierto: el consultorio activo (logo + nombre) debajo del usuario", () => {
+  // MB2-BRAND: el menú nombra el consultorio en texto y ya no repite el logo (es la marca de la barra, al lado).
+  it("menú de cuenta abierto: el nombre del consultorio activo debajo del usuario, sin repetir el logo", () => {
     const html = shell([A, B], brandA, <TopbarAccountMenu name="Ana Pérez" defaultOpen />);
     expect(html).toContain("Centro Kinésico Movare");
-    const [img] = logos(html);
-    expect(attr(img, "alt")).toBe("");
+    expect(logos(html)).toEqual([]);
     expect(html).toContain("Cambiar de consultorio");
     // Sin marca (render suelto) no aparece la fila.
     expect(shell([A, B], null, <TopbarAccountMenu name="Ana Pérez" defaultOpen />)).not.toContain("Centro Kinésico Movare");

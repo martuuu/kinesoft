@@ -228,6 +228,7 @@ describe("[BR-9] identificadores preservados (JAMÁS se renombran)", () => {
     ["lib/mp-connect/account-client.ts", "`kinesoft-pref-${ext}`", "idempotencia de MP: un prefijo nuevo duplicaría preferencias"],
     ["lib/realtime-token-internal.ts", '"kinesoft-realtime"', "iss/purpose del token de realtime (lo verifica la policy)"],
     ["components/layout/tweaks-context.tsx", '"kinesoft:tweaks"', "localStorage: se perderían las preferencias"],
+    ["lib/ui-tier.ts", '"kinesoft:tweaks"', "el script de arranque y la migración a ks_ui leen la misma clave"],
     ["app/(app)/layout.tsx", '"kinesoft:tweaks"', "el script sin flash lee la misma clave"],
     ["public/sw.js", '"ks-sw-v2"', "cache del service worker"],
     ["prisma/roles.local.sql", "kinesoft_app", "rol de Postgres de la app"],

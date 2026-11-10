@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { AnimatePresence, m } from "framer-motion";
+import { AnimatePresence, m, useReducedMotionConfig } from "framer-motion";
 import { IconX } from "@/components/ui/icons";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
-import { backdropVariants, drawerVariants } from "@/lib/motion";
+import { backdropVariants, drawerVariants, sheetVariants } from "@/lib/motion";
 import { OverlayPortal, overlayArmed } from "@/components/ui/overlay-portal";
 import { useHydrated } from "@/components/ui/use-hydrated";
 
@@ -139,6 +139,38 @@ export function focusFirstField(
 }
 
 /**
+ * [MB2-PRIM] Dirty-guard del Drawer (lateral y hoja), extraído para el test: es lo que corre en Esc, en el click del
+ * fondo y en la X. Sin cambios, cierra directo; con cambios, pide confirmación y cierra solo si se acepta. `asking`
+ * evita apilar dos confirmaciones (Esc + click en el fondo seguidos). Misma lógica que tenía `requestClose` adentro.
+ */
+export async function drawerRequestClose(o: {
+  dirty: boolean;
+  dirtyMessage?: string;
+  onClose: () => void;
+  confirm: (opts: ConfirmOptions) => Promise<boolean>;
+  asking: { current: boolean };
+}): Promise<void> {
+  if (!o.dirty) {
+    o.onClose();
+    return;
+  }
+  if (o.asking.current) return;
+  o.asking.current = true;
+  try {
+    const ok = await o.confirm({
+      title: "¿Descartar los cambios?",
+      message: o.dirtyMessage ?? "Tenés cambios sin guardar. Si cerrás, se pierden.",
+      confirmLabel: "Descartar",
+      cancelLabel: "Seguir editando",
+      tone: "danger",
+    });
+    if (ok) o.onClose();
+  } finally {
+    o.asking.current = false;
+  }
+}
+
+/**
  * Right-side sliding drawer.
  *
  * Use this instead of a modal when the content is contextual to the
@@ -167,6 +199,14 @@ export function focusFirstField(
  * pie marcado con `DRAWER_FOOTER_ATTR` suma el indicador de inicio). Por eso las medidas viven en `.k-drawer-panel`
  * (globals.css) y no inline: un estilo inline no se puede pisar desde una media query. El cierre es propio (mismo
  * aspecto que `ModalCloseButton` en escritorio) porque el de los Modales es de 32 px fijos inline. Misma API.
+ *
+ * [MB2-PRIM] `side="bottom"` (opt-in; el default sigue siendo `"right"`, idéntico a antes): hoja inferior para menús y
+ * ajustes cortos en el celular (C-MB2-NAV: «Más» y Apariencia). Sube desde abajo (`sheetVariants`, 300/220 ms),
+ * mide hasta 85dvh y hasta 560 de ancho, con asa visual, cierre de 44×44 y el cuerpo con scroll propio (el encabezado
+ * queda quieto); clases `.k-sheet-*` en globals.css. Foco atrapado, Esc con pila, scroll-lock, dirty-guard y la marca
+ * del `<html>` para el toast son los mismos que el lateral. `width` no aplica (la hoja mide el ancho de la pantalla).
+ * Por qué una hoja y no el Drawer de pantalla completa de < 640: para cuatro o cinco filas, tapar toda la agenda y
+ * mandar el cierre arriba del todo (lejos del pulgar) es peor que una hoja que deja ver de dónde vino.
  */
 export function Drawer({
   open,
@@ -177,6 +217,7 @@ export function Drawer({
   width = 480,
   dirty = false,
   dirtyMessage,
+  side = "right",
   children,
 }: {
   open: boolean;
@@ -187,8 +228,15 @@ export function Drawer({
   dirty?: boolean;
   /** Texto del aviso de descarte (default genérico). */
   dirtyMessage?: string;
+  /** [MB2-PRIM] `"bottom"` = hoja inferior (opt-in). Default `"right"`: el panel lateral de siempre. */
+  side?: "right" | "bottom";
   children: ReactNode;
 }) {
+  const sheet = side === "bottom";
+  // `custom` de `sheetVariants`: con «reducir movimiento» la hoja aparece y se va sin desplazarse.
+  const reduceMotion = useReducedMotionConfig() === true;
+  // En la hoja el que scrollea es el cuerpo (el encabezado queda quieto): ahí va el `scroll-padding-bottom` del pie.
+  const sheetBodyRef = useRef<HTMLDivElement | null>(null);
   const hydrated = useHydrated();
   const armed = overlayArmed(open, hydrated);
   const trapRef = useFocusTrap<HTMLElement>(armed);
@@ -203,7 +251,7 @@ export function Drawer({
     drawerOpenMark(root, 1);
     const apply = () => {
       const h = footer?.getBoundingClientRect().height ?? null;
-      panel.style.scrollPaddingBottom = drawerScrollPaddingBottom(h);
+      (sheetBodyRef.current ?? panel).style.scrollPaddingBottom = drawerScrollPaddingBottom(h);
       drawerOpenMark(root, 0, h ?? 0);
     };
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(apply) : null;
@@ -226,8 +274,11 @@ export function Drawer({
   }, [armed, trapRef]);
   // [AS-0a] Ancho del panel → lugar de la pila de toasts (ver `drawerToasterPlacement`). Se recalcula en `resize`
   // (girar la tablet, achicar la ventana) porque el lugar depende del ancho de la ventana.
+  // [MB2-PRIM] La hoja inferior no participa: el cálculo supone un panel pegado a la derecha, y la hoja va abajo y
+  // centrada (el toast sigue arriba a la derecha en escritorio y, < 768, sobre el pie de la hoja por `data-k-drawer-open`).
+  const sideways = armed && !sheet;
   useEffect(() => {
-    if (!armed) return;
+    if (!sideways) return;
     const root = document.documentElement as unknown as DrawerMarkRoot;
     openDrawerWidths.push(width);
     const apply = () => applyDrawerToasterMark(root, openDrawerWidths, window.innerWidth);
@@ -239,32 +290,16 @@ export function Drawer({
       if (at >= 0) openDrawerWidths.splice(at, 1);
       apply();
     };
-  }, [armed, width]);
+  }, [sideways, width]);
   const offset = width + 24;
   const confirm = useConfirm();
   // Evita apilar dos confirmaciones (Esc + click en el fondo seguidos).
   const asking = useRef(false);
 
-  const requestClose = useCallback(async () => {
-    if (!dirty) {
-      onClose();
-      return;
-    }
-    if (asking.current) return;
-    asking.current = true;
-    try {
-      const ok = await confirm({
-        title: "¿Descartar los cambios?",
-        message: dirtyMessage ?? "Tenés cambios sin guardar. Si cerrás, se pierden.",
-        confirmLabel: "Descartar",
-        cancelLabel: "Seguir editando",
-        tone: "danger",
-      });
-      if (ok) onClose();
-    } finally {
-      asking.current = false;
-    }
-  }, [dirty, dirtyMessage, onClose, confirm]);
+  const requestClose = useCallback(
+    () => drawerRequestClose({ dirty, dirtyMessage, onClose, confirm, asking }),
+    [dirty, dirtyMessage, onClose, confirm]
+  );
 
   // CF5-ZF2 (ZB-2): el lugar en la pila depende SOLO de `armed`. Si el efecto dependiera de `requestClose` (cambia con
   // `dirty` y con cada `onClose` inline del que llama), el drawer de abajo se re-registraría en cada render y quedaría
@@ -312,39 +347,70 @@ export function Drawer({
                 zIndex: "var(--z-drawer-backdrop)",
               }}
             />
-            {/* panel — slides in from the right */}
-            <m.aside
-              ref={trapRef}
-              tabIndex={-1}
-              role="dialog"
-              aria-modal
-              aria-label={title}
-              className="k-glass-strong k-scroll k-overlay-panel k-drawer-panel"
-              custom={offset}
-              variants={drawerVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              style={
-                {
-                  position: "fixed",
-                  "--k-drawer-width": `${width}px`,
-                  overflowY: "auto",
-                  zIndex: "var(--z-drawer)",
-                } as CSSProperties
-              }
-            >
-              {/* El cierre va primero en el DOM (primer focuseable del trap, como antes); < 640 se ve a la derecha
-                  del título por `order`. Sin título el encabezado igual existe: en la hoja del celular es el lugar
-                  sticky del cierre. */}
-              <div className="k-drawer-head" data-titled={title ? "" : undefined}>
-                <button type="button" className="k-drawer-close" onClick={() => void requestClose()} aria-label="Cerrar">
-                  <IconX size={14} />
-                </button>
-                {title && <h2 className="k-display k-drawer-title">{title}</h2>}
-              </div>
-              {children}
-            </m.aside>
+            {sheet ? (
+              <m.aside
+                ref={trapRef}
+                tabIndex={-1}
+                role="dialog"
+                aria-modal
+                aria-label={title}
+                className="k-overlay-panel k-sheet-panel"
+                custom={reduceMotion}
+                variants={sheetVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                style={{ position: "fixed", zIndex: "var(--z-drawer)" }}
+              >
+                {/* Asa: solo visual (la hoja se cierra con la X, Esc o el fondo). */}
+                <div className="k-sheet-grab" aria-hidden="true" />
+                {/* El cierre va primero en el DOM (primer focuseable del trap, como en el lateral) y se ve a la
+                    derecha del título por `order`. */}
+                <div className="k-sheet-head">
+                  <button type="button" className="k-sheet-close" onClick={() => void requestClose()} aria-label="Cerrar">
+                    <IconX size={18} />
+                  </button>
+                  {title && <h2 className="k-display k-sheet-title">{title}</h2>}
+                </div>
+                <div ref={sheetBodyRef} className="k-sheet-body">
+                  {children}
+                </div>
+              </m.aside>
+            ) : (
+              /* panel — slides in from the right */
+              <m.aside
+                ref={trapRef}
+                tabIndex={-1}
+                role="dialog"
+                aria-modal
+                aria-label={title}
+                className="k-glass-strong k-scroll k-overlay-panel k-drawer-panel"
+                custom={offset}
+                variants={drawerVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                style={
+                  {
+                    position: "fixed",
+                    "--k-drawer-width": `${width}px`,
+                    overflowY: "auto",
+                    zIndex: "var(--z-drawer)",
+                  } as CSSProperties
+                }
+              >
+                {/* El cierre va primero en el DOM (primer focuseable del trap, como antes); < 640 se ve a la derecha
+                    del título por `order`. Sin título el encabezado igual existe: en la hoja del celular es el lugar
+                    sticky del cierre. */}
+                <div className="k-drawer-head" data-titled={title ? "" : undefined}>
+                  <button type="button" className="k-drawer-close" onClick={() => void requestClose()} aria-label="Cerrar">
+                    <IconX size={14} />
+                  </button>
+                  {title && <h2 className="k-display k-drawer-title">{title}</h2>}
+                </div>
+                {children}
+              </m.aside>
+            )}
           </>
         )}
       </AnimatePresence>

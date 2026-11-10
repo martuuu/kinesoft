@@ -5,7 +5,6 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { m } from "framer-motion";
 import { createPortal } from "react-dom";
 import { DUR, EASE_OUT } from "@/lib/motion";
-import { KineLogo } from "@/components/ui/kine-logo";
 import {
   IconHome,
   IconCal,
@@ -29,6 +28,7 @@ import type { Capability } from "@/lib/capabilities";
 import type { TenantModule } from "@/lib/tenant-modules";
 import { useTenantModules } from "./tenant-modules-context";
 import { TenantSwitcher } from "./tenant-switcher";
+import { ShellBrandMark } from "./shell-brand-mark";
 import styles from "./shell.module.css";
 
 /**
@@ -304,9 +304,11 @@ export function SidebarBody({
           justifyContent: collapsed ? "center" : "flex-start",
         }}
       >
-        {/* PV BR-a: 24 y no 26 expandido. El wordmark de dos palabras (BRAND_NAME) es ~2× el anterior y a 26 llenaba justo los
-            ~184 px útiles del sidebar de 232; a 24 queda margen (wordmark al 60 % del lado). Colapsado, solo la baldosa. */}
-        <KineLogo size={collapsed ? 32 : 24} markOnly={collapsed} />
+        {/* MB2-BRAND (D-MB2-8): con logo del consultorio va el suyo (caja de 160×32; 40×40 contraído) y no el de la
+            plataforma. Sin logo, `KineLogo` como antes. PV BR-a: 24 y no 26 expandido. El wordmark de dos palabras
+            (BRAND_NAME) es ~2× el anterior y a 26 llenaba justo los ~184 px útiles del sidebar de 232; a 24 queda
+            margen (wordmark al 60 % del lado). Colapsado, solo la baldosa. */}
+        <ShellBrandMark collapsed={collapsed} kineSize={collapsed ? 32 : 24} kineMarkOnly={collapsed} />
       </div>
       {/* IAM-3b (decisión 6: un usuario, varios consultorios): debajo del logo, el consultorio activo. Con 2+ es el
           selector (también colapsado, con las iniciales); con 1, solo el nombre; sin provider, nada. Las opciones

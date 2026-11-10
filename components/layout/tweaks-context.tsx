@@ -15,6 +15,7 @@ import { updateAgendaViewPrefs, updateUserPreferences } from "@/lib/preferences"
 import type { AgendaPrefs, Palette, ReceptionLayout } from "@/lib/preferences-constants";
 import { GENERAL_PALETTES, palettesForTenant } from "@/lib/brand-palettes";
 import { useToast } from "@/components/ui/toast";
+import { useUiPrefsOptional } from "./ui-prefs-context";
 
 // BR-P: el tipo es el de `lib/preferences-constants.ts` (generales + de marca); antes era una copia de la unión.
 export type { Palette };
@@ -35,7 +36,9 @@ export type WaitingCue = "dot" | "border";
  */
 export type TweaksState = {
   palette: Palette;
+  /** MB2-TIER: con `UiPrefsProvider` arriba (layout `(app)`) sale de la cookie `ks_ui` (`chrome`), no de localStorage. */
   dashChrome: DashChrome;
+  /** MB2-TIER: ídem, `rail` de la cookie. */
   sidebarCollapsed: boolean;
   /** [HF-2a] «Aviso de espera» de la agenda (D-LL1). Solo localStorage: es una preferencia de esta pantalla. */
   waitingCue: WaitingCue;
@@ -240,10 +243,27 @@ export function TweaksProvider({
   const warn = useToastWarningOrNull();
   const warnRef = useRef<WarnFn | null>(warn);
   warnRef.current = warn;
+  // MB2-TIER (C-MB2-TIER): `dashChrome` y `sidebarCollapsed` pasan a la cookie `ks_ui` (por dispositivo, la lee el
+  // server: el SSR ya trae el chrome elegido y se va el salto). Con el provider presente, el `t` publicado los toma de
+  // ahí y `set` los manda ahí; sin él (render tests sueltos) siguen como antes, en el estado local + localStorage.
+  const ui = useUiPrefsOptional();
+  const uiRef = useRef(ui);
+  uiRef.current = ui;
+  const uiChrome = ui?.prefs.chrome;
+  const uiRail = ui?.prefs.rail;
   const [t, setT] = useState<TweaksState>(() => ({
     ...DEFAULTS,
     palette: initialPalette && allowed.includes(initialPalette) ? initialPalette : DEFAULTS.palette,
+    ...(ui ? { dashChrome: ui.prefs.chrome, sidebarCollapsed: ui.prefs.rail } : {}),
   }));
+  // Mismo objeto mientras no cambie nada (el effect de persistencia compara por identidad).
+  const shown = useMemo<TweaksState>(
+    () =>
+      uiChrome === undefined || uiRail === undefined || (t.dashChrome === uiChrome && t.sidebarCollapsed === uiRail)
+        ? t
+        : { ...t, dashChrome: uiChrome, sidebarCollapsed: uiRail },
+    [t, uiChrome, uiRail]
+  );
   const [agenda, setAgendaState] = useState<AgendaPrefs>(initialAgenda ?? DEFAULT_AGENDA);
   const [receptionLayout, setReceptionLayoutState] = useState<ReceptionLayout>(() =>
     SHELL_RECEPTION_LAYOUTS.includes(initialReceptionLayout) ? initialReceptionLayout : SHELL_DEFAULT_RECEPTION_LAYOUT
@@ -261,7 +281,11 @@ export function TweaksProvider({
     } catch {
       /* storage bloqueado: defaults */
     }
-    const next = hydrateTweaks(raw, initialPalette, allowedRef.current);
+    const hydrated = hydrateTweaks(raw, initialPalette, allowedRef.current);
+    // MB2-TIER: con la cookie, chrome y riel ya vienen del server; lo viejo de localStorage no los pisa (y sin cambios
+    // reales no hay update ninguno, ver abajo).
+    const cur = uiRef.current?.prefs;
+    const next = cur ? { ...hydrated, dashChrome: cur.chrome, sidebarCollapsed: cur.rail } : hydrated;
     // MB-Z (integrador, CLS 0,18 a 360/390 en Semana/Lista/Recepción): este effect corre cuando el layout ya hidrató
     // pero el Suspense de `agenda/loading.tsx` (la página) todavía no. Un update urgente que llega por contexto a un
     // Suspense deshidratado obliga a React 18 a tirar el HTML del server y renderizar TODA la página en el cliente
@@ -277,8 +301,11 @@ export function TweaksProvider({
   // corría en el mismo commit que la hidratación y escribía los defaults en localStorage antes de que se aplicara lo
   // guardado; con StrictMode (dev) el segundo pase de la hidratación ya leía los defaults y la Apariencia elegida se
   // perdía al recargar. Solo se escribe cuando `t` dejó de ser el objeto inicial (un cambio real o la hidratación).
-  const initialTRef = useRef(t);
+  // MB2-TIER: se persiste lo PUBLICADO (`shown`): chrome y riel de la cookie quedan reflejados en localStorage, así
+  // un rollback del código (que vuelve a leer solo localStorage) encuentra lo último elegido.
+  const initialTRef = useRef(shown);
   useEffect(() => {
+    const t = shown;
     document.documentElement.setAttribute("data-palette", t.palette);
     // [HF-2a] Sin atributo = punto (el default también en el SSR, antes de hidratar).
     if (t.waitingCue === "border") document.documentElement.setAttribute("data-waiting-cue", "border");
@@ -296,11 +323,16 @@ export function TweaksProvider({
     } catch {
       /* ignore */
     }
-  }, [t]);
+  }, [shown]);
 
   const set: Ctx["set"] = useCallback((key, value) => {
     // BR-P: una paleta que este consultorio no ofrece no se aplica ni se guarda (el panel no la muestra; red).
     if (key === "palette" && !allowedRef.current.includes(value as Palette)) return;
+    // MB2-TIER: chrome y riel van a la cookie (`useUiPrefs().set`: cookie + atributo al instante). El estado local
+    // se alinea igual, para que `t` no quede con un valor viejo si el provider se fuera.
+    const uiNow = uiRef.current;
+    if (uiNow && key === "dashChrome") uiNow.set({ chrome: value as DashChrome });
+    if (uiNow && key === "sidebarCollapsed") uiNow.set({ rail: value as boolean });
     setT((prev) => ({ ...prev, [key]: value }));
     // PL-F1c (M1 del barrido): la paleta solo iba a localStorage y el dashboard la pisaba con la del server al
     // cargar: elegías «mint» acá y al pasar por Inicio volvía la anterior. Ahora se guarda en el server, como
@@ -340,8 +372,8 @@ export function TweaksProvider({
   }, []);
 
   const value = useMemo(
-    () => ({ t, set, agenda, setAgenda, receptionLayout, setReceptionLayout }),
-    [t, set, agenda, setAgenda, receptionLayout, setReceptionLayout]
+    () => ({ t: shown, set, agenda, setAgenda, receptionLayout, setReceptionLayout }),
+    [shown, set, agenda, setAgenda, receptionLayout, setReceptionLayout]
   );
 
   return <TweaksContext.Provider value={value}>{children}</TweaksContext.Provider>;

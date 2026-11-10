@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 import type { Viewport } from "next";
 import type { Role } from "@prisma/client";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { TweaksProvider } from "@/components/layout/tweaks-context";
+import { UiPrefsProvider } from "@/components/layout/ui-prefs-context";
+import { UI_COOKIE, buildBootScript, parseUiCookie, type UiPrefs } from "@/lib/ui-tier";
 import { UIProviders } from "@/components/providers/ui-providers";
 import { AppShell } from "@/components/layout/app-shell";
 // Solo el TIPO: un valor de un módulo `"use client"` llega acá como client reference (ver shell-tenant-choice.ts).
@@ -269,13 +271,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     : !canWrite(effectiveMode(actor.access.mode, enforcement))
       ? "read-only"
       : "normal";
+  // MB2-TIER (C-MB2-TIER): preferencias de UI por dispositivo (cookie `ks_ui`: tier, barra inferior, chrome, riel).
+  // Acá y NO en el root layout: leer una cookie ahí haría dinámicas a todas las públicas (este layout ya lo es por
+  // `headers()`). `uiRaw` undefined = primer load: el script lee `kinesoft:tweaks` y el cliente escribe la cookie.
+  const uiRaw = cookies().get(UI_COOKIE)?.value;
+  const ui = parseUiCookie(uiRaw);
   return (
     <UIProviders>
-      {/* VX F-d: paleta sin flash. Corre antes del primer pintado del shell (está antes en el HTML) y pone
-          `data-palette` en <html> con la misma precedencia que `hydrateTweaks`; sin esto, una paleta distinta de sky
-          pintaba sky hasta que hidrataba `TweaksProvider`. */}
+      {/* VX F-d → MB2-TIER: script de arranque sin flash. Corre antes del primer pintado del shell (está antes en el
+          HTML) y pone en <html> `data-palette` (misma precedencia que `hydrateTweaks`) y los atributos de la cookie
+          (`data-k-chrome`, `data-k-bnav`, `data-k-bnav-autohide`, `data-ui-tier`). */}
       {/* BR-P: con la paleta del consultorio (`brand.palette`): la de marca solo se pinta en su consultorio. */}
-      <script dangerouslySetInnerHTML={{ __html: paletteScript(prefs.palette, brand.palette) }} />
+      <script dangerouslySetInnerHTML={{ __html: bootScript(prefs.palette, brand.palette, uiRaw === undefined ? null : ui) }} />
+      {/* MB2-TIER: arriba de Tweaks, que publica `t.dashChrome`/`t.sidebarCollapsed` desde la cookie (SSR sin salto). */}
+      <UiPrefsProvider initial={ui} hasCookie={uiRaw !== undefined}>
       <TweaksProvider
         initialAgenda={{
           agendaShowWeekHeader: prefs.agendaShowWeekHeader,
@@ -339,34 +348,26 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </AppShell>
         </WriteRejectionNet>
       </TweaksProvider>
+      </UiPrefsProvider>
     </UIProviders>
   );
 }
 
 /**
- * VX F-d: script inline de paleta sin flash. MISMAS claves y valores que `components/layout/tweaks-context.tsx`
- * (`STORAGE_KEY` = "kinesoft:tweaks", default "sky") y la misma precedencia que `hydrateTweaks`: la paleta del server
- * (`UserPreferences.palette`) gana; si no hay, la de `localStorage`; si no, sky. Todo en `try/catch`: con el storage
- * bloqueado (Safari privado) o el JSON roto queda la del server o sky, nunca un error.
- * Si cambia una clave o una paleta en `tweaks-context.tsx`, se cambia acá también.
+ * MB2-TIER: script inline de arranque sin flash (ex `paletteScript`, VX F-d). El texto lo arma `buildBootScript`
+ * (`lib/ui-tier.ts`, puro, con un unit test que lo EJECUTA): paleta + atributos de la cookie `ks_ui` (`ui`; null = sin
+ * cookie → lee `"kinesoft:tweaks"` de localStorage, la misma clave que `components/layout/tweaks-context.tsx`).
+ * Acá queda la elección de la paleta, que depende del consultorio: la del server (`UserPreferences.palette`) gana; si no
+ * hay, la de localStorage; si no, sky (precedencia de `hydrateTweaks`).
  * BR-P: la lista `P` es la de ESTE consultorio (`palettesForTenant(Tenant.palette)`: las generales + su paleta de
  * marca, si tiene). Una de marca guardada por el usuario en OTRO consultorio llega como sky (`effectivePalette`) y,
  * como el server ya trajo un valor, no cae al localStorage (que podría tener la misma de marca): igual que
  * `hydrateTweaks`.
- * La paleta del server es un valor de la lista; igual pasa por `JSON.stringify` (no se concatena texto libre dentro de
- * un <script>). `<html>` necesita `suppressHydrationWarning` en el root: este script le agrega el atributo antes de que
- * React hidrate.
+ * Todo valor viaja como JSON escapado para `<script>` (`</script>` no lo cierra). `<html>` necesita
+ * `suppressHydrationWarning` en el root: este script le agrega atributos antes de que React hidrate.
  */
-function paletteScript(serverPalette: Palette | null | undefined, tenantPalette: string): string {
+function bootScript(serverPalette: Palette | null | undefined, tenantPalette: string, ui: UiPrefs | null): string {
   const allowed = palettesForTenant(tenantPalette);
   const server = serverPalette ? effectivePalette(serverPalette, tenantPalette) : null;
-  return (
-    "(function(){var P=" +
-    JSON.stringify(allowed) +
-    ";var p=" +
-    JSON.stringify(server) +
-    ';if(!p){try{var r=JSON.parse(window.localStorage.getItem("kinesoft:tweaks")||"null");' +
-    "if(r&&P.indexOf(r.palette)>=0)p=r.palette}catch(e){}}" +
-    'try{document.documentElement.setAttribute("data-palette",p||"sky")}catch(e){}})();'
-  );
+  return buildBootScript({ allowedPalettes: allowed, serverPalette: server, ui });
 }

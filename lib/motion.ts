@@ -15,6 +15,8 @@ import type { Transition, Variants } from "framer-motion";
 /** The house easing curve — matches the Drawer's original cubic-bezier. */
 export const EASE_OUT: [number, number, number, number] = [0.2, 0.8, 0.2, 1];
 export const EASE_IN_OUT: [number, number, number, number] = [0.4, 0, 0.2, 1];
+/** [MB2-PRIM] Salidas que aceleran hacia afuera (hoja inferior): mismo valor que `--ease-in` de globals.css. */
+export const EASE_IN: [number, number, number, number] = [0.4, 0, 1, 1];
 
 export const DUR = {
   fast: 0.15,
@@ -58,6 +60,28 @@ export const drawerVariants: Variants = {
   initial: (offset: number) => ({ x: offset, opacity: 0.6 }),
   animate: { x: 0, opacity: 1, transition: { duration: DUR.slow, ease: EASE_OUT } },
   exit: (offset: number) => ({ x: offset, opacity: 0.4, transition: { duration: DUR.base, ease: EASE_IN_OUT } }),
+};
+
+/**
+ * [MB2-PRIM] Hoja inferior (`Drawer side="bottom"`, C-MB2-NAV: Apariencia y «Más» en el celular). `custom` = ¿reducir
+ * movimiento? (`useReducedMotionConfig()` en el Drawer).
+ * - Entra desde abajo en 300 ms con ease-out y sale en 220 con ease-in (prototipo `design_source/mb2/shared.css`,
+ *   `.sheet`): la salida más corta y acelerando se lee como «se fue», la entrada desacelera hasta su lugar.
+ * - Solo `y` (transform): nada de opacity en el panel, que se vería como un fantasma sobre la agenda, ni de height.
+ * - Con reduced motion el estado final de una (sin desplazamiento y con duración 0), explícito y no solo vía el
+ *   `MotionConfig reducedMotion="user"` de ui-providers: así no depende de que el Drawer esté montado debajo del
+ *   provider y queda afirmado en un test (`mb2-prim-drawer-sheet.test.tsx`).
+ * `"100%"` y no un número: el alto de la hoja varía (hasta 85dvh) y framer resuelve el porcentaje contra el propio
+ * elemento, así arranca justo debajo del borde de la pantalla sea cual sea su alto.
+ */
+export const sheetVariants: Variants = {
+  initial: (reduced?: boolean) => (reduced ? { y: 0 } : { y: "100%" }),
+  animate: (reduced?: boolean) => ({
+    y: 0,
+    transition: reduced ? { duration: 0 } : { duration: DUR.slow, ease: EASE_OUT },
+  }),
+  exit: (reduced?: boolean) =>
+    reduced ? { y: 0, transition: { duration: 0 } } : { y: "100%", transition: { duration: DUR.base, ease: EASE_IN } },
 };
 
 /** Toast / snackbar — slides in from the right, springs into the stack. */

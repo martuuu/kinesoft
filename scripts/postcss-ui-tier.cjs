@@ -60,7 +60,7 @@ const ON_ROOT = { tablet: `:where(${ATTR})`, desktop: `:where(:not(${ATTR}))` };
 // `:root` apunta al propio `<html>`: con el prefijo descendiente `:where(html[…]) [data-palette]` no matchearía nunca
 // en el modo forzado. No hay forma segura de adivinar (`[data-palette]` también va en divs del turnero y la sede), así
 // que es error y se pide escribir `html[data-palette…]` / `:root[…]`.
-const ROOT_ATTRS = /^data-(palette|waiting-cue|ui-tier|k-chrome|k-bnav|k-drawer-open|k-toaster)$/;
+const ROOT_ATTRS = /^data-(palette|waiting-cue|ui-tier|k-chrome|k-bnav|k-bnav-autohide|k-bnav-hidden|k-keyboard|k-drawer-open|k-toaster)$/;
 
 const BLOCK_AT_RULES = new Set(["supports", "media", "container"]);
 const CUSTOM_RE = /--k-/;

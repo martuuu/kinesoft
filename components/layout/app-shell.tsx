@@ -25,6 +25,10 @@ import { DEFAULT_TENANT_BRAND, TenantBrandProvider, type TenantBrand } from "./t
 import { UserPhotoProvider } from "./user-photo-context";
 import { SwRegister } from "@/components/pwa/sw-register";
 import { IdleLogout } from "./idle-logout";
+import { useUiPrefsOptional } from "./ui-prefs-context";
+import { applyUiRootAttributes, clearUiRootAttributes } from "@/lib/ui-tier";
+import { InstallGuideLauncher } from "@/components/pwa/install-guide-launcher";
+import { UiTierSuggest } from "./ui-tier-suggest";
 
 /**
  * Authenticated workspace shell. Picks chrome (sidebar vs. topbar) based
@@ -95,6 +99,12 @@ import { IdleLogout } from "./idle-logout";
  * o null. Se publica con `UserPhotoProvider` (user-photo-context.tsx) y la pintan los avatares del menú de cuenta
  * (`UserAvatar`); sin foto, las iniciales de siempre. Contexto y no prop por `TopBar`/`MobileBar`/dashboard: tres
  * caminos al mismo avatar, y «Tu foto» la cambia al toque al subirla (setter del contexto) sin recargar el layout.
+ *
+ * MB2-TIER (C-MB2-TIER): el chrome (sidebar/topbar) y el riel salen de la cookie `ks_ui` desde el SSR (`useTweaks().t`
+ * los toma de `UiPrefsProvider`, que monta el layout arriba de Tweaks). Los atributos de `<html>` que pone el script de
+ * arranque (`data-palette`, `data-k-chrome`, `data-k-bnav`, `data-k-bnav-autohide`, `data-ui-tier`) se sacan al
+ * desmontar el shell. `InstallGuideLauncher` (PWA, C-MB2-INSTALL) y `UiTierSuggest` (TWK, C-MB2-T) se completan en W2:
+ * hoy devuelven null.
  */
 /** HF-1c: ¿arranca el motor de avisos de llegada? Canal realtime y módulo `salaEspera`, los dos. */
 export function arrivalAlertsLive(realtime: Pick<RealtimeBootstrap, "driver">, modules: readonly TenantModule[]): boolean {
@@ -165,6 +175,16 @@ export function AppShell({
   const { t, set } = useTweaks();
   const useSidebar = t.dashChrome === "sidebar";
   const openAppearance = () => set("minimised", false);
+  // MB2-TIER: el script de arranque puso los atributos antes de pintar; al desmontar (navegación blanda fuera del
+  // workspace) se sacan, para que el tier forzado o la paleta no pinten `/plataforma`, el portal o una pública. Al montar
+  // se re-aplican: en StrictMode (dev) el desmontaje de prueba los acaba de sacar.
+  const ui = useUiPrefsOptional();
+  const uiPrefsRef = useRef(ui?.prefs);
+  uiPrefsRef.current = ui?.prefs;
+  useEffect(() => {
+    if (uiPrefsRef.current) applyUiRootAttributes(document.documentElement, uiPrefsRef.current);
+    return () => clearUiRootAttributes(document.documentElement);
+  }, []);
   // MB-Z (integrador): alto real de la barra superior → `--k-topbar-h` (globals.css, default 94 px). La agenda y `/sala`
   // descontaban un fijo de 112 (94 + 18 de `main`), medido a 1728; a 1366 y 1024 los ítems del menú pasan a dos
   // líneas, la barra mide 135 y el documento scrolleaba 41 px en Recepción y en el Tablero (C-MB4).
@@ -175,8 +195,11 @@ export function AppShell({
     if (useSidebar || !el || typeof ResizeObserver === "undefined") return;
     const publish = () => {
       const h = el.getBoundingClientRect().height;
-      // Bajo 768 `.desktopOnly` no se ve (0 px): ahí manda la barra móvil y nadie lee la variable.
+      // Bajo 768 `.desktopOnly` no se ve (0 px). MB2-TIER: antes, con 0 no se escribía nada y quedaba el valor de la
+      // última medición (ventana angosta o modo tablet sin topbar: la agenda descontaba una barra que no estaba). Oculta
+      // = 0 de verdad; inline, para ganarle al default de 94 de globals.css.
       if (h > 0) root.style.setProperty("--k-topbar-h", `${Math.ceil(h)}px`);
+      else root.style.setProperty("--k-topbar-h", "0px");
     };
     publish();
     const ro = new ResizeObserver(publish);
@@ -249,6 +272,8 @@ export function AppShell({
               {!t.minimised && <TweaksPanel canReception={caps.includes("agenda.reception")} />}
               <CommandPaletteLauncher />
               <SwRegister />
+              <InstallGuideLauncher />
+              <UiTierSuggest onOpenAppearance={openAppearance} />
               {idle && <IdleLogout minutes={idle.minutes} sessionTag={idle.sessionTag} serverNowMs={idle.serverNowMs} />}
             </div>
           </ArrivalAlerts>

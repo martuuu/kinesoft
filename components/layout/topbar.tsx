@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { KineLogo } from "@/components/ui/kine-logo";
 import { IconSearch } from "@/components/ui/icons";
 import { NotificationsBell } from "@/components/dashboard/notifications-bell";
 import { USER_NO_NAME } from "@/lib/display-name";
@@ -11,6 +10,7 @@ import type { Capability } from "@/lib/capabilities";
 import { useTenantModules } from "./tenant-modules-context";
 import { TenantSwitcher } from "./tenant-switcher";
 import { TopbarAccountMenu } from "./topbar-account-menu";
+import { ShellBrandMark } from "./shell-brand-mark";
 import { openCommandPalette, preloadCommandPalette } from "./command-palette-launcher";
 import { activeNavHref, CONFIG_HREF, PLATFORM_HREF, shellNavItems, useCapSet, useOnlinePayments } from "./sidebar";
 
@@ -73,9 +73,11 @@ export function TopBar({
         gap: 28,
       }}
     >
-      {/* PV BR-a: solo la baldosa. El wordmark nuevo es ~2× el anterior y esta barra ya lleva hasta ~9 pastillas, el
-          buscador (260) y el selector de consultorio (220): con el texto, la nav se apretaba en anchos de notebook. */}
-      <KineLogo size={30} markOnly />
+      {/* PV BR-a: sin logo del consultorio, solo la baldosa. El wordmark nuevo es ~2× el anterior y esta barra ya lleva
+          hasta ~9 pastillas, el buscador (260) y el selector de consultorio (220): con el texto, la nav se apretaba en
+          anchos de notebook. MB2-BRAND (D-MB2-8): con logo, el del consultorio en su caja de 160×32 (es lo que
+          identifica en qué consultorio se está; el selector ya no lo repite). */}
+      <ShellBrandMark kineSize={30} kineMarkOnly />
       <nav style={{ display: "flex", gap: 4 }}>
         {links.map((it) => {
           const on = active === it.href;

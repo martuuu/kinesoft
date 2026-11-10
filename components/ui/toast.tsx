@@ -399,8 +399,27 @@ function Toaster({
  * Exportado para el render test (el `Toaster` solo pinta después de montar, y por portal).
  */
 export function ToastRegion({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  // [MB2-PRIM · E4] El FAB del celular sube sobre el toast abierto (globals.css, `--k-toast-lift`): se publica el alto
+  // real de la pila + 12 de aire. Con un toast de dos renglones o el de llegada (card), los 64 px fijos del default
+  // dejaban el FAB a medias debajo. Vacía (sin toasts) mide 0 y se borra: vuelve el default de `:root`.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => {
+      const h = el.getBoundingClientRect().height;
+      if (h > 0) root.style.setProperty("--k-toast-lift", `${Math.ceil(h) + 12}px`);
+      else root.style.removeProperty("--k-toast-lift");
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty("--k-toast-lift");
+    };
+  }, []);
   return (
-    <div aria-live="polite" aria-relevant="additions" className="k-toaster" style={{ zIndex: "var(--z-toast)" }}>
+    <div ref={ref} aria-live="polite" aria-relevant="additions" className="k-toaster" style={{ zIndex: "var(--z-toast)" }}>
       {children}
     </div>
   );

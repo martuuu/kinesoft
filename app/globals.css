@@ -193,6 +193,9 @@
   --dur-slow: 300ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  /* [MB2-PRIM] Salidas que aceleran hacia afuera (barra inferior al ocultarse, FAB y toast con ella). Mismo valor que
+     `EASE_IN` de lib/motion.ts (hoja inferior). */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 
   /* Foco: anillo doble; el blanco separa el azul de cualquier fondo (sky, navy o glass) y el azul da > 3:1 (1.4.11). */
   --focus-ring: 0 0 0 2px #fff, 0 0 0 4px var(--sky-700);
@@ -244,6 +247,9 @@
      (`--k-toaster-w`): los publica drawer.tsx (`applyDrawerToasterMark`) mientras hay uno abierto. */
   --k-drawer-w: 0px;
   --k-toaster-w: 360px;
+  /* [MB2-PRIM] Cuánto sube el FAB del celular con un toast abierto (E4): un toast de un renglón (52) + 12 de aire. Si
+     el Toaster publica el alto real en el <html>, pisa este valor. */
+  --k-toast-lift: 64px;
 
   /* Fondo público sin blur (D-VX9): gradientes pintados, no blobs con filter: blur (cuestan GPU en mobile). */
   --bg-public:
@@ -1012,9 +1018,11 @@ select.k-input { appearance: none; padding-right: 40px;
 /* FormField `layout="inline"`: rótulo a la izquierda desde 1024 px (drawers densos de la Secretaria). El control sigue a
    44 px / 16 px (D-VX13): la densidad sale del layout, no de achicar el input. Debajo de 1024 se apila como siempre.
    El rótulo se alinea con el texto del control (padding-top = (44 − 20) / 2) y puede cortar línea: a la izquierda
-   un `nowrap` empujaría el control. */
+   un `nowrap` empujaría el control.
+   [MB2-PRIM · E7] `(--k-desktop)` = ≥ 1024 SIN el modo tablet forzado: en tablet forzado (notebook chica con el
+   diseño tablet) los drawers miden como en tablet y el rótulo se apila igual que entre 768 y 1023. */
 .k-field-inline > .k-label { white-space: nowrap; }
-@media (min-width: 1024px) {
+@media (--k-desktop) {
   .k-field-inline {
     grid-template-columns: minmax(120px, 32%) minmax(0, 1fr);
     column-gap: var(--space-4);
@@ -1030,10 +1038,24 @@ select.k-input { appearance: none; padding-right: 40px;
    ───────────────────────────────────────────────────────────────── */
 
 /* La barra inferior (MB-0c) se monta dentro del shell, pero el toast y los overlays van por portal a <body>: el alto
-   tiene que valer en el <html>, no solo en el contenedor del shell. `[hidden]` = oculta por el teclado virtual. */
+   tiene que valer en el <html>, no solo en el contenedor del shell. `[hidden]` = oculta por el teclado virtual.
+   [MB2-PRIM · C-MB2-NAV] Dos estilos (`html[data-k-bnav]`, lo pone el bootScript desde la cookie `ks_ui`):
+   - fija (y sin atributo, el respaldo si el bootScript no corrió) = 56 + safe-area, como hasta ahora;
+   - flotante = píldora de 60 con 10 px de aire abajo (o la safe-area si es mayor) y 10 arriba: la variable cubre TODA
+     la franja, así nada queda tapado debajo de la píldora (lo que hizo descartar la flotante en MB-D1).
+   La variable NO cambia cuando la barra se oculta al scrollear (`data-k-bnav-hidden`): si bajara a 0, `main` perdería
+   su reserva y la página saltaría en cada scroll. FAB y toast se trasladan con la barra (más abajo).
+   El teclado (`data-k-keyboard`, NAV) sí la lleva a 0: con el teclado la barra sale del todo. Va con la misma
+   condición de «montada» para pesar lo mismo que la flotante y ganarle por orden. */
 @media (max-width: 767px) {
   :root:has([data-k-bottom-nav]:not([hidden])) {
     --k-bottom-nav-h: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+  html[data-k-bnav="floating"]:has([data-k-bottom-nav]:not([hidden])) {
+    --k-bottom-nav-h: calc(60px + max(10px, env(safe-area-inset-bottom, 0px)) + 10px);
+  }
+  html[data-k-keyboard]:has([data-k-bottom-nav]:not([hidden])) {
+    --k-bottom-nav-h: 0px;
   }
 }
 
@@ -1225,5 +1247,186 @@ select.k-input { appearance: none; padding-right: 40px;
   .k-tap-m {
     min-height: 44px;
     min-width: 44px;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   [MB2-PRIM · C-MB2-NAV] Barra inferior que se oculta al scrollear: FAB y toast la acompañan.
+   Atributos del <html> (los publica la barra, NAV en W2; el estilo y el «ocultar» los pone el bootScript de TIER):
+   - `data-k-bnav="fixed" | "floating"`: estilo de la barra (arriba, en el alto de la franja).
+   - `data-k-bnav-autohide`: «Ocultar al scrollear: sí». El CSS global no lo usa: lo lee la barra.
+   - `data-k-bnav-hidden`: la barra está oculta ahora. NAV no lo pone nunca con reduced motion (D-MB2-1).
+   - `data-k-keyboard`: teclado virtual abierto. La franja va a 0 y el FAB se va (E4).
+   - `--k-toast-lift` (opcional): alto del toast abierto + aire, para que el FAB suba justo encima; sin él, 64 px
+     (un toast de un renglón, 52 + 12). Lo puede publicar el Toaster.
+   ───────────────────────────────────────────────────────────────── */
+@media (max-width: 767px) {
+  /* Vuelve en 200 ms desacelerando; se va en 160 acelerando (como la barra: la salida más corta se lee como «se fue»). */
+  .k-fab,
+  .k-toaster {
+    transition: transform 200ms var(--ease-out);
+  }
+  /* Baja exactamente lo que baja la franja visible (la variable menos la safe-area, que sigue reservada): el FAB queda
+     a 16 px del borde y el toast a 12, como si la barra no estuviera. Con un Drawer abierto el toast va sobre su pie
+     (regla de < 768 de arriba) y no se mueve. */
+  html[data-k-bnav-hidden] .k-fab,
+  html[data-k-bnav-hidden]:not([data-k-drawer-open]) .k-toaster {
+    transform: translateY(calc(var(--k-bottom-nav-h) - var(--safe-bottom)));
+    transition: transform 160ms var(--ease-in);
+  }
+  /* E4: el FAB sube sobre un toast abierto. A 390 la pila (12..378 px, desde la franja + 12) y el FAB (318..374,
+     desde la franja + 16) se superponen casi enteros y el toast (z 90) tapaba la acción principal del área mientras
+     duraba. `:has()` y no un atributo para no
+     depender de que el Toaster avise: la pila está vacía cuando no hay toasts. Con un Drawer abierto no aplica (el
+     backdrop tapa el FAB). */
+  html:has(.k-toaster > *):not([data-k-drawer-open]) .k-fab {
+    transform: translateY(calc(-1 * var(--k-toast-lift, 64px)));
+  }
+  html[data-k-bnav-hidden]:has(.k-toaster > *):not([data-k-drawer-open]) .k-fab {
+    transform: translateY(calc(var(--k-bottom-nav-h) - var(--safe-bottom) - var(--k-toast-lift, 64px)));
+  }
+  /* Con el teclado el FAB tapaba el campo que se está escribiendo (o lo empujaba el viewport visual). */
+  html[data-k-keyboard] .k-fab {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-fab,
+  .k-toaster {
+    transition: none;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   [MB2-PRIM · C-MB2-NAV] Hoja inferior (`Drawer side="bottom"`): «Más» y Apariencia en el celular.
+   Geometría del prototipo aprobado (design_source/mb2/shared.css, `.sheet`). La animación es de `sheetVariants`
+   (lib/motion.ts, 300/220 ms); acá solo medidas. Tapa la barra inferior como cualquier Drawer (z 46 > 30).
+   ───────────────────────────────────────────────────────────────── */
+.k-sheet-panel {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
+  /* 85vh de respaldo para navegadores sin dvh; con dvh no queda debajo de la barra de direcciones de Safari. */
+  max-height: 85vh;
+  max-height: 85dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -12px 40px rgba(15, 30, 51, 0.2);
+  overscroll-behavior: contain;
+}
+.k-sheet-panel:focus-visible { box-shadow: var(--focus-ring), 0 -12px 40px rgba(15, 30, 51, 0.2); }
+/* ≥ 768 (si alguien la abre en tablet o escritorio): tarjeta flotante centrada abajo, con las cuatro esquinas. */
+@media (min-width: 768px) {
+  .k-sheet-panel {
+    bottom: 16px;
+    border-radius: 28px;
+  }
+}
+/* Asa: solo visual (sin arrastre); avisa que es una hoja y no una pantalla nueva. */
+.k-sheet-grab { flex: none; display: flex; justify-content: center; padding: 8px 0 2px; }
+.k-sheet-grab::before { content: ""; width: 40px; height: 5px; border-radius: 99px; background: rgba(15, 30, 51, 0.18); }
+.k-sheet-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 10px 0 20px;
+}
+.k-sheet-title { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+/* Visualmente a la derecha del título; en el DOM va primero (primer focuseable del trap). */
+.k-sheet-close {
+  order: 2;
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  color: var(--navy-700);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.k-sheet-close:hover { background: rgba(15, 30, 51, 0.05); }
+/* El cuerpo scrollea (el encabezado queda quieto); abajo, la safe-area (indicador de inicio). */
+.k-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 12px calc(16px + var(--safe-bottom));
+  overscroll-behavior: contain;
+}
+.k-sheet-body:has(> [data-drawer-footer]) { padding-bottom: 0; }
+.k-sheet-panel [data-drawer-footer] { padding-bottom: max(16px, var(--safe-bottom)); }
+/* Filas y grupos de la hoja (prototipo `.row` / `.group`): 52 de alto, ícono en caja de 36, texto de 16. */
+.k-sheet-group { background: #fff; border-radius: 18px; padding: 4px; box-shadow: inset 0 0 0 1px var(--line); }
+.k-sheet-group + .k-sheet-group { margin-top: 12px; }
+.k-sheet-row {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 550;
+  color: var(--navy-900);
+  text-decoration: none;
+  cursor: pointer;
+}
+.k-sheet-row:active { background: rgba(15, 30, 51, 0.05); }
+.k-sheet-row:focus-visible { box-shadow: inset 0 0 0 2px var(--sky-700); }
+
+/* ─────────────────────────────────────────────────────────────────
+   [MB2-PRIM · E4 / E7] Teléfono y tablet (natural y forzado): áreas tocables y drawers.
+   ───────────────────────────────────────────────────────────────── */
+/* `.k-hit44`: 44 px de área tocable sin cambiar lo visual (E4: un control puede verse en 40-42). Pseudo-elemento
+   transparente centrado: crece solo lo que falta para 44 por eje (si el control ya mide más, cubre su caja). Mismo
+   recurso que `.hit44` del tablero (dashboard.module.css, T3a-3t), ahora global. `position: relative` con
+   especificidad 0: un control que ya es absolute/fixed queda como está y el pseudo se ancla igual a él. Usa `::after`:
+   no ponerlo en un elemento que ya dibuje con su `::after`. Ojo con vecinos a menos de 4 px: el área se pisaría. */
+@media (--k-tablet-down) {
+  :where(.k-hit44) {
+    position: relative;
+  }
+  .k-hit44::after {
+    content: "";
+    position: absolute;
+    top: min(0px, calc(50% - 22px));
+    bottom: min(0px, calc(50% - 22px));
+    left: min(0px, calc(50% - 22px));
+    right: min(0px, calc(50% - 22px));
+  }
+  /* La X del Drawer se ve de 32 desde 640: se toca en 44 (D-MB2-17). Es absolute, así que ancla su propio pseudo. */
+  .k-drawer-close::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+}
+/* < 640 la X ya mide 44 y es `static` (encabezado sticky): sin esto el pseudo se anclaría al encabezado entero. */
+@media (max-width: 639px) {
+  .k-drawer-close::after {
+    content: none;
+  }
+}
+/* C-MB2-T: en tablet el drawer no pasa de 580 (y deja ver el riel de 64). Hoy solo lo cambia el de 600. */
+@media (--k-tablet) {
+  .k-drawer-panel {
+    max-width: min(580px, calc(100vw - 64px));
   }
 }

@@ -42,6 +42,9 @@ export default defineConfig({
     {
       name: "chromium",
       testMatch: /\.spec\.ts$/,
+      // MB2-TIER (E9, §33 §1b): los tests `@390`/`@tablet`/`@desk` corren SOLO en su proyecto (viewport y cookie
+      // propios); antes `chromium` los corría también a 1366, donde sus números no aplican.
+      grepInvert: /@390|@tablet|@desk/,
       dependencies: ["setup"],
       use: { storageState: `${E2E_STATE_DIR}/owner.json` },
     },
