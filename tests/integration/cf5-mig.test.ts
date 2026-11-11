@@ -259,7 +259,11 @@ describe.skipIf(!RUN)("M26 cf5_cobros_imputacion", () => {
     ]);
     // Sin FOR SHARE/UPDATE en el guard (con RLS exigiría policy de UPDATE en MpAccount: cabecera de M18).
     expect(fns[0].src.replace(/--[^\n]*/g, "")).not.toMatch(/FOR (SHARE|UPDATE)/);
-    expect(fns[1].src).toMatch(/clock_timestamp\(\)/);
+    // PP M28: la escritura de la seña pasó a booking_resync_online_deposit() (una sola fórmula para señas y asignaciones
+    // del plan); online_charge_sync_booking() la llama y es ahí donde vive el clock_timestamp().
+    expect(fns[1].src).toMatch(/booking_resync_online_deposit\(/);
+    const [resync] = await db.$queryRaw<{ src: string }[]>`SELECT prosrc AS src FROM pg_proc WHERE proname = 'booking_resync_online_deposit'`;
+    expect(resync.src).toMatch(/clock_timestamp\(\)/);
   });
 
   // ═══════════════════════════════════════════════════════════════════

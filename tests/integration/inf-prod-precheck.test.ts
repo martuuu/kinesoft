@@ -3,7 +3,7 @@
  * siempre conecta con el owner, como el script con DIRECT_URL). El SCRIPT no se corre: lo corre Martin contra prod.
  *
  * Qué se fija:
- *  - `--post` sobre la base local (las 55 migraciones aplicadas) da PASS en todo; el único SKIP admitido es el de la
+ *  - `--post` sobre la base local (las 56 migraciones aplicadas) da PASS en todo; el único SKIP admitido es el de la
  *    Data API (en el Docker no existen los roles `anon`/`authenticated` de Supabase) y el de Storage.
  *  - `--pre` (CF4, 09-nov: M12..M24 ya están en prod —reset del 29/30-oct, push de CF2 del 02-nov y de CF3 del 05-nov—;
  *    la pendiente es M25, sola): exige M12..M24 PRESENTES (aplicadas con su checksum y con sus objetos: PASS) y, como en
@@ -23,6 +23,11 @@
  *    parciales con su definición exacta, trigger + md5 + INVOKER, los 4 BEFORE DELETE de D-PP-20, RLS con 3 SERVICE_ONLY) y `--pre` con
  *    `pre.M27.absent`, `lastMigration` y `targets`; con `evaluateApplied` dan el veredicto real. Las expectativas de
  *    «la última aplicada en el Docker» usan la última del repo (no un nombre fijo): cada MIG nueva no las rompe.
+ *  - [PP-MIG2-10] M28 (PP-W0b, 11-nov) es la cuarta pendiente permitida (M25 → M26 → M27 → M28): `--post` objeto por
+ *    objeto (3 columnas + las 12 de OnlineChargeAllocation, los 5 CHECK, las 10 FK y los 2 parciales con su definición
+ *    exacta, los 3 triggers de la asignación, md5 + INVOKER de las 6 funciones —las 2 de OnlineCharge pasan a agruparse
+ *    en M28—, RLS, depositDrift = 0) y `--pre` con `pre.M28.absent`, `lastMigration`, `md5` (= los de M26, o los de M18
+ *    si M26 va junto), `fkTargets` y `depositDrift`; con `evaluateApplied` dan el veredicto real.
  *  - [CF3-MIG6] `pre.M22.reservedSlugs` da FAIL si un consultorio o un alias usa un slug que CF3 reserva.
  *  (Los prechecks de M20 —crossService, y su caso del día AR de ZF1— y los de Booking de M21 se borraron con sus
  *  migraciones aplicadas: ya no hay nada que aplicar y su SQL no corre más.)
@@ -39,6 +44,8 @@ import type { PrismaClient } from "@prisma/client";
 import { createEphemeralTenant, ownerClient, type EphemeralTenant } from "@/tests/helpers/tenant-factory";
 import {
   APPLIED_MIGRATIONS,
+  EXPECTED_MD5,
+  depositDriftCheck,
   LAST_APPLIED_BEFORE_PENDING,
   M22_NEW_RESERVED_SLUGS,
   PENDING_MIGRATIONS,
@@ -124,7 +131,8 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     for (const id of m24) expect(post.rows.find((r) => r.id === id)?.status, id).toBe("PASS");
     expect(post.rows.find((r) => r.id === "post.M24.checks")?.detail).toMatch(/2 CHECK validados · definiciones = las del SQL de M24/);
     expect(post.rows.find((r) => r.id === "post.M24.optIn")?.detail).toMatch(/usuarios, \d+ con foto; de \d+ profesionales, \d+ la publican/);
-    // [CF5-MIG6] M26 objeto por objeto; los md5 de las funciones de OnlineCharge se agrupan en M26 (de ahí sale el valor).
+    // [CF5-MIG6] M26 objeto por objeto. Desde PP-W0b los md5 de las funciones de OnlineCharge se agrupan en M28 (las
+    // reemplazó de nuevo; de ahí sale el valor esperado).
     const m26 = post.rows.filter((r) => r.group === "M26").map((r) => r.id).sort();
     expect(m26).toEqual([
       "post.M26.checks",
@@ -134,24 +142,20 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       "post.M26.index",
       "post.M26.objects",
       "post.M26.trigger",
-      "post.md5.online_charge_guard",
-      "post.md5.online_charge_sync_booking",
     ]);
     for (const id of m26) expect(post.rows.find((r) => r.id === id)?.status, id).toBe("PASS");
     expect(post.rows.find((r) => r.id === "post.M26.checks")?.detail).toMatch(/2 CHECK validados · definiciones = las del SQL de M26/);
     expect(post.rows.find((r) => r.id === "post.M26.fks")?.detail).toMatch(/2 FK validados · definiciones = las del SQL de M26/);
-    expect(post.rows.find((r) => r.id === "post.M26.trigger")?.detail).toMatch(
-      /AFTER UPDATE OF status, "imputedBookingId".*md5 = 75f2a64ac6a42cda92de5c9ddd71af9f.*md5 = e9ef8ace78937504923b8414b19ee0cc.*INVOKER/
-    );
-    // M18 sigue PASS con el CHECK de M26 sumado a su cuenta (24 + 1).
-    expect(post.rows.find((r) => r.id === "post.M18.checks")?.detail).toMatch(/^25 CHECK validados/);
+    expect(post.rows.find((r) => r.id === "post.M26.trigger")?.detail).toMatch(/AFTER UPDATE OF status, "imputedBookingId".*INVOKER/);
+    // M18 sigue PASS con el CHECK de M26 y los 2 de M28 sumados a su cuenta (24 + 1 + 2).
+    expect(post.rows.find((r) => r.id === "post.M18.checks")?.detail).toMatch(/^27 CHECK validados/);
     // [CF4-MIG4] M25 objeto por objeto (DEFAULT CURRENT_TIMESTAMP, 0 NULLs y el CHECK con la definición exacta).
     const m25 = post.rows.filter((r) => r.group === "M25").map((r) => r.id).sort();
     expect(m25).toEqual(["post.M25.checks", "post.M25.columns", "post.M25.objects"]);
     for (const id of m25) expect(post.rows.find((r) => r.id === id)?.status, id).toBe("PASS");
     expect(post.rows.find((r) => r.id === "post.M25.columns")?.detail).toMatch(/\d+ servicios, 0 con updatedAt NULL/);
     expect(post.rows.find((r) => r.id === "post.M25.checks")?.detail).toMatch(/1 CHECK validados · definición = la del SQL de M25/);
-    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27 con el checksum verificado/);
+    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27, M28 con el checksum verificado/);
     // [PP-MIG11] M27 objeto por objeto (definiciones exactas de CHECK, FK y parciales; md5 del guard; RLS).
     const m27 = post.rows.filter((r) => r.group === "M27").map((r) => r.id).sort();
     expect(m27).toEqual([
@@ -179,17 +183,47 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     );
     // Las 5 tablas nuevas entran en el chequeo de GRANT del rol de la app (DEFAULT PRIVILEGES).
     expect(post.rows.find((r) => r.id === "post.grants.app")?.title).toMatch(/SELECT sobre las \d+ tablas nuevas/);
+    // [PP-MIG2-10] M28 objeto por objeto (definiciones exactas; md5 de las 6 funciones; RLS; sin drift de la seña).
+    const m28 = post.rows.filter((r) => r.group === "M28").map((r) => r.id).sort();
+    expect(m28).toEqual([
+      "post.M28.checks",
+      "post.M28.columns",
+      "post.M28.depositDrift",
+      "post.M28.fks",
+      "post.M28.functions",
+      "post.M28.indexes",
+      "post.M28.objects",
+      "post.M28.rls",
+      "post.M28.rows",
+      "post.M28.triggers",
+      "post.md5.online_charge_guard",
+      "post.md5.online_charge_sync_booking",
+    ]);
+    for (const id of m28) expect(post.rows.find((r) => r.id === id)?.status, `${id}: ${post.rows.find((r) => r.id === id)?.detail}`).toBe("PASS");
+    expect(post.rows.find((r) => r.id === "post.md5.online_charge_guard")?.detail).toBe("md5 = ddcd83cd52ae33d928347750557def83");
+    expect(post.rows.find((r) => r.id === "post.md5.online_charge_sync_booking")?.detail).toBe("md5 = e5e6d1b006f420cbf53121e995bc0806");
+    expect(post.rows.find((r) => r.id === "post.M28.columns")?.detail).toMatch(/DEFAULT solo de catálogo: sí/);
+    expect(post.rows.find((r) => r.id === "post.M28.checks")?.detail).toMatch(/^5 CHECK validados · definiciones = las del SQL de M28/);
+    expect(post.rows.find((r) => r.id === "post.M28.fks")?.detail).toMatch(/^10 FK validados · definiciones = las del SQL de M28/);
+    expect(post.rows.find((r) => r.id === "post.M28.indexes")?.detail).toBe("7 índices válidos; 2 parciales exactos, el del link vivo único");
+    expect(post.rows.find((r) => r.id === "post.M28.functions")?.detail).toMatch(
+      /md5 = 40aac19d9ccfab7cd393c97b71bd7a4c · md5 = ce09ea3b6d9dede7cbd65be4cf2b5551 · md5 = 920b47025ffda766d43a00e954cc4588 · md5 = 1e85d39d65ea4c14a4bde6feaa93e82e · md5 = ddcd83cd52ae33d928347750557def83 · md5 = e5e6d1b006f420cbf53121e995bc0806 · INVOKER/
+    );
+    expect(post.rows.find((r) => r.id === "post.M28.rls")?.detail).toBe("1 tablas con ENABLE + FORCE; 1 policies exactas");
+    expect(post.rows.find((r) => r.id === "post.M28.depositDrift")?.detail).toBe("0 turnos con drift");
   });
 
-  it("[INF-S] --pre en local: M12..M24 PRESENTES (PASS, checksum y objetos); M25, M26 y M27 ya aplicadas y sus prechecks se saltean", () => {
+  it("[INF-S] --pre en local: M12..M24 PRESENTES (PASS, checksum y objetos); M25..M28 ya aplicadas y sus prechecks se saltean", () => {
     expect(APPLIED_MIGRATIONS.map((m) => m.key)).toEqual(["M12", "M14", "M18", "M17", "M15", "M16", "M19", "M20", "M21", "M22", "M23", "M24"]);
     // [CF4-MIG4] + [CF5-MIG6] + [PP-MIG11] M25, M26 y M27, en ese orden (las primeras pueden ya estar aplicadas si
     // CF4 / CF5 se pushean antes).
-    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27"]);
+    // [PP-MIG2-10] + M28, después de M27 (mismo push de PP).
+    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27", "M28"]);
     expect(PENDING_MIGRATIONS.map((m) => m.name)).toEqual([
       "20261109120000_cf4_version_servicios_avisos",
       "20261110120000_cf5_cobros_imputacion",
       "20261111120000_pp_portal_paciente",
+      "20261111130000_pp_cobro_plan",
     ]);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe(APPLIED_MIGRATIONS[APPLIED_MIGRATIONS.length - 1].name);
     const pending = pre.rows.find((r) => r.id === "pre.migrations.pending");
@@ -232,6 +266,19 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     const objs27 = pre.rows.filter((r) => r.group === "M27" && r.id !== "pre.state.M27");
     expect(objs27.map((r) => r.id)).toEqual(["pre.M27.absent", "pre.M27.lastMigration", "pre.M27.targets"]);
     for (const r of objs27) expect(r.status, r.id).toBe("SKIP");
+    // [PP-MIG2-10] M28 también aplicada en el Docker: «ya aplicada» y sus 5 prechecks SKIP.
+    const st28 = pre.rows.find((r) => r.id === "pre.state.M28");
+    expect(st28?.status).toBe("WARN");
+    expect(st28?.detail).toMatch(/ya aplicada/);
+    const objs28 = pre.rows.filter((r) => r.group === "M28" && r.id !== "pre.state.M28");
+    expect(objs28.map((r) => r.id)).toEqual([
+      "pre.M28.absent",
+      "pre.M28.lastMigration",
+      "pre.M28.md5",
+      "pre.M28.fkTargets",
+      "pre.M28.depositDrift",
+    ]);
+    for (const r of objs28) expect(r.status, r.id).toBe("SKIP");
     expect(pre.rows.find((r) => r.id === "pre.migrations.failed")?.status).toBe("PASS");
     expect(pre.rows.find((r) => r.id === "pre.role.bypassrls")?.status).toBe("PASS");
     expect(pre.rows.find((r) => r.id === "pre.server.version")?.status).toBe("PASS");
@@ -289,9 +336,12 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     // En el Docker la última es la última del repo y M25 no está pendiente: se esperaba M25.
     expect(byId["pre.M26.lastMigration"].status).toBe("FAIL");
     expect(byId["pre.M26.lastMigration"].detail).toContain(`última = ${LAST_IN_REPO} (≠ 20261109120000_cf4_version_servicios_avisos)`);
-    // Las funciones ya son las de M26: el md5 de M18 ya no está (en prod, antes del deploy, tiene que dar PASS).
+    // Las funciones ya no son las de M18 (en el Docker son las de la última migración que las reemplazó, M28 desde
+    // PP-W0b: EXPECTED_MD5): el md5 de M18 ya no está (en prod, antes del deploy, tiene que dar PASS).
     expect(byId["pre.M26.md5"].status).toBe("FAIL");
-    expect(byId["pre.M26.md5"].detail).toContain("online_charge_guard() md5 75f2a64ac6a42cda92de5c9ddd71af9f (≠ 202110977dac927eb5957aa67f3de345 de M18)");
+    expect(byId["pre.M26.md5"].detail).toContain(
+      `online_charge_guard() md5 ${EXPECTED_MD5.online_charge_guard} (≠ 202110977dac927eb5957aa67f3de345 de M18)`
+    );
     // Motivos: PASS salvo que algún test en paralelo haya dejado un slot_blocked comiteado (las sesiones de CF5 lo
     // escriben desde W2): en ese caso el FAIL lo nombra.
     if (byId["pre.M26.cancelReasons"].status === "FAIL") expect(byId["pre.M26.cancelReasons"].detail).toMatch(/slot_blocked/);
@@ -346,6 +396,111 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       "Tenant_portalCancelMinMinutes_check",
       "Tenant_portalRescheduleMinMinutes_check",
     ]);
+  });
+
+  it("[PP-MIG2-10] el SQL de los prechecks de M28 corre sin errores y da el veredicto real sobre la ya aplicada", async () => {
+    const forced = await runProdPrecheck({
+      db,
+      mode: "pre",
+      migrationsDir: MIGRATIONS_DIR,
+      pgDumpVersion: "pg_dump (PostgreSQL) 17.2",
+      evaluateApplied: true,
+    });
+    const broken = forced.rows.filter((r) => /la consulta falló/.test(r.detail));
+    expect(broken, JSON.stringify(broken, null, 2)).toEqual([]);
+    const byId = Object.fromEntries(forced.rows.map((r) => [r.id, r]));
+    // Ya creados: FAIL nombrando la tabla, las columnas y las funciones nuevas (allOf corta ahí; el ramal de
+    // constraints/parciales se fija abajo con su SQL).
+    expect(byId["pre.M28.absent"].status).toBe("FAIL");
+    for (const o of [
+      "tabla OnlineChargeAllocation",
+      "columna OnlineCharge.programId",
+      "columna BookingPaymentPolicy.planPaymentMode",
+      "columna TreatmentProgram.paymentMode",
+      "función booking_online_deposit_total",
+    ]) {
+      expect(byId["pre.M28.absent"].detail).toContain(o);
+    }
+    // Sin pendientes en el Docker: se espera M27 (la anterior a M28); la última es la del repo.
+    expect(byId["pre.M28.lastMigration"].status).toBe("FAIL");
+    expect(byId["pre.M28.lastMigration"].detail).toContain(`última = ${LAST_IN_REPO} (≠ 20261111120000_pp_portal_paciente)`);
+    // Las funciones ya son las de M28: el md5 de M26 ya no está (en prod, antes del deploy, tiene que dar PASS).
+    expect(byId["pre.M28.md5"].status).toBe("FAIL");
+    expect(byId["pre.M28.md5"].detail).toContain(
+      `online_charge_guard() md5 ${EXPECTED_MD5.online_charge_guard} (≠ 75f2a64ac6a42cda92de5c9ddd71af9f de M26)`
+    );
+    // Los destinos de las FK compuestas existen desde M1 / EV2: PASS.
+    expect(byId["pre.M28.fkTargets"]).toMatchObject({
+      status: "PASS",
+      detail: "los 3 destinos de las FK compuestas y la función de las policies presentes",
+    });
+    // Sin asignaciones comiteadas, la suma de M26 = onlineDepositCents en todos los turnos del Docker.
+    expect(byId["pre.M28.depositDrift"]).toMatchObject({ status: "PASS", detail: "0 turnos con drift (fórmula de M26)" });
+    // El ramal de constraints/parciales de pre.M28.absent: su SQL, contra el Docker, encuentra los 8 objetos.
+    const objs = await db.$queryRawUnsafe<{ n: string }[]>(
+      `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
+       UNION ALL SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[]) ORDER BY 1`,
+      [
+        "BookingPaymentPolicy_planPaymentMode_check",
+        "TreatmentProgram_paymentMode_check",
+        "OnlineCharge_program_shape_check",
+        "OnlineCharge_programId_fkey",
+        "OnlineCharge_program_tenant_fkey",
+        "OnlineCharge_program_patient_fkey",
+      ],
+      ["OnlineCharge_programId_idx", "OnlineCharge_programId_live_link_key"]
+    );
+    expect(objs).toHaveLength(8);
+    // La fórmula de M18 (rama «M26 va en el mismo deploy»): su SQL corre y, sin imputaciones comiteadas, tampoco da drift.
+    const m18 = await db.$queryRawUnsafe<{ id: string }[]>(
+      `SELECT b."id" FROM "Booking" b WHERE b."onlineDepositCents" IS DISTINCT FROM COALESCE((SELECT sum(c."amountCents")
+         FROM "OnlineCharge" c WHERE c."tenantId" = b."tenantId" AND c."bookingId" = b."id" AND c."kind" = 'DEPOSIT'
+         AND c."status" = 'PAID'), 0) ORDER BY 1 LIMIT 20`
+    );
+    expect(m18).toEqual([]);
+  });
+
+  it("[PP-MIG2-10] (B-4) un drift forzado de onlineDepositCents da FAIL con las 3 fórmulas, nombrando el turno; todo en ROLLBACK", async () => {
+    const ROLLBACK = new Error("rollback a propósito");
+    let T: EphemeralTenant | undefined;
+    try {
+      T = await createEphemeralTenant(db);
+      const pid = (await db.patient.create({ data: { tenantId: T.tenantId, firstName: "P", lastName: "Drift" }, select: { id: true } })).id;
+      const bk = (
+        await db.booking.create({
+          data: {
+            tenantId: T.tenantId, patientId: pid, practitionerId: T.practitionerId, serviceId: T.serviceId, status: "CONFIRMED",
+            scheduledFor: new Date(Date.now() + 86_400_000), durationMin: 45, idempotencyKey: `ppmig2-10-${Date.now()}`,
+          },
+          select: { id: true },
+        })
+      ).id;
+      let got: Record<string, Awaited<ReturnType<typeof depositDriftCheck>>> = {};
+      await expect(
+        db.$transaction(async (tx) => {
+          const clean = await depositDriftCheck(tx, "M26");
+          // Un turno con «lo cobrado de antemano» que no sale de ningún cobro: lo que el pre tiene que frenar.
+          await tx.$executeRaw`UPDATE "Booking" SET "onlineDepositCents" = "onlineDepositCents" + 1 WHERE id = ${bk}`;
+          got = {
+            clean,
+            m18: await depositDriftCheck(tx, "M18"),
+            m26: await depositDriftCheck(tx, "M26"),
+            m28: await depositDriftCheck(tx, "M28"),
+          };
+          throw ROLLBACK;
+        })
+      ).rejects.toBe(ROLLBACK);
+      expect(got.clean).toEqual({ status: "PASS", detail: "0 turnos con drift (fórmula de M26)" });
+      for (const k of ["m18", "m26", "m28"] as const) {
+        expect(got[k].status, k).toBe("FAIL");
+        expect(got[k].detail, k).toMatch(/^1 turnos con onlineDepositCents ≠ /);
+        expect(got[k].detail, k).toContain(bk);
+      }
+      const [after] = await db.$queryRaw<{ d: number }[]>`SELECT "onlineDepositCents" AS d FROM "Booking" WHERE id = ${bk}`;
+      expect(after.d).toBe(0);
+    } finally {
+      await T?.cleanup();
+    }
   });
 
   it("[CF5-MIG6] pre.M26.liveHolds avisa (WARN) con una reserva del turnero en la pasarela", async () => {

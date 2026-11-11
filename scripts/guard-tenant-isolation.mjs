@@ -147,6 +147,9 @@ const SERVICE_ONLY = new Set([
 // MPS M16 (ADR-027): los ajustes de la suscripción (proporcional, crédito, débito, arrastre). El consultorio los
 // ve en «Facturación»; los escribe solo lib/saas-adjustments-internal.ts: la app no se acredita saldo a favor.
 // (ReceptionDisplay, M17, NO va acá: el staff la escribe por runWithRls, categoría por defecto.)
+// (OnlineChargeAllocation, PP M28 pp_cobro_plan, tampoco: la escriben el webhook de MP por el canal service Y las
+// actions del staff con runWithRls —«Aplicar saldo a favor», el motor de planes, cancelar el plan—, así que lleva la
+// policy de tenant ALL de la categoría por defecto; la inalterabilidad la pone su trigger, no la RLS.)
 const TENANT_READONLY = new Set([
   "SupportSession",
   "SaasSubscription",

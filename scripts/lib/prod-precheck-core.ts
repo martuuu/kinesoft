@@ -3,10 +3,10 @@
  * de SOLO LECTURA del día del push. Nació para las 7 de T3..PV (M12 → M14 → M18 → M17 → M15 → M16 → M19); desde el
  * reset de prod (29/30-oct) esas 7 ya están aplicadas allá, M20 (CF) y M21 (CF2) se aplicaron el 02-nov con el push de
  * `c288e5d`, M22..M24 (CF3 + CF3b) con el push de CF3 (05-nov), y las pendientes son **M25** (CF4,
- * `cf4_version_servicios_avisos`, 09-nov, sin push todavía), **M26** (CF5, `cf5_cobros_imputacion`, 10-nov) y **M27**
- * (PP, `pp_portal_paciente`, 11-nov): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus
- * objetos) y corre los prechecks de M25, M26 y M27 (cada uno se saltea si su migración ya está aplicada); el `--post`
- * verifica las 15 objeto por objeto.
+ * `cf4_version_servicios_avisos`, 09-nov, sin push todavía), **M26** (CF5, `cf5_cobros_imputacion`, 10-nov), **M27**
+ * (PP, `pp_portal_paciente`, 11-nov) y **M28** (PP, `pp_cobro_plan`, 11-nov): el `--pre` exige que M12..M24 estén
+ * PRESENTES (aplicadas con su checksum y con sus objetos) y corre los prechecks de M25, M26, M27 y M28 (cada uno se
+ * saltea si su migración ya está aplicada); el `--post` verifica las 16 objeto por objeto.
  *
  * Por qué existe: hasta T5 cada migración tenía su bloque de SQL suelto en el RUNBOOK y Martin lo copiaba a mano en el
  * SQL editor de Supabase, uno por uno, comparando a ojo contra el comentario («-- 0 filas», «-- = el md5 de M9»). Con
@@ -78,12 +78,15 @@ export const LAST_APPLIED_BEFORE_PENDING = "20261105130000_cf3_practitioner_phot
  *  - M26 (CF5, 10-nov, imputación de cobros online + `slot_blocked`): MIG de CF5. Si M25 sigue pendiente, las dos van en
  *    el mismo `db:prod:deploy` (M25 primero, por timestamp).
  *  - M27 (PP, 11-nov, portal del paciente): MIG de PP-W0a. Las que sigan pendientes antes que ella van en el mismo
- *    `db:prod:deploy`, en orden (M25 → M26 → M27); M28 (`pp_cobro_plan`) la suma su sesión (MIG2).
+ *    `db:prod:deploy`, en orden (M25 → M26 → M27).
+ *  - M28 (PP, 11-nov, cobro por plan): MIG2 de PP-W0b. Va en el mismo push de PP, después de M27 (M25 → M26 → M27 →
+ *    M28). M29 queda reservada (reintegro parcial del plan) y el Bloque C arranca en M30.
  */
 export const PENDING_MIGRATIONS = [
   { key: "M25", name: "20261109120000_cf4_version_servicios_avisos", sha256: "b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2" },
   { key: "M26", name: "20261110120000_cf5_cobros_imputacion", sha256: "2a797e448d1fb555cf0a6c7f8b9580c57d4a7574e5debfcd8f78c8a0016383fa" },
   { key: "M27", name: "20261111120000_pp_portal_paciente", sha256: "a2955502a41326a60c4becf2c15d5a51ff8a940657adde8d013ff7111ca27316" },
+  { key: "M28", name: "20261111130000_pp_cobro_plan", sha256: "fc1c278d7b00bb62404abb0451be813573be1c3beaf00ecea0c307100f080f60" },
 ] as const;
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -95,10 +98,16 @@ type PendingKey = (typeof PENDING_MIGRATIONS)[number]["key"];
 export const EXPECTED_MD5 = {
   clinical_note_guard: "d0164760670b55036a575042e945adcf",
   patient_document_guard: "677758023a72e44e21c8af18aa2c952b",
-  // CF5 M26: las dos funciones de M18 reemplazadas con CREATE OR REPLACE (guard + imputación; seña al turno EFECTIVO).
-  // md5 del Docker local tras `migrate deploy` (10-nov). Las de M18 quedan en `M18_MD5` para el `pre.M26.md5`.
-  online_charge_guard: "75f2a64ac6a42cda92de5c9ddd71af9f",
-  online_charge_sync_booking: "e9ef8ace78937504923b8414b19ee0cc",
+  // PP M28: las dos funciones de OnlineCharge reemplazadas OTRA vez con CREATE OR REPLACE (guard de M26 + "programId";
+  // la seña sale de booking_online_deposit_total, que suma las asignaciones del plan). md5 del Docker local tras
+  // `migrate deploy` (11-nov). Las de M26 quedan en `M26_MD5` para el `pre.M28.md5` (y las de M18 en `M18_MD5`).
+  online_charge_guard: "ddcd83cd52ae33d928347750557def83",
+  online_charge_sync_booking: "e5e6d1b006f420cbf53121e995bc0806",
+  // PP M28: «lo cobrado de antemano» del turno (una sola fórmula), su escritura, y el guard + la sincronía de la asignación.
+  booking_online_deposit_total: "40aac19d9ccfab7cd393c97b71bd7a4c",
+  booking_resync_online_deposit: "ce09ea3b6d9dede7cbd65be4cf2b5551",
+  online_charge_allocation_guard: "920b47025ffda766d43a00e954cc4588",
+  online_charge_allocation_sync_booking: "1e85d39d65ea4c14a4bde6feaa93e82e",
   saas_adjustment_guard: "fd8790f4959e9f56ea743dead6bb6d2b",
   // CF2 M21: trigger de solo cierre del reparto (md5 del Docker local tras `migrate deploy`).
   practitioner_revenue_share_guard: "dceb9da5179967d39f6b6b0132e96f7a",
@@ -118,6 +127,16 @@ export const EXPECTED_MD5 = {
 export const M18_MD5 = {
   online_charge_guard: "202110977dac927eb5957aa67f3de345",
   online_charge_sync_booking: "f98cc831211d6d5aa559900d3b82bccc",
+} as const;
+
+/**
+ * md5(prosrc) de las funciones de M26 que M28 reemplaza (los de `EXPECTED_MD5` hasta PP-W0a). El `pre.M28.md5` los exige
+ * en prod antes del deploy si M26 ya está aplicada (si M26 va en el mismo deploy, exige los de M18): un parche a mano lo
+ * pisaría el CREATE OR REPLACE de M28 sin que nadie lo vea.
+ */
+export const M26_MD5 = {
+  online_charge_guard: "75f2a64ac6a42cda92de5c9ddd71af9f",
+  online_charge_sync_booking: "e9ef8ace78937504923b8414b19ee0cc",
 } as const;
 
 export type PrecheckOptions = {
@@ -881,6 +900,143 @@ const M27_TRIGGER_DEF =
   `CREATE TRIGGER "PatientExerciseShare_guard" BEFORE INSERT OR UPDATE ON public."PatientExerciseShare" ` +
   `FOR EACH ROW EXECUTE FUNCTION patient_exercise_share_guard()`;
 
+// M28 (PP · cobro por plan, 11-nov): RUNBOOK «M28 en prod». 3 columnas (BookingPaymentPolicy.planPaymentMode con DEFAULT
+// constante —solo catálogo—, TreatmentProgram.paymentMode, OnlineCharge.programId), la tabla OnlineChargeAllocation (RLS
+// por tenant), 5 CHECK, 10 FK (6 compuestas), 2 parciales en OnlineCharge, 4 funciones nuevas + las 2 de OnlineCharge
+// reemplazadas, 3 triggers en la asignación. Definiciones EXACTAS (`pg_get_*def`, Docker local tras `migrate deploy`,
+// como M24..M27): son las que impiden asignar plata de un plan a un turno de otro consultorio o paciente, cobrar dos
+// veces un plan y contar dos veces lo cobrado de un turno.
+const M28_TABLE = "OnlineChargeAllocation";
+const M28_COLUMNS = ["BookingPaymentPolicy.planPaymentMode", "TreatmentProgram.paymentMode", "OnlineCharge.programId"] as const;
+/** «udt NULLABLE default» (information_schema). */
+const M28_COLUMN_SHAPE: Record<(typeof M28_COLUMNS)[number], string> = {
+  "BookingPaymentPolicy.planPaymentMode": "text NO 'PER_BOOKING'::text",
+  "TreatmentProgram.paymentMode": "text YES -",
+  "OnlineCharge.programId": "text YES -",
+};
+/** Las 12 columnas de la tabla nueva, en orden. */
+const M28_ALLOC_COLUMN_SHAPE: Record<string, string> = {
+  id: "text NO -",
+  tenantId: "text NO -",
+  chargeId: "text NO -",
+  programId: "text NO -",
+  patientId: "text NO -",
+  bookingId: "text NO -",
+  cents: "int4 NO -",
+  createdByUserId: "text YES -",
+  createdAt: "timestamp NO CURRENT_TIMESTAMP",
+  reversedAt: "timestamp YES -",
+  reversedByUserId: "text YES -",
+  reverseReason: "text YES -",
+};
+const M28_MODES = `ARRAY['PER_BOOKING'::text, 'TOTAL'::text, 'BOTH'::text]`;
+const M28_CHECK_DEFS = {
+  BookingPaymentPolicy_planPaymentMode_check: `CHECK (("planPaymentMode" = ANY (${M28_MODES})))`,
+  TreatmentProgram_paymentMode_check: `CHECK ((("paymentMode" IS NULL) OR ("paymentMode" = ANY (${M28_MODES}))))`,
+  OnlineCharge_program_shape_check:
+    `CHECK ((("programId" IS NULL) OR ((origin = 'LINK'::"OnlineChargeOrigin") AND (kind = 'FREE'::"OnlineChargeKind") AND ` +
+    `("bookingId" IS NULL) AND ("imputedBookingId" IS NULL))))`,
+  OnlineChargeAllocation_cents_check: `CHECK (((cents >= 1) AND (cents <= 100000000)))`,
+  OnlineChargeAllocation_reverse_check:
+    `CHECK (COALESCE(((("reversedAt" IS NULL) AND ("reversedByUserId" IS NULL) AND ("reverseReason" IS NULL)) OR ` +
+    `(("reversedAt" IS NOT NULL) AND ("reverseReason" = ANY (ARRAY['refunded'::text, 'released'::text])))), false))`,
+} as const;
+const M28_CHECKS = Object.keys(M28_CHECK_DEFS) as (keyof typeof M28_CHECK_DEFS)[];
+/** Los 3 que van sobre tablas que YA existen (el resto nace con su tabla): los mira el `pre.M28.absent`. */
+const M28_EXISTING_TABLE_CHECKS = [
+  "BookingPaymentPolicy_planPaymentMode_check",
+  "TreatmentProgram_paymentMode_check",
+  "OnlineCharge_program_shape_check",
+] as const;
+const M28_FK_DEFS = {
+  OnlineCharge_programId_fkey: `FOREIGN KEY ("programId") REFERENCES "TreatmentProgram"(id) ON DELETE RESTRICT`,
+  OnlineCharge_program_tenant_fkey: `FOREIGN KEY ("programId", "tenantId") REFERENCES "TreatmentProgram"(id, "tenantId") ON DELETE RESTRICT`,
+  OnlineCharge_program_patient_fkey: `FOREIGN KEY ("programId", "patientId") REFERENCES "TreatmentProgram"(id, "patientId") ON DELETE RESTRICT`,
+  OnlineChargeAllocation_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
+  OnlineChargeAllocation_chargeId_fkey: `FOREIGN KEY ("chargeId") REFERENCES "OnlineCharge"(id) ON DELETE RESTRICT`,
+  OnlineChargeAllocation_programId_fkey: `FOREIGN KEY ("programId") REFERENCES "TreatmentProgram"(id) ON DELETE RESTRICT`,
+  OnlineChargeAllocation_program_tenant_fkey:
+    `FOREIGN KEY ("programId", "tenantId") REFERENCES "TreatmentProgram"(id, "tenantId") ON DELETE RESTRICT`,
+  OnlineChargeAllocation_program_patient_fkey:
+    `FOREIGN KEY ("programId", "patientId") REFERENCES "TreatmentProgram"(id, "patientId") ON DELETE RESTRICT`,
+  OnlineChargeAllocation_bookingId_fkey: `FOREIGN KEY ("bookingId") REFERENCES "Booking"(id) ON DELETE RESTRICT`,
+  OnlineChargeAllocation_booking_tenant_patient_fkey:
+    `FOREIGN KEY ("bookingId", "tenantId", "patientId") REFERENCES "Booking"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
+} as const;
+const M28_FKS = Object.keys(M28_FK_DEFS) as (keyof typeof M28_FK_DEFS)[];
+/** Las 3 FK sobre OnlineCharge (tabla que ya existe): las mira el `pre.M28.absent`. */
+const M28_EXISTING_TABLE_FKS = ["OnlineCharge_programId_fkey", "OnlineCharge_program_tenant_fkey", "OnlineCharge_program_patient_fkey"] as const;
+/** Los 2 parciales (drift aceptado) con su definición exacta; el segundo es ÚNICO (un link vivo por plan). */
+const M28_PARTIAL_DEFS = {
+  OnlineCharge_programId_idx:
+    `CREATE INDEX "OnlineCharge_programId_idx" ON public."OnlineCharge" USING btree ("programId") WHERE ("programId" IS NOT NULL)`,
+  OnlineCharge_programId_live_link_key:
+    `CREATE UNIQUE INDEX "OnlineCharge_programId_live_link_key" ON public."OnlineCharge" USING btree ("programId") ` +
+    `WHERE (("programId" IS NOT NULL) AND (status = ANY (ARRAY['ACTIVE'::"OnlineChargeStatus", 'AUTHORIZED'::"OnlineChargeStatus"])))`,
+} as const;
+const M28_PARTIALS = Object.keys(M28_PARTIAL_DEFS) as (keyof typeof M28_PARTIAL_DEFS)[];
+/** Todos los índices de M28 (PK + los de Prisma de la tabla nueva + los 2 parciales), con `indisvalid`. */
+const M28_INDEXES = [
+  "OnlineChargeAllocation_pkey",
+  "OnlineChargeAllocation_tenantId_createdAt_idx",
+  "OnlineChargeAllocation_chargeId_idx",
+  "OnlineChargeAllocation_programId_idx",
+  "OnlineChargeAllocation_bookingId_idx",
+  ...M28_PARTIALS,
+] as const;
+/** Las 4 funciones que M28 CREA (las 2 de OnlineCharge ya existen y se reemplazan). */
+const M28_NEW_PROCS = [
+  "booking_online_deposit_total",
+  "booking_resync_online_deposit",
+  "online_charge_allocation_guard",
+  "online_charge_allocation_sync_booking",
+] as const;
+const M28_PROCS = [...M28_NEW_PROCS, "online_charge_guard", "online_charge_sync_booking"] as const;
+const M28_TRIGGER_DEFS = {
+  OnlineChargeAllocation_guard:
+    `CREATE TRIGGER "OnlineChargeAllocation_guard" BEFORE INSERT OR DELETE OR UPDATE ON public."OnlineChargeAllocation" ` +
+    `FOR EACH ROW EXECUTE FUNCTION online_charge_allocation_guard()`,
+  OnlineChargeAllocation_no_truncate:
+    `CREATE TRIGGER "OnlineChargeAllocation_no_truncate" BEFORE TRUNCATE ON public."OnlineChargeAllocation" ` +
+    `FOR EACH STATEMENT EXECUTE FUNCTION online_charge_allocation_guard()`,
+  OnlineChargeAllocation_sync_booking:
+    `CREATE TRIGGER "OnlineChargeAllocation_sync_booking" AFTER INSERT OR UPDATE OF "reversedAt" ON public."OnlineChargeAllocation" ` +
+    `FOR EACH ROW EXECUTE FUNCTION online_charge_allocation_sync_booking()`,
+} as const;
+const M28_TRIGGERS = Object.keys(M28_TRIGGER_DEFS) as (keyof typeof M28_TRIGGER_DEFS)[];
+/**
+ * «Lo cobrado de antemano» que CADA turno tiene que tener. Antes de M28 (`pre`): la suma de M26 (señas efectivas PAID)
+ * o, si M26 va en el mismo deploy, la de M18 (señas PAID con ese bookingId; las columnas imputed* no existen todavía).
+ * Después (`post`): booking_online_deposit_total(). Un turno distinto = drift: el primer recálculo de M28 lo «arreglaría»
+ * en silencio moviendo updatedAt. Devuelve ids opacos (sin PHI), a lo sumo 20.
+ */
+const DEPOSIT_DRIFT_M18 =
+  `SELECT b."id" FROM "Booking" b WHERE b."onlineDepositCents" IS DISTINCT FROM COALESCE((SELECT sum(c."amountCents") ` +
+  `FROM "OnlineCharge" c WHERE c."tenantId" = b."tenantId" AND c."bookingId" = b."id" AND c."kind" = 'DEPOSIT' ` +
+  `AND c."status" = 'PAID'), 0) ORDER BY 1 LIMIT 20`;
+const DEPOSIT_DRIFT_M26 =
+  `SELECT b."id" FROM "Booking" b WHERE b."onlineDepositCents" IS DISTINCT FROM COALESCE((SELECT sum(c."amountCents") ` +
+  `FROM "OnlineCharge" c WHERE c."tenantId" = b."tenantId" ` +
+  `AND ((c."bookingId" = b."id" AND c."imputedBookingId" IS NULL) OR c."imputedBookingId" = b."id") ` +
+  `AND COALESCE(c."imputedKind", c."kind") = 'DEPOSIT' AND c."status" = 'PAID'), 0) ORDER BY 1 LIMIT 20`;
+const DEPOSIT_DRIFT_M28 =
+  `SELECT b."id" FROM "Booking" b WHERE b."onlineDepositCents" IS DISTINCT FROM booking_online_deposit_total(b."tenantId", b."id") ` +
+  `ORDER BY 1 LIMIT 20`;
+
+/**
+ * Veredicto del drift de `Booking.onlineDepositCents` con la fórmula de M18 / M26 (`pre.M28.depositDrift`) o la de M28
+ * (`post.M28.depositDrift`). Exportado para que el test lo corra en una tx con un drift forzado y ROLLBACK (B-4).
+ */
+export async function depositDriftCheck(tx: Tx, formula: "M18" | "M26" | "M28"): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ id: string }>(tx, formula === "M18" ? DEPOSIT_DRIFT_M18 : formula === "M26" ? DEPOSIT_DRIFT_M26 : DEPOSIT_DRIFT_M28);
+  if (r.length > 0) {
+    const what = formula === "M28" ? "booking_online_deposit_total" : "la suma de sus señas";
+    return fail(`${r.length}${r.length === 20 ? "+" : ""} turnos con onlineDepositCents ≠ ${what}: ${list(r.map((x) => x.id), 10)}`);
+  }
+  if (formula === "M28") return pass("0 turnos con drift");
+  return pass(`0 turnos con drift (fórmula de ${formula === "M18" ? "M18: M26 va en el mismo deploy" : "M26"})`);
+}
+
 /** Objetos de cada migración ya aplicada: el `--pre` los exige presentes (mismo inventario que el `--post`). */
 const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
   M12: { columns: M12_COLUMNS, types: ["BookingCapMode", "BookingPaymentMethod"] },
@@ -904,7 +1060,9 @@ const M16_CHECKS_EXISTING = [
 const M16_PARTIAL = ["SaasSubscription_pendingPlan_idx", "SaasSubscription_cancel_idx", "SaasAdjustment_pending_idx"] as const;
 
 /** Tablas nuevas de la tanda: las que el rol de la app tiene que poder leer (DEFAULT PRIVILEGES) y anon nunca. */
-const NEW_TABLES = [...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES, ...M27_TABLES] as const;
+const NEW_TABLES = [
+  ...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES, ...M27_TABLES, M28_TABLE,
+] as const;
 
 /** Buckets privados que el código usa (EXTERNAL-CONFIG §0.11 y PL-2b). Límites solo donde el RUNBOOK los fija. */
 const BUCKETS: readonly { id: string; limit?: number; mimes?: readonly string[] }[] = [
@@ -1017,7 +1175,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   const expected = new Set<string>(PENDING_MIGRATIONS.map((m) => m.name));
-  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27 (CF4 + CF5 + PP; M12..M24 ya aplicadas)", async () => {
+  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28 (CF4 + CF5 + PP; M12..M24 ya aplicadas)", async () => {
     const unexpected = ms.pending.filter((n) => !expected.has(n));
     if (unexpected.length > 0) {
       return fail(`pendientes que NO son de esta salida (revisar antes de deployar): ${list(unexpected)}`);
@@ -1029,7 +1187,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M27 = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M28 = el sha256 verificado en local", async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
@@ -1053,7 +1211,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => present(tx, APPLIED_OBJECTS[m.key]));
   }
 
-  // Pendientes (M25, M26, M27): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (M25, M26, M27, M28): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -1224,6 +1382,85 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return bad.length === 0 ? pass("destino de las FK, función de las policies y enum presentes") : fail(list(bad));
   });
 
+  // M28 (RUNBOOK «M28 en prod»). Columnas, tabla, funciones nuevas y los CHECK/FK/parciales sobre tablas que ya existen
+  // no existen todavía. Sin precheck de datos de los CHECK nuevos: van sobre columnas NUEVAS (NULL o el DEFAULT
+  // 'PER_BOOKING' al crearse) o sobre la tabla nueva: ninguna fila existente puede violarlos.
+  await gate("pre.M28.absent", "M28", "M28: OnlineChargeAllocation, las 3 columnas, las 4 funciones nuevas, 3 CHECK, 3 FK y 2 parciales no existen", () =>
+    allOf(
+      () => absent(tx, { tables: [M28_TABLE], columns: M28_COLUMNS, procs: M28_NEW_PROCS }),
+      async () => {
+        const r = await rows<{ n: string }>(
+          tx,
+          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
+           UNION ALL
+           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])
+           ORDER BY 1`,
+          [...M28_EXISTING_TABLE_CHECKS, ...M28_EXISTING_TABLE_FKS],
+          [...M28_PARTIALS]
+        );
+        return r.length === 0
+          ? pass("ni los 3 CHECK, ni las 3 FK de OnlineCharge, ni los 2 parciales")
+          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
+      }
+    )
+  );
+  // La última aplicada es la anterior a la PRIMERA pendiente de esta salida (todas van en el mismo deploy, en orden).
+  await gate("pre.M28.lastMigration", "M28", "M28: la última migración aplicada es la anterior a la primera pendiente (M27, M26, M25 o M24)", async () => {
+    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M28");
+    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
+    const at = first === -1 || first > own ? own : first;
+    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
+    const last = await rows<{ n: string }>(
+      tx,
+      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+        ORDER BY finished_at DESC LIMIT 1`
+    );
+    const got = last[0]?.n ?? "ninguna";
+    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
+    return got === want
+      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
+      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
+  });
+  // M28 reemplaza las dos funciones de OnlineCharge con CREATE OR REPLACE: tienen que ser las de M26 (o las de M18 si
+  // M26 va en el mismo deploy). Un parche a mano se perdería sin aviso.
+  await gate("pre.M28.md5", "M28", "M28: online_charge_guard() y online_charge_sync_booking() son las de M26 (o las de M18 si M26 va junto)", async () => {
+    const m26Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M26")!.name);
+    const want = m26Pending ? M18_MD5 : M26_MD5;
+    const of = m26Pending ? "M18" : "M26";
+    const bad: string[] = [];
+    const ok: string[] = [];
+    for (const p of ["online_charge_guard", "online_charge_sync_booking"] as const) {
+      const got = await md5Of(tx, p);
+      if (got.length !== 1) bad.push(`${p}(): ${got.length === 0 ? "no existe" : `${got.length} sobrecargas`}`);
+      else if (got[0] !== want[p]) bad.push(`${p}() md5 ${got[0]} (≠ ${want[p]} de ${of}): alguien la cambió a mano`);
+      else ok.push(`${p} = ${got[0]} (${of})`);
+    }
+    return bad.length === 0 ? pass(ok.join(" · ")) : fail(list(bad));
+  });
+  // Lo que M28 da por sentado del esquema vivo: los destinos de las FK compuestas (únicos de M1 y de EV2) y la función
+  // de la policy de tenant. Si falta algo, el deploy falla a mitad de la tx (P3009): mejor saberlo antes.
+  await gate("pre.M28.fkTargets", "M28", "M28: TreatmentProgram_id_{tenantId,patientId}_key, Booking_id_tenantId_patientId_key y app_current_tenant_id() existen", async () => {
+    const r = await rows<{ n: string; ok: boolean }>(
+      tx,
+      `SELECT c.relname AS n, (i.indisunique AND i.indisvalid) AS ok FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      ["TreatmentProgram_id_tenantId_key", "TreatmentProgram_id_patientId_key", "Booking_id_tenantId_patientId_key"]
+    );
+    const fn = await scalar(tx, `SELECT count(*) AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id'`);
+    const bad: string[] = [];
+    for (const n of ["TreatmentProgram_id_tenantId_key", "TreatmentProgram_id_patientId_key", "Booking_id_tenantId_patientId_key"]) {
+      if (!r.find((x) => x.n === n && x.ok)) bad.push(`${n} no existe o no es único y válido (destino de una FK compuesta)`);
+    }
+    if (fn !== 1) bad.push(`app_current_tenant_id(): ${fn} definiciones (se espera 1)`);
+    return bad.length === 0 ? pass("los 3 destinos de las FK compuestas y la función de las policies presentes") : fail(list(bad));
+  });
+  // Con 0 asignaciones, la fórmula nueva da EXACTAMENTE lo de hoy en cada turno: si algún turno ya no coincide con la
+  // suma vigente, el primer recálculo de M28 lo cambiaría en silencio (y movería su updatedAt). Frenar y entender antes.
+  await gate("pre.M28.depositDrift", "M28", "M28: Booking.onlineDepositCents = la suma de señas vigente en todos los turnos (tiene que dar 0)", async () => {
+    const m26Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M26")!.name);
+    return depositDriftCheck(tx, m26Pending ? "M18" : "M26");
+  });
+
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
   await c.check("pre.M22.reservedSlugs", "M22", "CF3: consultorios o alias cuyo slug pasa a estar reservado (tiene que dar 0)", async () => {
@@ -1245,7 +1482,8 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   // Sesiones y locks: M25 toma ACCESS EXCLUSIVE en Service y UserPreferences (ALTER TABLE, solo catálogo) y M26 en
   // OnlineCharge (+ SHARE ROW EXCLUSIVE en Booking por las FK); M27 ACCESS EXCLUSIVE en Tenant, Patient y Booking (ADD
   // COLUMN, solo catálogo) y SHARE ROW EXCLUSIVE en UserProfile, Tenant, Patient y Exercise por las FK de las tablas
-  // nuevas; todo con lock_timeout 5 s. Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de
+  // nuevas; M28 ACCESS EXCLUSIVE en TreatmentProgram, BookingPaymentPolicy y OnlineCharge (ADD COLUMN, solo catálogo) y
+  // EXCLUSIVE en Booking (LOCK explícito, antes que OnlineCharge) y SHARE ROW EXCLUSIVE en Tenant por las FK; todo con lock_timeout 5 s. Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de
   // agenda y del turnero, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de MP: una tx larga
   // sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
   await c.check("pre.activity.longTx", "base", "Transacciones de más de 30 s (pg_stat_activity)", async () => {
@@ -1259,13 +1497,14 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26 y M27", async () => {
+  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27 y M28", async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
          FROM pg_locks l JOIN pg_class c ON c.oid = l.relation LEFT JOIN pg_stat_activity a ON a.pid = l.pid
         WHERE c.relnamespace = 'public'::regnamespace
-          AND c.relname IN ('Service','UserPreferences','OnlineCharge','Booking','Tenant','Patient','UserProfile','Exercise')
+          AND c.relname IN ('Service','UserPreferences','OnlineCharge','Booking','Tenant','Patient','UserProfile','Exercise',
+                            'TreatmentProgram','BookingPaymentPolicy')
           AND l.pid <> pg_backend_pid()
           AND (NOT l.granted OR l.mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')
                OR now() - a.xact_start > interval '30 seconds')
@@ -1327,7 +1566,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? warn(`${ms.applied.size} aplicadas; la base tiene migraciones que el repo no conoce: ${list(ms.unknownInDb)}`)
       : pass(`${ms.applied.size} aplicadas = ${ms.repo.length} del repo («Database schema is up to date!»)`);
   });
-  await c.check("post.migrate.checksums", "base", "Checksum de M12..M27 en _prisma_migrations = sha256 del repo", async () => {
+  await c.check("post.migrate.checksums", "base", "Checksum de M12..M28 en _prisma_migrations = sha256 del repo", async () => {
     const bad: string[] = [];
     for (const m of TRACKED_MIGRATIONS) {
       const r = ms.db.find((x) => x.migration_name === m.name && x.finished_at && !x.rolled_back_at);
@@ -1353,9 +1592,10 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   });
 
   // md5 de las funciones de inalterabilidad (el valor de prod tiene que ser el del repo). Las de OnlineCharge nacieron en
-  // M18 y desde CF5 son las de M26 (CREATE OR REPLACE): se agrupan en M26, que es de donde sale el md5 esperado.
+  // M18, CF5 las reemplazó (M26) y PP otra vez (M28, CREATE OR REPLACE): se agrupan en M28, que es de donde sale el md5
+  // esperado.
   for (const p of ["clinical_note_guard", "online_charge_guard", "online_charge_sync_booking", "saas_adjustment_guard"] as const) {
-    const group: MigKey = p === "clinical_note_guard" ? "M14" : p === "saas_adjustment_guard" ? "M16" : "M26";
+    const group: MigKey = p === "clinical_note_guard" ? "M14" : p === "saas_adjustment_guard" ? "M16" : "M28";
     await c.check(`post.md5.${p}`, group, `md5 de ${p}()`, () => md5Check(tx, p));
   }
 
@@ -1436,10 +1676,11 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   await c.check("post.M18.indexes", "M18", "M18: 6 índices parciales", () => partialIndexes(tx, M18_PARTIAL));
   await c.check("post.M18.fks", "M18", "M18: 6 FKs compuestas", () => constraintsByName(tx, M18_FKS, "f"));
   // 24 de M18 + OnlineCharge_imputation_check de M26 (que corre en el mismo deploy o antes del --post; el de anulación
-  // lo reemplaza con el mismo nombre, no suma).
-  await c.check("post.M18.checks", "M18", "M18: 24 CHECK en las tablas nuevas (+1 de M26) + Booking_onlineDepositCents_check", () =>
+  // lo reemplaza con el mismo nombre, no suma) + los 2 de M28 sobre estas tablas (OnlineCharge_program_shape_check y
+  // BookingPaymentPolicy_planPaymentMode_check).
+  await c.check("post.M18.checks", "M18", "M18: 24 CHECK en las tablas nuevas (+1 de M26, +2 de M28) + Booking_onlineDepositCents_check", () =>
     allOf(
-      () => checkCount(tx, M18_TABLES, 25),
+      () => checkCount(tx, M18_TABLES, 27),
       () => constraintsByName(tx, ["Booking_onlineDepositCents_check"], "c")
     )
   );
@@ -1874,7 +2115,8 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
     if (!x.v) return fail(`${M26_INDEX} quedó inválido (indisvalid = false)`);
     return x.def === M26_INDEX_DEF ? pass("parcial, válido y con la definición del SQL de M26") : fail(`definición distinta: ${x.def}`);
   });
-  await c.check("post.M26.trigger", "M26", "M26: trigger de la seña AFTER UPDATE OF status, \"imputedBookingId\" + md5 de las 2 funciones + INVOKER/search_path", () =>
+  // El md5 de las 2 funciones ya no es el de M26: M28 las reemplazó (lo verifican post.md5.* y post.M28.functions).
+  await c.check("post.M26.trigger", "M26", "M26: trigger de la seña AFTER UPDATE OF status, \"imputedBookingId\" + INVOKER/search_path", () =>
     allOf(
       async () => {
         const r = await rows<{ def: string }>(
@@ -1886,8 +2128,6 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
           ? pass(`OnlineCharge_sync_booking AFTER UPDATE OF status, "imputedBookingId"`)
           : fail(r[0] ? `definición distinta: ${r[0].def}` : "OnlineCharge_sync_booking no existe o está deshabilitado");
       },
-      () => md5Check(tx, "online_charge_guard"),
-      () => md5Check(tx, "online_charge_sync_booking"),
       () => invokerWithSearchPath(tx, ["online_charge_guard", "online_charge_sync_booking"])
     )
   );
@@ -2027,6 +2267,134 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       M27_TABLES.map((t) => `SELECT '${t}' AS t, count(*) AS n FROM "${t}"`).join(" UNION ALL ")
     );
     return pass(list(M27_TABLES.map((t) => `${t}: ${num(r.find((x) => x.t === t)?.n)}`), 5));
+  });
+
+  // M28 (PP · cobro por plan): RUNBOOK «M28 en prod». Definiciones EXACTAS (como M24..M27).
+  await c.check("post.M28.objects", "M28", "M28: OnlineChargeAllocation, 3 columnas y las 6 funciones", () =>
+    present(tx, { tables: [M28_TABLE], columns: M28_COLUMNS, procs: M28_PROCS })
+  );
+  await c.check("post.M28.columns", "M28", "M28: planPaymentMode text NOT NULL DEFAULT 'PER_BOOKING' (solo catálogo), paymentMode/programId text NULL y las 12 de la tabla", async () => {
+    const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+      tx,
+      `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
+              datetime_precision::int AS prec
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND ((table_name || '.' || column_name) = ANY($1::text[]) OR table_name = $2)`,
+      [...M28_COLUMNS],
+      M28_TABLE
+    );
+    const bad: string[] = [];
+    for (const col of M28_COLUMNS) {
+      const x = r.find((y) => y.n === col);
+      const got = x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe";
+      if (got !== M28_COLUMN_SHAPE[col]) bad.push(`${col}: ${got} (≠ ${M28_COLUMN_SHAPE[col]})`);
+    }
+    const alloc = r.filter((y) => y.n.startsWith(`${M28_TABLE}.`));
+    for (const [col, want] of Object.entries(M28_ALLOC_COLUMN_SHAPE)) {
+      const x = alloc.find((y) => y.n === `${M28_TABLE}.${col}`);
+      const got = x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe";
+      if (got !== want) bad.push(`${M28_TABLE}.${col}: ${got} (≠ ${want})`);
+      if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${M28_TABLE}.${col}: precisión ${x.prec} (≠ 3)`);
+    }
+    if (alloc.length !== Object.keys(M28_ALLOC_COLUMN_SHAPE).length) {
+      bad.push(`${M28_TABLE}: ${alloc.length} columnas (≠ ${Object.keys(M28_ALLOC_COLUMN_SHAPE).length})`);
+    }
+    if (bad.length > 0) return fail(list(bad));
+    // Informativo: el DEFAULT constante quedó en el catálogo (atthasmissing) y la tabla no se reescribió; una reescritura
+    // posterior (VACUUM FULL, otro ALTER) lo pone en false sin que sea un error.
+    const m = await rows<{ missing: boolean | null; n: unknown }>(
+      tx,
+      `SELECT (SELECT a.atthasmissing FROM pg_attribute a WHERE a.attrelid = to_regclass('public."BookingPaymentPolicy"')
+                AND a.attname = 'planPaymentMode') AS missing,
+              (SELECT count(*) FROM "BookingPaymentPolicy" WHERE "planPaymentMode" <> 'PER_BOOKING') AS n`
+    );
+    return pass(
+      `tipos, nulabilidad y DEFAULT como el SQL de M28; DEFAULT solo de catálogo: ${m[0]?.missing ? "sí" : "no (la tabla se reescribió después)"}; ` +
+        `${num(m[0]?.n)} consultorios con otro modo`
+    );
+  });
+  await c.check("post.M28.checks", "M28", `M28: ${M28_CHECKS.length} CHECK por nombre y con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M28_CHECKS, "c"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M28_CHECKS]
+        );
+        const bad = M28_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M28_CHECK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M28") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+      }
+    )
+  );
+  await c.check("post.M28.fks", "M28", `M28: ${M28_FKS.length} FK (6 compuestas por consultorio y paciente) con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M28_FKS, "f"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'f' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M28_FKS]
+        );
+        const bad = M28_FKS.filter((n) => r.find((x) => x.n === n)?.def !== M28_FK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M28") : fail(`definición distinta a la del repo: ${list(bad)}`);
+      }
+    )
+  );
+  await c.check("post.M28.indexes", "M28", `M28: 2 parciales con su WHERE exacto (1 único) y los ${M28_INDEXES.length} índices válidos`, async () => {
+    const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
+      tx,
+      `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisunique AS u
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      [...M28_INDEXES]
+    );
+    const missing = M28_INDEXES.filter((n) => !r.find((x) => x.n === n && x.v));
+    if (missing.length) return fail(`faltan o quedaron inválidos (indisvalid = false): ${list(missing)}`);
+    const badDef = M28_PARTIALS.filter((n) => r.find((x) => x.n === n)?.def !== M28_PARTIAL_DEFS[n]);
+    if (badDef.length) return fail(`parciales con otra definición: ${list(badDef)}`);
+    return r.find((x) => x.n === "OnlineCharge_programId_live_link_key")?.u
+      ? pass(`${M28_INDEXES.length} índices válidos; 2 parciales exactos, el del link vivo único`)
+      : fail("OnlineCharge_programId_live_link_key no es único: dos links vivos del mismo plan cobrarían dos veces");
+  });
+  await c.check("post.M28.triggers", "M28", "M28: 3 triggers de la asignación con su definición exacta; los de OnlineCharge siguen siendo 3", () =>
+    allOf(
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT tgname AS n, pg_get_triggerdef(oid) AS def FROM pg_trigger
+            WHERE tgrelid = to_regclass('public."OnlineChargeAllocation"') AND NOT tgisinternal AND tgenabled <> 'D'`
+        );
+        const bad = M28_TRIGGERS.filter((n) => r.find((x) => x.n === n)?.def !== M28_TRIGGER_DEFS[n]);
+        if (bad.length) return fail(`faltan, deshabilitados o distintos: ${list(bad)}`);
+        return r.length === M28_TRIGGERS.length ? pass(`${M28_TRIGGERS.join(", ")}`) : fail(`${r.length} triggers (≠ ${M28_TRIGGERS.length})`);
+      },
+      () => triggers(tx, "OnlineCharge", ["OnlineCharge_guard", "OnlineCharge_no_truncate", "OnlineCharge_sync_booking"])
+    )
+  );
+  await c.check("post.M28.functions", "M28", "M28: md5 de las 6 funciones (4 nuevas + las 2 de OnlineCharge reemplazadas) + INVOKER/search_path", () =>
+    allOf(
+      ...M28_PROCS.map((p) => () => md5Check(tx, p)),
+      () => invokerWithSearchPath(tx, M28_PROCS)
+    )
+  );
+  await c.check("post.M28.rls", "M28", "M28: OnlineChargeAllocation con RLS ENABLE + FORCE y la policy de tenant", () =>
+    rlsAndPolicies(tx, { [M28_TABLE]: ["OnlineChargeAllocation_tenant_isolation:ALL"] })
+  );
+  // Ningún turno quedó con «lo cobrado de antemano» distinto de la fórmula única (con 0 asignaciones = la de M26).
+  await c.check("post.M28.depositDrift", "M28", "M28: onlineDepositCents = booking_online_deposit_total() en todos los turnos (tiene que dar 0)", async () => {
+    return depositDriftCheck(tx, "M28");
+  });
+  await c.check("post.M28.rows", "M28", "M28: asignaciones, pagos del plan y planes con modo propio (informativo: recién migrado da 0)", async () => {
+    const r = await rows<{ a: unknown; c: unknown; p: unknown }>(
+      tx,
+      `SELECT (SELECT count(*) FROM "OnlineChargeAllocation") AS a,
+              (SELECT count(*) FROM "OnlineCharge" WHERE "programId" IS NOT NULL) AS c,
+              (SELECT count(*) FROM "TreatmentProgram" WHERE "paymentMode" IS NOT NULL) AS p`
+    );
+    return pass(`${num(r[0]?.a)} asignaciones · ${num(r[0]?.c)} pagos del plan · ${num(r[0]?.p)} planes con modo propio`);
   });
 }
 

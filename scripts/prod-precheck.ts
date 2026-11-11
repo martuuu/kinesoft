@@ -7,11 +7,11 @@
  * de cada paso:
  *   1. `--pre`  → backup (`db:prod:backup`) → `db:prod:deploy`. M12..M24 ya están en prod (M22..M24 desde el push de
  *      CF3 del 05-nov) y las pendientes son M25 `cf4_version_servicios_avisos` (CF4, 09-nov), M26
- *      `cf5_cobros_imputacion` (CF5, 10-nov) y M27 `pp_portal_paciente` (PP, 11-nov); MIGRACIONES-RUNBOOK «M25 en
- *      prod», «M26 en prod» y «M27 en prod». La que ya se aplicó con un push anterior sale «ya aplicada» y sus
- *      prechecks SKIP; las que siguen pendientes van juntas, en orden.
- *   2. `--post` → push. `--booking-relfilenode=<el que imprimió el --pre>` es opcional: ni M25, ni M26, ni M27
- *      reescriben "Booking" (M26 le agrega FKs entrantes desde OnlineCharge; M27, 2 columnas NULL sin DEFAULT).
+ *      `cf5_cobros_imputacion` (CF5, 10-nov), M27 `pp_portal_paciente` y M28 `pp_cobro_plan` (PP, 11-nov);
+ *      MIGRACIONES-RUNBOOK «M25 en prod» … «M28 en prod». La que ya se aplicó con un push anterior sale «ya aplicada»
+ *      y sus prechecks SKIP; las que siguen pendientes van juntas, en orden (M25 → M26 → M27 → M28).
+ *   2. `--post` → push. `--booking-relfilenode=<el que imprimió el --pre>` es opcional: ni M25, ni M26, ni M27, ni M28
+ *      reescriben "Booking" (M26 y M28 le agregan FKs entrantes; M27, 2 columnas NULL sin DEFAULT).
  *   3. `--roles` (CF4 OPS, plan §31.6): solo los roles de base (`kinesoft_app` / `kinesoft_service`: atributos, GRANTs
  *      sobre todas las tablas y secuencias, default privileges, RLS en las tablas con tenantId, `max_connections`).
  *      Antes y después de `prisma/roles.supabase.sql` (DEPLOYMENT §1); no mira migraciones.

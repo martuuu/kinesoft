@@ -191,6 +191,8 @@ model Tenant {
   mpAccounts              MpAccount[]
   mpCredentials           MpCredential[]
   onlineCharges           OnlineCharge[]
+  // PP M28 (pp_cobro_plan): partes de los pagos del plan asignadas a turnos (RESTRICT, como OnlineCharge).
+  onlineChargeAllocations OnlineChargeAllocation[]
   // TV M17 (reception_displays): pantallas de la sala de espera (CASCADE, como Location).
   receptionDisplays       ReceptionDisplay[]
   // WA M15 (whatsapp_messaging): cuenta de WhatsApp Cloud API, token sellado, plantillas, cola y entrantes
@@ -1872,6 +1874,9 @@ model TreatmentProgram {
   totalPriceCents      Int?
   notes                String?
   idempotencyKey       String?   // única POR TENANT (una global reabriría la fuga de A2)
+  // PP M28 (ADR-044): override del modo de cobro del plan en el PORTAL (PER_BOOKING | TOTAL | BOTH; CHECK en SQL, sin
+  // enum). NULL = hereda BookingPaymentPolicy.planPaymentMode. El staff genera el link del plan siempre (P6).
+  paymentMode          String?
   archivedAt           DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
@@ -1888,6 +1893,10 @@ model TreatmentProgram {
   template       PlanTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   bookings       Booking[]
   authorizations ProgramAuthorization[]
+  // PP M28: pagos del plan (OnlineCharge LINK FREE con programId) y sus asignaciones a turnos. Las FKs compuestas
+  // (programId, tenantId) y (programId, patientId) no se modelan (drift aceptado).
+  onlineCharges     OnlineCharge[]
+  chargeAllocations OnlineChargeAllocation[]
 
   @@unique([tenantId, idempotencyKey], map: "TreatmentProgram_tenantId_idempotencyKey_key")
   // Destinos de las FKs compuestas (Booking_plan_tenant_fkey, Booking_plan_patient_fkey,
@@ -2409,6 +2418,9 @@ model Booking {
   // CF5 M26: cobros IMPUTADOS a este turno desde otro (o sin turno). RESTRICT. El turno efectivo de un cobro es
   // COALESCE(imputedBookingId, bookingId): filtrar solo por onlineCharges ignora lo imputado.
   imputedCharges OnlineCharge[] @relation("OnlineChargeImputedBooking")
+  // PP M28: lo que los pagos del plan cubren de este turno (RESTRICT; suma a onlineDepositCents por el trigger). La FK
+  // compuesta (bookingId, tenantId, patientId) no se modela (drift aceptado, como las de OnlineCharge).
+  planAllocations OnlineChargeAllocation[]
   // WA M15: historial de WhatsApp del turno (SET NULL: borrar el turno no arrastra el rastro).
   whatsAppMessages WhatsAppMessage[]
 
@@ -2550,6 +2562,9 @@ model BookingPaymentPolicy {
   percentBps       Int?
   useClinicAccount Boolean            @default(false)
   cancellationNote String?
+  // PP M28 (ADR-044, decisión 8): cómo se ofrece pagar un plan en el PORTAL. PER_BOOKING (lo de hoy) | TOTAL | BOTH;
+  // TEXT + CHECK en SQL (sin enum: rollback de código seguro). DEFAULT constante = solo catálogo (no reescribe).
+  planPaymentMode  String             @default("PER_BOOKING")
   updatedByUserId  String? // sin FK: rastro (como Booking.copagoCollectedById)
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
@@ -2659,6 +2674,10 @@ model OnlineCharge {
   imputedKind       OnlineChargeKind? // FULL = cubre lo que faltaba · DEPOSIT = parcial
   imputedAt         DateTime?
   imputedByUserId   String? // sin FK, como createdByUserId / cancelledByUserId
+  // PP M28 (ADR-044): pago del plan = LINK + FREE + sin turno + sin imputación (CHECK OnlineCharge_program_shape_check);
+  // practitionerId = responsable del plan. Se ASIGNA a turnos (OnlineChargeAllocation), no se imputa. Un link vivo por
+  // plan (único PARCIAL OnlineCharge_programId_live_link_key) y el índice de la FK también parcial: sin @@index.
+  programId         String?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
@@ -2670,6 +2689,9 @@ model OnlineCharge {
   // M26: sin @@index a propósito: el índice es PARCIAL (OnlineCharge_imputedBookingId_idx, WHERE NOT NULL) y la FK
   // compuesta (imputedBookingId, tenantId, patientId) no se modela, igual que la de bookingId de M18 (drift aceptado).
   imputedBooking Booking?   @relation("OnlineChargeImputedBooking", fields: [imputedBookingId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "OnlineCharge_imputedBookingId_fkey")
+  // PP M28: FK simple (las compuestas con tenantId y patientId no se modelan: drift aceptado).
+  program        TreatmentProgram? @relation(fields: [programId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "OnlineCharge_programId_fkey")
+  allocations    OnlineChargeAllocation[]
 
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, createdAt(sort: Desc)])
@@ -2678,6 +2700,38 @@ model OnlineCharge {
   @@index([patientId])
   @@index([practitionerId])
   @@index([mpAccountId])
+}
+
+/// PP M28 (pp_cobro_plan, ADR-044): parte de un pago del plan que cubre un turno del plan, de CUALQUIER profesional del
+/// plan (P5). Write-once (trigger online_charge_allocation_guard): se revierte UNA vez ('refunded' | 'released') y nunca
+/// se borra (DELETE y TRUNCATE → P0001). El crédito del plan NO tiene filas [E-2]: = Σ pagos del plan PAID − Σ
+/// asignaciones vivas. Suma a Booking.onlineDepositCents por trigger (booking_online_deposit_total). El guard no deja
+/// asignar más de lo que le falta al turno ni de lo que se cobró. RLS por tenant. Las FKs compuestas (programId,
+/// tenantId), (programId, patientId) y (bookingId, tenantId, patientId) no se modelan (drift aceptado).
+model OnlineChargeAllocation {
+  id               String    @id @default(cuid())
+  tenantId         String
+  chargeId         String
+  programId        String
+  patientId        String
+  bookingId        String
+  cents            Int
+  createdByUserId  String? // NULL = el webhook / el sistema (sin FK)
+  createdAt        DateTime  @default(now())
+  reversedAt       DateTime?
+  reversedByUserId String? // sin FK
+  reverseReason    String? // 'refunded' | 'released' (CHECK en SQL)
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  charge  OnlineCharge     @relation(fields: [chargeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  program TreatmentProgram @relation(fields: [programId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  booking Booking          @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  // (tenantId, createdAt): índice de la FK a Tenant (M10) y de la consulta del reparto por fecha (P5).
+  @@index([tenantId, createdAt])
+  @@index([chargeId])
+  @@index([programId])
+  @@index([bookingId])
 }
 
 // ═════════════════════════════════════════════════════════════════════

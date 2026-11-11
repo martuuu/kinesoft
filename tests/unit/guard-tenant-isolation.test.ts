@@ -24,6 +24,9 @@
  * PP-MIG (M27 pp_portal_paciente) suma SERVICE_ONLY `PatientUserProfile`, `PatientUserAddress` y `PortalOtpChallenge`
  * (cuenta del paciente por usuario y contadores del código, sin tenantId); `PatientExerciseShare` y `PortalLinkRequest`
  * quedan en la categoría por defecto (policy de tenant).
+ * PP-MIG2 (M28 pp_cobro_plan) suma `OnlineChargeAllocation` en la categoría por defecto (la escriben el webhook por el
+ * canal service y las actions con runWithRls): sin su policy de tenant, el guard falla; no va en SERVICE_ONLY ni en
+ * TENANT_READONLY.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -127,6 +130,10 @@ model PatientExerciseShare {
   tenantId String
 }
 model PortalLinkRequest {
+  id       String @id
+  tenantId String
+}
+model OnlineChargeAllocation {
   id       String @id
   tenantId String
 }
@@ -252,6 +259,12 @@ ALTER TABLE "PortalLinkRequest" FORCE ROW LEVEL SECURITY;
 CREATE POLICY "PortalLinkRequest_tenant_isolation" ON "PortalLinkRequest"
   USING ("tenantId" = app_current_tenant_id()) WITH CHECK ("tenantId" = app_current_tenant_id());`;
 
+// PP-MIG2 (M28): la asignación de los pagos del plan va con la policy de tenant normal.
+const M28 = `ALTER TABLE "OnlineChargeAllocation" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "OnlineChargeAllocation" FORCE ROW LEVEL SECURITY;
+CREATE POLICY "OnlineChargeAllocation_tenant_isolation" ON "OnlineChargeAllocation"
+  USING ("tenantId" = app_current_tenant_id()) WITH CHECK ("tenantId" = app_current_tenant_id());`;
+
 let dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
@@ -267,6 +280,7 @@ function runGuard(p: {
   m19?: string;
   m21?: string;
   m27?: string;
+  m28?: string;
   extraMigration?: string;
 }) {
   const root = mkdtempSync(join(tmpdir(), "guard-iso-"));
@@ -289,6 +303,7 @@ function runGuard(p: {
   mig("20261027120000_support_tickets", p.m19 ?? M19);
   mig("20261102120000_cf2_profesional_caja", p.m21 ?? M21);
   mig("20261111120000_pp_portal_paciente", p.m27 ?? M27);
+  mig("20261111130000_pp_cobro_plan", p.m28 ?? M28);
   if (p.extraMigration) mig("20261016000000_extra", p.extraMigration);
   const r = spawnSync(process.execPath, [SCRIPT], {
     env: { ...process.env, GUARD_ISOLATION_ROOT: root, NO_COLOR: "1" },
@@ -407,6 +422,17 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
       expect(n.code, t).toBe(1);
       expect(n.out).toMatch(new RegExp(`NO RLS policy and are NOT allowlisted:[\\s\\S]*${t}`));
     }
+  });
+
+  it("[PP-MIG2] OnlineChargeAllocation sin su policy de tenant (o sin ENABLE) rompe el guard; con ella pasa en la categoría por defecto", () => {
+    const ok = runGuard({});
+    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.code).toBe(0);
+    const n = runGuard({ m28: M28.replace(/CREATE POLICY "OnlineChargeAllocation_tenant_isolation"[^;]*;/, "") });
+    expect(n.code).toBe(1);
+    expect(n.out).toMatch(/NO RLS policy and are NOT allowlisted:[\s\S]*OnlineChargeAllocation/);
+    const e = runGuard({ m28: M28.replace(`ALTER TABLE "OnlineChargeAllocation" ENABLE ROW LEVEL SECURITY;`, "") });
+    expect(e.code, "sin ENABLE").toBe(1);
   });
 
   it("[PL-0] falla si una tabla de cobro gana una policy de escritura (la app no puede marcar un pago)", () => {

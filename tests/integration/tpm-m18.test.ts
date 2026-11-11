@@ -287,6 +287,7 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       percentBps: "int4 YES",
       useClinicAccount: "bool NO false",
       cancellationNote: "text YES",
+      planPaymentMode: "text NO 'PER_BOOKING'::text", // PP M28 (modo de cobro del plan en el portal)
       updatedByUserId: "text YES",
       createdAt: "timestamp NO CURRENT_TIMESTAMP",
       updatedAt: "timestamp NO",
@@ -367,6 +368,8 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       imputedKind: "OnlineChargeKind YES",
       imputedAt: "timestamp YES",
       imputedByUserId: "text YES",
+      // PP M28: pago del plan (lo prueba tests/integration/pp-mig2.test.ts).
+      programId: "text YES",
     });
     expect(await columns(db, "Booking", ["onlineDepositCents"])).toEqual({ onlineDepositCents: "int4 NO 0" });
     const [chk] = await db.$queryRaw<{ def: string }[]>`
@@ -414,6 +417,8 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       "OnlineCharge_bookingId_live_link_key",
       "OnlineCharge_bookingId_turnero_key",
       "OnlineCharge_imputedBookingId_idx", // CF5 M26
+      "OnlineCharge_programId_idx", // PP M28
+      "OnlineCharge_programId_live_link_key", // PP M28
       "OnlineCharge_tenantId_approvedAt_paid_idx",
     ]);
     const d = Object.fromEntries(idx.map((i) => [i.indexname, i.def.replace(/^.* USING btree /, "")]));
@@ -424,6 +429,8 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       OnlineCharge_bookingId_live_link_key: `("bookingId") WHERE ((origin = 'LINK'::"OnlineChargeOrigin") AND ("bookingId" IS NOT NULL) AND (status = ANY (ARRAY['ACTIVE'::"OnlineChargeStatus", 'AUTHORIZED'::"OnlineChargeStatus"])))`,
       OnlineCharge_bookingId_turnero_key: `("bookingId") WHERE (origin = 'TURNERO'::"OnlineChargeOrigin")`,
       OnlineCharge_imputedBookingId_idx: `("imputedBookingId") WHERE ("imputedBookingId" IS NOT NULL)`, // CF5 M26
+      OnlineCharge_programId_idx: `("programId") WHERE ("programId" IS NOT NULL)`, // PP M28
+      OnlineCharge_programId_live_link_key: `("programId") WHERE (("programId" IS NOT NULL) AND (status = ANY (ARRAY['ACTIVE'::"OnlineChargeStatus", 'AUTHORIZED'::"OnlineChargeStatus"])))`, // PP M28
       OnlineCharge_tenantId_approvedAt_paid_idx: `("tenantId", "approvedAt") WHERE (status = 'PAID'::"OnlineChargeStatus")`,
     });
     const uniq = await db.$queryRaw<{ indexname: string }[]>`
@@ -463,6 +470,10 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       OnlineCharge_patient_tenant_fkey: `FOREIGN KEY ("patientId", "tenantId") REFERENCES "Patient"(id, "tenantId") ON DELETE RESTRICT`,
       OnlineCharge_practitionerId_fkey: `FOREIGN KEY ("practitionerId") REFERENCES "Practitioner"(id) ON DELETE RESTRICT`,
       OnlineCharge_practitioner_tenant_fkey: `FOREIGN KEY ("practitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+      // PP M28: el pago del plan (simple + compuestas con tenant y paciente).
+      OnlineCharge_programId_fkey: `FOREIGN KEY ("programId") REFERENCES "TreatmentProgram"(id) ON DELETE RESTRICT`,
+      OnlineCharge_program_patient_fkey: `FOREIGN KEY ("programId", "patientId") REFERENCES "TreatmentProgram"(id, "patientId") ON DELETE RESTRICT`,
+      OnlineCharge_program_tenant_fkey: `FOREIGN KEY ("programId", "tenantId") REFERENCES "TreatmentProgram"(id, "tenantId") ON DELETE RESTRICT`,
       OnlineCharge_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
     });
 
@@ -472,6 +483,7 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
     expect(checks.map((c) => c.conname)).toEqual([
       "BookingPaymentPolicy_amount_check",
       "BookingPaymentPolicy_note_check",
+      "BookingPaymentPolicy_planPaymentMode_check", // PP M28
       "MpAccount_kind_check",
       "MpAccount_mpUserId_check",
       "MpAccount_status_check",
@@ -490,6 +502,7 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       "OnlineCharge_mpStatus_check",
       "OnlineCharge_mpText_check",
       "OnlineCharge_preference_check",
+      "OnlineCharge_program_shape_check", // PP M28
       "OnlineCharge_rawPayload_check",
       "OnlineCharge_receipt_check",
       "OnlineCharge_refund_check",
@@ -534,7 +547,11 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
     // Sin FOR SHARE en el guard (con RLS exigiría policy de UPDATE en MpAccount: ver cabecera de M18). Sin comentarios:
     // el propio guard explica en un comentario por qué NO lo usa.
     expect(fns[0].src.replace(/--[^\n]*/g, "")).not.toMatch(/FOR (SHARE|UPDATE)/);
-    expect(fns[1].src).toMatch(/clock_timestamp\(\)/);
+    // PP M28: la escritura de la seña pasó a booking_resync_online_deposit() (una sola fórmula para señas y asignaciones
+    // del plan); online_charge_sync_booking() la llama y es ahí donde vive el clock_timestamp().
+    expect(fns[1].src).toMatch(/booking_resync_online_deposit\(/);
+    const [resync] = await db.$queryRaw<{ src: string }[]>`SELECT prosrc AS src FROM pg_proc WHERE proname = 'booking_resync_online_deposit'`;
+    expect(resync.src).toMatch(/clock_timestamp\(\)/);
   });
 
   it("[TP-M] RLS: OnlineCharge/BookingPaymentPolicy aislados; MpAccount solo SELECT; MpCredential invisible con cualquier GUC", async () => {
@@ -830,9 +847,13 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · comportamiento", () => {
       const del = await attempt(tx, () => tx.$executeRaw`DELETE FROM "OnlineCharge" WHERE id = ${id}`);
       expect(del.code).toBe("P0001");
       expect(del.message).toMatch(/no se borra nunca/);
+      // PP M28: OnlineChargeAllocation referencia a OnlineCharge, así que un TRUNCATE pelado ya lo frena la FK (0A000)
+      // antes que el trigger; con CASCADE llega a los triggers BEFORE TRUNCATE de las dos tablas y el guard lo rechaza.
       const tr = await attempt(tx, () => tx.$executeRawUnsafe(`TRUNCATE "OnlineCharge"`));
-      expect(tr.code).toBe("P0001");
-      expect(tr.message).toMatch(/TRUNCATE rechazado/);
+      expect(tr.code).toBe("0A000");
+      const trc = await attempt(tx, () => tx.$executeRawUnsafe(`TRUNCATE "OnlineCharge" CASCADE`));
+      expect(trc.code).toBe("P0001");
+      expect(trc.message).toMatch(/OnlineCharge no se borra nunca \(se anula o vence\)/);
       // También la app con el GUC de su consultorio.
       await asApp(tx, A.tenantId);
       expect((await attempt(tx, () => tx.$executeRaw`DELETE FROM "OnlineCharge" WHERE id = ${id}`)).code).toBe("P0001");
