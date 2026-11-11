@@ -125,9 +125,11 @@ export function DashboardScreen({
 
       <aside className={styles.aside} aria-label="Resumen del día">
         {useSidebar ? (
-          <div className={`${styles.accountRow} ${styles.oAccount}`}>
+          <div className={`${styles.accountRow} ${styles.oAccount} ${styles.accountMenuRow}`}>
             {/* CF-NOT: con la barra lateral la campana la monta el AppShell en el Sidebar y, bajo 768 px, en la barra móvil
-                (ZF3 A1: pide solo la que se ve). Acá sería una segunda campana visible. */}
+                (ZF3 A1: pide solo la que se ve). Acá sería una segunda campana visible.
+                [MB2-DASH] (R-MB-22, C-MB2-T) `accountMenuRow`: bajo 1024 y en tablet forzado el avatar ya está en el
+                shell (barra de arriba o riel); esta fila se oculta por CSS (era la «burbuja suelta» con la inicial). */}
             <ProfileMenu
               name={data.greetingName || USER_NO_NAME}
               preferences={preferences}

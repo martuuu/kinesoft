@@ -6,11 +6,8 @@ import { UserAvatar } from "@/components/layout/user-photo-context";
 import { IconBell, IconCal, IconHome, IconLogout, IconSettings, IconShield } from "@/components/ui/icons";
 import type { Preferences } from "@/lib/preferences-constants";
 import type { KpiRevenueScope } from "@/lib/dashboard-kpi-options";
+import type { InstallEntryVariant } from "@/components/layout/install-entry";
 import { CHOOSE_TENANT_HREF, useTenantChoice } from "@/components/layout/tenant-switcher";
-import {
-  OWN_TURNERO_OFF_HINT,
-  PublicBookingSwitch,
-} from "@/components/configuracion/panels/practitioners/public-booking-switch";
 
 /**
  * PL-F1b (decisión de Martin, 16-oct: «profesionales también, porque pueden necesitar ayuda con algo»): Soporte
@@ -28,10 +25,62 @@ import { MY_AGENDA_HREF, SUPPORT_HELP_HREF } from "@/components/layout/shell-lin
 const loadSettingsModal = () => import("./settings-modal");
 
 /**
+ * [MB2-DASH] (handoff PWA→DASH, C-MB2-INSTALL) «Instalar la app» también con la barra lateral, donde el menú de cuenta
+ * es este y no `TopbarAccountMenu`: sin la entrada, en la computadora la guía solo se reencontraba en Configuración ›
+ * Avisos. Baja con un `import()` cacheado y no estático, mismo patrón que `topbar-account-menu.tsx` (nota del integrador
+ * de W2, E10): este menú está en el first load de `/dashboard` y la entrada trae su ícono, su copy y `pwa-install-core`.
+ * Se pide en un idle después de montar y al pasar el puntero / enfocar / tocar el avatar; cargada, se dibuja directo
+ * (sin `React.lazy`, que la haría aparecer un tick tarde y correría los ítems de abajo).
+ */
+type EntryModule = typeof import("@/components/layout/install-entry");
+let entryModule: EntryModule | undefined;
+let entryLoad: Promise<EntryModule> | undefined;
+/** Exportada para el render test (`renderToStaticMarkup` no corre effects: el test la espera antes de dibujar). */
+export function loadInstallEntry(): Promise<EntryModule> {
+  entryLoad ??= import("@/components/layout/install-entry").then(
+    (m) => (entryModule = m),
+    (err) => {
+      entryLoad = undefined; // se reintenta en la próxima apertura
+      throw err;
+    }
+  );
+  return entryLoad;
+}
+/** Mismo nombre y props que el real; sin el módulo todavía no pinta nada (como en el SSR del real). */
+function InstallEntry(props: { variant: InstallEntryVariant; onOpen?: () => void }) {
+  const Loaded = entryModule?.InstallEntry;
+  return Loaded ? <Loaded {...props} /> : null;
+}
+
+/**
+ * [MB2-DASH] (E10) El switch «Aparece en el turnero online» (con su action y el `Switch`) también baja aparte, como en
+ * `topbar-account-menu.tsx` (CF2-ZF4): solo se ve con el menú abierto y ficha propia. Era estático y con la entrada de
+ * instalar de arriba `/dashboard` pasaba de 153,3 a 153,7 kB; sin él vuelve a bajar. Se pide junto con la entrada (idle
+ * y hover/foco/toque del avatar); si se abre antes de que llegue, va un esqueleto del alto del switch.
+ */
+type SwitchModule = typeof import("@/components/configuracion/panels/practitioners/public-booking-switch");
+let switchModule: SwitchModule | undefined;
+let switchLoad: Promise<SwitchModule> | undefined;
+/** Exportada para el render test (como `loadSwitch` del menú del topbar). */
+export function loadOwnSwitch(): Promise<SwitchModule> {
+  switchLoad ??= import("@/components/configuracion/panels/practitioners/public-booking-switch").then(
+    (m) => (switchModule = m),
+    (err) => {
+      switchLoad = undefined; // se reintenta en la próxima apertura
+      throw err;
+    }
+  );
+  return switchLoad;
+}
+
+/**
  * TP-ZF3: estilo de los ítems `<a>` del menú (cambiar de consultorio, seguridad, ayuda, Mi Mercado Pago). Era el mismo
  * objeto literal copiado en cada uno: uno compartido no cambia nada visible y un ítem nuevo no puede quedar distinto.
  */
 const menuLinkStyle = {
+  // [MB2-DASH] R-MB-14 (handoff BRAND→DASH): 44 px de área tocable (antes 40: 10 + 13 × ~1,5 + 10), como el del topbar.
+  minHeight: 44,
+  boxSizing: "border-box",
   padding: "10px 12px",
   fontSize: 13,
   fontWeight: 500,
@@ -102,6 +151,36 @@ export function ProfileMenu({
   // Montado desde la primera apertura: el Modal anima la salida y la segunda apertura no vuelve a pedir el chunk.
   const [settingsMounted, setSettingsMounted] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [, setLazyReady] = useState(0);
+  const hasSwitch = ownPublicBooking !== null;
+  const preloadEntry = () => {
+    void loadInstallEntry().catch(() => {});
+    if (hasSwitch) void loadOwnSwitch().catch(() => {});
+  };
+
+  // «Instalar la app» y el switch del turnero: en un idle, y sí o sí al abrir (ver `loadInstallEntry`).
+  useEffect(() => {
+    if (entryModule && (!hasSwitch || switchModule)) return;
+    let alive = true;
+    const go = () =>
+      void Promise.all([loadInstallEntry(), hasSwitch ? loadOwnSwitch() : null]).then(
+        () => alive && setLazyReady((n) => n + 1),
+        () => {}
+      );
+    if (open) {
+      go();
+      return () => {
+        alive = false;
+      };
+    }
+    const ric = typeof window.requestIdleCallback === "function" ? window.requestIdleCallback : null;
+    const id = ric ? ric(go, { timeout: 4000 }) : window.setTimeout(go, 1500);
+    return () => {
+      alive = false;
+      if (ric) window.cancelIdleCallback(id);
+      else window.clearTimeout(id);
+    };
+  }, [open, hasSwitch]);
 
   useEffect(() => {
     if (!open) return;
@@ -124,6 +203,9 @@ export function ProfileMenu({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
+        onPointerEnter={preloadEntry}
+        onPointerDown={preloadEntry}
+        onFocus={preloadEntry}
         aria-haspopup="true"
         aria-expanded={open}
         aria-label="Menú de perfil"
@@ -142,9 +224,10 @@ export function ProfileMenu({
       </button>
 
       {open && (
+        // [MB2-DASH] R-MB-14 (handoff BRAND→DASH): opaco, igual que el menú de cuenta del topbar. Con `k-glass-strong`
+        // el H1 del tablero se leía a través de los ítems.
         <div
           role="menu"
-          className="k-glass-strong"
           style={{
             position: "absolute",
             top: 44,
@@ -153,6 +236,9 @@ export function ProfileMenu({
             borderRadius: 14,
             padding: 6,
             zIndex: 30,
+            background: "var(--card-bg)",
+            border: "1px solid rgba(15,30,51,0.08)",
+            boxShadow: "0 1px 2px rgba(15,30,51,0.06), 0 18px 48px rgba(15,30,51,0.16)",
           }}
         >
           <div
@@ -177,6 +263,9 @@ export function ProfileMenu({
               setShowSettings(true);
             }}
           />
+          {/* MB2-PWA (C-MB2-INSTALL): reabre la guía de instalación (se oculta sola en la app instalada). Cierra el menú
+              antes; si no, queda abierto detrás de la guía. */}
+          <InstallEntry variant="account-menu" onOpen={() => setOpen(false)} />
           {canSwitch && (
             // `<a>` y no `next/link`: navegación dura, como el selector del sidebar (la pantalla está fuera de `(app)`).
             <a
@@ -223,12 +312,17 @@ export function ProfileMenu({
               data-own-public-booking
               style={{ padding: "10px 12px", margin: "4px 0", borderTop: "1px solid rgba(15,30,51,0.06)", borderBottom: "1px solid rgba(15,30,51,0.06)" }}
             >
-              <PublicBookingSwitch
-                practitionerId={ownPublicBooking.practitionerId}
-                name={name}
-                enabled={ownPublicBooking.enabled}
-                offHint={OWN_TURNERO_OFF_HINT}
-              />
+              {switchModule ? (
+                <switchModule.PublicBookingSwitch
+                  practitionerId={ownPublicBooking.practitionerId}
+                  name={name}
+                  enabled={ownPublicBooking.enabled}
+                  offHint={switchModule.OWN_TURNERO_OFF_HINT}
+                />
+              ) : (
+                // Sin el chunk todavía (se abrió antes de que llegara la red): el alto del switch, sin control falso.
+                <div aria-hidden className="k-skel" style={{ height: 36, borderRadius: 8 }} />
+              )}
             </div>
           )}
           <form action="/api/auth/sign-out" method="post">
@@ -240,6 +334,8 @@ export function ProfileMenu({
                 textAlign: "left",
                 background: "transparent",
                 border: "none",
+                minHeight: 44,
+                boxSizing: "border-box",
                 padding: "10px 12px",
                 fontSize: 13,
                 fontWeight: 500,
@@ -293,6 +389,8 @@ function MenuItem({
         textAlign: "left",
         background: "transparent",
         border: "none",
+        minHeight: 44,
+        boxSizing: "border-box",
         padding: "10px 12px",
         fontSize: 13,
         fontWeight: 500,

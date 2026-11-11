@@ -96,7 +96,8 @@ export function MiniCalendar({ initialBookingDays, className }: { initialBooking
   };
 
   return (
-    <Card glass className={className} style={{ padding: 18 }}>
+    // [MB2-DASH] padding, grilla y forma de la celda van en `dashboard.module.css` (antes inline): en tablet cambian.
+    <Card glass className={`${dash.calCard}${className ? ` ${className}` : ""}`}>
       <div
         style={{
           display: "flex",
@@ -136,7 +137,7 @@ export function MiniCalendar({ initialBookingDays, className }: { initialBooking
           </button>
         </div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 2, fontSize: 11 }}>
+      <div className={dash.calGrid}>
         {["L", "M", "M", "J", "V", "S", "D"].map((d, i) => (
           <div
             key={i}
@@ -165,7 +166,6 @@ export function MiniCalendar({ initialBookingDays, className }: { initialBooking
               // T3a-3t: `.calCell` tesela el gap de la grilla < 768 (área táctil ~45 px a 390, sin cambiar la celda).
               className={dash.calCell}
               style={{
-                aspectRatio: "1",
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",

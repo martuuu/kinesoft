@@ -133,8 +133,11 @@ export type FichaCarry = { doc: HcDoc | null; text: string };
 
 export type FichaFormProps = {
   mode: FichaFormMode;
-  /** `inline` = composer de la HC (≥640 px); `drawer` = adentro de `FichaDrawer` (alto completo en mobile). */
-  variant: "inline" | "drawer";
+  /**
+   * `inline` = composer de la HC (≥640 px); `drawer` = adentro de `FichaDrawer` (alto completo en mobile); `quick` =
+   * ficha rápida del celular adentro de `FichaDrawer` (MB2-HC, C-MB2-HC: textarea plano, sin Tiptap hasta «Dar formato»).
+   */
+  variant: "inline" | "drawer" | "quick";
   /** Practitioner del actor: ordena el chip (propio primero). */
   viewerPractitionerId: string | null;
   /** null/undefined = sin borrador en memoria (p. ej. editar o enmendar). */
@@ -159,7 +162,15 @@ export type FichaFormProps = {
 };
 
 /** `FichaDrawer` (FC-3c, diferido): el mismo formulario en un Drawer. */
-export type FichaDrawerProps = Omit<FichaFormProps, "variant" | "onCancel" | "carry"> & { open: boolean; onClose: () => void };
+export type FichaDrawerProps = Omit<FichaFormProps, "variant" | "onCancel" | "carry"> & {
+  open: boolean;
+  onClose: () => void;
+  /**
+   * [MB2-HC] `quick` / `full` fija la variante; sin pasarla la decide el tier (`useUiTier`: rápida en el teléfono, solo
+   * para crear). Ver `fichaDrawerVariant` (`ficha-quick-logic.ts`).
+   */
+  variant?: "quick" | "full";
+};
 
 // ─── Importar Word (FC-3f) · `components/fichas/word-import-drawer.tsx` ────────────────────────────────────────────
 

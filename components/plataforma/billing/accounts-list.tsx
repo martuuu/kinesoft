@@ -165,8 +165,10 @@ function Row({ r }: { r: PlatformAccountRow }) {
       }}
     >
       <div className={table.sticky} style={{ minWidth: 0, alignSelf: "stretch", display: "grid", alignContent: "center" }}>
+        {/* MB2-PLAT: el nombre medía ~18 de alto; se toca en 44 sin cambiar lo que se ve (`.hitLink`). */}
         <Link
           href={tenantTabHref(r.tenantId, "facturacion")}
+          className={table.hitLink}
           style={{ fontWeight: 700, color: "var(--navy-900)", textDecoration: "none", overflowWrap: "anywhere" }}
         >
           {r.name}

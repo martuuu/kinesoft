@@ -10,10 +10,16 @@
  * - Dirty-guard: cerrar con cambios pide confirmación, SALVO que haya borrador en memoria (`draftScope` en crear): ahí
  *   cerrar no pierde nada (FC-UI-D2), el borrador queda y el punto de la pestaña lo recuerda.
  * - Pasó la ventana de 24 h mientras editaba: el mismo drawer pasa a enmendar con el texto escrito (EV2-Z M5).
+ * - [MB2-HC · C-MB2-HC] En el teléfono (`useUiTier`, solo comportamiento: el Drawer nunca sale en el HTML del server)
+ *   crear abre la ficha RÁPIDA: el mismo `FichaForm` con `variant="quick"` (textarea plano, Tiptap no baja hasta «Dar
+ *   formato»). Editar y enmendar siguen con el form completo. Lo decide `fichaDrawerVariant` (puro, con test).
+ * - [MB2-HC · C-MB2-T] En tablet el panel mide `min(580px, 100vw − 64px)` (regla de `ficha-form.module.css`).
  */
 import { useCallback, useState } from "react";
 import { Drawer } from "@/components/ui/drawer";
 import { FichaForm } from "@/components/fichas/ficha-form";
+import { useUiTier } from "@/components/layout/ui-prefs-context";
+import { fichaDrawerVariant } from "@/components/fichas/ficha-quick-logic";
 import { FICHA_FORM_COPY as COPY } from "@/components/fichas/fichas-copy";
 import type { FichaCarry, FichaDrawerProps, FichaFormMode } from "@/components/fichas/fichas-ui-types";
 
@@ -25,11 +31,15 @@ export function fichaDrawerTitle(mode: FichaFormMode): string {
   return COPY.newTitle;
 }
 
-export function FichaDrawer({ open, onClose, mode, onSaved, onDirtyChange, onSwitchToAmend, ...rest }: FichaDrawerProps) {
+export function FichaDrawer({ open, onClose, mode, onSaved, onDirtyChange, onSwitchToAmend, variant, ...rest }: FichaDrawerProps) {
   const [dirty, setDirty] = useState(false);
   const [override, setOverride] = useState<FichaFormMode | null>(null);
   const [carry, setCarry] = useState<FichaCarry | null>(null);
   const active = override ?? mode;
+  const tier = useUiTier();
+  // Si el teléfono gira (tier cambia) el form NO se re-monta (misma `key`): pasa de rápida a completa con el mismo
+  // borrador; de completa a rápida, si ya tiene formato, la rápida sigue con el editor (`isPlainDoc` en el form).
+  const quick = fichaDrawerVariant({ requested: variant, tier, mode: active.type }) === "quick";
   const keepsDraft = active.type === "create" && Boolean(rest.draftScope);
 
   // Estable: el form llama `onDirtyChange` en un effect con esta función de dependencia.
@@ -64,7 +74,7 @@ export function FichaDrawer({ open, onClose, mode, onSaved, onDirtyChange, onSwi
         key={active.type}
         {...rest}
         mode={active}
-        variant="drawer"
+        variant={quick ? "quick" : "drawer"}
         carry={override ? carry : null}
         onDirtyChange={handleDirty}
         onCancel={() => close()}

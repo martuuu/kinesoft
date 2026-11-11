@@ -7,6 +7,7 @@
  *
  * La tabla tiene scroll horizontal propio (`overflowX: auto` + `minWidth`), como la de consultorios, para que en
  * 360 px no scrollee la página entera. MB-1f (C-MB3): bajo 768 cada fila es una card con rótulos (`data-label`).
+ * MB2-PLAT (C-MB2-T, R-MB-15): también en tablet (768-1023), con las 4 celdas en una fila bajo el usuario.
  */
 import { displayUserName } from "@/lib/display-name";
 import Link from "next/link";
@@ -27,9 +28,13 @@ import {
 } from "@/components/plataforma/users/users-logic";
 import table from "@/components/plataforma/responsive-table.module.css";
 
-// Mínimos 240+130+200+110+110 = 790 + 4 gaps de 12 + padding 32 = 870.
-const COLS = "minmax(240px,1.6fr) 130px minmax(200px,1.2fr) 110px 110px";
-const MIN_WIDTH = 870;
+// Mínimos 180+100+140+104+104 = 628 + 4 gaps de 12 + padding 32 = 708.
+// MB2-PLAT (R-MB-15): eran 240/130/200/110/110 = 870 y a 1024 (sidebar de 246 + padding de 28 → ~733-750 útiles)
+// «Estado» quedaba fuera del corte de la tabla. Con 708 entra a 1024 aun con la barra de scroll de Windows (17 px).
+// Lo que más mide en cada columna fija: «Paciente de portal» (parte en 2 líneas en 100), la etiqueta «Superadmin» (~96)
+// y «Deshabilitado» (~85). De 768 a 1023 la tabla es card (`.cardsTablet`, C-MB2-T).
+const COLS = "minmax(180px,1.6fr) 100px minmax(140px,1.2fr) 104px 104px";
+const MIN_WIDTH = 708;
 const TABLE_VARS = { "--pt-cols": COLS, "--pt-min-w": `${MIN_WIDTH}px` } as CSSProperties;
 
 function Head({ children }: { children: ReactNode }) {
@@ -55,7 +60,13 @@ function Row({ r }: { r: PlatformUserRow }) {
       }}
     >
       <div style={{ minWidth: 0 }}>
-        <Link href={userHref(r.id)} style={{ fontWeight: 700, color: "var(--navy-900)", textDecoration: "none", overflowWrap: "anywhere" }}>
+        {/* MB2-PLAT (R-MB-15): era un inline de ~18 px de alto (25 de los 26 targets < 24 de la pantalla); `.hitLink`
+            lo hace tocable en 44 sin cambiar lo que se ve (el área tapa media línea del email, que no es interactivo). */}
+        <Link
+          href={userHref(r.id)}
+          className={table.hitLink}
+          style={{ fontWeight: 700, color: "var(--navy-900)", textDecoration: "none", overflowWrap: "anywhere" }}
+        >
           {displayUserName(r.fullName)}
         </Link>
         {/* DIR-0: el email va siempre en su línea (es el dato «Email»), nunca en lugar del nombre. */}
@@ -116,7 +127,7 @@ export function UserList({ page, query }: { page: PlatformUserPage; query: Users
       </div>
 
       <Card style={{ padding: 0, overflow: "hidden" }}>
-        <div className={table.scroller} style={TABLE_VARS}>
+        <div className={`${table.scroller} ${table.cardsTablet}`} style={TABLE_VARS}>
           <div className={table.inner}>
             <div
               className={table.head}

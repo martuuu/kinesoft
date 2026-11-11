@@ -149,6 +149,8 @@ export function PlatformNav({ onNavigate, inboxUnread }: { onNavigate?: () => vo
                   display: "flex",
                   alignItems: "center",
                   gap: 12,
+                  // MB2-PLAT (§33): medían 194×40; 44 de alto en el sidebar y en el menú del celular (D-MB2-17).
+                  minHeight: 44,
                   padding: "10px 14px",
                   borderRadius: 12,
                   fontSize: 13.5,

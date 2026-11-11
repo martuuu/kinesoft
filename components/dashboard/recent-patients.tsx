@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/avatar";
+import { IconArrow } from "@/components/ui/icons";
 import type { DashboardData } from "@/lib/dashboard";
 import styles from "./dashboard.module.css";
 
@@ -44,13 +45,18 @@ export function RecentPatients({ items, className }: { items: DashboardData["rec
             Últimas sesiones registradas
           </div>
         </div>
-        {/* T3a-3t: `.hit44` = 44 px de área táctil < 768 sin cambiar el link (~70×16). */}
+        {/* T3a-3t: `.hit44` = 44 px de área táctil < 1024 (y en tablet forzado) sin cambiar el link (~70×16).
+            [MB2-DASH] (R-MB-22) la flecha es el ícono oculto al lector, como «Ver agenda completa», y no un «→» de texto
+            (algunos lectores de pantalla lo leen como «flecha a la derecha»). */}
         <Link
           href="/pacientes"
           className={styles.hit44}
-          style={{ fontSize: 12, color: "var(--sky-700)", fontWeight: 600, textDecoration: "none" }}
+          style={{ fontSize: 12, color: "var(--sky-700)", fontWeight: 600, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
         >
-          Ver todos →
+          Ver todos
+          <span aria-hidden="true" style={{ display: "inline-flex" }}>
+            <IconArrow size={12} />
+          </span>
         </Link>
       </header>
 

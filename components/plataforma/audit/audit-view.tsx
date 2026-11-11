@@ -23,6 +23,7 @@ import { FiltersDrawer } from "@/components/plataforma/filters-drawer";
 import { activeFilterCount } from "@/components/plataforma/filters-logic";
 import table from "@/components/plataforma/responsive-table.module.css";
 import { auditHref, type PlatformAuditFilters, type PlatformAuditPage, type PlatformAuditRow } from "@/lib/platform-audit-logic";
+import h from "@/components/plataforma/hit.module.css";
 
 /** Grupos de acciones (prefijos de `platform.*`) para el filtro. El visor filtra por prefijo. */
 export const AUDIT_ACTION_GROUPS: Array<{ value: string; label: string }> = [
@@ -52,6 +53,8 @@ const inputStyle: React.CSSProperties = {
 };
 
 const linkStyle: React.CSSProperties = { fontSize: 13, fontWeight: 600, color: "var(--sky-700)" };
+/** MB2-PLAT: links de la celda «Consultorio / usuario», 32 visibles (44 de área con `h.hit`). */
+const auditLink: React.CSSProperties = { display: "inline-flex", alignItems: "center", minHeight: 32, overflowWrap: "anywhere" };
 
 function Head({ children }: { children: ReactNode }) {
   return (
@@ -208,6 +211,8 @@ function Row({ r, filters }: { r: PlatformAuditRow; filters: PlatformAuditFilter
         <Link
           href={auditHref({ ...filters, action: r.action, cursor: undefined })}
           title="Ver solo esta acción"
+          // MB2-PLAT: medía 17 de alto (37 si parte en dos líneas); se toca en 44 sin cambiar la fila (`.hitLink`).
+          className={table.hitLink}
           style={{ fontFamily: "var(--font-mono)", fontSize: 12.5, color: "var(--navy-900)", overflowWrap: "anywhere" }}
         >
           {r.action}
@@ -216,18 +221,26 @@ function Row({ r, filters }: { r: PlatformAuditRow; filters: PlatformAuditFilter
       <div data-label="Quién" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
         {r.actorEmail ?? <span style={{ color: "var(--navy-300)" }}>Script o cron</span>}
       </div>
-      <div data-label="Consultorio / usuario" className={table.wide} style={{ minWidth: 0, display: "grid", gap: 2 }}>
+      {/* MB2-PLAT: los links medían 17 de alto, uno encima del otro a 2 px. Ahora cada uno se ve en 32 y se toca en 44
+          (`h.hit`, crece 6 por lado), con 12 entre links y entre líneas para que las áreas no se pisen. */}
+      <div
+        data-label="Consultorio / usuario"
+        className={table.wide}
+        style={{ minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 12 }}
+      >
         {r.tenant ? (
-          <span>
+          <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 12, minWidth: 0 }}>
             <Link
               href={`/plataforma/consultorios/${encodeURIComponent(r.tenant.id)}`}
-              style={{ fontWeight: 600, color: "var(--navy-900)" }}
+              className={h.hit}
+              style={{ ...auditLink, fontWeight: 600, color: "var(--navy-900)" }}
             >
               {r.tenant.name}
-            </Link>{" "}
+            </Link>
             <Link
               href={auditHref({ ...filters, tenantId: r.tenant.id, cursor: undefined })}
-              style={{ fontSize: 12, color: "var(--sky-700)" }}
+              className={h.hit}
+              style={{ ...auditLink, fontSize: 12, color: "var(--sky-700)" }}
             >
               filtrar
             </Link>
@@ -236,14 +249,19 @@ function Row({ r, filters }: { r: PlatformAuditRow; filters: PlatformAuditFilter
           <span style={{ color: "var(--navy-300)" }}>Global</span>
         )}
         {r.targetUserId && (
-          <span style={{ fontSize: 12 }}>
-            <Link href={`/plataforma/usuarios/${encodeURIComponent(r.targetUserId)}`} style={{ color: "var(--sky-700)" }}>
+          <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: 12, fontSize: 12 }}>
+            <Link
+              href={`/plataforma/usuarios/${encodeURIComponent(r.targetUserId)}`}
+              className={h.hit}
+              style={{ ...auditLink, color: "var(--sky-700)" }}
+            >
               Ver usuario
-            </Link>{" "}
-            ·{" "}
+            </Link>
+            <span aria-hidden="true">·</span>
             <Link
               href={auditHref({ ...filters, targetUserId: r.targetUserId, cursor: undefined })}
-              style={{ color: "var(--sky-700)" }}
+              className={h.hit}
+              style={{ ...auditLink, color: "var(--sky-700)" }}
             >
               filtrar
             </Link>

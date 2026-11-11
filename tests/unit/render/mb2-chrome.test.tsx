@@ -312,4 +312,26 @@ describe("[MB2-CHROME] escritorio chico (C-MB2-D, zb-M7): el topbar no se parte"
       expect(root).toContain("max-height: 56px");
     }
   });
+
+  it("[MB2-E2E1] PageHeader en tablet: el título no cede ante una descripción larga (handoffs DASH + PLAT)", () => {
+    // Medido a 768 en W3: «C…» en /caja, «Us…» en Usuarios, «Catálo…» en Catálogo. Con título y descripción en
+    // `flex: 0 1 auto` el encogimiento se reparte por base y la descripción en `nowrap` se llevaba todo. Un solo arreglo
+    // en la primitiva (reemplaza el local de Caja): el título no encoge y la descripción toma solo lo que sobra.
+    const PH_FILE = "components/ui/page-header.module.css";
+    const ph = strip(postcss([uiTier()]).process(src(PH_FILE), { from: path.join(ROOT, PH_FILE) }).css);
+    for (const [css, p] of [
+      [blocks(ph, "(min-width:768px) and (max-width:1023px)"), ""],
+      [blocks(ph, "(min-width:1024px)"), `${T} `],
+    ] as const) {
+      const title = rule(css, `${p}.title`);
+      expect(title).toContain("flex: 0 0 auto");
+      expect(title).toContain("max-width: 100%");
+      expect(title).toContain("text-overflow: ellipsis");
+      const desc = rule(css, `${p}.description`);
+      expect(desc).toContain("flex: 1 1 0");
+      expect(desc).toContain("min-width: 0");
+    }
+    // El parche local de Caja ya no hace falta (y no debe volver: dos fuentes de verdad para el mismo encabezado).
+    expect(src("components/caja/caja.module.css")).not.toMatch(/\.page > header h1/);
+  });
 });

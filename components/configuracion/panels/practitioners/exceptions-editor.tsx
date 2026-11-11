@@ -84,17 +84,25 @@ type Scope = "practitioner" | "tenant";
 
 const REASON_SUGGESTIONS = ["Feriado", "Vacaciones", "Capacitación", "Licencia"];
 
+const monthArrow: React.CSSProperties = { ...linkBtn, width: 44, height: 44, minHeight: 44, justifyContent: "center" };
+
 export function ExceptionsEditor({
   practitionerId,
   practitionerName,
   locations,
   rooms,
+  hideIntro = false,
 }: {
   practitionerId: string;
   practitionerName: string;
   locations: LocationRow[];
   /** SR-U2: catálogo de salas (archivadas incluidas). Sin salas, todo igual que antes. */
   rooms?: ReadonlyArray<RoomCatalogEntry>;
+  /**
+   * MB2-CFG (R-MB-20): en «Mi agenda» la sección ya dice qué es esto («Los días que no atendés…»); repetirlo en
+   * tercera persona («Días puntuales en que <vos> no atiende…») sumaba tres líneas a una página de 4.600 px a 360.
+   */
+  hideIntro?: boolean;
 }) {
   const confirm = useConfirm();
   const save = useSaveAction();
@@ -161,22 +169,26 @@ export function ExceptionsEditor({
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ fontSize: 13, color: "var(--navy-500)", flex: "1 1 240px" }}>
-          Días puntuales en que {practitionerName} no atiende o atiende en otro horario: feriados, vacaciones,
-          capacitaciones.
-        </div>
+        {!hideIntro && (
+          <div style={{ fontSize: 13, color: "var(--navy-500)", flex: "1 1 240px" }}>
+            Días puntuales en que {practitionerName} no atiende o atiende en otro horario: feriados, vacaciones,
+            capacitaciones.
+          </div>
+        )}
         {/* Abre el drawer: no espera a un borrado en curso (antes quedaba deshabilitado sin decir por qué). */}
         <Button variant="primary" onClick={() => setDrawer({})}>
           <IconPlus size={14} /> Nueva excepción
         </Button>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      {/* MB2-CFG (R-MB-20): flechas y «Hoy» a 44 en todos los anchos (antes 36×36, y a 360 44×36: el `minHeight: 32`
+          inline de `linkBtn` le ganaba a la regla de 44 de la página). Son transparentes: en escritorio no se nota. */}
+      <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
         <button
           type="button"
           aria-label="Mes anterior"
           onClick={() => setMonth((m) => shiftMonth(m, -1))}
-          style={{ ...linkBtn, width: 36, height: 36, justifyContent: "center" }}
+          style={monthArrow}
         >
           <IconChevL size={16} />
         </button>
@@ -187,12 +199,12 @@ export function ExceptionsEditor({
           type="button"
           aria-label="Mes siguiente"
           onClick={() => setMonth((m) => shiftMonth(m, 1))}
-          style={{ ...linkBtn, width: 36, height: 36, justifyContent: "center" }}
+          style={monthArrow}
         >
           <IconChevR size={16} />
         </button>
         {month !== monthOf(today) && (
-          <button type="button" style={linkBtn} onClick={() => setMonth(monthOf(today))}>
+          <button type="button" style={{ ...linkBtn, minHeight: 44, padding: "6px 10px" }} onClick={() => setMonth(monthOf(today))}>
             Hoy
           </button>
         )}

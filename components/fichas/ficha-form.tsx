@@ -21,13 +21,21 @@
  *   guardar o descartar; la clave de idempotencia vive adentro y rota al guardar. Sin `draftScope` (editar,
  *   enmendar) el form pone su propio `beforeunload` mientras está sucio.
  *
+ * - [MB2-HC · C-MB2-HC] `variant="quick"` (la elige `FichaDrawer` en el teléfono, solo para crear): chip del turno +
+ *   `<textarea>` plano SIN `HcEditorField` (que es el único que pide el chunk de Tiptap: al no montarse, el editor no
+ *   baja), «Dar formato» monta `HcEditorField` con lo escrito (el editor de siempre, que se carga al enfocar), «Más
+ *   datos» pliega tipo, título, fecha y diagnósticos, y «Guardar ficha» va fijo en el pie. Guarda por el MISMO `submit`
+ *   (misma action, mismo borrador en memoria, misma clave de idempotencia), con `bodyDoc = plainTextToHcDoc(text)`
+ *   (`quickTextChange`, el mismo doc que emite el textarea del editor antes del swap). Lógica pura en
+ *   `ficha-quick-logic.ts`.
+ *
  * Estático a propósito (§24.9: el composer está en el first load de /pacientes/[id]); nada de Drawer ni de lo
  * diferido acá (lo frena `hc-first-load-guard.test.ts`).
  */
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ClinicalNoteKind } from "@prisma/client";
 import { Button } from "@/components/ui/button";
-import { IconPlus } from "@/components/ui/icons";
+import { IconChevD, IconPlus } from "@/components/ui/icons";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { DateTime24Picker } from "@/components/ui/datetime-24-picker";
@@ -35,7 +43,9 @@ import { HcEditorField } from "@/components/fichas/hc-editor-field";
 import { DiagnosisField } from "@/components/fichas/diagnosis-field";
 import { BookingChip } from "@/components/fichas/booking-chip";
 import { KindTag } from "@/components/clinical-notes/kind-tag";
-import { FICHA_FORM_COPY as COPY } from "@/components/fichas/fichas-copy";
+import { FICHA_FORM_COPY as COPY, QUICK_FICHA_COPY } from "@/components/fichas/fichas-copy";
+import { isPlainDoc, quickMetaLine, quickTextChange } from "@/components/fichas/ficha-quick-logic";
+import styles from "./ficha-form.module.css";
 import type { FichaDraft, FichaFormProps, HcEditorChange } from "@/components/fichas/fichas-ui-types";
 import {
   KIND_OPTIONS,
@@ -78,10 +88,17 @@ const addExtrasLabel = COPY_ZF4.addExtras ?? "Agregar título y diagnósticos";
 const INLINE_EDITOR_ROWS = 4;
 
 /** Orden en pantalla de los campos con error, para llevar el foco al primero (cambia con el variant, ver render). */
-const ERROR_ORDER: Record<"inline" | "drawer", readonly (keyof FichaFormErrors)[]> = {
+const ERROR_ORDER: Record<FichaFormProps["variant"], readonly (keyof FichaFormErrors)[]> = {
   inline: ["occurredAt", "body", "title"],
   drawer: ["title", "occurredAt", "body"],
+  quick: ["body", "title", "occurredAt"],
 };
+
+/** Alto mínimo del textarea de la rápida (prototipo: 6-7 renglones de 16 px a 1,6). Crece con el texto. */
+const QUICK_TEXT_MIN_PX = 220;
+const QUICK_META_COLOR = { muted: "var(--navy-500)", warn: "var(--navy-700)", danger: "var(--danger-fg)" } as const;
+// useLayoutEffect avisa en el SSR (el composer inline se renderiza en el server).
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 const labelStyle: React.CSSProperties = { fontSize: 12, fontWeight: 600, color: "var(--navy-500)" };
 const hintStyle: React.CSSProperties = { fontSize: 12, color: "var(--navy-500)", margin: 0 };
@@ -125,6 +142,9 @@ export function FichaForm({
     bookingLabel: `${uid}-booking-label`,
     dx: `${uid}-dx`,
     active: `${uid}-active`,
+    bodyError: `${uid}-body-error`,
+    bodyMeta: `${uid}-body-meta`,
+    extras: `${uid}-extras`,
   };
   const clock = () => nowProp ?? new Date();
 
@@ -160,12 +180,25 @@ export function FichaForm({
   const serverError = save.error;
   // Composer inline (A1): título y diagnósticos plegados detrás de «Agregar título y diagnósticos». Arrancan abiertos
   // en el Drawer, al editar/enmendar y si el borrador restaurado ya los tiene (nunca se esconde algo cargado).
-  const compact = variant === "inline" && mode.type === "create";
+  // La rápida (MB2-HC) pliega además tipo y fecha detrás de «Más datos»: abre sola si el borrador los cambió.
+  const quick = variant === "quick";
+  const compact = (variant === "inline" && mode.type === "create") || quick;
   const [extrasOpen, setExtrasOpen] = useState(
-    () => !compact || boot.draft.title.trim() !== "" || boot.draft.diagnoses.length > 0
+    () =>
+      !compact ||
+      boot.draft.title.trim() !== "" ||
+      boot.draft.diagnoses.length > 0 ||
+      (quick && (boot.draft.kind !== boot.initial.kind || boot.draft.occurredAtTouched))
   );
-  // Pedidos de foco después del render: al primer campo inválido, o al título al desplegar.
-  const [focusReq, setFocusReq] = useState<{ n: number; target: "invalid" | "title" } | null>(null);
+  // Rápida: «Dar formato» ya hecho. Arranca hecho si el borrador restaurado tiene formato (negritas, listas): en el
+  // textarea plano el primer tecleo lo aplanaría sin aviso (`isPlainDoc`).
+  const [formatted, setFormatted] = useState(() => !isPlainDoc(boot.draft.doc, boot.draft.text));
+  // Si el doc dejó de ser plano (vino del editor con formato), la rápida ya no puede volver al textarea.
+  const plainNow = useMemo(() => !quick || formatted || isPlainDoc(draft.doc, draft.text), [quick, formatted, draft.doc, draft.text]);
+  const plainEditor = quick && !formatted && plainNow;
+  const quickTextRef = useRef<HTMLTextAreaElement>(null);
+  // Pedidos de foco después del render: al primer campo inválido, al título al desplegar o al editor recién montado.
+  const [focusReq, setFocusReq] = useState<{ n: number; target: "invalid" | "title" | "editor" } | null>(null);
 
   // El texto traído del editor vencido queda «sucio» a propósito: cerrar sin guardar lo pierde (y el guard avisa).
   const dirty = isFichaDraftDirty(initial, draft) || Boolean(carry?.text.trim());
@@ -225,13 +258,32 @@ export function FichaForm({
     save.clearError();
     setResetKey((k) => k + 1);
     setExtrasOpen(!compact);
+    setFormatted(false);
   };
+
+  // Rápida: el textarea crece con el texto (desde 220 px), así el pie fijo nunca tapa lo que se está escribiendo y el
+  // scroll es el del Drawer, no uno interno.
+  useIsoLayoutEffect(() => {
+    const ta = quickTextRef.current;
+    if (!plainEditor || !ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.max(QUICK_TEXT_MIN_PX, ta.scrollHeight + 2)}px`;
+  }, [plainEditor, draft.text]);
 
   useEffect(() => {
     if (!focusReq) return;
     let el: HTMLElement | null = null;
     if (focusReq.target === "title") el = document.getElementById(ids.title);
-    else {
+    else if (focusReq.target === "editor") {
+      // «Dar formato»: el textarea de HcEditorField recién montado, con el cursor al final de lo escrito. Enfocarlo es
+      // lo que pide el editor (HcEditorField lo carga al enfocar y hace el swap con el texto y el cursor).
+      const ta = document.getElementById(ids.body);
+      if (ta instanceof HTMLTextAreaElement) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+      return;
+    } else {
       const first = ERROR_ORDER[variant].find((k) => errors[k]);
       if (first === "title") el = document.getElementById(ids.title);
       else if (first === "body") el = document.getElementById(ids.body);
@@ -249,7 +301,8 @@ export function FichaForm({
     const v = validateFicha(mode, draft, now);
     if (!v.ok) {
       setErrors(v.errors);
-      if (v.errors.title) setExtrasOpen(true);
+      // En la rápida la fecha también está plegada: con su error se despliega «Más datos».
+      if (v.errors.title || (quick && v.errors.occurredAt)) setExtrasOpen(true);
       // El foco va al primer campo con error (antes quedaba en «Guardar ficha» y el error no se escuchaba).
       setFocusReq((r) => ({ n: (r?.n ?? 0) + 1, target: "invalid" }));
       return;
@@ -326,11 +379,202 @@ export function FichaForm({
     </div>
   );
 
+  const kindField = (
+    <div style={{ minWidth: 0 }}>
+      <span style={labelStyle}>{COPY.kindLabel}</span>
+      {mode.type === "amend" ? (
+        <div style={{ marginTop: 6 }}>
+          <KindTag kind={mode.note.kind} />
+        </div>
+      ) : (
+        <KindRadioGroup value={draft.kind} disabled={saving} onChange={(k) => patch({ kind: k })} />
+      )}
+    </div>
+  );
+
+  const chipField = showChip ? (
+    <div role="group" aria-labelledby={ids.bookingLabel} style={{ display: "grid", gap: 4, minWidth: 0 }}>
+      {/* En la rápida el chip va primero y solo (prototipo): el rótulo queda para el lector de pantalla. */}
+      <span id={ids.bookingLabel} style={labelStyle} className={quick ? "k-sr-only" : undefined}>
+        {COPY.bookingLabel}
+      </span>
+      <BookingChip
+        id={ids.booking}
+        value={draft.bookingId}
+        selected={selectedBooking ?? (note?.booking ?? null)}
+        choices={choices}
+        fixed={mode.type !== "create" || Boolean(fixed)}
+        onChange={onBookingChange}
+        disabled={saving}
+      />
+    </div>
+  ) : null;
+
+  const whenField =
+    mode.type !== "amend" ? (
+      // EV2-Z M7: fieldset/legend agrupa fecha + hora + minutos bajo un nombre.
+      <fieldset
+        data-ficha-when=""
+        aria-describedby={errors.occurredAt ? ids.whenError : undefined}
+        style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+      >
+        <legend style={{ ...labelStyle, padding: 0 }}>{COPY.occurredAtLabel}</legend>
+        <div style={{ marginTop: 6 }}>
+          <DateTime24Picker
+            value={draft.occurredAtLocal}
+            onChange={(v) => patch({ occurredAtLocal: v, occurredAtTouched: true }, "occurredAt")}
+            disabled={saving}
+            required
+          />
+        </div>
+        {errors.occurredAt && (
+          <div id={ids.whenError} className="k-field-error" style={errorStyle}>
+            {errors.occurredAt}
+          </div>
+        )}
+      </fieldset>
+    ) : null;
+
+  const editorField = (
+    <HcEditorField
+      id={ids.body}
+      label={mode.type === "amend" ? COPY.amendBodyLabel : COPY.bodyLabel}
+      initialDoc={draft.doc}
+      initialText={draft.text}
+      resetKey={resetKey}
+      onChange={onEditorChange}
+      onSubmitShortcut={() => formRef.current?.requestSubmit()}
+      placeholder={COPY.bodyPlaceholder}
+      disabled={saving}
+      error={errors.body ?? null}
+      // Drawer y rápida (borrador con formato, o recién «Dar formato»): abrir es para escribir.
+      autoFocus={variant !== "inline"}
+      rows={variant === "inline" ? INLINE_EDITOR_ROWS : undefined}
+    />
+  );
+
+  const diagnosesFields = (
+    <>
+      <DiagnosisField
+        id={ids.dx}
+        label={COPY.diagnosesLabel}
+        value={draft.diagnoses}
+        onChange={(next) => patch({ diagnoses: next, ...(next.length === 0 ? { setActiveDiagnosis: false } : {}) })}
+        pickerHome={pickerHome}
+        disabled={saving}
+      />
+
+      {draft.diagnoses.length > 0 && (
+        <label
+          htmlFor={ids.active}
+          style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: "var(--navy-700)", minHeight: 44 }}
+        >
+          <input
+            id={ids.active}
+            type="checkbox"
+            data-testid="ficha-set-active"
+            checked={draft.setActiveDiagnosis}
+            disabled={saving}
+            onChange={(e) => patch({ setActiveDiagnosis: e.target.checked })}
+            style={{ marginTop: 2 }}
+          />
+          <span>
+            {COPY.setActiveDiagnosis}
+            <span style={{ display: "block", fontSize: 12, color: "var(--navy-500)" }}>{COPY.setActiveDiagnosisHint}</span>
+          </span>
+        </label>
+      )}
+    </>
+  );
+
+  // ── Rápida (MB2-HC): textarea plano, línea de abajo con «Dar formato» y el pliegue «Más datos» ───────────────────
+  const quickMeta = plainEditor ? quickMetaLine(draft.text) : null;
+  const quickBody = plainEditor ? (
+    <div style={{ display: "grid", gap: 4 }}>
+      <label htmlFor={ids.body} className="k-sr-only">
+        {COPY.bodyLabel}
+      </label>
+      <textarea
+        ref={quickTextRef}
+        id={ids.body}
+        name={ids.body}
+        data-ficha-quick-text=""
+        className={`k-input ${styles.quickText}`}
+        value={draft.text}
+        placeholder={QUICK_FICHA_COPY.placeholder}
+        disabled={saving}
+        // Abrir la rápida es para escribir: el foco va al texto (como el Drawer de siempre con su editor).
+        autoFocus
+        aria-invalid={errors.body ? true : undefined}
+        aria-describedby={errors.body ? `${ids.bodyMeta} ${ids.bodyError}` : ids.bodyMeta}
+        onChange={(e) => onEditorChange(quickTextChange(e.target.value))}
+        // `resize` inline: `.k-input` de globals deja el tirador de tamaño en los textarea y acá crece solo.
+        style={{ resize: "none", borderColor: errors.body ? "var(--danger-border)" : undefined }}
+      />
+      {errors.body && (
+        <span id={ids.bodyError} role="alert" style={{ fontSize: 12, color: "var(--danger-fg)" }}>
+          {errors.body}
+        </span>
+      )}
+      <div className={styles.quickMeta}>
+        <span id={ids.bodyMeta} data-testid="ficha-quick-meta" style={{ color: QUICK_META_COLOR[quickMeta!.tone] }}>
+          {quickMeta!.text}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          data-testid="ficha-quick-format"
+          disabled={saving}
+          onClick={() => {
+            // El editor de siempre (HcEditorField) se monta con lo escrito (`draft.doc`/`draft.text`, no controlado: lo
+            // lee al montar) y se enfoca: así pide el chunk de Tiptap y hace el swap con el texto y el cursor.
+            setFormatted(true);
+            setFocusReq((r) => ({ n: (r?.n ?? 0) + 1, target: "editor" }));
+          }}
+        >
+          {QUICK_FICHA_COPY.format}
+        </Button>
+      </div>
+    </div>
+  ) : (
+    editorField
+  );
+  const quickFold = (
+    <div className={styles.fold}>
+      <button
+        type="button"
+        className={styles.foldBtn}
+        aria-expanded={extrasOpen}
+        aria-controls={ids.extras}
+        data-testid="ficha-quick-more"
+        disabled={saving}
+        onClick={() => setExtrasOpen((o) => !o)}
+      >
+        <span>{QUICK_FICHA_COPY.more}</span>
+        <span className={styles.foldHint}>· {QUICK_FICHA_COPY.moreHint}</span>
+        <span className={styles.chev} aria-hidden="true">
+          <IconChevD size={18} />
+        </span>
+      </button>
+      {extrasOpen && (
+        <div id={ids.extras} className={styles.foldBody}>
+          {kindField}
+          {titleField}
+          {whenField}
+          {diagnosesFields}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <form
       ref={formRef}
       onSubmit={submit}
       noValidate
+      className={styles.form}
+      data-ficha-variant={variant}
       style={{ display: "grid", gap: 14 }}
       aria-busy={saving || undefined}
       onKeyDown={(e) => {
@@ -341,10 +585,10 @@ export function FichaForm({
         }
       }}
     >
-      {(mode.type === "create" && mode.patientName && variant === "drawer") || mode.type === "amend" || until ? (
+      {(mode.type === "create" && mode.patientName && variant !== "inline") || mode.type === "amend" || until ? (
         <div style={{ display: "grid", gap: 4 }}>
           {/* Solo en el Drawer (agenda, toast, Seguimiento): inline está adentro del perfil del paciente y lo repetía. */}
-          {mode.type === "create" && mode.patientName && variant === "drawer" && (
+          {mode.type === "create" && mode.patientName && variant !== "inline" && (
             <p style={{ margin: 0, fontSize: 14, color: "var(--navy-900)" }} data-testid="editor-patient">
               <strong>
                 {COPY.patientPrefix} {mode.patientName}
@@ -375,115 +619,35 @@ export function FichaForm({
         </div>
       ) : null}
 
-      {/*
-        Tipo, turno y fecha: en el composer inline van en una fila desde 1024 px (`.k-ficha-meta`, CSS de
-        evoluciones-view): apilados, con el editor de 10 filas, el composer medía ~800 px y tapaba la primera tarjeta a
-        1024×768 y 1366×768 (revisión b A1). En el Drawer (560 px) siguen apilados.
-      */}
-      <div className="k-ficha-meta" style={{ display: "grid", gap: 14, minWidth: 0 }}>
-        <div style={{ minWidth: 0 }}>
-          <span style={labelStyle}>{COPY.kindLabel}</span>
-          {mode.type === "amend" ? (
-            <div style={{ marginTop: 6 }}>
-              <KindTag kind={mode.note.kind} />
-            </div>
-          ) : (
-            <KindRadioGroup value={draft.kind} disabled={saving} onChange={(k) => patch({ kind: k })} />
-          )}
-        </div>
-
-        {showChip && (
-          <div role="group" aria-labelledby={ids.bookingLabel} style={{ display: "grid", gap: 4, minWidth: 0 }}>
-            <span id={ids.bookingLabel} style={labelStyle}>
-              {COPY.bookingLabel}
-            </span>
-            <BookingChip
-              id={ids.booking}
-              value={draft.bookingId}
-              selected={selectedBooking ?? (note?.booking ?? null)}
-              choices={choices}
-              fixed={mode.type !== "create" || Boolean(fixed)}
-              onChange={onBookingChange}
-              disabled={saving}
-            />
-          </div>
-        )}
-
-        {mode.type !== "amend" && (
-          // EV2-Z M7: fieldset/legend agrupa fecha + hora + minutos bajo un nombre.
-          <fieldset
-            data-ficha-when=""
-            aria-describedby={errors.occurredAt ? ids.whenError : undefined}
-            style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
-          >
-            <legend style={{ ...labelStyle, padding: 0 }}>{COPY.occurredAtLabel}</legend>
-            <div style={{ marginTop: 6 }}>
-              <DateTime24Picker
-                value={draft.occurredAtLocal}
-                onChange={(v) => patch({ occurredAtLocal: v, occurredAtTouched: true }, "occurredAt")}
-                disabled={saving}
-                required
-              />
-            </div>
-            {errors.occurredAt && (
-              <div id={ids.whenError} className="k-field-error" style={errorStyle}>
-                {errors.occurredAt}
-              </div>
-            )}
-          </fieldset>
-        )}
-      </div>
-
-      {!compact && titleField}
-
-      <HcEditorField
-        id={ids.body}
-        label={mode.type === "amend" ? COPY.amendBodyLabel : COPY.bodyLabel}
-        initialDoc={draft.doc}
-        initialText={draft.text}
-        resetKey={resetKey}
-        onChange={onEditorChange}
-        onSubmitShortcut={() => formRef.current?.requestSubmit()}
-        placeholder={COPY.bodyPlaceholder}
-        disabled={saving}
-        error={errors.body ?? null}
-        autoFocus={variant === "drawer"}
-        rows={variant === "inline" ? INLINE_EDITOR_ROWS : undefined}
-      />
-
-      {(!compact || extrasOpen) && (
+      {quick ? (
         <>
-          {compact && titleField}
-          <DiagnosisField
-            id={ids.dx}
-            label={COPY.diagnosesLabel}
-            value={draft.diagnoses}
-            onChange={(next) => patch({ diagnoses: next, ...(next.length === 0 ? { setActiveDiagnosis: false } : {}) })}
-            pickerHome={pickerHome}
-            disabled={saving}
-          />
+          {chipField}
+          {quickBody}
+          {quickFold}
+        </>
+      ) : (
+        <>
+          {/*
+            Tipo, turno y fecha: en el composer inline van en una fila desde 1024 px (`.k-ficha-meta`, CSS de
+            evoluciones-view): apilados, con el editor de 10 filas, el composer medía ~800 px y tapaba la primera tarjeta a
+            1024×768 y 1366×768 (revisión b A1). En el Drawer (560 px) siguen apilados.
+          */}
+          <div className="k-ficha-meta" style={{ display: "grid", gap: 14, minWidth: 0 }}>
+            {kindField}
+            {chipField}
+            {whenField}
+          </div>
 
-          {draft.diagnoses.length > 0 && (
-            <label
-              htmlFor={ids.active}
-              style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: "var(--navy-700)", minHeight: 44 }}
-            >
-              <input
-                id={ids.active}
-                type="checkbox"
-                data-testid="ficha-set-active"
-                checked={draft.setActiveDiagnosis}
-                disabled={saving}
-                onChange={(e) => patch({ setActiveDiagnosis: e.target.checked })}
-                style={{ marginTop: 2 }}
-              />
-              <span>
-                {COPY.setActiveDiagnosis}
-                <span style={{ display: "block", fontSize: 12, color: "var(--navy-500)" }}>{COPY.setActiveDiagnosisHint}</span>
-              </span>
-            </label>
+          {!compact && titleField}
+
+          {editorField}
+
+          {(!compact || extrasOpen) && (
+            <>
+              {compact && titleField}
+              {diagnosesFields}
+            </>
           )}
-
         </>
       )}
 
@@ -515,11 +679,11 @@ export function FichaForm({
       <div
         // Drawer: pie pegado al borde del panel (mismo patrón que «Nuevo turno», booking-modal.module.css .footer):
         // a 390 la ficha larga dejaba «Guardar ficha» abajo del pliegue. `data-drawer-footer` hace que el Drawer
-        // reserve su alto (scroll-padding) y suba el toast.
-        {...(variant === "drawer" ? { "data-drawer-footer": "" } : {})}
-        style={variant === "drawer" ? { ...actionsStyle, ...drawerFooterStyle } : actionsStyle}
+        // reserve su alto (scroll-padding) y suba el toast. La rápida usa el mismo pie («Guardar ficha» fijo).
+        {...(variant !== "inline" ? { "data-drawer-footer": "" } : {})}
+        style={variant !== "inline" ? { ...actionsStyle, ...drawerFooterStyle } : actionsStyle}
       >
-        {compact && !extrasOpen && (
+        {variant === "inline" && compact && !extrasOpen && (
           // En la fila de «Guardar ficha» y no en una propia: otra fila más era lo que el composer no podía gastar (A1).
           <Button
             type="button"
@@ -541,14 +705,17 @@ export function FichaForm({
             {COPY.discard}
           </Button>
         )}
-        {onCancel && (
-          // «Cancelar» cierra sin preguntar acá: el que pregunta es el dirty-guard del Drawer.
+        {onCancel && !quick && (
+          // «Cancelar» cierra sin preguntar acá: el que pregunta es el dirty-guard del Drawer. La rápida no lo lleva
+          // (prototipo): cierra la X del encabezado, con el mismo dirty-guard.
           <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
             {COPY.cancel}
           </Button>
         )}
         <Button
           type="submit"
+          size={quick ? "lg" : undefined}
+          block={quick}
           disabled={saving}
           busy={save.isBusy("ficha")}
           busyText={COPY.saving}

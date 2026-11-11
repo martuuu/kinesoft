@@ -1,0 +1,27 @@
+/*
+ * [MB2-HC · R-MB-18] «Nueva ficha» como FAB extendido (prototipo aprobado `design_source/mb2/ficha-390.html`,
+ * `.k-fab.extended`). La posición, la sombra, el «sube sobre el toast» y el «se va con el teclado» son de `.k-fab`
+ * (globals.css); acá solo lo que lo hace extendido. Dos clases para ganarle a `.k-fab` sin depender del orden de carga.
+ */
+.fab.fab {
+  width: auto;
+  gap: 8px;
+  padding: 0 20px 0 16px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+/* Borrador sin guardar (se cerró la ficha sin guardar): el mismo aviso que el punto de la pestaña. */
+.dot {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--lime-400);
+  box-shadow: 0 0 0 2px var(--sky-700);
+}

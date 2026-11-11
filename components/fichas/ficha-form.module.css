@@ -1,0 +1,124 @@
+/*
+ * [MB2-HC] CSS de `FichaForm` que necesita media queries (el resto del form sigue con estilos inline, como siempre).
+ *
+ * 1. Ficha rápida del celular (C-MB2-HC, `variant="quick"`): textarea plano, línea de abajo con «Dar formato» y el
+ *    pliegue «Más datos». Medidas del prototipo aprobado (`design_source/mb2/ficha-390.html`: `.editor textarea`,
+ *    `.ed-meta`, `details.fold`). El pliegue es un botón con `aria-expanded` y no un `<details>`: React no controla bien
+ *    `open` (el `toggle` llega después del render) y el form ya tiene el mismo patrón en «Agregar título y diagnósticos».
+ * 2. Tablet (C-MB2-T, 768-1023 y forzado ≥ 1024): botones, campos y la fecha a 44 (el composer inline de la HC sumaba
+ *    targets de 36-40 a 768) y el Drawer de la ficha a `min(580px, 100vw − 64px)`. Pasan por el plugin de tier (E7).
+ */
+
+/* Gancho para las reglas de tablet y para `:has()` del Drawer (no pinta nada). */
+.form {
+  min-width: 0;
+}
+
+/* 16 px: con menos, iOS Safari hace zoom al enfocar. Crece con el texto (lo mide el form); arranca en 220 como el
+   prototipo, para que entren 6-7 renglones sin scroll interno. `.form .quickText` (0,2,0): con una sola clase perdía
+   contra `textarea.k-input` de globals (0,1,1) en padding, line-height y min-height (revisor de W3, B2). */
+.form .quickText {
+  display: block;
+  width: 100%;
+  min-height: 220px;
+  resize: none;
+  overflow-y: hidden;
+  padding: 14px 16px;
+  border-radius: 18px;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.quickMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: -6px;
+  font-size: 12.5px;
+  color: var(--navy-500);
+}
+.quickMeta > span {
+  min-width: 0;
+}
+.quickMeta :global(.k-btn) {
+  flex: none;
+}
+
+.fold {
+  border-radius: 16px;
+  background: var(--card-bg);
+  box-shadow: inset 0 0 0 1px var(--navy-100);
+}
+.foldBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--navy-900);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.foldBtn:focus-visible {
+  outline: 2px solid var(--sky-700);
+  outline-offset: -2px;
+}
+.foldHint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--navy-500);
+}
+.chev {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  color: var(--navy-400);
+  transition: transform 200ms var(--ease-out);
+}
+.foldBtn[aria-expanded="true"] .chev {
+  transform: rotate(180deg);
+}
+.foldBody {
+  display: grid;
+  gap: 14px;
+  padding: 0 14px 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chev {
+    transition: none;
+  }
+}
+
+/* Tablet: targets de 44 (C-MB2-T). En el teléfono los `sm` ya van a 44 por globals; acá se suma la base `.k-btn`
+   (~38 px), los campos y la fecha (inline en el picker: `min-height` no lo pisa ningún inline). */
+@media (--k-tablet-down) {
+  .form :global(.k-btn) {
+    min-height: 44px;
+  }
+  .form :global(.k-input),
+  .form [data-ficha-when] input,
+  .form [data-ficha-when] select {
+    min-height: 44px;
+  }
+}
+
+/* Tablet: el Drawer de la ficha usa el ancho de C-MB2-T (deja ver el riel de 64). El panel lo pinta el Drawer con
+   `--k-drawer-width` inline (560 en escritorio): `:has(.form)` pesa más que `.k-drawer-panel` de globals. */
+@media (--k-tablet) {
+  :global(.k-drawer-panel):has(.form) {
+    width: min(580px, calc(100vw - 64px));
+  }
+}

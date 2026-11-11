@@ -372,6 +372,11 @@ export function ServicesEditor({
     [rows, practitionerId]
   );
 
+  const showNew = headerNewServiceVisible({ self, loaded: rows !== null, loadError: !!loadError, shownCount: shownIds.size });
+  // MB2-CFG (R-MB-20): en «Mi agenda» (`self`) la sección que monta el editor ya tiene título e intro («Los servicios
+  // que atendés, cuánto cobrás…»); acá queda solo lo que esa intro no dice (precio vacío y guardado por fila), dos
+  // líneas en vez de cinco a 360.
+
   return (
     <Card style={{ padding: 0, overflow: "hidden" }} className="pse">
       <style>{PSE_CSS}</style>
@@ -382,10 +387,7 @@ export function ServicesEditor({
             {!self && <EyebrowLabel>Servicios que atiende</EyebrowLabel>}
             <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: self ? 0 : 4 }}>
               {self ? (
-                <>
-                  Elegí qué servicios atendés, cuánto dura cada uno, si aparece en el turnero online y cuánto cobrás.
-                  Si dejás el precio vacío, se usa el del consultorio. Cada fila se guarda por separado.
-                </>
+                <>Si dejás el precio vacío, se usa el del consultorio. Cada fila se guarda por separado.</>
               ) : (
                 <>
                   Qué servicios ofrece {practitionerName} y con qué reglas. Lo que dejes vacío toma el valor
@@ -394,7 +396,7 @@ export function ServicesEditor({
               )}
             </div>
           </div>
-          {headerNewServiceVisible({ self, loaded: rows !== null, loadError: !!loadError, shownCount: shownIds.size }) && (
+          {showNew && (
             <div style={{ display: "grid", gap: 4, justifyItems: "end" }}>
               {/* CF3b (SV): con el tope de propios lleno se puede seguir creando para todo el consultorio. */}
               <Button
@@ -542,30 +544,26 @@ export function ServiceRowEditor({
             {n}
           </span>
         </div>
-        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 6, fontSize: 12, color: "var(--navy-500)", fontWeight: 600 }}>
-          <MiniSwitch
-            on={d.enabled}
-            onChange={() => set({ enabled: !d.enabled })}
-            label={`Atiende ${n}`}
-            disabled={saving}
-          />
-          Atiende
-        </label>
-        {ownedByOther && (
-          <div style={{ marginTop: 4 }}>
-            <Tag tone="soft">Asignado a otro profesional</Tag>
-          </div>
-        )}
-        {self && (
-          <div style={{ marginTop: 4 }}>
-            {/* Canal no cromático (AGENTS §5): de quién es el servicio se dice con texto, no con color. */}
-            <Tag tone="soft">{mine ? "Tuyo" : "Del consultorio"}</Tag>
-          </div>
-        )}
+        {/* MB2-CFG (R-MB-20): «Atiende» y el rótulo de dueño en la misma fila (antes una fila cada uno: ~40 px menos
+            por servicio a 360). Envuelve si no entra. */}
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px", marginTop: 6 }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--navy-500)", fontWeight: 600 }}>
+            <MiniSwitch
+              on={d.enabled}
+              onChange={() => set({ enabled: !d.enabled })}
+              label={`Atiende ${n}`}
+              disabled={saving}
+            />
+            Atiende
+          </label>
+          {ownedByOther && <Tag tone="soft">Asignado a otro profesional</Tag>}
+          {/* Canal no cromático (AGENTS §5): de quién es el servicio se dice con texto, no con color. */}
+          {self && <Tag tone="soft">{mine ? "Tuyo" : "Del consultorio"}</Tag>}
+        </div>
       </div>
 
       {/* Duración */}
-      <div className="pse-cell">
+      <div className="pse-cell pse-dur-cell">
         <label className="pse-label" htmlFor={`${idp}-dur`}>Duración</label>
         <div className="pse-inline">
           {/* T3 (§23.8): la grilla de 15 (lib/service-durations.ts); vacío = la del servicio (hereda). Un valor propio
@@ -573,14 +571,13 @@ export function ServiceRowEditor({
               lo cambia. El server sigue aceptando múltiplos de 5 (`PS_DURATION_MIN/MAX`). */}
           <select
             id={`${idp}-dur`}
-            className="pse-input"
             value={d.durationMin}
             disabled={off || saving}
             aria-label={`Duración de ${n} en minutos (vacío: ${row.serviceDurationMin} del servicio)`}
             aria-invalid={!!errors.durationMin || undefined}
             aria-describedby={errors.durationMin ? `${idp}-dur-err` : undefined}
             onChange={(e) => set({ durationMin: e.target.value })}
-            style={{ minWidth: 132 }}
+            className="pse-input pse-dur"
           >
             <option value="">{`Del servicio (${row.serviceDurationMin} min)`}</option>
             {durationOptionsWith(d.durationMin === "" ? null : Number(d.durationMin)).map((o) => (
@@ -918,6 +915,7 @@ const PSE_CSS = `
   padding: 7px 9px; border-radius: 10px; background: rgba(255,255,255,0.96);
   border: 1px solid rgba(15,30,51,0.12); font-size: 13px; color: var(--navy-900); min-width: 0;
 }
+.pse .pse-dur { min-width: 132px; }
 .pse .pse-input[aria-invalid="true"] { border-color: var(--danger-border); }
 .pse .pse-input:disabled { cursor: not-allowed; opacity: 0.6; }
 .pse .pse-actions { align-items: flex-start; }
@@ -938,6 +936,10 @@ const PSE_CSS = `
   .pse .pse-label { display: block; }
   .pse .pse-name, .pse .pse-actions { grid-column: 1 / -1; }
   .pse .pse-scroll[data-scope="self"] .pse-row { grid-template-columns: 1fr 1fr; min-width: 0; }
+  /* MB2-CFG (R-MB-20): a 360 «Duración» (min 132 px en media columna) cortaba «Del servicio (45 min)». En «Mi agenda»
+     va a lo ancho y «Precio | Visibilidad» comparten la fila de abajo: mismo alto que antes, sin recorte. */
+  .pse .pse-scroll[data-scope="self"] .pse-dur-cell { grid-column: 1 / -1; }
+  .pse .pse-dur { min-width: 0; width: 100%; }
   .pse .pse-top > div:last-child { width: 100%; justify-items: stretch !important; }
   .pse .pse-actions { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; }
 }

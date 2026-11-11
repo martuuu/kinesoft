@@ -357,3 +357,99 @@
     background: rgba(15, 30, 51, 0.04);
   }
 }
+
+/* ── [MB2-DASH] Tablet (768-1023 y forzado ≥ 1024; C-MB2-T «Caja en cards», R-MB-11) ─────────────────────────────────
+   A 768 con el riel la tabla de 7 columnas quedaba comprimida: «Neto» pegado al borde y «de Martín Gómez» en 3 líneas.
+   No es la tarjeta del celular (un monto por renglón, ~7 renglones por profesional): en tablet sobra ancho. Cada fila es
+   una card con el nombre y el Neto arriba (el Neto, que es lo que se busca, a la derecha y grande) y debajo los demás
+   montos en celdas de rótulo + cifra que llenan el ancho (`auto-fill` de 88 px: a 768 entran 6 columnas, así los 6
+   montos de la Titular van en un renglón; con 104 «Recibe» bajaba solo a un tercero).
+   Mismo markup: la <table> se reacomoda por CSS y el lector de pantalla no lee filas duplicadas. */
+@media (--k-tablet) {
+  /* 44 px de área tocable en los controles del período (D-MB2-17; a 768 medían 36/34/38). */
+  .step {
+    width: 44px;
+    height: 44px;
+  }
+  .segment {
+    min-height: 44px;
+  }
+  .jumpInput {
+    height: 44px;
+  }
+  .jump :where(button) {
+    min-height: 44px;
+  }
+  .todayLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .tableWrap {
+    overflow: visible;
+    background: transparent;
+    border: 0;
+  }
+  .table,
+  .table tbody,
+  .table tfoot {
+    display: block;
+  }
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .table tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    gap: 10px 16px;
+    padding: 14px 18px;
+    margin-bottom: var(--space-2);
+    border-radius: var(--r-md);
+    background: #fff;
+    border: 1px solid rgba(15, 30, 51, 0.08);
+  }
+  .table tbody th,
+  .table tbody td,
+  .table tfoot th,
+  .table tfoot td {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  /* Renglón 1: el nombre ocupa todas las columnas menos la última, que es la del Neto. */
+  .table .cellName {
+    grid-column: 1 / -2;
+    grid-row: 1;
+    align-self: center;
+  }
+  .table td.num {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: left;
+    min-width: 0;
+  }
+  .table td.num::before {
+    content: attr(data-label);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--navy-500);
+  }
+  .table td.cellNet {
+    grid-column: -2 / -1;
+    grid-row: 1;
+    align-items: flex-end;
+    text-align: right;
+    font-size: var(--fs-lg);
+  }
+  .table tr.totalsRow {
+    background: rgba(15, 30, 51, 0.04);
+  }
+}

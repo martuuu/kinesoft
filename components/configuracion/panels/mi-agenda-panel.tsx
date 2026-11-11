@@ -78,6 +78,7 @@ import {
   type LeadContactSaved,
 } from "./mi-agenda-logic";
 import { ErrorBox } from "../controls";
+import styles from "../configuracion.module.css";
 
 function SectionSkeleton() {
   return (
@@ -196,6 +197,7 @@ export function MiAgendaPanel({
               practitionerName={data.name}
               locations={c.locations}
               rooms={c.rooms}
+              hideIntro
             />
           )}
         </CatalogGate>
@@ -209,6 +211,7 @@ export function MiAgendaPanel({
               practitionerName={data.name}
               locations={c.locations}
               rooms={c.rooms}
+              hideIntro
             />
           )}
         </CatalogGate>
@@ -366,26 +369,39 @@ function OwnBookingLink({ data, clinicName }: { data: ConfiguracionMiAgendaData;
           onFocus={(e) => e.currentTarget.select()}
           style={{ flex: "1 1 220px", minWidth: 0, fontSize: 13 }}
         />
-        <Button type="button" variant="ghost" size="sm" onClick={copy} disabled={!link.enabled}>
-          {copied === "ok" ? COPY.copied : COPY.copy}
-        </Button>
-        {link.enabled ? (
-          <a
-            className={buttonClassName({ variant: "ghost", size: "sm" })}
-            href={waHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-          >
-            <WhatsAppIcon size={16} brand />
-            {COPY.shareWhatsApp}
-          </a>
-        ) : (
-          <Button type="button" variant="ghost" size="sm" disabled style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <WhatsAppIcon size={16} />
-            {COPY.shareWhatsApp}
+        {/* MB2-CFG (R-MB-20): los dos botones van juntos y no se separan (antes, a 360, «Copiar» y «Compartir por
+            WhatsApp» quedaban cada uno en su fila). En el celular el rótulo visible es «WhatsApp» (`.shareLong`); el
+            nombre accesible sigue completo. */}
+        <div style={{ display: "flex", gap: 8, flexWrap: "nowrap", alignItems: "center" }}>
+          <Button type="button" variant="ghost" size="sm" onClick={copy} disabled={!link.enabled}>
+            {copied === "ok" ? COPY.copied : COPY.copy}
           </Button>
-        )}
+          {link.enabled ? (
+            <a
+              className={buttonClassName({ variant: "ghost", size: "sm" })}
+              href={waHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={COPY.shareWhatsApp}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
+            >
+              <WhatsAppIcon size={16} brand />
+              <ShareLabel />
+            </a>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled
+              aria-label={COPY.shareWhatsApp}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
+            >
+              <WhatsAppIcon size={16} />
+              <ShareLabel />
+            </Button>
+          )}
+        </div>
       </div>
       {link.reason && (
         <div id={reasonId} data-own-booking-link-reason style={{ ...hintStyle, color: "var(--navy-700)", fontWeight: 600 }}>
@@ -398,6 +414,20 @@ function OwnBookingLink({ data, clinicName }: { data: ConfiguracionMiAgendaData;
         </div>
       )}
     </div>
+  );
+}
+
+/** «Compartir por WhatsApp» con el «Compartir por » plegable < 480 (`.shareLong`). */
+function ShareLabel() {
+  const word = "WhatsApp";
+  const long = COPY.shareWhatsApp.endsWith(word) ? COPY.shareWhatsApp.slice(0, -word.length) : "";
+  return long ? (
+    <>
+      <span className={styles.shareLong}>{long}</span>
+      {word}
+    </>
+  ) : (
+    <>{COPY.shareWhatsApp}</>
   );
 }
 
@@ -748,6 +778,8 @@ function AvisosLine({ onGoToAvisos }: { onGoToAvisos?: () => void }) {
       <p style={{ ...intro, margin: 0, color: "var(--navy-700)" }}>
         {/* CF5-R (E5): «… están en [Avisos].» (antes «Configuración › Avisos»: adentro de Configuración sobra). */}
         {COPY.avisosLine}{" "}
+        {/* MB2-CFG (R-MB-20): el link medía 17 px de alto. Caja de 44 con margen vertical negativo: se toca en 44 y la
+            línea de texto no crece (es el único renglón de la tarjeta, con 14 px de aire arriba y abajo). */}
         <a
           href={AVISOS_TAB_HREF}
           onClick={(e) => {
@@ -755,7 +787,16 @@ function AvisosLine({ onGoToAvisos }: { onGoToAvisos?: () => void }) {
             e.preventDefault();
             onGoToAvisos();
           }}
-          style={{ color: "var(--sky-700)", fontWeight: 600 }}
+          style={{
+            color: "var(--sky-700)",
+            fontWeight: 600,
+            display: "inline-flex",
+            alignItems: "center",
+            minHeight: 44,
+            minWidth: 44,
+            margin: "-12px 0",
+            verticalAlign: "middle",
+          }}
         >
           {COPY.avisosLink}
         </a>

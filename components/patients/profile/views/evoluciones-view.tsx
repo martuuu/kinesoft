@@ -19,6 +19,8 @@
  *   respuesta (antes parpadeaba «Cargando…» por cada búsqueda). 16 px en mobile (iOS hace zoom con menos) y botones
  *   del encabezado de 44 px en mobile (tamaño táctil).
  * - «Imprimir historia clínica» solo con al menos una evolución (anulada incluida): sin notas imprimía una hoja vacía.
+ * - [MB2-HC] El CSS de la vista vive en `evoluciones-view.module.css` (pasa por el plugin de tier: targets de 44 también
+ *   en tablet, C-MB2-T) y «Nueva ficha» abajo de 640 es el FAB extendido (R-MB-18: la barra sticky tapaba el buscador).
  * - Nunca se monta sin `clinical.read` + acceso `full` + módulo `evoluciones` (lo filtra `profileTabsFor`); igual, si
  *   la lectura devuelve `null` se muestra el rechazo genérico (no revela nada).
  */
@@ -90,6 +92,7 @@ import {
   type TimelineSessionDTO,
 } from "@/lib/clinical-notes-types";
 import { stripPlanIntentParams } from "@/lib/plans-deeplink-params";
+import styles from "./evoluciones-view.module.css";
 import { formatDateAR } from "@/lib/format";
 import type { BookingStatus } from "@prisma/client";
 
@@ -224,25 +227,6 @@ export function deepLinkOutcome(
           : EVOLUCIONES_VIEW_COPY.bookingUnavailable;
   return { kind: "toast", level: "warning", message };
 }
-
-/**
- * Revisión b (T4-Z): abajo de 640 la barra «Nueva ficha» queda pegada arriba de la barra inferior (`position: sticky`)
- * porque a 390 caía abajo del pliegue, debajo del hero y del buscador. Desde 1024 el composer inline pone tipo, turno
- * y fecha en una fila (`.k-ficha-meta` de FichaForm, A1: el composer apilado tapaba la primera tarjeta a 1024×768).
- *
- * Mobile: búsqueda a 16 px (con menos, iOS Safari hace zoom al enfocar) y botones del encabezado de 44 px (tamaño
- * táctil). Es CSS local porque son media queries y el resto de la vista va con estilos inline.
- */
-const EVOLUCIONES_CSS = `
-@media (max-width: 640px) {
-  .k-evo-search { font-size: 16px !important; min-height: 44px; }
-  .k-evo-head-btn { min-height: 44px; display: inline-flex !important; align-items: center; }
-}
-@media (max-width: 639.98px) { .k-hc-composer-inline { display: none !important; } }
-@media (min-width: 640px) { .k-hc-composer-bar { display: none !important; } }
-@media (max-width: 639.98px) { .k-hc-composer-bar { position: sticky; bottom: calc(var(--k-bottom-nav-h, 0px) + 8px); z-index: 5; box-shadow: 0 8px 24px rgba(15,30,51,0.12); } }
-@media (min-width: 1024px) { .k-hc-composer-inline .k-ficha-meta { grid-template-columns: auto auto minmax(0, 1fr); column-gap: 20px; align-items: start; } }
-`;
 
 /**
  * ¿Ancho ≥ 640? null hasta hidratar: en el SSR y el primer render van los DOS (composer inline y barra) y el CSS
@@ -584,8 +568,7 @@ export function EvolucionesView({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <style dangerouslySetInnerHTML={{ __html: EVOLUCIONES_CSS }} />
-      <Card style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+      <Card className={styles.head} style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <h2 className="k-display" style={{ margin: 0, fontSize: 16, fontWeight: 700, flex: 1, minWidth: 160 }}>
             {EVOLUCIONES_VIEW_COPY.title}
@@ -601,25 +584,17 @@ export function EvolucionesView({
         </div>
         <input
           type="search"
-          className="k-evo-search"
+          className={styles.search}
           aria-label={EVOLUCIONES_VIEW_COPY.searchLabel}
           placeholder={EVOLUCIONES_VIEW_COPY.searchPlaceholder}
           value={query}
           maxLength={TIMELINE_QUERY_MAX}
           onChange={(e) => setQuery(e.target.value)}
-          style={{
-            width: "100%",
-            padding: "8px 12px",
-            borderRadius: 10,
-            border: "1px solid rgba(15,30,51,0.12)",
-            fontSize: 13,
-            background: "var(--card-bg)",
-          }}
         />
       </Card>
 
       {showComposer && inlineWide !== false && (
-        <div ref={composerRef} className="k-hc-composer-inline" data-hc-composer="inline">
+        <div ref={composerRef} className={styles.composerInline} data-hc-composer="inline">
           <Card style={{ padding: 16 }}>
             <FichaForm
               mode={composerMode}
@@ -636,7 +611,7 @@ export function EvolucionesView({
       )}
       {showComposer && inlineWide !== true && (
         <ComposerBar
-          className="k-hc-composer-bar"
+          className={styles.composerBar}
           candidates={candidates}
           fixedBooking={fixedBooking}
           viewerPractitionerId={viewerPractitionerId}
@@ -665,7 +640,7 @@ export function EvolucionesView({
           <span role="alert" style={{ fontSize: 13, color: "var(--danger-fg)" }}>
             {EVOLUCIONES_VIEW_COPY.loadFailed}
           </span>
-          <Button type="button" variant="ghost" size="sm" className="k-evo-head-btn" onClick={() => void loadFirst(activeQuery)}>
+          <Button type="button" variant="ghost" size="sm" className={styles.headBtn} onClick={() => void loadFirst(activeQuery)}>
             {EVOLUCIONES_VIEW_COPY.retry}
           </Button>
         </Card>
@@ -719,7 +694,7 @@ export function EvolucionesView({
 
       {status === "ready" && nextCursor && (
         <div style={{ display: "flex", justifyContent: "center", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-          <Button type="button" variant="ghost" size="sm" className="k-evo-head-btn" onClick={loadMore} disabled={loadingMore}>
+          <Button type="button" variant="ghost" size="sm" className={styles.headBtn} onClick={loadMore} disabled={loadingMore}>
             {loadingMore ? EVOLUCIONES_VIEW_COPY.loadingMore : EVOLUCIONES_VIEW_COPY.loadMore}
           </Button>
           {moreError && (

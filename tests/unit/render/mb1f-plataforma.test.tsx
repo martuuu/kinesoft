@@ -149,7 +149,7 @@ describe("[MB-1f] tablas de Plataforma → cards bajo 768", () => {
         query={{ q: "", kind: "all", page: 1 } as never}
       />
     );
-    expect(users).toContain("--pt-min-w:870px");
+    expect(users).toContain("--pt-min-w:708px"); // MB2-PLAT (R-MB-15): entra a 1024 con el sidebar; ver [MB2-PLAT6].
     for (const l of ["Tipo", "Consultorios", "Plataforma", "Estado"]) expect(users).toContain(`data-label="${l}"`);
 
     const accounts = renderToStaticMarkup(

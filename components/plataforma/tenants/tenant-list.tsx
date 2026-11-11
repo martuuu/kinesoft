@@ -208,7 +208,8 @@ function Row({ r }: { r: PlatformTenantRow }) {
     >
       <div className={table.sticky} style={{ minWidth: 0, alignSelf: "stretch", display: "grid", alignContent: "center" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <Link href={tenantHref(r.id)} style={{ fontWeight: 700, color: "var(--navy-900)", textDecoration: "none" }}>
+          {/* MB2-PLAT: el nombre medía ~18 de alto; se toca en 44 sin cambiar lo que se ve (`.hitLink`). */}
+          <Link href={tenantHref(r.id)} className={table.hitLink} style={{ fontWeight: 700, color: "var(--navy-900)", textDecoration: "none" }}>
             {r.name}
           </Link>
           {r.isPlatformHome && <Tag tone="lime">Plataforma</Tag>}

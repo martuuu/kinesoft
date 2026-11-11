@@ -466,3 +466,116 @@
     inset: -1px;
   }
 }
+
+/* ── [MB2-DASH] Tablet y celular (C-MB2-T, R-MB-22, D-MB2-17) ──
+   Base de escritorio que antes iba inline en `mini-calendar.tsx`: inline no se puede pisar desde una media query, y en
+   tablet el calendario necesita otro padding, otro gap y otra forma de celda (abajo). En escritorio se ve igual. */
+.calCard {
+  padding: 18px;
+}
+.calGrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  font-size: 11px;
+}
+.calCell {
+  aspect-ratio: 1;
+}
+
+/* Celular y tablet: el shell ya tiene el avatar (barra de arriba < 768, riel en tablet) y el buscador ⌘K. Antes el
+   `ProfileMenu` de la columna quedaba como una burbuja suelta con la inicial debajo de la barra (R-MB-22) y en tablet
+   se veían dos avatares y dos buscadores. Lo de su menú sigue a mano: la paleta en Apariencia, los indicadores en
+   «+ Agregar» y el resto en el menú de cuenta del shell. */
+@media (--k-tablet-down) {
+  .accountMenuRow {
+    display: none;
+  }
+  .search {
+    display: none;
+  }
+  /* «Ver agenda completa» y «Ver caja» (Secretaria) medían 41 de alto (padding 10 inline + 12,5 px de texto). Por el
+     contenedor y no con una clase propia: el test [PF1.1-dashboard] fija las clases exactas del link
+     (`k-btn k-btn-ghost k-btn-block`). */
+  .oNext > :global(.k-btn-block),
+  .oRevenue > :global(.k-btn-block) {
+    min-height: 44px;
+  }
+  /* Período de Sesiones e Ingresos (MB-Z-F3 los subió a 44 de alto solo < 768): 44 de alto también en tablet, y de
+     ancho, porque «Mes» de Ingresos medía 42 × 44. */
+  .rangeBtn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Tablet (768-1023 y forzado): los 44 px que el celular ya tenía (MB-1d, MB-Z-F3, T3a-3t) y que a 768 no llegaban
+   porque iban con `max-width: 767px` (42 targets < 44 en el Inicio a 768 según el baseline de MB2). */
+@media (--k-tablet) {
+  .tap {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .hit44 {
+    position: relative;
+  }
+  .hit44::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - 22px);
+    bottom: calc(50% - 22px);
+    left: min(0px, calc(50% - 22px));
+    right: min(0px, calc(50% - 22px));
+  }
+  /* Dos columnas (900-1023 y forzado ≥ 1024): el aside de 340 con 12 de padding deja celdas de ~43,4 px; el pseudo de
+     medio gap por lado las lleva a ~45 sin solaparse (mismo recurso que el celular). Con 280-320 y 18 de padding
+     medían 32-39 y no había forma de llegar a 44. */
+  .aside {
+    width: 340px;
+  }
+  .calCard {
+    padding: 12px;
+  }
+  .calCell::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+  }
+  /* 768-899 (tablet vertical, ~650 px útiles con el riel): con el aside de 340 la columna principal quedaba en ~300.
+     Una columna, mismo orden que el celular (sin duplicar DOM: las dos columnas pasan a `display: contents`); los KPIs
+     siguen de a 3 y el calendario ocupa el ancho con celdas de 44 de alto (cuadradas medirían ~90). */
+  @media (max-width: 899px) {
+    .root {
+      flex-direction: column;
+    }
+    .main,
+    .aside {
+      display: contents;
+    }
+    .oHeader {
+      order: 1;
+    }
+    .oHero {
+      order: 2;
+    }
+    .oKpis {
+      order: 3;
+    }
+    .oNext {
+      order: 4;
+    }
+    .oBottom {
+      order: 5;
+    }
+    .oRevenue {
+      order: 6;
+    }
+    .oCalendar {
+      order: 7;
+    }
+    .calCell {
+      aspect-ratio: auto;
+      height: 44px;
+    }
+  }
+}

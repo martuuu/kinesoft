@@ -6,7 +6,7 @@ import { card, cardMenu, insertNote, isNarrow, openHc, uid } from "./support/fic
 /**
  * FC-E (T4) · fichas clínicas: reemplaza a `evoluciones.spec.ts` (EV2). Crear con formato (editor Tiptap diferido) y un
  * diagnóstico de texto libre, editar dentro de las 24 h, enmendar fuera de la ventana y anular. Corre también en el
- * proyecto `mobile-390` (los tests con @390): abajo de 640 px el composer es la barra «Nueva ficha» + Drawer.
+ * proyecto `mobile-390` (los tests con @390): abajo de 640 px «Nueva ficha» es un FAB que abre la ficha rápida (MB2-HC).
  * Se afirma la fila en la base, no solo el toast (anti-false-green).
  */
 
@@ -21,6 +21,8 @@ test("@390 ficha nueva con formato y diagnóstico de texto libre", async ({ page
   if (isNarrow(page)) {
     await page.getByRole("button", { name: "Nueva ficha" }).click();
     form = page.getByRole("dialog", { name: "Nueva ficha" });
+    // [MB2-HC] En el teléfono abre la ficha RÁPIDA (textarea plano, sin Tiptap): el editor llega con «Dar formato».
+    await form.getByRole("button", { name: "Dar formato" }).click();
   }
   await expect(form).toBeVisible();
 
@@ -43,7 +45,8 @@ test("@390 ficha nueva con formato y diagnóstico de texto libre", async ({ page
     await addExtras.click();
     await expect(addExtras).toHaveCount(0);
   } else {
-    await expect(form.getByRole("button", { name: "Agregar título y diagnósticos" })).toHaveCount(0);
+    // [MB2-HC] La rápida pliega tipo, título, fecha y diagnósticos detrás de «Más datos».
+    await form.getByRole("button", { name: /Más datos/ }).click();
   }
 
   // El input estático (textbox) se cambia por el combobox del picker diferido al enfocarlo (FC-3b).

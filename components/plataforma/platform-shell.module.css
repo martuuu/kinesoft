@@ -1,0 +1,129 @@
+/* [MB2-PLAT] (§33, R-MB-29) Encabezado de Plataforma en una fila y con áreas tocables de 44.
+
+   El bug (R-MB, 10-nov): a 360 y 390 el encabezado se partía en 2 filas («Seguridad» y salir quedaban abajo) y
+   «Cerrar sesión» medía 40×32. A 360 entran 304 px útiles (360 − 2×14 de margen − 2×14 de padding) y la fila pedía
+   ~333: «Menú» 78 + «Plataforma» 75 + «Seguridad» 94 + salir 40 + gaps. Bajo 640:
+   - el rótulo «Plataforma» se va (el eyebrow «Plataforma» del `PageHeader` está justo abajo, en todas las páginas);
+   - «Volver a mi consultorio» se va del encabezado y queda en el menú (Drawer de secciones), que bajo 900 es por
+     donde se navega;
+   - el chip de soporte pasa a su propia fila, abajo (`order` + `flex-basis: 100%`): es un estado, no un control
+     más de la fila, y su texto largo («Soporte activo en …») no tiene por qué empujar a los botones.
+   Lo que ya se iba bajo 640 (`.k-plat-email`: el nombre y el texto de «Cerrar sesión») sigue en `app/globals.css`.
+
+   Áreas tocables (E4: 44 = área tocable, se puede VER en 32-40): `.hit` de `hit.module.css` (todos los anchos; ahí
+   está el porqué). El botón de menú no puede llevar esa clase (ver abajo) y repite el pseudo acá.
+   Las clases del menú (`k-plat-menu-btn`) y del sidebar (`k-plat-side`) siguen siendo las globales: su `display`
+   vive en globals.css y los tests de BO3-A las fijan; acá se les da forma con `:global`. */
+
+.bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  margin: 14px 14px 0;
+  padding: 10px 14px;
+  border-radius: var(--r-xl);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.name {
+  font-size: 12.5px;
+  color: var(--navy-500);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar :global(.k-plat-menu-btn),
+.iconBtn {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  font: inherit;
+  cursor: pointer;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.bar :global(.k-plat-menu-btn) {
+  /* El `display` lo maneja `.k-plat-menu-btn` en globals.css (oculto en escritorio, inline-flex bajo 900). */
+  font-weight: 600;
+  color: var(--navy-700);
+  background: rgba(255, 255, 255, 0.7);
+  position: relative;
+}
+.bar :global(.k-plat-menu-btn)::after {
+  content: "";
+  position: absolute;
+  top: min(0px, calc(50% - 22px));
+  bottom: min(0px, calc(50% - 22px));
+  left: min(0px, calc(50% - 22px));
+  right: min(0px, calc(50% - 22px));
+}
+.iconBtn {
+  display: inline-flex;
+  background: transparent;
+  color: var(--navy-500);
+}
+.iconBtn:focus-visible,
+.bar :global(.k-plat-menu-btn):focus-visible {
+  outline: 2px solid var(--sky-600);
+  outline-offset: 2px;
+}
+
+.pill {
+  text-decoration: none;
+  padding: 8px 14px;
+}
+
+.form {
+  margin: 0;
+}
+
+/* Chip de soporte: sus dos controles («Ir al consultorio» y «Salir de soporte») también a 44. */
+.chip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Menú (Drawer de secciones): «Volver a mi consultorio» al pie, como una sección más. */
+.drawerHome {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-top: 1px solid rgba(15, 30, 51, 0.06);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--sky-700);
+  text-decoration: none;
+}
+
+@media (max-width: 640px) {
+  .label,
+  .homeLink {
+    display: none;
+  }
+  .chip {
+    order: 10;
+    flex-basis: 100%;
+  }
+}

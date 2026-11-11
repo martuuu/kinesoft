@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeAll, describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /**
@@ -30,7 +30,7 @@ import type { ReactElement } from "react";
 import { TwoFactorChallenge } from "@/components/account/two-factor-challenge";
 import { SECURITY_HREF, securityHrefWithNext } from "@/components/account/step-up-modal";
 import { SecuritySettings } from "@/components/account/security-settings";
-import { ProfileMenu } from "@/components/global/profile-menu";
+import { ProfileMenu, loadOwnSwitch } from "@/components/global/profile-menu";
 import { OWN_TURNERO_OFF_HINT, publicBookingHint } from "@/components/configuracion/panels/practitioners/public-booking-switch";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
@@ -120,6 +120,10 @@ describe("[PL-Z B7] actividad de seguridad", () => {
 });
 
 describe("[PL-Z (a)] el profesional prende su propio turnero desde el menú de perfil", () => {
+  // [MB2-DASH] el switch baja aparte (idle / hover / al abrir): sin effects, el test lo espera antes de dibujar.
+  beforeAll(async () => {
+    await loadOwnSwitch();
+  });
   const inTenant = (ui: ReactElement, turnero: boolean) =>
     renderToStaticMarkup(
       <TenantModulesProvider modules={[...modulesFor({ vertical: "KINESIOLOGY", plan: "CONSULTORIO", publicBookingEnabled: turnero, moduleGrants: [], moduleRevokes: [] })]} vertical="KINESIOLOGY">

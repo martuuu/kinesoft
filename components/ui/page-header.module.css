@@ -76,7 +76,12 @@
     min-width: 0;
   }
   .title {
-    flex: 0 1 auto;
+    /* [MB2-E2E · handoffs DASH + PLAT] El título no se achica por la descripción: con los dos en `flex: 0 1 auto` el
+       encogimiento se reparte por base, y la descripción larga en `nowrap` tiene una base enorme, así que el título
+       quedaba en «C…» (/caja a 768), «Us…» (Usuarios) o «Catálo…» (Catálogo). `max-width: 100%` mantiene la «…» para
+       un título que de verdad no entra. */
+    flex: 0 0 auto;
+    max-width: 100%;
     min-width: 0;
     font-size: var(--fs-xl);
     white-space: nowrap;
@@ -85,6 +90,8 @@
     overflow-wrap: normal;
   }
   .description {
+    /* Base 0: la descripción toma solo lo que sobra al lado del título y se corta ella con «…». */
+    flex: 1 1 0;
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;

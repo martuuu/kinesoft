@@ -1,12 +1,14 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import { test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import type { BookingStatus, PrismaClient } from "@prisma/client";
 import { addPatient, addPractitioner, type EphemeralTenant } from "../../helpers/tenant-factory";
 import { arAt, arDay } from "./cf";
 import { createCf2Tenant, deleteCf2Tenant, type Cf2Tenant } from "./cf2";
 import { E2E_BASE_URL, E2E_PASSWORD, E2E_STATE_DIR, E2E_USERS_FILE } from "./e2e-constants.mjs";
 import { blockExternal, loginAs } from "./plans";
+import { serializeUiCookie, UI_COOKIE, UI_DEFAULTS, type UiPrefs } from "../../../lib/ui-tier";
+import { INSTALL_GUIDE_KEY } from "../../../lib/pwa-install-core";
 
 /**
  * MB2-BASE (§33, Ola 0) · helpers de la tanda MB2: el consultorio denso de la Secretaria, el login por rol a cualquier
@@ -346,4 +348,87 @@ export async function measureTapTargets(page: Page): Promise<TapTarget[]> {
     }
     return out;
   }, TAP_MIN_PX);
+}
+
+// ── MB2-E2E (W3): contexto con preferencias de UI y medidas de layout ───────────────────────────────────────────────
+
+/**
+ * Cookie `ks_ui` (C-MB2-TIER) armada con el MISMO serializador que la app (`lib/ui-tier.ts`): si el formato cambia, el
+ * spec no queda escribiendo una cookie que el server ya no entiende (y que caería en silencio a los defaults).
+ */
+export function ksUi(partial: Partial<UiPrefs> = {}): string {
+  return serializeUiCookie({ ...UI_DEFAULTS, ...partial });
+}
+
+export const MB2_TABLET: Partial<UiPrefs> = { tier: "tablet" };
+
+/**
+ * `mb2Context` + lo que cada spec de MB2-E2E necesita antes del primer pintado:
+ *  - `ui`: la cookie `ks_ui` (el bootScript la lee en el SSR: ponerla después del `goto` no prueba nada);
+ *  - `quiet` (default sí): marca como vistas la guía de instalación y la sugerencia de tablet, que se abren solas
+ *    a los 3 s / 5 s quietos y taparían lo que se mide. El spec de la guía la prueba con `quiet: false`;
+ *  - `reducedMotion`: `prefers-reduced-motion: reduce` desde el primer request.
+ */
+export async function mb2Page(
+  browser: Browser,
+  u: User,
+  vp: Mb2Viewport,
+  opts: { ui?: Partial<UiPrefs>; quiet?: boolean; reducedMotion?: boolean } = {}
+): Promise<{ ctx: BrowserContext; page: Page }> {
+  const s = await mb2Context(browser, u, vp);
+  if (opts.ui) await s.ctx.addCookies([{ name: UI_COOKIE, value: ksUi(opts.ui), url: E2E_BASE_URL }]);
+  if (opts.quiet !== false) {
+    await s.ctx.addInitScript(
+      ([a, b]) => {
+        try {
+          if (localStorage.getItem(a) === null) localStorage.setItem(a, "shown");
+          localStorage.setItem(b, "1");
+        } catch {
+          /* sin storage: la guía podría abrirse; el spec que lo necesite lo ve en su propio assert */
+        }
+      },
+      [INSTALL_GUIDE_KEY_E2E, TIER_SUGGEST_KEY_E2E] as const
+    );
+  }
+  if (opts.reducedMotion) await s.page.emulateMedia({ reducedMotion: "reduce" });
+  return s;
+}
+
+export const INSTALL_GUIDE_KEY_E2E = INSTALL_GUIDE_KEY;
+/** Copia de `TIER_SUGGEST_KEY` (`components/layout/ui-tier-suggest.tsx`): es un `.tsx` de cliente con React y no se
+ *  importa desde Node. Si cambia allá, la sugerencia aparece en los specs `@desk` y tapa lo que se mide. */
+export const TIER_SUGGEST_KEY_E2E = "kinesoft:ui-tier-suggest";
+
+export type Box = { top: number; bottom: number; left: number; right: number; width: number; height: number };
+
+/** Caja en coordenadas del viewport, redondeada a 0,5 px (Chromium da fracciones). */
+export async function box(page: Page, selector: string): Promise<Box | null> {
+  return page.evaluate((sel) => {
+    const el = Array.from(document.querySelectorAll(sel)).find((e) => {
+      const r = e.getBoundingClientRect();
+      const cs = getComputedStyle(e);
+      return r.width > 0 && r.height > 0 && cs.display !== "none" && cs.visibility !== "hidden";
+    });
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const h = (n: number) => Math.round(n * 2) / 2;
+    return { top: h(r.top), bottom: h(r.bottom), left: h(r.left), right: h(r.right), width: h(r.width), height: h(r.height) };
+  }, selector);
+}
+
+/** Cuánto scrollea el DOCUMENTO (C-MB2-D: 0 en agenda, Recepción y sala), en vertical y horizontal. */
+export async function documentOverflow(page: Page): Promise<{ y: number; x: number }> {
+  return page.evaluate(() => {
+    const se = document.scrollingElement ?? document.documentElement;
+    return { y: Math.max(0, se.scrollHeight - window.innerHeight), x: Math.max(0, se.scrollWidth - window.innerWidth) };
+  });
+}
+
+/**
+ * Un número medido (C-MB2-D, alto del hero…): va como anotación del test (reporte HTML) y por stdout con prefijo fijo,
+ * así el integrador lo levanta del `list` sin abrir el reporte.
+ */
+export function measured(description: string): void {
+  test.info().annotations.push({ type: "mb2-medida", description });
+  console.log(`[mb2-medida] ${description}`);
 }

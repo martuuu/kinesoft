@@ -38,6 +38,7 @@ import {
   type DerivedStatus,
 } from "@/components/plataforma/directory/moderation-logic";
 import { ClinicModerationActions, ProfileModerationActions } from "@/components/plataforma/directory/moderation-actions";
+import h from "@/components/plataforma/hit.module.css";
 
 const linkStyle: CSSProperties = { color: "var(--sky-700)", fontWeight: 600, textDecoration: "none" };
 const metaStyle: CSSProperties = { fontSize: 12.5, color: "var(--navy-500)", lineHeight: 1.45 };
@@ -74,8 +75,13 @@ export function DirectoryFilters({ filters }: { filters: PlatformDirectoryView["
               key={o.value}
               href={directoryAdminHref({ q: filters.q, estado: o.value })}
               aria-current={active ? "true" : undefined}
+              // MB2-PLAT: medían 32 de alto; se ven en 40 y se tocan en 44 (gap 6: las áreas no se pisan).
+              className={h.hit}
               style={{
                 textDecoration: "none",
+                display: "inline-flex",
+                alignItems: "center",
+                minHeight: 40,
                 padding: "6px 12px",
                 borderRadius: 999,
                 fontSize: 13,
@@ -98,7 +104,7 @@ export function DirectoryFilters({ filters }: { filters: PlatformDirectoryView["
           maxLength={100}
           placeholder="Buscar por nombre o slug"
           aria-label="Buscar por nombre o slug"
-          style={{ ...inputStyle, flex: "1 1 220px" }}
+          style={{ ...inputStyle, flex: "1 1 220px", minHeight: 44 /* MB2-PLAT: medía 40 */ }}
         />
         <Button type="submit" variant="ghost">
           Buscar

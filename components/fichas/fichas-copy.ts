@@ -91,6 +91,24 @@ export const HC_EDITOR_COPY = {
   /** `{n}` / `{max}` con separador de miles es-AR. */
   counter: (n: number, max: number) => `${n.toLocaleString("es-AR")} / ${max.toLocaleString("es-AR")}`,
   charsLeft: (n: number) => `Te quedan ${n.toLocaleString("es-AR")} ${n === 1 ? "carácter" : "caracteres"}`,
+  /** handoff ZF4 (lo aplica MB2-HC): el fallback de `hc-editor-field.tsx` decía lo mismo. */
+  overBy: (n: number) => `Te pasaste por ${n.toLocaleString("es-AR")} ${n === 1 ? "carácter" : "caracteres"}`,
+} as const;
+
+/**
+ * [MB2-HC · C-MB2-HC] Ficha rápida del celular (`FichaDrawer variant="quick"`). Copy del prototipo aprobado
+ * (`design_source/mb2/ficha-390.html`). El rótulo del texto sigue siendo «Ficha» (`FICHA_FORM_COPY.bodyLabel`): es el
+ * nombre accesible que buscan el QA y el e2e, igual que en el Drawer de siempre.
+ */
+export const QUICK_FICHA_COPY = {
+  placeholder:
+    "Cómo llegó, qué trabajaron y cómo se fue. Escribí como en una libreta: si querés, después le das formato.",
+  hint: "Se guarda como texto. Sin formato, la ficha abre al instante.",
+  words: (n: number) => `${n.toLocaleString("es-AR")} ${n === 1 ? "palabra" : "palabras"}`,
+  format: "Dar formato",
+  more: "Más datos",
+  // El prototipo decía «tipo, título, diagnósticos»; la fecha también va acá (sin turno es la única forma de fecharla).
+  moreHint: "tipo, título, fecha y diagnósticos",
 } as const;
 
 /** Diagnósticos (FC-3b). */

@@ -25,6 +25,7 @@ import { Facts, Section, muted } from "@/components/plataforma/tenants/detail-ui
 import { TenantProfileDrawer } from "@/components/plataforma/tenants/tenant-profile-drawer";
 import { ActivityList } from "@/components/plataforma/tenants/tenant-activity";
 import styles from "./tenant-detail.module.css";
+import h from "@/components/plataforma/hit.module.css";
 
 /** PL-1d: cupos por tipo (C-PL3), los de `getTenantTeamForPlatform`. */
 export type TenantSeats = SeatUsageByKind;
@@ -72,7 +73,14 @@ export function TenantSummaryView({ detail: d, seats }: { detail: PlatformTenant
                   "Turnos online",
                   <span key="t" style={{ display: "grid", gap: 2 }}>
                     <span>{d.publicBookingEnabled ? "Activo" : "Apagado"}</span>
-                    <a href={d.publicBookingPath} target="_blank" rel="noopener noreferrer" style={linkStyle}>
+                    {/* MB2-PLAT: medía 19 de alto y todo el ancho de la columna; se toca en 44 y solo sobre el texto. */}
+                    <a
+                      href={d.publicBookingPath}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={h.hit}
+                      style={{ ...linkStyle, justifySelf: "start" }}
+                    >
                       Ver la página de turnos ↗
                     </a>
                   </span>,
@@ -157,7 +165,8 @@ export function TenantSummaryView({ detail: d, seats }: { detail: PlatformTenant
       <Section
         title="Últimos cambios desde Plataforma"
         action={
-          <Link href={tenantTabHref(d.id, "actividad")} style={linkStyle}>
+          // MB2-PLAT: medía 135×19; se toca en 44 (`h.hit`).
+          <Link href={tenantTabHref(d.id, "actividad")} className={h.hit} style={{ ...linkStyle, display: "inline-block" }}>
             Ver toda la actividad →
           </Link>
         }

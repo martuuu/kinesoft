@@ -1,26 +1,33 @@
 "use client";
 
 /**
- * FC-3e1 (§24.7 «Inicio de la HC», FC-UI-D9) · Barra del composer ABAJO de 640 px.
+ * FC-3e1 (§24.7 «Inicio de la HC», FC-UI-D9) · Acción «Nueva ficha» ABAJO de 640 px.
  *
- * Por qué una barra y no el formulario inline también en mobile: a 390 px el formulario completo (tipo, título, turno,
+ * Por qué no el formulario inline también en mobile: a 390 px el formulario completo (tipo, título, turno,
  * diagnósticos, editor) empuja la primera ficha fuera de la pantalla, y lo que el profesional necesita ver al abrir
- * el paciente en el celular es la historia. La barra ocupa una línea, dice qué turno se va a usar (QA 1: «a 390 la
- * barra muestra el turno de hoy») y abre `FichaDrawer` a alto completo. El Drawer NO vive acá: lo monta el inicio de
- * la HC por `next/dynamic` (este archivo está en el first load y no puede arrastrarlo, `hc-first-load-guard`).
+ * el paciente en el celular es la historia. Este botón abre `FichaDrawer` (en el teléfono, la ficha RÁPIDA de MB2-HC).
+ * El Drawer NO vive acá: lo monta el inicio de la HC por `next/dynamic` (este archivo está en el first load y no puede
+ * arrastrarlo, `hc-first-load-guard`).
  *
- * El turno que se muestra es el mismo default que va a elegir el formulario (`pickDefaultComposerBooking`, FC-3c);
- * mientras esa función no exista (tira) o no haya turno hoy, la barra solo dice «Nueva ficha».
+ * [MB2-HC · R-MB-18] Era una barra «Nueva ficha · Turno del…» con `position: sticky; bottom` (T4-Z, porque a 390 caía
+ * abajo del pliegue): el sticky la corría hacia ARRIBA hasta la barra inferior y, con el hero arriba, quedaba encima del
+ * buscador de la HC hasta scrollear. Ahora es el FAB extendido del área (`.k-fab`, como «Nuevo turno» y «Nuevo
+ * paciente»; prototipo aprobado `design_source/mb2/ficha-390.html`): fijo sobre la barra inferior, sube sobre un toast,
+ * se va con el teclado y `main` le reserva el lugar (globals.css, MB-1d), así no tapa ni el buscador ni la última ficha.
+ * El turno que antes se leía en la barra lo dice el chip de la ficha rápida apenas abre; para el lector de pantalla
+ * sigue en el `aria-describedby` del botón (QA 1 de FC-3e1). El borrador sin guardar se ve como un punto en el FAB.
+ *
+ * El turno que se anuncia es el mismo default que va a elegir el formulario (`pickDefaultComposerBooking`, FC-3c).
  */
 import { useId } from "react";
-import { Button } from "@/components/ui/button";
 import { IconPlus } from "@/components/ui/icons";
 import { HC_HOME_COPY } from "@/components/fichas/fichas-copy";
 import type { FichaBookingOption } from "@/components/fichas/fichas-ui-types";
 import { bookingLabel } from "@/components/clinical-notes/clinical-notes-ui";
 import { pickDefaultComposerBooking } from "@/lib/hc-composer-logic";
+import styles from "./composer-bar.module.css";
 
-/** El turno que la barra anuncia: el fijo (deep link) o el default del chip. Pura, con test. */
+/** El turno que el botón anuncia: el fijo (deep link) o el default del chip. Pura, con test. */
 export function composerBarBooking(input: {
   candidates: readonly FichaBookingOption[];
   fixedBooking?: FichaBookingOption | null;
@@ -45,8 +52,9 @@ export type ComposerBarProps = {
   onOpen: () => void;
   /** Precarga del chunk de `FichaDrawer` (hover/foco/touchstart) para que abra sin esperar. */
   onPreload?: () => void;
-  /** Hay un borrador sin guardar en el Drawer (se cerró sin guardar): la barra lo dice. */
+  /** Hay un borrador sin guardar en el Drawer (se cerró sin guardar): el FAB lo marca con un punto. */
   dirty?: boolean;
+  /** Envoltorio del FAB: el caller decide desde qué ancho se ve (evoluciones-view: < 640). */
   className?: string;
   /** Solo tests: reloj fijo. */
   now?: Date;
@@ -67,23 +75,11 @@ export function ComposerBar({
   const hintId = useId();
   const hint = dirty ? HC_HOME_COPY.draftDot : label;
   return (
-    <div
-      className={className}
-      data-composer-bar=""
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        padding: "8px 10px",
-        borderRadius: "var(--r-md)",
-        border: "1px solid rgba(15,30,51,0.1)",
-        background: "var(--card-bg)",
-      }}
-    >
-      <Button
+    <span className={className}>
+      <button
         type="button"
-        variant="primary"
-        className="k-evo-head-btn"
+        className={`k-fab ${styles.fab}`}
+        data-composer-bar=""
         onClick={onOpen}
         onPointerEnter={onPreload}
         onTouchStart={onPreload}
@@ -91,15 +87,16 @@ export function ComposerBar({
         aria-haspopup="dialog"
         // El turno (o «borrador sin guardar») es parte de lo que hace el botón: que el lector lo diga al enfocarlo.
         aria-describedby={hint ? hintId : undefined}
-        style={{ fontSize: 13, padding: "8px 14px", flexShrink: 0 }}
       >
-        <IconPlus size={14} /> {HC_HOME_COPY.composerBar}
-      </Button>
+        <IconPlus size={20} />
+        <span>{HC_HOME_COPY.composerBar}</span>
+        {dirty && <span className={styles.dot} aria-hidden="true" data-testid="composer-draft-dot" />}
+      </button>
       {hint && (
-        <span id={hintId} style={{ fontSize: 12, color: "var(--navy-500)", minWidth: 0, overflowWrap: "anywhere" }}>
+        <span id={hintId} className="k-sr-only">
           {hint}
         </span>
       )}
-    </div>
+    </span>
   );
 }

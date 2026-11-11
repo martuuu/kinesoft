@@ -30,6 +30,9 @@ import { setOwnBookingNotifications } from "@/lib/practitioner-self-settings";
 import type { ConfiguracionAvisosData } from "@/lib/configuracion-page-loader";
 import type { NotificationPrefs, PushEventKey } from "@/lib/notification-prefs";
 import { PushDeviceCard } from "./push-device-card";
+// MB2-CFG (handoff MB2-PWA → CFG, C-MB2-INSTALL): import estático a propósito. Este panel ya es un chunk diferido de
+// `/configuracion` (`next/dynamic` en configuracion-client), así que `InstallEntry` no entra al first load (E10).
+import { InstallEntry } from "@/components/layout/install-entry";
 import { MI_AGENDA_COPY } from "./mi-agenda-logic";
 import { AVISOS_COPY as COPY, applyAvisosToggle, avisosEventRows, avisosTogglePatch } from "./avisos-logic";
 import { ErrorBox } from "../controls";
@@ -98,6 +101,11 @@ export function AvisosPanel({ data, readOnly = false }: { data: ConfiguracionAvi
           onActivated={online.ensurePushOn}
         />
       </Section>
+
+      {/* MB2-CFG: «Instalar la app» (C-MB2-INSTALL). Pegada a «Dispositivos»: en iPhone los avisos llegan solo con la
+          app instalada, y el toast de «Ahora no» de la guía (≥ 768) manda acá («la guía está en «Avisos» de
+          Configuración»). Trae su propia tarjeta (`.k-sheet-group`) y no pinta nada en la app ya instalada. */}
+      <InstallEntry variant="settings" />
 
       {data.pushConfigured && data.events.length > 0 && (
         <Section id="eventos" title={COPY.eventsTitle} introText={COPY.eventsIntro}>

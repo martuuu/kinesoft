@@ -21,6 +21,7 @@ import {
 } from "@/components/plataforma/tenants/labels";
 import { SupportButton } from "@/components/plataforma/tenants/support-button";
 import { TenantTabs } from "@/components/plataforma/tenants/tenant-tabs";
+import h from "@/components/plataforma/hit.module.css";
 
 /** Texto de la banda roja; null = no hay banda (consultorio activo). */
 export function statusBannerText(t: Pick<PlatformTenantRow, "status" | "statusReason" | "statusChangedAt">): string | null {
@@ -42,7 +43,8 @@ export function TenantDetailHeader({ detail: d }: { detail: PlatformTenantRow })
   return (
     <Card style={{ padding: 22, display: "grid", gap: 14 }}>
       <div>
-        <Link href="/plataforma/consultorios" style={{ fontSize: 12.5, fontWeight: 600, color: "var(--sky-700)" }}>
+        {/* MB2-PLAT: medía 87×16; se toca en 44 (`h.hit`). */}
+        <Link href="/plataforma/consultorios" className={h.hit} style={{ display: "inline-block", fontSize: 12.5, fontWeight: 600, color: "var(--sky-700)" }}>
           ← Consultorios
         </Link>
         <div

@@ -164,10 +164,10 @@ describe("[FC-3e] inicio de la HC: primera página desde props (sin fetch al mon
 describe("[FC-3e] composer solo con canWrite; barra mobile", () => {
   it(`composer inline y barra en el SSR; el CSS muestra el inline desde ${COMPOSER_INLINE_MIN_PX} px y la barra abajo`, () => {
     const html = view();
-    expect(html).toMatch(/class="k-hc-composer-inline" data-hc-composer="inline"[\s\S]*?<form/);
-    expect(html).toContain('class="k-hc-composer-bar" data-composer-bar=""');
-    expect(html).toContain("@media (max-width: 639.98px) { .k-hc-composer-inline { display: none !important; } }");
-    expect(html).toContain("@media (min-width: 640px) { .k-hc-composer-bar { display: none !important; } }");
+    expect(html).toMatch(/class="[^"]*_composerInline_[^"]*" data-hc-composer="inline"[\s\S]*?<form/);
+    // [MB2-HC] Abajo de 640 «Nueva ficha» es el FAB extendido (R-MB-18); el CSS que alterna los dos vive en
+    // `evoluciones-view.module.css` (lo afirma `tests/unit/render/mb2-hc.test.tsx` por el plugin de tier).
+    expect(html).toMatch(/<span class="[^"]*_composerBar_[^"]*"><button[^>]*class="k-fab [^"]*"[^>]*data-composer-bar=""/);
     // El formulario inline es el estático (sin Drawer en el SSR: el Drawer va diferido y solo al abrirlo).
     expect(buttons(html)).toContain("Guardar ficha");
     expect(html).not.toContain('role="dialog"');

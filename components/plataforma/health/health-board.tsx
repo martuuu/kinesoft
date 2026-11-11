@@ -31,6 +31,7 @@ import {
   type HealthRowAction,
   type HealthRowView,
 } from "@/components/plataforma/health/health-logic";
+import h from "@/components/plataforma/hit.module.css";
 
 const GENERIC_ERROR = "Probá de nuevo en unos minutos.";
 
@@ -54,7 +55,8 @@ function RowAction({ action }: { action: HealthRowAction }) {
   switch (action.kind) {
     case "link":
       return (
-        <Link href={action.href} style={{ fontSize: 13, fontWeight: 600, color: "var(--sky-700)", whiteSpace: "nowrap" }}>
+        // MB2-PLAT: «Ver usuario →» medía 20 de alto; se toca en 44 (`h.hit`) sin cambiar la fila.
+        <Link href={action.href} className={h.hit} style={{ display: "inline-block", fontSize: 13, fontWeight: 600, color: "var(--sky-700)", whiteSpace: "nowrap" }}>
           {action.label} →
         </Link>
       );

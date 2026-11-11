@@ -10,7 +10,10 @@ import baseline from "../e2e/mb2-tap-baseline.json";
  */
 // MB2-W2 (integrador, 10-nov): 767 → 401 (360: 84 → 24, 390: 84 → 24, 768: 599 → 353), regrabado sobre el árbol
 // integrado de W2 (agenda, Recepción, Pacientes, perfil, «Nuevo turno» y el chrome de tablet a 44).
-const TOTAL_CAP = 401;
+// MB2-W3 (integrador MB2-E2E, 10-nov): 401 → 230 (360: 24 → 12, 390: 24 → 12, 768: 353 → 206). Bajaron Inicio (las dos
+// cuentas a 0 en los tres anchos), Configuración › Mi agenda y General (0), Caja a 768 (0) y perfil › Evoluciones a 768
+// (0); ninguna ruta subió. Regrabado sobre el árbol integrado de W3.
+const TOTAL_CAP = 230;
 const WIDTHS = ["360", "390", "768"];
 
 type Baseline = {

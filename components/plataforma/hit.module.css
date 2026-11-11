@@ -1,0 +1,36 @@
+/* [MB2-PLAT] (§33, E4 y D-MB2-17) Áreas tocables de 44 en Plataforma, sin cambiar lo que se ve.
+
+   Pseudo-elemento transparente centrado que crece solo lo que falta para 44 por eje (si el control ya mide más, cubre
+   su caja): el mismo recurso que `.k-hit44` de globals.css y `.hit44` del tablero. Diferencias:
+   - vale en TODOS los anchos, no solo en `--k-tablet-down`: Plataforma no respeta el modo tablet forzado (el atributo
+     `data-ui-tier` se borra al salir del workspace, `clearUiRootAttributes`), así que a 1024×695 es escritorio, y la
+     consigna de MB2-PLAT pide 44 también ahí. Con mouse no cambia nada; en una tablet a 1024 se toca mejor.
+   - usa `::after`: no ponerlo en un elemento que ya dibuje con su `::after`. Los vecinos tienen que estar a ≥ lo que
+     crece el área (≈ (44 − alto) / 2 por lado) o las áreas se pisan; donde no alcanzaba (tabs, filtros) el control
+     sube a 40 visibles y crece 2 por lado. */
+.hit {
+  position: relative;
+}
+.hit::after {
+  content: "";
+  position: absolute;
+  top: min(0px, calc(50% - 22px));
+  bottom: min(0px, calc(50% - 22px));
+  left: min(0px, calc(50% - 22px));
+  right: min(0px, calc(50% - 22px));
+}
+
+/* Los botones `.k-btn` del contenido de Plataforma (el `<main>` del shell) miden 40-42: la base `.k-btn` es global y
+   «densidad del workspace» (globals.css, C-F2), así que acá se les da el área sin cambiar su caja. `position:
+   relative` no pisa a los que se posicionan inline (el inline gana), y ningún `.k-btn` de Plataforma usa `::after`. */
+.scope :global(.k-btn) {
+  position: relative;
+}
+.scope :global(.k-btn)::after {
+  content: "";
+  position: absolute;
+  top: min(0px, calc(50% - 22px));
+  bottom: min(0px, calc(50% - 22px));
+  left: min(0px, calc(50% - 22px));
+  right: min(0px, calc(50% - 22px));
+}

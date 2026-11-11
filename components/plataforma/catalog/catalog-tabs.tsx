@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import h from "@/components/plataforma/hit.module.css";
 
 const TABS = [
   { href: "/plataforma/catalogo/prestadoras", label: "Prestadoras" },
@@ -23,8 +24,14 @@ export function CatalogTabs() {
             key={t.href}
             href={t.href}
             aria-current={active ? "page" : undefined}
+            // MB2-PLAT: medían 35 de alto; se ven en 40 y se tocan en 44 (`h.hit`). Con el gap de 4 entre filas, crecer
+            // 2 por lado no pisa la pestaña de abajo (desde 35 crecían 4,5 y se pisaban).
+            className={h.hit}
             style={{
               textDecoration: "none",
+              display: "inline-flex",
+              alignItems: "center",
+              minHeight: 40,
               padding: "7px 12px",
               borderRadius: 10,
               fontSize: 12.5,

@@ -41,6 +41,7 @@ import {
   type RoomCatalogEntry,
 } from "@/lib/schedule-editor-state";
 import { ErrorBox } from "../../controls";
+import styles from "../../configuracion.module.css";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { infoBox, locationName } from "@/components/schedule/range-rows-editor";
 
@@ -70,12 +71,15 @@ export function ScheduleEditor({
   practitionerName,
   locations,
   rooms,
+  hideIntro = false,
 }: {
   practitionerId: string;
   practitionerName: string;
   locations: LocationRow[];
   /** SR-U2: catálogo de salas (archivadas incluidas, para rotular). Opcional: sin salas, todo igual que antes. */
   rooms?: ReadonlyArray<RoomCatalogEntry>;
+  /** MB2-CFG (R-MB-20): en «Mi agenda» la intro la pone la sección (como `ExceptionsEditor`). */
+  hideIntro?: boolean;
 }) {
   // PL-2f: sin el módulo, ni sala en el resumen ni catálogo para el drawer.
   const shownRooms = useTenantModules().has("salas") ? rooms : undefined;
@@ -144,9 +148,11 @@ export function ScheduleEditor({
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ fontSize: 13, color: "var(--navy-500)", flex: "1 1 240px" }}>
-          Días y horarios en que {practitionerName} recibe turnos. Lo usan la agenda y el turnero online.
-        </div>
+        {!hideIntro && (
+          <div style={{ fontSize: 13, color: "var(--navy-500)", flex: "1 1 240px" }}>
+            Días y horarios en que {practitionerName} recibe turnos. Lo usan la agenda y el turnero online.
+          </div>
+        )}
         <Button variant="primary" onClick={() => setEditing(true)} onPointerEnter={preloadWeekDrawer} onFocus={preloadWeekDrawer} disabled={!primary}>
           {view.isFallback ? "Cargar horario propio" : "Editar horario"}
         </Button>
@@ -182,17 +188,9 @@ export function ScheduleEditor({
         }}
       >
         {byDow.map(({ dow, ranges }) => (
-          <li
-            key={dow}
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 8,
-              alignItems: "center",
-              padding: "10px 12px",
-              borderBottom: "1px solid rgba(15,30,51,0.04)",
-            }}
-          >
+          // MB2-CFG: el estilo pasó a `.weekRow` (configuracion.module.css) para que el celular la achique (inline no se
+          // pisa desde un @media); en escritorio es el mismo de antes.
+          <li key={dow} className={styles.weekRow}>
             <span style={{ width: 88, fontSize: 13, fontWeight: 600, flexShrink: 0 }}>{DOW_LONG[dow]}</span>
             {ranges.length === 0 ? (
               <span style={{ fontSize: 12.5, color: "var(--navy-300)" }}>No atiende</span>

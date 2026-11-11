@@ -119,3 +119,69 @@
     flex-wrap: wrap;
   }
 }
+
+/* ───── [MB2-PLAT] (§33, C-MB2-T y R-MB-15) ─────
+   Áreas tocables de 44 desde 768 (bajo 768 ya las daba la pasada de MB-1f, arriba). Plataforma no respeta el modo
+   tablet forzado (el atributo `data-ui-tier` se borra al salir del workspace), así que a 1024×695 es escritorio, y la
+   consigna de MB2-PLAT pide 44 también ahí: los campos de los filtros crecen a 44 (6 px más que antes) y los links de
+   paginación y de nombre se TOCAN en 44 sin cambiar lo que se ve (pseudo-elemento transparente, como `.k-hit44`). */
+@media (min-width: 768px) {
+  .tapScope :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])) {
+    min-height: 44px;
+  }
+  .tapScope button {
+    min-width: 44px;
+  }
+}
+.chip,
+.hitLink {
+  position: relative;
+}
+.hitLink {
+  /* inline-block: el pseudo se ancla a UNA caja (un inline partido en dos líneas daría un área rara). */
+  display: inline-block;
+}
+.chip::after,
+.hitLink::after {
+  content: "";
+  position: absolute;
+  top: min(0px, calc(50% - 22px));
+  bottom: min(0px, calc(50% - 22px));
+  left: min(0px, calc(50% - 22px));
+  right: min(0px, calc(50% - 22px));
+}
+
+/* R-MB-15: en tablet (768-1023; C-MB2-T «Pacientes, Caja y Plataforma › Usuarios en cards») la tabla de usuarios pasa a
+   cards, como Recepción y Pacientes en W2. A 768 sin sidebar quedan ~740 px y la tabla pedía 870 (escritorio, ahora 708):
+   «Estado» quedaba fuera del corte y había que scrollear de costado fila por fila. En la card: usuario (nombre y email)
+   a lo ancho y abajo las 4 celdas con su rótulo, en 4 columnas (en 740 px entran sin partir «Paciente de portal»).
+   Bajo 768 manda la card de 2 columnas de MB-1f (más arriba). Opt-in por tabla (`.cardsTablet` en el scroller): las de
+   consultorios, facturación y auditoría siguen con su scroll propio en tablet. */
+@media (--k-tablet) {
+  .cardsTablet {
+    overflow-x: visible;
+  }
+  .cardsTablet .inner {
+    min-width: 0;
+  }
+  .cardsTablet .head {
+    display: none;
+  }
+  .cardsTablet .row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    row-gap: 10px;
+  }
+  .cardsTablet .row > :first-child {
+    grid-column: 1 / -1;
+  }
+  .cardsTablet .row > [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--navy-500);
+  }
+}

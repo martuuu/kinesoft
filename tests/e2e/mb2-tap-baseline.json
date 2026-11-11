@@ -1,5 +1,5 @@
 {
-  "measuredAt": "2026-11-10 · HEAD 7fd8342 · MB2_TAP_UPDATE=1",
+  "measuredAt": "2026-11-10 · árbol MB2-W3 sobre HEAD 737d9b9 · MB2_TAP_UPDATE=1",
   "criterion": "measureTapTargets (tests/e2e/support/mb2.ts): interactivos visibles de la página entera con alto o ancho < 44 px; excluye [data-tap-exempt] y links inline en prosa. Criterio de R-MB (wip-20/mb2-relevamiento.md).",
   "widths": [
     360,
@@ -18,9 +18,9 @@
       "768": 9
     },
     "secretaria/dashboard": {
-      "360": 3,
-      "390": 3,
-      "768": 41
+      "360": 0,
+      "390": 0,
+      "768": 0
     },
     "secretaria/pacientes": {
       "360": 1,
@@ -60,22 +60,22 @@
     "titular/caja": {
       "360": 0,
       "390": 0,
-      "768": 5
+      "768": 0
     },
     "titular/config-general": {
-      "360": 2,
-      "390": 2,
-      "768": 23
+      "360": 0,
+      "390": 0,
+      "768": 0
     },
     "titular/config-miagenda": {
-      "360": 4,
-      "390": 4,
-      "768": 27
+      "360": 0,
+      "390": 0,
+      "768": 0
     },
     "titular/dashboard": {
-      "360": 3,
-      "390": 3,
-      "768": 42
+      "360": 0,
+      "390": 0,
+      "768": 0
     },
     "titular/pacientes": {
       "360": 1,
@@ -85,7 +85,7 @@
     "titular/perfil-evoluciones": {
       "360": 0,
       "390": 0,
-      "768": 9
+      "768": 0
     },
     "titular/perfil-resumen": {
       "360": 3,
@@ -99,9 +99,9 @@
     }
   },
   "totals": {
-    "360": 24,
-    "390": 24,
-    "768": 353
+    "360": 12,
+    "390": 12,
+    "768": 206
   },
-  "total": 401
+  "total": 230
 }

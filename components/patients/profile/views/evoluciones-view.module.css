@@ -1,0 +1,57 @@
+/*
+ * [MB2-HC] CSS de la pestaña «Historia clínica» del perfil. Antes era un string en el JS (`EVOLUCIONES_CSS` con
+ * `<style dangerouslySetInnerHTML>`): el CSS en strings no pasa por el plugin de tier (E7) y el tablet forzado (≥ 1024
+ * con `html[data-ui-tier="tablet"]`) no podía tener sus targets de 44 (C-MB2-T). Además salía en el HTML de cada perfil.
+ */
+
+/* ── Composer: inline desde 640 px, FAB «Nueva ficha» abajo (FC-UI-D9) ─────────────────────────────────────────────
+   Los dos van en el SSR y el CSS decide cuál se ve (el server no sabe el ancho): a 1024 el composer está en el HTML y
+   se puede escribir antes de hidratar. Después de hidratar, abajo de 640 la vista desmonta el inline. */
+.composerBar {
+  display: contents;
+}
+@media (max-width: 639.98px) {
+  .composerInline {
+    display: none !important;
+  }
+}
+@media (min-width: 640px) {
+  .composerBar {
+    display: none !important;
+  }
+}
+/* T4-Z A1: desde 1024 (escritorio, no el tablet forzado) tipo, turno y fecha del composer inline en una fila: apilados,
+   el composer medía ~800 px y tapaba la primera tarjeta a 1024×768 y 1366×768. `.k-ficha-meta` es de `FichaForm`. */
+@media (--k-desktop) {
+  .composerInline :global(.k-ficha-meta) {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    column-gap: 20px;
+    align-items: start;
+  }
+}
+
+/* ── Encabezado y búsqueda ──────────────────────────────────────────────────────────────────────────────────────── */
+.search {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 30, 51, 0.12);
+  font-size: 13px;
+  background: var(--card-bg);
+}
+
+/* Teléfono y tablet (natural y forzado, C-MB2-T): búsqueda a 16 px (con menos, iOS Safari hace zoom al enfocar) y 44 de
+   alto; los botones del encabezado («Imprimir», «Descargar…», «⋯»: `size="sm"`, 40 px) y «Reintentar» / «Cargar más»
+   a 44. Antes solo hasta 640: a 768 eran targets de 36-40. */
+@media (--k-tablet-down) {
+  .search {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .head :global(.k-btn),
+  .headBtn {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}

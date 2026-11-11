@@ -184,7 +184,9 @@ export function GeneralPanel({
   };
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 14 }}>
+    // MB2-CFG (R-MB-21): `minmax(0, 1fr)` y no `1fr` (= `minmax(auto, 1fr)`): con `auto` la columna tomaba el
+    // min-content del select más largo de «Reglas de la agenda» y a 360 todas las tarjetas desbordaban 14 px.
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
       {!sensitive && (
         <div data-sensitive-note style={{ fontSize: 13, color: "var(--navy-500)", lineHeight: 1.45 }}>
           Algunas opciones las maneja el titular o el administrador.
@@ -312,7 +314,7 @@ export function GeneralPanel({
             max={BUSINESS_HOUR_MAX}
             disabled={!canAdmin}
           />
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11 }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, maxWidth: "100%" }}>
             <span style={{ fontWeight: 600, color: "var(--navy-500)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
               Vista de agenda
             </span>
@@ -524,7 +526,7 @@ function BookingCapCard({
         suyo en Profesionales.
       </div>
       <div style={{ display: "flex", alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
-        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11 }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, maxWidth: "100%" }}>
           <span style={{ fontWeight: 600, color: "var(--navy-500)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
             Máximo de turnos por profesional
           </span>
@@ -546,7 +548,7 @@ function BookingCapCard({
             style={{ width: 120, cursor: "text" }}
           />
         </label>
-        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11 }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, maxWidth: "100%" }}>
           <span style={{ fontWeight: 600, color: "var(--navy-500)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
             Cada
           </span>
@@ -716,7 +718,7 @@ function AgendaRulesCard({ tenant, onDirtyChange }: { tenant: TenantSettings; on
         anticipación; si un servicio del profesional tiene la suya, manda esa.
       </div>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 14, flexWrap: "wrap" }}>
-        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11 }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, maxWidth: "100%" }}>
           <span style={labelStyle}>Horarios de la agenda cada</span>
           <select
             className={styles.select}
@@ -734,7 +736,7 @@ function AgendaRulesCard({ tenant, onDirtyChange }: { tenant: TenantSettings; on
           </select>
           {errLine(fieldErr.agendaSlotStepMin)}
         </label>
-        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11 }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, maxWidth: "100%" }}>
           <span style={labelStyle}>Horarios del turnero cada</span>
           <select
             className={styles.select}
@@ -822,7 +824,7 @@ function HourSelect({
 }) {
   const options = Array.from({ length: max - min + 1 }, (_, i) => min + i);
   return (
-    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11 }}>
+    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, maxWidth: "100%" }}>
       <span style={{ fontWeight: 600, color: "var(--navy-500)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
         {label}
       </span>

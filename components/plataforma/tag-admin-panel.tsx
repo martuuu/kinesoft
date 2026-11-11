@@ -28,6 +28,7 @@ import {
   deleteTag,
   type TagAdminRow,
 } from "@/lib/tags-admin";
+import h from "@/components/plataforma/hit.module.css";
 
 const KIND_LABEL: Record<TagKind, string> = {
   MUSCLE_GROUP: "Grupo muscular",
@@ -212,7 +213,9 @@ function TagChip({ tag, onEdit }: { tag: TagAdminRow; onEdit: () => void }) {
     >
       <span style={{ fontSize: 13, fontWeight: 600, color: "var(--navy-900)" }}>{tag.label}</span>
       <span style={{ fontSize: 11, color: "var(--navy-300)" }}>{usageLabel(tag)}</span>
-      <button type="button" onClick={onEdit} style={miniBtn}>
+      {/* MB2-PLAT: «Editar» y «Eliminar» miden 27 de alto; se tocan en 44 (`h.hit`, crece 8,5 por lado y queda dentro
+          del margen entre chips). */}
+      <button type="button" onClick={onEdit} className={h.hit} style={miniBtn}>
         Editar
       </button>
       <DeleteTagButton tag={tag} />
@@ -256,6 +259,7 @@ function DeleteTagButton({ tag }: { tag: TagAdminRow }) {
       onClick={() => void onClick()}
       disabled={pending}
       aria-busy={pending || undefined}
+      className={h.hit}
       style={{ ...miniBtn, color: "var(--danger-fg)", borderColor: "var(--danger-border)" }}
     >
       {pending ? "Eliminando…" : "Eliminar"}

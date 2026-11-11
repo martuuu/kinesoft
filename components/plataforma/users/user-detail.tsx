@@ -23,6 +23,7 @@ import {
   membershipStatusLabel,
   portalLinksLabel,
 } from "@/components/plataforma/users/users-logic";
+import h from "@/components/plataforma/hit.module.css";
 
 const TONE_COLOR = { ok: "var(--navy-900)", warn: "var(--warn-fg)", muted: "var(--navy-500)" } as const;
 
@@ -68,7 +69,8 @@ export function UserDetailView({ user, actorId }: { user: PlatformUserDetail; ac
   const lines = authStateLines(user.auth);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <Link href={USERS_PATH} style={{ fontSize: 13, fontWeight: 600, color: "var(--sky-700)" }}>
+      {/* MB2-PLAT: medía 20 de alto (y todo el ancho de la columna); se toca en 44 y solo sobre el texto. */}
+      <Link href={USERS_PATH} className={h.hit} style={{ alignSelf: "flex-start", fontSize: 13, fontWeight: 600, color: "var(--sky-700)" }}>
         ← Usuarios
       </Link>
 

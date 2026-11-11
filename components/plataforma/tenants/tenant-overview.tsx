@@ -28,6 +28,7 @@ import {
   trialDaysLabel,
 } from "@/components/plataforma/tenants/labels";
 import styles from "./tenant-overview.module.css";
+import h from "@/components/plataforma/hit.module.css";
 
 export type VerticalPlanMatrix = {
   cells: Record<TenantVertical, Record<SaasPlan, number>>;
@@ -220,7 +221,7 @@ export function PlatformOverviewView({ overview }: { overview: PlatformOverview 
           {overview.trialsEndingSoon.map((t) => (
             <li key={t.id} style={itemStyle}>
               <span style={{ minWidth: 0 }}>
-                <Link href={tenantHref(t.id)} style={{ fontWeight: 700, color: "var(--navy-900)", textDecoration: "none" }}>
+                <Link href={tenantHref(t.id)} className={h.hit} style={{ display: "inline-block", fontWeight: 700, color: "var(--navy-900)", textDecoration: "none" }}>
                   {t.name}
                 </Link>
                 <span style={{ display: "block", fontSize: 12, color: "var(--navy-400)" }}>
@@ -250,7 +251,7 @@ export function PlatformOverviewView({ overview }: { overview: PlatformOverview 
           {overview.onboardingPending.map((t) => (
             <li key={t.id} style={itemStyle}>
               <span style={{ minWidth: 0 }}>
-                <Link href={tenantHref(t.id)} style={{ fontWeight: 700, color: "var(--navy-900)", textDecoration: "none" }}>
+                <Link href={tenantHref(t.id)} className={h.hit} style={{ display: "inline-block", fontWeight: 700, color: "var(--navy-900)", textDecoration: "none" }}>
                   {t.name}
                 </Link>
                 <span style={{ display: "block", fontSize: 12, color: "var(--navy-400)" }}>

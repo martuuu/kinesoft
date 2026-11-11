@@ -116,6 +116,10 @@
   font-size: 14px;
   color: var(--navy-900);
   min-width: 110px;
+  /* MB2-CFG (R-MB-21): sin tope, el select más largo («Automático (según la duración del servicio)», 326 px) fijaba el
+     min-content de toda la columna de General y a 360 la página desbordaba 14 px. Ahora se achica y el navegador
+     recorta el texto adentro del select (la lista de opciones sigue completa). */
+  max-width: 100%;
   min-height: 44px;
   cursor: pointer;
 }
@@ -366,5 +370,121 @@
     display: inline;
     font-weight: 600;
     color: var(--navy-700);
+  }
+}
+
+/* ── MB2-CFG (§33, R-MB-20/21 + `mbz-tap-backlog-44` en Configuración; C-MB2-T: targets ≥ 44 también en tablet) ──
+   `(--k-tablet-down)` lo expande el plugin de tier (scripts/postcss-ui-tier.cjs) a < 1024 (teléfono y tablet natural)
+   y a ≥ 1024 con `html[data-ui-tier="tablet"]` (forzado desde Apariencia). El bloque < 768 de arriba (MB-1e) queda
+   como estaba; este lo amplía a tablet y le suma lo que aquel no alcanzaba. Medido el 10-nov sobre 737d9b9 (Titular,
+   «Mi agenda»): 4 targets < 44 a 360, 27 a 768 y 32 a 1024 forzado. */
+@media (--k-tablet-down) {
+  /* `!important` a propósito: muchos controles de los paneles traen `minHeight` INLINE de 28-36 (`linkBtn` de
+     Horarios y Excepciones, las acciones de Sedes y Salas, los chips de Profesionales) y un inline le gana a cualquier
+     regla sin `!important`; por eso a 360 las flechas del mes seguían en 44×36 con la regla de MB-1e. Solo pisa
+     MÍNIMOS: nada se achica. El `<a>` con forma de botón («Compartir por WhatsApp», 40 de alto) cuenta igual. Fuera: switches (el `Switch` ya tiene su área de 44; el chico de Servicios va abajo) y el
+     segmentado de avisos (`role="radio"`, área con un pseudo para no agrandar la píldora). */
+  .page button:not([role="switch"]):not([role="radio"]),
+  .page a:global(.k-btn),
+  .page select,
+  .page input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]) {
+    min-height: 44px !important;
+  }
+  .page button:not([role="switch"]):not([role="radio"]) {
+    min-width: 44px !important;
+  }
+
+  /* Radio nativo (13×13, R-MB-20 «inherit/own» y R-MB-21 «own/all»): la caja pasa a 44×44 y el círculo se dibuja
+     con gradientes radiales de 20 px al centro; el margen negativo de 12 devuelve el lugar que ocupaba (se ve igual de
+     chico y no empuja el texto). Se dibuja a mano porque un radio nativo de 44 escala el glifo del sistema, y un
+     pseudo-elemento en un `input` no anda en Safari ni en Firefox. `!important` en el margen: General trae
+     `marginTop: 3` inline. Escritorio: el radio nativo de siempre. */
+  .page input[type="radio"] {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    margin: -12px !important;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+    background: radial-gradient(circle closest-side, var(--card-bg) 0 8px, var(--navy-300) 8.5px 10px, transparent 10.5px);
+  }
+  .page input[type="radio"]:checked {
+    background:
+      radial-gradient(circle closest-side, var(--sky-700) 0 4.5px, transparent 5px),
+      radial-gradient(circle closest-side, var(--card-bg) 0 8px, var(--sky-700) 8.5px 10px, transparent 10.5px);
+  }
+  .page input[type="radio"]:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  /* El anillo va sobre el círculo de 20, no sobre la caja de 44 (se vería un aro enorme). */
+  .page input[type="radio"]:focus-visible {
+    outline: 2px solid transparent;
+    box-shadow: none;
+    background:
+      radial-gradient(circle closest-side, var(--sky-700) 0 4.5px, transparent 5px),
+      radial-gradient(circle closest-side, var(--card-bg) 0 8px, var(--sky-700) 8.5px 10px, transparent 10.5px 11px, var(--sky-700) 11.5px 13.5px, transparent 14px);
+  }
+  .page input[type="radio"]:not(:checked):focus-visible {
+    background: radial-gradient(circle closest-side, var(--card-bg) 0 8px, var(--navy-300) 8.5px 10px, transparent 10.5px 11px, var(--sky-700) 11.5px 13.5px, transparent 14px);
+  }
+  /* [MB2-W3 revisor M1/M2] Alto contraste de Windows: `forced-colors` borra los `background-image` que no son `url()`,
+     así que el radio dibujado con gradientes desaparecía (con su estado marcado). Ahí vuelve el nativo. El aro de foco
+     va en `--sky-700` (el de `--focus-ring`): en `--sky-300` daba ≈1,5:1 sobre blanco y era el único indicador. */
+  @media (forced-colors: active) {
+    .page input[type="radio"] {
+      appearance: auto;
+      -webkit-appearance: auto;
+      width: auto;
+      height: auto;
+      margin: 3px !important;
+      background: none;
+    }
+  }
+
+  /* Segmentado «Visual · Visual y sonido · Apagado» (R-MB-21, 109×33): el mismo pseudo que `.seg` de
+     `alert-prefs-controls.module.css` pone < 768 (8 arriba, 4 abajo: debajo está «Probar sonido»), ahora también en
+     tablet. Sin agrandar la píldora. */
+  .page [role="radiogroup"] > button[role="radio"] {
+    position: relative;
+  }
+  .page [role="radiogroup"] > button[role="radio"]::before {
+    content: "";
+    position: absolute;
+    inset: -8px 0 -4px;
+  }
+
+  /* Switch «Atiende <servicio>» de Servicios (38×22): el pseudo de 44 que `PSE_CSS` le pone < 768, también en
+     tablet (el CSS en strings JS no pasa por el plugin de tier). La perilla ya lo deja `position: relative`. */
+  .page :global(.pse-switch)::before {
+    content: "";
+    position: absolute;
+    inset: -11px -3px;
+  }
+}
+
+/* «Compartir por WhatsApp» del link propio (Mi agenda): en el celular el rótulo visible queda en «WhatsApp» (con el
+   ícono y el nombre accesible completo), así entra al lado de «Copiar» en una sola fila (antes, tres filas). */
+@media (max-width: 479px) {
+  .shareLong {
+    display: none;
+  }
+}
+
+/* Semana de «Días y horarios»: filas de lectura (no son controles), más bajas en el celular. */
+.weekRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(15, 30, 51, 0.04);
+}
+@media (max-width: 767px) {
+  .weekRow {
+    padding: 6px 12px;
   }
 }
