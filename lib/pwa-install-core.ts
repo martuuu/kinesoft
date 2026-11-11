@@ -12,9 +12,18 @@
  * Sin dependencias (ni `lib/brand`): apto para superficies públicas.
  */
 
-/** localStorage, por dispositivo: `shown` (se abrió sola), `later` («Ahora no»), `installed` («Ya la instalé» o `appinstalled`). */
-export const INSTALL_GUIDE_KEY = "kinesoft:install-guide";
-export type InstallGuideState = "shown" | "later" | "installed";
+// [MB2-ZF2] (ZA-M1) La clave del dispositivo y el acceso a `localStorage` viven en `lib/pwa-storage.ts`: `sw-register` e
+// `install-prompt` (first load del shell en TODAS las rutas) solo necesitan eso, y con el import de acá arrastraban la
+// regla de apertura automática, el host canónico y el copy de la entrada. Se reexportan: la API no cambia.
+export {
+  INSTALL_GUIDE_KEY,
+  readInstallGuideState,
+  safeLocalStorage,
+  writeInstallGuideState,
+  type InstallGuideState,
+  type StorageLike,
+} from "./pwa-storage";
+
 
 /** «3 s quieto» de D-MB2-6: sin tocar, tipear ni scrollear. Más corto que la sugerencia de tablet (5 s, C-MB2-T). */
 export const INSTALL_AUTO_SHOW_QUIET_MS = 3000;
@@ -89,31 +98,4 @@ export function autoShowVerdict(i: AutoShowInput): AutoShowVerdict {
 
 export function shouldAutoShow(i: AutoShowInput): boolean {
   return autoShowVerdict(i) === "show";
-}
-
-export type StorageLike = { getItem(key: string): string | null; setItem(key: string, value: string): void };
-
-/** `localStorage` del navegador o null (Safari privado / datos bloqueados tiran al ACCEDER, no solo al escribir). */
-export function safeLocalStorage(): StorageLike | null {
-  try {
-    return typeof window !== "undefined" ? window.localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
-export function readInstallGuideState(storage: StorageLike | null): string | null {
-  try {
-    return storage?.getItem(INSTALL_GUIDE_KEY) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export function writeInstallGuideState(storage: StorageLike | null, state: InstallGuideState): void {
-  try {
-    storage?.setItem(INSTALL_GUIDE_KEY, state);
-  } catch {
-    /* sin storage: la guía vuelve a abrirse en el próximo ingreso; el launcher igual la abre una sola vez por sesión */
-  }
 }

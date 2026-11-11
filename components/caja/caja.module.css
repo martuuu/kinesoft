@@ -49,6 +49,9 @@
 .step {
   display: inline-grid;
   place-items: center;
+  /* [MB2-ZG] Sin encogerse: en una fila flex, una fecha larga («miércoles 11 de noviembre») apretaba la flecha a
+     42 px a 360 (el ancho de 44 del celular pasaba a ser una sugerencia). Medido por el tap audit del cierre. */
+  flex: none;
   width: 36px;
   height: 36px;
   border-radius: 999px;

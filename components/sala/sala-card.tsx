@@ -15,6 +15,8 @@ import { fmtHour, type BookingDTO } from "@/components/agenda/agenda-utils";
 import { MoneyBadge } from "@/components/agenda/grid/money-badge";
 import { useMoneyViewer } from "@/components/agenda/grid/money-viewer-context";
 import { toARDateKey } from "@/lib/datetime-ar";
+// [MB2-ZF2] ZA-M4: 44 en tablet (natural y forzado) para los controles del string `sala-css.ts`.
+import salaStyles from "./sala.module.css";
 
 export type SalaCardContext =
   | { kind: "practitioner"; name: string; initials: string }
@@ -167,7 +169,7 @@ function SalaCardImpl({ entry, now, context, pending, pulseKey, onAction }: Sala
                 <button
                   key={a}
                   type="button"
-                  className="sala-btn"
+                  className={`sala-btn ${salaStyles.tap44}`}
                   data-kind={kind}
                   aria-label={label}
                   disabled={pending}

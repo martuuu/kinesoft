@@ -10,11 +10,11 @@
  * `preventDefault()` saca el mini-infobar de Chrome Android: la invitación es la guía (D-MB2-6), no dos avisos
  * distintos. El ícono de instalar de la barra de direcciones de escritorio y el «Instalar app» del menú siguen igual.
  *
- * Apto para superficies públicas: solo React (para el hook) y `lib/pwa-install-core` (guard
+ * Apto para superficies públicas: solo React (para el hook) y `lib/pwa-storage` (guard
  * `tests/unit/mb2-install-guide-public.test.ts`).
  */
 import { useSyncExternalStore } from "react";
-import { writeInstallGuideState, type StorageLike } from "@/lib/pwa-install-core";
+import { writeInstallGuideState, type StorageLike } from "@/lib/pwa-storage";
 
 /** El evento de Chromium (no está en lib.dom). */
 type BeforeInstallPromptEvent = Event & {

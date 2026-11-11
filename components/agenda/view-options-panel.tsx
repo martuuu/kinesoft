@@ -6,6 +6,8 @@ import { AGENDA_PLAN_SCOPES, AGENDA_PLAN_SCOPE_LABEL, type AgendaPlanScope, type
 import type { AgendaViewZoom } from "@/lib/preferences-constants";
 import { useAlertPrefs } from "@/components/providers/arrival-alerts";
 import { SOUND_BLOCKED_NOTE } from "@/components/providers/arrival-alerts-constants";
+import { Switch } from "@/components/ui/switch";
+import styles from "./view-options-panel.module.css";
 
 /**
  * [AS-0z] T3a-0z3 · Contenido del menú «Vista» de la agenda (densidad, franja, turnos de plan, mostrar, avisos).
@@ -39,9 +41,19 @@ export type ViewOptionsPanelProps = {
   setZoom?: (z: AgendaViewZoom) => void;
   planScope?: AgendaPlanScope | null;
   setPlanScope?: (s: AgendaPlanScope) => void;
+  /**
+   * [MB2-ZF1] (ZB-M2) `sheet` = adentro de la hoja «⋯» del celular: grupos blancos con filas de 44 y switches, como el
+   * resto de la hoja (`.k-sheet-group`, prototipo `agenda-390.html`). `menu` (default) = el menú «Vista» de escritorio,
+   * igual que siempre.
+   */
+  variant?: "menu" | "sheet";
 };
 
-export function ViewOptionsPanel({
+export function ViewOptionsPanel(props: ViewOptionsPanelProps) {
+  return props.variant === "sheet" ? <ViewOptionsSheet {...props} /> : <ViewOptionsMenuBody {...props} />;
+}
+
+function ViewOptionsMenuBody({
   density,
   setDensity,
   visibility,
@@ -217,6 +229,123 @@ export function ViewOptionsPanel({
         El encabezado de días (tira + grilla) se elige en Apariencia, en la sección «Vista semanal de la agenda».
       </div>
     </>
+  );
+}
+
+/**
+ * [MB2-ZF1] (ZB-M2) Las mismas opciones con el estilo de la hoja «⋯»: cada bloque es un grupo blanco (`.k-sheet-group`)
+ * con filas de 44. Densidad, franja y turnos son filas con el círculo de «elegido» (como «Vista» arriba en la hoja);
+ * «Mostrar» usa el `Switch` de las primitivas (antes checkboxes nativos). «El encabezado de días (tira + grilla)…» se
+ * esconde bajo 768 (`.tiraNote`): ahí la agenda no tiene tira (E3) y la frase era falsa; si la hoja queda abierta al
+ * agrandar la ventana, vuelve a valer y se ve.
+ */
+function ViewOptionsSheet({
+  density,
+  setDensity,
+  visibility,
+  setVisibility,
+  zoom,
+  setZoom,
+  planScope,
+  setPlanScope,
+}: ViewOptionsPanelProps) {
+  return (
+    <>
+      <SheetChoice
+        label="Densidad"
+        value={density}
+        options={[
+          { value: "comfortable", label: "Cómoda" },
+          { value: "compact", label: "Compacta" },
+        ]}
+        onChange={setDensity}
+      />
+      {zoom != null && setZoom && (
+        <SheetChoice
+          label="Franja"
+          ariaLabel="Duración de cada fila"
+          value={zoom}
+          options={ZOOMS.map((z) => ({ value: z, label: `${z} min` }))}
+          onChange={setZoom}
+        />
+      )}
+      {planScope != null && setPlanScope && (
+        <SheetChoice
+          label="Turnos"
+          ariaLabel="Resaltar turnos de plan o sueltos"
+          hint="Resalta esos turnos y atenúa el resto; no oculta ninguno."
+          value={planScope}
+          options={AGENDA_PLAN_SCOPES.map((sc) => ({ value: sc, label: AGENDA_PLAN_SCOPE_LABEL[sc] }))}
+          onChange={setPlanScope}
+        />
+      )}
+      <h4 className={styles.eyebrow}>Mostrar</h4>
+      <div className={`k-sheet-group ${styles.group}`}>
+        <SheetSwitch
+          label="Mostrar cancelados"
+          on={visibility.showCancelled}
+          onChange={() => setVisibility({ ...visibility, showCancelled: !visibility.showCancelled })}
+        />
+        <SheetSwitch
+          label="Mostrar ausentes"
+          on={visibility.showNoShow}
+          onChange={() => setVisibility({ ...visibility, showNoShow: !visibility.showNoShow })}
+        />
+      </div>
+      <AvisosMenuSection />
+      <div className={`k-sheet-group ${styles.group}`}>
+        <Link href="/agenda/ocupacion" className="k-sheet-row">
+          Ocupación
+        </Link>
+      </div>
+      <p className={`${styles.hint} ${styles.tiraNote}`}>
+        El encabezado de días (tira + grilla) se elige en Apariencia, en la sección «Vista semanal de la agenda».
+      </p>
+    </>
+  );
+}
+
+function SheetChoice<T extends string | number>({
+  label,
+  ariaLabel,
+  hint,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  ariaLabel?: string;
+  hint?: string;
+  value: T;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <>
+      <h4 className={styles.eyebrow}>{label}</h4>
+      {/* `group` + `aria-pressed` (ZA-B2): cada fila aplica al tocarla, sin flechas de radiogroup. */}
+      <div role="group" aria-label={ariaLabel ?? label} className={`k-sheet-group ${styles.group}`}>
+        {options.map((o) => {
+          const on = o.value === value;
+          return (
+            <button key={String(o.value)} type="button" aria-pressed={on} className={`k-sheet-row ${styles.row}`} onClick={() => onChange(o.value)}>
+              <span className={styles.check} aria-hidden="true" />
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+      {hint && <p className={styles.hint}>{hint}</p>}
+    </>
+  );
+}
+
+function SheetSwitch({ label, on, onChange }: { label: string; on: boolean; onChange: () => void }) {
+  return (
+    <div className={`k-sheet-row ${styles.switchRow}`}>
+      <span className={styles.switchLabel}>{label}</span>
+      <Switch on={on} onChange={onChange} aria-label={label} />
+    </div>
   );
 }
 

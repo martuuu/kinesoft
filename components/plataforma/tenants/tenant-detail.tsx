@@ -11,6 +11,7 @@
  */
 import Link from "next/link";
 import { Tag } from "@/components/ui/tag";
+import { IconArrow } from "@/components/ui/icons";
 import type { PlatformTenantDetail } from "@/lib/platform-tenants-types";
 import { formatDateAR } from "@/lib/format";
 import {
@@ -165,9 +166,16 @@ export function TenantSummaryView({ detail: d, seats }: { detail: PlatformTenant
       <Section
         title="Últimos cambios desde Plataforma"
         action={
-          // MB2-PLAT: medía 135×19; se toca en 44 (`h.hit`).
-          <Link href={tenantTabHref(d.id, "actividad")} className={h.hit} style={{ ...linkStyle, display: "inline-block" }}>
-            Ver toda la actividad →
+          // MB2-PLAT: medía 135×19; se toca en 44 (`h.hit`). [MB2-ZF2] fila 57: flecha como ícono oculto al lector.
+          <Link
+            href={tenantTabHref(d.id, "actividad")}
+            className={h.hit}
+            style={{ ...linkStyle, display: "inline-flex", alignItems: "center", gap: 4 }}
+          >
+            Ver toda la actividad
+            <span aria-hidden="true" style={{ display: "inline-flex" }}>
+              <IconArrow size={12} />
+            </span>
           </Link>
         }
       >

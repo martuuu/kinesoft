@@ -54,7 +54,7 @@ vi.mock("next/dynamic", () => ({
 import { Sidebar } from "@/components/layout/sidebar";
 import { TopBar } from "@/components/layout/topbar";
 import { MobileBar } from "@/components/layout/mobile-bar";
-import { TopbarAccountMenu } from "@/components/layout/topbar-account-menu";
+import { TopbarAccountMenu, loadAccountPanel } from "@/components/layout/topbar-account-menu";
 import { TenantChoiceProvider, TenantSwitcher } from "@/components/layout/tenant-switcher";
 import { TenantBrandProvider, type TenantBrand } from "@/components/layout/tenant-brand-context";
 import * as tenantLogoModule from "@/components/layout/tenant-logo";
@@ -95,6 +95,8 @@ const srcOf = (tag: string) => tag.match(/\ssrc="([^"]*)"/)?.[1]?.replace(/&amp;
 const brandBox = (html: string) => html.match(/<span[^>]*data-shell-brand[^>]*>/)?.[0] ?? "";
 
 beforeAll(async () => {
+  // [MB2-ZF1] (ZA-M1) El panel del menú de cuenta baja aparte: sin effects, se espera antes de dibujar el menú abierto.
+  await loadAccountPanel();
   await Promise.all(dyn.pending);
 });
 

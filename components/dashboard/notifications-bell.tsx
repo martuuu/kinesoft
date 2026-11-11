@@ -24,7 +24,7 @@ import {
 } from "@/lib/notifications-live";
 import { useUiTier } from "@/components/layout/ui-prefs-context";
 import { UI_PREFS_EVENT } from "@/lib/ui-tier";
-import dash from "./dashboard.module.css";
+import bell from "./notifications-bell.module.css";
 
 /**
  * [CF2-ZF4] El contenido del desplegable (`NotificationsPanel`) baja aparte (`./notifications-panel`): la campana va en
@@ -374,7 +374,7 @@ export function NotificationsBell({ placement = "below" }: { placement?: "below"
         aria-haspopup="true"
         aria-expanded={open}
         // MB-1d: `.tap` = 44 px de área táctil < 768. MB2-CHROME: `k-hit44` = 44 también en tablet (riel; E4).
-        className={`k-glass ${dash.tap} k-hit44`}
+        className={`k-glass ${bell.tap} k-hit44`}
         style={{
           width: 36,
           height: 36,

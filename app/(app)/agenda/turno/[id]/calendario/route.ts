@@ -7,6 +7,7 @@ import { givenWordsOf } from "@/lib/patient-short-name";
 import { displayMemberName } from "@/lib/display-name";
 import { readIdleShellState } from "@/lib/idle-logout-internal";
 import { rateLimit } from "@/lib/rate-limit";
+import { env } from "@/lib/env";
 import {
   buildBookingIcs,
   calendarFileName,
@@ -57,7 +58,12 @@ function icsStatus(status: string): IcsStatus {
   return status === "PENDING" ? "TENTATIVE" : "CONFIRMED";
 }
 
-export async function GET(req: Request, { params }: { params: { id: string } }): Promise<Response> {
+/** «Dirección, Ciudad» de la sede (la misma forma que arma el drawer con `locationAddresses`). */
+function locationAddressOf(l: { address: string | null; city: string | null } | null): string | null {
+  return [l?.address, l?.city].map((s) => s?.trim()).filter(Boolean).join(", ") || null;
+}
+
+export async function GET(_req: Request, { params }: { params: { id: string } }): Promise<Response> {
   if ((await readIdleShellState()).kind === "expired") return plain(401, "Unauthorized");
   const actor = await tryGetActor();
   if (!actor) return plain(401, "Unauthorized");
@@ -67,8 +73,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }):
   const rl = await rateLimit(`ics:booking:${actor.userId}`, RATE);
   if (!rl.ok) return plain(429, "Too many requests", { "Retry-After": String(Math.ceil(rl.retryAfterMs / 1000)) });
 
-  const booking = await runWithRls(actor.tenantId, (tx) =>
-    tx.booking.findFirst({
+  const loaded = await runWithRls(actor.tenantId, async (tx) => {
+    const booking = await tx.booking.findFirst({
       where: { id: params.id, tenantId: actor.tenantId, AND: [notLapsedPublicHoldWhere(new Date())] },
       select: {
         id: true,
@@ -85,9 +91,22 @@ export async function GET(req: Request, { params }: { params: { id: string } }):
         practitioner: { select: { user: { select: { fullName: true } } } },
         location: { select: { name: true, address: true, city: true } },
       },
-    })
-  );
-  if (!booking) return plain(404, "Not found");
+    });
+    // [MB2-ZF2] ZA-B3 · paridad con el drawer: un turno sin `locationId` es de la sede PRINCIPAL y la agenda (y el link
+    // de Google del drawer) lo rotulan con ella (`lib/bookings.ts`: `locationName` = principal). Sin esto el `.ics` de
+    // ese turno salía sin LOCATION y el de Google con el nombre: el mismo turno, dos eventos distintos. Como la agenda,
+    // la principal sale aunque esté inactiva (el turno ya está ahí).
+    const location =
+      booking && !booking.location
+        ? await tx.location.findFirst({
+            where: { tenantId: actor.tenantId, isPrimary: true },
+            select: { name: true, address: true, city: true },
+          })
+        : booking?.location ?? null;
+    return booking ? { booking, location } : null;
+  });
+  if (!loaded) return plain(404, "Not found");
+  const { booking, location } = loaded;
 
   const caps = await memberCapabilitiesForActor(actor);
   if (!caps.has("agenda.viewAll") && !isActorPractitioner(actor, booking.practitionerId)) return plain(404, "Not found");
@@ -103,10 +122,13 @@ export async function GET(req: Request, { params }: { params: { id: string } }):
     patient: p
       ? { patientName: `${p.firstName} ${p.lastName}`, patientGivenWords: givenWordsOf(p.firstName) }
       : booking.guestName,
-    locationName: booking.location?.name ?? null,
-    locationAddress: [booking.location?.address, booking.location?.city].filter(Boolean).join(", ") || null,
+    locationName: location?.name ?? null,
+    locationAddress: locationAddressOf(location),
     telemedicine: booking.isTelemedicine,
-    appUrl: new URL(req.url).origin,
+    // [MB2-ZF2] ZA-B3: el origen canónico de la app y no el host del request. `req.url` lo arma el server con el
+    // `Host` que mandó el cliente (o el de un preview/proxy): el link «Ver en la agenda» quedaba guardado en el
+    // calendario de la persona apuntando a ese host. Mismo criterio que los mails (`NEXT_PUBLIC_APP_URL`).
+    appUrl: env.NEXT_PUBLIC_APP_URL,
   });
   const body = buildBookingIcs({
     uid: event.uid,

@@ -1297,6 +1297,13 @@ select.k-input { appearance: none; padding-right: 40px;
     display: none;
   }
 }
+/* [MB2-ZF1] (ZB-B1) Con un diálogo modal abierto (el panel de «Nuevo turno», el Drawer a pantalla completa) el FAB se
+   transparentaba a través del vidrio del panel: una acción que no se puede tocar (el fondo la tapa) pero se ve.
+   `visibility` y no `display`: no mueve nada y al cerrar vuelve en el mismo lugar. `:has()` y no un atributo propio:
+   cualquier modal (Drawer, Modal, hoja) ya lleva `aria-modal="true"`. */
+html:has([aria-modal="true"]) .k-fab {
+  visibility: hidden;
+}
 @media (prefers-reduced-motion: reduce) {
   .k-fab,
   .k-toaster {

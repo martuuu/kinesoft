@@ -1,107 +1,127 @@
 {
-  "measuredAt": "2026-11-10 · árbol MB2-W3 sobre HEAD 737d9b9 · MB2_TAP_UPDATE=1",
+  "measuredAt": "2026-11-11 · HEAD bb07cf6 · MB2_TAP_UPDATE=1",
   "criterion": "measureTapTargets (tests/e2e/support/mb2.ts): interactivos visibles de la página entera con alto o ancho < 44 px; excluye [data-tap-exempt] y links inline en prosa. Criterio de R-MB (wip-20/mb2-relevamiento.md).",
   "widths": [
     360,
     390,
-    768
+    768,
+    "1024t"
   ],
   "counts": {
     "secretaria/agenda-dia": {
       "360": 0,
       "390": 0,
-      "768": 31
+      "768": 31,
+      "1024t": 32
     },
     "secretaria/agenda-recepcion": {
       "360": 0,
       "390": 0,
-      "768": 9
+      "768": 9,
+      "1024t": 14
     },
     "secretaria/dashboard": {
       "360": 0,
       "390": 0,
-      "768": 0
+      "768": 0,
+      "1024t": 0
     },
     "secretaria/pacientes": {
       "360": 1,
       "390": 1,
-      "768": 10
+      "768": 10,
+      "1024t": 10
     },
     "secretaria/sala": {
       "360": 0,
       "390": 0,
-      "768": 36
+      "768": 0,
+      "1024t": 0
     },
     "titular/agenda-dia": {
       "360": 0,
       "390": 0,
-      "768": 25
+      "768": 25,
+      "1024t": 29
     },
     "titular/agenda-mes": {
       "360": 0,
       "390": 0,
-      "768": 6
+      "768": 6,
+      "1024t": 11
     },
     "titular/agenda-pro": {
       "360": 0,
       "390": 0,
-      "768": 9
+      "768": 9,
+      "1024t": 14
     },
     "titular/agenda-recepcion": {
       "360": 0,
       "390": 0,
-      "768": 9
+      "768": 9,
+      "1024t": 14
     },
     "titular/agenda-semana": {
       "360": 7,
       "390": 7,
-      "768": 22
+      "768": 22,
+      "1024t": 34
     },
     "titular/caja": {
       "360": 0,
       "390": 0,
-      "768": 0
+      "768": 0,
+      "1024t": 0
     },
     "titular/config-general": {
       "360": 0,
       "390": 0,
-      "768": 0
+      "768": 0,
+      "1024t": 0
     },
     "titular/config-miagenda": {
       "360": 0,
       "390": 0,
-      "768": 0
+      "768": 0,
+      "1024t": 0
     },
     "titular/dashboard": {
       "360": 0,
       "390": 0,
-      "768": 0
+      "768": 0,
+      "1024t": 0
     },
     "titular/pacientes": {
       "360": 1,
       "390": 1,
-      "768": 10
+      "768": 10,
+      "1024t": 10
     },
     "titular/perfil-evoluciones": {
       "360": 0,
       "390": 0,
-      "768": 0
+      "768": 0,
+      "1024t": 0
     },
     "titular/perfil-resumen": {
       "360": 3,
       "390": 3,
-      "768": 3
+      "768": 3,
+      "1024t": 3
     },
     "titular/sala": {
       "360": 0,
       "390": 0,
-      "768": 36
+      "768": 0,
+      "1024t": 0
     }
   },
   "totals": {
     "360": 12,
     "390": 12,
-    "768": 206
+    "768": 134,
+    "1024t": 171
   },
-  "total": 230
+  "total": 329
 }

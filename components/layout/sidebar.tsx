@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 import { m } from "framer-motion";
 import { createPortal } from "react-dom";
@@ -20,16 +21,18 @@ import {
   IconPalette,
   IconPlans,
   IconTag,
+  IconMenu,
 } from "@/components/ui/icons";
 import { IconWallet } from "@/components/ui/icon-wallet";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ComponentType, type FocusEvent, type PointerEvent, type ReactNode } from "react";
-import { navFor, type NavIconKey, type NavItem } from "@/lib/nav";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type FocusEvent, type PointerEvent, type ReactNode } from "react";
+import { navFit, navFor, type NavIconKey, type NavItem } from "@/lib/nav";
 import type { Capability } from "@/lib/capabilities";
 import type { TenantModule } from "@/lib/tenant-modules";
 import { useTenantModules } from "./tenant-modules-context";
 import { TenantSwitcher } from "./tenant-switcher";
 import { ShellBrandMark } from "./shell-brand-mark";
 import { useTenantBrand } from "./tenant-brand-context";
+import { useUiTier } from "./ui-prefs-context";
 import styles from "./shell.module.css";
 
 /**
@@ -138,6 +141,59 @@ export function activeNavHref(
 }
 
 /**
+ * [MB2-ZF1] (ZB-A1, hallazgo 9) «Más» del riel de tablet. El riel es de alto completo y a 1024×625 (el navegador de un
+ * monitor de recepción) la Titular de Kinesiología tiene 10 secciones + Configuración, ⌘K, campana y avatar: «Caja»
+ * quedaba cortada y «Cobros» fuera de la pantalla, sin scroll visible ni otra forma de llegar. Ahora lo que no entra
+ * por alto se muda a «Más» (la misma hoja que «Más» del celular, con esas secciones).
+ *
+ * Se decide MIDIENDO en el cliente: cuánto entra depende del alto de la ventana, de la fuente, del rol y de los
+ * módulos, y el server no sabe nada de eso. El HTML del server sale con todas las secciones y sin «Más» (en escritorio
+ * no cambia nada); en tablet, antes de pintar, se miden y las que sobran llevan `.railCut` (ocultas solo en el riel).
+ *
+ * Para medir, `data-rail-measure` en la lista vuelve a mostrar las cortadas un instante (lectura síncrona: no llega a
+ * pintarse) y se toman sus altos reales («Terapia Manual» va en dos líneas y mide más). La lista es `flex: 1` con base 0:
+ * su alto no depende de cuántos ítems tiene adentro, así que esconder unos no cambia lo disponible y no oscila.
+ */
+export const RAIL_MEASURE_ATTR = "data-rail-measure";
+
+/** Lo mínimo de la `<nav>` del riel para medir (testeable con un objeto, sin DOM). */
+export type RailNavLike = {
+  clientHeight: number;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+  querySelectorAll(selector: string): ArrayLike<{ offsetHeight: number }>;
+};
+
+/**
+ * Cuántas secciones entran en el riel (`null` = todas, sin «Más»). `gap` = el `row-gap` de la lista. «Más» es un ítem de
+ * una línea: mide lo que el más bajo de la lista.
+ */
+export function measureRailFit(nav: RailNavLike, gap: number): number | null {
+  const available = nav.clientHeight;
+  // Oculto (escritorio, celular): no hay nada que medir.
+  if (available <= 0) return null;
+  nav.setAttribute(RAIL_MEASURE_ATTR, "");
+  let sizes: number[];
+  try {
+    sizes = Array.from(nav.querySelectorAll("[data-rail-item]"), (el) => el.offsetHeight);
+  } finally {
+    nav.removeAttribute(RAIL_MEASURE_ATTR);
+  }
+  if (sizes.length === 0) return null;
+  const n = navFit(sizes, available, gap, Math.min(...sizes));
+  return n >= sizes.length ? null : n;
+}
+
+// En el server no hay layout: `useEffect` (no corre) en lugar del aviso de `useLayoutEffect` (mismo molde que topbar.tsx).
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+// La hoja de «Más» es la del celular (`mobile-nav-drawer.tsx`): baja recién al primer toque, como desde la barra
+// inferior (C-PF2: en escritorio nunca se descarga). Mismo chunk que el de la barra.
+const loadRailMore = () => import("./mobile-nav-drawer");
+const preloadRailMore = () => void loadRailMore().catch(() => {});
+const RailMoreSheet = dynamic(() => loadRailMore().then((m) => m.MobileNavDrawer), { ssr: false, loading: () => null });
+
+/**
  * Tooltip propio del sidebar contraído (S3 de VX0-b): antes era el `title` del navegador, que no aparece con el
  * teclado y tarda ~1 s con el mouse. Sale por portal con `position: fixed` (la lista del nav tiene `overflow-y: auto` y
  * recortaba cualquier hijo absoluto). Es solo visual: el nombre accesible lo da el `aria-label` del ítem. Escape lo
@@ -229,6 +285,8 @@ type SidebarProps = {
    * mismo que la campana: el sidebar se renderiza suelto en tests y el lanzador arrastra el chunk de ⌘K).
    */
   search?: ReactNode;
+  /** [MB2-ZF1] Nombre del usuario para el encabezado de la hoja «Más» del riel (como la del celular). */
+  userName?: string;
 };
 
 /**
@@ -246,6 +304,7 @@ export function Sidebar({
   bell,
   account,
   search,
+  userName,
 }: SidebarProps & { className?: string }) {
   const w = collapsed ? 64 : 232;
   return (
@@ -262,10 +321,15 @@ export function Sidebar({
         onOpenAppearance={onOpenAppearance}
         onPreloadAppearance={onPreloadAppearance}
         bell={bell}
+        railMore
+        userName={userName}
       />
-      {/* MB2-CHROME: ⌘K y la cuenta, solo en el riel de tablet (abajo, con la campana entre los dos: `order` en
-          shell.module.css). Fuera del `SidebarBody` porque el Drawer móvil lo reusa y ahí no van. */}
+      {/* MB2-CHROME: ⌘K, campana y cuenta, solo en el riel de tablet (abajo). Fuera del `SidebarBody`, que en escritorio
+          lleva la campana arriba. [MB2-ZF1] (ZA-M3, WCAG 2.4.3 / 1.3.2): la campana del riel va ACÁ, entre ⌘K y el
+          avatar, en el orden del DOM; antes era la de arriba bajada con `order:` y el Tab pasaba por ella antes que por
+          las secciones. Son dos instancias (escritorio y riel), pero solo pide la visible (`createBellGate`). */}
       {search && <div className={`${styles.railOnly} ${styles.railSearch}`}>{search}</div>}
+      {bell && <div className={`${styles.railOnly} ${styles.railBell}`}>{bell}</div>}
       {account && <div className={`${styles.railOnly} ${styles.railAccount}`}>{account}</div>}
     </aside>
   );
@@ -281,7 +345,11 @@ export function SidebarBody({
   animatedPill = true,
   footerExtra,
   bell,
+  railMore = false,
+  userName,
 }: SidebarProps & {
+  /** [MB2-ZF1] (ZB-A1) Medir el alto en el riel de tablet y mudar a «Más» lo que no entra. Solo el `<aside>`. */
+  railMore?: boolean;
   /** Drawer móvil: cerrar al tocar un destino. */
   onNavigate?: () => void;
   /**
@@ -323,6 +391,40 @@ export function SidebarBody({
   };
   const appearanceTip = bind("Apariencia");
 
+  // ── [MB2-ZF1] (ZB-A1) Lo que entra en el riel. `useUiTier` es comportamiento (cuándo medir), no markup: el server y el
+  // primer render pintan todo, y la medición corre antes de pintar.
+  const tier = useUiTier();
+  const navRef = useRef<HTMLElement | null>(null);
+  const [railFit, setRailFit] = useState<number | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreMounted, setMoreMounted] = useState(false);
+  const mainKey = main.map((it) => it.href).join("|");
+  const measureRail = useRef(() => {});
+  measureRail.current = () => {
+    const nav = navRef.current;
+    if (!nav) return;
+    setRailFit(measureRailFit(nav, parseFloat(getComputedStyle(nav).rowGap) || 0));
+  };
+  useIsoLayoutEffect(() => {
+    setRailFit(null);
+    if (!railMore || tier !== "tablet") return;
+    const nav = navRef.current;
+    if (!nav) return;
+    const measure = () => measureRail.current();
+    measure();
+    // La fuente web cambia el alto de los rótulos de dos líneas al cargar.
+    void document.fonts?.ready.then(measure, () => {});
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [railMore, tier, mainKey]);
+  // Navegar (también desde la hoja) la cierra.
+  useEffect(() => setMoreOpen(false), [pathname]);
+  const shown = railFit ?? main.length;
+  const cut = main.slice(shown);
+  const moreOn = cut.some((it) => it.href === active);
+
   return (
     <>
       <div className={collapsed ? `${styles.brand} ${styles.brandCollapsed}` : styles.brand}>
@@ -356,18 +458,24 @@ export function SidebarBody({
       <div className={styles.switcherSlot}>
         <TenantSwitcher collapsed={collapsed} />
       </div>
-      {bell && <div className={collapsed ? `${styles.bellSlot} ${styles.bellSlotCollapsed}` : styles.bellSlot}>{bell}</div>}
-      <nav aria-label="Secciones" className={styles.navList} style={{ alignItems: collapsed ? "center" : "stretch" }}>
-        {main.map((it) => {
+      {/* [MB2-ZF1] (ZA-M3) En el riel esta campana se esconde (`railHide`) y se ve la del pie (`Sidebar`). */}
+      {bell && (
+        <div className={[styles.bellSlot, collapsed && styles.bellSlotCollapsed, styles.railHide].filter(Boolean).join(" ")}>
+          {bell}
+        </div>
+      )}
+      <nav ref={navRef} aria-label="Secciones" className={styles.navList} style={{ alignItems: collapsed ? "center" : "stretch" }}>
+        {main.map((it, i) => {
           const on = active === it.href;
           const I = NAV_ICONS[it.icon];
           return (
             <Link
               key={it.href}
               href={it.href}
+              data-rail-item={railMore || undefined}
               aria-current={on ? "page" : undefined}
               aria-label={collapsed ? it.label : undefined}
-              className={itemClass(on ? styles.navItemOn : undefined)}
+              className={[itemClass(on ? styles.navItemOn : undefined), i >= shown && styles.railCut].filter(Boolean).join(" ")}
               onClick={go}
               {...bind(it.label)}
             >
@@ -390,7 +498,44 @@ export function SidebarBody({
             </Link>
           );
         })}
+        {/* [MB2-ZF1] (ZB-A1) «Más» del riel: solo existe después de medir en tablet (nunca en el HTML del server) y solo
+            se ve en el riel (`railOnly`). Activo si la pantalla actual es una de las que se mudaron. */}
+        {railMore && cut.length > 0 && (
+          <button
+            type="button"
+            data-rail-more
+            aria-haspopup="dialog"
+            aria-expanded={moreOpen}
+            className={`${styles.navButton} ${itemClass(moreOn ? styles.navItemOn : undefined)} ${styles.railOnly}`}
+            onClick={() => {
+              hide();
+              setMoreMounted(true);
+              setMoreOpen(true);
+            }}
+            onPointerEnter={preloadRailMore}
+            onPointerDown={preloadRailMore}
+            onFocus={preloadRailMore}
+          >
+            {moreOn && <span className={styles.activePill} />}
+            <span className={styles.navItemInner}>
+              <IconMenu size={18} />
+              <NavLabel label="Más" />
+            </span>
+          </button>
+        )}
       </nav>
+      {moreMounted && (
+        <RailMoreSheet
+          open={moreOpen}
+          onClose={() => setMoreOpen(false)}
+          // Plataforma ya está en el pie del riel: la hoja no la repite.
+          isPlatformAdmin={false}
+          caps={caps}
+          onOpenAppearance={onOpenAppearance}
+          userName={userName}
+          sections={cut}
+        />
+      )}
       <div className={styles.footer} style={{ alignItems: collapsed ? "center" : "stretch" }}>
         {isPlatformAdmin && (
           <Link

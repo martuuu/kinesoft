@@ -45,3 +45,14 @@
     height: 44px;
   }
 }
+
+/* [MB2-ZF2] fila 41: el editor sube la barra a 44 en tablet (natural y forzado) aunque el puntero sea fino; el
+   esqueleto mide lo mismo para que el swap textarea → editor no salte. */
+@media (--k-tablet-down) {
+  .bar {
+    min-height: 53px;
+  }
+  .btn {
+    height: 44px;
+  }
+}

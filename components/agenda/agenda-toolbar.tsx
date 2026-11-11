@@ -2,12 +2,13 @@
 
 import { useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { m } from "framer-motion";
 import { DUR, EASE_OUT } from "@/lib/motion";
 import { Button, buttonClassName } from "@/components/ui/button";
-import { IconChevL, IconChevR, IconPlus } from "@/components/ui/icons";
+import { IconChevL, IconChevR, IconClock, IconPlus } from "@/components/ui/icons";
 import type { AgendaPlanScope, AgendaVisibility } from "@/lib/agenda-filters";
-import type { ScopeHeading, ViewSegment } from "@/lib/agenda-client-state";
+import type { AggregatedDayLock, ScopeHeading, ViewSegment } from "@/lib/agenda-client-state";
 import { dayKeyOf, instantAt } from "@/lib/availability/day";
 import type { AgendaMode, AgendaViewZoom } from "@/lib/preferences-constants";
 import type { ModeOption } from "./mode-toggle";
@@ -112,6 +113,8 @@ export function AgendaToolbar({
   dayCounts,
   todayKey,
   onPickDay,
+  dayLocks,
+  deskLink,
 }: {
   anchor: Date;
   segment: ViewSegment;
@@ -164,6 +167,14 @@ export function AgendaToolbar({
   todayKey?: string;
   /** [MB2-AG] Día elegido en el calendario. Sin él, el selector no abre nada. */
   onPickDay?: (dayKey: string) => void;
+  /** [MB2-ZF1] (ZA-M2) Candado de cada día de la semana cargada, para marcarlo en el calendario del selector de día. */
+  dayLocks?: Readonly<Record<string, Pick<AggregatedDayLock, "status"> | undefined>>;
+  /**
+   * [MB2-ZF1] (ZB-M5, hallazgos 22 y 50) «Abrir escritorio de Recepción» (link a /sala) en Recepción: al final de la 2.ª
+   * fila, fuera de la fila de chips de la vista (ahí le quitaba el lugar a «Por cobrar · n · $ …», que quedaba cortado
+   * en tablet). Bajo 768 no se muestra: «Sala» ya está en la barra inferior y el renglón propio bajaba la primera card.
+   */
+  deskLink?: boolean;
 }) {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   // Cuáles se abrieron alguna vez (quedan montadas para animar el cierre).
@@ -363,6 +374,21 @@ export function AgendaToolbar({
           <span className={styles.grow2} aria-hidden="true" />
 
           {dayLock && <span className={styles.lockSlot}>{dayLock}</span>}
+          {deskLink && (
+            <span className={styles.deskSlot}>
+              <Link
+                href="/sala"
+                aria-label="Abrir escritorio de Recepción"
+                title="Abrir escritorio de Recepción"
+                className={buttonClassName({ variant: "ghost", className: styles.deskLink })}
+              >
+                <IconClock size={16} />
+                <span className={styles.deskText} aria-hidden="true">
+                  Escritorio de Recepción
+                </span>
+              </Link>
+            </span>
+          )}
 
           <button
             type="button"
@@ -416,6 +442,7 @@ export function AgendaToolbar({
           dayKey={dayKey}
           todayKey={todayKey ?? dayKey}
           counts={dayCounts ?? {}}
+          dayLocks={dayLocks}
           onPick={(k) => {
             close();
             if (k !== dayKey) onPickDay(k);

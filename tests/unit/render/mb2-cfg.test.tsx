@@ -170,7 +170,8 @@ function wrap(node: React.ReactNode) {
 
 describe("[MB2-CFG] áreas tocables de 44 en teléfono y tablet (CSS real por el plugin real)", () => {
   it("[MB2-CFG1] botones, selects e inputs de la página llegan a 44 también en tablet, y le ganan al inline", () => {
-    for (const body of both('.page button:not([role="switch"]):not([role="radio"])')) {
+    // [MB2-ZF2] fila 52: el selector excluye las cards de 64 de Profesionales (su `minHeight: 64` inline).
+    for (const body of both('.page button:not([role="switch"]):not([role="radio"]):not([style*="min-height:64px"]):not([style*="min-height: 64px"])')) {
       expect(body).toMatch(/min-height:\s*44px\s*!important/);
       expect(body).toMatch(/min-width:\s*44px\s*!important/);
     }

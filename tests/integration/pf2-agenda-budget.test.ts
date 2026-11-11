@@ -114,7 +114,14 @@ async function legacyAgendaProps(monday: string) {
       end: settings.businessHoursEnd,
       slotMinutes: settings.agendaSlotMinutes,
     },
-    locations: locations.map((l) => ({ id: l.id, name: l.name, isPrimary: l.isPrimary })),
+    // [MB2-ZG] ZA-B3: el catálogo de sedes suma «Dirección, Ciudad» para el link de Google del drawer (misma forma que
+    // la route del .ics). Es un agregado deliberado del cable, no un cambio de los lectores: el oráculo lo arma igual.
+    locations: locations.map((l) => ({
+      id: l.id,
+      name: l.name,
+      isPrimary: l.isPrimary,
+      address: [l.address, l.city].map((s) => s?.trim()).filter(Boolean).join(", ") || null,
+    })),
     rooms,
     capabilities: caps,
     agendaView: prefs,

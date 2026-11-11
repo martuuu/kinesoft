@@ -53,7 +53,7 @@ vi.mock("@/app/elegir-consultorio/choose-action", () => ({ chooseTenantAction: a
 
 import { Sidebar } from "@/components/layout/sidebar";
 import { MobileBar } from "@/components/layout/mobile-bar";
-import { TopbarAccountMenu } from "@/components/layout/topbar-account-menu";
+import { TopbarAccountMenu, loadAccountPanel } from "@/components/layout/topbar-account-menu";
 import { TenantChoiceProvider, TenantSwitcher } from "@/components/layout/tenant-switcher";
 import { DEFAULT_TENANT_BRAND, TenantBrandProvider, useTenantBrand, type TenantBrand } from "@/components/layout/tenant-brand-context";
 import { isTenantIdShape, tenantLogoUrl, tenantLogoVersion } from "@/lib/tenant-logo";
@@ -87,6 +87,8 @@ const attr = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([
 const unescape = (s: string | null) => s?.replace(/&amp;/g, "&") ?? null;
 
 beforeAll(async () => {
+  // [MB2-ZF1] (ZA-M1) El panel del menú de cuenta baja aparte: sin effects, se espera antes de dibujar el menú abierto.
+  await loadAccountPanel();
   await Promise.all(dyn.pending);
 });
 

@@ -164,17 +164,27 @@
   }
 }
 
-/* Celular: el link al escritorio de Recepción vuelve a su renglón (a 390 no entra al lado de los chips). */
+/* Celular: una sola columna. [MB2-ZF1] (ZB-M5, hallazgo 22) Sin el link al escritorio de Recepción: «Sala» ya está en
+   la barra inferior y el renglón propio bajaba ~50 px la primera card. */
 @media (max-width: 767px) {
   .root {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  .root :global(.rcp-head),
   .root :global(.rcp-filters) {
     grid-row: auto;
     grid-column: 1 / -1;
   }
+  .root :global(.rcp-head) {
+    display: none;
+  }
+}
+
+/* [MB2-ZF1] (ZB-M5, hallazgo 50) Sin el link en la vista (la agenda lo lleva en su barra, `deskLink`), los chips ocupan
+   la fila entera: en tablet «Por cobrar · n · $ …» quedaba cortado al final. Especificidad (0,3,0): le gana a la
+   columna 1 de las reglas de tier sin depender del orden. */
+.root:not(:has(> :global(.rcp-head))) :global(.rcp-filters) {
+  grid-column: 1 / -1;
 }
 
 /* ── Cards (solo se ven en tablet y celular: `.rcp-m` es `display: none` en escritorio) ── */

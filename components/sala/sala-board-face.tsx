@@ -19,6 +19,8 @@ import { salaDayLabel } from "./sala-day-label";
 import { cashEntries, canCollectRow } from "@/lib/reception-desk-state";
 import { MoneyViewerContext } from "@/components/agenda/grid/money-viewer-context";
 import { loadSalaCashDrawer } from "./sala-faces";
+// [MB2-ZF2] ZA-M4: 44 en tablet (natural y forzado) para los controles del string `sala-css.ts`.
+import salaStyles from "./sala.module.css";
 
 /*
  * CF2 (D-CF2-3): el drawer «Por cobrar» no está en el primer pintado: va sin SSR y se monta la primera vez que se abre
@@ -185,11 +187,11 @@ export function SalaBoardFace({ live, initialGroupBy }: { live: SalaLiveWithBoar
             <strong>{SALA_COPY.noBookings}</strong>
             <p className="sala-empty-text">Cuando se cargue un turno para hoy, aparece acá en vivo.</p>
             <div className="sala-empty-actions">
-              <Link href="/agenda" className="k-btn k-btn-ghost sala-empty-btn">
+              <Link href="/agenda" className={`k-btn k-btn-ghost sala-empty-btn ${salaStyles.tap44}`}>
                 Ir a la agenda
               </Link>
               {viewer.canReception && (
-                <Link href="/agenda?new=1" className="k-btn k-btn-primary sala-empty-btn">
+                <Link href="/agenda?new=1" className={`k-btn k-btn-primary sala-empty-btn ${salaStyles.tap44}`}>
                   <IconPlus size={13} /> Nuevo turno
                 </Link>
               )}

@@ -221,6 +221,7 @@ export function BookingDrawer({
   practitionerName = null,
   rooms,
   primaryLocationId,
+  locationAddresses = null,
   onlineMoney = false,
   whatsapp = false,
 }: {
@@ -235,6 +236,11 @@ export function BookingDrawer({
   rooms?: readonly RoomOption[] | null;
   /** Sede principal: la de un turno con `locationId` null (para filtrar sus salas). */
   primaryLocationId?: string | null;
+  /**
+   * [MB2-ZF2] ZA-B3: «Dirección, Ciudad» por id de sede (catálogo de la agenda). Solo la usa «Agregar a mi calendario»
+   * para que Google lleve la misma ubicación que el `.ics` de la route. Sin él (o sin la sede) Google va con el nombre.
+   */
+  locationAddresses?: Readonly<Record<string, string>> | null;
   /**
    * P0-S07u: capabilities del actor (array del server). Solo las usa el
    * fallback de `bookingDrawerAccess` cuando la fila no trae
@@ -1101,7 +1107,12 @@ export function BookingDrawer({
           )}
 
           {/* MB2-BOOK (C-CAL): Google Calendar y `.ics` (route con permiso), la plataforma detectada primero. */}
-          <CalendarActions booking={booking} practitionerName={practitionerName} />
+          <CalendarActions
+            booking={booking}
+            practitionerName={practitionerName}
+            // Turno sin sede = la principal (como la agenda y la route del `.ics`).
+            locationAddress={locationAddresses?.[booking.locationId ?? primaryLocationId ?? ""] ?? null}
+          />
 
           <ShareActions booking={booking} />
 

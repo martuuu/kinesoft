@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { IconChevD, IconSearch } from "@/components/ui/icons";
 import { NotificationsBell } from "@/components/dashboard/notifications-bell";
 import { USER_NO_NAME } from "@/lib/display-name";
+import { navFit } from "@/lib/nav";
 import type { Capability } from "@/lib/capabilities";
 import { useTenantModules } from "./tenant-modules-context";
 import { TenantSwitcher } from "./tenant-switcher";
@@ -41,17 +42,7 @@ import styles from "./shell.module.css";
  * (`moreWidth`). Mismo orden que el sidebar: lo que se muda a «Más» es lo menos usado (el final de `lib/nav.ts`).
  */
 export function topbarFit(widths: readonly number[], available: number, gap: number, moreWidth: number): number {
-  const total = widths.reduce((sum, w, i) => sum + w + (i > 0 ? gap : 0), 0);
-  if (total <= available) return widths.length;
-  let used = moreWidth;
-  let n = 0;
-  for (const w of widths) {
-    const next = used + gap + w;
-    if (next > available) break;
-    used = next;
-    n++;
-  }
-  return n;
+  return navFit(widths, available, gap, moreWidth);
 }
 
 /** Gap del nav (= `.topNav` / `.topNavWrap`) y ancho de reserva de «Más» antes de poder medirlo. */

@@ -54,3 +54,28 @@ export function autohideStep(s: AutohideState, e: ScrollSample, opts: { reducedM
   const acc = s.acc < 0 ? s.acc + e.dy : e.dy;
   return { hidden: s.hidden && acc > -AUTOHIDE.showAfter, acc };
 }
+
+/**
+ * [MB2-ZF1] (ZB-M1) Scroll que hace la app y no el usuario (traer un día a la vista, el foco de un campo con error):
+ * mientras `<html>` lleva este atributo, el controlador anota la posición nueva pero no la cuenta como «scrolleó hacia
+ * abajo». Antes la Semana a 390 cargaba con un `scrollIntoView` del día de hoy y la barra se escondía sola, sin que nadie
+ * tocara la pantalla.
+ */
+export const AUTO_SCROLL_ATTR = "data-k-auto-scroll";
+
+type AttrRoot = { setAttribute(name: string, value: string): void; removeAttribute(name: string): void };
+
+/**
+ * `scrollIntoView` que no esconde la barra. El evento `scroll` de un salto instantáneo se despacha en el próximo cuadro
+ * (antes de los `requestAnimationFrame` de ese cuadro): el atributo se saca recién en el cuadro siguiente. Con `smooth`
+ * el scroll dura varios cuadros: no usar con esta función.
+ */
+export function scrollIntoViewQuietly(
+  el: { scrollIntoView(opts?: ScrollIntoViewOptions): void },
+  opts: ScrollIntoViewOptions,
+  env: { root: AttrRoot; raf: (cb: () => void) => unknown }
+): void {
+  env.root.setAttribute(AUTO_SCROLL_ATTR, "");
+  el.scrollIntoView({ ...opts, behavior: "instant" as ScrollBehavior });
+  env.raf(() => env.raf(() => env.root.removeAttribute(AUTO_SCROLL_ATTR)));
+}

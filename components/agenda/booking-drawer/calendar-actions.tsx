@@ -23,10 +23,17 @@ import type { DrawerBooking } from "./types";
 export function CalendarActions({
   booking,
   practitionerName = null,
+  locationAddress = null,
 }: {
   booking: Pick<DrawerBooking, "id" | "scheduledFor" | "durationMin" | "serviceName" | "patientId" | "patientName" | "status"> &
     Partial<Pick<DrawerBooking, "locationName" | "isTelemedicine">> & { patientGivenWords?: number | null };
   practitionerName?: string | null;
+  /**
+   * [MB2-ZF2] ZA-B3: «Dirección, Ciudad» de la sede del turno. La route del `.ics` manda nombre + dirección; sin esto el
+   * link de Google llevaba solo el nombre y el mismo turno quedaba con dos ubicaciones según el calendario. La resuelve
+   * el drawer con el catálogo de sedes de la agenda (`locationAddresses`); null = sin dirección cargada.
+   */
+  locationAddress?: string | null;
 }) {
   const [first, setFirst] = useState<CalendarKind>("google");
   const [origin, setOrigin] = useState<string | null>(null);
@@ -52,6 +59,7 @@ export function CalendarActions({
         ? booking.patientName
         : null,
     locationName: booking.locationName ?? null,
+    locationAddress,
     telemedicine: booking.isTelemedicine ?? false,
     appUrl: origin,
   });

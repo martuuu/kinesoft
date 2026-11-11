@@ -15,6 +15,8 @@ import {
 import { PractitionerBadge } from "@/components/agenda/grid/practitioner-badge";
 import { SalaCard, type SalaCardContext } from "./sala-card";
 import { FoldButton } from "./sala-fold";
+// [MB2-ZF2] ZA-M4: 44 en tablet (natural y forzado) para los controles del string `sala-css.ts`.
+import salaStyles from "./sala.module.css";
 
 type SalaColumnProps = {
   column: SalaColumnModel;
@@ -175,7 +177,7 @@ function SalaColumnImpl({
       {column.later.length > 0 && (
         <button
           type="button"
-          className="sala-later"
+          className={`sala-later ${salaStyles.tap44}`}
           aria-expanded={laterOpen}
           aria-controls={listId}
           onClick={() => onToggleLater(column.id)}

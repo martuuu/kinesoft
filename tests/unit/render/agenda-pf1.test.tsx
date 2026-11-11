@@ -187,7 +187,9 @@ describe("[PF1.1-agenda-a] Semana (G2): líneas compactas si entran, agregado su
     expect(html).not.toContain('data-week-cell="aggregate"');
     expect(html).toMatch(/data-week-line[^>]*border-left:3px solid #3d74b5/);
     expect(html).toMatch(/data-week-line[^>]*background:var\(--warn-bg\)/);
-    expect(html).toContain(">Paciente a<");
+    // [MB2-ZF1] (filas 10/48) la línea dice el nombre corto («Paciente A.»); el completo queda en el `title`.
+    expect(html).toContain(">Paciente A.<");
+    expect(html).toMatch(/title="[^"]*Paciente a ·/);
     expect(html).not.toContain("background:var(--sky-700)");
   });
 

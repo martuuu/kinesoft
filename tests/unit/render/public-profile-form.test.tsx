@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /**
@@ -42,7 +42,7 @@ import {
   confirmAndWithdraw,
   publishWithConsent,
 } from "@/components/account/public-profile-form";
-import { TopbarAccountMenu, showsPublicProfileEntry, PUBLIC_PROFILE_HREF } from "@/components/layout/topbar-account-menu";
+import { TopbarAccountMenu, showsPublicProfileEntry, PUBLIC_PROFILE_HREF, loadAccountPanel } from "@/components/layout/topbar-account-menu";
 import { TenantChoiceProvider } from "@/components/layout/tenant-switcher";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
@@ -81,6 +81,11 @@ const PUBLISHED: MyPublicProfile = {
     licenseVerified: true,
   },
 };
+
+// [MB2-ZF1] (ZA-M1) El panel del menú de cuenta baja aparte: sin effects, se espera antes de dibujar el menú abierto.
+beforeAll(async () => {
+  await loadAccountPanel();
+});
 
 describe("[DIR-3d] consentimiento", () => {
   it("muestra el texto LITERAL de la constante y la casilla NO viene tildada", () => {

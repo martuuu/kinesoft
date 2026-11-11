@@ -8,6 +8,7 @@ import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { backdropVariants, drawerVariants, sheetVariants } from "@/lib/motion";
 import { OverlayPortal, overlayArmed } from "@/components/ui/overlay-portal";
 import { useHydrated } from "@/components/ui/use-hydrated";
+import drawerStyles from "./drawer.module.css";
 
 /** Pura (para el test): ¿este Esc cierra el drawer? No si ya lo consumió un overlay de arriba (Modal, ConfirmDialog). */
 export function drawerHandlesEscape(e: { key: string; defaultPrevented: boolean }): boolean {
@@ -403,7 +404,12 @@ export function Drawer({
                     del título por `order`. Sin título el encabezado igual existe: en la hoja del celular es el lugar
                     sticky del cierre. */}
                 <div className="k-drawer-head" data-titled={title ? "" : undefined}>
-                  <button type="button" className="k-drawer-close" onClick={() => void requestClose()} aria-label="Cerrar">
+                  <button
+                    type="button"
+                    className={`k-drawer-close ${drawerStyles.close}`}
+                    onClick={() => void requestClose()}
+                    aria-label="Cerrar"
+                  >
                     <IconX size={14} />
                   </button>
                   {title && <h2 className="k-display k-drawer-title">{title}</h2>}

@@ -91,7 +91,7 @@ export type AgendaServiceOption = {
   color: string | null;
   discipline: Discipline | null;
 };
-export type AgendaLocationOption = { id: string; name: string; isPrimary: boolean };
+export type AgendaLocationOption = { id: string; name: string; isPrimary: boolean; address?: string | null };
 
 export type AgendaBootstrap = {
   services: AgendaServiceOption[];
@@ -204,11 +204,20 @@ export async function loadAgendaBootstrapInTx(
   let locations: AgendaLocationOption[] = [];
   if (caps.has("agenda.viewAll")) {
     try {
-      locations = await tx.location.findMany({
-        where: { tenantId, active: true },
-        orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, isPrimary: true },
-      });
+      locations = (
+        await tx.location.findMany({
+          where: { tenantId, active: true },
+          orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, isPrimary: true, address: true, city: true },
+        })
+      )
+        // [MB2-ZF2] ZA-B3: «Dirección, Ciudad» para el link de Google del drawer (la misma forma que la route del .ics).
+        .map((l) => ({
+          id: l.id,
+          name: l.name,
+          isPrimary: l.isPrimary,
+          address: [l.address, l.city].map((s) => s?.trim()).filter(Boolean).join(", ") || null,
+        }));
     } catch (e) {
       logger.warn("agenda.bootstrap.listLocations_failed", { err: errMsg(e) });
     }

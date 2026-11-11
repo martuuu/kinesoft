@@ -454,7 +454,9 @@ export function NoteCard({
 
       {actions.edit && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <Button type="button" variant="ghost" onClick={() => setEditor("edit")}>
+          {/* [MB2-ZF2] fila 42: el `.k-btn` base mide 42; `.k-hit44` le da 44 de área en teléfono y tablet (natural y
+              forzado) sin cambiar cómo se ve la tarjeta. */}
+          <Button type="button" variant="ghost" className="k-hit44" onClick={() => setEditor("edit")}>
             {COPY.edit}
           </Button>
         </div>

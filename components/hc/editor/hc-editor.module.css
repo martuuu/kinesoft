@@ -88,6 +88,16 @@
     height: 44px;
   }
 }
+/* [MB2-ZF2] fila 41 (C-MB2-T): también en tablet, natural y forzado, aunque el puntero sea fino. El tablet forzado es
+   la notebook/PC del mostrador con mouse (`pointer: fine`): ahí la barra quedaba en 32 y es el mismo modo que en la
+   tablet táctil. El esqueleto estático del editor (`components/fichas/hc-editor-field.module.css` `.bar`) sube igual
+   por handoff para que el swap textarea → editor no salte. */
+@media (--k-tablet-down) {
+  .btn {
+    min-width: 44px;
+    height: 44px;
+  }
+}
 .status {
   margin-left: auto;
   padding: 0 6px;

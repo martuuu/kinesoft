@@ -901,6 +901,11 @@ export function AgendaClient(props: Props) {
 
   const primaryLocationId =
     availability?.primaryLocationId ?? props.locations?.find((l) => l.isPrimary)?.id ?? null;
+  // [MB2-ZF2] ZA-B3: direcciones por sede para «Agregar a mi calendario» (Google con la misma ubicación que el .ics).
+  const locationAddresses = useMemo(
+    () => Object.fromEntries((props.locations ?? []).flatMap((l) => (l.address ? [[l.id, l.address] as const] : []))),
+    [props.locations]
+  );
 
   // ── Salas (SR) ─────────────────────────────────────────────────────────────
   // Catálogo del bootstrap (activas de sedes activas); el nombre de `roomId` se
@@ -1551,6 +1556,10 @@ export function AgendaClient(props: Props) {
         dayCounts={dayCounts}
         todayKey={toARDateKey(now)}
         onPickDay={(k) => go({ dayKey: k })}
+        // [MB2-ZF1] (ZA-M2) Los candados de la semana en el calendario del selector (sin tira, era el único lugar).
+        dayLocks={weekLocks}
+        // [MB2-ZF1] (ZB-M5) El puente a /sala va en la 2.ª fila de la barra y no en la fila de chips de Recepción.
+        deskLink={view === "reception" && canReception}
         // CF2 (A.4): ±1 mes con el día acotado al último del mes de destino (31-ene + 1 = 28-feb, `shiftMonthDay`).
         onNavigateMonths={(d) => go({ dayKey: shiftMonthDay(dayKey, d) })}
         scopeHeading={scopeHeading}
@@ -1835,6 +1844,8 @@ export function AgendaClient(props: Props) {
                     practitioners={visiblePracs}
                     now={now}
                     canOperate={canReception}
+                    // [MB2-ZF1] (ZB-M5) El link a /sala lo dibuja la barra de la agenda (`deskLink`).
+                    deskLink={false}
                     // [CF2-RC] D-CF2-3: «Cobrar» en la fila, con la misma regla que el server (`canCollectCopago`): la
                     // Secretaria (`billing.collect`) todo, el profesional (`billing.collectOwn`) lo suyo; sin cobro, null
                     // (el markup de antes).
@@ -1921,6 +1932,7 @@ export function AgendaClient(props: Props) {
         whatsapp={props.whatsapp === true}
         rooms={rooms}
         primaryLocationId={primaryLocationId}
+        locationAddresses={locationAddresses}
         onClose={() => setEditing(null)}
         onSaved={() => {
           // Mover en serie / re-planificar tocan otros turnos del plan: silencio general.

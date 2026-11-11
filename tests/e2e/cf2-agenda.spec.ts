@@ -8,7 +8,9 @@ import { blockExternal, loginAs } from "./support/plans";
  * profesionales (`support/cf2.ts`):
  *  1. El título dice de QUIÉN es la agenda: «Todos los profesionales (2)»; elegir un chip lo cambia a «Agenda de X», y
  *     la selección se recuerda por usuario (`agendaPrefs.selectedPractitionerIds`, debounce de 800 ms): `/agenda` sin
- *     `?pros=` vuelve con ella.
+ *     `?pros=` vuelve con ella. [MB2-ZF3] Desde MB2 (E3/E5, C-MB2-T) los chips en línea van solo en escritorio alto
+ *     (≥ 1024 × ≥ 900, `.chipsRow` de `agenda-toolbar.module.css`); en el viewport de `chromium` (1366×768) se eligen
+ *     desde la hoja del botón «Profesionales (n)», que es el camino de la PC de recepción con monitor chico.
  *  2. Semana tiene UN encabezado (la tira `columns` con el candado de cada día) y el clic en un día abre el Día.
  *  3. «Mes» muestra la grilla y el clic en un día va al Día.
  */
@@ -38,17 +40,39 @@ test.beforeEach(async ({ context }) => {
 
 const heading = (page: Page) => page.getByRole("heading", { level: 1 });
 
+/**
+ * [MB2-ZF3] Abre la hoja de «Profesionales (n)» y devuelve los chips de adentro. `n` = los que se ven (elegidos, o
+ * todos sin filtro), y es también el título de la hoja.
+ */
+async function openProsSheet(page: Page, n: number) {
+  // Con la hoja cerrada no hay chips a la vista (la fila en línea está en el DOM pero con `display: none` a 768 de alto).
+  await expect(page.getByRole("group", { name: "Profesionales a mostrar" })).toHaveCount(0);
+  await page.getByRole("button", { name: `Profesionales (${n})`, exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: `Profesionales (${n})` });
+  await expect(sheet).toBeVisible();
+  const chips = sheet.getByRole("group", { name: "Profesionales a mostrar" });
+  await expect(chips).toBeVisible();
+  return { sheet, chips };
+}
+
+async function closeSheet(page: Page) {
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
 test("[CF2-E2E] Secretaria: «Todos los profesionales (2)» → elige uno → «Agenda de …» y la selección sobrevive a /agenda", async ({ browser }) => {
   const s = await loginAs(browser, fx!.assistant);
   const db = ownerClient();
   try {
     await s.page.goto(`/agenda?view=timeline&date=${fx!.today}`);
     await expect(heading(s.page)).toHaveText("Todos los profesionales (2)");
-    const chips = s.page.getByRole("group", { name: "Profesionales a mostrar" });
-    await expect(chips).toBeVisible();
+    let { chips } = await openProsSheet(s.page, 2);
     await chips.getByRole("button", { name: new RegExp(`^${CF2_PRO_NAME},`) }).click();
-    await expect(heading(s.page)).toHaveText(`Agenda de ${CF2_PRO_NAME}`);
     await expect(s.page).toHaveURL(new RegExp(`pros=${fx!.pro.practitionerId}`));
+    // La hoja es multi-selección: queda abierta (con el título ya en «(1)») hasta que se cierra.
+    await expect(s.page.getByRole("dialog", { name: "Profesionales (1)" })).toBeVisible();
+    await closeSheet(s.page);
+    await expect(heading(s.page)).toHaveText(`Agenda de ${CF2_PRO_NAME}`);
 
     // Se guarda con debounce (800 ms) por clic: se espera la fila antes de recargar sin `?pros=`.
     await expect
@@ -60,10 +84,12 @@ test("[CF2-E2E] Secretaria: «Todos los profesionales (2)» → elige uno → «
 
     await s.page.goto("/agenda");
     await expect(heading(s.page)).toHaveText(`Agenda de ${CF2_PRO_NAME}`);
+    ({ chips } = await openProsSheet(s.page, 1));
     await expect(chips.getByRole("button", { name: new RegExp(`^${CF2_PRO_NAME},`) })).toHaveAttribute("aria-pressed", "true");
 
     // Volver a «Todos» también se recuerda (`[]` guardado = eligió Todos).
     await chips.getByRole("button", { name: /^Todos los profesionales,/ }).click();
+    await closeSheet(s.page);
     await expect(heading(s.page)).toHaveText("Todos los profesionales (2)");
     await expect
       .poll(async () => {

@@ -77,6 +77,24 @@ test("@tablet [MB2-E2E-T1] riel de 64 px, sin topbar ni barra inferior", async (
   } finally {
     await s.ctx.close();
   }
+  // [MB2-ZF2] fila 55: control positivo de los tres asserts negativos de arriba. Si una clase se renombra o el selector
+  // se rompe, `box(...)` da null en cualquier tier y el «sin topbar / sin barra» pasaría en verde sin medir nada: los
+  // MISMOS selectores tienen que encontrar su elemento donde existe.
+  const phone = await mb2Page(browser, fx!.owner, { width: 390, height: 844 });
+  try {
+    await gotoSettled(phone.page, "/dashboard");
+    expect(await box(phone.page, "[data-mobile-bar]"), "control positivo: sin barra del celular a 390").not.toBeNull();
+    expect(await box(phone.page, "[data-k-bottom-nav]"), "control positivo: sin barra inferior a 390").not.toBeNull();
+  } finally {
+    await phone.ctx.close();
+  }
+  const top = await mb2Page(browser, fx!.owner, { width: 1366, height: 768 }, { ui: { chrome: "topbar" } });
+  try {
+    await gotoSettled(top.page, "/dashboard");
+    expect(await box(top.page, 'header[class*="shell_topbar"]'), "control positivo: sin topbar a 1366 con «Barra superior»").not.toBeNull();
+  } finally {
+    await top.ctx.close();
+  }
 });
 
 test("@tablet [MB2-E2E-T2] Recepción de la Secretaria: sin scroll horizontal y ≥ 6 turnos a la vista", async ({ browser }) => {

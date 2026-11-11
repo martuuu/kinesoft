@@ -24,6 +24,7 @@ import {
 import { asAnonymous, asUser } from "@/tests/helpers/actor";
 import { __rateLimitInternals } from "@/lib/rate-limit";
 import { localToARIso } from "@/lib/datetime-ar";
+import { env } from "@/lib/env";
 
 // El 401 real: en dev/test `.env.local` habilita el actor demo y `tryGetActor()` caería al consultorio demo (404) en
 // vez de devolver null. Se apaga ANTES de los imports y solo en este archivo (molde de `hc-export-routes.test.ts`).
@@ -34,7 +35,10 @@ const demo = vi.hoisted(() => {
 });
 
 const RUN = process.env.INTEGRATION === "1";
-const ORIGIN = "http://localhost";
+// [MB2-ZF2] ZA-B3: el request llega con un host que NO es el de la app (proxy, preview, `Host` armado a mano). El link
+// del `.ics` tiene que salir con `NEXT_PUBLIC_APP_URL`, nunca con este.
+const ORIGIN = "http://otro-host.example";
+const APP = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
 const ar = (day: string, hhmm: string) => new Date(localToARIso(`${day}T${hhmm}:00`));
 const unfold = (s: string) => s.replace(/\r\n[ \t]/g, "");
 const prop = (ics: string, name: string) =>
@@ -144,7 +148,40 @@ describe.skipIf(!RUN)("[MB2-BOOK] route del .ics de un turno (C-CAL)", () => {
     // Nombre corto + servicio; nada clínico del turno; link a la agenda de ese día.
     expect(prop(ics, "SUMMARY")).toMatch(/^María José G\. · /);
     expect(ics).not.toMatch(/González|Lumbalgia|Detalle clínico|Nota clínica/);
-    expect(prop(ics, "URL")).toBe(`${ORIGIN}/agenda?date=2027-10-04`);
+    expect(prop(ics, "URL")).toBe(`${APP}/agenda?date=2027-10-04`);
+  });
+
+  it("[MB2-ZF2-1] ZA-B3: el link a la agenda sale con NEXT_PUBLIC_APP_URL, nunca con el host del request", async () => {
+    asUser(A.userId);
+    const ics = await (await get(bookingA)).text();
+    expect(prop(ics, "URL")).toBe(`${APP}/agenda?date=2027-10-04`);
+    expect(ics).not.toContain("otro-host.example");
+    expect(prop(ics, "DESCRIPTION")).toContain(`Ver en la agenda: ${APP}/agenda?date=2027-10-04`);
+  });
+
+  it("[MB2-ZF2-2] ZA-B3: turno sin sede = la principal, con nombre y dirección (como la agenda y Google del drawer)", async () => {
+    const loc = await db.location.create({
+      data: { tenantId: A.tenantId, name: "Sede Centro", isPrimary: true, address: "Av. Corrientes 1234", city: "CABA" },
+      select: { id: true },
+    });
+    const other = await db.location.create({
+      data: { tenantId: A.tenantId, name: "Sede Norte", isPrimary: false, address: "Cabildo 500", city: null },
+      select: { id: true },
+    });
+    const onOther = (await mkBooking(A, { patientId: null, guestName: "Ana Sosa", scheduledFor: ar("2027-10-06", "09:00"), locationId: other.id })).id;
+    try {
+      asUser(A.userId);
+      // bookingA no tiene `locationId`: es de la principal.
+      expect(prop(await (await get(bookingA)).text(), "LOCATION")).toBe("Sede Centro\\, Av. Corrientes 1234\\, CABA");
+      expect(prop(await (await get(onOther)).text(), "LOCATION")).toBe("Sede Norte\\, Cabildo 500");
+      // La principal de OTRO consultorio no se cuela: el turno de B sigue siendo 404 para A y el de B sin sede no
+      // toma la de A.
+      asUser(B.userId);
+      expect(prop(await (await get(bookingB)).text(), "LOCATION")).toBeUndefined();
+    } finally {
+      await db.booking.deleteMany({ where: { id: onOther } });
+      await db.location.deleteMany({ where: { id: { in: [loc.id, other.id] } } });
+    }
   });
 
   it("[MB2-BOOK7] turno de OTRO consultorio → 404 (igual que inexistente o id roto)", async () => {

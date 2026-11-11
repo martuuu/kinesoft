@@ -41,7 +41,8 @@
   cursor: pointer;
 }
 
-.row[aria-checked="true"] {
+/* [MB2-ZF1] (ZA-B2) `aria-pressed` (filas de un `group`), antes `aria-checked` de un `radiogroup`. */
+.row[aria-pressed="true"] {
   background: var(--sky-50, rgba(31, 79, 190, 0.06));
 }
 
@@ -61,7 +62,7 @@
   box-shadow: inset 0 0 0 2px var(--navy-200, rgba(15, 30, 51, 0.25));
 }
 
-.row[aria-checked="true"] .check {
+.row[aria-pressed="true"] .check {
   background: radial-gradient(circle, #fff 0 4px, var(--sky-700) 4.5px);
   box-shadow: none;
 }
@@ -98,10 +99,10 @@
   padding: 0 4px;
 }
 
+/* [MB2-ZF1] (ZB-M2) Sin el fondo gris: adentro van los grupos blancos de la hoja (`ViewOptionsPanel variant="sheet"`). */
 .panel {
-  padding: 4px;
-  border-radius: 14px;
-  background: rgba(15, 30, 51, 0.03);
+  display: flex;
+  flex-direction: column;
 }
 
 .ics {
@@ -242,4 +243,68 @@
 .calDay[aria-current="date"] .calNum,
 .calDay[aria-current="date"] .calCount {
   color: #fff;
+}
+
+/* [MB2-ZF1] (ZA-M2) Día bloqueado de la semana cargada: el rayado de la tira y de la columna de la grilla
+   (`BLOCKED_STRIPES`, repetido acá para no sumar `grid/unavailable-overlay` a este chunk) y el candado junto al número. */
+.calDay[data-lock] {
+  background-image: repeating-linear-gradient(135deg, rgba(15, 30, 51, 0.07) 0 6px, rgba(15, 30, 51, 0.015) 6px 12px);
+}
+
+.calLock {
+  display: inline-block;
+  margin-left: 2px;
+  vertical-align: 1px;
+  opacity: 0.8;
+}
+
+/* [MB2-ZF1] (ZB-M2) «Fondo = estado» y «Etiqueta = recepción»: filas de 44 con la muestra a la izquierda. */
+.stateList {
+  margin: 0 0 8px;
+  padding: 0 4px;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+
+.stateRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 15px;
+  color: var(--navy-900);
+}
+
+.stateSwatch {
+  flex: none;
+  width: 44px;
+  height: 28px;
+  border-radius: 9px;
+  box-sizing: border-box;
+}
+
+.stateChip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.stateChip[data-tone="insala"] {
+  background: var(--rc-insala-bg);
+  color: var(--rc-insala-fg);
+}
+
+.stateChip[data-tone="called"] {
+  background: var(--rc-called-bg);
+  color: var(--rc-called-fg);
+}
+
+.stateChip[data-tone="attending"] {
+  background: var(--rc-attending-bg);
+  color: var(--rc-attending-fg);
 }

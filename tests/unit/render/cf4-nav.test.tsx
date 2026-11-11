@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -24,7 +24,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/practitioner-public", () => ({ setPractitionerPublicBooking: async () => ({ ok: true, data: undefined }) }));
 vi.mock("@/lib/preferences", () => ({ updateUserPreferences: async () => ({ ok: true, data: undefined }) }));
 
-import { TopbarAccountMenu } from "@/components/layout/topbar-account-menu";
+import { TopbarAccountMenu, loadAccountPanel } from "@/components/layout/topbar-account-menu";
 import { ProfileMenu } from "@/components/global/profile-menu";
 import { Sidebar } from "@/components/layout/sidebar";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
@@ -57,6 +57,11 @@ const PRACTITIONER_CAPS = [
 ];
 const OWN = { practitionerId: "pr-1", enabled: true, myMp: false };
 const myAgendaLink = `href="${MY_AGENDA_HREF}"`;
+
+// [MB2-ZF1] (ZA-M1) El panel del menú de cuenta baja aparte: sin effects, se espera antes de dibujar el menú abierto.
+beforeAll(async () => {
+  await loadAccountPanel();
+});
 
 describe("[CF4-NAV2] el Profesional sin permisos llega a Configuración y a Mi agenda", () => {
   it("Mi agenda es la pestaña registrada de Configuración", () => {

@@ -41,6 +41,7 @@ import { disciplineShortLabel } from "@/lib/plan-display";
 import type { Actor } from "@/lib/session";
 import { BRAND_NAME } from "@/lib/brand";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
+import { icsSequenceFromVersion } from "@/lib/calendar-links";
 
 export async function exportBookingsIcs(
   actor: Actor,
@@ -69,6 +70,9 @@ export async function exportBookingsIcs(
           notes: true,
           title: true,
           description: true,
+          // [MB2-ZF2] fila 29: la versión de la fila, para la SEQUENCE (ver abajo).
+          createdAt: true,
+          updatedAt: true,
           patient: { select: { firstName: true, lastName: true } },
           service: { select: { name: true, discipline: true } },
         },
@@ -133,6 +137,12 @@ export async function exportBookingsIcs(
     lines.push(
       "BEGIN:VEVENT",
       `UID:${b.id}@kinesoft`,
+      // [MB2-ZF2] fila 29 (revisor B1 de W2): la MISMA SEQUENCE que el `.ics` suelto del drawer (C-CAL,
+      // `lib/calendar-links.ts`). Los dos comparten el UID; sin SEQUENCE el export valía 0 y el calendario descartaba
+      // la agenda exportada como «más vieja» que un turno bajado suelto (que ya traía segundos desde el alta), así que
+      // una reprogramación posterior no llegaba por el export. La secuencia del staff es esa (crece con `updatedAt`):
+      // no puede volver a un contador chico (PP) sin quedar «más vieja» que lo que ya está guardado.
+      `SEQUENCE:${icsSequenceFromVersion(b.createdAt, b.updatedAt)}`,
       `DTSTAMP:${stamp}`,
       `DTSTART:${ics(b.scheduledFor)}`,
       `DTEND:${ics(end)}`,

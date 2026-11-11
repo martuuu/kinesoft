@@ -276,3 +276,26 @@ export function shortcutsFor(
     href: it.href,
   }));
 }
+
+/**
+ * Cuántas entradas entran en `available` px a lo largo de un eje (ancho en la barra superior, alto en el riel de
+ * tablet): todas si entran; si no, las primeras que entran dejando lugar a «Más» (`moreSize`). Lo que se muda a «Más»
+ * es el final de la lista (lo menos usado: el orden de `NAV_ITEMS`).
+ *
+ * [MB2-ZF1] (ZB-A1, hallazgo 9): la usan el «Más ▾» de la barra superior (`topbarFit`, C-MB2-D) y el «Más» del riel de
+ * tablet (sidebar.tsx). Antes vivía en topbar.tsx y el riel cortaba los ítems de abajo («Caja» a medias, «Cobros» fuera
+ * de la pantalla) sin forma de llegar a ellos a 1024×625.
+ */
+export function navFit(sizes: readonly number[], available: number, gap: number, moreSize: number): number {
+  const total = sizes.reduce((sum, w, i) => sum + w + (i > 0 ? gap : 0), 0);
+  if (total <= available) return sizes.length;
+  let used = moreSize;
+  let n = 0;
+  for (const w of sizes) {
+    const next = used + gap + w;
+    if (next > available) break;
+    used = next;
+    n++;
+  }
+  return n;
+}

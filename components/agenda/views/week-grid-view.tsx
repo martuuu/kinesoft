@@ -16,6 +16,7 @@ import { MoneyBadge, PlanMarks, WaitingDot, bookingStatusTone, planLooseSplit, p
 import { BLOCKED_STRIPES } from "../grid/unavailable-overlay";
 import { normalizeSlotMinutes, type AgendaSlotMinutes } from "@/lib/tenant-settings-constants";
 import { WeekStrip } from "./week-strip";
+import { shortPatientName } from "@/lib/patient-short-name";
 import styles from "./views.module.css";
 
 /**
@@ -204,8 +205,11 @@ function WeekBookingLine({
       >
         {fmtHour(date)}
       </span>
+      {/* [MB2-ZF1] (hallazgos 10 y 48) Nombre corto («María G.», `lib/patient-short-name.ts`, el de la Sala, la TV y el
+          Mes). A 1024 con 7 días y badges la línea dejaba 2-8 letras del nombre completo («Cam…»): con el corto se lee
+          entero. El completo (con hora, servicio y profesional) sigue en el `title` de la línea y en el modal de la celda. */}
       <span className={styles.wkName} style={{ fontSize: 11, fontWeight: 600, minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-        {b.patientName}
+        {shortPatientName(b) || b.patientName}
       </span>
       {/* [TP-3e] La Semana muestra la seña: el badge corto entra en la línea de 22 px (cede el nombre, con elipsis).
           [CF2-MU] `compact`: el tag del copago va como glifo (✓ / $) con el texto entero en el `aria-label`; «Pagado ·

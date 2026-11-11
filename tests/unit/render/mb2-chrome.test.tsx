@@ -153,10 +153,12 @@ describe("[MB2-CHROME] tablet: el CSS compilado por el plugin elige el chrome", 
       expect(label).toContain("display: block");
       expect(label).toContain("font-size: 10.5px");
       // Apariencia y Cerrar sesión van al menú de cuenta; ⌘K y el avatar aparecen abajo, con la campana en el medio.
+      // [MB2-ZF1] (ZA-M3) en el orden del DOM (la campana del pie es `.railBell`), sin `order:`.
       expect(rule(css, `${p}.sidebar .railHide`)).toContain("display: none !important");
-      expect(rule(css, `${p}.sidebar .railSearch`)).toContain("order: 1");
-      expect(rule(css, `${p}.sidebar .bellSlot`)).toContain("order: 2");
-      expect(rule(css, `${p}.sidebar .railAccount`)).toContain("order: 3");
+      expect(rule(css, `${p}.sidebar .railSearch`)).toContain("flex: none");
+      expect(rule(css, `${p}.sidebar .railBell`)).toContain("flex: none");
+      expect(rule(css, `${p}.sidebar .railAccount`)).toContain("flex: none");
+      expect(css).not.toMatch(/\border:/);
     }
     // Escritorio contraído: el rótulo no se ve (el nombre lo da el aria-label + tooltip).
     expect(rule(CSS, ".navItemCollapsed .navLabel")).toContain("display: none");

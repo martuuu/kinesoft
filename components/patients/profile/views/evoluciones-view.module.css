@@ -22,11 +22,25 @@
 }
 /* T4-Z A1: desde 1024 (escritorio, no el tablet forzado) tipo, turno y fecha del composer inline en una fila: apilados,
    el composer medía ~800 px y tapaba la primera tarjeta a 1024×768 y 1366×768. `.k-ficha-meta` es de `FichaForm`. */
+/* [MB2-ZF2] ZB-M3: con `auto auto minmax(0, 1fr)` la fecha era la ÚNICA columna que cedía; con un turno elegido el
+   chip (auto, «Hoy 10:00 · Kinesiología con …») se comía el ancho y a 1024 de escritorio la fecha quedaba en ~20 px.
+   Ahora cede el chip (que corta con elipsis) y la fecha tiene piso: el `DateTime24Picker` (fecha + hora + minutos)
+   necesita ~260. Debajo de 1280 el composer no tiene ancho para las tres en una fila sin apretar el chip a nada: dos
+   filas (tipo arriba a lo ancho; turno y fecha abajo), que igual mide la mitad de las tres apiladas (A1). */
 @media (--k-desktop) {
   .composerInline :global(.k-ficha-meta) {
-    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) minmax(260px, max-content);
     column-gap: 20px;
     align-items: start;
+  }
+  @media (max-width: 1279.98px) {
+    .composerInline :global(.k-ficha-meta) {
+      grid-template-columns: minmax(0, 1fr) minmax(260px, max-content);
+      row-gap: 12px;
+    }
+    .composerInline :global(.k-ficha-meta) > :first-child {
+      grid-column: 1 / -1;
+    }
   }
 }
 

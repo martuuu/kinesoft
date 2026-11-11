@@ -14,12 +14,13 @@
  * Qué NO decide: si se abre, cómo se cierra ni qué se guarda en el dispositivo. Todo eso entra por props (el launcher
  * del workspace lo hace con `applyInstallGuideChoice`; PP con lo suyo).
  */
-import { useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { KineLogo } from "@/components/ui/kine-logo";
 import {
   INSTALL_COPY,
   INSTALL_TABS,
+  centeredTabScrollLeft,
   installSteps,
   installTabOf,
   platformForTab,
@@ -47,7 +48,17 @@ export type InstallGuideProps = {
   host?: string;
   /** Copia el link de la página; default `navigator.clipboard` con `location.href`. true = copiado. */
   copyLink?: () => Promise<boolean>;
+  /**
+   * [MB2-ZF2] ZB-B2: la guía se abrió SOLA (nadie tocó nada). El foco va al panel de pasos y no al primer focuseable
+   * del contenedor (la X de cerrar), que con foco programático sin interacción previa muestra el anillo: parecía que
+   * la X estaba elegida. Abierta a pedido («Instalar la app») el foco queda como siempre.
+   */
+  focusPanel?: boolean;
 };
+
+// El SSR del portal (PP) renderiza la guía: `useLayoutEffect` en el server avisa. En el cliente sí va layout (centrar
+// la pestaña antes de pintar, sin salto).
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 async function copyCurrentLink(): Promise<boolean> {
   try {
@@ -84,6 +95,7 @@ export function InstallGuide({
   showTitle = true,
   host = "",
   copyLink = copyCurrentLink,
+  focusPanel = false,
 }: InstallGuideProps) {
   const uid = useId();
   const detectedTab = installTabOf(detected);
@@ -95,6 +107,34 @@ export function InstallGuide({
   const label = INSTALL_TABS.find((t) => t.id === tab)?.label ?? "";
   const tabId = (t: InstallTab) => `${uid}-tab-${t}`;
   const panelId = `${uid}-panel`;
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  // [MB2-ZF2] ZB-B2: al abrir, la pestaña elegida (la detectada, «Tu equipo») queda centrada en la tira. A 390 la tira
+  // scrollea a lo ancho y «Mac · Safari» o «En una app» quedaban cortadas al borde. Solo al montar: después, la que se
+  // toca ya está a la vista y las flechas la enfocan (el navegador la trae al foco).
+  useIsoLayoutEffect(() => {
+    const list = tabsRef.current;
+    const el = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!list || !el || list.scrollWidth <= list.clientWidth) return;
+    // Por caja y no por `offsetLeft`: ese depende de qué ancestro esté posicionado (hoja, Modal o el portal).
+    const l = list.getBoundingClientRect();
+    const t = el.getBoundingClientRect();
+    list.scrollLeft = centeredTabScrollLeft({
+      tabLeft: t.left - l.left + list.scrollLeft,
+      tabWidth: t.width,
+      listWidth: list.clientWidth,
+      scrollWidth: list.scrollWidth,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Este efecto corre ANTES que el del focus trap del Drawer/Modal (los efectos van de hijo a padre): con el foco ya
+  // adentro, el trap no lo mueve a la X (`initialFocusTarget`).
+  useEffect(() => {
+    if (focusPanel) panelRef.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const select = (t: InstallTab) => {
     setTab(t);
@@ -125,7 +165,7 @@ export function InstallGuide({
         </div>
       </header>
 
-      <div role="tablist" aria-label="Plataforma" className={styles.tabs} onKeyDown={onTabKey}>
+      <div ref={tabsRef} role="tablist" aria-label="Plataforma" className={styles.tabs} onKeyDown={onTabKey}>
         {INSTALL_TABS.map((t) => {
           const on = t.id === tab;
           return (
@@ -149,7 +189,8 @@ export function InstallGuide({
       </div>
 
       {/* `key`: al cambiar de pestaña el panel se vuelve a montar y su fade (CSS, apagado con reduce motion) corre. */}
-      <div role="tabpanel" id={panelId} aria-labelledby={tabId(tab)} className={styles.panel} key={tab}>
+      {/* `tabIndex={-1}`: enfocable por script (apertura sola, ver `focusPanel`) sin sumar una parada de Tab. */}
+      <div ref={panelRef} role="tabpanel" id={panelId} aria-labelledby={tabId(tab)} className={styles.panel} key={tab} tabIndex={-1}>
         <figure className={styles.illustration}>
           <InstallIllustration tab={tab} host={host} />
         </figure>

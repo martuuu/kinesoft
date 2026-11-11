@@ -198,6 +198,27 @@
   }
 }
 
+/* [MB2-ZF1] (ZB-M4) A 390 el monto, el tag de cobro y el estado le dejaban al servicio 3-4 letras («Ki…»), y el estado
+   (con «Sin cerrar») quedaba en el borde derecho, justo debajo del FAB. Bajo 480: el servicio tiene su línea entera y el
+   monto y los tags van a una 3.ª línea, alineados a la izquierda (como la card de Recepción), así el borde derecho
+   (donde flota el FAB) queda libre. `!important` en el estado: su columna va inline (`flex-direction: column`). */
+@media (max-width: 479px) {
+  .listRow {
+    grid-template-columns: max-content max-content minmax(0, 1fr);
+    grid-template-areas:
+      "hour patient patient"
+      ". service service"
+      ". copago status";
+    row-gap: 4px;
+  }
+  .cellStatus {
+    flex-direction: row !important;
+    flex-wrap: wrap;
+    align-items: center !important;
+    justify-self: start;
+  }
+}
+
 /* ── Celda de «Por profesional» / «Por sala»: el botón de alta cubre la celda. El anillo global (box-shadow hacia
    afuera) lo tapaba la celda vecina: va hacia adentro, con el mismo azul del token. ─────────────────────────── */
 .slotBtn:focus-visible {

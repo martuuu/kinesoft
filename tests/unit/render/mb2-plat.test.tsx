@@ -119,7 +119,8 @@ describe("[MB2-PLAT] R-MB-29: el encabezado de Plataforma en una fila y con áre
 
   it("[MB2-PLAT1] bajo 640 se van el rótulo y «Volver a mi consultorio», y el chip de soporte baja a su fila", () => {
     expect(rule(PHONE, ".label")).toMatch(/display: none/);
-    expect(rule(PHONE, ".homeLink")).toMatch(/display: none/);
+    // [MB2-ZF2] fila 53: clase duplicada (0,2,0): el `display: none` le gana a `.k-btn` sin depender del orden de carga.
+    expect(rule(PHONE, ".homeLink.homeLink")).toMatch(/display: none/);
     const chip = rule(PHONE, ".chip");
     expect(chip).toMatch(/order: 10/);
     expect(chip).toMatch(/flex-basis: 100%/);
@@ -136,6 +137,11 @@ describe("[MB2-PLAT] R-MB-29: el encabezado de Plataforma en una fila y con áre
     expect(rule(HIT, ".hit::after")).toMatch(HIT44);
     // Los `.k-btn` del contenido (main del shell) también: la base global mide 40-42.
     expect(rule(HIT, ".scope :global(.k-btn)::after")).toMatch(HIT44);
+    // [MB2-ZF2] fila 53: el `position` con especificidad 0 (`:where`), así no pisa a una clase que posicione su botón.
+    expect(rule(HIT, ":where(.scope :global(.k-btn))")).toMatch(/position: relative/);
+    expect(HIT).not.toMatch(/(^|\})\s*\.scope :global\(\.k-btn\)\s*\{/);
+    // Y `.pill` le gana a la base `.k-btn` (que también fija `padding`) por especificidad, no por orden de carga.
+    expect(rule(outsideMedia(CSS), ".pill.pill")).toMatch(/padding: 8px 14px/);
     expect(rule(outsideMedia(CSS), ".bar :global(.k-plat-menu-btn)::after")).toMatch(HIT44);
     // Sin breakpoints crudos 1023/1024 (E7) en el módulo.
     expect(raw("components/plataforma/platform-shell.module.css")).not.toMatch(/10(23|24)px/);
@@ -271,12 +277,12 @@ describe("[MB2-PLAT] el resto de /plataforma/*: targets de 44 (área) a 360, 768
       "components/plataforma/tag-admin-panel.tsx": [/onClick=\{onEdit\} className=\{h\.hit\}/, /aria-busy=\{pending \|\| undefined\}\s*className=\{h\.hit\}/],
       "components/plataforma/tenants/tenant-header.tsx": [/href="\/plataforma\/consultorios" className=\{h\.hit\}/],
       "components/plataforma/users/user-detail.tsx": [/href=\{USERS_PATH\} className=\{h\.hit\}/],
-      "components/plataforma/health/health-board.tsx": [/href=\{action\.href\} className=\{h\.hit\}/],
+      "components/plataforma/health/health-board.tsx": [/href=\{action\.href\}\s+className=\{h\.hit\}/],
       "components/plataforma/tenants/tenant-overview.tsx": [/href=\{tenantHref\(t\.id\)\} className=\{h\.hit\}[\s\S]*href=\{tenantHref\(t\.id\)\} className=\{h\.hit\}/],
       "components/plataforma/directory/directory-lists.tsx": [/className=\{h\.hit\}\s*style=\{\{\s*textDecoration: "none",\s*display: "inline-flex",\s*alignItems: "center",\s*minHeight: 40/],
       "components/plataforma/audit/audit-view.tsx": [/className=\{table\.hitLink\}/, /minHeight: 32/],
       "components/plataforma/tenants/tenant-list.tsx": [/className=\{table\.hitLink\}/],
-      "components/plataforma/tenants/tenant-detail.tsx": [/className=\{h\.hit\}\s*style=\{\{ \.\.\.linkStyle, justifySelf: "start" \}\}/, /actividad"\)\} className=\{h\.hit\}/],
+      "components/plataforma/tenants/tenant-detail.tsx": [/className=\{h\.hit\}\s*style=\{\{ \.\.\.linkStyle, justifySelf: "start" \}\}/, /actividad"\)\}\s+className=\{h\.hit\}/],
       "components/plataforma/billing/accounts-list.tsx": [/className=\{table\.hitLink\}/],
     };
     for (const [file, res] of Object.entries(uses)) for (const re of res) expect(raw(file), file).toMatch(re);

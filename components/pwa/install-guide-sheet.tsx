@@ -23,7 +23,16 @@ import { promptInstall, useCanPromptInstall } from "./install-prompt";
 /** Mismo corte que el resto del chrome del celular (barra inferior, hojas): < 768 hoja, ≥ 768 modal. */
 const WIDE_MIN_PX = 768;
 
-export function InstallGuideSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function InstallGuideSheet({
+  open,
+  onClose,
+  autoOpened = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** [MB2-ZF2] ZB-B2: se abrió sola → el foco va al panel de pasos (`InstallGuide.focusPanel`), no a la X. */
+  autoOpened?: boolean;
+}) {
   const toast = useToast();
   const canPrompt = useCanPromptInstall();
   const [installing, setInstalling] = useState(false);
@@ -60,6 +69,7 @@ export function InstallGuideSheet({ open, onClose }: { open: boolean; onClose: (
       onDone={() => choose("installed")}
       showTitle={false}
       host={env.host}
+      focusPanel={autoOpened}
     />
   );
 

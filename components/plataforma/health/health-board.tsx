@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
+import { IconArrow } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { repairCreatePractitioner, repairDeleteAuthOrphan } from "@/lib/platform-users";
@@ -56,8 +57,17 @@ function RowAction({ action }: { action: HealthRowAction }) {
     case "link":
       return (
         // MB2-PLAT: «Ver usuario →» medía 20 de alto; se toca en 44 (`h.hit`) sin cambiar la fila.
-        <Link href={action.href} className={h.hit} style={{ display: "inline-block", fontSize: 13, fontWeight: 600, color: "var(--sky-700)", whiteSpace: "nowrap" }}>
-          {action.label} →
+        // [MB2-ZF2] fila 57: la flecha es un ícono oculto al lector (como «Ver todos» del Inicio) y no un «→» de texto,
+        // que algunos lectores leen como «flecha a la derecha» dentro del nombre del link.
+        <Link
+          href={action.href}
+          className={h.hit}
+          style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 600, color: "var(--sky-700)", whiteSpace: "nowrap" }}
+        >
+          {action.label}
+          <span aria-hidden="true" style={{ display: "inline-flex" }}>
+            <IconArrow size={12} />
+          </span>
         </Link>
       );
     case "none":

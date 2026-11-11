@@ -384,13 +384,18 @@
      regla sin `!important`; por eso a 360 las flechas del mes seguían en 44×36 con la regla de MB-1e. Solo pisa
      MÍNIMOS: nada se achica. El `<a>` con forma de botón («Compartir por WhatsApp», 40 de alto) cuenta igual. Fuera: switches (el `Switch` ya tiene su área de 44; el chico de Servicios va abajo) y el
      segmentado de avisos (`role="radio"`, área con un pseudo para no agrandar la píldora). */
-  .page button:not([role="switch"]):not([role="radio"]),
+  /* [MB2-ZF2] fila 52: fuera también las cards de Profesionales (`practitioner-panel.tsx`, `minHeight: 64` INLINE): con
+     `!important` el 44 le ganaba al 64 inline y la card con una sola línea quedaba más baja que en escritorio. No tienen
+     clase ni atributo propio (y el panel no es de esta sesión): se reconocen por su mínimo inline, en las dos formas en
+     que llega al DOM (SSR `min-height:64px`; React en el cliente `min-height: 64px`). Ya miden ≥ 64: no son targets
+     chicos. */
+  .page button:not([role="switch"]):not([role="radio"]):not([style*="min-height:64px"]):not([style*="min-height: 64px"]),
   .page a:global(.k-btn),
   .page select,
   .page input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]) {
     min-height: 44px !important;
   }
-  .page button:not([role="switch"]):not([role="radio"]) {
+  .page button:not([role="switch"]):not([role="radio"]):not([style*="min-height:64px"]):not([style*="min-height: 64px"]) {
     min-width: 44px !important;
   }
 

@@ -5,6 +5,7 @@ import { useUiPrefsOptional } from "./ui-prefs-context";
 import { Button } from "@/components/ui/button";
 import { IconMenu } from "@/components/ui/icons";
 import { useToast } from "@/components/ui/toast";
+import { TIER_SUGGEST_KEY } from "@/lib/ui-tier-suggest-constants";
 import { shouldSuggestTablet, type UiPrefs, type UiTierPref } from "@/lib/ui-tier";
 
 /**
@@ -28,7 +29,8 @@ import { shouldSuggestTablet, type UiPrefs, type UiTierPref } from "@/lib/ui-tie
  * el test (`tests/unit/render/mb2-twk.test.tsx`) corre en node sin DOM.
  */
 
-export const TIER_SUGGEST_KEY = "kinesoft:ui-tier-suggest";
+// [MB2-ZF2] fila 55: la clave vive en un módulo sin React para que los E2E la importen desde Node (antes la copiaban).
+export { TIER_SUGGEST_KEY };
 export const TIER_SUGGEST_IDLE_MS = 5000;
 export const TIER_SUGGEST_TEXT =
   "Tu pantalla es chica: probá el diseño tablet, con el menú en riel y barras más compactas.";

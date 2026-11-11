@@ -300,7 +300,8 @@ export type RecurrencePreview = {
  *  (B4.3 lo suma a sus `Props` como `Partial<AgendaBootstrapProps>`). */
 export type AgendaBootstrapProps = {
   /** Sedes activas, principal primero. */
-  locations: { id: string; name: string; isPrimary: boolean }[];
+  // [MB2-ZF2] ZA-B3: `address` («Dirección, Ciudad») para el link de Google del drawer.
+  locations: { id: string; name: string; isPrimary: boolean; address?: string | null }[];
   /** Profesionales con iniciales (identidad no cromática), favoritos primero. */
   practitionerBadges: { id: string; name: string; initials: string }[];
   /**

@@ -4,7 +4,7 @@
  * nadie. Ahora: `publicProfile` (= `directoryMode() !== "off"`, del layout) viaja por `TenantChoiceProvider` y la
  * página da 404 con `off`. Componentes y página reales; se mockean la navegación, la red y la sesión.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -31,7 +31,7 @@ vi.mock("@/lib/session", () => ({
 vi.mock("@/lib/public-profile", () => ({ getMyPublicProfile: async () => ({ ok: false, error: "x" }) }));
 
 import { renderToStaticMarkup } from "react-dom/server";
-import { TopbarAccountMenu } from "@/components/layout/topbar-account-menu";
+import { TopbarAccountMenu, loadAccountPanel } from "@/components/layout/topbar-account-menu";
 import { MobileNavDrawer } from "@/components/layout/mobile-nav-drawer";
 import { TenantChoiceProvider, useTenantChoice } from "@/components/layout/tenant-switcher";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
@@ -62,6 +62,11 @@ afterEach(() => {
   if (prevMode === undefined) delete process.env.DIRECTORY_MODE;
   else process.env.DIRECTORY_MODE = prevMode;
   snap.calls = 0;
+});
+
+// [MB2-ZF1] (ZA-M1) El panel del menú de cuenta baja aparte: sin effects, se espera antes de dibujar el menú abierto.
+beforeAll(async () => {
+  await loadAccountPanel();
 });
 
 describe("[HD-9] «Mi perfil público» solo con el directorio prendido", () => {

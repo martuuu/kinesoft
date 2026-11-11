@@ -2,6 +2,8 @@
 
 import { createContext, useContext, useState } from "react";
 import dynamic from "next/dynamic";
+// [MB2-ZF2] ZA-M4: «Pantallas» a 44 en tablet (natural y forzado), como el resto del encabezado de /sala.
+import salaStyles from "../sala.module.css";
 
 /**
  * «Pantallas» en /sala (TV-2w2, brief §26.4): el botón que abre el drawer de las pantallas de la sala (TV-2w1).
@@ -36,7 +38,7 @@ export function DisplaysButton() {
     <>
       <button
         type="button"
-        className="k-btn k-btn-ghost k-btn-sm"
+        className={`k-btn k-btn-ghost k-btn-sm ${salaStyles.tap44}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {

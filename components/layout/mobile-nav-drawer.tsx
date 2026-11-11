@@ -25,7 +25,7 @@ import { useMemo, type ComponentType, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Drawer } from "@/components/ui/drawer";
 import type { Capability } from "@/lib/capabilities";
-import { moreNavFor, navFor } from "@/lib/nav";
+import { moreNavFor, navFor, type NavItem } from "@/lib/nav";
 import { tenantOptionRoleLabel } from "@/lib/co-owner-types";
 import {
   IconBookmark,
@@ -77,6 +77,7 @@ export function MobileNavDrawer({
   caps,
   onOpenAppearance,
   userName,
+  sections: sectionsOverride,
 }: {
   open: boolean;
   onClose: () => void;
@@ -85,6 +86,11 @@ export function MobileNavDrawer({
   onOpenAppearance?: () => void;
   /** Encabezado «quién y dónde» (`actor.practitionerName`, ya sin email). Sin él, la hoja arranca en las secciones. */
   userName?: string;
+  /**
+   * [MB2-ZF1] (ZB-A1) Secciones a listar en lugar de `moreNavFor` (lo que no está en la barra inferior). La pasa el riel
+   * de tablet con lo que no le entró por alto: es la misma hoja, con otras secciones.
+   */
+  sections?: readonly NavItem[];
 }) {
   const pathname = usePathname();
   const search = useSearchParams();
@@ -93,7 +99,10 @@ export function MobileNavDrawer({
   const onlinePayments = useOnlinePayments();
   const { canSwitch, options, active: activeTenant, publicProfile } = useTenantChoice();
   const brand = useTenantBrand();
-  const sections = useMemo(() => moreNavFor(modules, capSet, { onlinePayments }), [modules, capSet, onlinePayments]);
+  const sections = useMemo(
+    () => sectionsOverride ?? moreNavFor(modules, capSet, { onlinePayments }),
+    [sectionsOverride, modules, capSet, onlinePayments]
+  );
   // Configuración (todo miembro desde CF4-NAV, `memberOnly`): el mismo filtro del nav, sin repetir la regla acá.
   const hasConfig = useMemo(
     () => navFor(modules, capSet, { onlinePayments }).some((it) => it.href === CONFIG_HREF),

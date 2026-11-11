@@ -1,0 +1,71 @@
+/* [MB2-ZF1] (ZB-M2) `ViewOptionsPanel variant="sheet"`: las opciones de vista dentro de la hoja «⋯» del celular, con
+   los grupos (`.k-sheet-group`) y las filas de la hoja. El menú «Vista» de escritorio sigue con sus estilos inline. */
+
+.eyebrow {
+  margin: 12px 0 6px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--navy-500);
+}
+
+.eyebrow:first-child {
+  margin-top: 0;
+}
+
+/* `k-sheet-group + k-sheet-group` deja 12 entre grupos pegados; acá entre grupos hay un rótulo. */
+.group {
+  margin-top: 0 !important;
+}
+
+/* Filas de 44 (no las 52 de «Más»): son opciones, no destinos. */
+.row {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.row[aria-pressed="true"] {
+  background: var(--sky-50, rgba(31, 79, 190, 0.06));
+}
+
+/* El círculo de «elegido»: se lee por la forma (relleno + punto), no solo por el color (AGENTS §5). */
+.check {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 2px var(--navy-200, rgba(15, 30, 51, 0.25));
+}
+
+.row[aria-pressed="true"] .check {
+  background: radial-gradient(circle, #fff 0 4px, var(--sky-700) 4.5px);
+  box-shadow: none;
+}
+
+.switchRow {
+  min-height: 44px;
+  justify-content: space-between;
+  cursor: default;
+  font-size: 15px;
+}
+
+.switchLabel {
+  min-width: 0;
+}
+
+.hint {
+  margin: 6px 0 0;
+  padding: 0 4px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--navy-500);
+}
+
+/* Bajo 768 la agenda no tiene tira de días (E3): la frase sería falsa ahí. */
+@media (max-width: 767px) {
+  .tiraNote {
+    display: none;
+  }
+}

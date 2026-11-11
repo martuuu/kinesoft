@@ -122,7 +122,7 @@ describe("[MB-0d] Drawer < 640 a pantalla completa (C-MB2)", () => {
 
   it("encabezado con el cierre ANTES que el contenido (primer focuseable del trap) y el título adentro", () => {
     const head = html.match(/<div class="k-drawer-head"[^>]*>([\s\S]*?)<\/div>/)![1];
-    expect(head).toMatch(/<button[^>]*class="k-drawer-close"[^>]*aria-label="Cerrar"/);
+    expect(head).toMatch(/<button[^>]*class="k-drawer-close[^"]*"[^>]*aria-label="Cerrar"/);
     expect(head).toContain(">Nuevo turno</h2>");
     expect(html.indexOf("k-drawer-close")).toBeLessThan(html.indexOf('aria-label="Paciente"'));
     // Sin título, el encabezado igual existe (en el celular el cierre sticky es el único camino visible).

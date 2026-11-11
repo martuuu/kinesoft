@@ -67,6 +67,9 @@
   padding: 12px 8px 8px;
   animation: fadeIn 200ms var(--ease-out);
 }
+/* [MB2-ZF2] ZB-B2: el panel se enfoca por script cuando la guía se abre sola (`focusPanel`); es una región, no un
+   control: sin anillo (el lector de pantalla igual anuncia el panel y sus pasos). */
+.panel:focus { outline: 2px solid transparent; } /* [MB2-ZG] transparente y no `none`: el anillo vuelve en forced-colors (ui-ratchets outlineNone) */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(4px); }
 }

@@ -108,7 +108,8 @@ describe("[MB2-PWA12] InstallEntry", () => {
   });
 
   it("el menú de cuenta suma la entrada (y se cierra al abrir la guía)", () => {
-    const src = readFileSync(join(process.cwd(), "components/layout/topbar-account-menu.tsx"), "utf8");
+    // [MB2-ZF1] (ZA-M1) el panel del menú de cuenta baja aparte: la entrada vive en su chunk.
+    const src = readFileSync(join(process.cwd(), "components/layout/topbar-account-menu-panel.tsx"), "utf8");
     expect(src).toMatch(/<InstallEntry variant="account-menu" onOpen=\{\(\) => setOpen\(false\)\} \/>/);
   });
 });

@@ -12,6 +12,8 @@ import { DisplaysButton } from "@/components/sala/displays/displays-button";
 // CF2 (D-CF2-5, handoff A-SL): sede (solo con ≥2) y «¿Otro día?» por contexto, sin props nuevas.
 import { SalaLocationSelect, SalaOtherDayLink } from "./sala-location";
 import { porCobrarLabel } from "@/lib/copago-owed";
+// [MB2-ZF2] ZA-M4: 44 en tablet (natural y forzado) para los controles del string `sala-css.ts`.
+import salaStyles from "./sala.module.css";
 
 /**
  * [CF2-SB] «Por cobrar · N · $ X» del Tablero: los que deben y el viewer cobra, y lo que FALTA (`cashEntries`; desde
@@ -118,7 +120,7 @@ export function SalaHeader({
               <button
                 key={id}
                 type="button"
-                className="sala-seg-btn"
+                className={`sala-seg-btn ${salaStyles.tap44}`}
                 aria-pressed={groupBy === id}
                 onClick={() => groupBy !== id && onGroupBy(id)}
               >
@@ -135,10 +137,11 @@ export function SalaHeader({
             ))}
           </div>
         )}
-        <label className="sala-search">
+        <label className={`sala-search ${salaStyles.search46}`}>
           <IconSearch size={16} />
           <span className="sala-sr">{SALA_COPY.search}</span>
           <input
+            className={salaStyles.tap44}
             type="search"
             value={query}
             placeholder={SALA_COPY.search}
@@ -163,7 +166,7 @@ export function SalaHeader({
           // herramientas cada vez que alguien paga. Con 0 queda deshabilitado (no hay nada que abrir).
           <button
             type="button"
-            className="k-btn k-btn-ghost k-btn-sm sala-cash"
+            className={`k-btn k-btn-ghost k-btn-sm sala-cash ${salaStyles.tap44}`}
             data-sala-cash=""
             aria-haspopup="dialog"
             aria-expanded={cash.open ?? false}

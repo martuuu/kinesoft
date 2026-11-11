@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -31,7 +31,7 @@ import {
   toggleOwnDelegation,
 } from "@/components/configuracion/panels/my-mp-panel";
 import { TenantChoiceProvider } from "@/components/layout/tenant-switcher";
-import { TopbarAccountMenu, MY_MP_HREF } from "@/components/layout/topbar-account-menu";
+import { TopbarAccountMenu, MY_MP_HREF, loadAccountPanel } from "@/components/layout/topbar-account-menu";
 import { ProfileMenu } from "@/components/global/profile-menu";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
 import { ToastProvider } from "@/components/ui/toast";
@@ -56,6 +56,11 @@ beforeEach(() => {
   actions.startMpConnect.mockClear();
   actions.disconnectMpAccount.mockClear();
   actions.setMpLinksDelegated.mockClear();
+});
+
+// [MB2-ZF1] (ZA-M1) El panel del menú de cuenta baja aparte: sin effects, se espera antes de dibujar el menú abierto.
+beforeAll(async () => {
+  await loadAccountPanel();
 });
 
 describe("[TP-3b] los 4 estados de «Mi Mercado Pago»", () => {

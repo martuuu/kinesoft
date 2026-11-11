@@ -121,7 +121,9 @@ describe("[PL-F1c] barra superior (chrome «Barra superior»)", () => {
     expect(topbar()).toContain(`Menú de cuenta de ${USER_NO_NAME}`);
   });
 
-  it("menú de cuenta: Apariencia, Seguridad, Cerrar sesión; «Cambiar de consultorio» solo con 2+", () => {
+  it("menú de cuenta: Apariencia, Seguridad, Cerrar sesión; «Cambiar de consultorio» solo con 2+", async () => {
+    // [MB2-ZF1] (ZA-M1) el panel del menú baja aparte (con el switch adentro): sin effects, se espera antes de dibujar.
+    await loadSwitch();
     const render = (switchable: boolean) =>
       renderToStaticMarkup(
         <TenantChoiceProvider

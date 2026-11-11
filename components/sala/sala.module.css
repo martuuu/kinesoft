@@ -1,0 +1,23 @@
+/*
+ * [MB2-ZF2] (ZA-M4, C-MB2-T) /sala con targets de 44 en tablet, natural (768-1023) y forzado (≥ 1024 con
+ * `html[data-ui-tier="tablet"]`). El CSS de la sala vive en un string (`sala-css.ts`, `<style>` en el componente) y
+ * ese string no pasa por el plugin de tier (E7): ahí los 44 solo llegaban en `(max-width:767px)`, así que a 768 la
+ * sala era la ruta con más targets chicos del baseline (36: «Llegó», «Pasar», el segmentado, «n más tarde») y a 1024
+ * forzado el bloque compacto `(min-height…max-height:800px)` los bajaba a 28. Migrar todo el string es Bloque C (C1);
+ * esto es el mínimo: una clase de módulo en los controles que se tocan todo el día (los cuatro del string más el
+ * buscador, «Por cobrar» y «Pantallas», que medían 36-40).
+ *
+ * Por qué `.tap44.tap44` (0,2,0): el `<style>` de la sala se inyecta en el body, DESPUÉS del `<link>` de este módulo,
+ * y sus `.sala-btn { min-height: 28px }` tienen 0,1,0: con la misma especificidad ganaría el string por orden de
+ * fuente. Duplicar la clase no depende del orden de carga.
+ */
+@media (--k-tablet-down) {
+  .tap44.tap44 {
+    min-height: 44px;
+  }
+  /* El buscador: el target es el `input` (44, `.tap44`) y la caja que lo envuelve suma el borde (46), como ya hacía
+     el string bajo 768 (AS-0d). «Por cobrar» y «Pantallas» (`k-btn-sm`, 40) llevan `.tap44`. */
+  .search46.search46 {
+    min-height: 46px;
+  }
+}

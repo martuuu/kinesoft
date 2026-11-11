@@ -83,6 +83,12 @@ export const BAR_HIDE_HINT =
 /** MB2-TWK (C-MB2-T): ayuda de «Diseño de pantalla». */
 export const TIER_HELP_TEXT = "En pantallas chicas, el diseño tablet muestra el menú en un riel y barras más compactas.";
 export const TIER_NATURAL_TEXT = "Esta pantalla mide menos de 1024 px: ya usa el diseño tablet.";
+/**
+ * [MB2-ZF1] (ZB-M6, hallazgo 15) En diseño tablet (natural o forzado) el chrome es siempre el riel y la agenda no tiene
+ * tira de días: «Navegación», «Barra lateral contraída» y «Tira de días» no cambiaban nada en pantalla. Se esconden y
+ * queda esta línea, para que no parezca que se perdieron.
+ */
+export const TABLET_NAV_TEXT = "En diseño tablet el menú va en el riel de la izquierda y la agenda elige el día con el botón de la fecha.";
 
 /** Lo que dura la salida de la hoja (`sheetVariants.exit`, DUR.base): recién ahí se desmonta Apariencia. */
 const SHEET_EXIT_MS = Math.round(DUR.base * 1000) + 20;
@@ -236,6 +242,8 @@ function AppearanceBody({ variant, canReception }: { variant: Variant; canRecept
   const paletteOptions = paletteOptionsFor(useTenantBrand().palette);
   const showReception = canReception && modules.has("salaEspera");
   const sheet = variant === "sheet";
+  // [MB2-ZF1] (ZB-M6) Comportamiento, no markup del SSR: el panel baja sin SSR y se monta al abrirse (AppShell).
+  const tablet = useUiTier() === "tablet";
 
   return (
     <>
@@ -281,7 +289,13 @@ function AppearanceBody({ variant, canReception }: { variant: Variant; canRecept
 
       {!sheet && ui && <TierSection ui={ui} />}
 
-      {!sheet && (
+      {!sheet && tablet && (
+        <Group variant={variant} label="Navegación">
+          <p style={HINT_STYLE}>{TABLET_NAV_TEXT}</p>
+        </Group>
+      )}
+
+      {!sheet && !tablet && (
         <Group variant={variant} label="Navegación">
           <Radio
             ariaLabel="Navegación"
@@ -309,7 +323,7 @@ function AppearanceBody({ variant, canReception }: { variant: Variant; canRecept
             está. ZB-8: mismo nombre que en Configuración («Tira de días») y el hint dice dónde aparece; Recepción
             solo se nombra a quien la tiene (el resto del panel ya la oculta con `showReception`). MB2 (E3): en el
             celular la agenda no tiene tira de días, así que en la hoja no se ofrece. */}
-        {!sheet && (
+        {!sheet && !tablet && (
           <Toggle
             variant={variant}
             label="Tira de días"

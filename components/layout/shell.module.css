@@ -706,24 +706,32 @@
   .sidebar .railOnly {
     display: inline-flex;
   }
+  /* [MB2-ZF1] (ZA-M3) ⌘K, campana y avatar van al pie en el orden del DOM (sin `order:`): el Tab recorre lo mismo que se
+     ve. La campana de arriba (`.bellSlot`) lleva `railHide`; la del riel es `.railBell`. */
   .sidebar .railSearch {
-    order: 1;
     flex: none;
     margin-top: 4px;
   }
   .sidebar .railIconButton {
     display: inline-flex;
   }
-  .sidebar .bellSlot {
-    order: 2;
+  .sidebar .railBell {
     flex: none;
     justify-content: center;
     padding: 2px 0 0;
   }
   .sidebar .railAccount {
-    order: 3;
     flex: none;
     margin-top: 2px;
+  }
+  /* [MB2-ZF1] (ZB-A1, hallazgo 9) Secciones que no entran por alto: se mudan a «Más» (lo mide `SidebarBody`). Mientras
+     mide (`data-rail-measure`, una lectura síncrona que no llega a pintarse) se vuelven a ver para tomar su alto real. */
+  .sidebar .navList:not([data-rail-measure]) .railCut {
+    display: none;
+  }
+  /* «Más» es un ítem más del riel (el `railOnly` lo trae como inline-flex). */
+  .sidebar .navList [data-rail-more] {
+    display: flex;
   }
   /* Avatar de 36 con área tocable de 44 (E4). */
   .sidebar .railAccount > div > button {

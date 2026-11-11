@@ -8,6 +8,8 @@ import { highlightState, type AgendaHighlight } from "@/lib/agenda-highlight";
 import { animatedPulseIds, waitingPulse, type AggregatedDayLock } from "@/lib/agenda-client-state";
 import { SERVICE_COLOR_FALLBACK } from "@/lib/service-colors";
 import { StatusTag } from "@/components/ui/status-tag";
+import { useUiTier } from "@/components/layout/ui-prefs-context";
+import { scrollIntoViewQuietly } from "@/lib/bottom-nav-autohide";
 import { fmtHour, roomNameOf, type BookingDTO } from "../agenda-utils";
 import { PractitionerBadge } from "../grid/practitioner-badge";
 import { PlanMarks, WaitingDot, bookingStatusTone, waitingHostProps } from "../grid/booking-card";
@@ -16,9 +18,6 @@ import styles from "./views.module.css";
 /** Nombre del día por índice de la semana (0 = lunes). Fijo y no `toLocaleDateString`: el ICU de Node y el del
  *  navegador no abrevian igual y el SSR de esta lista tiene que hidratar sin diferencias. */
 const DAY_NAMES = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
-
-/** Corte de la Semana como lista (MB-1a): el mismo de la barra inferior y de `.desktopOnly` del shell. */
-const MOBILE_QUERY = "(max-width: 767px)";
 
 
 /**
@@ -32,8 +31,11 @@ const MOBILE_QUERY = "(max-width: 767px)";
  * estado (`bookingStatusTone`, el de la card del Día), opacidad = resaltado de la leyenda. Profesional con iniciales
  * (canal no cromático) solo con más de uno en pantalla; el estado además en texto (`StatusTag`).
  *
- * La tira de días de arriba sigue siendo la navegación: tocar un día en la Semana remonta la vista con ese día y la
- * lista lo trae a la vista (solo en el celular; en escritorio la lista está oculta y no se mueve nada).
+ * [MB2-ZF1] (ZB-M1) Elegir otro día de la semana que ya se ve (calendario del selector) trae ese día a la vista (solo en
+ * el celular; en escritorio la lista está oculta y no se mueve nada). Otra semana vuelve a montar la lista y arranca
+ * arriba, como al cargar (medido a 390). Al CARGAR no se mueve: antes un
+ * `scrollIntoView` del día de hoy dejaba la página bajada 198 px, sin la fila de controles a la vista, y el autohide lo
+ * tomaba como scroll del usuario y escondía la barra. El salto va con `scrollIntoViewQuietly` (la barra no se va).
  */
 export function WeekDayList({
   weekDays,
@@ -86,13 +88,19 @@ export function WeekDayList({
 
   const anchorRef = useRef<HTMLElement | null>(null);
   const firstVisible = weekDays[0];
+  // Solo la lista que se ve (el celular): en escritorio está oculta y un scrollIntoView movería la página igual.
+  const phone = useUiTier() === "phone";
+  const lastAnchor = useRef(anchorDayKey);
   useEffect(() => {
-    // Solo si la lista es la que se ve (< 768) y el ancla no es el primer día: en escritorio está oculta y un
-    // scrollIntoView movería la página igual.
-    if (!anchorRef.current || !anchorDayKey || anchorDayKey === firstVisible) return;
-    if (typeof window.matchMedia !== "function" || !window.matchMedia(MOBILE_QUERY).matches) return;
-    anchorRef.current.scrollIntoView({ block: "start" });
-  }, [anchorDayKey, firstVisible]);
+    // El primer ancla (el de la carga) no mueve nada; solo un cambio posterior, que siempre viene de un toque.
+    if (lastAnchor.current === anchorDayKey) return;
+    lastAnchor.current = anchorDayKey;
+    if (!phone || !anchorRef.current || !anchorDayKey || anchorDayKey === firstVisible) return;
+    scrollIntoViewQuietly(anchorRef.current, { block: "start" }, {
+      root: document.documentElement,
+      raf: (cb) => window.requestAnimationFrame(cb),
+    });
+  }, [anchorDayKey, firstVisible, phone]);
 
   return (
     <div className={styles.weekList} data-week-list>

@@ -227,7 +227,17 @@ test("@390 [MB2-E2E-A1] agenda a 360×740: una fila de controles, sin tira de d�
     const centers = Object.values(controls).map((v) => (v!.top + v!.bottom) / 2);
     expect(Math.max(...centers) - Math.min(...centers), "los 4 controles no están en una sola fila").toBeLessThanOrEqual(4);
     // E3: sin tira de días bajo 768.
-    expect(await box(s.page, '[class*="views_stripWrap"] button')).toBeNull();
+    const STRIP = '[class*="views_stripWrap"] button';
+    expect(await box(s.page, STRIP)).toBeNull();
+    // [MB2-ZF2] fila 55: control positivo. Un assert negativo por clase pasa igual si la clase se renombra (o el
+    // selector se rompe): el MISMO selector tiene que encontrar la tira donde existe (escritorio alto, ≥ 1024 × 900).
+    const desk = await mb2Page(browser, fx!.assistant, { width: 1366, height: 900 });
+    try {
+      await gotoSettled(desk.page, agendaDay(fx!));
+      expect(await box(desk.page, STRIP), `control positivo: «${STRIP}» no encuentra la tira a 1366×900`).not.toBeNull();
+    } finally {
+      await desk.ctx.close();
+    }
 
     const first = await box(s.page, DAY_CARD);
     expect(first, "la agenda del día no pintó turnos").not.toBeNull();

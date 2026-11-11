@@ -1,0 +1,15 @@
+/*
+ * [MB2-ZF2] fila 42 · la X del Drawer lateral se ve de 32×32 desde 640 (absoluta en la esquina del panel) y se toca
+ * en 44: el pseudo transparente crece 6 por lado. `globals.css` ya lo hacía en `--k-tablet-down` (MB2-PRIM, D-MB2-17);
+ * faltaba el escritorio (≥ 1024 sin el modo tablet), donde una tablet grande o una pantalla táctil entran como
+ * escritorio. Bajo 640 la X ya mide 44 y es `static` (encabezado sticky de la hoja): ahí no va el pseudo, que se
+ * anclaría al encabezado entero. Lo visual no cambia. Va en un módulo de la primitiva (no en globals.css) porque es
+ * solo de este botón.
+ */
+@media (min-width: 640px) {
+  .close::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+}

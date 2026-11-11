@@ -6,8 +6,9 @@ import { buttonClassName } from "@/components/ui/button";
 import { IconChevL, IconChevR } from "@/components/ui/icons";
 import { useUiTier } from "@/components/layout/ui-prefs-context";
 import { instantAt } from "@/lib/availability/day";
-import type { ViewSegment } from "@/lib/agenda-client-state";
+import type { AggregatedDayLock, ViewSegment } from "@/lib/agenda-client-state";
 import { ViewOptionsPanel, type ViewOptionsPanelProps } from "./view-options-panel";
+import { bookingStatusTone } from "./grid/booking-card";
 import { SEGMENT_LABEL, agendaDayLong, agendaMonthTitle, type AgendaModeState } from "./agenda-toolbar";
 import styles from "./agenda-toolbar-sheets.module.css";
 
@@ -117,11 +118,19 @@ export function AgendaDaySheetBody({
   dayKey,
   todayKey,
   counts,
+  dayLocks,
   onPick,
 }: {
   dayKey: string;
   todayKey: string;
   counts: Readonly<Record<string, number>>;
+  /**
+   * [MB2-ZF1] (ZA-M2, D-CF2-6 / CF2-AG1) Candado de los días de la semana cargada (`weekLocks` de `agenda-client`). Sin
+   * la tira de días (celular, tablet y escritorio de menos de 900 de alto) esta hoja es el único lugar donde se veía qué
+   * día está bloqueado antes de entrar: se había perdido con MB2. Solo se muestra (rayado + candado + «, bloqueado» en
+   * el nombre); el candado que se toca sigue junto al título de la vista.
+   */
+  dayLocks?: Readonly<Record<string, Pick<AggregatedDayLock, "status"> | undefined>>;
   onPick: (dayKey: string) => void;
 }) {
   const [month, setMonth] = useState(dayKey.slice(0, 7));
@@ -153,7 +162,10 @@ export function AgendaDaySheetBody({
             {week.map((k, j) => {
               if (!k) return <span key={j} role="cell" className={styles.calEmpty} />;
               const n = counts[k];
-              const label = `${agendaDayLong(instantAt(k, 12 * 60))}${k === todayKey ? " (hoy)" : ""}${n != null ? `, ${countWord(n)}` : ""}`;
+              const status = dayLocks?.[k]?.status;
+              const lock = status === "locked" || status === "partial" ? status : null;
+              const lockWord = lock === "locked" ? ", bloqueado" : lock === "partial" ? ", bloqueado en parte" : "";
+              const label = `${agendaDayLong(instantAt(k, 12 * 60))}${k === todayKey ? " (hoy)" : ""}${lockWord}${n != null ? `, ${countWord(n)}` : ""}`;
               return (
                 <span key={k} role="cell">
                   <button
@@ -164,9 +176,13 @@ export function AgendaDaySheetBody({
                     aria-pressed={k === dayKey}
                     aria-label={label}
                     data-today={k === todayKey || undefined}
+                    data-lock={lock ?? undefined}
                     onClick={() => onPick(k)}
                   >
-                    <span className={styles.calNum}>{Number(k.slice(8))}</span>
+                    <span className={styles.calNum}>
+                      {Number(k.slice(8))}
+                      {lock && <CalLockGlyph status={lock} />}
+                    </span>
                     {n != null && <span className={styles.calCount}>{n === 0 ? "–" : n}</span>}
                   </button>
                 </span>
@@ -177,6 +193,16 @@ export function AgendaDaySheetBody({
       </div>
       <p className={styles.note}>El número de abajo son los turnos de la semana que estás viendo.</p>
     </div>
+  );
+}
+
+/** Candado chico (no interactivo) del día bloqueado: el mismo dibujo que el de la tira (`week-strip.tsx`). */
+function CalLockGlyph({ status }: { status: "locked" | "partial" }) {
+  return (
+    <svg className={styles.calLock} width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+      <rect x="5" y="11" width="14" height="10" rx="2.5" fill={status === "locked" ? "currentColor" : "none"} />
+    </svg>
   );
 }
 
@@ -217,13 +243,14 @@ export function AgendaMoreSheetBody({
         <h3 id="ag-more-vista" className={styles.eyebrow}>
           Vista
         </h3>
-        <div role="radiogroup" aria-labelledby="ag-more-vista" className={styles.list}>
+        {/* [MB2-ZF1] (ZA-B2) `group` + `aria-pressed`, como el segmentado `viewSeg` de la barra: `radiogroup` promete
+            moverse con las flechas, y estas filas no lo hacen (cada una navega). */}
+        <div role="group" aria-labelledby="ag-more-vista" className={styles.list}>
           {segments.map((v) => (
             <button
               key={v}
               type="button"
-              role="radio"
-              aria-checked={segment === v}
+              aria-pressed={segment === v}
               className={styles.row}
               onClick={() => {
                 onDone();
@@ -242,13 +269,12 @@ export function AgendaMoreSheetBody({
           <h3 id="ag-more-modo" className={styles.eyebrow}>
             Cómo se ve el día
           </h3>
-          <div role="radiogroup" aria-labelledby="ag-more-modo" className={styles.list}>
+          <div role="group" aria-labelledby="ag-more-modo" className={styles.list}>
             {modeState.options.map((o) => (
               <button
                 key={o.value}
                 type="button"
-                role="radio"
-                aria-checked={modeState.mode === o.value}
+                aria-pressed={modeState.mode === o.value}
                 className={styles.row}
                 onClick={() => {
                   onDone();
@@ -282,9 +308,11 @@ export function AgendaMoreSheetBody({
           no dibuja nada (un «Filtros» vacío confundía, visto a 360). */}
       {filters && <div className={styles.filters}>{filters}</div>}
 
+      {/* [MB2-ZF1] (ZB-M2) Densidad, franja, turnos y «Mostrar» con el estilo de la hoja (grupos blancos y filas de
+          44, `variant="sheet"`); antes entraban como el menú de escritorio, sobre fondo gris y con checkboxes nativos. */}
       {viewOptions && (
         <section aria-label="Opciones de vista" className={styles.panel}>
-          <ViewOptionsPanel {...viewOptions} />
+          <ViewOptionsPanel {...viewOptions} variant="sheet" />
         </section>
       )}
 
@@ -303,7 +331,57 @@ export function AgendaMoreSheetBody({
         </h3>
         <p className={styles.note}>La barra de color es el servicio; el fondo, el estado del turno.</p>
         {legend && <div className={styles.legend}>{legend}</div>}
+        <StateLegend />
       </section>
     </div>
+  );
+}
+
+/**
+ * [MB2-ZF1] (ZB-M2) «Fondo = estado» de la leyenda. La nota decía que el fondo es el estado, pero la hoja solo mostraba
+ * los servicios y «De plan / Sueltos»: no había con qué comparar una card verde o tachada. Los fondos salen de
+ * `bookingStatusTone` (el mismo de la card del Día y de la línea de la Semana), así nunca se desincronizan; confirmado y
+ * por confirmar comparten fondo en la card, así que van en una fila. Lo de recepción (En sala, Llamado, En atención) en
+ * la card es una etiqueta y no el fondo: va aparte, con los colores de esa etiqueta (`--rc-*`, los de Recepción y /sala).
+ * Filas de 44 (prototipo `design_source/mb2/agenda-390.html`, `legend()`).
+ */
+const STATE_ROWS: ReadonlyArray<{ label: string; status: "CONFIRMED" | "COMPLETED" | "NO_SHOW" | "CANCELLED" }> = [
+  { label: "Confirmado o por confirmar", status: "CONFIRMED" },
+  { label: "Atendido", status: "COMPLETED" },
+  { label: "Ausente", status: "NO_SHOW" },
+  { label: "Cancelado", status: "CANCELLED" },
+];
+const RECEPTION_ROWS: ReadonlyArray<{ label: string; tone: string }> = [
+  { label: "En sala", tone: "insala" },
+  { label: "Llamado", tone: "called" },
+  { label: "En atención", tone: "attending" },
+];
+
+export function StateLegend() {
+  return (
+    <>
+      <h4 className={styles.eyebrow}>Fondo = estado</h4>
+      <ul className={styles.stateList}>
+        {STATE_ROWS.map((r) => {
+          const tone = bookingStatusTone(r.status, false);
+          return (
+            <li key={r.status} className={styles.stateRow}>
+              <span className={styles.stateSwatch} style={{ background: tone.background, border: tone.border }} aria-hidden="true" />
+              {r.label}
+            </li>
+          );
+        })}
+      </ul>
+      <h4 className={styles.eyebrow}>Etiqueta = recepción</h4>
+      <ul className={styles.stateList}>
+        {RECEPTION_ROWS.map((r) => (
+          <li key={r.tone} className={styles.stateRow}>
+            <span className={styles.stateChip} data-tone={r.tone}>
+              {r.label}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

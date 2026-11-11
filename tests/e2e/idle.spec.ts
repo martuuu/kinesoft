@@ -1,4 +1,6 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { INSTALL_GUIDE_KEY } from "../../lib/pwa-install-core";
+import { TIER_SUGGEST_KEY } from "../../lib/ui-tier-suggest-constants";
 import { freshContext, readPvFixture, submitLogin } from "./support/pv";
 
 /**
@@ -36,6 +38,32 @@ async function settleChunks(page: Page): Promise<void> {
     .toBe(0);
 }
 
+/**
+ * [MB2-ZF3] Contexto nuevo con la guía de instalación y la sugerencia de tablet ya vistas en este dispositivo (lo mismo
+ * que `quiet` de `mb2Page`). Por qué: las dos se abren solas tras 3 s / 5 s sin actividad (MB2, C-MB2-INSTALL y C-MB2-T),
+ * y `fastForward` dispara en el MISMO instante el timer de la guía y el tick que abre el aviso. La guía revisa «no hay
+ * un overlay abierto» antes de abrirse, pero el chunk del aviso todavía estaba bajando: se abrían las dos y la guía (el
+ * último `Modal` portado a `body`, mismo `--z-modal`) quedaba arriba y se comía el clic en «Seguir conectado» (trace:
+ * «… aria-label="Instalá Consultorio Online" subtree intercepts pointer events» hasta que vencía T). Con el reloj real
+ * no coinciden: la guía sale a los 3 s del primer ingreso, el aviso a los 14 min, y con un overlay abierto la guía
+ * espera. Este spec prueba el cierre por inactividad; la guía tiene el suyo (`mb2-pwa.spec.ts`).
+ */
+async function idleContext(browser: Browser): Promise<BrowserContext> {
+  const ctx = await freshContext(browser);
+  await ctx.addInitScript(
+    ([guide, suggest]) => {
+      try {
+        if (localStorage.getItem(guide) === null) localStorage.setItem(guide, "shown");
+        localStorage.setItem(suggest, "1");
+      } catch {
+        /* sin storage: la guía podría abrirse y el clic de abajo lo mostraría */
+      }
+    },
+    [INSTALL_GUIDE_KEY, TIER_SUGGEST_KEY] as const
+  );
+  return ctx;
+}
+
 async function idleCookie(ctx: BrowserContext): Promise<string | null> {
   return (await ctx.cookies()).find((c) => c.name === "kine_idle")?.value ?? null;
 }
@@ -43,7 +71,7 @@ async function idleCookie(ctx: BrowserContext): Promise<string | null> {
 test.describe("[IN-E] cierre por inactividad", () => {
   test("sin «Mantenerme conectado»: aviso a T−60 s, «Seguir conectado», cierre a T y reingreso a /agenda", async ({ browser }) => {
     const fx = readPvFixture();
-    const ctx = await freshContext(browser);
+    const ctx = await idleContext(browser);
     const page = await ctx.newPage();
     try {
       await page.clock.install();
@@ -54,6 +82,15 @@ test.describe("[IN-E] cierre por inactividad", () => {
 
       await page.goto("/agenda");
       await expect(page).toHaveURL(/\/agenda/);
+      // [MB2-ZF3] Antes de tocar el reloj, `IdleLogout` de ESTA página tiene que estar montado (su `<form hidden>`). Desde
+      // MB2 baja con `next/dynamic` `ssr:false` (app-shell.tsx, E10) y monta ~0,8 s después de navegar (medido: 840 ms
+      // desde el commit con el reloj real; antes, al hidratar). La espera de la cookie de abajo no alcanza: la escribió
+      // el `IdleLogout` de /dashboard (el login cae ahí) y ya está. Sin esta espera, el `fastForward(13 min)` corría
+      // ANTES del montaje y el offset con el server (`serverNowMs` − `Date.now()` al montar, que es lo que hace bien al
+      // producto: escribe la cookie en hora del server) absorbía el salto: para la pestaña no habían pasado 13 min y el
+      // aviso no aparecía nunca. Con el reloj real no hay salto que absorber: el montaje tardío solo corre el reloj del
+      // cliente unos ms hacia el lado conservador (la cookie sale con una hora anterior, el server corta antes).
+      await expect(page.getByTestId("idle-signout-form")).toBeAttached();
       // El primer tick escribe la cookie de esta sesión (`<lastSec>.<minutes>.<tag>`), de sesión (sin vencimiento).
       await expect.poll(() => idleCookie(ctx)).toMatch(/^\d+\.15\.[A-Za-z0-9_-]+$/);
       const cookie = (await ctx.cookies()).find((c) => c.name === "kine_idle");
@@ -168,7 +205,7 @@ test.describe("[IN-E] cierre por inactividad", () => {
 
   test("con «Mantenerme conectado» tildado no aparece nunca el aviso", async ({ browser }) => {
     const fx = readPvFixture();
-    const ctx = await freshContext(browser);
+    const ctx = await idleContext(browser);
     const page = await ctx.newPage();
     try {
       await page.clock.install();

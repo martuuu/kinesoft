@@ -252,8 +252,9 @@ describe("[MB2-HC6] R-MB-18: «Nueva ficha» es un FAB, no una barra sticky sobr
     expect(css).not.toMatch(/position:\s*sticky/);
     expect(blocks(css, "(min-width: 640px)")).toMatch(/\.composerBar\s*\{\s*display:\s*none/);
     expect(blocks(css, "(max-width: 639.98px)")).toMatch(/\.composerInline\s*\{\s*display:\s*none/);
-    // ≥ 1024 sin el tablet forzado: tipo, turno y fecha del composer inline en una fila (T4-Z A1).
-    expect(css).toMatch(/:where\(html:not\(\[data-ui-tier="tablet"\]\)\) \.composerInline :global\(\.k-ficha-meta\)\s*\{\s*grid-template-columns: auto auto minmax\(0, 1fr\)/);
+    // ≥ 1024 sin el tablet forzado: tipo, turno y fecha del composer inline en una fila (T4-Z A1). [MB2-ZF2] ZB-M3: cede el
+    // chip y la fecha tiene piso (detalle en `tests/unit/mb2-zf2-css.test.ts`).
+    expect(css).toMatch(/:where\(html:not\(\[data-ui-tier="tablet"\]\)\) \.composerInline :global\(\.k-ficha-meta\)\s*\{\s*grid-template-columns: auto minmax\(0, 1fr\) minmax\(260px, max-content\)/);
   });
 });
 

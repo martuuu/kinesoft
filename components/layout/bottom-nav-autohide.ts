@@ -12,11 +12,12 @@
  *   enteraba. Cada scroller lleva su última posición (WeakMap), así dos scrollers no se mezclan los deltas.
  * - Se ignora el scroll de diálogos, drawers, hojas, menús y listas desplegables (y todo mientras haya un Drawer
  *   abierto, `data-k-drawer-open`): tapan la barra y scrollear un formulario no es «quiero más pantalla».
+ * - [MB2-ZF1] (ZB-M1) Ignora el scroll que hace la app (`html[data-k-auto-scroll]`, `scrollIntoViewQuietly`).
  * - Vuelve con foco DENTRO de la barra (E4: no con cualquier `focusin`, que en un formulario la mostraría a cada campo),
  *   con `show()` (cambio de ruta, teclado que se cierra; lo llama la barra) y al desmontarse.
  * - Nunca `aria-hidden` ni `inert`: oculta sigue en el árbol de accesibilidad y el Tab la trae (focusin).
  */
-import { AUTOHIDE_INITIAL, autohideStep, type AutohideState } from "@/lib/bottom-nav-autohide";
+import { AUTOHIDE_INITIAL, AUTO_SCROLL_ATTR, autohideStep, type AutohideState } from "@/lib/bottom-nav-autohide";
 
 export const BNAV_HIDDEN_ATTR = "data-k-bnav-hidden";
 
@@ -88,6 +89,9 @@ export function attachBottomNavAutohide(env: AutohideEnv): AutohideController {
     const pos = { x: el.scrollLeft, y: el.scrollTop };
     last.set(el, pos);
     if (!prev) return;
+    // [MB2-ZF1] (ZB-M1) Scroll de la app (`scrollIntoViewQuietly`): la posición queda anotada (el próximo delta del
+    // usuario sale de acá) pero no oculta ni muestra.
+    if (root.hasAttribute(AUTO_SCROLL_ATTR)) return;
     apply(
       autohideStep(
         state,

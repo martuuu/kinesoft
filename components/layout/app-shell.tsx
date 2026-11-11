@@ -260,6 +260,8 @@ export function AppShell({
                 caps={caps}
                 onOpenAppearance={openAppearance}
                 onPreloadAppearance={preloadAppearance}
+                // [MB2-ZF1] (ZB-A1) Encabezado de la hoja «Más» del riel de tablet (la misma del celular).
+                userName={userName}
                 // [CF-F] Campana también con la barra lateral (antes solo en el dashboard). Panel al costado, por portal.
                 bell={<NotificationsBell placement="side" />}
                 // MB2-CHROME: ⌘K y avatar con el menú de cuenta al pie del riel de tablet (en escritorio no se ven).

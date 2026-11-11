@@ -13,8 +13,11 @@ import baseline from "../e2e/mb2-tap-baseline.json";
 // MB2-W3 (integrador MB2-E2E, 10-nov): 401 → 230 (360: 24 → 12, 390: 24 → 12, 768: 353 → 206). Bajaron Inicio (las dos
 // cuentas a 0 en los tres anchos), Configuración › Mi agenda y General (0), Caja a 768 (0) y perfil › Evoluciones a 768
 // (0); ninguna ruta subió. Regrabado sobre el árbol integrado de W3.
-const TOTAL_CAP = 230;
-const WIDTHS = ["360", "390", "768"];
+// MB2-ZG (cierre, 11-nov): se suma el ancho «1024t» (1024×695 con el modo tablet forzado, ZA-M4) y bajan /sala a 768
+// (36 → 0, las dos cuentas). Total de los 3 anchos viejos 230 → 158 (360: 12, 390: 12, 768: 134) + 1024t: 171 = 329.
+// Caja a 360 dio 1 (la flecha «Día anterior» a 42 por una fecha larga): arreglado con `flex: none` y queda en 0.
+const TOTAL_CAP = 329;
+const WIDTHS = ["360", "390", "768", "1024t"];
 
 type Baseline = {
   measuredAt: string;
@@ -27,7 +30,7 @@ type Baseline = {
 const b = baseline as Baseline;
 
 describe("[MB2-BASE] mb2-tap-baseline.json", () => {
-  it("tiene la forma que escribe el spec (rutas rol/pantalla × los 3 anchos, conteos enteros ≥ 0)", () => {
+  it("tiene la forma que escribe el spec (rutas rol/pantalla × los 4 anchos, conteos enteros ≥ 0)", () => {
     expect(typeof b.measuredAt).toBe("string");
     expect(b.criterion).toMatch(/measureTapTargets/);
     expect(b.widths.map(String)).toEqual(WIDTHS);
@@ -35,7 +38,7 @@ describe("[MB2-BASE] mb2-tap-baseline.json", () => {
     expect(ids.length).toBeGreaterThanOrEqual(18);
     for (const id of ids) {
       expect(id, id).toMatch(/^(titular|secretaria|profesional)\/[a-z0-9-]+$/);
-      expect(Object.keys(b.counts[id]).sort(), id).toEqual(WIDTHS);
+      expect(Object.keys(b.counts[id]).sort(), id).toEqual([...WIDTHS].sort()); // «1024t» ordena antes que «360»
       for (const w of WIDTHS) {
         const n = b.counts[id][w];
         expect(Number.isInteger(n) && n >= 0, `${id}@${w} = ${n}`).toBe(true);

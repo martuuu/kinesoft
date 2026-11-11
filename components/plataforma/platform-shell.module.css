@@ -84,7 +84,9 @@
   outline-offset: 2px;
 }
 
-.pill {
+/* [MB2-ZF2] fila 53: `.pill.pill` (0,2,0). Va en el mismo elemento que `.k-btn` (0,1,0, globals.css, que también fija
+   `padding`): con una sola clase empataban y ganaba el que cargara último, que depende del orden de los chunks de CSS. */
+.pill.pill {
   text-decoration: none;
   padding: 8px 14px;
 }
@@ -118,8 +120,10 @@
 }
 
 @media (max-width: 640px) {
+  /* [MB2-ZF2] fila 53: `.homeLink.homeLink` por lo mismo que `.pill.pill`: el link es `.k-btn` (`display: inline-flex`
+     con 0,1,0) y el `display: none` no puede depender del orden de carga. */
   .label,
-  .homeLink {
+  .homeLink.homeLink {
     display: none;
   }
   .chip {

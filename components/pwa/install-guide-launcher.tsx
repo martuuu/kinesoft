@@ -30,8 +30,17 @@ export function InstallGuideLauncher() {
   // `mounted`: el sheet baja la primera vez que se abre y queda montado, así el cierre anima (AnimatePresence).
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
+  // [MB2-ZF2] ZB-B2: abierta sola (reloj de `install-auto-show`) o a pedido. Sola, el foco va al panel y no a la X.
+  const [auto, setAuto] = useState(false);
   const show = useCallback(() => {
     clearInstallGuideRequest();
+    setAuto(false);
+    setMounted(true);
+    setOpen(true);
+  }, []);
+  const showAuto = useCallback(() => {
+    clearInstallGuideRequest();
+    setAuto(true);
     setMounted(true);
     setOpen(true);
   }, []);
@@ -50,7 +59,7 @@ export function InstallGuideLauncher() {
       const load = () =>
         void import("./install-auto-show").then(
           (m) => {
-            if (alive) stopAuto = m.scheduleInstallGuideAutoShow(m.browserAutoShowEnv(), show);
+            if (alive) stopAuto = m.scheduleInstallGuideAutoShow(m.browserAutoShowEnv(), showAuto);
           },
           () => {} // sin red: no hay apertura automática esta vez; la entrada «Instalar la app» sigue andando
         );
@@ -66,7 +75,7 @@ export function InstallGuideLauncher() {
       }
       stopAuto();
     };
-  }, [show]);
+  }, [show, showAuto]);
 
-  return mounted ? <InstallGuideSheet open={open} onClose={close} /> : null;
+  return mounted ? <InstallGuideSheet open={open} onClose={close} autoOpened={auto} /> : null;
 }

@@ -8,6 +8,7 @@ import type { Preferences } from "@/lib/preferences-constants";
 import type { KpiRevenueScope } from "@/lib/dashboard-kpi-options";
 import type { InstallEntryVariant } from "@/components/layout/install-entry";
 import { CHOOSE_TENANT_HREF, useTenantChoice } from "@/components/layout/tenant-switcher";
+import { useUiTier } from "@/components/layout/ui-prefs-context";
 
 /**
  * PL-F1b (decisión de Martin, 16-oct: «profesionales también, porque pueden necesitar ayuda con algo»): Soporte
@@ -71,6 +72,30 @@ export function loadOwnSwitch(): Promise<SwitchModule> {
     }
   );
   return switchLoad;
+}
+
+/**
+ * [MB2-ZF2] fila 54 (revisor B5 de W3) · pide los chunks del menú (la entrada «Instalar la app» y el switch del turnero)
+ * y avisa con `onReady` CADA vez que llega uno, por separado. Era un `Promise.all`: si fallaba uno (red cortada a
+ * mitad, deploy nuevo que borró el chunk viejo) el otro llegaba pero el menú nunca se re-renderizaba y quedaba el
+ * esqueleto del switch para siempre (o sin «Instalar la app»), aunque el módulo ya estuviera cargado. Un chunk que
+ * falla no avisa: su loader se resetea solo y se reintenta en la próxima apertura. Exportada para el test.
+ */
+export function loadMenuChunks(loaders: ReadonlyArray<(() => Promise<unknown>) | null>, onReady: () => void): void {
+  for (const load of loaders) {
+    if (!load) continue;
+    void load().then(onReady, () => {});
+  }
+}
+
+/**
+ * [MB2-ZF2] fila 54 · la precarga en un idle solo tiene sentido donde el menú se ve. Bajo 1024 y en el modo tablet
+ * forzado el `ProfileMenu` del Inicio está oculto por CSS (el avatar va en la barra de arriba o en el riel,
+ * `accountMenuRow` de `dashboard.module.css`): ahí la precarga bajaba dos chunks que nadie iba a usar. Al abrir (o al
+ * pasar el puntero) se piden igual, en cualquier tier.
+ */
+export function shouldIdlePreloadMenu(tier: "phone" | "tablet" | "desktop"): boolean {
+  return tier === "desktop";
 }
 
 /**
@@ -153,6 +178,7 @@ export function ProfileMenu({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [, setLazyReady] = useState(0);
   const hasSwitch = ownPublicBooking !== null;
+  const tier = useUiTier();
   const preloadEntry = () => {
     void loadInstallEntry().catch(() => {});
     if (hasSwitch) void loadOwnSwitch().catch(() => {});
@@ -163,16 +189,16 @@ export function ProfileMenu({
     if (entryModule && (!hasSwitch || switchModule)) return;
     let alive = true;
     const go = () =>
-      void Promise.all([loadInstallEntry(), hasSwitch ? loadOwnSwitch() : null]).then(
-        () => alive && setLazyReady((n) => n + 1),
-        () => {}
-      );
+      loadMenuChunks([entryModule ? null : loadInstallEntry, hasSwitch && !switchModule ? loadOwnSwitch : null], () => {
+        if (alive) setLazyReady((n) => n + 1);
+      });
     if (open) {
       go();
       return () => {
         alive = false;
       };
     }
+    if (!shouldIdlePreloadMenu(tier)) return;
     const ric = typeof window.requestIdleCallback === "function" ? window.requestIdleCallback : null;
     const id = ric ? ric(go, { timeout: 4000 }) : window.setTimeout(go, 1500);
     return () => {
@@ -180,7 +206,7 @@ export function ProfileMenu({
       if (ric) window.cancelIdleCallback(id);
       else window.clearTimeout(id);
     };
-  }, [open, hasSwitch]);
+  }, [open, hasSwitch, tier]);
 
   useEffect(() => {
     if (!open) return;

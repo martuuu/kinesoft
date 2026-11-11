@@ -307,3 +307,15 @@ export const INSTALL_COPY = {
   entryTitle: INSTALL_ENTRY_COPY.title,
   entrySub: INSTALL_ENTRY_COPY.sub,
 } as const;
+
+/**
+ * [MB2-ZF2] ZB-B2 · `scrollLeft` que deja una pestaña CENTRADA en su tira, acotado a lo que la tira puede scrollear.
+ * A 390 la tira de plataformas scrollea a lo ancho y la pestaña detectada (marcada «Tu equipo») podía quedar cortada
+ * al borde al abrir: justo la que la persona tiene que tocar. Se calcula a mano y no con `scrollIntoView({ inline:
+ * "center" })` porque ese también scrollea los ancestros (la hoja, la página) en vertical. Puro, para el test.
+ */
+export function centeredTabScrollLeft(m: { tabLeft: number; tabWidth: number; listWidth: number; scrollWidth: number }): number {
+  const max = Math.max(0, m.scrollWidth - m.listWidth);
+  const want = m.tabLeft + m.tabWidth / 2 - m.listWidth / 2;
+  return Math.round(Math.min(max, Math.max(0, want)));
+}

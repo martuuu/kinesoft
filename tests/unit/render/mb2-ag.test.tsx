@@ -153,8 +153,9 @@ describe("[MB2-AG] celular: una sola fila de controles (E3)", () => {
       expect(i, s).toBeGreaterThan(at);
       at = i;
     }
-    expect(html).toMatch(/role="radio" aria-checked="true"[^>]*>(<[^>]+>)*Día/);
-    expect(html).toMatch(/role="radio" aria-checked="true"[^>]*>(<[^>]+>)*Por profesional/);
+    // [MB2-ZF1] (ZA-B2) `group` + `aria-pressed` (antes `radiogroup` + `radio` sin flechas).
+    expect(html).toMatch(/aria-pressed="true"[^>]*>(<[^>]+>)*Día/);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>(<[^>]+>)*Por profesional/);
     // Filas tocables de 44 (clase con min-height en el módulo de la hoja).
     expect(src("components/agenda/agenda-toolbar-sheets.module.css")).toMatch(/\.row \{[^}]*min-height: 44px;/);
     // Regla de color dicha en texto (AGENTS §5).

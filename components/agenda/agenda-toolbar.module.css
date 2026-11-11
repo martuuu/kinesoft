@@ -315,6 +315,23 @@
   flex-shrink: 0;
 }
 
+/* [MB2-ZF1] (ZB-M5) «Escritorio de Recepción» al final de la 2.ª fila (solo en Recepción, ≥ 768). */
+.deskSlot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.deskLink {
+  height: var(--ag-ctl-h);
+  min-width: var(--ag-ctl-h);
+  padding: 0 14px;
+  gap: 6px;
+  text-decoration: none;
+  color: var(--sky-700);
+  white-space: nowrap;
+}
+
 .select {
   height: var(--ag-ctl-h);
   padding: 0 12px;
@@ -414,6 +431,14 @@
 }
 
 @container agtb (max-width: 859px) {
+  /* [MB2-ZF1] (ZB-M5) «Escritorio de Recepción» queda en el ícono (el nombre sigue en el `aria-label` y el tooltip). */
+  .deskText {
+    display: none;
+  }
+  .deskLink {
+    padding: 0;
+    justify-content: center;
+  }
   .viewSeg {
     display: none;
   }
@@ -496,6 +521,7 @@
   .modeSelect,
   .filters,
   .lockSlot,
+  .deskSlot,
   .grow2,
   .createBtn {
     display: none;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { safeLocalStorage } from "@/lib/pwa-install-core";
+import { safeLocalStorage } from "@/lib/pwa-storage";
 import { captureInstallPrompt } from "./install-prompt";
 
 /**

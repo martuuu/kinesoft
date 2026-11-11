@@ -118,6 +118,7 @@ export function ReceptionView({
   roomById = null,
   clinicalNoteViewer = null,
   collect = null,
+  deskLink = true,
 }: {
   dayKey: string;
   bookings: BookingDTO[];
@@ -129,6 +130,12 @@ export function ReceptionView({
   roomById?: Readonly<Record<string, { name: string }>> | null;
   clinicalNoteViewer?: { practitionerId: string | null; canReadClinical: boolean } | null;
   collect?: ReceptionCollect | null;
+  /**
+   * [MB2-ZF1] (ZB-M5, hallazgos 22 y 50) Dibujar acá «Abrir escritorio de Recepción». La agenda pasa `false`: el link va
+   * en su barra (2.ª fila, ≥ 768), fuera de la fila de chips, donde le sacaba lugar a «Por cobrar · n · $ …»; bajo 768
+   * no va (la barra inferior ya tiene «Sala»).
+   */
+  deskLink?: boolean;
 }) {
   const toast = useToast();
   const offerNote = useAttendedNoteToast(clinicalNoteViewer);
@@ -319,7 +326,7 @@ export function ReceptionView({
           página: módulo `salaEspera` + `agenda.reception`. Es exactamente
           `canOperate` (agenda-client: `canReception = caps.has("agenda.reception")
           && waitingRoomOn`), y sin el módulo esta vista ni se monta. */}
-      {canOperate && (
+      {canOperate && deskLink && (
         <div className="rcp-head">
           <Link href="/sala" className="rcp-desk-link">
             Abrir escritorio de Recepción <span aria-hidden>→</span>

@@ -1,0 +1,20 @@
+/*
+ * [MB2-ZF1] (ZA-M1, bundle) Área tocable de 44 de la campana, sacada de `dashboard.module.css` (`.tap`). La campana
+ * vive en el AppShell (first load de TODAS las rutas del equipo) e importaba el CSS Module entero del tablero por una
+ * sola clase: el mapa de ~59 clases viajaba en `shell-app-*.js` (−0,9 kB gz medido por ZA). Mismas reglas que
+ * `dashboard.module.css` (MB-1d bajo 768 y la de tablet de MB2): por `min-*`, así el 32-36 inline del escritorio queda
+ * como piso visual y en escritorio esta clase no hace nada.
+ */
+@media (max-width: 767px) {
+  .tap {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (--k-tablet) {
+  .tap {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

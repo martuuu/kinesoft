@@ -197,7 +197,8 @@ describe("[MB2-TWK1] Apariencia en el celular: hoja inferior (Drawer side=bottom
       expect(html).not.toContain("k-sheet-panel");
       expect(html).toMatch(/<button type="button" aria-label="Cerrar Apariencia" class="k-hit44"/);
       const switches = html.match(/<button[^>]*role="switch"[^>]*>/g) ?? [];
-      expect(switches.length).toBeGreaterThanOrEqual(3);
+      // [MB2-ZF1] (ZB-M6) en tablet no van «Barra lateral contraída» ni «Tira de días» (no cambian nada ahí).
+      expect(switches.length).toBeGreaterThanOrEqual(tier === "tablet" ? 2 : 3);
       for (const s of switches) expect(s).toContain('class="k-hit44"');
       // Debajo de modales (40), Drawers (45) y toasts (90), como antes.
       expect(html).toContain("z-index:35");

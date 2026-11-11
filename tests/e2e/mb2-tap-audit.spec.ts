@@ -10,7 +10,10 @@ import {
   MB2_VIEWPORTS,
   mb2Context,
   measureTapTargets,
+  MB2_TABLET,
+  mb2Page,
   type Mb2Tenant,
+  type Mb2Viewport,
   type TapTarget,
 } from "./support/mb2";
 
@@ -32,6 +35,15 @@ import {
 const BASELINE_FILE = resolve(__dirname, "mb2-tap-baseline.json");
 const UPDATE = process.env.MB2_TAP_UPDATE === "1";
 const WIDTHS = [360, 390, 768] as const;
+/**
+ * [MB2-ZF2] ZA-M4 · 1024 con el modo tablet FORZADO (cookie `ks_ui` `tier=tablet`, C-MB2-TIER): la PC del mostrador
+ * con monitor chico, el mismo 1024×695 de `mb2-tablet.spec.ts`. C-MB2-T pide targets ≥ 44 también ahí, y hasta ZF el
+ * spec lo tenía en `skip`: lo que solo se rompía en el tablet forzado (p. ej. /sala, cuyo CSS en string no pasa por el
+ * plugin de tier) no lo veía ningún conteo. Va con su propia clave (`1024t`) junto a las de ancho.
+ */
+const FORCED_KEY = "1024t";
+const FORCED_VIEWPORT: Mb2Viewport = { width: 1024, height: 695 };
+const KEYS = [...WIDTHS.map(String), FORCED_KEY];
 
 type Role = "titular" | "secretaria";
 type Route = { id: string; role: Role; path: (fx: Mb2Tenant) => string };
@@ -39,7 +51,8 @@ type Route = { id: string; role: Role; path: (fx: Mb2Tenant) => string };
 type TapBaseline = {
   measuredAt: string;
   criterion: string;
-  widths: number[];
+  /** Los anchos medidos y, desde MB2-ZF2, la clave `1024t` (1024 con el modo tablet forzado). */
+  widths: (number | string)[];
   counts: Record<string, Record<string, number>>;
   totals: Record<string, number>;
   total: number;
@@ -110,7 +123,7 @@ test.afterAll(async () => {
     criterion:
       "measureTapTargets (tests/e2e/support/mb2.ts): interactivos visibles de la página entera con alto o ancho < 44 px; " +
       "excluye [data-tap-exempt] y links inline en prosa. Criterio de R-MB (wip-20/mb2-relevamiento.md).",
-    widths: [...WIDTHS],
+    widths: [...WIDTHS, FORCED_KEY],
     counts: sorted,
     totals,
     total: Object.values(totals).reduce((a, b) => a + b, 0),
@@ -118,34 +131,36 @@ test.afterAll(async () => {
   writeFileSync(BASELINE_FILE, `${JSON.stringify(next, null, 2)}\n`);
 });
 
-for (const width of WIDTHS) {
+for (const key of KEYS) {
   for (const route of ROUTES) {
-    test(`[MB2-BASE] tapTargetsUnder44 · ${route.id} · ${width}px`, async ({ browser }, info) => {
+    const forced = key === FORCED_KEY;
+    test(`[MB2-BASE] tapTargetsUnder44 · ${route.id} · ${forced ? "1024 forzado" : `${key}px`}`, async ({ browser }, info) => {
       const user = route.role === "titular" ? fx!.owner : fx!.assistant;
-      const s = await mb2Context(browser, user, MB2_VIEWPORTS[width]);
+      // El forzado va con la cookie ANTES del primer request (el bootScript la lee en el SSR) y la guía de instalación
+      // / sugerencia de tablet marcadas como vistas (`mb2Page`): se abren solas y sumarían sus botones al conteo.
+      const s = forced
+        ? await mb2Page(browser, user, FORCED_VIEWPORT, { ui: MB2_TABLET })
+        : await mb2Context(browser, user, MB2_VIEWPORTS[Number(key)]);
       try {
         await gotoSettled(s.page, route.path(fx!));
+        if (forced) {
+          const tier = await s.page.evaluate(() => document.documentElement.getAttribute("data-ui-tier"));
+          expect(tier, `${route.id}: el modo tablet forzado no quedó puesto`).toBe("tablet");
+        }
         const small: TapTarget[] = await measureTapTargets(s.page);
-        (measured[route.id] ??= {})[String(width)] = small.length;
+        (measured[route.id] ??= {})[key] = small.length;
         // El detalle va al reporte (selector, rol, nombre, tamaño): lo que una sesión de MB2 necesita para arreglarlo.
         await info.attach("targets-chicos.json", { body: JSON.stringify(small, null, 2), contentType: "application/json" });
+        console.log(`[mb2-tap] ${route.id}@${key}: ${small.length}`);
         if (UPDATE) return;
-        const base = readBaseline()?.counts[route.id]?.[String(width)];
-        expect(base, `${route.id} a ${width}: sin baseline (correr con MB2_TAP_UPDATE=1)`).toBeDefined();
+        const base = readBaseline()?.counts[route.id]?.[key];
+        expect(base, `${route.id} a ${key}: sin baseline (medidos ${small.length}; correr con MB2_TAP_UPDATE=1)`).toBeDefined();
         const detail = small.map((t) => `${t.width}×${t.height} ${t.role} ${t.selector} «${t.name}»`).join("\n");
-        expect(small.length, `${route.id} a ${width}: subieron los targets < 44 px (baseline ${base})\n${detail}`).toBeLessThanOrEqual(base!);
-        if (small.length < base!) info.annotations.push({ type: "mb2-tap-bajo", description: `${route.id}@${width}: ${base} → ${small.length}` });
+        expect(small.length, `${route.id} a ${key}: subieron los targets < 44 px (baseline ${base})\n${detail}`).toBeLessThanOrEqual(base!);
+        if (small.length < base!) info.annotations.push({ type: "mb2-tap-bajo", description: `${route.id}@${key}: ${base} → ${small.length}` });
       } finally {
         await s.ctx.close();
       }
     });
   }
 }
-
-/**
- * [MB2-BASE] 1024 con el modo tablet forzado (C-MB2-TIER): todavía no existe (lo trae MB2-W1, cookie `ks_ui`
- * `tier=tablet`). Queda preparado: cuando exista, se saca el `skip`, se pone la cookie en el contexto (`ctx.addCookies`)
- * y se mide igual que arriba con la clave `<ruta> · 1024t` (§33 §6: «1024 forzado»; C-MB2-T pide targets ≥ 44 también
- * en tablet).
- */
-test.skip("[MB2-BASE] tapTargetsUnder44 a 1024 con el modo tablet forzado @tablet", async () => {});

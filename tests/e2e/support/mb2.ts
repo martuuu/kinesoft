@@ -9,6 +9,7 @@ import { E2E_BASE_URL, E2E_PASSWORD, E2E_STATE_DIR, E2E_USERS_FILE } from "./e2e
 import { blockExternal, loginAs } from "./plans";
 import { serializeUiCookie, UI_COOKIE, UI_DEFAULTS, type UiPrefs } from "../../../lib/ui-tier";
 import { INSTALL_GUIDE_KEY } from "../../../lib/pwa-install-core";
+import { TIER_SUGGEST_KEY } from "../../../lib/ui-tier-suggest-constants";
 
 /**
  * MB2-BASE (§33, Ola 0) · helpers de la tanda MB2: el consultorio denso de la Secretaria, el login por rol a cualquier
@@ -395,9 +396,9 @@ export async function mb2Page(
 }
 
 export const INSTALL_GUIDE_KEY_E2E = INSTALL_GUIDE_KEY;
-/** Copia de `TIER_SUGGEST_KEY` (`components/layout/ui-tier-suggest.tsx`): es un `.tsx` de cliente con React y no se
- *  importa desde Node. Si cambia allá, la sugerencia aparece en los specs `@desk` y tapa lo que se mide. */
-export const TIER_SUGGEST_KEY_E2E = "kinesoft:ui-tier-suggest";
+/** [MB2-ZF2] fila 55: la MISMA constante que usa la sugerencia (`lib/ui-tier-suggest-constants.ts`, sin React, se importa
+ *  desde Node). Antes era una copia del string: si cambiaba allá, la sugerencia tapaba lo que miden los specs `@desk`. */
+export const TIER_SUGGEST_KEY_E2E = TIER_SUGGEST_KEY;
 
 export type Box = { top: number; bottom: number; left: number; right: number; width: number; height: number };
 

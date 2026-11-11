@@ -54,7 +54,7 @@ import type { AgendaBookingRow, PatientReply } from "@/lib/bookings-types";
 /** Lo que el cliente ya recibe aparte (props `services` y `locations` de la agenda). */
 export type AgendaWireCatalog = {
   services: ReadonlyArray<{ id: string; name: string; color: string | null }>;
-  locations: ReadonlyArray<{ id: string; name: string; isPrimary: boolean }>;
+  locations: ReadonlyArray<{ id: string; name: string; isPrimary: boolean; address?: string | null }>;
   /** [AS-2o] Obras sociales de la página (activas, sin Particular). El MISMO array al codificar y al decodificar. */
   insurers?: ReadonlyArray<{ id: string; name: string }>;
 };

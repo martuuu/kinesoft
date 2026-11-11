@@ -22,8 +22,11 @@
 
 /* Los botones `.k-btn` del contenido de Plataforma (el `<main>` del shell) miden 40-42: la base `.k-btn` es global y
    «densidad del workspace» (globals.css, C-F2), así que acá se les da el área sin cambiar su caja. `position:
-   relative` no pisa a los que se posicionan inline (el inline gana), y ningún `.k-btn` de Plataforma usa `::after`. */
-.scope :global(.k-btn) {
+   relative` no pisa a los que se posicionan inline (el inline gana), y ningún `.k-btn` de Plataforma usa `::after`.
+   [MB2-ZF2] fila 53: el `position` va con `:where()` (especificidad 0). Con `.scope .k-btn` (0,2,0) le ganaba a
+   cualquier clase de un componente que posicione su botón (`.x { position: absolute }`, 0,1,0) y lo dejaba relativo
+   sin aviso: una trampa a futuro. Con 0 gana cualquier regla que lo pida; el `::after` sigue anclado igual. */
+:where(.scope :global(.k-btn)) {
   position: relative;
 }
 .scope :global(.k-btn)::after {

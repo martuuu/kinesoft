@@ -131,12 +131,13 @@ describe("[CF2-ZF1-2] header del Tablero (ZB-2)", () => {
 
   it("[CF2-ZF1-2a] el markup lleva las clases a las que apunta el CSS: cobro, Sede, «¿Otro día?» y «Pantallas» en .sala-tools", () => {
     const tools = html.slice(html.indexOf('class="sala-head-row sala-tools"'));
-    expect(tools).toMatch(/<button[^>]*class="k-btn k-btn-ghost k-btn-sm sala-cash"[^>]*data-sala-cash=""/);
+    // [MB2-ZF2] ZA-M4: + la clase de módulo `tap44` (44 en tablet).
+    expect(tools).toMatch(/<button[^>]*class="k-btn k-btn-ghost k-btn-sm sala-cash[^"]*"[^>]*data-sala-cash=""/);
     expect(tools).toContain('class="sala-loc"');
     expect(tools).toContain('class="sala-otherday"');
     // «Pantallas» va envuelto (`.sala-displays`): el `order` no se le puede poner al `k-btn` genérico (pisaría el
     // orden de los botones del drawer, que se monta adentro).
-    expect(tools).toMatch(/<span class="sala-displays"><button[^>]*class="k-btn k-btn-ghost k-btn-sm"[^>]*aria-haspopup="dialog"[^>]*>[\s\S]*Pantallas/);
+    expect(tools).toMatch(/<span class="sala-displays"><button[^>]*class="k-btn k-btn-ghost k-btn-sm[^"]*"[^>]*aria-haspopup="dialog"[^>]*>[\s\S]*Pantallas/);
     // Orden del DOM (el de pantalla alta, sin `order`): buscador, cobro, Sede, link, Pantallas, aviso.
     const idx = ["sala-search", "sala-cash", "sala-loc", "sala-otherday", "sala-displays", "sala-status"].map((s) => tools.indexOf(s));
     expect(idx.every((i) => i > -1)).toBe(true);
