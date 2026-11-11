@@ -125,11 +125,13 @@ export function classifyAuthAdminError(err: unknown): AuthAdminErrorCode {
   return "error";
 }
 
-function fail<T>(op: string, err: unknown): AuthAdminResult<T> {
+function fail<T>(op: string, err: unknown, opts: { logMessage?: boolean } = {}): AuthAdminResult<T> {
   const code = classifyAuthAdminError(err);
   // Los motivos de negocio (email tomado, clave débil, no existe) los resuelve el
   // caller con el código; lo inesperado queda en el log. Sin email ni password:
   // solo la operación y lo que GoTrue dijo (el logger además redacta emails).
+  // PP-OTP-PORT (C-PP2): el camino del OTP pasa `logMessage: false`: el texto crudo de GoTrue podría traer el email
+  // («… for ana@…») y C-PP2 pide que no se loguee, no que se loguee y después lo tape `lib/redact.ts`.
   if (code === "error" || code === "rate_limited") {
     const e = (err ?? {}) as AuthErrorLike;
     logger.warn("identity.auth_admin.failed", {
@@ -137,7 +139,7 @@ function fail<T>(op: string, err: unknown): AuthAdminResult<T> {
       code,
       gotrueCode: typeof e.code === "string" ? e.code : undefined,
       status: typeof e.status === "number" ? e.status : undefined,
-      message: typeof e.message === "string" ? e.message.slice(0, 200) : undefined,
+      message: opts.logMessage !== false && typeof e.message === "string" ? e.message.slice(0, 200) : undefined,
     });
   }
   return { ok: false, code, message: MESSAGES[code] };
@@ -170,19 +172,20 @@ function cleanName(fullName: string | null | undefined): string | null | undefin
 /** Corre `fn` con el cliente admin; sin cliente → `config`; si tira → `error`. Nunca tira. */
 async function withClient<T>(
   op: string,
-  fn: (c: SupabaseClient) => Promise<AuthAdminResult<T>>
+  fn: (c: SupabaseClient) => Promise<AuthAdminResult<T>>,
+  opts: { logMessage?: boolean } = {}
 ): Promise<AuthAdminResult<T>> {
   let client: SupabaseClient | null;
   try {
     client = getSupabaseAdminClient();
   } catch (e) {
-    return fail(op, e);
+    return fail(op, e, opts);
   }
   if (!client) return configFail();
   try {
     return await fn(client);
   } catch (e) {
-    return fail(op, e);
+    return fail(op, e, opts);
   }
 }
 
@@ -280,6 +283,7 @@ const supabasePort: AuthAdminPort = {
       if (error) return fail("generateLink", error);
       const hashed = data?.properties?.hashed_token;
       // 200 sin `hashed_token`: en Traze era «pantalla en verde y nadie con acceso».
+      // `properties.email_otp` se descarta A PROPÓSITO: el código sale solo por `generateEmailOtp` (abajo, C-PP2).
       if (!hashed) return fail("generateLink", { message: "respuesta sin hashed_token" });
       const returned = data.properties.verification_type as string | undefined;
       const verificationType: VerificationType =
@@ -333,6 +337,82 @@ const supabaseMfaPort: AuthAdminMfaPort = {
     });
   },
 };
+
+/**
+ * OTP por email del portal (PP-OTP-PORT, §33 C-PP2; plan §5.1 «OTP sin plantilla nueva de Supabase»).
+ *
+ * `admin.generateLink` devuelve, además del `hashed_token` del link, `properties.email_otp`: el código de 6 dígitos del
+ * MISMO token (GoTrue guarda sha224(email + código) y lo canjea `verifyOtp({ type: "email", email, token })`). Hasta PP
+ * el wrapper lo descartaba; ahora sale SOLO por este método, y el `generateLink` de los links sigue sin exponerlo. Así:
+ *  - el mail con el código lo manda la app (`lib/email`), sin plantilla nueva en Supabase (decisión 1 de Martin: la PWA
+ *    de iPhone no hereda la sesión de un link abierto en Safari);
+ *  - un caller de links nunca tiene el código en la mano (no puede loguearlo ni mandarlo por error), y el del OTP nunca
+ *    tiene el `hashed_token` (que también abre la sesión, por `/auth/confirm`).
+ *
+ * Siempre `type: "magiclink"`: sobre un email sin cuenta GoTrue la CREA sin confirmar y emite como `signup` [S4] (→
+ * `newUser`), y el canje confirma el email [S14]. Por eso C-PP1 se decide ANTES de llamar acá (W2,
+ * `lib/portal-auth-internal.ts`): nunca para un email con Membership, superadmin o deshabilitado.
+ *
+ * Puerto aparte (como `AuthAdminMfaPort`) y no un método más de `AuthAdminPort`: los puertos a mano de los tests de IAM
+ * (`trackingPort` en invite-activation / lg-s-legal-acceptance) implementan `AuthAdminPort` entero y dejarían de compilar.
+ *
+ * Nunca se loguea el código ni el email (C-PP2): los errores salen solo con `op`, código y status de GoTrue.
+ * Supuestos [S13]..[S17] en `tests/helpers/gotrue-fake.ts`, verificados contra Supabase real por `scripts/diagnose-auth.ts`.
+ */
+export type EmailOtpIssue = {
+  /** El código de 6 dígitos. Es una credencial: va al mail y a ningún otro lado. */
+  otp: string;
+  userId: string;
+  /** GoTrue creó la cuenta en este llamado (verification_type `signup`, [S4]). */
+  newUser: boolean;
+};
+export interface AuthAdminOtpPort {
+  generateEmailOtp(email: string): Promise<AuthAdminResult<EmailOtpIssue>>;
+}
+
+/**
+ * 6 dígitos ASCII exactos. Si el proyecto tiene otro «Email OTP Length» (Supabase deja 6..10), el código no entra en el
+ * form de 6 casillas ni en el copy «te llega un código de 6 números»: se trata como `config` (tarea de Martin, plan §7).
+ */
+const EMAIL_OTP_RE = /^[0-9]{6}$/;
+
+const supabaseOtpPort: AuthAdminOtpPort = {
+  generateEmailOtp(email) {
+    return withClient(
+      "generateEmailOtp",
+      async (c) => {
+        const { data, error } = await c.auth.admin.generateLink({ type: "magiclink", email: normalizeEmail(email) });
+        if (error) return fail("generateEmailOtp", error, { logMessage: false });
+        const otp: unknown = data?.properties?.email_otp;
+        if (typeof otp !== "string" || !EMAIL_OTP_RE.test(otp)) {
+          // Solo el LARGO (dice qué configurar); nunca el valor.
+          logger.warn("identity.auth_admin.otp_shape", {
+            length: typeof otp === "string" ? otp.length : undefined,
+            kind: typeof otp,
+          });
+          return configFail();
+        }
+        const userId = data?.user?.id;
+        if (!userId) return fail("generateEmailOtp", { message: "respuesta sin usuario" }, { logMessage: false });
+        const newUser = (data.properties.verification_type as string | undefined) === "signup";
+        return { ok: true, data: { otp, userId, newUser } };
+      },
+      { logMessage: false }
+    );
+  },
+};
+
+let injectedOtp: AuthAdminOtpPort | null = null;
+
+/** El puerto de OTP admin vigente: el fake si un test lo inyectó; si no, el real. */
+export function authAdminOtp(): AuthAdminOtpPort {
+  return injectedOtp ?? supabaseOtpPort;
+}
+
+/** Solo tests: inyecta un `AuthAdminOtpPort` (el fake de GoTrue); `null` vuelve al real. */
+export function __setAuthAdminOtpForTests(p: AuthAdminOtpPort | null): void {
+  injectedOtp = p;
+}
 
 let injectedMfa: AuthAdminMfaPort | null = null;
 

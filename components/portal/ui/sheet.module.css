@@ -1,0 +1,134 @@
+/*
+ * [PP-UIK] Hoja del portal (`<dialog>` + `@starting-style`). Teléfono: hoja desde abajo. Escritorio (container query):
+ * tarjeta centrada de 480 px. Entra en 220 ms y sale en 160 (la salida más corta que la entrada, como el prototipo);
+ * `overlay`/`display` con `allow-discrete` dejan ver la salida antes de que el dialog vuelva a `display: none`.
+ * Navegadores sin `@starting-style`/`allow-discrete`: abre y cierra sin animación (mismo estado final).
+ *
+ * `::backdrop` hereda los custom properties del dialog (Chrome 122, Safari 17.4, Firefox 120); antes de eso queda sin
+ * velo, que es un degradado aceptable frente a meter un color literal.
+ */
+
+.sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: calc(100dvh - var(--safe-top) - 24px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  background: var(--card-bg);
+  color: var(--navy-900);
+  box-shadow: 0 -10px 40px color-mix(in srgb, var(--navy-900) 18%, transparent);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translateY(100%);
+  transition: transform 160ms var(--ease-in), overlay 160ms allow-discrete, display 160ms allow-discrete;
+}
+.sheet[open] {
+  transform: none;
+  transition: transform 220ms var(--ease-out), overlay 220ms allow-discrete, display 220ms allow-discrete;
+}
+@starting-style {
+  .sheet[open] { transform: translateY(100%); }
+}
+
+.sheet::backdrop {
+  background: color-mix(in srgb, var(--navy-900) 36%, transparent);
+  opacity: 0;
+  transition: opacity 160ms linear, overlay 160ms allow-discrete, display 160ms allow-discrete;
+}
+.sheet[open]::backdrop {
+  opacity: 1;
+  transition: opacity 220ms linear, overlay 220ms allow-discrete, display 220ms allow-discrete;
+}
+@starting-style {
+  .sheet[open]::backdrop { opacity: 0; }
+}
+
+/* Con la hoja abierta la página de atrás no scrollea (iOS la arrastraba desde el velo). */
+:global(html):has(.sheet[open]) { overflow: hidden; }
+
+.body {
+  position: relative;
+  padding: 8px 20px calc(var(--safe-bottom) + 16px);
+}
+
+.grab {
+  display: block;
+  width: 38px;
+  height: 5px;
+  margin: 0 auto 14px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--navy-900) 16%, transparent);
+}
+
+.close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--navy-500);
+  cursor: pointer;
+}
+.close > svg { width: 22px; height: 22px; }
+.close:active { background: color-mix(in srgb, var(--navy-900) 6%, transparent); }
+
+.title {
+  margin: 0;
+  padding-right: 44px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.description {
+  margin: 8px 0 0;
+  color: var(--navy-500);
+  font-size: 15.5px;
+  line-height: 1.5;
+}
+.content { margin-top: 16px; }
+.footer {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+@container (min-width: 900px) {
+  .sheet {
+    inset: 50% auto auto 50%;
+    width: min(480px, calc(100% - 48px));
+    max-height: calc(100dvh - 48px);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-card-lg);
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.98);
+    transition: transform 160ms var(--ease-in), opacity 160ms linear, overlay 160ms allow-discrete, display 160ms allow-discrete;
+  }
+  .sheet[open] {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+    transition: transform 220ms var(--ease-out), opacity 220ms linear, overlay 220ms allow-discrete, display 220ms allow-discrete;
+  }
+  @starting-style {
+    .sheet[open] { opacity: 0; transform: translate(-50%, -46%) scale(0.98); }
+  }
+  .body { padding: 24px 28px; }
+  .grab { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .sheet[open],
+  .sheet::backdrop,
+  .sheet[open]::backdrop { transition: none; }
+}

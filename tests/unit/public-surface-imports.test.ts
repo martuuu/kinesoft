@@ -88,7 +88,13 @@ const DIR_PREFIXES = [
  * CF3 (SD-R): los componentes de la sede también son entradas, no solo lo que alcanza el grafo desde `app/(sede)/`. Así
  * un componente de `components/sede/` que importe `Modal` rompe acá aunque todavía ninguna página lo use.
  */
-const COMPONENT_ENTRY_DIRS = ["components/sede"];
+const COMPONENT_ENTRY_DIRS = [
+  "components/sede",
+  // [PP-UIK] Primitivas del portal del paciente (§33 §5.1, E12): barra, hoja con `<dialog>`, filas, skeletons, header.
+  // Son la alternativa solo CSS a Drawer/Modal/Toast/framer: si una importara cualquiera de ellos, el portal entero lo
+  // arrastraría (≤ 125 kB). Entradas propias, como la sede, para que rompa aunque todavía ninguna page las use (W4).
+  "components/portal/ui",
+];
 const SINGLE = ["app/page.tsx", "app/not-found.tsx", "app/global-error.tsx", "app/error.tsx"];
 
 export function isPublicEntry(f: string): boolean {
@@ -157,6 +163,16 @@ describe("[VX F-d] superficies públicas sin framer-motion ni providers de UI (C
       const files = walk(join(ROOT, d)).map(rel);
       for (const f of files) expect(entries, f).toContain(f);
     }
+  });
+
+  // [PP-UIK] `components/portal/ui/*` es superficie pública (la crea PP-UI-K en W1; las pages de W4 la montan).
+  it("[PP-UIK17] components/portal/ui/* son entradas del guard (y no se cuelan otras carpetas por prefijo)", () => {
+    for (const f of ["components/portal/ui/tab-bar.tsx", "components/portal/ui/sheet.tsx"]) expect(isPublicEntry(f), f).toBe(true);
+    for (const f of ["components/portal/uix/a.tsx", "components/portal/portal-tabs.tsx"]) expect(isPublicEntry(f), f).toBe(false);
+    const files = walk(join(ROOT, "components/portal/ui")).map(rel);
+    expect(files.length).toBeGreaterThanOrEqual(7);
+    const entries = publicEntries();
+    for (const f of files) expect(entries, f).toContain(f);
   });
 
   it("anti-false-green: el grafo SÍ detecta los prohibidos desde una superficie privada", () => {

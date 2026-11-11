@@ -52,6 +52,11 @@ const COOKIES: { name: string; what: string }[] = [
   { name: "ks_push_sub", what: "recuerda qué dispositivo activó los avisos de turnos, para borrarlo cuando cerrás sesión." },
   // claim-ok: lib/ui-tier.ts UI_COOKIE (MB2 · C-MB2-TIER; la escribe useUiPrefs().set y la lee el layout del consultorio)
   { name: "ks_ui", what: "recuerda cómo preferís ver la app en este dispositivo: barra inferior, menú y diseño tablet." },
+  // PP (integrador de W1): las dos cookies de K-TOK se declaran ANTES de que W2/W4 las seteen ([LG-2] lo exige apenas
+  // el nombre aparece en el código). claim-ok: lib/booking-manage-token.ts BOOKING_MANAGE_COOKIE (C-PP4: Path del
+  // turno, ≤ 1 h) y lib/portal-claim-token.ts PORTAL_CLAIM_COOKIE (C-PP3: 2 h, se borra al reclamar).
+  { name: "ks_bm", what: "te deja ver y gestionar un turno desde el link del mail sin iniciar sesión; vale solo para ese turno y dura una hora." },
+  { name: "ks_claim", what: "después de sacar un turno online, te deja sumarlo a tu cuenta del portal; dura dos horas y se borra al usarla." },
 ];
 
 export const AAIP_ACCESS_NOTICE =

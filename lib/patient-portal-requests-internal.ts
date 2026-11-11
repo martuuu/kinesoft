@@ -17,6 +17,7 @@ import { emailEqualsFilter, sameEmail } from "@/lib/email-match";
 import { bookingHasPaymentWhere } from "@/lib/plan-predicates";
 import {
   changedFieldNames,
+  patientAddressColumns,
   PortalPendingChanges,
   type PortalPendingChangeField,
   type PortalPendingChangesT,
@@ -38,6 +39,12 @@ export type PortalRequestRow = {
     email: string | null;
     emergencyContact: { name: string; relation: string | null; phone: string } | null;
     coverage: { insurerName: string; planName: string | null; memberId: string | null } | null;
+    // PP (H-KACC-1): opcionales a propósito, así `as1u-patients-admin.test.tsx` (que arma un `current` sin ellos) sigue
+    // compilando; `listPatientPortalRequests` siempre los manda.
+    /** «YYYY-MM-DD» (PP: el pedido puede traer la fecha de nacimiento). */
+    dateOfBirth?: string | null;
+    /** PP (D-PP-13): domicilio actual de la ficha. */
+    address?: import("@/lib/portal-pending-changes").PortalPendingAddressT | null;
   };
   /** false = el email del pedido no se va a aplicar (ficha sin cuenta vinculada, o vinculada a otra cuenta). */
   emailApplies: boolean;
@@ -279,7 +286,11 @@ export async function applyPortalRequestInTx(
   const applied: PortalPendingChangeField[] = [];
   const skipped: PortalPendingChangeField[] = [];
 
-  const data: { phone?: string | null; email?: string | null } = {};
+  const data: {
+    phone?: string | null;
+    email?: string | null;
+    dateOfBirth?: Date;
+  } & Partial<ReturnType<typeof patientAddressColumns>> = {};
   if (changes.phone !== undefined) {
     data.phone = patientPhone(changes.phone);
     applied.push("phone");
@@ -291,6 +302,17 @@ export async function applyPortalRequestInTx(
     } else {
       skipped.push("email");
     }
+  }
+  // PP (H-KACC-2): sin estos dos bloques un pedido con fecha o domicilio se aprobaba «aplicado» sin escribirlos.
+  if (changes.dateOfBirth !== undefined) {
+    // PP: fecha de calendario como `PatientUpdate.dateOfBirth` (medianoche UTC; AUDIT §5.11), nunca anclada a AR.
+    data.dateOfBirth = new Date(`${changes.dateOfBirth}T00:00:00.000Z`);
+    applied.push("dateOfBirth");
+  }
+  if (changes.address !== undefined) {
+    // PP (D-PP-13): las 6 columnas juntas, escribir o limpiar todo (`Patient_address_check`, M27).
+    Object.assign(data, patientAddressColumns(changes.address, new Date()));
+    applied.push("address");
   }
   if (Object.keys(data).length > 0) {
     // Choque con otra ficha: se busca ANTES del write para nombrar el campo. Medido contra el Docker local: el P2002 de

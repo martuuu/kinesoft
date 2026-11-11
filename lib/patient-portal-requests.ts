@@ -28,7 +28,7 @@ import type { Capability } from "@/lib/capabilities";
 import { auditInTx } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { readOnlyFailure } from "@/lib/read-only-result";
-import { changedFieldNames } from "@/lib/portal-pending-changes";
+import { changedFieldNames, patientAddressFromColumns } from "@/lib/portal-pending-changes";
 import type { ActionResult } from "@/lib/validation";
 import {
   applyPortalRequestInTx,
@@ -91,6 +91,12 @@ export async function listPatientPortalRequests(input: { patientId: string }): P
         userId: true,
         phone: true,
         email: true,
+        dateOfBirth: true,
+        addressLine: true,
+        addressUnit: true,
+        addressCity: true,
+        addressProvinceCode: true,
+        addressPostalCode: true,
         emergency: { orderBy: { id: "asc" }, take: 1, select: { name: true, relation: true, phone: true } },
         coverages: { orderBy: { id: "desc" }, take: 1, select: { insurer: true, planName: true, memberId: true } },
       },
@@ -118,6 +124,9 @@ export async function listPatientPortalRequests(input: { patientId: string }): P
           email: patient.email,
           emergencyContact: patient.emergency[0] ?? null,
           coverage: cov ? { insurerName: cov.insurer, planName: cov.planName, memberId: cov.memberId } : null,
+          // `dateOfBirth` es fecha de calendario (medianoche UTC, AUDIT §5.11): se lee con slice, sin zona.
+          dateOfBirth: patient.dateOfBirth ? patient.dateOfBirth.toISOString().slice(0, 10) : null,
+          address: patientAddressFromColumns(patient),
         },
         emailApplies: emailApplies(patient.userId, r.requestedByUserId),
         osChanges: changes?.coverage

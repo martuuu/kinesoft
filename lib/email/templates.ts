@@ -38,6 +38,7 @@
  * Si Martin la cambia en la consola, hay que cambiar `SUPABASE_LINK_TTL_COPY`.
  */
 import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
+import { DEFAULT_PALETTE, isAppPalette, type AppPalette } from "@/lib/brand-palettes";
 import type { RenderedEmail } from "@/lib/email/types";
 import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 
@@ -124,12 +125,19 @@ export function para(html: string): string {
 }
 
 /** Botón primario (sólido sky-700) o secundario (contorno). `href` CRUDO: se valida y escapa acá. */
-function button(href: string, label: string, variant: "primary" | "secondary" = "primary"): string {
+function button(
+  href: string,
+  label: string,
+  variant: "primary" | "secondary" = "primary",
+  // PP-K-MAIL: los mails del paciente pintan el botón con la paleta del consultorio (D-PP-21). El default es la de la
+  // plataforma, así los mails de siempre salen byte a byte iguales (`tests/unit/pp-k-mail-legacy.test.ts`).
+  pal: Pick<EmailPalette, "brand" | "brandSoft"> = C,
+): string {
   const h = escapeHtml(safeHref(href));
   const primary = variant === "primary";
-  const bg = primary ? C.brand : C.white;
-  const fg = primary ? C.white : C.brand;
-  const border = primary ? C.brand : C.brandSoft;
+  const bg = primary ? pal.brand : C.white;
+  const fg = primary ? C.white : pal.brand;
+  const border = primary ? pal.brand : pal.brandSoft;
   return `<table role="presentation" class="ks-btn" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin:8px 0 0;">
   <tr><td align="center" bgcolor="${bg}" style="background-color:${bg};border:1px solid ${border};border-radius:10px;">
     <a href="${h}" target="_blank" rel="noopener" style="display:inline-block;padding:14px 28px;font-family:${FONT};font-size:16px;line-height:20px;font-weight:600;color:${fg};text-decoration:none;border-radius:10px;">${escapeHtml(label)}</a>
@@ -138,10 +146,10 @@ function button(href: string, label: string, variant: "primary" | "secondary" = 
 }
 
 /** «¿El botón no funciona?» + la URL entera en un recuadro, partible. */
-function fallbackLink(href: string): string {
+function fallbackLink(href: string, pal: Pick<EmailPalette, "brand" | "line" | "panel"> = C): string {
   const h = escapeHtml(safeHref(href));
   return `<p style="margin:28px 0 8px;font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};">¿El botón no funciona? Copiá y pegá este link en tu navegador:</p>
-<p style="margin:0;padding:12px 14px;background-color:${C.panel};border:1px solid ${C.line};border-radius:8px;font-family:${MONO};font-size:12px;line-height:18px;word-break:break-all;"><a href="${h}" target="_blank" rel="noopener" style="color:${C.brand};text-decoration:underline;">${h}</a></p>`;
+<p style="margin:0;padding:12px 14px;background-color:${pal.panel};border:1px solid ${pal.line};border-radius:8px;font-family:${MONO};font-size:12px;line-height:18px;word-break:break-all;"><a href="${h}" target="_blank" rel="noopener" style="color:${pal.brand};text-decoration:underline;">${h}</a></p>`;
 }
 
 type LayoutParts = {
@@ -174,9 +182,13 @@ const BRAND_MARK = (() => {
 /** Pie de marca de todos los mails (BR-5): sin la vertical, la marca ya no es solo de kinesiología. */
 export const BRAND_FOOTER = `${BRAND_NAME} · ${BRAND_TAGLINE}`;
 
-function layout(p: LayoutParts): string {
-  const pre = escapeHtml(p.preheader.slice(0, 110));
-  const ctx = p.context ? escapeHtml(p.context) : "";
+/**
+ * `<head>` de TODOS los mails (el de la plataforma y el del consultorio): un solo bloque `@media`. Los clientes de mail
+ * no leen CSS Modules ni `<link>`, así que el ajuste a 480 px tiene que ir en un `<style>` del propio html; tenerlo en
+ * un solo lugar deja el ratchet de MB2 (`tests/unit/mb2-tier-ratchets.test.ts`) en 1 para este archivo. `.ks-ctx`
+ * solo existe en el layout de la plataforma: en el del consultorio la regla no encuentra nada.
+ */
+function emailHead(title: string): string {
   return `<!doctype html>
 <html lang="es" xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -185,7 +197,7 @@ function layout(p: LayoutParts): string {
 <meta name="x-apple-disable-message-reformatting" />
 <meta name="color-scheme" content="light" />
 <meta name="supported-color-schemes" content="light" />
-<title>${escapeHtml(p.title)}</title>
+<title>${escapeHtml(title)}</title>
 <!--[if mso]><style>* { font-family: Arial, sans-serif !important; }</style><![endif]-->
 <style>
   :root { color-scheme: light; supported-color-schemes: light; }
@@ -197,7 +209,13 @@ function layout(p: LayoutParts): string {
     .ks-ctx { display: none !important; }
   }
 </style>
-</head>
+</head>`;
+}
+
+function layout(p: LayoutParts): string {
+  const pre = escapeHtml(p.preheader.slice(0, 110));
+  const ctx = p.context ? escapeHtml(p.context) : "";
+  return `${emailHead(p.title)}
 <body style="margin:0;padding:0;background-color:${C.canvas};-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${C.canvas};font-size:1px;line-height:1px;">${pre}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.canvas}" style="background-color:${C.canvas};">
@@ -775,5 +793,264 @@ export function portalDocumentRevokedEmail(p: { tenantName: string; url: string 
       "Por tu privacidad, este mail no incluye el contenido del documento.",
       `Te llegó este mail porque tenés un portal de paciente en ${tenant}.`,
     ],
+  });
+}
+
+// ── PP (§33, K-MAIL): mails al paciente con la marca DEL CONSULTORIO (D-PP-21) y el código del portal (PP0-d) ────────
+
+/**
+ * Colores de un consultorio para el mail. Hex LITERALES (los clientes de mail no leen `var(--sky-700)`), copiados de
+ * `[data-palette]` en `app/globals.css`; `tests/unit/pp-k-mail.test.ts` [PP-KMAIL14] los compara con el CSS, así una
+ * paleta retocada allá no deja el mail con el color viejo. Mismo papel que en la app: `brand` = sky-700 (botón, links,
+ * barra de arriba; texto blanco encima ≥ 4.5:1 en las cinco), `brandSoft` = sky-500 (borde del secundario), `line` =
+ * sky-200 (filetes), `soft` = sky-50 (fondo de la tarjeta del turno), `panel` = `--bg-panel` (pie y link de respaldo).
+ */
+export type EmailPalette = { brand: string; brandSoft: string; line: string; soft: string; panel: string };
+
+export const EMAIL_PALETTES: Record<AppPalette, EmailPalette> = {
+  sky: { brand: C.brand, brandSoft: C.brandSoft, line: C.line, soft: "#f3f8fe", panel: C.panel },
+  mint: { brand: "#166e48", brandSoft: "#2ea570", line: "#b7e7d2", soft: "#eefbf6", panel: "#f4faf6" },
+  coral: { brand: "#7c3618", brandSoft: "#c9622e", line: "#f4c9ac", soft: "#fdf4ee", panel: "#fcf4ed" },
+  violet: { brand: "#2e1a7c", brandSoft: "#5f40c7", line: "#cbc1f6", soft: "#f3f1fe", panel: "#f5f2fc" },
+  tmp: { brand: "#1f5a80", brandSoft: "#53a0aa", line: "#c6e3e7", soft: "#f1f8f9", panel: "#f4f9fa" },
+};
+
+/** La paleta del consultorio (`Tenant.palette`); un valor vacío o desconocido cae a la de siempre, como `paletteAttr`. */
+export function emailPaletteFor(raw: string | null | undefined): EmailPalette {
+  return EMAIL_PALETTES[isAppPalette(raw) ? raw : DEFAULT_PALETTE];
+}
+
+/**
+ * Crédito de la plataforma en los mails del consultorio (decisión 4 de Martin, 10-nov): «en texto chico», SOLO al pie
+ * (el encabezado es del consultorio). Sale de `BRAND_NAME`, como el pie del turnero y de la sede.
+ */
+export const CLINIC_MAIL_CREDIT = `Turnos online con ${BRAND_NAME}`;
+
+/**
+ * Marca del consultorio para el mail. `logoUrl` ABSOLUTA y pública (`/<slug>/logo?v=…`, ADR-038 + D-PP-15): el bucket
+ * es privado y una URL firmada vence antes de que el paciente abra el mail. `whatsappE164` ya normalizado
+ * (`lib/phone-e164.ts`, `+549…`); `phone` tal como lo cargó el consultorio. `address` = la de la sede del turno.
+ */
+export type EmailClinicBrand = {
+  name: string;
+  logoUrl?: string | null;
+  palette?: string | null;
+  whatsappE164?: string | null;
+  phone?: string | null;
+  address?: string | null;
+};
+
+/** `https://wa.me/<dígitos>` de un E.164 válido (8 a 15 dígitos); `null` si no lo es (nunca un link a cualquier cosa). */
+export function whatsAppHref(e164: string | null | undefined): string | null {
+  const v = (e164 ?? "").trim();
+  return /^\+\d{8,15}$/.test(v) ? `https://wa.me/${v.slice(1)}` : null;
+}
+
+/** `tel:` con solo dígitos (y el `+` inicial si lo había). `safeHref` no deja pasar `tel:`: por eso va aparte. */
+export function telHref(phone: string | null | undefined): string | null {
+  const v = (phone ?? "").trim();
+  const digits = v.replace(/\D/g, "");
+  if (digits.length < 6 || digits.length > 15) return null;
+  return `tel:${v.startsWith("+") ? "+" : ""}${digits}`;
+}
+
+/** Iniciales para el cuadro sin logo: la primera letra (o dígito) del nombre, en mayúscula. */
+function clinicInitial(name: string): string {
+  const m = name.match(/[\p{L}\p{N}]/u);
+  return m ? m[0].toLocaleUpperCase("es-AR") : "·";
+}
+
+/** Botón con la paleta del consultorio. `href` CRUDO (se valida y escapa en `button`). */
+export function clinicButton(href: string, label: string, pal: EmailPalette, variant: "primary" | "secondary" = "primary"): string {
+  return button(href, label, variant, pal);
+}
+
+/** Link de texto con la paleta (calendario, mapa). `href` YA validado por quien llama; acá se escapa. */
+export function clinicTextLink(href: string, label: string, pal: EmailPalette): string {
+  return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" style="color:${pal.brand};font-weight:600;text-decoration:underline;">${escapeHtml(label)}</a>`;
+}
+
+/** «Kinesio Palermo · Gorriti 4870 · WhatsApp +549… · Tel. 011 …» del pie, en texto plano (la versión texto). */
+function clinicContactText(c: EmailClinicBrand): string {
+  const wa = whatsAppHref(c.whatsappE164);
+  const tel = telHref(c.phone);
+  return [
+    plain(c.name),
+    plain(c.address),
+    wa ? `WhatsApp ${plain(c.whatsappE164)}` : "", // claim-ok: lib/clinic-site-settings-schemas.ts:13
+    tel ? `Tel. ${plain(c.phone)}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function clinicContactHtml(c: EmailClinicBrand, pal: EmailPalette): string {
+  const wa = whatsAppHref(c.whatsappE164);
+  const tel = telHref(c.phone);
+  const link = (href: string, label: string) =>
+    `<a href="${escapeHtml(href)}" style="color:${pal.brand};text-decoration:underline;">${escapeHtml(label)}</a>`;
+  return [
+    `<strong style="color:${C.body};">${escapeHtml(plain(c.name))}</strong>`,
+    plain(c.address) ? escapeHtml(plain(c.address)) : "",
+    wa ? `WhatsApp ${link(wa, plain(c.whatsappE164))}` : "", // claim-ok: lib/clinic-site-settings-schemas.ts:13
+    tel ? `Tel. ${link(tel, plain(c.phone))}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * Layout del mail CON LA MARCA DEL CONSULTORIO (D-PP-21). Mismas reglas que `layout` (tabla de 600 px, estilos inline,
+ * `color-scheme: light`, sin fuentes web ni píxeles de seguimiento) con tres cambios:
+ *  - Encabezado = el consultorio: su logo de 40 px (si tiene) + su nombre en texto. El nombre va SIEMPRE en texto: con
+ *    las imágenes bloqueadas (default de muchos clientes) el logo no se ve y el mail tiene que decir de quién es. Sin
+ *    logo, un cuadro con la inicial en el color de su paleta. Nada de la marca de la plataforma arriba (decisión 4).
+ *  - Barra de arriba, rótulo, botones y links con la paleta del consultorio.
+ *  - Pie: contacto del consultorio (dirección, WhatsApp y teléfono, E4) y el crédito en texto chico, último.
+ * El logo es la ÚNICA imagen y no es un píxel: la URL es pública e igual para todos los mails del consultorio (no
+ * identifica al paciente ni al mail).
+ */
+function clinicLayout(p: {
+  preheader: string;
+  clinic: EmailClinicBrand;
+  pal: EmailPalette;
+  logo: string | null;
+  eyebrow: string | null;
+  title: string;
+  bodyHtml: string;
+  footer: string[];
+  credit: boolean;
+}): string {
+  const pre = escapeHtml(p.preheader.slice(0, 110));
+  const name = escapeHtml(plain(p.clinic.name));
+  const pal = p.pal;
+  const mark = p.logo
+    ? `<img src="${escapeHtml(p.logo)}" width="40" height="40" alt="${name}" style="display:block;width:40px;height:40px;border:0;border-radius:10px;background-color:${C.white};" />`
+    : `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="40" height="40" align="center" valign="middle" bgcolor="${pal.brand}" style="width:40px;height:40px;background-color:${pal.brand};border-radius:10px;font-family:${FONT};font-size:19px;line-height:40px;font-weight:800;color:${C.white};">${escapeHtml(clinicInitial(plain(p.clinic.name)))}</td></tr></table>`;
+  const eyebrow = p.eyebrow
+    ? `<p style="margin:0 0 6px;font-family:${FONT};font-size:14px;line-height:20px;font-weight:600;color:${pal.brand};">${escapeHtml(p.eyebrow)}</p>`
+    : "";
+  return `${emailHead(p.title)}
+<body style="margin:0;padding:0;background-color:${C.canvas};-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${C.canvas};font-size:1px;line-height:1px;">${pre}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.canvas}" style="background-color:${C.canvas};">
+<tr><td align="center" style="padding:32px 12px;background-color:${C.canvas};">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.card}" style="width:100%;max-width:600px;background-color:${C.card};border:1px solid ${pal.line};border-radius:14px;border-collapse:separate;">
+    <tr><td height="4" style="height:4px;background-color:${pal.brand};border-radius:14px 14px 0 0;font-size:0;line-height:0;">&nbsp;</td></tr>
+    <tr><td class="ks-pad" style="padding:22px 40px 18px;background-color:${C.card};border-bottom:1px solid ${pal.line};">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+        <td width="40" valign="middle" style="width:40px;">${mark}</td>
+        <td valign="middle" style="padding-left:12px;font-family:${FONT};font-size:18px;line-height:24px;font-weight:700;letter-spacing:-0.02em;color:${C.ink};">${name}</td>
+      </tr></table>
+    </td></tr>
+    <tr><td class="ks-pad" style="padding:32px 40px 32px;background-color:${C.card};">
+      ${eyebrow}
+      <h1 class="ks-h1" style="margin:0 0 20px;font-family:${FONT};font-size:24px;line-height:31px;font-weight:700;letter-spacing:-0.01em;color:${C.ink};">${escapeHtml(p.title)}</h1>
+      ${p.bodyHtml}
+    </td></tr>
+    <tr><td class="ks-pad" style="padding:20px 40px 24px;background-color:${pal.panel};border-top:1px solid ${pal.line};border-radius:0 0 14px 14px;">
+      <p style="${P_SMALL}">${clinicContactHtml(p.clinic, pal)}</p>
+      ${p.footer.map((l) => `<p style="${P_SMALL}">${escapeHtml(l)}</p>`).join("\n      ")}
+      ${p.credit ? `<p style="margin:14px 0 0;font-family:${FONT};font-size:11px;line-height:16px;color:${C.muted};">${escapeHtml(CLINIC_MAIL_CREDIT)}</p>` : ""}
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>`;
+}
+
+/**
+ * `compose` con la marca del consultorio (D-PP-21). Mismo contrato de escape que `compose`: `paragraphs` y `afterCta`
+ * son TEXTO PLANO (van tal cual a la versión texto); `bodyBlocksHtml` y `afterCtaHtml` son su versión html, con cada
+ * dato de afuera YA escapado por quien los arma, y tienen que decir lo mismo. La versión texto arranca con el nombre
+ * del consultorio y termina con el crédito (el mismo orden que el html).
+ *
+ * `credit: false` solo para un mail del consultorio que no sea de turnos (hoy no hay ninguno): el crédito dice
+ * «Turnos online», así que en otro tipo de mail no tendría sentido.
+ */
+export function composeClinic(p: {
+  clinic: EmailClinicBrand;
+  subject: string;
+  preheader: string;
+  eyebrow?: string | null;
+  title: string;
+  paragraphs: string[];
+  bodyBlocksHtml: string[];
+  ctas: Array<{ label: string; url: string; variant?: "primary" | "secondary" }>;
+  afterCta?: string[];
+  afterCtaHtml?: string[];
+  footer: string[];
+  credit?: boolean;
+}): RenderedEmail {
+  const pal = emailPaletteFor(p.clinic.palette);
+  const credit = p.credit ?? true;
+  const logoHref = p.clinic.logoUrl ? safeHref(p.clinic.logoUrl) : "#";
+  const logo = logoHref === "#" ? null : logoHref;
+  const ctas = p.ctas.filter((c) => safeHref(c.url) !== "#");
+  const buttons = ctas.map((c) => button(c.url, c.label, c.variant ?? "primary", pal)).join("\n");
+  const fallback = ctas.length > 0 ? fallbackLink(ctas[0].url, pal) : "";
+  const bodyHtml = [...p.bodyBlocksHtml, buttons, ...(p.afterCtaHtml ?? []), fallback].filter(Boolean).join("\n");
+  const contact = clinicContactText(p.clinic);
+  const text = [
+    plain(p.clinic.name),
+    "",
+    p.title,
+    "",
+    ...p.paragraphs.flatMap((x) => [x, ""]),
+    ...ctas.flatMap((c) => [`${c.label}:`, safeHref(c.url), ""]),
+    ...(p.afterCta ?? []).flatMap((x) => [x, ""]),
+    "--",
+    contact,
+    ...p.footer,
+    ...(credit ? ["", CLINIC_MAIL_CREDIT] : []),
+  ].join("\n");
+  return {
+    subject: subjectLine(p.subject),
+    html: clinicLayout({
+      preheader: p.preheader,
+      clinic: p.clinic,
+      pal,
+      logo,
+      eyebrow: p.eyebrow ?? null,
+      title: p.title,
+      bodyHtml,
+      footer: p.footer,
+      credit,
+    }),
+    text,
+  };
+}
+
+/**
+ * PP0-d / C-PP2: código de 6 números para entrar al portal del paciente. Con la marca de la PLATAFORMA (el `compose` de
+ * siempre): la cuenta del paciente es una sola para todos sus consultorios, así que el código no es «de» ninguno.
+ *
+ *  - El código NUNCA en el asunto ni en la vista previa: se ven en la notificación con el celular bloqueado y en los
+ *    listados del proveedor (mismo criterio que `twoFactorCodeEmail`). La vista previa dice «10 minutos»: no son 3+
+ *    dígitos seguidos, no se confunde con un código.
+ *  - Sin links (`ctas: []`): el código es lo único que sirve, para que la PWA instalada en iPhone no dependa de abrir un
+ *    link en Safari (decisión 1 de Martin), y un mail de acceso sin links no se puede «clonar» como phishing con botón.
+ *  - El código va JUNTO («482913», como el prototipo) y no partido como el de la 2FA: el autocompletado de códigos de
+ *    iOS/Android lo reconoce así desde el mail.
+ *  - El cuerpo no nombra consultorios ni al paciente (no hay sesión todavía: lo pidió quien tipeó el email).
+ */
+export function portalCodeEmail(p: { code: string; minutes: number }): RenderedEmail {
+  const digits = p.code.replace(/\D/g, "").slice(0, 6);
+  const minutes = Math.max(1, Math.floor(p.minutes));
+  const lead = "Escribilo en la pantalla donde pediste ingresar.";
+  const validity = `Vence en ${minutes} minutos y sirve una sola vez.`;
+  const safety =
+    "Si no lo pediste, ignorá este mail: sin el código nadie puede entrar a tu cuenta. Nunca te lo vamos a pedir por teléfono ni por mensaje.";
+  const codeBlock = `<p style="margin:8px 0 20px;padding:16px 20px;background-color:${C.panel};border:1px solid ${C.line};border-radius:10px;font-family:${MONO};font-size:32px;line-height:40px;font-weight:700;letter-spacing:0.2em;color:${C.ink};text-align:center;">${escapeHtml(digits)}</p>`;
+  return compose({
+    subject: "Tu código para ingresar al portal de pacientes",
+    preheader: `Usalo en los próximos ${minutes} minutos. Si no lo pediste, ignorá este mail.`,
+    context: "Portal de pacientes",
+    title: "Tu código para ingresar",
+    paragraphs: [lead, `Código: ${digits}`, validity, safety],
+    bodyBlocksHtml: [para(escapeHtml(lead)), codeBlock, para(escapeHtml(validity)), para(escapeHtml(safety))],
+    ctas: [],
+    footer: ["Te llegó este mail porque alguien pidió ingresar al portal de pacientes con este email."],
   });
 }

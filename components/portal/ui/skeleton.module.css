@@ -1,0 +1,62 @@
+/*
+ * [PP-UIK] Skeletons del portal (prototipo «.sk»).
+ *
+ * El brillo es la ÚNICA animación del portal de más de 240 ms: es un bucle ambiental de «cargando», no la transición
+ * de un estado a otro (que es lo que el tope de 240 ms de §5.1 cuida). `pp-ui-k.test.tsx` lo exceptúa solo acá y exige
+ * que con reduced motion quede quieto (la caja gris ES el estado final).
+ */
+
+.sk {
+  display: block;
+  flex: none;
+  border-radius: 6px;
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--navy-900) 6%, transparent) 0%,
+      color-mix(in srgb, var(--navy-900) 10%, transparent) 40%,
+      color-mix(in srgb, var(--navy-900) 6%, transparent) 80%
+    )
+    0 0 / 300% 100%;
+  animation: ppShimmer 1.4s linear infinite;
+}
+.sk[data-shape="block"] { border-radius: 10px; }
+.sk[data-shape="pill"] { border-radius: 999px; }
+.sk[data-shape="circle"] { border-radius: 50%; }
+
+@keyframes ppShimmer {
+  to { background-position: -150% 0; }
+}
+
+.wrap { min-width: 0; }
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 14px 16px;
+}
+.row + .row { box-shadow: inset 0 1px 0 var(--line); }
+
+.lines {
+  display: grid;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk { animation: none; }
+}

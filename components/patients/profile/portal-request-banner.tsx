@@ -33,13 +33,19 @@ import {
   previewPortalRequestImpact,
 } from "@/lib/patient-portal-requests";
 import type { PortalRequestRow } from "@/lib/patient-portal-requests-internal";
-import type { PortalPendingChangeField } from "@/lib/portal-pending-changes";
+import {
+  pendingAddressText,
+  pendingDateOfBirthText,
+  type PortalPendingChangeField,
+} from "@/lib/portal-pending-changes";
 
 const FIELD_LABEL: Record<PortalPendingChangeField, string> = {
   phone: "Teléfono",
   email: "Email",
   emergencyContact: "Contacto de emergencia",
   coverage: "Cobertura",
+  dateOfBirth: "Fecha de nacimiento",
+  address: "Domicilio",
 };
 
 const AR_DATE: Intl.DateTimeFormatOptions = {
@@ -75,6 +81,16 @@ function diffOf(row: PortalRequestRow, field: PortalPendingChangeField): [string
       return [contactText(row.current.emergencyContact), c.emergencyContact ? contactText(c.emergencyContact) : "Borrar"];
     case "coverage":
       return [coverageText(row.current.coverage), coverageText(c.coverage)];
+    case "dateOfBirth":
+      return [
+        row.current.dateOfBirth ? pendingDateOfBirthText(row.current.dateOfBirth) : "(sin dato)",
+        c.dateOfBirth ? pendingDateOfBirthText(c.dateOfBirth) : "(sin dato)",
+      ];
+    case "address":
+      return [
+        row.current.address ? pendingAddressText(row.current.address) : "(sin dato)",
+        c.address ? pendingAddressText(c.address) : "Borrar",
+      ];
   }
 }
 

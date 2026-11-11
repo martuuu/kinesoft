@@ -21,6 +21,15 @@ import { authAdmin, type AuthAdminErrorCode } from "@/lib/identity/auth-admin";
  * Este módulo NO manda mails: el caller arma la plantilla con la URL y llama a
  * `sendEmail`. El link es una credencial de un clic: nunca se loguea ni el token
  * ni la URL completa (solo el host, que alcanza para ver un dominio equivocado).
+ *
+ * Convivencia con el código del portal (PP-OTP-PORT, §33 C-PP2; `lib/identity/otp-port.ts`):
+ *  - El link sigue igual: `generateLink` del puerto devuelve solo el `hashed_token`; el `email_otp` del mismo token
+ *    sale únicamente por `authAdminOtp().generateEmailOtp`. Ningún link lleva un código ni al revés.
+ *  - Link y código son el MISMO token de GoTrue: el más nuevo pisa al anterior de la misma columna ([S16] del fake).
+ *    Un magic link pedido después de un código lo invalida, y viceversa. Con `PORTAL_AUTH_MODE` (W2) el portal usa uno
+ *    u otro, nunca los dos en el mismo pedido; los links del staff (invitación, recuperación) no cambian.
+ *  - `/auth/confirm` canjea por `token_hash`; el código se canjea con `verifyOtp({ type: "email", email, token })`
+ *    desde la action de W2. Las dos rutas confirman el email y abren la misma sesión de cookies.
  */
 
 /** Destino por defecto si el `next` no es un path propio (mismo default que `/auth/confirm`). */

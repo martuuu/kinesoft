@@ -139,6 +139,8 @@ export function publicCopyFiles(): string[] {
     ...walk("lib/portal-copy.ts"),
     // [ZF3] A2: los bullets de las tarjetas de precio (landing y /precios) salen de acá, no de components/landing.
     ...walk("lib/saas-plans-public.ts"),
+    // PP (H-KMAIL-3): los mails al PACIENTE son copy público (lo lee alguien que no es cliente del SaaS).
+    ...walk("lib/email/templates-bookings.ts"),
   ].map(rel);
   return [...new Set([...fromApp, ...extras])].sort();
 }

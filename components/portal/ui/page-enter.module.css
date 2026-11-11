@@ -1,0 +1,24 @@
+/*
+ * [PP-UIK] Entrada de página y presión (plan §33 §5.1).
+ *
+ * `backwards` y no `both`: terminada la animación no queda ningún `transform` aplicado al wrapper. Con `both` el
+ * wrapper seguiría siendo containing block de los `position: fixed` de la page (un pie con «Pagar», por ejemplo) y
+ * los descolocaría. Sin `to`: anima hasta el estilo normal, que es el estado final (también con reduced motion).
+ */
+
+.enter { animation: ppPageIn 160ms var(--ease-out) backwards; }
+
+@keyframes ppPageIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.press { transition: transform 120ms var(--ease-out); }
+.press:active { transform: scale(0.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  .enter { animation: none; }
+  .press { transition: none; }
+}

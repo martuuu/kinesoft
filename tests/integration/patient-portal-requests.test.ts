@@ -451,6 +451,107 @@ describe.skipIf(!RUN)("S24r · pedidos de cambio del portal (lado consultorio)",
     expect(await db.emergencyContact.count({ where: { patientId } })).toBe(0);
   });
 
+  // ─────────────── PP (W1 integrador · H-KACC-1/2): fecha de nacimiento y domicilio (D-PP-12/13) ───────────────
+  // Antes de H-KACC-2, `applyPortalRequestInTx` ignoraba estos dos campos: el pedido quedaba APPROVED y la ficha igual.
+
+  const ADDRESS_COLS = {
+    dateOfBirth: true,
+    addressLine: true,
+    addressUnit: true,
+    addressCity: true,
+    addressProvinceCode: true,
+    addressPostalCode: true,
+    addressUpdatedAt: true,
+  } as const;
+
+  it("[PP-INT-W1-1] aprobar { address } escribe las 6 columnas; la bandeja muestra el antes y el después", async () => {
+    asUser(A.userId);
+    const { patientId, userId } = await linkedPatient(A);
+    const address = { line: "Thames 1520", unit: "4.° A", city: "Palermo", provinceCode: "C" as const, postalCode: "C1414" };
+    const req = await seedRequest(A, patientId, { address }, userId);
+
+    const list = await listPatientPortalRequests({ patientId });
+    expect(list.ok).toBe(true);
+    if (list.ok) {
+      expect(list.data[0]).toMatchObject({ fields: ["address"] });
+      // La ficha todavía no tiene domicilio: el «antes» es null (no un objeto con campos vacíos).
+      expect(list.data[0]!.current.address).toBeNull();
+      expect(list.data[0]!.current.dateOfBirth).toBeNull();
+    }
+
+    expect((await decide(req)).ok).toBe(true);
+    const p = await db.patient.findUniqueOrThrow({ where: { id: patientId }, select: ADDRESS_COLS });
+    expect(p).toMatchObject({
+      addressLine: "Thames 1520",
+      addressUnit: "4.° A",
+      addressCity: "Palermo",
+      addressProvinceCode: "C",
+      addressPostalCode: "C1414",
+    });
+    expect(p.addressUpdatedAt).toBeInstanceOf(Date);
+    const audits = await db.auditEvent.findMany({ where: { entityId: patientId, action: "patient.portalRequest.approve" } });
+    expect(audits).toHaveLength(1);
+    const meta = JSON.stringify(audits[0]!.payload);
+    expect(meta).toContain('"address"');
+    // Sin valores en el audit (los datos personales no se copian): ni la calle ni el código postal.
+    expect(meta).not.toContain("Thames");
+    expect(meta).not.toContain("C1414");
+  });
+
+  it("[PP-INT-W1-2] aprobar { address: null } limpia las 6 columnas (CHECK de todo o nada)", async () => {
+    asUser(A.userId);
+    const { patientId, userId } = await linkedPatient(A);
+    await db.patient.update({
+      where: { id: patientId },
+      data: {
+        addressLine: "Calle Vieja 10",
+        addressCity: "Rosario",
+        addressProvinceCode: "S",
+        addressUpdatedAt: new Date(),
+      },
+    });
+    const req = await seedRequest(A, patientId, { address: null }, userId);
+    const list = await listPatientPortalRequests({ patientId });
+    if (list.ok) {
+      expect(list.data[0]!.current.address).toEqual({
+        line: "Calle Vieja 10",
+        unit: null,
+        city: "Rosario",
+        provinceCode: "S",
+        postalCode: null,
+      });
+    }
+    expect((await decide(req)).ok).toBe(true);
+    const p = await db.patient.findUniqueOrThrow({ where: { id: patientId }, select: ADDRESS_COLS });
+    expect(p).toMatchObject({
+      addressLine: null,
+      addressUnit: null,
+      addressCity: null,
+      addressProvinceCode: null,
+      addressPostalCode: null,
+      addressUpdatedAt: null,
+    });
+  });
+
+  it("[PP-INT-W1-3] aprobar { dateOfBirth } deja la fecha de calendario a medianoche UTC; audit sin el valor", async () => {
+    asUser(A.userId);
+    const { patientId, userId } = await linkedPatient(A);
+    const req = await seedRequest(A, patientId, { dateOfBirth: "1989-03-14" }, userId);
+    expect((await decide(req)).ok).toBe(true);
+    const p = await db.patient.findUniqueOrThrow({ where: { id: patientId }, select: { dateOfBirth: true } });
+    expect(p.dateOfBirth?.toISOString()).toBe("1989-03-14T00:00:00.000Z");
+    const audits = await db.auditEvent.findMany({ where: { entityId: patientId, action: "patient.portalRequest.approve" } });
+    expect(audits).toHaveLength(1);
+    const meta = JSON.stringify(audits[0]!.payload);
+    expect(meta).toContain('"dateOfBirth"');
+    expect(meta).not.toContain("1989");
+
+    // La bandeja de un pedido posterior lee la fecha como «YYYY-MM-DD», sin zona (AUDIT §5.11).
+    const req2 = await seedRequest(A, patientId, { phone: "1187654321" }, userId);
+    const list = await listPatientPortalRequests({ patientId });
+    if (list.ok) expect(list.data.find((x) => x.id === req2.id)?.current.dateOfBirth).toBe("1989-03-14");
+  });
+
   it("un pedido con datos que ya no valen (fila tocada a mano) no se aplica; se puede rechazar", async () => {
     asUser(A.userId);
     const { patientId, userId } = await linkedPatient(A, { phone: "1105050505" });

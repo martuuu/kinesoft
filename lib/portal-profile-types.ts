@@ -43,4 +43,7 @@ export const PORTAL_PROFILE_FIELD_LABELS: Record<string, string> = {
   email: "email",
   emergencyContact: "contacto de emergencia",
   coverage: "obra social",
+  // PP (H-KACC-3): sin estos rótulos la campana diría «Desde el portal: address».
+  dateOfBirth: "fecha de nacimiento",
+  address: "domicilio",
 };

@@ -1,0 +1,105 @@
+/* [PP-UIK] Header compacto del portal (prototipo «.bar», «.back», «.brand--switch»). Solo tokens. */
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(56px + var(--safe-top));
+  padding: var(--safe-top) 12px 0 16px;
+  background: color-mix(in srgb, var(--bg-panel) 82%, transparent);
+  backdrop-filter: saturate(1.6) blur(16px);
+  -webkit-backdrop-filter: saturate(1.6) blur(16px);
+  box-shadow: 0 1px 0 var(--line);
+}
+/* Con título: tres columnas para que quede centrado aunque «Volver» y las acciones midan distinto. */
+.header[data-has-title] {
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) minmax(0, auto) minmax(44px, 1fr);
+}
+
+.start {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 44px;
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-left: -10px;
+  padding: 0 8px 0 2px;
+  border-radius: 12px;
+  color: var(--sky-700);
+  font-size: 16px;
+  font-weight: 500;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.back > svg { width: 26px; height: 26px; }
+.back:active { opacity: 0.6; }
+
+.brandSlot {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  margin-left: -4px;
+  padding: 0 8px 0 4px;
+  border-radius: 14px;
+  color: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+a.brand:active { background: color-mix(in srgb, var(--sky-100) 70%, transparent); }
+.logo { display: grid; flex: none; place-items: center; }
+.brandName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brandChev { flex: none; width: 18px; height: 18px; margin-left: -4px; color: var(--navy-400); }
+
+@container (min-width: 900px) {
+  .header {
+    min-height: 64px;
+    padding-right: 32px;
+    padding-left: 40px;
+  }
+  .header:not([data-brand-desktop]) .brandSlot { display: none; }
+}

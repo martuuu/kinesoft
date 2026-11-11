@@ -61,7 +61,16 @@ export type EmailKind =
   | "billing_debit_cancelled"
   // CF2 (§29, D-CF2-11): al profesional del turno, «Nuevo turno online» (si prendió el aviso por mail en Configuración ›
   // Mi agenda). Solo «Juan P.», día, hora, duración y sede: sin servicio (puede ser clínico), DNI, teléfono ni notas.
-  | "booking_created_pro";
+  | "booking_created_pro"
+  // PP (§33, K-MAIL): al PACIENTE, con la marca del consultorio (D-PP-21). Sin PHI (C-PP6): fecha, hora, consultorio,
+  // profesional (nombre público), sede y dirección; nunca servicio, diagnóstico, notas, plan ni documentos.
+  | "booking_confirmed_patient" // turno confirmado: link de gestión, calendario, plazos (R7, R9/R11)
+  | "booking_rescheduled_patient" // turno reprogramado: link nuevo, el viejo murió (R3)
+  | "booking_cancelled_patient" // turno cancelado por el paciente o el consultorio, con el reintegro exacto (R5)
+  | "booking_reminder_patient" // recordatorio de 24 h (cron diario, G2)
+  | "booking_day_reminder_patient" // aviso del mismo día (cron horario, G2)
+  // PP (C-PP2, PP0-d): código de 6 números del portal, con la marca de la plataforma. El código nunca va en el asunto.
+  | "portal_code";
 
 /**
  * Por dónde salió (o no) un mail:

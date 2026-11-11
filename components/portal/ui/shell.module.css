@@ -1,0 +1,64 @@
+/*
+ * [PP-UIK] Marco del portal. Es el contenedor de las container queries de la barra, la hoja y el header (PP0-g).
+ * Sin `overflow: hidden` (rompería el `sticky` de la barra y del header): `overflow-x: clip` no crea scroll container.
+ * Sin `transform`/`filter`/`backdrop-filter` acá: harían de containing block de lo `fixed` de las pages.
+ */
+
+.shell {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  min-height: 100dvh;
+  overflow-x: clip;
+  background: var(--bg-panel);
+  color: var(--navy-900);
+}
+
+/* Tinte suave de la paleta arriba: con `data-palette` es lo que hace sentir que se «entró» a otro consultorio. */
+.shell::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 320px;
+  pointer-events: none;
+  background:
+    radial-gradient(90% 70% at 100% 0%, color-mix(in srgb, var(--sky-200) 70%, transparent) 0%, transparent 70%),
+    radial-gradient(70% 60% at 0% 0%, color-mix(in srgb, var(--sky-100) 90%, transparent) 0%, transparent 75%);
+}
+
+/* Al menos una pantalla de alto: con poco contenido la barra (sticky) igual queda abajo de todo. */
+.frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
+  padding: 4px 16px 16px;
+}
+
+@container (min-width: 900px) {
+  .frame {
+    display: grid;
+    grid-template-columns: 264px minmax(0, 1fr);
+    align-items: start;
+  }
+  .content {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 100dvh;
+  }
+  .main { padding: 8px 40px 48px; }
+}

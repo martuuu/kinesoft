@@ -15,7 +15,9 @@
  *   - GET  /auth/v1/user                       → el usuario del Bearer (firma verificada)
  *   - POST /auth/v1/logout                     → 204
  *   - Storage en memoria para subir y bajar objetos (FC-E; ver `handleStorage`);
- *   - todo lo demás (admin de service-role, otp, etc.) → 200 `{}`: ningún mail ni usuario real sale de acá.
+ *   - PP-OTP-PORT (§33): POST /auth/v1/admin/generate_link (links y `email_otp`), POST /auth/v1/verify (por código o
+ *     por `token_hash`) y GET /__e2e/otp?email= (el código, como si se leyera del mail): `./gotrue-otp-fake.mjs`;
+ *   - todo lo demás (resto del admin de service-role, etc.) → 200 `{}`: ningún mail ni usuario real sale de acá.
  * Lee el archivo de usuarios en CADA request: así no importa si Playwright arranca el webServer antes o después del
  * global-setup.
  *
@@ -43,6 +45,7 @@ import {
 // TP-E (T5): los MISMOS literales del MP falso que `npm run dev:mpfake` y `tests/helpers/mp-connect-fake.ts`. Nunca de `.env*`.
 // INF-ENV (T6): ídem los del Meta falso (`DEV_WAFAKE_LITERALS`).
 import { DEV_MPFAKE_LITERALS, DEV_WAFAKE_LITERALS } from "../../../scripts/lib/dev-mp-fake-env.mjs";
+import { createGotrueLinkFake } from "./gotrue-otp-fake.mjs";
 
 const APP_DIR = process.env.E2E_APP_DIR ?? E2E_REPO_ROOT;
 
@@ -80,7 +83,8 @@ function authUserOf(u) {
     aud: "authenticated",
     role: "authenticated",
     email: u.email,
-    email_confirmed_at: "2026-01-01T00:00:00Z",
+    // Los del archivo no traen `emailConfirmedAt` (confirmados); los que crea un link o un código (PP) sí, null o fecha.
+    email_confirmed_at: u.emailConfirmedAt === undefined ? "2026-01-01T00:00:00Z" : u.emailConfirmedAt,
     app_metadata: { provider: "email", providers: ["email"] },
     user_metadata: { full_name: u.fullName ?? "E2E" },
     created_at: "2026-01-01T00:00:00Z",
@@ -198,12 +202,17 @@ async function handleStorage(req, res, url) {
   return false;
 }
 
+// PP-OTP-PORT: links y códigos. Los usuarios que crea (magiclink/OTP a un email sin cuenta) viven en memoria y se suman
+// a los del archivo para el login, el refresh y GET /user.
+const gotrueLinks = createGotrueLinkFake({ fileUsers: readUsers, toAuthUser: authUserOf, sessionFor });
+
 const authServer = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", E2E_AUTH_URL);
   if (url.pathname.startsWith("/storage/v1/object/") && (await handleStorage(req, res, url))) return;
+  if (await gotrueLinks.handle(req, res, url)) return;
   if (req.method === "POST" && url.pathname === "/auth/v1/token") {
     const body = await readBody(req);
-    const users = readUsers();
+    const users = gotrueLinks.allUsers();
     if (url.searchParams.get("grant_type") === "password") {
       const email = String(body.email ?? "").trim().toLowerCase();
       const u = users.find((x) => x.email.toLowerCase() === email && x.password === body.password);
@@ -218,7 +227,7 @@ const authServer = createServer(async (req, res) => {
   }
   if (req.method === "GET" && url.pathname === "/auth/v1/user") {
     const claims = verifyJwt((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
-    const u = claims && readUsers().find((x) => x.id === claims.sub);
+    const u = claims && gotrueLinks.allUsers().find((x) => x.id === claims.sub);
     return u ? json(res, 200, authUserOf(u)) : json(res, 401, { code: "bad_jwt", msg: "invalid JWT" });
   }
   if (url.pathname === "/auth/v1/logout") {
