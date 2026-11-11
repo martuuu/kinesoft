@@ -10,6 +10,7 @@
  */
 import type { ChargeKind, ChargeOrigin, ChargeStatus } from "@/lib/online-charge-logic";
 import type { ChargeActionsView, ChargeImputationView } from "@/lib/online-charge-actions-types";
+import type { ChargeSource } from "@/lib/cobros-view";
 
 export type { BookingEffect, ChargeKind, ChargeOrigin, ChargeStatus, MpPaymentStatus } from "@/lib/online-charge-logic";
 
@@ -96,6 +97,12 @@ export type OnlineChargeView = {
   imputation?: ChargeImputationView;
   /** CF5: qué puede hacer el viewer (imputar, reintegrar). OPCIONAL por lo mismo; ausente = ninguna acción. */
   actions?: ChargeActionsView;
+  /**
+   * PP (PAY): de dónde salió el cobro («Turnero», «Link», «Desde el portal», «Pago del plan»…). `chargeViewOf` lo manda
+   * siempre; OPCIONAL por los fixtures previos a PP (sin valor, `cobroRowView` cae al origen de siempre). La key y el
+   * `programId` de los que se deduce nunca llegan al DTO (C-TP9).
+   */
+  source?: ChargeSource;
 };
 
 /** Comprobante de un cobro PAID/REFUNDED (TP-D20). `approvedAt` en ISO; `approvedAtLabel` ya formateado en hora AR. */

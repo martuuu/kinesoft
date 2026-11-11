@@ -33,6 +33,8 @@ import { auditInTx } from "@/lib/audit";
 import { capabilitiesForMembership, MEMBER_ACCESS_SELECT, type Capability } from "@/lib/capabilities";
 import { assertPlanAuthorizeInTx, assertPlanManageInTx } from "@/lib/plan-authz-internal";
 import { lockPlanPatient } from "@/lib/plan-lock";
+import { planHasPaymentsInTx } from "@/lib/plan-payments-internal";
+import { PLAN_PAY_COPY } from "@/lib/plan-payment-logic";
 import { assertProgramInvariantsInTx } from "@/lib/plan-invariants-internal";
 import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
 import type { BookingChangeRef } from "@/lib/booking-events-internal";
@@ -242,6 +244,12 @@ export async function repricePlanInTx(
   await assertPlanManageInTx(tx, actor, caps, head.patientId);
   await lockPlanPatient(tx, { tenantId, patientId: head.patientId });
   const program = await lockedProgramInTx(tx, tenantId, input.programId, input.expectedUpdatedAt);
+  // PP [E-4] (H-PPA-3, M28): un plan con pagos del plan (PAID o AUTHORIZED) no puede quedar SIN precio: el crédito y las
+  // asignaciones se calculan contra la cuota, y sin cuota la plata ya cobrada quedaría sin a qué cubrir. +1 sentencia,
+  // solo en ese camino (con el lock del paciente tomado: un pago que entra en el medio espera, §6).
+  if (input.pricing == null && (await planHasPaymentsInTx(tx, tenantId, program.id))) {
+    throw new PlanRejected(PLAN_PAY_COPY.hasPlanPayments, "pricing");
+  }
 
   const rows = repriceRowsOf(program);
   const r = repricePlanPure({ pricing: input.pricing, sessions: rows, now });
@@ -466,6 +474,8 @@ export type AddSessionsInTxResult = {
   reopened: boolean;
   refs: BookingChangeRef[];
   patientId: string;
+  /** PP (H-PPA-5, M28): links ACTIVE de turnos que el crédito del plan cubrió en este commit (vencer después). */
+  expireChargeIds: string[];
 };
 
 /**
@@ -578,6 +588,8 @@ export async function addSessionsInTx(
     reopened: reopen,
     refs: [...written.refs, ...repriced.refs],
     patientId: head.patientId,
+    // PP (H-PPA-5): los links que el crédito del plan acaba de cubrir; `write` (plans-edit.ts) los vence después del commit.
+    expireChargeIds: written.planCreditCancelledLinkIds,
   };
 }
 

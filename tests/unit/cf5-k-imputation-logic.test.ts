@@ -61,6 +61,7 @@ describe("[CF5-K3] imputationBlocker (origen, D-CF5-4)", () => {
     mpStatus: "approved",
     refundedCents: 0,
     refundState: null,
+    portalRefundOpen: false,
     ...over,
   });
   const dead = (over: Partial<NonNullable<ImputationSourceFacts["source"]>> = {}) => ({
@@ -120,6 +121,32 @@ describe("[CF5-K3] imputationBlocker (origen, D-CF5-4)", () => {
     expect(imputationBlocker(src({ source: dead({ status: "CONFIRMED" }), mpStatus: "in_mediation" }))).toBe("source-live");
     expect(imputationBlocker(src({ mpStatus: "in_mediation", refundedCents: 100, refundState: "requested" }))).toBe("disputed");
     expect(imputationBlocker(src({ refundedCents: 100, refundState: "requested" }))).toBe("partial-refund");
+  });
+});
+
+describe("[PP-W2F1] imputationBlocker con un reintegro del portal sin agotar (A1 del revisor de W2)", () => {
+  const src = (over: Partial<ImputationSourceFacts> = {}): ImputationSourceFacts => ({
+    status: "PAID",
+    imputedBookingId: null,
+    source: { status: "CANCELLED", paymentStatus: "UNPAID", copagoPaymentMethod: null, copagoCollectedById: null },
+    mpStatus: "approved",
+    refundedCents: 0,
+    refundState: null,
+    portalRefundOpen: false,
+    ...over,
+  });
+
+  // Por qué: el cron `retryPendingPatientRefunds` re-postea el reintegro de una cancelación del portal mientras no esté
+  // agotado. Un `failed` del staff no bloquea (la plata sigue en la cuenta), pero uno del PORTAL todavía va a salir
+  // solo: si se imputa la seña a otro turno, el cron la devolvería igual y ese turno quedaría pagado con plata que ya
+  // volvió al paciente.
+  it("[PP-W2F1] `via: portal` sin `exhaustedAt` bloquea como refund-pending (también `failed`)", () => {
+    expect(imputationBlocker(src({ refundState: "failed", portalRefundOpen: true }))).toBe("refund-pending");
+    expect(imputationBlocker(src({ refundState: "requested", portalRefundOpen: true }))).toBe("refund-pending");
+    // Agotado (o del staff) y fallido: imputable como siempre.
+    expect(imputationBlocker(src({ refundState: "failed", portalRefundOpen: false }))).toBeNull();
+    // Precedencia: lo de antes sigue ganando.
+    expect(imputationBlocker(src({ refundedCents: 5, portalRefundOpen: true }))).toBe("partial-refund");
   });
 });
 

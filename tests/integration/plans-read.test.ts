@@ -253,6 +253,9 @@ describe.skipIf(!RUN)("S14 · lecturas de Planes", () => {
       inProcessCents: 0,
       pendingCents: 0,
       creditCents: 0,
+      // [PP-PLANPAY-a] P3: «Falta pagar» contra lo pactado (2.000.000 − 500.000 cobrado − 0 en proceso); sin «Saldo a favor».
+      dueCents: 1_500_000,
+      overpaidCents: 0,
       insurerPaidBookings: 1,
     });
     // E2: la vigente, con usadas (realizadas ≥ inicio) y agendadas (turno activo ≥ inicio).

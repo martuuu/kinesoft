@@ -108,6 +108,10 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
     // aunque su "bookingId" sea otro turno o NULL: se va en el mismo DELETE.
     await db.$transaction([
       db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
+      // PP M28 (H-MIG2-1): la asignación de un pago del plan es RESTRICT hacia el cobro, el turno y el plan, y su guard
+      // rechaza DELETE: va primero, en la misma tx de réplica (el guard no dispara en réplica).
+      db.$executeRaw`DELETE FROM "OnlineChargeAllocation" WHERE "programId" = ANY(${programIds}::text[])
+        OR "bookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))`,
       db.$executeRaw`DELETE FROM "OnlineCharge" WHERE "bookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))
         OR "imputedBookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))`,
     ]);
@@ -133,6 +137,9 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   // antes de `booking.deleteMany` (y en réplica las FKs no se chequean: el orden hijo → padre es el que cuenta).
   await db.$transaction([
     db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
+    // PP M28 (H-MIG2-1): OnlineChargeAllocation es RESTRICT hacia OnlineCharge, Booking, TreatmentProgram y Tenant, y su
+    // guard rechaza DELETE (también al owner): primera línea de la réplica, antes que el cobro.
+    db.$executeRaw`DELETE FROM "OnlineChargeAllocation" WHERE "tenantId" = ${tenantId}`,
     db.$executeRaw`DELETE FROM "OnlineCharge" WHERE "tenantId" = ${tenantId}`,
     db.$executeRaw`DELETE FROM "PatientDocument" WHERE "tenantId" = ${tenantId}`,
     db.$executeRaw`DELETE FROM "ClinicalNoteRevision" WHERE "tenantId" = ${tenantId}`,

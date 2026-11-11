@@ -344,6 +344,13 @@ const schema = z.object({
     z.enum(["off", "platform"]).default("off")
   ),
 
+  // PP (C-PP2): `otp` = el portal entra con código de 6 dígitos (`lib/identity/otp-port.ts`); `link` = magic link de
+  // siempre. Default `link` hasta que `scripts/diagnose-auth.ts` dé S13-S17 en verde contra Supabase real (plan §7).
+  PORTAL_AUTH_MODE: z.preprocess(
+    (v) => (typeof v === "string" ? emptyAsUndefined(v.trim().toLowerCase()) : v),
+    z.enum(["link", "otp"]).default("link")
+  ),
+
   // OPS-1c (OPS-D1, plan §21.3): ref del proyecto Supabase de PRODUCCIÓN (no es secreto: es el subdominio de
   // `NEXT_PUBLIC_SUPABASE_URL`). Va en TODOS los scopes de Vercel con el mismo valor; solo lo usa el guard de Preview
   // (`previewTargetsProd`). Acá se acepta cualquier string a propósito: la forma se valida solo en Preview, así un
@@ -699,6 +706,7 @@ export const env = parseEnv({
   DIRECTORY_MODE: process.env.DIRECTORY_MODE,
   SITE_ROOT_DOMAIN: process.env.SITE_ROOT_DOMAIN,
   TURNERO_CHECKOUT: process.env.TURNERO_CHECKOUT,
+  PORTAL_AUTH_MODE: process.env.PORTAL_AUTH_MODE,
   MP_CONNECT_MODE: process.env.MP_CONNECT_MODE,
   MP_OAUTH_CLIENT_ID: process.env.MP_OAUTH_CLIENT_ID,
   MP_OAUTH_CLIENT_SECRET: process.env.MP_OAUTH_CLIENT_SECRET,
@@ -875,6 +883,17 @@ export function platformInboxEmail(): string | null {
  */
 export function isVercelProduction(): boolean {
   return process.env.VERCEL_ENV?.trim() === "production";
+}
+
+/**
+ * PP (C-PP2, PP-OTP): modo de ingreso del portal vigente, leído de `process.env` en cada llamada (como `webPushVapid`):
+ * `env` se congela al importar y los tests de integración prenden `otp` en caliente. La forma la valida el schema al
+ * boot (un typo frena el deploy), así que acá cualquier cosa que no sea `otp` es `link` (el default seguro: con `link`
+ * el código ni se ofrece ni se emite). Mismo literal que `PortalAuthMode` de `lib/identity/otp-port.ts` (que es
+ * `server-only` y este archivo no puede importar).
+ */
+export function portalAuthMode(): "link" | "otp" {
+  return process.env.PORTAL_AUTH_MODE?.trim().toLowerCase() === "otp" ? "otp" : "link";
 }
 
 export type WebPushVapid = { publicKey: string; privateKey: string; subject: string };

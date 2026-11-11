@@ -8,7 +8,8 @@ import type { DbClient } from "@/lib/rls";
 import { auditInTx } from "@/lib/audit";
 import { formatARS } from "@/lib/format";
 import { logger } from "@/lib/logger";
-import { notifyTenantOwners } from "@/lib/notifications-internal";
+import { notify, notifyTenantOwners } from "@/lib/notifications-internal";
+import { bookingWhenAR } from "@/lib/booking-pro-notify-logic";
 import { ONLINE_PAYMENT_NOTIFICATION_COPY } from "@/lib/online-payments-copy";
 import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
 import { chargeFlagsOf } from "@/lib/online-charges-view";
@@ -16,6 +17,7 @@ import { effectiveChargeTarget, type ChargeKind, type ChargeStatus, type Imputed
 import { refundBlocker, type RefundBlocker } from "@/lib/online-charge-imputation-logic";
 import { mpRefundPayment, type MpAccountRef, type MpRefreshSource, type MpRefundError } from "@/lib/mp-connect/account-client";
 import { consumeConnectWebhook } from "@/lib/mp-connect/consume";
+import { planRefundCheckInTx } from "@/lib/plan-payments-internal";
 
 /**
  * Reintegros de cobros online (CF5, sesión MPW; diseño `wip-20/cf5-design-mon.md` §3.2, D-CF5-7/8).
@@ -118,11 +120,36 @@ export class ChargeRefundRelockError extends Error {
  */
 export async function beginChargeRefundInTx(
   tx: DbClient,
-  o: { tenantId: string; chargeId: string; actorUserId: string; now: Date }
+  o: {
+    tenantId: string;
+    chargeId: string;
+    /**
+     * Quién lo pide. PP CXL: `null` = el paciente invitado (gestiona con la cookie del turno, sin cuenta); con cuenta del
+     * portal va su `userId` (no es miembro del consultorio: el audit lo guarda igual, `actorId` no tiene FK).
+     */
+    actorUserId: string | null;
+    now: Date;
+    /**
+     * PP CXL (C-PP-M2): `portal` = el reintegro automático de una cancelación en plazo. Queda en `refund.via` y es lo
+     * que mira el cron `retryPendingPatientRefunds`: los pedidos del staff NO se reintentan solos (el staff ve
+     * «Reintegro sin hacer» y decide), los del paciente sí, porque nadie del consultorio apretó nada. Sin valor =
+     * `staff` y el payload queda igual que antes de PP (sin la clave).
+     */
+    via?: "staff" | "portal";
+  }
 ): Promise<
   | { kind: "ok"; account: MpAccountRef; mpPaymentId: string; amountCents: number; imputedBookingId: string | null }
   | { kind: "blocked"; reason: RefundBlocker | "not-found" }
 > {
+  // PP (H-PPA-2; §5.2, P1, fila 14): un pago del PLAN que ya cubrió sesiones realizadas o cobradas (de CUALQUIER
+  // profesional, P5-d) no se reintegra entero; el parcial es M29. Va PRIMERO por el orden de locks de §6 (paciente →
+  // turnos del plan → cobro, el mismo del webhook): `planRefundCheckInTx` los toma, y el `FOR UPDATE` del cobro de abajo
+  // es re-entrante. Es la única puerta de un reintegro pedido desde la app: «Reintegrar» del staff, la cancelación del
+  // portal y, por lo tanto, el cron (`retryPendingPatientRefunds` solo re-POSTea lo que esta función ya marcó).
+  // Un cobro que no es del plan cuesta 1 sentencia (lee `programId`) y sigue como siempre.
+  const plan = await planRefundCheckInTx(tx, { tenantId: o.tenantId, chargeId: o.chargeId, now: o.now });
+  if (plan.blocker) return { kind: "blocked", reason: plan.blocker };
+
   const head = await tx.onlineCharge.findFirst({
     where: { id: o.chargeId, tenantId: o.tenantId },
     select: { bookingId: true, imputedBookingId: true },
@@ -173,7 +200,17 @@ export async function beginChargeRefundInTx(
   if (!c.mpPaymentId) return { kind: "blocked", reason: "not-paid" };
 
   const prior = objectOf(c.rawPayload) ?? {};
-  const refund = { state: "requested", key: refundKey(o.chargeId), requestedAt: o.now.toISOString(), byUserId: o.actorUserId };
+  const refund = {
+    state: "requested",
+    key: refundKey(o.chargeId),
+    requestedAt: o.now.toISOString(),
+    byUserId: o.actorUserId,
+    // Fixer de PP-W2 (A1): el turno EFECTIVO al pedirlo (`imputedBookingId ?? bookingId`, leído bajo el lock). El cron
+    // compara contra el de ahora: si el cobro se imputó después a otro turno, esa plata ya paga ese turno y NO se
+    // re-postea (`retryPendingPatientRefunds` → `supersedePatientRefundIfRetargeted`). Solo en los del portal: los del
+    // staff no los reintenta nadie solo.
+    ...(o.via === "portal" ? { via: "portal", effectiveBookingId: eff.bookingId } : {}),
+  };
   // `status: PAID` en el WHERE: con el lock tomado no puede cambiar, pero si cambiara no se marca un pedido sobre otro estado.
   await tx.onlineCharge.updateMany({
     where: { id: o.chargeId, tenantId: o.tenantId, status: "PAID" },
@@ -182,11 +219,19 @@ export async function beginChargeRefundInTx(
   const amountCents = c.paidAmountCents ?? c.amountCents;
   await auditInTx(tx, {
     tenantId: o.tenantId,
-    actorId: o.actorUserId,
+    actorId: o.actorUserId ?? undefined,
     action: ONLINE_PAYMENTS_AUDIT.onlineChargeRefundRequested,
     entity: "OnlineCharge",
     entityId: o.chargeId,
-    payload: { amountCents, imputedBookingId: c.imputedBookingId },
+    payload: {
+      amountCents,
+      imputedBookingId: c.imputedBookingId,
+      ...(o.via === "portal" ? { via: "portal" } : {}),
+      // PP (H-PPA-2): qué revierte el reintegro de un pago del plan (lo escribe el consumidor al registrar el resultado).
+      ...(plan.programId
+        ? { programId: plan.programId, assignedCents: plan.assignedCents, creditCents: plan.creditCents, bookings: plan.bookings }
+        : {}),
+    },
   });
   return { kind: "ok", account: c.mpAccount, mpPaymentId: c.mpPaymentId, amountCents, imputedBookingId: c.imputedBookingId };
 }
@@ -490,4 +535,355 @@ async function notifyDuplicateRefundOutcome(o: {
   } catch (err) {
     logger.warn("online_charge.dup_refund.notify_failed", { chargeId: o.chargeId, error: err instanceof Error ? err.name : "unknown" });
   }
+}
+
+// ── PP CXL · reintegros automáticos del paciente (C-PP-M2) ──────────────────────────────────────────────────────────
+
+/**
+ * Pedido `requested` del paciente sin cerrar: a los 15 min el cron lo vuelve a pedir con la MISMA clave (la función que
+ * hizo el POST pudo morir, o el webhook de MP perderse). Es el mismo umbral que `refundBlocker` usa para dejar que el
+ * staff lo repita (CF5 ZA-1): antes de eso un `requested` es un pedido en vuelo y repetirlo no agrega nada.
+ */
+export const PATIENT_REFUND_RETRY_AFTER_MS = 15 * 60_000;
+/** C-PP-M2: el cron reintenta el reintegro del paciente durante 7 días desde el pedido; después avisa «Reintegro sin hacer». */
+export const PATIENT_REFUND_RETRY_WINDOW_MS = 7 * 86_400_000;
+/** Cobros con reintegros del paciente pendientes que mira una corrida del cron (acotado, sigue mañana). */
+const PATIENT_SWEEP_TAKE = 50;
+
+/** Lo que el cron y la vista del paciente leen de `rawPayload.refund` cuando lo pidió el portal. */
+type PortalRefundEntry = {
+  state: "requested" | "failed";
+  requestedAt: string | null;
+  error: string | null;
+  exhaustedAt: string | null;
+};
+
+/** `rawPayload.refund` si lo pidió el portal (`via: "portal"`, escrito por `beginChargeRefundInTx`); si no, null. */
+export function portalRefundOf(raw: unknown): PortalRefundEntry | null {
+  const r = objectOf(objectOf(raw)?.refund);
+  if (!r || r.via !== "portal") return null;
+  if (r.state !== "requested" && r.state !== "failed") return null;
+  const iso = (v: unknown) => (typeof v === "string" && Number.isFinite(Date.parse(v)) ? v : null);
+  return {
+    state: r.state,
+    requestedAt: iso(r.requestedAt),
+    error: typeof r.error === "string" ? r.error : null,
+    exhaustedAt: iso(r.exhaustedAt),
+  };
+}
+
+/** Un error de `mpRefundPayment` que reintentar no arregla (`rejected`, `not_found`, `bad_response`, …). */
+export function isRetryableRefundError(code: string | null | undefined): boolean {
+  return RETRYABLE.has(code ?? "network");
+}
+
+/**
+ * Cómo ve el PACIENTE el reintegro de un cobro que se pidió al cancelar desde el portal (MGA lo pinta con
+ * `SELF_SERVICE_COPY.cancelled.*`; el mail de la cancelación usa lo mismo):
+ * - `done`: el cobro quedó REFUNDED;
+ * - `requested`: Mercado Pago lo está haciendo (o el cron lo va a reintentar: red, cuenta a reconectar, sin saldo);
+ * - `pending`: el automático no va a salir (se agotaron los 7 días o MP lo rechazó de una forma que reintentar no
+ *   arregla) → «El consultorio te va a devolver la seña»;
+ * - `null`: no hay reintegro del portal en ese cobro.
+ */
+export function portalRefundPatientStatus(c: { status: string; rawPayload: unknown }): "done" | "requested" | "pending" | null {
+  if (c.status === "REFUNDED") return "done";
+  if (c.status !== "PAID") return null;
+  const r = portalRefundOf(c.rawPayload);
+  if (!r) return null;
+  if (r.exhaustedAt || (r.state === "failed" && !isRetryableRefundError(r.error))) return "pending";
+  return "requested";
+}
+
+/**
+ * C-PP-M2 · reintegro automático del paciente, después del commit de la cancelación: `refundChargeAfterCommit` por
+ * cobro con un presupuesto TOTAL (`budgetMs`, 8 s en el portal: el paciente está esperando la respuesta de la hoja y
+ * Vercel corta las promesas sueltas). Lo que no llega a terminar queda `requested` y lo retoma el cron a los 15 min con
+ * la MISMA clave (`kinesoft-refund-<chargeId>`): MP nunca reintegra dos veces. Nunca tira.
+ */
+export async function refundPortalChargesAfterCommit(o: {
+  tenantId: string;
+  charges: ReadonlyArray<{ chargeId: string; account: MpAccountRef; mpPaymentId: string }>;
+  budgetMs: number;
+}): Promise<Map<string, "refunded" | "requested" | "pending">> {
+  const out = new Map<string, "refunded" | "requested" | "pending">();
+  const deadline = Date.now() + o.budgetMs;
+  for (const c of o.charges) {
+    const left = deadline - Date.now();
+    if (left <= 0) {
+      out.set(c.chargeId, "requested");
+      continue;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const timeout = new Promise<"timeout">((res) => {
+        timer = setTimeout(() => res("timeout"), left);
+      });
+      const r = await Promise.race([refundChargeAfterCommit({ tenantId: o.tenantId, ...c }), timeout]);
+      if (r === "timeout") out.set(c.chargeId, "requested");
+      else if (r.state === "failed") out.set(c.chargeId, isRetryableRefundError(r.code) ? "requested" : "pending");
+      else out.set(c.chargeId, r.state);
+    } catch (err) {
+      logger.warn("portal.cancel.refund_failed", { chargeId: c.chargeId, error: err instanceof Error ? err.name : "unknown" });
+      out.set(c.chargeId, "requested");
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  return out;
+}
+
+/** Audit del reintegro del paciente que el cron dio por agotado (uno por cobro: la marca `exhaustedAt` lo cierra). */
+export const PATIENT_REFUND_EXHAUSTED_AUDIT = "onlineCharge.refund_exhausted";
+
+/** Título y cuerpo del aviso «Reintegro sin hacer» (C-PP-M2) al dueño de la cuenta que cobró. */
+export const PATIENT_REFUND_EXHAUSTED_COPY = {
+  title: (amount: string) => `Reintegro sin hacer · ${amount}`,
+  body: (who: string, when: string) =>
+    `${who} canceló desde el portal su turno del ${when} y no pudimos devolverle el pago por Mercado Pago. Reintegralo desde Cobros o desde Mercado Pago.`,
+} as const;
+
+/** Membresía usable: no suspendida, invitación aceptada y usuario no deshabilitado (HD-12, como `notifyMpReauth`). */
+const USABLE_MEMBER = { disabledAt: null, acceptedAt: { not: null }, user: { disabledAt: null } } as const;
+
+/**
+ * «Dueño de la cuenta» que cobró (CF5: solo él reintegra): la del CONSULTORIO → el Titular principal (OWNER usable);
+ * la de un PROFESIONAL → ese profesional con membresía usable acá. Mismo criterio que `notifyMpReauth`; copiado y no
+ * importado porque ese módulo es una hoja que solo exporta el aviso de reconexión.
+ */
+async function refundOwnerUserIds(tenantId: string, account: { kind: string; practitionerId: string | null }): Promise<string[]> {
+  if (account.kind === "CLINIC" || !account.practitionerId) {
+    const owners = await prismaService.membership.findMany({
+      where: { tenantId, role: "OWNER", ...USABLE_MEMBER },
+      select: { userId: true },
+    });
+    return owners.map((m) => m.userId);
+  }
+  const prac = await prismaService.practitioner.findFirst({
+    where: {
+      id: account.practitionerId,
+      tenantId,
+      user: { disabledAt: null, memberships: { some: { tenantId, disabledAt: null, acceptedAt: { not: null } } } },
+    },
+    select: { userId: true },
+  });
+  return prac?.userId ? [prac.userId] : [];
+}
+
+/**
+ * Marca el reintegro del paciente como AGOTADO (`exhaustedAt`) y avisa «Reintegro sin hacer» al dueño de la cuenta, UNA
+ * vez: la marca se escribe con el cobro `FOR UPDATE` y solo si no estaba (dos corridas del cron a la vez avisan una).
+ * Un `requested` pasa a `failed` (con el último código, o `network`): así Cobros lo muestra «Reintegro sin hacer» con
+ * «Reintentar» y la misma clave (si MP en realidad lo había hecho, el reintento da `already_refunded` y lo cierra).
+ */
+async function exhaustPatientRefund(
+  tenantId: string,
+  chargeId: string,
+  now: Date,
+  reason: "expired" | "hopeless" | "no-payment",
+): Promise<boolean> {
+  let marked = false;
+  await recordOnCharge(tenantId, chargeId, (prior) => {
+    const r = objectOf(prior.refund);
+    if (!r || r.via !== "portal" || typeof r.exhaustedAt === "string") return null;
+    marked = true;
+    const error = typeof r.error === "string" ? r.error : "network";
+    return {
+      payload: { ...prior, refund: { ...r, state: "failed", error, exhaustedAt: now.toISOString(), exhaustedReason: reason } },
+      audit: { action: PATIENT_REFUND_EXHAUSTED_AUDIT, payload: { via: "portal", error, reason } },
+    };
+  });
+  if (!marked) return false;
+  try {
+    const c = await prismaService.onlineCharge.findFirst({
+      where: { id: chargeId, tenantId },
+      select: {
+        amountCents: true,
+        paidAmountCents: true,
+        patientId: true,
+        patient: { select: { firstName: true, lastName: true } },
+        booking: { select: { scheduledFor: true } },
+        imputedBooking: { select: { scheduledFor: true } },
+        mpAccount: { select: { kind: true, practitionerId: true } },
+      },
+    });
+    if (!c) return true;
+    const when = c.imputedBooking?.scheduledFor ?? c.booking?.scheduledFor ?? null;
+    const w = when ? bookingWhenAR(when) : null;
+    const who = `${c.patient.firstName} ${c.patient.lastName}`.trim() || "Un paciente";
+    for (const userId of await refundOwnerUserIds(tenantId, c.mpAccount)) {
+      await notify({
+        tenantId,
+        userId,
+        kind: NotificationKind.PAYMENT_RECEIVED,
+        title: PATIENT_REFUND_EXHAUSTED_COPY.title(formatARS(c.paidAmountCents ?? c.amountCents)),
+        body: PATIENT_REFUND_EXHAUSTED_COPY.body(who, w ? `${w.dayLabel} a las ${w.time}` : "cancelado"),
+        link: "/cobros",
+      });
+    }
+  } catch (err) {
+    logger.warn("cron.patient_refund.notify_failed", { chargeId, error: err instanceof Error ? err.name : "unknown" });
+  }
+  return true;
+}
+
+/** Por qué el reintegro del portal ya no corresponde: la plata ahora paga otro turno. */
+export type PatientRefundRetarget = "imputed" | "booking-changed";
+
+/**
+ * Fixer de PP-W2 (A1, ALTO). ¿El cobro cambió de turno desde que el portal pidió el reintegro? Puro.
+ *   - `imputed`: se imputó DESPUÉS del pedido (`imputedAt > refund.requestedAt`), o se imputó y el pedido no tiene fecha
+ *     legible (fail closed);
+ *   - `booking-changed`: el turno efectivo de ahora no es el que quedó en `refund.effectiveBookingId`, o el pedido no lo
+ *     guardó (fail closed: sin saber a qué turno iba la plata no se re-postea; lo resuelve el consultorio).
+ * `null` = sigue siendo el mismo turno: el cron puede reintentar.
+ */
+export function patientRefundRetargeted(
+  c: { bookingId: string | null; kind: string; imputedBookingId: string | null; imputedKind: string | null; imputedAt: Date | null },
+  refund: Record<string, unknown>,
+): PatientRefundRetarget | null {
+  const eff = effectiveChargeTarget({
+    bookingId: c.bookingId,
+    kind: c.kind as ChargeKind,
+    imputedBookingId: c.imputedBookingId,
+    imputedKind: c.imputedKind as ImputedKind | null,
+  }).bookingId;
+  const requestedMs = typeof refund.requestedAt === "string" ? Date.parse(refund.requestedAt) : NaN;
+  if (c.imputedAt && (!Number.isFinite(requestedMs) || c.imputedAt.getTime() > requestedMs)) return "imputed";
+  const stored = refund.effectiveBookingId;
+  if (stored !== null && typeof stored !== "string") return "booking-changed";
+  if (stored !== eff) return c.imputedBookingId ? "imputed" : "booking-changed";
+  return null;
+}
+
+const RETARGET_SELECT = { bookingId: true, kind: true, imputedBookingId: true, imputedKind: true, imputedAt: true } as const;
+
+/**
+ * A1: con el cobro `FOR UPDATE` (§4: solo el cobro, nunca Booking después), vuelve a mirar `patientRefundRetargeted` y,
+ * si el turno cambió, cierra el pedido SIN POST: `refund.state = superseded` + `exhaustedAt` + `exhaustedReason` y el
+ * audit `onlineCharge.refund_exhausted` con el motivo. No avisa «Reintegro sin hacer»: la plata no se perdió, el staff
+ * la usó en otro turno, y el aviso empujaría a reintegrarla dos veces. `superseded` no es un estado que lea
+ * `chargeFlagsOf` (Cobros no muestra «Reintegro sin hacer» ni el paciente «lo devuelve el consultorio») y deja de
+ * bloquear la imputación. Devuelve el motivo si cerró el pedido; `null` si no había nada que cerrar.
+ */
+async function supersedePatientRefundIfRetargeted(tenantId: string, chargeId: string, now: Date): Promise<PatientRefundRetarget | null> {
+  let reason: PatientRefundRetarget | null = null;
+  await prismaService.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "OnlineCharge" WHERE "id" = ${chargeId} AND "tenantId" = ${tenantId} FOR UPDATE`;
+    const c = await tx.onlineCharge.findFirst({ where: { id: chargeId, tenantId }, select: { rawPayload: true, ...RETARGET_SELECT } });
+    if (!c) return;
+    const prior = objectOf(c.rawPayload) ?? {};
+    const r = objectOf(prior.refund);
+    if (!r || r.via !== "portal" || typeof r.exhaustedAt === "string") return;
+    const why = patientRefundRetargeted(c, r);
+    if (!why) return;
+    reason = why;
+    await tx.onlineCharge.updateMany({
+      where: { id: chargeId, tenantId },
+      data: {
+        rawPayload: { ...prior, refund: { ...r, state: "superseded", exhaustedAt: now.toISOString(), exhaustedReason: why } } as Prisma.InputJsonValue,
+      },
+    });
+    await auditInTx(tx, {
+      tenantId,
+      action: PATIENT_REFUND_EXHAUSTED_AUDIT,
+      entity: "OnlineCharge",
+      entityId: chargeId,
+      payload: { via: "portal", reason: why, imputedBookingId: c.imputedBookingId },
+    });
+  });
+  if (reason) logger.info("cron.patient_refund.superseded", { chargeId, reason });
+  return reason;
+}
+
+/**
+ * C-PP-M2 · etapa del cron diario (`runMpConnectMaintenance`, después de los duplicados): reintegros que pidió el
+ * PORTAL (`refund.via = portal`) y siguen sin cerrar en un cobro PAID:
+ *   - `requested` de hace más de 15 min, o `failed` con un error reintentable (red, cuenta a reconectar, sin saldo),
+ *     de hasta 7 días desde el pedido → se vuelve a POSTear con la MISMA clave (`refundChargeAfterCommit`), solo con la
+ *     cuenta ACTIVE y Mercado Pago prendido (`mpEnabled`); si no, espera a la próxima corrida;
+ *   - más de 7 días, o un `failed` que reintentar no arregla → «agotado»: `exhaustPatientRefund` (aviso «Reintegro sin
+ *     hacer» al dueño de la cuenta, una vez) y el paciente pasa a ver «El consultorio te va a devolver la seña»
+ *     (`portalRefundPatientStatus` → `pending`).
+ * Lo pedido por el staff no entra (sin `via`): ahí decide quien apretó «Reintegrar». Si el staff vuelve a pedir uno del
+ * paciente, `beginChargeRefundInTx` reescribe `refund` sin `via` y el cron lo suelta.
+ *
+ * Fixer de PP-W2 (A1, ALTO): ANTES de cualquier POST se mira si el cobro cambió de turno desde el pedido (imputado a
+ * otro turno: `patientRefundRetargeted`). Si cambió, se cierra el pedido sin POST (`supersedePatientRefundIfRetargeted`,
+ * bajo el lock del cobro). Antes el cron devolvía una seña que ya pagaba otro turno. La imputación nueva además queda
+ * bloqueada mientras el pedido del portal esté abierto (`portalRefundOpen` en `imputationBlocker`): esto es la red.
+ *
+ * Acotado (`PATIENT_SWEEP_TAKE` y el presupuesto del caller), idempotente y nunca tira. `opts.tenantIds` como el resto
+ * del cron (tests que comparten la base).
+ */
+export async function retryPendingPatientRefunds(
+  now: Date,
+  budgetMs: number,
+  opts: { tenantIds?: readonly string[]; mpEnabled?: boolean } = {}
+): Promise<{ retried: number; failed: number; exhausted: number }> {
+  const out = { retried: 0, failed: 0, exhausted: 0 };
+  if (budgetMs <= 0) return out;
+  if (opts.tenantIds && opts.tenantIds.length === 0) return out;
+  const deadline = Date.now() + budgetMs;
+  const scope =
+    opts.tenantIds && opts.tenantIds.length > 0 ? Prisma.sql`AND c."tenantId" IN (${Prisma.join([...opts.tenantIds])})` : Prisma.empty;
+  let rows: { id: string; tenantId: string }[] = [];
+  try {
+    // Sin índice a propósito: corre una vez por día sobre los PAID con un reintegro del portal sin cerrar (rarísimos).
+    rows = await prismaService.$queryRaw<{ id: string; tenantId: string }[]>`
+      SELECT c."id", c."tenantId" FROM "OnlineCharge" c
+       WHERE c."status" = 'PAID' ${scope}
+         AND c."rawPayload"->'refund'->>'via' = 'portal'
+         AND c."rawPayload"->'refund'->>'state' IN ('requested', 'failed')
+         AND c."rawPayload"->'refund'->'exhaustedAt' IS NULL
+       ORDER BY c."updatedAt" ASC, c."id" ASC
+       LIMIT ${PATIENT_SWEEP_TAKE}`;
+  } catch (err) {
+    logger.warn("cron.patient_refund.scan_failed", { error: err instanceof Error ? err.name : "unknown" });
+    return { ...out, failed: 1 };
+  }
+
+  for (const row of rows) {
+    if (Date.now() >= deadline) break;
+    try {
+      const c = await prismaService.onlineCharge.findFirst({
+        where: { id: row.id, tenantId: row.tenantId, status: "PAID" },
+        select: { rawPayload: true, mpPaymentId: true, mpAccount: { select: ACCOUNT_SELECT }, ...RETARGET_SELECT },
+      });
+      const r = c ? portalRefundOf(c.rawPayload) : null;
+      if (!c || !r || r.exhaustedAt) continue;
+      // A1: lectura sin lock como filtro barato; si parece cambiado, se decide y se escribe con el cobro bloqueado.
+      const rawRefund = objectOf(objectOf(c.rawPayload)?.refund) ?? {};
+      if (patientRefundRetargeted(c, rawRefund) && (await supersedePatientRefundIfRetargeted(row.tenantId, row.id, now))) {
+        out.exhausted++;
+        continue;
+      }
+      const requestedMs = r.requestedAt ? Date.parse(r.requestedAt) : NaN;
+      // Sin fecha legible no hay ventana que medir: se agota (fail-closed: lo resuelve el consultorio, nunca un POST
+      // eterno).
+      const expired = !Number.isFinite(requestedMs) || now.getTime() - requestedMs > PATIENT_REFUND_RETRY_WINDOW_MS;
+      const hopeless = r.state === "failed" && !isRetryableRefundError(r.error);
+      if (expired || hopeless || !c.mpPaymentId) {
+        const why = expired ? "expired" : hopeless ? "hopeless" : "no-payment";
+        if (await exhaustPatientRefund(row.tenantId, row.id, now, why)) out.exhausted++;
+        continue;
+      }
+      if (r.state === "requested" && now.getTime() - requestedMs < PATIENT_REFUND_RETRY_AFTER_MS) continue;
+      // Cuenta no ACTIVE o MP apagado: el token no sirve; se reintenta en la próxima corrida (dentro de los 7 días).
+      if (c.mpAccount.status !== "ACTIVE" || opts.mpEnabled === false) continue;
+      const res = await refundPortalChargesAfterCommit({
+        tenantId: row.tenantId,
+        charges: [{ chargeId: row.id, account: c.mpAccount, mpPaymentId: c.mpPaymentId }],
+        budgetMs: Math.max(1_000, deadline - Date.now()),
+      });
+      const st = res.get(row.id);
+      if (st === "refunded" || st === "requested") out.retried++;
+      else out.failed++;
+      if (st === "pending" && (await exhaustPatientRefund(row.tenantId, row.id, now, "hopeless"))) out.exhausted++;
+    } catch (err) {
+      out.failed++;
+      logger.warn("cron.patient_refund.failed", { chargeId: row.id, error: err instanceof Error ? err.name : "unknown" });
+    }
+  }
+  return out;
 }

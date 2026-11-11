@@ -24,7 +24,7 @@ import { toARDateKey } from "@/lib/datetime-ar";
 import { lockPlanPatient } from "@/lib/plan-lock";
 import { bookingHasMoney, priorPaidStamp } from "@/lib/plan-pricing";
 import { formatARS } from "@/lib/format";
-import { effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
+import { effectiveBookingSql, effectiveKindSql, planChargeCreditableSql } from "@/lib/online-charge-effective-sql";
 import { classifyBatchInstant, dayKeyOf, defaultRoomFor, expandDates, roomOccupancyAt } from "@/lib/availability";
 import { loadAvailabilityInputs } from "@/lib/availability-loader";
 import {
@@ -1511,10 +1511,12 @@ async function updateBookingImpl(
     }
     // T5 (§25.8): carrera chequeo/escritura del cambio de paciente: un cobro online que entra entre el EXISTS del core
     // y el UPDATE lo frena la FK compuesta de M18 (23503 → P2003). Mismo caso que «tiene cobro online», no un 500.
+    // PP (H-PPA-1, M28): igual con una asignación del pago del plan que entra en el medio (FK compuesta RESTRICT de
+    // `OnlineChargeAllocation`, cuyo nombre NO contiene «OnlineCharge_»).
     if (
       e instanceof Prisma.PrismaClientKnownRequestError &&
       e.code === "P2003" &&
-      String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message).includes("OnlineCharge_")
+      /OnlineCharge_|OnlineChargeAllocation_/.test(String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message))
     ) {
       return { kind: "online-charge-patient" as const };
     }
@@ -2032,10 +2034,15 @@ async function deleteBookingImpl(
     // turno también lo ata. Antes el destino seguía de largo: con el FULL imputado (PAID por MP) daba «tiene cobro» en
     // vez de «tiene cobro online», y sin él el DELETE chocaba con la FK (lo salvaba el P2003 de abajo, con la tx ya
     // perdida). Misma sentencia: +0.
+    //
+    // PP M28 (H-MIG2-2, F13): una asignación de un pago del plan también ata el turno (FK RESTRICT, y la fila queda aunque
+    // se revierta: `[PP-MIG2-9]`). Un turno de plan ya sale arriba (`plan-delete`), pero uno que se sacó del plan conserva
+    // sus asignaciones (la FK es al turno, no al plan): sin esto, 23503 → 500. Mismo EXISTS, misma sentencia: +0.
     if (row.patientId) {
       const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean }[]>`
         SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = ${actor.tenantId} AND n."bookingId" = ${id}) AS "note",
-          EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id})) AS "charge"`;
+          (EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id}))
+           OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id})) AS "charge"`;
       if (links.note) return { kind: "has-clinical-note" as const };
       if (links.charge) return { kind: "has-online-charge" as const };
     }
@@ -2096,11 +2103,12 @@ async function deleteBookingImpl(
     ) {
       return { kind: "has-clinical-note" as const };
     }
-    // T5: misma carrera con un cobro online que entra entre el chequeo y el DELETE (la RESTRICT de M18).
+    // T5: misma carrera con un cobro online que entra entre el chequeo y el DELETE (la RESTRICT de M18). PP M28: o una
+    // asignación de un pago del plan (`OnlineChargeAllocation_…`, la RESTRICT de M28).
     if (
       e instanceof Prisma.PrismaClientKnownRequestError &&
       e.code === "P2003" &&
-      String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message).includes("OnlineCharge_")
+      /OnlineCharge_|OnlineChargeAllocation_/.test(String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message))
     ) {
       return { kind: "has-online-charge" as const };
     }
@@ -2196,6 +2204,9 @@ async function toggleBilling(
         roomId: true, // SR: sala del ref (escalar)
         // T3 (M12): re-marcar con otro medio corrige solo el medio y audita de cuál a cuál.
         copagoPaymentMethod: true,
+        // PP M28: el plan (crédito sin aplicar) y quién cobró (un PAID de Mercado Pago sin cobrador puede ser del plan).
+        programId: true,
+        copagoCollectedById: true,
       },
     });
     if (!row) return { kind: "notfound" as const };
@@ -2222,7 +2233,7 @@ async function toggleBilling(
     const planPrior = row.sessionId != null && row.patientId != null && (row.status === "CANCELLED" || row.status === "NO_SHOW");
     if (planPrior) await lockPlanPatient(tx, { tenantId: actor.tenantId, patientId: row.patientId! });
     // T5 (C-TP10): plata online del turno, leída después del lock (solo en el copago).
-    let online: { depositCents: number; liveLinkIds: string[]; withTurnero: boolean } | null = null;
+    let online: { depositCents: number; liveLinkIds: string[]; withTurnero: boolean; planAllocatedCents: number } | null = null;
     if (toggle.side === "copago") {
       // T3-Z (B3): la fila del turno se toma ANTES de leer el `Payment`, como el webhook de MP (`consumeWebhook`:
       // Booking FOR UPDATE → Payment). Sin esto, con un turno marcado a mano, un webhook «approved» en vuelo escribe
@@ -2258,14 +2269,33 @@ async function toggleBilling(
       // a mano (copago entero → la plata dos veces); el turno de ORIGEN seguía viendo como suya la seña que se fue.
       // `inFlight` (AUTHORIZED) y `liveLinkIds` (ACTIVE) siguen por `"bookingId"`: M26 imputa solo cobros PAID. +0
       // sentencias (el OR usa `OnlineCharge_bookingId_idx` y el parcial de `imputedBookingId`).
-      const [mp] = await tx.$queryRaw<{ legacyStatus: string | null; paidOnline: boolean; inFlight: boolean; depositPaidCents: number; liveLinkIds: string[]; turneroToo: boolean }[]>`
+      //
+      // PP M28 (diseño §3, fila `toggleBilling`; +0 sentencias, la MISMA): `planAllocatedCents` = Σ asignaciones vivas de
+      // pagos del plan PAID a este turno (lo que el plan ya cubrió) y `planCreditCents` = crédito del plan sin aplicar
+      // (Σ pagos del plan PAID − Σ sus asignaciones vivas), sin los pagos con reintegro pedido (CF5 `requested`: esa
+      // plata está por volver y «Aplicar saldo a favor» tampoco la consume, §5.2.4) ni con un reintegro PARCIAL de MP
+      // (fixer de PP-W2, M4: `planChargeCreditableSql`, la misma regla que el saldo del plan). Leídos con el turno ya bloqueado:
+      // la asignación del webhook toma este turno primero, así que quien esperó ve lo que el webhook commiteó.
+      const programRef = row.programId;
+      const [mp] = await tx.$queryRaw<{ legacyStatus: string | null; paidOnline: boolean; inFlight: boolean; depositPaidCents: number; liveLinkIds: string[]; turneroToo: boolean; planAllocatedCents: number; planCreditCents: number }[]>`
         WITH k AS (SELECT NOT EXISTS (SELECT 1 FROM "Booking" b WHERE b."id" = ${id} AND b."tenantId" = ${actor.tenantId} AND b."status" = 'PENDING') AS "turneroToo")
         SELECT (SELECT p."status"::text FROM "Payment" p WHERE p."bookingId" = ${id}) AS "legacyStatus",
           EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND ${effectiveBookingSql("c", Prisma.sql`${id}`)} AND ${effectiveKindSql("c", "FULL")} AND c."status" = 'PAID') AS "paidOnline",
           EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND c."bookingId" = ${id} AND c."status" = 'AUTHORIZED') AS "inFlight",
           COALESCE((SELECT sum(c."amountCents") FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND ${effectiveBookingSql("c", Prisma.sql`${id}`)} AND ${effectiveKindSql("c", "DEPOSIT")} AND c."status" = 'PAID'), 0)::int AS "depositPaidCents",
           COALESCE((SELECT array_agg(c."id" ORDER BY c."id") FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND c."bookingId" = ${id} AND (c."origin" = 'LINK' OR (k."turneroToo" AND c."origin" = 'TURNERO')) AND c."status" = 'ACTIVE'), ARRAY[]::text[]) AS "liveLinkIds",
-          k."turneroToo"
+          k."turneroToo",
+          COALESCE((SELECT sum(a."cents") FROM "OnlineChargeAllocation" a
+                      JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId" AND p."status" = 'PAID'
+                     WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id} AND a."reversedAt" IS NULL), 0)::int AS "planAllocatedCents",
+          GREATEST(0,
+            COALESCE((SELECT sum(p."amountCents") FROM "OnlineCharge" p
+                       WHERE p."tenantId" = ${actor.tenantId} AND p."programId" = ${programRef} AND p."status" = 'PAID'
+                         AND ${planChargeCreditableSql("p")}), 0)
+            - COALESCE((SELECT sum(a."cents") FROM "OnlineChargeAllocation" a
+                         JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId" AND p."status" = 'PAID'
+                        WHERE a."tenantId" = ${actor.tenantId} AND a."programId" = ${programRef} AND a."reversedAt" IS NULL
+                          AND ${planChargeCreditableSql("p")}), 0))::int AS "planCreditCents"
         FROM k`;
       if (mp.legacyStatus === "PAID" || mp.legacyStatus === "AUTHORIZED" || row.paymentStatus === "AUTHORIZED" || mp.paidOnline) {
         const { ONLINE_COLLECT_COPY } = await import("@/lib/online-payments-copy");
@@ -2277,7 +2307,32 @@ async function toggleBilling(
         const { ONLINE_COLLECT_COPY } = await import("@/lib/online-payments-copy");
         return { kind: "forbidden" as const, error: ONLINE_COLLECT_COPY.mercadoPagoInFlight };
       }
-      online = { depositCents: mp.depositPaidCents, liveLinkIds: mp.liveLinkIds, withTurnero: mp.turneroToo };
+      // PP M28 (a): un turno «Pagado con el plan» (PAID por Mercado Pago, sin cobrador, con asignaciones vivas) no se
+      // desmarca ni se le cambia el medio: dejaría el turno «por cobrar» con la plata del plan acreditada (la recepción
+      // cobraría dos veces) y el webhook no lo vuelve a marcar. Un turno cubierto EN PARTE y cobrado el resto a mano
+      // tiene cobrador: ese sí se corrige (la asignación sigue viva y la Caja resta lo asignado).
+      if (
+        mp.planAllocatedCents > 0 &&
+        row.paymentStatus === "PAID" &&
+        row.copagoPaymentMethod === "MERCADO_PAGO" &&
+        row.copagoCollectedById == null
+      ) {
+        const { PLAN_COLLECT_COPY } = await import("@/lib/plan-payments-internal");
+        return { kind: "forbidden" as const, error: PLAN_COLLECT_COPY.coveredByPlan };
+      }
+      // PP M28 (b): cobrar a mano un turno del plan con crédito sin aplicar cobraría dos veces (el crédito lo iba a
+      // cubrir). Se frena con el monto; la salida es «Aplicar saldo a favor» (`applyPlanCredit`) y, si queda resto,
+      // cobrarlo. Solo al MARCAR un turno impago: desmarcar o corregir un cobro existente no agrega plata.
+      if (toggle.mark.paid && row.programId && row.paymentStatus !== "PAID" && mp.planCreditCents > 0) {
+        const { PLAN_COLLECT_COPY } = await import("@/lib/plan-payments-internal");
+        return { kind: "forbidden" as const, error: PLAN_COLLECT_COPY.creditAvailable(mp.planCreditCents) };
+      }
+      online = {
+        depositCents: mp.depositPaidCents,
+        liveLinkIds: mp.liveLinkIds,
+        withTurnero: mp.turneroToo,
+        planAllocatedCents: mp.planAllocatedCents,
+      };
     }
     // Q8 (C5, cierra parcialmente AUDIT:940): un turno fuera de plan sin copago
     // propio (`copagoCents` null) se COBRA por el copago resuelto en lectura
@@ -2324,7 +2379,11 @@ async function toggleBilling(
     // T5 (§25.8): con seña, «Pagado» cobra lo que falta (copago − señas, `copagoRemainingCents`); el copago congelado
     // sigue siendo el TOTAL (la seña no lo reescribe) y el audit lleva la seña que la recepción vio al cobrar. Solo
     // con seña: sin ella el payload queda igual que antes de T5 (`method` + `copagoCents`).
-    const depositPayload = online && online.depositCents > 0 ? { depositCents: online.depositCents } : {};
+    // PP M28: lo que el plan ya cubrió del turno va al audit igual que la seña (la recepción cobró solo el resto).
+    const depositPayload = {
+      ...(online && online.depositCents > 0 ? { depositCents: online.depositCents } : {}),
+      ...(online && online.planAllocatedCents > 0 ? { planAllocatedCents: online.planAllocatedCents } : {}),
+    };
     let write: Prisma.BookingUpdateManyMutationInput;
     let action: string;
     let payload: Record<string, unknown> | undefined;

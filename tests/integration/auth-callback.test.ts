@@ -18,7 +18,9 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { env } from "@/lib/env";
-import { ownerClient, uniqueSuffix } from "@/tests/helpers/tenant-factory";
+import { cookies } from "next/headers";
+import { createEphemeralTenant, ownerClient, uniqueSuffix } from "@/tests/helpers/tenant-factory";
+import { PORTAL_CLAIM_COOKIE, makePortalClaimCookie } from "@/lib/portal-claim-token";
 
 type FakeUser = {
   id: string;
@@ -175,6 +177,41 @@ describe.skipIf(!RUN)("PL-2e · callback de OAuth: perfil desde Google/Facebook 
     expect(u.pathname).toBe("/portal");
     expect(u.searchParams.get("error")).toBe("oauth_failed");
     expect(loginError(await call("error=access_denied&next=/dashboard"))).toBe("oauth_failed");
+  });
+
+  it("[PP-INT-W2-3] H-CLAIM-1: Google al portal con ks_claim de una ficha del turnero con el MISMO email → vínculo directo y cookie gastada", async () => {
+    const t = await createEphemeralTenant(db);
+    try {
+      const id = newId();
+      const email = `claim-${uniqueSuffix()}@test.local`;
+      // La ficha la creó el turnero con ese email (`selfCreatedAt`); el reclamo (C-PP3) la vincula por CAS.
+      const patient = await db.patient.create({
+        data: { tenantId: t.tenantId, firstName: "Turnero", lastName: "Online", documentId: `DNI-${uniqueSuffix()}`, email, selfCreatedAt: new Date() },
+        select: { id: true },
+      });
+      const booking = await db.booking.create({
+        data: {
+          tenantId: t.tenantId,
+          practitionerId: t.practitionerId,
+          serviceId: t.serviceId,
+          patientId: patient.id,
+          scheduledFor: new Date(Date.now() + 20 * 86_400_000),
+          durationMin: 45,
+          idempotencyKey: `pub:${t.tenantId}:${uniqueSuffix()}`,
+          status: "CONFIRMED",
+        },
+        select: { id: true },
+      });
+      cookies().set(PORTAL_CLAIM_COOKIE, makePortalClaimCookie({ tenantId: t.tenantId, patientId: patient.id, bookingId: booking.id }));
+      sb.user = { id, email, email_confirmed_at: new Date().toISOString(), app_metadata: { provider: "google" }, user_metadata: {} };
+      const res = await call("code=abc&next=/portal");
+      expect(new URL(res.headers.get("location")!).pathname).toBe("/portal");
+      expect((await db.patient.findUniqueOrThrow({ where: { id: patient.id } })).userId).toBe(id);
+      expect(cookies().get(PORTAL_CLAIM_COOKIE)?.value ?? "").toBe("");
+      expect(res.headers.getSetCookie().some((c) => c.startsWith(`${PORTAL_CLAIM_COOKIE}=;`))).toBe(true);
+    } finally {
+      await t.cleanup();
+    }
   });
 
   it("sin code ni error sigue siendo missing_code; next malicioso se sanea", async () => {

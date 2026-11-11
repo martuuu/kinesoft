@@ -3,14 +3,14 @@
  * (`lib/online-charges-view.ts`, CF5 `cf5-design-mon.md` §3.1). Símbolo real, sin mocks.
  *
  * Por qué importa K5: `rawPayload` guarda lo que mandó MP (redactado) más lo que escriben el consumidor y el reintegro
- * (`flags`, `duplicates[]`, `refund`). Solo `chargeFlagsOf` lo lee, y a la vista llegan SIETE campos (CF5 ZA-1 sumó `refundRequestedAt`): ningún id de MP,
+ * (`flags`, `duplicates[]`, `refund`). Solo `chargeFlagsOf` lo lee, y a la vista llegan OCHO campos (CF5 ZA-1 sumó `refundRequestedAt`; el fixer de PP-W2, `portalRefundOpen`): ningún id de MP,
  * clave de idempotencia, usuario ni texto de error del payload.
  */
 import { describe, expect, it } from "vitest";
 import { chargeFlagsOf, chargeNoticesOf, chargeViewOf, type OnlineChargeRow } from "@/lib/online-charges-view";
 import { IMPUTATION_VIEW_COPY } from "@/lib/online-payments-copy";
 
-const FLAGS0 = { duplicate: false, amountMismatch: false, lapsed: null, duplicateRefund: null, refundState: null, refundRequestedAt: null, refundedCents: 0 } as const;
+const FLAGS0 = { duplicate: false, amountMismatch: false, lapsed: null, duplicateRefund: null, refundState: null, refundRequestedAt: null, refundedCents: 0, portalRefundOpen: false } as const;
 
 describe("[CF5-K5] chargeFlagsOf pasa solo las banderas reducidas", () => {
   it("sin payload, basura o forma desconocida → todo apagado", () => {
@@ -19,7 +19,7 @@ describe("[CF5-K5] chargeFlagsOf pasa solo las banderas reducidas", () => {
     }
   });
 
-  it("devuelve EXACTAMENTE siete claves, aunque el payload traiga ids, claves y errores", () => {
+  it("devuelve EXACTAMENTE ocho claves, aunque el payload traiga ids, claves y errores", () => {
     const raw = {
       payment: { id: 111, status: "approved", payer: { email: "x@y.z" } },
       attempts: [{ id: 111, status: "approved", refundedCents: 0, receivedAt: "2026-11-10T10:00:00Z", applied: true }],
@@ -30,8 +30,8 @@ describe("[CF5-K5] chargeFlagsOf pasa solo las banderas reducidas", () => {
       refund: { state: "failed", key: "kinesoft-refund-c1", requestedAt: "2026-11-10T10:00:00Z", byUserId: "u1", error: "insufficient_funds" },
     };
     const f = chargeFlagsOf(raw);
-    expect(Object.keys(f).sort()).toEqual(["amountMismatch", "duplicate", "duplicateRefund", "lapsed", "refundRequestedAt", "refundState", "refundedCents"]);
-    expect(f).toEqual({ duplicate: true, amountMismatch: true, lapsed: "blocked", duplicateRefund: "done", refundState: "failed", refundRequestedAt: "2026-11-10T10:00:00Z", refundedCents: 0 });
+    expect(Object.keys(f).sort()).toEqual(["amountMismatch", "duplicate", "duplicateRefund", "lapsed", "portalRefundOpen", "refundRequestedAt", "refundState", "refundedCents"]);
+    expect(f).toEqual({ duplicate: true, amountMismatch: true, lapsed: "blocked", duplicateRefund: "done", refundState: "failed", refundRequestedAt: "2026-11-10T10:00:00Z", refundedCents: 0, portalRefundOpen: false });
     expect(JSON.stringify(f)).not.toMatch(/kinesoft-|u1|insufficient|222|secreto|x@y/);
   });
 
@@ -54,6 +54,21 @@ describe("[CF5-K5] chargeFlagsOf pasa solo las banderas reducidas", () => {
   it("refundState solo requested|failed", () => {
     expect(chargeFlagsOf({ refund: { state: "requested", key: "k" } }).refundState).toBe("requested");
     expect(chargeFlagsOf({ refund: { state: "done", key: "k" } }).refundState).toBeNull();
+  });
+
+  it("[PP-W2F2] portalRefundOpen: reintegro pedido por el portal y todavía no agotado (lo reintenta el cron)", () => {
+    const at = "2026-11-10T10:00:00.000Z";
+    const r = (refund: Record<string, unknown>) => chargeFlagsOf({ refund }).portalRefundOpen;
+    expect(r({ state: "requested", key: "k", requestedAt: at, via: "portal" })).toBe(true);
+    expect(r({ state: "failed", key: "k", requestedAt: at, via: "portal", error: "network" })).toBe(true);
+    // Agotado por el cron (o descartado porque el cobro se imputó): ya no sale solo.
+    expect(r({ state: "failed", key: "k", via: "portal", exhaustedAt: at })).toBe(false);
+    expect(r({ state: "superseded", key: "k", via: "portal", exhaustedAt: at })).toBe(false);
+    // Del staff (sin `via`): lo decide quien apretó «Reintegrar», el cron no lo toca.
+    expect(r({ state: "failed", key: "k", requestedAt: at })).toBe(false);
+    // `exhaustedAt` ilegible = no agotado (fail closed: sigue bloqueando la imputación).
+    expect(r({ state: "failed", key: "k", via: "portal", exhaustedAt: "ayer" })).toBe(true);
+    expect(chargeFlagsOf(null).portalRefundOpen).toBe(false);
   });
 
   it("refundedCents (F4): el máximo de attempts[].refundedCents DEL PAGO del cobro, no de un duplicado", () => {

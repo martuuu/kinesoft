@@ -890,6 +890,21 @@ export function missingTurneroReason(
   return { error: r.missing, fieldErrors: { [r.field]: [r.missing] } };
 }
 
+/** PP (CLAIM-TRN): el error de «Tus datos» sin teléfono ni email (mismo texto en el wizard y en el submit). */
+export const TURNERO_CONTACT_MISSING = "Dejanos un teléfono o un email.";
+
+/**
+ * PP (§33, CLAIM-TRN; R7): ¿el contacto alcanza? La MISMA regla que `PatientHCSchema` en el server: al menos uno de los
+ * dos, y el que viene tiene que tener forma (email con «@», teléfono de 6 o más caracteres). Vacío = no lo dio.
+ */
+export function isTurneroContactComplete(hc: { email: string; phone: string }): boolean {
+  const email = hc.email.trim();
+  const phone = hc.phone.trim();
+  const emailOk = email === "" || email.includes("@");
+  const phoneOk = phone === "" || phone.length >= 6;
+  return emailOk && phoneOk && (email !== "" || phone !== "");
+}
+
 /** Lo que mira `isTurneroHcComplete` del formulario «Tus datos» (subconjunto de `PatientHC` del wizard). */
 export type TurneroHcRequired = {
   firstName: string;
@@ -909,13 +924,21 @@ export type TurneroHcRequired = {
  * cargaron tiene que ser una fecha completa del `<input type="date">` (`YYYY-MM-DD`; el rango 1900..hoy lo valida el
  * server, como antes). Antes la fecha era obligatoria y el diagnóstico no.
  */
-export function isTurneroHcComplete(hc: TurneroHcRequired, vertical: TenantVertical | null | undefined): boolean {
+export function isTurneroHcComplete(
+  hc: TurneroHcRequired,
+  vertical: TenantVertical | null | undefined,
+  // PP (CLAIM-TRN): `either` = teléfono O email (`isTurneroContactComplete`, lo que acepta el server desde PP). El
+  // default `both` es el formulario de CF-FORM que sigue en pantalla hasta que UI-TRN-BR (W3) cambie «Tus datos» y
+  // pase `{ contact: "either" }`: el server ya acepta los dos casos, así que el wizard viejo nunca manda algo inválido.
+  opts: { contact?: "both" | "either" } = {},
+): boolean {
   const dob = hc.dateOfBirth.trim();
+  const contactOk =
+    opts.contact === "either" ? isTurneroContactComplete(hc) : hc.email.includes("@") && hc.phone.trim().length >= 6;
   return (
     hc.firstName.trim().length > 0 &&
     hc.lastName.trim().length > 0 &&
-    hc.email.includes("@") &&
-    hc.phone.trim().length >= 6 &&
+    contactOk &&
     hc.documentId.trim().length >= 4 &&
     (dob === "" || /^\d{4}-\d{2}-\d{2}$/.test(dob)) &&
     hc[turneroReasonField(vertical).field].trim().length > 0

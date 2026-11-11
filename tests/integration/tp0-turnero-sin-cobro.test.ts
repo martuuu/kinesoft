@@ -55,6 +55,11 @@ import {
 } from "@/tests/helpers/tenant-factory";
 
 const RUN = process.env.INTEGRATION === "1";
+/**
+ * PP CLAIM-TRN (R7, H-CLAIM-8): el resultado `reserved` trae el link de gestión del turno (`/booking/<id>/gestionar?t=…`,
+ * firmado) siempre que haya ficha. `confirmationEmailSent` no aparece: acá el transporte de mail no está stubeado.
+ */
+const MANAGE_LINK = expect.stringMatching(/^\/booking\/[^/]+\/gestionar\?t=/);
 
 /** Un día hábil (no domingo) entre 7 y 13 días adelante, en calendario AR. */
 function futureWeekday(offset = 0): string {
@@ -159,7 +164,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
     process.env.TURNERO_CHECKOUT = "platform";
     const slot = await freeSlot(freeId);
     const r = await submitPublicBooking(input("40111222", { slot, serviceId: freeId }));
-    expect(r).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null } });
+    expect(r).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
     if (!r.ok) return;
     const b = await db.booking.findUniqueOrThrow({ where: { id: r.data.bookingId }, include: { payment: true } });
     expect(b.status).toBe("CONFIRMED");
@@ -183,7 +188,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
     const key = randomUUID();
     const req = input("40222111", { slot: await freeSlot(pricedId), serviceId: pricedId, key });
     const r1 = await submitPublicBooking(req);
-    expect(r1).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null } });
+    expect(r1).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
     if (!r1.ok) return;
     const b1 = await db.booking.findUniqueOrThrow({ where: { id: r1.data.bookingId }, include: { payment: true } });
     expect([b1.status, b1.paymentStatus, b1.payment]).toEqual(["CONFIRMED", "UNPAID", null]);
@@ -193,7 +198,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
     expect(rt).toBe(1);
 
     const r2 = await submitPublicBooking(req);
-    expect(r2).toEqual({ ok: true, data: { bookingId: b1.id, next: "reserved", initPoint: null, amountCents: null } });
+    expect(r2).toEqual({ ok: true, data: { bookingId: b1.id, next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
     const b2 = await db.booking.findUniqueOrThrow({ where: { id: b1.id } });
     expect(b2.updatedAt.getTime()).toBe(b1.updatedAt.getTime());
     expect(await reservedNotifs()).toBe(notifs);
@@ -209,7 +214,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
     // Antes de T5 esto mandaba a pagar con la cuenta de la plataforma (y con MP caído degradaba a reservado).
     process.env.TURNERO_CHECKOUT = "platform";
     const r = await submitPublicBooking(input("40333111", { slot: await freeSlot(pricedId), serviceId: pricedId }));
-    expect(r).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null } });
+    expect(r).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
     if (!r.ok) return;
     expect(mp.calls).toEqual([]);
     const b = await db.booking.findUniqueOrThrow({ where: { id: r.data.bookingId }, include: { payment: true } });
@@ -227,7 +232,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
 
     // El paciente reintenta con la misma key: se promueve (sin cobro de T5 que lo retenga).
     const r1 = await submitPublicBooking(req);
-    expect(r1).toEqual({ ok: true, data: { bookingId: held.id, next: "reserved", initPoint: null, amountCents: null } });
+    expect(r1).toEqual({ ok: true, data: { bookingId: held.id, next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
     const b1 = await db.booking.findUniqueOrThrow({ where: { id: held.id } });
     expect([b1.status, b1.paymentStatus]).toEqual(["CONFIRMED", "UNPAID"]);
     const afterPromotion = await reservedNotifs();
@@ -236,7 +241,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
 
     // Una sola vez: el siguiente replay no escribe ni avisa.
     const r2 = await submitPublicBooking(req);
-    expect(r2).toEqual({ ok: true, data: { bookingId: b1.id, next: "reserved", initPoint: null, amountCents: null } });
+    expect(r2).toEqual({ ok: true, data: { bookingId: b1.id, next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
     expect((await db.booking.findUniqueOrThrow({ where: { id: b1.id } })).updatedAt.getTime()).toBe(b1.updatedAt.getTime());
     expect(await reservedNotifs()).toBe(afterPromotion);
 

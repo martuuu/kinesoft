@@ -49,6 +49,12 @@ export type CancelBlockReason =
   | "legacy-payment"
   | "charge-authorized"
   | "refund-blocked"
+  /**
+   * Fixer de PP-W2: el cobro ya tuvo un reintegro PARCIAL en Mercado Pago (`chargeFlagsOf(...).refundedCents > 0`, F4: MP
+   * lo informa como `approved` sin transición). El reintegro automático es TOTAL con la clave fija: devolvería de más o
+   * MP lo rechazaría. Lo resuelve el consultorio.
+   */
+  | "partial-refund"
   | "mp-off"
   | "account-inactive";
 
@@ -56,6 +62,7 @@ export type CancelBlockReason =
 export const CANCEL_BLOCK_ORDER: readonly CancelBlockReason[] = [
   "charge-authorized",
   "refund-blocked",
+  "partial-refund",
   "manual-copago",
   "insurer-paid",
   "legacy-payment",
@@ -154,6 +161,8 @@ export type SelfServiceChargeInput = {
   mpStatus: string | null;
   refundState: "requested" | "failed" | null;
   refundRequestedAt: string | null;
+  /** `chargeFlagsOf(...).refundedCents` (F4): > 0 = ya hubo un reintegro parcial → bloqueo `partial-refund`. */
+  refundedCents: number;
   /** Estado de la cuenta de Mercado Pago que lo cobró. */
   accountStatus: SelfServiceMpAccountStatus;
 };

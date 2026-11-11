@@ -19,10 +19,24 @@ import {
   type LateConfirmWindow,
 } from "@/lib/booking-late-confirm-internal";
 import { findAccountByWebhookRef } from "@/lib/mp-connect/accounts-internal";
-import { mpExpirePreference, withAccountToken, type MpAccountRef, type MpRefreshSource } from "@/lib/mp-connect/account-client";
+import {
+  expirePreferencesBestEffort,
+  mpExpirePreference,
+  withAccountToken,
+  type MpAccountRef,
+  type MpRefreshSource,
+} from "@/lib/mp-connect/account-client";
 import { mpFetch, type MpFetchResult } from "@/lib/mp-connect/http";
 import { slotBlockedInTx } from "@/lib/slot-holds-internal";
-import { effectiveBookingWhere, effectiveKindWhere } from "@/lib/online-charge-effective-sql";
+import { effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
+import { parsePortalChargeKey } from "@/lib/portal-payments-logic";
+import type { BookingChangeRef } from "@/lib/booking-events-internal";
+import {
+  PLAN_PAYMENT_NOTICE,
+  lockPlanMoneyInTx,
+  recheckPlanCoverageInTx,
+  settlePlanChargeInTx,
+} from "@/lib/plan-payments-internal";
 // Ciclo de imports a propósito (solo llamadas en tiempo de ejecución, nada en el top-level): el reintegro pedido desde
 // la app entra por este consumidor, y este dispara el reintegro automático de duplicados.
 import {
@@ -88,6 +102,21 @@ import {
  *      - D-CF5-8: el pago duplicado de MP (otro pago aprobado sobre un cobro con comprobante) se reintegra solo después
  *        del commit (`autoRefundDuplicates`, idempotente por `duplicateRefundKey`), y el aviso dice cómo terminó.
  *      - `source` (H-MPX-2): «webhook» desde la ruta, «request» desde `/ok`, `/pagar` y el reintegro de la app.
+ *
+ *      PP M28 (PLANPAY-a, C-PP-M5; diseño `wip-20/pp-design-planpay.md` §6 y notas de contrato de MIG2):
+ *      - Un PAGO DEL PLAN (`programId`, LINK FREE sin turno) toma la invariante de §6 en lugar del lock del turno:
+ *        `lockPlanMoneyInTx` (paciente → turnos del plan FOR UPDATE → pagos del plan FOR UPDATE). Nunca locks de agenda: un
+ *        pago del plan no confirma reservas. Después del UPDATE del cobro (a PAID PRIMERO: el guard de la asignación exige
+ *        el cobro PAID), `settlePlanChargeInTx`: asignación del plan entero a sus turnos (P5: de cualquier profesional),
+ *        `mark-paid` de los cubiertos enteros DESPUÉS de insertar, y los links ACTIVE de esos turnos anulados con
+ *        `collected` (H-MIG2-4); al salir de PAID (reintegro, contracargo), todas sus asignaciones se revierten
+ *        (`'refunded'`) y los turnos que pierden la cobertura vuelven a «por cobrar». El monto NO se recalcula: se asigna
+ *        lo que llegó.
+ *      - Cobro de un TURNO que pierde plata (sale de PAID): `recheckPlanCoverageInTx` con el turno ya bloqueado (una seña
+ *        reintegrada en un turno que el plan completó → `unmark-paid`). F15: el reintegro de un FULL duplicado sobre un
+ *        turno que cubrió el plan no lo deja REFUNDED.
+ *      - Regla M2 de PAY + fila 57: un link anulado del portal (`parsePortalChargeKey`) o un pago del plan anulado
+ *        (reemplazado o `collected`) que igual se paga es `collectedLink` → duplicado (aviso + «Reintegrar»).
  */
 
 type ConsumeResult = { ok: boolean; status: number; result: "applied" | "replay" | "ignored" | "mismatch" };
@@ -246,7 +275,26 @@ type TxOutcome =
       noticeBase: string;
       charge: { practitionerId: string; patientId: string; createdByUserId: string | null; preferenceId: string | null };
       booking: { id: string; practitionerId: string; scheduledFor: Date; roomId: string | null } | null;
+      /** PP M28: turnos que tocó la asignación o la reversión de un pago del plan (realtime después del commit). */
+      planRefs: BookingChangeRef[];
+      /** PP M28: links anulados en la tx (de turnos cubiertos y el pago del plan reemplazado): vencer sus preferencias. */
+      planCancelledChargeIds: string[];
     };
+
+/** PP M28: refs de realtime de los turnos que tocó un pago del plan (asignación, liberación, reversión). */
+function planRefsOf(p: Awaited<ReturnType<typeof settlePlanChargeInTx>>): BookingChangeRef[] {
+  const out = new Map<string, BookingChangeRef>();
+  for (const r of p.applied?.refs ?? []) out.set(r.bookingId, r);
+  for (const id of p.reversed?.bookingIds ?? []) {
+    // La reversión sin reasignación no está en `applied.refs`: se arma con lo que el ref necesita (ninguna lectura extra:
+    // `loadPlanAllocationInTx` ya leyó todos los turnos del plan y los que tienen asignaciones).
+    if (!out.has(id)) {
+      const r = p.applied?.allRefs.get(id);
+      if (r) out.set(id, r);
+    }
+  }
+  return [...out.values()];
+}
 
 export async function consumeConnectWebhook(o: {
   acct: string;
@@ -299,6 +347,10 @@ export async function consumeConnectWebhook(o: {
         // CF5 (M26): el turno EFECTIVO es el que se bloquea (imputado → el destino).
         imputedBookingId: true,
         origin: true,
+        // PP M28: un pago del plan bloquea la plata del plan (§6) en vez de un turno: hacen falta el plan y el paciente
+        // ANTES de la tx (el lock del paciente va primero). Columnas de la misma lectura.
+        programId: true,
+        patientId: true,
         // CF4 (E2): el horario de la reserva para las claves de agenda (+1 sentencia por la relación).
         booking: { select: { status: true, practitionerId: true, serviceId: true, scheduledFor: true, durationMin: true } },
       },
@@ -323,9 +375,20 @@ export async function consumeConnectWebhook(o: {
   /** CF5 (M26): turno efectivo según la lectura de afuera (lo que se bloquea). */
   const lockBookingOf = (h: NonNullable<typeof head>): string | null => h.imputedBookingId ?? h.bookingId;
 
-  const runTx = (lockedBookingId: string | null, lockWindow: LateConfirmWindow | null) => prismaService.$transaction(async (tx): Promise<TxOutcome> => {
+  /** PP M28: el plan y el paciente de un pago del plan (identidad inmutable del cobro: no cambian entre lecturas). */
+  const lockPlanOf = (h: NonNullable<typeof head>): { programId: string; patientId: string } | null =>
+    h.programId ? { programId: h.programId, patientId: h.patientId } : null;
+
+  const runTx = (
+    lockedBookingId: string | null,
+    lockWindow: LateConfirmWindow | null,
+    lockPlan: { programId: string; patientId: string } | null
+  ) => prismaService.$transaction(async (tx): Promise<TxOutcome> => {
     // Orden C2 (`lib/booking-cap-lock.ts`): locks de agenda (cupo → día → hora, una sentencia) ANTES de las filas.
     if (lockWindow) await lockAgendaKeysMany(tx, lateConfirmLockKeys(lockWindow));
+    // PP M28 (§6): un pago del plan nunca tiene turno ni ventana (CHECK de forma de M28): paciente → turnos del plan →
+    // pagos del plan (este incluido). El `FOR UPDATE` del cobro de abajo es re-entrante.
+    if (lockPlan) await lockPlanMoneyInTx(tx, { tenantId, ...lockPlan, chargeIds: [chargeId] });
     // Orden de locks de M18: turno (EFECTIVO desde M26) → cobro. El cobro a mano, la imputación y el reintegro pedido
     // desde la app también toman el turno primero.
     if (lockedBookingId) {
@@ -347,6 +410,9 @@ export async function consumeConnectWebhook(o: {
         imputedBookingId: true,
         imputedKind: true,
         cancelReason: true,
+        // PP: la regla M2 de PAY (link del portal anulado) y el pago del plan (fila 57).
+        idempotencyKey: true,
+        programId: true,
         createdByUserId: true,
         preferenceId: true,
         mpPaymentId: true,
@@ -429,10 +495,17 @@ export async function consumeConnectWebhook(o: {
       // CF5 (EFF handoff 3): FULL y turno EFECTIVOS. Un pago total imputado a este turno también lo cubrió.
       let paidByMp = false;
       if (from === "PAID" && eff.kind === "FULL" && bk.copagoPaymentMethod === "MERCADO_PAGO" && bk.copagoCollectedById === null) {
-        const others = await tx.onlineCharge.count({
-          where: { tenantId, status: "PAID", id: { not: chargeId }, AND: [effectiveBookingWhere(bk.id), effectiveKindWhere("FULL")] },
-        });
-        paidByMp = others === 0;
+        // PP M28 (F15): además de otro FULL, una asignación viva de un pago del plan PAID también cubre el turno: el
+        // reintegro de un FULL duplicado sobre un turno que pagó el plan no lo deja REFUNDED. Misma sentencia que el
+        // conteo de antes (+0).
+        const [o2] = await tx.$queryRaw<{ others: number; planCovered: boolean }[]>`
+          SELECT (SELECT count(*) FROM "OnlineCharge" c
+                   WHERE c."tenantId" = ${tenantId} AND c."status" = 'PAID' AND c."id" <> ${chargeId}
+                     AND ${effectiveBookingSql("c", Prisma.sql`${bk.id}`)} AND ${effectiveKindSql("c", "FULL")})::int AS "others",
+                 EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a
+                           JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId" AND p."status" = 'PAID'
+                          WHERE a."tenantId" = ${tenantId} AND a."bookingId" = ${bk.id} AND a."reversedAt" IS NULL) AS "planCovered"`;
+        paidByMp = o2.others === 0 && !o2.planCovered;
       }
       const effectInput = {
         origin: c.origin as ChargeOrigin,
@@ -490,7 +563,15 @@ export async function consumeConnectWebhook(o: {
     // PAID: con una imputación PARCIAL el turno queda UNPAID con la seña imputada, `bookingWasPaid` daba false y el
     // excedente entraba como «Pago de un link anulado» sin pista de reintegrar. El efecto `mark-paid` se mantiene (el
     // copago quedó cubierto); lo de más es lo imputado, que se devuelve con «Reintegrar» (aviso de duplicado, D-CF5-8).
-    const collectedLink = from === "CANCELLED" && c.cancelReason === "collected";
+    //
+    // PP (contrato M2 de PP-W1-FIX para PAY + fila 57): también un link del PORTAL anulado (lo reemplazó el paciente con
+    // otro propósito o monto, o lo anuló el staff) y un PAGO DEL PLAN anulado (reemplazado por `planLinkAction`, o
+    // `collected` porque otro pago del plan entró antes). En los dos el paciente pagó algo que ya no era el link vigente:
+    // aviso de duplicado con «Reintegrar». Un pago del plan duplicado igual se asigna (es plata del plan: el crédito
+    // derivado la cuenta como pagada); si se reintegra, el consumidor revierte sus asignaciones.
+    const collectedLink =
+      from === "CANCELLED" &&
+      (c.cancelReason === "collected" || parsePortalChargeKey(c.idempotencyKey) != null || c.programId != null);
     const duplicate =
       incoming === "approved" &&
       (otherPayment || (!amountMismatch && to === "PAID" && from !== "PAID" && (bookingWasPaid || collectedLink)));
@@ -574,6 +655,19 @@ export async function consumeConnectWebhook(o: {
       // La seña la suma el trigger `online_charge_sync_booking` (mueve `onlineDepositCents` y `updatedAt`) en el turno
       // EFECTIVO con el efecto EFECTIVO (M26).
       if (eff.kind === "DEPOSIT" && (from === "PAID" || to === "PAID")) bookingWritten = true;
+      // PP M28 (§2.4, diseño §6 «Webhook de un cobro de turno»): la plata salió del turno. Si el plan lo había completado
+      // (PAID-MP con asignaciones) y ya no alcanza, vuelve a «por cobrar». Con el turno ya bloqueado; sin el lock del
+      // paciente ni asignaciones nuevas (no hay ciclo con el webhook del plan). +1 sentencia solo al salir de PAID.
+      if (from === "PAID" && to !== "PAID") {
+        const r = await recheckPlanCoverageInTx(tx, { tenantId, bookingId: bk.id });
+        bookingWritten ||= r.unmarked;
+      }
+    }
+
+    // ── PP M28: pago del plan (sin turno) → asignación o reversión, en esta misma tx ──
+    let plan: Awaited<ReturnType<typeof settlePlanChargeInTx>> | null = null;
+    if (c.programId && transition) {
+      plan = await settlePlanChargeInTx(tx, { tenantId, programId: c.programId, patientId: c.patientId, chargeId, from, to });
     }
 
     // ── Aviso (se manda después del commit) ──
@@ -586,12 +680,21 @@ export async function consumeConnectWebhook(o: {
     const blockedHold = c.cancelReason === "slot_blocked" || holdLapsed === "blocked";
     const N = ONLINE_PAYMENT_NOTIFICATION_COPY;
     let notice: Notice | null = null;
+    const planBase = `${who || "Paciente"}`;
     if (incoming === "approved" && amountMismatch && !otherPayment) {
       notice = { title: `Pago con monto distinto · ${amount}`, body: `${base}. Esperábamos ${formatARS(c.amountCents)}. Revisalo en Mercado Pago.` };
     } else if (duplicate) {
       // Con reintegro automático el aviso sale DESPUÉS de intentarlo (título según el resultado); este queda para el
       // turno ya cobrado a mano o por otro cobro (D-CF5-8: aviso + «Reintegrar» manual).
       notice = autoRefund ? null : { title: N.duplicateTitle(amount), body: `${base}. ${N.duplicateBody}` };
+    } else if (c.programId && to === "PAID" && from !== "PAID") {
+      // PP M28: «Pago del plan · $ X» con cuántos turnos cubrió y lo que quedó a favor (sin título del plan: C-PP6).
+      notice = {
+        title: PLAN_PAYMENT_NOTICE.paidTitle(amount),
+        body: PLAN_PAYMENT_NOTICE.paidBody(planBase, plan?.applied?.coveredBookingIds.length ?? 0, plan?.applied?.creditAfterCents ?? 0),
+      };
+    } else if (c.programId && to === "REFUNDED" && from === "PAID" && incoming !== "charged_back") {
+      notice = { title: PLAN_PAYMENT_NOTICE.refundTitle(amount), body: PLAN_PAYMENT_NOTICE.refundBody(planBase, plan?.reversed?.unmarked.length ?? 0) };
     } else if (to === "PAID" && from !== "PAID") {
       if (blockedHold) {
         notice = { title: N.blockedHoldTitle(amount), body: `${base}. ${N.blockedHoldBody}` };
@@ -640,6 +743,8 @@ export async function consumeConnectWebhook(o: {
       noticeBase: base,
       charge: { practitionerId: c.practitionerId, patientId: c.patientId, createdByUserId: c.createdByUserId, preferenceId: c.preferenceId },
       booking: bk ? { id: bk.id, practitionerId: bk.practitionerId, scheduledFor: bk.scheduledFor, roomId: bk.roomId } : null,
+      planRefs: plan ? planRefsOf(plan) : [],
+      planCancelledChargeIds: plan ? [...(plan.applied?.cancelledLinkIds ?? []), ...plan.cancelledPlanLinkIds] : [],
     };
   // CF4 (E2): con la reserva del turnero la tx puede ESPERAR los locks de agenda (un alta del staff en curso) y correr
   // el veredicto (~5 sentencias): el default de 5 s de Prisma la abortaba bajo carga (500 → MP reintenta, pero el
@@ -654,7 +759,7 @@ export async function consumeConnectWebhook(o: {
       if (!head) return ignore("charge_not_found");
     }
     try {
-      outcome = await runTx(lockBookingOf(head!), lockWindowOf(head!));
+      outcome = await runTx(lockBookingOf(head!), lockWindowOf(head!), lockPlanOf(head!));
     } catch (err) {
       if (!(err instanceof ChargeRelock)) throw err;
       lastRelock = err.reason;
@@ -700,6 +805,17 @@ export async function consumeConnectWebhook(o: {
       },
     ]);
   }
+  // PP M28: los turnos que cubrió (o descubrió) un pago del plan. Sin `notify`: es plata, no un turno nuevo.
+  if (outcome.planRefs.length > 0) await afterBookingsCommitted(tenantId, outcome.planRefs);
+  // PP M28 (H-MIG2-4): los links de los turnos que cubrió el plan, y el pago del plan reemplazado, se vencen en MP
+  // DESPUÉS del commit (best effort; si MP falla, el consumidor igual los toma como duplicado: `collected`).
+  if (outcome.planCancelledChargeIds.length > 0) {
+    try {
+      await expirePreferencesBestEffort(tenantId, outcome.planCancelledChargeIds, { source });
+    } catch (err) {
+      logger.warn("mp_connect.webhook.plan_expire_failed", { chargeId, error: err instanceof Error ? err.name : "unknown" });
+    }
+  }
 
   // Al pasar a PAID se vence la preferencia: un segundo pago del mismo link/checkout sería plata a reintegrar. Best
   // effort y DESPUÉS del commit: si MP falla, el cobro ya quedó PAID y un segundo pago igual se registra como duplicado.
@@ -731,6 +847,19 @@ export async function consumeConnectWebhook(o: {
   // sueltas al responder, y la latencia acá la paga MP, no el paciente.
   if (outcome.bookingConfirmed && outcome.booking) {
     await notifyPractitionerOfOnlineBooking(tenantId, outcome.booking.id);
+    // PP CLAIM-TRN (H-CLAIM-5): el mail de confirmación AL PACIENTE sale con el turno CONFIRMED; en un REQUIRED eso
+    // pasa acá (el alta lo dejó PENDING y no mandó nada). Sin hint: el notificador lee la seña/el pago ya commiteado y
+    // arma «Pagaste…» y el reintegro al cancelar. `signup: "auto"`: una ficha ya vinculada (`userId`) no muestra el CTA.
+    // Import dinámico: `public-booking-internal` arrastra el turnero entero y el consumidor lo necesita solo acá.
+    // Nunca tira (tope propio de 3 s); el try es por la lectura del reclamo, que va antes y no tiene red propia: un
+    // throw después del commit sería un 500 y MP reintentaría un evento que ya es replay.
+    try {
+      const { isClaimableTurneroBooking, notifyPatientOfOnlineBooking } = await import("@/lib/public-booking-internal");
+      const claim = (await isClaimableTurneroBooking(tenantId, outcome.booking.id)) !== null;
+      await notifyPatientOfOnlineBooking(tenantId, outcome.booking.id, { claim, signup: "auto" });
+    } catch (err) {
+      logger.warn("mp_connect.webhook.patient_notify_failed", { chargeId, error: err instanceof Error ? err.name : "unknown" });
+    }
   }
 
   if (outcome.amountMismatch) {

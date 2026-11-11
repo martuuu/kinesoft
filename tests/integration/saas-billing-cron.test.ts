@@ -272,6 +272,8 @@ describe.skipIf(!RUN)("[PL-2b] cron diario: cobros", () => {
       healthDigest: { ok: true },
       // [FC-2i] la etapa del Storage corre última; sin Storage configurado (Docker local/CI) se saltea sin fallar.
       storagePending: { ok: true, result: { skipped: true, reason: "unconfigured" } },
+      // PP (H-OTP-1, INT de W2): la purga de códigos del portal corre después del Storage.
+      portalOtpPurge: { ok: true, result: { deleted: expect.any(Number) } },
     });
   });
 

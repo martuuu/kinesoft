@@ -26,6 +26,19 @@ import {
 } from "@/lib/tenant-access";
 import { getVerifiedSessionUser } from "@/lib/session-user";
 import { emailEqualsFilter, sameEmail } from "@/lib/email-match";
+import { linkPatientCasInTx, portalAccountEligibility } from "@/lib/portal-link-internal";
+import { env } from "@/lib/env";
+import { sendEmail } from "@/lib/email";
+// Registra el sink de EmailLog (ver `lib/email/log.ts`: cada emisor lo importa junto con `sendEmail`).
+import "@/lib/email/log";
+import { buildPatientBookingMail, type PatientBookingMailEvent } from "@/lib/booking-patient-notify-internal";
+import { bookingManageLinkPath, signBookingIcsToken, signBookingManageToken } from "@/lib/booking-manage-token";
+import { makePortalClaimMailToken } from "@/lib/portal-claim-token";
+import { portalClaimEntry, portalSignIn } from "@/lib/portal-paths";
+import { publicPractitionerName } from "@/lib/display-name";
+import { toArMobileE164 } from "@/lib/phone-e164";
+import { isSiteSlugShape, siteLogoUrl } from "@/lib/clinic-site-logic";
+import { RESERVED_SLUGS } from "@/lib/onboarding-logic";
 import {
   normalizeDocumentId,
   normalizePhoneForCompare,
@@ -171,7 +184,12 @@ export type PublicBookingPageData =
   | {
       state: "open";
       clinic: PublicClinic;
-      session: { email: string; fullName: string | null } | null;
+      /**
+       * PP (C-PP3, D-PP-10; para UI-TRN-BR): `canBookForSelf` = la sesión es una cuenta de paciente usable (verificada,
+       * sin Membership, no superadmin ni deshabilitada): el wizard ofrece «Para mí / Para otra persona». `linked` = ya
+       * tiene ficha viva en este consultorio («Para mí» con la identidad bloqueada; el prefill es esa ficha).
+       */
+      session: { email: string; fullName: string | null; canBookForSelf?: boolean; linked?: boolean } | null;
       prefill: PrefillPatient | null;
     };
 
@@ -204,7 +222,7 @@ export async function loadPublicBookingPage(slug: string): Promise<PublicBooking
   // session — the `findPatientByEmailForPrefill` helper trusts the email
   // it receives, so we must prove it belongs to the requester first.
   let prefill: PrefillPatient | null = null;
-  let session: { email: string; fullName: string | null } | null = null;
+  let session: { email: string; fullName: string | null; canBookForSelf?: boolean; linked?: boolean } | null = null;
   try {
     // IAM-3a: un solo `auth.getUser()` por request (`getVerifiedSessionUser`, nunca tira).
     const user = await getVerifiedSessionUser();
@@ -222,6 +240,13 @@ export async function loadPublicBookingPage(slug: string): Promise<PublicBooking
         tenantId,
         userId: user.id,
       });
+      // PP (C-PP3): misma regla que el submit («Para mí» la vuelve a mirar al escribir; esto es solo para pintar).
+      const eligible =
+        (await portalAccountEligibility({ id: user.id, email: user.email, emailVerified: true })) === "ok";
+      const linked = eligible
+        ? !!(await prisma.patient.findFirst({ where: { tenantId, userId: user.id, archivedAt: null }, select: { id: true } }))
+        : false;
+      session = { ...session, canBookForSelf: eligible, linked };
     }
   } catch {
     /* Supabase not configured — anonymous flow is the default */
@@ -311,8 +336,10 @@ export const PUBLIC_SHARED_CONTACT_NOTE =
 export type PublicPatientInput = {
   firstName: string;
   lastName: string;
-  email: string; // ya normalizado (trim + minúsculas) por el schema
-  phone: string;
+  /** Ya normalizado (trim + minúsculas) por el schema. PP (CLAIM-TRN): null = no lo dio (teléfono O email). */
+  email: string | null;
+  /** PP (CLAIM-TRN): null = no lo dio. */
+  phone: string | null;
   documentId: string;
   /** CF-FORM (§28): opcional en el turnero; null = no la dio (`Patient.dateOfBirth` es nullable). */
   dateOfBirth: Date | null;
@@ -329,7 +356,7 @@ export type PublicPatientResolution = {
    * Contacto tipeado que NO quedó en la ficha: va al snapshot
    * `guestName/guestEmail/guestPhone` del turno para que el kine lo revise.
    */
-  contactSnapshot: { guestName: string; guestEmail: string; guestPhone: string } | null;
+  contactSnapshot: { guestName: string; guestEmail: string | null; guestPhone: string | null } | null;
   /** Líneas para la nota del turno (revisión del kine). */
   reviewNotes: string[];
   /**
@@ -338,6 +365,16 @@ export type PublicPatientResolution = {
    * cobertura es la que tipeó quien reserva.
    */
   contactMismatch: boolean;
+  /**
+   * PP (C-PP3, CLAIM-TRN): la ficha la creó ESTE flujo del turnero y se puede dejar la prueba de reclamo (`ks_claim` y el
+   * token del mail). true si `created`, o si el DNI matcheó una ficha que es el reintento de un alta online que perdió
+   * el horario (pp-design: `resolvePublicPatient` crea la ficha ANTES de la tx del turno): `selfCreatedAt`, sin
+   * vínculo, no archivada, SIN ningún turno y con el contacto y el nombre tipeados iguales. Cualquier otra ficha que
+   * matcheó por DNI → false (nunca se reclama: solo PD-15 o invitación).
+   */
+  claimable: boolean;
+  /** PP (C-PP3, «Para mí»): la ficha NUEVA quedó vinculada a la cuenta (`linkUserId`) en la tx que la creó. */
+  linked: boolean;
 };
 
 function isP2002(e: unknown): boolean {
@@ -373,7 +410,15 @@ const sameText = (a: string | null | undefined, b: string | null | undefined) =>
 export async function resolvePublicPatient(
   tenantId: string,
   input: PublicPatientInput,
-  opts: { practitionerId: string }
+  opts: {
+    practitionerId: string;
+    /**
+     * PP (C-PP3, «Para mí» con sesión): si la ficha se CREA acá, se vincula a esta cuenta por CAS
+     * (`linkPatientCasInTx`) en la MISMA tx del alta. Una ficha que matcheó por DNI nunca se vincula (solo PD-15). El
+     * caller ya comprobó que la cuenta es elegible y que no tiene una ficha viva en el consultorio.
+     */
+    linkUserId?: string | null;
+  }
 ): Promise<PublicPatientResolution> {
   const dni = normalizeDocumentId(input.documentId);
   const fullName = `${input.firstName} ${input.lastName}`.trim();
@@ -396,9 +441,12 @@ export async function resolvePublicPatient(
           include: { coverages: true, emergency: true },
         });
         const reviewNotes: string[] = [];
+        // PP (CLAIM-TRN): teléfono O email. Se compara solo lo que se tipeó: quien vuelve y deja solo el celular (el
+        // mismo de su ficha) no es «contacto distinto» por no repetir el email (si no, la nota y el cobro como
+        // particular de TP-D22 le caían a todo paciente conocido que no completara los dos).
         const contactDiffers =
-          !sameText(p.email, input.email) ||
-          normalizePhoneForCompare(p.phone) !== normalizePhoneForCompare(input.phone) ||
+          (input.email !== null && !sameText(p.email, input.email)) ||
+          (input.phone !== null && normalizePhoneForCompare(p.phone) !== normalizePhoneForCompare(input.phone)) ||
           !sameText(p.firstName, input.firstName) ||
           !sameText(p.lastName, input.lastName);
         if (contactDiffers) reviewNotes.push(PUBLIC_CONTACT_MISMATCH_NOTE);
@@ -415,25 +463,37 @@ export async function resolvePublicPatient(
             reviewNotes.push(`Contacto de emergencia declarado online: ${input.emergencyName} · ${input.emergencyPhone}`);
           }
         }
+        // PP (C-PP3): ¿es el reintento del alta online que perdió el horario? Solo entonces la ficha existente sigue
+        // siendo «de este flujo» (ver `claimable`). La lectura de turnos solo corre si lo demás ya se cumple.
+        const claimable =
+          p.selfCreatedAt !== null &&
+          p.userId === null &&
+          p.archivedAt === null &&
+          !contactDiffers &&
+          (await prisma.booking.count({ where: { tenantId, patientId: p.id } })) === 0;
         return {
           patientId: p.id,
           created: false,
           contactSnapshot: contactDiffers ? snapshot : null,
           reviewNotes,
           contactMismatch: contactDiffers,
+          claimable,
+          linked: false,
         };
       }
 
       // Ficha nueva: el email/teléfono que ya usa otra ficha del tenant no se
       // guarda en esta (quedan en el snapshot del turno).
       const [emailOwner, phoneOwner] = await Promise.all([
-        prisma.patient.findFirst({
-          // IAM-0a: escapado. Con el email pelado en el ILIKE, `ana_@x.com`
-          // "chocaba" con la ficha de `anax@x.com` y la ficha nueva quedaba sin email.
-          where: { tenantId, email: emailEqualsFilter(input.email) },
-          select: { id: true },
-        }),
-        prisma.patient.findFirst({ where: { tenantId, phone: input.phone }, select: { id: true } }),
+        input.email
+          ? prisma.patient.findFirst({
+              // IAM-0a: escapado. Con el email pelado en el ILIKE, `ana_@x.com`
+              // "chocaba" con la ficha de `anax@x.com` y la ficha nueva quedaba sin email.
+              where: { tenantId, email: emailEqualsFilter(input.email) },
+              select: { id: true },
+            })
+          : null,
+        input.phone ? prisma.patient.findFirst({ where: { tenantId, phone: input.phone }, select: { id: true } }) : null,
       ]);
       const dropped = !!emailOwner || !!phoneOwner;
 
@@ -451,6 +511,9 @@ export async function resolvePublicPatient(
             // dueño y, con la regla "acceso básico = solo ver" (A2), el propio
             // kine del turno no podía confirmarlo ni cobrarlo.
             assignedPractitionerId: opts.practitionerId,
+            // PP (M27, C-PP3): ficha creada online. Es la marca que vuelve reclamable la ficha (con la prueba del
+            // turnero) y el chip «Creado online» del perfil. Solo la escribe esta alta; nunca un backfill.
+            selfCreatedAt: new Date(),
           },
           select: { id: true },
         });
@@ -468,7 +531,14 @@ export async function resolvePublicPatient(
             data: { patientId: p.id, name: input.emergencyName, phone: input.emergencyPhone },
           });
         }
-        return p;
+        // PP (C-PP3, «Para mí»): la ficha nueva se vincula a la cuenta en ESTA tx (CAS, count 1): si el vínculo no
+        // entra, tampoco la ficha. `conflict` no puede darse con una fila recién creada. El caller ya descartó que la
+        // cuenta tenga una ficha viva acá (la usaría); un P2002 de `Patient_tenantId_userId_key` solo sale de una carrera
+        // (dos «Para mí» de la misma cuenta a la vez) y, tras los reintentos de abajo, termina en el error genérico.
+        const linked = opts.linkUserId
+          ? (await linkPatientCasInTx(tx, { userId: opts.linkUserId, tenantId, patientId: p.id })) === "linked"
+          : false;
+        return { id: p.id, linked };
       });
 
       return {
@@ -477,6 +547,8 @@ export async function resolvePublicPatient(
         contactSnapshot: dropped ? snapshot : null,
         reviewNotes: dropped ? [PUBLIC_SHARED_CONTACT_NOTE] : [],
         contactMismatch: false,
+        claimable: !opts.linkUserId,
+        linked: created.linked,
       };
     } catch (e) {
       // Carrera con otro submit (mismo DNI, o el email/teléfono se ocupó entre
@@ -653,4 +725,250 @@ export async function promoteHeldPublicBookingInTx(
   }
   // Dos carreras seguidas: se informa lo que hay, sin escribir.
   return classify(await read(), new Date()) ?? { kind: "expired" };
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// PP · CLAIM-TRN: turnero con sesión, prueba de reclamo y mail al paciente (plan §33, C-PP3, R7, K-MAIL)
+// ──────────────────────────────────────────────────────────────────────
+
+/** «Para mí» con una sesión que no sirve (vencida, staff, superadmin, deshabilitada, sin verificar). */
+export const TURNERO_SELF_SESSION_ERROR = "Tu sesión venció. Ingresá de nuevo o reservá como invitado.";
+
+export type TurneroSelf = {
+  user: { id: string; email: string; emailVerified: true };
+  /** La ficha VIVA vinculada a la cuenta en este consultorio (la usa «Para mí», identidad bloqueada), o null. */
+  linkedPatientId: string | null;
+};
+
+/**
+ * «Para mí» (C-PP3, D-PP-10): la cuenta del portal que reserva. Con GoTrue (`getVerifiedSessionUser`, trae
+ * `email_confirmed_at`) y la elegibilidad de C-PP1 (`portalAccountEligibility`: nunca staff, superadmin, deshabilitada
+ * ni sin verificar). null = no hay una cuenta de paciente usable: el submit corta con `TURNERO_SELF_SESSION_ERROR`
+ * antes de escribir (la identidad del turno no puede quedar «a medias» entre la cuenta y lo tipeado).
+ * Solo se llama con `forWhom: "self"`: el turnero anónimo no paga el round-trip a GoTrue.
+ */
+export async function resolveTurneroSelf(tenantId: string): Promise<TurneroSelf | null> {
+  const u = await getVerifiedSessionUser();
+  if (!u?.email || !u.emailConfirmedAt) return null;
+  const user = { id: u.id, email: u.email.trim().toLowerCase(), emailVerified: true as const };
+  if ((await portalAccountEligibility(user)) !== "ok") return null;
+  // ES4-D4: la archivada no cuenta (el portal tampoco la muestra); el CAS la libera si hay que crear otra.
+  const linked = await prisma.patient.findFirst({
+    where: { tenantId, userId: u.id, archivedAt: null },
+    select: { id: true },
+  });
+  return { user, linkedPatientId: linked?.id ?? null };
+}
+
+/**
+ * Reintento (misma key) de un alta que ya escribió: ¿el turno es el que creó la ficha online? Mismo criterio que
+ * `PublicPatientResolution.claimable`, leído de la base: la ficha tiene `selfCreatedAt`, sin vínculo ni archivo, y su
+ * PRIMER turno (por alta) es este. Solo para volver a dejar la cookie que la respuesta perdida no llegó a dejar.
+ */
+export async function isClaimableTurneroBooking(tenantId: string, bookingId: string): Promise<{ patientId: string } | null> {
+  const b = await prisma.booking.findFirst({
+    where: { id: bookingId, tenantId },
+    select: {
+      idempotencyKey: true,
+      patientId: true,
+      patient: { select: { selfCreatedAt: true, userId: true, archivedAt: true } },
+    },
+  });
+  if (!b?.patientId || !b.patient || !b.idempotencyKey.startsWith("pub:")) return null;
+  if (b.patient.selfCreatedAt === null || b.patient.userId !== null || b.patient.archivedAt !== null) return null;
+  const first = await prisma.booking.findFirst({
+    where: { tenantId, patientId: b.patientId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  return first?.id === bookingId ? { patientId: b.patientId } : null;
+}
+
+const PATIENT_MAIL_TENANT_SELECT = {
+  slug: true,
+  name: true,
+  palette: true,
+  logoStorageKey: true,
+  logoUpdatedAt: true,
+  whatsapp: true,
+  phone: true,
+  publicEmail: true,
+  portalCancelMinMinutes: true,
+  portalRescheduleMinMinutes: true,
+} as const;
+type PatientMailTenant = Prisma.TenantGetPayload<{ select: typeof PATIENT_MAIL_TENANT_SELECT }>;
+
+export type PatientNotifyOpts = {
+  /** La ficha la creó este flujo del turnero (`claimable`): el CTA de cuenta lleva el token de reclamo. */
+  claim: boolean;
+  /** `none` = reserva con sesión («Para mí» / «Para otra persona»): sin CTA de cuenta. */
+  signup: "auto" | "none";
+  /** «Para mí»: el email de la cuenta si la ficha no tiene. */
+  fallbackTo?: string | null;
+  now?: Date;
+  /**
+   * Lo que el caller ya leyó, para no pagarlo de nuevo (el submit lee la fila ENTERA del consultorio al empezar):
+   * `tenant` evita una sentencia; `noPaidCharges` = el alta no creó cobro, así que no puede haber seña pagada todavía.
+   */
+  hint?: { tenant?: PatientMailTenant; noPaidCharges?: boolean };
+};
+
+/** Tope del mail de confirmación al paciente: el submit lo ESPERA (como el aviso al profesional, CF2) antes de responder. */
+export const PATIENT_NOTIFY_TIMEOUT_MS = 3000;
+
+export type PatientNotifyOutcome = {
+  status: "sent" | "skipped" | "failed" | "timeout" | "error";
+  reason?: "not-found" | "not-online" | "no-recipient" | "transport";
+};
+
+/**
+ * Mail de CONFIRMACIÓN al paciente de un turno online (K-MAIL «Por sesión» → CLAIM-TRN; R7, R9/R11, D-PP-21, C-PP6).
+ *
+ * Lo llama `submitPublicBooking` después del commit que dejó el turno CONFIRMED (y la promoción de un PENDING legado);
+ * el webhook de Mercado Pago, cuando un REQUIRED se confirma con el pago (mismo criterio que el aviso al profesional;
+ * handoff a su dueño). Solo turnos CONFIRMED con key `pub:`: uno de la agenda nunca recibe este mail.
+ *
+ *   - `to`: `Patient.email`; si no tiene y la reserva fue «Para mí», el email de la cuenta (`fallbackTo`). Sin
+ *     ninguno, no hay mail (el resultado del turnero muestra el link de gestión para guardar, R7).
+ *   - `manageUrl`: `bookingManageLinkPath(id, signBookingManageToken(...))` (C-PP4); `icsToken`: el token de SOLO
+ *     LECTURA del `.ics` (M5); el link lo arma `buildPatientBookingMail`.
+ *   - `signupUrl`: solo si la ficha no tiene cuenta y la reserva no fue con sesión (`signup: "auto"`). Con
+ *     `claim: true` (la ficha la creó este flujo del turnero) es `portalClaimEntry(token del mail)` (M4); si el turno ya
+ *     llegó (`makePortalClaimMailToken` da null) o la ficha no es reclamable, el ingreso común `portalSignIn({ slug })`.
+ *   - `deposit`: lo PAGADO por Mercado Pago imputado a este turno (null sin seña pagada); `windows`: los plazos del
+ *     consultorio (NULL = apagado); turno de tratamiento sin plazo de cancelar (decisión 7); `refundOnCancel` solo con
+ *     seña pagada y la cuenta de cobro ACTIVE (C-PP-M2).
+ *   - Todos los links con `NEXT_PUBLIC_APP_URL` (nunca el host del request); el DTO va por la allow-list de K-MAIL.
+ *
+ * Nunca tira y tiene tope propio (`PATIENT_NOTIFY_TIMEOUT_MS`). Log `booking.patient_notify`: ids y resultado, nunca
+ * el email, el nombre ni los tokens.
+ */
+export async function notifyPatientOfOnlineBooking(
+  tenantId: string,
+  bookingId: string,
+  opts: PatientNotifyOpts
+): Promise<PatientNotifyOutcome> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<PatientNotifyOutcome>((resolve) => {
+      timer = setTimeout(() => resolve({ status: "timeout" }), PATIENT_NOTIFY_TIMEOUT_MS);
+    });
+    const out = await Promise.race([
+      sendPatientConfirmation(tenantId, bookingId, opts).catch((err): PatientNotifyOutcome => {
+        // Solo el nombre del error: el mensaje de Prisma puede citar valores de la fila.
+        logger.warn("booking.patient_notify_error", { tenantId, bookingId, error: err instanceof Error ? err.name : "unknown" });
+        return { status: "error" };
+      }),
+      timeout,
+    ]);
+    try {
+      logger[out.status === "sent" || out.status === "skipped" ? "info" : "warn"]("booking.patient_notify", {
+        tenantId,
+        bookingId,
+        ...out,
+      });
+    } catch {
+      // Loguear nunca rompe la reserva.
+    }
+    return out;
+  } catch {
+    return { status: "error" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendPatientConfirmation(
+  tenantId: string,
+  bookingId: string,
+  opts: PatientNotifyOpts
+): Promise<PatientNotifyOutcome> {
+  const b = await prisma.booking.findFirst({
+    where: { id: bookingId, tenantId },
+    select: {
+      status: true,
+      idempotencyKey: true,
+      scheduledFor: true,
+      durationMin: true,
+      programId: true,
+      patientId: true,
+      patient: { select: { firstName: true, email: true, userId: true } },
+      practitioner: { select: { user: { select: { fullName: true } } } },
+      location: { select: { name: true, address: true, addressLine2: true, city: true, province: true } },
+      // Con la fila del consultorio en el hint, la relación no se lee (Prisma 5 la trae con un SELECT aparte).
+      ...(opts.hint?.tenant ? {} : { tenant: { select: PATIENT_MAIL_TENANT_SELECT } }),
+    },
+  });
+  if (!b || !b.patientId || !b.patient) return { status: "skipped", reason: "not-found" };
+  const tenantRow: PatientMailTenant | undefined = opts.hint?.tenant ?? (b as { tenant?: PatientMailTenant }).tenant;
+  if (!tenantRow) return { status: "skipped", reason: "not-found" };
+  if (b.status !== "CONFIRMED" || !b.idempotencyKey.startsWith("pub:")) return { status: "skipped", reason: "not-online" };
+  const to = b.patient.email ?? opts.fallbackTo ?? null;
+  if (!to) return { status: "skipped", reason: "no-recipient" };
+
+  // Seña PAGADA imputada a este turno (turno efectivo = COALESCE(imputedBookingId, bookingId), M26).
+  const paid = opts.hint?.noPaidCharges ? [] : await prisma.onlineCharge.findMany({
+    where: {
+      tenantId,
+      status: "PAID",
+      OR: [{ imputedBookingId: bookingId }, { bookingId, imputedBookingId: null }],
+    },
+    select: { amountCents: true, mpAccount: { select: { status: true } } },
+  });
+  const paidCents = paid.reduce((acc, c) => acc + c.amountCents, 0);
+
+  const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
+  const ids = { bookingId, patientId: b.patientId, tenantId, scheduledFor: b.scheduledFor, now: opts.now };
+  const manageUrl = `${appUrl}${bookingManageLinkPath(bookingId, signBookingManageToken(ids))}`;
+  const icsToken = signBookingIcsToken(ids);
+  let signupUrl: string | null = null;
+  if (opts.signup === "auto" && b.patient.userId === null) {
+    const claimToken = opts.claim ? makePortalClaimMailToken(ids) : null;
+    signupUrl = `${appUrl}${claimToken ? portalClaimEntry(claimToken) : portalSignIn({ slug: tenantRow.slug })}`;
+  }
+  const t = tenantRow;
+  const logoPath =
+    isSiteSlugShape(t.slug) && !RESERVED_SLUGS.has(t.slug) ? siteLogoUrl(t.slug, t.logoStorageKey, t.logoUpdatedAt) : null;
+  const event: PatientBookingMailEvent = {
+    type: "confirmed",
+    manageUrl,
+    icsToken,
+    signupUrl,
+    deposit: paidCents > 0 ? { paidCents, remainingCents: null } : null,
+    windows: {
+      rescheduleMinMinutes: t.portalRescheduleMinMinutes,
+      // Decisión 7: un turno de tratamiento no se cancela desde el portal (se avisa).
+      cancelMinMinutes: b.programId ? null : t.portalCancelMinMinutes,
+      refundOnCancel: paidCents > 0 && paid.every((c) => c.mpAccount.status === "ACTIVE"),
+    },
+  };
+  const loc = b.location;
+  const mail = buildPatientBookingMail(
+    {
+      tenantId,
+      bookingId,
+      to,
+      patientFirstName: b.patient.firstName,
+      clinic: {
+        name: t.name,
+        logoUrl: logoPath ? `${appUrl}${logoPath}` : null,
+        palette: t.palette,
+        whatsappE164: toArMobileE164(t.whatsapp),
+        phone: t.phone,
+        replyTo: t.publicEmail,
+      },
+      practitionerName: publicPractitionerName(b.practitioner.user.fullName),
+      scheduledFor: b.scheduledFor,
+      durationMin: b.durationMin,
+      location: loc
+        ? { name: loc.name, address: [loc.address, loc.addressLine2, loc.city, loc.province].filter(Boolean).join(", ") || null }
+        : null,
+    },
+    event,
+    { appUrl }
+  );
+  if (!mail) return { status: "skipped", reason: "no-recipient" };
+  const r = await sendEmail({ ...mail });
+  if (r.ok) return { status: "sent" };
+  return r.skipped ? { status: "skipped", reason: "transport" } : { status: "failed", reason: "transport" };
 }

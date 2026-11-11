@@ -281,13 +281,45 @@ const TURNERO_TITLE: Record<OnlineChargeView["kind"], string> = {
   FREE: "Pago del turnero",
 };
 
-export function cobroRowView(v: OnlineChargeView): CobroRowView {
+/**
+ * [PP-PAY] De dónde vino el cobro (lo calcula el server con `chargeSourceOf`, lib/online-charges-view.ts). Vive acá y
+ * no en el módulo del server porque este es client-safe y es el que pinta la fila.
+ *   - `portal`: link que el paciente generó desde el portal (C-PP-M1, key `portal:`);
+ *   - `plan` / `plan-portal`: pago del plan (M28, `programId`), armado por el staff o por el paciente.
+ */
+export type ChargeSource = "turnero" | "link" | "portal" | "plan" | "plan-portal";
+
+/**
+ * `portal` = `PORTAL_PAY_COPY.fromPortal` (lib/portal-payments-logic.ts) copiado y no importado: ese módulo arrastra
+ * `payment-links-logic` → zod al chunk de /cobros (K-PAY-4). `[PP-PAY]` de tp3g fija que son iguales.
+ */
+export const CHARGE_SOURCE_LABEL: Readonly<Record<ChargeSource, string>> = {
+  turnero: CHARGE_ORIGIN_LABEL.TURNERO,
+  link: CHARGE_ORIGIN_LABEL.LINK,
+  portal: "Link de pago · desde el portal",
+  plan: "Pago del plan",
+  "plan-portal": "Pago del plan · desde el portal",
+};
+
+/** Título del pago del plan sin concepto (no pasa: el CHECK de M18 exige concepto en un LINK; queda de red). */
+const PLAN_TITLE = "Pago del plan";
+
+/**
+ * `source` OPCIONAL: lo manda `chargeViewOf` desde PP; una vista armada antes (fixtures, superficies viejas) cae al
+ * origen de siempre.
+ */
+export function cobroRowView(v: OnlineChargeView & { source?: ChargeSource }): CobroRowView {
   const live = v.status === "ACTIVE" || v.status === "AUTHORIZED";
+  const plan = v.source === "plan" || v.source === "plan-portal";
   return {
     id: v.id,
-    title: v.origin === "LINK" ? v.concept?.trim() || CHARGE_ORIGIN_LABEL.LINK : TURNERO_TITLE[v.kind],
-    originLabel: CHARGE_ORIGIN_LABEL[v.origin],
-    kindLabel: CHARGE_KIND_LABEL[v.kind],
+    title:
+      v.origin === "LINK"
+        ? v.concept?.trim() || (plan ? PLAN_TITLE : CHARGE_ORIGIN_LABEL.LINK)
+        : TURNERO_TITLE[v.kind],
+    originLabel: v.source ? CHARGE_SOURCE_LABEL[v.source] : CHARGE_ORIGIN_LABEL[v.origin],
+    // Un pago del plan es FREE («Sin turno» para un link suelto): para el plan, «Del plan» (cubre turnos del plan).
+    kindLabel: plan ? "Del plan" : CHARGE_KIND_LABEL[v.kind],
     amountLabel: formatARS(v.amountCents),
     statusLabel: v.statusLabel,
     statusTone: STATUS_TONE[v.status],

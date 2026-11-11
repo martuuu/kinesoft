@@ -285,7 +285,10 @@ export async function patientPlansAndBalancesInTx(
   }
   const level = planReadLevel(caps, access);
   if (!level) return fail(PLAN_READ_COPY.forbidden);
-  const all = await loadPlansInTx(tx, actor.tenantId, { patientId });
+  // PP (H-PPA-4, M28): el saldo con el crédito del plan y los pagos en proceso (`money`, +1 sentencia por lote; sube
+  // `FULL_PROFILE_STATEMENTS` 38 → 39). Es la única fuente del crédito en el staff: sin esto, un plan pagado por
+  // adelantado sin turnos mostraba «pendiente» la plata que ya está cobrada (y se podía cobrar de nuevo a mano).
+  const all = await loadPlansInTx(tx, actor.tenantId, { patientId }, { money: true });
 
   const now = new Date();
   const live = all.filter((p) => p.archivedAt === liveProgramWhere.archivedAt);

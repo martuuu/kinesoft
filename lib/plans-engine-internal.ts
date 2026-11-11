@@ -49,6 +49,7 @@ import { capabilitiesForMembership, MEMBER_ACCESS_SELECT, type Capability } from
 import { isClinicalMember } from "@/lib/roles";
 import { assertPlanManageInTx } from "@/lib/plan-authz-internal";
 import { lockPlanPatient } from "@/lib/plan-lock";
+import { applyPlanCreditAfterCommitRowsInTx } from "@/lib/plan-payments-internal";
 import {
   capacityKeysForWindow,
   lockAgendaKeysMany,
@@ -780,6 +781,12 @@ export type CommitPlanRowsResult = {
   createdBookings: number;
   adoptedBookings: number;
   generationId: string;
+  /**
+   * PP M28 (E-1): links ACTIVE de turnos que el crédito del plan acaba de cubrir (anulados con `collected`, H-MIG2-4).
+   * El caller vence sus preferencias DESPUÉS del commit (`expirePreferencesBestEffort`); si no, el consumidor igual toma
+   * un pago de esos links como duplicado. Vacío casi siempre.
+   */
+  planCreditCancelledLinkIds: string[];
 };
 
 const stampable = (d: PatientBookingDetail, now: Date) =>
@@ -1122,7 +1129,29 @@ export async function commitPlanRowsInTx(
     await tx.treatmentProgram.updateMany({ where: { id: program.id, tenantId }, data: { totalSessions: live } });
   }
 
-  return { refs, sessionIds, createdBookings: toCreate.length, adoptedBookings: adopted, generationId };
+  // PP M28 · E-1 (diseño §2.8 / §6; P4/P5): el crédito del plan (pagos del plan PAID sin asignar) se consume cuando el
+  // plan crea o adopta turnos, en ESTA tx: las sesiones pagadas por adelantado sin turno quedan cubiertas apenas lo
+  // tienen, de cualquier profesional. Greedy por fecha sobre el plan entero (recomendación de K-PAY-2: sin `bookingIds`).
+  // El lock del paciente ya está tomado (lo exige este commit); los turnos y los pagos se toman acá como locks de FILA,
+  // después de los de agenda (C2 «… → filas»). Un plan recién creado no puede tener pagos: 0 sentencias en el alta;
+  // en el resto, 1 (EXISTS) si el plan nunca cobró nada.
+  let planCreditCancelledLinkIds: string[] = [];
+  if (p.mode !== "create") {
+    const credit = await applyPlanCreditAfterCommitRowsInTx(tx, {
+      tenantId,
+      programId: program.id,
+      patientId: program.patientId,
+      byUserId: actor.userId ?? null,
+    });
+    if (credit) {
+      planCreditCancelledLinkIds = credit.cancelledLinkIds;
+      // Realtime: los turnos que cubrió y que este commit no informó ya (los nuevos y adoptados ya tienen su ref).
+      const known = new Set(refs.map((r) => r.bookingId));
+      for (const r of credit.refs) if (!known.has(r.bookingId)) refs.push(r);
+    }
+  }
+
+  return { refs, sessionIds, createdBookings: toCreate.length, adoptedBookings: adopted, generationId, planCreditCancelledLinkIds };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

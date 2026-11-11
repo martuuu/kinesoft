@@ -7,6 +7,9 @@ import { z } from "zod";
 import type { TenantVertical } from "@prisma/client";
 import type { ChargeStatus } from "@/lib/online-charge-logic";
 import type { PaymentPolicyInput } from "@/lib/booking-payment-policy-types";
+// PP (CLAIM-TRN): el copy vive en el módulo puro del wizard (que no carga zod) y se reexporta acá para el server.
+import { TURNERO_CONTACT_MISSING } from "@/lib/public-wizard-state";
+export { TURNERO_CONTACT_MISSING };
 
 /**
  * Lo que ve el wizard público (`getPublicClinic`). Desde B3.2 (motor de
@@ -341,6 +344,24 @@ export type SubmitPublicBookingResult = {
    * tiene ficha con otro celular o con baja. Se eligió no prometer avisos que no van a salir (decide Martin).
    */
   whatsappConsent?: TurneroWaConsentOutcome;
+  /**
+   * PP (R7, C-PP4): link de gestión del turno (`/booking/<id>/gestionar?t=…`, path relativo de
+   * `bookingManageLinkPath`) para «Guardá este link» del resultado. Solo con `next: "reserved"`; ausente si no se pudo
+   * firmar. Es del turno de quien reservó (la misma instancia del wizard), no expone la ficha.
+   */
+  manageLinkPath?: string;
+  /**
+   * PP (CLAIM-TRN): `true` solo si el mail de confirmación al paciente SALIÓ (transporte ok) antes de responder.
+   * Ausente = no salió, no correspondía (sin email, REQUIRED sin pagar) o no se supo a tiempo: el resultado NO dice
+   * «te mandamos un email» (`public-claims`).
+   */
+  confirmationEmailSent?: true;
+  /**
+   * PP (C-PP3, R1; solo con `forWhom: "self"`): `linked` = la ficha nueva quedó vinculada a la cuenta; `requested` =
+   * el DNI era de una ficha que no es de la cuenta y quedó el pedido al consultorio («Le pedimos a <Consultorio> que te
+   * vincule»). Ausente = sin cambios en el vínculo (ya estaba vinculada, o turnero sin sesión).
+   */
+  portalLink?: "linked" | "requested";
 };
 
 export type TurneroWaConsentOutcome = "saved" | "invalid_phone" | "unavailable" | "not_saved";
@@ -367,8 +388,11 @@ export const PatientHCSchema = z.object({
   firstName: z.string().trim().min(1).max(80),
   lastName: z.string().trim().min(1).max(80),
   // trim + minúsculas antes de validar, como `patientEmail` (A2a-S08).
-  email: z.string().trim().toLowerCase().email().max(120),
-  phone: z.string().trim().min(6).max(30),
+  // PP (§33, CLAIM-TRN; R7): teléfono O email. Cada uno es opcional (`""` = no lo dio) y si viene se valida como antes;
+  // que haya al menos uno lo exige el `superRefine` de abajo. Quien deja solo el celular no recibe mail: el resultado
+  // del turnero le muestra el link de gestión para guardarlo (R7).
+  email: z.string().trim().toLowerCase().email().max(120).optional().or(z.literal("")),
+  phone: z.string().trim().min(6).max(30).optional().or(z.literal("")),
   documentId: z.string().trim().min(4).max(20),
   // CF-FORM (§28, decisión 5 de Martin, feedback del cliente): opcional; antes era obligatoria. `""` (el
   // `<input type="date">` vacío), ausente o null → null (`Patient.dateOfBirth` ya es nullable). Si viene, la validación
@@ -392,6 +416,13 @@ export const PatientHCSchema = z.object({
   notes: z.string().trim().max(1000).optional().or(z.literal("")),
   title: z.string().trim().max(80).optional().or(z.literal("")),
   description: z.string().trim().max(2000).optional().or(z.literal("")),
+}).superRefine((p, ctx) => {
+  // PP (CLAIM-TRN): sin ninguno de los dos no hay cómo contactar al paciente ni a quién mandarle el turno.
+  if (!p.email && !p.phone) {
+    for (const path of ["email", "phone"] as const) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message: TURNERO_CONTACT_MISSING });
+    }
+  }
 });
 
 // CF-FORM (§28, decisión 5): el «diagnóstico» obligatorio por vertical NO va en `PatientHCSchema` (la vertical no viaja
@@ -417,6 +448,12 @@ export const SubmitSchema = z.object({
   // WA-S8 (§26.5, WA-D3): la casilla «Quiero recibir avisos de este turno por WhatsApp» (destildada por defecto). Solo
   // cuenta con `whatsappNotices` true y un celular AR válido; si no, se ignora sin error (ver `whatsappConsent`).
   waConsent: z.boolean().optional(),
+  // PP (§33, C-PP3, D-PP-10): turnero con sesión de paciente. «self» = «Para mí»: el server usa la ficha VINCULADA a la
+  // cuenta (la identidad tipeada se ignora) o, si no tiene en este consultorio, crea la ficha con el email de la cuenta
+  // y la vincula por CAS en la misma tx; si el DNI matchea una ficha existente, no vincula (solo PD-15) y deja el
+  // pedido al consultorio (R1). «other» = «Para otra persona»: nunca vincula ni deja prueba de reclamo. Ausente =
+  // turnero anónimo de siempre (sin leer la sesión).
+  forWhom: z.enum(["self", "other"]).optional(),
 });
 
 export type SubmitPublicBookingInput = z.infer<typeof SubmitSchema>;

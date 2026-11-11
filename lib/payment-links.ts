@@ -102,6 +102,8 @@ const BOOKING_FOR_LINK_SELECT = {
   copagoCents: true,
   onlineDepositCents: true,
   idempotencyKey: true,
+  // PP (§2.2 de planpay): un turno de plan con el pago del plan vivo no recibe un link propio del staff.
+  programId: true,
   payment: { select: { status: true } },
 } satisfies Prisma.BookingSelect;
 
@@ -298,6 +300,18 @@ export async function createPaymentLink(raw: CreatePaymentLinkInput): Promise<Ac
       if (booking) {
         const block = bookingLinkBlock(bookingFacts(booking.b, booking.charges));
         if (block) return fail(block);
+        // PP (diseño planpay §2.2, hallazgo 80 de PP): con el pago del PLAN vivo, un link del staff para un turno del plan
+        // cobraría dos veces lo mismo (el plan, al acreditarse, cubre el turno y anula este link como `collected`, y un
+        // pago posterior entra como duplicado con «Reintegrar»). Desde el staff se bloquea; el portal, en cambio, anula
+        // el del plan (C-PP-M1, PAY). +1 sentencia, solo con un turno de plan (con el turno bloqueado: un pago del plan
+        // que se crea en el medio toma el turno después, §6).
+        if (booking.b.programId) {
+          const livePlan = await tx.onlineCharge.findFirst({
+            where: { tenantId, programId: booking.b.programId, status: { in: ["ACTIVE", "AUTHORIZED"] } },
+            select: { status: true },
+          });
+          if (livePlan) return fail(livePlan.status === "AUTHORIZED" ? PAYMENT_LINK_COPY.planPaymentInFlight : PAYMENT_LINK_COPY.planLinkLive);
+        }
       }
 
       // 5. Cuenta + delegación.

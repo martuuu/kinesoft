@@ -27,11 +27,11 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 
 /** Alias del cobro en la SQL. Cerrado a propósito: se interpola con `Prisma.raw`. */
-export type ChargeSqlAlias = "c" | "oc";
+export type ChargeSqlAlias = "c" | "oc" | "p";
 /** Efectos que puede tener un cobro sobre su turno (FREE no tiene turno: nunca es efectivo de nada). */
 export type EffectiveChargeKind = "FULL" | "DEPOSIT";
 
-const ALIASES: ReadonlySet<string> = new Set<ChargeSqlAlias>(["c", "oc"]);
+const ALIASES: ReadonlySet<string> = new Set<ChargeSqlAlias>(["c", "oc", "p"]);
 const KINDS: ReadonlySet<string> = new Set<EffectiveChargeKind>(["FULL", "DEPOSIT"]);
 
 function aliasOf(alias: ChargeSqlAlias): Prisma.Sql {
@@ -65,6 +65,25 @@ export function effectiveKindSql(alias: ChargeSqlAlias, kind: EffectiveChargeKin
 export function chargeSeenAtCollectSql(alias: ChargeSqlAlias, collectedAtRef: Prisma.Sql): Prisma.Sql {
   const a = aliasOf(alias);
   return Prisma.sql`COALESCE(${a}."imputedAt", ${a}."settledAt") <= ${collectedAtRef}`;
+}
+
+/**
+ * Fixer de PP-W2 (M4, fail-closed): ¿este pago del plan PAID aporta CRÉDITO? No si tiene un reintegro pedido
+ * (`rawPayload.refund.state = requested`: la plata está por volver, §5.2.4) ni uno PARCIAL hecho en Mercado Pago (F4:
+ * MP lo informa como `approved` sin transición; `chargeFlagsOf(...).refundedCents > 0`). Del parcial no se sabe cuánto
+ * sigue siendo del plan, así que el pago entero deja de ser crédito (las asignaciones que ya tenía no se tocan).
+ *
+ * Espejo SQL de `chargeFlagsOf` (JS): `attempts[]` del pago del cobro (`mpPaymentId`; sin id, todos los intentos) con
+ * `refundedCents` numérico > 0. La paridad la prueba `[PP-W2F11]` (`pp-planpay-a`). Una sola regla para el saldo del
+ * plan (`planMoneyByProgramInTx`) y el freno de `toggleBilling`; `loadPlanAllocationInTx` usa `chargeFlagsOf` directo.
+ */
+export function planChargeCreditableSql(alias: ChargeSqlAlias): Prisma.Sql {
+  const a = aliasOf(alias);
+  return Prisma.sql`((${a}."rawPayload"->'refund'->>'state') IS DISTINCT FROM 'requested'
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${a}."rawPayload"->'attempts') = 'array'
+                                                            THEN ${a}."rawPayload"->'attempts' ELSE '[]'::jsonb END) x
+                     WHERE jsonb_typeof(x->'refundedCents') = 'number' AND (x->>'refundedCents')::numeric > 0
+                       AND (${a}."mpPaymentId" IS NULL OR x->>'id' = ${a}."mpPaymentId")))`;
 }
 
 /** Lo mismo que `effectiveBookingSql` para Prisma. Va en un `AND: [...]` si el `where` ya tiene su propio `OR`. */

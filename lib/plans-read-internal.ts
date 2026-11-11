@@ -5,6 +5,7 @@ import type { DbClient } from "@/lib/rls";
 import type { Capability, PatientAccessLevel } from "@/lib/capabilities";
 import { canSeePlanAuthorization, planTitleFor } from "@/lib/plan-authz-internal";
 import { planBalance, type PlanPricing } from "@/lib/plan-pricing";
+import { planMoneyByProgramInTx, planMoneyOf, type PlanMoney } from "@/lib/plan-payments-internal";
 import { isLinkedProgram, planSessionOrdinals } from "@/lib/plan-display";
 import { dbDateToDayKey } from "@/lib/availability/day";
 import { toARDateKey } from "@/lib/datetime-ar";
@@ -131,25 +132,39 @@ export const PLAN_READ_SELECT = {
   },
 } satisfies Prisma.TreatmentProgramSelect;
 
-export type RawPlan = Prisma.TreatmentProgramGetPayload<{ select: typeof PLAN_READ_SELECT }>;
+export type RawPlan = Prisma.TreatmentProgramGetPayload<{ select: typeof PLAN_READ_SELECT }> & {
+  /**
+   * PP M28 (diseño §2.6): plata de los pagos del plan (crédito sin aplicar y pagos en proceso). Solo viene si el caller
+   * lo pidió (`loadPlansInTx(…, { money: true })`); ausente = el saldo de antes de M28 (sin el crédito).
+   */
+  planMoney?: PlanMoney;
+};
 
 /**
  * Lee planes del tenant. `where` es un fragmento SIN tenantId: el `tenantId`
  * va acá a mano, dentro de un `AND`, porque en prod la conexión tiene
  * BYPASSRLS y es la única barrera (y un spread del caller podría pisarlo).
+ *
+ * PP M28 · `money: true` suma UNA sentencia por lote (`planMoneyByProgramInTx`, solo si hay planes) y deja el crédito
+ * del plan en `planMoney`, que `balanceOf` suma a lo cobrado. Es opt-in a propósito: los techos de sentencias del
+ * perfil y de `/planes` (`pf2-profile-budget`) son de otros dueños y se discuten antes de subir; sin la opción, el
+ * saldo de un plan pagado por adelantado mostraría «pendiente» lo que ya está en el crédito (handoff de PLANPAY-a).
  */
-export function loadPlansInTx(
+export async function loadPlansInTx(
   tx: DbClient,
   tenantId: string,
   where: Prisma.TreatmentProgramWhereInput,
-  opts: { take?: number } = {}
+  opts: { take?: number; money?: boolean } = {}
 ): Promise<RawPlan[]> {
-  return tx.treatmentProgram.findMany({
+  const plans: RawPlan[] = await tx.treatmentProgram.findMany({
     where: { AND: [{ tenantId }, where] },
     select: PLAN_READ_SELECT,
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     ...(opts.take ? { take: opts.take } : {}),
   });
+  if (!opts.money || plans.length === 0) return plans;
+  const money = await planMoneyByProgramInTx(tx, tenantId, plans.map((p) => p.id));
+  return plans.map((p) => ({ ...p, planMoney: planMoneyOf(money, p.id) }));
 }
 
 // ─── Proyección ──────────────────────────────────────────────────────────────
@@ -214,6 +229,12 @@ export function balanceOf(p: RawPlan): PlanBalanceDTO {
     // S14r (08-oct): en un plan CANCELLED el pactado = devengado (no cuenta las
     // sesiones canceladas que el paciente ya no va a hacer).
     programStatus: p.status,
+    // PP M28 (§2.6, K-PAY-2): el crédito sin aplicar es plata cobrada del plan. Una sola vez: lo asignado ya está en el
+    // copago PAID o en `onlineDepositCents` de cada turno, y `planPaymentView` NO recibe este `planBalance` (lo arma
+    // ella con los mismos dos términos).
+    ...(p.planMoney
+      ? { planCreditCents: p.planMoney.creditCents, planChargesInProcessCents: p.planMoney.inProcessCents }
+      : {}),
   });
   return { ...b, insurerPaidBookings: p.bookings.filter((x) => x.insurerPaidAt != null).length };
 }

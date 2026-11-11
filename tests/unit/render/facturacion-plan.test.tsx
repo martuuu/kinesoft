@@ -89,6 +89,9 @@ function balance(over: Partial<PlanBalanceDTO> = {}): PlanBalanceDTO {
     inProcessCents: 0,
     pendingCents: 1_000_000,
     creditCents: 0,
+    // [PP-PLANPAY-a] P3: `planBalance` devuelve «Falta pagar» y «Saldo a favor» (10.000.000 − 2.000.000 cobrado).
+    dueCents: 8_000_000,
+    overpaidCents: 0,
     insurerPaidBookings: 0,
     ...over,
   };

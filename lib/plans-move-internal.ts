@@ -702,6 +702,8 @@ export type ReplanCommit = {
   keptWithPayment: number;
   createdBookings: number;
   adoptedBookings: number;
+  /** PP (H-PPA-5, M28): links ACTIVE de turnos que el crédito del plan cubrió en este commit (vencer después). */
+  expireChargeIds: string[];
 };
 
 /**
@@ -863,5 +865,7 @@ export async function replanInTx(
     keptWithPayment: sel.keptWithPayment.length,
     createdBookings: written.createdBookings,
     adoptedBookings: written.adoptedBookings,
+    // PP (H-PPA-5): los links que el crédito del plan cubrió en esta tx; `replanPlan` los vence después del commit.
+    expireChargeIds: written.planCreditCancelledLinkIds,
   };
 }

@@ -29,6 +29,11 @@ export type ImputationSourceFacts = {
   /** máx. attempts[].refundedCents (F4) */
   refundedCents: number;
   refundState: "requested" | "failed" | null;
+  /**
+   * PP-W2 fixer (A1): `chargeFlagsOf(...).portalRefundOpen`. Un reintegro del portal sin agotar lo re-postea el cron
+   * aunque esté `failed`: bloquea como `refund-pending`. Obligatorio a propósito (sin valor no compila: nadie lo olvida).
+   */
+  portalRefundOpen: boolean;
 };
 
 export type ImputationBlocker =
@@ -54,7 +59,8 @@ export type ImputationBlocker =
  * - `partial-refund`: MP informa un reintegro parcial como `approved` sin transición (F4): el cobro sigue PAID pero ya
  *   no vale su `amountCents`; Caja, Ingresos y Facturación suman `amountCents` (TP-D25), así que no se imputa;
  * - `refund-pending`: hay un reintegro pedido que MP todavía no confirmó. Uno que FALLÓ no bloquea: la plata sigue en
- *   la cuenta del consultorio.
+ *   la cuenta del consultorio. SALVO que lo haya pedido el portal y no esté agotado (`portalRefundOpen`, A1 del revisor
+ *   de PP-W2): ése lo vuelve a pedir el cron solo, así que la plata todavía se va.
  */
 export function imputationBlocker(s: ImputationSourceFacts): ImputationBlocker | null {
   if (s.status !== "PAID") return "not-paid";
@@ -68,7 +74,7 @@ export function imputationBlocker(s: ImputationSourceFacts): ImputationBlocker |
   if (s.mpStatus && DISPUTED.has(s.mpStatus)) return "disputed";
   // Un valor basura (no entero / negativo) no es «sin reintegro»: fail closed.
   if (!isCents(s.refundedCents) || s.refundedCents !== 0) return "partial-refund";
-  if (s.refundState === "requested") return "refund-pending";
+  if (s.refundState === "requested" || s.portalRefundOpen) return "refund-pending";
   return null;
 }
 
@@ -210,7 +216,12 @@ export function refundPermission(o: {
   return o.caps.has("account.owner") ? { kind: "allowed", stepUp: true } : { kind: "owner-only", owner: "clinic-owner" };
 }
 
-export type RefundBlocker = "not-paid" | "already-refunded" | "disputed" | "refund-pending";
+/**
+ * `plan-consumed` (PP, H-PPA-2): solo lo devuelve `beginChargeRefundInTx` para un pago del plan con sesiones ya
+ * realizadas o cobradas (`planRefundCheckInTx`, mira el estado de los turnos bajo lock); `refundBlocker` (que solo ve el
+ * cobro) nunca lo devuelve.
+ */
+export type RefundBlocker = "not-paid" | "already-refunded" | "disputed" | "refund-pending" | "plan-consumed";
 
 /**
  * CF5 ZA-1: a partir de cuánto un reintegro pedido desde la app y todavía `requested` se puede volver a pedir. El POST
@@ -262,6 +273,8 @@ export function refundBlockerCopy(r: RefundBlocker): string {
       return IMPUTE_COPY.disputed;
     case "refund-pending":
       return IMPUTE_COPY.refundPending;
+    case "plan-consumed":
+      return REFUND_COPY.planConsumed;
   }
 }
 

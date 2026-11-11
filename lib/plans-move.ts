@@ -33,6 +33,7 @@ import { ForbiddenError, getActor, type Actor } from "@/lib/session";
 import { withTxConflictRetry } from "@/lib/plan-lock";
 import { actorCapsInTx } from "@/lib/bookings-core";
 import { afterBookingsCommitted } from "@/lib/booking-events-internal";
+import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
 import { PlanRejected, StalePlanPreview } from "@/lib/plans-engine-internal";
 import { ProgramInvariantViolation } from "@/lib/plan-invariants-internal";
 import {
@@ -230,6 +231,9 @@ async function replanPlanImpl(raw: ReplanPlanInput): Promise<ReplanPlanResult> {
     throw e;
   }
 
+  // PP (H-PPA-5, M28): links de turnos que el crédito del plan cubrió en el commit → vencer la preferencia (best effort,
+  // nunca tira; el guard y el consumidor ya no aceptan esos links).
+  if (out.expireChargeIds.length) await expirePreferencesBestEffort(tenantId, out.expireChargeIds);
   // CF4: `by` = quien movió / re-planificó (sin `by` no sale push).
   if (out.refs.length) await afterBookingsCommitted(tenantId, out.refs, { by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null } });
   revalidatePath(`/pacientes/${out.patientId}`);

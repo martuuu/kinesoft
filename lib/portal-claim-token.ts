@@ -142,10 +142,32 @@ function verify(domain: Domain, value: string | null | undefined, ttlS: number, 
   return { ok: true, claims };
 }
 
-/** Valor de `ks_claim` (exp = ahora + 2 h). Solo cuando el submit del turnero CREÓ la ficha. */
-export function makePortalClaimCookie(i: PortalClaimIds & { now?: Date | number }): string {
+/**
+ * Segundos de vida de `ks_claim` para un turno: `min(2 h, scheduledFor − ahora)` (fixer de PP-W2, default del
+ * orquestador). La cookie prueba «este navegador sacó ESE turno»: no tiene sentido que siga valiendo después del turno
+ * (un dispositivo compartido de una clínica o un locutorio la dejaría viva para el siguiente). ≤ 0 = no se emite.
+ */
+export function portalClaimCookieTtlS(scheduledFor: Date, now: Date | number = Date.now()): number {
+  const s = scheduledFor instanceof Date ? scheduledFor.getTime() : NaN;
+  if (!Number.isFinite(s)) return 0;
+  return Math.min(PORTAL_CLAIM_COOKIE_TTL_S, Math.floor((s - toMs(now)) / 1000));
+}
+
+/**
+ * Valor de `ks_claim` (exp = ahora + 2 h, o `notAfter` si es antes: el horario del turno). Solo cuando el submit del
+ * turnero CREÓ la ficha, o el canje del token del mail (`/portal/reclamar`). Con `notAfter` ya pasado tira: el caller
+ * mira `portalClaimCookieTtlS` antes y no emite.
+ */
+export function makePortalClaimCookie(i: PortalClaimIds & { now?: Date | number; notAfter?: Date | null }): string {
   assertIds(i);
-  return encode("cookie", i, Math.floor(toMs(i.now) / 1000) + PORTAL_CLAIM_COOKIE_TTL_S);
+  const nowS = Math.floor(toMs(i.now) / 1000);
+  let exp = nowS + PORTAL_CLAIM_COOKIE_TTL_S;
+  if (i.notAfter) {
+    const cap = Math.floor(i.notAfter.getTime() / 1000);
+    if (!Number.isFinite(cap) || cap <= nowS) throw new Error("[portal-claim-token] el turno ya llegó");
+    exp = Math.min(exp, cap);
+  }
+  return encode("cookie", i, exp);
 }
 
 export function verifyPortalClaimCookie(value: string | null | undefined, o: PortalClaimVerifyOptions = {}): PortalClaimVerifyResult {
@@ -183,8 +205,12 @@ export function verifyPortalClaimMailToken(
  * Opciones para `cookies().set(PORTAL_CLAIM_COOKIE, valor, opciones)` desde la action del turnero. `Path=/`: se
  * consume en `/auth/callback`, `/auth/confirm` y las actions del portal. `secure` en prod (criterio del repo).
  */
-export function portalClaimCookieOptions(): { httpOnly: true; secure: boolean; sameSite: "lax"; path: "/"; maxAge: number } {
-  return { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: PORTAL_CLAIM_COOKIE_TTL_S };
+export function portalClaimCookieOptions(
+  maxAgeS: number = PORTAL_CLAIM_COOKIE_TTL_S,
+): { httpOnly: true; secure: boolean; sameSite: "lax"; path: "/"; maxAge: number } {
+  // `maxAge` = el de la firma (`portalClaimCookieTtlS`): nunca más de 2 h, aunque el caller pase otra cosa.
+  const maxAge = Math.max(0, Math.min(PORTAL_CLAIM_COOKIE_TTL_S, Math.floor(maxAgeS)));
+  return { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge };
 }
 
 /** Para borrarla después del reclamo (logre o no vincular): misma `Path`, `maxAge` 0. */

@@ -24,6 +24,7 @@
  * `resolvePortalLinkTarget` (solo emails con ficha; un magiclink a un email sin cuenta la crea [S4]).
  */
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { hashKeyPart, rateLimitAll, rateLimitedMessage } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/client-ip";
@@ -32,7 +33,18 @@ import { sendEmail } from "@/lib/email";
 // Registra el sink de EmailLog (cada emisor de mails lo importa: ver lib/email/log.ts).
 import "@/lib/email/log";
 import { portalMagicLinkEmail } from "@/lib/email/templates";
-import { resolvePortalLinkTarget } from "@/lib/portal-auth-internal";
+import {
+  PORTAL_CODE_INVALID,
+  PORTAL_CODE_LIMITS,
+  PORTAL_CODE_SENT,
+  readPortalClaimCookie,
+  requestPortalCodeCore,
+  resolvePortalLinkTarget,
+  verifyPortalCodeCore,
+  waitPortalCodeFloor,
+  type PortalCodeRequested,
+} from "@/lib/portal-auth-internal";
+import { PORTAL_OTP_TTL_MINUTES } from "@/lib/identity/otp-port";
 import { portalEmailHash, readPortalInviteToken } from "@/lib/portal-invite-token";
 import { portalVincularPath } from "@/lib/portal-vincular-copy";
 import { portalReturnPath, portalReturnSection } from "@/lib/portal-nav";
@@ -121,4 +133,59 @@ export async function requestPortalLink(formData: FormData): Promise<ActionResul
   });
   if (!r.ok) logger.warn("portal.link_request.email_not_sent", { transport: r.transport, reason: r.reason });
   return done;
+}
+
+// ══ PP-OTP (W2) · ingreso con código de 6 dígitos (C-PP1, C-PP2) ════════════════════════════════════════════════════
+// Toda la lógica vive en `lib/portal-auth-internal.ts` (fuera del `"use server"`: no queda expuesta como RPC y se testea
+// la función real). Acá solo se lee lo que NO puede venir del navegador (IP, cookie de reclamo), se valida la forma y
+// se aplica el piso de tiempo. Con `PORTAL_AUTH_MODE=link` (default) las dos responden como siempre y no hacen nada.
+
+const CodeRequestInput = z.object({
+  email: z.string().trim().toLowerCase().email("Ingresá un email válido.").max(120),
+});
+
+/**
+ * Pide el código. FormData: `email`. Respuesta ÚNICA (C-PP2) para todo email y todo motivo (staff, superadmin,
+ * deshabilitado, sin ficha, límite, reenvío antes de los 60 s, GoTrue o mail caídos): el único error visible es el formato
+ * del email, que no depende de quién es. `resendAfterSec` es fijo: la UI habilita «Reenviar» a los 60 s.
+ */
+export async function requestPortalCode(formData: FormData): Promise<ActionResult<PortalCodeRequested>> {
+  const startedAt = Date.now();
+  const parsed = CodeRequestInput.safeParse({ email: String(formData.get("email") ?? "") });
+  if (!parsed.success) {
+    return { ok: false, error: "Ingresá un email válido.", fieldErrors: parsed.error.flatten().fieldErrors };
+  }
+  await requestPortalCodeCore(parsed.data.email, { ip: clientIp(headers()), claimCookie: readPortalClaimCookie() });
+  await waitPortalCodeFloor(startedAt);
+  return {
+    ok: true,
+    data: { message: PORTAL_CODE_SENT, resendAfterSec: PORTAL_CODE_LIMITS.resendAfterSec, ttlMinutes: PORTAL_OTP_TTL_MINUTES },
+  };
+}
+
+const CodeVerifyInput = z.object({
+  email: z.string().trim().toLowerCase().email().max(120),
+  // Con margen para «123 456» o «123-456» pegado: el puerto limpia espacios y guiones y rechaza lo demás.
+  code: z.string().max(20),
+  next: z.string().max(2048).optional(),
+});
+
+/**
+ * Canjea el código. FormData: `email` (el mismo del pedido), `code`, `next` (opcional; se sanea con `safePortalNext`:
+ * solo `/portal…`). Si sale bien NO vuelve: `redirect(next)` (303 en una action) con la sesión ya en las cookies. Si no,
+ * `{ ok:false, error: "Código incorrecto o vencido" }`, siempre el mismo.
+ */
+export async function verifyPortalCode(formData: FormData): Promise<ActionResult<never>> {
+  const startedAt = Date.now();
+  const parsed = CodeVerifyInput.safeParse({
+    email: String(formData.get("email") ?? ""),
+    code: String(formData.get("code") ?? ""),
+    next: typeof formData.get("next") === "string" ? String(formData.get("next")) : undefined,
+  });
+  const r = parsed.success
+    ? await verifyPortalCodeCore(parsed.data.email, parsed.data.code, parsed.data.next ?? null)
+    : ({ ok: false, reason: "invalid" } as const);
+  if (r.ok) redirect(r.next);
+  await waitPortalCodeFloor(startedAt);
+  return { ok: false, error: PORTAL_CODE_INVALID };
 }

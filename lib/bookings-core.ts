@@ -95,6 +95,7 @@ import { bookingHasMoney, priorPaidStamp, type PricingBooking } from "@/lib/plan
 import { planSessionOrdinal } from "@/lib/plan-display";
 import { notify } from "@/lib/notifications-internal";
 import { logger } from "@/lib/logger";
+import { writeThroughPlanSessionInTx } from "@/lib/plan-session-sync-internal";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
 import {
@@ -1243,10 +1244,8 @@ export async function syncPlanSessionAfterBookingWriteInTx(
 ): Promise<PlanSyncResult> {
   const out: PlanSyncResult = { sessionKeptDone: false, discharge: null };
   if (o.writeThroughAt) {
-    await tx.session.updateMany({
-      where: { id: o.sessionId, program: { tenantId: o.tenantId } },
-      data: { scheduledFor: o.writeThroughAt },
-    });
+    // Una sola regla con la reprogramación del portal (PP RSC): ver `lib/plan-session-sync-internal.ts`.
+    await writeThroughPlanSessionInTx(tx, { tenantId: o.tenantId, sessionId: o.sessionId, at: o.writeThroughAt });
   }
   if (o.beforeStatus !== "COMPLETED" && o.finalStatus === "COMPLETED") {
     const c = await completeSessionInTx(tx, {
@@ -1619,10 +1618,16 @@ export async function applyBookingUpdateInTx(
     // un cobro imputado A este turno lo ata a su paciente, y uno imputado a OTRO turno sigue atándolo por `bookingId`.
     // Antes el destino seguía hasta el UPDATE y lo frenaba la FK (23503 → P2003 atrapado afuera, con +8 sentencias y la
     // tx perdida); el predicado efectivo dejaría pasar el origen. Misma sentencia: +0.
+    //
+    // PP (H-MIG2-2 / H-PPA-1, M28): la asignación del pago del plan (`OnlineChargeAllocation`) tiene la FK compuesta
+    // (bookingId, tenantId, patientId) RESTRICT. Un turno que se sacó del plan conserva sus asignaciones (vivas o
+    // revertidas: nunca se borran) y el UPDATE de paciente daría 23503 → 500. Es plata del paciente: mismo «tiene cobro
+    // online», plegado a la MISMA sentencia (+0).
     if (before.patientId != null) {
       const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean }[]>`
         SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = ${actor.tenantId} AND n."bookingId" = ${id}) AS "note",
-          EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id})) AS "charge"`;
+          (EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id}))
+           OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id})) AS "charge"`;
       // EV2-Z a1: `clinical` viaja para que el action no le revele a quien no ve HC (Secretaria) que el turno tiene
       // evolución: sin clínico recibe el copy genérico de «datos clínicos» (CLINICAL_RELINK_ERROR).
       if (links.note) return { kind: "clinical-note-patient", clinical: gate.clinical };
@@ -2210,6 +2215,10 @@ export async function applyBookingUpdateInTx(
         // el CHECK de M5 (`calledAt` exige `arrivedAt`) no admite limpiar
         // `arrivedAt` dejando `calledAt`.
         ...(dayChanged ? { arrivedAt: null, calledAt: null, attendingAt: null } : {}),
+        // PP H-RSC-2 (M27): las marcas de los recordatorios al paciente eran del horario VIEJO; sin limpiarlas el cron
+        // de avisos (24 h y el del día) daba el turno movido por «ya avisado» y el paciente no se enteraba del nuevo.
+        // Mismo UPDATE (sin sentencia nueva), igual que hace la reprogramación del portal (RSC).
+        ...(slotChanged ? { patientReminder24hSentAt: null, patientDayReminderSentAt: null } : {}),
       },
       select: { updatedAt: true },
     });

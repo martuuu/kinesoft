@@ -16,6 +16,10 @@
  * - Aprobar es UNA tx: CAS + ficha + contacto + cobertura + audit. Un P2002 de email/teléfono revierte todo (el pedido
  *   queda PENDING) y vuelve como «ya está en otra ficha».
  * - Audit con nombres de campo (`changedFieldNames`), nunca valores (son datos personales).
+ *
+ * PP-ACC (W2, R1): acá viven también los pedidos de VÍNCULO (`PortalLinkRequest`, M27): el paciente quiso reclamar una
+ * ficha desde el portal y el reclamo automático no se pudo (C-PP3). El consultorio lo ve en el perfil del paciente y
+ * decide «Vincular» (CAS con `linkPatientCas`) o «Descartar». Ver `listPortalLinkRequests` / `resolvePortalLinkRequest`.
  */
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -41,6 +45,18 @@ import {
   PortalRequestInvalid,
   type PortalRequestRow,
 } from "@/lib/patient-portal-requests-internal";
+import { linkPatientCas } from "@/lib/portal-link-internal";
+import { portalAccountDenial } from "@/lib/portal-identity-internal";
+import { sameEmail } from "@/lib/email-match";
+import {
+  ListPortalLinkRequestsInput,
+  PORTAL_LINK_REQUEST_COPY as LINK_COPY,
+  ResolvePortalLinkRequestInput,
+  type PortalLinkRequestRow,
+  type ResolvePortalLinkNeedsConfirm,
+  type ResolvePortalLinkRequestInputT,
+  type ResolvePortalLinkRequestResult,
+} from "@/lib/portal-link-requests-types";
 
 const COPY = {
   invalid: "Datos inválidos.",
@@ -298,4 +314,186 @@ export async function decidePatientPortalRequest(input: {
   revalidatePath("/pacientes");
   if (decision === "APPROVE") revalidatePath("/agenda");
   return { ok: true, data: { unpaidCopagoBookings: out.unpaidCopagoBookings } };
+}
+
+// ─── PP-ACC (W2, R1): pedidos de vínculo al portal ─────────────────────────────────────────────────────────────────
+
+/** Vincular = abrir el portal de la ficha: el mismo nivel que invitar al portal (`sendPatientPortalInvite`, A2a-S08). */
+const canLink = (level: string) => level === "full";
+
+/**
+ * Pedidos de vínculo PENDING de la ficha (perfil del paciente). Ver: `full` o `admin` (como la bandeja de cambios).
+ * El turno de la prueba se lee con `where: { id: bookingId, tenantId }` (B-6: `bookingId` no tiene FK; nada en la base
+ * garantiza que sea de este consultorio).
+ */
+export async function listPortalLinkRequests(input: { patientId: string }): Promise<ActionResult<PortalLinkRequestRow[]>> {
+  const actor = await getActor();
+  const parsed = ListPortalLinkRequestsInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: LINK_COPY.invalid };
+  const { patientId } = parsed.data;
+
+  type Outcome = { kind: "notfound" } | { kind: "forbidden" } | { kind: "ok"; rows: PortalLinkRequestRow[] };
+  const out = await runWithRls(actor.tenantId, async (tx): Promise<Outcome> => {
+    const patient = await tx.patient.findFirst({ where: { id: patientId, tenantId: actor.tenantId }, select: { id: true, email: true } });
+    if (!patient) return { kind: "notfound" };
+    if (!canView(await patientAccessFor(actor, patientId, tx))) return { kind: "forbidden" };
+    const requests = await tx.portalLinkRequest.findMany({
+      where: { tenantId: actor.tenantId, patientId, status: "PENDING" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, createdAt: true, bookingId: true, user: { select: { email: true, fullName: true } } },
+    });
+    const bookingIds = requests.map((r) => r.bookingId).filter((x): x is string => !!x);
+    const bookings = bookingIds.length
+      ? await tx.booking.findMany({
+          where: { id: { in: bookingIds }, tenantId: actor.tenantId },
+          select: { id: true, scheduledFor: true },
+        })
+      : [];
+    const when = new Map(bookings.map((b) => [b.id, b.scheduledFor.toISOString()]));
+    return {
+      kind: "ok",
+      rows: requests.map((r) => ({
+        id: r.id,
+        createdAt: r.createdAt.toISOString(),
+        account: { email: r.user.email, fullName: r.user.fullName },
+        booking: r.bookingId && when.has(r.bookingId) ? { scheduledFor: when.get(r.bookingId)! } : null,
+        // M2: lo decide el server con la misma regla del vínculo por email (normalizada); sin email en la ficha, false.
+        emailMatches: sameEmail(patient.email, r.user.email),
+      })),
+    };
+  });
+  if (out.kind === "notfound") return { ok: false, error: LINK_COPY.patientNotFound };
+  if (out.kind === "forbidden") return { ok: false, error: LINK_COPY.forbiddenView };
+  return { ok: true, data: out.rows };
+}
+
+/**
+ * «Vincular» o «Descartar» un pedido de vínculo (R1). `decidedAt` con el reloj de la BASE (handoff de MIG:
+ * `decidedAt ≥ createdAt` es CHECK y `createdAt` lo puso otro reloj): `GREATEST(now() AT TIME ZONE 'UTC', "createdAt")`
+ * (las columnas son timestamp sin zona escritas en UTC; molde de `clinical_note_guard`). Nunca DELETE (D-PP-20).
+ *
+ * Vincular, en este orden y en UNA tx de RLS:
+ *   1. el pedido `FOR UPDATE` (`id`, `tenantId`, PENDING): un «Descartar» o un segundo «Vincular» simultáneo espera y
+ *      después ve el pedido decidido (`stale`);
+ *   2. pre-chequeos con copy propio: ficha no archivada; ficha sin otra cuenta; la cuenta no es staff de este
+ *      consultorio ni superadmin ni deshabilitada (AUDIT §5.22, C-PP1); la cuenta no tiene otra ficha viva acá;
+ *   3. `linkPatientCas` (el CAS único del portal: `userId IS NULL OR = la cuenta`, count 1). Corre en SU tx (canal
+ *      service; no se puede componer), con el pedido todavía bloqueado. Si después falla el paso 4, el vínculo queda
+ *      hecho y el pedido PENDING: reintentar da `already` y lo cierra (idempotente);
+ *   4. pedido → LINKED; los otros PENDING de la misma ficha (de otras cuentas) quedan DISMISSED por el sistema
+ *      (`decidedByUserId` NULL): ya no se pueden vincular y solo ensuciarían el perfil.
+ * «Si la ficha ya tiene `userId`, rechazo» (CAS): de otra cuenta → `alreadyLinked` y el pedido queda PENDING (lo
+ * descarta alguien que hable con el paciente). De la misma cuenta → se cierra como LINKED.
+ *
+ * Fixer de PP-W2:
+ *   - M3: la cuenta se mira con `portalAccountDenial` (canal service, TODAS las membresías), no solo con la Membership
+ *     de este consultorio: con RLS un profesional de OTRO consultorio no aparecía como staff y se vinculaba (C-PP1);
+ *   - M2: si el email de la cuenta no es el de la ficha (o la ficha no tiene email), «Vincular» exige
+ *     `confirmMismatch: true`; si no, `{ ok: false, code: "needsMismatchConfirm" }` sin escribir. El pedido lo crea
+ *     una CUENTA (dispositivo compartido, DNI ajeno): el staff tiene que mirar antes de abrirle la ficha.
+ */
+export async function resolvePortalLinkRequest(
+  input: ResolvePortalLinkRequestInputT
+): Promise<ActionResult<ResolvePortalLinkRequestResult> | ResolvePortalLinkNeedsConfirm> {
+  const actor = await getActor();
+  const readOnly = writableError(actor);
+  if (readOnly) return { ok: false, error: readOnly };
+  const parsed = ResolvePortalLinkRequestInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: LINK_COPY.invalid };
+  const caps = await memberCapabilitiesForActor(actor);
+  const { id, decision, confirmMismatch } = parsed.data;
+  const tenantId = actor.tenantId;
+
+  type Outcome = { kind: "error"; error: string } | { kind: "confirm" } | { kind: "ok"; patientId: string };
+  const fail = (error: string): Outcome => ({ kind: "error", error });
+
+  let out: Outcome;
+  try {
+    out = await runWithRls(tenantId, async (tx): Promise<Outcome> => {
+      const locked = await tx.$queryRaw<{ patientId: string; userId: string; status: string }[]>`
+        SELECT "patientId", "userId", "status" FROM "PortalLinkRequest"
+        WHERE "id" = ${id} AND "tenantId" = ${tenantId}
+        FOR UPDATE`;
+      const req = locked[0];
+      if (!req) return fail(LINK_COPY.notFound);
+      const level = await patientAccessFor(actor, req.patientId, tx);
+      if (decision === "LINK" ? !canLink(level) : !canDecide(level, caps)) {
+        return fail(decision === "LINK" ? LINK_COPY.forbiddenLink : LINK_COPY.forbiddenDismiss);
+      }
+      if (req.status !== "PENDING") return fail(LINK_COPY.stale);
+
+      if (decision === "LINK") {
+        const patient = await tx.patient.findFirst({
+          where: { id: req.patientId, tenantId },
+          select: { userId: true, archivedAt: true, email: true },
+        });
+        if (!patient) return fail(LINK_COPY.patientNotFound);
+        if (patient.archivedAt) return fail(LINK_COPY.archived);
+        if (patient.userId && patient.userId !== req.userId) return fail(LINK_COPY.alreadyLinked);
+        // M3: `portalAccountDenial` va por el canal service (otra conexión, como `linkPatientCas` abajo): la Membership
+        // de OTROS consultorios no se ve con el GUC de éste. `staffHere` sigue (misma tx, ya bloqueada).
+        const [account, staffHere, otherHere, denied] = await Promise.all([
+          tx.userProfile.findFirst({
+            where: { id: req.userId },
+            select: { disabledAt: true, isPlatformAdmin: true, email: true },
+          }),
+          tx.membership.findFirst({ where: { tenantId, userId: req.userId }, select: { id: true } }),
+          tx.patient.findFirst({
+            where: { tenantId, userId: req.userId, archivedAt: null, NOT: { id: req.patientId } },
+            select: { id: true },
+          }),
+          portalAccountDenial(req.userId),
+        ]);
+        if (!account || account.disabledAt || account.isPlatformAdmin || staffHere || denied !== null) {
+          return fail(LINK_COPY.accountNotPatient);
+        }
+        if (otherHere) return fail(LINK_COPY.accountHasOther);
+        // M2: último chequeo antes de escribir (los rechazos de arriba se ven primero). La ficha ya de esta cuenta no
+        // pide nada: solo se cierra el pedido.
+        if (patient.userId !== req.userId && !sameEmail(patient.email, account.email) && confirmMismatch !== true) {
+          return { kind: "confirm" };
+        }
+        const linked = await linkPatientCas({ userId: req.userId, tenantId, patientId: req.patientId });
+        if (linked === "conflict") return fail(LINK_COPY.conflict);
+      }
+
+      const status = decision === "LINK" ? "LINKED" : "DISMISSED";
+      const done = await tx.$executeRaw`
+        UPDATE "PortalLinkRequest"
+        SET "status" = ${status}, "decidedByUserId" = ${actor.userId},
+            "decidedAt" = GREATEST(now() AT TIME ZONE 'UTC', "createdAt")
+        WHERE "id" = ${id} AND "tenantId" = ${tenantId} AND "status" = 'PENDING'`;
+      if (done !== 1) return fail(LINK_COPY.stale);
+      let autoDismissed = 0;
+      if (decision === "LINK") {
+        autoDismissed = await tx.$executeRaw`
+          UPDATE "PortalLinkRequest"
+          SET "status" = 'DISMISSED', "decidedByUserId" = NULL,
+              "decidedAt" = GREATEST(now() AT TIME ZONE 'UTC', "createdAt")
+          WHERE "tenantId" = ${tenantId} AND "patientId" = ${req.patientId} AND "status" = 'PENDING' AND "id" <> ${id}`;
+      }
+      // Sin email ni nombre de la cuenta en el audit: alcanzan los ids (C-PP6).
+      await auditInTx(tx, {
+        tenantId,
+        actorId: actor.userId,
+        action: decision === "LINK" ? "patient.portalLinkRequest.link" : "patient.portalLinkRequest.dismiss",
+        entity: "Patient",
+        entityId: req.patientId,
+        payload: { requestId: id, ...(autoDismissed ? { autoDismissed } : {}) },
+      });
+      return { kind: "ok", patientId: req.patientId };
+    });
+  } catch (e) {
+    const ro = readOnlyFailure(e);
+    if (ro) return ro;
+    logger.error("patient.portalLinkRequest.resolve.failed", {
+      name: e instanceof Error ? e.name : typeof e,
+      code: e instanceof Prisma.PrismaClientKnownRequestError ? e.code : undefined,
+    });
+    throw e;
+  }
+  if (out.kind === "error") return { ok: false, error: out.error };
+  if (out.kind === "confirm") return { ok: false, error: LINK_COPY.needsMismatchConfirm, code: "needsMismatchConfirm" };
+  revalidatePath(`/pacientes/${out.patientId}`);
+  return { ok: true, data: { status: decision === "LINK" ? "LINKED" : "DISMISSED" } };
 }

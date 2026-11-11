@@ -16,7 +16,8 @@ import { cookies } from "next/headers";
 import { RECOVERY_COOKIE, verifyRecoveryCookie } from "@/lib/recovery-cookie";
 import { env } from "@/lib/env";
 import { ACTIVE_TENANT_COOKIE } from "@/lib/active-tenant-cookie";
-import { addPatient, createEphemeralTenant, ownerClient, uniqueSuffix } from "@/tests/helpers/tenant-factory";
+import { addPatient, createEphemeralTenant, ownerClient, uniqueSuffix, type EphemeralTenant } from "@/tests/helpers/tenant-factory";
+import { PORTAL_CLAIM_COOKIE, makePortalClaimCookie } from "@/lib/portal-claim-token";
 
 const sb = vi.hoisted(() => ({
   calls: [] as Array<{ type: string; token_hash: string }>,
@@ -197,6 +198,56 @@ describe.skipIf(!RUN)("/auth/confirm · GET no consume, POST canjea", () => {
     expect(await db.userProfile.findUnique({ where: { id: intruder.id } })).toBeNull();
     expect((await db.userProfile.findUniqueOrThrow({ where: { id: owner.id } })).email).toBe(owner.email);
     expect(cookies().get(RECOVERY_COOKIE)).toBeUndefined();
+  });
+
+  /** Ficha creada por el turnero (sin email: solo dejó el celular) con su turno, y la prueba `ks_claim` que deja el alta. */
+  async function turneroPatient(t: EphemeralTenant) {
+    const patient = await db.patient.create({
+      data: { tenantId: t.tenantId, firstName: "Turnero", lastName: "Online", documentId: `DNI-${uniqueSuffix()}`, selfCreatedAt: new Date() },
+      select: { id: true },
+    });
+    const booking = await db.booking.create({
+      data: {
+        tenantId: t.tenantId,
+        practitionerId: t.practitionerId,
+        serviceId: t.serviceId,
+        patientId: patient.id,
+        scheduledFor: new Date(Date.now() + 20 * 86_400_000),
+        durationMin: 45,
+        idempotencyKey: `pub:${t.tenantId}:${uniqueSuffix()}`,
+        status: "CONFIRMED",
+      },
+      select: { id: true },
+    });
+    return { patientId: patient.id, cookie: makePortalClaimCookie({ tenantId: t.tenantId, patientId: patient.id, bookingId: booking.id }) };
+  }
+
+  it("[PP-INT-W2-2] H-CLAIM-1: magic link al portal con ks_claim → pedido de vínculo (R1) y la cookie se gasta; fuera del portal no se toca", async () => {
+    // Con `PORTAL_AUTH_MODE=link` (default) /auth/confirm es EL ingreso del portal: sin este enganche, quien sacó turno
+    // dejando solo el celular nunca llegaba a pedir el vínculo (la prueba del turnero se perdía).
+    const t = await createEphemeralTenant(db);
+    try {
+      const u = newUser();
+      const a = await turneroPatient(t);
+      sb.result = { user: { id: u.id, email: u.email, email_confirmed_at: new Date().toISOString() }, error: null };
+
+      // Destino del equipo (el staff en el mismo navegador): la prueba ni se usa ni se gasta.
+      cookies().set(PORTAL_CLAIM_COOKIE, a.cookie);
+      expect(location(await post({ token_hash: HASH, type: "magiclink", next: "/dashboard" }))).toBe("/dashboard");
+      expect(cookies().get(PORTAL_CLAIM_COOKIE)?.value).toBe(a.cookie);
+      expect(await db.portalLinkRequest.count({ where: { tenantId: t.tenantId } })).toBe(0);
+
+      // Destino del portal: ficha sin email → nunca vínculo directo, queda el pedido al consultorio; la cookie, vacía.
+      const r = await post({ token_hash: HASH, type: "magiclink", next: "/portal" });
+      expect(location(r)).toBe("/portal");
+      expect((await db.patient.findUniqueOrThrow({ where: { id: a.patientId } })).userId).toBeNull();
+      const reqs = await db.portalLinkRequest.findMany({ where: { tenantId: t.tenantId, patientId: a.patientId } });
+      expect(reqs.map((x) => [x.userId, x.status])).toEqual([[u.id, "PENDING"]]);
+      expect(cookies().get(PORTAL_CLAIM_COOKIE)?.value ?? "").toBe("");
+      expect(r.headers.getSetCookie().some((c) => c.startsWith(`${PORTAL_CLAIM_COOKIE}=;`))).toBe(true);
+    } finally {
+      await t.cleanup();
+    }
   });
 
   it("POST con parámetros inválidos → link_invalid sin llamar a verifyOtp", async () => {

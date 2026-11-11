@@ -142,6 +142,9 @@ function plan(over: Partial<PlanDTO> = {}): PlanDTO {
       inProcessCents: 0,
       pendingCents: 0,
       creditCents: 0,
+      // [PP-PLANPAY-a] P3: «Falta pagar» = 1.500.000 − 900.000 cobrado.
+      dueCents: 6_000_00,
+      overpaidCents: 0,
       insurerPaidBookings: 0,
     },
     sessions: [

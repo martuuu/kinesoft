@@ -25,13 +25,32 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 // Superficie del paciente, sin Actor: canal service (BYPASSRLS). Ver lib/db.ts#prismaService.
 import { prismaService as prisma } from "@/lib/db";
-import { getPortalUser, listPortalPatients, type PortalPatientRef } from "@/lib/portal-identity-internal";
+import {
+  getPortalUser,
+  listPortalPatients,
+  requirePortalPatient,
+  type PortalPatientRef,
+} from "@/lib/portal-identity-internal";
 import {
   PortalPendingChanges,
+  accountPropagationChanges,
   changedFieldNames,
+  patientAddressFromColumns,
+  pendingAddressFromAccount,
+  pendingAddressText,
+  type AccountPropagationSnapshot,
   type PortalPendingChangesT,
 } from "@/lib/portal-pending-changes";
-import type { PortalProfileDTO } from "@/lib/portal-profile-types";
+import {
+  PORTAL_PROFILE_FIELD_LABELS,
+  type PortalClinicProfileDTO,
+  type PortalProfileDTO,
+} from "@/lib/portal-profile-types";
+import type { PropagationResult } from "@/lib/patient-user-profile-types";
+import { notifyTenantOwners } from "@/lib/notifications-internal";
+import { rateLimit } from "@/lib/rate-limit";
+import { logger } from "@/lib/logger";
+import { liveAddresses, propagationClinics } from "@/lib/patient-user-profile-internal";
 
 /** Vueltas del CAS antes de rendirse. Tres alcanzan para dos carreras seguidas; más sería un loop contra un bug. */
 const MAX_ATTEMPTS = 3;
@@ -124,3 +143,153 @@ export async function loadPortalProfile(): Promise<PortalProfileDTO | null> {
     }),
   };
 }
+
+// ─── PP-ACC (W2): aviso al equipo, propagación desde la cuenta y Perfil del consultorio ──────────────────────────────
+
+/**
+ * Tope de avisos al equipo por (cuenta, consultorio): 3 por hora, la misma clave que `requestPortalProfileChange`
+ * (S24d). Es el aviso lo que se limita, no el pedido: el pedido es UNO por ficha y se fusiona, así que no crece; la
+ * campana sí se llenaría con un loop de guardados.
+ */
+const NOTIFY_LIMIT = { limit: 3, windowMs: 3_600_000 } as const;
+export const portalProfileRateKey = (userId: string, tenantId: string) => `portal-profile:${userId}:${tenantId}`;
+
+/**
+ * Campana del consultorio por un pedido de cambio: profesional asignado, OWNER/ADMIN y quien opera la agenda de todos
+ * (ES4-D9, ES4-Z b7). Con los NOMBRES de los campos, nunca valores (C-PP6). Nunca tira (`notifyTenantOwners`).
+ */
+export async function notifyPortalProfileChange(
+  ref: Pick<PortalPatientRef, "tenantId" | "patientId" | "patient">,
+  fields: readonly string[],
+  origin: "portal" | "account"
+): Promise<void> {
+  const patientName = `${ref.patient.firstName} ${ref.patient.lastName}`.trim();
+  const labels = fields.map((f) => PORTAL_PROFILE_FIELD_LABELS[f] ?? f).join(", ");
+  await notifyTenantOwners({
+    tenantId: ref.tenantId,
+    kind: "SYSTEM",
+    title: `${patientName} pidió actualizar sus datos`,
+    body:
+      origin === "account"
+        ? `Desde su cuenta del portal: ${labels}. Revisalo en su ficha para aprobarlo.`
+        : `Desde el portal: ${labels}. Revisalo en su ficha para aprobarlo.`,
+    link: `/pacientes/${ref.patientId}`,
+    alsoPractitionerId: ref.patient.assignedPractitionerId ?? undefined,
+    alsoAgendaOperators: true,
+  });
+}
+
+/**
+ * D-PP-12/13: después de guardar la cuenta, un pedido de cambio opt-in a cada consultorio elegido. Solo lo que cambió
+ * (`accountPropagationChanges`: nunca nombre, DNI ni email). Un pedido por ficha: `upsertPendingChangeRequest` fusiona
+ * con el PENDING abierto (lo nuevo pisa campo por campo), así que el consultorio siempre ve UN pedido con lo último.
+ *
+ * Autorización: los consultorios salen de las fichas VINCULADAS por `userId` (`listPortalPatients`, la misma regla que
+ * `requirePortalPatient`); un slug que no es del paciente, de una ficha archivada o de un consultorio suspendido se
+ * descarta en silencio (nunca crea un pedido ni dice si existe). Va DESPUÉS del commit de la cuenta: si un pedido
+ * falla, la cuenta queda guardada y el resultado no lo lista en `sentTo` (la pantalla dice a quién se mandó).
+ */
+export async function propagateAccountChange(
+  userId: string,
+  slugs: readonly string[],
+  snap: { before: AccountPropagationSnapshot; after: AccountPropagationSnapshot }
+): Promise<PropagationResult> {
+  const none: PropagationResult = { sentTo: [], fields: [] };
+  if (slugs.length === 0) return none;
+  const raw = accountPropagationChanges(snap);
+  if (!raw) return none;
+  // Mismas reglas que un pedido del portal (topes, `.strict()`): si no pasa, no se manda (no debería: los valores
+  // salen de los schemas de la cuenta, que son iguales o más estrictos).
+  const parsed = PortalPendingChanges.safeParse(raw);
+  if (!parsed.success) {
+    logger.warn("portal.account.propagate_skipped", { reason: "invalid" });
+    return none;
+  }
+  const wanted = new Set(slugs);
+  const refs = (await propagationClinics(userId)).filter((r) => wanted.has(r.tenant.slug));
+  const sentTo: PropagationResult["sentTo"] = [];
+  for (const ref of refs) {
+    const r = await upsertPendingChangeRequest(ref, parsed.data);
+    if (!r.ok) {
+      logger.warn("portal.account.propagate_refused", { tenantSlug: ref.tenant.slug, reason: r.reason });
+      continue;
+    }
+    sentTo.push({ slug: ref.tenant.slug, name: ref.tenant.name });
+    const rl = await rateLimit(portalProfileRateKey(ref.userId, ref.tenantId), NOTIFY_LIMIT);
+    if (rl.ok) await notifyPortalProfileChange(ref, r.fields, "account");
+    logger.info("portal.account.propagated", { tenantSlug: ref.tenant.slug, mode: r.mode, fields: changedFieldNames(parsed.data) });
+  }
+  return { sentTo, fields: sentTo.length ? changedFieldNames(parsed.data) : [] };
+}
+
+/**
+ * Perfil dentro de un consultorio (§5.1): los datos de la ficha de ESTE consultorio + el pedido abierto + los
+ * domicilios de la cuenta (para elegir cuál mandar). null = sin ficha vinculada (o staff, o slug ajeno).
+ * Lecturas acotadas por el par `tenantId` + `patientId` del ref (nunca de la entrada) y la cuenta por `userId`.
+ */
+export async function loadPortalClinicProfile(slug: string): Promise<PortalClinicProfileDTO | null> {
+  const ref = await requirePortalPatient(slug);
+  if (!ref) return null;
+  const { tenantId, patientId } = ref;
+  const [patient, pendingRow, addresses] = await Promise.all([
+    prisma.patient.findFirst({
+      where: { id: patientId, tenantId, userId: ref.userId },
+      select: {
+        firstName: true,
+        lastName: true,
+        documentId: true,
+        phone: true,
+        email: true,
+        dateOfBirth: true,
+        addressLine: true,
+        addressUnit: true,
+        addressCity: true,
+        addressProvinceCode: true,
+        addressPostalCode: true,
+        // Misma fila «activa» que lee el copago y la bandeja del consultorio (id desc / id asc).
+        coverages: { orderBy: { id: "desc" }, take: 1, select: { insurer: true, planName: true, memberId: true } },
+        emergency: { orderBy: { id: "asc" }, take: 1, select: { name: true, relation: true, phone: true } },
+      },
+    }),
+    prisma.patientChangeRequest.findFirst({
+      where: { tenantId, patientId, status: "PENDING" },
+      select: { changes: true, updatedAt: true },
+    }),
+    liveAddresses(ref.userId),
+  ]);
+  if (!patient) return null;
+  const cov = patient.coverages[0] ?? null;
+  const pending = pendingRow ? PortalPendingChanges.safeParse(pendingRow.changes) : null;
+  return {
+    slug: ref.tenant.slug,
+    clinicName: ref.tenant.name,
+    canRequestChanges: ref.surfacesOpen,
+    patient: {
+      firstName: patient.firstName,
+      lastName: patient.lastName,
+      documentId: patient.documentId,
+      phone: patient.phone,
+      email: patient.email,
+      // Fecha de calendario (medianoche UTC, AUDIT §5.11): slice, sin zona.
+      dateOfBirth: patient.dateOfBirth ? patient.dateOfBirth.toISOString().slice(0, 10) : null,
+      coverage: cov ? { insurerName: cov.insurer, planName: cov.planName, memberId: cov.memberId } : null,
+      address: patientAddressFromColumns(patient),
+      emergencyContact: patient.emergency[0] ?? null,
+    },
+    pending:
+      pendingRow && pending?.success
+        ? {
+            fields: changedFieldNames(pending.data),
+            changes: pending.data,
+            updatedAt: pendingRow.updatedAt.toISOString(),
+          }
+        : null,
+    accountAddresses: addresses.map((a) => ({
+      id: a.id,
+      text: pendingAddressText(pendingAddressFromAccount(a)!),
+      label: a.label,
+      isPrimary: a.isPrimary,
+    })),
+  };
+}
+

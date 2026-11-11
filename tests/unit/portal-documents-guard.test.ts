@@ -41,7 +41,45 @@ const BANNED_PATTERN = /clinicalNote|ClinicalNote|clinical-notes|EVOLUTION|amend
  */
 const ACTION_NAME_ONLY: Record<string, RegExp> = {
   "lib/audit.ts": /^\s*"[A-Za-z]+\.[A-Za-z_.]+",?\s*$/,
+  // PP CLAIM-TRN (C-PP3, hallazgo de PP-W2): el reclamo de una ficha creada online exige que NO tenga evoluciones. Es
+  // la única consulta del portal que nombra el modelo: un EXISTS sin columnas que devuelve un booleano, aislado en su
+  // propio archivo. Cualquier otra línea con mención (un SELECT de columnas, un comentario) vuelve a poner esto en rojo.
+  "lib/patient-claim-footprint-internal.ts":
+    /^\s*EXISTS \(SELECT 1 FROM "ClinicalNote" WHERE "tenantId" = \$\{tenantId\} AND "patientId" = \$\{patientId\}\)$/,
 };
+
+/**
+ * Frontera del consumidor de Mercado Pago (INT de PP-W2). C-PP-M2 hace que el portal REINTEGRE al cancelar
+ * (`lib/portal-booking-cancel-internal.ts` → `lib/online-charge-refund-internal.ts`), y el resultado del reintegro
+ * entra por el escritor único del cobro y del turno, `consumeConnectWebhook`: el mismo código que corre el webhook
+ * público, que confirma o reabre turnos y por eso alcanza el motor de turnos (`bookings-core` → `sessions-internal` /
+ * `bookings-constants`). Esos módulos NOMBRAN el modelo de notas (un EXISTS sin columnas para frenar un borrado o un
+ * cambio de paciente con evolución, y comentarios), pero nunca LEEN una nota, y al portal el consumidor solo le
+ * devuelve un estado. La regla 2 literal («ningún archivo alcanzado lo nombra») quedaba incompatible con C-PP-M2.
+ *
+ * Por eso el consumidor es una frontera ACOTADA: la regla 2 literal corre sobre el grafo del portal SIN entrar al
+ * consumidor, y el subárbol del consumidor pasa una regla más fina: ningún módulo HC fuera de la allow-list (regla 1,
+ * que sigue mirando el grafo COMPLETO), nada de leer la nota por Prisma (`tx.clinicalNote.…`, `include`/`select` de la
+ * relación) y todo SQL que nombre la tabla es un `EXISTS (SELECT 1 …)` (un booleano, nunca columnas). Hallazgo para
+ * Martin en `pp-hallazgos.md` (alternativa: que el portal solo pida el reintegro y el resultado entre por el webhook).
+ */
+const CONSUMER_BOUNDARY = "lib/mp-connect/consume.ts";
+/**
+ * Tocar la nota por Prisma: el accessor del modelo para leer (`find*`, `aggregate`, `groupBy`, `count`) o ESCRIBIR
+ * (`create*`, `update*`, `upsert`, `delete*`: fixer de PP-W2, punto 7; escribir una evolución desde algo que alcanza el
+ * portal también es PHI), o la relación en un `include`/`select`.
+ */
+const PRISMA_NOTE_READ =
+  /\.\s*clinicalNotes?\s*\.\s*(find|aggregate|groupBy|count|create|update|upsert|delete)|\bclinicalNotes?\s*:\s*(true|\{)/;
+/** SQL que nombra la tabla: solo como `EXISTS (SELECT 1 FROM …)` (también con un JOIN dentro del EXISTS). */
+const SQL_NOTE_TABLE = /"ClinicalNote"/;
+const SQL_EXISTS_ONLY = /EXISTS \(SELECT 1 FROM "[A-Za-z]+"/;
+
+/** ¿La línea LEE la nota (no solo pregunta si existe)? Lo que la frontera del consumidor no deja pasar. */
+function readsNote(line: string): boolean {
+  if (PRISMA_NOTE_READ.test(line)) return true;
+  return SQL_NOTE_TABLE.test(line) && !SQL_EXISTS_ONLY.test(line);
+}
 
 const PORTAL_DOCUMENTS_INTERNAL = "lib/portal-documents-internal.ts";
 const DOCUMENTOS_FILES = [
@@ -101,9 +139,41 @@ describe("[FC-1e] red del portal: grafo de imports y lectura de documentos", () 
   });
 
   it("[FC-1e] ningún archivo alcanzado desde el portal nombra el modelo de notas (comentarios incluidos)", () => {
-    const reached = closure();
+    // Cache propio con el consumidor como hoja (frontera de arriba): no contamina el cache compartido de los otros `it`.
+    const bounded: SpecCache = new Map([[abs(CONSUMER_BOUNDARY), []]]);
+    const reached = importClosure(portalEntries(), bounded);
+    expect(reached.has(CONSUMER_BOUNDARY)).toBe(true); // la frontera no es letra muerta: el portal sí llega al consumidor
     const offenders = [...reached.keys()].flatMap((f) => mentions(f).map((m) => `${m}\n    vía ${reached.get(f)!.join(" → ")}`));
     expect(offenders, offenders.join("\n")).toEqual([]);
+  });
+
+  it("[PP-INT-W2-1] el subárbol del consumidor de Mercado Pago nunca LEE una nota (solo EXISTS sin columnas)", () => {
+    const sub = importClosure([CONSUMER_BOUNDARY], cache);
+    // Anti falso verde: el subárbol de verdad llega a los módulos que nombran el modelo (si no, esta regla no mira nada).
+    expect([...sub.keys()].some((f) => MENTION.test(read(f)))).toBe(true);
+    const offenders = [...sub.keys()].flatMap((f) =>
+      read(f)
+        .split("\n")
+        .flatMap((l, i) => (readsNote(l) ? [`${f}:${i + 1}: ${l.trim()}\n    vía ${sub.get(f)!.join(" → ")}`] : []))
+    );
+    expect(offenders, offenders.join("\n")).toEqual([]);
+    // La regla rechaza leer columnas o el modelo por Prisma, y acepta el EXISTS (con o sin JOIN adentro).
+    expect(readsNote(`SELECT n."body" FROM "ClinicalNote" n WHERE n."bookingId" = \${id}`)).toBe(true);
+    expect(readsNote(`  const rows = await tx.clinicalNote.findMany({ where })`)).toBe(true);
+    expect(readsNote(`  select: { clinicalNotes: { select: { body: true } } },`)).toBe(true);
+    expect(readsNote(`SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = \${t}) AS "note",`)).toBe(false);
+    expect(readsNote(`? Prisma.sql\`EXISTS (SELECT 1 FROM "Booking" b JOIN "ClinicalNote" cn ON cn."bookingId" = b.id`)).toBe(false);
+  });
+
+  // Fixer de W2 (punto 7): la frontera del consumidor tampoco deja ESCRIBIR la nota por Prisma (crear, editar, upsert
+  // o borrar también es tocar PHI desde una superficie que alcanza el portal).
+  it("[PP-W2F4] la regla fina de la frontera también rechaza create/update/upsert/delete del modelo de notas", () => {
+    for (const op of ["create", "createMany", "update", "updateMany", "upsert", "delete", "deleteMany"]) {
+      expect(readsNote(`  await tx.clinicalNote.${op}({ data })`), op).toBe(true);
+    }
+    expect(readsNote(`  await tx.clinicalNotes . update({ where })`)).toBe(true);
+    // El EXISTS sigue pasando.
+    expect(readsNote(`SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = \${t}) AS "note",`)).toBe(false);
   });
 
   it("la excepción de lib/audit.ts acepta solo nombres de acción (anti falso verde)", () => {
@@ -112,6 +182,17 @@ describe("[FC-1e] red del portal: grafo de imports y lectura de documentos", () 
     expect(re.test(`  // clinicalNote: comentario`)).toBe(false);
     expect(re.test(`import { x } from "@/lib/clinical-notes-internal";`)).toBe(false);
     expect(re.test(`  await tx.clinicalNote.findMany({})`)).toBe(false);
+  });
+
+  it("la excepción de lib/patient-claim-footprint-internal.ts acepta solo el EXISTS sin columnas (anti falso verde)", () => {
+    const re = ACTION_NAME_ONLY["lib/patient-claim-footprint-internal.ts"];
+    const line = `      EXISTS (SELECT 1 FROM "ClinicalNote" WHERE "tenantId" = \${tenantId} AND "patientId" = \${patientId})`;
+    expect(re.test(line)).toBe(true);
+    // La línea real del archivo es exactamente esa forma (si cambia, la excepción deja de cubrirla y el guard avisa).
+    expect(read("lib/patient-claim-footprint-internal.ts").split("\n").filter((l) => MENTION.test(l))).toHaveLength(1);
+    expect(re.test(`      SELECT "body" FROM "ClinicalNote" WHERE "tenantId" = \${tenantId} AND "patientId" = \${patientId}`)).toBe(false);
+    expect(re.test(`      // EXISTS (SELECT 1 FROM "ClinicalNote" WHERE "tenantId" = \${tenantId} AND "patientId" = \${patientId})`)).toBe(false);
+    expect(re.test(`      EXISTS (SELECT "body" FROM "ClinicalNote" WHERE "tenantId" = \${tenantId} AND "patientId" = \${patientId})`)).toBe(false);
   });
 
   // ── Lo que crea FC-2h (lectura + ruta del PDF) ─────────────────────────────────────────────────────────────────

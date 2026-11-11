@@ -70,6 +70,14 @@ import {
 const RUN = process.env.INTEGRATION === "1";
 /** Sentencias de un `submitPublicBooking` sin cobro (rate limit mockeado) antes de T-S1. */
 const SUBMIT_STATEMENTS = 38;
+/**
+ * PP CLAIM-TRN (K-MAIL): el turnero manda ahora el mail de confirmación AL PACIENTE (`booking_confirmed_patient`) con el
+ * turno CONFIRMED. Medido por la recuperación de CLAIM-TRN (11-nov): SELECT Booking, Patient, Practitioner, UserProfile
+ * + INSERT EmailLog (la sede no se lee: el turno de este test no tiene `locationId`; el tenant viaja en el hint del submit).
+ */
+const PATIENT_MAIL_STATEMENTS = 5;
+const PATIENT_MAIL = "booking_confirmed_patient";
+const kindsOf = (mails: ReadonlyArray<{ kind: string }>) => mails.map((m) => m.kind).sort();
 
 /** Días hábiles (no domingo) de 7 a 30 días adelante, en calendario AR. */
 function weekdays(): string[] {
@@ -228,7 +236,8 @@ describe.skipIf(!RUN)("[CF2-TS1] avisos del turno online (campana, mail y push a
     expect(run.result.ok).toBe(true);
     if (!run.result.ok) return;
     expect(await proMails(run.result.data.bookingId)).toBe(0);
-    expect(sent).toEqual([]);
+    // Al profesional, nada (sus canales están apagados); el único mail es el de confirmación al paciente (PP).
+    expect(kindsOf(sent)).toEqual([PATIENT_MAIL]);
     expect(net.loads).toBe(0);
     expect(net.calls).toEqual([]);
     // Ni el sender del push ni el sink del mail corren: ninguna sentencia del aviso de CF2 toca sus tablas.
@@ -237,10 +246,13 @@ describe.skipIf(!RUN)("[CF2-TS1] avisos del turno online (campana, mail y push a
     const queries = recorded().map((e) => e.query);
     const isPatientPushRecipients = (q: string) => /FROM "Membership" m/.test(q) && /"grantCoOwner"/.test(q);
     expect(queries.filter(isPatientPushRecipients)).toHaveLength(1);
-    expect(queries.some((q) => /"PushSubscription"|"EmailLog"/.test(q) && !isPatientPushRecipients(q))).toBe(false);
+    expect(queries.some((q) => /"PushSubscription"/.test(q) && !isPatientPushRecipients(q))).toBe(false);
+    // PP: exactamente UNA sentencia nombra "EmailLog", la del sink del mail al paciente (el `kind` va como parámetro).
+    expect(queries.filter((q) => /"EmailLog"/.test(q))).toHaveLength(1);
     // 38 = lo que hacía el submit (alta sin cobro) ANTES de T-S1, medido con el contador: las preferencias viajan en la
     // lectura del profesional que ya corría y el aviso no toca la base. +1 = la de «Paciente nuevo» de CF4.
-    expect(run.m.statements).toBe(SUBMIT_STATEMENTS + 1);
+    // + PATIENT_MAIL_STATEMENTS = el mail de confirmación al paciente (PP CLAIM-TRN; el submit lo espera, tope 3 s).
+    expect(run.m.statements).toBe(SUBMIT_STATEMENTS + 1 + PATIENT_MAIL_STATEMENTS);
   });
 
   it("[CF2-TS1-2] alta: la fila de la campana ya existe cuando se publica el evento realtime", async () => {
@@ -276,8 +288,9 @@ describe.skipIf(!RUN)("[CF2-TS1] avisos del turno online (campana, mail y push a
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(await proMails(r.data.bookingId)).toBe(1);
-    expect(sent).toHaveLength(1);
-    const mail = sent[0];
+    // Uno al profesional y (PP) la confirmación al paciente; las aserciones de abajo son sobre el del profesional.
+    expect(kindsOf(sent)).toEqual(["booking_created_pro", PATIENT_MAIL].sort());
+    const mail = sent.find((m) => m.kind === "booking_created_pro")!;
     const dayKey = toARDateKey(new Date(req.scheduledFor));
     const url = `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/agenda?date=${dayKey}&view=timeline`;
     expect(mail).toMatchObject({
@@ -302,7 +315,7 @@ describe.skipIf(!RUN)("[CF2-TS1] avisos del turno online (campana, mail y push a
     const r2 = await submitPublicBooking(req);
     expect(r2).toMatchObject({ ok: true, data: { bookingId: r.data.bookingId } });
     expect(await proMails(r.data.bookingId)).toBe(1);
-    expect(sent).toHaveLength(1);
+    expect(kindsOf(sent)).toEqual(["booking_created_pro", PATIENT_MAIL].sort());
   });
 
   it("[CF2-TS1-3] promoción de un PENDING legado con mail prendido → 1 EmailLog", async () => {
@@ -376,7 +389,8 @@ describe.skipIf(!RUN)("[CF2-TS1] avisos del turno online (campana, mail y push a
     expect(payload).toMatchObject({ title: "Nuevo turno online", url: `/agenda?date=${dayKey}&view=timeline`, tag: `booking-${r.data.bookingId}` });
     expect(net.calls[0].body).not.toContain("Rigoberta");
     expect(net.calls[0].body).not.toContain("Zapiola");
-    expect(sent).toEqual([]);
+    // Mail del profesional apagado: solo sale la confirmación al paciente (PP).
+    expect(kindsOf(sent)).toEqual([PATIENT_MAIL]);
   });
 
   it("[CF2-TS1-6] membresía suspendida → ni mail ni push", async () => {

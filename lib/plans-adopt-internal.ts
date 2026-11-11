@@ -13,6 +13,7 @@ import { bookingHasMoney } from "@/lib/plan-pricing";
 import { disciplineLabel } from "@/lib/plan-display";
 import { assertProgramInvariantsInTx, ProgramInvariantViolation } from "@/lib/plan-invariants-internal";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
+import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
 import type { BookingChangeBy } from "@/lib/push-events-logic";
 import { casProgramUpdateInTx, PlanLifecycleStale, sameInstant } from "@/lib/plans-lifecycle-internal";
 import { PLAN_LIFECYCLE_COPY } from "@/lib/plans-lifecycle-state";
@@ -275,6 +276,13 @@ export type AdoptTxOut = {
    * `afterAdoptCommit` (`plans-adopt.ts`) no cambian. Ausente = sin push (fail-safe).
    */
   by?: BookingChangeBy;
+  /**
+   * PP (H-PPA-5, M28): links ACTIVE de turnos que el crédito del plan acaba de cubrir (`collected`, en la misma tx del
+   * commit, `CommitPlanRowsResult.planCreditCancelledLinkIds`). `afterAdoptCommit` vence sus preferencias en MP DESPUÉS
+   * del commit; sin esto el link seguía cobrable hasta su vencimiento (si se pagaba, el consumidor lo tomaba como
+   * duplicado con «Reintegrar»). Ausente = nada que vencer.
+   */
+  expireChargeIds?: string[];
 };
 
 /** CF4 (A.4): `by` del actor para el push al profesional del turno. */
@@ -339,7 +347,14 @@ export async function generateInTx(
       generationId: written.generationId,
     },
   });
-  return { patientId, refs: written.refs, by: bookingChangeByOf(actor), createdBookings: written.createdBookings, adoptedBookings: written.adoptedBookings };
+  return {
+    patientId,
+    refs: written.refs,
+    by: bookingChangeByOf(actor),
+    createdBookings: written.createdBookings,
+    adoptedBookings: written.adoptedBookings,
+    expireChargeIds: written.planCreditCancelledLinkIds,
+  };
 }
 
 function commitProgramOf(rc: ReclassifiedPlan) {
@@ -523,7 +538,7 @@ export async function linkBookingInTx(
     entityId: program.id,
     payload: { bookingId: booking.id, sessionId: session!.id, index: session!.index, bookingStatus: booking.status },
   });
-  return { patientId, refs: written.refs, by: bookingChangeByOf(actor), updatedAt, sessionId: session!.id };
+  return { patientId, refs: written.refs, by: bookingChangeByOf(actor), updatedAt, sessionId: session!.id, expireChargeIds: written.planCreditCancelledLinkIds };
 }
 
 export type AdoptSeriesInput = {
@@ -621,7 +636,7 @@ export async function adoptSeriesInTx(
     entityId: program.id,
     payload: { bookings: assignments.length, sessionsAdded: added, totalSessions, bookingIds: adopted.map((a) => a.bookingId) },
   });
-  return { patientId, refs: written.refs, by: bookingChangeByOf(actor), updatedAt, adopted, totalSessions };
+  return { patientId, refs: written.refs, by: bookingChangeByOf(actor), updatedAt, adopted, totalSessions, expireChargeIds: written.planCreditCancelledLinkIds };
 }
 
 // ─── Sacar del plan (plans.manage) ───────────────────────────────────────────
@@ -728,6 +743,8 @@ export async function removeBookingFromPlanInTx(
  * paciente (detalle del plan, Seguimiento).
  */
 export async function afterAdoptCommit(tenantId: string, out: AdoptTxOut): Promise<void> {
+  // H-PPA-5: best effort (nunca tira); un link anulado igual ya no se acepta (guard + consumidor).
+  if (out.expireChargeIds?.length) await expirePreferencesBestEffort(tenantId, out.expireChargeIds);
   await afterBookingsCommitted(tenantId, out.refs, { by: out.by });
   revalidatePath(`/pacientes/${out.patientId}`);
   revalidatePath("/seguimiento");

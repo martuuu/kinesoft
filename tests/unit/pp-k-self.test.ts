@@ -62,6 +62,7 @@ function charge(over: Partial<SelfServiceChargeInput> = {}): SelfServiceChargeIn
     mpStatus: "approved",
     refundState: null,
     refundRequestedAt: null,
+    refundedCents: 0,
     accountStatus: "ACTIVE",
     ...over,
   };
@@ -269,6 +270,19 @@ describe("[PP-K-SELF] decideCancelMode", () => {
         cancelIn({}, { ...viaMp, copagoStatus: "REFUNDED", charges: [{ ...full, status: "REFUNDED" }] }),
       ).mode,
     ).toBe("cancel");
+  });
+
+  // Bajo del revisor de W2: un reintegro PARCIAL hecho en Mercado Pago (F4: llega como `approved` sin transición) deja
+  // el cobro PAID por menos de lo que dice. El reintegro automático es TOTAL con la misma clave: MP lo rechazaría o
+  // devolvería de más. Lo resuelve el consultorio.
+  it("[PP-W2F3] un cobro con reintegro parcial (refundedCents > 0) → contact con `partial-refund`", () => {
+    const d = decideCancelMode(cancelIn({}, { charges: [charge({ refundedCents: 1 })] }));
+    // Basura en el número: no es «sin reintegro» (fail closed).
+    expect(decideCancelMode(cancelIn({}, { charges: [charge({ refundedCents: Number.NaN })] }))).toMatchObject({ blockers: ["partial-refund"] });
+    expect(d).toEqual({ mode: "contact", reason: "blocked", blockers: ["partial-refund"] });
+    expect(cancelContactNote({ mode: "contact", reason: "blocked", blockers: ["partial-refund"] })).toMatch(
+      /^Ya te devolvimos una parte de este pago\. Para cancelarlo, escribile al consultorio\.$/,
+    );
   });
 
   it("[PP-KSELF12] cada bloqueo fail-closed de C-PP-M2 → contact con su motivo", () => {
@@ -479,6 +493,7 @@ describe("[PP-K-SELF] copy", () => {
       "legacy-payment",
       "charge-authorized",
       "refund-blocked",
+      "partial-refund",
       "mp-off",
       "account-inactive",
     ];

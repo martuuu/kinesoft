@@ -8,7 +8,7 @@ import { SecretBoxError } from "@/lib/secret-box";
 import { expirePreferencesBestEffort, refreshAccountToken, type MpAccountRef } from "@/lib/mp-connect/account-client";
 import { markAccountReauthRequired } from "@/lib/mp-connect/accounts-internal";
 import { notifyMpReauth } from "@/lib/mp-connect/reauth-notify-internal";
-import { retryPendingDuplicateRefunds } from "@/lib/online-charge-refund-internal";
+import { retryPendingDuplicateRefunds, retryPendingPatientRefunds } from "@/lib/online-charge-refund-internal";
 import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
 
 /**
@@ -34,6 +34,10 @@ import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
  *   2b. **Reintegros de duplicados pendientes** (CF5 MPW, D-CF5-8): los que el webhook no llegó a hacer (presupuesto de
  *      5 s, MP caído, cuenta a reconectar) se reintentan con la MISMA clave de idempotencia (MP no devuelve dos veces),
  *      dentro de lo que quede del presupuesto. Antes de la purga: necesita la credencial.
+ *   2c. **Reintegros del paciente** (PP CXL, C-PP-M2): los que pidió el portal al cancelar en plazo y no cerraron
+ *      (`requested` de más de 15 min o `failed` reintentable, hasta 7 días) se vuelven a pedir con la MISMA clave; los
+ *      agotados avisan «Reintegro sin hacer» al dueño de la cuenta. Corre también con el modo off: el agotamiento (y su
+ *      aviso) no necesita a Mercado Pago, solo el POST, que con el modo off no sale.
  *   3. **Purga**: credenciales con `purgeAfter` pasado (desconectar = +7 días), de cuentas no ACTIVE y sin cobros
  *      vivos (ACTIVE/AUTHORIZED: un pago en proceso todavía necesita el token para volver a pedirlo). Va DESPUÉS de los
  *      vencidos a propósito (el contrato los lista al revés): así un cobro vencido hoy no deja la credencial para
@@ -244,6 +248,19 @@ export async function runMpConnectMaintenance(
       }
     } else out.truncated = true;
   }
+
+  // ── 2c. Reintegros automáticos del paciente (PP CXL, C-PP-M2) ──
+  // Mismo criterio que 2b para el resultado: `MpConnectCronResult` no cambia (C-TP13); lo que no salió suma a `errors`.
+  if (!overBudget()) {
+    try {
+      const r = await retryPendingPatientRefunds(now, Math.max(0, deadline - Date.now()), { ...opts, mpEnabled: mode !== "off" });
+      out.errors += r.failed;
+      if (r.retried || r.failed || r.exhausted) logger.info("cron.mp_connect.patient_refunds", r);
+    } catch (err) {
+      out.errors++;
+      logger.warn("cron.mp_connect.patient_refunds_failed", { error: errCode(err) });
+    }
+  } else out.truncated = true;
 
   // ── 3. Purga ── (siempre, también con el modo off: es borrar secretos que ya no se usan)
   if (!overBudget()) {

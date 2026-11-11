@@ -86,7 +86,10 @@ const BUDGET = {
   createPlanTx: 1,
   previewPlan: 30,
   listOpenSessions: 18,
-  getPlanDetail: 13,
+  // PP-W2 (11-nov, H-PPA-4 / fila 78): 13 → 14, misma decisión que `FULL_PROFILE_STATEMENTS` (pf2-profile-budget): el
+  // dinero del plan de M28 (`planMoneyByProgramInTx`, UNA sentencia por lote) para que el saldo vea el crédito de un
+  // pago por adelantado. Medido 14 en el Docker local.
+  getPlanDetail: 14,
   agendaPct: 0.05,
   /**
    * Sentencias FIJAS que suma la proyección C9 (lib/agenda-plan-projection-internal.ts) cuando la semana tiene turnos

@@ -29,6 +29,24 @@ import {
 /** D-PP-5: cambios de día y horario que el paciente puede hacer solo, por turno (C-PP-M3; los cuenta el audit). */
 export const PORTAL_RESCHEDULE_MAX = 2;
 
+/**
+ * Nombre del audit de la reprogramación del paciente (contrato de K-SELF, fila 26 de los hallazgos de PP). RSC lo
+ * escribe; CXL y MGA lo leen para el tope de 2 (D-PP-5) y para A1 (`rescheduledOutsideCancelWindow`). Payload
+ * `{ fromScheduledFor, toScheduledFor }` en ISO. INT de W2: UNA constante (CXL y RSC tenían una cada uno, con el mismo
+ * string); si alguien la cambia de un lado, A1 dejaba de ver las reprogramaciones sin que nada fallara.
+ */
+export const PORTAL_RESCHEDULE_AUDIT_ACTION = "booking.portal.reschedule";
+
+/**
+ * B5 / H-RSC-1 (INT de PP-W2): el valor que va en `attendingAt` de `CancelModeInput` y `RescheduleInput`. «Llegó» de
+ * Recepción escribe `arrivedAt` (`lib/reception-state.ts`); `calledAt` es «Llamar» y `attendingAt` «En atención».
+ * K-SELF modeló B5 solo con `attendingAt`, así que con plazo 0 un paciente marcado «Llegó» (sentado en la sala) todavía
+ * podía cancelar con reintegro. Cualquiera de las tres marcas cierra la autogestión. Una sola regla para CXL, RSC y MGA.
+ */
+export function portalReceptionMark(b: { arrivedAt: Date | null; calledAt: Date | null; attendingAt: Date | null }): Date | null {
+  return b.attendingAt ?? b.calledAt ?? b.arrivedAt;
+}
+
 /** Techo de los plazos (CHECK de M27 `Tenant_portal*MinMinutes_check`: 0..20160 = 14 días). */
 export const PORTAL_WINDOW_MAX_MINUTES = 20_160;
 
@@ -147,6 +165,9 @@ function cancelBlockers(m: CancelMoneyInput, now: Date): CancelBlockReason[] {
       now,
     });
     if (blocked) found.add("refund-blocked");
+    // Un valor que no es un entero 0 (basura, negativo o un parcial) no es «sin reintegro»: fail closed, como
+    // `imputationBlocker`.
+    if (!Number.isInteger(c.refundedCents) || c.refundedCents !== 0) found.add("partial-refund");
   }
   if (copagoCollectedManually(m)) found.add("manual-copago");
   if (m.insurerPaidAt != null) found.add("insurer-paid");

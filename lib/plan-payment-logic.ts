@@ -32,7 +32,7 @@ import {
   MIN_ONLINE_CHARGE_CENTS,
   type ChargeStatus,
 } from "@/lib/online-charge-logic";
-import { PAYMENT_LINK_COPY } from "@/lib/online-payments-copy";
+import { PAYMENT_LINK_COPY, REFUND_COPY } from "@/lib/online-payments-copy";
 
 // ── Modo de cobro del plan (M28 · decisión 8) ───────────────────────────────────────────────────────────────────────
 
@@ -685,8 +685,9 @@ export const PLAN_PAY_COPY = {
   capped: (dueCents: number) =>
     `Mercado Pago cobra hasta ${formatARS(MAX_ONLINE_CHARGE_CENTS)} por pago. Faltan ${formatARS(dueCents)}: el resto se paga después.`,
   /** P1: el reintegro parcial es M29 (sin prometer fecha). */
-  planConsumed:
-    "Este pago ya cubrió sesiones realizadas o cobradas: no se puede reintegrar entero. El reintegro parcial todavía no está disponible.",
+  planConsumed: REFUND_COPY.planConsumed,
+  /** [E-4] (H-PPA-3): el reprecio a «sin precio» de un plan con pagos por adelantado (`repricePlanInTx`). */
+  hasPlanPayments: "Este plan tiene pagos por adelantado: no puede quedar sin precio.",
   coveredByPlan: "Pagado con el plan",
   partlyByPlan: (cents: number) => `Parte paga con el plan ${formatARS(cents)}`,
 } as const satisfies {

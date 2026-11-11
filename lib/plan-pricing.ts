@@ -371,6 +371,16 @@ export type PlanBalance = {
   pendingCents: number;
   /** cobrado − devengado, si es positivo. */
   creditCents: number;
+  /**
+   * PP M28 (P3, §10.3): «Falta pagar» = max(0, pactado − cobrado − en proceso), contra lo PACTADO (no contra lo
+   * devengado como `pendingCents`). null = sin precio. Sale de la misma fórmula que `planDueCents` de
+   * `lib/plan-payment-logic.ts` (K-PAY-2: una sola fórmula; paridad fijada en `[PP-PLANPAY-a U1]`). No se importa de
+   * allá a propósito: este módulo lo usa el cliente (`components/planes/plan-booking-groups.ts`) y la lógica del pago
+   * arrastraría el copy de Mercado Pago al bundle, además de un ciclo de imports.
+   */
+  dueCents: number | null;
+  /** PP M28 (P3): «Saldo a favor» = max(0, cobrado − pactado); se muestra solo si > 0. Sin precio = 0. */
+  overpaidCents: number;
 };
 
 /**
@@ -407,6 +417,14 @@ export function planBalance(input: {
   }[];
   /** `TreatmentProgram.status`. Solo CANCELLED cambia algo (pactado = devengado). */
   programStatus?: "ACTIVE" | "COMPLETED" | "PAUSED" | "CANCELLED";
+  /**
+   * PP M28 (diseño §2.6): crédito del plan sin aplicar = Σ pagos del plan PAID − Σ asignaciones vivas (E-2, derivado;
+   * `planMoneyByProgramInTx`). Suma a `collectedCents`. Opcional: sin él el saldo es el de siempre (K-PAY-2:
+   * `planPaymentView` llama SIN esto y lo suma ella; pasarlo también contaría el crédito dos veces).
+   */
+  planCreditCents?: number;
+  /** PP M28: Σ pagos del plan AUTHORIZED. Suma a `inProcessCents`. */
+  planChargesInProcessCents?: number;
 }): PlanBalance {
   const { pricing, sessions, bookings } = input;
   const accruedCents = sessions.reduce((a, s) => a + (s.completed ? s.priceCents ?? 0 : 0), 0);
@@ -433,6 +451,16 @@ export function planBalance(input: {
     // AUTHORIZED con seña: lo que Mercado Pago retiene es el resto (el link o el turnero cobran copago − seña).
     else if (b.paymentStatus === "AUTHORIZED") inProcessCents += Math.max(0, (b.copagoCents ?? 0) - deposit);
   }
+  // PP M28 (§2.6): cada peso de un pago del plan está en UNA de tres partes y se cuenta una vez: asignado a un turno
+  // cubierto entero (adentro de su copago PAID, arriba), asignado en parte (adentro de `onlineDepositCents` del no PAID,
+  // arriba) o sin asignar (este crédito). Un entero no negativo: un float acá sería un `Number()*100` en algún lado.
+  const planCredit = input.planCreditCents ?? 0;
+  const planInProcess = input.planChargesInProcessCents ?? 0;
+  if (!Number.isSafeInteger(planCredit) || planCredit < 0 || !Number.isSafeInteger(planInProcess) || planInProcess < 0) {
+    throw new RangeError("planBalance: crédito o pagos en proceso del plan inválidos");
+  }
+  collectedCents += planCredit;
+  inProcessCents += planInProcess;
   const diff = accruedCents - collectedCents;
   return {
     agreedCents,
@@ -441,5 +469,7 @@ export function planBalance(input: {
     inProcessCents,
     pendingCents: Math.max(0, diff),
     creditCents: Math.max(0, -diff),
+    dueCents: agreedCents == null ? null : Math.max(0, agreedCents - collectedCents - inProcessCents),
+    overpaidCents: agreedCents == null ? 0 : Math.max(0, collectedCents - agreedCents),
   };
 }

@@ -6,7 +6,9 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { prismaService as prisma } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { authErrorPath, safeNext } from "@/lib/safe-next";
-import { linkPortalPatientsOnSignIn } from "@/lib/portal-link-internal";
+import { isPortalSignInNext, linkPortalPatientsOnSignIn } from "@/lib/portal-link-internal";
+import { consumePortalClaimOnSignIn } from "@/lib/portal-claim";
+import { PORTAL_CLAIM_COOKIE, portalClaimClearCookieOptions } from "@/lib/portal-claim-token";
 import { ACTIVE_TENANT_COOKIE, ACTIVE_TENANT_COOKIE_OPTIONS } from "@/lib/active-tenant-cookie";
 import { oauthCallbackErrorCode, oauthProfileFromUser } from "@/lib/identity/oauth-profile";
 import { sessionModeCookie } from "@/lib/supabase/session-mode";
@@ -113,9 +115,15 @@ export async function GET(req: Request) {
 
   // IAM-0a: la vinculación vive en `lib/portal-link-internal.ts` (testeable contra Postgres; una ruta de Next no puede
   // exportar helpers). Sin email verificado no vincula (lo vuelve a chequear el helper). Nunca tira.
+  // PP CLAIM-TRN (C-PP3, R1): la prueba `ks_claim` que dejó el turnero se canjea ANTES del vínculo por email, así el
+  // pedido de vínculo queda atado al turno de la prueba. Solo con destino al portal; nunca tira ni cambia el destino.
+  if (emailVerified) await consumePortalClaimOnSignIn({ id: user.id, email, emailVerified }, next);
   if (emailVerified) await linkPortalPatientsOnSignIn({ id: user.id, email, emailVerified }, next);
 
   const res = NextResponse.redirect(new URL(next, url.origin));
+  // Una prueba se usa una vez (M3 del fixer de W1): con destino al portal se borra aunque no se haya canjeado (p. ej.
+  // email sin verificar). `consumePortalClaimOnSignIn` ya la borra por `cookies()`; esto es idempotente.
+  if (isPortalSignInNext(next)) res.cookies.set(PORTAL_CLAIM_COOKIE, "", portalClaimClearCookieOptions());
   res.cookies.set(ACTIVE_TENANT_COOKIE, "", { ...ACTIVE_TENANT_COOKIE_OPTIONS, maxAge: 0 });
   const sessionPref = sessionModeCookie("persistent");
   res.cookies.set(sessionPref.name, sessionPref.value, sessionPref.options);

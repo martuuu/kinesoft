@@ -40,6 +40,7 @@ import { maintenanceMode } from "@/lib/maintenance";
 import { runSaasBilling, type SaasBillingRunResult } from "@/lib/saas-billing-internal";
 import { storageSweepPending } from "@/lib/storage-internal";
 import { runMpConnectMaintenance, type MpConnectCronResult } from "@/lib/mp-connect/cron-internal";
+import { runPortalOtpPurge } from "@/lib/portal-auth-internal";
 import {
   healthDigestFindings,
   healthDigestKey,
@@ -138,7 +139,7 @@ async function stage<T>(name: string, fn: () => Promise<T>): Promise<DailyStage<
  * Etapas en orden: cobros (precios con vigencia → suscripciones → cargos del período → vencidos/al día → mails) →
  * invitaciones → recordatorios de prueba → resumen de salud → Mercado Pago de los consultorios (`mp_connect`, T5
  * C-TP13: refresh de tokens, vencidos, links de turnos cancelados, purga de credenciales) → barrido de `pending/` del
- * Storage. Si los cobros agotan su presupuesto, cortan y siguen mañana (`truncated`); los demás jobs corren igual.
+ * Storage → purga de los códigos del portal (PP, B-4 de M27). Si los cobros agotan su presupuesto, cortan y siguen mañana (`truncated`); los demás jobs corren igual.
  * `mp_connect` tiene su propio presupuesto (8 s, cada refresh es una llamada a MP) y corta con `truncated`. El barrido
  * va ÚLTIMO y con lo que quede del presupuesto de 45 s (es mantenimiento: si hoy no entra, entra mañana).
  */
@@ -149,6 +150,7 @@ export async function runDaily(now: Date): Promise<{
   healthDigest: DailyStage<HealthDigestResult>;
   mpConnect: DailyStage<MpConnectCronResult>;
   storagePending: DailyStage<StoragePendingSweepResult>;
+  portalOtpPurge: DailyStage<{ deleted: number }>;
 }> {
   // Reloj real (no `now`): el presupuesto es de la ejecución de la función, no del día lógico del cron.
   const deadlineAtMs = Date.now() + DAILY_BUDGET_MS;
@@ -158,7 +160,10 @@ export async function runDaily(now: Date): Promise<{
   const healthDigest = await stage("health_digest", () => runHealthDigest(now));
   const mpConnect = await stage("mp_connect", () => runMpConnectMaintenance(now));
   const storagePending = await stage("storage_pending", () => runStoragePendingSweep(now, deadlineAtMs));
-  return { billing, invitations, trialReminders, healthDigest, mpConnect, storagePending };
+  // PP (B-4 de M27): challenges del código del portal de más de 2 días (los contadores de C-PP2 miran 1 h; `[PP-OTP17]`).
+  // Una sola sentencia y sin PHI; va al final porque es mantenimiento puro (si hoy no corre, se purga mañana).
+  const portalOtpPurge = await stage("portal_otp_purge", () => runPortalOtpPurge());
+  return { billing, invitations, trialReminders, healthDigest, mpConnect, storagePending, portalOtpPurge };
 }
 
 // ── 0b. Barrido de subidas firmadas sin confirmar (T4 FC-2i, C-FC10) ──────────────────────────────────────────

@@ -35,6 +35,7 @@ import {
   makePortalClaimMailToken,
   portalClaimClearCookieOptions,
   portalClaimCookieOptions,
+  portalClaimCookieTtlS,
   verifyPortalClaimCookie,
   verifyPortalClaimMailToken,
 } from "@/lib/portal-claim-token";
@@ -255,5 +256,24 @@ describe("[PP-KTOK16] comparación en tiempo constante", () => {
     const src = readFileSync("lib/portal-claim-token.ts", "utf8");
     expect(src).toMatch(/timingSafeEqual\(/);
     expect(src).not.toMatch(/(mac|got|expected|sig)\s*[!=]==\s*(mac|got|expected|sig|sign)/);
+  });
+});
+
+// Bajo del revisor de W2 (default del orquestador): `ks_claim` no tiene que vivir más que el turno que la originó. Un
+// turno a 30 min deja una cookie de 30 min (firma y `maxAge`), y un turno que ya pasó no deja cookie.
+describe("[PP-W2F5] ks_claim recortada al turno: min(2 h, scheduledFor − ahora)", () => {
+  it("el TTL y el `exp` firmado se recortan; con el turno lejos quedan en 2 h", () => {
+    const ttl = portalClaimCookieTtlS;
+    expect(ttl(new Date(NOW + 30 * 60_000), NOW)).toBe(30 * 60);
+    expect(ttl(new Date(NOW + 5 * HOUR), NOW)).toBe(PORTAL_CLAIM_COOKIE_TTL_S);
+    expect(ttl(new Date(NOW - 1000), NOW)).toBeLessThanOrEqual(0);
+    const v = makePortalClaimCookie({ ...IDS, now: NOW, notAfter: new Date(NOW + 30 * 60_000) });
+    expect(verifyPortalClaimCookie(v, { now: NOW + 29 * 60_000 }).ok).toBe(true);
+    expect(verifyPortalClaimCookie(v, { now: NOW + 31 * 60_000 })).toEqual(bad("expired"));
+    expect(portalClaimCookieOptions(30 * 60).maxAge).toBe(30 * 60);
+    expect(portalClaimCookieOptions(10 * HOUR / 1000).maxAge).toBe(PORTAL_CLAIM_COOKIE_TTL_S);
+    // Un turno que ya llegó no deja cookie: la función tira y el caller no la emite (mira el TTL antes).
+    expect(() => makePortalClaimCookie({ ...IDS, now: NOW, notAfter: new Date(NOW) })).toThrow();
+    expect(portalClaimCookieOptions().maxAge).toBe(PORTAL_CLAIM_COOKIE_TTL_S);
   });
 });

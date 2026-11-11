@@ -11,7 +11,9 @@ import { logger } from "@/lib/logger";
 import { confirmContinuePath, isConfirmPostAllowed, parseConfirmParams } from "@/lib/auth-confirm-internal";
 import { RECOVERY_COOKIE, RECOVERY_TTL_S, makeRecoveryCookieValue } from "@/lib/recovery-cookie";
 import { SUPABASE_COOKIE_OPTIONS } from "@/lib/supabase/cookie-options";
-import { linkPortalPatientsOnSignIn } from "@/lib/portal-link-internal";
+import { isPortalSignInNext, linkPortalPatientsOnSignIn } from "@/lib/portal-link-internal";
+import { consumePortalClaimOnSignIn } from "@/lib/portal-claim";
+import { PORTAL_CLAIM_COOKIE, portalClaimClearCookieOptions } from "@/lib/portal-claim-token";
 import { ACTIVE_TENANT_COOKIE, ACTIVE_TENANT_COOKIE_OPTIONS } from "@/lib/active-tenant-cookie";
 
 export const runtime = "nodejs";
@@ -124,6 +126,10 @@ export async function POST(req: Request) {
     return NextResponse.redirect(new URL("/login?error=oauth_failed", url.origin), 303);
   }
 
+  // PP CLAIM-TRN (C-PP3, R1): con `PORTAL_AUTH_MODE=link` (el default) este es EL ingreso del portal. La prueba
+  // `ks_claim` del turnero se canjea antes del vínculo por email (el pedido R1 queda atado al turno). Sin email
+  // verificado el reclamo rechaza solo, pero la cookie se gasta igual (una prueba, un intento). Nunca tira.
+  await consumePortalClaimOnSignIn({ id: user.id, email: user.email, emailVerified: !!user.email_confirmed_at }, params.next);
   // IAM-3c: el magic link del portal vincula la ficha (Patient.userId) del consultorio del `next` (§5.8). Nunca tira.
   await linkPortalPatientsOnSignIn({ id: user.id, email: user.email, emailVerified: !!user.email_confirmed_at }, params.next);
   // Decisión 6 (14-oct): todo inicio de sesión limpia el consultorio activo; si hay más de uno, la app pregunta.
@@ -140,5 +146,8 @@ export async function POST(req: Request) {
   }
 
   // 303: el navegador sigue con un GET (un 307 repetiría el POST en el destino).
-  return NextResponse.redirect(new URL(params.next, url.origin), 303);
+  const res = NextResponse.redirect(new URL(params.next, url.origin), 303);
+  // Idempotente con el borrado de `consumePortalClaimOnSignIn` (por `cookies()`): con destino al portal no queda prueba.
+  if (isPortalSignInNext(params.next)) res.cookies.set(PORTAL_CLAIM_COOKIE, "", portalClaimClearCookieOptions());
+  return res;
 }

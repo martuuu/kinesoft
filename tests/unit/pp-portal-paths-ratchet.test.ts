@@ -18,8 +18,8 @@ import { join, relative } from "path";
  * No cuenta `lib/portal-paths.ts` (es la fuente) ni los tests.
  */
 
-/** Medido por el integrador de W1 (11-nov, sobre 87ac7f6 + W1). Solo baja. */
-const MAX_FILES = 26;
+/** Medido por el integrador de W1 (11-nov, sobre 87ac7f6 + W1): 26. INT de W2: 25 (ACC migró `lib/portal-profile.ts`). Solo baja. */
+const MAX_FILES = 25;
 
 /** Los que hoy arman `/portal…` a mano. Al migrar uno: sacarlo de acá y bajar `MAX_FILES`. */
 const KNOWN = [
@@ -43,7 +43,6 @@ const KNOWN = [
   "lib/patients.ts",
   "lib/portal-auth-internal.ts",
   "lib/portal-link-internal.ts",
-  "lib/portal-profile.ts",
   "lib/portal-vincular-copy.ts",
   "lib/portal-vincular.ts",
   "lib/portal-whatsapp-consent.ts",

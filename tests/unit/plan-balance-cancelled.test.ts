@@ -19,7 +19,8 @@ describe("planBalance · pactado de un plan CANCELLED", () => {
     const active = planBalance({ pricing, sessions, bookings, programStatus: "ACTIVE" });
     const cancelled = planBalance({ pricing, sessions, bookings, programStatus: "CANCELLED" });
     expect(active.agreedCents).toBe(1_200_000);
-    expect(cancelled).toEqual({ ...active, agreedCents: 400_000 });
+    // [PP-PLANPAY-a] P3: «Falta pagar» sale del pactado, así que acompaña al pactado (400.000 − 400.000 cobrado = 0).
+    expect(cancelled).toEqual({ ...active, agreedCents: 400_000, dueCents: 0 });
   });
 
   it("PER_SESSION cancelado: pactado = devengado (no precio × vivas)", () => {

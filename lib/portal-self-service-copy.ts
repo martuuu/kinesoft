@@ -196,6 +196,7 @@ export function notifiedNote(o: {
 const BLOCKER_LEAD: Readonly<Record<CancelBlockReason, string>> = {
   "charge-authorized": "Tenés un pago de este turno que Mercado Pago todavía está procesando.",
   "refund-blocked": "El pago de este turno tiene un trámite abierto en Mercado Pago.",
+  "partial-refund": "Ya te devolvimos una parte de este pago.",
   "manual-copago": "Este turno ya tiene un pago registrado en el consultorio.",
   "insurer-paid": "Tu obra social o prepaga ya pagó este turno.",
   "legacy-payment": "Este turno tiene un pago anterior que tiene que revisar el consultorio.",

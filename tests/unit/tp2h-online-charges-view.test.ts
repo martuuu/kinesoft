@@ -17,7 +17,7 @@ import {
 } from "@/lib/online-charges-view";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUv"; // 22
-const F0 = { duplicate: false, amountMismatch: false, lapsed: null, duplicateRefund: null, refundState: null, refundRequestedAt: null, refundedCents: 0 } as const;
+const F0 = { duplicate: false, amountMismatch: false, lapsed: null, duplicateRefund: null, refundState: null, refundRequestedAt: null, refundedCents: 0, portalRefundOpen: false } as const;
 
 function row(over: Partial<OnlineChargeRow> = {}): OnlineChargeRow {
   return {

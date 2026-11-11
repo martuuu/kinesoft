@@ -69,7 +69,10 @@ const ListInput = z.object({
   cursor: z.string().max(200).optional(),
 });
 
-/** El `select` exacto: nada de `rawPayload` entero (solo sus banderas), `idempotencyKey`, preferencia ni credencial. */
+/**
+ * El `select` exacto: nada de `rawPayload` entero (solo sus banderas), `idempotencyKey` (se lee solo para
+ * `chargeSourceOf` y no sale), preferencia ni credencial.
+ */
 const CHARGE_SELECT = {
   id: true,
   origin: true,
@@ -99,6 +102,10 @@ const CHARGE_SELECT = {
   imputedKind: true,
   imputedAt: true,
   cancelReason: true,
+  // PP (PAY): `chargeSourceOf` reduce la key a «desde el portal» y `programId` a «Pago del plan»; ninguno de los dos
+  // llega al DTO (C-TP9).
+  idempotencyKey: true,
+  programId: true,
   booking: {
     select: { status: true, scheduledFor: true, paymentStatus: true, copagoPaymentMethod: true, copagoCollectedById: true },
   },
@@ -142,6 +149,8 @@ function rowOf(c: ChargeRecord): OnlineChargeRow {
     // La columna es el enum `OnlineChargeKind`, pero el CHECK de M26 la cierra a FULL | DEPOSIT (nunca FREE).
     imputedKind: c.imputedKind === "FULL" || c.imputedKind === "DEPOSIT" ? c.imputedKind : null,
     cancelReason: c.cancelReason,
+    idempotencyKey: c.idempotencyKey,
+    programId: c.programId,
     booking: c.booking
       ? {
           status: c.booking.status,

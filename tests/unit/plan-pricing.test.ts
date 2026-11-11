@@ -434,6 +434,9 @@ describe("planBalance (P7)", () => {
       inProcessCents: 500_000,
       pendingCents: 0,
       creditCents: 0,
+      // [PP-PLANPAY-a] P3: «Falta pagar» contra lo pactado (1.500.000 − 1.000.000 − 500.000) y sin «Saldo a favor».
+      dueCents: 0,
+      overpaidCents: 0,
     });
   });
 

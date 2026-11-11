@@ -23,7 +23,7 @@
  *     only callable from a server context that has already validated a
  *     Supabase session.
  */
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { z } from "zod";
 // No-Actor surface (anonymous turnero) → service channel (BYPASSRLS). See lib/db.ts#prismaService.
 import { NotificationKind, Prisma } from "@prisma/client";
@@ -81,12 +81,22 @@ import { notifyPractitionerOfOnlineBooking, type ProNotifyOutcome } from "@/lib/
 import {
   PUBLIC_BOOKING_SWITCH_SELECT,
   PUBLIC_PARTICULAR_CHARGE_NOTE,
+  TURNERO_SELF_SESSION_ERROR,
+  isClaimableTurneroBooking,
   isPublicTurneroOpen,
+  notifyPatientOfOnlineBooking,
   promoteHeldPublicBookingInTx,
   releaseOwnExpiredPublicHold,
   resolvePublicPatient,
+  resolveTurneroSelf,
   turneroWhatsAppActive,
+  type PatientNotifyOutcome,
+  type TurneroSelf,
 } from "@/lib/public-booking-internal";
+// PP (CLAIM-TRN, C-PP3): prueba de reclamo `ks_claim`, pedido de vínculo (R1) y link de gestión del resultado (R7).
+import { PORTAL_CLAIM_COOKIE, makePortalClaimCookie, portalClaimCookieOptions, portalClaimCookieTtlS } from "@/lib/portal-claim-token";
+import { requestPortalLinkForAccount } from "@/lib/portal-link-internal";
+import { bookingManageLinkPath, signBookingManageToken } from "@/lib/booking-manage-token";
 import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
 import { missingTurneroReason } from "@/lib/public-wizard-state";
 import { publicPractitionerWhere } from "@/lib/public-booking-read-internal";
@@ -583,6 +593,15 @@ export async function submitPublicBooking(
   // General → `notes`), nunca del request. Antes de `resolvePublicPatient`: un submit incompleto no crea la ficha.
   const missingReason = missingTurneroReason(data.patient, tenant.vertical);
   if (missingReason) return { ok: false, ...missingReason };
+  // PP (C-PP3, D-PP-10): «Para mí» exige una cuenta de paciente usable ANTES de escribir nada (ni ficha ni turno). Sin
+  // `forWhom` (turnero anónimo) o con «Para otra persona» no se lee la sesión: no hay nada que vincular.
+  let self: TurneroSelf | null = null;
+  if (data.forWhom === "self") {
+    self = await resolveTurneroSelf(tenant.id);
+    if (!self) return { ok: false, error: TURNERO_SELF_SESSION_ERROR };
+  }
+  /** PP (C-PP3): solo el turnero anónimo deja prueba de reclamo; «Para mí» vincula en la tx y «Para otra persona» nunca. */
+  const proofAllowed = !self && data.forWhom !== "other";
 
   const service = await prisma.service.findFirst({
     where: { id: data.serviceId, tenantId: tenant.id },
@@ -648,7 +667,41 @@ export async function submitPublicBooking(
    * la vez dentro de la misma ventana de 3 s; cada uno tiene su tope y nunca tira). null = no avisa.
    */
   let patientPush: Promise<PushEventsOutcome> | null = null;
-  const awaitNotifies = () => Promise.all([proNotify, patientPush]);
+  /**
+   * PP (K-MAIL → CLAIM-TRN): mail de confirmación AL PACIENTE, mismo patrón (después del commit, sin await, tope de 3 s,
+   * nunca tira) y solo con el turno CONFIRMED. `mailSent` = el transporte lo aceptó antes de responder: es lo único que
+   * habilita «te mandamos un email» en el resultado (`confirmationEmailSent`, `public-claims`).
+   */
+  let patientMail: Promise<PatientNotifyOutcome> | null = null;
+  let mailSent = false;
+  const awaitNotifies = async () => {
+    const [, , mail] = await Promise.all([proNotify, patientPush, patientMail]);
+    mailSent = mail?.status === "sent";
+  };
+  /** PP (R7): la ficha del turno, para firmar el link de gestión del resultado. */
+  let resultPatientId: string | null = null;
+  /** PP (C-PP3, R1): qué pasó con el vínculo en «Para mí». */
+  let portalLink: SubmitPublicBookingResult["portalLink"];
+  /**
+   * PP (C-PP3): deja `ks_claim` (≤ 2 h y ≤ el turno, `Path=/`) atada a (consultorio, ficha, turno). Fixer de PP-W2: un
+   * turno a 30 min deja una cookie de 30 min (pasado el turno no prueba nada y en un dispositivo compartido quedaba
+   * viva para el siguiente). Nunca tira: sin la cookie el paciente igual puede reclamar con el link del mail, y el turno
+   * ya está escrito.
+   */
+  const setClaimCookie = (patientId: string) => {
+    try {
+      const now = Date.now();
+      const ttl = portalClaimCookieTtlS(scheduledFor, now);
+      if (ttl <= 0) return;
+      cookies().set(
+        PORTAL_CLAIM_COOKIE,
+        makePortalClaimCookie({ tenantId: tenant.id, patientId, bookingId, now, notAfter: scheduledFor }),
+        portalClaimCookieOptions(ttl),
+      );
+    } catch (e) {
+      logger.warn("booking.public.claim_cookie_failed", { bookingId, error: e instanceof Error ? e.name : "unknown" });
+    }
+  };
   if (prior) {
     const sameAttempt =
       prior.tenantId === tenant.id &&
@@ -670,6 +723,7 @@ export async function submitPublicBooking(
     }
     bookingId = prior.id;
     replayPatientId = prior.patientId;
+    resultPatientId = prior.patientId;
   } else {
     // ── Horario: tiene que ser de la grilla y tener cupo (misma función que
     // la lista del wizard). Antes se aceptaba cualquier instante futuro.
@@ -697,13 +751,27 @@ export async function submitPublicBooking(
 
     let resolution: Awaited<ReturnType<typeof resolvePublicPatient>>;
     try {
-      resolution = await resolvePublicPatient(
+      // PP (C-PP3, «Para mí»): con una ficha VIVA vinculada a la cuenta, esa es la del turno (identidad bloqueada: lo
+      // tipeado no se usa para buscar ni crear fichas, ni va al snapshot). Sin ficha vinculada, la de siempre por DNI,
+      // con el email de la CUENTA (verificado) y, si se crea, vinculada por CAS en la misma tx.
+      resolution = self?.linkedPatientId
+        ? {
+            patientId: self.linkedPatientId,
+            created: false,
+            contactSnapshot: null,
+            reviewNotes: [],
+            contactMismatch: false,
+            claimable: false,
+            linked: false,
+          }
+        : await resolvePublicPatient(
         tenant.id,
         {
           firstName: data.patient.firstName,
           lastName: data.patient.lastName,
-          email: data.patient.email,
-          phone: data.patient.phone,
+          // PP (CLAIM-TRN): teléfono O email; `""` = no lo dio.
+          email: self ? self.user.email : data.patient.email || null,
+          phone: data.patient.phone || null,
           documentId: data.patient.documentId,
           // CF-FORM: opcional (null = no la dio). `new Date("YYYY-MM-DD")` = medianoche UTC (AUDIT §5.11).
           dateOfBirth: data.patient.dateOfBirth ? new Date(data.patient.dateOfBirth) : null,
@@ -712,7 +780,7 @@ export async function submitPublicBooking(
           emergencyName: data.patient.emergencyName || undefined,
           emergencyPhone: data.patient.emergencyPhone || undefined,
         },
-        { practitionerId: data.practitionerId }
+        { practitionerId: data.practitionerId, linkUserId: self?.user.id ?? null }
       );
     } catch (e) {
       logger.error("booking.public.patient_failed", {
@@ -727,7 +795,7 @@ export async function submitPublicBooking(
     waConsent = decideTurneroWaConsent({
       requested: data.waConsent,
       accountActive: data.waConsent === true && (await turneroWhatsAppActive(tenant.id)),
-      phone: data.patient.phone,
+      phone: data.patient.phone ?? "",
     });
     waOutcome = waConsent?.outcome ?? null;
 
@@ -956,7 +1024,30 @@ export async function submitPublicBooking(
       });
       bookingId = created.id;
       createdHere = true;
+      resultPatientId = resolution.patientId;
       born = { decision: created.decision, chargeId: created.chargeId };
+      // PP (C-PP3): la prueba de reclamo, SOLO si este flujo creó la ficha (`claimable`: alta nueva o el reintento de un
+      // alta que perdió el horario) y la reserva fue anónima. Una ficha que matcheó por DNI nunca la lleva.
+      const claimProof = proofAllowed && resolution.claimable;
+      if (claimProof) setClaimCookie(resolution.patientId);
+      if (self) {
+        if (resolution.linked) {
+          portalLink = "linked";
+        } else if (!self.linkedPatientId && !resolution.created) {
+          // «Para mí» cuyo DNI es de una ficha que no es de la cuenta: nunca se vincula acá (solo PD-15); R1 deja el
+          // pedido para que lo decida el consultorio. Nunca tira para afuera: el turno ya está escrito.
+          try {
+            const req = await requestPortalLinkForAccount(self.user, {
+              tenantId: tenant.id,
+              patientId: resolution.patientId,
+              bookingId: created.id,
+            });
+            if (req) portalLink = "requested";
+          } catch (e) {
+            logger.warn("booking.public.link_request_failed", { bookingId, error: e instanceof Error ? e.name : "unknown" });
+          }
+        }
+      }
       if (waOutcome === "saved" && !created.waSaved) waOutcome = "not_saved";
       // CF2 (T.C «Orden», bug): la campana ANTES del realtime. El cliente refresca la campana cuando le llega el evento
       // del turno; antes la fila se escribía después de `afterBookingsCommitted` (y de la preferencia de MP) y el
@@ -971,6 +1062,13 @@ export async function submitPublicBooking(
           who,
         });
         proNotify = notifyPractitionerOfOnlineBooking(tenant.id, created.id, proNotifyHint);
+        patientMail = notifyPatientOfOnlineBooking(tenant.id, created.id, {
+          claim: claimProof,
+          signup: proofAllowed ? "auto" : "none",
+          fallbackTo: self?.user.email ?? null,
+          // La fila del consultorio ya está leída entera; sin cobro creado en esta alta no hay seña pagada que buscar.
+          hint: { tenant, noPaidCharges: created.chargeId === null },
+        });
       }
       // CF4: la ficha nueva avisa aunque el turno quede PENDING (REQUIRED): la ficha se crea igual (decisión 17 del
       // 09-nov). Solo Titular(es), sin el profesional del turno (ya tiene su aviso del turno online). Actor nulo: lo hizo
@@ -1035,6 +1133,7 @@ export async function submitPublicBooking(
           // El otro submit escribió (turno y cobro) y avisa; este sigue como un replay de su fila.
           bookingId = twin.id;
           replayPatientId = twin.patientId;
+          resultPatientId = twin.patientId;
         } else {
           return { ok: false, error: SAME_SLOT_ERROR };
         }
@@ -1055,7 +1154,7 @@ export async function submitPublicBooking(
     waConsent = decideTurneroWaConsent({
       requested: true,
       accountActive: await turneroWhatsAppActive(tenant.id),
-      phone: data.patient.phone,
+      phone: data.patient.phone ?? "",
     });
     waOutcome = waConsent?.outcome ?? null;
     if (waConsent?.outcome === "saved") {
@@ -1081,16 +1180,42 @@ export async function submitPublicBooking(
       ...(waOutcome ? { wa: waOutcome } : {}),
       ...extra,
     });
+  /** PP (R7, C-PP4): link de gestión para «Guardá este link». Firmado sobre el horario del intento (= el de la fila). */
+  const manageLinkPath = (): string | undefined => {
+    if (!resultPatientId) return undefined;
+    try {
+      return bookingManageLinkPath(
+        bookingId,
+        signBookingManageToken({ bookingId, patientId: resultPatientId, tenantId: tenant.id, scheduledFor })
+      );
+    } catch {
+      return undefined;
+    }
+  };
   const reserved = (notice?: "payment-unavailable"): ActionResult<SubmitPublicBookingResult> => {
     logDone("reserved", notice ? { notice } : {});
+    const link = manageLinkPath();
     return {
       ok: true,
-      data: { bookingId, next: "reserved", initPoint: null, amountCents: null, ...(notice ? { notice } : {}), ...waFlag },
+      data: {
+        bookingId,
+        next: "reserved",
+        initPoint: null,
+        amountCents: null,
+        ...(notice ? { notice } : {}),
+        ...waFlag,
+        ...(link ? { manageLinkPath: link } : {}),
+        ...(mailSent ? { confirmationEmailSent: true as const } : {}),
+        ...(portalLink ? { portalLink } : {}),
+      },
     };
   };
   const checkout = (initPoint: string, amountCents: number): ActionResult<SubmitPublicBookingResult> => {
     logDone("checkout");
-    return { ok: true, data: { bookingId, next: "checkout", initPoint, amountCents, ...waFlag } };
+    return {
+      ok: true,
+      data: { bookingId, next: "checkout", initPoint, amountCents, ...waFlag, ...(portalLink ? { portalLink } : {}) },
+    };
   };
   // ── Alta de esta llamada. La campana (BOOKING_CREATED, H-TP3) ya salió arriba, antes del realtime; acá solo se
   // espera el mail/push del profesional (`proNotify`, null con REQUIRED) y el push de ficha nueva (`patientPush`, CF4)
@@ -1135,6 +1260,12 @@ export async function submitPublicBooking(
     },
   });
   if (!row) return { ok: false, error: GENERIC_SUBMIT_ERROR };
+  // PP (C-PP3): la respuesta del alta (con su `Set-Cookie`) pudo perderse y por eso el wizard reintenta: si este turno es
+  // el que creó la ficha online, se vuelve a dejar la prueba. Mismo criterio que el alta, leído de la base.
+  if (proofAllowed && row.status !== "CANCELLED") {
+    const claimable = await isClaimableTurneroBooking(tenant.id, bookingId);
+    if (claimable) setClaimCookie(claimable.patientId);
+  }
   const charge = row.onlineCharges[0] ?? null;
   const replayNow = new Date();
   const step = turneroReplayStep({
@@ -1219,6 +1350,13 @@ export async function submitPublicBooking(
         who,
       });
       const promotedNotify = notifyPractitionerOfOnlineBooking(tenant.id, promotion.ref.id, proNotifyHint);
+      // PP: el mail al paciente sale con el turno CONFIRMED (este commit). Prueba de reclamo con el mismo criterio que
+      // el reintento de arriba.
+      patientMail = notifyPatientOfOnlineBooking(tenant.id, promotion.ref.id, {
+        claim: proofAllowed && (await isClaimableTurneroBooking(tenant.id, promotion.ref.id)) !== null,
+        signup: proofAllowed ? "auto" : "none",
+        fallbackTo: self?.user.email ?? null,
+      });
       await afterBookingsCommitted(tenant.id, [
         {
           bookingId: promotion.ref.id,
@@ -1229,6 +1367,7 @@ export async function submitPublicBooking(
         },
       ]);
       await promotedNotify;
+      await awaitNotifies();
       return reserved();
     }
     case "already-confirmed":

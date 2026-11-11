@@ -120,7 +120,10 @@ type ChargeFactsRow = {
   rawPayload: unknown;
 };
 
-/** Hechos del origen para `imputationBlocker` (D-CF5-4). `refundedCents` y `refundState` salen SOLO de `chargeFlagsOf` (F4). */
+/**
+ * Hechos del origen para `imputationBlocker` (D-CF5-4). `refundedCents`, `refundState` y `portalRefundOpen` (A1 del
+ * revisor de PP-W2) salen SOLO de `chargeFlagsOf` (F4).
+ */
 function sourceFactsOf(c: ChargeFactsRow, s: SourceRow | null): ImputationSourceFacts {
   const flags = chargeFlagsOf(c.rawPayload, { mpPaymentId: c.mpPaymentId });
   return {
@@ -141,6 +144,7 @@ function sourceFactsOf(c: ChargeFactsRow, s: SourceRow | null): ImputationSource
     mpStatus: c.mpStatus,
     refundedCents: flags.refundedCents,
     refundState: flags.refundState,
+    portalRefundOpen: flags.portalRefundOpen,
   };
 }
 

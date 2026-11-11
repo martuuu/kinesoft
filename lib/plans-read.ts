@@ -115,7 +115,8 @@ export async function listPlans(raw: ListPlansInputT = {}): Promise<PlanReadResu
   };
 
   return runWithRls(actor.tenantId, async (tx) => {
-    const plans = await loadPlansInTx(tx, actor.tenantId, where, { take: PLAN_LIST_MAX + 1 });
+    // PP (H-PPA-4, M28): `money` suma al saldo el crédito del plan y lo que está en proceso (+1 sentencia por lote).
+    const plans = await loadPlansInTx(tx, actor.tenantId, where, { take: PLAN_LIST_MAX + 1, money: true });
     const truncated = plans.length > PLAN_LIST_MAX;
     const page = plans.slice(0, PLAN_LIST_MAX);
     const access = await bulkPatientAccess(actor, [...new Set(page.map((p) => p.patientId))], tx);
@@ -147,7 +148,7 @@ export async function getPlanDetail(raw: PlanIdInputT): Promise<PlanReadResult<P
   const caps = await capsOf(actor);
 
   return runWithRls(actor.tenantId, async (tx) => {
-    const [p] = await loadPlansInTx(tx, actor.tenantId, { id: parsed.data.programId });
+    const [p] = await loadPlansInTx(tx, actor.tenantId, { id: parsed.data.programId }, { money: true });
     if (!p) return notFound;
     const access = await patientAccessFor(actor, p.patientId, tx);
     if (planReadLevel(caps, access) !== "full") return forbidden;
@@ -173,9 +174,12 @@ export async function getPatientPlans(raw: PatientPlansInputT): Promise<PlanRead
     const access = await patientAccessFor(actor, patientId, tx);
     const level = planReadLevel(caps, access);
     if (!level) return forbidden;
-    const plans = await loadPlansInTx(tx, actor.tenantId, {
-      AND: [{ patientId }, includeArchived ? {} : liveProgramWhere],
-    });
+    const plans = await loadPlansInTx(
+      tx,
+      actor.tenantId,
+      { AND: [{ patientId }, includeArchived ? {} : liveProgramWhere] },
+      { money: true }
+    );
     const now = new Date();
     return { ok: true as const, data: plans.map((p) => projectPlan(p, { caps, access, level, now })) };
   });
@@ -203,7 +207,8 @@ export async function getPatientPlanBalances(raw: PatientIdInputT): Promise<Plan
     const access = await patientAccessFor(actor, patientId, tx);
     const level = planReadLevel(caps, access);
     if (!level) return forbidden;
-    const plans = await loadPlansInTx(tx, actor.tenantId, { patientId });
+    // PP (H-PPA-4): sin `money` un plan pagado por adelantado sin turnos mostraba «pendiente» lo que está en el crédito.
+    const plans = await loadPlansInTx(tx, actor.tenantId, { patientId }, { money: true });
     const out = empty;
     for (const p of plans) {
       const balance = balanceOf(p);

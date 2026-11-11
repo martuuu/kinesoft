@@ -20,15 +20,20 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePortalPatient } from "@/lib/portal-identity-internal";
-import { upsertPendingChangeRequest } from "@/lib/portal-profile-internal";
-import { PortalPendingChanges, type PortalPendingChangesT } from "@/lib/portal-pending-changes";
 import {
-  PORTAL_PROFILE_FIELD_LABELS,
-  type PortalProfileFormState,
-  type PortalSignOutState,
-} from "@/lib/portal-profile-types";
+  notifyPortalProfileChange,
+  portalProfileRateKey,
+  upsertPendingChangeRequest,
+} from "@/lib/portal-profile-internal";
+import {
+  PortalPendingChanges,
+  pendingAddressFromAccount,
+  type PortalPendingChangesT,
+} from "@/lib/portal-pending-changes";
+import type { PortalProfileFormState, PortalSignOutState } from "@/lib/portal-profile-types";
+import { readMyLiveAddress } from "@/lib/patient-user-profile-internal";
+import { clinicProfile, hubHome, hubProfile } from "@/lib/portal-paths";
 import { rateLimit, rateLimitedMessage } from "@/lib/rate-limit";
-import { notifyTenantOwners } from "@/lib/notifications-internal";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { clearActiveTenantCookie } from "@/lib/tenant-choice";
 import { clearTwoFactorCookies } from "@/lib/two-factor-cookie";
@@ -36,6 +41,8 @@ import { logger } from "@/lib/logger";
 import type { ActionResult } from "@/lib/validation";
 
 const Slug = z.string().trim().min(1).max(100);
+/** PP-ACC: id de un domicilio de la CUENTA («Se cargan desde tu cuenta»); la pertenencia se valida con `userId`. */
+const AccountAddressId = z.string().trim().min(1).max(64);
 
 const NO_REF = "No encontramos tu ficha en este consultorio. Volvé a Mis consultorios y probá de nuevo.";
 
@@ -45,6 +52,8 @@ const FIELD_ERRORS: Record<string, string> = {
   email: "Revisá el email: no parece válido.",
   emergencyContact: "Para el contacto de emergencia necesitamos nombre y un teléfono (entre 6 y 30 caracteres).",
   coverage: "Para la obra social necesitamos al menos su nombre.",
+  dateOfBirth: "Revisá la fecha de nacimiento.",
+  address: "Revisá el domicilio.",
 };
 
 function fieldErrorsOf(error: z.ZodError): Record<string, string[]> {
@@ -59,6 +68,12 @@ function fieldErrorsOf(error: z.ZodError): Record<string, string[]> {
 export async function requestPortalProfileChange(input: {
   tenantSlug: string;
   changes: unknown;
+  /**
+   * PP-ACC (§5.1, prototipo «Pedir un cambio»): el domicilio se elige de los de la cuenta. El server lo lee con
+   * `where: { id, userId }` y lo pone como `changes.address` (sin etiqueta ni indicaciones); un id ajeno o archivado es
+   * rechazo y no se escribe nada.
+   */
+  accountAddressId?: string | null;
 }): Promise<ActionResult<{ fields: string[] }>> {
   const slug = Slug.safeParse(input.tenantSlug);
   // ES4-Z (b): «Sin acceso.» no decía qué hacer.
@@ -72,14 +87,25 @@ export async function requestPortalProfileChange(input: {
     };
   }
 
-  const parsed = PortalPendingChanges.safeParse(input.changes);
+  let rawChanges: unknown = input.changes;
+  if (input.accountAddressId != null) {
+    const addrId = AccountAddressId.safeParse(input.accountAddressId);
+    const addr = addrId.success ? await readMyLiveAddress(ref.userId, addrId.data) : null;
+    if (!addr) {
+      return { ok: false, error: "Ese domicilio ya no está en tu cuenta. Actualizá la página y elegí otro." };
+    }
+    const base = rawChanges && typeof rawChanges === "object" && !Array.isArray(rawChanges) ? rawChanges : {};
+    rawChanges = { ...base, address: pendingAddressFromAccount(addr) };
+  }
+
+  const parsed = PortalPendingChanges.safeParse(rawChanges);
   if (!parsed.success) {
     const fieldErrors = fieldErrorsOf(parsed.error);
     const first = Object.values(fieldErrors)[0]?.[0];
     return { ok: false, error: first ?? "Completá al menos un dato para cambiar.", fieldErrors };
   }
 
-  const rl = await rateLimit(`portal-profile:${ref.userId}:${ref.tenantId}`, { limit: 3, windowMs: 3_600_000 });
+  const rl = await rateLimit(portalProfileRateKey(ref.userId, ref.tenantId), { limit: 3, windowMs: 3_600_000 });
   if (!rl.ok) {
     logger.warn("portal.profile.refused", { tenantSlug: ref.tenant.slug, reason: "rate_limited" });
     return { ok: false, error: rateLimitedMessage(rl.retryAfterMs) };
@@ -97,20 +123,12 @@ export async function requestPortalProfileChange(input: {
     };
   }
 
-  const patientName = `${ref.patient.firstName} ${ref.patient.lastName}`.trim();
-  const labels = r.fields.map((f) => PORTAL_PROFILE_FIELD_LABELS[f] ?? f).join(", ");
   // ES4-D9: sin valores (son datos personales y la campana los replicaría); el equipo los ve en la ficha (S24r).
-  await notifyTenantOwners({
-    tenantId: ref.tenantId,
-    kind: "SYSTEM",
-    title: `${patientName} pidió actualizar sus datos`,
-    body: `Desde el portal: ${labels}. Revisalo en su ficha para aprobarlo.`,
-    link: `/pacientes/${ref.patientId}`,
-    alsoPractitionerId: ref.patient.assignedPractitionerId ?? undefined,
-    alsoAgendaOperators: true,
-  });
+  await notifyPortalProfileChange(ref, r.fields, "portal");
   logger.info("portal.profile.requested", { tenantSlug: ref.tenant.slug, mode: r.mode, fields: r.fields });
-  revalidatePath("/portal/me");
+  // PP (K-NAV): las rutas nuevas salen de `lib/portal-paths.ts`. `/portal/me` redirige a `hubProfile()` (UI-PERFIL).
+  revalidatePath(hubProfile());
+  revalidatePath(clinicProfile(ref.tenant.slug));
   return { ok: true, data: { fields: r.fields } };
 }
 
@@ -173,5 +191,5 @@ export async function signOutPortalEverywhere(_prev: PortalSignOutState, _fd: Fo
   clearActiveTenantCookie();
   clearTwoFactorCookies();
   logger.info("portal.signout_global.done", {});
-  redirect("/portal");
+  redirect(hubHome());
 }

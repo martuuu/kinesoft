@@ -17,6 +17,8 @@ import type { ChargeKind, ChargeOrigin, ChargeStatus, HoldLapse, ImputedKind } f
 import { imputationBlocker, refundBlocker, refundRequestStale, type RefundPermission } from "@/lib/online-charge-imputation-logic";
 import type { ChargeActionsView, ChargeImputationView } from "@/lib/online-charge-actions-types";
 import type { OnlineChargeNotice, OnlineChargeView } from "@/lib/online-payments-types";
+import { parsePortalChargeKey } from "@/lib/portal-payments-logic";
+import type { ChargeSource } from "@/lib/cobros-view";
 
 /** Lo que `online-charges-read.ts` lee de cada cobro (el `select` exacto, más los nombres ya resueltos). */
 export type OnlineChargeRow = {
@@ -64,6 +66,13 @@ export type OnlineChargeRow = {
     copagoCollectedById?: string | null;
   } | null;
   imputedBooking?: { scheduledFor: Date } | null;
+  // ── PP (W2, PAY). OPCIONALES: los agrega el lector (`lib/online-charges-read.ts`, handoff PP-PAY → INT/STAFF3). Sin
+  //    ellos el cobro sale con su origen de siempre («Link de pago» / «Turnero»). La key NO llega al DTO (C-TP9): solo
+  //    se reduce a `source` acá. ──
+  /** `OnlineCharge.idempotencyKey`: `portal:…` = lo creó el paciente desde el portal (D-PP-2, sin origen nuevo). */
+  idempotencyKey?: string | null;
+  /** `OnlineCharge.programId` (M28): pago del plan («Pago del plan»). */
+  programId?: string | null;
 };
 
 /**
@@ -84,6 +93,13 @@ export type ChargeFlags = {
    */
   refundRequestedAt: string | null;
   refundedCents: number;
+  /**
+   * PP-W2 fixer (A1, ALTO): el reintegro lo pidió el PORTAL (`refund.via = portal`, cancelación en plazo, C-PP-M2) y el
+   * cron todavía no lo dio por agotado (`exhaustedAt`). Mientras sea `true`, `retryPendingPatientRefunds` lo va a volver a
+   * POSTear solo, aunque esté `failed`: `imputationBlocker` lo trata como `refund-pending` (si no, el staff imputaba la
+   * seña a otro turno y el cron la devolvía igual). Un `exhaustedAt` ilegible cuenta como no agotado (fail closed).
+   */
+  portalRefundOpen: boolean;
 };
 
 const LAPSES: ReadonlySet<string> = new Set<HoldLapse>(["late", "occupied", "blocked"]);
@@ -126,6 +142,9 @@ export function chargeFlagsOf(rawPayload: unknown, o: { mpPaymentId?: string | n
   // Solo una fecha ISO legible: cualquier otra cosa es «sin fecha» y el pedido sigue «en curso» (fail closed).
   const ra = rf?.requestedAt;
   const refundRequestedAt = typeof ra === "string" && Number.isFinite(Date.parse(ra)) ? ra : null;
+  const ea = rf?.exhaustedAt;
+  const portalRefundOpen =
+    rf?.via === "portal" && refundState !== null && !(typeof ea === "string" && Number.isFinite(Date.parse(ea)));
 
   const payId = o.mpPaymentId ?? objectOf(raw.payment)?.id;
   const ownId = typeof payId === "string" || typeof payId === "number" ? String(payId) : null;
@@ -146,6 +165,7 @@ export function chargeFlagsOf(rawPayload: unknown, o: { mpPaymentId?: string | n
     refundState,
     refundRequestedAt,
     refundedCents,
+    portalRefundOpen,
   };
 }
 
@@ -266,6 +286,7 @@ function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeAction
         mpStatus: r.mpStatus,
         refundedCents: r.flags.refundedCents,
         refundState: r.flags.refundState,
+        portalRefundOpen: r.flags.portalRefundOpen,
       }) === null;
   }
   const rb = refundBlocker({
@@ -279,7 +300,21 @@ function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeAction
   return { impute, refund, refundPending };
 }
 
-export function chargeViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): OnlineChargeView {
+/**
+ * [PP-PAY] De dónde vino el cobro, para Cobros y el drawer (C-PP-M1: «Link de pago · desde el portal»; C-PP-M5: «Pago
+ * del plan»). Sin enum nuevo (D-PP-2): un LINK con key `portal:` lo creó el paciente; con `programId` es el pago del
+ * plan (del staff `plan:…` o del portal `portal:plan:…`). La key se lee con `parsePortalChargeKey` (K-PAY), la misma
+ * regla que usa el webhook para tratar los anulados del portal como duplicados (M2): si las dos lecturas divergieran,
+ * Cobros diría «desde el portal» de un cobro que el webhook no reconoce.
+ */
+export function chargeSourceOf(r: Pick<OnlineChargeRow, "origin" | "idempotencyKey" | "programId">): ChargeSource {
+  if (r.origin === "TURNERO") return "turnero";
+  const portal = parsePortalChargeKey(r.idempotencyKey) != null;
+  if (r.programId) return portal ? "plan-portal" : "plan";
+  return portal ? "portal" : "link";
+}
+
+export function chargeViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): OnlineChargeView & { source: ChargeSource } {
   const receiptView =
     r.status === "PAID" || r.status === "REFUNDED"
       ? buildMpReceipt({
@@ -323,6 +358,7 @@ export function chargeViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): Online
     notices: chargeNoticesOf(r, { siblingPaid: ctx.siblingPaid }),
     imputation: imputationViewOf(r, ctx.perspectiveBookingId),
     actions: actionsViewOf(r, ctx),
+    source: chargeSourceOf(r),
   };
 }
 

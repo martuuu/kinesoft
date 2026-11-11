@@ -66,8 +66,11 @@ const HOME_TX_STATEMENTS = 11;
  * `EvaScore` (un `findMany` por carga en Kinesiología). Si sube, es una lectura nueva: se discute, no se corre el número.
  * CF3 SH-S (04-nov): +1 discutido y aceptado, `nextBooking` del perfil full (`patientUpcomingBookingsInTx`, una
  * sentencia con JOIN): sin ella el perfil full no sabía cuál era el próximo turno (traía los 5 más lejanos).
+ * PP-W2 (11-nov, H-PPA-4 / fila 78): +1 discutido y aceptado por el integrador, el dinero del plan de M28
+ * (`planMoneyByProgramInTx`, una sentencia por lote, solo si el paciente tiene planes): sin ella el saldo del plan no veía
+ * el crédito de un pago por adelantado y lo mostraba «pendiente» (cobrable a mano otra vez).
  */
-const FULL_PROFILE_STATEMENTS = 38;
+const FULL_PROFILE_STATEMENTS = 39;
 
 /** Claves exactas de `PatientAdminCore` (congelado) y de la proyección básica. */
 const ADMIN_CORE_KEYS = [

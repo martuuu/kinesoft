@@ -29,6 +29,7 @@ import { runWithRls } from "@/lib/rls";
 import { ForbiddenError, getActor, type Actor } from "@/lib/session";
 import { withTxConflictRetry } from "@/lib/plan-lock";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
+import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
 import { PLAN_LIFECYCLE_COPY } from "@/lib/plans-lifecycle-state";
 import { PlanRejected, StalePlanPreview } from "@/lib/plans-engine-internal";
 import { PlanPricingConflict } from "@/lib/plan-pricing-internal";
@@ -107,7 +108,7 @@ function rejection(
 }
 
 /** Una escritura: tx con reintento, rechazos → resultado, post-commit una vez. */
-async function write<T extends { refs?: BookingChangeRef[]; patientId: string }>(
+async function write<T extends { refs?: BookingChangeRef[]; patientId: string; expireChargeIds?: string[] }>(
   actor: Actor,
   run: (tx: Prisma.TransactionClient) => Promise<T>
 ): Promise<{ ok: true; out: T } | NonNullable<ReturnType<typeof rejection>>> {
@@ -119,6 +120,9 @@ async function write<T extends { refs?: BookingChangeRef[]; patientId: string }>
     if (r) return r;
     throw e;
   }
+  // PP (H-PPA-5, M28): links de turnos que el crédito del plan cubrió en esta tx → vencer la preferencia en MP (best
+  // effort, nunca tira; el guard y el consumidor ya no los aceptan igual).
+  if (out.expireChargeIds?.length) await expirePreferencesBestEffort(actor.tenantId, out.expireChargeIds);
   // CF4: `by` = quien editó; los refs vienen etiquetados (`created` / `cancelled`) de plans-edit-internal y del motor.
   if (out.refs?.length) await afterBookingsCommitted(actor.tenantId, out.refs, { by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null } });
   revalidatePath(`/pacientes/${out.patientId}`);

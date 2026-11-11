@@ -174,6 +174,9 @@ export const PAYMENT_LINK_COPY = {
   inFlight: "Hay un pago en proceso: esperá a que Mercado Pago lo resuelva.",
   conceptWarning: "No pongas datos clínicos en el concepto: lo ven el paciente y Mercado Pago.",
   noEmail: (name: string) => `${name} no tiene email cargado.`,
+  // PP (diseño planpay §2.2, fila 80): el link de un TURNO del plan desde el staff, con el pago del plan vivo.
+  planLinkLive: "Hay un link de pago del plan vivo: anulalo primero.",
+  planPaymentInFlight: "Hay un pago del plan en proceso: esperá a que Mercado Pago lo resuelva.",
 } as const;
 
 const AR_WEEKDAY_SHORT = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"] as const;
@@ -342,6 +345,13 @@ export const REFUND_COPY = {
   reauth: "Reconectá tu Mercado Pago para reintegrar.",
   // CF5-K (no está en §3.1): el motivo `already-refunded` de `refundBlocker` necesita su texto.
   alreadyRefunded: "Este pago ya se reintegró.",
+  /**
+   * PP (H-PPA-2, P1 / fila 14): un pago del plan que ya cubrió sesiones realizadas o cobradas no se reintegra entero (el
+   * parcial es M29). Vive acá para que `refundBlockerCopy` no importe la lógica del plan; `PLAN_PAY_COPY.planConsumed` es
+   * este mismo texto.
+   */
+  planConsumed:
+    "Este pago ya cubrió sesiones realizadas o cobradas: no se puede reintegrar entero. El reintegro parcial todavía no está disponible.",
 } as const;
 
 /** Reservas online que se están pagando bajo un bloqueo nuevo (D-CF5-9: avisar y anular). */
