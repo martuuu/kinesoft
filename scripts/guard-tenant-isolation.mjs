@@ -117,6 +117,16 @@ const SERVICE_ONLY = new Set([
   // el canal service con el userId de la sesión verificada (molde ProfessionalPublicProfile). PractitionerRevenueShare
   // NO va acá: lleva tenantId y la policy de tenant normal.
   "PushSubscription",
+  // PP M27 (pp_portal_paciente, plan §33b, C-PP1/C-PP2): la cuenta del PACIENTE en el portal es POR USUARIO (fichas en N
+  // consultorios), sin tenantId ni GUC de usuario → mismo contrato que PushSubscription: las escribe y lee solo el canal
+  // service con el userId de la sesión verificada (`requirePortalPatient` / `getPortalUser`), nunca del input. Perfil
+  // (DNI, nacimiento, teléfono, datos de facturación) y domicilios son PHI de la persona: una policy cualquiera los
+  // expondría a todo el staff de cualquier consultorio. PortalOtpChallenge: contadores del código (HMAC del email y de la
+  // IP, nunca el código), sin dueño todavía (el email puede no tener cuenta). PatientExerciseShare y PortalLinkRequest
+  // NO van acá: llevan tenantId y la policy de tenant normal.
+  "PatientUserProfile",
+  "PatientUserAddress",
+  "PortalOtpChallenge",
 ]);
 
 // BO0 (M7): tablas con tenantId que el consultorio LEE pero que solo escribe la

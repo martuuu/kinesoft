@@ -3,7 +3,7 @@
  * siempre conecta con el owner, como el script con DIRECT_URL). El SCRIPT no se corre: lo corre Martin contra prod.
  *
  * Qué se fija:
- *  - `--post` sobre la base local (las 54 migraciones aplicadas) da PASS en todo; el único SKIP admitido es el de la
+ *  - `--post` sobre la base local (las 55 migraciones aplicadas) da PASS en todo; el único SKIP admitido es el de la
  *    Data API (en el Docker no existen los roles `anon`/`authenticated` de Supabase) y el de Storage.
  *  - `--pre` (CF4, 09-nov: M12..M24 ya están en prod —reset del 29/30-oct, push de CF2 del 02-nov y de CF3 del 05-nov—;
  *    la pendiente es M25, sola): exige M12..M24 PRESENTES (aplicadas con su checksum y con sus objetos: PASS) y, como en
@@ -18,6 +18,11 @@
  *    antes): `--post` objeto por objeto (columnas, los 2 CHECK y las 2 FK con su definición exacta, índice parcial, trigger
  *    `AFTER UPDATE OF status, "imputedBookingId"`, md5 nuevos de las 2 funciones) y `--pre` con `pre.M26.absent`,
  *    `lastMigration`, `md5` (= los de M18), `cancelReasons` y `liveHolds`; con `evaluateApplied` dan el veredicto real.
+ *  - [PP-MIG11] M27 (PP, 11-nov) es la tercera pendiente permitida (M25 → M26 → M27 en el mismo deploy si las
+ *    anteriores siguen sin push): `--post` objeto por objeto (5 tablas, 12 columnas, los 29 CHECK, las 8 FK y los 4
+ *    parciales con su definición exacta, trigger + md5 + INVOKER, los 4 BEFORE DELETE de D-PP-20, RLS con 3 SERVICE_ONLY) y `--pre` con
+ *    `pre.M27.absent`, `lastMigration` y `targets`; con `evaluateApplied` dan el veredicto real. Las expectativas de
+ *    «la última aplicada en el Docker» usan la última del repo (no un nombre fijo): cada MIG nueva no las rompe.
  *  - [CF3-MIG6] `pre.M22.reservedSlugs` da FAIL si un consultorio o un alias usa un slug que CF3 reserva.
  *  (Los prechecks de M20 —crossService, y su caso del día AR de ZF1— y los de Booking de M21 se borraron con sus
  *  migraciones aplicadas: ya no hay nada que aplicar y su SQL no corre más.)
@@ -49,6 +54,8 @@ const RUN = process.env.INTEGRATION === "1";
 const MIGRATIONS_DIR = path.join(process.cwd(), "prisma", "migrations");
 /** SKIP admitidos en el Docker local: no hay roles de la Data API ni schema `storage` de Supabase. */
 const LOCAL_SKIPS = new Set(["dataapi.anon", "storage.buckets"]);
+/** La última migración del repo = la última aplicada en el Docker (las de las salidas pendientes incluidas). */
+const LAST_IN_REPO = TRACKED_MIGRATIONS[TRACKED_MIGRATIONS.length - 1].name;
 
 describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", () => {
   let db: PrismaClient;
@@ -144,16 +151,45 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     for (const id of m25) expect(post.rows.find((r) => r.id === id)?.status, id).toBe("PASS");
     expect(post.rows.find((r) => r.id === "post.M25.columns")?.detail).toMatch(/\d+ servicios, 0 con updatedAt NULL/);
     expect(post.rows.find((r) => r.id === "post.M25.checks")?.detail).toMatch(/1 CHECK validados · definición = la del SQL de M25/);
-    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26 con el checksum verificado/);
+    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27 con el checksum verificado/);
+    // [PP-MIG11] M27 objeto por objeto (definiciones exactas de CHECK, FK y parciales; md5 del guard; RLS).
+    const m27 = post.rows.filter((r) => r.group === "M27").map((r) => r.id).sort();
+    expect(m27).toEqual([
+      "post.M27.checks",
+      "post.M27.columns",
+      "post.M27.fks",
+      "post.M27.indexes",
+      "post.M27.noHardDelete",
+      "post.M27.objects",
+      "post.M27.rls",
+      "post.M27.rows",
+      "post.M27.trigger",
+    ]);
+    for (const id of m27) expect(post.rows.find((r) => r.id === id)?.status, `${id}: ${post.rows.find((r) => r.id === id)?.detail}`).toBe("PASS");
+    expect(post.rows.find((r) => r.id === "post.M27.checks")?.detail).toMatch(/^29 CHECK validados · definiciones = las del SQL de M27/);
+    expect(post.rows.find((r) => r.id === "post.M27.fks")?.detail).toMatch(/^8 FK validados · definiciones = las del SQL de M27/);
+    expect(post.rows.find((r) => r.id === "post.M27.indexes")?.detail).toBe("16 índices válidos; 4 parciales exactos, 3 únicos");
+    expect(post.rows.find((r) => r.id === "post.M27.trigger")?.detail).toMatch(
+      /PatientExerciseShare_guard BEFORE INSERT OR UPDATE · md5 = 3ad298a29db9125dbc126a950df19d1e · INVOKER/
+    );
+    expect(post.rows.find((r) => r.id === "post.M27.rls")?.detail).toBe("5 tablas con ENABLE + FORCE; 2 policies exactas");
+    // D-PP-20 en la base: BEFORE DELETE en las 4 tablas (no en PortalOtpChallenge) + md5 de pp_no_hard_delete().
+    expect(post.rows.find((r) => r.id === "post.M27.noHardDelete")?.detail).toBe(
+      "4 triggers BEFORE DELETE: PatientUserProfile, PatientUserAddress, PatientExerciseShare, PortalLinkRequest · md5 = cb3b6ac325a83c73be10b128643e9389"
+    );
+    // Las 5 tablas nuevas entran en el chequeo de GRANT del rol de la app (DEFAULT PRIVILEGES).
+    expect(post.rows.find((r) => r.id === "post.grants.app")?.title).toMatch(/SELECT sobre las \d+ tablas nuevas/);
   });
 
-  it("[INF-S] --pre en local: M12..M24 PRESENTES (PASS, checksum y objetos); M25 y M26 ya aplicadas y sus prechecks se saltean", () => {
+  it("[INF-S] --pre en local: M12..M24 PRESENTES (PASS, checksum y objetos); M25, M26 y M27 ya aplicadas y sus prechecks se saltean", () => {
     expect(APPLIED_MIGRATIONS.map((m) => m.key)).toEqual(["M12", "M14", "M18", "M17", "M15", "M16", "M19", "M20", "M21", "M22", "M23", "M24"]);
-    // [CF4-MIG4] + [CF5-MIG6] M25 y M26, en ese orden (M25 puede ya estar aplicada si CF4 se pushea antes).
-    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26"]);
+    // [CF4-MIG4] + [CF5-MIG6] + [PP-MIG11] M25, M26 y M27, en ese orden (las primeras pueden ya estar aplicadas si
+    // CF4 / CF5 se pushean antes).
+    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27"]);
     expect(PENDING_MIGRATIONS.map((m) => m.name)).toEqual([
       "20261109120000_cf4_version_servicios_avisos",
       "20261110120000_cf5_cobros_imputacion",
+      "20261111120000_pp_portal_paciente",
     ]);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe(APPLIED_MIGRATIONS[APPLIED_MIGRATIONS.length - 1].name);
     const pending = pre.rows.find((r) => r.id === "pre.migrations.pending");
@@ -189,6 +225,13 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       "pre.M26.liveHolds",
     ]);
     for (const r of objs26) expect(r.status, r.id).toBe("SKIP");
+    // [PP-MIG11] M27 también aplicada en el Docker: «ya aplicada» y sus 3 prechecks SKIP.
+    const st27 = pre.rows.find((r) => r.id === "pre.state.M27");
+    expect(st27?.status).toBe("WARN");
+    expect(st27?.detail).toMatch(/ya aplicada/);
+    const objs27 = pre.rows.filter((r) => r.group === "M27" && r.id !== "pre.state.M27");
+    expect(objs27.map((r) => r.id)).toEqual(["pre.M27.absent", "pre.M27.lastMigration", "pre.M27.targets"]);
+    for (const r of objs27) expect(r.status, r.id).toBe("SKIP");
     expect(pre.rows.find((r) => r.id === "pre.migrations.failed")?.status).toBe("PASS");
     expect(pre.rows.find((r) => r.id === "pre.role.bypassrls")?.status).toBe("PASS");
     expect(pre.rows.find((r) => r.id === "pre.server.version")?.status).toBe("PASS");
@@ -215,10 +258,10 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     for (const col of ["Service.updatedAt", "UserPreferences.notificationPrefs"]) {
       expect(absent25?.detail).toContain(`columna ${col}`);
     }
-    // En el Docker la última aplicada es M26 (CF5, después de M25): FAIL nombrándola (en prod, antes del deploy, es M24).
+    // En el Docker la última aplicada es la última del repo: FAIL nombrándola (en prod, antes del deploy, es M24).
     const last = forced.rows.find((r) => r.id === "pre.M25.lastMigration");
     expect(last?.status).toBe("FAIL");
-    expect(last?.detail).toMatch(/última = 20261110120000_cf5_cobros_imputacion \(≠ 20261105130000_cf3_practitioner_photo\)/);
+    expect(last?.detail).toContain(`última = ${LAST_IN_REPO} (≠ 20261105130000_cf3_practitioner_photo)`);
     // `allOf` corta en el primer no-PASS: el ramal del CHECK se ve solo si faltan las columnas (no en el Docker); su
     // nombre se fija aparte.
     const checks25 = await db.$queryRaw<{ n: string }[]>`
@@ -243,11 +286,9 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     for (const col of ["imputedBookingId", "imputedKind", "imputedAt", "imputedByUserId"]) {
       expect(byId["pre.M26.absent"].detail).toContain(`columna OnlineCharge.${col}`);
     }
-    // En el Docker la última es la propia M26 y M25 no está pendiente: se esperaba M25.
+    // En el Docker la última es la última del repo y M25 no está pendiente: se esperaba M25.
     expect(byId["pre.M26.lastMigration"].status).toBe("FAIL");
-    expect(byId["pre.M26.lastMigration"].detail).toMatch(
-      /última = 20261110120000_cf5_cobros_imputacion \(≠ 20261109120000_cf4_version_servicios_avisos\)/
-    );
+    expect(byId["pre.M26.lastMigration"].detail).toContain(`última = ${LAST_IN_REPO} (≠ 20261109120000_cf4_version_servicios_avisos)`);
     // Las funciones ya son las de M26: el md5 de M18 ya no está (en prod, antes del deploy, tiene que dar PASS).
     expect(byId["pre.M26.md5"].status).toBe("FAIL");
     expect(byId["pre.M26.md5"].detail).toContain("online_charge_guard() md5 75f2a64ac6a42cda92de5c9ddd71af9f (≠ 202110977dac927eb5957aa67f3de345 de M18)");
@@ -269,6 +310,41 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       "OnlineCharge_imputedBookingId_fkey",
       "OnlineCharge_imputedBookingId_idx",
       "OnlineCharge_imputed_booking_tenant_patient_fkey",
+    ]);
+  });
+
+  it("[PP-MIG11] el SQL de los prechecks de M27 corre sin errores y da el veredicto real sobre la ya aplicada", async () => {
+    const forced = await runProdPrecheck({
+      db,
+      mode: "pre",
+      migrationsDir: MIGRATIONS_DIR,
+      pgDumpVersion: "pg_dump (PostgreSQL) 17.2",
+      evaluateApplied: true,
+    });
+    const broken = forced.rows.filter((r) => /la consulta falló/.test(r.detail));
+    expect(broken, JSON.stringify(broken, null, 2)).toEqual([]);
+    const byId = Object.fromEntries(forced.rows.map((r) => [r.id, r]));
+    // Ya creadas: FAIL nombrando tablas, columnas y la función (allOf corta ahí; el ramal de los CHECK se fija abajo).
+    expect(byId["pre.M27.absent"].status).toBe("FAIL");
+    for (const o of ["tabla PatientExerciseShare", "tabla PortalLinkRequest", "tabla PatientUserProfile"]) {
+      expect(byId["pre.M27.absent"].detail).toContain(o);
+    }
+    expect(byId["pre.M27.absent"].detail).toMatch(/ya existen/);
+    // Sin pendientes en el Docker: se espera M26 (la anterior a M27); la última es la del repo.
+    expect(byId["pre.M27.lastMigration"].status).toBe("FAIL");
+    expect(byId["pre.M27.lastMigration"].detail).toContain(`última = ${LAST_IN_REPO} (≠ 20261110120000_cf5_cobros_imputacion)`);
+    // Lo que M27 da por sentado existe en el Docker (y en prod desde M1): PASS.
+    expect(byId["pre.M27.targets"]).toMatchObject({ status: "PASS", detail: "destino de las FK, función de las policies y enum presentes" });
+    // El ramal de constraints de pre.M27.absent: su SQL, contra el Docker, encuentra los 4 CHECK de Tenant/Patient.
+    const objs = await db.$queryRawUnsafe<{ n: string }[]>(
+      `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
+      ["Tenant_portalCancelMinMinutes_check", "Tenant_portalRescheduleMinMinutes_check", "Tenant_patientDayReminderHour_check", "Patient_address_check"]
+    );
+    expect(objs.map((x) => x.n)).toEqual([
+      "Patient_address_check",
+      "Tenant_patientDayReminderHour_check",
+      "Tenant_portalCancelMinMinutes_check",
+      "Tenant_portalRescheduleMinMinutes_check",
     ]);
   });
 

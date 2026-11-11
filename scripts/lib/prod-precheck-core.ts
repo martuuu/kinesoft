@@ -3,9 +3,10 @@
  * de SOLO LECTURA del día del push. Nació para las 7 de T3..PV (M12 → M14 → M18 → M17 → M15 → M16 → M19); desde el
  * reset de prod (29/30-oct) esas 7 ya están aplicadas allá, M20 (CF) y M21 (CF2) se aplicaron el 02-nov con el push de
  * `c288e5d`, M22..M24 (CF3 + CF3b) con el push de CF3 (05-nov), y las pendientes son **M25** (CF4,
- * `cf4_version_servicios_avisos`, 09-nov, sin push todavía) y **M26** (CF5, `cf5_cobros_imputacion`, 10-nov): el `--pre`
- * exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus objetos) y corre los prechecks de M25 y M26
- * (cada uno se saltea si su migración ya está aplicada); el `--post` verifica las 14 objeto por objeto.
+ * `cf4_version_servicios_avisos`, 09-nov, sin push todavía), **M26** (CF5, `cf5_cobros_imputacion`, 10-nov) y **M27**
+ * (PP, `pp_portal_paciente`, 11-nov): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus
+ * objetos) y corre los prechecks de M25, M26 y M27 (cada uno se saltea si su migración ya está aplicada); el `--post`
+ * verifica las 15 objeto por objeto.
  *
  * Por qué existe: hasta T5 cada migración tenía su bloque de SQL suelto en el RUNBOOK y Martin lo copiaba a mano en el
  * SQL editor de Supabase, uno por uno, comparando a ojo contra el comentario («-- 0 filas», «-- = el md5 de M9»). Con
@@ -76,10 +77,13 @@ export const LAST_APPLIED_BEFORE_PENDING = "20261105130000_cf3_practitioner_phot
  *    `db:prod:deploy` y acá queda «ya aplicada».
  *  - M26 (CF5, 10-nov, imputación de cobros online + `slot_blocked`): MIG de CF5. Si M25 sigue pendiente, las dos van en
  *    el mismo `db:prod:deploy` (M25 primero, por timestamp).
+ *  - M27 (PP, 11-nov, portal del paciente): MIG de PP-W0a. Las que sigan pendientes antes que ella van en el mismo
+ *    `db:prod:deploy`, en orden (M25 → M26 → M27); M28 (`pp_cobro_plan`) la suma su sesión (MIG2).
  */
 export const PENDING_MIGRATIONS = [
   { key: "M25", name: "20261109120000_cf4_version_servicios_avisos", sha256: "b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2" },
   { key: "M26", name: "20261110120000_cf5_cobros_imputacion", sha256: "2a797e448d1fb555cf0a6c7f8b9580c57d4a7574e5debfcd8f78c8a0016383fa" },
+  { key: "M27", name: "20261111120000_pp_portal_paciente", sha256: "a2955502a41326a60c4becf2c15d5a51ff8a940657adde8d013ff7111ca27316" },
 ] as const;
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -100,6 +104,10 @@ export const EXPECTED_MD5 = {
   practitioner_revenue_share_guard: "dceb9da5179967d39f6b6b0132e96f7a",
   // CF3b M23: la base estampa UserProfile.licenseUpdatedAt (md5 del Docker local tras `migrate deploy`).
   user_profile_license_stamp: "112d2ddbe23470c7762896c6987f721f",
+  // PP M27: guard de los ejercicios compartidos con el paciente (md5 del Docker local tras `migrate deploy`, 11-nov).
+  patient_exercise_share_guard: "3ad298a29db9125dbc126a950df19d1e",
+  // PP M27 (D-PP-20 en la base): DELETE directo rechazado en perfil, domicilios, compartidos y pedidos; pasan las cascadas.
+  pp_no_hard_delete: "cb3b6ac325a83c73be10b128643e9389",
 } as const;
 
 /**
@@ -719,6 +727,160 @@ const M26_TRIGGER_DEF =
 /** Motivos de anulación del CHECK de M18: lo que puede haber en prod antes de M26 (el de M26 es superconjunto). */
 const M18_CANCEL_REASONS = ["manual", "collected", "preference_failed", "account_disconnected", "booking_cancelled"] as const;
 
+// M27 (PP · portal del paciente, 11-nov): RUNBOOK «M27 en prod». 5 tablas (3 SERVICE_ONLY: PatientUserProfile,
+// PatientUserAddress, PortalOtpChallenge; 2 por tenant: PatientExerciseShare, PortalLinkRequest), 3 columnas en Tenant,
+// 7 en Patient y 2 en Booking (TIMESTAMP NULL sin DEFAULT: solo catálogo, la tabla caliente no se reescribe), 29 CHECK,
+// 8 FK (2 compuestas a Patient(id, tenantId)), 3 únicos parciales + 1 índice parcial, 2 funciones con 5 triggers (el
+// guard de los compartidos y pp_no_hard_delete() en 4 tablas: D-PP-20, sin borrado duro salvo cascadas).
+// Definiciones EXACTAS (`pg_get_constraintdef` / `pg_get_indexdef`, Docker local tras `migrate deploy`, como M24..M26):
+// son la barrera de PHI (perfil y domicilios SERVICE_ONLY) y de «nada se borra» (únicos de lo vivo); un objeto
+// homónimo más laxo creado a mano pasaría un chequeo por nombre.
+const M27_TABLES = ["PatientUserProfile", "PatientUserAddress", "PortalOtpChallenge", "PatientExerciseShare", "PortalLinkRequest"] as const;
+const M27_SERVICE_ONLY = ["PatientUserProfile", "PatientUserAddress", "PortalOtpChallenge"] as const;
+const M27_COLUMNS = [
+  "Tenant.portalCancelMinMinutes",
+  "Tenant.portalRescheduleMinMinutes",
+  "Tenant.patientDayReminderHour",
+  "Patient.selfCreatedAt",
+  "Patient.addressLine",
+  "Patient.addressUnit",
+  "Patient.addressCity",
+  "Patient.addressProvinceCode",
+  "Patient.addressPostalCode",
+  "Patient.addressUpdatedAt",
+  "Booking.patientDayReminderSentAt",
+  "Booking.patientReminder24hSentAt",
+] as const;
+/** «udt NULLABLE default» (todas NULL y sin DEFAULT: ninguna fila existente cambia ni se reescribe). */
+const M27_COLUMN_SHAPE: Record<(typeof M27_COLUMNS)[number], string> = {
+  "Tenant.portalCancelMinMinutes": "int4 YES -",
+  "Tenant.portalRescheduleMinMinutes": "int4 YES -",
+  "Tenant.patientDayReminderHour": "int2 YES -",
+  "Patient.selfCreatedAt": "timestamp YES -",
+  "Patient.addressLine": "text YES -",
+  "Patient.addressUnit": "text YES -",
+  "Patient.addressCity": "text YES -",
+  "Patient.addressProvinceCode": "text YES -",
+  "Patient.addressPostalCode": "text YES -",
+  "Patient.addressUpdatedAt": "timestamp YES -",
+  "Booking.patientDayReminderSentAt": "timestamp YES -",
+  "Booking.patientReminder24hSentAt": "timestamp YES -",
+};
+/** Las 24 de Location_provinceCode_check (M11), como las imprime `pg_get_constraintdef`. */
+const M27_PROVINCES = `ARRAY[${"CBKHUXWEPYLFMNQRAJDZSGVT".split("").map((p) => `'${p}'::text`).join(", ")}]`;
+const M27_CHECK_DEFS = {
+  PatientUserProfile_names_check:
+    `CHECK (((("firstName" IS NULL) OR ((char_length("firstName") <= 80) AND (btrim("firstName") <> ''::text))) AND ` +
+    `(("lastName" IS NULL) OR ((char_length("lastName") <= 80) AND (btrim("lastName") <> ''::text)))))`,
+  PatientUserProfile_documentId_check:
+    `CHECK ((("documentId" IS NULL) OR ("documentId" ~ '^[0-9A-Za-z][0-9A-Za-z. -]{2,18}[0-9A-Za-z]$'::text)))`,
+  PatientUserProfile_dateOfBirth_check: `CHECK ((("dateOfBirth" IS NULL) OR ("dateOfBirth" >= '1900-01-01'::date)))`,
+  PatientUserProfile_phone_check: `CHECK (((phone IS NULL) OR ((char_length(phone) >= 6) AND (char_length(phone) <= 30))))`,
+  PatientUserProfile_billingName_check:
+    `CHECK ((("billingName" IS NULL) OR ((char_length("billingName") <= 120) AND (btrim("billingName") <> ''::text))))`,
+  PatientUserProfile_billingTaxId_check: `CHECK ((("billingTaxId" IS NULL) OR ("billingTaxId" ~ '^([0-9]{7,8}|[0-9]{11})$'::text)))`,
+  PatientUserProfile_billingTaxCondition_check:
+    `CHECK ((("billingTaxCondition" IS NULL) OR ("billingTaxCondition" = ANY (ARRAY['CONSUMIDOR_FINAL'::text, ` +
+    `'MONOTRIBUTO'::text, 'RESPONSABLE_INSCRIPTO'::text, 'EXENTO'::text]))))`,
+  PatientUserProfile_terms_check:
+    `CHECK (COALESCE(((("termsVersion" IS NULL) AND ("termsAcceptedAt" IS NULL)) OR ` +
+    `(("termsVersion" ~ '^[0-9A-Za-z._-]{1,32}$'::text) AND ("termsAcceptedAt" IS NOT NULL))), false))`,
+  PatientUserAddress_label_check: `CHECK (((label IS NULL) OR ((char_length(label) <= 40) AND (btrim(label) <> ''::text))))`,
+  PatientUserAddress_line_check: `CHECK (((char_length(line) <= 120) AND (char_length(btrim(line)) >= 3)))`,
+  PatientUserAddress_unit_check: `CHECK (((unit IS NULL) OR ((char_length(unit) <= 40) AND (btrim(unit) <> ''::text))))`,
+  PatientUserAddress_city_check: `CHECK (((char_length(city) <= 80) AND (char_length(btrim(city)) >= 2)))`,
+  PatientUserAddress_provinceCode_check: `CHECK (("provinceCode" = ANY (${M27_PROVINCES})))`,
+  PatientUserAddress_postalCode_check: `CHECK ((("postalCode" IS NULL) OR ("postalCode" ~ '^[A-Za-z0-9]{4,8}$'::text)))`,
+  PatientUserAddress_notes_check: `CHECK (((notes IS NULL) OR ((char_length(notes) <= 200) AND (btrim(notes) <> ''::text))))`,
+  PortalOtpChallenge_keys_check: `CHECK ((("emailKey" ~ '^[0-9a-f]{64}$'::text) AND ("ipKey" ~ '^[0-9a-f]{64}$'::text)))`,
+  PortalOtpChallenge_attempts_check: `CHECK (((attempts >= 0) AND (attempts <= 10)))`,
+  PortalOtpChallenge_expires_check: `CHECK ((("expiresAt" > "createdAt") AND ("expiresAt" <= ("createdAt" + '00:15:00'::interval))))`,
+  PortalOtpChallenge_consumed_check: `CHECK ((("consumedAt" IS NULL) OR (issued AND ("consumedAt" >= "createdAt"))))`,
+  PortalOtpChallenge_superseded_check: `CHECK ((("supersededAt" IS NULL) OR ("supersededAt" >= "createdAt")))`,
+  PatientExerciseShare_prescription_check:
+    `CHECK ((((sets IS NULL) OR ((sets >= 1) AND (sets <= 20))) AND ((reps IS NULL) OR ((reps >= 1) AND (reps <= 200))) AND ` +
+    `(("durationSeconds" IS NULL) OR (("durationSeconds" >= 1) AND ("durationSeconds" <= 3600)))))`,
+  PatientExerciseShare_text_check:
+    `CHECK ((((frequency IS NULL) OR ((char_length(frequency) <= 80) AND (btrim(frequency) <> ''::text))) AND ` +
+    `((instructions IS NULL) OR ((char_length(instructions) <= 1000) AND (btrim(instructions) <> ''::text)))))`,
+  PatientExerciseShare_revoke_check:
+    `CHECK (((("revokedAt" IS NULL) = ("revokedByUserId" IS NULL)) AND (("revokedAt" IS NULL) OR ("revokedAt" >= "sharedAt"))))`,
+  PortalLinkRequest_status_check: `CHECK ((status = ANY (ARRAY['PENDING'::text, 'LINKED'::text, 'DISMISSED'::text])))`,
+  PortalLinkRequest_decided_check:
+    `CHECK (COALESCE((((status = 'PENDING'::text) AND ("decidedAt" IS NULL) AND ("decidedByUserId" IS NULL)) OR ` +
+    `((status <> 'PENDING'::text) AND ("decidedAt" IS NOT NULL) AND ("decidedAt" >= "createdAt"))), false))`,
+  Tenant_portalCancelMinMinutes_check:
+    `CHECK ((("portalCancelMinMinutes" IS NULL) OR (("portalCancelMinMinutes" >= 0) AND ("portalCancelMinMinutes" <= 20160))))`,
+  Tenant_portalRescheduleMinMinutes_check:
+    `CHECK ((("portalRescheduleMinMinutes" IS NULL) OR (("portalRescheduleMinMinutes" >= 0) AND ("portalRescheduleMinMinutes" <= 20160))))`,
+  Tenant_patientDayReminderHour_check:
+    `CHECK ((("patientDayReminderHour" IS NULL) OR (("patientDayReminderHour" >= 6) AND ("patientDayReminderHour" <= 11))))`,
+  Patient_address_check:
+    `CHECK (COALESCE(((("addressLine" IS NULL) AND ("addressUnit" IS NULL) AND ("addressCity" IS NULL) AND ` +
+    `("addressProvinceCode" IS NULL) AND ("addressPostalCode" IS NULL) AND ("addressUpdatedAt" IS NULL)) OR ` +
+    `((char_length("addressLine") <= 120) AND (char_length(btrim("addressLine")) >= 3) AND (("addressUnit" IS NULL) OR ` +
+    `((char_length("addressUnit") <= 40) AND (btrim("addressUnit") <> ''::text))) AND (char_length("addressCity") <= 80) AND ` +
+    `(char_length(btrim("addressCity")) >= 2) AND ("addressProvinceCode" = ANY (${M27_PROVINCES})) AND ` +
+    `(("addressPostalCode" IS NULL) OR ("addressPostalCode" ~ '^[A-Za-z0-9]{4,8}$'::text)) AND ("addressUpdatedAt" IS NOT NULL))), false))`,
+} as const;
+const M27_CHECKS = Object.keys(M27_CHECK_DEFS) as (keyof typeof M27_CHECK_DEFS)[];
+/** Los 4 que van sobre tablas que YA existen (el resto nace con su tabla): los mira el `pre.M27.absent`. */
+const M27_EXISTING_TABLE_CHECKS = [
+  "Tenant_portalCancelMinMinutes_check",
+  "Tenant_portalRescheduleMinMinutes_check",
+  "Tenant_patientDayReminderHour_check",
+  "Patient_address_check",
+] as const;
+const M27_FK_DEFS = {
+  PatientUserProfile_userId_fkey: `FOREIGN KEY ("userId") REFERENCES "UserProfile"(id) ON UPDATE CASCADE ON DELETE CASCADE`,
+  PatientUserAddress_userId_fkey: `FOREIGN KEY ("userId") REFERENCES "UserProfile"(id) ON UPDATE CASCADE ON DELETE CASCADE`,
+  PatientExerciseShare_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON UPDATE CASCADE ON DELETE CASCADE`,
+  PatientExerciseShare_patient_tenant_fkey: `FOREIGN KEY ("patientId", "tenantId") REFERENCES "Patient"(id, "tenantId") ON DELETE CASCADE`,
+  PatientExerciseShare_exerciseId_fkey: `FOREIGN KEY ("exerciseId") REFERENCES "Exercise"(id) ON UPDATE CASCADE ON DELETE RESTRICT`,
+  PortalLinkRequest_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON UPDATE CASCADE ON DELETE CASCADE`,
+  PortalLinkRequest_patient_tenant_fkey: `FOREIGN KEY ("patientId", "tenantId") REFERENCES "Patient"(id, "tenantId") ON DELETE CASCADE`,
+  PortalLinkRequest_userId_fkey: `FOREIGN KEY ("userId") REFERENCES "UserProfile"(id) ON UPDATE CASCADE ON DELETE CASCADE`,
+} as const;
+const M27_FKS = Object.keys(M27_FK_DEFS) as (keyof typeof M27_FK_DEFS)[];
+/** Los 4 parciales (drift aceptado) con su definición exacta; los 3 primeros son ÚNICOS. */
+const M27_PARTIAL_DEFS = {
+  PatientUserAddress_primary_key:
+    `CREATE UNIQUE INDEX "PatientUserAddress_primary_key" ON public."PatientUserAddress" USING btree ("userId") WHERE ("isPrimary" AND ("archivedAt" IS NULL))`,
+  PatientExerciseShare_live_key:
+    `CREATE UNIQUE INDEX "PatientExerciseShare_live_key" ON public."PatientExerciseShare" USING btree ("tenantId", "patientId", "exerciseId") WHERE ("revokedAt" IS NULL)`,
+  PortalLinkRequest_pending_key:
+    `CREATE UNIQUE INDEX "PortalLinkRequest_pending_key" ON public."PortalLinkRequest" USING btree ("tenantId", "patientId", "userId") WHERE (status = 'PENDING'::text)`,
+  PortalOtpChallenge_emailKey_live_idx:
+    `CREATE INDEX "PortalOtpChallenge_emailKey_live_idx" ON public."PortalOtpChallenge" USING btree ("emailKey", "createdAt" DESC) WHERE (("consumedAt" IS NULL) AND ("supersededAt" IS NULL))`,
+} as const;
+const M27_PARTIALS = Object.keys(M27_PARTIAL_DEFS) as (keyof typeof M27_PARTIAL_DEFS)[];
+const M27_UNIQUE_PARTIALS = ["PatientUserAddress_primary_key", "PatientExerciseShare_live_key", "PortalLinkRequest_pending_key"] as const;
+/** Todos los índices de las 5 tablas (PK + los de Prisma + los parciales), con `indisvalid`. */
+const M27_INDEXES = [
+  "PatientUserProfile_pkey",
+  "PatientUserAddress_pkey",
+  "PatientUserAddress_userId_idx",
+  "PortalOtpChallenge_pkey",
+  "PortalOtpChallenge_emailKey_createdAt_idx",
+  "PortalOtpChallenge_ipKey_createdAt_idx",
+  "PatientExerciseShare_pkey",
+  "PatientExerciseShare_tenantId_patientId_idx",
+  "PatientExerciseShare_exerciseId_idx",
+  "PortalLinkRequest_pkey",
+  "PortalLinkRequest_tenantId_status_idx",
+  "PortalLinkRequest_userId_idx",
+  ...M27_PARTIALS,
+] as const;
+const M27_PROCS = ["patient_exercise_share_guard", "pp_no_hard_delete"] as const;
+/** D-PP-20: tablas con el trigger BEFORE DELETE de pp_no_hard_delete() (PortalOtpChallenge NO: es operativa y se purga). */
+const M27_NO_DELETE_TABLES = ["PatientUserProfile", "PatientUserAddress", "PatientExerciseShare", "PortalLinkRequest"] as const;
+const m27NoDeleteTriggerDef = (t: string) =>
+  `CREATE TRIGGER "${t}_no_hard_delete" BEFORE DELETE ON public."${t}" FOR EACH ROW EXECUTE FUNCTION pp_no_hard_delete()`;
+const M27_TRIGGER = "PatientExerciseShare_guard";
+const M27_TRIGGER_DEF =
+  `CREATE TRIGGER "PatientExerciseShare_guard" BEFORE INSERT OR UPDATE ON public."PatientExerciseShare" ` +
+  `FOR EACH ROW EXECUTE FUNCTION patient_exercise_share_guard()`;
+
 /** Objetos de cada migración ya aplicada: el `--pre` los exige presentes (mismo inventario que el `--post`). */
 const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
   M12: { columns: M12_COLUMNS, types: ["BookingCapMode", "BookingPaymentMethod"] },
@@ -742,7 +904,7 @@ const M16_CHECKS_EXISTING = [
 const M16_PARTIAL = ["SaasSubscription_pendingPlan_idx", "SaasSubscription_cancel_idx", "SaasAdjustment_pending_idx"] as const;
 
 /** Tablas nuevas de la tanda: las que el rol de la app tiene que poder leer (DEFAULT PRIVILEGES) y anon nunca. */
-const NEW_TABLES = [...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES] as const;
+const NEW_TABLES = [...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES, ...M27_TABLES] as const;
 
 /** Buckets privados que el código usa (EXTERNAL-CONFIG §0.11 y PL-2b). Límites solo donde el RUNBOOK los fija. */
 const BUCKETS: readonly { id: string; limit?: number; mimes?: readonly string[] }[] = [
@@ -855,7 +1017,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   const expected = new Set<string>(PENDING_MIGRATIONS.map((m) => m.name));
-  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26 (CF4 + CF5; M12..M24 ya aplicadas)", async () => {
+  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27 (CF4 + CF5 + PP; M12..M24 ya aplicadas)", async () => {
     const unexpected = ms.pending.filter((n) => !expected.has(n));
     if (unexpected.length > 0) {
       return fail(`pendientes que NO son de esta salida (revisar antes de deployar): ${list(unexpected)}`);
@@ -867,7 +1029,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M26 = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M27 = el sha256 verificado en local", async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
@@ -891,7 +1053,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => present(tx, APPLIED_OBJECTS[m.key]));
   }
 
-  // Pendientes (M25, M26): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (M25, M26, M27): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -1008,6 +1170,60 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return n === 0 ? pass("ninguna: buen momento para migrar") : warn(`${n} reservas online en la pasarela: esperá a que se resuelvan y repetí`);
   });
 
+  // M27 (RUNBOOK «M27 en prod»). Tablas, columnas, función y los CHECK sobre Tenant/Patient no existen todavía. Sin
+  // precheck de datos de los CHECK nuevos: todos van sobre columnas NUEVAS (NULL al crearse) o tablas nuevas, así que
+  // ninguna fila existente puede violarlos (no hay un «domicilio a medias» posible antes de M27).
+  await gate("pre.M27.absent", "M27", "M27: las 5 tablas, las 12 columnas de Tenant/Patient/Booking, las 2 funciones y sus 4 CHECK no existen", () =>
+    allOf(
+      () => absent(tx, { tables: M27_TABLES, columns: M27_COLUMNS, procs: M27_PROCS }),
+      async () => {
+        const r = await rows<{ n: string }>(
+          tx,
+          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
+          [...M27_EXISTING_TABLE_CHECKS]
+        );
+        return r.length === 0 ? pass("ni los 4 CHECK de Tenant/Patient") : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => `CHECK ${x.n}`))}`);
+      }
+    )
+  );
+  // La última aplicada es la anterior a la PRIMERA pendiente de esta salida (todas van en el mismo deploy, en orden):
+  // M26 si CF4 y CF5 ya se pushearon; M25 o M24 si siguen pendientes.
+  await gate("pre.M27.lastMigration", "M27", "M27: la última migración aplicada es la anterior a la primera pendiente (M26, M25 o M24)", async () => {
+    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M27");
+    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
+    const at = first === -1 || first > own ? own : first;
+    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
+    const last = await rows<{ n: string }>(
+      tx,
+      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+        ORDER BY finished_at DESC LIMIT 1`
+    );
+    const got = last[0]?.n ?? "ninguna";
+    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
+    return got === want
+      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
+      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
+  });
+  // Lo que M27 da por sentado del esquema vivo: el destino de las 2 FK compuestas (único Patient(id, tenantId) de M1),
+  // la función de las policies de tenant y el valor 'EXERCISE' del enum que compara el trigger. Si falta algo, el
+  // deploy falla a mitad de la tx (P3009): mejor saberlo antes.
+  await gate("pre.M27.targets", "M27", "M27: Patient_id_tenantId_key único, app_current_tenant_id() y ExerciseKind.EXERCISE existen", async () => {
+    const r = await rows<{ uniq: boolean | null; fn: unknown; kind: unknown }>(
+      tx,
+      `SELECT (SELECT i.indisunique AND i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                WHERE c.relnamespace = 'public'::regnamespace AND c.relname = 'Patient_id_tenantId_key') AS uniq,
+              (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id') AS fn,
+              (SELECT count(*) FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+                WHERE t.typnamespace = 'public'::regnamespace AND t.typname = 'ExerciseKind' AND e.enumlabel = 'EXERCISE') AS kind`
+    );
+    const x = r[0];
+    const bad: string[] = [];
+    if (!x?.uniq) bad.push("Patient_id_tenantId_key no existe o no es único y válido (destino de las FK compuestas)");
+    if (num(x?.fn) !== 1) bad.push(`app_current_tenant_id(): ${num(x?.fn)} definiciones (se espera 1)`);
+    if (num(x?.kind) !== 1) bad.push("ExerciseKind sin 'EXERCISE' (lo compara el trigger)");
+    return bad.length === 0 ? pass("destino de las FK, función de las policies y enum presentes") : fail(list(bad));
+  });
+
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
   await c.check("pre.M22.reservedSlugs", "M22", "CF3: consultorios o alias cuyo slug pasa a estar reservado (tiene que dar 0)", async () => {
@@ -1027,9 +1243,11 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   // Sesiones y locks: M25 toma ACCESS EXCLUSIVE en Service y UserPreferences (ALTER TABLE, solo catálogo) y M26 en
-  // OnlineCharge (+ SHARE ROW EXCLUSIVE en Booking por las FK), todo con lock_timeout 5 s. Service y Booking se leen en
-  // cada carga de agenda y del turnero, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de MP:
-  // una tx larga sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
+  // OnlineCharge (+ SHARE ROW EXCLUSIVE en Booking por las FK); M27 ACCESS EXCLUSIVE en Tenant, Patient y Booking (ADD
+  // COLUMN, solo catálogo) y SHARE ROW EXCLUSIVE en UserProfile, Tenant, Patient y Exercise por las FK de las tablas
+  // nuevas; todo con lock_timeout 5 s. Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de
+  // agenda y del turnero, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de MP: una tx larga
+  // sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
   await c.check("pre.activity.longTx", "base", "Transacciones de más de 30 s (pg_stat_activity)", async () => {
     const r = await rows<{ pid: number; u: string | null; app: string | null; state: string | null; age: unknown }>(
       tx,
@@ -1041,12 +1259,13 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", "Locks sobre Service, UserPreferences, OnlineCharge y Booking (las que alteran M25 y M26)", async () => {
+  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26 y M27", async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
          FROM pg_locks l JOIN pg_class c ON c.oid = l.relation LEFT JOIN pg_stat_activity a ON a.pid = l.pid
-        WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN ('Service','UserPreferences','OnlineCharge','Booking')
+        WHERE c.relnamespace = 'public'::regnamespace
+          AND c.relname IN ('Service','UserPreferences','OnlineCharge','Booking','Tenant','Patient','UserProfile','Exercise')
           AND l.pid <> pg_backend_pid()
           AND (NOT l.granted OR l.mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')
                OR now() - a.xact_start > interval '30 seconds')
@@ -1108,7 +1327,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? warn(`${ms.applied.size} aplicadas; la base tiene migraciones que el repo no conoce: ${list(ms.unknownInDb)}`)
       : pass(`${ms.applied.size} aplicadas = ${ms.repo.length} del repo («Database schema is up to date!»)`);
   });
-  await c.check("post.migrate.checksums", "base", "Checksum de M12..M26 en _prisma_migrations = sha256 del repo", async () => {
+  await c.check("post.migrate.checksums", "base", "Checksum de M12..M27 en _prisma_migrations = sha256 del repo", async () => {
     const bad: string[] = [];
     for (const m of TRACKED_MIGRATIONS) {
       const r = ms.db.find((x) => x.migration_name === m.name && x.finished_at && !x.rolled_back_at);
@@ -1681,6 +1900,134 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
     // Recién migrado da 0 y 0: imputar y anular por bloqueo los escribe el código de CF5 después del push.
     return pass(`${num(r[0]?.imp)} imputados · ${num(r[0]?.blocked)} anulados por horario bloqueado`);
   });
+
+  // M27 (PP · portal del paciente): RUNBOOK «M27 en prod». Definiciones EXACTAS (como M24..M26).
+  await c.check("post.M27.objects", "M27", "M27: 5 tablas, 12 columnas en Tenant/Patient/Booking y las funciones patient_exercise_share_guard() y pp_no_hard_delete()", () =>
+    present(tx, { tables: M27_TABLES, columns: M27_COLUMNS, procs: M27_PROCS })
+  );
+  await c.check("post.M27.columns", "M27", "M27: las 12 columnas nuevas NULL y sin DEFAULT (int4/int2/text/timestamp(3)); Booking no se reescribió", async () => {
+    const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+      tx,
+      `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
+              datetime_precision::int AS prec
+         FROM information_schema.columns WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+      [...M27_COLUMNS]
+    );
+    const bad: string[] = [];
+    for (const col of M27_COLUMNS) {
+      const x = r.find((y) => y.n === col);
+      const got = x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe";
+      if (got !== M27_COLUMN_SHAPE[col]) bad.push(`${col}: ${got} (≠ ${M27_COLUMN_SHAPE[col]})`);
+      if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${col}: precisión ${x.prec} (≠ 3)`);
+    }
+    if (bad.length > 0) return fail(list(bad));
+    // Informativo: recién migrado nadie las escribió (el código de PP las escribe después del push).
+    const n = await rows<{ t: unknown; p: unknown; b: unknown }>(
+      tx,
+      `SELECT (SELECT count(*) FROM "Tenant" WHERE "portalCancelMinMinutes" IS NOT NULL OR "portalRescheduleMinMinutes" IS NOT NULL
+                 OR "patientDayReminderHour" IS NOT NULL) AS t,
+              (SELECT count(*) FROM "Patient" WHERE "selfCreatedAt" IS NOT NULL OR "addressLine" IS NOT NULL) AS p,
+              (SELECT count(*) FROM "Booking" WHERE "patientDayReminderSentAt" IS NOT NULL OR "patientReminder24hSentAt" IS NOT NULL) AS b`
+    );
+    return pass(
+      `tipos, nulabilidad y sin DEFAULT como el SQL de M27; con valor: ${num(n[0]?.t)} consultorios, ${num(n[0]?.p)} fichas, ${num(n[0]?.b)} turnos`
+    );
+  });
+  await c.check("post.M27.checks", "M27", `M27: ${M27_CHECKS.length} CHECK por nombre y con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M27_CHECKS, "c"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M27_CHECKS]
+        );
+        const bad = M27_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M27_CHECK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M27") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+      }
+    )
+  );
+  await c.check("post.M27.fks", "M27", "M27: 8 FK (2 compuestas a Patient(id, tenantId); Exercise RESTRICT) con su definición exacta", () =>
+    allOf(
+      () => constraintsByName(tx, M27_FKS, "f"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'f' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M27_FKS]
+        );
+        const bad = M27_FKS.filter((n) => r.find((x) => x.n === n)?.def !== M27_FK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M27") : fail(`definición distinta a la del repo: ${list(bad)}`);
+      }
+    )
+  );
+  await c.check("post.M27.indexes", "M27", `M27: 4 parciales con su WHERE exacto (3 únicos) y los ${M27_INDEXES.length} índices válidos`, async () => {
+    const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
+      tx,
+      `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisunique AS u
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      [...M27_INDEXES]
+    );
+    const missing = M27_INDEXES.filter((n) => !r.find((x) => x.n === n && x.v));
+    if (missing.length) return fail(`faltan o quedaron inválidos (indisvalid = false): ${list(missing)}`);
+    const badDef = M27_PARTIALS.filter((n) => r.find((x) => x.n === n)?.def !== M27_PARTIAL_DEFS[n]);
+    if (badDef.length) return fail(`parciales con otra definición: ${list(badDef)}`);
+    const notUnique = M27_UNIQUE_PARTIALS.filter((n) => !r.find((x) => x.n === n)?.u);
+    return notUnique.length ? fail(`no son únicos: ${list(notUnique)}`) : pass(`${M27_INDEXES.length} índices válidos; 4 parciales exactos, 3 únicos`);
+  });
+  await c.check("post.M27.trigger", "M27", "M27: trigger BEFORE INSERT OR UPDATE + md5 de patient_exercise_share_guard() + INVOKER/search_path", () =>
+    allOf(
+      async () => {
+        const r = await rows<{ def: string }>(
+          tx,
+          `SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger
+            WHERE tgrelid = to_regclass('public."PatientExerciseShare"') AND tgname = $1 AND NOT tgisinternal AND tgenabled <> 'D'`,
+          M27_TRIGGER
+        );
+        return r[0]?.def === M27_TRIGGER_DEF
+          ? pass(`${M27_TRIGGER} BEFORE INSERT OR UPDATE`)
+          : fail(r[0] ? `definición distinta: ${r[0].def}` : `${M27_TRIGGER} no existe o está deshabilitado`);
+      },
+      () => md5Check(tx, "patient_exercise_share_guard"),
+      () => invokerWithSearchPath(tx, M27_PROCS)
+    )
+  );
+  // D-PP-20 en la base: el DELETE directo de perfil, domicilios, compartidos y pedidos se rechaza (P0001); las cascadas
+  // de RI pasan. Un trigger faltante o deshabilitado deja borrar datos del paciente sin rastro.
+  await c.check("post.M27.noHardDelete", "M27", "M27: BEFORE DELETE con pp_no_hard_delete() en las 4 tablas (no en PortalOtpChallenge) + md5", () =>
+    allOf(
+      async () => {
+        const r = await rows<{ t: string; def: string }>(
+          tx,
+          `SELECT c.relname AS t, pg_get_triggerdef(g.oid) AS def FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
+            WHERE c.relnamespace = 'public'::regnamespace AND NOT g.tgisinternal AND g.tgenabled <> 'D'
+              AND g.tgfoid = to_regprocedure('public.pp_no_hard_delete()')`
+        );
+        const bad = M27_NO_DELETE_TABLES.filter((t) => !r.some((x) => x.t === t && x.def === m27NoDeleteTriggerDef(t)));
+        const extra = r.filter((x) => !(M27_NO_DELETE_TABLES as readonly string[]).includes(x.t)).map((x) => x.t);
+        if (bad.length) return fail(`falta o distinto (o deshabilitado): ${list(bad.map((t) => `${t}_no_hard_delete`))}`);
+        return extra.length ? fail(`en tablas de más: ${list(extra)}`) : pass(`4 triggers BEFORE DELETE: ${M27_NO_DELETE_TABLES.join(", ")}`);
+      },
+      () => md5Check(tx, "pp_no_hard_delete")
+    )
+  );
+  await c.check("post.M27.rls", "M27", "M27: RLS ENABLE + FORCE; 3 SERVICE_ONLY sin policies, 2 con la de tenant", () =>
+    rlsAndPolicies(tx, {
+      ...Object.fromEntries(M27_SERVICE_ONLY.map((t) => [t, [] as string[]])),
+      PatientExerciseShare: ["PatientExerciseShare_tenant_isolation:ALL"],
+      PortalLinkRequest: ["PortalLinkRequest_tenant_isolation:ALL"],
+    })
+  );
+  await c.check("post.M27.rows", "M27", "M27: filas en las tablas nuevas (informativo: nacen vacías)", async () => {
+    const r = await rows<{ t: string; n: unknown }>(
+      tx,
+      M27_TABLES.map((t) => `SELECT '${t}' AS t, count(*) AS n FROM "${t}"`).join(" UNION ALL ")
+    );
+    return pass(list(M27_TABLES.map((t) => `${t}: ${num(r.find((x) => x.t === t)?.n)}`), 5));
+  });
 }
 
 // ─── roles de base (CF4 OPS, plan §31.6) ─────────────────────────────────────
@@ -1889,7 +2236,7 @@ export async function runProdPrecheck(o: PrecheckOptions): Promise<PrecheckResul
 /** Tabla de texto para pegar en el chat (sin colores: se copia tal cual). */
 export function formatPrecheckTable(r: PrecheckResult): string {
   const lines: string[] = [];
-  // Agrupado por bloque (Base y después M12 → M26 en orden de aplicación), estable dentro de cada uno: los chequeos
+  // Agrupado por bloque (Base y después M12 → M27 en orden de aplicación), estable dentro de cada uno: los chequeos
   // se ejecutan en el orden que conviene a la tx, pero se leen por migración.
   const rank = (g: string) => (g === "base" || g === "roles" ? 0 : 1 + TRACKED_MIGRATIONS.findIndex((m) => m.key === g));
   const sorted = r.rows.map((row, i) => ({ row, i })).sort((a, b) => rank(a.row.group) - rank(b.row.group) || a.i - b.i);

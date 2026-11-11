@@ -122,6 +122,18 @@ model Tenant {
   siteEnabled                 Boolean   @default(false)
   siteEnabledAt               DateTime?
   siteTagline                 String?
+  // PP M27 (pp_portal_paciente, plan §33b, E9/R10 y G2). NULL = APAGADO (default al deploy; cada consultorio los prende
+  // en Configuración › «Turnos online»). Mientras estén en NULL el portal no deja cancelar/reprogramar y muestra
+  // «Escribile al consultorio» con WhatsApp y teléfono.
+  //  - portalCancelMinMinutes / portalRescheduleMinMinutes: anticipación mínima en minutos para cancelar / reprogramar
+  //    desde el portal, 0..20160 (14 días; presets 2/12/24/48/72 h).
+  //  - patientDayReminderHour: hora AR del aviso del mismo día al paciente, 6..11 (presets 7, 8 y 9 h; lo dispara el
+  //    cron horario de GitHub Actions, D-PP-26). SMALLINT.
+  // CHECKs Tenant_{portalCancelMinMinutes,portalRescheduleMinMinutes,patientDayReminderHour}_check en la base (drift
+  // aceptado, `IS NULL OR …`).
+  portalCancelMinMinutes      Int?
+  portalRescheduleMinMinutes  Int?
+  patientDayReminderHour      Int?      @db.SmallInt
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -192,6 +204,9 @@ model Tenant {
   saasAdjustments         SaasAdjustment[]
   // CF2 M21 (cf2_profesional_caja): reglas de reparto de % entre profesionales (RESTRICT: explican la caja cobrada).
   revenueShares           PractitionerRevenueShare[]
+  // PP M27 (pp_portal_paciente): ejercicios compartidos con pacientes y pedidos de vínculo del portal (CASCADE).
+  patientExerciseShares   PatientExerciseShare[]
+  portalLinkRequests      PortalLinkRequest[]
 
   @@index([slug])
 }
@@ -303,6 +318,11 @@ model UserProfile {
   diagnosisFavorites     DiagnosisFavorite[]
   // CF2 M21: dispositivos con push web (CASCADE: un dispositivo no sobrevive a su usuario).
   pushSubscriptions      PushSubscription[]
+  // PP M27 (pp_portal_paciente): cuenta del PACIENTE en el portal (perfil y domicilios POR USUARIO, SERVICE_ONLY) y sus
+  // pedidos de vínculo a fichas (R1). CASCADE: son de la cuenta.
+  patientUserProfile     PatientUserProfile?
+  patientUserAddresses   PatientUserAddress[]
+  portalLinkRequests     PortalLinkRequest[]
 }
 
 // CF2 M21 (cf2_profesional_caja, §29.4): dispositivo suscripto al push web de un USUARIO (la persona recibe los avisos
@@ -327,6 +347,92 @@ model PushSubscription {
   user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// PP M27 (pp_portal_paciente, plan §33b, C-PP1, D-PP-12/14): perfil de la cuenta del PACIENTE en el portal, POR
+// USUARIO (una persona tiene fichas en N consultorios). Precarga del turnero y de los pedidos de cambio de cada
+// consultorio; el DNI y el nombre NO se propagan solos a las fichas (D-PP-12). «Datos de facturación» = los usa el
+// consultorio si le hace una factura (R6); no se guardan tarjetas (D-PP-14). Sin tenantId → sin policy de tenant ni
+// GUC de usuario → SERVICE_ONLY (ENABLE + FORCE, cero policies; molde PushSubscription): se escribe y lee SOLO por el
+// canal service con el userId de la sesión verificada (`requirePortalPatient` / `getPortalUser`), nunca del input.
+// No es `portal-account*` (eso es el estado de cuenta). En la base y NO acá (drift aceptado; NO borrar si `migrate dev`
+// lo propone): CHECKs PatientUserProfile_{names,documentId,dateOfBirth,phone,billingName,billingTaxId,
+// billingTaxCondition,terms}_check (nombres 1..80 sin blancos; DNI 4..20 [0-9A-Za-z. -] con letra o dígito en las
+// puntas; nacimiento ≥ 1900; teléfono 6..30; razón social 1..120; DNI de 7 u 8 dígitos o CUIT de 11, sin guiones;
+// condición IVA CONSUMIDOR_FINAL | MONOTRIBUTO | RESPONSABLE_INSCRIPTO | EXENTO; versión y fecha de términos juntas).
+// D-PP-20: el DELETE directo da P0001 (trigger PatientUserProfile_no_hard_delete); solo cascadea con el UserProfile.
+model PatientUserProfile {
+  userId              String    @id
+  firstName           String?
+  lastName            String?
+  documentId          String?
+  dateOfBirth         DateTime? @db.Date
+  phone               String?
+  billingName         String?
+  billingTaxId        String?
+  billingTaxCondition String?   // CONSUMIDOR_FINAL | MONOTRIBUTO | RESPONSABLE_INSCRIPTO | EXENTO (CHECK en la base)
+  termsVersion        String?
+  termsAcceptedAt     DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// PP M27 (D-PP-13, D-PP-20 / G3): domicilios de la cuenta del paciente (hasta 5, lo limita la app). El principal se
+// propaga a la ficha de cada consultorio con su aprobación. NADA se borra en forma definitiva: «Quitar» = `archivedAt`
+// (baja lógica; la vista «Archivados» y «Restaurar» llegan con el Bloque C). SERVICE_ONLY como PatientUserProfile.
+// En la base y NO acá (drift aceptado; NO borrar si `migrate dev` lo propone):
+//   * único PARCIAL PatientUserAddress_primary_key ON (userId) WHERE isPrimary AND archivedAt IS NULL (un principal
+//     VIVO por cuenta: archivar libera el principal; restaurar un principal con otro vivo da 23505);
+//   * CHECKs PatientUserAddress_{label,line,unit,city,provinceCode,postalCode,notes}_check (etiqueta ≤ 40, línea 3..120,
+//     unidad ≤ 40, ciudad 2..80, provincia = las 24 de Location_provinceCode_check, CP [A-Za-z0-9]{4,8}, notas 1..200
+//     sin blancos);
+//   * trigger PatientUserAddress_no_hard_delete: el DELETE directo da P0001 (solo cascadea con el UserProfile).
+model PatientUserAddress {
+  id           String    @id @default(cuid())
+  userId       String
+  label        String?
+  line         String
+  unit         String?
+  city         String
+  provinceCode String    // ISO 3166-2:AR sin «AR-» (= Location.provinceCode)
+  postalCode   String?
+  notes        String?
+  isPrimary    Boolean   @default(false)
+  archivedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// PP M27 (C-PP2, D-PP-11): desafíos del código de 6 números del portal. Sin Upstash el rate limit en memoria no sirve
+// (Vercel tiene N instancias): los contadores van en base — 3/h por `emailKey`, 10/h por `ipKey`, reenvío a los 60 s,
+// 5 intentos, el nuevo marca `supersededAt` en el anterior. **El código NUNCA se guarda** (lo emite GoTrue con
+// `admin.generateLink` y se verifica con `verifyOtp`). `emailKey` / `ipKey` = HMAC hex (`kinesoft:portal-otp:v1`), nunca
+// el email ni la IP en claro. `issued = false` = respuesta idéntica sin código (email con Membership, superadmin,
+// deshabilitado o sin cuenta). SERVICE_ONLY (sin tenantId ni usuario). En la base y NO acá (drift aceptado; NO borrar
+// si `migrate dev` lo propone):
+//   * índice PARCIAL PortalOtpChallenge_emailKey_live_idx ON (emailKey, createdAt DESC) WHERE consumedAt IS NULL AND
+//     supersededAt IS NULL (el «último vivo»; NO es único a propósito: dos pedidos simultáneos no dan 23505);
+//   * CHECKs PortalOtpChallenge_{keys,attempts,expires,consumed,superseded}_check (hex de 64 minúscula; intentos
+//     0..10; vence después de creado y a lo sumo a los 15 min; solo se consume lo emitido).
+model PortalOtpChallenge {
+  id           String    @id @default(cuid())
+  emailKey     String
+  ipKey        String
+  issued       Boolean
+  attempts     Int       @default(0)
+  createdAt    DateTime  @default(now())
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  supersededAt DateTime?
+
+  @@index([emailKey, createdAt])
+  @@index([ipKey, createdAt])
 }
 
 // DIR-1 (M11 public_directory, §20.10, DIR-D12): perfil del directorio público POR
@@ -553,6 +659,19 @@ model Patient {
   waConsentByUserId      String? // sin FK (rastro): quién lo registró si fue el staff
   waConsentVersion       String?
   waPhoneE164            String?
+  // PP M27 (pp_portal_paciente, C-PP3): la ficha la creó el turnero (la persona se dio de alta sola). Es una de las
+  // condiciones del reclamo de la ficha desde el portal. SIN backfill: las fichas de antes de PP no se reclaman.
+  selfCreatedAt          DateTime?
+  // PP M27 (D-PP-13): domicilio de la ficha. El principal de la cuenta del portal se propaga con aprobación del
+  // consultorio (pedido de cambio). CHECK Patient_address_check en la base (drift aceptado): todo NULL o completo
+  // (línea 3..120, ciudad 2..80, provincia = una de las 24 de Location_provinceCode_check, fecha) con unidad ≤ 40 y CP
+  // [A-Za-z0-9]{4,8} opcionales; mismos rangos que PatientUserAddress. Se escriben y limpian JUNTOS.
+  addressLine            String?
+  addressUnit            String?
+  addressCity            String?
+  addressProvinceCode    String?
+  addressPostalCode      String?
+  addressUpdatedAt       DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -576,6 +695,9 @@ model Patient {
   onlineCharges  OnlineCharge[]
   // WA M15: mensajes de WhatsApp al paciente (FK compuesta por tenant, RESTRICT).
   whatsAppMessages     WhatsAppMessage[]
+  // PP M27: ejercicios compartidos fuera del plan y pedidos de vínculo del portal (FKs compuestas por tenant, CASCADE).
+  exerciseShares       PatientExerciseShare[]
+  portalLinkRequests   PortalLinkRequest[]
 
   // Uniqueness within a tenant. On PostgreSQL a composite UNIQUE treats
   // NULLs as distinct, so these enforce "no duplicate VALUE" while still
@@ -1464,6 +1586,9 @@ model Exercise {
   favorites   Favorite[]
   media       ExerciseMedia[]
   article     ExerciseArticle?
+  // PP M27: compartidos con pacientes fuera del plan. RESTRICT: un ejercicio compartido (aunque esté revocado) no se
+  // borra, se archiva (D-PP-20).
+  patientShares PatientExerciseShare[]
 
   @@index([tenantId])
   @@index([isBasic])
@@ -2258,6 +2383,12 @@ model Booking {
   patientConfirmedAt       DateTime?
   patientCancelRequestedAt DateTime?
   patientReplyFor          DateTime?
+  // PP M27 (G2, D-PP-17/26): cuándo salió el aviso del mismo día y el recordatorio de 24 h al PACIENTE (idempotencia
+  // del cron horario y del diario). Sin DEFAULT ni CHECK: Booking es la tabla caliente y así el ALTER es solo catálogo.
+  // Los escribe solo el cron, sin mover `updatedAt` (como las respuestas de WhatsApp de M15: no son una edición del
+  // staff y no deben dar «stale» a quien tiene el drawer abierto; el `@updatedAt` del cliente lo movería).
+  patientDayReminderSentAt DateTime?
+  patientReminder24hSentAt DateTime?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -3449,6 +3580,66 @@ model PatientChangeRequest {
   @@index([tenantId, status], map: "PatientChangeRequest_tenantId_status_idx")
 }
 
+// PP M27 (pp_portal_paciente, D-PP-19): ejercicio compartido con el paciente FUERA del plan (sección «Ejercicios» del
+// portal; acceso full + módulo `ejercicios`). Por tenant (RLS normal). Baja lógica: «Quitar» = revocar (`revokedAt` +
+// `revokedByUserId`, juntos); re-compartir crea otra fila. `sharedByUserId` / `revokedByUserId` sin FK (rastro). La FK
+// compuesta (patientId, tenantId) → Patient(id, tenantId) garantiza la ficha de ESTE consultorio aunque prod sea
+// BYPASSRLS. El trigger guard es la barrera del ejercicio (las FK saltean RLS) y el DELETE directo da P0001 (solo
+// cascadea con la ficha o el consultorio): ver el bloque «PP M27: DRIFT ACEPTADO». `revokedAt` ≥ `sharedAt` (CHECK):
+// escribí la revocación con la hora de la base o del mismo reloj que `sharedAt`.
+model PatientExerciseShare {
+  id              String    @id @default(cuid())
+  tenantId        String
+  patientId       String
+  exerciseId      String
+  sets            Int?
+  reps            Int?
+  durationSeconds Int?
+  frequency       String?
+  instructions    String?
+  sharedByUserId  String
+  sharedAt        DateTime  @default(now())
+  revokedAt       DateTime?
+  revokedByUserId String?
+  updatedAt       DateTime  @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patient  Patient  @relation(fields: [patientId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: NoAction, map: "PatientExerciseShare_patient_tenant_fkey")
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, patientId])
+  @@index([exerciseId])
+}
+
+// PP M27 (R1 del gate): pedido de vínculo al consultorio. Si el reclamo de una ficha falla (C-PP3: ficha por DNI,
+// email distinto, con HC), el portal crea uno (portal-link-internal.ts, canal service) y el consultorio lo resuelve
+// con «Vincular» (CAS con `linkPatientCas`, runWithRls) o lo descarta. Nunca se vincula sin la acción del consultorio.
+// `status` TEXT + CHECK (no enum: rollback seguro, precedente M15): PENDING | LINKED | DISMISSED. `bookingId` = turno de
+// la prueba, rastro SIN FK (Booking es la tabla caliente). `decidedByUserId` sin FK; NULL si lo resolvió el sistema.
+// En la base y NO acá (drift aceptado; NO borrar si `migrate dev` lo propone): único PARCIAL
+// PortalLinkRequest_pending_key ON (tenantId, patientId, userId) WHERE status = 'PENDING'; CHECKs
+// PortalLinkRequest_{status,decided}_check (pendiente ⇔ sin fecha ni quién; decidido ⇒ fecha ≥ createdAt); policy
+// PortalLinkRequest_tenant_isolation; trigger PortalLinkRequest_no_hard_delete (DELETE directo → P0001; se decide, no se
+// borra). Quien lea `bookingId` filtra SIEMPRE `where: { id: bookingId, tenantId }` (no hay FK que lo ate al consultorio).
+model PortalLinkRequest {
+  id              String    @id @default(cuid())
+  tenantId        String
+  patientId       String
+  userId          String
+  bookingId       String?
+  status          String    @default("PENDING")
+  createdAt       DateTime  @default(now())
+  decidedAt       DateTime?
+  decidedByUserId String?
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  patient Patient     @relation(fields: [patientId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: NoAction, map: "PortalLinkRequest_patient_tenant_fkey")
+  user    UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@index([userId])
+}
+
 // ── Planes M1: DRIFT ACEPTADO (PLANES.md §3) ─────────────────────────────
 // Estos objetos viven SOLO en prisma/migrations/20261004120000_plans_booking_link
 // y Prisma no los expresa. Si `migrate dev` / `migrate diff` propone borrarlos,
@@ -3626,3 +3817,29 @@ model PatientChangeRequest {
 // Prisma no los expresa. Si `migrate dev` / `migrate diff` propone borrarlos, NO
 // se borran (y `migrate dev` está prohibido en este repo):
 //   • CHECKs: PractitionerService_priceCents_check, Practitioner_insuredContact_check, Tenant_siteTagline_check.
+
+// ── PP M27: DRIFT ACEPTADO ───────────────────────────────────────────────
+// Estos objetos viven SOLO en prisma/migrations/20261111120000_pp_portal_paciente y
+// Prisma no los expresa. Si `migrate dev` / `migrate diff` propone borrarlos, NO
+// se borran (y `migrate dev` está prohibido en este repo):
+//   • PARCIALES:
+//       PatientUserAddress_primary_key        UNIQUE ON PatientUserAddress(userId) WHERE isPrimary AND archivedAt IS NULL
+//       PatientExerciseShare_live_key         UNIQUE ON PatientExerciseShare(tenantId, patientId, exerciseId) WHERE revokedAt IS NULL
+//       PortalLinkRequest_pending_key         UNIQUE ON PortalLinkRequest(tenantId, patientId, userId) WHERE status = 'PENDING'
+//       PortalOtpChallenge_emailKey_live_idx  ON PortalOtpChallenge(emailKey, createdAt DESC) WHERE consumedAt IS NULL AND supersededAt IS NULL
+//   • Las FKs COMPUESTAS a Patient(id, tenantId) SÍ están en el schema (relaciones con `map:`
+//     PatientExerciseShare_patient_tenant_fkey / PortalLinkRequest_patient_tenant_fkey); no hay FK simple paralela.
+//   • CHECKs: PatientUserProfile_{names,documentId,dateOfBirth,phone,billingName,billingTaxId,billingTaxCondition,terms}_check,
+//       PatientUserAddress_{label,line,unit,city,provinceCode,postalCode,notes}_check,
+//       PortalOtpChallenge_{keys,attempts,expires,consumed,superseded}_check,
+//       PatientExerciseShare_{prescription,text,revoke}_check, PortalLinkRequest_{status,decided}_check,
+//       Tenant_{portalCancelMinMinutes,portalRescheduleMinMinutes,patientDayReminderHour}_check, Patient_address_check.
+//   • Función pp_no_hard_delete() y sus triggers BEFORE DELETE "<Tabla>_no_hard_delete" en PatientUserProfile,
+//       PatientUserAddress, PatientExerciseShare y PortalLinkRequest (D-PP-20: el DELETE directo da P0001; las cascadas
+//       de RI desde Patient, Tenant y UserProfile pasan por pg_trigger_depth() > 1). PortalOtpChallenge NO (se purga).
+//   • Función patient_exercise_share_guard() y su trigger "PatientExerciseShare_guard" (BEFORE INSERT OR UPDATE):
+//       INSERT → nace vivo; ejercicio global o de ESTE consultorio, kind = 'EXERCISE' y no archivado. UPDATE → identidad
+//       inmutable (tenantId, patientId, exerciseId, sharedByUserId, sharedAt); revocar UNA vez y lo revocado queda
+//       congelado (también `updatedAt`: un update de Prisma sobre un revocado falla). Errores P0001.
+//   • RLS: PatientUserProfile, PatientUserAddress y PortalOtpChallenge ENABLE + FORCE y CERO policies (SERVICE_ONLY);
+//       PatientExerciseShare y PortalLinkRequest ENABLE + FORCE + policy <Tabla>_tenant_isolation.

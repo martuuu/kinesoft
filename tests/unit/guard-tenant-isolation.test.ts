@@ -21,6 +21,9 @@
  * TK-M (M19 support_tickets) suma SERVICE_ONLY `SupportTicketNote` (notas internas de Plataforma, sin tenantId).
  * MIG (CF2, M21 cf2_profesional_caja) suma SERVICE_ONLY `PushSubscription` (dispositivos de push web por usuario, sin
  * tenantId); `PractitionerRevenueShare` queda en la categoría por defecto (policy de tenant).
+ * PP-MIG (M27 pp_portal_paciente) suma SERVICE_ONLY `PatientUserProfile`, `PatientUserAddress` y `PortalOtpChallenge`
+ * (cuenta del paciente por usuario y contadores del código, sin tenantId); `PatientExerciseShare` y `PortalLinkRequest`
+ * quedan en la categoría por defecto (policy de tenant).
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -105,6 +108,25 @@ model PushSubscription {
   userId String
 }
 model PractitionerRevenueShare {
+  id       String @id
+  tenantId String
+}
+model PatientUserProfile {
+  userId String @id
+}
+model PatientUserAddress {
+  id     String @id
+  userId String
+}
+model PortalOtpChallenge {
+  id       String @id
+  emailKey String
+}
+model PatientExerciseShare {
+  id       String @id
+  tenantId String
+}
+model PortalLinkRequest {
   id       String @id
   tenantId String
 }
@@ -213,6 +235,23 @@ ALTER TABLE "PractitionerRevenueShare" FORCE ROW LEVEL SECURITY;
 CREATE POLICY "PractitionerRevenueShare_tenant_isolation" ON "PractitionerRevenueShare"
   USING ("tenantId" = app_current_tenant_id()) WITH CHECK ("tenantId" = app_current_tenant_id());`;
 
+// PP-MIG (M27): la cuenta del paciente (perfil y domicilios) y los desafíos del código no los ve la app con ningún GUC
+// (SERVICE_ONLY); los ejercicios compartidos y los pedidos de vínculo van con la policy de tenant normal.
+const M27 = `ALTER TABLE "PatientUserProfile" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "PatientUserProfile" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "PatientUserAddress" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "PatientUserAddress" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "PortalOtpChallenge" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "PortalOtpChallenge" FORCE ROW LEVEL SECURITY;
+ALTER TABLE "PatientExerciseShare" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "PatientExerciseShare" FORCE ROW LEVEL SECURITY;
+CREATE POLICY "PatientExerciseShare_tenant_isolation" ON "PatientExerciseShare"
+  USING ("tenantId" = app_current_tenant_id()) WITH CHECK ("tenantId" = app_current_tenant_id());
+ALTER TABLE "PortalLinkRequest" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "PortalLinkRequest" FORCE ROW LEVEL SECURITY;
+CREATE POLICY "PortalLinkRequest_tenant_isolation" ON "PortalLinkRequest"
+  USING ("tenantId" = app_current_tenant_id()) WITH CHECK ("tenantId" = app_current_tenant_id());`;
+
 let dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
@@ -227,6 +266,7 @@ function runGuard(p: {
   m16?: string;
   m19?: string;
   m21?: string;
+  m27?: string;
   extraMigration?: string;
 }) {
   const root = mkdtempSync(join(tmpdir(), "guard-iso-"));
@@ -248,6 +288,7 @@ function runGuard(p: {
   mig("20261025120000_saas_mp_subscriptions", p.m16 ?? M16);
   mig("20261027120000_support_tickets", p.m19 ?? M19);
   mig("20261102120000_cf2_profesional_caja", p.m21 ?? M21);
+  mig("20261111120000_pp_portal_paciente", p.m27 ?? M27);
   if (p.extraMigration) mig("20261016000000_extra", p.extraMigration);
   const r = spawnSync(process.execPath, [SCRIPT], {
     env: { ...process.env, GUARD_ISOLATION_ROOT: root, NO_COLOR: "1" },
@@ -260,13 +301,13 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
   it("control: el repo de juguete con M7 tal cual pasa", () => {
     const r = runGuard({});
     expect(r.out).toContain("GLOBAL_READONLY (7): ENABLE + FORCE, SELECT-only policies");
-    expect(r.out).toContain("SERVICE_ONLY (11): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(r.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(r.code).toBe(0);
   });
 
   it("[TP-M] MpAccount TENANT_READONLY y MpCredential SERVICE_ONLY en el guard", () => {
     const ok = runGuard({});
-    expect(ok.out).toContain("SERVICE_ONLY (11): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(ok.code).toBe(0);
     // La app no escribe cuentas: una policy de escritura en MpAccount rompe el contrato.
     const w = runGuard({
@@ -288,7 +329,7 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
 
   it("[WA-M] WhatsApp{Account,Template,Message,Inbound} y SaasAdjustment TENANT_READONLY; WhatsAppCredential SERVICE_ONLY", () => {
     const ok = runGuard({});
-    expect(ok.out).toContain("SERVICE_ONLY (11): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(ok.code).toBe(0);
     // La app no encola ni marca mensajes: una policy de escritura en la cola rompe el contrato.
     const w = runGuard({
@@ -315,7 +356,7 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
 
   it("[TK-M] SupportTicketNote SERVICE_ONLY: cualquier policy o la falta de FORCE rompe el contrato", () => {
     const ok = runGuard({});
-    expect(ok.out).toContain("SERVICE_ONLY (11): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(ok.code).toBe(0);
     // Las notas internas no las ve el consultorio con ningún GUC: ni una policy de lectura.
     const r = runGuard({
@@ -330,7 +371,7 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
 
   it("[CF2-MIG] PushSubscription SERVICE_ONLY; PractitionerRevenueShare sin policy de tenant rompe el guard", () => {
     const ok = runGuard({});
-    expect(ok.out).toContain("SERVICE_ONLY (11): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(ok.code).toBe(0);
     // Los dispositivos de push no los ve la app con ningún GUC: ni una policy de lectura «por usuario».
     const r = runGuard({
@@ -345,6 +386,27 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
     const n = runGuard({ m21: M21.replace(/CREATE POLICY[\s\S]*$/, "") });
     expect(n.code).toBe(1);
     expect(n.out).toMatch(/NO RLS policy and are NOT allowlisted:\s+PractitionerRevenueShare/);
+  });
+
+  it("[PP-MIG] cuenta del paciente y desafíos del código SERVICE_ONLY; compartidos y pedidos de vínculo sin policy rompen el guard", () => {
+    const ok = runGuard({});
+    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.code).toBe(0);
+    // El perfil (DNI, nacimiento, facturación) y los domicilios son de la PERSONA: ni una policy «por usuario».
+    for (const t of ["PatientUserProfile", "PatientUserAddress", "PortalOtpChallenge"]) {
+      const r = runGuard({ extraMigration: `CREATE POLICY "${t}_read" ON "${t}" FOR SELECT USING (true);` });
+      expect(r.code, t).toBe(1);
+      expect(r.out).toMatch(new RegExp(`${t}: policy "${t}_read" \\(FOR SELECT\\)`));
+      const f = runGuard({ m27: M27.replace(`ALTER TABLE "${t}" FORCE ROW LEVEL SECURITY;`, "") });
+      expect(f.code, `${t} sin FORCE`).toBe(1);
+      expect(f.out).toMatch(new RegExp(`${t}: RLS not FORCEd`));
+    }
+    // Las dos por tenant no están en ninguna categoría: sin su policy, el guard falla.
+    for (const t of ["PatientExerciseShare", "PortalLinkRequest"]) {
+      const n = runGuard({ m27: M27.replace(new RegExp(`CREATE POLICY "${t}_tenant_isolation"[^;]*;`), "") });
+      expect(n.code, t).toBe(1);
+      expect(n.out).toMatch(new RegExp(`NO RLS policy and are NOT allowlisted:[\\s\\S]*${t}`));
+    }
   });
 
   it("[PL-0] falla si una tabla de cobro gana una policy de escritura (la app no puede marcar un pago)", () => {

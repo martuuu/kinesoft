@@ -7,20 +7,25 @@
 
 ---
 
-## Estado y orden vigente (10-nov-2026) — **manda sobre todo lo de abajo**
+## Estado y orden vigente (11-nov-2026) — **manda sobre todo lo de abajo**
 
 > Prod se reseteó el 29/30-oct ([RESET-PROD.md](historico/RESET-PROD.md)): `db:prod:deploy` aplicó desde cero las 47 del repo
 > (hasta **M19**) y desde ahí prod tiene **un cliente vivo**. M20 y M21 se aplicaron el 02-nov con el push de CF2
 > (`c288e5d`); M22, M23 y M24, el 05-nov con el push de CF3 + CF3b. Esta sección y las «Mxx en prod» son la referencia
 > técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push de T3..PV (archivada).
 
-- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 54.**
-- **Pendientes en prod: 2**, en este orden (timestamp):
+- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 55.**
+- **Pendientes en prod: 3**, en este orden (timestamp):
   - **M25** `20261109120000_cf4_version_servicios_avisos` (tanda CF4: versión de `Service` para el lock optimista y
     avisos al celular por persona). Paso a paso en «M25 en prod».
   - **M26** `20261110120000_cf5_cobros_imputacion` (tanda CF5: imputar un cobro online a otro turno y motivo de
     anulación `slot_blocked`). Paso a paso en «M26 en prod».
-  Las dos son aditivas y compatibles con el código que hoy corre en prod: van **antes del push**. Si CF4 se pushea antes
+  - **M27** `20261111120000_pp_portal_paciente` (tanda PP, ola PP-W0a: cuenta del paciente, OTP, ejercicios
+    compartidos, pedidos de vínculo, plazos del portal y recordatorios). Paso a paso en «M27 en prod». Viene **M28**
+    `pp_cobro_plan` (PP-W0b) detrás, en el mismo push de PP; **M29** queda reservada (reintegro parcial del plan) y el
+    Bloque C arranca en M30. Cadena: **M25 → M26 → M27 → M28**; cada una se aplica después de la anterior
+    (`migrate deploy` respeta el timestamp) y las que sigan pendientes van en el mismo `db:prod:deploy`.
+  Las tres son aditivas y compatibles con el código que hoy corre en prod: van **antes del push**. Si CF4 se pushea antes
   que CF5, M25 va sola con su runbook y M26 después; si no, **M25 y M26 van en el mismo `db:prod:deploy`** (M25 primero:
   `migrate deploy` respeta el orden). **Recomendación (AUDIT «Ronda CF5», fila 11; decide Martin):** pushear CF4 con
   M25 sola primero y CF5a con M26 en otro deploy, así cada deploy lleva una migración y un rollback de código no mezcla
@@ -32,13 +37,14 @@
   `… -- --post` (`scripts/prod-precheck.ts`, lógica en `scripts/lib/prod-precheck-core.ts`, una tx READ ONLY, tabla
   PASS/WARN/FAIL sin secretos, exit 1 si hay FAIL). Desde CF4 el `--pre` **exige M12..M24 presentes** (aplicadas con su
   checksum y con sus objetos: `pre.state.Mxx` + `pre.Mxx.present`; una pendiente o con otro checksum es FAIL), que las
-  pendientes sean ⊆ {M25, M26} (`pre.migrations.pending`) y corre `pre.M25.absent` / `pre.M25.lastMigration` y
+  pendientes sean ⊆ {M25, M26, M27} (`pre.migrations.pending`) y corre `pre.M25.absent` / `pre.M25.lastMigration` y
   `pre.M26.absent` / `lastMigration` / `md5` / `cancelReasons` / `liveHolds` (los de cada una se saltean si ya está
-  aplicada) y `pre.M22.reservedSlugs` (siempre); además los locks y tx largas sobre `Service`, `UserPreferences`,
-  `OnlineCharge` y `Booking` (las que alteran M25 y M26), la Data API, los buckets, `pg_dump` local vs. server y el rol.
-  El `--post` re-verifica M12..M26 objeto por objeto, los md5 de las 7 funciones (las 2 de OnlineCharge, ya con el
-  valor de M26) y el checksum de cada migración contra el sha256 del repo. `--booking-relfilenode` es opcional (ni M25
-  ni M26 reescriben Booking). Los prechecks propios de M20 (`crossService`), de
+  aplicada), `pre.M27.absent` / `lastMigration` / `targets` y `pre.M22.reservedSlugs` (siempre); además los locks y tx
+  largas sobre `Service`, `UserPreferences`, `OnlineCharge`, `Booking`, `Tenant`, `Patient`, `UserProfile` y `Exercise`
+  (las que alteran o referencian M25..M27), la Data API, los buckets, `pg_dump` local vs. server y el rol.
+  El `--post` re-verifica M12..M27 objeto por objeto, los md5 de las 9 funciones (las 2 de OnlineCharge, ya con el
+  valor de M26, y las 2 de M27) y el checksum de cada migración contra el sha256 del repo. `--booking-relfilenode` es
+  opcional (ni M25, ni M26, ni M27 reescriben Booking). Los prechecks propios de M20 (`crossService`), de
   M21 (`bookingTx`, `bookingCount`) y los `absent` de M22..M24 se borraron con sus migraciones ya aplicadas.
 - **`pg_dump` ≥ el server:** el del PATH de Martin es 14.18; antes del `--pre` y del backup,
   `export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` (el `--pre` marca FAIL `pre.pgdump.version` si no).
@@ -92,6 +98,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261105130000_cf3_practitioner_photo` (**M24**) | MIG3 (CF3b, sola) | **commiteada por el agente a pedido de Martin (05-nov, CF3 + CF3b juntas), ✅ en prod (05-nov, push de CF3)**. sha256 de `migration.sql` = `cbb3d8383ff96e0d1afdf8c957aa3bded28fc8ba2cfb0d11f73b7fbb6ffd0e30`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin trigger, no toca Booking; va con M22 y M23 en el mismo deploy. Objetos: `UserProfile.photoStorageKey` TEXT NULL y `UserProfile.photoUpdatedAt` TIMESTAMP(3) NULL (foto de la PERSONA en el bucket privado `practice-assets`, canal service) + 2 CHECK (`UserProfile_photoStorageKey_check`: clave bajo `users/<id de la fila>/`, ≤ 200, segmentos `[A-Za-z0-9._-]` sin «.» inicial; `UserProfile_photo_check`: las dos o ninguna); `Practitioner.showPhotoPublic` BOOLEAN NOT NULL DEFAULT false (opt-in por consultorio: turnero y sede). Drift aceptado: los 2 CHECK. Verificada objeto por objeto (catálogo con psql + `tests/integration/m24-cf3.test.ts` `[CF3-MIG3-1..5]`, 2 roles; `--post` del precheck en verde, con la definición exacta de los CHECK); `migrate status` al día (52); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M24 en prod» |
 | `20261109120000_cf4_version_servicios_avisos` (**M25**) | MIG (CF4, ola W0, sola) | **commiteada (`d95c15a`, sin push), aplicada solo en el Docker local (09-nov)**. sha256 de `migration.sql` = `b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2` (SQL literal del plan §31.7 / `cf4-design` B.1). Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin trigger, no toca Booking. Objetos: `Service.updatedAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (versión del lock optimista de servicios; solo catálogo, `atthasmissing = t`, sin reescribir la tabla) y `UserPreferences.notificationPrefs` JSONB NULL + CHECK `UserPreferences_notificationPrefs_object_check` (NULL u objeto). Drift aceptado: el CHECK. Verificada objeto por objeto (catálogo con psql + `tests/integration/cf4-mig.test.ts` `[CF4-MIG1..3]`, 2 roles; `--post` del precheck en verde, `[CF4-MIG4]`); `migrate status` al día (53); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M25 en prod» |
 | `20261110120000_cf5_cobros_imputacion` (**M26**) | MIG (CF5, ola MON-W0, sola) | **commiteada (`fb6876b`, sin push), aplicada solo en el Docker local (10-nov)**. sha256 de `migration.sql` = `2a797e448d1fb555cf0a6c7f8b9580c57d4a7574e5debfcd8f78c8a0016383fa` (SQL literal de `cf5-design-mon.md` §2, con los 3 comentarios de M18 que el diseño había omitido en el guard). Aditiva, una tx, `lock_timeout` 5 s, sin backfill, no reescribe ninguna tabla. Objetos: `OnlineCharge.imputedBookingId` / `imputedKind` / `imputedAt` (TIMESTAMP(3)) / `imputedByUserId`, CHECK `OnlineCharge_imputation_check`, `OnlineCharge_cancel_check` reemplazado (+ `slot_blocked`), FK `OnlineCharge_imputedBookingId_fkey` + compuesta `OnlineCharge_imputed_booking_tenant_patient_fkey` → Booking (RESTRICT), parcial `OnlineCharge_imputedBookingId_idx`, `online_charge_guard()` (md5 `75f2a64ac6a42cda92de5c9ddd71af9f`) y `online_charge_sync_booking()` (md5 `e9ef8ace78937504923b8414b19ee0cc`) con CREATE OR REPLACE y el trigger `AFTER UPDATE OF status, "imputedBookingId"`. Drift aceptado: el parcial, el CHECK nuevo, la FK compuesta y el CHECK de anulación. Verificada objeto por objeto (catálogo con psql + `tests/integration/cf5-mig.test.ts` `[CF5-MIG1..5]`, owner y `kinesoft_app`; `--post` del precheck en verde, `[CF5-MIG6]`); `migrate status` al día (54); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M26 en prod» |
+| `20261111120000_pp_portal_paciente` (**M27**) | MIG (PP, ola PP-W0a, sola) | **escrita y aplicada solo en el Docker local (11-nov), sin commit** (lo commitea el orquestador por ola, E1 del brief de PP). sha256 de `migration.sql` = `a2955502a41326a60c4becf2c15d5a51ff8a940657adde8d013ff7111ca27316`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (relfilenode de Booking, Patient y Tenant igual antes y después). Objetos: 5 tablas — `PatientUserProfile`, `PatientUserAddress` (`archivedAt`, baja lógica) y `PortalOtpChallenge` SERVICE_ONLY (ENABLE + FORCE, 0 policies); `PatientExerciseShare` y `PortalLinkRequest` con policy de tenant —, `Tenant.portalCancelMinMinutes` / `portalRescheduleMinMinutes` INTEGER y `patientDayReminderHour` SMALLINT (NULL = apagado), `Patient.selfCreatedAt` + 6 `address*`, `Booking.patientDayReminderSentAt` / `patientReminder24hSentAt` (TIMESTAMP(3) NULL sin DEFAULT); 29 CHECK, 8 FK (2 compuestas a Patient(id, tenantId)), 3 únicos parciales + 1 índice parcial, `patient_exercise_share_guard()` (md5 `3ad298a29db9125dbc126a950df19d1e`) y su trigger, y `pp_no_hard_delete()` (md5 `cb3b6ac325a83c73be10b128643e9389`) con BEFORE DELETE en 4 tablas (D-PP-20: DELETE directo → P0001, pasan las cascadas; `PortalOtpChallenge` no, se purga). Corregida tras la revisión (11-nov) y re-aplicada en local (revertida a mano solo en el Docker). Drift aceptado: parciales, CHECKs, funciones/triggers, ENABLE/FORCE y las 2 policies (`migrate diff` no propone nada nuevo por M27). Verificada objeto por objeto (catálogo con psql + `tests/integration/pp-mig.test.ts` `[PP-MIG1..10, 12]`, 3 roles; `--post` del precheck en verde, `[PP-MIG11]`); `migrate status` al día (55); `guard:isolation` con las 3 SERVICE_ONLY registradas. Orden: «M27 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -1386,6 +1393,142 @@ dura la tx). **Correrla sin turnero activo**, en un horario sin uso: una reserva
    Martin; no se hace sin exportar antes `SELECT id, "imputedBookingId", "imputedKind" FROM "OnlineCharge" WHERE
    "imputedBookingId" IS NOT NULL`.
 
+**M27 en prod (MIG, PP-W0a · portal del paciente, 11-nov).** ⚠️ **Migración nueva**
+(`20261111120000_pp_portal_paciente`, sola en su ola). sha256 de `migration.sql` =
+`a2955502a41326a60c4becf2c15d5a51ff8a940657adde8d013ff7111ca27316`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin
+enums, **no reescribe ninguna tabla** (verificado: relfilenode de `Booking`, `Patient` y `Tenant` igual antes y después
+del `migrate deploy` local). **Va ANTES del push del código de PP. Si se aplica antes del código: no pasa nada.** El
+código de prod no lee ni escribe nada de esto; sus INSERT/UPDATE de `Tenant`, `Patient` y `Booking` dejan las columnas
+nuevas en NULL (probado en `[PP-MIG10]` como owner y como `kinesoft_app`). ⚠️ **Si M25 y/o M26 siguen pendientes**
+(CF4 / CF5 sin push), van **antes** en el mismo `db:prod:deploy`: el `--pre` lo acepta (`pre.migrations.pending`
+«3 pendientes: M25 → M26 → M27») y hay que seguir también los chequeos de «M25 en prod» y «M26 en prod». **M28**
+(`pp_cobro_plan`, PP-W0b) va después, en el mismo push de PP: su sección la escribe MIG2. Objetos:
+- **`PatientUserProfile`** (PK `userId` → UserProfile CASCADE): nombre, apellido, DNI, nacimiento (DATE), teléfono,
+  datos de facturación (razón social, DNI de 7-8 o CUIT de 11, condición IVA) y versión + fecha de Términos.
+  **SERVICE_ONLY**.
+- **`PatientUserAddress`** (`userId` → UserProfile CASCADE): etiqueta, línea, unidad, ciudad, `provinceCode` (las 24),
+  CP, notas, `isPrimary`, **`archivedAt`** (baja lógica, D-PP-20). Único PARCIAL `PatientUserAddress_primary_key`
+  (`userId`) WHERE `isPrimary AND archivedAt IS NULL`. **SERVICE_ONLY**.
+- **`PortalOtpChallenge`**: `emailKey` / `ipKey` (HMAC hex de 64), `issued`, `attempts` (0..10), `expiresAt` (≤ 15 min),
+  `consumedAt`, `supersededAt`. **Nunca el código.** Índices `(emailKey, createdAt)`, `(ipKey, createdAt)` y el PARCIAL
+  `PortalOtpChallenge_emailKey_live_idx` (`emailKey`, `createdAt` DESC) WHERE no consumido ni reemplazado (no único a
+  propósito). **SERVICE_ONLY**.
+- **`PatientExerciseShare`** (por tenant, policy `_tenant_isolation`): ficha, ejercicio, prescripción, `sharedBy*`,
+  `revoked*`; FK compuesta `(patientId, tenantId)` → Patient CASCADE, `exerciseId` → Exercise **RESTRICT**; único
+  PARCIAL `PatientExerciseShare_live_key` WHERE `revokedAt IS NULL`; trigger `PatientExerciseShare_guard` con
+  `patient_exercise_share_guard()` (md5 `3ad298a29db9125dbc126a950df19d1e`, INVOKER, `search_path` fijo): ejercicio
+  global o del consultorio, `kind = 'EXERCISE'`, no archivado; identidad inmutable; se revoca una vez (P0001).
+  `revokedAt ≥ sharedAt` (CHECK).
+- **`PortalLinkRequest`** (por tenant, policy `_tenant_isolation`; R1): ficha (FK compuesta CASCADE), cuenta (`userId` →
+  UserProfile CASCADE), `bookingId` (rastro sin FK), `status` TEXT + CHECK `PENDING | LINKED | DISMISSED`, decisión;
+  único PARCIAL `PortalLinkRequest_pending_key` (`tenantId`, `patientId`, `userId`) WHERE `status = 'PENDING'`;
+  `decidedAt ≥ createdAt`.
+- **D-PP-20 en la base:** `pp_no_hard_delete()` (md5 `cb3b6ac325a83c73be10b128643e9389`, INVOKER, `search_path` fijo) con
+  trigger `BEFORE DELETE` `<Tabla>_no_hard_delete` en `PatientUserProfile`, `PatientUserAddress`, `PatientExerciseShare`
+  y `PortalLinkRequest`: el DELETE directo da P0001 (mensaje sin PHI, solo la tabla); las cascadas de RI desde Patient,
+  Tenant y UserProfile pasan (`pg_trigger_depth() > 1`). `PortalOtpChallenge` no lo lleva: se purga en el cron.
+- `Tenant.portalCancelMinMinutes` / `portalRescheduleMinMinutes` INTEGER NULL (0..20160) y `patientDayReminderHour`
+  SMALLINT NULL (6..11). **NULL = apagado** al deploy (E9/R10, G2).
+- `Patient.selfCreatedAt` TIMESTAMP(3) NULL (sin backfill) + `addressLine` / `addressUnit` / `addressCity` /
+  `addressProvinceCode` / `addressPostalCode` / `addressUpdatedAt` con CHECK `Patient_address_check` (todo NULL o
+  completo, mismos rangos que el de la cuenta).
+- `Booking.patientDayReminderSentAt` / `patientReminder24hSentAt` TIMESTAMP(3) NULL **sin DEFAULT ni CHECK** (solo
+  catálogo en la tabla caliente).
+Drift aceptado (si `migrate dev` / `migrate diff` los propone borrar, no se acepta): los 4 parciales, los 29 CHECK, las
+2 funciones y sus 5 triggers, ENABLE/FORCE de las 5 tablas y las 2 policies. Las 2 FK compuestas están modeladas en Prisma
+(`map:`). Verificado con `migrate diff --from-schema-datasource --to-schema-datamodel` en local: M27 no suma ninguna línea
+al drift preexistente.
+**Locks (todos hasta el COMMIT):** primero, en este orden, **ACCESS EXCLUSIVE** sobre `Tenant` → `Patient` → `Booking`
+(ADD COLUMN, solo catálogo; los CHECK de Tenant/Patient validan columnas recién creadas, todas NULL): tomarlos al
+principio evita el deadlock con una tx de la app que lea Tenant y escriba Patient/Booking, y bloquean también las
+lecturas de esas 3 tablas mientras dura la tx (son milisegundos). Después, las FK de las tablas nuevas toman **SHARE ROW
+EXCLUSIVE** sobre `UserProfile` y `Exercise` (además de Tenant y Patient, que ya están en ACCESS EXCLUSIVE): ese modo
+choca con escrituras, no con lecturas, así que el login y el layout siguen leyendo `UserProfile`. Cualquier tx de más de
+5 s sobre `Tenant`, `Patient` o `Booking` (aunque sea un SELECT) o que escriba `UserProfile`/`Exercise` hace caer el
+deploy por `lock_timeout` (P3009 → `migrate resolve --rolled-back
+20261111120000_pp_portal_paciente` y reintentar, §2.4). **Correrla en un horario sin uso.** `pre.activity.locks` mira
+las 8 tablas.
+**Orden, sin saltear:** `db:prod:precheck -- --pre` → `db:prod:backup` → `db:prod:deploy` → `db:prod:precheck --
+--post` → push del código de PP (con `PORTAL_AUTH_MODE=link`, ventanas NULL y `planPaymentMode=PER_BOOKING`; plan §7).
+Con `KINESOFT_CONFIRM_PROD=<ref>` delante de los dos precheck y el `pg_dump` ≥ 17 en el PATH
+(`export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"`).
+1. **Precheck** (`--pre`, solo lectura). Esperado: `pre.migrations.pending` PASS («1 pendientes: M27», o «2: M26 → M27»,
+   o «3: M25 → M26 → M27»); `pre.state.M12`..`pre.state.M24` y `pre.Mxx.present` PASS; `pre.state.M27` PASS
+   «pendiente»; `pre.M27.absent` PASS; `pre.M27.lastMigration` PASS («última = 20261110120000_cf5_cobros_imputacion», o
+   la anterior a la primera pendiente «(M25 → M26 → M27 van juntas, en ese orden)»); `pre.M27.targets` PASS (destino de
+   las FK compuestas `Patient_id_tenantId_key`, `app_current_tenant_id()` y `ExerciseKind.EXERCISE`);
+   `pre.activity.locks` PASS; `pre.pgdump.version` PASS. **Sin precheck de datos de los CHECK nuevos:** todos van sobre
+   columnas nuevas (NULL al crearse) o tablas nuevas, así que ninguna fila existente puede violarlos. A mano (las mismas
+   preguntas):
+   ```sql
+   SELECT to_regclass('public."PatientUserProfile"'), to_regclass('public."PatientUserAddress"'),
+          to_regclass('public."PortalOtpChallenge"'), to_regclass('public."PatientExerciseShare"'),
+          to_regclass('public."PortalLinkRequest"');                                                   -- 5 NULL
+   SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'
+      AND ((table_name = 'Tenant' AND column_name IN ('portalCancelMinMinutes','portalRescheduleMinMinutes','patientDayReminderHour'))
+        OR (table_name = 'Patient' AND (column_name = 'selfCreatedAt' OR column_name LIKE 'address%'))
+        OR (table_name = 'Booking' AND column_name IN ('patientDayReminderSentAt','patientReminder24hSentAt'))); -- 0 filas
+   SELECT proname FROM pg_proc WHERE proname IN ('patient_exercise_share_guard', 'pp_no_hard_delete');  -- 0 filas
+   SELECT i.indisunique FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+    WHERE c.relname = 'Patient_id_tenantId_key';                                                        -- t
+   SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+    ORDER BY finished_at DESC LIMIT 1;   -- 20261110120000_cf5_cobros_imputacion (o la anterior a la primera pendiente)
+   SELECT a.pid, c.relname, l.mode, now() - a.xact_start AS edad FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+     JOIN pg_stat_activity a USING (pid)
+    WHERE c.relname IN ('Tenant','Patient','Booking','UserProfile','Exercise') AND a.pid <> pg_backend_pid()
+      AND now() - a.xact_start > interval '5 seconds';                                                  -- 0 filas
+   ```
+2. **Backup:** `npm run db:prod:backup`.
+3. **Deploy de la migración:** `npm run db:prod:deploy` (aplica M27, o las pendientes en orden) → `npm run
+   db:prod:status` → «Database schema is up to date!» (con M28 ya en el repo, M28 entra en el mismo deploy: ver su
+   sección).
+4. **Postcheck** (`--post`): PASS en `post.migrate.status`, `post.migrate.checksums` (M12..M27), `post.grants.app` (las
+   5 tablas nuevas con SELECT para `kinesoft_app` / `kinesoft_service`), `post.M27.objects`, `post.M27.columns` («con
+   valor: 0 consultorios, 0 fichas, 0 turnos»), `post.M27.checks` («29 CHECK validados · definiciones = las del SQL de
+   M27»), `post.M27.fks` (8, exactas), `post.M27.indexes` («16 índices válidos; 4 parciales exactos, 3 únicos»),
+   `post.M27.trigger` (definición + md5 + INVOKER), `post.M27.noHardDelete` («4 triggers BEFORE DELETE: … · md5 =
+   cb3b6ac325a83c73be10b128643e9389»), `post.M27.rls` («5 tablas con ENABLE + FORCE; 2 policies exactas») y
+   `post.M27.rows` (las 5 en 0). ⚠️ Como en M24..M26: las definiciones se comparan contra el texto del Postgres 16 del
+   Docker; un FAIL **solo** por «definición distinta» con el objeto presente y validado es probablemente falso: pegá la
+   salida de abajo y se compara a ojo. A mano:
+   ```sql
+   SELECT relname, relrowsecurity, relforcerowsecurity,
+          (SELECT count(*) FROM pg_policies p WHERE p.tablename = c.relname) AS policies
+     FROM pg_class c WHERE relname IN ('PatientUserProfile','PatientUserAddress','PortalOtpChallenge',
+                                       'PatientExerciseShare','PortalLinkRequest') ORDER BY 1;
+   -- 5 filas t/t; policies: PatientExerciseShare 1, PortalLinkRequest 1, las otras 3 en 0
+   SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN ('PatientUserAddress_primary_key',
+     'PatientExerciseShare_live_key', 'PortalLinkRequest_pending_key', 'PortalOtpChallenge_emailKey_live_idx');
+   -- 4 filas con su WHERE: ("isPrimary" AND ("archivedAt" IS NULL)) · ("revokedAt" IS NULL) · (status = 'PENDING'::text)
+   --   · (("consumedAt" IS NULL) AND ("supersededAt" IS NULL))
+   SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
+    WHERE conname IN ('PatientExerciseShare_patient_tenant_fkey', 'PortalLinkRequest_patient_tenant_fkey',
+                      'PatientExerciseShare_exerciseId_fkey');
+   -- FOREIGN KEY ("patientId", "tenantId") REFERENCES "Patient"(id, "tenantId") ON DELETE CASCADE (×2)
+   -- FOREIGN KEY ("exerciseId") REFERENCES "Exercise"(id) ON UPDATE CASCADE ON DELETE RESTRICT
+   SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'PatientExerciseShare_guard';
+   -- … BEFORE INSERT OR UPDATE ON public."PatientExerciseShare" FOR EACH ROW EXECUTE FUNCTION patient_exercise_share_guard()
+   SELECT proname, md5(prosrc), prosecdef, proconfig FROM pg_proc
+    WHERE proname IN ('patient_exercise_share_guard', 'pp_no_hard_delete') ORDER BY 1;
+   -- patient_exercise_share_guard 3ad298a29db9125dbc126a950df19d1e · f · {"search_path=pg_catalog, public"}
+   -- pp_no_hard_delete            cb3b6ac325a83c73be10b128643e9389 · f · {"search_path=pg_catalog, public"}
+   SELECT tgrelid::regclass FROM pg_trigger WHERE tgfoid = 'public.pp_no_hard_delete()'::regprocedure ORDER BY 1;
+   -- 4 filas: PatientUserProfile, PatientUserAddress, PatientExerciseShare, PortalLinkRequest (NO PortalOtpChallenge)
+   SELECT count(*) FROM pg_constraint WHERE contype = 'c' AND conrelid::regclass::text IN ('"PatientUserProfile"',
+     '"PatientUserAddress"', '"PortalOtpChallenge"', '"PatientExerciseShare"', '"PortalLinkRequest"');    -- 25 (+4 en Tenant/Patient)
+   SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261111120000_pp_portal_paciente'; -- el sha256 de arriba
+   ```
+5. **Push** (Martin) del código de PP con los flags apagados (plan §7: `PORTAL_AUTH_MODE=link`, ventanas NULL,
+   `planPaymentMode=PER_BOOKING`). Nada en Supabase ni en Vercel **por M27** (las tareas de Supabase, Google, Meta y
+   `CRON_SECRET` de GitHub son del código de PP, no de la migración).
+6. **Rollback:** revertir el código sin tocar M27 (el código viejo no lee ni escribe ninguna tabla ni columna nueva; las
+   columnas nuevas son NULL sin DEFAULT y los CHECK solo miran esas columnas). Sacar M27 = migración nueva con DROP de
+   las 5 tablas (con sus índices, policies y triggers), las 2 funciones, los 4 CHECK de Tenant/Patient y las 12
+   columnas.
+   ⚠️ Con el portal ya usado eso **borra datos de pacientes** (perfiles, domicilios, ejercicios compartidos, pedidos de
+   vínculo, domicilios y `selfCreatedAt` de las fichas): va contra D-PP-20 («nada se borra») y no se hace sin backup y
+   sin decisión de Martin. Lo normal es dejar M27 puesta y revertir solo el código.
+
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.
 1. **Antes del deploy (solo lectura):**
@@ -1599,10 +1742,11 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 37 | `20261105130000_cf3_practitioner_photo` | M24: CF3b foto de la persona (`UserProfile.photoStorageKey` + `photoUpdatedAt`, bucket `practice-assets` bajo `users/<id>/`) y publicarla en el turnero y la sede por consultorio (`Practitioner.showPhotoPublic`, default false); 2 CHECK | MIG3 (CF3b) — **ver «M24 en prod»** · ✅ en prod (05-nov) |
 | 38 | `20261109120000_cf4_version_servicios_avisos` | M25: CF4 versión de `Service` para el lock optimista de servicios (`updatedAt` NOT NULL DEFAULT CURRENT_TIMESTAMP, sin reescribir la tabla) y avisos al celular por persona (`UserPreferences.notificationPrefs` JSONB, NULL = todos prendidos); 1 CHECK | MIG (CF4) — **ver «M25 en prod»** · ⏳ pendiente en prod |
 | 39 | `20261110120000_cf5_cobros_imputacion` | M26: CF5 imputación de un cobro online PAID a otro turno impago del mismo paciente y profesional (`OnlineCharge.imputed*`, una vez, con guard y FK compuesta), la seña va al turno EFECTIVO (trigger con `UPDATE OF status, "imputedBookingId"`) y motivo de anulación `slot_blocked`; 1 CHECK nuevo + 1 reemplazado, 2 FK, 1 parcial, 2 funciones reemplazadas | MIG (CF5) — **ver «M26 en prod»** · ⏳ pendiente en prod |
+| 40 | `20261111120000_pp_portal_paciente` | M27: PP portal del paciente — cuenta del paciente por usuario (`PatientUserProfile`, `PatientUserAddress` con baja lógica) y desafíos del código (`PortalOtpChallenge`), las 3 SERVICE_ONLY; ejercicios compartidos fuera del plan (`PatientExerciseShare`, guard) y pedidos de vínculo (`PortalLinkRequest`), por tenant; plazos del portal y hora del aviso en `Tenant`, ficha creada online y domicilio en `Patient`, marcas de los recordatorios en `Booking`; 29 CHECK, 8 FK, 4 parciales, 2 funciones + 5 triggers (guard de compartidos y sin borrado duro, D-PP-20) | MIG (PP-W0a) — **ver «M27 en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49) y **#35 (M22), #36 (M23) y #37 (M24)**
-desde el push de CF3 del 05-nov (52); **#38 (M25) y #39 (M26) son las pendientes**. Local: 54 (`migrate status` al día).
+desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26) y #40 (M27) son las pendientes**. Local: 55 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**
