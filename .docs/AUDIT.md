@@ -1117,6 +1117,12 @@ Plataforma), ratchets del guardado y separadores fijados en **0**, Ficha › Tur
 separadores. **CF5c** (`d62fed2`, `ac336c3`, `8e4b497`, `57907c6`): Mes con «Turnos» y «Carga» (enmienda D-CF2-7). Tabla
 en [«Ronda CF5»](#ronda-cf5); gate ✅ (10-nov).
 
+**Ronda 44 · MB2 (10/11-nov-2026):** mobile completo (plan §33a). **Sin migración.** Commits `58ad790`/`00ae0d5` (Ola 0),
+`7fd8342`, `737d9b9`, `bb07cf6` y `572d0dd`, **sin push** (va después del Bloque C, decisión de Martin del 11-nov). Modo
+tablet por dispositivo (ADR-042), barra flotante, riel con «Más», guía de instalación y logo del consultorio en el shell
+(ADR-045, parte de MB2), «Agregar a mi calendario» (C-CAL), ficha rápida, R-MB-01..33 y targets < 44 de 767 a 329; tabla,
+decisiones pendientes y Bloque C en [«Ronda MB2+PP»](#ronda-mb2-pp) en §2.
+
 > **Estado en prod (10-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
 
@@ -2167,7 +2173,7 @@ diff real — (a) a11y/responsive/copy-claims; (b) seguridad y contratos: 0 alto
 | vx-incidente-git-rm-cached | — | proceso | components/screens/landing-screen.tsx | 🟢 asentado | VX2-c1 corrió `git rm --cached` (prohibido: git es de Martin). Efecto = el del `git add -A` del commit; no se perdió nada. Reforzado en las reglas de los agentes |
 | vx-bundle-workspace | media | **PF1** | /configuracion · /sala · /pacientes/[id] · /agenda | 🟢 PF1-Z | **PF1-Z (16-oct)** — `/configuracion` 260,6 → 140,7 · `/sala` 230,7 → 157,2 · `/pacientes/[id]` 227,3 → 171,7 · `/agenda` 226,7 → 175,7 kB gz; workspace bloqueante ≤ 180 (`scripts/bundle-groups.mjs`) |
 | F2-colores-no-exactos | baja | **PF1** | app/** · components/** | 🟡 PF1-Z | **PF1-Z (16-oct)** — `#9A5B00` 14 → 0 y `#4F8A10` 8 → 0 (ratchet en 0). Quedan 7 no exactos en `components/ui` (`node scripts/codemod-status-colors.mjs --dry`): `rgba(159,31,31,0.3)` ×2 (void-note-dialog, confirm-dialog), `rgba(225,75,75,0.5)` (money-input) y en `toast.tsx` las barras/fondos del ícono (`#E14B4B`, `rgba(54,179,126,0.16)`, `rgba(228,70,70,0.16)`, `rgba(255,176,32,0.18)`) → PF-Z |
-| vx-formfield-densidad | baja | **PF1** | components/ui/form-field.tsx (49 llamadores) | 🔴 abierto | D-VX13: `.k-input` pasó a 44 px / 16 px y textarea `min-height: 120`. Revisar drawers densos de la Secretaria a 1366×768 (riesgo 3 del brief); no achicar el token |
+| vx-formfield-densidad | baja | **PF1** | components/ui/form-field.tsx (49 llamadores) | 🟢 cerrado (MB2-BOOK + MB2-E2E) | D-VX13: `.k-input` pasó a 44 px / 16 px y textarea `min-height: 120`. MB2-BOOK: el token queda igual (`app/globals.css:932`, fijado por `[MB2-BOOK16]`); «Nuevo turno» gana ~140 px por layout en el escritorio chico (`@media (min-width: 1024px) and (max-height: 820px)` de `booking-modal.module.css`: Profesional y Servicio lado a lado, grilla de horarios topada en 156 px, pie en una fila). Medido a 1366×695 en `[MB2-E2E-D6]` (`tests/e2e/mb2-desk.spec.ts:211`): horarios a y=402 y «Crear turno» a 620-659, sin scroll del panel |
 | vx-note-card-tag | baja | **PF1** | components/clinical-notes/note-card.tsx:117 | 🟢 PF1.1 | `<Tag tone="soft" variant="outline">` en `note-card.tsx:127` |
 | vx-guard-module-segment | baja | C | lib/authz.ts:230 | 🟢 PF1.0-a | `guardModuleSegment` se retiró (D-PF-K); queda solo el comentario en `lib/authz.ts:230` y en `tests/integration/module-guards.test.ts:139` |
 | vx-visual-pendiente | baja | **PF1** | components/landing/pricing.tsx · components/auth/product-panel.tsx | 🔴 abierto | Tarjetas de precios desbalanceadas (Individual con más bullets); mock del login con filas bajas y texto recortado. (La parte MB, el muro a 390 con el sidebar de escritorio, quedó cerrada: bajo 768 el sidebar no se monta visible y manda la barra inferior.) |
@@ -2286,7 +2292,7 @@ visual de MB, fixers DIR-Z-F1 y MB-Z-F2/F3, orquestador (`74ff0f9` = parte 1) e 
 |---|---|---|---|---|---|
 | dir-alias-ficha-sin-datos | media | DIR (QA) | consultorios/[slug] · profesionales/[nombreId] | 🔴 QA | Alias 308 y ficha 200 en ISR sin verificar en runtime: la base local no tiene consultorios publicados (no se siembra). En `preview` con datos: `node scripts/smoke-directory.mjs <url> --mode=preview --alias=<slugViejo> --listed=<slug>` |
 | dir-landing-force-static | baja | DIR (decide Martin) | app/page.tsx | 🟢 default | **Decisión con default:** `force-static` en la landing (no lee sesión) → vuelve a ser ISR de 1 h. Alternativa: 404 raíz estático, que pierde el CTA según sesión de VX2-b1. Recomendado: así |
-| mbz-tap-backlog-44 | baja | MB/C | configuracion (segmentado de avisos) · services-editor (switch 38×22) · dashboard («Ver todos →», filas de recientes) · timeline (botón de pliegue ~26 px) · mini-calendario (celdas) | 🔴 (resto; Tanda B cubrió perfil, Plataforma, diagnóstico y sala) | Interactivos < 44 a 390 fuera de la toolbar de la agenda (MB-Z-F3 cubrió pills, selectores, switch de 52 y acciones del perfil) |
+| mbz-tap-backlog-44 | baja | MB/C | configuracion (segmentado de avisos) · services-editor (switch 38×22) · dashboard («Ver todos →», filas de recientes) · timeline (botón de pliegue ~26 px) · mini-calendario (celdas) | 🟢 T3a-3t (< 768) + MB2-CFG/DASH (tablet) | T3a-3t los llevó a 44 bajo 768 sin cambiar lo visual (`tests/unit/render/t3a-3t-tap44.test.tsx`; el pliegue del timeline ya estaba en MB-Z-F2); MB2 extendió el área a tablet natural y forzado (`dashboard.module.css:443`, `configuracion.module.css:376`, `[MB2-CFG*]`). Auditoría de targets del cierre de MB2: Inicio (las dos cuentas) y Configuración › Mi agenda y General en **0** a 360, 390, 768 y 1024 forzado (`tests/e2e/mb2-tap-baseline.json`) |
 | mbz-plataforma-tablas-scroll | baja | C | components/plataforma (catálogo, ejercicios, importaciones, propuestas) | 🟢 `051d601` | Tablas de Plataforma como tarjetas a 390 (`responsive-table.module.css`), sin scroll horizontal |
 | mbz-diagnostico-wizard-390 | baja | MB/C | components/diagnostico (wizard) | 🟢 `051d601` | Wizard de diagnóstico a 390 con targets de 44 |
 | mbz-roomfilter-cls | baja | MB | components/agenda/agenda-client.tsx (filtro de salas) | 🟢 `1270505` (sin medir) | Filtro de salas dentro de `SsrHold` + `preferLoaded`, como las vistas: un re-render antes del chunk ya no borra el HTML del server. **Sin medir con salas** (el demo local no tiene): medirlo en el QA |
@@ -2294,7 +2300,7 @@ visual de MB, fixers DIR-Z-F1 y MB-Z-F2/F3, orquestador (`74ff0f9` = parte 1) e 
 | mbz-plan-editor-test-fragil | baja | C | tests/unit/render/plan-editor.test.tsx:168 | 🔴 | `toContain("width:600px")` pasa por la subcadena `--k-drawer-width:600px`: afirmar la variable o el ancho real |
 | mbz-recepcion-plegable-390 | baja | MB | components/agenda/reception (`reception-sections.ts`) | 🟢 AS-0d `70f2ef9` | Secciones plegables por estado a 390; targets de 44 en sala |
 | mbz-perfil-tabs-tablas-390 | baja | MB/C | components/patients/profile (Turnos, Facturación, Sesiones) | 🟢 `051d601` | Tarjetas a 390 (`profile-table.module.css`), sin scroll horizontal |
-| mbz-sala-total-columna | baja | MB (decide Martin) | components/sala | 🟡 | Decisión a mostrar (MB-1c): en el celular el header de columna del Tablero lleva el total con dos números. Default: queda como está hasta que Martin decida |
+| mbz-sala-total-columna | baja | MB (decide Martin) | components/sala | ✅ decidido: queda como está | Decisión a mostrar (MB-1c): en el celular el header de columna del Tablero lleva un solo número (R-MB-33). Martin confirmó D-MB2-11 «queda como está» en el gate de MB2 (10-nov, plan §33.1b) |
 | dir-b1-alias-sin-rate-limit | baja | C | app/(directory)/consultorios/[slug]/page.tsx (`resolveSlugAlias`) | 🔴 | Cada slug nuevo inexistente hace una lectura por PK (el 404 sí queda en ISR 600 s). Opción: cache por slug o rate limit |
 | dir-b2-public-profile-sin-rate-limit | baja | C | lib/public-profile.ts | 🔴 | Actions sin rate limit (exigen sesión + 2FA; riesgo de abuso, no de fuga). Opción: limiter por usuario de `/cuenta/seguridad` |
 | turnero-usuario-deshabilitado-reservable | media | C0 | lib/practitioner-scope.ts (`bookablePractitionerWhere`) | 🟢 T3c-1s `0914a9b` | Pre-DIR: un usuario deshabilitado por Plataforma sigue reservable en el turnero (solo se mira `Membership.disabledAt`) · `bookablePractitionerWhere` filtra `user.disabledAt` siempre (`lib/practitioner-scope.ts:21`) |
@@ -2373,7 +2379,7 @@ cerraron en su tabla de origen («DIR y MB», «SV»).
 | H-WA0 whatsapp-sin-destinatario | media | B | lib/phone-e164.ts · lib/booking-share{,-actions}.ts · components/agenda/booking-drawer/share-actions.tsx | 🟢 WA-0 `279d4a2` + `b1272b8` | `wa.me/<E.164>` al celular del paciente (normalizador AR propio, sin librería); fijo / sin área / extranjero → aviso y link sin destinatario. El número lo trae `getPatientShareContact` con el nivel de acceso del server (SECURITY §11.2) |
 | H-SESS mantenerme-conectado | media | B | lib/supabase/session-mode.ts · lib/supabase/server.ts · middleware.ts · app/api/auth/{sign-in,sign-out}/route.ts · app/auth/callback/route.ts | 🟢 `279d4a2` | Destildado = cookies de sesión sin `maxAge` + `kine_session_mode=ephemeral` para que los refresh no vuelvan a 400 días; OAuth siempre persistente (SECURITY §11.2, ARCHITECTURE «Cache & cookies») |
 | H-E2E sin-e2e | media | OPS | playwright.config.ts · tests/e2e/* · .github/workflows/ci.yml | 🟢 OPS-6 `bde089c` | 9 specs con GoTrue falso y tenant efímero, job de CI no bloqueante por 2 semanas (TESTING.md) |
-| perfil-volver-listado-44 | baja | MB | components/patients/profile (link «← Volver al listado») | 🔴 | < 44 px en mobile. Sale de `mbz-tap-backlog-44`; va con el resto de ese backlog |
+| perfil-volver-listado-44 | baja | MB | components/patients/profile (link «← Volver al listado») | 🟢 MB2-PAC (R-MB-19) | Las migas salieron del `style` inline de la página a `components/patients/profile/breadcrumbs.tsx` + `.module.css`: en `@media (--k-tablet-down)` «← Volver» y «Pacientes» miden 44 de alto de caja real (`breadcrumbs.module.css:44-57`; antes 73×32 y 55×18). Escritorio igual |
 | bell-doble-en-dashboard | baja | C | components/dashboard/dashboard-screen.tsx · components/layout/topbar.tsx:136 | 🟢 CF-NOT | La campana del dashboard salió: queda una sola por pantalla (la de la topbar, o la de la barra lateral). Ver «Ronda CF» |
 | bell-sin-barra-superior | baja | C | components/layout/app-shell.tsx:191 | 🟢 CF-NOT + ZF (mobile, ZB A1) | Con «Barra lateral» la campana va en la barra (`placement="side"`); en mobile la barra lateral se oculta y la campana va en la barra de arriba. Ver «Ronda CF» |
 | emaillog-status-createdat-idx | baja | C/PF | prisma/schema.prisma (`EmailLog`) | 🔴 | La tarjeta de Sistema filtra por `status` y ordena por `createdAt` sin índice. Con pocos mails da igual; sumar `EmailLog(status, createdAt)` en la próxima migración de PF |
@@ -2673,7 +2679,7 @@ aunque la TV también anda con polling, y el chip «Plan Clínica» (sala de esp
 | Slug | Sev | Bloque | Ubicación | Estado | Detalle / destino |
 |---|---|---|---|---|---|
 | pv za-M1 reenvio-sin-aceptar | media | C0 | lib/platform-provisioning-internal.ts · app/(auth)/forgot | 🟢 LG-G | Cerrado con un gate para TODOS en `app/(app)/layout.tsx` (decisión de Martin 27-oct: prod se resetea, no hay cuentas viejas que cuidar): sin la aceptación vigente → `/aceptar-terminos?next=…&via=app_gate` (`lib/legal-gate.ts`, `lib/legal-gate-internal.ts`). Exentos: acceso de soporte y actor demo. +1 sentencia por carga completa (`UserSecurityEvent_userId_createdAt_idx`). Límite: server actions y API routes no pasan por el layout |
-| pv zb-M7 topbar-1366 | baja | VX | components/layout/topbar* | 🔴 abierto | La topbar desborda a 1366 (pre-PV); en `/agenda` también |
+| pv zb-M7 topbar-1366 | baja | VX | components/layout/topbar* | 🟢 MB2-CHROME (C-MB2-D) | La barra ya no se parte en dos filas a 1024 ni a 1366 (medía 135 px): lo que no entra va a «Más ▾» (`topbarFit`, `components/layout/topbar.tsx:34`, `shell.module.css:327`); contrato en `[MB2-CHROME]` (`tests/unit/render/mb2-chrome.test.tsx:271`) y medida en `@desk` (`tests/e2e/mb2-desk.spec.ts`) |
 | pv online-payments-settings-rpc | baja | C | lib/online-payments-settings-internal.ts | 🟢 CF4 MPR | `getOnlinePaymentsSettings` salió de los dos `"use server"` hacia `lib/online-payments-settings-internal.ts` (server-only) y se borró su entrada del allowlist del guard RPC |
 | pv eva-coerce | baja | C | lib/validation.ts:324 (`EvaScoreCreate`) | 🟢 sin escritor (CF) | `recordEvaScore` se borró con la EVA (CF-EVA1, decisión 4): el schema quedó sin uso. Borrarlo en la próxima limpieza |
 | pv tag-combobox-sin-catch | baja | C | components/exercises/tag-combobox · create-exercise-drawer | 🔴 abierto | No atrapan el error de `ensureTag` (> 40 / rate limit): `maxLength` 40 + try/catch con toast |
@@ -3215,11 +3221,12 @@ para Martin: «como Ocupación»).
   nombre `useLightSave` (superficies públicas) y `usePlatformSave` (Plataforma) y que diga que los ratchets están **en
   cero** (hoy dice «solo bajan»): lo edita Martin (AGENTS.md no es de las sesiones de docs).
 
-### <a id="ronda-mb2-pp"></a>Ronda MB2+PP (10-nov): mobile completo y portal del paciente (M27, M28 planificadas)
+### <a id="ronda-mb2-pp"></a>Ronda MB2+PP (10/11-nov): mobile completo (MB2 ✅) y portal del paciente (M27, M28 planificadas)
 
-Ronda 43. Plan §33 (copia en `wip-20/plan-33-mb2-pp.md`; brief de la Ola 0 `wip-20/brief-ola0.md`; diseños
+Ronda 44. Plan §33 (copia en `wip-20/plan-33-mb2-pp.md`; brief de la Ola 0 `wip-20/brief-ola0.md`; diseños
 `wip-20/pp-design.md` y `wip-20/pp-design-planpay.md`). Orden: Ola 0 (prototipos + diseño del cobro por plan + spikes)
-→ gate de Martin → **MB2** (sin migración, push propio) → **PP** (M27 `pp_portal_paciente`, M28 `pp_cobro_plan`).
+→ gate de Martin → **MB2** (sin migración; ✅ en develop, push después del Bloque C) → **PP** (M27 `pp_portal_paciente`,
+M28 `pp_cobro_plan`).
 Insumo: relevamiento R-MB (`wip-20/mb2-relevamiento.md`, 33 hallazgos R-MB-01..33; los A son Recepción a 1024×768 y
 Pacientes a 768).
 
@@ -3235,7 +3242,7 @@ Pacientes a 768).
 | 6 | Prototipo antes del código |
 | 7 | Turnos de plan: reprogramar sí, cancelar no («Avisar que no puedo ir») |
 | 8 | Pago desde el portal por turno **y por plan**; el plan se paga total o por turno según lo configure el consultorio/profesional |
-| 9 | Orden: prototipos → MB2 y su push → PP |
+| 9 | Orden: prototipos → MB2 → PP. **Enmienda (11-nov):** el push de MB2 no va antes de PP sino después del Bloque C |
 
 **Dominio (10-nov, captura de Vercel de Martin):** host canónico `www.consultorio-online.com`; `consultorio-online.com`
 y `consultorio-online.com.ar` → 308 a www, `www.consultorio-online.com.ar` → 307 a www. `kinesoft.vercel.app` **sigue
@@ -3258,6 +3265,134 @@ cobró, Reparto = quien atendió + «A transferir»); P7 cancelar el plan libera
 **Enmiendas que asienta esta ronda:** D15 «portal sin precios» quedó superada por el estado de cuenta de ES4 (montos
 por allow-list) · el check-in del portal se quitó en CF: `portal-checkin-sin-js` 🔴 → ⚪ (obsoleto) y SECURITY.md lo
 poda · ADR-022/MB-D4 «push = roadmap» superado por ADR-034/039.
+
+#### MB2 ✅ en develop (10/11-nov): mobile completo, sin migración
+
+Commits `58ad790` y `00ae0d5` (Ola 0), `7fd8342` (W1), `737d9b9` (W2), `bb07cf6` (W3) y `572d0dd` (Z), sobre `2ac0635`.
+**Sin migración y sin push.** Por decisión de Martin (11-nov), el push va **después del Bloque C** y no antes de PP, como
+decía la decisión 9. Brief `wip-20/brief-mb2.md` (enmiendas E1-E10) y `brief-mb2-w3.md`; hallazgos en
+`wip-20/mb2-hallazgos.md` (67 filas); revisores ZA (código, a11y, motion y bundle) y ZB (visual contra el prototipo) en
+`wip-20/mb2-z-findings.md`; handoffs en `wip-20/mb2-handoffs.md`. Diseño en ARCHITECTURE ADR-042 (UI tier), ADR-045
+(la parte de MB2: instalación y marca) y C-CAL.
+
+| Ola | Commit | Qué entró |
+|---|---|---|
+| Ola 0 | `58ad790` · `00ae0d5` | Plugin `scripts/postcss-ui-tier.cjs` (MB2-SPIKE), proyectos Playwright `tablet-1024` y `desk-small` y helper `tests/e2e/support/mb2.ts` (MB2-BASE), auditoría de targets < 44 con baseline **767**, prototipos aprobados (`design_source/mb2/`) y el gate de Martin |
+| W1 | `7fd8342` | **TIER:** cookie `ks_ui` por dispositivo, `bootScript` en el layout `(app)`, `UiPrefsProvider` y `useUiTier`, `grepInvert` en `chromium` (E9). **PRIM:** `Drawer side="bottom"` (hoja), tokens de la barra, del FAB y del toast. **BRAND:** logo del consultorio en el riel, el topbar y la barra del celular (`shell-brand-mark.tsx`) |
+| W2 | `737d9b9` | **NAV:** barra fija o flotante, oculta al scrollear (default flotante + oculta) y «Más» como hoja. **CHROME:** riel de 64 en tablet, topbar que no se parte (zb-M7) y `PageHeader` en una fila. **TWK:** Apariencia con los dos ejes de la barra, «Diseño de pantalla» y la sugerencia de tablet. **PWA:** guía de instalación (C-MB2-INSTALL). **AG:** una fila de controles en el celular, selector de día, «⋯» y escritorio compacto. **REC:** Recepción en cards y `/sala`. **PAC:** Pacientes y perfil. **BOOK:** «Nuevo turno» a pantalla completa y «Agregar a mi calendario» (C-CAL). Targets 767 → 401 |
+| W3 | `bb07cf6` | **HC:** ficha rápida en el celular. **CFG**, **PLAT** y **DASH:** Configuración, Plataforma, Inicio y Caja en tablet; `ProfileMenu` opaco. **E2E:** `mb2-phone`, `mb2-tablet`, `mb2-desk`, `mb2-pwa` y `mb2-smoke`. Targets 401 → 230 |
+| Z | `572d0dd` | **ZF1:** «Más» al pie del riel (ZB-A1, el único alto); orden de tabulación del riel (ZA-M3); bundle de la campana y del menú de cuenta (ZA-M1); días bloqueados en el selector de día (ZA-M2); hoja «⋯» con `aria-pressed` y leyenda de estados (ZA-B2, ZB-M2); link a `/sala` fuera de los chips (ZB-M5); nombre corto en la Semana (filas 10/48); Apariencia en tablet (ZB-M6); el autohide ignora el scroll de la app (ZB-M1); FAB oculto con un modal (ZB-B1); Lista a 390 (ZB-M4). **ZF2:** `/sala` a 44 en tablet (ZA-M4); barra de TipTap, X del Drawer y «Editar» de la nota a 44 (filas 41/42); cards de 64 de Profesionales (fila 52); fecha de la ficha a 1024 (ZB-M3); flechas de Plataforma (fila 57); `.ics` con `NEXT_PUBLIC_APP_URL`, la dirección de la sede y la SEQUENCE del export (ZA-B3, fila 29); guía centrada y con foco en el panel (ZB-B2); `ProfileMenu` con `allSettled` (fila 54); constante de la sugerencia (fila 55); `lib/pwa-storage.ts`. **ZG:** clave `1024t` del tap audit, ratchets de tier y los 5 E2E viejos actualizados (fila 67) |
+
+**Gate ZG de MB2 (11-nov) ✅:**
+- unit **10 348** en UTC y en AR;
+- integración ~**4 590** por rol en los 3 roles (app, owner y service);
+- `perf:bundle` sin excesos: /agenda **178,6/180**, /pacientes/[id] 172,8, /dashboard 152,7, /configuracion 144,9, /sala
+  158,6, portal 105,8 y turnero 119,1;
+- E2E: suite completa 230 (225 en verde en la primera corrida del gate; los 5 anteriores a MB2 que fallaron eran tests desactualizados y quedaron en verde tras ZF3, fila 67), incluidos los `mb2-*` (114 en la recorrida final de ZF3 en todos los proyectos);
+- targets < 44 de **767 → 329** (`TOTAL_CAP = 329`, `tests/unit/mb2-tap-ratchet.test.ts:19`): 360 = 12, 390 = 12,
+  768 = 134, más la medición nueva de 1024 con el modo tablet forzado (`1024t`) = **171**.
+
+Quedan dos E2E que fijan bugs conocidos, con techo y sin `test.fail`: `[MB2-E2E-D3]` (fila 58) y `[MB2-E2E-T6]` (CLS,
+fila 47).
+
+**Estado de R-MB-01..33** (relevamiento `wip-20/mb2-relevamiento.md`, reparto en plan §33.4.1; cada arreglo lleva su
+`R-MB-nn` en el comentario del código):
+
+| R-MB | Pantalla | Estado | Cómo quedó |
+|---|---|---|---|
+| 01 (A) | Recepción a 1024/768 | 🟢 REC | En tablet, cards (2 columnas desde 900); en escritorio, próximo estado + «⋯» (D-MB2-10). Acciones a la vista sin scroll X y ≥ 6 filas a 625 / ≥ 8 a 695 (`@desk`, `@tablet`) |
+| 02 (A) | Pacientes a 768 | 🟢 PAC | Cards en tablet |
+| 03 | Agenda Día y Por profesional | 🟢 AG | Encabezado ≤ 120 px (C-MB2-D), botón de fecha + «‹ Hoy ›», «Por día / Por profesional» a menú bajo 1100; Día ≥ 6 h a 1366×625 y ≥ 5 h a 1024×625 (`@desk`) |
+| 04 | Día con cards de ancho fijo | 🟢 AG | Ancho fluido (`components/agenda/views/timeline-view.tsx:79`) |
+| 05 | Semana a 1024 | 🟡 AG + ZF1 | Nombre corto en la línea: 14 de 15 enteros a 1024×625. Queda una línea («12:30 Fl…»): decisión 58, abajo |
+| 06 | Datos administrativos a 360 | 🟢 PAC | Grilla del perfil a una columna (`components/patients/profile/ui.module.css:2`) |
+| 07 | Recepción a 360/390 | 🟢 REC | Chips en lugar de la grilla de KPIs y card compacta |
+| 08 | FAB que tapa | 🟢 PRIM + NAV | `main` reserva la franja de la barra (+72 px con `.k-fab`); el FAB sube sobre el toast y se va con el teclado |
+| 09 | Por profesional a 390 | 🟢 AG | Sin scroll anidado (`components/agenda/views/views.module.css:418`) |
+| 10 | `/sala` vacía | 🟢 REC | El estado vacío envuelve (`components/sala/sala-css.ts:99`) |
+| 11 | Caja a 768 | 🟢 DASH | Cards en tablet (`components/caja/caja.module.css:364`) |
+| 12 | Toolbar del celular | 🟢 AG (E3) | Una sola fila de controles; primer turno en y≈170 a 360×740 (ZB) |
+| 13 | Candado del día 68×20 | 🟢 AG | 44 px |
+| 14 | Menú de perfil translúcido | 🟢 BRAND + DASH | Opaco, ítems de 44 |
+| 15 | Plataforma › Usuarios | 🟢 PLAT | Cards en tablet (`components/plataforma/responsive-table.module.css:123`) |
+| 16 | Hero del perfil (550 px) | 🟢 PAC | Hero ≤ 200 a 390 (`@390`) |
+| 17 | Segmentado de «Nuevo turno» | 🟢 BOOK | «Turno · Sesiones · Bloqueo» parejo, a pantalla completa |
+| 18 | Barra de la HC que tapa el buscador | 🟢 HC | Ficha rápida (C-MB2-HC) |
+| 19 | «← Volver» del perfil | 🟢 PAC | Ver `perfil-volver-listado-44` |
+| 20 | Configuración › Mi agenda | 🟢 CFG | 44 en tablet y celular; 0 targets < 44 en el cierre |
+| 21 | Configuración › General a 360 | 🟢 CFG | Sin overflow; 0 targets < 44 |
+| 22 | Inicio | 🟢 DASH + 🔵 C | «Ver todos» con ícono y 44; sin avatar ni buscador duplicados. Los textos < 12 px (38 Titular / 36 Secretaria; antes 49) pasan a C (fila 33) |
+| 23 | Nombre-link de `/sala` (20 px) | 🟢 REC | Área de 44 (`components/sala/sala-card.tsx:125`) |
+| 24 | Filtros de Pacientes | 🟢 PAC | 44 y fade en la fila de orden (`components/patients/scroll-fade.ts`) |
+| 25 | Drawer «Nuevo paciente» | 🟢 PAC | Pie fijo y título en el encabezado (`components/patients/new-patient-drawer.tsx:227`) |
+| 26 | «Crear plan desde este turno» | 🟢 BOOK | 44 en el celular (`components/agenda/booking-drawer/plan-row.tsx:287`) |
+| 27 | Rótulo «1/∞» | 🟢 AG | Rótulo nuevo y detalle en el tooltip (`components/agenda/grid/slot-cell.tsx:93`) |
+| 28 | Segmentado del Mes a 360 | 🟢 AG (E3/G1) | La vista está dentro de «⋯» en el celular |
+| 29 | Encabezado de Plataforma a 360 | 🟢 PLAT | Una fila y 44 (`components/plataforma/platform-shell.module.css:1`) |
+| 30 | Encabezado del portal | ➡️ PP | Lo rehace PP |
+| 31 | Resumen del turnero a 768 | ➡️ PP | Lo rehace PP |
+| 32 | Ilustración del login | ⚪ afuera | Decorativa (D-MB2-16) |
+| 33 | Total de columna de `/sala` | ✅ queda como está | D-MB2-11, confirmada en el gate (`mbz-sala-total-columna`) |
+
+**Filas de AUDIT cerradas por MB2:**
+- `vx-formfield-densidad` (BOOK + E2E, «VX-Z»);
+- `mbz-tap-backlog-44` (T3a-3t + CFG/DASH) y `mbz-sala-total-columna` (D-MB2-11), en «DIR y MB»;
+- `perfil-volver-listado-44` (PAC, «Tanda B»);
+- `pv zb-M7 topbar-1366` (CHROME, «Ronda PV»).
+
+**Hallazgos de la corrida** (`wip-20/mb2-hallazgos.md`, filas 1-67):
+- **Cerradas en la corrida o «dejarlo así» por recomendación:** 1, 3-6, 9-11, 14-24, 26-29, 31, 32, 34-38, 40-46, 48, 50-55, 57,
+  64, 65 y 67.
+  - 15, 22, 36 y 50 las cerró ZB: ZB-M6; ZB-M5; fila 36 queda y se aplica la 52; y ZB-M5, sin acortar el monto.
+  - 24: el foco del `DeskMenu` espera a que el menú tenga posición (`components/sala/desk/desk-actions.tsx`, W2).
+- **A PP:** 12. La SEQUENCE del `.ics` sale de `updatedAt − createdAt` hasta que PP-RSC traiga el contador de
+  reprogramaciones; la del staff no puede volver a un contador chico (fila 29).
+- **Pendientes:** las de decisión (8, 56 y 58), la de QA (30) y las de Bloque C, abajo.
+
+#### <a id="mb2-decisiones"></a>Pendientes de decisión de Martin (MB2)
+
+| Fila | Qué | Recomendación |
+|---|---|---|
+| **8** | La cookie nueva `ks_ui` (preferencias de pantalla por dispositivo) se declaró en `/privacidad` (`components/legal/privacidad-content.tsx:54`, exigido por LG-2), sin subir `LEGAL_VERSION` (`lib/legal.ts:12`, `2026-10-31`): nadie vuelve a aceptar | **No subirla.** Es una cookie técnica de preferencia, sin datos personales ni seguimiento, igual que la decisión 59 de CF5. Si Martin prefiere que todos re-acepten, se sube la fecha y listo |
+| **56** | Un celular en horizontal (844 px) es tier tablet: «Nueva ficha» abre el Drawer completo y no la ficha rápida (C-MB2-T) | **Dejarlo así.** En horizontal hay lugar para el editor, y la ficha rápida vuelve al girar el celular |
+| **58** | Semana a 1024×625 (Secretaria): 14 de 15 nombres se leen enteros. Queda una línea, «12:30 Fl…»: un turno a la media con `$`, el punto de «En sala» y las iniciales deja ~20 px al nombre. `[MB2-E2E-D3]` lo fija con techo | **Dejarlo así.** Las alternativas son mostrar «:30» en vez de «12:30» en celdas angostas o sacar el `$` de la línea (sigue en el modal de la celda) |
+| 30 (QA) | «Apple / otro calendario» en la PWA instalada del iPhone navega a un adjunto en la misma ventana: si iOS no muestra la hoja, no hay barra para volver. No se pudo verificar sin dispositivo | **Probarlo en el iPhone** ([QA «MB2»](QA.md)). Si falla, `Content-Disposition: inline` o `target="_blank"` en la route (`app/(app)/agenda/turno/[id]/calendario/route.ts:147`) |
+
+#### <a id="mb2-bloque-c"></a>Bloque C (de MB2)
+
+| Slug | Origen | Qué | Ubicación |
+|---|---|---|---|
+| mb2c logo-cuadrado | fila 2 | En el riel de 40×40 un logo horizontal se lee chico. Propuesta: «versión cuadrada del logo» opcional y `logoWidth/logoHeight` en `Tenant` (migración) | `components/layout/shell-brand-mark.tsx:35` · `prisma/schema.prisma:107` |
+| mb2c configuracion-chunk | fila 7 | El chunk async de `/configuracion` incluye `lib/ui-tier` (bytes de más, sin doble contexto) | `components/layout/ui-prefs-context.tsx` (PF) |
+| mb2c n-libres | fila 13 | Chips de día de «Nuevo turno» sin «N libres» (se dejó por bundle) | `components/agenda/booking-modal/slot-picker.tsx:311` (PF) |
+| mb2c diagnostico-310 | fila 25 | React #310 en `/diagnostico`: redirige a `/dashboard` dentro del stream por su `loading.tsx`. Ya estaba antes de MB2 | Arreglo barato: borrar `app/(app)/diagnostico/loading.tsx` |
+| mb2c inicio-textos-12 | fila 33 · R-MB-22 | Textos < 12 px del Inicio: 38 (Titular) / 36 (Secretaria). «Hoy hay N…» de la Secretaria ya lo decidió Martin (decisión 44 de CF5: se mantiene) | `components/screens/dashboard-screen.tsx` |
+| mb2c plataforma-sin-platform-save | fila 39 | Dos escrituras de Plataforma sin `usePlatformSave`: «Salir de soporte» y las acciones del tablero de salud | `components/plataforma/platform-shell.tsx:198` · `components/plataforma/health/health-board.tsx:47` |
+| mb2c cls-recepcion-lista | fila 47 | CLS al cargar Recepción (~0,024) y Lista (~0,05) en tablet y escritorio (antes de MB2: 0,12-0,25 y 0,06-0,07). Al hidratar `/agenda` la frontera de Suspense se repinta y `SsrHold` deja las vistas vacías hasta su chunk | `app/(app)/agenda/loading.tsx` y contextos del layout · `[MB2-E2E-T6]` en `tests/e2e/mb2-tablet.spec.ts:219` (PF o C) |
+| mb2c e2e-composer-1366 | fila 49 | Con `grepInvert: /@390\|@tablet\|@desk/` en `chromium`, los `@390` de FC-E (`fichas.spec.ts` «ficha nueva», `ficha-share.spec.ts`) ya no corren a 1366: el composer inline de escritorio está sin E2E desde W1. **No se aplicó en ZF** | `playwright.config.ts:47` → `grepInvert: /@tablet\|@desk\|@390 \[MB2-/` y ajustar `[MB2-TIER15]` (`tests/unit/render/mb2-ui-prefs.test.tsx:252`) |
+| mb2c semana-otra-semana | fila 59 | Semana a 390: elegir en el calendario un día de OTRA semana remonta la lista y arranca arriba, sin traer el día a la vista | `components/agenda/views/week-day-list.tsx:91-99` |
+| mb2c leyenda-confirmado | fila 60 | En la leyenda de «⋯», «Confirmado» y «Por confirmar» van en una sola fila porque la card usa el mismo fondo | Distinguirlos por fondo (`components/agenda/agenda-toolbar-sheets.tsx`) |
+| mb2c targets-1024t | fila 61 | 171 targets < 44 a 1024 forzado: agenda Semana 34, Día 29-32, Recepción 14, Mes 11 y Pacientes 10+10. Quedan en el baseline (tope 329, solo baja) | `tests/e2e/mb2-tap-baseline.json` (PF o C) |
+| mb2c sala-css-modulos | fila 62 · ZA C1 | `/sala` a 1366 de escritorio sigue con botones de 28 px. Migrar a `.module.css` con reglas de tier el CSS en strings: `sala-css.ts`, `desk-css.ts`, `desk-flow.tsx`, `desk-list.tsx` y `RECEPTION_CSS` | `components/sala/sala-css.ts:204` · `components/sala/desk/desk-css.ts:197` · `desk-flow.tsx:185` · `desk-list.tsx:786` · `components/agenda/reception/reception-view.tsx:529` (C1) |
+| mb2c bordes-ics-y-flecha | fila 63 | Se conserva `{l.label} →` en el resumen del consultorio de Plataforma. En un turno en sede inactiva, Google va con el nombre y el `.ics` con nombre + dirección (las sedes inactivas no vienen en el catálogo de la agenda) | `components/plataforma/tenants/tenant-overview.tsx:273` · `lib/agenda-page-loader.ts` |
+| mb2c aviso-inactividad-z | fila 66 | El aviso de inactividad comparte `--z-modal` (70) con los demás modales: en una carrera la guía de instalación quedó encima (solo visto con el reloj falso del E2E) | Subirlo a `--z-confirm` (80, `app/globals.css:221`) en `components/layout/idle-warning-modal.tsx` (usa el `Modal` de `components/ui/modal.tsx:125`) |
+| mb2c evoluciones-matchmedia | ZA C2 | Los 4 `window.matchMedia?.(` de Evoluciones → `useUiTier` / `usePrefersReducedMotion` (el ratchet de tier los cuenta) | `components/patients/profile/views/evoluciones-view.tsx:240,525,527,557` |
+| mb2c pulso-guia | ZA C3 | Pulso infinito de 1,6 s en la guía de instalación (el plan pide ≤ 300 ms; con reduced motion ya está apagado) | `components/pwa/install-guide.module.css:92` |
+| mb2c mes-hoja-dia | ZA C4 | En la vista Mes, la hoja del día rotula «Elegir mes» y muestra conteos solo de la semana cargada | `components/agenda/agenda-toolbar.tsx:233` · `agenda-toolbar-sheets.tsx` |
+| mb2c sala-celular-encabezado | ZB C | `/sala` en el celular: el encabezado ocupa ~410 px (chips de Recepción bajo 768; «Por cobrar» en mono) | `components/sala/sala-header.tsx` |
+| mb2c recepcion-numeros | ZB C | Recepción de escritorio: KPIs y chips repiten números que no coinciden («En sala ahora 5» vs chip «En sala 6») | `components/agenda/reception/reception-view.tsx:338` |
+| mb2c dia-390-estados | ZB C | Día a 390: «Atendido» y «Ausente» se distinguen solo por color; «Hecho» vs «Atendido» | `components/agenda/views/timeline-view.tsx` |
+| mb2c drawer-turno | ZB C | Drawer del turno: «Confirmar» en un turno atendido; «Cancelar turno» en 2 líneas a 360/390 | `components/agenda/booking-drawer/status-actions.tsx:152` · `index.tsx:545` |
+| mb2c perfil-390-acciones | ZB C | Perfil a 390: «Imprimir HC» y «Descargar PDF» como píldoras grandes (llevar al «⋯»); migas + «← Volver» duplican; falta llamar desde el hero | `components/patients/profile/hero.tsx` · `breadcrumbs.tsx` |
+| mb2c ficha-rapida-chip | ZB C | Ficha rápida: el chip del turno en 3 filas (el prototipo tiene una card «Turno de hoy ⌄»); «Dar formato» con ícono | `components/fichas/ficha-drawer.tsx:42` |
+| mb2c nuevo-turno-copy | ZB C | «Nuevo turno»: hoy con todo pasado muestra la grilla tachada; «45m» vs «45′»; «Elegí» vs «Seleccioná» | `components/agenda/booking-modal/slot-picker.tsx` · `service-section.tsx:133` · `index.tsx:766` |
+| mb2c apariencia-celular | ZB C | Apariencia en el celular: paletas sin nombre visible; «Escritorio de recepción» se ve en el celular, donde no aplica | `components/layout/tweaks-panel.tsx` |
+| mb2c toolbar-jerga | ZB C | Toolbar: el chip «.ics» es jerga; «Vista ·» | `components/agenda/agenda-toolbar.tsx:367` |
+| mb2c logo-fondo-blanco | ZB C | Un logo JPG/PNG con fondo blanco queda como un parche blanco sobre el glass | `components/layout/shell-brand-mark.tsx` |
+| mb2c topbar-celular | ZB C | El topbar flotante del celular deja asomar el contenido por arriba | `components/layout/mobile-bar.tsx` · `shell.module.css` |
+| mb2c ajustes-vs-apariencia | ZB C | «Ajustes» del `ProfileMenu` convive con «Apariencia» | `components/global/profile-menu.tsx:284` |
+| mb2c profesionales-360 | ZB C | «Profesionales (n)» entre 360 y 419 queda como ícono + «(3)» | `components/agenda/agenda-toolbar.module.css:253` |
+
 
 ### Resumen del checklist (al 2026-09-29)
 

@@ -1371,3 +1371,39 @@ Diseño en [ARCHITECTURE ADR-033 y ADR-034](ARCHITECTURE.md); hallazgos en [AUDI
   (declarada en `/privacidad`); el sign-out borra solo el dispositivo de esa cookie y de ese usuario.
 - **Mail al profesional.** «Juan P.», día, hora, duración y sede; sin servicio ni datos clínicos. El log
   `booking.pro_notify` lleva solo ids y outcomes.
+
+## 29. Mobile completo (MB2, 10/11-nov-2026; en develop, sin push)
+
+Diseño en [ARCHITECTURE ADR-042, ADR-045 y C-CAL](ARCHITECTURE.md); hallazgos en [AUDIT «Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp).
+MB2 no tiene migración ni actions nuevas: la única pieza de server es una route de lectura.
+
+- **`GET /agenda/turno/<id>/calendario`** (`app/(app)/agenda/turno/[id]/calendario/route.ts`, el `.ics` de un turno para
+  «Agregar a mi calendario»). Como el GET no pasa por el layout `(app)`, repite sus barreras, en este orden:
+  1. cierre por inactividad vencido → 401;
+  2. sin sesión (`tryGetActor`) → 401;
+  3. soporte → 404, porque soporte mira en pantalla y no baja datos del consultorio; 404 y no 403 para no confirmar que
+     el turno existe;
+  4. id con forma de id y rate limit por usuario (`ics:booking:<userId>`, 30 por minuto) → 429 con `Retry-After`;
+  5. el turno sale con `where: { id, tenantId }` **a mano** dentro de `runWithRls` (en prod la conexión tiene BYPASSRLS),
+     sin la reserva pública vencida (`notLapsedPublicHoldWhere`, como la agenda);
+  6. permiso de **ver** el turno con el mismo criterio que la agenda: `agenda.viewAll`, o que el turno sea del
+     profesional del actor. Hoy todos los roles tienen `agenda.viewAll`; la otra rama falla cerrado para un rol futuro.
+
+  Turno de otro consultorio, inexistente, vencido o sin permiso dan **el mismo 404**. Respuesta `text/calendar`,
+  adjunto y `Cache-Control: private, no-store`.
+- **Sin PHI de más en el `.ics`.**
+  - Título: «<nombre corto> · <servicio>», el mismo `shortPatientName` que ya ve en la agenda cualquiera que ve el turno.
+  - Descripción: «<servicio> con <profesional>» + link a la agenda de ese día.
+  - **Nunca** el título, la descripción ni las notas del turno, que pueden ser clínicas.
+  - El link sale de `NEXT_PUBLIC_APP_URL` y no del `Host` del request (ZA-B3), así un host de preview o de proxy no
+    queda guardado en el calendario de la persona.
+
+  Lo fija `tests/integration/mb2-calendar-route.test.ts` (`[MB2-BOOK5..11]`, `[MB2-ZF2-1/2]`): 401 sin sesión, 404 de
+  otro consultorio, invitado «Pérez, Juan» → «Juan P.», reserva vencida → 404 y sin datos clínicos.
+- **Cookie `ks_ui`.** Preferencias de pantalla por dispositivo, sin datos personales. No es httpOnly porque la escribe
+  el cliente, y el server la lee solo para pintar. `parseUiCookie` acepta solo valores del enum (un `Map`:
+  `__proto__`/`constructor` no matchean) y descarta lo que pase de 200 caracteres. El `bootScript` inline mete los
+  valores con `scriptJson`, que escapa `<`, `>`, `&` y U+2028/2029, como segunda barrera aunque ya sean enums.
+  Declarada en `/privacidad` sin subir `LEGAL_VERSION`: decide Martin, fila 8 de AUDIT «Ronda MB2+PP».
+- **Guía de instalación.** Se abre sola solo en el host canónico (`NEXT_PUBLIC_APP_URL`). Es superficie que reusa el
+  portal: sin framer ni providers, guard `tests/unit/mb2-install-guide-public.test.ts`.

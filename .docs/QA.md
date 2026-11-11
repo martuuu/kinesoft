@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> CF5c. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> MB2. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -20,7 +20,7 @@
   - **Nunca `npm run dev` pelado** contra algo que no sea el Docker (desde INF-DEV se niega a arrancar contra un
     Supabase remoto) y nunca un Preview que comparta la base de prod (H6).
 - **Fechas siempre con `TZ=UTC`** (`dev:local` ya la fija): en AR-local los bugs de timezone no se ven.
-- **Prod: solo el §1, el «CF», el «CF2», el «CF3» y el «CF3b»**, después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
+- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b» y el «MB2»** (dispositivos reales), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
   uno de QA propio). Nada más del QA se corre contra prod, y nada sobre el consultorio del cliente.
 - Antes de marcar algo como manual, mirá la columna de cobertura: si dice **QA-M** (integración
   `tests/integration/plan-routing-matrix.test.ts`) o **QA-E** / **E2E** (Playwright, `tests/e2e/*.spec.ts`), ya corre
@@ -371,7 +371,7 @@
 
 ---
 
-## §3 · Vigente por tanda (T3 a T7, PV, CF, CF2, CF3, CF4, CF5a, CF5b y CF5c)
+## §3 · Vigente por tanda (T3 a T7, PV, CF, CF2, CF3, CF4, CF5a, CF5b, CF5c y MB2)
 
 ## T3 · Agenda, Secretaria, cobros y módulos (19-oct-2026)
 
@@ -1360,3 +1360,84 @@ sobreturno, un invitado y una reserva del turnero en pasarela. Probar a **1366×
 - [ ] «Apariencia» (menú de perfil) con paleta **violet** y **coral**: el «%» se lee en los 5 niveles del Mes y en
   **Ocupación** (también su lista mobile).
 - [ ] Sistema con movimiento reducido: cambiar de modo y de mes sin animación, con el estado final completo.
+
+## MB2 · Mobile completo: celular, tablet y PCs de recepción (10/11-nov-2026)
+
+**Sin migración.** Diseño en ARCHITECTURE ADR-042 (modo tablet), ADR-045 (instalación y marca) y C-CAL; hallazgos y
+decisiones en [AUDIT «Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp). El E2E ya cubre 360/390, 1024×695 forzado y 1024/1366 ×
+625/695 en Chromium (`mb2-*`). Esto es lo que **solo se ve en dispositivos reales**. Se corre en prod con el push de MB2
+(plan §33.7), que va después del Bloque C, porque la instalación queda atada al dominio real. Consultorio de QA (nunca
+el del cliente) con 3 profesionales, la Secretaria, turnos de hoy con gente en la sala y un día bloqueado esta semana.
+
+**Antes de empezar:**
+- La PWA, la guía y los avisos quedan atados al origen. Instalá desde **`https://www.consultorio-online.com`**: fuera
+  del host canónico la guía no se abre sola, y `kinesoft.vercel.app` todavía no redirige
+  ([EXTERNAL-CONFIG §2](EXTERNAL-CONFIG.md)).
+- Confirmá el navegador de las PCs de los consultorios: hace falta Chrome/Edge ≥ 105 o Safari ≥ 16, por `:has()` y
+  `:where()`.
+
+### 🔴 P0 · iPhone real (Safari)
+- [ ] Primer ingreso (sin instalar): a los ~3 s se abre sola la guía «Instalá Consultorio Online», en la pestaña
+  «iPhone y iPad» marcada «Tu equipo» y centrada. Seguí los pasos: Compartir → «Agregar a inicio» → «Agregar». La app abre
+  sin barra del navegador y con el ícono propio. Recargar o volver a entrar no la vuelve a abrir.
+- [ ] Dentro de la app instalada, la guía no se abre sola, y «Instalar la app» no aparece en «Más» ni en Configuración ›
+  Avisos.
+- [ ] **Barra inferior con el teclado:** abrir el buscador o un campo de «Nuevo paciente». Con el teclado arriba se van
+  la barra y el FAB, y al cerrarlo vuelven. Nada queda tapado ni flotando en el medio.
+- [ ] **Barra flotante, oculta al scrollear** (default): bajar en la agenda la esconde y subir un poco la trae. La
+  última fila se alcanza. Con «Reducir movimiento» del sistema, la barra nunca se oculta.
+- [ ] **Pie de «Nuevo turno»:** pantalla completa. «Crear turno» queda fijo abajo, por encima del área del gesto de
+  inicio, también con el teclado abierto en «Notas».
+- [ ] **«Agregar a mi calendario» → «Apple / otro calendario» con la app instalada** (fila 30): se abre el diálogo
+  «Agregar al Calendario» y, al cerrarlo, se puede volver a la app. Si queda una pantalla sin salida, anotarlo: el
+  arreglo es `inline` o pestaña nueva en la route.
+- [ ] «Agregar a mi calendario» → «Google Calendar»: abre el evento prellenado con «Nombre A. · Servicio», la sede con
+  su dirección y el link a la agenda de ese día.
+- [ ] Avisos: con la app instalada, Configuración › Avisos deja suscribir el dispositivo. En Safari sin instalar dice
+  que en iPhone los avisos funcionan solo con la app instalada.
+
+### Android real (Chrome)
+- [ ] Primer ingreso: la guía se abre sola con el botón «Instalar» y el diálogo nativo instala la app. Después de
+  instalarla, «Instalar la app» desaparece.
+- [ ] «Ahora no» cierra la guía, que no vuelve sola; se reencuentra en «Más».
+- [ ] Barra, teclado y pie de «Nuevo turno», igual que en iPhone.
+- [ ] «Apple / otro calendario» baja el `.ics` y lo abre el calendario del teléfono.
+
+### Agenda y fichas en el celular
+- [ ] Agenda del día a 360/390: **una sola fila** de controles («Hoy», selector de día con la cantidad de turnos,
+  «Profesionales (n)», «⋯») y el primer turno arriba, sin tira de días.
+- [ ] El selector de día muestra el calendario con los días **bloqueados** rayados y con candado.
+- [ ] «⋯» trae la vista (Día, Semana, Mes, Lista, Recepción), «Por día / Por profesional», bloquear el día y la leyenda
+  con los fondos de estado.
+- [ ] **Ficha rápida:** perfil del paciente → «Nueva ficha». Abre un texto plano con el chip del turno de hoy y «Guardar
+  ficha» fijo. Escribir y guardar: la ficha aparece en Evoluciones con el texto. «Más datos» muestra tipo, título,
+  diagnósticos y fecha; «Dar formato» abre el editor con formato y conserva lo escrito.
+- [ ] Celular en horizontal: «Nueva ficha» abre el editor completo (decisión 56 pendiente: confirmar que está bien).
+
+### PC de recepción con el modo tablet
+- [ ] **PC con pantalla de 1024×768:** a los ~5 s quieto aparece «Tu pantalla es chica: probá el diseño tablet…».
+  «Probar» aplica el riel al instante, sin recargar, con «Deshacer»; «Ahora no» no vuelve a sugerirlo en esa PC. En una
+  PC de 1920 no aparece.
+- [ ] Con el modo tablet: riel de 64 con el logo del consultorio arriba y ⌘K, campana y avatar abajo; sin topbar.
+  Recepción en cards (2 columnas) con el botón del próximo estado y «⋯». Agenda con la toolbar en una fila. Drawers sin
+  tapar el riel. Todo se toca con el dedo si la pantalla es táctil.
+- [ ] **Riel con «Más» a 1024×625 forzado** (la ventana del navegador de un monitor 1024×768 con barra de favoritos), con
+  la Titular de Kinesiología: las secciones que no entran pasan a «Más» al pie del riel, y «Más» abre la hoja con
+  «Caja» y «Cobros». Agrandar la ventana devuelve las secciones al riel. El Tab recorre el riel en el orden en que se ve.
+- [ ] **PC de 1280×1024** con el modo tablet: Recepción con ≥ 8 filas a la vista y sin scroll horizontal; agenda Día
+  con al menos 6 h a la vista.
+- [ ] Apariencia → «Diseño de pantalla: automático» vuelve al escritorio. La elección es **de esa PC**: en el celular o
+  en otra PC del mismo usuario no cambia.
+- [ ] Sin el modo tablet a 1366×768: el topbar no se parte en dos filas (lo que no entra va a «Más ▾») y «Nuevo turno»
+  muestra los horarios y «Crear turno» sin scrollear el panel.
+
+### Mac
+- [ ] **Safari → Archivo → «Agregar al Dock»:** la guía (pestaña «Mac (Safari)») explica el camino. La app del Dock abre sin la
+  barra de Safari y con el logo del consultorio en el shell.
+- [ ] Chrome en Mac o Windows: «Instalar» abre el diálogo nativo.
+
+### Marca y logo
+- [ ] Consultorio con logo: el logo se ve en el riel, el topbar y la barra del celular, sin saltos al cargar. Sin logo,
+  la marca de la plataforma. El menú de cuenta y el selector de consultorio no repiten el logo del activo.
+- [ ] Un logo horizontal en el riel de 40×40 y un logo JPG con fondo blanco: anotar cómo se ven (Bloque C,
+  `mb2c logo-cuadrado` y `mb2c logo-fondo-blanco`).

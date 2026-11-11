@@ -555,8 +555,8 @@ su alcance queda vacío (anti falso verde).
 ### Patrones nuevos de CF5b/CF5c (guardado área por área y Mes con Turnos y Carga, sin migración, 10-nov-2026)
 
 - **IDs:** `[CF5-<sesión><n>]` con las sesiones de CF5b (`[CF5-T…]`, `[CF5-P…]`, `[CF5-F2]`, `[CF5-Y…]`, `[CF5-ZB2-1a]`) y
-  del Mes (`[CF5-MES27]`, `[CF5-MES41f]`); los fixers del cierre de CF5c son `[CF5-ZF5-*]`. Gate ZG de CF5b/CF5c
-  pendiente: los conteos se anotan ahí.
+  del Mes (`[CF5-MES27]`, `[CF5-MES41f]`); los fixers del cierre de CF5c son `[CF5-ZF5-*]`. Gate ZG de CF5b/CF5c ✅
+  (10-nov): unit 9941 y E2E 120/120.
 - **Zero-tests por sesión, baselines en 0.** Cada sesión que adoptó el guardado deja su
   `tests/unit/cf5-<sesión>-zero.test.ts` con `saveOffenders(loadScanFiles([...sus archivos]))` → `[]` (helper
   `tests/helpers/save-scan.ts`; escapes `// save-ok:` / `// busy-ok:` solo con motivo). Así nadie edita una lista
@@ -584,9 +584,79 @@ su alcance queda vacío (anti falso verde).
 - **Contraste por paleta como test** (`[CF5-MES41f]`, `tests/unit/cf5-zf5-occupancy-contrast.test.ts`): 5 paletas × 5
   niveles a 4,5:1 en el Mes y en Ocupación, leyendo los overrides del CSS module.
 
+### Patrones nuevos de MB2 (mobile completo, sin migración, 10/11-nov-2026)
+
+- **IDs:** `[MB2-<sesión><n>]` (`[MB2-TIER15]`, `[MB2-BOOK6]`, `[MB2-CHROME12]`), `[MB2-E2E-<P|T|D><n>]` para los
+  E2E (teléfono, tablet, escritorio) y `[MB2-ZF1-*]` / `[MB2-ZF2-*]` / `[MB2-ZA]` para el cierre. Gate ZG ✅ (11-nov):
+  unit 10 348 en UTC y AR, integración ~4 590 por rol en los 3 roles y 114 E2E `mb2-*`.
+- **Proyectos Playwright por tamaño** (`playwright.config.ts`). Cada test va **solo** en el proyecto de su tag; el
+  `chromium` (1366×768) los excluye con `grepInvert: /@390|@tablet|@desk/` (E9, `[MB2-TIER15]`).
+
+  | Proyecto | Tag | Viewport | Para qué |
+  |---|---|---|---|
+  | `mobile-390` | `@390` | 390×844 + touch | Celular (desde FC-E). Los `mb2-phone` fijan 360 o 390 por test |
+  | `tablet-1024` | `@tablet` | 1024×695 | PC de recepción con el modo tablet forzado: el test pone la cookie `ks_ui` |
+  | `desk-small` | `@desk` | 1024×625 | Escritorio chico **sin** modo tablet, con los números de C-MB2-D |
+
+  El tag tiene que estar en el título del test, no en el `describe`. Hueco conocido: los `@390` de FC-E
+  (`fichas.spec.ts` «ficha nueva», `ficha-share.spec.ts`) ya no corren a 1366, así que el composer inline de escritorio
+  quedó sin E2E (fila 49, Bloque C `mb2c e2e-composer-1366`).
+- **Helper `tests/e2e/support/mb2.ts`:**
+  - `createMb2Tenant` / `deleteMb2Tenant`: el consultorio denso de la Secretaria, sobre `createCf2Tenant` con 3
+    profesionales, 13 turnos más de hoy con gente en la sala, uno llamado y uno en atención, y una evolución. Misma
+    factory que la integración, nunca seeds; si una corrida se corta, lo barre `sweepOrphanTestTenants`.
+  - `mb2Context(browser, user, viewport)`: el login va una vez por usuario por el form real y cada ancho abre un
+    contexto nuevo, con touch e `isMobile` bajo 1024.
+  - `mb2Page(…, { ui, quiet, reducedMotion })`:
+    - `ui` pone la cookie `ks_ui` **antes** del primer request, con `ksUi()`, el mismo serializador que la app. Ponerla
+      después del `goto` no prueba nada, porque el `bootScript` la lee en el SSR.
+    - `quiet` (default) marca como vistas la guía de instalación y la sugerencia de tablet, que si no taparían lo que se
+      mide; las claves salen de los mismos módulos que la app.
+  - `gotoSettled`, `measureTapTargets`, `box`, `documentOverflow` y `measured()`, que deja el número medido en el
+    reporte.
+- **Auditoría de áreas tocables** (`tests/e2e/mb2-tap-audit.spec.ts`, sin tag: corre en `chromium` y fija su propio
+  viewport):
+  - Cuenta los interactivos visibles de menos de 44 px (área tocable, pseudo-elementos incluidos) por ruta × ancho:
+    360, 390, 768 y `1024t` (1024×695 con el modo tablet forzado). Compara contra `tests/e2e/mb2-tap-baseline.json` y
+    falla si algún conteo **sube**.
+  - `MB2_TAP_UPDATE=1 npm run test:e2e -- mb2-tap-audit` regraba solo las claves medidas. Lo hace el integrador de la
+    ola, no cada sesión, para que dos sesiones no se pisen el JSON.
+  - El unit `tests/unit/mb2-tap-ratchet.test.ts` pone el tope del total (`TOTAL_CAP = 329`, historia
+    767 → 401 → 230 → 329 con `1024t`) y exige las 4 claves por ruta. El tope **solo baja**: quien baja el conteo
+    regraba el JSON y baja el tope en el mismo cambio.
+- **Ratchets de tier** (`tests/unit/mb2-tier-ratchets.test.ts`, ADR-042). Cuentan por archivo, en `app/`,
+  `components/`, `lib/` y `hooks/`, y los números solo pueden bajar:
+  - breakpoints crudos `(max|min-width: 1023/1024px)`: se usa `@media (--k-…)`;
+  - `matchMedia(` nuevos: se usa `useUiTier` / `usePrefersReducedMotion`;
+  - `@media` por ancho en strings JS: se pasa a `.module.css`.
+
+  Además, **cero** `@media (--k-…)` en archivos JS: el plugin no los ve y nunca matchean. Un archivo nuevo arranca en 0.
+  El plugin tiene sus units en `tests/unit/mb2-postcss-ui-tier.test.ts` (expansiones, `html`/`:root`, `:global`,
+  listas, `@supports`, errores e idempotencia).
+- **Bugs conocidos con techo, sin `test.fail`.** `[MB2-E2E-D3]` (nombre en la Semana a 1024) y `[MB2-E2E-T6]` (CLS de
+  Recepción y Lista) afirman el bug **con piso y techo**, con los controles positivos adelante. `test.fail()` aceptaba
+  cualquier falla (un login caído, un selector roto) como «esperada». Cuando el bug se arregla, se invierte el último
+  assert.
+- **Render tests que leen el CSS real por el plugin.** Los `mb2-*` de render cargan el `.module.css` del disco ya
+  expandido, para afirmar la copia forzada (`:where(html[data-ui-tier="tablet"])`) además de la natural.
+- **Build para E2E y mediciones** (lección de W2, fila 28):
+  - El E2E se buildea **por `start-server.mjs`**, con `npm run test:e2e` o con `node tests/e2e/support/start-server.mjs`
+    en la copia aislada. Ese build usa el entorno del E2E: GoTrue y Mercado Pago falsos, Supabase en loopback.
+  - **No** combinar `E2E_SKIP_BUILD=1` con un `.next` buildeado con `.env.local`: ese build hornea la URL real de
+    Supabase de `NEXT_PUBLIC_SUPABASE_URL` y el login del E2E no anda.
+  - El error de SSR «Element type is invalid» de W2 venía de un `.next` mezclado entre sesiones. Nunca se buildea en el
+    árbol compartido: se arma una copia con `git archive HEAD | tar -x -C <dir>`, sin `.env*`, con `node_modules` como
+    symlink, y se usa `E2E_APP_DIR`.
+- **Máquina compartida (sesiones en paralelo).** Antes de buildear se toma `/tmp/kinesoft-build.lock` con `mkdir`; si
+  existe, se espera y se reintenta cada 30 s, y se borra al terminar. Para levantar el server del E2E también
+  `/tmp/kinesoft-e2e.lock`: si pasaron más de 40 min sin ningún `start-server` vivo, es huérfano. Es una convención de
+  los briefs y ningún script la impone. Cada sesión corre solo los tests de su área y un único `npx tsc --noEmit` al
+  final.
+
 ### Build local (`next build`) — siempre con el env local explícito
 
-Dos problemas. `.env.local` define `NODE_ENV`, y `next build` con ese valor falla en el prerender. Y, más grave, `next build`
+Dos problemas. `.env.local` define `NODE_ENV`, y `next build` con ese valor falla en el prerender: el build local va
+siempre con `NODE_ENV=production` (también lo pide el plugin de tier de MB2 para expandir las reglas). Y, más grave, `next build`
 **inlinea** `NEXT_PUBLIC_SUPABASE_URL` y la anon key del `.env` del repo, que puede ser **prod** (TV-I). Para el gate de build
 y las mediciones de bundle:
 
@@ -673,7 +743,9 @@ el Docker local; el server en **TZ=UTC** (como Vercel) y el browser en `America/
 npx playwright install chromium     # una vez
 npm run test:e2e                    # build + start en :3300 + suite (carga .env.local: la DB es la del Docker)
 npm run test:e2e -- agenda          # un spec
-E2E_SKIP_BUILD=1 npm run test:e2e   # reusa el .next que haya
+E2E_SKIP_BUILD=1 npm run test:e2e   # reusa el .next que haya: SOLO uno buildeado por start-server.mjs (con uno de
+                                    # .env.local queda horneada la URL real de Supabase y el login no anda, MB2 fila 28)
+npm run test:e2e -- --project=tablet-1024   # solo los @tablet (ídem mobile-390 / desk-small)
 E2E_APP_DIR=<snapshot> npm run test:e2e   # buildea/sirve otro árbol (p. ej. `git archive HEAD`) si hay sesiones
                                           # editando el repo: el .next es uno solo
 E2E_KEEP_DATA=1 npm run test:e2e    # no borra el tenant al final (para mirar un fallo)
@@ -729,6 +801,11 @@ E2E_KEEP_DATA=1 npm run test:e2e    # no borra el tenant al final (para mirar un
 | `legal` | (PV) `/terminos` y `/privacidad` (versión, AAIP, subencargados); links legales en login, turnero y landing; alta por email sin casilla no crea nada; activación de invitación con la casilla obligatoria |
 | `idle` | (PV, `page.clock`) sin «Mantenerme conectado»: aviso a T−60 s, «Seguir conectado», cierre a T y reingreso al path; el server corta recién a T+60 s con la cookie de la misma sesión; tildado no avisa nunca. La opacidad del `Modal` no se puede afirmar con `page.clock` (ZB M4): va al QA manual |
 | `brand` | (PV) pestaña y wordmark de landing y login sin la marca vieja ni duplicada; template «X · Consultorio Online»; manifest (`short_name` «Consultorio»); sidebar expandido sin desborde y topbar solo con la baldosa |
+| `mb2-phone` | (MB2, `@390`) la última fila queda arriba de la barra y del FAB en cada variante; barra que se oculta y vuelve (nunca sin «ocultar» ni con reduced motion); Apariencia cambia la barra sin recargar; agenda a 360×740 en una fila con el primer turno a y ≤ 180; «Nuevo turno» a 360; hero ≤ 200; ficha rápida que guarda sin montar Tiptap; guía de instalación una sola vez |
+| `mb2-tablet` | (MB2, `@tablet`, cookie `ks_ui` forzada) riel de 64 sin topbar ni barra, Recepción de la Secretaria sin scroll X y ≥ 6 turnos, encabezado de agenda ≤ 120, `bootScript` antes de `.k-app`, CLS < 0,01 en Inicio, Día, Semana, Mes, sala y pacientes, y Recepción/Lista como bug acotado (`[MB2-E2E-T6]`) |
+| `mb2-desk` | (MB2, `@desk`) C-MB2-D a 1024/1366 × 625/695 y 1280×880: header de agenda, horas del Día, filas de Recepción, topbar en una fila, «Nuevo turno» sin scroll (`[MB2-E2E-D6]`), nombre en la Semana (`[MB2-E2E-D3]`) |
+| `mb2-pwa` · `mb2-smoke` | (MB2, en `chromium`) instalable con el manifest sin errores y CacheStorage solo con `offline.html` + ícono; humo del consultorio (Inicio, Caja, Configuración, Evoluciones) y de Plataforma (Usuarios, Catálogo) en varios tamaños |
+| `mb2-tap-audit` | (MB2) targets < 44 por ruta × ancho contra `mb2-tap-baseline.json`; `MB2_TAP_UPDATE=1` regraba |
 
 Fuera por ahora: «informar pago». El rate limit del turnero es 5 reservas cada 5' por IP: un spec nuevo que reserve tiene
 que contar con eso. `tv.spec` falló una vez en la suite completa (Server Action con id viejo): si vuelve, subir

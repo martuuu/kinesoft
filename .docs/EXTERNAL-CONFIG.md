@@ -13,7 +13,7 @@
 
 Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 
-> **Estado al 10-nov-2026.** Prod viva con un cliente desde el reset del 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md)):
+> **Estado al 11-nov-2026.** Prod viva con un cliente desde el reset del 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md)):
 > ya están hechos el dominio, Resend con `EMAIL_FROM` (el build de Production los exige desde HD-6), la URL Configuration
 > de Supabase, los buckets privados, la Data API, `CRON_SECRET` (desde el 16-oct; obligatorio desde CF4), `SECRET_BOX_KEYS`,
 > el realtime (`REALTIME_DRIVER=supabase`), el catálogo y el superadmin. **Pendiente de Martin, en este orden:**
@@ -22,6 +22,8 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 > 3. **Mercado Pago Connect** sandbox → `live` (§0.12).
 > 4. Sentry (§5) → Google OAuth (§8) → `SAAS_BILLING_MODE=manual` cuando quiera cobrar (§0.14) → WhatsApp (§0.13,
 >    diferido) → TV real (§0.15). **Upstash (§4) diferido por Martin (09-nov)** hasta el final.
+> 5. **MB2** (§0.19): nada nuevo en consolas. Con su push, después del Bloque C: confirmar `NEXT_PUBLIC_APP_URL` y
+>    hacer el QA en dispositivos reales.
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 
@@ -233,7 +235,7 @@ corre. Un superadmin no puede resetear la 2FA de otro superadmin (recuperación:
 |---|---|---|
 | `DIRECTORY_MODE` | Vercel → Production | **Sin setear = `off`** (default seguro, DIR-D2): `/profesionales` y `/consultorios/*` dan 404 y sitemap, robots y landing quedan como antes de DIR. `preview`: las rutas responden con `noindex, nofollow`, fuera del sitemap y sin link en la landing (para revisar con el link). `public`: indexables, en el sitemap y con «Buscá un profesional» en la landing. Cualquier otro valor lo rechaza el boot (`lib/env.ts`); en runtime cae a `off`. Se lee en cada request, pero las páginas son ISR: al cambiar de modo, **redeploy** (si no, una ficha ya generada puede seguir sirviéndose hasta 10 min). Pasar a `public` **después** de M11 en prod, de revisar en `preview` y de la **revisión legal del texto de consentimiento** (DIR-D20) |
 | `NEXT_PUBLIC_PWA` | Vercel → Production | **Sin setear = prendido**: el workspace y Plataforma registran `/sw.js` (instalable; offline muestra «Sin conexión», nada de datos en caché, ADR-022). `off` es el **interruptor de emergencia** (MB-D6): en la próxima carga desregistra todos los service workers. Es `NEXT_PUBLIC_*`: se inlinea en el build, así que cambiarlo **requiere redeploy** |
-| Instalar la app | Teléfono / PC real | QA manual de [QA.md «MB»](QA.md): Android (Chrome «Instalar app»), iOS (Safari → Compartir → «Agregar a inicio»), macOS (Safari «Agregar al Dock» / Chrome) y Windows (Edge/Chrome). La guía de instalación (MB2) se ofrece solo en el host canónico `www.consultorio-online.com` (MB-D9 retirado, 10-nov) |
+| Instalar la app | Teléfono / PC real | QA manual de [QA.md «MB2»](QA.md) (antes «MB»): Android (Chrome «Instalar app»), iOS (Safari → Compartir → «Agregar a inicio»), macOS (Safari «Agregar al Dock» / Chrome) y Windows (Edge/Chrome). La guía de instalación (MB2) se ofrece solo en el host canónico `www.consultorio-online.com` (MB-D9 retirado, 10-nov) |
 
 ### 0.8 Tanda A — turnero sin cobro, realtime y 2FA (18-oct-2026) 🔴
 
@@ -614,10 +616,24 @@ prod: el middleware se comporta como antes y `*.vercel.app` nunca matchea). Para
 2. **DNS wildcard** `*.consultorio-online.com` en Vercel → Settings → Domains: con los nameservers de Vercel, o con un CNAME
    `*` → `cname.vercel-dns.com` en el DNS actual.
 3. **Vercel → Production:** `SITE_ROOT_DOMAIN=consultorio-online.com` (sin esquema, sin `www`; el boot rechaza un valor que
-   no sea dominio o que sea `vercel.app`) y `NEXT_PUBLIC_APP_URL` = el **host principal** (`https://consultorio-online.com`):
-   ahí van el turnero, el login y la app, porque las cookies de Supabase son host-only.
+   no sea dominio o que sea `vercel.app`) y `NEXT_PUBLIC_APP_URL` = el **host canónico** (`https://www.consultorio-online.com`,
+   §2; el apex redirige a www): ahí van el turnero, el login y la app, porque las cookies de Supabase son host-only.
 4. **Redeploy.** Verificar: `https://tmp.consultorio-online.com/` muestra la sede; `/logo` sirve el logo; cualquier otro path
    sale con 308 al host principal. El canonical sigue siendo `consultorio-online.com/tmp`.
+
+### <a id="mb2"></a>0.19 MB2 — Mobile completo (10/11-nov-2026) 🔴 solo QA en dispositivos
+
+**MB2 no pide nada nuevo en consolas.** No tiene migración ni variables nuevas: en el diff `2ac0635..572d0dd` no cambian
+`lib/env.ts`, `middleware.ts`, `public/` ni `prisma/`, y la única dependencia nueva es `postcss-selector-parser`
+(devDependency). La cookie `ks_ui` y la route del `.ics` no tienen config. El push va **después del Bloque C** (decisión de
+Martin, 11-nov). Lo que queda de Martin:
+
+| Qué | Dónde | Cuándo / cómo |
+|---|---|---|
+| `NEXT_PUBLIC_APP_URL` = `https://www.consultorio-online.com` | Vercel → Production (verificar) | Antes del push de MB2. La guía de instalación se abre sola **solo** en el host de esta variable (`canonicalHostOf`, D-MB2-6), y el link «Ver en la agenda» del `.ics` sale de ella. Si apunta al apex sin `www`, que redirige a www (§2), la guía nunca se abre sola. No es una variable nueva: solo hay que confirmar el valor |
+| Redirigir `kinesoft.vercel.app` → www (308) | Vercel → Domains | Pendiente de §2. Una PWA instalada desde ese origen queda atada a él: no comparte la sesión ni los avisos con la del dominio |
+| Navegador de las PCs de los consultorios | Consultorios | Chrome/Edge ≥ 105 o Safari ≥ 16: el modo tablet y las hojas usan `:where()` y `:has()` (plan §33.7) |
+| QA en dispositivos reales | iPhone, Android, PC a 1024×768 y 1280×1024 con modo tablet, Mac Safari | [QA «MB2»](QA.md): instalar, barra con el teclado, pie de «Nuevo turno», «Agregar a mi calendario» de Apple con la app instalada (fila 30), riel con «Más» a 1024×625 forzado, ficha rápida, sugerencia de tablet y guía de instalación. Con el push |
 
 ### 1. Hosting / plataforma de despliegue — Vercel
 - **Qué configura:** proyecto en Vercel (región `gru1` ya fijada en `vercel.json`); env vars de prod;

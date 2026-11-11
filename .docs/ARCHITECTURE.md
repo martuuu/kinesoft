@@ -1537,8 +1537,8 @@ See §Agenda profesional y catálogo (B-pre). Adjusts the plan's §11.3.
     route handlers estáticos (MB-D15). `start_url` = `/dashboard`, `display: standalone` (MB-D7/D8).
   - Interruptor `NEXT_PUBLIC_PWA=off` (MB-D6): desregistra en el próximo load; requiere redeploy
     ([EXTERNAL-CONFIG §0.7](EXTERNAL-CONFIG.md)).
-- **Consecuencias.** Sin conexión no se ve nada de la app (a propósito). Avisos push, badge y portal instalable quedan
-  para el roadmap (MB-D3/D4). Lo verifican `tests/unit/pwa-*.test.ts` (matcher con el `getMiddlewareMatchers` del
+- **Consecuencias.** Sin conexión no se ve nada de la app (a propósito). Los avisos push llegaron con ADR-034/039 y la
+  guía de instalación con ADR-045 (MB2); el badge y el portal instalable siguen pendientes (PP). Lo verifican `tests/unit/pwa-*.test.ts` (matcher con el `getMiddlewareMatchers` del
   build, contenido del SW) y el QA manual de instalación ([QA «MB»](QA.md)).
 
 ### ADR-023 — Directorio: snapshot compacto con tag global, fichas `force-static` (status: ACCEPTED, DIR, 16-oct-2026)
@@ -2945,6 +2945,207 @@ del mapa de calor con overrides por paleta (violet/coral) en el Mes y en Ocupaci
 | `lib/agenda-month-load.ts` · `lib/agenda-month-turnos.ts` | Carga y Turnos del Mes, puros (ADR-041) |
 | `components/agenda/views/month-day-panel.tsx` · `month-mode-toggle.tsx` | Panel del día (mobile) y toggle «Turnos \| Carga» |
 
+## MB2 (10/11-nov-2026): mobile completo
+
+Plan §33a (tanda 33a del plan §33 «MB2 + PP»), hallazgos en AUDIT [«Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp). **Sin
+migración.** Commits `58ad790`/`00ae0d5` (Ola 0) → `7fd8342` (W1) → `737d9b9` (W2) → `bb07cf6` (W3) → `572d0dd` (Z), sin
+push. Contratos C-MB2-* y C-CAL (plan §4.1 y §1b); decisiones D-MB2-1..17 confirmadas en el gate del 10-nov, con
+D-MB2-1 (barra) y D-MB2-13 (agenda del celular) enmendadas. ADR-043 (identidad del paciente) y ADR-044 (autogestión y
+cobro por plan) quedan reservados para PP.
+
+### ADR-042 — UI tier: modo tablet por dispositivo (status: ACCEPTED, MB2, 10/11-nov-2026)
+
+**Contexto.** Las PCs de recepción tienen monitores de 1024/1366 × 768: el navegador deja 625-695 px útiles y por ancho
+entran en el diseño de escritorio, con el topbar partido, la agenda en 2 a 7 h y Recepción con scroll horizontal (R-MB-01,
+03). A la Secretaria le sirve más el diseño de tablet (riel, sin topbar, una fila de toolbar), pero eso no se puede
+decidir por ancho, y la misma persona usa también el celular y una notebook. Hasta acá el chrome (`dashChrome`,
+`sidebarCollapsed`) vivía en `localStorage['kinesoft:tweaks']` y se hidrataba después del primer pintado: quien eligió
+«Barra superior» veía el sidebar y después el salto.
+
+**Decisión.**
+- **Cookie `ks_ui` por dispositivo** (`lib/ui-tier.ts`, puro; D-MB2-2), nunca en `UserPreferences`:
+  `v1:tier=auto|tablet&bar=fixed|floating&hide=0|1&chrome=sidebar|topbar&rail=0|1`. Defaults (`UI_DEFAULTS`): `tier=auto`,
+  `bar=floating`, `hide=1` (D-MB2-1 enmendada en el gate: flotante y oculta al scrollear), `chrome=sidebar`, `rail=1`.
+  `Path=/`, `SameSite=Lax`, `Secure` en HTTPS, sin httpOnly (la escribe el cliente) y 400 días, que es el máximo de Chrome y Safari. `parseUiCookie` es
+  tolerante: si es de otra versión, pasa de 200 caracteres o trae un valor fuera del enum, cae al default clave por clave
+  y nunca rompe el layout. Sin cookie, el primer load migra en silencio lo que había en `kinesoft:tweaks`
+  (`uiPrefsFromLegacyTweaks`); `localStorage` se sigue escribiendo para que un rollback del código encuentre lo último
+  elegido. Declarada en `/privacidad` (`components/legal/privacidad-content.tsx:54`).
+- **`bootScript` en `app/(app)/layout.tsx`, no en el root** (`buildBootScript`; antes `paletteScript` de VX F-d). Leer
+  `cookies()` en `app/layout.tsx` haría dinámicas todas las públicas. El script inline corre antes de pintar y pone en
+  `<html>` `data-palette`, `data-k-chrome`, `data-k-bnav`, `data-k-bnav-autohide` y `data-ui-tier="tablet"`; los valores
+  van con `scriptJson`, que escapa `<`, `>`, `&` y U+2028/2029. Con eso desaparece el salto de chrome. El
+  `UiPrefsProvider` va montado en el layout y no en el AppShell, para que agenda, Inicio y sala rendericen el chrome
+  correcto en el SSR (fila 5). Al salir del workspace, `clearUiRootAttributes` limpia los atributos.
+- **Plugin `scripts/postcss-ui-tier.cjs`.** Es el primer plugin, como string en `postcss.config.js`, y usa
+  `postcss-selector-parser` como devDependency (D-MB2-12).
+  - Cada regla de tier se escribe una sola vez en un `.module.css` con `@media (--k-tablet-down)`, `(--k-tablet)` o
+    `(--k-desktop)`, y el plugin la expande así:
+    - `--k-tablet-down`: `(max-width:1023px){R}` + `(min-width:1024px){:where(html[data-ui-tier="tablet"]) R}`;
+    - `--k-tablet`: `(min-width:768px) and (max-width:1023px)` + la misma copia forzada;
+    - `--k-desktop`: `(min-width:1024px){:where(html:not([data-ui-tier="tablet"])) R}`.
+  - El teléfono sigue en `(max-width:767px)` y el plugin no lo toca.
+  - **`:where()` deja la especificidad en 0:** la copia forzada compite igual que la natural, así que el tablet forzado
+    se ve igual que el natural.
+  - Lo que no sabe expandir rompe el build, porque una `@media (--k-…)` sin expandir el navegador la descarta en
+    silencio. Entran ahí las combinaciones, los nombres desconocidos y un atributo de `<html>` (`data-palette`,
+    `data-ui-tier`, …) sin `html`/`:root` delante (E7).
+  - Sin ningún `--k-*`, el archivo sale idéntico byte a byte; el plugin es idempotente.
+  - **El CSS en strings JS no pasa por el plugin.** Si necesita reglas de tier, va a un `.module.css`. `/sala`
+    (`sala-css.ts`, `desk-*`) y `RECEPTION_CSS` todavía no se migraron: Bloque C, `mb2c sala-css-modulos`.
+- **`useUiTier()` solo para comportamiento** (`components/layout/ui-prefs-context.tsx:178`, `useSyncExternalStore`;
+  `phone | tablet | desktop`, donde el teléfono gana siempre). En el SSR devuelve `tablet` si la cookie lo fuerza y si
+  no `desktop`. Nunca decide markup que pinta el server: eso lo resuelve el CSS. `usePrefersReducedMotion()` va en el
+  mismo módulo.
+- **Qué es «tablet»** (C-MB2-T): 768-1023 natural, o ≥ 1024 con el modo forzado.
+  - Riel de 64 px con el logo arriba y ⌘K, campana y avatar abajo; sin topbar ni barra inferior (`--k-topbar-h: 0`).
+  - `PageHeader` en una fila de ≤ 56 px. Agenda con la toolbar en una fila y «Profesionales (n)».
+  - Recepción en cards (2 columnas desde 900 px). Pacientes, Caja y Plataforma › Usuarios en cards.
+  - Drawers con tope `min(580px, 100vw − 64px)` y targets de 44 (D-MB2-17).
+  - Se fuerza desde Apariencia → «Diseño de pantalla» (D-MB2-4), y la app lo sugiere una vez por dispositivo:
+    `shouldSuggestTablet` exige puntero fino, `screen.width ≤ 1366` y viewport ≥ 1024, después de 5 s quieto
+    (`ui-tier-suggest.tsx`, clave en `lib/ui-tier-suggest-constants.ts`). La sugerencia espera si hay un
+    `[aria-modal]` abierto.
+  - Diagnóstico (`.diag-*`) queda fuera del tier forzado (fila 4). Plataforma tiene su shell propio y no lo respeta,
+    pero tiene áreas de 44 en todos los anchos (fila 38).
+- **Riel con «Más» por alto** (ZF1, ZB-A1). A 1024×625 la Titular de Kinesiología tiene 10 secciones más
+  Configuración, ⌘K, campana y avatar, y «Caja» y «Cobros» no entraban.
+  - El HTML del server trae todas las secciones y no trae «Más»: en escritorio no cambia nada.
+  - En tablet, `measureRailFit` (`components/layout/sidebar.tsx:171`) mide los altos reales antes de pintar, con
+    `data-rail-measure` para volver a mostrar un instante lo cortado.
+  - Lo que no entra lleva `.railCut` y pasa a «Más», que abre la misma hoja que «Más» del celular
+    (`mobile-nav-drawer.tsx`, `import()` al primer toque).
+  - La lista es `flex: 1` con base 0, así que esconder ítems no cambia el alto disponible y no oscila.
+  - La campana del pie es otro nodo (`railBell`), sin `order:` en CSS: el orden de tabulación es el visual (ZA-M3).
+  - El topbar de escritorio usa la misma regla (`topbarFit`, «Más ▾»), y por eso ya no se parte a 1024 ni a 1366
+    (zb-M7).
+- **Barra inferior del celular** (C-MB2-NAV):
+  - Va en `html[data-k-bnav="fixed|floating"]` + `html[data-k-bnav-autohide]`, con dos ejes independientes en
+    Apariencia.
+  - Al ocultarse, la geometría se desliza (`lib/bottom-nav-autohide.ts`). Con reduced motion nunca se oculta.
+  - `--k-bottom-nav-h` cubre toda la franja y no cambia al ocultarse: FAB y toasts se trasladan con
+    `html[data-k-bnav-hidden]`.
+  - `main` reserva la franja (+72 px con `.k-fab`). El FAB se esconde con un `[aria-modal]` abierto
+    (`app/globals.css`, ZB-B1).
+  - Un `scrollIntoView` de la app (`scrollIntoViewQuietly`) no cuenta como scroll del usuario (ZB-M1).
+- **Ratchets.**
+  - `tests/unit/mb2-tier-ratchets.test.ts` (ZA-B1): breakpoints crudos 1023/1024, `matchMedia(` y `@media` por ancho
+    en strings JS, por archivo, que solo pueden bajar. Además, **ningún** `@media (--k-…)` en JS, porque el plugin no
+    lo ve y nunca matchea.
+  - `tests/unit/mb2-tap-ratchet.test.ts` pone el tope del total de targets < 44 que mide
+    `tests/e2e/mb2-tap-audit.spec.ts`: hoy **329**, y solo puede bajar.
+
+**Descartados.**
+- `matchMedia` o `useUiTier` decidiendo markup: el primer render saldría de escritorio, saltaría al hidratar y daría
+  mismatch.
+- `@custom-media` de postcss-preset-env: solo renombra queries y no expresa «ancho **o** atributo».
+- La preferencia en `UserPreferences`: sigue a la persona entre equipos, y el modo es de la PC del mostrador.
+- La cookie en el root layout: haría dinámicas las públicas.
+- Subir el techo de 180 kB de `/agenda` (D-MB2-13): se pagó con `next/dynamic`. Entre lo diferido están el panel del
+  menú de cuenta, la guía, la variante de la barra y la hoja «Más».
+
+**Consecuencias.**
+- Toda regla nueva de tablet va en `.module.css` con `@media (--k-…)`, y cualquier cosa que dependa del modo forzado se
+  prueba con la cookie (`ksUi()` de `tests/e2e/support/mb2.ts`).
+- Un archivo con CSS en string que necesite tier se migra a módulo.
+- Requiere `:where()` (Chrome 88) y, por el FAB y las hojas, `:has()` (Chrome ≥ 105 / Safari ≥ 15.4): hay que
+  confirmar el navegador de las PCs de los consultorios (plan §7).
+
+### ADR-045 — PWA instalable y marca del consultorio (status: ACCEPTED para el staff, MB2, 10/11-nov-2026; la parte del portal, pendiente de PP)
+
+**Contexto.** La PWA del staff existe desde MB (ADR-022), pero nadie la instala: el navegador no lo ofrece solo y en
+iPhone hay que saber el camino (Safari › Compartir › «Agregar a inicio»), justo donde los avisos push solo funcionan con
+la app instalada (ADR-034/039). Además, cada consultorio quiere ver su logo y no el de la plataforma (decisión 4 de
+MB2+PP).
+
+**Decisión (parte de MB2).**
+- **Guía de instalación (C-MB2-INSTALL).** La API queda congelada para PP desde W2.
+  - `lib/pwa-install.ts` es puro: `detectInstallPlatform` reconoce android-chrome/samsung/firefox,
+    ios-safari/other, windows-chromium, mac-chromium, mac-safari, desktop-firefox, in-app y unknown. El iPad se
+    detecta como Macintosh con touch.
+  - El mismo módulo trae `installSteps`, `isStandalone`, `shouldAutoShow`/`autoShowVerdict`, `canonicalHostOf`,
+    `read/writeInstallGuideState` (`kinesoft:install-guide`) e `INSTALL_COPY`.
+  - `lib/pwa-storage.ts` tiene `safeLocalStorage` y el estado, sin la regla de apertura, para que el first load del
+    shell no traiga el core (ZA-M1).
+  - `components/pwa/install-guide.tsx` es un fragmento sin contenedor ni framer, Drawer, Modal, Toast o providers, así
+    que el portal la puede usar. Lo vigila `tests/unit/mb2-install-guide-public.test.ts`.
+  - En el workspace la envuelve `install-guide-sheet.tsx`: hoja bajo 768, Modal desde 768, diferida.
+  - Los pasos van en listas numeradas, siempre con `BRAND_NAME`.
+- **`beforeinstallprompt`.** `components/pwa/install-prompt.ts` lo captura (`captureInstallPrompt`) desde
+  `sw-register.tsx`, que lo llama al evaluarse; también escucha `appinstalled` y deja el dispositivo como instalado. Con prompt guardado el botón dice «Instalar» y llama al diálogo nativo
+  (`promptInstall`, `useCanPromptInstall`); sin prompt, la guía muestra los pasos de la plataforma. El portal no monta
+  `SwRegister`: llama `captureInstallPrompt` en su propio layout.
+- **Cuándo se abre** (D-MB2-6). Sola, una vez por dispositivo al primer ingreso, después de 3 s quieto, y solo si se
+  cumple todo esto:
+  - el host es el **canónico**, es decir el de `NEXT_PUBLIC_APP_URL` (`www.consultorio-online.com`, MB-D9 retirado);
+  - no es standalone, no es soporte y no hay un Drawer abierto.
+
+  A pedido se abre desde «Instalar la app» en «Más», el menú de cuenta y Configuración › Avisos (`InstallEntry`, que
+  dispara `openInstallGuide()` de `install-guide-events.ts`). El launcher es `next/dynamic` en el AppShell y un pedido
+  hecho antes de que baje queda pendiente. Abierta sola, el foco va al panel de pasos y no a la X (ZB-B2).
+- **Logo del consultorio en el shell (C-MB2-BRAND).**
+  - `components/layout/shell-brand-mark.tsx` pinta el logo si `useTenantBrand().logoUrl` existe y si no `KineLogo`,
+    en caja fija con `object-fit: contain` (sin CLS).
+  - `tenant-logo.tsx` suma la variante `wordmark`: 160×32 en el topbar y 40×40 en el riel. Un logo cuadrado va a 32×32
+    con el nombre en texto (E5).
+  - Lo usan el sidebar y el riel, el topbar y la barra del celular. El switcher y el menú de cuenta dejan de repetir
+    el logo del consultorio activo.
+  - El shell del staff no lleva crédito de la plataforma (D-MB2-8). Manifest e íconos del staff sin cambios, sin
+    screenshots en el manifest ni splash de iOS (D-MB2-14).
+- **Pendiente de PP:** marca del consultorio en el portal (`/portal/c/<slug>`), manifest por consultorio, una sola
+  instalación (D-PP-16) y dedupe de push.
+
+**Consecuencias.**
+- Fuera del host canónico la guía no se abre sola. Hoy `kinesoft.vercel.app` sigue sirviendo prod sin redirigir
+  (EXTERNAL-CONFIG §2): una PWA instalada desde ahí queda atada a ese origen.
+- Un logo JPG o PNG con fondo blanco se ve como un parche sobre el glass, y un logo horizontal se lee chico en el riel:
+  los dos quedan en Bloque C.
+
+### C-CAL — «Agregar a mi calendario» (MB2-BOOK; lo reusa PP)
+
+- **`lib/calendar-links.ts`, puro y con API estable.**
+  - `buildBookingIcs` arma un VEVENT RFC 5545 con `METHOD:PUBLISH`, CRLF, plegado a 75 octetos sin partir UTF-8 y
+    escape de TEXT.
+  - `googleCalendarUrl` arma la plantilla `calendar.google.com/calendar/render?action=TEMPLATE`.
+  - También exporta `staffBookingEvent`, `icsSequenceFromVersion`, `calendarFileName` (día AR) y `preferredCalendar`
+    (el de la plataforma detectada va primero).
+  - Todo instante va en UTC `Z`.
+- **UID estable** `<bookingId>@kinesoft`, igual al de `exportBookingsIcs` (`lib/bookings-export-internal.ts`): el turno
+  bajado suelto y el de la agenda exportada son el mismo evento.
+- **SEQUENCE.** No hay contador de reprogramaciones en `Booking` y MB2 no tiene migración, así que se usa
+  `icsSequenceFromVersion(createdAt, updatedAt)`: los segundos entre alta y última escritura, que solo crecen.
+  - El export semanal emite la misma SEQUENCE (fila 29); antes valía 0 y el calendario descartaba la versión del
+    export.
+  - Si PP suma el contador, **la del staff no puede volver a un número chico**: tiene que seguir siendo ≥ la derivada.
+- **Staff.** Va en el drawer del turno («Agregar a mi calendario»: Google Calendar o «Apple / otro calendario»). Google
+  se arma en el cliente; el `.ics` lo sirve la route `app/(app)/agenda/turno/[id]/calendario/route.ts`, con
+  `text/calendar` y nunca como `blob:`, porque en iOS un blob no abre «Agregar al Calendario». Seguridad en SECURITY §29.
+  - Título «<nombre corto> · <servicio>» (`shortPatientName`).
+  - Descripción «<servicio> con <profesional>» + link a la agenda de ese día con `NEXT_PUBLIC_APP_URL` (ZA-B3).
+  - Ubicación: sede + dirección; un turno sin sede usa la principal, como la agenda. El drawer recibe
+    `locationAddresses` para que Google lleve lo mismo.
+  - Un turno cancelado sale `STATUS:CANCELLED` con el mismo UID.
+- **Paciente (PP).** Rutas del grupo turnero (`/booking/<id>/ics`), con la cookie de gestión o la sesión del paciente;
+  título «Turno en <Consultorio>», sin PHI.
+
+### Módulos nuevos de MB2
+
+| Módulo | Qué es |
+| --- | --- |
+| `scripts/postcss-ui-tier.cjs` · `postcss.config.js` | Plugin de tier (ADR-042) |
+| `lib/ui-tier.ts` · `components/layout/ui-prefs-context.tsx` (`UiPrefsProvider`, `useUiPrefs`, `useUiTier`, `usePrefersReducedMotion`) | Cookie `ks_ui`, `bootScript` y tier en el cliente (ADR-042) |
+| `components/layout/ui-tier-suggest.tsx` · `lib/ui-tier-suggest-constants.ts` | Sugerencia «probá el diseño tablet» |
+| `lib/bottom-nav-autohide.ts` · `components/layout/bottom-nav-autohide.ts` | Barra que se oculta al scrollear (C-MB2-NAV) |
+| `components/layout/sidebar.tsx` (`measureRailFit`) · `lib/nav.ts` (`navFit`) · `topbar.tsx` (`topbarFit`) | Riel con «Más» y topbar que no se parte |
+| `components/layout/topbar-account-menu-panel.tsx` | Panel del menú de cuenta cargado al abrir (bundle, ZA-M1) |
+| `lib/pwa-install.ts` · `lib/pwa-install-core.ts` · `lib/pwa-storage.ts` · `components/pwa/install-*` · `components/layout/install-entry.tsx` | Guía de instalación (C-MB2-INSTALL, ADR-045) |
+| `components/layout/shell-brand-mark.tsx` | Logo del consultorio en el shell (C-MB2-BRAND, ADR-045) |
+| `lib/calendar-links.ts` · `app/(app)/agenda/turno/[id]/calendario/route.ts` · `components/agenda/booking-drawer/calendar-actions.tsx` | «Agregar a mi calendario» (C-CAL) |
+| `components/fichas/ficha-quick-logic.ts` (`fichaDrawerVariant`) | Ficha rápida en el celular (C-MB2-HC: textarea plano, `plainTextToHcDoc`, misma action) |
+| `components/agenda/agenda-toolbar-sheets.tsx` · `components/agenda/booking-modal/day-chips.ts` | Hojas del celular (selector de día con días bloqueados, «⋯» con vista y leyenda) y chips de día de «Nuevo turno» |
+| `components/patients/profile/breadcrumbs.tsx` · `hero.module.css` · `components/patients/scroll-fade.ts` | Perfil y Pacientes en celular y tablet |
+
+
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 
 **Data cache** — `unstable_cache` in 9 loaders, **every key carries the
@@ -2984,9 +3185,11 @@ false). `ks_recovery` (httpOnly, 15 min, HMAC-signed) only during a password
 recovery. `kine_tenant` (httpOnly, 1 year, value = tenantId) is written by
 `/elegir-consultorio`, the sidebar switcher and invite acceptance, cleared on
 every login, and only honoured for a usable membership (IAM, ADR-008). No tracking/analytics cookies → no banner
-needed (list them in the privacy policy). Browser storage:
-`localStorage['kinesoft:tweaks']` and `kinesoft:agenda-visibility:<userId>`
-(agenda toggles). Agenda mode/zoom/favourites/location live server-side in
+needed (list them in the privacy policy). `ks_ui` (MB2, ADR-042): not httpOnly (the client writes it),
+`Lax`, 400 days, per-device UI prefs (tier, bottom bar, chrome, rail) read by the `(app)` layout for the SSR and the
+`bootScript`. Browser storage: `localStorage['kinesoft:tweaks']` (palette and waiting cue; chrome and rail moved to
+`ks_ui` and are only mirrored there for a code rollback), `kinesoft:install-guide` and `kinesoft:ui-tier-suggest`
+(MB2: shown once per device) and `kinesoft:agenda-visibility:<userId>` (agenda toggles). Agenda mode/zoom/favourites/location live server-side in
 `UserPreferences.agendaPrefs` (B-pre).
 
 **Session-cookie policy («Mantenerme conectado», Tanda B, 18-oct).** One pure module,
