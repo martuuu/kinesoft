@@ -34,7 +34,7 @@ import {
   PLAN_MODE_COPY,
   STAFF_PLAN_PAYMENT_MODES,
   type PlanChargeDetailDTO,
-  type PlanPaymentPanelDTO,
+  type PlanPaymentPanelResult,
 } from "@/lib/plan-payments-staff-types";
 import type { ActionResult } from "@/lib/validation";
 
@@ -67,7 +67,7 @@ function editsPlan(actor: Actor, caps: ReadonlySet<Capability>, access: string):
  * Panel «Pagos del plan» de la card (diferido: se pide al abrir la card). Sin PHI: montos, fechas de turnos y el modo.
  * Sentencias: plan + acceso + política + plata del plan + asignaciones + link vivo (6, una tx).
  */
-export async function getPlanPaymentPanel(raw: { programId: string }): Promise<ActionResult<PlanPaymentPanelDTO>> {
+export async function getPlanPaymentPanel(raw: { programId: string }): Promise<PlanPaymentPanelResult> {
   const actor = await getActor();
   const parsed = ProgramInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: PLAN_MODE_COPY.notFound };
@@ -92,7 +92,8 @@ export async function getPlanPaymentPanel(raw: { programId: string }): Promise<A
     const canCollect = collectsPlan(actor, caps, program.practitionerId, access);
     const canEditMode = editsPlan(actor, caps, access);
     // Quien no cobra ni edita el plan (p. ej. una Secretaría sin cobros) no ve la plata del plan desde acá.
-    if (!canCollect && !canEditMode) return { ok: false as const, error: NO_ACCESS };
+    // El panel decide por `code` (hallazgo 160), nunca por el texto de NO_ACCESS.
+    if (!canCollect && !canEditMode) return { ok: false as const, error: NO_ACCESS, code: "no-access" as const };
 
     const policy = await tx.bookingPaymentPolicy.findUnique({ where: { tenantId }, select: { planPaymentMode: true } });
     const money = planMoneyOf(await planMoneyByProgramInTx(tx, tenantId, [program.id]), program.id);
@@ -114,7 +115,7 @@ export async function getPlanPaymentPanel(raw: { programId: string }): Promise<A
       : null;
     return { ok: true as const, program, policy, money, allocations, live, canCollect, canEditMode };
   });
-  if (!out.ok) return { ok: false, error: out.error };
+  if (!out.ok) return { ok: false, error: out.error, ...("code" in out ? { code: out.code } : {}) };
 
   const { program, money, live } = out;
   const own = asPlanPaymentMode(program.paymentMode);

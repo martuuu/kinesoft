@@ -1407,3 +1407,74 @@ MB2 no tiene migración ni actions nuevas: la única pieza de server es una rout
   Declarada en `/privacidad` sin subir `LEGAL_VERSION`: decide Martin, fila 8 de AUDIT «Ronda MB2+PP».
 - **Guía de instalación.** Se abre sola solo en el host canónico (`NEXT_PUBLIC_APP_URL`). Es superficie que reusa el
   portal: sin framer ni providers, guard `tests/unit/mb2-install-guide-public.test.ts`.
+
+## 30. Portal del paciente (PP, 11/12-nov-2026; en develop, sin push) y F2
+
+Diseño en [ARCHITECTURE ADR-043, ADR-044 y ADR-045](ARCHITECTURE.md) (parte de PP); hallazgos y estado de C-PP1..6 en
+[AUDIT «PP ✅»](AUDIT.md#pp-cierre). Tablas nuevas de M27: `PatientUserProfile`, `PatientUserAddress` y
+`PortalOtpChallenge` son **SERVICE_ONLY** (ENABLE + FORCE, cero policies, en `scripts/guard-tenant-isolation.mjs`);
+`PatientExerciseShare`, `PortalLinkRequest` y `OnlineChargeAllocation` (M28) tienen policy de tenant. Nada se borra en
+duro (guard `BEFORE DELETE`, D-PP-20).
+
+- **C-PP1: el email nunca autoriza.** Autorizan `requirePortalPatient(slug)` o la cookie de gestión de **un** turno.
+  `portalAccountDenial` (staff, superadmin o deshabilitado) vale para autorizar, vincular, reclamar y emitir códigos o
+  links mágicos: un código o un link para esas cuentas abriría una sesión salteando la contraseña y la 2FA. Respuesta
+  idéntica y challenge con `issued = false`.
+- **C-PP2 / ZA-1: los 5 intentos del código son de la APP.** `verifyPortalCodeCore` cuenta intentos en
+  `PortalOtpChallenge` antes de llamar a GoTrue, pero la anon key es pública: `POST <supabase>/auth/v1/verify { type:
+  "email", email, token }` canjea el código **directo**, sin pasar por la app. Contra eso la defensa real es **el largo
+  del código** (6 dígitos que viven 1 h ≈ 1/3 por hora con 1000 IPs; 8 ≈ 0,4 %) y **el rate limit de «token
+  verifications» de GoTrue** por IP. Por eso la app acepta 6 a 8 y Martin pone «Email OTP Length» = 8 y baja ese rate
+  limit antes de `PORTAL_AUTH_MODE=otp` ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)). «Email OTP Expiration» no se
+  baja: la comparten las invitaciones y los links del staff. El asunto del mail no lleva el código y los logs no llevan
+  email, código ni `next`. Respuesta única y piso de ~0,9 s para no ser oráculo de «es paciente» (no cubre un GoTrue o
+  Resend más lento que el piso).
+- **ZA-6 (nota para el staff, Bloque C).** El `type: "recovery"` o `"magiclink"` de GoTrue también se canjea directo con
+  la anon key. Al staff lo frena la 2FA; una cuenta del staff sin 2FA queda expuesta a la misma fuerza bruta mientras
+  su link de recovery esté vivo. En C: toda sesión del staff exige la 2FA o la contraseña, no solo la sesión de GoTrue;
+  si el OTP queda en 8, el mismo largo para todos. `diagnose-auth` S18 verifica que el código de un link de recovery no
+  entra por el canje del portal.
+- **C-PP3: reclamo.** Solo con prueba (cookie `ks_claim` del turnero que creó la ficha, o token del mail canjeado en
+  `/portal/reclamar`), ficha creada online, sin vínculo, sin HC, documentos ni planes, y **el mismo email** (o la ficha
+  sin email → pedido al consultorio). Con la cookie y otro email: rechazo sin pedido ni campana. La cookie no habilita
+  pedir códigos para un email ajeno (ZA-2). Un DNI que matchea nunca da acceso. El pedido de vínculo llega con campana
+  neutra y «Vincular» pide confirmar si los emails no coinciden.
+- **C-PP4: link de gestión, canje por middleware.** `middleware.ts` reescribe `GET /booking/<id>/gestionar?t=` a la route
+  del canje, que valida la firma **sin tocar la base**, deja `ks_bm` (HttpOnly, Secure en prod, Lax,
+  `Path=/booking/<id>`, ≤ 1 h) y responde **303 sin `t`** desde ese mismo GET. Nunca escribe en un GET. Token atado a
+  `scheduledFor`: reprogramar mata el link viejo. Token malo: el mismo 303 sin cookie. El `.ics` desde el mail usa un
+  token de solo lectura con dominio propio (un calendario suscripto no guarda el de gestión).
+- **`Referrer-Policy: no-referrer` en la config, no en la route.** Next aplica los headers de `next.config.mjs` y después
+  **agrega** los de la route: una route que mandaba el suyo salía con dos valores. La gestión (`gestionar`, `canje`,
+  `reprogramar`, `ics`; `bookingManageReferrerPaths`) y las routes con token en la URL de entrada (`/portal/reclamar`,
+  `/auth/confirm`, callback de OAuth de MP; fila 150, PP-ZF4) lo reciben de una entrada de la config posterior a la
+  global; las routes ya no lo mandan. Los tests afirman el valor exacto.
+- **C-PP5: matriz.** `tests/integration/portal-authz-matrix.test.ts` `[PP-MTX0..12]`, 3 roles: cada ⛔ compara una foto de
+  todo lo escribible de los consultorios y cuentas del test (`[PP-MTX0]` prueba que la foto ve escrituras). Ningún
+  agujero. **Dos comportamientos de diseño (W5-MTX-3), no son hallazgos:**
+  1. `/portal/perfil/domicilios/<id>` con una cuenta STAFF pinta «esta cuenta no puede usar el portal» (render 200 sin
+     la cuenta) en lugar de un 404;
+  2. `savePortalPushSubscription` reasigna a la cuenta de la sesión un endpoint que era de otra, con el mismo criterio
+     que el staff: el endpoint es una URL-capacidad que solo tiene ese navegador.
+
+  Además (W5-MTX-2): un invitado con la cookie **vieja** de su propio turno recibe `stale` al cancelar o avisar y
+  `notAllowed` al reprogramar; no escribe ni es oráculo.
+- **C-PP6: PHI.** Logs con ids, slug y `reason`. Push: consultorio + fecha y hora. Mails al paciente sin servicio (fila
+  32; un servicio puede ser clínico). `concept` del cobro: «Seña del turno del lun 10/11 10:30» / «Saldo del plan».
+  DTOs por allow-list (`PORTAL_BOOKING_DETAIL_KEYS`; el invitado recibe `copagoCents` en `null`), páginas
+  `force-dynamic`, sin `unstable_cache` con PHI. `portal-documents-guard` tiene una frontera acotada en el consumidor de
+  MP (`consume.ts`): su subárbol puede nombrar el modelo de notas solo en un `EXISTS (SELECT 1 …)`, nunca leerlo ni
+  escribirlo por Prisma (filas 104/118, decide Martin).
+- **Plata.** El monto lo calcula siempre el server bajo `Booking FOR UPDATE`; el form no lleva montos. Orden de locks
+  Booking → OnlineCharge (el del webhook); el webhook del plan toma paciente → turnos → cobros. La key de reintegro es
+  `kinesoft-refund-<chargeId>` desde el staff, el portal y el cron: nunca dos reintegros. Los forms POST del portal
+  chequean `Origin` (CSRF de otro origen ⛔ en la matriz).
+- **Cron horario** (`/api/cron/hourly`, GitHub Actions): reusa `runCronRoute`, `CRON_SECRET` comparado en tiempo
+  constante; el workflow lo manda por stdin. Idempotente por la marca de cada turno.
+- **Cookies nuevas** `ks_bm` y `ks_claim`, declaradas en `/privacidad` sin subir `LEGAL_VERSION` (decide Martin, AUDIT
+  [«Pendientes de decisión de Martin (PP)»](AUDIT.md#pp-decisiones), fila 48).
+- **F2 (`setBookingCopagoPayer`).** `getActor` → zod → `Booking FOR UPDATE` con `tenantId` a mano (un id de otro
+  consultorio da `notFound` sin bloquear nada) → CAS por `updatedAt` → gate de cobrar con la membresía leída en la tx.
+  Idempotencia por el audit, buscado después del lock. La sugerencia de monto pasa por el mismo gate y no lleva PHI.
+  Bordes anotados: el replay va antes del gate (F2R-7, inexplotable sin la UUID) y el sentido «al paciente» no mira la
+  cobertura (F2R-2, acotado al gate de cobrar y con audit).

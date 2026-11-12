@@ -653,6 +653,38 @@ su alcance queda vacío (anti falso verde).
   los briefs y ningún script la impone. Cada sesión corre solo los tests de su área y un único `npx tsc --noEmit` al
   final.
 
+### Patrones nuevos de PP (portal del paciente, M27 + M28, 11/12-nov-2026)
+
+- **IDs:** `[PP-<sesión><n>]` (`[PP-OTP16]`, `[PP-CLAIM-TRN10]`, `[PP-PLANPAY-a16]`), integradores `[PP-INT-W2-1]` ..
+  `[PP-INT-W4-8]`, fixers `[PP-W2F*]`, `[PP-W3F*]`, `[PP-W4F*]`, `[PP-ZF1-*]` .. `[PP-ZF3-*]`, gate `[PP-ZG-1/4/10/11]`
+  (`tests/e2e/pp-zg.spec.ts`), E2E `[PP-E2E-A*]` / `[PP-E2E-b*]` y la matriz `[PP-MTX0..12]`. F2: `[F2-n]` (server) y
+  `[F2-U<n>]` (render).
+- **Matriz con foto** (`tests/integration/portal-authz-matrix.test.ts`, C-PP5): cada ⛔ compara una foto de **todo** lo
+  escribible de los consultorios y cuentas del test antes y después, no solo la fila que la action tocaría;
+  `[PP-MTX0]` prueba que la foto ve una escritura (si no, la matriz daría verde sin mirar nada).
+- **Código del portal en los E2E:**
+  - `npm run test:e2e:otp` (capa 4, abajo) corre `pp-e2e-a`, `pp-e2e-b` y `pp-ui-auth` con el server en modo `otp`.
+  - **`E2E_OTP_LENGTH=8`** hace que el GoTrue falso del E2E (`tests/e2e/support/gotrue-otp-fake.mjs`, vía
+    `start-server.mjs`) emita códigos de 8 dígitos («Email OTP Length» recomendado, ZA-1); default 6. `pp-ui-auth`
+    afirma que el código emitido mide `E2E_OTP_LENGTH`: si no, una corrida con 8 podía reusar un server de 6 y dar verde
+    sin probar nada. El gate de PP corrió con 6 y con 8.
+  - En seco, `scripts/diagnose-auth.ts --fake --otp-length 8` corre S13-S19 contra `tests/helpers/gotrue-fake.ts`.
+- **IP propia por spec del portal** (filas 155 y 174). El `/login` limita 10 por minuto por IP en memoria del único
+  server, y el pedido de código 10 por hora por IP **en la base** (`PortalOtpChallenge.ipKey`): con 127.0.0.1 la suite
+  completa cae en `/login?error=rate_limited` y dos corridas seguidas agotan los códigos sin que se note (la respuesta
+  frenada es igual a la que salió, C-PP2). Toda spec `pp-*` que entra al portal usa `portalContext` / `ppOwnIp()` de
+  `tests/e2e/support/pp-e2e-a.ts` (IP 10.29.x.y por contexto). Quedan en 127.0.0.1 `portal`, `pp-ui-cli`, `pp-ui-trt` y
+  `ficha-share` (Bloque C si vuelve a pasar).
+- **Cada sesión de UI corre la integración de las pages que reemplaza** (fila 157: `portal-invite.test.ts` quedó rojo
+  con la página nueva y nadie lo corrió) y la suite unit entera al final (fila 125, 40 s).
+- **Intermitentes conocidos** (pasan solos; no son de PP, Bloque C `ppc tests-intermitentes`):
+  - `[CF2-PS3-7]` (`tests/integration/cf2-revenue-share.test.ts:311`), 1 de cada 3 en el rol owner: el conteo de audits
+    da 2 en vez de 1 (fila 173; hipótesis: un audit del test anterior en el mismo ms);
+  - `wa-u1-panel` (`tests/unit/render/wa-u1-panel.test.tsx`), timeout de 5 s solo con la suite unit entera;
+  - `cf3-site-logo` y `day-lock` en la integración, por un corte de la conexión al Docker (`Can't reach database server
+    at localhost:5433`, fila 131);
+  - `[CF5-MIG3]`, `pf2-config-budget`, `cf2-lead-contact` y `[PH-S-14]` bajo carga (filas 5 y 49).
+
 ### Build local (`next build`) — siempre con el env local explícito
 
 Dos problemas. `.env.local` define `NODE_ENV`, y `next build` con ese valor falla en el prerender: el build local va
@@ -761,8 +793,9 @@ el CLI de Playwright con la 20 y `E2E_PORTAL_AUTH_MODE=otp`; si falta alguna, fa
 `E2E_NODE22_BIN=<dir bin>` / `E2E_NODE20=<node>` las fuerzan. Los argumentos reemplazan la lista por defecto
 (`npm run test:e2e:otp -- pp-e2e-b`); `E2E_APP_DIR`, `E2E_SKIP_BUILD` y los locks, igual que `test:e2e`. Los specs con
 código usan IP propia por contexto (`portalContext` de `tests/e2e/support/pp-e2e-a.ts`): el tope de pedidos de código
-por IP vive en la base (10/h) y con 127.0.0.1 dos corridas seguidas lo agotan sin que se note (C-PP2). Se va cuando todo
-pase a Node 22 (fila 143).
+por IP vive en la base (10/h) y con 127.0.0.1 dos corridas seguidas lo agotan sin que se note (C-PP2).
+`E2E_OTP_LENGTH=8 npm run test:e2e:otp` prueba el código de 8 dígitos (default 6). Se va cuando todo pase a Node 22
+(fila 143, Bloque C `ppc node-22`).
 
 > ⚠️ **Regla del incidente de FC-4i (19-oct, AUDIT «Ronda T4»):** **nunca** `next build`, `next start` ni E2E en una
 > copia del árbol que tenga `.env` o `.env.prod.local`. Next inlinea `NEXT_PUBLIC_SUPABASE_URL` del `.env` (puede ser

@@ -42,6 +42,7 @@ import { asUser } from "@/tests/helpers/actor";
 import { connectFakeAccount, installFakeMp, payFake, resetFakeMp, type FakeAccount, type InstalledFakeMp } from "@/tests/helpers/mp-connect-fake";
 import {
   addPatient,
+  addPractitioner,
   addStaff,
   createEphemeralTenant,
   ownerClient,
@@ -215,6 +216,14 @@ describe.skipIf(!RUN)("[PP-STAFF3] pago del plan en el staff", { timeout: 180_00
     const b = await getPlanPaymentPanel({ programId: plan.programId });
     if (b.ok) expect(b.data.canEditMode).toBe(false);
     else expect(b.error).toMatch(/permiso|no encontrado|Planes/i);
+    // [PP-ZF4-3] (hallazgo 160): quien ni cobra ni edita el plan (otro profesional, sin acceso full a la ficha ni ser
+    // el responsable) recibe `code: "no-access"`, que es por lo que el panel se oculta (no por el copy del error).
+    const otherPro = await addPractitioner(db, T);
+    asUser(otherPro.userId);
+    expect(await getPlanPaymentPanel({ programId: plan.programId })).toMatchObject({ ok: false, code: "no-access" });
+    // «No encontrado» (otro consultorio / sin acceso) NO lleva el código: ese sí es un error a mostrar.
+    asUser(T.userId);
+    expect(await getPlanPaymentPanel({ programId: "no-existe" })).not.toHaveProperty("code");
   });
 
   it("[PP-STAFF3-I3] 107: Cobros y Facturación marcan «Reintegrar» bloqueado si el pago del plan ya cubrió una sesión realizada", async () => {

@@ -14,7 +14,7 @@
 > 3. **Etapa 3 — Productiva final.** Guía de diagnóstico completa, planes, IA local, módulo
 >    contable, features Pro.
 
-## ⭐ Plan vigente (18-oct): §22.13 (T3 en §23, T4 en §24, T5 en §25, T6/T7 en §26) + PV (§27) + CF (§28) + CF2 (§29) + CF3 (§30, con CF3b) + CF4 (§31) + CF5 (§32) + MB2+PP (§33) · ✅ en prod hasta CF3b; CF4, CF5 y MB2 en develop
+## ⭐ Plan vigente (18-oct): §22.13 (T3 en §23, T4 en §24, T5 en §25, T6/T7 en §26) + PV (§27) + CF (§28) + CF2 (§29) + CF3 (§30, con CF3b) + CF4 (§31) + CF5 (§32) + MB2+PP (§33) + F2 (12-nov) · ✅ en prod hasta CF3b; CF4, CF5, MB2, PP y F2 en develop
 
 > **Manda sobre §20 y §21 donde choque.** Feedback del 17-oct del cliente principal (turnero que no dejaba terminar,
 > agenda que nunca entraba en vivo, «Llegó», 2FA, ventana de 5 días, cobro de turnos por profesional, video en la TV).
@@ -38,11 +38,14 @@
 | 12 | **CF4** | Decisiones del 09-nov (plan §31): bug del guardado (cursor de «cargando» en todo botón deshabilitado) · riesgos medios M1-M4 y M6 (estado público solo de reservas online, `getPublicClinic` fuera de `"use server"`, servicios sin pisarse, `CRON_SECRET` obligatorio; **Upstash diferido por Martin**) · Mercado Pago listo: renovación del token serializada, **cobro obligatorio = pasarela de 15 min, sin pago no hay turno**, pago de turno cancelado · **avisos push por evento** configurables por persona (ADR-039) · «Profesional» en toda la app · Diagnóstico afuera · «Configuración» para todo miembro · herramientas para pasar prod a los roles con RLS · poda de docs y memoria | **M25** `cf4_version_servicios_avisos` | ✅ **en develop** (commits `e91db22`..`d92736b`), **sin push**; **M25 solo local**. Gate ZG: Gate ZG (10-nov) ✅: tsc app+scripts 0 · unit 9314/9314 en UTC y AR · guard:isolation · migrate status 53 al día · integración app 4434 ✓ / owner 4378 ✓ / **service (`kinesoft_service` no-superusuario) 4434 ✓, sin GRANTs faltantes** · perf sin regresiones (62 escenarios) · build seguro + `perf:bundle` ok (/agenda 179,1/180 · /pacientes/[id] 178,5/180 · turnero ≤107,2/135) · `check:actions` 445/445 · 0 `supabase.co` en `.next/static` · E2E 100/100. [AUDIT «Ronda CF4»](AUDIT.md#ronda-cf4), [QA «CF4»](QA.md), ADR-039 y nota de la pasarela en ARCHITECTURE |
 | 13 | **CF5** | Decisiones del 10-nov (plan §32), en 3 tandas con su cierre cada una: **CF5a** = núcleo del guardado (`useSaveAction`: carga al instante, aviso al terminar, nunca «Algo salió mal»; separadores → links; Inicio con números reales para cada rol) + **Mercado Pago sin huecos** (pago tardío visible, **imputar un cobro a otro turno impago** del mismo paciente y profesional, exacto o parcial; **reintegrar** desde la app por el dueño de la cuenta; bloquear un horario **avisa y anula** las reservas que se están pagando; reintento sin cobro duplicado con **reintegro automático** del duplicado; aviso «Reconectá») · **CF5b** = el resto del guardado, área por área · **CF5c** = **vista Mes con «Turnos» y «Carga»** | **M26** `cf5_cobros_imputacion` (CF5a) | **CF5a ✅ en develop** (commits `eccd10e`..HEAD: `458c87c`..`bec01de` + fixers ZF1-ZF3 del cierre), **sin push**; **M26 solo local**. Gate ZG de CF5a ✅ (10-nov): unit 9583 · integración 4564/4508/4564 · E2E 107/107 · /agenda 179,4/180. **CF5b ✅ en develop** (`9f1d819`, `b2dd0cc`, `a607566`: guardado en todas las áreas con `useSaveAction` / `useLightSave` / `usePlatformSave`, ratchets y separadores en 0, la ficha recarga planes y saldos) y **CF5c ✅ en develop** (`d62fed2`, `ac336c3`, `8e4b497`, `57907c6`: Mes con «Turnos» y «Carga», ADR-041, enmienda D-CF2-7), sin migración, **sin push**; **gate ZG de CF5b/CF5c ✅ (10-nov): unit 9941 · integración 4582/4526/4582 · E2E 120/120 · /agenda 175,0/180**. [AUDIT «Ronda CF5»](AUDIT.md#ronda-cf5), [QA «CF5a», «CF5b» y «CF5c»](QA.md), ADR-040, ADR-041, enmienda C2 (1e) y «Núcleo del guardado» en ARCHITECTURE. Diseños en `wip-20/cf5-design-{ux,mon,mes}.md` |
 | 14 | **MB2** | Mobile completo (plan §33a, 10/11-nov): **modo tablet por dispositivo** (cookie `ks_ui`, plugin de tier, ADR-042) para las PCs de recepción con monitor chico, con sugerencia y riel de 64 con «Más» · **barra inferior flotante** que se oculta al scrollear (fija/flotante en Apariencia) · agenda del celular en **una fila** de controles, Recepción en cards, Pacientes, perfil, «Nuevo turno» a pantalla completa · **ficha rápida** · **guía de instalación** de la PWA (API para PP) y logo del consultorio en el shell (ADR-045) · **«Agregar a mi calendario»** (Google y `.ics`, C-CAL) · R-MB-01..33 · targets < 44 de 767 a 329 | — | ✅ **en develop** (`58ad790`/`00ae0d5` Ola 0 · `7fd8342` W1 · `737d9b9` W2 · `bb07cf6` W3 · `572d0dd` Z), **sin push: va después del Bloque C** (decisión de Martin, 11-nov). Gate ZG ✅ (11-nov): unit 10 348 en UTC y AR · integración ~4 590 por rol en los 3 roles · /agenda 178,6/180 · E2E completo 230 en verde (114 `mb2-*`). [AUDIT «Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp), [QA «MB2»](QA.md), ADR-042, ADR-045 y C-CAL en ARCHITECTURE |
+| 15 | **PP** | Portal del paciente (plan §33b, 11/12-nov): **hub** `/portal` + **consultorio** `/portal/c/<slug>` con su marca · ingreso con **código por email** (6 a 8 dígitos), Google y Facebook, incorporación y **reclamo** de la ficha del turnero (ADR-043) · **cancelar** con reintegro automático, «Avisar que no puedo ir», **reprogramar** (también de plan), **pagar** turno y **plan** con asignación a los turnos y plata del plan en Caja y Reparto (ADR-044) · gestión del **invitado** por link · **PWA por consultorio**, push al paciente y aviso del mismo día (ADR-045) · ejercicios compartidos, domicilios y datos de facturación | **M27** `pp_portal_paciente`, **M28** `pp_cobro_plan` | ✅ **en develop** (`9128c60` W0a · `87ac7f6` W0b · `9a9b4f4` W1 · `f3999be` W2 · `c418ff5` W3 · `7263315` W4 · `1072e46` W5 · `96ea521` Z + ZF4/DOC), **sin push**; **M27 y M28 solo locales**. Gate ZG ✅ (12-nov): unit en UTC y AR · E2E del portal con código de 6 y de 8 · matriz C-PP5 en los 3 roles sin agujeros · portal ≤ 114,7/125. Sale con todo apagado (`PORTAL_AUTH_MODE=link`). [AUDIT «PP ✅»](AUDIT.md#pp-cierre), [QA «PP»](QA.md), [EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp), ADR-043/044/045 |
+| 16 | **F2** | Feedback del 12-nov: «Por cobrar» → **«Obra social»** (el copago del turno pasa a $ 0 y queda pendiente de la OS) y **«Cobrar al paciente $ X»** con lo que no cubra; en la agenda, Recepción, `/sala` y Facturación | — (la versión completa 4B es **M30**, Bloque C) | ✅ **en develop** (`36aa612`), sin push. [AUDIT «Ronda F2»](AUDIT.md#ronda-f2) (F2R-1/2 = borde conocido), [QA «F2»](QA.md), nota «F2» en ARCHITECTURE. **F1** (ejercicios con fotos, peso, descanso y link por WhatsApp) → Bloque C |
 
 - **Prod:** reseteada el 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md), 47 migraciones hasta M19) y **viva
   con un cliente** desde ahí: no hay más reset. CF + CF2 entraron el 02-nov (M20 + M21) y CF3 + CF3b el 05-nov (M22-M24):
-  **52 migraciones en prod, 54 en el repo**. Pendientes: **M25** (CF4) y **M26** (CF5a; CF5b y CF5c no suman), aditivas y
-  **antes** del push de cada tanda ([RUNBOOK](MIGRACIONES-RUNBOOK.md)).
+  **52 migraciones en prod, 56 en el repo**. Pendientes: **M25** (CF4), **M26** (CF5a; CF5b y CF5c no suman), **M27** y
+  **M28** (PP), aditivas y **antes** del push de cada tanda ([RUNBOOK](MIGRACIONES-RUNBOOK.md)). M29 reservada; el Bloque C
+  arranca en M30.
 - **Decisiones de Martin del 09-nov** (plan §31.1, filas 1-19, resumidas):
   - **Mercado Pago se prende pronto** (5): las 3 carreras que lo bloqueaban entraron en CF4. **Cobro obligatorio = sin
     pago no hay turno** (16): pasarela de 15 min, reintento mientras quede tiempo; la ficha del paciente se crea igual
@@ -80,21 +83,24 @@
      pasado = realizado); **CF5b/CF5c** (sin migración, mismo push que CF5a): todo botón dice «Guardando…» al instante y
      los avisos de «guardado» de los editores en línea pasaron al propio botón; el Mes tiene «Turnos» (con nombres cortos
      de pacientes) y «Carga» (% ocupado). Después, [QA «CF5a», «CF5b» y «CF5c»](QA.md).
-  4. **MB2 ✅ en develop (11-nov), PP es lo próximo** (plan §33; [AUDIT «Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp)). MB2
-     (fila 14) quedó cerrado sin migración. **Su push va después del Bloque C** por decisión de Martin (11-nov), que
-     enmienda la decisión 9 («MB2 y su push → PP»). Con el push se corre el [QA «MB2»](QA.md) en dispositivos reales:
-     iPhone, Android, PC a 1024×768 y 1280×1024 con el modo tablet, y Mac Safari «Agregar al Dock».
-     - Martin decide las filas 8, 56 y 58, con recomendación en
-       [AUDIT «Pendientes de decisión de Martin (MB2)»](AUDIT.md#mb2-decisiones).
-     - Lo que sigue es **PP**: portal del paciente multi-consultorio con marca del consultorio, código por email +
-       Google + Meta, cancelar y reprogramar con la ventana del consultorio y reintegro automático, pago por turno y por
-       plan, domicilios y ejercicios compartidos; M27 + M28.
-     - Antes de PP, Martin carga `CRON_SECRET` en GitHub, el OTP de 6 dígitos en Supabase, Google y Meta, y corre
-       `diagnose-auth` S13-S17 (plan §33.7).
-     - Después, **Bloque C** (C-IMP Importar pacientes, C-REP Reportes, HC por registro, cargos por ausencia; AFIP y
-       chat interno afuera; suma el backlog `mb2c` de MB2) y, al cerrarlo, el push de MB2. Aparte, el planning de
-       **Atención a domicilio** (decisión 3 de MB2+PP: config del consultorio/profesional para pedir atención en el
-       domicilio, con cargos y turnos especiales).
+  4. **MB2 ✅ (11-nov), PP ✅ y F2 ✅ (12-nov) en develop** (plan §33; [AUDIT «Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp) y
+     [«Ronda F2»](AUDIT.md#ronda-f2)). MB2 (fila 14) y F2 (fila 16) no tienen migración; PP (fila 15) trae M27 + M28.
+     **El push de MB2 va después del Bloque C** por decisión de Martin (11-nov, enmienda la decisión 9); PP y F2 salen
+     con él salvo que Martin decida otra cosa.
+     - **Push de PP:** M25 → M26 → M27 → M28 con su runbook (`--pre` → backup → `db:prod:deploy` → `--post`) **antes**
+       del deploy del código, que sale con todo apagado (`PORTAL_AUTH_MODE=link`, plazos NULL, `PER_BOOKING`). Después,
+       `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions.
+     - **Prender el portal con código** ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)): **Node 22 en Vercel** (con
+       Node 20 el canje falla en silencio, fila 143) y `engines.node` → Supabase «Email OTP Length» = 8 y rate limit de
+       «token verifications» (ZA-1) → Google y Meta → `diagnose-auth` S13-S19 → [QA «PP»](QA.md) en un iPhone real →
+       `PORTAL_AUTH_MODE=otp` → TMP elige sus plazos y su modo de cobro de planes.
+     - Martin decide las filas pendientes de MB2 ([8, 56 y 58](AUDIT.md#mb2-decisiones)) y de PP
+       ([48, 64, 84, 104/118, 117, 119, 135, 142, 146 y 153](AUDIT.md#pp-decisiones)), todas con default aplicado y
+       recomendación.
+     - Con el push: [QA «MB2»](QA.md) en dispositivos reales, [QA «PP»](QA.md) y [QA «F2»](QA.md).
+     - Después, **Bloque C** (C-IMP Importar pacientes, C-REP Reportes con la **4B de F2 en M30**, HC por registro,
+       cargos por ausencia, **F1** ejercicios con fotos, «Archivados»; AFIP y chat interno afuera; suma los backlogs
+       `mb2c` y `ppc`). Aparte, el planning de **Atención a domicilio** (decisión 3 de MB2+PP).
   5. **Activaciones que quedan**, de a una: Sentry (2 semanas → CSP enforce) → Google OAuth → `SAAS_BILLING_MODE=manual`
      (cuando Martin quiera cobrar) → Meta / WhatsApp (diferido) → TV real (§31.9). **Upstash al final** (diferido por
      Martin): con las claves cargadas pasan a obligatorias. Antes de vender: `LEGAL_ENTITY` (`lib/legal.ts:27`) y las
@@ -107,6 +113,12 @@
   explícita: (11) CF4 con M25 sola primero · (13) saldo de planes con la seña, avisar a TMP · (33) la imputación se ve en
   el comprobante, no en la fila del turno · (77) ratchet del Mes con 40 B de aire, sin subirlo · (D-CF5-MES11) Carga visible para todo el que ve el Mes. (78) Nombre de pila compuesto: **arreglado** el 10-nov
   («María José G.» en Sala, TV, avisos, Mes y mail; en la TV, la hora del turno si dos nombres cortos chocan).
+- **PP · backlog** ([AUDIT «Bloque C (de PP)»](AUDIT.md#pp-bloque-c), filas `ppc`). Lo principal: todo a Node 22 (y
+  que `test:e2e:otp` desaparezca); tests intermitentes bajo carga; Pagos del portal con lo cobrado a mano; `WITHDRAWN`
+  en los pedidos de cambio (migración); M29 (reintegro parcial del plan); «Archivados»; staff con 2FA en toda sesión
+  (ZA-6); código muerto del portal.
+- **F2/F1 · backlog** ([AUDIT «Ronda F2»](AUDIT.md#ronda-f2)): 4B con M30 (marca propia, monto real de la OS, diferencia
+  automática y «Pendiente de la OS», con C-REP) y F2R-5..9; F1 con su spec y prototipo.
 - **MB2 · backlog** ([AUDIT «Bloque C (de MB2)»](AUDIT.md#mb2-bloque-c), 30 filas `mb2c`). Lo principal:
   - migrar el CSS en strings de `/sala` y de Recepción a módulos con reglas de tier (C1);
   - el CLS de Recepción y Lista al hidratar `/agenda` (fila 47);
@@ -144,8 +156,8 @@
   M16; confirmar los defaults TV-D*, WA-D17..D30 y MPS-D8..D24 ([AUDIT «Ronda T6/T7»](AUDIT.md),
   [documento de decisiones](plannings-claude/decisiones-pendientes-18-oct.md)).
 - **QA manual pendiente:** [QA «T4»](QA.md) y [QA «T5»](QA.md) (`npm run dev:local`), [QA «CF»](QA.md), [«CF2»](QA.md),
-  [«CF3»/«CF3b»](QA.md), [«CF4»](QA.md), [«CF5a»](QA.md), [«CF5b»](QA.md), [«CF5c»](QA.md) y [«MB2»](QA.md) (dispositivos
-  reales, con el push).
+  [«CF3»/«CF3b»](QA.md), [«CF4»](QA.md), [«CF5a»](QA.md), [«CF5b»](QA.md), [«CF5c»](QA.md), [«MB2»](QA.md) y [«PP»](QA.md)
+  (dispositivos reales, con el push) y [«F2»](QA.md).
 - **Decisiones con default** de la Tanda A (D-HF1..7, D-LL1, TP-D1..3) en §22.10; las de T5 en §25.16 (TP-D24 reemplazada
   por D-CF4-11) y las de T6/T7 en §26.4-§26.6 del plan, más el documento de decisiones pendientes, para que Martin las firme.
 
@@ -954,32 +966,24 @@ al kine; los profesionales no pagan.*
 - ⏳ **`files-magic-bytes`** — **Verificado:** `lib/files.ts` sigue sin sniffing de magic bytes. Validar magic bytes además del MIME declarado. Cierra `upload-sin-magic-bytes`.
   Own: `lib/files.ts`.
 
-### Ola 2.6 — Cuentas de paciente + Portal v2 (feature A, mobile-first) · ⏳ pendiente
+### Ola 2.6 — Cuentas de paciente + Portal v2 (feature A, mobile-first) · ✅ casi todo en PP (12-nov)
 
 > Base existente: portal mobile-first (≤ 125 kB gz, bloqueante), invitación por email (el check-in EVA salió en CF, 30-oct). Regla de dominio:
 > **una cuenta Paciente nunca puede ser Usuario de una clínica** (emails distintos, enforced).
 
-> **10-nov:** PP (plan §33.5) cubre `patient-signup` (alta con código/Google/Meta), `patient-invite-poderoso` (link de
-> gestión del turno + reclamo de la ficha creada online), `portal-turnos`, `portal-cuenta` (sin contraseña: código) y
-> `oauth-extra` (Meta; Apple no hace falta para una PWA). `portal-userid-link` ya está hecho (ES4).
+> **12-nov:** PP ✅ en develop ([AUDIT «PP ✅»](AUDIT.md#pp-cierre)) cerró `patient-signup`, `patient-invite-poderoso`,
+> `portal-turnos`, `portal-cuenta` y `oauth-extra` (Meta; Apple no hace falta para una PWA), y buena parte de
+> `portal-hc-visible` (tratamiento, ejercicios compartidos y documentos). Queda `crud-usuarios-admin`.
 
 - ✅ **`portal-userid-link`** *(migración/refactor)* — Migrar la auth del portal de match-por-email a
   `Patient.userId`. Cierra `portal-auth-por-email-no-userid`. Dep: Ola 2.2. *(Primera del bloque.)*
-- ⏳ **`patient-signup`** — Alta self-serve de paciente con validación dura zod + rate-limit + regla
-  email-no-clínica + honeypot; endurecer contra injection/exploits en superficies públicas.
-- ⏳ **`patient-invite-poderoso`** — Link del kine que lleva al paciente **directo a selección de
-  turnos** + portal como "invitado" con sugerencia de crear cuenta (para no perder datos). Incluye
-  **revisión de seguridad dedicada** del flujo guest (que el acceso directo no filtre datos de otros).
-  Conecta con el ítem heredado "link manual guest→Patient con emails distintos".
-- ⏳ **`portal-turnos`** — Ver/confirmar/cancelar/reagendar desde el portal.
-- ⏳ **`portal-cuenta`** — Cambio de contraseña + datos personales editables.
-- ⏳ **`portal-hc-visible`** — HC pública del consultorio + planes con historial + guías/ejercicios
-  aconsejados. Cierra parcialmente `l1-portal-minimo`.
+- ✅ **`patient-signup`**, **`patient-invite-poderoso`** (gestión del invitado + reclamo, matriz C-PP5),
+  **`portal-turnos`** y **`portal-cuenta`** (sin contraseña: código) — PP, ADR-043/044.
+- 🟡 **`portal-hc-visible`** — PP trae tratamiento, ejercicios compartidos y documentos; la HC no va al portal (EV2).
 - ⏳ **`crud-usuarios-admin`** — Reset de password admin→miembro; CRUD de paciente/usuario desde el panel
   del tenant (y futuro owner panel). *(Se distingue de la config de portal del owner-organización,
   que es aparte.)*
-- ⏳ **`oauth-extra`** *(condicional)* — Apple/Meta como proveedores. Gate: cuenta dev Apple (paga) / app
-  review Meta → EXTERNAL-CONFIG. Google ya está.
+- ✅ **`oauth-extra`** — Facebook en el portal (PP; consola en EXTERNAL-CONFIG §0.20). Apple no hace falta.
 - Dep del bloque: Ola 2.2 (RLS/PHI), Ola 2.3 (roles).
 
 ### Ola 2.7 — Adjuntos en booking + Timeline de HC (features B y C) · ⏳ pendiente

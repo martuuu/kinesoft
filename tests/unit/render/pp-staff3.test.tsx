@@ -13,6 +13,7 @@
  *       se ofrece el link (P6).
  */
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),
@@ -59,7 +60,7 @@ import { performRefund, refundControlState, refundTargetOf } from "@/components/
 import { REFUND_COPY } from "@/lib/online-payments-copy";
 import { PLAN_PAY_COPY, planPaymentIdempotencyKey } from "@/lib/plan-payment-logic";
 import { PlanPaymentsSection, planP3Items } from "@/components/planes/plan-payments-section";
-import { allocationLine, showPlanLinkButton, PLAN_LINK_DRAWER_COPY } from "@/components/planes/plan-payments-panel";
+import { allocationLine, planPaymentPanelLoad, showPlanLinkButton, PLAN_LINK_DRAWER_COPY } from "@/components/planes/plan-payments-panel";
 import { formatARS } from "@/lib/format";
 import { balanceOutcome, planBalanceNotes } from "@/components/planes/plan-balance";
 import type { PlanBalanceDTO } from "@/lib/plans-read-types";
@@ -381,5 +382,20 @@ describe("[PP-STAFF3-U6] saldo del staff: «Pagado por adelantado» (§10.3)", (
     expect(balanceOutcome(b, "CANCELLED").label).toBe("A favor del paciente");
     expect(balanceOutcome({ ...b, overpaidCents: 1_000_00 }, "ACTIVE").label).toBe("A favor del paciente");
     expect(balanceOutcome(b).label).toBe("A favor del paciente");
+  });
+});
+
+// Hallazgo 160 (W4R-6): el panel se ocultaba comparando el TEXTO del error (`startsWith("No tenés permiso")`); un cambio
+// de copy lo volvía un error visible para la Secretaría sin cobros. Ahora decide por `code: "no-access"`.
+describe("[PP-ZF4-3] «Pagos del plan»: sin acceso se oculta por el código, no por el copy", () => {
+  it("code no-access → oculto con cualquier copy; sin código → error visible aunque diga «No tenés permiso»", () => {
+    expect(planPaymentPanelLoad({ ok: false, error: "Otro texto cualquiera", code: "no-access" })).toEqual({ kind: "hidden" });
+    expect(planPaymentPanelLoad({ ok: false, error: "No tenés permiso para ver esto." })).toEqual({
+      kind: "error",
+      error: "No tenés permiso para ver esto.",
+    });
+    expect(planPaymentPanelLoad({ ok: false, error: "No encontramos el plan." })).toEqual({ kind: "error", error: "No encontramos el plan." });
+    const src = readFileSync("components/planes/plan-payments-panel.tsx", "utf8");
+    expect(src).not.toMatch(/startsWith\(\s*["']No tenés permiso/);
   });
 });

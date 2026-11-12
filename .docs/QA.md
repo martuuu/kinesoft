@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> MB2. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> PP y F2. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -20,7 +20,7 @@
   - **Nunca `npm run dev` pelado** contra algo que no sea el Docker (desde INF-DEV se niega a arrancar contra un
     Supabase remoto) y nunca un Preview que comparta la base de prod (H6).
 - **Fechas siempre con `TZ=UTC`** (`dev:local` ya la fija): en AR-local los bugs de timezone no se ven.
-- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b» y el «MB2»** (dispositivos reales), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
+- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2» y el «PP»** (dispositivos reales), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
   uno de QA propio). Nada más del QA se corre contra prod, y nada sobre el consultorio del cliente.
 - Antes de marcar algo como manual, mirá la columna de cobertura: si dice **QA-M** (integración
   `tests/integration/plan-routing-matrix.test.ts`) o **QA-E** / **E2E** (Playwright, `tests/e2e/*.spec.ts`), ya corre
@@ -1441,3 +1441,110 @@ el del cliente) con 3 profesionales, la Secretaria, turnos de hoy con gente en l
   la marca de la plataforma. El menú de cuenta y el selector de consultorio no repiten el logo del activo.
 - [ ] Un logo horizontal en el riel de 40×40 y un logo JPG con fondo blanco: anotar cómo se ven (Bloque C,
   `mb2c logo-cuadrado` y `mb2c logo-fondo-blanco`).
+
+## PP · Portal del paciente (11/12-nov-2026)
+
+**Con migraciones M27 + M28.** Diseño en ARCHITECTURE ADR-043 (identidad), ADR-044 (autogestión y cobro por plan) y
+ADR-045 (PWA del portal); hallazgos en [AUDIT «PP ✅»](AUDIT.md#pp-cierre). El E2E ya cubre el ingreso con código
+(GoTrue falso, 6 y 8 dígitos), el invitado punta a punta con reintegro, el plan con Caja (`pp-e2e-a`, `pp-e2e-b`) y la
+matriz C-PP5. Esto es lo que **solo se ve en dispositivos reales o con Mercado Pago sandbox**. Va en prod después del
+push de PP y del `--post`, en un consultorio de QA (nunca en TMP), primero con `PORTAL_AUTH_MODE=link` y después con
+`otp` ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)). Un paciente de QA con email propio, vinculado a uno y después a
+dos consultorios.
+
+### 🔴 P0 · iPhone real (Safari)
+- [ ] **Instalar la PWA del consultorio:** con un solo consultorio vinculado, entrar a `/portal/c/<slug>` → Compartir →
+  «Agregar a inicio». El ícono y el nombre son los **del consultorio** (logo o iniciales con su paleta), no los de la
+  plataforma, y abre sin barra del navegador en el Inicio del consultorio.
+- [ ] Con **dos** consultorios vinculados, la app que se ofrece es la del hub (`/portal`), no la de cada consultorio
+  (D-PP-16).
+- [ ] **Entrar con código** (con `otp`): el mail «Tu código para ingresar al portal de pacientes» llega con la marca de la plataforma y el código **no**
+  está en el asunto. En «Revisá tu email» el teclado numérico se abre solo y iOS sugiere el código del mail; al tocar la
+  sugerencia entra sin apretar «Ingresar». Con 8 dígitos tipeados a mano también entra; con 6 o 7, «Ingresar».
+- [ ] En la PWA instalada, la pantalla de ingreso muestra **el código primero** (D-PP-23).
+- [ ] **OAuth en standalone:** desde la PWA instalada, ingresar con Google y con Facebook vuelve a la app con la sesión
+  abierta (no se queda en Safari).
+- [ ] **Push:** Ajustes → activar avisos (en Safari sin instalar dice que hay que instalarla). Desde el staff, mover un
+  turno del paciente: llega un aviso con el nombre del consultorio y la fecha y hora, **sin** servicio ni profesional,
+  con el ícono del consultorio. Tocarlo abre ese turno.
+- [ ] «Agregar al calendario» → Apple: se abre «Agregar al Calendario» y se puede volver a la app.
+
+### Ingreso, incorporación y vínculo
+- [ ] `/portal` sin sesión, en `link` y en `otp`. Pegar «482 913» (con espacio) entra. Código equivocado: «Código
+  incorrecto o vencido». «Reenviar» se habilita a los 60 s. La pista «Si trabajás en un consultorio, usá otro email…»
+  sale una sola vez.
+- [ ] Un email del equipo o del superadmin recibe la misma respuesta que cualquiera y **nunca** un código.
+- [ ] Incorporación: sin la casilla de Términos no avanza; «Usar otra cuenta» cierra la sesión y vuelve al ingreso.
+  Bienvenida con 0, 1 y 2 consultorios y con un pedido de vínculo pendiente; iniciales con la paleta del consultorio.
+- [ ] Hub: saluda con el nombre de la incorporación; avatar con 2 iniciales y riel con nombre y apellido.
+- [ ] `/portal/vincular` vigente, vencido (con WhatsApp del consultorio), de otro email, con cuenta del equipo y con
+  superadmin.
+- [ ] Mail «Tenés un documento nuevo» abierto sin sesión → ingreso → vuelve a **Documentos** de ese consultorio. Con el
+  slug viejo del consultorio, el link abre la misma pantalla con el slug nuevo.
+
+### Turnos: cancelar, avisar, reprogramar (Mercado Pago sandbox)
+- [ ] Configuración › General › «Portal del paciente» (Titular): con los dos plazos apagados, aviso amarillo; elegir
+  24 h / 12 h cambia «qué ve el paciente» antes de guardar. La Secretaria no ve la tarjeta.
+- [ ] Turno suelto con seña pagada, dentro del plazo: «Cancelar» muestra el monto exacto del reintegro; confirmar →
+  turno cancelado y la tarjeta «Reintegro hecho $ X» (o «en curso»). En Cobros del staff, el reintegro con `via` portal.
+  Repetir la cancelación no hace otro reintegro.
+- [ ] Fuera del plazo, y en un turno de plan: «Avisar que no puedo ir» → suena la campana del staff; el turno no se
+  cancela. Con los plazos apagados: «Escribile al consultorio» con WhatsApp y teléfono.
+- [ ] «Cambiar día y horario»: muestra cuántos cambios quedan; «Continuar» queda fijo abajo; el turno es el mismo (la
+  seña sigue). Al tercer intento: agotado → WhatsApp. El mail nuevo trae el link nuevo y el viejo dice «este link ya no
+  vale».
+
+### Invitado (sin cuenta)
+- [ ] Turnero con solo celular → «Guardá este link» + copiar. Con email → «Te mandamos un email…» solo si salió. Logo
+  del consultorio arriba y crédito en texto abajo; el resultado (`ok`/`pending`/`failed`) con la paleta del consultorio
+  y hora en 24 h.
+- [ ] El link de gestión abre el turno **sin** DNI, teléfono, email completo, cobertura ni otros turnos. Cancelar,
+  reprogramar y pagar la seña desde ahí. «Crear mi cuenta» con el mismo email → la ficha queda vinculada sin pedido al
+  consultorio.
+
+### Pagar turno y plan
+- [ ] Pagos con plan en modo TOTAL, BOTH y PER_BOOKING (modo del consultorio y override del plan); turno con seña y
+  resto; un pago en proceso; consultorio suspendido; política OFF (contacto). «Volver a <Consultorio>» desde `/pagar`
+  (paciente → Pagos; invitado → gestión).
+- [ ] **Pagar el plan** (staff: plan con precio → «Pagos del plan» → «Link de pago del plan», o el paciente desde Pagos):
+  con el simulador o sandbox, los turnos del plan pasan a «Pagado con el plan». /cobros «Ver turnos cubiertos».
+- [ ] Plan cobrado con la cuenta de un profesional A y sesiones atendidas por B: `/caja` del mes del pago (entra una
+  vez, en la fila de la cuenta que cobró) y del mes de la sesión («A transferir a B» / «A recibir de A»).
+- [ ] «Reintegrar» un pago del plan con sesiones realizadas sale deshabilitado antes de la 2FA.
+- [ ] Inicio del consultorio con plan y deuda: «Tu tratamiento» y «Te falta pagar»; sin cobro online, el detalle dice
+  «Valor del turno $ X · Lo pagás en el consultorio».
+
+### Perfil, ajustes y 404
+- [ ] Perfil: datos con y sin switches por consultorio; 5 domicilios («Quitá uno»); quitar el principal (sube el más
+  viejo); CUIT con verificador mal; DNI con Monotributista. «Eliminar mi cuenta» dos veces → «Ya tenemos tu pedido»;
+  `/privacidad#eliminar-cuenta` existe.
+- [ ] Ajustes: aviso del mismo día con un consultorio que lo manda; barra fija/flotante y ocultar (recargar); cerrar
+  sesión en todos lados.
+- [ ] `/portal/xyz` → 404 del portal (no el del staff); `/portal/c/<slug>/xyz` → 404 dentro del consultorio.
+- [ ] 360/390/768/1024 y reduced motion: sin scroll horizontal; a 1024, riel lateral; a 360 «Tratamiento» entero.
+
+## F2 · «Lo paga la obra social» (12-nov-2026)
+
+**Sin migración.** Nota en ARCHITECTURE «F2»; bordes en [AUDIT «Ronda F2»](AUDIT.md#ronda-f2). Local con
+`npm run dev:local`, o en prod en un consultorio de QA con el push. Un paciente con OS del catálogo con arancel > 0 y
+copago > 0, y un turno suelto UNPAID:
+
+- [ ] 1. Agenda › turno › «Cobrar»: aparece «¿No lo paga el paciente?» + chip «Obra social». Elegirlo vacía el medio; el
+  botón dice «Pasar a la obra social» y la nota «No entra plata…». Elegir un medio apaga el chip.
+- [ ] 2. Confirmar: toast «Listo: lo cubre la obra social…»; la fila Copago dice «$ 0 · Lo cubre la obra social» +
+  «Cobrar al paciente»; el tag de la agenda deja de decir «Por cobrar» (al refrescar o por realtime).
+- [ ] 3. Recepción (modo de la agenda) y `/sala` › «Cobrar»: lo mismo; la fila sale del chip o carril «Por cobrar» al
+  instante.
+- [ ] 4. Facturación del paciente: el copago dice «Lo cubre la obra social» + «Cobrar al paciente»; la OS sigue
+  «Pendiente» (y «Confirmar» para Facturación/Titular). «Pendiente de cobro» baja el copago.
+- [ ] 5. «Cobrar al paciente»: el monto arranca con el copago que tenía; editarlo (p. ej. 1.500,50) → «Cobrar al paciente
+  $ 1.500,50» → el turno vuelve a «Por cobrar» con ese monto. 0 o vacío: «Ingresá un monto mayor a $ 0.».
+- [ ] 6. OS sin arancel (Configuración › Obras sociales en $ 0): en Facturación › «Cobrar» se ve el aviso amarillo con
+  el link «Obras sociales de Configuración». En la agenda (el cable no trae el arancel) el chip aparece y, al confirmar,
+  el aviso queda en el modal con el link.
+- [ ] 7. No aparece en: Particular, sin cobertura, turno de plan, cobrado, con seña o link de MP, cancelado/ausente,
+  profesional sobre un turno ajeno. Con la OS ya confirmada no aparece «Obra social», sí «Cobrar al paciente».
+- [ ] 8. Doble clic en «Pasar a la obra social» / «Cobrar al paciente $ X»: un solo cambio (botón «Guardando…»).
+- [ ] 9. Mobile (360): chip y botones a 44 px; los botones del modal se apilan.
+- [ ] **Borde conocido (F2R-1):** pasar un turno a la OS y después cambiarle el paciente a uno Particular. Anotar que el
+  turno queda sin «Por cobrar» y sin «Cobrar al paciente» (límite de esta versión; lo cierra 4B en el Bloque C).

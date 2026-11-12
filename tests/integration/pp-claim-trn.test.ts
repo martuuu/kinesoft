@@ -656,7 +656,7 @@ describe.skipIf(!RUN)("[PP-CLAIM-TRN] turnero → reclamo de la ficha creada onl
     const loc = new URL(res.headers.get("location")!);
     expect(loc.pathname).toBe("/portal");
     expect(loc.search).not.toContain(token);
-    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(res.headers.get("referrer-policy")).toBeNull(); // de next.config ([PP-ZF4-1], hallazgo 150)
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect(res.headers.get("x-robots-tag")).toContain("noindex");
     const set = res.headers.get("set-cookie") ?? "";

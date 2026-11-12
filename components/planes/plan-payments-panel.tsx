@@ -33,6 +33,7 @@ import {
   PLAN_PAYMENTS_PANEL_COPY as C,
   type PlanPaymentPanelAllocation,
   type PlanPaymentPanelDTO,
+  type PlanPaymentPanelResult,
 } from "@/lib/plan-payments-staff-types";
 import { PlanPaymentModeField, type PlanPaymentModeValue } from "@/components/planes/plan-payment-mode-field";
 import tap from "@/components/planes/planes-mobile.module.css";
@@ -42,7 +43,7 @@ const PaymentLinkShare = dynamic(() => import("@/components/payments/payment-lin
   ssr: false,
 });
 
-type Load = { kind: "loading" } | { kind: "error"; error: string } | { kind: "hidden" } | { kind: "ready"; data: PlanPaymentPanelDTO };
+export type Load = { kind: "loading" } | { kind: "error"; error: string } | { kind: "hidden" } | { kind: "ready"; data: PlanPaymentPanelDTO };
 
 export type PlanPaymentsPanelProps = {
   programId: string;
@@ -82,6 +83,16 @@ const sectionTitle: CSSProperties = { margin: 0, fontSize: 12, fontWeight: 700, 
 const rowLine: CSSProperties = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "space-between" };
 const muted: CSSProperties = { margin: 0, fontSize: 12.5, color: "var(--navy-500)", lineHeight: 1.45 };
 
+/**
+ * Qué pinta el panel con la respuesta de `getPlanPaymentPanel`. Sin permiso (ni cobra ni edita el plan) el panel no
+ * aparece: no es un error que haya que mostrar. Hallazgo 160 (W4R-6): se decide por `code: "no-access"`, no por el
+ * texto del error (antes se comparaba el prefijo del copy de NO_ACCESS, que un cambio de copy rompía). `[PP-ZF4-3]`.
+ */
+export function planPaymentPanelLoad(r: PlanPaymentPanelResult): Load {
+  if (r.ok) return { kind: "ready", data: r.data };
+  return r.code === "no-access" ? { kind: "hidden" } : { kind: "error", error: r.error };
+}
+
 export function PlanPaymentsPanel({ programId, dueCents, archived, onChanged }: PlanPaymentsPanelProps) {
   const toast = useToast();
   const save = useSaveAction();
@@ -94,9 +105,7 @@ export function PlanPaymentsPanel({ programId, dueCents, archived, onChanged }: 
     getPlanPaymentPanel({ programId })
       .then((r) => {
         if (!alive) return;
-        // Sin permiso (ni cobra ni edita el plan): el panel no aparece; no es un error que haya que mostrar.
-        if (!r.ok) setLoad(r.error.startsWith("No tenés permiso") ? { kind: "hidden" } : { kind: "error", error: r.error });
-        else setLoad({ kind: "ready", data: r.data });
+        setLoad(planPaymentPanelLoad(r));
       })
       .catch(() => {
         if (alive) setLoad({ kind: "error", error: C.loadError });

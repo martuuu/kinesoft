@@ -67,6 +67,15 @@ export type PlanPaymentPanelAllocation = {
   covered: boolean;
 };
 
+/**
+ * Resultado de `getPlanPaymentPanel`. `code: "no-access"` = quien no cobra ni edita el plan (p. ej. una Secretaría sin
+ * cobros): el panel NO aparece. Hallazgo 160 (W4R-6): antes el panel lo detectaba comparando el texto del error, y un
+ * cambio de copy lo volvía un error visible; ahora decide por el código.
+ */
+export type PlanPaymentPanelResult =
+  | { ok: true; data: PlanPaymentPanelDTO }
+  | { ok: false; error: string; code?: "no-access" };
+
 export type PlanPaymentPanelDTO = {
   programId: string;
   /** Modo propio del plan (null = hereda), el del consultorio y el efectivo (`effectivePlanPaymentMode`). */

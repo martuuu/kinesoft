@@ -136,7 +136,8 @@ export async function GET(req: Request): Promise<Response> {
   const res = NextResponse.redirect(dest, 303);
   // Un solo uso: la cookie se borra pase lo que pase, con el mismo path con que se puso.
   res.cookies.set(MP_OAUTH_COOKIE, "", { ...mpOAuthCookieOptions(), maxAge: 0 });
+  // `Referrer-Policy: no-referrer` viene de `next.config.mjs` (`tokenRedirectReferrerPaths`; hallazgo 150: mandado
+  // acá también, Next lo agregaba después del global y salían dos valores).
   res.headers.set("cache-control", "no-store");
-  res.headers.set("referrer-policy", "no-referrer");
   return res;
 }

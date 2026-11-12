@@ -1123,6 +1123,15 @@ tablet por dispositivo (ADR-042), barra flotante, riel con «Más», guía de in
 (ADR-045, parte de MB2), «Agregar a mi calendario» (C-CAL), ficha rápida, R-MB-01..33 y targets < 44 de 767 a 329; tabla,
 decisiones pendientes y Bloque C en [«Ronda MB2+PP»](#ronda-mb2-pp) en §2.
 
+**Ronda 45 · PP (11/12-nov-2026):** portal del paciente (plan §33b). **Con migraciones M27 y M28.** Commits `9128c60`
+(W0a, M27) .. `96ea521` (Z) + PP-ZF4/DOC, **sin push**. Identidad del paciente con código por email + Google + Facebook
+(ADR-043), autogestión con reintegro automático y cobro por plan (ADR-044), PWA por consultorio (ADR-045, parte de PP);
+tabla, decisiones pendientes y Bloque C en [«PP ✅»](#pp-cierre) dentro de «Ronda MB2+PP».
+
+**Ronda 46 · F2 (12-nov-2026):** «Por cobrar → Obra social» del feedback del 12-nov (commit `36aa612`). **Sin
+migración**: versión 3A (copago del turno en $ 0, «Cobrar al paciente»); la 4B con M30 va al Bloque C. F1 (fotos de
+ejercicios) → Bloque C. Tabla en [«Ronda F2»](#ronda-f2).
+
 > **Estado en prod (10-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
 
@@ -3221,12 +3230,12 @@ para Martin: «como Ocupación»).
   nombre `useLightSave` (superficies públicas) y `usePlatformSave` (Plataforma) y que diga que los ratchets están **en
   cero** (hoy dice «solo bajan»): lo edita Martin (AGENTS.md no es de las sesiones de docs).
 
-### <a id="ronda-mb2-pp"></a>Ronda MB2+PP (10/11-nov): mobile completo (MB2 ✅) y portal del paciente (M27, M28 planificadas)
+### <a id="ronda-mb2-pp"></a>Ronda MB2+PP (10/12-nov): mobile completo (MB2 ✅) y portal del paciente (PP ✅, M27 + M28)
 
 Ronda 44. Plan §33 (copia en `wip-20/plan-33-mb2-pp.md`; brief de la Ola 0 `wip-20/brief-ola0.md`; diseños
 `wip-20/pp-design.md` y `wip-20/pp-design-planpay.md`). Orden: Ola 0 (prototipos + diseño del cobro por plan + spikes)
 → gate de Martin → **MB2** (sin migración; ✅ en develop, push después del Bloque C) → **PP** (M27 `pp_portal_paciente`,
-M28 `pp_cobro_plan`).
+M28 `pp_cobro_plan`; ✅ en develop el 12-nov, [abajo](#pp-cierre)).
 Insumo: relevamiento R-MB (`wip-20/mb2-relevamiento.md`, 33 hallazgos R-MB-01..33; los A son Recepción a 1024×768 y
 Pacientes a 768).
 
@@ -3234,7 +3243,7 @@ Pacientes a 768).
 
 | # | Decisión |
 |---|---|
-| 1 | Email del paciente = código de 6 dígitos sin contraseña (+ Google y Meta) |
+| 1 | Email del paciente = código de 6 dígitos sin contraseña (+ Google y Meta). **Enmienda técnica de PP-Z (ZA-1, 12-nov):** el código mide de 6 a 8 según Supabase y se recomienda 8 (ADR-043) |
 | 2 | Cancelación del paciente dentro del plazo con seña pagada → reintegro automático total por Mercado Pago; fuera de plazo «Avisar que no puedo ir»; al reprogramar, la seña viaja con el turno |
 | 3 | Domicilio = dato de contacto; **atención a domicilio → planning aparte** (config del consultorio/profesional) |
 | 4 | Solo el logo del consultorio en su contexto; crédito en texto chico solo en turnero, sede y mails |
@@ -3345,8 +3354,9 @@ fila 47).
   64, 65 y 67.
   - 15, 22, 36 y 50 las cerró ZB: ZB-M6; ZB-M5; fila 36 queda y se aplica la 52; y ZB-M5, sin acortar el monto.
   - 24: el foco del `DeskMenu` espera a que el menú tenga posición (`components/sala/desk/desk-actions.tsx`, W2).
-- **A PP:** 12. La SEQUENCE del `.ics` sale de `updatedAt − createdAt` hasta que PP-RSC traiga el contador de
-  reprogramaciones; la del staff no puede volver a un contador chico (fila 29).
+- **A PP:** 12. PP no sumó el contador de reprogramaciones: la SEQUENCE del `.ics` sigue saliendo de
+  `updatedAt − createdAt` en las dos routes (staff y `/booking/<id>/ics`), así que cada reprogramación la sube igual
+  (fila 29).
 - **Pendientes:** las de decisión (8, 56 y 58), la de QA (30) y las de Bloque C, abajo.
 
 #### <a id="mb2-decisiones"></a>Pendientes de decisión de Martin (MB2)
@@ -3393,11 +3403,150 @@ fila 47).
 | mb2c ajustes-vs-apariencia | ZB C | «Ajustes» del `ProfileMenu` convive con «Apariencia» | `components/global/profile-menu.tsx:284` |
 | mb2c profesionales-360 | ZB C | «Profesionales (n)» entre 360 y 419 queda como ícono + «(3)» | `components/agenda/agenda-toolbar.module.css:253` |
 
+#### <a id="pp-cierre"></a>PP ✅ en develop (11/12-nov): portal del paciente, M27 + M28
+
+Plan §33b (`wip-20/plan-33-mb2-pp.md` §5, contratos literales en §5.2 y §5.3). Briefs `wip-20/brief-pp*.md`; diseños
+`pp-design.md` y `pp-design-planpay.md`; hallazgos `wip-20/pp-hallazgos.md` (filas 1-195); handoffs `pp-handoffs.md`;
+revisores `pp-w4-review.md` (W4R-1..7) y `pp-z-findings.md` (ZA-1..6, ZB-1..17). **Sin push.** Diseño en ARCHITECTURE
+ADR-043, ADR-044 y ADR-045 (parte del portal); seguridad en SECURITY §30; tareas de Martin en
+[EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp); orden a prod en [RUNBOOK](MIGRACIONES-RUNBOOK.md) (M25 → M26 → M27 → M28).
+
+| Ola | Commit | Qué entró |
+|---|---|---|
+| W0a | `9128c60` | **M27** `pp_portal_paciente`: cuenta del paciente (`PatientUserProfile`, `PatientUserAddress`), `PortalOtpChallenge` (las 3 SERVICE_ONLY), `PatientExerciseShare`, `PortalLinkRequest`, plazos del portal, aviso del mismo día y guard `BEFORE DELETE` (D-PP-20, revisor M-1) |
+| W0b | `87ac7f6` | **M28** `pp_cobro_plan`: modo de cobro del plan, pago del plan como link FREE con `programId`, `OnlineChargeAllocation` con topes bajo lock y la seña con una sola fórmula |
+| W1 | `9a9b4f4` | Piezas puras y puertos: rutas (`lib/portal-paths.ts`), autogestión, tokens de gestión y de reclamo, pagos de turno y de plan, cuenta, puerto de OTP, mails con marca del consultorio y primitivas `components/portal/ui/*` |
+| W2 | `f3999be` | Server en los 3 roles: identidad, OTP, reclamo, cuenta, cancelar con reintegro, reprogramar, pago de turno y núcleo del pago del plan (PLANPAY-a) + integrador y fixer (A1 del cron, M1..M4) |
+| W3 | `c418ff5` | Plata del plan en Caja, Ingresos y Reparto (PLANPAY-b), ejercicios compartidos, turnos del portal (MGA), PWA, push al paciente y cron horario, Configuración y perfil del staff, turnero con marca |
+| W4 | `7263315` | Páginas: ingreso, hub, perfil y ajustes, consultorio, tratamiento, pagos, gestión del invitado y modo de pago del plan (STAFF3) + integrador (canje por middleware, 404 del portal) y fixer W4R-1/2/3/7 |
+| W5 | `1072e46` | E2E `pp-e2e-a` y `pp-e2e-b`, matriz C-PP5 (`[PP-MTX0..12]`), shells anidados (`SHELL_NESTED_LAYOUTS`), saludo del hub y `test:e2e:otp` |
+| Z | `96ea521` | **ZF1:** código de 6 a 8 (ZA-1), cookie de reclamo atada al email (ZA-2), foco del código, bienvenida y avatar (ZB-2/7/8/16). **ZF2:** `error.tsx` y catch-alls del consultorio, filas con rótulo arriba, «Continuar» fijo, Inicio con plan y deuda, «Valor del turno» (ZB-3/4/5/6/9/10/13/15/17). **ZF3:** cron de reintegros en dos lecturas (ZA-4), replay sin `superseded` (ZA-5), paleta y 24 h en el turnero (ZB-1/12/14), ZB-11. **ZG:** gate |
+| ZF4 + DOC | (con este cierre) | Filas 150 (`Referrer-Policy` doble en `reclamar`, `auth/confirm` y el callback de MP), 158 («Usar otra cuenta» en la incorporación) y 160 (panel de pagos del plan por código y no por texto); docs |
+
+**Gate ZG (12-nov) ✅:** unit completa en verde en UTC y en AR (741 archivos); E2E del portal en el build, con código
+de 6 y de 8 dígitos (`E2E_OTP_LENGTH`), más `[PP-ZG-1/4/10/11]`; `perf:bundle`: portal ≤ 114,7 (antes hasta 124,9),
+turnero ≤ 123,3, catch-alls nuevos `/portal/[...rest]` 91,2 y `/portal/c/[slug]/[...rest]` 108,1 (sin baseline, fila
+195). Sin rojos de producto. La matriz C-PP5 corrió verde en los 3 roles en W5.
+
+**Estado de los contratos** (texto literal en plan §5.2/§5.3):
+
+| Contrato | Estado | Cómo quedó |
+|---|---|---|
+| C-PP1 · Identidad | 🟢 | `requirePortalPatient` o la cookie de **un** turno. Una sola regla de cuenta, `portalAccountDenial` (staff, superadmin o deshabilitado), para autorizar, vincular y reclamar (filas 91, 100, 113). El link mágico viejo también la usa (fila 74, `[PP-OTP16]`) |
+| C-PP2 · OTP | 🟢 app · 🔴 Supabase | Topes en base (3/h por email, 10/h por IP, lock por `emailKey`), `UPDATE` de intentos antes de GoTrue, solo challenges `issued` (fila 51), piso de ~0,9 s (fila 72). **ZA-1:** los 5 intentos son de la app y no cubren el canje directo contra GoTrue → código de 6 a 8 (8 recomendado) y copy sin el número. Falta la consola de Martin |
+| C-PP3 · Reclamo | 🟢 | Regla estricta: con prueba por cookie hace falta el mismo email, o la ficha sin email va a pedido (filas 53, 117); ZA-2: la cookie no habilita códigos para un email ajeno. Footprint aislado en una línea `EXISTS` (fila 96). Pedido de vínculo con `confirmMismatch` (fila 112) |
+| C-PP4 · Gestión del invitado | 🟢 | Canje en el mismo GET por rewrite del middleware, cookie `ks_bm` con `Path=/booking/<id>`, 303 sin `t`; `Referrer-Policy` desde `next.config.mjs` (fila 150) |
+| C-PP5 · Matriz | 🟢 | `[PP-MTX0..12]` en `tests/integration/portal-authz-matrix.test.ts`, 3 roles, con foto de lo escribible. **Ningún agujero.** Dos comportamientos de diseño (W5-MTX-2/3) en SECURITY §30 |
+| C-PP6 · PHI | 🟢 | Mails sin servicio (fila 32), push con consultorio + fecha y hora, `concept` sin servicio. Frontera acotada de `portal-documents-guard` en `consume.ts` (filas 104/118, decide Martin) |
+| C-PP-M1 · Pago de un turno | 🟢 | Key `portal:<bookingId>:<DEPOSIT\|REST>:<uuid>`, invitado `portal-guest` (fila 59), otro monto → anular y crear (fila 38), anulados del portal cuentan como duplicado (fila 52), consultorio suspendido → no (fila 115) |
+| C-PP-M2 · Cancelar con reintegro | 🟢 | Reintegro total por cobro con `kinesoft-refund-<chargeId>`. Reprogramar fuera del plazo de cancelar pierde el reintegro (fila 50, A1). El cron no re-postea si la seña se imputó a otro turno (fila 110) y no se traba con 50 de una cuenta (ZA-4). «Llegó» corta la autogestión (fila 83) |
+| C-PP-M3 · Reprogramar | 🟢 | Misma fila con grilla pública, máx. 2, duración del turno (fila 85). Turno de plan sin servicio online → «Escribile» (fila 84, decide Martin) |
+| C-PP-M4 · Avisar que no puedo ir | 🟢 | Como la respuesta de WhatsApp, sin cancelar ni reintegrar |
+| C-PP-M5 · Pago del plan | 🟢 | M28 + P1-P7 (§1b). ZA verificó Caja, Ingresos y Reparto consumidor por consumidor. `plan-consumed` bloquea el reintegro (filas 102/107); reintegro parcial de MP fail-closed (fila 114); cancelar el plan anula sus links (fila 133); desmarcar un turno muerto libera la asignación (fila 138) |
+
+**Revisores de PP-Z** (`pp-z-findings.md`; ZA = seguridad y plata, ZB = UI contra el prototipo):
+
+| ID | Sev. | Estado | Qué |
+|---|---|---|---|
+| ZA-1 | media | 🟢 app (ZF1 + ZG) · 🔴 Martin | Canje directo del código contra GoTrue con la anon key, sin los 5 intentos de la app. Código de 6 a 8 en verify, form, mail (`.slice(0, 8)`), GoTrue falsos y `diagnose-auth` S13/S19. Falta «Email OTP Length» = 8 y bajar «token verifications» en Supabase (pp-hallazgos 175) |
+| ZA-2 | baja | 🟢 ZF1 | La cookie `ks_claim` solo emite si la ficha no tiene email o tiene el mismo |
+| ZA-3 | baja | 🟢 DOC | RUNBOOK: M28 commiteada en `87ac7f6` |
+| ZA-4 | baja | 🟢 ZF3 | `retryPendingPatientRefunds` en dos lecturas: 50 trabados de una cuenta no tapan a las otras |
+| ZA-5 | baja | 🟢 ZF3 | El replay de cancelar no promete un reintegro `superseded` |
+| ZA-6 | nota | 🔵 C | `recovery`/`magiclink` también se canjean directo; al staff lo frena la 2FA. En C: toda sesión del staff con 2FA o contraseña |
+| ZB-1 | media | 🟢 ZF3 | Resultado del turnero con la paleta del consultorio (`[PP-ZG-1]`) |
+| ZB-2, 7, 8, 16 | media/baja | 🟢 ZF1 | Foco en el código, iniciales con la paleta, avatar con 2 iniciales, pista del staff una vez |
+| ZB-3, 4 | media | 🟢 ZF2 | `c/[slug]/error.tsx` con marca y catch-alls del portal (`[PP-ZG-4]`) |
+| ZB-5, 6, 9, 13, 15, 17 | baja | 🟢 ZF2/ZF3 | Rótulo arriba (`labelFirst`), sede sin «Principal / Principal», «Continuar» fijo, barra a 360 y accesos 2×2, una sola copia de la hoja de pago, «Valor del turno» |
+| ZB-10 | media | 🟢 ZF2 | Inicio con «Tu tratamiento» y «Te falta pagar», como el prototipo (`[PP-ZG-10]`) |
+| ZB-11 | baja | 🟢 ZF3 + ZG | Server correcto (`[PP-ZF3-11]`); subtítulo `dueSubWithPlan` cuando hay plan (`[PP-ZG-11]`) |
+| ZB-12, 14 | baja | 🟢 ZF3 | Turnero en 24 h y con tokens |
+
+Revisión de W4 (`pp-w4-review.md`): W4R-1 (slug viejo con la sub-ruta, `clinicPathWithSlug`), W4R-2 (la incorporación
+vuelve a la pantalla pedida), W4R-3 (`pagos/plan` como route) y W4R-7 (`?next=` sin sesión) 🟢 en el fixer de W4; W4R-4
+(fila 158) y W4R-6 (fila 160) 🟢 PP-ZF4; W4R-5 (fila 159, comentarios a archivos borrados) → C.
+
+**Hallazgos de la corrida** (filas 1-195): las que no se nombran abajo cerraron en su ola (código con test, handoff
+aplicado o default «dejarlo así» de la recomendación).
+
+<a id="pp-decisiones"></a>**Pendientes de decisión de Martin (PP).** Todas tienen el default aplicado; si Martin no
+contesta, queda así.
+
+| Fila | Qué | Recomendación |
+|---|---|---|
+| 48 (+ MB2 fila 8) | Cookies `ks_bm`, `ks_claim` y `ks_ui` declaradas en `/privacidad` sin subir `LEGAL_VERSION`. Además, la plataforma pasa a guardar datos de la cuenta del paciente (plan §7) | **No subirla** por las cookies. Por los datos de la cuenta, decidirlo con el abogado junto con la fila 146 |
+| 64 | «Vincular» un pedido de acceso pide acceso `full`: la Secretaria ve el pedido y lo descarta, pero no vincula | Dejarlo (igual que invitar al portal) |
+| 84 | Reprogramar usa la grilla pública: un turno de plan cuyo servicio no se ofrece online no tiene horarios y va a «Escribile al consultorio» | Dejarlo. Alternativa: grilla sin `publicOnly` solo para turnos de plan |
+| 104 / 118 | Frontera acotada del guard de PHI en el consumidor de MP (`consume.ts`), para que la cancelación reintegre en el momento | Aceptarla. La alternativa cambia C-PP-M2 (el paciente vería «pedido») |
+| 117 | Reclamo con cookie y ficha con OTRO email → `refused`, sin pedido ni campana | Dejarla |
+| 119 | P7-a: cancelar un plan cancela también los turnos futuros con plata propia («Plata a resolver») | Dejarlo (P7 literal) |
+| 135 | Aviso del mismo día con `≤`: un turno sacado hoy después de la hora del aviso lo recibe en la próxima corrida (hasta las 12 AR) | Dejarlo |
+| 142 | Si el cambio del staff se avisa por WhatsApp, no sale también el mail (el push sí) | Dejarlo |
+| 146 | «Eliminar mi cuenta» dice «damos de baja», no «se borran» (D-PP-20). Meta y la Ley 25.326 hablan de suprimir | Dejar el texto hasta el Bloque C y revisar con el abogado si «Archivados» borra de verdad los datos de la cuenta (no las fichas) |
+| 153 | El `notFound()` de una page dentro del consultorio responde 200 + `noindex` (el `loading.tsx` ya transmitió); el del layout, 404 | Dejarlo: páginas privadas, sin filtración. Un 404 real exige sacar `c/[slug]/loading.tsx` |
+| 11-16, 18, 19, 37, 40, 121, 122 | Defaults de plata del plan (fila «Consultorio» en Caja, «A transferir» solo entre profesionales, fecha del reparto, regla de quien atendió con `appliesOnline`, tope de $ 1.000.000 por cobro) | Dejarlos; están en ADR-044 |
+
+**Bloqueante para prender el código (no para el push):** fila 143. Con Node 20 el canje del código falla en silencio en
+el server (supabase-js necesita el `WebSocket` nativo de Node 22). Antes de `PORTAL_AUTH_MODE=otp`: Node 22 en Vercel y
+`engines.node` en `package.json` ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)). Con `PORTAL_AUTH_MODE=link` (el
+default del push) el portal entra por el link mágico de siempre.
+
+<a id="pp-bloque-c"></a>**Bloque C (de PP):**
+
+| Slug | Origen | Qué |
+|---|---|---|
+| ppc node-22 | filas 41, 143, 156, 172 | Todo a Node 22 (Vercel, `engines`, `.nvmrc`, CI y Playwright); `test:e2e:otp` y su doble Node desaparecen |
+| ppc tests-intermitentes | filas 5, 49, 90, 131, 173 | `[CF5-MIG3]`, `pf2-config-budget`, `cf2-lead-contact`, `[PH-S-14]` y `[CF2-PS3-7]` (audits del test de carrera del reparto en el rol owner) bajo carga; tx de 5 s en la máquina compartida |
+| ppc e2e-ip-propia | fila 174 | `portal`, `pp-ui-cli`, `pp-ui-trt` y `ficha-share` siguen en 127.0.0.1: pasarlas a `ppOwnIp()` si vuelve el `rate_limited` |
+| ppc pagos-en-el-consultorio | filas 62, UI-PAY | La pestaña Pagos muestra solo Mercado Pago; sumar lo cobrado a mano. Sin PDF del comprobante del paciente |
+| ppc pedido-withdrawn | fila 63 | «Anular pedido» de cambio: `WITHDRAWN` en `PatientChangeRequestStatus` (migración) |
+| ppc vincular-una-tx | fila 69 | `linkPatientCasInTx` para vincular en una sola tx |
+| ppc footprint-sql | fila 96 | Función SQL `patient_has_clinic_footprint()` en lugar de la línea `EXISTS` exceptuada del guard |
+| ppc link-turno-anulado-plan | fila 103 | En `consume.ts`, un link de turno anulado cuyo turno tiene asignaciones vivas del plan → duplicado + «Reintegrar» |
+| ppc mail-dto-unico | fila 106 (H-RSC-3) | Las 3 copias de `PatientBookingMailDto` divergen (teléfono, ciudad, destinatario): `loadPatientBookingMailDto` único |
+| ppc pausar-links | fila 133 | Pausar un plan con «cancelar turnos» no anula los links vivos (pre-existente) |
+| ppc perf-portal | filas 72, 94, 127, 163, 164 | Sentencias por página del consultorio, `dayReminderHour` en el hub, +2 post-commit del push en la agenda, piso del OTP con GoTrue lento; `/agenda` 179,0/180 (diferir cajones y vistas con `import()`) |
+| ppc copy-y-codigo-muerto | filas 159, 166, 168, H-CLI-1/2, H-PERFIL-2, H-PAY-UI-4 | Comentarios a archivos borrados; invitado con cookie vieja `stale` vs `notAllowed`; copy muerto de la isla de cancelar; `getPortalAuth`, `ProfileChangeForm`, `exercise-list.tsx`, `portal-tabs.tsx`, `PortalLinkFormState`; íconos y `.btn` duplicados del portal |
+| ppc reintegro-parcial-plan | P1 | **M29** reservada (reintegro parcial del plan); el Bloque C arranca en M30 |
+| ppc archivados | G3, D-PP-20 | «Archivados» completo (cuenta del paciente archivada y recuperable, vista y «Restaurar»): `wip-20/anexo-bloque-c-archivados.md` |
+| ppc staff-2fa | ZA-6 | Toda sesión del staff con 2FA o contraseña, no solo la de GoTrue |
+| ppc bundle-baseline | fila 195 | Sumar `/portal/[...rest]` y `/portal/c/[slug]/[...rest]` con `perf:bundle:baseline` en el próximo cierre |
+
+### <a id="ronda-f2"></a>Ronda F2 (12-nov): «Por cobrar → Obra social» sin migración, y F1 al Bloque C
+
+Feedback del socio y del cliente del 12-nov (`wip-20/feedback-12nov.md`), durante PP-W4. Investigación
+`wip-20/f2-obra-social-investigacion.md`; handoffs `f2-handoffs.md`; revisión del diff `f2-review.md` (sin altos). Commit
+`36aa612`. **Sin migración**; no toca `lib/copago.ts` ni `lib/bookings.ts`. Nota de diseño en ARCHITECTURE «F2».
+
+- **F2 = 3A ✅.** En «Cobrar» (agenda, Recepción, `/sala` y Facturación del paciente) aparece el chip «Obra social»:
+  «Pasar a la obra social» escribe `copagoCents = 0` (override de nivel 1 de la escalera) y el turno sale de «Por
+  cobrar»; la parte de la OS sigue «Pendiente» hasta que se confirma. «Cobrar al paciente $ X» lo vuelve a poner con el
+  monto que pague la diferencia. Gate = el de cobrar (P1 = a). Sin arancel, texto libre o Particular → rechazo con el
+  motivo (P2 = a). La diferencia la carga la recepción (P3 = a ahora).
+- **4B → Bloque C con C-REP (M30).** Marca propia `copagoInsurerAt`, lo que pagó la OS (`insurerPaidCents`), diferencia
+  automática (P4, rec.: arancel + copago) y listado «Pendiente de la OS» entre pacientes. SQL propuesto en la
+  investigación §4B.
+- **F1 → Bloque C.** Ejercicios con hasta 10 fotos ordenables, peso y descanso (`PatientExerciseShare` no los tiene),
+  ejercicios propios del profesional (REQ3), link corto público y envío por WhatsApp con imagen. Lleva migración (M30+)
+  y prototipo primero.
+
+| ID | Sev. | Dónde | Estado | Qué |
+|---|---|---|---|---|
+| F2R-1 | media | `lib/booking-insurer-defer-logic.ts:184` · `lib/validation.ts:238` | 🟡 borde conocido (C, 4B) | Se pasa a la OS y después se **cambia el paciente** a uno Particular (o pierde la OS): el override 0 persiste, el turno queda sin «Por cobrar» ni OS pendiente y la UI no ofrece «Cobrar al paciente» (exige cobertura de OS). La plata se pierde de vista. En [QA «F2»](QA.md). 4B lo cierra con la marca propia |
+| F2R-2 | baja | `lib/booking-insurer-defer-logic.ts:167-169` | 🟡 borde conocido | El sentido `patient` no mira la cobertura: por RPC, quien cobra puede poner un copago X en cualquier turno suelto impago con copago $ 0. Acotado (gate de cobrar, desde 0, con audit). Es el escape de F2R-1: se deja así a propósito |
+| F2R-3 | baja | `components/agenda/booking-drawer/collect-form.tsx:205` | 🟢 F2-U | `selected` se apaga si la opción desaparece |
+| F2R-4 | baja | `components/agenda/booking-drawer/index.tsx:306` | 🟢 integrador | El drawer adopta `copagoCents` del cambio |
+| F2R-5 | baja | `collect-form.tsx` (`useGuardedSaver`) | 🔵 C | `/sala` usa `useGuardedSaver` y no `useSaveAction` (sin control de flujo de Next, telemetría ni `netMode`). Pasar a `useSaveAction` mockeando `@/lib/two-factor` en las 8 suites de `/sala` |
+| F2R-6 | baja | `components/agenda/booking-drawer/billing-rows.tsx:129` | 🔵 C | `<=` en vez de `<` para el override local de la fila |
+| F2R-7 | baja | `lib/booking-insurer-defer.ts:199-210` | 🔵 C | El replay y el stale van antes del gate: mover `actorCapsInTx` + `canSetCopagoPayer` antes del paso 3 |
+| F2R-8 | baja | `tests/unit/render/f2-insurer-defer-ui.test.tsx` | 🔵 C | Render tests estáticos: falta un test de hook (`renderHook`) de `submitInsurer` y de la compuerta |
+| F2R-9 | baja | `components/agenda/booking-drawer/copago-payer.ts:95,104` | 🔵 C | En Facturación una OS de texto libre con arancel 0 dice «Lo cubre la obra social»; además, el cable de la agenda no distingue texto libre de catálogo (el server lo rechaza con `freeText`) |
+
 
 ### Resumen del checklist (al 2026-09-29)
 
 > **Histórico.** Los conteos son del 29-sep y no se recuentan: el estado vivo está en cada tabla de ronda (la última,
-> «Ronda CF5»).
+> «Ronda F2»).
 
 93 filas en total (26 confirmados + 62 menores + 5 ítems nuevos). No incluye los hallazgos de la
 auditoría del 23-sep ni los de A2/A3 (tabla de arriba). *Los conteos de abajo son del 29-sep; los cierres

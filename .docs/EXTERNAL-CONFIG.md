@@ -13,7 +13,7 @@
 
 Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 
-> **Estado al 11-nov-2026.** Prod viva con un cliente desde el reset del 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md)):
+> **Estado al 12-nov-2026.** Prod viva con un cliente desde el reset del 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md)):
 > ya están hechos el dominio, Resend con `EMAIL_FROM` (el build de Production los exige desde HD-6), la URL Configuration
 > de Supabase, los buckets privados, la Data API, `CRON_SECRET` (desde el 16-oct; obligatorio desde CF4), `SECRET_BOX_KEYS`,
 > el realtime (`REALTIME_DRIVER=supabase`), el catálogo y el superadmin. **Pendiente de Martin, en este orden:**
@@ -24,6 +24,10 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >    diferido) → TV real (§0.15). **Upstash (§4) diferido por Martin (09-nov)** hasta el final.
 > 5. **MB2** (§0.19): nada nuevo en consolas. Con su push, después del Bloque C: confirmar `NEXT_PUBLIC_APP_URL` y
 >    hacer el QA en dispositivos reales.
+>    El push de MB2 también lleva **F2** (sin migración, nada en consolas).
+> 6. **PP** (§0.20): M27 + M28 con su runbook, después `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions; antes de
+>    prender el código del portal (`PORTAL_AUTH_MODE=otp`): **Node 22 en Vercel**, «Email OTP Length» = 8 y el rate limit
+>    de «token verifications» en Supabase, Google y Meta, y `diagnose-auth` S13-S19 en verde.
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 
@@ -249,7 +253,7 @@ Tanda A»](AUDIT.md), [SECURITY §17 y §20.1](SECURITY.md); QA en [QA «Tanda A
 | `SUPERADMIN_2FA_BYPASS` | Vercel → Production | Formato `<tu userId>@AAAA-MM-DD` (fecha de vencimiento, inclusive, hora AR; **≤ 30 días**, recomendado 14). El userId es el de Supabase → Authentication → Users. Una entrada mal escrita o a más de 30 días se ignora (log `2fa.bypass_ignored`) y la 2FA sigue pidiéndose. No aplica con `PLATFORM_MFA_ENFORCEMENT=enforce`. Mientras dure, **con tu contraseña sola se opera Plataforma entera**: contraseña única. Cambiar o apagar la 2FA y sumar un factor siguen pidiendo el código. Al terminar, borrarla y redeploy (o dejar que venza: la banda desaparece sola) |
 | `SUPABASE_JWT_SECRET` | Vercel → Production | Ya re-pegado por Martin el 18-oct sin Enter al final (H-RT1). Verificar: `/plataforma/sistema` → huella del secreto = la que imprime `scripts/realtime-verify.ts` en local, y «espacios o saltos de línea al borde: no» |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Vercel → Production | Revisar que no tenga salto de línea al final: el server la recorta, pero la copia que el build inlinea en el navegador **no** (se usa como `apikey` del socket). Si se re-pega, redeploy |
-| Node 22 en Vercel | Vercel → Settings → General → Node.js Version | Opcional: «Probar desde el servidor» de `/plataforma/sistema` necesita el `WebSocket` global de Node 22. En Node 20 dice «no disponible en este runtime» (no rompe nada). Probarlo primero en un Preview, que hoy comparte la DB de prod: solo deploy, sin QA de escritura |
+| Node 22 en Vercel | Vercel → Settings → General → Node.js Version | **Obligatorio antes de prender el código del portal (PP, §0.20):** con Node 20 el canje del código falla en silencio. Además, «Probar desde el servidor» de `/plataforma/sistema` necesita el `WebSocket` global de Node 22 (en Node 20 dice «no disponible en este runtime»). Probarlo primero en un Preview, que hoy comparte la DB de prod: solo deploy, sin QA de escritura |
 | Skew Protection | Vercel → Settings → Advanced | Opcional, si el plan lo permite: evita el «Hay una versión nueva · Recargá» en pestañas y PWA abiertas durante un deploy |
 
 **Query de holds trabados (solo lectura):**
@@ -634,6 +638,28 @@ Martin, 11-nov). Lo que queda de Martin:
 | Redirigir `kinesoft.vercel.app` → www (308) | Vercel → Domains | Pendiente de §2. Una PWA instalada desde ese origen queda atada a él: no comparte la sesión ni los avisos con la del dominio |
 | Navegador de las PCs de los consultorios | Consultorios | Chrome/Edge ≥ 105 o Safari ≥ 16: el modo tablet y las hojas usan `:where()` y `:has()` (plan §33.7) |
 | QA en dispositivos reales | iPhone, Android, PC a 1024×768 y 1280×1024 con modo tablet, Mac Safari | [QA «MB2»](QA.md): instalar, barra con el teclado, pie de «Nuevo turno», «Agregar a mi calendario» de Apple con la app instalada (fila 30), riel con «Más» a 1024×625 forzado, ficha rápida, sugerencia de tablet y guía de instalación. Con el push |
+
+### <a id="pp"></a>0.20 PP — Portal del paciente (11/12-nov-2026) 🔴 pendiente de Martin
+
+PP trae **dos migraciones** (M27 + M28, [RUNBOOK](MIGRACIONES-RUNBOOK.md): `--pre` → backup → `db:prod:deploy` →
+`--post`, **antes** del deploy de código) y sale **con todo apagado**: `PORTAL_AUTH_MODE` sin setear (= `link`, el link
+mágico de siempre), plazos del portal en NULL («Escribile al consultorio») y `planPaymentMode = PER_BOOKING` (sin «Pagar
+el plan» en el portal). El pago desde el portal anda solo con `MP_CONNECT_MODE` en `sandbox` o `live`. Lo que queda de
+Martin, en este orden:
+
+| Qué | Dónde | Cuándo / cómo |
+|---|---|---|
+| `CRON_SECRET` + `CRON_HOURLY_URL` | GitHub → el repo → Settings → Secrets and variables → Actions | Después del push. Secret `CRON_SECRET` = **el mismo valor** que el de Vercel Production; secret o variable `CRON_HOURLY_URL` = `https://www.consultorio-online.com/api/cron/hourly`. Lo usa `.github/workflows/cron-hourly.yml` (`"7 9-15 * * *"` UTC = 06:07-12:07 AR, solo desde `main`) para el aviso del mismo día (D-PP-26: en Vercel Hobby los crons corren una vez por día a hora inexacta). Sin los dos, el workflow falla con «Faltan CRON_SECRET o CRON_HOURLY_URL» y el aviso no sale (el resto del portal anda). Verificar: Actions → «cron-hourly» → Run workflow → verde |
+| **Node 22** | Vercel → Settings → General → Node.js Version | **Antes de `PORTAL_AUTH_MODE=otp`** (AUDIT fila 143). Con Node 20 supabase-js tira al crear el cliente del canje («Node.js 20 detected without native WebSocket support») y el ingreso por código **falla en silencio** en el server. Fijar también `engines.node: ">=22"` en `package.json` (hoy no está). Probar primero en un Preview (comparte la DB de prod: solo deploy, sin QA de escritura) |
+| «Email OTP Length» = **8** | Supabase → Authentication → Providers → Email | Antes de `otp`. La app admite 6 a 8 (PP-ZF1); 9 y 10 no (el puerto lo trata como `config` y no manda nada). **No tocar «Email OTP Expiration»** (3600 s): la comparten las invitaciones y los links del staff; los 10 min del portal los pone la app |
+| Rate limit de «token verifications» | Supabase → Authentication → Rate limits | Bajarlo (canjes de `/verify` por IP). **El tope de 5 intentos y los 10 min son de la app** (`PortalOtpChallenge`) y **no cubren** el canje directo contra GoTrue con la anon key, que es pública: contra eso solo quedan el largo del código y este rate limit (ZA-1, SECURITY §30) |
+| Google (portal) | Google Cloud + Supabase (§8) | Consentimiento «Consultorio Online», redirect `https://<ref>.supabase.co/auth/v1/callback` y `/auth/callback**` en Redirect URLs. El mismo provider sirve al staff y al portal |
+| Facebook (portal) | Meta + Supabase (§0.6, pasos 1-7) | App Consumer con Facebook Login, dominios, `/privacidad`, `/terminos` y la URL de **eliminación de datos** = `https://www.consultorio-online.com/privacidad#eliminar-cuenta`, pasar a **Live**, App ID y secret en Supabase. Probar una cuenta de Facebook sin email (la app la rechaza con `oauth_no_email`). El ingreso del portal ofrece Google **y** Facebook (decisión 1); el staff sigue solo con Google |
+| `diagnose-auth` S13-S19 | Local, con Node ≥ 22, contra Supabase real | `npx dotenv -e <env del proyecto> -- npx tsx --conditions=react-server scripts/diagnose-auth.ts --email <descartable> --confirm=<ref>` (pide también `NEXT_PUBLIC_SUPABASE_ANON_KEY` para el canje). S13-S17 + S16n = el código (emisión, canje, un solo uso, invalidación, 60 s); **S18** = el código de un link de recovery no entra por el canje del portal; **S19** = el largo configurado (WARN si es 6). Antes, en seco: `… scripts/diagnose-auth.ts --fake --otp-length 8` (contra `tests/helpers/gotrue-fake.ts`) |
+| `PORTAL_AUTH_MODE=otp` | Vercel → Production + redeploy | Recién con todo lo de arriba en verde y el QA «PP» en un iPhone real ([QA «PP»](QA.md)) |
+| `NEXT_PUBLIC_APP_URL` = `https://www.consultorio-online.com` | Vercel → Production (verificar) | Los links de los mails del paciente (gestión, reclamo, `.ics`), la URL del cron y la guía de instalación salen de ahí (§0.19) |
+| Plazos y cobro de planes de TMP | Configuración › General › «Portal del paciente» y «Cobros online» (el Titular) | Después del deploy: TMP elige sus plazos (propuesta: 24 h cancelar, 12 h reprogramar) y su modo de cobro de planes (R10). Los demás consultorios ven el aviso «Configurá los plazos del portal» en Inicio |
+| `LEGAL_VERSION` | `lib/legal.ts:12` | **Decisión abierta** ([AUDIT fila 48](AUDIT.md#pp-decisiones)): la plataforma pasa a guardar datos de la cuenta del paciente y suma las cookies `ks_bm` y `ks_claim`. Rec.: no subirla por las cookies; decidirlo con el abogado junto con el texto de «Eliminar mi cuenta» (fila 146) |
 
 ### 1. Hosting / plataforma de despliegue — Vercel
 - **Qué configura:** proyecto en Vercel (región `gru1` ya fijada en `vercel.json`); env vars de prod;

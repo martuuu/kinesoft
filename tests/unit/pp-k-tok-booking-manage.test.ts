@@ -434,6 +434,23 @@ describe("[PP-INT-W4-2] Referrer-Policy de la gestión del invitado en next.conf
       expect(effective(rules, p, "Referrer-Policy"), p).toBe("strict-origin-when-cross-origin");
     }
   });
+  // Hallazgo 150 (PP-Z): las otras tres routes que redirigen con un token en la URL de entrada (el reclamo del portal,
+  // el confirm de Supabase y el callback de OAuth de MP) mandaban su propio `no-referrer` → dos valores. Ahora también
+  // viven en la config y las routes ya no lo mandan (sus tests de integración piden `toBeNull()`).
+  it("[PP-ZF4-1] reclamar, auth/confirm y el callback de MP → no-referrer desde la config", async () => {
+    vi.doMock("@sentry/nextjs/config", () => ({ withSentryConfig: (cfg: object) => cfg }));
+    const mod = await import("../../next.config.mjs");
+    const rules = await (mod.default as { headers: () => Promise<Rule[]> }).headers();
+    for (const p of ["/portal/reclamar", "/auth/confirm", "/api/mp/oauth/callback"]) {
+      expect(effective(rules, p, "Referrer-Policy"), p).toBe("no-referrer");
+    }
+    for (const p of ["/auth/confirm/continuar", "/portal/reclamarx", "/api/mp/oauth/start", "/auth/callback"]) {
+      expect(effective(rules, p, "Referrer-Policy"), p).toBe("strict-origin-when-cross-origin");
+    }
+    for (const f of ["app/(portal)/portal/reclamar/route.ts", "app/auth/confirm/route.ts", "app/api/mp/oauth/callback/route.ts"]) {
+      expect(readFileSync(f, "utf8"), f).not.toMatch(/["']referrer-policy["']\s*[:,]/i);
+    }
+  });
 });
 
 describe("[PP-KTOK10] comparación en tiempo constante", () => {

@@ -96,7 +96,8 @@ describe.skipIf(!RUN)("/auth/confirm · GET no consume, POST canjea", () => {
     expect(location(r)).toBe(`/auth/confirm/continuar?token_hash=${HASH}&type=signup&next=%2Fonboarding`);
     // El token viaja en la URL: ni cache intermedio ni Referer a otro sitio.
     expect(r.headers.get("cache-control")).toBe("no-store");
-    expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+    // El no-referrer lo pone `next.config.mjs` ([PP-ZF4-1], hallazgo 150): la route ya no lo manda (salían dos valores).
+    expect(r.headers.get("referrer-policy")).toBeNull();
   });
 
   it("GET con next ajeno: el next ya sale saneado hacia continuar", async () => {

@@ -323,6 +323,21 @@ describe("[PP-UI-AUTH9] /portal/incorporacion", () => {
     expect(pre).toMatch(/id="ob-firstName"[^>]*value="Lu"/);
     expect(pre).toMatch(/id="ob-documentId"[^>]*value="34567890"/);
   });
+
+  // Hallazgo 158 (W4R-4): todo el portal redirige a la incorporación hasta completarla; quien entró con la cuenta
+  // equivocada tiene que poder salir sin cargar DNI ni borrar cookies. POST nativo a la salida de sesión (sin JS),
+  // fuera del form de los datos (un form anidado no es HTML válido) y con target de 44 (`linkBtn`).
+  it("[PP-ZF4-2] «Usar otra cuenta» debajo de «Ingresaste como…»: POST a la salida de sesión con next al hub", async () => {
+    me();
+    const h = await html(OnboardingPage({}));
+    const at = h.indexOf("Ingresaste como lucia@test.local");
+    const m = /<form action="\/api\/auth\/sign-out\?next=%2Fportal" method="post"[^>]*>\s*<button type="submit" class="([^"]*)"[^>]*>Usar otra cuenta<\/button>\s*<\/form>/.exec(h);
+    expect(m, h.slice(at)).not.toBeNull();
+    expect(m!.index).toBeGreaterThan(at);
+    expect(m![1]).toContain("linkBtn");
+    // No anidado: el form de los datos («Crear mi cuenta») cierra antes de que abra el de la salida.
+    expect(h.slice(h.indexOf("Crear mi cuenta"), m!.index)).toContain("</form>");
+  });
 });
 
 describe("[PP-UI-AUTH10] /portal/bienvenida", () => {

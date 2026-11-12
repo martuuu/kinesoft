@@ -12,6 +12,7 @@
 import { useState } from "react";
 import { useLightSave } from "@/hooks/use-light-save";
 import { completePortalOnboarding } from "@/app/(portal)/portal/incorporacion/actions";
+import { hubHome } from "@/lib/portal-paths";
 import s from "./auth.module.css";
 
 export type OnboardingInitial = {
@@ -80,6 +81,7 @@ export function OnboardingForm({
   const general = errs._ ?? save.thrown;
 
   return (
+    <>
     <form className={s.stack} noValidate action={submit}>
       <div className={s.row2}>
         <div className={s.field}>
@@ -132,7 +134,18 @@ export function OnboardingForm({
       <button type="submit" className={`${s.btn} ${s.primary}`} aria-disabled={save.busy || undefined}>
         {save.isBusy("save") ? "Guardando…" : "Crear mi cuenta"}
       </button>
-      <p className={s.tiny}>Ingresaste como {email}</p>
     </form>
+    {/* Hallazgo 158 (W4R-4): todo el portal redirige acá hasta completar los datos; quien entró con la cuenta
+        equivocada (otro Google / Facebook) necesita salir sin cargar DNI ni borrar cookies. POST nativo a la salida de
+        sesión existente (molde `hub-states.tsx`), sin JS; va FUERA del form de los datos porque un form no se anida. */}
+    <div className={s.stack} style={{ gap: 0, alignItems: "center", marginTop: 4 }}>
+      <p className={s.tiny}>Ingresaste como {email}</p>
+      <form action={`/api/auth/sign-out?next=${encodeURIComponent(hubHome())}`} method="post">
+        <button type="submit" className={s.linkBtn}>
+          Usar otra cuenta
+        </button>
+      </form>
+    </div>
+    </>
   );
 }

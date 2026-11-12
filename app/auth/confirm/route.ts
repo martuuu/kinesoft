@@ -61,9 +61,10 @@ export async function GET(req: Request) {
   const params = parseConfirmParams((k) => url.searchParams.get(k), allowedOrigins(url));
   if (!params) return invalid(url);
   const res = NextResponse.redirect(new URL(confirmContinuePath(params), url.origin), 303);
-  // El token viaja en la URL: que ningún intermediario lo cachee ni salga como Referer a otro sitio.
+  // El token viaja en la URL: que ningún intermediario lo cachee ni salga como Referer a otro sitio. El
+  // `Referrer-Policy: no-referrer` lo pone `next.config.mjs` (`tokenRedirectReferrerPaths`): mandado acá salían dos
+  // valores (Next agrega los de la route después del global; hallazgo 150).
   res.headers.set("Cache-Control", "no-store");
-  res.headers.set("Referrer-Policy", "no-referrer");
   return res;
 }
 

@@ -191,10 +191,22 @@
     ROADMAP. «MB2-*» no son las sesiones «MB-0a…» de MB (16-oct). «R-MB-01..33» = hallazgos del relevamiento mobile.
     «C-MB2-*» y «C-PP1..6», «C-PP-M1..M5» son sus contratos (no los C1-C14 de Planes); «D-MB2-n» y «D-PP-n» sus
     decisiones con default; decisiones de Martin 1-9 en AUDIT «Ronda MB2+PP». IDs de test `[MB2-<X><n>]` / `[PP-<X><n>]`.
-    «S13..S17» de `scripts/diagnose-auth.ts` son supuestos del OTP. ADR-042 = UI tier, ADR-043 = identidad del paciente,
+    «S13..S17» (y S16n) de `scripts/diagnose-auth.ts` son supuestos del OTP; «S18» = el código de un link de recovery
+    del staff y «S19» = el largo configurado del código (PP-ZF1). ADR-042 = UI tier, ADR-043 = identidad del paciente,
     ADR-044 = autogestión, reintegro automático y cobro por plan, ADR-045 = PWA y marca del consultorio. «Hub» = `/portal`
     (marca de la plataforma); «contexto de consultorio» = `/portal/c/<slug>` (solo su marca). «Modo tablet» / «UI tier»
     = cookie `ks_ui` por dispositivo. «Atención a domicilio» = planning aparte (no confundir con el domicilio como dato).
+    - Cierre de PP: «W4R-1..7» son hallazgos del revisor del diff de PP-W4; «W5-EA-n», «W5-EB-n», «W5-MTX-n» y
+      «W5-PERF-n» son hallazgos de las sesiones E2E-a, E2E-b, MTX y PERF de W5 (filas 162-172 de `pp-hallazgos.md`).
+      «ZA-1..6» y «ZB-1..17» de PP-Z son de sus revisores. «PP-ZF1..ZF4» son los fixers de PP-Z: **no** son los ZF de
+      T4, T6/T7, PV, CF, CF2, CF3, CF4 ni MB2, ni TP-ZF. IDs de test `[PP-ZG-*]` = gate de PP-Z (`tests/e2e/pp-zg.spec.ts`).
+      «H-OTPP-n», «H-PPA-n», «H-PPB-n», «H-PWA-n», etc. son handoffs de `pp-handoffs.md`, no hallazgos H1-H6.
+      «ppc …» = filas del Bloque C que dejó PP (como «mb2c …» las de MB2).
+  - **Feedback del 12-nov (socio y cliente):** «F1» = ejercicios con fotos para compartir (→ Bloque C) y «F2» = «Por
+    cobrar → Obra social» (3A sin migración, ✅; 4B con **M30** en el Bloque C). **No** son los fixers F1/F2/F3a de P3.Z,
+    ni el codemod «F2» de VX, ni F-a..F-e de la Ola F. «F2R-1..9» son hallazgos del revisor del diff de F2 (AUDIT
+    «Ronda F2»); «3A» / «4B» son las opciones de `wip-20/f2-obra-social-investigacion.md` y «P1..P4» sus preguntas
+    (no las P1-P7 del cobro por plan de PP). IDs de test `[F2-n]` (server) y `[F2-U<n>]` (render).
   - «Plan» choca en tres sentidos: plan de tratamiento, plan SaaS del tenant y plan de la obra social.
   - «Vertical» (`Tenant.vertical`: General / Kinesiología) es el tipo de consultorio: no es la «disciplina» de un
     servicio o plan (Kine / Osteo) ni el plan SaaS (`Tenant.plan`). «Kine PRO» = vertical Kinesiología + plan PRO.

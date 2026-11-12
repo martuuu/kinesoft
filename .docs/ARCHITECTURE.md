@@ -1529,8 +1529,9 @@ See §Agenda profesional y catálogo (B-pre). Adjusts the plan's §11.3.
   - `public/sw.js` (`ks-sw-v2`) precachea **solo** `offline.html` y un ícono. En `fetch` responde únicamente
     navegaciones GET del mismo origen: red (con *navigation preload*) y, si falla, «Sin conexión»; todo lo demás (RSC,
     `/api`, actions, POST, estáticos) va directo a la red sin pasar por el SW. Sin caché offline de pantallas.
-  - Se registra solo en `AppShell` y `PlatformShell` (MB-D5), nunca en el root, landing, turnero ni portal (cero bytes
-    en superficies públicas), y nunca en `next dev`. `updateViaCache: "none"` + `Cache-Control: no-store` en `/sw.js` +
+  - Se registra en `AppShell` y `PlatformShell` (MB-D5) y, desde PP, en el shell del portal **con sesión** (hub y
+    consultorio; enmienda de MB-D5 para los avisos del paciente). Nunca en el root, la landing, el turnero ni el ingreso
+    del portal, y nunca en `next dev`. `updateViaCache: "none"` + `Cache-Control: no-store` en `/sw.js` +
     `skipWaiting`/`clients.claim`: cada deploy toma el SW nuevo en la próxima carga.
   - El matcher del middleware deja afuera `sw.js`, `manifest.webmanifest`, `offline.html` e `icons/` (si pasaran,
     saldrían `private, no-store` con cookie o 503 con mantenimiento y la instalación fallaría). Íconos por `next/og` en
@@ -1538,7 +1539,7 @@ See §Agenda profesional y catálogo (B-pre). Adjusts the plan's §11.3.
   - Interruptor `NEXT_PUBLIC_PWA=off` (MB-D6): desregistra en el próximo load; requiere redeploy
     ([EXTERNAL-CONFIG §0.7](EXTERNAL-CONFIG.md)).
 - **Consecuencias.** Sin conexión no se ve nada de la app (a propósito). Los avisos push llegaron con ADR-034/039 y la
-  guía de instalación con ADR-045 (MB2); el badge y el portal instalable siguen pendientes (PP). Lo verifican `tests/unit/pwa-*.test.ts` (matcher con el `getMiddlewareMatchers` del
+  guía de instalación y el portal instalable con ADR-045 (MB2 y PP); el badge sigue pendiente. Lo verifican `tests/unit/pwa-*.test.ts` (matcher con el `getMiddlewareMatchers` del
   build, contenido del SW) y el QA manual de instalación ([QA «MB»](QA.md)).
 
 ### ADR-023 — Directorio: snapshot compacto con tag global, fichas `force-static` (status: ACCEPTED, DIR, 16-oct-2026)
@@ -2206,6 +2207,9 @@ y M21 aplicadas antes del push, [RUNBOOK «M21 en prod»](MIGRACIONES-RUNBOOK.md
 
 ### ADR-033 — Caja y reparto entre profesionales (status: ACCEPTED, CF2, 02-nov-2026)
 
+> **Enmienda PP (12-nov):** el pago de un plan y sus asignaciones (Caja una vez por la cuenta que cobró, Reparto por
+> quien atendió con «A transferir») están en ADR-044.
+
 **Contexto.** La Secretaria cobra con medio de pago, pero no había un «Cobrado hoy» por profesional en ningún lado, y
 los consultorios con un kine que le pasa un % a otro (el titular, en general) lo calculaban a mano. Martin (decisión 4,
 §29.1): el reparto es **completo, incluida la OS, configurable por regla** (cada profesional elige sobre cuáles de las 3
@@ -2438,8 +2442,9 @@ lee cookie (500 en ISR), robots bloqueaba por prefijo y el logo vive en un bucke
   dirección), obras sociales y el contacto **del consultorio**. Nunca el WhatsApp de un profesional ni el email de
   nadie (`publicEmail` se edita pero no se publica). Invalidación `revalidateTag(CLINIC_SITES_TAG)` post-commit en
   «Sitio web», logo, nombre/contacto, suspensión, precio, `showPublicPrice`, servicios, OS y sedes.
-- **Logo público versionado** (`/<slug>/logo?v=<logoUpdatedAt ms>`): baja los bytes por el canal service con la sede
-  publicada **o con el turnero abierto** (CF3b PH-S: el turnero pinta el logo sobre la foto de cada profesional,
+- **Logo público versionado** (`/<slug>/logo?v=<logoUpdatedAt ms>`): **enmienda PP (D-PP-15, H-ID-1, 11-nov):** sirve
+  para todo consultorio ACTIVO (`publicSurfacesOpenFor`; suspendido o de baja → 404), porque el portal, los mails y el
+  ícono de la PWA del consultorio lo usan sin sede ni turnero. Antes: con la sede publicada **o con el turnero abierto** (CF3b PH-S: el turnero pinta el logo sobre la foto de cada profesional,
   `PublicClinic.logoUrl`, aunque el consultorio no haya prendido su sede; esa rama lee por slug sin cache para que un slug
   basura no deje entradas), revalida magic bytes y tope, y sirve `public, max-age=31536000, s-maxage=31536000,
   immutable` **solo** con el `?v` vigente. Sin `v` o con otro → **308** a `?v=<vigente>` (`max-age`/`s-maxage` 5 min)
@@ -2636,6 +2641,9 @@ Plan §31, hallazgos en AUDIT [«Ronda CF4»](AUDIT.md#ronda-cf4). Migración **
 D-CF4-1..11 (plan §31.12).
 
 ### ADR-039 — Avisos push por evento (status: ACCEPTED, CF4, 09-nov-2026)
+
+> **Enmienda PP (12-nov):** avisos al **paciente** (push o mail, aviso del mismo día por GitHub Actions) en ADR-045,
+> parte de PP.
 
 **Contexto.** CF2 (ADR-034) avisa solo los turnos online. Martin (decisión 7 del 09-nov) pide 4 eventos más,
 configurables por persona: turno nuevo para vos, turno cancelado o movido, llegó tu paciente y paciente nuevo.
@@ -2950,8 +2958,7 @@ del mapa de calor con overrides por paleta (violet/coral) en el Mes y en Ocupaci
 Plan §33a (tanda 33a del plan §33 «MB2 + PP»), hallazgos en AUDIT [«Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp). **Sin
 migración.** Commits `58ad790`/`00ae0d5` (Ola 0) → `7fd8342` (W1) → `737d9b9` (W2) → `bb07cf6` (W3) → `572d0dd` (Z), sin
 push. Contratos C-MB2-* y C-CAL (plan §4.1 y §1b); decisiones D-MB2-1..17 confirmadas en el gate del 10-nov, con
-D-MB2-1 (barra) y D-MB2-13 (agenda del celular) enmendadas. ADR-043 (identidad del paciente) y ADR-044 (autogestión y
-cobro por plan) quedan reservados para PP.
+D-MB2-1 (barra) y D-MB2-13 (agenda del celular) enmendadas. ADR-043 y ADR-044 son de PP (sección «PP», abajo).
 
 ### ADR-042 — UI tier: modo tablet por dispositivo (status: ACCEPTED, MB2, 10/11-nov-2026)
 
@@ -3051,7 +3058,7 @@ decidir por ancho, y la misma persona usa también el celular y una notebook. Ha
 - Requiere `:where()` (Chrome 88) y, por el FAB y las hojas, `:has()` (Chrome ≥ 105 / Safari ≥ 15.4): hay que
   confirmar el navegador de las PCs de los consultorios (plan §7).
 
-### ADR-045 — PWA instalable y marca del consultorio (status: ACCEPTED para el staff, MB2, 10/11-nov-2026; la parte del portal, pendiente de PP)
+### ADR-045 — PWA instalable y marca del consultorio (status: ACCEPTED, MB2 10/11-nov-2026 para el staff y PP 11/12-nov para el portal)
 
 **Contexto.** La PWA del staff existe desde MB (ADR-022), pero nadie la instala: el navegador no lo ofrece solo y en
 iPhone hay que saber el camino (Safari › Compartir › «Agregar a inicio»), justo donde los avisos push solo funcionan con
@@ -3073,8 +3080,8 @@ MB2+PP).
   - Los pasos van en listas numeradas, siempre con `BRAND_NAME`.
 - **`beforeinstallprompt`.** `components/pwa/install-prompt.ts` lo captura (`captureInstallPrompt`) desde
   `sw-register.tsx`, que lo llama al evaluarse; también escucha `appinstalled` y deja el dispositivo como instalado. Con prompt guardado el botón dice «Instalar» y llama al diálogo nativo
-  (`promptInstall`, `useCanPromptInstall`); sin prompt, la guía muestra los pasos de la plataforma. El portal no monta
-  `SwRegister`: llama `captureInstallPrompt` en su propio layout.
+  (`promptInstall`, `useCanPromptInstall`); sin prompt, la guía muestra los pasos de la plataforma. El portal con
+  sesión también monta `SwRegister` (PP, abajo).
 - **Cuándo se abre** (D-MB2-6). Sola, una vez por dispositivo al primer ingreso, después de 3 s quieto, y solo si se
   cumple todo esto:
   - el host es el **canónico**, es decir el de `NEXT_PUBLIC_APP_URL` (`www.consultorio-online.com`, MB-D9 retirado);
@@ -3092,8 +3099,7 @@ MB2+PP).
     el logo del consultorio activo.
   - El shell del staff no lleva crédito de la plataforma (D-MB2-8). Manifest e íconos del staff sin cambios, sin
     screenshots en el manifest ni splash de iOS (D-MB2-14).
-- **Pendiente de PP:** marca del consultorio en el portal (`/portal/c/<slug>`), manifest por consultorio, una sola
-  instalación (D-PP-16) y dedupe de push.
+- **Parte del portal: en «PP», más abajo** (manifest por consultorio, una sola instalación, 404, errores y chunks).
 
 **Consecuencias.**
 - Fuera del host canónico la guía no se abre sola. Hoy `kinesoft.vercel.app` sigue sirviendo prod sin redirigir
@@ -3125,8 +3131,11 @@ MB2+PP).
   - Ubicación: sede + dirección; un turno sin sede usa la principal, como la agenda. El drawer recibe
     `locationAddresses` para que Google lleve lo mismo.
   - Un turno cancelado sale `STATUS:CANCELLED` con el mismo UID.
-- **Paciente (PP).** Rutas del grupo turnero (`/booking/<id>/ics`), con la cookie de gestión o la sesión del paciente;
-  título «Turno en <Consultorio>», sin PHI.
+- **Paciente (PP).** `app/(booking)/booking/[id]/ics/route.ts`, con la sesión del paciente, la cookie de gestión o
+  `?t=` de solo lectura desde el mail (token `.ics` con dominio propio, `no-referrer`, `no-store`; un token viejo da
+  404). Título «Turno en <Consultorio>», sin PHI. PP **no** sumó el contador de reprogramaciones: la SEQUENCE sigue
+  saliendo de `icsSequenceFromVersion` en las dos routes. Google Calendar no actualiza un evento creado por link: al
+  reprogramar, el mail pide borrar el anterior (el `.ics` sí se reemplaza por UID + SEQUENCE).
 
 ### Módulos nuevos de MB2
 
@@ -3144,6 +3153,223 @@ MB2+PP).
 | `components/fichas/ficha-quick-logic.ts` (`fichaDrawerVariant`) | Ficha rápida en el celular (C-MB2-HC: textarea plano, `plainTextToHcDoc`, misma action) |
 | `components/agenda/agenda-toolbar-sheets.tsx` · `components/agenda/booking-modal/day-chips.ts` | Hojas del celular (selector de día con días bloqueados, «⋯» con vista y leyenda) y chips de día de «Nuevo turno» |
 | `components/patients/profile/breadcrumbs.tsx` · `hero.module.css` · `components/patients/scroll-fade.ts` | Perfil y Pacientes en celular y tablet |
+
+
+## PP (11/12-nov-2026): portal del paciente
+
+Plan §33b (tanda 33b del plan §33 «MB2 + PP»; copia en `wip-20/plan-33-mb2-pp.md` §5), hallazgos en AUDIT
+[«PP ✅»](AUDIT.md#pp-cierre). **Migraciones M27 `pp_portal_paciente` y M28 `pp_cobro_plan`.** Commits `9128c60` (W0a) →
+`87ac7f6` (W0b) → `9a9b4f4` (W1) → `f3999be` (W2) → `c418ff5` (W3) → `7263315` (W4) → `1072e46` (W5) → `96ea521` (Z) +
+PP-ZF4, sin push. Contratos C-PP1..6 y C-PP-M1..M5 (literales en el plan §5.2/§5.3), decisiones D-PP-1..26 y P1-P7 del
+gate (§1b). Dos contextos: el **hub** `/portal` (marca de la plataforma: próximos turnos de todos los consultorios,
+Consultorios, Perfil y Ajustes) y el **consultorio** `/portal/c/<slug>` (solo su logo, su nombre y su `data-palette`:
+Inicio, Turnos, Tratamiento, Pagos y Perfil). Toda URL del portal sale de `lib/portal-paths.ts` (ratchet
+`pp-portal-paths-ratchet`): pasar a subdominios mañana es reescribir ese módulo, la cookie de dominio y el middleware.
+
+### ADR-043 — Identidad del paciente: código por email, Google y Facebook, reclamo y link de gestión (status: ACCEPTED, PP, 11/12-nov-2026)
+
+**Contexto.** Hasta PP el paciente entraba con un link mágico (ES4). Martin pidió (decisión 1) un código de 6 dígitos
+sin contraseña, más Google y Meta; quien saca turno en el turnero sin cuenta tiene que poder gestionarlo y, si después
+crea la cuenta, quedarse con la ficha que el turnero creó, sin abrirle a nadie la ficha de otro.
+
+**Decisión.**
+- **Quién autoriza (C-PP1).** En el portal autorizan solo `requirePortalPatient(slug)` (por `(tenantId, userId)`) o,
+  para un invitado, la cookie de gestión de **un** turno. Nunca el email. Una sola regla de cuenta,
+  `portalAccountDenial` (`lib/portal-identity-internal.ts`): una cuenta con Membership, superadmin o deshabilitada no es
+  paciente, ni para autorizar, ni para vincular, ni para reclamar, ni para recibir un código o un link mágico (fila 74:
+  el link de siempre también abría la sesión de un superadmin con ficha). Todo match por email vive solo en
+  `portal-auth-internal.ts` (a quién mandar el código) y `portal-link-internal.ts` (vínculo y reclamo).
+- **Código por email (C-PP2), sin plantilla nueva de Supabase.** `admin.generateLink` ya trae `properties.email_otp`; el
+  mail lo mandamos nosotros con la marca de la plataforma (PP0-d) y se canjea con `verifyOtp({ type: "email" })`.
+  - Contadores en base (`PortalOtpChallenge`, SERVICE_ONLY, M27; nunca guarda el código): 3 pedidos por hora por
+    `emailKey`, 10 por `ipKey` (HMAC `kinesoft:portal-otp:v1`), reenvío a los 60 s, advisory lock por `emailKey`, TTL de
+    10 min puesto por la app. El verify hace primero el `UPDATE … attempts = attempts + 1 … RETURNING` sobre el último
+    challenge **emitido** (`issued = true`, fila 51) y recién ahí llama a GoTrue; si la cuenta resulta staff, cierra
+    la sesión y borra las `sb-*`.
+  - Respuesta única para todo pedido (también frenado, staff o sin cuenta) y piso de ~0,9 s con jitter en el pedido y
+    en el verify fallido (fila 72), para no ser oráculo de «es paciente». Único error visible: «Código incorrecto o
+    vencido».
+  - **De 6 a 8 dígitos (PP-ZF1, ZA-1).** Los 5 intentos y los 10 min son de la app: con la anon key (pública) cualquiera
+    canjea el código directo contra GoTrue (`POST /auth/v1/verify`), y ahí solo quedan el rate limit por IP de GoTrue y
+    el largo del código (6 dígitos que viven 1 h: ~1/3 por hora con 1000 IPs; con 8, ~0,4 %). La app acepta 6 a 8 en el
+    verify, el form, el mail (`portalCodeEmail`) y los GoTrue falsos; un código que no mide 6 a 8 se rechaza sin gastar
+    intento ni llamar a GoTrue. Supabase «Email OTP Length» = 8 y el rate limit de «token verifications» son de Martin
+    (EXTERNAL-CONFIG §0.20); «Email OTP Expiration» no se baja porque la comparten las invitaciones y los links del staff.
+  - **El copy no dice el número** («te llega un código»): el largo solo se conoce al emitir, y decirlo en un camino y no
+    en el otro rompería la respuesta única. El form se canjea solo al pegar o autocompletar, o al llegar a 8; tipeando 6
+    o 7, con «Ingresar». En la PWA instalada el código va primero (D-PP-23, por CSS).
+  - Flag `PORTAL_AUTH_MODE=link|otp`, default `link` hasta que `diagnose-auth` S13-S19 den verde contra Supabase real y
+    Vercel corra Node 22 (con Node 20 supabase-js tira al crear el cliente del canje: fila 143).
+- **Google y Facebook** en el ingreso del portal (decisión 1; el staff sigue solo con Google, IAM-D5). Se ocultan los
+  proveedores apagados en Supabase (D-VX16). Después del primer ingreso, **incorporación** (nombre, DNI, celular y
+  Términos, `PatientUserProfile`) con `legal.accepted { via: "portal_onboarding" }` en la misma tx (fila 151) y
+  bienvenida (PP0-f). Desde la incorporación se puede «Usar otra cuenta» (fila 158, PP-ZF4).
+- **Reclamo de la ficha creada online (C-PP3)** (`claimSelfCreatedPatientCas`). Vincula solo con **todas** las
+  condiciones del contrato: cuenta verificada y no staff; prueba = cookie `ks_claim` (HMAC `kinesoft:portal-claim:v1`, la
+  deja el turnero **solo si creó la ficha**, vive `min(2 h, scheduledFor − ahora)`, fila 116) o el token del mail (≤ 7
+  días y ≤ el turno), canjeado a cookie por `/portal/reclamar`; ficha con `selfCreatedAt`, sin `userId`, no archivada,
+  sin HC, documentos ni planes (una línea `EXISTS` en `lib/patient-claim-footprint-internal.ts`, fila 96); email de la
+  ficha NULL o igual al de la cuenta. Más estricto que el plan (filas 53 y 117): con prueba por cookie y una ficha con
+  **otro** email, `refused` sin pedido. **ZA-2:** la cookie tampoco habilita pedir códigos para un email ajeno. Una
+  ficha que matcheó por DNI nunca se reclama.
+- **Pedido de vínculo (R1, `PortalLinkRequest`, M27).** Si el reclamo no alcanza (ficha por DNI, con HC, sin email), el
+  consultorio recibe una campana neutra («Una cuenta del portal pidió acceso a la ficha de <nombre corto>») y «Vincular»
+  en el perfil; con emails distintos o ficha sin email pide `confirmMismatch` (fila 112). Nunca se vincula sin la acción
+  del consultorio. «Vincular» exige acceso `full` (fila 64).
+- **Link de gestión del invitado (C-PP4).** Token `kinesoft:booking-manage:v1` `{b,p,t,s,x}` atado a `scheduledFor`
+  (reprogramar mata el link viejo, R3) y con vencimiento a `scheduledFor + 24 h`.
+  - El **middleware** reescribe `GET /booking/<id>/gestionar?t=` a la route del canje (`/gestionar/canje`, H-RSC-UI-1):
+    valida la firma sin tocar la base, deja `ks_bm` (HttpOnly, Secure en prod, Lax, `Path=/booking/<id>`, ≤ 1 h y ≤
+    la vida del link) y responde 303 a `/booking/<id>/gestionar` sin `t`, desde el mismo GET. Rewrite y no redirect
+    porque el middleware (edge) no puede importar `node:crypto`: solo elige la route. La page redirige al canje de
+    respaldo. Nunca escribe en un GET.
+  - Alcance `where { id: b, tenantId: t, patientId: p }`: fecha, servicio, profesional, sede, estado y seña; cancelar,
+    reprogramar y pagar con las reglas del portal. Nunca DNI, teléfono, email completo, cobertura, notas, plan ni otros
+    turnos.
+  - `Referrer-Policy: no-referrer` de la gestión (y del reclamo, `auth/confirm` y el callback de MP) vive en
+    `next.config.mjs`: Next agrega los headers de una route **después** de los de la config y salían dos valores
+    (filas 150, H-RSC-UI-2).
+
+**Consecuencias.**
+- El staff que también es paciente usa otro email en el portal (R8; pista en el ingreso).
+- Una cookie `ks_claim` en un dispositivo compartido no da nada a otra persona: hace falta el mismo email.
+- Lo que queda del lado de Supabase (canje directo de `recovery`/`magiclink` para el staff, ZA-6) se cierra en el
+  Bloque C exigiendo la 2FA o la contraseña en toda sesión del staff.
+- Supuestos de GoTrue nuevos en `scripts/diagnose-auth.ts`: S13-S17 (código: emisión, canje, un solo uso, invalidación,
+  60 s), S16n, **S18** (el `email_otp` de un link de recovery) y **S19** (el largo configurado; WARN si es 6).
+
+### ADR-044 — Autogestión, reintegro automático y cobro por plan (status: ACCEPTED, PP, 11/12-nov-2026)
+
+**Contexto.** Decisiones 2, 7 y 8 de MB2+PP: el paciente cancela dentro del plazo con reintegro automático de la seña,
+fuera de plazo «Avisar que no puedo ir», reprograma (también turnos de plan) y paga desde el portal por turno y por plan.
+Todo sin `OnlineChargeOrigin` nuevo (ADD VALUE fuera de tx y rollback inseguro) y sin pasar por `applyBookingUpdateInTx`,
+que exige un Actor del staff.
+
+**Decisión.**
+- **Plazos del consultorio** (`Tenant.portalCancelMinMinutes` / `portalRescheduleMinMinutes`, M27; NULL = apagado,
+  default al deploy, R10). El server decide la variante con `cancelMode = refund | cancel | notify | contact` (R4); con
+  el plazo apagado, «Escribile al consultorio» con WhatsApp y teléfono (D-PP-4, D-PP-22). «Llegó» (`arrivedAt`,
+  `calledAt` o `attendingAt`) corta la autogestión (fila 83).
+- **Cancelar con reintegro (C-PP-M2,** `lib/portal-booking-cancel-internal.ts`). Turnos sueltos CONFIRMED dentro del
+  plazo; fail-closed sin escribir ante cobro a mano, OS pagada, `Payment` legado, cobro AUTHORIZED, reintegro parcial
+  ya hecho o MP apagado. En la tx: `Booking FOR UPDATE` → `beginChargeRefundInTx({ via: "portal" })` por cobro PAID →
+  cancelar → anular links vivos. Reintegro **total por cobro** con la misma key que el staff (`kinesoft-refund-<chargeId>`:
+  nunca dos). Lo imputado **a** este turno se reintegra (decisión 37); lo imputado **desde** él, no.
+  - Si reprogramó estando fuera del plazo de cancelar, ese turno pierde el reintegro automático (fila 50).
+  - Cron `retryPendingPatientRefunds` (pedido > 15 min o fallido reintentable, 7 días): cierra sin POST si la seña se
+    imputó a otro turno después del pedido (`superseded`, fila 110) y lee en dos pasadas para que 50 trabados de una
+    cuenta desconectada no tapen a las otras (ZA-4). Agotado → «Reintegro sin hacer» al dueño de la cuenta.
+- **Avisar que no puedo ir (C-PP-M4)**, fuera de plazo y en turnos de plan: como la respuesta de WhatsApp
+  (`patientCancelRequestedAt`), sin cancelar ni reintegrar.
+- **Reprogramar (C-PP-M3,** `lib/portal-booking-reschedule-internal.ts`). Misma fila: cambian solo `scheduledFor`, sede
+  y sala (y `Session.scheduledFor` en la misma tx si es de plan, por `lib/plan-session-sync-internal.ts`, la misma regla
+  que el staff). Grilla pública fresca con la duración del turno, máx. 2 por turno (audit `booking.portal.reschedule`),
+  locks cupo + día + hora → sedes → `Booking FOR UPDATE`. La seña viaja con el turno; los links vivos siguen valiendo.
+  El staff que mueve un turno limpia las marcas de recordatorio (H-RSC-2).
+- **Pago de un turno (C-PP-M1,** `lib/portal-payments-internal.ts`). `OnlineCharge` LINK con `idempotencyKey =
+  portal:<bookingId>:<DEPOSIT|REST>:<uuid de la hoja>` y `createdByUserId` = la cuenta (`"portal-guest"` para el invitado,
+  fila 59). Montos solo en el server (`resolveLinkCopagoInTx`). Un link del portal con otro monto o vencido se anula y
+  se crea otro (fila 38); los anulados `portal:` y los del plan cuentan como duplicado si igual se pagan (filas 52, 57).
+  Con el consultorio suspendido no se ofrece (fila 115).
+- **Pago del plan (C-PP-M5, M28;** diseño literal `wip-20/pp-design-planpay.md`, enmiendas P1-P7).
+  - Modo por consultorio `BookingPaymentPolicy.planPaymentMode` (`PER_BOOKING` | `TOTAL` | `BOTH`, default
+    `PER_BOOKING`) y override por plan `TreatmentProgram.paymentMode`. El modo solo decide los botones del portal; el
+    staff siempre puede generar el link del plan (P6).
+  - Cobro = `OnlineCharge` LINK kind `FREE` con `programId`, sin turno; un link vivo por plan (índice parcial). Monto
+    del server = lo que falta contra lo pactado, con plan ACTIVE o COMPLETED con deuda (P2), también por sesión (P4),
+    tope de $ 1.000.000 por cobro (fila 37). «Pactado / Pagado / Falta pagar» para el paciente (P3).
+  - **Asignaciones** (`OnlineChargeAllocation`): al acreditarse, en la misma tx del webhook, el pago se asigna en orden
+    de fecha a los turnos vivos impagos **del plan**, de cualquier profesional (P5, reemplaza E-3), hasta su cuota; lo
+    que sobra es **crédito del plan**, derivado (pagado − asignado − reintegrado, sin filas, E-2), que se consume al crear
+    o cobrar un turno del plan (`commitPlanRowsInTx`). El guard de la base toma turno → cobro y valida los dos topes;
+    `onlineDepositCents` suma asignaciones con una sola fórmula (`booking_online_deposit_total`). El crédito solo va a
+    turnos del mismo plan (revisor M-2, fila 18).
+  - Reintegro: solo el dueño de la cuenta (CF5), total del crédito sin usar; bloqueado con sesiones ya realizadas
+    (`plan-consumed`, filas 102 y 107, también antes de la 2FA). Un reintegro parcial de MP deja el pago fuera del
+    crédito (fail-closed, fila 114). Parcial desde la app → **M29** (P1).
+  - **P7:** cancelar un plan cancela sus turnos futuros, también los pagados; lo asignado vuelve al crédito y la plata
+    propia de un turno (seña, cobro a mano) queda en el turno cancelado como «Plata a resolver» (fila 119). Anula los
+    links vivos de esos turnos (fila 133). Desmarcar el cobro a mano de un turno muerto libera su asignación (fila 138).
+- **Plata del plan en Caja, Ingresos y Reparto (enmienda de ADR-033, H-PPB-6).** El pago del plan entra **una vez**, a
+  `approvedAt`, en la fila de la cuenta que lo recibió (fila «Consultorio» si es la cuenta del consultorio, P5-a). Las
+  asignaciones no son plata nueva: no forman grupo de caja y solo restan del cobro a mano (`manualCollectedNetCentsSql`,
+  helper compartido con Ingresos). En el Reparto, la fuente `plan` se atribuye por asignación **realizada** al
+  profesional que atendió, en `GREATEST(asignación, turno)`, con la regla de quien atendió sobre `appliesOnline` (filas
+  13, 15, 121); «A transferir a <B>» / «A recibir de <A>» solo entre profesionales; «Pagos de planes por realizar» es un
+  stock al cierre, no un flujo (fila 120). ZA lo verificó consumidor por consumidor.
+
+**Consecuencias.**
+- La cancelación del portal reintegra en el momento, por eso el subárbol del consumidor de MP (`consume.ts`) pasa una
+  regla fina de `portal-documents-guard` (filas 104/118, decide Martin).
+- Rollback de código con asignaciones hechas no es inocuo (Caja duplicada, crédito invisible): RUNBOOK «M28 en prod» pide
+  exportar `OnlineChargeAllocation` antes de revertir.
+
+### ADR-045 (parte de PP) — Portal instalable con la marca del consultorio
+
+- **Manifests.** `/portal/c/<slug>/manifest.webmanifest` (nombre y paleta del consultorio, íconos generados del logo o
+  de las iniciales con `next/og` en `c/[slug]/icons/[name]`, solo consultorios activos) y `/portal/manifest.webmanifest`
+  (hub), enlazados por `metadata.manifest` de los layouts. El layout raíz del portal pone `hubManifest()` por defecto: sin
+  eso, las pantallas sueltas heredaban el manifest del staff (`start_url: /dashboard`). `id` = `/portal/c/<slug>/` y
+  `/portal/`, pero el **`scope` va sin barra final**: Next redirige `/x/` → `/x`, y con barra el `start_url` caía fuera y
+  el navegador tomaba el directorio. Exclusión en el matcher del middleware. `app/manifest.ts` no se toca.
+- **Una sola instalación (D-PP-16, `portalInstallTarget`).** Con un consultorio vinculado se ofrece el del consultorio
+  (también desde el hub); con dos o más, el del hub. Verificado con `Page.getInstallabilityErrors` (`[PP-E2E-A4]`). La
+  guía de instalación recibe `appName` en el portal (H-PWA-7). `SwRegister` se monta en el portal con sesión (enmienda
+  de MB-D5): el SW es el mismo `/sw.js`, que lleva los avisos del paciente.
+- **Push al paciente (enmienda de ADR-039).** Recordatorio de 24 h (cron diario), turno movido o cancelado por el
+  consultorio, documento compartido y pago acreditado, más el aviso opcional del mismo día a la hora que fija el
+  consultorio (`Tenant.patientDayReminderHour`, 6..11 AR). Canal: push si está suscripto, si no mail (si el cambio ya
+  salió por WhatsApp, no va el mail, fila 142). Payload: consultorio + fecha y hora; ícono = el de la PWA del
+  consultorio. Idempotencia con `Booking.patientReminder24hSentAt` / `patientDayReminderSentAt`. El aviso del mismo día
+  lo dispara GitHub Actions cada hora (`.github/workflows/cron-hourly.yml`, `"7 9-15 * * *"` UTC → `/api/cron/hourly`
+  con `CRON_SECRET`, D-PP-26), con `≤` para que una corrida atrasada no lo pierda (fila 134).
+- **Rutas del consultorio.** `clinicPathParts(pathname)` lee slug y sección de `x-pathname` (que el middleware arma con
+  `pathname + search`), para que layout y page manden al mismo destino sin sesión (`portalReturnSection`, allow-list).
+  `clinicPathWithSlug(pathname, slug)` responde a un slug viejo con 308 a la misma sub-ruta y query con el slug vigente
+  (W4R-1), saneado con `safePortalNext`. `clinicPaymentStart(slug)` / `clinicPaymentReceipt(slug, chargeId)` son los
+  únicos armadores del pago y del comprobante.
+- **404 y errores.** `app/(portal)/portal/not-found.tsx` (marca de la plataforma: 404 del layout del consultorio y del
+  hub) y `c/[slug]/not-found.tsx` (dentro del marco del consultorio, «Volver al inicio» de ese consultorio).
+  Catch-alls `portal/[...rest]` y `c/[slug]/[...rest]` → `notFound()` (ZB-4), así una URL desconocida no cae en el 404
+  del staff. El `notFound()` de una **page** del consultorio responde 200 + `noindex` porque `c/[slug]/loading.tsx` ya
+  empezó a transmitir (fila 153); el del layout, 404. `c/[slug]/error.tsx` con `clinic-error-state.tsx` mantiene marco,
+  paleta y barra ante un error de server (ZB-3).
+- **Chunks: `SHELL_NESTED_LAYOUTS`** (`next.config.mjs`, PP-PERF). El layout `(portal)/portal` es solo server y el
+  marco con JS lo ponen `(hub)` y `c/[slug]`: sin un cacheGroup propio, next/link, la barra, el header y la hoja viajaban
+  dos veces (12-15 kB gz por ruta). Los dos son shells anidados (prioridad debajo del padre). Un layout nuevo con JS
+  debajo de un shell cuyo layout es solo server se suma a esa lista (`[PP-W5-PERF]` lo exige). Portal ≤ 114,7 kB.
+- **Primitivas propias solo CSS** en `components/portal/ui/*` (barra sticky, hoja con `<dialog>` nativo, filas con
+  `labelFirst`, skeletons), sin framer; todo ≤ 240 ms y en 0 con reduced motion. Pagar y cancelar son forms POST.
+
+### F2 — «Lo paga la obra social» sin migración (12-nov-2026; nota, no ADR)
+
+- «Pasar a la obra social» = **override 0 del nivel 1** de la escalera del copago (`Booking.copagoCents = 0`) en un
+  turno suelto UNPAID con OS del catálogo y arancel; `paymentStatus` sigue UNPAID sin medio. `lib/copago.ts` no se toca:
+  es el mismo estado que un paciente cuya OS tiene copago 0, así que «Por cobrar», Caja, Ingresos, Reparto y el portal
+  lo leen sin cambios. «Cobrar al paciente $ X» escribe `copagoCents = X`; el monto sugerido es el `fromCents` del último
+  audit o la escalera sin el override.
+- Action `setBookingCopagoPayer` (`lib/booking-insurer-defer.ts`): `getActor` → zod → `Booking FOR UPDATE` con
+  `tenantId` → CAS por `updatedAt` → gate de cobrar (`canSetCopagoPayer`). La **idempotencia va por el payload del
+  audit** (`idempotencyKey` en `booking.copago_to_insurer` / `_to_patient`), buscado después del lock. Se rechaza con
+  plan, seña, link o pago de MP, cobrado o cancelado.
+- La versión completa es **4B con M30** (Bloque C, con C-REP): `copagoInsurerAt`, `insurerPaidCents`, diferencia
+  automática y listado «Pendiente de la OS» (`wip-20/f2-obra-social-investigacion.md` §4B). Bordes de 3A: AUDIT
+  [«Ronda F2»](AUDIT.md#ronda-f2) (F2R-1/F2R-2).
+
+### Módulos nuevos de PP y F2
+
+| Módulo | Qué es |
+| --- | --- |
+| `lib/portal-paths.ts` · `lib/portal-nav.ts` | Toda URL del portal (`clinicPathParts`, `clinicPathWithSlug`, `clinicPaymentStart/Receipt`, manifests) |
+| `lib/portal-identity-internal.ts` · `lib/portal-auth{,-internal}.ts` · `lib/identity/otp-port.ts` | Identidad, código y `portalAccountDenial` (ADR-043) |
+| `lib/portal-link-internal.ts` · `lib/portal-claim{,-token}.ts` · `lib/patient-claim-footprint-internal.ts` | Vínculo, reclamo y pedido de vínculo (C-PP3, R1) |
+| `lib/booking-manage-token.ts` · `app/(booking)/booking/[id]/{gestionar,reprogramar,ics}` | Gestión del invitado (C-PP4) |
+| `lib/portal-self-service-{logic,types,copy}.ts` · `lib/portal-booking-{cancel,reschedule}-internal.ts` · `lib/portal-booking-manage.ts` | Autogestión (ADR-044) |
+| `lib/portal-payments-{logic,internal}.ts` · `lib/plan-payment-logic.ts` · `lib/plan-payments-internal.ts` · `lib/caja-collected-sql.ts` | Pago de turno y de plan, asignación y plata del plan en Caja (ADR-044) |
+| `lib/patient-user-profile{,-internal}.ts` · `lib/patient-exercise-shares{,-internal}.ts` | Cuenta del paciente y ejercicios compartidos |
+| `lib/portal-pwa{,-internal}.ts` · `lib/portal-push.ts` · `lib/patient-push-events-internal.ts` · `app/api/cron/hourly/route.ts` | PWA y avisos del paciente (ADR-045, ADR-039) |
+| `components/portal/ui/*` · `components/portal/{hub,clinic,auth,profile,payments}/*` | Primitivas y pantallas del portal |
+| `lib/booking-insurer-defer{,-logic,-types}.ts` · `components/agenda/booking-drawer/{collect-form,copago-payer}.ts*` | F2 |
 
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
@@ -3187,7 +3413,9 @@ recovery. `kine_tenant` (httpOnly, 1 year, value = tenantId) is written by
 every login, and only honoured for a usable membership (IAM, ADR-008). No tracking/analytics cookies → no banner
 needed (list them in the privacy policy). `ks_ui` (MB2, ADR-042): not httpOnly (the client writes it),
 `Lax`, 400 days, per-device UI prefs (tier, bottom bar, chrome, rail) read by the `(app)` layout for the SSR and the
-`bootScript`. Browser storage: `localStorage['kinesoft:tweaks']` (palette and waiting cue; chrome and rail moved to
+`bootScript`. `ks_bm` (PP, ADR-043): httpOnly, `Lax`, `Path=/booking/<id>`, ≤ 1 h, the guest's manage cookie for one
+booking. `ks_claim` (PP): httpOnly, `Lax`, `Path=/`, ≤ 2 h and never past the booking, proof that this browser created
+the patient record in the turnero (C-PP3). Both declared in `/privacidad`. Browser storage: `localStorage['kinesoft:tweaks']` (palette and waiting cue; chrome and rail moved to
 `ks_ui` and are only mirrored there for a code rollback), `kinesoft:install-guide` and `kinesoft:ui-tier-suggest`
 (MB2: shown once per device) and `kinesoft:agenda-visibility:<userId>` (agenda toggles). Agenda mode/zoom/favourites/location live server-side in
 `UserPreferences.agendaPrefs` (B-pre).
@@ -3248,4 +3476,6 @@ producción del cliente) agrega un cacheGroup nombrado por cada layout de secci�
 módulos JS del chunk de ese layout, nunca los del root, y solo de chunks de su sección. Cada ruta baja el mismo conjunto
 de módulos, sin copias. **Un layout de primer nivel nuevo se suma a `SHELL_LAYOUTS`** (`tests/unit/cf5-zf7-shell-chunks.test.ts`
 falla si falta). Descartados: recortar imports uno a uno (se vuelve a mover), `minSize: 0` global (cientos de chunks).
+Los layouts **anidados** con JS debajo de un shell cuyo layout es solo server van en `SHELL_NESTED_LAYOUTS` (PP: `(hub)` y
+`c/[slug]` del portal; ver ADR-045, parte de PP).
 

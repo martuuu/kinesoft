@@ -278,6 +278,12 @@ export const bookingManageReferrerPaths = [
   "/booking/:id/ics",
 ];
 
+// Hallazgo 150 (PP-ZF4): el mismo header doble salía en las otras routes que reciben un token en la URL de entrada y
+// redirigen: el reclamo del portal (`?t=`, C-PP6), el confirm de Supabase (`token_hash`) y el callback de OAuth de MP
+// (`code`/`state`). Se mudaron acá con el mismo molde y las routes ya no lo mandan. Paths exactos: `/auth/confirm/
+// continuar` (la page que consume el token por POST) no entra. Lo fija `[PP-ZF4-1]` (mismo test que `[PP-INT-W4-2]`).
+export const tokenRedirectReferrerPaths = ["/portal/reclamar", "/auth/confirm", "/api/mp/oauth/callback"];
+
 // Permissions-Policy: la global apaga cámara, micrófono y geolocalización en toda la app. `/tv` necesita además
 // autoplay (el video de la sala arranca solo, también dentro del iframe de YouTube), fullscreen (la tele en modo
 // kiosco) y screen-wake-lock (que la pantalla no se apague). En Next, cuando dos entradas de `headers()` matchean y
@@ -492,7 +498,7 @@ const nextConfig = {
         headers: [{ key: "Content-Security-Policy-Report-Only", value: cspReportOnlyConfiguracion }],
       })),
       // H-RSC-UI-2: el Referrer-Policy de la gestión del invitado reemplaza a la global (misma clave, entrada posterior).
-      ...bookingManageReferrerPaths.map((source) => ({
+      ...[...bookingManageReferrerPaths, ...tokenRedirectReferrerPaths].map((source) => ({
         source,
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       })),

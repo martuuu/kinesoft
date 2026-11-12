@@ -29,12 +29,12 @@ export const dynamic = "force-dynamic";
  *   - el turno se lee con `where { id, tenantId }` (el `bookingId` del token no tiene por qué ser de ese consultorio
  *     si la clave se filtrara; B-6) y tiene que ser de la ficha del token;
  *   - 303 a `portalSignIn()` en las dos ramas (token bueno o malo: al usuario no se le dice cuál), con
- *     `Referrer-Policy: no-referrer`, `Cache-Control: private, no-store` y `noindex`;
+ *     `Cache-Control: private, no-store` y `noindex` (el `Referrer-Policy: no-referrer` lo pone `next.config.mjs`,
+ *     `tokenRedirectReferrerPaths`: si la route lo mandara, Next lo agrega después del global y salen dos; hallazgo 150);
  *   - el motivo de un token rechazado va solo al log, con ids (C-PP6), nunca el token.
  * El middleware no la gatea (no hay corte por sesión en `middleware.ts`; verificado por CLAIM-TRN, hallazgo 58).
  */
 const HEADERS = {
-  "Referrer-Policy": "no-referrer",
   "Cache-Control": "private, no-store",
   "X-Robots-Tag": "noindex, nofollow",
 } as const;
