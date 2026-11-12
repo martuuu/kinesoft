@@ -2445,6 +2445,27 @@ async function toggleBilling(
       });
       cancelledLinkIds = c.cancelledChargeIds;
     }
+    // PP-W3F8 (M4 del revisor de W3, opción mínima; H-PPB-3 acotado): desmarcar el cobro a mano de un turno CANCELLED o
+    // NO_SHOW que todavía tiene asignaciones vivas de un pago del plan las libera en la MISMA tx (`released`, reloj de la
+    // base). Camino real: asignación PARCIAL + resto en efectivo → se cancela el plan (P7 no la libera: el turno tenía
+    // plata propia, fila 36) → la recepción devuelve el efectivo y desmarca. Sin esto la parte del plan quedaba pegada a
+    // un turno muerto e impago: el crédito del plan no la veía y nadie la volvía a aplicar hasta el próximo pago. El
+    // trigger de M28 la saca de `onlineDepositCents`, así que el saldo la cuenta una sola vez (en el crédito). Liberar
+    // solo baja lo usado del cobro (no puede pasarse de un tope): alcanza con el turno ya `FOR UPDATE` de arriba (y el
+    // lock del paciente que `planPrior` tomó si es de plan). +1 sentencia solo en este camino.
+    if (
+      toggle.side === "copago" &&
+      !toggle.mark.paid &&
+      online &&
+      online.planAllocatedCents > 0 &&
+      (row.status === "CANCELLED" || row.status === "NO_SHOW")
+    ) {
+      const released = await tx.$executeRaw`
+        UPDATE "OnlineChargeAllocation"
+           SET "reversedAt" = (now() AT TIME ZONE 'UTC'), "reverseReason" = 'released', "reversedByUserId" = ${actor.userId ?? null}
+         WHERE "tenantId" = ${actor.tenantId} AND "bookingId" = ${id} AND "reversedAt" IS NULL`;
+      if (released > 0) payload = { ...(payload ?? {}), planReleasedCents: online.planAllocatedCents };
+    }
     const after = await tx.booking.findFirst({
       where: { id, tenantId: actor.tenantId },
       select: { updatedAt: true },

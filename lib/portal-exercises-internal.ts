@@ -26,6 +26,9 @@ import { prismaService as prisma } from "@/lib/db";
 import { signExerciseMedia, youtubeId } from "@/lib/exercise-media-internal";
 import type { PortalExerciseDTO, PortalExercisesDTO } from "@/lib/portal-exercises-types";
 import type { ExerciseMediaType, Prisma } from "@prisma/client";
+import { toPortalSharedExerciseDTO, type PortalSharedExerciseDTO } from "@/lib/exercise-share-types";
+import { getTenantModulesById } from "@/lib/tenant-entitlements-internal";
+import type { TenantModule } from "@/lib/tenant-modules";
 import { PORTAL_PROGRAM_ORDER, PORTAL_PROGRAM_WHERE } from "@/lib/plan-predicates";
 import { planSessionOrdinals } from "@/lib/plan-display";
 
@@ -185,4 +188,75 @@ export async function resolvePortalExerciseMedia(scope: PortalExercisesScope, ex
     select: { exercise: { select: EXERCISE_SELECT } },
   });
   return row ? mediaFor(row.exercise, scope.tenantId) : null;
+}
+
+// ─── PP-XS (W3, D-PP-19): ejercicios COMPARTIDOS fuera del plan ────────────────────────────────────────────────────
+
+/** Tope de filas por ficha: un listado del portal, no un historial (los revocados no cuentan). */
+const PORTAL_SHARED_MAX = 100;
+
+/**
+ * Ejercicios que el profesional compartió con el paciente fuera del plan (`PatientExerciseShare`, M27), el más nuevo
+ * primero. Mismo canal y misma barrera que `loadPortalExercises`: `prismaService` con el par `tenantId` + `patientId`
+ * de `requirePortalPatient`, nunca un id del cliente.
+ *
+ *   - Gate propio (D-PP-19): solo con el módulo `ejercicios`, y NO pide `planes` (es justamente lo de fuera del plan).
+ *     Se chequea acá y no solo en la página porque un consultorio que pierde el módulo no tiene que seguir mostrando
+ *     lo compartido antes. `ref.modules` (el de `PortalPatientRef`) evita la lectura del tenant; sin él, se lee.
+ *   - Solo vivos (`revokedAt: null`) y con el ejercicio sin archivar y `kind = EXERCISE`: el guard de M27 no toma lock
+ *     sobre el ejercicio, así que «el portal no muestra archivados» es la otra mitad (ver `toPortalSharedExerciseDTO`,
+ *     que repite el filtro). Una maniobra no puede estar compartida (guard), el filtro de `kind` es defensa.
+ *   - DTO por allow-list (`PORTAL_SHARED_EXERCISE_DTO_KEYS`, C-PP6): sin quién compartió, sin ids de ficha ni de
+ *     ejercicio. Media con la misma regla y el mismo TTL que los del plan (`mediaFor`), una firma por ejercicio.
+ *   - `[]` = la sección no se muestra (`portalSharedExercisesVisible`).
+ */
+export async function loadPortalSharedExercises(ref: {
+  tenantId: string;
+  patientId: string;
+  modules?: ReadonlySet<TenantModule>;
+}): Promise<PortalSharedExerciseDTO[]> {
+  const modules = ref.modules ?? (await getTenantModulesById(ref.tenantId));
+  if (!modules.has("ejercicios")) return [];
+  const rows = await prisma.patientExerciseShare.findMany({
+    where: {
+      tenantId: ref.tenantId,
+      patientId: ref.patientId,
+      revokedAt: null,
+      exercise: { archivedAt: null, kind: "EXERCISE" },
+    },
+    orderBy: [{ sharedAt: "desc" }, { id: "desc" }],
+    take: PORTAL_SHARED_MAX,
+    select: {
+      id: true,
+      exerciseId: true,
+      sets: true,
+      reps: true,
+      durationSeconds: true,
+      frequency: true,
+      instructions: true,
+      sharedAt: true,
+      revokedAt: true,
+      updatedAt: true,
+      exercise: {
+        select: {
+          ...EXERCISE_SELECT,
+          archivedAt: true,
+          defaultSets: true,
+          defaultReps: true,
+        },
+      },
+    },
+  });
+  const mediaCache = new Map<string, Promise<PortalMedia>>();
+  const out = await Promise.all(
+    rows.map(async (r) => {
+      let media = mediaCache.get(r.exercise.id);
+      if (!media) {
+        media = mediaFor(r.exercise, ref.tenantId);
+        mediaCache.set(r.exercise.id, media);
+      }
+      return toPortalSharedExerciseDTO(r, await media);
+    })
+  );
+  return out.filter((x): x is PortalSharedExerciseDTO => x !== null);
 }

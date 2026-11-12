@@ -33,6 +33,7 @@ import { RecentPatients } from "@/components/dashboard/recent-patients";
 import { PinKpiButton } from "@/components/dashboard/pin-kpi-button";
 import { RevenueCard } from "@/components/dashboard/revenue-card";
 import { CashTodayCard } from "@/components/dashboard/cash-today-card";
+import { PortalWindowsNotice } from "@/components/dashboard/portal-windows-notice";
 import { KPI_STAGGER_MS, dashboardKpis, type KpiIcon, type KpiView } from "@/components/dashboard/kpi-view";
 import styles from "@/components/dashboard/dashboard.module.css";
 import { ProfileMenu, SettingsModalLazy, preloadSettingsModal } from "@/components/global/profile-menu";
@@ -97,6 +98,8 @@ export function DashboardScreen({
           kine={hasSessions}
           withSearch={useSidebar}
         />
+        {/* PP-STAFF1 (R10): «Configurá los plazos del portal». Lo decide el server (`portalWindowsNotice`). */}
+        {data.portalWindowsNotice && <PortalWindowsNotice />}
         {/* CF5-D: con 0 no hay recordatorio (ni la píldora «Recordatorio oculto · 0 pacientes»). */}
         {hasPlans && data.pinned.nearingDischarge > 0 && (
           <ReminderSlot

@@ -5,6 +5,8 @@ import { logger } from "@/lib/logger";
 import { webPushVapid, whatsappMode } from "@/lib/env";
 // Puro (0 queries, sin env): decide si hay a quién avisar ANTES de cargar el módulo del paso 4.
 import { hasBookingPushCandidates, type BookingChangeBy, type BookingNotifyKind } from "@/lib/push-events-logic";
+// Puro (0 queries, sin env): el corte del paso 5 (aviso al paciente) ANTES de cargar su módulo.
+import { patientChangeCandidates } from "@/lib/patient-push-logic";
 import { publishAvailability, publishBookingChanges } from "@/lib/realtime-publisher-internal";
 
 /**
@@ -31,7 +33,12 @@ import { publishAvailability, publishBookingChanges } from "@/lib/realtime-publi
  *   4. (CF4, enmienda aditiva a C-SV3) avisos push al profesional que atiende
  *      el turno («Turno nuevo para vos», cancelado, movido, «Llegó»), solo con
  *      `opts.by`, VAPID y algún ref etiquetado (`notify`) de otro profesional.
- *      Corre EN PARALELO con el 3: el peor caso es max(2,5 s, 3 s), no la suma.
+ *      Corre EN PARALELO con el 3: el peor caso es max(2,5 s, 3 s), no la suma;
+ *   5. (PP, PUSH §5.1) aviso al PACIENTE del turno cancelado o movido de horario
+ *      POR EL CONSULTORIO (`by.userId` no nulo): push si tiene dispositivo, si
+ *      no mail «por el consultorio» a la audiencia digital. En paralelo con 3 y
+ *      4, con su propio tope de 3 s; sin candidatos, 0 sentencias. Si el 3 ya
+ *      encoló el WhatsApp de ese turno, no manda el mail (el push sí; B4).
  *
  * Por qué invalidar ANTES de publicar: el cliente que recibe el evento re-pide
  * enseguida; si el publish saliera primero, ese refetch podía leer el cache
@@ -117,14 +124,23 @@ export async function afterBookingsCommitted(
   //    envío inline puede tardar hasta 2,5 s). Con `WHATSAPP_MODE=off` se corta acá, ANTES del import: cero sentencias
   //    y ni siquiera se carga el módulo (el write path cuesta lo mismo que antes de T6). `import()` dinámico para que
   //    la cola, Graph y el secret-box no entren al grafo de cada importador del hook. Su propio try: nunca tira.
+  //    PP-W3F12 (B4, default del orquestador): los turnos cuyo aviso de WhatsApp quedó ENCOLADO se le pasan al paso 5,
+  //    que no les manda el mail del mismo cambio (el push sí). Se resuelve una sola vez: apenas se encoló, o vacío al
+  //    terminar (apagado, nada elegible o error) — el paso 5 nunca se queda esperando.
+  let resolveWa: (ids: ReadonlySet<string>) => void = () => {};
+  const waNoticed = new Promise<ReadonlySet<string>>((resolve) => {
+    resolveWa = resolve;
+  });
   const whatsapp = async (): Promise<void> => {
     try {
       if (whatsappMode() !== "off") {
         const { runWhatsAppBookingHook } = await import("@/lib/whatsapp/booking-hook-internal");
-        await runWhatsAppBookingHook(tenantId, refs);
+        await runWhatsAppBookingHook(tenantId, refs, { onNoticed: resolveWa });
       }
     } catch (e) {
       safeLog(tenantId, refs.length, "whatsapp", e);
+    } finally {
+      resolveWa(NO_WA_NOTICE);
     }
   };
   // 4. CF4 (A.3/A.5): push al profesional del turno. El chequeo va ANTES del `import()`: sin `by`, sin VAPID o sin
@@ -142,7 +158,22 @@ export async function afterBookingsCommitted(
       safeLog(tenantId, refs.length, "push", e);
     }
   };
-  await Promise.all([whatsapp(), push()]);
+  // 5. PP (PUSH, §5.1): aviso al PACIENTE del turno cancelado o movido de horario por el consultorio (push si tiene
+  //    dispositivo, si no mail). Lo que hace el propio paciente (`by.userId: null`) no le avisa a él. El corte puro va
+  //    ANTES del `import()`: sin candidatos (notas, cobro, «Llegó», cambios del paciente) → 0 sentencias. En paralelo
+  //    con WhatsApp y el push al profesional; tope propio de 3 s, nunca tira.
+  const patient = async (): Promise<void> => {
+    try {
+      const by = opts?.by;
+      if (patientChangeCandidates(refs, by, new Date()).length > 0) {
+        const { notifyPatientsOfClinicBookingChanges } = await import("@/lib/patient-push-events-internal");
+        await notifyPatientsOfClinicBookingChanges(tenantId, refs, by, undefined, { waNoticed });
+      }
+    } catch (e) {
+      safeLog(tenantId, refs.length, "patient", e);
+    }
+  };
+  await Promise.all([whatsapp(), push(), patient()]);
 }
 
 /**
@@ -179,8 +210,16 @@ export async function afterAvailabilityCommitted(
   }
 }
 
+/** PP-W3F12: «WhatsApp no avisó nada» (el paso 3 no corrió, no encoló o falló). */
+const NO_WA_NOTICE: ReadonlySet<string> = new Set<string>();
+
 /** El log tampoco puede tirar: "nunca tira" es el contrato. */
-function safeLog(tenantId: string, refs: number, stage: "invalidate" | "publish" | "whatsapp" | "push", e: unknown): void {
+function safeLog(
+  tenantId: string,
+  refs: number,
+  stage: "invalidate" | "publish" | "whatsapp" | "push" | "patient",
+  e: unknown
+): void {
   try {
     logger.error("booking.events.after_commit_failed", {
       tenantId,

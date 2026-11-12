@@ -10,6 +10,8 @@ import type { DayKey } from "@/lib/availability/types";
 import { addDays, dayWindow, instantAt, isDayKey } from "@/lib/availability/day";
 import type { Capability } from "@/lib/capabilities";
 import {
+  CAJA_CLINIC_ROW_ID,
+  CAJA_CLINIC_ROW_NAME,
   CAJA_PATH,
   type CajaPageData,
   type CajaPeriod,
@@ -22,6 +24,7 @@ import {
   type CollectedGroup,
   type CollectedMethod,
   type MethodTotal,
+  type PlanLedger,
   type PractitionerSettlement,
   type SourceCounts,
   type SettlementResult,
@@ -187,7 +190,14 @@ function appliesFlag(g: CollectedGroup): boolean {
   return g.appliesInsurer === true;
 }
 
-type MutableFlow = { practitionerId: string; practitionerName: string; bySource: SourceCents };
+type MutableFlow = {
+  practitionerId: string;
+  practitionerName: string;
+  bySource: SourceCents;
+  /** [PP-PLANPAY-b] Pago del plan que se liquida (no es un %): ver `ShareFlow.plan`. */
+  planCents: number;
+  planAccount: "practitioner" | "clinic" | null;
+};
 
 type MutableRow = {
   practitionerId: string;
@@ -196,20 +206,51 @@ type MutableRow = {
   countBySource: SourceCents;
   givenTo: Map<string, MutableFlow>;
   receivedFrom: Map<string, MutableFlow>;
+  planCollectedCents: number;
+  planRealizedCents: number;
+  planPendingStartCents: number;
+  planPendingCents: number;
 };
+
+/** [PP-PLANPAY-b] Los opcionales del pago del plan, solo si son ≠ 0 (ausentes = 0: los `toEqual` viejos no cambian). */
+type PlanFields = Pick<PractitionerSettlement, "planCollectedCents" | "planRealizedCents" | "planPendingStartCents" | "planPendingCents">;
+const PLAN_FIELDS = ["planCollectedCents", "planRealizedCents", "planPendingStartCents", "planPendingCents"] as const;
+
+function planFieldsOf(v: Partial<Record<(typeof PLAN_FIELDS)[number], number | undefined>>): PlanFields {
+  const out: PlanFields = {};
+  for (const k of PLAN_FIELDS) {
+    const n = v[k] ?? 0;
+    if (n !== 0) out[k] = n;
+  }
+  return out;
+}
+
+function flowCents(f: { bySource: SourceCents; plan?: { cents: number } }): number {
+  return sumSources(f.bySource) + (f.plan?.cents ?? 0);
+}
 
 const byName = <T extends { practitionerName: string; practitionerId: string }>(a: T, b: T) =>
   a.practitionerName.localeCompare(b.practitionerName, "es") || (a.practitionerId < b.practitionerId ? -1 : a.practitionerId > b.practitionerId ? 1 : 0);
 
 function freezeFlows(m: Map<string, MutableFlow>): ShareFlow[] {
   return [...m.values()]
-    .map((f) => ({ practitionerId: f.practitionerId, practitionerName: f.practitionerName, cents: sumSources(f.bySource), bySource: { ...f.bySource } }))
+    .map((f): ShareFlow => {
+      const plan = f.planCents !== 0 && f.planAccount ? { cents: f.planCents, account: f.planAccount } : undefined;
+      return {
+        practitionerId: f.practitionerId,
+        practitionerName: f.practitionerName,
+        cents: sumSources(f.bySource) + f.planCents,
+        bySource: { ...f.bySource },
+        ...(plan ? { plan } : {}),
+      };
+    })
     .filter((f) => f.cents !== 0)
     .sort(byName);
 }
 
 function totalsOf(rows: readonly PractitionerSettlement[]): SettlementTotals {
   const t: SettlementTotals = { bySource: zeroSources(), gross: 0, count: 0, given: 0, received: 0, net: 0 };
+  const plan: Record<(typeof PLAN_FIELDS)[number], number> = { planCollectedCents: 0, planRealizedCents: 0, planPendingStartCents: 0, planPendingCents: 0 };
   for (const r of rows) {
     for (const s of REVENUE_SOURCES) t.bySource[s] += r.bySource[s];
     t.gross += r.gross;
@@ -217,18 +258,21 @@ function totalsOf(rows: readonly PractitionerSettlement[]): SettlementTotals {
     t.given += r.given;
     t.received += r.received;
     t.net += r.net;
+    for (const k of PLAN_FIELDS) plan[k] += r[k] ?? 0;
   }
-  return t;
+  return { ...t, ...planFieldsOf(plan) };
 }
 
-function finalizeRow(r: {
-  practitionerId: string;
-  practitionerName: string;
-  bySource: SourceCents;
-  countBySource: SourceCounts;
-  givenTo: ShareFlow[];
-  receivedFrom: ShareFlow[];
-}): PractitionerSettlement {
+function finalizeRow(
+  r: {
+    practitionerId: string;
+    practitionerName: string;
+    bySource: SourceCents;
+    countBySource: SourceCounts;
+    givenTo: ShareFlow[];
+    receivedFrom: ShareFlow[];
+  } & PlanFields
+): PractitionerSettlement {
   const gross = sumSources(r.bySource);
   const given = r.givenTo.reduce((s, f) => s + f.cents, 0);
   const received = r.receivedFrom.reduce((s, f) => s + f.cents, 0);
@@ -244,6 +288,7 @@ function finalizeRow(r: {
     received,
     receivedFrom: r.receivedFrom,
     net: gross - given + received,
+    ...planFieldsOf(r),
   };
 }
 
@@ -263,47 +308,107 @@ function finalizeRow(r: {
 export function settleRevenueShares(
   groups: readonly CollectedGroup[],
   roster: readonly CajaRosterEntry[] = [],
+  plan: PlanLedger = EMPTY_PLAN,
 ): SettlementResult {
   const rows = new Map<string, MutableRow>();
   const rowOf = (id: string, name: string): MutableRow => {
     let r = rows.get(id);
     if (!r) {
-      r = { practitionerId: id, practitionerName: name, bySource: zeroSources(), countBySource: zeroSources(), givenTo: new Map(), receivedFrom: new Map() };
+      r = {
+        practitionerId: id,
+        // La fila «Consultorio» se llama siempre igual (no tiene `UserProfile`).
+        practitionerName: id === CAJA_CLINIC_ROW_ID ? CAJA_CLINIC_ROW_NAME : name,
+        bySource: zeroSources(),
+        countBySource: zeroSources(),
+        givenTo: new Map(),
+        receivedFrom: new Map(),
+        planCollectedCents: 0,
+        planRealizedCents: 0,
+        planPendingStartCents: 0,
+        planPendingCents: 0,
+      };
       rows.set(id, r);
-    }
+    } else if (!r.practitionerName && name) r.practitionerName = name;
     return r;
+  };
+  const flowOf = (m: Map<string, MutableFlow>, id: string, name: string): MutableFlow => {
+    let f = m.get(id);
+    if (!f) m.set(id, (f = { practitionerId: id, practitionerName: id === CAJA_CLINIC_ROW_ID ? CAJA_CLINIC_ROW_NAME : name, bySource: zeroSources(), planCents: 0, planAccount: null }));
+    return f;
   };
   for (const e of roster) rowOf(e.practitionerId, e.practitionerName);
 
   // 1. Plegado de medios.
   const folded = new Map<string, CollectedGroup>();
   for (const g of groups) {
-    const key = [g.practitionerId, g.source, g.dayKey, g.ruleId ?? "", g.receiverPractitionerId ?? "", g.shareBps ?? "", appliesFlag(g) ? 1 : 0].join("\u0000");
+    const key = [g.practitionerId, g.source, g.dayKey, g.ruleId ?? "", g.receiverPractitionerId ?? "", g.shareBps ?? "", appliesFlag(g) ? 1 : 0, g.planPayment ? 1 : 0].join("\u0000");
     const prev = folded.get(key);
     if (prev) folded.set(key, { ...prev, amountCents: prev.amountCents + g.amountCents, count: prev.count + g.count });
     else folded.set(key, g);
   }
 
   // 2. Bruto y reparto por grupo.
+  // Un % de reparto de `giver` a `receiverId` sobre `source` (half-up por grupo, idéntico de los dos lados).
+  const share = (
+    giver: MutableRow,
+    source: RevenueSource,
+    amountCents: number,
+    rule: { ruleId: string | null; receiverPractitionerId: string | null; receiverName: string | null; shareBps: number | null },
+  ) => {
+    const receiverId = rule.receiverPractitionerId;
+    if (!rule.ruleId || !receiverId || receiverId === giver.practitionerId || !rule.shareBps) return;
+    const cents = shareOfCents(amountCents, rule.shareBps);
+    if (cents === 0) return;
+    const receiverName = rule.receiverName ?? "";
+    const receiver = rowOf(receiverId, receiverName);
+    flowOf(giver.givenTo, receiverId, receiverName).bySource[source] += cents;
+    flowOf(receiver.receivedFrom, giver.practitionerId, giver.practitionerName).bySource[source] += cents;
+  };
+
   for (const g of folded.values()) {
     const giver = rowOf(g.practitionerId, g.practitionerName);
     giver.bySource[g.source] += g.amountCents;
     giver.countBySource[g.source] += g.count;
-    const receiverId = g.receiverPractitionerId;
-    if (!g.ruleId || !receiverId || receiverId === g.practitionerId || !g.shareBps || !appliesFlag(g)) continue;
-    const cents = shareOfCents(g.amountCents, g.shareBps);
-    if (cents === 0) continue;
-    const receiverName = g.receiverName ?? "";
-    const receiver = rowOf(receiverId, receiverName);
-    if (!receiver.practitionerName && receiverName) receiver.practitionerName = receiverName;
+    // P5: un pago del plan es caja de la cuenta, pero NO se reparte por la fuente `online` (va por asignación realizada,
+    // abajo). La SQL ya no le trae regla; este corte es el cinturón.
+    if (g.planPayment) {
+      giver.planCollectedCents += g.amountCents;
+      continue;
+    }
+    if (!appliesFlag(g)) continue;
+    share(giver, g.source, g.amountCents, g);
+  }
 
-    let out = giver.givenTo.get(receiverId);
-    if (!out) giver.givenTo.set(receiverId, (out = { practitionerId: receiverId, practitionerName: receiverName, bySource: zeroSources() }));
-    out.bySource[g.source] += cents;
-
-    let inn = receiver.receivedFrom.get(g.practitionerId);
-    if (!inn) receiver.receivedFrom.set(g.practitionerId, (inn = { practitionerId: g.practitionerId, practitionerName: g.practitionerName, bySource: zeroSources() }));
-    inn.bySource[g.source] += cents;
+  // 3. [PP-PLANPAY-b] Fuente `plan` (P5): cada asignación realizada es de quien ATENDIÓ. Si la cobró otra cuenta, la
+  //    cuenta se la liquida («A transferir», o «cuenta del consultorio»: P5-b); después quien atendió destina su % con SU
+  //    regla vigente a ese instante sobre `online` (P5-e). Plegado por (quien atendió, cuenta, día, regla): el redondeo
+  //    del % es por grupo, como el resto de la caja.
+  const foldedPlan = new Map<string, PlanLedger["realized"][number]>();
+  for (const g of plan.realized) {
+    const key = [g.practitionerId, g.accountRowId, g.dayKey, g.ruleId ?? "", g.receiverPractitionerId ?? "", g.shareBps ?? "", g.appliesOnline === true ? 1 : 0].join("\u0000");
+    const prev = foldedPlan.get(key);
+    foldedPlan.set(key, prev ? { ...prev, amountCents: prev.amountCents + g.amountCents, count: prev.count + g.count } : g);
+  }
+  for (const g of foldedPlan.values()) {
+    const attendee = rowOf(g.practitionerId, g.practitionerName);
+    attendee.planRealizedCents += g.amountCents;
+    if (g.accountRowId !== g.practitionerId) {
+      const account = rowOf(g.accountRowId, g.accountRowName);
+      const kind = g.accountRowId === CAJA_CLINIC_ROW_ID ? "clinic" : "practitioner";
+      const out = flowOf(account.givenTo, attendee.practitionerId, attendee.practitionerName);
+      out.planCents += g.amountCents;
+      out.planAccount = kind;
+      const inn = flowOf(attendee.receivedFrom, account.practitionerId, account.practitionerName);
+      inn.planCents += g.amountCents;
+      inn.planAccount = kind;
+    }
+    // `=== true`: si algo falla, la plata se queda con quien atendió (mismo criterio que `appliesFlag`).
+    if (g.appliesOnline === true) share(attendee, "online", g.amountCents, g);
+  }
+  for (const p of plan.pending) {
+    const account = rowOf(p.accountRowId, p.accountRowName);
+    account.planPendingStartCents += p.startCents;
+    account.planPendingCents += p.endCents;
   }
 
   const out = [...rows.values()]
@@ -315,11 +420,18 @@ export function settleRevenueShares(
         countBySource: r.countBySource,
         givenTo: freezeFlows(r.givenTo),
         receivedFrom: freezeFlows(r.receivedFrom),
+        planCollectedCents: r.planCollectedCents,
+        planRealizedCents: r.planRealizedCents,
+        planPendingStartCents: r.planPendingStartCents,
+        planPendingCents: r.planPendingCents,
       }),
     )
     .sort(byName);
   return { rows: out, totals: totalsOf(out) };
 }
+
+/** [PP-PLANPAY-b] Sin pagos del plan (lo que pasan los callers viejos y los tests de CF2). */
+export const EMPTY_PLAN: PlanLedger = { realized: [], pending: [] };
 
 // ─── Medios de pago ──────────────────────────────────────────────────────────
 
@@ -353,7 +465,8 @@ function withoutInsurer(flows: readonly ShareFlow[]): ShareFlow[] {
   return flows
     .map((f) => {
       const bySource = { ...f.bySource, insurer: 0 };
-      return { ...f, bySource, cents: sumSources(bySource) };
+      // El pago del plan que se liquida no es OS: queda (`flowCents` lo suma).
+      return { ...f, bySource, cents: flowCents({ bySource, plan: f.plan }) };
     })
     .filter((f) => f.cents !== 0);
 }
@@ -388,6 +501,10 @@ export function projectCajaForScope(result: SettlementResult, scope: CajaScope):
           countBySource: { ...r.countBySource, insurer: 0 },
           givenTo: withoutInsurer(r.givenTo),
           receivedFrom: withoutInsurer(r.receivedFrom),
+          planCollectedCents: r.planCollectedCents,
+          planRealizedCents: r.planRealizedCents,
+          planPendingStartCents: r.planPendingStartCents,
+          planPendingCents: r.planPendingCents,
         }),
       );
       return { rows, totals: totalsOf(rows) };
@@ -428,8 +545,8 @@ function grossVisibleGroups(groups: readonly CollectedGroup[], scope: CajaScope)
  * Tarjeta «Cobrado hoy» del Inicio de la Secretaria (D-CF2-17): copagos + online de hoy por profesional con lo que
  * destina y recibe. Sin OS aunque la SQL la trajera. Solo los profesionales con movimiento. `now` = hora del cálculo.
  */
-export function cashTodayFrom(groups: readonly CollectedGroup[], now: Date): CashTodaySummary {
-  const settled = projectCajaForScope(settleRevenueShares(groups.filter((g) => g.source !== "insurer")), { kind: "desk" });
+export function cashTodayFrom(groups: readonly CollectedGroup[], now: Date, plan: PlanLedger = EMPTY_PLAN): CashTodaySummary {
+  const settled = projectCajaForScope(settleRevenueShares(groups.filter((g) => g.source !== "insurer"), [], plan), { kind: "desk" });
   const rows = settled.rows
     .filter((r) => r.gross !== 0 || r.given !== 0 || r.received !== 0)
     .map((r) => ({
@@ -455,6 +572,8 @@ export type BuildCajaPageInput = {
   /** De `revenueSharesForPeriodInTx` (las que tocan el período). */
   rules: readonly RevenueShareRuleView[];
   now: Date;
+  /** [PP-PLANPAY-b] Reparto del pago del plan (misma sentencia que `groups`); ausente = sin pagos del plan. */
+  plan?: PlanLedger;
 };
 
 /**
@@ -467,7 +586,7 @@ export function buildCajaPageData(input: BuildCajaPageInput): CajaPageData | nul
   const scoped = scope.kind === "desk" ? groups.filter((g) => g.source !== "insurer") : groups;
   // En `own` el roster se reduce al actor: su fila aparece en $0 aunque no haya cobrado, sin filas ajenas.
   const visibleRoster = scope.kind === "own" ? roster.filter((e) => e.practitionerId === scope.practitionerId) : roster;
-  const settlement = projectCajaForScope(settleRevenueShares(scoped, visibleRoster), scope);
+  const settlement = projectCajaForScope(settleRevenueShares(scoped, visibleRoster, input.plan ?? EMPTY_PLAN), scope);
   return {
     scope: scope.kind,
     period: cajaPeriodWire(period),

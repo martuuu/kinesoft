@@ -270,6 +270,17 @@ export type PatientAdminCore = {
   nextBookingAt: Date | null;
   /** T3e-2p (H-1u-1): optimistic lock de «Editar datos» (`expectedUpdatedAt` de `updatePatient`). */
   updatedAt: Date;
+  /** PP (C-PP3): la ficha la creó el paciente desde el turnero; chip «Creado online». */
+  selfCreatedAt: Date | null;
+  /**
+   * PP (D-PP-13): domicilio de la ficha (todo NULL o todo completo, `Patient_address_check`). Administrativo: la
+   * Secretaria lo ve y lo edita; sin esto «Editar datos» arrancaba vacío y guardar le borraba el domicilio a la ficha.
+   */
+  addressLine: string | null;
+  addressUnit: string | null;
+  addressCity: string | null;
+  addressProvinceCode: string | null;
+  addressPostalCode: string | null;
   access: "admin";
 };
 

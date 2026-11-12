@@ -26,8 +26,6 @@
 import { useMemo, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { KineLogo } from "@/components/ui/kine-logo";
-import { BRAND_NAME } from "@/lib/brand";
 import { LegalLinks } from "@/components/legal/legal-links";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -44,7 +42,6 @@ import {
   canConfirmPayment,
   checkoutCopyFor,
   checkoutPricingFor,
-  clinicInitials,
   coverageInsurerPrefill,
   destinationAfterSubmit,
   durationFor,
@@ -54,6 +51,7 @@ import {
   formatLocationAddress,
   initialWindowNav,
   initialWizardSelection,
+  isTurneroContactComplete,
   isTurneroHcComplete,
   locationsForPractitioner,
   missingTurneroReason,
@@ -67,6 +65,7 @@ import {
   windowNavAt,
   wizardOnlinePaymentFor,
   insuredCoverageTextAfterContact,
+  TURNERO_CONTACT_MISSING,
   type Attempt,
   type CheckoutCopy,
   type PayChoice,
@@ -76,7 +75,12 @@ import {
 } from "@/lib/public-wizard-state";
 import { PractitionerStep } from "./wizard/practitioner-step";
 import { EmptyBox, StepHeader, focusStepHeadingWhenReady, formatWhenAR } from "./wizard/shared";
+import type { DataStepSession, TurneroForWhom } from "./wizard/data-step";
 import { rememberWaSaved } from "./wa-saved-flag";
+import { outcomeFromSubmit, rememberTurneroOutcome } from "./turnero-outcome";
+import { ClinicMark } from "./clinic-mark";
+import { PlatformCredit } from "./platform-credit";
+import { ClinicContact, clinicContactLinks } from "./clinic-contact";
 import { lightThrownMessage } from "@/hooks/use-light-save";
 import s from "./public-booking.module.css";
 
@@ -139,7 +143,34 @@ type Step = 0 | 1 | 2 | 3;
  * kinesiología). Opcional: sin ella (o antes de que `getPublicClinic` la sume
  * a `PublicClinic`) el wizard muestra el copy de Kinesiología de siempre.
  */
-type WizardClinic = PublicClinic & { vertical?: TenantVertical | null };
+type WizardClinic = PublicClinic & {
+  vertical?: TenantVertical | null;
+  /**
+   * PP (D-PP-4 / E4): WhatsApp público del consultorio (`Tenant.whatsapp`, el que publican la sede y el directorio)
+   * para «¿Dudas antes de reservar?». `PublicClinic` lo trae desde INT-W3 (H-TRN-2); queda acá solo como documentación
+   * del campo que lee el wizard (el tipo se intersecta igual).
+   */
+  clinicWhatsapp?: string | null; // claim-ok: prisma/schema.prisma:58
+};
+
+/**
+ * PP (H-CLAIM-6): ¿la identidad de «Para mí» se puede bloquear? Solo con la ficha VINCULADA precargada y completa (el
+ * server la usa e ignora lo tipeado, pero el schema igual pide nombre, apellido y DNI: si la ficha vinculada no tiene
+ * DNI se deja tipearlo). Puro, exportado para el test.
+ */
+export function selfIdentityLocked(
+  session: DataStepSession | null,
+  prefill: Pick<PrefillPatient, "firstName" | "lastName" | "documentId"> | null,
+): boolean {
+  return (
+    !!session?.canBookForSelf &&
+    !!session.linked &&
+    !!prefill &&
+    prefill.firstName.trim() !== "" &&
+    prefill.lastName.trim() !== "" &&
+    prefill.documentId.trim().length >= 4
+  );
+}
 
 export function PublicBookingWizard({
   clinic,
@@ -150,7 +181,8 @@ export function PublicBookingWizard({
   siteHref = null,
 }: {
   clinic: WizardClinic;
-  session: { email: string; fullName: string | null } | null;
+  /** PP: con `canBookForSelf` (cuenta de paciente usable) ofrece «Para mí / Para otra persona»; `linked` bloquea la identidad. */
+  session: DataStepSession | null;
   prefill: PrefillPatient | null;
   /**
    * [VX-Z · D-VX16] Google apagado en Supabase (`visibleOAuthProviders`) → no se ofrece: el botón llevaba a
@@ -182,7 +214,7 @@ export function PublicBookingWizard({
   // Sede del horario elegido (cada slot la trae; el submit la asigna sola en
   // el server: es solo para mostrar la dirección).
   const [slotLocationId, setSlotLocationId] = useState<string | null>(null);
-  const [hc, setHc] = useState<PatientHC>(() => {
+  const [ownHc, setOwnHc] = useState<PatientHC>(() => {
     if (prefill) return { ...EMPTY_HC, ...prefill };
     if (session) {
       const [first, ...rest] = (session.fullName ?? "").split(" ");
@@ -195,6 +227,16 @@ export function PublicBookingWizard({
     }
     return EMPTY_HC;
   });
+  // PP (C-PP3, D-PP-10): «Para mí / Para otra persona» solo con una cuenta de paciente usable; arranca en «Para mí»
+  // (lo común). Cada opción tiene SUS datos: los de la cuenta no se mezclan con los de la otra persona (que arranca
+  // vacía y no se autocompleta), y volver a «Para mí» devuelve lo que había.
+  const [forWhom, setForWhom] = useState<TurneroForWhom | null>(session?.canBookForSelf ? "self" : null);
+  const [otherHc, setOtherHc] = useState<PatientHC>(EMPTY_HC);
+  const hc = forWhom === "other" ? otherHc : ownHc;
+  const setHc: typeof setOwnHc = forWhom === "other" ? setOtherHc : setOwnHc;
+  const identityLocked = forWhom === "self" && selfIdentityLocked(session, prefill);
+  // «Para mí» usa el email de la cuenta (el server crea o usa la ficha con ese email, C-PP3): el contacto ya está.
+  const { patient: contactHc, forWhom: submitForWhom } = turneroSubmitIdentity({ forWhom, session, hc });
 
   // Key de idempotencia POR INTENTO de este wizard (A2b-S-pub): un doble
   // click o un reintento tras un error de Mercado Pago reencuentran el mismo
@@ -309,10 +351,18 @@ export function PublicBookingWizard({
     (step === 1 && !!serviceId) ||
     (step === 2 && !!slotISO && !!practitionerId) ||
     // CF-FORM: misma regla que el submit (fecha opcional, «diagnóstico» según la vertical): `lib/public-wizard-state.ts`.
-    (step === 3 && isTurneroHcComplete(hc, clinic.vertical) && canConfirmPayment(payment, payChoice));
+    // PP (H-CLAIM-6): teléfono O email (`contact: "either"`, lo que acepta el server desde PP).
+    (step === 3 &&
+      isTurneroHcComplete(contactHc, clinic.vertical, { contact: "either" }) &&
+      canConfirmPayment(payment, payChoice));
   // CF-ZF4 (M5): «Confirmar turno» apagado sin decir por qué cuando falta el campo obligatorio de la vertical (el
   // diagnóstico en Kinesiología, el motivo en General): se lo dice en texto, no solo con el color del botón.
-  const reasonMissing = step === 3 ? missingTurneroReason(hc, clinic.vertical)?.error ?? null : null;
+  // PP (H-CLAIM-6): lo mismo sin teléfono ni email (`TURNERO_CONTACT_MISSING`, el mismo texto que devuelve el server).
+  const reasonMissing =
+    step === 3
+      ? missingTurneroReason(hc, clinic.vertical)?.error ??
+        (isTurneroContactComplete(contactHc) ? null : TURNERO_CONTACT_MISSING)
+      : null;
 
   const next = () => {
     if (!canAdvance) return;
@@ -384,12 +434,11 @@ export function PublicBookingWizard({
       practitionerId,
       serviceId,
       scheduledFor: slotISO,
-      patient: {
-        ...hc,
-        email: hc.email.trim().toLowerCase(),
-      },
+      patient: contactHc,
       payNow: payNowFor(payment, payChoice),
       waConsent: waConsentForSubmit(clinic, waConsent),
+      // PP (C-PP3): solo con una cuenta de paciente usable; sin ella, ausente (turnero anónimo, no se lee la sesión).
+      ...(submitForWhom ? { forWhom: submitForWhom } : {}),
     });
     if (!r.ok) {
       // T3: el server marca `fieldErrors.scheduledFor` cuando el horario ya no se puede reservar: volver a la ventana
@@ -406,6 +455,11 @@ export function PublicBookingWizard({
     // WA-U4: la confirmación dice «Te vamos a avisar por WhatsApp» solo con `saved` (marca en la sesión del navegador,
     // ver `wa-saved-flag`: sobrevive también la ida y vuelta de Mercado Pago).
     rememberWaSaved(r.data.bookingId, r.data.whatsappConsent); // claim-ok: lib/public-booking-types.ts:92
+    // PP (H-CLAIM-6, R7): link de gestión, mail enviado y vínculo para el resultado (misma marca de sesión).
+    rememberTurneroOutcome(
+      r.data.bookingId,
+      outcomeFromSubmit(r.data, { who: forWhom ?? "anon", emailGiven: contactHc.email.trim() !== "" }),
+    );
     // `reserved` → resultado (/ok); `checkout` → Mercado Pago. Navegación dura (`location.assign`, TP-UI-D3: sin
     // tocar la CSP) a propósito: el resultado consulta el estado real y no hay nada del wizard que conservar.
     // Antes de irse, el interstitial si el server cobra otro monto (TP-UI-D6) o si Mercado Pago no respondió en
@@ -527,6 +581,9 @@ export function PublicBookingWizard({
               payment={payment && <PaymentChoice payment={payment} choice={payChoice} onChange={setPayChoice} />}
               waConsent={waConsent}
               onWaConsentChange={setWaConsent}
+              forWhom={forWhom}
+              onForWhomChange={setForWhom}
+              identityLocked={identityLocked}
             />
           )}
           {interstitial && (
@@ -579,13 +636,11 @@ export function PublicBookingWizard({
         />
       </main>
 
-      {/* VX-Z: como `BookingFrame` (booking-unavailable.tsx): adelante la marca del consultorio, la de la app chica acá. */}
+      {/* VX-Z: como `BookingFrame` (booking-unavailable.tsx): adelante la marca del consultorio. PP (decisión 4): la
+          plataforma solo como crédito en TEXTO chico (antes iba el sello de la app). */}
       {/* LG-P: links legales en su propia fila (a 360 px no entran al lado de «Turnos online con»). */}
       <footer className={s.foot} style={{ flexWrap: "wrap" }}>
-        <span>Turnos online con</span>
-        <Link href="/" className="k-link" aria-label={`${BRAND_NAME}, inicio`}>
-          <KineLogo size={18} />
-        </Link>
+        <PlatformCredit />
         <LegalLinks block />
       </footer>
     </div>
@@ -599,6 +654,22 @@ export function PublicBookingWizard({
  */
 export function waConsentForSubmit(clinic: Pick<PublicClinic, "whatsappNotices">, checked: boolean): true | undefined { // claim-ok: lib/public-booking-types.ts:92
   return clinic.whatsappNotices === true && checked ? true : undefined; // claim-ok: lib/public-booking-types.ts:92
+}
+
+/**
+ * PP (C-PP3, H-CLAIM-6): identidad que viaja en el submit, según para quién es el turno. Puro (testeado).
+ *   - «Para mí»: el email es el de la CUENTA (el server crea o usa la ficha con ese email; lo tipeado no cuenta).
+ *   - «Para otra persona»: lo tipeado para esa persona (su email puede quedar vacío si dejó celular).
+ *   - Sin sesión de paciente: el turnero anónimo de siempre y SIN `forWhom` (el server no lee la sesión).
+ * El email siempre recortado y en minúsculas, como antes.
+ */
+export function turneroSubmitIdentity<T extends { email: string }>(p: {
+  forWhom: TurneroForWhom | null;
+  session: Pick<DataStepSession, "email"> | null;
+  hc: T;
+}): { patient: T; forWhom: TurneroForWhom | undefined } {
+  const email = p.forWhom === "self" && p.session ? p.session.email : p.hc.email;
+  return { patient: { ...p.hc, email: email.trim().toLowerCase() }, forWhom: p.forWhom ?? undefined };
 }
 
 /** UUID v4 (el server lo valida). `randomUUID` exige contexto seguro; fallback a `getRandomValues`. */
@@ -623,15 +694,12 @@ function Nav({
   session: { email: string } | null;
   siteHref?: string | null;
 }) {
-  const initials = clinicInitials(clinic.name);
   const brand = (
     <>
       {siteHref && <span aria-hidden="true">←</span>}
-      {initials && (
-        <span className={s.navMono} aria-hidden="true">
-          {initials}
-        </span>
-      )}
+      {/* PP (UI-TRN-BR, decisión 4): el logo del consultorio si subió uno (`/<slug>/logo`, D-PP-15); si no, o mientras
+          carga, su monograma. Nunca el logo de la plataforma al lado. */}
+      <ClinicMark name={clinic.name} logoUrl={clinic.logoUrl ?? null} monoClassName={s.navMono} size={32} />
       <p className={s.navClinic}>
         {siteHref && <span className="k-sr-only">Volver al sitio de </span>}
         {clinic.name}
@@ -792,7 +860,7 @@ export function SummaryAside({
   checkout,
   cancellationNote = null,
 }: {
-  clinic: PublicClinic;
+  clinic: WizardClinic;
   practitioner: PublicClinic["practitioners"][number] | null;
   /** Modo "Primer turno disponible": antes de resolverlo no hay nombre. */
   anyPractitioner: boolean;
@@ -875,6 +943,13 @@ export function SummaryAside({
           <p className={s.totalNote}>{checkout.note}</p>
           {cancellationNote && <p className={s.cancelNote}>{cancellationNote}</p>}
         </div>
+        {/* PP (D-PP-4 / E4): WhatsApp y teléfono del consultorio para dudas antes de reservar, en todos los pasos. */}
+        <ClinicContact
+          clinicName={clinic.name}
+          // claim-ok: prisma/schema.prisma:58
+          links={clinicContactLinks({ whatsapp: clinic.clinicWhatsapp, phone: clinic.clinicPhone })}
+          classes={{ root: s.contact, title: s.contactTitle, row: s.contactRow, link: s.contactLink }}
+        />
       </Card>
     </aside>
   );

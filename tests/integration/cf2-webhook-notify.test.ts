@@ -73,8 +73,14 @@ const HOOK_URL = `${FAKE_APP_URL}/api/webhooks/mercadopago`;
 function b64url(buf: Buffer): string {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-const ecdh = createECDH("prime256v1");
-ecdh.generateKeys();
+// La privada de P-256 sale con 31 bytes 1 de cada 256 veces (cero adelante) y no pasa `VAPID_PRIVATE_SHAPE`
+// (43 caracteres): `webPushVapid()` daría null y el test fallaría al azar. Lo vio PP-PUSH en cf2-push-subscriptions;
+// INT-W3 regenera en todos los pares VAPID de prueba hasta que la privada tenga 32 bytes.
+let ecdh = createECDH("prime256v1");
+do {
+  ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+} while (ecdh.getPrivateKey().length !== 32);
 const VAPID = { publicKey: b64url(ecdh.getPublicKey()), privateKey: b64url(ecdh.getPrivateKey()), subject: "mailto:avisos@consultorio.online" };
 const P256DH = b64url(Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 9)]));
 const AUTH = b64url(Buffer.alloc(16, 3));

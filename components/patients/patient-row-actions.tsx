@@ -36,8 +36,8 @@ export async function archiveRowWithPlans(
 ): Promise<ArchivePatientResult> {
   const r = await setPatientArchived({ id: patientId, archived: true, plansAction });
   if (!r.ok) return { ok: false, error: r.error };
-  // PF-0d: sin `router.refresh()`; la action revalida "/pacientes".
-  return { ok: true };
+  // PF-0d: sin `router.refresh()`; la action revalida "/pacientes". PP-W3F7: el aviso de la plata a resolver viaja.
+  return r.notice ? { ok: true, notice: r.notice } : { ok: true };
 }
 
 /**

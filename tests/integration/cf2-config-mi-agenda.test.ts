@@ -201,8 +201,14 @@ describe.skipIf(!RUN)("[CF4-ZF2-2] /configuracion: «Avisos» del Titular que no
   let db: PrismaClient;
   let W: EphemeralTenant;
   const b64url = (buf: Buffer) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  const ecdh = createECDH("prime256v1");
-  ecdh.generateKeys();
+  // La privada de P-256 sale con 31 bytes 1 de cada 256 veces (cero adelante) y no pasa `VAPID_PRIVATE_SHAPE`
+  // (43 caracteres): `webPushVapid()` daría null y el test fallaría al azar. Lo vio PP-PUSH en cf2-push-subscriptions;
+  // INT-W3 regenera en todos los pares VAPID de prueba hasta que la privada tenga 32 bytes.
+  let ecdh = createECDH("prime256v1");
+  do {
+    ecdh = createECDH("prime256v1");
+    ecdh.generateKeys();
+  } while (ecdh.getPrivateKey().length !== 32);
   const stubVapid = (on: boolean) => {
     vi.stubEnv("WEB_PUSH_VAPID_PUBLIC_KEY", on ? b64url(ecdh.getPublicKey()) : "");
     vi.stubEnv("WEB_PUSH_VAPID_PRIVATE_KEY", on ? b64url(ecdh.getPrivateKey()) : "");

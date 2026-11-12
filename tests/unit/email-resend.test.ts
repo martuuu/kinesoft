@@ -277,11 +277,15 @@ describe("sendEmail", () => {
     expect(await sendEmail(INPUT)).toEqual({ ok: false, transport: "log", skipped: true, reason: "mailpit_unreachable" });
   });
 
-  it("Resend 429 → failed con status y reason rate_limited", async () => {
+  // PP-W3F4 (M3 del revisor de W3): el `Retry-After` llega a quien manda (antes se descartaba en `dispatch`), para que
+  // los avisos al paciente esperen lo que pide Resend antes de reintentar. Sin el header, la clave no va.
+  it("Resend 429 → failed con status, reason rate_limited y el Retry-After", async () => {
     prod();
     vi.stubGlobal("fetch", makeEmailFetchFake({ status: 429, responseHeaders: { "retry-after": "1" } }).fetch);
     const r = await sendEmail(INPUT);
-    expect(r).toEqual({ ok: false, transport: "resend", skipped: false, reason: "rate_limited", status: 429 });
+    expect(r).toEqual({ ok: false, transport: "resend", skipped: false, reason: "rate_limited", status: 429, retryAfterSec: 1 });
+    vi.stubGlobal("fetch", makeEmailFetchFake({ status: 429 }).fetch);
+    expect(await sendEmail(INPUT)).toEqual({ ok: false, transport: "resend", skipped: false, reason: "rate_limited", status: 429 });
     expect(out.lines.join("")).toContain("email.failed");
   });
 

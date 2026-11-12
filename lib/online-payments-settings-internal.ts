@@ -7,6 +7,7 @@ import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
 import { loadAccountViews, mpAccountViewOf } from "@/lib/mp-connect/accounts-internal";
 import { DEFAULT_PAYMENT_POLICY, type PaymentPolicyInput } from "@/lib/booking-payment-policy-types";
 import type { OnlinePaymentsSettingsView } from "@/lib/mp-connect-types";
+import { asPlanPaymentMode } from "@/lib/plan-payment-logic";
 
 /**
  * Lectura del panel «Cobros online» (T5, contrato C-TP4/C-TP5). CF4 MPR (cf4-design §C.e): vivía en
@@ -24,6 +25,8 @@ export const POLICY_SELECT = {
   useClinicAccount: true,
   cancellationNote: true,
   updatedAt: true,
+  // [PP-STAFF1] (M28): «Cobro de planes». No entra en `policyOf` (no es parte de C-TP5): va suelto en la vista.
+  planPaymentMode: true,
 } as const;
 
 export function policyOf(row: PaymentPolicyInput): PaymentPolicyInput {
@@ -84,6 +87,7 @@ export async function getOnlinePaymentsSettings(): Promise<OnlinePaymentsSetting
   return {
     policy: row ? policyOf(row) : DEFAULT_PAYMENT_POLICY,
     policyUpdatedAt: row ? row.updatedAt.toISOString() : null,
+    planPaymentMode: (row ? asPlanPaymentMode(row.planPaymentMode) : null) ?? "PER_BOOKING",
     connectMode: mode,
     publicBookingEnabled: actor.entitlements.publicBookingEnabled,
     clinicAccount: mpAccountViewOf(views.clinic, mode),

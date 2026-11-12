@@ -152,7 +152,17 @@ export const EXPORT_FIELDS = {
     // CF5 (M26): la imputación a otro turno (una vez). Sin ellas el export mostraba el cobro en el turno de ORIGEN
     // (cancelado) y no en el que pagó. `imputedByUserId` es un id opaco del equipo (cruza con `team.userId`).
     "imputedBookingId", "imputedKind", "imputedAt", "imputedByUserId",
+    // PP M28 (H-MIG2-3): el plan de un pago del plan (`origin = LINK`, `kind = FREE`, sin turno).
+    "programId",
     "createdAt", "updatedAt",
+  ],
+  // PP M28 (H-MIG2-3, Ley 25.326 portabilidad): a qué turnos del plan se asignó cada pago del plan, y su reversión
+  // (`refunded` / `released`). Sin esto el export mostraba el pago del plan sin decir qué cubrió (el crédito sin asignar
+  // se deriva: Σ pagos PAID del plan − Σ asignaciones vivas). Las 12 columnas menos `tenantId` (implícito, como en el
+  // resto); los `*UserId` son ids opacos del equipo.
+  onlineChargeAllocations: [
+    "id", "chargeId", "programId", "patientId", "bookingId", "cents", "createdByUserId", "createdAt", "reversedAt",
+    "reversedByUserId", "reverseReason",
   ],
   clinicalCases: ["id", "authorId", "patientId", "selectedZones", "refinements", "notes", "createdAt"],
   // OJO (hallazgo 10 de T4): `diagnoses` es el resultado del ASISTENTE de diagnóstico (`Diagnosis`); los diagnósticos

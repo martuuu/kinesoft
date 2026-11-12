@@ -195,6 +195,11 @@ function humanizeAction(action: string): string {
     "patient.portal_invite.resend": "Invitación al portal reenviada",
     "patient.portal.unlink": "Desvinculado del portal (archivado)",
     "patient.share.update": "Permisos de acceso actualizados",
+    // PP-STAFF2: domicilio de la ficha (el audit no lleva el domicilio, solo si se borró) y ejercicios compartidos (XS).
+    "patient.address.update": "Domicilio actualizado",
+    "patient.exerciseShare.share": "Ejercicio compartido",
+    "patient.exerciseShare.update": "Indicación del ejercicio compartido cambiada",
+    "patient.exerciseShare.revoke": "Ejercicio compartido quitado",
     "booking.create": "Turno creado",
     "booking.update": "Turno actualizado",
     "booking.delete": "Turno eliminado",

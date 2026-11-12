@@ -80,6 +80,8 @@ const RUN = process.env.INTEGRATION === "1";
  * firmado) siempre que haya ficha. `confirmationEmailSent` no aparece: acá el transporte de mail no está stubeado.
  */
 const MANAGE_LINK = expect.stringMatching(/^\/booking\/[^/]+\/gestionar\?t=/);
+// PP (H-TRN-1, INT-W3): el resultado `reserved` también trae el `.ics` de solo lectura (token `ics`, no el de gestión).
+const ICS_LINK = expect.stringMatching(/^\/booking\/[^/]+\/ics\?t=/);
 
 const PRICE = 8_000_00; // $8.000
 const PARTICULAR = 6_000_00; // $6.000
@@ -215,7 +217,7 @@ describe.skipIf(!RUN)("[TP-2t] turnero con cobro online", () => {
 
   it("[TP-2t] política OFF → reservado sin OnlineCharge", async () => {
     const r = await submitPublicBooking(input({ slot: await freeSlot(), payNow: true }));
-    expect(r).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
+    expect(r).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK, icsLinkPath: ICS_LINK } });
     if (!r.ok) return;
     const b = await db.booking.findUniqueOrThrow({ where: { id: r.data.bookingId } });
     expect([b.status, b.paymentStatus]).toEqual(["CONFIRMED", "UNPAID"]);
@@ -454,7 +456,7 @@ describe.skipIf(!RUN)("[TP-2t] turnero con cobro online", () => {
     }
     expect(r).toEqual({
       ok: true,
-      data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, notice: "payment-unavailable", manageLinkPath: MANAGE_LINK },
+      data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, notice: "payment-unavailable", manageLinkPath: MANAGE_LINK, icsLinkPath: ICS_LINK },
     });
     if (!r.ok) return;
     expect((await db.booking.findUniqueOrThrow({ where: { id: r.data.bookingId } })).status).toBe("CONFIRMED");

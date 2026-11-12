@@ -1,7 +1,9 @@
 /**
- * CF-FORM (§28, decisión 5 de Martin): «Tus datos» del turnero. Obligatorios: nombre, apellido, email, teléfono, DNI y
- * el «diagnóstico» de la vertical (Kinesiología → `title` «Diagnóstico»; General → `notes` «Motivo de consulta»). La
- * fecha de nacimiento es opcional. La regla pura (`isTurneroHcComplete` / `missingTurneroReason`) es la misma que usa el
+ * CF-FORM (§28, decisión 5 de Martin): «Tus datos» del turnero. Obligatorios: nombre, apellido, DNI y el «diagnóstico»
+ * de la vertical (Kinesiología → `title`, rotulado «Motivo de consulta / Diagnóstico» desde PP0-e; General → `notes`
+ * «Motivo de consulta»). La fecha de nacimiento es opcional.
+ * PP (§33, H-CLAIM-6, R7): email y teléfono pasan a «uno de los dos» (`{ contact: "either" }`, la regla del server desde
+ * CLAIM-TRN): ninguno lleva `required` por separado. Los opcionales van plegados en «Más datos» (PP0-e). La regla pura (`isTurneroHcComplete` / `missingTurneroReason`) es la misma que usa el
  * submit (tests/integration/cf-form-turnero.test.ts) y el render tiene que marcar lo mismo.
  */
 import { describe, expect, it } from "vitest";
@@ -39,12 +41,12 @@ const clinic = (vertical?: "GENERAL" | "KINESIOLOGY"): PublicClinic & { vertical
 
 const render = (vertical?: "GENERAL" | "KINESIOLOGY") =>
   renderToStaticMarkup(<DataStep clinic={clinic(vertical)} session={null} hc={HC} setHc={() => {}} error={null} />);
-/** El bloque del `Field` (label + control) de un id. */
+/** El bloque del `Field` (label + control) de un id: hasta el label siguiente o el «Más datos» plegado (PP0-e). */
 const field = (html: string, id: string) => {
   const start = html.indexOf(`for="booking-${id}"`);
   if (start < 0) return "";
-  const next = html.indexOf('<label for="booking-', start + 10);
-  return html.slice(start, next < 0 ? undefined : next);
+  const ends = [html.indexOf('<label for="booking-', start + 10), html.indexOf("<details", start)].filter((i) => i >= 0);
+  return html.slice(start, ends.length ? Math.min(...ends) : undefined);
 };
 const control = (html: string, id: string) =>
   html.match(new RegExp(`<(?:input|textarea)[^>]*id="booking-${id}"[^>]*>`))?.[0] ?? "";
@@ -78,11 +80,14 @@ describe("CF-FORM · regla pura", () => {
     expect(turneroReasonField("KINESIOLOGY").label).toBe("Diagnóstico");
   });
 
-  it("el resto de los obligatorios sigue igual", () => {
+  it("el resto de los obligatorios sigue igual; con `contact: either` (PP) email y teléfono son «uno de los dos»", () => {
     const ok = { ...HC, title: "Lumbalgia" };
-    for (const k of ["firstName", "lastName", "email", "phone", "documentId"] as const) {
-      expect(isTurneroHcComplete({ ...ok, [k]: "" }, "KINESIOLOGY")).toBe(false);
+    for (const k of ["firstName", "lastName", "documentId"] as const) {
+      expect(isTurneroHcComplete({ ...ok, [k]: "" }, "KINESIOLOGY", { contact: "either" })).toBe(false);
     }
+    expect(isTurneroHcComplete({ ...ok, email: "" }, "KINESIOLOGY", { contact: "either" })).toBe(true);
+    expect(isTurneroHcComplete({ ...ok, phone: "" }, "KINESIOLOGY", { contact: "either" })).toBe(true);
+    expect(isTurneroHcComplete({ ...ok, email: "", phone: "" }, "KINESIOLOGY", { contact: "either" })).toBe(false);
   });
 });
 
@@ -96,8 +101,9 @@ describe("CF-FORM · render de «Tus datos»", () => {
     }
   });
 
-  it("[CF-D2] Kine: «Diagnóstico» obligatorio con hint, «Motivo de consulta» opcional", () => {
+  it("[CF-D2][PP0-e] Kine: «Motivo de consulta / Diagnóstico» obligatorio con hint, el motivo libre opcional y plegado", () => {
     const html = render("KINESIOLOGY");
+    expect(field(html, "title")).toContain(">Motivo de consulta / Diagnóstico<");
     expect(field(html, "title")).not.toContain("(opcional)");
     expect(control(html, "title")).toMatch(/\brequired\b/);
     expect(field(html, "title")).toContain("Si no tenés un diagnóstico médico");
@@ -107,7 +113,7 @@ describe("CF-FORM · render de «Tus datos»", () => {
     expect(control(render(undefined), "title")).toMatch(/\brequired\b/);
   });
 
-  it("[CF-ZF4 M5] Kine: el «Diagnóstico» obligatorio va antes del «Motivo de consulta» opcional", () => {
+  it("[CF-ZF4 M5] Kine: el obligatorio va antes del motivo libre opcional (que queda en «Más datos»)", () => {
     const html = render("KINESIOLOGY");
     const title = html.indexOf('for="booking-title"');
     const notes = html.indexOf('for="booking-notes"');
@@ -123,11 +129,15 @@ describe("CF-FORM · render de «Tus datos»", () => {
     expect(control(html, "notes")).toMatch(/\brequired\b/);
   });
 
-  it("los obligatorios de siempre no llevan «(opcional)»", () => {
+  it("los obligatorios de siempre no llevan «(opcional)»; email y teléfono (uno de los dos, PP) sin required", () => {
     const html = render("KINESIOLOGY");
-    for (const id of ["firstName", "lastName", "email", "phone", "documentId"]) {
+    for (const id of ["firstName", "lastName", "documentId"]) {
       expect(field(html, id)).not.toContain("(opcional)");
       expect(control(html, id)).toMatch(/\brequired\b/);
+    }
+    for (const id of ["email", "phone"]) {
+      expect(control(html, id), id).not.toBe("");
+      expect(control(html, id), id).not.toMatch(/\brequired\b/);
     }
   });
 });

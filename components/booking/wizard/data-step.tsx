@@ -7,6 +7,7 @@
  * techo de 115 (§25.11, `perf:bundle --explain`). Exportado también para el render test (VX2-d1): el paso 4 no se
  * alcanza con un render estático del wizard.
  */
+import { useState } from "react";
 import { Field } from "@/components/ui/field";
 import { GoogleIcon } from "@/components/ui/brand-icons";
 import { IconAlert } from "@/components/ui/icons";
@@ -41,6 +42,34 @@ function googleAction(slug: string) {
   return `/api/auth/oauth/google?next=${encodeURIComponent(`/c/${slug}/booking`)}`;
 }
 
+/** PP (C-PP3, D-PP-10): para quién es el turno cuando hay una sesión de paciente usable; null = turnero anónimo. */
+export type TurneroForWhom = "self" | "other";
+
+/** La sesión que ve el paso: la de `loadPublicBookingPage` (con `canBookForSelf` / `linked` desde PP). */
+export type DataStepSession = { email: string; fullName: string | null; canBookForSelf?: boolean; linked?: boolean };
+
+/** PP0-e (gate de Martin): en Kinesiología el obligatorio se rotula así, para que quien no tiene diagnóstico médico sepa qué escribir. */
+export const TURNERO_KINE_REASON_LABEL = "Motivo de consulta / Diagnóstico";
+
+/** Copy de «Para mí / Para otra persona» (prototipo PP0, `design_source/pp0/turnero.html`). */
+export const FOR_WHOM_COPY = {
+  legend: "¿Para quién es el turno?",
+  self: "Para mí",
+  other: "Para otra persona",
+  selfLocked: "de tu cuenta",
+  selfEmail: (email: string) => `Usamos el email de tu cuenta: ${email}`,
+  otherNote: "El turno queda a nombre de esa persona y no se suma a tu cuenta.",
+} as const;
+
+/** Copy del contacto (teléfono O email, R7). */
+export const CONTACT_COPY = {
+  legend: "¿Cómo te contactamos?",
+  hint: "Completá al menos uno. Con el email te llega el link para cambiar o cancelar el turno.",
+} as const;
+
+/** Campos que van plegados en «Más datos» (todos opcionales): con alguno cargado, el bloque arranca abierto. */
+const OPTIONAL_KEYS = ["dateOfBirth", "coverageInsurer", "coveragePlan", "emergencyName", "emergencyPhone", "description"] as const;
+
 export function DataStep({
   clinic,
   session,
@@ -51,9 +80,12 @@ export function DataStep({
   payment,
   waConsent = false,
   onWaConsentChange,
+  forWhom = null,
+  onForWhomChange,
+  identityLocked = false,
 }: {
   clinic: WizardClinic;
-  session: { email: string; fullName: string | null } | null;
+  session: DataStepSession | null;
   googleEnabled?: boolean;
   hc: PatientHC;
   setHc: (next: PatientHC) => void;
@@ -63,15 +95,30 @@ export function DataStep({
   /** WA-U4: la casilla de WhatsApp (estado en el wizard, que lo manda en el submit). Arranca destildada. */
   waConsent?: boolean;
   onWaConsentChange?: (next: boolean) => void;
+  /** PP: «Para mí / Para otra persona» (solo con `session.canBookForSelf`); null = turnero anónimo de siempre. */
+  forWhom?: TurneroForWhom | null;
+  onForWhomChange?: (next: TurneroForWhom) => void;
+  /**
+   * PP (H-CLAIM-6): «Para mí» con la ficha ya VINCULADA en este consultorio → nombre y DNI de la ficha, sin inputs (el
+   * server usa la ficha vinculada e ignora lo tipeado). El wizard lo prende solo si la ficha precargada está completa.
+   */
+  identityLocked?: boolean;
 }) {
   const upd = <K extends keyof PatientHC>(k: K, v: PatientHC[K]) => setHc({ ...hc, [k]: v });
   const isGeneral = clinic.vertical === "GENERAL";
-  // CF-FORM (§28, decisión 5): el obligatorio de la vertical (Kinesiología → «Diagnóstico», General → «Motivo de
-  // consulta»), la misma regla que habilita «Confirmar» (`isTurneroHcComplete`) y que vuelve a mirar el server.
+  // CF-FORM (§28, decisión 5): el obligatorio de la vertical (Kinesiología → `title`, General → `notes`), la misma regla
+  // que habilita «Confirmar» (`isTurneroHcComplete`) y que vuelve a mirar el server. PP0-e: sigue obligatorio.
   const reason = turneroReasonField(clinic.vertical).field;
+  const self = forWhom === "self";
+  // «Más datos» abierto de entrada si ya hay algo cargado (prefill de la ficha, la obra social del filtro): no se
+  // esconde un dato que el paciente tiene que poder revisar. Estado inicial, no controlado: el `<details>` lo abre y
+  // cierra el navegador (sin JS también).
+  const [moreOpen] = useState(
+    () => OPTIONAL_KEYS.some((k) => hc[k].trim() !== "") || (reason !== "notes" && hc.notes.trim() !== "")
+  );
   // VX2-d1: `Field` del design system (label real + ids estables) y `autoComplete` en lo que el navegador sabe
   // completar del propio paciente. El contacto de emergencia es OTRA persona: `off`, para que no se autocomplete
-  // con el nombre y el teléfono del paciente.
+  // con el nombre y el teléfono del paciente. «Para otra persona» tampoco autocompleta la identidad (no es la propia).
   const text = (k: keyof PatientHC, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <input
       className="k-input"
@@ -82,6 +129,7 @@ export function DataStep({
       {...extra}
     />
   );
+  const own = forWhom !== "other";
   return (
     <>
       <StepHeader
@@ -104,86 +152,155 @@ export function DataStep({
         </div>
       )}
 
-      <div className={s.grid2}>
-        <Field id="booking-firstName" label="Nombre">
-          {text("firstName", { autoComplete: "given-name", required: true })}
-        </Field>
-        <Field id="booking-lastName" label="Apellido">
-          {text("lastName", { autoComplete: "family-name", required: true })}
-        </Field>
-        <Field id="booking-email" label="Email">
-          {text("email", { type: "email", autoComplete: "email", inputMode: "email", required: true })}
-        </Field>
-        <Field id="booking-phone" label="Teléfono">
-          {text("phone", { type: "tel", autoComplete: "tel", inputMode: "tel", required: true })}
-        </Field>
-        <Field id="booking-documentId" label="DNI">
-          {text("documentId", { inputMode: "numeric", autoComplete: "off", required: true })}
-        </Field>
-        {/* CF-FORM: opcional (decisión 5 de Martin). */}
-        <Field id="booking-dateOfBirth" label="Fecha de nacimiento" optional>
-          {text("dateOfBirth", { type: "date", autoComplete: "bday" })}
-        </Field>
-        <Field id="booking-coverageInsurer" label="Obra social" optional>
-          {text("coverageInsurer", { placeholder: "OSDE, Swiss…", autoComplete: "off" })}
-        </Field>
-        <Field id="booking-coveragePlan" label="Plan / N° de afiliado" optional>
-          {text("coveragePlan", { autoComplete: "off" })}
-        </Field>
-        <Field id="booking-emergencyName" label="Contacto de emergencia" optional>
-          {text("emergencyName", { placeholder: "Nombre y vínculo", autoComplete: "off" })}
-        </Field>
-        <Field id="booking-emergencyPhone" label="Teléfono de emergencia" optional>
-          {text("emergencyPhone", { type: "tel", inputMode: "tel", autoComplete: "off" })}
-        </Field>
-      </div>
+      {/* PP (C-PP3, D-PP-10): con una cuenta de paciente, primero para quién es. Radios nativos (teclado y lector sin
+          JS de más), con la forma del segmentado del prototipo. */}
+      {forWhom && onForWhomChange && (
+        <fieldset className={s.forWhom}>
+          <legend className={s.forWhomLegend}>{FOR_WHOM_COPY.legend}</legend>
+          <div className={s.forWhomRow}>
+            {(["self", "other"] as const).map((v) => (
+              <label key={v} className={s.forWhomOption} data-checked={forWhom === v ? "" : undefined}>
+                <input
+                  type="radio"
+                  name="forWhom"
+                  value={v}
+                  checked={forWhom === v}
+                  onChange={() => onForWhomChange(v)}
+                  className={s.forWhomInput}
+                />
+                {FOR_WHOM_COPY[v]}
+              </label>
+            ))}
+          </div>
+          {forWhom === "other" && <p className={s.help}>{FOR_WHOM_COPY.otherNote}</p>}
+        </fieldset>
+      )}
 
-      {/* EV1-C2: en Clínica general no hay diagnóstico de kinesiología, y «Motivo de consulta» ya es el campo
-          de abajo: el título (`hc.title` → `diagnosisTitle`) no se pide. La descripción queda: es texto libre.
-          CF-ZF4 (M5): en Kinesiología el Diagnóstico obligatorio va ANTES del Motivo opcional (debajo, el paciente
-          llenaba el opcional, salteaba el obligatorio y no entendía por qué «Confirmar turno» seguía apagado). */}
-      {!isGeneral && (
-        // CF-FORM: obligatorio en Kinesiología. Default de la sesión: el hint le dice qué escribir a quien no tiene diagnóstico médico.
+      {identityLocked ? (
+        <div className={s.lockRow} data-identity-locked="">
+          <span className={s.lockName}>
+            {hc.firstName} {hc.lastName}
+          </span>
+          <span className={s.help}>
+            DNI {hc.documentId} · {FOR_WHOM_COPY.selfLocked}
+          </span>
+        </div>
+      ) : (
+        <div className={s.grid2}>
+          <Field id="booking-firstName" label="Nombre">
+            {text("firstName", { autoComplete: own ? "given-name" : "off", required: true })}
+          </Field>
+          <Field id="booking-lastName" label="Apellido">
+            {text("lastName", { autoComplete: own ? "family-name" : "off", required: true })}
+          </Field>
+          <Field id="booking-documentId" label="DNI">
+            {text("documentId", { inputMode: "numeric", autoComplete: "off", required: true })}
+          </Field>
+        </div>
+      )}
+
+      {/* PP (§33, R7; H-CLAIM-6): teléfono O email, ninguno `required` por separado: alcanza con uno
+          (`isTurneroContactComplete`, la misma regla del server). «Para mí» usa el email de la cuenta. */}
+      <fieldset className={s.contactSet}>
+        <legend className={s.forWhomLegend}>{CONTACT_COPY.legend}</legend>
+        <div className={s.grid2}>
+          <Field id="booking-phone" label="Celular">
+            {text("phone", { type: "tel", autoComplete: own ? "tel" : "off", inputMode: "tel", placeholder: "11 2345-6789" })}
+          </Field>
+          {self && session ? (
+            <p className={s.help} data-account-email="" style={{ alignSelf: "end" }}>
+              {FOR_WHOM_COPY.selfEmail(session.email)}
+            </p>
+          ) : (
+            <Field id="booking-email" label="Email">
+              {text("email", { type: "email", autoComplete: own ? "email" : "off", inputMode: "email" })}
+            </Field>
+          )}
+        </div>
+        {!self && <p className={s.help}>{CONTACT_COPY.hint}</p>}
+      </fieldset>
+
+      {/* CF-FORM (decisión 5) + PP0-e: el obligatorio de la vertical queda SIEMPRE a la vista (nunca plegado). En
+          Kinesiología se rotula «Motivo de consulta / Diagnóstico» y lleva el hint para quien no tiene diagnóstico
+          médico; en Clínica general es «Motivo de consulta» (EV1-C2: sin diagnóstico de kinesiología). */}
+      {!isGeneral ? (
         <Field
           id="booking-title"
-          label="Diagnóstico"
+          label={TURNERO_KINE_REASON_LABEL}
           optional={reason !== "title"}
           hint={reason === "title" ? "Si no tenés un diagnóstico médico, contanos qué te pasa (ej. dolor de rodilla)." : undefined}
         >
           {text("title", {
-            placeholder: "Ej. Lumbalgia, esguince de tobillo…",
+            placeholder: "Ej. Lumbalgia, esguince de tobillo, dolor de rodilla…",
             autoComplete: "off",
             required: reason === "title",
           })}
         </Field>
+      ) : (
+        <Field id="booking-notes" label="Motivo de consulta">
+          <textarea
+            className="k-input"
+            name="notes"
+            rows={3}
+            required
+            value={hc.notes}
+            onChange={(e) => upd("notes", e.target.value)}
+            placeholder="Contanos brevemente qué te trae y desde cuándo."
+          />
+        </Field>
       )}
 
-      <Field id="booking-notes" label="Motivo de consulta" optional={reason !== "notes"}>
-        <textarea
-          className="k-input"
-          name="notes"
-          rows={3}
-          required={reason === "notes"}
-          value={hc.notes}
-          onChange={(e) => upd("notes", e.target.value)}
-          placeholder={
-            isGeneral
-              ? "Contanos brevemente qué te trae y desde cuándo."
-              : "Contanos brevemente qué te trae (zona, desde cuándo, qué actividad sentís limitada)."
-          }
-        />
-      </Field>
-
-      <Field id="booking-description" label="Descripción" optional>
-        <textarea
-          className="k-input"
-          name="description"
-          rows={3}
-          value={hc.description}
-          onChange={(e) => upd("description", e.target.value)}
-          placeholder="Detalles que quieras que el profesional conozca."
-        />
-      </Field>
+      {/* PP0-e: SOLO se pliegan los datos realmente opcionales (`<details>`: anda sin JS y el lector anuncia
+          «contraído / expandido»). */}
+      <details className={s.more} open={moreOpen}>
+        <summary className={s.moreSummary}>
+          Más datos <span className="k-hint">(opcional)</span>
+        </summary>
+        <div className={s.moreBody}>
+          <div className={s.grid2}>
+            {/* CF-FORM: opcional (decisión 5 de Martin). */}
+            <Field id="booking-dateOfBirth" label="Fecha de nacimiento" optional>
+              {text("dateOfBirth", { type: "date", autoComplete: own ? "bday" : "off" })}
+            </Field>
+            <Field id="booking-coverageInsurer" label="Obra social" optional>
+              {text("coverageInsurer", { placeholder: "OSDE, Swiss…", autoComplete: "off" })}
+            </Field>
+            <Field id="booking-coveragePlan" label="Plan / N° de afiliado" optional>
+              {text("coveragePlan", { autoComplete: "off" })}
+            </Field>
+            <Field id="booking-emergencyName" label="Contacto de emergencia" optional>
+              {text("emergencyName", { placeholder: "Nombre y vínculo", autoComplete: "off" })}
+            </Field>
+            <Field id="booking-emergencyPhone" label="Teléfono de emergencia" optional>
+              {text("emergencyPhone", { type: "tel", inputMode: "tel", autoComplete: "off" })}
+            </Field>
+          </div>
+          {!isGeneral && (
+            // En Kinesiología el motivo libre es opcional (el obligatorio es el de arriba): otro rótulo para no repetir
+            // «Motivo de consulta» dos veces en el mismo paso.
+            <Field id="booking-notes" label="Contanos más sobre la consulta" optional>
+              <textarea
+                className="k-input"
+                name="notes"
+                rows={3}
+                value={hc.notes}
+                onChange={(e) => upd("notes", e.target.value)}
+                placeholder="Zona, desde cuándo, qué actividad sentís limitada."
+              />
+            </Field>
+          )}
+          <Field id="booking-description" label="Descripción" optional>
+            <textarea
+              className="k-input"
+              name="description"
+              rows={3}
+              value={hc.description}
+              onChange={(e) => upd("description", e.target.value)}
+              placeholder="Detalles que quieras que el profesional conozca."
+            />
+          </Field>
+        </div>
+      </details>
 
       {/* WA-U4 (§26.5): solo si el consultorio avisa por WhatsApp (`whatsappNotices`, cuenta ACTIVE en el modo del env).
           Destildada: el consentimiento tiene que ser un acto del paciente (Ley 25.326). Label real envolviendo el input

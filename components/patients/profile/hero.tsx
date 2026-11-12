@@ -9,7 +9,14 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
 import { IconCal, IconChevR, IconMail, IconPlus } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { sendPatientPortalInvite, setPatientArchived } from "@/lib/patients";
+import { getPatientAddressOrigin, sendPatientPortalInvite, setPatientArchived } from "@/lib/patients";
+import {
+  SELF_CREATED_CHIP,
+  addressFromPortalText,
+  patientAddressText,
+  selfCreatedTooltip,
+  type PatientAddressColumnsLike,
+} from "@/lib/patient-address-display";
 import type { PatientAdminCore } from "@/lib/patients-types";
 import { SharePatientButton } from "@/components/patients/share-patient-button";
 import type { ArchivePatientResult } from "@/components/patients/archive-patient-dialog";
@@ -65,6 +72,14 @@ const PortalRequestBanner = dynamic(() => import("./portal-request-banner").then
   ssr: false,
   loading: () => null,
 });
+/**
+ * PP-STAFF2 (R1, H-CLAIM-7, filas 64/101): bandeja de pedidos de vínculo del portal. Mismo criterio que el banner de
+ * arriba: se carga sola al montar, sin pedidos no pinta nada, y su `useConfirm` + `useSaveAction` bajan en otro chunk.
+ */
+const PortalLinkRequestsBanner = dynamic(
+  () => import("./portal-link-requests-banner").then((m) => m.PortalLinkRequestsBanner),
+  { ssr: false, loading: () => null }
+);
 
 /** CF5-P: copy del archivar del hero (el éxito antes no decía nada; la ficha solo cambiaba la etiqueta). */
 export const HERO_ARCHIVE_COPY = {
@@ -189,6 +204,7 @@ export function PatientHero({
             >
               HC-{patient.id.slice(-6).toUpperCase()}
             </span>
+            <SelfCreatedChip at={patient.selfCreatedAt} />
             {plansEnabled && <HeroPlanChips plans={plans} onOpenPlan={onOpenPlan} />}
           </div>
           <div className={heroStyles.nameRow}>
@@ -220,6 +236,7 @@ export function PatientHero({
               }
             />
             <HeroFact label="Email" empty={!patient.email} value={<HeroEmail email={patient.email} />} />
+            <HeroAddressFact patientId={patient.id} patient={patient} />
             <HeroFact secondary label="Cobertura" value={coverageLabel} />
             <HeroFact
               secondary
@@ -249,6 +266,8 @@ export function PatientHero({
 
       {/* ES4 S24r: pedido de «Mis datos» del portal (se carga solo; sin pedido no renderiza nada). */}
       <PortalRequestBanner patientId={patient.id} />
+      {/* PP-STAFF2 (R1): pedidos de vínculo. `full` vincula y descarta. */}
+      <PortalLinkRequestsBanner patientId={patient.id} patientEmail={patient.email} canLink canDismiss />
 
       {askPlans && (
         <ArchivePatientDialog
@@ -330,6 +349,7 @@ export function PatientAdminHero({
         <div className={heroStyles.info}>
           <div className={heroStyles.badges}>
             <Tag tone="soft">Datos administrativos</Tag>
+            <SelfCreatedChip at={(patient as { selfCreatedAt?: Date | string | null }).selfCreatedAt ?? null} />
           </div>
           <div className={heroStyles.nameRow}>
             <h1 className={`k-display ${heroStyles.name}`}>
@@ -358,6 +378,8 @@ export function PatientAdminHero({
               }
             />
             <HeroFact label="Email" empty={!patient.email} value={<HeroEmail email={patient.email} />} />
+            {/* PP-STAFF2: la proyección `admin` trae el domicilio cuando se aplique H-STAFF2-1; sin columnas no pinta nada. */}
+            <HeroAddressFact patientId={patient.id} patient={patient as PatientAddressColumnsLike} />
             <HeroFact secondary label="Cobertura" value={coverageLabel} />
             <HeroFact secondary label={PRACTITIONER_FACT_LABEL} value={patient.assignedPractitionerName ?? "Consultorio común"} />
           </div>
@@ -394,6 +416,8 @@ export function PatientAdminHero({
       </Card>
       {/* ES4 S24r · PD-13: la Secretaria aprueba contacto y cobertura del pedido del portal; Facturación solo lo ve. */}
       <PortalRequestBanner patientId={patient.id} canDecide={canEdit} />
+      {/* PP-STAFF2 (fila 64): la Secretaria ve y descarta (`patients.editAdmin`), pero no vincula (pide acceso full). */}
+      <PortalLinkRequestsBanner patientId={patient.id} patientEmail={patient.email} canLink={false} canDismiss={canEdit} />
       {/* Hermano del Card glass, como en el hero completo (el backdrop-filter atrapa los position:fixed). */}
       {editing && canEdit && (
         <EditPatientModal
@@ -795,6 +819,63 @@ const PRACTITIONER_FACT_LABEL = "Profesional";
  * 44). `secondary` = no va en el hero del celular (Cobertura sube a la línea del nombre; el profesional está en
  * Resumen / Datos); `empty` = sin dato («—»): en el celular no se pinta un ícono que no lleva a ningún lado.
  */
+/**
+ * PP-STAFF2 (C-PP3): la ficha la creó el propio paciente desde el turnero (`Patient.selfCreatedAt`). Sirve para que el
+ * consultorio revise los datos tipeados por el paciente en el primer turno. `title` + texto accesible: el Tag no tiene
+ * tooltip propio y no sumamos una primitiva nueva por un chip.
+ */
+function SelfCreatedChip({ at }: { at: Date | string | null | undefined }) {
+  if (!at) return null;
+  const tip = selfCreatedTooltip(at);
+  return (
+    <span title={tip} data-testid="self-created-chip">
+      <Tag tone="soft" variant="outline">
+        {SELF_CREATED_CHIP}
+      </Tag>
+      <span className="k-sr-only">{`. ${tip}`}</span>
+    </span>
+  );
+}
+
+/**
+ * PP-STAFF2 (D-PP-13): domicilio de la ficha en los datos del hero (secundario, como la cobertura). Si existe, pide UNA
+ * vez de dónde salió (`getPatientAddressOrigin`) y, si fue un pedido del portal aprobado, lo dice abajo. Sin domicilio
+ * no se pinta ni se pide nada.
+ */
+function HeroAddressFact({ patientId, patient }: { patientId: string; patient: PatientAddressColumnsLike }) {
+  const text = patientAddressText(patient);
+  const [origin, setOrigin] = useState<string | null>(null);
+  useEffect(() => {
+    setOrigin(null);
+    if (!text) return;
+    let alive = true;
+    getPatientAddressOrigin(patientId)
+      .then((o) => {
+        if (alive && o?.source === "portal") setOrigin(addressFromPortalText(o.approvedAt));
+      })
+      // El origen es un dato de contexto: si la lectura falla, el domicilio se ve igual.
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [patientId, text]);
+  if (!text) return null;
+  return (
+    <HeroFact
+      secondary
+      label="Domicilio"
+      value={
+        <span data-testid="hero-address">
+          {text}
+          {origin && (
+            <span style={{ display: "block", fontSize: 11, color: "var(--navy-500)", fontWeight: 400 }}>{origin}</span>
+          )}
+        </span>
+      }
+    />
+  );
+}
+
 function HeroFact({
   label,
   value,

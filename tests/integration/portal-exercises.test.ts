@@ -328,4 +328,32 @@ describe.skipIf(!RUN)("portal · ejercicios del plan (S24e)", () => {
     view = await getPortalExercisesView(K.slug);
     expect(view).toMatchObject({ kind: "ok", data: null });
   });
+  it("[PP-INT-W3-3] (H-XS-1, D-PP-19) Kine con `planes` revocado: con un compartido vivo → ok, sin plan y con `shared`; sin → 404", async () => {
+    const R = await createEphemeralTenant(db);
+    try {
+      // Plataforma le sacó `planes` (override de M12): sin plan visible, pero `ejercicios` sigue.
+      await db.tenant.update({ where: { id: R.tenantId }, data: { moduleRevokes: ["planes"] } });
+      const uid = await patientIdentity();
+      const patientId = await linkedPatient(R, uid);
+      asUser(uid);
+      // Sin compartidos: 404 como antes de PP (la sección del plan no existe).
+      expect(await getPortalExercisesView(R.slug)).toEqual({ kind: "notFound", movedSlug: null });
+
+      const ex = await exercise({ name: "Plancha lateral", tenantId: R.tenantId });
+      const share = await db.patientExerciseShare.create({
+        data: { tenantId: R.tenantId, patientId, exerciseId: ex, sharedByUserId: R.userId, sets: 3, reps: 10 },
+      });
+      const view = await getPortalExercisesView(R.slug);
+      expect(view).toMatchObject({ kind: "ok", data: null });
+      if (view.kind !== "ok") return;
+      expect(view.sections).not.toContain("ejercicios");
+      expect(view.shared?.map((x) => x.name)).toEqual(["Plancha lateral"]);
+
+      // Revocado: vuelve a 404 (solo vivos).
+      await db.patientExerciseShare.update({ where: { id: share.id }, data: { revokedAt: new Date(), revokedByUserId: R.userId } });
+      expect(await getPortalExercisesView(R.slug)).toEqual({ kind: "notFound", movedSlug: null });
+    } finally {
+      await R.cleanup();
+    }
+  });
 });

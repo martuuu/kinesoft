@@ -62,6 +62,14 @@ const ADMIN_CORE_KEYS = [
   "phone",
   // T3e-2p (H-1u-1): optimistic lock de «Editar datos».
   "updatedAt",
+  // PP (INT-W3, H-STAFF2-1): chip «Creado online» (C-PP3) y el domicilio de la ficha (D-PP-13). Administrativos, no HC:
+  // sin ellos «Editar datos» de la Secretaria arrancaba sin domicilio y guardar se lo borraba a la ficha.
+  "selfCreatedAt",
+  "addressLine",
+  "addressUnit",
+  "addressCity",
+  "addressProvinceCode",
+  "addressPostalCode",
 ].sort();
 
 describe.skipIf(!RUN)("P0-S07sp · Secretaria en pacientes", () => {

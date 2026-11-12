@@ -130,6 +130,12 @@ const ACCOUNT_KEYS = new Set([
   "cancelled",
   "kind",
   "cents",
+  // PP PLANPAY-b (P3 + H-PPA-4; sumadas por INT-W3, PLANPAY-b actualizó `portal-account.test` pero no esta matriz):
+  // estado del plan, «Falta pagar» (null = «A confirmar») y «Saldo a favor» por plan y en `totals`. Plata del propio
+  // paciente, sin PHI ni ids nuevos.
+  "status",
+  "dueCents",
+  "overpaidCents",
 ]);
 
 function allKeys(v: unknown, out: string[] = []): string[] {

@@ -26,6 +26,7 @@ import {
 import { deleteProgram, setProgramStatus } from "@/lib/programs";
 import { bulkArchivePatients, setPatientArchived } from "@/lib/patients";
 import { PLAN_LIFECYCLE_COPY } from "@/lib/plans-lifecycle-state";
+import { PLAN_CANCEL_MONEY_COPY } from "@/lib/plans-lifecycle-internal";
 import {
   ownerClient,
   createEphemeralTenant,
@@ -88,7 +89,10 @@ describe.skipIf(!RUN)("planes · ciclo de vida (P2-S15)", () => {
     (await db.booking.findMany({ where: { id: { in: ids } }, orderBy: { id: "asc" }, select: { id: true, status: true } }))
       .reduce<Record<string, string>>((acc, b) => ({ ...acc, [b.id]: b.status }), {});
 
-  it("cancelar → futuros impagos cancelados y cobrados intactos; un afterBookingsCommitted con esos refs", async () => {
+  // PP-PLANPAY-b (P7 del gate + P7-a, default de la fila 16 de pp-hallazgos): cancelar el plan cancela sus turnos
+  // futuros TAMBIÉN los pagados; el cobrado a mano queda cancelado con su plata («Plata a resolver»). Antes (C13) quedaba
+  // en la agenda. Pausar sigue sin tocarlos (test de abajo).
+  it("cancelar → futuros cancelados, también el cobrado a mano (P7-a, «Plata a resolver»); un afterBookingsCommitted con esos refs", async () => {
     const p = await linkedPlan({ sessions: 4, bookings: 3 });
     await db.booking.update({ where: { id: p.bookingIds[2] }, data: { paymentStatus: "PAID" } });
 
@@ -99,20 +103,22 @@ describe.skipIf(!RUN)("planes · ciclo de vida (P2-S15)", () => {
     });
 
     const r = await changePlanStatus({ programId: p.programId, expectedUpdatedAt: p.updatedAt, to: "CANCELLED" });
-    expect(r).toMatchObject({ ok: true, data: { status: "CANCELLED", noop: false, bookings: { cancelled: 2, kept: 0, withPayment: 1 } } });
-    if (r.ok) expect(r.notice).toMatch(/1 turno tiene un cobro/);
+    expect(r).toMatchObject({ ok: true, data: { status: "CANCELLED", noop: false, bookings: { cancelled: 3, kept: 0, withPayment: 0 } } });
+    if (r.ok) expect(r.notice).toBe(PLAN_CANCEL_MONEY_COPY.moneyToResolve(1));
 
     const st = await statusOf(p.bookingIds);
     expect(st[p.bookingIds[0]]).toBe("CANCELLED");
     expect(st[p.bookingIds[1]]).toBe("CANCELLED");
-    expect(st[p.bookingIds[2]]).toBe("CONFIRMED");
+    expect(st[p.bookingIds[2]]).toBe("CANCELLED");
+    // La plata queda en el turno cancelado (no se borra ni se inventa un reintegro).
+    expect((await db.booking.findUniqueOrThrow({ where: { id: p.bookingIds[2] } })).paymentStatus).toBe("PAID");
     expect((await db.treatmentProgram.findUniqueOrThrow({ where: { id: p.programId } })).status).toBe("CANCELLED");
     expect(await db.auditEvent.count({ where: { tenantId: A.tenantId, action: "booking.cancel.plan" } })).toBeGreaterThanOrEqual(2);
 
     expect(spy).toHaveBeenCalledTimes(1);
     const [tenantId, refs] = spy.mock.calls[0];
     expect(tenantId).toBe(A.tenantId);
-    expect(refs.map((x) => x.bookingId).sort()).toEqual([p.bookingIds[0], p.bookingIds[1]].sort());
+    expect(refs.map((x) => x.bookingId).sort()).toEqual([...p.bookingIds].sort());
   });
 
   it("pausar con 'mantener' → ningún turno cambia", async () => {
@@ -315,21 +321,23 @@ describe.skipIf(!RUN)("planes · ciclo de vida (P2-S15)", () => {
     expect((await db.treatmentProgram.findUniqueOrThrow({ where: { id: p.programId } })).status).toBe("PAUSED");
   });
 
-  it("L9 bulk con 'cancel': CANCELLED + futuros impagos cancelados; un afterBookingsCommitted", async () => {
+  // PP-PLANPAY-b (P7-a): archivar con «cancelar planes» pasa por la misma transición: el cobrado también se cancela.
+  it("L9 bulk con 'cancel': CANCELLED + futuros cancelados (también el cobrado, P7-a); un afterBookingsCommitted", async () => {
     const a = await linkedPlan({ sessions: 2, bookings: 2 });
     const b = await linkedPlan({ sessions: 1, bookings: 1 });
     await db.booking.update({ where: { id: a.bookingIds[1] }, data: { paymentStatus: "PAID" } });
     const r = await bulkArchivePatients({ ids: [b.patientId, a.patientId], archived: true, plansAction: "cancel" });
-    expect(r).toEqual({ ok: true, data: { updated: 2 } });
+    // PP-W3F7 (M5): el turno cobrado que P7-a canceló sale en el aviso «Plata a resolver» (antes se perdía).
+    expect(r).toEqual({ ok: true, data: { updated: 2 }, notice: PLAN_CANCEL_MONEY_COPY.moneyToResolve(1) });
     for (const id of [a.programId, b.programId]) {
       expect((await db.treatmentProgram.findUniqueOrThrow({ where: { id } })).status).toBe("CANCELLED");
     }
     const st = await statusOf([...a.bookingIds, ...b.bookingIds]);
     expect(st[a.bookingIds[0]]).toBe("CANCELLED");
-    expect(st[a.bookingIds[1]]).toBe("CONFIRMED");
+    expect(st[a.bookingIds[1]]).toBe("CANCELLED");
     expect(st[b.bookingIds[0]]).toBe("CANCELLED");
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0][1]).toHaveLength(2);
+    expect(spy.mock.calls[0][1]).toHaveLength(3);
   });
 
   it("L9: plansAction inválido por RPC → rechazo sin archivar", async () => {

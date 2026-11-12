@@ -19,6 +19,17 @@ import manifest from "@/app/manifest";
 import { BRAND_NAME, BRAND_SHORT_NAME } from "@/lib/brand";
 import { config as middlewareConfig } from "@/middleware";
 import { GET as iconGET, generateStaticParams, dynamic as iconDynamic } from "@/app/icons/[name]/route";
+import { GET as hubManifestGET, dynamic as hubManifestDynamic } from "@/app/(portal)/portal/manifest.webmanifest/route";
+import {
+  PORTAL_PWA_COLORS,
+  buildClinicPortalManifest,
+  buildHubPortalManifest,
+  clinicPwaIconVersion,
+  pwaShortName,
+  type ClinicPwaBrand,
+} from "@/lib/portal-pwa";
+import { ALL_PALETTES } from "@/lib/brand-palettes";
+import { clinicHome, clinicManifest, clinicPwaScope, hubHome, hubManifest, hubPwaScope } from "@/lib/portal-paths";
 
 vi.mock("@sentry/nextjs/config", () => ({ withSentryConfig: (cfg: object) => cfg }));
 
@@ -200,5 +211,153 @@ describe("[CF-H1] app/favicon.ico", () => {
       sizes.push(declared);
     }
     expect(sizes).toEqual([16, 32, 48]);
+  });
+});
+
+// PP-PWA (§33 §5.1 «PWA por consultorio», D-PP-16, R2): manifests del portal. Por qué cada caso:
+//   - `id` distinto por consultorio y distinto del staff: el SO identifica la app por `id`; si chocaran, instalar el
+//     portal pisaría la app del staff (o la de otro consultorio).
+//   - `start_url` DENTRO de `scope`: si no, el navegador descarta el scope y cae al directorio del start_url
+//     (`/portal/c/` = todos los consultorios; en el hub, `/` = el del staff). Por eso el scope va sin barra final:
+//     Next redirige `/portal/c/x/` → `/portal/c/x` y el inicio real es sin barra.
+//   - Íconos: 192 y 512 `any` + maskable 512, servidos por la ruta del consultorio con `?v=` (cache de un año).
+describe("[PP-PWA] manifest del consultorio (lib/portal-pwa.ts)", () => {
+  const brand = (over: Partial<ClinicPwaBrand> = {}): ClinicPwaBrand => ({
+    slug: "kine-movare",
+    name: "Centro Kinésico Movare",
+    palette: "mint",
+    logoVersion: null,
+    ...over,
+  });
+
+  it("[PP-PWA1] id = /portal/c/<slug>/ (clinicPwaScope), start_url = inicio del consultorio y dentro del scope", () => {
+    const m = buildClinicPortalManifest(brand());
+    expect(m.id).toBe("/portal/c/kine-movare/");
+    expect(m.id).toBe(clinicPwaScope("kine-movare"));
+    expect(m.start_url).toBe(clinicHome("kine-movare"));
+    expect(m.scope).toBe("/portal/c/kine-movare");
+    expect(m.start_url.startsWith(m.scope)).toBe(true);
+    // Las páginas del consultorio (con barra) caen en el scope.
+    expect("/portal/c/kine-movare/turnos".startsWith(m.scope)).toBe(true);
+    expect(m.display).toBe("standalone");
+    expect(m.lang).toBe("es-AR");
+  });
+
+  it("[PP-PWA2] id y scope distintos por consultorio y sin colisión con el staff (`/`) ni con el hub", () => {
+    const a = buildClinicPortalManifest(brand({ slug: "uno" }));
+    const b = buildClinicPortalManifest(brand({ slug: "dos" }));
+    const hub = buildHubPortalManifest();
+    const staff = manifest();
+    const ids = [a.id, b.id, hub.id, staff.id];
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(a.scope).not.toBe(b.scope);
+    expect(a.scope).not.toBe(staff.scope);
+    expect(a.scope.startsWith("/portal/c/")).toBe(true);
+    // El manifest del staff no cambió (id/scope/start_url/name): lo fija también el bloque [MB-0b] de arriba.
+    expect(staff).toMatchObject({ id: "/", scope: "/", start_url: "/dashboard", name: BRAND_NAME });
+  });
+
+  it("[PP-PWA3] nombre del consultorio; short_name ≤ 12 sin cortar si entra", () => {
+    const m = buildClinicPortalManifest(brand());
+    expect(m.name).toBe("Centro Kinésico Movare");
+    expect([...m.short_name].length).toBeLessThanOrEqual(12);
+    expect(m.short_name).toBe("Centro");
+    expect(pwaShortName("TMP")).toBe("TMP");
+    expect(pwaShortName("Osteopatíaintegralpalermo")).toBe("Osteopatíai…");
+    expect([...pwaShortName("Osteopatíaintegralpalermo")].length).toBe(12);
+  });
+
+  it.each(ALL_PALETTES)("[PP-PWA4] colores hex de la paleta %s (theme = --sky-700)", (palette) => {
+    const m = buildClinicPortalManifest(brand({ palette }));
+    expect(m.theme_color).toBe(PORTAL_PWA_COLORS[palette].theme);
+    expect(m.background_color).toBe(PORTAL_PWA_COLORS[palette].background);
+    expect(m.theme_color).toMatch(/^#[0-9A-F]{6}$/);
+    expect(m.background_color).toMatch(/^#[0-9A-F]{6}$/);
+  });
+
+  it("[PP-PWA4b] los hex de PORTAL_PWA_COLORS son los de app/globals.css (--sky-700 y el tono medio de --bg-app)", () => {
+    const css = readFileSync(join(process.cwd(), "app/globals.css"), "utf8");
+    for (const p of ALL_PALETTES) {
+      const block = p === "sky" ? css.slice(0, css.indexOf("[data-palette=")) : css.slice(css.indexOf(`[data-palette="${p}"]`));
+      const end = block.indexOf("}");
+      const body = block.slice(0, end).toLowerCase();
+      expect(body, p).toContain(`--sky-700: ${PORTAL_PWA_COLORS[p].theme.toLowerCase()};`);
+      expect(body, p).toContain(PORTAL_PWA_COLORS[p].background.toLowerCase());
+    }
+  });
+
+  it("[PP-PWA5] íconos 192/512 any + maskable 512 por la ruta del consultorio, versionados", () => {
+    const m = buildClinicPortalManifest(brand());
+    const v = clinicPwaIconVersion(brand());
+    expect(m.icons).toEqual([
+      { src: `/portal/c/kine-movare/icons/icon-192.png?v=${v}`, sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: `/portal/c/kine-movare/icons/icon-512.png?v=${v}`, sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: `/portal/c/kine-movare/icons/maskable-512.png?v=${v}`, sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ]);
+  });
+
+  it("[PP-PWA6] la versión de los íconos cambia con el logo, la paleta y las iniciales; no con el slug", () => {
+    const base = clinicPwaIconVersion(brand());
+    expect(clinicPwaIconVersion(brand({ logoVersion: "1730000000000" }))).not.toBe(base);
+    expect(clinicPwaIconVersion(brand({ palette: "coral" }))).not.toBe(base);
+    expect(clinicPwaIconVersion(brand({ name: "Otro Nombre" }))).not.toBe(base);
+    expect(clinicPwaIconVersion(brand({ slug: "otro" }))).toBe(base);
+    expect(base).toMatch(/^[0-9a-z]+$/);
+  });
+
+  it("[PP-PWA7] sin PHI: el manifest solo lleva slug, nombre, paleta y versión", () => {
+    const json = JSON.stringify(buildClinicPortalManifest(brand()));
+    expect(json).not.toMatch(/@|tenantId|logoKey|practice-assets/);
+  });
+
+  it("[PP-PWA8] las URLs del manifest coinciden con los builders de portal-paths (D-PP-16)", () => {
+    expect(clinicManifest("kine-movare")).toBe("/portal/c/kine-movare/manifest.webmanifest");
+    expect(hubManifest()).toBe("/portal/manifest.webmanifest");
+  });
+});
+
+describe("[PP-PWA] manifest del hub (/portal/manifest.webmanifest)", () => {
+  it("[PP-PWA9] marca de la plataforma, id /portal/, start_url /portal dentro del scope, íconos del staff", async () => {
+    expect(hubManifestDynamic).toBe("force-static");
+    const res = hubManifestGET();
+    expect(res.headers.get("content-type")).toBe("application/manifest+json; charset=utf-8");
+    const m = (await res.json()) as ReturnType<typeof buildHubPortalManifest>;
+    expect(m).toEqual(buildHubPortalManifest());
+    expect(m.id).toBe(hubPwaScope());
+    expect(m.start_url).toBe(hubHome());
+    expect(m.start_url.startsWith(m.scope)).toBe(true);
+    expect(m.name).toContain(BRAND_NAME);
+    expect([...m.short_name].length).toBeLessThanOrEqual(12);
+    expect(m.theme_color).toBe("#1F4FBE");
+    const served = (await generateStaticParams()).map((p) => `/icons/${p.name}`);
+    expect(m.icons.map((i) => i.purpose).sort()).toEqual(["any", "any", "maskable"]);
+    for (const i of m.icons) expect(served).toContain(i.src.split("?")[0]);
+  });
+});
+
+describe("[PP-PWA] middleware.ts · matcher del portal", () => {
+  const [compiled] = getMiddlewareMatchers(middlewareConfig.matcher, {} as never);
+  const re = new RegExp(compiled.regexp);
+
+  it.each([
+    "/portal/manifest.webmanifest",
+    "/portal/c/kine-movare/manifest.webmanifest",
+    "/portal/c/kine-movare/icons/icon-192.png",
+    "/portal/c/kine-movare/icons/maskable-512.png",
+  ])("[PP-PWA10] no pasa por el middleware: %s", (p) => {
+    expect(re.test(p)).toBe(false);
+  });
+
+  it.each([
+    "/portal",
+    "/portal/c/kine-movare",
+    "/portal/c/kine-movare/turnos",
+    "/portal/c/kine-movare/icons",
+    "/portal/c/kine-movare/icons/a/b",
+    "/portal/c/a/b/manifest.webmanifest",
+    "/portal/manifest.webmanifest/x",
+    "/portal/vincular",
+  ])("[PP-PWA11] sí pasa (sesión y mantenimiento): %s", (p) => {
+    expect(re.test(p)).toBe(true);
   });
 });

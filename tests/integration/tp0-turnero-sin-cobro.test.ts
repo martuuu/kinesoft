@@ -40,6 +40,7 @@ vi.mock("@/lib/rate-limit", () => ({
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { submitPublicBooking, listPublicSlots } from "@/lib/public-booking";
+import { verifyBookingIcsToken, verifyBookingManageToken } from "@/lib/booking-manage-token";
 import { getPublicClinic, getPublicBookingStatus } from "@/lib/public-booking-read-internal";
 import { realtimeFake } from "@/tests/helpers/integration-setup";
 import type { SubmitPublicBookingInput } from "@/lib/public-booking-types";
@@ -60,6 +61,8 @@ const RUN = process.env.INTEGRATION === "1";
  * firmado) siempre que haya ficha. `confirmationEmailSent` no aparece: acá el transporte de mail no está stubeado.
  */
 const MANAGE_LINK = expect.stringMatching(/^\/booking\/[^/]+\/gestionar\?t=/);
+// PP (H-TRN-1, INT-W3): el resultado `reserved` también trae el `.ics` de solo lectura (token `ics`, no el de gestión).
+const ICS_LINK = expect.stringMatching(/^\/booking\/[^/]+\/ics\?t=/);
 
 /** Un día hábil (no domingo) entre 7 y 13 días adelante, en calendario AR. */
 function futureWeekday(offset = 0): string {
@@ -164,13 +167,18 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
     process.env.TURNERO_CHECKOUT = "platform";
     const slot = await freeSlot(freeId);
     const r = await submitPublicBooking(input("40111222", { slot, serviceId: freeId }));
-    expect(r).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
+    expect(r).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK, icsLinkPath: ICS_LINK } });
     if (!r.ok) return;
     const b = await db.booking.findUniqueOrThrow({ where: { id: r.data.bookingId }, include: { payment: true } });
     expect(b.status).toBe("CONFIRMED");
     expect(b.paymentStatus).toBe("UNPAID");
     expect(b.payment).toBeNull();
     expect(mp.calls).toEqual([]);
+    // [PP-INT-W3-2] (H-TRN-1): el `.ics` del resultado es de SOLO LECTURA para ESTE turno y su horario; no sirve como
+    // link de gestión (dominio de MAC distinto), así que no abre «Cancelar» si se reenvía.
+    const icsToken = new URL(r.data.icsLinkPath!, "https://x.test").searchParams.get("t");
+    expect(verifyBookingIcsToken(icsToken, { expectedBookingId: b.id, currentScheduledFor: b.scheduledFor }).status).toBe("ok");
+    expect(verifyBookingManageToken(icsToken, { expectedBookingId: b.id }).status).toBe("invalid");
 
     // A los 40 min sigue reteniendo (solo vence un PENDING): ni la grilla lo ofrece ni otro paciente lo toma.
     await db.booking.update({ where: { id: b.id }, data: { createdAt: new Date(Date.now() - 40 * 60_000) } });
@@ -188,7 +196,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
     const key = randomUUID();
     const req = input("40222111", { slot: await freeSlot(pricedId), serviceId: pricedId, key });
     const r1 = await submitPublicBooking(req);
-    expect(r1).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
+    expect(r1).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK, icsLinkPath: ICS_LINK } });
     if (!r1.ok) return;
     const b1 = await db.booking.findUniqueOrThrow({ where: { id: r1.data.bookingId }, include: { payment: true } });
     expect([b1.status, b1.paymentStatus, b1.payment]).toEqual(["CONFIRMED", "UNPAID", null]);
@@ -198,7 +206,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
     expect(rt).toBe(1);
 
     const r2 = await submitPublicBooking(req);
-    expect(r2).toEqual({ ok: true, data: { bookingId: b1.id, next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
+    expect(r2).toEqual({ ok: true, data: { bookingId: b1.id, next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK, icsLinkPath: ICS_LINK } });
     const b2 = await db.booking.findUniqueOrThrow({ where: { id: b1.id } });
     expect(b2.updatedAt.getTime()).toBe(b1.updatedAt.getTime());
     expect(await reservedNotifs()).toBe(notifs);
@@ -214,7 +222,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
     // Antes de T5 esto mandaba a pagar con la cuenta de la plataforma (y con MP caído degradaba a reservado).
     process.env.TURNERO_CHECKOUT = "platform";
     const r = await submitPublicBooking(input("40333111", { slot: await freeSlot(pricedId), serviceId: pricedId }));
-    expect(r).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
+    expect(r).toEqual({ ok: true, data: { bookingId: expect.any(String), next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK, icsLinkPath: ICS_LINK } });
     if (!r.ok) return;
     expect(mp.calls).toEqual([]);
     const b = await db.booking.findUniqueOrThrow({ where: { id: r.data.bookingId }, include: { payment: true } });
@@ -232,7 +240,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
 
     // El paciente reintenta con la misma key: se promueve (sin cobro de T5 que lo retenga).
     const r1 = await submitPublicBooking(req);
-    expect(r1).toEqual({ ok: true, data: { bookingId: held.id, next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
+    expect(r1).toEqual({ ok: true, data: { bookingId: held.id, next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK, icsLinkPath: ICS_LINK } });
     const b1 = await db.booking.findUniqueOrThrow({ where: { id: held.id } });
     expect([b1.status, b1.paymentStatus]).toEqual(["CONFIRMED", "UNPAID"]);
     const afterPromotion = await reservedNotifs();
@@ -241,7 +249,7 @@ describe.skipIf(!RUN)("TP-0 · turnero sin cobro online", () => {
 
     // Una sola vez: el siguiente replay no escribe ni avisa.
     const r2 = await submitPublicBooking(req);
-    expect(r2).toEqual({ ok: true, data: { bookingId: b1.id, next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK } });
+    expect(r2).toEqual({ ok: true, data: { bookingId: b1.id, next: "reserved", initPoint: null, amountCents: null, manageLinkPath: MANAGE_LINK, icsLinkPath: ICS_LINK } });
     expect((await db.booking.findUniqueOrThrow({ where: { id: b1.id } })).updatedAt.getTime()).toBe(b1.updatedAt.getTime());
     expect(await reservedNotifs()).toBe(afterPromotion);
 

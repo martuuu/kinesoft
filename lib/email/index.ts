@@ -69,7 +69,7 @@ export function __setEmailTransportForTests(t: TestTransport | null): void {
 function fail(
   transport: SendEmailResult["transport"],
   reason: EmailNotSentReason,
-  extra: { skipped?: boolean; status?: number; errorName?: string | null } = {}
+  extra: { skipped?: boolean; status?: number; errorName?: string | null; retryAfterSec?: number | null } = {}
 ): SendEmailResult {
   return {
     ok: false,
@@ -79,6 +79,8 @@ function fail(
     ...(extra.status !== undefined ? { status: extra.status } : {}),
     // OPS-1a: solo si vino (un `errorName: null` en cada resultado ensuciaría los `toEqual` y la UI).
     ...(extra.errorName ? { errorName: extra.errorName } : {}),
+    // PP-W3F4: idem, solo si vino (un 429 sin `Retry-After` no lo lleva).
+    ...(typeof extra.retryAfterSec === "number" ? { retryAfterSec: extra.retryAfterSec } : {}),
   };
 }
 
@@ -108,7 +110,7 @@ async function dispatch(input: SendEmailInput, to: string): Promise<SendEmailRes
   if (r.reason === "no_api_key") return fail("log", "no_api_key", { skipped: true });
   if (!("status" in r)) return fail("resend", r.reason);
   // OPS-1a: el `errorName` que extrae `resend.ts` antes se tiraba acá; es lo que dice POR QUÉ rechazó Resend.
-  return fail("resend", r.reason, { status: r.status, errorName: r.errorName });
+  return fail("resend", r.reason, { status: r.status, errorName: r.errorName, retryAfterSec: r.retryAfterSec });
 }
 
 function logResult(input: SendEmailInput, to: string, result: SendEmailResult, linkHost: string | null): void {

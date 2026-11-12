@@ -51,8 +51,26 @@ import type { EmailTransportName } from "@/lib/email/types";
 import { emailEqualsFilter, sameEmail } from "@/lib/email-match";
 import { hashKeyPart, rateLimitAll, rateLimitedMessage } from "@/lib/rate-limit";
 import { NotificationKind } from "@prisma/client";
-import { applyPatientArchivePlansInTx, PlanLifecycleStale } from "@/lib/plans-lifecycle-internal";
+import {
+  applyPatientArchivePlansInTx,
+  PLAN_CANCEL_MONEY_COPY,
+  PlanLifecycleStale,
+  type PatientArchivePlansResult,
+} from "@/lib/plans-lifecycle-internal";
 import { listPatientsDirectory } from "@/lib/patients-list-internal";
+import {
+  CreatePatientAddressInput,
+  PATIENT_ADDRESS_COPY,
+  SetPatientAddressInput,
+  addressFieldErrors,
+  ADDRESS_ORIGIN_TOLERANCE_MS as ADDRESS_ORIGIN_WINDOW_MS,
+  patientAddressOrigin,
+  samePatientAddress,
+  type PatientAddressOrigin,
+  type PatientAddressRaw,
+  type SetPatientAddressInputRaw,
+} from "@/lib/patient-address";
+import { patientAddressColumns, patientAddressFromColumns } from "@/lib/portal-pending-changes";
 import { ProgramInvariantViolation } from "@/lib/plan-invariants-internal";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
 // CF4 (PNP, D-CF4-2): push de «Paciente nuevo» / «Te asignaron un paciente». Sin VAPID vuelve con 0 sentencias y sin
@@ -125,6 +143,32 @@ function patientArchivePlansRejection(e: unknown): { ok: false; error: string } 
 }
 
 /**
+ * PP-W3F7 (M5 del revisor de W3): «cancelar planes» al archivar pasa por P7 (cancela también los futuros con plata
+ * propia y anula sus links vivos). Lo mismo que `changePlanStatus` hace con su resultado: el aviso «Plata a resolver»
+ * (sin él la recepción no se enteraba de que quedaron señas o cobros para devolver) y el vencimiento de las
+ * preferencias DESPUÉS del commit (sin él, el link anulado seguía pagable en MP hasta vencer solo).
+ */
+function patientArchiveMoneyNotice(plans: PatientArchivePlansResult | null): string | undefined {
+  const n = plans?.moneyToResolve.length ?? 0;
+  return n > 0 ? PLAN_CANCEL_MONEY_COPY.moneyToResolve(n) : undefined;
+}
+
+/** Best effort y nunca tira: el archivado ya quedó; un link anulado igual lo rechazan el guard y el consumidor. */
+async function expireArchivedPlanCharges(tenantId: string, chargeIds: readonly string[]): Promise<void> {
+  if (chargeIds.length === 0) return;
+  // `import()` dentro de la cadena (como `toggleBilling`): el cliente de MP no entra al grafo de cada importador de
+  // este módulo, y si no carga cae al mismo `catch`.
+  await import("@/lib/mp-connect/account-client")
+    .then((m) => m.expirePreferencesBestEffort(tenantId, [...chargeIds]))
+    .catch((err) =>
+      logger.warn("patient.archive: no se pudieron vencer las preferencias de los links anulados", {
+        tenantId,
+        err: err instanceof Error ? err.message : String(err),
+      })
+    );
+}
+
+/**
  * Archivar / desarchivar.
  *
  * A2b-S-vis (30-sep) — gate `full`: archivar se trata como mutación de la
@@ -136,7 +180,9 @@ function patientArchivePlansRejection(e: unknown): { ok: false; error: string } 
  */
 // BO3-F: el cuerpo va en `setPatientArchivedImpl`; el wrapper convierte el ReadOnlyModeError (modo lectura / soporte)
 // en `{ ok:false, error }` para que en prod Next no redacte el mensaje (lib/read-only-result.ts).
-export async function setPatientArchived(...args: Parameters<typeof setPatientArchivedImpl>): Promise<ActionResult> {
+export async function setPatientArchived(
+  ...args: Parameters<typeof setPatientArchivedImpl>
+): Promise<ActionResult & { notice?: string }> {
   return withReadOnlyResult(() => setPatientArchivedImpl(...args));
 }
 
@@ -149,15 +195,15 @@ async function setPatientArchivedImpl(input: {
    * cambian. `cancel` = CANCELLED con los futuros impagos cancelados.
    */
   plansAction?: PatientArchivePlansAction;
-}): Promise<ActionResult> {
+}): Promise<ActionResult & { notice?: string }> {
   const actor = await getActor();
   const plansAction = parsePlansAction(input.plansAction);
   if (!plansAction) return { ok: false, error: "Acción sobre los planes inválida." };
-  let outcome: { denied: string | null; refs: BookingChangeRef[] };
+  let outcome: { denied: string | null; refs: BookingChangeRef[]; plans: PatientArchivePlansResult | null };
   try {
     outcome = await runWithRls(actor.tenantId, async (tx) => {
       const err = await hcAccessError(actor, input.id, tx);
-      if (err) return { denied: err, refs: [] };
+      if (err) return { denied: err, refs: [], plans: null };
       // L9 antes del UPDATE del paciente: `lockPlanPatient` va primero (C2 (0)).
       const plans = input.archived
         ? await applyPatientArchivePlansInTx(tx, actor, { patientIds: [input.id], action: plansAction, now: new Date() })
@@ -186,7 +232,7 @@ async function setPatientArchivedImpl(input: {
           payload: { reason: "archived" },
         });
       }
-      return { denied: null, refs: plans?.refs ?? [] };
+      return { denied: null, refs: plans?.refs ?? [], plans };
     });
   } catch (e) {
     const r = patientArchivePlansRejection(e);
@@ -197,9 +243,11 @@ async function setPatientArchivedImpl(input: {
   // Post-commit, una vez (enmienda Realtime): solo si L9 canceló turnos.
   // CF4: `by` para el push de los turnos que L9 canceló (las etiquetas de los refs las pone plans-lifecycle, PNW).
   if (outcome.refs.length) await afterBookingsCommitted(actor.tenantId, outcome.refs, { by: changeBy(actor) });
+  await expireArchivedPlanCharges(actor.tenantId, outcome.plans?.expireChargeIds ?? []);
   revalidatePath("/pacientes");
   revalidatePath(`/pacientes/${input.id}`);
-  return { ok: true, data: undefined };
+  const notice = patientArchiveMoneyNotice(outcome.plans);
+  return { ok: true, data: undefined, ...(notice ? { notice } : {}) };
 }
 
 /**
@@ -352,7 +400,11 @@ function patientUniqueError(
  */
 export async function createPatient(
   raw: PatientCreateInput,
-  opts?: PatientCreateOptionsInput
+  opts?: PatientCreateOptionsInput,
+  // PP-STAFF2 (D-PP-13): domicilio opcional del alta, en la MISMA tx que la ficha (un alta con el domicilio mal
+  // cargado no deja la ficha creada a medias). Argumento aparte porque `PatientCreate` es `.strict()` y vive en
+  // `lib/validation.ts`; los demás callers (modal de turno, turnero) no lo mandan.
+  address?: PatientAddressRaw | null
 ): Promise<ActionResult<{ id: string }>> {
   const actor = await getActor();
   const parsed = PatientCreate.safeParse(raw);
@@ -365,6 +417,14 @@ export async function createPatient(
   }
   const parsedOpts = PatientCreateOptions.safeParse(opts ?? {});
   if (!parsedOpts.success) return { ok: false, error: "Datos inválidos" };
+  const parsedAddress = CreatePatientAddressInput.safeParse(address ?? null);
+  if (!parsedAddress.success) {
+    return {
+      ok: false,
+      error: PATIENT_ADDRESS_COPY.invalid,
+      fieldErrors: addressFieldErrors(parsedAddress.error.flatten().fieldErrors),
+    };
+  }
 
   const caps = await memberCapabilitiesForActor(actor);
   const clinical = caps.has("clinical.read");
@@ -411,6 +471,8 @@ export async function createPatient(
           diagnosisTitle: clinical ? diagnosisTitle ?? null : null,
           diagnosisNote: clinical ? diagnosisNote ?? null : null,
           tenantId: actor.tenantId,
+          // PP-STAFF2: las 6 columnas juntas (`Patient_address_check`); sin domicilio no se escribe ninguna.
+          ...(parsedAddress.data ? patientAddressColumns(parsedAddress.data, new Date()) : {}),
           // Por defecto la ficha queda a cargo de quien la crea, así el modo
           // de visibilidad por kine funciona de entrada; desde el modal va al
           // profesional del turno (`assignTo`). OWNER/ADMIN pueden re-asignar
@@ -649,6 +711,146 @@ async function updatePatientImpl(
   revalidatePath("/pacientes");
   revalidatePath(`/pacientes/${id}`);
   return { ok: true, data: { id, updatedAt: outcome.updatedAt.toISOString() } };
+}
+
+/**
+ * PP-STAFF2 (W3, plan §33 §5.5; D-PP-13): domicilio de la ficha desde el perfil («Editar paciente» / «Editar datos»).
+ *
+ * Cadena de siempre: `getActor()` → zod (`SetPatientAddressInput`, = `Patient_address_check`) → `runWithRls` con
+ * `where: { id, tenantId }` a mano (prod es BYPASSRLS) → nivel de acceso → lock optimista → UPDATE → audit en la tx.
+ *  - Quién: `full`, o `admin` con `patients.editAdmin` (Secretaria, Admin): el domicilio es un dato administrativo
+ *    como el teléfono, la misma regla que `updatePatient`. Facturación (`admin` sin `editAdmin`) y `basic`, no.
+ *  - Todo o nada: las 6 columnas salen de `patientAddressColumns` (la misma del pedido de cambio aprobado), así que
+ *    nunca queda una ficha con calle y sin provincia; `null` limpia las 6.
+ *  - Mismo domicilio que el guardado → ok sin escribir (no mueve `addressUpdatedAt` y no le borra el «origen portal»).
+ *  - Audit `patient.address.update` con `{ cleared }` y SIN el domicilio (es dato personal: el visor de actividad dice
+ *    que cambió, no adónde).
+ */
+// BO3-F: wrapper de modo lectura, como el resto de las escrituras de este archivo.
+export async function setPatientAddress(
+  ...args: Parameters<typeof setPatientAddressImpl>
+): Promise<ActionResult<{ updatedAt: string }>> {
+  return withReadOnlyResult(() => setPatientAddressImpl(...args));
+}
+
+async function setPatientAddressImpl(raw: SetPatientAddressInputRaw): Promise<ActionResult<{ updatedAt: string }>> {
+  const actor = await getActor();
+  const parsed = SetPatientAddressInput.safeParse(raw);
+  if (!parsed.success) {
+    const fe = parsed.error.flatten().fieldErrors as Record<string, string[] | undefined>;
+    // Los errores de los campos llegan anidados en `address` (zod los aplana por la clave de arriba): se re-leen para
+    // devolverlos con el nombre del form.
+    const nested = parsed.error.issues.reduce<Record<string, string[]>>((acc, i) => {
+      if (i.path[0] === "address" && typeof i.path[1] === "string") (acc[i.path[1]] ??= []).push(i.message);
+      return acc;
+    }, {});
+    return {
+      ok: false,
+      error: PATIENT_ADDRESS_COPY.invalid,
+      fieldErrors: { ...addressFieldErrors(nested), ...(fe.patientId ? { patientId: fe.patientId } : {}) },
+    };
+  }
+  const { patientId, address, expectedUpdatedAt } = parsed.data;
+  const caps = await memberCapabilitiesForActor(actor);
+  type Outcome =
+    | { kind: "error"; error: string }
+    | { kind: "unchanged"; updatedAt: Date }
+    | { kind: "ok"; updatedAt: Date };
+  let out: Outcome;
+  try {
+    out = await runWithRls(actor.tenantId, async (tx): Promise<Outcome> => {
+      const before = await tx.patient.findFirst({
+        where: { id: patientId, tenantId: actor.tenantId },
+        select: {
+          updatedAt: true,
+          addressLine: true,
+          addressUnit: true,
+          addressCity: true,
+          addressProvinceCode: true,
+          addressPostalCode: true,
+        },
+      });
+      if (!before) return { kind: "error", error: PATIENT_ADDRESS_COPY.notFound };
+      const access = await patientAccessFor(actor, patientId, tx);
+      if (access === "admin") {
+        if (!caps.has("patients.editAdmin")) return { kind: "error", error: PATIENT_ADDRESS_COPY.noEditAdmin };
+      } else if (access !== "full") {
+        return { kind: "error", error: PATIENT_ADDRESS_COPY.forbidden };
+      }
+      if (expectedUpdatedAt && +before.updatedAt !== +new Date(expectedUpdatedAt)) {
+        return { kind: "error", error: PATIENT_ADDRESS_COPY.stale };
+      }
+      if (samePatientAddress(patientAddressFromColumns(before), address)) {
+        return { kind: "unchanged", updatedAt: before.updatedAt };
+      }
+      // `updatedAt` leído en el WHERE (como `updatePatient`): si otra tx lo movió entre el SELECT y acá, count = 0.
+      const res = await tx.patient.updateMany({
+        where: { id: patientId, tenantId: actor.tenantId, updatedAt: before.updatedAt },
+        data: patientAddressColumns(address, new Date()),
+      });
+      if (res.count === 0) return { kind: "error", error: PATIENT_ADDRESS_COPY.stale };
+      await auditInTx(tx, {
+        tenantId: actor.tenantId,
+        actorId: actor.userId ?? undefined,
+        action: "patient.address.update",
+        entity: "Patient",
+        entityId: patientId,
+        payload: { cleared: address === null },
+      });
+      const after = await tx.patient.findFirstOrThrow({
+        where: { id: patientId, tenantId: actor.tenantId },
+        select: { updatedAt: true },
+      });
+      return { kind: "ok", updatedAt: after.updatedAt };
+    });
+  } catch (e) {
+    const ro = readOnlyFailure(e);
+    if (ro) return ro;
+    logger.error("patient.address.failed", { err: e instanceof Error ? e.message : String(e) });
+    return { ok: false, error: PATIENT_ADDRESS_COPY.failed };
+  }
+  if (out.kind === "error") return { ok: false, error: out.error };
+  if (out.kind === "ok") {
+    revalidatePath("/pacientes");
+    revalidatePath(`/pacientes/${patientId}`);
+  }
+  return { ok: true, data: { updatedAt: out.updatedAt.toISOString() } };
+}
+
+/**
+ * PP-STAFF2: de dónde salió el domicilio actual (perfil: «Lo pidió el paciente desde el portal»). Lectura liviana que el
+ * hero pide solo si la ficha tiene domicilio. Ver = cualquier nivel que ya ve el domicilio (`full` o `admin`); `basic`
+ * no lo ve. Sin escritura ni audit (el perfil ya registra `patient.read*`).
+ */
+export async function getPatientAddressOrigin(patientId: string): Promise<PatientAddressOrigin | null> {
+  const actor = await getActor();
+  if (typeof patientId !== "string" || patientId.length === 0 || patientId.length > 64) return null;
+  return runWithRls(actor.tenantId, async (tx) => {
+    const p = await tx.patient.findFirst({
+      where: { id: patientId, tenantId: actor.tenantId },
+      select: { addressUpdatedAt: true },
+    });
+    if (!p?.addressUpdatedAt) return null;
+    const access = await patientAccessFor(actor, patientId, tx);
+    if (access !== "full" && access !== "admin") return null;
+    const at = p.addressUpdatedAt;
+    // Solo los aprobados alrededor de `addressUpdatedAt`: el pedido que lo escribió tiene `decidedAt` en la misma tx.
+    const approved = await tx.patientChangeRequest.findMany({
+      where: {
+        tenantId: actor.tenantId,
+        patientId,
+        status: "APPROVED",
+        decidedAt: {
+          gte: new Date(+at - ADDRESS_ORIGIN_WINDOW_MS),
+          lte: new Date(+at + ADDRESS_ORIGIN_WINDOW_MS),
+        },
+      },
+      orderBy: { decidedAt: "desc" },
+      take: 5,
+      select: { decidedAt: true, changes: true },
+    });
+    return patientAddressOrigin({ addressUpdatedAt: at, approvedAddressRequests: approved });
+  });
 }
 
 /**
@@ -1371,7 +1573,9 @@ export async function sendPatientPortalInvite(input: {
  */
 // BO3-F: el cuerpo va en `bulkArchivePatientsImpl`; el wrapper convierte el ReadOnlyModeError (modo lectura / soporte)
 // en `{ ok:false, error }` para que en prod Next no redacte el mensaje (lib/read-only-result.ts).
-export async function bulkArchivePatients(...args: Parameters<typeof bulkArchivePatientsImpl>): Promise<ActionResult<{ updated: number }>> {
+export async function bulkArchivePatients(
+  ...args: Parameters<typeof bulkArchivePatientsImpl>
+): Promise<ActionResult<{ updated: number }> & { notice?: string }> {
   return withReadOnlyResult(() => bulkArchivePatientsImpl(...args));
 }
 
@@ -1380,7 +1584,7 @@ async function bulkArchivePatientsImpl(input: {
   archived: boolean;
   /** L9 (P2-S15): igual que en `setPatientArchived`; default `pause`. */
   plansAction?: PatientArchivePlansAction;
-}): Promise<ActionResult<{ updated: number }>> {
+}): Promise<ActionResult<{ updated: number }> & { notice?: string }> {
   const actor = await getActor();
   const plansAction = parsePlansAction(input.plansAction);
   if (!plansAction) return { ok: false, error: "Acción sobre los planes inválida." };
@@ -1396,7 +1600,7 @@ async function bulkArchivePatientsImpl(input: {
   let outcome:
     | { kind: "missing"; n: number }
     | { kind: "basic"; n: number }
-    | { kind: "ok"; count: number; refs: BookingChangeRef[] };
+    | { kind: "ok"; count: number; refs: BookingChangeRef[]; plans: PatientArchivePlansResult | null };
   try {
     outcome = await runWithRls(actor.tenantId, async (tx) => {
       const access = await bulkPatientAccess(actor, ids, tx);
@@ -1438,7 +1642,7 @@ async function bulkArchivePatientsImpl(input: {
         where: { id: { in: ids }, tenantId: actor.tenantId },
         data: { archivedAt: input.archived ? new Date() : null },
       });
-      return { kind: "ok" as const, count: r.count, refs: plans?.refs ?? [] };
+      return { kind: "ok" as const, count: r.count, refs: plans?.refs ?? [], plans };
     });
   } catch (e) {
     const r = patientArchivePlansRejection(e);
@@ -1459,8 +1663,10 @@ async function bulkArchivePatientsImpl(input: {
   }
   // CF4: idem `setPatientArchived` (refs etiquetados por plans-lifecycle, PNW).
   if (outcome.refs.length) await afterBookingsCommitted(actor.tenantId, outcome.refs, { by: changeBy(actor) });
+  await expireArchivedPlanCharges(actor.tenantId, outcome.plans?.expireChargeIds ?? []);
   revalidatePath("/pacientes");
-  return { ok: true, data: { updated: outcome.count } };
+  const notice = patientArchiveMoneyNotice(outcome.plans);
+  return { ok: true, data: { updated: outcome.count }, ...(notice ? { notice } : {}) };
 }
 
 /**

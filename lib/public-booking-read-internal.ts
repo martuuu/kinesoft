@@ -97,6 +97,8 @@ export async function getPublicClinic(slug: string): Promise<PublicClinic | null
       // CF3 (D-CF3-5): el teléfono PÚBLICO del consultorio (el mismo que muestra la página de turnero cerrado y el
       // directorio) para «Consultá tu cobertura con el consultorio». Columna de la misma lectura.
       phone: true,
+      // PP (D-PP-4 / E4, H-TRN-2): el WhatsApp público para «¿Dudas antes de reservar?». Misma lectura: 0 sentencias.
+      whatsapp: true,
       // CF3b PH-S (handoff de PH-U2): el logo del consultorio para la insignia sobre la foto del profesional. Columnas
       // de la misma lectura; la clave NO sale de esta función (solo la URL pública con `?v`).
       logoStorageKey: true,
@@ -329,6 +331,7 @@ export async function getPublicClinic(slug: string): Promise<PublicClinic | null
     particularQuotes: pricing.particularQuotes,
     insuredContactAvailable,
     clinicPhone: publicClinicPhone(tenant.phone),
+    clinicWhatsapp: publicClinicPhone(tenant.whatsapp),
     // CF3b PH-S: `/<slug>/logo?v=<ms>`; esa ruta sirve con la sede publicada O el turnero abierto (acá siempre lo está),
     // con la misma regla de slug (forma de la sede, no reservado). Si no, null: la ruta daría 404.
     logoUrl:

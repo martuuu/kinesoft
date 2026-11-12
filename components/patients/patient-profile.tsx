@@ -106,6 +106,15 @@ export function preloadProfileTab(t: Tab): void {
   if (load) void load().catch(() => {});
 }
 
+/**
+ * PP-STAFF2 (D-PP-19): «Ejercicios compartidos» (fuera del plan). Diferido y sin SSR: lee su lista con una action al
+ * montar y trae zod (prescripción), el Drawer y la búsqueda de la biblioteca, que no tienen que pesar en el first load
+ * de la ficha (≈173 de 180 kB).
+ */
+const ExerciseSharesPanel = dynamic(
+  () => import("@/components/patients/profile/exercise-shares-panel").then((m) => m.ExerciseSharesPanel),
+  { ssr: false, loading: () => null }
+);
 const ResumenView = dynamic(() => TAB_LOADERS.resumen().then((m) => m.ResumenView), { loading: TabLoading });
 const TurnosView = dynamic(() => TAB_LOADERS.turnos().then((m) => m.TurnosView), { loading: TabLoading });
 const ActivityView = dynamic(() => TAB_LOADERS.actividad().then((m) => m.ActivityView), { loading: TabLoading });
@@ -674,6 +683,9 @@ export function PatientProfile({
               onEditPatient={requestEditPatient}
             />
           )}
+          {/* PP-STAFF2: `canShareExercises` = acceso `full` (esta vista ya lo es) + módulo `ejercicios`. Se arma acá con
+              `modules.has` para no traer `lib/exercise-share-types` (zod) al first load; la action lo vuelve a chequear. */}
+          {tab === "resumen" && modules.has("ejercicios") && <ExerciseSharesPanel patientId={patient.id} />}
           {tab === HC_TAB && notesEnabled && (
             <EvolucionesView
               patientId={patient.id}

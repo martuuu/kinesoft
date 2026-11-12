@@ -58,6 +58,10 @@ const ALLOWED_KEYS = new Set([
   "pendingCents",
   "creditCents",
   "inProcessCents",
+  // PP-PLANPAY-b (P3 + P2): estado del plan, «Falta pagar» contra lo pactado y «Saldo a favor» (también en `totals`).
+  "status",
+  "dueCents",
+  "overpaidCents",
   // looseBookings[]
   "id",
   "date",
@@ -312,6 +316,10 @@ describe.skipIf(!RUN)("[P4-S24p] portal · estado de cuenta", () => {
         pendingCents: 100_000,
         creditCents: 0,
         inProcessCents: 0,
+        // PP-PLANPAY-b (P3): «Falta pagar» contra lo PACTADO (3.000 − 1.000) y sin «saldo a favor».
+        status: "ACTIVE",
+        dueCents: 200_000,
+        overpaidCents: 0,
       },
     ]);
     // Ventana ES4-D7: últimos 12 meses + futuros; sin los cancelados no cobrados; solo turnos sin plan.
@@ -327,7 +335,7 @@ describe.skipIf(!RUN)("[P4-S24p] portal · estado de cuenta", () => {
     expect(byId.get(ids.unpaid)).toMatchObject({ amount: { kind: "amount", cents: 150_000 }, paid: false });
     expect(byId.get(ids.paid)!.date).toBe(tzBookingAt.toISOString());
     // Pendiente total = plan (1.000) + suelto realizado no cobrado (1.500). El futuro y el «a confirmar» no suman.
-    expect(acc.totals).toEqual({ pendingCents: 250_000, creditCents: 0 });
+    expect(acc.totals).toEqual({ pendingCents: 250_000, creditCents: 0, overpaidCents: 0 });
   });
 
   it("[P4-S24p] Clínica general: sin sección de planes (gate `planes`), con turnos sueltos", async () => {
@@ -336,7 +344,7 @@ describe.skipIf(!RUN)("[P4-S24p] portal · estado de cuenta", () => {
     expect(acc.plans).toEqual([]);
     expect(JSON.stringify(acc)).not.toContain(legacyPlanG);
     expect(acc.looseBookings.map((b) => b.id)).toEqual([ids.general]);
-    expect(acc.totals).toEqual({ pendingCents: 40_000, creditCents: 0 });
+    expect(acc.totals).toEqual({ pendingCents: 40_000, creditCents: 0, overpaidCents: 0 });
   });
 
   it("[P4-S24p] sin vínculo → null (la page responde 404), aunque la ficha tenga el email de la cuenta", async () => {

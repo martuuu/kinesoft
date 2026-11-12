@@ -35,7 +35,13 @@ describe("marca: sin el ícono viejo", () => {
     expect(hits).toEqual([]);
   });
 
-  it("el pie de la sede usa el Sello C", () => {
-    expect(readFileSync("components/sede/sede-page.tsx", "utf8")).toMatch(/<KineLogo size=\{18\} markOnly \/>/);
+  // PP UI-TRN-BR (decisión 4 de Martin, 10-nov): en el contexto de un consultorio el único logo es el suyo; el pie de
+  // la sede pasó del «Hecho con» + Sello C al crédito en TEXTO (`PlatformCredit`, «Turnos online con <marca>»). El
+  // guard sigue cuidando lo que importa (la figura vieja no vuelve, test de arriba) y ahora fija el crédito en texto,
+  // que tampoco puede volver a un ícono. Cambio de forma deliberado del integrador de W3 (antes: `<KineLogo … markOnly />`).
+  it("el pie de la sede usa el crédito en texto de la plataforma (sin ícono)", () => {
+    const src = readFileSync("components/sede/sede-page.tsx", "utf8");
+    expect(src).toMatch(/<PlatformCredit \/>/);
+    expect(src).not.toMatch(/<KineLogo\b/);
   });
 });

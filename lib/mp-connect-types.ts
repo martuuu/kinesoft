@@ -7,6 +7,7 @@
  */
 import type { MpConnectMode } from "@/lib/env";
 import type { PaymentPolicyInput } from "@/lib/booking-payment-policy-types";
+import type { PlanPaymentMode } from "@/lib/plan-payment-logic";
 
 export type { MpConnectMode } from "@/lib/env";
 
@@ -75,6 +76,12 @@ export const MY_MP_TAB = "mercado-pago";
 export type OnlinePaymentsSettingsView = {
   policy: PaymentPolicyInput;
   policyUpdatedAt: string | null;
+  /**
+   * [PP-STAFF1] (M28, C-PP-M5): `BookingPaymentPolicy.planPaymentMode` («Cobro de planes»); sin fila = PER_BOOKING. Fuera
+   * de `policy` a propósito: `PaymentPolicyInput` es el contrato C-TP5 del turnero y este modo lo guarda otra action
+   * (`savePlanPaymentMode`). Opcional solo para los fixtures viejos; el loader y `getOnlinePaymentsSettings` lo mandan.
+   */
+  planPaymentMode?: PlanPaymentMode;
   connectMode: MpConnectMode;
   publicBookingEnabled: boolean;
   clinicAccount: MpAccountView;

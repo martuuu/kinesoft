@@ -17,6 +17,15 @@ import "server-only";
  *     saldo y nunca se copian al DTO.
  *   - Gate por módulo (`portalSectionsFor`): sin `planes` (Clínica general) no se leen planes aunque haya filas
  *     legacy; la cuenta se muestra igual con los turnos sueltos (ES4-D11).
+ *   - PP-PLANPAY-b (H-PPA-4 + P3 del gate): `loadPlansInTx(…, { money: true })` (+1 sentencia por lote): el saldo suma
+ *     el crédito de los pagos del plan UNA vez (lo asignado ya está en el copago PAID o en `onlineDepositCents` de cada
+ *     turno; el crédito es solo lo SIN asignar, `planMoneyByProgramInTx`). Sin la opción, un plan pagado por adelantado
+ *     sin turnos mostraba «Te falta pagar» lo que ya estaba pagado. El portal muestra P3: «Pactado» (`agreed`),
+ *     «Pagado» (`collectedCents`), «Falta pagar» (`dueCents`, contra lo PACTADO) y «Saldo a favor» (`overpaidCents`,
+ *     solo si pagó de más). El «a favor contra lo devengado» (`creditCents`) sigue en el DTO para el staff y los tests
+ *     viejos, pero NO es «saldo a favor» del paciente (un plan prepago no es «a favor»): `totals.overpaidCents` es el
+ *     que va. `status` deja a UI-PAY ofrecer «Pagar el plan» también en un plan TERMINADO con deuda (P2); el link lo
+ *     vuelve a validar el server (`createPlanPaymentLinkInTx`).
  */
 import type { Prisma } from "@prisma/client";
 // Superficie del paciente, sin Actor: canal service (BYPASSRLS). Ver lib/db.ts#prismaService.
@@ -112,7 +121,7 @@ export async function loadPortalAccount(
   const [rawPlans, loose] = await Promise.all([
     withPlans
       ? // `loadPlansInTx` pone el tenantId en un AND aparte; el patientId va en el fragmento.
-        loadPlansInTx(prisma as unknown as DbClient, tenantId, { patientId, archivedAt: null }, { take: PLANS_MAX })
+        loadPlansInTx(prisma as unknown as DbClient, tenantId, { patientId, archivedAt: null }, { take: PLANS_MAX, money: true })
       : Promise.resolve([]),
     prisma.booking.findMany({
       where: {
@@ -136,7 +145,7 @@ export async function loadPortalAccount(
     if (p.patientId !== patientId) continue;
     const b = balanceOf(p);
     // Un plan cancelado sin plata en juego no aporta nada a un estado de cuenta.
-    if (p.status === "CANCELLED" && b.collectedCents + b.pendingCents + b.creditCents + b.inProcessCents === 0) continue;
+    if (p.status === "CANCELLED" && b.collectedCents + b.pendingCents + b.creditCents + b.inProcessCents + b.overpaidCents === 0) continue;
     plans.push({
       programId: p.id,
       title: p.title,
@@ -147,6 +156,10 @@ export async function loadPortalAccount(
       pendingCents: b.pendingCents,
       creditCents: b.creditCents,
       inProcessCents: b.inProcessCents,
+      status: p.status,
+      // P3: `null` = sin precio pactado (a confirmar), nunca $0.
+      dueCents: b.dueCents,
+      overpaidCents: b.overpaidCents,
     });
   }
 
@@ -164,6 +177,7 @@ export async function loadPortalAccount(
   const pendingCents =
     plans.reduce((a, p) => a + p.pendingCents, 0) + loose.reduce((a, b) => a + loosePendingCents(b), 0);
   const creditCents = plans.reduce((a, p) => a + p.creditCents, 0);
+  const overpaidCents = plans.reduce((a, p) => a + p.overpaidCents, 0);
 
-  return { plans, looseBookings, totals: { pendingCents, creditCents } };
+  return { plans, looseBookings, totals: { pendingCents, creditCents, overpaidCents } };
 }

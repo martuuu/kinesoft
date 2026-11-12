@@ -275,8 +275,12 @@ export const config = {
   // extensión; el `?<hash>` del `<link>` no es parte del pathname). Antes se excluía solo `apple-icon.png` (el archivo
   // estático de entonces): `/apple-icon` pasaba y en mantenimiento salía 503. Se excluye `/apple-icon`, el `.png`
   // viejo y las variantes `/apple-icon/<id>`; el ancla `(?:/|$)` deja pasar una ruta que solo empiece igual.
+  // PP-PWA (§33 §5.1): los manifests del portal (`/portal/manifest.webmanifest`, `/portal/c/<slug>/manifest.webmanifest`)
+  // y los íconos del consultorio (`/portal/c/<slug>/icons/…`) por lo mismo: el navegador los pide sin importar la
+  // sesión, no llevan datos de nadie y en mantenimiento no pueden salir 503. Anclados (`$`, un segmento de slug):
+  // `/portal/c/<slug>/<página>` y `/portal/manifest.webmanifest/x` siguen pasando.
   // Test: tests/unit/pwa-manifest.test.ts compila este matcher con el mismo `getMiddlewareMatchers` del build.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon(?:\\.png)?(?:/|$)|sw\\.js|manifest\\.webmanifest|offline\\.html|icons/|tv/manifest).*)",
+    "/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon(?:\\.png)?(?:/|$)|sw\\.js|manifest\\.webmanifest|offline\\.html|icons/|tv/manifest|portal/manifest\\.webmanifest$|portal/c/[^/]+/(?:manifest\\.webmanifest$|icons/[^/]+$)).*)",
   ],
 };

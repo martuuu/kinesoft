@@ -175,7 +175,9 @@ describe("[CF3-SDU] contenido (D-CF3-9)", () => {
     expect(html).toContain("Matrícula MN 12345");
     expect(count(html, /Matrícula/g)).toBe(1); // Mariana no cargó
     expect(html).toContain("45 min");
-    expect(html).toContain(`Hecho con ${BRAND_NAME}`);
+    // PP (UI-TRN-BR, decisión 4): el crédito en texto chico «Turnos online con <marca>», sin el sello de la app.
+    expect(html).toMatch(new RegExp(`<footer[\\s\\S]*Turnos online con <a[^>]*>${BRAND_NAME}</a>[\\s\\S]*</footer>`));
+    expect(html).not.toContain("Hecho con");
   });
 
   it("[CF3-SDU15] «Quién atiende cada día», horarios, sede con mapa, obras sociales y contacto del consultorio", async () => {

@@ -77,7 +77,18 @@ type Candidate = WaSeriesItem & {
 const seriesKeyOf = (c: { seriesId: string | null; programId: string | null }) => c.seriesId ?? (c.programId ? `p.${c.programId}` : null);
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 
-export async function runWhatsAppBookingHook(tenantId: string, refs: ReadonlyArray<BookingChangeRef>): Promise<WaHookResult> {
+/**
+ * `onNoticed` (PP-W3F12, B4 del revisor de W3): se llama UNA vez, apenas el aviso quedó en la cola (antes del envío
+ * inline, que puede tardar 2,5 s), con los turnos que ese aviso cubre (una serie = todos sus turnos). El paso 5 de
+ * `afterBookingsCommitted` lo usa para no mandarle además el mail del mismo cambio al paciente. Una fila que ya existía
+ * con la misma clave (`skipDuplicates`) cuenta igual: es el mismo aviso, ya encolado antes. Si el hook corta antes de
+ * encolar (apagado, sin cuenta, nada elegible, error), no se llama: el caller resuelve con «ninguno».
+ */
+export async function runWhatsAppBookingHook(
+  tenantId: string,
+  refs: ReadonlyArray<BookingChangeRef>,
+  opts?: { onNoticed?: (bookingIds: ReadonlySet<string>) => void }
+): Promise<WaHookResult> {
   const out: WaHookResult = { enqueued: [], inline: 0 };
   try {
     const mode = whatsappMode();
@@ -163,7 +174,9 @@ export async function runWhatsAppBookingHook(tenantId: string, refs: ReadonlyArr
 
     // Hash y máscara FUERA de toda tx: `phoneHash` tira en Vercel sin service key (falla cerrada, hallazgo 3 de WA-P3).
     const rowsToQueue: WaEnqueueRow[] = [];
-    const push = (kind: WaMessageKind, key: string, c: Candidate, extra: Partial<WaEnqueueRow> = {}) => {
+    const noticed = new Set<string>();
+    const push = (kind: WaMessageKind, key: string, c: Candidate, extra: Partial<WaEnqueueRow> = {}, covers: readonly string[] = [c.bookingId]) => {
+      for (const id of covers) noticed.add(id);
       rowsToQueue.push({
         tenantId,
         accountId: acc.id,
@@ -187,9 +200,13 @@ export async function runWhatsAppBookingHook(tenantId: string, refs: ReadonlyArr
       if (g.seriesKey) {
         // Una serie que solo se editó (sin mover) y ya tiene su aviso no manda otro.
         if (!g.bookings.some((c) => c.timeChanged) && seriesWithNotice.has(g.seriesKey)) continue;
-        push("BOOKINGS_UPDATED", idemKey({ t: "bs", seriesKey: g.seriesKey, scheduledFor: g.first.scheduledFor }), g.first, {
-          seriesCount: Math.min(g.bookings.length, 500),
-        });
+        push(
+          "BOOKINGS_UPDATED",
+          idemKey({ t: "bs", seriesKey: g.seriesKey, scheduledFor: g.first.scheduledFor }),
+          g.first,
+          { seriesCount: Math.min(g.bookings.length, 500) },
+          g.bookings.map((b) => b.bookingId)
+        );
         continue;
       }
       const c = g.first;
@@ -214,6 +231,12 @@ export async function runWhatsAppBookingHook(tenantId: string, refs: ReadonlyArr
     if (rowsToQueue.length === 0) return { ...out, reason: "already_noticed" };
 
     out.enqueued = await enqueue(rowsToQueue);
+    // B4: el aviso ya está en la cola (el reintento y el cron lo mandan aunque el envío inline falle).
+    try {
+      opts?.onNoticed?.(noticed);
+    } catch {
+      // El callback es del caller; nunca rompe el hook.
+    }
 
     // ── Envío inline acotado ──
     if (Date.now() < breaker.openUntil) return { ...out, reason: "breaker_open" };

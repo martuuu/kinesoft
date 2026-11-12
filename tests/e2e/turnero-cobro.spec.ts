@@ -64,6 +64,8 @@ async function fillWizard(page: Page, who: { firstName: string; lastName: string
   await page.locator("#booking-email").fill(`turnero.${dni.toLowerCase()}@example.com`);
   await page.locator("#booking-phone").fill("1155550177");
   await page.locator("#booking-documentId").fill(dni);
+  // PP0-e (UI-TRN-BR): la fecha de nacimiento es opcional y quedó plegada en «Más datos»: se abre antes de cargarla.
+  await page.locator("summary", { hasText: "Más datos" }).click();
   await page.locator("#booking-dateOfBirth").fill("1988-03-12");
   // CF-FORM: el «diagnóstico» es obligatorio según la vertical (Kine #booking-title; General #booking-notes).
   if (await page.locator("#booking-title").count()) await page.locator("#booking-title").fill("Lumbalgia");

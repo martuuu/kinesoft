@@ -14,6 +14,8 @@ import { useToast } from "@/components/ui/toast";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { WA_CONSENT_UI_COPY, WhatsAppConsentField, consentPhoneError } from "@/components/patients/whatsapp-consent-field";
 import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
+import { PatientAddressFields } from "@/components/patients/patient-address-fields";
+import { PATIENT_ADDRESS_COPY, addressFromForm, validateAddressForm } from "@/lib/patient-address";
 import footerStyles from "./new-patient-drawer.module.css";
 
 /** CF5-P (diseño §1d: alta que navega a lo nuevo → toast, sobrevive a la navegación). */
@@ -89,12 +91,21 @@ export function NewPatientModal({
       setFieldErrors({ phone: [phoneError] });
       return;
     }
+    // PP-STAFF2 (D-PP-13): domicilio opcional, todo o nada; se valida acá con el schema del server y viaja en la MISMA
+    // action del alta (tercer argumento de `createPatient`, una sola tx).
+    const address = validateAddressForm(addressFromForm(formData));
+    if (!address.ok) {
+      setFieldErrors(address.fieldErrors);
+      setError(PATIENT_ADDRESS_COPY.invalid);
+      return;
+    }
     void save
       .run(
         async () => {
           const result = await createPatient(
             patientCreatePayload(mode, formData, coverage, otherInsurer),
-            mode === "admin" ? { assignTo } : undefined
+            mode === "admin" ? { assignTo } : undefined,
+            address.value
           );
           if (!result.ok) return result;
           // WA-U3: después del alta (la action ancla al teléfono guardado). Si falla, el paciente ya quedó creado: se
@@ -163,6 +174,8 @@ export function NewPatientModal({
             placeholder="Ej: PAMI, IOSFA…"
           />
         )}
+
+        <PatientAddressFields fieldErrors={fieldErrors} />
 
         <WhatsAppConsentField active={whatsappActive} checked={waConsent} onChange={setWaConsent} disabled={pending} />
 

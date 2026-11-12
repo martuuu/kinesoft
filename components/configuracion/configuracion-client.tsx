@@ -8,6 +8,7 @@ import type { InsurerRow } from "@/lib/insurers-types";
 import type { ServiceRow } from "@/lib/services-types";
 import type { InvitationRow, TeamMemberRow } from "@/lib/invitations-types";
 import type { TenantSettings } from "@/lib/tenant-settings";
+import type { PortalSettingsView } from "@/lib/portal-settings-logic";
 import type { TenantModule } from "@/lib/tenant-modules";
 import type { LocationRow } from "@/lib/locations-schemas";
 import type { RoomRow } from "@/lib/rooms-types";
@@ -200,6 +201,8 @@ type Props = {
   fichas?: { me: FichasPanelMe; backupScope: FichaBackupScope } | null;
   /** FC-3i: logo del consultorio en General (`tenant.sensitive`); null/ausente = sin la tarjeta. */
   logo?: PracticeAssetState | null;
+  /** [PP-STAFF1] «Portal del paciente» en General (`tenant.sensitive`); null/ausente = sin la tarjeta. */
+  portal?: PortalSettingsView | null;
   /** TP-3a: «Cobros online» (`tenant.sensitive`). null/ausente = sin pestaña (la Secretaría, Facturación). */
   onlinePayments?: OnlinePaymentsSettingsView | null;
   /** TP-3a: precio de referencia de la vista previa del monto online. */
@@ -382,6 +385,7 @@ export function ConfiguracionClient(props: Props) {
           sensitive={sensitive}
           support={props.support}
           logo={sensitive ? props.logo ?? null : null}
+          portal={sensitive ? props.portal ?? null : null}
           // CF3b (ZF4b): quien no ve «Plan y uso» (sin `account.billing`: Admin sin «Planes y pagos», co-titular) lee
           // «pedile al titular que amplíe el plan» en vez de un link a una pestaña que no tiene.
           seesPlan={!!props.access.billing}

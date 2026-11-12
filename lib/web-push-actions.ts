@@ -32,7 +32,7 @@ import { logger } from "@/lib/logger";
 import { rateLimit, rateLimitedMessage } from "@/lib/rate-limit";
 import { ForbiddenError, getActor, UnauthenticatedError } from "@/lib/session";
 import type { ActionResult } from "@/lib/validation";
-import { sendPushToUser } from "@/lib/web-push-internal";
+import { sendPushToUser, upsertPushDevice } from "@/lib/web-push-internal";
 import {
   parsePushSubscriptionInput,
   PUSH_ENDPOINT_MAX,
@@ -82,43 +82,8 @@ function currentDeviceId(): string | null {
   return cookies().get(PUSH_SUB_COOKIE)?.value ?? null;
 }
 
-/**
- * Upsert por endpoint + tope por usuario, en una tx. Si el endpoint era de OTRO usuario (dos profesionales que se
- * turnan el mismo navegador), pasa al actual y arranca limpio (`lastSuccessAt`/`failureCount` eran de la otra
- * persona): un navegador tiene UNA suscripción, y los avisos de quien salió no le pueden llegar a quien entró.
- * El tope borra los vistos hace más tiempo (`lastSeenAt`, que se renueva en cada alta/re-sincronización).
- */
-async function upsertDevice(userId: string, sub: PushSubscriptionInput, label: string): Promise<string> {
-  return prismaService.$transaction(async (tx) => {
-    const now = new Date();
-    const prev = await tx.pushSubscription.findUnique({ where: { endpoint: sub.endpoint }, select: { userId: true } });
-    const reassigned = prev !== null && prev.userId !== userId;
-    const row = await tx.pushSubscription.upsert({
-      where: { endpoint: sub.endpoint },
-      create: { userId, endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, label, lastSeenAt: now },
-      update: {
-        userId,
-        p256dh: sub.keys.p256dh,
-        auth: sub.keys.auth,
-        label,
-        lastSeenAt: now,
-        failureCount: 0,
-        ...(reassigned ? { lastSuccessAt: null } : {}),
-      },
-      select: { id: true },
-    });
-    const extra = await tx.pushSubscription.findMany({
-      where: { userId, id: { not: row.id } },
-      orderBy: [{ lastSeenAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-      skip: PUSH_MAX_DEVICES_PER_USER - 1,
-      select: { id: true },
-    });
-    if (extra.length > 0) {
-      await tx.pushSubscription.deleteMany({ where: { userId, id: { in: extra.map((e) => e.id) } } });
-    }
-    return row.id;
-  });
-}
+// El upsert por endpoint + tope por usuario vive en `upsertPushDevice` (`lib/web-push-internal.ts`): lo comparten
+// esta action del staff y la del portal del paciente (`lib/portal-push.ts`, PP-PUSH); era una copia literal (H-PUSH-5).
 
 export async function savePushSubscription(input: PushSubscriptionInput): Promise<ActionResult<{ deviceId: string }>> {
   const who = await resolvePushUser();
@@ -129,13 +94,13 @@ export async function savePushSubscription(input: PushSubscriptionInput): Promis
   const label = pushDeviceLabel(headers().get("user-agent"));
   let deviceId: string;
   try {
-    deviceId = await upsertDevice(who.userId, parsed.value, label);
+    deviceId = await upsertPushDevice(who.userId, parsed.value, label);
   } catch (err) {
     // Dos altas simultáneas del mismo endpoint (dos pestañas): el `create` de una choca con el único. Un reintento ve
     // la fila y la actualiza.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       try {
-        deviceId = await upsertDevice(who.userId, parsed.value, label);
+        deviceId = await upsertPushDevice(who.userId, parsed.value, label);
       } catch (retryErr) {
         logger.warn("push.subscribe_error", { userId: who.userId, error: (retryErr as Error).message });
         return { ok: false, error: SAVE_FAILED };

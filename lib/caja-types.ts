@@ -13,6 +13,15 @@ import type { RevenueShareRuleView, RevenueSource } from "@/lib/revenue-share-ty
 
 export const CAJA_PATH = "/caja";
 
+/**
+ * [PP-PLANPAY-b] Fila «Consultorio» de la caja (P5-a, default de la fila 11 de pp-hallazgos): un PAGO DEL PLAN cobrado
+ * con la cuenta de Mercado Pago del consultorio no es de ningún profesional (el plan lo pueden atender varios, P5). Va en
+ * esta fila, nunca en la del responsable. No es un cuid (no choca con un `Practitioner.id`); ninguna regla de reparto la
+ * tiene de un lado ni del otro (las FK de M21 lo impiden), y el scope `own` nunca la ve.
+ */
+export const CAJA_CLINIC_ROW_ID = "consultorio";
+export const CAJA_CLINIC_ROW_NAME = "Consultorio";
+
 /** Medio de pago de un cobro. `UNKNOWN` = copago manual sin medio (cobros de antes de M12: columna NULL). */
 export type CollectedMethod = PaymentMethod | "UNKNOWN";
 
@@ -46,6 +55,58 @@ export type CollectedGroup = {
   appliesManual: boolean | null;
   appliesOnline: boolean | null;
   appliesInsurer: boolean | null;
+  /**
+   * [PP-PLANPAY-b] `true` = el grupo es de PAGOS DEL PLAN (`OnlineCharge.programId`): caja de la cuenta que lo recibió,
+   * SIN regla de reparto (P5: el reparto del pago del plan va por asignación realizada, `PlanRealizedGroup`; si la fuente
+   * `online` también lo repartiera, se repartiría dos veces). Ausente en todo lo demás.
+   */
+  planPayment?: true;
+};
+
+/**
+ * [PP-PLANPAY-b] Fuente `plan` del reparto (P5, diseño §10.5): asignaciones VIVAS de pagos del plan PAID a turnos
+ * REALIZADOS, agrupadas por (quien atendió, cuenta que cobró, día AR, regla de quien atendió). No es plata nueva: el
+ * cobro ya contó en la caja de la cuenta (`CollectedGroup.planPayment`); esto solo dice a quién le corresponde.
+ *   - quien atendió = `Booking.practitionerId` ACTUAL del turno (ADR-033: reasignar mueve la plata);
+ *   - instante = `GREATEST(asignación.createdAt, turno.scheduledFor)` (P5-c: nunca antes de que entre la plata);
+ *   - turno muerto PAGADO entero por el plan (H-MIG2-5): cuenta cuando se completa el reemplazo de la misma sesión, con
+ *     su profesional y su fecha;
+ *   - regla = la de QUIEN ATENDIÓ vigente a ese instante, sobre la bandera `appliesOnline` (P5-e: entró por Mercado Pago).
+ */
+export type PlanRealizedGroup = {
+  /** Quien atendió (recibe la plata en el reparto). */
+  practitionerId: string;
+  practitionerName: string;
+  /** Fila de la cuenta que cobró: el responsable (`kind = PRACTITIONER`) o `CAJA_CLINIC_ROW_ID`. */
+  accountRowId: string;
+  accountRowName: string;
+  dayKey: DayKey;
+  amountCents: number;
+  count: number;
+  ruleId: string | null;
+  receiverPractitionerId: string | null;
+  receiverName: string | null;
+  shareBps: number | null;
+  /** La regla aplica a la fuente `online` (P5-e). */
+  appliesOnline: boolean | null;
+};
+
+/**
+ * [PP-PLANPAY-b] «Pagos de planes por realizar» de la fila de una cuenta (stock): Σ pagos del plan PAID aprobados antes
+ * del borde − Σ de sus asignaciones vivas ya realizadas antes del borde. Al inicio y al cierre del período, así
+ * Σ caja de pagos del plan del período = Σ realizado del período + (cierre − inicio), al centavo.
+ */
+export type PlanPendingRow = {
+  accountRowId: string;
+  accountRowName: string;
+  startCents: number;
+  endCents: number;
+};
+
+/** [PP-PLANPAY-b] Lo del reparto del pago del plan que trae la misma sentencia de la caja. */
+export type PlanLedger = {
+  realized: PlanRealizedGroup[];
+  pending: PlanPendingRow[];
 };
 
 /** Centavos por fuente. */
@@ -59,8 +120,19 @@ export type ShareFlow = {
   /** El OTRO profesional (receptor en `givenTo`, el que destina en `receivedFrom`). */
   practitionerId: string;
   practitionerName: string;
+  /** Σ `bySource` (el % de la regla) + `plan.cents` (pago del plan que se liquida). */
   cents: number;
   bySource: SourceCents;
+  /**
+   * [PP-PLANPAY-b] Parte de `cents` que NO es un % de reparto sino plata de un pago del plan que cobró una cuenta y
+   * atendió otro (P5). `account`:
+   *   - `practitioner` → la cuenta es de otro profesional: «A transferir a <B>» (en `givenTo` del dueño de la cuenta) /
+   *     «A recibir de <A>» (en `receivedFrom` de quien atendió) (P5-b);
+   *   - `clinic` → la cobró la cuenta del consultorio (contraparte = fila «Consultorio»): «Pago del plan (cuenta del
+   *     consultorio)», sin «A transferir» (P5-b literal).
+   * Ausente si no hay.
+   */
+  plan?: { cents: number; account: "practitioner" | "clinic" };
 };
 
 /**
@@ -85,6 +157,17 @@ export type PractitionerSettlement = {
   received: number;
   receivedFrom: ShareFlow[];
   net: number;
+  /**
+   * [PP-PLANPAY-b] Opcionales (ausentes = 0, así los consumidores viejos y sus `toEqual` no cambian):
+   *   - `planCollectedCents`: parte de `bySource.online` que son pagos del plan (caja de esta cuenta);
+   *   - `planRealizedCents`: pagos del plan atribuidos a ESTE profesional por turnos que atendió en el período (antes de
+   *     su propio %); ya está dentro de `received` si cobró otra cuenta;
+   *   - `planPendingStartCents` / `planPendingCents`: «Pagos de planes por realizar» de esta cuenta al inicio y al cierre.
+   */
+  planCollectedCents?: number;
+  planRealizedCents?: number;
+  planPendingStartCents?: number;
+  planPendingCents?: number;
 };
 
 export type SettlementTotals = {
@@ -94,6 +177,11 @@ export type SettlementTotals = {
   given: number;
   received: number;
   net: number;
+  /** [PP-PLANPAY-b] Σ de los opcionales de las filas (ausentes = 0). */
+  planCollectedCents?: number;
+  planRealizedCents?: number;
+  planPendingStartCents?: number;
+  planPendingCents?: number;
 };
 
 /**

@@ -11,10 +11,14 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { formatARS } from "@/lib/format";
 import {
   assignPatientToPractitioner,
+  setPatientAddress,
   setPatientCoverage,
   setPatientDefaultCopago,
   updatePatient,
 } from "@/lib/patients";
+import { PatientAddressFields } from "@/components/patients/patient-address-fields";
+import { PATIENT_ADDRESS_COPY, addressFromForm, samePatientAddress, validateAddressForm } from "@/lib/patient-address";
+import { patientAddressFromColumns, type PortalPendingAddressT } from "@/lib/portal-pending-changes";
 import type { PatientAdminCore } from "@/lib/patients-types";
 import { copagoFieldFromCents, patientUpdatePayload, type PatientFormMode } from "@/components/patients/patient-form-payload";
 import { listPayerPlans, proposePayerPlan } from "@/lib/catalog";
@@ -44,7 +48,21 @@ const loadWhatsAppPatientUi = () => import("@/lib/whatsapp-patient-ui");
 export type AdminEditablePatient = Pick<
   PatientAdminCore,
   "id" | "firstName" | "lastName" | "documentId" | "email" | "phone" | "dateOfBirth" | "updatedAt" | "coverage"
->;
+> &
+  Partial<AddressColumns>;
+
+/**
+ * PP-STAFF2 (D-PP-13): columnas del domicilio de la ficha. En la proyección `admin` son OPCIONALES hasta que el loader
+ * las sume (handoff H-STAFF2-1): sin ellas el drawer NO muestra el bloque, porque arrancar vacío y guardar le borraría
+ * el domicilio a la ficha sin que la Secretaria lo haya visto.
+ */
+type AddressColumns = {
+  addressLine: string | null;
+  addressUnit: string | null;
+  addressCity: string | null;
+  addressProvinceCode: string | null;
+  addressPostalCode: string | null;
+};
 
 /**
  * Aviso antes de cambiar la OS de un paciente con copago propio (H2, A2a-S08): cambiar la cobertura lo borra
@@ -83,6 +101,8 @@ type EditablePatient = {
   diagnosisTitle: string | null;
   diagnosisNote: string | null;
   notes: string | null;
+  /** PP-STAFF2: `undefined` = la proyección no lo trae (no se muestra ni se escribe); `null` = sin domicilio. */
+  address: PortalPendingAddressT | null | undefined;
 };
 
 /** CF5-P (diseño §1d: Drawer que se cierra al guardar → toast). Antes el drawer se cerraba sin confirmar nada. */
@@ -115,6 +135,7 @@ function fromFull(p: PatientWithRelations): EditablePatient {
     diagnosisTitle: p.diagnosisTitle,
     diagnosisNote: p.diagnosisNote,
     notes: p.notes,
+    address: patientAddressFromColumns(p),
   };
 }
 
@@ -144,6 +165,7 @@ function fromAdmin(p: AdminEditablePatient): EditablePatient {
     diagnosisTitle: null,
     diagnosisNote: null,
     notes: null,
+    address: "addressLine" in p && p.addressLine !== undefined ? patientAddressFromColumns(p as AddressColumns) : undefined,
   };
 }
 
@@ -194,6 +216,8 @@ export function EditPatientModal(props: EditPatientModalProps) {
   // Validación del cliente y la carga del consentimiento de WhatsApp; los errores de las actions los guarda `save`.
   const [clientError, setError] = useState<string | null>(null);
   const error = clientError ?? save.error;
+  // PP-STAFF2: errores del domicilio por campo (validación del cliente con el schema del server, antes de escribir).
+  const [addressErrors, setAddressErrors] = useState<Record<string, string[]>>({});
   const currentCoverage = patient.coverage;
   const initialCoverageMode = currentCoverage
     ? currentCoverage.insurerId
@@ -346,6 +370,19 @@ export function EditPatientModal(props: EditPatientModalProps) {
     // Enter envía aunque el botón esté deshabilitado: la guarda va acá (diseño §1b).
     if (save.busy) return;
     setError(null);
+    setAddressErrors({});
+    // PP-STAFF2: el domicilio se valida ANTES de escribir nada (todo o nada, `Patient_address_check`): un domicilio a
+    // medias no tiene que dejar guardado el resto del formulario y el drawer abierto con un error a mitad de camino.
+    let addressChange: { value: PortalPendingAddressT | null } | null = null;
+    if (patient.address !== undefined) {
+      const checked = validateAddressForm(addressFromForm(formData));
+      if (!checked.ok) {
+        setAddressErrors(checked.fieldErrors);
+        setError(PATIENT_ADDRESS_COPY.invalid);
+        return;
+      }
+      if (!samePatientAddress(patient.address, checked.value)) addressChange = { value: checked.value };
+    }
     const planName = String(formData.get("coveragePlan") ?? "").trim();
     const memberId = String(formData.get("coverageMember") ?? "").trim();
     // Copago propio (solo modo admin; el profesional lo cambia desde el modal del turno, como siempre).
@@ -398,6 +435,20 @@ export function EditPatientModal(props: EditPatientModalProps) {
         return { ok: false as const, error: updateResult.error };
       }
       expectedUpdatedAt.current = updateResult.data.updatedAt;
+
+      // PP-STAFF2: el domicilio, con el `updatedAt` que acaba de devolver `updatePatient` (mismo lock optimista).
+      if (addressChange) {
+        const a = await setPatientAddress({
+          patientId: patient.id,
+          address: addressChange.value,
+          ...(expectedUpdatedAt.current ? { expectedUpdatedAt: expectedUpdatedAt.current } : {}),
+        });
+        if (!a.ok) {
+          if (a.fieldErrors) setAddressErrors(a.fieldErrors);
+          return { ok: false as const, error: PATIENT_ADDRESS_COPY.savedWithoutAddress + a.error };
+        }
+        expectedUpdatedAt.current = a.data.updatedAt;
+      }
 
       // Coverage update — only when something actually changed.
       if (coverageDirty) {
@@ -529,6 +580,10 @@ export function EditPatientModal(props: EditPatientModalProps) {
             <FormField label="Teléfono" name="phone" defaultValue={patient.phone ?? ""} />
           </Grid2>
         </Section>
+
+        {patient.address !== undefined && (
+          <PatientAddressFields initial={patient.address} fieldErrors={addressErrors} />
+        )}
 
         {whatsappActive && waState !== null && (
           <Section title={WA_CONSENT_UI_COPY.sectionTitle}>

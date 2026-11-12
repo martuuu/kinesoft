@@ -347,15 +347,19 @@ export async function hardDeleteGlobalExercise(id: string): Promise<ActionResult
     select: { id: true },
   });
   if (!existing) return { ok: false, error: "Ejercicio global no encontrado." };
-  const [sessions, links] = await Promise.all([
+  // PP (H-MIG-1, D-PP-20): M27 agregó `PatientExerciseShare.exerciseId → Exercise ON DELETE RESTRICT`. Se cuentan
+  // TODOS los compartidos, también los revocados (la FK no distingue): sin esto `tx.exercise.delete` tiraba
+  // P2003/23503 dentro del `$transaction` y llegaba al error boundary de Plataforma en vez de un `ActionResult`.
+  const [sessions, links, shares] = await Promise.all([
     prismaService.sessionExercise.count({ where: { exerciseId: id } }),
     prismaService.conditionExerciseLink.count({ where: { exerciseId: id } }),
+    prismaService.patientExerciseShare.count({ where: { exerciseId: id } }),
   ]);
-  if (sessions > 0 || links > 0) {
+  if (sessions > 0 || links > 0 || shares > 0) {
     return {
       ok: false,
       error:
-        "No se puede borrar: está usado en planes o diagnósticos. Archivalo en su lugar (queda oculto pero preserva el historial).",
+        "No se puede borrar: está usado en planes, diagnósticos o compartido con pacientes. Archivalo en su lugar (queda oculto pero preserva el historial).",
     };
   }
   await prismaService.$transaction(async (tx) => {

@@ -256,7 +256,10 @@ describe("VX-Z · turnero", () => {
     // El paso 3 no se alcanza con un render estático: se fija el cableado (el texto es `missingTurneroReason`, la misma
     // regla del submit, testeada en cf-form-data-step) y que la región quede montada en el paso para anunciarse.
     const src = readFileSync("components/booking/public-booking-wizard.tsx", "utf8");
-    expect(src).toContain("const reasonMissing = step === 3 ? missingTurneroReason(hc, clinic.vertical)?.error ?? null : null;");
+    // PP (H-CLAIM-6): después del campo de la vertical, el contacto (teléfono O email) con el mismo texto del server.
+    expect(src).toMatch(
+      /const reasonMissing =\s*step === 3\s*\?\s*missingTurneroReason\(hc, clinic\.vertical\)\?\.error \?\?\s*\(isTurneroContactComplete\(contactHc\) \? null : TURNERO_CONTACT_MISSING\)\s*: null;/
+    );
     expect(src).toMatch(/\{!interstitial && step === 3 && \(\s*<p\s+data-turnero-confirm-blocker\s+aria-live="polite"[\s\S]*?\{reasonMissing\}\s*<\/p>/);
   });
 

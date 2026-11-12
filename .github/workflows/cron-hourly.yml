@@ -1,0 +1,54 @@
+name: Cron horario
+
+# PP (plan §33, G2 / D-PP-26): disparador del aviso del mismo día al paciente. En Vercel Hobby los crons de
+# `vercel.json` corren una vez por día y a hora inexacta, y el aviso sale a la hora que eligió cada consultorio
+# (`Tenant.patientDayReminderHour`, 6..11 AR). Este workflow solo hace un GET a `/api/cron/hourly` con el
+# `CRON_SECRET`; toda la lógica (qué consultorios, idempotencia con `Booking.patientDayReminderSentAt`) está en la app.
+#
+# Horario: minuto 7 (GitHub atrasa más los disparos en punto) de las 09 a las 15 UTC = 06 a 12 AR: la ventana del CHECK
+# de M27 (6..11) más UNA corrida para recuperar la de las 11 si GitHub la atrasó o la salteó (PP-W3F2, M2 del revisor de
+# W3: cada corrida avisa a los consultorios cuya hora ya llegó y todavía no se avisaron; la marca por turno evita el
+# doble aviso). Antes de las 06 el handler no hace nada; no correrlo ahorra minutos de Actions (un repo privado factura
+# cada corrida como 1 minuto: 24 por día serían ~720 por mes, 7 por día son ~210). Si cambia el rango del CHECK,
+# cambiar acá también. Los workflows programados corren solo desde la rama por defecto (main).
+#
+# Lo que Martin carga en GitHub → Settings → Secrets and variables → Actions:
+#   - secret `CRON_SECRET`: el MISMO valor que la variable de Vercel (Production);
+#   - secret o variable `CRON_HOURLY_URL`: `https://<dominio de producción>/api/cron/hourly`.
+# Sin alguno de los dos el job falla visible (no «pasa» en silencio).
+on:
+  schedule:
+    - cron: "7 9-15 * * *"
+  workflow_dispatch:
+
+# Sin permisos sobre el repo: no lee código ni escribe nada.
+permissions: {}
+
+# Dos corridas no se pisan (un disparo a mano mientras corre el programado). La app igual es idempotente.
+concurrency:
+  group: cron-hourly
+  cancel-in-progress: false
+
+jobs:
+  hourly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET /api/cron/hourly
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          CRON_HOURLY_URL: ${{ secrets.CRON_HOURLY_URL || vars.CRON_HOURLY_URL }}
+        # El secreto va por variable de entorno y en un header leído de stdin (`-H @-`): nunca en la línea de comandos
+        # (la vería `ps`) ni en el log (GitHub enmascara los secrets, pero no un valor derivado). `--retry` solo
+        # reintenta errores pasajeros (5xx, timeouts); un 401 corta enseguida. Reintentar es seguro: la app reserva cada
+        # aviso antes de mandarlo.
+        run: |
+          set -euo pipefail
+          if [ -z "${CRON_SECRET:-}" ] || [ -z "${CRON_HOURLY_URL:-}" ]; then
+            echo "::error::Faltan CRON_SECRET o CRON_HOURLY_URL en Settings → Secrets and variables → Actions"
+            exit 1
+          fi
+          printf 'Authorization: Bearer %s\n' "$CRON_SECRET" | curl --silent --show-error --fail-with-body \
+            --max-time 75 --retry 2 --retry-delay 20 \
+            -H @- "$CRON_HOURLY_URL"
+          echo

@@ -6,19 +6,13 @@ import { BRAND_NAME } from "@/lib/brand";
 import { LegalLinks } from "@/components/legal/legal-links";
 import { cn } from "@/lib/cn";
 import type { PublicClinicContact } from "@/lib/public-booking-internal";
+import { ClinicMark } from "./clinic-mark";
+import { PlatformCredit } from "./platform-credit";
 import s from "./booking-result.module.css";
 
-/** Hasta dos iniciales del nombre del consultorio (letras/números), para el monograma de la marca. */
-export function clinicInitials(name: string): string {
-  const words = name
-    .split(/\s+/)
-    .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ""))
-    .filter(Boolean);
-  return words
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("");
-}
+/** Hasta dos iniciales del nombre del consultorio (letras/números), para el monograma de la marca. PP (UI-TRN-BR): la
+ *  regla vive en `lib/portal-branding.ts` (turnero, portal y mails); se re-exporta para los llamadores de siempre. */
+export { clinicInitials } from "@/lib/portal-branding";
 
 /**
  * [VX2-d2] Marco «centered» del turnero (resultado del pago, turnos apagados, error del segmento). Server-safe (sin
@@ -30,27 +24,25 @@ export function clinicInitials(name: string): string {
  */
 export function BookingFrame({
   clinicName,
+  logoUrl = null,
   topRight,
   narrow = false,
   children,
 }: {
   clinicName?: string | null;
+  /** PP (UI-TRN-BR): ruta del logo del consultorio (`clinicLogoPath(slug)`); sin logo o si da 404, las iniciales. */
+  logoUrl?: string | null;
   topRight?: ReactNode;
   /** Card de 460 (estados cortos) en vez de 520 (resultado con detalle). */
   narrow?: boolean;
   children: ReactNode;
 }) {
-  const initials = clinicName ? clinicInitials(clinicName) : "";
   return (
     <div className={s.page} data-surface="turnero">
       <header className={s.top}>
         {clinicName ? (
           <div className={s.brand}>
-            {initials && (
-              <span className={s.mono} aria-hidden="true">
-                {initials}
-              </span>
-            )}
+            <ClinicMark name={clinicName} logoUrl={logoUrl} monoClassName={s.mono} size={40} />
             <p className={s.clinic}>{clinicName}</p>
           </div>
         ) : (
@@ -63,13 +55,9 @@ export function BookingFrame({
       </main>
       {/* LG-P: `flex-wrap` para que los links legales (LegalLinks `block`) bajen a su propia fila. */}
       <footer className={s.foot} style={{ flexWrap: "wrap" }}>
+        {/* PP (decisión 4): con consultorio, el crédito en texto chico (sin el sello de la app al lado de su marca). */}
         {clinicName ? (
-          <>
-            <span>Turnos online con</span>
-            <Link href="/" className="k-link" aria-label={`${BRAND_NAME}, inicio`}>
-              <KineLogo size={18} />
-            </Link>
-          </>
+          <PlatformCredit />
         ) : (
           <span>© 2026 {BRAND_NAME}</span>
         )}

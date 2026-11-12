@@ -10,6 +10,10 @@ import type { PublicBookingStatus, PublicPayRetryView } from "@/lib/public-booki
 import { payMinutesLeft } from "@/lib/booking-capacity";
 import { BookAgainLink, BookingFrame } from "./booking-unavailable";
 import { readWaSaved } from "./wa-saved-flag";
+import { readTurneroOutcome, type TurneroOutcome } from "./turnero-outcome";
+import { AccountCta, ResultCalendar, SaveManageLink, resultGoogleUrl } from "./result-extras";
+import { clinicLogoPath } from "@/lib/portal-branding";
+import { clinicBookings, portalSignIn } from "@/lib/portal-paths";
 import s from "./booking-result.module.css";
 
 /**
@@ -54,6 +58,20 @@ export const RESULT_MONEY_COPY = {
  * `invalid_phone`/`unavailable` o sin casilla no se dice nada: prometer avisos que no van a salir es peor que callar.
  */
 export const RESULT_WA_LINE = "Te vamos a avisar por WhatsApp."; // claim-ok: lib/public-booking-types.ts:92
+
+/**
+ * PP (H-CLAIM-6): líneas del resultado que dependen de lo que devolvió el submit (`turnero-outcome`).
+ *   - `emailSent`: solo con `confirmationEmailSent: true` (el transporte aceptó el mail antes de responder).
+ *   - `linkRequested`: literal de `portalLinkRequestedMessage` (`lib/portal-link-internal.ts`, server-only), paridad en
+ *     `[PP-UI-TRN-BR6]`.
+ */
+export const RESULT_OUTCOME_COPY = {
+  // claim-ok: lib/public-booking.ts:679
+  emailSent: "Te mandamos un email con los datos del turno.",
+  linkRequested: (clinicName: string) => `Le pedimos a ${clinicName} que te vincule.`,
+  linkRequestedLead: "Cuando lo haga, vas a ver este turno en tu cuenta.",
+  forOther: "El turno queda a nombre de esa persona y no aparece en tus turnos.",
+} as const;
 
 /** 60 consultas cada 3 s ≈ 3 min: después se deja de consultar y se dice qué hacer, sin prometer nada. */
 export const MAX_POLL_ATTEMPTS = 60;
@@ -218,6 +236,7 @@ export function BookingResult({
   waNoticeSaved = false,
   retry = null,
   verifyUnavailable = false,
+  outcome: outcomeProp = null,
 }: {
   initial: PublicBookingStatus;
   variant: BookingResultVariant;
@@ -230,8 +249,16 @@ export function BookingResult({
    * pago vivo que no se pudo aplicar). El reintento se ofrece igual: es `/pagar` otra vez, que vuelve a buscar.
    */
   verifyUnavailable?: boolean;
+  /** PP (H-CLAIM-6): forzado en el render test; en la app sale de la marca de la sesión (`turnero-outcome`). */
+  outcome?: TurneroOutcome | null;
 }) {
   const [status, setStatus] = useState(initial);
+  // Igual que `waSaved`: en un efecto (el server no ve `sessionStorage` y el HTML hidratado tiene que coincidir).
+  const [outcome, setOutcome] = useState<TurneroOutcome | null>(outcomeProp);
+  useEffect(() => {
+    const read = readTurneroOutcome(initial.bookingId);
+    if (read) setOutcome(read);
+  }, [initial.bookingId]);
   // En un efecto y no en el estado inicial: el server no ve `sessionStorage` y el HTML hidratado tiene que coincidir.
   const [waSaved, setWaSaved] = useState(waNoticeSaved);
   useEffect(() => {
@@ -322,7 +349,11 @@ export function BookingResult({
   const showVerify = verifyUnavailable && waitingPay && !payExpired;
 
   return (
-    <BookingFrame clinicName={status.tenantName} topRight={<BookAgainLink slug={status.tenantSlug} />}>
+    <BookingFrame
+      clinicName={status.tenantName}
+      logoUrl={clinicLogoPath(status.tenantSlug)}
+      topRight={<BookAgainLink slug={status.tenantSlug} />}
+    >
       {/* role=status: el lector de pantalla anuncia el cambio pending → ok/failed que hace el poller. */}
       <div role="status" aria-live="polite">
         <StatusIcon variant={effective} />
@@ -331,6 +362,14 @@ export function BookingResult({
         {/* Solo con el turno en pie (DONE): procesando el pago (hold PENDING, C-WA2 no le escribe a un PENDING) o con el
             pago caído todavía no hay turno que avisar. El poller la hace aparecer cuando pasa a confirmado. */}
         {waSaved && DONE.has(effective) && <p className={s.lead}>{RESULT_WA_LINE}</p>}
+        {/* PP (H-CLAIM-6): solo si el mail SALIÓ (`confirmationEmailSent`); si no, no se promete nada. */}
+        {outcome?.emailSent && DONE.has(effective) && <p className={s.lead}>{RESULT_OUTCOME_COPY.emailSent}</p>}
+        {outcome?.who === "other" && DONE.has(effective) && <p className={s.lead}>{RESULT_OUTCOME_COPY.forOther}</p>}
+        {outcome?.portalLink === "requested" && DONE.has(effective) && (
+          <p className={s.lead}>
+            {RESULT_OUTCOME_COPY.linkRequested(status.tenantName)} {RESULT_OUTCOME_COPY.linkRequestedLead}
+          </p>
+        )}
       </div>
 
       <dl className={s.details}>
@@ -371,13 +410,7 @@ export function BookingResult({
         )}
       </dl>
 
-      {DONE.has(effective) && (
-        <div className={s.actions}>
-          <ButtonLink href="/portal" size="lg" block>
-            Ver mis turnos <IconArrow size={14} />
-          </ButtonLink>
-        </div>
-      )}
+      {DONE.has(effective) && <DoneActions status={status} outcome={outcome} />}
       {showVerify && !canRetry && <p className={s.verify}>{RESULT_SLOT_BLOCKED_COPY.verifyUnavailable}</p>}
       {canRetry && retry?.kind === "retry" && (
         <div className={s.actions}>
@@ -502,4 +535,39 @@ function MoneyRows({ status, variant }: { status: PublicBookingStatus; variant: 
   return status.amountCents != null && status.amountCents > 0 ? (
     <DetailRow label="Monto" value={formatARS(status.amountCents)} />
   ) : null;
+}
+
+/**
+ * PP (H-CLAIM-6, R7, R9/R11): acciones con el turno en pie, según quién reservó (`outcome`).
+ *   - Sin marca (otra pestaña, storage bloqueado, fixtures): «Ver mis turnos» al portal, como antes de PP.
+ *   - «Para mí» vinculada (o ya era suya): «Ver mis turnos» a los turnos de ESE consultorio en el portal.
+ *   - «Para otra persona»: sin «Ver mis turnos» (el turno no es de la cuenta).
+ *   - Sin sesión: «Guardá este link» (R7) y el CTA de cuenta (el reclamo de la ficha sale de la cookie `ks_claim`).
+ *   - Siempre: «Agregar al calendario» (Google desde el estado público; `.ics` solo con el path firmado del submit).
+ */
+function DoneActions({ status, outcome }: { status: PublicBookingStatus; outcome: TurneroOutcome | null }) {
+  const googleUrl = resultGoogleUrl({
+    clinicName: status.tenantName,
+    practitionerName: status.practitionerName,
+    scheduledFor: status.scheduledFor,
+    durationMin: status.durationMin,
+  });
+  const mine = outcome?.who === "self" && outcome.portalLink !== "requested";
+  return (
+    <>
+      {(!outcome || mine) && (
+        <div className={s.actions}>
+          {/* Sin marca: el link de siempre (`/portal`, el hub decide). Con «Para mí»: los turnos de este consultorio. */}
+          <ButtonLink href={mine ? clinicBookings(status.tenantSlug) : "/portal"} size="lg" block>
+            Ver mis turnos <IconArrow size={14} />
+          </ButtonLink>
+        </div>
+      )}
+      <ResultCalendar googleUrl={googleUrl} icsUrl={outcome?.icsLinkPath ?? null} />
+      {outcome?.manageLinkPath && !mine && (
+        <SaveManageLink path={outcome.manageLinkPath} emailGiven={outcome.emailGiven} />
+      )}
+      {outcome?.who === "anon" && <AccountCta href={portalSignIn({ slug: status.tenantSlug })} />}
+    </>
+  );
 }

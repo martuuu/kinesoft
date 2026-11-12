@@ -45,7 +45,7 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { createBooking, createBookingsBatch, updateBooking } from "@/lib/bookings";
 import { afterBookingsCommitted } from "@/lib/booking-events-internal";
-import { __resetWaHookBreakerForTests } from "@/lib/whatsapp/booking-hook-internal";
+import { __resetWaHookBreakerForTests, runWhatsAppBookingHook } from "@/lib/whatsapp/booking-hook-internal";
 import { POST as mpWebhookPOST } from "@/app/api/webhooks/mercadopago/route";
 import { buildChargePreference, connectNotificationUrl } from "@/lib/mp-connect/preference";
 import { mpFetch } from "@/lib/mp-connect/http";
@@ -188,6 +188,37 @@ describe.skipIf(!RUN)("[WA-S2] hook de WhatsApp de los turnos", () => {
     const fresh = await db.booking.findUniqueOrThrow({ where: { id: b.id } });
     expect(await updateBooking({ id: b.id, notes: "otra nota", expectedUpdatedAt: fresh.updatedAt.toISOString(), ...FORCE })).toMatchObject({ ok: true });
     expect(await db.whatsAppMessage.count({ where: { tenantId: T.tenantId } })).toBe(1);
+  });
+
+  // PP-W3F12 (B4 del revisor de W3): el hook le dice al paso 5 qué turnos ya tienen el aviso encolado, para que no les
+  // mande además el mail del mismo cambio. Sin consentimiento no hay aviso: el turno no aparece.
+  it("[PP-W3F12-wa] `onNoticed`: el turno movido con aviso encolado sale en el set; el que no tiene consentimiento no", async () => {
+    const yes = await consentedPatient();
+    const no = await consentedPatient({ consent: false });
+    const mk = (patientId: string) =>
+      db.booking.create({
+        data: {
+          tenantId: T.tenantId, practitionerId: T.practitionerId, serviceId: T.serviceId, patientId, scheduledFor: future(),
+          durationMin: 45, status: "CONFIRMED", idempotencyKey: `test-${randomUUID()}`, createdAt: new Date(Date.now() - 3 * DAY),
+        },
+      });
+    const [a, b] = [await mk(yes.patientId), await mk(no.patientId)];
+    const refs = [a, b].map((x) => ({
+      bookingId: x.id,
+      practitionerId: x.practitionerId,
+      scheduledFor: x.scheduledFor,
+      prev: { practitionerId: x.practitionerId, scheduledFor: new Date(x.scheduledFor.getTime() - 3_600_000) },
+      kind: "booking" as const,
+    }));
+    const seen: string[][] = [];
+    const r = await runWhatsAppBookingHook(T.tenantId, refs, { onNoticed: (ids) => seen.push([...ids]) });
+    expect(r.enqueued).toHaveLength(1);
+    expect(seen).toEqual([[a.id]]);
+
+    // Nada elegible → no se llama (el orquestador resuelve con «ninguno» al terminar).
+    const none: string[][] = [];
+    await runWhatsAppBookingHook(T.tenantId, [refs[1]!], { onNoticed: (ids) => none.push([...ids]) });
+    expect(none).toEqual([]);
   });
 
   it("[WA-S2] serie de 10 → UN BOOKINGS_UPDATED (bs:<serie>:<epoch>) con seriesCount 10", async () => {

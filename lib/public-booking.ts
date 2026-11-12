@@ -96,7 +96,12 @@ import {
 // PP (CLAIM-TRN, C-PP3): prueba de reclamo `ks_claim`, pedido de vínculo (R1) y link de gestión del resultado (R7).
 import { PORTAL_CLAIM_COOKIE, makePortalClaimCookie, portalClaimCookieOptions, portalClaimCookieTtlS } from "@/lib/portal-claim-token";
 import { requestPortalLinkForAccount } from "@/lib/portal-link-internal";
-import { bookingManageLinkPath, signBookingManageToken } from "@/lib/booking-manage-token";
+import {
+  bookingIcsLinkPath,
+  bookingManageLinkPath,
+  signBookingIcsToken,
+  signBookingManageToken,
+} from "@/lib/booking-manage-token";
 import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
 import { missingTurneroReason } from "@/lib/public-wizard-state";
 import { publicPractitionerWhere } from "@/lib/public-booking-read-internal";
@@ -1192,9 +1197,25 @@ export async function submitPublicBooking(
       return undefined;
     }
   };
+  /**
+   * PP (R9/R11, H-TRN-1): `.ics` de solo lectura del resultado, con el token `ics` (dominio de MAC propio: no abre la
+   * gestión). Mismo horario firmado que el link de gestión; si no se puede firmar, el resultado ofrece solo Google.
+   */
+  const icsLinkPath = (): string | undefined => {
+    if (!resultPatientId) return undefined;
+    try {
+      return bookingIcsLinkPath(
+        bookingId,
+        signBookingIcsToken({ bookingId, patientId: resultPatientId, tenantId: tenant.id, scheduledFor })
+      );
+    } catch {
+      return undefined;
+    }
+  };
   const reserved = (notice?: "payment-unavailable"): ActionResult<SubmitPublicBookingResult> => {
     logDone("reserved", notice ? { notice } : {});
     const link = manageLinkPath();
+    const ics = icsLinkPath();
     return {
       ok: true,
       data: {
@@ -1205,6 +1226,7 @@ export async function submitPublicBooking(
         ...(notice ? { notice } : {}),
         ...waFlag,
         ...(link ? { manageLinkPath: link } : {}),
+        ...(ics ? { icsLinkPath: ics } : {}),
         ...(mailSent ? { confirmationEmailSent: true as const } : {}),
         ...(portalLink ? { portalLink } : {}),
       },

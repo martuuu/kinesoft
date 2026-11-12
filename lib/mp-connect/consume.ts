@@ -862,6 +862,18 @@ export async function consumeConnectWebhook(o: {
     }
   }
 
+  // PP (PUSH, §5.1): «Recibimos tu pago» al celular del paciente (solo push: MP ya le manda el comprobante). Solo en la
+  // transición a PAID de ESTE evento (el replay cortó antes) y con el monto correcto; nunca el monto ni «del plan».
+  // Nunca tira (tope de 3 s); el try es por el import.
+  if (outcome.to === "PAID" && outcome.from !== "PAID" && !outcome.amountMismatch) {
+    try {
+      const { notifyPatientPaymentCredited } = await import("@/lib/patient-push-events-internal");
+      await notifyPatientPaymentCredited({ tenantId, chargeId });
+    } catch (err) {
+      logger.warn("mp_connect.webhook.patient_push_failed", { chargeId, error: err instanceof Error ? err.name : "unknown" });
+    }
+  }
+
   if (outcome.amountMismatch) {
     logger.warn("mp_connect.webhook.amount_mismatch", { chargeId, captured: capturedCents });
     return { ok: true, status: 200, result: "mismatch" };

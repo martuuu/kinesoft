@@ -123,6 +123,8 @@ import { signupDialogTarget } from "@/lib/whatsapp/graph";
 import type { WaAccountMode } from "@/lib/whatsapp/types";
 import { publicPractitionerName } from "@/lib/display-name";
 import { DEFAULT_PAYMENT_POLICY, type PaymentPolicyInput } from "@/lib/booking-payment-policy-types";
+import { asPlanPaymentMode } from "@/lib/plan-payment-logic";
+import type { PortalSettingsView } from "@/lib/portal-settings-logic";
 import { MIN_ONLINE_CHARGE_CENTS } from "@/lib/online-charge-logic";
 import {
   MP_ACCOUNT_NONE,
@@ -325,6 +327,8 @@ export type ConfiguracionTxData = {
   avisos: ConfiguracionAvisosData | null;
   /** FC-3i: logo del consultorio en General (`tenant.sensitive`); null = sin la tarjeta. */
   logo: PracticeAssetFlag | null;
+  /** [PP-STAFF1] «Portal del paciente» en General (`tenant.sensitive` + `tenant.admin`); null = sin la tarjeta. */
+  portal: PortalSettingsView | null;
   /** TP-3a: pestaña «Cobros online» (= `getOnlinePaymentsSettings()`); null = sin `tenant.sensitive`. */
   onlinePayments: OnlinePaymentsSettingsView | null;
   /** TP-3a: pestaña «Mi Mercado Pago» (= `getMyMpAccount()`); null = sin profesional propio, o soporte. */
@@ -549,6 +553,11 @@ export async function loadConfiguracionInTx(
               directoryHiddenAt: true,
               directoryHiddenReason: true,
               publicDescription: true,
+              // [PP-STAFF1] (M27, R10/G2): «Portal del paciente» de General. Columnas del mismo select (0 sentencias); se
+              // separan abajo como las del directorio, así `tenant` sigue igual a `getTenantSettings`.
+              portalCancelMinMinutes: true,
+              portalRescheduleMinMinutes: true,
+              patientDayReminderHour: true,
             },
           })
         : null,
@@ -680,6 +689,8 @@ export async function loadConfiguracionInTx(
               useClinicAccount: true,
               cancellationNote: true,
               updatedAt: true,
+              // [PP-STAFF1] (M28, C-PP-M5): «Cobro de planes». Mismo select: 0 sentencias.
+              planPaymentMode: true,
             },
           })
         : null,
@@ -720,11 +731,26 @@ export async function loadConfiguracionInTx(
     ]);
 
   let tenant: TenantSettings | null = null;
+  let portal: PortalSettingsView | null = null;
   let scheduleSummary: ConfiguracionScheduleRow[] = [];
   let directory: DirectoryTxPart | null = null;
   if (tenantRow) {
-    const { updatedAt, directoryListed, directoryHiddenAt, directoryHiddenReason, publicDescription, ...t } = tenantRow;
+    const {
+      updatedAt,
+      directoryListed,
+      directoryHiddenAt,
+      directoryHiddenReason,
+      publicDescription,
+      portalCancelMinMinutes,
+      portalRescheduleMinMinutes,
+      patientDayReminderHour,
+      ...t
+    } = tenantRow;
     tenant = { ...t, updatedAt: updatedAt.toISOString() };
+    // [PP-STAFF1]: la tarjeta es de `tenant.sensitive` (como «Funciones del consultorio»); sin él, null = sin tarjeta.
+    portal = g.sensitive
+      ? { cancelMinMinutes: portalCancelMinMinutes, rescheduleMinMinutes: portalRescheduleMinMinutes, dayReminderHour: patientDayReminderHour }
+      : null;
     const mode = directoryMode();
     if (g.directory && mode !== "off") {
       const specialtiesByPractitioner: Record<string, string[]> = {};
@@ -813,6 +839,7 @@ export async function loadConfiguracionInTx(
     onlinePayments = {
       policy,
       policyUpdatedAt: policyRow ? policyRow.updatedAt.toISOString() : null,
+      planPaymentMode: (policyRow ? asPlanPaymentMode(policyRow.planPaymentMode) : null) ?? "PER_BOOKING",
       connectMode,
       publicBookingEnabled: actor.entitlements.publicBookingEnabled,
       clinicAccount: mpViewOf(accounts.clinic, connectMode),
@@ -840,6 +867,7 @@ export async function loadConfiguracionInTx(
     supportSessions: supportRows ? supportRows.map(toSupportSessionRow) : null,
     directory,
     logo: logoRow ? { has: !!logoRow.logoStorageKey, updatedAt: logoRow.logoUpdatedAt?.toISOString() ?? null } : null,
+    portal,
     fichas: g.fichas && me
       ? {
           me: {
@@ -1009,6 +1037,7 @@ export async function loadConfiguracionPage(
     miAgenda: null,
     avisos: null,
     logo: null,
+    portal: null,
     onlinePayments: null,
     myMp: null,
     previewServicePriceCents: null,

@@ -208,6 +208,14 @@ export function clinicPwaScope(slug: string): string {
   return `${clinicBase(slug)}/`;
 }
 
+/**
+ * Ícono PWA del consultorio (`app/(portal)/portal/c/[slug]/icons/[name]`, PP-PWA; H-PWA-5): «toda URL /portal sale de
+ * acá» también para los íconos que piden el manifest, el `apple-touch-icon` y el push al paciente.
+ */
+export function clinicPwaIcon(slug: string, name: string): string {
+  return `${clinicBase(slug)}/icons/${seg(name, "name")}`;
+}
+
 /** «Sacar turno»: sale del portal al turnero público del consultorio (grupo `(booking)`). */
 export function clinicBookingWizard(slug: string): string {
   return `/c/${seg(slug, "slug")}/booking`;

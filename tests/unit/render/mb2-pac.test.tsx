@@ -244,6 +244,7 @@ const ADMIN: PatientAdminCore = {
   assignedPractitionerName: "Laura Pérez",
   nextBookingAt: new Date("2026-11-12T13:30:00Z"),
   updatedAt: new Date("2026-09-01T12:00:00Z"),
+  selfCreatedAt: null, addressLine: null, addressUnit: null, addressCity: null, addressProvinceCode: null, addressPostalCode: null,
   access: "admin",
 };
 

@@ -41,22 +41,39 @@ import { listPractitioners } from "@/lib/bookings";
 import { displayMemberName, displayUserName } from "@/lib/display-name";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { buildCajaPageData, cajaPeriodFor, cajaScopeFor, cajaSourcesFor, parseCajaSearchParams } from "@/lib/caja-logic";
-import type { CajaPageData, CajaRosterEntry, CollectedGroup, CollectedMethod } from "@/lib/caja-types";
+import {
+  CAJA_CLINIC_ROW_ID,
+  CAJA_CLINIC_ROW_NAME,
+  type CajaPageData,
+  type CajaRosterEntry,
+  type CollectedGroup,
+  type CollectedMethod,
+  type PlanLedger,
+} from "@/lib/caja-types";
 import type { RevenueShareRuleView, RevenueSource } from "@/lib/revenue-share-types";
-import { chargeSeenAtCollectSql, effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
+import {
+  manualCollectedNetCentsSql,
+  manualCollectedWhereSql,
+  onlineChargeRowSql,
+  planChargeAccountRowSql,
+} from "@/lib/caja-collected-sql";
 
 /** `[start, end)` en instantes reales (de `cajaPeriodFor` o `dayWindow`). */
 export type CajaRange = { start: Date; end: Date };
 /** Los `searchParams` de la página (o un `URLSearchParams`): lo que acepta `parseCajaSearchParams`. */
 export type CajaSearchParamsInput = Parameters<typeof parseCajaSearchParams>[0];
 
-type GroupRow = {
+type LedgerRow = {
+  /** `cash` = un grupo de caja · `plan` = fuente `plan` del reparto · `pending` = «por realizar» de una cuenta. */
+  kind: "cash" | "plan" | "pending";
   practitionerId: string;
   practitionerFullName: string | null;
   source: RevenueSource;
   method: string | null;
-  dayKey: string;
+  dayKey: string | null;
   amountCents: bigint | number;
+  /** Solo `pending`: el stock al INICIO del período (`amountCents` es el del cierre). */
+  startCents: bigint | number | null;
   count: number;
   ruleId: string | null;
   receiverPractitionerId: string | null;
@@ -65,7 +82,16 @@ type GroupRow = {
   appliesManual: boolean | null;
   appliesOnline: boolean | null;
   appliesInsurer: boolean | null;
+  isPlan: boolean;
+  /** `plan`: fila de la cuenta que cobró (responsable o `CAJA_CLINIC_ROW_ID`). */
+  accountRowId: string | null;
+  accountFullName: string | null;
 };
+
+/** Lo que trae la sentencia de la caja: los grupos de plata y, aparte, el reparto del pago del plan. */
+export type CollectedLedger = { groups: CollectedGroup[]; plan: PlanLedger };
+
+const rowName = (id: string, fullName: string | null) => (id === CAJA_CLINIC_ROW_ID ? CAJA_CLINIC_ROW_NAME : displayMemberName(fullName));
 
 /**
  * Lo cobrado en `range`, agrupado (ver cabecera). UNA sentencia: CTE `UNION ALL` de las 4 fuentes → regla vigente por
@@ -77,42 +103,76 @@ type GroupRow = {
  *   - Montos en 0 no forman grupo (un copago de $0 marcado cobrado o una OS «Particular»: no hay plata que contar y
  *     inflaban la cantidad de cobros); no cambian ninguna suma, así que la paridad sigue.
  *   - `sum(...)::bigint`: un grupo es de UN día, pero un `int` se desborda en $21,4 M; se convierte a `number` acá.
+ *
+ * [PP-PLANPAY-b] (C-PP-M5 + P5 del diseño PLANPAY §10.5), en la MISMA sentencia (+0: `[CF2-PS2-10]` y el presupuesto
+ * del Inicio no se mueven):
+ *   - Caja: el pago del plan cuenta UNA vez, a `approvedAt`, en la fila de la cuenta que lo recibió
+ *     (`onlineChargeRowSql`: responsable, o «Consultorio» con la cuenta del consultorio, P5-a), marcado `isPlan` y SIN
+ *     regla de reparto (`noShare`). Las asignaciones NO son plata nueva: no forman grupo de caja; solo restan del cobro
+ *     a mano lo que ya cubrieron (`manualCollectedNetCentsSql`, helper único con Ingresos).
+ *   - Reparto, fuente `plan` (`kind = 'plan'`): asignaciones vivas de pagos del plan PAID a turnos REALIZADOS, de quien
+ *     atendió (`Booking.practitionerId` actual), en `GREATEST(asignación, turno)` (P5-c), con SU regla (P5-e, bandera
+ *     `appliesOnline`). Un turno muerto PAGADO entero por el plan (H-MIG2-5) cuenta cuando se completa el reemplazo de
+ *     su misma `sessionId`, con el profesional y la fecha del reemplazo; uno muerto cubierto en parte no (su asignación
+ *     se libera al crédito en la próxima aplicación, §5.3) y queda «por realizar».
+ *   - «Por realizar» (`kind = 'pending'`): stock por cuenta al inicio y al cierre (ver `PlanPendingRow`).
+ *   - Scope `own`: además de lo suyo, las asignaciones realizadas que COBRÓ su cuenta (las tiene que transferir) y su
+ *     «por realizar»; las de quien le destina, solo si la regla lo tiene de receptor sobre `online`.
  */
-export async function collectedGroupsInTx(
+export async function collectedLedgerInTx(
   tx: DbClient,
   tenantId: string,
   range: CajaRange,
   opts: { includeInsurer: boolean; practitionerId?: string | null },
-): Promise<CollectedGroup[]> {
+): Promise<CollectedLedger> {
   const $t = tenantId;
   const $me = opts.practitionerId ?? null;
   const $ins = opts.includeInsurer;
   const S = Prisma.sql`(${range.start.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
   const E = Prisma.sql`(${range.end.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
-  const rows = await tx.$queryRaw<GroupRow[]>`
+  // Asignaciones vivas de pagos del plan PAID ya realizadas antes del cierre del período (subconsulta, no CTE: la
+  // sentencia sigue empezando por `WITH items AS`, que es como la reconocen los presupuestos de CF2). «Realizada» = el
+  // turno está COMPLETED, o es un muerto PAID por el plan cuyo reemplazo de la misma sesión se completó (H-MIG2-5).
+  // `a."createdAt" < E` usa `OnlineChargeAllocation_tenantId_createdAt_idx` (el instante es ≥ createdAt). Va dos
+  // veces (caja del período y «por realizar»); en un consultorio son decenas o cientos de filas.
+  const planReal = Prisma.sql`(
+      SELECT bk."pid", ${planChargeAccountRowSql("c", "ma")} AS "acct", GREATEST(a."createdAt", bk."sf") AS "at",
+             a."cents"::bigint AS "cents", c."approvedAt" AS "approvedAt"
+        FROM "OnlineChargeAllocation" a
+        JOIN "OnlineCharge" c ON c."id" = a."chargeId" AND c."tenantId" = ${$t} AND c."status" = 'PAID'
+        JOIN "MpAccount" ma ON ma."id" = c."mpAccountId" AND ma."tenantId" = ${$t}
+        JOIN "Booking" d ON d."id" = a."bookingId" AND d."tenantId" = ${$t}
+        LEFT JOIN LATERAL (
+          SELECT r."practitionerId", r."scheduledFor" FROM "Booking" r
+           WHERE d."status" IN ('CANCELLED', 'NO_SHOW') AND d."paymentStatus" = 'PAID' AND d."sessionId" IS NOT NULL
+             AND r."tenantId" = ${$t} AND r."sessionId" = d."sessionId" AND r."status" = 'COMPLETED'
+           ORDER BY r."scheduledFor", r."id" LIMIT 1) rp ON true
+        CROSS JOIN LATERAL (
+          SELECT CASE WHEN d."status" = 'COMPLETED' THEN d."practitionerId" ELSE rp."practitionerId" END AS "pid",
+                 CASE WHEN d."status" = 'COMPLETED' THEN d."scheduledFor" ELSE rp."scheduledFor" END AS "sf") bk
+       WHERE a."tenantId" = ${$t} AND a."reversedAt" IS NULL AND a."createdAt" < ${E} AND bk."pid" IS NOT NULL
+         AND GREATEST(a."createdAt", bk."sf") < ${E}
+    )`;
+  const rows = await tx.$queryRaw<LedgerRow[]>`
     WITH items AS (
       SELECT b."practitionerId" AS "pid", 'online'::text AS "source", 'MERCADO_PAGO'::text AS "method",
-             p."createdAt" AS "at", p."amountCents"::bigint AS "cents"
+             p."createdAt" AS "at", p."amountCents"::bigint AS "cents", 'cash'::text AS "kind", false AS "isPlan",
+             NULL::text AS "acct"
         FROM "Payment" p JOIN "Booking" b ON b."id" = p."bookingId"
        WHERE b."tenantId" = ${$t} AND p."status" = 'PAID' AND p."createdAt" >= ${S} AND p."createdAt" < ${E}
       UNION ALL
-      SELECT c."practitionerId", 'online', 'MERCADO_PAGO', c."approvedAt", c."amountCents"::bigint
+      SELECT ${onlineChargeRowSql("c", "ma")}, 'online', 'MERCADO_PAGO', c."approvedAt", c."amountCents"::bigint,
+             'cash', (c."programId" IS NOT NULL), NULL
         FROM "OnlineCharge" c
+        JOIN "MpAccount" ma ON ma."id" = c."mpAccountId" AND ma."tenantId" = c."tenantId"
        WHERE c."tenantId" = ${$t} AND c."status" = 'PAID' AND c."approvedAt" >= ${S} AND c."approvedAt" < ${E}
       UNION ALL
       SELECT b."practitionerId", 'manual', COALESCE(b."copagoPaymentMethod"::text, 'UNKNOWN'), b."copagoPaidAt",
-             GREATEST(0, COALESCE(b."copagoCents", 0) - COALESCE(d."cents", 0))::bigint
+             ${manualCollectedNetCentsSql("b")}::bigint, 'cash', false, NULL
         FROM "Booking" b
-        LEFT JOIN LATERAL (SELECT sum(c."amountCents") AS "cents" FROM "OnlineCharge" c
-           WHERE c."tenantId" = b."tenantId" AND ${effectiveBookingSql("c", Prisma.sql`b."id"`)} AND ${effectiveKindSql("c", "DEPOSIT")}
-             AND (c."status" = 'PAID' OR (c."status" = 'REFUNDED' AND c."refundedAt" > b."copagoPaidAt"))
-             AND ${chargeSeenAtCollectSql("c", Prisma.sql`b."copagoPaidAt"`)}) d ON true
-       WHERE b."tenantId" = ${$t} AND b."paymentStatus" = 'PAID'
-         AND b."copagoPaidAt" >= ${S} AND b."copagoPaidAt" < ${E}
-         AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."bookingId" = b."id" AND p."status" = 'PAID')
-         AND NOT COALESCE(b."copagoPaymentMethod" = 'MERCADO_PAGO' AND b."copagoCollectedById" IS NULL, false)
+       WHERE b."tenantId" = ${$t} AND b."copagoPaidAt" >= ${S} AND b."copagoPaidAt" < ${E} AND ${manualCollectedWhereSql("b")}
       UNION ALL
-      SELECT b."practitionerId", 'insurer', NULL::text, b."insurerPaidAt", COALESCE(f."cents", 0)::bigint
+      SELECT b."practitionerId", 'insurer', NULL::text, b."insurerPaidAt", COALESCE(f."cents", 0)::bigint, 'cash', false, NULL
         FROM "Booking" b
         LEFT JOIN LATERAL (
           SELECT CASE WHEN i."id" IS NOT NULL AND NOT i."isParticular" THEN i."fixedFeeCents" ELSE 0 END AS "cents"
@@ -123,46 +183,124 @@ export async function collectedGroupsInTx(
            ORDER BY cv."id" DESC LIMIT 1) f ON true
        WHERE ${$ins}::boolean AND b."tenantId" = ${$t} AND b."patientId" IS NOT NULL
          AND b."insurerPaidAt" >= ${S} AND b."insurerPaidAt" < ${E}
+      UNION ALL
+      SELECT pr."pid", 'online', NULL::text, pr."at", pr."cents", 'plan', false, pr."acct"
+        FROM ${planReal} pr
+       WHERE pr."at" >= ${S}
+    ),
+    pending AS (
+      -- Stock «por realizar» por cuenta: pagado antes del borde − realizado antes del borde (de esos mismos pagos).
+      SELECT x."acct", sum(x."inS")::bigint AS "inS", sum(x."inE")::bigint AS "inE"
+        FROM (
+          SELECT ${planChargeAccountRowSql("c", "ma")} AS "acct",
+                 CASE WHEN c."approvedAt" < ${S} THEN c."amountCents" ELSE 0 END::bigint AS "inS",
+                 c."amountCents"::bigint AS "inE"
+            FROM "OnlineCharge" c
+            JOIN "MpAccount" ma ON ma."id" = c."mpAccountId" AND ma."tenantId" = c."tenantId"
+           WHERE c."tenantId" = ${$t} AND c."programId" IS NOT NULL AND c."status" = 'PAID' AND c."approvedAt" < ${E}
+          UNION ALL
+          SELECT pr."acct", -(CASE WHEN pr."approvedAt" < ${S} AND pr."at" < ${S} THEN pr."cents" ELSE 0 END),
+                 -(CASE WHEN pr."approvedAt" < ${E} THEN pr."cents" ELSE 0 END)
+            FROM ${planReal} pr
+        ) x
+       WHERE (${$me}::text IS NULL OR x."acct" = ${$me})
+       GROUP BY x."acct"
     )
-    SELECT x."pid" AS "practitionerId", u."fullName" AS "practitionerFullName", x."source", x."method",
+    SELECT x."kind", x."pid" AS "practitionerId", u."fullName" AS "practitionerFullName", x."source", x."method",
            to_char((x."at" - INTERVAL '3 hours')::date, 'YYYY-MM-DD') AS "dayKey",
-           sum(x."cents")::bigint AS "amountCents", count(*)::int AS "count",
+           sum(x."cents")::bigint AS "amountCents", NULL::bigint AS "startCents", count(*)::int AS "count",
            r."id" AS "ruleId", r."receiverPractitionerId", ru."fullName" AS "receiverFullName",
-           r."shareBps", r."appliesManual", r."appliesOnline", r."appliesInsurer"
+           r."shareBps", r."appliesManual", r."appliesOnline", r."appliesInsurer",
+           x."isPlan", x."acct" AS "accountRowId", au."fullName" AS "accountFullName"
       FROM items x
+      -- P5: un pago del plan (isPlan) no trae regla: su reparto es por asignación realizada (kind = 'plan').
       LEFT JOIN LATERAL (
         SELECT s."id", s."receiverPractitionerId", s."shareBps", s."appliesManual", s."appliesOnline", s."appliesInsurer"
           FROM "PractitionerRevenueShare" s
-         WHERE s."tenantId" = ${$t} AND s."giverPractitionerId" = x."pid"
+         WHERE NOT x."isPlan" AND s."tenantId" = ${$t} AND s."giverPractitionerId" = x."pid"
            AND s."effectiveFrom" <= x."at" AND (s."effectiveTo" IS NULL OR x."at" < s."effectiveTo")
          ORDER BY s."effectiveFrom" DESC LIMIT 1) r ON true
       LEFT JOIN "Practitioner" pr ON pr."id" = x."pid"
       LEFT JOIN "UserProfile" u ON u."id" = pr."userId"
       LEFT JOIN "Practitioner" rp ON rp."id" = r."receiverPractitionerId"
       LEFT JOIN "UserProfile" ru ON ru."id" = rp."userId"
+      LEFT JOIN "Practitioner" ap ON ap."id" = x."acct"
+      LEFT JOIN "UserProfile" au ON au."id" = ap."userId"
      WHERE x."cents" > 0
        AND (${$me}::text IS NULL OR x."pid" = ${$me}
+            OR (x."kind" = 'plan' AND x."acct" = ${$me})
             OR (r."receiverPractitionerId" = ${$me}
                 AND CASE x."source" WHEN 'manual' THEN r."appliesManual" WHEN 'online' THEN r."appliesOnline" ELSE r."appliesInsurer" END))
-     GROUP BY x."pid", u."fullName", x."source", x."method", (x."at" - INTERVAL '3 hours')::date,
-              r."id", r."receiverPractitionerId", ru."fullName", r."shareBps", r."appliesManual", r."appliesOnline", r."appliesInsurer"
-     ORDER BY 5, 1, 3, 4, 8`;
-  return rows.map((r) => ({
-    practitionerId: r.practitionerId,
-    practitionerName: displayMemberName(r.practitionerFullName),
-    source: r.source,
-    method: r.method as CollectedMethod | null,
-    dayKey: r.dayKey,
-    amountCents: Number(r.amountCents),
-    count: r.count,
-    ruleId: r.ruleId,
-    receiverPractitionerId: r.receiverPractitionerId,
-    receiverName: r.receiverPractitionerId ? displayMemberName(r.receiverFullName) : null,
-    shareBps: r.shareBps,
-    appliesManual: r.appliesManual,
-    appliesOnline: r.appliesOnline,
-    appliesInsurer: r.appliesInsurer,
-  }));
+     GROUP BY x."kind", x."pid", u."fullName", x."source", x."method", (x."at" - INTERVAL '3 hours')::date,
+              r."id", r."receiverPractitionerId", ru."fullName", r."shareBps", r."appliesManual", r."appliesOnline", r."appliesInsurer",
+              x."isPlan", x."acct", au."fullName"
+    UNION ALL
+    SELECT 'pending', p."acct", u."fullName", 'online', NULL, NULL, p."inE", p."inS", 0,
+           NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, p."acct", u."fullName"
+      FROM pending p
+      LEFT JOIN "Practitioner" pr ON pr."id" = p."acct"
+      LEFT JOIN "UserProfile" u ON u."id" = pr."userId"
+     WHERE p."inS" <> 0 OR p."inE" <> 0
+     ORDER BY 6, 2, 4, 5, 10`;
+  const groups: CollectedGroup[] = [];
+  const realized: PlanLedger["realized"] = [];
+  const pending: PlanLedger["pending"] = [];
+  for (const r of rows) {
+    if (r.kind === "pending") {
+      pending.push({
+        accountRowId: r.practitionerId,
+        accountRowName: rowName(r.practitionerId, r.practitionerFullName),
+        startCents: Number(r.startCents ?? 0),
+        endCents: Number(r.amountCents),
+      });
+    } else if (r.kind === "plan") {
+      const acct = r.accountRowId ?? r.practitionerId;
+      realized.push({
+        practitionerId: r.practitionerId,
+        practitionerName: displayMemberName(r.practitionerFullName),
+        accountRowId: acct,
+        accountRowName: rowName(acct, r.accountFullName),
+        dayKey: r.dayKey as string,
+        amountCents: Number(r.amountCents),
+        count: r.count,
+        ruleId: r.ruleId,
+        receiverPractitionerId: r.receiverPractitionerId,
+        receiverName: r.receiverPractitionerId ? displayMemberName(r.receiverFullName) : null,
+        shareBps: r.shareBps,
+        appliesOnline: r.appliesOnline,
+      });
+    } else {
+      groups.push({
+        practitionerId: r.practitionerId,
+        practitionerName: rowName(r.practitionerId, r.practitionerFullName),
+        source: r.source,
+        method: r.method as CollectedMethod | null,
+        dayKey: r.dayKey as string,
+        amountCents: Number(r.amountCents),
+        count: r.count,
+        ruleId: r.ruleId,
+        receiverPractitionerId: r.receiverPractitionerId,
+        receiverName: r.receiverPractitionerId ? displayMemberName(r.receiverFullName) : null,
+        shareBps: r.shareBps,
+        appliesManual: r.appliesManual,
+        appliesOnline: r.appliesOnline,
+        appliesInsurer: r.appliesInsurer,
+        // Ausente si no es un pago del plan: los `toEqual` de CF2 (grupos sin plan) no cambian.
+        ...(r.isPlan ? { planPayment: true as const } : {}),
+      });
+    }
+  }
+  return { groups, plan: { realized, pending } };
+}
+
+/** Los grupos de caja de `collectedLedgerInTx` (la misma sentencia), para quien no necesita el reparto del plan. */
+export async function collectedGroupsInTx(
+  tx: DbClient,
+  tenantId: string,
+  range: CajaRange,
+  opts: { includeInsurer: boolean; practitionerId?: string | null },
+): Promise<CollectedGroup[]> {
+  return (await collectedLedgerInTx(tx, tenantId, range, opts)).groups;
 }
 
 type RuleRow = {
@@ -273,12 +411,12 @@ export async function loadCajaPage(
   const includeInsurer = cajaSourcesFor(scope).includes("insurer");
   const practitionerId = scope.kind === "own" ? scope.practitionerId : null;
   const tenantId = actor.tenantId;
-  const [roster, { groups, rules }] = await Promise.all([
+  const [roster, { groups, plan, rules }] = await Promise.all([
     cajaRoster(actor),
     runWithRls(tenantId, async (tx) => {
-      const groups = await collectedGroupsInTx(tx, tenantId, range, { includeInsurer, practitionerId });
+      const { groups, plan } = await collectedLedgerInTx(tx, tenantId, range, { includeInsurer, practitionerId });
       const rules = await revenueSharesForPeriodInTx(tx, tenantId, range, { practitionerId });
-      return { groups, rules };
+      return { groups, plan, rules };
     }),
   ]);
   // `own`: si el actor no está en el roster (suspendido: no es reservable), su fila igual aparece en $0.
@@ -286,5 +424,5 @@ export async function loadCajaPage(
     practitionerId && !roster.some((e) => e.practitionerId === practitionerId)
       ? [...roster, { practitionerId, practitionerName: actor.practitionerName }]
       : roster;
-  return buildCajaPageData({ scope, period, groups, roster: fullRoster, rules, now });
+  return buildCajaPageData({ scope, period, groups, roster: fullRoster, rules, now, plan });
 }

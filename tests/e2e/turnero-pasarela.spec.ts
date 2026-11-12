@@ -61,6 +61,8 @@ test.describe("[CF4-E4] pasarela de 15 min", () => {
     await page.locator("#booking-email").fill(`pasarela.${dni.toLowerCase()}@example.com`);
     await page.locator("#booking-phone").fill("1155550188");
     await page.locator("#booking-documentId").fill(dni);
+    // PP0-e (UI-TRN-BR): la fecha de nacimiento es opcional y quedó plegada en «Más datos»: se abre antes de cargarla.
+    await page.locator("summary", { hasText: "Más datos" }).click();
     await page.locator("#booking-dateOfBirth").fill("1990-05-20");
     if (await page.locator("#booking-title").count()) await page.locator("#booking-title").fill("Cervicalgia");
     else await page.locator("#booking-notes").fill("Control");

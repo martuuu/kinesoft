@@ -161,6 +161,13 @@ export async function patientCoreInTx(
         phone: true,
         dateOfBirth: true,
         updatedAt: true,
+        // PP (H-STAFF2-1): chip «Creado online» y «Domicilio» (administrativos, C-PP3 / D-PP-13). Misma sentencia.
+        selfCreatedAt: true,
+        addressLine: true,
+        addressUnit: true,
+        addressCity: true,
+        addressProvinceCode: true,
+        addressPostalCode: true,
         // Misma regla que la rama full: la cobertura vigente es la más
         // reciente (cuid ordenable por tiempo). T3e-2p (H-1u-1): con
         // `insurerId`/`payerPlanId`/`copagoCents` (copago propio: lo cobra la
@@ -224,6 +231,12 @@ export async function patientCoreInTx(
       assignedPractitionerName: assignedUser ? displayMemberName(assignedUser.fullName) : null,
       nextBookingAt: nextBooking?.scheduledFor ?? null,
       updatedAt: patient.updatedAt,
+      selfCreatedAt: patient.selfCreatedAt,
+      addressLine: patient.addressLine,
+      addressUnit: patient.addressUnit,
+      addressCity: patient.addressCity,
+      addressProvinceCode: patient.addressProvinceCode,
+      addressPostalCode: patient.addressPostalCode,
       access: "admin",
     };
     return core;
@@ -414,6 +427,12 @@ export async function patientBookingsAllInTx(
   // CF5 (M26, sesión EFF): por el turno y el efecto EFECTIVOS del cobro (`lib/online-charge-effective-sql.ts`) y «visto al
   // cobrar» = `COALESCE(imputedAt, settledAt) <= copagoPaidAt`: una seña imputada a este turno y reintegrada después del
   // cobro a mano también deja el percibido en el resto (`[CF5-EFF2]`); con `c."bookingId"` quedaba en el turno de origen.
+  // PP (INT-W3, H-PPB-4, hallazgo 124): lo mismo con las asignaciones de un pago del PLAN (`ra`): `onlineDepositCents`
+  // (trigger de M28) suma solo las vivas, así que una asignación vista al cobrar (`createdAt <= copagoPaidAt`) y
+  // revertida DESPUÉS (`reversedAt > copagoPaidAt`, p. ej. el reintegro del pago del plan) devolvía el percibido al
+  // copago entero, cuando la recepción cobró solo el resto. Misma condición de «visto al cobrar» que
+  // `collectedInAdvanceCentsSql` (`lib/caja-collected-sql.ts`), así Facturación, Caja e Ingresos dicen lo mismo. Otro
+  // LATERAL de la MISMA sentencia (usa `OnlineChargeAllocation_bookingId_idx`): +0 sentencias en el perfil.
   const extras = ids.length
     ? await tx.$queryRaw<
         {
@@ -427,7 +446,7 @@ export async function patientBookingsAllInTx(
       >`
         SELECT b."id", s."name" AS "serviceName", s."priceCents" AS "servicePriceCents",
           ps."priceCents" AS "practitionerPriceCents", u."fullName",
-          COALESCE(r."cents", 0)::int AS "refundedAfterCents"
+          (COALESCE(r."cents", 0) + COALESCE(ra."cents", 0))::int AS "refundedAfterCents"
         FROM "Booking" b
         JOIN "Service" s ON s."id" = b."serviceId"
         LEFT JOIN "PractitionerService" ps ON ps."tenantId" = b."tenantId"
@@ -440,6 +459,11 @@ export async function patientBookingsAllInTx(
               AND ${chargeSeenAtCollectSql("c", Prisma.sql`b."copagoPaidAt"`)}
               AND b."paymentStatus" = 'PAID'
               AND NOT COALESCE(b."copagoPaymentMethod" = 'MERCADO_PAGO' AND b."copagoCollectedById" IS NULL, false)) r ON true
+        LEFT JOIN LATERAL (SELECT sum(a."cents") AS "cents" FROM "OnlineChargeAllocation" a
+            WHERE a."tenantId" = b."tenantId" AND a."bookingId" = b."id"
+              AND a."createdAt" <= b."copagoPaidAt" AND a."reversedAt" > b."copagoPaidAt"
+              AND b."paymentStatus" = 'PAID'
+              AND NOT COALESCE(b."copagoPaymentMethod" = 'MERCADO_PAGO' AND b."copagoCollectedById" IS NULL, false)) ra ON true
         WHERE b."tenantId" = ${actor.tenantId} AND b."id" = ANY(${ids})`
     : [];
   const extraById = new Map(extras.map((e) => [e.id, e]));

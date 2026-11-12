@@ -45,7 +45,17 @@ export async function deliverPatientDocument(input: {
     }, DELIVERY_TIMEOUT_MS);
   });
   try {
-    return await Promise.race([channel === "whatsapp" ? deliverWhatsApp(input) : deliverEmail(input), timeout]);
+    // PP (PUSH, §5.1): «Tenés un documento nuevo para ver» al celular (solo push, sin el nombre del documento). En
+    // paralelo con el canal elegido; nunca tira (tope propio de 3 s) y no cambia el `DocumentDeliveryOutcome`.
+    // `import()` dinámico: el envío al paciente (web-push, lecturas service) no entra al grafo de quien comparte.
+    const push = import("@/lib/patient-push-events-internal")
+      .then((m) => m.notifyPatientDocumentShared({ tenantId: input.tenantId, documentId: input.documentId }))
+      .catch(() => null);
+    const [outcome] = await Promise.all([
+      Promise.race([channel === "whatsapp" ? deliverWhatsApp(input) : deliverEmail(input), timeout]),
+      push,
+    ]);
+    return outcome;
   } catch (e) {
     // Ni el mensaje (podría traer el email) ni la pila: el id del documento alcanza para buscarlo.
     logger.warn("patientDocument.delivery_failed", {

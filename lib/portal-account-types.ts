@@ -22,6 +22,12 @@ export type PortalAccountDTO = {
     pendingCents: number;
     creditCents: number;
     inProcessCents: number;
+    /** PP-PLANPAY-b: estado del plan (UI-PAY ofrece «Pagar el plan» en ACTIVE y COMPLETED con «Falta pagar» > 0, P2). */
+    status: "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED";
+    /** P3 «Falta pagar» = max(0, pactado − pagado − en proceso), con el crédito del plan adentro. null = sin precio. */
+    dueCents: number | null;
+    /** P3 «Saldo a favor» = max(0, pagado − pactado): solo se muestra si es > 0. */
+    overpaidCents: number;
   }[];
   looseBookings: {
     id: string;
@@ -37,5 +43,6 @@ export type PortalAccountDTO = {
     /** Cancelado o ausente (solo se lista si tiene plata en juego). */
     cancelled: boolean;
   }[];
-  totals: { pendingCents: number; creditCents: number };
+  /** `overpaidCents` (P3) es el «Saldo a favor» del paciente; `creditCents` es el «a favor» contra lo devengado (staff). */
+  totals: { pendingCents: number; creditCents: number; overpaidCents: number };
 };

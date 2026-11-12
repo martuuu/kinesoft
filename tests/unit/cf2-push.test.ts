@@ -38,8 +38,14 @@ function b64url(buf: Buffer): string {
 }
 /** Par VAPID real (P-256): pública sin comprimir 65 B → 87 base64url que empieza con «B»; privada 32 B → 43. */
 function vapidPair() {
-  const ecdh = createECDH("prime256v1");
-  ecdh.generateKeys();
+  // La privada de P-256 sale con 31 bytes 1 de cada 256 veces (cero adelante) y no pasa `VAPID_PRIVATE_SHAPE`
+  // (43 caracteres): `webPushVapid()` daría null y el test fallaría al azar. Lo vio PP-PUSH en cf2-push-subscriptions;
+  // INT-W3 regenera en todos los pares VAPID de prueba hasta que la privada tenga 32 bytes.
+  let ecdh = createECDH("prime256v1");
+  do {
+    ecdh = createECDH("prime256v1");
+    ecdh.generateKeys();
+  } while (ecdh.getPrivateKey().length !== 32);
   return { pub: b64url(ecdh.getPublicKey()), priv: b64url(ecdh.getPrivateKey()) };
 }
 const { pub: PUB, priv: PRIV } = vapidPair();

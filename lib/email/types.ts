@@ -114,4 +114,9 @@ export type SendEmailResult =
        * de saber si era el dominio, la key o el remitente. Nunca el `message` (puede repetir el destinatario).
        */
       errorName?: string;
+      /**
+       * PP-W3F4 (M3 del revisor de W3): segundos del `Retry-After` de un 429 de Resend, solo si vino. Antes `dispatch` lo
+       * descartaba y quien manda en lote (los avisos al paciente) no podía esperar lo que pide Resend antes de reintentar.
+       */
+      retryAfterSec?: number;
     };

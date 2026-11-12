@@ -44,4 +44,16 @@ export type PortalExercisesView =
       /** ES4 P4.Z (handoff S24d): secciones de la ficha, para montar `<PortalTabs>` sin otra lectura. */
       sections: import("@/lib/portal-nav").PortalSection[];
       data: PortalExercisesDTO;
+      /**
+       * PP-XS (W3, D-PP-19): compartidos fuera del plan (`loadPortalSharedExercises`). Opcional hasta que el dueño de
+       * `lib/portal-exercises.ts` lo llene (handoff H-XS-1); `[]`/ausente = no se pinta la sección.
+       */
+      shared?: import("@/lib/exercise-share-types").PortalSharedExerciseDTO[];
     };
+
+/**
+ * PP-XS (W3, D-PP-19): ejercicios compartidos FUERA del plan (`loadPortalSharedExercises` en
+ * `lib/portal-exercises-internal.ts`). El contrato vive en `lib/exercise-share-types.ts` (K-ACC); se re-exporta acá
+ * para que la página de «Ejercicios» del portal importe los dos DTO de un solo lugar. `[]` = no se muestra la sección.
+ */
+export type { PortalSharedExerciseDTO } from "@/lib/exercise-share-types";

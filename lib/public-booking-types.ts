@@ -123,6 +123,12 @@ export type PublicClinic = {
    * texto.
    */
   clinicPhone?: string | null;
+  /**
+   * PP (D-PP-4 / E4): WhatsApp PÚBLICO del consultorio (`Tenant.whatsapp`, el que publican la sede y la página de turnero
+   * cerrado) para «¿Dudas antes de reservar?». Tal cual lo cargó el consultorio; el wizard lo normaliza a celular E.164
+   * (`toArMobileE164`) y, si es un fijo, no ofrece el chat. null/ausente = no hay.
+   */
+  clinicWhatsapp?: string | null; // claim-ok: prisma/schema.prisma:58
 };
 
 /**
@@ -350,6 +356,13 @@ export type SubmitPublicBookingResult = {
    * firmar. Es del turno de quien reservó (la misma instancia del wizard), no expone la ficha.
    */
   manageLinkPath?: string;
+  /**
+   * PP (R9/R11, UI-TRN-BR): `.ics` del turno con el token de SOLO LECTURA (`/booking/<id>/ics?t=…`, `bookingIcsLinkPath`
+   * + `signBookingIcsToken`, PP-W1-FIX M5), para «Agregar al calendario» del resultado. Mismas condiciones que
+   * `manageLinkPath` (solo `next: "reserved"`, ausente si no se pudo firmar). Quien recién reservó no tiene la cookie de
+   * gestión: sin este token no habría `.ics` para Apple/Outlook/Android. Nunca el token de gestión (ese abre «Cancelar»).
+   */
+  icsLinkPath?: string;
   /**
    * PP (CLAIM-TRN): `true` solo si el mail de confirmación al paciente SALIÓ (transporte ok) antes de responder.
    * Ausente = no salió, no correspondía (sin email, REQUIRED sin pagar) o no se supo a tiempo: el resultado NO dice

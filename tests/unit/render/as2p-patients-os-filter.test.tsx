@@ -129,6 +129,7 @@ const core = (coverage: PatientAdminCore["coverage"]): PatientAdminCore => ({
   assignedPractitionerName: "Juan Kine",
   nextBookingAt: null,
   updatedAt: new Date("2026-09-01T12:00:00Z"),
+  selfCreatedAt: null, addressLine: null, addressUnit: null, addressCity: null, addressProvinceCode: null, addressPostalCode: null,
   access: "admin",
 });
 const INSURERS = [

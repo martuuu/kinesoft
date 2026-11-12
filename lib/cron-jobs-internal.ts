@@ -41,6 +41,7 @@ import { runSaasBilling, type SaasBillingRunResult } from "@/lib/saas-billing-in
 import { storageSweepPending } from "@/lib/storage-internal";
 import { runMpConnectMaintenance, type MpConnectCronResult } from "@/lib/mp-connect/cron-internal";
 import { runPortalOtpPurge } from "@/lib/portal-auth-internal";
+import { PATIENT_REMINDER_DAILY_BUDGET_MS, runPatientReminders24h, type PatientReminderRunResult } from "@/lib/patient-push-events-internal";
 import {
   healthDigestFindings,
   healthDigestKey,
@@ -71,7 +72,8 @@ function errName(err: unknown): string {
 
 // WA-S4: «whatsapp» = el 2.º cron de vercel.json (18:00 AR). El nombre solo va al log `cron.done` y a la respuesta:
 // reusar «daily» haría que ese log se lea como el del cron diario.
-export type CronJobName = "daily" | "invitations-expire" | "trial-reminders" | "health-digest" | "whatsapp";
+// PP (PUSH, G2 / D-PP-26): «hourly» = el disparador horario de GitHub Actions (`/api/cron/hourly`, aviso del mismo día).
+export type CronJobName = "daily" | "invitations-expire" | "trial-reminders" | "health-digest" | "whatsapp" | "hourly";
 
 const NO_STORE = { "cache-control": "no-store, max-age=0" };
 
@@ -138,8 +140,8 @@ async function stage<T>(name: string, fn: () => Promise<T>): Promise<DailyStage<
 /**
  * Etapas en orden: cobros (precios con vigencia → suscripciones → cargos del período → vencidos/al día → mails) →
  * invitaciones → recordatorios de prueba → resumen de salud → Mercado Pago de los consultorios (`mp_connect`, T5
- * C-TP13: refresh de tokens, vencidos, links de turnos cancelados, purga de credenciales) → barrido de `pending/` del
- * Storage → purga de los códigos del portal (PP, B-4 de M27). Si los cobros agotan su presupuesto, cortan y siguen mañana (`truncated`); los demás jobs corren igual.
+ * C-TP13: refresh de tokens, vencidos, links de turnos cancelados, purga de credenciales) → recordatorio de 24 h al
+ * paciente (PP, G2) → barrido de `pending/` del Storage → purga de los códigos del portal (PP, B-4 de M27). Si los cobros agotan su presupuesto, cortan y siguen mañana (`truncated`); los demás jobs corren igual.
  * `mp_connect` tiene su propio presupuesto (8 s, cada refresh es una llamada a MP) y corta con `truncated`. El barrido
  * va ÚLTIMO y con lo que quede del presupuesto de 45 s (es mantenimiento: si hoy no entra, entra mañana).
  */
@@ -151,6 +153,7 @@ export async function runDaily(now: Date): Promise<{
   mpConnect: DailyStage<MpConnectCronResult>;
   storagePending: DailyStage<StoragePendingSweepResult>;
   portalOtpPurge: DailyStage<{ deleted: number }>;
+  patientReminders24h: DailyStage<PatientReminderRunResult>;
 }> {
   // Reloj real (no `now`): el presupuesto es de la ejecución de la función, no del día lógico del cron.
   const deadlineAtMs = Date.now() + DAILY_BUDGET_MS;
@@ -159,11 +162,18 @@ export async function runDaily(now: Date): Promise<{
   const trialReminders = await stage("trial_reminders", () => runTrialReminders(now));
   const healthDigest = await stage("health_digest", () => runHealthDigest(now));
   const mpConnect = await stage("mp_connect", () => runMpConnectMaintenance(now));
+  // PP (PUSH, G2): recordatorio de 24 h al paciente (turnos de MAÑANA; push si tiene dispositivo, si no mail). Va ANTES
+  // del barrido del Storage porque es para personas y tiene hora (el barrido es mantenimiento: si hoy no entra, entra
+  // mañana). Presupuesto propio de 10 s, acotado además por el de 45 s del cron; lo que no entra queda `truncated` (el
+  // aviso del mismo día, si el consultorio lo prendió, lo cubre). Idempotente con `patientReminder24hSentAt`.
+  const patientReminders24h = await stage("patient_reminders_24h", () =>
+    runPatientReminders24h(now, Math.min(deadlineAtMs, Date.now() + PATIENT_REMINDER_DAILY_BUDGET_MS))
+  );
   const storagePending = await stage("storage_pending", () => runStoragePendingSweep(now, deadlineAtMs));
   // PP (B-4 de M27): challenges del código del portal de más de 2 días (los contadores de C-PP2 miran 1 h; `[PP-OTP17]`).
   // Una sola sentencia y sin PHI; va al final porque es mantenimiento puro (si hoy no corre, se purga mañana).
   const portalOtpPurge = await stage("portal_otp_purge", () => runPortalOtpPurge());
-  return { billing, invitations, trialReminders, healthDigest, mpConnect, storagePending, portalOtpPurge };
+  return { billing, invitations, trialReminders, healthDigest, mpConnect, storagePending, portalOtpPurge, patientReminders24h };
 }
 
 // ── 0b. Barrido de subidas firmadas sin confirmar (T4 FC-2i, C-FC10) ──────────────────────────────────────────

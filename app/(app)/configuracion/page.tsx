@@ -78,6 +78,7 @@ export default async function ConfiguracionPage({
     sensitive,
     fichas,
     logo,
+    portal,
     onlinePayments,
     myMp,
     previewServicePriceCents,
@@ -155,6 +156,8 @@ export default async function ConfiguracionPage({
       // FC-3i: «Mis fichas» y el logo salen de la misma tx del loader (FC-4i).
       fichas={fichas}
       logo={logo}
+      // [PP-STAFF1]: «Portal del paciente» (plazos y aviso del mismo día), de la fila del Tenant del loader (0 sentencias).
+      portal={portal}
       // TP-3a: «Cobros online» y «Mi Mercado Pago» salen de la misma tx del loader (§25.11: sin tx nueva).
       onlinePayments={onlinePayments}
       previewServicePriceCents={previewServicePriceCents}

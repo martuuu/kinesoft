@@ -14,6 +14,11 @@ import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
 import { bookingHasMoney } from "@/lib/plan-pricing";
 import { assertProgramInvariantsInTx, ProgramInvariantViolation } from "@/lib/plan-invariants-internal";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
+import { applyOnlineChargeToBookingInTx } from "@/lib/booking-copago-internal";
+import { formatARS } from "@/lib/format";
+import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
+import { releaseOnPlanCancel } from "@/lib/plan-payment-logic";
+import { loadPlanAllocationInTx, lockPlanMoneyInTx, writeAllocationPlanInTx } from "@/lib/plan-payments-internal";
 import type { BookingChangeBy } from "@/lib/push-events-logic";
 import {
   PLAN_LIFECYCLE_COPY,
@@ -192,8 +197,21 @@ export function countFutureBookings(rows: ReadonlyArray<FutureProgramBooking>): 
 export async function applyFutureBookingsInTx(
   tx: DbClient,
   actor: Actor,
-  o: { programId: string; action: FutureBookingsAction; now: Date; reason: string }
-): Promise<{ outcome: PlanBookingsOutcome; refs: BookingChangeRef[] }> {
+  o: {
+    programId: string;
+    action: FutureBookingsAction;
+    now: Date;
+    reason: string;
+    /**
+     * [PP-PLANPAY-b] P7: la transición es a CANCELLED. Cancela también los futuros CON plata y libera lo asignado por
+     * los pagos del plan (ver `cancelPlanFutureWithMoneyInTx`). Pausar no lo pasa (pausar no es cancelar, §10.7).
+     */
+    planCancel?: { patientId: string };
+  }
+): Promise<{ outcome: PlanBookingsOutcome; refs: BookingChangeRef[]; planMoney?: PlanCancelMoney }> {
+  if (o.planCancel && o.action === "cancel") {
+    return cancelPlanFutureWithMoneyInTx(tx, actor, { programId: o.programId, patientId: o.planCancel.patientId, now: o.now, reason: o.reason });
+  }
   const future = await loadFutureProgramBookingsInTx(tx, { tenantId: actor.tenantId, programId: o.programId, now: o.now });
   const counts = countFutureBookings(future);
   if (o.action === "keep" || future.length === 0) {
@@ -222,6 +240,205 @@ export async function applyFutureBookingsInTx(
       // push «Se cancelaron N turnos tuyos» al profesional, uno por commit.
       notify: "cancelled" as const,
     })),
+  };
+}
+
+// ─── P7: cancelar el plan con plata (PP-PLANPAY-b) ───────────────────────────
+
+/** [PP-PLANPAY-b] Lo que P7 hizo con la plata al cancelar el plan (para el aviso, el audit y STAFF3). */
+export type PlanCancelMoney = {
+  /** Asignaciones de pagos del plan liberadas (`'released'`): la plata volvió al crédito del plan. */
+  released: number;
+  releasedCents: number;
+  /** Turnos «Pagado con el plan» que volvieron a impagos antes de cancelarse. */
+  unmarkedPaid: number;
+  /** Fila 18 (M-2, default a): el crédito se aplicó a realizados impagos del mismo plan. */
+  coveredBookings: number;
+  /** «A favor» del plan después de todo (reintegro total si nada se consumió: P1). */
+  creditAfterCents: number;
+  /** P7-a: turnos cancelados con plata PROPIA (seña, cobro a mano, OS, legado o un pago en vuelo): «Plata a resolver». */
+  moneyToResolve: string[];
+  /**
+   * Cobros anulados en la tx que hay que vencer en MP después del commit: los links `collected` de la fila 18 y
+   * (PP-W3F1, M1) los ACTIVE de los turnos que el plan canceló (`booking_cancelled`).
+   */
+  expireChargeIds: string[];
+};
+
+/** Copy del aviso de P7 (voseo; sin PHI). */
+export const PLAN_CANCEL_MONEY_COPY = {
+  releasedToCredit: (cents: number) => `Lo pagado por adelantado de los turnos cancelados (${formatARS(cents)}) quedó a favor del plan.`,
+  moneyToResolve: (n: number) =>
+    n === 1
+      ? "1 turno cancelado tiene plata propia (seña o cobro): resolvela, reintegrando la seña o devolviendo el cobro."
+      : `${n} turnos cancelados tienen plata propia (seña o cobro): resolvela, reintegrando la seña o devolviendo el cobro.`,
+} as const;
+
+/**
+ * P7 (diseño PLANPAY §10.7 + K-PAY-3, literal): cancelar el plan cancela sus turnos FUTUROS (PENDING/CONFIRMED,
+ * `scheduledFor > now`), también los pagados, y lo asignado por los pagos del plan vuelve al crédito.
+ *
+ * Orden, con `lockPlanPatient` YA tomado por el flujo (invariante §6: paciente → Booking FOR UPDATE → cobros FOR UPDATE):
+ *   1. Si el plan tiene pagos del plan PAID o asignaciones vivas (1 sentencia; si no, salta a 3): `lockPlanMoneyInTx`
+ *      (re-entrante) → `loadPlanAllocationInTx` → `releaseOnPlanCancel` (K-PAY, puro) → `unmark-paid` de los «Pagado
+ *      con el plan» → releases (`'released'`, reloj de la base) por `writeAllocationPlanInTx`. Los `kept` (turno PAID por
+ *      otra plata o con un pago en vuelo, fila 36) NO se liberan: contarían dos veces.
+ *   2. —
+ *   3. `cancelBookingsInTx` de todos los futuros: cancela los que quedaron sin plata.
+ *   4. P7-a (default de la fila 16): los que `cancelBookingsInTx` salteó por `has-payment` (seña del turnero o del
+ *      portal, cobro a mano por adelantado, OS, legado, en vuelo) se cancelan IGUAL y su plata queda en el turno
+ *      cancelado («Plata a resolver»: reintegrar la seña o devolver el cobro), como cuando la agenda cancela un turno con
+ *      seña (decisión 37 de CF5). No va al crédito del plan: no es un pago del plan.
+ *   5. Fila 18 (M-2, default a): el crédito se aplica a los turnos REALIZADOS impagos del mismo plan
+ *      (`releaseOnPlanCancel(...).allocation`, mismo orden que `AllocationPlan`). Lo que sobra queda «a favor».
+ *
+ * `outcome.withPayment` queda en 0 (ya no hay futuros con cobro «que no se tocan»): lo que antes iba ahí ahora es
+ * `planMoney.moneyToResolve`, que el aviso nombra.
+ */
+async function cancelPlanFutureWithMoneyInTx(
+  tx: DbClient,
+  actor: Actor,
+  o: { programId: string; patientId: string; now: Date; reason: string }
+): Promise<{ outcome: PlanBookingsOutcome; refs: BookingChangeRef[]; planMoney: PlanCancelMoney }> {
+  const tenantId = actor.tenantId;
+  const byUserId = actor.userId ?? null;
+  const future = await loadFutureProgramBookingsInTx(tx, { tenantId, programId: o.programId, now: o.now });
+  const planMoney: PlanCancelMoney = {
+    released: 0,
+    releasedCents: 0,
+    unmarkedPaid: 0,
+    coveredBookings: 0,
+    creditAfterCents: 0,
+    moneyToResolve: [],
+    expireChargeIds: [],
+  };
+  const extraRefs: BookingChangeRef[] = [];
+
+  // 1. Plata del plan.
+  const [hit] = await tx.$queryRaw<{ money: boolean }[]>`
+    SELECT (EXISTS (SELECT 1 FROM "OnlineCharge" c
+                     WHERE c."tenantId" = ${tenantId} AND c."programId" = ${o.programId} AND c."status" = 'PAID')
+         OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a
+                     WHERE a."tenantId" = ${tenantId} AND a."programId" = ${o.programId} AND a."reversedAt" IS NULL)) AS "money"`;
+  let allocation: ReturnType<typeof releaseOnPlanCancel>["allocation"] | null = null;
+  let refOf: ReadonlyMap<string, BookingChangeRef> = new Map();
+  if (hit?.money) {
+    await lockPlanMoneyInTx(tx, { tenantId, patientId: o.patientId, programId: o.programId });
+    const state = await loadPlanAllocationInTx(tx, { tenantId, programId: o.programId });
+    refOf = state.refOf;
+    const r = releaseOnPlanCancel({ ...state.input, now: o.now, bookingIds: future.map((b) => b.id) });
+    for (const id of r.unmarkPaid) {
+      await applyOnlineChargeToBookingInTx(tx, { tenantId, bookingId: id, effect: "unmark-paid", copagoBasisCents: null });
+    }
+    if (r.releases.length > 0) {
+      await writeAllocationPlanInTx(tx, {
+        tenantId,
+        programId: o.programId,
+        patientId: o.patientId,
+        byUserId,
+        plan: { releases: r.releases, inserts: [], markPaid: [], cancelLinks: [], creditAfterCents: r.creditAfterCents },
+        refOf,
+      });
+    }
+    planMoney.released = r.releases.length;
+    planMoney.releasedCents = r.releases.reduce((t, x) => t + x.cents, 0);
+    planMoney.unmarkedPaid = r.unmarkPaid.length;
+    planMoney.creditAfterCents = r.creditAfterCents;
+    allocation = r.allocation;
+  }
+
+  // 3. Los que quedaron sin plata. PP-W3F1 (M1 del revisor de W3): con `liveCharges`, como la agenda (TP-ZF1,
+  //    `cancelLiveChargesOnCloseInTx` de lib/bookings.ts): sin esto, un link de pago (LINK o TURNERO) ACTIVE de un turno
+  //    que el plan canceló quedaba vivo y el paciente podía pagar por Mercado Pago un turno cancelado (el cron recién
+  //    lo anulaba en su próxima vuelta y solo los LINK). Los ids van a `expireChargeIds`: se vencen después del commit.
+  const res = await cancelBookingsInTx(tx, {
+    tenantId,
+    bookingIds: future.map((b) => b.id),
+    reason: o.reason,
+    actorId: byUserId,
+    auditAction: "booking.cancel.plan",
+    liveCharges: { cancelReason: "booking_cancelled" },
+  });
+  const cancelled = [...res.cancelled];
+  const liveChargeIds = [...res.cancelledChargeIds];
+
+  // 4. P7-a: los que tienen plata propia, igual. Ya están `FOR UPDATE` (lo tomó `cancelBookingsInTx`).
+  const withMoney = res.skipped.filter((s) => s.reason === "has-payment").map((s) => s.id);
+  if (withMoney.length > 0) {
+    const rows = await tx.booking.findMany({
+      where: { id: { in: withMoney }, tenantId, status: { in: ["PENDING", "CONFIRMED"] } },
+      select: { id: true, status: true, patientId: true, practitionerId: true, scheduledFor: true, roomId: true },
+      orderBy: { id: "asc" },
+    });
+    if (rows.length > 0) {
+      const upd = await tx.booking.updateMany({
+        where: { id: { in: rows.map((r) => r.id) }, tenantId, status: { in: ["PENDING", "CONFIRMED"] } },
+        data: { status: "CANCELLED" },
+      });
+      // Filas bloqueadas: no puede diferir; si difiere, rollback antes que un lote a medias sin reportar.
+      if (upd.count !== rows.length) throw new Error(`P7-a: se esperaban ${rows.length} filas y se cancelaron ${upd.count}`);
+      await tx.auditEvent.createMany({
+        data: rows.map((r) => ({
+          tenantId,
+          actorId: byUserId ?? undefined,
+          action: "booking.cancel.plan",
+          entity: "Booking",
+          entityId: r.id,
+          payload: { reason: o.reason, previousStatus: r.status, moneyToResolve: true },
+        })),
+      });
+      cancelled.push(...rows.map((r) => ({ id: r.id, patientId: r.patientId, practitionerId: r.practitionerId, scheduledFor: r.scheduledFor, roomId: r.roomId })));
+      planMoney.moneyToResolve = rows.map((r) => r.id);
+      // PP-W3F1 (M1): el turno con seña PAID puede tener además un link ACTIVE por «lo que falta» (REST): se anula
+      // igual que en la agenda (`cancelLiveLinksForBookingInTx` con `includeTurnero`: mismo motivo, misma forma y
+      // reloj), en UNA sentencia para el lote. Turnos ya `FOR UPDATE`: orden Booking → OnlineCharge (C2 (1e)). Un
+      // AUTHORIZED no se toca (el guard de M18 no lo deja; el turno con pago en vuelo igual queda «Plata a resolver»).
+      const nowIso = new Date().toISOString();
+      const anulled = await tx.$queryRaw<{ id: string }[]>`
+        UPDATE "OnlineCharge"
+           SET "status" = 'CANCELLED',
+               "cancelledAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC'),
+               "cancelledByUserId" = ${byUserId},
+               "cancelReason" = 'booking_cancelled',
+               "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
+         WHERE "tenantId" = ${tenantId}
+           AND "bookingId" IN (${Prisma.join(rows.map((r) => r.id))})
+           AND "origin" IN ('TURNERO', 'LINK')
+           AND "status" = 'ACTIVE'
+        RETURNING "id"`;
+      liveChargeIds.push(...anulled.map((r) => r.id));
+    }
+  }
+
+  // 5. Fila 18: el crédito a realizados impagos del mismo plan.
+  if (allocation && (allocation.inserts.length > 0 || allocation.releases.length > 0)) {
+    const w = await writeAllocationPlanInTx(tx, { tenantId, programId: o.programId, patientId: o.patientId, byUserId, plan: allocation, refOf });
+    planMoney.coveredBookings = w.coveredBookingIds.length;
+    planMoney.creditAfterCents = w.creditAfterCents;
+    planMoney.expireChargeIds.push(...w.cancelledLinkIds);
+    const cancelledIds = new Set(cancelled.map((b) => b.id));
+    extraRefs.push(...w.refs.filter((r) => !cancelledIds.has(r.bookingId)));
+  } else if (allocation) {
+    planMoney.creditAfterCents = allocation.creditAfterCents;
+  }
+
+  // PP-W3F1: los links de los turnos cancelados (pasos 3 y 4) también se vencen en MP después del commit, junto con los
+  // `collected` de la fila 18. Sin duplicados (un id no puede salir de los dos, pero el Set no cuesta nada).
+  planMoney.expireChargeIds = [...new Set([...planMoney.expireChargeIds, ...liveChargeIds])].sort();
+
+  return {
+    outcome: { cancelled: cancelled.length, kept: 0, withPayment: 0 },
+    refs: [
+      ...cancelled.map((b) => ({
+        bookingId: b.id,
+        practitionerId: b.practitionerId,
+        scheduledFor: b.scheduledFor,
+        roomId: b.roomId,
+        notify: "cancelled" as const,
+      })),
+      ...extraRefs,
+    ],
+    planMoney,
   };
 }
 
@@ -287,6 +504,8 @@ export type ProgramTransitionTxResult = {
   updatedAt: Date;
   bookings: PlanBookingsOutcome | null;
   refs: BookingChangeRef[];
+  /** [PP-PLANPAY-b] Solo al cancelar el plan con «cancelar los turnos» (P7). */
+  planMoney?: PlanCancelMoney;
 };
 
 /**
@@ -323,15 +542,19 @@ export async function applyProgramTransitionInTx(
 
   let bookings: PlanBookingsOutcome | null = null;
   let refs: BookingChangeRef[] = [];
+  let planMoney: PlanCancelMoney | undefined;
   if (o.futureBookings) {
     const r = await applyFutureBookingsInTx(tx, actor, {
       programId: program.id,
       action: o.futureBookings,
       now: o.now,
       reason: o.reason,
+      // P7: solo cancelar (pausar sigue con el criterio de siempre: los turnos con plata se saltean).
+      ...(o.to === "CANCELLED" ? { planCancel: { patientId: program.patientId } } : {}),
     });
     bookings = r.outcome;
     refs = r.refs;
+    planMoney = r.planMoney;
   }
 
   const updatedAt = await casProgramUpdateInTx(tx, actor.tenantId, program, {
@@ -350,10 +573,18 @@ export async function applyProgramTransitionInTx(
       to: o.to,
       ...(o.futureBookings ? { futureBookings: o.futureBookings } : {}),
       ...(bookings ? { cancelled: bookings.cancelled, kept: bookings.kept, withPayment: bookings.withPayment } : {}),
+      ...(planMoney
+        ? {
+            planReleased: planMoney.released,
+            planReleasedCents: planMoney.releasedCents,
+            planCreditAfterCents: planMoney.creditAfterCents,
+            moneyToResolve: planMoney.moneyToResolve.length,
+          }
+        : {}),
       ...(o.auditExtra ?? {}),
     },
   });
-  return { updatedAt, bookings, refs };
+  return { updatedAt, bookings, refs, ...(planMoney ? { planMoney } : {}) };
 }
 
 /**
@@ -401,6 +632,13 @@ export type PatientArchivePlansResult = {
   cancelled: number;
   bookings: PlanBookingsOutcome;
   refs: BookingChangeRef[];
+  /**
+   * PP-W3F7 (M5 del revisor de W3): lo de P7 acumulado entre los planes que se cancelaron. Antes se perdía: el
+   * archivado no armaba el aviso «Plata a resolver» y las preferencias de los links anulados quedaban abiertas en MP.
+   * `moneyToResolve` = turnos cancelados con plata propia; `expireChargeIds` = cobros a vencer después del commit.
+   */
+  moneyToResolve: string[];
+  expireChargeIds: string[];
 };
 
 /**
@@ -429,6 +667,8 @@ export async function applyPatientArchivePlansInTx(
     cancelled: 0,
     bookings: { cancelled: 0, kept: 0, withPayment: 0 },
     refs: [],
+    moneyToResolve: [],
+    expireChargeIds: [],
   };
   const statuses: ProgramStatusValue[] = o.action === "pause" ? ["ACTIVE"] : ["ACTIVE", "PAUSED"];
   const where = (patientIds: string[]): Prisma.TreatmentProgramWhereInput => ({
@@ -463,6 +703,10 @@ export async function applyPatientArchivePlansInTx(
       out.bookings.withPayment += r.bookings.withPayment;
     }
     out.refs.push(...r.refs);
+    if (r.planMoney) {
+      out.moneyToResolve.push(...r.planMoney.moneyToResolve);
+      out.expireChargeIds.push(...r.planMoney.expireChargeIds);
+    }
   }
   return out;
 }
@@ -482,7 +726,7 @@ export type LifecycleFlow<R> = {
    * CF4: `by` = quién hizo el cambio (para el push al profesional). Lo estampa `runLifecycleFlow` con el actor, así
    * los callers de `afterLifecycleCommit` (`plans-lifecycle.ts`, `programs.ts`) no tienen que armarlo.
    */
-  commit: { patientId: string; refs: BookingChangeRef[]; by?: BookingChangeBy } | null;
+  commit: { patientId: string; refs: BookingChangeRef[]; by?: BookingChangeBy; expireChargeIds?: string[] } | null;
 };
 
 type FlowFail = PlanFail | PlanStaleFail | PlanNeedsConfirmationFail;
@@ -546,11 +790,19 @@ async function runLifecycleFlow<R>(
   }
 }
 
-function bookingsNotice(b: PlanBookingsOutcome | null): string | undefined {
-  if (!b || b.withPayment === 0) return undefined;
-  return b.withPayment === 1
-    ? "1 turno tiene un cobro registrado y quedó en la agenda."
-    : `${b.withPayment} turnos tienen un cobro registrado y quedaron en la agenda.`;
+function bookingsNotice(b: PlanBookingsOutcome | null, planMoney?: PlanCancelMoney): string | undefined {
+  const parts: string[] = [];
+  if (b && b.withPayment > 0) {
+    parts.push(
+      b.withPayment === 1
+        ? "1 turno tiene un cobro registrado y quedó en la agenda."
+        : `${b.withPayment} turnos tienen un cobro registrado y quedaron en la agenda.`
+    );
+  }
+  // P7 / P7-a (PP-PLANPAY-b): qué pasó con la plata al cancelar el plan.
+  if (planMoney && planMoney.releasedCents > 0) parts.push(PLAN_CANCEL_MONEY_COPY.releasedToCredit(planMoney.releasedCents));
+  if (planMoney && planMoney.moneyToResolve.length > 0) parts.push(PLAN_CANCEL_MONEY_COPY.moneyToResolve(planMoney.moneyToResolve.length));
+  return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
 /** D7: preview del diálogo (solo lectura, sin lock). */
@@ -635,14 +887,14 @@ export async function changeProgramStatusFlow(
       now,
       reason: `program.${input.to.toLowerCase()}`,
     });
-    const notice = bookingsNotice(r.bookings);
+    const notice = bookingsNotice(r.bookings, r.planMoney);
     return {
       result: {
         ok: true,
         data: { status: input.to, updatedAt: r.updatedAt.toISOString(), bookings: r.bookings, noop: false },
         ...(notice ? { notice } : {}),
       },
-      commit: { patientId: program.patientId, refs: r.refs },
+      commit: { patientId: program.patientId, refs: r.refs, ...(r.planMoney?.expireChargeIds.length ? { expireChargeIds: r.planMoney.expireChargeIds } : {}) },
     };
   });
 }
@@ -714,6 +966,7 @@ export async function archiveProgramFlow(
     let updatedAt: Date;
     let bookings: PlanBookingsOutcome | null = null;
     let refs: BookingChangeRef[] = [];
+    let planMoney: PlanCancelMoney | undefined;
     let status: ProgramStatusValue = program.status;
     if (d.cancelFirst) {
       const r = await applyProgramTransitionInTx(tx, actor, {
@@ -728,6 +981,7 @@ export async function archiveProgramFlow(
       updatedAt = r.updatedAt;
       bookings = r.bookings;
       refs = r.refs;
+      planMoney = r.planMoney;
       status = "CANCELLED";
     } else {
       updatedAt = await casProgramUpdateInTx(tx, actor.tenantId, program, { archivedAt: now });
@@ -741,10 +995,10 @@ export async function archiveProgramFlow(
       entityId: program.id,
       payload: { status, cancelledFirst: d.cancelFirst != null },
     });
-    const notice = bookingsNotice(bookings);
+    const notice = bookingsNotice(bookings, planMoney);
     return {
       result: { ok: true, data: { updatedAt: updatedAt.toISOString(), status, bookings }, ...(notice ? { notice } : {}) },
-      commit: { patientId: program.patientId, refs },
+      commit: { patientId: program.patientId, refs, ...(planMoney?.expireChargeIds.length ? { expireChargeIds: planMoney.expireChargeIds } : {}) },
     };
   });
 }
@@ -786,10 +1040,12 @@ export async function restoreProgramFlow(
  */
 export async function afterLifecycleCommit(
   tenantId: string,
-  commit: { patientId: string; refs: BookingChangeRef[]; by?: BookingChangeBy },
+  commit: { patientId: string; refs: BookingChangeRef[]; by?: BookingChangeBy; expireChargeIds?: string[] },
   /** CF4: quién hizo el cambio; si falta, el que estampó `runLifecycleFlow`. Sin ninguno, no sale push. */
   by?: BookingChangeBy
 ): Promise<void> {
+  // PP-PLANPAY-b (P7, fila 18): links de turno que el crédito cubrió al cancelar el plan. Best effort (nunca tira).
+  if (commit.expireChargeIds?.length) await expirePreferencesBestEffort(tenantId, commit.expireChargeIds);
   await afterBookingsCommitted(tenantId, commit.refs, { by: by ?? commit.by });
   revalidatePath(`/pacientes/${commit.patientId}`);
   revalidatePath("/seguimiento");

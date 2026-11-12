@@ -41,6 +41,8 @@ import styles from "../configuracion.module.css";
 import { useAlertPrefs } from "@/components/providers/arrival-alerts";
 import { AlertModeControl } from "@/components/realtime/alert-prefs-controls";
 import type { PracticeAssetState } from "./practice-asset-field";
+import { PortalSettingsCard } from "./portal-settings-card";
+import type { PortalSettingsView } from "@/lib/portal-settings-logic";
 import { HC_VISIBILITY_COPY as VIS_COPY, hcVisibilityChange, hcVisibilityOf, type HcVisibility } from "./fichas-settings-logic";
 import { BRAND_NAME } from "@/lib/brand";
 import {
@@ -72,6 +74,7 @@ export function GeneralPanel({
   sensitive,
   support = false,
   logo = null,
+  portal = null,
   seesPlan = true,
   onDirtyChange,
 }: {
@@ -84,6 +87,8 @@ export function GeneralPanel({
   support?: boolean;
   /** [FC-3i] Logo del consultorio (`tenant.sensitive`); null = sin la tarjeta (la página no lo leyó). */
   logo?: PracticeAssetState | null;
+  /** [PP-STAFF1] «Portal del paciente» (`tenant.sensitive`); null = sin la tarjeta (la página no lo leyó). */
+  portal?: PortalSettingsView | null;
   /**
    * CF3 (ZF4b): quien mira ve «Plan y uso» (`account.billing` y no co-titular, la misma regla que la pestaña en
    * `controls.tsx`). Decide la pista de la fila «Plan». Ausente = true (la pista de siempre).
@@ -98,9 +103,10 @@ export function GeneralPanel({
   const router = useRouter();
   const [capDirty, setCapDirty] = useState(false);
   const [rulesDirty, setRulesDirty] = useState(false);
+  const [portalDirty, setPortalDirty] = useState(false);
   useEffect(() => {
-    onDirtyChange?.(capDirty || rulesDirty);
-  }, [capDirty, rulesDirty, onDirtyChange]);
+    onDirtyChange?.(capDirty || rulesDirty || portalDirty);
+  }, [capDirty, rulesDirty, portalDirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const { agenda, setAgenda } = useTweaks();
   // CF5-G (§32, diseño UX §2): un `useSaveAction` por tarjeta, cada uno con su `key` (`basics` / `hours` / `shared`;
@@ -265,6 +271,9 @@ export function GeneralPanel({
       )}
 
       {sensitive && <FeaturesCard tenant={tenant} seesPlan={seesPlan} />}
+
+      {/* [PP-STAFF1] Justo debajo del switch «Turnos online»: plazos del portal y aviso del mismo día (R10/G2). */}
+      {sensitive && portal && <PortalSettingsCard portal={portal} onDirtyChange={setPortalDirty} />}
 
       {sensitive && (
         <HcVisibilityCard

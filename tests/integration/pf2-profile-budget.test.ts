@@ -76,6 +76,8 @@ const FULL_PROFILE_STATEMENTS = 39;
 const ADMIN_CORE_KEYS = [
   "access", "assignedPractitionerName", "coverage", "dateOfBirth", "documentId", "email", "emergency", "firstName",
   "id", "lastName", "nextBookingAt", "phone", "updatedAt",
+  // PP (INT-W3, H-STAFF2-1): «Creado online» y domicilio (administrativos, C-PP3 / D-PP-13), en el MISMO select.
+  "selfCreatedAt", "addressLine", "addressUnit", "addressCity", "addressProvinceCode", "addressPostalCode",
 ].sort();
 const BASIC_CORE_KEYS = ["access", "documentId", "firstName", "id", "lastName", "nextBookingAt"].sort();
 

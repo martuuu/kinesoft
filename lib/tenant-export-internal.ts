@@ -111,6 +111,9 @@ const PAGE: Record<ExportEntity, (tx: Tx, tenantId: string, args: PageArgs, sinc
     tx.mpAccount.findMany({ where: { tenantId }, select: selectOf("mpAccounts"), ...a }).then(asRows),
   onlineCharges: (tx, tenantId, a) =>
     tx.onlineCharge.findMany({ where: { tenantId }, select: selectOf("onlineCharges"), ...a }).then(asRows),
+  // PP M28 (H-MIG2-3): tabla de plata con RLS de tenant (ALL); `tenantId` a mano igual (prod = BYPASSRLS).
+  onlineChargeAllocations: (tx, tenantId, a) =>
+    tx.onlineChargeAllocation.findMany({ where: { tenantId }, select: selectOf("onlineChargeAllocations"), ...a }).then(asRows),
   clinicalCases: (tx, tenantId, a) =>
     tx.clinicalCase.findMany({ where: { tenantId }, select: selectOf("clinicalCases"), ...a }).then(asRows),
   diagnoses: (tx, tenantId, a) =>

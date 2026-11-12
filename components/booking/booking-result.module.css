@@ -264,3 +264,97 @@
     padding-block: 8px 32px;
   }
 }
+
+/* ── PP (UI-TRN-BR) · calendario, «Guardá este link» y CTA de cuenta (R7, R9/R11) ─────────────── */
+.extra {
+  margin-top: 24px;
+  text-align: left;
+  display: grid;
+  gap: 10px;
+}
+.extraTitle {
+  margin: 0;
+  font-size: var(--fs-base);
+  font-weight: 700;
+  color: var(--navy-900);
+}
+.extraLead {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+  color: var(--navy-500);
+}
+.calRow {
+  display: grid;
+  gap: 8px;
+}
+.calLink,
+.manageLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(15, 30, 51, 0.12);
+  background: #fff;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--navy-900);
+  text-decoration: none;
+}
+.calLink:hover,
+.manageLink:hover {
+  border-color: rgba(15, 30, 51, 0.28);
+}
+.calSub {
+  display: block;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--navy-500);
+}
+.copyRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  border: 1px solid rgba(15, 30, 51, 0.08);
+  min-width: 0;
+}
+.copyText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  color: var(--navy-700);
+}
+.copyBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-md);
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--sky-700);
+  cursor: pointer;
+}
+.account {
+  margin-top: 24px;
+  padding: 16px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(15, 30, 51, 0.08);
+  background: var(--bg-panel);
+  text-align: left;
+  display: grid;
+  gap: 10px;
+}

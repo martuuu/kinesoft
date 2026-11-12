@@ -33,6 +33,13 @@ vi.mock("@/lib/practice-assets", () => ({
   getPracticeAssetPreviewUrl: async () => ({ ok: true, data: { url: null } }),
 }));
 
+// [PP-STAFF1] general-panel monta «Portal del paciente», que importa sus actions (lib/portal-settings, "use server"):
+// fuera, igual que las de arriba (cargarlas arrastra `lib/session` y su `cache` de React, que este entorno no tiene).
+vi.mock("@/lib/portal-settings", () => ({
+  savePortalSettings: async () => ({ ok: true }),
+  savePlanPaymentMode: async () => ({ ok: true }),
+}));
+
 import { ArrivalAlerts, alertsShouldRun, isSalaPath } from "@/components/providers/arrival-alerts";
 import {
   createArrivalAlertsEngine,

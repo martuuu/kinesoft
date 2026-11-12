@@ -14,8 +14,7 @@
  */
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { BRAND_NAME } from "@/lib/brand";
-import { KineLogo } from "@/components/ui/kine-logo";
+import { PlatformCredit } from "@/components/booking/platform-credit";
 import { buttonClassName } from "@/components/ui/button";
 import { PractitionerPhoto } from "@/components/ui/practitioner-photo";
 import {
@@ -444,11 +443,10 @@ export function SedePage({ site }: { site: ClinicSite }) {
       <footer className={s.footer}>
         <div className={`k-container ${s.made}`}>
           <span>© {site.name}</span>
-          <a href="/">
-            {/* El sello de la marca (Sello C, `KineLogo`), no el ícono viejo del prototipo (Martin, 05-nov). */}
-            <KineLogo size={18} markOnly />
-            Hecho con {BRAND_NAME}
-          </a>
+          {/* PP (UI-TRN-BR, decisión 4 de Martin): el crédito de la plataforma en texto chico, sin el sello de la app
+              (antes «Hecho con» + `KineLogo`): en la página del consultorio el único logo es el suyo. Mismo texto que el
+              pie del turnero y de los mails (`PLATFORM_CREDIT`). */}
+          <PlatformCredit />
         </div>
       </footer>
     </div>

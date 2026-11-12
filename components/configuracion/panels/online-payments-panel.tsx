@@ -52,6 +52,7 @@ import { savePaymentPolicy } from "@/lib/booking-payment-policy";
 import type { MyMpPanelProps, OnlinePaymentsPanelProps } from "@/components/payments/payments-ui-types";
 import type { OnlinePaymentsPractitionerRow } from "@/lib/mp-connect-types";
 import { ClinicMpAccountCard } from "./clinic-mp-account-card";
+import { PlanPaymentModeCard } from "./plan-payment-mode-card";
 import { MyMpPanel, useDropMpReturnParam } from "./my-mp-panel";
 import { ErrorBox, Switch } from "../controls";
 
@@ -309,6 +310,13 @@ function OnlinePaymentsPanelBody({ settings, previewServicePriceCents, mpReturn,
         previewServicePriceCents={previewServicePriceCents}
         readOnly={support}
         onDirtyChange={onDirtyChange}
+      />
+      {/* [PP-STAFF1] C-PP-M5: cómo se pagan los planes desde el portal. Con la política (es la misma fila). */}
+      <PlanPaymentModeCard
+        mode={settings.planPaymentMode ?? "PER_BOOKING"}
+        practitionerCount={settings.practitioners.length}
+        usesClinicAccount={settings.policy.useClinicAccount && settings.clinicAccount.status === "ACTIVE"}
+        readOnly={support}
       />
       <ClinicMpAccountCard
         account={settings.clinicAccount}

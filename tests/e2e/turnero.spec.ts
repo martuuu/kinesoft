@@ -48,6 +48,8 @@ test("turnero público: ventana de 5 días, reserva sin cobro y «¡Turno reserv
   await page.locator("#booking-email").fill(`paula.${dni.toLowerCase()}@example.com`);
   await page.locator("#booking-phone").fill("1155550199");
   await page.locator("#booking-documentId").fill(dni);
+  // PP0-e (UI-TRN-BR): la fecha de nacimiento es opcional y quedó plegada en «Más datos»: se abre antes de cargarla.
+  await page.locator("summary", { hasText: "Más datos" }).click();
   await page.locator("#booking-dateOfBirth").fill("1990-05-04");
   // CF-FORM: el «diagnóstico» es obligatorio según la vertical (Kine #booking-title; General #booking-notes).
   if (await page.locator("#booking-title").count()) await page.locator("#booking-title").fill("Lumbalgia");

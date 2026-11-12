@@ -70,6 +70,14 @@ const ar = (local: string) => new Date(`${local}:00-03:00`);
  */
 const HEAD_CREATE_STATEMENTS = 30;
 const HEAD_UPDATE_STATEMENTS = 26;
+/**
+ * PP (INT-W3, H-PUSH-1): mover un turno FUTURO desde el staff dispara el paso 5 de `afterBookingsCommitted` (aviso al
+ * paciente). El corte puro (`patientChangeCandidates`) no sabe si la ficha tiene cuenta del portal: con candidato se
+ * leen turno+ficha y el consultorio (2 sentencias en paralelo, canal service, DESPUÉS del commit y fuera de la tx; +1
+ * de dispositivos solo con VAPID, que acá no hay). Es la medición del handoff, no una regresión de la action: el
+ * `HEAD_UPDATE_STATEMENTS` de adentro de la action no se mueve.
+ */
+const PATIENT_NOTIFY_STATEMENTS = 2;
 
 describe.skipIf(!RUN)("write-paths de turnos con sala (SR3a)", () => {
   let db: PrismaClient;
@@ -582,8 +590,8 @@ describe.skipIf(!RUN)("write-paths de turnos con sala (SR3a)", () => {
       expect(noRoom.m.transactions).toBe(5);
       expect(withRoom.m.statements).toBe(HEAD_CREATE_STATEMENTS + 1);
       expect(withRoom.m.transactions).toBe(noRoom.m.transactions);
-      expect(upNoRoom.m.statements).toBe(HEAD_UPDATE_STATEMENTS);
-      expect(upRoom.m.statements).toBe(HEAD_UPDATE_STATEMENTS + 2);
+      expect(upNoRoom.m.statements).toBe(HEAD_UPDATE_STATEMENTS + PATIENT_NOTIFY_STATEMENTS);
+      expect(upRoom.m.statements).toBe(HEAD_UPDATE_STATEMENTS + 2 + PATIENT_NOTIFY_STATEMENTS);
     });
   });
 });

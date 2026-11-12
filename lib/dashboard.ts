@@ -56,12 +56,13 @@ import {
 } from "@/lib/dashboard-revenue";
 import type { ActionResult } from "@/lib/validation";
 import { Prisma } from "@prisma/client";
-import { chargeSeenAtCollectSql, effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
+import { manualCollectedNetCentsSql, manualCollectedWhereSql, onlineChargeRowSql } from "@/lib/caja-collected-sql";
 import { dayWindow } from "@/lib/availability/day";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 import { cajaScopeFor, cashTodayFrom } from "@/lib/caja-logic";
-import { collectedGroupsInTx } from "@/lib/caja-internal";
-import type { CashTodayRow, CashTodaySummary, CollectedGroup } from "@/lib/caja-types";
+import { collectedLedgerInTx } from "@/lib/caja-internal";
+import type { CashTodayRow, CashTodaySummary, CollectedGroup, PlanLedger } from "@/lib/caja-types";
+import { PORTAL_WINDOWS_NOTICE_KEY, portalWindowsNeedSetup } from "@/lib/portal-windows-notice";
 
 function startOfDay(d: Date) {
   // AR midnight of the AR day containing `d`, anchored to the business tz
@@ -191,6 +192,13 @@ export type DashboardData = {
   cashToday?: DashboardCashToday | null;
   reminderDismissed: boolean;
   reminderKey: string;
+  /**
+   * [PP-STAFF1] R10 (E9): aviso «Configurá los plazos del portal» en Inicio. `true` solo con `tenant.sensitive` (quien
+   * los puede configurar), sin soporte, con los DOS plazos del portal en NULL y sin descarte vigente del usuario
+   * (`PORTAL_WINDOWS_NOTICE_KEY`). Por usuario: fuera del cache de los counts. Opcional en el TIPO por los fixtures de
+   * render de otras sesiones (ausente = sin aviso); `loadDashboard` siempre lo setea.
+   */
+  portalWindowsNotice?: boolean;
 };
 
 /**
@@ -207,6 +215,7 @@ type DashboardCounts = Omit<
   | "pinnedKpis"
   | "reminderDismissed"
   | "reminderKey"
+  | "portalWindowsNotice"
   | "recent"
   | "next"
   | "revenue"
@@ -721,10 +730,37 @@ async function loadDashboard(
     // CF2 (P-D): +1 sentencia en esta tx, 0 tx (C-PF8). Hoy AR (`dayWindow`, nunca el día del host), sin OS: la rama
     // de la obra social ni se evalúa con `includeInsurer: false`. `now` = la hora que muestra «Actualizado a las …».
     const cashToday = withCashToday
-      ? cashTodayForDesk(await collectedGroupsInTx(tx, tenantId, dayWindow(dayKey), { includeInsurer: false }), now)
+      ? cashTodayForDesk(await collectedLedgerInTx(tx, tenantId, dayWindow(dayKey), { includeInsurer: false }), now)
       : null;
+    // PP-STAFF1 (R10, H-STAFF1-1): +1 sentencia (el Tenant) solo para quien tiene `tenant.sensitive`, y +1 más (su
+    // descarte) solo si los dos plazos siguen en NULL. Para el resto de los roles, 0. No hay otra lectura del Tenant en
+    // esta tx a la que sumarle las columnas (las entitlements salen del Actor).
+    const portalWindowsNotice =
+      caps.has("tenant.sensitive") && !actor.support
+        ? await (async () => {
+            const t = await tx.tenant.findFirst({
+              where: { id: tenantId },
+              select: { portalCancelMinMinutes: true, portalRescheduleMinMinutes: true },
+            });
+            if (
+              !t ||
+              !portalWindowsNeedSetup({
+                cancelMinMinutes: t.portalCancelMinMinutes,
+                rescheduleMinMinutes: t.portalRescheduleMinMinutes,
+              })
+            ) {
+              return false;
+            }
+            const d = await tx.dismissedReminder.findUnique({
+              where: { tenantId_userId_reminderKey: { tenantId, userId: actor.userId, reminderKey: PORTAL_WINDOWS_NOTICE_KEY } },
+              select: { dismissedUntil: true },
+            });
+            return !d || d.dismissedUntil <= new Date();
+          })()
+        : false;
     return {
       accessMap,
+      portalWindowsNotice,
       reminderDismissed: !!dismissed && dismissed.dismissedUntil > new Date(),
       // TP-3z: `myMp` = existe «Mi Mercado Pago» (cobros online prendidos): el menú de perfil ofrece el ítem solo así.
       ownPublicBooking: own
@@ -803,6 +839,7 @@ async function loadDashboard(
     pinnedKpis: prefs.pinnedKpis,
     reminderDismissed: page.reminderDismissed,
     reminderKey,
+    portalWindowsNotice: page.portalWindowsNotice,
     ownPublicBooking: page.ownPublicBooking,
   };
   return { data, preferences: prefs, bookingDays: page.bookingDays };
@@ -813,8 +850,9 @@ async function loadDashboard(
  * ya trae a QUIÉN destina (`CashTodayRow.givenTo`, de la misma liquidación `desk`, sin OS ni ceros), así que no se
  * liquida dos veces. Puro, sobre los grupos ya leídos: 0 sentencias.
  */
-function cashTodayForDesk(groups: readonly CollectedGroup[], now: Date): DashboardCashToday {
-  return cashTodayFrom(groups, now);
+function cashTodayForDesk(ledger: { groups: readonly CollectedGroup[]; plan: PlanLedger }, now: Date): DashboardCashToday {
+  // PP-PLANPAY-b: con el reparto del pago del plan (P5) de la MISMA sentencia: la tarjeta es la caja `desk` de hoy.
+  return cashTodayFrom(ledger.groups, now, ledger.plan);
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -889,7 +927,10 @@ async function revenueAmountsInTx(
   // (`lib/online-charge-effective-sql.ts`) y «visto al cobrar» = `COALESCE(imputedAt, settledAt) <= copagoPaidAt`: un
   // cobro imputado a este turno antes del cobro a mano se resta como una seña; con `c."bookingId"` seguía en el turno de
   // origen y el manual del destino sumaba el copago entero (la plata dos veces). Mismo cambio en `collectedGroupsInTx`
-  // (lib/caja-internal.ts): Caja total = Ingresos (`[CF2-PS2-2]`, `[CF5-EFF1]`). Los bordes viajan como ISO y se convierten a la hora de pared UTC de las columnas `timestamp(3)`
+  // (lib/caja-internal.ts): Caja total = Ingresos (`[CF2-PS2-2]`, `[CF5-EFF1]`). PP-PLANPAY-b: desde M28 el «cobrado de
+  // antemano» (señas + asignaciones de pagos del plan vistas al cobrar) y la fila de un cobro online (P5-a: pago del plan
+  // con la cuenta del consultorio → «Consultorio», no el profesional) salen de `lib/caja-collected-sql.ts`, el MISMO
+  // helper que interpola Caja: la paridad ya no depende de copiar la SQL (`[PP-PLANPAY-b4]`). Los bordes viajan como ISO y se convierten a la hora de pared UTC de las columnas `timestamp(3)`
   // (mismo molde que `lib/booking-rooms-internal.ts`): un `Date` crudo dependería del TimeZone de la sesión.
   const $t = tenantId;
   const $prof = practitionerId;
@@ -901,17 +942,13 @@ async function revenueAmountsInTx(
          WHERE b."tenantId" = ${$t} AND (${$prof}::text IS NULL OR b."practitionerId" = ${$prof}) AND p."status" = 'PAID'
            AND p."createdAt" >= (${$start}::timestamptz AT TIME ZONE 'UTC') AND p."createdAt" < (${$end}::timestamptz AT TIME ZONE 'UTC')), 0)::int AS "legacyMp",
       COALESCE((SELECT sum(c."amountCents") FROM "OnlineCharge" c
-         WHERE c."tenantId" = ${$t} AND (${$prof}::text IS NULL OR c."practitionerId" = ${$prof}) AND c."status" = 'PAID'
+         JOIN "MpAccount" ma ON ma."id" = c."mpAccountId" AND ma."tenantId" = c."tenantId"
+         WHERE c."tenantId" = ${$t} AND (${$prof}::text IS NULL OR ${onlineChargeRowSql("c", "ma")} = ${$prof}) AND c."status" = 'PAID'
            AND c."approvedAt" >= (${$start}::timestamptz AT TIME ZONE 'UTC') AND c."approvedAt" < (${$end}::timestamptz AT TIME ZONE 'UTC')), 0)::int AS "onlineMp",
-      COALESCE((SELECT sum(GREATEST(0, COALESCE(b."copagoCents", 0) - COALESCE(d."cents", 0))) FROM "Booking" b
-         LEFT JOIN LATERAL (SELECT sum(c."amountCents") AS "cents" FROM "OnlineCharge" c
-            WHERE c."tenantId" = b."tenantId" AND ${effectiveBookingSql("c", Prisma.sql`b."id"`)} AND ${effectiveKindSql("c", "DEPOSIT")}
-              AND (c."status" = 'PAID' OR (c."status" = 'REFUNDED' AND c."refundedAt" > b."copagoPaidAt"))
-              AND ${chargeSeenAtCollectSql("c", Prisma.sql`b."copagoPaidAt"`)}) d ON true
-         WHERE b."tenantId" = ${$t} AND (${$prof}::text IS NULL OR b."practitionerId" = ${$prof}) AND b."paymentStatus" = 'PAID'
+      COALESCE((SELECT sum(${manualCollectedNetCentsSql("b")}) FROM "Booking" b
+         WHERE b."tenantId" = ${$t} AND (${$prof}::text IS NULL OR b."practitionerId" = ${$prof})
            AND b."copagoPaidAt" >= (${$start}::timestamptz AT TIME ZONE 'UTC') AND b."copagoPaidAt" < (${$end}::timestamptz AT TIME ZONE 'UTC')
-           AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."bookingId" = b."id" AND p."status" = 'PAID')
-           AND NOT COALESCE(b."copagoPaymentMethod" = 'MERCADO_PAGO' AND b."copagoCollectedById" IS NULL, false)), 0)::int AS "manualNet"`;
+           AND ${manualCollectedWhereSql("b")}), 0)::int AS "manualNet"`;
   let insurerCents = 0;
   if (withInsurer) {
     const perPatient = await tx.booking.groupBy({

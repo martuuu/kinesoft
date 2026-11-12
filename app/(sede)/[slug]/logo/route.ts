@@ -10,12 +10,16 @@
  *   • Solo si la sede está publicada: `getClinicSite` (snapshot global cacheado de SD-K: `siteEnabled`, superficies
  *     públicas abiertas, slug no reservado) y con logo. Un alias o mayúsculas → 404 (la página redirige; el `<img>`
  *     de la página ya usa el slug vigente). Sede apagada, suspendida o de baja → 404: el logo no queda colgado.
- *   • CF3b PH-S (handoff de PH-U2, opción (b) elegida): O si el TURNERO está abierto (`isPublicTurneroOpen`: switch del
- *     consultorio + acceso no suspendido ni de baja), con slug no reservado. El turnero pinta el logo del consultorio
- *     chico sobre la foto de cada profesional (`PublicClinic.logoUrl`, que arma `getPublicClinic` con la MISMA regla) y
- *     la marca tiene que salir aunque el consultorio no haya publicado su sede. Esa rama lee por slug SIN cache (1
- *     sentencia por el índice único): con cache, cada slug basura de forma válida dejaría una entrada. Turnero cerrado
- *     y sede apagada → el mismo 404.
+ *   • PP (H-ID-1, D-PP-15; UI-TRN-BR): O si el consultorio está ACTIVO (`publicSurfacesOpenFor`: no suspendido ni de
+ *     baja; con `TENANT_ACCESS_ENFORCEMENT=enforce`, tampoco en solo lectura), con slug no reservado, aunque no tenga
+ *     sede publicada NI turnero abierto. Es la misma regla que `portalClinicLogoUrl` (`lib/portal-identity-internal.ts`),
+ *     que arma el `logoUrl` del portal y de los mails del paciente: antes la ruta pedía sede o turnero (CF3b PH-S) y
+ *     un consultorio que solo usa el portal daba 404 en su propio `<img>` (el DTO prometía un logo que la ruta no
+ *     servía). El turnero abierto implica activo, así que lo de PH-S (logo chico sobre la foto de cada profesional)
+ *     sigue igual. Esa rama lee por slug SIN cache (1 sentencia por el índice único): con cache, cada slug basura de
+ *     forma válida dejaría una entrada. Suspendido o de baja → el mismo 404 (el logo no queda colgado). El logo es la
+ *     marca pública del consultorio (no un dato de una persona): servirlo con el turnero apagado no expone nada que el
+ *     consultorio no haya subido para mostrar.
  *   • La clave del objeto NO está en el snapshot (es un DTO público cerrado, `clinicSiteSchema`): sale de un lookup
  *     propio cacheado por slug con los mismos tags. Solo se llega acá con una sede publicada, así que hay a lo sumo
  *     una entrada por sede (la basura no crea entradas).
@@ -47,7 +51,8 @@ import { prismaService } from "@/lib/db";
 import { CLINIC_SITES_TAG, DIRECTORY_TAG } from "@/lib/cache-tags";
 import { getClinicSite } from "@/lib/clinic-site-internal";
 import { isSiteSlugShape } from "@/lib/clinic-site-logic";
-import { PUBLIC_BOOKING_SWITCH_SELECT, isPublicTurneroOpen } from "@/lib/public-booking-internal";
+import { publicSurfacesOpenFor } from "@/lib/public-booking-internal";
+import { TENANT_ACCESS_SELECT } from "@/lib/tenant-access";
 import { RESERVED_SLUGS } from "@/lib/onboarding-logic";
 import { PUBLIC_PHOTO_BYTES_RATE_LIMIT, isCanonicalPhotoQuery } from "@/lib/user-photo-logic";
 import { PRACTICE_ASSET_LIMITS, readImageInfo } from "@/lib/file-sniff";
@@ -81,16 +86,16 @@ const getSiteLogoRef = unstable_cache(
 );
 
 /**
- * CF3b PH-S: clave y versión del logo de un consultorio con el TURNERO abierto (sin sede publicada). Sin cache a
- * propósito (ver la cabecera). Slug reservado → null: `getPublicClinic` tampoco le arma la URL.
+ * PP (H-ID-1): clave y versión del logo de un consultorio ACTIVO sin sede publicada (antes: solo con el turnero abierto,
+ * CF3b PH-S). Misma regla que `portalClinicLogoUrl`. Sin cache a propósito (ver la cabecera). Slug reservado → null.
  */
-async function getTurneroLogoRef(slug: string): Promise<{ key: string; v: string } | null> {
+async function getActiveLogoRef(slug: string): Promise<{ key: string; v: string } | null> {
   if (RESERVED_SLUGS.has(slug)) return null;
   const t = await prismaService.tenant.findUnique({
     where: { slug },
-    select: { logoStorageKey: true, logoUpdatedAt: true, ...PUBLIC_BOOKING_SWITCH_SELECT },
+    select: { logoStorageKey: true, logoUpdatedAt: true, ...TENANT_ACCESS_SELECT },
   });
-  if (!t?.logoStorageKey || !t.logoUpdatedAt || !isPublicTurneroOpen(t)) return null;
+  if (!t?.logoStorageKey || !t.logoUpdatedAt || !publicSurfacesOpenFor(t)) return null;
   return { key: t.logoStorageKey, v: String(t.logoUpdatedAt.getTime()) };
 }
 
@@ -101,8 +106,8 @@ export async function GET(req: Request, ctx: { params: { slug: string } }): Prom
   const site = await getClinicSite(slug);
   if (site && ("redirectTo" in site || !site.logoUrl)) return notFound();
 
-  // Sede publicada → su lookup cacheado; si no, la rama del turnero abierto (CF3b PH-S).
-  const ref = site ? await getSiteLogoRef(slug) : await getTurneroLogoRef(slug);
+  // Sede publicada → su lookup cacheado; si no, la rama del consultorio activo (PP H-ID-1; antes, turnero abierto).
+  const ref = site ? await getSiteLogoRef(slug) : await getActiveLogoRef(slug);
   if (!ref) return notFound();
 
   // CF3b PH-S (auditoría de paso): EXACTAMENTE `?v=<vigente>`. Antes solo se miraba `v`, y `?v=<vigente>&x=<random>`

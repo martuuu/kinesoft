@@ -23,7 +23,11 @@ import {
  * (`shouldAskArchivePlans`): el caller sigue con el `useConfirm` de siempre.
  */
 
-export type ArchivePatientResult = { ok: true } | { ok: false; error: string };
+/**
+ * `notice` (PP-W3F7, M5): con «cancelar los planes», el server avisa si quedaron turnos cancelados con plata propia
+ * (seña o cobro) para resolver. Va como descripción del toast de éxito.
+ */
+export type ArchivePatientResult = { ok: true; notice?: string } | { ok: false; error: string };
 
 export type ArchivePatientDialogProps = {
   open: boolean;
@@ -129,9 +133,14 @@ export function ArchivePatientDialog({
     const outcome = await save.run(
       async () => {
         const r = await onConfirm(choice);
-        return r.ok ? { ok: true as const, data: undefined } : r;
+        return r.ok ? { ok: true as const, data: r.notice ?? null } : r;
       },
-      { key: "archive", success: successToast }
+      {
+        key: "archive",
+        // PP-W3F7: la plata a resolver se dice en el mismo toast (sin toast de éxito, igual se muestra: es plata).
+        success: (notice) =>
+          notice ? { title: successToast ?? "Listo", description: notice } : (successToast ?? null),
+      }
     );
     if (outcome.kind === "ok") onClose();
   };

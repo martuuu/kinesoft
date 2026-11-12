@@ -92,10 +92,11 @@ describe("[CF3-ZF4b] turnero: los tintes salen de --sky-700 (paleta del consulto
       if (lines[i + 1] !== want) sinColorMix.push(`${l}  →  falta «${want}»`);
     });
     expect(sinColorMix).toEqual([]);
-    // Los 9 del hallazgo (avisos, contacto, turno encontrado, ingreso, sombra del horario, cobro) + el de PH-U2.
-    expect(fallbacks).toBe(10);
+    // Los 9 del hallazgo (avisos, contacto, turno encontrado, ingreso, sombra del horario, cobro) + el de PH-U2 + el de
+    // «Para mí / Para otra persona» elegido (PP UI-TRN-BR, con su color-mix detrás, como los demás).
+    expect(fallbacks).toBe(11);
     // Ningún rgba celeste suelto en otra forma (sin espacios, en un gradiente…).
-    expect(css.replace(/\s+/g, "").match(/rgba\(31,79,190/g)).toHaveLength(10);
+    expect(css.replace(/\s+/g, "").match(/rgba\(31,79,190/g)).toHaveLength(11);
   });
 
   it("[CF3-ZF4b1] sin hex de ninguna paleta en el módulo (todo color de marca es var(--sky-*))", () => {

@@ -114,13 +114,46 @@ describe.skipIf(!RUN)("[CF3-SDS] logo público de la sede", () => {
     expect(storageFake.calls.filter((c) => c.op === "download")).toHaveLength(1);
   });
 
-  it("[CF3-SDS3] sede apagada y turnero cerrado → 404 sin bajar nada de Storage", async () => {
-    // CF3b PH-S (opción (b)): con el turnero abierto la ruta sirve igual (ver [PH-S-L1]); acá se cierran los dos.
+  // PP (H-ID-1, D-PP-15; UI-TRN-BR): ANTES este caso daba 404 (la ruta pedía sede publicada o turnero abierto, CF3b
+  // PH-S). Ahora el logo es la marca pública de todo consultorio ACTIVO: el portal y los mails del paciente lo pintan
+  // aunque el consultorio no tenga sede ni turnero (`portalClinicLogoUrl` ya armaba esa URL y la ruta la rompía con 404).
+  // Lo que sigue cerrado es el consultorio suspendido o de baja (y el slug reservado / basura, [CF3-SDS5/6]).
+  it("[CF3-SDS3] sede apagada y turnero cerrado con el consultorio ACTIVO → 200 (D-PP-15); suspendido o de baja → 404 sin Storage", async () => {
+    const vigente = String(logoAt.getTime());
     await db.tenant.update({ where: { id: OFF.tenantId }, data: { publicBookingEnabled: false } });
-    const res = await get(OFF.slug, String(logoAt.getTime()));
-    expect(res.status).toBe(404);
-    expect(storageFake.calls.filter((c) => c.op === "download")).toEqual([]);
-    await db.tenant.update({ where: { id: OFF.tenantId }, data: { publicBookingEnabled: true } });
+    try {
+      const res = await get(OFF.slug, vigente);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, s-maxage=31536000, immutable");
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(png(40, 20));
+      // Misma regla que el DTO del portal: la URL que arma `portalClinicLogoUrl` es exactamente la que la ruta sirve.
+      const { portalClinicLogoUrl } = await import("@/lib/portal-identity-internal");
+      const row = await db.tenant.findUniqueOrThrow({
+        where: { id: OFF.tenantId },
+        select: { slug: true, logoStorageKey: true, logoUpdatedAt: true, status: true, subscriptionStatus: true, trialEndsAt: true, subscriptionStatusChangedAt: true },
+      });
+      expect(portalClinicLogoUrl(row)).toBe(`/${OFF.slug}/logo?v=${vigente}`);
+
+      for (const status of ["SUSPENDED", "CLOSED"] as const) {
+        await db.tenant.update({ where: { id: OFF.tenantId }, data: { status, statusChangedAt: new Date() } });
+        storageFake.calls = [];
+        const closed = await get(OFF.slug, vigente);
+        expect(closed.status, status).toBe(404);
+        expect(storageFake.calls.filter((c) => c.op === "download"), status).toEqual([]);
+        // Sin `v` tampoco redirige (no revela que hay logo): 404 directo.
+        expect((await get(OFF.slug)).status, status).toBe(404);
+        const r2 = await db.tenant.findUniqueOrThrow({
+          where: { id: OFF.tenantId },
+          select: { slug: true, logoStorageKey: true, logoUpdatedAt: true, status: true, subscriptionStatus: true, trialEndsAt: true, subscriptionStatusChangedAt: true },
+        });
+        expect(portalClinicLogoUrl(r2), status).toBeNull();
+      }
+    } finally {
+      await db.tenant.update({
+        where: { id: OFF.tenantId },
+        data: { publicBookingEnabled: true, status: "ACTIVE", statusChangedAt: null },
+      });
+    }
   });
 
   it("[PH-S-L1] sede apagada con el turnero abierto → 200 (la marca sale en el turnero), 308 por v y la URL = PublicClinic.logoUrl", async () => {

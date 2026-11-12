@@ -2,13 +2,16 @@ import "server-only";
 import { prismaService } from "@/lib/db";
 import { webPushVapid, type WebPushVapid } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import { patientPushIcon } from "@/lib/patient-push-logic";
 import {
   clampPushPayload,
+  PUSH_MAX_DEVICES_PER_USER,
   PUSH_MAX_FAILURES,
   PUSH_SEND_TIMEOUT_MS,
   PUSH_TTL_SECONDS,
   type PushPayload,
   type PushSendResult,
+  type PushSubscriptionInput,
 } from "@/lib/web-push-types";
 
 /**
@@ -126,9 +129,27 @@ async function deliver(
  * `PUSH_TTL_SECONDS` (1 h, el de CF2). «Llegó tu paciente» usa 900 s: si el teléfono vuelve una hora después, el
  * paciente ya está atendido y el aviso solo confunde. Valores fuera de rango caen al default.
  */
+/**
+ * PP (PUSH, §5.1): el aviso al PACIENTE suma dos campos al payload del staff. `clampPushPayload` (de
+ * `lib/web-push-types.ts`) devuelve solo los cuatro de siempre; acá se agregan DESPUÉS del recorte y validados:
+ *  - `icon`: el logo del consultorio, SOLO como path del mismo origen (`patientPushIcon`); otra cosa no viaja y el SW
+ *    pone el ícono de la app;
+ *  - `audience: "patient"`: el SW usa el portal (no el panel del staff) como destino si la URL viniera rota.
+ * El aviso del staff no cambia byte a byte (sin estos campos el cuerpo es el mismo JSON de antes).
+ */
+export type SendablePushPayload = PushPayload & { icon?: string | null; audience?: "patient" };
+
+function pushBody(payload: SendablePushPayload): string {
+  const base: Record<string, unknown> = { ...clampPushPayload(payload) };
+  const icon = patientPushIcon(payload.icon);
+  if (icon) base.icon = icon;
+  if (payload.audience === "patient") base.audience = "patient";
+  return JSON.stringify(base);
+}
+
 export async function sendPushToUser(
   userId: string,
-  payload: PushPayload,
+  payload: SendablePushPayload,
   opts?: { timeoutMs?: number; ttlSeconds?: number }
 ): Promise<PushSendResult> {
   const vapid = webPushVapid();
@@ -144,7 +165,7 @@ export async function sendPushToUser(
     if (subs.length === 0) return { ...EMPTY };
 
     const wp = await loadWebPush();
-    const body = JSON.stringify(clampPushPayload(payload));
+    const body = pushBody(payload);
     // ≤ 10 por usuario (D-CF2-12): en paralelo, para que el tope de tiempo sea el de UNA entrega.
     const results = await Promise.allSettled(subs.map((s) => deliver(wp, vapid, s, body, timeoutMs, ttlSeconds)));
 
@@ -178,4 +199,62 @@ export async function sendPushToUser(
     logger.warn("push.send_error", { userId, error: err instanceof Error ? err.message : String(err) });
     return { ...EMPTY };
   }
+}
+
+/**
+ * PP (PUSH, D-PP-16): ¿qué usuarios de la lista tienen al menos un dispositivo? UNA sentencia para el lote del cron:
+ * decide push o mail por persona sin pedirle los dispositivos a cada uno. Sin VAPID no hay push posible: conjunto
+ * vacío y 0 sentencias (todo sale por mail).
+ */
+export async function usersWithPushDevices(userIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(userIds.filter((u) => typeof u === "string" && u.length > 0))];
+  if (ids.length === 0 || !webPushVapid()) return new Set();
+  const rows = await prismaService.pushSubscription.findMany({
+    where: { userId: { in: ids } },
+    select: { userId: true },
+    distinct: ["userId"],
+  });
+  return new Set(rows.map((r) => r.userId));
+}
+
+/**
+ * PP (PUSH): alta o re-sincronización de un dispositivo, para el portal del paciente (`lib/portal-push.ts`). Es la
+ * MISMA regla que `upsertDevice` de `lib/web-push-actions.ts` (CF2, D-CF2-12), copiada acá porque ese archivo es
+ * `"use server"` y solo exporta actions; el staff puede pasar a usar esta (handoff opcional, sin cambio de conducta):
+ *  - upsert por endpoint: si el navegador era de OTRA persona (el staff y el paciente comparten la compu de recepción,
+ *    o un familiar), pasa a la actual y arranca limpio; un navegador tiene UNA suscripción y los avisos de quien salió
+ *    no le pueden llegar a quien entró;
+ *  - tope de `PUSH_MAX_DEVICES_PER_USER` por persona: se borran los vistos hace más tiempo.
+ * El `userId` lo resuelve el caller de la sesión verificada, nunca del input.
+ */
+export async function upsertPushDevice(userId: string, sub: PushSubscriptionInput, label: string): Promise<string> {
+  return prismaService.$transaction(async (tx) => {
+    const now = new Date();
+    const prev = await tx.pushSubscription.findUnique({ where: { endpoint: sub.endpoint }, select: { userId: true } });
+    const reassigned = prev !== null && prev.userId !== userId;
+    const row = await tx.pushSubscription.upsert({
+      where: { endpoint: sub.endpoint },
+      create: { userId, endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, label, lastSeenAt: now },
+      update: {
+        userId,
+        p256dh: sub.keys.p256dh,
+        auth: sub.keys.auth,
+        label,
+        lastSeenAt: now,
+        failureCount: 0,
+        ...(reassigned ? { lastSuccessAt: null } : {}),
+      },
+      select: { id: true },
+    });
+    const extra = await tx.pushSubscription.findMany({
+      where: { userId, id: { not: row.id } },
+      orderBy: [{ lastSeenAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      skip: PUSH_MAX_DEVICES_PER_USER - 1,
+      select: { id: true },
+    });
+    if (extra.length > 0) {
+      await tx.pushSubscription.deleteMany({ where: { userId, id: { in: extra.map((e) => e.id) } } });
+    }
+    return row.id;
+  });
 }
