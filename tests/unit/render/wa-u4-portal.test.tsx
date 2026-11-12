@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /**
- * [WA-U4] (T6, §26.5) Tarjeta «Avisos por WhatsApp» del portal (`/portal/c/<slug>/cuenta`). Render estático del
+ * [WA-U4] (T6, §26.5) Tarjeta «Avisos por WhatsApp» del portal (antes en `/portal/c/<slug>/cuenta`; desde PP W4 en el
+ * Perfil del consultorio). Render estático del
  * componente real; la action (`setMyWhatsAppConsent`, WA-S5) es red: se mockea solo para que el módulo cargue (sus
  * reglas las cubre `tests/integration/wa-s5-actions.test.ts`).
  */
@@ -94,9 +95,21 @@ describe("[WA-U4] WhatsAppConsentCard (render)", () => {
     expect(src).not.toMatch(/components\/ui\/(toast|confirm-dialog|drawer|modal)|framer-motion|useConfirm/);
   });
 
-  it("[WA-U4] la página de Cuenta monta la tarjeta", () => {
-    const page = readFileSync(join(process.cwd(), "app/(portal)/portal/c/[slug]/cuenta/page.tsx"), "utf8");
-    expect(page).toMatch(/<WhatsAppConsentCard\b/);
-    expect(page).toMatch(/getMyWhatsAppConsent\(/);
+  it("[WA-U4] el portal monta la tarjeta (desde PP W4, en el Perfil del consultorio; «cuenta» pasó a Pagos)", () => {
+    // PP UI-PAY (§5.5): `/portal/c/<slug>/cuenta` es un redirect a Pagos; la tarjeta la monta el Perfil del consultorio
+    // (UI-PERFIL). Se busca en todo el árbol del portal para no atar el test a un archivo de otra sesión.
+    const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
+    const walk = (dir: string): string[] =>
+      readdirSync(join(process.cwd(), dir)).flatMap((n) => {
+        const rel = `${dir}/${n}`;
+        return statSync(join(process.cwd(), rel)).isDirectory() ? walk(rel) : /\.tsx?$/.test(n) ? [rel] : [];
+      });
+    const files = [...walk("app/(portal)/portal/c"), ...walk("components/portal/profile")].map((f) => readFileSync(join(process.cwd(), f), "utf8"));
+    // JSX directo, `createElement` o la carga diferida de UI-PERFIL (`import()` → `m.WhatsAppConsentCard`).
+    expect(files.some((src) => /<WhatsAppConsentCard\b|createElement\(WhatsAppConsentCard\b|\bm\.WhatsAppConsentCard\b/.test(src))).toBe(true);
+    expect(files.some((src) => /getMyWhatsAppConsent\(/.test(src))).toBe(true);
+    const cuenta = readFileSync(join(process.cwd(), "app/(portal)/portal/c/[slug]/cuenta/route.ts"), "utf8");
+    expect(cuenta).toMatch(/status: 308/);
+    expect(cuenta).toMatch(/clinicPayments\(/);
   });
 });

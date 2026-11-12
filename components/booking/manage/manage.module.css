@@ -1,0 +1,106 @@
+/*
+ * [PP-UI-RSC] Marco de la gestión del invitado (`/booking/<id>/gestionar`, `/reprogramar`; prototipo
+ * `design_source/pp0/turnero.html#gestionar`). El contenido reusa `components/portal/clinic/clinic.module.css`
+ * (tarjetas, botones, notas, línea de tiempo, selector de días): acá solo el marco y lo propio del invitado.
+ *
+ * Por qué no `PortalShell`: su grilla de escritorio reserva la columna del riel (264 px) y acá no hay pestañas; el
+ * invitado ve UNA columna centrada (≤ 600 px, el `wrap` del prototipo) a cualquier ancho. Mismo tinte de la paleta
+ * arriba que el shell, para que se vea «del consultorio». Solo tokens de `app/globals.css`.
+ */
+
+.frame {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  overflow-x: clip;
+  background: var(--bg-panel);
+  color: var(--navy-900);
+}
+
+.frame::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 320px;
+  pointer-events: none;
+  background:
+    radial-gradient(90% 70% at 100% 0%, color-mix(in srgb, var(--sky-200) 70%, transparent) 0%, transparent 70%),
+    radial-gradient(70% 60% at 0% 0%, color-mix(in srgb, var(--sky-100) 90%, transparent) 0%, transparent 75%);
+}
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 600px;
+  margin-inline: auto;
+  padding: 4px 16px 16px;
+}
+
+.foot {
+  padding: 8px 16px calc(24px + var(--safe-bottom));
+  color: var(--navy-500);
+  text-align: center;
+}
+
+/* «Guardá este link»: la URL a la vista (se puede copiar a mano si no hay permiso de portapapeles). */
+.copyRow {
+  /* Item de la grilla de `.card`: sin `min-width: 0` su ancho mínimo era el de la URL entera y se salía de la tarjeta. */
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card-bg);
+}
+.copyText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--navy-700);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* CTA de cuenta (prototipo `.account-cta`): tarjeta tenue con la paleta del consultorio. */
+.account {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--sky-100) 70%, var(--card-bg));
+}
+.account h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.account p {
+  margin: 0 0 6px;
+  color: var(--navy-500);
+  font-size: 14.5px;
+}
+
+.expired {
+  padding-top: 40px;
+}
+
+/*
+ * La columna de la página no crece con su contenido: sin esto, la URL de «Guardá este link» (`nowrap`) estiraba la
+ * grilla de `.page` al ancho del link y todo (tarjetas y botones `block`, con el texto centrado) quedaba más ancho que
+ * la pantalla, a 390 y a 1024 (medido en las capturas del E2E).
+ */
+.page {
+  grid-template-columns: minmax(0, 1fr);
+}
+.page > * {
+  min-width: 0;
+}

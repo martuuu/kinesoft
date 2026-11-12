@@ -53,7 +53,9 @@ export type LegalAcceptVia =
   | "invite_activate"
   | "invite_accept"
   | "platform_activation"
-  | "app_gate";
+  | "app_gate"
+  /** PP-UI-AUTH (incorporación del portal del paciente, `/portal/incorporacion`). H-AUTH-3, integrador de W4. */
+  | "portal_onboarding";
 
 /** Vías que puede registrar `/aceptar-terminos` (enum cerrado del zod de la action). La primera es el default. */
 export const LEGAL_PAGE_VIAS = ["platform_activation", "app_gate"] as const;

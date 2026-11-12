@@ -37,6 +37,16 @@ import { useToast } from "@/components/ui/toast";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { planWriteError, runPlanWrite } from "@/components/planes/plan-save";
 import { PlanForm } from "@/components/planes/plan-form";
+import { PlanPaymentModeField, type PlanPaymentModeValue } from "@/components/planes/plan-payment-mode-field";
+import { PLAN_MODE_COPY, STAFF_PLAN_MODE_LABEL } from "@/lib/plan-payments-staff-types";
+
+/**
+ * PP-STAFF3: la action del modo baja por `import()` recién al guardar (molde de `refundAction`, use-refund-charge): un
+ * import estático del `"use server"` hacía que el render test del editor evaluara la sesión al cargar el módulo, y el
+ * modo solo se escribe si el profesional lo cambió.
+ */
+const setPlanPaymentMode = async (input: { programId: string; mode: Exclude<PlanPaymentModeValue, null> }) =>
+  (await import("@/lib/plan-payments-staff")).setPlanPaymentMode(input);
 import {
   PlanPreviewTable,
   planPreviewOrdinalOf,
@@ -184,6 +194,8 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
   // CF5-L: el commit (crear / generar turnos / re-planificar) pasa por `useSaveAction`. `errorTo: "none"`: es un flujo
   // con preview, `stale-preview` (filas marcadas) y `stale` (re-preview), que se resuelven acá cuando `run` resolvió.
   const save = useSaveAction({ errorTo: "none" });
+  // PP-STAFF3 (C-PP-M5): «Cobro desde el portal» del plan nuevo. null = como el consultorio (lo de siempre).
+  const [paymentMode, setPaymentMode] = useState<PlanPaymentModeValue>(null);
   const committing = save.busy;
   const [attempted, setAttempted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -325,7 +337,7 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
   const baseKey = useMemo(() => (base ? previewRequestKey(base, {}) : null), [base]);
   const currentKey = useMemo(() => (base ? previewRequestKey(base, resolutions) : null), [base, resolutions]);
   const fresh = !!preview && previewKey !== null && previewKey === currentKey && !previewing;
-  const dirty = (!!draft && isDraftDirty(baseline, draft)) || Object.keys(resolutions).length > 0;
+  const dirty = (!!draft && isDraftDirty(baseline, draft)) || Object.keys(resolutions).length > 0 || paymentMode !== null;
 
   // ── Preview ───────────────────────────────────────────────────────────────
   // El preview a la vista, para marcar el stale contra él después de un re-preview forzado.
@@ -419,15 +431,32 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
     const stateToken = preview.stateToken;
     if (mode === "create") {
       const plan = { ...(previewBase as PlanCreateBase), idempotencyKey, rows, stateToken };
+      // PP-STAFF3: el modo va en un segundo paso (`setPlanPaymentMode`), DENTRO del mismo `run` (un solo «Guardando…»,
+      // sin doble clic). Por qué no en `createPlan`: el modo no es parte del motor de turnos del alta y un plan recién
+      // creado no tiene pagos, así que entre los dos pasos heredar no deja cobrar nada distinto. Si el segundo paso
+      // falla, el plan ya existe: se avisa y se cambia desde la card (no se deshace el alta). También en el replay
+      // idempotente (se perdió la respuesta del primer intento): el set es idempotente.
+      let modeFailed = false;
       const out = await runPlanWrite(
         save.run,
-        () =>
-          diagnosis
+        async () => {
+          const r = await (diagnosis
             ? createPlanFromDiagnosis({ plan, diagnosis: { conditionSlug: diagnosis.conditionSlug, selection: diagnosis.selection } })
-            : createPlan(plan),
+            : createPlan(plan));
+          if (r && r.ok && paymentMode !== null) {
+            try {
+              const m = await setPlanPaymentMode({ programId: r.programId, mode: paymentMode });
+              modeFailed = !m.ok;
+            } catch {
+              modeFailed = true;
+            }
+          }
+          return r;
+        },
         // Drawer que cierra → toast (UX §1d). `onSaved` lleva al plan nuevo (el perfil recarga planes y saldos).
         { key: "commit", success: (r) => (r.idempotent ? "El plan ya estaba creado" : "Plan creado") }
       );
+      if (out.kind === "ok" && modeFailed) toast.warning(PLAN_MODE_COPY.createdWithoutMode);
       if (out.kind === "ok") {
         onSaved({ programId: out.result.programId, patientId: plan.patientId });
         onClose();
@@ -524,6 +553,22 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
                 exercisesNote={exercisesNote}
                 disabled={committing}
               />
+            )}
+
+            {mode === "create" && (
+              // PP-STAFF3: plegado por default (la mayoría de los planes siguen lo del consultorio); abierto, la fila entera
+              // de cada opción es el área tocable (44 px).
+              <details data-plan-payment-mode="" style={{ border: "1px solid var(--navy-100)", borderRadius: "var(--r-sm)", padding: "0 12px" }}>
+                <summary style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer", fontSize: 13.5, color: "var(--navy-900)" }}>
+                  <span>
+                    <strong style={{ fontWeight: 700 }}>{PLAN_MODE_COPY.title}:</strong>{" "}
+                    {paymentMode === null ? PLAN_MODE_COPY.inheritLabel : STAFF_PLAN_MODE_LABEL[paymentMode].label}
+                  </span>
+                </summary>
+                <div style={{ paddingBottom: 12 }}>
+                  <PlanPaymentModeField value={paymentMode} onChange={setPaymentMode} clinic={null} disabled={committing} />
+                </div>
+              </details>
             )}
 
             {mode !== "generate" && (

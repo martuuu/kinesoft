@@ -1,0 +1,684 @@
+/*
+ * PP-UI-AUTH (W4): ingreso, código, incorporación, bienvenida e invitación (prototipo `design_source/pp0/entrada.html`).
+ * Solo tokens de app/globals.css (sin colores literales, como `components/portal/ui`): la paleta del consultorio que
+ * invita entra por `data-palette` en el marco y reasigna `--sky-*`.
+ * Escritorio por container query (PP0-g): el marco es el contenedor; la columna se queda en 440 px y centrada.
+ * Targets de 44 px (botones de 50, inputs de 52). Con reduced motion no hay transiciones (estado final completo).
+ */
+
+.frame {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+  background: var(--bg-panel);
+  color: var(--navy-900);
+}
+
+.frame[data-palette]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 340px;
+  pointer-events: none;
+  background: radial-gradient(90% 70% at 50% 0%, color-mix(in srgb, var(--sky-200) 75%, transparent) 0%, transparent 72%);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: calc(6px + var(--safe-top, 0px)) 16px 6px;
+}
+
+.bar a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  width: 100%;
+  padding: 0 16px calc(24px + var(--safe-bottom, 0px));
+}
+
+.auth {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  max-width: 440px;
+  margin-inline: auto;
+  padding-top: 12px;
+}
+
+.hero {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.14;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.hero p,
+.lead {
+  margin: 0;
+  color: var(--navy-500);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.center {
+  text-align: center;
+  justify-items: center;
+}
+
+/* Ingreso: sociales · divisor · email. D-PP-23: en la PWA instalada el email (código) va primero. */
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.social {
+  display: grid;
+  gap: 10px;
+}
+
+.social :global(.k-btn-social) {
+  min-height: 50px;
+  border-radius: var(--r-md);
+  font-size: 16px;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--navy-400);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: color-mix(in srgb, var(--navy-900) 14%, transparent);
+}
+
+.pwaOnly {
+  display: none;
+}
+
+/* Esperando el código o el link: la pantalla es la del prototipo «Código» (sin el título grande ni los sociales; el
+   título pasa a «Revisá tu email» y «Cambiar» vuelve al email). */
+.auth:has([data-step="wait"]) .hero,
+.login:has([data-step="wait"]) > .social,
+.login:has([data-step="wait"]) > .divider {
+  display: none;
+}
+
+@media (display-mode: standalone) {
+  .login > .email {
+    order: 1;
+  }
+  .login > .divider {
+    order: 2;
+  }
+  .login > .social {
+    order: 3;
+  }
+  .webOnly {
+    display: none;
+  }
+  .pwaOnly {
+    display: inline;
+  }
+}
+
+/* Formularios */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.field > label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--navy-700);
+}
+
+.input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1.5px solid color-mix(in srgb, var(--navy-900) 14%, transparent);
+  border-radius: var(--r-md);
+  background: var(--card-bg);
+  color: var(--navy-900);
+  font: inherit;
+  font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.input::placeholder {
+  color: var(--navy-200);
+}
+
+.input:focus {
+  /* Transparente y no «none»: en modo de alto contraste (forced-colors) el foco igual se ve. */
+  outline: 2px solid transparent;
+  border-color: var(--sky-600);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--sky-500) 22%, transparent);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--danger-solid);
+}
+
+.row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.group {
+  display: flex;
+  align-items: stretch;
+}
+
+.group .pre {
+  display: grid;
+  place-items: center;
+  padding: 0 14px;
+  border: 1.5px solid color-mix(in srgb, var(--navy-900) 14%, transparent);
+  border-right: 0;
+  border-radius: var(--r-md) 0 0 var(--r-md);
+  background: color-mix(in srgb, var(--navy-900) 3%, transparent);
+  color: var(--navy-700);
+  font-weight: 600;
+}
+
+.group .input {
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+}
+
+.hint {
+  margin: 0;
+  color: var(--navy-500);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.tiny {
+  margin: 0;
+  color: var(--navy-400);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.err {
+  margin: 0;
+  color: var(--danger-fg);
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.ok {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--success-bg);
+  color: var(--success-fg);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.alert {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--r-md);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Botones (prototipo .btn): 50 px de alto, bloque */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.primary {
+  background: var(--sky-700);
+  color: var(--card-bg);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--sky-700) 28%, transparent);
+}
+
+.primary:active {
+  background: var(--sky-800);
+}
+
+.ghost {
+  color: var(--sky-700);
+}
+
+.outline {
+  background: var(--card-bg);
+  color: var(--navy-900);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--navy-900) 14%, transparent);
+}
+
+.linkBtn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--sky-700);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+/* Espera del código */
+.waitHead {
+  display: grid;
+  gap: 10px;
+}
+
+.waitTitle {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.14;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.lockrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 6px 4px 14px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--navy-900) 4%, transparent);
+  font-size: 15px;
+}
+
+.lockEmail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Código: UN input transparente sobre 6 celdas (autocomplete="one-time-code") */
+.otp {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  max-width: 340px;
+}
+
+.otp input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
+  letter-spacing: 1em;
+  opacity: 0.01;
+  -webkit-appearance: none;
+}
+
+.cell {
+  display: grid;
+  place-items: center;
+  height: 60px;
+  border-radius: var(--r-md);
+  background: var(--card-bg);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--navy-900) 14%, transparent);
+  color: var(--navy-900);
+  font: 650 26px/1 var(--font-mono);
+}
+
+.otp input:focus ~ .cell[data-cur] {
+  box-shadow: inset 0 0 0 2px var(--sky-700), 0 0 0 4px color-mix(in srgb, var(--sky-500) 20%, transparent);
+}
+
+.otp[data-error] .cell {
+  box-shadow: inset 0 0 0 2px var(--danger-solid);
+}
+
+@container (max-width: 370px) {
+  .hero h1,
+  .waitTitle {
+    font-size: 27px;
+  }
+  .otp {
+    gap: 6px;
+  }
+  .cell {
+    height: 54px;
+    font-size: 23px;
+  }
+}
+
+/* Casilla de los Términos (prototipo .check) */
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 0;
+  font-size: 14.5px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.check input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--sky-700);
+}
+
+.check a,
+.foot a {
+  color: var(--sky-700);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Pie legal (prototipo .legal-foot) */
+.foot {
+  margin: auto 0 0;
+  padding-top: 12px;
+  color: var(--navy-400);
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* Lista de consultorios (bienvenida) */
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 16px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.rowMain {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.rowTitle {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowSub {
+  color: var(--navy-500);
+  font-size: 14px;
+}
+
+.chev {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--navy-400);
+}
+
+/* Marca del consultorio (logo o iniciales). `--s` = lado del monograma. */
+.mark {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.mono {
+  display: grid;
+  place-items: center;
+  border-radius: 30%;
+  background: linear-gradient(135deg, var(--sky-500), var(--sky-700));
+  color: var(--card-bg);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* Lados fijos (sin variables locales: `design-tokens` exige que toda variable usada exista en globals.css). */
+.mono40 {
+  width: 40px;
+  height: 40px;
+  font-size: 15px;
+}
+
+.mono56 {
+  width: 56px;
+  height: 56px;
+  font-size: 21px;
+}
+
+.mono72 {
+  width: 72px;
+  height: 72px;
+  font-size: 27px;
+}
+
+/* Invitación */
+.vinHead {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding-top: 18px;
+  text-align: center;
+}
+
+.vinHead h1 {
+  margin: 0;
+  font-size: 27px;
+  line-height: 1.18;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.benefits {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 18px 18px;
+  list-style: none;
+}
+
+.benefits li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.benefits svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--sky-700);
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--sky-100);
+  color: var(--sky-800);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 8px;
+  text-align: center;
+}
+
+.empty h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.empty p {
+  max-width: 320px;
+  margin: 0;
+  color: var(--navy-500);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.emptyIco,
+.success {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 6px;
+  border-radius: 24px;
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+
+.success {
+  margin: 12px auto 4px;
+  border-radius: 50%;
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+
+.emptyIco svg,
+.success svg {
+  width: 34px;
+  height: 34px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .input {
+    transition: none;
+  }
+  .btn:active {
+    transform: none;
+  }
+}

@@ -1,0 +1,342 @@
+"use client";
+
+/**
+ * [PP-UI-CLI] Islas del detalle del turno: «Cancelar turno», «Avisar que no puedo ir» y «Pagar» (hojas del prototipo
+ * `sh-cancelar`, `sh-cancelar-b`, `sh-avisar`, `sh-pagar-*`).
+ *
+ * Contrato (PP-MGA, PP-W2-FIX, B7; literal):
+ *  - La variante la decide el SERVER (R4): esta isla recibe `cancel` tal cual vino del DTO (`readPortalCancelDecision`) y
+ *    no recalcula nada. Lo que se confirma es `expected = { mode, refundCents }` de ESE DTO (R5: el monto exacto que la
+ *    hoja mostró); si la tx decide otra cosa, `stale` y nada se escribe.
+ *  - La identidad viaja como `scope` (`{ kind: "patient", slug }` o `{ kind: "guest" }`): ni `tenantId`, ni `patientId`,
+ *    ni `now` (los schemas son `strict`: una clave de más rechaza el pedido entero).
+ *  - `sheetUuid`: un UUID por apertura de la hoja (idempotencia del server: un doble envío es un replay, no dos cobros
+ *    ni dos cancelaciones). Un reintento después de un error genérico reusa el mismo.
+ *  - B7: mientras se guarda, la hoja no se cierra (`dismissible={false}`, sin X, sin Escape, sin fondo) y su `onClose`
+ *    se ignora: cancelar con reintegro tarda hasta ~8 s.
+ *  - El copy llega ARMADO del server (`manageTexts`, `booking-manage-texts.ts`): importar el módulo de copy de K-SELF
+ *    acá sumaba ~2,3 kB gz a la isla y dejaba el detalle en 129,8 kB (> 125, `perf:bundle`).
+ *  - Toda escritura por `useLightSave` (sin doble clic, sin throw al boundary; prohibidos `useConfirm`/`confirm()` en
+ *    el portal).
+ *  - `stale` / `windowClosed` / `rescheduledLate` / `limitReached` / `notAllowed`: el turno cambió → se cierra la hoja,
+ *    se muestra el error y se recarga el detalle (`router.refresh()`: en un rechazo la action no revalida), que trae
+ *    la variante nueva. En un OK no hace falta: la action ya revalida el detalle y su respuesta trae el árbol nuevo
+ *    (PF-0d).
+ */
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { PortalSheet } from "@/components/portal/ui/sheet";
+import { useLightSave } from "@/hooks/use-light-save";
+import { formatARS } from "@/lib/format";
+import {
+  cancelPortalBookingAction,
+  notifyPortalCannotAttendAction,
+  startPortalBookingPaymentAction,
+} from "@/lib/portal-booking-manage";
+import type { PortalManageErrorCode, PortalManageScope } from "@/lib/portal-bookings-internal";
+import type { CancelDecision } from "@/lib/portal-self-service-types";
+import { sheetUuid } from "./clinic-format";
+import { PAY_SHEET_COPY } from "./clinic-copy";
+import { IconCheck, IconExternal, IconInfo, IconSend } from "./icons";
+import s from "./clinic.module.css";
+
+/** Errores que dicen «el turno ya no es el que viste»: se cierra la hoja y se recarga el detalle. */
+const RELOAD_CODES: ReadonlySet<PortalManageErrorCode> = new Set([
+  "stale",
+  "windowClosed",
+  "rescheduledLate",
+  "limitReached",
+  "notAllowed",
+  "changed",
+  "closed",
+]);
+
+export const MANAGE_BUSY_COPY = {
+  cancelling: "Cancelando…",
+  notifying: "Avisando…",
+  cancelledRefund: "Cancelaste el turno. Ya pedimos el reintegro.",
+  notified: "Listo, le avisamos al consultorio.",
+} as const;
+
+type Sheet = "cancel" | "notify" | null;
+
+/** Copy de K-SELF para la isla, armado en el server (`manageTexts` de `booking-manage-texts.ts`). */
+export type ManageTexts = {
+  cancel: string;
+  notify: string;
+  cancelTitle: string;
+  /** `cancelSheetBody(cancel)`: con `refund`, el monto EXACTO del server (R5). null si no hay hoja de cancelar. */
+  cancelBody: string | null;
+  cancelConfirm: string;
+  cancelDismiss: string;
+  notifyTitle: string;
+  notifyBody: string;
+  notifyConfirm: string;
+  notifyDismiss: string;
+  cancelledNoMoney: string;
+  refundByClinic: string;
+};
+
+export function BookingCancelAction({
+  scope,
+  bookingId,
+  scheduledForIso,
+  summary,
+  texts,
+  cancel,
+}: {
+  scope: PortalManageScope;
+  bookingId: string;
+  scheduledForIso: string;
+  /** «Jueves 12 de noviembre, 10:30 · Consulta con Lic. X» (lo arma la page). */
+  summary: string;
+  /** Copy de K-SELF ya armado en el server (`manageTexts`). */
+  texts: ManageTexts;
+  cancel: CancelDecision;
+}) {
+  const router = useRouter();
+  const save = useLightSave();
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
+  const uuid = useRef<string>("");
+
+  const canCancel = cancel.mode === "refund" || cancel.mode === "cancel";
+  const canNotify = cancel.mode === "notify" && !cancel.alreadyNotified;
+  if (!canCancel && !canNotify && !outcome) return null;
+
+  const open = (which: Exclude<Sheet, null>) => {
+    uuid.current = sheetUuid();
+    setSheetError(null);
+    setOutcome(null);
+    setSheet(which);
+  };
+  const close = () => {
+    // B7: con la action en vuelo la hoja no se cierra por ninguna vía.
+    if (save.busy) return;
+    setSheet(null);
+  };
+  const failed = (r: { error: string; code: PortalManageErrorCode }) => {
+    if (RELOAD_CODES.has(r.code)) {
+      setSheet(null);
+      setOutcome({ tone: "danger", text: r.error });
+      // refresh-ok: en un rechazo la action NO revalida (no escribió nada) y el DTO que pintó la hoja quedó viejo.
+      router.refresh();
+    } else {
+      setSheetError(r.error);
+    }
+  };
+
+  const confirmCancel = () =>
+    save.run("cancel", async () => {
+      if (cancel.mode !== "refund" && cancel.mode !== "cancel") return;
+      const r = await cancelPortalBookingAction({
+        scope,
+        bookingId,
+        expectedScheduledFor: scheduledForIso,
+        expected: { mode: cancel.mode, refundCents: cancel.mode === "refund" ? cancel.refundCents : 0 },
+        sheetUuid: uuid.current,
+      });
+      if (!r.ok) return failed(r);
+      setSheet(null);
+      const pending = r.data.refund?.status === "pending";
+      setOutcome({
+        tone: "ok",
+        text: r.data.refund
+          ? pending
+            ? texts.refundByClinic
+            : MANAGE_BUSY_COPY.cancelledRefund
+          : texts.cancelledNoMoney,
+      });
+    });
+
+  const confirmNotify = () =>
+    save.run("notify", async () => {
+      const r = await notifyPortalCannotAttendAction({ scope, bookingId, expectedScheduledFor: scheduledForIso });
+      if (!r.ok) return failed(r);
+      setSheet(null);
+      setOutcome({ tone: "ok", text: MANAGE_BUSY_COPY.notified });
+    });
+
+  const body = texts.cancelBody;
+  const thrown = save.thrown;
+
+  return (
+    <>
+      {outcome ? (
+        <p className={s.note} data-tone={outcome.tone} role={outcome.tone === "ok" ? "status" : "alert"}>
+          {outcome.tone === "ok" ? <IconCheck /> : <IconInfo />}
+          <span>{outcome.text}</span>
+        </p>
+      ) : null}
+      {canCancel ? (
+        <button type="button" className={`${s.btn} ${s.block}`} data-variant="dangerText" onClick={() => open("cancel")} aria-haspopup="dialog">
+          {texts.cancel}
+        </button>
+      ) : null}
+      {canNotify ? (
+        <button type="button" className={`${s.btn} ${s.block}`} data-variant="outline" onClick={() => open("notify")} aria-haspopup="dialog">
+          {texts.notify}
+        </button>
+      ) : null}
+
+      {canCancel ? (
+        <PortalSheet
+          open={sheet === "cancel"}
+          onClose={close}
+          dismissible={!save.busy}
+          title={texts.cancelTitle}
+          description={summary}
+          footer={
+            <div className={s.actions}>
+              {sheetError || thrown ? (
+                <p className={s.error} role="alert">
+                  {sheetError ?? thrown}
+                </p>
+              ) : null}
+              <button type="button" className={`${s.btn} ${s.block}`} data-variant="danger" onClick={confirmCancel} disabled={save.busy} data-confirm-cancel="">
+                {save.isBusy("cancel") ? MANAGE_BUSY_COPY.cancelling : texts.cancelConfirm}
+              </button>
+              <button type="button" className={`${s.btn} ${s.block}`} onClick={close} disabled={save.busy}>
+                {texts.cancelDismiss}
+              </button>
+            </div>
+          }
+        >
+          {body ? (
+            <p className={s.note} data-tone={cancel.mode === "refund" ? "ok" : undefined}>
+              {cancel.mode === "refund" ? <IconCheck /> : <IconInfo />}
+              <span>{body}</span>
+            </p>
+          ) : null}
+        </PortalSheet>
+      ) : null}
+
+      {canNotify ? (
+        <PortalSheet
+          open={sheet === "notify"}
+          onClose={close}
+          dismissible={!save.busy}
+          title={texts.notifyTitle}
+          description={texts.notifyBody}
+          footer={
+            <div className={s.actions}>
+              {sheetError || thrown ? (
+                <p className={s.error} role="alert">
+                  {sheetError ?? thrown}
+                </p>
+              ) : null}
+              <button type="button" className={`${s.btn} ${s.block}`} data-variant="primary" onClick={confirmNotify} disabled={save.busy} data-confirm-notify="">
+                <IconSend />
+                {save.isBusy("notify") ? MANAGE_BUSY_COPY.notifying : texts.notifyConfirm}
+              </button>
+              <button type="button" className={`${s.btn} ${s.block}`} onClick={close} disabled={save.busy}>
+                {texts.notifyDismiss}
+              </button>
+            </div>
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
+export type PayOption = { purpose: "DEPOSIT" | "REST"; amountCents: number; label: string };
+
+/**
+ * «Pagar» desde el detalle (C-PP-M1): las opciones y los montos son los que el server aceptaría AHORA
+ * (`getPortalBookingPayOptions`); la action vuelve a decidir bajo `Booking FOR UPDATE` con sus montos, nunca los del
+ * cliente. OK → a Mercado Pago (`checkoutUrl`). La pantalla Pagos (estado de cuenta, «Pagar el plan») es de UI-PAY.
+ */
+export function BookingPayAction({
+  scope,
+  bookingId,
+  summary,
+  options,
+}: {
+  scope: PortalManageScope;
+  bookingId: string;
+  summary: string;
+  options: readonly PayOption[];
+}) {
+  const router = useRouter();
+  const save = useLightSave();
+  const [picked, setPicked] = useState<PayOption | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const uuid = useRef<string>("");
+  if (options.length === 0) return null;
+
+  const open = (o: PayOption) => {
+    uuid.current = sheetUuid();
+    setError(null);
+    setPicked(o);
+  };
+  const busy = save.busy || leaving;
+  const close = () => {
+    if (busy) return;
+    setPicked(null);
+  };
+  const go = () =>
+    save.run("pay", async () => {
+      if (!picked) return;
+      const r = await startPortalBookingPaymentAction({ scope, bookingId, purpose: picked.purpose, sheetUuid: uuid.current });
+      if (!r.ok) {
+        setError(r.error);
+        // refresh-ok: en un rechazo la action NO revalida (no escribió nada); las opciones de pago cambiaron.
+        if (RELOAD_CODES.has(r.code)) router.refresh();
+        return;
+      }
+      // Se queda «Abriendo Mercado Pago…» hasta que el navegador se va (sin volver a habilitar el botón).
+      setLeaving(true);
+      window.location.assign(r.data.checkoutUrl);
+    });
+
+  return (
+    <>
+      {options.map((o, i) => (
+        <button
+          key={o.purpose}
+          type="button"
+          className={`${s.btn} ${s.block}`}
+          data-variant={i === 0 ? "primary" : "tinted"}
+          onClick={() => open(o)}
+          aria-haspopup="dialog"
+          data-pay={o.purpose}
+        >
+          {o.label} · {formatARS(o.amountCents)}
+        </button>
+      ))}
+      <PortalSheet
+        open={picked !== null}
+        onClose={close}
+        dismissible={!busy}
+        title={picked?.label ?? ""}
+        description={summary}
+        footer={
+          <div className={s.actions}>
+            {error || save.thrown ? (
+              <p className={s.error} role="alert">
+                {error ?? save.thrown}
+              </p>
+            ) : null}
+            <button type="button" className={`${s.btn} ${s.block}`} data-variant="primary" onClick={go} disabled={busy}>
+              {busy ? PAY_SHEET_COPY.busy : PAY_SHEET_COPY.go}
+              {busy ? null : <IconExternal />}
+            </button>
+            <button type="button" className={`${s.btn} ${s.block}`} onClick={close} disabled={busy}>
+              {PAY_SHEET_COPY.later}
+            </button>
+          </div>
+        }
+      >
+        {picked ? (
+          <>
+            <p className={s.amount}>{formatARS(picked.amountCents)}</p>
+            <p className={s.tiny}>{PAY_SHEET_COPY.how}</p>
+          </>
+        ) : null}
+      </PortalSheet>
+    </>
+  );
+}

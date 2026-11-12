@@ -105,7 +105,7 @@ describe("[FC-1e] red del portal: grafo de imports y lectura de documentos", () 
 
   it("el grafo del portal no pasa vacío y sí ve un módulo HC desde una superficie del equipo (anti falso verde)", () => {
     const entries = portalEntries();
-    for (const must of ["app/(portal)/portal/page.tsx", "app/(portal)/portal/c/[slug]/page.tsx", "lib/portal.ts", "components/portal/portal-tabs.tsx"]) {
+    for (const must of ["app/(portal)/portal/(hub)/page.tsx", "app/(portal)/portal/c/[slug]/page.tsx", "lib/portal.ts", "components/portal/portal-tabs.tsx"]) {
       expect(entries).toContain(must);
     }
     const reached = closure();

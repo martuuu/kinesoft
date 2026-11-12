@@ -54,25 +54,6 @@ import PortalMe from "@/app/(portal)/portal/me/page";
 
 const RUN = process.env.INTEGRATION === "1";
 
-type Node = { type?: unknown; props?: Record<string, unknown> } | string | number | null | undefined | boolean | Node[];
-
-/** Textos y hrefs del árbol que devuelve la página (sin ejecutar componentes: alcanza con props/children). */
-function collect(node: Node, out: { text: string[]; hrefs: string[] } = { text: [], hrefs: [] }) {
-  if (node == null || typeof node === "boolean") return out;
-  if (typeof node === "string" || typeof node === "number") {
-    out.text.push(String(node));
-    return out;
-  }
-  if (Array.isArray(node)) {
-    for (const n of node) collect(n, out);
-    return out;
-  }
-  const props = node.props ?? {};
-  if (typeof props.href === "string") out.hrefs.push(props.href);
-  collect(props.children as Node, out);
-  return out;
-}
-
 describe.skipIf(!RUN)("[P4-S24d] «Mis datos» del portal", () => {
   let db: PrismaClient;
   let open: EphemeralTenant;
@@ -156,16 +137,21 @@ describe.skipIf(!RUN)("[P4-S24d] «Mis datos» del portal", () => {
     }
   }
 
-  it("[P4-S24d] «Sacar un turno» oculto con el turnero cerrado", async () => {
+  // [PP-UI-PERFIL] «Mis datos» pasó al Perfil del hub: `/portal/me` redirige (los links viejos siguen andando). El
+  // «Sacar un turno» solo con el turnero abierto lo cubre `canBook` de `loadPortalProfile` (abajo) y, en la UI nueva,
+  // Consultorios del hub (`[PP-UI-HUB6]`).
+  it("[P4-S24d] /portal/me redirige a /portal/perfil", async () => {
     const me = await account();
     await linked(open, me.id);
-    await linked(closed, me.id);
     asUser(me.id);
-
-    const tree = collect((await PortalMe()) as Node);
-    expect(tree.hrefs).toContain(`/c/${open.slug}/booking`);
-    expect(tree.hrefs).not.toContain(`/c/${closed.slug}/booking`);
-    expect(tree.text.filter((s) => s.includes("Sacar un turno"))).toHaveLength(1);
+    let digest = "";
+    try {
+      await PortalMe();
+    } catch (e) {
+      digest = String((e as { digest?: unknown }).digest ?? "");
+    }
+    expect(digest.startsWith("NEXT_REDIRECT")).toBe(true);
+    expect(digest.split(";")[2]).toBe("/portal/perfil");
   });
 
   it("el portal nunca escribe la ficha: lib/portal*.ts sin patient.update/updateMany/upsert/create (salvo el vínculo)", () => {

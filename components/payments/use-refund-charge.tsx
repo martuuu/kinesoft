@@ -68,6 +68,12 @@ export type RefundTarget = {
   imputedWarning: string | null;
   /** Hallazgo 20: el reintegro automático de un duplicado de este cobro falló. */
   duplicateRefundFailed: boolean;
+  /**
+   * [PP-STAFF3] Hallazgo 107: el viewer podría reintegrar, pero la regla lo impide (`plan-consumed`: el pago del plan ya
+   * cubrió sesiones realizadas, P1). El botón sale DESHABILITADO con esta explicación, ANTES de la verificación en dos
+   * pasos. Opcional: ausente = sin bloqueo.
+   */
+  blockedHint?: string | null;
 };
 
 /**
@@ -98,6 +104,7 @@ export function refundTargetOf(v: Pick<OnlineChargeView, "id" | "amountCents" | 
         : null,
     imputedWarning,
     duplicateRefundFailed: v.notices.includes("duplicate") && v.notices.includes("refund-failed"),
+    blockedHint: permission && v.actions?.refundBlocked === "plan-consumed" ? REFUND_COPY.planConsumed : null,
   };
 }
 
@@ -124,6 +131,7 @@ export type RefundControlState =
   | { kind: "none" }
   | { kind: "pending" }
   | { kind: "owner-only"; hint: string }
+  | { kind: "blocked"; hint: string }
   | { kind: "allowed"; stepUp: boolean };
 
 /** Qué se pinta (puro). En curso manda: aunque el viewer pueda, no se pide dos veces. */
@@ -132,6 +140,8 @@ export function refundControlState(t: RefundTarget): RefundControlState {
   const p = t.permission;
   if (!p) return { kind: "none" };
   if (p.kind === "owner-only") return { kind: "owner-only", hint: t.ownerHint ?? REFUND_COPY.ownerClinic };
+  // [PP-STAFF3] 107: «no se puede» manda sobre «podés»: nunca se llega a pedir la verificación en dos pasos.
+  if (t.blockedHint) return { kind: "blocked", hint: t.blockedHint };
   return { kind: "allowed", stepUp: p.stepUp };
 }
 
@@ -200,7 +210,8 @@ const hintStyle: CSSProperties = { margin: 0, fontSize: 12, color: "var(--navy-5
 
 /**
  * El control de «Reintegrar» (presentacional, para las tres superficies). Owner-only: el botón deshabilitado y, debajo,
- * quién lo hace (`aria-describedby`, así el lector de pantalla también lo dice). En curso: el texto, sin botón.
+ * quién lo hace (`aria-describedby`, así el lector de pantalla también lo dice). Bloqueado (PP-STAFF3, 107): igual, con
+ * por qué no se puede. En curso: el texto, sin botón.
  */
 export function RefundControl({
   target,
@@ -228,7 +239,7 @@ export function RefundControl({
       </span>
     );
   }
-  if (st.kind === "owner-only") {
+  if (st.kind === "owner-only" || st.kind === "blocked") {
     return (
       <>
         <Button
@@ -239,7 +250,7 @@ export function RefundControl({
           disabled
           aria-label={ariaLabel}
           aria-describedby={hintId}
-          data-refund="owner-only"
+          data-refund={st.kind}
         >
           {REFUND_COPY.action}
         </Button>

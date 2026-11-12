@@ -253,6 +253,19 @@ export async function middleware(req: NextRequest) {
     return res;
   }
 
+  // PP-UI-RSC (C-PP4, H-RSC-UI-1): `GET /booking/<id>/gestionar?t=` se sirve con la route del canje (valida la firma,
+  // deja `ks_bm` y responde 303 sin `t`). Rewrite y no redirect: el 303 sale de ESTE GET y la URL con el token no hace
+  // un salto más (sin esto la page redirigía con 307 al canje y recién ahí salía el 303). El middleware no verifica
+  // nada (edge, sin `node:crypto`): solo elige la route. Va después de la sede por subdominio (un `/booking` en el
+  // subdominio se manda primero al host principal, donde vive la cookie) y del mantenimiento (que gana siempre).
+  // Test: `[PP-INT-W4-1]` en tests/unit/pp-ui-rsc-e2e-link.test.ts.
+  const manageEntry = /^\/booking\/[A-Za-z0-9_-]{1,64}\/gestionar$/.test(url.pathname) && url.searchParams.has("t");
+  if (manageEntry) {
+    const to = url.clone();
+    to.pathname = `${url.pathname}/canje`;
+    return finish(to);
+  }
+
   // 2) path: /c/<slug>/...
   const pathMatch = url.pathname.match(/^\/c\/([a-z0-9-]+)(\/|$)/i);
   if (pathMatch) {

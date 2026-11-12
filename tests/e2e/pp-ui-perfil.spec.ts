@@ -1,0 +1,155 @@
+import { mkdirSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { ownerClient } from "../helpers/tenant-factory";
+import { readFixture } from "./support/fixture";
+
+/**
+ * [PP-UI-PERFIL-E] Perfil y Ajustes del hub + Perfil del consultorio (W4), con sesión de paciente, a 390 y 1024,
+ * contra el prototipo aprobado (`design_source/pp0/hub.html` «Perfil», «Datos personales», «Domicilio», «Datos de
+ * facturación», «Ajustes»; `consultorio.html` «Perfil»). Usa la paciente del global-setup (vinculada, un turno
+ * mañana) con los Términos aceptados (si no, el hub la manda a la incorporación). Escribe de verdad por las actions de
+ * ACC (datos con pedido de cambio al consultorio, un domicilio, facturación) y la cookie `ks_ui` desde Ajustes.
+ * Las capturas van a `PP_PERFIL_SHOTS` (fuera del repo) si está.
+ */
+test.use({ storageState: { cookies: [], origins: [] } });
+
+const SHOTS = process.env.PP_PERFIL_SHOTS ?? "";
+let slug = "";
+let clinicName = "";
+
+test.beforeAll(async () => {
+  const fx = readFixture();
+  const db = ownerClient();
+  try {
+    await db.patientUserProfile.upsert({
+      where: { userId: fx.portal.userId },
+      create: { userId: fx.portal.userId, firstName: "Ana", lastName: "Portal E2E", termsVersion: "e2e", termsAcceptedAt: new Date() },
+      update: { termsAcceptedAt: new Date() },
+    });
+    const p = await db.patient.findUniqueOrThrow({
+      where: { id: fx.portal.patientId },
+      select: { tenant: { select: { slug: true, name: true } } },
+    });
+    slug = p.tenant.slug;
+    clinicName = p.tenant.name;
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+async function signIn(page: Page) {
+  const fx = readFixture();
+  await page.goto("/login?next=/portal");
+  await page.getByLabel("Email").fill(fx.portal.email);
+  await page.getByLabel("Contraseña", { exact: true }).fill(fx.portal.password);
+  await page.getByRole("button", { name: "Ingresar" }).click();
+  await page.waitForURL(/\/portal$/);
+}
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+}
+
+async function noHorizontalScroll(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+}
+
+for (const [w, h] of [
+  [390, 844],
+  [1024, 768],
+] as const) {
+  test(`perfil y ajustes del portal a ${w}`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await signIn(page);
+    const nav = page.getByRole("navigation", { name: "Secciones del portal" });
+
+    // ── Perfil ──
+    await nav.getByRole("link", { name: "Perfil", exact: true }).click();
+    await page.waitForURL(/\/portal\/perfil$/);
+    await expect(nav.getByRole("link", { name: "Perfil", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { name: "Datos personales" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Domicilios" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Datos de facturación" })).toBeVisible();
+    await expect(page.getByText(/Tus tarjetas no se guardan acá/)).toBeVisible();
+    await noHorizontalScroll(page);
+    await shot(page, `perfil-${w}`);
+
+    // ── Datos personales: guardar y mandar el cambio al consultorio (D-PP-12, opt-in) ──
+    await page.getByRole("link", { name: /Nombre y apellido/ }).click();
+    await page.waitForURL(/\/portal\/perfil\/datos$/);
+    await page.getByLabel("DNI").fill("30111222");
+    await page.getByLabel("Celular").fill(w === 390 ? "11 6144-0298" : "11 6144-0299");
+    const sw = page.getByRole("checkbox", { name: `Mandar a ${clinicName}` });
+    await expect(sw).not.toBeChecked();
+    await sw.check();
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await expect(page.getByRole("status")).toContainText("Guardamos tus datos. Le mandamos el cambio de celular");
+    await expect(page.getByRole("status")).toContainText(clinicName);
+    await noHorizontalScroll(page);
+    await shot(page, `perfil-datos-guardado-${w}`);
+
+    // ── Domicilio nuevo ──
+    await page.goto("/portal/perfil/domicilios");
+    await expect(page.getByRole("heading", { level: 1, name: "Nuevo domicilio" })).toBeVisible();
+    await page.getByLabel("Calle y número").fill(`Thames ${w}`);
+    await page.getByLabel("Localidad").fill("Palermo");
+    await page.getByLabel("Provincia").selectOption("C");
+    await shot(page, `perfil-domicilio-${w}`);
+    await page.getByRole("button", { name: "Guardar domicilio" }).click();
+    await page.waitForURL(/\/portal\/perfil$/);
+    await expect(page.getByText(`Thames ${w}`)).toBeVisible();
+
+    // ── Facturación ──
+    await page.getByRole("link", { name: /Nombre o razón social/ }).click();
+    await page.waitForURL(/\/portal\/perfil\/facturacion$/);
+    await expect(page.getByText("Los usa el consultorio si te hace una factura.")).toBeVisible();
+    await page.getByLabel("Nombre o razón social").fill("Ana Portal");
+    await page.getByLabel("Número").fill("20-12345678-6");
+    await page.getByLabel("Condición frente al IVA").selectOption("CONSUMIDOR_FINAL");
+    await shot(page, `perfil-facturacion-${w}`);
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await page.waitForURL(/\/portal\/perfil$/);
+    await expect(page.getByText("20-12345678-6")).toBeVisible();
+
+    // ── Ajustes ──
+    await nav.getByRole("link", { name: "Ajustes", exact: true }).click();
+    await page.waitForURL(/\/portal\/ajustes$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Ajustes" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Política de privacidad" })).toBeVisible();
+    await noHorizontalScroll(page);
+    await shot(page, `ajustes-${w}`);
+    // PP0-a: la barra pasa a fija y la cookie la mantiene después de recargar.
+    await page.getByText("Fija", { exact: true }).click();
+    await expect(page.locator('nav[data-variant="fixed"]')).toHaveCount(1);
+    await page.reload();
+    await expect(page.locator('nav[data-variant="fixed"]')).toHaveCount(1);
+    await page.getByText("Flotante", { exact: true }).click();
+    await expect(page.locator('nav[data-variant="floating"]')).toHaveCount(1);
+    // G3: la hoja explica y pide; el link a las instrucciones públicas.
+    await page.getByRole("button", { name: "Eliminar mi cuenta" }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole("link", { name: "Cómo se elimina una cuenta" })).toHaveAttribute("href", "/privacidad#eliminar-cuenta");
+    await expect(sheet.getByRole("button", { name: "Pedir que eliminen mi cuenta" })).toBeDisabled();
+    await shot(page, `ajustes-eliminar-${w}`);
+    await page.keyboard.press("Escape");
+
+    // ── Perfil dentro del consultorio: el pedido que mandó desde la cuenta ──
+    await page.goto(`/portal/c/${slug}/perfil`);
+    await expect(page.getByRole("heading", { level: 1, name: "Perfil" })).toBeVisible();
+    await expect(page.getByText(`Tus datos en ${clinicName}`)).toBeVisible();
+    await expect(page.locator("[data-pending-change]")).toContainText("Pediste cambiar tu celular a 11 6144-02");
+    await noHorizontalScroll(page);
+    await shot(page, `consultorio-perfil-${w}`);
+    await page.getByRole("button", { name: "Pedir un cambio" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await shot(page, `consultorio-pedir-cambio-${w}`);
+    await page.keyboard.press("Escape");
+
+    // ── `/portal/me` viejo → Perfil ──
+    await page.goto("/portal/me");
+    await page.waitForURL(/\/portal\/perfil$/);
+  });
+}

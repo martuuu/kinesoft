@@ -27,7 +27,6 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/portal-auth", () => ({ requestPortalLink: calls.portal }));
 
 import { forgotFormAction, resetFormAction, signupFormAction } from "@/components/auth/auth-form-actions";
-import { portalLinkFormAction } from "@/app/(portal)/portal/portal-link-action";
 import { PASSWORD_MISMATCH } from "@/components/auth/auth-form-state";
 
 const fd = (o: Record<string, string>) => {
@@ -129,20 +128,6 @@ describe("resetFormAction", () => {
   });
 });
 
-describe("portalLinkFormAction", () => {
-  it("pasa email (recortado) y slug a requestPortalLink y devuelve «enviado»", async () => {
-    calls.portal.mockResolvedValue({ ok: true, data: { message: "Si tu email tiene ficha, te mandamos un link." } });
-    const s = await portalLinkFormAction(null, fd({ email: " ana@x.test ", slug: "consultorio-sur" }));
-    const sent = calls.portal.mock.calls[0][0] as FormData;
-    expect(sent.get("email")).toBe("ana@x.test");
-    expect(sent.get("slug")).toBe("consultorio-sur");
-    expect(s).toEqual({ status: "sent", email: "ana@x.test", message: "Si tu email tiene ficha, te mandamos un link." });
-  });
-
-  it("sin slug no lo manda; el error de campo manda sobre el genérico", async () => {
-    calls.portal.mockResolvedValue({ ok: false, error: "Ingresá un email válido.", fieldErrors: { email: ["Email inválido"] } });
-    const s = await portalLinkFormAction(null, fd({ email: "x" }));
-    expect((calls.portal.mock.calls[0][0] as FormData).has("slug")).toBe(false);
-    expect(s).toEqual({ status: "error", error: "Email inválido", email: "x" });
-  });
-});
+// PP-UI-AUTH (W4): `portalLinkFormAction` (el form de email del ingreso viejo) se borró con su pantalla: el ingreso
+// nuevo (`components/portal/auth/email-code-form.tsx`) llama a `requestPortalLink` con `useLightSave` y lo cubre
+// `tests/unit/render/pp-ui-auth.test.tsx`.

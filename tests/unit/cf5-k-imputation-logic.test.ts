@@ -62,6 +62,7 @@ describe("[CF5-K3] imputationBlocker (origen, D-CF5-4)", () => {
     refundedCents: 0,
     refundState: null,
     portalRefundOpen: false,
+    programId: null,
     ...over,
   });
   const dead = (over: Partial<NonNullable<ImputationSourceFacts["source"]>> = {}) => ({
@@ -84,6 +85,12 @@ describe("[CF5-K3] imputationBlocker (origen, D-CF5-4)", () => {
     for (const status of ["ACTIVE", "AUTHORIZED", "REFUNDED", "EXPIRED", "CANCELLED"] as const) {
       expect(imputationBlocker(src({ status }))).toBe("not-paid");
     }
+  });
+
+  it("[PP-INT-W4-7] plan-charge: un pago del plan (programId) nunca se imputa, y gana a cualquier otro motivo (H-STAFF3-1)", () => {
+    expect(imputationBlocker(src({ programId: "prog1" }))).toBe("plan-charge");
+    expect(imputationBlocker(src({ programId: "prog1", status: "ACTIVE", imputedBookingId: "b9" }))).toBe("plan-charge");
+    expect(imputationBlockerCopy("plan-charge")).toBe("Un pago del plan no se imputa a un turno: ya cubre los turnos del plan.");
   });
 
   it("already-imputed (write-once, D-CF5-5)", () => {
@@ -133,6 +140,7 @@ describe("[PP-W2F1] imputationBlocker con un reintegro del portal sin agotar (A1
     refundedCents: 0,
     refundState: null,
     portalRefundOpen: false,
+    programId: null,
     ...over,
   });
 

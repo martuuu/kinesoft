@@ -229,6 +229,11 @@ export type CobroRowView = {
    * lo hace; null = nada (no es PAID, hay reclamo, ya se reintegró o el viewer no cobra ese turno).
    */
   moneyActions: CobroMoneyActions;
+  /**
+   * [PP-STAFF3] Pago del plan ya acreditado (PAID o REFUNDED): la fila ofrece «Ver turnos cubiertos» (sus asignaciones,
+   * `getPlanChargeDetail`). Un pago del plan no se imputa: su plata ya se reparte por las asignaciones.
+   */
+  planDetail: boolean;
   actions: {
     /** La URL del link (solo viene para quien puede re-compartirlo, C-TP9). */
     copyUrl: string | null;
@@ -240,10 +245,11 @@ export type CobroRowView = {
 
 export type CobroMoneyActions = {
   impute: boolean;
-  refund: "allowed" | "owner-only" | null;
+  /** «blocked» (PP-STAFF3, hallazgo 107): podría, pero el pago del plan ya cubrió sesiones; `refundHint` dice por qué. */
+  refund: "allowed" | "owner-only" | "blocked" | null;
   /** Cuenta del consultorio: el Titular pasa la verificación en dos pasos antes de reintegrar (D-CF5-7). */
   refundStepUp: boolean;
-  /** Para «owner-only»: quién lo reintegra (REFUND_COPY). */
+  /** Para «owner-only»: quién lo reintegra (REFUND_COPY); para «blocked», por qué no se puede. */
   refundHint: string | null;
   /** Ya se pidió el reintegro y Mercado Pago no lo confirmó: el botón no se vuelve a ofrecer como nuevo. */
   refundPending: boolean;
@@ -261,12 +267,15 @@ export function cobroImputationLabel(v: Pick<OnlineChargeView, "imputation">): s
 export function cobroMoneyActions(v: Pick<OnlineChargeView, "actions" | "accountKind" | "practitionerName">): CobroMoneyActions {
   const a = v.actions;
   const refund = a?.refund ?? null;
+  // PP-STAFF3 (107): con permiso, el bloqueo del plan manda (deshabilitado y explicado, sin pedir la 2FA).
+  const blocked = refund !== null && a?.refundBlocked === "plan-consumed";
   return {
     impute: Boolean(a?.impute),
-    refund: refund ? refund.kind : null,
-    refundStepUp: refund?.kind === "allowed" ? refund.stepUp : false,
-    refundHint:
-      refund?.kind === "owner-only"
+    refund: refund ? (blocked ? "blocked" : refund.kind) : null,
+    refundStepUp: refund?.kind === "allowed" && !blocked ? refund.stepUp : false,
+    refundHint: blocked
+      ? REFUND_COPY.planConsumed
+      : refund?.kind === "owner-only"
         ? refund.owner === "clinic-owner"
           ? REFUND_COPY.ownerClinic
           : REFUND_COPY.ownerPractitioner(v.practitionerName ?? "el profesional")
@@ -331,6 +340,7 @@ export function cobroRowView(v: OnlineChargeView & { source?: ChargeSource }): C
     noticeLabels: v.notices.map((n) => COBRO_NOTICE_LABEL[n]),
     imputationLabel: cobroImputationLabel(v),
     moneyActions: cobroMoneyActions(v),
+    planDetail: plan && (v.status === "PAID" || v.status === "REFUNDED"),
     actions: {
       copyUrl: live && v.link ? v.link.url : null,
       resend: Boolean(v.link?.canResend),

@@ -1,338 +1,202 @@
+/**
+ * [PP-UI-CLI] Inicio del consultorio en el portal (prototipo `design_source/pp0/consultorio.html#inicio`, §5.1).
+ *
+ * - **Próximo turno** con sus acciones: «Ver turno» y, si el server lo permite AHORA (`selfService.reschedule`, R4),
+ *   «Cambiar día y horario»; si no, «Cómo llegar». El veredicto sale del MISMO detalle que la pantalla del turno
+ *   (`getPortalBookingDetail`): Inicio no reconstruye reglas, así no ofrece algo que el detalle después niega.
+ * - **Accesos**: «Sacar turno» (solo con el turnero del consultorio abierto, `nav.canBook`), «Mis turnos», la tercera
+ *   pestaña con su rótulo («Tratamiento» o «Documentos») y «Pagos».
+ * - **Después**: los dos turnos siguientes.
+ * - **Plazos**: la nota «Podés cambiar tu turno hasta… y cancelarlo hasta…» con los plazos del consultorio (R10: con los
+ *   dos apagados no se promete nada).
+ *
+ * Lo del plan («Tu tratamiento») y la deuda («Te falta pagar») son de Tratamiento (UI-TRT) y Pagos (UI-PAY): acá solo
+ * los accesos, para no duplicar sus lecturas (la deuda del plan cuesta el estado de cuenta entero).
+ *
+ * Sentencias: el shell (memo del layout, 0) + la lista de Próximos (identidad 3 + 1) + el detalle del primero (~10).
+ */
 import Link from "next/link";
-import { notFound, permanentRedirect } from "next/navigation";
-import { getPortalAuth, getPortalPlan } from "@/lib/portal";
-import { resolveSlugAlias } from "@/lib/public-booking-internal";
-import { Card } from "@/components/ui/card";
-import { Tag } from "@/components/ui/tag";
-import { ButtonLink } from "@/components/ui/button";
-import { IconArrow, IconCheck } from "@/components/ui/icons";
-import { PortalTabs } from "@/components/portal/portal-tabs";
-import { BRAND_NAME } from "@/lib/brand";
+import { notFound } from "next/navigation";
+import { loadPortalClinicShell } from "@/lib/portal-clinic-shell-internal";
+import { getPortalBookingDetail, getPortalBookings } from "@/lib/portal-bookings-internal";
+import { SELF_SERVICE_COPY } from "@/lib/portal-self-service-copy";
+import { clinicBooking, clinicBookingReschedule, clinicBookingWizard, clinicBookings, clinicPayments } from "@/lib/portal-paths";
+import { ChevronRight } from "@/components/portal/ui/icons";
+import { EmptyState, Note } from "@/components/portal/clinic/booking-blocks";
+import { bookingWhenLabel, untilLabel, windowsNote } from "@/components/portal/clinic/clinic-format";
+import { directionsHref } from "@/components/portal/clinic/clinic-contact-links";
 import {
-  PORTAL_HOME,
-  PORTAL_PLAN_NO_BOOKING,
-  portalNextSessionLabel,
-  portalNoPlanCopy,
-  portalPlanProgress,
-  portalSessionOfTotal,
-  portalTenantHeader,
-} from "@/lib/portal-copy";
+  IconCalendar,
+  IconCalendarPlus,
+  IconFile,
+  IconHeart,
+  IconMap,
+  IconPin,
+  IconUser,
+  IconWallet,
+} from "@/components/portal/clinic/icons";
+import { HOME_COPY } from "@/components/portal/clinic/clinic-copy";
+import s from "@/components/portal/clinic/clinic.module.css";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Inicio" };
 
-export async function generateMetadata({ params }: { params: { slug: string } }) {
-  // VX2-f: «Mi plan» no vale para Clínica general (no tiene planes) y acá no se lee la vertical (sería una query más).
-  return { title: `${params.slug} · Mi portal · ${BRAND_NAME}` };
-}
-
-/*
- * EV1-C2: el copy depende de la vertical del consultorio de la ficha (`PortalPatient.tenantVertical`, de
- * `getPortalAuth`): Clínica general no tiene planes (lib/tenant-modules.ts), así que «tu plan / cuando tu kinesiólogo
- * lo arme» le promete algo que no existe. VX2-f lo movió a `lib/portal-copy.ts` (puro, testeado, punto de extensión
- * de ES4), que además deja «sesión» solo para Kinesiología.
- *
- * ES4 S24: qué se ve lo deciden las secciones de la ficha (`me.sections` = `portalSectionsFor(modules)`): el plan solo
- * con `plan`, y las tabs (Estado de cuenta, Ejercicios, Sacar un turno) con las suyas.
- * El recorrido muestra cada sesión viva como «Sesión n de N» (ordinal por fecha, M13) con su turno (fecha, servicio y
- * profesional; sin montos ni notas). El gate de verdad está en `getPortalPlan`; acá solo se pinta.
- *
- * CF (30-oct, decisión de Martin §28.1 punto 4): la próxima sesión ya no lleva el check-in (EVA 0..10 «Dolor ahora» +
- * notas, «Tu profesional lo va a ver antes de la sesión»): la EVA salió de toda la app, y prometerle al paciente que el
- * profesional ve su dolor cuando la app ya no se lo muestra sería prometer algo que no existe. Lo fija `[CF-L3]` en
- * `tests/unit/render/portal-sign-in.test.tsx`.
- */
-
-const dateTime: Intl.DateTimeFormatOptions = {
-  weekday: "long",
-  day: "2-digit",
-  month: "long",
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "America/Argentina/Buenos_Aires",
-};
-const shortDate: Intl.DateTimeFormatOptions = {
-  day: "2-digit",
-  month: "short",
-  weekday: "short",
-  timeZone: "America/Argentina/Buenos_Aires",
-};
-const shortDateTime: Intl.DateTimeFormatOptions = {
-  ...shortDate,
-  hour: "2-digit",
-  minute: "2-digit",
-};
-
-export default async function PortalTenantPage({
+export default async function ClinicHomePage({
   params,
   searchParams,
 }: {
   params: { slug: string };
   searchParams?: { [k: string]: string | string[] | undefined };
 }) {
-  const auth = await getPortalAuth();
-  if (!auth.signedIn) {
-    return (
-      <Card glass style={{ padding: 22, display: "grid", gap: 12, justifyItems: "start" }}>
-        {/* VX2-f: sin sesión no se sabe la vertical → copy neutral («tu plan» no vale para Clínica general). */}
-        <p style={{ fontSize: 15, color: "var(--navy-500)", margin: 0 }}>
-          Iniciá sesión para ver tus turnos y tu tratamiento.
-        </p>
-        {/* IAM-3c: `?c=` hace que Google o el link por email vuelvan a este consultorio. VX2-f: `ButtonLink` en vez
-            de un Link que envolvía un Button (interactivo anidado, ratchet de ui-ratchets). */}
-        <ButtonLink href={`/portal?c=${encodeURIComponent(params.slug)}`} variant="primary" size="md">
-          Entrar con Google o con tu email <IconArrow size={14} />
-        </ButtonLink>
-      </Card>
-    );
-  }
-  const me = auth.patients.find((p) => p.tenantSlug === params.slug);
-  if (!me) {
-    // BO2-D (BO-D9): slug viejo (el consultorio cambió de slug) → 308 al vigente, misma regla que el turnero. Solo
-    // se mira el alias cuando no hay match (cero queries en el camino normal) y solo se redirige si el paciente es
-    // de ese consultorio: a cualquier otro, el mismo 404 de siempre.
-    const moved = await resolveSlugAlias(params.slug);
-    if (moved && auth.patients.some((p) => p.tenantSlug === moved.slug)) {
-      permanentRedirect(`/portal/c/${encodeURIComponent(moved.slug)}`);
-    }
-    notFound();
-  }
-  const vertical = me.tenantVertical;
-  const sections = new Set(me.sections);
-  const usesPlans = sections.has("plan");
-  // Sin `planes` ni se pregunta (getPortalPlan devolvería null igual: el gate de verdad está ahí).
-  const plan = usesPlans ? await getPortalPlan(params.slug) : null;
-  const header = portalTenantHeader({ vertical, hasPlan: !!plan, firstName: me.firstName });
-  const noPlan = portalNoPlanCopy(usesPlans);
-  const canBook = sections.has("reservar");
-  const now = Date.now();
-  const nextSession = plan?.sessions.find(
-    (s) => !s.completedAt && new Date(s.scheduledFor).getTime() >= now - 60_000
-  );
+  const shell = await loadPortalClinicShell(params.slug);
+  if (!shell) notFound();
+  const { ctx, nav, patient } = shell;
+  const slug = ctx.slug;
+  const upcoming = (await getPortalBookings(slug, "proximos")) ?? [];
+  const first = upcoming[0] ?? null;
+  const detail = first ? await getPortalBookingDetail(slug, first.bookingId) : null;
+  const next = detail?.booking ?? null;
+  const now = new Date();
+  const until = first ? untilLabel(first.scheduledForIso, now) : null;
+  const canReschedule = next?.selfService.reschedule.kind === "allowed";
+  const directions = directionsHref(next?.locationAddress);
+  const plazos = windowsNote(ctx.windows);
+  const TreatmentIcon = nav.treatmentLabel === "Tratamiento" ? IconHeart : IconFile;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <Link
-        href="/portal"
-        className="k-link"
-        style={{ fontSize: 14, display: "inline-flex", alignItems: "center", minHeight: 44, alignSelf: "flex-start" }}
-      >
-        ← Mis consultorios
-      </Link>
+    <div className={s.page}>
+      <h1 className={s.title}>{HOME_COPY.greeting(patient.firstName)}</h1>
 
       {/* ES4-Z (b): vuelta de /portal/vincular (`submitPortalInvite`). */}
-      {searchParams?.vinculado === "1" && (
-        <p role="status" className="k-alert k-alert-success" style={{ margin: 0 }}>
-          Listo: vinculaste tu cuenta con {me.tenantName}.
-        </p>
-      )}
+      {searchParams?.vinculado === "1" ? <Note tone="ok" role="status">{HOME_COPY.linked(ctx.name)}</Note> : null}
 
-      <header>
-        <Tag tone="lime">{me.tenantName}</Tag>
-        <h1 className="k-display" style={{ fontSize: 26, margin: "10px 0 4px", letterSpacing: "-0.02em" }}>
-          {header.title}
-        </h1>
-        <p style={{ fontSize: 14, color: "var(--navy-500)", margin: 0 }}>{header.lead}</p>
-      </header>
-
-      <PortalTabs slug={params.slug} sections={me.sections} active="inicio" />
-
-      {!plan && usesPlans ? (
-        <Card glass style={{ padding: 22 }}>
-          <p style={{ fontSize: 14, color: "var(--navy-500)", margin: 0 }}>{noPlan.text}</p>
-        </Card>
-      ) : !plan ? (
-        // ES4-Z (b4): consultorio sin planes (Clínica general) → «Tu consultorio» con los próximos turnos acá mismo
-        // (antes: «no usa planes… los ves en Mis consultorios», una vuelta para ver lo que ya teníamos leído).
-        <Card glass style={{ padding: 18, display: "grid", gap: 10 }}>
-          <p style={{ fontSize: 14, color: "var(--navy-500)", margin: 0 }}>{noPlan.text}</p>
-          <div
-            style={{
-              fontSize: 11,
-              color: "var(--navy-300)",
-              fontWeight: 700,
-              letterSpacing: "0.06em",
-              textTransform: "uppercase",
-            }}
-          >
-            {PORTAL_HOME.upcomingTitle}
-          </div>
-          {me.upcoming.length === 0 ? (
-            <p style={{ fontSize: 13, color: "var(--navy-500)", margin: 0 }}>
-              {PORTAL_HOME.noUpcoming}
-              {canBook && (
-                <>
-                  {" "}
-                  <Link href={`/c/${encodeURIComponent(params.slug)}/booking`} className="k-link">
-                    {PORTAL_HOME.bookCta} →
-                  </Link>
-                </>
-              )}
-            </p>
-          ) : (
-            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
-              {me.upcoming.map((b) => (
-                <li
-                  key={b.id}
-                  style={{
-                    padding: 12,
-                    borderRadius: 12,
-                    background: "rgba(255,255,255,0.6)",
-                    border: "1px solid rgba(15,30,51,0.06)",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                  }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700 }}>
-                      {b.scheduledFor.toLocaleString("es-AR", dateTime)}
-                    </div>
-                    <div style={{ fontSize: 12, color: "var(--navy-500)" }}>
-                      {b.serviceName} · {b.practitionerName} · {b.durationMin} min
-                    </div>
-                  </div>
-                  {b.confirmed ? <Tag tone="lime">Confirmado</Tag> : <Tag tone="soft">A confirmar</Tag>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      ) : (
-        <>
-          <Card glass style={{ padding: 18 }}>
-            <div
-              style={{
-                fontSize: 11,
-                color: "var(--sky-700)",
-                fontWeight: 700,
-                letterSpacing: "0.06em",
-                textTransform: "uppercase",
-              }}
-            >
-              Plan en curso
-            </div>
-            <div className="k-display" style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>
-              {plan.title}
-            </div>
-            <div
-              style={{
-                marginTop: 10,
-                height: 8,
-                borderRadius: 4,
-                background: "rgba(15,30,51,0.06)",
-                overflow: "hidden",
-              }}
-            >
-              <div
-                style={{
-                  width: `${(plan.completedSessions / Math.max(plan.totalSessions, 1)) * 100}%`,
-                  height: "100%",
-                  background: "linear-gradient(90deg, var(--sky-500), var(--lime-400))",
-                }}
-              />
-            </div>
-            <div
-              className="k-mono"
-              style={{ marginTop: 8, fontSize: 13, fontWeight: 700, color: "var(--sky-700)" }}
-            >
-              {portalPlanProgress(vertical, plan.completedSessions, plan.totalSessions)}
-            </div>
-          </Card>
-
-          {nextSession && (
-            <Card style={{ padding: 18 }}>
-              <div>
-                <div
-                  style={{
-                    fontSize: 11,
-                    color: "var(--navy-300)",
-                    fontWeight: 700,
-                    letterSpacing: "0.06em",
-                    textTransform: "uppercase",
-                  }}
-                >
-                  {portalNextSessionLabel(vertical, nextSession.ordinal, plan.totalSessions)}
-                </div>
-                <div style={{ fontSize: 15, fontWeight: 700, marginTop: 4 }}>
-                  {new Date(nextSession.scheduledFor).toLocaleString("es-AR", dateTime)}
-                </div>
-                <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 2 }}>
-                  {nextSession.booking
-                    ? `${nextSession.booking.serviceName} · ${nextSession.booking.practitionerName} · ${nextSession.booking.durationMin} min`
-                    : PORTAL_PLAN_NO_BOOKING}
-                </div>
-              </div>
-            </Card>
-          )}
-
-          <Card style={{ padding: 0, overflow: "hidden" }}>
-            <div
-              style={{
-                padding: "12px 16px",
-                fontSize: 11,
-                fontWeight: 700,
-                color: "var(--navy-300)",
-                letterSpacing: "0.06em",
-                textTransform: "uppercase",
-                borderBottom: "1px solid rgba(15,30,51,0.06)",
-              }}
-            >
-              {/* VX2-f: «Timeline» era jerga; es la lista de citas del plan. */}
-              Recorrido del plan
-            </div>
-            {plan.sessions.map((s) => {
-              const done = !!s.completedAt;
-              return (
-                <div
-                  key={s.id}
-                  style={{
-                    padding: "12px 16px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    borderBottom: "1px solid rgba(15,30,51,0.04)",
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: "50%",
-                      background: done ? "var(--lime-300)" : "rgba(31,79,190,0.08)",
-                      color: done ? "var(--navy-900)" : "var(--sky-700)",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: 11,
-                      fontWeight: 700,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {done ? <IconCheck size={12} stroke={3} /> : s.ordinal}
+      <div className={s.homeGrid}>
+        <div className={s.col}>
+          {first ? (
+            <section className={s.hero} aria-labelledby="next-h" data-next-booking="">
+              <span className={s.heroK} id="next-h">
+                {HOME_COPY.next}
+                {until ? ` · ${until}` : ""}
+              </span>
+              <p className={s.heroDate}>{bookingWhenLabel(first.scheduledForIso, now)}</p>
+              <ul className={s.heroMeta}>
+                <li>
+                  <IconHeart />
+                  <span>
+                    {first.serviceName} · {first.durationMin} min
                   </span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>
-                      {portalSessionOfTotal(vertical, s.ordinal, plan.totalSessions)}
-                      {done ? " · realizada" : ""}
-                    </div>
-                    <div className="k-mono" style={{ fontSize: 12, color: "var(--navy-500)" }}>
-                      {/* Con turno: fecha y hora del turno. Sin turno: la fecha planificada (sin hora: no hay turno). */}
-                      {s.booking
-                        ? new Date(s.booking.scheduledFor).toLocaleString("es-AR", shortDateTime)
-                        : new Date(s.scheduledFor).toLocaleDateString("es-AR", shortDate)}
-                    </div>
-                    {!done && (
-                      <div style={{ fontSize: 12, color: "var(--navy-500)" }}>
-                        {s.booking ? `${s.booking.serviceName} · ${s.booking.practitionerName}` : PORTAL_PLAN_NO_BOOKING}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </Card>
-        </>
-      )}
+                </li>
+                <li>
+                  <IconUser />
+                  <span>{first.practitionerName}</span>
+                </li>
+                {first.locationName || next?.locationAddress ? (
+                  <li>
+                    <IconPin />
+                    <span>{[first.locationName, next?.locationAddress].filter(Boolean).join(" · ")}</span>
+                  </li>
+                ) : null}
+              </ul>
+              <div className={s.heroActions}>
+                {canReschedule ? (
+                  <>
+                    <Link className={s.btn} data-variant="onBrand" href={clinicBookingReschedule(slug, first.bookingId)}>
+                      {SELF_SERVICE_COPY.actions.reschedule}
+                    </Link>
+                    <Link className={s.btn} data-variant="onBrandGhost" href={clinicBooking(slug, first.bookingId)}>
+                      {HOME_COPY.see}
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <Link className={s.btn} data-variant="onBrand" href={clinicBooking(slug, first.bookingId)}>
+                      {HOME_COPY.see}
+                    </Link>
+                    {directions ? (
+                      <a className={s.btn} data-variant="onBrandGhost" href={directions} target="_blank" rel="noopener noreferrer">
+                        <IconMap />
+                        {HOME_COPY.directions}
+                      </a>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </section>
+          ) : (
+            <EmptyState
+              title={HOME_COPY.noUpcoming}
+              text={nav.canBook ? HOME_COPY.noUpcomingText : undefined}
+              action={
+                nav.canBook ? (
+                  <a className={s.btn} data-variant="primary" href={clinicBookingWizard(slug)}>
+                    <IconCalendarPlus />
+                    {HOME_COPY.book}
+                  </a>
+                ) : null
+              }
+            />
+          )}
+        </div>
+
+        <div className={s.col}>
+          <nav className={s.qa} aria-label="Accesos">
+            {nav.canBook ? (
+              // Sale del portal al turnero público del consultorio (otro grupo de rutas): <a>, no prefetch de su bundle.
+              <a className={s.qaItem} href={clinicBookingWizard(slug)}>
+                <span className={s.qaIco} aria-hidden="true">
+                  <IconCalendarPlus />
+                </span>
+                {HOME_COPY.book}
+              </a>
+            ) : null}
+            <Link className={s.qaItem} href={clinicBookings(slug)}>
+              <span className={s.qaIco} aria-hidden="true">
+                <IconCalendar />
+              </span>
+              {HOME_COPY.myBookings}
+            </Link>
+            <Link className={s.qaItem} href={nav.tabs.find((t) => t.key === "tratamiento")!.href}>
+              <span className={s.qaIco} aria-hidden="true">
+                <TreatmentIcon />
+              </span>
+              {nav.treatmentLabel}
+            </Link>
+            <Link className={s.qaItem} href={clinicPayments(slug)}>
+              <span className={s.qaIco} aria-hidden="true">
+                <IconWallet />
+              </span>
+              {HOME_COPY.payments}
+            </Link>
+          </nav>
+
+          {upcoming.length > 1 ? (
+            <section className={s.stack} aria-labelledby="after-h">
+              <h2 className={s.sectionTitle} id="after-h">
+                {HOME_COPY.after}
+              </h2>
+              <ul className={s.card} style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {upcoming.slice(1, 3).map((b) => (
+                  <li key={b.bookingId}>
+                    <Link className={s.appt} href={clinicBooking(slug, b.bookingId)}>
+                      <span className={s.apptMain}>
+                        <span className={s.apptTime} style={{ fontSize: 16 }}>
+                          {bookingWhenLabel(b.scheduledForIso, now)}
+                        </span>
+                        <span className={s.apptSub}>
+                          {b.serviceName} · {b.practitionerName}
+                        </span>
+                      </span>
+                      <ChevronRight className={s.chev} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {plazos ? <Note tone="neutral">{plazos}</Note> : null}
+        </div>
+      </div>
     </div>
   );
 }

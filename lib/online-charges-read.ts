@@ -31,6 +31,7 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { effectiveChargeTarget } from "@/lib/online-charge-logic";
 import { refundPermission } from "@/lib/online-charge-imputation-logic";
+import { planConsumedChargeIdsInTx } from "@/lib/plan-payments-internal";
 import { effectiveBookingWhere } from "@/lib/online-charge-effective-sql";
 import { getActor, type Actor } from "@/lib/session";
 import { runWithRls, type DbClient } from "@/lib/rls";
@@ -181,6 +182,30 @@ function scopeOf(caps: ReadonlySet<Capability>, actor: Actor): { all: true } | {
   return null;
 }
 
+/** El permiso de reintegro del viewer para un cobro (D-CF5-7): lo usan la vista y el prefiltro de `planConsumedInTx`. */
+function refundOf(r: Pick<ChargeRecord, "practitionerId" | "mpAccount">, caps: ReadonlySet<Capability>, actor: Actor) {
+  // IAM-4a: alias del profesional del viewer (null = no tiene agenda). `refundPermission` lo chequea no-null antes de
+  // compararlo con el dueño de la cuenta, igual que `canCollectCopago`.
+  const me = actor.practitionerId;
+  return refundPermission({
+    support: Boolean(actor.support),
+    caps,
+    actorPractitionerId: me,
+    chargePractitionerId: r.practitionerId,
+    account: { kind: r.mpAccount.kind, practitionerId: r.mpAccount.practitionerId },
+  });
+}
+
+/**
+ * [PP-STAFF3] Hallazgo 107: qué pagos del plan de la página NO se pueden reintegrar (`plan-consumed`), para pintar
+ * «Reintegrar» deshabilitado y explicado antes de la verificación en dos pasos. Solo mira los PAID con `programId` que
+ * el viewer podría reintegrar: sin ninguno, 0 sentencias (los techos de `[CF5-RD3]` no se mueven); con alguno, 2.
+ */
+async function planConsumedInTx(tx: DbClient, tenantId: string, rows: readonly ChargeRecord[], caps: ReadonlySet<Capability>, actor: Actor) {
+  const ids = rows.filter((c) => c.programId && c.status === "PAID" && refundOf(c, caps, actor) !== null).map((c) => c.id);
+  return ids.length === 0 ? new Set<string>() : planConsumedChargeIdsInTx(tx, tenantId, ids, new Date());
+}
+
 /**
  * `perspectiveBookingId`: el turno del drawer. Si es el DESTINO de una imputación, el cobro sale «in» («Viene del turno
  * del …»); desde la ficha y /cobros no hay turno desde el que mirar y sale «out».
@@ -189,7 +214,8 @@ function viewsOf(
   rows: ChargeRecord[],
   caps: ReadonlySet<Capability>,
   actor: Actor,
-  perspectiveBookingId: string | null = null
+  perspectiveBookingId: string | null = null,
+  planConsumed: ReadonlySet<string> = new Set()
 ): OnlineChargeView[] {
   const parsed = rows.map(rowOf);
   // «Duplicado» por el turno y el efecto EFECTIVOS (M26): un FULL imputado ya no compite con otro FULL del turno de
@@ -206,28 +232,20 @@ function viewsOf(
     })
   );
   const url = appUrl();
-  const accountOf = new Map(rows.map((c) => [c.id, c.mpAccount] as const));
-  // IAM-4a: alias del profesional del viewer (null = no tiene agenda). `refundPermission` lo chequea no-null antes de
-  // compararlo con el dueño de la cuenta, igual que `canCollectCopago`.
-  const me = actor.practitionerId;
+  const recordOf = new Map(rows.map((c) => [c.id, c] as const));
   return parsed.map((r) => {
     // Soporte nunca gestiona (y además no llega: no tiene billing.*). Anular/reenviar = cobrar ese turno (C-TP9);
     // imputar, lo mismo (D-CF5-6: quien cobra para el profesional del cobro).
     const collects = !actor.support && canCollectCopago(caps, actor.practitionerId, r.practitionerId);
-    const account = accountOf.get(r.id)!;
     return chargeViewOf(r, {
       appUrl: url,
       canManage: collects,
       siblingPaid: dupes.has(r.id),
       canImpute: collects,
-      refund: refundPermission({
-        support: Boolean(actor.support),
-        caps,
-        actorPractitionerId: me,
-        chargePractitionerId: r.practitionerId,
-        account: { kind: account.kind, practitionerId: account.practitionerId },
-      }),
+      // IAM-4a: `refundPermission` chequea el profesional del viewer no-null antes de compararlo con el dueño de la cuenta.
+      refund: refundOf(recordOf.get(r.id)!, caps, actor),
       perspectiveBookingId,
+      planConsumed: planConsumed.has(r.id),
     });
   });
 }
@@ -256,10 +274,10 @@ export async function getBookingOnlineCharges(raw: { bookingId: string }): Promi
       // Un turno junta a lo sumo un cobro del turnero y unos pocos links (uno vivo a la vez): el techo es defensivo.
       take: 50,
     });
-    return { ok: true as const, rows };
+    return { ok: true as const, rows, planConsumed: await planConsumedInTx(tx, tenantId, rows, caps, actor) };
   });
   if (!res.ok) return { ok: false, error: res.error };
-  return { ok: true, data: viewsOf(res.rows, caps, actor, bookingId) };
+  return { ok: true, data: viewsOf(res.rows, caps, actor, bookingId, res.planConsumed) };
 }
 
 export async function listPatientOnlineCharges(raw: { patientId: string }): Promise<ActionResult<OnlineChargeView[]>> {
@@ -282,10 +300,10 @@ export async function listPatientOnlineCharges(raw: { patientId: string }): Prom
       select: CHARGE_SELECT,
       take: 200,
     });
-    return { ok: true as const, rows };
+    return { ok: true as const, rows, planConsumed: await planConsumedInTx(tx, tenantId, rows, caps, actor) };
   });
   if (!res.ok) return { ok: false, error: res.error };
-  return { ok: true, data: viewsOf(res.rows, caps, actor) };
+  return { ok: true, data: viewsOf(res.rows, caps, actor, null, res.planConsumed) };
 }
 
 type SummaryRow = { paidCents: number; liveCount: number; liveCents: number };
@@ -328,7 +346,7 @@ export async function listOnlineCharges(raw: {
     ? { OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }] }
     : {};
 
-  const { rows, summary } = await runWithRls(tenantId, async (tx: DbClient) => {
+  const { rows, summary, planConsumed } = await runWithRls(tenantId, async (tx: DbClient) => {
     const rows = await tx.onlineCharge.findMany({
       where: { AND: [base, statusWhere, cursorWhere] },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -351,7 +369,8 @@ export async function listOnlineCharges(raw: {
         AND (${practitionerId}::text IS NULL OR c."practitionerId" = ${practitionerId}::text)
         AND (${from}::timestamptz IS NULL OR c."createdAt" >= (${from}::timestamptz AT TIME ZONE 'UTC'))
         AND (${to}::timestamptz IS NULL OR c."createdAt" < (${to}::timestamptz AT TIME ZONE 'UTC'))`;
-    return { rows, summary: s ?? { paidCents: 0, liveCount: 0, liveCents: 0 } };
+    const planConsumed = await planConsumedInTx(tx, tenantId, rows.slice(0, ONLINE_CHARGES_PAGE_SIZE), caps, actor);
+    return { rows, summary: s ?? { paidCents: 0, liveCount: 0, liveCents: 0 }, planConsumed };
   });
 
   const more = rows.length > ONLINE_CHARGES_PAGE_SIZE;
@@ -360,7 +379,7 @@ export async function listOnlineCharges(raw: {
   return {
     ok: true,
     data: {
-      rows: viewsOf(page, caps, actor),
+      rows: viewsOf(page, caps, actor, null, planConsumed),
       nextCursor: more && last ? encodeChargesCursor(last) : null,
       summary: { paidCents: summary.paidCents, liveCount: summary.liveCount, liveCents: summary.liveCents },
     },

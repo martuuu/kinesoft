@@ -8,6 +8,7 @@ import {
 } from "@/lib/portal-documents-internal";
 import { hashKeyPart, rateLimit } from "@/lib/rate-limit";
 import type { PortalDocumentDownloadError } from "@/lib/portal-copy";
+import { clinicDocument } from "@/lib/portal-paths";
 
 /**
  * T4 (C-FC8, FC-D28) · `GET /portal/c/{slug}/documentos/{id}/pdf`: el PDF de un documento compartido, PROXEADO por el
@@ -49,7 +50,8 @@ function failure(
 ): Response {
   if (!(req.headers.get("accept") ?? "").includes("text/html")) return empty(Number(code), headers);
   // `location` relativo (mismo origen por construcción) y sin pasar por `new URL`, que normalizaría un id «..».
-  const location = `/portal/c/${encodeURIComponent(params.slug)}/documentos/${encodeURIComponent(params.id)}?e=${code}`;
+  // PP-UI-TRT: el path sale de `lib/portal-paths` (ratchet de URLs del portal); mismo resultado (slug e id codificados).
+  const location = `${clinicDocument(params.slug, params.id)}?e=${code}`;
   return new Response(null, { status: 303, headers: { "cache-control": "no-store", location } });
 }
 

@@ -16,7 +16,12 @@ async function portalSession(browser: Browser, fx: E2EFixture, viewport: { width
   // El link del mail lleva a /portal/c/<slug>/documentos: sin sesión manda a entrar y recuerda la sección (FC-4i).
   await page.goto(`/portal/c/${fx.slug}/documentos`);
   await expect(page).toHaveURL(new RegExp(`/portal\\?c=${fx.slug}&n=documentos$`));
-  await expect(page.locator('input[type="hidden"][name="n"][value="documentos"]')).toHaveCount(1);
+  // PP-UI-AUTH (W4) borró el form viejo con el `<input hidden name="n">`: el ingreso nuevo lleva la sección en el `next`
+  // de Google/Facebook (apagados en el GoTrue falso) y en el FormData del form de código/link al enviar, así que en esta
+  // pantalla no queda un elemento que la muestre. Lo que se ve: la pantalla de ingreso. Que `?n=documentos` termine en
+  // `next=/portal/c/<slug>/documentos` lo fija `[PP-UI-AUTH*]` (tests/unit/render/pp-ui-auth.test.tsx); que el layout
+  // y la page lleguen acá con la sección, la línea de arriba y `[PP-INT-W4-4]` (integrador de W4).
+  await expect(page.getByRole("heading", { level: 1, name: "Tus turnos y tu tratamiento, en un solo lugar" })).toBeVisible();
   // El GoTrue falso no manda mails: la sesión sale del form de /login (misma cookie que `/auth/confirm`).
   await page.goto(`/login?next=${encodeURIComponent(`/portal/c/${fx.slug}/documentos`)}`);
   await page.getByLabel("Email").fill(fx.portal.email);

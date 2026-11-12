@@ -3,7 +3,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { IconChevL, IconChevR } from "@/components/ui/icons";
 import { cajaHref } from "@/lib/caja-logic";
-import { CAJA_PATH, type CajaPageData, type CajaScopeKind, type CollectedMethod, type PractitionerSettlement, type ShareFlow } from "@/lib/caja-types";
+import { CAJA_CLINIC_ROW_ID, CAJA_PATH, type CajaPageData, type CajaScopeKind, type CollectedMethod, type PractitionerSettlement, type ShareFlow } from "@/lib/caja-types";
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHOD_UNKNOWN } from "@/lib/payment-method";
 import { REVENUE_SOURCE_SHORT_LABEL, type RevenueShareRuleView, type RevenueSource } from "@/lib/revenue-share-types";
 import { formatSharePct } from "@/lib/revenue-share-logic";
@@ -47,6 +47,16 @@ export const CAJA_COPY = {
   rulesTitle: "Reparto vigente",
   rulesEmpty: "Nadie destina un porcentaje de lo cobrado en este día.",
   tableCaption: "Cobrado por profesional",
+  // PP-PLANPAY-b → STAFF3 (H-PPB-1, P5 / P5-b): el pago del plan en la caja. La plata ya está en los números (una vez,
+  // en la cuenta que cobró); esto la nombra para que «Destina» y «Recibe» no parezcan un % que nadie configuró.
+  planTransferTo: (name: string) => `A transferir a ${name}`,
+  planReceiveFrom: (name: string) => `A recibir de ${name}`,
+  planClinicAccount: "Pago del plan (cuenta del consultorio)",
+  planClinicAccountTo: (name: string) => `Pago del plan (cuenta del consultorio) a ${name}`,
+  planCollected: "Pagos de planes cobrados",
+  planRealized: "Sesiones del plan atendidas",
+  planPending: "Pagos de planes por realizar",
+  clinicRowMeta: "Pagos de planes con la cuenta del consultorio",
 } as const;
 
 const TZ = "America/Argentina/Buenos_Aires";
@@ -162,17 +172,70 @@ function PeriodNav({ data }: { data: CajaPageData }) {
 
 // ─── Tabla por profesional ───────────────────────────────────────────────────
 
+/**
+ * Una línea por cada parte de un flujo (puro, lo testea `cf2-caja-view`): el % del reparto («a B» / «de A») y, aparte,
+ * la plata de un pago del plan (H-PPB-1): cuenta de otro profesional → «A transferir a B» / «A recibir de A»; cuenta del
+ * consultorio → «Pago del plan (cuenta del consultorio)», sin «A transferir» (P5-b). Con plan, cada parte lleva su monto:
+ * un solo total mezclaría un % con plata que solo se está pasando de cuenta.
+ */
+export function flowLines(f: ShareFlow, prefix: "a" | "de", many: boolean): { key: string; text: string; plan: boolean }[] {
+  const planCents = f.plan?.cents ?? 0;
+  const shareCents = f.cents - planCents;
+  const out: { key: string; text: string; plan: boolean }[] = [];
+  if (shareCents > 0 || planCents === 0) {
+    const amount = many || planCents > 0 ? ` · ${formatARS(shareCents)}` : "";
+    out.push({ key: "share", text: `${prefix} ${f.practitionerName}${amount}`, plan: false });
+  }
+  if (f.plan && planCents > 0) {
+    const label =
+      f.plan.account === "clinic"
+        ? prefix === "a"
+          ? CAJA_COPY.planClinicAccountTo(f.practitionerName)
+          : CAJA_COPY.planClinicAccount
+        : prefix === "a"
+          ? CAJA_COPY.planTransferTo(f.practitionerName)
+          : CAJA_COPY.planReceiveFrom(f.practitionerName);
+    out.push({ key: "plan", text: `${label} · ${formatARS(planCents)}`, plan: true });
+  }
+  return out;
+}
+
 function Flows({ flows, prefix }: { flows: readonly ShareFlow[]; prefix: "a" | "de" }) {
   if (flows.length === 0) return null;
   return (
     <span className={styles.flows}>
-      {flows.map((f) => (
-        <span key={f.practitionerId} className={styles.flow}>
-          {prefix} {f.practitionerName}
-          {flows.length > 1 ? ` · ${formatARS(f.cents)}` : null}
+      {flows.flatMap((f) =>
+        flowLines(f, prefix, flows.length > 1).map((l) => (
+          <span key={`${f.practitionerId}-${l.key}`} className={styles.flow} data-plan-flow={l.plan ? "" : undefined}>
+            {l.text}
+          </span>
+        ))
+      )}
+    </span>
+  );
+}
+
+/** Líneas del pago del plan de una fila o del total (H-PPB-1), solo las que no son cero. Puro. */
+export function planLines(r: Pick<PractitionerSettlement, "planCollectedCents" | "planRealizedCents" | "planPendingCents">): string[] {
+  const out: string[] = [];
+  if ((r.planCollectedCents ?? 0) > 0) out.push(`${CAJA_COPY.planCollected} ${formatARS(r.planCollectedCents!)}`);
+  if ((r.planRealizedCents ?? 0) > 0) out.push(`${CAJA_COPY.planRealized} ${formatARS(r.planRealizedCents!)}`);
+  // «Por realizar» es stock al cierre (hallazgo 120): informativo, no suma ni resta en el neto.
+  if ((r.planPendingCents ?? 0) > 0) out.push(`${CAJA_COPY.planPending} ${formatARS(r.planPendingCents!)}`);
+  return out;
+}
+
+function PlanLines({ row }: { row: Parameters<typeof planLines>[0] }) {
+  const lines = planLines(row);
+  if (lines.length === 0) return null;
+  return (
+    <>
+      {lines.map((l) => (
+        <span key={l} className={styles.meta} data-plan-line="">
+          {l}
         </span>
       ))}
-    </span>
+    </>
   );
 }
 
@@ -185,11 +248,16 @@ function Amount({ cents, label, className }: { cents: number; label: string; cla
 }
 
 function SettlementRow({ row, sources }: { row: PractitionerSettlement; sources: readonly RevenueSource[] }) {
+  // P5-a: la fila «Consultorio» junta los pagos de planes cobrados con la cuenta del consultorio. No es un profesional:
+  // no tiene reglas de reparto propias y lo que «destina» es solo plata de planes que atendió otro.
+  const clinic = row.practitionerId === CAJA_CLINIC_ROW_ID;
   return (
-    <tr>
+    <tr data-clinic-row={clinic ? "" : undefined}>
       <th scope="row" className={styles.cellName}>
         <span className={styles.name}>{row.practitionerName}</span>
         <span className={styles.meta}>{cobros(row.count)}</span>
+        {clinic ? <span className={styles.meta}>{CAJA_COPY.clinicRowMeta}</span> : null}
+        <PlanLines row={row} />
       </th>
       {sources.map((s) => (
         <Amount key={s} cents={row.bySource[s]} label={REVENUE_SOURCE_SHORT_LABEL[s]} className={styles.cellSource} />
@@ -239,6 +307,7 @@ function SettlementTable({ data }: { data: CajaPageData }) {
               <th scope="row" className={styles.cellName}>
                 <span className={styles.name}>Total</span>
                 <span className={styles.meta}>{cobros(t.count)}</span>
+                <PlanLines row={t} />
               </th>
               {sources.map((s) => (
                 <Amount key={s} cents={t.bySource[s]} label={REVENUE_SOURCE_SHORT_LABEL[s]} className={styles.cellSource} />

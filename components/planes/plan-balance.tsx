@@ -36,14 +36,14 @@ export type PlanBalanceProps = {
 };
 
 export type PlanBalanceItem = {
-  key: "agreed" | "accrued" | "collected" | "inProcess" | "pending" | "credit" | "settled";
+  key: "agreed" | "accrued" | "collected" | "inProcess" | "pending" | "credit" | "advance" | "settled";
   label: string;
   value: string;
   tone: "navy" | "lime" | "sky" | "warn";
 };
 
 /** Filas visibles del saldo, en orden (puro: lo testea `facturacion-plan.test.tsx`). */
-export function planBalanceItems(balance: PlanBalanceDTO): PlanBalanceItem[] {
+export function planBalanceItems(balance: PlanBalanceDTO, status?: ProgramStatusValue | null): PlanBalanceItem[] {
   const items: PlanBalanceItem[] = [
     {
       key: "agreed",
@@ -57,14 +57,28 @@ export function planBalanceItems(balance: PlanBalanceDTO): PlanBalanceItem[] {
   if (balance.inProcessCents > 0) {
     items.push({ key: "inProcess", label: "En proceso", value: formatARS(balance.inProcessCents), tone: "sky" });
   }
-  items.push(balanceOutcome(balance));
+  items.push(balanceOutcome(balance, status));
   return items;
 }
 
+/**
+ * PP-STAFF3 (P3 del gate, §10.3 de PLANPAY: «en el staff queda como hoy, más la línea "Pagado por adelantado"»): con
+ * el pago del plan, lo cobrado de más contra lo REALIZADO casi siempre es plata adelantada de sesiones que todavía no se
+ * hicieron, no un «a favor» que haya que devolver. Es adelanto si el plan sigue abierto (no CANCELLED), tiene precio y
+ * lo cobrado NO supera lo pactado (`overpaidCents` = 0). Sin `status` (callers viejos) no se decide: queda «a favor».
+ */
+export function isAdvancePayment(balance: PlanBalanceDTO, status?: ProgramStatusValue | null): boolean {
+  if (!status || status === "CANCELLED") return false;
+  return balance.creditCents > 0 && balance.agreedCents != null && (balance.overpaidCents ?? 0) === 0;
+}
+
 /** La cara que no es cero: pendiente, a favor, o al día. */
-export function balanceOutcome(balance: PlanBalanceDTO): PlanBalanceItem {
+export function balanceOutcome(balance: PlanBalanceDTO, status?: ProgramStatusValue | null): PlanBalanceItem {
   if (balance.pendingCents > 0) {
     return { key: "pending", label: "Pendiente", value: formatARS(balance.pendingCents), tone: "warn" };
+  }
+  if (isAdvancePayment(balance, status)) {
+    return { key: "advance", label: "Pagado por adelantado", value: formatARS(balance.creditCents), tone: "sky" };
   }
   if (balance.creditCents > 0) {
     return { key: "credit", label: "A favor del paciente", value: formatARS(balance.creditCents), tone: "sky" };
@@ -77,7 +91,8 @@ export function planBalanceNotes(balance: PlanBalanceDTO, status?: ProgramStatus
   const notes: string[] = [];
   if (status === "CANCELLED") notes.push("Plan cancelado: el pactado es lo realizado.");
   if (balance.inProcessCents > 0) notes.push("«En proceso» es un pago autorizado que todavía no se acreditó.");
-  if (balance.creditCents > 0) notes.push("El reintegro de lo que está a favor se hace a mano.");
+  // Un adelanto del plan no se reintegra: cubre las sesiones que vienen (PP-STAFF3).
+  if (balance.creditCents > 0 && !isAdvancePayment(balance, status)) notes.push("El reintegro de lo que está a favor se hace a mano.");
   if (balance.insurerPaidBookings > 0) {
     const n = balance.insurerPaidBookings;
     notes.push(
@@ -96,7 +111,7 @@ const TONE: Record<PlanBalanceItem["tone"], string> = {
 
 export function PlanBalance({ balance, status, variant = "full", style }: PlanBalanceProps) {
   if (variant === "compact") {
-    const out = balanceOutcome(balance);
+    const out = balanceOutcome(balance, status);
     return (
       <span
         data-testid="plan-balance"
@@ -110,7 +125,7 @@ export function PlanBalance({ balance, status, variant = "full", style }: PlanBa
       </span>
     );
   }
-  const items = planBalanceItems(balance);
+  const items = planBalanceItems(balance, status);
   const notes = planBalanceNotes(balance, status);
   return (
     <div data-testid="plan-balance" data-variant="full" style={{ display: "flex", flexDirection: "column", gap: 8, ...style }}>

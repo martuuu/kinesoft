@@ -132,4 +132,11 @@ export type PublicPaymentLink = {
   expiresAt: string;
   checkoutUrl: string | null;
   receipt: { operationId: string; approvedAtLabel: string; methodLabel: string } | null;
+  /**
+   * PP H-PAY-2 (C-PP-M1): «Volver a <Consultorio>» de un link que armó el PORTAL (key `portal:`), a donde vino el
+   * paciente: Pagos del consultorio (paciente con cuenta) o la gestión del turno (invitado). null en los links del staff:
+   * quien lo abre puede no tener cuenta, y el link no dice de quién es. Sin datos del paciente: el slug público y el id
+   * opaco del turno (la gestión pide además su cookie).
+   */
+  back?: { label: string; href: string } | null;
 };

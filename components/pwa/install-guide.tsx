@@ -54,6 +54,12 @@ export type InstallGuideProps = {
    * la X estaba elegida. Abierta a pedido («Instalar la app») el foco queda como siempre.
    */
   focusPanel?: boolean;
+  /**
+   * [PP-UI-PERFIL] H-PWA-7: nombre de la app que se instala. En el portal de un consultorio la app se llama como él
+   * (manifest del consultorio, D-PP-16) y el título no puede prometer otra. Opcional y retrocompatible: sin la prop,
+   * `BRAND_NAME` como siempre (C-MB2-INSTALL).
+   */
+  appName?: string;
 };
 
 // El SSR del portal (PP) renderiza la guía: `useLayoutEffect` en el server avisa. En el cliente sí va layout (centrar
@@ -96,6 +102,7 @@ export function InstallGuide({
   host = "",
   copyLink = copyCurrentLink,
   focusPanel = false,
+  appName,
 }: InstallGuideProps) {
   const uid = useId();
   const detectedTab = installTabOf(detected);
@@ -160,7 +167,7 @@ export function InstallGuide({
           <KineLogo size={44} markOnly />
         </span>
         <div className={styles.headText}>
-          {showTitle && <h2 className={styles.title}>{INSTALL_COPY.title}</h2>}
+          {showTitle && <h2 className={styles.title}>{appName ? `Instalá ${appName}` : INSTALL_COPY.title}</h2>}
           <p className={styles.lead}>{INSTALL_COPY.lead}</p>
         </div>
       </header>

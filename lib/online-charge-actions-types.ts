@@ -54,7 +54,17 @@ export type RefundOnlineChargeInput = { chargeId: string };
 export type RefundOnlineChargeResult = { state: "refunded" | "requested"; amountCents: number; imputedTargetReopened: boolean };
 
 /** Qué puede hacer el viewer con un cobro (lo arma `chargeViewOf`; `OnlineChargeView.actions`). */
-export type ChargeActionsView = { impute: boolean; refund: RefundPermission; refundPending: boolean };
+export type ChargeActionsView = {
+  impute: boolean;
+  refund: RefundPermission;
+  refundPending: boolean;
+  /**
+   * [PP-STAFF3] Hallazgo 107: el viewer PODRÍA reintegrar (`refund` ≠ null) pero la regla del pago del plan lo impide
+   * (`plan-consumed`: hay sesiones realizadas, P1). La UI pinta el botón DESHABILITADO con `REFUND_COPY.planConsumed`
+   * antes de pedir la verificación en dos pasos. Opcional: los fixtures previos a PP no lo traen (= sin bloqueo).
+   */
+  refundBlocked?: "plan-consumed" | null;
+};
 
 /**
  * La imputación vista desde el cobro (`out`: «Imputado al turno del …») o desde el turno destino (`in`: «Pago del turno

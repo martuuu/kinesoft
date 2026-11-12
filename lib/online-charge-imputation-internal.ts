@@ -118,6 +118,8 @@ type ChargeFactsRow = {
   mpStatus: string | null;
   mpPaymentId: string | null;
   rawPayload: unknown;
+  /** M28: pago del plan (H-STAFF3-1: bloquea la imputación con copy, antes del UPDATE). */
+  programId: string | null;
 };
 
 /**
@@ -145,6 +147,7 @@ function sourceFactsOf(c: ChargeFactsRow, s: SourceRow | null): ImputationSource
     refundedCents: flags.refundedCents,
     refundState: flags.refundState,
     portalRefundOpen: flags.portalRefundOpen,
+    programId: c.programId,
   };
 }
 
@@ -185,7 +188,7 @@ export async function imputationTargetsInTx(
   >`
     SELECT c."id", c."status"::text AS "status", c."kind"::text AS "kind", c."amountCents", c."practitionerId", c."patientId",
       c."bookingId", c."imputedBookingId", c."imputedKind"::text AS "imputedKind", c."mpStatus", c."mpPaymentId", c."approvedAt",
-      c."rawPayload", u."fullName" AS "practitionerName",
+      c."rawPayload", c."programId", u."fullName" AS "practitionerName",
       s."status"::text AS "sourceStatus", s."paymentStatus"::text AS "sourcePaymentStatus",
       s."copagoPaymentMethod"::text AS "sourceMethod", s."copagoCollectedById" AS "sourceCollectedById",
       s."scheduledFor" AS "sourceScheduledFor"
@@ -399,7 +402,7 @@ export async function imputeChargeInTx(
   // 2. Cobro, después los hechos de los turnos.
   const [c] = await tx.$queryRaw<ChargeFactsRow[]>`
     SELECT "status"::text AS "status", "kind"::text AS "kind", "amountCents", "practitionerId", "patientId", "bookingId",
-      "imputedBookingId", "imputedKind"::text AS "imputedKind", "mpStatus", "mpPaymentId", "rawPayload"
+      "imputedBookingId", "imputedKind"::text AS "imputedKind", "mpStatus", "mpPaymentId", "rawPayload", "programId"
     FROM "OnlineCharge" WHERE "id" = ${o.chargeId} AND "tenantId" = ${tenantId} FOR UPDATE`;
   if (!c) return { kind: "blocked", reason: "not-found" };
   const rows = await tx.$queryRaw<BookingFactsRow[]>`

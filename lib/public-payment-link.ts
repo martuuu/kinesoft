@@ -28,6 +28,8 @@ import { publicSurfacesOpenFor } from "@/lib/public-booking-internal";
 import { buildMpReceipt } from "@/lib/mp-receipt";
 import { publicLinkStatus } from "@/lib/payment-links-logic";
 import { PublicPaymentTokenSchema, type PublicPaymentLink } from "@/lib/payment-links-types";
+import { parsePortalChargeKey } from "@/lib/portal-payments-logic";
+import { bookingManage, clinicPayments } from "@/lib/portal-paths";
 
 /** C-TP9: 60 por minuto por IP. */
 const PUBLIC_RATE = { limit: 60, windowMs: 60_000 } as const;
@@ -57,7 +59,11 @@ export async function getPublicPaymentLink(token: string): Promise<PublicPayment
       booking: { select: { status: true, paymentStatus: true } },
       mpAccount: { select: { kind: true } },
       practitioner: { select: { user: { select: { fullName: true } } } },
-      tenant: { select: { name: true, ...TENANT_ACCESS_SELECT } },
+      tenant: { select: { name: true, slug: true, ...TENANT_ACCESS_SELECT } },
+      // PP H-PAY-2: solo para armar «Volver a <Consultorio>»; ninguno de los tres sale en el DTO.
+      idempotencyKey: true,
+      createdByUserId: true,
+      bookingId: true,
     },
   });
   if (!c || c.origin !== "LINK") return null;
@@ -88,5 +94,31 @@ export async function getPublicPaymentLink(token: string): Promise<PublicPayment
     expiresAt: c.expiresAt.toISOString(),
     checkoutUrl: status === "payable" ? c.checkoutUrl : null,
     receipt: receipt ? { operationId: receipt.operationId, approvedAtLabel: receipt.approvedAtLabel, methodLabel: receipt.methodLabel } : null,
+    back: backOf(c),
   };
+}
+
+/**
+ * Copia de `PORTAL_GUEST_CREATOR` (`lib/portal-payments-internal.ts`): importar ese módulo acá arrastraba al server de
+ * `/pagar` la identidad del portal, las cookies y los núcleos de PAY solo por un string. La paridad la fija
+ * `[PP-UI-PAY-U6]` (tests/unit/pp-ui-pay.test.ts). Un `"use server"` solo exporta funciones async: no se exporta.
+ */
+const PORTAL_GUEST_CREATOR_COPY = "portal-guest";
+
+/**
+ * PP H-PAY-2 (literal del handoff de PAY): un link del PORTAL vuelve a donde vino el paciente. El invitado
+ * (`PORTAL_GUEST_CREATOR`) a la gestión de su turno (`/booking/<id>/gestionar`, su cookie `ks_bm` dura ≤ 1 h); el
+ * paciente con cuenta, a Pagos del consultorio (turno o «Pagar el plan»: el layout del portal le pide ingresar si la
+ * sesión venció). Un link del staff no tiene «Volver»: lo abre cualquiera a quien se lo reenvíen.
+ */
+function backOf(c: {
+  idempotencyKey: string | null;
+  createdByUserId: string | null;
+  bookingId: string | null;
+  tenant: { name: string; slug: string };
+}): PublicPaymentLink["back"] {
+  if (!c.idempotencyKey || parsePortalChargeKey(c.idempotencyKey) == null) return null;
+  const label = `Volver a ${c.tenant.name}`;
+  if (c.createdByUserId === PORTAL_GUEST_CREATOR_COPY) return c.bookingId ? { label, href: bookingManage(c.bookingId) } : null;
+  return { label, href: clinicPayments(c.tenant.slug) };
 }

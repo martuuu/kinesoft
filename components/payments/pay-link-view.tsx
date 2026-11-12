@@ -184,6 +184,17 @@ export function PayLinkView({ link, r, resetHref }: { link: PublicPaymentLink | 
       )}
 
       {polling && <PayLinkPoller active resetHref={resetHref} />}
+
+      {/* PP H-PAY-2: un link del portal vuelve a Pagos (paciente) o a la gestión del turno (invitado). En todos los
+          estados (también «procesando» y «pagado»): es el camino de vuelta de las `back_urls` de Mercado Pago. Un `<a>`
+          y no `next/link`: Pagos es otro grupo de rutas (otro layout) y no tiene sentido prefetchearlo desde acá. */}
+      {link?.back && (
+        <p className={s.note} style={{ marginTop: 16, textAlign: "center" }}>
+          <a href={link.back.href} className="k-link" data-pay-back="" style={{ display: "inline-flex", alignItems: "center", minHeight: 44 }}>
+            {link.back.label}
+          </a>
+        </p>
+      )}
     </BookingFrame>
   );
 }

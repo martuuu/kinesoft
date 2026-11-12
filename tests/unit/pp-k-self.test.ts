@@ -606,10 +606,12 @@ describe("[PP-K-SELF] copy", () => {
       walk(rescheduleContactNote({ kind: "contact", reason: r }, { clinicName: "X", rescheduleMinMinutes: 60 }));
     }
     walk(notifySheetBody("X"));
+    walk(COPY.RESCHEDULE_NOT_ALLOWED_COPY); // integrador de W4: suelto para el bundle de «Cambiar día y horario»
     walk(notifiedNote({ clinicName: "X", notifiedAtIso: now.toISOString(), now, isPlanBooking: false }));
     // Las funciones exportadas existen todas (si se suma una, que entre en este barrido).
     expect(Object.keys(COPY).sort()).toEqual(
       [
+        "RESCHEDULE_NOT_ALLOWED_COPY",
         "SELF_SERVICE_COPY",
         "cancelContactNote",
         "cancelSheetBody",

@@ -24,6 +24,14 @@ import type {
   SelfServiceState,
 } from "@/lib/portal-self-service-types";
 
+/**
+ * `errors.notAllowed` suelto (integrador de W4): «Cambiar día y horario» del portal (`reschedule-flow.tsx`) lo muestra
+ * del lado del cliente y es lo ÚNICO de `errors` que necesita. Importando el string y no `SELF_SERVICE_COPY.errors`,
+ * webpack no mete los otros seis textos de error en esa ruta (`/portal/c/[slug]/turnos/[id]/reprogramar` está en el
+ * techo de 125 kB del portal). Mismo texto: `errors.notAllowed` lo referencia.
+ */
+export const RESCHEDULE_NOT_ALLOWED_COPY = "Este turno ya no se puede cambiar desde acá. Escribile al consultorio.";
+
 /** Copy fijo. Los textos con datos son funciones (abajo). */
 export const SELF_SERVICE_COPY = {
   actions: {
@@ -97,7 +105,7 @@ export const SELF_SERVICE_COPY = {
     limitReached: "Ya hiciste los cambios que se pueden hacer desde acá. Escribile al consultorio.",
     /** CXL: la tx vuelve a decidir `notify` por A1 (la hoja de cancelar que vio el paciente quedó vieja). */
     rescheduledLate: "Como cambiaste este turno fuera del plazo para cancelar, ya no se puede cancelar desde acá. Avisale al consultorio.",
-    notAllowed: "Este turno ya no se puede cambiar desde acá. Escribile al consultorio.",
+    notAllowed: RESCHEDULE_NOT_ALLOWED_COPY,
     generic: "No pudimos hacerlo. Probá de nuevo en un rato; si es urgente, escribile al consultorio.",
   },
 } as const;

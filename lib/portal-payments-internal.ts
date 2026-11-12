@@ -73,8 +73,11 @@ type Tx = Prisma.TransactionClient;
 /** `createdByUserId` del link que crea un invitado (sin cuenta). Valor fijo: nunca un email ni nada del paciente. */
 export const PORTAL_GUEST_CREATOR = "portal-guest";
 
-/** Tope por ficha: 20 hojas confirmadas cada 10 minutos (cada una puede abrir una preferencia en Mercado Pago). */
-const PAY_RATE = { limit: 20, windowMs: 10 * 60_000 } as const;
+/**
+ * Tope por ficha: 20 hojas confirmadas cada 10 minutos (cada una puede abrir una preferencia en Mercado Pago). UI-PAY
+ * (W4) lo reusa con la MISMA clave para «Pagar el plan»: un solo cupo por ficha, pague turnos o el plan.
+ */
+export const PAY_RATE = { limit: 20, windowMs: 10 * 60_000 } as const;
 
 // ── Quién paga ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -627,7 +630,8 @@ export type PortalPaymentsDTO = {
   inProcessCents: number;
 };
 
-const HISTORY_SELECT = {
+/** UI-PAY (W4): exportado para el comprobante (`pagos/<id>`), que proyecta UN cobro igual que el historial. */
+export const HISTORY_SELECT = {
   id: true,
   origin: true,
   kind: true,
@@ -647,7 +651,7 @@ const HISTORY_SELECT = {
   booking: { select: { scheduledFor: true } },
 } satisfies Prisma.OnlineChargeSelect;
 
-type HistoryRow = Prisma.OnlineChargeGetPayload<{ select: typeof HISTORY_SELECT }>;
+export type HistoryRow = Prisma.OnlineChargeGetPayload<{ select: typeof HISTORY_SELECT }>;
 
 /** Título de un cobro del turnero (no tiene concepto): misma forma que C-PP6, sin servicio. */
 function historyTitle(c: HistoryRow): string {
@@ -657,7 +661,7 @@ function historyTitle(c: HistoryRow): string {
   return at ? portalChargeConcept("REST", at).replace(/^Saldo del turno/, "Turno") : "Turno";
 }
 
-function historyOf(c: HistoryRow): PortalPaymentsDTO["history"][number] {
+export function historyOf(c: HistoryRow): PortalPaymentsDTO["history"][number] {
   const r =
     c.status === "PAID" || c.status === "REFUNDED"
       ? buildMpReceipt({

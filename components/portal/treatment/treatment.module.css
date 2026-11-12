@@ -1,0 +1,471 @@
+/*
+ * [PP-UI-TRT] «Tratamiento» del portal (prototipo `design_source/pp0/consultorio.html`: .plan-card, .pips, .ex-row,
+ * .thumb, .video, .chips, .steps-ol, .paper). Solo tokens de app/globals.css; la paleta del consultorio llega por
+ * `data-palette` del shell (remapea --sky-*). Lo común de las pantallas (título, tarjeta, botón, vacío) sale de
+ * `components/portal/clinic/clinic.module.css` (UI-CLI).
+ */
+
+/* ── Grilla de escritorio (PP0-g): dos columnas cuando el MARCO mide ≥ 900 (container query del shell) ── */
+.grid {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.col {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  min-width: 0;
+}
+
+/* ── Encabezados de sección ── */
+.secH {
+  margin: 0;
+  padding: 8px 4px 8px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.listH {
+  margin: 0;
+  padding: 0 6px 8px;
+  color: var(--navy-500);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.listH + * {
+  margin-top: 0;
+}
+.listGap {
+  padding-top: 16px;
+}
+.seeAll {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--sky-700);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.secRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ── Plan ── */
+.plan {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+.planTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.eyebrow {
+  color: var(--navy-500);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.planTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.muted {
+  margin: 0;
+  color: var(--navy-500);
+  font-size: 14px;
+}
+.count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--navy-500);
+}
+.count b {
+  color: var(--navy-900);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.pips {
+  /* Las columnas (una por sesión) van en el `style` del componente. */
+  display: grid;
+  gap: 4px;
+}
+.pips i {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--sky-100);
+}
+.pips i[data-s="done"] {
+  background: var(--sky-700);
+}
+.pips i[data-s="next"] {
+  background: var(--sky-300);
+}
+.bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--sky-100);
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--sky-700);
+}
+.next {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+.nextRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.nextRow + .nextRow {
+  border-top: 1px solid var(--line);
+}
+
+/* ── Filas (ejercicios y documentos) ── */
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-card);
+}
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 12px 16px;
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+a.row:active {
+  background: color-mix(in srgb, var(--navy-900) 4%, transparent);
+}
+li + li > .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 60px;
+  height: 1px;
+  background: var(--line);
+}
+/* Separador después de la miniatura de 64 (16 + 64 + 14), como el prototipo (.ex-row). */
+li + li > .row[data-kind="exercise"]::before {
+  left: 94px;
+}
+.rowMain {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+.rowTitle {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.rowSub {
+  color: var(--navy-500);
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+.chev {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--navy-200);
+}
+.ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+.ico svg {
+  width: 19px;
+  height: 19px;
+}
+.thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: linear-gradient(140deg, var(--sky-200), var(--sky-500));
+  color: var(--card-bg);
+}
+.thumb[data-media="none"] {
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+.thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.thumb svg {
+  width: 26px;
+  height: 26px;
+}
+.play {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--navy-900) 45%, transparent);
+}
+.play svg {
+  width: 14px;
+  height: 14px;
+  margin-left: 2px;
+}
+.new {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--sky-100);
+  color: var(--sky-800);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+/* ── Detalle del ejercicio ── */
+.detail {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 720px;
+  padding-top: 8px;
+}
+.media {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--navy-900) 6%, transparent);
+}
+.media[data-kind="youtube"] {
+  aspect-ratio: 16 / 9;
+}
+.media iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.media video,
+.media img {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+}
+.detailTitle {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  font-size: 14px;
+  font-weight: 600;
+}
+.howH {
+  margin: 0 0 12px;
+  color: var(--navy-500);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: s;
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 1.5;
+  counter-increment: s;
+}
+.steps li::before {
+  content: counter(s);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--sky-100);
+  color: var(--sky-800);
+  font-size: 13px;
+  font-weight: 700;
+}
+.para {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+.quote {
+  margin: 0;
+  padding: 14px 16px;
+  border-left: 4px solid var(--sky-600);
+  border-radius: 16px;
+  background: var(--sky-50);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+/* ── Documento ── */
+.doc {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 640px;
+  padding-top: 8px;
+}
+.docTitle {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.paper {
+  padding: 22px 18px;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  background: var(--card-bg);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--navy-900) 12%, transparent);
+}
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.alert svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* ── Vacío y error ── */
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 32px 20px;
+  text-align: center;
+}
+.empty h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.empty p {
+  max-width: 320px;
+  margin: 0;
+  color: var(--navy-500);
+  font-size: 15px;
+}
+.emptyIco {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 6px;
+  border-radius: 24px;
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+.emptyIco svg {
+  width: 34px;
+  height: 34px;
+}
+.emptyIco[data-tone="danger"] {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+@container (min-width: 900px) {
+  .grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+  }
+  .detailTitle {
+    font-size: 32px;
+  }
+}

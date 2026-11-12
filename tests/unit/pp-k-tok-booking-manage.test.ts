@@ -397,12 +397,42 @@ describe("[PP-KTOK9] headers de la cookie y de la respuesta", () => {
     expect(() => bookingManageSetCookieHeader(B, "x; Path=/", 60)).toThrow();
     expect(() => bookingManageLinkPath("a b", sign())).toThrow();
   });
-  it("headers del GET: sin referrer, noindex, sin cache", () => {
+  it("headers del GET: noindex, sin cache (el no-referrer viene de next.config: [PP-INT-W4-2])", () => {
     expect(BOOKING_MANAGE_RESPONSE_HEADERS).toMatchObject({
-      "Referrer-Policy": "no-referrer",
       "X-Robots-Tag": "noindex, nofollow",
       "Cache-Control": "no-store",
     });
+    // Si la route lo mandara también, Next lo agrega DESPUÉS del de la config: dos valores en la respuesta.
+    expect(BOOKING_MANAGE_RESPONSE_HEADERS).not.toHaveProperty("Referrer-Policy");
+  });
+});
+
+/**
+ * [PP-INT-W4-2] H-RSC-UI-2 (C-PP4: `Referrer-Policy: no-referrer` en el canje, el `.ics` y las pages de gestión). Vive
+ * en `next.config.mjs`: la ÚLTIMA entrada de `headers()` que matchea el path y pone la clave es la que gana (así reemplaza
+ * a la global `strict-origin-when-cross-origin`); el E2E `[PP-UI-RSC-E2E]` pide el valor exacto en la respuesta real.
+ */
+describe("[PP-INT-W4-2] Referrer-Policy de la gestión del invitado en next.config", () => {
+  type Rule = { source: string; headers: { key: string; value: string }[] };
+  /** Valor efectivo como lo resuelve Next 14 (`resolve-routes`: por clave, gana la última entrada que matchea). */
+  function effective(rules: Rule[], path: string, key: string): string | undefined {
+    const toRe = (src: string) =>
+      new RegExp(`^${src.replace("/(.*)", "/.*").replace(/:path\*/g, ".*").replace(/:[a-z]+/g, "[^/]+")}$`);
+    let v: string | undefined;
+    for (const r of rules) if (toRe(r.source).test(path)) v = r.headers.find((h) => h.key === key)?.value ?? v;
+    return v;
+  }
+  it("canje, .ics, gestionar y reprogramar → no-referrer; el resto sigue con la global", async () => {
+    vi.doMock("@sentry/nextjs/config", () => ({ withSentryConfig: (cfg: object) => cfg }));
+    const mod = await import("../../next.config.mjs");
+    const rules = await (mod.default as { headers: () => Promise<Rule[]> }).headers();
+    expect(rules[0].source).toBe("/(.*)");
+    for (const p of ["/booking/b1/gestionar", "/booking/b1/gestionar/canje", "/booking/b1/reprogramar", "/booking/b1/ics"]) {
+      expect(effective(rules, p, "Referrer-Policy"), p).toBe("no-referrer");
+    }
+    for (const p of ["/booking/b1", "/c/kine/booking", "/portal", "/booking/b1/gestionar/otra"]) {
+      expect(effective(rules, p, "Referrer-Policy"), p).toBe("strict-origin-when-cross-origin");
+    }
   });
 });
 

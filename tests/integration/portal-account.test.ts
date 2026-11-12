@@ -12,7 +12,7 @@
  *   - gate por módulo: en Clínica general (sin `planes`) no hay sección de planes aunque haya filas legacy;
  *   - la UI formatea con `formatARS` y fechas en hora AR (corre en TZ=UTC: un turno a las 02:30Z es del día anterior).
  *
- * Símbolos reales (`getPortalAccount`, `AccountStatement`); solo se mockea la sesión de Supabase (tests/helpers/actor.ts).
+ * Símbolos reales (`getPortalAccount`, `PaymentsView` de la pestaña Pagos, PP UI-PAY); solo se mockea la sesión de Supabase (tests/helpers/actor.ts).
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { PrismaClient } from "@prisma/client";
@@ -20,7 +20,8 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getPortalAccount } from "@/lib/portal-account";
-import { AccountStatement } from "@/components/portal/account-statement";
+import { PaymentsView } from "@/components/portal/payments/payments-view";
+import { toARDateKey } from "@/lib/datetime-ar";
 import { formatARS } from "@/lib/format";
 import type { PortalAccountDTO } from "@/lib/portal-account-types";
 import {
@@ -361,21 +362,42 @@ describe.skipIf(!RUN)("[P4-S24p] portal · estado de cuenta", () => {
   });
 
   it("[P4-S24p] la UI usa formatARS y fechas AR (TZ=UTC)", async () => {
+    // PP UI-PAY (W4): el estado de cuenta se pinta en la pestaña Pagos (`PaymentsView`, P3). Lo de ES4 que sigue
+    // valiendo: montos con `formatARS`, «A confirmar» en vez de $ 0, y fechas en hora AR aunque el host esté en UTC.
     asUser(me.id);
     const acc: PortalAccountDTO = (await getPortalAccount(K.slug))!;
+    const now = new Date();
     const html = renderToStaticMarkup(
-      createElement(AccountStatement, { account: acc, vertical: "KINESIOLOGY", showPlans: true, nowMs: Date.now() })
+      createElement(PaymentsView, {
+        slug: K.slug,
+        // El historial de Mercado Pago es de PAY (pp-pay.test.ts); acá un cobro sintético a las 02:30Z solo para la fecha.
+        payments: {
+          account: acc,
+          payable: [],
+          history: [
+            { id: "c1", title: "Seña del turno", status: "PAID", amountCents: 250_000, at: tzBookingAt.toISOString(), refundedAt: null, receipt: null, bookingId: null },
+          ],
+          inProcessCents: 0,
+        },
+        offers: {},
+        planOfBooking: {},
+        onlineOpen: false,
+        contact: null,
+        action: "/x",
+        error: null,
+        now,
+      })
     );
-    expect(html).toContain(formatARS(250_000)); // pendiente total y turno cobrado
+    expect(html).toContain(formatARS(250_000)); // «Te falta pagar» (plan 1.000 + suelto 1.500) y el cobro del historial
     expect(html).toContain(formatARS(300_000)); // pactado del plan
-    expect(html).toContain("A confirmar en el consultorio");
-    expect(html).toContain("Pago en proceso");
-    expect(html).toContain("A pagar");
+    expect(html).toContain("A confirmar en el consultorio"); // el suelto de la OS sin copago
+    expect(html).toContain("Turnos atendidos sin pagar");
     expect(html).not.toContain("250000");
-    // 02:30Z → día anterior en AR. Con la fecha UTC del host mostraría otro día.
-    const opts: Intl.DateTimeFormatOptions = { day: "2-digit", month: "short", year: "numeric" };
-    const ar = tzBookingAt.toLocaleDateString("es-AR", { ...opts, timeZone: "America/Argentina/Buenos_Aires" });
-    const utc = tzBookingAt.toLocaleDateString("es-AR", { ...opts, timeZone: "UTC" });
+    // 02:30Z → día anterior en AR. Con el día UTC del host mostraría otro.
+    const MON = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    const arKey = toARDateKey(tzBookingAt);
+    const ar = `${Number(arKey.slice(8, 10))} ${MON[Number(arKey.slice(5, 7)) - 1]} · Mercado Pago`;
+    const utc = `${tzBookingAt.getUTCDate()} ${MON[tzBookingAt.getUTCMonth()]} · Mercado Pago`;
     expect(ar).not.toBe(utc);
     expect(html).toContain(ar);
     expect(html).not.toContain(utc);

@@ -22,7 +22,7 @@ vi.mock("@/lib/session-user", () => ({ getSessionUser: async () => null }));
 
 import { groupFor } from "../../scripts/bundle-groups.mjs";
 import { AuthShell } from "@/components/auth/auth-shell";
-import PortalLayout from "@/app/(portal)/portal/layout";
+import { PortalSignInFoot } from "@/components/portal/auth/portal-sign-in";
 import { PublicBookingWizard } from "@/components/booking/public-booking-wizard";
 import { BookingFrame, BookingUnavailable } from "@/components/booking/booking-unavailable";
 import { DirectoryShell } from "@/components/directory/directory-shell";
@@ -92,9 +92,10 @@ describe("[LG-8] links legales", () => {
     }
   });
 
-  it("portal: footer chico con los dos links", async () => {
-    const html = renderToStaticMarkup(await PortalLayout({ children: <p>x</p> }));
-    expectLegal(footerOf(html), "portal");
+  // PP-UI-HUB (W4): el layout raíz del portal quedó mínimo (cada contexto pone su marco). La entrada pública del portal
+  // es la pantalla de ingreso de UI-AUTH, que lleva los dos links en su pie; con sesión están en Ajustes (UI-PERFIL).
+  it("portal: el pie de la pantalla de ingreso lleva los dos links", () => {
+    expectLegal(renderToStaticMarkup(<PortalSignInFoot />), "portal");
   });
 
   it("turnero: el wizard y el marco de resultado/apagado los llevan en el pie, con «Turnos online con»", () => {

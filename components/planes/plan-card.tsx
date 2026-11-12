@@ -41,6 +41,7 @@ import { useSaveAction } from "@/hooks/use-save-action";
 import { planWriteError, runPlanWrite } from "@/components/planes/plan-save";
 import { DisciplineChip } from "@/components/planes/discipline-chip";
 import { PlanBalance } from "@/components/planes/plan-balance";
+import { PlanPaymentsSection } from "@/components/planes/plan-payments-section";
 import { PLAN_STATUS_LABEL } from "@/components/planes/plan-booking-groups";
 import dynamic from "next/dynamic";
 import { GeneratePendingButton, PlanSessionActions } from "@/components/planes/plan-session-actions";
@@ -361,7 +362,11 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
   const stale = () => onChanged();
   const lifecycleDone = (d: PlanLifecycleDone) => {
     toast.success(d.message);
-    if (d.notice) toast.info(d.notice);
+    // PP-STAFF3 (H-PPB-2): la plata del plan cancelado va como advertencia con título («Plata a resolver»).
+    if (d.notice) {
+      if (d.noticeTitle) toast.warning(d.noticeTitle, { description: d.notice });
+      else toast.info(d.notice);
+    }
     onChanged();
   };
   const editDone = (d: PlanEditDone) => {
@@ -566,6 +571,8 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
         {expanded && (
           <div id={`${domId}-body`} style={{ padding: 16, display: "grid", gap: 14 }}>
             <PlanBalance balance={plan.balance} status={plan.status} />
+            {/* PP-STAFF3 (C-PP-M5): P3, modo de cobro, link del plan, crédito y turnos cubiertos. El panel es diferido. */}
+            <PlanPaymentsSection programId={plan.id} balance={plan.balance} archived={archivedPlan} onChanged={onChanged} />
 
             {actions.some((a) => a !== "renew" && a !== "complete-data") && (
               <div

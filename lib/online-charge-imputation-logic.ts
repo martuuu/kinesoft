@@ -34,9 +34,15 @@ export type ImputationSourceFacts = {
    * aunque esté `failed`: bloquea como `refund-pending`. Obligatorio a propósito (sin valor no compila: nadie lo olvida).
    */
   portalRefundOpen: boolean;
+  /**
+   * H-STAFF3-1 (integrador de W4): `OnlineCharge.programId` (M28). Un pago del plan no tiene turno propio: su plata se
+   * reparte entre los turnos del plan por `OnlineChargeAllocation`. Obligatorio, como `portalRefundOpen`.
+   */
+  programId: string | null;
 };
 
 export type ImputationBlocker =
+  | "plan-charge"
   | "not-paid"
   | "already-imputed"
   | "source-live"
@@ -48,6 +54,9 @@ export type ImputationBlocker =
 /**
  * ¿Se puede mover este pago a otro turno? `null` = sí. Precedencia = el orden del union (lo primero que hay que
  * resolver):
+ * - `plan-charge`: un pago del plan (`programId`) nunca se imputa a un turno (ya cubre los turnos del plan por las
+ *   asignaciones de M28). Sin esto la action llegaba al UPDATE y el CHECK `OnlineCharge_program_shape_check` lo rechazaba
+ *   con 23514 → error genérico (F11 del diseño de PLANPAY, H-STAFF3-1). Va primero: ningún otro motivo aplica;
  * - `not-paid`: solo un cobro PAID (el guard de M26 exige lo mismo, y no cambiar el estado en el mismo UPDATE);
  * - `already-imputed`: la imputación es write-once (D-CF5-5: un error se corrige reintegrando);
  * - `source-live`: el turno de origen tiene que estar CANCELLED o NO_SHOW (un pago de un turno vigente es de ese turno);
@@ -63,6 +72,7 @@ export type ImputationBlocker =
  *   de PP-W2): ése lo vuelve a pedir el cron solo, así que la plata todavía se va.
  */
 export function imputationBlocker(s: ImputationSourceFacts): ImputationBlocker | null {
+  if (s.programId) return "plan-charge";
   if (s.status !== "PAID") return "not-paid";
   if (s.imputedBookingId) return "already-imputed";
   if (s.source) {
@@ -152,6 +162,8 @@ export function imputationFit(
 /** Copy de cada motivo por el que no se imputa (IMPUTE_COPY, literal de §3.1). Los del destino sin texto propio = «ya no está por cobrar». */
 export function imputationBlockerCopy(r: ImputationBlocker | TargetBlocker | "excess" | "stale"): string {
   switch (r) {
+    case "plan-charge":
+      return IMPUTE_COPY.planCharge;
     case "not-paid":
       return IMPUTE_COPY.notPaid;
     case "already-imputed":

@@ -1,31 +1,16 @@
-import { PageSkeleton, Skel, SkelCard, SkelTabs } from "@/components/ui/skeleton";
+import { PortalSkeleton, PortalSkeletonList } from "@/components/portal/ui/skeleton";
 
 /**
- * ES4-Z (b): esqueleto del consultorio en el portal (inicio, Estado de cuenta y Ejercicios lo heredan). Antes, al
- * tocar una tab la pantalla quedaba congelada hasta que llegaba el server component. Server-safe y sin framer: el
- * portal es superficie pública con presupuesto de bundle (C-F3, D-VX22). Misma forma que la página: volver, encabezado,
- * tabs y dos tarjetas.
+ * [PP-UI-CLI] Esqueleto del consultorio (prototipo «Inicio · Cargando»): título, la tarjeta grande del próximo turno y
+ * una lista. Lo heredan las pantallas del consultorio que no traen el suyo. Va DENTRO del layout (marca y barra ya
+ * pintadas): solo el contenido espera. Server, sin JS; `PortalSkeletonList` anuncia «Cargando…» una sola vez.
  */
-export default function PortalTenantLoading() {
+export default function ClinicLoading() {
   return (
-    <PageSkeleton label="Cargando tu consultorio">
-      <Skel w={140} h={16} />
-      <div style={{ display: "grid", gap: 8 }}>
-        <Skel w={120} h={22} r={999} />
-        <Skel w="70%" h={28} />
-        <Skel w="85%" h={14} />
-      </div>
-      <SkelTabs count={3} />
-      <SkelCard>
-        <Skel w="40%" h={12} />
-        <Skel w="60%" h={20} style={{ marginTop: 8 }} />
-        <Skel h={8} style={{ marginTop: 12 }} />
-      </SkelCard>
-      <SkelCard>
-        <Skel w="50%" h={14} />
-        <Skel w="80%" h={14} style={{ marginTop: 10 }} />
-        <Skel w="65%" h={14} style={{ marginTop: 10 }} />
-      </SkelCard>
-    </PageSkeleton>
+    <div style={{ display: "grid", gap: 18, paddingTop: 8 }}>
+      <PortalSkeleton width="55%" height={30} />
+      <PortalSkeleton width="100%" height={200} shape="block" />
+      <PortalSkeletonList rows={3} label="Cargando tu consultorio…" />
+    </div>
   );
 }

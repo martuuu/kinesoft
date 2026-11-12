@@ -1,0 +1,279 @@
+/*
+ * [PP-UI-HUB] Hub del portal (Inicio y Consultorios), del prototipo aprobado `design_source/pp0/hub.html`.
+ * Solo tokens de app/globals.css (la paleta del consultorio llega por `data-palette` en cada tarjeta: su `--sky-*`).
+ * Escritorio por container query (PP0-g): el contenedor es `PortalShell`, así que manda el ancho del MARCO.
+ */
+
+.page { display: grid; gap: 18px; min-width: 0; }
+.page > * { min-width: 0; }
+
+.title {
+  margin: 0;
+  padding-top: 4px;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+}
+.greetDate { margin: 2px 0 0; color: var(--navy-500); font-size: 15px; font-weight: 500; }
+.lead { margin: 4px 0 0; color: var(--navy-500); font-size: 15.5px; line-height: 1.5; }
+
+.grid, .grid2 { display: grid; gap: 18px; min-width: 0; }
+.col { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.col > * { min-width: 0; }
+.dOnly { display: none; }
+
+.secH { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 4px 0; }
+.secH h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+.secAction {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sky-700);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-card);
+  color: inherit;
+}
+
+/* ── Turno (prototipo .appt + .dtile) ── */
+.appt { display: flex; align-items: flex-start; gap: 14px; padding: 14px; text-decoration: none; }
+.apptMain { display: grid; flex: 1; gap: 3px; min-width: 0; }
+.dtile {
+  flex: none;
+  width: 54px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--card-bg);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  text-align: center;
+}
+.dtileTop {
+  display: block;
+  padding: 3px 0 2px;
+  background: var(--sky-700);
+  color: var(--card-bg);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.dtileDay { display: block; padding: 6px 0 2px; font-size: 22px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+.dtileWd {
+  display: block;
+  padding-bottom: 6px;
+  color: var(--navy-500);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.cchip { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--navy-500); font-size: 13.5px; font-weight: 600; }
+.cchipName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apptTime { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.3; }
+.apptSub { color: var(--navy-500); font-size: 14px; line-height: 1.35; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.tag svg { width: 14px; height: 14px; stroke-width: 2.2; }
+.tagOk { background: var(--success-bg); color: var(--success-fg); }
+.tagInfo { background: var(--sky-100); color: var(--sky-800); }
+.chev { flex: none; align-self: center; width: 18px; height: 18px; color: var(--navy-200); stroke-width: 2.2; }
+
+/* ── Logo del consultorio: iniciales DEBAJO del <img> (H-ID-1: un 404 no deja ícono roto) ── */
+.logo {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 28%;
+  background: linear-gradient(135deg, var(--sky-700), var(--sky-500));
+  color: var(--card-bg);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.logo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--card-bg);
+}
+
+/* ── Instalar (D-PP-16) ── */
+/* Con poco ancho (la columna de la derecha en escritorio) el botón baja a su propia fila en vez de apretar el texto. */
+.install { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; padding: 14px 16px; }
+.installMain { display: grid; flex: 1 1 150px; gap: 2px; min-width: 0; }
+.install > button { margin-left: auto; }
+.installTitle { font-size: 16px; font-weight: 650; }
+.installSub { color: var(--navy-500); font-size: 13.5px; line-height: 1.35; }
+.appIco {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--sky-700), var(--sky-500));
+  color: var(--card-bg);
+}
+/* Ya instalada (abierta desde el ícono): no se ofrece. CSS y no JS: sin parpadeo al hidratar. */
+@media (display-mode: standalone) {
+  .install { display: none; }
+}
+
+/* ── Botones (prototipo .btn) ── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn svg { width: 20px; height: 20px; }
+.btnSm { min-height: 44px; padding: 0 16px; border-radius: 12px; font-size: 15px; }
+.btnBlock { width: 100%; }
+.btnPrimary { background: var(--sky-700); color: var(--card-bg); }
+.btnPrimary:active { background: var(--sky-800); }
+.btnSecondary { background: var(--sky-100); color: var(--sky-800); }
+.btnOutline { background: var(--card-bg); color: var(--navy-900); box-shadow: inset 0 0 0 1.5px var(--line); }
+.btnGhost { background: transparent; color: var(--sky-700); }
+.btn:focus-visible, .secAction:focus-visible, .row:focus-visible, .appt:focus-visible, .clinicTop:focus-visible {
+  outline: 2px solid var(--sky-700);
+  outline-offset: 2px;
+}
+.actions2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* ── Consultorios ── */
+.clinicCard { display: grid; gap: 14px; padding: 16px; }
+.clinicTop { display: flex; align-items: center; gap: 14px; min-height: 52px; color: inherit; text-decoration: none; border-radius: 14px; }
+.clinicTop h3 { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; }
+.clinicNext {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--sky-50);
+  color: var(--sky-800);
+  font-size: 14.5px;
+  font-weight: 550;
+}
+.clinicNext svg { flex: none; width: 18px; height: 18px; }
+.listFoot { margin: 0; padding: 8px 6px 0; color: var(--navy-500); font-size: 13px; line-height: 1.45; }
+
+/* ── Lista (escritorio: «Tus consultorios»; hoja «¿En qué consultorio?») ── */
+.list { margin: 0; padding: 0; overflow: hidden; list-style: none; }
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 12px 16px;
+  color: inherit;
+  text-decoration: none;
+}
+.list > li + li > .row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 16px;
+  height: 1px;
+  background: var(--line);
+}
+.rowMain { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.rowTitle { overflow: hidden; font-size: 16px; font-weight: 500; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.rowSub { color: var(--navy-500); font-size: 13.5px; line-height: 1.35; }
+
+/* ── Estados (vacío, error, cuenta rechazada, pedido de vínculo) ── */
+.empty { display: grid; justify-items: center; gap: 10px; padding: 28px 20px; text-align: center; }
+.empty h2 { margin: 6px 0 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+.empty p { max-width: 34ch; margin: 0; color: var(--navy-500); font-size: 15px; line-height: 1.5; }
+.emptyIco {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 22px;
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+.emptyIco svg { width: 34px; height: 34px; stroke-width: 1.6; }
+.emptyIcoDanger { background: var(--danger-bg); color: var(--danger-fg); }
+.center { display: grid; align-content: center; min-height: 60dvh; }
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--sky-50);
+  color: var(--sky-800);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.note svg { flex: none; width: 20px; height: 20px; margin-top: 1px; }
+
+/* ── Marca de la plataforma, avatar y pie del riel ── */
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--sky-100);
+  color: var(--sky-800);
+  font-size: 13px;
+  font-weight: 700;
+}
+.avatarBtn { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; text-decoration: none; }
+.railFoot { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.railFootText { display: grid; min-width: 0; }
+.railFootName { overflow: hidden; font-size: 14.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.railFootEmail { overflow: hidden; color: var(--navy-500); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Carga ── */
+.skAppt { display: flex; gap: 14px; padding: 14px; }
+.skLines { display: grid; flex: 1; gap: 8px; }
+
+@container (min-width: 900px) {
+  .grid { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; }
+  .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .dOnly { display: block; }
+  .title { font-size: 34px; }
+}

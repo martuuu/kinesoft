@@ -68,8 +68,15 @@ export function planStatusDialogTitle(from: ProgramStatusValue, to: ProgramStatu
  * (recomendado) · Dejarlos en la agenda · 2 tienen un cobro registrado y no se
  * tocan". `total` = impagos + con cobro (los que "quedan"); la elección solo
  * aplica a los impagos. Sin impagos no hay pregunta (`choice: false`).
+ *
+ * PP-STAFF3 (H-PPB-2, P7 / P7-a, hallazgo 119): al CANCELAR el plan el server
+ * cancela también los futuros con plata (`cancelPlanFutureWithMoneyInTx`): lo
+ * pagado con el plan vuelve a favor del plan y una seña o un cobro a mano queda
+ * en el turno cancelado «para resolver». «No se tocan» pasó a ser mentira para
+ * `to = CANCELLED`, y la elección ahora vale para TODOS los que quedan (con
+ * «Dejarlos» no se toca ninguno). Pausar y dar el alta siguen como antes.
  */
-export function d7Copy(future: { unpaid: number; withPayment: number }): {
+export function d7Copy(future: { unpaid: number; withPayment: number }, to?: ProgramStatusValue): {
   total: number;
   question: string | null;
   choice: boolean;
@@ -79,6 +86,20 @@ export function d7Copy(future: { unpaid: number; withPayment: number }): {
 } {
   const total = future.unpaid + future.withPayment;
   const one = total === 1;
+  if (to === "CANCELLED") {
+    return {
+      total,
+      question: total === 0 ? null : one ? "¿Qué hacemos con el turno que queda?" : `¿Qué hacemos con los ${total} turnos que quedan?`,
+      choice: total > 0,
+      cancelLabel: one ? "Cancelarlo (recomendado)" : "Cancelarlos (recomendado)",
+      keepLabel: one ? "Dejarlo en la agenda" : "Dejarlos en la agenda",
+      paidNote:
+        future.withPayment === 0
+          ? null
+          : `${future.withPayment === 1 ? "1 tiene plata: se cancela igual" : `${future.withPayment} tienen plata: se cancelan igual`}. ` +
+            "Lo pagado con el plan vuelve a favor del plan; una seña o un cobro a mano queda para resolver.",
+    };
+  }
   return {
     total,
     question: total === 0 ? null : one ? "¿Qué hacemos con el turno que queda?" : `¿Qué hacemos con los ${total} turnos que quedan?`,
@@ -96,7 +117,12 @@ export function d7Copy(future: { unpaid: number; withPayment: number }): {
 
 /** Nota de plata del diálogo (decisión del 08-oct): solo al cancelar o dar el alta. */
 export function planStatusMoneyNote(to: ProgramStatusValue, mode: "status" | "archive"): string | null {
-  if (mode === "archive" || to === "CANCELLED" || to === "COMPLETED") {
+  // PP-STAFF3 (P7 + M-2): al cancelar, lo que vuelve a favor del plan cubre primero las sesiones realizadas sin cobrar
+  // del mismo plan; lo que sobra se reintegra (total, P1). «Los ya cobrados quedan en la agenda» dejó de ser cierto.
+  if (mode === "archive" || to === "CANCELLED") {
+    return "Cancelar no genera cargo. Lo que quede a favor del plan cubre primero las sesiones realizadas sin cobrar; el resto se reintegra.";
+  }
+  if (to === "COMPLETED") {
     return "Cancelar no genera cargo. Los turnos ya cobrados quedan en la agenda; si queda saldo a favor del paciente, el reintegro se hace a mano.";
   }
   if (to === "PAUSED") return "Las sesiones se conservan. Podés reactivarlo cuando quieras.";
@@ -140,7 +166,18 @@ export function planStatusIsDanger(target: ProgramStatusValue): boolean {
   return target === "CANCELLED";
 }
 
-export type PlanLifecycleDone = { message: string; notice?: string };
+export type PlanLifecycleDone = {
+  message: string;
+  notice?: string;
+  /**
+   * PP-STAFF3 (H-PPB-2): título del aviso cuando el server informa plata del plan cancelado (lo liberado a favor del
+   * plan y la «Plata a resolver» de P7-a). La card lo muestra como advertencia, no como un «info» que se pierde.
+   */
+  noticeTitle?: string;
+};
+
+/** Título del aviso de plata al cancelar el plan (P7 / P7-a). */
+export const PLAN_MONEY_TO_RESOLVE_TITLE = "Plata a resolver";
 
 export type PlanStatusDialogProps = {
   open: boolean;
@@ -202,7 +239,7 @@ export function PlanStatusDialog({ open, onClose, programId, from, to, mode = "s
   }, [open, programId, target, reload]);
 
   const preview = loaded.kind === "ready" ? loaded.preview : null;
-  const copy = preview ? d7Copy(preview.futureBookings) : null;
+  const copy = preview ? d7Copy(preview.futureBookings, target) : null;
   const asks = !!preview?.asksFutureBookings && !!copy && copy.total > 0;
   const moneyNote = planStatusMoneyNote(target, mode);
   const danger = planStatusIsDanger(target);
@@ -233,7 +270,13 @@ export function PlanStatusDialog({ open, onClose, programId, from, to, mode = "s
     );
     if (out.kind === "ok") {
       // Modal que cierra → toast (UX §1d): lo da `onDone` de la card (mensaje + aviso) y la card recarga planes y saldos.
-      onDone({ message: planStatusDoneMessage(target, out.result.data.bookings, mode), notice: out.result.notice });
+      onDone({
+        message: planStatusDoneMessage(target, out.result.data.bookings, mode),
+        notice: out.result.notice,
+        // Al cancelar, el aviso del server es solo plata (P7: liberado a favor del plan / P7-a: seña o cobro a mano en un
+        // turno cancelado): las dos cosas las tiene que resolver el consultorio (imputar o reintegrar).
+        ...(target === "CANCELLED" && out.result.notice ? { noticeTitle: PLAN_MONEY_TO_RESOLVE_TITLE } : {}),
+      });
       onClose();
       return;
     }

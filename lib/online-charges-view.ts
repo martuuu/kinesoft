@@ -233,6 +233,11 @@ export type ChargeViewContext = {
   perspectiveBookingId?: string | null;
   /** Reloj para decidir si un reintegro `requested` ya es viejo (CF5 ZA-1). Default: ahora (los tests lo fijan). */
   now?: Date;
+  /**
+   * [PP-STAFF3] Hallazgo 107: el pago del plan ya cubrió sesiones que no se pueden revertir (`plan-consumed`, P1). Lo
+   * calcula el lector con `planConsumedChargeIdsInTx` (la misma regla que `beginChargeRefundInTx`).
+   */
+  planConsumed?: boolean;
 };
 
 /** La imputación del cobro vista desde el cobro (`out`) o desde el turno destino (`in`). */
@@ -268,6 +273,8 @@ function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeAction
   const refundPending =
     r.status === "PAID" && r.flags.refundState === "requested" && !refundRequestStale(r.flags.refundRequestedAt, now);
   let impute = false;
+  // [PP-STAFF3] Un pago del plan no se imputa a un turno: su plata ya se reparte entre los turnos del plan por las
+  // asignaciones (M28). Lo decide `imputationBlocker` (`plan-charge`, H-STAFF3-1): la misma regla que la action.
   if (ctx.canImpute && (r.bookingId == null || r.booking)) {
     const b = r.booking;
     impute =
@@ -287,6 +294,7 @@ function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeAction
         refundedCents: r.flags.refundedCents,
         refundState: r.flags.refundState,
         portalRefundOpen: r.flags.portalRefundOpen,
+        programId: r.programId ?? null,
       }) === null;
   }
   const rb = refundBlocker({
@@ -297,7 +305,11 @@ function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeAction
     now,
   });
   const refund = rb === null || rb === "refund-pending" ? (ctx.refund ?? null) : null;
-  return { impute, refund, refundPending };
+  // [PP-STAFF3] Hallazgo 107: con permiso pero sin poder (sesiones del plan ya realizadas), el botón sale deshabilitado
+  // y explicado ANTES de la verificación en dos pasos. En curso manda (la UI no pide dos veces).
+  const refundBlocked = refund && !refundPending && r.programId && ctx.planConsumed ? ("plan-consumed" as const) : null;
+  // La clave solo cuando hay bloqueo: la forma de `actions` está fijada por los tests de CF5 (`toEqual`).
+  return refundBlocked ? { impute, refund, refundPending, refundBlocked } : { impute, refund, refundPending };
 }
 
 /**

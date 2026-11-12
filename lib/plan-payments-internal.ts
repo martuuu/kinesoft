@@ -873,6 +873,66 @@ export async function planRefundCheckInTx(
   return { programId: c.programId, blocker, assignedCents, creditCents: Math.max(0, c.amountCents - assignedCents), bookings: ids.length };
 }
 
+/**
+ * [PP-STAFF3] Hallazgo 107: la LECTURA de «Reintegrar» (Cobros, Facturación del paciente) con la misma regla que
+ * `planRefundCheckInTx`, para un lote de pagos del plan y SIN locks (es una vista: la action vuelve a correr la regla
+ * bajo la invariante de §6). Sin esto el botón se ofrecía, al Titular con la cuenta del consultorio se le pedía la
+ * verificación en dos pasos y recién después el server decía «plan-consumed».
+ *
+ * Mismos hechos que el chequeo real (`bookingFactsInTx` + `allocBookingOf` + `planRefundBlocker`), así la vista y la
+ * action no pueden divergir. 2 sentencias, solo si el lote trae pagos del plan PAID (el caller filtra); 0 si no.
+ */
+export async function planConsumedChargeIdsInTx(
+  tx: Tx,
+  tenantId: string,
+  chargeIds: readonly string[],
+  now: Date
+): Promise<Set<string>> {
+  const ids = [...new Set(chargeIds)];
+  const out = new Set<string>();
+  if (ids.length === 0) return out;
+  const live = await tx.$queryRaw<{ chargeId: string; bookingId: string }[]>`
+    SELECT a."chargeId", a."bookingId" FROM "OnlineChargeAllocation" a
+     WHERE a."tenantId" = ${tenantId} AND a."chargeId" = ANY(${ids}::text[]) AND a."reversedAt" IS NULL`;
+  if (live.length === 0) return out;
+  const bookingIds = [...new Set(live.map((a) => a.bookingId))];
+  const facts = new Map(
+    (await bookingFactsInTx(tx, tenantId, Prisma.sql`b."id" = ANY(${bookingIds}::text[])`)).map((b) => [b.id, b] as const)
+  );
+  const byCharge = new Map<string, BookingFactsRow[]>();
+  for (const a of live) {
+    const b = facts.get(a.bookingId);
+    // Un turno que no se leyó (no debería: la FK compuesta lo exige) cuenta como consumido: fail-closed, el botón no sale.
+    if (!b) {
+      out.add(a.chargeId);
+      continue;
+    }
+    const list = byCharge.get(a.chargeId) ?? [];
+    list.push(b);
+    byCharge.set(a.chargeId, list);
+  }
+  for (const [chargeId, rows] of byCharge) {
+    const blocker = planRefundBlocker(
+      rows.map((b) => {
+        const a = allocBookingOf(b);
+        return {
+          status: a.status,
+          paymentStatus: a.paymentStatus,
+          collectedByHand: !!a.collectedByHand,
+          scheduledFor: a.scheduledFor,
+          attendingAt: b.attendingAt,
+          ownFullPaid: a.ownFullPaid,
+          legacyMoney: a.legacyMoney,
+          inFlight: a.inFlight,
+        };
+      }),
+      now
+    );
+    if (blocker) out.add(chargeId);
+  }
+  return out;
+}
+
 /** [E-4] Reprecio a «sin precio» con pagos del plan → `has-plan-payments` (handoff a `repricePlanInTx`). +1 sentencia. */
 export async function planHasPaymentsInTx(tx: Tx, tenantId: string, programId: string): Promise<boolean> {
   const [r] = await tx.$queryRaw<{ paid: boolean }[]>`

@@ -53,6 +53,7 @@ describe("[CF5-ZA1] refundBlocker con un pedido `requested` viejo", () => {
         refundedCents: 0,
         refundState: "requested",
         portalRefundOpen: false,
+        programId: null,
       })
     ).toBe("refund-pending");
   });

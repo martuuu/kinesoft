@@ -63,11 +63,13 @@ export const BOOKING_MANAGE_COOKIE_TTL_S = 3600;
 export const BOOKING_MANAGE_TOKEN_MAX_LEN = 512;
 
 /**
- * Headers de la respuesta del GET de canje (y de las páginas de gestión): el token no puede salir por Referer, la
- * página no se indexa y ni el 303 con `Set-Cookie` ni la página con datos del turno se guardan en un cache compartido.
+ * Headers de la respuesta del GET de canje (y de las páginas de gestión): la página no se indexa y ni el 303 con
+ * `Set-Cookie` ni la página con datos del turno se guardan en un cache compartido.
+ * `Referrer-Policy: no-referrer` (C-PP4: el token no puede salir por Referer) NO va acá: lo pone `next.config.mjs`
+ * (`bookingManageReferrerPaths`, integrador de W4 / H-RSC-UI-2). Next agrega los headers de la route DESPUÉS de los de
+ * la config, así que mandarlo también acá dejaba la respuesta con dos valores (el global y este).
  */
 export const BOOKING_MANAGE_RESPONSE_HEADERS = {
-  "Referrer-Policy": "no-referrer",
   "X-Robots-Tag": "noindex, nofollow",
   "Cache-Control": "no-store",
 } as const;

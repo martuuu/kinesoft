@@ -313,6 +313,8 @@ export const IMPUTE_COPY = {
     "Solo se imputa a un turno del mismo profesional. Si es de otro, reintegralo y que el paciente reserve con ese profesional.",
   alreadyImputed: "Este pago ya se imputó a otro turno.",
   notPaid: "Este pago no está acreditado.",
+  /** H-STAFF3-1 (F11 del diseño de PLANPAY): un pago del plan (`programId`) se reparte por asignaciones (M28). */
+  planCharge: "Un pago del plan no se imputa a un turno: ya cubre los turnos del plan.",
   sourceLive: "Este pago es de un turno vigente: no se puede mover.",
   sourceCollected: "El turno de origen se cobró en el consultorio: reintegrá la seña en vez de imputarla.",
   disputed: "Hay un reclamo abierto en Mercado Pago: resolvelo desde Mercado Pago.",

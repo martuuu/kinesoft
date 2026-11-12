@@ -168,6 +168,46 @@
   max-width: 32ch;
   margin-left: auto;
 }
+/* PP-STAFF3: «Ver turnos cubiertos» de un pago del plan. Botón de texto (no compite con las acciones de la fila), con
+   el área tocable completa en mobile (abajo). */
+.planDetail {
+  display: block;
+  margin-top: 4px;
+}
+.planDetailToggle {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--sky-700);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.planDetailList {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  color: var(--navy-700);
+}
+.planDetailList li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.planDetailList li[data-reversed] {
+  color: var(--navy-400);
+  text-decoration: line-through;
+}
+.planDetailAmount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .more {
   display: grid;
   justify-items: center;
@@ -248,7 +288,8 @@
     margin-left: 0;
   }
   /* 44 px de blanco táctil en mobile (MB-0d). */
-  .actions :global(.k-btn) {
+  .actions :global(.k-btn),
+  .planDetailToggle {
     min-height: 44px;
   }
 }

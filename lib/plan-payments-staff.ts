@@ -1,0 +1,274 @@
+"use server";
+
+/**
+ * [PP-STAFF3] Pago del plan en el staff (C-PP-M5; plan §33 §5.5 W4 «STAFF3»): lo que la card del plan y /cobros
+ * necesitan leer, y el modo de cobro del plan (`TreatmentProgram.paymentMode`, «lo elige el profesional al crear o
+ * editar el plan», diseño de PLANPAY §2.1).
+ *
+ * Las escrituras de plata del plan siguen en `lib/plan-payments.ts` (PLANPAY-a: «Link de pago del plan» y «Aplicar
+ * saldo a favor»): acá solo se LEE lo que esas actions necesitan pintar, y se escribe una columna de configuración.
+ *
+ * Por qué un archivo nuevo y no `lib/plans.ts` / `lib/plans-read.ts`: el panel se carga DIFERIDO al abrir la card (la
+ * lectura del perfil ya está en su techo de sentencias, `pf2-profile-budget` = 39 con H-PPA-4), y el modo no es parte del
+ * motor de turnos del alta (`createPlanInTx`). El alta lo guarda en un segundo paso (`PlanEditorDrawer`): un plan nuevo
+ * no tiene pagos, así que entre los dos pasos el modo heredado no cambia nada que se pueda cobrar.
+ *
+ * Patrón de siempre (AGENTS §4): `getActor()` → zod → `where: { tenantId }` A MANO → `runWithRls`. Ids de entrada
+ * validados contra el tenant (el plan, el cobro).
+ */
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getActor, ForbiddenError } from "@/lib/session";
+import { runWithRls, type DbClient } from "@/lib/rls";
+import { auditInTx } from "@/lib/audit";
+import { assertModule, capabilitiesForActor } from "@/lib/authz";
+import { canCollectCopago, type Capability } from "@/lib/capabilities";
+import { patientAccessFor } from "@/lib/visibility";
+import { assertPlanManageInTx } from "@/lib/plan-authz-internal";
+import { withReadOnlyResult } from "@/lib/read-only-result";
+import { displayMemberName } from "@/lib/display-name";
+import { planMoneyByProgramInTx, planMoneyOf } from "@/lib/plan-payments-internal";
+import { paymentLinkUrl } from "@/lib/payment-links-internal";
+import { asPlanPaymentMode, effectivePlanPaymentMode } from "@/lib/plan-payment-logic";
+import {
+  PLAN_MODE_COPY,
+  STAFF_PLAN_PAYMENT_MODES,
+  type PlanChargeDetailDTO,
+  type PlanPaymentPanelDTO,
+} from "@/lib/plan-payments-staff-types";
+import type { ActionResult } from "@/lib/validation";
+
+const NO_ACCESS = "No tenés permiso para ver los pagos de este plan.";
+const CHARGE_NOT_FOUND = "No encontramos el cobro.";
+
+const Id = z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/);
+const ProgramInput = z.object({ programId: Id }).strict();
+const ChargeInput = z.object({ chargeId: z.string().trim().min(1).max(64) }).strict();
+const ModeInput = z.object({ programId: Id, mode: z.enum(STAFF_PLAN_PAYMENT_MODES).nullable() }).strict();
+
+type Actor = Awaited<ReturnType<typeof getActor>>;
+
+/**
+ * ¿Puede cobrar el plan? El mismo criterio que las actions de PLANPAY-a (`gatePlanInTx`): `canCollectCopago` sobre el
+ * RESPONSABLE y, con `collectOwn`, acceso full al paciente. Soporte nunca (no tiene `billing.*`).
+ */
+function collectsPlan(actor: Actor, caps: ReadonlySet<Capability>, practitionerId: string | null, access: string): boolean {
+  if (actor.support) return false;
+  if (!canCollectCopago(caps, actor.practitionerId ?? null, practitionerId)) return false;
+  return caps.has("billing.collect") || access === "full";
+}
+
+/** El gate de editar el plan (`plans.manage` + full + `clinical.read`), sin tirar: el panel solo decide si muestra «Cambiar». */
+function editsPlan(actor: Actor, caps: ReadonlySet<Capability>, access: string): boolean {
+  return !actor.support && caps.has("plans.manage") && caps.has("clinical.read") && access === "full";
+}
+
+/**
+ * Panel «Pagos del plan» de la card (diferido: se pide al abrir la card). Sin PHI: montos, fechas de turnos y el modo.
+ * Sentencias: plan + acceso + política + plata del plan + asignaciones + link vivo (6, una tx).
+ */
+export async function getPlanPaymentPanel(raw: { programId: string }): Promise<ActionResult<PlanPaymentPanelDTO>> {
+  const actor = await getActor();
+  const parsed = ProgramInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: PLAN_MODE_COPY.notFound };
+  try {
+    assertModule(actor, "planes");
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false, error: e.message };
+    throw e;
+  }
+  const tenantId = actor.tenantId;
+  const caps = await capabilitiesForActor(actor);
+  const programId = parsed.data.programId;
+
+  const out = await runWithRls(tenantId, async (tx: DbClient) => {
+    const program = await tx.treatmentProgram.findFirst({
+      where: { id: programId, tenantId },
+      select: { id: true, patientId: true, practitionerId: true, status: true, archivedAt: true, pricingMode: true, paymentMode: true },
+    });
+    if (!program) return { ok: false as const, error: PLAN_MODE_COPY.notFound };
+    const access = await patientAccessFor(actor, program.patientId, tx);
+    if (access === "none") return { ok: false as const, error: PLAN_MODE_COPY.notFound };
+    const canCollect = collectsPlan(actor, caps, program.practitionerId, access);
+    const canEditMode = editsPlan(actor, caps, access);
+    // Quien no cobra ni edita el plan (p. ej. una Secretaría sin cobros) no ve la plata del plan desde acá.
+    if (!canCollect && !canEditMode) return { ok: false as const, error: NO_ACCESS };
+
+    const policy = await tx.bookingPaymentPolicy.findUnique({ where: { tenantId }, select: { planPaymentMode: true } });
+    const money = planMoneyOf(await planMoneyByProgramInTx(tx, tenantId, [program.id]), program.id);
+    const allocations = await tx.$queryRaw<
+      { bookingId: string; scheduledFor: Date; bookingStatus: string; paymentStatus: string; cents: number }[]
+    >`
+      SELECT a."bookingId", b."scheduledFor", b."status"::text AS "bookingStatus", b."paymentStatus"::text AS "paymentStatus",
+             sum(a."cents")::int AS "cents"
+        FROM "OnlineChargeAllocation" a
+        JOIN "Booking" b ON b."id" = a."bookingId" AND b."tenantId" = a."tenantId"
+       WHERE a."tenantId" = ${tenantId} AND a."programId" = ${program.id} AND a."reversedAt" IS NULL
+       GROUP BY a."bookingId", b."scheduledFor", b."status", b."paymentStatus"
+       ORDER BY b."scheduledFor", a."bookingId"`;
+    const live = money.liveLinkId
+      ? await tx.onlineCharge.findFirst({
+          where: { id: money.liveLinkId, tenantId, programId: program.id, status: { in: ["ACTIVE", "AUTHORIZED"] } },
+          select: { id: true, status: true, amountCents: true, expiresAt: true, publicToken: true },
+        })
+      : null;
+    return { ok: true as const, program, policy, money, allocations, live, canCollect, canEditMode };
+  });
+  if (!out.ok) return { ok: false, error: out.error };
+
+  const { program, money, live } = out;
+  const own = asPlanPaymentMode(program.paymentMode);
+  const clinic = asPlanPaymentMode(out.policy?.planPaymentMode) ?? "PER_BOOKING";
+  const now = Date.now();
+  return {
+    ok: true,
+    data: {
+      programId: program.id,
+      mode: { own, clinic, effective: effectivePlanPaymentMode(clinic, own) },
+      canEditMode: out.canEditMode,
+      canCollect: out.canCollect,
+      creditCents: money.creditCents,
+      paidCents: money.paidCents,
+      inProcessCents: money.inProcessCents,
+      liveLink:
+        live && (live.status === "ACTIVE" || live.status === "AUTHORIZED")
+          ? {
+              chargeId: live.id,
+              status: live.status,
+              amountCents: live.amountCents,
+              expiresAt: live.expiresAt.toISOString(),
+              // C-TP9: la URL es la llave de pago; solo para quien cobra, y solo si todavía se puede pagar.
+              url:
+                out.canCollect && live.status === "ACTIVE" && live.publicToken && live.expiresAt.getTime() > now
+                  ? paymentLinkUrl(live.publicToken)
+                  : null,
+            }
+          : null,
+      allocations: out.allocations.map((a) => ({
+        bookingId: a.bookingId,
+        scheduledFor: a.scheduledFor.toISOString(),
+        bookingStatus: a.bookingStatus,
+        cents: a.cents,
+        covered: a.paymentStatus === "PAID",
+      })),
+      linkable:
+        program.archivedAt == null &&
+        (program.status === "ACTIVE" || program.status === "COMPLETED") &&
+        program.pricingMode != null &&
+        program.practitionerId != null,
+    },
+  };
+}
+
+/**
+ * Modo de cobro del plan desde el portal (`TreatmentProgram.paymentMode`; null = hereda el del consultorio). Decide
+ * SOLO los botones del portal (P6: el staff genera el link del plan igual).
+ *
+ * SQL crudo SIN `updatedAt` (molde de `savePlanPaymentMode`, PP-W3F10): `updatedAt` es el CAS de las ediciones del plan
+ * (`expectedUpdatedAt` de precio, cantidad, ciclo de vida). Moverlo por un dato de configuración del portal dejaba
+ * «Alguien cambió el plan» en un diálogo de precio abierto al mismo tiempo, sin que nada del plan hubiera cambiado.
+ */
+export async function setPlanPaymentMode(raw: {
+  programId: string;
+  mode: "PER_BOOKING" | "TOTAL" | "BOTH" | null;
+}): Promise<ActionResult<{ changed: boolean }>> {
+  return withReadOnlyResult(() => setPlanPaymentModeImpl(raw));
+}
+
+async function setPlanPaymentModeImpl(raw: {
+  programId: string;
+  mode: "PER_BOOKING" | "TOTAL" | "BOTH" | null;
+}): Promise<ActionResult<{ changed: boolean }>> {
+  const actor = await getActor();
+  const parsed = ModeInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: PLAN_MODE_COPY.invalid };
+  const { programId, mode } = parsed.data;
+  const tenantId = actor.tenantId;
+  const caps = await capabilitiesForActor(actor);
+
+  let r: { ok: false; error: string } | { ok: true; changed: boolean; patientId: string };
+  try {
+    r = await runWithRls(tenantId, async (tx: DbClient) => {
+      // FOR UPDATE: dos «Guardar» a la vez escriben en orden y el audit dice el `from` real de cada uno.
+      const [program] = await tx.$queryRaw<{ patientId: string; paymentMode: string | null; archivedAt: Date | null }[]>`
+        SELECT "patientId", "paymentMode", "archivedAt" FROM "TreatmentProgram"
+         WHERE "id" = ${programId} AND "tenantId" = ${tenantId}
+         FOR UPDATE`;
+      if (!program) return { ok: false as const, error: PLAN_MODE_COPY.notFound };
+      await assertPlanManageInTx(tx, actor, caps, program.patientId);
+      if (program.archivedAt) return { ok: false as const, error: PLAN_MODE_COPY.archived };
+      const from = asPlanPaymentMode(program.paymentMode);
+      if (from === mode) return { ok: true as const, changed: false, patientId: program.patientId };
+      await tx.$executeRaw`
+        UPDATE "TreatmentProgram" SET "paymentMode" = ${mode} WHERE "id" = ${programId} AND "tenantId" = ${tenantId}`;
+      await auditInTx(tx, {
+        tenantId,
+        actorId: actor.userId,
+        action: "program.paymentMode",
+        entity: "TreatmentProgram",
+        entityId: programId,
+        payload: { from: from ?? "inherit", to: mode ?? "inherit" },
+      });
+      return { ok: true as const, changed: true, patientId: program.patientId };
+    });
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false, error: e.message };
+    throw e;
+  }
+  if (!r.ok) return { ok: false, error: r.error };
+  if (r.changed) revalidatePath(`/pacientes/${r.patientId}`);
+  return { ok: true, data: { changed: r.changed } };
+}
+
+/**
+ * Cobros › detalle de un pago del plan: a qué turnos se asignó (vivas y revertidas) y cuánto sigue a favor del plan.
+ * Gate = el de /cobros para ese cobro (`canCollectCopago` con el profesional del cobro; soporte nunca). Un cobro que no
+ * es del plan, o de otro consultorio, da «no encontrado».
+ */
+export async function getPlanChargeDetail(raw: { chargeId: string }): Promise<ActionResult<PlanChargeDetailDTO>> {
+  const actor = await getActor();
+  const parsed = ChargeInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: CHARGE_NOT_FOUND };
+  if (actor.support) return { ok: false, error: NO_ACCESS };
+  const tenantId = actor.tenantId;
+  const caps = await capabilitiesForActor(actor);
+  const chargeId = parsed.data.chargeId;
+
+  const out = await runWithRls(tenantId, async (tx: DbClient) => {
+    const c = await tx.onlineCharge.findFirst({
+      where: { id: chargeId, tenantId, programId: { not: null } },
+      select: { id: true, amountCents: true, status: true, practitionerId: true },
+    });
+    if (!c) return { ok: false as const, error: CHARGE_NOT_FOUND };
+    if (!canCollectCopago(caps, actor.practitionerId ?? null, c.practitionerId)) return { ok: false as const, error: NO_ACCESS };
+    const rows = await tx.$queryRaw<
+      { scheduledFor: Date; bookingStatus: string; fullName: string | null; cents: number; reversedAt: Date | null; reverseReason: string | null }[]
+    >`
+      SELECT b."scheduledFor", b."status"::text AS "bookingStatus", u."fullName", a."cents", a."reversedAt", a."reverseReason"
+        FROM "OnlineChargeAllocation" a
+        JOIN "Booking" b ON b."id" = a."bookingId" AND b."tenantId" = a."tenantId"
+        LEFT JOIN "Practitioner" p ON p."id" = b."practitionerId" AND p."tenantId" = b."tenantId"
+        LEFT JOIN "UserProfile" u ON u."id" = p."userId"
+       WHERE a."tenantId" = ${tenantId} AND a."chargeId" = ${c.id}
+       ORDER BY b."scheduledFor", a."createdAt", a."id"`;
+    return { ok: true as const, c, rows };
+  });
+  if (!out.ok) return { ok: false, error: out.error };
+  const assignedCents = out.rows.reduce((t, a) => t + (a.reversedAt == null ? a.cents : 0), 0);
+  return {
+    ok: true,
+    data: {
+      chargeId: out.c.id,
+      amountCents: out.c.amountCents,
+      assignedCents,
+      unassignedCents: out.c.status === "PAID" ? Math.max(0, out.c.amountCents - assignedCents) : 0,
+      allocations: out.rows.map((a) => ({
+        scheduledFor: a.scheduledFor.toISOString(),
+        bookingStatus: a.bookingStatus,
+        practitionerName: displayMemberName(a.fullName) || null,
+        cents: a.cents,
+        reversed: a.reversedAt == null ? null : a.reverseReason === "released" || a.reverseReason === "refunded" ? a.reverseReason : "other",
+      })),
+    },
+  };
+}

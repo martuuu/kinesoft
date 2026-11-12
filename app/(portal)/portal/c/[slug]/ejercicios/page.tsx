@@ -1,77 +1,81 @@
+/**
+ * [PP-UI-TRT] «Ejercicios» por sesión (vigente desde ES4 S24e; pertenece a la pestaña Tratamiento). Tratamiento muestra
+ * cada ejercicio una vez; acá van todas las sesiones del plan con lo que toca en cada una («Sesión n de N», mismo
+ * ordinal por fecha que el resto del portal, M13) y, abajo, los compartidos fuera del plan (D-PP-19).
+ *
+ * Gate: `getPortalExercisesView` (ES4 + H-XS-1): sin ficha vinculada, staff o sin el módulo → 404 sin distinguir; con
+ * `planes` apagado y compartidos vivos → `ok` con `data: null`. Sin sesión, una tarjeta con «Entrar» (las matrices
+ * llaman a la page sin el layout; en Next el layout ya redirigió al ingreso). Server, +0 kB de cliente.
+ */
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { getPortalExercisesView } from "@/lib/portal-exercises";
-import { Card } from "@/components/ui/card";
-import { Tag } from "@/components/ui/tag";
-import { ButtonLink } from "@/components/ui/button";
-import { IconArrow } from "@/components/ui/icons";
-import { PortalExerciseList } from "@/components/portal/exercise-list";
-import { PortalTabs } from "@/components/portal/portal-tabs";
-import { BRAND_NAME } from "@/lib/brand";
+import { portalSessionOfTotal } from "@/lib/portal-copy";
+import { clinicExercises, portalSignIn } from "@/lib/portal-paths";
+import { ExerciseList, TreatmentEmpty } from "@/components/portal/treatment/treatment-blocks";
+import { sessionExerciseRows, sharedExerciseRow, dayMonth } from "@/components/portal/treatment/treatment-format";
+import { TREATMENT_COPY as COPY } from "@/components/portal/treatment/treatment-copy";
+import clinic from "@/components/portal/clinic/clinic.module.css";
+import s from "@/components/portal/treatment/treatment.module.css";
 
-/*
- * ES4 S24e · «Tus ejercicios». Gate server-side con `portalSectionsFor` (vía `getPortalExercisesView`): sin `planes` ∧
- * `ejercicios` es 404, igual que sin ficha vinculada (no se distingue «no existe» de «no es tuyo»).
- * `force-dynamic`: PHI y URLs firmadas de 10 min, nada de cache (brief §6).
- */
 export const dynamic = "force-dynamic";
-
-export async function generateMetadata({ params }: { params: { slug: string } }) {
-  return { title: `${params.slug} · Tus ejercicios · ${BRAND_NAME}` };
-}
+export const metadata = { title: "Ejercicios" };
 
 export default async function PortalExercisesPage({ params }: { params: { slug: string } }) {
   const view = await getPortalExercisesView(params.slug);
 
   if (view.kind === "signedOut") {
     return (
-      <Card glass style={{ padding: 22, display: "grid", gap: 12, justifyItems: "start" }}>
-        <p style={{ fontSize: 15, color: "var(--navy-500)", margin: 0 }}>Iniciá sesión para ver tus ejercicios.</p>
-        <ButtonLink href={`/portal?c=${encodeURIComponent(params.slug)}`} variant="primary" size="md">
-          Entrar con Google o con tu email <IconArrow size={14} />
-        </ButtonLink>
-      </Card>
+      <div className={`${clinic.page} ${clinic.narrow}`}>
+        <div className={clinic.card}>
+          <div className={s.empty}>
+            <p>{COPY.signInText}</p>
+            <Link href={portalSignIn({ slug: params.slug })} className={clinic.btn} data-variant="primary">
+              {COPY.signInCta}
+            </Link>
+          </div>
+        </div>
+      </div>
     );
   }
   if (view.kind === "notFound") {
-    if (view.movedSlug) permanentRedirect(`/portal/c/${encodeURIComponent(view.movedSlug)}/ejercicios`);
+    if (view.movedSlug) permanentRedirect(clinicExercises(view.movedSlug));
     notFound();
   }
 
+  const slug = params.slug;
+  const now = new Date();
+  const shared = (view.shared ?? []).map(sharedExerciseRow);
+  const data = view.data;
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <Link
-        href="/portal"
-        className="k-link"
-        style={{ fontSize: 14, display: "inline-flex", alignItems: "center", minHeight: 44, alignSelf: "flex-start" }}
-      >
-        ← Mis consultorios
-      </Link>
-
-      <header>
-        <Tag tone="lime">{view.tenantName}</Tag>
-        <h1 className="k-display" style={{ fontSize: 26, margin: "10px 0 4px", letterSpacing: "-0.02em" }}>
-          Tus ejercicios
-        </h1>
-        {/* Un solo vacío (ES4-Z): sin ejercicios, el texto va en la tarjeta de abajo y no repetido en el encabezado. */}
-        {view.data && (
-          <p style={{ fontSize: 14, color: "var(--navy-500)", margin: 0 }}>
-            {`Los ejercicios de «${view.data.programTitle}». Hacelos como te indicó tu profesional; si algo te duele, frená y consultale.`}
+    <div className={`${clinic.page} ${clinic.wide}`} data-exercises="">
+      <div>
+        <h1 className={clinic.title}>{COPY.exercisesTitle}</h1>
+        {data || shared.length > 0 ? (
+          <p className={s.muted} style={{ padding: "6px 2px 0" }}>
+            {data ? `${COPY.fromPlanFoot(data.programTitle)}. ` : ""}
+            {COPY.exercisesLead}
           </p>
-        )}
-      </header>
+        ) : null}
+      </div>
 
-      <PortalTabs slug={params.slug} sections={view.sections} active="ejercicios" />
+      {data
+        ? data.sessions.map((ses) => (
+            <ExerciseList
+              key={ses.index}
+              slug={slug}
+              rows={sessionExerciseRows(ses)}
+              title={`${portalSessionOfTotal(view.vertical, ses.ordinal, data.totalSessions)} · ${dayMonth(ses.date, now)}`}
+            />
+          ))
+        : null}
 
-      {view.data ? (
-        <PortalExerciseList data={view.data} vertical={view.vertical} />
-      ) : (
-        <Card glass style={{ padding: 22 }}>
-          <p style={{ fontSize: 14, color: "var(--navy-500)", margin: 0 }}>
-            Cuando tu profesional te indique ejercicios para hacer en casa, los vas a ver acá.
-          </p>
-        </Card>
-      )}
+      <ExerciseList slug={slug} rows={shared} title={COPY.shared} />
+
+      {!data && shared.length === 0 ? (
+        <TreatmentEmpty icon="exercise" title={COPY.noExercisesTitle} text={COPY.noExercisesText} />
+      ) : null}
     </div>
   );
 }

@@ -20,7 +20,7 @@ import { createPvFixtures, pvUsers, sweepPvLeftovers } from "./support/pv";
  *  - OWNER + profesional + servicio «Consulta» (45', $50) + «Particular» (lo de la factory);
  *  - sede principal y franjas de 08:00 a 19:00 los 7 días (el horario del consultorio por defecto es 8-19): así hay
  *    turnos libres en el turnero cualquier día que corra la suite, y un turno de hoy para Recepción aunque sea domingo;
- *  - una paciente con usuario del portal y un turno de mañana;
+ *  - una paciente con usuario del portal (incorporación hecha: `PatientUserProfile` con los Términos) y un turno de mañana;
  *  - tres pacientes, uno por familia de specs (turnos, ficha, plan), para que un spec no le cambie la pantalla al otro.
  */
 function isLocal(u: string | undefined): boolean {
@@ -80,6 +80,12 @@ export default async function globalSetup(): Promise<void> {
     await db.userProfile.create({ data: { id: portalUserId, email: portalEmail, fullName: "Ana Portal E2E" } });
     const portalPatientId = await addPatient(db, t, { firstName: "Ana", lastName: "Portal E2E", email: portalEmail });
     await db.patient.update({ where: { id: portalPatientId }, data: { userId: portalUserId } });
+    // PP (W4, H-HUB-6 del integrador): la cuenta del portal ya pasó la incorporación (Términos del portal aceptados).
+    // Sin esto el hub y el consultorio la mandan a `/portal/incorporacion` (UI-AUTH) y los specs que miran el portal
+    // (ficha-share, pp-ui-*) caían ahí. `portal.spec.ts` le borra la aceptación y hace la incorporación por la UI.
+    await db.patientUserProfile.create({
+      data: { userId: portalUserId, firstName: "Ana", lastName: "Portal E2E", termsVersion: "e2e", termsAcceptedAt: new Date() },
+    });
     const portalBookingAt = arAt(arDay(1), 10);
     await db.booking.create({
       data: {

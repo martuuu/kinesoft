@@ -617,6 +617,16 @@ export async function getPaymentLinkSuggestions(raw: { bookingId: string }): Pro
     let blocked: string | null = bookingLinkBlock(bookingFacts(b, charges));
     let accountKind: "PRACTITIONER" | "CLINIC" | null = null;
     if (!blocked && mpConnectMode() === "off") blocked = X.connectOff;
+    // [PP-STAFF3] Hallazgo 109: el mismo bloqueo que `createPaymentLink` (fila 80), ANTES de que el drawer muestre el
+    // botón: con el pago del plan vivo el form se armaba entero y recién «Generar» decía «anulalo primero». Mismo orden
+    // que la action (después del estado del turno y de MP, antes de la cuenta). +1 sentencia solo con turno de plan.
+    if (!blocked && b.programId) {
+      const livePlan = await tx.onlineCharge.findFirst({
+        where: { tenantId, programId: b.programId, status: { in: ["ACTIVE", "AUTHORIZED"] } },
+        select: { status: true },
+      });
+      if (livePlan) blocked = livePlan.status === "AUTHORIZED" ? PAYMENT_LINK_COPY.planPaymentInFlight : PAYMENT_LINK_COPY.planLinkLive;
+    }
     if (!blocked) {
       const practitioner = await tx.practitioner.findFirst({
         where: { id: b.practitionerId, tenantId },

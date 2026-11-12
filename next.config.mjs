@@ -261,6 +261,23 @@ const cspReportOnlyConfiguracion = cspReportOnly
   })
   .join("; ");
 
+// --- Referrer-Policy de la gestión del invitado (PP-UI-RSC, C-PP4; handoff H-RSC-UI-2 del integrador de W4) -------
+// C-PP4 pide `Referrer-Policy: no-referrer` en el canje del link de gestión (la URL de entrada trae el token) y en el
+// `.ics` del turno (`?t=`). Las routes lo ponían en su `Response`, pero Next APLICA la global de abajo antes y después
+// AGREGA (appendHeader) los headers de la route: salían dos valores (`strict-origin-when-cross-origin` y
+// `no-referrer`). El navegador usa el último válido, pero un header doble es frágil (un proxy que se quede con el
+// primero lo deja en `strict-origin…`, que manda el origen). Ahora vive SOLO acá: misma clave en una entrada posterior
+// reemplaza a la global (como la Permissions-Policy de `/tv`) y las routes ya no lo mandan. Las dos pages de gestión
+// (`gestionar`, `reprogramar`) lo suman también por HTTP además del `<meta name="referrer">`. Un `GET
+// /booking/<id>/gestionar?t=` que el middleware reescribe al canje matchea por su path ORIGINAL (`gestionar`).
+// Lo fija `[PP-INT-W4-2]` (tests/unit/pp-k-tok-booking-manage.test.ts).
+export const bookingManageReferrerPaths = [
+  "/booking/:id/gestionar",
+  "/booking/:id/gestionar/canje",
+  "/booking/:id/reprogramar",
+  "/booking/:id/ics",
+];
+
 // Permissions-Policy: la global apaga cámara, micrófono y geolocalización en toda la app. `/tv` necesita además
 // autoplay (el video de la sala arranca solo, también dentro del iframe de YouTube), fullscreen (la tele en modo
 // kiosco) y screen-wake-lock (que la pantalla no se apague). En Next, cuando dos entradas de `headers()` matchean y
@@ -454,6 +471,11 @@ const nextConfig = {
       ...configuracionCspPaths.map((source) => ({
         source,
         headers: [{ key: "Content-Security-Policy-Report-Only", value: cspReportOnlyConfiguracion }],
+      })),
+      // H-RSC-UI-2: el Referrer-Policy de la gestión del invitado reemplaza a la global (misma clave, entrada posterior).
+      ...bookingManageReferrerPaths.map((source) => ({
+        source,
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       })),
       // MB-0b (C-MB5): el navegador revisa /sw.js en cada navegación; sin caché HTTP un deploy nuevo del SW llega en
       // la próxima carga (riesgo «SW viejo pegado», junto con `updateViaCache: "none"` y `skipWaiting`). Va después

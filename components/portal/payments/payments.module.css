@@ -1,0 +1,242 @@
+/*
+ * [PP-UI-PAY] Lo propio de la pestaña Pagos (prototipo `design_source/pp0/consultorio.html#pagos` y `#comprobante`:
+ * `.plan-card`, `.progress`, `.opt-card`, `.amount-sm`, `.receipt`, `.kv`). Lo común (tarjeta, botón, nota, tag, filas de
+ * plata) sale de `components/portal/clinic/clinic.module.css` y la lista de `components/portal/ui/list.module.css`.
+ * Solo tokens de `app/globals.css`: con `data-palette` en el shell, `--sky-*` es el color del consultorio.
+ */
+
+.planCard {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+.planHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.planTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.rows {
+  display: grid;
+}
+.total {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.total span:first-child {
+  color: var(--navy-900);
+  font-weight: 650;
+}
+.neg {
+  color: var(--success-fg);
+}
+
+/* Barra de progreso del plan (pagado / pactado). Solo un ancho: sin animación (reduced motion = estado final). */
+.progress {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sky-100);
+}
+.progress > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sky-700);
+}
+
+.amountSm {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Fila de «Para pagar»: título + monto + botón chico (≥ 44). */
+.payRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 12px 10px 16px;
+}
+.payItem + .payItem > .payRow {
+  border-top: 1px solid var(--line);
+}
+.payMain {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+/* Sin elipsis: la fecha y la hora SON el dato (a 390 y en la columna angosta de escritorio se cortaba la hora). */
+.payTitle {
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.paySub {
+  color: var(--navy-500);
+  font-size: 13.5px;
+}
+.payList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-card);
+}
+.listH {
+  margin: 0;
+  padding: 0 6px 8px;
+  color: var(--navy-500);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+/* Hoja: la elección (D-PP-18) como tarjetas de opción con radio, como `.opt-card` del prototipo. */
+.sheetForm {
+  display: grid;
+  gap: 14px;
+}
+.choices {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 56px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--navy-900) 14%, transparent);
+  cursor: pointer;
+}
+.choice input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  border: 1.5px solid var(--navy-200);
+  border-radius: 50%;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.choice input:checked {
+  border: 7px solid var(--sky-700);
+}
+.choice input:focus-visible {
+  outline: 3px solid var(--sky-300);
+  outline-offset: 2px;
+}
+.choice:has(input:checked) {
+  background: var(--sky-50);
+  box-shadow: inset 0 0 0 2px var(--sky-700);
+}
+.choiceMain {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.choiceTitle {
+  font-size: 15.5px;
+  font-weight: 650;
+}
+.choiceSub {
+  color: var(--navy-500);
+  font-size: 13.5px;
+}
+.choiceAmount {
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Comprobante (prototipo `.receipt`, `.receipt-cut`, `.kv`). */
+.receipt {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px 20px;
+  text-align: center;
+}
+.receiptName {
+  color: var(--navy-500);
+  font-size: 14px;
+}
+.cut {
+  width: calc(100% + 40px);
+  margin-inline: -20px;
+  border-top: 2px dashed color-mix(in srgb, var(--navy-900) 14%, transparent);
+}
+.kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 16px;
+  width: 100%;
+  margin: 0;
+  font-size: 14.5px;
+  text-align: left;
+}
+.kv dt {
+  color: var(--navy-500);
+}
+.kv dd {
+  margin: 0;
+  font-weight: 550;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+/* N.º de operación de Mercado Pago (hasta 20 dígitos): mono y partible, nunca un desborde a 360. */
+.opId {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.narrow {
+  display: grid;
+  gap: 18px;
+  width: 100%;
+  max-width: 480px;
+}
+
+/* Escritorio (PP0-g): dos columnas cuando el MARCO mide ≥ 900 (container query del shell), como Inicio. */
+.grid {
+  display: grid;
+  gap: 18px;
+}
+.col {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  min-width: 0;
+}
+@container (min-width: 900px) {
+  .grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choice input {
+    transition: none;
+  }
+}

@@ -1,0 +1,128 @@
+/**
+ * [PP-UI-PERFIL] `/portal/c/<slug>/perfil`: el Perfil DENTRO de un consultorio (plan §33 §5.1; prototipo
+ * `design_source/pp0/consultorio.html#perfil`). Solo la marca del consultorio (la pone el layout).
+ *
+ * - **Tus datos en <Consultorio>**: lo que tiene la ficha de ESTE consultorio (`loadPortalClinicProfile`, allow-list
+ *   C-PP6: datos administrativos, nunca notas ni HC). Lo que vale es lo que el consultorio aprobó.
+ * - **Pedido de cambio pendiente**: «Pediste cambiar tu celular a … <Consultorio> lo tiene que aprobar.» con los valores
+ *   pedidos (son del propio paciente) y la marca «Cambio pedido» en cada fila. Sin «Anular pedido» (hallazgo 63).
+ * - **Pedir un cambio**: hoja con el form (`ClinicChangeRequest`); el domicilio se elige de los de la cuenta. Con el
+ *   consultorio suspendido no se ofrece (`canRequestChanges`).
+ * - **Avisos por WhatsApp** del paciente y **Contacto del consultorio** (E4 / D-PP-4).
+ * - **Cuenta**: «Cambiar de consultorio» (la hoja de PP0-b, o el hub con uno solo), «Tu cuenta» (el Perfil del hub) y
+ *   cerrar sesión.
+ *
+ * Sin ficha vinculada: el layout ya cortó con 404/redirect; si igual llega `null`, el mismo 404.
+ */
+import { notFound } from "next/navigation";
+import { ClinicSwitcher, type ClinicSwitchEntry } from "@/components/portal/clinic/clinic-switcher";
+import { bookingWhenLabel } from "@/components/portal/clinic/clinic-format";
+import { ClinicChangeRequest } from "@/components/portal/profile/clinic-change-request";
+import { ClinicContactList, ClinicMessagingConsent, loadClinicMessagingConsent } from "@/components/portal/profile/clinic-contact";
+import { IconHourglass, IconLogout, IconUser } from "@/components/portal/profile/icons";
+import { CLINIC_PROFILE_COPY as C, PROFILE_COPY as P, SETTINGS_COPY } from "@/components/portal/profile/profile-copy";
+import { formatBirthDate, formatDocumentId, pendingPhrases, listJoin } from "@/components/portal/profile/profile-format";
+import s from "@/components/portal/profile/profile.module.css";
+import { PortalList, PortalListRow } from "@/components/portal/ui/list";
+import list from "@/components/portal/ui/list.module.css";
+import { loadPortalClinicShell } from "@/lib/portal-clinic-shell-internal";
+import { pendingAddressText } from "@/lib/portal-pending-changes";
+import { loadPortalClinicProfile } from "@/lib/portal-profile-internal";
+import { clinicHome, hubAddresses, hubProfile } from "@/lib/portal-paths";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Perfil" };
+
+export default async function ClinicProfilePage({ params }: { params: { slug: string } }) {
+  const [shell, profile, wa] = await Promise.all([
+    loadPortalClinicShell(params.slug),
+    loadPortalClinicProfile(params.slug),
+    loadClinicMessagingConsent(params.slug),
+  ]);
+  if (!shell || !profile) notFound();
+  const { ctx } = shell;
+  const pt = profile.patient;
+  const pending = profile.pending;
+  const asked = new Set<string>(pending?.fields ?? []);
+  const changed = (f: string) => (asked.has(f) ? <span className={`${s.tag} ${s.tagWarn}`}>{C.pendingTag}</span> : undefined);
+  const phrases = pending
+    ? pendingPhrases(pending.changes, pending.changes.address ? pendingAddressText(pending.changes.address) : null)
+    : [];
+  const cov = pt.coverage;
+  const now = new Date();
+  const entries: ClinicSwitchEntry[] = shell.clinics.map((c) => ({
+    slug: c.slug,
+    name: c.name,
+    palette: c.palette,
+    logoUrl: c.logoUrl,
+    subtitle: c.nextBookingIso ? `Próximo turno: ${bookingWhenLabel(c.nextBookingIso, now)}` : "Sin turnos próximos",
+  }));
+
+  return (
+    <div className={s.page} data-clinic-profile="">
+      <div>
+        <h1 className={s.title}>{C.title}</h1>
+        <p className={s.lead}>{C.lead(ctx.name)}</p>
+      </div>
+      <div className={s.grid}>
+        <div className={s.col}>
+          {pending && phrases.length > 0 ? (
+            <p className={`${s.note} ${s.noteWarn}`} data-pending-change="">
+              <IconHourglass />
+              <span>
+                Pediste cambiar {listJoin(phrases)}. {C.pending(ctx.name)}
+              </span>
+            </p>
+          ) : null}
+          <div className={s.col} style={{ gap: 12 }}>
+            <PortalList>
+              <PortalListRow subtitle={P.name} title={`${pt.firstName} ${pt.lastName}`.trim()} />
+              {pt.documentId ? <PortalListRow subtitle={P.documentId} title={formatDocumentId(pt.documentId)} /> : null}
+              {pt.dateOfBirth || asked.has("dateOfBirth") ? (
+                <PortalListRow subtitle={P.dateOfBirth} title={formatBirthDate(pt.dateOfBirth) || P.empty} trailing={changed("dateOfBirth")} />
+              ) : null}
+              <PortalListRow subtitle={P.phone} title={pt.phone || P.empty} trailing={changed("phone")} />
+              <PortalListRow subtitle={C.email} title={pt.email || P.empty} trailing={changed("email")} />
+              <PortalListRow
+                subtitle={C.coverage}
+                title={cov ? [cov.insurerName, cov.planName].filter(Boolean).join(" ") : C.noCoverage}
+                trailing={changed("coverage")}
+              />
+              <PortalListRow subtitle={C.address} title={pt.address ? pendingAddressText(pt.address) : P.empty} trailing={changed("address")} />
+            </PortalList>
+            {profile.canRequestChanges ? (
+              <ClinicChangeRequest
+                slug={profile.slug}
+                clinicName={ctx.name}
+                current={{
+                  phone: pt.phone ?? "",
+                  email: pt.email ?? "",
+                  insurerName: cov?.insurerName ?? "",
+                  planName: cov?.planName ?? "",
+                  memberId: cov?.memberId ?? "",
+                }}
+                addresses={profile.accountAddresses}
+                addressesHref={hubAddresses()}
+              />
+            ) : (
+              <p className={`${s.note} ${s.noteNeutral}`}>{C.requestClosed}</p>
+            )}
+          </div>
+          <ClinicMessagingConsent slug={profile.slug} data={wa} />
+        </div>
+        <div className={s.col}>
+          <ClinicContactList contact={ctx.contact} />
+          <form id="clinic-sign-out" action={`/api/auth/sign-out?next=${encodeURIComponent(clinicHome(ctx.slug))}`} method="post" hidden />
+          <PortalList title={C.account}>
+            {/* PP0-b: la misma hoja «Tus consultorios» del header (con uno solo, link al hub). */}
+            <li className={`${list.item} ${s.switchBox}`} data-clinic-switch="">
+              <ClinicSwitcher variant="rail" current={{ slug: ctx.slug, name: ctx.name, logoUrl: ctx.logoUrl }} clinics={entries} />
+            </li>
+            <PortalListRow href={hubProfile()} icon={<IconUser />} title={C.yourAccount} subtitle={C.yourAccountSub} />
+            <PortalListRow type="submit" form="clinic-sign-out" icon={<IconLogout />} iconTone="neutral" title={SETTINGS_COPY.signOut} />
+          </PortalList>
+        </div>
+      </div>
+    </div>
+  );
+}

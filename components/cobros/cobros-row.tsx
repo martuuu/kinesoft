@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
 import { RefundControl, type RefundTarget } from "@/components/payments/use-refund-charge";
 import { COBROS_COPY as C, type CobroRowView, type CobroStatusTone } from "@/lib/cobros-view";
+import { PlanChargeDetail } from "./plan-charge-detail";
 import styles from "./cobros.module.css";
 
 export type CobrosRowHandlers = {
@@ -39,15 +40,17 @@ export function rowRefundTarget(row: Pick<CobroRowView, "id" | "moneyActions">):
     chargeId: row.id,
     amountCents: 0,
     permission:
-      m.refund === "allowed"
+      m.refund === "allowed" || m.refund === "blocked"
         ? { kind: "allowed", stepUp: m.refundStepUp }
         : m.refund === "owner-only"
           ? { kind: "owner-only", owner: "clinic-owner" }
           : null,
     pending: m.refundPending,
-    ownerHint: m.refundHint,
+    ownerHint: m.refund === "owner-only" ? m.refundHint : null,
     imputedWarning: null,
     duplicateRefundFailed: false,
+    // PP-STAFF3 (107): deshabilitado con el porqué, antes de la 2FA.
+    blockedHint: m.refund === "blocked" ? m.refundHint : null,
   };
 }
 
@@ -80,6 +83,7 @@ export function CobrosRow({ row, busy, handlers }: { row: CobroRowView; busy: bo
             {row.imputationLabel}
           </span>
         )}
+        {row.planDetail && <PlanChargeDetail chargeId={row.id} />}
         {row.noticeLabels.length > 0 && (
           <span className={styles.notices}>
             {row.noticeLabels.map((n) => (

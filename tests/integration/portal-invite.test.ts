@@ -40,6 +40,7 @@ vi.mock("@/lib/oauth-providers-public", () => ({ visibleOAuthProviders: async ()
 import * as ReactNs from "react";
 (globalThis as { React?: unknown }).React = ReactNs;
 
+import { renderToStaticMarkup } from "react-dom/server";
 import PortalVincular from "@/app/(portal)/portal/vincular/page";
 
 const RUN = process.env.INTEGRATION === "1";
@@ -299,10 +300,13 @@ describe.skipIf(!RUN)("[P4-S24v] invitación al portal y /portal/vincular", () =
   });
 
   describe("GET de /portal/vincular", () => {
-    type El = { type: unknown; props: { title?: string; children?: unknown } };
-    /** Título de la tarjeta: `Shell` lo recibe directo; un estado envuelto (`InvalidInvite`) se expande un nivel. */
-    const titleOf = (el: El): string | undefined =>
-      el.props.title ?? (typeof el.type === "function" ? (el.type as (p: unknown) => El)(el.props).props.title : undefined);
+    // Integrador de W4: UI-AUTH rehízo la página (PP0-c, marca del consultorio) y ya no hay un `Shell` con `title`; los
+    // estados se identifican por el texto visible que dice cada uno (mismos casos y el mismo «no escribe»). Antes:
+    // «Entrá para vincular tu cuenta» → ingreso con la marca; «Vinculá tu cuenta» → «Aceptar invitación»; «No pudimos
+    // usar esta invitación» (vencida) → «Esta invitación ya venció»; «Tu cuenta ya está vinculada» → «… vinculada con».
+    const html = async (sp: { t: string; e?: string }) =>
+      renderToStaticMarkup((await PortalVincular({ searchParams: sp })) as ReactNs.ReactElement);
+    const READY = "Aceptar invitación";
 
     it("no escribe: ni sin sesión, ni con la sesión correcta lista para vincular, ni con otra cuenta", async () => {
       const me = await account();
@@ -311,30 +315,36 @@ describe.skipIf(!RUN)("[P4-S24v] invitación al portal y /portal/vincular", () =
       const before = await snapshot(patientId);
 
       asAnonymous();
-      expect(titleOf((await PortalVincular({ searchParams: { t } })) as El)).toBe("Entrá para vincular tu cuenta");
+      let h = await html({ t });
+      expect(h).toContain("Entrá con el email al que te llegó la invitación.");
+      expect(h).not.toContain(READY);
       asUser(me.id);
-      expect(titleOf((await PortalVincular({ searchParams: { t } })) as El)).toBe("Vinculá tu cuenta");
+      h = await html({ t });
+      expect(h).toContain(READY);
+      expect(h).toContain(`name="t" value="${t}"`);
       const other = await account();
       asUser(other.id);
-      expect(titleOf((await PortalVincular({ searchParams: { t } })) as El)).toBe(
-        "Esta invitación es para otro email"
-      );
+      h = await html({ t });
+      expect(h).toContain("Esta invitación es para otro email");
+      expect(h).not.toContain(READY);
 
       expect(await snapshot(patientId)).toEqual(before);
       expect(before.userId).toBeNull();
     });
 
-    it("token vencido → aviso de invitación inválida; ya vinculada → «Tu cuenta ya está vinculada»", async () => {
+    it("token vencido → aviso de invitación vencida; ya vinculada → «Tu cuenta ya está vinculada»", async () => {
       const me = await account();
       const patientId = await addPatient(db, A, { email: me.email });
       asUser(me.id);
       const expired = invite(patientId, A, me.email, Date.now() - 8 * DAY);
-      expect(titleOf((await PortalVincular({ searchParams: { t: expired } })) as El)).toBe(
-        "No pudimos usar esta invitación"
-      );
+      let h = await html({ t: expired });
+      expect(h).toContain("Esta invitación ya venció");
+      expect(h).not.toContain(READY);
       const t = invite(patientId, A, me.email);
       await linkPortalByInvite(form({ t }));
-      expect(titleOf((await PortalVincular({ searchParams: { t } })) as El)).toBe("Tu cuenta ya está vinculada");
+      h = await html({ t });
+      expect(h).toContain("Tu cuenta ya está vinculada con");
+      expect(h).not.toContain(READY);
     });
 
     it("[ES4-Z] ficha ya vinculada a OTRA cuenta → sin form desde el GET; ?e=conflict tampoco ofrece reintentar", async () => {
@@ -344,13 +354,15 @@ describe.skipIf(!RUN)("[P4-S24v] invitación al portal y /portal/vincular", () =
       await db.patient.update({ where: { id: patientId }, data: { userId: other.id } });
       const t = invite(patientId, A, me.email);
       asUser(me.id);
-      expect(titleOf((await PortalVincular({ searchParams: { t } })) as El)).toBe("No pudimos vincular tu cuenta");
+      let h = await html({ t });
+      expect(h).toContain("No pudimos vincular tu cuenta");
+      expect(h).not.toContain(READY);
       const free = await addPatient(db, A, { email: me.email.toUpperCase() });
       const t2 = invite(free, A, me.email.toUpperCase());
-      expect(titleOf((await PortalVincular({ searchParams: { t: t2, e: "conflict" } })) as El)).toBe(
-        "No pudimos vincular tu cuenta"
-      );
-      expect(titleOf((await PortalVincular({ searchParams: { t: t2 } })) as El)).toBe("Vinculá tu cuenta");
+      h = await html({ t: t2, e: "conflict" });
+      expect(h).toContain("No pudimos vincular tu cuenta");
+      expect(h).not.toContain(READY);
+      expect(await html({ t: t2 })).toContain(READY);
     });
   });
 

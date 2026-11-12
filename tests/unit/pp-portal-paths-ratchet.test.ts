@@ -18,21 +18,11 @@ import { join, relative } from "path";
  * No cuenta `lib/portal-paths.ts` (es la fuente) ni los tests.
  */
 
-/** Medido por el integrador de W1 (11-nov, sobre 87ac7f6 + W1): 26. INT de W2: 25 (ACC migró `lib/portal-profile.ts`). Solo baja. */
-const MAX_FILES = 25;
+/** Medido por el integrador de W1 (11-nov, sobre 87ac7f6 + W1): 26. INT de W2: 25 (ACC migró `lib/portal-profile.ts`). UI-HUB (W4): −2 (layout raíz mínimo y `/portal` movido a `(hub)/`). UI-AUTH (W4): −1 (`/portal/vincular`). UI-CLI (W4): −1 (Inicio del consultorio). UI-PERFIL (W4): −1 (`/portal/me` → redirect con `hubProfile()`). UI-TRT (W4): −4 (documentos, su detalle y su PDF, ejercicios). UI-PAY (W4): −1 (`cuenta` → redirect con `clinicPayments()`). Solo baja. */
+const MAX_FILES = 15;
 
 /** Los que hoy arman `/portal…` a mano. Al migrar uno: sacarlo de acá y bajar `MAX_FILES`. */
 const KNOWN = [
-  "app/(portal)/portal/c/[slug]/cuenta/page.tsx",
-  "app/(portal)/portal/c/[slug]/documentos/[id]/page.tsx",
-  "app/(portal)/portal/c/[slug]/documentos/[id]/pdf/route.ts",
-  "app/(portal)/portal/c/[slug]/documentos/page.tsx",
-  "app/(portal)/portal/c/[slug]/ejercicios/page.tsx",
-  "app/(portal)/portal/c/[slug]/page.tsx",
-  "app/(portal)/portal/layout.tsx",
-  "app/(portal)/portal/me/page.tsx",
-  "app/(portal)/portal/page.tsx",
-  "app/(portal)/portal/vincular/page.tsx",
   "app/robots.ts",
   "components/booking/booking-result.tsx",
   "components/booking/public-booking-wizard.tsx",

@@ -116,6 +116,28 @@ export function portalSignIn(opts: { slug?: string | null; section?: string | nu
   return withQuery(PORTAL, { c: slug, n: slug ? (opts.section ?? null) : null, error: opts.error ?? null });
 }
 
+/**
+ * Lectura inversa (integrador de W4): de un pathname del portal (`x-pathname` del middleware, pathname + search) al slug
+ * del consultorio y su PRIMER segmento de sección. La usan los que no reciben `params` de la página:
+ *   - `c/[slug]/layout.tsx`, para que el ingreso vuelva a la sección pedida (`?n=`; la allow-list la aplica
+ *     `portalReturnSection`, acá no se valida nada más que la forma). Sin esto, layout y page redirigían en paralelo al
+ *     ingreso y si ganaba el layout (sin sección) el mail «Tenés un documento nuevo» volvía al Inicio (UI-TRT #2);
+ *   - `c/[slug]/not-found.tsx`, para el «Volver al inicio» de ESE consultorio.
+ * `null` si no es un path de consultorio o el slug está mal codificado. Vive acá porque con subdominios (ADR-045) cambia
+ * junto con los builders de arriba.
+ */
+export function clinicPathParts(pathname: string | null | undefined): { slug: string; section: string | null } | null {
+  const m = /^\/portal\/c\/([^/?#]+)(?:\/([^/?#]+))?/.exec(pathname ?? "");
+  if (!m) return null;
+  try {
+    const slug = decodeURIComponent(m[1]);
+    if (slug.length === 0 || slug.length > 64) return null;
+    return { slug, section: m[2] ? decodeURIComponent(m[2]) : null };
+  } catch {
+    return null;
+  }
+}
+
 /** Manifest de la PWA del hub (D-PP-16: se instala el hub si el paciente tiene 2 o más consultorios). */
 export function hubManifest(): string {
   return `${PORTAL}/manifest.webmanifest`;
@@ -124,6 +146,22 @@ export function hubManifest(): string {
 /** `id` / `scope` / `start_url` de la PWA del hub. Con barra final: el scope es un prefijo. */
 export function hubPwaScope(): string {
   return `${PORTAL}/`;
+}
+
+/**
+ * [PP-W4F1] W4R-1 (BO-D9 en links profundos): el mismo path con el slug vigente en lugar del viejo, conservando la
+ * sub-ruta y la query (`x-pathname` del middleware trae `pathname + search`). Sin esto el layout respondía al slug viejo
+ * con el Inicio del consultorio y el mail «Tenés un documento nuevo» con el slug de antes no llegaba al documento (el
+ * redirect propio de la page corre en paralelo y a veces no llega a responder). Pasa por `safePortalNext` y además tiene
+ * que quedar DENTRO del consultorio vigente: un `..` que normalice afuera cae en su Inicio. `null` si no es un path de
+ * consultorio (el llamador usa `clinicHome(slug)`).
+ */
+export function clinicPathWithSlug(pathname: string | null | undefined, slug: string): string | null {
+  const m = /^\/portal\/c\/[^/?#]+(.*)$/.exec(pathname ?? "");
+  if (!m) return null;
+  const home = clinicHome(slug);
+  const out = safePortalNext(`${home}${m[1]}`, home);
+  return out === home || out.startsWith(`${home}/`) || out.startsWith(`${home}?`) ? out : home;
 }
 
 /* ─────────────────────────────── Consultorio (marca del consultorio) ─────────────────────────────── */
@@ -193,6 +231,16 @@ export function clinicPayments(slug: string): string {
 /** «Pagar el plan». */
 export function clinicPlanPayment(slug: string): string {
   return `${clinicPayments(slug)}/plan`;
+}
+
+/** POST de la hoja «Pagar» de Pagos (form → 303 al checkout de Mercado Pago). H-PAY-UI-1 (integrador de W4). */
+export function clinicPaymentStart(slug: string): string {
+  return `${clinicPayments(slug)}/pagar`;
+}
+
+/** Comprobante de un pago online (pantalla empujada de Pagos). H-PAY-UI-1 (integrador de W4). */
+export function clinicPaymentReceipt(slug: string, chargeId: string): string {
+  return `${clinicPayments(slug)}/${seg(chargeId, "chargeId")}`;
 }
 
 export function clinicProfile(slug: string): string {

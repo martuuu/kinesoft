@@ -88,10 +88,12 @@ import { linkPortalByInvite } from "@/lib/portal-vincular";
 import { makePortalInviteToken } from "@/lib/portal-invite-token";
 import { __rateLimitInternals } from "@/lib/rate-limit";
 import { PORTAL_DOCUMENTS_COPY } from "@/lib/portal-copy";
-import PortalHome from "@/app/(portal)/portal/page";
+import PortalHome from "@/app/(portal)/portal/(hub)/page";
 import PortalMe from "@/app/(portal)/portal/me/page";
 import PortalTenantPage from "@/app/(portal)/portal/c/[slug]/page";
-import PortalAccountPageRoute from "@/app/(portal)/portal/c/[slug]/cuenta/page";
+import { GET as portalAccountRedirect } from "@/app/(portal)/portal/c/[slug]/cuenta/route";
+import PortalPaymentsPage from "@/app/(portal)/portal/c/[slug]/pagos/page";
+import { getPortalPaymentsPage } from "@/lib/portal-payments-page-internal";
 import PortalExercisesPage from "@/app/(portal)/portal/c/[slug]/ejercicios/page";
 import {
   ownerClient,
@@ -481,15 +483,29 @@ describe.skipIf(!RUN)("[ES4-S26p] matriz de autorización del portal", () => {
 
   // ── Estado de cuenta ─────────────────────────────────────────────────────────────────────────────────────────────
 
-  describe("cuenta /c/<slug>/cuenta", () => {
-    it("✅ P en K: DTO por allowlist, con su plan y su turno suelto", async () => {
+  describe("cuenta /c/<slug>/cuenta → Pagos /c/<slug>/pagos (PP UI-PAY)", () => {
+    it("✅ P en K: DTO por allowlist, con su plan y su turno suelto; la page de Pagos pinta", async () => {
       as(P);
       const acc = await getPortalAccount(K.slug);
       expect(acc).not.toBeNull();
       expect(allKeys(acc).filter((k) => !ACCOUNT_KEYS.has(k))).toEqual([]);
       expect(acc!.plans.map((p) => p.programId)).toEqual([planK]);
       expect(acc!.looseBookings.map((b) => b.id)).toEqual([looseK]);
-      expect((await pageOf(PortalAccountPageRoute({ params: { slug: K.slug } }))).kind).toBe("ok");
+      const page = await getPortalPaymentsPage(K.slug);
+      expect(page?.payments.account.plans.map((p) => p.programId)).toEqual([planK]);
+      expect((await pageOf(PortalPaymentsPage({ params: { slug: K.slug } }))).kind).toBe("ok");
+    });
+
+    // §5.5: `cuenta` es un alias. Redirige SIEMPRE (no lee nada ni confirma el consultorio): decide la page de Pagos.
+    it.each([
+      ["P", () => as(P)],
+      ["P-otro", () => as(POtro)],
+      ["sin sesión", () => as(null)],
+    ])("%s: /cuenta → 308 a /pagos (route, sin layout)", async (_who, login) => {
+      login();
+      const res = portalAccountRedirect(new Request(`http://localhost/portal/c/${K.slug}/cuenta`), { params: { slug: K.slug } });
+      expect(res.status).toBe(308);
+      expect(res.headers.get("location")).toBe(`http://localhost/portal/c/${K.slug}/pagos`);
     });
 
     it.each([
@@ -499,23 +515,17 @@ describe.skipIf(!RUN)("[ES4-S26p] matriz de autorización del portal", () => {
     ])("%s → 404", async (_who, login) => {
       login();
       expect(await getPortalAccount(K.slug)).toBeNull();
-      expect(await pageOf(PortalAccountPageRoute({ params: { slug: K.slug } }))).toEqual({ kind: "notFound" });
+      expect(await getPortalPaymentsPage(K.slug)).toBeNull();
+      expect(await pageOf(PortalPaymentsPage({ params: { slug: K.slug } }))).toEqual({ kind: "notFound" });
     });
 
-    // Hallazgo [ES4-S26p] `portal-cuenta-sin-sesion-404`, cerrado en ES4 P4.Z: la page de cuenta no distinguía «sin
-    // sesión» de «no es tuyo» y respondía 404. Ahora, como /c/<slug> y /ejercicios, muestra el CTA a `/portal?c=<slug>`.
-    it("[ES4-S26p] P-sinverif → login (CTA a /portal?c=<slug>), no 404", async () => {
-      as(PUnver, false);
-      expect(await getPortalAccount(K.slug)).toBeNull();
-      const out = await pageOf(PortalAccountPageRoute({ params: { slug: K.slug } }));
-      expect(out.kind).toBe("ok");
-      expect(serialize(out)).toContain(`/portal?c=${K.slug}`);
-    });
-
+    // ES4 P4.Z (`portal-cuenta-sin-sesion-404`): sin sesión el LAYOUT del consultorio manda al ingreso con `?c=<slug>`
+    // (UI-CLI, `resolvePortalClinicShell`); la page sola no tiene datos.
     it("P-sinverif: sin datos (la lectura devuelve null)", async () => {
       as(PUnver, false);
       expect(await getPortalAccount(K.slug)).toBeNull();
       expect(await getPortalAccountPage(K.slug)).toBeNull();
+      expect(await getPortalPaymentsPage(K.slug)).toBeNull();
     });
 
     it("✅ P-General: solo turnos sueltos (sin sección de planes)", async () => {
@@ -525,6 +535,9 @@ describe.skipIf(!RUN)("[ES4-S26p] matriz de autorización del portal", () => {
       expect(page?.account.plans).toEqual([]);
       expect(page?.account.looseBookings.map((b) => b.id)).toEqual([looseG]);
       expect(serialize(page)).not.toContain(legacyPlanG);
+      const pay = await getPortalPaymentsPage(G.slug);
+      expect(pay?.payments.account.plans).toEqual([]);
+      expect(serialize(pay)).not.toContain(legacyPlanG);
     });
   });
 
@@ -647,7 +660,10 @@ describe.skipIf(!RUN)("[ES4-S26p] matriz de autorización del portal", () => {
         out.push(await getPortalAccountPage(slug));
         out.push(await getPortalExercisesView(slug));
         out.push(await pageOf(PortalTenantPage({ params: { slug } })));
-        out.push(await pageOf(PortalAccountPageRoute({ params: { slug } })));
+        out.push(portalAccountRedirect(new Request(`http://localhost/portal/c/${slug}/cuenta`), { params: { slug } }).headers.get("location"));
+        // PP UI-PAY: la pestaña Pagos (estado de cuenta P3, «Para pagar», historial y la oferta del plan).
+        out.push(await getPortalPaymentsPage(slug));
+        out.push(await pageOf(PortalPaymentsPage({ params: { slug } })));
         out.push(await pageOf(PortalExercisesPage({ params: { slug } })));
         // Actions con entradas que se rechazan antes de escribir (las escrituras ya se probaron arriba).
         __rateLimitInternals.reset();

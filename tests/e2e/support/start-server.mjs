@@ -269,6 +269,10 @@ const childEnv = {
   MAINTENANCE_MODE: "off",
   // TP-0: el turnero reserva sin cobro (el default; explícito para que un `.env` con `platform` no cambie la suite).
   TURNERO_CHECKOUT: "off",
+  // PP-UI-AUTH (W4, H-OTPP-2): el portal entra con link (el default de prod hasta S13-S17) salvo que la corrida pida el
+  // código con `E2E_PORTAL_AUTH_MODE=otp` (lo usa `pp-ui-auth.spec.ts`; las specs de antes siguen con link). Explícito
+  // para que un `PORTAL_AUTH_MODE` del `.env` no le cambie el ingreso a la suite.
+  PORTAL_AUTH_MODE: process.env.E2E_PORTAL_AUTH_MODE === "otp" ? "otp" : "link",
   // TP-E (T5): Mercado Pago FALSO para TODA la suite (un solo server). Las specs de cobro (mp-connect, turnero-cobro,
   // payment-link) conectan la cuenta de prueba por el OAuth del simulador (`/api/mp/fake/*`, que vive en ESTE proceso)
   // y pagan en su checkout; el webhook entra por la ruta real, firmado con este secreto de prueba (`required`, el
