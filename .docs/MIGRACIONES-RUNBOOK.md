@@ -14,8 +14,8 @@
 > (`c288e5d`); M22, M23 y M24, el 05-nov con el push de CF3 + CF3b. Esta sección y las «Mxx en prod» son la referencia
 > técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push de T3..PV (archivada).
 
-- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 56.**
-- **Pendientes en prod: 4**, en este orden (timestamp):
+- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 57.**
+- **Pendientes en prod: 5**, en este orden (timestamp):
   - **M25** `20261109120000_cf4_version_servicios_avisos` (tanda CF4: versión de `Service` para el lock optimista y
     avisos al celular por persona). Paso a paso en «M25 en prod».
   - **M26** `20261110120000_cf5_cobros_imputacion` (tanda CF5: imputar un cobro online a otro turno y motivo de
@@ -25,6 +25,10 @@
   - **M28** `20261111130000_pp_cobro_plan` (tanda PP, ola PP-W0b: cobro por plan — modo de cobro del plan, pago del plan
     como link FREE con `programId`, asignación de ese pago a los turnos del plan y `onlineDepositCents` con una sola
     fórmula). Va en el **mismo push de PP**, después de M27. Paso a paso en «M28 en prod».
+  - **M30** `20261112120000_bc_import_pacientes` (Bloque C, BC1 «Importar pacientes», rama `dev-bloque-c`: staging del
+    import, DNI único NORMALIZADO, columnas del importado en `Patient`, auto-asignación al primer turno y **email /
+    teléfono dejan de ser únicos** —los 2 únicos se borran: decisión 3 de Martin, la única parte no aditiva—). Si develop
+    (M25..M28) se pushea antes, va sola; si no, después de M28 en el mismo `db:prod:deploy`. Paso a paso en «M30 en prod».
   **M29** queda reservada (reintegro parcial del plan, P1) y el Bloque C arranca en M30. Cadena: **M25 → M26 → M27 →
   M28**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
   en el mismo `db:prod:deploy`.
@@ -38,8 +42,9 @@
   → `db:prod:precheck -- --post` → **recién ahí** el deploy del código, con los flags apagados (`PORTAL_AUTH_MODE` sin
   setear = `link`, plazos del portal en NULL y `planPaymentMode = PER_BOOKING`, que son los defaults de M27/M28: no hay
   nada que cargar). Prender el código del portal es aparte y después: Node 22 en Vercel, Supabase y `diagnose-auth`
-  ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)). **F2** no tiene migración: su versión completa (4B) es **M30**,
-  la primera del Bloque C.
+  ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)). **F2** no tiene migración; su versión completa (4B) se había
+  anotado como M30, pero **M30 es BC1** (`bc_import_pacientes`, 12-nov) y F1 (ejercicios) es M31: 4B toma el número que
+  le toque cuando se planifique.
   Las cuatro son aditivas y compatibles con el código que hoy corre en prod: van **antes del push**. Si CF4 se pushea antes
   que CF5, M25 va sola con su runbook y M26 después; si no, **M25 y M26 van en el mismo `db:prod:deploy`** (M25 primero:
   `migrate deploy` respeta el orden). **Recomendación (AUDIT «Ronda CF5», fila 11; decide Martin):** pushear CF4 con
@@ -52,10 +57,11 @@
   `… -- --post` (`scripts/prod-precheck.ts`, lógica en `scripts/lib/prod-precheck-core.ts`, una tx READ ONLY, tabla
   PASS/WARN/FAIL sin secretos, exit 1 si hay FAIL). Desde CF4 el `--pre` **exige M12..M24 presentes** (aplicadas con su
   checksum y con sus objetos: `pre.state.Mxx` + `pre.Mxx.present`; una pendiente o con otro checksum es FAIL), que las
-  pendientes sean ⊆ {M25, M26, M27, M28} (`pre.migrations.pending`) y corre `pre.M25.absent` / `pre.M25.lastMigration` y
+  pendientes sean ⊆ {M25, M26, M27, M28, M30} (`pre.migrations.pending`) y corre `pre.M25.absent` / `pre.M25.lastMigration` y
   `pre.M26.absent` / `lastMigration` / `md5` / `cancelReasons` / `liveHolds` (los de cada una se saltean si ya está
   aplicada), `pre.M27.absent` / `lastMigration` / `targets`, `pre.M28.absent` / `lastMigration` / `md5` / `fkTargets` /
-  `depositDrift` y `pre.M22.reservedSlugs` (siempre); además los locks y tx largas sobre `Service`, `UserPreferences`,
+  `depositDrift`, `pre.M30.absent` / `lastMigration` / `targets` / `contactKeys` / `dniDuplicates` y
+  `pre.M22.reservedSlugs` (siempre); además los locks y tx largas sobre `Service`, `UserPreferences`,
   `OnlineCharge`, `Booking`, `Tenant`, `Patient`, `UserProfile`, `Exercise`, `TreatmentProgram` y `BookingPaymentPolicy`
   (las que alteran o referencian M25..M28), la Data API, los buckets, `pg_dump` local vs. server y el rol.
   El `--post` re-verifica M12..M28 objeto por objeto, los md5 de las 13 funciones (las 2 de OnlineCharge, ya con el
@@ -116,6 +122,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261110120000_cf5_cobros_imputacion` (**M26**) | MIG (CF5, ola MON-W0, sola) | **commiteada (`fb6876b`, sin push), aplicada solo en el Docker local (10-nov)**. sha256 de `migration.sql` = `2a797e448d1fb555cf0a6c7f8b9580c57d4a7574e5debfcd8f78c8a0016383fa` (SQL literal de `cf5-design-mon.md` §2, con los 3 comentarios de M18 que el diseño había omitido en el guard). Aditiva, una tx, `lock_timeout` 5 s, sin backfill, no reescribe ninguna tabla. Objetos: `OnlineCharge.imputedBookingId` / `imputedKind` / `imputedAt` (TIMESTAMP(3)) / `imputedByUserId`, CHECK `OnlineCharge_imputation_check`, `OnlineCharge_cancel_check` reemplazado (+ `slot_blocked`), FK `OnlineCharge_imputedBookingId_fkey` + compuesta `OnlineCharge_imputed_booking_tenant_patient_fkey` → Booking (RESTRICT), parcial `OnlineCharge_imputedBookingId_idx`, `online_charge_guard()` (md5 `75f2a64ac6a42cda92de5c9ddd71af9f`) y `online_charge_sync_booking()` (md5 `e9ef8ace78937504923b8414b19ee0cc`) con CREATE OR REPLACE y el trigger `AFTER UPDATE OF status, "imputedBookingId"`. Drift aceptado: el parcial, el CHECK nuevo, la FK compuesta y el CHECK de anulación. Verificada objeto por objeto (catálogo con psql + `tests/integration/cf5-mig.test.ts` `[CF5-MIG1..5]`, owner y `kinesoft_app`; `--post` del precheck en verde, `[CF5-MIG6]`); `migrate status` al día (54); sin tablas nuevas (`guard:isolation` no cambia). Orden: «M26 en prod» |
 | `20261111120000_pp_portal_paciente` (**M27**) | MIG (PP, ola PP-W0a, sola) | **commiteada (`9128c60`, sin push), aplicada solo en el Docker local (11-nov)**. sha256 de `migration.sql` = `a2955502a41326a60c4becf2c15d5a51ff8a940657adde8d013ff7111ca27316`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (relfilenode de Booking, Patient y Tenant igual antes y después). Objetos: 5 tablas — `PatientUserProfile`, `PatientUserAddress` (`archivedAt`, baja lógica) y `PortalOtpChallenge` SERVICE_ONLY (ENABLE + FORCE, 0 policies); `PatientExerciseShare` y `PortalLinkRequest` con policy de tenant —, `Tenant.portalCancelMinMinutes` / `portalRescheduleMinMinutes` INTEGER y `patientDayReminderHour` SMALLINT (NULL = apagado), `Patient.selfCreatedAt` + 6 `address*`, `Booking.patientDayReminderSentAt` / `patientReminder24hSentAt` (TIMESTAMP(3) NULL sin DEFAULT); 29 CHECK, 8 FK (2 compuestas a Patient(id, tenantId)), 3 únicos parciales + 1 índice parcial, `patient_exercise_share_guard()` (md5 `3ad298a29db9125dbc126a950df19d1e`) y su trigger, y `pp_no_hard_delete()` (md5 `cb3b6ac325a83c73be10b128643e9389`) con BEFORE DELETE en 4 tablas (D-PP-20: DELETE directo → P0001, pasan las cascadas; `PortalOtpChallenge` no, se purga). Corregida tras la revisión (11-nov) y re-aplicada en local (revertida a mano solo en el Docker). Drift aceptado: parciales, CHECKs, funciones/triggers, ENABLE/FORCE y las 2 policies (`migrate diff` no propone nada nuevo por M27). Verificada objeto por objeto (catálogo con psql + `tests/integration/pp-mig.test.ts` `[PP-MIG1..10, 12]`, 3 roles; `--post` del precheck en verde, `[PP-MIG11]`); `migrate status` al día (55); `guard:isolation` con las 3 SERVICE_ONLY registradas. Orden: «M27 en prod» |
 | `20261111130000_pp_cobro_plan` (**M28**) | MIG2 (PP, ola PP-W0b, sola) | **commiteada (`87ac7f6`, sin push), aplicada solo en el Docker local (11-nov)**. sha256 de `migration.sql` = `fc1c278d7b00bb62404abb0451be813573be1c3beaf00ecea0c307100f080f60`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin enums, **no reescribe ninguna tabla** (relfilenode de Booking, OnlineCharge, TreatmentProgram y BookingPaymentPolicy igual antes y después; `planPaymentMode` con `atthasmissing = t`). Objetos: `BookingPaymentPolicy.planPaymentMode` TEXT NOT NULL DEFAULT 'PER_BOOKING' + CHECK, `TreatmentProgram.paymentMode` TEXT NULL + CHECK, `OnlineCharge.programId` + CHECK de forma + FK simple + 2 compuestas + parcial de la FK + único parcial de un link vivo por plan, tabla `OnlineChargeAllocation` (12 columnas, 2 CHECK, 7 FK —3 compuestas—, 4 índices, RLS ENABLE + FORCE + policy de tenant, guard con turno y cobro FOR UPDATE antes de sumar los topes, sin DELETE/TRUNCATE, y trigger de sincronía), `booking_online_deposit_total()` (md5 `40aac19d9ccfab7cd393c97b71bd7a4c`), `booking_resync_online_deposit()` (`ce09ea3b6d9dede7cbd65be4cf2b5551`), `online_charge_allocation_guard()` (`920b47025ffda766d43a00e954cc4588`), `online_charge_allocation_sync_booking()` (`1e85d39d65ea4c14a4bde6feaa93e82e`) y las 2 de OnlineCharge reemplazadas: `online_charge_guard()` (`ddcd83cd52ae33d928347750557def83`) y `online_charge_sync_booking()` (`e5e6d1b006f420cbf53121e995bc0806`). Drift aceptado: las 5 FK compuestas (lo único que `migrate diff` propone por M28), los 2 parciales, los CHECK, funciones y triggers, ENABLE/FORCE y la policy. Verificada objeto por objeto (catálogo con psql + `tests/integration/pp-mig2.test.ts` `[PP-MIG2-1..9]`, 3 roles; `--post` del precheck en verde, `[PP-MIG2-10]`); `migrate status` al día (56); `guard:isolation` con la tabla en la categoría por defecto. Orden: «M28 en prod» |
+| `20261112120000_bc_import_pacientes` (**M30**) | IMP-MIG (BC1, ola W0, sola) | **escrita y aplicada solo en el Docker local (12-nov), sin commit todavía (rama `dev-bloque-c`)**. sha256 de `migration.sql` = `6f7b849b1bac16eaadc7943490298149f815e30950dae85bf95113f76a533210` (SQL literal de `wip-20/bc-design-imp.md` §A con nombres explícitos de PK/FK y el `createdAt` del audit en UTC). Una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (los 3 DEFAULT constantes de `Patient` con `atthasmissing = t`). Objetos: tablas `PatientImportBatch` (único PARCIAL `_open_key`: un lote DRAFT/COMMITTING/UNDOING por consultorio) y `PatientImportRow` (staging con PHI en reposo), las dos con RLS ENABLE + FORCE + policy de tenant; en `Patient` `sex`, `otherPhones` / `otherEmails` (TEXT[] ≤ 5), `importBatchId` (FK compuesta RESTRICT), `externalSource` / `externalId`, `autoAssignOnFirstBooking`, `archivedReason`; 12 CHECK, 4 FK (3 compuestas), el único de EXPRESIÓN + parcial `Patient_tenantId_documentIdNorm_key` (`patient_dni_norm`, solo vivos), parciales `Patient_tenantId_external_key` (único, con archivados), `_importBatchId_idx`, `_missingDni_idx`, índices comunes `_email_idx` / `_phone_idx`; **DROP de `Patient_tenantId_email_key` y `_phone_key`** (decisión 3 de Martin, excepción aprobada); `patient_dni_norm()` (IMMUTABLE, md5 `9fbb7726e3a6f9a86d859db9d3aaeea6`), `patient_import_guard()` (`e6d7046cff01d93755eca003b95a46c6`) y `booking_import_autoassign()` (`bd59bfc8a42c1d0fbb6dc305f36e048f`), INVOKER con `search_path` fijo, con los triggers `Patient_import_guard` y `Booking_import_autoassign`. Drift aceptado: el de expresión, los parciales, CHECKs, funciones y triggers, ENABLE/FORCE y las 2 policies (`migrate diff` no propone nada por M30). Verificada objeto por objeto (catálogo con psql + `tests/integration/imp-mig.test.ts` `[IMP-MIG1..12]`, 3 roles; `--post` del precheck en verde, `[IMP-MIG12]`); `migrate status` al día (57); `guard:isolation` con las 2 tablas en la categoría por defecto. Orden: «M30 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -1694,6 +1701,124 @@ en el PATH (`export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"`).
    asignaciones hechas eso **pierde qué turno cubrió cada pago** (y baja el `onlineDepositCents` de esos turnos al
    recalcularse); va contra D-PP-20 y no se hace sin backup y sin decisión de Martin.
 
+**M30 en prod (IMP-MIG, BC1 · importar pacientes, 12-nov).** ⚠️ **Migración nueva** (`20261112120000_bc_import_pacientes`,
+sola en su ola W0; rama `dev-bloque-c`). **Aditiva salvo 2 DROP aprobados** (decisión 3 de Martin, 10-nov: email y
+teléfono dejan de ser únicos por consultorio). Compatible con el código de prod previo: nadie lee ni escribe lo nuevo, los
+triggers no hacen nada sin la marca y el único normalizado rechaza solo lo que ya era un duplicado. **Va antes del push**
+de BC1. Si develop (M25..M28) se pushea antes, M30 va sola en su `db:prod:deploy`; si no, va después de M28 en el mismo
+(«5 pendientes: M25 → M26 → M27 → M28 → M30»: seguir también las secciones de esas). Diseño: `wip-20/bc-design-imp.md`
+§A + contratos C-IMP1/6/7/8 (ADR-047). Objetos:
+- **`PatientImportBatch`** (por tenant, policy `_tenant_isolation`, ENABLE + FORCE): el lote (un archivo). Estado
+  `DRAFT | COMMITTING | COMMITTED | UNDOING | UNDONE | DISCARDED`, fuente `drapp | generic`, `csv | xlsx`, filas 1..10.000,
+  mapeo / obras sociales / conteos (JSONB), profesional asignado (NULL = «Consultorio común»; FK compuesta
+  `PatientImportBatch_assign_fkey` → `Practitioner(id, tenantId)` RESTRICT), versión, confirmado / deshecho / purga. Único
+  PARCIAL `PatientImportBatch_open_key`: **un lote abierto por consultorio**.
+- **`PatientImportRow`** (por tenant, idem): cada fila o unidad unificada, con `source` / `data` (PHI en reposo: la purga
+  los pone en NULL), clase, conflicto, decisión, campos a completar, avisos, estado y ficha resultante. FK compuesta
+  `PatientImportRow_batch_fkey` → lote CASCADE; único `(batchId, rowNumber)`.
+- **`Patient`**: `sex` (CHECK `FEMALE | MALE | X | UNDISCLOSED`), `otherPhones` / `otherEmails` (TEXT[] NOT NULL DEFAULT
+  `'{}'`, ≤ 5 cada uno), `importBatchId` (FK compuesta `Patient_importBatch_fkey` RESTRICT: el lote con pacientes no se
+  borra), `externalSource` (`drapp | csv`) + `externalId` (juntos o ninguno), `autoAssignOnFirstBooking` (DEFAULT false;
+  exige lote y sin asignado) y `archivedReason` (solo `import_undo`, exige `archivedAt`). Los 3 DEFAULT son constantes:
+  solo catálogo, **no reescribe Patient**.
+- **DNI normalizado (C-IMP1):** `patient_dni_norm()` (SQL IMMUTABLE: borra todo lo que no sea `[0-9A-Za-z]` y pasa a
+  mayúsculas) y el único de **expresión + parcial** `Patient_tenantId_documentIdNorm_key` = `(tenantId,
+  patient_dni_norm(documentId)) WHERE archivedAt IS NULL`: «30.123.456» y «30123456» chocan; un archivado libera. El único
+  crudo `Patient_tenantId_documentId_key` **queda** (D-IMP-5; parcial en BC4).
+- **Otros índices:** `Patient_tenantId_external_key` (único parcial, **incluye archivados**: reimportar reactiva),
+  `Patient_tenantId_importBatchId_idx` y `Patient_tenantId_missingDni_idx` (parciales), `Patient_tenantId_email_idx` y
+  `_phone_idx` (comunes).
+- **DROP de `Patient_tenantId_email_key` y `Patient_tenantId_phone_key`** (decisión 3, C-IMP8): sin `IF EXISTS` a
+  propósito. **De una vía** en cuanto dos fichas compartan contacto.
+- **Triggers:** `Patient_import_guard` (BEFORE UPDATE OF `assignedPractitionerId`, `archivedAt` → `patient_import_guard()`:
+  cualquier reasignación apaga la marca; restaurar limpia el motivo) y `Booking_import_autoassign` (AFTER INSERT OR UPDATE
+  OF `patientId` → `booking_import_autoassign()`: el primer turno de un importado común con la marca lo asigna a ese
+  profesional, apaga la marca y escribe `patient.import.autoAssign` en `AuditEvent`). INVOKER con `search_path` fijo
+  (precedente `online_charge_sync_booking`): bajo `kinesoft_app` el GUC es el del turno.
+Drift aceptado (si `migrate dev` / `migrate diff` los propone borrar, no se acepta): el índice de expresión, los
+parciales, los 12 CHECK, las 3 funciones y sus 2 triggers, ENABLE/FORCE y las 2 policies (`migrate diff
+--from-schema-datasource --to-schema-datamodel` no propone nada por M30).
+**Locks (todos hasta el COMMIT):** primero **ACCESS EXCLUSIVE** sobre `Patient` (ADD COLUMN, después los CHECK/FK, los 6
+índices y los 2 DROP: recorren la tabla con el lock tomado; segundos con el tamaño de hoy), después **SHARE ROW
+EXCLUSIVE** sobre `Booking` (CREATE TRIGGER, solo catálogo) y sobre `Tenant` y `Practitioner` (FK de las tablas nuevas).
+Mientras corre, **nadie puede leer ni escribir fichas** ni dar turnos. Un deadlock (`40P01`) se trata igual que un
+`lock_timeout` (`55P03`): la tx vuelve atrás entera, P3009 → `migrate resolve --rolled-back
+20261112120000_bc_import_pacientes` y reintentar en un horario sin uso (§2.4). **Correrla en un horario sin uso y sin
+turnero activo.** `pre.activity.locks` mira también `Practitioner`.
+**Orden, sin saltear:** `db:prod:precheck -- --pre` → `db:prod:backup` → `db:prod:deploy` → `db:prod:precheck --
+--post` → push del código de BC1. Con `KINESOFT_CONFIRM_PROD=<ref>` delante de los dos precheck y el `pg_dump` ≥ 17 en
+el PATH (`export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"`).
+1. **Precheck** (`--pre`, solo lectura). Esperado: `pre.migrations.pending` PASS («1 pendientes: M30», o «5: M25 → M26
+   → M27 → M28 → M30»); `pre.state.M12`..`pre.state.M24` y `pre.Mxx.present` PASS; `pre.state.M30` PASS «pendiente»;
+   `pre.M30.absent` PASS; `pre.M30.lastMigration` PASS («última = 20261111130000_pp_cobro_plan», o la anterior a la
+   primera pendiente «(… → M30 van juntas, en ese orden)»); `pre.M30.targets` PASS (`Practitioner_id_tenantId_key`,
+   `app_current_tenant_id()`, `gen_random_uuid()` y la policy de `AuditEvent`); `pre.M30.contactKeys` PASS (los 2 únicos
+   que se borran existen); **`pre.M30.dniDuplicates` PASS** («0 grupos»: si da FAIL, **NO deployar** — el CREATE UNIQUE
+   INDEX fallaría; lista consultorio: grupos/fichas, sin DNI; el consultorio archiva el duplicado o corrige el DNI y se
+   repite el precheck); `pre.activity.locks` PASS; `pre.pgdump.version` PASS. A mano (las mismas preguntas):
+   ```sql
+   SELECT to_regclass('public."PatientImportBatch"'), to_regclass('public."PatientImportRow"');            -- NULL, NULL
+   SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'Patient'
+      AND column_name IN ('sex','otherPhones','otherEmails','importBatchId','externalSource','externalId',
+                          'autoAssignOnFirstBooking','archivedReason');                                        -- 0 filas
+   SELECT proname FROM pg_proc WHERE proname IN ('patient_dni_norm','patient_import_guard','booking_import_autoassign'); -- 0
+   SELECT indexname FROM pg_indexes WHERE indexname IN ('Patient_tenantId_email_key','Patient_tenantId_phone_key'); -- 2 filas
+   -- DNI repetido normalizado entre vivos (tiene que dar 0 filas; solo ids y conteos, nunca el DNI):
+   SELECT "tenantId", count(*) AS grupos FROM (
+     SELECT "tenantId" FROM "Patient" WHERE "archivedAt" IS NULL
+        AND NULLIF(upper(regexp_replace(COALESCE("documentId",''),'[^0-9A-Za-z]','','g')),'') IS NOT NULL
+      GROUP BY "tenantId", NULLIF(upper(regexp_replace(COALESCE("documentId",''),'[^0-9A-Za-z]','','g')),'')
+     HAVING count(*) > 1) d GROUP BY 1;
+   SELECT count(*) FROM "Booking" WHERE status = 'PENDING' AND "idempotencyKey" LIKE 'pub:%'
+      AND "createdAt" > (now() AT TIME ZONE 'UTC') - interval '25 minutes';                             -- 0
+   SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+    ORDER BY finished_at DESC LIMIT 1;   -- 20261111130000_pp_cobro_plan (o la anterior a la primera pendiente)
+   ```
+2. **Backup:** `npm run db:prod:backup`. Este backup es el único camino de vuelta de los 2 DROP.
+3. **Deploy de la migración:** `npm run db:prod:deploy` (aplica M30, o las pendientes en orden) → `npm run
+   db:prod:status` → «Database schema is up to date!».
+4. **Postcheck** (`--post`): PASS en `post.migrate.status`, `post.migrate.checksums` (M12..M30), `post.grants.app` (las
+   2 tablas con SELECT para `kinesoft_app` / `kinesoft_service`), `post.M30.objects`, `post.M30.columns` («DEFAULT solo de
+   catálogo: sí»), `post.M30.checks` («12 CHECK validados · definiciones = las del SQL de M30 · las 2 tablas con sus 7
+   CHECK y ninguno de más»), `post.M30.fks` (4, exactas), `post.M30.indexes` («12 índices válidos; 5 de
+   expresión/parciales exactos, 3 únicos»), `post.M30.droppedKeys`, `post.M30.triggers` (los 2, exactos y habilitados),
+   `post.M30.functions` (md5 de las 3 + IMMUTABLE + INVOKER/search_path), `post.M30.rls` («2 tablas con ENABLE + FORCE;
+   2 policies exactas») y `post.M30.rows` («0 lotes · 0 filas · 0 fichas importadas · 0 con la marca · 0 con motivo de
+   archivo»). ⚠️ Como en M24..M28: las definiciones se comparan contra el texto del Postgres 16 del Docker; un FAIL
+   **solo** por «definición distinta» con el objeto presente y validado es probablemente falso: pegá la salida de abajo y
+   se compara a ojo. A mano:
+   ```sql
+   SELECT conname, convalidated, pg_get_constraintdef(oid) FROM pg_constraint
+    WHERE conname IN ('Patient_sex_check','Patient_other_contacts_check','Patient_external_check','Patient_autoassign_check',
+                      'Patient_archivedReason_check','Patient_importBatch_fkey')
+       OR conrelid IN ('"PatientImportBatch"'::regclass, '"PatientImportRow"'::regclass) ORDER BY 1;    -- 16 filas, t
+   SELECT indexname, indexdef FROM pg_indexes WHERE tablename IN ('Patient','PatientImportBatch','PatientImportRow')
+      AND indexname ~ '(documentIdNorm|external|importBatchId|missingDni|email|phone|open)';
+   -- … ("tenantId", patient_dni_norm("documentId")) WHERE ("archivedAt" IS NULL) · _email_idx y _phone_idx NO únicos ·
+   -- ni _email_key ni _phone_key
+   SELECT tgname, tgenabled, pg_get_triggerdef(oid) FROM pg_trigger
+    WHERE tgname IN ('Patient_import_guard','Booking_import_autoassign');                                 -- 2 filas, O
+   SELECT proname, md5(prosrc), provolatile, prosecdef, proconfig FROM pg_proc
+    WHERE proname IN ('patient_dni_norm','patient_import_guard','booking_import_autoassign') ORDER BY 1;
+   -- bd59bfc8a42c1d0fbb6dc305f36e048f v f search_path · 9fbb7726e3a6f9a86d859db9d3aaeea6 i f · e6d7046cff01d93755eca003b95a46c6 v f search_path
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname IN ('PatientImportBatch','PatientImportRow'); -- t, t
+   SELECT tablename, policyname, cmd FROM pg_policies WHERE tablename IN ('PatientImportBatch','PatientImportRow'); -- _tenant_isolation, ALL
+   SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261112120000_bc_import_pacientes';   -- el sha256 de arriba
+   ```
+5. **Push** (Martin) del código de BC1. Nada en Supabase ni en Vercel **por M30** (el cron de la purga es del código).
+6. **Rollback:** revertir el código sin tocar M30 (el código viejo no lee las columnas ni las tablas nuevas; los triggers
+   no hacen nada sin la marca). ⚠️ Lo que el código viejo **no** sabe:
+   - **Email y teléfono ya no son únicos:** el código viejo deja de recibir P2002 por contacto (el turnero viejo dejaba
+     afuera el contacto repetido; con M30 lo guarda en la ficha). No rompe nada: acepta más.
+   - Un DNI «con puntos» igual a otro «sin puntos» ahora da P2002 del único normalizado: el código viejo lo muestra con su
+     mensaje genérico de DNI (el de `Patient_tenantId_documentId_key`), no con el de C-IMP1.
+   - Con importaciones hechas: los importados comunes siguen asignándose al primer turno (trigger de la base) y los
+     «Import deshecho» siguen archivados; el código viejo no muestra lotes ni motivo.
+   Sacar M30 = migración nueva con DROP de las 2 tablas, las 8 columnas, las 3 funciones y sus triggers, y **re-crear los 2
+   únicos** — que **falla** (23505) en cuanto dos fichas compartan email o teléfono: antes hay que decidir qué ficha se
+   queda con el contacto. Pierde lotes, id externo y motivo de archivo; va contra la decisión 3 y no se hace sin backup y
+   sin decisión de Martin.
+
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.
 1. **Antes del deploy (solo lectura):**
@@ -1909,10 +2034,11 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 39 | `20261110120000_cf5_cobros_imputacion` | M26: CF5 imputación de un cobro online PAID a otro turno impago del mismo paciente y profesional (`OnlineCharge.imputed*`, una vez, con guard y FK compuesta), la seña va al turno EFECTIVO (trigger con `UPDATE OF status, "imputedBookingId"`) y motivo de anulación `slot_blocked`; 1 CHECK nuevo + 1 reemplazado, 2 FK, 1 parcial, 2 funciones reemplazadas | MIG (CF5) — **ver «M26 en prod»** · ⏳ pendiente en prod |
 | 40 | `20261111120000_pp_portal_paciente` | M27: PP portal del paciente — cuenta del paciente por usuario (`PatientUserProfile`, `PatientUserAddress` con baja lógica) y desafíos del código (`PortalOtpChallenge`), las 3 SERVICE_ONLY; ejercicios compartidos fuera del plan (`PatientExerciseShare`, guard) y pedidos de vínculo (`PortalLinkRequest`), por tenant; plazos del portal y hora del aviso en `Tenant`, ficha creada online y domicilio en `Patient`, marcas de los recordatorios en `Booking`; 29 CHECK, 8 FK, 4 parciales, 2 funciones + 5 triggers (guard de compartidos y sin borrado duro, D-PP-20) | MIG (PP-W0a) — **ver «M27 en prod»** · ⏳ pendiente en prod |
 | 41 | `20261111130000_pp_cobro_plan` | M28: PP cobro por plan — modo de cobro del plan en el portal (`BookingPaymentPolicy.planPaymentMode` DEFAULT `PER_BOOKING`, solo catálogo; `TreatmentProgram.paymentMode`), pago del plan como link FREE con `OnlineCharge.programId` (CHECK de forma, FK simple + 2 compuestas, un link vivo por plan), `OnlineChargeAllocation` (asignación de ese pago a turnos del plan de cualquier profesional, write-once, RLS por tenant; el crédito del plan es derivado) y `onlineDepositCents` = señas + asignaciones con una sola función; 5 CHECK, 10 FK, 2 parciales, 4 funciones nuevas + 2 reemplazadas, 3 triggers | MIG2 (PP-W0b) — **ver «M28 en prod»** · ⏳ pendiente en prod |
+| 42 | `20261112120000_bc_import_pacientes` | M30: BC1 importar pacientes — staging `PatientImportBatch` / `PatientImportRow` (RLS de tenant), DNI único normalizado (`patient_dni_norm`, índice de expresión + parcial, solo vivos), en `Patient` sexo, contactos extra, lote, id externo, marca de auto-asignación y motivo de archivo; trigger que asigna el primer turno de un importado común; **email y teléfono dejan de ser únicos** (DROP de los 2 únicos) | IMP-MIG (BC1) — **ver «M30 en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49) y **#35 (M22), #36 (M23) y #37 (M24)**
-desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26), #40 (M27) y #41 (M28) son las pendientes**. Local: 56 (`migrate status` al día).
+desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26), #40 (M27), #41 (M28) y #42 (M30) son las pendientes**. Local: 57 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**

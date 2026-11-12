@@ -155,7 +155,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     for (const id of m25) expect(post.rows.find((r) => r.id === id)?.status, id).toBe("PASS");
     expect(post.rows.find((r) => r.id === "post.M25.columns")?.detail).toMatch(/\d+ servicios, 0 con updatedAt NULL/);
     expect(post.rows.find((r) => r.id === "post.M25.checks")?.detail).toMatch(/1 CHECK validados · definición = la del SQL de M25/);
-    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27, M28 con el checksum verificado/);
+    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27, M28, M30 con el checksum verificado/);
     // [PP-MIG11] M27 objeto por objeto (definiciones exactas de CHECK, FK y parciales; md5 del guard; RLS).
     const m27 = post.rows.filter((r) => r.group === "M27").map((r) => r.id).sort();
     expect(m27).toEqual([
@@ -218,12 +218,13 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     // [CF4-MIG4] + [CF5-MIG6] + [PP-MIG11] M25, M26 y M27, en ese orden (las primeras pueden ya estar aplicadas si
     // CF4 / CF5 se pushean antes).
     // [PP-MIG2-10] + M28, después de M27 (mismo push de PP).
-    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27", "M28"]);
+    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27", "M28", "M30"]);
     expect(PENDING_MIGRATIONS.map((m) => m.name)).toEqual([
       "20261109120000_cf4_version_servicios_avisos",
       "20261110120000_cf5_cobros_imputacion",
       "20261111120000_pp_portal_paciente",
       "20261111130000_pp_cobro_plan",
+      "20261112120000_bc_import_pacientes",
     ]);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe(APPLIED_MIGRATIONS[APPLIED_MIGRATIONS.length - 1].name);
     const pending = pre.rows.find((r) => r.id === "pre.migrations.pending");

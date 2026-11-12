@@ -209,6 +209,8 @@ model Tenant {
   // PP M27 (pp_portal_paciente): ejercicios compartidos con pacientes y pedidos de vínculo del portal (CASCADE).
   patientExerciseShares   PatientExerciseShare[]
   portalLinkRequests      PortalLinkRequest[]
+  // BC1 M30 (bc_import_pacientes): lotes de «Importar pacientes» (staging; CASCADE con el consultorio).
+  patientImportBatches    PatientImportBatch[]
 
   @@index([slug])
 }
@@ -617,6 +619,8 @@ model Practitioner {
   // historia del reparto explica la caja ya cobrada; la baja del profesional es lógica).
   revenueSharesGiven    PractitionerRevenueShare[] @relation("RevenueShareGiver")
   revenueSharesReceived PractitionerRevenueShare[] @relation("RevenueShareReceiver")
+  // BC1 M30: lotes de importación que asignan sus pacientes a este profesional (FK compuesta, RESTRICT).
+  importBatchesAssigned PatientImportBatch[]
 
   @@unique([tenantId, userId])
   @@unique([id, tenantId], map: "Practitioner_id_tenantId_key") // EV2 M9: destino de FK compuesta
@@ -674,10 +678,30 @@ model Patient {
   addressProvinceCode    String?
   addressPostalCode      String?
   addressUpdatedAt       DateTime?
+  // BC1 M30 (bc_import_pacientes, C-IMP1/6/7/8, ADR-047). CHECKs en la base (drift aceptado, ver «BC1 M30: DRIFT
+  // ACEPTADO» al final):
+  //   sex ∈ FEMALE | MALE | X | UNDISCLOSED (TEXT, sin enum);
+  //   otherPhones / otherEmails: contactos EXTRA (el principal sigue en phone / email), ≤ 5 cada uno;
+  //   importBatchId: el lote que CREÓ la ficha (FK compuesta por consultorio, RESTRICT); externalSource ∈ drapp | csv
+  //   y externalId, juntos o ninguno (único parcial que incluye archivados: reimportar REACTIVA, no duplica);
+  //   autoAssignOnFirstBooking: importado en «Consultorio común» que el trigger Booking_import_autoassign asigna al
+  //   profesional de su primer turno (exige lote y sin asignado; cualquier reasignación la apaga, trigger
+  //   Patient_import_guard). NUNCA la prendas fuera del commit del import: los comunes de CF2 no la llevan;
+  //   archivedReason: por qué se archivó (solo 'import_undo' = «Import deshecho»; exige archivedAt; restaurar lo limpia).
+  sex                      String?
+  otherPhones              String[] @default([])
+  otherEmails              String[] @default([])
+  importBatchId            String?
+  externalSource           String?
+  externalId               String?
+  autoAssignOnFirstBooking Boolean  @default(false)
+  archivedReason           String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
   tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  // BC1 M30: lote de importación (FK compuesta (importBatchId, tenantId) → PatientImportBatch(id, tenantId), RESTRICT).
+  importBatch  PatientImportBatch? @relation(fields: [importBatchId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "Patient_importBatch_fkey")
   user         UserProfile? @relation(fields: [userId], references: [id])
   assignedPractitioner Practitioner? @relation("AssignedPatients", fields: [assignedPractitionerId], references: [id])
   coverages    Coverage[]
@@ -702,14 +726,18 @@ model Patient {
   portalLinkRequests   PortalLinkRequest[]
 
   // Uniqueness within a tenant. On PostgreSQL a composite UNIQUE treats
-  // NULLs as distinct, so these enforce "no duplicate VALUE" while still
-  // allowing many patients with no email / phone / DNI:
-  //   - documentId (DNI): required at the form layer (Zod), unique here.
-  //   - email / phone: optional, but no two patients may share the same
-  //     non-null value in the same consultorio.
+  // NULLs as distinct, so this enforces "no duplicate VALUE" while still
+  // allowing many patients with no DNI:
+  //   - documentId (DNI): crudo, único también entre archivados (D-IMP-5: hacerlo parcial es de BC4 Archivados).
+  //     BC1 M30 (C-IMP1) suma en la base el único NORMALIZADO Patient_tenantId_documentIdNorm_key =
+  //     (tenantId, patient_dni_norm(documentId)) WHERE archivedAt IS NULL («30.123.456» = «30123456»): índice de
+  //     expresión, no se modela (drift aceptado). Toda consulta por DNI usa patient_dni_norm(...); un P2002 de
+  //     cualquiera de los dos → «Ya existe un paciente con ese DNI en este consultorio (puede estar en Archivados).»
+  //   - email / phone: BC1 M30 (decisión 3 de Martin, C-IMP8) ya NO son únicos — familias que comparten contacto.
+  //     Índices comunes para buscar. El email único global es el de la CUENTA (UserProfile.email).
   @@unique([tenantId, documentId])
-  @@unique([tenantId, email])
-  @@unique([tenantId, phone])
+  @@index([tenantId, email])
+  @@index([tenantId, phone])
   // Planes M1: una ficha por (consultorio, cuenta del portal) — PD-14.
   @@unique([tenantId, userId], map: "Patient_tenantId_userId_key")
   // Planes M1: destino de la FK compuesta de PatientChangeRequest.
@@ -3897,3 +3925,93 @@ model PortalLinkRequest {
 //       congelado (también `updatedAt`: un update de Prisma sobre un revocado falla). Errores P0001.
 //   • RLS: PatientUserProfile, PatientUserAddress y PortalOtpChallenge ENABLE + FORCE y CERO policies (SERVICE_ONLY);
 //       PatientExerciseShare y PortalLinkRequest ENABLE + FORCE + policy <Tabla>_tenant_isolation.
+
+// ═════════════════════════════════════════════════════════════════════
+// BC1 M30 (bc_import_pacientes, ADR-047): «Importar pacientes» (drapp CSV/XLSX o planilla genérica)
+// ═════════════════════════════════════════════════════════════════════
+// Staging bajo RLS de tenant (policy <Tabla>_tenant_isolation, ENABLE + FORCE): el consultorio revisa todas las
+// coincidencias y conflictos ANTES de confirmar (C-IMP2), confirma por tramos reanudables (C-IMP5) y deshace en 7 días
+// (C-IMP6). Estados y clases en TEXT + CHECK (sin enums). `source` / `data` / `fileName` son PHI en reposo: la purga los
+// pone en NULL y conserva estados y conteos. Lo escriben las actions de importación con runWithRls (solo
+// `tenant.sensitive`, nunca soporte).
+
+// Un lote = un archivo subido. Un solo lote ABIERTO (DRAFT | COMMITTING | UNDOING) por consultorio: único PARCIAL
+// PatientImportBatch_open_key. `assignPractitionerId` NULL = «Consultorio común» (los importados quedan con
+// Patient.autoAssignOnFirstBooking). `version` = lock optimista de las decisiones y los tramos.
+model PatientImportBatch {
+  id                   String    @id
+  tenantId             String
+  status               String    @default("DRAFT") // DRAFT | COMMITTING | COMMITTED | UNDOING | UNDONE | DISCARDED
+  source               String // drapp | generic
+  fileKind             String // csv | xlsx
+  fileName             String?
+  fileSha256           String
+  rowCount             Int // 1..10000 (CHECK)
+  mapping              Json      @default("{}")
+  insurerMap           Json      @default("{}")
+  counts               Json      @default("{}")
+  assignPractitionerId String?
+  version              Int       @default(0)
+  createdById          String
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  committedAt          DateTime?
+  committedById        String?
+  undoUntil            DateTime?
+  undoneAt             DateTime?
+  undoneById           String?
+  purgeAfter           DateTime
+  purgedAt             DateTime?
+
+  tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assignPractitioner Practitioner?      @relation(fields: [assignPractitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "PatientImportBatch_assign_fkey")
+  rows               PatientImportRow[]
+  patients           Patient[]
+
+  @@unique([id, tenantId], map: "PatientImportBatch_id_tenantId_key") // destino de las FK compuestas de la fila y de Patient
+}
+
+// Una fila del archivo (o una unidad unificada: `unitKey`). `plannedPatientId` = el id que tendrá la ficha nueva (el
+// commit es repetible). `kind` NEW | MERGED | FILL | SAME | REACTIVATE | CONFLICT | ERROR; `decision` KEEP | NO_DNI |
+// DISCARD | SAME_PERSON | REACTIVATE | CREATE | SPLIT; `status` PENDING | NEEDS_REVIEW | APPLIED | SKIPPED | UNDONE | KEPT.
+// Sin FK a Tenant: la compuesta (batchId, tenantId) → PatientImportBatch(id, tenantId) ya ata la fila al consultorio.
+model PatientImportRow {
+  id               String    @id
+  tenantId         String
+  batchId          String
+  rowNumber        Int
+  unitKey          String
+  externalId       String?
+  source           Json?
+  data             Json?
+  kind             String
+  conflict         String?
+  matchPatientId   String?
+  plannedPatientId String
+  decision         String?
+  decidedById      String?
+  decidedAt        DateTime?
+  fillFields       String[]  @default([])
+  warnings         String[]  @default([])
+  keptReasons      String[]  @default([])
+  status           String    @default("PENDING")
+  resultPatientId  String?
+  appliedAt        DateTime?
+
+  batch PatientImportBatch @relation(fields: [batchId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: NoAction, map: "PatientImportRow_batch_fkey")
+
+  @@unique([batchId, rowNumber], map: "PatientImportRow_batch_row_key")
+  @@index([batchId, status, unitKey], map: "PatientImportRow_batch_status_idx")
+}
+
+// BC1 M30: DRIFT ACEPTADO (NO borrar si `migrate diff` / `migrate dev` lo propone; migrate dev prohibido, AGENTS §4.3):
+//   • Patient: índice de EXPRESIÓN + PARCIAL Patient_tenantId_documentIdNorm_key (tenantId, patient_dni_norm(documentId))
+//       WHERE archivedAt IS NULL; parciales Patient_tenantId_external_key (único, incluye archivados),
+//       Patient_tenantId_importBatchId_idx y Patient_tenantId_missingDni_idx (WHERE documentId IS NULL AND archivedAt IS NULL).
+//   • PatientImportBatch_open_key: único PARCIAL (tenantId) WHERE status IN ('DRAFT','COMMITTING','UNDOING').
+//   • CHECKs: Patient_{sex,other_contacts,external,autoassign,archivedReason}_check y los de las 2 tablas
+//       (PatientImportBatch_{status,source,fileKind,rowCount}_check, PatientImportRow_{kind,decision,status}_check).
+//   • Funciones patient_dni_norm() (IMMUTABLE), patient_import_guard() y booking_import_autoassign() (INVOKER,
+//       search_path fijo) y los triggers "Patient_import_guard" (BEFORE UPDATE OF assignedPractitionerId, archivedAt)
+//       y "Booking_import_autoassign" (AFTER INSERT OR UPDATE OF patientId; escribe Patient y AuditEvent).
+//   • RLS ENABLE + FORCE de las 2 tablas y sus policies <Tabla>_tenant_isolation.

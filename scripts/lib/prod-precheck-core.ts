@@ -4,9 +4,10 @@
  * reset de prod (29/30-oct) esas 7 ya están aplicadas allá, M20 (CF) y M21 (CF2) se aplicaron el 02-nov con el push de
  * `c288e5d`, M22..M24 (CF3 + CF3b) con el push de CF3 (05-nov), y las pendientes son **M25** (CF4,
  * `cf4_version_servicios_avisos`, 09-nov, sin push todavía), **M26** (CF5, `cf5_cobros_imputacion`, 10-nov), **M27**
- * (PP, `pp_portal_paciente`, 11-nov) y **M28** (PP, `pp_cobro_plan`, 11-nov): el `--pre` exige que M12..M24 estén
- * PRESENTES (aplicadas con su checksum y con sus objetos) y corre los prechecks de M25, M26, M27 y M28 (cada uno se
- * saltea si su migración ya está aplicada); el `--post` verifica las 16 objeto por objeto.
+ * (PP, `pp_portal_paciente`, 11-nov), **M28** (PP, `pp_cobro_plan`, 11-nov) y **M30** (BC1, `bc_import_pacientes`,
+ * 12-nov; M29 reservada): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus objetos) y
+ * corre los prechecks de M25, M26, M27, M28 y M30 (cada uno se saltea si su migración ya está aplicada); el `--post`
+ * verifica las 17 objeto por objeto.
  *
  * Por qué existe: hasta T5 cada migración tenía su bloque de SQL suelto en el RUNBOOK y Martin lo copiaba a mano en el
  * SQL editor de Supabase, uno por uno, comparando a ojo contra el comentario («-- 0 filas», «-- = el md5 de M9»). Con
@@ -81,12 +82,15 @@ export const LAST_APPLIED_BEFORE_PENDING = "20261105130000_cf3_practitioner_phot
  *    `db:prod:deploy`, en orden (M25 → M26 → M27).
  *  - M28 (PP, 11-nov, cobro por plan): MIG2 de PP-W0b. Va en el mismo push de PP, después de M27 (M25 → M26 → M27 →
  *    M28). M29 queda reservada (reintegro parcial del plan) y el Bloque C arranca en M30.
+ *  - M30 (BC1, 12-nov, importar pacientes): IMP-MIG de BC1-W0, rama `dev-bloque-c`. Si develop (M25..M28) se pushea
+ *    antes, va sola en su `db:prod:deploy`; si no, después de M28 en el mismo (M25 → … → M28 → M30).
  */
 export const PENDING_MIGRATIONS = [
   { key: "M25", name: "20261109120000_cf4_version_servicios_avisos", sha256: "b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2" },
   { key: "M26", name: "20261110120000_cf5_cobros_imputacion", sha256: "2a797e448d1fb555cf0a6c7f8b9580c57d4a7574e5debfcd8f78c8a0016383fa" },
   { key: "M27", name: "20261111120000_pp_portal_paciente", sha256: "a2955502a41326a60c4becf2c15d5a51ff8a940657adde8d013ff7111ca27316" },
   { key: "M28", name: "20261111130000_pp_cobro_plan", sha256: "fc1c278d7b00bb62404abb0451be813573be1c3beaf00ecea0c307100f080f60" },
+  { key: "M30", name: "20261112120000_bc_import_pacientes", sha256: "6f7b849b1bac16eaadc7943490298149f815e30950dae85bf95113f76a533210" },
 ] as const;
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -117,6 +121,11 @@ export const EXPECTED_MD5 = {
   patient_exercise_share_guard: "3ad298a29db9125dbc126a950df19d1e",
   // PP M27 (D-PP-20 en la base): DELETE directo rechazado en perfil, domicilios, compartidos y pedidos; pasan las cascadas.
   pp_no_hard_delete: "cb3b6ac325a83c73be10b128643e9389",
+  // BC1 M30: DNI normalizado (IMMUTABLE, índice de expresión), guard de la marca/motivo y auto-asignación al primer turno
+  // (md5 del Docker local tras `migrate deploy`, 12-nov).
+  patient_dni_norm: "9fbb7726e3a6f9a86d859db9d3aaeea6",
+  patient_import_guard: "e6d7046cff01d93755eca003b95a46c6",
+  booking_import_autoassign: "bd59bfc8a42c1d0fbb6dc305f36e048f",
 } as const;
 
 /**
@@ -1037,6 +1046,204 @@ export async function depositDriftCheck(tx: Tx, formula: "M18" | "M26" | "M28"):
   return pass(`0 turnos con drift (fórmula de ${formula === "M18" ? "M18: M26 va en el mismo deploy" : "M26"})`);
 }
 
+// M30 (BC1 · importar pacientes, 12-nov): RUNBOOK «M30 en prod». 2 tablas de staging con RLS de tenant
+// (PatientImportBatch, PatientImportRow), 8 columnas en Patient (DEFAULT constante → solo catálogo), 12 CHECK, 4 FK (3
+// compuestas por consultorio), el único NORMALIZADO del DNI (índice de expresión + parcial) y 4 parciales más, los 2
+// únicos de email/teléfono BORRADOS (decisión 3 de Martin, la única parte no aditiva), 3 funciones y 2 triggers (el de
+// Booking escribe Patient y AuditEvent). Definiciones EXACTAS (`pg_get_*def`, Docker local tras `migrate deploy`, como
+// M24..M28): el único normalizado es la barrera contra el duplicado de C-IMP1 y el trigger toca la tabla caliente.
+const M30_TABLES = ["PatientImportBatch", "PatientImportRow"] as const;
+const M30_COLUMNS = [
+  "Patient.sex",
+  "Patient.otherPhones",
+  "Patient.otherEmails",
+  "Patient.importBatchId",
+  "Patient.externalSource",
+  "Patient.externalId",
+  "Patient.autoAssignOnFirstBooking",
+  "Patient.archivedReason",
+] as const;
+/** «udt NULLABLE default» (information_schema). Los 3 con DEFAULT constante: solo catálogo (atthasmissing). */
+const M30_COLUMN_SHAPE: Record<(typeof M30_COLUMNS)[number], string> = {
+  "Patient.sex": "text YES -",
+  "Patient.otherPhones": "_text NO '{}'::text[]",
+  "Patient.otherEmails": "_text NO '{}'::text[]",
+  "Patient.importBatchId": "text YES -",
+  "Patient.externalSource": "text YES -",
+  "Patient.externalId": "text YES -",
+  "Patient.autoAssignOnFirstBooking": "bool NO false",
+  "Patient.archivedReason": "text YES -",
+};
+/** Las columnas de las 2 tablas nuevas, en orden (timestamp siempre con precisión 3). */
+const M30_TABLE_COLUMN_SHAPE: Record<(typeof M30_TABLES)[number], Record<string, string>> = {
+  PatientImportBatch: {
+    id: "text NO -",
+    tenantId: "text NO -",
+    status: "text NO 'DRAFT'::text",
+    source: "text NO -",
+    fileKind: "text NO -",
+    fileName: "text YES -",
+    fileSha256: "text NO -",
+    rowCount: "int4 NO -",
+    mapping: "jsonb NO '{}'::jsonb",
+    insurerMap: "jsonb NO '{}'::jsonb",
+    counts: "jsonb NO '{}'::jsonb",
+    assignPractitionerId: "text YES -",
+    version: "int4 NO 0",
+    createdById: "text NO -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+    updatedAt: "timestamp NO -",
+    committedAt: "timestamp YES -",
+    committedById: "text YES -",
+    undoUntil: "timestamp YES -",
+    undoneAt: "timestamp YES -",
+    undoneById: "text YES -",
+    purgeAfter: "timestamp NO -",
+    purgedAt: "timestamp YES -",
+  },
+  PatientImportRow: {
+    id: "text NO -",
+    tenantId: "text NO -",
+    batchId: "text NO -",
+    rowNumber: "int4 NO -",
+    unitKey: "text NO -",
+    externalId: "text YES -",
+    source: "jsonb YES -",
+    data: "jsonb YES -",
+    kind: "text NO -",
+    conflict: "text YES -",
+    matchPatientId: "text YES -",
+    plannedPatientId: "text NO -",
+    decision: "text YES -",
+    decidedById: "text YES -",
+    decidedAt: "timestamp YES -",
+    fillFields: "_text NO '{}'::text[]",
+    warnings: "_text NO '{}'::text[]",
+    keptReasons: "_text NO '{}'::text[]",
+    status: "text NO 'PENDING'::text",
+    resultPatientId: "text YES -",
+    appliedAt: "timestamp YES -",
+  },
+};
+const M30_CHECK_DEFS = {
+  Patient_sex_check: `CHECK ((sex = ANY (ARRAY['FEMALE'::text, 'MALE'::text, 'X'::text, 'UNDISCLOSED'::text])))`,
+  Patient_other_contacts_check: `CHECK (((cardinality("otherPhones") <= 5) AND (cardinality("otherEmails") <= 5)))`,
+  Patient_external_check:
+    `CHECK (((("externalSource" IS NULL) = ("externalId" IS NULL)) AND (("externalSource" IS NULL) OR ` +
+    `("externalSource" = ANY (ARRAY['drapp'::text, 'csv'::text])))))`,
+  Patient_autoassign_check:
+    `CHECK (((NOT "autoAssignOnFirstBooking") OR (("importBatchId" IS NOT NULL) AND ("assignedPractitionerId" IS NULL))))`,
+  Patient_archivedReason_check:
+    `CHECK ((("archivedReason" IS NULL) OR (("archivedAt" IS NOT NULL) AND ("archivedReason" = 'import_undo'::text))))`,
+  PatientImportBatch_status_check:
+    `CHECK ((status = ANY (ARRAY['DRAFT'::text, 'COMMITTING'::text, 'COMMITTED'::text, 'UNDOING'::text, 'UNDONE'::text, 'DISCARDED'::text])))`,
+  PatientImportBatch_source_check: `CHECK ((source = ANY (ARRAY['drapp'::text, 'generic'::text])))`,
+  PatientImportBatch_fileKind_check: `CHECK (("fileKind" = ANY (ARRAY['csv'::text, 'xlsx'::text])))`,
+  PatientImportBatch_rowCount_check: `CHECK ((("rowCount" >= 1) AND ("rowCount" <= 10000)))`,
+  PatientImportRow_kind_check:
+    `CHECK ((kind = ANY (ARRAY['NEW'::text, 'MERGED'::text, 'FILL'::text, 'SAME'::text, 'REACTIVATE'::text, 'CONFLICT'::text, 'ERROR'::text])))`,
+  PatientImportRow_decision_check:
+    `CHECK ((decision = ANY (ARRAY['KEEP'::text, 'NO_DNI'::text, 'DISCARD'::text, 'SAME_PERSON'::text, 'REACTIVATE'::text, ` +
+    `'CREATE'::text, 'SPLIT'::text])))`,
+  PatientImportRow_status_check:
+    `CHECK ((status = ANY (ARRAY['PENDING'::text, 'NEEDS_REVIEW'::text, 'APPLIED'::text, 'SKIPPED'::text, 'UNDONE'::text, 'KEPT'::text])))`,
+} as const;
+const M30_CHECKS = Object.keys(M30_CHECK_DEFS) as (keyof typeof M30_CHECK_DEFS)[];
+/** Los 5 CHECK + la FK que van sobre Patient (tabla que ya existe): los mira el `pre.M30.absent`. */
+const M30_PATIENT_CONSTRAINTS = [
+  "Patient_sex_check",
+  "Patient_other_contacts_check",
+  "Patient_external_check",
+  "Patient_autoassign_check",
+  "Patient_archivedReason_check",
+  "Patient_importBatch_fkey",
+] as const;
+const M30_FK_DEFS = {
+  Patient_importBatch_fkey:
+    `FOREIGN KEY ("importBatchId", "tenantId") REFERENCES "PatientImportBatch"(id, "tenantId") ON DELETE RESTRICT`,
+  PatientImportBatch_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON UPDATE CASCADE ON DELETE CASCADE`,
+  PatientImportBatch_assign_fkey:
+    `FOREIGN KEY ("assignPractitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+  PatientImportRow_batch_fkey: `FOREIGN KEY ("batchId", "tenantId") REFERENCES "PatientImportBatch"(id, "tenantId") ON DELETE CASCADE`,
+} as const;
+const M30_FKS = Object.keys(M30_FK_DEFS) as (keyof typeof M30_FK_DEFS)[];
+/** El de expresión + los 4 parciales (drift aceptado) con su definición exacta; 3 son ÚNICOS. */
+const M30_PARTIAL_DEFS = {
+  Patient_tenantId_documentIdNorm_key:
+    `CREATE UNIQUE INDEX "Patient_tenantId_documentIdNorm_key" ON public."Patient" USING btree ("tenantId", patient_dni_norm("documentId")) ` +
+    `WHERE ("archivedAt" IS NULL)`,
+  Patient_tenantId_external_key:
+    `CREATE UNIQUE INDEX "Patient_tenantId_external_key" ON public."Patient" USING btree ("tenantId", "externalSource", "externalId") ` +
+    `WHERE ("externalId" IS NOT NULL)`,
+  Patient_tenantId_importBatchId_idx:
+    `CREATE INDEX "Patient_tenantId_importBatchId_idx" ON public."Patient" USING btree ("tenantId", "importBatchId") WHERE ("importBatchId" IS NOT NULL)`,
+  Patient_tenantId_missingDni_idx:
+    `CREATE INDEX "Patient_tenantId_missingDni_idx" ON public."Patient" USING btree ("tenantId") WHERE (("documentId" IS NULL) AND ("archivedAt" IS NULL))`,
+  PatientImportBatch_open_key:
+    `CREATE UNIQUE INDEX "PatientImportBatch_open_key" ON public."PatientImportBatch" USING btree ("tenantId") ` +
+    `WHERE (status = ANY (ARRAY['DRAFT'::text, 'COMMITTING'::text, 'UNDOING'::text]))`,
+} as const;
+const M30_PARTIALS = Object.keys(M30_PARTIAL_DEFS) as (keyof typeof M30_PARTIAL_DEFS)[];
+const M30_UNIQUE_PARTIALS = ["Patient_tenantId_documentIdNorm_key", "Patient_tenantId_external_key", "PatientImportBatch_open_key"] as const;
+/** Los índices nuevos sobre Patient (los mira el `pre.M30.absent`): los parciales + los 2 comunes de email/teléfono. */
+const M30_PATIENT_INDEXES = [
+  "Patient_tenantId_documentIdNorm_key",
+  "Patient_tenantId_external_key",
+  "Patient_tenantId_importBatchId_idx",
+  "Patient_tenantId_missingDni_idx",
+  "Patient_tenantId_email_idx",
+  "Patient_tenantId_phone_idx",
+] as const;
+/** Todos los índices de M30 (PK + los de las 2 tablas + los de Patient), con `indisvalid`. */
+const M30_INDEXES = [
+  "PatientImportBatch_pkey",
+  "PatientImportBatch_id_tenantId_key",
+  "PatientImportBatch_open_key",
+  "PatientImportRow_pkey",
+  "PatientImportRow_batch_row_key",
+  "PatientImportRow_batch_status_idx",
+  ...M30_PATIENT_INDEXES,
+] as const;
+/** Decisión 3 de Martin (10-nov): los 2 únicos que M30 BORRA (el DROP va sin IF EXISTS: tienen que estar antes). */
+const M30_DROPPED_KEYS = ["Patient_tenantId_email_key", "Patient_tenantId_phone_key"] as const;
+const M30_PROCS = ["patient_dni_norm", "patient_import_guard", "booking_import_autoassign"] as const;
+const M30_TRIGGER_DEFS = {
+  Patient_import_guard:
+    `CREATE TRIGGER "Patient_import_guard" BEFORE UPDATE OF "assignedPractitionerId", "archivedAt" ON public."Patient" ` +
+    `FOR EACH ROW EXECUTE FUNCTION patient_import_guard()`,
+  Booking_import_autoassign:
+    `CREATE TRIGGER "Booking_import_autoassign" AFTER INSERT OR UPDATE OF "patientId" ON public."Booking" FOR EACH ROW ` +
+    `WHEN ((new."patientId" IS NOT NULL)) EXECUTE FUNCTION booking_import_autoassign()`,
+} as const;
+const M30_TRIGGERS = Object.keys(M30_TRIGGER_DEFS) as (keyof typeof M30_TRIGGER_DEFS)[];
+/**
+ * El DNI normalizado de patient_dni_norm() escrito en línea (en el `--pre` la función todavía no existe). Tiene que ser
+ * EXACTAMENTE el cuerpo de la función: si difieren, el precheck podría dar 0 grupos y el CREATE UNIQUE INDEX fallar igual.
+ */
+const M30_DNI_NORM_SQL = `NULLIF(pg_catalog.upper(pg_catalog.regexp_replace(COALESCE("documentId",''),'[^0-9A-Za-z]','','g')),'')`;
+
+/**
+ * Grupos de fichas NO archivadas del mismo consultorio con el mismo DNI normalizado («30.123.456» y «30123456»): con uno
+ * solo, el CREATE UNIQUE INDEX de M30 falla con 23505 y el deploy cae (P3009). Devuelve ids de consultorio y conteos,
+ * NUNCA el DNI (PHI). Exportado para que el test lo corra con un grupo forzado en una tx con ROLLBACK.
+ */
+export async function m30DniDuplicatesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ t: string; g: unknown; n: unknown }>(
+    tx,
+    `SELECT "tenantId" AS t, count(*) AS g, sum(n) AS n FROM (
+       SELECT "tenantId", count(*) AS n FROM "Patient"
+        WHERE "archivedAt" IS NULL AND ${M30_DNI_NORM_SQL} IS NOT NULL
+        GROUP BY "tenantId", ${M30_DNI_NORM_SQL} HAVING count(*) > 1) d
+     GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 20`
+  );
+  if (r.length === 0) return pass("0 grupos: el único normalizado se puede crear");
+  const groups = r.reduce((a, x) => a + num(x.g), 0);
+  return fail(
+    `${groups}${r.length === 20 ? "+" : ""} grupos de DNI repetido entre fichas vivas (consultorio: grupos/fichas): ` +
+      `${list(r.map((x) => `${x.t}: ${num(x.g)}/${num(x.n)}`), 10)} → el consultorio archiva el duplicado o corrige el DNI antes del deploy`
+  );
+}
+
 /** Objetos de cada migración ya aplicada: el `--pre` los exige presentes (mismo inventario que el `--post`). */
 const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
   M12: { columns: M12_COLUMNS, types: ["BookingCapMode", "BookingPaymentMethod"] },
@@ -1062,6 +1269,7 @@ const M16_PARTIAL = ["SaasSubscription_pendingPlan_idx", "SaasSubscription_cance
 /** Tablas nuevas de la tanda: las que el rol de la app tiene que poder leer (DEFAULT PRIVILEGES) y anon nunca. */
 const NEW_TABLES = [
   ...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES, ...M27_TABLES, M28_TABLE,
+  ...M30_TABLES,
 ] as const;
 
 /** Buckets privados que el código usa (EXTERNAL-CONFIG §0.11 y PL-2b). Límites solo donde el RUNBOOK los fija. */
@@ -1175,7 +1383,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   const expected = new Set<string>(PENDING_MIGRATIONS.map((m) => m.name));
-  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28 (CF4 + CF5 + PP; M12..M24 ya aplicadas)", async () => {
+  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30 (CF4 + CF5 + PP + BC1; M12..M24 ya aplicadas)", async () => {
     const unexpected = ms.pending.filter((n) => !expected.has(n));
     if (unexpected.length > 0) {
       return fail(`pendientes que NO son de esta salida (revisar antes de deployar): ${list(unexpected)}`);
@@ -1187,7 +1395,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M28 = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M30 = el sha256 verificado en local", async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
@@ -1211,7 +1419,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => present(tx, APPLIED_OBJECTS[m.key]));
   }
 
-  // Pendientes (M25, M26, M27, M28): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (M25, M26, M27, M28, M30): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -1461,6 +1669,88 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return depositDriftCheck(tx, m26Pending ? "M18" : "M26");
   });
 
+  // M30 (RUNBOOK «M30 en prod»). Tablas, columnas, funciones y los CHECK/FK/índices sobre Patient no existen todavía. Los
+  // CHECK nuevos van sobre columnas NUEVAS (NULL / '{}' / false al crearse) o tablas nuevas: ninguna fila existente puede
+  // violarlos. Lo que SÍ depende de los datos de hoy es el único normalizado del DNI (`pre.M30.dniDuplicates`).
+  await gate("pre.M30.absent", "M30", "M30: las 2 tablas, las 8 columnas de Patient, las 3 funciones y sus 6 constraints y 6 índices sobre Patient no existen", () =>
+    allOf(
+      () => absent(tx, { tables: M30_TABLES, columns: M30_COLUMNS, procs: M30_PROCS }),
+      async () => {
+        const r = await rows<{ n: string }>(
+          tx,
+          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
+           UNION ALL
+           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])
+           ORDER BY 1`,
+          [...M30_PATIENT_CONSTRAINTS],
+          [...M30_PATIENT_INDEXES]
+        );
+        return r.length === 0
+          ? pass("ni los 6 constraints ni los 6 índices de Patient")
+          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
+      }
+    )
+  );
+  // La última aplicada es la anterior a la PRIMERA pendiente de esta salida (todas van en el mismo deploy, en orden): M28
+  // si develop ya se pusheó; M27..M24 si siguen pendientes.
+  await gate("pre.M30.lastMigration", "M30", "M30: la última migración aplicada es la anterior a la primera pendiente (M28, M27, M26, M25 o M24)", async () => {
+    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M30");
+    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
+    const at = first === -1 || first > own ? own : first;
+    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
+    const last = await rows<{ n: string }>(
+      tx,
+      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+        ORDER BY finished_at DESC LIMIT 1`
+    );
+    const got = last[0]?.n ?? "ninguna";
+    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
+    return got === want
+      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
+      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
+  });
+  // Lo que M30 da por sentado del esquema vivo: el destino de la FK compuesta del profesional asignado (único de M9), la
+  // función de las policies, gen_random_uuid() (el id del audit del trigger; core desde PG 13) y la policy de AuditEvent
+  // que deja escribir al trigger bajo kinesoft_app. Si falta algo, el deploy falla a mitad de la tx (P3009) o el trigger
+  // tira en el primer turno de un importado.
+  await gate("pre.M30.targets", "M30", "M30: Practitioner_id_tenantId_key, app_current_tenant_id(), gen_random_uuid() y AuditEvent_tenant_isolation existen", async () => {
+    const r = await rows<{ uniq: boolean | null; fn: unknown; uuid: string | null; pol: unknown }>(
+      tx,
+      `SELECT (SELECT i.indisunique AND i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                WHERE c.relnamespace = 'public'::regnamespace AND c.relname = 'Practitioner_id_tenantId_key') AS uniq,
+              (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id') AS fn,
+              to_regprocedure('gen_random_uuid()')::text AS uuid,
+              (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'AuditEvent'
+                  AND policyname = 'AuditEvent_tenant_isolation' AND cmd = 'ALL') AS pol`
+    );
+    const x = r[0];
+    const bad: string[] = [];
+    if (!x?.uniq) bad.push("Practitioner_id_tenantId_key no existe o no es único y válido (destino de PatientImportBatch_assign_fkey)");
+    if (num(x?.fn) !== 1) bad.push(`app_current_tenant_id(): ${num(x?.fn)} definiciones (se espera 1)`);
+    if (!x?.uuid) bad.push("gen_random_uuid() no existe (PG < 13): el trigger del primer turno no podría auditar");
+    if (num(x?.pol) !== 1) bad.push("AuditEvent sin la policy FOR ALL de tenant: el trigger no podría auditar bajo kinesoft_app");
+    return bad.length === 0 ? pass("destino de la FK, función de las policies, gen_random_uuid() y policy de AuditEvent presentes") : fail(list(bad));
+  });
+  // El DROP INDEX de los 2 únicos va SIN IF EXISTS a propósito: tienen que estar. Si alguien los borró o renombró a mano,
+  // prod no es lo que el runbook supone (y el deploy caería a mitad de la tx).
+  await gate("pre.M30.contactKeys", "M30", "M30: los únicos Patient_tenantId_email_key y _phone_key existen (M30 los borra: decisión 3 de Martin)", async () => {
+    const r = await rows<{ n: string; ok: boolean }>(
+      tx,
+      `SELECT c.relname AS n, (i.indisunique AND i.indisvalid) AS ok FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      [...M30_DROPPED_KEYS]
+    );
+    const bad = M30_DROPPED_KEYS.filter((n) => !r.find((x) => x.n === n && x.ok));
+    return bad.length === 0
+      ? pass("los 2 únicos están (el DROP de M30 no falla)")
+      : fail(`faltan o no son únicos: ${list(bad)} → prod no es lo que el runbook supone; frená y revisá`);
+  });
+  // C-IMP1: el único normalizado se crea sobre los datos de hoy. Un grupo de DNI repetido entre fichas vivas (con y sin
+  // puntos) hace caer el deploy: el consultorio lo resuelve (archivar el duplicado o corregir el DNI) ANTES.
+  await gate("pre.M30.dniDuplicates", "M30", "M30: fichas vivas del mismo consultorio con el mismo DNI normalizado (tiene que dar 0)", () =>
+    m30DniDuplicatesCheck(tx)
+  );
+
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
   await c.check("pre.M22.reservedSlugs", "M22", "CF3: consultorios o alias cuyo slug pasa a estar reservado (tiene que dar 0)", async () => {
@@ -1483,7 +1773,9 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   // OnlineCharge (+ SHARE ROW EXCLUSIVE en Booking por las FK); M27 ACCESS EXCLUSIVE en Tenant, Patient y Booking (ADD
   // COLUMN, solo catálogo) y SHARE ROW EXCLUSIVE en UserProfile, Tenant, Patient y Exercise por las FK de las tablas
   // nuevas; M28 ACCESS EXCLUSIVE en TreatmentProgram, BookingPaymentPolicy y OnlineCharge (ADD COLUMN, solo catálogo) y
-  // EXCLUSIVE en Booking (LOCK explícito, antes que OnlineCharge) y SHARE ROW EXCLUSIVE en Tenant por las FK; todo con lock_timeout 5 s. Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de
+  // EXCLUSIVE en Booking (LOCK explícito, antes que OnlineCharge) y SHARE ROW EXCLUSIVE en Tenant por las FK; M30 ACCESS
+  // EXCLUSIVE en Patient (ADD COLUMN, CHECK, índices y los 2 DROP), SHARE ROW EXCLUSIVE en Booking (su trigger nuevo) y en
+  // Tenant y Practitioner (FK de las tablas nuevas); todo con lock_timeout 5 s. Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de
   // agenda y del turnero, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de MP: una tx larga
   // sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
   await c.check("pre.activity.longTx", "base", "Transacciones de más de 30 s (pg_stat_activity)", async () => {
@@ -1497,14 +1789,14 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27 y M28", async () => {
+  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28 y M30", async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
          FROM pg_locks l JOIN pg_class c ON c.oid = l.relation LEFT JOIN pg_stat_activity a ON a.pid = l.pid
         WHERE c.relnamespace = 'public'::regnamespace
           AND c.relname IN ('Service','UserPreferences','OnlineCharge','Booking','Tenant','Patient','UserProfile','Exercise',
-                            'TreatmentProgram','BookingPaymentPolicy')
+                            'TreatmentProgram','BookingPaymentPolicy','Practitioner')
           AND l.pid <> pg_backend_pid()
           AND (NOT l.granted OR l.mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')
                OR now() - a.xact_start > interval '30 seconds')
@@ -1566,7 +1858,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? warn(`${ms.applied.size} aplicadas; la base tiene migraciones que el repo no conoce: ${list(ms.unknownInDb)}`)
       : pass(`${ms.applied.size} aplicadas = ${ms.repo.length} del repo («Database schema is up to date!»)`);
   });
-  await c.check("post.migrate.checksums", "base", "Checksum de M12..M28 en _prisma_migrations = sha256 del repo", async () => {
+  await c.check("post.migrate.checksums", "base", "Checksum de M12..M30 en _prisma_migrations = sha256 del repo", async () => {
     const bad: string[] = [];
     for (const m of TRACKED_MIGRATIONS) {
       const r = ms.db.find((x) => x.migration_name === m.name && x.finished_at && !x.rolled_back_at);
@@ -2395,6 +2687,158 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
               (SELECT count(*) FROM "TreatmentProgram" WHERE "paymentMode" IS NOT NULL) AS p`
     );
     return pass(`${num(r[0]?.a)} asignaciones · ${num(r[0]?.c)} pagos del plan · ${num(r[0]?.p)} planes con modo propio`);
+  });
+  // M30 (BC1 · importar pacientes): RUNBOOK «M30 en prod». Definiciones EXACTAS (como M24..M28).
+  await c.check("post.M30.objects", "M30", "M30: PatientImportBatch, PatientImportRow, 8 columnas en Patient y las 3 funciones", () =>
+    present(tx, { tables: M30_TABLES, columns: M30_COLUMNS, procs: M30_PROCS })
+  );
+  await c.check("post.M30.columns", "M30", "M30: las 8 columnas de Patient (DEFAULT constante, solo catálogo) y las de las 2 tablas", async () => {
+    const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+      tx,
+      `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
+              datetime_precision::int AS prec
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND ((table_name || '.' || column_name) = ANY($1::text[]) OR table_name = ANY($2::text[]))`,
+      [...M30_COLUMNS],
+      [...M30_TABLES]
+    );
+    const bad: string[] = [];
+    const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
+    for (const col of M30_COLUMNS) {
+      const got = shape(r.find((y) => y.n === col));
+      if (got !== M30_COLUMN_SHAPE[col]) bad.push(`${col}: ${got} (≠ ${M30_COLUMN_SHAPE[col]})`);
+    }
+    for (const t of M30_TABLES) {
+      const want = M30_TABLE_COLUMN_SHAPE[t];
+      const got = r.filter((y) => y.n.startsWith(`${t}.`));
+      for (const [col, w] of Object.entries(want)) {
+        const x = got.find((y) => y.n === `${t}.${col}`);
+        if (shape(x) !== w) bad.push(`${t}.${col}: ${shape(x)} (≠ ${w})`);
+        if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${t}.${col}: precisión ${x.prec} (≠ 3)`);
+      }
+      if (got.length !== Object.keys(want).length) bad.push(`${t}: ${got.length} columnas (≠ ${Object.keys(want).length})`);
+    }
+    if (bad.length > 0) return fail(list(bad));
+    // Informativo: los 3 DEFAULT constantes quedaron en el catálogo (atthasmissing) y Patient no se reescribió; una
+    // reescritura posterior (VACUUM FULL, otro ALTER) lo pone en false sin que sea un error.
+    const m = await rows<{ n: unknown }>(
+      tx,
+      `SELECT count(*) AS n FROM pg_attribute WHERE attrelid = to_regclass('public."Patient"') AND atthasmissing
+          AND attname IN ('otherPhones', 'otherEmails', 'autoAssignOnFirstBooking')`
+    );
+    return pass(`tipos, nulabilidad y DEFAULT como el SQL de M30; DEFAULT solo de catálogo: ${num(m[0]?.n) === 3 ? "sí" : "no (Patient se reescribió después)"}`);
+  });
+  await c.check("post.M30.checks", "M30", `M30: ${M30_CHECKS.length} CHECK por nombre y con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M30_CHECKS, "c"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M30_CHECKS]
+        );
+        const bad = M30_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M30_CHECK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M30") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+      },
+      async () => {
+        // Ninguno de más en las 2 tablas nuevas (uno creado a mano con otro nombre no lo vería el chequeo por nombre).
+        const want = M30_CHECKS.filter((n) => n.startsWith("PatientImport")).length;
+        const v = await checkCount(tx, M30_TABLES, want);
+        return v.status === "PASS" ? pass(`las 2 tablas con sus ${want} CHECK y ninguno de más`) : v;
+      }
+    )
+  );
+  await c.check("post.M30.fks", "M30", `M30: ${M30_FKS.length} FK (3 compuestas por consultorio) con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M30_FKS, "f"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'f' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M30_FKS]
+        );
+        const bad = M30_FKS.filter((n) => r.find((x) => x.n === n)?.def !== M30_FK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M30") : fail(`definición distinta a la del repo: ${list(bad)}`);
+      }
+    )
+  );
+  await c.check("post.M30.indexes", "M30", `M30: el de expresión y 4 parciales con su definición exacta (3 únicos) y los ${M30_INDEXES.length} índices válidos`, async () => {
+    const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
+      tx,
+      `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisunique AS u
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      [...M30_INDEXES]
+    );
+    const missing = M30_INDEXES.filter((n) => !r.find((x) => x.n === n && x.v));
+    if (missing.length) return fail(`faltan o quedaron inválidos (indisvalid = false): ${list(missing)}`);
+    const badDef = M30_PARTIALS.filter((n) => r.find((x) => x.n === n)?.def !== M30_PARTIAL_DEFS[n]);
+    if (badDef.length) return fail(`con otra definición: ${list(badDef)}`);
+    const notUnique = M30_UNIQUE_PARTIALS.filter((n) => !r.find((x) => x.n === n)?.u);
+    if (notUnique.length) return fail(`no son únicos: ${list(notUnique)}`);
+    const contactUnique = r.filter((x) => (x.n === "Patient_tenantId_email_idx" || x.n === "Patient_tenantId_phone_idx") && x.u);
+    return contactUnique.length
+      ? fail(`${list(contactUnique.map((x) => x.n))} es ÚNICO: email y teléfono no deben serlo (C-IMP8)`)
+      : pass(`${M30_INDEXES.length} índices válidos; 5 de expresión/parciales exactos, 3 únicos`);
+  });
+  await c.check("post.M30.droppedKeys", "M30", "M30: Patient_tenantId_email_key y _phone_key ya no existen (decisión 3 de Martin)", async () => {
+    const r = await rows<{ n: string }>(
+      tx,
+      `SELECT relname AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($1::text[]) ORDER BY 1`,
+      [...M30_DROPPED_KEYS]
+    );
+    return r.length === 0
+      ? pass("los 2 únicos se borraron: email y teléfono repetidos entre fichas se aceptan")
+      : fail(`siguen existiendo: ${list(r.map((x) => x.n))} (¿re-creados a mano?)`);
+  });
+  await c.check("post.M30.triggers", "M30", "M30: Patient_import_guard (BEFORE UPDATE OF …) y Booking_import_autoassign (AFTER INSERT OR UPDATE OF \"patientId\") exactos y habilitados", async () => {
+    const r = await rows<{ n: string; def: string }>(
+      tx,
+      `SELECT tgname AS n, pg_get_triggerdef(oid) AS def FROM pg_trigger
+        WHERE tgrelid IN (to_regclass('public."Patient"'), to_regclass('public."Booking"')) AND NOT tgisinternal
+          AND tgenabled <> 'D' AND tgname = ANY($1::text[])`,
+      [...M30_TRIGGERS]
+    );
+    const bad = M30_TRIGGERS.filter((n) => r.find((x) => x.n === n)?.def !== M30_TRIGGER_DEFS[n]);
+    return bad.length === 0 ? pass(M30_TRIGGERS.join(", ")) : fail(`faltan, deshabilitados o distintos: ${list(bad)}`);
+  });
+  await c.check("post.M30.functions", "M30", "M30: md5 de las 3 funciones; patient_dni_norm IMMUTABLE; las 2 del trigger INVOKER con search_path fijo", () =>
+    allOf(
+      ...M30_PROCS.map((p) => () => md5Check(tx, p)),
+      () => invokerWithSearchPath(tx, ["patient_import_guard", "booking_import_autoassign"]),
+      async () => {
+        const r = await rows<{ vol: string; secdef: boolean }>(
+          tx,
+          `SELECT provolatile::text AS vol, prosecdef AS secdef FROM pg_proc
+            WHERE pronamespace = 'public'::regnamespace AND proname = 'patient_dni_norm'`
+        );
+        // Un índice de expresión exige IMMUTABLE; SECURITY DEFINER no tiene sentido para una función pura.
+        return r.length === 1 && r[0].vol === "i" && !r[0].secdef
+          ? pass("patient_dni_norm IMMUTABLE, INVOKER")
+          : fail(`patient_dni_norm: ${r.length} definiciones, volatilidad ${r[0]?.vol ?? "?"}, secdef ${r[0]?.secdef ?? "?"}`);
+      }
+    )
+  );
+  await c.check("post.M30.rls", "M30", "M30: PatientImportBatch y PatientImportRow con RLS ENABLE + FORCE y la policy de tenant", () =>
+    rlsAndPolicies(tx, {
+      PatientImportBatch: ["PatientImportBatch_tenant_isolation:ALL"],
+      PatientImportRow: ["PatientImportRow_tenant_isolation:ALL"],
+    })
+  );
+  await c.check("post.M30.rows", "M30", "M30: lotes, filas y fichas importadas / con la marca / con motivo (informativo: recién migrado da 0)", async () => {
+    const r = await rows<{ b: unknown; r: unknown; i: unknown; f: unknown; a: unknown }>(
+      tx,
+      `SELECT (SELECT count(*) FROM "PatientImportBatch") AS b, (SELECT count(*) FROM "PatientImportRow") AS r,
+              (SELECT count(*) FROM "Patient" WHERE "importBatchId" IS NOT NULL) AS i,
+              (SELECT count(*) FROM "Patient" WHERE "autoAssignOnFirstBooking") AS f,
+              (SELECT count(*) FROM "Patient" WHERE "archivedReason" IS NOT NULL) AS a`
+    );
+    const x = r[0];
+    return pass(
+      `${num(x?.b)} lotes · ${num(x?.r)} filas · ${num(x?.i)} fichas importadas · ${num(x?.f)} con la marca · ${num(x?.a)} con motivo de archivo`
+    );
   });
 }
 

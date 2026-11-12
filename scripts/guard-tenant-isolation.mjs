@@ -150,6 +150,10 @@ const SERVICE_ONLY = new Set([
 // (OnlineChargeAllocation, PP M28 pp_cobro_plan, tampoco: la escriben el webhook de MP por el canal service Y las
 // actions del staff con runWithRls —«Aplicar saldo a favor», el motor de planes, cancelar el plan—, así que lleva la
 // policy de tenant ALL de la categoría por defecto; la inalterabilidad la pone su trigger, no la RLS.)
+// (PatientImportBatch y PatientImportRow, BC1 M30 bc_import_pacientes, tampoco: el staging de «Importar pacientes» lo
+// escriben las actions del consultorio con runWithRls —subir, decidir, confirmar por tramos, deshacer— y la purga del
+// cron; llevan la policy de tenant ALL de la categoría por defecto y las cubre el chequeo de arriba como a cualquier
+// tabla con tenantId. PHI en reposo («source»/«data»): por eso NO pueden quedar sin RLS ni en el ALLOWLIST.)
 const TENANT_READONLY = new Set([
   "SupportSession",
   "SaasSubscription",
