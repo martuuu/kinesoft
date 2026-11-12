@@ -31,6 +31,9 @@ const st = vi.hoisted(() => ({
   cookie: undefined as string | undefined,
   needsOnboarding: false,
   hubCalls: 0,
+  // W5-EA-1: la fila de `PatientUserProfile` que lee `loadHubViewer` (el nombre de la incorporación).
+  profile: null as null | { firstName: string | null },
+  profileWhere: [] as unknown[],
 }));
 
 // React `cache()` solo existe en el build react-server que empaqueta Next: acá, pass-through (como integration-setup).
@@ -45,6 +48,16 @@ vi.mock("@/lib/portal-identity-internal", async (orig) => ({
 vi.mock("@/lib/session-user", () => ({ getVerifiedSessionUser: async () => st.user, getSessionUser: async () => st.user }));
 vi.mock("@/lib/portal-claim", () => ({ listPendingPortalLinkRequests: async () => st.pending }));
 vi.mock("@/lib/portal", () => ({ searchMyPortalPatients: vi.fn() }));
+vi.mock("@/lib/db", () => ({
+  prismaService: {
+    patientUserProfile: {
+      findUnique: async (args: { where: unknown }) => {
+        st.profileWhere.push(args.where);
+        return st.profile;
+      },
+    },
+  },
+}));
 vi.mock("@/components/portal/auth/onboarding-gate", () => ({ portalNeedsOnboarding: async () => st.needsOnboarding }));
 vi.mock("@/components/portal/auth/portal-sign-in", () => ({
   PortalSignIn: ({ searchParams }: { searchParams?: Record<string, unknown> }) => (
@@ -114,6 +127,8 @@ beforeEach(() => {
   st.cookie = undefined;
   st.needsOnboarding = false;
   st.hubCalls = 0;
+  st.profile = null;
+  st.profileWhere = [];
 });
 
 describe("[PP-UI-HUB1] fechas del hub en hora AR", () => {
@@ -349,6 +364,35 @@ describe("[PP-UI-HUB8] incorporación", () => {
     st.hub = ok([clinic({ slug: "palermo" })]);
     st.needsOnboarding = true;
     await expect(HubLayout({ children: <p /> })).rejects.toThrow(/REDIRECT:\/portal\/incorporacion/);
+  });
+});
+
+// W5-EA-1 (E2E `[PP-E2E-A1b]`): el saludo usaba `UserProfile.fullName` (el `full_name` de GoTrue: vacío en una cuenta
+// creada por código, el de Google con Google) y no el nombre que el paciente cargó en la incorporación, que es el que usa
+// la bienvenida: «¡Listo, Lucía!» y un segundo después «Hola» a secas.
+describe("[PP-UI-HUB10] el saludo usa el nombre de la incorporación (W5-EA-1)", () => {
+  it("cuenta por código (full_name vacío) → «Hola, <firstName>», leído por el userId de la sesión", async () => {
+    st.hub = ok([clinic({ slug: "palermo" })]);
+    st.user = { id: "u1", email: "lucia@mail.com", emailConfirmedAt: "2026-01-01", fullName: null };
+    st.profile = { firstName: "Lucía" };
+    const out = await page();
+    expect(out).toContain("Hola, Lucía");
+    expect(st.profileWhere).toContainEqual({ userId: "u1" });
+  });
+  it("el nombre de la incorporación manda sobre el de Google", async () => {
+    st.hub = ok([clinic({ slug: "palermo" })]);
+    st.user = { id: "u1", email: "lucia@mail.com", emailConfirmedAt: "2026-01-01", fullName: "Lu Google" };
+    st.profile = { firstName: "Lucía" };
+    const out = await page();
+    expect(out).toContain("Hola, Lucía");
+    expect(out).not.toMatch(/Hola, Lu</);
+  });
+  it("sin fila o con firstName en blanco → cae al nombre de la sesión", async () => {
+    st.hub = ok([clinic({ slug: "palermo" })]);
+    st.profile = { firstName: "   " };
+    expect(await page()).toContain("Hola, Lucía");
+    st.profile = null;
+    expect(await page()).toContain("Hola, Lucía");
   });
 });
 

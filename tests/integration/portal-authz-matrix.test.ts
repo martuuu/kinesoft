@@ -102,7 +102,57 @@ import {
   uniqueSuffix,
   type EphemeralTenant,
 } from "@/tests/helpers/tenant-factory";
-import { addPlanBooking, addPlanSession } from "@/tests/helpers/plan-factory";
+import { addPlanBooking, addPlanSession, createPlan } from "@/tests/helpers/plan-factory";
+// [PP-MTX] (W5) C-PP5: turnos, gestión del invitado, pagos, cuenta, push, ejercicios compartidos y reclamo.
+import { cookies } from "next/headers";
+import { getGuestBookingDetail, getPortalBookingDetail, getPortalBookings } from "@/lib/portal-bookings-internal";
+import {
+  cancelPortalBookingAction,
+  listPortalRescheduleSlots,
+  notifyPortalCannotAttendAction,
+  reschedulePortalBookingAction,
+  startPortalBookingPaymentAction,
+} from "@/lib/portal-booking-manage";
+import {
+  BOOKING_MANAGE_COOKIE,
+  bookingManageLinkPath,
+  makeBookingManageCookie,
+  signBookingManageToken,
+} from "@/lib/booking-manage-token";
+import { getPortalPaymentReceipt, startPortalPlanPayment } from "@/lib/portal-payments-page-internal";
+import { POST as portalPayPOST } from "@/app/(portal)/portal/c/[slug]/pagos/pagar/route";
+import {
+  addAddress,
+  archiveAddress,
+  getMyAccount,
+  requestAccountDeletion,
+  setPrimaryAddress,
+  updateAddress,
+  updateBillingData,
+  updateMyProfile,
+} from "@/lib/patient-user-profile";
+import {
+  deletePortalPushSubscription,
+  getPortalPushSettings,
+  savePortalPushSubscription,
+  setPortalDayReminder,
+} from "@/lib/portal-push";
+import { getMyWhatsAppConsent, setMyWhatsAppConsent } from "@/lib/portal-whatsapp-consent";
+import { loadPortalClinicProfile } from "@/lib/portal-profile-internal";
+import { consumePortalClaimOnSignIn } from "@/lib/portal-claim";
+import { PORTAL_CLAIM_COOKIE, makePortalClaimCookie, makePortalClaimMailToken } from "@/lib/portal-claim-token";
+import { GET as portalClaimEntry } from "@/app/(portal)/portal/reclamar/route";
+import { GET as guestCanjeGET } from "@/app/(booking)/booking/[id]/gestionar/canje/route";
+import ClinicBookingsPage from "@/app/(portal)/portal/c/[slug]/turnos/page";
+import ClinicBookingPage from "@/app/(portal)/portal/c/[slug]/turnos/[id]/page";
+import ClinicBookingReschedulePage from "@/app/(portal)/portal/c/[slug]/turnos/[id]/reprogramar/page";
+import PaymentReceiptPage from "@/app/(portal)/portal/c/[slug]/pagos/[id]/page";
+import ClinicProfilePage from "@/app/(portal)/portal/c/[slug]/perfil/page";
+import ClinicTreatmentPage from "@/app/(portal)/portal/c/[slug]/tratamiento/page";
+import PortalExerciseDetailPage from "@/app/(portal)/portal/c/[slug]/ejercicios/[id]/page";
+import PortalEditAddressPage from "@/app/(portal)/portal/(hub)/perfil/domicilios/[id]/page";
+import { connectFakeAccount, installFakeMp, setPaymentPolicy, type InstalledFakeMp } from "@/tests/helpers/mp-connect-fake";
+import { ppMtxAccountDtos, ppMtxKeys, ppMtxSerialize, ppMtxState } from "@/tests/helpers/pp-mtx";
 
 const RUN = process.env.INTEGRATION === "1";
 const DAY = 86_400_000;
@@ -1070,5 +1120,930 @@ describe.skipIf(!RUN)("[ES4-S26p] matriz de autorización del portal", () => {
         someone.id
       );
     });
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// [PP-MTX] (PP-W5) C-PP5 · las filas nuevas del portal del paciente (plan §33 §5.2, literal):
+//
+//   «historial/detalle, cancelar/reprogramar en y fuera de ventana, turno de plan, pagar turno, pagar plan, perfil y
+//   domicilios (ids de otro usuario), push, ejercicios compartidos y reclamo, cruzadas por: paciente en su consultorio /
+//   en otro con id ajeno / otra cuenta / invitado con token / token de otro turno o viejo / STAFF / sin verificar.
+//   Toda respuesta pasa el barrido «sin evoluciones» y la allow-list de `portal-account`.»
+//
+// ⛔ = rechaza **y** las filas quedan intactas: cada celda compara una foto de TODO lo que el portal puede escribir en
+// los dos consultorios y las cuentas del test (`ppMtxState`: turnos, sesiones, planes, cobros, asignaciones, audits,
+// fichas, pedidos, vínculos, notificaciones, notas, documentos, compartidos, perfil y domicilios de la cuenta, push,
+// preferencias y pedidos de baja). Un bug de autorización escribe en OTRA fila; mirar solo la «esperada» no alcanza.
+//
+// Cada fila trae su control positivo (el dueño SÍ puede): sin él, una matriz verde podía ser una que no funciona.
+// Símbolos reales: actions `"use server"`, lecturas server-only, pages (server components) y route handlers; el
+// middleware real para el canje del invitado (H-RSC-UI-1: el 303 de C-PP4 sale del mismo GET de `gestionar?t=`).
+// Fronteras mockeadas: la sesión de Supabase (la de arriba, con `confirmed` para «sin verificar»), el jar de cookies de
+// `next/headers` (integration-setup) y la red de Mercado Pago (fake).
+//
+// Lo que ya prueban a fondo otros archivos (núcleos, carreras, montos) no se repite: acá se mide la AUTORIZACIÓN de
+// cada superficie con el mismo elenco. Lo que la tabla dice y el código no hace queda como `it.fails("[PP-MTX<n>] …")`.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+describe.skipIf(!RUN)("[PP-MTX] C-PP5 · matriz del portal del paciente (PP)", { timeout: 300_000 }, () => {
+  const HOUR = 3_600_000;
+  const ORIGIN = "http://localhost:3000";
+  let db: PrismaClient;
+  let A: EphemeralTenant; // Kine: ventanas 24 h (cancelar) / 60' (reprogramar), MP falso conectado, planes «Ambos»
+  let B: EphemeralTenant; // otro Kine donde P también es paciente
+  let fake: InstalledFakeMp | null = null;
+  const prevMpMode = process.env.MP_CONNECT_MODE;
+  const profiles: string[] = [];
+
+  let ME: Account, OTHER: Account, UNVER: Account, NEWBIE: Account, STAFF: Account;
+  let meA = "", meB = "", otherA = "", unverA = "", staffA = "";
+
+  const SFX = uniqueSuffix();
+  /** Centinelas que NINGUNA respuesta del portal puede traer, a nadie. */
+  const NEVER = {
+    evoBody: `MTX-EVO-CUERPO-${SFX}`,
+    evoTitle: `MTX-EVO-TITULO-${SFX}`,
+    evoAuthor: `MTX-EVO-FIRMA-${SFX}`,
+    patientNote: `MTX-NOTA-FICHA-${SFX}`,
+    bookingNote: `MTX-NOTA-TURNO-${SFX}`,
+    bookingTitle: `MTX-TITULO-TURNO-${SFX}`,
+  };
+  const BANNED_PATTERN = /clinicalNote|ClinicalNote|clinical-notes|EVOLUTION|amendsNoteId|voidReason|authorPractitionerId/;
+  /** La indicación del ejercicio compartido con OTRO paciente: P nunca la ve (su dueño sí). */
+  const FOREIGN_SHARE = `MTX-INDICACION-AJENA-${SFX}`;
+  const evolutionIds: string[] = [];
+
+  /** Todo lo que el portal devolvió en este bloque (para el barrido final). */
+  const seen: unknown[] = [];
+  function rec<T>(x: T): T {
+    seen.push(x);
+    return x;
+  }
+
+  type Bk = { id: string; scheduledFor: Date };
+  type Scope = { kind: "patient"; slug: string } | { kind: "guest" };
+  type Cell = { label: string; who: () => void; scope: Scope; target: Bk };
+  const pa = (t: EphemeralTenant): Scope => ({ kind: "patient", slug: t.slug });
+  const GUEST: Scope = { kind: "guest" };
+
+  const login = (a: Account | null, confirmed = true) => {
+    session.user = a ? { id: a.id, email: a.email, confirmed } : null;
+  };
+  const guest = (value: string | null) =>
+    value == null ? cookies().delete(BOOKING_MANAGE_COOKIE) : cookies().set(BOOKING_MANAGE_COOKIE, value);
+  const signOutAll = () => {
+    login(null);
+    guest(null);
+    cookies().delete(PORTAL_CLAIM_COOKIE);
+  };
+
+  let S: EphemeralTenant | null = null; // Kine suspendido ([PP-MTX12]); entra a la foto cuando existe
+  const scopeOf = () => ({
+    tenantIds: [A.tenantId, B.tenantId, ...(S ? [S.tenantId] : [])],
+    userIds: [...profiles, A.userId, B.userId],
+  });
+  /** ⛔: corre la llamada con la identidad de la celda y afirma que la foto no cambió. */
+  async function refused<T>(label: string, run: () => Promise<T>): Promise<T> {
+    __rateLimitInternals.reset();
+    const before = await ppMtxState(db, scopeOf());
+    const r = rec(await run());
+    expect(await ppMtxState(db, scopeOf()), `${label}: escribió algo`).toBe(before);
+    return r;
+  }
+
+  const account = async (name = "Paciente Matriz"): Promise<Account> => {
+    const id = `test-ppmtx-${uniqueSuffix()}`;
+    await db.userProfile.create({ data: { id, email: `${id}@test.local`, fullName: name } });
+    profiles.push(id);
+    return { id, email: `${id}@test.local` };
+  };
+  let phoneSeq = 0;
+  const linkedIn = async (t: EphemeralTenant, a: Account) => {
+    // Celular único por consultorio (índice `tenantId, phone`): uno distinto por ficha.
+    const id = await addPatient(db, t, { email: a.email, notes: NEVER.patientNote, phone: `11${String(4_000_0000 + ++phoneSeq)}` });
+    await db.patient.update({ where: { id }, data: { userId: a.id } });
+    return id;
+  };
+  const evolution = async (t: EphemeralTenant, patientId: string) => {
+    const row = await db.clinicalNote.create({
+      data: {
+        tenantId: t.tenantId,
+        patientId,
+        kind: "EVOLUTION",
+        title: NEVER.evoTitle,
+        body: NEVER.evoBody,
+        occurredAt: new Date(Date.now() - DAY),
+        authorUserId: t.userId,
+        authorPractitionerId: t.practitionerId,
+        authorName: NEVER.evoAuthor,
+        idempotencyKey: randomUUID(),
+      },
+      select: { id: true },
+    });
+    evolutionIds.push(row.id);
+  };
+
+  let farIdx = 0;
+  /** Turno CONFIRMED del turnero (`pub:`), con copago (pagable) y texto del kine centinela. Default: 8+ días (en plazo). */
+  async function booking(
+    t: EphemeralTenant,
+    patientId: string,
+    o: { inMs?: number; programId?: string; sessionId?: string } = {}
+  ): Promise<Bk> {
+    const when = new Date(Date.now() + (o.inMs ?? 8 * DAY + farIdx++ * 97 * 60_000));
+    return db.booking.create({
+      data: {
+        tenantId: t.tenantId,
+        patientId,
+        practitionerId: t.practitionerId,
+        serviceId: t.serviceId,
+        scheduledFor: when,
+        durationMin: 60,
+        status: "CONFIRMED",
+        idempotencyKey: `pub:${t.tenantId}:${randomUUID()}`,
+        title: NEVER.bookingTitle,
+        notes: NEVER.bookingNote,
+        copagoCents: 500_000,
+        programId: o.programId ?? null,
+        sessionId: o.sessionId ?? null,
+      },
+      select: { id: true, scheduledFor: true },
+    });
+  }
+  /** Turno de un plan (sesión 1 de un plan de 1, cuota $ 5.000). */
+  async function planBooking(t: EphemeralTenant, patientId: string, inMs?: number): Promise<Bk> {
+    const plan = await createPlan(db, t, { patientId, sessions: 1 });
+    return booking(t, patientId, { inMs, programId: plan.programId, sessionId: plan.sessionIds[0] });
+  }
+  const manageCookie = (t: EphemeralTenant, patientId: string, b: Bk, o: { now?: number; at?: Date } = {}) =>
+    makeBookingManageCookie({ bookingId: b.id, patientId, tenantId: t.tenantId, scheduledFor: o.at ?? b.scheduledFor, now: o.now })!
+      .value;
+
+  /**
+   * El elenco de C-PP5 sobre un tipo de turno (`make`): paciente en su consultorio con id ajeno, en otro consultorio con
+   * id ajeno (en los dos sentidos), otra cuenta, STAFF (con ficha vinculada: AUDIT §5.22), sin verificar, sin sesión, e
+   * invitado sin cookie / con el token de otro turno / viejo (otro horario) / vencido / con su token sobre otro turno.
+   */
+  async function cast(make: (t: EphemeralTenant, patientId: string) => Promise<Bk>): Promise<{ own: Bk; cells: Cell[] }> {
+    const own = await make(A, meA);
+    const ownB = await make(B, meB);
+    const theirs = await make(A, otherA);
+    const staffOwn = await make(A, staffA);
+    const unverOwn = await make(A, unverA);
+    const sibling = await make(A, meA);
+    const cells: Cell[] = [
+      { label: "P en su consultorio con el id de otro paciente", who: () => login(ME), scope: pa(A), target: theirs },
+      { label: "P en su consultorio con el id de su turno de otro consultorio", who: () => login(ME), scope: pa(A), target: ownB },
+      { label: "P en otro consultorio con el id de su turno de A", who: () => login(ME), scope: pa(B), target: own },
+      { label: "otra cuenta sobre el turno de P", who: () => login(OTHER), scope: pa(A), target: own },
+      { label: "STAFF sobre su propia ficha vinculada", who: () => login(STAFF), scope: pa(A), target: staffOwn },
+      { label: "STAFF sobre el turno de P", who: () => login(STAFF), scope: pa(A), target: own },
+      { label: "sin verificar sobre su propia ficha", who: () => login(UNVER, false), scope: pa(A), target: unverOwn },
+      { label: "sin sesión", who: () => login(null), scope: pa(A), target: own },
+      { label: "invitado sin cookie", who: () => guest(null), scope: GUEST, target: own },
+      { label: "invitado con el token de otro turno", who: () => guest(manageCookie(A, meA, sibling)), scope: GUEST, target: own },
+      {
+        label: "invitado con un token viejo (firmado sobre otro horario)",
+        who: () => guest(manageCookie(A, meA, own, { at: new Date(own.scheduledFor.getTime() + HOUR) })),
+        scope: GUEST,
+        target: own,
+      },
+      {
+        label: "invitado con la cookie vencida",
+        who: () => guest(manageCookie(A, meA, own, { now: Date.now() - 2 * HOUR })),
+        scope: GUEST,
+        target: own,
+      },
+      { label: "invitado con su token sobre el turno de otro paciente", who: () => guest(manageCookie(A, meA, own)), scope: GUEST, target: theirs },
+      {
+        label: "STAFF con la cookie de invitado de P sobre su propio turno",
+        who: () => {
+          login(STAFF);
+          guest(manageCookie(A, meA, own));
+        },
+        scope: GUEST,
+        target: staffOwn,
+      },
+    ];
+    return { own, cells };
+  }
+
+  beforeAll(async () => {
+    db = ownerClient();
+    A = await createEphemeralTenant(db);
+    B = await createEphemeralTenant(db);
+    for (const t of [A, B]) {
+      await db.tenant.update({
+        where: { id: t.tenantId },
+        data: {
+          portalCancelMinMinutes: 24 * 60,
+          portalRescheduleMinMinutes: 60,
+          whatsapp: "+5491122223333",
+          phone: "011 4444-5555",
+        },
+      });
+    }
+    [ME, OTHER, UNVER, NEWBIE] = [await account(), await account(), await account(), await account("Paciente Nueva")];
+    STAFF = { id: A.userId, email: `${A.userId}@test.local` };
+    meA = await linkedIn(A, ME);
+    meB = await linkedIn(B, ME);
+    otherA = await linkedIn(A, OTHER);
+    unverA = await linkedIn(A, UNVER);
+    staffA = await linkedIn(A, STAFF);
+    for (const [t, p] of [[A, meA], [B, meB], [A, otherA], [A, unverA], [A, staffA]] as const) await evolution(t, p);
+
+    // Mercado Pago PRENDIDO y con cuenta: cada ⛔ de «Pagar» tiene que ser por autorización, no por MP apagado.
+    fake = installFakeMp();
+    process.env.MP_CONNECT_MODE = "fake";
+    await connectFakeAccount(db, A, { practitionerId: A.practitionerId });
+    await setPaymentPolicy(db, A.tenantId, { mode: "OPTIONAL", chargeKind: "FIXED", fixedCents: 100_000, useClinicAccount: false });
+    await db.bookingPaymentPolicy.update({ where: { tenantId: A.tenantId }, data: { planPaymentMode: "BOTH" } });
+  }, 180_000);
+
+  afterAll(async () => {
+    fake?.uninstall();
+    if (prevMpMode === undefined) delete process.env.MP_CONNECT_MODE;
+    else process.env.MP_CONNECT_MODE = prevMpMode;
+    signOutAll();
+    await A?.cleanup();
+    await B?.cleanup();
+    await S?.cleanup();
+    if (profiles.length) await db.userProfile.deleteMany({ where: { id: { in: profiles } } }).catch(() => {});
+    await db?.$disconnect();
+  }, 180_000);
+
+  beforeEach(() => {
+    __rateLimitInternals.reset();
+    signOutAll();
+  });
+
+  // ── La foto no es un falso verde ─────────────────────────────────────────────────────────────────────────────────
+
+  it("[PP-MTX0] la foto de `refused` ve una escritura en cada familia de filas (turno, cuenta, push, ficha)", async () => {
+    const b = await booking(A, meA);
+    const writes: [string, () => Promise<unknown>][] = [
+      ["turno", () => db.booking.update({ where: { id: b.id }, data: { scheduledFor: new Date(b.scheduledFor.getTime() + 60_000) } })],
+      ["cuenta", () => db.patientUserProfile.upsert({ where: { userId: ME.id }, create: { userId: ME.id, firstName: "Foto" }, update: { firstName: "Foto2" } })],
+      ["push", () => db.pushSubscription.create({ data: { userId: ME.id, endpoint: `https://fcm.googleapis.com/fcm/send/ppmtx-foto-${uniqueSuffix()}`, p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 9)]).toString("base64url"), auth: Buffer.alloc(16, 3).toString("base64url"), label: "foto" } })],
+      ["vínculo", () => db.patient.update({ where: { id: meA }, data: { selfCreatedAt: new Date() } })],
+    ];
+    for (const [label, write] of writes) {
+      const before = await ppMtxState(db, scopeOf());
+      await write();
+      expect(await ppMtxState(db, scopeOf()), label).not.toBe(before);
+    }
+    // Deshacer lo que podría cambiar celdas posteriores (la ficha de P vuelve a no ser «creada online»; push fuera).
+    await db.patient.update({ where: { id: meA }, data: { selfCreatedAt: null } });
+    await db.pushSubscription.deleteMany({ where: { userId: ME.id } });
+  });
+
+  // ── Historial y detalle ──────────────────────────────────────────────────────────────────────────────────────────
+
+  it("[PP-MTX1] historial/detalle: el elenco ⛔ no ve el turno (lecturas, pages ni gestión); P y el invitado con su token sí", async () => {
+    const { own, cells } = await cast((t, p) => booking(t, p));
+    for (const c of cells) {
+      signOutAll();
+      c.who();
+      await refused(c.label, async () => {
+        if (c.scope.kind === "guest") {
+          const d = await getGuestBookingDetail(c.target.id);
+          expect(d, c.label).toBeNull();
+          return d;
+        }
+        const slug = c.scope.slug;
+        const out = {
+          detail: await getPortalBookingDetail(slug, c.target.id),
+          next: await getPortalBookings(slug, "proximos"),
+          history: await getPortalBookings(slug, "historial"),
+          page: await pageOf(ClinicBookingPage({ params: { slug, id: c.target.id } })),
+          reschedulePage: await pageOf(ClinicBookingReschedulePage({ params: { slug, id: c.target.id } })),
+          list: await pageOf(ClinicBookingsPage({ params: { slug }, searchParams: {} })),
+        };
+        expect(out.detail, c.label).toBeNull();
+        expect(out.page.kind, c.label).not.toBe("ok");
+        expect(out.reschedulePage.kind, c.label).not.toBe("ok");
+        for (const rows of [out.next, out.history]) expect((rows ?? []).map((r) => r.bookingId), c.label).not.toContain(c.target.id);
+        expect(ppMtxSerialize(out.list), c.label).not.toContain(c.target.id);
+        return out;
+      });
+    }
+
+    // Controles: P lo ve en su consultorio (lista, detalle y page); el invitado con SU token, solo ese turno.
+    login(ME);
+    const mine = rec(await getPortalBookingDetail(A.slug, own.id));
+    expect(mine?.viewer).toBe("patient");
+    expect(rec(await getPortalBookings(A.slug, "proximos"))?.map((r) => r.bookingId)).toContain(own.id);
+    expect(rec(await pageOf(ClinicBookingPage({ params: { slug: A.slug, id: own.id } }))).kind).toBe("ok");
+    signOutAll();
+    guest(manageCookie(A, meA, own));
+    expect(rec(await getGuestBookingDetail(own.id))?.viewer).toBe("guest");
+  });
+
+  // ── Cancelar / avisar ────────────────────────────────────────────────────────────────────────────────────────────
+
+  const cancelOf = (scope: Scope, b: Bk, mode: "cancel" | "refund" = "cancel") =>
+    cancelPortalBookingAction({
+      scope,
+      bookingId: b.id,
+      expectedScheduledFor: b.scheduledFor.toISOString(),
+      expected: { mode, refundCents: 0 },
+      sheetUuid: randomUUID(),
+    });
+  const notifyOf = (scope: Scope, b: Bk) =>
+    notifyPortalCannotAttendAction({ scope, bookingId: b.id, expectedScheduledFor: b.scheduledFor.toISOString() });
+
+  it.each([
+    ["suelto en plazo", (t: EphemeralTenant, p: string) => booking(t, p)],
+    ["suelto fuera de plazo (a 3 h; cancelar pide 24 h)", (t: EphemeralTenant, p: string) => booking(t, p, { inMs: 3 * HOUR + farIdx++ * 60_000 })],
+    ["de plan", (t: EphemeralTenant, p: string) => planBooking(t, p)],
+  ])("[PP-MTX2] cancelar y «Avisar que no puedo ir», turno %s: el elenco ⛔ no escribe", async (_kind, make) => {
+    const { cells } = await cast(make);
+    for (const c of cells) {
+      signOutAll();
+      c.who();
+      const rs = await refused(c.label, async () => [await cancelOf(c.scope, c.target), await notifyOf(c.scope, c.target)]);
+      // El mismo rechazo que un turno inexistente: nada confirma que el id existe. Única excepción, medida: la cookie
+      // VIEJA es nuestra y de ESTE turno (el invitado legítimo después de que el turno se movió) y cancelar/avisar
+      // responden `stale` («recargá»); al recargar, el detalle ya da «este link ya no vale». No es un oráculo: para
+      // tenerla hay que haber recibido el link de ese turno.
+      const expected = c.label.startsWith("invitado con un token viejo") ? "stale" : "notAllowed";
+      expect(rs.map((r) => (r.ok ? "ok" : r.code)), c.label).toEqual([expected, expected]);
+    }
+  });
+
+  it("[PP-MTX2] controles del dueño: en plazo cancela; fuera de plazo y de plan, cancelar ⛔ sin escribir y «Avisar» sí", async () => {
+    login(ME);
+    // Fuera de plazo: la hoja «vio» cancelar, el server dice «Avisar» → rechazo sin escribir (no se saltea el plazo).
+    const near = await booking(A, meA, { inMs: 3 * HOUR });
+    expect((await refused("P cancela fuera de plazo", () => cancelOf(pa(A), near))).ok).toBe(false);
+    const n1 = rec(await notifyOf(pa(A), near));
+    expect(n1.ok).toBe(true);
+    expect((await db.booking.findUniqueOrThrow({ where: { id: near.id } })).patientCancelRequestedAt).not.toBeNull();
+
+    // Turno de plan (C-PP-M4 / D-PP-3): nunca se cancela desde el portal, ni en plazo.
+    const plan = await planBooking(A, meA);
+    expect((await refused("P cancela su turno de plan", () => cancelOf(pa(A), plan))).ok).toBe(false);
+    expect(rec(await notifyOf(pa(A), plan)).ok).toBe(true);
+    expect((await db.booking.findUniqueOrThrow({ where: { id: plan.id } })).status).toBe("CONFIRMED");
+
+    // En plazo y sin plata: cancela.
+    const far = await booking(A, meA);
+    expect(rec(await cancelOf(pa(A), far))).toEqual({ ok: true, data: { replay: false, refund: null } });
+    expect((await db.booking.findUniqueOrThrow({ where: { id: far.id } })).status).toBe("CANCELLED");
+  });
+
+  // ── Reprogramar ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+  const rescheduleOf = (scope: Scope, b: Bk) =>
+    reschedulePortalBookingAction({
+      scope,
+      bookingId: b.id,
+      expectedScheduledFor: b.scheduledFor.toISOString(),
+      toScheduledFor: new Date(b.scheduledFor.getTime() + DAY).toISOString(),
+    });
+
+  it.each([
+    ["suelto en plazo", (t: EphemeralTenant, p: string) => booking(t, p)],
+    ["suelto fuera de plazo (a 30'; reprogramar pide 60')", (t: EphemeralTenant, p: string) => booking(t, p, { inMs: 30 * 60_000 + farIdx++ * 60_000 })],
+    ["de plan", (t: EphemeralTenant, p: string) => planBooking(t, p)],
+  ])("[PP-MTX3] reprogramar y sus horarios, turno %s: el elenco ⛔ no escribe", async (_kind, make) => {
+    const { cells } = await cast(make);
+    for (const c of cells) {
+      signOutAll();
+      c.who();
+      const rs = await refused(c.label, async () => [
+        await rescheduleOf(c.scope, c.target),
+        await listPortalRescheduleSlots({ scope: c.scope, bookingId: c.target.id }),
+      ]);
+      expect(rs.map((r) => (r.ok ? "ok" : r.code)), c.label).toEqual(["notAllowed", "notAllowed"]);
+    }
+  });
+
+  it("[PP-MTX3] controles del dueño: en plazo ve la grilla; fuera de plazo la grilla dice «no» y reprogramar ⛔ sin escribir", async () => {
+    login(ME);
+    const far = await booking(A, meA);
+    const grid = rec(await listPortalRescheduleSlots({ scope: pa(A), bookingId: far.id }));
+    expect(grid.ok && grid.data.kind).toBe("window");
+    const plan = await planBooking(A, meA);
+    const planGrid = rec(await listPortalRescheduleSlots({ scope: pa(A), bookingId: plan.id }));
+    expect(planGrid.ok && planGrid.data.kind).toBe("window"); // D-PP-3: el de plan SÍ se reprograma
+
+    const near = await booking(A, meA, { inMs: 30 * 60_000 });
+    const closed = await refused("P: grilla fuera de plazo", () => listPortalRescheduleSlots({ scope: pa(A), bookingId: near.id }));
+    expect(closed.ok && closed.data.kind).toBe("unavailable");
+    expect((await refused("P reprograma fuera de plazo", () => rescheduleOf(pa(A), near))).ok).toBe(false);
+  });
+
+  // ── Pagar un turno ───────────────────────────────────────────────────────────────────────────────────────────────
+
+  const payForm = (slug: string, choice: string, origin = ORIGIN) => {
+    const body = new FormData();
+    body.set("choice", choice);
+    body.set("sheetUuid", randomUUID());
+    return portalPayPOST(new Request(`${ORIGIN}/portal/c/${slug}/pagos/pagar`, { method: "POST", body, headers: { origin, host: "localhost:3000" } }), {
+      params: { slug },
+    });
+  };
+  const isPaymentsError = (res: Response, slug: string) => {
+    expect(res.status).toBe(303);
+    const to = new URL(res.headers.get("location") ?? "");
+    expect(to.pathname).toBe(`/portal/c/${slug}/pagos`);
+    expect(to.searchParams.get("error")).toBeTruthy();
+  };
+
+  it.each([
+    ["suelto", (t: EphemeralTenant, p: string) => booking(t, p)],
+    ["de plan (modo «Ambos»: se puede pagar suelto)", (t: EphemeralTenant, p: string) => planBooking(t, p)],
+  ])("[PP-MTX4] pagar un turno %s (action de la hoja y form POST de Pagos): el elenco ⛔ no crea cobro; P sí", async (_kind, make) => {
+    const { own, cells } = await cast(make);
+    for (const c of cells) {
+      signOutAll();
+      c.who();
+      await refused(c.label, async () => {
+        const action = await startPortalBookingPaymentAction({ scope: c.scope, bookingId: c.target.id, purpose: "REST", sheetUuid: randomUUID() });
+        expect(action, c.label).toMatchObject({ ok: false, code: "not-found" });
+        if (c.scope.kind === "guest") return action;
+        const res = await payForm(c.scope.slug, `turno:${c.target.id}:REST`);
+        isPaymentsError(res, c.scope.slug);
+        return { action, location: res.headers.get("location") };
+      });
+    }
+
+    login(ME);
+    // Otro sitio con la sesión de P (CSRF): el form se rechaza antes de tocar la base.
+    isPaymentsError(await refused("POST de otro origen", () => payForm(A.slug, `turno:${own.id}:REST`, "https://evil.example")), A.slug);
+    // Control: P paga el suyo → un link del portal, creado por la cuenta.
+    const ok = rec(await startPortalBookingPaymentAction({ scope: pa(A), bookingId: own.id, purpose: "REST", sheetUuid: randomUUID() }));
+    expect(ok.ok).toBe(true);
+    const rows = await db.onlineCharge.findMany({ where: { bookingId: own.id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ origin: "LINK", patientId: meA, createdByUserId: ME.id, status: "ACTIVE" });
+  });
+
+  // ── Pagar el plan ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  it("[PP-MTX5] pagar el plan (núcleo y form POST): plan ajeno, de otro consultorio, STAFF, sin verificar y sin sesión ⛔; P sí", async () => {
+    const planOf = async (t: EphemeralTenant, p: string) => (await createPlan(db, t, { patientId: p, sessions: 2 })).programId;
+    const mine = await planOf(A, meA);
+    const mineB = await planOf(B, meB);
+    const theirs = await planOf(A, otherA);
+    const staffs = await planOf(A, staffA);
+    const unvers = await planOf(A, unverA);
+    const guestBooking = await booking(A, meA);
+    const cells: [string, () => void, EphemeralTenant, string][] = [
+      ["P en su consultorio con el plan de otro paciente", () => login(ME), A, theirs],
+      ["P en su consultorio con su plan de otro consultorio", () => login(ME), A, mineB],
+      ["P en otro consultorio con su plan de A", () => login(ME), B, mine],
+      ["otra cuenta con el plan de P", () => login(OTHER), A, mine],
+      ["STAFF con el plan de su ficha vinculada", () => login(STAFF), A, staffs],
+      ["STAFF con el plan de P", () => login(STAFF), A, mine],
+      ["sin verificar con su plan", () => login(UNVER, false), A, unvers],
+      ["sin sesión con el plan de P", () => login(null), A, mine],
+      ["invitado con el token de un turno de P (el plan no es del invitado)", () => guest(manageCookie(A, meA, guestBooking)), A, mine],
+    ];
+    for (const [label, who, t, programId] of cells) {
+      signOutAll();
+      who();
+      await refused(label, async () => {
+        const r = await startPortalPlanPayment(t.slug, { programId, sheetUuid: randomUUID() });
+        expect(r, label).toEqual({ ok: false, code: "plan-not-found" });
+        const res = await payForm(t.slug, `plan:${programId}`);
+        isPaymentsError(res, t.slug);
+        return { r, location: res.headers.get("location") };
+      });
+    }
+
+    login(ME);
+    const ok = rec(await startPortalPlanPayment(A.slug, { programId: mine, sheetUuid: randomUUID() }));
+    expect(ok.ok).toBe(true);
+    const rows = await db.onlineCharge.findMany({ where: { programId: mine } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ origin: "LINK", kind: "FREE", bookingId: null, patientId: meA, createdByUserId: ME.id });
+
+    // Comprobante (`pagos/<id>`): el pago acreditado (como lo deja el webhook) solo lo ve P, en SU consultorio.
+    await db.$executeRawUnsafe(
+      `UPDATE "OnlineCharge" SET status = 'PAID', "mpStatus" = 'approved', "mpPaymentId" = $2, "paidAmountCents" = "amountCents",
+         "approvedAt" = now() AT TIME ZONE 'UTC', "settledAt" = now() AT TIME ZONE 'UTC', "paymentMethodId" = 'account_money',
+         "paymentTypeId" = 'account_money', installments = 1, "updatedAt" = now() AT TIME ZONE 'UTC' WHERE id = $1`,
+      rows[0]!.id,
+      String(Math.floor(Math.random() * 1e9))
+    );
+    const chargeId = rows[0]!.id;
+    for (const [label, who, t] of [
+      ["P en otro consultorio", () => login(ME), B],
+      ["otra cuenta", () => login(OTHER), A],
+      ["STAFF", () => login(STAFF), A],
+      ["sin verificar", () => login(UNVER, false), A],
+      ["sin sesión", () => login(null), A],
+    ] as const) {
+      signOutAll();
+      who();
+      await refused(`comprobante: ${label}`, async () => {
+        const out = {
+          receipt: await getPortalPaymentReceipt(t.slug, chargeId),
+          page: await pageOf(PaymentReceiptPage({ params: { slug: t.slug, id: chargeId } })),
+        };
+        expect(out.receipt, label).toBeNull();
+        expect(out.page.kind, label).not.toBe("ok");
+        return out;
+      });
+    }
+    signOutAll();
+    login(ME);
+    expect(rec(await getPortalPaymentReceipt(A.slug, chargeId))).not.toBeNull();
+    expect(rec(await pageOf(PaymentReceiptPage({ params: { slug: A.slug, id: chargeId } }))).kind).toBe("ok");
+  });
+
+  // ── Perfil, domicilios, facturación, baja y WhatsApp ─────────────────────────────────────────────────────────────
+
+  it("[PP-MTX6] perfil y domicilios: ids de otra cuenta ⛔; STAFF, sin verificar y sin sesión no leen ni escriben la cuenta", async () => {
+    const addr = (line: string) => ({ line, city: "Rosario", provinceCode: "S", postalCode: "S2000" });
+    login(ME);
+    const a1 = await addAddress(addr("Thames 1520"));
+    login(OTHER);
+    const a2 = await addAddress(addr("Ajena 900"));
+    if (!a1.ok || !a2.ok) throw new Error("fixture: no se pudieron crear los domicilios");
+    const [mineAddr, theirsAddr] = [a1.data.id, a2.data.id];
+    const PROFILE = { firstName: "Lucía", lastName: "Fernández", documentId: "34.567.890", dateOfBirth: "1989-03-14", phone: "+54 11 5023-4417" };
+
+    // Domicilios de OTRA cuenta (en los dos sentidos): editar, quitar, hacer principal, pedirlo al consultorio y su page.
+    for (const [label, who, foreign, slug] of [
+      ["P con el domicilio de otra cuenta", () => login(ME), theirsAddr, A.slug],
+      ["otra cuenta con el domicilio de P", () => login(OTHER), mineAddr, A.slug],
+    ] as const) {
+      signOutAll();
+      who();
+      await refused(label, async () => {
+        const out = {
+          update: await updateAddress({ id: foreign, ...addr("Pisado 1"), isPrimary: true }),
+          primary: await setPrimaryAddress({ id: foreign }),
+          archive: await archiveAddress({ id: foreign }),
+          request: await requestPortalProfileChange({ tenantSlug: slug, changes: {}, accountAddressId: foreign }),
+          page: await pageOf(PortalEditAddressPage({ params: { id: foreign } })),
+        };
+        for (const r of [out.update, out.primary, out.archive, out.request]) expect(r.ok, label).toBe(false);
+        expect(out.page.kind, label).toBe("notFound"); // ajeno = inventado: el mismo 404
+        expect(ppMtxSerialize(out), label).not.toMatch(/Thames 1520|Ajena 900|Pisado/);
+        return out;
+      });
+    }
+
+    // Cuentas que no son de paciente (STAFF), sin verificar y sin sesión: nada de la cuenta, nada del consultorio.
+    for (const [label, who] of [
+      ["STAFF", () => login(STAFF)],
+      ["sin verificar", () => login(UNVER, false)],
+      ["sin sesión", () => login(null)],
+    ] as const) {
+      signOutAll();
+      who();
+      await refused(label, async () => {
+        const out = {
+          account: await getMyAccount(),
+          profile: await updateMyProfile(PROFILE),
+          add: await addAddress(addr("Nueva 1")),
+          update: await updateAddress({ id: mineAddr, ...addr("Pisado 2"), isPrimary: true }),
+          billing: await updateBillingData({ billingName: "X", billingTaxIdKind: "DNI", billingTaxId: "30111222", billingTaxCondition: "CONSUMIDOR_FINAL" }),
+          deletion: await requestAccountDeletion({ confirm: true }),
+          clinic: await loadPortalClinicProfile(A.slug),
+          wa: await setMyWhatsAppConsent({ slug: A.slug, granted: true, version: "wa-2026-10-v1" }),
+          waRead: await getMyWhatsAppConsent(A.slug),
+          request: await requestPortalProfileChange({ tenantSlug: A.slug, changes: { phone: "1166667777" } }),
+          clinicPage: await pageOf(ClinicProfilePage({ params: { slug: A.slug } })),
+          addrPage: await pageOf(PortalEditAddressPage({ params: { id: mineAddr } })),
+        };
+        for (const r of [out.account, out.profile, out.add, out.update, out.billing, out.deletion, out.wa, out.request]) {
+          expect(r.ok, label).toBe(false);
+        }
+        expect(out.clinic, label).toBeNull();
+        expect(out.waRead, label).toBeNull();
+        expect(out.clinicPage.kind, label).not.toBe("ok");
+        // La page del domicilio con una cuenta que no es de paciente pinta el aviso de `loadAccountPage` («denied»): es
+        // un render, pero sin la cuenta. Lo que importa es que no viaje el domicilio.
+        // Sin sesión / sin verificar: redirect al ingreso con `next` = la misma URL (el id ya estaba en ella).
+        const addrJson = ppMtxSerialize(out.addrPage);
+        if (out.addrPage.kind === "redirect") expect(out.addrPage.url, label).toMatch(/^\/portal\?/);
+        else expect(addrJson, label).not.toContain(mineAddr);
+        expect(addrJson, label).not.toContain("Thames 1520");
+        return out;
+      });
+    }
+
+    // La otra cuenta en un consultorio donde no es paciente (B): ni el perfil del consultorio ni el WhatsApp.
+    signOutAll();
+    login(OTHER);
+    await refused("otra cuenta en un consultorio ajeno", async () => {
+      const out = {
+        clinic: await loadPortalClinicProfile(B.slug),
+        wa: await setMyWhatsAppConsent({ slug: B.slug, granted: true, version: "wa-2026-10-v1" }),
+        page: await pageOf(ClinicProfilePage({ params: { slug: B.slug } })),
+      };
+      expect(out.clinic).toBeNull();
+      expect(out.wa.ok).toBe(false);
+      expect(out.page.kind).not.toBe("ok");
+      return out;
+    });
+
+    // Control: P ve su cuenta con SU domicilio (y no el ajeno) y el perfil de su consultorio.
+    signOutAll();
+    login(ME);
+    const acc = rec(await getMyAccount());
+    expect(acc.ok).toBe(true);
+    expect(ppMtxSerialize(acc)).toContain(mineAddr);
+    expect(ppMtxSerialize(acc)).not.toContain(theirsAddr);
+    expect(rec(await loadPortalClinicProfile(A.slug))).not.toBeNull();
+    expect(rec(await pageOf(PortalEditAddressPage({ params: { id: mineAddr } }))).kind).toBe("ok");
+  });
+
+  // ── Push ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  it("[PP-MTX7] push: STAFF, sin verificar y sin sesión no suscriben ni tocan preferencias; nadie borra un dispositivo ajeno", async () => {
+    const b64url = (b: Buffer) => b.toString("base64url");
+    const keys = { p256dh: b64url(Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 9)])), auth: b64url(Buffer.alloc(16, 3)) };
+    const theirsEndpoint = `https://fcm.googleapis.com/fcm/send/ppmtx-${uniqueSuffix()}`;
+    await db.pushSubscription.create({ data: { userId: OTHER.id, endpoint: theirsEndpoint, ...keys, label: "Chrome en Android" } });
+
+    for (const [label, who] of [
+      ["STAFF", () => login(STAFF)],
+      ["sin verificar", () => login(UNVER, false)],
+      ["sin sesión", () => login(null)],
+    ] as const) {
+      signOutAll();
+      who();
+      await refused(label, async () => {
+        const out = {
+          settings: await getPortalPushSettings(),
+          save: await savePortalPushSubscription({ endpoint: `https://fcm.googleapis.com/fcm/send/ppmtx-new-${uniqueSuffix()}`, keys }),
+          del: await deletePortalPushSubscription(theirsEndpoint),
+          day: await setPortalDayReminder({ enabled: true }),
+        };
+        for (const r of Object.values(out)) expect(r.ok, label).toBe(false);
+        return out;
+      });
+    }
+
+    // P con el endpoint de OTRA cuenta: «no estaba» (la misma respuesta que uno inexistente), sin borrar nada.
+    signOutAll();
+    login(ME);
+    expect(await refused("P borra el dispositivo de otra cuenta", () => deletePortalPushSubscription(theirsEndpoint))).toEqual({
+      ok: true,
+      data: { removed: false },
+    });
+    expect(await db.pushSubscription.count({ where: { endpoint: theirsEndpoint, userId: OTHER.id } })).toBe(1);
+    expect(rec(await getPortalPushSettings()).ok).toBe(true);
+  });
+
+  // ── Ejercicios compartidos ───────────────────────────────────────────────────────────────────────────────────────
+
+  it("[PP-MTX8] ejercicios compartidos: solo los de la propia ficha; id ajeno, otro consultorio, STAFF y sin verificar ⛔", async () => {
+    const ex = await db.exercise.create({
+      data: { slug: `ppmtx-${uniqueSuffix()}`, name: `Sentadilla MTX ${SFX}`, tenantId: A.tenantId },
+      select: { id: true },
+    });
+    const share = (patientId: string, instructions: string) =>
+      db.patientExerciseShare.create({
+        data: { tenantId: A.tenantId, patientId, exerciseId: ex.id, sets: 3, reps: 10, instructions, sharedByUserId: A.userId },
+        select: { id: true },
+      });
+    const mine = (await share(meA, "Indicación propia")).id;
+    const theirs = (await share(otherA, FOREIGN_SHARE)).id;
+    const staffs = (await share(staffA, "Indicación del staff")).id;
+    const unvers = (await share(unverA, "Indicación de sinverif")).id;
+
+    const cells: [string, () => void, EphemeralTenant, string][] = [
+      ["P en su consultorio con el compartido de otro paciente", () => login(ME), A, theirs],
+      ["P en otro consultorio con su compartido de A", () => login(ME), B, mine],
+      ["otra cuenta con el compartido de P", () => login(OTHER), A, mine],
+      ["STAFF con el compartido de su ficha vinculada", () => login(STAFF), A, staffs],
+      ["sin verificar con su compartido", () => login(UNVER, false), A, unvers],
+      ["sin sesión con el compartido de P", () => login(null), A, mine],
+    ];
+    for (const [label, who, t, id] of cells) {
+      signOutAll();
+      who();
+      await refused(label, async () => {
+        const out = {
+          detail: await pageOf(PortalExerciseDetailPage({ params: { slug: t.slug, id } })),
+          view: await getPortalExercisesView(t.slug),
+          treatment: await pageOf(ClinicTreatmentPage({ params: { slug: t.slug } })),
+        };
+        expect(out.detail.kind, label).not.toBe("ok");
+        // Lo que SÍ pueda ver (su propia vista, si tiene) nunca trae el compartido pedido: en cada celda es ajeno o de
+        // otro consultorio.
+        expect(ppMtxSerialize({ view: out.view, treatment: out.treatment }), label).not.toContain(id);
+        return out;
+      });
+    }
+
+    // Control: P ve el suyo (vista, Tratamiento y detalle) y nunca la indicación ajena.
+    signOutAll();
+    login(ME);
+    const view = rec(await getPortalExercisesView(A.slug));
+    expect(view.kind).toBe("ok");
+    const json = ppMtxSerialize(view);
+    expect(json).toContain("Indicación propia");
+    expect(json).not.toContain(FOREIGN_SHARE);
+    expect(rec(await pageOf(PortalExerciseDetailPage({ params: { slug: A.slug, id: mine } }))).kind).toBe("ok");
+    expect(ppMtxSerialize(rec(await pageOf(ClinicTreatmentPage({ params: { slug: A.slug } }))))).not.toContain(FOREIGN_SHARE);
+  });
+
+  // ── Reclamo de una ficha creada online (C-PP3) ───────────────────────────────────────────────────────────────────
+
+  it("[PP-MTX9] reclamo: STAFF, sin verificar, otra cuenta, prueba de otro turno o vencida ⛔ sin pedido ni vínculo; la dueña sí", async () => {
+    // Ficha creada por el turnero, con el email de NEWBIE, sin cuenta; su turno `pub:` a 2 días.
+    const self = await db.patient.create({
+      data: { tenantId: A.tenantId, firstName: "Nueva", lastName: `Online ${SFX}`, email: NEWBIE.email, selfCreatedAt: new Date() },
+      select: { id: true },
+    });
+    const sb = await booking(A, self.id, { inMs: 2 * DAY });
+    const foreignBooking = await booking(A, otherA, { inMs: 2 * DAY + HOUR });
+    const proof = (o: { bookingId?: string; now?: number } = {}) =>
+      makePortalClaimCookie({ tenantId: A.tenantId, patientId: self.id, bookingId: o.bookingId ?? sb.id, now: o.now, notAfter: sb.scheduledFor });
+    const verified = (a: Account) => ({ id: a.id, email: a.email, emailVerified: true });
+
+    const cells: [string, { id: string; email: string; emailVerified: boolean }, () => string][] = [
+      ["STAFF con la prueba válida", verified(STAFF), () => proof()],
+      ["sin verificar con la prueba válida", { ...verified(NEWBIE), emailVerified: false }, () => proof()],
+      ["otra cuenta (otro email) con la prueba válida", verified(OTHER), () => proof()],
+      ["P (ya paciente de A, otro email) con la prueba válida", verified(ME), () => proof()],
+      ["la dueña con la prueba de otro turno", verified(NEWBIE), () => proof({ bookingId: foreignBooking.id })],
+      ["la dueña con la prueba vencida", verified(NEWBIE), () => proof({ now: Date.now() - 3 * HOUR })],
+    ];
+    for (const [label, user, value] of cells) {
+      signOutAll();
+      cookies().set(PORTAL_CLAIM_COOKIE, value());
+      const r = await refused(label, () => consumePortalClaimOnSignIn(user, "/portal"));
+      expect(r, label).toEqual({ status: "refused" });
+    }
+
+    // El canje del link del mail (`/portal/reclamar?t=`) nunca escribe, ni con el token bueno ni con uno de otro turno.
+    const mailToken = makePortalClaimMailToken({ tenantId: A.tenantId, patientId: self.id, bookingId: sb.id, scheduledFor: sb.scheduledFor })!;
+    const crossToken = makePortalClaimMailToken({ tenantId: A.tenantId, patientId: self.id, bookingId: foreignBooking.id, scheduledFor: foreignBooking.scheduledFor })!;
+    for (const [label, t] of [["token bueno", mailToken], ["token de otro turno", crossToken]] as const) {
+      signOutAll();
+      const res = await refused(`reclamar: ${label}`, () => portalClaimEntry(new Request(`${ORIGIN}/portal/reclamar?t=${encodeURIComponent(t)}`)));
+      expect(res.status).toBe(303);
+      expect(res.headers.get("location") ?? "").not.toContain(t);
+    }
+
+    // Con destino fuera del portal (el staff que entra al dashboard): ni se usa ni se gasta.
+    signOutAll();
+    cookies().set(PORTAL_CLAIM_COOKIE, proof());
+    expect(await refused("destino fuera del portal", () => consumePortalClaimOnSignIn(verified(NEWBIE), "/dashboard"))).toBeNull();
+
+    // Control: la dueña (cuenta verificada, mismo email) con su prueba → vinculada.
+    signOutAll();
+    cookies().set(PORTAL_CLAIM_COOKIE, proof());
+    expect(rec(await consumePortalClaimOnSignIn(verified(NEWBIE), "/portal"))).toMatchObject({ status: "linked", patientId: self.id });
+    expect((await db.patient.findUniqueOrThrow({ where: { id: self.id }, select: { userId: true } })).userId).toBe(NEWBIE.id);
+  });
+
+  // ── Invitado: link del mail → middleware → canje → cookie ────────────────────────────────────────────────────────
+
+  it("[PP-MTX10] invitado (H-RSC-UI-1): el 303 sale del GET de `gestionar?t=`; token de otro turno o viejo no habilita nada", async () => {
+    const { middleware } = await import("@/middleware");
+    const { NextRequest } = await import("next/server");
+    /** GET del link del mail: middleware real → (rewrite) → route del canje. Devuelve la respuesta del canje. */
+    const openLink = async (pathId: string, token: string) => {
+      const url = `${ORIGIN}${bookingManageLinkPath(pathId, token)}`;
+      const mw = await middleware(new NextRequest(url, { headers: { host: "localhost:3000" } }));
+      expect(mw.headers.get("location")).toBeNull(); // sin 3xx intermedio
+      const to = new URL(mw.headers.get("x-middleware-rewrite") ?? "");
+      expect(to.pathname).toBe(`/booking/${pathId}/gestionar/canje`);
+      return guestCanjeGET(new Request(to.toString()), { params: { id: pathId } });
+    };
+    const cookieOf = (res: Response) => {
+      const raw = res.headers.get("set-cookie");
+      if (!raw) return null;
+      const pair = raw.split(";")[0]!;
+      expect(pair.slice(0, pair.indexOf("="))).toBe(BOOKING_MANAGE_COOKIE);
+      return pair.slice(pair.indexOf("=") + 1);
+    };
+    const link = (b: Bk, patientId = meA) =>
+      signBookingManageToken({ bookingId: b.id, patientId, tenantId: A.tenantId, scheduledFor: b.scheduledFor });
+
+    const mine = await booking(A, meA);
+    const sibling = await booking(A, meA);
+    const theirs = await booking(A, otherA);
+
+    // Link bueno: 303 a la misma página SIN `t`, cookie del turno, y el GET no escribió nada.
+    const res = await refused("GET del link bueno", () => openLink(mine.id, link(mine)));
+    expect(res.status).toBe(303);
+    const loc = new URL(res.headers.get("location") ?? "", ORIGIN);
+    expect(loc.pathname).toBe(`/booking/${mine.id}/gestionar`);
+    expect(loc.searchParams.has("t")).toBe(false);
+    const value = cookieOf(res);
+    expect(value).toBeTruthy();
+
+    // Token de OTRO turno pegado en el path de este: 303 sin cookie, nada escrito.
+    const cross = await refused("token de otro turno en el path", () => openLink(mine.id, link(sibling)));
+    expect(cross.status).toBe(303);
+    expect(cookieOf(cross)).toBeNull();
+
+    // Con la cookie buena: ve ESE turno y nada más; sobre el hermano y el ajeno, todo ⛔.
+    guest(value);
+    expect(rec(await getGuestBookingDetail(mine.id))?.viewer).toBe("guest");
+    for (const target of [sibling, theirs]) {
+      const rs = await refused("cookie buena sobre otro turno", async () => [
+        await getGuestBookingDetail(target.id),
+        await cancelOf(GUEST, target),
+        await notifyOf(GUEST, target),
+        await rescheduleOf(GUEST, target),
+        await startPortalBookingPaymentAction({ scope: GUEST, bookingId: target.id, purpose: "REST", sheetUuid: randomUUID() }),
+      ]);
+      expect(rs[0]).toBeNull();
+      for (const r of rs.slice(1)) expect((r as { ok: boolean }).ok).toBe(false);
+    }
+
+    // Link VIEJO: el turno se movió después de mandar el mail. La firma vale (el canje no lee la base) pero el horario no:
+    // la cookie que deja no habilita ni ver ni tocar el turno.
+    const moved = await booking(A, meA);
+    const oldLink = link(moved);
+    await db.booking.update({ where: { id: moved.id }, data: { scheduledFor: new Date(moved.scheduledFor.getTime() + 2 * HOUR) } });
+    const now = { id: moved.id, scheduledFor: new Date(moved.scheduledFor.getTime() + 2 * HOUR) };
+    const oldRes = await refused("GET del link viejo", () => openLink(moved.id, oldLink));
+    const oldCookie = cookieOf(oldRes);
+    guest(oldCookie);
+    const rs = await refused("cookie del link viejo", async () => [
+      await getGuestBookingDetail(moved.id),
+      await cancelOf(GUEST, now),
+      await notifyOf(GUEST, now),
+      await rescheduleOf(GUEST, now),
+    ]);
+    expect(rs[0]).toBeNull();
+    for (const r of rs.slice(1)) expect((r as { ok: boolean }).ok).toBe(false);
+
+    // Control: con la cookie del link bueno, el invitado cancela SU turno.
+    guest(value);
+    expect(rec(await cancelOf(GUEST, mine))).toEqual({ ok: true, data: { replay: false, refund: null } });
+  });
+
+  // ── Consultorio suspendido: lee, no escribe ──────────────────────────────────────────────────────────────────────
+
+  it("[PP-MTX12] consultorio suspendido (surfacesOpen = false): P ve su turno pero cancelar, avisar, reprogramar y pagar ⛔ sin escribir", async () => {
+    const sus = await createEphemeralTenant(db, { status: "SUSPENDED" });
+    S = sus;
+    await db.tenant.update({ where: { id: sus.tenantId }, data: { portalCancelMinMinutes: 24 * 60, portalRescheduleMinMinutes: 60 } });
+    const pS = await linkedIn(sus, ME);
+    await evolution(sus, pS);
+    const b = await booking(sus, pS);
+    const programId = (await createPlan(db, sus, { patientId: pS, sessions: 1 })).programId;
+    login(ME);
+    // ES4 P4.Z / BO2-D: las lecturas siguen (Ley 26.529).
+    expect(rec(await getPortalBookingDetail(sus.slug, b.id))?.viewer).toBe("patient");
+    const rs = await refused("P en su consultorio suspendido", async () => [
+      await cancelOf(pa(sus), b),
+      await notifyOf(pa(sus), b),
+      await rescheduleOf(pa(sus), b),
+      await startPortalBookingPaymentAction({ scope: pa(sus), bookingId: b.id, purpose: "REST", sheetUuid: randomUUID() }),
+      await startPortalPlanPayment(sus.slug, { programId, sheetUuid: randomUUID() }),
+    ]);
+    for (const r of rs) expect(r.ok, ppMtxSerialize(r)).toBe(false);
+    // El invitado con su token, tampoco.
+    signOutAll();
+    guest(manageCookie(sus, pS, b));
+    const g = await refused("invitado en un consultorio suspendido", async () => [await cancelOf(GUEST, b), await notifyOf(GUEST, b), await rescheduleOf(GUEST, b)]);
+    for (const r of g) expect(r.ok, ppMtxSerialize(r)).toBe(false);
+  });
+
+  // ── Barrido final: «sin evoluciones» y allow-list de `portal-account` en CADA respuesta ──────────────────────────
+
+  it("[PP-MTX11] barrido: ninguna respuesta del bloque trae evoluciones ni notas del kine, y todo estado de cuenta pasa la allow-list", async () => {
+    // Además de lo que devolvieron las celdas, las superficies de lectura de cada sujeto en A y B.
+    const subjects: [string, () => void][] = [
+      ["P", () => login(ME)],
+      ["otra cuenta", () => login(OTHER)],
+      ["STAFF", () => login(STAFF)],
+      ["sin verificar", () => login(UNVER, false)],
+      ["sin sesión", () => login(null)],
+    ];
+    for (const [, who] of subjects) {
+      signOutAll();
+      who();
+      for (const slug of [A.slug, B.slug]) {
+        rec(await getPortalAccount(slug));
+        rec(await getPortalPaymentsPage(slug));
+        rec(await pageOf(PortalPaymentsPage({ params: { slug } })));
+        rec(await pageOf(PortalTenantPage({ params: { slug } })));
+        rec(await pageOf(ClinicTreatmentPage({ params: { slug } })));
+        rec(await pageOf(ClinicBookingsPage({ params: { slug }, searchParams: { ver: "historial" } })));
+        rec(await getPortalBookings(slug, "historial"));
+        rec(await loadPortalClinicProfile(slug));
+      }
+      rec(await getMyAccount());
+      rec(await pageOf(PortalHome({ searchParams: {} })));
+    }
+
+    // No vacuo: hay evoluciones sembradas, y el barrido ve payload real de P (un turno suyo y su estado de cuenta).
+    expect(await db.clinicalNote.count({ where: { id: { in: evolutionIds }, body: NEVER.evoBody } })).toBe(evolutionIds.length);
+    const json = ppMtxSerialize(seen);
+    const accounts = ppMtxAccountDtos(seen);
+    // P tiene planes (MTX2/3/5): al menos un estado de cuenta con planes pasó por el barrido.
+    expect(accounts.some((a) => ((a as { plans?: unknown[] }).plans ?? []).length > 0)).toBe(true);
+
+    for (const s of Object.values(NEVER)) expect(json, s).not.toContain(s);
+    for (const id of evolutionIds) expect(json).not.toContain(id);
+    expect(json).not.toMatch(BANNED_PATTERN);
+    for (const dto of accounts) expect(ppMtxKeys(dto).filter((k) => !ACCOUNT_KEYS.has(k))).toEqual([]);
   });
 });

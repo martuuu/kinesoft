@@ -347,6 +347,18 @@ export const SHELL_LAYOUTS = [
   "onboarding",
   "plataforma-mfa",
 ];
+/**
+ * Shells ANIDADOS (PP-W5 PERF): layouts que arman el marco de su sección debajo de un shell cuyo layout es solo server
+ * (no baja JS propio). El layout `(portal)/portal` es mínimo a propósito (D-PP-15: no pinta marca) y el marco real lo
+ * ponen el hub (`(hub)`) y el consultorio (`c/[slug]`): con el shell solo en `(portal)/portal`, `shell-portal-portal`
+ * quedaba en 0,2 kB y next/link, la barra y el header del consultorio viajaban DUPLICADOS en el chunk del layout
+ * anidado y en el de la página (medido en 36aa612: 12-15 kB gz duplicados en CADA ruta del portal; reprogramar 125,0
+ * con techo 125). Se descartó recortar imports de a uno en las páginas por lo mismo que en ZF7: el reparto vuelve a
+ * cambiar con el próximo import. Cada uno va DEBAJO de su padre (prioridad 9) y no toma lo que ya está en el layout
+ * del padre: eso lo junta el shell de arriba, que baja toda la sección.
+ */
+export const SHELL_NESTED_LAYOUTS = ["(portal)/portal/(hub)", "(portal)/portal/c/[slug]"];
+
 /** Chunks que ya están en el first load de toda ruta (rootMainFiles + root layout): sus módulos no se mueven. */
 export const SHELL_ROOT_CHUNKS = ["main-app", "app/layout"];
 
@@ -359,6 +371,10 @@ export function shellChunkName(seg) {
 export function shellCacheGroup(seg) {
   const layoutChunk = `app/${seg}/layout`;
   const prefix = `app/${seg}/`;
+  // Layouts de los shells de arriba (solo para un shell anidado): lo que ya usan ellos es del shell padre.
+  const parentLayouts = SHELL_LAYOUTS.concat(SHELL_NESTED_LAYOUTS)
+    .filter((p) => p !== seg && seg.startsWith(p + "/"))
+    .map((p) => `app/${p}/layout`);
   return {
     name: shellChunkName(seg),
     chunks: (chunk) => typeof chunk.name === "string" && chunk.name.startsWith(prefix),
@@ -366,13 +382,14 @@ export function shellCacheGroup(seg) {
       if (typeof module.type !== "string" || !module.type.startsWith("javascript")) return false;
       let inShell = false;
       for (const c of chunkGraph.getModuleChunksIterable(module)) {
-        if (SHELL_ROOT_CHUNKS.includes(c.name)) return false;
+        if (SHELL_ROOT_CHUNKS.includes(c.name) || parentLayouts.includes(c.name)) return false;
         if (c.name === layoutChunk) inShell = true;
       }
       return inShell;
     },
     // Sobre `default` (-20) y `defaultVendors` (-10); debajo de `lib` (30, módulos > 160 kB) y `framework` (40).
-    priority: 10,
+    // Un anidado, debajo de su padre: si el módulo cumple los dos tests, gana el shell de arriba.
+    priority: parentLayouts.length ? 10 - parentLayouts.length : 10,
     // Sin `minSize` / `maxInitialRequests`: es un solo chunk y tiene que existir aunque quede chico.
     enforce: true,
   };
@@ -380,7 +397,9 @@ export function shellCacheGroup(seg) {
 
 /** `{ "shell-app": {...}, ... }` para `splitChunks.cacheGroups`. */
 export function shellCacheGroups() {
-  return Object.fromEntries(SHELL_LAYOUTS.map((seg) => [shellChunkName(seg), shellCacheGroup(seg)]));
+  return Object.fromEntries(
+    SHELL_LAYOUTS.concat(SHELL_NESTED_LAYOUTS).map((seg) => [shellChunkName(seg), shellCacheGroup(seg)]),
+  );
 }
 
 /** `webpack()` de la config: suma el grupo solo al build de producción del cliente (dev y server, como estaban). */

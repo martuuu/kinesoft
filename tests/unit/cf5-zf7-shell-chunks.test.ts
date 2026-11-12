@@ -29,6 +29,7 @@ type Group = {
 };
 type Mod = {
   SHELL_LAYOUTS: string[];
+  SHELL_NESTED_LAYOUTS: string[];
   shellChunkName: (seg: string) => string;
   shellCacheGroup: (seg: string) => Group;
   shellCacheGroups: () => Record<string, Group>;
@@ -98,14 +99,61 @@ describe("[CF5-ZF7] shellCacheGroup", () => {
   it("un chunk con nombre por shell, forzado y debajo de framework/lib", async () => {
     const mod = await load();
     const groups = mod.shellCacheGroups();
-    expect(Object.keys(groups)).toHaveLength(mod.SHELL_LAYOUTS.length);
-    expect(new Set(Object.values(groups).map((g) => g.name)).size).toBe(mod.SHELL_LAYOUTS.length);
+    const n = mod.SHELL_LAYOUTS.length + mod.SHELL_NESTED_LAYOUTS.length;
+    expect(Object.keys(groups)).toHaveLength(n);
+    expect(new Set(Object.values(groups).map((g) => g.name)).size).toBe(n);
     expect(mod.shellChunkName("(app)")).toBe("shell-app");
     expect(mod.shellChunkName("(sede)/[slug]")).toBe("shell-sede-slug");
     for (const g of Object.values(groups)) {
       expect(g.enforce).toBe(true);
       expect(g.priority).toBeGreaterThan(-10); // default (-20) y defaultVendors (-10)
       expect(g.priority).toBeLessThan(30); // lib (30) y framework (40) de Next
+    }
+  });
+});
+
+// [PP-W5-PERF] Shells anidados: el layout `(portal)/portal` es solo server y el marco (con su JS) lo ponen el hub y el
+// consultorio. Sin estos grupos, next/link, la barra y el header viajaban duplicados en layout + página (12-15 kB gz).
+describe("[PP-W5-PERF] shells anidados del portal", () => {
+  it("el hub y el consultorio son shells anidados debajo de `(portal)/portal`", async () => {
+    const mod = await load();
+    expect(mod.SHELL_NESTED_LAYOUTS).toEqual(["(portal)/portal/(hub)", "(portal)/portal/c/[slug]"]);
+    expect(mod.shellChunkName("(portal)/portal/c/[slug]")).toBe("shell-portal-portal-c-slug");
+    expect(mod.shellChunkName("(portal)/portal/(hub)")).toBe("shell-portal-portal-hub");
+  });
+
+  it("toma lo del layout del consultorio que también usa una página del consultorio", async () => {
+    const g = (await load()).shellCacheGroup("(portal)/portal/c/[slug]");
+    const { module, ctx } = inChunks([
+      "app/(portal)/portal/c/[slug]/layout",
+      "app/(portal)/portal/c/[slug]/turnos/[id]/reprogramar/page",
+    ]);
+    expect(g.test(module, ctx)).toBe(true);
+    expect(g.chunks({ name: "app/(portal)/portal/c/[slug]/perfil/page" })).toBe(true);
+    // El hub y el resto del portal no se tocan desde el grupo del consultorio.
+    expect(g.chunks({ name: "app/(portal)/portal/(hub)/ajustes/page" })).toBe(false);
+    expect(g.chunks({ name: "app/(portal)/portal/vincular/page" })).toBe(false);
+  });
+
+  it("lo que ya está en el layout del padre es del shell de arriba (el anidado no lo toma y va debajo)", async () => {
+    const mod = await load();
+    const nested = mod.shellCacheGroup("(portal)/portal/(hub)");
+    const parent = mod.shellCacheGroup("(portal)/portal");
+    const { module, ctx } = inChunks([
+      "app/(portal)/portal/layout",
+      "app/(portal)/portal/(hub)/layout",
+      "app/(portal)/portal/(hub)/ajustes/page",
+    ]);
+    expect(nested.test(module, ctx)).toBe(false);
+    expect(parent.test(module, ctx)).toBe(true);
+    expect(nested.priority).toBeLessThan(parent.priority);
+  });
+
+  it("los anidados son layouts que existen, debajo de un shell de arriba", async () => {
+    const mod = await load();
+    for (const seg of mod.SHELL_NESTED_LAYOUTS) {
+      expect(statSync(join("app", seg, "layout.tsx")).isFile(), seg).toBe(true);
+      expect(mod.SHELL_LAYOUTS.some((top) => seg.startsWith(top + "/")), seg).toBe(true);
     }
   });
 });
@@ -138,7 +186,7 @@ describe("[CF5-ZF7] withShellChunks (webpack() de next.config)", () => {
     expect(split && Object.keys(split.cacheGroups ?? {})).toEqual([
       "framework",
       "lib",
-      ...mod.SHELL_LAYOUTS.map(mod.shellChunkName),
+      ...mod.SHELL_LAYOUTS.concat(mod.SHELL_NESTED_LAYOUTS).map(mod.shellChunkName),
     ]);
   });
 

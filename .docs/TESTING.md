@@ -749,7 +749,20 @@ npm run test:e2e -- --project=tablet-1024   # solo los @tablet (ídem mobile-390
 E2E_APP_DIR=<snapshot> npm run test:e2e   # buildea/sirve otro árbol (p. ej. `git archive HEAD`) si hay sesiones
                                           # editando el repo: el .next es uno solo
 E2E_KEEP_DATA=1 npm run test:e2e    # no borra el tenant al final (para mirar un fallo)
+npm run test:e2e:otp                # portal en modo CÓDIGO: pp-e2e-a, pp-e2e-b y pp-ui-auth (ver abajo)
 ```
+
+**Portal en modo código (`test:e2e:otp`, PP-W5; filas 143/156 de `pp-hallazgos`).** Con `npm run test:e2e` el server
+corre en modo `link` y los tests del ingreso por código (`[PP-E2E-A1..A3]`, `[PP-E2E-b1]`, `[PP-UI-AUTH-E1/E2]`) se
+saltean. El modo código necesita dos Node: el server en **Node ≥ 22** (en la 20 supabase-js tira al crear el cliente del
+canje, H-OTPP-2) y Playwright en **Node 20** (en la 22 no carga `playwright.config.ts`). `scripts/e2e-otp.sh` busca las
+dos versiones en nvm (`$NVM_DIR`) o el PATH, pone la 22 primero en el PATH (la heredan el webServer y `npx next`), corre
+el CLI de Playwright con la 20 y `E2E_PORTAL_AUTH_MODE=otp`; si falta alguna, falla con el `nvm install` que corresponde.
+`E2E_NODE22_BIN=<dir bin>` / `E2E_NODE20=<node>` las fuerzan. Los argumentos reemplazan la lista por defecto
+(`npm run test:e2e:otp -- pp-e2e-b`); `E2E_APP_DIR`, `E2E_SKIP_BUILD` y los locks, igual que `test:e2e`. Los specs con
+código usan IP propia por contexto (`portalContext` de `tests/e2e/support/pp-e2e-a.ts`): el tope de pedidos de código
+por IP vive en la base (10/h) y con 127.0.0.1 dos corridas seguidas lo agotan sin que se note (C-PP2). Se va cuando todo
+pase a Node 22 (fila 143).
 
 > ⚠️ **Regla del incidente de FC-4i (19-oct, AUDIT «Ronda T4»):** **nunca** `next build`, `next start` ni E2E en una
 > copia del árbol que tenga `.env` o `.env.prod.local`. Next inlinea `NEXT_PUBLIC_SUPABASE_URL` del `.env` (puede ser

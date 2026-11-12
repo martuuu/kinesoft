@@ -11,6 +11,7 @@ import "server-only";
  * Las pages de Perfil y Ajustes (UI-PERFIL) pueden importar `loadHubContext` para no volver a leer.
  */
 import { cache } from "react";
+import { prismaService } from "@/lib/db";
 import { loadPortalHubContext } from "@/lib/portal-identity-internal";
 import { getVerifiedSessionUser } from "@/lib/session-user";
 import { listPendingPortalLinkRequests } from "@/lib/portal-claim";
@@ -19,12 +20,16 @@ export const loadHubContext = cache(loadPortalHubContext);
 
 /**
  * Nombre y email de quien mira (saludo, avatar, pie del riel, «con tu email …»). `getVerifiedSessionUser` ya está
- * memoizada por request y es la misma que usa `getPortalUser`: no suma sentencias ni idas a GoTrue.
+ * memoizada por request y es la misma que usa `getPortalUser`: no suma idas a GoTrue.
  */
 export const loadHubViewer = cache(async (): Promise<{ id: string; fullName: string | null; email: string } | null> => {
   const u = await getVerifiedSessionUser();
   if (!u?.email) return null;
-  return { id: u.id, fullName: u.fullName, email: u.email.toLowerCase() };
+  // W5-EA-1: el nombre que el paciente cargó en la incorporación manda sobre el de GoTrue (vacío con código, el de
+  // Google con Google). Misma regla que la bienvenida. +1 lectura por PK, memoizada por request. Canal service: la
+  // tabla es SERVICE_ONLY y la única barrera es el `userId` de la sesión verificada (nunca del navegador).
+  const p = await prismaService.patientUserProfile.findUnique({ where: { userId: u.id }, select: { firstName: true } });
+  return { id: u.id, fullName: p?.firstName?.trim() || u.fullName, email: u.email.toLowerCase() };
 });
 
 export type HubPendingLink = { slug: string; name: string };

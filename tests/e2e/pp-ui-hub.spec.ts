@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { ownerClient } from "../helpers/tenant-factory";
 import { readFixture } from "./support/fixture";
+import { ppOwnIp } from "./support/pp-e2e-a";
 
 /**
  * [PP-UI-HUB-E] Hub del portal (W4): Inicio y Consultorios con sesión de paciente, a 390 y 1024, contra el prototipo
@@ -9,7 +10,10 @@ import { readFixture } from "./support/fixture";
  * mañana) y le marca los Términos aceptados (`PatientUserProfile.termsAcceptedAt`): sin eso el hub la manda a la
  * incorporación (UI-AUTH), que no es lo que se mira acá. Las capturas van a `PP_HUB_SHOTS` (fuera del repo) si está.
  */
-test.use({ storageState: { cookies: [], origins: [] } });
+// W5 INT (fila 155 de pp-hallazgos): IP propia. El /login cuenta 10 por minuto por IP en la memoria del único server y,
+// en la suite completa, las specs del portal que entran desde 127.0.0.1 una detrás de otra lo agotaban
+// (`/login?error=rate_limited`; le pasó a esta el 12-nov).
+test.use({ storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { "x-forwarded-for": ppOwnIp() } });
 
 const SHOTS = process.env.PP_HUB_SHOTS ?? "";
 
