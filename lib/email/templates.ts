@@ -1023,7 +1023,8 @@ export function composeClinic(p: {
 }
 
 /**
- * PP0-d / C-PP2: código de 6 números para entrar al portal del paciente. Con la marca de la PLATAFORMA (el `compose` de
+ * PP0-d / C-PP2: código de 6 a 8 números («Email OTP Length» de Supabase; PP-ZF1/ZA-1: 8 recomendado) para entrar al
+ * portal del paciente. Con la marca de la PLATAFORMA (el `compose` de
  * siempre): la cuenta del paciente es una sola para todos sus consultorios, así que el código no es «de» ninguno.
  *
  *  - El código NUNCA en el asunto ni en la vista previa: se ven en la notificación con el celular bloqueado y en los
@@ -1036,7 +1037,9 @@ export function composeClinic(p: {
  *  - El cuerpo no nombra consultorios ni al paciente (no hay sesión todavía: lo pidió quien tipeó el email).
  */
 export function portalCodeEmail(p: { code: string; minutes: number }): RenderedEmail {
-  const digits = p.code.replace(/\D/g, "").slice(0, 6);
+  // PP-ZG (ZA-1): hasta 8, el mismo rango que `buildPortalCodeMail` e `isPortalOtpShape`. Con `.slice(0, 6)` un código de 8
+  // salía cortado y el paciente no podía entrar: bloqueaba pasar «Email OTP Length» a 8.
+  const digits = p.code.replace(/\D/g, "").slice(0, 8);
   const minutes = Math.max(1, Math.floor(p.minutes));
   const lead = "Escribilo en la pantalla donde pediste ingresar.";
   const validity = `Vence en ${minutes} minutos y sirve una sola vez.`;

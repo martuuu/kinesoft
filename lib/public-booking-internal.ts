@@ -112,6 +112,8 @@ export type PublicClinicContact = {
   phone: string | null;
   whatsapp: string | null;
   email: string | null;
+  /** PP-ZF3 (ZB-1): `Tenant.palette`, para que la página de «no disponibles» vaya con la paleta del consultorio. */
+  palette?: string | null;
 };
 
 export type PublicBookingGate =
@@ -145,7 +147,7 @@ async function readPublicBookingGate(
 ): Promise<{ tenantId: string; gate: PublicBookingGate } | null> {
   const t = await prisma.tenant.findUnique({
     where: { slug },
-    select: { id: true, name: true, phone: true, whatsapp: true, publicEmail: true, ...PUBLIC_BOOKING_SWITCH_SELECT },
+    select: { id: true, name: true, phone: true, whatsapp: true, publicEmail: true, palette: true, ...PUBLIC_BOOKING_SWITCH_SELECT },
   });
   if (!t) {
     // BO2-D (BO-D9): ¿es un slug viejo? El slug VIVO gana siempre (se miró primero): si un alias quedara pisado
@@ -160,7 +162,7 @@ async function readPublicBookingGate(
     tenantId: t.id,
     gate: {
       state: "closed",
-      contact: { name: t.name, phone: t.phone, whatsapp: t.whatsapp, email: t.publicEmail },
+      contact: { name: t.name, phone: t.phone, whatsapp: t.whatsapp, email: t.publicEmail, palette: t.palette },
     },
   };
 }

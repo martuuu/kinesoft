@@ -276,8 +276,8 @@ export const PORTAL_CODE_MINUTES = 10;
 
 /**
  * Mail del código del portal (C-PP2, PP0-d): marca de la plataforma, sin links, el código nunca en el asunto. `code`
- * tiene que ser de exactamente 6 dígitos (el `email_otp` de GoTrue, S13); otra cosa → `null` (nunca un mail con un
- * código roto). `challengeId` = `PortalOtpChallenge.id` para EmailLog.
+ * tiene que ser de 6 a 8 dígitos (el `email_otp` de GoTrue con «Email OTP Length» de 6 a 8, S13; PP-ZF1/ZA-1: 8 es lo
+ * recomendado); otra cosa → `null` (nunca un mail con un código roto). `challengeId` = `PortalOtpChallenge.id` para EmailLog.
  */
 export function buildPortalCodeMail(p: {
   to: string | null;
@@ -286,7 +286,7 @@ export function buildPortalCodeMail(p: {
   challengeId?: string | null;
 }): PatientMail | null {
   const to = validEmail(p.to);
-  if (!to || !/^\d{6}$/.test(p.code)) return null;
+  if (!to || !/^\d{6,8}$/.test(p.code)) return null;
   return {
     ...portalCodeEmail({ code: p.code, minutes: p.minutes ?? PORTAL_CODE_MINUTES }),
     kind: "portal_code",

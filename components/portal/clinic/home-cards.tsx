@@ -1,0 +1,73 @@
+/**
+ * [PP-ZF2-6] (ZB-10) Tarjetas livianas de Inicio del consultorio, como el prototipo aprobado (`consultorio.html#inicio`):
+ *   - «Tu tratamiento»: título del plan, «n de N sesiones hechas» y la tira de sesiones. Lo detallado (profesional,
+ *     próximas sesiones, ejercicios) sigue en «Tratamiento»; acá un link a esa pestaña.
+ *   - «Te falta pagar $ X»: SOLO con deuda. El monto es el `totals.pendingCents` del estado de cuenta (el mismo número
+ *     que la tarjeta de «Pagos»; acá no se suma ni se resta nada) y el subtítulo es el mismo copy de Pagos.
+ * Server components puros: cero JS de cliente (Inicio está en ~108 de 125 kB). Reusan las clases de «Tratamiento» (la
+ * tarjeta del plan) y del consultorio, y `planSummary` para que hechas/total/tira sean idénticas a las de la pestaña.
+ */
+import Link from "next/link";
+import { formatARS } from "@/lib/format";
+import { clinicPayments, clinicTreatment } from "@/lib/portal-paths";
+import type { PortalPlanDTO } from "@/lib/portal-types";
+import { planSummary, sessionsDoneTail } from "@/components/portal/treatment/treatment-format";
+import { PAYMENTS_COPY } from "@/components/portal/payments/payments-logic";
+import { ChevronRight } from "@/components/portal/ui/icons";
+import { IconWallet } from "./icons";
+import { HOME_COPY } from "./clinic-copy";
+import s from "./clinic.module.css";
+import t from "@/components/portal/treatment/treatment.module.css";
+
+export function HomePlanCard({ slug, plan, now }: { slug: string; plan: PortalPlanDTO; now: Date }) {
+  const sum = planSummary(plan, now);
+  const pct = sum.total > 0 ? Math.round((sum.done / sum.total) * 100) : 0;
+  return (
+    <section className={`${s.card} ${t.plan}`} aria-labelledby="home-plan-h" data-home-plan="">
+      <div className={t.planTop}>
+        <span className={t.eyebrow}>{HOME_COPY.treatment}</span>
+        <span className={s.tag} data-tone="info">
+          {HOME_COPY.treatmentActive}
+        </span>
+      </div>
+      <h2 className={`${t.planTitle} ${s.homePlanTitle}`} id="home-plan-h">
+        {plan.title}
+      </h2>
+      <div className={t.count}>
+        <b>{sum.done}</b>
+        <span>{sessionsDoneTail(sum.total)}</span>
+      </div>
+      {sum.pips.length > 0 ? (
+        <div className={t.pips} style={{ gridTemplateColumns: `repeat(${sum.pips.length}, 1fr)` }} aria-hidden="true">
+          {sum.pips.map((p, i) => (
+            <i key={i} data-s={p} />
+          ))}
+        </div>
+      ) : (
+        <div className={t.bar} aria-hidden="true">
+          <span style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      <Link className={s.inlineLink} href={clinicTreatment(slug)}>
+        {HOME_COPY.seeTreatment}
+      </Link>
+    </section>
+  );
+}
+
+export function HomeDueRow({ slug, dueCents }: { slug: string; dueCents: number }) {
+  return (
+    <Link className={`${s.card} ${s.appt} ${s.homeDue}`} href={clinicPayments(slug)} data-home-due="">
+      <span className={s.homeDueIco} aria-hidden="true">
+        <IconWallet />
+      </span>
+      <span className={s.apptMain}>
+        <span className={s.homeDueTitle}>
+          {PAYMENTS_COPY.due} <b>{formatARS(dueCents)}</b>
+        </span>
+        <span className={s.apptSub}>{PAYMENTS_COPY.dueSub}</span>
+      </span>
+      <ChevronRight className={s.chev} />
+    </Link>
+  );
+}

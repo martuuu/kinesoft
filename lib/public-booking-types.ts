@@ -269,6 +269,11 @@ export type PublicBookingStatus = {
   paymentStatus: string;
   tenantSlug: string;
   tenantName: string;
+  /**
+   * PP-ZF3 (ZB-1): `Tenant.palette`, para que el resultado (`/booking/<id>/ok|pending|failed`) vaya con la paleta del
+   * consultorio como el wizard. Opcional para los fixtures viejos; el server siempre la manda.
+   */
+  palette?: string | null;
   serviceName: string;
   practitionerName: string;
   scheduledFor: string;

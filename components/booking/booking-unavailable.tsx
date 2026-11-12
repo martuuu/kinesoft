@@ -5,6 +5,7 @@ import { IconClock } from "@/components/ui/icons";
 import { BRAND_NAME } from "@/lib/brand";
 import { LegalLinks } from "@/components/legal/legal-links";
 import { cn } from "@/lib/cn";
+import { paletteAttr } from "@/lib/brand-palettes";
 import type { PublicClinicContact } from "@/lib/public-booking-internal";
 import { ClinicMark } from "./clinic-mark";
 import { PlatformCredit } from "./platform-credit";
@@ -25,6 +26,7 @@ export { clinicInitials } from "@/lib/portal-branding";
 export function BookingFrame({
   clinicName,
   logoUrl = null,
+  palette = null,
   topRight,
   narrow = false,
   children,
@@ -32,13 +34,19 @@ export function BookingFrame({
   clinicName?: string | null;
   /** PP (UI-TRN-BR): ruta del logo del consultorio (`clinicLogoPath(slug)`); sin logo o si da 404, las iniciales. */
   logoUrl?: string | null;
+  /**
+   * PP-ZF3 (ZB-1): `Tenant.palette` del consultorio. El wizard ya iba con su paleta (`data-palette` en su raíz) y al
+   * reservar el resultado volvía al Celeste de la plataforma (botón, links, crédito). Sin consultorio (error del
+   * segmento) o sky/desconocida: sin atributo, `:root` ya es sky (`paletteAttr`).
+   */
+  palette?: string | null;
   topRight?: ReactNode;
   /** Card de 460 (estados cortos) en vez de 520 (resultado con detalle). */
   narrow?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className={s.page} data-surface="turnero">
+    <div className={s.page} data-surface="turnero" data-palette={paletteAttr(palette)}>
       <header className={s.top}>
         {clinicName ? (
           <div className={s.brand}>
@@ -98,7 +106,7 @@ export function BookingUnavailable({ contact }: { contact: PublicClinicContact }
   }
 
   return (
-    <BookingFrame clinicName={contact.name} narrow>
+    <BookingFrame clinicName={contact.name} palette={contact.palette} narrow>
       <div className={cn(s.icon, s.iconPending)} aria-hidden="true">
         <IconClock size={28} />
       </div>

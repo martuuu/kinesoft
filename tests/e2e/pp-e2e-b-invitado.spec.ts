@@ -13,7 +13,7 @@ import { connectSellerViaUi, e2eIp, phoneContext, readPortalCode, withDb } from 
  *
  *   turnero SIN cuenta («Reservar y pagar en el consultorio») → «Guardá este link» (el mismo link del mail) → gestión
  *   del invitado → «Cambiar día y horario» (misma fila; el link viejo muere) → el invitado paga la seña (MP falso) →
- *   «Crear mi cuenta» → código de 6 números → reclamo de la ficha con `ks_claim` → incorporación → en el portal, «Pagar
+ *   «Crear mi cuenta» → código (6 a 8 números) → reclamo de la ficha con `ks_claim` → incorporación → en el portal, «Pagar
  *   lo que falta» (MP falso) → «Cancelar turno» en plazo → reintegro automático de los DOS cobros.
  *
  * Cada paso afirma el efecto en la base además de la pantalla: la fila del turno (mismo id, horario, estado), los

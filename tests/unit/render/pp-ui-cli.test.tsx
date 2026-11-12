@@ -60,6 +60,8 @@ vi.mock("@/lib/portal-booking-manage", () => ({
   startPortalBookingPaymentAction: async () => ({ ok: false, error: "x", code: "generic" }),
 }));
 vi.mock("@/components/pwa/sw-register", () => ({ SwRegister: () => null }));
+// PP-ZF2-6 (ZB-10): Inicio suma plan y deuda (`home-data`, server); acá sin plan ni deuda (lo cubre `pp-zf2.test.tsx`).
+vi.mock("@/components/portal/clinic/home-data", () => ({ loadClinicHomeExtras: async () => ({ plan: null, dueCents: 0 }) }));
 vi.mock("@/components/portal/auth/onboarding-gate", () => ({ portalNeedsOnboarding: async () => h.needsOnboarding }));
 vi.mock("next/headers", () => ({
   cookies: () => ({ get: (k: string) => (k === "ks_ui" && h.uiCookie ? { value: h.uiCookie } : undefined) }),
@@ -148,6 +150,7 @@ function detail(id: string, o: Partial<PortalBookingDetailResult["booking"]> = {
       locationName: "Sede Gorriti",
       locationAddress: "Gorriti 4870, Palermo",
       paidOnlineCents: 0,
+      copagoCents: null,
       isPlanBooking: false,
       clinicContact: needs ? CTX.contact : null,
       cancelledBy: null,

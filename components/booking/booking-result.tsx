@@ -352,6 +352,7 @@ export function BookingResult({
     <BookingFrame
       clinicName={status.tenantName}
       logoUrl={clinicLogoPath(status.tenantSlug)}
+      palette={status.palette}
       topRight={<BookAgainLink slug={status.tenantSlug} />}
     >
       {/* role=status: el lector de pantalla anuncia el cambio pending → ok/failed que hace el poller. */}

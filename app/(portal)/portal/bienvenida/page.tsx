@@ -7,6 +7,10 @@
  *
  * Sin sesión → ingreso con `?next=` de vuelta acá; cuenta denegada → `PortalDenied` (H-ID-4). Solo datos públicos del
  * consultorio y del turno (fecha, hora): nada de la ficha (C-PP6). `force-dynamic`, sin cache.
+ *
+ * Marca de cada consultorio (PP-ZF1, ZB-7): `HubClinicLogo`, el mismo del hub y de Consultorios: iniciales con la paleta
+ * DEL CONSULTORIO (`data-palette`, dato del DTO del hub) y el radio del hub. Con `AuthClinicMark` salían en Celeste
+ * (la paleta de la plataforma) y el logo iba cuadrado.
  */
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -19,7 +23,7 @@ import { clinicHome, safePortalNext } from "@/lib/portal-paths";
 import { greetingFirstName } from "@/lib/display-name";
 import { PortalAuthFrame } from "@/components/portal/auth/auth-frame";
 import { PortalDenied } from "@/components/portal/auth/portal-denied";
-import { AuthClinicMark } from "@/components/portal/auth/clinic-brand";
+import { HubClinicLogo } from "@/components/portal/hub/clinic-logo";
 import { IconCheck } from "@/components/portal/auth/auth-icons";
 import { ChevronRight } from "@/components/portal/ui/icons";
 import {
@@ -74,7 +78,7 @@ export default async function PortalWelcomePage({ searchParams }: { searchParams
           {clinics.map((c) => (
             <li key={c.slug}>
               <Link href={clinicHome(c.slug)} className={s.row}>
-                <AuthClinicMark name={c.name} logoUrl={c.logoUrl} size={40} />
+                <HubClinicLogo name={c.name} logoUrl={c.logoUrl} palette={c.palette} size={40} />
                 <span className={s.rowMain}>
                   <span className={s.rowTitle}>{c.name}</span>
                   <span className={s.rowSub}>

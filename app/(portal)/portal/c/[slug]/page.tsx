@@ -10,10 +10,15 @@
  * - **Plazos**: la nota «Podés cambiar tu turno hasta… y cancelarlo hasta…» con los plazos del consultorio (R10: con los
  *   dos apagados no se promete nada).
  *
- * Lo del plan («Tu tratamiento») y la deuda («Te falta pagar») son de Tratamiento (UI-TRT) y Pagos (UI-PAY): acá solo
- * los accesos, para no duplicar sus lecturas (la deuda del plan cuesta el estado de cuenta entero).
+ * - **Tu tratamiento** (PP-ZF2-6, ZB-10): tarjeta liviana del plan (título, n de N sesiones) solo con plan visible.
+ * - **Te falta pagar** (PP-ZF2-6): la fila con el número de Pagos, solo con deuda.
  *
- * Sentencias: el shell (memo del layout, 0) + la lista de Próximos (identidad 3 + 1) + el detalle del primero (~10).
+ * UI-CLI había dejado afuera las dos últimas «para no duplicar lecturas» y el desvío del prototipo aprobado (PP0 «Va»)
+ * no quedó anotado; el revisor ZB lo marcó y Martin lo pidió. Salen de `loadClinicHomeExtras` (funciones de server de
+ * Tratamiento y Pagos, en paralelo con la lista de Próximos).
+ *
+ * Sentencias: el shell (memo del layout, 0) + la lista de Próximos (identidad 3 + 1) + el detalle del primero (~10) +
+ * el plan (solo con plan, ~2) + el estado de cuenta (~3).
  */
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -36,6 +41,8 @@ import {
   IconWallet,
 } from "@/components/portal/clinic/icons";
 import { HOME_COPY } from "@/components/portal/clinic/clinic-copy";
+import { loadClinicHomeExtras } from "@/components/portal/clinic/home-data";
+import { HomeDueRow, HomePlanCard } from "@/components/portal/clinic/home-cards";
 import s from "@/components/portal/clinic/clinic.module.css";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +59,11 @@ export default async function ClinicHomePage({
   if (!shell) notFound();
   const { ctx, nav, patient } = shell;
   const slug = ctx.slug;
-  const upcoming = (await getPortalBookings(slug, "proximos")) ?? [];
+  const [list, extras] = await Promise.all([
+    getPortalBookings(slug, "proximos"),
+    loadClinicHomeExtras(slug, { plan: nav.treatment.plan }),
+  ]);
+  const upcoming = list ?? [];
   const first = upcoming[0] ?? null;
   const detail = first ? await getPortalBookingDetail(slug, first.bookingId) : null;
   const next = detail?.booking ?? null;
@@ -136,6 +147,7 @@ export default async function ClinicHomePage({
               }
             />
           )}
+          {extras.plan ? <HomePlanCard slug={slug} plan={extras.plan} now={now} /> : null}
         </div>
 
         <div className={s.col}>
@@ -168,6 +180,8 @@ export default async function ClinicHomePage({
               {HOME_COPY.payments}
             </Link>
           </nav>
+
+          {extras.dueCents > 0 ? <HomeDueRow slug={slug} dueCents={extras.dueCents} /> : null}
 
           {upcoming.length > 1 ? (
             <section className={s.stack} aria-labelledby="after-h">

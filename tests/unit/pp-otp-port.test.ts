@@ -129,7 +129,8 @@ describe("verifyEmailOtp", () => {
 
   it("[PP-OTPP12b] forma inválida → invalid SIN llamar a GoTrue (no gasta su rate limit por IP)", async () => {
     await issue();
-    for (const bad of ["12345", "1234567", "12a456", "", "١٢٣٤٥٦"]) {
+    // PP-ZF1 (ZA-1): 7 y 8 dígitos ahora son válidos («Email OTP Length» de 6 a 8); 9 no.
+    for (const bad of ["12345", "123456789", "12a456", "", "١٢٣٤٥٦"]) {
       expect(await port.verifyEmailOtp("ana@kine.test", bad)).toEqual({ ok: false, reason: "invalid" });
     }
     expect(await port.verifyEmailOtp("", "123456")).toEqual({ ok: false, reason: "invalid" });

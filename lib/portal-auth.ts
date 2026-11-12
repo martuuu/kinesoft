@@ -135,7 +135,7 @@ export async function requestPortalLink(formData: FormData): Promise<ActionResul
   return done;
 }
 
-// ══ PP-OTP (W2) · ingreso con código de 6 dígitos (C-PP1, C-PP2) ════════════════════════════════════════════════════
+// ══ PP-OTP (W2) · ingreso con código de 6 a 8 dígitos (C-PP1, C-PP2) ════════════════════════════════════════════════
 // Toda la lógica vive en `lib/portal-auth-internal.ts` (fuera del `"use server"`: no queda expuesta como RPC y se testea
 // la función real). Acá solo se lee lo que NO puede venir del navegador (IP, cookie de reclamo), se valida la forma y
 // se aplica el piso de tiempo. Con `PORTAL_AUTH_MODE=link` (default) las dos responden como siempre y no hacen nada.

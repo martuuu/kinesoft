@@ -7,12 +7,12 @@
  * Qué ofrece:
  *   - Google y Facebook con la primitiva de auth (`SocialButtons`, POST a `/api/auth/oauth/<proveedor>?next=`), los que
  *     estén prendidos en Supabase (D-VX16: uno apagado no se muestra; sin respuesta a tiempo, se muestran).
- *   - el email: con `PORTAL_AUTH_MODE=otp` pide el código de 6 números (y ofrece «Prefiero un link»); con `link` (el
+ *   - el email: con `PORTAL_AUTH_MODE=otp` pide el código de 6 a 8 números (y ofrece «Prefiero un link»); con `link` (el
  *     default hasta S13-S17 en verde) el link mágico de siempre. La isla (`EmailCodeForm`) pesa ≤ 4 kB gz.
  *   - D-PP-23: en la PWA instalada el email va PRIMERO (CSS `display-mode: standalone`, sin JS): en iOS la PWA tiene
  *     cookies propias y el ida y vuelta de Google o del link abre Safari, no la app.
- *   - R8: el staff que también es paciente usa otro email (pista acá y en la pantalla del código) + link al login del
- *     equipo.
+ *   - R8: el staff que también es paciente usa otro email (pista en el pie, que se ve también en la pantalla del código:
+ *     la espera no la repite, PP-ZF1/ZB-16) + link al login del equipo.
  *
  * `next`: `?c=<slug>` (+ `?n=` de la allow-list) como siempre, o `?next=` saneado con `safePortalNext` (solo `/portal…`).
  * Nada de auth en la URL: el email y el código viajan solo en el cuerpo de las actions.
@@ -52,6 +52,7 @@ export async function PortalSignIn({ searchParams }: PortalSignInProps) {
         slug={target.slug}
         section={target.section}
         error={loginErrorMessage(firstParam(searchParams?.error) ?? undefined)}
+        staffHintInFoot
       />
       <PortalSignInFoot />
     </PortalAuthFrame>
@@ -69,10 +70,21 @@ export type PortalSignInOptionsProps = {
   inviteToken?: string | null;
   /** Error del callback de OAuth (`?error=`), ya traducido. */
   error?: string | null;
+  /** La pantalla trae `PortalSignInFoot` (con la pista R8): la espera del código no la repite (ZB-16). */
+  staffHintInFoot?: boolean;
 };
 
 /** Sociales + divisor + email. Sin marco: la usa también `/portal/vincular` sin sesión. */
-export function PortalSignInOptions({ mode, providers, next, slug, section, inviteToken, error }: PortalSignInOptionsProps) {
+export function PortalSignInOptions({
+  mode,
+  providers,
+  next,
+  slug,
+  section,
+  inviteToken,
+  error,
+  staffHintInFoot,
+}: PortalSignInOptionsProps) {
   const social = providers.length > 0;
   return (
     <div className={s.login} data-mode={mode}>
@@ -91,7 +103,15 @@ export function PortalSignInOptions({ mode, providers, next, slug, section, invi
         </>
       )}
       <div className={s.email}>
-        <EmailCodeForm mode={mode} next={next} slug={slug} section={section} inviteToken={inviteToken} social={social} />
+        <EmailCodeForm
+          mode={mode}
+          next={next}
+          slug={slug}
+          section={section}
+          inviteToken={inviteToken}
+          social={social}
+          staffHintInFoot={staffHintInFoot}
+        />
       </div>
     </div>
   );

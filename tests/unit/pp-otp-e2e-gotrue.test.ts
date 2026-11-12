@@ -147,4 +147,15 @@ describe("GoTrue falso del E2E · OTP por email por el cable", () => {
     // /__e2e/otp de un email sin código → 404 (nunca un código inventado).
     expect((await fetch(`${base}/__e2e/otp?email=nadie%40e2e.test`)).status).toBe(404);
   });
+
+  it("[PP-ZF1-1i] ZA-1: con otpLength 8 (E2E_OTP_LENGTH=8) emite 8 dígitos por el cable y el puerto real los canjea", async () => {
+    fake = createGotrueLinkFake({ fileUsers: () => FILE_USERS, toAuthUser, sessionFor, otpLength: 8 });
+    const r = await authAdminOtp().generateEmailOtp("ocho@e2e.test");
+    expect(r).toMatchObject({ ok: true });
+    if (!r.ok) return;
+    expect(r.data.otp).toMatch(/^[0-9]{8}$/);
+    expect(await (await fetch(`${base}/__e2e/otp?email=ocho%40e2e.test`)).json()).toEqual({ code: r.data.otp });
+    const v = await createOtpPort({ client: anon }).verifyEmailOtp("ocho@e2e.test", r.data.otp);
+    expect(v).toMatchObject({ ok: true, user: { id: r.data.userId } });
+  });
 });

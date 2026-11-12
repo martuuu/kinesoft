@@ -38,6 +38,13 @@ export function PortalList({ title, footer, children, className }: PortalListPro
 export type PortalListRowProps = {
   title: ReactNode;
   subtitle?: ReactNode;
+  /**
+   * [PP-ZF2-3] (ZB-5) Fila de DATO: el rótulo (`subtitle`, chico) va ARRIBA y el valor (`title`) abajo, como el
+   * prototipo (`#turno`, `#perfil`, «gestionar»: «Servicio» / «Kinesio A · 45 min»). Sin la prop, el orden de las filas
+   * de navegación (título arriba, aclaración abajo). Solo cambia el orden en el DOM: lectores de pantalla leen
+   * «Servicio, Kinesio A» igual que se ve.
+   */
+  labelFirst?: boolean;
   /** Valor a la derecha (dato o estado). */
   trailing?: ReactNode;
   /** Ícono de 19 px en una caja de 32 (hereda `currentColor`). */
@@ -60,6 +67,7 @@ export type PortalListRowProps = {
 export function PortalListRow({
   title,
   subtitle,
+  labelFirst = false,
   trailing,
   icon,
   iconTone = "brand",
@@ -87,8 +95,9 @@ export function PortalListRow({
         </span>
       ) : null}
       <span className={s.main}>
+        {labelFirst && subtitle ? <span className={s.sub}>{subtitle}</span> : null}
         <span className={s.rowTitle}>{title}</span>
-        {subtitle ? <span className={s.sub}>{subtitle}</span> : null}
+        {!labelFirst && subtitle ? <span className={s.sub}>{subtitle}</span> : null}
       </span>
       {trailing ? <span className={s.trailing}>{trailing}</span> : null}
       {showChevron ? <ChevronRight className={s.chev} /> : null}

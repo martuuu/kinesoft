@@ -150,6 +150,39 @@
   height: 22px;
 }
 
+/* ── Inicio: «Tu tratamiento» y «Te falta pagar» (PP-ZF2-6, ZB-10; prototipo `#inicio`) ── */
+.homePlanTitle {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.homeDue {
+  align-items: center;
+}
+.homeDueIco {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+.homeDueIco svg {
+  width: 22px;
+  height: 22px;
+}
+.homeDueTitle {
+  font-size: 16px;
+  font-weight: 600;
+}
+.homeDueTitle b {
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+}
+
 /* ── Segmentado Próximos / Historial (links: cada vista es su URL) ────────── */
 .seg {
   display: grid;
@@ -616,6 +649,11 @@
   width: 34px;
   height: 34px;
 }
+/* PP-ZF2-1 (ZB-3): error del consultorio (`c/[slug]/error.tsx`). */
+.emptyIco[data-tone="danger"] {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
 
 /* ── Cambiar día y horario ────────────────────────────────────────────────── */
 .days {
@@ -716,11 +754,26 @@
   box-shadow: none;
   color: var(--card-bg);
 }
+/*
+ * PP-ZF2-5 (ZB-9): «Nuevo horario · Continuar» queda a mano. Antes iba al final de ~30 horarios y, después de elegir, había
+ * que scrollear para encontrarlo (`390-A-reprogramar.png`); en el prototipo va fijo abajo. `sticky` y no `fixed`: sigue en
+ * el flujo (al final de la lista descansa en su lugar y no tapa nada; no hace falta padding mágico) y no depende del
+ * containing block del shell (container-type). 84 px = la píldora (64) + su margen (10) + aire (10); la barra «Fija»
+ * mide 56 + safe-area, así que también queda encima. Sin animación: con reduced motion se ve igual.
+ */
 .pickBar {
+  position: sticky;
+  bottom: calc(var(--safe-bottom) + 84px);
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
+  box-shadow: var(--shadow-card), 0 8px 24px color-mix(in srgb, var(--navy-900) 10%, transparent);
+}
+/* Gestión del invitado (`/booking/<id>/reprogramar`): sin barra de pestañas. */
+.pickBar[data-guest] {
+  bottom: calc(var(--safe-bottom) + 12px);
 }
 .pickBar > :first-child {
   flex: 1;
@@ -958,6 +1011,18 @@ a.switchRow:active {
     margin-inline: 0;
     padding-inline: 0;
     overflow: visible;
+  }
+  /* PP-ZF2-5: en escritorio la barra es el riel lateral; «Continuar» va pegado al fondo. */
+  .pickBar {
+    bottom: 16px;
+  }
+  /*
+   * PP-ZF2-7 (ZB-13): los accesos van en la columna derecha (~290 px a 1024): con 4 en fila «Tratamiento» tocaba el borde
+   * de la baldosa. 2×2 les da el doble de ancho; la baldosa sigue ≥ 88 px de alto (target ≥ 44).
+   */
+  .qa {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .homeGrid {

@@ -6,7 +6,7 @@ import { arAt, arDay } from "./support/cf";
 import { E2E_AUTH_URL } from "./support/e2e-constants.mjs";
 
 /**
- * PP-UI-AUTH (W4, §33 §5.1, C-PP2, PP0-c/PP0-f) · ingreso al portal con el CÓDIGO de 6 números contra el GoTrue falso
+ * PP-UI-AUTH (W4, §33 §5.1, C-PP2, PP0-c/PP0-f) · ingreso al portal con el CÓDIGO (6 a 8 números, PP-ZF1) contra el GoTrue falso
  * (H-OTPP-2: `GET /__e2e/otp?email=` es «leer el mail»), incorporación, bienvenida e invitación del consultorio.
  *
  * Node ≥ 22 para el server (H-OTPP-2: supabase-js tira en Node 20 al crear el cliente del canje).
@@ -39,7 +39,11 @@ async function shot(page: Page, name: string) {
 async function readCode(page: Page, email: string): Promise<string> {
   const r = await page.request.get(`${E2E_AUTH_URL}/__e2e/otp?email=${encodeURIComponent(email)}`);
   expect(r.ok()).toBe(true);
-  return ((await r.json()) as { code: string }).code;
+  const code = ((await r.json()) as { code: string }).code;
+  // PP-ZG (ZA-1): el largo que emite el GoTrue falso es el de `E2E_OTP_LENGTH` (6 por defecto, 8 recomendado). Sin esto
+  // la corrida con 8 podía reusar un server de 6 y dar verde sin probar nada. No se imprime el código.
+  expect(code.length, "largo del código").toBe(Number(process.env.E2E_OTP_LENGTH) || 6);
+  return code;
 }
 
 /** Token de invitación firmado como `makePortalInviteToken` con la clave del server del E2E (`e2e-service-key`). */
@@ -97,7 +101,8 @@ test.describe("PP-UI-AUTH · ingreso con código", () => {
     await page.getByLabel("Tu email").fill(email);
     await page.getByRole("button", { name: "Ingresar con código" }).click();
     await expect(page.getByRole("heading", { name: "Revisá tu email" })).toBeVisible();
-    await expect(page.getByText("Si tu email puede usar el portal, te llega un código de 6 números.")).toBeVisible();
+    // PP-ZF1 (ZA-1): el texto no dice el largo (6 a 8 según «Email OTP Length»): es `PORTAL_CODE_SENT` del server.
+    await expect(page.getByText(/^Si tu email puede usar el portal, te llega un código\. Vence en \d+ minutos\.$/)).toBeVisible();
     await expect(page.getByRole("button", { name: /Reenviar código en 0:5\d/ })).toHaveAttribute("aria-disabled", "true");
     // Nada de auth en la URL (C-PP6).
     expect(page.url()).not.toContain(encodeURIComponent(email));

@@ -44,6 +44,8 @@ vi.mock("@/lib/portal-bookings-internal", () => ({
   getPortalBookings: async () => cli.upcoming,
   getPortalBookingDetail: async () => cli.detail,
 }));
+// PP-ZF2-6 (ZB-10): Inicio suma plan y deuda por `home-data` (server); acá sin ninguno de los dos.
+vi.mock("@/components/portal/clinic/home-data", () => ({ loadClinicHomeExtras: async () => ({ plan: null, dueCents: 0 }) }));
 
 import { renderToStaticMarkup } from "react-dom/server";
 import PortalTenantPage from "@/app/(portal)/portal/c/[slug]/page";

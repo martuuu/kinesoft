@@ -341,7 +341,7 @@ const supabaseMfaPort: AuthAdminMfaPort = {
 /**
  * OTP por email del portal (PP-OTP-PORT, §33 C-PP2; plan §5.1 «OTP sin plantilla nueva de Supabase»).
  *
- * `admin.generateLink` devuelve, además del `hashed_token` del link, `properties.email_otp`: el código de 6 dígitos del
+ * `admin.generateLink` devuelve, además del `hashed_token` del link, `properties.email_otp`: el código (6 a 8 dígitos) del
  * MISMO token (GoTrue guarda sha224(email + código) y lo canjea `verifyOtp({ type: "email", email, token })`). Hasta PP
  * el wrapper lo descartaba; ahora sale SOLO por este método, y el `generateLink` de los links sigue sin exponerlo. Así:
  *  - el mail con el código lo manda la app (`lib/email`), sin plantilla nueva en Supabase (decisión 1 de Martin: la PWA
@@ -360,7 +360,7 @@ const supabaseMfaPort: AuthAdminMfaPort = {
  * Supuestos [S13]..[S17] en `tests/helpers/gotrue-fake.ts`, verificados contra Supabase real por `scripts/diagnose-auth.ts`.
  */
 export type EmailOtpIssue = {
-  /** El código de 6 dígitos. Es una credencial: va al mail y a ningún otro lado. */
+  /** El código (6 a 8 dígitos, «Email OTP Length»). Es una credencial: va al mail y a ningún otro lado. */
   otp: string;
   userId: string;
   /** GoTrue creó la cuenta en este llamado (verification_type `signup`, [S4]). */
@@ -371,10 +371,11 @@ export interface AuthAdminOtpPort {
 }
 
 /**
- * 6 dígitos ASCII exactos. Si el proyecto tiene otro «Email OTP Length» (Supabase deja 6..10), el código no entra en el
- * form de 6 casillas ni en el copy «te llega un código de 6 números»: se trata como `config` (tarea de Martin, plan §7).
+ * 6 a 8 dígitos ASCII (PP-ZF1, ZA-1: «Email OTP Length» = 8 es lo recomendado, 6 es el default de Supabase; mismos
+ * números que `PORTAL_OTP_MIN/MAX_LENGTH` de `lib/identity/otp-port.ts`, que importa este archivo y no al revés). Con 9 o
+ * 10 (Supabase deja hasta 10) el código no entra en el form ni en el mail: se trata como `config` (tarea de Martin).
  */
-const EMAIL_OTP_RE = /^[0-9]{6}$/;
+const EMAIL_OTP_RE = /^[0-9]{6,8}$/;
 
 const supabaseOtpPort: AuthAdminOtpPort = {
   generateEmailOtp(email) {

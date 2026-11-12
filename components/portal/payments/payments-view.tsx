@@ -89,7 +89,7 @@ export function PaymentsSummary({ account, onlineOpen }: { account: PortalAccoun
         {owes ? formatARS(totals.pendingCents) : hasToConfirm ? C.noFixedDebt : C.upToDate}
       </span>
       {totals.overpaidCents > 0 ? <Row label={PLAN_PAY_COPY.overpaid} value={formatARS(totals.overpaidCents)} p3="overpaid-total" neg /> : null}
-      <span className={c.tiny}>{owes ? C.dueSub : hasToConfirm ? C.toConfirmSub : onlineOpen ? C.onlineSub : C.offlineSub}</span>
+      <span className={c.tiny}>{owes ? (account.plans.some((p) => p.dueCents != null && p.dueCents > 0) ? C.dueSubWithPlan : C.dueSub) : hasToConfirm ? C.toConfirmSub : onlineOpen ? C.onlineSub : C.offlineSub}</span>
     </section>
   );
 }

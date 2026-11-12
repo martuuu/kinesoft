@@ -108,6 +108,10 @@ export const PAYMENTS_COPY = {
   title: "Pagos",
   due: "Te falta pagar",
   dueSub: "Por lo que ya te atendieron y todavía no pagaste.",
+  /** ZB-11 (PP-ZG): con un plan con precio, el total de arriba es lo ATENDIDO (también del plan) y la tarjeta del plan, lo
+   *  que falta del plan entero. Sin esto el paciente veía dos «falta pagar» con números distintos y no entendía qué
+   *  debía. El server está bien (`[PP-ZF3-11]`): es solo el rótulo. */
+  dueSubWithPlan: "Por lo que ya te atendieron y todavía no pagaste, también del plan. Lo que falta del plan completo está abajo.",
   upToDate: "Estás al día",
   noFixedDebt: "No tenés deuda con monto definido",
   toConfirmSub: "Hay turnos con el monto a confirmar en el consultorio.",

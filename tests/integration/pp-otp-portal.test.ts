@@ -681,6 +681,79 @@ describe.skipIf(!RUN)("PP-OTP · ingreso al portal con código (C-PP1, C-PP2, M1
     expect(sb.signOuts).toHaveLength(0);
   });
 
+  // ── PP-ZF1 (cierre de PP): ZA-1 y ZA-2 de `wip-20/pp-z-findings.md` ─────────────────────────────────────────────
+
+  it("[PP-ZF1-1h] ZA-1: con «Email OTP Length» 6 u 8, el código entra; 5 o 9 dígitos no gastan intento ni llaman a GoTrue", async () => {
+    for (const otpLength of [6, 8] as const) {
+      gotrue = new GotrueFake({ otpLength });
+      sb.gotrue = gotrue;
+      __setAuthAdminForTests(gotrue);
+      __setAuthAdminOtpForTests(gotrue);
+      __setOtpPortForTests(createOtpPort({ client: () => gotrue.authClient() }));
+      req.jar.clear();
+      req.ip = newIp();
+      mail.sent.length = 0;
+      const pac = fresh(`largo${otpLength}`);
+      await addPatient(db, A, { email: pac });
+      expect(await requestPortalCode(form({ email: pac }))).toEqual(SENT);
+      const code = gotrue.lastOtp(pac)!;
+      expect(code).toHaveLength(otpLength);
+      // El mail salió (la validación de forma del mail admite 6 a 8).
+      expect(mail.sent.map((m) => m.to)).toEqual([pac]);
+      // Cortos o largos: el error único, sin GoTrue y SIN gastar uno de los 5 intentos.
+      for (const bad of ["12345", "123456789"]) expect(await verify({ email: pac, code: bad })).toEqual(BAD);
+      expect(verifyCalls()).toBe(0);
+      expect((await challenges(pac))[0].attempts).toBe(0);
+      expect(await verify({ email: pac, code })).toEqual({ result: null, redirect: "/portal" });
+      expect(verifyCalls()).toBe(1);
+      expect((await challenges(pac))[0]).toMatchObject({ attempts: 1 });
+      expect((await challenges(pac))[0].consumedAt).not.toBeNull();
+    }
+  });
+
+  it("[PP-ZF1-ZA2] ZA-2: la cookie ks_claim solo emite para el contacto de SU ficha (sin email o el mismo); otro email, camino normal", async () => {
+    const cookieFor = async (email: string | null) => {
+      const patientId = (
+        await db.patient.create({
+          data: { tenantId: A.tenantId, firstName: "T", lastName: "O", documentId: `DNI-${uniqueSuffix()}`, email, selfCreatedAt: new Date() },
+          select: { id: true },
+        })
+      ).id;
+      return makePortalClaimCookie({ tenantId: A.tenantId, patientId, bookingId: `bk_${uniqueSuffix()}` });
+    };
+
+    // Ficha con email de la persona; la cookie se usa para pedir códigos a una casilla ajena (sin ficha): NO se emite,
+    // la respuesta es la misma y el challenge queda issued=false (nada que canjear).
+    const suya = fresh("za2-suya");
+    const ajena = fresh("za2-ajena");
+    req.jar.set(PORTAL_CLAIM_COOKIE, await cookieFor(suya));
+    expect(await requestPortalCode(form({ email: ajena }))).toEqual(SENT);
+    expect(issueCalls()).toBe(0);
+    expect(mail.sent).toHaveLength(0);
+    expect((await challenges(ajena)).map((c) => c.issued)).toEqual([false]);
+    // Con la misma cookie y SU email (otra capitalización): sí.
+    expect(await requestPortalCode(form({ email: suya.toUpperCase() }))).toEqual(SENT);
+    expect(issueCalls()).toBe(1);
+    expect(mail.sent.map((m) => m.to)).toEqual([suya]);
+
+    // Ficha sin email (solo celular, fila 70): la cookie sigue abriendo la puerta para el email que se tipee.
+    req.jar.clear();
+    req.ip = newIp();
+    const nueva = fresh("za2-sin-email");
+    req.jar.set(PORTAL_CLAIM_COOKIE, await cookieFor(null));
+    expect(await requestPortalCode(form({ email: nueva }))).toEqual(SENT);
+    expect(issueCalls()).toBe(2);
+
+    // Cookie de una ficha con OTRO email, pero el pedido es de un paciente con ficha propia: camino normal (emite).
+    req.jar.clear();
+    req.ip = newIp();
+    const conFicha = fresh("za2-con-ficha");
+    await addPatient(db, A, { email: conFicha });
+    req.jar.set(PORTAL_CLAIM_COOKIE, await cookieFor(fresh("za2-otra")));
+    expect(await requestPortalCode(form({ email: conFicha }))).toEqual(SENT);
+    expect(issueCalls()).toBe(3);
+  });
+
   it("[PP-OTP17] purga diaria (B-4): borra lo de más de 2 días y deja lo reciente", async () => {
     const e = fresh("purga");
     const k = key(e);

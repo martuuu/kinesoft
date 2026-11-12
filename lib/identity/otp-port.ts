@@ -6,7 +6,7 @@ import { logger } from "@/lib/logger";
 /**
  * Puerto de OTP por email del portal del paciente (PP-OTP-PORT, §33 PP-W1; contratos C-PP1 y C-PP2).
  *
- * Por qué existe (plan §5.1, decisión 1 de Martin): el paciente entra con un código de 6 dígitos, sin contraseña. La
+ * Por qué existe (plan §5.1, decisión 1 de Martin): el paciente entra con un código de 6 a 8 dígitos, sin contraseña. La
  * PWA instalada en iPhone tiene almacenamiento propio y NO hereda la sesión de un link mágico abierto en Safari; un
  * código se tipea DENTRO de la PWA. Sin plantilla nueva de Supabase: el código lo emite GoTrue (`admin.generateLink` →
  * `properties.email_otp`, ver `AuthAdminOtpPort`) y el mail lo manda la app (W2, `lib/email/templates-portal.ts`).
@@ -42,7 +42,18 @@ import { logger } from "@/lib/logger";
  */
 export type PortalAuthMode = "link" | "otp";
 
-export const PORTAL_OTP_LENGTH = 6;
+/**
+ * PP-ZF1 (ZA-1): el largo lo fija «Email OTP Length» de Supabase, no la app, y se admite de 6 a 8. Con 6 (el default de
+ * Supabase) el tope de 5 intentos de la app se saltea canjeando directo contra GoTrue con la anon key (pública): solo
+ * queda su rate limit por IP y, con ~1000 IPs, se acierta ~1/3 por hora mientras el token vive (1 h). Con 8 baja a
+ * ~0,4 %/h. Recomendado: 8 (EXTERNAL-CONFIG). 9 y 10 (Supabase los deja) no entran en el form ni en el mail: se tratan
+ * como `config` en el puerto admin. Mismos números en `EMAIL_OTP_RE` (auth-admin), `buildPortalCodeMail` y la isla del
+ * form (`PORTAL_CODE_MIN/MAX` de `components/portal/auth/auth-copy.ts`, sin imports por el presupuesto).
+ */
+export const PORTAL_OTP_MIN_LENGTH = 6;
+export const PORTAL_OTP_MAX_LENGTH = 8;
+/** El largo del default de Supabase (lo que emite el GoTrue falso si no se le pide otro). */
+export const PORTAL_OTP_LENGTH = PORTAL_OTP_MIN_LENGTH;
 /** D-PP-11: el código vale 10 minutos (la base admite hasta 15: `PortalOtpChallenge` CHECK de M27). */
 export const PORTAL_OTP_TTL_MINUTES = 10;
 export const PORTAL_OTP_TTL_MS = PORTAL_OTP_TTL_MINUTES * 60_000;
@@ -108,7 +119,15 @@ export type OtpPortDeps = {
 };
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const CODE_RE = new RegExp(`^[0-9]{${PORTAL_OTP_LENGTH}}$`);
+const CODE_RE = new RegExp(`^[0-9]{${PORTAL_OTP_MIN_LENGTH},${PORTAL_OTP_MAX_LENGTH}}$`);
+
+/**
+ * ¿Puede ser un código del portal? (6 a 8 dígitos, después de sacar espacios y guiones.) Lo usa también el canje de la
+ * action ANTES de contar el intento: algo que no puede ser un código no gasta uno de los 5 ni llega a GoTrue.
+ */
+export function isPortalOtpShape(code: string): boolean {
+  return CODE_RE.test(cleanCode(code));
+}
 
 /**
  * El código tal como lo tipeó o pegó la persona: sin espacios ni guiones («123 456», «123-456» del mail o del

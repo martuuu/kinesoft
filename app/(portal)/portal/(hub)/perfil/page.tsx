@@ -53,10 +53,10 @@ export default async function PortalHubProfile() {
       <div className={s.grid}>
         <div className={s.col}>
           <PortalList title={C.personal}>
-            <PortalListRow href={hubProfileDetails()} subtitle={C.name} title={name || C.empty} />
-            <PortalListRow href={hubProfileDetails()} subtitle={C.documentId} title={formatDocumentId(p.documentId) || C.empty} />
-            <PortalListRow href={hubProfileDetails()} subtitle={C.dateOfBirth} title={formatBirthDate(p.dateOfBirth) || C.empty} />
-            <PortalListRow href={hubProfileDetails()} subtitle={C.phone} title={p.phone || C.empty} />
+            <PortalListRow href={hubProfileDetails()} labelFirst subtitle={C.name} title={name || C.empty} />
+            <PortalListRow href={hubProfileDetails()} labelFirst subtitle={C.documentId} title={formatDocumentId(p.documentId) || C.empty} />
+            <PortalListRow href={hubProfileDetails()} labelFirst subtitle={C.dateOfBirth} title={formatBirthDate(p.dateOfBirth) || C.empty} />
+            <PortalListRow href={hubProfileDetails()} labelFirst subtitle={C.phone} title={p.phone || C.empty} />
           </PortalList>
 
           <PortalList title={C.addresses} footer={account.canAddAddress ? ADDRESSES_FOOT : ADDRESSES_MAX_NOTE}>
@@ -79,14 +79,16 @@ export default async function PortalHubProfile() {
 
         <div className={s.col}>
           <PortalList title={C.billing} footer={BILLING_DATA_LEGEND}>
-            <PortalListRow href={hubBilling()} subtitle={C.billingName} title={b.billingName || C.empty} />
+            <PortalListRow href={hubBilling()} labelFirst subtitle={C.billingName} title={b.billingName || C.empty} />
             <PortalListRow
               href={hubBilling()}
+              labelFirst
               subtitle={b.billingTaxIdKind ? BILLING_TAX_ID_KIND_LABELS[b.billingTaxIdKind] : C.billingNumber}
               title={formatBillingTaxId(b.billingTaxId) || C.empty}
             />
             <PortalListRow
               href={hubBilling()}
+              labelFirst
               subtitle={C.billingCondition}
               title={b.billingTaxCondition ? BILLING_TAX_CONDITION_LABELS[b.billingTaxCondition] : C.empty}
             />

@@ -76,19 +76,20 @@ export default async function ClinicProfilePage({ params }: { params: { slug: st
           ) : null}
           <div className={s.col} style={{ gap: 12 }}>
             <PortalList>
-              <PortalListRow subtitle={P.name} title={`${pt.firstName} ${pt.lastName}`.trim()} />
-              {pt.documentId ? <PortalListRow subtitle={P.documentId} title={formatDocumentId(pt.documentId)} /> : null}
+              <PortalListRow labelFirst subtitle={P.name} title={`${pt.firstName} ${pt.lastName}`.trim()} />
+              {pt.documentId ? <PortalListRow labelFirst subtitle={P.documentId} title={formatDocumentId(pt.documentId)} /> : null}
               {pt.dateOfBirth || asked.has("dateOfBirth") ? (
-                <PortalListRow subtitle={P.dateOfBirth} title={formatBirthDate(pt.dateOfBirth) || P.empty} trailing={changed("dateOfBirth")} />
+                <PortalListRow labelFirst subtitle={P.dateOfBirth} title={formatBirthDate(pt.dateOfBirth) || P.empty} trailing={changed("dateOfBirth")} />
               ) : null}
-              <PortalListRow subtitle={P.phone} title={pt.phone || P.empty} trailing={changed("phone")} />
-              <PortalListRow subtitle={C.email} title={pt.email || P.empty} trailing={changed("email")} />
+              <PortalListRow labelFirst subtitle={P.phone} title={pt.phone || P.empty} trailing={changed("phone")} />
+              <PortalListRow labelFirst subtitle={C.email} title={pt.email || P.empty} trailing={changed("email")} />
               <PortalListRow
+                labelFirst
                 subtitle={C.coverage}
                 title={cov ? [cov.insurerName, cov.planName].filter(Boolean).join(" ") : C.noCoverage}
                 trailing={changed("coverage")}
               />
-              <PortalListRow subtitle={C.address} title={pt.address ? pendingAddressText(pt.address) : P.empty} trailing={changed("address")} />
+              <PortalListRow labelFirst subtitle={C.address} title={pt.address ? pendingAddressText(pt.address) : P.empty} trailing={changed("address")} />
             </PortalList>
             {profile.canRequestChanges ? (
               <ClinicChangeRequest

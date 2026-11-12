@@ -39,7 +39,8 @@
  *        deleteFactor de un factor que no es de ese usuario → not_found.
  *
  * OTP por email del portal (PP-OTP-PORT, §33 C-PP2; `AuthAdminOtpPort` + `authClient().auth.verifyOtp`):
- *  [S13] `generateLink` trae `properties.email_otp` de 6 dígitos, del MISMO token que el `hashed_token`
+ *  [S13] `generateLink` trae `properties.email_otp` de 6 a 8 dígitos («Email OTP Length»; PP-ZF1/ZA-1: 8 es lo
+ *        recomendado, 6 el default de Supabase; el fake emite `otpLength`, 6 por defecto), del MISMO token que el `hashed_token`
  *        (hashed_token = sha224(email + código) en hex). `generateEmailOtp` = magiclink → con email sin cuenta la crea
  *        sin confirmar y sale como `signup` ([S4]) → `newUser`.
  *  [S14] `verifyOtp({ type: "email", email, token })` acepta el código de un usuario NUEVO, confirma el email y abre
@@ -138,7 +139,9 @@ export class GotrueFake implements AuthAdminPort, AuthAdminMfaPort, AuthAdminOtp
   private readonly tokens = new Map<string, Partial<Record<Slot, LiveToken>>>();
 
   /**
-   * - `otpCode`: generador de los 6 dígitos (default: al azar, como GoTrue). Un test que necesita códigos fijos lo pasa.
+   * - `otpCode`: generador del código (default: `otpLength` dígitos al azar, como GoTrue). Un test que necesita códigos
+   *   fijos lo pasa.
+   * - `otpLength`: «Email OTP Length» del proyecto (PP-ZF1, ZA-1): 6 (default de Supabase) a 8 (lo recomendado).
    * - `otpExpSeconds`: vencimiento del token en GoTrue (default 3600, la «Email OTP Expiration» de Supabase).
    * - `resendThrottleMs`: si > 0, un 2.º token en la misma columna dentro de esa ventana → `rate_limited` (la
    *   alternativa de [S17]; default 0 = re-emite, lo que se supone de GoTrue admin).
@@ -148,13 +151,15 @@ export class GotrueFake implements AuthAdminPort, AuthAdminMfaPort, AuthAdminOtp
       now?: () => Date;
       minPasswordLength?: number;
       otpCode?: () => string;
+      otpLength?: 6 | 7 | 8;
       otpExpSeconds?: number;
       resendThrottleMs?: number;
     } = {}
   ) {
     this.now = opts.now ?? (() => new Date());
     this.minPasswordLength = opts.minPasswordLength ?? 6;
-    this.otpCode = opts.otpCode ?? (() => String(randomInt(0, 1_000_000)).padStart(6, "0"));
+    const len = opts.otpLength ?? 6;
+    this.otpCode = opts.otpCode ?? (() => String(randomInt(0, 10 ** len)).padStart(len, "0"));
     this.otpExpSeconds = opts.otpExpSeconds ?? 3600;
     this.resendThrottleMs = opts.resendThrottleMs ?? 0;
   }

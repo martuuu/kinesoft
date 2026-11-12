@@ -38,7 +38,9 @@ import {
   PATIENT_REFUND_EXHAUSTED_AUDIT,
   portalRefundPatientStatus,
   refundKey,
+  retryPendingPatientRefunds,
 } from "@/lib/online-charge-refund-internal";
+import { getGuestBookingDetail } from "@/lib/portal-bookings-internal";
 import { runMpConnectMaintenance } from "@/lib/mp-connect/cron-internal";
 import type { PortalPatientRef } from "@/lib/portal-identity-internal";
 import { chargeFlagsOf } from "@/lib/online-charges-view";
@@ -856,6 +858,133 @@ describe.skipIf(!RUN)("[PP-CXL] cancelar desde el portal (C-PP-M2 / C-PP-M4) y e
     // El turno destino sigue con la seña imputada.
     expect((await db.booking.findUniqueOrThrow({ where: { id: target.id }, select: { onlineDepositCents: true } })).onlineDepositCents).toBe(DEPOSIT);
   });
+
+  // PP-ZF3 (ZA-5): después de que el cron cerró el pedido como `superseded` (la seña ahora paga otro turno), repetir la
+  // cancelación respondía «Ya pedimos el reintegro» (`[null]` → `requested`) mientras el detalle del turno no mostraba
+  // ningún reintegro: le prometía al paciente una devolución que no va a llegar.
+  it("[PP-ZF3-5] ZA-5: replay de la cancelación después de un `superseded` → sin reintegro, igual que el detalle", async () => {
+    const cron = (now = new Date()) => runMpConnectMaintenance(now, 15_000, { tenantIds: [T.tenantId] });
+    const f = await paidDeposit();
+    fakeMpFailNext("refund", 500);
+    const input = cancelInput(f, { mode: "refund", refundCents: DEPOSIT });
+    expect(await cancelPortalBooking(input)).toMatchObject({ ok: true, replay: false, refund: { status: "requested", cents: DEPOSIT } });
+    const target = await makeBooking(f.patientId);
+    await db.onlineCharge.update({
+      where: { id: f.chargeId },
+      data: { imputedBookingId: target.id, imputedKind: "DEPOSIT", imputedAt: new Date(), imputedByUserId: T.userId },
+    });
+    await cron();
+    const c = await db.onlineCharge.findUniqueOrThrow({ where: { id: f.chargeId }, select: { status: true, rawPayload: true } });
+    expect((c.rawPayload as { refund: { state: string } }).refund.state).toBe("superseded");
+
+    const replay = await cancelPortalBooking({ ...input, idempotencyKey: randomUUID() });
+    expect(replay).toEqual({ ok: true, replay: true, refund: null });
+    // Lo mismo que muestra el detalle del turno cancelado (`refundOf`): ningún reintegro.
+    const detail = await getGuestBookingDetail(f.bookingId, guestCookie(f));
+    expect(detail?.booking.status).toBe("CANCELLED");
+    expect(detail?.booking.refund ?? null).toBeNull();
+  });
+
+  // PP-ZF3 (ZA-4): el barrido tomaba los 50 más viejos por `updatedAt` y salteaba SIN escribir los de una cuenta no
+  // ACTIVE (y los `requested` de menos de 15 min): 50 trabados de una cuenta desconectada dejaban a las demás cuentas
+  // sin reintentar hasta que esos 50 cumplían 7 días.
+  it(
+    "[PP-ZF3-4] ZA-4: 55 reintegros trabados de una cuenta a reconectar no frenan el de otra cuenta; los vencidos se agotan igual",
+    async () => {
+      // El bueno: cuenta ACTIVE de T, POST fallido por red hace 20 min (`requested`).
+      const f = await paidDeposit();
+      fakeMpFailNext("refund", 500);
+      expect(await cancelPortalBooking(cancelInput(f, { mode: "refund", refundCents: DEPOSIT }))).toMatchObject({ ok: true });
+      const prior = await db.onlineCharge.findUniqueOrThrow({ where: { id: f.chargeId }, select: { rawPayload: true } });
+      const priorRefund = (prior.rawPayload as { refund: Record<string, unknown> }).refund;
+      await db.onlineCharge.update({
+        where: { id: f.chargeId },
+        data: {
+          rawPayload: {
+            ...(prior.rawPayload as Record<string, unknown>),
+            refund: { ...priorRefund, state: "requested", error: null, requestedAt: new Date(Date.now() - 20 * MIN).toISOString() },
+          } as Prisma.InputJsonValue,
+        },
+      });
+      const postsBefore = refundsFor(f.paymentId).length;
+
+      // Los trabados: otro consultorio con la cuenta a reconectar, 55 pedidos del portal de hace 1 h (más viejos por
+      // `updatedAt` que el bueno) y 1 de hace 8 días (vencido: se agota aunque la cuenta no sirva).
+      const T2 = await createEphemeralTenant(db);
+      try {
+        // ACTIVE para poder cobrar (guard de M18); al final pasa a «reconectar», como cuando MP revoca el token.
+        const acc2 = await connectFakeAccount(db, T2, {});
+        const p2 = await addPatient(db, T2, { firstName: "Caro", lastName: "Díaz" });
+        // Nacen ACTIVE (guard de M18: nada de recibo ni reintegro en el INSERT) y pasan a PAID con su pedido del portal,
+        // como los deja el webhook + `beginChargeRefundInTx`.
+        const born = await db.onlineCharge.createManyAndReturn({
+          data: Array.from({ length: 56 }, () => ({
+            tenantId: T2.tenantId,
+            origin: "LINK" as const,
+            kind: "FREE" as const,
+            mpAccountId: acc2.accountId,
+            practitionerId: T2.practitionerId,
+            patientId: p2,
+            amountCents: 1000,
+            concept: "Seña del turno",
+            publicToken: randomBytes(16).toString("base64url"),
+            createdByUserId: T2.userId,
+            expiresAt: new Date(Date.now() + DAY),
+            idempotencyKey: `zf3-blk-${randomUUID()}`,
+          })),
+          select: { id: true },
+        });
+        const pay = (id: string, i: number, requestedAt: Date) =>
+          db.onlineCharge.update({
+            where: { id },
+            data: {
+              status: "PAID",
+              mpPaymentId: String(9_000_000_000 + i),
+              paidAmountCents: 1000,
+              approvedAt: new Date(),
+              settledAt: new Date(),
+              mpStatus: "approved",
+              rawPayload: {
+                refund: { state: "requested", key: refundKey(id), requestedAt: requestedAt.toISOString(), byUserId: null, via: "portal", effectiveBookingId: null },
+              },
+            },
+          });
+        const expired = born[55]!;
+        for (const [i, b] of born.slice(0, 55).entries()) await pay(b.id, i, new Date(Date.now() - HOUR));
+        await pay(expired.id, 99, new Date(Date.now() - 8 * DAY));
+        await db.mpAccount.update({ where: { id: acc2.accountId }, data: { status: "REAUTH_REQUIRED", reauthRequiredAt: new Date() } });
+        await db.$executeRaw`UPDATE "OnlineCharge" SET "updatedAt" = now() - interval '1 day' WHERE "tenantId" = ${T2.tenantId}`;
+        const blockedBefore = await db.onlineCharge.findMany({
+          where: { tenantId: T2.tenantId, id: { not: expired.id } },
+          select: { id: true, rawPayload: true, updatedAt: true },
+          orderBy: { id: "asc" },
+        });
+
+        const out = await retryPendingPatientRefunds(new Date(), 15_000, { tenantIds: [T2.tenantId, T.tenantId] });
+
+        // El de la cuenta ACTIVE se reintentó con la MISMA clave y quedó REFUNDED.
+        expect(refundsFor(f.paymentId)).toHaveLength(postsBefore + 1);
+        expect(refundsFor(f.paymentId).at(-1)!.idempotencyKey).toBe(refundKey(f.chargeId));
+        expect((await db.onlineCharge.findUniqueOrThrow({ where: { id: f.chargeId }, select: { status: true } })).status).toBe("REFUNDED");
+        // El vencido de la cuenta a reconectar se agotó (aviso «Reintegro sin hacer»), sin POST.
+        const e = await db.onlineCharge.findUniqueOrThrow({ where: { id: expired.id }, select: { status: true, rawPayload: true } });
+        expect(e.status).toBe("PAID");
+        expect(portalRefundPatientStatus(e)).toBe("pending");
+        expect(out).toMatchObject({ retried: 1, exhausted: 1 });
+        // Los 55 en plazo de la cuenta a reconectar: intactos (esperan a que se reconecte, dentro de los 7 días).
+        expect(
+          await db.onlineCharge.findMany({
+            where: { tenantId: T2.tenantId, id: { not: expired.id } },
+            select: { id: true, rawPayload: true, updatedAt: true },
+            orderBy: { id: "asc" },
+          })
+        ).toEqual(blockedBefore);
+      } finally {
+        await T2.cleanup();
+      }
+    },
+    RACE_TIMEOUT
+  );
 
   // ── Carreras ────────────────────────────────────────────────────────────────────────────────────────────────────
 

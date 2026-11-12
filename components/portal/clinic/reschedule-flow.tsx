@@ -291,7 +291,8 @@ export function RescheduleFlow(p: RescheduleFlowProps) {
       <p className={s.tiny}>{rescheduleRemainingHint(remaining)}</p>
       {errorBox}
 
-      <div className={`${s.card} ${s.pickBar}`}>
+      {/* PP-ZF2-5 (ZB-9): sticky encima de la barra (en el invitado, `data-guest`: no hay barra, va pegado al fondo). */}
+      <div className={`${s.card} ${s.pickBar}`} data-pick-bar="" data-guest={p.scope.kind === "guest" ? "" : undefined}>
         <div>
           <div className={s.pickK}>{SELF_SERVICE_COPY.reschedule.newSlot}</div>
           <div className={s.pickV} aria-live="polite">

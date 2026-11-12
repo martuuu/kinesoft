@@ -829,6 +829,10 @@
   grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
 }
+/* PP-ZF3 (ZB-14): desde acá hasta el hover del contacto (lo que sumó PP), tokens de `globals.css` en vez de los
+   literales de la convención vieja de este archivo: `--line`, `--card-bg` y `color-mix` sobre `--navy-900` (mismo
+   tono y alfa que los `rgba(15, 30, 51, …)` de antes). El tinte celeste conserva su respaldo `rgba` antes del
+   `color-mix` (contrato CF3-ZF4b1 del archivo). El resto del archivo se migra cuando se toque. */
 .forWhomOption {
   display: flex;
   align-items: center;
@@ -837,8 +841,8 @@
   min-height: 44px;
   padding: 0 var(--space-3);
   border-radius: var(--r-md);
-  border: 1px solid rgba(15, 30, 51, 0.12);
-  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid color-mix(in srgb, var(--navy-900) 12%, transparent);
+  background: color-mix(in srgb, var(--card-bg) 80%, transparent);
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--navy-700);
@@ -866,8 +870,8 @@
   gap: 2px;
   padding: var(--space-3) var(--space-4);
   border-radius: var(--r-md);
-  border: 1px solid rgba(15, 30, 51, 0.1);
-  background: rgba(15, 30, 51, 0.03);
+  border: 1px solid color-mix(in srgb, var(--navy-900) 10%, transparent);
+  background: color-mix(in srgb, var(--navy-900) 3%, transparent);
 }
 .lockName {
   font-size: 15px;
@@ -876,7 +880,7 @@
 }
 .more {
   border-radius: var(--r-md);
-  border: 1px solid rgba(15, 30, 51, 0.1);
+  border: 1px solid color-mix(in srgb, var(--navy-900) 10%, transparent);
   padding: 0 var(--space-4);
 }
 .moreSummary {
@@ -899,7 +903,7 @@
 .contact {
   margin-top: var(--space-3);
   padding-top: var(--space-3);
-  border-top: 1px solid rgba(15, 30, 51, 0.08);
+  border-top: 1px solid var(--line);
 }
 .contactTitle {
   margin: 0 0 var(--space-2);
@@ -918,13 +922,13 @@
   min-height: 44px;
   padding: 0 var(--space-3);
   border-radius: 999px;
-  border: 1px solid rgba(15, 30, 51, 0.12);
-  background: #fff;
+  border: 1px solid color-mix(in srgb, var(--navy-900) 12%, transparent);
+  background: var(--card-bg);
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--navy-900);
   text-decoration: none;
 }
 .contactLink:hover {
-  border-color: rgba(15, 30, 51, 0.28);
+  border-color: color-mix(in srgb, var(--navy-900) 28%, transparent);
 }

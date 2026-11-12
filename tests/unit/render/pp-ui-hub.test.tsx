@@ -32,7 +32,7 @@ const st = vi.hoisted(() => ({
   needsOnboarding: false,
   hubCalls: 0,
   // W5-EA-1: la fila de `PatientUserProfile` que lee `loadHubViewer` (el nombre de la incorporación).
-  profile: null as null | { firstName: string | null },
+  profile: null as null | { firstName: string | null; lastName?: string | null },
   profileWhere: [] as unknown[],
 }));
 
@@ -411,5 +411,30 @@ describe("[PP-UI-HUB9] carga, error y entrada", () => {
   });
   it("template: entrada de página", () => {
     expect(renderToStaticMarkup(<HubTemplate>hola</HubTemplate>)).toContain("hola");
+  });
+});
+
+// PP-ZF1 (ZB-8): el fix de W5-EA-1 dejaba `fullName` = solo el nombre: el avatar del hub decía «V» (el del consultorio,
+// «VR») y el riel «Valentina» sin apellido. `loadHubViewer` devuelve por separado el nombre (saludo) y nombre + apellido.
+describe("[PP-ZF1-ZB8] saludo con el nombre; avatar y riel con nombre y apellido", () => {
+  it("incorporación con nombre y apellido: «Hola, Valentina», avatar «VR» y el riel con el nombre completo", async () => {
+    st.hub = ok([clinic({ slug: "palermo" })]);
+    st.user = { id: "u1", email: "vale@mail.com", emailConfirmedAt: "2026-01-01", fullName: null };
+    st.profile = { firstName: "Valentina", lastName: "Ruiz" };
+    expect(await page()).toContain("Hola, Valentina");
+    const shell = await layout();
+    expect(shell).toMatch(/aria-hidden="true">VR<\/span>/);
+    expect(shell).not.toMatch(/aria-hidden="true">V<\/span>/);
+    expect(shell).toContain(">Valentina Ruiz<");
+  });
+  it("sin apellido cargado: el nombre solo; sin fila: el nombre de la sesión para todo", async () => {
+    st.hub = ok([clinic({ slug: "palermo" })]);
+    st.user = { id: "u1", email: "vale@mail.com", emailConfirmedAt: "2026-01-01", fullName: "Vale Google Pérez" };
+    st.profile = { firstName: "Valentina", lastName: "  " };
+    expect(await page()).toContain("Hola, Valentina");
+    expect(await layout()).toContain(">Valentina<");
+    st.profile = null;
+    expect(await page()).toContain("Hola, Vale");
+    expect(await layout()).toContain(">Vale Google Pérez<");
   });
 });

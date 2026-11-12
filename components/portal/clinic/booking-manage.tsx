@@ -36,7 +36,7 @@ import {
 import type { PortalManageErrorCode, PortalManageScope } from "@/lib/portal-bookings-internal";
 import type { CancelDecision } from "@/lib/portal-self-service-types";
 import { sheetUuid } from "./clinic-format";
-import { PAY_SHEET_COPY } from "./clinic-copy";
+import { PAY_SHEET_TEXT } from "@/components/portal/payments/pay-sheet-copy";
 import { IconCheck, IconExternal, IconInfo, IconSend } from "./icons";
 import s from "./clinic.module.css";
 
@@ -321,11 +321,11 @@ export function BookingPayAction({
               </p>
             ) : null}
             <button type="button" className={`${s.btn} ${s.block}`} data-variant="primary" onClick={go} disabled={busy}>
-              {busy ? PAY_SHEET_COPY.busy : PAY_SHEET_COPY.go}
+              {busy ? PAY_SHEET_TEXT.busy : PAY_SHEET_TEXT.go}
               {busy ? null : <IconExternal />}
             </button>
             <button type="button" className={`${s.btn} ${s.block}`} onClick={close} disabled={busy}>
-              {PAY_SHEET_COPY.later}
+              {PAY_SHEET_TEXT.later}
             </button>
           </div>
         }
@@ -333,7 +333,7 @@ export function BookingPayAction({
         {picked ? (
           <>
             <p className={s.amount}>{formatARS(picked.amountCents)}</p>
-            <p className={s.tiny}>{PAY_SHEET_COPY.how}</p>
+            <p className={s.tiny}>{PAY_SHEET_TEXT.how}</p>
           </>
         ) : null}
       </PortalSheet>

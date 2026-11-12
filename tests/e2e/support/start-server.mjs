@@ -204,7 +204,13 @@ async function handleStorage(req, res, url) {
 
 // PP-OTP-PORT: links y códigos. Los usuarios que crea (magiclink/OTP a un email sin cuenta) viven en memoria y se suman
 // a los del archivo para el login, el refresh y GET /user.
-const gotrueLinks = createGotrueLinkFake({ fileUsers: readUsers, toAuthUser: authUserOf, sessionFor });
+// PP-ZF1 (ZA-1): `E2E_OTP_LENGTH=8` emite códigos de 8 dígitos («Email OTP Length» recomendado en Supabase); default 6.
+const gotrueLinks = createGotrueLinkFake({
+  fileUsers: readUsers,
+  toAuthUser: authUserOf,
+  sessionFor,
+  otpLength: Number(process.env.E2E_OTP_LENGTH) || 6,
+});
 
 const authServer = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", E2E_AUTH_URL);

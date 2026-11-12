@@ -9,7 +9,8 @@
  *
  * Mismos supuestos que el fake de unit (`tests/helpers/gotrue-fake.ts`, [S3]-[S8] y [S13]-[S17]), resumidos:
  *   - POST /auth/v1/admin/generate_link {type,email,password?} → usuario + `hashed_token` (sha224(email+otp)) +
- *     `email_otp` de 6 dígitos + `verification_type`. magiclink sin cuenta la crea (en memoria) como `signup`;
+ *     `email_otp` de `otpLength` dígitos (6 por defecto; 8 con `E2E_OTP_LENGTH=8`, PP-ZF1/ZA-1) + `verification_type`.
+ *     magiclink sin cuenta la crea (en memoria) como `signup`;
  *     recovery sin cuenta → 404; signup/invite sobre confirmada → 422 email_exists; signup sin cuenta ni password → 422.
  *     El token nuevo pisa el anterior de la misma columna (confirmation/recovery) y se re-emite dentro de los 60 s.
  *   - POST /auth/v1/verify {type:"email",email,token} o {type,token_hash} → sesión (la arma `sessionFor` del server,
@@ -51,9 +52,12 @@ const norm = (e) => String(e ?? "").trim().toLowerCase();
  *   sessionFor: (u: any) => Record<string, unknown>;
  *   now?: () => number;
  *   otpExpSeconds?: number;
+ *   otpLength?: number;
  * }} deps
  */
-export function createGotrueLinkFake({ fileUsers, toAuthUser, sessionFor, now = () => Date.now(), otpExpSeconds = 3600 }) {
+export function createGotrueLinkFake({ fileUsers, toAuthUser, sessionFor, now = () => Date.now(), otpExpSeconds = 3600, otpLength = 6 }) {
+  // PP-ZF1 (ZA-1): «Email OTP Length» de Supabase, de 6 (default) a 8 (recomendado). Fuera de eso, 6.
+  const digits = otpLength >= 6 && otpLength <= 8 ? Math.floor(otpLength) : 6;
   /** Usuarios creados por un link o un código: id → { id, email, password, fullName, emailConfirmedAt }. */
   const mem = new Map();
   /** Tokens vivos: userId → { confirmation?, recovery? } con { otp, hashedToken, sentAt }. */
@@ -99,7 +103,7 @@ export function createGotrueLinkFake({ fileUsers, toAuthUser, sessionFor, now = 
       }
     }
     const slot = verificationType === "magiclink" || verificationType === "recovery" ? "recovery" : "confirmation";
-    const otp = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    const otp = String(randomInt(0, 10 ** digits)).padStart(digits, "0");
     const hashedToken = createHash("sha224").update(norm(u.email) + otp).digest("hex");
     const live = tokens.get(u.id) ?? {};
     live[slot] = { otp, hashedToken, sentAt: now() };

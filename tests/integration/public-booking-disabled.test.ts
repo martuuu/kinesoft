@@ -230,6 +230,8 @@ describe.skipIf(!RUN)("EV-T · turnero público con switch", () => {
         phone: "1140001111",
         whatsapp: "1150002222",
         email: "turnos@consultorio.test",
+        // PP-ZF3 (ZB-1): la paleta del consultorio (marca, no un dato de contacto) para pintar la página con su color.
+        palette: expect.any(String),
       },
     });
   });

@@ -65,7 +65,11 @@ export default async function ClinicBookingPage({ params }: { params: { slug: st
     !cancelled && pay.kind === "unavailable" && ["paid", "plan-total", "in-flight", "hold", "no-account"].includes(pay.reason)
       ? pay.message
       : null;
-  const showPay = !cancelled && (payOptions.length > 0 || payMessage !== null || b.paidOnlineCents > 0);
+  // PP-ZF2-9 (ZB-17): el valor del turno se ve siempre que el server lo sepa (el prototipo pinta «Valor del turno» aunque
+  // el consultorio no cobre online). Turno de plan: no (su plata es la del plan, en Pagos). Sin valor: no se inventa.
+  const valueCents = !cancelled && !b.isPlanBooking && b.copagoCents != null && b.copagoCents > 0 ? b.copagoCents : null;
+  const payInClinic = valueCents !== null && pay.kind === "unavailable" && pay.reason === "off";
+  const showPay = !cancelled && (payOptions.length > 0 || payMessage !== null || b.paidOnlineCents > 0 || valueCents !== null);
 
   return (
     <div className={`${s.page} ${s.wide}`} data-booking-detail={b.status}>
@@ -91,13 +95,16 @@ export default async function ClinicBookingPage({ params }: { params: { slug: st
 
       {cancelled ? <CancelledBlock b={b} canBook={shell.nav.canBook} slug={slug} /> : null}
 
+      {/* PP-ZF2-3 (ZB-5): filas de dato con el rótulo arriba. PP-ZF2-4 (ZB-6): sin dirección, el rótulo es «Consultorio» y el
+          valor el nombre de la sede (antes «Principal / Principal»); con dirección, la sede rotula y la dirección es el valor. */}
       <PortalList>
-        <PortalListRow icon={<IconHeart />} subtitle={DETAIL_COPY.service} title={`${b.serviceName} · ${b.durationMin} min`} />
-        <PortalListRow icon={<IconUser />} subtitle={DETAIL_COPY.practitioner} title={b.practitionerName} />
+        <PortalListRow icon={<IconHeart />} labelFirst subtitle={DETAIL_COPY.service} title={`${b.serviceName} · ${b.durationMin} min`} />
+        <PortalListRow icon={<IconUser />} labelFirst subtitle={DETAIL_COPY.practitioner} title={b.practitionerName} />
         {b.locationName || b.locationAddress ? (
           <PortalListRow
             icon={<IconPin />}
-            subtitle={b.locationName ?? DETAIL_COPY.place}
+            labelFirst
+            subtitle={b.locationAddress ? (b.locationName ?? DETAIL_COPY.place) : DETAIL_COPY.place}
             title={b.locationAddress ?? b.locationName ?? ""}
             trailing={
               directions && !cancelled ? (
@@ -115,6 +122,12 @@ export default async function ClinicBookingPage({ params }: { params: { slug: st
           <h2 className={s.cardH} id="pay-h">
             {DETAIL_COPY.pay}
           </h2>
+          {valueCents !== null ? (
+            <div className={s.payRow} data-booking-value="">
+              <span>{DETAIL_COPY.value}</span>
+              <b>{formatARS(valueCents)}</b>
+            </div>
+          ) : null}
           {b.paidOnlineCents > 0 ? (
             <div className={s.payRow}>
               <span>{DETAIL_COPY.paidOnline}</span>
@@ -122,6 +135,7 @@ export default async function ClinicBookingPage({ params }: { params: { slug: st
             </div>
           ) : null}
           {payMessage ? <p className={s.tiny}>{payMessage}</p> : null}
+          {payInClinic ? <p className={s.tiny}>{DETAIL_COPY.payInClinic}</p> : null}
           {pay.kind === "unavailable" && pay.reason === "plan-total" ? (
             <Link className={`${s.btn} ${s.block}`} data-variant="tinted" href={clinicPayments(slug)}>
               {DETAIL_COPY.goPayments}

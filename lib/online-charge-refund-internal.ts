@@ -827,17 +827,46 @@ export async function retryPendingPatientRefunds(
   const deadline = Date.now() + budgetMs;
   const scope =
     opts.tenantIds && opts.tenantIds.length > 0 ? Prisma.sql`AND c."tenantId" IN (${Prisma.join([...opts.tenantIds])})` : Prisma.empty;
+  // PP-ZF3 (ZA-4): el barrido tomaba los 50 más viejos por `updatedAt` y salteaba SIN escribir lo que no se podía
+  // reintentar (cuenta no ACTIVE, MP apagado, `requested` de menos de 15 min). Esas filas no mueven `updatedAt`: con 50
+  // trabados de una cuenta desconectada, los de las demás cuentas no se reintentaban nunca, hasta que los 50 cumplían
+  // 7 días. Ahora son dos lecturas y cada fila que entra se escribe (POST, agotar o `superseded`), así que ninguna tapa
+  // a otra:
+  //   1. vencidos (pedido de hace más de 7 días, o sin fecha legible): se agotan con la cuenta que sea, sin POST;
+  //   2. reintentables: cuenta ACTIVE (y MP prendido), sin los `requested` de menos de 15 min.
+  // Un rechazo sin arreglo o una imputación de una cuenta no ACTIVE espera a que se reconecte o a los 7 días (antes
+  // se cerraba en la corrida; el paciente sigue viendo «pedido» y la imputación sigue bloqueada mientras tanto).
+  // Las fechas van como texto ISO (las escribe `toISOString`): se comparan como texto, y lo que no tiene esa forma
+  // cuenta como sin fecha legible (fail-closed, igual que el `Date.parse` del loop).
+  const expiredCutoff = new Date(now.getTime() - PATIENT_REFUND_RETRY_WINDOW_MS).toISOString();
+  const retryCutoff = new Date(now.getTime() - PATIENT_REFUND_RETRY_AFTER_MS).toISOString();
+  const requestedAt = Prisma.sql`COALESCE(c."rawPayload"->'refund'->>'requestedAt', '')`;
+  const isoShape = Prisma.sql`${requestedAt} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,3})?Z$'`;
+  const open = Prisma.sql`c."status" = 'PAID' ${scope}
+         AND c."rawPayload"->'refund'->>'via' = 'portal'
+         AND c."rawPayload"->'refund'->>'state' IN ('requested', 'failed')
+         AND c."rawPayload"->'refund'->'exhaustedAt' IS NULL`;
   let rows: { id: string; tenantId: string }[] = [];
   try {
     // Sin índice a propósito: corre una vez por día sobre los PAID con un reintegro del portal sin cerrar (rarísimos).
-    rows = await prismaService.$queryRaw<{ id: string; tenantId: string }[]>`
+    const expired = await prismaService.$queryRaw<{ id: string; tenantId: string }[]>`
       SELECT c."id", c."tenantId" FROM "OnlineCharge" c
-       WHERE c."status" = 'PAID' ${scope}
-         AND c."rawPayload"->'refund'->>'via' = 'portal'
-         AND c."rawPayload"->'refund'->>'state' IN ('requested', 'failed')
-         AND c."rawPayload"->'refund'->'exhaustedAt' IS NULL
+       WHERE ${open}
+         AND (NOT (${isoShape}) OR ${requestedAt} < ${expiredCutoff})
        ORDER BY c."updatedAt" ASC, c."id" ASC
        LIMIT ${PATIENT_SWEEP_TAKE}`;
+    const retryable =
+      opts.mpEnabled === false
+        ? []
+        : await prismaService.$queryRaw<{ id: string; tenantId: string }[]>`
+      SELECT c."id", c."tenantId" FROM "OnlineCharge" c
+        JOIN "MpAccount" a ON a."id" = c."mpAccountId" AND a."tenantId" = c."tenantId" AND a."status" = 'ACTIVE'
+       WHERE ${open}
+         AND ${isoShape} AND ${requestedAt} >= ${expiredCutoff}
+         AND NOT (c."rawPayload"->'refund'->>'state' = 'requested' AND ${requestedAt} > ${retryCutoff})
+       ORDER BY c."updatedAt" ASC, c."id" ASC
+       LIMIT ${PATIENT_SWEEP_TAKE}`;
+    rows = [...expired, ...retryable];
   } catch (err) {
     logger.warn("cron.patient_refund.scan_failed", { error: err instanceof Error ? err.name : "unknown" });
     return { ...out, failed: 1 };

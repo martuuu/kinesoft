@@ -170,7 +170,8 @@ describe.skipIf(!RUN)("BO2-D · turnero, webhook y acceso del consultorio", () =
     expect(await turneroOpen()).toBe(false);
     expect(await getPublicBookingGate(T.slug)).toEqual({
       state: "closed",
-      contact: { name: expect.stringMatching(/^Test /), phone: "1140001111", whatsapp: null, email: "turnos@consultorio.test" },
+      // PP-ZF3 (ZB-1): + la paleta del consultorio (marca, no un dato de contacto).
+      contact: { name: expect.stringMatching(/^Test /), phone: "1140001111", whatsapp: null, email: "turnos@consultorio.test", palette: expect.any(String) },
     });
 
     const before = await counts();

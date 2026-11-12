@@ -215,6 +215,29 @@ describe("[PP-UI-PAY-R1] P3 · plan con modo TOTAL", () => {
   });
 });
 
+describe("[PP-ZG-11] ZB-11 · el subtítulo de «Te falta pagar» con plan", () => {
+  it("con un plan que debe → `dueSubWithPlan`; sin plan (solo sueltos) → `dueSub`", async () => {
+    h.page = page({ plans: [plan()] });
+    let html = await pagos();
+    expect(html).toContain("Te falta pagar");
+    expect(html).toContain("también del plan. Lo que falta del plan completo está abajo.");
+
+    // Plan saldado (dueCents 0) o sin precio (null): vuelve el subtítulo de siempre.
+    h.page = page({ plans: [plan({ dueCents: 0 })] });
+    html = await pagos();
+    expect(html).toContain("Por lo que ya te atendieron y todavía no pagaste.");
+    expect(html).not.toContain("también del plan");
+
+    h.page = page({
+      looseBookings: [{ id: "l1", date: iso(-3), serviceName: "Consulta", amount: { kind: "amount", cents: 1_200_000 }, paid: false, inProcess: false, pending: false, cancelled: false }],
+      totals: { pendingCents: 1_200_000 },
+    });
+    html = await pagos();
+    expect(html).toContain("Por lo que ya te atendieron y todavía no pagaste.");
+    expect(html).not.toContain("también del plan");
+  });
+});
+
 describe("[PP-UI-PAY-R2] sin plan", () => {
   it("«Estás al día», sin tarjeta de plan, historial vacío", async () => {
     const html = await pagos();

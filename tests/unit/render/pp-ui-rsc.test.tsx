@@ -229,6 +229,30 @@ describe("[PP-UI-RSC-R3] cancelado", () => {
   });
 });
 
+/** Texto de los `<span>` de una fila de la lista (rótulo y valor en el orden del DOM), por el texto del valor. */
+function rowSpans(html: string, value: string): string[] {
+  const at = html.indexOf(`>${value}<`);
+  const open = html.lastIndexOf("<span", html.lastIndexOf("<span", at) - 1);
+  const close = html.indexOf("</span></span>", at) + "</span>".length;
+  return [...html.slice(open, close).matchAll(/<span[^>]*>([^<]+)<\/span>/g)].map((m) => m[1]!);
+}
+
+describe("[PP-ZF3-6] ZB-5/ZB-6: filas de dato del invitado", () => {
+  it("rótulo chico arriba y valor abajo (`labelFirst`, como el prototipo «gestionar»)", async () => {
+    const html = await manage();
+    expect(rowSpans(html, "Consulta de osteopatía · 45 min")).toEqual(["Servicio", "Consulta de osteopatía · 45 min"]);
+    expect(rowSpans(html, "Lic. Carolina Ríos")).toEqual(["Profesional", "Lic. Carolina Ríos"]);
+    expect(rowSpans(html, "Gorriti 4870, Palermo")).toEqual(["Sede Gorriti", "Gorriti 4870, Palermo"]);
+  });
+
+  it("sede sin dirección: «Consultorio / Principal», nunca «Principal / Principal»", async () => {
+    h.detail = detail({ locationName: "Principal", locationAddress: null });
+    const html = await manage();
+    expect(html).not.toMatch(/>Principal<\/span><span[^>]*>Principal</);
+    expect(rowSpans(html, "Principal")).toEqual(["Consultorio", "Principal"]);
+  });
+});
+
 describe("[PP-UI-RSC-R4] «Este link ya no sirve»", () => {
   it("genérica: sin consultorio, sin paleta, sin nada del turno", async () => {
     h.detail = null;

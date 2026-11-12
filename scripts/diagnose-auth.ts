@@ -32,7 +32,7 @@
  * PP-OTP-PORT (§33, plan §6) suma los supuestos del código por email del portal, con
  * dos emails derivados más (`+ks-diag-otp`, `+ks-diag-otp2`) y un cliente ANÓNIMO para
  * el canje (`verifyOtp` no es admin: lo hace el navegador/la action con la anon key):
- *   [S13] generateLink trae `email_otp` de 6 dígitos (si no: «Email OTP Length» ≠ 6).
+ *   [S13] generateLink trae `email_otp` de 6 a 8 dígitos (si no: «Email OTP Length» 9 o 10, que la app no admite).
  *   [S14] verifyOtp({ type: "email" }) lo acepta para un usuario NUEVO y confirma el email.
  *   [S15] un solo uso.
  *   [S16] un generateLink nuevo invalida el código anterior (cuenta confirmada; también un
@@ -44,7 +44,12 @@
  *         `AND "issued" = true` en el verify y el re-chequeo de C-PP1 después: PASS = GoTrue lo
  *         acepta y el fake lo modela bien. FAIL en real = el fake es más pesimista que GoTrue (la
  *         defensa queda igual; se ajusta el fake).
- * Nunca imprime un código: solo `ok`/`reason`. Con verde, Martin puede pasar
+ *   [S19] (PP-ZF1, ZA-1) informa el «Email OTP Length» configurado (el largo del código de S13) y AVISA si es 6. El
+ *         canje directo con la anon key (la de S14: `verifyOtp` sin pasar por la app) funciona, así que el tope de 5
+ *         intentos de la app no lo cubre: solo el rate limit por IP de GoTrue. Con 6 dígitos, ~1000 IPs aciertan ~1/3
+ *         por hora; con 8, ~0,4 %. PASS con 6 a 8 (la app los admite); el aviso pide pasar a 8 y bajar el rate limit
+ *         de «token verifications» en Supabase → Auth → Rate limits. (Es S19 y no S18: S18 ya es el del recovery.)
+ * Nunca imprime un código: solo `ok`/`reason` y el LARGO. Con verde, Martin puede pasar
  * `PORTAL_AUTH_MODE=otp` (C-PP2).
  *
  * Modo `--fake`: corre el MISMO script contra `tests/helpers/gotrue-fake.ts` (sin red, sin
@@ -56,8 +61,8 @@
  *   npx dotenv -e <env del proyecto> -- npx tsx --conditions=react-server \
  *     scripts/diagnose-auth.ts --email diag+auth@tu-dominio.com --confirm=<project ref>
  * Variables: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, NEXT_PUBLIC_SUPABASE_ANON_KEY.
- * Local, contra el fake:
- *   npx tsx --conditions=react-server scripts/diagnose-auth.ts --fake
+ * Local, contra el fake (`--otp-length 8` simula «Email OTP Length» = 8; default 6):
+ *   npx tsx --conditions=react-server scripts/diagnose-auth.ts --fake [--otp-length 8]
  * Sale con código 1 si algún supuesto da FAIL.
  */
 import { randomBytes, randomUUID } from "node:crypto";
@@ -121,7 +126,8 @@ async function setup(): Promise<
 > {
   if (process.argv.includes("--fake")) {
     const { GotrueFake } = await import("../tests/helpers/gotrue-fake");
-    const fake = new GotrueFake();
+    const len = Number(argValue("otp-length") ?? 6);
+    const fake = new GotrueFake({ otpLength: len === 7 || len === 8 ? len : 6 });
     __setAuthAdminForTests(fake);
     __setAuthAdminOtpForTests(fake);
     const email = argValue("email")?.trim().toLowerCase() || "diag@ks-fake.test";
@@ -403,11 +409,21 @@ async function otpChecks(p: {
   if (o1.ok) p.created.add(o1.data.userId);
   check(
     "S13a",
-    "generateLink trae email_otp de 6 dígitos (email sin cuenta → newUser)",
-    o1.ok && /^[0-9]{6}$/.test(o1.data.otp) && o1.data.newUser,
-    o1.ok ? `newUser=${o1.data.newUser}` : `${show(o1)}${o1.code === "config" ? " → «Email OTP Length» ≠ 6" : ""}`
+    "generateLink trae email_otp de 6 a 8 dígitos (email sin cuenta → newUser)",
+    o1.ok && /^[0-9]{6,8}$/.test(o1.data.otp) && o1.data.newUser,
+    o1.ok ? `newUser=${o1.data.newUser}` : `${show(o1)}${o1.code === "config" ? " → «Email OTP Length» fuera de 6 a 8" : ""}`
   );
   if (!o1.ok) return;
+  // S19 · (PP-ZF1, ZA-1) el largo configurado. Solo el largo: nunca el código.
+  const otpLength = o1.data.otp.length;
+  check("S19", "«Email OTP Length» de 6 a 8 (la app los admite)", otpLength >= 6 && otpLength <= 8, `largo=${otpLength}`);
+  if (otpLength === 6) {
+    console.log(
+      `WARN  S19   «Email OTP Length» = 6: el canje directo con la anon key (S14) saltea los 5 intentos de la app. ` +
+        `Pasalo a 8 en Supabase → Auth → Providers → Email y bajá «token verifications» en Auth → Rate limits ` +
+        `(EXTERNAL-CONFIG).`
+    );
+  }
   const f1 = await a.findUserByEmail(p.emailOtp);
   check(
     "S13b",
@@ -489,7 +505,7 @@ async function otpChecks(p: {
   // S18 · (PP-W1-FIX, M1) el código de un link de RECOVERY (el que recibe el staff) entra por el canje del portal.
   // La cuenta `+ks-diag-otp` ya existe y está confirmada (S14), como la de un profesional. Nunca se imprime el código.
   const rc = await p.recoveryOtp(p.emailOtp);
-  if (rc && /^[0-9]{6}$/.test(rc)) {
+  if (rc && /^[0-9]{6,8}$/.test(rc)) {
     const vr = await port.verifyEmailOtp(p.emailOtp, rc);
     check(
       "S18",
@@ -498,7 +514,7 @@ async function otpChecks(p: {
       `${showV(vr)}${vr.ok ? "" : " → GoTrue no lo acepta: el fake es más pesimista; ajustar el fake (la defensa queda)"}`
     );
   } else {
-    check("S18", "generateLink recovery trae email_otp de 6 dígitos", false, rc ? "no son 6 dígitos" : "sin email_otp");
+    check("S18", "generateLink recovery trae email_otp de 6 a 8 dígitos", false, rc ? "no son 6 a 8 dígitos" : "sin email_otp");
   }
 }
 

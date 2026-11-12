@@ -69,7 +69,7 @@ export type EmailKind =
   | "booking_cancelled_patient" // turno cancelado por el paciente o el consultorio, con el reintegro exacto (R5)
   | "booking_reminder_patient" // recordatorio de 24 h (cron diario, G2)
   | "booking_day_reminder_patient" // aviso del mismo día (cron horario, G2)
-  // PP (C-PP2, PP0-d): código de 6 números del portal, con la marca de la plataforma. El código nunca va en el asunto.
+  // PP (C-PP2, PP0-d): código de 6 a 8 números del portal, con la marca de la plataforma. El código nunca va en el asunto.
   | "portal_code";
 
 /**

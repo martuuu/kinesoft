@@ -29,7 +29,7 @@ import { prismaService as prisma } from "@/lib/db";
 import { emailEqualsFilter, normalizeEmail, sameEmail } from "@/lib/email-match";
 import { env, portalAuthMode } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { otpPort, PORTAL_OTP_TTL_MINUTES } from "@/lib/identity/otp-port";
+import { isPortalOtpShape, otpPort, PORTAL_OTP_TTL_MINUTES } from "@/lib/identity/otp-port";
 import { buildPortalCodeMail } from "@/lib/booking-patient-notify-internal";
 import { sendEmail } from "@/lib/email";
 // Registra el sink de EmailLog (cada emisor de mails lo importa: ver lib/email/log.ts).
@@ -99,7 +99,7 @@ export async function resolvePortalLinkTarget(email: string, slug: string | null
   };
 }
 
-// ══ PP-OTP (W2) · código de 6 dígitos del portal (C-PP1, C-PP2; plan §5.1 «OTP sin plantilla nueva») ════════════════
+// ══ PP-OTP (W2) · código de 6 a 8 dígitos del portal (C-PP1, C-PP2; plan §5.1 «OTP sin plantilla nueva») ═══════════
 //
 // Por qué un código y no solo el link: la PWA instalada en iPhone tiene almacenamiento propio y no hereda la sesión de
 // un link abierto en Safari; el código se tipea DENTRO de la PWA (decisión 1 de Martin, D-PP-23: en la PWA, código
@@ -118,8 +118,12 @@ export async function resolvePortalLinkTarget(email: string, slug: string | null
 //    reemplaza al anterior, 5 intentos contra el último vivo, 10 minutos, único error visible.
 //  - Nunca se loguea el código, el email ni el `next`: los logs llevan el id del challenge, el userId y motivos.
 
-/** Respuesta ÚNICA de `requestPortalCode` (C-PP2): la misma para todo email y todo motivo. */
-export const PORTAL_CODE_SENT = `Si tu email puede usar el portal, te llega un código de 6 números. Vence en ${PORTAL_OTP_TTL_MINUTES} minutos.`;
+/**
+ * Respuesta ÚNICA de `requestPortalCode` (C-PP2): la misma para todo email y todo motivo. PP-ZF1 (ZA-1): no dice
+ * cuántos números. El largo es el «Email OTP Length» de Supabase (6 a 8) y solo se conoce al emitir; decirlo en el
+ * camino que emite y no en el que saltea haría la respuesta distinta (oráculo).
+ */
+export const PORTAL_CODE_SENT = `Si tu email puede usar el portal, te llega un código. Vence en ${PORTAL_OTP_TTL_MINUTES} minutos.`;
 /** Único error visible de `verifyPortalCode` (C-PP2): incorrecto, vencido, reemplazado, agotado o rechazado. */
 export const PORTAL_CODE_INVALID = "Código incorrecto o vencido";
 /** C-PP2 / D-PP-11. `maxAttempts` es de la app; la base admite hasta 10 (CHECK de M27) por si se mueve sin migración. */
@@ -215,15 +219,30 @@ export type PortalCodeTarget = { kind: "issue" } | { kind: "skip"; reason: "no_p
  *  - hay una ficha con ese email exacto en algún consultorio (la regla del link de siempre, `resolvePortalLinkTarget`);
  *  - la cuenta con ese email ya tiene una ficha vinculada (`Patient.userId`): un paciente que se vinculó por invitación o
  *    Google y cuya ficha cambió de email no puede quedar afuera del portal;
- *  - el navegador trae una cookie `ks_claim` válida (C-PP3): el turnero creó una ficha en las últimas 2 h. Sin esto, quien
- *    sacó turno dejando solo el celular no podría crear su cuenta (su ficha no tiene email) y el reclamo nunca llegaría a
- *    correr. La cookie no dice a QUÉ email: el reclamo (CLAIM-TRN) decide con sus propias reglas (M3: con la ficha sin
- *    email, siempre pedido al consultorio, nunca vínculo directo).
+ *  - el navegador trae una cookie `ks_claim` válida (C-PP3) Y la ficha de esa cookie no tiene email o tiene ESTE email:
+ *    el turnero creó una ficha en las últimas 2 h. Sin esto, quien sacó turno dejando solo el celular no podría crear su
+ *    cuenta (su ficha no tiene email) y el reclamo nunca llegaría a correr. El vínculo lo decide después el reclamo
+ *    (CLAIM-TRN) con sus propias reglas (M3: con la ficha sin email, siempre pedido al consultorio, nunca vínculo
+ *    directo).
+ *    PP-ZF1 (ZA-2): antes bastaba la cookie, para cualquier email. Una cookie válida (sale de sacar UN turno) habilitaba
+ *    pedir códigos para casillas ajenas: cada pedido crea una cuenta en GoTrue (S4) y manda nuestro mail, con topes de
+ *    10/h por IP y 3/h por email (con varias IPs, spam y `auth.users` lleno de cuentas sin confirmar). Ahora la cookie
+ *    solo abre la puerta para el contacto de SU ficha (1 lectura por `tenantId` + id, los dos de la cookie firmada);
+ *    con otro email se sigue el camino de siempre, con la misma respuesta.
  */
-export async function resolvePortalCodeTarget(email: string, opts: { claimProof: boolean }): Promise<PortalCodeTarget> {
+export async function resolvePortalCodeTarget(
+  email: string,
+  opts: { claim: { tenantId: string; patientId: string } | null },
+): Promise<PortalCodeTarget> {
   const block = await portalStaffBlock({ email });
   if (block) return { kind: "skip", reason: block };
-  if (opts.claimProof) return { kind: "issue" };
+  if (opts.claim) {
+    const own = await prisma.patient.findFirst({
+      where: { id: opts.claim.patientId, tenantId: opts.claim.tenantId },
+      select: { email: true },
+    });
+    if (own && (!own.email?.trim() || sameEmail(own.email, email))) return { kind: "issue" };
+  }
   const profiles = (
     await prisma.userProfile.findMany({ where: { email: emailEqualsFilter(email) }, select: { id: true, email: true }, take: 5 })
   ).filter((p) => sameEmail(p.email, email));
@@ -304,11 +323,14 @@ export async function requestPortalCodeCore(rawEmail: string, ctx: PortalCodeReq
     return { outcome: "error", challengeId: null, reason: "no_key" };
   }
 
-  let claimProof = false;
-  if (ctx.claimCookie) claimProof = verifyPortalClaimCookie(ctx.claimCookie).ok;
+  let claim: { tenantId: string; patientId: string } | null = null;
+  if (ctx.claimCookie) {
+    const v = verifyPortalClaimCookie(ctx.claimCookie);
+    if (v.ok) claim = { tenantId: v.claims.tenantId, patientId: v.claims.patientId };
+  }
 
   try {
-    const target = await resolvePortalCodeTarget(email, { claimProof });
+    const target = await resolvePortalCodeTarget(email, { claim });
     const canIssue = target.kind === "issue";
     const L = PORTAL_CODE_LIMITS;
 
@@ -358,7 +380,7 @@ export async function requestPortalCodeCore(rawEmail: string, ctx: PortalCodeReq
     }
     const mail = buildPortalCodeMail({ to: email, code: issued.code, challengeId: tx.id });
     if (!mail) {
-      // Un código que no son 6 dígitos (GoTrue con «Email OTP Length» ≠ 6): nunca un mail con un código roto.
+      // Un código que no es de 6 a 8 dígitos (GoTrue con «Email OTP Length» 9 o 10): nunca un mail con un código roto.
       await markNotIssued(tx.id);
       logger.error("portal.code_request.done", { outcome: "issue_failed", challengeId: tx.id, reason: "bad_code_shape" });
       return { outcome: "issue_failed", challengeId: tx.id, reason: "bad_code_shape" };
@@ -474,6 +496,12 @@ export async function verifyPortalCodeCore(rawEmail: string, code: string, rawNe
   const email = normalizeEmail(rawEmail);
   const emailKey = portalOtpEmailKey(email);
   if (!emailKey) return { ok: false, reason: "error" };
+  // PP-ZF1 (ZA-1): algo que no puede ser un código (menos de 6 o más de 8 dígitos) no gasta uno de los 5 intentos ni
+  // llega a GoTrue. No es un oráculo: la forma es pública y la respuesta es la misma «Código incorrecto o vencido».
+  if (!isPortalOtpShape(code)) {
+    logger.info("portal.code_verify.rejected", { reason: "shape" });
+    return { ok: false, reason: "invalid" };
+  }
 
   let challenge: { id: string; ageMs: number } | undefined;
   try {

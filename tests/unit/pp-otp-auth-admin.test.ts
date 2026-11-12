@@ -77,13 +77,13 @@ describe("generateEmailOtp (real)", () => {
     });
   });
 
-  it("[PP-OTPP21] email_otp ausente o que no es de 6 dígitos (Email OTP Length ≠ 6) → config, sin loguear el valor", async () => {
-    for (const bad of [undefined, "", "12345", "12345678", "12a456", 123456]) {
+  it("[PP-OTPP21] email_otp ausente o fuera de 6 a 8 dígitos (Email OTP Length 9 o 10) → config, sin loguear el valor", async () => {
+    for (const bad of [undefined, "", "12345", "123456789", "12a456", 123456]) {
       currentClient = makeClient(linkData({ email_otp: bad, verification_type: "magiclink" })).client;
       expect(await authAdminOtp().generateEmailOtp("ana@kine.test")).toMatchObject({ ok: false, code: "config" });
     }
     const out = JSON.stringify(logged);
-    expect(out).not.toContain("12345678");
+    expect(out).not.toContain("123456789");
     expect(out).not.toContain("12a456");
     expect(out).not.toContain("ana@kine.test");
     // El aviso dice QUÉ configurar (el largo), no el código.

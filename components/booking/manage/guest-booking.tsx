@@ -106,12 +106,16 @@ export function GuestBookingView({
       {cancelled ? <CancelledBlock b={b} bookAgain={clinic.bookingOpen ? clinicBookingWizard(clinic.slug) : null} /> : null}
 
       <PortalList>
-        <PortalListRow icon={<IconHeart />} subtitle={DETAIL_COPY.service} title={`${b.serviceName} · ${b.durationMin} min`} />
-        <PortalListRow icon={<IconUser />} subtitle={DETAIL_COPY.practitioner} title={b.practitionerName} />
+        {/* PP-ZF3 (ZB-5): filas de DATO → rótulo chico arriba y valor abajo (`labelFirst`), como el prototipo «gestionar». */}
+        <PortalListRow icon={<IconHeart />} labelFirst subtitle={DETAIL_COPY.service} title={`${b.serviceName} · ${b.durationMin} min`} />
+        <PortalListRow icon={<IconUser />} labelFirst subtitle={DETAIL_COPY.practitioner} title={b.practitionerName} />
         {b.locationName || b.locationAddress ? (
           <PortalListRow
             icon={<IconPin />}
-            subtitle={b.locationName ?? DETAIL_COPY.place}
+            labelFirst
+            // PP-ZF3 (ZB-6): sin dirección el valor ya es el nombre de la sede; repetirlo de rótulo daba «Principal /
+            // Principal». Con dirección, el nombre de la sede es el rótulo y la dirección el valor.
+            subtitle={b.locationAddress ? (b.locationName ?? DETAIL_COPY.place) : DETAIL_COPY.place}
             title={b.locationAddress ?? b.locationName ?? ""}
             trailing={
               directions && !cancelled ? (

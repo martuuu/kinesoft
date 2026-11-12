@@ -25,7 +25,6 @@ import { HubDenied, HubEmptyBookings, HubNoClinics, HubPendingLinks } from "@/co
 import { IconDownload } from "@/components/portal/hub/icons";
 import s from "@/components/portal/hub/hub.module.css";
 import { BRAND_NAME } from "@/lib/brand";
-import { greetingFirstName } from "@/lib/display-name";
 import type { PortalSearchOutcome } from "@/lib/portal-copy";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +43,8 @@ export default async function PortalHubHome({ searchParams }: { searchParams?: P
   const viewer = await loadHubViewer();
   const pending = viewer ? await loadHubPendingLinks(viewer.id, hub.clinics.map((c) => c.slug)) : [];
   const now = new Date();
-  const firstName = greetingFirstName(viewer?.fullName ?? null);
+  // PP-ZF1 (ZB-8): el saludo usa el nombre (`firstName`); el avatar y el riel, nombre + apellido (`fullName`).
+  const firstName = viewer?.firstName ?? "";
   const upcoming = hub.clinics
     .flatMap((c) => (c.nextBooking ? [{ clinic: c, booking: c.nextBooking }] : []))
     .sort((a, b) => a.booking.scheduledForIso.localeCompare(b.booking.scheduledForIso));

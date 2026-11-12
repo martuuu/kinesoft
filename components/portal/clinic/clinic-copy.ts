@@ -15,6 +15,11 @@ export const HOME_COPY = {
   myBookings: "Mis turnos",
   payments: "Pagos",
   after: "Después",
+  /** PP-ZF2-6 (ZB-10): tarjeta del plan en Inicio (prototipo «Tu tratamiento · En curso»). */
+  treatment: "Tu tratamiento",
+  treatmentActive: "En curso",
+  // Sin «y ejercicios» del prototipo: con el módulo de ejercicios apagado prometería algo que la pestaña no tiene.
+  seeTreatment: "Ver tratamiento",
   linked: (clinic: string) => `Listo: vinculaste tu cuenta con ${clinic}.`,
 } as const;
 
@@ -38,6 +43,9 @@ export const DETAIL_COPY = {
   planPart: "Parte de tu plan",
   pay: "Pago",
   paidOnline: "Pagado online",
+  /** PP-ZF2-9 (ZB-17): el valor del turno, también sin cobro online. */
+  value: "Valor del turno",
+  payInClinic: "Lo pagás en el consultorio.",
   planPayHint: "Pagalo desde «Pagar el plan», en Pagos.",
   goPayments: "Ir a Pagos",
   cancelledByYou: "Cancelaste el turno. Le avisamos al consultorio.",
@@ -50,10 +58,5 @@ export const DETAIL_COPY = {
   backToBooking: "Volver al turno",
 } as const;
 
-/** Hoja «Pagar» (C-PP-M1): el monto lo decide el server (`getPortalBookingPayOptions`). */
-export const PAY_SHEET_COPY = {
-  go: "Ir a Mercado Pago",
-  later: "Ahora no",
-  busy: "Abriendo Mercado Pago…",
-  how: "Pagás en Mercado Pago, con tarjeta, dinero en cuenta o efectivo.",
-} as const;
+// PP-ZF2-8 (ZB-15): el copy de la hoja «Pagar» del detalle vivía duplicado acá (sin «el link de pago sigue activo 24 h»).
+// La única fuente es `PAY_SHEET_TEXT` (`components/portal/payments/pay-sheet-copy.ts`), la misma de Pagos.

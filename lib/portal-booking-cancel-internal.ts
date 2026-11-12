@@ -349,14 +349,34 @@ async function replayOf(tx: DbClient, tenantId: string, bookingId: string): Prom
   const cents = typeof p.refundCents === "number" && Number.isInteger(p.refundCents) ? p.refundCents : 0;
   const ids = Array.isArray(p.refundChargeIds) ? p.refundChargeIds.filter((x): x is string => typeof x === "string") : [];
   if (cents <= 0 || ids.length === 0) return { kind: "replay", refund: null };
-  const rows = await tx.onlineCharge.findMany({ where: { tenantId, id: { in: ids } }, select: { status: true, rawPayload: true } });
-  return { kind: "replay", refund: { status: aggregateRefundStatus(rows.map(portalRefundPatientStatus)), cents } };
+  const rows = await tx.onlineCharge.findMany({
+    where: { tenantId, id: { in: ids } },
+    select: { status: true, rawPayload: true, amountCents: true, paidAmountCents: true },
+  });
+  // PP-ZF3 (ZA-5): un cobro sin reintegro del portal (`null`: el cron cerró el pedido como `superseded` porque la seña
+  // ahora paga otro turno) no cuenta, igual que en el detalle del turno (`refundOf` de portal-bookings-internal). Antes
+  // `[null]` daba «requested» y el replay le prometía al paciente una devolución que no va a llegar.
+  const live = rows.flatMap((r) => {
+    const st = portalRefundPatientStatus(r);
+    return st ? [{ st, cents: r.paidAmountCents ?? r.amountCents }] : [];
+  });
+  const status = aggregateRefundStatus(live.map((r) => r.st));
+  if (!status) return { kind: "replay", refund: null };
+  // Con todos los cobros vivos, el monto es el de la primera vez (el audit); si alguno salió, la suma de los que quedan
+  // (la misma cuenta que el detalle).
+  const liveCents = live.length === ids.length ? cents : live.reduce((a, r) => a + r.cents, 0);
+  return { kind: "replay", refund: { status, cents: liveCents } };
 }
 
-/** Varios cobros → un estado para el paciente: alguno `pending` gana; todos `done` = done; si no, `requested`. */
-function aggregateRefundStatus(states: ReadonlyArray<"done" | "requested" | "pending" | "refunded" | null>): PortalRefundView["status"] {
-  if (states.some((s) => s === "pending")) return "pending";
-  if (states.length > 0 && states.every((s) => s === "done" || s === "refunded")) return "done";
+/**
+ * Varios cobros → un estado para el paciente: alguno `pending` gana; todos `done` = done; si no, `requested`. Los `null`
+ * (cobros sin reintegro del portal) no cuentan; sin ninguno, `null` = no hay reintegro que mostrar (ZA-5).
+ */
+function aggregateRefundStatus(states: ReadonlyArray<"done" | "requested" | "pending" | "refunded" | null>): PortalRefundView["status"] | null {
+  const live = states.filter((s): s is "done" | "requested" | "pending" | "refunded" => s !== null);
+  if (live.length === 0) return null;
+  if (live.some((s) => s === "pending")) return "pending";
+  if (live.every((s) => s === "done" || s === "refunded")) return "done";
   return "requested";
 }
 
@@ -531,7 +551,8 @@ async function afterPortalCancelCommitted(o: Extract<PortalCancelTxOutcome, { ki
   let refund: PortalRefundView | null = null;
   if (o.refunds.length > 0) {
     const states = await refundPortalChargesAfterCommit({ tenantId: o.tenantId, charges: o.refunds, budgetMs: PORTAL_REFUND_BUDGET_MS });
-    refund = { status: aggregateRefundStatus(o.refunds.map((r) => states.get(r.chargeId) ?? "requested")), cents: o.refundCents };
+    // Los estados de `refundPortalChargesAfterCommit` nunca son null: con cobros, siempre hay estado.
+    refund = { status: aggregateRefundStatus(o.refunds.map((r) => states.get(r.chargeId) ?? "requested")) ?? "requested", cents: o.refundCents };
   }
 
   try {

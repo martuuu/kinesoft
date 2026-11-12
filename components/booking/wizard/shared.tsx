@@ -87,6 +87,9 @@ export function formatWhenAR(iso: string): string {
     month: "long",
     hour: "2-digit",
     minute: "2-digit",
+    // PP-ZF3 (ZB-12): Chrome (y el ICU de Node) formatea es-AR en 12 h («11:30 a. m.»); el resultado del turnero y el
+    // portal van en 24 h, como `booking-result.tsx`.
+    hourCycle: "h23",
     timeZone: "America/Argentina/Buenos_Aires",
   });
 }

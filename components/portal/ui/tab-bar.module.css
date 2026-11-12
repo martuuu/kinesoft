@@ -144,6 +144,24 @@
 .railHeader,
 .railFooter { display: none; }
 
+/*
+ * PP-ZF2-7 (ZB-13): a 360 la quinta pestaña decía «Tratamien…» (11 px en ~65 px de columna). Con el marco ≤ 370 px la
+ * píldora gana 8 px de ancho y 2 de padding, y la etiqueta baja a 10.5 px con tracking −0.01em: «Tratamiento» entra
+ * entera. El ellipsis de `.label` queda como red para rótulos más largos. El link no se toca: sigue ≥ 44 de alto y la
+ * columna ~67 px de ancho.
+ */
+@container (max-width: 370px) {
+  .bar:not([data-variant="fixed"]) {
+    width: calc(100% - 16px);
+    padding: 6px 4px;
+  }
+  .label {
+    padding: 0;
+    font-size: 10.5px;
+    letter-spacing: -0.01em;
+  }
+}
+
 /* ── Escritorio: riel lateral (PP0-g). El contenedor es `PortalShell`; la columna 1 de su grilla es la barra. ── */
 @container (min-width: 900px) {
   .bar,

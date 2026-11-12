@@ -121,6 +121,14 @@ export type PortalBookingCalendar = { googleUrl: string; icsUrl: string };
  * aceptaría AHORA (la hoja «Pagar»); `calendar` solo de un turno activo y futuro.
  */
 export type PortalBookingDetailDTO = SelfServiceBookingDTO & {
+  /**
+   * [PP-ZF2-9] (ZB-17) Valor del turno para el paciente (`Booking.copagoCents`, lo que le toca pagar a él: el mismo
+   * número que «Pagos» usa para un turno suelto). null = a confirmar en el consultorio. El detalle lo muestra aunque el
+   * consultorio no cobre online (el prototipo siempre pinta «Valor del turno»). Nunca el arancel de la obra social ni el
+   * precio de lista (P4-C). El invitado lo recibe en null (B3/B4 de W3: con obra social, el copago le contaría la
+   * cobertura a quien tenga el link).
+   */
+  copagoCents: number | null;
   /** Cancelado: por el paciente (audit `booking.portal.cancel`) o por el consultorio. null si no está cancelado. */
   cancelledBy: "patient" | "clinic" | null;
   refund: PortalBookingRefund | null;
@@ -138,6 +146,7 @@ export const PORTAL_BOOKING_DETAIL_KEYS = [
   "locationName",
   "locationAddress",
   "paidOnlineCents",
+  "copagoCents",
   "isPlanBooking",
   "selfService",
   "clinicContact",
@@ -282,6 +291,7 @@ const DETAIL_SELECT = {
   status: true,
   programId: true,
   onlineDepositCents: true,
+  copagoCents: true,
   // PP-W3F11 (B3): para saber si el PAID es solo del plan (no salen al DTO).
   paymentStatus: true,
   copagoPaymentMethod: true,
@@ -381,6 +391,7 @@ async function detailFor(viewer: Viewer, bookingId: string): Promise<PortalBooki
     locationAddress: b.location?.address ?? null,
     // B4: el invitado ve solo la seña propia (sin las asignaciones de los pagos del plan que suma `onlineDepositCents`).
     paidOnlineCents: guest ? money.ownDepositCents : b.onlineDepositCents,
+    copagoCents: guest ? null : b.copagoCents,
     isPlanBooking: guest ? false : b.programId != null,
     selfService,
     clinicContact: selfService.needsClinicContact ? { whatsapp: ctx.contact.whatsapp, phone: ctx.contact.phone } : null,

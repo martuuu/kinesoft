@@ -10,7 +10,8 @@ import { gzipSync } from "node:zlib";
  * (`getPortalUser` y los DTO de ID), la base (`prismaService`) y las actions (red).
  *
  *   [PP-UI-AUTH1]  ingreso con `link`: Google + Facebook al `next`, link mágico, pie legal + R8; sin código.
- *   [PP-UI-AUTH2]  ingreso con `otp`: «Ingresar con código», «Te mandamos un código de 6 números», «Prefiero un link».
+ *   [PP-UI-AUTH2]  ingreso con `otp`: «Ingresar con código», «Te mandamos un código por email» (sin el largo: 6 a 8,
+ *                  PP-ZF1/ZA-1), «Prefiero un link».
  *   [PP-UI-AUTH3]  destino: `?c=`/`?n=` como siempre, `?next=` solo `/portal…`; `?error=` traducido; sin proveedores.
  *   [PP-UI-AUTH4]  pantalla del código: one-time-code, 6 celdas, reenviar a los 60 s, error único, R8, sin «te mandamos».
  *   [PP-UI-AUTH5]  dígitos: tolera espacios y guiones pegados; etiqueta del reenvío.
@@ -70,7 +71,7 @@ vi.mock("next/navigation", () => ({
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { PortalSignIn } from "@/components/portal/auth/portal-sign-in";
-import { EmailStep, WaitStep } from "@/components/portal/auth/email-code-form";
+import { EmailStep, WaitStep, portalWaitFocus } from "@/components/portal/auth/email-code-form";
 import { PORTAL_AUTH_COPY, portalCodeDigits, portalResendLabel } from "@/components/portal/auth/auth-copy";
 import { shortBookingWhen } from "@/components/portal/auth/auth-paths";
 import { readExpiredInviteClaims } from "@/components/portal/auth/invite-claims";
@@ -126,7 +127,8 @@ describe("[PP-UI-AUTH1..3] ingreso", () => {
     ext.mode = "otp";
     const h = await html(PortalSignIn({}));
     expect(h).toContain(PORTAL_AUTH_COPY.codeCta);
-    expect(h).toContain("Te mandamos un código de 6 números");
+    expect(h).toContain("Te mandamos un código por email");
+    expect(h).not.toMatch(/código de \d números/);
     expect(h).toContain(PORTAL_AUTH_COPY.preferLink);
     expect(h).not.toContain(PORTAL_AUTH_COPY.linkCta);
     expect(h).toContain('data-mode="otp"');
@@ -209,10 +211,10 @@ describe("[PP-UI-AUTH4..8] código", () => {
     expect(busy).toMatch(/aria-invalid="true"/);
   });
 
-  it("[PP-UI-AUTH5] dígitos: tolera espacios y guiones pegados; corta en 6", () => {
+  it("[PP-UI-AUTH5] dígitos: tolera espacios y guiones pegados; corta en 8 (PP-ZF1/ZA-1)", () => {
     expect(portalCodeDigits("482 913")).toBe("482913");
     expect(portalCodeDigits("482-913")).toBe("482913");
-    expect(portalCodeDigits(" 4 8 2 9 1 3 7 ")).toBe("482913");
+    expect(portalCodeDigits(" 4 8 2 9 1 3 7 5 9 ")).toBe("48291375");
     expect(portalCodeDigits("abc")).toBe("");
     expect(portalResendLabel(60)).toBe("Reenviar código en 1:00");
     expect(portalResendLabel(5)).toBe("Reenviar código en 0:05");
@@ -447,5 +449,91 @@ describe("[PP-UI-AUTH11] /portal/vincular", () => {
     expect(generic).toContain("Esta invitación ya venció");
     expect(generic).not.toContain("data-palette");
     expect(generic).not.toContain("wa.me");
+  });
+});
+
+// ── PP-ZF1 (cierre de PP): hallazgos ZB-2, ZB-16 y ZB-7 de `wip-20/pp-z-findings.md` ───────────────────────────────
+describe("[PP-ZF1] ingreso y bienvenida (ZB-2, ZB-16, ZB-7)", () => {
+  const waitCode = (over: Partial<Parameters<typeof WaitStep>[0]> = {}) =>
+    renderToStaticMarkup(
+      <WaitStep
+        kind="code"
+        email="lucia@test.local"
+        message="Si tu email puede usar el portal, te llega un código. Vence en 10 minutos."
+        code=""
+        error={null}
+        resent={false}
+        secondsLeft={59}
+        busyKey={null}
+        social={false}
+        onChangeEmail={noop}
+        onCode={noop}
+        onVerify={noop}
+        onResend={noop}
+        {...over}
+      />
+    );
+
+  it("[PP-ZF1-ZB2] en la espera del código el foco va al input (no al título) y el input anuncia el paso", () => {
+    // El efecto de la isla enfoca lo que dice `portalWaitFocus`: el input en el código, el título en el link.
+    expect(portalWaitFocus("code")).toBe("code");
+    expect(portalWaitFocus("link")).toBe("title");
+    expect(portalWaitFocus("email")).toBeNull();
+    const h = waitCode();
+    // Sin `autoFocus` compitiendo con el efecto, y la respuesta del server en la descripción del input (el lector de
+    // pantalla la lee al recibir el foco, igual que antes con el título).
+    expect(h).not.toMatch(/<input[^>]*autofocus/i);
+    expect(h).toMatch(/<p id="portal-code-lead"[^>]*>Si tu email puede usar el portal, te llega un código\./);
+    expect(h).toMatch(/<input[^>]*id="portal-code"[^>]*aria-describedby="portal-code-lead portal-code-help"/);
+    expect(waitCode({ error: "Código incorrecto o vencido" })).toMatch(
+      /aria-describedby="portal-code-lead portal-code-help portal-code-err"/
+    );
+    // El título sigue enfocable (lo usa la espera del link).
+    expect(h).toMatch(/<h2 tabindex="-1"[^>]*>Revisá tu email/i);
+  });
+
+  it("[PP-ZF1-ZB16] la pista R8 sale una sola vez en la pantalla del código", async () => {
+    const r8 = PORTAL_AUTH_COPY.staffHint;
+    // /portal: el pie (`PortalSignInFoot`) la trae; la espera no la repite.
+    ext.mode = "otp";
+    const page = await html(PortalSignIn({}));
+    expect(page.split(r8).length - 1).toBe(1);
+    expect(waitCode({ staffHint: false })).not.toContain(r8);
+    // /portal/vincular no tiene ese pie: ahí la espera la sigue diciendo (una vez).
+    expect(waitCode().split(r8).length - 1).toBe(1);
+    // La isla se la pasa a la espera solo cuando el pie no está (`staffHintInFoot`).
+    const src = readFileSync(join(process.cwd(), "components/portal/auth/email-code-form.tsx"), "utf8");
+    expect(src).toContain("staffHint={!staffHintInFoot}");
+    const signIn = readFileSync(join(process.cwd(), "components/portal/auth/portal-sign-in.tsx"), "utf8");
+    expect(signIn).toMatch(/<PortalSignInOptions[\s\S]*?staffHintInFoot\s*\/>/);
+  });
+
+  it("[PP-ZF1-1g] el código se pinta en 6 celdas que crecen hasta 8; «Ingresar» se habilita desde 6", () => {
+    const cells = (h: string) => h.match(/aria-hidden="true"><\/span>|aria-hidden="true">\d<\/span>/g)?.length;
+    expect(cells(waitCode())).toBe(6);
+    expect(cells(waitCode({ code: "482913" }))).toBe(6);
+    expect(cells(waitCode({ code: "4829137" }))).toBe(7);
+    expect(cells(waitCode({ code: "48291375" }))).toBe(8);
+    expect(waitCode({ code: "48291" })).toMatch(/aria-disabled="true"[^>]*>Ingresar</);
+    expect(waitCode({ code: "482913" })).not.toMatch(/aria-disabled="true"[^>]*>Ingresar</);
+    // El texto de la espera es el del server: sin «6 números».
+    expect(waitCode()).not.toMatch(/\d números/);
+  });
+
+  it("[PP-ZF1-ZB7] bienvenida: las iniciales con la paleta del consultorio y el logo con el radio del hub", async () => {
+    me();
+    ext.profile = { firstName: "Lucía" };
+    ext.hub = {
+      status: "ok",
+      install: { scope: "hub", manifest: "/portal/manifest.webmanifest", pwaScope: "/portal/" },
+      clinics: [
+        { slug: "os", name: "Osteo Sur", palette: "mint", logoUrl: null, canBook: true, nextBooking: null },
+        { slug: "norte", name: "Kine Norte", palette: "coral", logoUrl: "/norte/logo", canBook: false, nextBooking: null },
+      ],
+    };
+    const h = await html(WelcomePage({}));
+    // Mismo componente que el hub (`HubClinicLogo`): `data-palette` del consultorio en la marca, iniciales debajo del logo.
+    expect(h).toMatch(/<span class="[^"]*logo[^"]*" data-palette="mint"[^>]*>OS<\/span>/);
+    expect(h).toMatch(/data-palette="coral"[^>]*>KN<img src="\/norte\/logo"/);
   });
 });

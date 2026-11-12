@@ -391,7 +391,8 @@ export async function getPublicBookingStatus(
       paymentStatus: true,
       scheduledFor: true,
       durationMin: true,
-      tenant: { select: { slug: true, name: true } },
+      // PP-ZF3 (ZB-1): la paleta, columna de la MISMA lectura (0 sentencias nuevas).
+      tenant: { select: { slug: true, name: true, palette: true } },
       service: { select: { name: true, priceCents: true } },
       // CF3: el par del turno para el precio del profesional (escalera) y su flag de precio visible (D-CF3-3), como
       // columnas de las MISMAS lecturas (0 sentencias nuevas).
@@ -505,6 +506,7 @@ export async function getPublicBookingStatus(
     paymentStatus: b.paymentStatus,
     tenantSlug: b.tenant.slug,
     tenantName: b.tenant.name,
+    palette: b.tenant.palette,
     serviceName: b.service.name,
     // DIR-0: página pública; sin nombre → «Profesional», nunca el email.
     practitionerName: publicPractitionerName(b.practitioner.user.fullName),
