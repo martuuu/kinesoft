@@ -87,9 +87,10 @@ describe("[MB2-ZF1] ZB-A1 + ZA-M3 · riel de tablet", () => {
         account={<span data-probe-account />}
       />
     );
-    // Las 10 secciones de la Titular de Kinesiología (Configuración va al pie), todas con `data-rail-item`.
+    // Las 11 secciones de la Titular de Kinesiología (Configuración va al pie), todas con `data-rail-item`. BC1 C-REP6:
+    // +1 por «Reportes» (antes 10).
     const main = navFor(KINE_SET, new Set(OWNER), { onlinePayments: true }).filter((it) => it.href !== "/configuracion");
-    expect(main.length).toBe(10);
+    expect(main.length).toBe(11);
     const tags = Array.from(html.matchAll(/<a [^>]*>/g), (m) => m[0]);
     for (const it of main) expect(tags.find((t) => t.includes(`href="${it.href}"`)), it.href).toContain('data-rail-item="true"');
     expect(html).not.toContain("data-rail-more");

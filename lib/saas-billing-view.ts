@@ -33,8 +33,9 @@ export function planSeatsLabel(plan: SaasPlan, total: { used: number; limit: num
 
 /**
  * Nombre visible de cada módulo en «Plan y uso» y en el drawer (lo que ganás / perdés). `null` = no se lista:
- * `evoluciones` y `reportes` todavía no son pantallas reales (mismo criterio que el catálogo público,
- * `lib/saas-plans-public.ts`: no se promete lo que la app no hace) y `turneroPublico` es un switch de todos los planes.
+ * `evoluciones` todavía no se lista (mismo criterio que el catálogo público, `lib/saas-plans-public.ts`: no se promete
+ * lo que la app no hace) y `turneroPublico` es un switch de todos los planes. BC1 C-REP6: `reportes` vuelve a
+ * listarse (es una pantalla real desde BC1 y lo traen todos los planes, así que nunca aparece como «ganás/perdés»).
  * [ZF3] M10 (CF-ZB): `diagnostico` («Próximamente» desde CF) y `evaluaciones` (la EVA salió de la app, §28.1 punto 4)
  * tampoco: «Plan y uso» los mostraba como algo que ganás al subir de plan.
  */
@@ -47,7 +48,7 @@ export const MODULE_UI_LABEL: Record<TenantModule, string | null> = {
   salaEspera: "Sala de espera",
   salas: "Salas",
   turneroPublico: null,
-  reportes: null,
+  reportes: "Reportes",
   planes: "Planes de tratamiento",
   sesiones: "Seguimiento de sesiones",
   diagnostico: null,

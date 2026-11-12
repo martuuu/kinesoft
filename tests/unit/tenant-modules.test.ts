@@ -22,7 +22,7 @@ import {
   type TenantModule,
   type TenantEntitlements,
 } from "@/lib/tenant-modules";
-import { NAV_ITEMS, navFor, shortcutsFor } from "@/lib/nav";
+import { NAV_ITEMS, bottomNavFor, moreNavFor, navFor, shortcutsFor } from "@/lib/nav";
 import { capabilitiesFor } from "@/lib/capabilities";
 
 /**
@@ -35,23 +35,27 @@ const PLANS: SaasPlan[] = ["INDIVIDUAL", "CONSULTORIO", "CLINICA", "LIBRE"];
 const VERTICALS: TenantVertical[] = ["GENERAL", "KINESIOLOGY"];
 
 const CORE: TenantModule[] = ["agenda", "pacientes", "facturacion", "obrasSociales", "evoluciones"];
-const KINE_ALL: TenantModule[] = ["reportes", "planes", "sesiones", "diagnostico", "evaluaciones", "ejercicios"];
+// BC1 C-REP6 (decisión 14 de Martin): `reportes` en todas las verticales y planes, pero revocable por Plataforma (no es
+// núcleo en el sentido de `isCoreModule`). Antes iba en KINE_ALL (EV-D3).
+const ALL_PLANS: TenantModule[] = ["reportes"];
+const BASE: TenantModule[] = [...CORE, ...ALL_PLANS];
+const KINE_ALL: TenantModule[] = ["planes", "sesiones", "diagnostico", "evaluaciones", "ejercicios"];
 const KINE_CONS: TenantModule[] = ["plantillas", "favoritos", "ejerciciosGlobales"];
 const KINE_ONLY: TenantModule[] = [...KINE_ALL, ...KINE_CONS];
 const CLINICA_UP: TenantModule[] = ["salas", "salaEspera"];
 
 const EXPECTED: Record<TenantVertical, Record<SaasPlan, TenantModule[]>> = {
   GENERAL: {
-    INDIVIDUAL: CORE,
-    CONSULTORIO: CORE,
-    CLINICA: [...CORE, ...CLINICA_UP],
-    LIBRE: [...CORE, ...CLINICA_UP],
+    INDIVIDUAL: BASE,
+    CONSULTORIO: BASE,
+    CLINICA: [...BASE, ...CLINICA_UP],
+    LIBRE: [...BASE, ...CLINICA_UP],
   },
   KINESIOLOGY: {
-    INDIVIDUAL: [...CORE, ...KINE_ALL],
-    CONSULTORIO: [...CORE, ...KINE_ALL, ...KINE_CONS],
-    CLINICA: [...CORE, ...KINE_ONLY, ...CLINICA_UP],
-    LIBRE: [...CORE, ...KINE_ONLY, ...CLINICA_UP],
+    INDIVIDUAL: [...BASE, ...KINE_ALL],
+    CONSULTORIO: [...BASE, ...KINE_ALL, ...KINE_CONS],
+    CLINICA: [...BASE, ...KINE_ONLY, ...CLINICA_UP],
+    LIBRE: [...BASE, ...KINE_ONLY, ...CLINICA_UP],
   },
 };
 
@@ -97,7 +101,7 @@ describe("[PL-1a] modulesFor — matriz completa (§20.5.2)", () => {
 
   it("falla cerrado ante una vertical o un plan desconocidos (o un plan LEGADO colado)", () => {
     const weird = modulesFor(e("OTRA" as TenantVertical, "CLINICA"));
-    expect(sorted(weird)).toEqual(sorted([...CORE, ...CLINICA_UP]));
+    expect(sorted(weird)).toEqual(sorted([...BASE, ...CLINICA_UP]));
     for (const bad of ["PLATINO", "PRO", "ENTERPRISE"]) {
       const m = modulesFor(e("KINESIOLOGY", bad as SaasPlan));
       expect(sorted(m)).toEqual(sorted(EXPECTED.KINESIOLOGY.INDIVIDUAL));
@@ -175,7 +179,7 @@ describe("[PL-1a] invariantes de la matriz", () => {
 
 describe("[PL-1a] minimumPlanFor", () => {
   it("el plan más chico que trae el módulo, por vertical", () => {
-    for (const m of CORE) {
+    for (const m of BASE) {
       expect(minimumPlanFor(m, "GENERAL")).toBe("INDIVIDUAL");
       expect(minimumPlanFor(m, "KINESIOLOGY")).toBe("INDIVIDUAL");
     }
@@ -269,15 +273,44 @@ describe("nav único (C-EV2)", () => {
     expect(shortcutsFor(general).some((s) => s.href === "/planes")).toBe(false);
   });
 
-  it("[PL-F1b] «Reportes» (placeholder sin funcionalidad) no está en el nav ni en el ⌘K, en ningún consultorio", () => {
-    expect(NAV_ITEMS.some((i) => i.href === "/reportes")).toBe(false);
-    expect(hrefs(navFor(kine, ownerCaps))).not.toContain("/reportes");
-    expect(shortcutsFor(kine).some((s) => s.href === "/reportes")).toBe(false);
+  // BC1 C-REP6: «Reportes» vuelve al nav (PL-F1b lo había sacado cuando era un placeholder). `memberOnly`: lo ve todo
+  // miembro (la página decide el alcance por rol, C-REP1); sin caps conocidas falla cerrado como Configuración.
+  it("[REP-M2] «Reportes» en el nav y el ⌘K de todo miembro, en las dos verticales; sin caps o revocado, no", () => {
+    const rep = NAV_ITEMS.find((i) => i.href === "/reportes");
+    expect(rep).toMatchObject({ href: "/reportes", label: "Reportes", module: "reportes", memberOnly: true, shortcut: "Reportes" });
+    expect(rep?.capability).toBeUndefined();
+    expect(rep?.anyCapability).toBeUndefined();
+    for (const r of ["OWNER", "ADMIN", "PRACTITIONER", "ASSISTANT", "BILLING"] as const)
+      for (const m of [general, kine, modulesFor(e("GENERAL", "INDIVIDUAL"))]) {
+        expect(hrefs(navFor(m, capabilitiesFor(r))), r).toContain("/reportes");
+        expect(shortcutsFor(m, capabilitiesFor(r)).map((s) => s.href), r).toContain("/reportes");
+      }
+    expect(hrefs(navFor(kine))).not.toContain("/reportes");
+    expect(shortcutsFor(kine).map((s) => s.href)).not.toContain("/reportes");
+    const revoked = modulesFor(e("GENERAL", "INDIVIDUAL", false, [], ["reportes"]));
+    expect(hrefs(navFor(revoked, ownerCaps))).not.toContain("/reportes");
+    expect(shortcutsFor(revoked, ownerCaps).map((s) => s.href)).not.toContain("/reportes");
   });
 
-  it("General: sin Diagnóstico/Seguimiento/Ejercicios/Terapia manual/Reportes; con Sala de espera", () => {
+  // MB2 (C-MB2-NAV): la barra inferior no cambia con Reportes (va al final del nav, antes de Configuración): queda en
+  // «Más» para todos los roles y consultorios.
+  it("[REP-M3] Reportes no desplaza nada de la barra inferior y queda en «Más»", () => {
+    const cells = VERTICALS.flatMap((v) => PLANS.map((p) => modulesFor(e(v, p))));
+    for (const m of cells)
+      for (const r of ["OWNER", "ADMIN", "PRACTITIONER", "ASSISTANT", "BILLING"] as const) {
+        const caps = capabilitiesFor(r);
+        const bar = bottomNavFor(m, caps).flatMap((x) => (x.kind === "link" ? [x.href] : []));
+        const withoutRep = new Set([...m].filter((x) => x !== "reportes"));
+        const barBefore = bottomNavFor(withoutRep, caps).flatMap((x) => (x.kind === "link" ? [x.href] : []));
+        expect(bar, r).toEqual(barBefore);
+        expect(bar, r).not.toContain("/reportes");
+        expect(hrefs(moreNavFor(m, caps)), r).toContain("/reportes");
+      }
+  });
+
+  it("General: sin Diagnóstico/Seguimiento/Ejercicios/Terapia manual; con Sala de espera", () => {
     const h = hrefs(navFor(general, ownerCaps));
-    for (const x of ["/diagnostico", "/seguimiento", "/biblioteca", "/terapia-manual", "/reportes"])
+    for (const x of ["/diagnostico", "/seguimiento", "/biblioteca", "/terapia-manual"])
       expect(h).not.toContain(x);
     for (const x of ["/dashboard", "/agenda", "/pacientes", "/sala", "/configuracion"])
       expect(h).toContain(x);
@@ -298,6 +331,8 @@ describe("nav único (C-EV2)", () => {
       "/caja",
       // [TP-3g] Cobros online: con `billing.collect`, antes de Configuración. CF2: solo con cobros online
       // (`onlinePaymentsOnly`): este `navFor` va sin opts (falla cerrado), así que no aparece.
+      // BC1 C-REP6: «Reportes», al final (después de Caja/Cobros): así no le quita lugar a nada en la barra inferior.
+      "/reportes",
       "/configuracion",
     ]);
   });
@@ -333,6 +368,8 @@ describe("nav único (C-EV2)", () => {
       { id: "nav:biblioteca", category: "shortcut", label: "Ejercicios", href: "/biblioteca" },
       // CF2 (P-NAV): atajo «Caja».
       { id: "nav:caja", category: "shortcut", label: "Caja", href: "/caja" },
+      // BC1 C-REP6: atajo «Reportes».
+      { id: "nav:reportes", category: "shortcut", label: "Reportes", href: "/reportes" },
     ]);
   });
 
@@ -342,7 +379,7 @@ describe("nav único (C-EV2)", () => {
   });
 
   it("shortcutsFor: General sin atajos clínicos", () => {
-    expect(shortcutsFor(general, ownerCaps).map((s) => s.href)).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja"]);
+    expect(shortcutsFor(general, ownerCaps).map((s) => s.href)).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja", "/reportes"]);
   });
 });
 
@@ -366,7 +403,7 @@ describe("[AS-1k2] overrides de módulos (moduleGrants / moduleRevokes)", () => 
     expect(kine.has("plantillas")).toBe(true);
     expect(sorted(kine)).toEqual(sorted([...EXPECTED.KINESIOLOGY.INDIVIDUAL, "plantillas"]));
     const gen = modulesFor(e("GENERAL", "INDIVIDUAL", false, ["salas", "salaEspera"]));
-    expect(sorted(gen)).toEqual(sorted([...CORE, "salas", "salaEspera"]));
+    expect(sorted(gen)).toEqual(sorted([...BASE, "salas", "salaEspera"]));
     expect(roomsEnabled(e("GENERAL", "INDIVIDUAL", false, ["salas"]))).toBe(true);
   });
 
@@ -415,6 +452,23 @@ describe("[AS-1k2] overrides de módulos (moduleGrants / moduleRevokes)", () => 
     expect(modulesFor(e("KINESIOLOGY", "INDIVIDUAL", false, ["favoritos", "plantillas"]))).toBe(granted);
     // Sin overrides sigue siendo la misma identidad de siempre.
     expect(modulesFor(e("KINESIOLOGY", "INDIVIDUAL"))).toBe(plain);
+  });
+
+  // BC1 C-REP6 (decisión 14): en todas las celdas de la matriz, pero NO es núcleo: Plataforma lo puede sacar a mano.
+  it("[REP-M1] reportes: en todas las verticales y planes, revocable por Plataforma y sin candado", () => {
+    for (const v of VERTICALS) {
+      for (const p of PLANS) expect(modulesFor(e(v, p)).has("reportes"), `${v}/${p}`).toBe(true);
+      expect(minimumPlanFor("reportes", v)).toBe("INDIVIDUAL");
+      expect(isModuleOverridable("reportes", v)).toBe(true);
+      const off = e(v, "INDIVIDUAL", false, [], ["reportes"]);
+      expect(modulesFor(off).has("reportes")).toBe(false);
+      expect(moduleDeniedCopy(off, "reportes")).toBe(MODULE_REVOKED_COPY);
+      const row = moduleStateRows(e(v, "INDIVIDUAL")).find((r) => r.module === "reportes");
+      expect(row).toEqual({ module: "reportes", state: "plan", locked: false });
+      expect(moduleStateRows(off).find((r) => r.module === "reportes")?.state).toBe("revoked");
+    }
+    // Ya no dice «no está disponible para tu tipo de consultorio» (lo tienen todos).
+    expect(MODULE_DENIED_COPY.reportes).not.toMatch(/tipo de consultorio/);
   });
 
   it("[AS-1k2] isModuleOverridable: ni núcleo, ni turnero, ni módulos de otra vertical", () => {

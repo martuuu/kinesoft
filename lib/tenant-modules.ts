@@ -15,6 +15,9 @@
  * PL-1a (C-PL1, plan §20.5.2): la matriz pasa a vertical × plan SaaS (`SaasPlan`: Individual, Consultorio, Clínica,
  * Libre). Núcleo para todos; Kine suma lo clínico en todos los planes y plantillas/favoritos/catálogo global desde
  * Consultorio; salas y sala de espera son de Clínica/Libre en las dos verticales; el turnero es un switch.
+ *
+ * BC1 C-REP6 (decisión 14 de Martin, 12-nov): `reportes` pasa a todas las verticales y planes (`ALL_PLANS`), pero
+ * Plataforma lo puede seguir sacando a mano: por eso no entra en `CORE`, que no se revoca.
  */
 import type { SaasPlan, TenantPlan, TenantVertical } from "@prisma/client";
 
@@ -68,10 +71,18 @@ export type TenantEntitlements = {
 const CORE: readonly TenantModule[] = ["agenda", "pacientes", "facturacion", "obrasSociales", "evoluciones"];
 
 /**
- * Kine en TODOS los planes. Ejercicios = los propios del consultorio (decisión del 07-oct): los globales de
- * Plataforma son `ejerciciosGlobales`. `reportes` va con Kine y no con General (EV-D3).
+ * BC1 C-REP6: en todas las verticales y planes como el núcleo, pero REVOCABLE por Plataforma (`moduleRevokes`). Va
+ * aparte de `CORE` porque `isCoreModule` es lo que pone el candado en la tabla «Módulos» y hace que un revoke se
+ * ignore: con `reportes` en `CORE`, Plataforma ya no podría sacárselo a un consultorio (lo pide el contrato). Como lo
+ * trae Individual, `minimumPlanFor` = INDIVIDUAL y `isModuleOverridable` = true en las dos verticales.
  */
-const KINE_ALL: readonly TenantModule[] = ["reportes", "planes", "sesiones", "diagnostico", "evaluaciones", "ejercicios"];
+const ALL_PLANS: readonly TenantModule[] = ["reportes"];
+
+/**
+ * Kine en TODOS los planes. Ejercicios = los propios del consultorio (decisión del 07-oct): los globales de
+ * Plataforma son `ejerciciosGlobales`. `reportes` iba acá (EV-D3: solo Kine) hasta BC1, que lo pasó a `ALL_PLANS`.
+ */
+const KINE_ALL: readonly TenantModule[] = ["planes", "sesiones", "diagnostico", "evaluaciones", "ejercicios"];
 
 /** Kine desde Consultorio: plantillas de plan, favoritos y el catálogo global de Plataforma. */
 const KINE_CONSULTORIO_UP: readonly TenantModule[] = ["plantillas", "favoritos", "ejerciciosGlobales"];
@@ -107,7 +118,7 @@ function baseModules(e: Pick<TenantEntitlements, "vertical" | "plan">): readonly
   const rank = PLAN_ORDER.indexOf(e.plan);
   const clinicaUp = rank >= PLAN_ORDER.indexOf("CLINICA");
   const consultorioUp = rank >= PLAN_ORDER.indexOf("CONSULTORIO");
-  const out: TenantModule[] = [...CORE];
+  const out: TenantModule[] = [...CORE, ...ALL_PLANS];
   if (e.vertical === "KINESIOLOGY") {
     out.push(...KINE_ALL);
     if (consultorioUp) out.push(...KINE_CONSULTORIO_UP);
@@ -304,7 +315,9 @@ export const MODULE_DENIED_COPY: Record<TenantModule, string> = {
   salas: planUpsellCopy("salas", true),
   turneroPublico:
     "Los turnos online no están habilitados. Activalos desde Configuración para recibir reservas.",
-  reportes: "Los reportes no están disponibles para tu tipo de consultorio.",
+  // BC1 C-REP6: lo tienen todos los consultorios; solo falta si Plataforma lo sacó, y entonces `moduleDeniedCopy` dice
+  // `MODULE_REVOKED_COPY`. Este texto queda para quien llame con el copy crudo (sin decir «tu tipo de consultorio»).
+  reportes: "Tu consultorio no tiene los reportes habilitados.",
   planes: "Los planes de tratamiento no están disponibles para tu tipo de consultorio.",
   sesiones: "El seguimiento de sesiones no está disponible para tu tipo de consultorio.",
   diagnostico: "El diagnóstico no está disponible para tu tipo de consultorio.",

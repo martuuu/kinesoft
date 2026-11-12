@@ -97,8 +97,10 @@ describe.skipIf(!RUN)("EV-C1 · guards de módulo", () => {
     const m = await getTenantModules();
     expect(m.has("agenda")).toBe(true);
     expect(m.has("salaEspera")).toBe(true);
-    for (const k of ["planes", "sesiones", "diagnostico", "ejercicios", "reportes"] as const)
+    for (const k of ["planes", "sesiones", "diagnostico", "ejercicios"] as const)
       expect(m.has(k)).toBe(false);
+    // BC1 C-REP6: Reportes ya no es solo Kine.
+    expect(m.has("reportes")).toBe(true);
   });
 
   it("cambiar la vertical en la base se ve en la próxima resolución", async () => {

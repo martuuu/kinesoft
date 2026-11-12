@@ -101,7 +101,12 @@ describe("[PL-3a] cupos y estado", () => {
   });
 
   it("módulos visibles sin los que todavía no son pantallas reales", () => {
-    expect(moduleLabels(["agenda", "evoluciones", "reportes", "turneroPublico", "salas"])).toEqual(["Agenda", "Salas"]);
+    expect(moduleLabels(["agenda", "evoluciones", "turneroPublico", "salas"])).toEqual(["Agenda", "Salas"]);
+  });
+
+  // BC1 C-REP6: Reportes es una pantalla real desde BC1 y se lista en «Plan y uso» (en todos los planes).
+  it("[REP-M4] «Reportes» se lista en «Plan y uso»", () => {
+    expect(moduleLabels(["agenda", "evoluciones", "reportes", "turneroPublico", "salas"])).toEqual(["Agenda", "Reportes", "Salas"]);
   });
 });
 

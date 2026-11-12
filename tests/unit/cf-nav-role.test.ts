@@ -58,10 +58,10 @@ describe("[CF-I1] navFor por rol: lo clínico solo con clinical.read", () => {
 
 describe("[CF-I3] atajos del ⌘K por capabilities", () => {
   // CF2 (P-NAV): + «Caja», que ven las tres capabilities de cobro (el Profesional por `billing.collectOwn`).
-  // CF4-NAV: sin «Diagnóstico».
-  const ALL = ["/dashboard", "/agenda", "/pacientes", "/planes", "/seguimiento", "/biblioteca", "/caja"];
+  // CF4-NAV: sin «Diagnóstico». BC1 C-REP6: + «Reportes» (`memberOnly`: todo miembro con caps conocidas).
+  const ALL = ["/dashboard", "/agenda", "/pacientes", "/planes", "/seguimiento", "/biblioteca", "/caja", "/reportes"];
 
-  it("Profesional / Titular que atiende en Kine: los seis atajos de siempre + Caja", () => {
+  it("Profesional / Titular que atiende en Kine: los seis atajos de siempre + Caja + Reportes", () => {
     expect(hrefs(shortcutsFor(KINE, PRACTITIONER))).toEqual(ALL);
     expect(hrefs(shortcutsFor(KINE, OWNER_CLINICAL))).toEqual(ALL);
   });
@@ -70,8 +70,8 @@ describe("[CF-I3] atajos del ⌘K por capabilities", () => {
     ["ASSISTANT", capabilitiesFor("ASSISTANT")],
     ["BILLING", capabilitiesFor("BILLING")],
     ["Titular que no atiende", OWNER_NOT_CLINICAL],
-  ])("%s: solo Inicio, Agenda, Pacientes y Caja", (_name, caps) => {
-    expect(hrefs(shortcutsFor(KINE, caps))).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja"]);
+  ])("%s: solo Inicio, Agenda, Pacientes, Caja y Reportes", (_name, caps) => {
+    expect(hrefs(shortcutsFor(KINE, caps))).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja", "/reportes"]);
   });
 
   it("sin caps falla cerrado (como navFor)", () => {

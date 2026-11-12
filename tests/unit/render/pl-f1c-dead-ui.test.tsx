@@ -70,11 +70,18 @@ describe("[PL-F1c] /reportes", () => {
     expect(() => src("app/(app)/reportes/loading.tsx")).toThrow();
   });
 
-  it("Plataforma no muestra los chips «Reportes» ni «Evoluciones» (Evoluciones vuelve con EV2)", () => {
-    expect(MODULE_LABEL.reportes).toBeNull();
+  it("Plataforma no muestra el chip «Evoluciones» (vuelve con EV2)", () => {
     expect(MODULE_LABEL.evoluciones).toBeNull();
-    const chips = visibleModuleChips(["agenda", "evoluciones", "reportes", "planes"]);
+    const chips = visibleModuleChips(["agenda", "evoluciones", "planes"]);
     expect(chips.map((c) => c.label)).toEqual(["Agenda", "Planes de tratamiento"]);
+  });
+
+  // BC1 C-REP6: Reportes es una pantalla real desde BC1 → Plataforma vuelve a mostrar su chip (`MODULE_LABEL` de
+  // `components/plataforma/tenants/labels.ts`; arrancó como `it.fails` y lo dio vuelta el integrador de W1).
+  it("[REP-M9] Plataforma muestra el chip «Reportes»", () => {
+    expect(MODULE_LABEL.reportes).toBe("Reportes");
+    const chips = visibleModuleChips(["agenda", "evoluciones", "reportes", "planes"]);
+    expect(chips.map((c) => c.label)).toEqual(["Agenda", "Reportes", "Planes de tratamiento"]);
   });
 });
 

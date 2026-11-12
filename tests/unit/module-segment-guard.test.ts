@@ -58,7 +58,6 @@ const LAYOUTS: Array<[string, Layout]> = [
   ["seguimiento (sesiones)", SeguimientoLayout],
   ["biblioteca (ejercicios)", BibliotecaLayout],
   ["terapia-manual (ejercicios)", TerapiaManualLayout],
-  ["reportes (reportes)", ReportesLayout],
   // EV1-E2: /planes (S21) entra al mismo describe.each: General → /dashboard, Kine FREE ya trae `planes`.
   ["planes (planes)", PlanesLayout],
 ];
@@ -114,6 +113,18 @@ describe("guards de segmento por módulo", () => {
       const el = await Layout({ children: CHILD });
       expect(el.props.children).toBe(CHILD);
     });
+  });
+
+  // BC1 C-REP6 (decisión 14): /reportes ya no es solo Kine; lo tiene todo consultorio. Solo frena si Plataforma lo
+  // deshabilitó a mano (`module-wall-revoked.test.ts`).
+  it("[REP-M6] /reportes: General y Kine, cualquier plan → children; sin actor no-op", async () => {
+    for (const e of [GENERAL, GENERAL_INDIVIDUAL, KINE_FREE, KINE_CONSULTORIO, KINE_CLINICA]) {
+      session.actor = actorWith(e);
+      const el = await ReportesLayout({ children: CHILD });
+      expect(el.props.children).toBe(CHILD);
+    }
+    session.actor = null;
+    expect((await ReportesLayout({ children: CHILD })).props.children).toBe(CHILD);
   });
 
   describe.each(PLAN_LAYOUTS)("%s (módulo de Clínica/Libre)", (_name, Layout) => {
@@ -197,7 +208,7 @@ describe("[VX2-b2] moduleWallFor: matriz completa", () => {
   it("casos de producto: no se le vende Kine a un General; sala → Clínica; plantillas → Consultorio", () => {
     const gen: TenantEntitlements = { vertical: "GENERAL", plan: "INDIVIDUAL", publicBookingEnabled: false, moduleGrants: [], moduleRevokes: [] };
     const kine: TenantEntitlements = { vertical: "KINESIOLOGY", plan: "INDIVIDUAL", publicBookingEnabled: false, moduleGrants: [], moduleRevokes: [] };
-    for (const m of ["diagnostico", "sesiones", "ejercicios", "planes", "reportes"] as const) {
+    for (const m of ["diagnostico", "sesiones", "ejercicios", "planes"] as const) {
       expect(moduleWallFor({ ...gen, plan: "LIBRE" }, m, BUY)).toBe("redirect");
     }
     expect(moduleWallFor(gen, "salaEspera", NO_BUY)).toEqual({ plan: "CLINICA", canBuy: false });

@@ -187,6 +187,8 @@ function expectedNav(mods: ReadonlySet<TenantModule>, caps: ReadonlySet<Capabili
   // CF2: «Caja» con cualquier capability de cobro, prendido o no el cobro online.
   if (mods.has("facturacion") && (caps.has("billing.manage") || caps.has("billing.collect") || caps.has("billing.collectOwn"))) out.push("/caja");
   if (onlinePayments && caps.has("billing.collect")) out.push("/cobros");
+  // BC1 C-REP6: «Reportes» de todo miembro, con el módulo (todo consultorio salvo que Plataforma lo saque).
+  if (mods.has("reportes")) out.push("/reportes");
   out.push("/configuracion");
   return out;
 }
@@ -382,9 +384,10 @@ describe.skipIf(!RUN)("[QA-M] matriz de routing por plan × vertical × rol", ()
 
   // CF-NAV (§28, decisión 7): Facturación no tiene `clinical.read` → tampoco Planes/Diagnóstico/Seguimiento/Ejercicios.
   // CF4-NAV (§31.4): «Configuración» es de todo miembro (abre en su pestaña personal); antes solo `tenant.admin`.
+  // BC1 C-REP6: los menús literales suman «Reportes» antes de Configuración (todo miembro, todo consultorio).
   it("[QA-M] literal 7: menú de Facturación en Clínica Kine: sin Sala (no recepciona), sin lo clínico, con Cobros y Configuración", async () => {
     asUser(cell("CLINICA", "KINESIOLOGY").users.BILLING!);
-    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja", "/cobros", "/configuracion"]);
+    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja", "/cobros", "/reportes", "/configuracion"]);
   });
 
   it("[CF-I2] literal 7b: la Secretaría en Clínica Kine rebota de las cinco pantallas clínicas; el Profesional entra", async () => {
@@ -394,14 +397,14 @@ describe.skipIf(!RUN)("[QA-M] matriz de routing por plan × vertical × rol", ()
     }
     asUser(cell("CLINICA", "KINESIOLOGY").users.ASSISTANT!);
     // CF4-NAV: + «Configuración» (todo miembro).
-    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/sala", "/pacientes", "/caja", "/cobros", "/configuracion"]);
+    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/sala", "/pacientes", "/caja", "/cobros", "/reportes", "/configuracion"]);
   });
 
   it("[QA-M] literal 8: menú del Titular en Individual General: solo el núcleo + Cobros + Configuración; sin cobros online, sin Cobros", async () => {
     asUser(cell("INDIVIDUAL", "GENERAL").users.OWNER_CLIN!);
-    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja", "/cobros", "/configuracion"]);
+    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja", "/cobros", "/reportes", "/configuracion"]);
     process.env.MP_CONNECT_MODE = "off";
-    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja", "/configuracion"]);
+    expect(await realNav()).toEqual(["/dashboard", "/agenda", "/pacientes", "/caja", "/reportes", "/configuracion"]);
   });
 
   // ── (b) menú, la matriz completa, con y sin cobros online ─────────────────────────────────────────────────────────

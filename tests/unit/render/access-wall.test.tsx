@@ -11,8 +11,15 @@ describe("[VX2-b2] AccessWall", () => {
   it("título «{Módulo} está en el plan {Plan}» con los nombres que ve el consultorio", () => {
     expect(accessWallTitle("salaEspera", "CLINICA")).toBe("Sala de espera está en el plan Clínica");
     expect(accessWallTitle("plantillas", "CONSULTORIO")).toBe("Plantillas de plan está en el plan Consultorio");
-    // Sin nombre en «Plan y uso» → genérico, nunca la clave interna.
-    expect(accessWallTitle("reportes", "CLINICA")).toBe("Este módulo está en el plan Clínica");
+    // Sin nombre en «Plan y uso» → genérico, nunca la clave interna. (BC1: `reportes` ya tiene nombre; `evaluaciones` no.)
+    expect(accessWallTitle("evaluaciones", "CLINICA")).toBe("Este módulo está en el plan Clínica");
+  });
+
+  // BC1 C-REP6: con nombre en «Plan y uso», el muro lo nombra (en la práctica solo se ve revocado: lo tienen todos).
+  it("[REP-M5] el muro nombra «Reportes»", async () => {
+    const { accessWallDisabledTitle } = await import("@/components/ui/access-wall");
+    expect(accessWallTitle("reportes", "CLINICA")).toBe("Reportes está en el plan Clínica");
+    expect(accessWallDisabledTitle("reportes")).toBe("Reportes no está habilitado");
   });
 
   it("con `account.billing` → «Ver planes» a la pestaña Plan y uso, un solo h1", () => {
@@ -53,7 +60,7 @@ describe("[AS-1p] AccessWall de un módulo deshabilitado a mano", () => {
     expect(html).toContain("Módulo no habilitado"); // T3-Z B6
     expect(html).toContain(accessWallDisabledTitle("planes"));
     expect(accessWallDisabledTitle("planes")).toBe("Planes de tratamiento no está habilitado");
-    expect(accessWallDisabledTitle("reportes")).toBe("Este módulo no está habilitado");
+    expect(accessWallDisabledTitle("evaluaciones")).toBe("Este módulo no está habilitado");
     expect(html).toContain('href="/configuracion?tab=soporte"');
     expect(html).toContain('href="/dashboard"');
     expect(html).not.toContain("Ver planes");

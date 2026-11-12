@@ -309,6 +309,11 @@ const securityHeaders = [
 // --- Renderers de la historia clínica (FC-1c) ------------------------------
 // Exportados para `tests/unit/hc-heavy-deps.test.ts` (fija que sigan acá).
 export const HC_SERVER_EXTERNAL_PACKAGES = ["@react-pdf/renderer", "docx"];
+// BC1 REP-X (C-REP5/C-REP7): ExcelJS arma el .xlsx de Reportes (y en W2 lee el de Importar pacientes) SOLO en el
+// server. Externo por lo mismo que docx: es CJS con jszip/archiver/saxes adentro (~1 MB min) y bundlearlo en la capa
+// RSC lo duplicaría por ruta sin ganar nada; externo, Node lo carga de node_modules y el trazado (`.nft.json`) lo copia
+// a la función (todo lo que usa entra por `require`, no lee archivos sueltos). Guard: `tests/unit/rep-xlsx-guard.test.ts`.
+export const REPORTS_SERVER_EXTERNAL_PACKAGES = ["exceljs"];
 export const HC_PDF_FONTS_GLOB = "./lib/hc-pdf/fonts/**/*";
 // FC-1c (hallazgo del spike): pdfkit 0.20 carga las métricas de Helvetica con `require("#standard-fonts/Helvetica")`
 // (un `imports` de su package.json) y el trazado de Next 14 no sigue esos specifiers: el `.nft.json` de la ruta salía
@@ -441,7 +446,7 @@ const nextConfig = {
     // (`.nft.json`) copia los paquetes a la función. Verificado en el spike local (`app/api/hc-spike`, 18-oct):
     // `next build` + `next start` renderiza el PDF y el .docx, y el .nft.json de la ruta lleva react-pdf, yoga,
     // pdfkit, fontkit y docx.
-    serverComponentsExternalPackages: HC_SERVER_EXTERNAL_PACKAGES,
+    serverComponentsExternalPackages: [...HC_SERVER_EXTERNAL_PACKAGES, ...REPORTS_SERVER_EXTERNAL_PACKAGES],
     // FC-1c: el renderer abre las fuentes con `path.join(process.cwd(), "lib/hc-pdf/fonts/…")`, que el trazado
     // estático de Next no sigue: sin esto la función de Vercel sale sin los .ttf y el render tira ENOENT. Lo mismo
     // con las métricas de Helvetica de pdfkit (ver `HC_PDFKIT_STANDARD_FONTS_GLOB`). Las claves son rutas (picomatch

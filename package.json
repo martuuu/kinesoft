@@ -68,6 +68,7 @@
     "@tiptap/react": "3.31.4",
     "clsx": "^2.1.1",
     "docx": "9.8.1",
+    "exceljs": "4.4.0",
     "framer-motion": "^11.18.2",
     "mammoth": "1.13.0",
     "mercadopago": "^2.0.15",

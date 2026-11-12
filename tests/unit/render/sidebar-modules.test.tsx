@@ -82,7 +82,7 @@ const activeHrefs = (html: string) =>
     .filter((a) => a.includes('aria-current="page"'))
     .map((a) => (a.match(/href="([^"]+)"/)?.[1] ?? "").replace(/&amp;/g, "&"));
 
-// PL-F1b: «Reportes» salió del nav (placeholder sin funcionalidad); se sigue afirmando que no aparece.
+// BC1 C-REP6: «Reportes» vuelve al nav para todo consultorio (PL-F1b lo había sacado cuando era un placeholder).
 // CF4-NAV (§31.4): «Diagnóstico» también salió, para todos (se afirma aparte).
 const KINE_ONLY = ["Seguimiento", "Ejercicios", "Terapia Manual"];
 
@@ -92,7 +92,7 @@ beforeEach(() => {
 });
 
 describe("[EV0-EV-S] sidebar por módulos", () => {
-  it("consultorio General: sin Diagnóstico/Seguimiento/Ejercicios/Terapia Manual/Reportes", () => {
+  it("consultorio General: sin Diagnóstico/Seguimiento/Ejercicios/Terapia Manual", () => {
     const html = sidebar(GENERAL, "OWNER");
     for (const label of KINE_ONLY) expect(html, label).not.toContain(`>${label}<`);
     for (const label of ["Inicio", "Agenda", "Sala de espera", "Pacientes", "Configuración"])
@@ -113,8 +113,16 @@ describe("[EV0-EV-S] sidebar por módulos", () => {
         "/terapia-manual",
       ])
     );
-    expect(html).not.toContain(">Reportes<");
-    expect(hrefs(html)).not.toContain("/reportes");
+  });
+
+  it("[REP-M8] «Reportes» en el sidebar y el topbar de todo miembro, General y Kine", () => {
+    for (const m of [GENERAL, KINE_PRO])
+      for (const r of ["OWNER", "ADMIN", "PRACTITIONER", "ASSISTANT", "BILLING"] as const) {
+        const html = sidebar(m, r);
+        expect(html, r).toContain(">Reportes<");
+        expect(hrefs(html), r).toContain("/reportes");
+        expect(hrefs(topbar(m, r)), r).toContain("/reportes");
+      }
   });
 
   it("BILLING no ve Sala de espera (no tiene agenda.reception); PRACTITIONER sí", () => {

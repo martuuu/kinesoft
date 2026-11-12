@@ -24,6 +24,7 @@ import {
   IconMenu,
 } from "@/components/ui/icons";
 import { IconWallet } from "@/components/ui/icon-wallet";
+import { IconReport } from "@/components/ui/icon-report";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { navFit, navFor, type NavIconKey, type NavItem } from "@/lib/nav";
 import type { Capability } from "@/lib/capabilities";
@@ -56,6 +57,7 @@ export const NAV_ICONS: Record<NavIconKey, ComponentType<{ size?: number }>> = {
   bookmark: IconBookmark,
   tag: IconTag,
   wallet: IconWallet,
+  report: IconReport,
 };
 
 export const CONFIG_HREF = "/configuracion";

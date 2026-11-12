@@ -22,8 +22,43 @@ export class CsvParseError extends Error {
 
 export type CsvRecord = { line: number; cells: string[] };
 
+export type CsvDelimiter = "," | ";";
+
+/**
+ * Opciones ADITIVAS (BC1 IMP-MAP, import de pacientes). Sin opciones el parser es exactamente el
+ * de siempre (catálogo): coma y comillas estrictas.
+ * - `delimiter`: `;` es lo que exporta Excel en castellano (la coma es el separador decimal).
+ * - `lenientQuotes`: las planillas de los consultorios traen apodos entre comillas sin escapar
+ *   (`Juan "Pepe"`); rechazar las 6.000 filas por una comilla es peor que leerla literal. Una `"` en
+ *   medio de un campo sin comillas es texto; dentro de un campo entre comillas, una `"` cierra solo si
+ *   la sigue el separador, un fin de línea o el fin del archivo (si no, es texto); texto después de
+ *   cerrar se agrega al campo. Las comillas sin cerrar al final del archivo siguen siendo error.
+ */
+export type CsvParseOptions = { delimiter?: CsvDelimiter; lenientQuotes?: boolean };
+
+/**
+ * Separador del archivo según la PRIMERA línea (fuera de comillas): `;` solo si hay más `;` que `,`.
+ * Un encabezado drapp/genérico no tiene ninguno de los dos dentro de los nombres de columna.
+ */
+export function detectCsvDelimiter(text: string): CsvDelimiter {
+  let commas = 0;
+  let semis = 0;
+  let quoted = false;
+  for (let i = text.charCodeAt(0) === 0xfeff ? 1 : 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (ch === "\n" || ch === "\r") break;
+    else if (ch === ",") commas++;
+    else if (ch === ";") semis++;
+  }
+  return semis > commas ? ";" : ",";
+}
+
 /** Tokeniza el texto en registros. Ignora el BOM y los registros vacíos. */
-export function parseCsv(text: string): CsvRecord[] {
+export function parseCsv(text: string, options: CsvParseOptions = {}): CsvRecord[] {
+  const delimiter = options.delimiter ?? ",";
+  const lenient = options.lenientQuotes === true;
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   const out: CsvRecord[] = [];
   let cells: string[] = [];
@@ -49,9 +84,18 @@ export function parseCsv(text: string): CsvRecord[] {
     const ch = src[i];
     if (quoted) {
       if (ch === '"') {
-        if (src[i + 1] === '"') {
+        const next = src[i + 1];
+        if (next === '"') {
           cell += '"';
           i++;
+        } else if (
+          lenient &&
+          next !== undefined &&
+          next !== delimiter &&
+          next !== "\n" &&
+          next !== "\r"
+        ) {
+          cell += '"'; // comilla sin escapar dentro del campo: texto
         } else {
           quoted = false;
         }
@@ -63,11 +107,13 @@ export function parseCsv(text: string): CsvRecord[] {
     }
     if (ch === '"') {
       if (cell !== "" || wasQuoted) {
-        throw new CsvParseError("comilla en medio de un campo sin comillas", line);
+        if (!lenient) throw new CsvParseError("comilla en medio de un campo sin comillas", line);
+        cell += ch;
+        continue;
       }
       quoted = true;
       wasQuoted = true;
-    } else if (ch === ",") {
+    } else if (ch === delimiter) {
       endCell();
     } else if (ch === "\r" && src[i + 1] === "\n") {
       // CRLF: lo consume el "\n" siguiente.
@@ -76,7 +122,7 @@ export function parseCsv(text: string): CsvRecord[] {
       line++;
       recordLine = line;
     } else {
-      if (wasQuoted) throw new CsvParseError("texto después de cerrar comillas", line);
+      if (wasQuoted && !lenient) throw new CsvParseError("texto después de cerrar comillas", line);
       cell += ch;
     }
   }

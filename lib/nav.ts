@@ -39,7 +39,8 @@ export type NavIconKey =
   | "plans" // IconPlans (Planes)
   | "bookmark" // IconBookmark (Plataforma)
   | "tag" // IconTag (Cobros)
-  | "wallet"; // IconWallet (Caja)
+  | "wallet" // IconWallet (Caja)
+  | "report"; // IconReport (Reportes)
 
 export type NavItem = {
   href: string;
@@ -63,7 +64,7 @@ export type NavItem = {
   onlinePaymentsOnly?: true;
   /**
    * CF4-NAV: la entrada es de todo miembro (sin capability puntual), pero exige caps CONOCIDAS: sin `caps` (`undefined`)
-   * no aparece, igual que una entrada con `capability`. Hoy solo «Configuración».
+   * no aparece, igual que una entrada con `capability`. «Configuración» y, desde BC1, «Reportes».
    */
   memberOnly?: true;
   /**
@@ -105,7 +106,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/planes", label: "Planes", icon: "plans", module: "planes", capability: "clinical.read", shortcut: "Planes" },
   // CF4-NAV (§31.4, Martin 09-nov): «Diagnóstico» salió del nav para todos (sidebar, barra inferior, «Más» y ⌘K). Era
   // un «Próximamente» desde CF (decisión 8) y confundía: el diagnóstico se carga en el perfil del paciente. La ruta
-  // redirige a /dashboard (como /reportes). El MÓDULO `diagnostico` queda en la matriz: de él dependen el grupo
+  // redirige a /dashboard. El MÓDULO `diagnostico` queda en la matriz: de él dependen el grupo
   // «Kinesiología» de las fichas, el diagnóstico del paciente, Configuración → Diagnósticos y la Biblioteca.
   // Seguimiento = sesiones del plan (en General no hay "Sesiones/Seguimiento").
   // PF1.0-a (S3): `chart` (progreso) y no `activity`, que es el de Terapia Manual: eran dos «pulsos» iguales.
@@ -153,9 +154,19 @@ export const NAV_ITEMS: readonly NavItem[] = [
   // TP-3z: ícono propio (`tag`). CF2: sin cobros online (`MP_CONNECT_MODE=off`) no aparece por `onlinePaymentsOnly`
   // (antes `shellNavCaps` sacaba `billing.collect` del shell, y con eso habría escondido «Caja» a la Secretaria).
   { href: "/cobros", label: "Cobros", icon: "tag", capability: "billing.collect", onlinePaymentsOnly: true },
-  // PL-F1b: «Reportes» salió del nav y del ⌘K (regla de Martin: lo que no tiene funcionalidad se saca). La página era
-  // un placeholder («Pendiente para una iteración posterior»); la ruta la redirige a /dashboard. El módulo `reportes`
-  // queda en la matriz; su ícono `chart` lo usa Seguimiento desde PF1.0-a.
+  // BC1 C-REP6: «Reportes» vuelve (PL-F1b lo había sacado cuando era un placeholder). Módulo `reportes` (todas las
+  // verticales y planes, revocable por Plataforma) y `memberOnly`: lo ve todo miembro, incluido el Profesional y la
+  // Secretaria, porque la página recorta por rol (C-REP1: plata solo con `revenueScopeFor`, la Secretaria sin plata).
+  // Va al FINAL, después de Caja y Cobros: `bottomNavFor` completa la barra con los primeros de `navFor`, y antes de
+  // Caja le habría quitado su lugar en un General/Individual (sin Sala); acá cae siempre en «Más».
+  {
+    href: "/reportes",
+    label: "Reportes",
+    icon: "report",
+    module: "reportes",
+    memberOnly: true,
+    shortcut: "Reportes",
+  },
   // El sidebar la ubica en el pie; la entrada es una sola. CF4-NAV (§31.4): la ve TODO miembro. Antes pedía
   // `tenant.admin` y un Profesional sin permisos no tenía cómo llegar a Mi agenda (sus servicios y precios: «no puedo
   // crear un servicio»), solo por «Ayuda y soporte». La página abre en la pestaña personal de cada uno

@@ -88,6 +88,25 @@ const LAYOUTS: Array<[TenantModule, Layout]> = [
   ["salaEspera", SalaLayout],
 ];
 
+// BC1 C-REP6: reportes es de todos los consultorios pero sigue revocable. En un General (antes: redirect, porque era
+// solo Kine) el revoke muestra el muro de Soporte y sin revoke entra.
+describe("[REP-M7] /reportes revocado en un consultorio General", () => {
+  beforeEach(() => {
+    session.actor = null;
+  });
+  it("[REP-M7] General Individual: revocado → AccessWall disabled; sin revoke → children", async () => {
+    const gen = (moduleRevokes: TenantModule[]) => kine({ vertical: "GENERAL", plan: "INDIVIDUAL", moduleRevokes });
+    expect(moduleWallFor(gen(["reportes"]), "reportes", BUY)).toEqual({ disabled: true });
+    expect(moduleWallFor(gen([]), "reportes", BUY)).toBe("ok");
+    session.actor = { tenantId: "t-1", userId: "u-1", entitlements: gen(["reportes"]), membership: OWNER, support: null };
+    const off = await ReportesLayout({ children: "contenido" });
+    expect(off.type).toBe(AccessWall);
+    expect(off.props).toEqual({ module: "reportes", disabled: true });
+    session.actor = { tenantId: "t-1", userId: "u-1", entitlements: gen([]), membership: OWNER, support: null };
+    expect((await ReportesLayout({ children: "contenido" })).props.children).toBe("contenido");
+  });
+});
+
 describe("[AS-1p] los 7 layouts del muro con el módulo revocado", () => {
   beforeEach(() => {
     session.actor = null;

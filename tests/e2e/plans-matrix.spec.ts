@@ -90,7 +90,8 @@ test("[QA-E] muros por URL directa: /sala en Individual → muro «… en el pla
   const pf = readPlansFixture();
   const g = await loginAs(browser, pf.general.owner);
   try {
-    for (const seg of ["/diagnostico", "/planes", "/seguimiento", "/biblioteca", "/terapia-manual", "/reportes"]) {
+    // BC1 C-REP6: /reportes salió de esta lista (es de todo consultorio; su E2E es de REP-U).
+    for (const seg of ["/diagnostico", "/planes", "/seguimiento", "/biblioteca", "/terapia-manual"]) {
       await g.page.goto(seg);
       await expect(g.page, seg).toHaveURL(/\/dashboard$/);
       await expect(g.page.locator("#access-wall-title")).toHaveCount(0);

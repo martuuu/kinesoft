@@ -31,8 +31,8 @@ export const SUBSCRIPTION_STATUS_LABEL: Record<SubscriptionStatus, string> = {
 
 /**
  * Nombre visible de cada módulo (chips del detalle). `null` = no se muestra el chip (PL-F1c, regla de Martin del
- * 16-oct «lo que quede sin funcionalidad, se quita»): `reportes` era una pantalla placeholder (ahora redirige a
- * /dashboard) y `evoluciones` no tiene pantalla hasta EV2 — cuando EV2 exista, vuelve a «Evoluciones». Mismo
+ * 16-oct «lo que quede sin funcionalidad, se quita»): `evoluciones` no tiene pantalla hasta EV2 (`reportes` volvió en
+ * BC1, C-REP6) — cuando EV2 exista, vuelve a «Evoluciones». Mismo
  * criterio que `MODULE_UI_LABEL` de `lib/saas-billing-view.ts` (lo que ve el consultorio en «Plan y uso»).
  */
 export const MODULE_LABEL: Record<TenantModule, string | null> = {
@@ -46,7 +46,7 @@ export const MODULE_LABEL: Record<TenantModule, string | null> = {
   salas: "Salas",
   salaEspera: "Sala de espera",
   turneroPublico: "Turnos online",
-  reportes: null,
+  reportes: "Reportes",
   planes: "Planes de tratamiento",
   sesiones: "Sesiones",
   diagnostico: "Diagnóstico",
