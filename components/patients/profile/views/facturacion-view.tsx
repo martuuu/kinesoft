@@ -10,7 +10,16 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { StepUpProvider } from "@/components/account/step-up-modal";
 import { rememberPaymentMethod } from "@/components/billing/payment-method-picker";
-import { CollectForm, validateCollect } from "@/components/agenda/booking-drawer/collect-modal";
+import {
+  CollectForm,
+  CopagoPatientModal,
+  useCopagoPayerChoice,
+  validateCollect,
+  withInsurerToggle,
+  type CollectInsurer,
+} from "@/components/agenda/booking-drawer/collect-modal";
+import { copagoPayerUiFor, insurerCoversRow, payerFactsFromFacturacion } from "@/components/agenda/booking-drawer/copago-payer";
+import { COPAGO_PAYER_COPY, canSetCopagoPayer } from "@/lib/booking-insurer-defer-logic";
 import { setBookingInsurerPaid, setBookingCopagoPaid } from "@/lib/bookings";
 import { isPublicReservation } from "@/lib/booking-capacity";
 import {
@@ -199,8 +208,16 @@ function CopagoCell({
   onUndo,
   onReceipt,
   onMoney,
+  covers = false,
+  onToPatient,
 }: {
   amountCents: number;
+  /**
+   * F2-U: copago $ 0 con OS real y sin cobrar (`insurerCoversRow`): dice «Lo cubre la obra social». Con
+   * `onToPatient` (el viewer puede, `canSetCopagoPayer`), «Cobrar al paciente» lo vuelve a «Por cobrar» con un monto.
+   */
+  covers?: boolean;
+  onToPatient?: () => void;
   /** TP-3f2: Σ de señas PAID (`Booking.onlineDepositCents`). */
   depositCents?: number;
   view: CopagoCollectView;
@@ -257,7 +274,16 @@ function CopagoCell({
         </span>
       ) : label ? (
         <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--navy-500)" }}>{label}</span>
+      ) : covers ? (
+        <span data-testid="fact-insurer-covers" style={{ fontSize: 10.5, fontWeight: 700, color: "var(--navy-500)" }}>
+          {COPAGO_PAYER_COPY.insurerCovers}
+        </span>
       ) : null}
+      {!view.label && covers && onToPatient && (
+        <button type="button" onClick={onToPatient} disabled={pending} className="k-tap-m" data-testid="fact-to-patient" style={ACTION_PILL}>
+          {COPAGO_PAYER_COPY.patientOption}
+        </button>
+      )}
       {/* Con seña, junto a «Cobrar» se lee cuánto falta (sin seña el botón solo, como antes de T5). */}
       {view.action === "collect" && depositCents > 0 && label && (
         <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--navy-500)" }}>{label}</span>
@@ -388,6 +414,13 @@ function FacturacionViewInner({
   const canCollect = (b: PatientBookingFull) =>
     !caps || canCollectCopago(caps, billingAccess?.practitionerId ?? null, b.practitionerId);
   const canInsurer = !caps || canConfirmInsurer(caps);
+  // F2-U: «Lo paga la obra social» / «Cobrar al paciente». Falla cerrado sin `billingAccess` (lo pasan los dos
+  // callers del perfil): una opción nueva no se ofrece «por las dudas», a diferencia de los toggles de antes de T3.
+  const canPayer = (b: PatientBookingFull) => caps != null && canSetCopagoPayer(caps, billingAccess?.practitionerId ?? null, b.practitionerId);
+  const payerUi = collecting ? copagoPayerUiFor(payerFactsFromFacturacion(collecting), canPayer(collecting)) : null;
+  const payer = useCopagoPayerChoice(collecting?.id ?? null, payerUi, save);
+  // F2-U: el turno cuyo «Cobrar al paciente» está abierto.
+  const [toPatient, setToPatient] = useState<PatientBookingFull | null>(null);
 
   if (loading || bookings === null) {
     return (
@@ -464,12 +497,32 @@ function FacturacionViewInner({
     setCollecting(b);
   };
   const closeCollect = () => {
-    if (!saving) setCollecting(null);
+    if (!saving && !payer.busy) setCollecting(null);
   };
+  /** F2-U: lo que devolvió el server (copago nuevo y versión nueva) en la fila; el saldo se re-pide como tras cobrar. */
+  const applyPayer = (b: PatientBookingFull, d: { updatedAt: string; copagoCents: number }) => {
+    patchBooking(b.id, { copagoCents: d.copagoCents, updatedAt: new Date(d.updatedAt) });
+    onBillingChanged?.();
+  };
+  const payerStale = () => toast.warning("El turno cambió en otra sesión", { description: "Recargá la página para ver lo último." });
   // Cobrar ya no es optimista (T3-Z M1): el modal espera al server como en el drawer y /sala, y el toast dice el monto
   // y el medio. Antes cerraba al toque y, si el server rechazaba (MP, permiso, stale), el «Pagado» se deshacía solo.
   const submitCollect = async () => {
-    if (!collecting || saving) return;
+    if (!collecting || saving || payer.busy) return;
+    if (payer.selected) {
+      const b = collecting;
+      await payer.submitInsurer(b, {
+        onOk: (d) => {
+          applyPayer(b, d);
+          setCollecting(null);
+        },
+        onStale: () => {
+          payerStale();
+          setCollecting(null);
+        },
+      });
+      return;
+    }
     const v = validateCollect(method);
     if (!v.ok) {
       setMethodError(v.error);
@@ -570,6 +623,8 @@ function FacturacionViewInner({
               canCollect(b)
             )}
             pending={pending || saving}
+            covers={insurerCoversRow(payerFactsFromFacturacion(b))}
+            onToPatient={canPayer(b) && copagoPayerUiFor(payerFactsFromFacturacion(b), true)?.kind === "patient" ? () => setToPatient(b) : undefined}
             onCollect={() => openCollect(b)}
             onUndo={() => void undoCopago(b)}
             // Quien no cobra ese turno tampoco ve sus cobros online (`getBookingOnlineCharges`, mismo criterio).
@@ -646,11 +701,31 @@ function FacturacionViewInner({
       onMethod={(m) => {
         setMethod(m);
         setMethodError(null);
+        payer.setSelected(false);
       }}
       error={methodError}
-      saving={saving}
+      saving={saving || payer.busy}
       onClose={closeCollect}
       onConfirm={() => void submitCollect()}
+      insurer={withInsurerToggle(payer.insurer, () => {
+        setMethod(null);
+        setMethodError(null);
+      })}
+    />
+  );
+  const patientModal = (
+    <CopagoPatientModal
+      target={toPatient}
+      description={
+        toPatient
+          ? collectModalDescription({ patientName: patientName ?? "", serviceName: toPatient.serviceName, scheduledFor: toPatient.scheduledFor })
+          : undefined
+      }
+      onClose={() => setToPatient(null)}
+      onSaved={(d) => {
+        if (toPatient) applyPayer(toPatient, d);
+      }}
+      onStale={payerStale}
     />
   );
 
@@ -687,6 +762,7 @@ function FacturacionViewInner({
         {linksCard}
         {footnote}
         {collectModal}
+        {patientModal}
         {receiptModal}
       </div>
     );
@@ -713,6 +789,7 @@ function FacturacionViewInner({
       {linksCard}
       {footnote}
       {collectModal}
+      {patientModal}
       {receiptModal}
     </div>
   );
@@ -733,9 +810,12 @@ export function FacturacionCollectModal({
   saving,
   onClose,
   onConfirm,
+  insurer = null,
 }: {
   /** null = cerrado (el Modal queda montado para la animación de salida). */
   collecting: PatientBookingFull | null;
+  /** F2-U: «Lo paga la obra social» (`CollectForm`). */
+  insurer?: CollectInsurer | null;
   patientName?: string;
   method: PaymentMethod | null;
   onMethod: (m: PaymentMethod) => void;
@@ -770,6 +850,7 @@ export function FacturacionCollectModal({
           saving={saving}
           onCancel={onClose}
           onConfirm={onConfirm}
+          insurer={insurer}
         />
       )}
     </Modal>

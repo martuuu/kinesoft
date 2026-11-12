@@ -1,0 +1,61 @@
+/* F2-U (12-nov) · «Lo paga la obra social» en el modal de cobro. Va APARTE de los chips del medio de pago
+   (`payment-method-picker`) a propósito: no es un medio, no entra plata y no se recuerda como «último». Mismo dibujo de
+   píldora de 44 px (target táctil de la recepción) para que se lea como una opción más del mismo modal. */
+.payer {
+  display: grid;
+  gap: 8px;
+}
+.payerLegend {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--navy-900);
+}
+.chip {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 30, 51, 0.14);
+  background: var(--card-bg);
+  color: var(--navy-900);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.chip:hover {
+  border-color: var(--sky-500);
+}
+/* El anillo del sistema; el outline nativo no se apaga (ratchet de ui-ratchets). */
+.chip:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.chip[aria-pressed="true"] {
+  border-color: var(--sky-700);
+  background: var(--sky-700);
+  color: #fff;
+}
+.chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+/* Motivo por el que no se puede (P2: falta el arancel o la OS no está en el listado), con el link al lugar. */
+.blocked {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--navy-500);
+}

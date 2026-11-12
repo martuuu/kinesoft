@@ -10,6 +10,10 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { setBookingCopagoPaid } from "@/lib/bookings";
 import type { Capability } from "@/lib/capabilities";
+import type { PaymentStatus } from "@prisma/client";
+import { COPAGO_PAYER_COPY, canSetCopagoPayer, withCopagoPayer } from "@/lib/booking-insurer-defer-logic";
+import type { CopagoPayerOk } from "@/lib/booking-insurer-defer-types";
+import { copagoPayerUiFor, insurerCoversRow, payerFactsFromAgendaRow, type AgendaPayerRow } from "./copago-payer";
 import { COLLECT_COPY, UNDO_COLLECT_CONFIRM, copagoCollectView } from "@/lib/booking-collect";
 import type { PaymentMethod } from "@/lib/payment-method";
 import { isStaleError } from "@/lib/reception-view-state";
@@ -20,6 +24,8 @@ import type { DrawerBooking } from "./types";
 // T3d-1r: el modal (y el picker de medios) es un chunk aparte. El drawer ya es diferido, pero sin esto el picker
 // viajaba con el drawer a cada apertura de turno aunque nadie cobre; /agenda estaba en 172,2 de 180 kB.
 const CollectModal = dynamic(() => import("./collect-modal").then((m) => m.CollectModal), { ssr: false });
+// F2-U: «Cobrar al paciente $X» vive en el mismo chunk diferido que el modal de cobro (baja al primer toque).
+const CopagoPatientModal = dynamic(() => import("./collect-modal").then((m) => m.CopagoPatientModal), { ssr: false });
 
 const NO_CAPS: ReadonlySet<Capability> = new Set();
 
@@ -51,8 +57,18 @@ export const COPAGO_PLAN_HINT = "Es la cuota de la sesión del plan: se cambia d
  * El estado y la acción del cobro (`copagoCollectView`) viven en `lib/booking-collect.ts` desde T3-Z (A3): los
  * comparte Facturación, que antes decía otra cosa sobre el mismo cobro.
  */
-/** Lo que devolvió el server tras cobrar/deshacer, hasta que la agenda traiga una fila igual o más nueva. */
-type CopagoOverride = { id: string; paymentStatus: "PAID" | "UNPAID"; copagoPaymentMethod: PaymentMethod | null; updatedAt: string };
+/**
+ * Lo que devolvió el server tras cobrar/deshacer (o pasar el cobro a la OS y volverlo, F2-U), hasta que la agenda
+ * traiga una fila más nueva. `paymentStatus` es el de la fila: F2 no lo cambia (un FAILED sigue FAILED). `copagoCents`
+ * solo viene en un cambio de F2.
+ */
+type CopagoOverride = {
+  id: string;
+  paymentStatus: PaymentStatus | undefined;
+  copagoPaymentMethod: PaymentMethod | null;
+  updatedAt: string;
+  copagoCents?: number;
+};
 
 /** Cambio de cobro ya confirmado por el server, para que el drawer lo propague (ver `onCopagoChanged`). */
 export type CopagoChange = CopagoOverride;
@@ -94,14 +110,24 @@ export function BillingRows({
     setModalMounted(true);
     setCollecting(true);
   };
+  // F2-U: «Cobrar al paciente» (reverso de «Lo paga la obra social»), montado al primer toque como el de cobro.
+  const [toPatient, setToPatient] = useState(false);
+  const [patientMounted, setPatientMounted] = useState(false);
+  const openToPatient = () => {
+    setPatientMounted(true);
+    setToPatient(true);
+  };
   const [busy, setBusy] = useState(false);
   // La agenda le pasa al drawer la fila viva pero con el `updatedAt` que se vio al abrir (SV09, agenda-client): sin
   // esto, después de cobrar la fila seguiría diciendo «Por cobrar» y «Deshacer» saldría con la versión vieja (stale).
   // Mismo criterio que el `receptionResult` del drawer: se descarta cuando la fila del padre es igual o más nueva.
   const [override, setOverride] = useState<CopagoOverride | null>(null);
+  // `<=` y no `<` (F2-U): el drawer adopta el `updatedAt` del cambio (`onCopagoChanged`) pero no el `copagoCents`, así
+  // que con `<` la fila volvía al copago viejo apenas el drawer propagaba la versión. Con la misma versión, lo que dijo
+  // el server en esa versión es la verdad; una fila MÁS nueva del padre sigue ganando.
   const booking: DrawerBooking =
-    override && override.id === bookingProp.id && new Date(bookingProp.updatedAt).getTime() < new Date(override.updatedAt).getTime()
-      ? { ...bookingProp, ...override }
+    override && override.id === bookingProp.id && new Date(bookingProp.updatedAt).getTime() <= new Date(override.updatedAt).getTime()
+      ? { ...bookingProp, ...stripUndefined(override) }
       : bookingProp;
   // [TP-3c] «Pagado por Mercado Pago» sin «Deshacer cobro» (C-TP10): el webhook marca PAID con medio MERCADO_PAGO y
   // SIN quién cobró, pero el cable de la agenda no trae `copagoCollectedById` (sumarlo costaba bytes en cada fila). Lo
@@ -116,6 +142,23 @@ export function BillingRows({
   const applyChange = (c: CopagoOverride) => {
     setOverride(c);
     onCopagoChanged?.(c);
+  };
+
+  // F2-U: «Lo paga la obra social» / «Cobrar al paciente». La agenda pasa el `BookingDTO` entero (con `insurerKey`). El
+  // gate es el del server (`canSetCopagoPayer`, P1).
+  const payerFacts = payerFactsFromAgendaRow(booking as DrawerBooking & AgendaPayerRow);
+  const canPayer = canSetCopagoPayer(caps, viewerPractitionerId, booking.practitionerId);
+  const covers = insurerCoversRow(payerFacts);
+  const payerUi = copagoPayerUiFor(payerFacts, canPayer);
+  const onPayerChanged = (r: CopagoPayerOk) => {
+    const next = withCopagoPayer(booking, r);
+    applyChange({
+      id: booking.id,
+      paymentStatus: booking.paymentStatus,
+      copagoPaymentMethod: booking.copagoPaymentMethod ?? null,
+      updatedAt: next.updatedAt,
+      copagoCents: next.copagoCents,
+    });
   };
 
   const onCollected = (r: CollectResult) =>
@@ -187,6 +230,18 @@ export function BillingRows({
             {COPAGO_PLAN_HINT}
           </span>
         )}
+        {!view.label && covers && (
+          // F2-U: copago $ 0 con OS real y sin cobrar (pasado a la OS o copago 0 por convenio: 3A no los distingue). La
+          // parte de la OS queda pendiente en Facturación; «Cobrar al paciente» lo vuelve a «Por cobrar» con un monto.
+          <span data-testid="copago-insurer" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--navy-500)" }}>{COPAGO_PAYER_COPY.insurerCovers}</span>
+            {payerUi?.kind === "patient" && (
+              <button type="button" onClick={openToPatient} className="k-tap-m" style={miniGhostBtn}>
+                {COPAGO_PAYER_COPY.patientOption}
+              </button>
+            )}
+          </span>
+        )}
         {view.label && (
           <span
             data-testid="copago-collect"
@@ -211,13 +266,33 @@ export function BillingRows({
       {money}
       {/* Se monta al primer «Cobrar» (recién ahí baja el chunk) y queda montado para la animación de salida. */}
       {modalMounted && (
-        <CollectModal booking={collecting ? booking : null} practitionerName={practitionerName} onClose={() => setCollecting(false)} onSaved={onCollected} />
+        <CollectModal
+          booking={collecting ? booking : null}
+          practitionerName={practitionerName}
+          onClose={() => setCollecting(false)}
+          onSaved={onCollected}
+          canSetPayer={canPayer}
+          onPayerSaved={onPayerChanged}
+        />
+      )}
+      {patientMounted && (
+        <CopagoPatientModal
+          target={toPatient ? booking : null}
+          description={booking.patientName}
+          onClose={() => setToPatient(false)}
+          onSaved={onPayerChanged}
+        />
       )}
       {booking.title && <Row label={diagnostico ? "Diagnóstico" : "Motivo"}>{booking.title}</Row>}
       {booking.description && <Row label="Descripción">{booking.description}</Row>}
       {booking.notes && <Row label="Notas">{booking.notes}</Row>}
     </>
   );
+}
+
+/** El override sin claves `undefined` (un cambio de cobro no trae `copagoCents` y no tiene que pisar el de la fila). */
+function stripUndefined<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
 export function Row({ label, children }: { label: string; children: React.ReactNode }) {

@@ -296,7 +296,15 @@ export function BookingDrawer({
       }
     }
     if (copagoResult && copagoResult.id === bookingProp.id && new Date(b.updatedAt).getTime() < new Date(copagoResult.updatedAt).getTime()) {
-      b = { ...b, paymentStatus: copagoResult.paymentStatus, copagoPaymentMethod: copagoResult.copagoPaymentMethod, updatedAt: copagoResult.updatedAt };
+      // F2R-4: también el copago de «Lo paga la obra social» / «Cobrar al paciente»; sin esto la sección de plata del
+      // drawer seguía mostrando el monto viejo hasta recargar.
+      b = {
+        ...b,
+        paymentStatus: copagoResult.paymentStatus,
+        copagoPaymentMethod: copagoResult.copagoPaymentMethod,
+        updatedAt: copagoResult.updatedAt,
+        ...(copagoResult.copagoCents != null ? { copagoCents: copagoResult.copagoCents } : {}),
+      };
     }
     return b;
   }, [bookingProp, receptionResult, copagoResult]);

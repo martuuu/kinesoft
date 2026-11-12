@@ -1,6 +1,8 @@
 import { canCollectCopago, type Capability } from "@/lib/capabilities";
 import { copagoOwedCents } from "@/lib/copago-owed";
 import { copagoRemainingCents, withCopagoPaid } from "@/lib/booking-collect";
+import { withCopagoPayer } from "@/lib/booking-insurer-defer-logic";
+import { payerGateFromCollect } from "../booking-drawer/copago-payer";
 import type { PaymentMethod } from "@/lib/payment-method";
 import type { BookingDTO } from "../agenda-utils";
 
@@ -72,6 +74,13 @@ type Warn = (title: string, opts: { description: string }) => void;
 export function receptionCollectHandlers(b: BookingDTO, onChanged: OnChanged, warn: Warn) {
   return {
     onSaved: (r: { updatedAt: string; method: PaymentMethod | null }) => onChanged(withCopagoPaid(b, r)),
+    /**
+     * F2-U «Lo paga la obra social»: el modal solo se abre para filas que el viewer cobra (`receptionOwes`), así que con
+     * P1 = «collect» el gate de F2 ya se cumplió (`payerGateFromCollect`). La fila vuelve con copago $ 0 y la versión
+     * nueva (`withCopagoPayer`): sale del chip «Por cobrar» sin esperar el re-listado, igual que tras cobrar.
+     */
+    canSetPayer: payerGateFromCollect(true),
+    onPayerSaved: (r: { updatedAt: string; copagoCents: number }) => onChanged(withCopagoPayer(b, r)),
     onStale: () => {
       warn("El turno cambió en otra sesión", {
         description: `Actualizamos la lista con lo último de ${b.patientName}. Revisalo y reintentá.`,

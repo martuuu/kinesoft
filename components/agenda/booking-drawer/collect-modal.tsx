@@ -1,122 +1,48 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal, ModalActions } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
+import { useSaveAction } from "@/hooks/use-save-action";
 import { setBookingCopagoPaid } from "@/lib/bookings";
-import { COLLECT_COPY, collectImputationLine, collectModalDescription, copagoRemainingCents } from "@/lib/booking-collect";
+import { COPAGO_PAYER_COPY } from "@/lib/booking-insurer-defer-logic";
+import type { CopagoPayerInput, CopagoPayerOk } from "@/lib/booking-insurer-defer-types";
+import { COLLECT_COPY, collectImputationLine, collectModalDescription } from "@/lib/booking-collect";
 import { formatARS } from "@/lib/format";
 import { PAYMENT_METHOD_LABEL, type PaymentMethod } from "@/lib/payment-method";
 import { isStaleError } from "@/lib/reception-view-state";
-import { PaymentMethodPicker, rememberPaymentMethod } from "@/components/billing/payment-method-picker";
+import { rememberPaymentMethod } from "@/components/billing/payment-method-picker";
 import type { DrawerBooking } from "./types";
+import { copagoPayerArgs, copagoPayerUiFor, createPayerKeySlot, payerFactsFromAgendaRow, type AgendaPayerRow } from "./copago-payer";
+import {
+  CollectForm,
+  collectAmountFor,
+  payerSuggestion,
+  setPayer,
+  useCopagoPayerChoice,
+  validateCollect,
+  withInsurerToggle,
+  type CollectResult,
+  type PayerTarget,
+} from "./collect-form";
+import styles from "./collect-modal.module.css";
 
-/** Lo que el modal le devuelve a la fila del drawer: la versión nueva del turno y el medio que guardó el server. */
-export type CollectResult = { updatedAt: string; method: PaymentMethod | null };
-
-/** Marcar sin medio no existe (decisión 5 del 19-oct): el mismo copy que devuelve el server. Puro, para el test. */
-export function validateCollect(
-  method: PaymentMethod | null
-): { ok: true; method: PaymentMethod } | { ok: false; error: string } {
-  return method ? { ok: true, method } : { ok: false, error: COLLECT_COPY.methodRequired };
-}
-
-/**
- * [TP-3c] Lo que cobra el modal del drawer: lo que FALTA = copago − seña pagada por Mercado Pago (`onlineDepositCents`,
- * C-TP10). Es la misma cuenta que valida `setBookingCopagoPaid` en el server; antes iba `deposits: []` y con seña el
- * modal ofrecía el copago entero (la seña se cobraba dos veces). Puro, para el test.
- */
-export function collectAmountFor(booking: Pick<DrawerBooking, "copagoCents" | "onlineDepositCents">): {
-  amountCents: number;
-  depositCents: number;
-} {
-  const depositCents = booking.onlineDepositCents ?? 0;
-  return {
-    amountCents: copagoRemainingCents({ resolvedCopagoCents: booking.copagoCents, onlineDepositCents: depositCents }),
-    depositCents,
-  };
-}
-
-/**
- * Cuerpo del modal (exportado para el render test: el `Modal` monta por portal recién hidratado y en el render de
- * servidor no pinta nada). Mismo layout que «Registrar cobro» de /sala (`desk-pay-modal.tsx`), con `ModalActions`
- * para que bajo 640 px los botones se apilen a 44 px (los chips del picker ya miden 44).
- *
- * `imputation` (T3-Y): la línea «Se imputa a …» de `collectImputationLine`, obligatoria para que ningún caller (drawer
- * o Facturación) la pueda olvidar.
- */
-export function CollectForm({
-  amountCents,
-  depositCents = 0,
-  imputation,
-  method,
-  onMethod,
-  error,
-  saving,
-  onCancel,
-  onConfirm,
-}: {
-  amountCents: number;
-  /**
-   * [TP-3c] Seña ya pagada por Mercado Pago (`onlineDepositCents`). Con seña, `amountCents` es lo que FALTA y el modal
-   * lo dice: sin la línea, «Importe $ 14.000» de un turno de $ 20.000 parecía un error de copago. Opcional: Facturación
-   * y /sala lo pasan cuando lo tengan (TP-3f1/3f2).
-   */
-  depositCents?: number;
-  imputation: string;
-  method: PaymentMethod | null;
-  onMethod: (m: PaymentMethod) => void;
-  error: string | null;
-  saving: boolean;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          gap: 12,
-          padding: "14px 16px",
-          borderRadius: 14,
-          background: "var(--bg-panel)",
-          color: "var(--navy-500)",
-          fontSize: 14,
-        }}
-      >
-        <span>Importe</span>
-        <b style={{ fontSize: 28, fontWeight: 650, lineHeight: 1, color: "var(--navy-900)", fontVariantNumeric: "tabular-nums" }}>
-          {formatARS(amountCents)}
-        </b>
-      </div>
-      {depositCents > 0 && (
-        // Literal acá y no `BOOKING_MONEY_COPY` (lib/online-payments-copy.ts): `CollectForm` viaja estático en
-        // Facturación (`/pacientes/[id]`, techo +0 en T5) y el objeto de copy entero pesaba más que esta línea.
-        <p data-testid="collect-deposit" style={{ margin: 0, fontSize: 13, color: "var(--navy-500)" }}>
-          Seña pagada por Mercado Pago · {formatARS(depositCents)}. Se cobra lo que falta.
-        </p>
-      )}
-      <p data-testid="collect-imputation" style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "var(--navy-900)" }}>
-        {imputation}
-      </p>
-      <PaymentMethodPicker value={method} onChange={onMethod} disabled={saving} error={error} />
-      <p style={{ margin: 0, fontSize: 13, color: "var(--navy-500)" }}>
-        Queda registrado como pagado en el turno, con el medio que elegiste.
-      </p>
-      <ModalActions>
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
-          Cancelar
-        </Button>
-        <Button type="button" variant="primary" onClick={onConfirm} disabled={saving} aria-busy={saving || undefined}>
-          {saving ? "Registrando…" : `Marcar pagado · ${formatARS(amountCents)}`}
-        </Button>
-      </ModalActions>
-    </div>
-  );
-}
+// El cuerpo y lo puro viven en `collect-form.tsx` (F2-U); se re-exportan para los imports de siempre.
+export {
+  CollectForm,
+  CopagoPayerBlockNote,
+  collectAmountFor,
+  useCopagoPayerChoice,
+  useGuardedSaver,
+  validateCollect,
+  withInsurerToggle,
+  type CollectInsurer,
+  type CollectResult,
+  type PayerSaver,
+  type PayerTarget,
+} from "./collect-form";
 
 /**
  * Modal «Registrar cobro» del drawer del turno (T3d-1r, C-AS2; plan §23.4). Va en su propio chunk (`next/dynamic`
@@ -138,6 +64,8 @@ export function CollectModal({
   onClose,
   onSaved,
   onStale,
+  canSetPayer = false,
+  onPayerSaved,
 }: {
   /** null = cerrado (el Modal queda montado para la animación de salida). */
   booking: DrawerBooking | null;
@@ -153,6 +81,17 @@ export function CollectModal({
    * el copy del drawer («Cerrá el turno y abrilo…»), que en una lista no aplica.
    */
   onStale?: () => void;
+  /**
+   * F2-U: ¿el viewer puede pasar ESTE turno a la obra social? (`canSetCopagoPayer` en el drawer; en Recepción
+   * `payerGateFromCollect`). false/ausente = sin la opción.
+   */
+  canSetPayer?: boolean;
+  /**
+   * F2-U: el cobro pasó a la OS (copago del turno en $ 0, `updatedAt` nuevo). Quien lo monta parchea su fila con
+   * `withCopagoPayer`. Sin esto la opción no se ofrece (falla cerrado: un caller que no sabe aplicar el cambio dejaría la
+   * fila en «Por cobrar» hasta recargar).
+   */
+  onPayerSaved?: (r: CopagoPayerOk) => void;
 }) {
   const toast = useToast();
   const [saving, setSaving] = useState(false);
@@ -163,15 +102,36 @@ export function CollectModal({
     setMethod(null);
     setError(null);
   }, [openId]);
+  // F2-U: la agenda le pasa al drawer el `BookingDTO` entero (con `insurerKey`), aunque el tipo del drawer no lo nombre.
+  const payerUi =
+    booking && onPayerSaved ? copagoPayerUiFor(payerFactsFromAgendaRow(booking as DrawerBooking & AgendaPayerRow), canSetPayer === true) : null;
+  const payer = useCopagoPayerChoice(openId, payerUi, useSaveAction());
+  const busy = saving || payer.busy;
 
   const close = useCallback(() => {
-    if (!saving) onClose();
-  }, [saving, onClose]);
+    if (!busy) onClose();
+  }, [busy, onClose]);
 
   const { amountCents, depositCents } = booking ? collectAmountFor(booking) : { amountCents: 0, depositCents: 0 };
 
+  const stale = () => {
+    if (onStale) onStale();
+    else toast.warning("El turno cambió en otra sesión", { description: "Cerrá el turno y abrilo de nuevo para ver lo último." });
+    onClose();
+  };
+
   async function confirm() {
-    if (!booking || saving) return;
+    if (!booking || busy) return;
+    if (payer.selected && onPayerSaved) {
+      await payer.submitInsurer(booking, {
+        onOk: (d) => {
+          onPayerSaved(d);
+          onClose();
+        },
+        onStale: stale,
+      });
+      return;
+    }
     const v = validateCollect(method);
     if (!v.ok) {
       setError(v.error);
@@ -196,9 +156,7 @@ export function CollectModal({
       return;
     }
     if (isStaleError(res.error)) {
-      if (onStale) onStale();
-      else toast.warning("El turno cambió en otra sesión", { description: "Cerrá el turno y abrilo de nuevo para ver lo último." });
-      onClose();
+      stale();
       return;
     }
     toast.error(COLLECT_COPY.collectFailed, { description: res.error });
@@ -221,9 +179,184 @@ export function CollectModal({
           onMethod={(m) => {
             setMethod(m);
             setError(null);
+            payer.setSelected(false);
           }}
           error={error}
-          saving={saving}
+          saving={busy}
+          onCancel={close}
+          onConfirm={() => void confirm()}
+          insurer={withInsurerToggle(payer.insurer, () => {
+            setMethod(null);
+            setError(null);
+          })}
+        />
+      )}
+    </Modal>
+  );
+}
+
+/**
+ * F2-U · cuerpo de «Cobrar al paciente» (exportado para el render test: el `Modal` monta por portal recién hidratado).
+ * El monto arranca con la sugerencia del server (`getCopagoPayerSuggestion`: el copago que regía al pasarlo a la OS o
+ * la escalera de `lib/copago.ts`) y se edita con `MoneyInput` (el control único de montos: `parseMoneyInput`, centavos
+ * exactos, nunca `Number()*100`). P3 = a: la diferencia contra lo que pagó la OS la carga la recepción.
+ */
+export function CopagoPatientForm({
+  amountCents,
+  onAmount,
+  loading,
+  error,
+  saving,
+  onCancel,
+  onConfirm,
+}: {
+  /** null = vacío (o la sugerencia todavía no llegó). */
+  amountCents: number | null;
+  onAmount: (c: number | null) => void;
+  /** La sugerencia está en camino: el campo espera y el botón no manda. */
+  loading: boolean;
+  error: string | null;
+  saving: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const [invalid, setInvalid] = useState(false);
+  const amount = amountCents ?? 0;
+  return (
+    <div style={{ display: "grid", gap: 16 }} data-testid="copago-patient-form">
+      <p className={styles.note}>
+        Lo cubría la obra social. Si pagó menos o no pagó, cargá lo que le toca al paciente: el turno vuelve a «Por cobrar»
+        con ese monto.
+      </p>
+      <MoneyInput
+        label="Monto a cobrarle al paciente"
+        value={amountCents}
+        onChange={onAmount}
+        onInvalidChange={setInvalid}
+        disabled={saving || loading}
+        placeholder={loading ? "Buscando el copago…" : "0"}
+        error={error ?? undefined}
+      />
+      <ModalActions>
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
+          Cancelar
+        </Button>
+        <Button
+          type="button"
+          variant="primary"
+          onClick={onConfirm}
+          disabled={saving || loading || invalid}
+          busy={saving}
+          busyText="Guardando…"
+        >
+          {COPAGO_PAYER_COPY.patientConfirm(formatARS(amount))}
+        </Button>
+      </ModalActions>
+    </div>
+  );
+}
+
+/** Monto válido para el reverso: centavos enteros > 0 (el tope lo valida el server con el mismo zod). */
+export function validatePatientAmount(cents: number | null): { ok: true; cents: number } | { ok: false; error: string } {
+  return cents != null && Number.isInteger(cents) && cents > 0 ? { ok: true, cents } : { ok: false, error: COPAGO_PAYER_COPY.amountInvalid };
+}
+
+/**
+ * F2-U · modal «Cobrar al paciente $X»: el reverso de «Lo paga la obra social» (copago del turno = X > 0). Lo abren la
+ * fila Copago del drawer y la columna Copago de Facturación cuando el turno está «Lo cubre la obra social».
+ *
+ * - Escritura con `useSaveAction` y `errorTo: "none"` (el stale lo avisa quien lo monta), una `idempotencyKey` por
+ *   apertura (`createPayerKeySlot`) y el `updatedAt` de la fila (`copagoPayerArgs`).
+ * - Sin `useConfirm`: no es destructivo (lo contrario se hace con «Cobrar» → «Obra social»).
+ * - La sugerencia es una LECTURA: si falla, el campo queda vacío y se puede cargar a mano.
+ */
+export function CopagoPatientModal({
+  target,
+  description,
+  onClose,
+  onSaved,
+  onStale,
+}: {
+  /** null = cerrado (el Modal queda montado para la animación de salida). */
+  target: PayerTarget | null;
+  description?: string;
+  onClose: () => void;
+  onSaved: (r: CopagoPayerOk) => void;
+  onStale?: () => void;
+}) {
+  const toast = useToast();
+  const save = useSaveAction();
+  const [amount, setAmount] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const slot = useRef(createPayerKeySlot()).current;
+  const openId = target?.id ?? null;
+  useEffect(() => {
+    slot.reset();
+    setAmount(null);
+    setError(null);
+    if (!openId) return;
+    let live = true;
+    setLoading(true);
+    payerSuggestion(openId)
+      .then((r) => {
+        if (live && r.ok && r.data.suggestedCents > 0) setAmount((cur) => cur ?? r.data.suggestedCents);
+      })
+      .catch(() => {
+        // Lectura: sin sugerencia, el campo queda vacío y la recepción carga el monto.
+      })
+      .finally(() => {
+        if (live) setLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [openId, slot]);
+
+  const close = () => {
+    if (!save.busy) onClose();
+  };
+
+  async function confirm() {
+    if (!target || save.busy) return;
+    const v = validatePatientAmount(amount);
+    if (!v.ok) {
+      setError(v.error);
+      return;
+    }
+    const input: CopagoPayerInput = { to: "patient", amountCents: v.cents };
+    const out = await save.run(() => setPayer(...copagoPayerArgs(target, input, slot.keyFor(target.id))), {
+      key: "payer-patient",
+      errorTo: "none",
+    });
+    if (out.kind === "ok") {
+      toast.success(COPAGO_PAYER_COPY.patientDone);
+      onSaved(out.data);
+      onClose();
+      return;
+    }
+    if (out.kind !== "rejected" && out.kind !== "thrown") return;
+    if (isStaleError(out.error)) {
+      if (onStale) onStale();
+      else toast.warning("El turno cambió en otra sesión", { description: "Cerrá el turno y abrilo de nuevo para ver lo último." });
+      onClose();
+      return;
+    }
+    toast.error(COPAGO_PAYER_COPY.patientFailed, { description: out.error });
+  }
+
+  return (
+    <Modal open={target != null} onClose={close} title={COPAGO_PAYER_COPY.patientOption} description={description} width={420}>
+      {target && (
+        <CopagoPatientForm
+          amountCents={amount}
+          onAmount={(c) => {
+            setAmount(c);
+            setError(null);
+          }}
+          loading={loading}
+          error={error}
+          saving={save.busy}
           onCancel={close}
           onConfirm={() => void confirm()}
         />
@@ -231,3 +364,4 @@ export function CollectModal({
     </Modal>
   );
 }
+

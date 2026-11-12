@@ -6,13 +6,15 @@ import { useToast } from "@/components/ui/toast";
 import type { BookingDTO } from "@/components/agenda/agenda-utils";
 import { setBookingCopagoPaid } from "@/lib/bookings";
 import { COLLECT_COPY, collectImputationLine, collectModalDescription, withCopagoPaid } from "@/lib/booking-collect";
+import { withCopagoPayer } from "@/lib/booking-insurer-defer-logic";
 import { formatARS } from "@/lib/format";
 import { PAYMENT_METHOD_LABEL, type PaymentMethod } from "@/lib/payment-method";
 import { isStaleError } from "@/lib/reception-view-state";
 import { SALA_COPY, shortPatientName } from "@/lib/sala-board-state";
 import { canCollectRow, type DeskViewer } from "@/lib/reception-desk-state";
 import { rememberPaymentMethod } from "@/components/billing/payment-method-picker";
-import { CollectForm, collectAmountFor } from "@/components/agenda/booking-drawer/collect-modal";
+import { CollectForm, collectAmountFor, useCopagoPayerChoice, useGuardedSaver, withInsurerToggle } from "@/components/agenda/booking-drawer/collect-form";
+import { copagoPayerUiFor, payerFactsFromAgendaRow, payerGateFromCollect } from "@/components/agenda/booking-drawer/copago-payer";
 
 /** Estados de cobro que ya no deben nada (mismo criterio que `owesCopago`). */
 const SETTLED: ReadonlySet<string> = new Set(["PAID", "AUTHORIZED", "REFUNDED"]);
@@ -53,6 +55,10 @@ export function applyCopagoPaid(row: BookingDTO, updatedAt: Date | string, metho
  * - Se monta como HERMANO de `.desk`, nunca adentro: `.desk` es contenedor de container queries y anclaría el
  *   `position: fixed` del Modal.
  *
+ * - **F2-U «Lo paga la obra social»:** el chip «Obra social» aparte de los medios (`copagoPayerUiFor` con la fila y el
+ *   gate de cobrar esta fila); confirmado, `setBookingCopagoPayer` deja el copago en $ 0 y la fila sale de «Por cobrar»
+ *   con `withCopagoPayer`. Cuerpo y hook en `collect-form.tsx` (sin `useSaveAction`, ver `useGuardedSaver`).
+ *
  * `row` es la fila vigente (el shell la busca en `live.rows` al abrir): su `updatedAt` es el de ahora.
  */
 export function DeskPayModal({
@@ -84,18 +90,39 @@ export function DeskPayModal({
     setMethodError(null);
   }, [rowId]);
 
+  // F2-U «Lo paga la obra social»: la fila de la sala trae `insurerKey` (viene de `listAgendaBookings`). El gate es el
+  // de cobrar esta fila (`canCollectRow`), el mismo que P1 = «collect» en el server.
+  const payerUi = row ? copagoPayerUiFor(payerFactsFromAgendaRow(row), payerGateFromCollect(canCollectRow(viewer, row))) : null;
+  // `useGuardedSaver` y no `useSaveAction`: ver su cabecera (`collect-form.tsx`).
+  const payer = useCopagoPayerChoice(rowId, payerUi, useGuardedSaver());
+  const busy = saving || payer.busy;
+
   const close = useCallback(() => {
-    if (!saving) onClose();
-  }, [saving, onClose]);
+    if (!busy) onClose();
+  }, [busy, onClose]);
 
   const { amountCents, depositCents } = row ? collectAmountFor(row) : { amountCents: 0, depositCents: 0 };
 
   async function confirm() {
-    if (!row || saving || !canCollectRow(viewer, row)) return;
+    if (!row || busy || !canCollectRow(viewer, row)) return;
     const name = shortPatientName(row);
     if (SETTLED.has(row.paymentStatus ?? "UNPAID")) {
       toast.info(`${name} ya tenía el cobro registrado`);
       onClose();
+      return;
+    }
+    if (payer.selected) {
+      // La fila sale de «Por cobrar» (copago $ 0) con la versión nueva, sin esperar al realtime.
+      await payer.submitInsurer(row, {
+        onOk: (d) => {
+          onSaved(withCopagoPayer(row, d));
+          onClose();
+        },
+        onStale: () => {
+          toast.warning(SALA_COPY.stale, { description: `La sala se actualiza sola con lo último. Revisá a ${name} y reintentá.` });
+          onClose();
+        },
+      });
       return;
     }
     if (!method) {
@@ -142,11 +169,16 @@ export function DeskPayModal({
           onMethod={(m) => {
             setMethod(m);
             setMethodError(null);
+            payer.setSelected(false);
           }}
           error={methodError}
-          saving={saving}
+          saving={busy}
           onCancel={close}
           onConfirm={() => void confirm()}
+          insurer={withInsurerToggle(payer.insurer, () => {
+            setMethod(null);
+            setMethodError(null);
+          })}
         />
       )}
     </Modal>
