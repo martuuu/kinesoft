@@ -28,8 +28,13 @@
   **M29** queda reservada (reintegro parcial del plan, P1) y el Bloque C arranca en M30. Cadena: **M25 → M26 → M27 →
   M28**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
   en el mismo `db:prod:deploy`.
-  **PP cerrado en develop (12-nov, `9128c60`..`96ea521` + ZF4/DOC; M27 y M28 commiteadas, sin push).** Orden del push
-  de PP: `db:prod:precheck -- --pre` → `db:prod:backup` → `db:prod:deploy` (las que falten de M25 → M26 → M27 → M28)
+  **PP cerrado en develop (12-nov, `9128c60`..`449cf95`; M27 y M28 commiteadas, sin push).**
+  **Paso 0, ANTES del push (decisión de Martin, 12-nov): Node 22.** Vercel › Project Settings › General › Node.js
+  Version = **22.x**, y en `package.json` `"engines": { "node": ">=22" }` (commit aparte, en la rama que se pushea).
+  Por qué: `verifyOtp` de supabase-js falla en silencio en el server con Node 20 (filas PP-41/143/156 de
+  `pp-hallazgos`), así que el ingreso por código nunca anda; además Vercel toma `engines` y buildea con esa versión.
+  Verificar: el log del build en Vercel muestra Node 22 y, en local, `npm run test:e2e:otp` en verde.
+  Orden del push de PP: `db:prod:precheck -- --pre` → `db:prod:backup` → `db:prod:deploy` (las que falten de M25 → M26 → M27 → M28)
   → `db:prod:precheck -- --post` → **recién ahí** el deploy del código, con los flags apagados (`PORTAL_AUTH_MODE` sin
   setear = `link`, plazos del portal en NULL y `planPaymentMode = PER_BOOKING`, que son los defaults de M27/M28: no hay
   nada que cargar). Prender el código del portal es aparte y después: Node 22 en Vercel, Supabase y `diagnose-auth`
