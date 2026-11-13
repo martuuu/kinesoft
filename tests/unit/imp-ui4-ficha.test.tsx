@@ -273,6 +273,31 @@ describe("[IMP-U4-3] hero de la ficha", () => {
     expect(noDni).toContain(HERO_FLAG_COPY.missingDniTip);
   });
 
+  it("[ZB-7] archivado / «Import deshecho»: sin «Agregar turno»; «Reactivar» queda como acción visible", () => {
+    const archived = fullHero(fullPatient); // fullPatient: archivada con motivo import_undo
+    expect(archived).not.toContain("/agenda?new=1&amp;patient=");
+    expect(archived).toContain(">Reactivar<");
+    const active = fullHero({ ...fullPatient, archivedAt: null, archivedReason: null } as unknown as PatientWithRelations);
+    expect(active).toContain("/agenda?new=1&amp;patient=");
+    const adminArchived = wrap(
+      <PatientAdminHero patient={{ ...adminPatient, archivedAt: new Date(), archivedReason: "import_undo" }} canBook canEdit />,
+    );
+    expect(adminArchived).not.toContain("/agenda?new=1&amp;patient=");
+    expect(wrap(<PatientAdminHero patient={adminPatient} canBook canEdit />)).toContain("/agenda?new=1&amp;patient=");
+  });
+
+  it("[ZB-16] los chips del hero usan los tonos de la lista (Falta DNI sky, Import deshecho gris), no ámbar", () => {
+    const html = fullHero(fullPatient);
+    expect(html).toMatch(/data-testid="hero-flag-missingDni" class="k-tag k-tag-sky /);
+    expect(html).toMatch(/data-testid="hero-flag-importUndone" class="k-tag k-tag-soft /);
+  });
+
+  it("[ZB-18] «Sexo» va después de los otros contactos (no parte el grupo de contacto)", () => {
+    const html = wrap(<PatientAdminHero patient={adminPatient} canBook canEdit />);
+    expect(html.indexOf(">Sexo<")).toBeGreaterThan(html.indexOf('data-testid="hero-other-emails"'));
+    expect(html.indexOf(">Sexo<")).toBeGreaterThan(html.indexOf('data-testid="hero-other-phones"'));
+  });
+
   it("«Prefiero no decir» no se muestra como dato (es la decisión de no darlo)", () => {
     expect(heroSexText("UNDISCLOSED")).toBeNull();
     expect(heroSexText("MALE")).toBe("Masculino");

@@ -139,7 +139,8 @@ test("whatsapp 2: alta de paciente con celular y la casilla de WhatsApp → cons
   await drawer.getByLabel("Nombre").fill(person.firstName);
   await drawer.getByLabel("Apellido").fill(person.lastName);
   await drawer.getByLabel("DNI").fill(dni);
-  await drawer.getByLabel("Teléfono").fill(phone.typed);
+  // BC1 ZG: exacto, porque IMP-UI4 sumó «Otros teléfonos» y «Agregar teléfono» al alta y el label por substring ya no es único.
+  await drawer.getByLabel("Teléfono", { exact: true }).fill(phone.typed);
   const consent = drawer.getByRole("checkbox", { name: WA_COPY.consentCheckbox });
   await expect(consent).not.toBeChecked(); // destildada: se consiente, no se presume
   await consent.check();

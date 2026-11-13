@@ -230,7 +230,8 @@
 }
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  /* ZB-9: a 150 px los montos del «Reparto» se partían en dos renglones («$ 55.845, / 73»). */
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: var(--space-2);
   margin: 0;
   min-width: 0;
@@ -256,7 +257,8 @@
   font-weight: 700;
   color: var(--navy-900);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  /* ZB-9: un monto no se corta nunca (el mínimo de la columna de arriba ya lo hace entrar). */
+  white-space: nowrap;
 }
 .tile dd {
   margin: 0;
@@ -401,6 +403,8 @@
 .chart {
   margin: 0;
   display: grid;
+  /* ZB-12: sin esto la grilla repartía el alto sobrante y quedaba un hueco de ~60 px entre las barras y los días. */
+  align-content: start;
   gap: 6px;
   min-width: 0;
 }
@@ -603,7 +607,9 @@ a.personName:hover {
   text-align: left;
   font-weight: 600;
   color: var(--navy-900);
-  overflow-wrap: anywhere;
+  /* ZB-11: `anywhere` bajaba el min-content de la columna y a 390 cortaba «Miércol-es»; `break-word` solo parte lo que
+     no entra entero. */
+  overflow-wrap: break-word;
 }
 .strong {
   font-weight: 700;
@@ -666,7 +672,8 @@ a.personName:hover {
     width: 100%;
   }
   .field {
-    flex: 1 1 140px;
+    /* ZB-10: el select de período a lo ancho (a 140 px se cortaba el nombre del mes). */
+    flex: 1 1 100%;
   }
   .form :where(button) {
     min-height: 44px;

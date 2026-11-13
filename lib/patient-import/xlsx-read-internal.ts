@@ -24,6 +24,7 @@ import "server-only";
 import type ExcelJSNs from "exceljs";
 import { autodetectMapping, normalizeHeader } from "./columns";
 import { finalizeRawRows } from "./read-csv";
+import { XLSX_MAX_ENTRIES, XLSX_MAX_UNCOMPRESSED, zipCentralDirectoryStats } from "./zip-guard";
 import { IMPORT_LIMITS, type ImportReadError, type RawSheet } from "./types";
 
 export type ReadXlsxResult = { ok: true; sheet: RawSheet; sheetName: string } | { ok: false; error: ImportReadError };
@@ -84,6 +85,17 @@ function extractSheet(ws: ExcelJSNs.Worksheet): Extracted | null {
 export async function readXlsxImport(bytes: Uint8Array): Promise<ReadXlsxResult> {
   if (bytes.byteLength > IMPORT_LIMITS.maxBytes) {
     return { ok: false, error: { code: "TOO_BIG", message: "El archivo pesa más de 4 MB." } };
+  }
+  // ZA-5 (cierre de BC1): el tope de arriba es sobre lo comprimido; ExcelJS infla TODO en memoria. Antes de cargar, lo
+  // que declara el directorio central del zip (`zip-guard.ts`, con el porqué y su límite). Un no-zip sale como ilegible
+  // sin pagar el `require` de ExcelJS.
+  const zip = zipCentralDirectoryStats(bytes);
+  if (!zip) return { ok: false, error: { code: "UNREADABLE", message: "No pudimos leer el archivo." } };
+  if (zip.uncompressed > XLSX_MAX_UNCOMPRESSED || zip.entries > XLSX_MAX_ENTRIES) {
+    return {
+      ok: false,
+      error: { code: "TOO_BIG", message: "El archivo es demasiado grande para importarlo. Guardalo como CSV y probá de nuevo." },
+    };
   }
   const ExcelJS = await loadExcelJS();
   const wb = new ExcelJS.Workbook();

@@ -75,9 +75,7 @@
   align-self: center;
 }
 .flag {
-  background: var(--warn-bg);
-  color: var(--warn-fg);
-  border: 1px solid var(--warn-border);
+  /* ZB-16: el tono lo pone `k-tag-sky` / `k-tag-soft` (el mismo que en la lista); acá solo la pista del `title`. */
   cursor: help;
 }
 /* «Otros tel.» / «Otros emails»: uno por línea, cada uno con su link (tel: / mailto:). */

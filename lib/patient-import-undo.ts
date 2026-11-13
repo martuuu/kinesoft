@@ -10,6 +10,7 @@
  * Límite: el de los tramos del commit (§B.11, 240 por minuto por consultorio + usuario).
  */
 import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { getActor } from "@/lib/session";
 import { memberCapabilitiesForActor } from "@/lib/authz";
@@ -17,7 +18,8 @@ import { canImportPatients } from "@/lib/patient-import/access";
 import { runWithRls } from "@/lib/rls";
 import { rateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
-import { withReadOnlyResult } from "@/lib/read-only-result";
+import { readOnlyFailure, withReadOnlyResult } from "@/lib/read-only-result";
+import { reportError } from "@/lib/error-report";
 import type { ActionResult } from "@/lib/validation";
 import { IMPORT_ERROR_COPY, IMPORT_UNDO_COPY } from "@/lib/patient-import/copy";
 import {
@@ -33,6 +35,7 @@ const WINDOW_COPY = {
   expired: IMPORT_UNDO_COPY.windowExpired,
   undone: IMPORT_UNDO_COPY.alreadyUndone,
   purged: IMPORT_UNDO_COPY.purged,
+  other_open: IMPORT_UNDO_COPY.otherOpen,
 } as const;
 
 /**
@@ -54,12 +57,28 @@ export async function undoPatientImportChunk(
     const rl = await rateLimit(`pimport:undo:${actor.tenantId}:${actor.userId}`, { limit: 240, windowMs: 60_000 });
     if (!rl.ok) return { ok: false as const, error: IMPORT_ERROR_COPY.rateLimited };
 
-    const out = await runWithRls(
-      actor.tenantId,
-      (tx) =>
-        undoPatientImportChunkInTx(tx, { tenantId: actor.tenantId, batchId: id.data, actorId: actor.userId, now: new Date() }),
-      UNDO_TX_OPTIONS,
-    );
+    // ZA-1 (cierre de BC1): antes sin try/catch, así que un 23505 del único «un lote abierto» o un timeout del tramo
+    // (P2028) salían como throw → toast genérico sin decir nada. Molde de `patient-import-commit.ts`: solo lectura con
+    // su copy; P2002 = otro lote se abrió entre la pregunta del tramo y el update (la subida no toma el lock del
+    // import) → el mismo copy que `other_open`; el resto se reporta sin PHI y vuelve con el genérico (el tramo se
+    // revirtió entero y es repetible).
+    let out: Awaited<ReturnType<typeof undoPatientImportChunkInTx>>;
+    try {
+      out = await runWithRls(
+        actor.tenantId,
+        (tx) =>
+          undoPatientImportChunkInTx(tx, { tenantId: actor.tenantId, batchId: id.data, actorId: actor.userId, now: new Date() }),
+        UNDO_TX_OPTIONS,
+      );
+    } catch (e) {
+      const ro = readOnlyFailure(e);
+      if (ro) return ro;
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+        return { ok: false as const, error: IMPORT_UNDO_COPY.otherOpen };
+      }
+      reportError("patientImport.undo.failed", e, { tenantId: actor.tenantId, batchId: id.data });
+      return { ok: false as const, error: IMPORT_ERROR_COPY.generic };
+    }
     switch (out.kind) {
       case "not_found":
         return { ok: false as const, error: IMPORT_ERROR_COPY.closed };

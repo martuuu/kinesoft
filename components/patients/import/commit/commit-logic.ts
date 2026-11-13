@@ -98,9 +98,19 @@ export function confirmBlocker(s: Pick<ImportSummaryView, "status" | "needsMappi
   return null;
 }
 
-/** Lo que la vista previa promete (UNIDADES): nuevos (incluye unificados), completan vacíos, se reactivan. */
-export function readySummary(byKind: ImportSummaryView["counts"]["byKind"]): { created: number; filled: number; reactivated: number } {
-  return { created: byKind.NEW + byKind.MERGED, filled: byKind.FILL, reactivated: byKind.REACTIVATE };
+/**
+ * Lo que la vista previa promete (UNIDADES): nuevos (incluye unificados), completan vacíos, se reactivan y conflictos
+ * decididos. ZB-5: sin los conflictos la barra prometía «5.186 nuevos» y la importación terminaba con 5.556 (los
+ * conflictos decididos como «Crear» / «Sin DNI» / «Mantener» también crean). El DTO no trae el conteo por decisión, así
+ * que se nombran como «conflictos decididos» y no se suman a «nuevos» (algunos son «No importar»).
+ */
+export function readySummary(byKind: ImportSummaryView["counts"]["byKind"]): {
+  created: number;
+  filled: number;
+  reactivated: number;
+  conflicts: number;
+} {
+  return { created: byKind.NEW + byKind.MERGED, filled: byKind.FILL, reactivated: byKind.REACTIVATE, conflicts: byKind.CONFLICT };
 }
 
 // ── Progreso ────────────────────────────────────────────────────────────────────────────────────────────────────────

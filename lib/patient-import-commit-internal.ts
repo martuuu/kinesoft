@@ -68,8 +68,8 @@ import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
 import { MAX_EXTRA_CONTACTS, namesCompatible, patientDniNorm } from "@/lib/patient-import/classify";
 import { isNoCoverageName } from "@/lib/patient-import/insurers";
 import { birthDateToUtc, nameKey, nameKeyTokens, phoneMatchKey } from "@/lib/patient-import/normalize";
-import { UNDO_RELATIONS, reimportMode, undoUntilFor, type UndoRelation } from "@/lib/patient-import/undo-logic";
-import { UNDO_RELATION_SQL, lockPatientImport } from "@/lib/patient-import-undo-internal";
+import { reimportMode, undoUntilFor } from "@/lib/patient-import/undo-logic";
+import { importRelationsOf, lockPatientImport } from "@/lib/patient-import-undo-internal";
 import { readStoredCounts, readStoredInsurerMap, type StoredRowData } from "@/lib/patient-import-stage-internal";
 import {
   COMMIT_CHUNK_BUDGET_MS,
@@ -703,22 +703,6 @@ async function countUnits(tx: Tx, o: { tenantId: string; batchId: string }) {
   return r[0] ?? { pending: 0, review: 0, undecided: 0 };
 }
 
-async function relationsOf(tx: Tx, ids: readonly string[]): Promise<Map<string, Partial<Record<UndoRelation, number>>>> {
-  const out = new Map<string, Partial<Record<UndoRelation, number>>>();
-  if (ids.length === 0) return out;
-  // Solo literales de este módulo (nombres de tabla fijos de UNDO_RELATION_SQL); los ids van como parámetro.
-  const cols = UNDO_RELATION_SQL.map((r) => `EXISTS (SELECT 1 FROM "${r.table}" x WHERE x."patientId" = p.id) AS "${r.reason}"`).join(", ");
-  const rows = await tx.$queryRawUnsafe<({ id: string } & Record<UndoRelation, boolean>)[]>(
-    `SELECT p.id, ${cols} FROM unnest($1::text[]) AS p(id)`,
-    [...ids],
-  );
-  for (const row of rows) {
-    const rel: Partial<Record<UndoRelation, number>> = {};
-    for (const r of UNDO_RELATIONS) if (row[r.reason]) rel[r.reason] = 1;
-    out.set(row.id, rel);
-  }
-  return out;
-}
 
 /**
  * Un tramo. Nunca tira por reglas de negocio (el caller las traduce a copy); sí por errores de la base (la tx se
@@ -1098,7 +1082,8 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
     const reimportIds = existing
       .filter((t) => t.mode === "reimport" && locked.get(t.patientId)?.archivedReason === "import_undo")
       .map((t) => t.patientId);
-    const relations = await relationsOf(tx, reimportIds);
+    // ZA-3: el mismo EXISTS que el deshacer, con el consultorio en cada tabla (antes una copia sin `tenantId`).
+    const relations = await importRelationsOf(tx, o.tenantId, reimportIds);
 
     for (const t of [...existing].sort((a, b) => (a.patientId < b.patientId ? -1 : a.patientId > b.patientId ? 1 : 0))) {
       const p = locked.get(t.patientId);

@@ -402,7 +402,9 @@ export function PatientAdminHero({
         {(canBook || canEdit) && (
           <div className={heroStyles.actions}>
             <div className={heroStyles.actionRow}>
-              {canBook && (
+              {/* ZB-7: a un archivado (p. ej. cientos de «Import deshecho» tras un deshacer) no se le ofrece «Agregar turno»:
+                  terminaba en el rechazo «Restauralo para darle un turno». */}
+              {canBook && !(patient as { archivedAt?: Date | string | null }).archivedAt && (
                 // PF1-Z-F2: un solo <a> con aspecto de botón (antes <Link><Button/></Link>: <button> dentro de <a>).
                 <ButtonLink href={`/agenda?new=1&patient=${patient.id}`} variant="primary" className={heroStyles.action} style={{ fontSize: 12, padding: "8px 14px" }}>
                   <IconPlus size={12} /> <HeroTurnoLabel />
@@ -533,12 +535,37 @@ function PatientHeroActions({
 
   const { sending: portalSending, result: portalResult, send: sendToPortal } = portal;
 
+  const archiveButton = (
+    <Button
+      variant="ghost"
+      onClick={toggleArchive}
+      className={heroStyles.action}
+      onPointerEnter={isArchived ? undefined : preloadArchiveDialog}
+      onFocus={isArchived ? undefined : preloadArchiveDialog}
+      disabled={archiving}
+      title={
+        isArchived
+          ? "Volver a mostrar el paciente en el listado"
+          : "Ocultar del listado sin borrar sus datos ni su historia clínica"
+      }
+      style={{ fontSize: 12, padding: "8px 14px", color: "var(--warn-fg)" }}
+    >
+      {archiving ? "Guardando…" : isArchived ? "Reactivar" : "Archivar"}
+    </Button>
+  );
+
   return (
     <div className={heroStyles.actions}>
       <div className={heroStyles.actionRow}>
-        <ButtonLink href={`/agenda?new=1&patient=${patient.id}`} variant="primary" className={heroStyles.action} style={{ fontSize: 12, padding: "8px 14px" }}>
-          <IconPlus size={12} /> <HeroTurnoLabel />
-        </ButtonLink>
+        {/* ZB-7: archivado (o «Import deshecho»): sin «Agregar turno», que terminaba en «Restauralo para darle un turno».
+            «Reactivar» pasa a ser la acción visible (afuera del «⋯» del celular). */}
+        {isArchived ? (
+          archiveButton
+        ) : (
+          <ButtonLink href={`/agenda?new=1&patient=${patient.id}`} variant="primary" className={heroStyles.action} style={{ fontSize: 12, padding: "8px 14px" }}>
+            <IconPlus size={12} /> <HeroTurnoLabel />
+          </ButtonLink>
+        )}
         <HeroSecondary>
         <SharePatientButton
           patientId={patient.id}
@@ -565,22 +592,7 @@ function PatientHeroActions({
         >
           Editar
         </Button>
-        <Button
-          variant="ghost"
-          onClick={toggleArchive}
-          className={heroStyles.action}
-          onPointerEnter={isArchived ? undefined : preloadArchiveDialog}
-          onFocus={isArchived ? undefined : preloadArchiveDialog}
-          disabled={archiving}
-          title={
-            isArchived
-              ? "Volver a mostrar el paciente en el listado"
-              : "Ocultar del listado sin borrar sus datos ni su historia clínica"
-          }
-          style={{ fontSize: 12, padding: "8px 14px", color: "var(--warn-fg)" }}
-        >
-          {archiving ? "Guardando…" : isArchived ? "Reactivar" : "Archivar"}
-        </Button>
+        {isArchived ? null : archiveButton}
         </HeroSecondary>
       </div>
       {archiveError && (
@@ -893,7 +905,13 @@ function HeroFlags({ flags }: { flags: HeroFlag[] }) {
     <span className={heroStyles.flags}>
       {flags.map((f) => (
         // `title` + texto accesible, como «Creado online»: el chip no tiene tooltip propio.
-        <span key={f.key} title={f.tip} data-testid={`hero-flag-${f.key}`} className={`k-tag ${heroStyles.flag}`}>
+        // ZB-16: mismos tonos que la lista de pacientes («Falta DNI» sky, «Import deshecho» gris); ámbar queda para avisos.
+        <span
+          key={f.key}
+          title={f.tip}
+          data-testid={`hero-flag-${f.key}`}
+          className={`k-tag ${f.key === "importUndone" ? "k-tag-soft" : "k-tag-sky"} ${heroStyles.flag}`}
+        >
           {f.label}
           <span className="k-sr-only">{`. ${f.tip}`}</span>
         </span>
@@ -922,9 +940,9 @@ function HeroExtraFacts({
   otherEmails: string[] | undefined;
 }) {
   const sexText = heroSexText(sex);
+  // ZB-18: «Sexo» al final, para no partir el grupo de contacto (Tel · Email · Otros tel. · Otros emails).
   return (
     <>
-      {sexText && <HeroFact secondary label="Sexo" value={sexText} />}
       {otherPhones && otherPhones.length > 0 && (
         <HeroFact
           secondary
@@ -955,6 +973,7 @@ function HeroExtraFacts({
           }
         />
       )}
+      {sexText && <HeroFact secondary label="Sexo" value={sexText} />}
     </>
   );
 }

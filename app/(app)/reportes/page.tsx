@@ -118,11 +118,9 @@ export default async function ReportesPage({ searchParams }: { searchParams?: SP
         ? null
         : reportHref({ period: period.kind, date: null, from: null, to: null, pro }),
     jump:
-      period.kind === "mes"
-        ? { kind: "month", value: period.fromKey.slice(0, 7), max: todayKey.slice(0, 7) }
-        : period.kind === "rango"
-          ? { kind: "range", from: period.fromKey, to: period.toKey, max: todayKey }
-          : { kind: "select", value: period.fromKey, label: period.label, options: reportJumpOptions(period.kind, todayKey) },
+      period.kind === "rango"
+        ? { kind: "range", from: period.fromKey, to: period.toKey, max: todayKey }
+        : { kind: "select", value: period.fromKey, label: period.label, options: reportJumpOptions(period.kind, todayKey) },
     practitioners:
       scope.view === "team" && team.length > 1 ? team.map((t) => ({ id: t.practitionerId, name: t.practitionerName })) : null,
     pro,

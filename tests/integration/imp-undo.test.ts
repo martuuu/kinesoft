@@ -44,18 +44,28 @@
  *                idempotente; el reporte de un purgado da 410.
  *   [IMP-UNDO16] reporte CSV: 200 sin nombre/DNI/contacto (ni PHI del staging), evento `patientImport.report`; 401 sin
  *                sesión, 403 soporte y sin `tenant.sensitive`, 404 lote ajeno, 429 después de 10 por hora.
+ *
+ * Cierre de BC1 (ZF1, 13-nov):
+ *   [IMP-UNDO-1b] carrera preflight → (deshacer completo | tramo en vuelo) → INSERT: la tx de escritura de
+ *                 `createBooking` / `createBookingsBatch` relee el motivo `FOR KEY SHARE` y rechaza.
+ *   [ZA-2]       editar un turno cambiándole el paciente a un «Import deshecho» → rechazo.
+ *   [ZA-1]       «Deshacer» con otro lote abierto → copy claro (antes 23505 → throw), nada escrito.
+ *   [ZA-3]       los EXISTS de «tocado» filtran por consultorio.
+ *   [ZA-4]       la purga borra `mapping.header` y `externalId`.
+ *   [IMP-UNDO-PERF] (REP-PERF-1) primer tramo de un lote de 6.000 sin ANALYZE < 2 s.
  */
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cookies } from "next/headers";
 import { undoPatientImportChunk } from "@/lib/patient-import-undo";
-import { lockPatientImport, patientImportLockKey, UNDO_RELATION_SQL } from "@/lib/patient-import-undo-internal";
+import { lockPatientImport, patientImportLockKey, UNDO_RELATION_SQL, undoRelationExistsSql } from "@/lib/patient-import-undo-internal";
+import { hourKeyForStart, orderedAgendaLockKeys } from "@/lib/booking-cap-lock";
 import { runPatientImportPurge } from "@/lib/patient-import-purge-internal";
 import { reimportMode, UNDO_RELATIONS, type UndoRelation } from "@/lib/patient-import/undo-logic";
 import { IMPORT_ERROR_COPY, IMPORT_UNDO_COPY } from "@/lib/patient-import/copy";
 import { GET as reportGET } from "@/app/api/pacientes/importar/[batchId]/reporte/route";
-import { createBooking } from "@/lib/bookings";
+import { createBooking, createBookingsBatch, updateBooking } from "@/lib/bookings";
 import { startSupport } from "@/lib/platform-support";
 import { SUPPORT_COOKIE } from "@/lib/support-session-internal";
 import { __rateLimitInternals } from "@/lib/rate-limit";
@@ -853,6 +863,238 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
     expect(res).toEqual({ ok: false, error: "Este paciente está en Archivados («Import deshecho»). Restauralo para darle un turno." });
     expect(bookings).toBe(0);
   });
+
+  // ── ZF1 (cierre de BC1): IMP-UNDO-1b, ZA-1, ZA-2 (b), ZA-3, ZA-4, REP-PERF-1 ───────────────────────────────────
+
+  const IMPORT_UNDONE_COPY = "Este paciente está en Archivados («Import deshecho»). Restauralo para darle un turno.";
+  /** Todos los avisos forzados: el alta llega a la tx de escritura sin cortar en un aviso (como `[IMP-UNDO14]`). */
+  const FORCE = {
+    allowOverbooking: true,
+    allowPatientOverlap: true,
+    allowSamePatientDay: true,
+    allowOutOfHours: true,
+    allowBlocked: true,
+    allowRoomConflict: true,
+    allowIntervalCap: true,
+    allowOtherService: true,
+  } as const;
+
+  /** Toma la clave de HORA del alta en otra conexión: el alta pasa el preflight y espera ahí, antes de escribir. */
+  async function holdHourKey(t: EphemeralTenant, when: Date) {
+    const key = orderedAgendaLockKeys({ hour: [hourKeyForStart({ tenantId: t.tenantId, practitionerId: t.practitionerId, start: when })] })[0];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const lockedP = new Promise<void>((r) => (locked = r));
+    const holder = db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+        locked();
+        await gate;
+      },
+      { timeout: 30_000, maxWait: 5_000 },
+    );
+    await lockedP;
+    return { key, release: async () => (release(), await holder) };
+  }
+
+  it("[IMP-UNDO-1b] carrera: el preflight de createBooking ya vio la ficha activa y el deshacer (tramo + cierre) entra antes del INSERT → la tx de escritura relee el motivo y rechaza; no queda turno", async () => {
+    const t = await freshTenant();
+    const batch = await makeBatch(t);
+    const p = await importedPatient(t, batch);
+    const when = new Date("2027-12-14T13:00:00.000Z");
+    const hold = await holdHourKey(t, when);
+    asUser(t.userId);
+    const booking = createBooking({
+      patientId: p.id,
+      serviceId: t.serviceId,
+      practitionerId: t.practitionerId,
+      scheduledFor: when.toISOString(),
+      durationMin: 45,
+      idempotencyKey: randomUUID(),
+      ...FORCE,
+    });
+    // El preflight (`validateBookingRefsInTx`) ya comiteó: el alta espera la clave de hora en la tx de escritura.
+    await waitForAdvisoryWaiter(db, hold.key, { timeoutMs: 10_000 });
+    // El deshacer completo entra en el medio (nunca toma locks de agenda, C-IMP5).
+    expect((await undoAll(t.userId, batch)).at(-1)).toMatchObject({ ok: true, data: { done: true, archived: 1, kept: 0 } });
+    await hold.release();
+    expect(await booking).toEqual({ ok: false, error: IMPORT_UNDONE_COPY });
+    expect(await db.booking.count({ where: { patientId: p.id } })).toBe(0);
+    expect((await patientRow(p.id)).archivedReason).toBe("import_undo");
+  });
+
+  it("[IMP-UNDO-1b] carrera: un tramo del deshacer EN VUELO (ficha FOR UPDATE, archivada sin commit) cuando el alta llega a escribir → el alta espera, relee la versión nueva y rechaza", async () => {
+    const t = await freshTenant();
+    const batch = await makeBatch(t);
+    const p = await importedPatient(t, batch);
+    const when = new Date("2027-12-15T13:00:00.000Z");
+    const hold = await holdHourKey(t, when);
+    asUser(t.userId);
+    const booking = createBooking({
+      patientId: p.id,
+      serviceId: t.serviceId,
+      practitionerId: t.practitionerId,
+      scheduledFor: when.toISOString(),
+      durationMin: 45,
+      idempotencyKey: randomUUID(),
+      ...FORCE,
+    });
+    await waitForAdvisoryWaiter(db, hold.key, { timeoutMs: 10_000 });
+    // Lo que hace el tramo (paso 3 y 5): la ficha `FOR UPDATE` y archivada, SIN comitear todavía.
+    let commitUndo!: () => void;
+    const undoGate = new Promise<void>((r) => (commitUndo = r));
+    let gotPid!: (n: number) => void;
+    const pidP = new Promise<number>((r) => (gotPid = r));
+    const undoTx = db.$transaction(
+      async (tx) => {
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        await tx.$queryRaw`SELECT id FROM "Patient" WHERE id = ${p.id} FOR UPDATE`;
+        await tx.$executeRaw`UPDATE "Patient" SET "archivedAt" = now(), "updatedAt" = now(), "archivedReason" = 'import_undo' WHERE id = ${p.id}`;
+        gotPid(pid);
+        await undoGate;
+      },
+      { timeout: 30_000, maxWait: 5_000 },
+    );
+    const undoPid = await pidP;
+    await hold.release();
+    // El alta tomó sus claves y quedó esperando la ficha que tiene el tramo.
+    await waitBlockedBy(undoPid, 10_000);
+    commitUndo();
+    await undoTx;
+    expect(await booking).toEqual({ ok: false, error: IMPORT_UNDONE_COPY });
+    expect(await db.booking.count({ where: { patientId: p.id } })).toBe(0);
+  });
+
+  it("[IMP-UNDO-1b] lote de turnos (createBookingsBatch): la misma carrera → se rechaza con el copy y no crea ninguno", async () => {
+    const t = await freshTenant();
+    const batch = await makeBatch(t);
+    const p = await importedPatient(t, batch);
+    // Lunes 13-dic-2027 10:00 AR (`daysOfWeek` 0 = lunes).
+    const when = new Date("2027-12-13T13:00:00.000Z");
+    const hold = await holdHourKey(t, when);
+    asUser(t.userId);
+    const run = createBookingsBatch({
+      patientId: p.id,
+      serviceId: t.serviceId,
+      practitionerId: t.practitionerId,
+      scheduledFor: when.toISOString(),
+      durationMin: 45,
+      count: 1,
+      daysOfWeek: [0],
+      allowOverbooking: true,
+      allowIntervalCap: true,
+      allowRoomConflict: true,
+      idempotencyKey: randomUUID(),
+    });
+    await waitForAdvisoryWaiter(db, hold.key, { timeoutMs: 10_000 });
+    expect((await undoAll(t.userId, batch)).at(-1)).toMatchObject({ ok: true, data: { done: true, archived: 1 } });
+    await hold.release();
+    expect(await run).toEqual({ ok: false, error: IMPORT_UNDONE_COPY });
+    expect(await db.booking.count({ where: { patientId: p.id } })).toBe(0);
+  });
+
+  it("[ZA-2] editar un turno cambiándole el paciente a un «Import deshecho» → rechazo con el copy, el turno no cambia", async () => {
+    const t = await freshTenant();
+    const batch = await makeBatch(t);
+    const undone = await importedPatient(t, batch);
+    await undoAll(t.userId, batch);
+    expect((await patientRow(undone.id)).archivedReason).toBe("import_undo");
+    const other = await db.patient.create({ data: { tenantId: t.tenantId, firstName: "Otro", lastName: `Paciente ${uniqueSuffix()}` } });
+    const b = (await TOUCH.booking(t, other.id)) as { id: string; updatedAt: Date };
+    asUser(t.userId);
+    const res = await updateBooking({ id: b.id, patientId: undone.id, expectedUpdatedAt: b.updatedAt.toISOString() });
+    expect(res).toMatchObject({ ok: false, error: IMPORT_UNDONE_COPY });
+    expect((await db.booking.findUniqueOrThrow({ where: { id: b.id }, select: { patientId: true } })).patientId).toBe(other.id);
+  });
+
+  it("[ZA-1] «Deshacer» con OTRO lote abierto (borrador) → copy claro, sin escribir: A sigue COMMITTED y B intacto", async () => {
+    const t = await freshTenant();
+    const a = await makeBatch(t);
+    const p = await importedPatient(t, a);
+    const b = await makeBatch(t, { status: "DRAFT", undoUntil: null, createdAt: pastT(10 * 60_000) });
+    const bBefore = await batchRow(b);
+    expect(await undoAll(t.userId, a)).toEqual([{ ok: false, error: IMPORT_UNDO_COPY.otherOpen }]);
+    expect((await batchRow(a)).status).toBe("COMMITTED");
+    expect(await batchRow(b)).toEqual(bBefore);
+    expect((await patientRow(p.id)).archivedAt).toBeNull();
+    expect(await stagingOf(a, p.id)).toEqual({ status: "APPLIED", keptReasons: [] });
+    // Con el borrador descartado, el mismo deshacer anda.
+    await db.patientImportBatch.update({ where: { id: b }, data: { status: "DISCARDED" } });
+    expect((await undoAll(t.userId, a)).at(-1)).toMatchObject({ ok: true, data: { done: true, archived: 1 } });
+  });
+
+  it("[ZA-1] el chequeo de «otro lote abierto» solo corre en el PRIMER tramo (COMMITTED → UNDOING): un UNDOING cortado se retoma", async () => {
+    const t = await freshTenant();
+    const a = await makeBatch(t);
+    await importedPatient(t, a);
+    await importedPatient(t, a);
+    // Lote ya en UNDOING (tramo previo cortado): el único de «un lote abierto» es él mismo; el deshacer sigue.
+    await db.patientImportBatch.update({ where: { id: a }, data: { status: "UNDOING" } });
+    expect((await undoAll(t.userId, a)).at(-1)).toMatchObject({ ok: true, data: { done: true, archived: 2 } });
+  });
+
+  it("[ZA-3] cada EXISTS de «tocado» filtra por consultorio en las tablas que tienen tenantId (sin eso, seq scan de la tabla de TODOS los consultorios por ficha)", async () => {
+    const cols = await db.$queryRaw<{ table_name: string }[]>`
+      SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'tenantId'`;
+    const withTenant = new Set(cols.map((c) => c.table_name));
+    for (const r of UNDO_RELATION_SQL) {
+      const sql = undoRelationExistsSql(r, "$9");
+      expect(sql, r.table).toContain(`x."patientId" = p.id`);
+      if (withTenant.has(r.table)) expect(sql, r.table).toContain(`x."tenantId" = $9`);
+      else expect(sql, r.table).not.toContain(`"tenantId"`);
+    }
+    // Las 2 sin tenantId (EvaScore, EmergencyContact) tienen índice por patientId: no barren la tabla.
+    expect(UNDO_RELATION_SQL.filter((r) => !withTenant.has(r.table)).map((r) => r.table).sort()).toEqual(["EmergencyContact", "EvaScore"]);
+    // (El plan en sí depende del tamaño de la tabla: en el Docker local, con pocas filas, Postgres elige seq scan igual.
+    // Lo que se fija acá es que el filtro por consultorio esté; el EXPLAIN con datos de prod lo justificó ZA.)
+  });
+
+  it("[ZA-4] la purga borra también el encabezado guardado (una planilla sin encabezado guarda ahí la 1.ª fila) y el id externo de cada fila (puede ser el DNI)", async () => {
+    const t = await freshTenant();
+    const due = await makeBatch(t, { committedAt: pastT(7 * DAY + HOUR) });
+    await db.patientImportBatch.update({
+      where: { id: due },
+      data: { mapping: { header: ["PHI-Ana", "PHI-Perez", "30111222", "+5491100000000"], fields: ["firstName", "lastName", "documentId", "phones"] } },
+    });
+    const r = nextRow(due);
+    await db.patientImportRow.create({
+      data: {
+        id: cuid(), tenantId: t.tenantId, batchId: due, rowNumber: r, unitKey: `u${r}`, externalId: "30111223",
+        source: { firstName: "PHI-Nombre" }, data: { row: {} }, kind: "NEW", plannedPatientId: cuid(), status: "APPLIED",
+      },
+    });
+    const now = new Date();
+    expect((await runPatientImportPurge(now)).errors).toBe(0);
+    const b = await batchRow(due);
+    expect(b.purgedAt?.getTime()).toBe(now.getTime());
+    expect(b.mapping).toEqual({ header: [], fields: [] });
+    expect(await db.patientImportRow.findMany({ where: { batchId: due }, select: { externalId: true, status: true, kind: true } })).toEqual([
+      { externalId: null, status: "APPLIED", kind: "NEW" },
+    ]);
+  });
+
+  it("[IMP-UNDO-PERF] (REP-PERF-1) lote de 6.000 fichas recién confirmado (sin ANALYZE): el primer tramo del deshacer tarda < 2 s (antes: nested loop O(fichas × filas), 8-12 s)", async () => {
+    const t = await freshTenant();
+    const batch = await makeBatch(t);
+    const N = 6000;
+    const T = pastT(HOUR);
+    await db.$executeRaw`
+      INSERT INTO "Patient" (id, "tenantId", "firstName", "lastName", "importBatchId", "externalSource", "externalId", "createdAt", "updatedAt")
+      SELECT ${batch} || '-p' || lpad(g::text, 5, '0'), ${t.tenantId}, 'PHI-N', 'PHI-A' || g, ${batch}, 'drapp', ${batch} || '-e' || g, ${T}, ${T}
+        FROM generate_series(1, ${N}::int) g`;
+    await db.$executeRaw`
+      INSERT INTO "PatientImportRow" (id, "tenantId", "batchId", "rowNumber", "unitKey", "externalId", "data", kind, "plannedPatientId", status, "resultPatientId", "appliedAt")
+      SELECT ${batch} || '-r' || g, ${t.tenantId}, ${batch}, g + 1, 'u' || g, ${batch} || '-e' || g, '{"appliedCoverage":null}'::jsonb, 'NEW',
+             ${batch} || '-p' || lpad(g::text, 5, '0'), 'APPLIED', ${batch} || '-p' || lpad(g::text, 5, '0'), ${T}
+        FROM generate_series(1, ${N}::int) g`;
+    asUser(t.userId);
+    const t0 = Date.now();
+    const first = await undoPatientImportChunk(batch);
+    const ms = Date.now() - t0;
+    expect(first).toEqual({ ok: true, data: { done: false, archived: 500, kept: 0 } });
+    expect(ms, `primer tramo: ${ms} ms`).toBeLessThan(2_000);
+  }, 120_000);
 
   // ── [IMP-UNDO15] purga ──────────────────────────────────────────────────────────────────────────────────────
 

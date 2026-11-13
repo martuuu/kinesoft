@@ -250,6 +250,12 @@ describe("[IMP-RPT3] decideUndo: criterios de §B.8", () => {
     expect(decideUndo(facts({ updatedAt: new Date(T0.getTime()) })).action).toBe("ARCHIVE");
   });
 
+  it("[ZB-6] con turno, «edited» no se suma (el trigger de auto-asignación de M30 mueve updatedAt al dar el primer turno); sin turno sí", () => {
+    const later = new Date(T0.getTime() + 1);
+    expect(decideUndo(facts({ relations: { booking: 1 }, updatedAt: later })).reasons).toEqual(["booking"]);
+    expect(decideUndo(facts({ relations: { clinical_note: 1 }, updatedAt: later })).reasons).toEqual(["clinical_note", "edited"]);
+  });
+
   it("[IMP-RPT3] cobertura distinta de la que creó el import → KEEP «coverage_changed»", () => {
     const base = facts();
     const imported = base.importedCoverage!;
@@ -282,7 +288,10 @@ describe("[IMP-RPT3] decideUndo: criterios de §B.8", () => {
   it("[IMP-RPT3] varios motivos se acumulan en orden estable", () => {
     const d = decideUndo(facts({ userId: "u1", updatedAt: new Date(T0.getTime() + 5), relations: { booking: 2, clinical_note: 1 } }));
     expect(d.action).toBe("KEEP");
-    expect(d.reasons).toEqual(["booking", "clinical_note", "portal_account", "edited"]);
+    // ZB-6 (ZF1): con turno no se suma «edited» (lo mueve el trigger de auto-asignación); el orden del resto no cambia.
+    expect(d.reasons).toEqual(["booking", "clinical_note", "portal_account"]);
+    const noBooking = decideUndo(facts({ userId: "u1", updatedAt: new Date(T0.getTime() + 5), relations: { clinical_note: 1, patient_file: 1 } }));
+    expect(noBooking.reasons).toEqual(["clinical_note", "patient_file", "portal_account", "edited"]);
   });
 
   it("[IMP-RPT3] sin appliedAt (fila nunca aplicada) se mantiene por las dudas", () => {
@@ -354,7 +363,7 @@ describe("[IMP-RPT4] ventana de 7 días, reimportación y copy", () => {
     for (const r of ["portal_account", "edited", "coverage_changed", "not_created", "archived"]) {
       expect(IMPORT_KEPT_REASON_COPY[r]).toBeTruthy();
     }
-    expect(importWarningLabel("PHONE_NOT_MOBILE")).toBe("El teléfono no parece un celular: se guardó como vino.");
+    expect(importWarningLabel("PHONE_NOT_MOBILE")).toBe("El teléfono no parece un celular: se guardó tal cual.");
     expect(importWarningLabel("31987654")).toBe("Revisá el formato de esta fila.");
     // Códigos que emiten hoy normalize.ts (IMP-NORM) y types.ts (IMP-MAP): ninguno cae en el texto genérico (el tipo de
     // IMPORT_WARNING_COPY ya lo exige en tsc; esto fija además el fallback).

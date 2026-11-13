@@ -1129,8 +1129,16 @@ decisiones pendientes y Bloque C en [«Ronda MB2+PP»](#ronda-mb2-pp) en §2.
 tabla, decisiones pendientes y Bloque C en [«PP ✅»](#pp-cierre) dentro de «Ronda MB2+PP».
 
 **Ronda 46 · F2 (12-nov-2026):** «Por cobrar → Obra social» del feedback del 12-nov (commit `36aa612`). **Sin
-migración**: versión 3A (copago del turno en $ 0, «Cobrar al paciente»); la 4B con M30 va al Bloque C. F1 (fotos de
-ejercicios) → Bloque C. Tabla en [«Ronda F2»](#ronda-f2).
+migración**: versión 3A (copago del turno en $ 0, «Cobrar al paciente»); la 4B va con BC3 (número de migración a
+asignar). F1 (fotos de ejercicios) → Bloque C con **M31**. Tabla en [«Ronda F2»](#ronda-f2).
+
+**Ronda 47 · BC1 (12/13-nov-2026):** Bloque C, tanda 1: Importar pacientes ∥ Reportes base (plan
+`necesito-que-asumas-el-prancy-rossum.md` §34.4). **Con migración M30** (`20261112120000_bc_import_pacientes`, solo en
+local; orden para prod en RUNBOOK «M30 en prod»). Rama `dev-bloque-c`: `20938e4` (W0) .. `05bd2d7` (W3) + W4/Z sin
+commit al cierre, **sin push**. Import de drapp o cualquier planilla con un paciente por DNI normalizado, contacto no
+único, staging, tramos, deshacer que archiva y auto-asignación por trigger (ADR-047); Reportes con 4 bloques, plata por
+rol, paridad con Caja y Excel en el server (ADR-049). Tabla, defaults revertibles y decisiones en
+[«Ronda BC1»](#ronda-bc1); §5.94-97 nuevos.
 
 > **Estado en prod (10-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
@@ -3523,12 +3531,12 @@ Feedback del socio y del cliente del 12-nov (`wip-20/feedback-12nov.md`), durant
   cobrar»; la parte de la OS sigue «Pendiente» hasta que se confirma. «Cobrar al paciente $ X» lo vuelve a poner con el
   monto que pague la diferencia. Gate = el de cobrar (P1 = a). Sin arancel, texto libre o Particular → rechazo con el
   motivo (P2 = a). La diferencia la carga la recepción (P3 = a ahora).
-- **4B → Bloque C con C-REP (M30).** Marca propia `copagoInsurerAt`, lo que pagó la OS (`insurerPaidCents`), diferencia
-  automática (P4, rec.: arancel + copago) y listado «Pendiente de la OS» entre pacientes. SQL propuesto en la
-  investigación §4B.
+- **4B → Bloque C con BC3** (Reportes+), número de migración a asignar (M30 resultó ser la de Importar, BC1). Marca propia
+  `copagoInsurerAt`, lo que pagó la OS (`insurerPaidCents`), diferencia automática (P4, rec.: arancel + copago) y listado
+  «Pendiente de la OS» entre pacientes. SQL propuesto en la investigación §4B.
 - **F1 → Bloque C.** Ejercicios con hasta 10 fotos ordenables, peso y descanso (`PatientExerciseShare` no los tiene),
-  ejercicios propios del profesional (REQ3), link corto público y envío por WhatsApp con imagen. Lleva migración (M30+)
-  y prototipo primero.
+  ejercicios propios del profesional (REQ3), link corto público y envío por WhatsApp con imagen. Lleva migración
+  (**M31** `bc_ejercicios`, ADR-051) y prototipo primero; va después de BC1.
 
 | ID | Sev. | Dónde | Estado | Qué |
 |---|---|---|---|---|
@@ -3542,11 +3550,85 @@ Feedback del socio y del cliente del 12-nov (`wip-20/feedback-12nov.md`), durant
 | F2R-8 | baja | `tests/unit/render/f2-insurer-defer-ui.test.tsx` | 🔵 C | Render tests estáticos: falta un test de hook (`renderHook`) de `submitInsurer` y de la compuerta |
 | F2R-9 | baja | `components/agenda/booking-drawer/copago-payer.ts:95,104` | 🔵 C | En Facturación una OS de texto libre con arancel 0 dice «Lo cubre la obra social»; además, el cable de la agenda no distingue texto libre de catálogo (el server lo rechaza con `freeText`) |
 
+### <a id="ronda-bc1"></a>Ronda BC1 (12/13-nov): Importar pacientes (M30, ADR-047) y Reportes base (ADR-049)
+
+Bloque C, tanda 1 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.4; resumen en el §34 del plan
+maestro). Rama `dev-bloque-c`, commits `20938e4` (W0, M30) · `9b7125a` (W1) · `38e7ff6` (W2) · `05bd2d7` (W3) + W4
+(IMP-E2E, REP-PERF) y Z (ZA, ZB, ZF1, ZF2, ZG, DOC) sin commit al cierre, **sin push**. Detalle sesión por sesión en
+`wip-20/bc1-hallazgos.md` y `wip-20/bc1-handoffs.md`. Contratos C-IMP1..9 y C-REP1..7 en `wip-20/bc-design-{imp,rep}.md`.
+
+**Gate ZG (13-nov) ✅:** `tsc` 0 · `guard:isolation` OK · `check:actions` 498 ids en el manifest · unit 760 archivos /
+11.558 en UTC (11.557 + 1 skip en AR) · integración 416 archivos por rol: kinesoft_app 5.111 ✓ (2 rojos intermitentes de
+`[CF5-MIG3]`, no de BC1, 3/3 verde al re-correr), owner 5.057 ✓, service 5.113 ✓ · M30 re-verificada objeto por objeto
+en el Docker · `perf:bundle` 0 fuera de presupuesto (`/agenda` 179,2/180; `/pacientes` 155,1; `/pacientes/[id]` 175,3;
+`/pacientes/importar` 153,1; `/pacientes/importar/[batchId]` 156,5; `/reportes` 140,4) · `exceljs` en el `.nft.json` de la
+ruta del Excel y en ningún archivo de `.next/static` · E2E 263 ✓ + 9 skip (PP con código, solo en `test:e2e:otp`).
+
+<a id="bc1-defaults"></a>**Defaults aplicados, revertibles (Martin confirma).** Martin no contestó durante la tanda; el
+integrador de W3 los aplicó con la recomendación de cada sesión.
+
+| ID | Qué quedó | Por qué | Cómo se revierte |
+|---|---|---|---|
+| IMP-UP-1 | Importar (subir, ver la vista previa, confirmar, deshacer, reporte, botón de `/pacientes`) = `canImportPatients` = `tenant.sensitive` **y** `account.export` (Titular o co-titular), sin soporte | La decisión 24 dice «solo Titular y co-titular», pero desde T3 `tenant.sensitive` también llega al Administrador/a y al Profesional con «Configuración». Importar miles de fichas es el espejo de exportarlas | `canImportPatients` = `caps.has("tenant.sensitive")` en `lib/patient-import/access.ts` y dar vuelta `[IMP-UP1b]` y `[IMP-U1-3]` |
+| IMP-UNDO-2 | `ClinicalCase` («Tiene un caso de diagnóstico») y `PortalLinkRequest` («Pidió vincularse desde el portal») cuentan como «tocado»: el deshacer no los archiva | §B.8 no los listaba; archivar a un paciente que tiene un caso o pidió vincularse pierde contexto | Sacar las 2 líneas de `UNDO_RELATIONS` |
+| IMP-COMMIT-2 | La cobertura «Particular» de una ficha se reemplaza por la del archivo **solo si está vacía** (sin copago propio, plan, afiliado, plan del catálogo ni vigencia), en la vista previa y en el tramo | Un copago propio es un dato del consultorio; la vista previa no puede prometer lo que el tramo no hace | Sacar la condición `empty` de `computeFill` y de `covEmpty` |
+| REV-W2-3 | La plata cobrada a un paciente que después se archivó **cuenta** en Ingresos y caja de Reportes (como en `/caja` e Ingresos); sus turnos no cuentan en Turnos y ausentismo | C-REP2 (paridad con Caja) manda sobre C-REP4 en la plata: plata cobrada es plata | Dar vuelta `[REP-P3]` y cambiar Caja/Ingresos con él (si no, se rompe C-REP2) |
+| REP-R-1 | El Excel se audita con `auditSecurityEvent('report.export')` y no con `auditInTx` (enmienda de C-REP5) | En un consultorio en solo lectura la tx read-only rebotaba el INSERT del audit (25006) y el Excel daba 503, justo a quien se va | Volver a `auditInTx` y dar vuelta `[REP-X6b]` |
+
+<a id="bc1-decisiones"></a>**Decisiones de Martin pendientes** (todas con default vigente y recomendación):
+
+| ID | Pregunta | Recomendación |
+|---|---|---|
+| ZA-2 (A) + REP-PERF-1 (A) | **Una migración aditiva nueva antes del push de BC1** (número a asignar: M31 es de F1): trigger `Booking_reject_import_undone` (cierra el turnero y Planes, que hoy dejan una ventana de ms para dar turno a un «Import deshecho») + índice `PatientImportRow("batchId","resultPatientId")` | Hacerla antes del primer import real de TMP. SQL en `wip-20/bc1-hallazgos.md` «## ZA» y handoff «REP-PERF (W4) → ZF1» |
+| REP-PERF-3 | `/reportes` mide 140,4 kB contra la meta 140 de C-REP7 (el mapa de clases del CSS module) | Enmendar la meta a ≤ 141 |
+| R-W0-3 | El trigger asigna con el **primer turno insertado**, también uno del turnero que vence sin pagar o se cancela enseguida | Dejarlo (C-IMP7 literal); si se quiere «primer turno confirmado», es un cambio de M30 antes de prod |
+| IMP-RPT-4 | Deshacer una reimportación no vuelve a archivar a los que ese lote **reactivó** (quedan con motivo `not_created`) | Dejarlo |
+| IMP-MAP-4 | No hay campo «Nombre y apellido» en una sola columna para planillas genéricas | Esperar al primer import real |
+| IMP-UI2a-1 | «Aplicar a todos» por tipo de conflicto no está (sí «Aceptar sugerencias») | Dejarlo afuera salvo pedido |
+| ZB-24 | «Asignar a…» en lote no existe en tablet ni en el celular (las casillas son de escritorio, MB2-PAC) | Dejarlo; el «⋯» de cada fila reasigna de a uno |
+| REP-M | El catálogo público (`lib/saas-plans-public.ts`) no promete Reportes (tope de 8 bullets) | Sumarlo cuando BC1 esté en prod, fusionando un bullet |
+| D-REP-K1 | El período en curso se compara contra el anterior **completo** (como el Inicio) | Dejarlo; la página aclara «hasta hoy» |
+| REP-Q2-2 | «≤ 4 sentencias por bloque» se lee como lo propio del bloque; (b) suma el motor de disponibilidad tal cual (10 con roster) | Dejarlo: re-implementar las franjas rompería la paridad con el Mes |
+
+| ID | Sev. | Dónde | Estado | Qué |
+|---|---|---|---|---|
+| R-W0-1 | baja | `prisma/migrations/20261112120000_bc_import_pacientes/migration.sql:46-47` | 🟢 IMP-UNQ | El comentario decía que el turnero guarda el contacto repetido cuando todavía lo dejaba afuera; IMP-UNQ lo volvió cierto (el SQL no se tocó: cambiar el comentario cambia el checksum) |
+| R-W0-2 | baja | CLAUDE.md, ARCHITECTURE, AUDIT, ROADMAP | 🟢 DOC | «4B con M30» corregido: 4B va con BC3 con número a asignar; M31 = F1 |
+| R-W0-4 | baja | M30 `PatientImportBatch_assign_fkey` | 🟡 aceptado | Sin índice del lado del lote: el borrado duro de un profesional haría seq scan de los lotes. No hay borrado duro de profesionales y son pocos lotes |
+| IMP-MIG-2 · IMP-UNDO-1 · IMP-UNDO-1b | media | `lib/bookings-core.ts` | 🟢 INT-W3 + ZF1 | Carrera deshacer ↔ turno nuevo: `validateBookingRefsInTx` y la tx que inserta (`createBooking`, `createBookingsBatch`) releen `archivedReason` `FOR KEY SHARE` junto con las claves de agenda (0 sentencias nuevas) y rechazan «Restauralo para darle un turno». `[IMP-UNDO14]`, `[IMP-UNDO-1b]` ×3 |
+| ZA-2 | media | `lib/bookings-core.ts:~1657` · `lib/public-booking-internal.ts` · Planes | 🟡 (b) ZF1 · (c)(d) → migración | Editar un turno cambiándole el paciente: rechazo `import-undone` (ZF1). Turnero y Planes leen la ficha en otra tx que el INSERT: ventana de ms; la cierra el trigger de la migración nueva (decisión de Martin, arriba) |
+| REP-PERF-1 | alta | `lib/patient-import-undo-internal.ts` | 🟢 ZF1 (alt. B) · índice → Martin | El deshacer de un lote grande era cuadrático (8-12 s por tramo con 6.231 filas; con 10.000 pasaba el timeout de 20 s y no avanzaba). Ahora parte de las filas APPLIED y busca la ficha por PK: < 0,5 s por tramo (`[IMP-UNDO-PERF]`) |
+| ZA-1 / ZA-1b | media | `lib/patient-import-undo{,-internal}.ts` · `batch-panels.tsx` | 🟢 ZF1 + ZF2 | «Deshacer» con otro lote abierto chocaba con el único `_open_key` (23505 → toast genérico). Ahora el server responde «Hay otra importación abierta…» y la página lo dice antes, con «Ir a la importación abierta» |
+| ZA-3 | media | `undoRelationExistsSql` | 🟢 ZF1 | Los EXISTS de «tocado» no filtraban por consultorio (seq scan de las tablas de todos los consultorios en prod BYPASSRLS). `x."tenantId" = $N` en las 12 tablas que lo tienen; una sola función para deshacer y confirmar. `[ZA-3]` |
+| ZA-4 | baja | `lib/patient-import-purge-internal.ts` | 🟢 ZF1 | La purga dejaba el encabezado del mapeo (en una planilla sin encabezado es el primer paciente) y `externalId` del staging. `[ZA-4]` |
+| ZA-5 | baja | `lib/patient-import/xlsx-read-internal.ts` | 🟢 ZF1 | .xlsx sin tope de descompresión: `zip-guard.ts` rechaza > 64 MB sin comprimir o > 500 entradas antes de cargar ExcelJS. Límite: un zip que miente en el directorio central pasa. `[ZA-5]` |
+| ZA-6 | baja | `lib/patients.ts` `assignPatientToPractitioner` | 🟢 ZF1 | Pasar uno a «Consultorio común» desde la ficha no apagaba la auto-asignación. `[ZA-6]` |
+| ZA-7 | baja | `lib/patient-import.ts` | 🟢 ZF1 | 7 `patientImportBatch.update` sin `tenantId` en el where (regla AGENTS §4). Guard `[ZA-7]` |
+| REV-W2-1 | media | `lib/patients.ts` `updatePatientImpl` | 🟢 REV-W2 | Editar cualquier campo reescribía el DNI normalizado y chocaba con el único crudo de un archivado. `[IMP-PAT2]` |
+| REV-W2-2 | baja | `lib/public-booking-internal.ts` | 🟢 INT-W2 | El turnero guarda el DNI normalizado, como el alta manual y el import |
+| REV-W2-4 | baja | `lib/patients-bulk-assign.ts` | 🔵 C | 200 `auditInTx` secuenciales en «Asignar a…»: bien en local; si se ve lento contra Supabase, `auditEvent.createMany` |
+| REV-W2-5 | baja | `[IMP-PAT5]` | 🟢 IMP-UI4 | Soporte de Plataforma contra «Asignar a…»: rechazo sin escribir en los 3 roles |
+| IMP-COMMIT-1 | baja | `lib/patient-import-commit-internal.ts` | 🟡 aceptado | El tramo lockea las fichas por bloques de 50: deadlock teórico con otra tx que tome varias fichas en otro orden; Postgres aborta una y el tramo se reintenta sin duplicar. ZA lo dio por aceptable |
+| IMP-UNDO-3 | baja | purga | 🟡 aceptado | Un lote trabado en COMMITTING/UNDOING ocupa el único lote abierto; la UI ofrece «Retomar» en los dos. Sin herramienta de Plataforma |
+| IMP-RPT-1 | baja | `lib/patient-import/{normalize,types,copy}.ts` | 🟢 REV-W1 | Códigos de aviso duplicados entre sesiones: unificados en `types.ts` |
+| REP-Q1-4 / REP-Q2-3 | baja | `lib/reports/report-tx-internal.ts` | 🟢 INT-W2 | Tres envoltorios de tx distintos → uno (`runReportBlockTx`, 15 s de tx, 5 s por sentencia) |
+| REP-T-3 | baja | `tests/integration/rep-money.test.ts` | 🔵 C | `[REP-P1..P3]` repetidos en `rep-money` y `rep-parity` (miden cosas distintas): renombrar los de `rep-money` a `[REP-Q1-P*]` |
+| REP-PERF-2 | media | `components/patients/*` | 🟢 ZF1 + ZG | `/pacientes` arrastraba todo `copy.ts` del import por `IMPORT_BADGES`: `badges.ts` aparte, baseline 158,3 → 155 |
+| REP-PERF-4 | info | `prepareImportInsurers` | ⚪ benigno | `created` 0 vs 1 según el rol: sale del estado del catálogo global de `Payer` del Docker entre corridas, no del rol |
+| ZB-1..23 | media/baja | pantallas de Importar, Reportes y la ficha | 🟢 ZF1 + ZF2 | Revisión visual con capturas a 1440 / tablet / 390: select de obra social que cortaba el nombre, conflictos apilados, pestañas fuera de pantalla a 390, barra de «Importar» que tapaba el 28 %, conteos de la barra, «Se mantuvieron» con motivos duplicados, «Agregar turno» en un archivado, filtros que se abrían solos, montos partidos, mes en `<input type=month>` (Safari), axe `scrollable-region-focusable` y `link-in-text-block`, colores de «Falta DNI», copy. Sin overflow horizontal; detalle en `bc1-hallazgos.md` «## ZB» y «## ZF2» |
+| ZB-23 (e) | baja | `lib/patient-import/copy.ts` | 🔵 C | «Descartar» por fila choca con «Descartar importación»: opción «No importar» (arrastra el E2E) |
+| IMP-UI2a-3 · IMP-UI2b-2 | baja | vista previa | 🔵 C | NEEDS_REVIEW sin pestaña propia (la página abre la del `kind` y el banner cuenta); si cuesta, filtro `?revisar=1` |
+| IMP-E2E-4 | info | `tests/e2e/support/imp.ts` | 🟡 conocido | Los specs del import suman ~9 logins; con la suite entera el `/login` (10/min por IP) puede frenar: `impLogin` reintenta una vez a los 61 s |
+| ZG-1 | media | `app/(app)/pacientes/page.tsx` · `patients-directory.module.css` | 🟢 ZG | El link «Importar pacientes» medía 42 px y rompía `[MB2-BASE] tapTargetsUnder44` en 360/390/768/1024t: 44 px en tablet y abajo |
+| ZG-2 | baja | `tests/e2e/{pacientes,whatsapp}.spec.ts` | 🟢 ZG | `getByLabel("Teléfono")` matcheaba también «Otros teléfonos» y «Agregar teléfono»: `{ exact: true }`. No era un bug de producto |
+| INT-W2-1 | baja | `tests/integration/pl3b-team.test.ts` `[BO-Z B1]` | 🔵 C (flaky) | Dos transferencias de titularidad simultáneas: el perdedor tiró `ForbiddenError` en vez de `{ ok: false }` 1 vez en `:service`. Si se repite, que el perdedor devuelva el copy |
+| CF5-MIG3 | baja | `tests/integration/cf5-mig.test.ts` | 🔵 C (flaky, `ppc tests-intermitentes`) | Compara un `updatedAt` del reloj del host (Prisma) con uno del trigger (`clock_timestamp()` de la DB): si la VM de Docker va unos ms atrás, falla (8-17 ms). Leer el `before` de la DB o comparar con margen |
+
 
 ### Resumen del checklist (al 2026-09-29)
 
 > **Histórico.** Los conteos son del 29-sep y no se recuentan: el estado vivo está en cada tabla de ronda (la última,
-> «Ronda F2»).
+> «Ronda BC1»).
 
 93 filas en total (26 confirmados + 62 menores + 5 ítems nuevos). No incluye los hallazgos de la
 auditoría del 23-sep ni los de A2/A3 (tabla de arriba). *Los conteos de abajo son del 29-sep; los cierres
@@ -4175,6 +4257,26 @@ era intencional.
     ningún UPDATE de `Booking` lo escribe; por eso un cobro imputado nunca queda apuntando a otro profesional (riesgo 9).
     Si algún día existe «reasignar turno», ese action rechaza el cambio con cobros efectivos en la misma sentencia que lee
     el turno, y el ratchet se actualiza a conciencia.
+94. **Un paciente por DNI normalizado (BC1, M30, ADR-047).** Toda búsqueda o choque por DNI pasa por
+    `patient_dni_norm()` (sin `SET`, para que el índice de expresión parcial `Patient_tenantId_documentIdNorm_key` la
+    use); el alta, la edición, el turnero y el import guardan el DNI normalizado, y editar con el mismo DNI en otro formato
+    no lo reescribe. El único crudo queda hasta BC4. Email y teléfono **no** son únicos (decisión 3): no volver a
+    deduplicar por contacto ni sumar `otherEmails` a un match de identidad; el auto-vínculo del portal sigue pidiendo
+    exactamente una ficha.
+95. **El import nunca pisa ni borra (BC1, C-IMP5/C-IMP6).** Confirmar solo crea, completa vacíos (`WHERE campo IS
+    NULL`; la «Particular» solo si está vacía) o reactiva; nunca escribe HC, notas, diagnóstico ni la asignación de un
+    existente. Deshacer solo **archiva** (`archivedReason='import_undo'`) a los creados que nadie tocó; la lista de
+    «tocado» (`UNDO_RELATIONS`) solo crece y sus EXISTS filtran por `tenantId`. Orden de locks: advisory `pimport:` →
+    lote → fichas por id, sin locks de agenda.
+96. **La auto-asignación del importado es de la base (BC1, C-IMP7).** `Booking_import_autoassign` y
+    `Patient_import_guard` cubren todo camino de alta y de reasignación sin tocar `lib/bookings.ts`; INVOKER con
+    `search_path` fijo. Cualquier reasignación apaga la marca (también a «Consultorio común»). Un turno sobre un
+    «Import deshecho» se rechaza releyendo `archivedReason` `FOR KEY SHARE` en la misma sentencia de las claves de agenda
+    (nunca un `SELECT … FOR` en una tx de solo lectura: 25006).
+97. **Reportes: alcance propio, plata de Caja y sin HC (BC1, ADR-049).** `reportScopeFor`, nunca `dashboardScopeToken`;
+    el bloque de plata reusa las funciones de `/caja` tal cual (paridad C-REP2); `lib/reports/**` no lee campos clínicos
+    (`[REP-C1]`); los turnos pasan por `reportBookingBaseSql`; una tx por bloque con `statement_timeout`; sin
+    `unstable_cache`. ExcelJS solo en el server (`[REP-X-G]`) y los exports se auditan con `auditSecurityEvent`.
 
 ---
 

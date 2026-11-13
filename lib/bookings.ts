@@ -30,7 +30,6 @@ import { loadAvailabilityInputs } from "@/lib/availability-loader";
 import {
   capacityKeysForWindow,
   hourKeyForStart,
-  lockAgendaKeysMany,
   practitionerDayKeysForWindow,
   roomKeysForWindow,
 } from "@/lib/booking-cap-lock";
@@ -104,6 +103,7 @@ import {
   suggestNextFreeSlot,
   syncPlanSessionAfterBookingWriteInTx,
   validateBookingRefsInTx,
+  lockAgendaKeysReadingImportUndone,
   writableFields,
   type PlanReactivationStamp,
   type PlanSyncResult,
@@ -1047,19 +1047,27 @@ export async function createBooking(
       // CF, enmienda C2 (1d): + el DÍA del profesional (`kinesoft:pday:`), entre el cupo y la hora, en la MISMA
       // sentencia (0 sentencias nuevas). Sin él, Kine 09:30 + 60' y Evaluación 10:00 no compartían ninguna clave
       // (el cupo lleva el servicio; la hora, solo la del inicio) y las dos leían «0 de otro servicio» ([CF-R1]).
-      await lockAgendaKeysMany(tx, {
-        cap: capacityKeysForWindow(capWindow),
-        pday: practitionerDayKeysForWindow({
-          tenantId: actor.tenantId,
-          practitionerId: data.practitionerId,
-          start: data.scheduledFor,
-          end,
-        }),
-        hour: [hourKeyForStart({ tenantId: actor.tenantId, practitionerId: data.practitionerId, start: data.scheduledFor })],
-        rooms: roomCheck
-          ? roomKeysForWindow({ tenantId: actor.tenantId, roomId: roomTarget!, start: data.scheduledFor, end })
-          : [],
-      });
+      // BC1 (IMP-UNDO-1b, cierre ZF1): las mismas claves en la MISMA sentencia, que además relee la ficha `FOR KEY
+      // SHARE` y su motivo de archivo (0 sentencias nuevas; el porqué en `lockAgendaKeysReadingImportUndone`). El
+      // preflight ya rechazó un «Import deshecho»; esto cierra el que el deshacer archivó y cerró DESPUÉS del preflight.
+      const importUndone = await lockAgendaKeysReadingImportUndone(
+        tx,
+        {
+          cap: capacityKeysForWindow(capWindow),
+          pday: practitionerDayKeysForWindow({
+            tenantId: actor.tenantId,
+            practitionerId: data.practitionerId,
+            start: data.scheduledFor,
+            end,
+          }),
+          hour: [hourKeyForStart({ tenantId: actor.tenantId, practitionerId: data.practitionerId, start: data.scheduledFor })],
+          rooms: roomCheck
+            ? roomKeysForWindow({ tenantId: actor.tenantId, roomId: roomTarget!, start: data.scheduledFor, end })
+            : [],
+        },
+        { tenantId: actor.tenantId, patientId: data.patientId },
+      );
+      if (importUndone) return { kind: "import-undone" as const };
       // Integrador final de B-pre: re-chequeo de bloqueos con el lock de cupo
       // ya tomado (`liveBlocksInTx`). `cls` se calculó en otro tx: un candado
       // commiteado en el medio solo se ve acá. Bloqueado y sin forzar → el
@@ -1263,6 +1271,7 @@ export async function createBooking(
       };
     }
     if (w.kind === "bad-room") return { ok: false, error: BAD_ROOM_ERROR };
+    if (w.kind === "import-undone") return { ok: false, error: bookingRefsError(w) };
     if (w.kind === "other-service") {
       // CF: el nombre del servicio que ocupa el horario va en la MISMA tx de lectura que el del profesional (+1 query
       // SOLO en este aviso, fuera de la tx que escribe), como en la edición.
@@ -1542,6 +1551,7 @@ async function updateBookingImpl(
   }
   if (outcome.kind === "stale") return { ok: false, error: STALE_ERROR };
   if (outcome.kind === "foreign-patient") return { ok: false, error: "Paciente fuera del consultorio." };
+  if (outcome.kind === "import-undone") return { ok: false, error: bookingRefsError(outcome) };
   if (outcome.kind === "bad-location") return { ok: false, error: BAD_LOCATION_ERROR };
   if (outcome.kind === "bad-room") return { ok: false, error: BAD_ROOM_ERROR };
   if (outcome.kind === "room-busy") {
@@ -3031,14 +3041,21 @@ async function createBookingsBatchImpl(
         // cupo solo: el lote de 20 no admite ni una sentencia más por fecha).
         // CF, C2 (1d): + el DÍA del profesional de esta fecha, en la misma sentencia (0 sentencias nuevas): sin él, el
         // re-conteo del otro servicio no serializa con un alta de otro servicio que empieza a otra hora.
-        await lockAgendaKeysMany(tx, {
-          cap: capacityKeysForWindow(capWindow),
-          pday: practitionerDayKeysForWindow({ tenantId: actor.tenantId, practitionerId: data.practitionerId, start: when, end }),
-          hour: [hourKeyForStart({ tenantId: actor.tenantId, practitionerId: data.practitionerId, start: when })],
-          rooms: roomCheck
-            ? roomKeysForWindow({ tenantId: actor.tenantId, roomId: slot.room!.id, start: when, end })
-            : [],
-        });
+        // BC1 (IMP-UNDO-1b, cierre ZF1): + el motivo de archivo de la ficha en la MISMA sentencia (0 sentencias por
+        // fecha; ver `lockAgendaKeysReadingImportUndone`).
+        const importUndone = await lockAgendaKeysReadingImportUndone(
+          tx,
+          {
+            cap: capacityKeysForWindow(capWindow),
+            pday: practitionerDayKeysForWindow({ tenantId: actor.tenantId, practitionerId: data.practitionerId, start: when, end }),
+            hour: [hourKeyForStart({ tenantId: actor.tenantId, practitionerId: data.practitionerId, start: when })],
+            rooms: roomCheck
+              ? roomKeysForWindow({ tenantId: actor.tenantId, roomId: slot.room!.id, start: when, end })
+              : [],
+          },
+          { tenantId: actor.tenantId, patientId: data.patientId },
+        );
+        if (importUndone) return { kind: "import-undone" as const };
         // Integrador final de B-pre: re-chequeo de bloqueos con el lock tomado
         // (`liveBlocksInTx`): un candado commiteado después del preflight
         // vuelve la fecha sobreturno (= omitida sin allowOverbooking), igual
@@ -3169,6 +3186,13 @@ async function createBookingsBatchImpl(
         });
         return { kind: "ok" as const, isOverbook, row, otherBusy, released };
       });
+      // IMP-UNDO-1b: el deshacer archivó y cerró la ficha después del preflight. Las fechas que siguen verían lo mismo, así
+      // que se corta. Con turnos ya creados en esta corrida no puede pasar (cada uno tomó la ficha `FOR KEY SHARE` hasta
+      // su commit: el tramo del deshacer los esperó y la mantuvo); igual, si los hubiera, se informan como siempre.
+      if (w.kind === "import-undone") {
+        if (created === 0) return { ok: false, error: bookingRefsError(w) };
+        break;
+      }
       // CF: el re-conteo vio otro servicio que el preflight no (commiteado en el medio): se informa en esa fecha,
       // como lo hubiera dicho el preflight (el status queda el del preflight, igual que con un bloqueo en vivo).
       if (w.otherBusy && !datesOut[i].otherServiceBusy) datesOut[i] = { ...datesOut[i], otherServiceBusy: true };

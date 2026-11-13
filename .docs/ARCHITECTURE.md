@@ -3352,7 +3352,8 @@ que exige un Actor del staff.
   `tenantId` → CAS por `updatedAt` → gate de cobrar (`canSetCopagoPayer`). La **idempotencia va por el payload del
   audit** (`idempotencyKey` en `booking.copago_to_insurer` / `_to_patient`), buscado después del lock. Se rechaza con
   plan, seña, link o pago de MP, cobrado o cancelado.
-- La versión completa es **4B con M30** (Bloque C, con C-REP): `copagoInsurerAt`, `insurerPaidCents`, diferencia
+- La versión completa es **4B**, que va con **BC3** (Bloque C, cargos por ausencia y Reportes+) con número de migración
+  a asignar (M30 es la de Importar): `copagoInsurerAt`, `insurerPaidCents`, diferencia
   automática y listado «Pendiente de la OS» (`wip-20/f2-obra-social-investigacion.md` §4B). Bordes de 3A: AUDIT
   [«Ronda F2»](AUDIT.md#ronda-f2) (F2R-1/F2R-2).
 
@@ -3370,6 +3371,146 @@ que exige un Actor del staff.
 | `lib/portal-pwa{,-internal}.ts` · `lib/portal-push.ts` · `lib/patient-push-events-internal.ts` · `app/api/cron/hourly/route.ts` | PWA y avisos del paciente (ADR-045, ADR-039) |
 | `components/portal/ui/*` · `components/portal/{hub,clinic,auth,profile,payments}/*` | Primitivas y pantallas del portal |
 | `lib/booking-insurer-defer{,-logic,-types}.ts` · `components/agenda/booking-drawer/{collect-form,copago-payer}.ts*` | F2 |
+
+## BC1 (12/13-nov-2026): Importar pacientes y Reportes base
+
+Bloque C, tanda BC1 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.4; resumen y numeración vigente
+en el §34 del plan maestro). Rama `dev-bloque-c`: `20938e4` (W0, **M30** `bc_import_pacientes`) → `9b7125a` (W1) →
+`38e7ff6` (W2) → `05bd2d7` (W3) + W4/Z (E2E, fixers y gate) sin commit al cierre de esta doc, **sin push**. Diseños con
+SQL y contratos literales: `wip-20/bc-design-imp.md` (C-IMP1..9) y `wip-20/bc-design-rep.md` (C-REP1..7). Hallazgos y
+defaults a confirmar en AUDIT [«Ronda BC1»](AUDIT.md#ronda-bc1). Numeración del Bloque C: ADR-046 HC por registro (BC2),
+**ADR-047 Importar**, ADR-048 Ausencias (BC3), **ADR-049 Reportes**, ADR-050 Archivados (BC4), ADR-051 F1 ejercicios.
+
+### ADR-047 — Importar pacientes (status: ACCEPTED, BC1, 12/13-nov-2026)
+
+**Contexto.** El cliente vivo viene de drapp con ~6.200 filas: DNI repetidos con distinto formato, familias que
+comparten celular o email, ~900 sin DNI, ~200 coberturas como texto. Martin decidió (§34.2, 1-6, 22-25, 27-28, 30): **un
+paciente por consultorio y por DNI**, contactos repetidos permitidos, «Falta DNI» con filtro, «Consultorio común» o un
+profesional al importar, completar vacíos sin pisar, deshacer 7 días, drapp + cualquier planilla. Prod está viva: nada de
+esto puede pisar una ficha cargada ni borrar en forma definitiva.
+
+**Decisión.**
+- **Modelo (M30, C-IMP1).** `PatientImportBatch` (el lote: DRAFT → COMMITTING → COMMITTED → UNDOING → UNDONE, o
+  DISCARDED; mapeo, mapa de obras sociales, asignación, `version`, `undoUntil`, `purgeAfter`) con **un lote abierto por
+  consultorio** (único parcial `_open_key` sobre DRAFT/COMMITTING/UNDOING) y `PatientImportRow` (staging por fila o unidad
+  unificada, PHI en reposo bajo RLS ENABLE + FORCE). `Patient` suma `sex`, `otherPhones`/`otherEmails` (≤ 5),
+  `importBatchId`, `externalSource`/`externalId`, `autoAssignOnFirstBooking` y `archivedReason` (`import_undo`).
+- **Un paciente por DNI normalizado.** `patient_dni_norm()` (IMMUTABLE, sin `SET` para que sea inlinable) y el único de
+  expresión parcial `(tenantId, patient_dni_norm(documentId)) WHERE archivedAt IS NULL`: «30.123.456» y «30123456»
+  chocan; un archivado libera. Toda búsqueda por DNI usa esa función; el P2002 de cualquiera de los dos únicos de DNI dice
+  «Ya existe un paciente con ese DNI en este consultorio (puede estar en Archivados).». El único crudo
+  `Patient_tenantId_documentId_key` **queda** hasta BC4 (D-IMP-5). El alta manual, la edición y el turnero guardan el DNI
+  normalizado; editar una ficha con el mismo DNI en otro formato no lo reescribe (REV-W2-1).
+- **Contacto no único (C-IMP8, decisión 3).** DROP de `Patient_tenantId_email_key` y `_phone_key` (excepción aprobada a
+  «todo aditivo», de una vía en cuanto dos fichas compartan contacto); quedan índices comunes. El turnero guarda el
+  contacto repetido, el prefill y el auto-vínculo del portal tratan «más de una ficha» como ambiguo (PD-15 intacto) y
+  `otherEmails` no entra en ningún match de identidad. El email único global sigue siendo el de la cuenta.
+- **Pipeline puro + staging.** Subida por server action (4 MB, 10.000 filas, 40 columnas, 500 caracteres por celda que
+  se cortan con aviso; UTF-8 con fallback windows-1252 propio; XLSX con ExcelJS dinámico en el server y tope de
+  descompresión `zip-guard` > 64 MB o > 500 entradas → rechazo antes del `load`, ZA-5). Mapeo con preset drapp ES/EN
+  autodetectado + manual (con ejemplos por columna); normalización (`normalize.ts`), clasificación contra el archivo y
+  una foto de la base **con archivados** (`classify.ts`: NEW / MERGED / FILL / SAME / REACTIVATE / CONFLICT / ERROR; «en
+  la duda, conflicto»); vista previa paginada con decisiones versionadas; un conflicto sin decidir bloquea confirmar.
+- **Confirmar por tramos (C-IMP5).** El cliente llama `commitPatientImportChunk` en loop; cada tramo (250 filas u 8 s) es
+  una tx con el orden de locks **advisory `kinesoft:pimport:<tenant>` → lote → `Patient` por id**, nunca locks de agenda.
+  Reanudable e idempotente; si alguien cargó ese DNI en el medio, la unidad queda NEEDS_REVIEW. Completar vacíos =
+  `UPDATE … WHERE campo IS NULL` y la «Particular» se reemplaza solo si está vacía (vista previa y tramo con el mismo
+  criterio, IMP-COMMIT-2). Nunca escribe HC, notas, diagnóstico ni la asignación de existentes; sin campana ni push.
+- **Deshacer archiva (C-IMP6).** 7 días, tramos de 500 con el mismo lock. Solo los **creados** por el lote que nadie tocó
+  pasan a `archivedAt` + `archivedReason='import_undo'` («Import deshecho», restaurable); los tocados (turnos, HC,
+  archivos, documentos, cobros, planes, EVA, compartidos, pedidos, WhatsApp, emergencia, ejercicios, cuenta del portal,
+  casos de diagnóstico, pedidos de vínculo, editados o con cobertura cambiada) se mantienen y se listan con su motivo.
+  Los «completar vacíos» no se revierten. Reimportar **reactiva** por `externalId` (único que incluye archivados). Los
+  EXISTS de «tocado» filtran por `tenantId` (ZA-3). Con otro lote abierto el deshacer responde «Tenés otra importación
+  abierta…» en vez de chocar con el único (ZA-1).
+- **Auto-asignación por trigger (C-IMP7).** `Booking_import_autoassign` (AFTER INSERT OR UPDATE OF `patientId`) asigna
+  al profesional del primer turno solo a los importados comunes con la marca, la apaga y audita
+  `patient.import.autoAssign`; cubre todo camino de alta sin tocar `lib/bookings.ts`. `Patient_import_guard` apaga la
+  marca ante cualquier reasignación (también a «Consultorio común» desde la ficha, ZA-6) y restaurar limpia el motivo.
+  Los comunes a propósito (CF2) no se tocan. «Asignar a…» en lote: ≤ 200, `tenant.sensitive`, `patient.reassign`.
+- **Turno sobre un «Import deshecho».** `validateBookingRefsInTx` y la tx que inserta de `createBooking` /
+  `createBookingsBatch` releen `archivedReason` `FOR KEY SHARE` en la misma sentencia de las claves de agenda (0
+  sentencias nuevas; sin `FOR` en tx de solo lectura, que Postgres rechaza con 25006) y rechazan con «Restauralo para
+  darle un turno». La edición que cambia el paciente también (ZA-2 b).
+- **Quién (C-IMP2, enmienda INT-W3, revertible).** Importar, ver la vista previa, confirmar, deshacer y bajar el reporte
+  piden `canImportPatients` (`lib/patient-import/access.ts`) = `tenant.sensitive` **y** `account.export` (Titular o
+  co-titular, decisión 24), y no soporte. Motivo: desde T3 `tenant.sensitive` llega también al Administrador/a y al
+  Profesional con «Configuración»; importar miles de fichas es el espejo de exportarlas. «Asignar a…» sigue con
+  `tenant.sensitive`.
+- **Reporte y purga.** CSV sin nombre, DNI ni contacto (id externo solo si no parece DNI/teléfono/email), con fórmulas
+  neutralizadas, `auditSecurityEvent('patientImport.report')`, 410 después de la purga. Purga diaria en el cron
+  (`patient_import_purge`): borradores a las 48 h, confirmados al vencer `undoUntil`; pone en NULL `source`, `data`,
+  `fileName`, `externalId` del staging y el encabezado guardado del mapeo (ZA-4). Nunca toca lotes COMMITTING/UNDOING.
+- **Paciente nuevo para Reportes (C-IMP9).** `createdAt` en el mes AR **y** `importBatchId IS NULL` **y**
+  `externalSource IS NULL`; reactivar conserva el `createdAt`.
+
+**Consecuencias.**
+- M30 toma ACCESS EXCLUSIVE sobre `Patient` mientras corre: se aplica en horario sin uso y con `pre.M30.dniDuplicates`
+  en 0 ([RUNBOOK «M30 en prod»](MIGRACIONES-RUNBOOK.md)). Volver a los únicos de contacto exige decidir antes qué ficha se
+  queda con cada contacto.
+- Queda una ventana de ms entre la lectura y el INSERT en el turnero (`resolvePublicPatient`) y en Planes: un turno puede
+  caer sobre un «Import deshecho». La cierra el trigger `Booking_reject_import_undone` + el índice
+  `("batchId","resultPatientId")` en **una migración aditiva nueva, a decidir por Martin antes del push** (AUDIT «Ronda
+  BC1», ZA-2/REP-PERF-1). Sin el índice el deshacer ya va de las filas APPLIED del lote a la ficha por PK (< 0,5 s por
+  tramo con 6.000 filas).
+- El auto-asignado mueve `Patient.updatedAt`; por eso «se editó» no se suma cuando el paciente ya tiene turno (ZB-6).
+- Defaults revertibles a confirmar: IMP-UP-1 (quién importa), IMP-UNDO-2 (casos de diagnóstico y pedidos de vínculo
+  cuentan como «tocado»), IMP-COMMIT-2 (la Particular solo se reemplaza vacía).
+
+### ADR-049 — Reportes base (status: ACCEPTED, BC1, 12/13-nov-2026)
+
+**Contexto.** Decisiones 11-14 de Martin: 4 bloques (Ingresos y caja · Turnos y ausentismo · Pacientes · Por cobrar y obras
+sociales), plata por rol, Excel armado en el server con ExcelJS y `reportes` en todas las verticales y planes. Sin
+migración.
+
+**Decisión.**
+- **Alcance (C-REP1).** `reportScopeFor` puro (`lib/reports/report-scope.ts`), **nunca** `dashboardScopeToken`. Plata =
+  `revenueScopeFor` (Titular, co-titular, Admin y Facturación ven todo con desglose; el Profesional, «Tus números»; la
+  Secretaria y soporte, sin plata). Operación = `canSeeTeamOccupancy` con `?pro` validado contra el equipo. Listas de
+  pacientes: el equipo todas, el Profesional las de sus turnos, soporte ninguna (y sin Excel).
+- **Paridad con Caja (C-REP2).** El bloque (a) reusa `collectedGroupsInTx` / `collectedLedgerInTx` +
+  `settleRevenueShares` / `methodBreakdown` / `projectCajaForScope` tal cual: Σ(a) = Caja = Ingresos, por consultorio y por
+  profesional, también con pagos de plan y asignaciones de PP. «Señas online» = efecto efectivo DEPOSIT (`effectiveKindSql`,
+  D-REP-Q1-1). La plata de un paciente archivado **cuenta** (manda C-REP2; REV-W2-3 a confirmar).
+- **Sin HC (C-REP3).** `lib/reports/**` no lee `Booking.title/description/notes`, `ClinicalNote`, `Diagnosis`,
+  `Condition` ni títulos de plan (guard estático `[REP-C1]`). Nombres con `lib/patient-short-name.ts`; el teléfono, solo en
+  «para reactivar». Así BC2 no toca estos archivos.
+- **Archivados (C-REP4).** `Patient.archivedAt IS NULL` en turnos, pacientes y listas; cada turno pasa por
+  `reportBookingBaseSql` (el único punto que editará BC4). Excepción: la plata cobrada (C-REP2).
+- **Una tx por bloque.** `runReportBlockTx` (`lib/reports/report-tx-internal.ts`): `SET LOCAL statement_timeout = '5s'`,
+  tope de tx 15 s, 57014/P2028 → «tardó demasiado» con «Reintentar» en ese bloque solo; log `reports.block_failed` sin
+  PHI. La página arranca los 4 loaders en paralelo y cada `<Suspense>` espera el suyo; sin `unstable_cache` (hay PHI).
+  Presupuesto (C-REP7): ≤ 5 tx en frío y ≤ 4 sentencias propias por bloque (el (b) suma el motor de disponibilidad tal
+  cual, REP-Q2-2).
+- **Excel en el server (C-REP5, enmienda INT-W3, revertible).** `app/api/reportes/export/route.ts` (nodejs,
+  `force-dynamic`, sesión ociosa, soporte 403, 5/min) con los mismos loaders; ExcelJS solo en
+  `lib/reports/xlsx-internal.ts` (server-only, externo en `next.config.mjs`): una hoja por bloque, montos en centavos/100
+  con `"$" #,##0.00`, fechas reales desde la clave de día AR, texto neutralizado contra fórmulas. Audit con
+  **`auditSecurityEvent('report.export', …)`** (no `auditInTx`: en un consultorio en solo lectura la tx read-only
+  rebotaba el INSERT con 25006 y el Excel daba 503; mismo molde que el CSV de pacientes) antes del primer byte, 503 si
+  falla. Un bloque roto sale como hoja con el aviso, no tumba el Excel (D-REP-R1). `exceljs` no llega al navegador
+  (guard `[REP-X-G]`; verificado en `.next/static` y en el `.nft.json` de la ruta).
+- **Módulo (C-REP6).** `reportes` va en la lista `ALL_PLANS` de `lib/tenant-modules.ts` (no en `CORE`: el núcleo no se
+  puede revocar y C-REP6 pide «revocable por Plataforma»). Vuelve al nav al final, antes de Configuración, sin sacarle el
+  lugar a Caja en la barra inferior.
+- **Bundle.** Server-rendered; la única isla cliente es el `<form>` de filtros. `/reportes` mide 140,4 kB gz contra la meta
+  de 140 de C-REP7 (REP-PERF-3: el mapa de clases del CSS module; recomendación: meta ≤ 141).
+
+**Consecuencias.** Las cancelaciones tardías y la multa entran en BC3 (Reportes+). Un turno borrado desaparece de los
+reportes hasta BC4 (D-REP-3). La Secretaria baja el Excel sin la hoja de plata y con «Por cobrar» en conteos (D-REP-K3).
+
+### Módulos nuevos de BC1
+
+| Módulo | Qué es |
+| --- | --- |
+| `lib/patient-import/{normalize,columns,read-csv,classify,insurers,report,undo-logic,copy,badges,zip-guard,access,types}.ts` | Piezas puras del import (normalizar, mapear, clasificar, reporte, deshacer, copy, gate) |
+| `lib/patient-import.ts` · `lib/patient-import-stage-internal.ts` · `lib/patient-import/{xlsx-read,payer-match}-internal.ts` | Subida, mapeo, vista previa y decisiones |
+| `lib/patient-import-commit{,-internal,-types}.ts` · `lib/patient-import-undo{,-internal}.ts` · `lib/patient-import-purge-internal.ts` | Confirmar por tramos, deshacer y purga |
+| `app/(app)/pacientes/importar/**` · `app/api/pacientes/importar/[batchId]/reporte` · `components/patients/import/{setup,review,commit}/*` | Pantallas del import y reporte CSV |
+| `lib/patients-bulk-assign.ts` · `lib/patient-sex.ts` | «Asignar a…» en lote y «Sexo» |
+| `lib/reports/{report-scope,report-period,report-logic,report-types,report-sql}.ts` | Alcance, período y lógica pura de Reportes |
+| `lib/reports/{money,bookings,patients,receivables,report-tx,xlsx}-internal.ts` · `app/api/reportes/export/route.ts` | Loaders por bloque, tx común y Excel |
+| `app/(app)/reportes/*` · `components/reportes/*` | Página de Reportes (la isla es `report-filter-form.tsx`) |
 
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)

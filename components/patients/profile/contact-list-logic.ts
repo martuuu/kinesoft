@@ -39,7 +39,8 @@ export const CONTACT_LIST_COPY = {
     empty: "Sin otros emails",
   },
   full: (max: number) => `Ya cargaste ${max}, que es el máximo.`,
-  hint: (max: number) => `Hasta ${max}. Para un familiar o un número de trabajo.`,
+  // ZB-17: la misma pista sirve para teléfonos y emails; «un número de trabajo» no tenía sentido bajo «Otros emails».
+  hint: (max: number) => `Hasta ${max}. Por ejemplo, el de un familiar o el del trabajo.`,
 } as const;
 
 /** Clave de «repetido». Teléfono: últimos 8 dígitos (igual que el server y el import); email: minúsculas. */

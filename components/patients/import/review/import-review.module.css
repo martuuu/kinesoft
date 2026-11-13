@@ -388,14 +388,28 @@
   align-items: center;
   gap: 8px;
 }
+/*
+ * ZB-2: con `.thDecision { width: 1% }` + `flex-wrap: wrap` el min-content de la columna era UN botón y las 3 opciones
+ * se apilaban también a 1440 (~430 px por conflicto, ~20.000 px para 212). Desde 768 van en una fila; el bloque de
+ * < 768 de abajo sigue mandando en el celular.
+ */
+@media (min-width: 768px) {
+  .cDecision .choices,
+  .cDecision .unitChoices,
+  .detailDecision .choices,
+  .detailDecision .unitChoices {
+    flex-wrap: nowrap;
+  }
+}
 
 /* ── «Errores y advertencias» ── */
 .warnCell {
   display: grid;
-  justify-items: end;
+  /* ZB-22: párrafos de 2 renglones alineados a la derecha se leían mal; el aviso es texto, va a la izquierda. */
+  justify-items: start;
   gap: 4px;
   white-space: normal;
-  text-align: right;
+  text-align: left;
   min-width: 220px;
 }
 .warnList {
@@ -425,6 +439,16 @@
 
 /* ── < 768: cada fila es una tarjeta ── */
 @media (max-width: 767px) {
+  /* ZB-3: con scroll horizontal y la barra oculta, la pestaña activa (p. ej. «Conflictos») quedaba fuera de pantalla sin
+     ninguna pista de que había más. En el celular las pestañas bajan de renglón. */
+  .tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    row-gap: 4px;
+  }
+  .tab {
+    padding: 0 12px;
+  }
   .tableWrap {
     background: transparent;
     box-shadow: none;

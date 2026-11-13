@@ -23,7 +23,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { cookies } from "next/headers";
-import { createPatient, getPatientCore, updatePatient } from "@/lib/patients";
+import { assignPatientToPractitioner, createPatient, getPatientCore, updatePatient } from "@/lib/patients";
 import { SUPPORT_COOKIE, makeSupportCookieValue } from "@/lib/support-session-internal";
 import { bulkAssignPatients } from "@/lib/patients-bulk-assign";
 import { normalizePatientDocumentId } from "@/lib/validation";
@@ -424,6 +424,22 @@ describe.skipIf(!RUN)("[IMP-PAT] ficha del paciente con M30", () => {
       { actorId: A.userId, payload: { from: null, to: null, bulk: true, autoAssignOff: true } },
     ]);
     expect(await reassignAudits(owned)).toEqual([{ actorId: A.userId, payload: { from: kine.practitionerId, to: null, bulk: true } }]);
+  });
+
+  it("[ZA-6] reasignar UNO a «Consultorio común» desde la ficha apaga la auto-asignación igual que «Asignar a…» en lote (C-IMP7)", async () => {
+    asUser(A.userId);
+    const imported = await importedCommon();
+    const r = await assignPatientToPractitioner({ patientId: imported, practitionerId: null });
+    expect(r).toMatchObject({ ok: true });
+    expect(
+      await db.patient.findUniqueOrThrow({ where: { id: imported }, select: { assignedPractitionerId: true, autoAssignOnFirstBooking: true } }),
+    ).toEqual({ assignedPractitionerId: null, autoAssignOnFirstBooking: false });
+    // Reasignar a un profesional ya la apagaba (trigger de M30); sigue igual.
+    const other = await importedCommon();
+    expect(await assignPatientToPractitioner({ patientId: other, practitionerId: kine.practitionerId })).toMatchObject({ ok: true });
+    expect(
+      await db.patient.findUniqueOrThrow({ where: { id: other }, select: { assignedPractitionerId: true, autoAssignOnFirstBooking: true } }),
+    ).toEqual({ assignedPractitionerId: kine.practitionerId, autoAssignOnFirstBooking: false });
   });
 
   // ── [IMP-PAT6] ─────────────────────────────────────────────────────────────────────────────────────────────────

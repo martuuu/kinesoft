@@ -223,6 +223,8 @@ export function SeriesBars({
                 data-variant={variant}
                 role="img"
                 aria-label={`${seriesFullLabel(p.key, granularity)}: ${format(p.value)}`}
+                // ZB-12: el valor solo estaba en el `aria-label`; con el mouse se lee igual.
+                title={`${seriesFullLabel(p.key, granularity)}: ${format(p.value)}`}
                 style={{ height: `${heights[i]}%`, animationDelay: `${Math.min(i * 12, 360)}ms` }}
               />
             ) : null}
@@ -750,7 +752,8 @@ export function ReceivablesBlockView({ data, level }: { data: ReportReceivablesB
           {data.insurer.length === 0 ? (
             <p className={styles.empty}>No hay sesiones de obra social sin liquidar.</p>
           ) : (
-            <div className={styles.tableWrap}>
+            // ZB-14 (axe scrollable-region-focusable): a 390 la tabla scrollea y con teclado no se podía recorrer.
+            <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Sesiones de obra social sin liquidar">
               <table className={styles.table}>
                 <caption className="k-sr-only">Sesiones de obra social sin liquidar</caption>
                 <thead>

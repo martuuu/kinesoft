@@ -90,13 +90,18 @@ async function purgeOne(b: Due, now: Date): Promise<{ rows: number; discarded: b
       const rows = await tx.patientImportRow.updateMany({
         where: { batchId: b.id, tenantId: b.tenantId },
         // SQL NULL (`DbNull`), no el JSON `null`: «sin datos», no «un dato que vale null».
-        data: { source: Prisma.DbNull, data: Prisma.DbNull },
+        // ZA-4 (cierre de BC1): también `externalId`: en un CSV genérico con «Id» mapeado a la columna del documento es
+        // el DNI (IMP-RPT-5 lo admite). Después de la purga el reporte da 410 y el deshacer está cerrado: nadie lo lee.
+        data: { source: Prisma.DbNull, data: Prisma.DbNull, externalId: null },
       });
       const discarded = batch.status === "DRAFT";
       await tx.patientImportBatch.update({
         where: { id: b.id, tenantId: b.tenantId },
         data: {
           fileName: null,
+          // ZA-4: `mapping.header` es la PRIMERA fila no vacía del archivo; en una planilla sin encabezado son nombre,
+          // DNI y teléfono del primer paciente, guardados para siempre. `readStoredMapping` tolera el vacío.
+          mapping: { header: [], fields: [] },
           purgedAt: now,
           ...(discarded ? { status: "DISCARDED", version: { increment: 1 } } : {}),
         },

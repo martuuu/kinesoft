@@ -7,7 +7,7 @@ import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog"
 import { useSaveAction, type SaveAction } from "@/hooks/use-save-action";
 import { bulkArchivePatients } from "@/lib/patients";
 import { bulkAssignPatients } from "@/lib/patients-bulk-assign";
-import { IMPORT_BADGES } from "@/lib/patient-import/copy";
+import { IMPORT_BADGES } from "@/lib/patient-import/badges";
 import styles from "./patients-directory.module.css";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import {

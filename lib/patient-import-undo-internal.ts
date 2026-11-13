@@ -29,8 +29,10 @@
  *       final (paso 6): corre en una tx posterior al último tramo y RESTAURA (archivedAt → NULL, fila `KEPT`) a todo
  *       archivado por este lote que para entonces tenga relaciones, cuenta del portal o una edición. Lo que comitee
  *       después del cierre lo frena el alta: desde INT-W3 `validateBookingRefsInTx` (lib/bookings-core.ts) lee la ficha
- *       `FOR KEY SHARE` y rechaza un «Import deshecho» (`[IMP-UNDO14]`). Residuo: el preflight de `createBooking` es una
- *       tx aparte de la del INSERT; un deshacer que archive Y cierre entre las dos deja el turno (ver IMP-UNDO-1b).
+ *       `FOR KEY SHARE` y rechaza un «Import deshecho» (`[IMP-UNDO14]`); desde ZF1 la tx que INSERTA de `createBooking` /
+ *       `createBookingsBatch` lo relee con el mismo lock (`lockAgendaKeysReadingImportUndone`, `[IMP-UNDO-1b]`) y la
+ *       edición que cambia el paciente lo mira sin lock (`[ZA-2]`). Residuo (ZA-2, decide Martin: trigger en una
+ *       migración nueva): el turnero y Planes resuelven la ficha en otra tx que el INSERT.
  *
  * PHI: nada de nombre, DNI ni contacto en audit ni logs; solo ids y conteos.
  */
@@ -91,20 +93,46 @@ export const UNDO_RELATION_SQL: readonly { reason: UndoRelation; table: string }
   table: RELATION_TABLE[r.reason],
 }));
 
-/** Columnas `EXISTS(...) AS "<reason>"`. Solo literales de este módulo: `$queryRawUnsafe` no recibe nada del input. */
-const relationColumns = UNDO_RELATION_SQL.map(
-  (r) => `EXISTS (SELECT 1 FROM "${r.table}" x WHERE x."patientId" = p.id) AS "${r.reason}"`,
-).join(", ");
+/**
+ * Las dos tablas de §B.8 SIN columna `tenantId` (hijas de `Patient` por FK simple). Las dos tienen índice por
+ * `patientId` (`EvaScore_patientId_takenAt_idx`, `EmergencyContact_patientId_idx`), así que su EXISTS ya es un index scan.
+ */
+const RELATION_WITHOUT_TENANT: ReadonlySet<string> = new Set(["EvaScore", "EmergencyContact"]);
+
+/**
+ * `EXISTS (…)` de UNA relación para la ficha `p.id`, con el consultorio en el parámetro `tenantParam` («$2»).
+ *
+ * ZA-3 (cierre de BC1): sin `x."tenantId" = $N` el EXISTS de `PatientChangeRequest` y `PortalLinkRequest` (sin índice
+ * por `patientId`) y el de `ClinicalNote` / `PatientExerciseShare` (índice que EMPIEZA por `tenantId`) era un SubPlan con
+ * seq scan de la tabla de TODOS los consultorios por cada ficha (EXPLAIN en el Docker), × 500 por tramo y × el lote
+ * entero en el barrido del cierre; en prod (BYPASSRLS) crece con los datos de todos. Además es la regla «tenantId a
+ * mano» (AGENTS §4). Solo literales de este módulo (nombres de tabla fijos y el nombre del parámetro): nada del input.
+ */
+export function undoRelationExistsSql(r: { reason: UndoRelation; table: string }, tenantParam: string): string {
+  const tenant = RELATION_WITHOUT_TENANT.has(r.table) ? "" : `x."tenantId" = ${tenantParam} AND `;
+  return `EXISTS (SELECT 1 FROM "${r.table}" x WHERE ${tenant}x."patientId" = p.id)`;
+}
+
+/** Columnas `EXISTS(...) AS "<reason>"` con el consultorio en `$2` (los ids van en `$1`). */
+const relationColumns = UNDO_RELATION_SQL.map((r) => `${undoRelationExistsSql(r, "$2")} AS "${r.reason}"`).join(", ");
 
 type RelationRow = { id: string } & Record<UndoRelation, boolean>;
 
-/** Qué relaciones tiene cada ficha. UNA sentencia (snapshot posterior a cualquier lock tomado antes en la tx). */
-async function relationsOf(tx: Tx, ids: readonly string[]): Promise<Map<string, Partial<Record<UndoRelation, number>>>> {
+/**
+ * Qué relaciones tiene cada ficha. UNA sentencia (snapshot posterior a cualquier lock tomado antes en la tx). Exportada
+ * para el commit (reimportar un «Import deshecho» mira lo mismo, `lib/patient-import-commit-internal.ts`).
+ */
+export async function importRelationsOf(
+  tx: Tx,
+  tenantId: string,
+  ids: readonly string[],
+): Promise<Map<string, Partial<Record<UndoRelation, number>>>> {
   const out = new Map<string, Partial<Record<UndoRelation, number>>>();
   if (ids.length === 0) return out;
   const rows = await tx.$queryRawUnsafe<RelationRow[]>(
     `SELECT p.id, ${relationColumns} FROM unnest($1::text[]) AS p(id)`,
     [...ids],
+    tenantId,
   );
   for (const row of rows) {
     const rel: Partial<Record<UndoRelation, number>> = {};
@@ -200,7 +228,8 @@ export type UndoTotals = { archived: number; kept: number; restored: number };
 
 export type UndoChunkOutcome =
   | { kind: "not_found" }
-  | { kind: "window"; reason: "not_committed" | "expired" | "undone" | "purged" }
+  // `other_open` (ZA-1): otro lote del consultorio está abierto (DRAFT/COMMITTING/UNDOING); ver el primer tramo.
+  | { kind: "window"; reason: "not_committed" | "expired" | "undone" | "purged" | "other_open" }
   | { kind: "chunk"; archived: number; kept: number }
   | { kind: "done"; totals: UndoTotals };
 
@@ -261,21 +290,38 @@ export async function undoPatientImportChunkInTx(tx: Tx, o: UndoChunkInput): Pro
   const closed = windowFor(batch, o.now);
   if (closed) return closed;
   if (batch.status === "COMMITTED") {
+    // ZA-1 (cierre de BC1): pasar a UNDOING reclama el único parcial `PatientImportBatch_open_key` (un lote abierto por
+    // consultorio). Con OTRO lote abierto (subió el «archivo bueno» y quedó en borrador, o uno trabado en COMMITTING)
+    // el update tiraba 23505 → throw → toast genérico en cada intento, sin decir por qué. Se pregunta antes (+1
+    // sentencia SOLO en el primer tramo). La subida NO toma el lock `pimport:` (se apoya en el mismo único): si una
+    // entra entre esta pregunta y el update, el P2002 lo traduce la action (`lib/patient-import-undo.ts`) al mismo copy.
+    const other = await tx.patientImportBatch.findFirst({
+      where: { tenantId: o.tenantId, status: { in: ["DRAFT", "COMMITTING", "UNDOING"] }, id: { not: o.batchId } },
+      select: { id: true },
+    });
+    if (other) return { kind: "window", reason: "other_open" };
     await tx.patientImportBatch.update({
       where: { id: batch.id, tenantId: o.tenantId },
       data: { status: "UNDOING", version: { increment: 1 } },
     });
   }
 
-  // 3. Candidatos con lock. `FOR UPDATE OF p` solo sobre la ficha; el EXISTS lee la fila de staging (sin lock: el
-  //    lock del lote ya serializa a todos los que escriben staging).
+  // 3. Candidatos con lock. `FOR UPDATE OF p` solo sobre la ficha; la fila de staging se lee sin lock (el lock del
+  //    lote ya serializa a todos los que escriben staging).
+  //    REP-PERF-1 (W4, aplicado en ZF1 sin migración): antes era `FROM "Patient" p WHERE … AND EXISTS (… r."resultPatientId"
+  //    = p.id …)`. `PatientImportRow` no tiene índice por `resultPatientId`, y con el lote recién confirmado (sin
+  //    autoanalyze) el plan era un Nested Loop Semi Join que recorría TODAS las filas APPLIED del lote por cada ficha:
+  //    8-12 s por tramo con 6.231 filas (medido), > 20 s (el timeout de la tx: el tramo no avanza nunca) con 10.000
+  //    extrapolado. Con las filas APPLIED del lote como lado de afuera (DISTINCT por ficha; el índice
+  //    `PatientImportRow_batch_status_idx` las trae) y la ficha por PK, mismo resultado y mismos 500 ids: ~0,2 s. El
+  //    arreglo de fondo es el índice `("batchId","resultPatientId")` en una migración nueva (decide Martin, ver hallazgos ZF1).
   const candidates = await tx.$queryRaw<CandidateRow[]>`
     SELECT p.id, p."userId", p."updatedAt", p."archivedAt", p."importBatchId"
-      FROM "Patient" p
+      FROM (SELECT DISTINCT r."resultPatientId" AS id FROM "PatientImportRow" r
+             WHERE r."batchId" = ${o.batchId} AND r."tenantId" = ${o.tenantId} AND r.status = 'APPLIED'
+               AND r."resultPatientId" IS NOT NULL) a
+      JOIN "Patient" p ON p.id = a.id
      WHERE p."tenantId" = ${o.tenantId} AND p."importBatchId" = ${o.batchId} AND p."archivedAt" IS NULL
-       AND EXISTS (SELECT 1 FROM "PatientImportRow" r
-                    WHERE r."batchId" = ${o.batchId} AND r."tenantId" = ${o.tenantId}
-                      AND r."resultPatientId" = p.id AND r.status = 'APPLIED')
      ORDER BY p.id
      LIMIT ${UNDO_CHUNK_SIZE}
        FOR UPDATE OF p`;
@@ -284,7 +330,7 @@ export async function undoPatientImportChunkInTx(tx: Tx, o: UndoChunkInput): Pro
 
   // 4. Hechos, en sentencias POSTERIORES al lock (caso (A) de la cabecera).
   const ids = candidates.map((c) => c.id);
-  const relations = await relationsOf(tx, ids);
+  const relations = await importRelationsOf(tx, o.tenantId, ids);
   const coverages = await tx.coverage.findMany({
     where: { patientId: { in: ids } },
     select: {
@@ -373,9 +419,8 @@ export async function undoPatientImportChunkInTx(tx: Tx, o: UndoChunkInput): Pro
  * revierten y el reporte las sigue listando con lo que pasó (C-IMP6).
  */
 async function finishUndo(tx: Tx, o: UndoChunkInput): Promise<UndoChunkOutcome> {
-  const touchedSql = UNDO_RELATION_SQL.map(
-    (r) => `EXISTS (SELECT 1 FROM "${r.table}" x WHERE x."patientId" = p.id)`,
-  ).join(" OR ");
+  // ZA-3: con el consultorio (`$1`) en cada EXISTS.
+  const touchedSql = UNDO_RELATION_SQL.map((r) => undoRelationExistsSql(r, "$1")).join(" OR ");
   const suspects = await tx.$queryRawUnsafe<{ id: string }[]>(
     `SELECT p.id FROM "Patient" p
       WHERE p."tenantId" = $1 AND p."importBatchId" = $2 AND p."archivedReason" = 'import_undo'
@@ -400,8 +445,9 @@ async function finishUndo(tx: Tx, o: UndoChunkInput): Promise<UndoChunkOutcome> 
          AND p.id = ANY(${suspects.map((s) => s.id)}::text[])
        ORDER BY p.id
          FOR UPDATE OF p`;
-    const relations = await relationsOf(
+    const relations = await importRelationsOf(
       tx,
+      o.tenantId,
       locked.map((p) => p.id),
     );
     const restore: { patientId: string; reasons: UndoKeepReason[] }[] = [];
@@ -437,8 +483,9 @@ async function finishUndo(tx: Tx, o: UndoChunkInput): Promise<UndoChunkOutcome> 
        AND EXISTS (SELECT 1 FROM "PatientImportRow" r WHERE r."batchId" = ${o.batchId} AND r."tenantId" = ${o.tenantId}
                     AND r."resultPatientId" = p.id AND r.status = 'UNDONE')`;
   if (reopened.length > 0) {
-    const rel = await relationsOf(
+    const rel = await importRelationsOf(
       tx,
+      o.tenantId,
       reopened.map((p) => p.id),
     );
     await markKept(

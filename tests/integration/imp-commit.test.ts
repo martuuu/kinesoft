@@ -658,11 +658,9 @@ describe.skipIf(!RUN)("[IMP-COMMIT] confirmar importación por tramos", () => {
     });
     expect(undone.ok && undone.data.undoneAtIso).toBe((await batchOf(batchId)).undoneAt!.toISOString());
     // El turno dispara `Booking_import_autoassign` (C-IMP7: asigna al profesional del primer turno y mueve `updatedAt` a
-    // propósito), así que la misma ficha también sale «edited». Orden: más pacientes primero, después por código.
-    expect(undone.ok && undone.data.keptByReason).toEqual([
-      { reason: "booking", patients: 1 },
-      { reason: "edited", patients: 1 },
-    ]);
+    // propósito). ZB-6 (ZF1): con turno, `decideUndo` no suma «edited» (era el trigger, no una edición; «Se mantuvieron
+    // 1» con dos motivos de 1 paciente cada uno confundía). Orden: más pacientes primero, después por código.
+    expect(undone.ok && undone.data.keptByReason).toEqual([{ reason: "booking", patients: 1 }]);
   });
 
   // ── [IMP-COMMIT10] ─────────────────────────────────────────────────────────────────────────────────────────────

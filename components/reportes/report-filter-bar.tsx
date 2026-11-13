@@ -22,9 +22,8 @@ export type ReportFilterBarProps = {
   nextHref: string | null;
   /** «Este mes» / «Este trimestre»… cuando el período no es el actual (null si ya lo es o es un rango). */
   todayHref: string | null;
-  /** Campo del form según el tipo: mes (`<input type=month>`), trimestre / año (select), rango (dos fechas). */
+  /** Campo del form según el tipo: mes / trimestre / año (select; ZB-10: el mes ya no es `<input type=month>`), rango (dos fechas). */
   jump:
-    | { kind: "month"; value: string; max: string }
     | { kind: "select"; value: DayKey; label: string; options: ReportJumpOption[] }
     | { kind: "range"; from: DayKey; to: DayKey; max: DayKey };
   /** Equipo para filtrar (solo vista de equipo); null = sin selector. */
@@ -99,14 +98,6 @@ export function ReportFilterBar(p: ReportFilterBarProps) {
 }
 
 function JumpFields({ jump }: { jump: ReportFilterBarProps["jump"] }) {
-  if (jump.kind === "month") {
-    return (
-      <label className={styles.field}>
-        <span className={styles.fieldLabel}>Mes</span>
-        <input type="month" name="fecha" defaultValue={jump.value} max={jump.max} className={cn("k-input", styles.input)} />
-      </label>
-    );
-  }
   if (jump.kind === "select") {
     return (
       <label className={styles.field}>

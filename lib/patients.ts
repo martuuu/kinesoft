@@ -1426,9 +1426,15 @@ async function assignPatientToPractitionerImpl(raw: {
     }
 
     // PL-A (acceso): reasignar cambia quién ve la HC completa → audit en la tx del write.
+    // ZA-6 (cierre de BC1, C-IMP7): «Consultorio común» elegido a propósito apaga la auto-asignación del primer turno,
+    // igual que «Asignar a…» en lote (`patients-bulk-assign.ts`). Con `null → null` el trigger de M30 no la apagaba
+    // (`IS DISTINCT FROM`) y el primer turno lo asignaba igual. A un profesional ya la apaga el trigger.
     await tx.patient.updateMany({
       where: { id: input.patientId, tenantId: actor.tenantId },
-      data: { assignedPractitionerId: input.practitionerId },
+      data: {
+        assignedPractitionerId: input.practitionerId,
+        ...(input.practitionerId === null ? { autoAssignOnFirstBooking: false } : {}),
+      },
     });
     await auditInTx(tx, {
       tenantId: actor.tenantId,

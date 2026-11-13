@@ -202,11 +202,32 @@
       T4, T6/T7, PV, CF, CF2, CF3, CF4 ni MB2, ni TP-ZF. IDs de test `[PP-ZG-*]` = gate de PP-Z (`tests/e2e/pp-zg.spec.ts`).
       «H-OTPP-n», «H-PPA-n», «H-PPB-n», «H-PWA-n», etc. son handoffs de `pp-handoffs.md`, no hallazgos H1-H6.
       «ppc …» = filas del Bloque C que dejó PP (como «mb2c …» las de MB2).
-  - **Feedback del 12-nov (socio y cliente):** «F1» = ejercicios con fotos para compartir (→ Bloque C) y «F2» = «Por
-    cobrar → Obra social» (3A sin migración, ✅; 4B con **M30** en el Bloque C). **No** son los fixers F1/F2/F3a de P3.Z,
+  - **Feedback del 12-nov (socio y cliente):** «F1» = ejercicios con fotos para compartir (→ Bloque C, **M31**
+    `bc_ejercicios`, ADR-051) y «F2» = «Por cobrar → Obra social» (3A sin migración, ✅; 4B va con **BC3**, número de
+    migración a asignar: **ya no es M30**). **No** son los fixers F1/F2/F3a de P3.Z,
     ni el codemod «F2» de VX, ni F-a..F-e de la Ola F. «F2R-1..9» son hallazgos del revisor del diff de F2 (AUDIT
     «Ronda F2»); «3A» / «4B» son las opciones de `wip-20/f2-obra-social-investigacion.md` y «P1..P4» sus preguntas
     (no las P1-P7 del cobro por plan de PP). IDs de test `[F2-n]` (server) y `[F2-U<n>]` (render).
+  - **§34 · Bloque C** (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md`, resumen en el §34 del plan maestro):
+    - Tandas «BC1..BC4»: BC1 = Importar pacientes ∥ Reportes base, BC2 = HC por registro, BC3 = cargos por ausencia +
+      Reportes+ (con la 4B de F2), BC4 = Archivados. «F1» (ejercicios) va entre BC1 y BC2. No son las olas B0-B4 de
+      Planes ni el Bloque B.
+    - Sesiones «IMP-*» (Importar: MIG, NORM, MAP, CLS, RPT, UP, COMMIT, UNDO, PAT, UNQ, UI1..UI4, E2E), «REP-*» (Reportes:
+      K, M, X, Q1..Q3, U, R, T, PERF), «HCR-*» (BC2), «AUS-*» (BC3), «ARC-*» (BC4) y «EJ-*» (F1). Contratos «C-IMP1..9»,
+      «C-REP1..7», «C-HCR*», «C-AUS*» y «C-EJ1..12» (no son los C1-C14 de Planes ni los C-* de otras tandas); defaults
+      «D-IMP-n», «D-REP-n» (y los de sesión, «D-REP-K1», «D-REP-U1»…), «D-EJ-n». IDs de test `[IMP-…]`, `[REP-…]`,
+      `[HCR-…]`, `[AUS-…]`, `[EJ-…]`.
+    - Cierre de BC1: «ZA/ZB» (revisores), «ZF1/ZF2» (fixers), «ZG» (gate) y «DOC»: **no** son los de T4, T6/T7, PV, CF,
+      CF2, CF3, CF4, MB2 ni PP, ni TP-ZF. Hallazgos de BC1: «IMP-<sesión>-n» (IMP-UP-1, IMP-UNDO-2, IMP-COMMIT-2…),
+      «REP-<sesión>-n» (REP-R-1, REP-PERF-3…), «R-W0-n» y «REV-W2-n» (revisores del diff de W0 y W2), «INT-W2-n» /
+      «INT-W3-n» (integradores), «ZA-n», «ZB-n» y «ZG-n» de BC1 (AUDIT «Ronda BC1»). No son H1-H6 ni los ZA/ZB de PP.
+    - **Numeración (13-nov, manda sobre §34.3 del plan):** **M30** = `bc_import_pacientes` (BC1), **M31** =
+      `bc_ejercicios` (F1), **M32** = HC por registro (BC2), **M33** = cargos por ausencia (BC3), **M34+** = Archivados
+      (BC4); la 4B de F2 va con BC3 con número a asignar. M29 sigue reservada (reintegro parcial del plan). ADR-046 = HC por
+      registro, **ADR-047 = Importar**, ADR-048 = Ausencias, **ADR-049 = Reportes**, ADR-050 = Archivados, ADR-051 = F1.
+    - «Import deshecho» = `Patient.archivedReason = 'import_undo'` (archivado por el deshacer, restaurable): no es un
+      paciente borrado ni el «Archivados» completo de BC4. «Consultorio común» = paciente sin profesional asignado.
+      «Falta DNI» = DNI NULL o vacío (filtro `?dni=falta`).
   - «Plan» choca en tres sentidos: plan de tratamiento, plan SaaS del tenant y plan de la obra social.
   - «Vertical» (`Tenant.vertical`: General / Kinesiología) es el tipo de consultorio: no es la «disciplina» de un
     servicio o plan (Kine / Osteo) ni el plan SaaS (`Tenant.plan`). «Kine PRO» = vertical Kinesiología + plan PRO.

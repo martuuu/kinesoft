@@ -14,7 +14,7 @@
 > 3. **Etapa 3 — Productiva final.** Guía de diagnóstico completa, planes, IA local, módulo
 >    contable, features Pro.
 
-## ⭐ Plan vigente (18-oct): §22.13 (T3 en §23, T4 en §24, T5 en §25, T6/T7 en §26) + PV (§27) + CF (§28) + CF2 (§29) + CF3 (§30, con CF3b) + CF4 (§31) + CF5 (§32) + MB2+PP (§33) + F2 (12-nov) · ✅ en prod hasta CF3b; CF4, CF5, MB2, PP y F2 en develop
+## ⭐ Plan vigente (18-oct): §22.13 (T3 en §23, T4 en §24, T5 en §25, T6/T7 en §26) + PV (§27) + CF (§28) + CF2 (§29) + CF3 (§30, con CF3b) + CF4 (§31) + CF5 (§32) + MB2+PP (§33) + F2 (12-nov) + Bloque C (§34: BC1 ✅) · ✅ en prod hasta CF3b; CF4, CF5, MB2, PP y F2 en develop; BC1 en `dev-bloque-c`
 
 > **Manda sobre §20 y §21 donde choque.** Feedback del 17-oct del cliente principal (turnero que no dejaba terminar,
 > agenda que nunca entraba en vivo, «Llegó», 2FA, ventana de 5 días, cobro de turnos por profesional, video en la TV).
@@ -39,13 +39,17 @@
 | 13 | **CF5** | Decisiones del 10-nov (plan §32), en 3 tandas con su cierre cada una: **CF5a** = núcleo del guardado (`useSaveAction`: carga al instante, aviso al terminar, nunca «Algo salió mal»; separadores → links; Inicio con números reales para cada rol) + **Mercado Pago sin huecos** (pago tardío visible, **imputar un cobro a otro turno impago** del mismo paciente y profesional, exacto o parcial; **reintegrar** desde la app por el dueño de la cuenta; bloquear un horario **avisa y anula** las reservas que se están pagando; reintento sin cobro duplicado con **reintegro automático** del duplicado; aviso «Reconectá») · **CF5b** = el resto del guardado, área por área · **CF5c** = **vista Mes con «Turnos» y «Carga»** | **M26** `cf5_cobros_imputacion` (CF5a) | **CF5a ✅ en develop** (commits `eccd10e`..HEAD: `458c87c`..`bec01de` + fixers ZF1-ZF3 del cierre), **sin push**; **M26 solo local**. Gate ZG de CF5a ✅ (10-nov): unit 9583 · integración 4564/4508/4564 · E2E 107/107 · /agenda 179,4/180. **CF5b ✅ en develop** (`9f1d819`, `b2dd0cc`, `a607566`: guardado en todas las áreas con `useSaveAction` / `useLightSave` / `usePlatformSave`, ratchets y separadores en 0, la ficha recarga planes y saldos) y **CF5c ✅ en develop** (`d62fed2`, `ac336c3`, `8e4b497`, `57907c6`: Mes con «Turnos» y «Carga», ADR-041, enmienda D-CF2-7), sin migración, **sin push**; **gate ZG de CF5b/CF5c ✅ (10-nov): unit 9941 · integración 4582/4526/4582 · E2E 120/120 · /agenda 175,0/180**. [AUDIT «Ronda CF5»](AUDIT.md#ronda-cf5), [QA «CF5a», «CF5b» y «CF5c»](QA.md), ADR-040, ADR-041, enmienda C2 (1e) y «Núcleo del guardado» en ARCHITECTURE. Diseños en `wip-20/cf5-design-{ux,mon,mes}.md` |
 | 14 | **MB2** | Mobile completo (plan §33a, 10/11-nov): **modo tablet por dispositivo** (cookie `ks_ui`, plugin de tier, ADR-042) para las PCs de recepción con monitor chico, con sugerencia y riel de 64 con «Más» · **barra inferior flotante** que se oculta al scrollear (fija/flotante en Apariencia) · agenda del celular en **una fila** de controles, Recepción en cards, Pacientes, perfil, «Nuevo turno» a pantalla completa · **ficha rápida** · **guía de instalación** de la PWA (API para PP) y logo del consultorio en el shell (ADR-045) · **«Agregar a mi calendario»** (Google y `.ics`, C-CAL) · R-MB-01..33 · targets < 44 de 767 a 329 | — | ✅ **en develop** (`58ad790`/`00ae0d5` Ola 0 · `7fd8342` W1 · `737d9b9` W2 · `bb07cf6` W3 · `572d0dd` Z), **sin push: va después del Bloque C** (decisión de Martin, 11-nov). Gate ZG ✅ (11-nov): unit 10 348 en UTC y AR · integración ~4 590 por rol en los 3 roles · /agenda 178,6/180 · E2E completo 230 en verde (114 `mb2-*`). [AUDIT «Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp), [QA «MB2»](QA.md), ADR-042, ADR-045 y C-CAL en ARCHITECTURE |
 | 15 | **PP** | Portal del paciente (plan §33b, 11/12-nov): **hub** `/portal` + **consultorio** `/portal/c/<slug>` con su marca · ingreso con **código por email** (6 a 8 dígitos), Google y Facebook, incorporación y **reclamo** de la ficha del turnero (ADR-043) · **cancelar** con reintegro automático, «Avisar que no puedo ir», **reprogramar** (también de plan), **pagar** turno y **plan** con asignación a los turnos y plata del plan en Caja y Reparto (ADR-044) · gestión del **invitado** por link · **PWA por consultorio**, push al paciente y aviso del mismo día (ADR-045) · ejercicios compartidos, domicilios y datos de facturación | **M27** `pp_portal_paciente`, **M28** `pp_cobro_plan` | ✅ **en develop** (`9128c60` W0a · `87ac7f6` W0b · `9a9b4f4` W1 · `f3999be` W2 · `c418ff5` W3 · `7263315` W4 · `1072e46` W5 · `96ea521` Z + ZF4/DOC), **sin push**; **M27 y M28 solo locales**. Gate ZG ✅ (12-nov): unit en UTC y AR · E2E del portal con código de 6 y de 8 · matriz C-PP5 en los 3 roles sin agujeros · portal ≤ 114,7/125. Sale con todo apagado (`PORTAL_AUTH_MODE=link`). [AUDIT «PP ✅»](AUDIT.md#pp-cierre), [QA «PP»](QA.md), [EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp), ADR-043/044/045 |
-| 16 | **F2** | Feedback del 12-nov: «Por cobrar» → **«Obra social»** (el copago del turno pasa a $ 0 y queda pendiente de la OS) y **«Cobrar al paciente $ X»** con lo que no cubra; en la agenda, Recepción, `/sala` y Facturación | — (la versión completa 4B es **M30**, Bloque C) | ✅ **en develop** (`36aa612`), sin push. [AUDIT «Ronda F2»](AUDIT.md#ronda-f2) (F2R-1/2 = borde conocido), [QA «F2»](QA.md), nota «F2» en ARCHITECTURE. **F1** (ejercicios con fotos, peso, descanso y link por WhatsApp) → Bloque C |
+| 16 | **F2** | Feedback del 12-nov: «Por cobrar» → **«Obra social»** (el copago del turno pasa a $ 0 y queda pendiente de la OS) y **«Cobrar al paciente $ X»** con lo que no cubra; en la agenda, Recepción, `/sala` y Facturación | — (la versión completa 4B va con **BC3**, número de migración a asignar) | ✅ **en develop** (`36aa612`), sin push. [AUDIT «Ronda F2»](AUDIT.md#ronda-f2) (F2R-1/2 = borde conocido), [QA «F2»](QA.md), nota «F2» en ARCHITECTURE. **F1** (ejercicios con fotos, peso, descanso y link por WhatsApp) → Bloque C con **M31** (siguiente, después de BC1) |
+| 17 | **BC1** | Bloque C, tanda 1 (plan §34.4, 12/13-nov): **Importar pacientes** de drapp o cualquier planilla (CSV/XLSX, mapeo, vista previa con conflictos, obras sociales, «Consultorio común» o un profesional, confirmar por tramos, **deshacer 7 días** que archiva como «Import deshecho», reimportar reactiva, reporte sin PHI; ADR-047) · un paciente por **DNI normalizado** y **email/teléfono repetidos permitidos** · «Falta DNI», filtros e **«Asignar a…» en lote** · «Sexo» y otros contactos en la ficha · **Reportes** con 4 bloques, plata por rol, paridad con Caja y **Excel** armado en el server (ADR-049), en todas las verticales y planes | **M30** `bc_import_pacientes` | ✅ **en `dev-bloque-c`** (`20938e4` W0 · `9b7125a` W1 · `38e7ff6` W2 · `05bd2d7` W3 + W4/Z sin commit al cierre), **sin push**; **M30 solo local**. Gate ZG ✅ (13-nov): unit 11.558 en UTC y AR · integración 416 archivos en los 3 roles · E2E 263/263 + 9 skip (OTP) · `/reportes` 140,4 · `/pacientes` 155 · `exceljs` fuera del navegador. [AUDIT «Ronda BC1»](AUDIT.md#ronda-bc1) (5 defaults revertibles + decisiones), [QA «BC1»](QA.md), ADR-047 y ADR-049, [RUNBOOK «M30 en prod»](MIGRACIONES-RUNBOOK.md) |
 
 - **Prod:** reseteada el 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md), 47 migraciones hasta M19) y **viva
   con un cliente** desde ahí: no hay más reset. CF + CF2 entraron el 02-nov (M20 + M21) y CF3 + CF3b el 05-nov (M22-M24):
-  **52 migraciones en prod, 56 en el repo**. Pendientes: **M25** (CF4), **M26** (CF5a; CF5b y CF5c no suman), **M27** y
-  **M28** (PP), aditivas y **antes** del push de cada tanda ([RUNBOOK](MIGRACIONES-RUNBOOK.md)). M29 reservada; el Bloque C
-  arranca en M30.
+  **52 migraciones en prod, 57 en el repo**. Pendientes: **M25** (CF4), **M26** (CF5a; CF5b y CF5c no suman), **M27** y
+  **M28** (PP) y **M30** (BC1, la única con 2 DROP aprobados), **antes** del push de cada tanda
+  ([RUNBOOK](MIGRACIONES-RUNBOOK.md)). M29 reservada. Numeración del Bloque C (13-nov): M30 Importar (BC1) · **M31** F1
+  ejercicios · **M32** HC por registro (BC2) · **M33** cargos por ausencia (BC3, con la 4B de F2 con número a asignar) ·
+  **M34+** Archivados (BC4). La migración aditiva que recomienda el cierre de BC1 (ZA-2 + REP-PERF-1) toma su número
+  cuando Martin la apruebe.
 - **Decisiones de Martin del 09-nov** (plan §31.1, filas 1-19, resumidas):
   - **Mercado Pago se prende pronto** (5): las 3 carreras que lo bloqueaban entraron en CF4. **Cobro obligatorio = sin
     pago no hay turno** (16): pasarela de 15 min, reintento mientras quede tiempo; la ficha del paciente se crea igual
@@ -98,9 +102,10 @@
        ([48, 64, 84, 104/118, 117, 119, 135, 142, 146 y 153](AUDIT.md#pp-decisiones)), todas con default aplicado y
        recomendación.
      - Con el push: [QA «MB2»](QA.md) en dispositivos reales, [QA «PP»](QA.md) y [QA «F2»](QA.md).
-     - Después, **Bloque C** (C-IMP Importar pacientes, C-REP Reportes con la **4B de F2 en M30**, HC por registro,
-       cargos por ausencia, **F1** ejercicios con fotos, «Archivados»; AFIP y chat interno afuera; suma los backlogs
-       `mb2c` y `ppc`). Aparte, el planning de **Atención a domicilio** (decisión 3 de MB2+PP).
+     - Después, **Bloque C** (plan §34: BC1 Importar pacientes ∥ Reportes base ✅ en `dev-bloque-c`, fila 17; sigue **F1**
+       ejercicios con fotos y después BC2 HC por registro, BC3 cargos por ausencia + 4B y BC4 «Archivados»; AFIP y chat
+       interno afuera; suma los backlogs `mb2c` y `ppc`). Aparte, el planning de **Atención a domicilio** (decisión 3 de
+       MB2+PP).
   5. **Activaciones que quedan**, de a una: Sentry (2 semanas → CSP enforce) → Google OAuth → `SAAS_BILLING_MODE=manual`
      (cuando Martin quiera cobrar) → Meta / WhatsApp (diferido) → TV real (§31.9). **Upstash al final** (diferido por
      Martin): con las claves cargadas pasan a obligatorias. Antes de vender: `LEGAL_ENTITY` (`lib/legal.ts:27`) y las
@@ -117,8 +122,16 @@
   que `test:e2e:otp` desaparezca); tests intermitentes bajo carga; Pagos del portal con lo cobrado a mano; `WITHDRAWN`
   en los pedidos de cambio (migración); M29 (reintegro parcial del plan); «Archivados»; staff con 2FA en toda sesión
   (ZA-6); código muerto del portal.
-- **F2/F1 · backlog** ([AUDIT «Ronda F2»](AUDIT.md#ronda-f2)): 4B con M30 (marca propia, monto real de la OS, diferencia
-  automática y «Pendiente de la OS», con C-REP) y F2R-5..9; F1 con su spec y prototipo.
+- **F2/F1 · backlog** ([AUDIT «Ronda F2»](AUDIT.md#ronda-f2)): 4B con BC3 (marca propia, monto real de la OS, diferencia
+  automática y «Pendiente de la OS», en Reportes+) y F2R-5..9; F1 (M31) con su spec y prototipo.
+- **Bloque C · lo que sigue** (plan §34, numeración de arriba): **F1** ejercicios con fotos (**M31**, ADR-051, spec y
+  prototipo primero) → **BC2** HC por registro (M32, ADR-046) → **BC3** cargos por ausencia + Reportes+ + 4B (M33, ADR-048)
+  → **BC4** Archivados (M34+, ADR-050, planning detallado a pedido). Antes del push de BC1: Martin confirma los 5 defaults
+  revertibles y decide la migración nueva de ZA-2 + REP-PERF-1 ([AUDIT «Ronda BC1»](AUDIT.md#bc1-defaults)); después del
+  push, el ensayo y el import real de TMP ([QA «BC1»](QA.md)).
+- **BC1 · backlog** ([AUDIT «Ronda BC1»](AUDIT.md#ronda-bc1)): `auditEvent.createMany` en «Asignar a…» si se ve lento
+  (REV-W2-4) · renombrar `[REP-P*]` de `rep-money` (REP-T-3) · «No importar» por fila (ZB-23 e) · pestaña de NEEDS_REVIEW
+  si cuesta encontrarlas · `[CF5-MIG3]` y `[BO-Z B1]` intermitentes.
 - **MB2 · backlog** ([AUDIT «Bloque C (de MB2)»](AUDIT.md#mb2-bloque-c), 30 filas `mb2c`). Lo principal:
   - migrar el CSS en strings de `/sala` y de Recepción a módulos con reglas de tier (C1);
   - el CLS de Recepción y Lista al hidratar `/agenda` (fila 47);
@@ -157,7 +170,7 @@
   [documento de decisiones](plannings-claude/decisiones-pendientes-18-oct.md)).
 - **QA manual pendiente:** [QA «T4»](QA.md) y [QA «T5»](QA.md) (`npm run dev:local`), [QA «CF»](QA.md), [«CF2»](QA.md),
   [«CF3»/«CF3b»](QA.md), [«CF4»](QA.md), [«CF5a»](QA.md), [«CF5b»](QA.md), [«CF5c»](QA.md), [«MB2»](QA.md) y [«PP»](QA.md)
-  (dispositivos reales, con el push) y [«F2»](QA.md).
+  (dispositivos reales, con el push), [«F2»](QA.md) y [«BC1»](QA.md) (con el push de BC1, más el ensayo y el import real de TMP).
 - **Decisiones con default** de la Tanda A (D-HF1..7, D-LL1, TP-D1..3) en §22.10; las de T5 en §25.16 (TP-D24 reemplazada
   por D-CF4-11) y las de T6/T7 en §26.4-§26.6 del plan, más el documento de decisiones pendientes, para que Martin las firme.
 

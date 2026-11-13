@@ -54,6 +54,14 @@ describe("[REP-U1] report-view-logic", () => {
     expect(reportJumpOptions("anio", "2026-02-10").map((o) => o.label)).toEqual(["2026", "2025", "2024", "2023", "2022", "2021"]);
   });
 
+  it("[ZB-10] selector de mes: 24 meses en rioplatense, del más nuevo, cruza años, valor = primer día", () => {
+    const m = reportJumpOptions("mes", "2026-02-10");
+    expect(m).toHaveLength(24);
+    expect(m[0]).toEqual({ value: "2026-02-01", label: "febrero 2026" });
+    expect(m[2]).toEqual({ value: "2025-12-01", label: "diciembre 2025" });
+    expect(m[23]).toEqual({ value: "2024-03-01", label: "marzo 2024" });
+  });
+
   it("[REP-U1d] «vs.» y el aviso del período en curso / rango recortado", () => {
     expect(vsLabel("Octubre 2026")).toBe("vs. octubre 2026");
     expect(vsLabel("3.er trimestre 2026")).toBe("vs. 3.er trimestre 2026");
@@ -83,7 +91,7 @@ describe("[REP-U1] report-view-logic", () => {
       tone: "good",
       srText: "3 puntos menos que en octubre 2026",
     });
-    expect(deltaView(5, 0, { kind: "count", better: "up", vs })).toMatchObject({ dir: "new", text: "Nuevo", tone: "neutral" });
+    expect(deltaView(5, 0, { kind: "count", better: "up", vs })).toMatchObject({ dir: "new", text: "Sin datos antes", tone: "neutral" }); // ZB-13
     expect(deltaView(0, 0, { kind: "count", better: "up", vs })).toBeNull();
     expect(deltaView(null, 10, { kind: "points", better: "down", vs })).toBeNull();
     expect(deltaView(7, 7, { kind: "count", better: "up", vs })).toMatchObject({ dir: "flat", text: "Igual" });

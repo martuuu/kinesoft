@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> PP y F2. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> PP, F2 y BC1. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -20,7 +20,7 @@
   - **Nunca `npm run dev` pelado** contra algo que no sea el Docker (desde INF-DEV se niega a arrancar contra un
     Supabase remoto) y nunca un Preview que comparta la base de prod (H6).
 - **Fechas siempre con `TZ=UTC`** (`dev:local` ya la fija): en AR-local los bugs de timezone no se ven.
-- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2» y el «PP»** (dispositivos reales), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
+- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP» y el «BC1»** (dispositivos reales), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
   uno de QA propio). Nada más del QA se corre contra prod, y nada sobre el consultorio del cliente.
 - Antes de marcar algo como manual, mirá la columna de cobertura: si dice **QA-M** (integración
   `tests/integration/plan-routing-matrix.test.ts`) o **QA-E** / **E2E** (Playwright, `tests/e2e/*.spec.ts`), ya corre
@@ -1548,3 +1548,100 @@ copago > 0, y un turno suelto UNPAID:
 - [ ] 9. Mobile (360): chip y botones a 44 px; los botones del modal se apilan.
 - [ ] **Borde conocido (F2R-1):** pasar un turno a la OS y después cambiarle el paciente a uno Particular. Anotar que el
   turno queda sin «Por cobrar» y sin «Cobrar al paciente» (límite de esta versión; lo cierra 4B en el Bloque C).
+
+## BC1 · Importar pacientes y Reportes (12/13-nov-2026)
+
+**Con migración M30** (`bc_import_pacientes`). Diseño en ARCHITECTURE ADR-047 (Importar) y ADR-049 (Reportes);
+hallazgos y defaults a confirmar en [AUDIT «Ronda BC1»](AUDIT.md#ronda-bc1). El E2E ya cubre el punta a punta del import,
+NEEDS_REVIEW, retomar, deshacer con un turno, el gate por rol, la ficha y `/reportes` × General/Kine × Titular /
+Profesional / Secretaria + Excel (`imp-importar`, `rep-reportes`). Esto es la pasada humana. Local con `npm run dev:local`
+y un login real local (multi-rol), o en prod después del push y del `--post`, **en un consultorio de QA, nunca en TMP**
+(salvo el ensayo y el import real del final, que se hacen con Martin).
+
+**Solo datos sintéticos.** Nunca los archivos de `.docs/*.csv` / `*.xlsx` (datos reales de pacientes). El archivo de
+prueba sale del generador del repo (6.231 filas con las mismas proporciones que el export real, todas inventadas):
+
+```bash
+npx tsx -e 'import {generateSynthImport,toDrappCsv} from "./tests/fixtures/patient-import/synth"; import {writeFileSync} from "node:fs"; writeFileSync("/tmp/synth-drapp.csv", toDrappCsv(generateSynthImport().rows))'
+```
+
+Para la planilla genérica: abrir ese CSV en Excel, dejar 20 filas, renombrar los encabezados a «Col1, Col2…» y guardar
+como .xlsx.
+
+### 🔴 P0 · Importar de punta a punta (Titular)
+- [ ] Pacientes → «Importar pacientes» (botón de la cabecera, no en el nav) → «Cómo funciona» se entiende. Subir
+  `/tmp/synth-drapp.csv`: sube en el acto, reconoce drapp y va directo a la vista previa (sin paso de columnas).
+- [ ] Vista previa: pestañas Nuevos · Unificados · Completar vacíos (campo por campo, sin «Id del sistema anterior») ·
+  Reactivar · Conflictos · Errores y advertencias, con conteos; 50 por página. Con conflictos sin decidir, «Importar» está
+  bloqueado y la barra dice cuántos faltan con «Ver conflictos».
+- [ ] «Aceptar sugerencias» decide todos; un conflicto decidido a mano («Quedarse con este», «Crear sin DNI», «Separar»)
+  se guarda al tocar y sobrevive a recargar. Doble clic: un solo cambio.
+- [ ] Obras sociales: «Vincular» a una existente, «Crear vinculada a <obra del catálogo>» (aviso de copago $ 0) y
+  «Dejar como texto». Asignación: un profesional o «Consultorio común».
+- [ ] «Importar» pide confirmación → barra «Importando… N %» → «Qué se importó» con «Hasta el <fecha>» para deshacer y
+  «Descargar reporte». Los totales de la barra antes de importar coinciden con «Qué se importó» (nuevos + conflictos
+  decididos).
+- [ ] El reporte CSV abre bien en Excel (tildes correctas) y **no** tiene nombres, DNI, teléfonos ni emails: fila, id del
+  sistema anterior, resultado, motivos y campos completados.
+- [ ] Ninguna campana ni push por paciente durante el import.
+
+### Planilla genérica, topes y gate
+- [ ] La planilla .xlsx con «Col1, Col2…» pide columnas y muestra hasta 3 ejemplos por columna; Nombre y Apellido son
+  obligatorios; «No importar» deja una columna afuera.
+- [ ] Un archivo de más de 4 MB, un .txt o un .xlsx roto: mensaje claro, sin pantalla de error. Siete subidas en una hora:
+  la séptima avisa el límite.
+- [ ] Recargar a mitad de «Importando…» y de un deshacer: `/pacientes/importar` ofrece «Retomar» y termina sin duplicar.
+- [ ] Con un borrador abierto, otra pestaña no puede empezar otro import; «Descartar importación» lo libera.
+- [ ] Co-titular: importa igual que el Titular. Administrador/a o Profesional **con** «Configuración», Secretaria y
+  Facturación: no ven el botón; `/pacientes/importar` dice «Solo el titular o un co-titular…»; un link a un lote los
+  devuelve a Pacientes. Soporte de Plataforma: tampoco (default IMP-UP-1, revertible).
+
+### Deshacer y reimportar
+- [ ] Antes de deshacer, darle un turno a uno de los importados comunes: queda asignado al profesional del turno (el
+  primer turno lo asigna) y la actividad de la ficha lo dice.
+- [ ] Editar a mano otro importado (p. ej. el email).
+- [ ] «Deshacer importación» pide confirmación → «Qué se deshizo»: los no tocados pasan a Archivados con «Import
+  deshecho»; «Se mantuvieron» lista al del turno («Tiene turnos») y al editado («Se editó después de importarlo»), sin
+  contar dos veces al mismo paciente. Los «Completar vacíos» no se revierten.
+- [ ] La ficha de un «Import deshecho»: chip gris «Import deshecho», «Reactivar» visible y **sin** «Agregar turno».
+- [ ] Con otro lote abierto (subir un archivo y dejarlo en borrador), el lote confirmado no ofrece «Deshacer»: dice «Hay
+  otra importación abierta…» con «Ir a la importación abierta».
+- [ ] Reimportar el mismo CSV: los «Import deshecho» aparecen en «Reactivar» (no como nuevos ni duplicados) y al
+  confirmar vuelven a la lista.
+- [ ] Pasados 7 días (o con un lote viejo de QA), «Deshacer» ya no está y, después de la purga, el reporte ya no se
+  descarga.
+
+### Pacientes: filtros, asignar en lote y ficha
+- [ ] `/pacientes?origen=importados`, `?dni=falta` y `?asignado=comun`: la lista se acota, el panel de filtros **no** se
+  abre solo y los filtros activos se ven como chips al lado del botón. Chip «Falta DNI» en las filas sin DNI.
+- [ ] «Asignar a…» en lote (escritorio): elegir varios → un profesional o «Consultorio común» → la columna cambia y la
+  actividad dice «Asignado en lote…». Más de 200: no deja. A 1024 con modo tablet y en el celular no está (ZB-24): se
+  reasigna de a uno con el «⋯».
+- [ ] Alta y edición de paciente (Titular y Secretaria): «Sexo» (Sin especificar / Femenino / Masculino / X / Prefiero
+  no decir), «Otros teléfonos» y «Otros emails» (hasta 5; lo escrito sin tocar «Agregar» se guarda igual). Dos pacientes
+  con el **mismo** teléfono o email se guardan (familias). El mismo DNI con y sin puntos: «Ya existe un paciente con ese
+  DNI en este consultorio (puede estar en Archivados).».
+- [ ] Ficha: Sexo al final de los datos, otros contactos con `tel:` / `mailto:`; «Prefiero no decir» no se muestra. La
+  pestaña «Datos» de la Secretaria muestra Sexo, otros contactos y «Falta DNI».
+- [ ] Turnero con el celular de un familiar ya cargado: crea la ficha nueva con ese celular (no la deja afuera).
+
+### Reportes por rol y Excel
+- [ ] Titular: «Ingresos y caja» (el total coincide con `/caja` e Ingresos del mismo mes, con señas online, pagos online,
+  cobrado en el consultorio y obras sociales), «Turnos y ausentismo», «Pacientes» y «Por cobrar y obras sociales». Mes,
+  trimestre, año y rango (> 366 días avisa el recorte); las flechas y el selector de profesional; la comparación con el
+  período anterior («+12%», «Sin datos antes», ausentismo en puntos).
+- [ ] Profesional: «Tus números» (su plata y su reparto, montos sin cortar) y «Consultorio» sin plata ni nombres de
+  colegas. Secretaria: sin «Ingresos y caja»; «Por cobrar» en conteos. Facturación: todo con plata.
+- [ ] Los pacientes importados **no** cuentan como «nuevos» del mes; un paciente archivado no aparece en las listas.
+- [ ] «Descargar Excel» (Titular, Profesional, Secretaria): abre en Excel y en Numbers; una hoja por bloque; montos como
+  número con «$», fechas como fecha; la Secretaria sin hoja de plata. Cinco descargas en un minuto: la sexta avisa.
+- [ ] Un consultorio en solo lectura (suscripción vencida) igual baja el Excel.
+- [ ] Revocar «Reportes» desde Plataforma: desaparece del nav y `/reportes` muestra el muro.
+- [ ] 390 y 1024: sin scroll horizontal; «Miércoles» entero; el mes se elige con un desplegable en castellano (también
+  en Safari de escritorio); la tabla de obras sociales scrollea y se puede enfocar.
+
+### Prod (después del push de BC1, plan §34.7)
+- [ ] **Ensayo:** en el consultorio de TMP, con Martin, subir el CSV real (no el XLSX: no trae el id de drapp) y mirar la
+  vista previa; esperado ~4.615 DNI distintos, ~150 conflictos y ~900 «Falta DNI». **«Descartar»** (solo tocó staging).
+- [ ] **Import real** con el Titular de TMP: conteos, 10 pacientes revisados a mano y el reporte guardado. Deshacer
+  disponible 7 días.

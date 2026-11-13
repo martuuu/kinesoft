@@ -68,11 +68,13 @@ export const COMMIT_COPY = {
   showFewerInsurers: "Ver menos",
 
   // Barra de confirmar.
-  readyLine: (created: number, filled: number, reactivated: number) =>
+  readyLine: (created: number, filled: number, reactivated: number, conflicts = 0) =>
     [
       created ? `${fmtCount(created)} ${created === 1 ? "nuevo" : "nuevos"}` : null,
       filled ? `${fmtCount(filled)} ${filled === 1 ? "completa" : "completan"} vacíos` : null,
       reactivated ? `${fmtCount(reactivated)} ${reactivated === 1 ? "se reactiva" : "se reactivan"}` : null,
+      // ZB-5: los conflictos decididos también se importan (o no, según la decisión); sin este tramo la barra no cerraba.
+      conflicts ? `${fmtCount(conflicts)} ${conflicts === 1 ? "conflicto decidido" : "conflictos decididos"}` : null,
     ]
       .filter(Boolean)
       .join(" · ") || "No hay pacientes para importar.",
@@ -84,8 +86,10 @@ export const COMMIT_COPY = {
   confirmCta: "Importar",
   seeConflicts: "Ver conflictos",
   preparing: "Preparando…",
-  // Como `IMPORT_COPY.confirmProgress`, con separador de miles («Importando… 1.250 de 6.231»).
-  commitProgress: (done: number, total: number) => `Importando… ${fmtCount(done)} de ${fmtCount(total)}`,
+  // ZB-5: en porcentaje. El total es en UNIDADES del lote (incluye errores y descartadas), que no coincide con ningún
+  // número que el usuario vio («… de 5.486» con «5.186 nuevos» en la barra y 5.556 al final).
+  commitProgress: (done: number, total: number) =>
+    `Importando… ${total > 0 ? Math.min(100, Math.round((100 * done) / total)) : 100} %`,
   resumeTitle: "La importación quedó a mitad",
   resumeBody: "Retomala para terminar: lo que ya se guardó no se duplica.",
   resumeCta: "Retomar importación",
@@ -109,19 +113,30 @@ export const COMMIT_COPY = {
   shortcutCommon: "En «Consultorio común»",
   detailTitle: "Detalle por fila",
   seeDetail: "Ver el detalle por fila",
+  // ZB-20: el h1 ya dice «Importación completa»; el panel dice qué hay adentro (paralelo a «Qué se deshizo»).
+  committedPanelTitle: "Qué se importó",
   undoTitle: "Deshacer",
+  // ZA-1b: con OTRO lote abierto el server rechaza el deshacer (índice único del lote abierto, ZA-1). Se dice antes del
+  // clic, con el atajo a ese lote. Mismo texto que `IMPORT_UNDO_COPY.otherOpen` del server (ZF1).
+  undoOtherOpen:
+    "Hay otra importación abierta en el consultorio. Terminala o descartala para poder deshacer esta.",
+  undoOtherOpenCta: "Ir a la importación abierta",
   undoUntil: (when: string) => `Hasta el ${when}.`,
   undoProgress: (n: number) => (n === 0 ? "Deshaciendo…" : `Deshaciendo… ${plural(n, "paciente revisado", "pacientes revisados")}`),
 
   // Deshaciendo / deshecha / descartada.
   undoResumeBody: "El deshacer quedó a mitad. Retomalo para terminar: los pacientes que ya se archivaron no se tocan de nuevo.",
   undoResumeCta: "Retomar el deshacer",
+  // ZB-20: el título del panel era el mismo texto que el botón.
+  undoResumeTitle: "El deshacer quedó a mitad",
   undoneAt: (when: string) => `Deshecha el ${when}`,
   undoneTitle: "Qué se deshizo",
   statArchived: "Archivados («Import deshecho»)",
   statKept: "Se mantuvieron",
   undoneGeneric: "Se archivaron los pacientes que creó esta importación y que nadie tocó.",
-  keptTitle: "Los que se mantuvieron",
+  // ZB-6: el mismo paciente puede sumar en dos motivos (turno + «se editó», porque el auto-asignar del primer turno
+  // mueve `updatedAt`); sin esta aclaración «Se mantuvieron 1» con dos motivos de 1 parecía un error de cuenta.
+  keptTitle: "Los que se mantuvieron (un paciente puede tener más de un motivo)",
   keptReason: (label: string, n: number) => `${label}: ${plural(n, "paciente", "pacientes")}`,
   seeArchived: "Ver en Archivados",
   importAnother: "Importar otro archivo",

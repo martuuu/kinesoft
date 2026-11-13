@@ -10,6 +10,7 @@
  * - DISCARDED: nada se guardó; empezar de nuevo.
  */
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { IconCheckCircle, IconAlert, IconFile } from "@/components/ui/icons";
@@ -68,7 +69,34 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 const patientsHref = (q: Record<string, string>) => `/pacientes?${new URLSearchParams(q).toString()}`;
 
-export function CommittedPanels({ summary, now }: { summary: ImportSummaryView; now: Date }) {
+/** ZB-20: «Ver el detalle por fila» adentro del primer panel, junto al reporte (suelto abajo no se encontraba). */
+function DetailLink({ href }: { href?: string }) {
+  if (!href) return null;
+  return (
+    <p className={s.note}>
+      <Link href={href} className={s.inlineLink} scroll={false}>
+        {COMMIT_COPY.seeDetail}
+      </Link>
+    </p>
+  );
+}
+
+/**
+ * ZA-1b: `otherOpenBatchId` = el lote abierto del consultorio cuando NO es este (la página lo lee con
+ * `getOpenPatientImport`). Con otro abierto el deshacer no puede arrancar (el lote que se deshace pasa a ser el abierto),
+ * así que en vez del botón va el motivo y el atajo.
+ */
+export function CommittedPanels({
+  summary,
+  now,
+  detailHref,
+  otherOpenBatchId = null,
+}: {
+  summary: ImportSummaryView;
+  now: Date;
+  detailHref?: string;
+  otherOpenBatchId?: string | null;
+}) {
   const k = summary.counts.byKind;
   const created = summary.patientsCreated ?? k.NEW + k.MERGED;
   const skipped = summary.counts.byStatus?.SKIPPED ?? 0;
@@ -81,7 +109,7 @@ export function CommittedPanels({ summary, now }: { summary: ImportSummaryView; 
 
   return (
     <>
-      <Panel tone="ok" icon={<IconCheckCircle size={22} />} title={COMMIT_COPY.committedToast} meta={committedAt ? COMMIT_COPY.committedAt(committedAt) : undefined}>
+      <Panel tone="ok" icon={<IconCheckCircle size={22} />} title={COMMIT_COPY.committedPanelTitle} meta={committedAt ? COMMIT_COPY.committedAt(committedAt) : undefined}>
         <dl className={s.stats}>
           <Stat label={COMMIT_COPY.statCreated} value={created} />
           <Stat label={COMMIT_COPY.statFilled} value={k.FILL} />
@@ -93,6 +121,7 @@ export function CommittedPanels({ summary, now }: { summary: ImportSummaryView; 
           {practitioner ? COMMIT_COPY.assignSavedTo(practitioner) : `${IMPORT_ASSIGN_COPY.common}: ${IMPORT_ASSIGN_COPY.commonHint}`}
         </p>
         <ReportLink batchId={summary.id} purged={purged} />
+        <DetailLink href={detailHref} />
       </Panel>
 
       <Panel title={COMMIT_COPY.shortcutsTitle}>
@@ -116,6 +145,15 @@ export function CommittedPanels({ summary, now }: { summary: ImportSummaryView; 
       <Panel tone="muted" title={COMMIT_COPY.undoTitle} meta={win.kind === "open" && summary.undoUntilIso ? COMMIT_COPY.undoUntil(when(summary.undoUntilIso) ?? "") : undefined}>
         {win.kind === "expired" ? (
           <p className={s.note}>{IMPORT_UNDO_COPY.windowExpired}</p>
+        ) : otherOpenBatchId ? (
+          <>
+            <p className={s.body}>{COMMIT_COPY.undoOtherOpen}</p>
+            <div className={s.shortcuts}>
+              <ButtonLink variant="ghost" size="sm" href={`/pacientes/importar/${encodeURIComponent(otherOpenBatchId)}`}>
+                {COMMIT_COPY.undoOtherOpenCta}
+              </ButtonLink>
+            </div>
+          </>
         ) : (
           <>
             <p className={s.body}>
@@ -132,14 +170,14 @@ export function CommittedPanels({ summary, now }: { summary: ImportSummaryView; 
 
 export function UndoingPanel() {
   return (
-    <Panel tone="warn" icon={<IconAlert size={20} />} title={COMMIT_COPY.undoResumeCta}>
+    <Panel tone="warn" icon={<IconAlert size={20} />} title={COMMIT_COPY.undoResumeTitle}>
       <p className={s.body}>{COMMIT_COPY.undoResumeBody}</p>
       <UndoControl resume />
     </Panel>
   );
 }
 
-export function UndonePanel({ summary }: { summary: ImportSummaryView }) {
+export function UndonePanel({ summary, detailHref }: { summary: ImportSummaryView; detailHref?: string }) {
   const t = summary.undoTotals;
   const undoneAt = when(summary.undoneAtIso);
   const kept = summary.keptByReason ?? [];
@@ -178,6 +216,7 @@ export function UndonePanel({ summary }: { summary: ImportSummaryView }) {
           </ButtonLink>
         </div>
         <ReportLink batchId={summary.id} purged={Boolean(summary.purgedAtIso)} />
+        <DetailLink href={detailHref} />
       </Panel>
     </>
   );

@@ -683,7 +683,35 @@ su alcance queda vacío (anti falso verde).
   - `wa-u1-panel` (`tests/unit/render/wa-u1-panel.test.tsx`), timeout de 5 s solo con la suite unit entera;
   - `cf3-site-logo` y `day-lock` en la integración, por un corte de la conexión al Docker (`Can't reach database server
     at localhost:5433`, fila 131);
-  - `[CF5-MIG3]`, `pf2-config-budget`, `cf2-lead-contact` y `[PH-S-14]` bajo carga (filas 5 y 49).
+  - `[CF5-MIG3]`, `pf2-config-budget`, `cf2-lead-contact` y `[PH-S-14]` bajo carga (filas 5 y 49). La causa de
+    `[CF5-MIG3]` quedó medida en el gate de BC1: compara un `updatedAt` del reloj del host (Prisma) con uno del trigger
+    (`clock_timestamp()` de la DB) y falla si la VM de Docker va 8-17 ms atrás. Arreglo: leer el `before` de la DB.
+
+### Patrones nuevos de BC1 (Importar pacientes y Reportes, M30, 12/13-nov-2026)
+
+- **IDs:** `[IMP-<sesión><n>]` (`[IMP-NORM1-12]`, `[IMP-MAP1-6]`, `[IMP-CLS1-14]`, `[IMP-RPT*]`, `[IMP-MIG1-12]`,
+  `[IMP-UP*]`, `[IMP-COMMIT*]`, `[IMP-UNDO*]`, `[IMP-UNQ*]`, `[IMP-PAT*]`, render `[IMP-U<n>]` / `[IMP-U2b-*]` /
+  `[IMP-U4-*]`), `[REP-S1-8]` (alcance), `[REP-P1-3]` (paridad; también existen en `rep-money`, REP-T-3), `[REP-Q*]`,
+  `[REP-X1-6]` + `[REP-X-G*]` (guard de ExcelJS), `[REP-C1]` (sin HC), `[REP-B1]` (≤ 5 tx), `[REP-U*]`; cierre `[ZA-n]`,
+  `[ZB-n]`, `[IMP-UNDO-1b]`, `[IMP-UNDO-PERF]`. Los `ZA/ZB/ZF/ZG` de BC1 no son los de otras tandas.
+- **Datos 100 % sintéticos.** Todo test del import usa `tests/fixtures/patient-import/synth.ts` (`generateSynthImport`,
+  6.231 filas que reproducen las proporciones del export real: grupos por DNI, clases, nacimientos en conflicto,
+  familias) o filas armadas a mano. **Nunca** los `.docs/*.csv` / `*.xlsx` del cliente, ni para mirar.
+- **Carreras reales, no simuladas:** `[IMP-COMMIT*]` abre un alta en vuelo en otra conexión con la tx abierta;
+  `[IMP-UNDO-1b]` corre el deshacer completo entre el preflight y el INSERT del turno, y con la ficha `FOR UPDATE`.
+- **Perf con el fixture grande:** `[IMP-UNDO-PERF]` (lote de 6.000 sin ANALYZE, primer tramo < 2 s) fija que el deshacer
+  no vuelva a ser cuadrático; un EXPLAIN no sirve como assert (con tablas chicas el planner elige seq scan igual).
+- **Guards estáticos nuevos:** `[REP-X-G]` (ningún módulo cliente importa `exceljs` ni `lib/reports/*-internal` /
+  `lib/patient-import/*-internal`), `[REP-C1]` (Reportes no lee campos clínicos), `[ZA-3]` (cada EXISTS de «tocado»
+  filtra por `tenantId`, contra `information_schema`) y `[ZA-7]` (los `update` del lote llevan `tenantId`).
+- **Build aislado con `node_modules` copiado, no con symlink.** Con symlink el trazado de Next corta en el link y el
+  `.nft.json` de la ruta del Excel sale sin ningún paquete: falso negativo de «`exceljs` viaja con la ruta». Copia con
+  `cp -cR` (APFS) o rsync del árbol sin `.env*`.
+- **Baselines regrabadas solo en las rutas de BC1** (`scripts/bundle-baseline.json`): `/reportes` 140,4, `/pacientes` 155,
+  `/pacientes/[id]` 175,2, `/pacientes/importar` 153, `/pacientes/importar/[batchId]` 156,2 y las dos catch-all de PP. El
+  resto no se regraba (varía ±0,1 y regrabarlo borra la historia del +10 %).
+- **Selectores de Playwright con `exact`.** Desde que la ficha tiene «Otros teléfonos» / «Agregar teléfono»,
+  `getByLabel("Teléfono")` matchea 3 elementos: usar `{ exact: true }`.
 
 ### Build local (`next build`) — siempre con el env local explícito
 
@@ -852,6 +880,8 @@ por IP vive en la base (10/h) y con 127.0.0.1 dos corridas seguidas lo agotan si
 | `mb2-desk` | (MB2, `@desk`) C-MB2-D a 1024/1366 × 625/695 y 1280×880: header de agenda, horas del Día, filas de Recepción, topbar en una fila, «Nuevo turno» sin scroll (`[MB2-E2E-D6]`), nombre en la Semana (`[MB2-E2E-D3]`) |
 | `mb2-pwa` · `mb2-smoke` | (MB2, en `chromium`) instalable con el manifest sin errores y CacheStorage solo con `offline.html` + ícono; humo del consultorio (Inicio, Caja, Configuración, Evoluciones) y de Plataforma (Usuarios, Catálogo) en varios tamaños |
 | `mb2-tap-audit` | (MB2) targets < 44 por ruta × ancho contra `mb2-tap-baseline.json`; `MB2_TAP_UPDATE=1` regraba |
+| `imp-importar` | (BC1, también `@390` y `@tablet`) punta a punta con el fixture sintético (subir → vista previa → «Aceptar sugerencias» → obras sociales → «Importar» → reporte CSV); NEEDS_REVIEW; retomar a mitad; deshacer con un turno («Se mantuvieron»); filtros y «Asignar a…»; planilla genérica con ejemplos; gate por rol; ficha con Sexo y otros contactos; turno a un «Import deshecho» rechazado. Consultorios propios (`tests/e2e/support/imp.ts`), borrados en `afterAll`; `impLogin` reintenta una vez a los 61 s por el tope del `/login` |
+| `rep-reportes` | (BC1) `/reportes` en General y Kine × Titular / Profesional / Secretaria (qué bloques y qué plata ve cada uno) + «Descargar Excel» |
 
 Fuera por ahora: «informar pago». El rate limit del turnero es 5 reservas cada 5' por IP: un spec nuevo que reserve tiene
 que contar con eso. `tv.spec` falló una vez en la suite completa (Server Action con id viejo): si vuelve, subir

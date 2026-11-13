@@ -91,7 +91,9 @@ export const IMPORT_INSURER_COPY = {
   title: "Obras sociales",
   intro: "Decidí qué hacer con cada obra social del archivo.",
   link: "Vincular",
-  createLinked: (payerName: string) => `Crear en tu catálogo vinculada a ${payerName}`,
+  // ZB-1 (ZF1): corto, para que el select muestre A QUÉ obra se vincula (la opción se cortaba en «…vinculada a Swis…»);
+  // el grupo y el hint ya dicen que se crea en tu catálogo.
+  createLinked: (payerName: string) => `Crear vinculada a ${payerName}`,
   create: "Crear en tu catálogo",
   keepText: "Dejar como texto",
   keepTextHint: "Se guarda el nombre en la cobertura, pero los turnos se cobran como Particular.",
@@ -191,13 +193,8 @@ export const IMPORT_FILL_COPY = {
 
 // ── Marcas en la lista de pacientes ─────────────────────────────────────────
 
-export const IMPORT_BADGES = {
-  missingDni: "Falta DNI",
-  missingDniHint: "Este paciente se importó sin DNI. Completalo cuando puedas para evitar duplicados.",
-  imported: "Importado",
-  common: "Consultorio común",
-  importUndone: "Import deshecho",
-} as const;
+// REP-PERF-2 (ZF1): viven en `./badges` para que las islas de `/pacientes` no arrastren este módulo entero al bundle.
+export { IMPORT_BADGES } from "./badges";
 
 // ── Avisos de normalización (§B.3; códigos que emite IMP-NORM) ──────────────
 
@@ -211,7 +208,7 @@ export const IMPORT_WARNING_COPY: Record<ImportWarningCopyKey, string> = {
   DNI_UNUSUAL: "El DNI tiene un largo poco común: revisalo.",
   DNI_ALPHANUMERIC: "El documento tiene letras: revisalo.",
   DNI_TOO_SHORT: "El documento es muy corto: se importa sin DNI.",
-  PHONE_NOT_MOBILE: "El teléfono no parece un celular: se guardó como vino.",
+  PHONE_NOT_MOBILE: "El teléfono no parece un celular: se guardó tal cual.",
   PHONE_INVALID: "Había un teléfono demasiado corto y no se importó.",
   EMAIL_INVALID: "Había un email inválido y no se importó.",
   DOB_INVALID: "La fecha de nacimiento no es válida y no se importó.",
@@ -275,6 +272,9 @@ export const IMPORT_UNDO_COPY = {
   notCommitted: "Esta importación no se completó, así que no hay nada que deshacer.",
   alreadyUndone: "Esta importación ya se deshizo.",
   purged: "Los datos de esta importación ya se borraron: no se puede deshacer.",
+  // ZA-1: el único parcial «un lote abierto por consultorio» no deja pasar este lote a UNDOING. Mismo texto que
+  // `COMMIT_COPY.undoOtherOpen` de la UI (ZA-1b), que lo dice antes del clic.
+  otherOpen: "Hay otra importación abierta en el consultorio. Terminala o descartala para poder deshacer esta.",
   fillsNotReverted: "Los «Completar vacíos» no se revierten; quedan listados en el reporte.",
   reimportReactivates:
     "Si volvés a importar el mismo archivo, estos pacientes se reactivan en vez de duplicarse.",

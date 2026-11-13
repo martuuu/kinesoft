@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+
+// La isla `ReportFilterForm` usa `useRouter` (navegación suave); en el render estático no hay app router montado.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }) }));
 import {
   BlockFailed,
   BookingsBlockView,
@@ -10,6 +13,8 @@ import {
   mineSentence,
 } from "@/components/reportes/report-blocks";
 import { MoneySlot, ReceivablesSlot } from "@/components/reportes/report-slots";
+import { ReportFilterBar } from "@/components/reportes/report-filter-bar";
+import { reportJumpOptions } from "@/components/reportes/report-view-logic";
 import { compareValues, emptyOutcomeCounts } from "@/lib/reports/report-logic";
 import type {
   ReportBookingsBlock,
@@ -164,7 +169,7 @@ describe("[REP-U2] (a) Ingresos y caja", () => {
     expect(t).not.toContain("Bruno");
     expect(t).toContain("Destinás");
     expect(t).toContain("Te queda");
-    expect(t).toContain("Nuevo");
+    expect(t).toContain("Sin datos antes"); // ZB-13
   });
 
   it("[REP-U2c] período sin cobros: lo dice, sin barras ni leyenda", () => {
@@ -302,5 +307,32 @@ describe("[REP-U6] estados del bloque", () => {
     expect(text(html(thrown!))).toContain("No pudimos armar «Ingresos y caja».");
     const ok = await MoneySlot({ ...ctx, result: Promise.resolve({ ok: true, data: money() } as const) });
     expect(text(html(ok!))).toContain("Total cobrado");
+  });
+});
+
+describe("[ZB-14] [ZB-10] accesibilidad y período", () => {
+  it("[ZB-14] la tabla de obras sociales que scrollea se puede enfocar y tiene nombre", () => {
+    const out = html(<ReceivablesBlockView data={receivables(true)} level={2} />);
+    expect(out).toMatch(/<div[^>]*tabindex="0"[^>]*role="region"[^>]*aria-label="Sesiones de obra social sin liquidar"/);
+  });
+
+  it("[ZB-10] el mes se elige con un select (nunca `<input type=month>`), con los meses en rioplatense", () => {
+    const out = html(
+      <ReportFilterBar
+        kind="mes"
+        label="Febrero 2026"
+        note={null}
+        tabs={[]}
+        prevHref="/reportes"
+        nextHref={null}
+        todayHref={null}
+        jump={{ kind: "select", value: "2026-02-01", label: "Febrero 2026", options: reportJumpOptions("mes", "2026-02-10") }}
+        practitioners={null}
+        pro={null}
+      />,
+    );
+    expect(out).not.toContain('type="month"');
+    expect(out).toMatch(/<select name="fecha"/);
+    expect(out).toContain(">diciembre 2025</option>");
   });
 });

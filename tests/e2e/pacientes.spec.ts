@@ -12,7 +12,8 @@ test("alta de paciente: el Drawer crea la ficha y lleva a /pacientes/[id]", asyn
   await drawer.getByLabel("Nombre").fill("Julieta");
   await drawer.getByLabel("Apellido").fill("Alta E2E");
   await drawer.getByLabel("DNI").fill(dni);
-  await drawer.getByLabel("Teléfono").fill("1155550123");
+  // BC1 ZG: exacto, porque IMP-UI4 sumó «Otros teléfonos» y «Agregar teléfono» al alta y el label por substring ya no es único.
+  await drawer.getByLabel("Teléfono", { exact: true }).fill("1155550123");
   await drawer.getByRole("button", { name: "Crear paciente" }).click();
 
   await expect(page).toHaveURL(/\/pacientes\/[^/?]+/);

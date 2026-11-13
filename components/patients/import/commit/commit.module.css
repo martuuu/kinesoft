@@ -46,6 +46,9 @@
   font-weight: 600;
   color: var(--sky-700);
   white-space: nowrap;
+  /* ZB-15 (axe link-in-text-block): adentro de una oración, el link no puede distinguirse solo por el color. */
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .linkButton {
   justify-self: start;
@@ -78,6 +81,10 @@
 @media (min-width: 1100px) {
   .setup {
     grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
+  }
+  /* ZB-21: sin obras sociales en el archivo la asignación queda sola; a media pantalla dejaba la otra mitad vacía. */
+  .setup:has(> :only-child) {
+    grid-template-columns: minmax(0, 640px);
   }
 }
 .step {
@@ -225,7 +232,8 @@ label.choice,
 }
 .insurerRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  /* ZB-1: el select dice «Crear vinculada a <obra del catálogo>»; a 300 px se cortaba justo el nombre, que es la decisión. */
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 360px);
   gap: var(--space-2) var(--space-4);
   align-items: start;
   padding: 12px 0;
@@ -332,14 +340,23 @@ label.choice,
 .confirmButton {
   flex: none;
 }
+/*
+ * ZB-4: a 390 la barra apilada (texto + botón a lo ancho) medía ~165 px y con la barra inferior tapaba ~28 % de la
+ * pantalla. En una fila, y sin la pista «Podés deshacerla durante 7 días» (el diálogo de confirmar ya lo dice). La pista
+ * de «a mitad» / «para revisar» NO se oculta: ahí el texto es lo que hay que hacer.
+ */
 @media (max-width: 767px) {
   .confirmBar {
-    flex-direction: column;
-    align-items: stretch;
-    padding: 14px 16px;
+    flex-direction: row;
+    align-items: center;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .confirmHint {
+    display: none;
   }
   .confirmButton {
-    width: 100%;
+    width: auto;
   }
 }
 

@@ -212,8 +212,11 @@ async function createPatientImportImpl(formData: FormData): Promise<ActionResult
           previousInsurerMap: null,
           replace: false,
         });
+        // ZA-7 (cierre de BC1): todo update del lote lleva el tenant en el where (AGENTS §4), aunque la misma tx ya lo
+        // haya leído con `(id, tenantId)`: en prod la conexión es BYPASSRLS y un refactor que mueva esa lectura volvería
+        // esto un write cruzado. Guard `[ZA-7]` en tests/unit/imp-zf1.test.ts.
         await tx.patientImportBatch.update({
-          where: { id: batchId },
+          where: { id: batchId, tenantId: actor.tenantId },
           data: {
             counts: staged.counts as unknown as Prisma.InputJsonValue,
             insurerMap: staged.insurerMap as unknown as Prisma.InputJsonValue,
@@ -325,7 +328,7 @@ async function setImportMappingImpl(
       });
       const version = c.batch.version + 1;
       await tx.patientImportBatch.update({
-        where: { id: id.data },
+        where: { id: id.data, tenantId: actor.tenantId },
         data: {
           mapping: mapping as unknown as Prisma.InputJsonValue,
           counts: staged.counts as unknown as Prisma.InputJsonValue,
@@ -391,7 +394,7 @@ async function setImportInsurerMapImpl(
     const merged: InsurerMap = { ...readStoredInsurerMap(c.batch.insurerMap), ...(d.data as InsurerMap) };
     const version = c.batch.version + 1;
     await tx.patientImportBatch.update({
-      where: { id: id.data },
+      where: { id: id.data, tenantId: actor.tenantId },
       data: { insurerMap: merged as unknown as Prisma.InputJsonValue, version },
     });
     return { ok: true, data: { version } };
@@ -441,7 +444,7 @@ async function setImportAssignmentImpl(
       if (!prac) return { ok: false, error: IMPORT_ERROR_COPY.practitionerUnavailable };
     }
     const version = c.batch.version + 1;
-    await tx.patientImportBatch.update({ where: { id: id.data }, data: { assignPractitionerId: p.data, version } });
+    await tx.patientImportBatch.update({ where: { id: id.data, tenantId: actor.tenantId }, data: { assignPractitionerId: p.data, version } });
     return { ok: true, data: { version } };
   });
 }
@@ -500,7 +503,7 @@ async function decideNeedsReviewInTx(
     SELECT count(DISTINCT "unitKey")::int AS "n" FROM "PatientImportRow"
      WHERE "batchId" = ${batchId} AND "tenantId" = ${tenantId} AND "status" = 'NEEDS_REVIEW'`;
   const version = c.batch.version + 1;
-  await tx.patientImportBatch.update({ where: { id: batchId }, data: { version } });
+  await tx.patientImportBatch.update({ where: { id: batchId, tenantId }, data: { version } });
   return { ok: true, data: { version, undecided: left[0]?.n ?? 0 } };
 }
 
@@ -593,7 +596,7 @@ async function setImportDecisionsImpl(
       const undecided = await countUndecidedInTx(tx, actor.tenantId, id.data);
       const version = c.batch.version + 1;
       await tx.patientImportBatch.update({
-        where: { id: id.data },
+        where: { id: id.data, tenantId: actor.tenantId },
         data: { counts: { ...c.counts, undecided } as unknown as Prisma.InputJsonValue, version },
       });
       return { ok: true, data: { version, undecided } };
@@ -626,7 +629,7 @@ async function discardPatientImportImpl(batchIdRaw: string): Promise<ActionResul
     if (!batch) return { ok: false, error: NOT_FOUND };
     if (batch.status !== "DRAFT") return { ok: false, error: IMPORT_ERROR_COPY.closed };
     await tx.patientImportBatch.update({
-      where: { id: id.data },
+      where: { id: id.data, tenantId: actor.tenantId },
       data: { status: "DISCARDED", version: batch.version + 1 },
     });
     await auditInTx(tx, {

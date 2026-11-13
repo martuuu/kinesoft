@@ -262,6 +262,12 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* ZB-23 (d): «planilla.csv   3 filas   Subido…» sin separador se leía como una sola cosa. */
+.meta li + li::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--navy-300);
+}
 .actions {
   display: flex;
   flex-wrap: wrap;

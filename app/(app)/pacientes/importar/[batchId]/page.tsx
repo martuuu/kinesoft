@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getActor } from "@/lib/session";
 import { memberCapabilitiesForActor } from "@/lib/authz";
 import { canImportPatients } from "@/lib/patient-import/access";
-import { getPatientImportBatch, listPatientImportRows } from "@/lib/patient-import";
+import { getOpenPatientImport, getPatientImportBatch, listPatientImportRows } from "@/lib/patient-import";
 import { formatDateAR } from "@/lib/format";
 import { IMPORT_ASSIGN_COPY, IMPORT_INSURER_COPY } from "@/lib/patient-import/copy";
 import { PageHeader } from "@/components/ui/page-header";
@@ -78,6 +78,13 @@ export default async function ImportBatchPage({
   // Después de confirmar, el detalle por fila es a pedido: sin `?tab=` no se lee el staging.
   const loadPreview = showsPreview(status) && (open || requested.tab !== null);
   const preview = loadPreview ? await listPatientImportRows(summary.id, tab, page) : null;
+  // ZA-1b: solo una confirmada puede ofrecer «Deshacer»; si el consultorio tiene OTRO lote abierto el server lo rechaza
+  // (índice único del lote abierto), así que se avisa antes. Si la lectura falla, el botón queda y el server decide.
+  const openRes = status === "COMMITTED" ? await getOpenPatientImport() : null;
+  const otherOpenBatchId = openRes?.ok && openRes.data && openRes.data.batchId !== summary.id ? openRes.data.batchId : null;
+
+  // ZB-20: el link al detalle por fila va adentro del panel de la confirmada / deshecha (sin `?tab=` todavía).
+  const detailHref = !open && showsPreview(status) && !preview ? batchHref(summary.id, defaultPreviewTab(summary)) : undefined;
 
   const uploaded = formatDateAR(summary.createdAtIso, "longDateTime");
   const description = `${COMMIT_COPY.fileMeta(summary.rowCount, summary.fileName)} · ${COMMIT_COPY.uploadedAt(uploaded)}`;
@@ -161,24 +168,26 @@ export default async function ImportBatchPage({
           </>
         ) : null}
 
-        {status === "COMMITTED" ? <CommittedPanels summary={summary} now={new Date()} /> : null}
+        {status === "COMMITTED" ? (
+          <CommittedPanels summary={summary} now={new Date()} detailHref={detailHref} otherOpenBatchId={otherOpenBatchId} />
+        ) : null}
         {status === "UNDOING" ? <UndoingPanel /> : null}
-        {status === "UNDONE" ? <UndonePanel summary={summary} /> : null}
+        {status === "UNDONE" ? <UndonePanel summary={summary} detailHref={detailHref} /> : null}
         {status === "DISCARDED" ? <DiscardedPanel /> : null}
 
-        {!open && showsPreview(status) ? (
-          review ? (
-            <section className={s.detail} aria-label={COMMIT_COPY.detailTitle}>
-              <h2 className={s.detailTitle}>{COMMIT_COPY.detailTitle}</h2>
-              {review}
-            </section>
-          ) : (
-            <p className={s.note}>
-              <Link href={batchHref(summary.id, defaultPreviewTab(summary))} className={s.inlineLink} scroll={false}>
-                {COMMIT_COPY.seeDetail}
-              </Link>
-            </p>
-          )
+        {!open && showsPreview(status) && review ? (
+          <section className={s.detail} aria-label={COMMIT_COPY.detailTitle}>
+            <h2 className={s.detailTitle}>{COMMIT_COPY.detailTitle}</h2>
+            {review}
+          </section>
+        ) : null}
+        {/* ZB-20: un estado que muestra detalle pero no tiene panel (UNDOING) sigue con el link suelto. */}
+        {status === "UNDOING" && detailHref ? (
+          <p className={s.note}>
+            <Link href={detailHref} className={s.inlineLink} scroll={false}>
+              {COMMIT_COPY.seeDetail}
+            </Link>
+          </p>
         ) : null}
       </div>
     </ImportCommitProvider>

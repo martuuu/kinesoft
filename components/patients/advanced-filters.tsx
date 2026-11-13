@@ -8,8 +8,9 @@
  */
 import { useState } from "react";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
+import { Tag } from "@/components/ui/tag";
 import { DIRECTORY_IMPORT_FILTER_VALUES } from "@/lib/patients-list-logic";
-import { IMPORT_BADGES } from "@/lib/patient-import/copy";
+import { IMPORT_BADGES } from "@/lib/patient-import/badges";
 import styles from "./patients-directory.module.css";
 
 /**
@@ -63,9 +64,11 @@ export function AdvancedPatientFilters({
     (current.lastVisitFrom ? 1 : 0) +
     (current.lastVisitTo ? 1 : 0) +
     importFlagsOn;
-  // Abierto si hay algo prendido: un link a `?dni=falta` (p. ej. desde el reporte del import) muestra por qué la lista
-  // está acotada y cómo sacarlo.
-  const [open, setOpen] = useState(activeCount > 0);
+  // Abierto si hay un filtro del FORMULARIO prendido. ZB-8: los del import NO lo abren: quien llega desde «Con «Falta
+  // DNI»» del import a 390 veía el formulario (~1.000 px) en vez de los pacientes. Con el panel cerrado, los del import
+  // prendidos se muestran como chips al lado del botón, para que se vea por qué la lista está acotada.
+  const [open, setOpen] = useState(activeCount - importFlagsOn > 0);
+  const importFlagsActive = IMPORT_FLAG_FILTERS.filter((f) => current[f.key]);
 
   return (
     <div style={{ width: "100%" }}>
@@ -114,6 +117,18 @@ export function AdvancedPatientFilters({
           </span>
         )}
       </button>
+      {!open && importFlagsActive.length > 0 && (
+        <span
+          data-testid="import-flag-chips"
+          style={{ display: "inline-flex", flexWrap: "wrap", gap: 6, marginLeft: 8, verticalAlign: "middle" }}
+        >
+          {importFlagsActive.map((f) => (
+            <Tag key={f.key} tone="sky">
+              {f.label}
+            </Tag>
+          ))}
+        </span>
+      )}
 
       {open && (
         <form

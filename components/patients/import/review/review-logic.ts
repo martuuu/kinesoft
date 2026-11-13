@@ -44,6 +44,8 @@ export const REVIEW_COPY = {
   withWarning: "Se importa con aviso",
   sameNoChanges: "Ya estaba, sin cambios",
   inClinic: "Ya está en el consultorio:",
+  // ZB-23 (a): de un archivado (o de un «Import deshecho») «ya está en el consultorio» se leía como activo.
+  inArchived: "Está en Archivados:",
   archivedTag: "Archivado",
   fillTitle: "Completar vacíos",
   mergedSummary: (n: number) => `Se crea un solo paciente con estas ${n} filas.`,

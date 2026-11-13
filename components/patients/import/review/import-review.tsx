@@ -180,7 +180,9 @@ function PersonCells({ row, data }: { row: number; data: NormalizedRow | null })
         {data?.documentId ? (
           <span className="k-mono">{data.documentId}</span>
         ) : (
-          <span className={styles.pillWarn}>{IMPORT_BADGES.missingDni}</span>
+          // ZB-16: «Falta DNI» con el mismo tono que en la lista de pacientes y la ficha (sky); ámbar queda para lo
+          // que hay que decidir («Sin decidir», avisos).
+          <span className={styles.pillSky}>{IMPORT_BADGES.missingDni}</span>
         )}
       </td>
       <td className={styles.cDob} data-label={REVIEW_COPY.colDob}>
@@ -412,7 +414,7 @@ function MatchLine({ match }: { match: NonNullable<ImportPreviewUnit["match"]> }
   const dob = formatImportDob(match.dateOfBirth);
   return (
     <p className={styles.match}>
-      <span className={styles.matchLabel}>{REVIEW_COPY.inClinic}</span>{" "}
+      <span className={styles.matchLabel}>{match.archived || match.importUndone ? REVIEW_COPY.inArchived : REVIEW_COPY.inClinic}</span>{" "}
       <strong>{`${match.firstName} ${match.lastName}`.trim()}</strong>
       {match.documentId && (
         <>
@@ -439,13 +441,16 @@ function MatchLine({ match }: { match: NonNullable<ImportPreviewUnit["match"]> }
 
 /** «Completar vacíos» campo por campo: el dato del consultorio está vacío y se completa con el del archivo. */
 function FillList({ fill }: { fill: ImportPreviewUnit["fill"] }) {
+  // ZB-23 (c): el «Id del sistema anterior» se completa en casi todas las filas y es ruido técnico para quien revisa.
+  const shown = fill.filter((f) => f.field !== "externalId");
+  if (shown.length === 0) return null;
   return (
     <div className={styles.fill}>
       <p className={styles.fillTitle}>
         {REVIEW_COPY.fillTitle} <span className={styles.fillHint}>· {IMPORT_FILL_COPY.neverOverwrite}</span>
       </p>
       <dl className={styles.fillList}>
-        {fill.map((f) => (
+        {shown.map((f) => (
           <div key={f.field} className={styles.fillItem}>
             <dt>{IMPORT_FIELD_LABELS[f.field]}</dt>
             <dd>

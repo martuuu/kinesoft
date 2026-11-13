@@ -11,7 +11,7 @@ import {
   PRACTITIONER_COLUMN_LABEL,
 } from "@/components/patients/patients-grid";
 import type { PatientRow } from "@/lib/patients-types";
-import { IMPORT_BADGES } from "@/lib/patient-import/copy";
+import { IMPORT_BADGES } from "@/lib/patient-import/badges";
 import styles from "./patients-directory.module.css";
 
 /**

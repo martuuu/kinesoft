@@ -278,7 +278,7 @@ describe("[IMP-U2b-3] qué bloquea «Importar», qué pestaña abre, progreso y 
     expect(commitProgress(1000, null)).toEqual({ done: 0, total: 1000, pct: null });
     expect(commitProgress(1000, { pendingUnits: 750, needsReviewUnits: 0 })).toEqual({ done: 250, total: 1000, pct: 25 });
     expect(commitProgress(1000, { pendingUnits: 0, needsReviewUnits: 4 })).toEqual({ done: 996, total: 1000, pct: 100 });
-    expect(readySummary(summary().counts.byKind)).toEqual({ created: 4500, filled: 300, reactivated: 6 });
+    expect(readySummary(summary().counts.byKind)).toEqual({ created: 4500, filled: 300, reactivated: 6, conflicts: 600 });
   });
 
   it("ventana del deshacer (C-IMP6, 7 días)", () => {
@@ -312,7 +312,7 @@ describe("[IMP-U2b-4] barra de «Importar»", () => {
         status="DRAFT"
         blocker={{ reason: IMPORT_CONFLICT_PENDING(2), tab: "conflicts" }}
         totalUnits={10}
-        ready={{ created: 8, filled: 1, reactivated: 0 }}
+        ready={{ created: 8, filled: 1, reactivated: 0, conflicts: 0 }}
         needsReviewUnits={null}
       />,
     );
@@ -324,7 +324,7 @@ describe("[IMP-U2b-4] barra de «Importar»", () => {
 
   it("lista: resumen con separador de miles y la ventana de 7 días", () => {
     const html = wrap(
-      <ConfirmBar status="DRAFT" blocker={null} totalUnits={5486} ready={{ created: 4500, filled: 300, reactivated: 1 }} needsReviewUnits={null} />,
+      <ConfirmBar status="DRAFT" blocker={null} totalUnits={5486} ready={{ created: 4500, filled: 300, reactivated: 1, conflicts: 0 }} needsReviewUnits={null} />,
     );
     expect(html).toContain("4.500 nuevos · 300 completan vacíos · 1 se reactiva");
     expect(html).toContain("Podés deshacerla durante 7 días.");
@@ -332,10 +332,10 @@ describe("[IMP-U2b-4] barra de «Importar»", () => {
   });
 
   it("a mitad: «Retomar importación»; con frenados, lo dice", () => {
-    const resume = wrap(<ConfirmBar status="COMMITTING" blocker={null} totalUnits={10} ready={{ created: 1, filled: 0, reactivated: 0 }} needsReviewUnits={null} />);
+    const resume = wrap(<ConfirmBar status="COMMITTING" blocker={null} totalUnits={10} ready={{ created: 1, filled: 0, reactivated: 0, conflicts: 0 }} needsReviewUnits={null} />);
     expect(resume).toContain("Retomar importación");
     expect(resume).toContain(COMMIT_COPY.resumeBody);
-    const review = wrap(<ConfirmBar status="COMMITTING" blocker={null} totalUnits={10} ready={{ created: 1, filled: 0, reactivated: 0 }} needsReviewUnits={3} />);
+    const review = wrap(<ConfirmBar status="COMMITTING" blocker={null} totalUnits={10} ready={{ created: 1, filled: 0, reactivated: 0, conflicts: 0 }} needsReviewUnits={3} />);
     expect(review).toContain(COMMIT_COPY.needsReviewTitle);
     expect(review).toContain("3 pacientes cambiaron mientras importabas");
   });
@@ -464,6 +464,58 @@ describe("[IMP-U2b-6] paneles por estado", () => {
     const html = wrap(<UndoingPanel />);
     expect(html).toContain(COMMIT_COPY.undoResumeCta);
     expect(html).toContain(COMMIT_COPY.undoResumeBody);
+  });
+
+  it("[ZB-20] títulos: el panel no repite el h1 ni es el texto del botón; el detalle por fila va adentro del panel", () => {
+    const committed = wrap(
+      <CommittedPanels
+        summary={summary({ status: "COMMITTED", undoUntilIso: "2026-11-20T13:30:00.000Z" })}
+        now={new Date("2026-11-13T14:00:00.000Z")}
+        detailHref="/pacientes/importar/cbatch000000000000000001?tab=new"
+      />,
+    );
+    expect(committed).toContain(`>${COMMIT_COPY.committedPanelTitle}</h2>`);
+    expect(committed).not.toContain(`>${COMMIT_COPY.committedToast}</h2>`);
+    expect(committed).toContain(`>${COMMIT_COPY.seeDetail}</a>`);
+    const undoing = wrap(<UndoingPanel />);
+    expect(undoing).toContain(`>${COMMIT_COPY.undoResumeTitle}</h2>`);
+    expect(undoing).not.toContain(`>${COMMIT_COPY.undoResumeCta}</h2>`);
+  });
+});
+
+describe("[ZA-1b] deshacer con OTRA importación abierta en el consultorio", () => {
+  const s = () => summary({ status: "COMMITTED", undoUntilIso: "2026-11-20T13:30:00.000Z" });
+  const now = new Date("2026-11-13T14:00:00.000Z");
+
+  it("sin otro lote abierto: el botón de deshacer, sin aviso", () => {
+    const html = wrap(<CommittedPanels summary={s()} now={now} otherOpenBatchId={null} />);
+    expect(html).toContain("Deshacer importación");
+    expect(html).not.toContain(COMMIT_COPY.undoOtherOpen);
+  });
+
+  it("con otro lote abierto: el motivo y el atajo a ese lote en vez del botón (el server lo rechazaría)", () => {
+    const html = wrap(<CommittedPanels summary={s()} now={now} otherOpenBatchId="cbatchOTRO00000000000002" />);
+    expect(html).toContain(COMMIT_COPY.undoOtherOpen);
+    expect(html).toContain('href="/pacientes/importar/cbatchOTRO00000000000002"');
+    expect(html).toContain(COMMIT_COPY.undoOtherOpenCta);
+    expect(html).not.toContain("Deshacer importación");
+  });
+
+  it("la página lee el lote abierto solo para una confirmada y compara contra su propio id", () => {
+    const src = readFileSync("app/(app)/pacientes/importar/[batchId]/page.tsx", "utf8");
+    expect(src).toMatch(/status === "COMMITTED" \? await getOpenPatientImport\(\) : null/);
+    expect(src).toMatch(/openRes\.data\.batchId !== summary\.id/);
+  });
+});
+
+describe("[ZB-5] lo que promete la barra cierra con lo que se importa", () => {
+  it("la línea suma los conflictos decididos y el progreso va en porcentaje", () => {
+    const r = readySummary(summary().counts.byKind);
+    expect(COMMIT_COPY.readyLine(r.created, r.filled, r.reactivated, r.conflicts)).toBe(
+      "4.500 nuevos · 300 completan vacíos · 6 se reactivan · 600 conflictos decididos",
+    );
+    expect(COMMIT_COPY.commitProgress(1250, 5000)).toBe("Importando… 25 %");
+    expect(COMMIT_COPY.commitProgress(0, 0)).toBe("Importando… 100 %");
   });
 });
 

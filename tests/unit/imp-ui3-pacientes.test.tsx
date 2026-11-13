@@ -171,16 +171,33 @@ describe("[IMP-U2] filtros del import en «Filtros avanzados»", () => {
     expect(html).toContain("Mostrar solo");
   });
 
-  it("[IMP-U2-2] con un filtro del import prendido el panel abre, la casilla viene marcada y el contador lo suma", () => {
-    const html = wrap(
+  it("[IMP-U2-2] [ZB-8] solo filtros del import: el panel queda cerrado, se ven como chips y el contador los suma", () => {
+    const closed = wrap(
       <AdvancedPatientFilters conditions={[]} preservedParams={{}} current={{ missingDni: true, importedOnly: true }} clinicalRead />,
     );
+    // ZB-8: a 390 el formulario abierto empujaba la lista ~1.000 px; cerrado, los chips dicen por qué está acotada.
+    expect(closed).toMatch(/aria-expanded="false"/);
+    expect(closed).not.toContain('name="dni"');
+    expect(closed).toMatch(/data-testid="import-flag-chips"[\s\S]*>Falta DNI<[\s\S]*>Importados</);
+    expect(closed).not.toMatch(/data-testid="import-flag-chips"[\s\S]*>Consultorio común</);
+    expect(closed).toMatch(/Filtros avanzados<span[^>]*>2<\/span>/);
+
+    // Con un filtro del formulario también prendido abre como siempre, con las casillas del import marcadas.
+    const html = wrap(
+      <AdvancedPatientFilters
+        conditions={[]}
+        preservedParams={{}}
+        current={{ ageMin: "20", missingDni: true, importedOnly: true }}
+        clinicalRead
+      />,
+    );
     expect(html).toMatch(/aria-expanded="true"/);
+    expect(html).not.toContain('data-testid="import-flag-chips"');
     expect(checkbox(html, "dni")).toContain('checked=""');
     expect(checkbox(html, "origen")).toContain('checked=""');
     expect(checkbox(html, "asignado")).not.toContain("checked");
-    // Contador del botón: 2 activos.
-    expect(html).toMatch(/Filtros avanzados<span[^>]*>2<\/span>/);
+    // Contador del botón: 3 activos.
+    expect(html).toMatch(/Filtros avanzados<span[^>]*>3<\/span>/);
   });
 
   it("[IMP-U2-3] la casilla no hereda el 44 px de los campos (la píldora sí llega a 44 en tablet y celular)", () => {
@@ -239,7 +256,8 @@ describe("[IMP-U4] la página de Pacientes", () => {
     expect(PAGE_SRC).toMatch(/const canSensitive = caps\.has\("tenant\.sensitive"\) && !actor\.support;/);
     // INT-W3 (IMP-UP-1): el botón usa el MISMO predicado que las actions (`canImportPatients`: + `account.export`).
     expect(PAGE_SRC).toMatch(/const canImport = canSensitive && canImportPatients\(caps\);/);
-    expect(PAGE_SRC).toMatch(/\{canImport && \(\s*<ButtonLink href="\/pacientes\/importar" variant="ghost"/);
+    // BC1 ZG: `\s+` entre props, porque el link pasó a varias líneas al sumarle `directory.headerTap` (44 px táctil).
+    expect(PAGE_SRC).toMatch(/\{canImport && \(\s*<ButtonLink\s+href="\/pacientes\/importar"\s+variant="ghost"/);
     expect(PAGE_SRC).toContain("Importar pacientes");
   });
 

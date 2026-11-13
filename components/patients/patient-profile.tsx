@@ -34,6 +34,8 @@ import {
   PatientHero,
   PatientAdminHero,
   PatientPhoneAction,
+  HERO_FLAG_COPY,
+  heroSexText,
   type HeroNextBookingData,
 } from "@/components/patients/profile/hero";
 import { TabsBar } from "@/components/patients/profile/tabs-bar";
@@ -1103,8 +1105,26 @@ function AdminDatosView({
               />
             </Detail>
             <Detail label="Email">{patient.email ?? "—"}</Detail>
-            <Detail label="DNI">{patient.documentId ?? "—"}</Detail>
+            {/* ZB-19: la Secretaria veía Sexo y los otros contactos solo en el hero (que en el celular los esconde), y el
+                DNI vacío como «—» en vez de la marca «Falta DNI» que usa el resto de la app. Copy del hero (no de
+                `lib/patient-import/copy`, que arrastraría todo el copy de Importar al bundle de la ficha). */}
+            {patient.otherPhones.length > 0 && (
+              <Detail label="Otros teléfonos">
+                {patient.otherPhones.map((ph) => (
+                  <div key={ph}>{ph}</div>
+                ))}
+              </Detail>
+            )}
+            {patient.otherEmails.length > 0 && (
+              <Detail label="Otros emails">
+                {patient.otherEmails.map((em) => (
+                  <div key={em}>{em}</div>
+                ))}
+              </Detail>
+            )}
+            <Detail label="DNI">{patient.documentId ?? HERO_FLAG_COPY.missingDni}</Detail>
             <Detail label="Nacimiento">{patient.dateOfBirth ? formatDob(patient.dateOfBirth) : "—"}</Detail>
+            <Detail label="Sexo">{heroSexText(patient.sex) ?? "—"}</Detail>
           </Grid2>
         </Section>
         <Section title="Cobertura">

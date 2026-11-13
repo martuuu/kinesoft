@@ -129,11 +129,23 @@ export type ReportJumpOption = { value: DayKey; label: string };
 const QUARTER_LABELS = ["1.er trimestre", "2.º trimestre", "3.er trimestre", "4.º trimestre"] as const;
 
 /**
- * Opciones del selector de trimestre (los últimos 12, del más nuevo al más viejo) y de año (este y los 5 anteriores).
- * El valor es el primer día del período (`fecha=YYYY-MM-01`), lo mismo que arma `reportHref`.
+ * Opciones del selector de mes (los últimos 24), de trimestre (los últimos 12), del más nuevo al más viejo, y de año
+ * (este y los 5 anteriores). El valor es el primer día del período (`fecha=YYYY-MM-01`), lo mismo que arma `reportHref`.
+ * ZB-10: el mes era un `<input type="month">`, que Safari de escritorio no tiene (texto libre «2026-11») y que Chromium
+ * muestra en el idioma del navegador («November 2026»); un select en rioplatense, como trimestre y año.
  */
-export function reportJumpOptions(kind: "trimestre" | "anio", todayKey: DayKey): ReportJumpOption[] {
+export function reportJumpOptions(kind: "mes" | "trimestre" | "anio", todayKey: DayKey): ReportJumpOption[] {
   const year = Number(todayKey.slice(0, 4));
+  if (kind === "mes") {
+    const m0 = Number(todayKey.slice(5, 7)) - 1;
+    return Array.from({ length: 24 }, (_, i) => {
+      const abs = year * 12 + m0 - i;
+      const y = Math.floor(abs / 12);
+      const mi = abs - y * 12;
+      const key = `${y}-${String(mi + 1).padStart(2, "0")}`;
+      return { value: `${key}-01`, label: formatMonthKey(key, true) };
+    });
+  }
   if (kind === "anio") {
     return Array.from({ length: 6 }, (_, i) => ({ value: `${year - i}-01-01`, label: String(year - i) }));
   }
@@ -226,7 +238,8 @@ export function deltaView(
     };
   }
   const pct = deltaPct(current, previous);
-  if (pct == null) return { dir: "new", text: "Nuevo", tone: "neutral", srText: `Sin movimiento en ${strip(opts.vs)}` };
+  // ZB-13: «15 · Nuevo vs. octubre» se leía como una etiqueta del tile; lo que pasa es que no hay base para comparar.
+  if (pct == null) return { dir: "new", text: "Sin datos antes", tone: "neutral", srText: `Sin movimiento en ${strip(opts.vs)}` };
   const n = Math.abs(pct);
   // Un cambio real que redondea a 0% («+0%») confunde: se dice «Casi igual», sin flecha de color.
   if (n === 0) return { dir: "flat", text: "Casi igual", tone: "neutral", srText: `Casi igual que en ${strip(opts.vs)}` };

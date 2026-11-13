@@ -134,7 +134,12 @@ export function decideUndo(f: UndoPatientFacts): UndoDecision {
   }
   if (f.userId !== null) reasons.push("portal_account");
   // `>` estricto: el commit escribe `createdAt = updatedAt = appliedAt = T` (§B.7.5/9), así que «igual» es intacto.
-  if (f.appliedAt === null || f.updatedAt.getTime() > f.appliedAt.getTime()) reasons.push("edited");
+  // ZB-6 (ZF1): con un turno NO se suma «edited»: el trigger `Booking_import_autoassign` (M30, C-IMP7) mueve `updatedAt`
+  // al auto-asignar en el primer turno, y la vista del lote mostraba «Se mantuvieron 1» con dos motivos de 1 paciente
+  // cada uno. La ficha se mantiene igual (por el turno); lo que se pierde es solo el segundo motivo si además alguien
+  // la editó a mano. Sin turno, cualquier `updatedAt` posterior sigue siendo «edited».
+  const hasBooking = (f.relations.booking ?? 0) > 0;
+  if (!hasBooking && (f.appliedAt === null || f.updatedAt.getTime() > f.appliedAt.getTime())) reasons.push("edited");
   if (coverageChanged(f.coverages, f.importedCoverage)) reasons.push("coverage_changed");
 
   return { patientId: f.patientId, action: reasons.length === 0 ? "ARCHIVE" : "KEEP", reasons };

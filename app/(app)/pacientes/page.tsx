@@ -212,7 +212,12 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
             {/* BC1 IMP-UI3: secundario, al lado de «Nuevo paciente». No hay menú de acciones en el celular (las acciones
                 bajan a una fila a lo ancho y el alta es un FAB): queda visible ahí también. */}
             {canImport && (
-              <ButtonLink href="/pacientes/importar" variant="ghost" style={{ textDecoration: "none" }}>
+              <ButtonLink
+                href="/pacientes/importar"
+                variant="ghost"
+                className={directory.headerTap}
+                style={{ textDecoration: "none" }}
+              >
                 Importar pacientes
               </ButtonLink>
             )}

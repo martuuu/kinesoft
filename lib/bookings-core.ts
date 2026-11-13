@@ -62,8 +62,10 @@ import {
   hourKeyForStart,
   lockAgendaKeysMany,
   lockCapacityAndRoomsMany,
+  orderedAgendaLockKeys,
   practitionerDayKeysForWindow,
   roomKeysForWindow,
+  type AgendaLockKeys,
 } from "@/lib/booking-cap-lock";
 import { isOtherServiceConflict } from "@/lib/availability/exclusive-service";
 import {
@@ -967,6 +969,53 @@ export async function validateBookingRefsInTx(
   };
 }
 
+/**
+ * Las claves de agenda del alta (`lockAgendaKeysMany`, mismo array y mismo orden) Y el motivo de archivo del paciente,
+ * en UNA sentencia. Lo usan las tx de ESCRITURA de `createBooking` y `createBookingsBatch` (lib/bookings.ts).
+ *
+ * Por qué (IMP-UNDO-1b, cierre de BC1): `validateBookingRefsInTx` lee la ficha `FOR KEY SHARE` en el PREFLIGHT, que es
+ * una tx aparte de la del INSERT: el lock se suelta antes de insertar. Un «Deshacer importación» completo (tramo que
+ * archiva + cierre, dos requests; nunca toma locks de agenda, C-IMP5) que entraba entre las dos dejaba un turno activo
+ * sobre un «Import deshecho» invisible en Pacientes (el barrido del cierre solo ve lo que comiteó antes). Ahora la tx
+ * que inserta relee el motivo con `FOR KEY SHARE`: si el tramo ya comiteó, se ve `import_undo` y se rechaza; si está en
+ * vuelo (tiene la ficha `FOR UPDATE`), esta lectura espera su commit y relee la versión nueva (READ COMMITTED); si el
+ * tramo llega después, espera este commit y ve el turno (KEPT «booking»).
+ *
+ * 0 sentencias nuevas (techos ESTRICTOS de `f.createBooking` / lote de 20 en tests/perf/compare.ts): la lectura va en la
+ * misma sentencia que los advisory locks. El `LATERAL` depende del conteo del agregado (`l.n >= 0`), así que corre
+ * DESPUÉS de tomar todas las claves: el orden C2 (advisory → filas) no cambia, y la ficha queda con el mismo lock que
+ * igual le iba a poner la FK del INSERT un instante después (agenda → `FOR KEY SHARE` de la ficha: el mismo orden de
+ * hoy, sin ciclo nuevo con el deshacer, que nunca toma claves de agenda). Sin paciente (guest) es `lockAgendaKeysMany`
+ * tal cual. En una tx de SOLO LECTURA va sin `FOR` (Postgres rechaza `SELECT … FOR …` con 25006 aunque no escriba; ver
+ * `validateBookingRefsInTx`): ahí no hay INSERT que serializar.
+ *
+ * Devuelve true si la ficha es un «Import deshecho» (el caller rechaza con `bookingRefsError({ kind: "import-undone" })`).
+ * Una ficha que no aparece (borrada en el medio) da false: la FK del INSERT la rechaza como siempre.
+ */
+export async function lockAgendaKeysReadingImportUndone(
+  tx: Tx,
+  keys: AgendaLockKeys,
+  patient: { tenantId: string; patientId: string | null | undefined },
+): Promise<boolean> {
+  if (!patient.patientId) {
+    await lockAgendaKeysMany(tx, keys);
+    return false;
+  }
+  const ordered = orderedAgendaLockKeys(keys);
+  const rows = await tx.$queryRaw<{ archivedReason: string | null }[]>`
+    WITH l AS (
+      SELECT count(pg_advisory_xact_lock(hashtextextended(k, 0))) AS n
+        FROM (SELECT k FROM unnest(${ordered}::text[]) WITH ORDINALITY u(k, o) ORDER BY o) s
+    )
+    SELECT p."archivedReason" FROM l
+      LEFT JOIN LATERAL (
+        SELECT "archivedReason" FROM "Patient"
+         WHERE "id" = ${patient.patientId} AND "tenantId" = ${patient.tenantId} AND l.n >= 0
+         ${isReadOnlyFor(patient.tenantId) ? Prisma.empty : Prisma.sql`FOR KEY SHARE`}
+      ) p ON true`;
+  return rows[0]?.archivedReason === "import_undo";
+}
+
 /** Texto de cada rechazo de `validateBookingRefsInTx` (el mismo en create y batch). */
 export function bookingRefsError(r: BookingRefsRejection): string {
   switch (r.kind) {
@@ -1451,6 +1500,8 @@ export type BookingUpdateTxOutcome =
   | { kind: "stale" }
   | { kind: "basic" }
   | { kind: "foreign-patient" }
+  // ZA-2 (b): el paciente NUEVO del turno es un «Import deshecho» (copy de `bookingRefsError`).
+  | { kind: "import-undone" }
   | { kind: "clinical-relink" }
   | { kind: "patient-slot" }
   | ({ kind: "blocked"; reason: string | null } & BookingUpdatePrompt)
@@ -1654,11 +1705,17 @@ export async function applyBookingUpdateInTx(
       if (links.note) return { kind: "clinical-note-patient", clinical: gate.clinical };
       if (links.charge) return { kind: "online-charge-patient" };
     }
+    // ZA-2 (b) (cierre de BC1): + `archivedReason` en la MISMA lectura (0 sentencias): la UI esconde los archivados,
+    // pero la action aceptaba cualquier paciente del consultorio y el turno quedaba sobre un «Import deshecho». Sin lock
+    // a propósito: acá todavía no se tomaron las claves de agenda (van más abajo) y un `FOR KEY SHARE` antes de ellas
+    // abriría un ciclo posible con el deshacer (ficha → agenda vs. agenda → ficha de otro alta). Queda la ventana de ms
+    // de un deshacer que archive Y cierre entre esta lectura y el UPDATE (residuo de ZA-2, en hallazgos ZF1).
     const owned = await tx.patient.findFirst({
       where: { id: patch.patientId, tenantId: actor.tenantId },
-      select: { id: true },
+      select: { id: true, archivedReason: true },
     });
     if (!owned) return { kind: "foreign-patient" };
+    if (owned.archivedReason === "import_undo") return { kind: "import-undone" };
     const target = await bookingGateInTx(tx, actor, owned.id, caps);
     if (!target.canOperate) return { kind: "basic" };
     // Sin `clinical.read`: guest → paciente sí; paciente → paciente solo si

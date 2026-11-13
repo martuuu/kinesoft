@@ -41,7 +41,7 @@ export function ConfirmBar({
   status: "DRAFT" | "COMMITTING";
   blocker: ConfirmBlocker;
   totalUnits: number;
-  ready: { created: number; filled: number; reactivated: number };
+  ready: { created: number; filled: number; reactivated: number; conflicts: number };
   /** COMMITTING: unidades frenadas (si el DTO lo trae; si no, `null` y la barra solo ofrece «Retomar»). */
   needsReviewUnits: number | null;
 }) {
@@ -132,8 +132,8 @@ export function ConfirmBar({
           </p>
         ) : (
           <p className={s.confirmLine}>
-            <strong>{COMMIT_COPY.readyLine(ready.created, ready.filled, ready.reactivated)}</strong>
-            <span>{COMMIT_COPY.readyHint}</span>
+            <strong>{COMMIT_COPY.readyLine(ready.created, ready.filled, ready.reactivated, ready.conflicts)}</strong>
+            <span className={s.confirmHint}>{COMMIT_COPY.readyHint}</span>
           </p>
         )}
         {save.error ? (

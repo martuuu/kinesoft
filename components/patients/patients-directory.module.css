@@ -450,6 +450,12 @@
   .flagChip {
     min-height: 44px;
   }
+  /* BC1 ZG: «Importar pacientes» (IMP-UI3) entró al encabezado con la altura de escritorio de `.k-btn` (42 px) y subió
+     el conteo de `[MB2-BASE] tapTargetsUnder44` de titular/pacientes en 360/390/768/1024t. Doble clase para ganarle a
+     `.k-btn` sin `!important`; en escritorio no cambia. */
+  .headerTap.headerTap {
+    min-height: 44px;
+  }
 }
 
 /*
