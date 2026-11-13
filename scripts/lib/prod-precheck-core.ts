@@ -4,10 +4,10 @@
  * reset de prod (29/30-oct) esas 7 ya están aplicadas allá, M20 (CF) y M21 (CF2) se aplicaron el 02-nov con el push de
  * `c288e5d`, M22..M24 (CF3 + CF3b) con el push de CF3 (05-nov), y las pendientes son **M25** (CF4,
  * `cf4_version_servicios_avisos`, 09-nov, sin push todavía), **M26** (CF5, `cf5_cobros_imputacion`, 10-nov), **M27**
- * (PP, `pp_portal_paciente`, 11-nov), **M28** (PP, `pp_cobro_plan`, 11-nov) y **M30** (BC1, `bc_import_pacientes`,
- * 12-nov; M29 reservada): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus objetos) y
- * corre los prechecks de M25, M26, M27, M28 y M30 (cada uno se saltea si su migración ya está aplicada); el `--post`
- * verifica las 17 objeto por objeto.
+ * (PP, `pp_portal_paciente`, 11-nov), **M28** (PP, `pp_cobro_plan`, 11-nov), **M30** (BC1, `bc_import_pacientes`,
+ * 12-nov; M29 reservada) y **M31** (F1, `bc_ejercicios`, 13-nov): el `--pre` exige que M12..M24 estén PRESENTES
+ * (aplicadas con su checksum y con sus objetos) y corre los prechecks de M25, M26, M27, M28, M30 y M31 (cada uno se
+ * saltea si su migración ya está aplicada); el `--post` verifica las 18 objeto por objeto.
  *
  * Por qué existe: hasta T5 cada migración tenía su bloque de SQL suelto en el RUNBOOK y Martin lo copiaba a mano en el
  * SQL editor de Supabase, uno por uno, comparando a ojo contra el comentario («-- 0 filas», «-- = el md5 de M9»). Con
@@ -84,6 +84,8 @@ export const LAST_APPLIED_BEFORE_PENDING = "20261105130000_cf3_practitioner_phot
  *    M28). M29 queda reservada (reintegro parcial del plan) y el Bloque C arranca en M30.
  *  - M30 (BC1, 12-nov, importar pacientes): IMP-MIG de BC1-W0, rama `dev-bloque-c`. Si develop (M25..M28) se pushea
  *    antes, va sola en su `db:prod:deploy`; si no, después de M28 en el mismo (M25 → … → M28 → M30).
+ *  - M31 (F1, 13-nov, ejercicios con imágenes y link público): EJ-MIG de F1-W0, rama `dev-bloque-c`. Después de M30, en
+ *    el mismo `db:prod:deploy` que las que sigan pendientes (… → M30 → M31).
  */
 export const PENDING_MIGRATIONS = [
   { key: "M25", name: "20261109120000_cf4_version_servicios_avisos", sha256: "b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2" },
@@ -91,6 +93,7 @@ export const PENDING_MIGRATIONS = [
   { key: "M27", name: "20261111120000_pp_portal_paciente", sha256: "a2955502a41326a60c4becf2c15d5a51ff8a940657adde8d013ff7111ca27316" },
   { key: "M28", name: "20261111130000_pp_cobro_plan", sha256: "fc1c278d7b00bb62404abb0451be813573be1c3beaf00ecea0c307100f080f60" },
   { key: "M30", name: "20261112120000_bc_import_pacientes", sha256: "6f7b849b1bac16eaadc7943490298149f815e30950dae85bf95113f76a533210" },
+  { key: "M31", name: "20261113120000_bc_ejercicios", sha256: "36b002291205aaeed98adc36729acd88446576cdde8511ff760a84e32a5fe8c0" },
 ] as const;
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -1244,6 +1247,106 @@ export async function m30DniDuplicatesCheck(tx: Tx): Promise<Pick<CheckRow, "sta
   );
 }
 
+// M31 (F1 · ejercicios con imágenes 4:5 y link público, 13-nov): RUNBOOK «M31 en prod». 1 tabla con RLS de tenant
+// (ExerciseImage), 3 columnas en Exercise ("updatedAt" con DEFAULT CURRENT_TIMESTAMP → solo catálogo) y 4 en
+// PatientExerciseShare, 9 CHECK, 2 FK (1 compuesta por consultorio), el único DIFERIBLE de posición (drift aceptado) y
+// los únicos Exercise(id, tenantId) —destino de la FK compuesta— y PatientExerciseShare(publicCode). Definiciones EXACTAS
+// (`pg_get_*def`, Docker local tras `migrate deploy`, como M24..M30): la FK compuesta y el CHECK de la clave de Storage
+// son la barrera entre consultorios con BYPASSRLS, y el código del link es lo único que separa un compartido de internet.
+const M31_TABLE = "ExerciseImage";
+const M31_COLUMNS = [
+  "Exercise.updatedAt",
+  "Exercise.defaultWeightGrams",
+  "Exercise.defaultRestSeconds",
+  "PatientExerciseShare.weightGrams",
+  "PatientExerciseShare.restSeconds",
+  "PatientExerciseShare.publicCode",
+  "PatientExerciseShare.publicCodeIssuedAt",
+] as const;
+/** «udt NULLABLE default» (information_schema). "updatedAt" con DEFAULT estable: solo catálogo (atthasmissing). */
+const M31_COLUMN_SHAPE: Record<(typeof M31_COLUMNS)[number], string> = {
+  "Exercise.updatedAt": "timestamp NO CURRENT_TIMESTAMP",
+  "Exercise.defaultWeightGrams": "int4 YES -",
+  "Exercise.defaultRestSeconds": "int4 YES -",
+  "PatientExerciseShare.weightGrams": "int4 YES -",
+  "PatientExerciseShare.restSeconds": "int4 YES -",
+  "PatientExerciseShare.publicCode": "text YES -",
+  "PatientExerciseShare.publicCodeIssuedAt": "timestamp YES -",
+};
+/** Las columnas de ExerciseImage (timestamp siempre con precisión 3). */
+const M31_TABLE_COLUMN_SHAPE: Record<string, string> = {
+  id: "text NO -",
+  tenantId: "text NO -",
+  exerciseId: "text NO -",
+  position: "int4 NO -",
+  storageKey: "text NO -",
+  mime: "text NO -",
+  width: "int4 NO -",
+  height: "int4 NO -",
+  sizeBytes: "int4 NO -",
+  caption: "text YES -",
+  createdByUserId: "text NO -",
+  createdAt: "timestamp NO CURRENT_TIMESTAMP",
+  updatedAt: "timestamp NO -",
+};
+const M31_CHECK_DEFS = {
+  Exercise_f1_defaults_check:
+    `CHECK (((("defaultWeightGrams" IS NULL) OR (("defaultWeightGrams" >= 1) AND ("defaultWeightGrams" <= 300000))) AND ` +
+    `(("defaultRestSeconds" IS NULL) OR (("defaultRestSeconds" >= 1) AND ("defaultRestSeconds" <= 900)))))`,
+  ExerciseImage_position_check: `CHECK ((("position" >= 0) AND ("position" <= 9)))`,
+  ExerciseImage_mime_check: `CHECK ((mime = ANY (ARRAY['image/jpeg'::text, 'image/png'::text])))`,
+  ExerciseImage_dims_check: `CHECK ((((width >= 320) AND (width <= 4096)) AND ((height >= 320) AND (height <= 4096))))`,
+  ExerciseImage_size_check: `CHECK ((("sizeBytes" >= 1) AND ("sizeBytes" <= 2097152)))`,
+  ExerciseImage_caption_check: `CHECK (((caption IS NULL) OR ((char_length(caption) <= 140) AND (btrim(caption) <> ''::text))))`,
+  ExerciseImage_storageKey_check:
+    `CHECK ((starts_with("storageKey", (((('tenants/'::text || "tenantId") || '/exercises/'::text) || "exerciseId") || '/'::text)) ` +
+    `AND (char_length("storageKey") <= 200) AND (POSITION(('..'::text) IN ("storageKey")) = 0)))`,
+  PatientExerciseShare_f1_prescription_check:
+    `CHECK (((("weightGrams" IS NULL) OR (("weightGrams" >= 1) AND ("weightGrams" <= 300000))) AND ` +
+    `(("restSeconds" IS NULL) OR (("restSeconds" >= 1) AND ("restSeconds" <= 900)))))`,
+  PatientExerciseShare_public_code_check:
+    `CHECK (((("publicCode" IS NULL) = ("publicCodeIssuedAt" IS NULL)) AND (("publicCode" IS NULL) OR ` +
+    `("publicCode" ~ '^[1-9A-HJ-NP-Za-km-z]{12}$'::text))))`,
+} as const;
+const M31_CHECKS = Object.keys(M31_CHECK_DEFS) as (keyof typeof M31_CHECK_DEFS)[];
+/** Los 3 CHECK que van sobre tablas que YA existen (el resto nace con ExerciseImage): los mira el `pre.M31.absent`. */
+const M31_EXISTING_TABLE_CHECKS = [
+  "Exercise_f1_defaults_check",
+  "PatientExerciseShare_f1_prescription_check",
+  "PatientExerciseShare_public_code_check",
+] as const;
+const M31_FK_DEFS = {
+  ExerciseImage_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON UPDATE CASCADE ON DELETE CASCADE`,
+  ExerciseImage_exercise_tenant_fkey: `FOREIGN KEY ("exerciseId", "tenantId") REFERENCES "Exercise"(id, "tenantId") ON DELETE CASCADE`,
+} as const;
+const M31_FKS = Object.keys(M31_FK_DEFS) as (keyof typeof M31_FK_DEFS)[];
+/** Los índices de M31 con su definición exacta; todos menos el de búsqueda son ÚNICOS. */
+const M31_INDEX_DEFS = {
+  ExerciseImage_pkey: `CREATE UNIQUE INDEX "ExerciseImage_pkey" ON public."ExerciseImage" USING btree (id)`,
+  ExerciseImage_exercise_position_key:
+    `CREATE UNIQUE INDEX "ExerciseImage_exercise_position_key" ON public."ExerciseImage" USING btree ("exerciseId", "position")`,
+  ExerciseImage_exerciseId_tenantId_idx:
+    `CREATE INDEX "ExerciseImage_exerciseId_tenantId_idx" ON public."ExerciseImage" USING btree ("exerciseId", "tenantId")`,
+  Exercise_id_tenantId_key: `CREATE UNIQUE INDEX "Exercise_id_tenantId_key" ON public."Exercise" USING btree (id, "tenantId")`,
+  PatientExerciseShare_publicCode_key:
+    `CREATE UNIQUE INDEX "PatientExerciseShare_publicCode_key" ON public."PatientExerciseShare" USING btree ("publicCode")`,
+} as const;
+const M31_INDEXES = Object.keys(M31_INDEX_DEFS) as (keyof typeof M31_INDEX_DEFS)[];
+const M31_UNIQUE_INDEXES = [
+  "ExerciseImage_pkey",
+  "ExerciseImage_exercise_position_key",
+  "Exercise_id_tenantId_key",
+  "PatientExerciseShare_publicCode_key",
+] as const;
+/** Los 2 índices nuevos sobre tablas que YA existen: los mira el `pre.M31.absent`. */
+const M31_EXISTING_TABLE_INDEXES = ["Exercise_id_tenantId_key", "PatientExerciseShare_publicCode_key"] as const;
+/** El único de posición es una CONSTRAINT diferible (drift aceptado): el reorden permuta posiciones en una tx. */
+const M31_DEFERRABLE = "ExerciseImage_exercise_position_key";
+const M31_DEFERRABLE_DEF = `UNIQUE ("exerciseId", "position") DEFERRABLE INITIALLY DEFERRED`;
+/** Bucket de las imágenes (C-EJ2: el de la media del catálogo, con el prefijo `tenants/`). Tope del server: 1,5 MB. */
+const M31_BUCKET = "exercise-media";
+const M31_MAX_UPLOAD_BYTES = 1_572_864;
+
 /** Objetos de cada migración ya aplicada: el `--pre` los exige presentes (mismo inventario que el `--post`). */
 const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
   M12: { columns: M12_COLUMNS, types: ["BookingCapMode", "BookingPaymentMethod"] },
@@ -1269,7 +1372,7 @@ const M16_PARTIAL = ["SaasSubscription_pendingPlan_idx", "SaasSubscription_cance
 /** Tablas nuevas de la tanda: las que el rol de la app tiene que poder leer (DEFAULT PRIVILEGES) y anon nunca. */
 const NEW_TABLES = [
   ...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES, ...M27_TABLES, M28_TABLE,
-  ...M30_TABLES,
+  ...M30_TABLES, M31_TABLE,
 ] as const;
 
 /** Buckets privados que el código usa (EXTERNAL-CONFIG §0.11 y PL-2b). Límites solo donde el RUNBOOK los fija. */
@@ -1383,7 +1486,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   const expected = new Set<string>(PENDING_MIGRATIONS.map((m) => m.name));
-  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30 (CF4 + CF5 + PP + BC1; M12..M24 ya aplicadas)", async () => {
+  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30, M31 (CF4 + CF5 + PP + BC1 + F1; M12..M24 ya aplicadas)", async () => {
     const unexpected = ms.pending.filter((n) => !expected.has(n));
     if (unexpected.length > 0) {
       return fail(`pendientes que NO son de esta salida (revisar antes de deployar): ${list(unexpected)}`);
@@ -1395,7 +1498,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M30 = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M31 = el sha256 verificado en local", async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
@@ -1419,7 +1522,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => present(tx, APPLIED_OBJECTS[m.key]));
   }
 
-  // Pendientes (M25, M26, M27, M28, M30): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (M25, M26, M27, M28, M30, M31): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -1751,6 +1854,120 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     m30DniDuplicatesCheck(tx)
   );
 
+  // M31 (RUNBOOK «M31 en prod»). La tabla, las 7 columnas y los CHECK/índices sobre Exercise y PatientExerciseShare no
+  // existen todavía. Ningún dato de hoy puede violar nada: los CHECK van sobre columnas NUEVAS (NULL / la hora del ALTER)
+  // y el único (id, tenantId) de Exercise es único por construcción (id es PK). Sin precheck de datos.
+  await gate("pre.M31.absent", "M31", "M31: ExerciseImage, las 7 columnas de Exercise/PatientExerciseShare y sus 3 CHECK y 2 índices no existen", () =>
+    allOf(
+      () => absent(tx, { tables: [M31_TABLE], columns: M31_COLUMNS }),
+      async () => {
+        const r = await rows<{ n: string }>(
+          tx,
+          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
+           UNION ALL
+           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])
+           ORDER BY 1`,
+          [...M31_EXISTING_TABLE_CHECKS],
+          [...M31_EXISTING_TABLE_INDEXES]
+        );
+        return r.length === 0
+          ? pass("ni los 3 CHECK ni los 2 índices sobre Exercise / PatientExerciseShare")
+          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
+      }
+    )
+  );
+  // La última aplicada es la anterior a la PRIMERA pendiente de esta salida (todas van en el mismo deploy, en orden): M30
+  // si BC1 ya se pusheó; M28..M24 si siguen pendientes.
+  await gate("pre.M31.lastMigration", "M31", "M31: la última migración aplicada es la anterior a la primera pendiente (M30, M28, M27, M26, M25 o M24)", async () => {
+    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M31");
+    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
+    const at = first === -1 || first > own ? own : first;
+    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
+    const last = await rows<{ n: string }>(
+      tx,
+      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+        ORDER BY finished_at DESC LIMIT 1`
+    );
+    const got = last[0]?.n ?? "ninguna";
+    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
+    return got === want
+      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
+      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
+  });
+  // Lo que M31 da por sentado del esquema vivo: la función de las policies y starts_with() (CHECK de la clave de
+  // Storage; core desde PG 11) y que el guard de M27 sea EL de M27: M31 no lo toca porque no lista columnas (deja
+  // corregir peso, descanso y código en un compartido vivo y congela lo revocado). Si alguien lo parchó a mano para
+  // listar columnas, las nuevas quedarían congeladas también en los vivos. Si M27 va en el mismo deploy, el guard lo crea
+  // ella (no hay nada que mirar todavía).
+  await gate("pre.M31.targets", "M31", "M31: app_current_tenant_id(), starts_with(text, text) y el guard de M27 sin parches", async () => {
+    const r = await rows<{ fn: unknown; sw: string | null }>(
+      tx,
+      `SELECT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id') AS fn,
+              to_regprocedure('pg_catalog.starts_with(text, text)')::text AS sw`
+    );
+    const bad: string[] = [];
+    if (num(r[0]?.fn) !== 1) bad.push(`app_current_tenant_id(): ${num(r[0]?.fn)} definiciones (se espera 1)`);
+    if (!r[0]?.sw) bad.push("starts_with(text, text) no existe (PG < 11): el CHECK de la clave de Storage no se puede crear");
+    const m27Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M27")!.name);
+    let guard = "el guard lo crea M27 en este mismo deploy";
+    if (!m27Pending) {
+      const v = await md5Check(tx, "patient_exercise_share_guard");
+      if (v.status !== "PASS") bad.push(`patient_exercise_share_guard(): ${v.detail}`);
+      else guard = `patient_exercise_share_guard() = el de M27 (${v.detail})`;
+    }
+    return bad.length === 0 ? pass(`función de las policies, starts_with() y ${guard}`) : fail(list(bad));
+  });
+  // C-EJ2: las imágenes van al bucket `exercise-media` (el de la media del catálogo, privado) con el prefijo `tenants/`.
+  // El bucket se crea a mano (EXTERNAL-CONFIG): sin él, o si su allow-list de MIME no deja JPEG o su tope es menor que el
+  // del server (1,5 MB), toda subida de F1 falla. El prefijo `tenants/` tiene que estar vacío: si hay objetos ahí, alguien
+  // los subió por fuera y una clave del server podría chocar (upsert: false) o mostrarse una imagen ajena.
+  await gate("pre.M31.storage", "M31", `M31: bucket ${M31_BUCKET} privado, acepta image/jpeg y ≥ 1,5 MB; 0 objetos con el prefijo tenants/`, async () => {
+    const has = await scalar(
+      tx,
+      `SELECT count(*) AS n FROM pg_class WHERE oid IN (to_regclass('storage.buckets'), to_regclass('storage.objects'))`
+    );
+    if (has < 2) return skip("sin schema storage (no es Supabase)");
+    const b = await rows<{ public: boolean; lim: unknown; mimes: string[] | null }>(
+      tx,
+      `SELECT public, file_size_limit AS lim, allowed_mime_types AS mimes FROM storage.buckets WHERE id = $1`,
+      M31_BUCKET
+    );
+    const x = b[0];
+    if (!x) return fail(`${M31_BUCKET} no existe: crealo PRIVADO antes del push del código de F1 (EXTERNAL-CONFIG)`);
+    const bad: string[] = [];
+    if (x.public) bad.push(`${M31_BUCKET} es PÚBLICO (tiene que ser privado: se sirve con URLs firmadas)`);
+    if (x.mimes && x.mimes.length > 0 && !x.mimes.includes("image/jpeg")) {
+      bad.push(`${M31_BUCKET} no acepta image/jpeg (tipos: ${x.mimes.join(", ")})`);
+    }
+    if (x.lim !== null && x.lim !== undefined && num(x.lim) < M31_MAX_UPLOAD_BYTES) {
+      bad.push(`${M31_BUCKET} con límite ${num(x.lim)} bytes (< ${M31_MAX_UPLOAD_BYTES}, el tope del server)`);
+    }
+    const n = await scalar(
+      tx,
+      `SELECT count(*) AS n FROM storage.objects WHERE bucket_id = $1 AND name LIKE 'tenants/%'`,
+      M31_BUCKET
+    );
+    if (n > 0) bad.push(`${n} objetos con el prefijo tenants/ en ${M31_BUCKET} (tiene que dar 0 antes de F1)`);
+    return bad.length === 0
+      ? pass(`${M31_BUCKET} privado, ${x.mimes?.length ? "acepta image/jpeg" : "sin allow-list de MIME"}, ${x.lim == null ? "sin límite" : `límite ${num(x.lim)} bytes`}; 0 objetos en tenants/`)
+      : fail(list(bad));
+  });
+  // §B de bc-design-f1 pide los conteos de las dos tablas que M31 altera: M31 no agrega ni borra filas, así que el
+  // `post.M31.rows` tiene que dar los mismos totales (se comparan a ojo). Si M27 va en este deploy, PatientExerciseShare
+  // todavía no existe (to_regclass → NULL, sin error que tire la tx READ ONLY).
+  await gate("pre.M31.counts", "M31", "M31: ejercicios y compartidos de hoy (informativo: el --post tiene que dar los mismos totales)", async () => {
+    const r = await rows<{ e: unknown; own: unknown; s: boolean }>(
+      tx,
+      `SELECT (SELECT count(*) FROM "Exercise") AS e, (SELECT count(*) FROM "Exercise" WHERE "tenantId" IS NOT NULL) AS own,
+              to_regclass('public."PatientExerciseShare"') IS NOT NULL AS s`
+    );
+    const x = r[0];
+    const shares = x?.s ? await scalar(tx, `SELECT count(*) AS n FROM "PatientExerciseShare"`) : null;
+    return pass(
+      `${num(x?.e)} ejercicios (${num(x?.own)} propios) · ${shares === null ? "PatientExerciseShare la crea M27 en este deploy" : `${shares} compartidos`}`
+    );
+  });
+
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
   await c.check("pre.M22.reservedSlugs", "M22", "CF3: consultorios o alias cuyo slug pasa a estar reservado (tiene que dar 0)", async () => {
@@ -1775,9 +1992,11 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   // nuevas; M28 ACCESS EXCLUSIVE en TreatmentProgram, BookingPaymentPolicy y OnlineCharge (ADD COLUMN, solo catálogo) y
   // EXCLUSIVE en Booking (LOCK explícito, antes que OnlineCharge) y SHARE ROW EXCLUSIVE en Tenant por las FK; M30 ACCESS
   // EXCLUSIVE en Patient (ADD COLUMN, CHECK, índices y los 2 DROP), SHARE ROW EXCLUSIVE en Booking (su trigger nuevo) y en
-  // Tenant y Practitioner (FK de las tablas nuevas); todo con lock_timeout 5 s. Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de
-  // agenda y del turnero, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de MP: una tx larga
-  // sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
+  // Tenant y Practitioner (FK de las tablas nuevas); M31 ACCESS EXCLUSIVE en Exercise y PatientExerciseShare (ADD COLUMN,
+  // solo catálogo, + los únicos nuevos) y SHARE ROW EXCLUSIVE en Tenant (FK de ExerciseImage); todo con lock_timeout 5 s.
+  // Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de agenda y del turnero, Exercise en
+  // cada carga de la biblioteca y del portal, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de
+  // MP: una tx larga sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
   await c.check("pre.activity.longTx", "base", "Transacciones de más de 30 s (pg_stat_activity)", async () => {
     const r = await rows<{ pid: number; u: string | null; app: string | null; state: string | null; age: unknown }>(
       tx,
@@ -1789,14 +2008,14 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28 y M30", async () => {
+  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28, M30 y M31", async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
          FROM pg_locks l JOIN pg_class c ON c.oid = l.relation LEFT JOIN pg_stat_activity a ON a.pid = l.pid
         WHERE c.relnamespace = 'public'::regnamespace
           AND c.relname IN ('Service','UserPreferences','OnlineCharge','Booking','Tenant','Patient','UserProfile','Exercise',
-                            'TreatmentProgram','BookingPaymentPolicy','Practitioner')
+                            'TreatmentProgram','BookingPaymentPolicy','Practitioner','PatientExerciseShare')
           AND l.pid <> pg_backend_pid()
           AND (NOT l.granted OR l.mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')
                OR now() - a.xact_start > interval '30 seconds')
@@ -1858,7 +2077,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? warn(`${ms.applied.size} aplicadas; la base tiene migraciones que el repo no conoce: ${list(ms.unknownInDb)}`)
       : pass(`${ms.applied.size} aplicadas = ${ms.repo.length} del repo («Database schema is up to date!»)`);
   });
-  await c.check("post.migrate.checksums", "base", "Checksum de M12..M30 en _prisma_migrations = sha256 del repo", async () => {
+  await c.check("post.migrate.checksums", "base", "Checksum de M12..M31 en _prisma_migrations = sha256 del repo", async () => {
     const bad: string[] = [];
     for (const m of TRACKED_MIGRATIONS) {
       const r = ms.db.find((x) => x.migration_name === m.name && x.finished_at && !x.rolled_back_at);
@@ -2838,6 +3057,130 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
     const x = r[0];
     return pass(
       `${num(x?.b)} lotes · ${num(x?.r)} filas · ${num(x?.i)} fichas importadas · ${num(x?.f)} con la marca · ${num(x?.a)} con motivo de archivo`
+    );
+  });
+
+  // M31 (F1 · ejercicios con imágenes y link público): RUNBOOK «M31 en prod». Definiciones EXACTAS (como M24..M30).
+  await c.check("post.M31.objects", "M31", "M31: ExerciseImage y las 7 columnas de Exercise / PatientExerciseShare", () =>
+    present(tx, { tables: [M31_TABLE], columns: M31_COLUMNS })
+  );
+  await c.check("post.M31.columns", "M31", "M31: las 7 columnas (Exercise.updatedAt NOT NULL DEFAULT, solo catálogo) y las 13 de ExerciseImage", async () => {
+    const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+      tx,
+      `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
+              datetime_precision::int AS prec
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND ((table_name || '.' || column_name) = ANY($1::text[]) OR table_name = $2)`,
+      [...M31_COLUMNS],
+      M31_TABLE
+    );
+    const bad: string[] = [];
+    const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
+    for (const col of M31_COLUMNS) {
+      const x = r.find((y) => y.n === col);
+      if (shape(x) !== M31_COLUMN_SHAPE[col]) bad.push(`${col}: ${shape(x)} (≠ ${M31_COLUMN_SHAPE[col]})`);
+      if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${col}: precisión ${x.prec} (≠ 3)`);
+    }
+    const got = r.filter((y) => y.n.startsWith(`${M31_TABLE}.`));
+    for (const [col, w] of Object.entries(M31_TABLE_COLUMN_SHAPE)) {
+      const x = got.find((y) => y.n === `${M31_TABLE}.${col}`);
+      if (shape(x) !== w) bad.push(`${M31_TABLE}.${col}: ${shape(x)} (≠ ${w})`);
+      if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${M31_TABLE}.${col}: precisión ${x.prec} (≠ 3)`);
+    }
+    if (got.length !== Object.keys(M31_TABLE_COLUMN_SHAPE).length) {
+      bad.push(`${M31_TABLE}: ${got.length} columnas (≠ ${Object.keys(M31_TABLE_COLUMN_SHAPE).length})`);
+    }
+    if (bad.length > 0) return fail(list(bad));
+    // Informativo: el DEFAULT estable quedó en el catálogo (atthasmissing) y Exercise no se reescribió; una reescritura
+    // posterior (VACUUM FULL, otro ALTER) lo pone en false sin que sea un error. Ninguna fila sin versión.
+    const m = await rows<{ missing: boolean | null; n: unknown }>(
+      tx,
+      `SELECT (SELECT a.atthasmissing FROM pg_attribute a WHERE a.attrelid = to_regclass('public."Exercise"')
+                AND a.attname = 'updatedAt') AS missing,
+              (SELECT count(*) FROM "Exercise" WHERE "updatedAt" IS NULL) AS n`
+    );
+    if (num(m[0]?.n) > 0) return fail(`${num(m[0]?.n)} ejercicios con updatedAt NULL (la columna es NOT NULL: ¿se cambió a mano?)`);
+    return pass(`tipos, nulabilidad y DEFAULT como el SQL de M31; DEFAULT solo de catálogo: ${m[0]?.missing ? "sí" : "no (Exercise se reescribió después)"}`);
+  });
+  await c.check("post.M31.checks", "M31", `M31: ${M31_CHECKS.length} CHECK por nombre y con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M31_CHECKS, "c"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M31_CHECKS]
+        );
+        const bad = M31_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M31_CHECK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M31") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+      },
+      async () => {
+        // Ninguno de más en la tabla nueva (uno creado a mano con otro nombre no lo vería el chequeo por nombre).
+        const want = M31_CHECKS.filter((n) => n.startsWith(`${M31_TABLE}_`)).length;
+        const v = await checkCount(tx, [M31_TABLE], want);
+        return v.status === "PASS" ? pass(`${M31_TABLE} con sus ${want} CHECK y ninguno de más`) : v;
+      }
+    )
+  );
+  await c.check("post.M31.fks", "M31", `M31: ${M31_FKS.length} FK (la compuesta a Exercise(id, tenantId)) con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M31_FKS, "f"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'f' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M31_FKS]
+        );
+        const bad = M31_FKS.filter((n) => r.find((x) => x.n === n)?.def !== M31_FK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M31") : fail(`definición distinta a la del repo: ${list(bad)}`);
+      }
+    )
+  );
+  await c.check("post.M31.indexes", "M31", `M31: los ${M31_INDEXES.length} índices válidos y exactos (4 únicos) y el de posición DEFERRABLE INITIALLY DEFERRED`, async () => {
+    const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
+      tx,
+      `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisunique AS u
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      [...M31_INDEXES]
+    );
+    const missing = M31_INDEXES.filter((n) => !r.find((x) => x.n === n && x.v));
+    if (missing.length) return fail(`faltan o quedaron inválidos (indisvalid = false): ${list(missing)}`);
+    const badDef = M31_INDEXES.filter((n) => r.find((x) => x.n === n)?.def !== M31_INDEX_DEFS[n]);
+    if (badDef.length) return fail(`con otra definición: ${list(badDef)}`);
+    const notUnique = M31_UNIQUE_INDEXES.filter((n) => !r.find((x) => x.n === n)?.u);
+    if (notUnique.length) return fail(`no son únicos: ${list(notUnique)}`);
+    // Sin DEFERRABLE, el reorden de C-EJ2 (permutar posiciones en una tx) falla con 23505 en la primera sentencia.
+    const d = await rows<{ t: string; def: string; d: boolean; dd: boolean }>(
+      tx,
+      `SELECT contype::text AS t, pg_get_constraintdef(oid) AS def, condeferrable AS d, condeferred AS dd FROM pg_constraint
+        WHERE connamespace = 'public'::regnamespace AND conname = $1`,
+      M31_DEFERRABLE
+    );
+    const x = d[0];
+    if (!x || x.t !== "u" || !x.d || !x.dd || x.def !== M31_DEFERRABLE_DEF) {
+      return fail(`${M31_DEFERRABLE} no es la constraint UNIQUE DEFERRABLE INITIALLY DEFERRED (${x ? x.def : "no existe"})`);
+    }
+    return pass(`${M31_INDEXES.length} índices válidos y exactos, 4 únicos; ${M31_DEFERRABLE} ${M31_DEFERRABLE_DEF.replace(/^UNIQUE \([^)]*\) /, "")}`);
+  });
+  await c.check("post.M31.rls", "M31", "M31: ExerciseImage con RLS ENABLE + FORCE y la policy de tenant", () =>
+    rlsAndPolicies(tx, { [M31_TABLE]: ["ExerciseImage_tenant_isolation:ALL"] })
+  );
+  await c.check("post.M31.rows", "M31", "M31: totales (= pre.M31.counts) e imágenes, defaults, peso/descanso y links (informativo: recién migrado, 0)", async () => {
+    // Los totales se comparan con los del `pre.M31.counts` (M31 no agrega ni borra filas).
+    const r = await rows<{ te: unknown; ts: unknown; i: unknown; e: unknown; p: unknown; l: unknown }>(
+      tx,
+      `SELECT (SELECT count(*) FROM "Exercise") AS te, (SELECT count(*) FROM "PatientExerciseShare") AS ts,
+              (SELECT count(*) FROM "ExerciseImage") AS i,
+              (SELECT count(*) FROM "Exercise" WHERE "defaultWeightGrams" IS NOT NULL OR "defaultRestSeconds" IS NOT NULL) AS e,
+              (SELECT count(*) FROM "PatientExerciseShare" WHERE "weightGrams" IS NOT NULL OR "restSeconds" IS NOT NULL) AS p,
+              (SELECT count(*) FROM "PatientExerciseShare" WHERE "publicCode" IS NOT NULL) AS l`
+    );
+    const x = r[0];
+    return pass(
+      `${num(x?.te)} ejercicios · ${num(x?.ts)} compartidos · ${num(x?.i)} imágenes · ${num(x?.e)} ejercicios con peso/descanso por defecto · ${num(x?.p)} compartidos con peso/descanso · ${num(x?.l)} links públicos`
     );
   });
 }

@@ -61,6 +61,8 @@ const NEW_TABLES = ["PatientUserProfile", "PatientUserAddress", "PortalOtpChalle
 const SERVICE_ONLY = ["PatientUserProfile", "PatientUserAddress", "PortalOtpChallenge"];
 /** D-PP-20: las 4 con BEFORE DELETE de pp_no_hard_delete() (PortalOtpChallenge no: es operativa y se purga). */
 const NO_HARD_DELETE = ["PatientUserProfile", "PatientUserAddress", "PatientExerciseShare", "PortalLinkRequest"];
+/** Columnas que M31 (F1) le sumó a PatientExerciseShare: no son de M27 (las verifica ej-m31.test.ts). */
+const M31_SHARE_COLUMNS = ["weightGrams", "restSeconds", "publicCode", "publicCodeIssuedAt"];
 
 /** Mensajes del guard (el texto es contrato: XS los mapea a copy). */
 const GUARD = {
@@ -285,7 +287,11 @@ describe.skipIf(!RUN)("M27 pp_portal_paciente", () => {
       consumedAt: "timestamp YES",
       supersededAt: "timestamp YES",
     });
-    expect(await columns(db, "PatientExerciseShare")).toEqual({
+    // M31 (F1, bc_ejercicios) le suma peso, descanso y el link público a PatientExerciseShare: esas 4 las fija
+    // tests/integration/ej-m31.test.ts [EJ-MIG9]; acá se mira solo la forma que dejó M27.
+    const shareCols = await columns(db, "PatientExerciseShare");
+    for (const c of M31_SHARE_COLUMNS) delete shareCols[c];
+    expect(shareCols).toEqual({
       id: "text NO",
       tenantId: "text NO",
       patientId: "text NO",
@@ -408,7 +414,8 @@ describe.skipIf(!RUN)("M27 pp_portal_paciente", () => {
       PortalLinkRequest_pending_key: `("tenantId", "patientId", "userId") WHERE (status = 'PENDING'::text)`,
       PortalOtpChallenge_emailKey_live_idx: `("emailKey", "createdAt" DESC) WHERE (("consumedAt" IS NULL) AND ("supersededAt" IS NULL))`,
     });
-    expect(await indexNames(db, NEW_TABLES)).toEqual(
+    // M31 suma el único PatientExerciseShare_publicCode_key (lo fija ej-m31 [EJ-MIG9]); acá, los de M27.
+    expect((await indexNames(db, NEW_TABLES)).filter((n) => n !== "PatientExerciseShare_publicCode_key")).toEqual(
       [
         "PatientExerciseShare_exerciseId_idx",
         "PatientExerciseShare_live_key",

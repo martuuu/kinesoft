@@ -14,8 +14,8 @@
 > (`c288e5d`); M22, M23 y M24, el 05-nov con el push de CF3 + CF3b. Esta sección y las «Mxx en prod» son la referencia
 > técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push de T3..PV (archivada).
 
-- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 57.**
-- **Pendientes en prod: 5**, en este orden (timestamp):
+- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 58.**
+- **Pendientes en prod: 6**, en este orden (timestamp):
   - **M25** `20261109120000_cf4_version_servicios_avisos` (tanda CF4: versión de `Service` para el lock optimista y
     avisos al celular por persona). Paso a paso en «M25 en prod».
   - **M26** `20261110120000_cf5_cobros_imputacion` (tanda CF5: imputar un cobro online a otro turno y motivo de
@@ -33,10 +33,15 @@
     **una migración aditiva más antes del push de BC1** (trigger `Booking_reject_import_undone` + índice
     `PatientImportRow("batchId","resultPatientId")`, AUDIT «Ronda BC1» ZA-2 / REP-PERF-1): **decide Martin**; si se
     aprueba, toma el número que le asigne el orquestador (no M31) y va después de M30 en el mismo `db:prod:deploy`.
+  - **M31** `20261113120000_bc_ejercicios` (Bloque C, F1 «Ejercicios con imágenes 4:5, galería y compartir», rama
+    `dev-bloque-c`: `ExerciseImage` por tenant, `Exercise.updatedAt` + peso/descanso por defecto, peso, descanso y
+    **link público** `publicCode` en `PatientExerciseShare`). Aditiva. Va **después de M30**, en el mismo `db:prod:deploy`
+    que las que sigan pendientes, y **antes del push de F1**. Además, una tarea de consola: el bucket `exercise-media`
+    tiene que existir PRIVADO y aceptar `image/jpeg` (lo mira `pre.M31.storage`). Paso a paso en «M31 en prod».
   **M29** queda reservada (reintegro parcial del plan, P1) y el Bloque C arranca en M30. Numeración del Bloque C
   (13-nov): **M30** Importar (BC1) · **M31** `bc_ejercicios` (F1) · **M32** HC por registro (BC2) · **M33** cargos por
   ausencia (BC3) · **M34+** Archivados (BC4). Cadena: **M25 → M26 → M27 →
-  M28**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
+  M28 → M30 → M31**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
   en el mismo `db:prod:deploy`.
   **PP cerrado en develop (12-nov, `9128c60`..`449cf95`; M27 y M28 commiteadas, sin push).**
   **Paso 0, ANTES del push (decisión de Martin, 12-nov): Node 22.** Vercel › Project Settings › General › Node.js
@@ -62,16 +67,16 @@
   `… -- --post` (`scripts/prod-precheck.ts`, lógica en `scripts/lib/prod-precheck-core.ts`, una tx READ ONLY, tabla
   PASS/WARN/FAIL sin secretos, exit 1 si hay FAIL). Desde CF4 el `--pre` **exige M12..M24 presentes** (aplicadas con su
   checksum y con sus objetos: `pre.state.Mxx` + `pre.Mxx.present`; una pendiente o con otro checksum es FAIL), que las
-  pendientes sean ⊆ {M25, M26, M27, M28, M30} (`pre.migrations.pending`) y corre `pre.M25.absent` / `pre.M25.lastMigration` y
+  pendientes sean ⊆ {M25, M26, M27, M28, M30, M31} (`pre.migrations.pending`) y corre `pre.M25.absent` / `pre.M25.lastMigration` y
   `pre.M26.absent` / `lastMigration` / `md5` / `cancelReasons` / `liveHolds` (los de cada una se saltean si ya está
   aplicada), `pre.M27.absent` / `lastMigration` / `targets`, `pre.M28.absent` / `lastMigration` / `md5` / `fkTargets` /
-  `depositDrift`, `pre.M30.absent` / `lastMigration` / `targets` / `contactKeys` / `dniDuplicates` y
-  `pre.M22.reservedSlugs` (siempre); además los locks y tx largas sobre `Service`, `UserPreferences`,
+  `depositDrift`, `pre.M30.absent` / `lastMigration` / `targets` / `contactKeys` / `dniDuplicates`, `pre.M31.absent` /
+  `lastMigration` / `targets` / `storage` / `counts` y `pre.M22.reservedSlugs` (siempre); además los locks y tx largas sobre `Service`, `UserPreferences`,
   `OnlineCharge`, `Booking`, `Tenant`, `Patient`, `UserProfile`, `Exercise`, `TreatmentProgram` y `BookingPaymentPolicy`
-  (las que alteran o referencian M25..M28), la Data API, los buckets, `pg_dump` local vs. server y el rol.
-  El `--post` re-verifica M12..M28 objeto por objeto, los md5 de las 13 funciones (las 2 de OnlineCharge, ya con el
-  valor de M28; las 2 de M27 y las 4 nuevas de M28) y el checksum de cada migración contra el sha256 del repo.
-  `--booking-relfilenode` es opcional (ni M25, ni M26, ni M27, ni M28 reescriben Booking). Los prechecks propios de M20 (`crossService`), de
+  (las que alteran o referencian M25..M28), `Practitioner` (M30), `PatientExerciseShare` (M31), la Data API, los buckets, `pg_dump` local vs. server y el rol.
+  El `--post` re-verifica M12..M31 objeto por objeto, los md5 de las funciones (las 2 de OnlineCharge, ya con el
+  valor de M28; las 2 de M27, las 4 nuevas de M28 y las 3 de M30) y el checksum de cada migración contra el sha256 del
+  repo. `--booking-relfilenode` es opcional (ni M25, ni M26, ni M27, ni M28 reescriben Booking). Los prechecks propios de M20 (`crossService`), de
   M21 (`bookingTx`, `bookingCount`) y los `absent` de M22..M24 se borraron con sus migraciones ya aplicadas.
 - **`pg_dump` ≥ el server:** el del PATH de Martin es 14.18; antes del `--pre` y del backup,
   `export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` (el `--pre` marca FAIL `pre.pgdump.version` si no).
@@ -128,6 +133,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261111120000_pp_portal_paciente` (**M27**) | MIG (PP, ola PP-W0a, sola) | **commiteada (`9128c60`, sin push), aplicada solo en el Docker local (11-nov)**. sha256 de `migration.sql` = `a2955502a41326a60c4becf2c15d5a51ff8a940657adde8d013ff7111ca27316`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (relfilenode de Booking, Patient y Tenant igual antes y después). Objetos: 5 tablas — `PatientUserProfile`, `PatientUserAddress` (`archivedAt`, baja lógica) y `PortalOtpChallenge` SERVICE_ONLY (ENABLE + FORCE, 0 policies); `PatientExerciseShare` y `PortalLinkRequest` con policy de tenant —, `Tenant.portalCancelMinMinutes` / `portalRescheduleMinMinutes` INTEGER y `patientDayReminderHour` SMALLINT (NULL = apagado), `Patient.selfCreatedAt` + 6 `address*`, `Booking.patientDayReminderSentAt` / `patientReminder24hSentAt` (TIMESTAMP(3) NULL sin DEFAULT); 29 CHECK, 8 FK (2 compuestas a Patient(id, tenantId)), 3 únicos parciales + 1 índice parcial, `patient_exercise_share_guard()` (md5 `3ad298a29db9125dbc126a950df19d1e`) y su trigger, y `pp_no_hard_delete()` (md5 `cb3b6ac325a83c73be10b128643e9389`) con BEFORE DELETE en 4 tablas (D-PP-20: DELETE directo → P0001, pasan las cascadas; `PortalOtpChallenge` no, se purga). Corregida tras la revisión (11-nov) y re-aplicada en local (revertida a mano solo en el Docker). Drift aceptado: parciales, CHECKs, funciones/triggers, ENABLE/FORCE y las 2 policies (`migrate diff` no propone nada nuevo por M27). Verificada objeto por objeto (catálogo con psql + `tests/integration/pp-mig.test.ts` `[PP-MIG1..10, 12]`, 3 roles; `--post` del precheck en verde, `[PP-MIG11]`); `migrate status` al día (55); `guard:isolation` con las 3 SERVICE_ONLY registradas. Orden: «M27 en prod» |
 | `20261111130000_pp_cobro_plan` (**M28**) | MIG2 (PP, ola PP-W0b, sola) | **commiteada (`87ac7f6`, sin push), aplicada solo en el Docker local (11-nov)**. sha256 de `migration.sql` = `fc1c278d7b00bb62404abb0451be813573be1c3beaf00ecea0c307100f080f60`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin enums, **no reescribe ninguna tabla** (relfilenode de Booking, OnlineCharge, TreatmentProgram y BookingPaymentPolicy igual antes y después; `planPaymentMode` con `atthasmissing = t`). Objetos: `BookingPaymentPolicy.planPaymentMode` TEXT NOT NULL DEFAULT 'PER_BOOKING' + CHECK, `TreatmentProgram.paymentMode` TEXT NULL + CHECK, `OnlineCharge.programId` + CHECK de forma + FK simple + 2 compuestas + parcial de la FK + único parcial de un link vivo por plan, tabla `OnlineChargeAllocation` (12 columnas, 2 CHECK, 7 FK —3 compuestas—, 4 índices, RLS ENABLE + FORCE + policy de tenant, guard con turno y cobro FOR UPDATE antes de sumar los topes, sin DELETE/TRUNCATE, y trigger de sincronía), `booking_online_deposit_total()` (md5 `40aac19d9ccfab7cd393c97b71bd7a4c`), `booking_resync_online_deposit()` (`ce09ea3b6d9dede7cbd65be4cf2b5551`), `online_charge_allocation_guard()` (`920b47025ffda766d43a00e954cc4588`), `online_charge_allocation_sync_booking()` (`1e85d39d65ea4c14a4bde6feaa93e82e`) y las 2 de OnlineCharge reemplazadas: `online_charge_guard()` (`ddcd83cd52ae33d928347750557def83`) y `online_charge_sync_booking()` (`e5e6d1b006f420cbf53121e995bc0806`). Drift aceptado: las 5 FK compuestas (lo único que `migrate diff` propone por M28), los 2 parciales, los CHECK, funciones y triggers, ENABLE/FORCE y la policy. Verificada objeto por objeto (catálogo con psql + `tests/integration/pp-mig2.test.ts` `[PP-MIG2-1..9]`, 3 roles; `--post` del precheck en verde, `[PP-MIG2-10]`); `migrate status` al día (56); `guard:isolation` con la tabla en la categoría por defecto. Orden: «M28 en prod» |
 | `20261112120000_bc_import_pacientes` (**M30**) | IMP-MIG (BC1, ola W0, sola) | **commiteada en `20938e4` (rama `dev-bloque-c`, sin push) y aplicada solo en el Docker local; re-verificada objeto por objeto en el gate ZG de BC1 (13-nov)**. sha256 de `migration.sql` = `6f7b849b1bac16eaadc7943490298149f815e30950dae85bf95113f76a533210` (SQL literal de `wip-20/bc-design-imp.md` §A con nombres explícitos de PK/FK y el `createdAt` del audit en UTC). Una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (los 3 DEFAULT constantes de `Patient` con `atthasmissing = t`). Objetos: tablas `PatientImportBatch` (único PARCIAL `_open_key`: un lote DRAFT/COMMITTING/UNDOING por consultorio) y `PatientImportRow` (staging con PHI en reposo), las dos con RLS ENABLE + FORCE + policy de tenant; en `Patient` `sex`, `otherPhones` / `otherEmails` (TEXT[] ≤ 5), `importBatchId` (FK compuesta RESTRICT), `externalSource` / `externalId`, `autoAssignOnFirstBooking`, `archivedReason`; 12 CHECK, 4 FK (3 compuestas), el único de EXPRESIÓN + parcial `Patient_tenantId_documentIdNorm_key` (`patient_dni_norm`, solo vivos), parciales `Patient_tenantId_external_key` (único, con archivados), `_importBatchId_idx`, `_missingDni_idx`, índices comunes `_email_idx` / `_phone_idx`; **DROP de `Patient_tenantId_email_key` y `_phone_key`** (decisión 3 de Martin, excepción aprobada); `patient_dni_norm()` (IMMUTABLE, md5 `9fbb7726e3a6f9a86d859db9d3aaeea6`), `patient_import_guard()` (`e6d7046cff01d93755eca003b95a46c6`) y `booking_import_autoassign()` (`bd59bfc8a42c1d0fbb6dc305f36e048f`), INVOKER con `search_path` fijo, con los triggers `Patient_import_guard` y `Booking_import_autoassign`. Drift aceptado: el de expresión, los parciales, CHECKs, funciones y triggers, ENABLE/FORCE y las 2 policies (`migrate diff` no propone nada por M30). Verificada objeto por objeto (catálogo con psql + `tests/integration/imp-mig.test.ts` `[IMP-MIG1..12]`, 3 roles; `--post` del precheck en verde, `[IMP-MIG12]`); `migrate status` al día (57); `guard:isolation` con las 2 tablas en la categoría por defecto. Orden: «M30 en prod» |
+| `20261113120000_bc_ejercicios` (**M31**) | EJ-MIG (F1, ola W0, sola) | **aplicada solo en el Docker local (13-nov), sin commit todavía (rama `dev-bloque-c`)**. sha256 de `migration.sql` = `36b002291205aaeed98adc36729acd88446576cdde8511ff760a84e32a5fe8c0` (SQL literal de `wip-20/bc-design-f1.md` §B con cabecera). Una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (`Exercise.updatedAt` DEFAULT CURRENT_TIMESTAMP con `atthasmissing = t`). Objetos: tabla `ExerciseImage` (imágenes 4:5 de ejercicios PROPIOS; RLS ENABLE + FORCE + `ExerciseImage_tenant_isolation`; FK compuesta `ExerciseImage_exercise_tenant_fkey` → `Exercise(id, tenantId)` CASCADE; 6 CHECK: posición 0..9, JPEG/PNG, 320..4096 px, ≤ 2 MiB, epígrafe, prefijo de la clave de Storage; único **DIFERIBLE** `ExerciseImage_exercise_position_key`); en `Exercise` `updatedAt`, `defaultWeightGrams`, `defaultRestSeconds` (CHECK `Exercise_f1_defaults_check`) y el único `Exercise_id_tenantId_key`; en `PatientExerciseShare` `weightGrams`, `restSeconds`, `publicCode` (base58 de 12, único `PatientExerciseShare_publicCode_key`) y `publicCodeIssuedAt` (CHECK `_f1_prescription_check` y `_public_code_check`). El guard de M27 no se toca (no lista columnas). Drift aceptado: el único diferible (lo único que `migrate diff` propone borrar por M31), los CHECK, ENABLE/FORCE y la policy. Verificada objeto por objeto (catálogo con psql + `tests/integration/ej-m31.test.ts` `[EJ-MIG1..10]`, 3 roles; `--post` del precheck en verde); `migrate status` al día (58); `guard:isolation` con `ExerciseImage` en la categoría por defecto. Orden: «M31 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -1828,6 +1834,98 @@ el PATH (`export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"`).
    queda con el contacto. Pierde lotes, id externo y motivo de archivo; va contra la decisión 3 y no se hace sin backup y
    sin decisión de Martin.
 
+**M31 en prod (EJ-MIG, F1 · ejercicios con imágenes 4:5, galería y compartir, 13-nov).** ⚠️ **Migración nueva**
+(`20261113120000_bc_ejercicios`, sola en su ola W0; rama `dev-bloque-c`). **Aditiva.** Compatible con el código de prod
+previo: nadie lee ni escribe lo nuevo, `Exercise.updatedAt` tiene DEFAULT (los INSERT viejos de Plataforma y de
+`createExercise` siguen andando) y las columnas del compartido nacen NULL. **Va antes del push de F1, después de M30**: si
+M25..M30 ya están en prod, va sola en su `db:prod:deploy`; si no, al final del mismo («… → M30 → M31»: seguir también
+las secciones de esas). Diseño: `wip-20/bc-design-f1.md` §B + contratos C-EJ1/2/5/6. Objetos:
+- **`Exercise`**: `updatedAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP (versión del lock optimista de «Editar» un
+  propio; DEFAULT estable = solo catálogo, **no reescribe la tabla**; las filas viejas quedan con la hora del ALTER),
+  `defaultWeightGrams` (1..300000 g) y `defaultRestSeconds` (1..900 s), CHECK `Exercise_f1_defaults_check`, y el único
+  `Exercise_id_tenantId_key` (`id`, `tenantId`): destino de la FK compuesta; único por construcción (`id` es PK).
+- **`ExerciseImage`** (por tenant, policy `ExerciseImage_tenant_isolation`, ENABLE + FORCE): hasta 10 imágenes de un
+  ejercicio **propio**. FK compuesta `ExerciseImage_exercise_tenant_fkey` → `Exercise(id, tenantId)` ON DELETE CASCADE (un
+  ejercicio global o de otro consultorio da 23503 aunque prod sea BYPASSRLS) y `ExerciseImage_tenantId_fkey` → `Tenant`
+  CASCADE. 6 CHECK: posición 0..9, `image/jpeg | image/png`, lados 320..4096, 1..2097152 bytes, epígrafe ≤ 140 y no vacío,
+  y la clave de Storage con el prefijo de ESA fila (`tenants/<tenantId>/exercises/<exerciseId>/…`, ≤ 200, sin `..`).
+  Único **DIFERIBLE** `ExerciseImage_exercise_position_key` UNIQUE (`exerciseId`, `position`) DEFERRABLE INITIALLY DEFERRED
+  (el reorden permuta posiciones en una tx; una posición repetida falla recién al COMMIT) e índice
+  `ExerciseImage_exerciseId_tenantId_idx`.
+- **`PatientExerciseShare`**: `weightGrams` / `restSeconds` (mismos rangos, CHECK `PatientExerciseShare_f1_prescription_check`)
+  y el link corto público `publicCode` + `publicCodeIssuedAt` (los dos o ninguno; 12 caracteres base58 sin 0/O/I/l; CHECK
+  `PatientExerciseShare_public_code_check`; único `PatientExerciseShare_publicCode_key` en toda la tabla). El guard
+  `patient_exercise_share_guard()` de M27 **no cambia** (no lista columnas): las nuevas se corrigen en un vivo y quedan
+  congeladas en uno revocado; por eso el código de F1 limpia el link **en el mismo UPDATE** que revoca.
+Drift aceptado (si `migrate dev` / `migrate diff` los propone borrar, no se acepta): el único diferible (es lo único que
+`migrate diff --from-schema-datasource --to-schema-datamodel` propone por M31: un `DROP INDEX` que además fallaría, porque
+es una constraint), los 9 CHECK, ENABLE/FORCE y la policy.
+**Locks (todos hasta el COMMIT):** **ACCESS EXCLUSIVE** sobre `Exercise` (ADD COLUMN, CHECK sobre columnas nuevas y el
+único `(id, tenantId)`, que recorre el catálogo: cientos de filas), **SHARE ROW EXCLUSIVE** sobre `Tenant` (FK de la tabla
+nueva; no choca con las lecturas) y **ACCESS EXCLUSIVE** sobre `PatientExerciseShare` (ADD COLUMN + CHECK + único, todo
+NULL). Mientras corre (segundos), nadie abre la biblioteca, el portal de ejercicios ni comparte. Un deadlock (`40P01`) se
+trata igual que un `lock_timeout` (`55P03`): P3009 → `migrate resolve --rolled-back 20261113120000_bc_ejercicios` y
+reintentar en un horario sin uso (§2.4). `pre.activity.locks` mira también `PatientExerciseShare`.
+**Antes, en la consola de Supabase (tarea de Martin, [EXTERNAL-CONFIG](EXTERNAL-CONFIG.md)):** el bucket `exercise-media`
+tiene que existir **PRIVADO**; si tiene allow-list de MIME, con `image/jpeg` (y `image/png`), y si tiene límite, ≥ 1,5 MB
+(el tope del server). Las imágenes de F1 van ahí con el prefijo `tenants/`. Lo verifica `pre.M31.storage`.
+**Orden, sin saltear:** `db:prod:precheck -- --pre` → `db:prod:backup` → `db:prod:deploy` → `db:prod:precheck --
+--post` → push del código de F1. Con `KINESOFT_CONFIRM_PROD=<ref>` delante de los dos precheck y el `pg_dump` ≥ 17 en
+el PATH (`export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"`).
+1. **Precheck** (`--pre`, solo lectura). Esperado: `pre.migrations.pending` PASS («1 pendientes: M31», o las que falten
+   hasta «… → M30 → M31»); `pre.state.M31` PASS «pendiente»; `pre.M31.absent` PASS; `pre.M31.lastMigration` PASS («última =
+   20261112120000_bc_import_pacientes», o la anterior a la primera pendiente «(… → M31 van juntas, en ese orden)»);
+   `pre.M31.targets` PASS (`app_current_tenant_id()`, `starts_with()` y el md5 del guard de M27 =
+   `3ad298a29db9125dbc126a950df19d1e`, o «lo crea M27 en este mismo deploy»); **`pre.M31.storage` PASS** (bucket privado,
+   acepta JPEG, límite ≥ 1,5 MB, 0 objetos con prefijo `tenants/`: si da FAIL por el bucket, crearlo/ajustarlo antes del
+   push del código; la migración en sí no lo necesita); `pre.M31.counts` PASS informativo («N ejercicios (M propios) · K
+   compartidos»: anotarlo, el `--post` tiene que dar los mismos totales); `pre.activity.locks` PASS; `pre.pgdump.version` PASS. A mano:
+   ```sql
+   SELECT to_regclass('public."ExerciseImage"');                                                        -- NULL
+   SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public'
+      AND ((table_name = 'Exercise' AND column_name IN ('updatedAt','defaultWeightGrams','defaultRestSeconds'))
+        OR (table_name = 'PatientExerciseShare' AND column_name IN ('weightGrams','restSeconds','publicCode','publicCodeIssuedAt'))); -- 0 filas
+   SELECT relname FROM pg_class WHERE relname IN ('Exercise_id_tenantId_key','PatientExerciseShare_publicCode_key'); -- 0 filas
+   SELECT md5(prosrc) FROM pg_proc WHERE proname = 'patient_exercise_share_guard';  -- 3ad298a2… (o 0 filas si M27 va junto)
+   SELECT count(*) FROM "Exercise"; SELECT count(*) FROM "PatientExerciseShare";    -- informativos (antes/después iguales)
+   SELECT id, public, file_size_limit, allowed_mime_types FROM storage.buckets WHERE id = 'exercise-media'; -- 1 fila, f
+   SELECT count(*) FROM storage.objects WHERE bucket_id = 'exercise-media' AND name LIKE 'tenants/%';      -- 0
+   SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+    ORDER BY finished_at DESC LIMIT 1;   -- 20261112120000_bc_import_pacientes (o la anterior a la primera pendiente)
+   ```
+2. **Backup:** `npm run db:prod:backup`.
+3. **Deploy de la migración:** `npm run db:prod:deploy` (aplica M31, o las pendientes en orden) → `npm run
+   db:prod:status` → «Database schema is up to date!».
+4. **Postcheck** (`--post`): PASS en `post.migrate.status`, `post.migrate.checksums` (M12..M31), `post.grants.app`
+   (`ExerciseImage` con SELECT para `kinesoft_app` / `kinesoft_service`), `post.M31.objects`, `post.M31.columns` («DEFAULT
+   solo de catálogo: sí»), `post.M31.checks` («9 CHECK validados · definiciones = las del SQL de M31 · ExerciseImage con sus
+   6 CHECK y ninguno de más»), `post.M31.fks` (2, exactas), `post.M31.indexes` («5 índices válidos y exactos, 4 únicos;
+   ExerciseImage_exercise_position_key DEFERRABLE INITIALLY DEFERRED»), `post.M31.rls` («1 tablas con ENABLE + FORCE; 1
+   policies exactas») y `post.M31.rows` («N ejercicios · K compartidos —los mismos de `pre.M31.counts`— · 0 imágenes · 0 ejercicios con
+   peso/descanso por defecto · 0 compartidos con peso/descanso · 0 links públicos»). ⚠️ Como en M24..M30: las definiciones se comparan contra el texto del Postgres 16
+   del Docker; un FAIL **solo** por «definición distinta» con el objeto presente y validado es probablemente falso: pegá
+   la salida de abajo y se compara a ojo. A mano:
+   ```sql
+   SELECT conname, convalidated, condeferrable, condeferred, pg_get_constraintdef(oid) FROM pg_constraint
+    WHERE conrelid = '"ExerciseImage"'::regclass
+       OR conname IN ('Exercise_f1_defaults_check','PatientExerciseShare_f1_prescription_check',
+                      'PatientExerciseShare_public_code_check') ORDER BY 1;  -- 12 filas, t; el _position_key t t
+   SELECT indexname, indexdef FROM pg_indexes
+    WHERE tablename = 'ExerciseImage' OR indexname IN ('Exercise_id_tenantId_key','PatientExerciseShare_publicCode_key'); -- 5
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'ExerciseImage';          -- t, t
+   SELECT policyname, cmd FROM pg_policies WHERE tablename = 'ExerciseImage';            -- _tenant_isolation, ALL
+   SELECT atthasmissing FROM pg_attribute WHERE attrelid = '"Exercise"'::regclass AND attname = 'updatedAt';   -- t
+   SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261113120000_bc_ejercicios';
+   -- 36b002291205aaeed98adc36729acd88446576cdde8511ff760a84e32a5fe8c0
+   ```
+5. **Push** (Martin) del código de F1, con el bucket ya verificado. Nada más en Supabase ni en Vercel **por M31**.
+6. **Rollback:** revertir el código sin tocar M31 (el código viejo no lee la tabla ni las columnas nuevas; `updatedAt`
+   se sigue llenando por el DEFAULT y Prisma no lo exige). ⚠️ Lo que el código viejo **no** sabe: los links públicos
+   emitidos dejan de resolverse (la ruta `/e/` desaparece con el código) y las imágenes quedan en Storage sin mostrarse;
+   peso y descanso de los compartidos no se ven. Sacar M31 = migración nueva con DROP de `ExerciseImage`, las 7 columnas,
+   los 3 CHECK y los 2 únicos: **pierde las imágenes cargadas** (y los objetos de Storage quedan huérfanos), los links y
+   las indicaciones de peso/descanso; no se hace sin backup y sin decisión de Martin.
+
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.
 1. **Antes del deploy (solo lectura):**
@@ -2044,10 +2142,11 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 40 | `20261111120000_pp_portal_paciente` | M27: PP portal del paciente — cuenta del paciente por usuario (`PatientUserProfile`, `PatientUserAddress` con baja lógica) y desafíos del código (`PortalOtpChallenge`), las 3 SERVICE_ONLY; ejercicios compartidos fuera del plan (`PatientExerciseShare`, guard) y pedidos de vínculo (`PortalLinkRequest`), por tenant; plazos del portal y hora del aviso en `Tenant`, ficha creada online y domicilio en `Patient`, marcas de los recordatorios en `Booking`; 29 CHECK, 8 FK, 4 parciales, 2 funciones + 5 triggers (guard de compartidos y sin borrado duro, D-PP-20) | MIG (PP-W0a) — **ver «M27 en prod»** · ⏳ pendiente en prod |
 | 41 | `20261111130000_pp_cobro_plan` | M28: PP cobro por plan — modo de cobro del plan en el portal (`BookingPaymentPolicy.planPaymentMode` DEFAULT `PER_BOOKING`, solo catálogo; `TreatmentProgram.paymentMode`), pago del plan como link FREE con `OnlineCharge.programId` (CHECK de forma, FK simple + 2 compuestas, un link vivo por plan), `OnlineChargeAllocation` (asignación de ese pago a turnos del plan de cualquier profesional, write-once, RLS por tenant; el crédito del plan es derivado) y `onlineDepositCents` = señas + asignaciones con una sola función; 5 CHECK, 10 FK, 2 parciales, 4 funciones nuevas + 2 reemplazadas, 3 triggers | MIG2 (PP-W0b) — **ver «M28 en prod»** · ⏳ pendiente en prod |
 | 42 | `20261112120000_bc_import_pacientes` | M30: BC1 importar pacientes — staging `PatientImportBatch` / `PatientImportRow` (RLS de tenant), DNI único normalizado (`patient_dni_norm`, índice de expresión + parcial, solo vivos), en `Patient` sexo, contactos extra, lote, id externo, marca de auto-asignación y motivo de archivo; trigger que asigna el primer turno de un importado común; **email y teléfono dejan de ser únicos** (DROP de los 2 únicos) | IMP-MIG (BC1) — **ver «M30 en prod»** · ⏳ pendiente en prod |
+| 43 | `20261113120000_bc_ejercicios` | M31: F1 ejercicios — imágenes 4:5 de ejercicios propios (`ExerciseImage`, RLS de tenant, FK compuesta a `Exercise(id, tenantId)`, único de posición DIFERIBLE), `Exercise.updatedAt` (lock optimista) y peso/descanso por defecto, peso/descanso y link público (`publicCode`) en `PatientExerciseShare` | EJ-MIG (F1) — **ver «M31 en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49) y **#35 (M22), #36 (M23) y #37 (M24)**
-desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26), #40 (M27), #41 (M28) y #42 (M30) son las pendientes**. Local: 57 (`migrate status` al día).
+desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26), #40 (M27), #41 (M28), #42 (M30) y #43 (M31) son las pendientes**. Local: 58 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**

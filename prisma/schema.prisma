@@ -211,6 +211,8 @@ model Tenant {
   portalLinkRequests      PortalLinkRequest[]
   // BC1 M30 (bc_import_pacientes): lotes de «Importar pacientes» (staging; CASCADE con el consultorio).
   patientImportBatches    PatientImportBatch[]
+  // F1 M31 (bc_ejercicios): imágenes 4:5 de los ejercicios PROPIOS (CASCADE con el consultorio).
+  exerciseImages          ExerciseImage[]
 
   @@index([slug])
 }
@@ -1608,6 +1610,14 @@ model Exercise {
   // referenceable by historical SessionExercise / ConditionExerciseLink rows.
   archivedAt   DateTime?
   createdAt    DateTime @default(now())
+  // F1 M31 (bc_ejercicios): versión para el lock optimista de «Editar» un propio (REQ3 mínimo, §A.5; CAS de EJ-EX).
+  // NOT NULL DEFAULT CURRENT_TIMESTAMP en la base (las filas viejas quedaron con la hora del ALTER); sin el @default acá,
+  // `migrate diff` vería drift (molde de Service.updatedAt, M25).
+  updatedAt    DateTime @default(now()) @updatedAt
+  // F1 M31: peso (g, 1..300000) y descanso (s, 1..900) por defecto de un propio; se precargan al compartir (C-EJ5).
+  // Rangos en el CHECK Exercise_f1_defaults_check (drift aceptado).
+  defaultWeightGrams Int?
+  defaultRestSeconds Int?
 
   tenant      Tenant?       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   tags        ExerciseTag[]
@@ -1619,11 +1629,49 @@ model Exercise {
   // PP M27: compartidos con pacientes fuera del plan. RESTRICT: un ejercicio compartido (aunque esté revocado) no se
   // borra, se archiva (D-PP-20).
   patientShares PatientExerciseShare[]
+  // F1 M31: imágenes 4:5 de un ejercicio PROPIO (las del catálogo global siguen en ExerciseMedia, C-EJ1).
+  images        ExerciseImage[]
 
   @@index([tenantId])
   @@index([isBasic])
   @@index([kind])
   @@index([archivedAt])
+  // F1 M31: destino de la FK compuesta de ExerciseImage (id ya es PK: único por construcción).
+  @@unique([id, tenantId])
+}
+
+// F1 M31 (bc_ejercicios, C-EJ1/C-EJ2): imágenes de un ejercicio PROPIO del consultorio, hasta 10, en orden (0..9).
+// Tabla aparte y no ExerciseMedia: la policy de ExerciseMedia es FOR SELECT USING (true) (catálogo global) y filtraría
+// las imágenes entre consultorios. Por tenant (RLS ENABLE + FORCE + ExerciseImage_tenant_isolation). La FK compuesta
+// (exerciseId, tenantId) → Exercise(id, tenantId) ata la imagen a un ejercicio de ESTE consultorio aunque prod sea
+// BYPASSRLS (un global o ajeno da 23503). `storageKey` la arma el server (`tenants/<t>/exercises/<e>/<imageId>.jpg`) y
+// nunca viene del cliente; se firma por id de imagen (lib/exercise-images-internal.ts, C-EJ4). `createdByUserId` sin
+// FK (rastro). En la base y NO acá (drift aceptado; NO borrar si `migrate dev` lo propone):
+//   • el único DIFERIBLE ExerciseImage_exercise_position_key UNIQUE (exerciseId, position) DEFERRABLE INITIALLY DEFERRED
+//     (el reorden permuta posiciones en una tx; Prisma no expresa DEFERRABLE, por eso no hay @@unique). Una posición
+//     repetida falla recién al COMMIT (23505) y no sirve de árbitro de un ON CONFLICT / upsert: la ingesta toma el
+//     advisory lock `kinesoft:eximg:<exerciseId>` y re-cuenta antes de insertar (C-EJ2);
+//   • los CHECK ExerciseImage_{position,mime,dims,size,caption,storageKey}_check (0..9, JPEG/PNG, 320..4096 px,
+//     ≤ 2 MiB, epígrafe ≤ 140 no vacío, prefijo de la clave de ESTA fila sin `..`).
+model ExerciseImage {
+  id              String   @id @default(cuid())
+  tenantId        String
+  exerciseId      String
+  position        Int
+  storageKey      String
+  mime            String
+  width           Int
+  height          Int
+  sizeBytes       Int
+  caption         String?
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  exercise Exercise @relation(fields: [exerciseId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: NoAction, map: "ExerciseImage_exercise_tenant_fkey")
+
+  @@index([exerciseId, tenantId])
 }
 
 // Media backing an exercise (several per exercise, ordered). Uploaded assets
@@ -3684,6 +3732,15 @@ model PatientExerciseShare {
   revokedAt       DateTime?
   revokedByUserId String?
   updatedAt       DateTime  @updatedAt
+  // F1 M31 (bc_ejercicios, C-EJ5): peso (g, 1..300000) y descanso (s, 1..900) de la indicación; CHECK
+  // PatientExerciseShare_f1_prescription_check (drift aceptado).
+  weightGrams     Int?
+  restSeconds     Int?
+  // F1 M31 (C-EJ6): link corto público `/e/<code>`: 12 caracteres base58 (sin 0, O, I, l), único en toda la tabla;
+  // código y fecha de emisión juntos o ninguno (CHECK PatientExerciseShare_public_code_check). NULL = sin link. El guard
+  // de M27 congela lo revocado: revocar tiene que poner el código en NULL en el MISMO UPDATE (después ya no se puede).
+  publicCode         String?   @unique
+  publicCodeIssuedAt DateTime?
 
   tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   patient  Patient  @relation(fields: [patientId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: NoAction, map: "PatientExerciseShare_patient_tenant_fkey")

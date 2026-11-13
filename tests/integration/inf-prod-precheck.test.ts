@@ -28,6 +28,8 @@
  *    exacta, los 3 triggers de la asignación, md5 + INVOKER de las 6 funciones —las 2 de OnlineCharge pasan a agruparse
  *    en M28—, RLS, depositDrift = 0) y `--pre` con `pre.M28.absent`, `lastMigration`, `md5` (= los de M26, o los de M18
  *    si M26 va junto), `fkTargets` y `depositDrift`; con `evaluateApplied` dan el veredicto real.
+ *  - M30 (BC1) y M31 (F1) son la quinta y la sexta pendientes permitidas: sus `post.M30.*` / `post.M31.*` y sus `pre.*`
+ *    forzados los fijan `imp-mig.test.ts` [IMP-MIG12] y `ej-m31.test.ts` [EJ-MIG10]; acá solo las listas y los checksums.
  *  - [CF3-MIG6] `pre.M22.reservedSlugs` da FAIL si un consultorio o un alias usa un slug que CF3 reserva.
  *  (Los prechecks de M20 —crossService, y su caso del día AR de ZF1— y los de Booking de M21 se borraron con sus
  *  migraciones aplicadas: ya no hay nada que aplicar y su SQL no corre más.)
@@ -155,7 +157,8 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     for (const id of m25) expect(post.rows.find((r) => r.id === id)?.status, id).toBe("PASS");
     expect(post.rows.find((r) => r.id === "post.M25.columns")?.detail).toMatch(/\d+ servicios, 0 con updatedAt NULL/);
     expect(post.rows.find((r) => r.id === "post.M25.checks")?.detail).toMatch(/1 CHECK validados · definición = la del SQL de M25/);
-    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27, M28, M30 con el checksum verificado/);
+    // [EJ-MIG10] M31 (F1) sumada al final de las verificadas (sus post.M31.* los fija tests/integration/ej-m31.test.ts).
+    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27, M28, M30, M31 con el checksum verificado/);
     // [PP-MIG11] M27 objeto por objeto (definiciones exactas de CHECK, FK y parciales; md5 del guard; RLS).
     const m27 = post.rows.filter((r) => r.group === "M27").map((r) => r.id).sort();
     expect(m27).toEqual([
@@ -217,14 +220,15 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     expect(APPLIED_MIGRATIONS.map((m) => m.key)).toEqual(["M12", "M14", "M18", "M17", "M15", "M16", "M19", "M20", "M21", "M22", "M23", "M24"]);
     // [CF4-MIG4] + [CF5-MIG6] + [PP-MIG11] M25, M26 y M27, en ese orden (las primeras pueden ya estar aplicadas si
     // CF4 / CF5 se pushean antes).
-    // [PP-MIG2-10] + M28, después de M27 (mismo push de PP).
-    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27", "M28", "M30"]);
+    // [PP-MIG2-10] + M28, después de M27 (mismo push de PP). [IMP-MIG12] + M30 (BC1) y [EJ-MIG10] + M31 (F1), en ese orden.
+    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27", "M28", "M30", "M31"]);
     expect(PENDING_MIGRATIONS.map((m) => m.name)).toEqual([
       "20261109120000_cf4_version_servicios_avisos",
       "20261110120000_cf5_cobros_imputacion",
       "20261111120000_pp_portal_paciente",
       "20261111130000_pp_cobro_plan",
       "20261112120000_bc_import_pacientes",
+      "20261113120000_bc_ejercicios",
     ]);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe(APPLIED_MIGRATIONS[APPLIED_MIGRATIONS.length - 1].name);
     const pending = pre.rows.find((r) => r.id === "pre.migrations.pending");
