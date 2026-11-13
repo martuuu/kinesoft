@@ -80,7 +80,7 @@ describe("[PP-UI-TRT1] resumen del plan", () => {
   });
 });
 
-const ex = (name: string, sets = 3, reps = 12) => ({ name, sets, reps, durationSeconds: null, instructions: null, media: null });
+const ex = (name: string, sets = 3, reps = 12) => ({ name, sets, reps, durationSeconds: null, instructions: null, media: null, gallery: [] });
 
 describe("[PP-UI-TRT2] ejercicios del plan sin repetir", () => {
   const data: PortalExercisesDTO = {
@@ -137,6 +137,9 @@ describe("[PP-UI-TRT3] clave del detalle (C-PP6: sin PHI en la URL)", () => {
       frequency: "antes de caminar",
       instructions: null,
       media: { kind: "image", url: "https://x/y.png" },
+      weightGrams: null,
+      restSeconds: null,
+      gallery: [],
       sharedAt: at(-1),
     });
     expect(row.key).toBe("share123abc");

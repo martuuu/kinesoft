@@ -21,12 +21,18 @@
  *   - `revokedAt >= sharedAt` (CHECK). Prisma pone `sharedAt` con el reloj del server de la app (`@default(now())` lo
  *     resuelve el engine) y la revocación va con el de la base: con relojes corridos, `now()` podría quedar antes. Por eso
  *     XS revoca con SQL y `GREATEST(now(), "sharedAt")` (ver `RevokeExerciseShareAction`).
+ *
+ * F1 EJ-K (M31, C-EJ5..C-EJ7): peso (`weightGrams`) y descanso (`restSeconds`) en la prescripción y en los DTO; link
+ * público `/e/<code>` (`publicCode`, `ExerciseShareLinkDTO`, inputs de sus tres acciones) y el DTO público
+ * `ExercisePublicView` (allow-list literal de C-EJ7). El portal suma `gallery` (imágenes 4:5 del ejercicio propio).
  */
 import { z } from "zod";
 import { AccountRowId, optionalCheckedText } from "@/lib/patient-user-profile-types";
 import type { PatientAccessLevel } from "@/lib/capabilities";
 import type { TenantModule } from "@/lib/tenant-modules";
 import type { ActionResult } from "@/lib/validation";
+import { toGalleryImage, type GalleryImage } from "@/lib/exercise-images-types";
+import { toARDateKey } from "@/lib/datetime-ar";
 
 // ─── Permiso (D-PP-19) ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -52,6 +58,9 @@ export const EXERCISE_SHARE_LIMITS = {
   durationSeconds: { min: 1, max: 3600 },
   frequencyMax: 80,
   instructionsMax: 1000,
+  /** F1 (M31 `PatientExerciseShare_f1_prescription_check` = `Exercise_f1_defaults_check`): gramos y segundos. */
+  weightGrams: { min: 1, max: 300_000 },
+  restSeconds: { min: 1, max: 900 },
 } as const;
 
 /** Entero opcional de un form: `""`/`null`/`undefined` → `null` (NULL en la base); «12» → 12. */
@@ -68,6 +77,32 @@ function optionalCount(min: number, max: number, what: string) {
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/**
+ * F1 (C-EJ5): peso y descanso como campos sueltos, para que EJ-EX los reuse en los defaults del ejercicio propio
+ * (`Exercise.defaultWeightGrams` / `defaultRestSeconds`, mismo rango por CHECK de M31).
+ */
+export const WeightGramsField = optionalIntWithCopy(
+  EXERCISE_SHARE_LIMITS.weightGrams.min,
+  EXERCISE_SHARE_LIMITS.weightGrams.max,
+  "Revisá el peso: hasta 300 kg."
+);
+export const RestSecondsField = optionalIntWithCopy(
+  EXERCISE_SHARE_LIMITS.restSeconds.min,
+  EXERCISE_SHARE_LIMITS.restSeconds.max,
+  "Revisá el descanso: hasta 15 minutos."
+);
+
+/**
+ * Como `optionalCount` pero con UN mensaje: el valor llega en gramos/segundos desde la UI (que muestra kg y
+ * min/s), así que «de 1 a 300000» no le diría nada a quien lo cargó.
+ */
+function optionalIntWithCopy(min: number, max: number, copy: string) {
+  return z.preprocess(
+    (v) => (v == null || (typeof v === "string" && v.trim() === "") ? null : typeof v === "string" ? Number(v.trim()) : v),
+    z.number({ invalid_type_error: copy }).int(copy).min(min, copy).max(max, copy).nullable()
+  );
+}
+
 export const ExerciseSharePrescription = z
   .object({
     sets: optionalCount(EXERCISE_SHARE_LIMITS.sets.min, EXERCISE_SHARE_LIMITS.sets.max, "las series"),
@@ -77,6 +112,13 @@ export const ExerciseSharePrescription = z
       EXERCISE_SHARE_LIMITS.durationSeconds.max,
       "los segundos"
     ),
+    /**
+     * F1 (C-EJ5): peso en GRAMOS (la UI lo carga en kg con paso 0,5 y lo convierte con `parseKg` de
+     * `lib/exercise-link-logic.ts`; acá rige solo el rango del CHECK, como en el resto de la prescripción).
+     */
+    weightGrams: WeightGramsField,
+    /** F1 (C-EJ5): descanso entre series, en segundos (1..900 = 15 min). */
+    restSeconds: RestSecondsField,
     /** «3 veces por semana», «todos los días». ≤ 80, una línea. */
     frequency: optionalCheckedText({ max: EXERCISE_SHARE_LIMITS.frequencyMax }),
     /** Indicación del profesional para el paciente. ≤ 1000, con saltos de línea. */
@@ -127,9 +169,22 @@ export type ExerciseSharePrescriptionDTO = {
   sets: number | null;
   reps: number | null;
   durationSeconds: number | null;
+  /** F1 (C-EJ5): gramos; la UI muestra `formatWeight` («2,5 kg»). */
+  weightGrams: number | null;
+  /** F1 (C-EJ5): segundos; la UI muestra `formatRest` («60 s», «1 min 30 s»). */
+  restSeconds: number | null;
   frequency: string | null;
   instructions: string | null;
 };
+export const EXERCISE_SHARE_PRESCRIPTION_KEYS = [
+  "sets",
+  "reps",
+  "durationSeconds",
+  "weightGrams",
+  "restSeconds",
+  "frequency",
+  "instructions",
+] as const;
 
 export const STAFF_EXERCISE_SHARE_DTO_KEYS = [
   "id",
@@ -141,6 +196,7 @@ export const STAFF_EXERCISE_SHARE_DTO_KEYS = [
   "sharedByName",
   "revokedAt",
   "updatedAt",
+  "publicLink",
 ] as const;
 /** Fila del cajón del perfil (staff). */
 export type StaffExerciseShareDTO = {
@@ -158,6 +214,19 @@ export type StaffExerciseShareDTO = {
   revokedAt: string | null;
   /** ISO; CAS de `updateExerciseSharePrescription`. */
   updatedAt: string;
+  /**
+   * F1 (C-EJ6): link público vivo (`/e/<code>`), o null si no se generó o se desactivó. Lo ve solo el staff con acceso
+   * `full` (el mismo gate que compartir); la URL absoluta la arma la UI con `exerciseLinkUrl`. Revocado → siempre null.
+   */
+  publicLink: ExerciseShareLinkDTO | null;
+};
+
+/** F1 (C-EJ6): el link público de un compartido vivo. */
+export type ExerciseShareLinkDTO = {
+  /** 12 caracteres base58 (`isValidExerciseCode`). */
+  code: string;
+  /** ISO: cuándo se generó o se regeneró por última vez. */
+  issuedAt: string;
 };
 
 export const PORTAL_SHARED_EXERCISE_DTO_KEYS = [
@@ -170,6 +239,9 @@ export const PORTAL_SHARED_EXERCISE_DTO_KEYS = [
   "instructions",
   "media",
   "sharedAt",
+  "weightGrams",
+  "restSeconds",
+  "gallery",
 ] as const;
 /**
  * Lo que ve el paciente: solo lo necesario para hacerlo en su casa. Nada de quién lo compartió, ids de la ficha o del
@@ -188,6 +260,14 @@ export type PortalSharedExerciseDTO = {
   media: { kind: "image" | "video" | "youtube"; url: string } | null;
   /** ISO. */
   sharedAt: string;
+  /** F1 (C-EJ5): sin fallback al default del ejercicio: el default se PRECARGA al compartir y lo guardado manda. */
+  weightGrams: number | null;
+  restSeconds: number | null;
+  /**
+   * F1 (C-EJ1, C-EJ11): imágenes 4:5 del ejercicio propio, firmadas a 600 s por id (C-EJ4); `[]` = sin galería. Con
+   * galería, `media` queda para el video (YouTube) que va como bloque aparte debajo.
+   */
+  gallery: GalleryImage[];
 };
 
 /** Fila como la lee XS (puede traer `tenantId`, `patientId`, `sharedByUserId`, `revokedByUserId`: no salen). */
@@ -197,11 +277,16 @@ export type ExerciseShareRowLike = {
   sets: number | null;
   reps: number | null;
   durationSeconds: number | null;
+  weightGrams: number | null;
+  restSeconds: number | null;
   frequency: string | null;
   instructions: string | null;
   sharedAt: Date;
   revokedAt: Date | null;
   updatedAt: Date;
+  /** F1 (M31): `publicCode` y `publicCodeIssuedAt` van juntos (CHECK `PatientExerciseShare_public_code_check`). */
+  publicCode: string | null;
+  publicCodeIssuedAt: Date | null;
   exercise: {
     name: string;
     archivedAt: Date | null;
@@ -217,9 +302,17 @@ function prescriptionOf(row: ExerciseShareRowLike): ExerciseSharePrescriptionDTO
     sets: row.sets,
     reps: row.reps,
     durationSeconds: row.durationSeconds,
+    weightGrams: row.weightGrams,
+    restSeconds: row.restSeconds,
     frequency: row.frequency,
     instructions: row.instructions,
   };
+}
+
+/** Revocado → null aunque la fila conserve el código (defensa de EJ-MIG-H1: la base no lo exige). */
+function publicLinkOf(row: ExerciseShareRowLike): ExerciseShareLinkDTO | null {
+  if (row.revokedAt || !row.publicCode || !row.publicCodeIssuedAt) return null;
+  return { code: row.publicCode, issuedAt: row.publicCodeIssuedAt.toISOString() };
 }
 
 export function toStaffExerciseShareDTO(row: ExerciseShareRowLike, sharedByName: string | null): StaffExerciseShareDTO {
@@ -233,6 +326,7 @@ export function toStaffExerciseShareDTO(row: ExerciseShareRowLike, sharedByName:
     sharedByName,
     revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
     updatedAt: row.updatedAt.toISOString(),
+    publicLink: publicLinkOf(row),
   };
 }
 
@@ -242,7 +336,8 @@ export function toStaffExerciseShareDTO(row: ExerciseShareRowLike, sharedByName:
  */
 export function toPortalSharedExerciseDTO(
   row: ExerciseShareRowLike,
-  media: PortalSharedExerciseDTO["media"]
+  media: PortalSharedExerciseDTO["media"],
+  gallery: readonly GalleryImage[] = []
 ): PortalSharedExerciseDTO | null {
   if (row.revokedAt || row.exercise.archivedAt) return null;
   return {
@@ -255,6 +350,10 @@ export function toPortalSharedExerciseDTO(
     instructions: row.instructions ?? row.exercise.instructions,
     media,
     sharedAt: row.sharedAt.toISOString(),
+    weightGrams: row.weightGrams,
+    restSeconds: row.restSeconds,
+    // Copia campo a campo: un `GalleryImage` «ancho» (con id o clave) no viaja al portal.
+    gallery: gallery.map(toGalleryImage),
   };
 }
 
@@ -284,6 +383,131 @@ export function exerciseShareDbErrorCopy(e: { code?: string | null; message?: st
   return null;
 }
 
+// ─── F1: link público `/e/<code>` (C-EJ6, C-EJ7) ───────────────────────────────────────────────────────────────────
+
+/**
+ * Las tres acciones del link van por id del compartido (vivo): `getOrCreateExerciseShareLink` (idempotente: si ya hay
+ * uno vivo lo devuelve), `rotateExerciseShareLink` («Regenerar»: el anterior muere en el acto) y
+ * `disableExerciseShareLink` («Desactivar» → NULL). Mismo gate que compartir (acceso `full` + módulo, D-PP-19).
+ */
+export const ExerciseShareLinkInput = z.object({ id: Id }).strict();
+export type ExerciseShareLinkInputRaw = z.input<typeof ExerciseShareLinkInput>;
+
+export type GetOrCreateExerciseShareLinkAction = (input: ExerciseShareLinkInputRaw) => Promise<ActionResult<ExerciseShareLinkDTO>>;
+export type RotateExerciseShareLinkAction = (input: ExerciseShareLinkInputRaw) => Promise<ActionResult<ExerciseShareLinkDTO>>;
+export type DisableExerciseShareLinkAction = (input: ExerciseShareLinkInputRaw) => Promise<ActionResult<{ disabled: true }>>;
+/**
+ * F1 (C-EJ9): asegura el link (idempotente) y arma `wa.me` con el texto literal de C-EJ9. `recipient` es el estado del
+ * celular de la ficha (`ShareContact["status"]` de `lib/booking-share.ts`): fuera de «ok» la UI muestra el aviso de
+ * `shareNotice` y `waUrl` abre WhatsApp sin destinatario.
+ */
+export type GetExerciseShareWhatsAppAction = (
+  input: ExerciseShareLinkInputRaw
+) => Promise<ActionResult<{ waUrl: string; link: ExerciseShareLinkDTO; recipient: "ok" | "invalid" | "hidden" }>>;
+
+export const EXERCISE_SHARE_LINK_COPY = {
+  /** El compartido se revocó (o no es de este consultorio): no hay link que dar. */
+  notLive: "Ese ejercicio ya no está compartido. Actualizá la página.",
+  generic: "No pudimos preparar el link. Probá de nuevo en un momento.",
+  /** Aviso del cajón al compartir (D-EJ-5, §G): el link lo abre cualquiera que lo tenga. */
+  warning:
+    "Cualquiera que tenga el link puede ver el ejercicio y la indicación, sin iniciar sesión. No escribas datos personales en la indicación.",
+  /** §G: la vista previa de WhatsApp queda en el chat aunque desactives el link. */
+  previewStays: "Si desactivás el link, deja de abrirse, pero la vista previa que ya se mandó por WhatsApp queda en el chat.",
+} as const;
+
+/** Prescripción del link público: la del compartido, con series/reps/tiempo del catálogo si no se fijaron (= portal). */
+export type ExercisePublicPrescription = {
+  sets: number | null;
+  reps: number | null;
+  durationSeconds: number | null;
+  weightGrams: number | null;
+  restSeconds: number | null;
+  frequency: string | null;
+  instructions: string | null;
+};
+
+export const EXERCISE_PUBLIC_VIEW_KEYS = [
+  "clinicName",
+  "exerciseName",
+  "gallery",
+  "youtubeEmbed",
+  "exerciseInstructions",
+  "prescription",
+  "sharedOn",
+] as const;
+export const EXERCISE_PUBLIC_GALLERY_KEYS = ["url", "width", "height", "caption"] as const;
+
+/**
+ * C-EJ7 (allow-list LITERAL): lo único que ve quien abre `/e/<code>` (sin login). **Nunca**: nombre o ids del
+ * paciente, profesional, `tenantId`, `shareId`, `exerciseId` ni claves de Storage (D-EJ-6: solo el consultorio).
+ */
+export type ExercisePublicView = {
+  clinicName: string;
+  exerciseName: string;
+  /** Firmadas a 600 s por id de imagen (C-EJ4). */
+  gallery: { url: string; width: number; height: number; caption: string | null }[];
+  /** URL de embed de YouTube (`youtubeEmbedUrl`), o null. */
+  youtubeEmbed: string | null;
+  /** Instrucciones del catálogo (las del ejercicio, no las del profesional). */
+  exerciseInstructions: string | null;
+  prescription: ExercisePublicPrescription;
+  /** Día del compartido en Argentina, `YYYY-MM-DD` (`toARDateKey`): sin hora. */
+  sharedOn: string;
+};
+
+/** Fila «ancha» como la lee EJ-PUB por el canal service: lo que no está en la allow-list se descarta acá. */
+export type ExercisePublicRowLike = {
+  sets: number | null;
+  reps: number | null;
+  durationSeconds: number | null;
+  weightGrams: number | null;
+  restSeconds: number | null;
+  frequency: string | null;
+  instructions: string | null;
+  sharedAt: Date;
+  exercise: {
+    name: string;
+    instructions: string | null;
+    defaultSets: number | null;
+    defaultReps: number | null;
+    durationSeconds: number | null;
+  };
+  tenant: { name: string };
+};
+
+/** Arma el DTO público campo a campo (C-EJ7). `sharedOn` se calcula en AR (un compartido a las 22 h AR no es «mañana»). */
+export function toExercisePublicView(
+  row: ExercisePublicRowLike,
+  extras: { gallery: readonly { url: string; width: number; height: number; caption: string | null }[]; youtubeEmbed: string | null }
+): ExercisePublicView {
+  return {
+    clinicName: row.tenant.name,
+    exerciseName: row.exercise.name,
+    gallery: extras.gallery.map((g) => ({ url: g.url, width: g.width, height: g.height, caption: g.caption })),
+    youtubeEmbed: extras.youtubeEmbed,
+    exerciseInstructions: row.exercise.instructions,
+    prescription: {
+      sets: row.sets ?? row.exercise.defaultSets,
+      reps: row.reps ?? row.exercise.defaultReps,
+      durationSeconds: row.durationSeconds ?? row.exercise.durationSeconds,
+      weightGrams: row.weightGrams,
+      restSeconds: row.restSeconds,
+      frequency: row.frequency,
+      instructions: row.instructions,
+    },
+    sharedOn: toARDateKey(row.sharedAt),
+  };
+}
+
+// W1-REV: el resolver (EJ-PUB) devuelve `ExercisePublicView | null`: un solo `null` para todo caso negativo (C-EJ6,
+// sin oráculo). Se sacó el `ExercisePublicLinkResult { kind }` que nadie usaba, para que no haya dos formas del contrato.
+
+export const EXERCISE_PUBLIC_COPY = {
+  unavailable: "Este ejercicio ya no está disponible",
+  unavailableDetail: "Si lo necesitás, pedile a tu consultorio que te lo vuelva a compartir.",
+} as const;
+
 // ─── Firmas de XS (W3; solo tipos) ─────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -299,7 +523,9 @@ export type UpdateExerciseSharePrescriptionAction = (
 /**
  * Revoca con SQL (reloj de la base, sin pasar por el `@updatedAt` del engine):
  *   UPDATE "PatientExerciseShare" SET "revokedAt" = GREATEST(now(), "sharedAt"), "revokedByUserId" = $actor,
- *     "updatedAt" = GREATEST(now(), "sharedAt") WHERE id = $id AND "tenantId" = $tenant AND "revokedAt" IS NULL
+ *     "updatedAt" = GREATEST(now(), "sharedAt"), "publicCode" = NULL, "publicCodeIssuedAt" = NULL
+ *     WHERE id = $id AND "tenantId" = $tenant AND "revokedAt" IS NULL
+ * F1 (C-EJ6, EJ-MIG-H1): limpiar el código va en el MISMO UPDATE; después el guard de M27 congela la fila.
  * count 0 = ya estaba revocado (idempotente: responde ok con el estado actual) o no es de este consultorio (error).
  */
 export type RevokeExerciseShareAction = (input: RevokeExerciseShareInputRaw) => Promise<ActionResult<{ revokedAt: string }>>;
@@ -321,5 +547,13 @@ export type PatientExerciseShareActions = {
   updateExerciseSharePrescription: UpdateExerciseSharePrescriptionAction;
   revokeExerciseShare: RevokeExerciseShareAction;
   listPatientExerciseShares: ListPatientExerciseSharesAction;
+};
+
+/** F1 (C-EJ6): las acciones del link, aparte para que el `satisfies` de arriba no cambie. */
+export type PatientExerciseShareLinkActions = {
+  getOrCreateExerciseShareLink: GetOrCreateExerciseShareLinkAction;
+  rotateExerciseShareLink: RotateExerciseShareLinkAction;
+  disableExerciseShareLink: DisableExerciseShareLinkAction;
+  getExerciseShareWhatsApp: GetExerciseShareWhatsAppAction;
 };
 

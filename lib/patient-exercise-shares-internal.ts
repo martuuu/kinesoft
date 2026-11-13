@@ -29,12 +29,16 @@ export const SHARE_ROW_SELECT = {
   sets: true,
   reps: true,
   durationSeconds: true,
+  weightGrams: true,
+  restSeconds: true,
   frequency: true,
   instructions: true,
   sharedByUserId: true,
   sharedAt: true,
   revokedAt: true,
   updatedAt: true,
+  publicCode: true,
+  publicCodeIssuedAt: true,
   exercise: {
     select: {
       name: true,
@@ -53,6 +57,10 @@ export type ShareRow = Prisma.PatientExerciseShareGetPayload<{ select: typeof SH
  * «Quitar» = revocar, una sola vez (D-PP-20). Devuelve el `revokedAt` escrito, o `null` si no había uno VIVO con ese
  * id en este consultorio (ya revocado, inexistente o ajeno: el caller distingue con una lectura). `updatedAt` se mueve
  * al mismo instante: es la última escritura de la fila (después queda congelada por el trigger).
+ *
+ * F1 (C-EJ6, EJ-MIG-H1): el link público muere en ESTE mismo UPDATE. Después el guard de M27 congela la fila revocada
+ * (P0001 a cualquier cambio) y la base no exige «revocado ⇒ sin código»: si no se limpiara acá, el código quedaría
+ * guardado para siempre y la única barrera sería el resolver público (que igual pide `revokedAt IS NULL`).
  */
 export async function revokeExerciseShareInTx(
   tx: Prisma.TransactionClient,
@@ -62,10 +70,107 @@ export async function revokeExerciseShareInTx(
     UPDATE "PatientExerciseShare"
        SET "revokedAt" = GREATEST(date_trunc('milliseconds', now() AT TIME ZONE 'UTC'), "sharedAt"),
            "revokedByUserId" = ${args.actorUserId},
-           "updatedAt" = GREATEST(date_trunc('milliseconds', now() AT TIME ZONE 'UTC'), "sharedAt")
+           "updatedAt" = GREATEST(date_trunc('milliseconds', now() AT TIME ZONE 'UTC'), "sharedAt"),
+           "publicCode" = NULL,
+           "publicCodeIssuedAt" = NULL
      WHERE "id" = ${args.id} AND "tenantId" = ${args.tenantId} AND "revokedAt" IS NULL
     RETURNING "revokedAt"`;
   return rows[0]?.revokedAt ?? null;
+}
+
+// ─── F1 (EJ-XS, C-EJ6) · link público `/e/<code>` ─────────────────────────────────────────────────────────────────
+
+/** Lo que el link escribe y devuelve: el código vivo y cuándo se emitió (`timestamp` sin zona, en UTC como el resto). */
+export type ShareCodeRow = { publicCode: string; publicCodeIssuedAt: Date };
+
+/**
+ * Emite `code` como link vivo del compartido. SQL crudo y SIN tocar `updatedAt` a propósito: `updatedAt` es el CAS de
+ * la prescripción (`updateExerciseSharePrescription`); si copiar o regenerar el link lo moviera (como haría el
+ * `@updatedAt` de `updateMany`), el cajón abierto daría «La indicación cambió…» al guardar justo después de tocar
+ * «Copiar link». El link no es parte de la indicación.
+ *
+ * `onlyIfNone`: alta idempotente (`getOrCreate`). Con `"publicCode" IS NULL` en el WHERE, dos altas simultáneas se
+ * ordenan por el lock de fila: la segunda re-evalúa el WHERE después del COMMIT de la primera (READ COMMITTED), no
+ * escribe y el caller re-lee el código ganador. Sin `onlyIfNone` = «Regenerar»: pisa el anterior, que deja de existir
+ * en el acto (el resolver busca por igualdad y el viejo ya no está en ninguna fila).
+ *
+ * `revokedAt IS NULL` siempre: el guard de M27 rechazaría el UPDATE de uno revocado (P0001); así da 0 filas y el caller
+ * responde «ya no está compartido». La emisión usa el reloj de la base, como la revocación (mismo molde UTC).
+ * `null` = no escribió (revocado, ajeno, inexistente o —con `onlyIfNone`— ya tenía uno).
+ */
+export async function setExerciseShareCodeInTx(
+  tx: Prisma.TransactionClient,
+  args: { tenantId: string; id: string; code: string; onlyIfNone: boolean }
+): Promise<ShareCodeRow | null> {
+  try {
+    return await writeShareCode(tx, args);
+  } catch (e) {
+    // Este UPDATE solo cambia `publicCode`: un 23505 acá es SIEMPRE el único global del código (el único vivo por
+    // ficha y ejercicio mira columnas que no se tocan). Se marca por tipo y no por el texto del error (bajo
+    // `kinesoft_app` Prisma no siempre trae el nombre del índice) ni se re-tira el original (su DETAIL trae el código).
+    if (isUniqueViolation(e)) throw new ShareCodeCollisionError();
+    throw e;
+  }
+}
+
+/** Colisión del código del link: el caller reintenta la tx entera con otro (el statement fallido la abortó). */
+export class ShareCodeCollisionError extends Error {
+  constructor() {
+    super("PatientExerciseShare.publicCode collision");
+    this.name = "ShareCodeCollisionError";
+  }
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError || e instanceof Prisma.PrismaClientUnknownRequestError)) {
+    return false;
+  }
+  const prismaCode = e instanceof Prisma.PrismaClientKnownRequestError ? e.code : null;
+  return prismaCode === "P2002" || pgErrorCode(e) === "23505";
+}
+
+async function writeShareCode(
+  tx: Prisma.TransactionClient,
+  args: { tenantId: string; id: string; code: string; onlyIfNone: boolean }
+): Promise<ShareCodeRow | null> {
+  const rows = args.onlyIfNone
+    ? await tx.$queryRaw<ShareCodeRow[]>`
+        UPDATE "PatientExerciseShare"
+           SET "publicCode" = ${args.code},
+               "publicCodeIssuedAt" = date_trunc('milliseconds', now() AT TIME ZONE 'UTC')
+         WHERE "id" = ${args.id} AND "tenantId" = ${args.tenantId} AND "revokedAt" IS NULL AND "publicCode" IS NULL
+        RETURNING "publicCode", "publicCodeIssuedAt"`
+    : await tx.$queryRaw<ShareCodeRow[]>`
+        UPDATE "PatientExerciseShare"
+           SET "publicCode" = ${args.code},
+               "publicCodeIssuedAt" = date_trunc('milliseconds', now() AT TIME ZONE 'UTC')
+         WHERE "id" = ${args.id} AND "tenantId" = ${args.tenantId} AND "revokedAt" IS NULL
+        RETURNING "publicCode", "publicCodeIssuedAt"`;
+  return rows[0] ?? null;
+}
+
+/**
+ * «Desactivar» el link: código y fecha a NULL juntos (CHECK `PatientExerciseShare_public_code_check`), sin tocar
+ * `updatedAt` (ver `setExerciseShareCodeInTx`). `true` = había uno vivo y se apagó; `false` = no había nada que apagar
+ * (o el compartido ya no está vivo: el caller lo distingue con su lectura previa).
+ */
+export async function clearExerciseShareCodeInTx(
+  tx: Prisma.TransactionClient,
+  args: { tenantId: string; id: string }
+): Promise<boolean> {
+  const n = await tx.$executeRaw`
+    UPDATE "PatientExerciseShare"
+       SET "publicCode" = NULL, "publicCodeIssuedAt" = NULL
+     WHERE "id" = ${args.id} AND "tenantId" = ${args.tenantId} AND "revokedAt" IS NULL AND "publicCode" IS NOT NULL`;
+  return n === 1;
+}
+
+/**
+ * ¿Falló por una colisión del código? Con ~70 bits es ≈ 0, pero si pasa, el statement abortó la tx entera (Postgres no
+ * deja seguir sin SAVEPOINT): el caller reintenta la tx completa con otro código.
+ */
+export function isShareCodeCollision(e: unknown): boolean {
+  return e instanceof ShareCodeCollisionError;
 }
 
 /**

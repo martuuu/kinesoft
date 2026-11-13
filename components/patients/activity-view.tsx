@@ -216,6 +216,10 @@ function humanizeAction(action: string): string {
     "patient.exerciseShare.share": "Ejercicio compartido",
     "patient.exerciseShare.update": "Indicación del ejercicio compartido cambiada",
     "patient.exerciseShare.revoke": "Ejercicio compartido quitado",
+    // F1 (EJ-XS, C-EJ12): payload `{ patientId, exerciseId }` como share/update/revoke → caen en la línea de tiempo.
+    "patient.exerciseShare.link.create": "Link público del ejercicio creado",
+    "patient.exerciseShare.link.rotate": "Link público del ejercicio regenerado",
+    "patient.exerciseShare.link.disable": "Link público del ejercicio desactivado",
     // BC1 (IMP-COMMIT / M30): importación de pacientes. `autoAssign` lo escribe el trigger `Booking_import_autoassign`
     // (sin actor: es el sistema al agendar el primer turno de un importado en «Consultorio común»).
     "patient.import.fill": "Datos completados desde una importación",

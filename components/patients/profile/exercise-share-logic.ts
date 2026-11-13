@@ -71,6 +71,9 @@ export function validatePrescription(
         durationSeconds: r.data.durationSeconds ?? null,
         frequency: r.data.frequency ?? null,
         instructions: r.data.instructions ?? null,
+        // F1 (C-EJ5): peso y descanso viajan con la prescripción; los campos del form los suma EJ-US en W2.
+        weightGrams: r.data.weightGrams ?? null,
+        restSeconds: r.data.restSeconds ?? null,
       },
     };
   }

@@ -1,0 +1,411 @@
+/*
+ * F1 EJ-GAL · galería 4:5 de un ejercicio (§A.2, C-EJ10, C-EJ11). Staff, portal y link público `/e/<code>`.
+ *
+ * Reglas del archivo (las fija tests/unit/ej-gal-gallery.test.tsx):
+ * - TODO lo que se mueve (transition, animation, transform/scale/translate, scroll suave) vive bajo
+ *   `@media (prefers-reduced-motion: no-preference)`. Con reduced motion no hay nada que apagar: el estado final es el
+ *   estilo base (C-EJ11). Por eso abajo hay un bloque «estático» y otro «movimiento».
+ * - Solo tokens de app/globals.css (la paleta del consultorio llega por data-palette); nada de colores literales.
+ * - Sin saltos de layout: la caja de la foto es 4:5 por `aspect-ratio` (y el <img> trae width/height reales).
+ *
+ * Medidas: la tira es un container (`container-type: inline-size`) y cada slide mide `min(84cqi, 400px)` = 84 % del
+ * ancho con tope de 400 px. El padding lateral del track es `(100cqi − slide)/2`: el primero y el último también
+ * quedan centrados y los vecinos asoman a los costados (la pista de «hay más»). En 390 px la foto mide ~300×375; en
+ * escritorio 400×500 con los vecinos achicados a los lados. La medida va repetida y no en una variable local: el guard
+ * de tokens (`design-tokens.test.ts`) exige que toda variable usada exista en globals.css, y no es un token del sistema.
+ * Los `cqi` se resuelven contra `.root` (el container más cercano de la tira, los slides y las flechas).
+ *
+ * Foco: el anillo lo pone la regla global `:where(a, button, [tabindex]):focus-visible` (C-F1). Acá solo se repite
+ * donde el elemento ya tiene su propia sombra (la de la foto o la flecha le ganaría al anillo) y se cambia a un anillo
+ * interior donde el de afuera no se vería (la tira del lightbox ocupa toda la pantalla). Sin anular el outline a mano
+ * (ratchet de ui-ratchets).
+ */
+
+/* ── Estático ──────────────────────────────────────────────────────────────────────────────────────────────── */
+
+.root {
+  position: relative;
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.track {
+  position: relative; /* offsetParent de los slides (la isla centra con offsetLeft) */
+  display: flex;
+  gap: 12px;
+  margin: -8px 0 -12px;
+  /* Lugar para la sombra de las fotos: un scroller recorta en los dos ejes. */
+  padding: 8px calc((100cqi - min(84cqi, 400px)) / 2) 20px;
+  list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  border-radius: var(--r-lg);
+}
+.track::-webkit-scrollbar { display: none; }
+/* Con lugar para ver varios pasos (escritorio, tablet), los bordes de la tira se esfuman en vez de cortar la foto en
+   seco. En el celular no: el vecino asoma ~20 px y es justamente la pista de «deslizá». El color del gradiente da igual
+   (la máscara usa solo el alfa); va un token para no meter literales. */
+@container (min-width: 560px) {
+  .track {
+    -webkit-mask-image: linear-gradient(90deg, transparent, var(--navy-900) 40px, var(--navy-900) calc(100% - 40px), transparent);
+    mask-image: linear-gradient(90deg, transparent, var(--navy-900) 40px, var(--navy-900) calc(100% - 40px), transparent);
+  }
+}
+
+.slide {
+  flex: 0 0 min(84cqi, 400px);
+  min-width: 0;
+  scroll-snap-align: center;
+  /* Un swipe fuerte no se saltea pasos: cada foto es un paso del ejercicio. */
+  scroll-snap-stop: always;
+}
+
+.figure {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.single .figure {
+  width: min(100%, 400px);
+  margin-inline: auto;
+}
+
+.media {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--sky-50);
+  box-shadow: var(--shadow-card);
+  cursor: zoom-in;
+  -webkit-tap-highlight-color: transparent;
+}
+.media:focus-visible { box-shadow: var(--focus-ring); }
+
+/* `contain` y no `cover` (EJ-PORT-H2): las fotos propias son 4:5 (±5 px, C-EJ2) y se ven idénticas, pero las de un
+   ejercicio GLOBAL llegan con medidas nominales 1080×1350 y pueden no ser 4:5: con `cover` se recortaría parte del
+   ejercicio (un pie, una mano). Con `contain` quedan bandas del color de fondo, sin perder nada. */
+.img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* «Paso n de N» sobre la foto: estático (correcto sin JS) y oculto para lectores (el slide ya lo dice). */
+.pill {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--navy-900) 58%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--card-bg);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+}
+
+.caption {
+  display: -webkit-box;
+  margin: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--navy-500);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+
+/* Flechas: solo con mouse/trackpad (en el celular se desliza) y solo después de hidratar (nacen `hidden`). Sentadas
+   sobre el borde de la foto central, a media altura de la foto (8 = padding-top del track). */
+.arrow { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .arrow:not([hidden]) {
+    position: absolute;
+    top: calc(8px + min(84cqi, 400px) * 0.625 - 22px);
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card-lg);
+    color: var(--navy-900);
+    cursor: pointer;
+  }
+  .prev { left: max(4px, calc((100cqi - min(84cqi, 400px)) / 2 - 22px)); }
+  .next { right: max(4px, calc((100cqi - min(84cqi, 400px)) / 2 - 22px)); }
+  .arrow:disabled { visibility: hidden; }
+  .arrow:focus-visible { box-shadow: var(--focus-ring); }
+  /* En el lightbox: a los costados de la pantalla, sobre el velo oscuro (mismo estilo que «Cerrar»). */
+  .lightbox .arrow:not([hidden]) {
+    position: fixed;
+    top: calc(50% - 22px);
+    background: color-mix(in srgb, var(--sky-50) 14%, transparent);
+    box-shadow: none;
+    color: var(--sky-50);
+  }
+  .lightbox .prev { left: calc(var(--safe-left) + 16px); }
+  .lightbox .next { right: calc(var(--safe-right) + 16px); }
+}
+
+/* Puntos tipo píldora: el activo se estira (aria-current="step"). La celda mide 24 de alto aunque el punto mida 6. */
+.dots {
+  display: flex;
+  justify-content: center;
+  margin-top: 6px;
+}
+.dot {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0 4px;
+  -webkit-tap-highlight-color: transparent;
+}
+.dot::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--navy-900) 22%, transparent);
+}
+.dot[aria-current="step"]::before {
+  width: 22px;
+  background: var(--sky-600);
+}
+/* El anillo va en la píldora, no en la celda de toque (el rectángulo de 24 se veía desprolijo). */
+.dot:focus-visible { box-shadow: none; }
+.dot:focus-visible::before { box-shadow: var(--focus-ring); }
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Lightbox: <dialog> a pantalla completa, swipe entre pasos, pinch-zoom nativo ─────────────────────────── */
+
+.lightbox {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--sky-50);
+}
+.lightbox::backdrop {
+  background: color-mix(in srgb, var(--navy-900) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* Con el lightbox abierto la página de atrás no scrollea (iOS la arrastraba desde el velo). */
+:global(html):has(.lightbox[open]) { overflow: hidden; }
+
+.close {
+  position: fixed;
+  z-index: 1;
+  top: calc(var(--safe-top) + 12px);
+  right: calc(var(--safe-right) + 12px);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sky-50) 14%, transparent);
+  color: var(--sky-50);
+  cursor: pointer;
+}
+
+.lbTrack {
+  display: flex;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.lbTrack::-webkit-scrollbar { display: none; }
+/* La tira recibe el foco al abrir (flechas del teclado = scroll nativo con snap): anillo por dentro, no hay borde afuera. */
+.lbTrack:focus-visible { box-shadow: inset 0 0 0 3px var(--sky-400); }
+
+.lbSlide {
+  display: grid;
+  flex: 0 0 100%;
+  place-items: center;
+  min-width: 0;
+  padding: calc(var(--safe-top) + 68px) 16px calc(var(--safe-bottom) + 24px);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+
+.lbFigure {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  max-width: min(100%, 720px);
+  margin: 0;
+}
+
+.lbImg {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 180px);
+  border-radius: var(--r-md);
+  object-fit: contain;
+  background: color-mix(in srgb, var(--sky-50) 6%, transparent);
+}
+
+.lbCaption {
+  max-width: 60ch;
+  font-size: var(--fs-base);
+  line-height: var(--lh-normal);
+  text-align: center;
+}
+.lbStep {
+  display: block;
+  margin-bottom: 2px;
+  color: color-mix(in srgb, var(--sky-50) 72%, transparent);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ── Movimiento (solo sin reduced motion) ─────────────────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: no-preference) {
+  .track,
+  .lbTrack { scroll-behavior: smooth; }
+
+  /* Entrada de la galería. Sin @starting-style (navegadores viejos) aparece sin transición, entera. */
+  .root { transition: opacity var(--dur-slow) var(--ease-out), translate var(--dur-slow) var(--ease-out); }
+  @starting-style {
+    .root {
+      opacity: 0;
+      translate: 0 8px;
+    }
+  }
+
+  /* Los costados se achican y se apagan según su posición en el scroll (view timeline del track). Rango `cover`: el
+     50 % es el slide centrado. Sin soporte o sin scroll (todo entra) la animación queda inactiva = estilo base. El
+     `animation-timeline` va DESPUÉS del shorthand: `animation` lo resetea a `auto`. */
+  @supports (animation-timeline: view()) {
+    .slide {
+      animation: ejGalFocus linear both;
+      animation-timeline: view(inline);
+    }
+  }
+
+  .media { transition: scale var(--dur-fast) var(--ease-out); }
+  .media:active { scale: 0.985; }
+  .img { transition: scale var(--dur-slow) var(--ease-out); }
+  @media (hover: hover) {
+    .media:hover .img { scale: 1.03; }
+  }
+
+  .dot::before {
+    transition: width var(--dur-base) var(--ease-out), background-color var(--dur-base) linear;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .arrow:not([hidden]) {
+      transition: scale var(--dur-fast) var(--ease-out), visibility var(--dur-fast) allow-discrete;
+    }
+    .arrow:not([hidden]):hover { scale: 1.06; }
+    .arrow:not([hidden]):active { scale: 0.96; }
+  }
+
+  /* Lightbox: entra en 220 ms y sale en 160 (la salida más corta, como la hoja del portal). `overlay`/`display` con
+     `allow-discrete` dejan ver la salida antes de que vuelva a `display: none`. */
+  .lightbox {
+    opacity: 0;
+    scale: 0.96;
+    transition: opacity 160ms linear, scale 160ms var(--ease-in), overlay 160ms allow-discrete, display 160ms allow-discrete;
+  }
+  .lightbox[open] {
+    opacity: 1;
+    scale: 1;
+    transition: opacity 220ms linear, scale 220ms var(--ease-out), overlay 220ms allow-discrete, display 220ms allow-discrete;
+  }
+  @starting-style {
+    .lightbox[open] {
+      opacity: 0;
+      scale: 0.96;
+    }
+  }
+  .lightbox::backdrop {
+    opacity: 0;
+    transition: opacity 160ms linear, overlay 160ms allow-discrete, display 160ms allow-discrete;
+  }
+  .lightbox[open]::backdrop {
+    opacity: 1;
+    transition: opacity 220ms linear, overlay 220ms allow-discrete, display 220ms allow-discrete;
+  }
+  @starting-style {
+    .lightbox[open]::backdrop { opacity: 0; }
+  }
+}
+
+@keyframes ejGalFocus {
+  0%,
+  100% {
+    opacity: 0.5;
+    scale: 0.9;
+  }
+  50% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+/* ── Impresión («abrir e imprimir» del link público): todas las fotos en grilla, sin controles ─────────────── */
+
+@media print {
+  .track {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  .slide { break-inside: avoid; }
+  .media { box-shadow: none; }
+  .arrow,
+  .dots,
+  .pill,
+  .lightbox { display: none; }
+}

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   EXERCISE_SHARE_COPY,
   EXERCISE_SHARE_LIMITS,
+  EXERCISE_SHARE_PRESCRIPTION_KEYS,
   ExerciseSharePrescription,
   ListPatientExerciseSharesInput,
   PORTAL_SHARED_EXERCISE_DTO_KEYS,
@@ -68,6 +69,9 @@ describe("[PP-KACC12] prescripción = CHECK de M27", () => {
       durationSeconds: { min: 1, max: 3600 },
       frequencyMax: 80,
       instructionsMax: 1000,
+      // F1 (M31): peso en gramos y descanso en segundos (`PatientExerciseShare_f1_prescription_check`).
+      weightGrams: { min: 1, max: 300_000 },
+      restSeconds: { min: 1, max: 900 },
     });
   });
 
@@ -99,6 +103,8 @@ describe("[PP-KACC12] prescripción = CHECK de M27", () => {
       durationSeconds: null,
       frequency: null,
       instructions: "Despacio",
+      weightGrams: null,
+      restSeconds: null,
     });
     // La frecuencia es de una línea; las instrucciones admiten saltos.
     expect(ok({ frequency: "3 veces\npor semana" })).toBe(false);
@@ -113,6 +119,8 @@ describe("[PP-KACC12] prescripción = CHECK de M27", () => {
       durationSeconds: null,
       frequency: null,
       instructions: null,
+      weightGrams: null,
+      restSeconds: null,
     });
     expect(ShareExerciseInput.safeParse({ patientId: "p1", exerciseId: "e1", tenantId: "t" }).success).toBe(false);
     expect(UpdateExerciseSharePrescriptionInput.safeParse({ id: "s1", prescription: {} }).success).toBe(false);
@@ -156,6 +164,10 @@ describe("[PP-KACC14] DTO por allow-list (C-PP6)", () => {
     revokedAt: null,
     revokedByUserId: null,
     updatedAt: new Date("2026-11-10T12:00:00.000Z"),
+    weightGrams: null,
+    restSeconds: null,
+    publicCode: null,
+    publicCodeIssuedAt: null,
     exercise: {
       name: "Puente de glúteos",
       archivedAt: null,
@@ -174,7 +186,7 @@ describe("[PP-KACC14] DTO por allow-list (C-PP6)", () => {
   it("[PP-KACC14] staff: solo las claves permitidas", () => {
     const dto = toStaffExerciseShareDTO(row, "Lic. Gómez");
     expect(Object.keys(dto).sort()).toEqual([...STAFF_EXERCISE_SHARE_DTO_KEYS].sort());
-    expect(Object.keys(dto.prescription).sort()).toEqual(["durationSeconds", "frequency", "instructions", "reps", "sets"]);
+    expect(Object.keys(dto.prescription).sort()).toEqual([...EXERCISE_SHARE_PRESCRIPTION_KEYS].sort());
     expect(JSON.stringify(dto)).not.toMatch(/secreto/);
     expect(dto.prescription.sets).toBeNull(); // el staff ve lo guardado, no el default
   });

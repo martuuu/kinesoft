@@ -94,6 +94,9 @@ const COMPONENT_ENTRY_DIRS = [
   // Son la alternativa solo CSS a Drawer/Modal/Toast/framer: si una importara cualquiera de ellos, el portal entero lo
   // arrastraría (≤ 125 kB). Entradas propias, como la sede, para que rompa aunque todavía ninguna page las use (W4).
   "components/portal/ui",
+  // [EJ-GAL] Galería 4:5 de los ejercicios (F1 §A.2, C-EJ10): la montan el portal y el link público `/e/<code>`.
+  // Solo CSS + `<dialog>`: si importara framer, `lib/motion*`, Drawer, Modal o Toast, los arrastraría a las dos.
+  "components/exercise-gallery",
 ];
 const SINGLE = ["app/page.tsx", "app/not-found.tsx", "app/global-error.tsx", "app/error.tsx"];
 
@@ -171,6 +174,15 @@ describe("[VX F-d] superficies públicas sin framer-motion ni providers de UI (C
     for (const f of ["components/portal/uix/a.tsx", "components/portal/portal-tabs.tsx"]) expect(isPublicEntry(f), f).toBe(false);
     const files = walk(join(ROOT, "components/portal/ui")).map(rel);
     expect(files.length).toBeGreaterThanOrEqual(7);
+    const entries = publicEntries();
+    for (const f of files) expect(entries, f).toContain(f);
+  });
+
+  it("[EJ-GAL4] components/exercise-gallery/* son entradas del guard", () => {
+    expect(isPublicEntry("components/exercise-gallery/gallery.tsx")).toBe(true);
+    expect(isPublicEntry("components/exercise-gallery-x/a.tsx")).toBe(false);
+    const files = walk(join(ROOT, "components/exercise-gallery")).map(rel);
+    expect(files.length).toBeGreaterThanOrEqual(3);
     const entries = publicEntries();
     for (const f of files) expect(entries, f).toContain(f);
   });

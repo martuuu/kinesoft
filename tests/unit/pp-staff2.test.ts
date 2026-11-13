@@ -179,7 +179,8 @@ describe("[PP-STAFF2-3] ejercicios compartidos: prescripción y lista", () => {
     );
     expect(ok).toEqual({
       ok: true,
-      value: { sets: 3, reps: 12, durationSeconds: null, frequency: "3 veces por semana", instructions: null },
+      // F1 (C-EJ5): peso y descanso viajan siempre (null hasta que EJ-US sume los campos al form en W2).
+      value: { sets: 3, reps: 12, durationSeconds: null, frequency: "3 veces por semana", instructions: null, weightGrams: null, restSeconds: null },
     });
     const bad = validatePrescription(prescriptionFromForm(form({ sets: "21", reps: "0", durationSeconds: "3601" })));
     expect(bad.ok).toBe(false);
@@ -187,7 +188,7 @@ describe("[PP-STAFF2-3] ejercicios compartidos: prescripción y lista", () => {
   });
 
   it("resumen legible", () => {
-    const p = { sets: null, reps: null, durationSeconds: null, frequency: null, instructions: null };
+    const p = { sets: null, reps: null, durationSeconds: null, frequency: null, instructions: null, weightGrams: null, restSeconds: null };
     expect(prescriptionSummary(p)).toBe("Sin indicación propia");
     expect(prescriptionSummary({ ...p, sets: 3, reps: 12, frequency: "todos los días" })).toBe("3 × 12 · todos los días");
     expect(prescriptionSummary({ ...p, durationSeconds: 90 })).toBe("1 min 30 s");
@@ -200,11 +201,12 @@ describe("[PP-STAFF2-3] ejercicios compartidos: prescripción y lista", () => {
       exerciseId: `e${id}`,
       exerciseName: id,
       exerciseArchived: false,
-      prescription: { sets: null, reps: null, durationSeconds: null, frequency: null, instructions: null },
+      prescription: { sets: null, reps: null, durationSeconds: null, frequency: null, instructions: null, weightGrams: null, restSeconds: null },
       sharedAt: "2026-11-10T12:00:00.000Z",
       sharedByName: null,
       revokedAt,
       updatedAt: "2026-11-10T12:00:00.000Z",
+      publicLink: null,
     });
     const { live, revoked } = splitShares([row("a", null), row("b", "2026-11-11T00:00:00.000Z"), row("c", null)]);
     expect(live.map((r) => r.id)).toEqual(["a", "c"]);

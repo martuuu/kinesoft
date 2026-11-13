@@ -253,11 +253,12 @@ describe("[PP-STAFF2-8] «Compartir ejercicio»", () => {
     exerciseId: "ex_1",
     exerciseName: "Puente de glúteos",
     exerciseArchived: false,
-    prescription: { sets: 3, reps: 12, durationSeconds: null, frequency: "3 veces por semana", instructions: "Despacio" },
+    prescription: { sets: 3, reps: 12, durationSeconds: null, frequency: "3 veces por semana", instructions: "Despacio", weightGrams: null, restSeconds: null },
     sharedAt: "2026-11-10T12:00:00.000Z",
     sharedByName: "Juan Kine",
     revokedAt: null,
     updatedAt: "2026-11-10T12:00:00.000Z",
+    publicLink: null,
   };
 
   it("editar: Drawer con la prescripción cargada y sin buscador", () => {

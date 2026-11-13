@@ -16,17 +16,32 @@ import { escapeLike } from "@/lib/email-match";
 import { rateLimit, rateLimitedMessage } from "@/lib/rate-limit";
 import { Prisma, TagKind } from "@prisma/client";
 import { getActor, ForbiddenError, assertWritable, writableError } from "@/lib/session";
-import { modulesFor, MODULE_DENIED_COPY } from "@/lib/tenant-modules";
+import { modulesFor, moduleDeniedCopy, MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import { gatingForActor } from "@/lib/plan-gating";
 import { tags as cacheTags, ttl } from "@/lib/cache-tags";
 import type { ActionResult } from "@/lib/validation";
+import { auditInTx } from "@/lib/audit";
+import { getMemberAccess } from "@/lib/authz";
+import { listSignedExerciseImages } from "@/lib/exercise-images-internal";
+import type { ExerciseImageDTO } from "@/lib/exercise-images-types";
 
 import type {
+  ArchiveOwnExerciseInput,
   ExerciseRow,
   ExerciseFilters,
   FilterFacets,
+  UpdateOwnExerciseInput,
+  UpdateOwnExerciseResult,
 } from "@/lib/exercises-types";
-import { TENANT_CREATABLE_TAG_KINDS, isReservedTagSlug } from "@/lib/exercises-types";
+import {
+  EXERCISE_DEFAULT_REST_SECONDS_MAX,
+  EXERCISE_DEFAULT_WEIGHT_GRAMS_MAX,
+  EXERCISE_EDIT_COPY,
+  TENANT_CREATABLE_TAG_KINDS,
+  canEditOwnExercises,
+  isReservedTagSlug,
+  normalizeExerciseVideoUrl,
+} from "@/lib/exercises-types";
 import { DISCIPLINE_TAG_SLUGS } from "@/lib/plans-constants";
 
 // ──────────────────────────────────────────────────────────────────────
@@ -65,6 +80,27 @@ const ListExercisesInput = z.object({
 /** Los números se clampean abajo como siempre; acá solo se exige que sean finitos (NaN/Infinity → rechazo). */
 const FiniteNumber = z.number().finite().optional();
 
+/**
+ * F1 (C-EJ5): defaults de peso (g) y descanso (s) de un propio. Mismos rangos que el CHECK `Exercise_f1_defaults_check`
+ * de M31: zod corta antes con copy en vez de un 23514. Enteros (la UI convierte kg con coma a gramos). `null` = sin.
+ */
+const DefaultWeightGrams = z
+  .number()
+  .int("El peso tiene que ser un número entero de gramos.")
+  .min(1, "El peso tiene que ser mayor que 0.")
+  .max(EXERCISE_DEFAULT_WEIGHT_GRAMS_MAX, "El peso puede ser hasta 300 kg.")
+  .nullable()
+  .optional();
+const DefaultRestSeconds = z
+  .number()
+  .int("El descanso tiene que ser un número entero de segundos.")
+  .min(1, "El descanso tiene que ser mayor que 0.")
+  .max(EXERCISE_DEFAULT_REST_SECONDS_MAX, "El descanso puede ser hasta 15 minutos.")
+  .nullable()
+  .optional();
+/** El link crudo (se normaliza con `normalizeExerciseVideoUrl` después de zod); el tope es el del parser. */
+const VideoUrlRaw = z.string().max(2048, "El link es demasiado largo.").nullable().optional();
+
 const CreateExerciseInput = z.object({
   name: z
     .string()
@@ -82,7 +118,43 @@ const CreateExerciseInput = z.object({
   tagSlugs: z.array(z.string().min(1).max(64)).max(20, "Podés elegir hasta 20 etiquetas.").optional(),
   kind: z.enum(["EXERCISE", "MANUAL_THERAPY"]).optional(),
   visibility: z.literal("private").optional(),
+  // F1 (EJ-EX): YouTube (C-EJ1) y defaults de peso/descanso (C-EJ5).
+  videoUrl: VideoUrlRaw,
+  defaultWeightGrams: DefaultWeightGrams,
+  defaultRestSeconds: DefaultRestSeconds,
 });
+
+/**
+ * F1 (EJ-EX, REQ3 mínimo §A.5): editar un propio. Parche: lo ausente no se toca. A diferencia del alta, los números
+ * NO se clampean: un valor fuera de rango es un error (en una edición, cambiar en silencio lo que el profesional
+ * escribió es peor que avisarle). `.strict()`: una clave de más por RPC (`tenantId`, `kind`, `slug`) se rechaza.
+ */
+const UpdateOwnExerciseSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    expectedUpdatedAt: z.string().datetime(),
+    name: z
+      .string()
+      .trim()
+      .min(1, "Nombre requerido.")
+      .max(120, "El nombre puede tener hasta 120 caracteres.")
+      .optional(),
+    description: z.string().max(2000, "La descripción puede tener hasta 2000 caracteres.").nullable().optional(),
+    difficulty: z.number().int().min(1).max(5).optional(),
+    defaultSets: z.number().int().min(1).max(10).nullable().optional(),
+    defaultReps: z.number().int().min(1).max(100).nullable().optional(),
+    equipment: z.string().max(200, "El equipamiento puede tener hasta 200 caracteres.").nullable().optional(),
+    muscleGroups: z.string().max(200, "El grupo muscular puede tener hasta 200 caracteres.").nullable().optional(),
+    cues: z.string().max(2000, "Las indicaciones pueden tener hasta 2000 caracteres.").nullable().optional(),
+    instructions: z.string().max(4000, "Las instrucciones pueden tener hasta 4000 caracteres.").nullable().optional(),
+    videoUrl: VideoUrlRaw,
+    defaultWeightGrams: DefaultWeightGrams,
+    defaultRestSeconds: DefaultRestSeconds,
+    tagSlugs: z.array(z.string().min(1).max(64)).max(20, "Podés elegir hasta 20 etiquetas.").optional(),
+  })
+  .strict();
+
+const ArchiveOwnExerciseSchema = z.object({ id: z.string().min(1).max(64) }).strict();
 
 /**
  * Planes P2 (S13x): fragmento `where` del filtro por disciplina. Con ese tag
@@ -172,7 +244,10 @@ export async function listExercises(input: ExerciseFilters = {}): Promise<Exerci
         include: { condition: { select: { slug: true, name: true } } },
         take: 5,
       },
-      _count: { select: { conditions: true } },
+      // F1 (EJ-EX): `images` = insignia «N fotos» (solo propios tienen filas en ExerciseImage; un global da 0). La FK
+      // compuesta de M31 ata cada imagen a un ejercicio de SU consultorio, así que el conteo no cruza tenants aunque
+      // la conexión sea BYPASSRLS.
+      _count: { select: { conditions: true, images: true } },
       favorites: actor.userId
         ? { where: { userId: actor.userId }, select: { id: true }, take: 1 }
         : false,
@@ -202,11 +277,62 @@ export async function listExercises(input: ExerciseFilters = {}): Promise<Exerci
       name: c.condition.name,
       relation: c.relation,
     })),
+    imageCount: e._count.images,
+    defaultWeightGrams: e.defaultWeightGrams,
+    defaultRestSeconds: e.defaultRestSeconds,
   }));
 }
 
+/**
+ * Detalle de un ejercicio (lector de la biblioteca y editor). La fila sale del cache por slug como siempre; F1 (EJ-EX)
+ * le suma, FUERA del cache:
+ *   - `images`: las imágenes 4:5 de un PROPIO, en orden y firmadas por id (C-EJ4, TTL staff 3600 s). No pueden ir en
+ *     el cache: la URL firmada vence en 1 h y el slot vive `ttl.long`; además una imagen nueva no invalida el slot.
+ *     Las que no se pudieron firmar se omiten (la galería no pinta un hueco).
+ *   - `editorImages`: el conjunto COMPLETO para el editor (solo con `canEdit`; si no, `[]`), con `url: ""` en las que
+ *     no se pudieron firmar. Integrador F1 W1 (W1-REV-5): con la lista filtrada, una imagen cuyo objeto se perdió no
+ *     se podía borrar desde la UI y cada reorden daba «Actualizá la página» (el reorden exige el conjunto exacto).
+ *     Las firmas van FUERA de `runWithRls` (W1-REV-6): son hasta 10 llamadas HTTP a Storage y dentro de la tx
+ *     retenían una conexión del pool; la lectura va por el firmador con `where: { tenantId }` a mano, como el portal.
+ *   - `version`: `Exercise.updatedAt` leído AHORA, no del cache: es el token del CAS de `updateOwnExercise` y uno
+ *     cacheado daría «Alguien lo cambió» falso después de que otro editara (o el cache JSON lo devuelve como string).
+ *   - `isPrivate` / `canEdit`: propio del consultorio y quién lo puede editar (C-EJ3, `canEditOwnExercises`).
+ * Un propio archivado entre el cache y la lectura fresca → null (como si no existiera).
+ */
 export async function getExercise(slug: string) {
   const actor = await getActor();
+  const row = await getExerciseCached(actor, slug);
+  if (!row) return null;
+  const isPrivate = row.tenantId === actor.tenantId;
+  let version = new Date(row.updatedAt).toISOString();
+  let images: ExerciseImageDTO[] = [];
+  let editorImages: ExerciseImageDTO[] = [];
+  if (isPrivate) {
+    const cur = await runWithRls(actor.tenantId, (tx) =>
+      tx.exercise.findFirst({
+        where: { id: row.id, tenantId: actor.tenantId, archivedAt: null },
+        select: { updatedAt: true },
+      })
+    );
+    if (!cur) return null;
+    version = cur.updatedAt.toISOString();
+  }
+  // Mismo gate que `updateOwnExercise` (C-EJ3), para que la UI no ofrezca «Editar» a quien después rebotaría
+  // (también en solo lectura).
+  const canEdit =
+    isPrivate &&
+    !writableError(actor) &&
+    modulesFor(actor.entitlements).has("ejercicios") &&
+    canEditOwnExercises(await getMemberAccess(actor));
+  if (isPrivate) {
+    const all = await listSignedExerciseImages(actor.tenantId, row.id, "staff", { keepUnsigned: true });
+    images = all.filter((i) => i.url !== "");
+    if (canEdit) editorImages = all;
+  }
+  return { ...row, isPrivate, canEdit, version, images, editorImages };
+}
+
+async function getExerciseCached(actor: Awaited<ReturnType<typeof getActor>>, slug: string) {
   const gate = await gatingForActor();
   const fetcher = unstable_cache(
     async (s: string) =>
@@ -309,6 +435,49 @@ function slugify(s: string) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "")
     .slice(0, 60);
+}
+
+/**
+ * Etiquetas automáticas del texto libre de grupo muscular / equipamiento: label y slug de cada ítem separado por coma.
+ * HD-3: como mucho AUTO_TAGS_PER_FIELD etiquetas por campo y de ≤AUTO_TAG_LABEL_MAX caracteres; el resto queda solo
+ * en el texto libre (que se guarda completo). Sin esto, "a,b,c,…" creaba un Tag global por ítem. S13x: "Kinesiología"
+ * escrito como grupo muscular no crea ni vincula el tag de disciplina (mismo motivo que en `ensureTag`).
+ */
+function autoTagItems(text: string | null | undefined): { slug: string; label: string }[] {
+  const out: { slug: string; label: string }[] = [];
+  const labels = (text ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((l) => l && l.length <= AUTO_TAG_LABEL_MAX)
+    .slice(0, AUTO_TAGS_PER_FIELD);
+  for (const label of labels) {
+    const s = slugify(label);
+    if (!s || isReservedTagSlug(s) || out.some((o) => o.slug === s)) continue;
+    out.push({ slug: s, label });
+  }
+  return out;
+}
+
+/**
+ * Crea (si faltan) los tags automáticos en la tabla GLOBAL `Tag` (sin RLS: el cliente app puede upsertear) y devuelve
+ * sus slugs. Va FUERA de `runWithRls` y después de todos los cortes (solo lectura, módulo, rol, zod): una entrada
+ * rechazada no deja filas globales. Lo usan el alta y la edición (F1, EJ-EX: antes vivía inline en el alta).
+ */
+async function upsertAutoTags(
+  muscleGroups: string | null | undefined,
+  equipment: string | null | undefined,
+): Promise<string[]> {
+  const slugs: string[] = [];
+  for (const [text, kind] of [
+    [muscleGroups, "MUSCLE_GROUP"],
+    [equipment, "EQUIPMENT"],
+  ] as const) {
+    for (const { slug, label } of autoTagItems(text)) {
+      await prisma.tag.upsert({ where: { slug }, create: { slug, label, kind }, update: {} });
+      if (!slugs.includes(slug)) slugs.push(slug);
+    }
+  }
+  return slugs;
 }
 
 /**
@@ -441,6 +610,11 @@ async function createExerciseImpl(raw: {
   /** `private` = visible only to this tenant. Custom-created exercises
    * default to `private`. */
   visibility?: "private";
+  /** F1 (C-EJ1): link de YouTube de un video; se guarda canónico. */
+  videoUrl?: string | null;
+  /** F1 (C-EJ5): defaults de peso (g) y descanso (s); se precargan al compartir. */
+  defaultWeightGrams?: number | null;
+  defaultRestSeconds?: number | null;
 }): Promise<ActionResult<{ id: string; slug: string }>> {
   const actor = await getActor();
   // EV0 V.Z (N2): sin el módulo `ejercicios` (consultorio General) no se crean
@@ -462,6 +636,9 @@ async function createExerciseImpl(raw: {
   }
   const input = parsed.data;
   const name = input.name;
+  // F1 (C-EJ1): el video se valida y se canoniza ANTES de los upserts de `Tag` (tabla global), igual que zod.
+  const video = normalizeExerciseVideoUrl(input.videoUrl);
+  if (!video.ok) return { ok: false, error: video.error, fieldErrors: { videoUrl: [video.error] } };
 
   const baseSlug = slugify(name);
   // Append a short suffix until unique.
@@ -475,27 +652,7 @@ async function createExerciseImpl(raw: {
   // Auto-tag from the free-text muscle/equipment inputs so the new exercise
   // shows up in the (tag-based) biblioteca facets. Tag is a global, non-RLS
   // table, so the app-role client may upsert into it.
-  const autoTagSlugs: string[] = [];
-  for (const [text, kind] of [
-    [input.muscleGroups, "MUSCLE_GROUP"],
-    [input.equipment, "EQUIPMENT"],
-  ] as const) {
-    // HD-3: como mucho AUTO_TAGS_PER_FIELD etiquetas por campo y de ≤AUTO_TAG_LABEL_MAX caracteres; el resto
-    // queda solo en el texto libre (que se guarda completo). Sin esto, "a,b,c,…" creaba un Tag global por ítem.
-    const labels = (text ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter((l) => l && l.length <= AUTO_TAG_LABEL_MAX)
-      .slice(0, AUTO_TAGS_PER_FIELD);
-    for (const label of labels) {
-      const s = slugify(label);
-      // S13x: "Kinesiología" escrito como grupo muscular no crea ni vincula el
-      // tag de disciplina (mismo motivo que en `ensureTag`).
-      if (!s || isReservedTagSlug(s)) continue;
-      await prisma.tag.upsert({ where: { slug: s }, create: { slug: s, label, kind }, update: {} });
-      if (!autoTagSlugs.includes(s)) autoTagSlugs.push(s);
-    }
-  }
+  const autoTagSlugs = await upsertAutoTags(input.muscleGroups, input.equipment);
   // HD-3: los slugs elegidos tampoco pueden vincular un tag de disciplina (el combo nunca los ofrece; por RPC sí
   // llegaban y el ejercicio quedaba filtrado como Kine/Osteo).
   const pickedTagSlugs = (input.tagSlugs ?? []).filter((s) => !isReservedTagSlug(s));
@@ -514,6 +671,9 @@ async function createExerciseImpl(raw: {
         muscleGroups: input.muscleGroups?.trim() || null,
         cues: input.cues?.trim() || null,
         instructions: input.instructions?.trim() || null,
+        videoUrl: video.url,
+        defaultWeightGrams: input.defaultWeightGrams ?? null,
+        defaultRestSeconds: input.defaultRestSeconds ?? null,
         kind: input.kind ?? "EXERCISE",
         // Practitioner-authored exercises always belong to their tenant
         // — the global catalog is curated centrally.
@@ -541,5 +701,241 @@ async function createExerciseImpl(raw: {
       return { ok: false, error: "Ya existe un ejercicio con ese nombre." };
     }
     return { ok: false, error: "No pudimos crear el ejercicio." };
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// F1 · REQ3 mínimo (EJ-EX, §A.5; C-EJ1, C-EJ3, C-EJ5, C-EJ12): editar y archivar los ejercicios PROPIOS.
+//
+// Cadena (C-EJ3): `getActor` → `writableError` → módulo `ejercicios` → rol (`canEditOwnExercises`: Titular o
+// Profesional, el co-titular entra como Profesional; D-EJ-1) → zod → `runWithRls` con `where: { tenantId }` a mano
+// (en prod la conexión es BYPASSRLS: el `tenantId` del WHERE es la única barrera, y es lo que deja a los globales
+// —`tenantId` NULL, de Plataforma— fuera de alcance). Un global o un propio de otro consultorio dan «no encontrado»:
+// no se distingue «existe pero no es tuyo» de «no existe». Audit en la tx, solo ids y NOMBRES de campo (C-EJ12).
+// ──────────────────────────────────────────────────────────────────────
+
+type EditFail = { ok: false; error: string; fieldErrors?: Record<string, string[]> };
+const editFail = (error: string): EditFail => ({ ok: false, error });
+
+/** Los cortes previos a zod, en el orden de C-EJ3. `null` = puede seguir. */
+async function ownExerciseGateError(actor: Awaited<ReturnType<typeof getActor>>): Promise<string | null> {
+  const ro = writableError(actor);
+  if (ro) return ro;
+  if (!modulesFor(actor.entitlements).has("ejercicios")) return moduleDeniedCopy(actor.entitlements, "ejercicios");
+  // `getMemberAccess` da null en soporte de Plataforma (no es miembro): falla cerrado.
+  if (!canEditOwnExercises(await getMemberAccess(actor))) return EXERCISE_EDIT_COPY.forbidden;
+  return null;
+}
+
+function revalidateExercise(tenantId: string, slug: string) {
+  revalidatePath("/biblioteca");
+  revalidatePath(`/biblioteca/${slug}`);
+  revalidatePath("/terapia-manual");
+  revalidateTag(cacheTags.exercises(tenantId));
+  revalidateTag(cacheTags.exerciseFacets(tenantId));
+}
+
+/** `""` / solo espacios → null (como el alta); los textos se guardan recortados. */
+const textOrNull = (v: string | null | undefined) => (v == null ? null : v.trim() || null);
+
+const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+export async function updateOwnExercise(
+  input: UpdateOwnExerciseInput
+): Promise<ActionResult<UpdateOwnExerciseResult>> {
+  return withReadOnlyResult(() => updateOwnExerciseImpl(input));
+}
+
+async function updateOwnExerciseImpl(input: UpdateOwnExerciseInput): Promise<ActionResult<UpdateOwnExerciseResult>> {
+  const actor = await getActor();
+  const gateErr = await ownExerciseGateError(actor);
+  if (gateErr) return editFail(gateErr);
+  const parsed = UpdateOwnExerciseSchema.safeParse(input);
+  if (!parsed.success) {
+    const fieldErrors = parsed.error.flatten().fieldErrors as Record<string, string[]>;
+    const first = Object.values(fieldErrors).flat().find(Boolean);
+    return { ok: false, error: first ?? EXERCISE_EDIT_COPY.invalid, fieldErrors };
+  }
+  const p = parsed.data;
+  const video = p.videoUrl === undefined ? null : normalizeExerciseVideoUrl(p.videoUrl);
+  if (video && !video.ok) return { ok: false, error: video.error, fieldErrors: { videoUrl: [video.error] } };
+  const tenantId = actor.tenantId;
+
+  // Lectura previa (sin lock): decide «no encontrado» / «archivado» / stale ANTES de escribir tags globales, y da los
+  // valores actuales para auditar solo lo que cambia de verdad. El CAS de abajo vuelve a exigir todo en el UPDATE.
+  const current = await runWithRls(tenantId, (tx) =>
+    tx.exercise.findFirst({
+      where: { id: p.id, tenantId },
+      select: {
+        slug: true,
+        name: true,
+        description: true,
+        difficulty: true,
+        defaultSets: true,
+        defaultReps: true,
+        equipment: true,
+        muscleGroups: true,
+        cues: true,
+        instructions: true,
+        videoUrl: true,
+        defaultWeightGrams: true,
+        defaultRestSeconds: true,
+        archivedAt: true,
+        updatedAt: true,
+        tags: { select: { tag: { select: { slug: true, kind: true } } } },
+      },
+    })
+  );
+  if (!current) return editFail(EXERCISE_EDIT_COPY.notFound);
+  if (current.archivedAt) return editFail(EXERCISE_EDIT_COPY.archived);
+  if (current.updatedAt.getTime() !== new Date(p.expectedUpdatedAt).getTime()) return editFail(EXERCISE_EDIT_COPY.stale);
+
+  // Solo lo que cambia (el audit lista estos nombres; un campo reenviado igual no es un cambio).
+  const next = {
+    name: p.name,
+    description: p.description === undefined ? undefined : textOrNull(p.description),
+    difficulty: p.difficulty,
+    defaultSets: p.defaultSets,
+    defaultReps: p.defaultReps,
+    equipment: p.equipment === undefined ? undefined : textOrNull(p.equipment),
+    muscleGroups: p.muscleGroups === undefined ? undefined : textOrNull(p.muscleGroups),
+    cues: p.cues === undefined ? undefined : textOrNull(p.cues),
+    instructions: p.instructions === undefined ? undefined : textOrNull(p.instructions),
+    videoUrl: video?.ok ? video.url : undefined,
+    defaultWeightGrams: p.defaultWeightGrams,
+    defaultRestSeconds: p.defaultRestSeconds,
+  };
+  const data: Prisma.ExerciseUpdateManyMutationInput = {};
+  const fields: string[] = [];
+  for (const [k, v] of Object.entries(next) as [keyof typeof next, unknown][]) {
+    if (v === undefined || v === current[k]) continue;
+    (data as Record<string, unknown>)[k] = v;
+    fields.push(k);
+  }
+
+  // Etiquetas (misma regla que el alta): `tagSlugs` presente = conjunto elegido COMPLETO ∪ automáticas del texto
+  // (el nuevo si vino, si no el actual); ausente = quedan, y si cambió el texto se SUMAN las automáticas nuevas.
+  // Los tags DISCIPLINE no se tocan nunca (los cura Plataforma; un propio no debería tenerlos).
+  const textChanged = fields.includes("muscleGroups") || fields.includes("equipment");
+  const currentSlugs = current.tags.filter((t) => t.tag.kind !== "DISCIPLINE").map((t) => t.tag.slug);
+  let desiredSlugs: string[] | null = null;
+  if (p.tagSlugs !== undefined || textChanged) {
+    // Global y fuera de la tx (ver `upsertAutoTags`): solo el texto NUEVO crea tags; los del texto actual ya existen
+    // desde el alta (y si no, se vinculan solo los que existan).
+    await upsertAutoTags(
+      fields.includes("muscleGroups") ? next.muscleGroups : null,
+      fields.includes("equipment") ? next.equipment : null,
+    );
+    const auto = [
+      ...autoTagItems(next.muscleGroups !== undefined ? next.muscleGroups : current.muscleGroups),
+      ...autoTagItems(next.equipment !== undefined ? next.equipment : current.equipment),
+    ].map((t) => t.slug);
+    const picked = p.tagSlugs !== undefined ? p.tagSlugs.filter((x) => !isReservedTagSlug(x)) : currentSlugs;
+    desiredSlugs = [...new Set([...picked, ...auto])];
+  }
+
+  try {
+    const out = await runWithRls(tenantId, async (tx): Promise<ActionResult<UpdateOwnExerciseResult>> => {
+      let tagsChanged = false;
+      let resolved: { id: string; slug: string }[] = [];
+      if (desiredSlugs) {
+        resolved = desiredSlugs.length
+          ? await tx.tag.findMany({ where: { slug: { in: desiredSlugs }, kind: { not: "DISCIPLINE" } }, select: { id: true, slug: true } })
+          : [];
+        tagsChanged = !sameSet(currentSlugs, resolved.map((r) => r.slug));
+      }
+      if (fields.length === 0 && !tagsChanged) {
+        // Nada para guardar: no se mueve la versión ni se audita (un «Guardar» sin cambios no es un evento).
+        return { ok: true, data: { id: p.id, slug: current.slug, version: current.updatedAt.toISOString() } };
+      }
+      // CAS (REQ3): el WHERE repite todo lo que se chequeó afuera; 0 filas = alguien lo cambió/archivó en el medio.
+      // `updatedAt` explícito: con solo etiquetas cambiadas `data` quedaría vacío y la versión no se movería.
+      const cas = await tx.exercise.updateMany({
+        where: { id: p.id, tenantId, archivedAt: null, updatedAt: new Date(p.expectedUpdatedAt) },
+        data: { ...data, updatedAt: new Date() },
+      });
+      if (cas.count !== 1) {
+        const now = await tx.exercise.findFirst({ where: { id: p.id, tenantId }, select: { archivedAt: true } });
+        return editFail(!now ? EXERCISE_EDIT_COPY.notFound : now.archivedAt ? EXERCISE_EDIT_COPY.archived : EXERCISE_EDIT_COPY.stale);
+      }
+      if (tagsChanged) {
+        // `ExerciseTag` no tiene RLS: se toca SOLO después del CAS, que probó que el ejercicio es de este consultorio.
+        const keep = resolved.map((r) => r.id);
+        await tx.exerciseTag.deleteMany({
+          where: { exerciseId: p.id, tagId: { notIn: keep }, tag: { kind: { not: "DISCIPLINE" } } },
+        });
+        if (keep.length) {
+          await tx.exerciseTag.createMany({
+            data: keep.map((tagId) => ({ exerciseId: p.id, tagId })),
+            skipDuplicates: true,
+          });
+        }
+        fields.push("tags");
+      }
+      const row = await tx.exercise.findFirstOrThrow({ where: { id: p.id, tenantId }, select: { updatedAt: true } });
+      await auditInTx(tx, {
+        tenantId,
+        actorId: actor.userId,
+        action: "exercise.update",
+        entity: "Exercise",
+        entityId: p.id,
+        payload: { fields },
+      });
+      return { ok: true, data: { id: p.id, slug: current.slug, version: row.updatedAt.toISOString() } };
+    });
+    if (out.ok) revalidateExercise(tenantId, current.slug);
+    return out;
+  } catch (e) {
+    const ro = readOnlyFailure(e);
+    if (ro) return ro;
+    // 23514 = CHECK `Exercise_f1_defaults_check` de M31 (no debería llegar: zod usa los mismos rangos). Prisma lo
+    // devuelve como error desconocido con el SQLSTATE en el texto, que nunca se muestra.
+    if (e instanceof Error && /23514|check constraint/i.test(e.message)) return editFail(EXERCISE_EDIT_COPY.outOfRange);
+    return editFail(EXERCISE_EDIT_COPY.generic);
+  }
+}
+
+/**
+ * Archivar un propio (soft delete, D-PP-20: un ejercicio compartido o usado en planes no se borra). Sale de la
+ * biblioteca, del portal y del link público (los dos exigen `archivedAt` NULL); los planes y compartidos viejos lo
+ * siguen referenciando. Sin CAS: archivar no pisa ningún contenido, y «ya estaba archivado» es el único choque.
+ */
+export async function archiveOwnExercise(input: ArchiveOwnExerciseInput): Promise<ActionResult<{ id: string }>> {
+  return withReadOnlyResult(() => archiveOwnExerciseImpl(input));
+}
+
+async function archiveOwnExerciseImpl(input: ArchiveOwnExerciseInput): Promise<ActionResult<{ id: string }>> {
+  const actor = await getActor();
+  const gateErr = await ownExerciseGateError(actor);
+  if (gateErr) return editFail(gateErr);
+  const parsed = ArchiveOwnExerciseSchema.safeParse(input);
+  if (!parsed.success) return editFail(EXERCISE_EDIT_COPY.invalid);
+  const { id } = parsed.data;
+  const tenantId = actor.tenantId;
+  try {
+    const out = await runWithRls(tenantId, async (tx): Promise<ActionResult<{ id: string }> & { slug?: string }> => {
+      const res = await tx.exercise.updateMany({
+        where: { id, tenantId, archivedAt: null },
+        data: { archivedAt: new Date() },
+      });
+      const row = await tx.exercise.findFirst({ where: { id, tenantId }, select: { slug: true } });
+      if (!row) return editFail(EXERCISE_EDIT_COPY.notFound);
+      if (res.count !== 1) return editFail(EXERCISE_EDIT_COPY.alreadyArchived);
+      await auditInTx(tx, {
+        tenantId,
+        actorId: actor.userId,
+        action: "exercise.archive",
+        entity: "Exercise",
+        entityId: id,
+      });
+      return { ok: true, data: { id }, slug: row.slug };
+    });
+    if (!out.ok) return out;
+    if (out.slug) revalidateExercise(tenantId, out.slug);
+    return { ok: true, data: out.data };
+  } catch (e) {
+    const ro = readOnlyFailure(e);
+    if (ro) return ro;
+    return editFail(EXERCISE_EDIT_COPY.generic);
   }
 }

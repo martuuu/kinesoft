@@ -3,13 +3,28 @@
  * `lib/portal-nav.ts`). Tipos puros. Solo lo que el paciente necesita para hacer el ejercicio en su casa: nada de notas
  * del profesional ni datos del plan más allá del título.
  */
+import type { GalleryImage } from "@/lib/exercise-images-types";
+
 export type PortalExerciseDTO = {
   name: string;
   sets: number;
   reps: number;
   durationSeconds: number | null;
   instructions: string | null;
+  /**
+   * F1 (EJ-PORT, C-EJ11): el VIDEO del ejercicio, que va como bloque aparte debajo de la galería: el primer VIDEO o
+   * YOUTUBE subido del global, o el YouTube de la ficha (nocookie). Desde F1 nunca es `image` (las imágenes van en
+   * `gallery`); el tipo conserva `image` para no romper a los consumidores de antes. Misma regla que
+   * `PortalSharedExerciseDTO.media` (EJ-K: «con galería, `media` queda para el video»).
+   */
   media: { kind: "image" | "video" | "youtube"; url: string } | null;
+  /**
+   * F1 (EJ-PORT): TODAS las imágenes del ejercicio en orden, firmadas a 600 s (C-EJ4). `[]` = sin galería.
+   *   - Propio (`ExerciseImage`): por `position`, con las medidas reales de la fila.
+   *   - Global (`ExerciseMedia` IMAGE/GIF): por `order`; la tabla no guarda medidas → el 4:5 nominal del marco
+   *     (`PORTAL_NOMINAL_GALLERY_SIZE`), que solo reserva el lugar.
+   */
+  gallery: GalleryImage[];
 };
 
 /** `null` = no hay plan activo con ejercicios (la página muestra el vacío, no un error). */

@@ -69,6 +69,9 @@ const ROLE_EQ_ALLOW: Record<string, number> = {
   // CF4 PNK (D-CF4-2): «Paciente nuevo» va al Titular principal (OWNER) y al co-titular; es el destinatario del push,
   // no un permiso (`isPatientOwnerRecipient`).
   "lib/push-events-logic.ts": 1,
+  // F1 W1-REV (D-EJ-1): editar los ejercicios PROPIOS e imágenes = Titular (atienda o no), Profesional o co-titular
+  //   (`canEditOwnExercises`). Es contenido de la biblioteca, no HC: no depende de `clinical.read` ni de atender.
+  "lib/exercises-types.ts": 1,
   // CT-INT (CF3b, H4): 0 (era 1): los titulares de los consultorios bloqueados salen de `canExportTenantData`.
   "app/(app)/configuracion/page.tsx": 0,
   "app/(app)/pacientes/[id]/page.tsx": 2,

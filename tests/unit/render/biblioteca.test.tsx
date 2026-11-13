@@ -41,6 +41,9 @@ const ex = (over: Partial<ExerciseRow> & { id: string }): ExerciseRow => ({
   isFavourite: false,
   conditionsCount: 0,
   conditions: [],
+  imageCount: 0,
+  defaultWeightGrams: null,
+  defaultRestSeconds: null,
   ...over,
 });
 
@@ -96,6 +99,20 @@ describe("[PF1.2] Biblioteca", () => {
     expect(html).not.toMatch(/outline:\s*none/);
     expect(html).not.toMatch(/[⭐🔒✓]/u);
     expect(html).toContain(">Mío<");
+  });
+
+  it("[F1-INT1] insignia «N fotos» solo con imágenes propias (singular y plural)", () => {
+    const html = render({
+      items: [
+        ex({ id: "a" }),
+        ex({ id: "b", isPrivate: true, imageCount: 1 }),
+        ex({ id: "c", isPrivate: true, imageCount: 4 }),
+      ],
+    });
+    expect(html).toContain(">1 foto<");
+    expect(html).toContain(">4 fotos<");
+    // Sin imágenes no hay chip (ni «0 fotos»).
+    expect(render()).not.toMatch(/\d+ fotos?</);
   });
 
   it("maniobras: copy propio en el alta y el buscador", () => {

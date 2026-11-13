@@ -686,6 +686,13 @@ function ExerciseCard({
         )}
         <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
           {ex.kind === "MANUAL_THERAPY" && <Tag tone="lime">Maniobra</Tag>}
+          {/* F1 (EJ-EX): fotos de los pasos de un ejercicio propio (`imageCount` solo cuenta `ExerciseImage`; un
+              global da 0), así se ve de un vistazo cuál ya está armado para compartir. */}
+          {ex.imageCount > 0 && (
+            <Tag tone="soft">
+              {ex.imageCount} foto{ex.imageCount === 1 ? "" : "s"}
+            </Tag>
+          )}
           {/* EV0: `isBasic` ya no decide visibilidad (un Kine base no ve
               globales), así que el chip "Básico" no significaba nada. Lo que no
               es propio viene del catálogo de la plataforma (desde Consultorio, PL-1d). */}

@@ -177,8 +177,9 @@ describe.skipIf(!RUN)("portal · ejercicios del plan (S24e)", () => {
               instructions: "- Apretá los glúteos\n- Subí despacio",
               // ES4-D6: ejercicio propio con un link que no es YouTube → sin media (nunca el videoUrl crudo).
               media: null,
+              gallery: [],
             },
-            { name: "Plancha", sets: 2, reps: 1, durationSeconds: 30, instructions: null, media: null },
+            { name: "Plancha", sets: 2, reps: 1, durationSeconds: 30, instructions: null, media: null, gallery: [] },
           ],
         },
       ],

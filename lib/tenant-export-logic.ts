@@ -217,6 +217,9 @@ export const EXPORT_FIELDS = {
   customExercises: [
     "id", "slug", "name", "description", "videoUrl", "difficulty", "defaultSets", "defaultReps", "durationSeconds",
     "instructions", "equipment", "muscleGroups", "cues", "kind", "isBasic", "archivedAt", "createdAt",
+    // F1 (M31, EJ-EX-H2): peso/descanso por defecto y la versión del CAS. Las imágenes (`ExerciseImage`, filas y
+    // bytes de Storage) NO se exportan todavía: van con F1b (decisión abierta en f1-hallazgos).
+    "updatedAt", "defaultWeightGrams", "defaultRestSeconds",
   ],
   customConditions: [
     "id", "cie10", "slug", "name", "summary", "contra", "severity", "recoveryWeeksMin", "recoveryWeeksMax",

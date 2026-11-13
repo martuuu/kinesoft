@@ -1,5 +1,6 @@
-import type { ExerciseKind, TagKind } from "@prisma/client";
+import type { ExerciseKind, Role, TagKind } from "@prisma/client";
 import { DISCIPLINE_TAG_SLUGS } from "@/lib/plans-constants";
+import { parseYouTubeUrl } from "@/lib/youtube";
 
 export type ExerciseRow = {
   id: string;
@@ -23,7 +24,98 @@ export type ExerciseRow = {
   isFavourite: boolean;
   conditionsCount: number;
   conditions: { slug: string; name: string; relation: string }[];
+  /**
+   * F1 (EJ-EX, §A.5): cuántas imágenes 4:5 tiene (solo los propios: `ExerciseImage`; un global da 0). Alimenta la
+   * insignia «N fotos» de la grilla (D-F1: las portadas en la grilla quedaron para F1b; firmar N URLs por tarjeta en
+   * una lista de hasta 1000 filas era caro y no hacía falta para elegir).
+   */
+  imageCount: number;
+  /** F1: defaults de un propio (C-EJ5); se precargan al compartir. null = sin valor. */
+  defaultWeightGrams: number | null;
+  defaultRestSeconds: number | null;
 };
+
+// ─── F1 · REQ3 mínimo (EJ-EX, §A.5): editar y archivar los propios ─────────────────────────────────────────────────
+
+/**
+ * C-EJ3 / D-EJ-1: quién edita y archiva un ejercicio PROPIO (y sus imágenes): Titular (OWNER) o Profesional
+ * (PRACTITIONER, que incluye al co-titular: `grantCoOwner` solo existe sobre PRACTITIONER, CHECK de M23). Afuera la
+ * Secretaria (ASSISTANT), Facturación (BILLING) y el Administrador/a (ADMIN, que desde §20.17 no atiende: la biblioteca
+ * es una superficie clínica). `null` = soporte de Plataforma o actor demo (sin membresía): falla cerrado.
+ * Pura y apta para cliente: la usa la UI para mostrar «Editar» y EJ-IMG para el mismo gate de las imágenes.
+ */
+export function canEditOwnExercises(m: { role: Role; grantCoOwner?: boolean } | null | undefined): boolean {
+  if (!m) return false;
+  return m.role === "OWNER" || m.role === "PRACTITIONER";
+}
+
+/** C-EJ5: rangos de los defaults del propio = CHECK `Exercise_f1_defaults_check` de M31 (23514 si no). */
+export const EXERCISE_DEFAULT_WEIGHT_GRAMS_MAX = 300_000;
+export const EXERCISE_DEFAULT_REST_SECONDS_MAX = 900;
+
+/**
+ * C-EJ1: el video de un propio es SOLO YouTube y se guarda en forma canónica (`https://www.youtube.com/watch?v=<id>`),
+ * nunca el texto que pegó el profesional: el portal y el link público arman el iframe desde ese id (`youtubeId` de
+ * lib/exercise-media-internal.ts lee esta forma) y un texto libre no tiene que llegar a un `src`. El parser es el de
+ * las Pantallas (`parseYouTubeUrl`, lib/youtube.ts): estricto con el host y el esquema. Solo un VIDEO (o un vivo ya
+ * grabado, que también es un id de 11): una lista o el vivo de un canal no son «el video del ejercicio».
+ * `""`/`null`/solo espacios = sin video (en la edición, borra el que había).
+ */
+export type ExerciseVideoResult = { ok: true; url: string | null } | { ok: false; error: string };
+
+export const EXERCISE_VIDEO_COPY = {
+  notVideo: "Pegá el link de un video de YouTube (no de una lista ni de un canal).",
+} as const;
+
+export function normalizeExerciseVideoUrl(raw: string | null | undefined): ExerciseVideoResult {
+  if (raw == null || (typeof raw === "string" && raw.trim() === "")) return { ok: true, url: null };
+  const parsed = parseYouTubeUrl(raw);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  if (parsed.media.kind !== "VIDEO" && parsed.media.kind !== "LIVE") return { ok: false, error: EXERCISE_VIDEO_COPY.notVideo };
+  return { ok: true, url: `https://www.youtube.com/watch?v=${parsed.media.ref}` };
+}
+
+/**
+ * Entrada de `updateOwnExercise` (parche: un campo AUSENTE no se toca; `null` o `""` en uno opcional lo borra).
+ * `expectedUpdatedAt` = `version` de la lectura (`getExercise`): CAS sobre `Exercise.updatedAt` (M31).
+ * `tagSlugs` presente = el conjunto COMPLETO de etiquetas elegidas (reemplaza; se le suman las automáticas del texto
+ * de grupo muscular / equipamiento, como en el alta). Ausente = las etiquetas quedan (y si cambió ese texto, se suman
+ * las automáticas nuevas). El nombre se edita pero el `slug` NO cambia: es la URL del detalle y puede estar en links.
+ * `kind` no se edita (movería el ejercicio entre Biblioteca y Terapia manual).
+ */
+export type UpdateOwnExerciseInput = {
+  id: string;
+  expectedUpdatedAt: string;
+  name?: string;
+  description?: string | null;
+  difficulty?: number;
+  defaultSets?: number | null;
+  defaultReps?: number | null;
+  equipment?: string | null;
+  muscleGroups?: string | null;
+  cues?: string | null;
+  instructions?: string | null;
+  videoUrl?: string | null;
+  defaultWeightGrams?: number | null;
+  defaultRestSeconds?: number | null;
+  tagSlugs?: string[];
+};
+
+export type ArchiveOwnExerciseInput = { id: string };
+
+/** Respuesta de editar: `version` es el nuevo token del CAS (para encadenar otra edición sin recargar). */
+export type UpdateOwnExerciseResult = { id: string; slug: string; version: string };
+
+export const EXERCISE_EDIT_COPY = {
+  invalid: "Revisá los datos del ejercicio.",
+  forbidden: "Solo el Titular o un profesional pueden editar los ejercicios del consultorio.",
+  notFound: "No encontramos ese ejercicio. Solo se pueden editar los ejercicios propios del consultorio.",
+  archived: "Ese ejercicio está archivado. Actualizá la página.",
+  alreadyArchived: "Ese ejercicio ya estaba archivado. Actualizá la página.",
+  stale: "Alguien cambió este ejercicio mientras lo editabas. Actualizá la página para ver la versión actual.",
+  outOfRange: "Revisá el peso y el descanso: hay un valor fuera de rango.",
+  generic: "No pudimos guardar el ejercicio. Probá de nuevo en un momento.",
+} as const;
 
 export type ExerciseFilters = {
   q?: string;
