@@ -213,6 +213,10 @@ model Tenant {
   patientImportBatches    PatientImportBatch[]
   // F1 M31 (bc_ejercicios): imágenes 4:5 de los ejercicios PROPIOS (CASCADE con el consultorio).
   exerciseImages          ExerciseImage[]
+  // BC2 M32 (bc_hc_por_registro, ADR-046): permisos clínicos y resúmenes por autor. RESTRICT (la HC no se borra en
+  // cascada con el consultorio: la baja es lógica).
+  clinicalAccessGrants    ClinicalAccessGrant[]
+  clinicalSummaries       PatientClinicalSummary[]
 
   @@index([slug])
 }
@@ -623,6 +627,15 @@ model Practitioner {
   revenueSharesReceived PractitionerRevenueShare[] @relation("RevenueShareReceiver")
   // BC1 M30: lotes de importación que asignan sus pacientes a este profesional (FK compuesta, RESTRICT).
   importBatchesAssigned PatientImportBatch[]
+  // BC2 M32 (bc_hc_por_registro, ADR-046, C-HCR2): la HC es de cada AUTOR. Permisos que dio (autor del registro, el
+  // responsable del plan o el que se fue, en CUSTODY) y que recibió (destinatario), su resumen por paciente, los archivos
+  // de los que es autor y las sesiones que escribió o confirmó (C-HCR6). Todo RESTRICT (la baja del profesional es lógica).
+  grantsAuthored        ClinicalAccessGrant[]    @relation("ClinicalGrantAuthor")
+  grantsReceived        ClinicalAccessGrant[]    @relation("ClinicalGrantGrantee")
+  clinicalSummaries     PatientClinicalSummary[]
+  filesAuthored         PatientFile[]            @relation("PatientFileAuthor")
+  sessionsAuthored      Session[]                @relation("SessionClinicalAuthor")
+  sessionsConfirmed     Session[]                @relation("SessionClinicalConfirmedBy")
 
   @@unique([tenantId, userId])
   @@unique([id, tenantId], map: "Practitioner_id_tenantId_key") // EV2 M9: destino de FK compuesta
@@ -651,6 +664,9 @@ model Patient {
   phone         String?
   dateOfBirth   DateTime?
   documentId    String?  // DNI
+  // BC2 M32 (ADR-046): `notes`, `diagnosisTitle` y `diagnosisNote` quedan CONGELADAS desde M32 — las lee solo el export
+  // completo del consultorio (C-HCR8). El texto clínico pasó a PatientClinicalSummary, uno por AUTOR (backfill G2: al a
+  // cargo). Se borran en una tanda contract futura; nada nuevo las escribe ni las lee.
   notes         String?
   // Patient-level "active diagnosis" — a short mini-title + a longer note the
   // kine sets once and that auto-fills every NEW turno (Booking.title /
@@ -726,6 +742,9 @@ model Patient {
   // PP M27: ejercicios compartidos fuera del plan y pedidos de vínculo del portal (FKs compuestas por tenant, CASCADE).
   exerciseShares       PatientExerciseShare[]
   portalLinkRequests   PortalLinkRequest[]
+  // BC2 M32: permisos clínicos sobre el paciente y su resumen por autor (FKs compuestas por tenant, RESTRICT).
+  clinicalGrants       ClinicalAccessGrant[]
+  clinicalSummaries    PatientClinicalSummary[]
 
   // Uniqueness within a tenant. On PostgreSQL a composite UNIQUE treats
   // NULLs as distinct, so this enforces "no duplicate VALUE" while still
@@ -758,6 +777,10 @@ model Patient {
 //
 // Audit trail lives in AuditEvent (action: patient.share / patient.unshare).
 // sharedById records who granted the access.
+//
+// BC2 M32 (ADR-046): CONGELADA desde M32. El backfill G3 la pasó a ClinicalAccessGrant AUTHOR (source PATIENT_SHARE: «la HC
+// del profesional a cargo, compartida con X», decisión 9 de Martin); el código de BC2 ya no la escribe ni la lee (un test
+// estático lo prohíbe) y se borra en una tanda contract futura.
 model PatientShare {
   id              String   @id @default(cuid())
   tenantId        String
@@ -801,11 +824,96 @@ model PatientFile {
   category    PatientFileCategory @default(OTHER)
   description String?
   createdAt   DateTime @default(now())
+  // BC2 M32 (C-HCR2): AUTOR clínico del archivo (Practitioner del MISMO consultorio: FK compuesta, RESTRICT). NULL = sin
+  // autor: lo ve solo el export completo hasta una custodia (PA-13). Backfill G1: quien subió, si atiende o se fue; si no,
+  // el profesional a cargo (si atiende o se fue); si no, NULL.
+  authorPractitionerId String?
 
   patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  author  Practitioner? @relation("PatientFileAuthor", fields: [authorPractitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "PatientFile_author_tenant_fkey")
+  // BC2 M32: «Compartida con…» (grants FILE). RESTRICT: un archivo compartido no se borra en duro (D-HCR-7).
+  grants  ClinicalAccessGrant[]
 
+  @@unique([id, tenantId, patientId], map: "PatientFile_id_tenantId_patientId_key") // BC2 M32: destino de la FK del grant FILE
   @@index([tenantId])
   @@index([patientId])
+  @@index([authorPractitionerId])
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// BC2 M32 (bc_hc_por_registro, ADR-046, plan §34.5; decisiones 1 y 7-10 de Martin del 10-nov): HC POR REGISTRO.
+// Lo clínico es de cada AUTOR y se comparte a mano: «Solo yo» por default o «Compartida con…», y el atajo «Compartir mi HC
+// con X». Una sola tabla para todos los permisos y un resumen (notas + diagnóstico activo) por autor y paciente.
+// TEXT + CHECK (sin enums), FKs COMPUESTAS al consultorio y al paciente (prod es BYPASSRLS: las FK son la barrera), únicos
+// PARCIALES de vivos, trigger que rechaza DELETE/TRUNCATE (también al owner) y deja solo revocar una vez. Drift aceptado:
+// ver «BC2 M32: DRIFT ACEPTADO» al final.
+// ═════════════════════════════════════════════════════════════════════
+
+// Un permiso clínico. `scope` (CHECK ClinicalAccessGrant_scope_check): AUTHOR = el atajo «Compartir mi HC con X» (todo lo
+// del autor sobre el paciente, lo cargado y lo que venga); NOTE / FILE = «Compartida con…» de UNA raíz de HC / un archivo
+// (las enmiendas, revisiones y documentos heredan de la raíz); PLAN = seguir el plan (el equipo: responsable ∪ PLAN);
+// CUSTODY = transferencia de la HC de quien se fue (un custodio vivo por paciente y autor). `source` (CHECK
+// ClinicalAccessGrant_source_check): MANUAL | PATIENT_SHARE (backfill de PatientShare, sin quién) | PLAN_HANDOFF (cambio de
+// responsable, D-HCR-3) | CUSTODY_TRANSFER. Nace vivo; se REVOCA (`revokedAt` + quién + `revokeReason` ∈ MANUAL |
+// REVOKE_ALL | SUPERSEDED | CUSTODY_ENDED) una sola vez y nunca se borra (trigger clinical_access_grant_guard: los
+// mensajes P0001 son contrato, K-GRANT los mapea a copy). El destinatario tiene que ATENDER en el consultorio (C-HCR10).
+model ClinicalAccessGrant {
+  id                    String    @id @default(cuid())
+  tenantId              String
+  patientId             String
+  scope                 String    // AUTHOR | NOTE | FILE | PLAN | CUSTODY (CHECK)
+  authorPractitionerId  String    // de quién es lo compartido (PLAN: el responsable; CUSTODY: el que se fue)
+  granteePractitionerId String
+  noteId                String?   // NOTE: una RAÍZ viva del mismo autor (trigger)
+  fileId                String?   // FILE: un archivo del mismo autor (trigger)
+  programId             String?   // PLAN
+  source                String    // MANUAL | PATIENT_SHARE | PLAN_HANDOFF | CUSTODY_TRANSFER (CHECK)
+  createdByUserId       String?   // sin FK (rastro); NULL solo en el backfill de PatientShare
+  createdAt             DateTime  @default(now())
+  revokedAt             DateTime?
+  revokedByUserId       String?   // sin FK (rastro)
+  revokeReason          String?   // MANUAL | REVOKE_ALL | SUPERSEDED | CUSTODY_ENDED (CHECK)
+
+  tenant  Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "ClinicalAccessGrant_tenantId_fkey")
+  patient Patient           @relation(fields: [patientId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "ClinicalAccessGrant_patient_tenant_fkey")
+  author  Practitioner      @relation("ClinicalGrantAuthor", fields: [authorPractitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "ClinicalAccessGrant_author_tenant_fkey")
+  grantee Practitioner      @relation("ClinicalGrantGrantee", fields: [granteePractitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "ClinicalAccessGrant_grantee_tenant_fkey")
+  note    ClinicalNote?     @relation(fields: [noteId, tenantId, patientId], references: [id, tenantId, patientId], onDelete: Restrict, onUpdate: NoAction, map: "ClinicalAccessGrant_note_fkey")
+  file    PatientFile?      @relation(fields: [fileId, tenantId, patientId], references: [id, tenantId, patientId], onDelete: Restrict, onUpdate: NoAction, map: "ClinicalAccessGrant_file_fkey")
+  program TreatmentProgram? @relation(fields: [programId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "ClinicalAccessGrant_program_tenant_fkey")
+  // La FK compuesta (programId, patientId) → TreatmentProgram(id, patientId) "ClinicalAccessGrant_program_patient_fkey"
+  // (el plan es del MISMO paciente), los 5 únicos parciales de vivos, el índice parcial del resolver y el trigger: solo en
+  // el SQL (drift aceptado).
+
+  @@index([tenantId, patientId])
+  @@index([authorPractitionerId])
+  @@index([noteId])
+  @@index([fileId])
+  @@index([programId])
+}
+
+// Notas y diagnóstico activo de un paciente POR AUTOR (C-HCR2: lo ve el autor, su custodio y a quien le compartió su HC
+// con el atajo AUTHOR). Reemplaza a Patient.notes / diagnosisTitle / diagnosisNote (congeladas). Uno por (consultorio,
+// paciente, autor). `source` ∈ APP | M32_BACKFILL (CHECK). Mismos topes que el zod (CHECK PatientClinicalSummary_text_check:
+// 4000 / 80 / 2000, sin blancos solos). Los textos vacíos van NULL.
+model PatientClinicalSummary {
+  id                   String   @id @default(cuid())
+  tenantId             String
+  patientId            String
+  authorPractitionerId String
+  notes                String?
+  diagnosisTitle       String?
+  diagnosisNote        String?
+  source               String   @default("APP") // APP | M32_BACKFILL (CHECK)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "PatientClinicalSummary_tenantId_fkey")
+  patient Patient      @relation(fields: [patientId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "PatientClinicalSummary_patient_tenant_fkey")
+  author  Practitioner @relation(fields: [authorPractitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "PatientClinicalSummary_author_tenant_fkey")
+
+  @@unique([tenantId, patientId, authorPractitionerId], map: "PatientClinicalSummary_patient_author_key")
+  @@index([authorPractitionerId])
 }
 
 // Same human (one Supabase identity) can be a patient at multiple clinics.
@@ -1973,6 +2081,8 @@ model TreatmentProgram {
   // (programId, tenantId) y (programId, patientId) no se modelan (drift aceptado).
   onlineCharges     OnlineCharge[]
   chargeAllocations OnlineChargeAllocation[]
+  // BC2 M32: «Seguir el plan con…» y el traspaso de responsable (grants PLAN, FK compuesta por consultorio, RESTRICT).
+  grants            ClinicalAccessGrant[]
 
   @@unique([tenantId, idempotencyKey], map: "TreatmentProgram_tenantId_idempotencyKey_key")
   // Destinos de las FKs compuestas (Booking_plan_tenant_fkey, Booking_plan_patient_fkey,
@@ -2054,9 +2164,23 @@ model Session {
   priceCents   Int?      // la cuota: fuente de la verdad de la plata (I6)
   archivedAt   DateTime?
   updatedAt    DateTime  @default(now()) @updatedAt
+  // BC2 M32 (C-HCR6): autor de lo CLÍNICO de la sesión (notas, dolor, esfuerzo, notas de ejercicios) y confirmación del
+  // suplente: lo que escribe un profesional que no es del equipo del plan queda «Pendiente de confirmar» hasta que lo
+  // confirma el responsable o un miembro del equipo (nunca él mismo). CHECKs Session_clinical_author_check (los 3 juntos)
+  // y Session_clinical_confirm_check; quién confirmó: los 2 juntos, con fecha; fecha sin quién = confirmada por el
+  // backfill (PA-2). Session no tiene tenantId: las FKs son simples y el trigger session_clinical_guard exige que autor y
+  // confirmante sean del consultorio DEL PLAN. Drift aceptado.
+  clinicalAuthorPractitionerId      String?
+  clinicalAuthorUserId              String?   // sin FK (rastro)
+  clinicalAuthoredAt                DateTime?
+  clinicalConfirmedAt               DateTime?
+  clinicalConfirmedByUserId         String?   // sin FK (rastro)
+  clinicalConfirmedByPractitionerId String?
 
   program      TreatmentProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
   practitioner Practitioner     @relation(fields: [practitionerId], references: [id])
+  clinicalAuthor      Practitioner? @relation("SessionClinicalAuthor", fields: [clinicalAuthorPractitionerId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "Session_clinicalAuthor_fkey")
+  clinicalConfirmedBy Practitioner? @relation("SessionClinicalConfirmedBy", fields: [clinicalConfirmedByPractitionerId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "Session_clinicalConfirmedBy_fkey")
   exercises    SessionExercise[]
   bookings     Booking[]
   evaScores    EvaScore[]
@@ -2073,6 +2197,8 @@ model Session {
   @@index([completedAt])
   // M10 (PF-M): FK sin índice (ON DELETE del profesional).
   @@index([practitionerId])
+  // BC2 M32: FK sin índice. El parcial Session_hcr_pending_idx (programId) WHERE autor NOT NULL AND sin confirmar es drift.
+  @@index([clinicalAuthorPractitionerId])
 }
 
 model SessionExercise {
@@ -2173,6 +2299,8 @@ model ClinicalNote {
   revisions  ClinicalNoteRevision[]
   // FC M14: lo compartido con el paciente (solo de raíces; anular la raíz lo revoca en la base).
   documents  PatientDocument[]
+  // BC2 M32: «Compartida con…» (grants NOTE, solo sobre una raíz viva del mismo autor; FK compuesta, RESTRICT).
+  grants     ClinicalAccessGrant[]
 
   @@unique([tenantId, idempotencyKey], map: "ClinicalNote_tenantId_idempotencyKey_key")
   // Destinos de FK compuesta (revisión y enmienda).
@@ -4072,3 +4200,20 @@ model PatientImportRow {
 //       search_path fijo) y los triggers "Patient_import_guard" (BEFORE UPDATE OF assignedPractitionerId, archivedAt)
 //       y "Booking_import_autoassign" (AFTER INSERT OR UPDATE OF patientId; escribe Patient y AuditEvent).
 //   • RLS ENABLE + FORCE de las 2 tablas y sus policies <Tabla>_tenant_isolation.
+
+// BC2 M32: DRIFT ACEPTADO (NO borrar si `migrate diff` / `migrate dev` lo propone; migrate dev prohibido, AGENTS §4.3):
+//   • ClinicalAccessGrant: únicos PARCIALES de vivos ClinicalAccessGrant_{author,note,file,plan,custody}_live_key
+//       (WHERE scope = … AND revokedAt IS NULL) y el índice parcial ClinicalAccessGrant_grantee_live_idx
+//       (tenantId, granteePractitionerId, patientId) WHERE revokedAt IS NULL; la FK compuesta
+//       ClinicalAccessGrant_program_patient_fkey (programId, patientId) → TreatmentProgram(id, patientId).
+//   • Session_hcr_pending_idx (programId) WHERE clinicalAuthorPractitionerId IS NOT NULL AND clinicalConfirmedAt IS NULL.
+//   • Booking_hcr_mine_idx (tenantId, practitionerId, patientId) WHERE patientId IS NOT NULL AND status <> 'CANCELLED'
+//       («tiene un turno no cancelado conmigo», C-HCR1).
+//   • CHECKs: ClinicalAccessGrant_{scope,source,parties,revoke}_check, PatientClinicalSummary_{source,text}_check,
+//       Session_clinical_{author,confirm}_check y PatientExerciseShare_revoked_no_code_check (F1 EJ-MIG-H1: revocado ⇒
+//       sin link público).
+//   • Funciones clinical_access_grant_guard() y session_clinical_guard() (INVOKER, search_path fijo) y los triggers
+//       "ClinicalAccessGrant_guard" (BEFORE INSERT OR UPDATE OR DELETE), "ClinicalAccessGrant_no_truncate" y
+//       "Session_clinical_guard" (BEFORE INSERT OR UPDATE OF clinicalAuthorPractitionerId, clinicalConfirmedByPractitionerId,
+//       programId).
+//   • RLS ENABLE + FORCE de ClinicalAccessGrant y PatientClinicalSummary y sus policies <Tabla>_tenant_isolation.

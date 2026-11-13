@@ -14,8 +14,8 @@
 > (`c288e5d`); M22, M23 y M24, el 05-nov con el push de CF3 + CF3b. Esta sección y las «Mxx en prod» son la referencia
 > técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push de T3..PV (archivada).
 
-- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 58.**
-- **Pendientes en prod: 6**, en este orden (timestamp):
+- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 59.**
+- **Pendientes en prod: 7**, en este orden (timestamp):
   - **M25** `20261109120000_cf4_version_servicios_avisos` (tanda CF4: versión de `Service` para el lock optimista y
     avisos al celular por persona). Paso a paso en «M25 en prod».
   - **M26** `20261110120000_cf5_cobros_imputacion` (tanda CF5: imputar un cobro online a otro turno y motivo de
@@ -42,10 +42,17 @@
     `CHECK ("revokedAt" IS NULL OR "publicCode" IS NULL)` en `PatientExerciseShare` (AUDIT «Ronda F1», EJ-MIG-H1) va en
     **M32** (W0 de BC2), con su precheck; no en M31, ya aplicada con su checksum. La migración aditiva de BC1 (trigger
     `Booking_reject_import_undone` + índice, ZA-2/REP-PERF-1) queda **diferida al cierre del Bloque C** (decisión 1).
+  - **M32** `20261114120000_bc_hc_por_registro` (Bloque C, BC2 «HC por registro», ADR-046, rama `dev-bloque-c`:
+    `ClinicalAccessGrant` —un permiso clínico por fila, no se borra nunca—, `PatientClinicalSummary` —notas y diagnóstico
+    por autor—, autor de cada archivo, autor y confirmación del suplente en `Session`, `Booking_hcr_mine_idx` y el CHECK de
+    F1 «revocado ⇒ sin link»; **con backfills**: PatientShare → grants AUTHOR, resúmenes del a cargo, autor de archivos y
+    sesiones). Aditiva. Va **después de M31**, en el mismo `db:prod:deploy` que las que sigan pendientes, **fuera del
+    horario del turnero** y con el **mensaje a TMP mandado antes** (números de R2 del `--pre`). El código de BC2 se pushea
+    recién al cerrar Z. Paso a paso en «M32 en prod».
   **M29** queda reservada (reintegro parcial del plan, P1) y el Bloque C arranca en M30. Numeración del Bloque C
   (13-nov): **M30** Importar (BC1) · **M31** `bc_ejercicios` (F1) · **M32** HC por registro (BC2) · **M33** cargos por
   ausencia (BC3) · **M34+** Archivados (BC4). Cadena: **M25 → M26 → M27 →
-  M28 → M30 → M31**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
+  M28 → M30 → M31 → M32**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
   en el mismo `db:prod:deploy`.
   **PP cerrado en develop (12-nov, `9128c60`..`449cf95`; M27 y M28 commiteadas, sin push).**
   **Paso 0, ANTES del push (decisión de Martin, 12-nov): Node 22.** Vercel › Project Settings › General › Node.js
@@ -138,6 +145,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261111130000_pp_cobro_plan` (**M28**) | MIG2 (PP, ola PP-W0b, sola) | **commiteada (`87ac7f6`, sin push), aplicada solo en el Docker local (11-nov)**. sha256 de `migration.sql` = `fc1c278d7b00bb62404abb0451be813573be1c3beaf00ecea0c307100f080f60`. Aditiva, una tx, `lock_timeout` 5 s, sin backfill, sin enums, **no reescribe ninguna tabla** (relfilenode de Booking, OnlineCharge, TreatmentProgram y BookingPaymentPolicy igual antes y después; `planPaymentMode` con `atthasmissing = t`). Objetos: `BookingPaymentPolicy.planPaymentMode` TEXT NOT NULL DEFAULT 'PER_BOOKING' + CHECK, `TreatmentProgram.paymentMode` TEXT NULL + CHECK, `OnlineCharge.programId` + CHECK de forma + FK simple + 2 compuestas + parcial de la FK + único parcial de un link vivo por plan, tabla `OnlineChargeAllocation` (12 columnas, 2 CHECK, 7 FK —3 compuestas—, 4 índices, RLS ENABLE + FORCE + policy de tenant, guard con turno y cobro FOR UPDATE antes de sumar los topes, sin DELETE/TRUNCATE, y trigger de sincronía), `booking_online_deposit_total()` (md5 `40aac19d9ccfab7cd393c97b71bd7a4c`), `booking_resync_online_deposit()` (`ce09ea3b6d9dede7cbd65be4cf2b5551`), `online_charge_allocation_guard()` (`920b47025ffda766d43a00e954cc4588`), `online_charge_allocation_sync_booking()` (`1e85d39d65ea4c14a4bde6feaa93e82e`) y las 2 de OnlineCharge reemplazadas: `online_charge_guard()` (`ddcd83cd52ae33d928347750557def83`) y `online_charge_sync_booking()` (`e5e6d1b006f420cbf53121e995bc0806`). Drift aceptado: las 5 FK compuestas (lo único que `migrate diff` propone por M28), los 2 parciales, los CHECK, funciones y triggers, ENABLE/FORCE y la policy. Verificada objeto por objeto (catálogo con psql + `tests/integration/pp-mig2.test.ts` `[PP-MIG2-1..9]`, 3 roles; `--post` del precheck en verde, `[PP-MIG2-10]`); `migrate status` al día (56); `guard:isolation` con la tabla en la categoría por defecto. Orden: «M28 en prod» |
 | `20261112120000_bc_import_pacientes` (**M30**) | IMP-MIG (BC1, ola W0, sola) | **commiteada en `20938e4` (rama `dev-bloque-c`, sin push) y aplicada solo en el Docker local; re-verificada objeto por objeto en el gate ZG de BC1 (13-nov)**. sha256 de `migration.sql` = `6f7b849b1bac16eaadc7943490298149f815e30950dae85bf95113f76a533210` (SQL literal de `wip-20/bc-design-imp.md` §A con nombres explícitos de PK/FK y el `createdAt` del audit en UTC). Una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (los 3 DEFAULT constantes de `Patient` con `atthasmissing = t`). Objetos: tablas `PatientImportBatch` (único PARCIAL `_open_key`: un lote DRAFT/COMMITTING/UNDOING por consultorio) y `PatientImportRow` (staging con PHI en reposo), las dos con RLS ENABLE + FORCE + policy de tenant; en `Patient` `sex`, `otherPhones` / `otherEmails` (TEXT[] ≤ 5), `importBatchId` (FK compuesta RESTRICT), `externalSource` / `externalId`, `autoAssignOnFirstBooking`, `archivedReason`; 12 CHECK, 4 FK (3 compuestas), el único de EXPRESIÓN + parcial `Patient_tenantId_documentIdNorm_key` (`patient_dni_norm`, solo vivos), parciales `Patient_tenantId_external_key` (único, con archivados), `_importBatchId_idx`, `_missingDni_idx`, índices comunes `_email_idx` / `_phone_idx`; **DROP de `Patient_tenantId_email_key` y `_phone_key`** (decisión 3 de Martin, excepción aprobada); `patient_dni_norm()` (IMMUTABLE, md5 `9fbb7726e3a6f9a86d859db9d3aaeea6`), `patient_import_guard()` (`e6d7046cff01d93755eca003b95a46c6`) y `booking_import_autoassign()` (`bd59bfc8a42c1d0fbb6dc305f36e048f`), INVOKER con `search_path` fijo, con los triggers `Patient_import_guard` y `Booking_import_autoassign`. Drift aceptado: el de expresión, los parciales, CHECKs, funciones y triggers, ENABLE/FORCE y las 2 policies (`migrate diff` no propone nada por M30). Verificada objeto por objeto (catálogo con psql + `tests/integration/imp-mig.test.ts` `[IMP-MIG1..12]`, 3 roles; `--post` del precheck en verde, `[IMP-MIG12]`); `migrate status` al día (57); `guard:isolation` con las 2 tablas en la categoría por defecto. Orden: «M30 en prod» |
 | `20261113120000_bc_ejercicios` (**M31**) | EJ-MIG (F1, ola W0, sola) | **aplicada solo en el Docker local (13-nov), commiteada en `6378c44` (rama `dev-bloque-c`), sin push**. sha256 de `migration.sql` = `36b002291205aaeed98adc36729acd88446576cdde8511ff760a84e32a5fe8c0` (SQL literal de `wip-20/bc-design-f1.md` §B con cabecera). Una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (`Exercise.updatedAt` DEFAULT CURRENT_TIMESTAMP con `atthasmissing = t`). Objetos: tabla `ExerciseImage` (imágenes 4:5 de ejercicios PROPIOS; RLS ENABLE + FORCE + `ExerciseImage_tenant_isolation`; FK compuesta `ExerciseImage_exercise_tenant_fkey` → `Exercise(id, tenantId)` CASCADE; 6 CHECK: posición 0..9, JPEG/PNG, 320..4096 px, ≤ 2 MiB, epígrafe, prefijo de la clave de Storage; único **DIFERIBLE** `ExerciseImage_exercise_position_key`); en `Exercise` `updatedAt`, `defaultWeightGrams`, `defaultRestSeconds` (CHECK `Exercise_f1_defaults_check`) y el único `Exercise_id_tenantId_key`; en `PatientExerciseShare` `weightGrams`, `restSeconds`, `publicCode` (base58 de 12, único `PatientExerciseShare_publicCode_key`) y `publicCodeIssuedAt` (CHECK `_f1_prescription_check` y `_public_code_check`). El guard de M27 no se toca (no lista columnas). Drift aceptado: el único diferible (lo único que `migrate diff` propone borrar por M31), los CHECK, ENABLE/FORCE y la policy. Verificada objeto por objeto (catálogo con psql + `tests/integration/ej-m31.test.ts` `[EJ-MIG1..10]`, 3 roles; `--post` del precheck en verde); `migrate status` al día (58); `guard:isolation` con `ExerciseImage` en la categoría por defecto. Orden: «M31 en prod» |
+| `20261114120000_bc_hc_por_registro` (**M32**) | HCR-MIG (BC2, ola W0, sola) | **aplicada solo en el Docker local (13-nov), sin commit (lo hace Martin) y sin push**. sha256 de `migration.sql` = `5614da9c2afdf70b28a94d9a5c4c47c885e558120dccc5228134b822819f3cc3` (SQL literal de `wip-20/bc-design-hcr.md` §B, con cabecera). Una tx, `lock_timeout` 5 s, sin enums, sin GRANT, sin DROP, sin SET NOT NULL; no reescribe ninguna tabla (columnas nuevas NULL sin DEFAULT). Objetos: tablas `ClinicalAccessGrant` (4 CHECK, 8 FK RESTRICT compuestas por consultorio y paciente, 5 únicos parciales de vivos + el parcial del resolver, trigger `ClinicalAccessGrant_guard` + `_no_truncate`) y `PatientClinicalSummary` (2 CHECK, 3 FK, único por autor), ambas con RLS ENABLE + FORCE + policy de tenant; `PatientFile.authorPractitionerId` (FK compuesta) + único `(id, tenantId, patientId)`; 6 columnas de `Session` (2 CHECK, 2 FK, trigger `Session_clinical_guard`, índice + parcial `Session_hcr_pending_idx`); `Booking_hcr_mine_idx` (parcial); `PatientExerciseShare_revoked_no_code_check` (F1). Backfills sobre los datos del Docker = lo que dijo el `--pre`: 0 grants (R1), 1 resumen (R5), 0 archivos con autor (R4), 17 sesiones con autor y 0 confirmadas por el backfill (R7). Drift aceptado: lo único que `migrate diff` propone por M32 es borrar la FK `ClinicalAccessGrant_program_patient_fkey`. Verificada objeto por objeto (catálogo con psql + `tests/integration/hcr-mig.test.ts` `[HCR-MIG1..15]`, 3 roles; `--post` del precheck en verde con `post.M32.backfill` fila por fila); `migrate status` al día (59); `guard:isolation` con las 2 tablas en la categoría por defecto (sin cambios en el guard). Orden: «M32 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -1930,6 +1938,145 @@ el PATH (`export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"`).
    los 3 CHECK y los 2 únicos: **pierde las imágenes cargadas** (y los objetos de Storage quedan huérfanos), los links y
    las indicaciones de peso/descanso; no se hace sin backup y sin decisión de Martin.
 
+**M32 en prod (HCR-MIG, BC2 · HC por registro, 14-nov; ADR-046).** ⚠️ **Migración nueva**
+(`20261114120000_bc_hc_por_registro`, sola en su ola W0; rama `dev-bloque-c`). **Aditiva, con backfills.** Compatible con
+el código de prod previo: nadie lee ni escribe lo nuevo, las columnas nuevas nacen NULL y `PatientShare` y
+`Patient.notes/diagnosis*` quedan intactas (desde M32 se las considera **congeladas**: las lee solo el export completo y el
+código de BC2 ya no las escribe). **Va después de M31, fuera del horario del turnero y con el mensaje a TMP mandado ANTES**
+(paso 2). Si M25..M31 ya están en prod, va sola en su `db:prod:deploy`; si no, al final del mismo («… → M31 → M32»).
+**El push del código de BC2 va recién después de cerrar Z** (entre W1 y Z, `full` cambia de significado antes de que todos
+los lectores filtren). Diseño: `wip-20/bc-design-hcr.md` §B + contratos C-HCR1..10. Objetos:
+- **`ClinicalAccessGrant`** (por tenant, ENABLE + FORCE + `ClinicalAccessGrant_tenant_isolation`): UN permiso clínico por
+  fila. `scope` AUTHOR (atajo «Compartir mi HC con…») | NOTE | FILE («Compartida con…» de una raíz / un archivo) | PLAN
+  (seguir el plan) | CUSTODY (transferencia de quien se fue); `source` MANUAL | PATIENT_SHARE | PLAN_HANDOFF |
+  CUSTODY_TRANSFER. 4 CHECK de forma, origen, partes y revocación; 8 FK (todas RESTRICT; compuestas al paciente, al autor,
+  al destinatario, a la ficha y al archivo **del mismo paciente**, y al plan por consultorio y por paciente); 5 únicos
+  **parciales** de vivos + el parcial del resolver; trigger `ClinicalAccessGrant_guard` + `_no_truncate`
+  (`clinical_access_grant_guard()`, INVOKER, `search_path` fijo): **no se borra nunca** (también al owner), nace vivo, se
+  revoca una sola vez, la identidad es inmutable, NOTE solo sobre una raíz viva del mismo autor, FILE solo de un archivo
+  del mismo autor y el destinatario **atiende** en el consultorio (C-HCR10).
+- **`PatientClinicalSummary`** (por tenant, ENABLE + FORCE + policy): notas y diagnóstico activo POR AUTOR; único
+  `(tenantId, patientId, authorPractitionerId)`; CHECK de los topes del zod (4000 / 80 / 2000, sin blancos solos).
+- **`PatientFile.authorPractitionerId`** (FK compuesta al profesional del consultorio, RESTRICT) + único
+  `(id, tenantId, patientId)` (destino del grant FILE) + índice.
+- **`Session`**: 6 columnas de autor clínico y confirmación del suplente, 2 CHECK, 2 FK simples (Session no tiene
+  tenantId) y el trigger `Session_clinical_guard` (`session_clinical_guard()`: autor y confirmante del consultorio DEL
+  PLAN), creado DESPUÉS de su backfill; índice + parcial `Session_hcr_pending_idx`.
+- **`Booking_hcr_mine_idx`** (parcial, «tiene un turno no cancelado conmigo», C-HCR1).
+- **`PatientExerciseShare_revoked_no_code_check`** (F1, EJ-MIG-H1, decisión de Martin del 13-nov): revocado ⇒ sin link.
+  VALIDADO en el acto (no NOT VALID + VALIDATE: dentro de la tx el lock dura igual hasta el COMMIT).
+- **Backfills** (con los MISMOS filtros que el trigger: una fila que el trigger rechace abortaría todo): G1 autor de cada
+  archivo (quien subió, si atiende o se fue; si no, el a cargo; si no, NULL = solo el export completo); G2 un resumen
+  por paciente con texto, del a cargo; G3 cada `PatientShare` → grant AUTHOR «HC del a cargo, compartida con X»
+  (decisión 9); G4 autor de cada sesión con contenido clínico (notas, dolor, esfuerzo, notas de ejercicios) y, la de un
+  suplente de un plan no legacy, **confirmada por el backfill** (fecha, sin quién; PA-2).
+Drift aceptado (si `migrate dev` / `migrate diff` los propone borrar, no se acepta): los 6 parciales de
+`ClinicalAccessGrant`, `Session_hcr_pending_idx`, `Booking_hcr_mine_idx`, la FK `ClinicalAccessGrant_program_patient_fkey`
+(es lo único que `migrate diff --from-url … --to-schema-datamodel` propone por M32), los 9 CHECK, las 2 funciones y los 3
+triggers, ENABLE/FORCE y las 2 policies. sha256 de `migration.sql` =
+`5614da9c2afdf70b28a94d9a5c4c47c885e558120dccc5228134b822819f3cc3`.
+**Locks (todos hasta el COMMIT):** **ACCESS EXCLUSIVE** sobre `PatientFile` (ADD COLUMN, único, FK y el UPDATE de G1),
+**SHARE ROW EXCLUSIVE** sobre `Tenant`, `Patient`, `Practitioner`, `ClinicalNote` y `TreatmentProgram` (FKs de las
+tablas nuevas), **ACCESS EXCLUSIVE** sobre `Session` (ADD COLUMN + CHECK + FK, el UPDATE de G4 y el trigger), **SHARE**
+sobre `Booking` (el índice, sin CONCURRENTLY: Prisma corre la migración en una tx, PA-7) y **ACCESS EXCLUSIVE** sobre
+`PatientExerciseShare` (el CHECK, que recorre la tabla). Mientras corre (segundos con el volumen de TMP) no se pueden
+crear ni mover turnos, ni cargar sesiones, archivos o fichas: **fuera del horario del turnero** (el turnero público
+también escribe `Booking`). `pre.activity.locks` mira además `PatientFile`, `Session` y `ClinicalNote`.
+**Si cae por `lock_timeout` (`55P03`) o por deadlock (`40P01`):** la tx vuelve atrás ENTERA (no queda nada a medias:
+ni columnas, ni tablas, ni backfills) y Prisma la deja como fallida (P3009). Entonces: `npm run db:prod:precheck --
+--pre` otra vez (mirá `pre.activity.locks` / `pre.activity.longTx`: quién tenía el lock) → `migrate resolve
+--rolled-back 20261114120000_bc_hc_por_registro` (§2.4) → reintentar `db:prod:deploy` en un horario sin uso. Sin backup
+nuevo (no cambió nada).
+**Orden, sin saltear:** `db:prod:precheck -- --pre` → **mensaje a TMP** → `db:prod:backup` → `db:prod:deploy` →
+`db:prod:precheck -- --post` (inmediatamente) → push del código de BC2 (después de Z) → QA «HCR» con usuarios de TMP. Con
+`KINESOFT_CONFIRM_PROD=<ref>` delante de los dos precheck y el `pg_dump` ≥ 17 en el PATH.
+1. **Precheck** (`--pre`, solo lectura). Gates (FAIL frena): `pre.state.M32` PASS «pendiente»; `pre.M32.absent` PASS;
+   `pre.M32.lastMigration` PASS («última = 20261113120000_bc_ejercicios», o la anterior a la primera pendiente);
+   `pre.M32.targets` PASS (los 5 destinos de FK compuesta, `app_current_tenant_id()`, `gen_random_uuid()` y el md5 del
+   guard de M27 = `3ad298a29db9125dbc126a950df19d1e`); **`pre.M32.revokedWithCode` = 0** y **`pre.M32.summaryLengths` = 0**.
+   Informativos (PASS con los números: **copialos**, el `--post` los vuelve a contar): `pre.M32.sessionTenant` (se espera 0;
+   WARN si no), **R1** `pre.M32.R1.shares` (PatientShare → grants AUTHOR esperados y por qué no los demás), **R2**
+   `pre.M32.R2.lostRoots` (los números del mensaje a TMP), **R3** `sharedView`, **R4** `files`, **R5** `summaries`, **R6**
+   `legacyPlans`, **R7** `substitutes`, **R8** `foreignDiagnosis`, **R9** `departed` (candidatos a custodia).
+   - **`pre.M32.revokedWithCode` > 0:** NO se arregla desde la app (el guard de M27 congela todo lo revocado). Decide
+     Martin: **(a)** limpiar esos links con el trigger apagado un instante, en UNA tx con el owner (los ids los da el
+     precheck; es un dato que ya no se ve: el resolver público pide `revokedAt IS NULL`):
+     ```sql
+     BEGIN;
+     ALTER TABLE "PatientExerciseShare" DISABLE TRIGGER "PatientExerciseShare_guard";
+     UPDATE "PatientExerciseShare" SET "publicCode" = NULL, "publicCodeIssuedAt" = NULL
+      WHERE "revokedAt" IS NOT NULL AND "publicCode" IS NOT NULL;      -- = el número del precheck
+     ALTER TABLE "PatientExerciseShare" ENABLE TRIGGER "PatientExerciseShare_guard";
+     COMMIT;
+     ```
+     o **(b)** sacar el CHECK de M32 (cambia el checksum: va con un commit nuevo y su `post.M32.checks` ajustado).
+   - **`pre.M32.summaryLengths` > 0:** acortar el texto de esas fichas (ids en el precheck) antes del deploy.
+   A mano (solo lectura):
+   ```sql
+   SELECT to_regclass('public."ClinicalAccessGrant"'), to_regclass('public."PatientClinicalSummary"');   -- NULL, NULL
+   SELECT count(*) FROM "PatientExerciseShare" WHERE "revokedAt" IS NOT NULL AND "publicCode" IS NOT NULL;   -- 0
+   SELECT count(*) FROM "Patient" WHERE char_length(notes) > 4000 OR char_length("diagnosisTitle") > 80
+       OR char_length("diagnosisNote") > 2000;                                                               -- 0
+   SELECT count(*) FROM "PatientShare";                                       -- = R1 total (el --post da el mismo)
+   SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+    ORDER BY finished_at DESC LIMIT 1;   -- 20261113120000_bc_ejercicios (o la anterior a la primera pendiente)
+   ```
+2. **Mensaje a TMP, ANTES del deploy** (lo manda Martin; completar con R2 por profesional —id → nombre lo pone Martin,
+   el precheck nunca imprime nombres— y con R3 si tienen «Consultorio común»):
+   > Hola. Esta noche, fuera del horario de turnos, actualizamos Consultorio Online. Cambia quién ve la historia clínica:
+   > - **La historia clínica es de quien la escribe.** Cada profesional ve sus fichas, archivos y notas; las de otro
+   >   profesional, solo si se las comparte.
+   > - **El Titular deja de ver la historia clínica de los demás** (sigue viendo los datos de todos los pacientes:
+   >   contacto, cobertura y turnos). Hoy, por ejemplo: [R2 por profesional: «Fulano deja de ver N fichas de M pacientes»].
+   > - **Lo que ya compartieron sigue compartido:** si alguien tenía compartido un paciente, sigue viendo la historia
+   >   clínica del profesional a cargo de ese paciente (la de otros profesionales, solo si se la comparten).
+   > - **Cada profesional a cargo deja de ver lo que otros escribieron de sus pacientes**, salvo que se lo compartan.
+   > - **«Todo el consultorio» ahora comparte solo los datos de los pacientes**, no la historia clínica.
+   > - Para que otro profesional vea tu historia clínica de un paciente: en el paciente, «Compartir mi HC con…»; o una
+   >   ficha sola, con «Compartida con…».
+   > - No se borra nada: el export completo del consultorio sigue teniendo toda la historia clínica.
+   > Cualquier duda, escribime.
+3. **Backup:** `npm run db:prod:backup`.
+4. **Deploy de la migración:** `npm run db:prod:deploy` (aplica M32, o las pendientes en orden) → `npm run
+   db:prod:status` → «Database schema is up to date!». Entre el deploy y el push nadie comparte ni deja de compartir
+   pacientes (el código viejo escribe `PatientShare` y no los grants: lo detecta el `--post`).
+5. **Postcheck** (`--post`, inmediatamente): PASS en `post.migrate.status`, `post.migrate.checksums` (M12..M32),
+   `post.grants.app` (las 2 tablas nuevas para `kinesoft_app` / `kinesoft_service`), `post.M32.objects`,
+   `post.M32.columns`, `post.M32.checks` («9 CHECK validados · definiciones = las del SQL de M32 · las 2 tablas con sus 6
+   CHECK y ninguno de más»), `post.M32.fks` (14, exactas), `post.M32.indexes` («20 índices válidos y exactos; 9 únicos; 8
+   parciales»), `post.M32.triggers`, `post.M32.functions` (md5 `19ae10fce7c359096467f7d53d2f868f` y
+   `31240be8e592f0c730a6cee1c32976d8`, INVOKER), `post.M32.rls` y `post.M32.revokedWithCode` («0 · CHECK validado»), y
+   **`post.M32.backfill`**: fila por fila sobre lo que existía al aplicar M32 (cada PatientShare con su grant, cada ficha
+   con texto con su resumen y el mismo texto, cada archivo y cada sesión con el autor de la regla); los totales tienen que
+   ser los de R1 / R5 / R4 (ramas 1-3) / R7 del `--pre`. **FAIL** = el backfill no es el del repo o algo cambió después del
+   deploy: no pushees, pegá la salida. **WARN** «grants vivos sin su PatientShare» = alguien dejó de compartir con el código
+   viejo: revocalos (`revokedAt`, `revokedByUserId`, `revokeReason = 'MANUAL'`; nunca DELETE). Como en M24..M31, las
+   definiciones se comparan contra el texto del Postgres 16 del Docker. A mano:
+   ```sql
+   SELECT conname, convalidated FROM pg_constraint
+    WHERE conrelid IN ('"ClinicalAccessGrant"'::regclass, '"PatientClinicalSummary"'::regclass)
+       OR conname IN ('Session_clinical_author_check','Session_clinical_confirm_check',
+                      'PatientExerciseShare_revoked_no_code_check','PatientFile_author_tenant_fkey',
+                      'Session_clinicalAuthor_fkey','Session_clinicalConfirmedBy_fkey') ORDER BY 1;  -- 25 filas (con las 2 PK), todas t
+   SELECT tgname, tgenabled FROM pg_trigger WHERE NOT tgisinternal
+      AND tgrelid IN ('"ClinicalAccessGrant"'::regclass, '"Session"'::regclass);                     -- 3 filas, O
+   SELECT source, scope, count(*) FROM "ClinicalAccessGrant" GROUP BY 1, 2;   -- PATIENT_SHARE/AUTHOR = R1
+   SELECT source, count(*) FROM "PatientClinicalSummary" GROUP BY 1;          -- M32_BACKFILL = R5
+   SELECT count(*) FROM "PatientFile" WHERE "authorPractitionerId" IS NOT NULL;                        -- R4 ramas 1-3
+   SELECT count(*), count("clinicalConfirmedAt") FROM "Session" WHERE "clinicalAuthorPractitionerId" IS NOT NULL; -- R7
+   SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261114120000_bc_hc_por_registro';
+   -- 5614da9c2afdf70b28a94d9a5c4c47c885e558120dccc5228134b822819f3cc3
+   ```
+6. **Push** (Martin) del código de BC2, después de Z. Nada en Supabase ni en Vercel **por M32**.
+7. **QA «HCR»** con usuarios de TMP (QA.md, lo escribe DOC).
+8. **Rollback:** revertir el código sin tocar M32 (el código viejo ignora las tablas y columnas nuevas y sigue leyendo
+   `PatientShare` y `Patient.notes/diagnosis*`, que M32 no tocó). ⚠️ Lo que el código viejo **no** ve: los grants creados
+   después del push (vuelve el modelo de antes: Titular y «Consultorio común» ven todo), los resúmenes escritos por autor
+   después del push (el viejo lee los congelados de `Patient`) y las confirmaciones de suplente. Sacar M32 = migración nueva
+   con DROP de las 2 tablas (el trigger rechaza TRUNCATE y DELETE: hay que dropear el trigger antes), las 7 columnas, los
+   CHECK, los índices y las 2 funciones: **pierde los permisos y los resúmenes por autor**; no se hace sin backup y sin
+   decisión de Martin.
+
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.
 1. **Antes del deploy (solo lectura):**
@@ -2147,10 +2294,11 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 41 | `20261111130000_pp_cobro_plan` | M28: PP cobro por plan — modo de cobro del plan en el portal (`BookingPaymentPolicy.planPaymentMode` DEFAULT `PER_BOOKING`, solo catálogo; `TreatmentProgram.paymentMode`), pago del plan como link FREE con `OnlineCharge.programId` (CHECK de forma, FK simple + 2 compuestas, un link vivo por plan), `OnlineChargeAllocation` (asignación de ese pago a turnos del plan de cualquier profesional, write-once, RLS por tenant; el crédito del plan es derivado) y `onlineDepositCents` = señas + asignaciones con una sola función; 5 CHECK, 10 FK, 2 parciales, 4 funciones nuevas + 2 reemplazadas, 3 triggers | MIG2 (PP-W0b) — **ver «M28 en prod»** · ⏳ pendiente en prod |
 | 42 | `20261112120000_bc_import_pacientes` | M30: BC1 importar pacientes — staging `PatientImportBatch` / `PatientImportRow` (RLS de tenant), DNI único normalizado (`patient_dni_norm`, índice de expresión + parcial, solo vivos), en `Patient` sexo, contactos extra, lote, id externo, marca de auto-asignación y motivo de archivo; trigger que asigna el primer turno de un importado común; **email y teléfono dejan de ser únicos** (DROP de los 2 únicos) | IMP-MIG (BC1) — **ver «M30 en prod»** · ⏳ pendiente en prod |
 | 43 | `20261113120000_bc_ejercicios` | M31: F1 ejercicios — imágenes 4:5 de ejercicios propios (`ExerciseImage`, RLS de tenant, FK compuesta a `Exercise(id, tenantId)`, único de posición DIFERIBLE), `Exercise.updatedAt` (lock optimista) y peso/descanso por defecto, peso/descanso y link público (`publicCode`) en `PatientExerciseShare` | EJ-MIG (F1) — **ver «M31 en prod»** · ⏳ pendiente en prod |
+| 44 | `20261114120000_bc_hc_por_registro` | M32: BC2 HC por registro — `ClinicalAccessGrant` (permisos clínicos AUTHOR/NOTE/FILE/PLAN/CUSTODY, nunca se borran, se revocan una vez; FKs compuestas, únicos parciales de vivos, trigger), `PatientClinicalSummary` (notas y diagnóstico por autor), autor de `PatientFile`, autor y confirmación del suplente en `Session` (trigger), `Booking_hcr_mine_idx` y el CHECK de F1 «revocado ⇒ sin link»; backfills PatientShare → AUTHOR, resúmenes, archivos y sesiones | HCR-MIG (BC2) — **ver «M32 en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49) y **#35 (M22), #36 (M23) y #37 (M24)**
-desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26), #40 (M27), #41 (M28), #42 (M30) y #43 (M31) son las pendientes**. Local: 58 (`migrate status` al día).
+desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26), #40 (M27), #41 (M28), #42 (M30), #43 (M31) y #44 (M32) son las pendientes**. Local: 59 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**

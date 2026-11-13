@@ -299,11 +299,14 @@ describe.skipIf(!RUN)("EJ-PUB · link público del ejercicio compartido (/e/<cod
       return { exId, ...(await share(T, p, exId)) };
     };
 
-    // Revocado SIN limpiar el código (lo que la base deja pasar, EJ-MIG-H1): el resolver es la segunda barrera.
+    // Revocado (como XS: limpia el código en el mismo UPDATE). Desde M32 la base exige «revocado ⇒ sin link»
+    // (PatientExerciseShare_revoked_no_code_check, EJ-MIG-H1): un revocado que conserve el código ya no puede existir, así
+    // que el código viejo queda como uno «que existió» y tiene que dar lo mismo que uno desconocido.
     const revoked = await mk(K, pK);
     await db.$executeRaw`UPDATE "PatientExerciseShare" SET "revokedAt" = GREATEST(now(), "sharedAt"),
-      "revokedByUserId" = ${K.userId}, "updatedAt" = GREATEST(now(), "sharedAt") WHERE id = ${revoked.id}`;
-    expect((await db.patientExerciseShare.findUniqueOrThrow({ where: { id: revoked.id } })).publicCode).toBe(revoked.code);
+      "revokedByUserId" = ${K.userId}, "updatedAt" = GREATEST(now(), "sharedAt"), "publicCode" = NULL, "publicCodeIssuedAt" = NULL
+      WHERE id = ${revoked.id}`;
+    expect((await db.patientExerciseShare.findUniqueOrThrow({ where: { id: revoked.id } })).publicCode).toBeNull();
 
     // Archivado después de compartir (el guard de M27 no mira el ejercicio en un UPDATE de él).
     const archived = await mk(K, pK);

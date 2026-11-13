@@ -5,9 +5,11 @@
  * `c288e5d`, M22..M24 (CF3 + CF3b) con el push de CF3 (05-nov), y las pendientes son **M25** (CF4,
  * `cf4_version_servicios_avisos`, 09-nov, sin push todavía), **M26** (CF5, `cf5_cobros_imputacion`, 10-nov), **M27**
  * (PP, `pp_portal_paciente`, 11-nov), **M28** (PP, `pp_cobro_plan`, 11-nov), **M30** (BC1, `bc_import_pacientes`,
- * 12-nov; M29 reservada) y **M31** (F1, `bc_ejercicios`, 13-nov): el `--pre` exige que M12..M24 estén PRESENTES
- * (aplicadas con su checksum y con sus objetos) y corre los prechecks de M25, M26, M27, M28, M30 y M31 (cada uno se
- * saltea si su migración ya está aplicada); el `--post` verifica las 18 objeto por objeto.
+ * 12-nov; M29 reservada), **M31** (F1, `bc_ejercicios`, 13-nov) y **M32** (BC2, `bc_hc_por_registro`, 14-nov: HC por
+ * registro, con backfills): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus objetos) y
+ * corre los prechecks de M25, M26, M27, M28, M30, M31 y M32 (cada uno se saltea si su migración ya está aplicada; los de
+ * M32 traen además los números R1-R9 del mensaje a TMP); el `--post` verifica las 19 objeto por objeto (y los backfills de
+ * M32 fila por fila).
  *
  * Por qué existe: hasta T5 cada migración tenía su bloque de SQL suelto en el RUNBOOK y Martin lo copiaba a mano en el
  * SQL editor de Supabase, uno por uno, comparando a ojo contra el comentario («-- 0 filas», «-- = el md5 de M9»). Con
@@ -86,6 +88,9 @@ export const LAST_APPLIED_BEFORE_PENDING = "20261105130000_cf3_practitioner_phot
  *    antes, va sola en su `db:prod:deploy`; si no, después de M28 en el mismo (M25 → … → M28 → M30).
  *  - M31 (F1, 13-nov, ejercicios con imágenes y link público): EJ-MIG de F1-W0, rama `dev-bloque-c`. Después de M30, en
  *    el mismo `db:prod:deploy` que las que sigan pendientes (… → M30 → M31).
+ *  - M32 (BC2, 14-nov, HC por registro; ADR-046): HCR-MIG de BC2-W0, rama `dev-bloque-c`. Después de M31, en el mismo
+ *    `db:prod:deploy` que las que sigan pendientes (… → M31 → M32), fuera del horario del turnero y con el mensaje a TMP
+ *    (R2 del `--pre`) mandado ANTES (RUNBOOK «M32 en prod»).
  */
 export const PENDING_MIGRATIONS = [
   { key: "M25", name: "20261109120000_cf4_version_servicios_avisos", sha256: "b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2" },
@@ -94,6 +99,7 @@ export const PENDING_MIGRATIONS = [
   { key: "M28", name: "20261111130000_pp_cobro_plan", sha256: "fc1c278d7b00bb62404abb0451be813573be1c3beaf00ecea0c307100f080f60" },
   { key: "M30", name: "20261112120000_bc_import_pacientes", sha256: "6f7b849b1bac16eaadc7943490298149f815e30950dae85bf95113f76a533210" },
   { key: "M31", name: "20261113120000_bc_ejercicios", sha256: "36b002291205aaeed98adc36729acd88446576cdde8511ff760a84e32a5fe8c0" },
+  { key: "M32", name: "20261114120000_bc_hc_por_registro", sha256: "5614da9c2afdf70b28a94d9a5c4c47c885e558120dccc5228134b822819f3cc3" },
 ] as const;
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -129,6 +135,11 @@ export const EXPECTED_MD5 = {
   patient_dni_norm: "9fbb7726e3a6f9a86d859db9d3aaeea6",
   patient_import_guard: "e6d7046cff01d93755eca003b95a46c6",
   booking_import_autoassign: "bd59bfc8a42c1d0fbb6dc305f36e048f",
+  // BC2 M32: guard de los permisos clínicos (no se borran nunca, se revocan una vez, NOTE/FILE del mismo autor, el
+  // destinatario atiende) y el de Session (autor/confirmante del consultorio del plan). md5 del Docker local tras
+  // `migrate deploy` (13-nov).
+  clinical_access_grant_guard: "19ae10fce7c359096467f7d53d2f868f",
+  session_clinical_guard: "31240be8e592f0c730a6cee1c32976d8",
 } as const;
 
 /**
@@ -1347,6 +1358,407 @@ const M31_DEFERRABLE_DEF = `UNIQUE ("exerciseId", "position") DEFERRABLE INITIAL
 const M31_BUCKET = "exercise-media";
 const M31_MAX_UPLOAD_BYTES = 1_572_864;
 
+// M32 (BC2 · HC por registro, 14-nov; ADR-046): RUNBOOK «M32 en prod». 2 tablas con RLS de tenant (ClinicalAccessGrant,
+// PatientClinicalSummary), 7 columnas (PatientFile.authorPractitionerId + 6 de Session), 9 CHECK (3 sobre tablas que ya
+// existen, entre ellos el de F1 EJ-MIG-H1), 14 FK (las compuestas por consultorio son la barrera con BYPASSRLS), 6 únicos
+// PARCIALES / parciales comunes (drift aceptado), 2 funciones INVOKER con search_path fijo y 3 triggers. Definiciones
+// EXACTAS (`pg_get_*def`, Docker local tras `migrate deploy` del 13-nov, como M24..M31). Los backfills (G1..G4) se
+// verifican fila por fila en `post.M32.backfill` con los MISMOS filtros que el SQL (`M32_SQL`).
+const M32_TABLES = ["ClinicalAccessGrant", "PatientClinicalSummary"] as const;
+const M32_COLUMNS = [
+  "PatientFile.authorPractitionerId",
+  "Session.clinicalAuthorPractitionerId",
+  "Session.clinicalAuthorUserId",
+  "Session.clinicalAuthoredAt",
+  "Session.clinicalConfirmedAt",
+  "Session.clinicalConfirmedByUserId",
+  "Session.clinicalConfirmedByPractitionerId",
+] as const;
+/** «udt NULLABLE default» (information_schema): las 7 nacen NULL, sin DEFAULT (ni reescritura ni valor de catálogo). */
+const M32_COLUMN_SHAPE: Record<(typeof M32_COLUMNS)[number], string> = {
+  "PatientFile.authorPractitionerId": "text YES -",
+  "Session.clinicalAuthorPractitionerId": "text YES -",
+  "Session.clinicalAuthorUserId": "text YES -",
+  "Session.clinicalAuthoredAt": "timestamp YES -",
+  "Session.clinicalConfirmedAt": "timestamp YES -",
+  "Session.clinicalConfirmedByUserId": "text YES -",
+  "Session.clinicalConfirmedByPractitionerId": "text YES -",
+};
+/** Las columnas de las 2 tablas nuevas (timestamp siempre con precisión 3). */
+const M32_TABLE_COLUMN_SHAPE: Record<(typeof M32_TABLES)[number], Record<string, string>> = {
+  ClinicalAccessGrant: {
+    id: "text NO -",
+    tenantId: "text NO -",
+    patientId: "text NO -",
+    scope: "text NO -",
+    authorPractitionerId: "text NO -",
+    granteePractitionerId: "text NO -",
+    noteId: "text YES -",
+    fileId: "text YES -",
+    programId: "text YES -",
+    source: "text NO -",
+    createdByUserId: "text YES -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+    revokedAt: "timestamp YES -",
+    revokedByUserId: "text YES -",
+    revokeReason: "text YES -",
+  },
+  PatientClinicalSummary: {
+    id: "text NO -",
+    tenantId: "text NO -",
+    patientId: "text NO -",
+    authorPractitionerId: "text NO -",
+    notes: "text YES -",
+    diagnosisTitle: "text YES -",
+    diagnosisNote: "text YES -",
+    source: "text NO 'APP'::text",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+    updatedAt: "timestamp NO -",
+  },
+};
+export const M32_CHECK_DEFS = {
+  ClinicalAccessGrant_scope_check:
+    "CHECK (\nCASE scope\n" +
+    `    WHEN 'AUTHOR'::text THEN (("noteId" IS NULL) AND ("fileId" IS NULL) AND ("programId" IS NULL))\n` +
+    `    WHEN 'CUSTODY'::text THEN (("noteId" IS NULL) AND ("fileId" IS NULL) AND ("programId" IS NULL))\n` +
+    `    WHEN 'NOTE'::text THEN (("noteId" IS NOT NULL) AND ("fileId" IS NULL) AND ("programId" IS NULL))\n` +
+    `    WHEN 'FILE'::text THEN (("fileId" IS NOT NULL) AND ("noteId" IS NULL) AND ("programId" IS NULL))\n` +
+    `    WHEN 'PLAN'::text THEN (("programId" IS NOT NULL) AND ("noteId" IS NULL) AND ("fileId" IS NULL))\n` +
+    "    ELSE false\nEND)",
+  ClinicalAccessGrant_source_check:
+    "CHECK (\nCASE source\n" +
+    `    WHEN 'MANUAL'::text THEN ((scope = ANY (ARRAY['AUTHOR'::text, 'NOTE'::text, 'FILE'::text, 'PLAN'::text])) AND ("createdByUserId" IS NOT NULL))\n` +
+    `    WHEN 'PATIENT_SHARE'::text THEN (scope = 'AUTHOR'::text)\n` +
+    `    WHEN 'PLAN_HANDOFF'::text THEN ((scope = 'PLAN'::text) AND ("createdByUserId" IS NOT NULL))\n` +
+    `    WHEN 'CUSTODY_TRANSFER'::text THEN ((scope = 'CUSTODY'::text) AND ("createdByUserId" IS NOT NULL))\n` +
+    "    ELSE false\nEND)",
+  ClinicalAccessGrant_parties_check: `CHECK (("authorPractitionerId" <> "granteePractitionerId"))`,
+  ClinicalAccessGrant_revoke_check:
+    `CHECK (COALESCE(((("revokedAt" IS NULL) AND ("revokedByUserId" IS NULL) AND ("revokeReason" IS NULL)) OR ` +
+    `(("revokedAt" IS NOT NULL) AND ("revokedByUserId" IS NOT NULL) AND ("revokedAt" >= "createdAt") AND ` +
+    `("revokeReason" = ANY (ARRAY['MANUAL'::text, 'REVOKE_ALL'::text, 'SUPERSEDED'::text, 'CUSTODY_ENDED'::text])))), false))`,
+  PatientClinicalSummary_source_check: `CHECK ((source = ANY (ARRAY['APP'::text, 'M32_BACKFILL'::text])))`,
+  PatientClinicalSummary_text_check:
+    `CHECK ((((notes IS NULL) OR ((char_length(notes) <= 4000) AND (btrim(notes) <> ''::text))) AND ` +
+    `(("diagnosisTitle" IS NULL) OR ((char_length("diagnosisTitle") <= 80) AND (btrim("diagnosisTitle") <> ''::text))) AND ` +
+    `(("diagnosisNote" IS NULL) OR ((char_length("diagnosisNote") <= 2000) AND (btrim("diagnosisNote") <> ''::text)))))`,
+  Session_clinical_author_check:
+    `CHECK (((("clinicalAuthorPractitionerId" IS NULL) = ("clinicalAuthorUserId" IS NULL)) AND ` +
+    `(("clinicalAuthorPractitionerId" IS NULL) = ("clinicalAuthoredAt" IS NULL))))`,
+  Session_clinical_confirm_check:
+    `CHECK (((("clinicalConfirmedByUserId" IS NULL) = ("clinicalConfirmedByPractitionerId" IS NULL)) AND ` +
+    `(("clinicalConfirmedByUserId" IS NULL) OR ("clinicalConfirmedAt" IS NOT NULL)) AND ` +
+    `(("clinicalConfirmedAt" IS NULL) OR ("clinicalAuthorPractitionerId" IS NOT NULL)) AND ` +
+    `(("clinicalConfirmedByPractitionerId" IS NULL) OR ("clinicalConfirmedByPractitionerId" <> "clinicalAuthorPractitionerId"))))`,
+  PatientExerciseShare_revoked_no_code_check: `CHECK ((("revokedAt" IS NULL) OR ("publicCode" IS NULL)))`,
+} as const;
+const M32_CHECKS = Object.keys(M32_CHECK_DEFS) as (keyof typeof M32_CHECK_DEFS)[];
+/** Los 3 CHECK que van sobre tablas que YA existen (el resto nace con las tablas nuevas): los mira el `pre.M32.absent`. */
+const M32_EXISTING_TABLE_CHECKS = [
+  "Session_clinical_author_check",
+  "Session_clinical_confirm_check",
+  "PatientExerciseShare_revoked_no_code_check",
+] as const;
+export const M32_FK_DEFS = {
+  ClinicalAccessGrant_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
+  ClinicalAccessGrant_patient_tenant_fkey: `FOREIGN KEY ("patientId", "tenantId") REFERENCES "Patient"(id, "tenantId") ON DELETE RESTRICT`,
+  ClinicalAccessGrant_author_tenant_fkey:
+    `FOREIGN KEY ("authorPractitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+  ClinicalAccessGrant_grantee_tenant_fkey:
+    `FOREIGN KEY ("granteePractitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+  ClinicalAccessGrant_note_fkey:
+    `FOREIGN KEY ("noteId", "tenantId", "patientId") REFERENCES "ClinicalNote"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
+  ClinicalAccessGrant_file_fkey:
+    `FOREIGN KEY ("fileId", "tenantId", "patientId") REFERENCES "PatientFile"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
+  ClinicalAccessGrant_program_tenant_fkey:
+    `FOREIGN KEY ("programId", "tenantId") REFERENCES "TreatmentProgram"(id, "tenantId") ON DELETE RESTRICT`,
+  ClinicalAccessGrant_program_patient_fkey:
+    `FOREIGN KEY ("programId", "patientId") REFERENCES "TreatmentProgram"(id, "patientId") ON DELETE RESTRICT`,
+  PatientClinicalSummary_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
+  PatientClinicalSummary_patient_tenant_fkey: `FOREIGN KEY ("patientId", "tenantId") REFERENCES "Patient"(id, "tenantId") ON DELETE RESTRICT`,
+  PatientClinicalSummary_author_tenant_fkey:
+    `FOREIGN KEY ("authorPractitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+  PatientFile_author_tenant_fkey:
+    `FOREIGN KEY ("authorPractitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+  Session_clinicalAuthor_fkey: `FOREIGN KEY ("clinicalAuthorPractitionerId") REFERENCES "Practitioner"(id) ON DELETE RESTRICT`,
+  Session_clinicalConfirmedBy_fkey: `FOREIGN KEY ("clinicalConfirmedByPractitionerId") REFERENCES "Practitioner"(id) ON DELETE RESTRICT`,
+} as const;
+const M32_FKS = Object.keys(M32_FK_DEFS) as (keyof typeof M32_FK_DEFS)[];
+const M32_EXISTING_TABLE_FKS = ["PatientFile_author_tenant_fkey", "Session_clinicalAuthor_fkey", "Session_clinicalConfirmedBy_fkey"] as const;
+const m32Idx = (table: string, name: string, cols: string, opts: { unique?: boolean; where?: string } = {}) =>
+  `CREATE ${opts.unique ? "UNIQUE " : ""}INDEX "${name}" ON public."${table}" USING btree (${cols})${opts.where ? ` WHERE ${opts.where}` : ""}`;
+/** Todos los índices de M32 con su definición exacta (los parciales son drift aceptado: NO se borran si migrate dev lo propone). */
+export const M32_INDEX_DEFS = {
+  PatientFile_id_tenantId_patientId_key: m32Idx("PatientFile", "PatientFile_id_tenantId_patientId_key", `id, "tenantId", "patientId"`, { unique: true }),
+  PatientFile_authorPractitionerId_idx: m32Idx("PatientFile", "PatientFile_authorPractitionerId_idx", `"authorPractitionerId"`),
+  PatientClinicalSummary_pkey: m32Idx("PatientClinicalSummary", "PatientClinicalSummary_pkey", "id", { unique: true }),
+  PatientClinicalSummary_patient_author_key: m32Idx(
+    "PatientClinicalSummary",
+    "PatientClinicalSummary_patient_author_key",
+    `"tenantId", "patientId", "authorPractitionerId"`,
+    { unique: true }
+  ),
+  PatientClinicalSummary_authorPractitionerId_idx: m32Idx("PatientClinicalSummary", "PatientClinicalSummary_authorPractitionerId_idx", `"authorPractitionerId"`),
+  ClinicalAccessGrant_pkey: m32Idx("ClinicalAccessGrant", "ClinicalAccessGrant_pkey", "id", { unique: true }),
+  ClinicalAccessGrant_author_live_key: m32Idx(
+    "ClinicalAccessGrant",
+    "ClinicalAccessGrant_author_live_key",
+    `"tenantId", "patientId", "authorPractitionerId", "granteePractitionerId"`,
+    { unique: true, where: `((scope = 'AUTHOR'::text) AND ("revokedAt" IS NULL))` }
+  ),
+  ClinicalAccessGrant_note_live_key: m32Idx("ClinicalAccessGrant", "ClinicalAccessGrant_note_live_key", `"noteId", "granteePractitionerId"`, {
+    unique: true,
+    where: `((scope = 'NOTE'::text) AND ("revokedAt" IS NULL))`,
+  }),
+  ClinicalAccessGrant_file_live_key: m32Idx("ClinicalAccessGrant", "ClinicalAccessGrant_file_live_key", `"fileId", "granteePractitionerId"`, {
+    unique: true,
+    where: `((scope = 'FILE'::text) AND ("revokedAt" IS NULL))`,
+  }),
+  ClinicalAccessGrant_plan_live_key: m32Idx("ClinicalAccessGrant", "ClinicalAccessGrant_plan_live_key", `"programId", "granteePractitionerId"`, {
+    unique: true,
+    where: `((scope = 'PLAN'::text) AND ("revokedAt" IS NULL))`,
+  }),
+  ClinicalAccessGrant_custody_live_key: m32Idx(
+    "ClinicalAccessGrant",
+    "ClinicalAccessGrant_custody_live_key",
+    `"tenantId", "patientId", "authorPractitionerId"`,
+    { unique: true, where: `((scope = 'CUSTODY'::text) AND ("revokedAt" IS NULL))` }
+  ),
+  ClinicalAccessGrant_grantee_live_idx: m32Idx(
+    "ClinicalAccessGrant",
+    "ClinicalAccessGrant_grantee_live_idx",
+    `"tenantId", "granteePractitionerId", "patientId"`,
+    { where: `("revokedAt" IS NULL)` }
+  ),
+  ClinicalAccessGrant_tenantId_patientId_idx: m32Idx("ClinicalAccessGrant", "ClinicalAccessGrant_tenantId_patientId_idx", `"tenantId", "patientId"`),
+  ClinicalAccessGrant_authorPractitionerId_idx: m32Idx("ClinicalAccessGrant", "ClinicalAccessGrant_authorPractitionerId_idx", `"authorPractitionerId"`),
+  ClinicalAccessGrant_noteId_idx: m32Idx("ClinicalAccessGrant", "ClinicalAccessGrant_noteId_idx", `"noteId"`),
+  ClinicalAccessGrant_fileId_idx: m32Idx("ClinicalAccessGrant", "ClinicalAccessGrant_fileId_idx", `"fileId"`),
+  ClinicalAccessGrant_programId_idx: m32Idx("ClinicalAccessGrant", "ClinicalAccessGrant_programId_idx", `"programId"`),
+  Session_clinicalAuthorPractitionerId_idx: m32Idx("Session", "Session_clinicalAuthorPractitionerId_idx", `"clinicalAuthorPractitionerId"`),
+  Session_hcr_pending_idx: m32Idx("Session", "Session_hcr_pending_idx", `"programId"`, {
+    where: `(("clinicalAuthorPractitionerId" IS NOT NULL) AND ("clinicalConfirmedAt" IS NULL))`,
+  }),
+  Booking_hcr_mine_idx: m32Idx("Booking", "Booking_hcr_mine_idx", `"tenantId", "practitionerId", "patientId"`, {
+    where: `(("patientId" IS NOT NULL) AND (status <> 'CANCELLED'::"BookingStatus"))`,
+  }),
+} as const;
+const M32_INDEXES = Object.keys(M32_INDEX_DEFS) as (keyof typeof M32_INDEX_DEFS)[];
+const M32_UNIQUE_INDEXES = M32_INDEXES.filter((n) => M32_INDEX_DEFS[n].startsWith("CREATE UNIQUE"));
+/** Los 5 índices nuevos sobre tablas que YA existen: los mira el `pre.M32.absent`. */
+const M32_EXISTING_TABLE_INDEXES = [
+  "PatientFile_id_tenantId_patientId_key",
+  "PatientFile_authorPractitionerId_idx",
+  "Session_clinicalAuthorPractitionerId_idx",
+  "Session_hcr_pending_idx",
+  "Booking_hcr_mine_idx",
+] as const;
+const M32_PROCS = ["clinical_access_grant_guard", "session_clinical_guard"] as const;
+export const M32_TRIGGER_DEFS = {
+  ClinicalAccessGrant_guard:
+    `CREATE TRIGGER "ClinicalAccessGrant_guard" BEFORE INSERT OR DELETE OR UPDATE ON public."ClinicalAccessGrant" ` +
+    `FOR EACH ROW EXECUTE FUNCTION clinical_access_grant_guard()`,
+  ClinicalAccessGrant_no_truncate:
+    `CREATE TRIGGER "ClinicalAccessGrant_no_truncate" BEFORE TRUNCATE ON public."ClinicalAccessGrant" ` +
+    `FOR EACH STATEMENT EXECUTE FUNCTION clinical_access_grant_guard()`,
+  Session_clinical_guard:
+    `CREATE TRIGGER "Session_clinical_guard" BEFORE INSERT OR UPDATE OF "clinicalAuthorPractitionerId", ` +
+    `"clinicalConfirmedByPractitionerId", "programId" ON public."Session" FOR EACH ROW EXECUTE FUNCTION session_clinical_guard()`,
+} as const;
+const M32_TRIGGERS = Object.keys(M32_TRIGGER_DEFS) as (keyof typeof M32_TRIGGER_DEFS)[];
+/** Las destinos de FK compuesta que M32 da por sentados (únicos de M1, M9 y M14). */
+const M32_FK_TARGETS = [
+  "Patient_id_tenantId_key",
+  "Practitioner_id_tenantId_key",
+  "ClinicalNote_id_tenantId_patientId_key",
+  "TreatmentProgram_id_tenantId_key",
+  "TreatmentProgram_id_patientId_key",
+] as const;
+
+/**
+ * Los filtros de los backfills de M32, escritos UNA vez (como `M30_DNI_NORM_SQL`): tienen que ser EXACTAMENTE los del
+ * migration.sql. `hcr-mig.test.ts` [HCR-MIG9]/[HCR-MIG10] re-ejecuta el SQL REAL de G1..G4 sobre fixtures de cada rama y
+ * exige que dé lo mismo que estos conteos: si alguien cambia uno y no el otro, el test lo marca.
+ *  - «atiende o se fue» (`attendsOrLeft`, autor del backfill): membresía ausente, sin aceptar o suspendida, o PRACTITIONER,
+ *    u OWNER clinical (= no es un miembro ACTIVO que no atiende: Secretaria, Facturación, Administrador/a, Titular sin agenda);
+ *  - «atiende» (`attends`, destinatario: lo que exige el trigger, espejo de `clinicalMembershipWhere`): aceptada y
+ *    PRACTITIONER u OWNER clinical (suspendido incluido: que esté activo lo exige la app).
+ */
+const m32AttendsOrLeft = (m: string) =>
+  `(${m}."id" IS NULL OR ${m}."acceptedAt" IS NULL OR ${m}."disabledAt" IS NOT NULL OR ${m}."role" = 'PRACTITIONER' OR (${m}."role" = 'OWNER' AND ${m}."clinical"))`;
+const m32Attends = (m: string) => `(${m}."acceptedAt" IS NOT NULL AND (${m}."role" = 'PRACTITIONER' OR (${m}."role" = 'OWNER' AND ${m}."clinical")))`;
+/** Miembro ACTIVO que atiende (aceptado, sin suspender, PRACTITIONER u OWNER clinical): el que entra hoy a la app. */
+const m32ActiveClinical = (m: string) => `(${m}."id" IS NOT NULL AND ${m}."disabledAt" IS NULL AND ${m32Attends(m)})`;
+const M32_SQL = {
+  attendsOrLeft: m32AttendsOrLeft,
+  attends: m32Attends,
+  /** G3: PatientShare → grant AUTHOR (FROM + WHERE literales del INSERT). */
+  g3From: () => `"PatientShare" ps
+    JOIN "Patient" p       ON p."id" = ps."patientId" AND p."tenantId" = ps."tenantId"
+    JOIN "Practitioner" pa ON pa."id" = p."assignedPractitionerId" AND pa."tenantId" = p."tenantId"
+    JOIN "Practitioner" pg ON pg."id" = ps."practitionerId" AND pg."tenantId" = ps."tenantId"
+    JOIN "Membership" mg   ON mg."tenantId" = pg."tenantId" AND mg."userId" = pg."userId"
+    LEFT JOIN "Membership" ma ON ma."tenantId" = pa."tenantId" AND ma."userId" = pa."userId"
+   WHERE pa."id" <> pg."id"
+     AND mg."acceptedAt" IS NOT NULL AND (mg."role" = 'PRACTITIONER' OR (mg."role" = 'OWNER' AND mg."clinical"))
+     AND (ma."id" IS NULL OR ma."acceptedAt" IS NULL OR ma."disabledAt" IS NOT NULL
+          OR ma."role" = 'PRACTITIONER' OR (ma."role" = 'OWNER' AND ma."clinical"))`,
+  /** G2: pacientes con texto → resumen del a cargo (FROM + WHERE literales del INSERT). */
+  g2From: () => `"Patient" p
+    JOIN "Practitioner" pa ON pa."id" = p."assignedPractitionerId" AND pa."tenantId" = p."tenantId"
+    LEFT JOIN "Membership" ma ON ma."tenantId" = pa."tenantId" AND ma."userId" = pa."userId"
+   WHERE (btrim(coalesce(p."notes", '')) <> '' OR btrim(coalesce(p."diagnosisTitle", '')) <> ''
+          OR btrim(coalesce(p."diagnosisNote", '')) <> '')
+     AND (ma."id" IS NULL OR ma."acceptedAt" IS NULL OR ma."disabledAt" IS NOT NULL
+          OR ma."role" = 'PRACTITIONER' OR (ma."role" = 'OWNER' AND ma."clinical"))`,
+  /**
+   * G1: el autor que el backfill le pone a cada archivo (`author` NULL = solo el export completo) y su rama. `withGot`: el
+   * autor que tiene hoy (solo en el `--post`: antes de M32 la columna no existe).
+   */
+  g1Rows: (withGot = false) => `SELECT f."id", f."tenantId", f."createdAt",${withGot ? ` f."authorPractitionerId" AS got,` : ""} pt."id" IS NOT NULL AS same_tenant,
+         pt."updatedAt" AS patient_updated,
+         CASE WHEN pt."id" IS NULL THEN NULL
+              WHEN pu."id" IS NOT NULL AND ${m32AttendsOrLeft("mu")} THEN pu."id"
+              WHEN pa."id" IS NOT NULL AND ${m32AttendsOrLeft("ma")} THEN pa."id"
+              ELSE NULL END AS author,
+         CASE WHEN pt."id" IS NULL THEN 'tenantMismatch'
+              WHEN pu."id" IS NOT NULL AND ${m32ActiveClinical("mu")} THEN 'uploaderAttends'
+              WHEN pu."id" IS NOT NULL AND (mu."id" IS NULL OR mu."acceptedAt" IS NULL OR mu."disabledAt" IS NOT NULL) THEN 'uploaderLeft'
+              WHEN pa."id" IS NOT NULL AND ${m32AttendsOrLeft("ma")} THEN 'assigned'
+              ELSE 'none' END AS branch
+    FROM "PatientFile" f
+    LEFT JOIN "Patient" pt ON pt."id" = f."patientId" AND pt."tenantId" = f."tenantId"
+    LEFT JOIN "Practitioner" pu ON pu."tenantId" = f."tenantId" AND pu."userId" = f."uploaderId"
+    LEFT JOIN "Membership" mu ON mu."tenantId" = f."tenantId" AND mu."userId" = f."uploaderId"
+    LEFT JOIN "Practitioner" pa ON pa."id" = pt."assignedPractitionerId" AND pa."tenantId" = pt."tenantId"
+    LEFT JOIN "Membership" ma ON ma."tenantId" = pa."tenantId" AND ma."userId" = pa."userId"`,
+  /** G4: «la sesión tiene contenido clínico» (D-HCR-4: SessionExercise.notes también). */
+  g4Content: (s: string) =>
+    `(${s}."notes" IS NOT NULL OR ${s}."rpe" IS NOT NULL OR ${s}."paInPre" IS NOT NULL OR ${s}."paInPost" IS NOT NULL
+      OR EXISTS (SELECT 1 FROM "SessionExercise" x WHERE x."sessionId" = ${s}."id" AND x."notes" IS NOT NULL))`,
+};
+
+/** Lo que los backfills de M32 VAN a escribir sobre los datos de hoy (R1, R4, R5, R7 del `--pre`; [HCR-MIG9/10]). */
+export type M32BackfillExpected = {
+  /** = filas que inserta G3. */
+  grants: number;
+  /** PatientShare por rama (la suma = total; `grant` = `grants`). */
+  shares: {
+    total: number;
+    grant: number;
+    crossTenant: number;
+    noAssigned: number;
+    sameAsGrantee: number;
+    granteeNotAttending: number;
+    assignedNotAttending: number;
+  };
+  /** = filas que inserta G2. */
+  summaries: number;
+  /** Pacientes con texto que quedan SOLO en el export completo (sin a cargo / a cargo activo que no atiende). */
+  summariesExportOnly: { noAssigned: number; assignedNotAttending: number };
+  files: { total: number; uploaderAttends: number; uploaderLeft: number; assigned: number; none: number; tenantMismatch: number };
+  /** = filas que actualiza G4 (autor) y, de ellas, las de un suplente (quedan confirmadas por el backfill, PA-2). */
+  sessions: number;
+  substitutes: number;
+  /** Sesiones con contenido cuyo profesional es de OTRO consultorio que el plan: G4 las deja sin autor (se espera 0). */
+  sessionTenant: number;
+};
+
+export async function m32BackfillExpected(tx: Tx): Promise<M32BackfillExpected> {
+  const [g] = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT (SELECT count(*) FROM ${M32_SQL.g3From()}) AS grants,
+            (SELECT count(*) FROM ${M32_SQL.g2From()}) AS summaries`
+  );
+  const sh = await rows<{ k: string; n: unknown }>(
+    tx,
+    `SELECT CASE
+              WHEN p."id" IS NULL OR pg."id" IS NULL THEN 'crossTenant'
+              WHEN pa."id" IS NULL THEN 'noAssigned'
+              WHEN pa."id" = pg."id" THEN 'sameAsGrantee'
+              WHEN mg."id" IS NULL OR NOT ${M32_SQL.attends("mg")} THEN 'granteeNotAttending'
+              WHEN NOT ${M32_SQL.attendsOrLeft("ma")} THEN 'assignedNotAttending'
+              ELSE 'grant' END AS k, count(*) AS n
+       FROM "PatientShare" ps
+       LEFT JOIN "Patient" p ON p."id" = ps."patientId" AND p."tenantId" = ps."tenantId"
+       LEFT JOIN "Practitioner" pa ON pa."id" = p."assignedPractitionerId" AND pa."tenantId" = p."tenantId"
+       LEFT JOIN "Practitioner" pg ON pg."id" = ps."practitionerId" AND pg."tenantId" = ps."tenantId"
+       LEFT JOIN "Membership" mg ON mg."tenantId" = pg."tenantId" AND mg."userId" = pg."userId"
+       LEFT JOIN "Membership" ma ON ma."tenantId" = pa."tenantId" AND ma."userId" = pa."userId"
+      GROUP BY 1`
+  );
+  const shareN = (k: string) => num(sh.find((x) => x.k === k)?.n);
+  const [sx] = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT count(*) FILTER (WHERE pa."id" IS NULL) AS no_assigned,
+            count(*) FILTER (WHERE pa."id" IS NOT NULL AND NOT ${M32_SQL.attendsOrLeft("ma")}) AS not_attending
+       FROM "Patient" p
+       LEFT JOIN "Practitioner" pa ON pa."id" = p."assignedPractitionerId" AND pa."tenantId" = p."tenantId"
+       LEFT JOIN "Membership" ma ON ma."tenantId" = pa."tenantId" AND ma."userId" = pa."userId"
+      WHERE btrim(coalesce(p."notes", '')) <> '' OR btrim(coalesce(p."diagnosisTitle", '')) <> ''
+         OR btrim(coalesce(p."diagnosisNote", '')) <> ''`
+  );
+  const fb = await rows<{ k: string; n: unknown }>(tx, `SELECT branch AS k, count(*) AS n FROM (${M32_SQL.g1Rows()}) g GROUP BY 1`);
+  const fileN = (k: string) => num(fb.find((x) => x.k === k)?.n);
+  const [ss] = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT count(*) FILTER (WHERE pr."tenantId" = tp."tenantId") AS sessions,
+            count(*) FILTER (WHERE pr."tenantId" = tp."tenantId" AND tp."practitionerId" IS NOT NULL
+                               AND tp."practitionerId" <> s."practitionerId") AS substitutes,
+            count(*) FILTER (WHERE pr."tenantId" <> tp."tenantId") AS foreign_tenant
+       FROM "Session" s
+       JOIN "TreatmentProgram" tp ON tp."id" = s."programId"
+       JOIN "Practitioner" pr ON pr."id" = s."practitionerId"
+      WHERE ${M32_SQL.g4Content("s")}`
+  );
+  return {
+    grants: num(g?.grants),
+    shares: {
+      total: sh.reduce((a, x) => a + num(x.n), 0),
+      grant: shareN("grant"),
+      crossTenant: shareN("crossTenant"),
+      noAssigned: shareN("noAssigned"),
+      sameAsGrantee: shareN("sameAsGrantee"),
+      granteeNotAttending: shareN("granteeNotAttending"),
+      assignedNotAttending: shareN("assignedNotAttending"),
+    },
+    summaries: num(g?.summaries),
+    summariesExportOnly: { noAssigned: num(sx?.no_assigned), assignedNotAttending: num(sx?.not_attending) },
+    files: {
+      total: fb.reduce((a, x) => a + num(x.n), 0),
+      uploaderAttends: fileN("uploaderAttends"),
+      uploaderLeft: fileN("uploaderLeft"),
+      assigned: fileN("assigned"),
+      none: fileN("none"),
+      tenantMismatch: fileN("tenantMismatch"),
+    },
+    sessions: num(ss?.sessions),
+    substitutes: num(ss?.substitutes),
+    sessionTenant: num(ss?.foreign_tenant),
+  };
+}
+
+/** Lo que los backfills de M32 ESCRIBIERON (para comparar con `m32BackfillExpected` del `--pre`; [HCR-MIG9/10]). */
+export async function m32BackfillActual(
+  tx: Tx
+): Promise<{ grants: number; summaries: number; filesAuthored: number; sessions: number; substitutes: number }> {
+  const [r] = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT (SELECT count(*) FROM "ClinicalAccessGrant" WHERE source = 'PATIENT_SHARE' AND "revokedAt" IS NULL) AS grants,
+            (SELECT count(*) FROM "PatientClinicalSummary" WHERE source = 'M32_BACKFILL') AS summaries,
+            (SELECT count(*) FROM "PatientFile" WHERE "authorPractitionerId" IS NOT NULL) AS files,
+            (SELECT count(*) FROM "Session" WHERE "clinicalAuthorPractitionerId" IS NOT NULL) AS sessions,
+            (SELECT count(*) FROM "Session" WHERE "clinicalConfirmedAt" IS NOT NULL AND "clinicalConfirmedByUserId" IS NULL) AS subs`
+  );
+  return {
+    grants: num(r?.grants),
+    summaries: num(r?.summaries),
+    filesAuthored: num(r?.files),
+    sessions: num(r?.sessions),
+    substitutes: num(r?.subs),
+  };
+}
+
 /** Objetos de cada migración ya aplicada: el `--pre` los exige presentes (mismo inventario que el `--post`). */
 const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
   M12: { columns: M12_COLUMNS, types: ["BookingCapMode", "BookingPaymentMethod"] },
@@ -1372,7 +1784,7 @@ const M16_PARTIAL = ["SaasSubscription_pendingPlan_idx", "SaasSubscription_cance
 /** Tablas nuevas de la tanda: las que el rol de la app tiene que poder leer (DEFAULT PRIVILEGES) y anon nunca. */
 const NEW_TABLES = [
   ...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES, ...M27_TABLES, M28_TABLE,
-  ...M30_TABLES, M31_TABLE,
+  ...M30_TABLES, M31_TABLE, ...M32_TABLES,
 ] as const;
 
 /** Buckets privados que el código usa (EXTERNAL-CONFIG §0.11 y PL-2b). Límites solo donde el RUNBOOK los fija. */
@@ -1486,7 +1898,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   const expected = new Set<string>(PENDING_MIGRATIONS.map((m) => m.name));
-  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30, M31 (CF4 + CF5 + PP + BC1 + F1; M12..M24 ya aplicadas)", async () => {
+  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30, M31, M32 (CF4 + CF5 + PP + BC1 + F1 + BC2; M12..M24 ya aplicadas)", async () => {
     const unexpected = ms.pending.filter((n) => !expected.has(n));
     if (unexpected.length > 0) {
       return fail(`pendientes que NO son de esta salida (revisar antes de deployar): ${list(unexpected)}`);
@@ -1498,7 +1910,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M31 = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M32 = el sha256 verificado en local", async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
@@ -1522,7 +1934,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => present(tx, APPLIED_OBJECTS[m.key]));
   }
 
-  // Pendientes (M25, M26, M27, M28, M30, M31): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (M25, M26, M27, M28, M30, M31, M32): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -1968,6 +2380,269 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     );
   });
 
+  // M32 (RUNBOOK «M32 en prod»; BC2 «HC por registro», ADR-046). Gates: nada de M32 existe todavía, la cadena de
+  // migraciones es la esperada, los destinos de las FK compuestas y las funciones que usa están, y los 2 datos de hoy que
+  // harían caer el deploy dan 0 (`revokedWithCode`: el CHECK de F1; `summaryLengths`: el CHECK de los resúmenes). Los R1-R9
+  // son INFORMATIVOS (PASS con los números): van al RUNBOOK y al mensaje a TMP (R2) ANTES del deploy, y el `--post` los
+  // vuelve a contar fila por fila (`post.M32.backfill`).
+  await gate("pre.M32.absent", "M32", "M32: las 2 tablas, las 7 columnas, las 2 funciones y sus 3 CHECK, 3 FK y 5 índices sobre tablas existentes no existen", () =>
+    allOf(
+      () => absent(tx, { tables: M32_TABLES, columns: M32_COLUMNS, procs: M32_PROCS }),
+      async () => {
+        const r = await rows<{ n: string }>(
+          tx,
+          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
+           UNION ALL
+           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])
+           ORDER BY 1`,
+          [...M32_EXISTING_TABLE_CHECKS, ...M32_EXISTING_TABLE_FKS],
+          [...M32_EXISTING_TABLE_INDEXES]
+        );
+        return r.length === 0
+          ? pass("ni los CHECK/FK ni los índices sobre PatientFile, Session, Booking y PatientExerciseShare")
+          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
+      }
+    )
+  );
+  await gate("pre.M32.lastMigration", "M32", "M32: la última migración aplicada es la anterior a la primera pendiente (M31, M30, M28, …, M24)", async () => {
+    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M32");
+    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
+    const at = first === -1 || first > own ? own : first;
+    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
+    const last = await rows<{ n: string }>(
+      tx,
+      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+        ORDER BY finished_at DESC LIMIT 1`
+    );
+    const got = last[0]?.n ?? "ninguna";
+    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
+    return got === want
+      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
+      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
+  });
+  // Lo que M32 da por sentado del esquema vivo: los 5 destinos de FK compuesta (M1, M9, M14), la función de las policies,
+  // gen_random_uuid() (ids de los backfills; core desde PG 13) y que el guard de M27 sea EL de M27: el CHECK nuevo de F1
+  // no lo toca, pero si alguien lo parchó para dejar «des-revocar», lo revocado dejaría de estar congelado. Si M27 va en el
+  // mismo deploy, el guard lo crea ella.
+  await gate("pre.M32.targets", "M32", "M32: los 5 destinos de FK compuesta, app_current_tenant_id(), gen_random_uuid() y el guard de M27 sin parches", async () => {
+    const r = await rows<{ n: string; ok: boolean }>(
+      tx,
+      `SELECT c.relname AS n, (i.indisunique AND i.indisvalid) AS ok FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      [...M32_FK_TARGETS]
+    );
+    const bad: string[] = M32_FK_TARGETS.filter((n) => !r.find((x) => x.n === n && x.ok)).map((n) => `${n} no existe o no es único y válido`);
+    const f = await rows<{ fn: unknown; uuid: string | null }>(
+      tx,
+      `SELECT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id') AS fn,
+              to_regprocedure('gen_random_uuid()')::text AS uuid`
+    );
+    if (num(f[0]?.fn) !== 1) bad.push(`app_current_tenant_id(): ${num(f[0]?.fn)} definiciones (se espera 1)`);
+    if (!f[0]?.uuid) bad.push("gen_random_uuid() no existe (PG < 13): los backfills no tienen con qué generar ids");
+    const m27Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M27")!.name);
+    let guard = "el guard lo crea M27 en este mismo deploy";
+    if (!m27Pending) {
+      const v = await md5Check(tx, "patient_exercise_share_guard");
+      if (v.status !== "PASS") bad.push(`patient_exercise_share_guard(): ${v.detail}`);
+      else guard = `patient_exercise_share_guard() = el de M27 (${v.detail})`;
+    }
+    return bad.length === 0 ? pass(`${M32_FK_TARGETS.length} destinos de FK, función de las policies, gen_random_uuid() y ${guard}`) : fail(list(bad));
+  });
+  // F1 EJ-MIG-H1 (decisión de Martin del 13-nov): M32 crea `PatientExerciseShare_revoked_no_code_check` VALIDADO en el acto.
+  // Una fila revocada con link haría caer el deploy, y NO se arregla por la app: el guard de M27 congela todo lo revocado.
+  await gate("pre.M32.revokedWithCode", "M32", "M32 (F1): compartidos revocados que conservan el link público (tiene que dar 0)", async () => {
+    const has = await scalar(tx, `SELECT count(*) AS n FROM pg_class WHERE oid = to_regclass('public."PatientExerciseShare"')`);
+    if (has === 0) return pass("PatientExerciseShare la crea M27 en este deploy (no hay filas)");
+    const hasCode = await scalar(
+      tx,
+      `SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'PatientExerciseShare'
+          AND column_name = 'publicCode'`
+    );
+    if (hasCode === 0) return pass("PatientExerciseShare.publicCode la crea M31 en este deploy (no hay links)");
+    const r = await rows<{ id: string }>(
+      tx,
+      `SELECT id FROM "PatientExerciseShare" WHERE "revokedAt" IS NOT NULL AND "publicCode" IS NOT NULL ORDER BY id LIMIT 11`
+    );
+    return r.length === 0
+      ? pass("0: el CHECK nuevo se valida sin filas en contra")
+      : fail(
+          `${r.length > 10 ? "más de 10" : r.length} (ids: ${list(r.slice(0, 10).map((x) => x.id), 10)}): el deploy caería con 23514. ` +
+            "NO se arregla por la app (el guard de M27 congela lo revocado): decidí (RUNBOOK «M32 en prod»)"
+        );
+  });
+  // El CHECK de PatientClinicalSummary repite los topes del zod (lib/validation.ts: 4000 / 80 / 2000). G2 copia el texto
+  // de la ficha tal cual: uno más largo (escrito por fuera del zod) haría caer el deploy con 23514.
+  await gate("pre.M32.summaryLengths", "M32", "M32: fichas con notas > 4000, diagnóstico > 80 o nota de diagnóstico > 2000 caracteres (tiene que dar 0)", async () => {
+    const r = await rows<{ id: string; t: string }>(
+      tx,
+      `SELECT id, "tenantId" AS t FROM "Patient"
+        WHERE char_length("notes") > 4000 OR char_length("diagnosisTitle") > 80 OR char_length("diagnosisNote") > 2000
+        ORDER BY id LIMIT 11`
+    );
+    return r.length === 0
+      ? pass("0: el CHECK de los resúmenes acepta todo lo que copia el backfill")
+      : fail(`${r.length > 10 ? "más de 10" : r.length} fichas (ids: ${list(r.slice(0, 10).map((x) => x.id), 10)}): acortá el texto antes del deploy`);
+  });
+
+  // Los números del backfill (G1..G4) sobre los datos de hoy. Una sola pasada: los usan R1, R4, R5 y R7.
+  let m32Exp: M32BackfillExpected | null = null;
+  const m32Expected = async () => (m32Exp ??= await m32BackfillExpected(tx));
+  await gate("pre.M32.sessionTenant", "M32", "M32: sesiones con contenido clínico cargadas por un profesional de OTRO consultorio que el plan (se espera 0)", async () => {
+    const e = await m32Expected();
+    return e.sessionTenant === 0
+      ? pass("0: todas las sesiones con contenido quedan con su autor")
+      : warn(`${e.sessionTenant}: G4 las deja SIN autor (solo el export completo las ve hasta una custodia); revisalas antes del deploy`);
+  });
+  await gate("pre.M32.R1.shares", "M32", "R1 · PatientShare → grants AUTHOR (decisión 9: la HC del a cargo, compartida con X)", async () => {
+    const e = await m32Expected();
+    const s = e.shares;
+    return pass(
+      `${s.total} PatientShare → ${e.grants} grants AUTHOR esperados · sin a cargo ${s.noAssigned} · a cargo = destinatario ${s.sameAsGrantee} · ` +
+        `destinatario que no atiende ${s.granteeNotAttending} · a cargo activo que no atiende ${s.assignedNotAttending} · de otro consultorio ${s.crossTenant}`
+    );
+  });
+  // R2: los números del mensaje a TMP. Por profesional ACTIVO que atiende (id + rol, nunca el nombre), las raíces vivas de
+  // OTROS autores que hoy ve con `full` y que con M32 + el código de BC2 deja de ver. «Hoy» = `patientAccessFor` antes de
+  // BC2: Titular/co-titular que atiende (todo el consultorio), «Consultorio común», el a cargo y un PatientShare. Se
+  // descuentan las que conserva por el backfill AUTHOR (raíz del a cargo, compartida con él por PatientShare).
+  await gate("pre.M32.R2.lostRoots", "M32", "R2 · raíces vivas de HC ajena que cada profesional deja de ver (mensaje a TMP)", async () => {
+    const r = await rows<{ t: string; pid: string; role: string; why: string; n: unknown; pts: unknown }>(
+      tx,
+      `WITH v AS (
+         SELECT pv."id" AS pid, pv."tenantId" AS t,
+                CASE WHEN mv."role" = 'OWNER' THEN 'OWNER' WHEN mv."grantCoOwner" THEN 'CO_TITULAR' ELSE mv."role"::text END AS role,
+                (mv."role" = 'OWNER' OR mv."grantCoOwner") AS oversight, tn."sharedPatientView" AS shared
+           FROM "Practitioner" pv
+           JOIN "Membership" mv ON mv."tenantId" = pv."tenantId" AND mv."userId" = pv."userId"
+           JOIN "Tenant" tn ON tn."id" = pv."tenantId"
+          WHERE ${m32ActiveClinical("mv")}
+       ), lost AS (
+         SELECT v.t, v.pid, v.role, n."patientId",
+                CASE WHEN v.oversight THEN 'titular' WHEN v.shared THEN 'comun'
+                     WHEN p."assignedPractitionerId" = v.pid THEN 'a_cargo' ELSE 'compartido' END AS why
+           FROM v
+           JOIN "ClinicalNote" n ON n."tenantId" = v.t AND n."amendsNoteId" IS NULL AND n."voidedAt" IS NULL
+                                AND n."authorPractitionerId" <> v.pid
+           JOIN "Patient" p ON p."id" = n."patientId" AND p."tenantId" = n."tenantId"
+           LEFT JOIN "PatientShare" ps ON ps."patientId" = p."id" AND ps."practitionerId" = v.pid AND ps."tenantId" = p."tenantId"
+           LEFT JOIN "Practitioner" pa ON pa."id" = n."authorPractitionerId" AND pa."tenantId" = n."tenantId"
+           LEFT JOIN "Membership" ma ON ma."tenantId" = pa."tenantId" AND ma."userId" = pa."userId"
+          WHERE (v.oversight OR v.shared OR p."assignedPractitionerId" = v.pid OR ps."id" IS NOT NULL)
+            AND NOT (ps."id" IS NOT NULL AND pa."id" IS NOT NULL AND pa."id" = p."assignedPractitionerId" AND ${m32AttendsOrLeft("ma")})
+       )
+       SELECT t, pid, role, why, count(*) AS n, count(DISTINCT "patientId") AS pts FROM lost GROUP BY 1, 2, 3, 4`
+    );
+    if (r.length === 0) return pass("0 raíces vivas ajenas dejan de verse: nadie pierde HC que hoy ve");
+    const total = r.reduce((a, x) => a + num(x.n), 0);
+    const byWhy = (w: string) => r.filter((x) => x.why === w).reduce((a, x) => a + num(x.n), 0);
+    const byTenant = new Map<string, number>();
+    const byPro = new Map<string, { role: string; n: number; pts: number }>();
+    for (const x of r) {
+      byTenant.set(x.t, (byTenant.get(x.t) ?? 0) + num(x.n));
+      const k = `${x.t}/${x.pid}`;
+      const cur = byPro.get(k) ?? { role: x.role, n: 0, pts: 0 };
+      byPro.set(k, { role: x.role, n: cur.n + num(x.n), pts: cur.pts + num(x.pts) });
+    }
+    const top = [...byPro.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 10);
+    return pass(
+      `${total} raíces vivas ajenas dejan de verse (${byPro.size} profesionales) · por motivo: Titular/co-titular ${byWhy("titular")}, ` +
+        `Consultorio común ${byWhy("comun")}, a cargo ${byWhy("a_cargo")}, compartido ${byWhy("compartido")} · por consultorio: ` +
+        `${list([...byTenant.entries()].map(([t, n]) => `${t}: ${n}`), 10)} · top 10 (consultorio/profesional rol: raíces en pacientes): ` +
+        list(top.map(([k, v]) => `${k} ${v.role}: ${v.n} en ${v.pts}`), 10)
+    );
+  });
+  await gate("pre.M32.R3.sharedView", "M32", "R3 · «Consultorio común»: consultorios con sharedPatientView y profesionales que pierden HC ajena por eso", async () => {
+    const r = await rows<{ t: string; pros: unknown; oversight: unknown }>(
+      tx,
+      `SELECT tn."id" AS t,
+              count(*) FILTER (WHERE mv."id" IS NOT NULL AND NOT (mv."role" = 'OWNER' OR mv."grantCoOwner")) AS pros,
+              count(*) FILTER (WHERE mv."id" IS NOT NULL AND (mv."role" = 'OWNER' OR mv."grantCoOwner")) AS oversight
+         FROM "Tenant" tn
+         LEFT JOIN "Practitioner" pv ON pv."tenantId" = tn."id"
+         LEFT JOIN "Membership" mv ON mv."tenantId" = pv."tenantId" AND mv."userId" = pv."userId" AND ${m32ActiveClinical("mv")}
+        WHERE tn."sharedPatientView"
+        GROUP BY 1 ORDER BY 2 DESC, 1`
+    );
+    return pass(
+      r.length === 0
+        ? "0 consultorios con «Consultorio común»"
+        : `${r.length} consultorios con «Consultorio común» (desde M32 comparte solo los DATOS): ` +
+            list(r.map((x) => `${x.t}: ${num(x.pros)} profesionales (+ ${num(x.oversight)} Titular/co-titular) dejan de ver la HC ajena por eso`), 10)
+    );
+  });
+  await gate("pre.M32.R4.files", "M32", "R4 · archivos: autor que les pone el backfill (G1)", async () => {
+    const f = (await m32Expected()).files;
+    return pass(
+      `${f.total} archivos · quien subió atiende ${f.uploaderAttends} · quien subió se fue ${f.uploaderLeft} · al a cargo ${f.assigned} · ` +
+        `sin autor (solo el export completo) ${f.none} · con tenantId ≠ el del paciente ${f.tenantMismatch} (también sin autor)`
+    );
+  });
+  await gate("pre.M32.R5.summaries", "M32", "R5 · resúmenes por autor (G2) desde Patient.notes / diagnóstico", async () => {
+    const e = await m32Expected();
+    return pass(
+      `${e.summaries} resúmenes esperados (del a cargo) · quedan solo en el export completo: sin a cargo ${e.summariesExportOnly.noAssigned}, ` +
+        `a cargo activo que no atiende ${e.summariesExportOnly.assignedNotAttending}`
+    );
+  });
+  await gate("pre.M32.R6.legacyPlans", "M32", "R6 · planes legacy (sin responsable: el equipo es el a cargo del paciente)", async () => {
+    const [r] = await rows<{ n: unknown; live: unknown }>(
+      tx,
+      `SELECT count(*) AS n, count(*) FILTER (WHERE "archivedAt" IS NULL AND status = 'ACTIVE') AS live
+         FROM "TreatmentProgram" WHERE "practitionerId" IS NULL`
+    );
+    return pass(`${num(r?.n)} planes sin responsable (${num(r?.live)} activos)`);
+  });
+  await gate("pre.M32.R7.substitutes", "M32", "R7 · sesiones con contenido clínico (G4) y las de suplente (quedan confirmadas por el backfill, PA-2)", async () => {
+    const e = await m32Expected();
+    return pass(`${e.sessions} sesiones con autor esperadas · ${e.substitutes} de suplente (confirmadas por el backfill, sin quién)`);
+  });
+  // C-HCR9: hoy el alta del turno copia el diagnóstico del paciente aunque el turno sea de otro profesional. Informativo
+  // (M32 no los toca): esos textos pasan a ser del profesional del turno.
+  await gate("pre.M32.R8.foreignDiagnosis", "M32", "R8 · turnos con el diagnóstico del paciente copiado y de otro profesional que el a cargo", async () => {
+    const [r] = await rows<{ n: unknown; t: unknown }>(
+      tx,
+      `SELECT count(*) AS n, count(DISTINCT b."tenantId") AS t
+         FROM "Booking" b JOIN "Patient" p ON p."id" = b."patientId" AND p."tenantId" = b."tenantId"
+        WHERE p."assignedPractitionerId" IS NOT NULL AND b."practitionerId" <> p."assignedPractitionerId"
+          AND ((btrim(coalesce(b."title", '')) <> '' AND b."title" = p."diagnosisTitle")
+               OR (btrim(coalesce(b."description", '')) <> '' AND b."description" = p."diagnosisNote"))`
+    );
+    return pass(`${num(r?.n)} turnos en ${num(r?.t)} consultorios (no se tocan: el texto pasa a ser del profesional del turno)`);
+  });
+  // C-HCR7: autores con HC cuya membresía falta, no está aceptada, está suspendida o ya no atiende: candidatos a custodia.
+  await gate("pre.M32.R9.departed", "M32", "R9 · profesionales con HC que se fueron o ya no atienden (candidatos a custodia, C-HCR7)", async () => {
+    const r = await rows<{ t: string; pid: string; st: string; notes: unknown; files: unknown; ses: unknown; sums: unknown; cases: unknown }>(
+      tx,
+      `WITH content AS (
+         SELECT "tenantId" AS t, "authorPractitionerId" AS pid, 'notes' AS k FROM "ClinicalNote" WHERE "amendsNoteId" IS NULL
+         UNION ALL SELECT g."tenantId", g.author, 'files' FROM (${M32_SQL.g1Rows()}) g WHERE g.author IS NOT NULL
+         UNION ALL SELECT tp."tenantId", s."practitionerId", 'ses' FROM "Session" s
+                     JOIN "TreatmentProgram" tp ON tp."id" = s."programId"
+                     JOIN "Practitioner" pr ON pr."id" = s."practitionerId" AND pr."tenantId" = tp."tenantId"
+                    WHERE ${M32_SQL.g4Content("s")}
+         UNION ALL SELECT p."tenantId", pa."id", 'sums' FROM ${M32_SQL.g2From()}
+         UNION ALL SELECT "tenantId", "authorId", 'cases' FROM "ClinicalCase"
+       )
+       SELECT c.t, c.pid,
+              CASE WHEN m."id" IS NULL THEN 'sin membresía' WHEN m."acceptedAt" IS NULL THEN 'sin aceptar'
+                   WHEN m."disabledAt" IS NOT NULL THEN 'suspendido' ELSE 'no atiende (' || m."role"::text || ')' END AS st,
+              count(*) FILTER (WHERE k = 'notes') AS notes, count(*) FILTER (WHERE k = 'files') AS files,
+              count(*) FILTER (WHERE k = 'ses') AS ses, count(*) FILTER (WHERE k = 'sums') AS sums,
+              count(*) FILTER (WHERE k = 'cases') AS cases
+         FROM content c
+         LEFT JOIN "Practitioner" p ON p."id" = c.pid
+         LEFT JOIN "Membership" m ON m."tenantId" = p."tenantId" AND m."userId" = p."userId"
+        WHERE NOT ${m32ActiveClinical("m")}
+        GROUP BY 1, 2, 3 ORDER BY 4 DESC, 1, 2`
+    );
+    return pass(
+      r.length === 0
+        ? "0 profesionales: toda la HC es de alguien que hoy atiende"
+        : `${r.length} profesionales (consultorio/profesional estado: fichas · archivos · sesiones · resúmenes · casos): ` +
+            list(r.map((x) => `${x.t}/${x.pid} ${x.st}: ${num(x.notes)} · ${num(x.files)} · ${num(x.ses)} · ${num(x.sums)} · ${num(x.cases)}`), 10)
+    );
+  });
+
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
   await c.check("pre.M22.reservedSlugs", "M22", "CF3: consultorios o alias cuyo slug pasa a estar reservado (tiene que dar 0)", async () => {
@@ -1993,7 +2668,9 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   // EXCLUSIVE en Booking (LOCK explícito, antes que OnlineCharge) y SHARE ROW EXCLUSIVE en Tenant por las FK; M30 ACCESS
   // EXCLUSIVE en Patient (ADD COLUMN, CHECK, índices y los 2 DROP), SHARE ROW EXCLUSIVE en Booking (su trigger nuevo) y en
   // Tenant y Practitioner (FK de las tablas nuevas); M31 ACCESS EXCLUSIVE en Exercise y PatientExerciseShare (ADD COLUMN,
-  // solo catálogo, + los únicos nuevos) y SHARE ROW EXCLUSIVE en Tenant (FK de ExerciseImage); todo con lock_timeout 5 s.
+  // solo catálogo, + los únicos nuevos) y SHARE ROW EXCLUSIVE en Tenant (FK de ExerciseImage); M32 ACCESS EXCLUSIVE en
+  // PatientFile, Session y PatientExerciseShare (ADD COLUMN, CHECK y los UPDATE de G1/G4), SHARE en Booking (índice) y SHARE
+  // ROW EXCLUSIVE en Tenant, Patient, Practitioner, ClinicalNote y TreatmentProgram (FKs); todo con lock_timeout 5 s.
   // Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de agenda y del turnero, Exercise en
   // cada carga de la biblioteca y del portal, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de
   // MP: una tx larga sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
@@ -2008,14 +2685,15 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28, M30 y M31", async () => {
+  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28, M30, M31 y M32", async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
          FROM pg_locks l JOIN pg_class c ON c.oid = l.relation LEFT JOIN pg_stat_activity a ON a.pid = l.pid
         WHERE c.relnamespace = 'public'::regnamespace
           AND c.relname IN ('Service','UserPreferences','OnlineCharge','Booking','Tenant','Patient','UserProfile','Exercise',
-                            'TreatmentProgram','BookingPaymentPolicy','Practitioner','PatientExerciseShare')
+                            'TreatmentProgram','BookingPaymentPolicy','Practitioner','PatientExerciseShare',
+                            'PatientFile','Session','ClinicalNote')
           AND l.pid <> pg_backend_pid()
           AND (NOT l.granted OR l.mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')
                OR now() - a.xact_start > interval '30 seconds')
@@ -2077,7 +2755,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? warn(`${ms.applied.size} aplicadas; la base tiene migraciones que el repo no conoce: ${list(ms.unknownInDb)}`)
       : pass(`${ms.applied.size} aplicadas = ${ms.repo.length} del repo («Database schema is up to date!»)`);
   });
-  await c.check("post.migrate.checksums", "base", "Checksum de M12..M31 en _prisma_migrations = sha256 del repo", async () => {
+  await c.check("post.migrate.checksums", "base", "Checksum de M12..M32 en _prisma_migrations = sha256 del repo", async () => {
     const bad: string[] = [];
     for (const m of TRACKED_MIGRATIONS) {
       const r = ms.db.find((x) => x.migration_name === m.name && x.finished_at && !x.rolled_back_at);
@@ -3183,6 +3861,204 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       `${num(x?.te)} ejercicios · ${num(x?.ts)} compartidos · ${num(x?.i)} imágenes · ${num(x?.e)} ejercicios con peso/descanso por defecto · ${num(x?.p)} compartidos con peso/descanso · ${num(x?.l)} links públicos`
     );
   });
+  // M32 (BC2 · HC por registro): RUNBOOK «M32 en prod». Definiciones EXACTAS (como M24..M31) y los backfills fila por fila.
+  await c.check("post.M32.objects", "M32", "M32: ClinicalAccessGrant, PatientClinicalSummary, las 7 columnas y las 2 funciones", () =>
+    present(tx, { tables: M32_TABLES, columns: M32_COLUMNS, procs: M32_PROCS })
+  );
+  await c.check("post.M32.columns", "M32", "M32: las 7 columnas de PatientFile / Session (NULL, sin DEFAULT) y las de las 2 tablas", async () => {
+    const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+      tx,
+      `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
+              datetime_precision::int AS prec
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND ((table_name || '.' || column_name) = ANY($1::text[]) OR table_name = ANY($2::text[]))`,
+      [...M32_COLUMNS],
+      [...M32_TABLES]
+    );
+    const bad: string[] = [];
+    const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
+    for (const col of M32_COLUMNS) {
+      const x = r.find((y) => y.n === col);
+      if (shape(x) !== M32_COLUMN_SHAPE[col]) bad.push(`${col}: ${shape(x)} (≠ ${M32_COLUMN_SHAPE[col]})`);
+      if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${col}: precisión ${x.prec} (≠ 3)`);
+    }
+    for (const t of M32_TABLES) {
+      const want = M32_TABLE_COLUMN_SHAPE[t];
+      const got = r.filter((y) => y.n.startsWith(`${t}.`));
+      for (const [col, w] of Object.entries(want)) {
+        const x = got.find((y) => y.n === `${t}.${col}`);
+        if (shape(x) !== w) bad.push(`${t}.${col}: ${shape(x)} (≠ ${w})`);
+        if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${t}.${col}: precisión ${x.prec} (≠ 3)`);
+      }
+      if (got.length !== Object.keys(want).length) bad.push(`${t}: ${got.length} columnas (≠ ${Object.keys(want).length})`);
+    }
+    return bad.length === 0 ? pass("tipos, nulabilidad y DEFAULT como el SQL de M32") : fail(list(bad));
+  });
+  await c.check("post.M32.checks", "M32", `M32: ${M32_CHECKS.length} CHECK por nombre y con su definición exacta (incluido el de F1)`, () =>
+    allOf(
+      () => constraintsByName(tx, M32_CHECKS, "c"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M32_CHECKS]
+        );
+        const bad = M32_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M32_CHECK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M32") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+      },
+      async () => {
+        // Ninguno de más en las 2 tablas nuevas (uno creado a mano con otro nombre no lo vería el chequeo por nombre).
+        const want = M32_CHECKS.filter((n) => M32_TABLES.some((t) => n.startsWith(`${t}_`))).length;
+        const v = await checkCount(tx, M32_TABLES, want);
+        return v.status === "PASS" ? pass(`las 2 tablas con sus ${want} CHECK y ninguno de más`) : v;
+      }
+    )
+  );
+  await c.check("post.M32.fks", "M32", `M32: ${M32_FKS.length} FK (las compuestas por consultorio y paciente) con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M32_FKS, "f"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'f' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M32_FKS]
+        );
+        const bad = M32_FKS.filter((n) => r.find((x) => x.n === n)?.def !== M32_FK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M32") : fail(`definición distinta a la del repo: ${list(bad)}`);
+      }
+    )
+  );
+  await c.check("post.M32.indexes", "M32", `M32: los ${M32_INDEXES.length} índices válidos y exactos (${M32_UNIQUE_INDEXES.length} únicos, 8 parciales)`, async () => {
+    const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
+      tx,
+      `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisunique AS u
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      [...M32_INDEXES]
+    );
+    const missing = M32_INDEXES.filter((n) => !r.find((x) => x.n === n && x.v));
+    if (missing.length) return fail(`faltan o quedaron inválidos (indisvalid = false): ${list(missing)}`);
+    const badDef = M32_INDEXES.filter((n) => r.find((x) => x.n === n)?.def !== M32_INDEX_DEFS[n]);
+    if (badDef.length) return fail(`con otra definición: ${list(badDef)}`);
+    const notUnique = M32_UNIQUE_INDEXES.filter((n) => !r.find((x) => x.n === n)?.u);
+    if (notUnique.length) return fail(`no son únicos: ${list(notUnique)}`);
+    // Ninguno de más en las tablas nuevas (un índice a mano no lo vería el chequeo por nombre).
+    const extra = await rows<{ n: string }>(
+      tx,
+      `SELECT indexname AS n FROM pg_indexes WHERE schemaname = 'public' AND tablename = ANY($1::text[]) AND indexname <> ALL($2::text[])`,
+      [...M32_TABLES],
+      [...M32_INDEXES]
+    );
+    if (extra.length) return fail(`índices de más en las tablas nuevas: ${list(extra.map((x) => x.n))}`);
+    const partial = M32_INDEXES.filter((n) => M32_INDEX_DEFS[n].includes(" WHERE ")).length;
+    return pass(`${M32_INDEXES.length} índices válidos y exactos; ${M32_UNIQUE_INDEXES.length} únicos; ${partial} parciales (drift aceptado)`);
+  });
+  await c.check("post.M32.triggers", "M32", "M32: ClinicalAccessGrant_guard / _no_truncate y Session_clinical_guard exactos y habilitados", async () => {
+    const r = await rows<{ n: string; def: string }>(
+      tx,
+      `SELECT tgname AS n, pg_get_triggerdef(oid) AS def FROM pg_trigger
+        WHERE tgrelid IN (to_regclass('public."ClinicalAccessGrant"'), to_regclass('public."Session"')) AND NOT tgisinternal
+          AND tgenabled <> 'D' AND tgname = ANY($1::text[])`,
+      [...M32_TRIGGERS]
+    );
+    const bad = M32_TRIGGERS.filter((n) => r.find((x) => x.n === n)?.def !== M32_TRIGGER_DEFS[n]);
+    return bad.length === 0 ? pass(M32_TRIGGERS.join(", ")) : fail(`faltan, deshabilitados o distintos: ${list(bad)}`);
+  });
+  await c.check("post.M32.functions", "M32", "M32: md5 de las 2 funciones; INVOKER con search_path fijo", () =>
+    allOf(...M32_PROCS.map((p) => () => md5Check(tx, p)), () => invokerWithSearchPath(tx, M32_PROCS))
+  );
+  await c.check("post.M32.rls", "M32", "M32: ClinicalAccessGrant y PatientClinicalSummary con RLS ENABLE + FORCE y la policy de tenant", () =>
+    rlsAndPolicies(tx, {
+      ClinicalAccessGrant: ["ClinicalAccessGrant_tenant_isolation:ALL"],
+      PatientClinicalSummary: ["PatientClinicalSummary_tenant_isolation:ALL"],
+    })
+  );
+  await c.check("post.M32.revokedWithCode", "M32", "M32 (F1): 0 compartidos revocados con link y el CHECK validado", async () => {
+    const [r] = await rows<{ n: unknown; v: boolean | null }>(
+      tx,
+      `SELECT (SELECT count(*) FROM "PatientExerciseShare" WHERE "revokedAt" IS NOT NULL AND "publicCode" IS NOT NULL) AS n,
+              (SELECT convalidated FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+                  AND conname = 'PatientExerciseShare_revoked_no_code_check') AS v`
+    );
+    if (r?.v !== true) return fail("PatientExerciseShare_revoked_no_code_check no existe o no está validado");
+    return num(r?.n) === 0 ? pass("0 · CHECK validado") : fail(`${num(r?.n)} revocados con link (¿el CHECK se creó NOT VALID a mano?)`);
+  });
+  // Backfills, fila por fila (no solo conteos): ver `m32BackfillCheck`.
+  await c.check("post.M32.backfill", "M32", "M32: backfills G1..G4 fila por fila (= R1/R4/R5/R7 del --pre) y PatientShare intacta", () =>
+    m32BackfillCheck(tx)
+  );
+}
+
+/**
+ * `post.M32.backfill`: lo que G1..G4 tenían que escribir, fila por fila, sobre lo que existía al aplicar M32 (corte =
+ * started_at de M32 en _prisma_migrations). Lo creado o cambiado DESPUÉS (por el código viejo, entre el deploy y el push) no
+ * entra: por eso el `--post` va inmediatamente después del deploy, fuera del horario del turnero. Exportado para que
+ * [HCR-MIG14] lo corra con una fila rota a propósito en una tx con ROLLBACK (que pueda dar FAIL, no solo PASS).
+ */
+export async function m32BackfillCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const cut = await rows<{ c: Date | null }>(
+    tx,
+    `SELECT started_at AT TIME ZONE 'UTC' AS c FROM _prisma_migrations
+      WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY started_at DESC LIMIT 1`,
+    PENDING_MIGRATIONS.find((m) => m.key === "M32")!.name
+  );
+  const at = cut[0]?.c;
+  if (!at) return fail("M32 no está aplicada (o quedó rolled back)");
+  const nz = (col: string) => `(CASE WHEN btrim(coalesce(p."${col}", '')) = '' THEN NULL ELSE p."${col}" END)`;
+  const [x] = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT
+       -- G3: cada PatientShare que pasaba el filtro tiene su grant AUTHOR (vivo o ya revocado).
+       (SELECT count(*) FROM ${M32_SQL.g3From()} AND ps."sharedAt" < $1 AND p."updatedAt" < $1 AND NOT EXISTS (
+          SELECT 1 FROM "ClinicalAccessGrant" k WHERE k.source = 'PATIENT_SHARE' AND k.scope = 'AUTHOR' AND k."tenantId" = ps."tenantId"
+             AND k."patientId" = ps."patientId" AND k."authorPractitionerId" = pa."id" AND k."granteePractitionerId" = pg."id")) AS grants_missing,
+       -- …y ningún grant PATIENT_SHARE sin su PatientShare (lo dejaría el código viejo si alguien deja de compartir entre el
+       -- deploy y el push: WARN, se revoca a mano).
+       (SELECT count(*) FROM "ClinicalAccessGrant" k WHERE k.source = 'PATIENT_SHARE' AND k."revokedAt" IS NULL AND NOT EXISTS (
+          SELECT 1 FROM ${M32_SQL.g3From()} AND ps."tenantId" = k."tenantId" AND ps."patientId" = k."patientId"
+             AND pa."id" = k."authorPractitionerId" AND pg."id" = k."granteePractitionerId")) AS grants_orphan,
+       -- G2: cada ficha con texto (sin cambios desde el deploy) tiene el resumen de su a cargo, con el texto tal cual.
+       (SELECT count(*) FROM ${M32_SQL.g2From()} AND p."updatedAt" < $1 AND NOT EXISTS (
+          SELECT 1 FROM "PatientClinicalSummary" s WHERE s.source = 'M32_BACKFILL' AND s."tenantId" = p."tenantId"
+             AND s."patientId" = p."id" AND s."authorPractitionerId" = pa."id")) AS summaries_missing,
+       (SELECT count(*) FROM "PatientClinicalSummary" s JOIN "Patient" p ON p."id" = s."patientId" AND p."tenantId" = s."tenantId"
+         WHERE s.source = 'M32_BACKFILL' AND p."updatedAt" < $1 AND (
+               s."authorPractitionerId" IS DISTINCT FROM p."assignedPractitionerId" OR s."notes" IS DISTINCT FROM ${nz("notes")}
+            OR s."diagnosisTitle" IS DISTINCT FROM ${nz("diagnosisTitle")} OR s."diagnosisNote" IS DISTINCT FROM ${nz("diagnosisNote")})) AS summaries_wrong,
+       -- G1: el autor de cada archivo = el que da la regla (incluido NULL).
+       (SELECT count(*) FROM (${M32_SQL.g1Rows(true)}) g
+         WHERE g."createdAt" < $1 AND (g.patient_updated IS NULL OR g.patient_updated < $1) AND g.got IS DISTINCT FROM g.author) AS files_wrong,
+       -- G4: autor, cuándo y «confirmada por el backfill» (suplente) en las sesiones con contenido; nada en las demás.
+       (SELECT count(*) FROM "Session" s
+          JOIN "TreatmentProgram" tp ON tp."id" = s."programId"
+          JOIN "Practitioner" pr ON pr."id" = s."practitionerId"
+         WHERE s."updatedAt" < $1 AND (
+           CASE WHEN pr."tenantId" = tp."tenantId" AND ${M32_SQL.g4Content("s")}
+                THEN s."clinicalAuthorPractitionerId" IS DISTINCT FROM s."practitionerId"
+                  OR s."clinicalAuthorUserId" IS DISTINCT FROM pr."userId"
+                  OR s."clinicalAuthoredAt" IS DISTINCT FROM COALESCE(s."completedAt", s."updatedAt")
+                  OR s."clinicalConfirmedByUserId" IS NOT NULL
+                  OR (s."clinicalConfirmedAt" IS NOT NULL) <> (tp."practitionerId" IS NOT NULL AND tp."practitionerId" <> s."practitionerId")
+                ELSE s."clinicalAuthorPractitionerId" IS NOT NULL OR s."clinicalConfirmedAt" IS NOT NULL END)) AS sessions_wrong,
+       (SELECT count(*) FROM "PatientShare") AS shares`,
+    at
+  );
+  const a = await m32BackfillActual(tx);
+  const totals =
+    `${a.grants} grants AUTHOR de PatientShare (R1) · ${a.summaries} resúmenes (R5) · ${a.filesAuthored} archivos con autor (R4: ramas 1-3) · ` +
+    `${a.sessions} sesiones con autor (R7), ${a.substitutes} confirmadas por el backfill · PatientShare ${num(x?.shares)} filas (intacta: = R1 total)`;
+  const bad: string[] = [];
+  if (num(x?.grants_missing)) bad.push(`${num(x?.grants_missing)} PatientShare sin su grant AUTHOR`);
+  if (num(x?.summaries_missing)) bad.push(`${num(x?.summaries_missing)} fichas con texto sin el resumen de su a cargo`);
+  if (num(x?.summaries_wrong)) bad.push(`${num(x?.summaries_wrong)} resúmenes con otro autor o texto que la ficha`);
+  if (num(x?.files_wrong)) bad.push(`${num(x?.files_wrong)} archivos con otro autor que el de la regla`);
+  if (num(x?.sessions_wrong)) bad.push(`${num(x?.sessions_wrong)} sesiones con autor/confirmación distintos a los de la regla`);
+  if (bad.length) return fail(`${list(bad)} (¿algo cambió entre el deploy y este --post? si no, el backfill no es el del repo) · ${totals}`);
+  return num(x?.grants_orphan)
+    ? warn(`${num(x?.grants_orphan)} grants vivos sin su PatientShare (se dejó de compartir con el código viejo después del deploy: revocalos) · ${totals}`)
+    : pass(totals);
 }
 
 // ─── roles de base (CF4 OPS, plan §31.6) ─────────────────────────────────────

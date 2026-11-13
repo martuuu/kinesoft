@@ -135,8 +135,12 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   // CF5 (M26): la FK compuesta de la imputación (imputedBookingId, tenantId, patientId) obliga a que un cobro imputado
   // sea del MISMO consultorio que su turno destino, así que el DELETE por tenantId ya se lleva también los imputados
   // antes de `booking.deleteMany` (y en réplica las FKs no se chequean: el orden hijo → padre es el que cuenta).
+  // BC2 M32 (bc_hc_por_registro): ClinicalAccessGrant tampoco se borra nunca (trigger clinical_access_grant_guard rechaza
+  // DELETE y TRUNCATE, también al owner: se revoca) y es RESTRICT hacia Tenant, Patient, Practitioner, ClinicalNote,
+  // PatientFile y TreatmentProgram: va en la misma tx de réplica, antes que las notas.
   await db.$transaction([
     db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
+    db.$executeRaw`DELETE FROM "ClinicalAccessGrant" WHERE "tenantId" = ${tenantId}`,
     // PP M28 (H-MIG2-1): OnlineChargeAllocation es RESTRICT hacia OnlineCharge, Booking, TreatmentProgram y Tenant, y su
     // guard rechaza DELETE (también al owner): primera línea de la réplica, antes que el cobro.
     db.$executeRaw`DELETE FROM "OnlineChargeAllocation" WHERE "tenantId" = ${tenantId}`,
@@ -175,6 +179,10 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   await db.treatmentProgram.deleteMany({ where: { tenantId } });
   // Diagnosis → ClinicalCase cascades.
   await db.clinicalCase.deleteMany({ where: { tenantId } });
+  // BC2 M32: el resumen clínico por autor es RESTRICT hacia Patient, Practitioner y Tenant (sin trigger: DELETE común).
+  // Los archivos con autor (FK compuesta RESTRICT al profesional) se van con el cascade de Patient, antes que el de Tenant
+  // → Practitioner; las sesiones con autor, con el de TreatmentProgram (arriba).
+  await db.patientClinicalSummary.deleteMany({ where: { tenantId } });
   // Coverage, EmergencyContact, EvaScore, PatientFile/Share/TenantLink cascade.
   await db.patient.deleteMany({ where: { tenantId } });
   // BC1 M30: el lote es RESTRICT hacia Practitioner (FK compuesta); las filas cascadean. Explícito para que un fallo tire.

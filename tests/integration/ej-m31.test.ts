@@ -21,7 +21,7 @@
  *              único en toda la tabla (23505 también entre consultorios).
  *   [EJ-MIG7]  C-EJ5 + guard de M27: peso (1..300000 g) y descanso (1..900 s) se corrigen en un compartido vivo; uno
  *              revocado queda congelado (P0001), también su código; revocar y poner publicCode en NULL en el MISMO UPDATE
- *              pasa (por eso XS lo limpia ahí: después ya no se puede).
+ *              pasa (por eso XS lo limpia ahí: después ya no se puede). Desde M32 (EJ-MIG-H1) revocar SIN limpiarlo → 23514.
  *   [EJ-MIG8]  Exercise: `updatedAt` NOT NULL DEFAULT CURRENT_TIMESTAMP (filas viejas con la hora del ALTER, ninguna NULL;
  *              un INSERT sin la columna la toma) y los defaults de peso/descanso con los mismos rangos.
  *   [EJ-MIG9]  Objetos con su definición exacta: columnas, CHECKs, FKs, índices (el único DEFERRABLE, el (id, tenantId)
@@ -462,9 +462,9 @@ describe.skipIf(!RUN)("M31 bc_ejercicios", () => {
         const frozenW = await upd(s, `"weightGrams" = 1000`);
         const frozenR = await upd(s, `"restSeconds" = 30`);
         const frozenCode = await upd(s, `"publicCode" = $2, "publicCodeIssuedAt" = now() AT TIME ZONE 'UTC'`, code58());
-        // La base NO exige que lo revocado quede sin código (el SQL de §B no lo pide; ver hallazgo EJ-MIG-H1): si el
-        // UPDATE de revocar no lo limpia, queda congelado CON el código y después ya no se puede sacar. Lo garantiza XS
-        // (revocar limpia en el mismo UPDATE) y el resolver de PUB (solo compartidos vivos).
+        // Desde M32 (BC2, EJ-MIG-H1, decisión de Martin del 13-nov) la base SÍ exige que lo revocado quede sin código
+        // (CHECK PatientExerciseShare_revoked_no_code_check, lo fija hcr-mig [HCR-MIG12]): revocar sin limpiarlo → 23514
+        // y la fila sigue viva con su código, que se puede limpiar después. Hasta M32 quedaba congelado CON el código.
         const s2 = await insertShare(tx, { exerciseId: exG });
         await upd(s2, `"publicCode" = $2, "publicCodeIssuedAt" = now() AT TIME ZONE 'UTC'`, code58());
         const revokeKeep = (await upd(s2, `"revokedAt" = "sharedAt", "revokedByUserId" = 'staff-user'`)).code;
@@ -474,11 +474,12 @@ describe.skipIf(!RUN)("M31 bc_ejercicios", () => {
       expect([out.w0, out.wOver, out.r0, out.rOver], mode).toEqual(["23514", "23514", "23514", "23514"]);
       expect([out.live, out.edges, out.withCode, out.revoke], mode).toEqual(["OK", "OK", "OK", "OK"]);
       expect(out.row, mode).toEqual({ w: 300000, r: 900, c: null, revoked: true });
-      for (const r of [out.frozenW, out.frozenR, out.frozenCode, out.clearLate]) {
+      for (const r of [out.frozenW, out.frozenR, out.frozenCode]) {
         expect(r.code, `${mode}: ${r.message}`).toBe("P0001");
         expect(r.message, mode).toMatch(GUARD_REVOKED);
       }
-      expect(out.revokeKeep, mode).toBe("OK");
+      expect(out.revokeKeep, mode).toBe("23514");
+      expect(out.clearLate.code, `${mode}: ${out.clearLate.message}`).toBe("OK");
     }
   });
 
