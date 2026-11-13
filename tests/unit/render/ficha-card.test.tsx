@@ -46,7 +46,7 @@ const noop = () => {};
 const AUTHOR = "user-author";
 const NOW = new Date("2026-10-15T14:00:00.000Z"); // 11:00 AR
 
-function note(over: Partial<ClinicalNoteDTO> = {}, ctx: { actor?: string; owner?: boolean; canWrite?: boolean } = {}): ClinicalNoteDTO {
+function note(over: Partial<ClinicalNoteDTO> = {}, ctx: { actor?: string; owner?: boolean; custodian?: boolean; canWrite?: boolean } = {}): ClinicalNoteDTO {
   const n: ClinicalNoteDTO = {
     id: "note-1",
     patientId: "pat-1",
@@ -72,8 +72,9 @@ function note(over: Partial<ClinicalNoteDTO> = {}, ctx: { actor?: string; owner?
     ...over,
   };
   n.permissions = permissionsFor(
-    { authorUserId: n.author.userId, createdAt: new Date(n.createdAt), voidedAt: n.voided ? new Date(n.voided.at) : null, amendsNoteId: n.amendsNoteId },
-    { actorUserId: ctx.actor ?? AUTHOR, isClinicalOwner: ctx.owner ?? false, canWrite: ctx.canWrite ?? true, now: NOW },
+    { authorUserId: n.author.userId, createdAt: new Date(n.createdAt), voidedAt: n.voided ? new Date(n.voided.at) : null, amendsNoteId: n.amendsNoteId, authorPractitionerId: n.author.practitionerId },
+    // [HCR-CAP3] `custodian` = custodio (C-HCR7) del profesional autor: enmienda y anula (el Titular ya no).
+    { actorUserId: ctx.actor ?? AUTHOR, isClinicalOwner: ctx.owner ?? false, custodyAuthorIds: ctx.custodian ? new Set([n.author.practitionerId]) : null, canWrite: ctx.canWrite ?? true, now: NOW },
   );
   return n;
 }
@@ -215,7 +216,7 @@ describe("[FC-3e2] tarjeta: chips, diagnósticos y cuerpo", () => {
 describe("[FC-3e2] menú «⋯»", () => {
   it("[FC-3e] panel: role=menu con menuitems en el orden de §24.7, separadores y Anular en rojo", () => {
     const items = fichaMenuItems(
-      note({ revision: 2, sharedDocument: { status: "stale", documentId: "d", sharedAt: NOW.toISOString() } }, { actor: "user-owner", owner: true }),
+      note({ revision: 2, sharedDocument: { status: "stale", documentId: "d", sharedAt: NOW.toISOString() } }, { actor: "user-custodian", custodian: true }),
       { now: NOW, isRoot: true, shareAvailable: true, backupStatus: "ready" },
     );
     const html = renderToStaticMarkup(<FichaMenu id="m1" label={FICHA_CARD_COPY.menuLabel} items={items} onSelect={noop} onClose={noop} />);

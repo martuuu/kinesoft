@@ -243,8 +243,17 @@ describe.skipIf(!RUN)("B4.1 · recepción, proyección liviana y cancelación en
 
     it("[revisión B-pre] PRACTITIONER con acceso FULL al paciente de un colega (share) → puede", async () => {
       const pat = await addPatient(db, A);
-      await db.patientShare.create({
-        data: { tenantId: A.tenantId, patientId: pat, practitionerId: kine.practitionerId, sharedById: A.userId },
+      // BC2 (C-HCR1, M32): el «share» = grant AUTHOR vivo del a cargo (el Titular) hacia kine; PatientShare ya no da `full`.
+      await db.clinicalAccessGrant.create({
+        data: {
+          tenantId: A.tenantId,
+          patientId: pat,
+          scope: "AUTHOR",
+          authorPractitionerId: A.practitionerId,
+          granteePractitionerId: kine.practitionerId,
+          source: "MANUAL",
+          createdByUserId: A.userId,
+        },
       });
       asUser(kine.userId);
       const b = await seed(A, { patientId: pat });

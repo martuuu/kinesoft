@@ -88,19 +88,83 @@ describe("[EV2-1a] editDecision (24 h, EV2-D1)", () => {
 });
 
 describe("[EV2-1a] amendDecision y voidDecision", () => {
+  const AUTOR = { userId: "u-autor" };
   it("se enmienda solo una raíz viva (EV2-D14), sin límite de tiempo", () => {
-    expect(amendDecision(row({ createdAt: at(-500 * H) }))).toEqual({ ok: true });
-    expect(amendDecision(row({ voidedAt: at(-1) }))).toEqual({ ok: false, reason: "voided" });
-    expect(amendDecision(row({ amendsNoteId: "n-raiz" }))).toEqual({ ok: false, reason: "is-amendment" });
+    expect(amendDecision(row({ createdAt: at(-500 * H) }), AUTOR)).toEqual({ ok: true });
+    expect(amendDecision(row({ voidedAt: at(-1) }), AUTOR)).toEqual({ ok: false, reason: "voided" });
+    expect(amendDecision(row({ amendsNoteId: "n-raiz" }), AUTOR)).toEqual({ ok: false, reason: "is-amendment" });
   });
 
-  it("anula el autor o el Titular clínico (EV2-D15); una anulada → voided", () => {
-    expect(voidDecision(row(), { userId: "u-autor", isClinicalOwner: false })).toEqual({ ok: true });
-    expect(voidDecision(row(), { userId: "u-titular", isClinicalOwner: true })).toEqual({ ok: true });
-    expect(voidDecision(row(), { userId: "u-otro", isClinicalOwner: false })).toEqual({ ok: false, reason: "forbidden" });
-    expect(voidDecision(row({ voidedAt: at(-1) }), { userId: "u-autor", isClinicalOwner: true })).toEqual({
+  it("una anulada → voided, también para el autor", () => {
+    expect(voidDecision(row({ voidedAt: at(-1) }), AUTOR)).toEqual({ ok: false, reason: "voided" });
+  });
+});
+
+// ─── [HCR-CAP1..3] BC2 · K-CAP: anular y enmendar una ficha AJENA = solo el custodio (EV2-D15 enmendada, PA-4) ───
+// C-HCR7: el custodio es el profesional que recibió la HC de un autor que se fue (grant CUSTODY autor → él). El
+// Titular (`isClinicalOwner`) ya no anula lo ajeno (decisión 7, «estricto + custodia»), y con un grant AUTHOR/NOTE
+// solo se lee (PA-4). La custodia se resuelve por el PROFESIONAL autor (`authorPractitionerId`), no por el usuario.
+
+/** Ficha de «pr-autor» (usuario «u-autor»). */
+const RAIZ = row({ authorPractitionerId: "pr-autor" });
+const CUSTODIO = { userId: "u-custodio", custodyAuthorIds: new Set(["pr-autor"]) };
+
+describe("[HCR-CAP1] voidDecision · el autor o su custodio; el Titular ya no (EV2-D15 enmendada)", () => {
+  it("el autor anula su ficha (con o sin authorPractitionerId en la fila)", () => {
+    expect(voidDecision(RAIZ, { userId: "u-autor" })).toEqual({ ok: true });
+    expect(voidDecision(row(), { userId: "u-autor" })).toEqual({ ok: true });
+  });
+
+  it("el custodio del autor anula la ficha ajena", () => {
+    expect(voidDecision(RAIZ, CUSTODIO)).toEqual({ ok: true });
+  });
+
+  it("el Titular clínico (isClinicalOwner) ya NO anula una ficha ajena", () => {
+    expect(voidDecision(RAIZ, { userId: "u-titular", isClinicalOwner: true })).toEqual({ ok: false, reason: "forbidden" });
+  });
+
+  it("custodio de OTRO autor, o sin authorPractitionerId en la fila → forbidden (cierra, nunca adivina)", () => {
+    expect(voidDecision(RAIZ, { userId: "u-x", custodyAuthorIds: new Set(["pr-otro"]) })).toEqual({ ok: false, reason: "forbidden" });
+    expect(voidDecision(row(), CUSTODIO)).toEqual({ ok: false, reason: "forbidden" });
+    expect(voidDecision(row({ authorPractitionerId: "" }), { userId: "u-x", custodyAuthorIds: new Set([""]) })).toEqual({
+      ok: false,
+      reason: "forbidden",
+    });
+    expect(voidDecision(RAIZ, { userId: "u-x", custodyAuthorIds: null })).toEqual({ ok: false, reason: "forbidden" });
+  });
+
+  it("otro profesional → forbidden; anulada → voided aunque sea el custodio", () => {
+    expect(voidDecision(RAIZ, { userId: "u-otro" })).toEqual({ ok: false, reason: "forbidden" });
+    expect(voidDecision(row({ authorPractitionerId: "pr-autor", voidedAt: at(-1) }), CUSTODIO)).toEqual({ ok: false, reason: "voided" });
+  });
+});
+
+describe("[HCR-CAP2] amendDecision · enmendar ajena = autor o custodio (PA-4); con un grant solo se lee", () => {
+  it("el autor y el custodio enmiendan la raíz viva", () => {
+    expect(amendDecision(RAIZ, { userId: "u-autor" })).toEqual({ ok: true });
+    expect(amendDecision(RAIZ, CUSTODIO)).toEqual({ ok: true });
+  });
+
+  it("otro profesional (aunque tenga la ficha compartida) y el Titular → forbidden", () => {
+    expect(amendDecision(RAIZ, { userId: "u-otro" })).toEqual({ ok: false, reason: "forbidden" });
+    expect(amendDecision(RAIZ, { userId: "u-titular", isClinicalOwner: true })).toEqual({ ok: false, reason: "forbidden" });
+    expect(amendDecision(RAIZ, { userId: "u-x", custodyAuthorIds: new Set(["pr-otro"]) })).toEqual({ ok: false, reason: "forbidden" });
+  });
+
+  it("sin actor (llamador sin cablear) o con userId vacío → forbidden: cierra, nunca adivina", () => {
+    expect(amendDecision(RAIZ, undefined as unknown as { userId: string })).toEqual({ ok: false, reason: "forbidden" });
+    expect(voidDecision(RAIZ, undefined as unknown as { userId: string })).toEqual({ ok: false, reason: "forbidden" });
+    expect(voidDecision(row({ authorUserId: "" }), { userId: "" })).toEqual({ ok: false, reason: "forbidden" });
+  });
+
+  it("lo estructural va primero: anulada → voided, enmienda → is-amendment (también para un no autor)", () => {
+    expect(amendDecision(row({ authorPractitionerId: "pr-autor", voidedAt: at(-1) }), { userId: "u-otro" })).toEqual({
       ok: false,
       reason: "voided",
+    });
+    expect(amendDecision(row({ authorPractitionerId: "pr-autor", amendsNoteId: "n-raiz" }), CUSTODIO)).toEqual({
+      ok: false,
+      reason: "is-amendment",
     });
   });
 });
@@ -127,14 +191,23 @@ describe("[EV2-1a] permissionsFor", () => {
     });
   });
 
-  it("otro profesional: solo enmienda; el Titular clínico además anula", () => {
-    expect(permissionsFor(row(), { ...ctx, actorUserId: "u-otro" })).toEqual({
+  it("[HCR-CAP3] otro profesional: nada (PA-4: con la ficha compartida solo se lee); el Titular clínico tampoco", () => {
+    const none = { canEdit: false, canAmend: false, canVoid: false, editableUntil: null };
+    expect(permissionsFor(row(), { ...ctx, actorUserId: "u-otro" })).toEqual(none);
+    expect(permissionsFor(RAIZ, { ...ctx, actorUserId: "u-titular", isClinicalOwner: true })).toEqual(none);
+  });
+
+  it("[HCR-CAP3] el custodio del autor: enmienda y anula, nunca edita (la ventana de 24 h es solo del autor)", () => {
+    expect(permissionsFor(RAIZ, { ...ctx, actorUserId: "u-custodio", custodyAuthorIds: CUSTODIO.custodyAuthorIds })).toEqual({
       canEdit: false,
       canAmend: true,
-      canVoid: false,
+      canVoid: true,
       editableUntil: null,
     });
-    expect(permissionsFor(row(), { ...ctx, actorUserId: "u-titular", isClinicalOwner: true }).canVoid).toBe(true);
+    // Sin escritura (p. ej. sin acceso al paciente) la custodia no abre botones.
+    expect(
+      permissionsFor(RAIZ, { ...ctx, actorUserId: "u-custodio", custodyAuthorIds: CUSTODIO.custodyAuthorIds, canWrite: false })
+    ).toEqual({ canEdit: false, canAmend: false, canVoid: false, editableUntil: null });
   });
 
   it("sin escritura (lector sin profesional): nada", () => {

@@ -61,7 +61,11 @@ export const CAPABILITIES = [
   "agenda.reception",
   /** Horarios, sedes y servicios por profesional. */
   "schedule.configure",
-  /** Contenido clínico: title/description/notas del turno, HC. */
+  /**
+   * Contenido clínico: title/description/notas del turno, HC. Es la capacidad del ROL (quien atiende). BC2 (C-HCR2):
+   * no abre ningún registro por sí sola: cada uno se ve solo si es del actor o se lo compartieron (autor, custodia,
+   * atajo «Compartir mi HC», grant del registro o equipo del plan; `lib/clinical-visibility-*`).
+   */
   "clinical.read",
   /**
    * Facturación del consultorio: confirmar pagos de obra social y la liquidación (`canConfirmInsurer`). Desde T3
@@ -146,7 +150,8 @@ export const CAPABILITIES = [
   "patients.editAdmin",
   /**
    * T3 (C-AS1, decisiones 3 y 4 del 19-oct): lo DELICADO de Configuración. Turnero del consultorio y de profesionales
-   * ajenos, directorio, «quién ve la HC», datos del consultorio, equipo, diagnósticos propios, deshabilitar miembros
+   * ajenos, directorio, «quién ve los datos del paciente» (desde BC2 la HC la comparte solo su autor o su custodio,
+   * C-HCR5), datos del consultorio, equipo, diagnósticos propios, deshabilitar miembros
    * al cambiar de plan, terminar un acceso de soporte; en T5, cobros online y la cuenta MP. El Titular siempre;
    * cualquier rol con «Configuración» SALVO la Secretaria y Facturación (corte de staff en `capabilitiesForMember`).
    * Hasta T3 todo esto colgaba de `tenant.admin` y una Secretaria con «Configuración» invitaba gente y prendía el
@@ -404,6 +409,10 @@ export function canManageBlocksFor(
  * S02p suma a `AccessLevel`) para que el tipo de visibility sea asignable acá
  * antes y después de esa sesión. Se declara aparte porque este módulo lo
  * importa la UI y no puede arrastrar `server-only`.
+ *
+ * BC2 (C-HCR1, «dos ejes»): `full` = DATOS. Abre contacto, cobertura, nacimiento, domicilio y turnos, operar según
+ * `canOperateBooking` y escribir HC PROPIA; NUNCA abre la HC de otro autor (eso es el segundo eje, por registro:
+ * `lib/clinical-visibility-*`, C-HCR2; en el turno, `bookingFieldAccess` + `bookingPractitionerVisibleFor`, C-HCR9).
  */
 export type PatientAccessLevel = "full" | "admin" | "basic" | "none";
 
@@ -422,6 +431,9 @@ export type PatientAccessLevel = "full" | "admin" | "basic" | "none";
  * No decide QUÉ campos se escriben: eso es `bookingFieldAccess`
  * (`lib/booking-field-access.ts`). S07k, S02p, S07sb, S07u y S07sp lo usan;
  * no lo reimplementan.
+ *
+ * BC2 (D-HCR-1): quien tiene `full` por un turno conmigo opera los turnos de ese paciente igual que el profesional a
+ * cargo; operar no abre el texto clínico de un turno ajeno (C-HCR9, `bookingFieldAccess`).
  */
 export function canOperateBooking(caps: ReadonlySet<Capability>, access: PatientAccessLevel): boolean {
   return access === "full" || caps.has("agenda.operateAll");
@@ -432,6 +444,11 @@ export function canOperateBooking(caps: ReadonlySet<Capability>, access: Patient
  * diagnóstico", campos clínicos del turno)? Exige las dos cosas: el rol lee
  * clínica Y el acceso a ESE paciente es full. `admin` nunca habilita
  * escritura clínica (PD-13), y un PRACTITIONER en básico tampoco.
+ *
+ * BC2 (C-HCR1): habilita escribir lo PROPIO (el registro nuevo, el resumen y el diagnóstico quedan a nombre del
+ * actor). Nunca pisa ni abre lo de otro autor: en un turno ajeno decide además `bookingFieldAccess` con
+ * `bookingPractitionerVisible` (C-HCR9); enmendar o anular una ficha ajena, `amendDecision`/`voidDecision` (autor o
+ * custodio; EV2-D15 enmendada, PA-4).
  */
 export function canWriteClinical(caps: ReadonlySet<Capability>, access: PatientAccessLevel): boolean {
   return caps.has("clinical.read") && access === "full";

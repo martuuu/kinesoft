@@ -1,0 +1,32 @@
+{
+  "measuredAt": "2026-11-13, BC2 W1 (K-SCOPE, regrabado por el integrador W1) sobre 192146c + W1. 26 archivos de lib/ que hacen las 44 lecturas R de §0.1 (las 10 I y las 5 P van por allowlist o caen en un archivo R; clinical-notes-write-internal.ts escribe Patient.diagnosisTitle y su lectura es de R-HC). Los 2 de K-GRANT pasaron a HCR_READ_ALLOWLIST (solo autoría e ids). Solo baja: los R-* de W2 lo bajan y el integrador de W2 lo regraba (meta 0), exigiendo el caso [HCR-R*] de cada lectura antes de sacarla (W1-REV-4).",
+  "count": 26,
+  "files": [
+    "lib/agenda-plan-projection-internal.ts",
+    "lib/bookings-core.ts",
+    "lib/bookings-export-internal.ts",
+    "lib/bookings.ts",
+    "lib/clinical-notes-print-internal.ts",
+    "lib/clinical-notes-read.ts",
+    "lib/clinical-notes-timeline-internal.ts",
+    "lib/clinical-notes-write-internal.ts",
+    "lib/clinical-notes.ts",
+    "lib/dashboard.ts",
+    "lib/diagnosis.ts",
+    "lib/files.ts",
+    "lib/hc-export-internal.ts",
+    "lib/patient-documents-delivery-internal.ts",
+    "lib/patient-documents-internal.ts",
+    "lib/patient-documents.ts",
+    "lib/patient-exercise-shares.ts",
+    "lib/patient-profile-loader.ts",
+    "lib/patients-list-internal.ts",
+    "lib/patients-profile-internal.ts",
+    "lib/patients.ts",
+    "lib/plans-read-internal.ts",
+    "lib/plans-read.ts",
+    "lib/sessions-internal.ts",
+    "lib/sessions.ts",
+    "lib/whatsapp/document-internal.ts"
+  ]
+}

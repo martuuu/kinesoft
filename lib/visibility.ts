@@ -11,26 +11,44 @@
  *      sees everything" override — when on, every member of the
  *      tenant gets FULL access regardless of ownership / shares.
  *      Surfaced in /configuracion with a warning since it short-circuits
- *      per-patient PatientShare grants.
+ *      per-patient grants. BC2 (C-HCR1/C-HCR2): da DATOS de todos, nunca
+ *      HC ajena.
  *   3. **Owner** (`Patient.assignedPractitionerId == actor.practitionerId`)
  *      → FULL access. Sprint 16 dropped the "null = consultorio común"
  *      semantic; every patient now has exactly one owner. IAM-4a: un actor
  *      sin profesional (`practitionerId` null: rol no clínico) nunca es
  *      dueño: la comparación va por `isActorPractitioner`, que no matchea
  *      `null === null` contra un paciente sin asignar.
- *   4. **Explicit share** (`PatientShare` row with
- *      `(patientId, practitionerId = actor.practitionerId)`) → FULL access.
+ *   4. **Grant vivo hacia mí** (BC2, M32, C-HCR1): una fila de
+ *      `ClinicalAccessGrant` de CUALQUIER scope (AUTHOR, NOTE, FILE, PLAN,
+ *      CUSTODY) con `granteePractitionerId = actor.practitionerId` y
+ *      `revokedAt IS NULL` → FULL. Reemplaza a `PatientShare`, que quedó
+ *      CONGELADA desde M32 (el backfill G3 la pasó a grants AUTHOR) y ya no
+ *      da nada: dejarla abriría datos que el autor ya revocó.
+ *   4b. **Turno no cancelado conmigo** (C-HCR1; detrás de
+ *      `HCR_BOOKING_DATA_ACCESS`, que prende el integrador de W2): de
+ *      cualquier fecha, NO_SHOW cuenta, la reserva pública vencida no
+ *      (`notLapsedPublicHoldSql`) → FULL.
  *   5. **Otherwise** → BASIC access: the patient row appears in the
  *      directory and on the agenda, but only first/last name + DNI
  *      + next appointment time are exposed. Everything else (HC, plans,
  *      sessions, contact info) is hidden until shared.
+ *
+ *   **BC2 · dos ejes (C-HCR1, ADR-046).** Desde M32 el nivel es de DATOS:
+ *   `full` abre contacto, cobertura, nacimiento, domicilio y turnos, operar
+ *   según `canOperateBooking` y escribir HC PROPIA (`clinicalWriteError`).
+ *   `full` NUNCA abre la HC de otro autor: cada registro clínico se decide
+ *   aparte con `lib/clinical-visibility-*` (C-HCR2/C-HCR3), donde ni el rol
+ *   ni `sharedPatientView` suman nada. Por eso (1)-(4b) pueden dar `full` sin
+ *   abrir HC ajena.
  *
  *   0. **Nivel `admin` (Planes E1, PD-13, S02p) — se evalúa ANTES que 1-5.**
  *      Un MIEMBRO que no atiende (`!isClinicalMember`: ASSISTANT = Secretaria,
  *      BILLING = Facturación y, desde PL-1b, el Titular/Admin con
  *      `clinical = false`) tiene SIEMPRE exactamente `admin` sobre todos los
  *      pacientes del tenant:
- *        - nunca `full`: ni por `sharedPatientView`, ni por `PatientShare`,
+ *        - nunca `full`: ni por `sharedPatientView`, ni por un grant (M32: el
+ *          trigger ni deja crearlo hacia quien no atiende; C-HCR10),
  *          ni por `assignedPractitionerId` (en prod hay pacientes asignados
  *          a la Secretaria: precheck 15). Antes de S02p la Secretaria con
  *          "Consultorio común" caía en (2) y leía la HC completa;
@@ -58,7 +76,7 @@
  *     a `Map<patientId, AccessLevel>` in one round trip. Used by list /
  *     agenda renderers to decide row-by-row.
  *
- * RLS (Ola B2): these read Patient / Tenant / Membership / PatientShare —
+ * RLS (Ola B2): these read Patient / Tenant / Membership / ClinicalAccessGrant / Booking —
  * all RLS-governed. Each public function self-primes a tenant-scoped
  * transaction via `withTenantDb`, so a caller can either invoke it
  * standalone (a fresh `runWithRls` is opened) or, when already inside a
@@ -68,9 +86,10 @@
  */
 import "server-only";
 import { cache } from "react";
+import { Prisma, type Role } from "@prisma/client";
 import { withTenantDb, type DbClient } from "@/lib/rls";
 import type { Actor } from "@/lib/session";
-import type { Prisma, Role } from "@prisma/client";
+import { notLapsedPublicHoldSql } from "@/lib/booking-visibility";
 import type { PatientAccessLevel } from "@/lib/capabilities";
 import { isActorPractitioner } from "@/lib/practitioner-scope";
 import { isClinicalMember } from "@/lib/roles";
@@ -83,12 +102,39 @@ import { isOversightMember } from "@/lib/roles-core";
  */
 export type AccessLevel = PatientAccessLevel;
 
+/**
+ * BC2 (C-HCR1, D-HCR-8): «un turno no cancelado conmigo» da `full` (DATOS) solo con esta constante prendida. Nace
+ * apagada porque entre W1 y W2 los lectores clínicos todavía abren HC con `full`: prenderla antes ampliaría la HC
+ * ajena a cualquiera con un turno. La prende el integrador de W2, con la matriz `[HCR-R*]` + `[HCR-V*]` en verde en
+ * los 3 roles. Sin flag en runtime (D-HCR-8): es código, no configuración.
+ */
+export const HCR_BOOKING_DATA_ACCESS = false;
+
+/** Solo tests (`[HCR-V*]`): fuerza la ampliación por turno sin tocar la constante; `null` = la constante. */
+let bookingDataAccessOverride: boolean | null = null;
+
+export function __setHcrBookingDataAccessForTests(on: boolean | null): void {
+  bookingDataAccessOverride = on;
+}
+
+/**
+ * ¿Rige la ampliación por turno? Los que arman `ownPatientsWhere` (lib/practitioner-scope.ts, puro: no puede leer
+ * este módulo server-only) la pasan como `{ bookingDataAccess: hcrBookingDataAccessOn() }` para no divergir de
+ * `patientAccessFor`.
+ */
+export function hcrBookingDataAccessOn(): boolean {
+  return bookingDataAccessOverride ?? HCR_BOOKING_DATA_ACCESS;
+}
+
 export type Visibility = {
   /**
    * Actor's role grants full access to every row in the tenant. PD-13: un
-   * rol sin `clinical.read` nunca lo tiene (ni con `sharedPatientView`):
-   * los consumidores (`getDashboardData`, `listOpenSessions`) lo usan para
-   * abrir datos clínicos de todo el tenant.
+   * rol sin `clinical.read` nunca lo tiene (ni con `sharedPatientView`).
+   * BC2 (C-HCR1): `full` = DATOS de todo el consultorio, NUNCA la HC ajena;
+   * un consumidor que lo use para abrir contenido clínico
+   * (`getDashboardData`, `listOpenSessions`) tiene que pasar además por
+   * `lib/clinical-visibility-*` (C-HCR2: ni el rol ni `sharedPatientView`
+   * suman nada a la HC).
    */
   seesAll: boolean;
   /**
@@ -239,16 +285,10 @@ export const patientAccessFor = cache(
       if (!pid) return "basic";
       if (isActorPractitioner(actor, patient.assignedPractitionerId)) return "full";
 
-      const share = await c.patientShare.findUnique({
-        where: {
-          patientId_practitionerId: {
-            patientId,
-            practitionerId: pid,
-          },
-        },
-        select: { id: true },
-      });
-      return share ? "full" : "basic";
+      // BC2 (C-HCR1): grant vivo hacia mí (cualquier scope) o, con la constante, un turno no cancelado conmigo.
+      // Una sola sentencia, igual que el `PatientShare` de antes (los presupuestos de sentencias no cambian).
+      const linked = await patientsLinkedToPractitioner(c, actor.tenantId, pid, [patientId], hcrBookingDataAccessOn());
+      return linked.has(patientId) ? "full" : "basic";
     })
 );
 
@@ -295,8 +335,8 @@ export async function bulkPatientAccess(
       return result;
     }
 
-    // Practitioner: full for owned + explicitly shared, basic otherwise.
-    // IAM-4a: sin profesional, todo básico (ni «propios» por `null === null` ni query de shares).
+    // Practitioner: full for owned + grant vivo (+ turno conmigo con la constante), basic otherwise.
+    // IAM-4a: sin profesional, todo básico (ni «propios» por `null === null` ni query de grants).
     const pid = actor.practitionerId;
     const ownedIds = new Set(
       patients
@@ -305,17 +345,11 @@ export async function bulkPatientAccess(
     );
     const otherIds = patients.filter((p) => !ownedIds.has(p.id)).map((p) => p.id);
 
-    const shareRows =
+    // BC2 (C-HCR1): grants vivos hacia mí + turno conmigo (con la constante), en UNA sentencia para todo el lote.
+    const sharedIds =
       pid && otherIds.length > 0
-        ? await c.patientShare.findMany({
-            where: {
-              patientId: { in: otherIds },
-              practitionerId: pid,
-            },
-            select: { patientId: true },
-          })
-        : [];
-    const sharedIds = new Set(shareRows.map((r) => r.patientId));
+        ? await patientsLinkedToPractitioner(c, actor.tenantId, pid, otherIds, hcrBookingDataAccessOn())
+        : new Set<string>();
 
     for (const p of patients) {
       if (ownedIds.has(p.id)) result.set(p.id, "full");
@@ -327,20 +361,65 @@ export async function bulkPatientAccess(
 }
 
 /**
- * List the practitioners who currently have an explicit share on the
- * patient. Used by the SharePatientButton popover to render the
- * checkbox state. `tenantId` is required to prime the RLS transaction.
+ * BC2 (C-HCR1, PA-9): pacientes de `patientIds` sobre los que `practitionerId` tiene un vínculo que da DATOS:
+ *   - un `ClinicalAccessGrant` vivo HACIA él, de cualquier scope (AUTHOR, NOTE, FILE, PLAN, CUSTODY);
+ *   - con `withBookings`: un turno suyo con ese paciente, no cancelado, de cualquier fecha (NO_SHOW y COMPLETED
+ *     cuentan) y que no sea una reserva pública vencida (`notLapsedPublicHoldSql`: la retención del turnero que venció
+ *     sin pagar no es un turno, CF4 E2).
+ * UNA sentencia para 1 o N pacientes (`[HCR-V13]`): `ClinicalAccessGrant_grantee_live_idx` y `Booking_hcr_mine_idx`
+ * (M32) son parciales con exactamente estos predicados. `tenantId` explícito además de RLS (prod es BYPASSRLS).
+ * `PatientShare` ya no se lee: quedó congelada en M32 y su backfill son los grants AUTHOR (`source = PATIENT_SHARE`).
+ */
+async function patientsLinkedToPractitioner(
+  c: DbClient,
+  tenantId: string,
+  practitionerId: string,
+  patientIds: readonly string[],
+  withBookings: boolean
+): Promise<Set<string>> {
+  if (patientIds.length === 0) return new Set();
+  const ids = [...new Set(patientIds)];
+  const bookings = withBookings
+    ? Prisma.sql`
+      UNION
+      SELECT b."patientId" FROM "Booking" b
+       WHERE b."tenantId" = ${tenantId} AND b."practitionerId" = ${practitionerId}
+         AND b."patientId" IS NOT NULL AND b."patientId" = ANY(${ids}::text[])
+         AND b."status" <> 'CANCELLED'
+         AND ${notLapsedPublicHoldSql(new Date(), "b")}`
+    : Prisma.empty;
+  const rows = await c.$queryRaw<{ patientId: string }[]>`
+    SELECT g."patientId" FROM "ClinicalAccessGrant" g
+     WHERE g."tenantId" = ${tenantId} AND g."granteePractitionerId" = ${practitionerId}
+       AND g."revokedAt" IS NULL AND g."patientId" = ANY(${ids}::text[])
+    ${bookings}`;
+  return new Set(rows.map((r) => r.patientId));
+}
+
+/**
+ * Destinatarios del atajo «Compartir mi HC con…» (BC2, PA-9): los `granteePractitionerId` con un grant AUTHOR VIVO
+ * sobre el paciente. Con `authorPractitionerId`, solo los de ESE autor (el atajo es por autor, decisión 8); sin él,
+ * los de cualquier autor (incluye el backfill de `PatientShare`: autor = el profesional a cargo). Antes leía
+ * `PatientShare`, congelada desde M32. Sin duplicados. `tenantId` primes the RLS transaction y filtra a mano.
  */
 export async function listPatientShares(
   patientId: string,
   tenantId: string,
-  db?: DbClient
+  db?: DbClient,
+  authorPractitionerId?: string
 ): Promise<string[]> {
   const rows = await withTenantDb(tenantId, db, (c) =>
-    c.patientShare.findMany({
-      where: { patientId },
-      select: { practitionerId: true },
+    c.clinicalAccessGrant.findMany({
+      where: {
+        tenantId,
+        patientId,
+        scope: "AUTHOR",
+        revokedAt: null,
+        ...(authorPractitionerId ? { authorPractitionerId } : {}),
+      },
+      select: { granteePractitionerId: true },
+      orderBy: { createdAt: "asc" },
     })
   );
-  return rows.map((r) => r.practitionerId);
+  return [...new Set(rows.map((r) => r.granteePractitionerId))];
 }

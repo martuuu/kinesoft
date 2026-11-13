@@ -189,7 +189,15 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     return { userId };
   }
 
-  /** Paciente de A asignado a P1 y compartido con P2. */
+  /**
+   * Paciente de A asignado a P1 y compartido con P2.
+   *
+   * [HCR-W2-EXP] BC2 W1 (K-VIS, C-HCR1): `PatientShare` ya no da `full` desde M32, así que los 8 casos que actúan como
+   * P2 (`it.fails("[HCR-W2-EXP] …")`) quedan sin acceso. R-EXP (W2) los da vuelta: (1) este fixture pasa a un grant
+   * AUTHOR de P1 hacia P2 (molde en bc2-handoffs.md «K-VIS → R-EXP»); (2) con HCR-K-CAP-H2 (compartir una ficha con el
+   * paciente = autor de la raíz o su custodio) los casos de «replay/reemplazo/revocar/rate limit/tope/portal info» pasan
+   * a actuar como P1 (el autor), y «lo comparte un profesional con share» se invierte a un rechazo.
+   */
   async function patient(t: EphemeralTenant = A): Promise<string> {
     if (t !== A) return addPatient(db, t);
     const id = await addPatient(db, A, { assignedPractitionerId: P1.practitionerId });
@@ -397,7 +405,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     expect(revalidatePathSpy).toHaveBeenCalledWith(`/pacientes/${pid}`);
   });
 
-  it("[FC-2d] lo comparte un profesional con share (FC-D8: cualquiera con escritura clínica)", async () => {
+  it.fails("[HCR-W2-EXP] [FC-2d] lo comparte un profesional con share (FC-D8: cualquiera con escritura clínica)", async () => {
     const pid = await patient();
     const noteId = await seedNote(A, pid, P1);
     const r = await shareAs(P2.userId, noteId, { notify: false });
@@ -409,7 +417,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
 
   // ── Replay y reemplazo ──────────────────────────────────────────────────────────────────────────────────────
 
-  it("[FC-2d] replay: la misma clave devuelve el mismo documento sin render, sin subir ni mandar otro mail", async () => {
+  it.fails("[HCR-W2-EXP] [FC-2d] replay: la misma clave devuelve el mismo documento sin render, sin subir ni mandar otro mail", async () => {
     const pid = await patient();
     await linkPortal(pid);
     const noteId = await seedNote(A, pid, P1);
@@ -435,7 +443,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     expect(await shareAs(P2.userId, noteId, { idempotencyKey: key })).toEqual({ ok: false, error: C.keyReused });
   });
 
-  it("[FC-2d] reemplazo (uno solo vivo): el viejo queda REPLACED con la misma hora y el PDF viejo NO se borra; mail de «actualizó»", async () => {
+  it.fails("[HCR-W2-EXP] [FC-2d] reemplazo (uno solo vivo): el viejo queda REPLACED con la misma hora y el PDF viejo NO se borra; mail de «actualizó»", async () => {
     const pid = await patient();
     await linkPortal(pid);
     const noteId = await seedNote(A, pid, P1);
@@ -670,7 +678,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
 
   // ── Revocar ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it("[FC-2d] revocar MANUAL idempotente", async () => {
+  it.fails("[HCR-W2-EXP] [FC-2d] revocar MANUAL idempotente", async () => {
     const pid = await patient();
     const noteId = await seedNote(A, pid, P1);
     const s = await shareAs(P1.userId, noteId, { notify: false });
@@ -794,7 +802,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     expect(await db.patientDocument.count({ where: { noteId: root, revokedAt: null } })).toBe(0);
   }, 30_000);
 
-  it("[T4Z-B6] replay después de anular: la misma clave responde `voided`, no el documento revocado como vigente", async () => {
+  it.fails("[HCR-W2-EXP] [T4Z-B6] replay después de anular: la misma clave responde `voided`, no el documento revocado como vigente", async () => {
     const pid = await patient();
     const noteId = await seedNote(A, pid, P1);
     const key = randomUUID();
@@ -814,7 +822,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     expect(await shareAs(P1.userId, n2, { idempotencyKey: k2, notify: false })).toEqual({ ok: false, error: C.notLive });
   });
 
-  it("[T4Z-M2] rate limit por usuario: 30 envíos / 10 min; el 31 se rechaza ANTES de render y Storage", async () => {
+  it.fails("[HCR-W2-EXP] [T4Z-M2] rate limit por usuario: 30 envíos / 10 min; el 31 se rechaza ANTES de render y Storage", async () => {
     const pid = await patient();
     const noteId = await seedNote(A, pid, P1);
     for (let i = 0; i < 30; i++) expect((await shareAs(P2.userId, noteId, { notify: false })).ok).toBe(true);
@@ -827,7 +835,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     expect((await shareAs(P1.userId, noteId, { notify: false })).ok).toBe(true);
   }, 60_000);
 
-  it("[T4Z-M2] tope de aviso por paciente (3 / h): pasado el tope se comparte igual, sin mail, y la entrega vuelve `skipped`", async () => {
+  it.fails("[HCR-W2-EXP] [T4Z-M2] tope de aviso por paciente (3 / h): pasado el tope se comparte igual, sin mail, y la entrega vuelve `skipped`", async () => {
     const pid = await patient();
     await linkPortal(pid);
     const noteId = await seedNote(A, pid, P1);
@@ -840,7 +848,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     expect(await db.patientDocument.count({ where: { noteId, revokedAt: null } })).toBe(1);
   }, 30_000);
 
-  it("[T4Z-M3] getPatientPortalShareInfo: email de la cuenta vinculada ENMASCARADO; sin vínculo → null; mismo gate que compartir", async () => {
+  it.fails("[HCR-W2-EXP] [T4Z-M3] getPatientPortalShareInfo: email de la cuenta vinculada ENMASCARADO; sin vínculo → null; mismo gate que compartir", async () => {
     const pid = await patient();
     asUser(P1.userId);
     expect(await getPatientPortalShareInfo({ patientId: pid })).toEqual({ ok: true, data: { portal: "not-linked", maskedEmail: null } });

@@ -18,10 +18,23 @@ import { revenueScopeFor } from "@/lib/dashboard-revenue";
 import { canManageBlocksFor, capabilitiesFor } from "@/lib/capabilities";
 
 describe("[IAM-4a] helpers: un actor sin profesional nunca es dueño de lo sin asignar", () => {
-  it("ownPatientsWhere: asignados + compartidos con su profesional; sin profesional → condición imposible", () => {
+  // [HCR-V14] BC2 (C-HCR1): `PatientShare` congelada en M32 → grants vivos hacia su profesional; el turno conmigo
+  // solo con `bookingDataAccess` (la constante `HCR_BOOKING_DATA_ACCESS`, apagada hasta W2).
+  it("[HCR-V14] ownPatientsWhere: asignados + grants vivos (+ turno con el flag); sin profesional → condición imposible", () => {
     expect(ownPatientsWhere({ practitionerId: "p1" })).toEqual({
-      OR: [{ assignedPractitionerId: "p1" }, { shares: { some: { practitionerId: "p1" } } }],
+      OR: [
+        { assignedPractitionerId: "p1" },
+        { clinicalGrants: { some: { granteePractitionerId: "p1", revokedAt: null } } },
+      ],
     });
+    const now = new Date("2026-11-13T12:00:00Z");
+    const on = ownPatientsWhere({ practitionerId: "p1" }, { bookingDataAccess: true, now });
+    expect(on.OR).toHaveLength(3);
+    expect(on.OR?.[2]).toMatchObject({
+      bookings: { some: { practitionerId: "p1", status: { not: "CANCELLED" } } },
+    });
+    expect(JSON.stringify(ownPatientsWhere({ practitionerId: "p1" }))).not.toContain("shares");
+    expect(ownPatientsWhere({ practitionerId: null }, { bookingDataAccess: true })).toEqual({ id: { in: [] } });
     const none = ownPatientsWhere({ practitionerId: null });
     expect(none).toEqual({ id: { in: [] } });
     // Nunca el atajo `IS NULL`.

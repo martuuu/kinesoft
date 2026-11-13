@@ -36,7 +36,7 @@ import type { DiagnosisSnapshot } from "@/lib/diagnoses-types";
 const AUTHOR = "user-author";
 const NOW = new Date("2026-10-15T14:00:00.000Z"); // 11:00 AR
 
-function note(over: Partial<ClinicalNoteDTO> = {}, ctx: { actor?: string; owner?: boolean; canWrite?: boolean } = {}): ClinicalNoteDTO {
+function note(over: Partial<ClinicalNoteDTO> = {}, ctx: { actor?: string; owner?: boolean; custodian?: boolean; canWrite?: boolean } = {}): ClinicalNoteDTO {
   const n: ClinicalNoteDTO = {
     id: "note-1",
     patientId: "pat-1",
@@ -62,8 +62,9 @@ function note(over: Partial<ClinicalNoteDTO> = {}, ctx: { actor?: string; owner?
     ...over,
   };
   n.permissions = permissionsFor(
-    { authorUserId: n.author.userId, createdAt: new Date(n.createdAt), voidedAt: n.voided ? new Date(n.voided.at) : null, amendsNoteId: n.amendsNoteId },
-    { actorUserId: ctx.actor ?? AUTHOR, isClinicalOwner: ctx.owner ?? false, canWrite: ctx.canWrite ?? true, now: NOW },
+    { authorUserId: n.author.userId, createdAt: new Date(n.createdAt), voidedAt: n.voided ? new Date(n.voided.at) : null, amendsNoteId: n.amendsNoteId, authorPractitionerId: n.author.practitionerId },
+    // [HCR-CAP3] `custodian` = custodio (C-HCR7) del profesional autor: enmienda y anula (el Titular ya no).
+    { actorUserId: ctx.actor ?? AUTHOR, isClinicalOwner: ctx.owner ?? false, custodyAuthorIds: ctx.custodian ? new Set([n.author.practitionerId]) : null, canWrite: ctx.canWrite ?? true, now: NOW },
   );
   return n;
 }
@@ -124,8 +125,10 @@ describe("[FC-3e2] menú «⋯» por permisos", () => {
     expect(ids(note())).toEqual(["pdf", "docx", "share", "void"]);
   });
 
-  it("[FC-3e] otro profesional con escritura: PDF · Word · Compartir · Enmendar", () => {
-    expect(ids(note({}, { actor: "user-other" }))).toEqual(["pdf", "docx", "share", "amend"]);
+  it("[HCR-CAP3] otro profesional con escritura: solo descargas (PA-4: ni Enmendar ni Compartir); el custodio: todo menos Editar", () => {
+    // Compartir con el paciente usa `canAmend` como gate (FC-D8): desde BC2 es del autor o su custodio (HCR-K-CAP-H2).
+    expect(ids(note({}, { actor: "user-other" }))).toEqual(["pdf", "docx"]);
+    expect(ids(note({}, { actor: "user-custodian", custodian: true }))).toEqual(["pdf", "docx", "share", "amend", "void"]);
   });
 
   it("[FC-3e] lector sin escritura: solo descargas (y versiones si las hay)", () => {
@@ -134,17 +137,18 @@ describe("[FC-3e2] menú «⋯» por permisos", () => {
   });
 
   it("[FC-3e] compartir: none → Compartir; stale → versión actual + Dejar de compartir; live → Dejar de compartir; sin contexto o sin el dato → nada", () => {
-    const other = { actor: "user-other" };
+    // [HCR-CAP3] el custodio (PA-4: el otro profesional ya no enmienda; acá se mide el compartir, no quién enmienda).
+    const other = { actor: "user-custodian", custodian: true };
     const stale = note({ sharedDocument: { status: "stale", documentId: "d", sharedAt: NOW.toISOString() } }, other);
-    expect(ids(stale)).toEqual(["pdf", "docx", "shareCurrent", "unshare", "amend"]);
+    expect(ids(stale)).toEqual(["pdf", "docx", "shareCurrent", "unshare", "amend", "void"]);
     const live = note({ sharedDocument: { status: "live", documentId: "d", sharedAt: NOW.toISOString() } }, other);
-    expect(ids(live)).toEqual(["pdf", "docx", "unshare", "amend"]);
-    expect(ids(note({}, other), { shareAvailable: false })).toEqual(["pdf", "docx", "amend"]);
-    expect(ids(note({ sharedDocument: null }, other))).toEqual(["pdf", "docx", "amend"]);
+    expect(ids(live)).toEqual(["pdf", "docx", "unshare", "amend", "void"]);
+    expect(ids(note({}, other), { shareAvailable: false })).toEqual(["pdf", "docx", "amend", "void"]);
+    expect(ids(note({ sharedDocument: null }, other))).toEqual(["pdf", "docx", "amend", "void"]);
   });
 
   it("[FC-3e] etiquetas literales de §24.7 y separadores entre grupos; Anular en rojo", () => {
-    const items = fichaMenuItems(note({ revision: 2, sharedDocument: { status: "stale", documentId: "d", sharedAt: NOW.toISOString() } }, { actor: "user-owner", owner: true }), opts({ backupStatus: "ready" }));
+    const items = fichaMenuItems(note({ revision: 2, sharedDocument: { status: "stale", documentId: "d", sharedAt: NOW.toISOString() } }, { actor: "user-custodian", custodian: true }), opts({ backupStatus: "ready" }));
     expect(items.map((i) => i.label)).toEqual([
       "PDF", "Word", "Guardar en la carpeta", "Compartir la versión actual", "Dejar de compartir", "Enmendar", "Versiones", "Anular",
     ]);

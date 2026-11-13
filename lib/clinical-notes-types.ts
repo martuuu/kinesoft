@@ -209,7 +209,10 @@ export const CLINICAL_NOTE_COPY = {
   windowClosed: "Pasaron más de 24 h: agregá una enmienda o anulala con un motivo.",
   voided: "La ficha está anulada.",
   amendTarget: "Se enmienda la ficha original, no una enmienda.",
-  voidForbidden: "Solo quien la escribió o el/la Titular pueden anularla.",
+  /** BC2 (PA-4): enmendar una raíz ajena = solo su autor o su custodio. */
+  amendForbidden: "Solo quien la escribió (o quien recibió su historia clínica) puede enmendarla.",
+  /** BC2 (EV2-D15 enmendada): el Titular ya no anula lo ajeno; solo el autor o su custodio. */
+  voidForbidden: "Solo quien la escribió (o quien recibió su historia clínica) puede anularla.",
   stale: "La ficha cambió mientras la editabas. Recargá para ver la última versión.",
   keyReused: "Ese envío ya se usó para otra ficha. Cerrá y volvé a abrir el editor.",
   invalid: "Revisá los datos e intentá de nuevo.",

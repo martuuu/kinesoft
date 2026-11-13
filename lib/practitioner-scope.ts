@@ -26,6 +26,7 @@
  *
  */
 import type { Prisma } from "@prisma/client";
+import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 
 /**
  * Espejo SQL de `isClinicalMember` (`lib/roles.ts`): membresía ACEPTADA en
@@ -92,14 +93,38 @@ type WithPractitioner = { practitionerId: string | null };
 const NO_PATIENT: Prisma.PatientWhereInput = { id: { in: [] } };
 
 /**
- * Pacientes «propios» del actor: asignados a su profesional o compartidos con
- * él (`PatientShare`). Sin profesional → condición IMPOSIBLE (nunca
- * `assignedPractitionerId IS NULL`).
+ * Pacientes «propios» del actor = sobre los que tiene DATOS por un vínculo personal (BC2, C-HCR1; el espejo en Prisma
+ * de la rama «a cargo / grant / turno» de `patientAccessFor`):
+ *   - asignados a su profesional (a cargo);
+ *   - con un `ClinicalAccessGrant` VIVO hacia él, de cualquier scope (reemplaza a `PatientShare`, congelada en M32);
+ *   - con `bookingDataAccess`: un turno suyo no cancelado, de cualquier fecha, que no sea una reserva pública vencida.
+ *     Lo pasa el llamador con `hcrBookingDataAccessOn()` de `lib/visibility.ts` (este módulo es puro y no puede leer
+ *     la constante server-only); sin pasarlo queda apagado, que es el lado seguro.
+ * Es DATOS, no HC: lo clínico de cada registro lo decide `lib/clinical-visibility-*` (C-HCR2).
+ * Sin profesional → condición IMPOSIBLE (nunca `assignedPractitionerId IS NULL`).
  */
-export function ownPatientsWhere(actor: WithPractitioner): Prisma.PatientWhereInput {
+export function ownPatientsWhere(
+  actor: WithPractitioner,
+  opts: { bookingDataAccess?: boolean; now?: Date } = {}
+): Prisma.PatientWhereInput {
   const pid = actor.practitionerId;
   if (!pid) return NO_PATIENT;
-  return { OR: [{ assignedPractitionerId: pid }, { shares: { some: { practitionerId: pid } } }] };
+  const or: Prisma.PatientWhereInput[] = [
+    { assignedPractitionerId: pid },
+    { clinicalGrants: { some: { granteePractitionerId: pid, revokedAt: null } } },
+  ];
+  if (opts.bookingDataAccess) {
+    or.push({
+      bookings: {
+        some: {
+          practitionerId: pid,
+          status: { not: "CANCELLED" },
+          AND: [notLapsedPublicHoldWhere(opts.now ?? new Date())],
+        },
+      },
+    });
+  }
+  return { OR: or };
 }
 
 /**

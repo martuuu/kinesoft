@@ -23,6 +23,12 @@
  * Configuración delicada, equipo; ⛔ Facturación, plan, débito, la cuenta MP del consultorio. Las celdas que dependen de
  * handoffs fuera de CT-K1 (supervisión de la HC en lib/visibility.ts, «Titular clínico» de las evoluciones) nacieron
  * `it.fails("[CT-INT] …")` y las dio vuelta el integrador CT-I. También corre la matriz cross-tenant con un co-titular de A.
+ * [HCR-CAP7..9] BC2 · K-CAP (W1; C-HCR1/2/5/7/9, EV2-D15 enmendada, PA-4): `full` pasó a ser DATOS. El Titular y el
+ * co-titular ya no anulan ni enmiendan lo ajeno (CAP7 dado vuelta por K-CAP; CAP8 cuando el integrador cablea
+ * `amendDecision`), el custodio sí (CAP9, cuando R-HC le pasa la custodia). Las celdas que dependen de una lectura de W2
+ * nacen `it.fails("[HCR-R-<área>] …")` con el valor del contrato (la timeline y el ICS del co-titular, compartir del
+ * Administrador/a) y las da vuelta esa sesión. Los `effect` de lo que BC2 muda de tabla (diagnóstico y notas →
+ * `PatientClinicalSummary`; compartir → `ClinicalAccessGrant`) miran la tabla vieja Y la nueva: sirven antes y después.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -74,7 +80,7 @@ import { generatePlanBookings, previewGeneratePlanBookings } from "@/lib/plans-a
 import { renewPlanAuthorization } from "@/lib/plans-edit";
 import { getPlanDetail, getPatientPlanBalances } from "@/lib/plans-read";
 import { decidePatientPortalRequest } from "@/lib/patient-portal-requests";
-import { createClinicalNote, voidClinicalNote } from "@/lib/clinical-notes";
+import { amendClinicalNote, createClinicalNote, voidClinicalNote } from "@/lib/clinical-notes";
 import { shareClinicalNoteWithPatient, revokePatientDocument } from "@/lib/patient-documents";
 import { searchDiagnoses, createTenantDiagnosis } from "@/lib/diagnoses";
 import { removeTenantLogo, updateOwnSignatureInfo } from "@/lib/practice-assets";
@@ -1199,7 +1205,10 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
         ADMIN: { exp: "deny", note: "no atiende: rama admin" },
       },
       act: (fx) => updatePatient({ id: fx.patientId, notes: "S26b admin" }),
-      effect: async (fx, db) => (await db.patient.findUniqueOrThrow({ where: { id: fx.patientId } })).notes === "S26b admin",
+      // BC2: las notas pasan al resumen POR AUTOR (`PatientClinicalSummary`, R-PAT): se mira la columna vieja y la nueva.
+      effect: async (fx, db) =>
+        (await db.patient.findUniqueOrThrow({ where: { id: fx.patientId } })).notes === "S26b admin" ||
+        (await db.patientClinicalSummary.count({ where: { patientId: fx.patientId, notes: "S26b admin" } })) > 0,
     },
     {
       kind: "write",
@@ -1213,15 +1222,23 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
       name: "Paciente · setPatientShares (compartir la HC)",
       // T3-Z M2: compartir decide quién ve la HC: es `tenant.sensitive` (lo delicado de Configuración), no `tenant.admin`.
       // Antes la Secretaria con «Configuración» abría la HC a otro profesional; el corte de staff (T3) se la saca.
+      // BC2 (C-HCR5, C-HCR10): comparten solo el autor o su custodio («Compartir mi HC con…»); el Administrador/a no
+      // atiende, no es autor de nada → ⛔ cuando R-PAT pase `setPatientShares` a grants AUTHOR. PRO_CFG comparte LO SUYO
+      // (si R-PAT decide otra cosa, da vuelta la celda con su ID).
       cells: {
         OWNER: "ok",
         ASSISTANT: "deny",
         ASSISTANT_CFG: { exp: "deny", note: "«quién ve la HC» es tenant.sensitive (T3-Z M2)" },
-        ADMIN: { exp: "ok", note: "«Configuración» delegada con lo delicado" },
-        PRO_CFG: { exp: "ok", note: "no es el asignado: pasa por «Configuración»" },
+        ADMIN: { exp: "deny", fails: "HCR-R-PAT", note: "C-HCR5/C-HCR10: no es autor ni custodio" },
+        PRO_CFG: { exp: "ok", note: "BC2: comparte su propia HC (C-HCR5)" },
       },
       act: (fx) => setPatientShares({ patientId: fx.patientId, practitionerIds: [basic.practitionerId] }),
-      effect: async (fx, db) => (await db.patientShare.count({ where: { patientId: fx.patientId, practitionerId: basic.practitionerId } })) > 0,
+      // BC2: `PatientShare` queda congelada desde M32 (PA-9); compartir escribe un grant AUTHOR vivo hacia el destinatario.
+      effect: async (fx, db) =>
+        (await db.patientShare.count({ where: { patientId: fx.patientId, practitionerId: basic.practitionerId } })) > 0 ||
+        (await db.clinicalAccessGrant.count({
+          where: { patientId: fx.patientId, granteePractitionerId: basic.practitionerId, scope: "AUTHOR", revokedAt: null },
+        })) > 0,
     },
     {
       kind: "write",
@@ -1245,7 +1262,10 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
       cells: { XT: "deny", OWNER: "ok", BASIC: "deny", ASSISTANT: "deny", BILLING: "deny", ADMIN: "deny",
       GENERAL: { exp: "deny", note: "sin `diagnostico` → ok:false (P4.Z)" }, SUPPORT: "ro" },
       act: (fx) => setPatientDiagnosis(fx.patientId, "S26b dx", "x"),
-      effect: async (fx, db) => (await db.patient.findUniqueOrThrow({ where: { id: fx.patientId } })).diagnosisTitle === "S26b dx",
+      // BC2: «Mi diagnóstico» va al resumen del autor (`PatientClinicalSummary`, R-PAT): se mira la columna vieja y la nueva.
+      effect: async (fx, db) =>
+        (await db.patient.findUniqueOrThrow({ where: { id: fx.patientId } })).diagnosisTitle === "S26b dx" ||
+        (await db.patientClinicalSummary.count({ where: { patientId: fx.patientId, diagnosisTitle: "S26b dx" } })) > 0,
     },
     {
       kind: "write",
@@ -1296,15 +1316,49 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
     {
       kind: "write",
       name: "EV2 · voidClinicalNote",
-      cells: { XT: "deny", OWNER: "ok", BASIC: "deny", ASSISTANT: "deny", BILLING: "deny", ADMIN: "deny", CO_OWNER: { exp: "ok", note: "EV2-D15 «Titular clínico»: account.manage (clinical-notes-internal.ts) + supervisión de lib/visibility.ts" }, GENERAL: "ok", SUPPORT: "ro" },
+      // La ficha es del Titular de K (fxNote): OWNER y GENERAL anulan la PROPIA. [HCR-CAP7] BC2 (EV2-D15 enmendada,
+      // C-HCR7): el co-titular ya no anula lo ajeno (antes: «Titular clínico» = account.manage); solo el custodio (CAP9).
+      cells: {
+        XT: "deny",
+        OWNER: { exp: "ok", note: "es el autor" },
+        BASIC: "deny",
+        ASSISTANT: "deny",
+        BILLING: "deny",
+        ADMIN: "deny",
+        CO_OWNER: { exp: "deny", note: "[HCR-CAP7] EV2-D15 enmendada: ni Titular ni co-titular anulan lo ajeno" },
+        GENERAL: "ok",
+        SUPPORT: "ro",
+      },
       setup: (fx) => fxNote(fx, "S26b a anular"),
       act: (fx) => voidClinicalNote({ noteId: fx.noteId as string, expectedRevision: fx.noteRevision as number, reason: "Cargada por error" }),
       effect: async (fx, db) => (await db.clinicalNote.findUniqueOrThrow({ where: { id: fx.noteId as string } })).voidedAt !== null,
     },
     {
+      kind: "write",
+      name: "EV2 · amendClinicalNote (ficha del Titular)",
+      // [HCR-CAP8] BC2 (PA-4): enmendar una raíz AJENA = autor o custodio; quien la ve (supervisión, un grant) solo la
+      // lee. El co-titular tiene escritura sobre el paciente (`full` = datos) y antes enmendaba. `amendDecision` pide el
+      // actor y, sin él, CIERRA; el integrador de W1 lo cableó en lib/clinical-notes.ts (`amendDecision(root, actor)`), así
+      // que las celdas del AUTOR (OWNER, GENERAL) pasan. La custodia (enmienda del custodio) es `[HCR-CAP9]` de R-HC.
+      cells: {
+        XT: "deny",
+        OWNER: { exp: "ok", note: "es el autor (PA-4)" },
+        BASIC: "deny",
+        ASSISTANT: "deny",
+        BILLING: "deny",
+        ADMIN: "deny",
+        CO_OWNER: { exp: "deny", note: "[HCR-CAP8] PA-4: no es autor ni custodio" },
+        GENERAL: { exp: "ok", note: "es el autor (PA-4)" },
+        SUPPORT: "ro",
+      },
+      setup: (fx) => fxNote(fx, "S26b a enmendar"),
+      act: (fx) => settle(amendClinicalNote({ noteId: fx.noteId as string, body: "S26b enmienda", idempotencyKey: randomUUID() })),
+      effect: async (fx, db) => (await db.clinicalNote.count({ where: { amendsNoteId: fx.noteId as string } })) > 0,
+    },
+    {
       kind: "read",
       name: "EV2 · getPatientTimeline",
-      cells: { XT: "deny", OWNER: "ok", BASIC: "deny", ASSISTANT: { exp: "deny", note: "nunca HC (PD-13)" }, BILLING: "deny", ADMIN: { exp: "deny", note: "nunca HC (§20.17)" }, CO_OWNER: { exp: "ok", note: "supervisión del Titular: lib/visibility.ts (OVERSIGHT_ROLES || isCoOwner)" }, GENERAL: "ok", SUPPORT: { exp: "deny", note: "SUPPORT_CAPS sin clinical.read → null" } },
+      cells: { XT: "deny", OWNER: "ok", BASIC: "deny", ASSISTANT: { exp: "deny", note: "nunca HC (PD-13)" }, BILLING: "deny", ADMIN: { exp: "deny", note: "nunca HC (§20.17)" }, CO_OWNER: { exp: "deny", fails: "HCR-R-HC", note: "C-HCR2: la ficha es del Titular; ni el rol ni la supervisión suman" }, GENERAL: "ok", SUPPORT: { exp: "deny", note: "SUPPORT_CAPS sin clinical.read → null" } },
       setup: (fx) => fxNote(fx, "S26b timeline secreta"),
       seen: async (fx) => JSON.stringify(await getPatientTimeline({ patientId: fx.patientId })).includes("S26b timeline secreta"),
     },
@@ -2163,6 +2217,7 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
         ASSISTANT: "deny",
         BILLING: "deny",
         ADMIN: { exp: "deny", note: "sin clinical.read" },
+        CO_OWNER: { exp: "deny", fails: "HCR-R-AG", note: "C-HCR9: el turno es del Titular; `full` = datos" },
         GENERAL: "ok",
         SUPPORT: { exp: "deny", note: "según destino: soporte no tiene clinical.read" },
       },
@@ -2267,5 +2322,65 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
     } finally {
       await KF.cleanup();
     }
+  });
+
+  // [HCR-CAP9] BC2 (C-HCR7, EV2-D15 enmendada, PA-4): el CUSTODIO de un profesional que se fue anula y enmienda sus
+  // fichas; el Titular no (ve los datos del paciente, no su HC). Nace `it.fails`: lo da vuelta R-HC (W2) cuando el gate
+  // le pase la custodia del scope (`custodyAuthorIds` de lib/clinical-visibility-*) a `voidDecision`/`amendDecision`/
+  // `permissionsFor`, con K-VIS dando `full` por el grant vivo. El grant va por insert del owner: acá se mide la puerta
+  // de anular/enmendar, no la de transferir (eso es [HCR-X*] de K-GRANT).
+  it.fails("[HCR-CAP9] el custodio anula y enmienda la ficha del profesional que se fue; el Titular no", async () => {
+    const gone = await addPractitioner(db, K, "PRACTITIONER");
+    const custodian = await addPractitioner(db, K, "PRACTITIONER");
+    const patientId = await addPatient(db, K, { assignedPractitionerId: gone.practitionerId });
+    const goneNote = async (body: string) =>
+      (
+        await db.clinicalNote.create({
+          data: {
+            tenantId: K.tenantId,
+            patientId,
+            kind: "EVOLUTION",
+            body,
+            occurredAt: new Date(Date.now() - 3_600_000),
+            authorUserId: gone.userId,
+            authorPractitionerId: gone.practitionerId,
+            authorName: "Profesional que se fue",
+            idempotencyKey: randomUUID(),
+          },
+          select: { id: true },
+        })
+      ).id;
+    const toVoid = await goneNote("HCR-SENTINEL-NOTE-gone a anular");
+    const toAmend = await goneNote("HCR-SENTINEL-NOTE-gone a enmendar");
+    await db.membership.update({
+      where: { userId_tenantId: { userId: gone.userId, tenantId: K.tenantId } },
+      data: { disabledAt: new Date() },
+    });
+    await db.clinicalAccessGrant.create({
+      data: {
+        tenantId: K.tenantId,
+        patientId,
+        scope: "CUSTODY",
+        authorPractitionerId: gone.practitionerId,
+        granteePractitionerId: custodian.practitionerId,
+        source: "CUSTODY_TRANSFER",
+        createdByUserId: K.userId,
+      },
+    });
+
+    // El Titular: ni anula ni enmienda lo ajeno (EV2-D15 enmendada, PA-4).
+    become("OWNER");
+    expect((await voidClinicalNote({ noteId: toVoid, expectedRevision: 1, reason: "Titular" })).ok).toBe(false);
+    expect((await settle(amendClinicalNote({ noteId: toAmend, body: "Titular", idempotencyKey: randomUUID() }))).ok).toBe(false);
+    expect(await db.clinicalNote.count({ where: { amendsNoteId: toAmend } })).toBe(0);
+
+    // El custodio: anula y enmienda.
+    asUser(custodian.userId);
+    const v = await voidClinicalNote({ noteId: toVoid, expectedRevision: 1, reason: "Cargada por error" });
+    expect(v.ok, JSON.stringify(v)).toBe(true);
+    expect((await db.clinicalNote.findUniqueOrThrow({ where: { id: toVoid } })).voidedByUserId).toBe(custodian.userId);
+    const a = await amendClinicalNote({ noteId: toAmend, body: "Aclaración del custodio", idempotencyKey: randomUUID() });
+    expect(a.ok, JSON.stringify(a)).toBe(true);
+    expect(await db.clinicalNote.count({ where: { amendsNoteId: toAmend, authorUserId: custodian.userId } })).toBe(1);
   });
 });

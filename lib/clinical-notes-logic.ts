@@ -40,6 +40,10 @@ function no<R extends string>(reason: R): Decision<R> {
 /**
  * Lee: `clinical.read` + acceso `full`. Forma POSITIVA (AUDIT: nunca `access !== "basic"`, que abriría `admin`, el
  * nivel de la Secretaria/Facturación sobre todo el consultorio, PD-13).
+ *
+ * BC2 (C-HCR1/C-HCR2): es la puerta POR PACIENTE, no por ficha. `full` = datos: con esto el actor entra a la HC del
+ * paciente, pero cada ficha se ve solo si el resolver (`lib/clinical-visibility-*`) la da por visible (autor, custodia,
+ * atajo, grant del registro o equipo del plan). Ni el rol ni `sharedPatientView` suman.
  */
 export function canReadClinicalNotes(caps: ReadonlySet<Capability>, access: PatientAccessLevel): boolean {
   return caps.has("clinical.read") && access === "full";
@@ -47,7 +51,8 @@ export function canReadClinicalNotes(caps: ReadonlySet<Capability>, access: Pati
 
 /**
  * Escribe: lo anterior + `practitionerId` no nulo (EV2-D3: el autor es un profesional; `authorPractitionerId` es NOT
- * NULL). Se chequea el valor, nunca una comparación `null === null`.
+ * NULL). Se chequea el valor, nunca una comparación `null === null`. BC2 (C-HCR1): habilita escribir HC PROPIA (la
+ * ficha nueva es del actor); sobre lo ajeno deciden `amendDecision`/`voidDecision` (autor o custodio).
  */
 export function canWriteClinicalNotes(
   caps: ReadonlySet<Capability>,
@@ -57,7 +62,44 @@ export function canWriteClinicalNotes(
   return canReadClinicalNotes(caps, access) && typeof practitionerId === "string" && practitionerId.length > 0;
 }
 
-export type NoteRuleRow = { authorUserId: string; createdAt: Date; voidedAt: Date | null; amendsNoteId: string | null };
+export type NoteRuleRow = {
+  authorUserId: string;
+  /**
+   * BC2 (C-HCR7): el PROFESIONAL autor, para la custodia (el grant CUSTODY va de profesional a profesional). Opcional
+   * mientras R-HC no lo suma a su `select`: sin él la custodia no aplica (cierra; el autor sigue por `authorUserId`).
+   */
+  authorPractitionerId?: string | null;
+  createdAt: Date;
+  voidedAt: Date | null;
+  amendsNoteId: string | null;
+};
+
+/**
+ * BC2 · quién actúa sobre una ficha (K-CAP). `custodyAuthorIds` = profesionales de los que el actor es custodio VIVO
+ * sobre el paciente de la ficha (grants CUSTODY autor → él, del scope de `lib/clinical-visibility-*`). Solo CUSTODY:
+ * un grant AUTHOR/NOTE deja leer, nunca enmendar ni anular (PA-4). Sin dato = ninguno (cierra).
+ */
+export type NoteActor = {
+  userId: string;
+  custodyAuthorIds?: ReadonlySet<string> | null;
+  /**
+   * @deprecated BC2 (EV2-D15 enmendada, decisión 7): el Titular ya no anula lo ajeno; el campo se IGNORA. Queda solo
+   * para no romper a los llamadores de W1 (R-HC lo saca del gate y de los ctx en W2).
+   */
+  isClinicalOwner?: boolean;
+};
+
+/**
+ * ¿Es suya o la custodia? Autor = mismo usuario (EV2-D3: el autor congelado). Custodio = su profesional está en
+ * `custodyAuthorIds` del actor; se exige un id no vacío en los dos lados (nunca `undefined`/`""` contra un set).
+ */
+function authorOrCustodian(n: NoteRuleRow, actor: NoteActor | undefined): boolean {
+  // Sin actor (un llamador JS sin cablear; TS lo exige) → cierra: nunca se decide «es suyo» sin saber quién pregunta.
+  if (!actor || typeof actor.userId !== "string" || actor.userId.length === 0) return false;
+  if (n.authorUserId === actor.userId) return true;
+  const pid = n.authorPractitionerId;
+  return typeof pid === "string" && pid.length > 0 && actor.custodyAuthorIds?.has(pid) === true;
+}
 
 /**
  * ¿Sigue abierta la ventana de 24 h? Abierta mientras `now < createdAt + 24 h`: en el milisegundo exacto de las 24 h ya
@@ -79,39 +121,51 @@ export function editDecision(
   return OK;
 }
 
-/** EV2-D14: se enmienda solo una RAÍZ viva (no una enmienda, no una anulada). */
-export function amendDecision(n: NoteRuleRow): Decision<"voided" | "is-amendment"> {
+/**
+ * EV2-D14: se enmienda solo una RAÍZ viva (no una enmienda, no una anulada). BC2 (PA-4): y solo el autor o su
+ * custodio; quien la ve por un grant solo la lee. Lo estructural va primero (mismo orden que `voidDecision`): la
+ * copy «anulada» / «se enmienda la original» no depende de quién pregunta.
+ */
+export function amendDecision(n: NoteRuleRow, actor: NoteActor): Decision<"voided" | "is-amendment" | "forbidden"> {
   if (n.voidedAt) return no("voided");
   if (n.amendsNoteId != null) return no("is-amendment");
+  if (!authorOrCustodian(n, actor)) return no("forbidden");
   return OK;
 }
 
 /**
- * EV2-D15: el autor o el Titular clínico, sin límite de tiempo. Una ya anulada → `voided` (la idempotencia «la anuló
- * el mismo actor» la resuelve la action al releer, porque depende de `voidedByUserId`).
+ * EV2-D15 enmendada por BC2 (decisión 7, C-HCR7): el autor o su CUSTODIO, sin límite de tiempo. El Titular clínico
+ * ya no anula lo ajeno (`isClinicalOwner` se ignora): si el autor se fue, el Titular transfiere su HC a un custodio.
+ * Una ya anulada → `voided` (la idempotencia «la anuló el mismo actor» la resuelve la action al releer).
  */
-export function voidDecision(
-  n: NoteRuleRow,
-  actor: { userId: string; isClinicalOwner: boolean }
-): Decision<"voided" | "forbidden"> {
+export function voidDecision(n: NoteRuleRow, actor: NoteActor): Decision<"voided" | "forbidden"> {
   if (n.voidedAt) return no("voided");
-  if (n.authorUserId !== actor.userId && !actor.isClinicalOwner) return no("forbidden");
+  if (!authorOrCustodian(n, actor)) return no("forbidden");
   return OK;
 }
 
 /**
  * Qué muestra la UI para ESTA nota. Todo exige `canWrite` (un lector sin profesional no ve botones de escritura);
- * `editableUntil` solo para el autor con la ventana abierta.
+ * `editableUntil` solo para el autor con la ventana abierta. BC2: enmendar y anular, el autor o su custodio
+ * (`custodyAuthorIds`); `isClinicalOwner` se ignora (ver `NoteActor`).
  */
 export function permissionsFor(
   n: NoteRuleRow,
-  ctx: { actorUserId: string; isClinicalOwner: boolean; canWrite: boolean; now: Date }
+  ctx: {
+    actorUserId: string;
+    /** @deprecated BC2: se ignora (ver `NoteActor.isClinicalOwner`). */
+    isClinicalOwner?: boolean;
+    custodyAuthorIds?: ReadonlySet<string> | null;
+    canWrite: boolean;
+    now: Date;
+  }
 ): ClinicalNotePermissions {
+  const actor: NoteActor = { userId: ctx.actorUserId, custodyAuthorIds: ctx.custodyAuthorIds };
   const canEdit = ctx.canWrite && editDecision(n, ctx.actorUserId, ctx.now).ok;
   return {
     canEdit,
-    canAmend: ctx.canWrite && amendDecision(n).ok,
-    canVoid: ctx.canWrite && voidDecision(n, { userId: ctx.actorUserId, isClinicalOwner: ctx.isClinicalOwner }).ok,
+    canAmend: ctx.canWrite && amendDecision(n, actor).ok,
+    canVoid: ctx.canWrite && voidDecision(n, actor).ok,
     editableUntil: canEdit ? new Date(n.createdAt.getTime() + CLINICAL_NOTE_EDIT_WINDOW_MS).toISOString() : null,
   };
 }

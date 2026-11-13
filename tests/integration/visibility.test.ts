@@ -4,7 +4,10 @@
  * ajeno) están en authz-matrix.test.ts; acá se prueba que:
  *  - el asignado y el compartido (PRACTITIONER, acceso `full`) SÍ pueden
  *    (control anti-false-green: si el gate rechazara todo, authz-matrix
- *    seguiría en verde);
+ *    seguiría en verde). BC2 (C-HCR1, K-VIS): «compartido» = grant AUTHOR
+ *    vivo del a cargo (`PatientShare` quedó congelada en M32 y ya no da
+ *    nada: `[HCR-V11]`); el archivo es del a cargo (autor), así que sigue
+ *    visible para los dos cuando W2 (R-FILE) filtre por autor;
  *  - el dashboard enmascara las filas básicas (sin diagnóstico ni OS/copago);
  *  - el export CSV incluye archivados cuando se piden, audita y escapa
  *    fórmulas.
@@ -20,6 +23,7 @@ import {
 import { exportPatientsCsv as exportPatientsCsvFor } from "@/lib/patients-export-internal";
 import { getActor } from "@/lib/session";
 import { listPatientFiles } from "@/lib/files";
+import { __setHcrBookingDataAccessForTests } from "@/lib/visibility";
 import { getDashboardData } from "@/lib/dashboard";
 import { localToARIso } from "@/lib/datetime-ar";
 import {
@@ -42,7 +46,8 @@ describe.skipIf(!RUN)("A2b-S-vis · visibilidad de HC y export", () => {
   let T: EphemeralTenant;
   let kineA: { userId: string; practitionerId: string }; // asignado a `pat`
   let kineB: { userId: string; practitionerId: string }; // sin acceso a `pat`
-  let kineShared: { userId: string; practitionerId: string }; // share sobre `pat`
+  let kineShared: { userId: string; practitionerId: string }; // grant AUTHOR de kineA sobre `pat`
+  let kineLegacy: { userId: string; practitionerId: string }; // solo un PatientShare viejo (sin grant)
   let pat: string;
   let fileId: string;
 
@@ -52,14 +57,28 @@ describe.skipIf(!RUN)("A2b-S-vis · visibilidad de HC y export", () => {
     kineA = await addPractitioner(db, T, "PRACTITIONER");
     kineB = await addPractitioner(db, T, "PRACTITIONER");
     kineShared = await addPractitioner(db, T, "PRACTITIONER");
+    kineLegacy = await addPractitioner(db, T, "PRACTITIONER");
     pat = await addPatient(db, T, {
       firstName: "Ana",
       lastName: "Visible",
       email: "ana@test.local",
       assignedPractitionerId: kineA.practitionerId,
     });
+    // BC2 (C-HCR1): «Compartir mi HC con…» = grant AUTHOR vivo (lo que dejó el backfill G3 de cada PatientShare).
+    await db.clinicalAccessGrant.create({
+      data: {
+        tenantId: T.tenantId,
+        patientId: pat,
+        scope: "AUTHOR",
+        authorPractitionerId: kineA.practitionerId,
+        granteePractitionerId: kineShared.practitionerId,
+        source: "MANUAL",
+        createdByUserId: kineA.userId,
+      },
+    });
+    // Legado sin backfill: desde M32 un PatientShare solo no da nada.
     await db.patientShare.create({
-      data: { tenantId: T.tenantId, patientId: pat, practitionerId: kineShared.practitionerId },
+      data: { tenantId: T.tenantId, patientId: pat, practitionerId: kineLegacy.practitionerId },
     });
     const file = await db.patientFile.create({
       data: {
@@ -70,6 +89,8 @@ describe.skipIf(!RUN)("A2b-S-vis · visibilidad de HC y export", () => {
         sizeBytes: 4,
         storageKey: `stub:${randomUUID()}`,
         category: "REPORT",
+        // BC2 (M32): el archivo es del a cargo (autor clínico).
+        authorPractitionerId: kineA.practitionerId,
       },
     });
     fileId = file.id;
@@ -110,6 +131,7 @@ describe.skipIf(!RUN)("A2b-S-vis · visibilidad de HC y export", () => {
   });
 
   afterAll(async () => {
+    __setHcrBookingDataAccessForTests(null);
     await T?.cleanup();
     await db?.$disconnect();
   });
@@ -129,9 +151,14 @@ describe.skipIf(!RUN)("A2b-S-vis · visibilidad de HC y export", () => {
       expect(feed.some((e) => e.action === "patient.diagnosis.update")).toBe(true);
     });
 
-    it("el compartido ve archivos (share = full)", async () => {
+    it("[HCR-V11] el compartido (grant AUTHOR vivo) ve archivos", async () => {
       asUser(kineShared.userId);
       expect((await listPatientFiles(pat)).map((f) => f.id)).toEqual([fileId]);
+    });
+
+    it("[HCR-V11] un PatientShare viejo sin grant ya no da acceso (congelado en M32)", async () => {
+      asUser(kineLegacy.userId);
+      expect(await listPatientFiles(pat)).toEqual([]);
     });
 
     it("el asignado archiva y desarchiva", async () => {
@@ -145,8 +172,12 @@ describe.skipIf(!RUN)("A2b-S-vis · visibilidad de HC y export", () => {
 
   describe("dashboard", () => {
     it("fila básica en recientes: sin diagnóstico, sin progreso, sin id de turno", async () => {
+      // [HCR-V12] kineB tiene un turno con `pat`: con la ampliación por turno (C-HCR1) sería `full`. Este caso prueba
+      // el recorte de la fila básica, así que fuerza el flag apagado y no depende de la constante.
+      __setHcrBookingDataAccessForTests(false);
       asUser(kineB.userId);
       const d = await getDashboardData();
+      __setHcrBookingDataAccessForTests(null);
       const row = d.recent.find((r) => r.id === pat);
       expect(row).toBeDefined();
       expect(row).toMatchObject({

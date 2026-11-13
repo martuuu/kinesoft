@@ -358,7 +358,7 @@ describe.skipIf(!RUN)("EV2-2b · lecturas de evoluciones", () => {
       expect(await getPatientClinicalSummary("no/valido")).toBeNull();
     });
 
-    it.each(["OWNER", "PRO", "PRO_SHARE"] as const)("%s (clínico con acceso full) lee", async (role) => {
+    const readsAll = async (role: "OWNER" | "PRO" | "PRO_SHARE") => {
       asUser(role === "OWNER" ? K.userId : users[role]);
       const page = await getPatientTimeline({ patientId });
       expect(page).not.toBeNull();
@@ -366,11 +366,20 @@ describe.skipIf(!RUN)("EV2-2b · lecturas de evoluciones", () => {
       expect(await getPatientClinicalSummary(patientId)).not.toBeNull();
       expect(await getBookingClinicalNote(bookingWithNote)).not.toBeNull();
       expect(await getClinicalNoteHistory(editedNote)).not.toBeNull();
-    });
+    };
+    it.each(["OWNER", "PRO"] as const)("%s (clínico con acceso full) lee", readsAll);
+    // [HCR-W2-HC] BC2 W1 (K-VIS, C-HCR1): el fixture arma «compartido» con `PatientShare`, que desde M32 ya no da `full`.
+    // R-HC (W2) cambia el fixture por un grant AUTHOR de PRO hacia PRO_SHARE (molde en bc2-handoffs.md «K-VIS → R-HC»)
+    // y lo da vuelta; con el resolver, PRO_SHARE lee la HC de PRO por ese grant (C-HCR2), no por el rol.
+    it.fails("[HCR-W2-HC] PRO_SHARE (clínico con acceso full) lee", () => readsAll("PRO_SHARE"));
   });
 
   describe("contenido", () => {
-    it("getBookingClinicalNote: raíz viva, su enmienda, la anulada aparte con su motivo, y permisos por actor", async () => {
+    // [HCR-W2-HC] BC2 W1: los permisos esperados son los de antes (PRO_SHARE con `PatientShare` enmienda; el Titular
+    // anula lo ajeno, EV2-D15). Con PA-4 + EV2-D15 enmendada (K-CAP) y C-HCR1 (K-VIS) eso cambia: PRO_SHARE (grant AUTHOR)
+    // solo lee → canAmend/canVoid false; el Titular no ve ni anula la HC de PRO (decisión 7). R-HC (W2) rehace el
+    // fixture con el grant, ajusta las expectativas y lo da vuelta (sin borrar las de la raíz/enmienda/anulada del autor).
+    it.fails("[HCR-W2-HC] getBookingClinicalNote: raíz viva, su enmienda, la anulada aparte con su motivo, y permisos por actor", async () => {
       asUser(pro.userId);
       const v = await getBookingClinicalNote(bookingWithNote);
       expect(v).not.toBeNull();

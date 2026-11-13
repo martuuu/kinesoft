@@ -354,8 +354,10 @@ async function amendImpl(input: AmendClinicalNoteInput): Promise<ActionResult<{ 
         if (!root) return fail(COPY.notFound);
         const gate = await clinicalNoteGateInTx(tx, actor, root.patientId);
         if (!gate.canWrite) return fail(COPY.forbidden);
-        const d = amendDecision(root);
-        if (!d.ok) return fail(d.reason === "voided" ? COPY.voided : COPY.amendTarget);
+        // PA-4 (BC2): enmendar una raíz ajena = solo su autor o su custodio. La custodia la suma R-HC en W2
+        // (`custodyAuthorIds` del scope); hasta entonces solo el autor enmienda (lado seguro).
+        const d = amendDecision(root, { userId: actor.userId });
+        if (!d.ok) return fail(d.reason === "voided" ? COPY.voided : d.reason === "forbidden" ? COPY.amendForbidden : COPY.amendTarget);
         const replay = await replayByKey(tx, actor, gate, p.idempotencyKey, { patientId: root.patientId, amendsNoteId: root.id }, now);
         if (replay) return replay;
 
@@ -460,7 +462,9 @@ async function voidImpl(input: VoidClinicalNoteInput): Promise<ActionResult<{ no
       if (!gate.canRead) return fail(COPY.forbidden);
       const current = () => tx.clinicalNote.findFirstOrThrow({ where: { id: note.id, tenantId }, select: CLINICAL_NOTE_SELECT });
 
-      const d = voidDecision(note, { userId: actor.userId, isClinicalOwner: gate.isClinicalOwner });
+      // EV2-D15 enmendada (BC2): anular lo ajeno = solo el custodio; `isClinicalOwner` ya no da nada (la custodia la
+      // cablea R-HC en W2 con `custodyAuthorIds`).
+      const d = voidDecision(note, { userId: actor.userId });
       // T4Z-M1: anular una ENMIENDA revoca lo compartido de su RAÍZ (abajo). Antes se toma la raíz con
       // `FOR NO KEY UPDATE`, que choca con el `FOR SHARE` de la tx2 de compartir: si no, compartir podía leer la huella
       // SIN la anulación, la revocación de acá correr antes de que existiera el documento nuevo, y ese documento (con la

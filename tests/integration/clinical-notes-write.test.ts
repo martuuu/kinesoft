@@ -149,12 +149,32 @@ describe.skipIf(!RUN)("[EV2-2a] escrituras de evoluciones", () => {
     return { userId, practitionerId: null };
   }
 
-  /** Paciente de A asignado a P1 y compartido con P2. */
+  /**
+   * Paciente de A asignado a P1 y compartido con P2. BC2 (C-HCR1, M32): «compartido» = grant AUTHOR vivo de P1 hacia P2
+   * (`PatientShare` quedó congelada y ya no da `full`); da DATOS + escribir HC propia, no la HC de P1.
+   */
   async function patient(t: EphemeralTenant = A): Promise<string> {
     if (t !== A) return addPatient(db, t);
     const id = await addPatient(db, A, { assignedPractitionerId: P1.practitionerId });
-    await db.patientShare.create({ data: { tenantId: A.tenantId, patientId: id, practitionerId: P2.practitionerId!, sharedById: P1.userId } });
+    await db.clinicalAccessGrant.create({
+      data: {
+        tenantId: A.tenantId,
+        patientId: id,
+        scope: "AUTHOR",
+        authorPractitionerId: P1.practitionerId!,
+        granteePractitionerId: P2.practitionerId!,
+        source: "MANUAL",
+        createdByUserId: P1.userId,
+      },
+    });
     return id;
+  }
+
+  /** Le saca el compartido a P2: los grants se REVOCAN, nunca se borran (C-HCR5; el trigger de M32 rechaza DELETE). */
+  async function revokeShareToP2(pid: string): Promise<void> {
+    await db.$executeRaw`UPDATE "ClinicalAccessGrant" SET "revokedAt" = GREATEST(now() AT TIME ZONE 'UTC', "createdAt"),
+      "revokedByUserId" = ${P1.userId}, "revokeReason" = 'MANUAL'
+      WHERE "patientId" = ${pid} AND "granteePractitionerId" = ${P2.practitionerId!} AND "revokedAt" IS NULL`;
   }
 
   async function booking(
@@ -464,7 +484,7 @@ describe.skipIf(!RUN)("[EV2-2a] escrituras de evoluciones", () => {
     r.catch(() => {});
     try {
       await waitBlockedBy(db, holderPid);
-      await db.patientShare.deleteMany({ where: { patientId: pid, practitionerId: P2.practitionerId! } });
+      await revokeShareToP2(pid);
     } finally {
       h.release();
       await h.done;
@@ -473,6 +493,9 @@ describe.skipIf(!RUN)("[EV2-2a] escrituras de evoluciones", () => {
     expect(await db.clinicalNote.count({ where: { patientId: pid } })).toBe(1);
   });
 
+  // INT-W1 (handoff K-CAP, PA-4): con BC2 solo el AUTOR (o su custodio) enmienda, así que quien enmienda en carrera es
+  // P1 sobre SU raíz (antes era P2 con share, que ahora recibe `amendForbidden` antes del INSERT y nunca se bloquea).
+  // El acceso se le corta reasignando el paciente lejos de P1: su `full` sale de ser el a cargo (C-HCR1).
   it("[EV2-Z a2] enmienda: recuperación del 23505 sin acceso de lectura → forbidden, sin replay", async () => {
     const pid = await patient();
     const root = await seedNote(A, pid, { userId: P1.userId, practitionerId: P1.practitionerId! });
@@ -485,21 +508,21 @@ describe.skipIf(!RUN)("[EV2-2a] escrituras de evoluciones", () => {
           amendsNoteId: root,
           body: "Enmienda en carrera",
           occurredAt: new Date(),
-          authorUserId: P2.userId,
-          authorPractitionerId: P2.practitionerId!,
-          authorName: "Kine Dos",
+          authorUserId: P1.userId,
+          authorPractitionerId: P1.practitionerId!,
+          authorName: "Kine Uno",
           idempotencyKey: key,
           createdAt: new Date(),
         },
       })
     );
     const holderPid = await h.ready;
-    asUser(P2.userId);
+    asUser(P1.userId);
     const r = amendClinicalNote({ noteId: root, body: "Aclaración", idempotencyKey: key });
     r.catch(() => {});
     try {
       await waitBlockedBy(db, holderPid);
-      await db.patientShare.deleteMany({ where: { patientId: pid, practitionerId: P2.practitionerId! } });
+      await db.patient.update({ where: { id: pid }, data: { assignedPractitionerId: P3.practitionerId } });
     } finally {
       h.release();
       await h.done;
@@ -609,7 +632,7 @@ describe.skipIf(!RUN)("[EV2-2a] escrituras de evoluciones", () => {
     expect(await auditsOf(pid, "clinicalNote.edit")).toHaveLength(0);
   });
 
-  it("fuera de 24 h: editar → windowClosed; la enmienda sí (autor y otro profesional)", async () => {
+  it("fuera de 24 h: editar → windowClosed; la enmienda sí (el autor; [HCR-CAP8] otro profesional ya no, PA-4)", async () => {
     const pid = await patient();
     const b = await booking(A, pid, { at: new Date(Date.now() - 30 * H) });
     const id = await seedNote(A, pid, { userId: P1.userId, practitionerId: P1.practitionerId! }, { ageMs: 25 * H, bookingId: b.id });
@@ -644,12 +667,13 @@ describe.skipIf(!RUN)("[EV2-2a] escrituras de evoluciones", () => {
     const again = await amendClinicalNote({ noteId: id, body: "Aclaración: dolor 5/10.", idempotencyKey: key });
     expect(again).toMatchObject({ ok: true, data: { replayed: true, note: { id: row.id } } });
 
-    // Otro profesional con escritura sobre el paciente también enmienda (EV2-D14).
+    // [HCR-CAP8] BC2 (PA-4): enmendar una raíz AJENA es del autor o su custodio; otro profesional (con o sin acceso al
+    // paciente) ya no enmienda (antes sí, EV2-D14). Sin enmienda ni audit nuevos.
     asUser(P2.userId);
     const o = await amendClinicalNote({ noteId: id, body: "Visto por P2.", idempotencyKey: randomUUID() });
-    expect(o.ok).toBe(true);
-    expect(await db.clinicalNote.count({ where: { amendsNoteId: id } })).toBe(2);
-    expect(await auditsOf(pid, "clinicalNote.amend")).toHaveLength(2);
+    expect(o.ok).toBe(false);
+    expect(await db.clinicalNote.count({ where: { amendsNoteId: id } })).toBe(1);
+    expect(await auditsOf(pid, "clinicalNote.amend")).toHaveLength(1);
   });
 
   it("la red de la base (P0001, 24 h + 10 min) se traduce a windowClosed: reloj de la app 25 h atrasado", async () => {
@@ -743,23 +767,23 @@ describe.skipIf(!RUN)("[EV2-2a] escrituras de evoluciones", () => {
     expect(await auditsOf(pid, "clinicalNote.void")).toHaveLength(1);
   });
 
-  it("el Titular clínico anula la nota de un profesional; otro profesional (con share) → voidForbidden", async () => {
+  // [HCR-CAP7] BC2 (EV2-D15 enmendada, decisión 7 «estricto + custodia»): la ficha ajena la anula solo el CUSTODIO del
+  // autor (el caso del custodio es [HCR-CAP9] en authz-matrix). El Titular clínico ve los datos del paciente pero ya no
+  // anula lo ajeno: `voidForbidden`, sin anulación ni audit. P2 (con share): `ok:false` sin fijar la copy, porque con
+  // BC2 el `PatientShare` deja de dar `full` (K-VIS) y la respuesta pasa de `voidForbidden` a `forbidden`.
+  it("[HCR-CAP7] ni el Titular clínico ni otro profesional anulan la ficha de un profesional; la Secretaria → forbidden", async () => {
     const pid = await patient();
     const n = await created(P1.userId, pid);
     asUser(P2.userId);
-    expect(await voidClinicalNote({ noteId: n.id, expectedRevision: 1, reason: "No es mía" })).toMatchObject({ ok: false, error: C.voidForbidden });
+    expect((await voidClinicalNote({ noteId: n.id, expectedRevision: 1, reason: "No es mía" })).ok).toBe(false);
     expect(await db.clinicalNote.findUniqueOrThrow({ where: { id: n.id } })).toMatchObject({ voidedAt: null });
     asUser(SEC.userId);
     expect(await voidClinicalNote({ noteId: n.id, expectedRevision: 1, reason: "Secretaria" })).toMatchObject({ ok: false, error: C.forbidden });
-    expect(await auditsOf(pid, "clinicalNote.void")).toHaveLength(0);
 
     asUser(A.userId);
-    const r = await voidClinicalNote({ noteId: n.id, expectedRevision: 1, reason: "Duplicada" });
-    expect(r.ok).toBe(true);
-    expect(await db.clinicalNote.findUniqueOrThrow({ where: { id: n.id } })).toMatchObject({ voidedByUserId: A.userId, voidReason: "Duplicada" });
-    const audits = await auditsOf(pid, "clinicalNote.void");
-    expect(audits).toHaveLength(1);
-    expect(audits[0]).toMatchObject({ actorId: A.userId });
+    expect(await voidClinicalNote({ noteId: n.id, expectedRevision: 1, reason: "Duplicada" })).toMatchObject({ ok: false, error: C.voidForbidden });
+    expect(await db.clinicalNote.findUniqueOrThrow({ where: { id: n.id } })).toMatchObject({ voidedAt: null, voidedByUserId: null });
+    expect(await auditsOf(pid, "clinicalNote.void")).toHaveLength(0);
   });
 
   it("anular: motivo de 2 letras → inválido; revisión vieja → stale; sin cambios", async () => {

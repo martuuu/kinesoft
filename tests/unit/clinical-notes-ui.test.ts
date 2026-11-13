@@ -35,7 +35,7 @@ const AUTHOR = "user-author";
 const OTHER = "user-other";
 const CREATED = "2026-10-15T13:00:00.000Z"; // 10:00 AR
 
-function note(over: Partial<ClinicalNoteDTO> = {}, ctx: { actor?: string; owner?: boolean; canWrite?: boolean; now?: string } = {}): ClinicalNoteDTO {
+function note(over: Partial<ClinicalNoteDTO> = {}, ctx: { actor?: string; owner?: boolean; custodian?: boolean; canWrite?: boolean; now?: string } = {}): ClinicalNoteDTO {
   const base: ClinicalNoteDTO = {
     id: "note-1",
     patientId: "pat-1",
@@ -63,8 +63,16 @@ function note(over: Partial<ClinicalNoteDTO> = {}, ctx: { actor?: string; owner?
       createdAt: new Date(base.createdAt),
       voidedAt: base.voided ? new Date(base.voided.at) : null,
       amendsNoteId: base.amendsNoteId,
+      authorPractitionerId: base.author.practitionerId,
     },
-    { actorUserId: ctx.actor ?? AUTHOR, isClinicalOwner: ctx.owner ?? false, canWrite: ctx.canWrite ?? true, now }
+    {
+      actorUserId: ctx.actor ?? AUTHOR,
+      isClinicalOwner: ctx.owner ?? false,
+      // [HCR-CAP3] custodio (C-HCR7) del profesional autor.
+      custodyAuthorIds: ctx.custodian ? new Set([base.author.practitionerId]) : null,
+      canWrite: ctx.canWrite ?? true,
+      now,
+    }
   );
   return base;
 }
@@ -259,10 +267,12 @@ describe("[EV2-2e] permisos en pantalla (permissionsFor real)", () => {
     expect(editableUntilLabel(n, later)).toBeNull();
   });
 
-  it("[EV2-2e] otro profesional: Enmienda sí, Editar y Anular no; Titular clínico: Anular sí", () => {
+  it("[HCR-CAP3] otro profesional y Titular clínico: ningún botón (PA-4, EV2-D15 enmendada); el custodio: Enmienda y Anular", () => {
     const at = new Date("2026-10-15T14:00:00.000Z");
-    expect(noteActions(note({}, { actor: OTHER }), at)).toEqual({ edit: false, amend: true, void: false, history: false });
-    expect(noteActions(note({}, { actor: OTHER, owner: true }), at).void).toBe(true);
+    const none = { edit: false, amend: false, void: false, history: false };
+    expect(noteActions(note({}, { actor: OTHER }), at)).toEqual(none);
+    expect(noteActions(note({}, { actor: OTHER, owner: true }), at)).toEqual(none);
+    expect(noteActions(note({}, { actor: OTHER, custodian: true }), at)).toEqual({ edit: false, amend: true, void: true, history: false });
   });
 
   it("[EV2-2e] sin escritura (lector): ningún botón", () => {

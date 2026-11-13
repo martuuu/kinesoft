@@ -309,9 +309,23 @@ describe.skipIf(!RUN)("P0.Z · hallazgos del revisor (b) de ES1", () => {
     const mine = await searchPatientsForAssignment(dxEmail);
     expect(ids(mine)).toEqual([pDx]);
     expect(mine[0].info).toContain("con plan activo");
-    await db.patientShare.create({ data: { tenantId: T.tenantId, patientId: pDx, practitionerId: other.practitionerId } });
+    // BC2 (C-HCR1, M32): «recibe un share» = grant AUTHOR vivo (PatientShare congelada, ya no da `full`); los grants
+    // se revocan, nunca se borran (handoff K-VIS → R-PAT, aplicado por INT-W1: el archivo no tiene dueño en §E).
+    const g = await db.clinicalAccessGrant.create({
+      data: {
+        tenantId: T.tenantId,
+        patientId: pDx,
+        scope: "AUTHOR",
+        authorPractitionerId: kine.practitionerId,
+        granteePractitionerId: other.practitionerId,
+        source: "MANUAL",
+        createdByUserId: kine.userId,
+      },
+      select: { id: true },
+    });
     asUser(other.userId);
     expect(ids(await searchPatientsForAssignment(dxEmail))).toEqual([pDx]);
-    await db.patientShare.deleteMany({ where: { patientId: pDx } });
+    await db.$executeRaw`UPDATE "ClinicalAccessGrant" SET "revokedAt" = GREATEST(now() AT TIME ZONE 'UTC', "createdAt"),
+      "revokedByUserId" = ${kine.userId}, "revokeReason" = 'MANUAL' WHERE id = ${g.id}`;
   });
 });
