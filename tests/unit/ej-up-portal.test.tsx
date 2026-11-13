@@ -12,7 +12,7 @@
  *    texto para lectores; sin galería, lo de antes;
  *  - [EJ-UP5] el detalle: galería arriba, el video como bloque aparte DEBAJO (C-EJ11), chips con peso y descanso; sin
  *    galería, el video arriba como antes;
- *  - [EJ-UP6] el componente viejo `PortalExerciseList` también muestra la miniatura y la insignia;
+ *  - [EJ-UP6] (borrado en ZF2, EJ-UP-H1: `components/portal/exercise-list.tsx` no lo importaba nadie);
  *  - [EJ-UP7] presupuesto: la galería (isla de cliente) la importa SOLO la página del detalle, no `treatment-blocks`
  *    (que montan Tratamiento y Ejercicios), y nada de lo del portal toca valores de `lib/exercise-images-types` (zod).
  *
@@ -33,7 +33,6 @@ import {
 } from "@/components/portal/treatment/treatment-format";
 import { ExerciseDetail, ExerciseList } from "@/components/portal/treatment/treatment-blocks";
 import { ExerciseGallery } from "@/components/exercise-gallery/gallery";
-import { PortalExerciseList } from "@/components/portal/exercise-list";
 import type { GalleryImage } from "@/lib/exercise-images-types";
 import type { PortalSharedExerciseDTO } from "@/lib/exercise-share-types";
 
@@ -215,35 +214,6 @@ describe("[EJ-UP5] detalle: galería arriba, video aparte debajo", () => {
   });
 });
 
-describe("[EJ-UP6] PortalExerciseList (componente viejo) al día con la galería", () => {
-  it("miniatura de la primera foto e insignia «2 fotos»; sin galería no pinta miniatura", () => {
-    const out = renderToStaticMarkup(
-      h(PortalExerciseList, {
-        vertical: "GENERAL",
-        data: {
-          programTitle: "Plan rodilla",
-          totalSessions: 4,
-          sessions: [
-            {
-              index: 1,
-              ordinal: 1,
-              date: "2026-11-10T13:00:00.000Z",
-              exercises: [
-                { name: "Puente", sets: 3, reps: 12, durationSeconds: null, instructions: null, media: null, gallery: G(2) },
-                { name: "Plancha", sets: 2, reps: 1, durationSeconds: 30, instructions: null, media: null, gallery: [] },
-              ],
-            },
-          ],
-        },
-      }),
-    );
-    expect(out).toContain(G(2)[0].url.replace(/&/g, "&amp;"));
-    expect(out).not.toContain(G(2)[1].url);
-    expect(out).toContain("2 fotos");
-    expect(out.match(/<img /g)).toHaveLength(1);
-  });
-});
-
 describe("[EJ-UP7] presupuesto del portal", () => {
   const src = (p: string) => readFileSync(join(ROOT, p), "utf8");
   const valueImports = (code: string, mod: string) =>
@@ -254,7 +224,6 @@ describe("[EJ-UP7] presupuesto del portal", () => {
     for (const f of [
       "components/portal/treatment/treatment-blocks.tsx",
       "components/portal/treatment/treatment-format.ts",
-      "components/portal/exercise-list.tsx",
       "app/(portal)/portal/c/[slug]/tratamiento/page.tsx",
       "app/(portal)/portal/c/[slug]/ejercicios/page.tsx",
     ]) {
@@ -267,7 +236,6 @@ describe("[EJ-UP7] presupuesto del portal", () => {
       "app/(portal)/portal/c/[slug]/ejercicios/[id]/page.tsx",
       "components/portal/treatment/treatment-blocks.tsx",
       "components/portal/treatment/treatment-format.ts",
-      "components/portal/exercise-list.tsx",
     ]) {
       expect(valueImports(src(f), "@/lib/exercise-images-types"), f).toEqual([]);
     }

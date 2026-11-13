@@ -246,6 +246,14 @@
   font-size: 12.5px;
   color: var(--navy-500);
 }
+/* ZB-10: a 390, con «Cambios sin guardar» el pie partía en dos renglones y «Guardar cambios» bajaba solo. La nota va
+   en su propio renglón y los botones quedan juntos debajo. */
+@media (max-width: 639.98px) {
+  .footerNote {
+    flex-basis: 100%;
+    margin-right: 0;
+  }
+}
 
 /* ─── Confirmación del alta («¿le agregás fotos?») ──────────────────────────────────────────────────────────── */
 

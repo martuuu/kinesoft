@@ -123,3 +123,9 @@
     min-height: 44px;
   }
 }
+
+/* ZB-16: chips con unidades (peso y descanso). `.k-tag` es uppercase y «KG» / «S» no son las unidades. Doble clase
+   para no depender del orden en que se cargan globals.css y el módulo. */
+.unitTag.unitTag {
+  text-transform: none;
+}

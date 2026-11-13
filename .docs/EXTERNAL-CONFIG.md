@@ -28,6 +28,8 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 > 6. **PP** (§0.20): M27 + M28 con su runbook, después `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions; antes de
 >    prender el código del portal (`PORTAL_AUTH_MODE=otp`): **Node 22 en Vercel**, «Email OTP Length» = 8 y el rate limit
 >    de «token verifications» en Supabase, Google y Meta, y `diagnose-auth` S13-S19 en verde.
+> 7. **Bloque C** (rama `dev-bloque-c`): BC1 no pide nada en consolas; **F1** (§0.21) pide el bucket `exercise-media`
+>    privado, con `image/jpeg` y ≥ 1,5 MB, **antes** de su push (lo frena `pre.M31.storage`).
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 
@@ -661,6 +663,19 @@ Martin, en este orden:
 | Plazos y cobro de planes de TMP | Configuración › General › «Portal del paciente» y «Cobros online» (el Titular) | Después del deploy: TMP elige sus plazos (propuesta: 24 h cancelar, 12 h reprogramar) y su modo de cobro de planes (R10). Los demás consultorios ven el aviso «Configurá los plazos del portal» en Inicio |
 | `LEGAL_VERSION` | `lib/legal.ts:12` | **Decisión abierta** ([AUDIT fila 48](AUDIT.md#pp-decisiones)): la plataforma pasa a guardar datos de la cuenta del paciente y suma las cookies `ks_bm` y `ks_claim`. Rec.: no subirla por las cookies; decidirlo con el abogado junto con el texto de «Eliminar mi cuenta» (fila 146) |
 
+### <a id="f1"></a>0.21 F1 — Fotos de ejercicios y link público (13-nov-2026) 🔴 pendiente de Martin
+
+F1 trae **M31** ([RUNBOOK «M31 en prod»](MIGRACIONES-RUNBOOK.md): después de M30, `--pre` → backup → `db:prod:deploy` →
+`--post` → push) y sube las fotos de los ejercicios propios al bucket `exercise-media` con el prefijo
+`tenants/<tenantId>/exercises/<exerciseId>/<imageId>.jpg`. No hay variables ni flags nuevos: el link `/e/<code>` usa
+`NEXT_PUBLIC_APP_URL` para la URL absoluta de la vista previa (`metadataBase`).
+
+| Qué | Dónde | Cuándo / cómo |
+|---|---|---|
+| Bucket `exercise-media` **privado** | Supabase → Storage → Buckets | **Antes del push de F1.** Si no existe, crearlo privado (sin «Public bucket»). Si tiene «Allowed MIME types», que incluya `image/jpeg` (y `image/png` para el catálogo); si tiene «File size limit», **≥ 1,5 MB** (el tope del server para una foto; el catálogo de Plataforma sube hasta 50 MB, así que conviene dejarlo en 50 MB o sin límite). Verificar con `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre`: `pre.M31.storage` PASS (privado, acepta JPEG, límite ≥ 1,5 MB, 0 objetos `tenants/%`). Con FAIL frena el `--pre` entero (también M25..M30 si van juntas) |
+| `NEXT_PUBLIC_APP_URL` | Vercel → Production (verificar) | Mismo valor que §0.19. Si apunta a otro host, la imagen de la vista previa de WhatsApp sale con una URL que no abre |
+| QA en dispositivos reales | iPhone (Safari), Android, Mac (Safari y Firefox) | [QA «F1»](QA.md): fotos desde el celular, «Compartir…», impresión automática en iOS, fotos laterales impresas y la vista previa en WhatsApp. Con el push |
+
 ### 1. Hosting / plataforma de despliegue — Vercel
 - **Qué configura:** proyecto en Vercel (región `gru1` ya fijada en `vercel.json`); env vars de prod;
   branch protection en `main` exigiendo el check de CI como required; `KINESOFT_ALLOW_DEMO_ACTOR`
@@ -710,7 +725,9 @@ Martin, en este orden:
      (`lib/exercise-media.ts`). Allow-list de MIME: `video/mp4`, `video/webm`, `video/quicktime`,
      `image/png`, `image/jpeg`, `image/webp`, `image/gif`; tope **50 MB** por archivo; extensión
      saneada con `/^[a-z0-9]{1,5}$/`. Sin el bucket, toda subida desde `/plataforma/ejercicios`
-     falla (la media tipo YOUTUBE sigue andando: guarda un link, no un archivo).
+     falla (la media tipo YOUTUBE sigue andando: guarda un link, no un archivo). Desde **F1** (13-nov) el mismo
+     bucket guarda también las fotos de los ejercicios propios, con el prefijo `tenants/<tenantId>/exercises/…`:
+     ver §0.21 (la allow-list de arriba es la del código, no la del bucket).
   5. **Password policy** de Supabase Auth (complejidad) alineada con `password-policy`.
   6. ~~Custom SMTP propio~~: desde IAM (14-oct) la app no usa los mails de Supabase (ADR-007); ver §0.4 y §7.
 - **Bloquea:** RLS real en prod (residual de la Ola 2.2 / Ronda 4), escritura del catálogo global

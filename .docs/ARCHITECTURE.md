@@ -3376,7 +3376,7 @@ que exige un Actor del staff.
 
 Bloque C, tanda BC1 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.4; resumen y numeración vigente
 en el §34 del plan maestro). Rama `dev-bloque-c`: `20938e4` (W0, **M30** `bc_import_pacientes`) → `9b7125a` (W1) →
-`38e7ff6` (W2) → `05bd2d7` (W3) + W4/Z (E2E, fixers y gate) sin commit al cierre de esta doc, **sin push**. Diseños con
+`38e7ff6` (W2) → `05bd2d7` (W3) → `13ab07b` (W4 + Z: E2E, fixers, gate y docs), **sin push**. Diseños con
 SQL y contratos literales: `wip-20/bc-design-imp.md` (C-IMP1..9) y `wip-20/bc-design-rep.md` (C-REP1..7). Hallazgos y
 defaults a confirmar en AUDIT [«Ronda BC1»](AUDIT.md#ronda-bc1). Numeración del Bloque C: ADR-046 HC por registro (BC2),
 **ADR-047 Importar**, ADR-048 Ausencias (BC3), **ADR-049 Reportes**, ADR-050 Archivados (BC4), ADR-051 F1 ejercicios.
@@ -3511,6 +3511,88 @@ reportes hasta BC4 (D-REP-3). La Secretaria baja el Excel sin la hoja de plata y
 | `lib/reports/{report-scope,report-period,report-logic,report-types,report-sql}.ts` | Alcance, período y lógica pura de Reportes |
 | `lib/reports/{money,bookings,patients,receivables,report-tx,xlsx}-internal.ts` · `app/api/reportes/export/route.ts` | Loaders por bloque, tx común y Excel |
 | `app/(app)/reportes/*` · `components/reportes/*` | Página de Reportes (la isla es `report-filter-form.tsx`) |
+
+## F1 (13-nov-2026): ejercicios con imágenes 4:5, galería y compartir
+
+Pedido de Martin del 12-nov (`wip-20/feedback-12nov.md` §F1): fotos 4:5 prolijas, carrusel con buen movimiento y
+compartir de varias maneras. Rama `dev-bloque-c`: `6378c44` (W0, **M31** `bc_ejercicios`) → `e1be006` (W1) → `829fbda`
+(W2) + W3/Z (E2E, revisores, fixers, gate y docs) sin commit al cierre de esta doc, **sin push**. Diseño con el SQL y los
+contratos literales C-EJ1..12: `wip-20/bc-design-f1.md`. Hallazgos y defaults a confirmar en AUDIT
+[«Ronda F1»](AUDIT.md#ronda-f1).
+
+### ADR-051 — Ejercicios con imágenes 4:5 y link público (status: ACCEPTED, F1, 13-nov-2026)
+
+**Contexto.** Los ejercicios propios del consultorio solo tenían un video de YouTube y no se podían editar (REQ3); el
+paciente los veía únicamente en el portal y el profesional no podía indicar peso ni descanso. `ExerciseMedia` es del
+catálogo global de Plataforma y su policy `FOR SELECT USING (true)` filtraría entre consultorios si se reusara.
+
+**Decisión.**
+- **Modelo separado (C-EJ1).** Las fotos de un ejercicio **propio** viven solo en `ExerciseImage` (M31, por tenant, RLS
+  ENABLE + FORCE, hasta 10 por ejercicio, posición 0..9). FK compuesta `(exerciseId, tenantId)` → `Exercise(id, tenantId)`:
+  una foto sobre un global o sobre un ejercicio de otro consultorio da 23503 aunque prod sea BYPASSRLS. `ExerciseMedia`
+  y `lib/exercise-media*.ts` quedan intactos (solo Plataforma). El video de un propio sigue siendo solo YouTube, guardado
+  canónico (`parseYouTubeUrl`).
+- **Ingesta en dos lados (C-EJ2).** El cliente recorta a 4:5 (`lib/exercise-image-crop.ts`, puro, canvas inyectable;
+  marco con arrastre y zoom; salida JPEG 1080×1350, nunca agranda, mínimo 480×600). El server no confía: ≤ 1,5 MB, magic
+  bytes = MIME, **solo JPEG** (ZA-2: el recorte nunca produce PNG), `|w·5 − h·4| ≤ 5` y ancho 480-2160, metadatos
+  borrados y releídos; la clave la arma él (`tenants/<t>/exercises/<e>/<imageId>.jpg`, CHECK de prefijo en la base).
+  Upload por service role **fuera** de la tx → tx con advisory `kinesoft:eximg:<exerciseId>`, re-conteo e INSERT al
+  final → `storageRemove` compensatorio si la tx falla o está lleno. Borrar va primero a Storage y **compacta** las
+  posiciones; el reorden exige exactamente el conjunto actual y permuta dentro de la tx gracias al único **DIFERIBLE**
+  `(exerciseId, position)` (drift aceptado, no se borra). Rate limit 60 subidas / 10 min por usuario. Las fotos se
+  guardan al instante y **no** mueven `Exercise.updatedAt` (el CAS del formulario; EJ-IMG-H1).
+- **Firma por id (C-EJ4).** `lib/exercise-images-internal.ts` (server-only) firma por id de imagen o por ejercicio con
+  `where:{tenantId}` y re-chequea el prefijo; nunca recibe una clave del cliente. TTL 3600 s en el staff, 600 s en el
+  portal y el link.
+- **Editar y archivar propios (REQ3 mínimo, C-EJ3, D-EJ-1).** `updateOwnExercise` (parche con CAS sobre `updatedAt`, audita
+  solo los nombres de los campos que cambian) y `archiveOwnExercise`: Titular, Profesional o co-titular
+  (`canEditOwnExercises`), nunca la Secretaria. El alta conserva su gate anterior (módulo + escritura): ZA-5 abierto.
+- **Peso y descanso (C-EJ5).** `weightGrams` 1..300000 (UI en kg de a 0,5, «2,5 kg») y `restSeconds` 1..900 («60 s»,
+  «1 min 30 s») en el compartido, con defaults en el ejercicio. Si el alta no trae la clave se precarga el default y se
+  guarda lo efectivo: el portal y el link **no** caen al default después (cambiar el default no cambia indicaciones ya
+  dadas).
+- **Link público `/e/<code>` sin oráculo (C-EJ6, C-EJ7).** Código de 12 caracteres base58 (~70 bits,
+  `lib/exercise-link-code.ts` con rejection sampling), uno vivo por compartido, emitido a pedido; «Regenerar» lo mata en
+  el acto, «Desactivar» lo pone en NULL y **revocar el compartido lo limpia en el mismo UPDATE** (el guard de M27 congela
+  la fila revocada). Las acciones del link escriben por SQL sin mover `updatedAt` (no son edición de la indicación).
+  Resolución por canal service (`lib/public-exercise-link-internal.ts`): compartido vivo, ficha y ejercicio sin
+  archivar (ZA-1), `kind = EXERCISE`, consultorio abierto y con módulo `ejercicios`. Desconocido, mal formado, revocado o
+  con rate limit (60/min/IP) dan **la misma** página «Este ejercicio ya no está disponible» con 404; desconocido, revocado y
+  archivado cuestan además las mismas sentencias (EJ-PUB-H3). El GET nunca escribe; `noindex,nofollow` en meta y en `X-Robots-Tag`; `private, no-store`; el código no se
+  loguea (`scrubTokenPaths` y `redact()` lo tapan). DTO por allow-list: consultorio, ejercicio, galería, YouTube,
+  indicación y fecha; **nunca** el paciente, el profesional ni ids o claves (D-EJ-6). Sin vencimiento mientras el
+  compartido esté vivo (D-EJ-4).
+- **Compartir de varias maneras.** El cajón del compartido ofrece portal (lo que ya había), copiar link, WhatsApp `wa.me`
+  al celular del paciente con el texto de C-EJ9 (armado en el server; sin celular, `wa.me/?text=`), «Compartir…»
+  (`navigator.share`), abrir e imprimir (`/e/<code>?imprimir=1` con `noopener`), regenerar y desactivar. La vista previa
+  de WhatsApp sale de `opengraph-image.tsx` (PNG 1200×630 con la primera foto; si pasa 280 kB, la misma sin foto; código
+  inválido → imagen genérica idéntica) y su `og:description` no lleva texto libre de la indicación (ZA-6).
+- **Galería solo CSS (C-EJ10, C-EJ11).** Un `ExerciseGallery` para la biblioteca, el portal y el link: scroll-snap,
+  `@starting-style`, puntos tipo píldora, escala de los costados con `animation-timeline: view()` bajo `@supports`,
+  lightbox `<dialog>` con pinch nativo; con reduced motion, sin transform ni smooth. La isla cliente mide ≤ 2048 B gz
+  (`[EJ-GAL4]`; hoy 2038: cualquier agregado pide sacar algo antes). `/e/` vive en `app/(booking)/`, grupo `public`
+  (≤ 120 kB), sin framer, Drawer, Modal ni Toast; framer solo en el editor del workspace (`image-manager.tsx`, ratchet de
+  importadores en 22).
+
+**Consecuencias.** Un link reenviado lo lee cualquiera (por diseño, sin identidad) y la vista previa queda en el chat
+aunque se revoque: el cajón lo avisa. Un ejercicio global compartido por link muestra la media del catálogo (EJ-PUB-H1,
+aceptado: no es PHI). Al borrar un consultorio quedan objetos en Storage hasta BC4. El export del consultorio suma las
+columnas nuevas de `Exercise` pero no las fotos (F1b). Abiertos para Martin: ZA-5 (gate de rol del alta) y EJ-MIG-H1
+(CHECK «revocado ⇒ sin link» en la próxima migración aditiva). **Diferido (F1b):** «Duplicar como propio», peso y
+descanso en las sesiones del plan, subir video/GIF o 1:1, fotos por paciente, QR, Cloud API con media, portadas en la
+grilla, mail con el link, OG en JPEG, paleta del consultorio en `/e/` y las flechas del lightbox en los extremos.
+
+### Módulos nuevos de F1
+
+| Módulo | Qué es |
+| --- | --- |
+| `lib/exercise-images{,-internal,-types}.ts` · `lib/exercise-image-crop.ts` | Ingesta, firma, reorden y recorte 4:5 |
+| `lib/exercises.ts` (`updateOwnExercise`, `archiveOwnExercise`) · `lib/exercises-types.ts` | REQ3 mínimo y defaults de peso/descanso |
+| `lib/patient-exercise-shares{,-internal}.ts` · `lib/exercise-share-types.ts` · `lib/exercise-link-{code,logic}.ts` | Peso/descanso, acciones del link, WhatsApp |
+| `lib/public-exercise-link-internal.ts` · `app/(booking)/e/[code]/*` · `components/exercise-link/*` | Link público, OG e impresión |
+| `components/exercise-gallery/*` | Galería común (isla ≤ 2 kB) |
+| `components/biblioteca/{exercise-editor-drawer,image-manager,image-cropper,image-queue}.ts*` · `app/(app)/biblioteca/[slug]/*` | Editor, fotos y detalle |
+| `components/patients/profile/exercise-share-ways.tsx` · `lib/portal-exercises-internal.ts` | «Compartir» del cajón y portal con galería |
 
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)

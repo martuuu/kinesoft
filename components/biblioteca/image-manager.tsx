@@ -970,6 +970,7 @@ function PendingTile({
         ) : item.status === "invalid" ? (
           <span className={styles.missing}>
             <AlertGlyph />
+            <strong className={styles.missingName}>{item.name}</strong>
             <span>{item.error ?? COPY.status.invalid}</span>
           </span>
         ) : (

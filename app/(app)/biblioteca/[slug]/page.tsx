@@ -89,9 +89,10 @@ export default async function Page({
   }
   // F1 (C-EJ5): peso y descanso por defecto de un propio (se precargan al compartir).
   const weight = formatWeight(ex.defaultWeightGrams);
-  if (weight) chips.push(<Tag key="w" tone="soft">{weight}</Tag>);
+  // ZB-16: el `Tag` va en mayúsculas y «2,5 KG» / «60 S» no son las unidades (kg, s): estos dos, en minúscula.
+  if (weight) chips.push(<Tag key="w" tone="soft" className={s.unitTag}>{weight}</Tag>);
   const rest = formatRest(ex.defaultRestSeconds);
-  if (rest) chips.push(<Tag key="r" tone="soft">Descanso {rest}</Tag>);
+  if (rest) chips.push(<Tag key="r" tone="soft" className={s.unitTag}>Descanso {rest}</Tag>);
   if (ex.article?.focus) chips.push(<Tag key="focus" tone="soft">Enfoque: {ex.article.focus}</Tag>);
   if (ex.article?.readingMinutes != null) {
     chips.push(<Tag key="read" tone="soft">{ex.article.readingMinutes} min de lectura</Tag>);

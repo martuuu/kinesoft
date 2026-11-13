@@ -81,6 +81,7 @@ export type ExerciseImageCheck =
  *   1. ≤ 1,5 MB (el CHECK de la base deja 2 MiB: el margen es para el multipart dentro del body de 4,5 MB);
  *   2. `readImageInfo` + magic bytes = MIME declarado (un SVG/HTML/HEIC con `type: image/jpeg` es «no es lo que dice
  *      ser»; un PNG declarado como JPEG, también). MIME vacío (algunos navegadores no lo mandan) → mandan los bytes;
+ *      2b. solo JPEG (ZA-2): un PNG legítimo (declarado PNG o sin type) → `badType`;
  *   3. proporción 4:5 (`|w·5 − h·4| ≤ 5`) y ancho 480-2160 (`isExerciseImageAspectOk`): el tope de ancho no es
  *      estético, corta la bomba de descompresión (1,5 MB de JPEG puede declarar 60000 px y cada paciente lo
  *      decodificaría en el celular);
@@ -98,6 +99,11 @@ export function checkExerciseImageBytes(raw: Uint8Array, declaredMime: string): 
   if (declared && (declared === "image/png") !== (info.mime === "image/png")) {
     return { ok: false, error: EXERCISE_IMAGE_SERVER_COPY.fake };
   }
+  // ZA-2 (W1-REV-7 / EJ-IMG-H3): el recorte SIEMPRE manda JPEG y la clave del server termina en `.jpg` (C-EJ2). Un PNG
+  // solo llega por RPC (1,5 MB sin pérdida, Content-Type que no coincide con la extensión, OG más pesada: EJ-E2E-2): se
+  // rechaza. Va DESPUÉS del chequeo de arriba para que «PNG con type JPEG» siga siendo «no es lo que dice ser». La base
+  // lo sigue admitiendo (`ExerciseImage_mime_check` de M31 no se toca: aditivo).
+  if (info.mime !== "image/jpeg") return { ok: false, error: EXERCISE_IMAGE_COPY.badType };
   if (!isExerciseImageAspectOk(info.width, info.height)) return { ok: false, error: EXERCISE_IMAGE_COPY.badAspect };
   const bytes = stripImageMetadata(raw, info.mime);
   const again = bytes ? readImageInfo(bytes) : null;

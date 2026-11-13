@@ -164,6 +164,8 @@ export function CreateExerciseDrawer({
         <ExerciseVideoField value={video} onChange={setVideo} error={fieldError("videoUrl")} />
         {!manual && (
           <div className={s.section}>
+            {/* ZB-18: sin título, «Se cargan solos…» quedaba pegado al video y se leía como parte de él. */}
+            <span className="k-label">Por defecto al compartir</span>
             <p className={s.sectionHint}>{EXERCISE_FORM_COPY.defaultsHint}</p>
             <ExerciseDefaultsFields
               weight={weight}

@@ -15,7 +15,8 @@
  *            código nunca va a un log.
  *   [EJ-XS4] «Regenerar» cambia el código y el anterior deja de existir; «Desactivar» → NULL (idempotente); volver a
  *            pedirlo da uno nuevo. Audit `link.rotate` / `link.disable`. Colisión del único global → reintenta con otro;
- *            3 seguidas → error genérico sin escribir.
+ *            3 seguidas → error genérico sin escribir. ZA-3: la colisión se detecta con un EXISTS previo y el código
+ *            no sale por ningún log (con owner, el DETAIL del 23505 lo traía).
  *   [EJ-XS5] revocar el compartido limpia `publicCode` y `publicCodeIssuedAt` en el mismo UPDATE; después, las acciones
  *            del link y WhatsApp → «ya no está compartido»; ejercicio o ficha archivados → no se emite link (el que ya
  *            había se ve y se desactiva).
@@ -301,6 +302,32 @@ describe.skipIf(!RUN)("EJ-XS · compartidos con peso/descanso, link público y W
     expect((await row(d.id)).publicCode).toBeNull();
     expect(await audits("patient.exerciseShare.link.create", d.id)).toHaveLength(0);
     expect((await row(s.id)).publicCode).toBe(taken);
+  });
+
+  it("[EJ-XS4] ZA-3: una colisión del código no lo imprime en ningún log (C-EJ6), en el alta ni al regenerar", async () => {
+    // Bajo el rol owner (= prod, BYPASSRLS) el 23505 trae `Key ("publicCode")=(<código>) already exists.` y Prisma
+    // (`log: ["error"]`, `lib/db.ts`) lo imprimía por consola: era el link VIVO de otro compartido.
+    const owner = await freshShare();
+    expect((await getOrCreateExerciseShareLink({ id: owner.id })).ok).toBe(true);
+    const taken = (await row(owner.id)).publicCode!;
+
+    const sinks = (["error", "warn", "log", "info", "debug"] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
+    const out = vi.spyOn(process.stdout, "write");
+    const err = vi.spyOn(process.stderr, "write");
+    const c = await freshShare();
+    codes.queue.push(taken);
+    expect((await getOrCreateExerciseShareLink({ id: c.id })).ok).toBe(true);
+    const d = await freshShare();
+    expect((await getOrCreateExerciseShareLink({ id: d.id })).ok).toBe(true);
+    codes.queue.push(taken);
+    expect((await rotateExerciseShareLink({ id: d.id })).ok).toBe(true);
+    expect(codes.queue).toHaveLength(0);
+
+    const printed = JSON.stringify([...sinks, out, err].flatMap((s) => s.mock.calls.map((args) => args.map(String))));
+    expect(printed).not.toContain(taken);
+    expect((await row(owner.id)).publicCode).toBe(taken);
+    expect((await row(c.id)).publicCode).not.toBe(taken);
+    expect((await row(d.id)).publicCode).not.toBe(taken);
   });
 
   it("[EJ-XS5] revocar limpia el código en el mismo UPDATE; después el link no se maneja; archivado sin link", async () => {

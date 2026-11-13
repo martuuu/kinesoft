@@ -23,10 +23,25 @@ export const alt = "Ejercicio compartido";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
+/**
+ * EJ-E2E-2 (F1 W3): con una foto con entropía de cámara el PNG pesó 854 kB (con la sintética lisa del E2E, 264); por
+ * encima de ~300 kB WhatsApp no muestra la imagen de la vista previa. `next/og` no emite JPEG y el peso escala con los
+ * píxeles de la foto (504×630), así que si se pasa sale la versión sin foto (nombre + consultorio): la vista previa
+ * siempre aparece. El doble render solo pasa con fotos pesadas y la ruta ya tiene el cupo de 60/min/IP. La alternativa
+ * con foto siempre (miniatura JPEG guardada al subir, enmienda de C-EJ8) queda para F1b: decide Martin.
+ */
+const OG_MAX_BYTES = 280 * 1024;
+
 export default async function ExerciseLinkOpengraphImage({ params }: { params: { code: string } }) {
   const og = await getExerciseLinkOg(params.code, clientIp(headers()));
   const content = og
     ? { exerciseName: og.exerciseName, clinicName: og.clinicName, imageDataUri: og.image ? exerciseOgImageDataUri(og.image) : null }
     : null;
-  return new ImageResponse(exerciseOgElement(content), { ...size, headers: { ...EXERCISE_OG_HEADERS } });
+  const opts = { ...size, headers: { ...EXERCISE_OG_HEADERS } };
+  if (!content?.imageDataUri) return new ImageResponse(exerciseOgElement(content), opts);
+  const png = await new ImageResponse(exerciseOgElement(content), opts).arrayBuffer();
+  if (png.byteLength <= OG_MAX_BYTES) {
+    return new Response(png, { headers: { "Content-Type": "image/png", ...EXERCISE_OG_HEADERS } });
+  }
+  return new ImageResponse(exerciseOgElement({ ...content, imageDataUri: null }), opts);
 }

@@ -185,6 +185,9 @@ describe("[EJ-US3] ratchets y contratos de escritura en los archivos de EJ-US", 
     expect(at("await confirm(C.rotateConfirm)")).toBeLessThan(at("rotateExerciseShareLink({ id: share.id })"));
     expect(at("await confirm(C.disableConfirm)")).toBeLessThan(at("disableExerciseShareLink({ id: share.id })"));
     expect(at('window.open("", "_blank")')).toBeLessThan(at("getExerciseShareWhatsApp({ id: share.id })"));
+    // ZA-7: «Imprimir» abre la página pública aislada (sin `opener` hacia la ficha del paciente) y ella imprime sola.
+    expect(src).toContain('window.open(`${url}?imprimir=1`, "_blank", "noopener,noreferrer")');
+    expect(src).not.toMatch(/window\.open\(url, "_blank"\)/);
     expect(src).not.toMatch(/console\.|logger\.|reportClientError/);
     expect(src).not.toMatch(/window\.(confirm|alert)\(/);
     const panel = readFileSync(MINE[1], "utf8");

@@ -82,15 +82,15 @@ describe("[EJ-UE2] Drawer «Editar ejercicio»", () => {
     expect(html).toContain('data-drawer="Editar ejercicio"');
     expect(dynamicProps).toHaveLength(1);
     const p = dynamicProps[0];
-    expect(Object.keys(p).sort()).toEqual(["exerciseId", "exerciseName", "images", "onChange"]);
+    expect(Object.keys(p).sort()).toEqual(["exerciseId", "exerciseName", "images"]);
     expect(p.exerciseId).toBe("ex1");
     expect(p.exerciseName).toBe("Puente de glúteo");
     expect(p.images).toBe(images);
-    expect(typeof p.onChange).toBe("function");
     // El cargador va ANTES del <form> (sus botones no pueden ser submit del formulario).
     expect(html.indexOf("data-dynamic-stub")).toBeGreaterThan(-1);
     expect(html.indexOf("data-dynamic-stub")).toBeLessThan(html.indexOf("<form"));
-    expect(html).toContain("2 fotos");
+    // ZB-7: sin el contador duplicado («2 fotos» + el «2 de 10» del ImageManager).
+    expect(html).not.toContain("2 fotos");
   });
 
   it("precarga los campos: peso en kg con coma, descanso con su chip marcado, video válido", () => {
@@ -103,7 +103,7 @@ describe("[EJ-UE2] Drawer «Editar ejercicio»", () => {
     }
     expect(html).toMatch(/name="videoUrl"[^>]*value="https:\/\/www.youtube.com\/watch\?v=dQw4w9WgXcQ"/);
     expect(html).toContain("Video de YouTube listo.");
-    expect(html).toContain("Sin fotos todavía");
+    expect(html).not.toContain("Sin fotos todavía");
   });
 
   it("«Archivar ejercicio», «Guardar cambios» en el pie marcado para el Drawer y sin «Actualizar» de entrada", () => {

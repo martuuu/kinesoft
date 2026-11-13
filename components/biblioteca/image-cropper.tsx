@@ -38,6 +38,7 @@ export const CROPPER_COPY = {
   frameLabel: (name: string) => `Recorte de «${name}»`,
   help: "Arrastrá la foto para encuadrarla. Con el teclado: flechas para mover, + y − para acercar o alejar, 0 para centrar.",
   hintTouch: "Arrastrá para encuadrar · pellizcá para acercar",
+  hintMouse: "Arrastrá para encuadrar · rueda o + / − para acercar",
   zoom: "Zoom",
   zoomIn: "Acercar",
   zoomOut: "Alejar",
@@ -228,7 +229,8 @@ export function ImageCropper({
         {CROPPER_COPY.help}
       </p>
       <p className={styles.hint} aria-hidden="true">
-        {CROPPER_COPY.hintTouch}
+        <span className={styles.hintTouch}>{CROPPER_COPY.hintTouch}</span>
+        <span className={styles.hintMouse}>{CROPPER_COPY.hintMouse}</span>
       </p>
 
       <div className={styles.controls}>
@@ -259,7 +261,7 @@ export function ImageCropper({
           onChange={(e) => setZoom(Number(e.target.value))}
           // El tramo recorrido del riel en el color de acento (el `accent-color` nativo no pinta el riel en Safari).
           // Inline y con tokens: una variable local en el CSS no pasaría el guard de tokens (design-tokens.test.ts).
-          style={{ background: sliderTrack(canZoom ? ((state.zoom - 1) / (maxZoom - 1)) * 100 : 0) }}
+          style={{ backgroundImage: sliderTrack(canZoom ? ((state.zoom - 1) / (maxZoom - 1)) * 100 : 0) }}
         />
         <button
           type="button"

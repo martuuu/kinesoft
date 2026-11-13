@@ -203,7 +203,7 @@
       «H-OTPP-n», «H-PPA-n», «H-PPB-n», «H-PWA-n», etc. son handoffs de `pp-handoffs.md`, no hallazgos H1-H6.
       «ppc …» = filas del Bloque C que dejó PP (como «mb2c …» las de MB2).
   - **Feedback del 12-nov (socio y cliente):** «F1» = ejercicios con fotos para compartir (→ Bloque C, **M31**
-    `bc_ejercicios`, ADR-051) y «F2» = «Por cobrar → Obra social» (3A sin migración, ✅; 4B va con **BC3**, número de
+    `bc_ejercicios`, ADR-051: es la misma F1 que se ejecutó el 13-nov, ver §34) y «F2» = «Por cobrar → Obra social» (3A sin migración, ✅; 4B va con **BC3**, número de
     migración a asignar: **ya no es M30**). **No** son los fixers F1/F2/F3a de P3.Z,
     ni el codemod «F2» de VX, ni F-a..F-e de la Ola F. «F2R-1..9» son hallazgos del revisor del diff de F2 (AUDIT
     «Ronda F2»); «3A» / «4B» son las opciones de `wip-20/f2-obra-social-investigacion.md` y «P1..P4» sus preguntas
@@ -221,6 +221,15 @@
       CF2, CF3, CF4, MB2 ni PP, ni TP-ZF. Hallazgos de BC1: «IMP-<sesión>-n» (IMP-UP-1, IMP-UNDO-2, IMP-COMMIT-2…),
       «REP-<sesión>-n» (REP-R-1, REP-PERF-3…), «R-W0-n» y «REV-W2-n» (revisores del diff de W0 y W2), «INT-W2-n» /
       «INT-W3-n» (integradores), «ZA-n», «ZB-n» y «ZG-n» de BC1 (AUDIT «Ronda BC1»). No son H1-H6 ni los ZA/ZB de PP.
+    - **F1 (13-nov, ejercicios con imágenes 4:5, galería y compartir; M31, ADR-051):** sesiones «EJ-MIG» (W0), «EJ-K»,
+      «EJ-IMG», «EJ-EX», «EJ-XS», «EJ-PUB», «EJ-PORT», «EJ-GAL» (W1), «EJ-UE», «EJ-UI», «EJ-US», «EJ-UP», «EJ-UL» (W2) y
+      «EJ-E2E» (W3). «C-EJ1..12» son sus contratos (**no** los C-F1..C-F7 de la Ola F) y «D-EJ-1..11» sus defaults.
+      Hallazgos: «EJ-<sesión>-Hn» / «EJ-<sesión>-Dn» (EJ-MIG-H1, EJ-K-D1…), «W0-REV-n», «W1-REV-n», «W2-REV-n» (revisores
+      del diff), «INT-W2-Hn», «EJ-E2E-n», «ZA-n», «ZB-n», «ZF2-Hn» y «ZG-n» **de F1** (AUDIT «Ronda F1»): no son los de BC1
+      ni los de PP. Su cierre «ZA/ZB/ZF1/ZF2/ZG/DOC» tampoco es el de BC1. IDs de test `[EJ-<sesión><n>]` (`[EJ-MIG3]`,
+      `[EJ-PUB4]`, `[EJ-E2E3]`), `[F1-INT*]`, `[F1-ZA4]`. «Link» / «`/e/<code>`» = el link corto público de un compartido
+      (`PatientExerciseShare.publicCode`): no es el link de gestión del turno ni `/pagar`. «Fotos» de un ejercicio =
+      `ExerciseImage` (propios), no `ExerciseMedia` (catálogo global de Plataforma). «F1b» = lo diferido de F1.
     - **Numeración (13-nov, manda sobre §34.3 del plan):** **M30** = `bc_import_pacientes` (BC1), **M31** =
       `bc_ejercicios` (F1), **M32** = HC por registro (BC2), **M33** = cargos por ausencia (BC3), **M34+** = Archivados
       (BC4); la 4B de F2 va con BC3 con número a asignar. M29 sigue reservada (reintegro parcial del plan). ADR-046 = HC por

@@ -62,6 +62,13 @@
   /* Un swipe fuerte no se saltea pasos: cada foto es un paso del ejercicio. */
   scroll-snap-stop: always;
 }
+/* ZB-2: en el celular el slide es más angosto (80 % en vez de 84 %) para que el vecino asome ~16 px aun escalado por
+   `ejGalFocus` (con 84 % asomaba 2 px medidos y se perdía la pista de «deslizá»). Las flechas no se ven en el celular,
+   así que su `top` calculado con 84cqi no cambia nada acá. */
+@container (max-width: 559.98px) {
+  .track { padding-inline: 10cqi; }
+  .slide { flex-basis: 80cqi; }
+}
 
 .figure {
   display: grid;
@@ -106,7 +113,8 @@
   left: 10px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--navy-900) 58%, transparent);
+  /* ZB-11: al 58 % daba 4,2:1 sobre una foto clara (12 px, 600); al 70 % ≈ 6,3:1. */
+  background: color-mix(in srgb, var(--navy-900) 70%, transparent);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   color: var(--card-bg);
@@ -162,6 +170,9 @@
   }
   .lightbox .prev { left: calc(var(--safe-left) + 16px); }
   .lightbox .next { right: calc(var(--safe-right) + 16px); }
+  /* ZB-13: con mouse en una ventana angosta (tablet 820 con trackpad) la foto de 720 quedaba debajo de las flechas: se
+     reserva su lugar (44 + 16 + 16). En el celular no hay flechas y la foto usa todo el ancho. */
+  .lightbox .lbSlide { padding-inline: 76px; }
 }
 
 /* Puntos tipo píldora: el activo se estira (aria-current="step"). La celda mide 24 de alto aunque el punto mida 6. */
@@ -182,7 +193,8 @@
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--navy-900) 22%, transparent);
+  /* ZB-11: al 22 % el punto inactivo daba ≈ 1,6:1; al 45 % ≈ 3:1 (no es el único indicador: está la píldora). */
+  background: color-mix(in srgb, var(--navy-900) 45%, transparent);
 }
 .dot[aria-current="step"]::before {
   width: 22px;
@@ -280,10 +292,14 @@
 
 .lbImg {
   display: block;
-  width: auto;
+  /* ZB-12: con `width/height: auto` cada foto se veía a su tamaño natural y una recortada chica (480×600) salía más chica
+     que las otras. Ahora todas miden lo mismo: lo que entre de ancho (tope 720) y de alto (el 0,8 = 4:5). Las globales
+     que no son 4:5 siguen enteras por `object-fit: contain` (bandas del fondo). */
+  width: min(calc(100vw - 32px), 720px, calc((100dvh - var(--safe-top) - var(--safe-bottom) - 180px) * 0.8));
   max-width: 100%;
   height: auto;
-  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 180px);
+  max-height: none;
+  aspect-ratio: 4 / 5;
   border-radius: var(--r-md);
   object-fit: contain;
   background: color-mix(in srgb, var(--sky-50) 6%, transparent);
@@ -381,10 +397,11 @@
 }
 
 @keyframes ejGalFocus {
+  /* ZB-2: 0,94 y no 0,9: el vecino escalado se corría 15 px hacia adentro y en el celular casi no asomaba. */
   0%,
   100% {
-    opacity: 0.5;
-    scale: 0.9;
+    opacity: 0.55;
+    scale: 0.94;
   }
   50% {
     opacity: 1;
@@ -401,10 +418,17 @@
     margin: 0;
     padding: 0;
     overflow: visible;
+    /* ZB-1: sin el esfumado de los bordes (container ≥ 560) ni el escalado por scroll: en papel todas iguales. */
+    -webkit-mask-image: none;
+    mask-image: none;
   }
-  .slide { break-inside: avoid; }
+  /* ZB-1: la `animation-timeline: view(inline)` seguía viva en papel y la 1.ª y la 3.ª foto salían al 0,75 y 0,95. */
+  .slide { break-inside: avoid; animation: none; }
   .media { box-shadow: none; }
+  /* EJ-E2E-1: `.arrow:not([hidden])` (0,2,0) de `@media (hover: hover) and (pointer: fine)` le ganaba a `.arrow`
+     (0,1,0) y las flechas salían en el papel al imprimir desde la compu. Mismo selector acá (va después: gana). */
   .arrow,
+  .arrow:not([hidden]),
   .dots,
   .pill,
   .lightbox { display: none; }

@@ -1134,11 +1134,18 @@ asignar). F1 (fotos de ejercicios) → Bloque C con **M31**. Tabla en [«Ronda F
 
 **Ronda 47 · BC1 (12/13-nov-2026):** Bloque C, tanda 1: Importar pacientes ∥ Reportes base (plan
 `necesito-que-asumas-el-prancy-rossum.md` §34.4). **Con migración M30** (`20261112120000_bc_import_pacientes`, solo en
-local; orden para prod en RUNBOOK «M30 en prod»). Rama `dev-bloque-c`: `20938e4` (W0) .. `05bd2d7` (W3) + W4/Z sin
-commit al cierre, **sin push**. Import de drapp o cualquier planilla con un paciente por DNI normalizado, contacto no
+local; orden para prod en RUNBOOK «M30 en prod»). Rama `dev-bloque-c`: `20938e4` (W0) .. `05bd2d7` (W3) → `13ab07b`
+(W4 + Z), **sin push**. Import de drapp o cualquier planilla con un paciente por DNI normalizado, contacto no
 único, staging, tramos, deshacer que archiva y auto-asignación por trigger (ADR-047); Reportes con 4 bloques, plata por
 rol, paridad con Caja y Excel en el server (ADR-049). Tabla, defaults revertibles y decisiones en
 [«Ronda BC1»](#ronda-bc1); §5.94-97 nuevos.
+
+**Ronda 48 · F1 (13-nov-2026):** ejercicios con imágenes 4:5, galería y compartir de varias maneras (feedback del 12-nov,
+`wip-20/bc-design-f1.md`). **Con migración M31** (`20261113120000_bc_ejercicios`, solo en local; orden para prod en
+RUNBOOK «M31 en prod», después de M30, con el bucket `exercise-media` verificado antes). Rama `dev-bloque-c`: `6378c44`
+(W0) · `e1be006` (W1) · `829fbda` (W2) + W3/Z sin commit al cierre, **sin push**. `ExerciseImage` aparte de
+`ExerciseMedia`, link `/e/<code>` sin oráculo ni PHI, peso y descanso, REQ3 mínimo (ADR-051). Tabla, defaults y
+decisiones en [«Ronda F1»](#ronda-f1); §5.98-100 nuevos.
 
 > **Estado en prod (10-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
@@ -3514,7 +3521,7 @@ default del push) el portal entra por el link mágico de siempre.
 | ppc mail-dto-unico | fila 106 (H-RSC-3) | Las 3 copias de `PatientBookingMailDto` divergen (teléfono, ciudad, destinatario): `loadPatientBookingMailDto` único |
 | ppc pausar-links | fila 133 | Pausar un plan con «cancelar turnos» no anula los links vivos (pre-existente) |
 | ppc perf-portal | filas 72, 94, 127, 163, 164 | Sentencias por página del consultorio, `dayReminderHour` en el hub, +2 post-commit del push en la agenda, piso del OTP con GoTrue lento; `/agenda` 179,0/180 (diferir cajones y vistas con `import()`) |
-| ppc copy-y-codigo-muerto | filas 159, 166, 168, H-CLI-1/2, H-PERFIL-2, H-PAY-UI-4 | Comentarios a archivos borrados; invitado con cookie vieja `stale` vs `notAllowed`; copy muerto de la isla de cancelar; `getPortalAuth`, `ProfileChangeForm`, `exercise-list.tsx`, `portal-tabs.tsx`, `PortalLinkFormState`; íconos y `.btn` duplicados del portal |
+| ppc copy-y-codigo-muerto | filas 159, 166, 168, H-CLI-1/2, H-PERFIL-2, H-PAY-UI-4 | Comentarios a archivos borrados; invitado con cookie vieja `stale` vs `notAllowed`; copy muerto de la isla de cancelar; `getPortalAuth`, `ProfileChangeForm`, `exercise-list.tsx` (borrado en F1), `portal-tabs.tsx`, `PortalLinkFormState`; íconos y `.btn` duplicados del portal |
 | ppc reintegro-parcial-plan | P1 | **M29** reservada (reintegro parcial del plan); el Bloque C arranca en M30 |
 | ppc archivados | G3, D-PP-20 | «Archivados» completo (cuenta del paciente archivada y recuperable, vista y «Restaurar»): `wip-20/anexo-bloque-c-archivados.md` |
 | ppc staff-2fa | ZA-6 | Toda sesión del staff con 2FA o contraseña, no solo la de GoTrue |
@@ -3536,7 +3543,7 @@ Feedback del socio y del cliente del 12-nov (`wip-20/feedback-12nov.md`), durant
   «Pendiente de la OS» entre pacientes. SQL propuesto en la investigación §4B.
 - **F1 → Bloque C.** Ejercicios con hasta 10 fotos ordenables, peso y descanso (`PatientExerciseShare` no los tiene),
   ejercicios propios del profesional (REQ3), link corto público y envío por WhatsApp con imagen. Lleva migración
-  (**M31** `bc_ejercicios`, ADR-051) y prototipo primero; va después de BC1.
+  (**M31** `bc_ejercicios`, ADR-051); va después de BC1. **Hecha el 13-nov:** [«Ronda F1»](#ronda-f1).
 
 | ID | Sev. | Dónde | Estado | Qué |
 |---|---|---|---|---|
@@ -3553,8 +3560,8 @@ Feedback del socio y del cliente del 12-nov (`wip-20/feedback-12nov.md`), durant
 ### <a id="ronda-bc1"></a>Ronda BC1 (12/13-nov): Importar pacientes (M30, ADR-047) y Reportes base (ADR-049)
 
 Bloque C, tanda 1 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.4; resumen en el §34 del plan
-maestro). Rama `dev-bloque-c`, commits `20938e4` (W0, M30) · `9b7125a` (W1) · `38e7ff6` (W2) · `05bd2d7` (W3) + W4
-(IMP-E2E, REP-PERF) y Z (ZA, ZB, ZF1, ZF2, ZG, DOC) sin commit al cierre, **sin push**. Detalle sesión por sesión en
+maestro). Rama `dev-bloque-c`, commits `20938e4` (W0, M30) · `9b7125a` (W1) · `38e7ff6` (W2) · `05bd2d7` (W3) · `13ab07b`
+(W4: IMP-E2E, REP-PERF · Z: ZA, ZB, ZF1, ZF2, ZG, DOC), **sin push**. Detalle sesión por sesión en
 `wip-20/bc1-hallazgos.md` y `wip-20/bc1-handoffs.md`. Contratos C-IMP1..9 y C-REP1..7 en `wip-20/bc-design-{imp,rep}.md`.
 
 **Gate ZG (13-nov) ✅:** `tsc` 0 · `guard:isolation` OK · `check:actions` 498 ids en el manifest · unit 760 archivos /
@@ -3624,11 +3631,106 @@ integrador de W3 los aplicó con la recomendación de cada sesión.
 | INT-W2-1 | baja | `tests/integration/pl3b-team.test.ts` `[BO-Z B1]` | 🔵 C (flaky) | Dos transferencias de titularidad simultáneas: el perdedor tiró `ForbiddenError` en vez de `{ ok: false }` 1 vez en `:service`. Si se repite, que el perdedor devuelva el copy |
 | CF5-MIG3 | baja | `tests/integration/cf5-mig.test.ts` | 🔵 C (flaky, `ppc tests-intermitentes`) | Compara un `updatedAt` del reloj del host (Prisma) con uno del trigger (`clock_timestamp()` de la DB): si la VM de Docker va unos ms atrás, falla (8-17 ms). Leer el `before` de la DB o comparar con margen |
 
+### <a id="ronda-f1"></a>Ronda F1 (13-nov): ejercicios con imágenes 4:5, galería y compartir (M31, ADR-051)
+
+Pedido de Martin del 12-nov: «que los Profesionales carguen formato 4:5 y quede prolijo, con carousel y unas animaciones
+buenas […] y que se pueda compartir de varias maneras con sus pacientes». Diseño `wip-20/bc-design-f1.md` (SQL de M31,
+C-EJ1..12, D-EJ-1..11); detalle sesión por sesión en `wip-20/f1-hallazgos.md` y `wip-20/f1-handoffs.md`. Rama
+`dev-bloque-c`: `6378c44` (W0, M31) · `e1be006` (W1) · `829fbda` (W2) + W3 (EJ-E2E) y Z (ZA, ZB, ZF1, ZF2, ZG, DOC) sin
+commit al cierre, **sin push**. Sin altos ni bloqueantes en ningún revisor (W0-REV, W1-REV, W2-REV, ZA, ZB).
+
+**Gate ZG (13-nov) ✅:** `tsc` 0 · `guard:isolation` OK · `check:actions` OK (475 en el manifest) · `next lint` 0 errores ·
+unit 772 archivos / 11.724 en UTC (11.723 + 1 skip en AR) · integración por rol: kinesoft_app 5.177 ✓ (1 rojo por P1001
+del Postgres local con el build en paralelo, `[PP-MTX0]`, 84/84 ×3 al re-correr), owner 5.122 ✓, service 5.178 ✓ ·
+M31 re-verificada objeto por objeto en el Docker (58 migraciones, ninguna pendiente) · `perf:bundle` 0 fuera de presupuesto
+(`/e/[code]` 103,0/120 · portal del ejercicio 111,0/125 · `/biblioteca/[slug]` 142,4 · `/pacientes/[id]` 175,4 ·
+`/agenda` 179,2/180, que F1 no movió) · isla de la galería 2.038/2.048 B gz · E2E 276 ✓ + 9 skip (1 rojo por el mismo
+P1001 en `cf-turnero`, 7/7 ×3 al re-correr); `ej-ejercicios` 14/14 en `@390` y `@tablet`.
+
+<a id="f1-defaults"></a>**Defaults D-EJ (rigen; Martin los confirma).**
+
+| ID | Qué quedó | Cómo se revierte |
+|---|---|---|
+| D-EJ-1 | Editar y archivar propios y sus fotos: Titular, Profesional o co-titular (con audit); Secretaria y Administrador/a no (EJ-EX-H3 f) | `canEditOwnExercises` |
+| D-EJ-2 | Solo 4:5 | 1:1 en F1b (recorte con otra proporción + CHECK de la ingesta) |
+| D-EJ-3 | Peso numérico en kg con decimales, paso 0,5 en la UI (EJ-K-D1); bandas en las instrucciones | `WEIGHT_STEP_GRAMS` = 250 para 1,25 kg, sin tocar la base |
+| D-EJ-4 | El link no vence mientras el compartido esté vivo; se regenera o desactiva | Vencimiento = columna nueva |
+| D-EJ-5 | El link muestra la indicación en texto libre; el cajón avisa al compartir | — |
+| D-EJ-6 | El link no muestra al profesional, solo el consultorio | Sumar al DTO de C-EJ7 |
+| D-EJ-7 | «Duplicar como propio» desde un global → F1b | — |
+| D-EJ-8 | Peso y descanso en las sesiones del plan → F1b | — |
+| D-EJ-9 | Sin subir video ni GIF: solo YouTube | — |
+| D-EJ-10 | Sin QR: se imprime la página | — |
+| D-EJ-11 | Sin tope por consultorio más allá de 10 fotos por ejercicio | — |
+
+<a id="f1-sesion"></a>**Decisiones de sesión con default (revertibles; Martin las confirma).**
+
+| ID | Qué quedó | Recomendación |
+|---|---|---|
+| EJ-K-D2 · EJ-XS-H3 · EJ-PUB-H4 | Peso y descanso se precargan del ejercicio al compartir y se guarda lo efectivo; el portal y el link **no** caen al default después (series/reps sí, como antes) | Dejarlo: cambiar el default no cambia indicaciones ya dadas |
+| EJ-K-D3 | «Descanso» en segundos hasta 60 («60 s»), después «1 min 30 s» | Dejarlo |
+| EJ-XS-H4 | «Regenerar» sin link vivo emite uno (audita `link.create`); «Desactivar» sin link = ok sin audit | Dejarlo |
+| EJ-XS-H5 | Un ejercicio o ficha archivados no **emiten** link; uno que ya existía se puede desactivar. Desde ZA-1 la ficha archivada tampoco **abre** (404 idéntico) y desarchivarla lo revive | Dejarlo |
+| EJ-XS-H7 | Rate limit de emisión: 60 / 10 min por usuario (C-EJ6 no lo pedía) | Dejarlo |
+| EJ-EX-H3 | Video guardado canónico, el `slug` no cambia al renombrar, editar es parche y audita solo nombres de campos | Dejarlo |
+| EJ-IMG-H1 · H2 | Las fotos no mueven el CAS del formulario; borrar compacta las posiciones | Dejarlo |
+| EJ-GAL-D1..D4 | `object-fit: contain`; una sola foto no es carrusel; «Paso n de N» sobre cada foto; swipe dentro del lightbox | Dejarlo |
+| EJ-UP-H2 · H3 | En el portal la miniatura pasa a 4:5 para todas las filas; detalle = galería → título → chips → video → pasos | Dejarlo |
+| EJ-UE-H4 | El editor muestra «Fotos» primero | Dejarlo |
+| EJ-UI-H2 | Botones de orden «Antes / Después» (← →) en vez de ↑↓; el teclado toma las cuatro flechas | Dejarlo |
+| EJ-US-H2 · H3 · H5 | Al compartir uno nuevo el cajón no se cierra (pasa a editarlo); el link se crea a pedido desde cualquier manera; «Aparece en su portal del paciente» | Dejarlo |
+| EJ-E2E-H3 | «Cancelar» del pie del editor descarta la bandeja sin preguntar (X, Esc y fondo sí preguntan) | Dejarlo (convención del Drawer) |
+
+<a id="f1-decisiones"></a>**Decisiones de Martin pendientes** (todas con default vigente):
+
+| ID | Pregunta | Recomendación |
+|---|---|---|
+| ZA-5 (= EJ-EX-H1 = W1-REV-8) | El **alta** de un ejercicio propio no tiene gate de rol: por RPC la Secretaria puede crear uno que después no puede editar (por UI no llega: la biblioteca es superficie clínica) | Aplicar `canEditOwnExercises` en `createExerciseImpl` (1 línea + caso Secretaria en `ej-ex`), antes del push |
+| EJ-MIG-H1 (= W0-REV-4) | La base no exige «revocado ⇒ sin link»; hoy lo cubren dos barreras de código (revocar limpia en el mismo UPDATE, `[EJ-XS5]`; el resolver solo acepta vivos) | `CHECK ("revokedAt" IS NULL OR "publicCode" IS NULL)` en la próxima migración aditiva (no en M31, ya aplicada con su checksum) |
+| EJ-UL-H4 | `/e/` no usa la paleta ni el logo del consultorio (el DTO de C-EJ7 no los trae) | Sumarla en F1b, revisando antes la isla de la galería (ZF2-H1) |
+| EJ-UL-H1 · EJ-E2E-2 | La OG es PNG (`next/og`): con una foto real pesaba ~850 kB; ahora, si pasa 280 kB, sale sin foto | OG en JPEG en F1b |
+| EJ-EX-H2 | El export del consultorio no incluye las fotos (las columnas nuevas de `Exercise` sí) | F1b, con el resto de los adjuntos |
+| EJ-PUB-H1 | Un global compartido por link muestra la media del catálogo sin login | Dejarlo (paridad con el portal; no es PHI) |
+
+| ID | Sev. | Dónde | Estado | Qué |
+|---|---|---|---|---|
+| EJ-MIG-H2 | baja | M31 `ExerciseImage_exercise_position_key` | 🟢 EJ-IMG | El único diferible no sirve para `ON CONFLICT` y falla recién al COMMIT (P2002): la ingesta toma el advisory lock y re-cuenta. `[EJ-MIG3]` |
+| EJ-MIG-H3 | media | bucket `exercise-media` en prod | 🔴 Martin | Tarea de consola antes del push: privado, acepta `image/jpeg`, límite ≥ 1,5 MB. Lo verifica `pre.M31.storage` (FAIL bloqueante, W0-REV-5). [EXTERNAL-CONFIG §0.21](EXTERNAL-CONFIG.md#f1) |
+| EJ-MIG-H5 | baja | `tests/integration/pp-mig.test.ts` | 🟢 EJ-MIG | `[PP-MIG1]` fijaba columnas e índices exactos de M27: filtra lo de M31 con el porqué |
+| EJ-MIG-H7 | info | M31 | 🟡 drift aceptado | `migrate diff` propone borrar solo el único diferible (y fallaría): no se acepta |
+| W0-REV-1..3 | baja | precheck, RUNBOOK, `schema.prisma` | 🟢 W0-REV | Conteos de `Exercise` y `PatientExerciseShare` en el precheck, cadena del RUNBOOK, comentario de C-EJ3 |
+| EJ-XS-H6 · ZA-3 | baja | `lib/patient-exercise-shares-internal.ts` | 🟢 EJ-XS + ZF1 | Colisión del código: `SELECT EXISTS` previo + reintento de la tx; el código nunca sale en un log (owner lo imprimía en el DETAIL del 23505). `[EJ-XS4]` |
+| ZA-1 (= W1-REV-4) | media | `lib/public-exercise-link-internal.ts` | 🟢 ZF1 | El link de un paciente archivado (a mano o por «Import deshecho») seguía abriendo: `patient.archivedAt IS NULL` en el WHERE, mismo 404 y mismo costo. `[EJ-PUB4] ZA-1` |
+| ZA-2 (= EJ-IMG-H3 = W1-REV-7) | baja | `lib/exercise-images-internal.ts` | 🟢 ZF1 | Un PNG por RPC se guardaba con clave `.jpg`: el server acepta solo JPEG («La imagen tiene que ser JPEG. Volvé a recortarla.»). `[EJ-IMG1] ZA-2` |
+| ZA-4 | baja | `lib/redact.ts` | 🟢 ZF1 | `redact()` tapa `/e/`, `/invite/` y `/pagar/` en los logs. `[F1-ZA4]` |
+| W2-REV-4 | media | `lib/client-error-report.ts` | 🟢 W2-REV | El boundary reportaba el pathname con el código de `/e/`: `scrubTokenPaths` lo tapa |
+| ZA-6 | baja | `components/exercise-link/view-logic.ts` | 🟢 ZF2 | El `og:description` llevaba la frecuencia (texto libre, puede tener PHI) y queda en el chat aunque se revoque: fuera |
+| ZA-7 · W2-REV-7 · ZB-3 | media | `exercise-share-ways.tsx` · `print-button.tsx` · `gallery.tsx` | 🟢 ZF2 · 🟡 iOS | «Imprimir» abre `/e/<code>?imprimir=1` con `noopener` e imprime cuando cargó (fotos lazy pasadas a eager + decode, tope 3 s). Falta probar el auto-print en iOS y las laterales en Safari/Firefox ([QA «F1»](QA.md)) |
+| W2-REV-1 | alta | `app/(app)/biblioteca/[slug]/page.tsx` | 🟢 W2-REV | El Drawer abierto desde «Agregar fotos» se desmontaba con la primera foto subida y cortaba la cola |
+| W2-REV-2 | media | `exercise-editor-drawer.tsx` | 🟢 W2-REV | La bandeja de fotos sin subir no entraba al dirty-guard |
+| W2-REV-3 | media | `image-manager.tsx` | 🟢 W2-REV | Reorden con teclado: el asa perdía el foco |
+| W2-REV-8 · W2-REV-9 | baja | `app/(booking)/e/[code]/error.tsx` · `image-manager.tsx` | 🟢 INT-W2 | Error propio de `/e/` («No pudimos cargar el ejercicio»); «Borrar» bloqueado mientras viaja un reorden |
+| W2-REV-10 · EJ-PUB-H2 | baja | rate limit de `/e/` | 🟡 aceptado | Página y OG comparten 60/min/IP: a escala, alguna vista previa de WhatsApp saldría genérica (no filtra nada) |
+| EJ-E2E-1 · ZB-1 | media | `gallery.module.css` | 🟢 ZF2 | En el papel salían flechas y fotos lavadas o achicadas |
+| EJ-E2E-2 | media | `app/(booking)/e/[code]/opengraph-image.tsx` | 🟢 ZF2 · JPEG → F1b | OG de ~850 kB con una foto real: tope 280 kB, si no sale sin foto. `[EJ-UL3]` |
+| ZB-2 | media | `gallery.module.css` | 🟢 ZF2 | A 390 el vecino asomaba 2 px (la pista de «deslizá»): ahora 16 |
+| ZB-4 · ZB-5 · ZB-18 | media/baja | copy de `/e/`, epígrafe y alta | 🟢 ZF2 | «Cuánto hacer» / «Cómo se hace»; el epígrafe ya no invita a «Paso 1:» (el número lo pone la galería); «Por defecto al compartir» como título |
+| ZB-6..10 · ZB-12..16 · ZB-22 | baja | editor, recorte, lightbox, detalle | 🟢 ZF2 | Ficha «Descanso» partida, doble contador de fotos, epígrafe de la miniatura, tarjeta «No sirve» con el nombre, pie del editor a 390, fotos del lightbox del mismo tamaño, lugar para las flechas, slider de zoom de 28 px, copy del recorte con mouse, unidades en minúscula, botones del link mitad y mitad |
+| ZB-11 · ZB-17 | baja | `gallery.*` | 🟢 ZF2 | Contraste de la píldora (≈ 6,3:1) y de los puntos; Tab ya no cae en las fotos de los costados |
+| EJ-UP-H1 | baja | `components/portal/exercise-list.tsx` | 🟢 ZF2 + DOC | Componente sin uso desde ES4: borrado (también su `[EJ-UP6]`) |
+| INT-W2-H1 | media | suite completa | 🟢 INT-W2 | 10 rojos que ninguna sesión vio por correr solo su área |
+| ZF2-H1 | info | `components/exercise-gallery/*` | 🟡 F1b | La isla mide 2.038 de 2.048 B: lo que sume F1b sale de otro lado primero |
+| ZF2-H2 | info | lightbox | 🔵 F1b | En el primer/último paso la flecha del lightbox se ve pero no hace nada |
+| ZB-19 · ZB-20 | info | — | ⚪ | Swipe lento en el umbral (celular real); en Chromium `fullPage`/`emulateMedia` prenden `(hover: hover)` en un contexto móvil |
+| ZB-21 | info | `.k-drawer-panel [data-drawer-footer]` | 🔵 C | El pie sticky de los Drawer deja ver ~22 px de contenido (también en otros cajones) |
+| ZG-1 | info | Docker local | ⚪ | P1001 intermitente con build e integración en paralelo: no correrlos juntos en el gate |
+| ZG-2 | info | `/agenda` 179,2 / 180 | 🔵 PF / C | F1 no la movió; el próximo agregado al workspace la pasa |
+
 
 ### Resumen del checklist (al 2026-09-29)
 
 > **Histórico.** Los conteos son del 29-sep y no se recuentan: el estado vivo está en cada tabla de ronda (la última,
-> «Ronda BC1»).
+> «Ronda F1»).
 
 93 filas en total (26 confirmados + 62 menores + 5 ítems nuevos). No incluye los hallazgos de la
 auditoría del 23-sep ni los de A2/A3 (tabla de arriba). *Los conteos de abajo son del 29-sep; los cierres
@@ -4277,6 +4379,19 @@ era intencional.
     el bloque de plata reusa las funciones de `/caja` tal cual (paridad C-REP2); `lib/reports/**` no lee campos clínicos
     (`[REP-C1]`); los turnos pasan por `reportBookingBaseSql`; una tx por bloque con `statement_timeout`; sin
     `unstable_cache`. ExcelJS solo en el server (`[REP-X-G]`) y los exports se auditan con `auditSecurityEvent`.
+98. **Fotos de ejercicios propios solo en `ExerciseImage` (F1, M31, ADR-051).** Nunca reusar `ExerciseMedia` (su SELECT
+    `USING (true)` es del catálogo global). La FK compuesta `(exerciseId, tenantId)`, el CHECK del prefijo de la clave y
+    el único **DIFERIBLE** de posición son a propósito (si `migrate dev`/`diff` proponen borrarlo, no). La clave la arma
+    el server; se firma por id con `tenantId` a mano; el server acepta solo JPEG; las fotos no mueven
+    `Exercise.updatedAt`.
+99. **`/e/<code>` sin oráculo y sin PHI (F1, C-EJ6/C-EJ7).** Todo negativo (desconocido, mal formado, revocado, ficha o
+    ejercicio archivados, consultorio cortado, rate limit) da la misma página 404; el GET no escribe; el DTO es una
+    allow-list sin paciente, profesional, ids ni claves; el código nunca se loguea (`scrubTokenPaths`, `redact()`); el
+    `og:description` no lleva texto libre. Revocar el compartido limpia `publicCode` **en el mismo UPDATE** (el guard de
+    M27 congela la fila revocada).
+100. **La galería pública es solo CSS (F1, C-EJ10/C-EJ11).** `/e/` sin framer, `lib/motion*`, Drawer, Modal ni Toast
+    (`public-surface-imports`); la isla de la galería ≤ 2.048 B gz (`[EJ-GAL4]`); con reduced motion, sin transform ni
+    smooth y el estado final completo.
 
 ---
 

@@ -21,7 +21,7 @@
  */
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Drawer, DRAWER_FOOTER_ATTR } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -422,7 +422,6 @@ export function ExerciseEditorDrawer({
   const [weight, setWeight] = useState(gramsToKgInput(exercise.defaultWeightGrams));
   const [rest, setRest] = useState(exercise.defaultRestSeconds ? String(exercise.defaultRestSeconds) : "");
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
-  const [photoCount, setPhotoCount] = useState(images.length);
   // `rest` también en `extra`: los chips lo cambian sin un `input` que burbujee hasta el form; el effect de `extra`
   // recalcula después del commit (con el valor nuevo ya en el DOM).
   const { dirty: formDirty, onFormInput } = useFormDirty(formRef, { tags: selectedTags, rest });
@@ -520,31 +519,25 @@ export function ExerciseEditorDrawer({
     router.refresh();
   };
 
-  const photosLabel = useMemo(
-    () => (photoCount === 0 ? "Sin fotos todavía" : photoCount === 1 ? "1 foto" : `${photoCount} fotos`),
-    [photoCount]
-  );
-
   return (
     <Drawer open onClose={onClose} title={manual ? "Editar maniobra" : "Editar ejercicio"} dirty={dirty} width={600}>
       <div className={`${s.body} ${tapStyles.tapScope}`}>
         <section className={s.section} aria-labelledby="ex-ed-photos">
+          {/* ZB-7: el contador («3 de 10») y la explicación del 4:5 ya los muestra el `ImageManager`; acá se repetían
+              («3 fotos» + «3 de 10», «Verticales (4:5)…» + «…formato vertical 4:5»). Queda solo lo que él no dice. */}
           <div className={s.sectionHead}>
             <h3 id="ex-ed-photos" className={s.sectionTitle}>
               Fotos
             </h3>
-            <span className={s.sectionHint}>{photosLabel}</span>
           </div>
           <p className={s.sectionHint}>
-            Verticales (4:5), hasta 10, en el orden en que se hacen. Cada foto se guarda al instante y se ve en la biblioteca,
-            en el portal del paciente y en los links que compartas.
+            Se guardan al instante y se ven en la biblioteca, en el portal del paciente y en los links que compartas.
           </p>
           <div ref={photosRef}>
             <ImageManager
               exerciseId={exercise.id}
               exerciseName={exercise.name}
               images={images}
-              onChange={(next: ExerciseImageDTO[]) => setPhotoCount(next.length)}
             />
           </div>
         </section>

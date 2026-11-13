@@ -15,7 +15,8 @@ export const EXERCISE_LINK_COPY = {
   /** Título de la pestaña y de la vista previa cuando el link no sirve: el MISMO para todo caso negativo (C-EJ6). */
   genericTitle: "Ejercicio compartido",
   genericDescription: `Un ejercicio que te compartió tu consultorio con ${BRAND_NAME}.`,
-  doseHeading: "Cómo hacerlo",
+  /** ZB-4: «Cómo hacerlo» quedaba encima de «Cómo se hace» (los pasos) y se leían como el mismo título. */
+  doseHeading: "Cuánto hacer",
   frequency: "Frecuencia",
   instructionsHeading: "Indicaciones",
   howToHeading: "Cómo se hace",
@@ -59,10 +60,10 @@ export function frequencyLabel(f: string | null | undefined): string | null {
 }
 
 /**
- * `og:description` (C-EJ8): resumen de la indicación SIN el paciente. Solo los campos estructurados (dosis, peso,
- * descanso) y la frecuencia: la indicación en texto libre NO va, porque la vista previa queda en el chat de WhatsApp
- * aunque después se revoque el compartido (§G) y ese texto puede traer datos clínicos (D-EJ-5). Tope de 200 caracteres
- * (las vistas previas cortan antes).
+ * `og:description` (C-EJ8): resumen de la indicación SIN el paciente. Solo dosis, peso y descanso: ningún texto libre
+ * (ni la indicación ni la frecuencia, que también es libre, hasta 80 caracteres; ZA-6), porque la vista previa queda en
+ * el chat de WhatsApp aunque después se revoque el compartido (§G) y ese texto puede traer datos clínicos (D-EJ-5). La
+ * página sí muestra la frecuencia. Tope de 200 caracteres (las vistas previas cortan antes).
  */
 export function exerciseLinkSummary(view: Pick<ExercisePublicView, "clinicName" | "prescription">): string {
   const p = view.prescription;
@@ -74,8 +75,6 @@ export function exerciseLinkSummary(view: Pick<ExercisePublicView, "clinicName" 
   if (w) parts.push(w);
   const r = formatRest(p.restSeconds);
   if (r) parts.push(`descanso ${r}`);
-  const f = p.frequency?.trim();
-  if (f) parts.push(f.toLocaleLowerCase("es-AR"));
   const text = parts.length > 0 ? parts.join(" · ") : `Ejercicio compartido por ${view.clinicName}`;
   const cap = text.charAt(0).toLocaleUpperCase("es-AR") + text.slice(1);
   return cap.length > 200 ? `${cap.slice(0, 199)}…` : cap;

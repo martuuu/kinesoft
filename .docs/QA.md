@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> PP, F2 y BC1. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> PP, F2, BC1 y F1. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -20,7 +20,7 @@
   - **Nunca `npm run dev` pelado** contra algo que no sea el Docker (desde INF-DEV se niega a arrancar contra un
     Supabase remoto) y nunca un Preview que comparta la base de prod (H6).
 - **Fechas siempre con `TZ=UTC`** (`dev:local` ya la fija): en AR-local los bugs de timezone no se ven.
-- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP» y el «BC1»** (dispositivos reales), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
+- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP», el «BC1» y el «F1»** (dispositivos reales), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
   uno de QA propio). Nada más del QA se corre contra prod, y nada sobre el consultorio del cliente.
 - Antes de marcar algo como manual, mirá la columna de cobertura: si dice **QA-M** (integración
   `tests/integration/plan-routing-matrix.test.ts`) o **QA-E** / **E2E** (Playwright, `tests/e2e/*.spec.ts`), ya corre
@@ -1645,3 +1645,54 @@ como .xlsx.
   vista previa; esperado ~4.615 DNI distintos, ~150 conflictos y ~900 «Falta DNI». **«Descartar»** (solo tocó staging).
 - [ ] **Import real** con el Titular de TMP: conteos, 10 pacientes revisados a mano y el reporte guardado. Deshacer
   disponible 7 días.
+
+## F1 · Ejercicios con fotos 4:5, galería y compartir (13-nov-2026)
+
+**Con migración M31** (`bc_ejercicios`) y el bucket `exercise-media` listo antes ([EXTERNAL-CONFIG §0.21](EXTERNAL-CONFIG.md#f1)).
+Diseño en ARCHITECTURE ADR-051; hallazgos, defaults D-EJ y decisiones en [AUDIT «Ronda F1»](AUDIT.md#ronda-f1). El E2E
+(`ej-ejercicios`, `@390` y `@tablet`) ya cubre crear con 3 fotos, recortar con el teclado, ordenar, epígrafe, borrar,
+compartir con peso y descanso, copiar y WhatsApp, `/e/` anónimo con headers, OG y 404 idéntico, impresión en Chromium,
+portal, regenerar, desactivar y quitar. Esto es la pasada humana, **sobre todo en dispositivos reales** (el Storage del
+fake no firma: las fotos de verdad se ven solo con Supabase). En prod, en un consultorio de QA, nunca en TMP.
+
+### 🔴 P0 · Crear un ejercicio propio con fotos
+- [ ] **Celular (iPhone y Android):** Biblioteca → «Nuevo ejercicio» con video de YouTube, peso 2,5 kg y descanso 60 s →
+  «Listo» → «Agregar fotos» abre el editor solo. Elegir 3 fotos de la galería **y** una sacada con la cámara en el
+  momento: entran centradas en la bandeja; un HEIC del iPhone llega como JPEG (el selector lo convierte) o avisa claro.
+- [ ] **Recorte:** tocar una foto → arrastrar para encuadrar, **pellizcar** para acercar y el slider de zoom (fácil de
+  agarrar con el dedo). El texto de ayuda dice «pellizcá» en el celular y «rueda o + / −» en la compu.
+- [ ] **Compu (Chrome y Safari):** lo mismo con mouse y teclado (flechas, `+`, `−`, `0`). Una foto apaisada se recorta a
+  4:5; una de menos de 480 px de ancho avisa «No sirve» con el nombre del archivo.
+- [ ] Suben de a una con su progreso; el Drawer **no** se cierra con la primera; cerrar (X, Esc o fondo) con fotos en la
+  bandeja pide confirmación; «Guardar cambios» con fotos sin subir avisa «Tenés N fotos sin subir…».
+- [ ] **Reordenar** con el asa (arrastre con el dedo en la grilla de 3 y con el mouse) y con «Antes / Después»; la
+  animación acompaña y con «Reducir movimiento» del sistema el cambio es instantáneo.
+- [ ] **Epígrafe** (opcional, hasta 140): sin «Paso 1:» (el número lo pone la galería). Borrar una foto pide
+  confirmación. Recargar: orden y epígrafes persisten. Once fotos: la undécima no entra.
+- [ ] **Detalle:** galería arriba (4:5 exacto, el vecino asoma en el celular, puntos y «Paso n de N»), video debajo,
+  chips «2,5 kg», «Descanso 60 s» y «Propio». Lightbox: abre, swipe entre pasos, pinch-zoom nativo, Esc o la X cierran.
+- [ ] **Editar** nombre, video, peso y descanso → se guarda; con otra pestaña que guardó antes, avisa «cambió…» sin pisar.
+  **Archivar** pide confirmación y lo saca de la grilla. La Secretaria no ve «Editar» ni «Agregar fotos».
+
+### 🔴 P0 · Compartir con el paciente
+- [ ] Ficha del paciente → Ejercicios → compartir el propio: peso y descanso **precargados** del ejercicio; cambiarlos a
+  5 kg / 90 s («1 min 30 s»). El cajón queda en «Compartir» con el aviso de que el link muestra la indicación.
+- [ ] **Copiar link** (también en Safari), **Enviar por WhatsApp** (abre WhatsApp al celular del paciente con «Hola
+  {nombre}, te comparto el ejercicio…»; sin celular, WhatsApp sin destinatario), **Compartir…** (hoja nativa del celular;
+  en la compu no aparece), **Abrir** e **Imprimir**.
+- [ ] **Imprimir** desde el cajón: abre `/e/<code>` en otra pestaña y lanza la impresión sola (en **iOS Safari** puede
+  pedir un toque: si no imprime, queda la página con su botón). En el papel salen **todas** las fotos (también las de los
+  costados, en **Safari y Firefox**), sin flechas ni puntos, y recargar no vuelve a imprimir.
+- [ ] **Vista previa en WhatsApp:** pegar el link en un chat → imagen con la primera foto, «{ejercicio} · {consultorio}» y
+  una descripción **sin** el nombre del paciente ni la frecuencia.
+- [ ] **Regenerar link:** el viejo da «Este ejercicio ya no está disponible» en el acto y el nuevo anda. **Desactivar
+  link:** lo apaga. **Quitar** el compartido avisa que el link deja de andar y lo apaga.
+
+### Link público `/e/<code>` y portal
+- [ ] Sin sesión, en el celular: consultorio, ejercicio, galería, «Cuánto hacer» (5 kg · Descanso 1 min 30 s), video y
+  «Cómo se hace»; ni nombre del paciente ni del profesional. A 390 sin scroll horizontal.
+- [ ] Un código inventado, uno con un carácter de menos y uno revocado muestran **exactamente la misma** página.
+- [ ] **Archivar la ficha del paciente** → su `/e/<code>` da la misma página de no disponible; **restaurarla** lo revive.
+- [ ] Portal del paciente (`/portal/c/<slug>/ejercicios`): miniatura 4:5 con «3 fotos»; el detalle muestra galería →
+  título → chips de peso y descanso → video → pasos. Al quitar el compartido desaparece del portal.
+- [ ] Un ejercicio **global** compartido por link muestra la media del catálogo (aceptado, EJ-PUB-H1).

@@ -36,7 +36,8 @@ export const EXERCISE_IMAGE_LIMITS = {
   captionMax: 140,
 } as const;
 
-/** MIME que guarda la base (`ExerciseImage_mime_check`). El cliente siempre sube JPEG; PNG queda por la base. */
+/** MIME que guarda la base (`ExerciseImage_mime_check`). El cliente siempre sube JPEG y el server rechaza PNG (ZA-2);
+ *  PNG queda solo porque el CHECK de M31 lo admite (no se toca: aditivo). */
 export const EXERCISE_IMAGE_STORED_MIMES = ["image/jpeg", "image/png"] as const;
 export type ExerciseImageStoredMime = (typeof EXERCISE_IMAGE_STORED_MIMES)[number];
 
@@ -199,7 +200,8 @@ export function firstFreeImagePosition(taken: readonly number[]): number | null 
 export const EXERCISE_IMAGE_COPY = {
   full: `El ejercicio ya tiene ${EXERCISE_IMAGE_LIMITS.maxPerExercise} imágenes. Borrá una para sumar otra.`,
   tooBig: "La imagen pesa más de 1,5 MB. Volvé a recortarla.",
-  badType: "La imagen tiene que ser JPEG o PNG.",
+  // ZA-2: el server acepta solo JPEG (el recorte del editor siempre lo produce; esto solo lo ve una subida por RPC).
+  badType: "La imagen tiene que ser JPEG. Volvé a recortarla.",
   badAspect: "La imagen tiene que tener formato 4:5 (vertical). Volvé a recortarla.",
   stale: "Las imágenes cambiaron mientras editabas. Actualizá la página.",
   notFound: "Esa imagen ya no está. Actualizá la página.",
@@ -211,7 +213,7 @@ export const EXERCISE_IMAGE_COPY = {
 
 // ─── Firmas de EJ-IMG (solo tipos; `satisfies` en el módulo) ───────────────────────────────────────────────────────
 
-/** `FormData` con `exerciseId`, `caption?` y `file` (JPEG/PNG ≤ 1,5 MB, 4:5). */
+/** `FormData` con `exerciseId`, `caption?` y `file` (JPEG ≤ 1,5 MB, 4:5; un PNG se rechaza: ZA-2). */
 export type UploadExerciseImageAction = (form: FormData) => Promise<ActionResult<ExerciseImageDTO>>;
 export type ReorderExerciseImagesAction = (input: ReorderExerciseImagesInputRaw) => Promise<ActionResult<ExerciseImageDTO[]>>;
 export type UpdateExerciseImageCaptionAction = (

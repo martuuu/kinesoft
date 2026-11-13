@@ -89,6 +89,13 @@
   font-size: var(--fs-xs);
   color: var(--navy-500);
 }
+/* ZB-15: «pellizcá» solo con el dedo; con mouse/trackpad, la rueda y los botones. Sin media query que matchee (un
+   puntero raro), se ve la del dedo. */
+.hintMouse { display: none; }
+@media (pointer: fine) {
+  .hintTouch { display: none; }
+  .hintMouse { display: inline; }
+}
 
 .controls {
   display: flex;
@@ -118,7 +125,12 @@
 .slider {
   flex: 1 1 auto;
   min-width: 0;
-  height: 6px;
+  /* ZB-14: el input medía 6 px de alto y esa era su área de toque. Ahora mide 28 y el riel de 6 se pinta centrado
+     con el fondo (por eso el inline usa `backgroundImage` y no `background`, que pisaría el tamaño). */
+  height: 28px;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 6px;
   border-radius: 999px;
   appearance: none;
   -webkit-appearance: none;

@@ -102,6 +102,15 @@ export async function setExerciseShareCodeInTx(
   tx: Prisma.TransactionClient,
   args: { tenantId: string; id: string; code: string; onlyIfNone: boolean }
 ): Promise<ShareCodeRow | null> {
+  // ZA-3 (C-EJ6 «nunca se loguea el código»): con BYPASSRLS (owner = prod) el 23505 trae el DETAIL
+  // `Key ("publicCode")=(<código>) already exists.` y Prisma (`log: ["error"]`, `lib/db.ts`) lo imprime por consola:
+  // sería el link VIVO de OTRO compartido en los logs (medido en [EJ-XS4] con owner). Se pregunta antes y se reintenta
+  // sin que falle ninguna sentencia. En prod (BYPASSRLS) el EXISTS ve todos los consultorios; bajo `kinesoft_app` solo el
+  // propio, y una colisión con otro consultorio cae al 23505 de abajo, cuyo mensaje bajo ese rol es «N/A». Una carrera
+  // entre el EXISTS y el UPDATE (dos emisiones del MISMO código de ~70 bits a la vez) también cae ahí: respaldo.
+  const taken = await tx.$queryRaw<{ t: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM "PatientExerciseShare" WHERE "publicCode" = ${args.code}) AS t`;
+  if (taken[0]?.t) throw new ShareCodeCollisionError();
   try {
     return await writeShareCode(tx, args);
   } catch (e) {

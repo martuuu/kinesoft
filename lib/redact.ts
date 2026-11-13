@@ -13,8 +13,9 @@
  *      filtra "a medias").
  *   2. Por VALOR (en todo string, a cualquier profundidad): emails, JWTs,
  *      `Bearer …`, tokens de Mercado Pago (`APP_USR-…`/`TEST-…`), parámetros de
- *      query sensibles (`?token=`, `access_token=`, `code=`…) y DNIs con puntos
- *      o precedidos de "DNI".
+ *      query sensibles (`?token=`, `access_token=`, `code=`…), tokens de path
+ *      (`/e/<code>`, `/invite/<t>`, `/pagar/<t>`) y DNIs con puntos o
+ *      precedidos de "DNI".
  *
  * Qué NO se redacta a propósito: ids (cuid/uuid), montos en centavos y números
  * sueltos de 7-8 dígitos — son la materia prima para debuggear y un regex de
@@ -46,6 +47,10 @@ const STRING_RULES: Array<[RegExp, string]> = [
     /([?&#](?:token|access_token|refresh_token|id_token|code|password|secret|key|sentry_key|token_hash)=)[^&#\s"']+/gi,
     "$1[redacted]",
   ],
+  // Tokens en el PATH (ZA-4 de F1): `/e/<code>` (link público del ejercicio, C-EJ6 «nunca se loguea el código»),
+  // `/invite/<t>` y `/pagar/<t>`. Con `SENTRY_DSN` cargado, el `beforeSend` mandaba `request.url` con el token vivo.
+  // Copia del regex de `scrubTokenPaths` (`lib/client-error-report.ts`): este módulo es puro y no puede importarlo.
+  [/\/(invite|pagar|e)\/[^/\s?#"'`)]+/g, "/$1/[token]"],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]"],
   // DNI explícito ("DNI 30.123.456", "dni: 30123456") o con formato de puntos.
   [/\bDNI\s*:?\s*[\d.]{7,11}/gi, "DNI [redacted]"],

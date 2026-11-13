@@ -74,38 +74,6 @@ function clipboardEnv() {
   };
 }
 
-/**
- * «Imprimir»: espera a que la página pública termine de cargar y abre el diálogo. Con otro origen (o si se cerró) no
- * se puede tocar la ventana: queda abierta y se imprime desde ahí. Un tope de ~15 s para no dejar el intervalo vivo.
- */
-function printWhenLoaded(w: Window | null) {
-  if (!w) return;
-  let tries = 0;
-  const timer = window.setInterval(() => {
-    tries++;
-    try {
-      if (w.closed || tries > 60) {
-        window.clearInterval(timer);
-        return;
-      }
-      if (w.document.readyState === "complete" && w.location.pathname.startsWith("/e/")) {
-        window.clearInterval(timer);
-        // Un respiro para que las imágenes de la galería terminen de pintarse antes del diálogo.
-        window.setTimeout(() => {
-          try {
-            w.focus();
-            w.print();
-          } catch {
-            // La pestaña se cerró o cambió de origen: nada que hacer.
-          }
-        }, 300);
-      }
-    } catch {
-      window.clearInterval(timer);
-    }
-  }, 250);
-}
-
 const IconLink = () => (
   <Icon size={18} decorative>
     <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
@@ -246,10 +214,12 @@ export function ExerciseShareWays({ share, dirty = false, justShared = false, on
     if (u) await shareNative(u);
   };
 
-  // Sin `noopener` a propósito: es nuestra propia página pública y hace falta la referencia para llamar a `print()`.
+  // ZA-7: antes se abría SIN `noopener` para llamar a `print()` desde acá, y esa pestaña (con el iframe de YouTube)
+  // conservaba `opener` hacia la ficha del paciente (reverse tabnabbing). Ahora se abre aislada con `?imprimir=1` y la
+  // propia página imprime sola cuando cargaron las fotos (`PrintButton`, que además las pasa a eager: W2-REV-7).
   const onPrint = () => {
     if (!url || save.busy) return;
-    printWhenLoaded(window.open(url, "_blank"));
+    window.open(`${url}?imprimir=1`, "_blank", "noopener,noreferrer");
   };
 
   const onRotate = async () => {

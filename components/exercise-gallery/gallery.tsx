@@ -63,8 +63,13 @@ export function ExerciseGallery({ images, exerciseName, showCaptions = true, cla
 
   useEffect(() => {
     setReady(true);
+    // ZB-3 (W2-REV-7): Safari y Firefox imprimen en blanco las `loading="lazy"` que nunca entraron a la vista (Cmd+P).
+    // `beforeprint` es síncrono: alcanza con pasarlas a `eager` (el botón «Imprimir» además espera el decode). Van todas
+    // las del documento (se imprime todo igual) y no solo las de esta galería: menos bytes en la isla (≤ 2 kB, C-EJ10).
+    const eager = () => document.querySelectorAll("img").forEach((i) => (i.loading = "eager"));
+    addEventListener("beforeprint", eager);
     const t = track.current;
-    if (!t || !multi) return;
+    if (!t || !multi) return () => removeEventListener("beforeprint", eager);
     const slides = Array.from(t.children);
     let cur = 0;
     // Raíz = una franja del 2 % en el centro del track: el activo es el slide que la cruza. Con threshold sobre el
@@ -83,7 +88,10 @@ export function ExerciseGallery({ images, exerciseName, showCaptions = true, cla
       { root: t, rootMargin: "0px -49% 0px -49%", threshold: 0 },
     );
     slides.forEach((el) => io.observe(el));
-    return () => io.disconnect();
+    return () => {
+      io.disconnect();
+      removeEventListener("beforeprint", eager);
+    };
   }, [multi, n]);
 
   /** Centra el slide i en la tira (el CSS decide si es suave). */
@@ -176,7 +184,9 @@ export function ExerciseGallery({ images, exerciseName, showCaptions = true, cla
 
   const figure = (img: GalleryImage, i: number) => (
     <figure className={s.figure}>
-      <a className={s.media} href={img.url} onClick={(e) => open(e, i)}>
+      {/* ZB-17: roving tabindex. Tab entra solo a la foto activa (las de los costados quedan cortadas por la máscara); se
+          pasa de paso con las flechas del track. Sin JS `active` = 0 y todo sigue alcanzable por los puntos. */}
+      <a className={s.media} href={img.url} tabIndex={multi && i !== active ? -1 : undefined} onClick={(e) => open(e, i)}>
         {/* eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage (10 min en portal/link): next/image la cachearía */}
         <img className={s.img} src={img.url} width={img.width} height={img.height} alt={altFor(img, exerciseName, i)} loading={i === 0 ? "eager" : "lazy"} decoding="async" />
         {multi ? (

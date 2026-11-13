@@ -9,7 +9,8 @@ import "server-only";
  * imagen OG de `app/(booking)/e/[code]/` (EJ-UL), que le pasan la IP (`clientIp(headers())`).
  *
  * Reglas (C-EJ6, literal en lo que importa):
- *   - **Sin oráculo.** Desconocido, mal formado, revocado, ejercicio archivado o que dejó de ser `EXERCISE`, consultorio
+ *   - **Sin oráculo.** Desconocido, mal formado, revocado, ejercicio archivado o que dejó de ser `EXERCISE`, ficha del
+ *     paciente archivada (a mano o por «Deshacer import»; ZA-1), consultorio
  *     sin el módulo `ejercicios`, suspendido o dado de baja, o rate limit → el MISMO `null` (la página responde 404 con
  *     «Este ejercicio ya no está disponible»). Ningún caso negativo firma ni baja nada de Storage: no hay trabajo
  *     distinto que se pueda medir desde afuera más allá de la lectura de la fila.
@@ -135,8 +136,18 @@ function readShare(code: string) {
   // ejercicio y consultorio en sentencias aparte SOLO si hay fila, así que con el filtro afuera un revocado, un
   // archivado o una maniobra cuestan lo mismo que un código desconocido (una sentencia, sin fila): no hay oráculo por
   // tiempo de «este código existió». Medido en [EJ-PUB6] (EJ-PUB-H3).
+  // Ficha sin archivar (ZA-1 = W1-REV-4 / EJ-XS-H5): archivar al paciente (o el «Deshacer import» de BC1, que lo archiva
+  // con `import_undo`) no apaga sus links, y desde el cajón ya no se puede «Regenerar»; sin este filtro la indicación
+  // (texto libre) seguía abierta a cualquiera con el link del chat, sin vencimiento. Va SOLO en el WHERE (filtro de
+  // relación en la misma sentencia, medido en [EJ-PUB4] ZA-1): el paciente no se SELECCIONA nunca (C-EJ7). Desarchivar
+  // la ficha revive el link, igual que desarchivar el ejercicio.
   return prisma.patientExerciseShare.findFirst({
-    where: { publicCode: code, revokedAt: null, exercise: { archivedAt: null, kind: "EXERCISE" } },
+    where: {
+      publicCode: code,
+      revokedAt: null,
+      exercise: { archivedAt: null, kind: "EXERCISE" },
+      patient: { archivedAt: null },
+    },
     select: SHARE_SELECT,
   });
 }

@@ -15,7 +15,8 @@
  *   [EJ-PUB2] allow-list EXACTA de claves (raíz, galería y prescripción) y nada del paciente/profesional/ids/claves.
  *   [EJ-PUB3] firma: una por imagen, bucket `exercise-media`, clave de la FILA, TTL 600; la URL no lleva el código.
  *   [EJ-PUB4] sin oráculo: desconocido, mal formado, revocado (aun con código guardado: EJ-MIG-H1), archivado, maniobra,
- *             sin módulo, suspendido y dado de baja → `null`, idéntico en todos (también la OG).
+ *             sin módulo, suspendido y dado de baja → `null`, idéntico en todos (también la OG). ZA-1: ficha del paciente
+ *             archivada (a mano o por «Deshacer import») → el mismo `null` con el mismo costo (1 sentencia).
  *   [EJ-PUB5] rate limit 60/min/IP: el 61.º con un código VÁLIDO da `null` igual que uno desconocido; otra IP sigue.
  *   [EJ-PUB6] el GET no escribe: 0 sentencias de escritura y las filas (compartido, ejercicio, imágenes, auditoría) igual.
  *   [EJ-PUB7] global compartido: la misma galería que el portal (IMAGE/GIF del catálogo, 4:5 nominal, TTL 600) y YouTube
@@ -360,6 +361,36 @@ describe.skipIf(!RUN)("EJ-PUB · link público del ejercicio compartido (/e/<cod
       await T3.cleanup();
       await T4.cleanup();
     }
+  });
+
+  it("[EJ-PUB4] ZA-1: ficha archivada (a mano o por «Deshacer import») → el mismo null y el mismo costo que un desconocido", async () => {
+    // W1-REV-4 / EJ-XS-H5 / ZA-1: archivar la ficha no apaga sus links y desde el cajón ya no se puede «Regenerar»;
+    // el link en el WhatsApp del paciente seguía mostrando la indicación (texto libre) a cualquiera, sin vencimiento.
+    const mkArchived = async (reason: string | null) => {
+      const p = await addPatient(db, K);
+      const exId = await exercise({ name: "Y", tenantId: K.tenantId });
+      await image(K, exId, 0, null);
+      const s = await share(K, p, exId);
+      // Vivo ANTES de archivar: el caso es el link que ya estaba en el chat.
+      expect(await resolveExerciseLink(s.code, IP)).not.toBeNull();
+      await db.patient.update({ where: { id: p }, data: { archivedAt: new Date(), archivedReason: reason } });
+      return s;
+    };
+    const manual = await mkArchived(null);
+    const undone = await mkArchived("import_undo");
+
+    __rateLimitInternals.reset();
+    storageFake.reset();
+    for (const c of [manual.code, undone.code]) {
+      expect(await resolveExerciseLink(c, IP)).toStrictEqual(null);
+      expect(await resolveExerciseLinkOg(c, IP)).toStrictEqual(null);
+    }
+    expect(storageFake.calls.filter((c) => c.op === "sign" || c.op === "download")).toEqual([]);
+
+    // EJ-PUB-H3: el filtro de la ficha va en el MISMO SELECT, así que cuesta lo mismo que un código desconocido.
+    __rateLimitInternals.reset();
+    const cost = async (c: string) => (await measure(() => resolveExerciseLink(c, IP))).m.statements;
+    expect([await cost(code()), await cost(manual.code), await cost(undone.code)]).toEqual([1, 1, 1]);
   });
 
   it("[EJ-PUB5] rate limit 60/min/IP: el 61.º con un código vivo da lo mismo que uno desconocido; otra IP sigue", async () => {

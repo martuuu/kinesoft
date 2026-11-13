@@ -23,6 +23,8 @@ const state = vi.hoisted(() => ({
   ogCalls: [] as [string, string][],
   ip: "203.0.113.7",
   images: [] as { element: unknown; options: Record<string, unknown> }[],
+  /** Bytes del PNG que «pinta» el `ImageResponse` mockeado (EJ-E2E-2: la ruta re-renderiza sin foto si pasa 280 kB). */
+  pngBytes: 1000,
 }));
 
 vi.mock("@/lib/public-exercise-link-internal", () => {
@@ -51,6 +53,9 @@ vi.mock("next/og", () => ({
   ImageResponse: class {
     constructor(element: unknown, options: Record<string, unknown>) {
       state.images.push({ element, options });
+    }
+    async arrayBuffer() {
+      return new ArrayBuffer(state.pngBytes);
     }
   },
 }));
@@ -104,6 +109,7 @@ beforeEach(() => {
   state.viewCalls = [];
   state.ogCalls = [];
   state.images = [];
+  state.pngBytes = 1000;
 });
 
 describe("[EJ-UL1] ruta, metadata y presupuesto de /e/<code>", () => {
@@ -128,7 +134,9 @@ describe("[EJ-UL1] ruta, metadata y presupuesto de /e/<code>", () => {
     expect(md.robots).toEqual({ index: false, follow: false });
     expect(md.metadataBase?.toString()).toBe(new URL(env.NEXT_PUBLIC_APP_URL).toString());
     expect(md.openGraph?.title).toBe("Puente de glúteos · Consultorio Norte");
-    expect(md.openGraph?.description).toBe("3 series · 12 repeticiones · 2,5 kg · descanso 60 s · todos los días");
+    // ZA-6: la frecuencia también es texto libre (hasta 80 caracteres): no va a la vista previa (la página sí la muestra).
+    expect(md.openGraph?.description).toBe("3 series · 12 repeticiones · 2,5 kg · descanso 60 s");
+    expect(JSON.stringify(md)).not.toContain("todos los días");
     // La indicación libre puede traer datos clínicos y la vista previa queda en el chat aunque se revoque (§G).
     expect(JSON.stringify(md)).not.toContain("rodilla");
     // Sin og:url: el código no va en ningún atributo fuera de la URL (C-EJ6).
@@ -204,7 +212,7 @@ describe("[EJ-UL2] página y 404 único", () => {
       at(">Puente de glúteos</h1>"),
       at('aria-roledescription="carrusel"'),
       at('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"'),
-      at(">Cómo hacerlo</h2>"),
+      at(">Cuánto hacer</h2>"),
       at(">Indicaciones</h2>"),
       at(">Cómo se hace</h2>"),
       at("Compartido el 12 de noviembre de 2026"),
@@ -241,7 +249,7 @@ describe("[EJ-UL2] página y 404 único", () => {
     };
     const html = await page();
     expect(html).toContain(">Puente de glúteos</h1>");
-    for (const t of ["carrusel", "<iframe", "Cómo hacerlo", "Indicaciones", "Cómo se hace", "<figure"]) expect(html, t).not.toContain(t);
+    for (const t of ["carrusel", "<iframe", "Cuánto hacer", "Indicaciones", "Cómo se hace", "<figure"]) expect(html, t).not.toContain(t);
     expect(html).toContain("Compartido el 12 de noviembre de 2026");
   });
 
@@ -335,6 +343,33 @@ describe("[EJ-UL3] imagen para compartir (OG)", () => {
     const noPhoto = ogMarkup(state.images[1].element);
     expect(noPhoto).not.toContain("<img");
     expect(noPhoto).toContain("Puente de glúteos");
+  });
+
+  it("[EJ-UL3] EJ-E2E-2: con foto ≤ 280 kB sale ese PNG con headers privados; si pasa, la misma OG SIN foto (WhatsApp no muestra > ~300 kB)", async () => {
+    state.og = {
+      exerciseName: "Puente de glúteos",
+      clinicName: "Consultorio Norte",
+      image: { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), mime: "image/jpeg", width: 1080, height: 1350 },
+    };
+    state.pngBytes = 280 * 1024;
+    const ok = (await ExerciseLinkOpengraphImage({ params: { code: CODE } })) as Response;
+    expect(ok).toBeInstanceOf(Response);
+    expect((await ok.arrayBuffer()).byteLength).toBe(280 * 1024);
+    expect(ok.headers.get("Content-Type")).toBe("image/png");
+    expect(ok.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(ok.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(state.images).toHaveLength(1);
+
+    state.images = [];
+    state.pngBytes = 280 * 1024 + 1;
+    await ExerciseLinkOpengraphImage({ params: { code: CODE } });
+    expect(state.images).toHaveLength(2);
+    expect(ogMarkup(state.images[0].element)).toContain("<img");
+    const fallback = ogMarkup(state.images[1].element);
+    expect(fallback).not.toContain("<img");
+    expect(fallback).toContain("Puente de glúteos");
+    expect(fallback).toContain("Consultorio Norte");
+    expect(state.images[1].options.headers).toEqual({ "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" });
   });
 
   it("[EJ-UL3] metadata de la imagen: 1200×630 PNG, alt genérico (no delata el ejercicio)", () => {

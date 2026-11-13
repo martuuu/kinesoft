@@ -7,7 +7,7 @@
  * [EJ-IMG5b] además hace fallar el audit de la tx (dependencia, no la función bajo test) para probar la compensación.
  *
  *   [EJ-IMG1]  magic bytes: un JPEG 4:5 real entra (clave del server, sin EXIF, audit con ids); PNG/SVG/WEBP con
- *              `type` mentido, o > 1,5 MB, se rechazan SIN subir nada.
+ *              `type` mentido, o > 1,5 MB, se rechazan SIN subir nada. ZA-2: un PNG legítimo también (solo JPEG).
  *   [EJ-IMG2]  proporción: |w·5 − h·4| ≤ 5 y ancho 480-2160; fuera de eso se rechaza sin subir.
  *   [EJ-IMG3]  el 11.º: con 10 imágenes se rechaza ANTES de subir (pre-conteo).
  *   [EJ-IMG4]  dos altas concurrentes sobre 9 dejan 10 exactas: el lock + re-conteo deja entrar una y la otra
@@ -35,7 +35,7 @@ import {
 } from "@/tests/helpers/tenant-factory";
 import { asUser } from "@/tests/helpers/actor";
 import { storageFake } from "@/tests/helpers/storage-fake";
-import { jpeg, png, pngFile } from "@/tests/helpers/image-bytes";
+import { jpeg, pngFile } from "@/tests/helpers/image-bytes";
 import { waitForAdvisoryWaiter } from "@/tests/helpers/advisory-wait";
 import { READ_ONLY_MESSAGE } from "@/lib/tenant-access";
 import { EXERCISE_IMAGE_COPY } from "@/lib/exercise-images-types";
@@ -216,15 +216,19 @@ describe.skipIf(!RUN)("[EJ-IMG] imágenes 4:5 de ejercicios propios", () => {
     expect(await rows(ex)).toHaveLength(0);
   });
 
-  it("[EJ-IMG1] un PNG 4:5 declarado como PNG entra (la base lo admite), con su Content-Type", async () => {
+  it("[EJ-IMG1] ZA-2: un PNG 4:5 declarado como PNG se rechaza (el recorte siempre manda JPEG; la clave es .jpg)", async () => {
+    // W1-REV-7 / EJ-IMG-H3: antes entraba y quedaba un `.jpg` con Content-Type PNG (1,5 MB sin pérdida, OG más pesada).
     const ex = await newExercise(A.tenantId);
     asUser(A.userId);
     const { addExerciseImage } = await act();
-    const r = await addExerciseImage(form(ex, pngFile(1080, 1350), "image/png"));
-    expect(r.ok).toBe(true);
-    const [row] = await rows(ex);
-    expect(row.mime).toBe("image/png");
-    expect(storageFake.get(BUCKET, row.storageKey)?.contentType).toBe("image/png");
+    expect(await addExerciseImage(form(ex, pngFile(1080, 1350), "image/png"))).toEqual({
+      ok: false,
+      error: EXERCISE_IMAGE_COPY.badType,
+    });
+    // Y sin type (algunos navegadores no lo mandan): mandan los bytes, que son PNG.
+    expect(await addExerciseImage(form(ex, pngFile(1080, 1350), ""))).toEqual({ ok: false, error: EXERCISE_IMAGE_COPY.badType });
+    expect(storageFake.calls).toEqual([]);
+    expect(await rows(ex)).toHaveLength(0);
   });
 
   it.each([
@@ -519,9 +523,10 @@ describe.skipIf(!RUN)("[EJ-IMG] imágenes 4:5 de ejercicios propios", () => {
     const u = await addPractitioner(db, A, "PRACTITIONER");
     asUser(u.userId);
     const { addExerciseImage } = await act();
-    // Bytes inválidos: el cupo se cuenta igual (va antes del chequeo de bytes) y no se sube nada.
+    // Bytes inválidos: el cupo se cuenta igual (va antes del chequeo de bytes) y no se sube nada. JPEG (no PNG): desde
+    // ZA-2 un PNG corta antes, por tipo, y lo que se quiere acá es llegar al chequeo de medida.
     for (let i = 0; i < 60; i++) {
-      expect(await addExerciseImage(form(ex, png(10, 10), "image/png"))).toEqual({ ok: false, error: EXERCISE_IMAGE_COPY.badAspect });
+      expect(await addExerciseImage(form(ex, jpeg(10, 10)))).toEqual({ ok: false, error: EXERCISE_IMAGE_COPY.badAspect });
     }
     expect(await addExerciseImage(form(ex, jpeg(1080, 1350)))).toEqual({ ok: false, error: EXERCISE_IMAGE_COPY.rateLimited });
     expect(storageFake.calls).toEqual([]);

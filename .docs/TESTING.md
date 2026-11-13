@@ -713,6 +713,28 @@ su alcance queda vacío (anti falso verde).
 - **Selectores de Playwright con `exact`.** Desde que la ficha tiene «Otros teléfonos» / «Agregar teléfono»,
   `getByLabel("Teléfono")` matchea 3 elementos: usar `{ exact: true }`.
 
+### Patrones nuevos de F1 (ejercicios con fotos 4:5, M31, 13-nov-2026)
+
+- **IDs:** `[EJ-MIG1..10]`, `[EJ-K*]`, `[EJ-IMG*]`, `[EJ-EX*]`, `[EJ-XS1..6]`, `[EJ-PUB1..8]`, `[EJ-PORT*]`, `[EJ-GAL1..4]`,
+  `[EJ-UE*]`, `[EJ-UI*]`, `[EJ-US*]`, `[EJ-UP*]`, `[EJ-UL1..3]`, `[EJ-E2E1..4]`; integradores `[F1-INT*]` /
+  `[F1-INT-W2-*]`; cierre `[EJ-PUB4] ZA-1`, `[EJ-IMG1] ZA-2`, `[EJ-XS4] ZA-3`, `[F1-ZA4]`. Los `ZA/ZB/ZF/ZG` de F1 no son
+  los de BC1 ni los de otras tandas.
+- **Sin oráculo, medido:** `[EJ-PUB4]` cuenta las sentencias de cada negativo (desconocido, revocado, archivado, ficha
+  archivada = 1 sin fila) y afirma que ninguno firma ni baja de Storage; el E2E compara el `<main>` normalizado, el
+  `<title>` y los bytes de la OG genérica entre un código inventado, uno mal formado y uno revocado.
+- **Código que no se loguea:** `[EJ-XS4] ZA-3` espía `console.*` y `process.stdout/stderr.write` durante una colisión del
+  código (el rojo solo se veía con owner, que imprime el DETAIL del 23505).
+- **Presupuesto de la isla de la galería:** `[EJ-GAL4]` mide con esbuild (como `[PP-UIK16]`) `gallery.tsx` +
+  `gallery-dots.tsx` en ≤ 2.048 B gz; hoy 2.038. `public-surface-imports` incluye `/e/` y el ratchet de importadores de
+  framer queda en **22** (el editor de fotos del workspace).
+- **El Storage del fake no firma** (`POST /object/sign` devuelve `{}`): el E2E sirve las imágenes con
+  `serveSignedImages` (`tests/e2e/support/ej.ts`) y las fotos reales se ven solo en el QA con Supabase.
+- **Impresión:** en Chromium las `loading="lazy"` se cargan al imprimir, así que el E2E no puede ver el bug de Safari y
+  Firefox (fotos laterales en blanco, ZB-3): queda en el QA manual. Ojo: `emulateMedia`/`fullPage` en un contexto móvil
+  prende `(hover: hover) and (pointer: fine)` en Chromium (ZB-20).
+- **Baselines regrabadas solo en las rutas de F1** (`scripts/bundle-baseline.json`): `/biblioteca/[slug]` 138,8 → 142,4,
+  `/portal/c/[slug]/ejercicios/[id]` 108,6 → 111 y `/e/[code]` 102,8 (nueva); `/pacientes` solo cambió de lugar en el JSON.
+
 ### Build local (`next build`) — siempre con el env local explícito
 
 Dos problemas. `.env.local` define `NODE_ENV`, y `next build` con ese valor falla en el prerender: el build local va
@@ -882,6 +904,7 @@ por IP vive en la base (10/h) y con 127.0.0.1 dos corridas seguidas lo agotan si
 | `mb2-tap-audit` | (MB2) targets < 44 por ruta × ancho contra `mb2-tap-baseline.json`; `MB2_TAP_UPDATE=1` regraba |
 | `imp-importar` | (BC1, también `@390` y `@tablet`) punta a punta con el fixture sintético (subir → vista previa → «Aceptar sugerencias» → obras sociales → «Importar» → reporte CSV); NEEDS_REVIEW; retomar a mitad; deshacer con un turno («Se mantuvieron»); filtros y «Asignar a…»; planilla genérica con ejemplos; gate por rol; ficha con Sexo y otros contactos; turno a un «Import deshecho» rechazado. Consultorios propios (`tests/e2e/support/imp.ts`), borrados en `afterAll`; `impLogin` reintenta una vez a los 61 s por el tope del `/login` |
 | `rep-reportes` | (BC1) `/reportes` en General y Kine × Titular / Profesional / Secretaria (qué bloques y qué plata ve cada uno) + «Descargar Excel» |
+| `ej-ejercicios` | (F1, `@390` y `@tablet`) crear un propio con 3 fotos sintéticas (recorte 4:5 con el teclado, bandeja con dirty-guard, orden con «Después» y el asa, epígrafe, borrar) → compartir con peso y descanso, copiar y WhatsApp → `/e/<code>` anónimo (galería, headers `noindex`/`no-store`, OG 1200×630, 404 idéntico, impresión con todas las fotos y sin flechas, `?imprimir=1`, sin framer) → portal con galería; regenerar, desactivar y quitar apagan el link. Consultorio propio (`tests/e2e/support/ej.ts`), borrado al final |
 
 Fuera por ahora: «informar pago». El rate limit del turnero es 5 reservas cada 5' por IP: un spec nuevo que reserve tiene
 que contar con eso. `tv.spec` falló una vez en la suite completa (Server Action con id viejo): si vuelve, subir

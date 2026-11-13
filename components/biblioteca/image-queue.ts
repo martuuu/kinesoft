@@ -55,8 +55,10 @@ export const IMAGE_MANAGER_COPY = {
     invalid: "No sirve",
   },
   captionLabel: "Epígrafe (opcional)",
-  captionPlaceholder: "Paso 1: acostate boca arriba con las rodillas flexionadas",
-  captionHint: `Se ve debajo de la foto. Hasta ${CAPTION_MAX} caracteres.`,
+  // ZB-5: sin «Paso 1: …» en el ejemplo: la galería ya numera («Paso 2 de 3») y un número escrito a mano queda mal al
+  // reordenar.
+  captionPlaceholder: "Acostate boca arriba con las rodillas flexionadas",
+  captionHint: `Se ve debajo de la foto. Hasta ${CAPTION_MAX} caracteres. El número del paso lo pone solo.`,
   captionSave: "Guardar epígrafe",
   photoN: (i: number, n: number) => `Foto ${i} de ${n}`,
   select: (i: number) => `Foto ${i}: editar epígrafe, orden o borrar`,

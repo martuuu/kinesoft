@@ -29,6 +29,20 @@ describe("redactString", () => {
     );
     expect(redactString("/auth/confirm?type=recovery&token_hash=xyz")).toBe("/auth/confirm?type=recovery&token_hash=[redacted]");
   });
+  it("[F1-ZA4] tokens en el PATH (/e/<code>, /invite/<t>, /pagar/<t>): el beforeSend de Sentry manda request.url", () => {
+    // C-EJ6 «nunca se loguea el código»: `scrubTokenPaths` (lib/client-error-report.ts) lo tapaba en el boundary y en
+    // `[perf]`, pero `redact()` (logger + beforeSend de Sentry) solo miraba la query. Mismo regex.
+    expect(redactString("GET https://app.kinesoft.com.ar/e/V6XVihsW57E9 500")).toBe(
+      "GET https://app.kinesoft.com.ar/e/[token] 500",
+    );
+    expect(redactString("/e/V6XVihsW57E9/opengraph-image?x=1")).toBe("/e/[token]/opengraph-image?x=1");
+    expect(redactString("/invite/abcDEF123 y /pagar/tok_987")).toBe("/invite/[token] y /pagar/[token]");
+    expect(redact({ request: { url: "https://app.kinesoft.com.ar/e/V6XVihsW57E9" } })).toEqual({
+      request: { url: "https://app.kinesoft.com.ar/e/[token]" },
+    });
+    // No se come rutas que solo EMPIEZAN igual ni el resto de la URL.
+    expect(redactString("/ejercicios/abc /pagos/xyz /invites")).toBe("/ejercicios/abc /pagos/xyz /invites");
+  });
   it("DNI con puntos o precedido de 'DNI'", () => {
     expect(redactString("paciente 30.123.456 duplicado")).toBe("paciente [dni] duplicado");
     expect(redactString("DNI: 30123456 ya existe")).toBe("DNI [redacted] ya existe");

@@ -177,6 +177,8 @@
   font-variant-numeric: tabular-nums;
   color: var(--navy-900);
   overflow-wrap: anywhere;
+  /* ZB-6: a 1440 «1 min 30» / «s» dejaba la unidad sola; balanceado queda «1 min» / «30 s». */
+  text-wrap: balance;
 }
 .freq {
   margin: 12px 0 0;
