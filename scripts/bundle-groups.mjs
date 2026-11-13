@@ -44,6 +44,11 @@ export const BUNDLE_GROUPS = [
       // `(\/|$)` y no un prefijo: `/[slug]x` no es la sede. Solo el parámetro `[slug]` literal: otro dinámico de primer
       // nivel (`/[otro]`) tiene que decidir su grupo a propósito.
       /^\/\[slug\](\/|$)/,
+      // F1 (EJ-UL, C-EJ10): el link público de un ejercicio compartido `/e/<code>` (`app/(booking)/e/[code]/`). Lo abre
+      // el paciente desde WhatsApp, a menudo con datos móviles: sin el match caía en `workspace` (180). Server sin
+      // providers ni framer; el JS propio es la galería (≤ 2 kB gz) y el botón «Imprimir». Con la barra: `/e` pelado o
+      // `/ejercicios` no son el link (y `/e` no puede ser una sede: `SLUG_RE` pide ≥ 3 caracteres).
+      /^\/e\//,
     ],
   },
   { id: "turnero", budget: 135, blocking: true, match: [/^\/c\/\[slug\]\/booking/, /^\/booking\//] },

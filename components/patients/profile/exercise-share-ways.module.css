@@ -1,0 +1,209 @@
+/*
+ * F1 EJ-US · sección «Compartir» del cajón del compartido (§A.4). Solo CSS: el panel vive en el workspace y no necesita
+ * framer para esto (C-EJ10 deja framer para el editor de imágenes). Transiciones cortas con los tokens de motion de
+ * `globals.css`; con «reducir movimiento» no hay transform ni animación y el estado final se ve completo.
+ */
+
+.ways {
+  display: grid;
+  gap: 10px;
+  scroll-margin-top: 16px;
+}
+
+.banner {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  line-height: 1.45;
+  background: var(--success-bg);
+  color: var(--success-fg);
+  border: 1px solid var(--success-border);
+  animation: k-ways-in var(--dur-slow) var(--ease-out) both;
+}
+
+.note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  line-height: 1.45;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border: 1px solid var(--warn-border);
+}
+
+/* Cada «manera» es una tarjeta blanca sobre el fondo de la sección: ícono a la izquierda, contenido a la derecha. */
+.channel {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--card-bg);
+  border: 1px solid rgba(15, 30, 51, 0.06);
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+
+.iconOk {
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+
+.body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--navy-500);
+}
+
+/* El link a la vista: se puede seleccionar y copiar a mano si el portapapeles no responde. */
+.linkBox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 4px 4px 12px;
+  border-radius: 14px;
+  background: var(--sky-50);
+  border: 1px solid var(--sky-200);
+  animation: k-ways-in var(--dur-base) var(--ease-out) both;
+}
+
+.linkInput {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: 0;
+  background: transparent;
+  /* 16 px: iOS no hace zoom al tocar el campo. */
+  font-size: 16px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--navy-700);
+  text-overflow: ellipsis;
+}
+
+.linkInput:focus-visible {
+  outline: 2px solid var(--sky-700);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* La transición de color la pone `.k-btn` (globals): acá solo el estado «Copiado». */
+.copyBtn {
+  flex: none;
+}
+
+.copyBtnDone {
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+
+.check {
+  display: inline-flex;
+  animation: k-ways-pop var(--dur-base) var(--ease-out) both;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* «Regenerar» y «Desactivar»: secundarias, separadas de las de mandar. */
+.manage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(15, 30, 51, 0.1);
+}
+
+.danger {
+  color: var(--danger-fg);
+}
+
+.fine {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--navy-400);
+}
+
+/* Bajo 480 (celular): las acciones de mandar ocupan el ancho, de a dos, para tocarlas fácil. */
+@media (max-width: 479px) {
+  .channel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .icon {
+    display: none;
+  }
+  .actions > * {
+    flex: 1 1 calc(50% - 4px);
+    justify-content: center;
+  }
+}
+
+@keyframes k-ways-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes k-ways-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner,
+  .linkBox,
+  .check {
+    animation: none;
+  }
+}

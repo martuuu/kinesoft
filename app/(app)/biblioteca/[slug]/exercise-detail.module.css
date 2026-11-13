@@ -1,0 +1,125 @@
+/*
+ * F1 EJ-UE · detalle de la biblioteca: la galería 4:5 arriba, el video aparte debajo (C-EJ11) y la invitación a sumar
+ * fotos en un propio sin fotos. La galería se mide sola (container query, 84 % del ancho, tope 400 px): acá solo se le
+ * da un bloque de ancho completo SIN `overflow: hidden` (cortaría la sombra) y con `min-width: 0` (handoff de EJ-GAL).
+ */
+
+.media {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.video {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: var(--navy-900);
+  box-shadow: var(--shadow-card);
+}
+
+.video iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.videoLabel {
+  margin: 0 0 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--navy-500);
+}
+
+/* ─── Invitación a sumar fotos (propio, editable, sin fotos) ──────────────────────────────────────────────────── */
+
+.photosCta {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  border-radius: var(--r-xl);
+  border: 1.5px dashed var(--sky-300);
+  background: color-mix(in srgb, var(--sky-50) 70%, transparent);
+}
+
+.photosText {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.photosTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.photosHint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--navy-500);
+}
+
+/* Tres fotos 4:5 en abanico (decorativas). Se abren al pasar el mouse por la tarjeta, solo con movimiento permitido. */
+.photosFan {
+  position: relative;
+  flex: 0 0 auto;
+  width: 76px;
+  height: 56px;
+}
+
+.photosFan span {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 34px;
+  aspect-ratio: 4 / 5;
+  margin-left: -17px;
+  border-radius: 7px;
+  border: 2px solid var(--card-bg);
+  background: linear-gradient(160deg, var(--sky-100), var(--sky-300));
+  box-shadow: 0 4px 10px rgba(15, 30, 51, 0.12);
+  transform-origin: 50% 100%;
+}
+
+.photosFan span:nth-child(1) {
+  transform: rotate(-12deg) translateX(-12px);
+  background: linear-gradient(160deg, var(--lime-100), var(--lime-300));
+}
+
+.photosFan span:nth-child(3) {
+  transform: rotate(12deg) translateX(12px);
+  background: linear-gradient(160deg, var(--sky-50), var(--sky-200));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .photosFan span {
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+
+  .photosCta:hover .photosFan span:nth-child(1) {
+    transform: rotate(-18deg) translateX(-16px);
+  }
+
+  .photosCta:hover .photosFan span:nth-child(3) {
+    transform: rotate(18deg) translateX(16px);
+  }
+}
+
+@media (max-width: 767px) {
+  .photosCta > button {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+}

@@ -18,6 +18,8 @@
 import type { PortalPlanDTO } from "@/lib/portal-types";
 import type { PortalExerciseDTO, PortalExercisesDTO } from "@/lib/portal-exercises-types";
 import type { PortalSharedExerciseDTO } from "@/lib/exercise-share-types";
+import type { GalleryImage } from "@/lib/exercise-images-types";
+import { formatRest, formatWeight } from "@/lib/exercise-link-logic";
 import { MONTHS, arParts } from "@/components/portal/clinic/clinic-format";
 
 export type ExerciseMedia = PortalExerciseDTO["media"];
@@ -31,7 +33,13 @@ export type TreatmentExerciseRow = {
   durationSeconds: number | null;
   frequency: string | null;
   instructions: string | null;
+  /** F1 (C-EJ11): desde F1 es solo el VIDEO (o la `image` de antes, por compatibilidad); va debajo de la galería. */
   media: ExerciseMedia;
+  /** F1 (EJ-UP): fotos 4:5 en el orden del profesional, firmadas a 600 s. `[]` = sin galería. */
+  gallery: GalleryImage[];
+  /** F1 (C-EJ5): solo los compartidos los traen; los del plan van `null` hasta F1b (D-EJ-8). */
+  weightGrams: number | null;
+  restSeconds: number | null;
 };
 
 // ─── Claves del detalle ────────────────────────────────────────────────────────────────────────────────────────────
@@ -67,6 +75,10 @@ function planRow(e: PortalExerciseDTO, key: string): TreatmentExerciseRow {
     frequency: null,
     instructions: e.instructions,
     media: e.media,
+    gallery: e.gallery,
+    // D-EJ-8: el peso y el descanso del plan (`SessionExercise`) quedan para F1b.
+    weightGrams: null,
+    restSeconds: null,
   };
 }
 
@@ -108,6 +120,9 @@ export function sharedExerciseRow(e: PortalSharedExerciseDTO): TreatmentExercise
     frequency: e.frequency,
     instructions: e.instructions,
     media: e.media,
+    gallery: e.gallery,
+    weightGrams: e.weightGrams,
+    restSeconds: e.restSeconds,
   };
 }
 
@@ -120,29 +135,57 @@ export function durationLabel(seconds: number): string {
   return `${m} min ${s} s`;
 }
 
-/** Chips del detalle: «3 series» · «12 repeticiones» (o el tiempo, que manda en isométricos) · frecuencia. */
-export function exerciseChips(e: Pick<TreatmentExerciseRow, "sets" | "reps" | "durationSeconds" | "frequency">): string[] {
+type Dose = Pick<TreatmentExerciseRow, "sets" | "reps" | "durationSeconds" | "frequency"> &
+  Partial<Pick<TreatmentExerciseRow, "weightGrams" | "restSeconds">>;
+
+/**
+ * Chips del detalle: «3 series» · «12 repeticiones» (o el tiempo, que manda en isométricos) · «2,5 kg» · «Descanso 60 s»
+ * · frecuencia. Peso y descanso con `formatWeight`/`formatRest` de EJ-K (C-EJ5: coma decimal, «1 min 30 s»), los mismos
+ * que usa el link público: el paciente lee lo mismo por los dos caminos.
+ */
+export function exerciseChips(e: Dose): string[] {
   const out: string[] = [];
   if (e.sets && e.sets > 0) out.push(e.sets === 1 ? "1 serie" : `${e.sets} series`);
   if (e.durationSeconds && e.durationSeconds > 0) out.push(durationLabel(e.durationSeconds));
   else if (e.reps && e.reps > 0) out.push(e.reps === 1 ? "1 repetición" : `${e.reps} repeticiones`);
+  const w = formatWeight(e.weightGrams);
+  if (w) out.push(w);
+  const r = formatRest(e.restSeconds);
+  if (r) out.push(`Descanso ${r}`);
   const f = e.frequency?.trim();
   if (f) out.push(f.charAt(0).toLocaleUpperCase("es-AR") + f.slice(1));
   return out;
 }
 
-/** Renglón de la lista (prototipo: «3 series × 12 · todos los días», «3 × 30 segundos · día por medio»). */
-export function exerciseSubtitle(e: Pick<TreatmentExerciseRow, "sets" | "reps" | "durationSeconds" | "frequency" | "media">): string {
+/** «1 foto» / «3 fotos» (insignia de la miniatura y su texto para lectores de pantalla). */
+export function photoCountLabel(n: number): string {
+  return n === 1 ? "1 foto" : `${n} fotos`;
+}
+
+/**
+ * Renglón de la lista (prototipo: «3 series × 12 · todos los días», «3 × 30 segundos · día por medio»). F1: el peso va
+ * pegado a la dosis («3 series × 12 · 2,5 kg»); el descanso queda para el detalle (el renglón ya es largo en 390 px).
+ * Las fotos NO van acá: se ven en la miniatura (con la insignia «N fotos») y el lector de pantalla las oye por
+ * `photoCountLabel` en la fila. «video» sigue: con galería, `media` es solo el video (C-EJ11).
+ */
+export function exerciseSubtitle(
+  e: Dose & Pick<TreatmentExerciseRow, "media"> & Partial<Pick<TreatmentExerciseRow, "gallery">>,
+): string {
   const parts: string[] = [];
   const amount =
     e.durationSeconds && e.durationSeconds > 0 ? durationLabel(e.durationSeconds) : e.reps && e.reps > 0 ? String(e.reps) : null;
   if (e.sets && e.sets > 0 && amount) parts.push(`${e.sets} ${e.sets === 1 ? "serie" : "series"} × ${amount}`);
   else if (e.sets && e.sets > 0) parts.push(e.sets === 1 ? "1 serie" : `${e.sets} series`);
   else if (amount) parts.push(e.durationSeconds ? amount : `${amount} ${e.reps === 1 ? "repetición" : "repeticiones"}`);
+  const w = formatWeight(e.weightGrams);
+  if (w) parts.push(w);
   const f = e.frequency?.trim();
   if (f) parts.push(f.toLocaleLowerCase("es-AR"));
-  if (e.media?.kind === "image") parts.push("imagen");
-  else if (e.media) parts.push("video");
+  const hasGallery = (e.gallery?.length ?? 0) > 0;
+  // `image` solo llega de datos de antes de F1 (sin galería); con galería la foto ya se ve en la miniatura.
+  if (e.media?.kind === "image") {
+    if (!hasGallery) parts.push("imagen");
+  } else if (e.media) parts.push("video");
   return parts.join(" · ");
 }
 

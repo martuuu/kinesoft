@@ -37,10 +37,6 @@ const ALLOWLIST: Record<string, string> = {
   "lib/catalog.ts#suggestPayerForInsurer": "Sugerencia «Vincular a <Payer>» de M-cat cuya UI nunca se construyó (solo la usa catalog-tenant.test). Gate getActor + CatalogQuery; devuelve solo el payer del catálogo global.",
   "lib/conditions.ts#listCustomConditions": "PF2-d: /configuracion lo lee dentro de la tx única de configuracion-page-loader; la action queda para tests. Gate getActor + módulo diagnostico, where tenantId.",
   "lib/dashboard.ts#getDashboardData": "PF2-a: /dashboard usa getDashboardPageData (≤2 tx); esta queda como lectura sin días del mes para los tests de dashboard. Gate getActor (misma loadDashboard).",
-  "lib/exercises.ts#archiveOwnExercise":
-    "F1 W1 (EJ-EX, C-EJ3): el botón «Archivar» del detalle llega en W2 (EJ-UE); SACAR en W2. Gate getActor → writableError → módulo ejercicios → canEditOwnExercises (Titular/Profesional) → zod → where {id, tenantId, archivedAt null}; audit exercise.archive solo ids.",
-  "lib/exercises.ts#updateOwnExercise":
-    "F1 W1 (EJ-EX, C-EJ3): el editor del ejercicio propio llega en W2 (EJ-UE); SACAR en W2. Gate getActor → writableError → módulo ejercicios → canEditOwnExercises → zod; CAS expectedUpdatedAt en el updateMany con where tenantId; audit exercise.update solo con nombres de campo.",
   "lib/invitations.ts#listPendingInvitations": "PF2-d: /configuracion lee las invitaciones en su tx única (invitations-read); la action queda con su barrera requireTeamManager para tests.",
   "lib/invitations.ts#listTeamMembers": "PF2-d: /configuracion lee el equipo en su tx única (invitations-read); la action queda con su barrera requireTeamManager para tests.",
   "lib/mp-connect-actions.ts#getMyMpAccount": "Contrato C-TP4 (T5): /configuracion arma la vista en su loader (una tx); la action queda para tests. Gate getActor, sin soporte y solo el profesional propio.",

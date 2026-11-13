@@ -7,6 +7,11 @@
  * eso `loading="lazy"` en iframe e imagen y `preload="none"` en el video: abrir la lista no descarga media que el
  * paciente no pidió (datos móviles).
  *
+ * F1 (EJ-UP): con galería, la fila muestra la primera foto 4:5 como miniatura y la insignia «N fotos» (la galería
+ * entera se ve en el detalle); `media` desde F1 es solo el video (C-EJ11). Nota: hoy ninguna page monta este componente
+ * (Tratamiento y Ejercicios usan `components/portal/treatment/treatment-blocks.tsx` desde PP-UI-TRT); se mantiene al
+ * día con el DTO para que no quede mintiendo si alguien lo vuelve a montar (hallazgo EJ-UP: borrarlo en DOC).
+ *
  * Fechas con `timeZone` de Buenos Aires (AGENTS §4: en Vercel el host es UTC).
  */
 import type { TenantVertical } from "@prisma/client";
@@ -25,6 +30,60 @@ const eyebrow: React.CSSProperties = {
 };
 
 /** «3 series × 12 repeticiones» / «3 series × 30 s». Con tiempo, el tiempo manda (isométricos, planchas). */
+/** «1 foto» / «3 fotos». */
+export function photoCount(n: number): string {
+  return n === 1 ? "1 foto" : `${n} fotos`;
+}
+
+/** Primera foto 4:5 de la galería (56×70) con la insignia «N fotos» cuando hay más de una. Decorativa: aria-hidden. */
+function GalleryThumb({ gallery }: { gallery: PortalExerciseDTO["gallery"] }) {
+  const first = gallery[0];
+  if (!first) return null;
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        position: "relative",
+        flex: "none",
+        width: 56,
+        aspectRatio: "4 / 5",
+        overflow: "hidden",
+        borderRadius: "var(--r-md)",
+        background: "var(--sky-100)",
+      }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage (10 min): next/image la cachearía */}
+      <img
+        src={first.url}
+        width={first.width}
+        height={first.height}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+      />
+      {gallery.length > 1 ? (
+        <span
+          style={{
+            position: "absolute",
+            left: 4,
+            bottom: 4,
+            padding: "1px 6px",
+            borderRadius: 999,
+            fontSize: 10,
+            fontWeight: 700,
+            lineHeight: "16px",
+            color: "var(--card-bg)",
+            background: "color-mix(in srgb, var(--navy-900) 62%, transparent)",
+          }}
+        >
+          {photoCount(gallery.length)}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function exerciseDose(e: Pick<PortalExerciseDTO, "sets" | "reps" | "durationSeconds">): string {
   const sets = `${e.sets} ${e.sets === 1 ? "serie" : "series"}`;
   if (e.durationSeconds && e.durationSeconds > 0) {
@@ -97,9 +156,15 @@ export function PortalExerciseList({ data, vertical }: Props) {
           <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
             {s.exercises.map((e, i) => (
               <li key={i} style={{ padding: "12px 16px", borderBottom: "1px solid rgba(15,30,51,0.04)" }}>
-                <div style={{ fontSize: 15, fontWeight: 700 }}>{e.name}</div>
-                <div className="k-mono" style={{ fontSize: 13, color: "var(--sky-700)", marginTop: 2 }}>
-                  {exerciseDose(e)}
+                <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                  <GalleryThumb gallery={e.gallery} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 15, fontWeight: 700 }}>{e.name}</div>
+                    <div className="k-mono" style={{ fontSize: 13, color: "var(--sky-700)", marginTop: 2 }}>
+                      {exerciseDose(e)}
+                    </div>
+                    {e.gallery.length > 0 ? <span className="k-sr-only">{photoCount(e.gallery.length)}</span> : null}
+                  </div>
                 </div>
                 {e.instructions && (
                   <p style={{ fontSize: 14, color: "var(--navy-500)", margin: "6px 0 0", whiteSpace: "pre-line" }}>

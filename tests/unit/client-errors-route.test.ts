@@ -179,6 +179,15 @@ describe("lib/client-error-report", () => {
     expect(scrubTokenPaths(scrubTokenPaths("/invite/abc?t=1"))).toBe("/invite/[token]?t=[token]");
   });
 
+  it("[F1 W2-REV] scrubTokenPaths tapa el código del link público /e/<code> (C-EJ6)", () => {
+    expect(scrubTokenPaths("GET https://x.app/e/abcDEF234xyz?x=1 y /e/otroCodigo12")).toBe(
+      "GET https://x.app/e/[token]?x=1 y /e/[token]"
+    );
+    expect(buildClientErrorPayload(new Error("boom"), "booking", "/e/abcDEF234xyz").path).toBe("/e/[token]");
+    // Un segmento que solo TERMINA en «e» no se toca.
+    expect(scrubTokenPaths("/pacientes/abc/sede/x")).toBe("/pacientes/abc/sede/x");
+  });
+
   it("[HD-5] el payload del boundary sale sin el token de /pagar ni el de la query en mensaje y stack", () => {
     const e = new Error("fetch /pagar/secreto-de-pago falló (?token=xyz)");
     e.stack = "Error: at /portal/vincular?t=abc&x=1";

@@ -8,26 +8,28 @@
  * `tenantId` + `patientId` de `requirePortalPatient`, mismos gates de módulo); una clave de otro paciente, revocada o
  * inventada da el mismo 404.
  *
+ * F1 (EJ-UP, C-EJ11): arriba la galería 4:5 completa (`gallery` del DTO: propios de `ExerciseImage`, globales con su
+ * media, firmadas a 600 s) y el video como bloque aparte debajo; peso y descanso de los compartidos en los chips. La
+ * galería es la única isla de cliente de la página (≤ 2 kB gz, solo CSS para el movimiento: el portal no carga framer)
+ * y se importa ACÁ y no en `treatment-blocks.tsx`, para que no entre al bundle de Tratamiento ni de Ejercicios.
+ *
  * El «‹ Volver» lo pone el header del layout (`clinicBackTarget`: `ejercicios/<id>` → la pestaña Tratamiento).
- * `force-dynamic`: URLs firmadas de 10 min. Server, +0 kB de cliente.
+ * `force-dynamic`: URLs firmadas de 10 min.
  */
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { clinicExercise, portalSignIn } from "@/lib/portal-paths";
 import { portalSessionOfTotal } from "@/lib/portal-copy";
 import { loadTreatmentExercises, resolveTreatmentPatient } from "@/components/portal/treatment/treatment-data";
-import { ExerciseMediaView } from "@/components/portal/treatment/treatment-blocks";
+import { ExerciseGallery } from "@/components/exercise-gallery/gallery";
+import { ExerciseDetail } from "@/components/portal/treatment/treatment-blocks";
 import {
   dayMonth,
-  exerciseChips,
-  instructionSteps,
   parseExerciseKey,
   sessionExerciseRows,
   sharedExerciseRow,
   type TreatmentExerciseRow,
 } from "@/components/portal/treatment/treatment-format";
 import { TREATMENT_COPY as COPY } from "@/components/portal/treatment/treatment-copy";
-import clinic from "@/components/portal/clinic/clinic.module.css";
-import s from "@/components/portal/treatment/treatment.module.css";
 
 export const dynamic = "force-dynamic";
 // Sin el nombre del ejercicio en la pestaña del navegador: queda en el historial (mismo criterio que los documentos).
@@ -67,38 +69,11 @@ export default async function PortalExercisePage({ params }: { params: { slug: s
     foot = COPY.sharedFoot(dayMonth(dto.sharedAt, now));
   }
 
-  const chips = exerciseChips(row);
-  const steps = instructionSteps(row.instructions);
-
   return (
-    <article className={s.detail} data-exercise="">
-      {row.media ? <ExerciseMediaView media={row.media} name={row.name} /> : null}
-      <h1 className={s.detailTitle}>{row.name}</h1>
-      {chips.length > 0 ? (
-        <ul className={s.chips} role="list" aria-label="Indicación">
-          {chips.map((c) => (
-            <li key={c} className={s.chip}>
-              {c}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {steps.length > 0 ? (
-        <section className={`${clinic.card} ${clinic.cardPad}`} aria-label={COPY.howTo}>
-          <h2 className={s.howH}>{COPY.howTo}</h2>
-          {steps.length > 1 ? (
-            <ol className={s.steps}>
-              {steps.map((t, i) => (
-                <li key={i}>{t}</li>
-              ))}
-            </ol>
-          ) : (
-            <p className={s.para}>{steps[0]}</p>
-          )}
-        </section>
-      ) : null}
-      <p className={s.quote}>{COPY.safety}</p>
-      <p className={clinic.tiny}>{foot}</p>
-    </article>
+    <ExerciseDetail
+      row={row}
+      foot={foot}
+      gallery={row.gallery.length > 0 ? <ExerciseGallery images={row.gallery} exerciseName={row.name} /> : null}
+    />
   );
 }

@@ -507,6 +507,15 @@ const nextConfig = {
         source,
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       })),
+      // F1 (EJ-UL, C-EJ6): link público de un ejercicio compartido `/e/<code>` (y su imagen OG). Además del `robots` de la
+      // metadata, el header: lo respetan también los buscadores que no parsean el HTML. Sin `Disallow` en robots.txt a
+      // propósito (el crawler de la vista previa de WhatsApp tiene que poder leer la página). El `Cache-Control` NO va
+      // acá: Next lo pisa en las páginas; la ruta es `force-dynamic` (sale `private, no-cache, no-store, max-age=0,
+      // must-revalidate`) y la OG pone el suyo.
+      {
+        source: "/e/:code*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
       // MB-0b (C-MB5): el navegador revisa /sw.js en cada navegación; sin caché HTTP un deploy nuevo del SW llega en
       // la próxima carga (riesgo «SW viejo pegado», junto con `updateViaCache: "none"` y `skipWaiting`). Va después
       // de las CSP: el índice 0 sigue siendo la global (lo leen los tests de observability/realtime/CSP).

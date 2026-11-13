@@ -178,9 +178,15 @@ li + li > .row::before {
   height: 1px;
   background: var(--line);
 }
-/* Separador después de la miniatura de 64 (16 + 64 + 14), como el prototipo (.ex-row). */
+/* F1 (EJ-UP): la miniatura del ejercicio es 4:5 (56×70), como las fotos que suben los profesionales; todas las filas
+   de ejercicio la usan (con foto, video o ícono) para que los títulos queden alineados. Separador: 16 + 56 + 14. */
 li + li > .row[data-kind="exercise"]::before {
-  left: 94px;
+  left: 86px;
+}
+.row[data-kind="exercise"] .thumb {
+  width: 56px;
+  height: 70px;
+  border-radius: 12px;
 }
 .rowMain {
   display: grid;
@@ -245,6 +251,28 @@ li + li > .row[data-kind="exercise"]::before {
 .thumb svg {
   width: 26px;
   height: 26px;
+}
+/* F1 (EJ-UP): «3 fotos» sobre la miniatura (solo con 2+; el lector la oye por el `k-sr-only` de la fila). */
+.thumbCount {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--navy-900) 62%, transparent);
+  color: var(--card-bg);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  white-space: nowrap;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .thumb[data-media="gallery"] img {
+    transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  a.row:hover .thumb[data-media="gallery"] img {
+    transform: scale(1.05);
+  }
 }
 .play {
   position: relative;

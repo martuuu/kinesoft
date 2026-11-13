@@ -1,0 +1,205 @@
+/*
+ * F1 EJ-UI · recorte 4:5 inline (image-cropper.tsx).
+ *
+ * Reglas del archivo (las fija tests/unit/ej-ui-render.test.tsx):
+ * - TODO lo que anima (transition, animation) vive bajo `@media (prefers-reduced-motion: no-preference)`: con reduced
+ *   motion la foto salta directo a su lugar y el estado final se ve completo.
+ * - `touch-action: none` SOLO en el marco: el resto del Drawer sigue scrolleando con el dedo.
+ * - Solo tokens de app/globals.css (el acento sigue la paleta del consultorio).
+ */
+
+.root {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* El marco: 4:5, tope de 300 px (en 390 px entra entero con el padding del Drawer; en tablet no se agiganta). */
+.frame {
+  position: relative;
+  width: min(100%, 300px);
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--navy-900);
+  box-shadow: var(--shadow-card-lg);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.frame[data-active="true"] {
+  cursor: grabbing;
+}
+.frame[data-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}
+/* El anillo de foco por dentro: el de afuera lo tapa la sombra del marco. */
+.frame:focus-visible {
+  box-shadow: var(--focus-ring), var(--shadow-card-lg);
+}
+
+.image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  max-height: none;
+  transform-origin: 0 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Guía de tercios: aparece mientras se toca (ayuda a centrar a la persona sin estorbar la vista previa). */
+.thirds {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    linear-gradient(to right, transparent calc(33.333% - 0.5px), rgba(255, 255, 255, 0.55) calc(33.333% - 0.5px) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px) calc(66.666% - 0.5px), rgba(255, 255, 255, 0.55) calc(66.666% - 0.5px) calc(66.666% + 0.5px), transparent calc(66.666% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(33.333% - 0.5px), rgba(255, 255, 255, 0.55) calc(33.333% - 0.5px) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px) calc(66.666% - 0.5px), rgba(255, 255, 255, 0.55) calc(66.666% - 0.5px) calc(66.666% + 0.5px), transparent calc(66.666% + 0.5px));
+}
+.frame[data-active="true"] .thirds,
+.frame:focus-visible .thirds {
+  opacity: 1;
+}
+
+/* Esquinas del encuadre: marcan el borde del 4:5 sobre fotos oscuras. */
+.corners {
+  position: absolute;
+  inset: 8px;
+  pointer-events: none;
+  background:
+    linear-gradient(#fff, #fff) top left / 18px 2px no-repeat,
+    linear-gradient(#fff, #fff) top left / 2px 18px no-repeat,
+    linear-gradient(#fff, #fff) top right / 18px 2px no-repeat,
+    linear-gradient(#fff, #fff) top right / 2px 18px no-repeat,
+    linear-gradient(#fff, #fff) bottom left / 18px 2px no-repeat,
+    linear-gradient(#fff, #fff) bottom left / 2px 18px no-repeat,
+    linear-gradient(#fff, #fff) bottom right / 18px 2px no-repeat,
+    linear-gradient(#fff, #fff) bottom right / 2px 18px no-repeat;
+  opacity: 0.85;
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 300px);
+}
+
+.zoomBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--navy-100);
+  background: #fff;
+  color: var(--navy-700);
+  cursor: pointer;
+}
+.zoomBtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 6px;
+  border-radius: 999px;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+.slider:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #fff;
+  border: 2px solid var(--sky-700);
+  box-shadow: var(--shadow-card);
+}
+.slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fff;
+  border: 2px solid var(--sky-700);
+  box-shadow: var(--shadow-card);
+}
+
+.center {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--navy-100);
+  background: #fff;
+  color: var(--navy-700);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.center:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* ── Movimiento (solo si la persona no pidió reducirlo) ─────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  /* Slider, teclas y «Centrar»: la foto se desliza a su lugar. Arrastrando, sin transición (pegada al dedo). */
+  .image {
+    transition: transform var(--dur-fast) var(--ease-out);
+    animation: cropIn var(--dur-slow) var(--ease-out);
+  }
+  .frame[data-active="true"] .image {
+    transition: none;
+  }
+  .thirds {
+    transition: opacity var(--dur-base) var(--ease-out);
+  }
+  .zoomBtn,
+  .center {
+    transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  }
+  .zoomBtn:not(:disabled):active,
+  .center:not(:disabled):active {
+    transform: scale(0.94);
+  }
+}
+
+@keyframes cropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (hover: hover) {
+  .zoomBtn:not(:disabled):hover,
+  .center:not(:disabled):hover {
+    background: var(--sky-50);
+  }
+}

@@ -2,8 +2,14 @@ import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ExerciseMediaType } from "@prisma/client";
-import { getExercise } from "@/lib/exercises";
-import { signExerciseMedia } from "@/lib/exercise-media-internal";
+import { getExercise, listAllTags } from "@/lib/exercises";
+import { signExerciseMedia, youtubeId } from "@/lib/exercise-media-internal";
+import { toGalleryImage } from "@/lib/exercise-images-types";
+import { formatRest, formatWeight } from "@/lib/exercise-link-logic";
+import { ExerciseGallery } from "@/components/exercise-gallery/gallery";
+import { ExerciseEditLauncher } from "./exercise-edit-launcher";
+import type { ExerciseEditorExercise } from "@/components/biblioteca/exercise-editor-drawer";
+import s from "./exercise-detail.module.css";
 import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { Markdown } from "@/components/ui/markdown";
@@ -20,7 +26,23 @@ export const dynamic = "force-dynamic";
  * renderable URL server-side. Degrades gracefully to a rich exercise detail
  * when the article / media are empty.
  */
-export default async function Page({ params }: { params: { slug: string } }) {
+/** Los ids de YouTube son `[A-Za-z0-9_-]`: cualquier otra cosa no se interpola en el `src` del iframe (= portal). */
+const YT_ID = /^[A-Za-z0-9_-]{6,32}$/;
+
+/** F1 (C-EJ1): el video de un PROPIO vive en `Exercise.videoUrl` (canónico); el embed es el nocookie, como el portal. */
+function ownVideoEmbed(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const id = youtubeId(url);
+  return id && YT_ID.test(id) ? `https://www.youtube-nocookie.com/embed/${id}` : null;
+}
+
+export default async function Page({
+  params,
+  searchParams = {},
+}: {
+  params: { slug: string };
+  searchParams?: { editar?: string | string[] };
+}) {
   // VX-Z (B1): el layout y la página se renderizan EN PARALELO; sin el módulo, el layout muestra el muro o redirige,
   // pero la página igual corría sus queries (y `assertModule` tiraba). Mismo veredicto que el layout (actor cacheado).
   if ((await moduleWall("ejercicios")) !== "ok") return null;
@@ -28,6 +50,8 @@ export default async function Page({ params }: { params: { slug: string } }) {
   if (!(await clinicalSurfaceAllowed())) return null;
   const ex = await getExercise(params.slug);
   if (!ex) notFound();
+  // F1 EJ-UE: las sugerencias de etiquetas solo hacen falta para el editor (C-EJ3: `canEdit`).
+  const tagSuggestions = ex.canEdit ? await listAllTags() : [];
 
   // Resolve every media row to a renderable src (embed URL / signed URL /
   // null in dev-stub). Keeps ordering; nulls fall back to a placeholder.
@@ -63,11 +87,44 @@ export default async function Page({ params }: { params: { slug: string } }) {
       </Tag>,
     );
   }
+  // F1 (C-EJ5): peso y descanso por defecto de un propio (se precargan al compartir).
+  const weight = formatWeight(ex.defaultWeightGrams);
+  if (weight) chips.push(<Tag key="w" tone="soft">{weight}</Tag>);
+  const rest = formatRest(ex.defaultRestSeconds);
+  if (rest) chips.push(<Tag key="r" tone="soft">Descanso {rest}</Tag>);
   if (ex.article?.focus) chips.push(<Tag key="focus" tone="soft">Enfoque: {ex.article.focus}</Tag>);
   if (ex.article?.readingMinutes != null) {
     chips.push(<Tag key="read" tone="soft">{ex.article.readingMinutes} min de lectura</Tag>);
   }
   if (isManual) chips.push(<Tag key="man" tone="lime">Maniobra</Tag>);
+  if (ex.isPrivate) chips.push(<Tag key="own" tone="sky">Propio</Tag>);
+
+  // F1 EJ-UE: lo que el editor necesita (la fila cacheada + el token del CAS fresco). Las etiquetas de disciplina se
+  // dejan afuera: las cura Plataforma y `updateOwnExercise` no las toca.
+  const editor: ExerciseEditorExercise | null = ex.canEdit
+    ? {
+        id: ex.id,
+        slug: ex.slug,
+        kind: ex.kind,
+        version: ex.version,
+        name: ex.name,
+        description: ex.description,
+        difficulty: ex.difficulty,
+        defaultSets: ex.defaultSets,
+        defaultReps: ex.defaultReps,
+        equipment: ex.equipment,
+        muscleGroups: ex.muscleGroups,
+        cues: ex.cues,
+        instructions: ex.instructions,
+        videoUrl: ex.videoUrl,
+        defaultWeightGrams: ex.defaultWeightGrams,
+        defaultRestSeconds: ex.defaultRestSeconds,
+        tags: ex.tags.filter((t) => t.tag.kind !== "DISCIPLINE").map((t) => ({ slug: t.tag.slug, label: t.tag.label })),
+      }
+    : null;
+  const openEditor = editor !== null && [searchParams.editar].flat().includes("fotos");
+  const gallery = ex.images.map(toGalleryImage);
+  const ownVideo = ex.isPrivate ? ownVideoEmbed(ex.videoUrl) : null;
 
   return (
     <div style={{ maxWidth: 820, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
@@ -81,11 +138,51 @@ export default async function Page({ params }: { params: { slug: string } }) {
       {/* 2. Header */}
       {/* PF1.2 (C-PF5.3): encabezado con `PageHeader`; los chips de la ficha van debajo. */}
       <div>
-        <PageHeader eyebrow={isManual ? "Terapia manual" : "Biblioteca de ejercicios"} title={title} description={subtitle ?? undefined} />
+        <PageHeader
+          eyebrow={isManual ? "Terapia manual" : "Biblioteca de ejercicios"}
+          title={title}
+          description={subtitle ?? undefined}
+          actions={
+            editor ? (
+              <ExerciseEditLauncher exercise={editor} images={ex.editorImages} tagSuggestions={tagSuggestions} openOnLoad={openEditor} />
+            ) : undefined
+          }
+        />
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 14 }}>{chips}</div>
       </div>
 
-      {/* 3. Media */}
+      {/* 3. F1: fotos 4:5 (galería, C-EJ11) y, aparte y debajo, el video de YouTube del propio. */}
+      {(gallery.length > 0 || ownVideo) && (
+        <section className={s.media} aria-label="Fotos y video">
+          <ExerciseGallery images={gallery} exerciseName={ex.name} />
+          {ownVideo && (
+            <div>
+              <p className={s.videoLabel}>Video</p>
+              <div className={s.video}>
+                <iframe
+                  src={ownVideo}
+                  title={`Video: ${ex.name}`}
+                  loading="lazy"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+      {/* W2-REV: montada siempre (solo la invitación depende de «sin fotos»): ver `cta` en el launcher. */}
+      {editor && (
+        <ExerciseEditLauncher
+          exercise={editor}
+          images={ex.editorImages}
+          tagSuggestions={tagSuggestions}
+          variant="photos"
+          cta={ex.editorImages.length === 0}
+        />
+      )}
+
+      {/* 3b. Media del catálogo global (Plataforma) */}
       {media.length > 0 && (
         <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <SectionLabel>Media</SectionLabel>

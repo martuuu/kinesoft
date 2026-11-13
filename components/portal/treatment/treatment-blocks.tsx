@@ -3,6 +3,11 @@
  * ejercicio, el vacío y el error. Server components sin estado: cero JS de cliente (presupuesto del portal ≤ 125 kB);
  * el único `<Link>` es el de Next, que el portal ya carga.
  *
+ * F1 (EJ-UP): la fila del ejercicio muestra la primera foto 4:5 de la galería con la insignia «N fotos», y el detalle
+ * (`ExerciseDetail`) pone la galería arriba y el video como bloque aparte debajo (C-EJ11). La galería (`"use client"`,
+ * ≤ 2 kB gz) NO se importa acá: llega como `gallery` desde la página del detalle. Un client component importado por este
+ * módulo entraría al bundle de TODAS las pages que usan las filas (Tratamiento, Ejercicios), aunque no lo pinten.
+ *
  * Nada de evoluciones ni de historia clínica: acá solo llegan DTOs de allow-list (`PortalPlanDTO` sin notas,
  * `PortalExerciseDTO`/`PortalSharedExerciseDTO` sin notas del profesional, `PortalDocumentListItem` = título y fechas).
  */
@@ -17,8 +22,11 @@ import clinic from "@/components/portal/clinic/clinic.module.css";
 import { IconChevronRight, IconDumbbell, IconPlay } from "./icons";
 import {
   dayMonth,
+  exerciseChips,
   exerciseSubtitle,
+  instructionSteps,
   isRecentlyShared,
+  photoCountLabel,
   planSummary,
   sessionsDoneTail,
   unscheduledNote,
@@ -96,7 +104,20 @@ export function PlanCard({
 
 // ─── Ejercicios ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function Thumb({ media }: { media: ExerciseMedia }) {
+function Thumb({ media, gallery }: Pick<TreatmentExerciseRow, "media" | "gallery">) {
+  const first = gallery[0];
+  if (first) {
+    return (
+      <span className={s.thumb} data-media="gallery" aria-hidden="true">
+        {/* La primera foto 4:5 de la galería (URL firmada, 10 min: next/image la cachearía). `alt=""`: el nombre ya
+            está en la fila y la cantidad la dice `photoCountLabel` en texto para lectores. width/height reales: el
+            navegador reserva la proporción antes de bajarla. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={first.url} width={first.width} height={first.height} alt="" loading="lazy" decoding="async" />
+        {gallery.length > 1 ? <span className={s.thumbCount}>{photoCountLabel(gallery.length)}</span> : null}
+      </span>
+    );
+  }
   if (!media) {
     return (
       <span className={s.thumb} data-media="none" aria-hidden="true">
@@ -141,13 +162,16 @@ export function ExerciseList({
       <ul className={s.list} role="list">
         {rows.map((r) => {
           const sub = exerciseSubtitle(r);
+          const photos = r.gallery.length;
           return (
             <li key={r.key}>
               <Link href={clinicExercise(slug, r.key)} className={s.row} data-kind="exercise">
-                <Thumb media={r.media} />
+                <Thumb media={r.media} gallery={r.gallery} />
                 <span className={s.rowMain}>
                   <span className={s.rowTitle}>{r.name}</span>
                   {sub ? <span className={s.rowSub}>{sub}</span> : null}
+                  {/* La miniatura es decorativa (aria-hidden): la cantidad de fotos se dice en texto. */}
+                  {photos > 0 ? <span className="k-sr-only">{`${sub ? ", " : ""}${photoCountLabel(photos)}`}</span> : null}
                 </span>
                 <IconChevronRight className={s.chev} />
               </Link>
@@ -188,6 +212,60 @@ export function ExerciseMediaView({ media, name }: { media: NonNullable<Exercise
       {/* eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage (10 min) */}
       <img src={media.url} alt={name} decoding="async" />
     </div>
+  );
+}
+
+/**
+ * F1 (EJ-UP) · Detalle de un ejercicio del portal. Orden (C-EJ11):
+ *   - con fotos: galería arriba → título y chips (dosis, peso, descanso, frecuencia) → el video como bloque aparte
+ *     debajo → «Cómo se hace». El título va antes del video para que el paciente sepa qué mira sin bajar dos medios;
+ *   - sin fotos: como antes de F1 (el video o la imagen arriba, después el título).
+ * `gallery` es el `<ExerciseGallery>` ya armado por la página (ver la cabecera: no se importa acá); `null` = sin fotos.
+ */
+export function ExerciseDetail({
+  row,
+  foot,
+  gallery,
+}: {
+  row: TreatmentExerciseRow;
+  foot: string;
+  gallery: ReactNode;
+}) {
+  const chips = exerciseChips(row);
+  const steps = instructionSteps(row.instructions);
+  const hasGallery = row.gallery.length > 0 && gallery != null;
+  const media = row.media ? <ExerciseMediaView media={row.media} name={row.name} /> : null;
+  return (
+    <article className={s.detail} data-exercise="" data-gallery={hasGallery ? "" : undefined}>
+      {hasGallery ? gallery : media}
+      <h1 className={s.detailTitle}>{row.name}</h1>
+      {chips.length > 0 ? (
+        <ul className={s.chips} role="list" aria-label="Indicación">
+          {chips.map((c) => (
+            <li key={c} className={s.chip}>
+              {c}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {hasGallery ? media : null}
+      {steps.length > 0 ? (
+        <section className={`${clinic.card} ${clinic.cardPad}`} aria-label={COPY.howTo}>
+          <h2 className={s.howH}>{COPY.howTo}</h2>
+          {steps.length > 1 ? (
+            <ol className={s.steps}>
+              {steps.map((t, i) => (
+                <li key={i}>{t}</li>
+              ))}
+            </ol>
+          ) : (
+            <p className={s.para}>{steps[0]}</p>
+          )}
+        </section>
+      ) : null}
+      <p className={s.quote}>{COPY.safety}</p>
+      <p className={clinic.tiny}>{foot}</p>
+    </article>
   );
 }
 

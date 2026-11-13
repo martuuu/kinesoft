@@ -417,7 +417,7 @@ describe("[PP-INT-W4-2] Referrer-Policy de la gestión del invitado en next.conf
   /** Valor efectivo como lo resuelve Next 14 (`resolve-routes`: por clave, gana la última entrada que matchea). */
   function effective(rules: Rule[], path: string, key: string): string | undefined {
     const toRe = (src: string) =>
-      new RegExp(`^${src.replace("/(.*)", "/.*").replace(/:path\*/g, ".*").replace(/:[a-z]+/g, "[^/]+")}$`);
+      new RegExp(`^${src.replace("/(.*)", "/.*").replace(/:[a-z]+\*/g, ".*").replace(/:[a-z]+/g, "[^/]+")}$`);
     let v: string | undefined;
     for (const r of rules) if (toRe(r.source).test(path)) v = r.headers.find((h) => h.key === key)?.value ?? v;
     return v;

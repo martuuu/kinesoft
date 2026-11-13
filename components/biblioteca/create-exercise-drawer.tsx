@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -9,6 +10,14 @@ import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { createExercise, ensureTag } from "@/lib/exercises";
 import tapStyles from "@/components/biblioteca/biblioteca.module.css";
+import {
+  EXERCISE_FORM_COPY,
+  ExerciseDefaultsFields,
+  ExerciseVideoField,
+  readExerciseDefaults,
+  videoFieldState,
+} from "@/components/biblioteca/exercise-editor-drawer";
+import s from "@/components/biblioteca/exercise-editor-drawer.module.css";
 
 /**
  * [PF1.2-planes-bib] Alta de ejercicio / maniobra propia.
@@ -17,6 +26,11 @@ import tapStyles from "@/components/biblioteca/biblioteca.module.css";
  * cada campo con el contorno de foco apagado). AGENTS §5: los formularios de carga van en `Drawer` con dirty-guard, con
  * `FormField` (44 px, foco de `.k-input`). Vive en su archivo para que la página lo baje con `next/dynamic` recién al
  * abrirlo (C-PF2): arrastra `TagCombobox` y las actions de alta.
+ *
+ * F1 EJ-UE: suma el video de YouTube (validado en vivo, C-EJ1) y el peso y descanso por defecto (C-EJ5; solo
+ * ejercicios: una maniobra no se comparte con peso). Las fotos NO van en el alta: se suben contra un ejercicio que ya
+ * existe (la clave de Storage lleva su id, C-EJ2). Por eso, al crear, el Drawer no se cierra: muestra «Listo» y ofrece
+ * seguir con «Agregar fotos», que abre el editor del ejercicio nuevo en su detalle (`?editar=fotos`).
  */
 export function CreateExerciseDrawer({
   tags,
@@ -33,9 +47,18 @@ export function CreateExerciseDrawer({
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [availableTags, setAvailableTags] = useState(tags);
   const formRef = useRef<HTMLFormElement>(null);
-  const { dirty, onFormInput } = useFormDirty(formRef, { tags: selectedTags });
+  const [video, setVideo] = useState("");
+  const [weight, setWeight] = useState("");
+  const [rest, setRest] = useState("");
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  /** El alta salió: el Drawer pasa a «Listo» con el paso siguiente (fotos). */
+  const [created, setCreated] = useState<{ slug: string; name: string } | null>(null);
+  const router = useRouter();
+  // `rest` en `extra`: los chips rápidos lo cambian sin un `input` que burbujee hasta el form.
+  const { dirty, onFormInput } = useFormDirty(formRef, { tags: selectedTags, rest });
   const manual = kind === "MANUAL_THERAPY";
   const noun = manual ? "maniobra" : "ejercicio";
+  const fieldError = (k: string): string | undefined => localErrors[k] ?? save.fieldErrors?.[k]?.[0];
 
   const onCreateTag = async (label: string) => {
     const created = await ensureTag(label, "GOAL");
@@ -46,6 +69,17 @@ export function CreateExerciseDrawer({
   const submit = (form: FormData) => {
     if (save.busy) return;
     save.clearError();
+    // Video, peso y descanso se validan ACÁ (mismas reglas que el server) para marcar el campo sin ir a la red.
+    const videoState = videoFieldState(video);
+    const defaults = manual
+      ? ({ ok: true, defaultWeightGrams: null, defaultRestSeconds: null } as const)
+      : readExerciseDefaults({ weight, rest });
+    const errs: Record<string, string> = {};
+    if (videoState.tone === "error") errs.videoUrl = videoState.message;
+    if (!defaults.ok) Object.assign(errs, defaults.fieldErrors);
+    setLocalErrors(errs);
+    if (!defaults.ok || videoState.tone === "error") return;
+    const name = String(form.get("name") ?? "").trim();
     void save
       .run(
         () =>
@@ -61,20 +95,63 @@ export function CreateExerciseDrawer({
             instructions: String(form.get("instructions") ?? "") || undefined,
             tagSlugs: selectedTags,
             kind,
+            videoUrl: videoState.url,
+            defaultWeightGrams: defaults.defaultWeightGrams,
+            defaultRestSeconds: defaults.defaultRestSeconds,
           }),
-        { key: "create", success: manual ? "Maniobra creada" : "Ejercicio creado" }
+        // Sin toast: el Drawer queda abierto con la confirmación «Listo» (más visible que un toast, y trae el paso
+        // siguiente).
+        { key: "create" }
       )
       .then((out) => {
         // EV2-Z (PF-0d): `createExercise` revalida /biblioteca y /terapia-manual (+ tags): la lista nueva llega por
         // props (re-render (a)), sin segundo render.
-        if (out.kind === "ok") onClose();
+        if (out.kind === "ok") setCreated({ slug: out.data.slug, name });
       });
   };
+
+  const goToPhotos = () => {
+    if (!created) return;
+    onClose();
+    router.push(`/biblioteca/${encodeURIComponent(created.slug)}?editar=fotos`);
+  };
+
+  if (created) {
+    return (
+      <Drawer open onClose={onClose} title={manual ? "Nueva maniobra" : "Nuevo ejercicio"} width={560}>
+        <div className={`${s.done} ${tapStyles.tapScope}`} role="status">
+          <div className={s.doneFan} aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+          <p className={s.doneTitle}>{`«${created.name}» ya está en tu biblioteca`}</p>
+          <p className={s.doneText}>
+            Sumale fotos verticales con cada paso: tus pacientes las van a ver en el portal y en el link que les compartas.
+          </p>
+          <div className={s.doneActions}>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Listo
+            </Button>
+            <Button type="button" variant="primary" onClick={goToPhotos} autoFocus>
+              Agregar fotos
+            </Button>
+          </div>
+        </div>
+      </Drawer>
+    );
+  }
 
   return (
     <Drawer open onClose={onClose} title={manual ? "Nueva maniobra" : "Nuevo ejercicio"} dirty={dirty} width={560}>
       <form ref={formRef} action={submit} onInput={onFormInput} onChange={onFormInput} className={tapStyles.tapScope} style={{ display: "grid", gap: 12 }}>
-        <FormField label="Nombre" name="name" required placeholder={manual ? "Movilización de rótula" : "Sentadilla búlgara"} />
+        <FormField
+          label="Nombre"
+          name="name"
+          required
+          placeholder={manual ? "Movilización de rótula" : "Sentadilla búlgara"}
+          error={fieldError("name")}
+        />
         <FormField label="Grupo muscular" name="muscleGroups" placeholder="Cuádriceps, glúteo" />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 10 }}>
           <FormField label="Series" name="defaultSets" type="number" min={1} max={10} defaultValue={3} />
@@ -84,6 +161,19 @@ export function CreateExerciseDrawer({
         <FormField label="Equipo" name="equipment" placeholder="Banda, foam roller" />
         <FormField label="Descripción" name="description" as="textarea" rows={3} />
         <FormField label="Indicaciones para el paciente" name="cues" as="textarea" rows={2} />
+        <ExerciseVideoField value={video} onChange={setVideo} error={fieldError("videoUrl")} />
+        {!manual && (
+          <div className={s.section}>
+            <p className={s.sectionHint}>{EXERCISE_FORM_COPY.defaultsHint}</p>
+            <ExerciseDefaultsFields
+              weight={weight}
+              onWeight={setWeight}
+              rest={rest}
+              onRest={setRest}
+              errors={{ defaultWeightGrams: fieldError("defaultWeightGrams"), defaultRestSeconds: fieldError("defaultRestSeconds") }}
+            />
+          </div>
+        )}
         <div className="k-field">
           <span className="k-label">Etiquetas</span>
           <TagCombobox

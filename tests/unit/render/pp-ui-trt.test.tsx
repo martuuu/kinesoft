@@ -130,8 +130,10 @@ const EXERCISES = {
           durationSeconds: null,
           instructions: "1. Acostate boca arriba.\n2. Subí la cadera.\n3. Bajá despacio.",
           media: { kind: "youtube" as const, url: "https://www.youtube-nocookie.com/embed/abcDEF12345" },
+          // F1 (EJ-PORT): el DTO del portal trae la galería 4:5 aparte de `media` (que queda para el video).
+          gallery: [],
         },
-        { name: "Sentadilla en la pared", sets: 3, reps: 1, durationSeconds: 30, instructions: null, media: null },
+        { name: "Sentadilla en la pared", sets: 3, reps: 1, durationSeconds: 30, instructions: null, media: null, gallery: [] },
       ],
     },
   ],
@@ -147,6 +149,10 @@ const SHARED = [
     frequency: "antes de caminar",
     instructions: "Con la banda en el antepié, llevá la punta hacia vos.",
     media: { kind: "image" as const, url: "https://storage.test/exercise-media/global/tobillo.png?ttl=600" },
+    // F1 (EJ-PORT): galería aparte y peso/descanso del compartido (nulos: este fixture fija lo de antes de F1).
+    gallery: [],
+    weightGrams: null,
+    restSeconds: null,
     sharedAt: iso(now - 1 * DAY),
   },
 ];

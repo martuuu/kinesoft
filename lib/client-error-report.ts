@@ -66,8 +66,10 @@ export type ClientErrorPayload = {
 
 /**
  * Tokens que viajan en la URL y se tapan acá (cliente y server) en paths, mensajes y stacks:
- *   - en el PATH: invitación (`/invite/<token>`) y link de pago de la seña (`/pagar/<token>`, T5). `redact()` cubre
- *     claves de objetos, no segmentos de ruta;
+ *   - en el PATH: invitación (`/invite/<token>`), link de pago de la seña (`/pagar/<token>`, T5) y link público de un
+ *     ejercicio compartido (`/e/<code>`, F1 C-EJ6 «nunca se loguea el código»: el boundary de `(booking)` reporta el
+ *     pathname y `perfRoute` no lo colapsa, son 12 caracteres). `redact()` cubre claves de objetos, no segmentos de
+ *     ruta;
  *   - en la QUERY (HD-5): `?t=` (vínculo del portal, `/portal/vincular?t=`), `?token=`, `?token_hash=`
  *     (`/auth/confirm`) y `?code=` (PKCE de `/auth/callback`). Solo el valor: el nombre del parámetro queda para saber
  *     qué pantalla era. Un `?at=`/`?zipcode=` no matchea (el nombre tiene que empezar justo después de `?`/`&`).
@@ -75,7 +77,7 @@ export type ClientErrorPayload = {
  */
 export function scrubTokenPaths(s: string): string {
   return s
-    .replace(/\/(invite|pagar)\/[^/\s?#"'`)]+/g, "/$1/[token]")
+    .replace(/\/(invite|pagar|e)\/[^/\s?#"'`)]+/g, "/$1/[token]")
     .replace(/([?&](t|token|token_hash|code)=)[^&#\s]+/g, "$1[token]");
 }
 

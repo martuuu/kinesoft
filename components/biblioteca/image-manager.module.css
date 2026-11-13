@@ -1,0 +1,655 @@
+/*
+ * F1 EJ-UI · gestor de fotos 4:5 (image-manager.tsx), dentro del Drawer del ejercicio.
+ *
+ * Reglas del archivo (las fija tests/unit/ej-ui-render.test.tsx):
+ * - TODO lo que anima en CSS (transition, animation, transform de hover) vive bajo
+ *   `@media (prefers-reduced-motion: no-preference)`. El reorden y la entrada de las miniaturas los anima framer (`m` +
+ *   `layout`), que con `MotionConfig reducedMotion="user"` (UIProviders) los pone directo en su lugar.
+ * - `touch-action: none` SOLO en el asa de arrastre: la foto entera sigue scrolleando el Drawer con el dedo.
+ * - Solo tokens de app/globals.css (el acento sigue la paleta del consultorio).
+ * - Grilla `auto-fill` de mínimo 96 px: 3 columnas en 390 px, 4 en el Drawer de escritorio/tablet. Sin media queries.
+ */
+
+.root {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* ── Encabezado ───────────────────────────────────────────────────────────────────────────────────────────── */
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.headText {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.count {
+  justify-self: start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--sky-100);
+  color: var(--sky-800);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.count[data-full="true"] {
+  background: var(--lime-100);
+  color: var(--lime-700);
+}
+.formats {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--navy-500);
+}
+
+/* El <input type="file"> es el control real (un solo tab stop, el label visible tiene cara de botón), como en
+   «Tu foto» de Configuración (photo-section.module.css). */
+.input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+}
+.addWrap,
+.emptyWrap {
+  position: relative;
+  display: inline-flex;
+}
+.emptyWrap {
+  display: flex;
+}
+.addLabel {
+  cursor: pointer;
+  gap: 6px;
+}
+.input:focus-visible + .addLabel,
+.input:focus-visible + .empty {
+  box-shadow: var(--focus-ring);
+}
+.input:disabled + .addLabel,
+.input:disabled + .empty {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* ── Avisos de la selección ──────────────────────────────────────────────────────────────────────────────── */
+
+.notes {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-fg);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.notes ul {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.notesClose,
+.iconBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px -6px -6px 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* ── Vacío: el área entera es el botón (y recibe fotos arrastradas desde la compu) ───────────────────────── */
+
+.empty {
+  flex: 1 1 auto;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 22px 16px 20px;
+  border-radius: var(--r-md);
+  border: 1.5px dashed var(--sky-300);
+  background: var(--sky-50);
+  color: var(--navy-700);
+  text-align: center;
+  cursor: pointer;
+}
+.emptyFrames {
+  position: relative;
+  width: 96px;
+  height: 64px;
+}
+.emptyFrames span {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 44px;
+  height: 55px;
+  margin-left: -22px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1.5px solid var(--sky-200);
+  box-shadow: var(--shadow-card);
+}
+.emptyFrames span:nth-child(1) {
+  transform: translateX(-26px) rotate(-8deg);
+}
+.emptyFrames span:nth-child(2) {
+  z-index: 1;
+  background: var(--sky-100);
+  border-color: var(--sky-400);
+}
+.emptyFrames span:nth-child(3) {
+  transform: translateX(26px) rotate(8deg);
+}
+.emptyCta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--sky-700);
+}
+.emptyText {
+  max-width: 320px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--navy-500);
+}
+.root[data-drop="true"] .empty,
+.root[data-drop="true"] .grid {
+  background: var(--sky-100);
+  border-color: var(--sky-700);
+}
+
+/* ── Panel (recorte de una de la bandeja, o epígrafe/orden/borrar de una subida) ─────────────────────────── */
+
+.panel {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: #fff;
+  border: 1px solid var(--navy-100);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.panelTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--navy-900);
+}
+.iconBtn {
+  margin: -6px -6px -6px 0;
+  color: var(--navy-500);
+}
+.panelActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.panelActions :global(.k-btn) {
+  gap: 4px;
+}
+.spacer {
+  flex: 1 1 auto;
+}
+.panelError {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  font-size: 13px;
+}
+.panelHint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+.danger {
+  color: var(--danger-fg);
+}
+.cropSkeleton {
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: min(100%, 300px);
+  aspect-ratio: 4 / 5;
+  border-radius: var(--r-md);
+  background: var(--sky-50);
+  color: var(--navy-500);
+  font-size: 13px;
+}
+
+.caption {
+  min-width: 0;
+}
+.captionHint {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+.captionCount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Bandeja ──────────────────────────────────────────────────────────────────────────────────────────────── */
+
+.tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--sky-50);
+  border: 1px solid var(--sky-100);
+}
+.trayText {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--navy-500);
+}
+.trayText strong {
+  color: var(--navy-900);
+  font-variant-numeric: tabular-nums;
+}
+.trayError {
+  color: var(--danger-fg);
+}
+.trayActions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* ── Grilla ───────────────────────────────────────────────────────────────────────────────────────────────── */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--r-md);
+}
+
+.tile {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  border-radius: 12px;
+  min-width: 0;
+  /* Arrastrar con el mouse no selecciona texto ni el epígrafe de la miniatura. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tile[data-dragging="true"] {
+  z-index: 3;
+}
+
+.tileBody {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  background: var(--sky-50);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.tileBody:disabled {
+  cursor: default;
+}
+.tile[data-selected="true"] .tileBody {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--sky-700), var(--shadow-card);
+}
+.tile[data-dragging="true"] .tileBody {
+  box-shadow: var(--shadow-card-lg);
+  cursor: grabbing;
+}
+.tileBody:focus-visible {
+  box-shadow: var(--focus-ring), var(--shadow-card);
+}
+
+.thumb,
+.thumbBox {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.thumb {
+  object-fit: cover;
+  -webkit-user-drag: none;
+}
+.thumbBox {
+  overflow: hidden;
+}
+.localThumb {
+  position: absolute;
+  max-width: none;
+  max-height: none;
+  pointer-events: none;
+}
+
+.badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--navy-900);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+.tileCaption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 18px 8px 6px;
+  background: linear-gradient(to top, rgba(15, 30, 51, 0.78), rgba(15, 30, 51, 0));
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Asa de arrastre: el único lugar con `touch-action: none` (con el dedo se arrastra desde acá). */
+.handle {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--navy-700);
+  box-shadow: var(--shadow-card);
+  cursor: grab;
+  touch-action: none;
+}
+.handle[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.tile[data-dragging="true"] .handle {
+  cursor: grabbing;
+}
+
+/* url === "": la imagen existe pero no se pudo firmar. */
+.missing {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 8px 8px 40px;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: center;
+}
+.missingDelete {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--danger-border);
+  background: #fff;
+  color: var(--danger-fg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.missingDelete:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* ── Miniaturas de la bandeja ─────────────────────────────────────────────────────────────────────────────── */
+
+/* Lista para subir: borde punteado (todavía no está guardada). */
+.pendingTile .tileBody {
+  outline: 2px dashed var(--sky-400);
+  outline-offset: -2px;
+}
+.pendingTile[data-status="error"] .tileBody,
+.pendingTile[data-status="invalid"] .tileBody {
+  outline-color: var(--danger-border);
+}
+.pendingTile[data-status="queued"] .thumbBox {
+  opacity: 0.55;
+}
+
+.reading {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, var(--sky-50) 30%, var(--sky-100) 50%, var(--sky-50) 70%);
+  background-size: 300% 100%;
+}
+
+.statusPill {
+  position: absolute;
+  left: 6px;
+  bottom: 10px;
+  max-width: calc(100% - 12px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--navy-700);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-card);
+}
+.pendingTile[data-status="error"] .statusPill,
+.pendingTile[data-status="invalid"] .statusPill {
+  color: var(--danger-fg);
+}
+.pendingTile[data-status="invalid"] .statusPill {
+  display: none;
+}
+
+/* Progreso por foto: en espera 0, preparando ~35 %, subiendo ~85 % (la action no informa bytes; la última parte
+   la completa el cambio a miniatura subida). */
+.progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.6);
+  opacity: 0;
+}
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--sky-700);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+.progress[data-phase="queued"],
+.progress[data-phase="preparing"],
+.progress[data-phase="uploading"] {
+  opacity: 1;
+}
+.progress[data-phase="preparing"] span {
+  transform: scaleX(0.35);
+}
+.progress[data-phase="uploading"] span {
+  transform: scaleX(0.85);
+}
+
+.remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--navy-700);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+}
+
+/* ── Movimiento (solo si la persona no pidió reducirlo) ─────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  .tileBody {
+    transition: box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  }
+  .tileBody:not(:disabled):active {
+    transform: scale(0.97);
+  }
+  .progress {
+    transition: opacity var(--dur-base) var(--ease-out);
+  }
+  .progress span {
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+  /* Subiendo: avanza despacio hasta el 85 % (no se queda clavada aunque la red tarde). */
+  .progress[data-phase="uploading"] span {
+    transition: transform 2.4s cubic-bezier(0.1, 0.6, 0.3, 1);
+  }
+  .pendingTile[data-status="uploading"] .thumbBox::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.35) 50%, transparent 65%);
+    background-size: 300% 100%;
+    animation: shimmer 1.2s linear infinite;
+  }
+  .reading {
+    animation: shimmer 1.2s linear infinite;
+  }
+  .emptyFrames span {
+    transition: transform var(--dur-slow) var(--ease-out);
+  }
+  .empty:hover .emptyFrames span:nth-child(1),
+  .input:focus-visible + .empty .emptyFrames span:nth-child(1) {
+    transform: translateX(-32px) rotate(-12deg);
+  }
+  .empty:hover .emptyFrames span:nth-child(2),
+  .input:focus-visible + .empty .emptyFrames span:nth-child(2) {
+    transform: translateY(-4px);
+  }
+  .empty:hover .emptyFrames span:nth-child(3),
+  .input:focus-visible + .empty .emptyFrames span:nth-child(3) {
+    transform: translateX(32px) rotate(12deg);
+  }
+  .empty,
+  .grid {
+    transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+@media (hover: hover) {
+  .tileBody:not(:disabled):hover {
+    box-shadow: var(--shadow-card-lg);
+  }
+  .tile[data-selected="true"] .tileBody:hover {
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--sky-700), var(--shadow-card-lg);
+  }
+  .notesClose:hover,
+  .iconBtn:hover {
+    background: rgba(15, 30, 51, 0.06);
+  }
+}

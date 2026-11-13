@@ -51,11 +51,13 @@ const UI_PROVIDER_MOUNTS = [
 
 // ── C-F3.7: ratchet. Medido el 15-oct después de F-d (20 con `motion`, 26 con framer) y regrabado en PF1-Z (16-oct):
 // `motion` = 0 (C-PF1.3, con `LazyMotion strict`) y 21 importadores reales (`m`, `AnimatePresence`, tipos). Si un
-// número baja, se baja acá (nunca se sube). ──
+// número baja, se baja acá (nunca se sube). 22 en F1 W2 (EJ-UI): `components/biblioteca/image-manager.tsx` reordena
+// las fotos con `m` + `layout` + `drag` (F1 §A.1); es workspace, se carga con `next/dynamic` al abrir el editor y
+// ninguna superficie pública lo alcanza (lo afirma este mismo test). ──
 /** Archivos que importan el componente `motion` (pesado: trae sus features) de framer-motion. */
 const MOTION_COMPONENT_IMPORTERS_MAX = 0;
 /** Archivos que importan cualquier cosa de framer-motion (incluye `m`, `LazyMotion`, tipos). */
-const FRAMER_IMPORTERS_MAX = 21;
+const FRAMER_IMPORTERS_MAX = 22; // F1 EJ-UI: image-manager.tsx (reorden m + layout)
 
 const SOURCE_DIRS = ["app", "components", "lib", "hooks"];
 
@@ -97,6 +99,8 @@ const COMPONENT_ENTRY_DIRS = [
   // [EJ-GAL] Galería 4:5 de los ejercicios (F1 §A.2, C-EJ10): la montan el portal y el link público `/e/<code>`.
   // Solo CSS + `<dialog>`: si importara framer, `lib/motion*`, Drawer, Modal o Toast, los arrastraría a las dos.
   "components/exercise-gallery",
+  // [EJ-UL] Vista del link público `/e/<code>` (F1 C-EJ10): server + isla «Imprimir»; sin framer ni overlays.
+  "components/exercise-link",
 ];
 const SINGLE = ["app/page.tsx", "app/not-found.tsx", "app/global-error.tsx", "app/error.tsx"];
 

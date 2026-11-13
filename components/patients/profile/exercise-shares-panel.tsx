@@ -14,8 +14,18 @@
  *
  * Diferido con `next/dynamic` desde el perfil: zod (schema de la prescripción), el Drawer y la búsqueda no entran al
  * first load de `/pacientes/[id]`.
+ *
+ * F1 EJ-US (W2; C-EJ5, C-EJ6, §A.4):
+ * - Peso (kg con coma, paso 0,5) y descanso (s) en la indicación. Al compartir se PRECARGAN los defaults del ejercicio
+ *   elegido (mientras no se toquen esos campos) y se mandan SIEMPRE las dos claves: el server solo precarga si la clave
+ *   falta, y «vacío» tiene que llegar como `null` (= sin peso / sin descanso).
+ * - Sección «Compartir» (`exercise-share-ways.tsx`) en el cajón del compartido: portal, link, WhatsApp, «Compartir…»,
+ *   abrir, imprimir, regenerar y desactivar. Al compartir uno nuevo el cajón NO se cierra: pasa a ese compartido y baja
+ *   a «Compartir» (lo siguiente que se hace casi siempre es mandárselo).
+ * - La fila suma «Link activo» y «Enviar» (abre el cajón directo en «Compartir»). «Quitar» avisa que el link también
+ *   se apaga (EJ-XS lo limpia en el mismo UPDATE de la revocación).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
@@ -23,6 +33,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Tag } from "@/components/ui/tag";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
+import { usePrefersReducedMotion } from "@/components/layout/ui-prefs-context";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { listExercises } from "@/lib/exercises";
 import type { ExerciseRow } from "@/lib/exercises-types";
@@ -33,14 +44,19 @@ import {
   updateExerciseSharePrescription,
 } from "@/lib/patient-exercise-shares";
 import { EXERCISE_SHARE_LIMITS, type StaffExerciseShareDTO } from "@/lib/exercise-share-types";
+import { formatRest } from "@/lib/exercise-link-logic";
 import { Grid2, Section } from "./ui";
 import {
   EXERCISE_SHARES_COPY as COPY,
-  prescriptionFromForm,
+  EXERCISE_SHARE_WAYS_COPY as WAYS_COPY,
+  WEIGHT_KG_FIELD,
+  exerciseDefaultsNote,
   prescriptionSummary,
+  readPrescriptionForm,
   splitShares,
-  validatePrescription,
+  weightRestInputs,
 } from "./exercise-share-logic";
+import { ExerciseShareWays } from "./exercise-share-ways";
 
 const AR_DAY: Intl.DateTimeFormatOptions = {
   timeZone: "America/Argentina/Buenos_Aires",
@@ -49,7 +65,11 @@ const AR_DAY: Intl.DateTimeFormatOptions = {
   year: "numeric",
 };
 
-type DrawerState = { kind: "share" } | { kind: "edit"; row: StaffExerciseShareDTO } | null;
+/** `focus: "share"` = se abrió con «Enviar»: el cajón baja directo a la sección «Compartir». */
+type DrawerState = { kind: "share" } | { kind: "edit"; row: StaffExerciseShareDTO; focus?: "share" } | null;
+
+/** Lo que el picker sabe del ejercicio elegido (los defaults de peso y descanso se precargan, C-EJ5). */
+type PickedExercise = Pick<ExerciseRow, "id" | "name" | "defaultWeightGrams" | "defaultRestSeconds">;
 
 export function ExerciseSharesPanel({ patientId }: { patientId: string }) {
   const [rows, setRows] = useState<StaffExerciseShareDTO[] | null>(null);
@@ -79,10 +99,11 @@ export function ExerciseSharesPanel({ patientId }: { patientId: string }) {
   }, [load]);
 
   const revoke = async (row: StaffExerciseShareDTO) => {
-    if (!(await confirm(COPY.revokeConfirm(row.exerciseName)))) return;
+    const hadLink = row.publicLink != null;
+    if (!(await confirm(COPY.revokeConfirm(row.exerciseName, hadLink)))) return;
     const out = await save.run(() => revokeExerciseShare({ id: row.id }), {
       key: `revoke:${row.id}`,
-      success: COPY.revoked,
+      success: hadLink ? COPY.revokedWithLink : COPY.revoked,
     });
     if (out.kind === "ok" || out.kind === "rejected") await load();
   };
@@ -136,7 +157,10 @@ export function ExerciseSharesPanel({ patientId }: { patientId: string }) {
               }}
             >
               <div style={{ flex: 1, minWidth: 180 }}>
-                <div style={{ fontSize: 13, fontWeight: 700 }}>{row.exerciseName}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 13, fontWeight: 700 }}>{row.exerciseName}</span>
+                  {row.publicLink && <Tag tone="lime">{COPY.linkActive}</Tag>}
+                </div>
                 <div style={{ fontSize: 12, color: "var(--navy-500)" }}>
                   {prescriptionSummary(row.prescription)} · desde el {new Date(row.sharedAt).toLocaleDateString("es-AR", AR_DAY)}
                   {row.sharedByName ? ` · ${row.sharedByName}` : ""}
@@ -146,6 +170,17 @@ export function ExerciseSharesPanel({ patientId }: { patientId: string }) {
                 )}
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {!row.exerciseArchived && (
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    disabled={save.busy}
+                    aria-label={COPY.sendLabel(row.exerciseName)}
+                    onClick={() => setDrawer({ kind: "edit", row, focus: "share" })}
+                  >
+                    {COPY.send}
+                  </Button>
+                )}
                 <Button variant="ghost" size="md" disabled={save.busy} onClick={() => setDrawer({ kind: "edit", row })}>
                   {COPY.edit}
                 </Button>
@@ -208,15 +243,50 @@ export function ExerciseShareDrawer({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const editing = state.kind === "edit" ? state.row : null;
+  // Al compartir uno nuevo el cajón sigue abierto sobre ESE compartido (F1 EJ-US): `sharedRow` lo vuelve «editar».
+  const [sharedRow, setSharedRow] = useState<StaffExerciseShareDTO | null>(null);
+  const editing = state.kind === "edit" ? state.row : sharedRow;
   const save = useSaveAction({ errorTo: "inline", errorTitle: "No se guardó" });
-  const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
+  const [picked, setPicked] = useState<PickedExercise | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [clientError, setClientError] = useState<string | null>(null);
   const error = clientError ?? save.error;
   const formRef = useRef<HTMLFormElement | null>(null);
-  const { dirty, onFormInput } = useFormDirty(formRef, { picked: picked?.id ?? null });
+  const waysRef = useRef<HTMLDivElement | null>(null);
+  const { dirty, onFormInput, resetBaseline } = useFormDirty(formRef, { picked: picked?.id ?? null });
   const p = editing?.prescription;
+  const reduced = usePrefersReducedMotion();
+
+  // Peso y descanso controlados: al elegir un ejercicio se precargan sus defaults, salvo que ya los hayan escrito.
+  const [wr, setWr] = useState(() => weightRestInputs(p));
+  const touched = useRef({ weight: false, rest: false });
+  const defaultsNote = !editing ? exerciseDefaultsNote(picked) : null;
+
+  const pick = (ex: PickedExercise) => {
+    setPicked(ex);
+    setClientError(null);
+    const d = weightRestInputs({ weightGrams: ex.defaultWeightGrams, restSeconds: ex.defaultRestSeconds });
+    setWr((cur) => ({
+      weightKg: touched.current.weight ? cur.weightKg : d.weightKg,
+      restSeconds: touched.current.rest ? cur.restSeconds : d.restSeconds,
+    }));
+  };
+
+  // «Enviar» desde la fila o recién compartido: bajar a «Compartir» y dejar el foco ahí (lector de pantalla incluido).
+  const focusShare = state.kind === "edit" ? state.focus === "share" : sharedRow != null;
+  useEffect(() => {
+    if (!focusShare) return;
+    // Un frame después: el Drawer ya puso su foco inicial (trap) y la sección ya está en su lugar (portal).
+    const raf = window.requestAnimationFrame(() => {
+      const el = waysRef.current;
+      if (!el) return;
+      el.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+      el.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+    // Solo al abrir o al pasar de «compartir» a «editar»: no perseguir el foco en cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusShare, sharedRow?.id]);
 
   const submit = async (fd: FormData) => {
     if (save.busy) return;
@@ -226,7 +296,7 @@ export function ExerciseShareDrawer({
       setClientError(COPY.pickFirst);
       return;
     }
-    const checked = validatePrescription(prescriptionFromForm(fd));
+    const checked = readPrescriptionForm(fd);
     if (!checked.ok) {
       setFieldErrors(checked.fieldErrors);
       return;
@@ -240,16 +310,32 @@ export function ExerciseShareDrawer({
               prescription: checked.value,
             })
           : shareExercise({ patientId, exerciseId: picked!.id, prescription: checked.value }),
-      { success: editing ? COPY.updated : COPY.shared }
+      // Compartir uno nuevo no lleva toast: el banner de «Compartir» ya dice «Listo» en el mismo lugar donde se sigue.
+      { success: editing ? COPY.updated : undefined }
     );
     if (out.kind === "ok") {
-      onClose();
+      if (editing) {
+        onClose();
+        await onSaved();
+        return;
+      }
+      setSharedRow(out.data);
+      setWr(weightRestInputs(out.data.prescription));
       await onSaved();
     } else if (out.kind === "rejected") {
       // Ya compartido / ya quitado / la indicación cambió: la lista de atrás se pone al día.
       await onSaved();
     }
   };
+
+  // Después de pasar a «editar», lo guardado es la nueva foto del dirty-guard (el form quedó igual a lo compartido).
+  useEffect(() => {
+    if (sharedRow) resetBaseline();
+  }, [sharedRow, resetBaseline]);
+
+  const restN = /^\d+$/.test(wr.restSeconds.trim()) ? Number(wr.restSeconds.trim()) : null;
+  const restHint =
+    restN != null && restN > 60 && restN <= EXERCISE_SHARE_LIMITS.restSeconds.max ? `= ${formatRest(restN)}` : COPY.restHint;
 
   return (
     <Drawer
@@ -269,16 +355,7 @@ export function ExerciseShareDrawer({
         onChange={onFormInput}
         style={{ display: "flex", flexDirection: "column", gap: 14 }}
       >
-        {!editing && (
-          <ExercisePickerSection
-            picked={picked}
-            onPick={(ex) => {
-              setPicked(ex);
-              setClientError(null);
-            }}
-            liveExerciseIds={liveExerciseIds}
-          />
-        )}
+        {!editing && <ExercisePickerSection picked={picked} onPick={pick} liveExerciseIds={liveExerciseIds} />}
 
         <Section title={COPY.prescriptionTitle}>
           <p style={{ margin: 0, fontSize: 12, color: "var(--navy-500)" }}>{COPY.prescriptionHint}</p>
@@ -302,6 +379,36 @@ export function ExerciseShareDrawer({
               error={fieldErrors.reps?.[0]}
             />
           </Grid2>
+          <Grid2>
+            <KgField
+              value={wr.weightKg}
+              onChange={(v) => {
+                touched.current.weight = true;
+                setWr((cur) => ({ ...cur, weightKg: v }));
+              }}
+              error={fieldErrors.weightGrams?.[0]}
+            />
+            <FormField
+              label={COPY.restLabel}
+              name="restSeconds"
+              type="number"
+              min={EXERCISE_SHARE_LIMITS.restSeconds.min}
+              max={EXERCISE_SHARE_LIMITS.restSeconds.max}
+              placeholder={COPY.restPlaceholder}
+              value={wr.restSeconds}
+              onChange={(v) => {
+                touched.current.rest = true;
+                setWr((cur) => ({ ...cur, restSeconds: v }));
+              }}
+              hint={restHint}
+              error={fieldErrors.restSeconds?.[0]}
+            />
+          </Grid2>
+          {defaultsNote && (
+            <p data-testid="exercise-share-defaults" style={{ margin: 0, fontSize: 12, color: "var(--navy-500)" }}>
+              {defaultsNote}
+            </p>
+          )}
           <Grid2>
             <FormField
               label="Tiempo (segundos)"
@@ -341,14 +448,61 @@ export function ExerciseShareDrawer({
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <Button type="button" variant="ghost" onClick={onClose} disabled={save.busy}>
-            Cancelar
+            {editing && !dirty ? "Cerrar" : "Cancelar"}
           </Button>
           <Button type="submit" variant="primary" disabled={save.busy} busy={save.isBusy()} busyText="Guardando…">
             {editing ? "Guardar indicación" : COPY.share}
           </Button>
         </div>
       </form>
+
+      {/* Fuera del <form>: sus botones no envían la indicación ni ensucian el dirty-guard. */}
+      {editing && editing.revokedAt == null && (
+        <div ref={waysRef} tabIndex={-1} aria-label={WAYS_COPY.title} role="group" style={{ marginTop: 14, scrollMarginTop: 16, borderRadius: 14 }}>
+          <Section title={WAYS_COPY.title}>
+            <ExerciseShareWays
+              share={editing}
+              dirty={dirty}
+              justShared={sharedRow != null && state.kind === "share"}
+              onChanged={() => void onSaved()}
+            />
+          </Section>
+        </div>
+      )}
     </Drawer>
+  );
+}
+
+/**
+ * «Peso (kg)»: texto con teclado decimal (`inputMode`), porque `type="number"` no acepta la coma en todos los
+ * navegadores y el kine escribe «2,5». Mismas clases que `FormField` (C-F2); el error viaja con la clave del schema.
+ */
+function KgField({ value, onChange, error }: { value: string; onChange: (v: string) => void; error?: string }) {
+  const id = useId();
+  const msgId = `${id}-msg`;
+  return (
+    <div className="k-field" style={{ minWidth: 0 }}>
+      <label htmlFor={id} className="k-label" style={{ whiteSpace: "nowrap" }}>
+        {COPY.weightLabel}
+      </label>
+      <input
+        id={id}
+        className="k-input"
+        name={WEIGHT_KG_FIELD}
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        placeholder={COPY.weightPlaceholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={msgId}
+        aria-errormessage={error ? msgId : undefined}
+      />
+      <span id={msgId} className={error ? "k-field-error" : "k-hint"}>
+        {error ?? COPY.weightHint}
+      </span>
+    </div>
   );
 }
 
@@ -358,8 +512,8 @@ function ExercisePickerSection({
   onPick,
   liveExerciseIds,
 }: {
-  picked: { id: string; name: string } | null;
-  onPick: (ex: { id: string; name: string }) => void;
+  picked: PickedExercise | null;
+  onPick: (ex: PickedExercise) => void;
   liveExerciseIds: ReadonlySet<string>;
 }) {
   const [q, setQ] = useState("");
@@ -410,7 +564,14 @@ function ExercisePickerSection({
               role="option"
               aria-selected={on}
               disabled={taken}
-              onClick={() => onPick({ id: ex.id, name: ex.name })}
+              onClick={() =>
+                onPick({
+                  id: ex.id,
+                  name: ex.name,
+                  defaultWeightGrams: ex.defaultWeightGrams,
+                  defaultRestSeconds: ex.defaultRestSeconds,
+                })
+              }
               style={{
                 textAlign: "left",
                 minHeight: 44,

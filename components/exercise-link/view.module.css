@@ -1,0 +1,474 @@
+/* F1 EJ-UL · link público `/e/<code>` (C-EJ6, C-EJ10, C-EJ11). Misma familia que el marco del turnero
+   (`components/booking/booking-result.module.css`: `--bg-public`, consultorio arriba, hoja blanca con `--shadow-card-lg`,
+   crédito chico al pie) pero con una hoja más ancha: acá hay una galería 4:5 y un video, no un recibo.
+   Movimiento solo CSS (superficie pública, sin framer): la hoja entra con `k-enter` (global) y las fichitas de la dosis
+   escalonadas bajo `no-preference`. Sin animación el estado final es el natural (nada arranca en opacity 0 fuera de
+   la media query). */
+
+.page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-public);
+  color: var(--navy-900);
+  padding-inline: var(--gutter);
+}
+
+/* ── Arriba: marca del consultorio ───────────────────────────── */
+.top {
+  width: 100%;
+  max-width: 680px;
+  margin-inline: auto;
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  padding-block: 12px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.mono {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sky-700);
+  color: #fff;
+  font-weight: 700;
+  font-size: var(--fs-sm);
+  letter-spacing: 0.02em;
+}
+.clinic {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: var(--lh-snug);
+  /* Un nombre largo se parte en vez de cortarse: es lo único que identifica de quién es el link. */
+  overflow-wrap: anywhere;
+}
+
+/* ── Hoja ─────────────────────────────────────────────────────── */
+.main {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-block: 4px 40px;
+}
+.sheet {
+  width: 100%;
+  max-width: 680px;
+  min-width: 0;
+  background: #fff;
+  border-radius: var(--r-xl);
+  border: 1px solid rgba(15, 30, 51, 0.06);
+  box-shadow: var(--shadow-card-lg);
+  /* = el margen negativo de `.gallery` (la galería sangra el padding para que las fotos vecinas asomen hasta el borde).
+     Sin variable local: `design-tokens` exige que toda variable usada sea un token de globals.css. */
+  padding: clamp(20px, 5vw, 40px);
+}
+.sheetNarrow {
+  max-width: 460px;
+  text-align: center;
+  margin-top: clamp(8px, 6vh, 64px);
+}
+
+.head {
+  margin-bottom: var(--space-5);
+}
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sky-700);
+}
+.title {
+  margin: 0;
+  font-size: clamp(var(--fs-xl), 5.4vw, var(--fs-3xl));
+  line-height: var(--lh-snug);
+  letter-spacing: -0.025em;
+  color: var(--navy-900);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* Ancho completo de la hoja. `min-width: 0` por si un ancestro es flex (el track empujaría el ancho). */
+.gallery {
+  min-width: 0;
+  margin-inline: calc(-1 * clamp(20px, 5vw, 40px));
+}
+
+.block {
+  margin-top: var(--space-6);
+}
+.h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--navy-500);
+}
+.text {
+  margin: 0;
+  font-size: var(--fs-base);
+  line-height: var(--lh-relaxed);
+  color: var(--navy-700);
+}
+
+/* ── Video (bloque aparte, debajo de la galería: C-EJ11) ─────── */
+.video {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: var(--navy-900);
+  box-shadow: var(--shadow-card);
+}
+.video iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.printOnly {
+  display: none;
+}
+
+/* ── Dosis ───────────────────────────────────────────────────── */
+.tiles {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+}
+.tile {
+  display: flex;
+  flex-direction: column-reverse; /* el número arriba en la vista; en el DOM `dt` primero (se lee «Series: 3») */
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--bg-panel);
+  border: 1px solid rgba(15, 30, 51, 0.06);
+}
+.tileLabel {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--navy-500);
+}
+.tileValue {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: var(--lh-snug);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy-900);
+  overflow-wrap: anywhere;
+}
+.freq {
+  margin: 12px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: var(--fs-base);
+  color: var(--navy-700);
+}
+.freqLabel {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--navy-500);
+}
+
+/* ── Indicaciones del consultorio ────────────────────────────── */
+.note {
+  padding: 16px 18px;
+  border-radius: var(--r-md);
+  background: var(--sky-50);
+  border: 1px solid var(--sky-100);
+}
+.note .h2 {
+  color: var(--sky-700);
+}
+.pre {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-base);
+  line-height: var(--lh-relaxed);
+  color: var(--navy-900);
+}
+
+/* ── Cómo se hace ────────────────────────────────────────────── */
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+.step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  font-size: var(--fs-base);
+  line-height: var(--lh-relaxed);
+  color: var(--navy-700);
+}
+.stepNum {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sky-100);
+  color: var(--sky-700);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Pie de la hoja ──────────────────────────────────────────── */
+.meta {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid rgba(15, 30, 51, 0.08);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.shared {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--navy-500);
+}
+.print {
+  gap: 8px;
+}
+.print[hidden] {
+  display: none;
+}
+
+/* ── 404 único ───────────────────────────────────────────────── */
+.goneIcon {
+  width: 64px;
+  height: 64px;
+  margin-inline: auto;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sky-100);
+  color: var(--sky-700);
+}
+.goneTitle {
+  margin: 16px 0 8px;
+  font-size: var(--fs-xl);
+  line-height: var(--lh-snug);
+  letter-spacing: -0.02em;
+  color: var(--navy-900);
+  text-wrap: balance;
+}
+.goneLead {
+  margin: 0;
+  font-size: var(--fs-base);
+  line-height: var(--lh-normal);
+  color: var(--navy-500);
+}
+
+/* ── Pie de la página ────────────────────────────────────────── */
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-block: 16px 28px;
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+
+/* ── Movimiento (solo con no-preference) ─────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  /* Las fichitas suben de a una detrás de la hoja (`k-enter`, 300 ms): ≤ 300 ms cada una y 40 ms entre sí (C-F3). */
+  .tile {
+    animation: tile-in 260ms var(--ease-out) both;
+    animation-delay: 160ms;
+  }
+  .tile:nth-child(2) { animation-delay: 200ms; }
+  .tile:nth-child(3) { animation-delay: 240ms; }
+  .tile:nth-child(4) { animation-delay: 280ms; }
+  .tile:nth-child(n + 5) { animation-delay: 320ms; }
+}
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+/* ── Mobile ──────────────────────────────────────────────────── */
+@media (max-width: 767.98px) {
+  .top {
+    min-height: 60px;
+  }
+  .main {
+    padding-block: 0 24px;
+  }
+  .block {
+    margin-top: var(--space-5);
+  }
+  .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+  }
+  .tile {
+    padding: 12px 14px;
+  }
+  .tileValue {
+    font-size: var(--fs-lg);
+  }
+  .print {
+    min-height: 44px;
+  }
+}
+
+/* ── Impresión: una hoja, sin botones ni pie ─────────────────── */
+@media print {
+  .page {
+    min-height: 0;
+    background: #fff;
+    padding: 0;
+  }
+  .top {
+    max-width: none;
+    min-height: 0;
+    padding-block: 0 8px;
+  }
+  .mono {
+    /* Sin fondo de color: muchas impresoras no imprimen fondos y quedaría una caja vacía. */
+    background: none;
+    color: var(--navy-900);
+    border: 1.5px solid var(--navy-900);
+  }
+  .main {
+    display: block;
+    padding: 0;
+  }
+  .sheet {
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    animation: none;
+  }
+  .head {
+    margin-bottom: 10px;
+  }
+  .title {
+    font-size: 22pt;
+  }
+  .gallery {
+    margin-inline: 0;
+  }
+  /* La galería trae su grilla de 2 para imprimir; acá se la lleva a `data-cols` columnas (hasta dos filas, ver
+     `printColumns`). Su track con varias fotos es el `[role="group"]` hijo directo; con una sola foto no hay track y
+     se acota la figura para que no ocupe media hoja. Selectores de estructura: las clases de la galería son de su
+     módulo. Más específicos que su `.track`, así ganan sin depender del orden de carga. */
+  .gallery > section > [role="group"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .gallery[data-cols="4"] > section > [role="group"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .gallery[data-cols="5"] > section > [role="group"] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .gallery > section > figure {
+    max-width: 62mm;
+  }
+  .gallery figcaption {
+    font-size: 8.5pt;
+  }
+  .block {
+    margin-top: 12px;
+    break-inside: avoid;
+  }
+  .h2 {
+    margin-bottom: 6px;
+  }
+  .video {
+    display: none;
+  }
+  .printOnly {
+    display: block;
+    margin: 0;
+    font-size: 10pt;
+    color: var(--navy-700);
+  }
+  .tiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .tile {
+    padding: 6px 8px;
+    background: none;
+    border-color: var(--navy-100);
+    animation: none;
+  }
+  .tileValue {
+    font-size: 14pt;
+  }
+  .note {
+    padding: 8px 10px;
+    background: none;
+    border-color: var(--navy-100);
+  }
+  .text,
+  .pre,
+  .step {
+    font-size: 10.5pt;
+    line-height: 1.4;
+  }
+  .steps {
+    gap: 4px;
+  }
+  .stepNum {
+    width: 20px;
+    height: 20px;
+    background: none;
+    border: 1px solid var(--navy-300);
+    font-size: 9pt;
+  }
+  .step {
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .meta {
+    margin-top: 12px;
+    padding-top: 8px;
+  }
+  .print,
+  .foot {
+    display: none;
+  }
+}
