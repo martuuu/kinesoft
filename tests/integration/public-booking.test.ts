@@ -28,10 +28,7 @@ import {
 } from "@/tests/helpers/mp-connect-fake";
 import { createBooking } from "@/lib/bookings";
 import { asUser } from "@/tests/helpers/actor";
-import {
-  PUBLIC_CONTACT_MISMATCH_NOTE,
-  PUBLIC_SHARED_CONTACT_NOTE,
-} from "@/lib/public-booking-internal";
+import { PUBLIC_CONTACT_MISMATCH_NOTE } from "@/lib/public-booking-internal";
 import type { SubmitPublicBookingInput } from "@/lib/public-booking-types";
 import { localToARIso, toARDateKey, toARDow } from "@/lib/datetime-ar";
 import { addDays } from "@/lib/availability/day";
@@ -187,7 +184,10 @@ describe.skipIf(!RUN)("reserva pública · submitPublicBooking (A2b-S-pub)", () 
     expect(b.notes ?? "").not.toContain(PUBLIC_CONTACT_MISMATCH_NOTE);
   });
 
-  it("P2002 familiar: teléfono y email de otra ficha → crea la ficha sin esos campos, el contacto queda en el turno", async () => {
+  // BC1 (C-IMP8, M30): hasta M30 la ficha nueva se creaba SIN el email/teléfono de la otra ficha (los únicos
+  // `(tenantId, email|phone)` lo exigían) y el contacto iba al snapshot del turno con la nota «¿familiar?». Ahora el
+  // contacto repetido se guarda en la ficha (familias) y el turno no lleva snapshot ni nota. Ver `[IMP-UNQ1]`.
+  it("familiar: teléfono y email de otra ficha → la ficha nueva los guarda; el turno sin snapshot ni nota (C-IMP8)", async () => {
     await addPatient(db, T, {
       firstName: "Mamá",
       email: "familia@test.local",
@@ -208,13 +208,13 @@ describe.skipIf(!RUN)("reserva pública · submitPublicBooking (A2b-S-pub)", () 
     });
     expect(b.patient!.documentId).toBe("45111333");
     expect(b.patient!.firstName).toBe("Hijo");
-    expect(b.patient!.email).toBeNull();
-    expect(b.patient!.phone).toBeNull();
+    expect(b.patient!.email).toBe("familia@test.local");
+    expect(b.patient!.phone).toBe("1140004000");
     // Dueño de la ficha = el profesional del turno (si no, nadie salvo OWNER la operaba).
     expect(b.patient!.assignedPractitionerId).toBe(T.practitionerId);
-    expect(b.guestEmail).toBe("familia@test.local");
-    expect(b.guestPhone).toBe("1140004000");
-    expect(b.notes).toContain(PUBLIC_SHARED_CONTACT_NOTE);
+    expect(b.guestEmail).toBeNull();
+    expect(b.guestPhone).toBeNull();
+    expect(b.notes ?? "").not.toContain("¿familiar?");
   });
 
   it("idempotencia: la misma key (doble click, incluso concurrente) → un solo turno", async () => {

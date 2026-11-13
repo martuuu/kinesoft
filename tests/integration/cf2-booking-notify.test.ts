@@ -68,8 +68,11 @@ import {
 } from "@/tests/helpers/tenant-factory";
 
 const RUN = process.env.INTEGRATION === "1";
-/** Sentencias de un `submitPublicBooking` sin cobro (rate limit mockeado) antes de T-S1. */
-const SUBMIT_STATEMENTS = 38;
+/**
+ * Sentencias de un `submitPublicBooking` sin cobro (rate limit mockeado) antes de T-S1. 38 → 36 en BC1 (IMP-UNQ, C-IMP8):
+ * la ficha nueva ya no busca al «dueño» del email y del teléfono (dos `findFirst` menos), porque M30 sacó esos únicos.
+ */
+const SUBMIT_STATEMENTS = 36;
 /**
  * PP CLAIM-TRN (K-MAIL): el turnero manda ahora el mail de confirmación AL PACIENTE (`booking_confirmed_patient`) con el
  * turno CONFIRMED. Medido por la recuperación de CLAIM-TRN (11-nov): SELECT Booking, Patient, Practitioner, UserProfile

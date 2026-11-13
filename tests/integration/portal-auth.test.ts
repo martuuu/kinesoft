@@ -531,7 +531,7 @@ describe.skipIf(!RUN)("IAM-3c · portal con magic link, invitación por mail pro
       expect(JSON.stringify(refused[0][1])).not.toContain("@");
     });
 
-    it("dos fichas con el mismo email en un consultorio (familia; el único (tenantId, email) distingue mayúsculas): no vincula ninguna (ambiguous, PD-15) y no rompe al volver a entrar", async () => {
+    it("dos fichas con el mismo email en un consultorio (familia; desde M30 el email no es único, C-IMP8): no vincula ninguna (ambiguous, PD-15) y no rompe al volver a entrar", async () => {
       const to = fresh("link-familia");
       const p1 = await addPatient(db, A, { email: to });
       const p2 = await addPatient(db, A, { email: to.toUpperCase() });

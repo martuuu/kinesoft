@@ -72,6 +72,8 @@ describe("[PL-A] guard de auditoría y errores", () => {
         "patientDocument.download",
         // [WA-S6] T6: el PDF compartido sale por WhatsApp; se audita antes de encolar y, si falla, no se encola.
         "patientDocument.whatsapp",
+        // BC1 (IMP-UNDO, §B.9): reporte CSV de una importación (sin nombre, DNI ni contacto); se audita antes del primer byte.
+        "patientImport.report",
       ].sort()
     );
   });

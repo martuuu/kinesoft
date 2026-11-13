@@ -90,6 +90,7 @@ import {
   PatientAdminUpdate,
   PATIENT_CLINICAL_KEYS,
   CoverageSet,
+  normalizePatientDocumentId,
   type ActionResult,
   type PatientCreateInput,
   type PatientCreateOptionsInput,
@@ -349,23 +350,34 @@ export async function getPatientName(id: string) {
   }));
 }
 
+/** C-IMP1 (BC1, literal): el copy de un DNI repetido, venga del único crudo o del normalizado. */
+const PATIENT_DNI_TAKEN_COPY = "Ya existe un paciente con ese DNI en este consultorio (puede estar en Archivados).";
+
 /**
- * Map a Prisma unique-constraint violation (P2002) on the Patient table to
- * a field-specific, human-friendly error. Returns null when `e` isn't a
- * P2002 so callers can fall through to a generic message. `e.meta.target`
- * carries the offending column list (e.g. ["tenantId","email"]).
+ * P2002 de `Patient` en el alta / edición de la ficha → error por campo. Null si `e` no es un P2002 (el caller cae a su
+ * mensaje genérico).
+ *
+ * BC1 IMP-PAT (C-IMP1, M30): hay DOS únicos de DNI y los dos dan el mismo copy (el «puede estar en Archivados» es por el
+ * crudo, que todavía incluye archivados hasta BC4, D-IMP-5):
+ *  - el crudo `(tenantId, documentId)` → `meta.target = ["tenantId","documentId"]`;
+ *  - el normalizado `Patient_tenantId_documentIdNorm_key` → `meta.target = ["tenantId","patient_dni_norm(documentId)"]`
+ *    (medido en IMP-MIG): por eso `some(includes)` y no `includes("documentId")`, que no lo matcheaba.
+ * Bajo `kinesoft_app` (RLS) Postgres no manda el detalle del índice y Prisma deja `meta.target = null` (medido acá:
+ * «Unique constraint failed on the (not available)»). En `createPatient` / `updatePatient` el único que un P2002 puede
+ * romper es uno de DNI: no escriben `userId` (`Patient_tenantId_userId_key`) ni `externalId`
+ * (`Patient_tenantId_external_key`), y el id lo genera Prisma. Así que sin target y con un DNI en la escritura, es el
+ * DNI. Con target conocido que no es de DNI, el genérico.
+ * Las ramas de email y teléfono se fueron con M30: esos únicos ya no existen (C-IMP8, familias).
  */
 function patientUniqueError(
-  e: unknown
+  e: unknown,
+  write: { documentId?: string | null }
 ): { ok: false; error: string; fieldErrors?: Record<string, string[]> } | null {
   if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== "P2002") return null;
-  const target = Array.isArray(e.meta?.target) ? (e.meta!.target as string[]) : [];
-  if (target.includes("documentId"))
-    return { ok: false, error: "Ya existe un paciente con ese DNI en este consultorio.", fieldErrors: { documentId: ["DNI ya registrado"] } };
-  if (target.includes("email"))
-    return { ok: false, error: "Ya existe un paciente con ese email en este consultorio.", fieldErrors: { email: ["Email ya registrado"] } };
-  if (target.includes("phone"))
-    return { ok: false, error: "Ya existe un paciente con ese teléfono en este consultorio.", fieldErrors: { phone: ["Teléfono ya registrado"] } };
+  const raw = e.meta?.target;
+  const target = Array.isArray(raw) ? raw.map(String) : typeof raw === "string" ? [raw] : null;
+  const isDni = target ? target.some((t) => t.includes("documentId")) : Boolean(write.documentId);
+  if (isDni) return { ok: false, error: PATIENT_DNI_TAKEN_COPY, fieldErrors: { documentId: ["DNI ya registrado"] } };
   return { ok: false, error: "Ya existe un paciente con esos datos en este consultorio." };
 }
 
@@ -540,7 +552,7 @@ export async function createPatient(
     // BO3-F (handoff 2): modo lectura / soporte → su copy (antes «No pudimos crear el paciente.»).
     const ro = readOnlyFailure(e);
     if (ro) return ro;
-    const dup = patientUniqueError(e);
+    const dup = patientUniqueError(e, { documentId: patientData.documentId });
     if (dup) return dup;
     logger.error("patient.create.failed", { err: e instanceof Error ? e.message : String(e) });
     return { ok: false, error: "No pudimos crear el paciente." };
@@ -558,6 +570,10 @@ const PATIENT_EDITABLE_FIELDS = [
   "notes",
   "diagnosisTitle",
   "diagnosisNote",
+  // BC1 M30 (IMP-PAT): administrativos; las listas se reemplazan enteras.
+  "sex",
+  "otherPhones",
+  "otherEmails",
 ] as const;
 
 /**
@@ -574,9 +590,9 @@ const PATIENT_EDITABLE_FIELDS = [
  *
  * T3c-1b (plan §23.5, decisión 1 del 19-oct): rama `admin` para la recepción. Nivel `admin` (rol sin
  * `clinical.read`) + `patients.editAdmin` (Titular sin agenda, Admin, Secretaria; Facturación no) edita la lista
- * cerrada de `PatientAdminUpdate` (nombre, apellido, email, teléfono, DNI, nacimiento). Si llega CUALQUIER clave
- * clínica (`PATIENT_CLINICAL_KEYS`, también `""`) se rechaza el pedido entero sin escribir nada: hasta T3 la rama
- * full escribía `notes`/`diagnosis*` tal cual, y abrirla a `admin` sin este corte habría dejado que el drawer (que
+ * cerrada de `PatientAdminUpdate` (nombre, apellido, email, teléfono, DNI, nacimiento; desde BC1 también sexo y
+ * otros teléfonos/emails). Si llega CUALQUIER clave clínica (`PATIENT_CLINICAL_KEYS`, también `""`) se rechaza el
+ * pedido entero sin escribir nada: hasta T3 la rama full escribía `notes`/`diagnosis*` tal cual, y abrirla a `admin` sin este corte habría dejado que el drawer (que
  * siempre las manda) borrara notas que la Secretaria no ve (§23.2). Mismo lock optimista y sin audit, como la full.
  */
 // BO3-F: el cuerpo va en `updatePatientImpl`; el wrapper convierte el ReadOnlyModeError (modo lectura / soporte)
@@ -610,7 +626,7 @@ async function updatePatientImpl(
   const caps = await memberCapabilitiesForActor(actor);
   // RLS Etapa 2: the ownership check + update share the same tx so a
   // race that flipped tenantId between them couldn't slip through. The
-  // try/catch surfaces the email/phone uniqueness violations with a
+  // try/catch surfaces the DNI uniqueness violations (BC1: email/phone ya no son únicos) with a
   // field-specific message instead of crashing the action.
   type Outcome =
     | { kind: "notfound" }
@@ -637,6 +653,9 @@ async function updatePatientImpl(
           notes: true,
           diagnosisTitle: true,
           diagnosisNote: true,
+          sex: true,
+          otherPhones: true,
+          otherEmails: true,
         },
       });
       if (!before) return { kind: "notfound" };
@@ -655,12 +674,29 @@ async function updatePatientImpl(
       const data = Object.fromEntries(
         PATIENT_EDITABLE_FIELDS.filter((f) => f in source).map((f) => [f, source[f]])
       ) as Partial<Pick<typeof parsed.data, (typeof PATIENT_EDITABLE_FIELDS)[number]>>;
+      // REV-W2 (BC1): el drawer reenvía el DNI que ya tenía la ficha, y desde IMP-PAT llega NORMALIZADO. Una ficha vieja
+      // guardada como «30.123.456» se reescribía como «30123456» en CUALQUIER edición (cambiar el teléfono), y si un
+      // archivado tiene «30123456» crudo (el par que `pre.M30` obligó a archivar), el único crudo `(tenantId, documentId)`
+      // —que incluye archivados hasta BC4— tiraba P2002 y la edición fallaba con «Ya existe un paciente con ese DNI».
+      // Mismo DNI normalizado = no se toca (ni se audita como cambio); solo se escribe un DNI que de verdad cambió.
+      if (
+        data.documentId !== undefined &&
+        before.documentId != null &&
+        normalizePatientDocumentId(before.documentId) === data.documentId
+      ) {
+        delete data.documentId;
+      }
       if (expectedUpdatedAt && +before.updatedAt !== +new Date(expectedUpdatedAt)) {
         return { kind: "stale" };
       }
       const prev: Record<string, unknown> = before;
+      // BC1: las listas (`otherPhones`/`otherEmails`) se comparan por contenido y orden, no por referencia.
       const same = (a: unknown, b: unknown) =>
-        a instanceof Date || b instanceof Date ? +(a as Date) === +(b as Date) : (a ?? null) === (b ?? null);
+        a instanceof Date || b instanceof Date
+          ? +(a as Date) === +(b as Date)
+          : Array.isArray(a) || Array.isArray(b)
+            ? JSON.stringify(a ?? []) === JSON.stringify(b ?? [])
+            : (a ?? null) === (b ?? null);
       const changed = PATIENT_EDITABLE_FIELDS.filter((f) => data[f] !== undefined && !same(prev[f], data[f]));
       // T3-Y (decisión de Martin 19-oct, plan §24.17: «Justamente es labor de la secretaria poder cargar y modificar
       // emails»): se revierte el bloqueo de T3-Z A1 (`9f0c8f3`), que rechazaba en la rama admin cambiar o vaciar el
@@ -680,7 +716,8 @@ async function updatePatientImpl(
       return { kind: "ok", changed, updatedAt: after.updatedAt };
     });
   } catch (e) {
-    const dup = patientUniqueError(e);
+    // Solo el DNI que esta edición escribe (rama full o admin: los dos parsean el mismo campo igual).
+    const dup = patientUniqueError(e, { documentId: parsed.data.documentId });
     if (dup) return dup;
     logger.error("patient.update.failed", { err: e instanceof Error ? e.message : String(e) });
     throw e;

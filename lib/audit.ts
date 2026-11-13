@@ -110,6 +110,9 @@ export const SECURITY_EVENT_ACTIONS = [
   // en el teléfono). No hay write propio del envío (la cola es otra conexión, después del commit de compartir): se
   // audita ANTES de encolar y FALLA CERRADO (audit caído → no se encola ni se manda nada).
   "patientDocument.whatsapp",
+  // BC1 (IMP-UNDO, §B.9): reporte CSV de una importación. Sin nombre, DNI ni contacto, pero sí el destino de cada fila
+  // y los links a las fichas: es una descarga sin write propio, se audita ANTES del primer byte y, si falla, 503.
+  "patientImport.report",
 ] as const;
 export type SecurityEventAction = (typeof SECURITY_EVENT_ACTIONS)[number];
 

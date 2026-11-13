@@ -41,6 +41,7 @@ import { runSaasBilling, type SaasBillingRunResult } from "@/lib/saas-billing-in
 import { storageSweepPending } from "@/lib/storage-internal";
 import { runMpConnectMaintenance, type MpConnectCronResult } from "@/lib/mp-connect/cron-internal";
 import { runPortalOtpPurge } from "@/lib/portal-auth-internal";
+import { runPatientImportPurge, type PatientImportPurgeResult } from "@/lib/patient-import-purge-internal";
 import { PATIENT_REMINDER_DAILY_BUDGET_MS, runPatientReminders24h, type PatientReminderRunResult } from "@/lib/patient-push-events-internal";
 import {
   healthDigestFindings,
@@ -141,7 +142,7 @@ async function stage<T>(name: string, fn: () => Promise<T>): Promise<DailyStage<
  * Etapas en orden: cobros (precios con vigencia → suscripciones → cargos del período → vencidos/al día → mails) →
  * invitaciones → recordatorios de prueba → resumen de salud → Mercado Pago de los consultorios (`mp_connect`, T5
  * C-TP13: refresh de tokens, vencidos, links de turnos cancelados, purga de credenciales) → recordatorio de 24 h al
- * paciente (PP, G2) → barrido de `pending/` del Storage → purga de los códigos del portal (PP, B-4 de M27). Si los cobros agotan su presupuesto, cortan y siguen mañana (`truncated`); los demás jobs corren igual.
+ * paciente (PP, G2) → barrido de `pending/` del Storage → purga de los códigos del portal (PP, B-4 de M27) → purga del staging de importaciones (BC1, §B.10). Si los cobros agotan su presupuesto, cortan y siguen mañana (`truncated`); los demás jobs corren igual.
  * `mp_connect` tiene su propio presupuesto (8 s, cada refresh es una llamada a MP) y corta con `truncated`. El barrido
  * va ÚLTIMO y con lo que quede del presupuesto de 45 s (es mantenimiento: si hoy no entra, entra mañana).
  */
@@ -153,6 +154,7 @@ export async function runDaily(now: Date): Promise<{
   mpConnect: DailyStage<MpConnectCronResult>;
   storagePending: DailyStage<StoragePendingSweepResult>;
   portalOtpPurge: DailyStage<{ deleted: number }>;
+  patientImportPurge: DailyStage<PatientImportPurgeResult>;
   patientReminders24h: DailyStage<PatientReminderRunResult>;
 }> {
   // Reloj real (no `now`): el presupuesto es de la ejecución de la función, no del día lógico del cron.
@@ -173,7 +175,21 @@ export async function runDaily(now: Date): Promise<{
   // PP (B-4 de M27): challenges del código del portal de más de 2 días (los contadores de C-PP2 miran 1 h; `[PP-OTP17]`).
   // Una sola sentencia y sin PHI; va al final porque es mantenimiento puro (si hoy no corre, se purga mañana).
   const portalOtpPurge = await stage("portal_otp_purge", () => runPortalOtpPurge());
-  return { billing, invitations, trialReminders, healthDigest, mpConnect, storagePending, portalOtpPurge, patientReminders24h };
+  // BC1 (IMP-UNDO, §B.10): staging de importaciones. Borradores y descartados a las 48 h; confirmados y deshechos al
+  // vencer `undoUntil`: `source`/`data`/`fileName` → NULL (PHI en reposo), conserva estados y conteos. Un lote por tx
+  // con el lock del import del consultorio; ≤ 200 lotes por corrida (el resto, mañana). Mantenimiento: va al final.
+  const patientImportPurge = await stage("patient_import_purge", () => runPatientImportPurge(now));
+  return {
+    billing,
+    invitations,
+    trialReminders,
+    healthDigest,
+    mpConnect,
+    storagePending,
+    portalOtpPurge,
+    patientImportPurge,
+    patientReminders24h,
+  };
 }
 
 // ── 0b. Barrido de subidas firmadas sin confirmar (T4 FC-2i, C-FC10) ──────────────────────────────────────────

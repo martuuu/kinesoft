@@ -13,8 +13,9 @@
  * - CAS: `updateMany({id, tenantId, status:"PENDING", updatedAt: expected})` con count 1. El pedido lo puede reescribir
  *   el paciente mientras el consultorio lo mira (S24d hace UPDATE de la PENDING): aprobar con el `updatedAt` viejo
  *   aplicaría valores que nadie vio.
- * - Aprobar es UNA tx: CAS + ficha + contacto + cobertura + audit. Un P2002 de email/teléfono revierte todo (el pedido
- *   queda PENDING) y vuelve como «ya está en otra ficha».
+ * - Aprobar es UNA tx: CAS + ficha + contacto + cobertura + audit. Un error revierte todo (el pedido queda PENDING).
+ *   BC1 (C-IMP8, M30): un teléfono o email que ya usa otra ficha del consultorio se aprueba (familias); hasta M30
+ *   volvía como «ya está en otra ficha» (los únicos `(tenantId, email|phone)` se fueron con M30).
  * - Audit con nombres de campo (`changedFieldNames`), nunca valores (son datos personales).
  *
  * PP-ACC (W2, R1): acá viven también los pedidos de VÍNCULO (`PortalLinkRequest`, M27): el paciente quiso reclamar una
@@ -41,7 +42,6 @@ import {
   countUnpaidCopagoBookingsInTx,
   emailApplies,
   parseStoredChanges,
-  portalRequestUniqueError,
   PortalRequestInvalid,
   type PortalRequestRow,
 } from "@/lib/patient-portal-requests-internal";
@@ -294,8 +294,6 @@ export async function decidePatientPortalRequest(input: {
   } catch (e) {
     const ro = readOnlyFailure(e);
     if (ro) return ro;
-    const dup = portalRequestUniqueError(e);
-    if (dup) return { ok: false, error: dup };
     if (e instanceof PortalRequestInvalid) return { ok: false, error: e.message };
     // ES4-Z (B5): sin `e.message` — un error de Prisma o de validación puede traer valores del pedido (teléfono,
     // email). Alcanza con el nombre y el código para encontrarlo.

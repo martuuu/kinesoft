@@ -67,6 +67,12 @@ export type PatientRow = {
    * «Última visita» ocultos con acceso básico).
    */
   activity?: "active" | "inactive" | "archived" | null;
+  /**
+   * BC1 (IMP-UNQ): la ficha la creó un import (`Patient.importBatchId`), para el chip de la lista (IMP-UI3) y el filtro
+   * `?origen=importados`. Va también en filas `basic`: el origen no es dato del paciente y el filtro no tiene que ser un
+   * oráculo de algo que la fila no muestra. Opcional para los fixtures de render; `listPatients` lo manda SIEMPRE.
+   */
+  imported?: boolean;
 };
 
 export type PatientSort =
@@ -123,6 +129,18 @@ export type ListPatientsOptions = {
   lastVisitTo?: string;
   /** HD-10: página pedida (1-based, `?page=`); se recorta a `[1, pageCount]`. */
   page?: number;
+  /**
+   * BC1 (decisión 4 de Martin, C-IMP4): `?dni=falta` → solo fichas SIN DNI (chip «Falta DNI»; ~900 del import de drapp
+   * entran así). Sin DNI = `documentId` NULL o vacío. Lo leen de la URL con `parseDirectoryImportFilters`.
+   */
+  missingDni?: boolean;
+  /** BC1 (C-IMP7): `?asignado=comun` → solo «Consultorio común» (sin profesional a cargo). */
+  commonOnly?: boolean;
+  /**
+   * BC1: `?origen=importados` → solo las fichas que CREÓ un import (`importBatchId`). Las que el import solo completó
+   * («Completar vacíos», que suma `externalSource` a una ficha que ya existía) no: no son «importadas».
+   */
+  importedOnly?: boolean;
 };
 
 export type ActivityEvent = {
@@ -281,6 +299,14 @@ export type PatientAdminCore = {
   addressCity: string | null;
   addressProvinceCode: string | null;
   addressPostalCode: string | null;
+  /**
+   * BC1 (M30, IMP-UI4): sexo y «Otros teléfonos/emails» (los extra del import, ≤ 5 por CHECK). Administrativos: la
+   * Secretaria los ve y los edita como el resto del contacto. Opcionales hasta que `getPatientCore` (proyección admin,
+   * `lib/patients-profile-internal.ts`) los mande: handoff IMP-UNQ → integrador en `wip-20/bc1-handoffs.md`.
+   */
+  sex?: string | null;
+  otherPhones?: string[];
+  otherEmails?: string[];
   access: "admin";
 };
 

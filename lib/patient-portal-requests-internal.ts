@@ -13,7 +13,6 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { resolveInsurerName } from "@/lib/insurers-internal";
-import { emailEqualsFilter, sameEmail } from "@/lib/email-match";
 import { bookingHasPaymentWhere } from "@/lib/plan-predicates";
 import {
   changedFieldNames,
@@ -273,8 +272,14 @@ export type AppliedPortalRequest = {
 };
 
 /**
- * Aplica un pedido ya validado sobre la ficha `{patientId, tenantId}`. Un P2002 de email/teléfono sale como excepción
- * (Postgres aborta la tx: el caller la deja revertir entera, CAS del pedido incluido) y lo traduce `portalRequestUniqueError`.
+ * Aplica un pedido ya validado sobre la ficha `{patientId, tenantId}`. Cualquier error sale como excepción (Postgres
+ * aborta la tx: el caller la deja revertir entera, CAS del pedido incluido).
+ *
+ * BC1 (C-IMP8, M30): el teléfono y el email ya NO son únicos por consultorio (familias que comparten celular o mail, e
+ * import de drapp). Hasta M30 había un pre-check «ya está en otra ficha» y `portalRequestUniqueError` traducía el P2002
+ * de `(tenantId, email|phone)`; se fueron los dos ([IMP-UNQ2]). El email repetido no abre la ficha ajena: el
+ * auto-vínculo del portal exige UNA ficha con ese email (`ambiguous`, PD-15) y el email del pedido solo se aplica si la
+ * ficha ya está vinculada a la cuenta que pidió (`emailApplies`).
  */
 export async function applyPortalRequestInTx(
   tx: Tx,
@@ -315,30 +320,6 @@ export async function applyPortalRequestInTx(
     applied.push("address");
   }
   if (Object.keys(data).length > 0) {
-    // Choque con otra ficha: se busca ANTES del write para nombrar el campo. Medido contra el Docker local: el P2002 de
-    // `updateMany` llega con `meta.target = null` (Prisma 5), así que desde la excepción no se sabe si fue el email o
-    // el teléfono. El teléfono, igual que el único `(tenantId, phone)`. El email, SIN distinguir mayúsculas (ES4-Z B1):
-    // el único `(tenantId, email)` distingue, pero `Ana@x` y `ana@x` en dos fichas dejan el auto-vínculo del portal en
-    // `ambiguous` para las dos; filtro escapado + `sameEmail` (IAM-0a). Si igual pasa una carrera entre el check y el
-    // write, el P2002 revierte la tx y `portalRequestUniqueError` responde.
-    if (data.email || data.phone) {
-      const clashes = await tx.patient.findMany({
-        where: {
-          tenantId: ref.tenantId,
-          id: { not: ref.patientId },
-          OR: [
-            ...(data.email ? [{ email: emailEqualsFilter(data.email) }] : []),
-            ...(data.phone ? [{ phone: data.phone }] : []),
-          ],
-        },
-        select: { email: true, phone: true },
-        take: 5,
-      });
-      if (data.email && clashes.some((c) => sameEmail(c.email, data.email))) {
-        throw new PortalRequestInvalid(UNIQUE_COPY.email);
-      }
-      if (data.phone && clashes.some((c) => c.phone === data.phone)) throw new PortalRequestInvalid(UNIQUE_COPY.phone);
-    }
     const res = await tx.patient.updateMany({ where: { id: ref.patientId, tenantId: ref.tenantId }, data });
     if (res.count !== 1) throw new PortalRequestInvalid("Paciente no encontrado.");
   }
@@ -364,24 +345,4 @@ export async function applyPortalRequestInTx(
   // Orden fijo de P4-C (el de `changedFieldNames`), para que el audit sea comparable entre pedidos.
   const order = (xs: PortalPendingChangeField[]) => fields.filter((f) => xs.includes(f));
   return { fields, applied: order(applied), skipped: order(skipped), osChanged, copagoReset, unpaidCopagoBookings };
-}
-
-const UNIQUE_COPY = {
-  email: "Ese email ya está en otra ficha del consultorio.",
-  phone: "Ese teléfono ya está en otra ficha del consultorio.",
-  any: "Ese email o teléfono ya está en otra ficha del consultorio.",
-} as const;
-
-/**
- * P2002 de los únicos `(tenantId, email)` / `(tenantId, phone)` de Patient (la carrera que el pre-check de
- * `applyPortalRequestInTx` no ve) → copy para el consultorio. `meta.target` suele venir null desde `updateMany`: en ese
- * caso el copy nombra los dos campos.
- */
-export function portalRequestUniqueError(e: unknown): string | null {
-  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== "P2002") return null;
-  const raw = e.meta?.target;
-  const target = (Array.isArray(raw) ? raw : raw == null ? [] : [raw]).map(String);
-  if (target.some((t) => t.includes("email"))) return UNIQUE_COPY.email;
-  if (target.some((t) => t.includes("phone"))) return UNIQUE_COPY.phone;
-  return UNIQUE_COPY.any;
 }

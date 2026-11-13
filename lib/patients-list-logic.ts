@@ -176,6 +176,44 @@ export function normalizeDirectoryFilter(raw: string | undefined | null): "all" 
   return raw === "archived" ? "archived" : "all";
 }
 
+// ── BC1 (IMP-UNQ) · filtros del import: «Falta DNI», «Consultorio común», «Importados» ─────────────────────────
+
+/** Valores de la URL de `/pacientes` (`?dni=falta`, `?asignado=comun`, `?origen=importados`). */
+export const DIRECTORY_IMPORT_FILTER_VALUES = { dni: "falta", asignado: "comun", origen: "importados" } as const;
+
+export type DirectoryImportFilters = { missingDni: boolean; commonOnly: boolean; importedOnly: boolean };
+
+/**
+ * Lee los tres filtros de la URL. Solo el valor exacto prende el filtro: cualquier otra cosa (un link viejo, basura)
+ * se ignora en vez de romper la página, igual que `normalizeDirectoryFilter`. Los tres miran datos que la fila `basic`
+ * también muestra (DNI, a cargo, origen): no son filtros enmascarados (`maskedFilter`), así que no esconden filas basic.
+ */
+export function parseDirectoryImportFilters(sp: {
+  dni?: string | null;
+  asignado?: string | null;
+  origen?: string | null;
+}): DirectoryImportFilters {
+  return {
+    missingDni: sp.dni === DIRECTORY_IMPORT_FILTER_VALUES.dni,
+    commonOnly: sp.asignado === DIRECTORY_IMPORT_FILTER_VALUES.asignado,
+    importedOnly: sp.origen === DIRECTORY_IMPORT_FILTER_VALUES.origen,
+  };
+}
+
+/**
+ * El `where` de Patient de los tres filtros (se combinan con AND). «Falta DNI» = `documentId` NULL o vacío (el alta
+ * exige 4 caracteres y el import guarda NULL, pero una ficha vieja puede tener ""; el índice parcial
+ * `Patient_tenantId_missingDni_idx` de M30 cubre el NULL). Va adentro del `AND` del directorio: el `OR` de «Falta DNI»
+ * no tiene que pisar el de `q` ni el de «Particular».
+ */
+export function directoryImportFiltersWhere(f: Partial<DirectoryImportFilters>): Prisma.PatientWhereInput[] {
+  const out: Prisma.PatientWhereInput[] = [];
+  if (f.missingDni) out.push({ OR: [{ documentId: null }, { documentId: "" }] });
+  if (f.commonOnly) out.push({ assignedPractitionerId: null });
+  if (f.importedOnly) out.push({ importBatchId: { not: null } });
+  return out;
+}
+
 // ── CF2 · hechos de turnos por paciente × profesional (P.1) ──────────────────────────────────────────────────────
 
 /** D-CF2-14: activo = turno próximo o una visita en los últimos 90 días. */

@@ -41,6 +41,7 @@ import {
   PATIENT_LAST_VISIT_EXCLUDED_STATUSES,
   clampPatientsPage,
   directoryTotalsAll,
+  directoryImportFiltersWhere,
   dobBoundsForAge,
   foldPatientBookingFacts,
   isDirectoryVisible,
@@ -182,8 +183,9 @@ export async function listPatientsDirectory(
       : filter === "no-program"
         ? { programs: { none: activeLiveProgramWhere } }
         : {}),
-    // `AND` y no spread: `insurerWhere` de «Particular» es un `OR` y pisaría el de `q`.
-    AND: [insurerWhere],
+    // `AND` y no spread: `insurerWhere` de «Particular» es un `OR` y pisaría el de `q`. BC1 (IMP-UNQ): ídem los filtros
+    // del import («Falta DNI» también es un `OR`).
+    AND: [insurerWhere, ...directoryImportFiltersWhere(opts)],
     ...dobWhere,
     ...lastVisitWhere,
     ...diagnosisWhere,
@@ -233,6 +235,7 @@ export async function listPatientsDirectory(
         dateOfBirth: true,
         notes: true,
         assignedPractitionerId: true,
+        importBatchId: true,
         coverages: insurerKey ? coverageSelect : undefined,
       },
     });
@@ -376,6 +379,7 @@ export async function listPatientsDirectory(
           assignedPractitionerId: p.assignedPractitionerId,
           practitionerIds,
           activity,
+          imported: p.importBatchId !== null,
         };
       }
       // Basic rows expose ONLY name + DNI + next booking (+ CF2: a cargo y los del próximo turno). Every other
@@ -404,6 +408,8 @@ export async function listPatientsDirectory(
           // CF2-ZF3 (ZA-6): el a cargo + quienes tienen turno próximo; sin «visto en el último mes» (delataba la visita).
           practitionerIds: patientPractitionerIds(p.assignedPractitionerId, f.upcomingPractitionerIds),
           activity: null,
+          // BC1: el origen no es PHI (ver `PatientRow.imported`); el filtro `?origen=importados` tampoco lo enmascara.
+          imported: p.importBatchId !== null,
         };
       }
       // S32: un chip por plan activo y vivo (más reciente primero; P0-S02a: `id` desempata). Un plan sin sesiones
@@ -440,6 +446,7 @@ export async function listPatientsDirectory(
         assignedPractitionerId: p.assignedPractitionerId,
         practitionerIds,
         activity,
+        imported: p.importBatchId !== null,
       };
     });
     return { rows, total, totals, page, pageCount };

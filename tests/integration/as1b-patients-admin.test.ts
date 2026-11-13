@@ -31,6 +31,7 @@ import {
   updatePatient,
 } from "@/lib/patients";
 import { exportPatientsCsv } from "@/lib/patients-export-internal";
+import { normalizePatientDocumentId } from "@/lib/validation";
 import { listPatientsDirectory } from "@/lib/patients-list-internal";
 import { getActor } from "@/lib/session";
 import { decidePatientPortalRequest, listPatientPortalRequests } from "@/lib/patient-portal-requests";
@@ -144,7 +145,8 @@ describe.skipIf(!RUN)("[AS-1b] pacientes editados por Secretaria/Admin, portal y
     if (!r.ok) throw new Error(r.error);
     const after = await db.patient.findUniqueOrThrow({ where: { id } });
     expect(after.phone).toBe(newPhone);
-    expect(after.documentId).toBe(dni);
+    // BC1 (IMP-PAT, C-IMP1): el DNI se guarda normalizado (sin guiones ni puntos, en mayúsculas).
+    expect(after.documentId).toBe(normalizePatientDocumentId(dni));
     expect(after.dateOfBirth?.toISOString().slice(0, 10)).toBe("1990-04-02");
     expect(after.notes).toBe("Lumbalgia crónica");
     expect(r.data.updatedAt).toBe(after.updatedAt.toISOString());

@@ -205,7 +205,7 @@ export const IMPORT_BADGES = {
 // unificación) + los dos que va a escribir IMP-COMMIT. Tipado con la unión para que un aviso nuevo sin texto rompa
 // `tsc` (REV-W1 cerró IMP-RPT-1: los sinónimos DNI_CUIT/DNI_ALNUM/DNI_ODD_LENGTH/PHONE_RAW/SEX_UNKNOWN no los emitía
 // nadie y se podaron).
-export type ImportWarningCopyKey = ImportWarningCode | "NO_DNI" | "NEEDS_REVIEW_DUP_DNI";
+export type ImportWarningCopyKey = ImportWarningCode | "NO_DNI" | "NEEDS_REVIEW_DUP_DNI" | "NEEDS_REVIEW_CHANGED";
 export const IMPORT_WARNING_COPY: Record<ImportWarningCopyKey, string> = {
   DNI_FROM_CUIT: "El documento parecía un CUIT: guardamos el DNI del medio.",
   DNI_UNUSUAL: "El DNI tiene un largo poco común: revisalo.",
@@ -224,6 +224,8 @@ export const IMPORT_WARNING_COPY: Record<ImportWarningCopyKey, string> = {
   NAME_MISSING: "Falta el nombre o el apellido: la fila no se puede importar.",
   NO_DNI: "Falta DNI",
   NEEDS_REVIEW_DUP_DNI: "Mientras importabas, alguien cargó un paciente con el mismo DNI: revisalo.",
+  // IMP-COMMIT (W2): la ficha de la vista previa se borró, se archivó a mano o cambió de nombre antes del tramo.
+  NEEDS_REVIEW_CHANGED: "El paciente cambió mientras importabas: revisalo.",
 };
 
 const WARNING_FALLBACK = "Revisá el formato de esta fila.";

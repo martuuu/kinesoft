@@ -102,8 +102,11 @@ describe.skipIf(!RUN)("M1 backfill · forma del bloque y del SQL (S10b)", () => 
     try {
       const rows = await db.$queryRaw<{ tgname: string }[]>`
         SELECT tgname FROM pg_trigger
-        WHERE tgrelid IN ('"Booking"'::regclass, '"Patient"'::regclass) AND NOT tgisinternal`;
-      expect(rows).toEqual([]);
+        WHERE tgrelid IN ('"Booking"'::regclass, '"Patient"'::regclass) AND NOT tgisinternal ORDER BY tgname`;
+      // Los únicos son los de M30 (BC1 `bc_import_pacientes`, C-IMP7): la marca «asignar al primer turno» de un importado
+      // y su guarda. Mueven `Patient.updatedAt` A PROPÓSITO (la ficha cambió de profesional: el lock optimista tiene que
+      // verlo) y los fija `imp-mig.test.ts` ([IMP-MIG4]/[IMP-MIG6]). M1 sigue sin ninguno; uno nuevo rompe acá.
+      expect(rows.map((r) => r.tgname)).toEqual(["Booking_import_autoassign", "Patient_import_guard"]);
     } finally {
       await db.$disconnect();
     }

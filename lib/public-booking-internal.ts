@@ -26,6 +26,7 @@ import {
 } from "@/lib/tenant-access";
 import { getVerifiedSessionUser } from "@/lib/session-user";
 import { emailEqualsFilter, sameEmail } from "@/lib/email-match";
+import { auditInTx } from "@/lib/audit";
 import { linkPatientCasInTx, portalAccountEligibility } from "@/lib/portal-link-internal";
 import { env } from "@/lib/env";
 import { sendEmail } from "@/lib/email";
@@ -265,10 +266,11 @@ export async function loadPublicBookingPage(slug: string): Promise<PublicBooking
  * determinístico dentro del consultorio:
  *   1. la ficha vinculada al usuario (`Patient.userId`, único por consultorio):
  *      el vínculo prueba identidad, gana aunque el email de la ficha sea otro;
- *   2. si no, la ficha con ese email, solo si es UNA. El único de la base es
- *      `(tenantId, email)` case-sensitive y acá se compara sin mayúsculas: dos
+ *   2. si no, la ficha con ese email, solo si es UNA (sin mayúsculas): dos
  *      fichas (p. ej. familiares que comparten casilla) son ambiguas → sin
- *      prefill, antes que mostrar los datos de la persona equivocada.
+ *      prefill, antes que mostrar los datos de la persona equivocada. Desde M30
+ *      (BC1, C-IMP8) el email ni siquiera es único por consultorio (familias,
+ *      import de drapp): el `take: 2` es lo que decide `ambiguous` ([IMP-UNQ4]).
  *
  * IAM-0a: el email iba pelado a un `ILIKE` (`equals` + `mode: "insensitive"`):
  * `jpere_@hotmail.com` verificado recibía precargados DNI, nacimiento y
@@ -331,9 +333,15 @@ export const PUBLIC_CONTACT_MISMATCH_NOTE =
  */
 export const PUBLIC_PARTICULAR_CHARGE_NOTE =
   "Reserva online · el pago online se calculó como particular (datos de contacto distintos a la ficha)";
-/** Nota cuando la ficha nueva no pudo llevar el email/teléfono porque ya es de otra ficha. */
-export const PUBLIC_SHARED_CONTACT_NOTE =
-  "Reserva online · email o teléfono ya usado por otra ficha (¿familiar?): el contacto quedó en el turno";
+/**
+ * BC1 (D-IMP-2): el DNI de la reserva coincidía con una ficha archivada por «Deshacer importación» y la reserva la
+ * reactivó. Va a la nota del turno para que el consultorio sepa por qué reapareció en Pacientes.
+ *
+ * (La nota `PUBLIC_SHARED_CONTACT_NOTE` «email o teléfono ya usado por otra ficha» se fue con M30: el contacto
+ * repetido ahora se guarda en la ficha nueva, C-IMP8.)
+ */
+export const PUBLIC_IMPORT_REACTIVATED_NOTE =
+  "Reserva online · la ficha estaba archivada por «Import deshecho» y se reactivó";
 
 export type PublicPatientInput = {
   firstName: string;
@@ -379,6 +387,13 @@ export type PublicPatientResolution = {
   linked: boolean;
 };
 
+/**
+ * `Patient.archivedReason` de «Deshacer importación» (M30, `Patient_archivedReason_check`; el único valor hasta BC4
+ * Archivados). El literal vive en el CHECK de la base; los demás lectores (`lib/patient-import/{classify,undo-logic}.ts`)
+ * lo comparan igual, a mano.
+ */
+const IMPORT_UNDO_REASON = "import_undo";
+
 function isP2002(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 }
@@ -400,10 +415,19 @@ const sameText = (a: string | null | undefined, b: string | null | undefined) =>
  *     Obra social y contacto de emergencia de una ficha existente tampoco se
  *     escriben (la cobertura cambia el copago): van a la nota.
  *   - **Ficha nueva con email/teléfono de otra ficha** (familia que comparte
- *     celular o mail; índices únicos `(tenantId, email|phone)`): se crea SIN el
- *     campo que choca y el contacto queda en el snapshot. Antes el P2002
- *     reventaba el submit (error boundary, datos perdidos).
- *   - Un P2002 por carrera (dos submits con el mismo DNI/contacto a la vez) se
+ *     celular o mail): se crea CON ese contacto (BC1, C-IMP8: M30 sacó los
+ *     únicos `(tenantId, email|phone)`). Hasta M30 se creaba sin el campo que
+ *     chocaba y el contacto iba al snapshot del turno con una nota «¿familiar?»;
+ *     el email repetido no abre la ficha ajena: el auto-vínculo del portal y el
+ *     prefill exigen UNA ficha con ese email (`ambiguous`, PD-15).
+ *   - **DNI de un «Import deshecho»** (BC1, D-IMP-2): la ficha archivada con
+ *     `archivedReason = 'import_undo'` se REACTIVA y el turno va a ella (con la
+ *     nota `PUBLIC_IMPORT_REACTIVATED_NOTE` y `patient.import.reactivate` en el
+ *     audit). Crear otra no era opción: el único crudo `(tenantId, documentId)`
+ *     incluye archivados (D-IMP-5) y el alta chocaba. Un archivado A MANO no se
+ *     reactiva (lo decidió el consultorio): como siempre, el turno va a esa ficha.
+ *   - Un P2002 por carrera (dos submits con el mismo DNI a la vez, o una
+ *     reactivación que choca con una ficha viva recién creada con ese DNI) se
  *     reintenta desde cero: la segunda vuelta ve la fila que ganó.
  *
  * Corre en el canal de servicio (sin Actor): el `tenantId` lo resolvió el
@@ -428,21 +452,53 @@ export async function resolvePublicPatient(
 
   for (let attempt = 0; ; attempt++) {
     try {
-      // Comparación contra la columna normalizada: una ficha cargada a mano
-      // como "30.123.456" matchea "30123456". Primero las no archivadas.
+      // DNI normalizado: una ficha cargada a mano como "30.123.456" matchea "30123456". BC1 (C-IMP1): con
+      // `patient_dni_norm` (M30), la MISMA expresión del único `Patient_tenantId_documentIdNorm_key`, en vez de una
+      // copia a mano del regexp (si alguna vez cambia la normalización, cambia en un solo lugar). Además
+      // `patient_dni_norm` da NULL para un DNI vacío: el `coalesce(…, '')` de antes igualaba '' con toda ficha SIN DNI
+      // (el zod exige 4 caracteres, así que no se alcanzaba, pero dependía de eso). Incluye archivados, como siempre:
+      // primero las vivas, después la más vieja (D-IMP-2 abajo).
       const hits = await prisma.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "Patient"
         WHERE "tenantId" = ${tenantId}
-          AND upper(regexp_replace(coalesce("documentId", ''), '[^0-9A-Za-z]', '', 'g')) = ${dni}
+          AND patient_dni_norm("documentId") = ${dni}
         ORDER BY ("archivedAt" IS NOT NULL), "createdAt" ASC
         LIMIT 1`;
 
       if (hits.length > 0) {
-        const p = await prisma.patient.findFirstOrThrow({
+        let p = await prisma.patient.findFirstOrThrow({
           where: { id: hits[0].id, tenantId },
           include: { coverages: true, emergency: true },
         });
         const reviewNotes: string[] = [];
+        if (p.archivedAt !== null && p.archivedReason === IMPORT_UNDO_REASON) {
+          // D-IMP-2: reactivar el «Import deshecho». CAS sobre el motivo (si otro submit o el consultorio lo
+          // restauró en el medio, count 0 y se sigue con la fila como está). `archivedReason` lo limpia también el
+          // trigger `Patient_import_guard` al poner `archivedAt` en NULL; se escribe igual para no depender de eso.
+          // No toca el origen (`importBatchId`, `external*`) ni la marca de auto-asignación: si quedó en «Consultorio
+          // común», el primer turno la asigna (trigger de M30). Audit en la MISMA tx (existe si y solo si reactivó).
+          // Un P2002 acá = una ficha VIVA con el mismo DNI normalizado apareció entre la lectura y el UPDATE: el
+          // `continue` de abajo reintenta y la próxima vuelta la elige (las vivas van primero).
+          const reactivated = await prisma.$transaction(async (tx) => {
+            const res = await tx.patient.updateMany({
+              where: { id: p.id, tenantId, archivedAt: { not: null }, archivedReason: IMPORT_UNDO_REASON },
+              data: { archivedAt: null, archivedReason: null },
+            });
+            if (res.count !== 1) return false;
+            await auditInTx(tx, {
+              tenantId,
+              action: "patient.import.reactivate",
+              entity: "Patient",
+              entityId: p.id,
+              payload: { via: "turnero" },
+            });
+            return true;
+          });
+          if (reactivated) {
+            reviewNotes.push(PUBLIC_IMPORT_REACTIVATED_NOTE);
+            p = { ...p, archivedAt: null, archivedReason: null };
+          }
+        }
         // PP (CLAIM-TRN): teléfono O email. Se compara solo lo que se tipeó: quien vuelve y deja solo el celular (el
         // mismo de su ficha) no es «contacto distinto» por no repetir el email (si no, la nota y el cobro como
         // particular de TP-D22 le caían a todo paciente conocido que no completara los dos).
@@ -484,30 +540,19 @@ export async function resolvePublicPatient(
         };
       }
 
-      // Ficha nueva: el email/teléfono que ya usa otra ficha del tenant no se
-      // guarda en esta (quedan en el snapshot del turno).
-      const [emailOwner, phoneOwner] = await Promise.all([
-        input.email
-          ? prisma.patient.findFirst({
-              // IAM-0a: escapado. Con el email pelado en el ILIKE, `ana_@x.com`
-              // "chocaba" con la ficha de `anax@x.com` y la ficha nueva quedaba sin email.
-              where: { tenantId, email: emailEqualsFilter(input.email) },
-              select: { id: true },
-            })
-          : null,
-        input.phone ? prisma.patient.findFirst({ where: { tenantId, phone: input.phone }, select: { id: true } }) : null,
-      ]);
-      const dropped = !!emailOwner || !!phoneOwner;
-
+      // Ficha nueva. BC1 (C-IMP8): con el email/teléfono tal cual, aunque otra ficha del consultorio ya los use
+      // (familia). Hasta M30 se buscaba el «dueño» del contacto y la ficha nueva quedaba sin él ([IMP-UNQ1]).
       const created = await prisma.$transaction(async (tx) => {
         const p = await tx.patient.create({
           data: {
             tenantId,
             firstName: input.firstName,
             lastName: input.lastName,
-            email: emailOwner ? null : input.email,
-            phone: phoneOwner ? null : input.phone,
-            documentId: input.documentId.trim(),
+            email: input.email,
+            phone: input.phone,
+            // BC1 (REV-W2-2): el DNI se guarda NORMALIZADO, igual que el alta manual (`normalizePatientDocumentId`) y el
+            // import: antes quedaba crudo («30.123.456») y convivían dos formatos (el único normalizado ya lo cubría).
+            documentId: dni,
             dateOfBirth: input.dateOfBirth,
             // Dueño = el profesional elegido. Sin esto la ficha quedaba sin
             // dueño y, con la regla "acceso básico = solo ver" (A2), el propio
@@ -546,15 +591,15 @@ export async function resolvePublicPatient(
       return {
         patientId: created.id,
         created: true,
-        contactSnapshot: dropped ? snapshot : null,
-        reviewNotes: dropped ? [PUBLIC_SHARED_CONTACT_NOTE] : [],
+        contactSnapshot: null,
+        reviewNotes: [],
         contactMismatch: false,
         claimable: !opts.linkUserId,
         linked: created.linked,
       };
     } catch (e) {
-      // Carrera con otro submit (mismo DNI, o el email/teléfono se ocupó entre
-      // el chequeo y el INSERT): la vuelta siguiente ve la fila ganadora.
+      // Carrera con otro submit (mismo DNI) o reactivación que choca con una
+      // ficha viva del mismo DNI: la vuelta siguiente ve la fila ganadora.
       if (isP2002(e) && attempt < 2) continue;
       throw e;
     }

@@ -177,6 +177,8 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   await db.clinicalCase.deleteMany({ where: { tenantId } });
   // Coverage, EmergencyContact, EvaScore, PatientFile/Share/TenantLink cascade.
   await db.patient.deleteMany({ where: { tenantId } });
+  // BC1 M30: el lote es RESTRICT hacia Practitioner (FK compuesta); las filas cascadean. Explícito para que un fallo tire.
+  await db.patientImportBatch.deleteMany({ where: { tenantId } });
   await db.service.deleteMany({ where: { tenantId } });
   await db.auditEvent.deleteMany({ where: { tenantId } });
   await db.notification.deleteMany({ where: { tenantId } });

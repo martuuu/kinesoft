@@ -14,14 +14,13 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
-import { Prisma, type PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
 import {
   decidePatientPortalRequest,
   listPatientPortalRequests,
   previewPortalRequestImpact,
 } from "@/lib/patient-portal-requests";
 import type { PortalPendingChangesT } from "@/lib/portal-pending-changes";
-import { portalRequestUniqueError } from "@/lib/patient-portal-requests-internal";
 import { startSupport } from "@/lib/platform-support";
 import { SUPPORT_COOKIE } from "@/lib/support-session-internal";
 import { __setEmailTransportForTests } from "@/lib/email";
@@ -235,10 +234,13 @@ describe.skipIf(!RUN)("S24r · pedidos de cambio del portal (lado consultorio)",
     await expectUntouched(patientId, req.id, before);
   });
 
-  it("[P4-S24r] P2002 de teléfono → «ya está en otra ficha», nada aplicado (ni el contacto ni el estado)", async () => {
+  // BC1 (C-IMP8, M30): teléfono y email dejaron de ser únicos por consultorio (familias). Hasta M30 estos dos casos
+  // rechazaban «Ese teléfono/email ya está en otra ficha del consultorio.» y el pedido quedaba PENDING; el pre-check y
+  // `portalRequestUniqueError` (que traducía el P2002 de una carrera) se fueron con los únicos. Ver `[IMP-UNQ2]`.
+  it("[P4-S24r → C-IMP8] teléfono que ya usa otra ficha → se aprueba y se aplica (con el contacto de emergencia)", async () => {
     asUser(A.userId);
     const taken = `11${Date.now().toString().slice(-8)}`;
-    await addPatient(db, A, { phone: taken });
+    const otra = await addPatient(db, A, { phone: taken });
     const { patientId, userId } = await linkedPatient(A, { phone: "1100002222" });
     await db.emergencyContact.create({ data: { patientId, name: "Original", phone: "444444" } });
     const req = await seedRequest(
@@ -247,35 +249,27 @@ describe.skipIf(!RUN)("S24r · pedidos de cambio del portal (lado consultorio)",
       { phone: taken, emergencyContact: { name: "Nuevo", phone: "555555" } },
       userId
     );
-    const before = await snapshot(patientId, req.id);
     const r = await decide(req);
-    expect(r).toEqual({ ok: false, error: "Ese teléfono ya está en otra ficha del consultorio." });
-    await expectUntouched(patientId, req.id, before);
+    expect(r).toEqual({ ok: true, data: { unpaidCopagoBookings: 0 } });
+    const after = await snapshot(patientId, req.id);
+    expect(after.patient.phone).toBe(taken);
+    expect(after.emergency).toEqual([{ name: "Nuevo", relation: null, phone: "555555" }]);
+    expect(after.request.status).toBe("APPROVED");
+    expect((await db.patient.findUniqueOrThrow({ where: { id: otra } })).phone).toBe(taken);
   });
 
-  it("[P4-S24r] P2002 de email → «ya está en otra ficha», nada aplicado", async () => {
+  it("[P4-S24r → C-IMP8] email que ya usa otra ficha → se aprueba y se aplica (con la cobertura)", async () => {
     asUser(A.userId);
     const taken = `ocupado-${randomUUID()}@test.local`;
     await addPatient(db, A, { email: taken });
     const { patientId, userId } = await linkedPatient(A);
     const req = await seedRequest(A, patientId, { email: taken.toUpperCase(), coverage: { insurerName: "OS Choque" } }, userId);
-    const before = await snapshot(patientId, req.id);
     const r = await decide(req);
-    expect(r).toEqual({ ok: false, error: "Ese email ya está en otra ficha del consultorio." });
-    await expectUntouched(patientId, req.id, before);
-  });
-
-  it("carrera después del pre-check: el P2002 de updateMany (target null) se traduce, no es un 500", () => {
-    const err = (target: unknown) =>
-      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
-        code: "P2002",
-        clientVersion: "test",
-        meta: { modelName: "Patient", target },
-      });
-    expect(portalRequestUniqueError(err(null))).toBe("Ese email o teléfono ya está en otra ficha del consultorio.");
-    expect(portalRequestUniqueError(err(["tenantId", "phone"]))).toBe("Ese teléfono ya está en otra ficha del consultorio.");
-    expect(portalRequestUniqueError(err("Patient_tenantId_email_key"))).toBe("Ese email ya está en otra ficha del consultorio.");
-    expect(portalRequestUniqueError(new Error("otro"))).toBeNull();
+    expect(r).toEqual({ ok: true, data: { unpaidCopagoBookings: 0 } });
+    const after = await snapshot(patientId, req.id);
+    expect(after.patient.email).toBe(taken);
+    expect(after.coverage.map((c) => c.insurer)).toEqual(["OS Choque"]);
+    expect(after.request.status).toBe("APPROVED");
   });
 
   it("[P4-S24r] audit sin valores: nombres de campo, ningún dato personal del pedido", async () => {
@@ -431,15 +425,17 @@ describe.skipIf(!RUN)("S24r · pedidos de cambio del portal (lado consultorio)",
     });
   });
 
-  it("[ES4-Z B1] email que choca solo en mayúsculas con otra ficha → «ya está en otra ficha», nada aplicado", async () => {
+  // [ES4-Z B1] (hasta M30): un email que chocaba solo en mayúsculas con otra ficha se rechazaba para no dejar dos fichas
+  // con el «mismo» email (auto-vínculo `ambiguous`). Con C-IMP8 dos fichas con el mismo email son un caso válido
+  // (familia) y el auto-vínculo sigue en `ambiguous` (PD-15, `[IMP-UNQ3]`): se aprueba.
+  it("[ES4-Z B1 → C-IMP8] email que coincide (sin mayúsculas) con otra ficha → se aprueba, normalizado", async () => {
     asUser(A.userId);
     const local = `ocupado-${randomUUID()}`;
     await addPatient(db, A, { email: `${local.toUpperCase()}@Test.Local` });
     const { patientId, userId } = await linkedPatient(A);
     const req = await seedRequest(A, patientId, { email: `${local}@test.local` }, userId);
-    const before = await snapshot(patientId, req.id);
-    expect(await decide(req)).toEqual({ ok: false, error: "Ese email ya está en otra ficha del consultorio." });
-    await expectUntouched(patientId, req.id, before);
+    expect(await decide(req)).toEqual({ ok: true, data: { unpaidCopagoBookings: 0 } });
+    expect((await snapshot(patientId, req.id)).patient.email).toBe(`${local}@test.local`);
   });
 
   it("contacto de emergencia en null → se borra el contacto", async () => {

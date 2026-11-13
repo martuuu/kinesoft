@@ -330,8 +330,13 @@ describe.skipIf(!RUN)("M15 whatsapp_messaging · objetos", () => {
   });
 
   it("[WA-M] parciales con su predicado, únicos, FKs exactas y CHECKs por nombre (catálogo)", async () => {
-    expect(await partialIndexes(db, [...WA_TABLES, "Patient"])).toEqual({
+    // `Patient` no es de M15: otras migraciones le suman parciales (M30 `bc_import_pacientes`: DNI normalizado,
+    // externalId, lote, «Falta DNI»; las fija `imp-mig.test.ts`). Acá solo se exige el de M15, con su predicado; las
+    // tablas propias de M15 siguen con igualdad exacta.
+    expect(await partialIndexes(db, ["Patient"])).toMatchObject({
       Patient_tenantId_waPhoneE164_idx: `("tenantId", "waPhoneE164") WHERE ("waPhoneE164" IS NOT NULL)`,
+    });
+    expect(await partialIndexes(db, [...WA_TABLES])).toEqual({
       WhatsAppAccount_phone_live_key: `("phoneNumberId") WHERE (status <> 'DISCONNECTED'::"WhatsAppAccountStatus")`,
       WhatsAppAccount_tenant_live_key: `("tenantId") WHERE (status <> 'DISCONNECTED'::"WhatsAppAccountStatus")`,
       WhatsAppAccount_waba_live_key: `("wabaId") WHERE (status <> 'DISCONNECTED'::"WhatsAppAccountStatus")`,

@@ -111,9 +111,14 @@ export const EXPORT_FIELDS = {
     "id", "giverPractitionerId", "receiverPractitionerId", "shareBps", "appliesManual", "appliesOnline",
     "appliesInsurer", "effectiveFrom", "effectiveTo", "createdById", "closedById", "createdAt",
   ],
+  // BC1 M30 (IMP-PAT): sexo, contactos extra y el rastro del import (lote que la creó, origen externo con su id,
+  // auto-asignación pendiente y «Import deshecho»). `importBatchId` es un id opaco: los lotes son staging con PHI que se
+  // purga (`PatientImportBatch`/`PatientImportRow` no se exportan); el id alcanza para agrupar «vinieron juntos».
   patients: [
     "id", "assignedPractitionerId", "firstName", "lastName", "email", "phone", "dateOfBirth", "documentId", "notes",
     "diagnosisTitle", "diagnosisNote", "archivedAt", "createdAt", "updatedAt",
+    "sex", "otherPhones", "otherEmails", "importBatchId", "externalSource", "externalId", "autoAssignOnFirstBooking",
+    "archivedReason",
   ],
   coverages: [
     "id", "patientId", "insurer", "insurerId", "payerPlanId", "planName", "memberId", "copagoCents", "validUntil",

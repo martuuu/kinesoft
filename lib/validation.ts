@@ -6,15 +6,93 @@ import { z } from "zod";
 import { DISCIPLINES } from "@/lib/plans-constants";
 import { CatalogId } from "@/lib/catalog-schemas";
 import { LEGAL_ACCEPT_ERROR, legalAcceptedFromForm } from "@/lib/legal";
+import { PATIENT_SEX_VALUES, type PatientSex } from "@/lib/patient-sex";
+import { normalizeArMobile } from "@/lib/phone-e164";
 
 /**
  * Email de paciente normalizado (A2a-S08): trim + minúsculas ANTES de validar
- * y guardar. El índice único es `(tenantId, email)` case-sensitive, así que
- * "Juan@x.com" y "juan@x.com" entraban como dos fichas, y el callback del
- * portal (que matchea por email) linkeaba solo una. Las filas viejas se
- * normalizan con `scripts/normalize-patient-emails.ts`.
+ * y guardar. Hasta BC1 el índice único era `(tenantId, email)` case-sensitive y
+ * "Juan@x.com" / "juan@x.com" entraban como dos fichas; M30 (C-IMP8) sacó el
+ * único (familias), pero la forma canónica sigue importando: el auto-vínculo del
+ * portal compara por email (PD-15, `sameEmail`). Las filas viejas se normalizan
+ * con `scripts/normalize-patient-emails.ts`.
  */
 const patientEmail = z.string().trim().toLowerCase().email("Email inválido");
+
+/**
+ * BC1 IMP-PAT (C-IMP1): el DNI se GUARDA en la forma de `patient_dni_norm(raw)` de M30 = sin nada que no sea
+ * [0-9A-Za-z] y en mayúsculas («30.123.456» → «30123456», «aa-12» → «AA12»). Así el valor guardado, el único crudo
+ * `(tenantId, documentId)` y el normalizado `Patient_tenantId_documentIdNorm_key` dicen lo mismo, y una ficha cargada
+ * a mano choca con la que trae el import (que normaliza igual, `normalizeImportDni`).
+ *
+ * Es la MISMA expresión que `normalizeDocumentId` (lib/public-booking-types.ts, la del turnero) y que `patientDniNorm`
+ * del import; `[IMP-PAT2]` lo fija contra la función SQL. Copia y no import a propósito: este archivo lo importan
+ * formularios del cliente (landing, auth, turnero) y `public-booking-types` arrastra `public-wizard-state` →
+ * `datetime-ar` al bundle de todos ellos. Devuelve `""` donde la SQL devuelve NULL (un DNI vacío no se guarda).
+ */
+export function normalizePatientDocumentId(raw: string): string {
+  return raw.replace(/[^0-9a-zA-Z]/g, "").toUpperCase();
+}
+
+const DNI_MIN_COPY = "DNI requerido (mín. 4 caracteres)";
+
+/** Sexo de la ficha (M30 `Patient_sex_check`). Tupla para `z.enum`, de la única fuente (`lib/patient-sex.ts`). */
+const patientSex = z.enum(PATIENT_SEX_VALUES as unknown as [PatientSex, ...PatientSex[]], {
+  errorMap: () => ({ message: "Elegí una opción de la lista" }),
+});
+
+/** M30 `Patient_other_contacts_check`: hasta 5 teléfonos y 5 emails EXTRA (el principal sigue en `phone`/`email`). */
+export const PATIENT_OTHER_CONTACTS_MAX = 5;
+
+/**
+ * Un teléfono extra: celular AR → E.164 (`normalizeArMobile`, la misma que usa el import); si no (fijo, exterior), el
+ * texto tal cual. Mismo largo que `phone` (6..30).
+ */
+function normalizeOtherPhone(v: string): string {
+  const m = normalizeArMobile(v);
+  return m.ok ? m.e164 : v;
+}
+
+/**
+ * Lista de contactos extra. Las celdas vacías se ignoran (el formulario manda filas en blanco), los repetidos quedan una
+ * vez (en el orden en que llegaron) y el tope se cuenta DESPUÉS de limpiar. Teléfonos: repetido = mismos últimos 8
+ * dígitos (`phoneMatchKey` del import), así «+54 9 11 2345-6789» y «011 15 2345-6789» no ocupan dos lugares.
+ */
+const otherContacts = (item: z.ZodType<string, z.ZodTypeDef, string>, key: (v: string) => string, label: string) =>
+  z
+    .array(z.string().max(254))
+    .max(20)
+    .transform((list, ctx) => {
+      const out: string[] = [];
+      const seen = new Set<string>();
+      for (const raw of list) {
+        if (raw.trim() === "") continue;
+        const r = item.safeParse(raw);
+        if (!r.success) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: r.error.issues[0]?.message ?? `${label} inválido` });
+          return z.NEVER;
+        }
+        const k = key(r.data);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(r.data);
+      }
+      if (out.length > PATIENT_OTHER_CONTACTS_MAX) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Hasta ${PATIENT_OTHER_CONTACTS_MAX} ${label}s más` });
+        return z.NEVER;
+      }
+      return out;
+    });
+
+const patientOtherPhones = otherContacts(
+  z.string().trim().min(6, "Teléfono inválido").max(30, "Teléfono inválido").transform(normalizeOtherPhone),
+  (v) => {
+    const d = v.replace(/\D/g, "");
+    return d.length >= 8 ? d.slice(-8) : v;
+  },
+  "teléfono"
+);
+const patientOtherEmails = otherContacts(patientEmail, (v) => v, "email");
 
 export const PatientCreate = z.object({
   firstName: z.string().trim().min(1, "Nombre requerido").max(80),
@@ -23,8 +101,9 @@ export const PatientCreate = z.object({
   phone: z.string().trim().min(6).max(30).optional().or(z.literal("").transform(() => undefined)),
   // DNI is required on creation (and unique per tenant). `PatientUpdate`
   // relaxes it back to optional via `.partial()` so editing an existing
-  // patient never forces a re-entry.
-  documentId: z.string().trim().min(4, "DNI requerido (mín. 4 caracteres)").max(20),
+  // patient never forces a re-entry. BC1 (C-IMP1): se guarda normalizado y el mínimo se mide DESPUÉS de normalizar
+  // («1.2.3» son 3 caracteres de DNI, no 5).
+  documentId: z.string().trim().max(20).transform(normalizePatientDocumentId).pipe(z.string().min(4, DNI_MIN_COPY)),
   dateOfBirth: z
     .string()
     .optional()
@@ -43,6 +122,10 @@ export const PatientCreate = z.object({
   // edits go through `setPatientCoverage`.
   insurerId: z.string().trim().optional().or(z.literal("").transform(() => undefined)),
   insurerName: z.string().trim().max(80).optional().or(z.literal("").transform(() => undefined)),
+  // BC1 M30 (IMP-PAT): sexo y contactos extra. Datos administrativos (no clínicos): los carga también la recepción.
+  sex: patientSex.optional().or(z.literal("").transform(() => undefined)),
+  otherPhones: patientOtherPhones.optional(),
+  otherEmails: patientOtherEmails.optional(),
 });
 export type PatientCreateInput = z.input<typeof PatientCreate>;
 
@@ -85,12 +168,14 @@ export const PatientUpdate = z.object({
   // DNI: es único por tenant y no se "vacía" desde la edición. `""` = no tocar
   // (fichas viejas o creadas por la reserva online pueden no tenerlo, y antes
   // el `min(4)` bloqueaba guardar cualquier otro cambio de esas fichas).
+  // BC1 (C-IMP1): lo demás se guarda normalizado. Solo `""` es «no tocar»: «....» normaliza a vacío y se RECHAZA
+  // (si cayera en «no tocar», el usuario creería que lo cambió).
   documentId: z
     .string()
     .trim()
     .max(20)
-    .transform((v) => (v === "" ? undefined : v))
-    .pipe(z.string().min(4, "DNI requerido (mín. 4 caracteres)").optional())
+    .transform((v) => (v === "" ? undefined : normalizePatientDocumentId(v)))
+    .pipe(z.string().min(4, DNI_MIN_COPY).optional())
     .optional(),
   // `<input type="date">` → `new Date("YYYY-MM-DD")` = medianoche UTC. Es la
   // excepción documentada de AUDIT §5.11: NO se ancla a AR (se lee siempre
@@ -106,6 +191,11 @@ export const PatientUpdate = z.object({
   notes: clearable(z.string().max(4000)),
   diagnosisTitle: clearable(z.string().max(80)),
   diagnosisNote: clearable(z.string().max(2000)),
+  // BC1 M30 (IMP-PAT): `undefined` = no tocar; `""`/null = borrar el sexo; las listas se REEMPLAZAN enteras (null o
+  // `[]` = vaciar). Van también en la rama admin (`PatientAdminUpdate`): son datos administrativos, como el teléfono.
+  sex: clearable(patientSex),
+  otherPhones: patientOtherPhones.nullable().optional().transform((v) => (v === null ? [] : v)),
+  otherEmails: patientOtherEmails.nullable().optional().transform((v) => (v === null ? [] : v)),
   // Optimistic lock: `Patient.updatedAt` que vio el formulario (ISO). Opcional
   // para callers viejos; el drawer del perfil siempre lo manda.
   expectedUpdatedAt: z.string().datetime().optional(),
@@ -124,6 +214,7 @@ export const PATIENT_CLINICAL_KEYS = ["notes", "diagnosisTitle", "diagnosisNote"
  * T3c-1b (plan §23.5): lo que edita el nivel `admin` de la ficha. Lista CERRADA (`.strict()`): una clave de más
  * (clínica o cualquier otra, p. ej. `assignedPractitionerId`) es un rechazo, no algo que se ignora en silencio. Mismas
  * reglas de campo que `PatientUpdate` (vaciables, DNI que no se vacía, `dateOfBirth` como fecha de calendario).
+ * BC1 (IMP-PAT): suma sexo y otros teléfonos/emails, que son datos administrativos como el teléfono.
  */
 export const PatientAdminUpdate = PatientUpdate.pick({
   id: true,
@@ -133,6 +224,9 @@ export const PatientAdminUpdate = PatientUpdate.pick({
   phone: true,
   documentId: true,
   dateOfBirth: true,
+  sex: true,
+  otherPhones: true,
+  otherEmails: true,
   expectedUpdatedAt: true,
 }).strict();
 export type PatientAdminUpdateInput = z.input<typeof PatientAdminUpdate>;

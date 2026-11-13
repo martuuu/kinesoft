@@ -274,6 +274,8 @@ describe.skipIf(!RUN)("[PL-2b] cron diario: cobros", () => {
       storagePending: { ok: true, result: { skipped: true, reason: "unconfigured" } },
       // PP (H-OTP-1, INT de W2): la purga de códigos del portal corre después del Storage.
       portalOtpPurge: { ok: true, result: { deleted: expect.any(Number) } },
+      // BC1 (IMP-UNDO, §B.10): purga del staging de importaciones, al final (sin fijar conteos: la base es compartida).
+      patientImportPurge: { ok: true },
     });
   });
 
