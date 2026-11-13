@@ -169,6 +169,8 @@ type SnapshotRow = {
   covInsurer: string | null;
   covPlan: string | null;
   covMember: string | null;
+  /** IMP-COMMIT-2: la cobertura no tiene ningún dato propio (NULL sin cobertura). */
+  covEmpty: boolean | null;
   insName: string | null;
   insParticular: boolean | null;
 };
@@ -183,10 +185,12 @@ export async function loadExistingSnapshotInTx(tx: Tx, tenantId: string): Promis
     SELECT p."id", p."firstName", p."lastName", p."documentId", p."dateOfBirth", p."sex", p."email", p."phone",
            p."otherPhones", p."otherEmails", p."archivedAt", p."archivedReason", p."externalSource", p."externalId",
            c."insurer" AS "covInsurer", c."planName" AS "covPlan", c."memberId" AS "covMember",
+           (c."planName" IS NULL AND c."memberId" IS NULL AND c."copagoCents" IS NULL AND c."payerPlanId" IS NULL
+             AND c."validUntil" IS NULL) AS "covEmpty",
            i."name" AS "insName", i."isParticular" AS "insParticular"
       FROM "Patient" p
       LEFT JOIN LATERAL (
-        SELECT cv."insurer", cv."insurerId", cv."planName", cv."memberId"
+        SELECT cv."insurer", cv."insurerId", cv."planName", cv."memberId", cv."copagoCents", cv."payerPlanId", cv."validUntil"
           FROM "Coverage" cv WHERE cv."patientId" = p."id" ORDER BY cv."id" DESC LIMIT 1
       ) c ON true
       LEFT JOIN "Insurer" i ON i."id" = c."insurerId" AND i."tenantId" = p."tenantId"
@@ -210,6 +214,7 @@ export async function loadExistingSnapshotInTx(tx: Tx, tenantId: string): Promis
             isParticular: r.insParticular === true,
             planName: r.covPlan,
             memberId: r.covMember,
+            empty: r.covEmpty !== false,
           },
     archivedAt: r.archivedAt,
     archivedReason: r.archivedReason,

@@ -73,6 +73,11 @@ export type PatientRow = {
    * oráculo de algo que la fila no muestra. Opcional para los fixtures de render; `listPatients` lo manda SIEMPRE.
    */
   imported?: boolean;
+  /**
+   * BC1 (C-IMP6): motivo del archivo (`'import_undo'` = «Import deshecho», chip de la lista, IMP-UI3). Como `imported`, va
+   * también en filas `basic`: es origen de la ficha, no dato del paciente. Opcional para los fixtures de render.
+   */
+  archivedReason?: string | null;
 };
 
 export type PatientSort =
@@ -301,12 +306,17 @@ export type PatientAdminCore = {
   addressPostalCode: string | null;
   /**
    * BC1 (M30, IMP-UI4): sexo y «Otros teléfonos/emails» (los extra del import, ≤ 5 por CHECK). Administrativos: la
-   * Secretaria los ve y los edita como el resto del contacto. Opcionales hasta que `getPatientCore` (proyección admin,
-   * `lib/patients-profile-internal.ts`) los mande: handoff IMP-UNQ → integrador en `wip-20/bc1-handoffs.md`.
+   * Secretaria los ve y los edita como el resto del contacto. Los trae la proyección admin desde W3 (REV-W2 → IMP-UI4).
    */
-  sex?: string | null;
-  otherPhones?: string[];
-  otherEmails?: string[];
+  sex: string | null;
+  otherPhones: string[];
+  otherEmails: string[];
+  /**
+   * BC1 (IMP-UI4 → INT-W3): fecha y motivo de archivo (`'import_undo'` = «Import deshecho»), para que el hero `admin`
+   * pinte el chip como el `full`. No es HC ni PHI: es el estado de la ficha.
+   */
+  archivedAt: Date | null;
+  archivedReason: string | null;
   access: "admin";
 };
 

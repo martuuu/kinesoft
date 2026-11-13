@@ -68,6 +68,110 @@
   min-width: 0;
 }
 
+/* BC1 IMP-UI3 · marcas de la fila («Falta DNI», «Import deshecho») en la línea del DNI. La línea pasa a flex solo
+   cuando hay marcas: el texto que sigue se corta con «…» y la marca nunca. El `Tag` del sistema mide ~20 px (4px 10px,
+   11 px): acá baja a la altura de la línea (11 px) para que la fila no crezca. Dos clases para ganarle a `.k-tag`
+   (global) sin depender del orden de carga de las hojas. */
+.subFlags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.flag {
+  display: inline-flex;
+  flex: none;
+}
+.subFlags :global(.k-tag) {
+  padding: 1px 7px;
+  font-size: 10px;
+  line-height: 14px;
+  letter-spacing: 0.01em;
+}
+
+/* BC1 IMP-UI3 · ítems del menú «Asignar a…» de la barra masiva (hover/foco por clase: un `background` inline los
+   taparía). */
+.assignItem {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--navy-700);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.assignItem:hover,
+.assignItem:focus-visible {
+  background: var(--sky-100);
+  color: var(--navy-900);
+}
+
+/* BC1 IMP-UI3 · «Mostrar solo» de «Filtros avanzados» (Falta DNI / Consultorio común / Importados). Píldoras con la
+   casilla nativa adentro (se envía con el form GET, sin JS). El estado marcado lo pinta `:has()`; sin soporte queda la
+   casilla tildada, que ya lo dice. */
+.flagsField {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.flagsLegend {
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--navy-500);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.flagsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.flagChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 30, 51, 0.1);
+  background: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--navy-700);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.flagChip:has(input:checked) {
+  background: var(--sky-100);
+  border-color: var(--sky-700);
+  color: var(--sky-700);
+}
+.flagChip:has(input:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+/* La casilla no hereda el 44 px de los campos de `.filtersForm` (tablet/celular): el que llega a 44 es la píldora. */
+.flagChip input {
+  width: 14px;
+  height: 14px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--sky-700);
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flagChip {
+    transition: none;
+  }
+}
+
 .nowrap {
   white-space: nowrap;
 }
@@ -342,6 +446,9 @@
   .filtersForm :where(a) {
     display: inline-flex;
     align-items: center;
+  }
+  .flagChip {
+    min-height: 44px;
   }
 }
 

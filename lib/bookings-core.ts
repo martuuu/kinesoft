@@ -33,7 +33,7 @@ import "server-only";
  */
 import { NotificationKind, Prisma, type BookingStatus } from "@prisma/client";
 import type { z } from "zod";
-import { runWithRls } from "@/lib/rls";
+import { isReadOnlyFor, runWithRls } from "@/lib/rls";
 import { isHoldingCapacity, isLapsedPublicHold, overlapBlocks, patientDayStatus } from "@/lib/booking-capacity";
 import { releaseLapsedPublicHoldInTx, type LapsedHoldCandidate } from "@/lib/booking-lapsed-hold-internal";
 import {
@@ -866,6 +866,7 @@ export type BookingRefsInput = {
 
 export type BookingRefsRejection =
   | { kind: "foreign-patient" }
+  | { kind: "import-undone" }
   | { kind: "foreign-practitioner" }
   | { kind: "bad-service" }
   | { kind: "bad-location" }
@@ -905,11 +906,19 @@ export async function validateBookingRefsInTx(
   refs: BookingRefsInput
 ): Promise<BookingRefsRejection | BookingRefsOk> {
   const [patient, service, prac, location] = await Promise.all([
+    // BC1 (IMP-UNDO, hallazgo IMP-UNDO-1): `FOR KEY SHARE` serializa el alta con «Deshacer importación» (que toma la
+    // ficha `FOR UPDATE`): si el deshacer llegó antes, esta lectura espera su commit y ve el motivo; si llegó después,
+    // el deshacer espera este commit. No choca con ediciones comunes de la ficha (NO KEY UPDATE). Reemplaza el
+    // `findFirst`: 0 sentencias nuevas (techos de createBooking / createBookingsBatch).
+    // En una tx de SOLO LECTURA (consultorio suspendido, soporte sin escritura) Postgres rechaza cualquier `FOR …`
+    // con 25006 aunque no escriba nada: ahí va sin lock (no hay alta que serializar; el preview del batch sigue andando).
     refs.patientId
-      ? tx.patient.findFirst({
-          where: { id: refs.patientId, tenantId: actor.tenantId },
-          select: { id: true, diagnosisTitle: true, diagnosisNote: true },
-        })
+      ? tx
+          .$queryRaw<{ id: string; diagnosisTitle: string | null; diagnosisNote: string | null; archivedReason: string | null }[]>`
+            SELECT "id", "diagnosisTitle", "diagnosisNote", "archivedReason" FROM "Patient"
+             WHERE "id" = ${refs.patientId} AND "tenantId" = ${actor.tenantId}
+             ${isReadOnlyFor(actor.tenantId) ? Prisma.empty : Prisma.sql`FOR KEY SHARE`}`
+          .then((r) => r[0] ?? null)
       : Promise.resolve(null),
     tx.service.findFirst({
       where: { id: refs.serviceId, tenantId: actor.tenantId },
@@ -932,6 +941,9 @@ export async function validateBookingRefsInTx(
       : Promise.resolve(null),
   ]);
   if (refs.patientId && !patient) return { kind: "foreign-patient" };
+  // BC1 (C-IMP6): un «Import deshecho» está en Archivados por el deshacer; darle un turno lo dejaría apuntando a una
+  // ficha archivada (el barrido del deshacer ya cerró). Archivados a mano siguen como antes (los restaura quien los usa).
+  if (patient?.archivedReason === "import_undo") return { kind: "import-undone" };
   if (!prac) return { kind: "foreign-practitioner" };
   if (!service) return { kind: "bad-service" };
   if (refs.locationId && !location) return { kind: "bad-location" };
@@ -945,7 +957,14 @@ export async function validateBookingRefsInTx(
   if (!gate.canOperate) return { kind: "basic" };
   const rule = await practitionerServiceRule(tx, actor.tenantId, prac.id, service);
   if (!rule.enabled) return { kind: "service-disabled", serviceName: service.name };
-  return { kind: "ok", patient, service, practitionerId: prac.id, rule, gate };
+  return {
+    kind: "ok",
+    patient: patient && { id: patient.id, diagnosisTitle: patient.diagnosisTitle, diagnosisNote: patient.diagnosisNote },
+    service,
+    practitionerId: prac.id,
+    rule,
+    gate,
+  };
 }
 
 /** Texto de cada rechazo de `validateBookingRefsInTx` (el mismo en create y batch). */
@@ -953,6 +972,8 @@ export function bookingRefsError(r: BookingRefsRejection): string {
   switch (r.kind) {
     case "foreign-patient":
       return "Paciente fuera del tenant.";
+    case "import-undone":
+      return "Este paciente está en Archivados («Import deshecho»). Restauralo para darle un turno.";
     case "foreign-practitioner":
       // IAM-4b: mismo texto para «de otro consultorio» y «no atiende acá»
       // (no se distingue sin otra lectura, y tampoco conviene: sin oráculo).

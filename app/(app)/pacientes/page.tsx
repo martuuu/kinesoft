@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { canImportPatients } from "@/lib/patient-import/access";
 import { listPatients } from "@/lib/patients";
 import { listInsurers } from "@/lib/insurers";
 import { loadFilterFacets } from "@/lib/exercises";
@@ -10,7 +11,11 @@ import { displayMemberName } from "@/lib/display-name";
 import { newPatientMode } from "@/components/patients/patient-form-payload";
 import { listPractitionerNames } from "@/lib/practitioner-names-internal";
 import type { PatientSort } from "@/lib/patients-types";
-import { normalizeDirectoryFilter } from "@/lib/patients-list-logic";
+import {
+  DIRECTORY_IMPORT_FILTER_VALUES,
+  normalizeDirectoryFilter,
+  parseDirectoryImportFilters,
+} from "@/lib/patients-list-logic";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import directory from "@/components/patients/patients-directory.module.css";
@@ -45,6 +50,10 @@ type SP = {
   lastVisitTo?: string;
   /** HD-10: página del directorio (1-based); el server la recorta a `[1, pageCount]`. */
   page?: string;
+  /** BC1: `?dni=falta`, `?asignado=comun`, `?origen=importados` (`parseDirectoryImportFilters`; otro valor = apagado). */
+  dni?: string;
+  asignado?: string;
+  origen?: string;
 };
 
 const SORT_OPTIONS: { value: PatientSort; label: string }[] = [
@@ -77,6 +86,10 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
   const diagnosisSlug = diagnosisEnabled ? (searchParams.diagnosisSlug ?? "") : "";
   const lastVisitFrom = searchParams.lastVisitFrom ?? "";
   const lastVisitTo = searchParams.lastVisitTo ?? "";
+  // BC1 IMP-UI3: «Falta DNI», «Consultorio común», «Importados». No están enmascarados (miran datos que también muestra
+  // la fila básica), así que valen para todos los roles.
+  const importFilters = parseDirectoryImportFilters(searchParams);
+  const importFilterOn = importFilters.missingDni || importFilters.commonOnly || importFilters.importedOnly;
 
   // Conditions list — reusing `loadFilterFacets` keeps the catalog
   // cached (1h TTL) so the page renders without an extra DB roundtrip
@@ -100,13 +113,18 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
       lastVisitFrom: lastVisitFrom || undefined,
       lastVisitTo: lastVisitTo || undefined,
       page: searchParams.page ? Number(searchParams.page) : undefined,
+      ...importFilters,
     }),
     loadFilterFacets(),
     listInsurers({ onlyActive: true }),
     capsP,
     getActor(),
+    // BC1 IMP-UI3: la misma lista alimenta «Asignar a…» (mismo filtro que valida `bulkAssignPatients`:
+    // `bookablePractitionerWhere(…, { includeDisabledFilter: true })`), así que también se pide con `tenant.sensitive`.
     Promise.all([capsP, getActor()]).then(([c, a]) =>
-      newPatientMode(c, { support: !!a.support }) === "admin" ? listPractitioners() : null
+      newPatientMode(c, { support: !!a.support }) === "admin" || (c.has("tenant.sensitive") && !a.support)
+        ? listPractitioners()
+        : null
     ),
     getActor().then((a) => tenantWhatsAppActive(a.tenantId)),
     listPractitionerNames(),
@@ -123,6 +141,15 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
     createMode === "admin"
       ? (assigneeRows ?? []).map((p) => ({ id: p.id, name: displayMemberName(p.user.fullName) }))
       : undefined;
+  // BC1 IMP-UI3 (C-IMP2 / C-IMP7): importar y «Asignar a…» en lote son `tenant.sensitive` y nunca de soporte (las
+  // actions lo rechazan igual: esconder es UX, la barrera es el server). `caps` de soporte es `SUPPORT_CAPS`, que puede
+  // traer `tenant.sensitive`: por eso el `!actor.support` explícito.
+  const canSensitive = caps.has("tenant.sensitive") && !actor.support;
+  // IMP-UP-1 (INT-W3): importar es más estricto que «Asignar a…»: Titular o co-titular (`account.export`).
+  const canImport = canSensitive && canImportPatients(caps);
+  const assignTargets = canSensitive
+    ? (assigneeRows ?? []).map((p) => ({ id: p.id, name: displayMemberName(p.user.fullName) }))
+    : undefined;
   const osOptions = insurers.filter((i) => !i.isParticular).map((i) => ({ id: i.id, name: i.name }));
   const patients = patientsPage.rows;
 
@@ -140,6 +167,10 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
     diagnosisSlug,
     lastVisitFrom,
     lastVisitTo,
+    // BC1: los filtros del import se arrastran como los demás (orden, archivados, paginación, cobertura).
+    dni: importFilters.missingDni ? DIRECTORY_IMPORT_FILTER_VALUES.dni : undefined,
+    asignado: importFilters.commonOnly ? DIRECTORY_IMPORT_FILTER_VALUES.asignado : undefined,
+    origen: importFilters.importedOnly ? DIRECTORY_IMPORT_FILTER_VALUES.origen : undefined,
   };
   const baseQS = (override: Record<string, string | undefined> & { page?: string }) => {
     const sp = new URLSearchParams();
@@ -178,6 +209,13 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
             >
               Exportar CSV
             </a>
+            {/* BC1 IMP-UI3: secundario, al lado de «Nuevo paciente». No hay menú de acciones en el celular (las acciones
+                bajan a una fila a lo ancho y el alta es un FAB): queda visible ahí también. */}
+            {canImport && (
+              <ButtonLink href="/pacientes/importar" variant="ghost" style={{ textDecoration: "none" }}>
+                Importar pacientes
+              </ButtonLink>
+            )}
             {canCreateHere && (
               <NewPatientButton
                 insurers={osOptions}
@@ -271,12 +309,13 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
           diagnosisSlug,
           lastVisitFrom,
           lastVisitTo,
+          ...importFilters,
         }}
       />
 
       {patients.length === 0 ? (
         <EmptyState
-          filtered={Boolean(q || os || ageMin != null || ageMax != null || diagnosisSlug || lastVisitFrom || lastVisitTo || filter !== "all")}
+          filtered={Boolean(importFilterOn || q || os || ageMin != null || ageMax != null || diagnosisSlug || lastVisitFrom || lastVisitTo || filter !== "all")}
           canCreate={canCreateHere}
         />
       ) : (
@@ -288,7 +327,7 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
           <PatientsListHead selectableIds={patients.filter((p) => p.access === "full").map((p) => p.id)} />
           <PatientsList rows={patients} archived={filter === "archived"} practitionerNames={practitionerNames} />
         </Card>
-        <BulkActionBar archivedView={filter === "archived"} />
+        <BulkActionBar archivedView={filter === "archived"} assignTo={filter === "archived" ? undefined : assignTargets} />
         </BulkSelectProvider>
       )}
 

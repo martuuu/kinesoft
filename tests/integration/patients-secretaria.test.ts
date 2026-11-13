@@ -70,6 +70,13 @@ const ADMIN_CORE_KEYS = [
   "addressCity",
   "addressProvinceCode",
   "addressPostalCode",
+  // BC1 M30 (REV-W2 → IMP-UI4): sexo y otros teléfonos/emails, administrativos (los edita la recepción).
+  "sex",
+  "otherPhones",
+  "otherEmails",
+  // BC1 (IMP-UI4 → INT-W3): fecha y motivo de archivo, para el chip «Import deshecho» del hero `admin` (no es HC).
+  "archivedAt",
+  "archivedReason",
 ].sort();
 
 describe.skipIf(!RUN)("P0-S07sp · Secretaria en pacientes", () => {

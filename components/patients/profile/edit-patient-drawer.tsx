@@ -20,7 +20,12 @@ import { PatientAddressFields } from "@/components/patients/patient-address-fiel
 import { PATIENT_ADDRESS_COPY, addressFromForm, samePatientAddress, validateAddressForm } from "@/lib/patient-address";
 import { patientAddressFromColumns, type PortalPendingAddressT } from "@/lib/portal-pending-changes";
 import type { PatientAdminCore } from "@/lib/patients-types";
-import { copagoFieldFromCents, patientUpdatePayload, type PatientFormMode } from "@/components/patients/patient-form-payload";
+import {
+  copagoFieldFromCents,
+  patientExtrasPayload,
+  patientUpdatePayload,
+  type PatientFormMode,
+} from "@/components/patients/patient-form-payload";
 import { listPayerPlans, proposePayerPlan } from "@/lib/catalog";
 import type { PayerPlanOption } from "@/lib/catalog-schemas";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
@@ -28,6 +33,7 @@ import { Section, Grid2 } from "./ui";
 import { WA_CONSENT_UI_COPY, WhatsAppConsentRow, consentPhoneError } from "@/components/patients/whatsapp-consent-field";
 import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
 import type { PatientWaConsentState } from "@/lib/whatsapp-patient-ui-types";
+import { ContactListField, PatientSexField, useContactList } from "./patient-extra-fields";
 import type { PatientWithRelations, InsurerOption, PractitionerOption } from "./types";
 
 /**
@@ -47,8 +53,20 @@ const loadWhatsAppPatientUi = () => import("@/lib/whatsapp-patient-ui");
  */
 export type AdminEditablePatient = Pick<
   PatientAdminCore,
-  "id" | "firstName" | "lastName" | "documentId" | "email" | "phone" | "dateOfBirth" | "updatedAt" | "coverage"
+  | "id"
+  | "firstName"
+  | "lastName"
+  | "documentId"
+  | "email"
+  | "phone"
+  | "dateOfBirth"
+  | "updatedAt"
+  | "coverage"
 > &
+  // BC1 (INT-W3): `PatientAdminCore` ya los trae obligatorios, pero el drawer los sigue aceptando AUSENTES (no muestra el
+  // bloque y no los manda): una proyección vieja no puede borrarle los otros contactos a la ficha al guardar
+  // (`[IMP-U4]` «proyección vieja»).
+  Partial<Pick<PatientAdminCore, "sex" | "otherPhones" | "otherEmails">> &
   Partial<AddressColumns>;
 
 /**
@@ -103,6 +121,11 @@ type EditablePatient = {
   notes: string | null;
   /** PP-STAFF2: `undefined` = la proyección no lo trae (no se muestra ni se escribe); `null` = sin domicilio. */
   address: PortalPendingAddressT | null | undefined;
+  /**
+   * BC1 M30 (IMP-UI4): sexo y «Otros teléfonos / emails». `undefined` = la proyección no los trae (mismo criterio que el
+   * domicilio): no se muestran ni se mandan, porque arrancar vacío y guardar le borraría a la ficha lo que tenía.
+   */
+  extras: { sex: string | null; otherPhones: string[]; otherEmails: string[] } | undefined;
 };
 
 /** CF5-P (diseño §1d: Drawer que se cierra al guardar → toast). Antes el drawer se cerraba sin confirmar nada. */
@@ -136,6 +159,7 @@ function fromFull(p: PatientWithRelations): EditablePatient {
     diagnosisNote: p.diagnosisNote,
     notes: p.notes,
     address: patientAddressFromColumns(p),
+    extras: { sex: p.sex, otherPhones: p.otherPhones ?? [], otherEmails: p.otherEmails ?? [] },
   };
 }
 
@@ -166,6 +190,11 @@ function fromAdmin(p: AdminEditablePatient): EditablePatient {
     diagnosisNote: null,
     notes: null,
     address: "addressLine" in p && p.addressLine !== undefined ? patientAddressFromColumns(p as AddressColumns) : undefined,
+    // La proyección `admin` los trae desde W3 (REV-W2 → IMP-UI4); las tres claves juntas o el bloque no se muestra.
+    extras:
+      p.otherPhones !== undefined && p.otherEmails !== undefined && p.sex !== undefined
+        ? { sex: p.sex, otherPhones: p.otherPhones, otherEmails: p.otherEmails }
+        : undefined,
   };
 }
 
@@ -234,6 +263,10 @@ export function EditPatientModal(props: EditPatientModalProps) {
   const [assignedKine, setAssignedKine] = useState<string>(
     patient.assignedPractitionerId ?? ""
   );
+  // BC1 M30 (IMP-UI4): chips de «Otros teléfonos / emails». El principal de la ficha va como `main`: sumarlo como
+  // «otro» es un error de carga.
+  const otherPhones = useContactList("phone", patient.extras?.otherPhones, patient.phone);
+  const otherEmails = useContactList("email", patient.extras?.otherEmails, patient.email);
   // EV1-C2: en Clínica general no hay «diagnóstico» de kinesiología; los campos
   // (`diagnosisTitle/Note`) son los mismos, pero se rotulan como motivo de consulta.
   const isKine = useTenantModules().has("diagnostico");
@@ -361,6 +394,8 @@ export function EditPatientModal(props: EditPatientModalProps) {
     newPlanName,
     ownCopagoCents,
     waGrant,
+    otherPhones: otherPhones.toSubmit(),
+    otherEmails: otherEmails.toSubmit(),
   });
   const initialPlan = currentCoverage?.planName ?? "";
   const initialMember = currentCoverage?.memberId ?? "";
@@ -428,9 +463,11 @@ export function EditPatientModal(props: EditPatientModalProps) {
 
     const outcome = await save.run(async () => {
       // T3d-1u: en modo admin el payload sale SIN claves clínicas (`patientUpdatePayload`).
-      const updateResult = await updatePatient(
-        patientUpdatePayload(mode, patient.id, expectedUpdatedAt.current, formData)
-      );
+      // BC1 M30 (IMP-UI4): las listas REEMPLAZAN las guardadas; solo viajan si la proyección las trajo (`extras`).
+      const updateResult = await updatePatient({
+        ...patientUpdatePayload(mode, patient.id, expectedUpdatedAt.current, formData),
+        ...patientExtrasPayload(patient.extras ? { otherPhones: otherPhones.toSubmit(), otherEmails: otherEmails.toSubmit() } : undefined),
+      });
       if (!updateResult.ok) {
         return { ok: false as const, error: updateResult.error };
       }
@@ -573,12 +610,19 @@ export function EditPatientModal(props: EditPatientModalProps) {
             <FormField label="DNI" name="documentId" defaultValue={patient.documentId ?? ""} />
             <FormField label="Fecha de nacimiento" name="dateOfBirth" type="date" defaultValue={dobIso} />
           </Grid2>
+          {patient.extras && <PatientSexField defaultValue={patient.extras.sex} />}
           <Grid2>
             {/* T3-Y (decisión de Martin 19-oct): la recepción carga y corrige el email (se revirtió el bloqueo de
                 T3-Z A1). La red del portal es PD-15: auto-vínculo solo con email verificado y una sola ficha. */}
             <FormField label="Email" name="email" type="email" defaultValue={patient.email ?? ""} />
             <FormField label="Teléfono" name="phone" defaultValue={patient.phone ?? ""} />
           </Grid2>
+          {patient.extras && (
+            <>
+              <ContactListField kind="phone" state={otherPhones} disabled={pending} />
+              <ContactListField kind="email" state={otherEmails} disabled={pending} />
+            </>
+          )}
         </Section>
 
         {patient.address !== undefined && (

@@ -83,6 +83,18 @@ const ALLOWED_KEY_ASSIGN: ReadonlyArray<{ file: string; line: string; why: strin
     line: "viewer={{ userId: actor.userId, practitionerId: actor.practitionerId }}",
     why: "prop del cliente de la agenda, ya tipada `string | null` (sin profesional por defecto)",
   },
+  // BC1 (INT-W3): `reportScopeFor` tipa `practitionerId: string | null` y con null falla cerrado (`revenueScopeFor`
+  // → none, sin «Tus números»; `[REP-S6]`, `[REP-K]`). No es un filtro contra una columna.
+  {
+    file: "app/(app)/reportes/page.tsx",
+    line: "{ caps, practitionerId: actor.practitionerId, support: !!actor.support },",
+    why: "entrada de `reportScopeFor` (string | null; null = sin profesional, falla cerrado)",
+  },
+  {
+    file: "app/api/reportes/export/route.ts",
+    line: "{ caps, practitionerId: actor.practitionerId, support: !!actor.support },",
+    why: "entrada de `reportScopeFor` (string | null; null = sin profesional, falla cerrado), igual que la página",
+  },
 ];
 
 function stripComments(src: string): string {

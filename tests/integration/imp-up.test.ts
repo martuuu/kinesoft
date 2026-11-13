@@ -12,6 +12,7 @@
  *    server, §B.11 rate limits (subida 6/h, decisiones 120/min, tenant+usuario).
  *
  *   [IMP-UP1] cada rol que no es Titular/co-titular y SOPORTE → rechazo en TODA action y lectura, SIN escribir.
+ *   [IMP-UP1b] IMP-UP-1: `tenant.sensitive` por «Configuración» (Administrador/a, Profesional) tampoco alcanza.
  *   [IMP-UP2] un lote abierto por consultorio (también en carrera); descartar lo libera.
  *   [IMP-UP3] topes del archivo → rechazo sin escribir; la celda larga se corta con aviso.
  *   [IMP-UP4] rate limits: 7.ª subida en la hora y 121.ª decisión en el minuto → rechazo sin escribir; por usuario.
@@ -39,6 +40,8 @@ import {
   setImportInsurerMap,
   setImportMapping,
 } from "@/lib/patient-import";
+import { commitPatientImportChunk } from "@/lib/patient-import-commit";
+import { undoPatientImportChunk } from "@/lib/patient-import-undo";
 import { ACCEPT_SUGGESTIONS, IMPORT_PAGE_SIZE } from "@/lib/patient-import-types";
 import { IMPORT_ERROR_COPY } from "@/lib/patient-import/copy";
 import { matchKey } from "@/lib/catalog/normalize";
@@ -211,23 +214,39 @@ describe.skipIf(!RUN)("[IMP-UP] Importar pacientes: subida, staging y vista prev
     ]);
   });
 
-  it("[IMP-UP1b] decisión abierta IMP-UP-1: hoy `tenant.sensitive` incluye al Administrador/a y al Profesional CON «Configuración»", async () => {
-    // C-IMP2 fija el chequeo `tenant.sensitive` y dice «(Titular y co-titular)»; la decisión 24 de Martin dice «solo
-    // Titular y co-titular». Desde T3 (C-AS1, decisión 4) `tenant.sensitive` también llega por «Configuración» al
-    // Administrador/a y al Profesional. Este test fija lo que corre HOY (igual que deshacer y el reporte de IMP-UNDO):
-    // si Martin elige el corte estricto (`account.export`, lo mismo que el export del consultorio), se da vuelta acá.
+  it("[IMP-UP1b] IMP-UP-1 (default de INT-W3, revertible): `tenant.sensitive` NO alcanza; el Administrador/a y el Profesional CON «Configuración» no importan, ni leen, ni confirman, ni deshacen (solo Titular y co-titular, `account.export`)", async () => {
+    // La decisión 24 de Martin dice «solo Titular y co-titular». Desde T3 (C-AS1) `tenant.sensitive` también llega por
+    // «Configuración» al Administrador/a y al Profesional: el corte es `tenant.sensitive` + `account.export` (el mismo
+    // predicado que el export del consultorio, `lib/patient-import/access.ts`). Antes de INT-W3 este test fijaba que sí
+    // importaban; revertir el default = volver a `tenant.sensitive` en `canImportPatients` y dar vuelta esto.
     const A = await tenant();
-    const admin = (await addStaff(db, A, "ADMIN", { grantSettings: true })).userId;
-    asUser(admin);
+    asUser(A.userId);
     const { batchId } = ok(await createPatientImport(fileForm(SMALL)));
-    expect(ok(await discardPatientImport(batchId))).toEqual({ status: "DISCARDED" });
+    const before = (await batchesOf(A.tenantId))[0];
+    const admin = (await addStaff(db, A, "ADMIN", { grantSettings: true })).userId;
     const kine = await addPractitioner(db, A, "PRACTITIONER");
     await db.membership.update({
       where: { userId_tenantId: { userId: kine.userId, tenantId: A.tenantId } },
       data: { grantSettings: true },
     });
-    asUser(kine.userId);
-    ok(await createPatientImport(fileForm(SMALL)));
+    const forbidden = { ok: false, error: IMPORT_ERROR_COPY.forbidden };
+    for (const [who, uid] of [["ADMIN", admin], ["PRACTITIONER", kine.userId]] as const) {
+      asUser(uid);
+      expect(await createPatientImport(fileForm(SMALL)), who).toEqual(forbidden);
+      expect(await getOpenPatientImport(), who).toEqual(forbidden);
+      expect(await getPatientImportBatch(batchId), who).toEqual(forbidden);
+      expect(await listPatientImportRows(batchId, "new", 1), who).toEqual(forbidden);
+      expect(await setImportAssignment(batchId, null, 0), who).toEqual(forbidden);
+      expect(await discardPatientImport(batchId), who).toEqual(forbidden);
+      expect(await commitPatientImportChunk(batchId, 0), who).toEqual(forbidden);
+      expect(await undoPatientImportChunk(batchId), who).toEqual(forbidden);
+    }
+    // Nada se escribió: el borrador sigue igual y el único audit es la subida del Titular.
+    const after = await batchesOf(A.tenantId);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ status: "DRAFT", version: 0 });
+    expect(after[0].updatedAt).toEqual(before.updatedAt);
+    expect((await importAudits(A.tenantId)).map((x) => x.action)).toEqual(["patientImport.create"]);
   });
 
   // ── [IMP-UP2] ────────────────────────────────────────────────────────────────────────────────────────────────

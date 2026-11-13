@@ -28,7 +28,9 @@
  *       Sin tocar el alta de turnos (`lib/bookings*.ts`, serial) no se puede cerrar del todo; se ACHICA con el barrido
  *       final (paso 6): corre en una tx posterior al último tramo y RESTAURA (archivedAt → NULL, fila `KEPT`) a todo
  *       archivado por este lote que para entonces tenga relaciones, cuenta del portal o una edición. Lo que comitee
- *       después del cierre es el residuo: `[IMP-UNDO12]` (it.fails) + handoff «IMP-UNDO → alta de turnos».
+ *       después del cierre lo frena el alta: desde INT-W3 `validateBookingRefsInTx` (lib/bookings-core.ts) lee la ficha
+ *       `FOR KEY SHARE` y rechaza un «Import deshecho» (`[IMP-UNDO14]`). Residuo: el preflight de `createBooking` es una
+ *       tx aparte de la del INSERT; un deshacer que archive Y cierre entre las dos deja el turno (ver IMP-UNDO-1b).
  *
  * PHI: nada de nombre, DNI ni contacto en audit ni logs; solo ids y conteos.
  */
@@ -62,7 +64,9 @@ export async function lockPatientImport(tx: Tx, tenantId: string): Promise<void>
 
 /**
  * Tabla de cada relación de §B.8 (en el orden de `UNDO_RELATIONS`). Nombres FIJOS (no vienen del input): se interpolan
- * con `Prisma.raw`. Todas tienen FK a `Patient` (por eso el `FOR UPDATE` de la ficha espera un INSERT en vuelo).
+ * con `Prisma.raw`. Todas tienen FK a `Patient` (por eso el `FOR UPDATE` de la ficha espera un INSERT en vuelo), SALVO
+ * `ClinicalCase` (IMP-UNDO-2): su `patientId` es una columna suelta, así que un caso asignado en vuelo no espera el lock;
+ * lo cubre el barrido del cierre (paso 6), que restaura a quien para entonces tenga la relación.
  */
 const RELATION_TABLE: Record<UndoRelation, string> = {
   booking: "Booking",
@@ -77,9 +81,11 @@ const RELATION_TABLE: Record<UndoRelation, string> = {
   whatsapp_message: "WhatsAppMessage",
   emergency_contact: "EmergencyContact",
   patient_exercise_share: "PatientExerciseShare",
+  clinical_case: "ClinicalCase",
+  portal_link_request: "PortalLinkRequest",
 };
 
-/** `EXISTS(...) AS "<reason>"` por relación. Exportado para el guard del test (las 12 de §B.8, ni una menos). */
+/** `EXISTS(...) AS "<reason>"` por relación. Exportado para el guard del test (las 12 de §B.8 + 2 de IMP-UNDO-2). */
 export const UNDO_RELATION_SQL: readonly { reason: UndoRelation; table: string }[] = UNDO_RELATIONS.map((r) => ({
   reason: r.reason,
   table: RELATION_TABLE[r.reason],

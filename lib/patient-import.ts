@@ -25,6 +25,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { getActor, writableError, type Actor } from "@/lib/session";
 import { memberCapabilitiesForActor } from "@/lib/authz";
+import { canImportPatients } from "@/lib/patient-import/access";
 import { runWithRls } from "@/lib/rls";
 import { auditInTx } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
@@ -96,7 +97,8 @@ type Gate = { ok: true; actor: Actor } | { ok: false; error: string };
 async function importGate(): Promise<Gate> {
   const actor = await getActor();
   if (actor.support) return { ok: false, error: IMPORT_ERROR_COPY.support };
-  if (!(await memberCapabilitiesForActor(actor)).has("tenant.sensitive")) {
+  // IMP-UP-1 (INT-W3): `tenant.sensitive` + `account.export` = Titular o co-titular (`lib/patient-import/access.ts`).
+  if (!canImportPatients(await memberCapabilitiesForActor(actor))) {
     return { ok: false, error: IMPORT_ERROR_COPY.forbidden };
   }
   const ro = writableError(actor);
@@ -676,7 +678,10 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
   return runWithRls(tenantId, async (tx): Promise<ActionResult<ImportBatchSummary>> => {
     const batch = await tx.patientImportBatch.findFirst({ where: { id: id.data, tenantId } });
     if (!batch) return { ok: false, error: NOT_FOUND };
-    const [kinds, errors, practitioners, insurers] = await Promise.all([
+    // BC1 (INT-W3, handoffs IMP-UI2b-1 e IMP-UI1-1): tres lecturas CONDICIONALES por estado (en cada estado corre a lo
+    // sumo una): motivos de lo mantenido (UNDONE), unidades frenadas (COMMITTING) y ejemplos de columnas (needsMapping).
+    const wantsSamples = readStoredCounts(batch.counts).needsMapping && batch.status === "DRAFT";
+    const [kinds, errors, practitioners, insurers, keptRows, reviewRows, sampleRows] = await Promise.all([
       tx.$queryRaw<{ kind: string; n: number }[]>`
         SELECT "kind", count(*)::int AS "n" FROM "PatientImportRow"
          WHERE "batchId" = ${id.data} AND "tenantId" = ${tenantId} AND "unitKey" = 'u' || "rowNumber"
@@ -694,6 +699,27 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
         select: { id: true, name: true, active: true },
         orderBy: { name: "asc" },
       }),
+      batch.status === "UNDONE"
+        ? tx.$queryRaw<{ reason: string; patients: number }[]>`
+            SELECT r AS "reason", count(DISTINCT "resultPatientId")::int AS "patients"
+              FROM "PatientImportRow" CROSS JOIN LATERAL unnest("keptReasons") AS r
+             WHERE "batchId" = ${id.data} AND "tenantId" = ${tenantId} AND "resultPatientId" IS NOT NULL
+             GROUP BY r ORDER BY 2 DESC, 1`
+        : Promise.resolve([] as { reason: string; patients: number }[]),
+      batch.status === "COMMITTING"
+        ? tx.$queryRaw<{ kind: string; n: number }[]>`
+            SELECT "kind", count(DISTINCT "unitKey")::int AS "n" FROM "PatientImportRow"
+             WHERE "batchId" = ${id.data} AND "tenantId" = ${tenantId} AND "status" = 'NEEDS_REVIEW'
+             GROUP BY "kind"`
+        : Promise.resolve([] as { kind: string; n: number }[]),
+      wantsSamples
+        ? tx.patientImportRow.findMany({
+            where: { batchId: id.data, tenantId },
+            select: { source: true },
+            orderBy: { rowNumber: "asc" },
+            take: MAPPING_SAMPLE_SCAN,
+          })
+        : Promise.resolve([] as { source: Prisma.JsonValue }[]),
     ]);
     const byKind = new Map(kinds.map((k) => [k.kind, k.n]));
     const tabCounts = Object.fromEntries(
@@ -705,6 +731,17 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
     const counts = readStoredCounts(batch.counts);
     const insurerMap = readStoredInsurerMap(batch.insurerMap);
     const { needsMapping, mappingErrors, coverageGroups, ...importCounts } = counts;
+    const mapping = readStoredMapping(batch.mapping);
+    // `counts.committed` / `counts.undo` los mezclan el commit y el deshacer; `readStoredCounts` no los tipa.
+    const rawCounts = (batch.counts && typeof batch.counts === "object" && !Array.isArray(batch.counts) ? batch.counts : {}) as {
+      committed?: { patientsCreated?: number };
+      undo?: { archived?: number; kept?: number; restored?: number };
+    };
+    const reviewByKind = new Map(reviewRows.map((r) => [r.kind, r.n]));
+    const reviewUnits = reviewRows.reduce((s, r) => s + r.n, 0);
+    const reviewTab = (IMPORT_TABS.find(
+      (t) => t.key !== "errors" && TAB_KINDS[t.key].some((k) => (reviewByKind.get(k) ?? 0) > 0),
+    )?.key ?? "errors") as ImportTabKey;
     return {
       ok: true,
       data: {
@@ -716,7 +753,7 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
         rowCount: batch.rowCount,
         version: batch.version,
         needsMapping,
-        mapping: readStoredMapping(batch.mapping),
+        mapping,
         mappingErrors,
         counts: importCounts,
         tabCounts,
@@ -726,9 +763,39 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
         insurers,
         createdAtIso: batch.createdAt.toISOString(),
         purgeAfterIso: batch.purgeAfter.toISOString(),
+        committedAtIso: batch.committedAt?.toISOString() ?? null,
+        undoUntilIso: batch.undoUntil?.toISOString() ?? null,
+        undoneAtIso: batch.undoneAt?.toISOString() ?? null,
+        purgedAtIso: batch.purgedAt?.toISOString() ?? null,
+        patientsCreated: rawCounts.committed?.patientsCreated ?? null,
+        undoTotals: rawCounts.undo
+          ? { archived: rawCounts.undo.archived ?? 0, kept: rawCounts.undo.kept ?? 0, restored: rawCounts.undo.restored ?? 0 }
+          : null,
+        keptByReason: keptRows,
+        needsReview: reviewUnits > 0 ? { units: reviewUnits, tab: reviewTab } : null,
+        mappingSamples: wantsSamples ? mappingSamplesFrom(mapping.header.length, sampleRows) : null,
       },
     };
   });
+}
+
+/** Filas que se miran para juntar ejemplos (las primeras; una planilla con huecos igual da 3 por columna). */
+const MAPPING_SAMPLE_SCAN = 30;
+const MAPPING_SAMPLES_PER_COLUMN = 3;
+const MAPPING_SAMPLE_MAX_CHARS = 40;
+
+/** Hasta 3 celdas NO vacías por columna (alineadas al encabezado), cortadas a 40 caracteres (IMP-UI1-1). */
+function mappingSamplesFrom(columns: number, rows: { source: Prisma.JsonValue }[]): string[][] {
+  const out: string[][] = Array.from({ length: columns }, () => []);
+  for (const r of rows) {
+    const cells = (r.source as unknown as StoredSource | null)?.cells;
+    if (!Array.isArray(cells)) continue;
+    for (let c = 0; c < columns; c++) {
+      const v = typeof cells[c] === "string" ? cells[c].trim() : "";
+      if (v && out[c].length < MAPPING_SAMPLES_PER_COLUMN) out[c].push(v.slice(0, MAPPING_SAMPLE_MAX_CHARS));
+    }
+  }
+  return out;
 }
 
 const ListInput = z

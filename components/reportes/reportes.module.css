@@ -1,0 +1,765 @@
+/* BC1 · REP-U · /reportes. Mismo lenguaje que /caja (paneles blancos con borde suave, rótulos en versalitas, tabla que
+   pasa a tarjetas bajo 768 px) para que Reportes se lea como parte de la misma app y no como un tablero aparte.
+   Gráficos con divs (precedente `components/dashboard/sessions-chart.tsx`): la entrada es CSS y el estado final es el
+   natural, así con `prefers-reduced-motion` se ve completo sin animar. */
+
+.page {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* ── Barra de filtros ───────────────────────────────────────────────────────────────────────────────────────────── */
+.filters {
+  display: grid;
+  gap: var(--space-3);
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: #fff;
+  border: 1px solid rgba(15, 30, 51, 0.08);
+  min-width: 0;
+}
+.filtersRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(15, 30, 51, 0.04);
+  border: 1px solid rgba(15, 30, 51, 0.08);
+}
+.segment {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--navy-500);
+  text-decoration: none;
+}
+.segment:hover {
+  color: var(--navy-900);
+}
+.segment[aria-current="page"] {
+  background: #fff;
+  color: var(--navy-900);
+  box-shadow: 0 1px 2px rgba(15, 30, 51, 0.12);
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.step {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  color: var(--navy-700);
+  border: 1px solid rgba(15, 30, 51, 0.12);
+  background: #fff;
+}
+.step:hover {
+  border-color: rgba(15, 30, 51, 0.3);
+}
+.stepOff {
+  opacity: 0.35;
+}
+.periodBlock {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.periodLabel {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--navy-900);
+  overflow-wrap: anywhere;
+}
+.periodNote {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+.todayLink {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--sky-700);
+}
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.fieldLabel {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--navy-500);
+}
+.input {
+  height: 38px;
+  width: auto;
+  min-width: 150px;
+  max-width: 100%;
+}
+.pending {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--navy-500);
+  align-self: center;
+}
+.form[data-pending] .input {
+  opacity: 0.7;
+}
+
+/* ── Grupos de la vista del Profesional («Tus números» / «Consultorio») ─────────────────────────────────────────── */
+.group {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.groupHead {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--space-2);
+}
+.groupTitle {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  color: var(--navy-900);
+}
+.groupHint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--navy-500);
+}
+
+/* ── Bloque ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
+.block {
+  display: grid;
+  gap: var(--space-4);
+  padding: 18px 20px;
+  border-radius: var(--r-lg);
+  background: #fff;
+  border: 1px solid rgba(15, 30, 51, 0.08);
+  min-width: 0;
+}
+.blockHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px var(--space-3);
+}
+.blockTitle {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--navy-900);
+}
+.blockHint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+.failed {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-fg);
+  font-size: var(--fs-sm);
+}
+.failed p {
+  margin: 0;
+}
+.empty {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px dashed var(--navy-100);
+  color: var(--navy-500);
+  font-size: var(--fs-sm);
+}
+
+/* ── Cifras ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
+.hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-3);
+}
+.heroLabel {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--navy-400);
+}
+.heroValue {
+  font-size: var(--fs-2xl);
+  font-weight: 750;
+  color: var(--navy-900);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+}
+.tile {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: rgba(15, 30, 51, 0.03);
+  border: 1px solid rgba(15, 30, 51, 0.06);
+  min-width: 0;
+}
+.tileLabel {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--navy-500);
+}
+.tileValue {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  color: var(--navy-900);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.tile dd {
+  margin: 0;
+}
+.tileHint {
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+.mine {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--navy-700);
+}
+
+/* Comparación: flecha + signo + texto. El color acompaña, nunca es el único canal (C-REP, a11y). */
+.delta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--navy-500);
+}
+.deltaValue {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 7px 1px 4px;
+  border-radius: 999px;
+  background: rgba(15, 30, 51, 0.05);
+  font-variant-numeric: tabular-nums;
+}
+.delta[data-tone="good"] .deltaValue {
+  color: var(--success-fg);
+  background: var(--success-bg);
+}
+.delta[data-tone="bad"] .deltaValue {
+  color: var(--danger-fg);
+  background: var(--danger-bg);
+}
+.delta[data-dir="flat"] .deltaValue,
+.delta[data-dir="new"] .deltaValue {
+  padding-left: 7px;
+}
+.arrowDown {
+  transform: rotate(90deg);
+}
+.deltaVs {
+  font-weight: 500;
+  color: var(--navy-400);
+}
+
+/* ── Subsecciones ───────────────────────────────────────────────────────────────────────────────────────────────── */
+.sub {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.subTitle {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--navy-400);
+}
+.subHint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* Barra apilada de las cuatro líneas de ingresos + su leyenda (la leyenda lleva texto y monto: el color no es el canal). */
+.stack {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(15, 30, 51, 0.06);
+}
+.stackPart {
+  height: 100%;
+  transform-origin: left;
+  animation: rep-grow-x var(--dur-slow) var(--ease-out) both;
+}
+.legend {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.legendRow {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: var(--navy-700);
+}
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  align-self: center;
+}
+.legendRowPlain {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.legendValue {
+  font-weight: 650;
+  color: var(--navy-900);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.legendPct {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--navy-400);
+}
+.c0 {
+  background: var(--sky-700);
+}
+.c1 {
+  background: var(--sky-400);
+}
+.c2 {
+  background: var(--lime-400);
+}
+.c3 {
+  background: var(--navy-300);
+}
+
+/* Columnas (serie del período). */
+.chart {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 120px;
+  padding-top: 6px;
+  border-bottom: 1px solid rgba(15, 30, 51, 0.1);
+  min-width: 0;
+}
+.barCol {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.bar {
+  width: min(18px, 80%);
+  border-radius: 4px 4px 1px 1px;
+  background: linear-gradient(180deg, var(--sky-500), var(--sky-700));
+  transform-origin: bottom;
+  animation: rep-grow-y var(--dur-slow) var(--ease-out) both;
+}
+.bar[data-variant="lime"] {
+  background: var(--lime-400);
+}
+.ticks {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+.tick {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: visible;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--navy-400);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Barras horizontales (cobertura, antigüedad, ocupación). */
+.hbars {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  font-size: var(--fs-sm);
+  color: var(--navy-700);
+}
+.hbarName {
+  overflow-wrap: anywhere;
+}
+.hbarValue {
+  font-weight: 650;
+  color: var(--navy-900);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+.hbarMeta {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--navy-400);
+}
+.hbarTrack {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 30, 51, 0.06);
+  overflow: hidden;
+}
+.hbarFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--sky-500);
+  transform-origin: left;
+  animation: rep-grow-x var(--dur-slow) var(--ease-out) both;
+}
+.hbarFill[data-variant="warn"] {
+  background: var(--lime-500);
+}
+
+/* Listas de pacientes (ausencias, para reactivar). */
+.people {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(15, 30, 51, 0.06);
+  font-size: var(--fs-sm);
+}
+.person:first-child {
+  border-top: 0;
+}
+.personName {
+  font-weight: 600;
+  color: var(--navy-900);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+a.personName:hover {
+  color: var(--sky-700);
+  text-decoration: underline;
+}
+.personMeta {
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+.block1 {
+  display: block;
+}
+.personSide {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy-700);
+  white-space: nowrap;
+}
+.phone {
+  font-weight: 600;
+  color: var(--sky-700);
+  text-decoration: none;
+}
+.more {
+  font-size: var(--fs-sm);
+}
+.more summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-weight: 600;
+  color: var(--sky-700);
+  cursor: pointer;
+}
+
+/* ── Tablas (≥ 768 px) ──────────────────────────────────────────────────────────────────────────────────────────── */
+.tableWrap {
+  min-width: 0;
+  overflow-x: auto;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(15, 30, 51, 0.08);
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.table thead th {
+  text-align: left;
+  padding: 9px 12px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--navy-400);
+  border-bottom: 1px solid rgba(15, 30, 51, 0.08);
+  white-space: nowrap;
+}
+.table tbody th,
+.table tbody td,
+.table tfoot th,
+.table tfoot td {
+  padding: 10px 12px;
+  vertical-align: top;
+  color: var(--navy-700);
+  border-top: 1px solid rgba(15, 30, 51, 0.06);
+}
+.table thead th.num,
+.num {
+  text-align: right;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.num[data-zero] {
+  color: var(--navy-400);
+}
+.cellName {
+  text-align: left;
+  font-weight: 600;
+  color: var(--navy-900);
+  overflow-wrap: anywhere;
+}
+.strong {
+  font-weight: 700;
+  color: var(--navy-900);
+}
+.totalsRow th,
+.totalsRow td {
+  background: rgba(15, 30, 51, 0.04);
+  border-top: 1px solid rgba(15, 30, 51, 0.12);
+}
+.inlineBar {
+  display: inline-block;
+  width: 48px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 999px;
+  background: rgba(15, 30, 51, 0.08);
+  overflow: hidden;
+  vertical-align: middle;
+}
+.inlineBar > span {
+  display: block;
+  height: 100%;
+  background: var(--sky-500);
+}
+
+@keyframes rep-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes rep-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar,
+  .stackPart,
+  .hbarFill {
+    animation: none;
+  }
+}
+
+/* ── Teléfono (< 768 px): las tablas pasan a una tarjeta por fila (molde de /caja: un solo markup) ──────────────── */
+@media (max-width: 767.98px) {
+  .block {
+    padding: 16px;
+  }
+  .step {
+    width: 44px;
+    height: 44px;
+  }
+  .segment {
+    min-height: 44px;
+  }
+  .input {
+    height: 44px;
+    min-width: 0;
+    width: 100%;
+  }
+  .field {
+    flex: 1 1 140px;
+  }
+  .form :where(button) {
+    min-height: 44px;
+  }
+  .todayLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  /* Tablas cortas (día de la semana, obras sociales: 3-4 columnas angostas) siguen siendo tabla, más apretada. */
+  .table thead th,
+  .table tbody th,
+  .table tbody td {
+    padding: 8px 6px;
+  }
+  .inlineBar {
+    display: none;
+  }
+  /* Tablas anchas (por profesional: 5-6 montos) → una tarjeta por fila, cada cifra con su rótulo (`data-label`). */
+  .wrapStack {
+    overflow: visible;
+    border: 0;
+  }
+  .stackable,
+  .stackable tbody,
+  .stackable tfoot {
+    display: block;
+  }
+  .stackable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .stackable tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 12px 14px;
+    margin-bottom: var(--space-2);
+    border-radius: var(--r-md);
+    border: 1px solid rgba(15, 30, 51, 0.08);
+  }
+  .stackable tbody th,
+  .stackable tbody td,
+  .stackable tfoot th,
+  .stackable tfoot td {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .stackable .cellName {
+    padding-bottom: 2px;
+  }
+  .stackable td.num {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .stackable td.num::before {
+    content: attr(data-label);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--navy-500);
+    text-align: left;
+  }
+  .stackable tr.totalsRow {
+    background: rgba(15, 30, 51, 0.04);
+  }
+}
+
+/* Tablet (768-1023 y modo tablet forzado): 44 px de área tocable en los controles del período (D-MB2-17). */
+@media (--k-tablet) {
+  .step {
+    width: 44px;
+    height: 44px;
+  }
+  .segment {
+    min-height: 44px;
+  }
+  .input {
+    height: 44px;
+  }
+  .form :where(button) {
+    min-height: 44px;
+  }
+  .todayLink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

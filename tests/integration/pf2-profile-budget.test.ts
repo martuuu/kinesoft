@@ -78,6 +78,10 @@ const ADMIN_CORE_KEYS = [
   "id", "lastName", "nextBookingAt", "phone", "updatedAt",
   // PP (INT-W3, H-STAFF2-1): «Creado online» y domicilio (administrativos, C-PP3 / D-PP-13), en el MISMO select.
   "selfCreatedAt", "addressLine", "addressUnit", "addressCity", "addressProvinceCode", "addressPostalCode",
+  // BC1 M30 (REV-W2 → IMP-UI4): sexo y otros contactos, en el MISMO select (sin sentencias de más).
+  "sex", "otherPhones", "otherEmails",
+  // BC1 (IMP-UI4 → INT-W3): fecha y motivo de archivo («Import deshecho» en el hero `admin`), mismo select.
+  "archivedAt", "archivedReason",
 ].sort();
 const BASIC_CORE_KEYS = ["access", "documentId", "firstName", "id", "lastName", "nextBookingAt"].sort();
 

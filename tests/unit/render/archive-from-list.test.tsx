@@ -15,6 +15,8 @@ const { setPatientArchived, bulkArchivePatients } = vi.hoisted(() => ({
   setPatientArchived: vi.fn(),
   bulkArchivePatients: vi.fn(),
 }));
+// BC1 (IMP-UI3): `bulk-select.tsx` importa «Asignar a…» ("use server" → `lib/session` → `cache` de React, que vitest no tiene).
+vi.mock("@/lib/patients-bulk-assign", () => ({ bulkAssignPatients: vi.fn() }));
 vi.mock("@/lib/patients", () => ({ setPatientArchived, bulkArchivePatients }));
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), show: vi.fn(), dismiss: vi.fn() }),

@@ -9,6 +9,8 @@
  * `createPatient` las ignora sin `clinical.read`, pero se omiten igual: el alta de la recepción no las pide.
  */
 
+import type { PatientSex } from "@/lib/patient-sex";
+
 /** Lo único que se lee del form: `FormData` en el navegador, un objeto simple en el test. */
 export type FormLike = { get(name: string): FormDataEntryValue | null };
 
@@ -27,8 +29,21 @@ function contactFields(fd: FormLike) {
     phone: str(fd, "phone"),
     documentId: str(fd, "documentId"),
     dateOfBirth: str(fd, "dateOfBirth"),
+    // BC1 M30 (IMP-UI4): «Sexo» viaja solo si el formulario tiene el campo. Ausente = no tocar (mismo criterio que el
+    // email de abajo): en la edición `""` es BORRAR el sexo (`clearable`), así que un formulario sin el control no puede
+    // mandar `""` por defecto. En el alta `""` es «sin dato» (el server lo pasa a `undefined`).
+    // El cast es del tipo, no del dato: el `select` solo ofrece `""` y los valores de `PATIENT_SEX_VALUES`, y el server
+    // revalida con `z.enum` (un valor de más es un rechazo, no un sexo inventado).
+    ...(fd.get("sex") === null ? {} : { sex: str(fd, "sex") as PatientSex | "" }),
   };
 }
+
+/**
+ * BC1 M30 (IMP-UI4): «Otros teléfonos» y «Otros emails» (≤ 5 cada uno, `Patient_other_contacts_check`). No son inputs
+ * con `name` (son chips con quitar/agregar), así que el formulario los pasa aparte. `undefined` = el formulario no los
+ * muestra (no se tocan); una lista, aunque vacía, REEMPLAZA la guardada (vaciar = `[]`, `PatientUpdate`).
+ */
+export type PatientExtraContacts = { otherPhones: string[]; otherEmails: string[] };
 
 function clinicalFields(fd: FormLike) {
   return {
@@ -62,6 +77,14 @@ export function patientUpdatePayload(
   };
 }
 
+/**
+ * BC1 M30 (IMP-UI4): las listas de la EDICIÓN, aparte de `patientUpdatePayload` (que solo lee el FormData). `undefined` =
+ * el formulario no las muestra → sin claves (no se tocan); una lista, aunque vacía, viaja y reemplaza la guardada.
+ */
+export function patientExtrasPayload(extras: PatientExtraContacts | undefined): Partial<PatientExtraContacts> {
+  return extras ? { otherPhones: [...extras.otherPhones], otherEmails: [...extras.otherEmails] } : {};
+}
+
 /** Cobertura elegida en el alta: "particular" | "ins:<id>" | "other" (+ el nombre libre). */
 export function coverageCreateFields(coverage: string, otherInsurer: string) {
   return {
@@ -71,11 +94,20 @@ export function coverageCreateFields(coverage: string, otherInsurer: string) {
 }
 
 /** Payload de `createPatient` (primer argumento). En modo `admin` el profesional a cargo va en las opciones. */
-export function patientCreatePayload(mode: PatientFormMode, fd: FormLike, coverage: string, otherInsurer: string) {
+export function patientCreatePayload(
+  mode: PatientFormMode,
+  fd: FormLike,
+  coverage: string,
+  otherInsurer: string,
+  extras?: PatientExtraContacts
+) {
   return {
     ...contactFields(fd),
     ...(mode === "full" ? clinicalFields(fd) : {}),
     ...coverageCreateFields(coverage, otherInsurer),
+    // En el alta una lista vacía no aporta nada: se omite (el server la toma como «sin otros contactos» igual).
+    ...(extras?.otherPhones.length ? { otherPhones: extras.otherPhones } : {}),
+    ...(extras?.otherEmails.length ? { otherEmails: extras.otherEmails } : {}),
   };
 }
 

@@ -124,6 +124,12 @@ const admin: PatientAdminCore = {
   nextBookingAt: new Date("2030-01-10T13:00:00Z"),
   updatedAt: new Date("2026-09-01T12:00:00Z"),
   selfCreatedAt: null, addressLine: null, addressUnit: null, addressCity: null, addressProvinceCode: null, addressPostalCode: null,
+  // BC1 (INT-W3): campos de M30 y del archivo, obligatorios en `PatientAdminCore`.
+  sex: null,
+  otherPhones: [],
+  otherEmails: [],
+  archivedAt: null,
+  archivedReason: null,
   access: "admin",
 };
 

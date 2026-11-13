@@ -20,6 +20,7 @@
 import { z } from "zod";
 import { getActor, writableError, type Actor } from "@/lib/session";
 import { memberCapabilitiesForActor } from "@/lib/authz";
+import { canImportPatients } from "@/lib/patient-import/access";
 import { runWithRls } from "@/lib/rls";
 import { rateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
@@ -42,7 +43,8 @@ type Gate = { ok: true; actor: Actor } | { ok: false; error: string };
 async function importGate(): Promise<Gate> {
   const actor = await getActor();
   if (actor.support) return { ok: false, error: IMPORT_ERROR_COPY.support };
-  if (!(await memberCapabilitiesForActor(actor)).has("tenant.sensitive")) {
+  // IMP-UP-1 (INT-W3): `tenant.sensitive` + `account.export` = Titular o co-titular (`lib/patient-import/access.ts`).
+  if (!canImportPatients(await memberCapabilitiesForActor(actor))) {
     return { ok: false, error: IMPORT_ERROR_COPY.forbidden };
   }
   const ro = writableError(actor);

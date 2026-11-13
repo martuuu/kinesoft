@@ -6,7 +6,7 @@
  * Los literales de kind/decisión/estado son los de `lib/patient-import/types.ts` (= CHECK de M30, única fuente).
  */
 import type { CoverageGroup } from "@/lib/patient-import/insurers";
-import type { ImportTabKey } from "@/lib/patient-import/copy";
+import type { ImportTabKey, ImportWarningCopyKey } from "@/lib/patient-import/copy";
 import type {
   FillField,
   ImportBatchStatus,
@@ -104,6 +104,27 @@ export type ImportBatchSummary = {
   insurers: { id: string; name: string; active: boolean }[];
   createdAtIso: string;
   purgeAfterIso: string;
+  // BC1 · IMP-UI2b (INT-W3): ciclo de vida para la página del lote (confirmada / deshecha / a mitad). Opcionales en el tipo
+  // para no romper a quien arme el DTO a mano en tests; `getPatientImportBatch` los llena siempre.
+  committedAtIso?: string | null;
+  undoUntilIso?: string | null;
+  undoneAtIso?: string | null;
+  purgedAtIso?: string | null;
+  /** `counts.committed.patientsCreated` (lo escribe el último tramo); null antes de confirmar. */
+  patientsCreated?: number | null;
+  /** `counts.undo` (lo escribe el cierre del deshacer); null antes. */
+  undoTotals?: { archived: number; kept: number; restored: number } | null;
+  /** UNDONE: pacientes que se mantuvieron, por motivo (`keptReasons`), de más a menos. */
+  keptByReason?: { reason: string; patients: number }[];
+  /** COMMITTING: unidades frenadas (NEEDS_REVIEW) y la pestaña de su `kind` donde se deciden; null si no hay. */
+  needsReview?: { units: number; tab: ImportTabKey } | null;
+  /**
+   * BC1 (IMP-UI1-1, INT-W3): ejemplos por columna para el paso «Columnas» (alineados a `mapping.header`; hasta 3 celdas
+   * no vacías de las primeras filas, cortadas a 40). Solo con `needsMapping`: una planilla con encabezados genéricos
+   * («Col1, Col2…») no se puede mapear sin ver qué hay adentro. Sale de `PatientImportRow.source` (bajo el gate C-IMP2 y
+   * se purga con el lote); nunca va a un log ni a una URL.
+   */
+  mappingSamples?: string[][] | null;
 };
 
 export type ImportPreviewRow = {
@@ -114,7 +135,8 @@ export type ImportPreviewRow = {
   decision: ImportDecision | null;
   suggested: ImportDecision | null;
   status: ImportRowStatus;
-  warnings: ImportWarningCode[];
+  /** Avisos de lectura (`ImportWarningCode`) y los `NEEDS_REVIEW_*` que escribe el tramo de confirmar (IMP-UI2a-2). */
+  warnings: ImportWarningCopyKey[];
   isLead: boolean;
   /** La fila normalizada propia (null si el mapeo todavía no alcanza). */
   data: NormalizedRow | null;

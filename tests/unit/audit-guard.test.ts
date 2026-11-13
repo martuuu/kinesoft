@@ -74,6 +74,8 @@ describe("[PL-A] guard de auditoría y errores", () => {
         "patientDocument.whatsapp",
         // BC1 (IMP-UNDO, §B.9): reporte CSV de una importación (sin nombre, DNI ni contacto); se audita antes del primer byte.
         "patientImport.report",
+        // BC1 (REP-R): Excel de Reportes (sin PHI: bloques, período, alcance, filas); antes del primer byte.
+        "report.export",
       ].sort()
     );
   });

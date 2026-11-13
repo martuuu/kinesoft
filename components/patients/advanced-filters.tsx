@@ -8,7 +8,20 @@
  */
 import { useState } from "react";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
+import { DIRECTORY_IMPORT_FILTER_VALUES } from "@/lib/patients-list-logic";
+import { IMPORT_BADGES } from "@/lib/patient-import/copy";
 import styles from "./patients-directory.module.css";
+
+/**
+ * BC1 IMP-UI3 (decisiones 4 y 25 de Martin): «Mostrar solo» del import. `name`/`value` son los literales de la URL
+ * (`?dni=falta`, `?asignado=comun`, `?origen=importados`) que lee `parseDirectoryImportFilters`; cualquier otro valor
+ * el server lo ignora. Se combinan con AND (como el resto de los filtros).
+ */
+const IMPORT_FLAG_FILTERS = [
+  { name: "dni", value: DIRECTORY_IMPORT_FILTER_VALUES.dni, label: IMPORT_BADGES.missingDni, key: "missingDni" },
+  { name: "asignado", value: DIRECTORY_IMPORT_FILTER_VALUES.asignado, label: IMPORT_BADGES.common, key: "commonOnly" },
+  { name: "origen", value: DIRECTORY_IMPORT_FILTER_VALUES.origen, label: "Importados", key: "importedOnly" },
+] as const;
 
 type ConditionOption = { slug: string; name: string };
 
@@ -33,20 +46,26 @@ export function AdvancedPatientFilters({
     diagnosisSlug?: string;
     lastVisitFrom?: string;
     lastVisitTo?: string;
+    /** BC1: filtros del import prendidos en la URL (`parseDirectoryImportFilters`). */
+    missingDni?: boolean;
+    commonOnly?: boolean;
+    importedOnly?: boolean;
   };
 }) {
   // EV1-B: sin `diagnostico` (General) no hay «Último diagnóstico»: el select
   // quedaba vacío (sin condiciones) y `listPatients` ignora el slug igual.
   const diagnosisEnabled = useTenantModules().has("diagnostico") && clinicalRead;
-  const initialOpen =
-    !!(current.ageMin || current.ageMax || current.diagnosisSlug || current.lastVisitFrom || current.lastVisitTo);
-  const [open, setOpen] = useState(initialOpen);
+  const importFlagsOn = IMPORT_FLAG_FILTERS.filter((f) => current[f.key]).length;
   const activeCount =
     (current.ageMin ? 1 : 0) +
     (current.ageMax ? 1 : 0) +
     (current.diagnosisSlug ? 1 : 0) +
     (current.lastVisitFrom ? 1 : 0) +
-    (current.lastVisitTo ? 1 : 0);
+    (current.lastVisitTo ? 1 : 0) +
+    importFlagsOn;
+  // Abierto si hay algo prendido: un link a `?dni=falta` (p. ej. desde el reporte del import) muestra por qué la lista
+  // está acotada y cómo sacarlo.
+  const [open, setOpen] = useState(activeCount > 0);
 
   return (
     <div style={{ width: "100%" }}>
@@ -170,6 +189,18 @@ export function AdvancedPatientFilters({
               className={styles.field} style={inputStyle}
             />
           </Field>
+
+          <fieldset className={styles.flagsField}>
+            <legend className={styles.flagsLegend}>Mostrar solo</legend>
+            <div className={styles.flagsRow}>
+              {IMPORT_FLAG_FILTERS.map((f) => (
+                <label key={f.name} className={styles.flagChip}>
+                  <input type="checkbox" name={f.name} value={f.value} defaultChecked={!!current[f.key]} />
+                  {f.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
           <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", gridColumn: "1 / -1" }}>
             <a

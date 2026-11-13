@@ -168,6 +168,16 @@ export async function patientCoreInTx(
         addressCity: true,
         addressProvinceCode: true,
         addressPostalCode: true,
+        // BC1 M30 (REV-W2 → IMP-UI4): sexo y «Otros teléfonos/emails» son administrativos (los carga la recepción y
+        // `PatientAdminUpdate` ya los acepta). Sin esto «Editar datos» de la Secretaria arrancaba sin ellos y la ficha no
+        // los mostraba. Misma sentencia.
+        sex: true,
+        otherPhones: true,
+        otherEmails: true,
+        // BC1 (IMP-UI4 → INT-W3): fecha y motivo de archivo para el chip «Import deshecho» del hero `admin` (la rama
+        // `full` ya los trae con todo `Patient`). No es HC: es el origen/estado de la ficha. Misma sentencia.
+        archivedAt: true,
+        archivedReason: true,
         // Misma regla que la rama full: la cobertura vigente es la más
         // reciente (cuid ordenable por tiempo). T3e-2p (H-1u-1): con
         // `insurerId`/`payerPlanId`/`copagoCents` (copago propio: lo cobra la
@@ -237,6 +247,11 @@ export async function patientCoreInTx(
       addressCity: patient.addressCity,
       addressProvinceCode: patient.addressProvinceCode,
       addressPostalCode: patient.addressPostalCode,
+      sex: patient.sex,
+      otherPhones: patient.otherPhones,
+      otherEmails: patient.otherEmails,
+      archivedAt: patient.archivedAt,
+      archivedReason: patient.archivedReason,
       access: "admin",
     };
     return core;

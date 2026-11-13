@@ -1,0 +1,548 @@
+/*
+ * BC1 · IMP-UI2b · `/pacientes/importar/<id>`: pasos numerados (asignación, obras sociales, revisión), una barra de
+ * «Importar» pegada abajo mientras el lote está abierto, y paneles por estado (confirmada, deshecha, descartada).
+ * Tokens de `globals.css` (--navy/--sky/--lime, --r-*, --space-*, --warn/--success/--danger). Un solo markup para
+ * todos los anchos: a 390 cada fila de obra social apila nombre y select, y la barra apila texto y botón.
+ */
+.page {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+/* Lugar para que la barra pegada no tape lo último de la vista previa. */
+.pageWithBar {
+  padding-bottom: var(--space-4);
+}
+.crumb {
+  color: inherit;
+  text-decoration: none;
+}
+.crumb:hover {
+  text-decoration: underline;
+}
+
+.note {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--navy-500);
+}
+.body {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  color: var(--navy-700);
+}
+.muted {
+  color: var(--navy-500);
+}
+.error {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--danger-fg);
+}
+.inlineLink {
+  font-weight: 600;
+  color: var(--sky-700);
+  white-space: nowrap;
+}
+.linkButton {
+  justify-self: start;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--sky-700);
+  cursor: pointer;
+}
+.linkButton:hover {
+  text-decoration: underline;
+}
+.linkButton:focus-visible {
+  outline: 2px solid var(--sky-500);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ── Pasos ──────────────────────────────────────────────────────────────────────────────────────────────────────── */
+.setup {
+  display: grid;
+  gap: var(--space-4);
+  /* Asignación (corta) al lado de obras sociales (larga) desde tablet ancha; apiladas abajo de eso. */
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+@media (min-width: 1100px) {
+  .setup {
+    grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
+  }
+}
+.step {
+  display: grid;
+  gap: var(--space-3);
+  padding: 18px 20px;
+  min-width: 0;
+}
+.stepHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.stepNumber {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--navy-900);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.stepTitle {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--navy-900);
+  min-width: 0;
+}
+.stepAside {
+  margin-left: auto;
+}
+.stepLead {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--navy-700);
+}
+/* El fieldset que apaga la vista previa mientras confirma o deshace: sin marco propio. */
+.lock {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.lock[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+/* ── Asignación ─────────────────────────────────────────────────────────────────────────────────────────────────── */
+.choices {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.choice {
+  display: grid;
+  gap: var(--space-2);
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(15, 30, 51, 0.1);
+  background: #fff;
+}
+label.choice,
+.choiceRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.choice[data-on] {
+  border-color: var(--sky-600);
+  box-shadow: 0 0 0 1px var(--sky-600) inset;
+  background: var(--sky-50);
+}
+.choice input[type="radio"] {
+  flex: none;
+  margin-top: 3px;
+  accent-color: var(--sky-700);
+}
+.choiceText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.choiceLabel {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--navy-900);
+}
+.choiceHint {
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--navy-500);
+}
+.choiceSelect {
+  /* Alineado con el texto del radio (input 16 + gap 10). */
+  margin-left: 26px;
+  width: calc(100% - 26px);
+}
+
+/* ── Obras sociales ─────────────────────────────────────────────────────────────────────────────────────────────── */
+.insurers {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+/* Qué significa cada opción, una sola vez arriba de la lista. */
+.legend {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--navy-500);
+}
+.legend > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+.legend dt {
+  font-weight: 600;
+  color: var(--navy-700);
+}
+.legend dt::after {
+  content: ":";
+}
+.legend dd {
+  margin: 0;
+}
+.insurerList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  border-top: 1px solid rgba(15, 30, 51, 0.06);
+}
+.insurerRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  gap: var(--space-2) var(--space-4);
+  align-items: start;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(15, 30, 51, 0.06);
+}
+.insurerName {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding-top: 10px;
+}
+.insurerLabel {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--navy-900);
+  overflow-wrap: anywhere;
+}
+.insurerMeta {
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+  overflow-wrap: anywhere;
+}
+.insurerControl {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.insurerSelect {
+  width: 100%;
+}
+.hintWarn {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--warn-fg);
+}
+@media (max-width: 767px) {
+  .insurerRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .insurerName {
+    padding-top: 0;
+  }
+}
+
+/* ── Barra de «Importar» ────────────────────────────────────────────────────────────────────────────────────────── */
+.confirmBar {
+  position: sticky;
+  /* Encima de la barra inferior de mobile (la publica globals.css; 0 en escritorio). */
+  bottom: calc(12px + var(--k-bottom-nav-h, 0px));
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: 14px 16px 14px 20px;
+  border-radius: var(--r-md);
+  background: var(--navy-900);
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(15, 30, 51, 0.22);
+}
+.confirmBar[data-state="blocked"] {
+  background: #fff;
+  color: var(--navy-900);
+  border: 1px solid var(--warn-border);
+  box-shadow: 0 10px 30px rgba(15, 30, 51, 0.12);
+}
+.confirmText {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.confirmLine {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.confirmLine span {
+  font-size: var(--fs-xs);
+  opacity: 0.75;
+}
+.confirmBar .error {
+  color: #ffb4b4;
+}
+.confirmBar[data-state="blocked"] .error {
+  color: var(--danger-fg);
+}
+.blocker {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--warn-fg);
+}
+.blocker svg {
+  flex: none;
+  margin-top: 2px;
+}
+.confirmButton {
+  flex: none;
+}
+@media (max-width: 767px) {
+  .confirmBar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 14px 16px;
+  }
+  .confirmButton {
+    width: 100%;
+  }
+}
+
+/* Barra de avance (molde de `archivos-view.module.css`). Sin animación con reduced motion: franja fija. */
+.progressWrap {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.progress {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+  position: relative;
+}
+.panel .progress,
+.undoControl .progress {
+  background: var(--sky-100);
+}
+.progressFill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lime-400);
+  transition: width 200ms linear;
+}
+.panel .progressFill,
+.undoControl .progressFill {
+  background: var(--sky-600);
+}
+.progressIndeterminate {
+  width: 35%;
+  animation: importIndeterminate 1.2s ease-in-out infinite;
+}
+@keyframes importIndeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.progressLabel {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .progressFill {
+    transition: none;
+  }
+  .progressIndeterminate {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
+/* ── Paneles por estado ─────────────────────────────────────────────────────────────────────────────────────────── */
+.panel {
+  display: grid;
+  gap: var(--space-3);
+  padding: 18px 20px;
+  min-width: 0;
+}
+.panel[data-tone="warn"] {
+  box-shadow: inset 0 0 0 1px var(--warn-border), var(--shadow-card);
+}
+.panelHead {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.panelIcon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--sky-50);
+  color: var(--sky-700);
+}
+.panel[data-tone="ok"] .panelIcon {
+  background: var(--success-bg);
+  color: var(--success-fg);
+}
+.panel[data-tone="warn"] .panelIcon {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+.panelTitles {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.panelTitle {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--navy-900);
+}
+.panelMeta {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--navy-500);
+}
+.subTitle {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-2);
+}
+.stat {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  background: rgba(15, 30, 51, 0.03);
+}
+.statLabel {
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+.statValue {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  color: var(--navy-900);
+  font-variant-numeric: tabular-nums;
+}
+
+.reportRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.reportButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
+.reportRow .note {
+  flex: 1 1 260px;
+}
+
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.undoControl {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+.dangerButton {
+  color: var(--danger-fg);
+  border-color: var(--danger-border);
+}
+.dangerButton:hover {
+  background: var(--danger-bg);
+}
+
+.kept {
+  display: grid;
+  gap: 6px;
+}
+.keptList,
+.notes {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--navy-700);
+}
+.notes {
+  font-size: var(--fs-xs);
+  color: var(--navy-500);
+}
+
+.detail {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.detailTitle {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--navy-900);
+}

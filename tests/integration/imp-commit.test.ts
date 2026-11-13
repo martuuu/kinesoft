@@ -30,7 +30,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { createPatient } from "@/lib/patients";
-import { createPatientImport, setImportAssignment, setImportDecisions } from "@/lib/patient-import";
+import { createPatientImport, getPatientImportBatch, setImportAssignment, setImportDecisions } from "@/lib/patient-import";
 import { commitPatientImportChunk, prepareImportInsurers } from "@/lib/patient-import-commit";
 import { commitPatientImportChunkInTx } from "@/lib/patient-import-commit-internal";
 import { undoPatientImportChunk } from "@/lib/patient-import-undo";
@@ -587,6 +587,82 @@ describe.skipIf(!RUN)("[IMP-COMMIT] confirmar importación por tramos", () => {
     const audit = await db.auditEvent.findFirstOrThrow({ where: { tenantId: A.tenantId, action: "patient.import.reactivate", entityId: pid } });
     expect(audit.payload).toMatchObject({ batchId, mode: "OVERWRITE", fields: ["phone"] });
     expect(await db.patient.count({ where: { tenantId: A.tenantId, documentId: d } })).toBe(1);
+  });
+
+  // ── [IMP-COMMIT11] (INT-W3, handoff IMP-UI2b-1) ──────────────────────────────────────────────────────────────────
+
+  it("[IMP-COMMIT11] `getPatientImportBatch` trae el ciclo de vida: NEEDS_REVIEW con su pestaña (COMMITTING), fechas y creados (COMMITTED), totales y motivos (UNDONE)", async () => {
+    const A = await tenant();
+    const s = uniqueSuffix();
+    const d = dni();
+    const { batchId, version } = await upload(A, [
+      { firstName: "Laura", lastName: `Ciclo ${s}`, identification: d, id: `lc1-${s}` },
+      { firstName: "Otro", lastName: `Ciclo ${s}`, identification: dni(), id: `lc2-${s}` },
+    ]);
+    asUser(A.userId);
+    const draft = await getPatientImportBatch(batchId);
+    expect(draft.ok && draft.data).toMatchObject({
+      committedAtIso: null,
+      undoUntilIso: null,
+      patientsCreated: null,
+      undoTotals: null,
+      keptByReason: [],
+      needsReview: null,
+      mappingSamples: null,
+    });
+
+    // Alta manual del mismo DNI → el tramo frena esa unidad (kind NEW → pestaña «new»).
+    expect((await createPatient({ firstName: "Laura", lastName: `Ciclo ${s}`, documentId: d })).ok).toBe(true);
+    const r = await commitPatientImportChunk(batchId, version);
+    expect(r.ok && r.data).toMatchObject({ status: "COMMITTING", needsReviewUnits: 1 });
+    const mid = await getPatientImportBatch(batchId);
+    expect(mid.ok && mid.data).toMatchObject({ status: "COMMITTING", needsReview: { units: 1, tab: "new" } });
+
+    const dec = await setImportDecisions(batchId, [{ rowNumber: 2, decision: "NO_DNI" }], mid.ok ? mid.data.version : -1);
+    expect(dec.ok).toBe(true);
+    await commitAll(batchId, dec.ok ? dec.data.version : -1);
+    const b = await batchOf(batchId);
+    const done = await getPatientImportBatch(batchId);
+    expect(done.ok && done.data).toMatchObject({
+      status: "COMMITTED",
+      committedAtIso: b.committedAt!.toISOString(),
+      undoUntilIso: new Date(b.committedAt!.getTime() + 7 * 86_400_000).toISOString(),
+      patientsCreated: 2,
+      needsReview: null,
+      undoTotals: null,
+    });
+
+    // Un turno en una de las creadas → el deshacer la mantiene «booking»; la otra se archiva.
+    const [first] = await imported(A, batchId);
+    await db.booking.create({
+      data: {
+        tenantId: A.tenantId,
+        patientId: first.id,
+        practitionerId: A.practitionerId,
+        serviceId: A.serviceId,
+        scheduledFor: new Date(Date.now() + 3 * 86_400_000),
+        durationMin: 45,
+        status: "CONFIRMED",
+        idempotencyKey: `impc11-${randomUUID()}`,
+      },
+    });
+    for (let i = 0; i < 10; i++) {
+      const u = await undoPatientImportChunk(batchId);
+      expect(u.ok).toBe(true);
+      if (u.ok && u.data.done) break;
+    }
+    const undone = await getPatientImportBatch(batchId);
+    expect(undone.ok && undone.data).toMatchObject({
+      status: "UNDONE",
+      undoTotals: { archived: 1, kept: 1, restored: 0 },
+    });
+    expect(undone.ok && undone.data.undoneAtIso).toBe((await batchOf(batchId)).undoneAt!.toISOString());
+    // El turno dispara `Booking_import_autoassign` (C-IMP7: asigna al profesional del primer turno y mueve `updatedAt` a
+    // propósito), así que la misma ficha también sale «edited». Orden: más pacientes primero, después por código.
+    expect(undone.ok && undone.data.keptByReason).toEqual([
+      { reason: "booking", patients: 1 },
+      { reason: "edited", patients: 1 },
+    ]);
   });
 
   // ── [IMP-COMMIT10] ─────────────────────────────────────────────────────────────────────────────────────────────

@@ -1,0 +1,556 @@
+/*
+ * BC1 · IMP-UI2a · vista previa de «Importar pacientes». Tabla densa en escritorio (≥ 768) y tarjetas debajo, por CSS
+ * (la tabla es server-rendered: nada de JS para el cambio de layout). Mismos tokens y medidas que el directorio de
+ * pacientes (`patients-directory.module.css`): encabezado de 10 px en mayúsculas, filas de 13 px, bordes navy suaves.
+ *
+ * Color nunca solo (AGENTS §5): «Sin decidir», «Falta DNI», «Descartado» y el resultado de cada fila llevan su texto;
+ * la barra ámbar de la izquierda en las unidades sin decidir es un refuerzo, no el dato.
+ */
+
+.review {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* ── Pestañas (Link por URL) ── */
+.tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  border-bottom: 1px solid rgba(15, 30, 51, 0.08);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--navy-500);
+  text-decoration: none;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.tab:hover {
+  color: var(--navy-900);
+}
+.tab:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
+}
+.tab[aria-current="page"] {
+  font-weight: 700;
+  color: var(--navy-900);
+}
+.tab[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--sky-700);
+}
+.tabCount {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(15, 30, 51, 0.08);
+  color: var(--navy-900);
+}
+.tab[aria-current="page"] .tabCount {
+  background: var(--lime-300);
+}
+.tabCountWarn,
+.tab[aria-current="page"] .tabCountWarn {
+  background: var(--warn-bg-strong);
+  color: var(--warn-fg);
+}
+
+/* ── Encabezado de la pestaña ── */
+.tabHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hint {
+  margin: 0;
+  max-width: 72ch;
+  font-size: 13px;
+  line-height: var(--lh-relaxed);
+  color: var(--navy-500);
+}
+.tabActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.banner {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+.empty {
+  margin: 0;
+  padding: 32px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--navy-500);
+  border: 1px dashed var(--navy-200);
+  border-radius: var(--r-lg);
+}
+
+/* ── Pills ── */
+.pillOk,
+.pillWarn,
+.pillMuted,
+.pillSky,
+.pillDanger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.pillOk {
+  background: var(--success-bg);
+  color: var(--success-fg);
+  border: 1px solid var(--success-border);
+}
+.pillWarn {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border: 1px solid var(--warn-border);
+}
+.pillMuted {
+  background: rgba(15, 30, 51, 0.06);
+  color: var(--navy-700);
+  border: 1px solid transparent;
+}
+.pillSky {
+  background: var(--sky-100);
+  color: var(--sky-700);
+  border: 1px solid transparent;
+}
+.pillDanger {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  border: 1px solid var(--danger-border);
+}
+
+/* ── Tabla ── */
+.tableWrap {
+  background: var(--card-bg);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--navy-900);
+}
+.table thead th {
+  padding: 12px 14px;
+  text-align: left;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--navy-500);
+  border-bottom: 1px solid rgba(15, 30, 51, 0.06);
+}
+.thDecision {
+  width: 1%;
+}
+.table td {
+  padding: 10px 14px;
+  vertical-align: middle;
+}
+
+.unit {
+  border-bottom: 1px solid rgba(15, 30, 51, 0.08);
+}
+.unit:last-child {
+  border-bottom: none;
+}
+/* Unidades de más de una fila: las filas de adentro, separadas apenas (la unidad es el bloque). */
+.unit .row + .row td {
+  border-top: 1px dashed rgba(15, 30, 51, 0.06);
+}
+.unit[data-undecided] td:first-child {
+  box-shadow: inset 3px 0 0 var(--warn-fg);
+}
+.row[data-error] td:first-child {
+  box-shadow: inset 3px 0 0 var(--danger-dot);
+}
+.table > tbody:not(.unit) > .row + .row td {
+  border-top: 1px solid rgba(15, 30, 51, 0.04);
+}
+
+.cRow {
+  width: 56px;
+  color: var(--navy-500);
+  font-variant-numeric: tabular-nums;
+}
+.cName {
+  min-width: 160px;
+}
+.name {
+  font-weight: 600;
+  color: var(--navy-900);
+}
+.cDni,
+.cDob {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cPhone {
+  max-width: 200px;
+}
+.phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.more {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--navy-500);
+}
+.dash {
+  color: var(--navy-300);
+}
+.cDecision {
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* ── Detalle de la unidad ── */
+.detail td {
+  padding: 4px 14px 14px 84px;
+}
+.detailInner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--sky-50);
+}
+.unit[data-undecided] .detailInner {
+  background: var(--warn-bg);
+}
+.detailInfo {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: var(--lh-normal);
+  color: var(--navy-700);
+}
+.detailInfo p {
+  margin: 0;
+}
+.detailDecision {
+  flex-shrink: 0;
+}
+.conflict strong {
+  color: var(--navy-900);
+}
+.reviewNote {
+  font-weight: 600;
+  color: var(--warn-fg);
+}
+.note {
+  color: var(--navy-500);
+}
+.match {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.matchLabel {
+  color: var(--navy-500);
+}
+.fill {
+  display: grid;
+  gap: 4px;
+}
+.fillTitle {
+  font-weight: 700;
+  color: var(--navy-900);
+}
+.fillHint {
+  font-weight: 500;
+  color: var(--navy-500);
+}
+.fillList {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+}
+.fillItem {
+  display: contents;
+}
+.fillItem dt {
+  color: var(--navy-500);
+}
+.fillItem dd {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.fillEmpty {
+  color: var(--navy-400);
+  font-style: italic;
+}
+.arrow {
+  color: var(--navy-400);
+}
+.fillValue {
+  font-weight: 600;
+  color: var(--navy-900);
+  overflow-wrap: anywhere;
+}
+
+/* ── Controles ── */
+.choices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.choice {
+  gap: 6px;
+}
+/* La sugerencia se marca con texto («Sugerido») y un borde: no solo color. */
+.choice[data-suggested] {
+  border: 1px dashed var(--sky-700);
+}
+.suggestedMark {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--sky-100);
+  color: var(--sky-700);
+  font-size: 10px;
+  font-weight: 700;
+}
+.unitChoices {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── «Errores y advertencias» ── */
+.warnCell {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  white-space: normal;
+  text-align: right;
+  min-width: 220px;
+}
+.warnList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--navy-700);
+}
+
+/* ── Tablet: el detalle no se sangra tanto ── */
+@media (max-width: 1100px) {
+  .detail td {
+    padding-left: 14px;
+  }
+  .detailInner {
+    flex-direction: column;
+  }
+  .detailDecision {
+    align-self: stretch;
+  }
+  .detailDecision .unitChoices,
+  .detailDecision .choices {
+    justify-content: flex-start;
+  }
+}
+
+/* ── < 768: cada fila es una tarjeta ── */
+@media (max-width: 767px) {
+  .tableWrap {
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
+    overflow: visible;
+  }
+  .table,
+  .table tbody,
+  .table tr,
+  .table td {
+    display: block;
+  }
+  .table thead {
+    display: none;
+  }
+  .unit,
+  .table > tbody:not(.unit) > .row {
+    margin-bottom: 12px;
+    background: var(--card-bg);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-card);
+    border-bottom: none;
+    overflow: hidden;
+  }
+  .table > tbody:not(.unit) > .row + .row td {
+    border-top: none;
+  }
+  .row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name rowno"
+      "dni dob"
+      "phone phone"
+      "decision decision";
+    gap: 4px 12px;
+    padding: 12px 14px;
+  }
+  .unit .row + .row {
+    border-top: 1px dashed rgba(15, 30, 51, 0.08);
+  }
+  .unit .row + .row td {
+    border-top: none;
+  }
+  .table td {
+    padding: 0;
+  }
+  .cRow {
+    grid-area: rowno;
+    width: auto;
+    font-size: 11px;
+    text-align: right;
+  }
+  .cRow::before {
+    content: "Fila ";
+  }
+  .cName {
+    grid-area: name;
+    min-width: 0;
+    font-size: 14px;
+  }
+  .cDni {
+    grid-area: dni;
+  }
+  .cDob {
+    grid-area: dob;
+    text-align: right;
+  }
+  .cPhone {
+    grid-area: phone;
+    max-width: none;
+  }
+  .cDni,
+  .cDob,
+  .cPhone {
+    font-size: 12px;
+    color: var(--navy-700);
+  }
+  /* Rótulo de la celda en la tarjeta (en la tabla lo da el encabezado). */
+  .cDni::before,
+  .cDob::before,
+  .cPhone::before {
+    content: attr(data-label) " ";
+    color: var(--navy-500);
+    font-size: 11px;
+  }
+  .cDecision {
+    grid-area: decision;
+    text-align: left;
+    white-space: normal;
+  }
+  .cDecision:empty {
+    display: none;
+  }
+  .cDecision > * {
+    margin-top: 6px;
+  }
+  .choices,
+  .unitChoices {
+    justify-content: flex-start;
+  }
+  .unit[data-undecided] td:first-child,
+  .row[data-error] td:first-child {
+    box-shadow: none;
+  }
+  .unit[data-undecided] {
+    box-shadow: var(--shadow-card), inset 3px 0 0 var(--warn-fg);
+  }
+  .table > tbody > .row[data-error] {
+    box-shadow: var(--shadow-card), inset 3px 0 0 var(--danger-dot);
+  }
+  .detail td {
+    padding: 0 10px 10px;
+  }
+  .detailInner {
+    padding: 10px 12px;
+  }
+  .warnCell {
+    justify-items: start;
+    text-align: left;
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab {
+    transition: none;
+  }
+}

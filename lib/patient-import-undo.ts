@@ -4,8 +4,8 @@
  * await y `useSaveAction`) llama en loop hasta `done: true`; cada llamada es una tx de ≤ 500 pacientes con el lock del
  * import (`lib/patient-import-undo-internal.ts`, donde está el porqué de cada paso y la carrera con un turno nuevo).
  *
- * C-IMP2: solo `tenant.sensitive` (Titular y co-titular, o quien tenga «Configuración» salvo Secretaria y Facturación)
- * y nunca soporte, chequeado ANTES de leer o escribir nada. El lote se busca con `where: { id, tenantId }` a mano (en
+ * C-IMP2 + IMP-UP-1: solo Titular y co-titular (`tenant.sensitive` + `account.export`, `canImportPatients`) y nunca
+ * soporte, chequeado ANTES de leer o escribir nada. El lote se busca con `where: { id, tenantId }` a mano (en
  * prod la conexión es BYPASSRLS): un id de otro consultorio da «no encontrado», igual que uno inexistente.
  * Límite: el de los tramos del commit (§B.11, 240 por minuto por consultorio + usuario).
  */
@@ -13,6 +13,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getActor } from "@/lib/session";
 import { memberCapabilitiesForActor } from "@/lib/authz";
+import { canImportPatients } from "@/lib/patient-import/access";
 import { runWithRls } from "@/lib/rls";
 import { rateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
@@ -46,7 +47,8 @@ export async function undoPatientImportChunk(
     const actor = await getActor();
     if (actor.support) return { ok: false as const, error: IMPORT_ERROR_COPY.support };
     const caps = await memberCapabilitiesForActor(actor);
-    if (!caps.has("tenant.sensitive")) return { ok: false as const, error: IMPORT_ERROR_COPY.forbidden };
+    // IMP-UP-1 (INT-W3): Titular o co-titular (`tenant.sensitive` + `account.export`, `lib/patient-import/access.ts`).
+    if (!canImportPatients(caps)) return { ok: false as const, error: IMPORT_ERROR_COPY.forbidden };
     const id = batchIdSchema.safeParse(batchId);
     if (!id.success) return { ok: false as const, error: IMPORT_ERROR_COPY.closed };
     const rl = await rateLimit(`pimport:undo:${actor.tenantId}:${actor.userId}`, { limit: 240, windowMs: 60_000 });

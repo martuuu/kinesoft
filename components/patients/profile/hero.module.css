@@ -64,6 +64,28 @@
   font-size: 13px;
   color: var(--navy-500);
 }
+/*
+ * BC1 (IMP-UI4): «Falta DNI» / «Import deshecho» al lado del nombre. Tono de aviso (`--warn-*`), no de estado: piden una
+ * acción (cargar el DNI, reactivar). En la fila del nombre y no en `.badges`, que el celular esconde.
+ */
+.flags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-self: center;
+}
+.flag {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border: 1px solid var(--warn-border);
+  cursor: help;
+}
+/* «Otros tel.» / «Otros emails»: uno por línea, cada uno con su link (tel: / mailto:). */
+.otherList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 /* La cobertura ya está en «Cobertura» de los datos; en el celular sube a la línea del nombre. */
 .metaCoverage {
   display: none;
@@ -196,6 +218,10 @@
   }
   .metaCoverage {
     display: inline;
+  }
+  .flags {
+    display: flex;
+    margin-top: 6px;
   }
   .next {
     order: 3;

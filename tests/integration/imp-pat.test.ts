@@ -22,7 +22,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { PrismaClient } from "@prisma/client";
-import { createPatient, updatePatient } from "@/lib/patients";
+import { cookies } from "next/headers";
+import { createPatient, getPatientCore, updatePatient } from "@/lib/patients";
+import { SUPPORT_COOKIE, makeSupportCookieValue } from "@/lib/support-session-internal";
 import { bulkAssignPatients } from "@/lib/patients-bulk-assign";
 import { normalizePatientDocumentId } from "@/lib/validation";
 import { normalizeDocumentId } from "@/lib/public-booking-types";
@@ -299,7 +301,25 @@ describe.skipIf(!RUN)("[IMP-PAT] ficha del paciente con M30", () => {
     expect((await db.patient.findUniqueOrThrow({ where: { id } })).sex).toBeNull();
   });
 
-  // ── [IMP-PAT5] ─────────────────────────────────────────────────────────────────────────────────────────────────
+  // REV-W2 → IMP-UI4: la proyección `admin` de `getPatientCore` tiene `select` explícito y no traía los campos de M30. Sin
+  // ellos «Editar datos» de la Secretaria arranca sin sexo ni otros contactos y no puede mostrarlos ni corregirlos.
+  it("[IMP-PAT4] REV-W2: la ficha `admin` (Secretaria) trae sexo y otros contactos; la `full` también", async () => {
+    const id = await addPatient(db, A, { assignedPractitionerId: kine.practitionerId });
+    await db.patient.update({
+      where: { id },
+      data: { sex: "FEMALE", otherPhones: ["+5491177778888"], otherEmails: ["otra@x.com"] },
+    });
+    asUser(sec.userId);
+    const admin = await getPatientCore(id);
+    expect(admin?.access).toBe("admin");
+    expect(admin).toMatchObject({ sex: "FEMALE", otherPhones: ["+5491177778888"], otherEmails: ["otra@x.com"] });
+    asUser(kine.userId);
+    const full = await getPatientCore(id);
+    expect(full?.access).toBe("full");
+    expect(full).toMatchObject({ sex: "FEMALE", otherPhones: ["+5491177778888"], otherEmails: ["otra@x.com"] });
+  });
+
+  // ── [IMP-PAT5]─────────────────────────────────────────────────────────────────────────────────────────────────
 
   it("[IMP-PAT5] sin `tenant.sensitive` (Profesional, Secretaria con «Configuración») → rechazo sin escribir", async () => {
     const id = await addPatient(db, A, { assignedPractitionerId: A.practitionerId });
@@ -308,6 +328,35 @@ describe.skipIf(!RUN)("[IMP-PAT] ficha del paciente con M30", () => {
       const r = await bulkAssignPatients({ ids: [id], practitionerId: kine.practitionerId });
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error).toMatch(/^Solo el titular/);
+    }
+    expect((await db.patient.findUniqueOrThrow({ where: { id } })).assignedPractitionerId).toBe(A.practitionerId);
+    expect(await reassignAudits(id)).toEqual([]);
+  });
+
+  // REV-W2-5 (W3, IMP-UI4): el soporte de Plataforma no tenía caso propio. Hoy lo frena `memberCapabilitiesForActor` (el
+  // soporte no recibe `tenant.sensitive`) y, si eso cambiara, `withReadOnlyResult` (sesión de soporte = solo lectura).
+  // Se fija el efecto observable (nada escrito ni auditado) sin atar el copy a cuál de las dos barreras lo frenó.
+  it("[IMP-PAT5] REV-W2-5: soporte de Plataforma dentro del consultorio → rechazo sin escribir ni auditar", async () => {
+    const id = await addPatient(db, A, { assignedPractitionerId: A.practitionerId });
+    const superadmin = `test-user-${uniqueSuffix()}`;
+    await db.userProfile.create({
+      data: { id: superadmin, email: `${superadmin}@test.local`, fullName: "Soporte", isPlatformAdmin: true },
+    });
+    const session = await db.supportSession.create({
+      data: { tenantId: A.tenantId, superadminId: superadmin, reason: "Ayuda con la asignación de pacientes" },
+    });
+    try {
+      asUser(superadmin);
+      cookies().set(SUPPORT_COOKIE, makeSupportCookieValue(session.id, superadmin));
+      for (const practitionerId of [kine.practitionerId, null]) {
+        const r = await bulkAssignPatients({ ids: [id], practitionerId });
+        expect(r.ok, String(practitionerId)).toBe(false);
+        if (!r.ok) expect(r.error.length).toBeGreaterThan(0);
+      }
+    } finally {
+      cookies().delete(SUPPORT_COOKIE);
+      await db.supportSession.deleteMany({ where: { superadminId: superadmin } });
+      await db.userProfile.deleteMany({ where: { id: superadmin } });
     }
     expect((await db.patient.findUniqueOrThrow({ where: { id } })).assignedPractitionerId).toBe(A.practitionerId);
     expect(await reassignAudits(id)).toEqual([]);

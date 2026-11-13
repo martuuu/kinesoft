@@ -236,6 +236,7 @@ export async function listPatientsDirectory(
         notes: true,
         assignedPractitionerId: true,
         importBatchId: true,
+        archivedReason: true,
         coverages: insurerKey ? coverageSelect : undefined,
       },
     });
@@ -380,6 +381,7 @@ export async function listPatientsDirectory(
           practitionerIds,
           activity,
           imported: p.importBatchId !== null,
+          archivedReason: p.archivedReason,
         };
       }
       // Basic rows expose ONLY name + DNI + next booking (+ CF2: a cargo y los del próximo turno). Every other
@@ -410,6 +412,7 @@ export async function listPatientsDirectory(
           activity: null,
           // BC1: el origen no es PHI (ver `PatientRow.imported`); el filtro `?origen=importados` tampoco lo enmascara.
           imported: p.importBatchId !== null,
+          archivedReason: p.archivedReason,
         };
       }
       // S32: un chip por plan activo y vivo (más reciente primero; P0-S02a: `id` desempata). Un plan sin sesiones
@@ -447,6 +450,7 @@ export async function listPatientsDirectory(
         practitionerIds,
         activity,
         imported: p.importBatchId !== null,
+        archivedReason: p.archivedReason,
       };
     });
     return { rows, total, totals, page, pageCount };

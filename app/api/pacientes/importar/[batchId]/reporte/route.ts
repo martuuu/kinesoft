@@ -1,5 +1,6 @@
 import { tryGetActor } from "@/lib/session";
 import { memberCapabilitiesForActor } from "@/lib/authz";
+import { canImportPatients } from "@/lib/patient-import/access";
 import { rateLimit } from "@/lib/rate-limit";
 import { runWithRls } from "@/lib/rls";
 import { auditSecurityEvent } from "@/lib/audit";
@@ -26,7 +27,7 @@ const plain = (status: number, body: string, headers: Record<string, string> = {
  * Los mismos chequeos que `app/api/pacientes/export/route.ts`, en el mismo orden, más los de C-IMP2:
  *   1. cierre por inactividad (`kine_idle` vencida → 401 sin leer nada; PV-Z ZA M2);
  *   2. actor (401);
- *   3. soporte → 403 (BO2-E: soporte no baja datos del consultorio) y sin `tenant.sensitive` → 403 (C-IMP2: el reporte es
+ *   3. soporte → 403 (BO2-E: soporte no baja datos del consultorio) y sin `tenant.sensitive` + `account.export` → 403 (C-IMP2 + IMP-UP-1: el reporte es
  *      parte de la importación, que es solo del Titular / co-titular);
  *   4. rate limit 10 por hora por consultorio + usuario (§B.11);
  *   5. el lote de ESTE consultorio (`where: { id, tenantId }` a mano: en prod la conexión es BYPASSRLS) → 404 si no;
@@ -40,7 +41,7 @@ export async function GET(req: Request, ctx: { params: { batchId: string } }) {
   if (!actor) return plain(401, "Unauthorized");
   if (actor.support) return plain(403, "Forbidden");
   const caps = await memberCapabilitiesForActor(actor);
-  if (!caps.has("tenant.sensitive")) return plain(403, "Forbidden");
+  if (!canImportPatients(caps)) return plain(403, "Forbidden"); // IMP-UP-1: Titular o co-titular
 
   const batchId = ctx.params?.batchId ?? "";
   if (!BATCH_ID.test(batchId)) return plain(404, "Not found");

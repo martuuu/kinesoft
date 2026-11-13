@@ -29,6 +29,7 @@ import type { Capability } from "@/lib/capabilities";
 import { formatDateAR } from "@/lib/format";
 import { toARDateKey } from "@/lib/datetime-ar";
 import type { ContactPaymentLinkInput } from "@/components/patients/contact-actions-logic";
+import { PATIENT_SEX_LABELS, isPatientSex } from "@/lib/patient-sex";
 import type { PatientWithRelations, InsurerOption, PractitionerOption } from "./types";
 
 import heroStyles from "./hero.module.css";
@@ -218,6 +219,7 @@ export function PatientHero({
                 {coverageLabel}
               </span>
             </span>
+            <HeroFlags flags={heroFlags(patient, "full")} />
           </div>
           <div className={heroStyles.facts}>
             <HeroFact
@@ -236,6 +238,7 @@ export function PatientHero({
               }
             />
             <HeroFact label="Email" empty={!patient.email} value={<HeroEmail email={patient.email} />} />
+            <HeroExtraFacts sex={patient.sex} otherPhones={patient.otherPhones} otherEmails={patient.otherEmails} />
             <HeroAddressFact patientId={patient.id} patient={patient} />
             <HeroFact secondary label="Cobertura" value={coverageLabel} />
             <HeroFact
@@ -362,6 +365,14 @@ export function PatientAdminHero({
                 {coverageLabel}
               </span>
             </span>
+            {/* «Import deshecho» en la ficha `admin`: `archivedReason` todavía no está en `PatientAdminCore` (handoff
+                IMP-UI4 → integrador); sin la clave no se pinta y «Falta DNI» sale igual (el DNI sí está). */}
+            <HeroFlags
+              flags={heroFlags(
+                patient as PatientAdminCore & { archivedAt?: Date | string | null; archivedReason?: string | null },
+                "admin"
+              )}
+            />
           </div>
           <div className={heroStyles.facts}>
             <HeroFact
@@ -378,6 +389,7 @@ export function PatientAdminHero({
               }
             />
             <HeroFact label="Email" empty={!patient.email} value={<HeroEmail email={patient.email} />} />
+            <HeroExtraFacts sex={patient.sex} otherPhones={patient.otherPhones} otherEmails={patient.otherEmails} />
             {/* PP-STAFF2: la proyección `admin` trae el domicilio cuando se aplique H-STAFF2-1; sin columnas no pinta nada. */}
             <HeroAddressFact patientId={patient.id} patient={patient as PatientAddressColumnsLike} />
             <HeroFact secondary label="Cobertura" value={coverageLabel} />
@@ -834,6 +846,116 @@ function SelfCreatedChip({ at }: { at: Date | string | null | undefined }) {
       </Tag>
       <span className="k-sr-only">{`. ${tip}`}</span>
     </span>
+  );
+}
+
+/**
+ * BC1 (C-IMP4 / C-IMP6, IMP-UI4): avisos de la ficha al lado del nombre.
+ *  - «Falta DNI»: sin DNI (NULL o vacío, el mismo criterio que el filtro `?dni=falta` de la lista). Son ~900 del import de
+ *    drapp y las fichas viejas del turnero; sin DNI la ficha puede duplicarse (decisión 4 de Martin).
+ *  - «Import deshecho»: archivada por «Deshacer importación» (`archivedReason = 'import_undo'`, C-IMP6). Se distingue de un
+ *    archivado a mano: nadie la archivó a propósito y se puede reactivar.
+ * Puro (lo usa el test). Van en la fila del nombre y no en `.badges`: en el celular los badges se esconden y estos dos
+ * avisos son justamente lo que la recepción tiene que ver al abrir la ficha.
+ */
+export type HeroFlag = { key: "missingDni" | "importUndone"; label: string; tip: string };
+
+export const HERO_FLAG_COPY = {
+  missingDni: "Falta DNI",
+  missingDniTip: "La ficha no tiene DNI. Cargalo desde «Editar» así no se duplica con otra ficha.",
+  importUndone: "Import deshecho",
+  importUndoneTipFull: "Se archivó al deshacer una importación. Con «Reactivar» vuelve a la lista de pacientes.",
+  importUndoneTipAdmin: "Se archivó al deshacer una importación. El titular o el profesional a cargo la puede reactivar.",
+} as const;
+
+export function heroFlags(
+  p: { documentId: string | null; archivedAt?: Date | string | null; archivedReason?: string | null },
+  mode: "full" | "admin"
+): HeroFlag[] {
+  const out: HeroFlag[] = [];
+  if (!p.documentId?.trim()) {
+    out.push({ key: "missingDni", label: HERO_FLAG_COPY.missingDni, tip: HERO_FLAG_COPY.missingDniTip });
+  }
+  // El CHECK de M30 exige `archivedAt` con el motivo; se mira igual por si una proyección trae solo el motivo.
+  if (p.archivedReason === "import_undo" && p.archivedAt !== null) {
+    out.push({
+      key: "importUndone",
+      label: HERO_FLAG_COPY.importUndone,
+      tip: mode === "full" ? HERO_FLAG_COPY.importUndoneTipFull : HERO_FLAG_COPY.importUndoneTipAdmin,
+    });
+  }
+  return out;
+}
+
+function HeroFlags({ flags }: { flags: HeroFlag[] }) {
+  if (flags.length === 0) return null;
+  return (
+    <span className={heroStyles.flags}>
+      {flags.map((f) => (
+        // `title` + texto accesible, como «Creado online»: el chip no tiene tooltip propio.
+        <span key={f.key} title={f.tip} data-testid={`hero-flag-${f.key}`} className={`k-tag ${heroStyles.flag}`}>
+          {f.label}
+          <span className="k-sr-only">{`. ${f.tip}`}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** «Prefiero no decir» → null en el hero: no es un dato a mostrar, es la decisión de no darlo (puro; lo usa el test). */
+export function heroSexText(sex: string | null | undefined): string | null {
+  if (!isPatientSex(sex) || sex === "UNDISCLOSED") return null;
+  return PATIENT_SEX_LABELS[sex];
+}
+
+/**
+ * BC1 M30 (IMP-UI4): sexo y «Otros teléfonos / emails» en los datos del hero, secundarios como el domicilio (en el
+ * celular se esconden con el resto de los secundarios). Sin dato no ocupan lugar: la mayoría de las fichas no los tiene.
+ */
+function HeroExtraFacts({
+  sex,
+  otherPhones,
+  otherEmails,
+}: {
+  sex: string | null | undefined;
+  otherPhones: string[] | undefined;
+  otherEmails: string[] | undefined;
+}) {
+  const sexText = heroSexText(sex);
+  return (
+    <>
+      {sexText && <HeroFact secondary label="Sexo" value={sexText} />}
+      {otherPhones && otherPhones.length > 0 && (
+        <HeroFact
+          secondary
+          label="Otros tel."
+          value={
+            <span className={heroStyles.otherList} data-testid="hero-other-phones">
+              {otherPhones.map((ph) => (
+                <a key={ph} href={`tel:${ph.replace(/[^\d+]/g, "")}`} className={heroStyles.emailLink}>
+                  {ph}
+                </a>
+              ))}
+            </span>
+          }
+        />
+      )}
+      {otherEmails && otherEmails.length > 0 && (
+        <HeroFact
+          secondary
+          label="Otros emails"
+          value={
+            <span className={heroStyles.otherList} data-testid="hero-other-emails">
+              {otherEmails.map((em) => (
+                <a key={em} href={`mailto:${em}`} className={heroStyles.emailLink}>
+                  {em}
+                </a>
+              ))}
+            </span>
+          }
+        />
+      )}
+    </>
   );
 }
 

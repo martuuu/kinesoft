@@ -197,7 +197,7 @@ describe("[IMP-RPT3] decideUndo: criterios de §B.8", () => {
     expect(decideUndo(facts())).toEqual({ patientId: "cm3patient000000000000001", action: "ARCHIVE", reasons: [] });
   });
 
-  it("[IMP-RPT3] la lista de relaciones es la literal de §B.8", () => {
+  it("[IMP-RPT3] la lista de relaciones es la literal de §B.8 (+ ClinicalCase y PortalLinkRequest, IMP-UNDO-2)", () => {
     expect(UNDO_RELATIONS.map((r) => r.model)).toEqual([
       "Booking",
       "ClinicalNote",
@@ -211,6 +211,9 @@ describe("[IMP-RPT3] decideUndo: criterios de §B.8", () => {
       "WhatsAppMessage",
       "EmergencyContact",
       "PatientExerciseShare",
+      // INT-W3 (IMP-UNDO-2, default revertible).
+      "ClinicalCase",
+      "PortalLinkRequest",
     ]);
   });
 
@@ -227,6 +230,8 @@ describe("[IMP-RPT3] decideUndo: criterios de §B.8", () => {
     "whatsapp_message",
     "emergency_contact",
     "patient_exercise_share",
+    "clinical_case",
+    "portal_link_request",
   ] as const) {
     it(`[IMP-RPT3] con filas en ${rel} → KEEP «${IMPORT_KEPT_REASON_COPY[rel]}»`, () => {
       const d = decideUndo(facts({ relations: { [rel]: 1 } }));

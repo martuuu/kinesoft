@@ -1,0 +1,210 @@
+/**
+ * BC1 · IMP-UI2b: los paneles de la página de un lote según su estado. Server-safe (sin "use client"): lo único que
+ * escribe es la isla de deshacer (`UndoControl`).
+ *
+ * - COMMITTED: resumen, reporte CSV (`<a download>` a la ruta, sin fetch: la ruta audita antes del primer byte y no
+ *   lleva nombre, DNI ni contacto), atajos a Pacientes con los filtros de IMP-UNQ y «Deshacer importación» con la
+ *   ventana de 7 días.
+ * - UNDOING: «Retomar el deshacer» (IMP-UNDO-3).
+ * - UNDONE: totales y quiénes se mantuvieron, con el motivo; lo que no se revierte.
+ * - DISCARDED: nada se guardó; empezar de nuevo.
+ */
+import type { ReactNode } from "react";
+import { ButtonLink } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { IconCheckCircle, IconAlert, IconFile } from "@/components/ui/icons";
+import { formatDateAR } from "@/lib/format";
+import {
+  IMPORT_ASSIGN_COPY,
+  IMPORT_COPY,
+  IMPORT_UNDO_COPY,
+  importKeptReasonLabel,
+} from "@/lib/patient-import/copy";
+import { DIRECTORY_IMPORT_FILTER_VALUES } from "@/lib/patients-list-logic";
+import { COMMIT_COPY, fmtCount } from "./commit-copy";
+import { undoWindow, type ImportSummaryView } from "./commit-logic";
+import { UndoControl } from "./undo-control";
+import s from "./commit.module.css";
+
+const when = (iso: string | null | undefined) => (iso ? formatDateAR(iso, "longDateTime") : null);
+
+function Panel({ tone, icon, title, meta, children }: { tone?: "ok" | "warn" | "muted"; icon?: ReactNode; title: string; meta?: ReactNode; children?: ReactNode }) {
+  return (
+    <Card className={s.panel} data-tone={tone}>
+      <div className={s.panelHead}>
+        {icon ? <span className={s.panelIcon} aria-hidden="true">{icon}</span> : null}
+        <div className={s.panelTitles}>
+          <h2 className={s.panelTitle}>{title}</h2>
+          {meta ? <p className={s.panelMeta}>{meta}</p> : null}
+        </div>
+      </div>
+      {children}
+    </Card>
+  );
+}
+
+function ReportLink({ batchId, purged }: { batchId: string; purged: boolean }) {
+  if (purged) return <p className={s.note}>{COMMIT_COPY.reportPurged}</p>;
+  return (
+    <div className={s.reportRow}>
+      {/* Link directo a la ruta (no fetch): la descarga la maneja el navegador y la ruta audita antes del primer byte. */}
+      <a href={`/api/pacientes/importar/${encodeURIComponent(batchId)}/reporte`} download className={`k-btn k-btn-ghost ${s.reportButton}`}>
+        <IconFile size={16} />
+        {IMPORT_COPY.reportCta}
+      </a>
+      <p className={s.note}>{IMPORT_COPY.reportHint}</p>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className={s.stat}>
+      <dt className={s.statLabel}>{label}</dt>
+      <dd className={s.statValue}>{fmtCount(value)}</dd>
+    </div>
+  );
+}
+
+const patientsHref = (q: Record<string, string>) => `/pacientes?${new URLSearchParams(q).toString()}`;
+
+export function CommittedPanels({ summary, now }: { summary: ImportSummaryView; now: Date }) {
+  const k = summary.counts.byKind;
+  const created = summary.patientsCreated ?? k.NEW + k.MERGED;
+  const skipped = summary.counts.byStatus?.SKIPPED ?? 0;
+  const purged = Boolean(summary.purgedAtIso);
+  const win = undoWindow(summary.undoUntilIso, now);
+  const practitioner = summary.assignPractitionerId
+    ? summary.practitioners.find((p) => p.id === summary.assignPractitionerId)?.name
+    : null;
+  const committedAt = when(summary.committedAtIso);
+
+  return (
+    <>
+      <Panel tone="ok" icon={<IconCheckCircle size={22} />} title={COMMIT_COPY.committedToast} meta={committedAt ? COMMIT_COPY.committedAt(committedAt) : undefined}>
+        <dl className={s.stats}>
+          <Stat label={COMMIT_COPY.statCreated} value={created} />
+          <Stat label={COMMIT_COPY.statFilled} value={k.FILL} />
+          <Stat label={COMMIT_COPY.statReactivated} value={k.REACTIVATE} />
+          <Stat label={COMMIT_COPY.statNoDni} value={summary.counts.noDni} />
+          {skipped > 0 ? <Stat label={COMMIT_COPY.statSkipped} value={skipped} /> : null}
+        </dl>
+        <p className={s.note}>
+          {practitioner ? COMMIT_COPY.assignSavedTo(practitioner) : `${IMPORT_ASSIGN_COPY.common}: ${IMPORT_ASSIGN_COPY.commonHint}`}
+        </p>
+        <ReportLink batchId={summary.id} purged={purged} />
+      </Panel>
+
+      <Panel title={COMMIT_COPY.shortcutsTitle}>
+        <div className={s.shortcuts}>
+          <ButtonLink variant="ghost" size="sm" href={patientsHref({ origen: DIRECTORY_IMPORT_FILTER_VALUES.origen })}>
+            {COMMIT_COPY.shortcutImported}
+          </ButtonLink>
+          {summary.counts.noDni > 0 ? (
+            <ButtonLink variant="ghost" size="sm" href={patientsHref({ dni: DIRECTORY_IMPORT_FILTER_VALUES.dni })}>
+              {COMMIT_COPY.shortcutNoDni}
+            </ButtonLink>
+          ) : null}
+          {summary.assignPractitionerId === null ? (
+            <ButtonLink variant="ghost" size="sm" href={patientsHref({ asignado: DIRECTORY_IMPORT_FILTER_VALUES.asignado })}>
+              {COMMIT_COPY.shortcutCommon}
+            </ButtonLink>
+          ) : null}
+        </div>
+      </Panel>
+
+      <Panel tone="muted" title={COMMIT_COPY.undoTitle} meta={win.kind === "open" && summary.undoUntilIso ? COMMIT_COPY.undoUntil(when(summary.undoUntilIso) ?? "") : undefined}>
+        {win.kind === "expired" ? (
+          <p className={s.note}>{IMPORT_UNDO_COPY.windowExpired}</p>
+        ) : (
+          <>
+            <p className={s.body}>
+              {win.kind === "open" ? `${IMPORT_UNDO_COPY.windowLeft(win.daysLeft)} ` : ""}
+              {IMPORT_UNDO_COPY.fillsNotReverted}
+            </p>
+            <UndoControl />
+          </>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+export function UndoingPanel() {
+  return (
+    <Panel tone="warn" icon={<IconAlert size={20} />} title={COMMIT_COPY.undoResumeCta}>
+      <p className={s.body}>{COMMIT_COPY.undoResumeBody}</p>
+      <UndoControl resume />
+    </Panel>
+  );
+}
+
+export function UndonePanel({ summary }: { summary: ImportSummaryView }) {
+  const t = summary.undoTotals;
+  const undoneAt = when(summary.undoneAtIso);
+  const kept = summary.keptByReason ?? [];
+  return (
+    <>
+      <Panel tone="muted" title={COMMIT_COPY.undoneTitle} meta={undoneAt ? COMMIT_COPY.undoneAt(undoneAt) : undefined}>
+        {t ? (
+          <dl className={s.stats}>
+            <Stat label={COMMIT_COPY.statArchived} value={t.archived} />
+            <Stat label={COMMIT_COPY.statKept} value={t.kept} />
+          </dl>
+        ) : (
+          <p className={s.body}>{COMMIT_COPY.undoneGeneric}</p>
+        )}
+        {kept.length > 0 ? (
+          <div className={s.kept}>
+            <h3 className={s.subTitle}>{COMMIT_COPY.keptTitle}</h3>
+            <ul className={s.keptList}>
+              {kept.map((r) => (
+                <li key={r.reason}>{COMMIT_COPY.keptReason(importKeptReasonLabel(r.reason), r.patients)}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <ul className={s.notes}>
+          <li>{IMPORT_UNDO_COPY.fillsNotReverted}</li>
+          <li>{IMPORT_UNDO_COPY.reimportReactivates}</li>
+          <li>{IMPORT_UNDO_COPY.dniBlocksManual}</li>
+        </ul>
+        <div className={s.shortcuts}>
+          <ButtonLink variant="ghost" size="sm" href={patientsHref({ filter: "archived", origen: DIRECTORY_IMPORT_FILTER_VALUES.origen })}>
+            {COMMIT_COPY.seeArchived}
+          </ButtonLink>
+          <ButtonLink variant="ghost" size="sm" href="/pacientes/importar">
+            {COMMIT_COPY.importAnother}
+          </ButtonLink>
+        </div>
+        <ReportLink batchId={summary.id} purged={Boolean(summary.purgedAtIso)} />
+      </Panel>
+    </>
+  );
+}
+
+export function DiscardedPanel() {
+  return (
+    <Panel tone="muted" title={IMPORT_COPY.discarded} meta={COMMIT_COPY.discardedBody}>
+      <div className={s.shortcuts}>
+        <ButtonLink href="/pacientes/importar">{COMMIT_COPY.importAnother}</ButtonLink>
+      </div>
+    </Panel>
+  );
+}
+
+/** Un paso numerado del borrador («1 · ¿De quién son?»). El número es decorativo: el título ya dice qué es. */
+export function ImportStep({ n, title, aside, children }: { n: number; title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <Card className={s.step}>
+      <div className={s.stepHead}>
+        <span className={s.stepNumber} aria-hidden="true">
+          {n}
+        </span>
+        <h2 className={s.stepTitle}>{title}</h2>
+        {aside ? <div className={s.stepAside}>{aside}</div> : null}
+      </div>
+      {children}
+    </Card>
+  );
+}

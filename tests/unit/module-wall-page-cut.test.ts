@@ -30,7 +30,7 @@ const walled = walk(APP, "layout.tsx")
   .map((layout) => ({ dir: path.dirname(layout), m: WALL_RE.exec(fs.readFileSync(layout, "utf8"))?.[1] }))
   .filter((x): x is { dir: string; m: string } => !!x.m);
 
-/** Página que no es async (p. ej. `/reportes`, que solo redirige con `redirect()`): no corre queries, no hace falta. */
+/** Página que no es async (p. ej. una página que solo redirige con `redirect()`): no corre queries, no hace falta. */
 function isSyncRedirectOnly(src: string): boolean {
   return !/export default async function/.test(src);
 }

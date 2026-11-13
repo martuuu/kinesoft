@@ -36,9 +36,9 @@
  *   [IMP-UNDO13] carrera (B) dentro del deshacer: un turno comiteado entre el último tramo y el cierre → el barrido
  *                lo RESTAURA (KEPT `booking`, `counts.undo.restored`); una ficha que alguien restauró en ese
  *                intervalo (turnero D-IMP-2, Archivados) pasa a KEPT `edited` (el reporte no la da por deshecha).
- *   [IMP-UNDO14] carrera (B) residual (it.fails): un alta de turno real (`createBooking`) sobre un «Import deshecho»
- *                después del cierre deja un turno apuntando a una ficha archivada. Lo cierra el handoff
- *                «IMP-UNDO → alta de turnos» (`lib/bookings-core.ts`, serial).
+ *   [IMP-UNDO14] carrera (B) residual: un alta de turno real (`createBooking`) sobre un «Import deshecho» después del
+ *                cierre se RECHAZA con su copy y no deja turno (`validateBookingRefsInTx` lee la ficha `FOR KEY SHARE` y
+ *                mira `archivedReason`; INT-W3, handoff «IMP-UNDO → alta de turnos»).
  *   [IMP-UNDO15] purga: borradores/descartados a las 48 h (el borrador pasa a DISCARDED), confirmados y deshechos al
  *                vencer `undoUntil`; `source`/`data`/`fileName` → NULL, conserva estados y conteos; COMMITTING nunca;
  *                idempotente; el reporte de un purgado da 410.
@@ -413,6 +413,16 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
       const ex = await db.exercise.create({ data: { tenantId: t.tenantId, slug: `impundo-${s}`.toLowerCase(), name: `Ejercicio ${s}` } });
       return db.patientExerciseShare.create({ data: { tenantId: t.tenantId, patientId, exerciseId: ex.id, sharedByUserId: t.userId } });
     },
+    // INT-W3 (IMP-UNDO-2).
+    clinical_case: (t, patientId) =>
+      db.clinicalCase.create({
+        data: { tenantId: t.tenantId, authorId: t.practitionerId, selectedZones: [], refinements: {}, patientId },
+      }),
+    portal_link_request: async (t, patientId) => {
+      const uid = `test-user-plr-${uniqueSuffix()}`;
+      await db.userProfile.create({ data: { id: uid, email: `${uid}@test.local`, fullName: "Paciente Portal" } });
+      return db.portalLinkRequest.create({ data: { tenantId: t.tenantId, patientId, userId: uid } });
+    },
   };
 
   // ── [IMP-UNDO1] ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -454,14 +464,15 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
 
   // ── [IMP-UNDO2..5] un test por criterio de «tocado» ─────────────────────────────────────────────────────────
 
-  it("[IMP-UNDO2] el SQL del deshacer mira EXACTAMENTE las 12 tablas de §B.8, y cada una tiene FK a Patient (el FOR UPDATE espera un INSERT en vuelo)", async () => {
+  it("[IMP-UNDO2] el SQL del deshacer mira EXACTAMENTE las 12 tablas de §B.8 + las 2 de IMP-UNDO-2, y cada una (salvo ClinicalCase) tiene FK a Patient (el FOR UPDATE espera un INSERT en vuelo)", async () => {
     expect(UNDO_RELATION_SQL.map((r) => r.table)).toEqual(UNDO_RELATIONS.map((r) => r.model));
-    expect(UNDO_RELATION_SQL).toHaveLength(12);
+    expect(UNDO_RELATION_SQL).toHaveLength(14);
     const fks = await db.$queryRaw<{ t: string }[]>`
       SELECT DISTINCT replace(conrelid::regclass::text, '"', '') AS t FROM pg_constraint
        WHERE contype = 'f' AND confrelid = '"Patient"'::regclass`;
     const withFk = new Set(fks.map((r) => r.t));
-    for (const r of UNDO_RELATION_SQL) expect(withFk.has(r.table), r.table).toBe(true);
+    // ClinicalCase (IMP-UNDO-2) no tiene FK: `patientId` suelto desde el diagnóstico. Lo cubre el barrido del cierre.
+    for (const r of UNDO_RELATION_SQL) expect(withFk.has(r.table), r.table).toBe(r.table !== "ClinicalCase");
   });
 
   it.each(UNDO_RELATIONS.map((r) => [r.reason] as const))(
@@ -813,18 +824,16 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
     expect((await stagingOf(batch, calm.id)).status).toBe("UNDONE");
   });
 
-  // Residual documentado (hallazgo IMP-UNDO-1, handoff «IMP-UNDO → alta de turnos»): el alta de turnos lee la ficha
-  // sin lock y no mira `archivedReason`; lo que comitea DESPUÉS del cierre del deshacer queda apuntando a un archivado.
-  // Se da vuelta cuando `validateBookingRefsInTx` (lib/bookings-core.ts, serial) lockea la ficha `FOR KEY SHARE` y
-  // rechaza (o reactiva) un «Import deshecho».
-  it.fails("[IMP-UNDO14] carrera (B) residual: createBooking sobre un «Import deshecho» después del cierre no deja un turno en una ficha archivada", async () => {
+  // Hallazgo IMP-UNDO-1 (aplicado en INT-W3): `validateBookingRefsInTx` (lib/bookings-core.ts) lee la ficha
+  // `FOR KEY SHARE` y rechaza un «Import deshecho» (`kind: "import-undone"`).
+  it("[IMP-UNDO14] carrera (B) residual: createBooking sobre un «Import deshecho» después del cierre no deja un turno en una ficha archivada", async () => {
     const t = await freshTenant();
     const batch = await makeBatch(t);
     const p = await importedPatient(t, batch);
     await undoAll(t.userId, batch);
     expect((await patientRow(p.id)).archivedReason).toBe("import_undo");
     asUser(t.userId);
-    await createBooking({
+    const res = await createBooking({
       patientId: p.id,
       serviceId: t.serviceId,
       practitionerId: t.practitionerId,
@@ -839,8 +848,10 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
     });
     const bookings = await db.booking.count({ where: { patientId: p.id } });
     const row = await patientRow(p.id);
-    // Lo correcto: o el alta se rechazó, o la ficha quedó activa (reactivada).
+    // Lo correcto: o el alta se rechazó, o la ficha quedó activa (reactivada). Se eligió rechazar, con su copy.
     expect(bookings === 0 || row.archivedAt === null).toBe(true);
+    expect(res).toEqual({ ok: false, error: "Este paciente está en Archivados («Import deshecho»). Restauralo para darle un turno." });
+    expect(bookings).toBe(0);
   });
 
   // ── [IMP-UNDO15] purga ──────────────────────────────────────────────────────────────────────────────────────

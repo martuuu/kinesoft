@@ -1,0 +1,150 @@
+/*
+ * BC1 M30 (IMP-UI4): «Otros teléfonos / emails». Chips con la misma forma que `.k-tag` (pill, `--sky-50`) pero con
+ * «Quitar»; el campo de agregar usa `.k-input` (44 px, D-VX13) y el botón `.k-btn-ghost` al lado.
+ */
+.chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 2px 2px 10px;
+  border-radius: 999px;
+  background: var(--sky-50);
+  border: 1px solid var(--sky-200);
+  color: var(--navy-900);
+  font-size: 13px;
+  font-weight: 500;
+}
+.chipText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chipRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--navy-500);
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.chipRemove:hover {
+  background: var(--sky-100);
+  color: var(--navy-900);
+}
+.chipRemove:focus-visible {
+  outline: 2px solid var(--sky-700);
+  outline-offset: 1px;
+}
+.chipRemove:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.addRow {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.addRow > input {
+  flex: 1;
+  min-width: 0;
+}
+.addButton {
+  flex-shrink: 0;
+  height: 44px;
+  gap: 6px;
+}
+
+/*
+ * «Sexo»: radios con forma de chip (pastilla como la del selector «Día / Mes» de Caja; la marcada en `--sky-*`, el tono
+ * de selección del resto de los formularios). El radio nativo queda oculto a la vista (`.k-sr-only`) pero no al teclado:
+ * el foco se pinta en la pastilla.
+ */
+.sexField {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.sexField > legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+.sexOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sexOption {
+  position: relative;
+  display: inline-flex;
+}
+.sexOption > span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 30, 51, 0.14);
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--navy-700);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.sexOption:hover > span {
+  border-color: rgba(15, 30, 51, 0.3);
+  color: var(--navy-900);
+}
+.sexOption > input:checked + span {
+  background: var(--sky-100);
+  border-color: var(--sky-700);
+  color: var(--sky-800);
+}
+.sexOption > input:focus-visible + span {
+  outline: 2px solid var(--sky-700);
+  outline-offset: 2px;
+}
+
+/* Celular: «Quitar» con área táctil de 40 (el chip mide 44 con el borde y el padding); el botón solo con el «+». */
+@media (max-width: 479px) {
+  .sexOption > span {
+    min-height: 44px;
+  }
+  .chipRemove {
+    width: 40px;
+    height: 40px;
+  }
+  .addButton {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .addLabel {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sexOption > span,
+  .chipRemove {
+    transition: none;
+  }
+}

@@ -1,0 +1,130 @@
+/**
+ * BC1 · IMP-UI2b: textos de la página de un lote (`/pacientes/importar/<id>`) que `lib/patient-import/copy.ts` (de
+ * IMP-RPT, no de esta sesión) todavía no tiene: encabezados por estado, «Retomar», los atajos a Pacientes y los pasos
+ * de asignación y obras sociales. Lo que copy.ts ya dice se importa de ahí (no se duplica): «Consultorio común»,
+ * «Import deshecho», «Dejar como texto», el copy del deshacer y los errores.
+ *
+ * Mismo registro: voseo, sin jerga («lote», «tramo», «staging» no aparecen) y NUNCA un dato del paciente interpolado;
+ * solo conteos, fechas del lote y nombres de obra social o de profesional (no son PHI).
+ */
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
+import type { ImportBatchStatus } from "@/lib/patient-import/types";
+
+const COUNT = new Intl.NumberFormat("es-AR");
+/** «1.234»: separador de miles AR (las importaciones son de miles de filas). */
+export const fmtCount = (n: number) => COUNT.format(n);
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${fmtCount(n)} ${many}`);
+
+/** Título de la página según el estado del lote (el h1 de `PageHeader`). */
+export const COMMIT_TITLES: Record<ImportBatchStatus, string> = {
+  DRAFT: "Revisá antes de importar",
+  COMMITTING: "Importación a mitad",
+  COMMITTED: "Importación completa",
+  UNDOING: "Deshaciendo la importación",
+  UNDONE: "Import deshecho",
+  DISCARDED: "Importación descartada",
+};
+
+export const COMMIT_COPY = {
+  eyebrow: "Pacientes · Importar",
+  backToPatients: "Volver a Pacientes",
+  fileMeta: (rows: number, fileName: string | null) =>
+    (fileName ? `${fileName} · ` : "") + plural(rows, "fila", "filas"),
+  uploadedAt: (when: string) => `Subido el ${when}`,
+  draftPurge: (when: string) => `Si no la confirmás, este borrador se borra solo el ${when}.`,
+  loadError: "No pudimos abrir esta importación.",
+  previewError: "No pudimos cargar esta parte de la vista previa. Recargá la página.",
+
+  // Pasos del borrador.
+  stepReview: "Revisá cada caso",
+  needsMappingTitle: "Falta indicar las columnas",
+  needsMappingCta: "Corregir columnas",
+
+  // Asignación (C-IMP7). Los textos largos están en IMPORT_ASSIGN_COPY.
+  assignOnePractitioner: "Un profesional",
+  assignPickPractitioner: "Profesional",
+  assignNoPractitioners: "No hay profesionales que atiendan en el consultorio: los pacientes quedan en «Consultorio común».",
+  assignSavedTo: (name: string) => `Los pacientes nuevos quedan asignados a ${name}.`,
+
+  // Obras sociales (§B.4).
+  insurersSummary: (groups: number, link: number, create: number, text: number) =>
+    [
+      plural(groups, "obra social en el archivo", "obras sociales en el archivo"),
+      link ? `${fmtCount(link)} para vincular` : null,
+      create ? `${fmtCount(create)} para crear` : null,
+      text ? `${fmtCount(text)} como texto` : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  insurerAlsoWritten: (names: string[]) => `También escrita: ${names.map((n) => `«${n}»`).join(", ")}`,
+  insurerLinkGroup: "Vincular a una de tu catálogo",
+  insurerLinkTo: (name: string, active: boolean) => (active ? name : `${name} (inactiva)`),
+  insurerLinkHint: "Los turnos de estos pacientes se cobran con la configuración de esa obra social.",
+  // [CF5-B3] el lugar se nombra con `pathHintText` (nunca «A → B» a mano).
+  insurerCreateHint: `Se crea en tu catálogo con copago $ 0: después configurá el precio en ${pathHintText(PATH_HINTS["obras-sociales"])}.`,
+  insurerNoneHint: "Los pacientes quedan sin obra social (Particular).",
+  showAllInsurers: (n: number) => `Ver ${plural(n, "obra social más", "obras sociales más")}`,
+  showFewerInsurers: "Ver menos",
+
+  // Barra de confirmar.
+  readyLine: (created: number, filled: number, reactivated: number) =>
+    [
+      created ? `${fmtCount(created)} ${created === 1 ? "nuevo" : "nuevos"}` : null,
+      filled ? `${fmtCount(filled)} ${filled === 1 ? "completa" : "completan"} vacíos` : null,
+      reactivated ? `${fmtCount(reactivated)} ${reactivated === 1 ? "se reactiva" : "se reactivan"}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "No hay pacientes para importar.",
+  readyHint: "Podés deshacerla durante 7 días.",
+  confirmTitle: "¿Importar los pacientes?",
+  confirmBody:
+    "Se guardan en Pacientes tal como los revisaste. Los que ya estaban solo completan datos vacíos. Podés deshacer " +
+    "la importación durante 7 días.",
+  confirmCta: "Importar",
+  seeConflicts: "Ver conflictos",
+  preparing: "Preparando…",
+  // Como `IMPORT_COPY.confirmProgress`, con separador de miles («Importando… 1.250 de 6.231»).
+  commitProgress: (done: number, total: number) => `Importando… ${fmtCount(done)} de ${fmtCount(total)}`,
+  resumeTitle: "La importación quedó a mitad",
+  resumeBody: "Retomala para terminar: lo que ya se guardó no se duplica.",
+  resumeCta: "Retomar importación",
+  needsReviewTitle: "Hay pacientes para revisar",
+  needsReviewBody: (n: number) =>
+    `${n === 1 ? "1 paciente cambió" : `${fmtCount(n)} pacientes cambiaron`} mientras importabas. Decidí qué hacer y ` +
+    "después retomá la importación.",
+  committedToast: "Importación completa",
+  stalled: "La importación no avanza. Recargá la página y retomala.",
+
+  // Confirmada.
+  committedAt: (when: string) => `Confirmada el ${when}`,
+  statCreated: "Pacientes nuevos",
+  statFilled: "Completaron vacíos",
+  statReactivated: "Reactivados",
+  statSkipped: "Filas sin importar",
+  statNoDni: "Con «Falta DNI»",
+  shortcutsTitle: "Revisalos en Pacientes",
+  shortcutImported: "Todos los importados",
+  shortcutNoDni: "Con «Falta DNI»",
+  shortcutCommon: "En «Consultorio común»",
+  detailTitle: "Detalle por fila",
+  seeDetail: "Ver el detalle por fila",
+  undoTitle: "Deshacer",
+  undoUntil: (when: string) => `Hasta el ${when}.`,
+  undoProgress: (n: number) => (n === 0 ? "Deshaciendo…" : `Deshaciendo… ${plural(n, "paciente revisado", "pacientes revisados")}`),
+
+  // Deshaciendo / deshecha / descartada.
+  undoResumeBody: "El deshacer quedó a mitad. Retomalo para terminar: los pacientes que ya se archivaron no se tocan de nuevo.",
+  undoResumeCta: "Retomar el deshacer",
+  undoneAt: (when: string) => `Deshecha el ${when}`,
+  undoneTitle: "Qué se deshizo",
+  statArchived: "Archivados («Import deshecho»)",
+  statKept: "Se mantuvieron",
+  undoneGeneric: "Se archivaron los pacientes que creó esta importación y que nadie tocó.",
+  keptTitle: "Los que se mantuvieron",
+  keptReason: (label: string, n: number) => `${label}: ${plural(n, "paciente", "pacientes")}`,
+  seeArchived: "Ver en Archivados",
+  importAnother: "Importar otro archivo",
+  discardedBody: "No se guardó ningún paciente.",
+  reportPurged: "El reporte ya no está disponible: los datos de la importación se borraron.",
+} as const;

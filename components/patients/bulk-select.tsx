@@ -1,10 +1,14 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
-import { useSaveAction } from "@/hooks/use-save-action";
+import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
+import { useSaveAction, type SaveAction } from "@/hooks/use-save-action";
 import { bulkArchivePatients } from "@/lib/patients";
+import { bulkAssignPatients } from "@/lib/patients-bulk-assign";
+import { IMPORT_BADGES } from "@/lib/patient-import/copy";
+import styles from "./patients-directory.module.css";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import {
   ArchivePatientDialog,
@@ -126,6 +130,48 @@ export function bulkArchiveToast(n: number, archived: boolean): string {
   return n === 1 ? `1 paciente ${verb}` : `${n} pacientes ${verb}s`;
 }
 
+// ── BC1 IMP-UI3 (C-IMP7) · «Asignar a…» en lote ────────────────────────────────────────────────────────────────
+
+/** Destino de «Asignar a…»: un profesional o `id: null` = «Consultorio común» (sin profesional a cargo). */
+export type BulkAssignTarget = { id: string | null; name: string };
+export const BULK_ASSIGN_COMMON: BulkAssignTarget = { id: null, name: IMPORT_BADGES.common };
+
+function pacientes(n: number): string {
+  return n === 1 ? "1 paciente" : `${n} pacientes`;
+}
+
+/**
+ * Confirmación (antes del `save.run`: ratchet CF5-ZF6). Reasignar decide quién ve la HC completa (T3-Z M2), por eso se
+ * confirma aunque sea reversible. «Consultorio común» lo dice explícito porque además APAGA la auto-asignación al primer
+ * turno de los importados (C-IMP7: «los que el consultorio dejó comunes a propósito siguen comunes»).
+ */
+export function bulkAssignConfirm(n: number, target: BulkAssignTarget): ConfirmOptions {
+  if (target.id === null) {
+    return {
+      title: `¿Pasar ${pacientes(n)} a «${IMPORT_BADGES.common}»?`,
+      message:
+        "Quedan sin profesional a cargo. Si alguno se importó y esperaba su primer turno para asignarse solo, ya no lo va a hacer.",
+      confirmLabel: "Pasar a común",
+    };
+  }
+  return {
+    title: `¿Asignar ${pacientes(n)} a ${target.name}?`,
+    message: `${target.name} queda como profesional a cargo. Los que ya estaban con ${target.name} no cambian.`,
+    confirmLabel: "Asignar",
+  };
+}
+
+/** Toast con lo que cambió de verdad: `bulkAssignPatients` no cuenta (ni audita) los que ya tenían ese destino. */
+export function bulkAssignToast(updated: number, target: BulkAssignTarget): string {
+  if (updated === 0) return "Ya estaban asignados así";
+  if (target.id === null) {
+    return updated === 1
+      ? `1 paciente pasó a «${IMPORT_BADGES.common}»`
+      : `${updated} pacientes pasaron a «${IMPORT_BADGES.common}»`;
+  }
+  return updated === 1 ? `1 paciente asignado a ${target.name}` : `${updated} pacientes asignados a ${target.name}`;
+}
+
 export function bulkSelectionLabel(n: number): string {
   return n === 1 ? "1 paciente de esta página seleccionado" : `${n} pacientes de esta página seleccionados`;
 }
@@ -146,7 +192,17 @@ export function BulkSelectCheckbox({ patientId }: { patientId: string }) {
   );
 }
 
-export function BulkActionBar({ archivedView = false }: { archivedView?: boolean }) {
+export function BulkActionBar({
+  archivedView = false,
+  assignTo,
+}: {
+  archivedView?: boolean;
+  /**
+   * BC1 IMP-UI3: profesionales reservables para «Asignar a…» (la página los pasa solo con `tenant.sensitive` y sin
+   * soporte, el mismo gate que `bulkAssignPatients`). Ausente = sin el botón. En «Archivados» no se ofrece.
+   */
+  assignTo?: { id: string; name: string }[];
+}) {
   const ctx = useContext(BulkCtx);
   const save = useSaveAction();
   const pending = save.busy;
@@ -207,6 +263,9 @@ export function BulkActionBar({ archivedView = false }: { archivedView?: boolean
     >
       <span style={{ fontSize: 13, fontWeight: 700 }}>{bulkSelectionLabel(ids.length)}</span>
       <div style={{ flex: 1 }} />
+      {assignTo && !archivedView ? (
+        <BulkAssignMenu ids={ids} practitioners={assignTo} save={save} onDone={ctx.clear} />
+      ) : null}
       <button
         type="button"
         onClick={exportCsv}
@@ -253,6 +312,121 @@ export function BulkActionBar({ archivedView = false }: { archivedView?: boolean
         )
       : null}
     </>
+  );
+}
+
+/**
+ * «Asignar a…» (C-IMP7): menú hacia arriba (la barra está pegada abajo) con «Consultorio común» y los profesionales.
+ * Elegir → `useConfirm` → `save.run`. Montado solo con destinos: `useConfirm` exige el provider y los render tests
+ * viejos de la barra no lo montan. Comparte el `save` de la barra: mientras asigna, archivar y exportar quedan
+ * deshabilitados (y al revés).
+ */
+function BulkAssignMenu({
+  ids,
+  practitioners,
+  save,
+  onDone,
+}: {
+  ids: string[];
+  practitioners: { id: string; name: string }[];
+  save: SaveAction;
+  onDone: () => void;
+}) {
+  const confirm = useConfirm();
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    // Revisión W3 (teclado): al abrir, el foco va al primer destino (si no, con Tab se salía de la barra sin pasar por
+    // el menú); Escape lo devuelve al botón.
+    wrapRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const assign = async (target: BulkAssignTarget) => {
+    setOpen(false);
+    // Copia de la selección: si el usuario destilda algo mientras el diálogo está abierto, se asigna lo que confirmó.
+    const batch = [...ids];
+    // CF5-ZF6: confirmar ANTES de `save.run` (adentro de la transition el diálogo no se pintaría y se colgaría).
+    if (!(await confirm(bulkAssignConfirm(batch.length, target)))) return;
+    // Todo-o-nada en el server (un id ajeno rechaza el lote). Revalida "/pacientes": la columna «Profesional» llega
+    // con la respuesta; la selección se limpia acá.
+    const outcome = await save.run(() => bulkAssignPatients({ ids: batch, practitionerId: target.id }), {
+      key: "assign",
+      success: (d) => bulkAssignToast(d.updated, target),
+      errorTitle: "No pudimos asignar",
+    });
+    if (outcome.kind === "ok") onDone();
+  };
+
+  return (
+    <div ref={wrapRef} style={{ position: "relative" }}>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        disabled={save.busy}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-busy={save.isBusy("assign") || undefined}
+        style={{ ...pillBtn, background: open ? "rgba(255,255,255,0.12)" : "transparent" }}
+      >
+        {save.isBusy("assign") ? "Asignando…" : "Asignar a…"}
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label="Asignar a"
+          className="k-glass-strong"
+          style={{
+            position: "absolute",
+            bottom: "calc(100% + 10px)",
+            left: 0,
+            width: 240,
+            maxHeight: 300,
+            overflowY: "auto",
+            borderRadius: 12,
+            padding: 4,
+            color: "var(--navy-900)",
+          }}
+        >
+          <button type="button" role="menuitem" onClick={() => void assign(BULK_ASSIGN_COMMON)} className={styles.assignItem}>
+            <span style={{ display: "block", fontWeight: 600 }}>{BULK_ASSIGN_COMMON.name}</span>
+            <span style={{ display: "block", fontSize: 11, color: "var(--navy-500)" }}>Sin profesional a cargo</span>
+          </button>
+          {practitioners.length > 0 && (
+            <div role="separator" style={{ height: 1, margin: "4px 8px", background: "rgba(15,30,51,0.08)" }} />
+          )}
+          {practitioners.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="menuitem"
+              onClick={() => void assign({ id: p.id, name: p.name })}
+              className={styles.assignItem}
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

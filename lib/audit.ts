@@ -113,6 +113,9 @@ export const SECURITY_EVENT_ACTIONS = [
   // BC1 (IMP-UNDO, §B.9): reporte CSV de una importación. Sin nombre, DNI ni contacto, pero sí el destino de cada fila
   // y los links a las fichas: es una descarga sin write propio, se audita ANTES del primer byte y, si falla, 503.
   "patientImport.report",
+  // BC1 (REP-R, C-REP5): el Excel de Reportes. No hay write al que atarse y en un consultorio en solo lectura la tx de
+  // `runWithRls` es read-only (el `auditInTx` rebotaba con 25006 → 503): se audita ANTES del primer byte y, si falla, 503.
+  "report.export",
 ] as const;
 export type SecurityEventAction = (typeof SECURITY_EVENT_ACTIONS)[number];
 

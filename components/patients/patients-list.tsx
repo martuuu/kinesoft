@@ -11,7 +11,52 @@ import {
   PRACTITIONER_COLUMN_LABEL,
 } from "@/components/patients/patients-grid";
 import type { PatientRow } from "@/lib/patients-types";
+import { IMPORT_BADGES } from "@/lib/patient-import/copy";
 import styles from "./patients-directory.module.css";
+
+/**
+ * BC1 IMP-UI3: la fila puede traer `archivedReason` (`'import_undo'` = «Import deshecho», C-IMP6). `PatientRow` todavía
+ * no lo tiene (handoff IMP-UI3 → integrador en `wip-20/bc1-handoffs.md`): se acepta opcional acá para que la marca se
+ * prenda sola cuando `listPatients` lo mande, sin otro cambio en este archivo. Opcional = una fila sin el campo no
+ * marca nada (nunca un «Import deshecho» de más).
+ */
+export type DirectoryPatientRow = PatientRow & { archivedReason?: string | null };
+
+export type PatientRowFlag = {
+  key: "importUndone" | "missingDni";
+  label: string;
+  tone: "sky" | "soft";
+  hint: string;
+};
+
+/** Ficha manual sin DNI (vieja, de antes de que el alta lo exigiera): el aviso no dice «se importó». */
+const MISSING_DNI_MANUAL_HINT = "Completá el DNI cuando puedas para evitar duplicados.";
+const IMPORT_UNDONE_HINT = "Se archivó al deshacer una importación. La podés reactivar o volver a importar.";
+
+/**
+ * Marcas de la fila (BC1, decisiones 4 y 28 de Martin). «Import deshecho» primero (explica por qué está archivada) y
+ * después «Falta DNI». «Falta DNI» usa el MISMO criterio que el filtro `?dni=falta` (`directoryImportFiltersWhere`: NULL o
+ * vacío), así la marca y el filtro nunca se contradicen. Va también en la fila `basic`: el DNI es de lo poco que esa
+ * fila ya muestra y el filtro no está enmascarado. «Importado» no se marca: con ~4.600 fichas importadas sería ruido en
+ * casi todas las filas (para eso está el filtro «Importados»).
+ */
+export function patientRowFlags(
+  p: Pick<DirectoryPatientRow, "documentId" | "imported" | "archivedReason">,
+): PatientRowFlag[] {
+  const out: PatientRowFlag[] = [];
+  if (p.archivedReason === "import_undo") {
+    out.push({ key: "importUndone", label: IMPORT_BADGES.importUndone, tone: "soft", hint: IMPORT_UNDONE_HINT });
+  }
+  if (!p.documentId) {
+    out.push({
+      key: "missingDni",
+      label: IMPORT_BADGES.missingDni,
+      tone: "sky",
+      hint: p.imported ? IMPORT_BADGES.missingDniHint : MISSING_DNI_MANUAL_HINT,
+    });
+  }
+  return out;
+}
 
 /**
  * Línea secundaria de la fila (D11 de VX0-b): DNI o teléfono, que sirven para distinguir homónimos al escanear. El
@@ -118,7 +163,7 @@ export function PatientsList({
   archived,
   practitionerNames,
 }: {
-  rows: PatientRow[];
+  rows: DirectoryPatientRow[];
   archived: boolean;
   practitionerNames: Readonly<Record<string, string>>;
 }) {
@@ -138,6 +183,7 @@ export function PatientsList({
         // CF2: el tono lima del avatar acompaña a «Activo» (antes era «tiene plan»); el texto del estado es el canal
         // principal, el color solo lo refuerza (AGENTS §5).
         const tone: "sky" | "lime" = !isBasic && p.activity === "active" ? "lime" : "sky";
+        const flags = patientRowFlags(p);
         const insurer = isBasic || !p.obraSocial || p.obraSocial.toLowerCase() === "particular" ? "—" : p.obraSocial;
         return (
           <div
@@ -160,7 +206,22 @@ export function PatientsList({
                 <div className={styles.name}>
                   {p.lastName}, {p.firstName}
                 </div>
-                <div className={styles.sub}>{patientRowSubline(p)}</div>
+                {/* BC1 IMP-UI3: las marcas van ANTES del texto, en la línea del DNI: «Falta DNI» ocupa justo el lugar
+                    del dato que falta y no se corta con la «…» de un teléfono largo. Sin marcas, la línea de siempre. */}
+                {flags.length === 0 ? (
+                  <div className={styles.sub}>{patientRowSubline(p)}</div>
+                ) : (
+                  <div className={`${styles.sub} ${styles.subFlags}`}>
+                    {flags.map((f) => (
+                      <span key={f.key} title={f.hint} className={styles.flag}>
+                        <Tag tone={f.tone} variant={f.tone === "soft" ? "outline" : "fill"}>
+                          {f.label}
+                        </Tag>
+                      </span>
+                    ))}
+                    <span className={styles.ellipsis}>{patientRowSubline(p)}</span>
+                  </div>
+                )}
               </div>
             </Link>
             <div

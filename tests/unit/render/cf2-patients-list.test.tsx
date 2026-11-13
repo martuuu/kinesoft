@@ -21,6 +21,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/pacientes",
   useSearchParams: () => new URLSearchParams(""),
 }));
+// BC1 (IMP-UI3): `bulk-select.tsx` importa «Asignar a…» ("use server" → `lib/session` → `cache` de React, que vitest no tiene).
+vi.mock("@/lib/patients-bulk-assign", () => ({ bulkAssignPatients: vi.fn() }));
 vi.mock("@/lib/patients", () => ({ setPatientArchived: vi.fn() }));
 
 import { PatientsList, PatientsListHead } from "@/components/patients/patients-list";

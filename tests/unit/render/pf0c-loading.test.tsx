@@ -14,6 +14,7 @@ import SeguimientoLoading from "@/app/(app)/seguimiento/loading";
 import DiagnosticoLoading from "@/app/(app)/diagnostico/loading";
 import BibliotecaLoading from "@/app/(app)/biblioteca/loading";
 import TerapiaManualLoading from "@/app/(app)/terapia-manual/loading";
+import ReportesLoading from "@/app/(app)/reportes/loading";
 import CuentaLoading from "@/app/cuenta/loading";
 import PlataformaLoading from "@/app/(platform)/plataforma/loading";
 import ConsultoriosLoading from "@/app/(platform)/plataforma/consultorios/loading";
@@ -24,7 +25,7 @@ import WorkspaceTemplate from "@/app/(app)/template";
  * [PF-0c] Navegación percibida: los `loading.tsx` son lo primero que ve el usuario al hacer click (y lo que guarda el
  * prefetch de la sidebar en rutas dinámicas). Tienen que renderizar sin datos ni contexto, anunciarse como «cargando»
  * y no arrastrar framer ni un client component (el esqueleto saldría recién al hidratar).
- * PL-F1c: /reportes ya no tiene esqueleto (la página redirige a /dashboard; ver `pl-f1c-dead-ui.test.tsx`).
+ * BC1 (REP-U): /reportes volvió con esqueleto (era un redirect desde PL-F1c).
  * HD-8: /terapia-manual (misma pantalla que /biblioteca) y /cuenta/* no tenían esqueleto: el click quedaba congelado
  * hasta que llegaba el RSC.
  */
@@ -38,6 +39,7 @@ const CASES: Array<[string, ComponentType, string]> = [
   ["app/(app)/pacientes/[id]/loading.tsx", PacienteLoading, "Cargando el perfil del paciente"],
   ["app/(app)/configuracion/loading.tsx", ConfiguracionLoading, "Cargando la configuración"],
   ["app/(app)/planes/loading.tsx", PlanesLoading, "Cargando los planes"],
+  ["app/(app)/reportes/loading.tsx", ReportesLoading, "Cargando los reportes"],
   ["app/(app)/seguimiento/loading.tsx", SeguimientoLoading, "Cargando el seguimiento"],
   ["app/(app)/diagnostico/loading.tsx", DiagnosticoLoading, "Cargando el diagnóstico"],
   ["app/(app)/biblioteca/loading.tsx", BibliotecaLoading, "Cargando la biblioteca"],

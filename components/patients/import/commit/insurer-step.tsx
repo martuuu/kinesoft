@@ -1,0 +1,183 @@
+"use client";
+
+/**
+ * BC1 · IMP-UI2b · §B.4: qué hacer con cada obra social del archivo (agrupadas por la misma clave que el catálogo:
+ * «OSDE», «O.S.D.E.» y «Osde S.A.» son UNA decisión). Opciones por grupo:
+ *   - «Vincular» a una obra social del consultorio;
+ *   - «Crear en tu catálogo vinculada a X» (solo si el catálogo global la reconoce) — avisa «copago $ 0»;
+ *   - «Dejar como texto» (el default de §B.4: el nombre queda en la cobertura y rige Particular);
+ *   - «Particular (sin obra social)».
+ *
+ * Se guarda al elegir, como la asignación (sin toast; error → vuelve a lo guardado). `setImportInsurerMap` MEZCLA, así
+ * que se manda solo el grupo que cambió. Los selects se apagan mientras hay una escritura en vuelo (compuerta
+ * compartida): un segundo cambio rápido nunca se pierde.
+ *
+ * ~200 grupos en el archivo real: se muestran los primeros (los de más pacientes, el orden de `groupImportCoverages`)
+ * y el resto detrás de «Ver N más», para que el paso no tape la vista previa.
+ */
+import { useId, useState } from "react";
+import { setImportInsurerMap } from "@/lib/patient-import";
+import type { ImportCoverageGroupView } from "@/lib/patient-import-types";
+import { IMPORT_INSURER_COPY } from "@/lib/patient-import/copy";
+import type { InsurerDecision } from "@/lib/patient-import/types";
+import { COMMIT_COPY } from "./commit-copy";
+import { insurerOptionValue, insurerTally, parseInsurerOption } from "./commit-logic";
+import { useImportCommit } from "./commit-provider";
+import s from "./commit.module.css";
+
+const VISIBLE = 6;
+
+export function InsurerStep({
+  version,
+  groups,
+  insurers,
+}: {
+  version: number;
+  groups: ImportCoverageGroupView[];
+  insurers: { id: string; name: string; active: boolean }[];
+}) {
+  const { batchId, save, version: currentVersion, setVersion, refresh } = useImportCommit();
+  const [optimistic, setOptimistic] = useState<{ at: number; key: string; decision: InsurerDecision } | null>(null);
+  const [showAll, setShowAll] = useState(false);
+
+  const decisionOf = (g: ImportCoverageGroupView): InsurerDecision =>
+    optimistic && optimistic.at === version && optimistic.key === g.key ? optimistic.decision : g.decision;
+  const tally = insurerTally(groups.map(decisionOf));
+  const visible = showAll ? groups : groups.slice(0, VISIBLE);
+  const hidden = groups.length - visible.length;
+
+  function choose(key: string, raw: string) {
+    const decision = parseInsurerOption(raw);
+    if (!decision || save.busy) return;
+    setOptimistic({ at: version, key, decision });
+    void save
+      .run(
+        async () => {
+          const r = await setImportInsurerMap(batchId, { [key]: decision }, currentVersion());
+          if (r.ok) {
+            setVersion(r.data.version);
+            refresh();
+          }
+          return r;
+        },
+        { key: "insurers" },
+      )
+      .then((o) => {
+        if (o.kind !== "ok") setOptimistic(null);
+      });
+  }
+
+  return (
+    <div className={s.insurers}>
+      <p className={s.stepLead}>
+        {IMPORT_INSURER_COPY.intro}{" "}
+        <span className={s.muted}>{COMMIT_COPY.insurersSummary(groups.length, tally.link, tally.create, tally.text)}</span>
+      </p>
+      <dl className={s.legend}>
+        <div>
+          <dt>{IMPORT_INSURER_COPY.link}</dt>
+          <dd>{COMMIT_COPY.insurerLinkHint}</dd>
+        </div>
+        <div>
+          <dt>{IMPORT_INSURER_COPY.keepText}</dt>
+          <dd>{IMPORT_INSURER_COPY.keepTextHint}</dd>
+        </div>
+        <div>
+          <dt>{IMPORT_INSURER_COPY.particular}</dt>
+          <dd>{COMMIT_COPY.insurerNoneHint}</dd>
+        </div>
+      </dl>
+      <ul className={s.insurerList}>
+        {visible.map((g) => (
+          <InsurerRow
+            key={g.key}
+            group={g}
+            decision={decisionOf(g)}
+            insurers={insurers}
+            disabled={save.busy}
+            onChoose={(v) => choose(g.key, v)}
+          />
+        ))}
+      </ul>
+      {groups.length > VISIBLE ? (
+        <button type="button" className={s.linkButton} onClick={() => setShowAll((v) => !v)} aria-expanded={showAll}>
+          {showAll ? COMMIT_COPY.showFewerInsurers : COMMIT_COPY.showAllInsurers(hidden)}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function InsurerRow({
+  group,
+  decision,
+  insurers,
+  disabled,
+  onChoose,
+}: {
+  group: ImportCoverageGroupView;
+  decision: InsurerDecision;
+  insurers: { id: string; name: string; active: boolean }[];
+  disabled: boolean;
+  onChoose: (value: string) => void;
+}) {
+  const selectId = useId();
+  const hintId = useId();
+  const others = group.spellings.map((x) => x.name).filter((n) => n !== group.label).slice(0, 3);
+  // «Crear vinculada» solo existe si el catálogo global reconoció la obra social (la sugerencia la trae con su id).
+  const create =
+    decision.action === "CREATE" ? decision : group.suggestion.action === "CREATE" ? group.suggestion : null;
+  const createName = group.targetName ?? group.label;
+  // Por fila solo el aviso que cambia algo después (copago $ 0 al crear); qué significa cada opción se explica UNA vez
+  // arriba: 200 filas repitiendo «Dejar como texto…» tapaban la lista.
+  const hint = decision.action === "CREATE" ? COMMIT_COPY.insurerCreateHint : null;
+
+  return (
+    <li className={s.insurerRow}>
+      <div className={s.insurerName}>
+        <label htmlFor={selectId} className={s.insurerLabel}>
+          {group.label}
+        </label>
+        <span className={s.insurerMeta}>
+          {IMPORT_INSURER_COPY.rows(group.count)}
+          {others.length ? ` · ${COMMIT_COPY.insurerAlsoWritten(others)}` : ""}
+        </span>
+      </div>
+      <div className={s.insurerControl}>
+        <select
+          id={selectId}
+          className={`k-input ${s.insurerSelect}`}
+          value={insurerOptionValue(decision)}
+          disabled={disabled}
+          aria-describedby={hint ? hintId : undefined}
+          onChange={(e) => onChoose(e.target.value)}
+        >
+          {insurers.length > 0 ? (
+            <optgroup label={COMMIT_COPY.insurerLinkGroup}>
+              {insurers.map((i) => (
+                <option key={i.id} value={insurerOptionValue({ action: "LINK", insurerId: i.id })}>
+                  {`${IMPORT_INSURER_COPY.link}: ${COMMIT_COPY.insurerLinkTo(i.name, i.active)}`}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+          {decision.action === "LINK" && !insurers.some((i) => i.id === decision.insurerId) ? (
+            // La sugerida apunta a una que ya no está en la lista (se archivó entre la subida y ahora): que el select
+            // muestre lo guardado en vez de saltar a otra opción; el server re-valida al guardar y al confirmar.
+            <option value={insurerOptionValue(decision)}>{`${IMPORT_INSURER_COPY.link}: ${group.targetName ?? group.label}`}</option>
+          ) : null}
+          {create ? (
+            <option value={insurerOptionValue(create)}>{IMPORT_INSURER_COPY.createLinked(createName)}</option>
+          ) : null}
+          <option value="text">{IMPORT_INSURER_COPY.keepText}</option>
+          <option value="none">{IMPORT_INSURER_COPY.particular}</option>
+        </select>
+        {hint ? (
+          <p id={hintId} className={s.hintWarn}>
+            {hint}
+          </p>
+        ) : null}
+      </div>
+    </li>
+  );
+}

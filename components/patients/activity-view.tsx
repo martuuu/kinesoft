@@ -134,7 +134,7 @@ export function ActivityTimeline({ events }: { events: ActivityEvent[] }) {
                   </span>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 600, color: "var(--navy-900)" }}>
-                      {humanizeAction(ev.action)}
+                      {activityLabel(ev)}
                     </div>
                     <div style={{ fontSize: 11, color: "var(--navy-500)" }}>
                       {entityLabel(ev.entity)}
@@ -178,6 +178,22 @@ export function ActivityTimeline({ events }: { events: ActivityEvent[] }) {
   );
 }
 
+/**
+ * BC1 (IMP-UI4): el rótulo del evento puede depender del payload, no solo de la acción. `patient.reassign` lo emiten
+ * tres caminos (el drawer de un paciente, «Asignar a…» en lote con `bulk: true` y, sin profesional, el pase a
+ * «Consultorio común»), y en la línea de tiempo eran todos «Re-asignado a otro profesional». Solo se leen claves
+ * booleanas o ids (`bulk`, `to`): el payload no lleva PHI y el rótulo tampoco.
+ */
+export function activityLabel(ev: Pick<ActivityEvent, "action" | "payload">): string {
+  if (ev.action === "patient.reassign") {
+    const p = ev.payload ?? {};
+    const toCommon = "to" in p && p.to === null;
+    if (p.bulk === true) return toCommon ? "Pasado a «Consultorio común» en lote" : "Asignado en lote a un profesional";
+    if (toCommon) return "Pasado a «Consultorio común»";
+  }
+  return humanizeAction(ev.action);
+}
+
 function humanizeAction(action: string): string {
   const map: Record<string, string> = {
     "patient.read": "HC consultada",
@@ -200,6 +216,11 @@ function humanizeAction(action: string): string {
     "patient.exerciseShare.share": "Ejercicio compartido",
     "patient.exerciseShare.update": "Indicación del ejercicio compartido cambiada",
     "patient.exerciseShare.revoke": "Ejercicio compartido quitado",
+    // BC1 (IMP-COMMIT / M30): importación de pacientes. `autoAssign` lo escribe el trigger `Booking_import_autoassign`
+    // (sin actor: es el sistema al agendar el primer turno de un importado en «Consultorio común»).
+    "patient.import.fill": "Datos completados desde una importación",
+    "patient.import.reactivate": "Reactivado por una importación",
+    "patient.import.autoAssign": "Asignado al profesional de su primer turno",
     "booking.create": "Turno creado",
     "booking.update": "Turno actualizado",
     "booking.delete": "Turno eliminado",

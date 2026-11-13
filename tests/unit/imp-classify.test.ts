@@ -372,6 +372,17 @@ describe("IMP-CLS · clasificación (C-IMP4)", () => {
     expect(one.kind).toBe("FILL");
     expect(one.matchPatientId).toBe("cdb1");
     expect(one.fillFields).toEqual(["dateOfBirth", "otherPhones", "coverage", "externalId"]);
+    // IMP-COMMIT-2 (INT-W3): una Particular con datos propios (copago, vigencia…) NO se reemplaza, igual que el tramo.
+    const busy = classify(
+      [row(2, { firstName: "ana", lastName: "lopez gomez", documentId: "27555666", coverage: "OSDE - 310 #99" })],
+      [{ ...p, coverage: { ...p.coverage!, empty: false } }],
+    ).units[0];
+    expect(busy.fillFields).not.toContain("coverage");
+    const withPlan = classify(
+      [row(2, { firstName: "ana", lastName: "lopez gomez", documentId: "27555666", coverage: "OSDE - 310 #99" })],
+      [{ ...p, coverage: { ...p.coverage!, planName: "Tarifa social" } }],
+    ).units[0];
+    expect(withPlan.fillFields).not.toContain("coverage");
     // Misma OS: completa afiliado y plan si faltan; nunca pisa el sexo ni el email cargados.
     const q = existing({
       id: "cdb2",

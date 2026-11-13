@@ -69,8 +69,19 @@ export type ExistingPatientSnapshot = {
   phone: string | null;
   otherPhones: string[];
   otherEmails: string[];
-  /** La cobertura vigente (la que mostraría la ficha). `isParticular` = la Insurer «Particular» (= sin obra social). */
-  coverage: { insurerName: string; isParticular: boolean; planName: string | null; memberId: string | null } | null;
+  /**
+   * La cobertura vigente (la que mostraría la ficha). `isParticular` = la Insurer «Particular» (= sin obra social).
+   * `empty` (IMP-COMMIT-2, INT-W3): sin plan, afiliado, copago propio, plan del catálogo ni vigencia: la ÚNICA Particular
+   * que el tramo de confirmar reemplaza (`covEmpty` de `patient-import-commit-internal.ts`). Opcional: sin el dato se
+   * mira solo plan y afiliado.
+   */
+  coverage: {
+    insurerName: string;
+    isParticular: boolean;
+    planName: string | null;
+    memberId: string | null;
+    empty?: boolean;
+  } | null;
   archivedAt: Date | string | null;
   archivedReason: string | null;
   externalSource: string | null;
@@ -401,7 +412,11 @@ function computeFill(d: NormalizedRow, ex: ExInfo): FillField[] {
   }
   const c = d.coverages[0];
   if (c && !isNoCoverageName(c.insurerName)) {
-    if (!p.coverage || p.coverage.isParticular) out.add("coverage");
+    // IMP-COMMIT-2 (INT-W3): la Particular se reemplaza solo si está VACÍA, igual que el tramo (un copago propio es un dato
+    // del consultorio y no se pisa): la vista previa no promete «Obra social» cuando el commit la va a dejar.
+    const particularEmpty = (cv: NonNullable<ExistingPatientSnapshot["coverage"]>) =>
+      cv.empty ?? (cv.planName === null && cv.memberId === null);
+    if (!p.coverage || (p.coverage.isParticular && particularEmpty(p.coverage))) out.add("coverage");
     else if (matchKey(p.coverage.insurerName) === matchKey(c.insurerName)) {
       if (c.memberId && !p.coverage.memberId) out.add("memberId");
       if (c.planName && !p.coverage.planName) out.add("planName");

@@ -16,6 +16,7 @@ import { WA_CONSENT_UI_COPY, WhatsAppConsentField, consentPhoneError } from "@/c
 import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
 import { PatientAddressFields } from "@/components/patients/patient-address-fields";
 import { PATIENT_ADDRESS_COPY, addressFromForm, validateAddressForm } from "@/lib/patient-address";
+import { ContactListField, PatientSexField, useContactList } from "@/components/patients/profile/patient-extra-fields";
 import footerStyles from "./new-patient-drawer.module.css";
 
 /** CF5-P (diseño §1d: alta que navega a lo nuevo → toast, sobrevive a la navegación). */
@@ -69,10 +70,21 @@ export function NewPatientModal({
   // Sin preselección aunque haya uno solo: la ficha queda a cargo de quien se elija y decide quién ve la HC.
   const [assignTo, setAssignTo] = useState("");
   const [waConsent, setWaConsent] = useState(false);
+  // BC1 M30 (IMP-UI4): «Otros teléfonos / emails» (chips, ≤ 5). No viajan en el FormData: van aparte al payload.
+  const otherPhones = useContactList("phone", []);
+  const otherEmails = useContactList("email", []);
   const toast = useToast();
-  // Dirty-guard (A2b-S-ui): Esc / fondo / X ya no tiran la ficha a medio cargar.
+  // Dirty-guard (A2b-S-ui): Esc / fondo / X ya no tiran la ficha a medio cargar. Las listas (y lo escrito sin agregar)
+  // cuentan como cambios.
   const formRef = useRef<HTMLFormElement | null>(null);
-  const { dirty, onFormInput } = useFormDirty(formRef, { coverage, otherInsurer, assignTo, waConsent });
+  const { dirty, onFormInput } = useFormDirty(formRef, {
+    coverage,
+    otherInsurer,
+    assignTo,
+    waConsent,
+    otherPhones: otherPhones.toSubmit(),
+    otherEmails: otherEmails.toSubmit(),
+  });
 
   const submit = (formData: FormData) => {
     // Enter envía aunque el botón esté deshabilitado: la guarda va acá (diseño §1b).
@@ -103,7 +115,10 @@ export function NewPatientModal({
       .run(
         async () => {
           const result = await createPatient(
-            patientCreatePayload(mode, formData, coverage, otherInsurer),
+            patientCreatePayload(mode, formData, coverage, otherInsurer, {
+              otherPhones: otherPhones.toSubmit(),
+              otherEmails: otherEmails.toSubmit(),
+            }),
             mode === "admin" ? { assignTo } : undefined,
             address.value
           );
@@ -153,8 +168,11 @@ export function NewPatientModal({
         <FormField label="Apellido" name="lastName" required error={fieldErrors.lastName?.[0]} />
         <FormField label="DNI" name="documentId" required error={fieldErrors.documentId?.[0]} />
         <FormField label="Nacimiento" name="dateOfBirth" type="date" error={fieldErrors.dateOfBirth?.[0]} />
+        <PatientSexField error={fieldErrors.sex?.[0]} />
         <FormField label="Email" name="email" type="email" error={fieldErrors.email?.[0]} />
         <FormField label="Teléfono" name="phone" error={fieldErrors.phone?.[0]} />
+        <ContactListField kind="phone" state={otherPhones} disabled={pending} serverError={fieldErrors.otherPhones?.[0]} />
+        <ContactListField kind="email" state={otherEmails} disabled={pending} serverError={fieldErrors.otherEmails?.[0]} />
         <FormField
           as="select"
           label="Obra social"

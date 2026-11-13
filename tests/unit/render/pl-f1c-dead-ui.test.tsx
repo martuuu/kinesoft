@@ -43,7 +43,6 @@ vi.mock("@/components/global/command-palette", () => ({ CommandPalette: () => nu
 vi.mock("@/lib/preferences", () => ({ updateUserPreferences: async () => ({ ok: true, data: undefined }) }));
 vi.mock("@/lib/practitioner-public", () => ({ setPractitionerPublicBooking: async () => ({ ok: true, data: undefined }) }));
 
-import ReportesPage from "@/app/(app)/reportes/page";
 import { TopBar } from "@/components/layout/topbar";
 import { TopbarAccountMenu, loadSwitch } from "@/components/layout/topbar-account-menu";
 import { AppShell } from "@/components/layout/app-shell";
@@ -59,15 +58,14 @@ const CAPS = Array.from(capabilitiesFor("OWNER"));
 const src = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 describe("[PL-F1c] /reportes", () => {
-  it("redirige a /dashboard (era una Card placeholder) y ya no tiene esqueleto de carga", () => {
-    let digest = "";
-    try {
-      ReportesPage();
-    } catch (e) {
-      digest = String((e as { digest?: string }).digest ?? "");
-    }
-    expect(digest).toContain(";/dashboard;");
-    expect(() => src("app/(app)/reportes/loading.tsx")).toThrow();
+  // BC1 (REP-U, C-REP6): /reportes volvió a ser una pantalla real. Ya no redirige siempre a /dashboard (solo sin alcance,
+  // `reportScopeFor` → `view: "none"`) y tiene esqueleto de carga. La página la prueban `tests/unit/rep-u-page.test.tsx`.
+  it("BC1: /reportes es la página real (corta con el muro, arma el alcance) y tiene esqueleto de carga", () => {
+    const page = src("app/(app)/reportes/page.tsx");
+    expect(page).toContain("export default async function ReportesPage");
+    expect(page).toContain('if ((await moduleWall("reportes")) !== "ok") return null;');
+    expect(page).toContain("reportScopeFor(");
+    expect(src("app/(app)/reportes/loading.tsx")).toContain("Cargando los reportes");
   });
 
   it("Plataforma no muestra el chip «Evoluciones» (vuelve con EV2)", () => {

@@ -9,6 +9,7 @@
  * §B.8 — un paciente está TOCADO si: tiene filas en Booking, ClinicalNote, PatientFile, PatientDocument, OnlineCharge,
  * TreatmentProgram, EvaScore, PatientShare, PatientChangeRequest, WhatsAppMessage, EmergencyContact o
  * PatientExerciseShare; `userId` no nulo; `updatedAt > appliedAt`; su cobertura difiere de la que creó el import.
+ * INT-W3 (IMP-UNDO-2, default revertible) suma ClinicalCase y PortalLinkRequest.
  *
  * Por qué puro: la tx de `undoPatientImportChunk` (IMP-UNDO) junta los hechos con `FOR UPDATE` y cuenta las
  * relaciones; la DECISIÓN vive acá para testear cada criterio sin base y para que la vista previa del deshacer y el
@@ -30,6 +31,11 @@ export const UNDO_RELATIONS = [
   { model: "WhatsAppMessage", reason: "whatsapp_message" },
   { model: "EmergencyContact", reason: "emergency_contact" },
   { model: "PatientExerciseShare", reason: "patient_exercise_share" },
+  // IMP-UNDO-2 (default de INT-W3, revertible): dos tablas con `patientId` que §B.8 no listaba. Un caso de diagnóstico
+  // asignado o un pedido de vínculo del portal son trabajo del consultorio / del paciente sobre esa ficha: archivarla
+  // los dejaría colgando de un «Import deshecho». Revertir = sacar estas dos líneas (y su tabla y copy).
+  { model: "ClinicalCase", reason: "clinical_case" },
+  { model: "PortalLinkRequest", reason: "portal_link_request" },
 ] as const;
 
 export type UndoRelation = (typeof UNDO_RELATIONS)[number]["reason"];
