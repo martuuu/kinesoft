@@ -11,6 +11,7 @@ import {
   REPORT_AGING_LABELS,
   REPORT_BLOCK_TITLES,
   REPORT_MONEY_LINES,
+  REPORT_MONEY_ARCHIVED_NOTE,
   REPORT_MONEY_LINE_LABELS,
   REPORT_WEEKDAY_LABELS,
   type ReportBlock,
@@ -280,7 +281,11 @@ export function MoneyBlockView({ data, level, vs }: { data: ReportMoneyBlock } &
   const shares = sharesOf(values);
   const mine = own ? (data.byPractitioner[0] ?? null) : null;
   return (
-    <BlockShell block="money" level={level} hint={own ? "Lo que cobraste vos, con tu parte del reparto." : undefined}>
+    <BlockShell
+      block="money"
+      level={level}
+      hint={own ? `Lo que cobraste vos, con tu parte del reparto. ${REPORT_MONEY_ARCHIVED_NOTE}` : REPORT_MONEY_ARCHIVED_NOTE}
+    >
       <div className={styles.hero}>
         <p className={styles.heroLabel}>{own ? "Lo que cobraste" : "Total cobrado"}</p>
         <span className={styles.heroValue}>{formatARS(total)}</span>

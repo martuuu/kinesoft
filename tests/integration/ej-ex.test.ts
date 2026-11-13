@@ -16,6 +16,10 @@
  *            → copy del módulo; consultorio en solo lectura → READ_ONLY_MESSAGE. Nada escribe ni audita.
  *   [EJ-EX4] alta con `videoUrl` (canónico) y defaults; video que no es de YouTube, una lista o defaults fuera de
  *            rango → error y sin fila.
+ *   [DEC-MIN1] alta con el gate de rol C-EJ3 (decisión 3, 13-nov): Titular, Profesional y co-titular crean;
+ *            Secretaria, Facturación y Administrador/a → copy genérico, sin fila y sin tag global; y
+ *            `canCreateOwnExercises()` (lo que usa la UI para ofrecer «Nuevo ejercicio») dice lo mismo.
+ *   [DEC-REV1] `ensureTag` (tabla GLOBAL `Tag`) con el mismo gate de rol: los tres de afuera tiran sin crear el tag.
  *   [EJ-EX5] lectura: el detalle de un propio trae sus imágenes en orden con la allow-list exacta del DTO y la URL
  *            firmada (TTL staff 3600), `canEdit` por rol y `version` = updatedAt; la lista trae `imageCount` y los
  *            defaults; un global no trae imágenes ni se puede editar.
@@ -31,7 +35,9 @@ vi.mock("@/lib/supabase/admin", async () => {
 import { storageFake } from "@/tests/helpers/storage-fake";
 import {
   archiveOwnExercise,
+  canCreateOwnExercises,
   createExercise,
+  ensureTag,
   getExercise,
   listExercises,
   updateOwnExercise,
@@ -40,7 +46,7 @@ import { EXERCISE_EDIT_COPY, EXERCISE_VIDEO_COPY } from "@/lib/exercises-types";
 import { EXERCISE_IMAGE_DTO_KEYS } from "@/lib/exercise-images-types";
 import { MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import { READ_ONLY_MESSAGE } from "@/lib/tenant-access";
-import { getActor } from "@/lib/session";
+import { ForbiddenError, getActor } from "@/lib/session";
 import {
   ownerClient,
   createEphemeralTenant,
@@ -377,6 +383,62 @@ describe.skipIf(!RUN)("EJ-EX · ejercicios propios: editar, archivar, alta con v
       expect(x.ok, JSON.stringify(bad)).toBe(false);
     }
     expect(await count()).toBe(0);
+  });
+
+  // ── [DEC-MIN1] alta con el gate de rol (decisión 3 de Martin, 13-nov: la Secretaria NO crea ejercicios) ─────────
+
+  it("[DEC-MIN1] alta: Titular, Profesional y co-titular sí; Secretaria, Facturación y Administrador/a no (sin fila ni tag global)", async () => {
+    for (const [who, uid] of [
+      ["Titular", K.userId],
+      ["Profesional", pro],
+      ["Co-titular", coOwner],
+    ] as const) {
+      asUser(uid);
+      expect(await canCreateOwnExercises(), who).toBe(true);
+      const r = await createExercise({ name: `Alta ${who} ${s}` });
+      expect(r.ok, who).toBe(true);
+    }
+    expect(await db.exercise.count({ where: { tenantId: K.tenantId, name: { startsWith: "Alta " } } })).toBe(3);
+
+    // El texto libre de músculo crearía un `Tag` GLOBAL (tabla sin RLS) antes de la tx: el corte va antes.
+    const muscle = `decmin${s}`;
+    for (const [who, uid] of [
+      ["Secretaria", sec],
+      ["Facturación", bil],
+      ["Administrador/a", adm],
+    ] as const) {
+      asUser(uid);
+      expect(await canCreateOwnExercises(), who).toBe(false);
+      const r = await createExercise({ name: `Prohibido ${who} ${s}`, muscleGroups: muscle });
+      expect(r, who).toEqual({ ok: false, error: expect.stringMatching(/Titular o un profesional/) });
+    }
+    expect(await db.exercise.count({ where: { tenantId: K.tenantId, name: { startsWith: "Prohibido " } } })).toBe(0);
+    expect(await db.tag.count({ where: { slug: { contains: muscle } } })).toBe(0);
+  });
+
+  // DEC-REV: `ensureTag` (el «crear etiqueta» del combo del alta/edición) escribe en la tabla GLOBAL `Tag` y solo tenía
+  // el corte de módulo: por RPC la Secretaria seguía creando etiquetas globales aunque ya no puede crear ni editar
+  // ejercicios. Mismo gate de rol C-EJ3, tirando (contrato C-EV4).
+  it("[DEC-REV1] ensureTag: Titular, Profesional y co-titular sí; Secretaria, Facturación y Administrador/a tiran sin crear el tag", async () => {
+    for (const [who, uid] of [
+      ["Titular", K.userId],
+      ["Profesional", pro],
+      ["Co-titular", coOwner],
+    ] as const) {
+      asUser(uid);
+      const r = await ensureTag(`decrev ok ${who} ${s}`);
+      expect(r.slug, who).toBeTruthy();
+    }
+    const label = `decrev no ${s}`;
+    for (const [who, uid] of [
+      ["Secretaria", sec],
+      ["Facturación", bil],
+      ["Administrador/a", adm],
+    ] as const) {
+      asUser(uid);
+      await expect(ensureTag(label), who).rejects.toBeInstanceOf(ForbiddenError);
+    }
+    expect(await db.tag.count({ where: { label } })).toBe(0);
   });
 
   // ── [EJ-EX5] lectura con imágenes ────────────────────────────────────────────────────────────────────────────────

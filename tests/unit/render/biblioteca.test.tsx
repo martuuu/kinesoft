@@ -56,7 +56,7 @@ const render = (over: Partial<React.ComponentProps<typeof BibliotecaClient>> = {
           facets={{ muscleGroups: ["Cuádriceps"], equipment: ["Banda"], difficulties: [1, 2], conditions: [] }}
           active={{ difficulty: 2 }}
           tags={[]}
-          capabilities={{ plan: "CONSULTORIO", canFavourite: true, hasFullCatalog: true }}
+          capabilities={{ plan: "CONSULTORIO", canFavourite: true, hasFullCatalog: true, canCreateOwn: true }}
           {...over}
         />
       </ConfirmProvider>
@@ -120,6 +120,19 @@ describe("[PF1.2] Biblioteca", () => {
     expect(html).toContain("1 maniobra");
     expect(html).toContain("Nueva maniobra");
     expect(html).toContain('aria-label="Buscar maniobra"');
+  });
+
+  it("[DEC-MIN2] sin `canCreateOwn` (Secretaria) no se ofrece «Nuevo ejercicio» ni «Nueva maniobra», tampoco vacío", () => {
+    const caps = { plan: "CONSULTORIO", canFavourite: true, hasFullCatalog: true, canCreateOwn: false };
+    const html = render({ capabilities: caps });
+    expect(html).not.toContain("Nuevo ejercicio");
+    expect(render({ capabilities: caps, mode: "manual-therapy" })).not.toContain("Nueva maniobra");
+    const empty = render({ capabilities: caps, items: [], active: {} });
+    expect(empty).not.toMatch(/Creá tu primer|Nuevo ejercicio/);
+    expect(empty).toContain("Todavía no hay ejercicios en la biblioteca");
+    // Con permiso, el vacío sigue invitando a crear.
+    expect(render({ items: [], active: {} })).toContain("Creá tu primer ejercicio");
+    expect(render()).toContain("Nuevo ejercicio");
   });
 
   it("vacío con filtros: ofrece «Limpiar filtros»", () => {

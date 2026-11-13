@@ -268,6 +268,9 @@ describe.skipIf(!RUN)("[REP-X] Reportes · ruta del Excel", () => {
     expect(money.header).toContain("Del 01/10/2026 al 31/10/2026 · se compara con el 01/09/2026 al 30/09/2026");
     expect(money.header).toContain("Alcance: Todo el consultorio");
     expect(money.header.some((l) => l.startsWith("Generado el 20/10/2026 a las 18:00"))).toBe(true);
+    // [DEC-REP8] decisión 5: la hoja de la plata avisa lo mismo que la página; las otras no.
+    expect(money.header).toContain("No incluye lo cobrado a pacientes archivados (Caja sí lo cuenta).");
+    expect(sheetOf(wb, REPORT_BLOCK_TITLES.bookings).header.join(" ")).not.toContain("archivados");
 
     // Paridad con la página (C-REP2 vía el loader): las 4 líneas y el total, en pesos, como número con formato $.
     const total = rowOf(money, "Resumen", "Total cobrado");

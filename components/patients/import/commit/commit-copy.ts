@@ -125,7 +125,7 @@ export const COMMIT_COPY = {
   undoProgress: (n: number) => (n === 0 ? "Deshaciendo…" : `Deshaciendo… ${plural(n, "paciente revisado", "pacientes revisados")}`),
 
   // Deshaciendo / deshecha / descartada.
-  undoResumeBody: "El deshacer quedó a mitad. Retomalo para terminar: los pacientes que ya se archivaron no se tocan de nuevo.",
+  undoResumeBody: "El deshacer quedó a mitad. Retomalo para terminar: los pacientes que ya se archivaron no se vuelven a procesar.",
   undoResumeCta: "Retomar el deshacer",
   // ZB-20: el título del panel era el mismo texto que el botón.
   undoResumeTitle: "El deshacer quedó a mitad",
@@ -133,7 +133,7 @@ export const COMMIT_COPY = {
   undoneTitle: "Qué se deshizo",
   statArchived: "Archivados («Import deshecho»)",
   statKept: "Se mantuvieron",
-  undoneGeneric: "Se archivaron los pacientes que creó esta importación y que nadie tocó.",
+  undoneGeneric: "Se archivaron los pacientes que creó esta importación y que no se modificaron después.",
   // ZB-6: el mismo paciente puede sumar en dos motivos (turno + «se editó», porque el auto-asignar del primer turno
   // mueve `updatedAt`); sin esta aclaración «Se mantuvieron 1» con dos motivos de 1 parecía un error de cuenta.
   keptTitle: "Los que se mantuvieron (un paciente puede tener más de un motivo)",

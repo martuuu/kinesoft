@@ -280,15 +280,12 @@
 .menuSelect {
   display: none;
   height: var(--ag-ctl-h);
-  padding: 0 30px 0 12px;
+  /* [DEC-SEL] el padding derecho y el chevron (era otro SVG a 10 px del borde) los pone la regla compartida de
+     `select` en globals.css: 14 px del borde con esta letra de 12,5. */
+  padding: 0 12px;
   border-radius: 999px;
   border: 1px solid rgba(15, 30, 51, 0.08);
   background-color: rgba(255, 255, 255, 0.7);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237a8aa3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  appearance: none;
-  -webkit-appearance: none;
   color: var(--navy-700);
   font: inherit;
   font-size: 12.5px;

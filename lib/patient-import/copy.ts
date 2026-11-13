@@ -258,9 +258,10 @@ export const IMPORT_UNDO_COPY = {
   cta: "Deshacer importación",
   confirmTitle: "¿Deshacer la importación?",
   confirmBody:
-    "Se archivan los pacientes que creó esta importación y que nadie tocó (quedan en Archivados con el motivo " +
-    "«Import deshecho» y se pueden restaurar). Los que ya tienen turnos, historia clínica, archivos u otros cambios se " +
-    "mantienen. Los datos que se completaron en pacientes que ya estaban no se revierten.",
+    // DEC-MIN (decisión 5, 13-nov): el criterio de §B.8 no cambia, pero en lo visible se dice «modificado», no «tocado».
+    "Se archivan los pacientes que creó esta importación y que no se modificaron después (quedan en Archivados con " +
+    "el motivo «Import deshecho» y se pueden restaurar). Los modificados (con turnos, historia clínica, archivos u " +
+    "otros cambios) se mantienen. Los datos que se completaron en pacientes que ya estaban no se revierten.",
   confirmCta: "Deshacer",
   undoing: "Deshaciendo…",
   done: (archived: number, kept: number) =>
@@ -301,8 +302,8 @@ export const IMPORT_KEPT_REASON_COPY: Record<string, string> = {
   clinical_case: "Tiene un caso de diagnóstico", // IMP-UNDO-2
   portal_link_request: "Pidió vincularse desde el portal", // IMP-UNDO-2
   portal_account: "Tiene cuenta en el portal",
-  edited: "Se editó después de importarlo",
-  coverage_changed: "Se cambió su obra social",
+  edited: "Se modificó después de importarlo", // DEC-MIN (decisión 5): «modificado», no «tocado»/«editado»
+  coverage_changed: "Se modificó su obra social",
 };
 
 export function importKeptReasonLabel(code: string): string {

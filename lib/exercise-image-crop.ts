@@ -22,6 +22,10 @@
  * que «entra centrada» sea `{ zoom: 1, cx: 0.5, cy: 0.5 }` sin conocer el tamaño. `zoom = 1` es el 4:5 más grande que
  * entra (como `object-fit: cover` sobre el marco); `zoom = 2` muestra la mitad de ancho. Toda función que recibe un
  * estado lo acota (`clampCropState`): el recorte nunca sale de la imagen, así que el marco nunca muestra vacío.
+ *
+ * DEC-OGU (decisión 6 de Martin, 13-nov): del MISMO canvas sale además la tarjeta de la vista previa (OG) 1200×630
+ * (`renderOgThumb`, contrato en `EXERCISE_IMAGE_OG`). Va en el mismo `FormData` como `og`. Nunca frena la foto: si el
+ * navegador no puede armarla o no entra en 200 KiB, sale `og: null` y la OG del link cae al «mockup».
  */
 import {
   PHOTO_ACCEPT,
@@ -32,7 +36,7 @@ import {
   type PhotoInputType,
   type PhotoResizeDeps,
 } from "@/lib/photo-resize";
-import { EXERCISE_IMAGE_LIMITS } from "@/lib/exercise-images-types";
+import { EXERCISE_IMAGE_LIMITS, EXERCISE_IMAGE_OG } from "@/lib/exercise-images-types";
 
 export const CROP_OUTPUT = { width: 1080, height: 1350 } as const;
 export const CROP_MIN_OUTPUT = { width: 480, height: 600 } as const;
@@ -197,7 +201,8 @@ export function cropEncodePlan(): number[] {
 export type ExerciseCropDeps = PhotoResizeDeps;
 
 export type PreparedExerciseImage =
-  | { ok: true; file: File; width: number; height: number; quality: number }
+  /** `og` = la tarjeta JPEG 1200×630 de la vista previa (DEC-OGU), o null si no se pudo armar (la foto sube igual). */
+  | { ok: true; file: File; width: number; height: number; quality: number; og: File | null }
   | { ok: false; error: string };
 
 /**
@@ -232,6 +237,58 @@ function toBlob(canvas: CanvasLike, quality: number): Promise<Blob | null> {
       resolve(null);
     }
   });
+}
+
+// ─── Tarjeta de la vista previa (OG) · DEC-OGU ─────────────────────────────────────────────────────────────────────
+
+/** Calidades de la tarjeta OG hasta entrar en `EXERCISE_IMAGE_OG.maxBytes` (a 0,82 casi siempre entra: ~60-150 kB). */
+export const OG_THUMB_QUALITIES = [0.82, 0.74, 0.66, 0.56] as const;
+/** Lado chico del desenfoque: achicar a 24×30 y volver a agrandar con suavizado da un fondo difuso en TODOS los
+ *  navegadores (`ctx.filter = "blur()"` no existe en Safari) y, liso como queda, casi no pesa en el JPEG. */
+const OG_BLUR = { width: 24, height: 30 } as const;
+/** Fondo por si el desenfoque no cubre algún borde por redondeo (navy de la marca) y velo para que la foto resalte. */
+const OG_BG = "#0f1e33";
+const OG_VEIL = "rgba(15, 30, 51, 0.42)";
+
+/**
+ * La tarjeta OG (contrato en `EXERCISE_IMAGE_OG`): fondo = la foto en «cover» desenfocada + velo; la foto 4:5 nítida
+ * al centro a alto completo. `photo` es el canvas de la foto YA recortada (lo que se ve es lo que se sube). null si el
+ * navegador no da contexto, no codifica o no entra en el tope: la foto se sube igual.
+ */
+async function renderOgThumb(photo: CanvasImageSource, size: ImageSize, deps: ExerciseCropDeps): Promise<File | null> {
+  const { width: W, height: H, photo: slot, maxBytes, mime } = EXERCISE_IMAGE_OG;
+  const blur = deps.createCanvas();
+  blur.width = OG_BLUR.width;
+  blur.height = OG_BLUR.height;
+  const bctx = blur.getContext("2d");
+  if (!bctx) return null;
+  bctx.imageSmoothingEnabled = true;
+  bctx.imageSmoothingQuality = "high";
+  bctx.drawImage(photo, 0, 0, size.width, size.height, 0, 0, OG_BLUR.width, OG_BLUR.height);
+
+  const card = deps.createCanvas();
+  card.width = W;
+  card.height = H;
+  const ctx = card.getContext("2d");
+  if (!ctx) return null;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = OG_BG;
+  ctx.fillRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  // «cover» del 4:5 chico sobre 1200×630: todo el ancho y la franja central del alto.
+  const sh = (OG_BLUR.width * H) / W;
+  ctx.drawImage(blur as unknown as CanvasImageSource, 0, (OG_BLUR.height - sh) / 2, OG_BLUR.width, sh, 0, 0, W, H);
+  ctx.fillStyle = OG_VEIL;
+  ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(photo, 0, 0, size.width, size.height, slot.x, slot.y, slot.width, slot.height);
+
+  for (const quality of OG_THUMB_QUALITIES) {
+    const blob = await toBlob(card, quality);
+    if (!blob) return null;
+    if (blob.size <= maxBytes) return new File([blob], "og.jpg", { type: mime });
+  }
+  return null;
 }
 
 /**
@@ -279,7 +336,15 @@ export async function prepareExerciseImage(
       if (!blob) continue;
       encoded = true;
       if (blob.size > EXERCISE_IMAGE_LIMITS.maxBytes) continue;
-      return { ok: true, file: new File([blob], "imagen.jpg", { type: "image/jpeg" }), width: out.width, height: out.height, quality };
+      const file = new File([blob], "imagen.jpg", { type: "image/jpeg" });
+      // DEC-OGU: la tarjeta sale del canvas de la foto (ya recortada y sobre blanco). Nunca tira ni frena la foto.
+      let og: File | null = null;
+      try {
+        og = await renderOgThumb(canvas as unknown as CanvasImageSource, out, deps);
+      } catch {
+        og = null;
+      }
+      return { ok: true, file, width: out.width, height: out.height, quality, og };
     }
     return { ok: false, error: encoded ? CROP_COPY.tooBig : CROP_COPY.encodeFailed };
   } finally {

@@ -13,6 +13,15 @@
   color: var(--navy-900);
   padding-inline: var(--gutter);
 }
+/* DEC-PUB: con la paleta del consultorio el fondo sale de SUS tintes (--bg-public es celeste literal y quedaba celeste
+   con acentos coral o violeta). Mismo dibujo que --bg-public: un halo arriba a la derecha, uno del acento abajo a la
+   izquierda y un degradé claro; sin blur (D-VX9). Con sky no hay atributo y queda --bg-public tal cual. */
+.page[data-palette] {
+  background:
+    radial-gradient(60% 50% at 88% 0%, color-mix(in srgb, var(--sky-300) 38%, transparent) 0%, transparent 70%),
+    radial-gradient(50% 45% at 0% 100%, color-mix(in srgb, var(--lime-300) 22%, transparent) 0%, transparent 70%),
+    linear-gradient(170deg, var(--sky-100) 0%, var(--sky-50) 42%, #f7fafd 100%);
+}
 
 /* ── Arriba: marca del consultorio ───────────────────────────── */
 .top {

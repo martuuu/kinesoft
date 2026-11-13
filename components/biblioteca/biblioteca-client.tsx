@@ -53,6 +53,11 @@ export type Capabilities = {
   canFavourite: boolean;
   /** Kine Consultorio/Clínica/Libre (`catalogScope: "full"`, C-PL1): ve el catálogo global de Plataforma. */
   hasFullCatalog: boolean;
+  /**
+   * DEC-MIN (decisión 3, 13-nov): puede crear ejercicios propios = `canCreateOwnExercises()` (mismo gate C-EJ3 que
+   * el alta en el server y que «Editar»). Sin esto no se ofrece «Nuevo ejercicio»: la Secretaria rebotaría al guardar.
+   */
+  canCreateOwn: boolean;
 };
 
 /** PL-1d: «Individual», «Consultorio», …; un plan desconocido se muestra tal cual. */
@@ -294,9 +299,11 @@ export function BibliotecaClient({
             >
               {bulkMode ? "Salir de selección" : "Seleccionar"}
             </Button>
-            <Button variant="primary" onClick={() => setCreating(true)} {...preloadCreate}>
-              <IconPlus size={14} /> {mode === "manual-therapy" ? "Nueva maniobra" : "Nuevo ejercicio"}
-            </Button>
+            {capabilities.canCreateOwn && (
+              <Button variant="primary" onClick={() => setCreating(true)} {...preloadCreate}>
+                <IconPlus size={14} /> {mode === "manual-therapy" ? "Nueva maniobra" : "Nuevo ejercicio"}
+              </Button>
+            )}
           </div>
         }
       />
@@ -354,18 +361,22 @@ export function BibliotecaClient({
               {libraryEmpty ? (
                 <>
                   <div className="k-display" style={{ fontSize: 18, fontWeight: 700 }}>
-                    Creá tu primer{noun === "maniobra" ? "a" : ""} {noun}
+                    {capabilities.canCreateOwn
+                      ? `Creá tu primer${noun === "maniobra" ? "a" : ""} ${noun}`
+                      : `Todavía no hay ${noun === "maniobra" ? "maniobras" : "ejercicios"} en la biblioteca`}
                   </div>
                   {!capabilities.hasFullCatalog && (
                     <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 6 }}>
                       {FULL_CATALOG_UPSELL}
                     </div>
                   )}
-                  <div style={{ marginTop: 14 }}>
-                    <Button variant="primary" onClick={() => setCreating(true)} {...preloadCreate}>
-                      <IconPlus size={14} /> Nuev{noun === "maniobra" ? "a" : "o"} {noun}
-                    </Button>
-                  </div>
+                  {capabilities.canCreateOwn && (
+                    <div style={{ marginTop: 14 }}>
+                      <Button variant="primary" onClick={() => setCreating(true)} {...preloadCreate}>
+                        <IconPlus size={14} /> Nuev{noun === "maniobra" ? "a" : "o"} {noun}
+                      </Button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <>
@@ -429,7 +440,7 @@ export function BibliotecaClient({
           onClose={() => setEditingId(null)}
         />
       )}
-      {creating && (
+      {creating && capabilities.canCreateOwn && (
         <CreateExerciseDrawer
           tags={tags}
           kind={mode === "manual-therapy" ? "MANUAL_THERAPY" : "EXERCISE"}

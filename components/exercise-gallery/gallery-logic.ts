@@ -17,3 +17,10 @@ export const altFor = (img: { caption?: string | null; alt?: string | null }, ex
 
 /** C-EJ11: `aria-label` de cada slide, la píldora visible y el anuncio del lector de pantalla. */
 export const stepLabel = (index: number, total: number) => `Paso ${index + 1} de ${total}`;
+
+/**
+ * DEC-GAL (decisión 6, ZF2-H2): ¿la flecha `dir` (−1 anterior, +1 siguiente) está apagada estando en el paso `at` de
+ * `total`? En la primera foto «anterior» y en la última «siguiente» no hay a dónde ir: se atenúan con `aria-disabled`
+ * (ver gallery.tsx). Una sola regla para la tira y el lightbox; la fija [DEC-GAL1].
+ */
+export const arrowOff = (at: number, dir: number, total: number) => at + dir < 0 || at + dir >= total;

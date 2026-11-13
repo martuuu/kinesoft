@@ -21,8 +21,11 @@
  *   [EJ-PUB6] el GET no escribe: 0 sentencias de escritura y las filas (compartido, ejercicio, imágenes, auditoría) igual.
  *   [EJ-PUB7] global compartido: la misma galería que el portal (IMAGE/GIF del catálogo, 4:5 nominal, TTL 600) y YouTube
  *             aparte (media YOUTUBE o `videoUrl`); un `videoUrl` que no es YouTube → null; firma caída → la imagen no sale.
- *   [EJ-PUB8] OG: bytes de la PRIMERA imagen (posición 0 / primera IMAGE global) por `storageDownload`, re-leídos por
- *             magic bytes; sin imagen, no JPEG/PNG o Storage caído → `image: null`.
+ *   [EJ-PUB8] OG: propio → la MINIATURA de la foto de posición 0 (`ogKeyFor`, DEC-OGU; nunca la foto grande); global →
+ *             la primera IMAGE del catálogo; re-leídas por magic bytes; sin imagen/miniatura, no JPEG/PNG, una «tarjeta»
+ *             que no es JPEG 1200×630 o Storage caído → `image: null` (la OG va al «mockup»).
+ *   [DEC-PUB1] paleta del consultorio (decisión 6, enmienda de C-EJ7): `palette` en el DTO y en la OG, validada contra
+ *             `ALL_PALETTES` (desconocida → sky), sin sentencias de más ni datos nuevos.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
@@ -44,7 +47,7 @@ import {
   EXERCISE_LINK_PUBLIC_RATE,
 } from "@/lib/public-exercise-link-internal";
 import { EXERCISE_PUBLIC_VIEW_KEYS } from "@/lib/exercise-share-types";
-import { EXERCISE_IMAGE_SIGN_TTL } from "@/lib/exercise-images-types";
+import { EXERCISE_IMAGE_SIGN_TTL, ogKeyFor } from "@/lib/exercise-images-types";
 import { __rateLimitInternals } from "@/lib/rate-limit";
 import { storageFake } from "@/tests/helpers/storage-fake";
 import { measure, type QueryEvent } from "@/tests/helpers/query-counter";
@@ -252,9 +255,11 @@ describe.skipIf(!RUN)("EJ-PUB · link público del ejercicio compartido (/e/<cod
     const f = await liveOwn();
     const view = (await resolveExerciseLink(f.code, IP))!;
     expect(Object.keys(view).sort()).toEqual([...EXERCISE_PUBLIC_VIEW_KEYS].sort());
+    // DEC-PUB (enmienda de C-EJ7): + `palette` (solo la key, validada).
     expect(Object.keys(view).sort()).toEqual(
-      ["clinicName", "exerciseName", "gallery", "youtubeEmbed", "exerciseInstructions", "prescription", "sharedOn"].sort()
+      ["clinicName", "palette", "exerciseName", "gallery", "youtubeEmbed", "exerciseInstructions", "prescription", "sharedOn"].sort()
     );
+    expect(view.palette).toBe("sky"); // el default de `Tenant.palette`
     for (const g of view.gallery) expect(Object.keys(g).sort()).toEqual(["caption", "height", "url", "width"]);
     expect(Object.keys(view.prescription).sort()).toEqual(
       ["sets", "reps", "durationSeconds", "weightGrams", "restSeconds", "frequency", "instructions"].sort()
@@ -494,25 +499,43 @@ describe.skipIf(!RUN)("EJ-PUB · link público del ejercicio compartido (/e/<cod
     expect(broken.exerciseName).toBe("Con fotos");
   });
 
-  it("[EJ-PUB8] OG: bytes de la primera imagen (posición 0) por storageDownload; sin imagen → image null", async () => {
+  it("[EJ-PUB8] OG: la miniatura de la primera foto (posición 0) por storageDownload, nunca la foto grande; sin miniatura → image null", async () => {
     const f = await liveOwn();
-    const og = (await resolveExerciseLinkOg(f.code, IP))!;
     const clinic = await db.tenant.findUniqueOrThrow({ where: { id: K.tenantId }, select: { name: true } });
+    const cardKey = ogKeyFor(f.first.storageKey);
+    expect(cardKey.startsWith(`tenants/${K.tenantId}/exercises/${f.exId}/`)).toBe(true);
+    const downloads = () => storageFake.calls.filter((c) => c.op === "download");
+
+    // Foto subida sin miniatura (cliente viejo, navegador que no pudo armarla): «mockup», y la foto grande NO se baja.
+    expect(await resolveExerciseLinkOg(f.code, IP)).toEqual({
+      exerciseName: "Puente de glúteos",
+      clinicName: clinic.name,
+      palette: "sky",
+      image: null,
+    });
+    expect(downloads()).toEqual([{ op: "download", bucket: BUCKET, args: [cardKey] }]);
+
+    // Con la tarjeta de DEC-OGU (JPEG 1200×630): sus bytes tal cual, marcados `card` (la ruta la puede servir directo).
+    const card = jpeg(1200, 630);
+    storageFake.put(BUCKET, cardKey, card, "image/jpeg");
+    const og = (await resolveExerciseLinkOg(f.code, IP))!;
     expect(og.exerciseName).toBe("Puente de glúteos");
     expect(og.clinicName).toBe(clinic.name);
-    expect(og.image).not.toBeNull();
-    expect(og.image!.mime).toBe("image/jpeg");
-    expect(og.image!.width).toBe(1080);
-    expect(og.image!.height).toBe(1350);
-    expect(Array.from(og.image!.bytes)).toEqual(Array.from(f.first.bytes));
-    const downloads = storageFake.calls.filter((c) => c.op === "download");
-    expect(downloads).toEqual([{ op: "download", bucket: BUCKET, args: [f.first.storageKey] }]);
+    expect(og.image).toEqual({ bytes: card, mime: "image/jpeg", width: 1200, height: 630, source: "card" });
+    expect(downloads().every((d) => d.args[0] === cardKey)).toBe(true);
     expect(storageFake.calls.filter((c) => c.op === "sign")).toEqual([]);
-    expect(Object.keys(og).sort()).toEqual(["clinicName", "exerciseName", "image"]);
+    expect(Object.keys(og).sort()).toEqual(["clinicName", "exerciseName", "image", "palette"]);
+
+    // Lo que no es la tarjeta (otra medida, PNG) no se compone ni se sirve: «mockup».
+    storageFake.put(BUCKET, cardKey, jpeg(1080, 1350), "image/jpeg");
+    expect((await resolveExerciseLinkOg(f.code, IP))!.image).toBeNull();
+    storageFake.put(BUCKET, cardKey, pngFile(1200, 630), "image/jpeg");
+    expect((await resolveExerciseLinkOg(f.code, IP))!.image).toBeNull();
+    storageFake.put(BUCKET, cardKey, card, "image/jpeg");
 
     const bare = await exercise({ name: "Sin fotos", tenantId: K.tenantId });
     const s = await share(K, pK, bare);
-    expect(await resolveExerciseLinkOg(s.code, IP)).toEqual({ exerciseName: "Sin fotos", clinicName: clinic.name, image: null });
+    expect(await resolveExerciseLinkOg(s.code, IP)).toEqual({ exerciseName: "Sin fotos", clinicName: clinic.name, palette: "sky", image: null });
 
     // Global: la primera media IMAGE del catálogo (la que es JPEG/PNG por magic bytes).
     const g = await exercise({ name: `Global OG ${uniqueSuffix()}`, tenantId: null });
@@ -527,7 +550,7 @@ describe.skipIf(!RUN)("EJ-PUB · link público del ejercicio compartido (/e/<cod
     storageFake.put(BUCKET, gKey, gBytes, "image/png");
     const gs = await share(K, pK, g);
     const gOg = (await resolveExerciseLinkOg(gs.code, IP))!;
-    expect(gOg.image).toEqual({ bytes: gBytes, mime: "image/png", width: 600, height: 750 });
+    expect(gOg.image).toEqual({ bytes: gBytes, mime: "image/png", width: 600, height: 750, source: "catalog" });
     expect(exerciseOgImageDataUri(gOg.image!)).toBe(`data:image/png;base64,${Buffer.from(gBytes).toString("base64")}`);
 
     // Lo que no es JPEG/PNG por magic bytes (satori no lo lee) → sin imagen.
@@ -537,5 +560,36 @@ describe.skipIf(!RUN)("EJ-PUB · link público del ejercicio compartido (/e/<cod
     // Storage caído al bajar → sin imagen (la OG genérica con los nombres), nunca un throw.
     storageFake.failOps.add("download");
     expect((await resolveExerciseLinkOg(f.code, IP))!.image).toBeNull();
+  });
+
+  it("[DEC-PUB1] paleta del consultorio: en el DTO y en la OG, validada (desconocida → sky), con el mismo costo", async () => {
+    const f = await liveOwn();
+    const setPalette = (palette: string) => db.tenant.update({ where: { id: K.tenantId }, data: { palette } });
+    try {
+      for (const p of ["coral", "tmp", "violet", "mint"] as const) {
+        await setPalette(p);
+        __rateLimitInternals.reset();
+        expect((await resolveExerciseLink(f.code, IP))!.palette, p).toBe(p);
+        expect((await resolveExerciseLinkOg(f.code, IP))!.palette, p).toBe(p);
+      }
+      // Un valor viejo o inventado no viaja crudo al HTML (`data-palette`) ni a la OG: sale la de siempre.
+      for (const raw of ["neon", "", "sky\"><script>", "TMP"]) {
+        await setPalette(raw);
+        __rateLimitInternals.reset();
+        expect((await resolveExerciseLink(f.code, IP))!.palette, raw).toBe("sky");
+        expect((await resolveExerciseLinkOg(f.code, IP))!.palette, raw).toBe("sky");
+      }
+      // La paleta va en la MISMA lectura del consultorio: un código vivo sigue costando lo mismo que antes y un
+      // desconocido, una sentencia (sin oráculo por tiempo, [EJ-PUB4]).
+      await setPalette("coral");
+      __rateLimitInternals.reset();
+      const miss = await measure(() => resolveExerciseLink(code(), IP));
+      expect(miss.result).toBeNull();
+      expect(miss.m.statements).toBe(1);
+      // Un negativo no trae paleta (es el mismo `null` de siempre).
+      expect(await resolveExerciseLinkOg(code(), IP)).toBeNull();
+    } finally {
+      await setPalette("sky");
+    }
   });
 });

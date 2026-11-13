@@ -47,7 +47,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { DUR, EASE_IN_OUT, EASE_OUT, springSoft } from "@/lib/motion";
 import { addExerciseImage, deleteExerciseImage, reorderExerciseImages, setExerciseImageCaption } from "@/lib/exercise-images";
-import { EXERCISE_IMAGE_COPY, type ExerciseImageDTO } from "@/lib/exercise-images-types";
+import { EXERCISE_IMAGE_COPY, EXERCISE_IMAGE_OG, type ExerciseImageDTO } from "@/lib/exercise-images-types";
 import { canCrop, CROP_ACCEPT, CROP_COPY, prepareExerciseImage, type CropState } from "@/lib/exercise-image-crop";
 import { ImageCropper } from "./image-cropper";
 import {
@@ -316,6 +316,9 @@ export function ImageManager({
               const caption = it.caption.replace(/\s+/g, " ").trim();
               if (caption) form.append("caption", caption);
               form.append("file", prepared.file);
+              // DEC-OGU: la tarjeta de la vista previa del link (1200×630) sale del mismo recorte. Si el navegador no
+              // pudo armarla no va, y la OG del link cae al «mockup»: nunca frena la foto.
+              if (prepared.og) form.append(EXERCISE_IMAGE_OG.formField, prepared.og);
               return addExerciseImage(form);
             },
             { key: "upload" }

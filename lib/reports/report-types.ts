@@ -177,6 +177,13 @@ export const REPORT_MONEY_LINE_LABELS: Record<ReportMoneyLine, string> = {
   insurer: "Obras sociales (aranceles)",
 };
 
+/**
+ * DEC (13-nov, decisión 5 de Martin): la plata de pacientes archivados no está en Reportes, pero sí en Caja y en el
+ * Inicio. Se avisa en el bloque (a) de la página y en el encabezado de su hoja del Excel, para que la diferencia con Caja
+ * no parezca un error. Constante suelta (no en `REPORTS_COPY`) para no sumarla al bundle de la barra de filtros.
+ */
+export const REPORT_MONEY_ARCHIVED_NOTE = "No incluye lo cobrado a pacientes archivados (Caja sí lo cuenta).";
+
 /** Fila por profesional: la liquidación de Caja (`settleRevenueShares` + `projectCajaForScope`) sin re-calcular. */
 export type ReportMoneyPractitionerRow = {
   practitionerId: string;

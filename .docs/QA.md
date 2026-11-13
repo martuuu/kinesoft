@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> PP, F2, BC1 y F1. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> PP, F2, BC1, F1 y DEC. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -20,7 +20,7 @@
   - **Nunca `npm run dev` pelado** contra algo que no sea el Docker (desde INF-DEV se niega a arrancar contra un
     Supabase remoto) y nunca un Preview que comparta la base de prod (H6).
 - **Fechas siempre con `TZ=UTC`** (`dev:local` ya la fija): en AR-local los bugs de timezone no se ven.
-- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP», el «BC1» y el «F1»** (dispositivos reales), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
+- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP», el «BC1», el «F1» y el «DEC»** (dispositivos reales), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
   uno de QA propio). Nada más del QA se corre contra prod, y nada sobre el consultorio del cliente.
 - Antes de marcar algo como manual, mirá la columna de cobertura: si dice **QA-M** (integración
   `tests/integration/plan-routing-matrix.test.ts`) o **QA-E** / **E2E** (Playwright, `tests/e2e/*.spec.ts`), ya corre
@@ -1600,8 +1600,8 @@ como .xlsx.
 - [ ] Antes de deshacer, darle un turno a uno de los importados comunes: queda asignado al profesional del turno (el
   primer turno lo asigna) y la actividad de la ficha lo dice.
 - [ ] Editar a mano otro importado (p. ej. el email).
-- [ ] «Deshacer importación» pide confirmación → «Qué se deshizo»: los no tocados pasan a Archivados con «Import
-  deshecho»; «Se mantuvieron» lista al del turno («Tiene turnos») y al editado («Se editó después de importarlo»), sin
+- [ ] «Deshacer importación» pide confirmación → «Qué se deshizo»: los no modificados pasan a Archivados con «Import
+  deshecho»; «Se mantuvieron» lista al del turno («Tiene turnos») y al editado («Se modificó después de importarlo»), sin
   contar dos veces al mismo paciente. Los «Completar vacíos» no se revierten.
 - [ ] La ficha de un «Import deshecho»: chip gris «Import deshecho», «Reactivar» visible y **sin** «Agregar turno».
 - [ ] Con otro lote abierto (subir un archivo y dejarlo en borrador), el lote confirmado no ofrece «Deshacer»: dice «Hay
@@ -1626,8 +1626,8 @@ como .xlsx.
 - [ ] Turnero con el celular de un familiar ya cargado: crea la ficha nueva con ese celular (no la deja afuera).
 
 ### Reportes por rol y Excel
-- [ ] Titular: «Ingresos y caja» (el total coincide con `/caja` e Ingresos del mismo mes, con señas online, pagos online,
-  cobrado en el consultorio y obras sociales), «Turnos y ausentismo», «Pacientes» y «Por cobrar y obras sociales». Mes,
+- [ ] Titular: «Ingresos y caja» (sin pacientes archivados, el total coincide con `/caja` e Ingresos del mismo mes, con
+  señas online, pagos online, cobrado en el consultorio y obras sociales; con archivados, ver «DEC»), «Turnos y ausentismo», «Pacientes» y «Por cobrar y obras sociales». Mes,
   trimestre, año y rango (> 366 días avisa el recorte); las flechas y el selector de profesional; la comparación con el
   período anterior («+12%», «Sin datos antes», ausentismo en puntos).
 - [ ] Profesional: «Tus números» (su plata y su reparto, montos sin cortar) y «Consultorio» sin plata ni nombres de
@@ -1672,7 +1672,8 @@ fake no firma: las fotos de verdad se ven solo con Supabase). En prod, en un con
 - [ ] **Detalle:** galería arriba (4:5 exacto, el vecino asoma en el celular, puntos y «Paso n de N»), video debajo,
   chips «2,5 kg», «Descanso 60 s» y «Propio». Lightbox: abre, swipe entre pasos, pinch-zoom nativo, Esc o la X cierran.
 - [ ] **Editar** nombre, video, peso y descanso → se guarda; con otra pestaña que guardó antes, avisa «cambió…» sin pisar.
-  **Archivar** pide confirmación y lo saca de la grilla. La Secretaria no ve «Editar» ni «Agregar fotos».
+  **Archivar** pide confirmación y lo saca de la grilla. La Secretaria no ve «Nuevo ejercicio», «Editar» ni «Agregar
+  fotos» (decisión 3, DEC).
 
 ### 🔴 P0 · Compartir con el paciente
 - [ ] Ficha del paciente → Ejercicios → compartir el propio: peso y descanso **precargados** del ejercicio; cambiarlos a
@@ -1683,8 +1684,8 @@ fake no firma: las fotos de verdad se ven solo con Supabase). En prod, en un con
 - [ ] **Imprimir** desde el cajón: abre `/e/<code>` en otra pestaña y lanza la impresión sola (en **iOS Safari** puede
   pedir un toque: si no imprime, queda la página con su botón). En el papel salen **todas** las fotos (también las de los
   costados, en **Safari y Firefox**), sin flechas ni puntos, y recargar no vuelve a imprimir.
-- [ ] **Vista previa en WhatsApp:** pegar el link en un chat → imagen con la primera foto, «{ejercicio} · {consultorio}» y
-  una descripción **sin** el nombre del paciente ni la frecuencia.
+- [ ] **Vista previa en WhatsApp:** pegar el link en un chat → imagen con la primera foto (ver «DEC»), «{ejercicio} ·
+  {consultorio}» y una descripción **sin** el nombre del paciente ni la frecuencia.
 - [ ] **Regenerar link:** el viejo da «Este ejercicio ya no está disponible» en el acto y el nuevo anda. **Desactivar
   link:** lo apaga. **Quitar** el compartido avisa que el link deja de andar y lo apaga.
 
@@ -1696,3 +1697,35 @@ fake no firma: las fotos de verdad se ven solo con Supabase). En prod, en un con
 - [ ] Portal del paciente (`/portal/c/<slug>/ejercicios`): miniatura 4:5 con «3 fotos»; el detalle muestra galería →
   título → chips de peso y descanso → video → pasos. Al quitar el compartido desaparece del portal.
 - [ ] Un ejercicio **global** compartido por link muestra la media del catálogo (aceptado, EJ-PUB-H1).
+
+## DEC · Decisiones de Martin del 13-nov (sin migración)
+
+Sobre BC1 y F1, en el mismo push. Detalle en [AUDIT «Ronda F1»](AUDIT.md#f1-dec) y [«Ronda BC1»](AUDIT.md#bc1-dec). Sin
+build ni E2E en las sesiones: lo visual se mira acá (y en el gate DEC-ZG).
+
+### 🔴 P0 · Vista previa del link y colores del consultorio (celular real)
+- [ ] Subir una foto a un ejercicio propio → compartir el link por WhatsApp (iPhone Safari y Android Chrome): la vista
+  previa trae **la foto** (con nombres y colores si es lisa; si no, la foto sola sobre su fondo desenfocado) y el título
+  «{ejercicio} · {consultorio}». **Reordenar** las fotos y volver a compartir (link nuevo o chat nuevo): usa la nueva
+  primera.
+- [ ] Un ejercicio **sin fotos** → vista previa «mockup» prolija con el nombre del ejercicio, el consultorio y sus colores.
+- [ ] `/e/<code>` en un consultorio con paleta coral, violeta o tmp: fondo y botones con sus colores, texto legible; un
+  código inventado sigue mostrando la página genérica (sin colores del consultorio).
+- [ ] iPhone: elegir 8-10 fotos juntas en el editor; ninguna falla por memoria (DEC-REV-5).
+
+### Galería, alta y selects
+- [ ] Galería (biblioteca, portal y `/e/`), con mouse y con el dedo: en la primera foto «anterior» se ve apagada y no hace
+  nada, en la última «siguiente» igual; en el lightbox lo mismo y tocar la flecha apagada no lo cierra; con una sola foto no
+  hay flechas. Con Enter en «siguiente» hasta el final, el foco no se pierde.
+- [ ] Secretaria (y Facturación): en `/biblioteca` y `/terapia-manual` no aparece «Nuevo ejercicio»/«Nueva maniobra», ni en
+  el estado vacío. Titular, Profesional y co-titular siguen creando.
+- [ ] Selects y búsquedas a 1440, 1024 y 390: el chevron queda a ~16 px del borde derecho (14 en los chicos) y el texto
+  largo se corta antes; la ✕ de las búsquedas y el ojo de la contraseña con aire. A 360 px, las filas con fecha + dos
+  selects de hora (bloqueos, horarios) no se rompen (DEC-SEL-H1).
+
+### Import y Reportes
+- [ ] Deshacer un import: confirmación, motivos y reporte CSV dicen «modificado» («Se modificó después de importarlo»,
+  «Se modificó su obra social»); en ningún lado «tocado».
+- [ ] `/reportes` (Titular), con un paciente archivado que cobró en el mes: «Ingresos y caja» da menos que `/caja` Mes
+  por exactamente esos cobros y dice «No incluye lo cobrado a pacientes archivados (Caja sí lo cuenta).»; el Excel lo
+  dice en el encabezado de «Ingresos y caja». Restaurar al paciente: vuelve a contar.

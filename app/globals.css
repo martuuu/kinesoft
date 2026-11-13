@@ -943,8 +943,32 @@ body {
 }
 .k-input-lg { height: 48px; }
 textarea.k-input { height: auto; min-height: 120px; padding: 12px 14px; resize: vertical; line-height: 1.5; }
-select.k-input { appearance: none; padding-right: 40px;
-  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%233a4d6c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 16px center; }
+/* [DEC-SEL] (decisión 8, 13-nov) Todo `<select>` de una línea, con o sin `.k-input`: el mismo chevron que tenía
+   `select.k-input` y el mismo aire a la derecha. POR QUÉ: Martin vio selects con la flecha pegada al borde. ~40 selects
+   traían `style` inline (padding/background) y dejaban la flecha NATIVA, que Chrome dibuja a pocos px del borde e
+   ignora el padding; otros (barra de la agenda, portal) dibujaban su propio chevron a 10 px. `!important` porque un
+   `style` inline sin `!important` le gana a cualquier hoja: así no hay que tocar cada pantalla y ninguna nueva se escapa.
+   - Chevron a 16 px del borde; a 14 en los controles chicos. «Chico» = letra ≤ 13 px (en esta app son los de ≤ 36 de
+     alto: píldoras de filtros, selects de fila): `2em - 12px` da 16 con letra ≥ 14 y 14 con letra ≤ 13. Las variables
+     sin registrar se resuelven en cada select, así que el `em` es el de su letra.
+   - Padding derecho = chevron + 12 (ancho del chevron) + 12 de aire hasta el texto: 38-40 px (`select.k-input` sigue
+     en 40). Sin tocar alto ni el resto del padding; el fondo (color) lo sigue poniendo cada control.
+   - Fuera los `multiple`/`size` (listas, sin flecha). El guard `tests/unit/dec-sel-guard.test.ts` impide volver atrás. */
+select:not([multiple]):not([size]) {
+  --k-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%233a4d6c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --k-select-chevron-gap: clamp(14px, calc(2em - 12px), 16px);
+  --k-select-pad-end: calc(var(--k-select-chevron-gap) + 24px);
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  background-image: var(--k-select-chevron) !important;
+  background-repeat: no-repeat !important;
+  background-size: 12px 8px !important;
+  background-position: right var(--k-select-chevron-gap) center !important;
+  padding-right: var(--k-select-pad-end) !important;
+}
+/* La ✕ nativa de los buscadores `type="search"` (Chrome/Safari) se dibuja pegada al padding derecho del campo (10-12 px
+   en la app): 4 px más la dejan a ≥ 14 del borde, como el chevron de los controles chicos. */
+input[type="search"]::-webkit-search-cancel-button { margin-inline-end: 4px; cursor: pointer; }
 /* VX-Z: navy-300 sobre blanco no llegaba a 4.5:1 (AA); navy-400 es el mismo tono de `.k-hint`. */
 .k-input::placeholder { color: var(--navy-400); }
 .k-input:hover { border-color: rgba(15, 30, 51, 0.3); }
@@ -954,7 +978,8 @@ select.k-input { appearance: none; padding-right: 40px;
 .k-input-wrap { position: relative; }
 .k-input-wrap .k-input { padding-right: 52px; }
 .k-input-action {
-  position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px;
+  /* [DEC-SEL] right 6 (era 2): el ícono de 20 centrado en 40 queda a 16 px del borde, como el chevron de los selects. */
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px;
   display: grid; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--navy-500);
 }
 .k-input-action:hover { color: var(--navy-900); }

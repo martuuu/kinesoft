@@ -73,6 +73,52 @@ export function exerciseImageStorageKey(tenantId: string, exerciseId: string, im
   return `tenants/${tenantId}/exercises/${exerciseId}/${imageId}.jpg`;
 }
 
+// ─── Miniatura de la vista previa (OG) · DEC-OGU ↔ DEC-PUB ──────────────────────────────────────────────────────────
+
+/**
+ * Decisión 6 de Martin (13-nov, enmienda de C-EJ8): «la vista previa con foto siempre». CONTRATO entre la subida
+ * (DEC-OGU: `lib/exercise-image-crop.ts` la genera, `lib/exercise-images.ts` la valida y la guarda) y la OG servida
+ * (DEC-PUB: `app/(booking)/e/[code]/opengraph-image.tsx`, que la lee con `storageDownload` por service).
+ *
+ * Qué es: una TARJETA JPEG 1200×630 lista para servir tal cual como `og:image`, hecha en el CLIENTE con el mismo
+ * recorte 4:5 que la foto:
+ *   - fondo = la misma foto en «cover» y desenfocada (achicada a 24×30 y vuelta a agrandar), con un velo oscuro;
+ *   - la foto 4:5 NÍTIDA al centro, a alto completo: `photo` = x 348..852, 504×630 (1:1 con el alto de la OG);
+ *   - SIN texto, SIN colores del consultorio y SIN nada del paciente: el nombre del ejercicio y del consultorio van en
+ *     `og:title` (WhatsApp los muestra debajo de la imagen), y quedarían viejos si se hornearan al subir (renombrar el
+ *     ejercicio o cambiar la paleta no vuelve a subir la foto).
+ * Por qué una tarjeta JPEG y no la foto sola dentro del PNG de `next/og`: el PNG escala con los píxeles de la foto
+ * (EJ-E2E-2: 854 kB con una foto de cámara a 504×630) y en el server no hay codificador JPEG (sin `sharp`); el único
+ * JPEG barato es el del canvas del navegador. Servida tal cual pesa ~60-150 kB (tope `maxBytes` = 200 KiB, la meta de
+ * Martin). Si DEC-PUB igual prefiere componer en `next/og`, el `objectFit: "cover"` de la tarjeta en una caja 4:5
+ * muestra exactamente `photo` (está centrada).
+ *
+ * Se guarda para TODAS las fotos (reordenar cambia cuál es la primera); la OG usa la de `position = 0`. Es OPCIONAL en
+ * el server: un cliente viejo, un navegador que no pudo armarla o una foto subida antes de DEC no tienen miniatura →
+ * la OG cae al «mockup» de diseño. No hay columna nueva (DEC va sin migración): la clave se DERIVA de la de la foto.
+ */
+export const EXERCISE_IMAGE_OG = {
+  width: 1200,
+  height: 630,
+  /** Dónde está la foto nítida dentro de la tarjeta (4:5 exacto, centrada). */
+  photo: { x: 348, y: 0, width: 504, height: 630 },
+  /** Tope del server (bytes). El cliente baja la calidad hasta entrar; si no entra, no la manda. */
+  maxBytes: 204_800,
+  mime: "image/jpeg",
+  /** Campo del `FormData` de `addExerciseImage` (además de `file`). */
+  formField: "og",
+} as const;
+
+/**
+ * Clave de la miniatura OG de una foto: `…/<imageId>.jpg` → `…/<imageId>.og.jpg`. PURA y total (nunca tira: la lectura
+ * de la OG no puede romperse por una fila rara). Mismo prefijo que la foto, así que `isExerciseImageKeyFor` la acepta;
+ * nunca choca con la clave de otra foto (el id es `[A-Za-z0-9_-]`, sin puntos). La arma SIEMPRE el server desde la
+ * clave de la FILA, nunca desde un parámetro.
+ */
+export function ogKeyFor(storageKey: string): string {
+  return `${storageKey.endsWith(".jpg") ? storageKey.slice(0, -4) : storageKey}.og.jpg`;
+}
+
 /** Prefijo de un ejercicio (para listar/borrar huérfanos y para el test de paridad con el CHECK). */
 export function exerciseImageStoragePrefix(tenantId: string, exerciseId: string): string {
   return `tenants/${tenantId}/exercises/${exerciseId}/`;
@@ -209,11 +255,16 @@ export const EXERCISE_IMAGE_COPY = {
   rateLimited: "Subiste muchas imágenes seguidas. Esperá unos minutos y probá de nuevo.",
   storageFailed: "No pudimos guardar la imagen. Probá de nuevo en un momento.",
   deleteFailed: "No pudimos borrar la imagen. Probá de nuevo en un momento.",
+  // DEC-OGU: la miniatura OG la arma el recorte; esto solo lo ve una subida por RPC o un cliente roto.
+  ogBad: "No pudimos preparar la vista previa de la imagen. Volvé a recortarla.",
 } as const;
 
 // ─── Firmas de EJ-IMG (solo tipos; `satisfies` en el módulo) ───────────────────────────────────────────────────────
 
-/** `FormData` con `exerciseId`, `caption?` y `file` (JPEG ≤ 1,5 MB, 4:5; un PNG se rechaza: ZA-2). */
+/**
+ * `FormData` con `exerciseId`, `caption?`, `file` (JPEG ≤ 1,5 MB, 4:5; un PNG se rechaza: ZA-2) y `og?` (DEC-OGU:
+ * tarjeta JPEG 1200×630 ≤ 200 KiB, `EXERCISE_IMAGE_OG`).
+ */
 export type UploadExerciseImageAction = (form: FormData) => Promise<ActionResult<ExerciseImageDTO>>;
 export type ReorderExerciseImagesAction = (input: ReorderExerciseImagesInputRaw) => Promise<ActionResult<ExerciseImageDTO[]>>;
 export type UpdateExerciseImageCaptionAction = (

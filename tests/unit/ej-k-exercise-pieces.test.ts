@@ -174,6 +174,21 @@ function fakeDeps(opts: { width: number; height: number; sizes?: number[]; decod
   const ops: string[] = [];
   let released = 0;
   let attempt = 0;
+  let made = 0;
+  const sideCanvas = (): CanvasLike => ({
+    width: 0,
+    height: 0,
+    getContext: () => ({
+      imageSmoothingEnabled: false,
+      imageSmoothingQuality: "low",
+      globalCompositeOperation: "source-over",
+      fillStyle: "",
+      drawImage: () => {},
+      getImageData: () => ({ data: [] }),
+      fillRect: () => {},
+    }),
+    toBlob: (cb, type) => cb(new Blob([new Uint8Array(10)], { type: type ?? "image/png" })),
+  });
   const canvas: CanvasLike = {
     width: 0,
     height: 0,
@@ -197,7 +212,9 @@ function fakeDeps(opts: { width: number; height: number; sizes?: number[]; decod
       if (opts.decodeFails) throw new Error("decode");
       return { image: {} as CanvasImageSource, width: opts.width, height: opts.height, release: () => void released++ };
     },
-    createCanvas: () => canvas,
+    // DEC-OGU: la tarjeta OG usa dos canvas más DESPUÉS de la foto; van aparte (otros ops, blobs chicos) para que
+    // estos tests sigan mirando solo la foto.
+    createCanvas: () => (made++ === 0 ? canvas : sideCanvas()),
   };
   return { deps, ops, canvas, released: () => released };
 }
@@ -418,8 +435,10 @@ describe("[EJ-K6] allow-list de los DTO (público, portal, staff, imagen)", () =
       youtubeEmbed: null,
     });
     expect(Object.keys(view).sort()).toEqual([...EXERCISE_PUBLIC_VIEW_KEYS].sort());
+    // DEC-PUB (decisión 6, enmienda de C-EJ7): `palette` = la key validada de `Tenant.palette` (no es dato personal).
     expect(EXERCISE_PUBLIC_VIEW_KEYS).toEqual([
       "clinicName",
+      "palette",
       "exerciseName",
       "gallery",
       "youtubeEmbed",
@@ -432,6 +451,7 @@ describe("[EJ-K6] allow-list de los DTO (público, portal, staff, imagen)", () =
     expect(JSON.stringify(view)).not.toMatch(/secreto|share_1|abcDEF|tenants\//i);
     expect(view).toMatchObject({
       clinicName: "Consultorio Sur",
+      palette: "sky", // `wide.tenant` no trae `palette` → la de siempre
       exerciseName: "Puente",
       exerciseInstructions: "Apoyá los pies.",
       sharedOn: "2026-11-13",

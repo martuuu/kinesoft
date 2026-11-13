@@ -25,7 +25,8 @@ import "server-only";
  *   - Sin vencimiento mientras el compartido esté vivo (D-EJ-4).
  *
  * DTO (C-EJ7): allow-list `ExercisePublicView` armada por `toExercisePublicView` (EJ-K): ni el paciente, ni quién
- * compartió, ni `tenantId`/`shareId`/`exerciseId`, ni claves. Ni siquiera se SELECCIONAN el paciente ni el profesional
+ * compartió, ni `tenantId`/`shareId`/`exerciseId`, ni claves. DEC-PUB (13-nov) suma `palette` (la key de
+ * `Tenant.palette` validada contra `ALL_PALETTES`), para la página y la OG. Ni siquiera se SELECCIONAN el paciente ni el profesional
  * (lo que no se lee no se puede filtrar en un refactor). Las URLs firmadas llevan la clave del objeto en el path (es como
  * firma Storage), con TTL 600 s (C-EJ4: una URL copiada deja de servir en 10 minutos).
  *
@@ -52,9 +53,10 @@ import { EXERCISE_MEDIA_BUCKET, signExerciseMedia, youtubeId } from "@/lib/exerc
 import { isExerciseImageKeyFor, listSignedExerciseImages } from "@/lib/exercise-images-internal";
 import { storageDownload, type StorageBucket } from "@/lib/storage-internal";
 import { readImageInfo } from "@/lib/file-sniff";
-import { EXERCISE_IMAGE_BUCKET, EXERCISE_IMAGE_SIGN_TTL } from "@/lib/exercise-images-types";
+import { EXERCISE_IMAGE_BUCKET, EXERCISE_IMAGE_OG, EXERCISE_IMAGE_SIGN_TTL, ogKeyFor } from "@/lib/exercise-images-types";
 import { EXERCISE_LINK_RATE, isValidExerciseCode } from "@/lib/exercise-link-logic";
-import { toExercisePublicView, type ExercisePublicView } from "@/lib/exercise-share-types";
+import { exerciseLinkPalette, toExercisePublicView, type ExercisePublicView } from "@/lib/exercise-share-types";
+import type { AppPalette } from "@/lib/brand-palettes";
 
 /** C-EJ6: 60 por minuto por IP (`EXERCISE_LINK_RATE` de EJ-K, en la forma de `rateLimit`). */
 export const EXERCISE_LINK_PUBLIC_RATE = {
@@ -72,11 +74,11 @@ const GLOBAL_MEDIA_MAX = 20;
 const IMAGE_MEDIA: readonly ExerciseMediaType[] = ["IMAGE", "GIF"];
 
 /**
- * Tope de bytes que baja la OG. Propia: el CHECK de M31 (`sizeBytes` ≤ 2 MiB; la ingesta deja 1,5 MB). Global: la
- * carga de Plataforma admite hasta 50 MB, pero una foto para la vista previa no tiene por qué pasar de 5 MB: más grande,
- * la OG va sin imagen (antes que cargar 50 MB en memoria por un crawler).
+ * Tope de bytes que baja la OG. Propia: la MINIATURA de DEC-OGU (`EXERCISE_IMAGE_OG.maxBytes`, 200 KiB; el server de
+ * la subida ya la rechaza más grande, esto es la segunda barrera). Global: la carga de Plataforma admite hasta 50 MB,
+ * pero una foto para la vista previa no tiene por qué pasar de 5 MB: más grande, la OG va sin imagen (antes que cargar
+ * 50 MB en memoria por un crawler).
  */
-const OG_OWN_MAX_BYTES = 2_097_152;
 const OG_GLOBAL_MAX_BYTES = 5 * 1024 * 1024;
 
 /** Los ids de YouTube son `[A-Za-z0-9_-]`: cualquier otra cosa no se interpola en la URL del iframe (= portal). */
@@ -121,6 +123,8 @@ const SHARE_SELECT = {
       vertical: true,
       saasPlan: true,
       publicBookingEnabled: true,
+      // DEC-PUB (enmienda de C-EJ7): los colores del consultorio; sale validado por `exerciseLinkPalette`.
+      palette: true,
       moduleGrants: true,
       moduleRevokes: true,
       ...TENANT_ACCESS_SELECT,
@@ -242,17 +246,33 @@ export const getExerciseLinkView: (code: string, ip: string) => Promise<Exercise
 
 // ─── Imagen Open Graph (C-EJ8) ─────────────────────────────────────────────────────────────────────────────────────
 
-/** Imagen de la OG: los bytes tal cual (JPEG o PNG: satori no lee WEBP ni GIF animado) y su medida real. */
-export type ExerciseLinkOgImage = { bytes: Uint8Array; mime: "image/jpeg" | "image/png"; width: number; height: number };
-/** Lo que necesita `opengraph-image.tsx`: los dos nombres y la primera imagen (o null → la tarjeta sin foto). */
-export type ExerciseLinkOg = { exerciseName: string; clinicName: string; image: ExerciseLinkOgImage | null };
+/**
+ * Imagen de la OG: los bytes tal cual (JPEG o PNG: satori no lee WEBP ni GIF animado), su medida real y de dónde salió:
+ *   - `card`: la miniatura de un ejercicio PROPIO (DEC-OGU, `EXERCISE_IMAGE_OG`): JPEG 1200×630 ≤ 200 KiB con la foto
+ *     nítida al centro. La ruta la compone con la paleta y, si el PNG pasa su tope, la SIRVE TAL CUAL (foto siempre);
+ *   - `catalog`: la primera imagen del catálogo global (Plataforma): solo se compone; si pasa el tope, la OG va sin foto.
+ */
+export type ExerciseLinkOgImage = {
+  bytes: Uint8Array;
+  mime: "image/jpeg" | "image/png";
+  width: number;
+  height: number;
+  source: "card" | "catalog";
+};
+/** Lo que necesita `opengraph-image.tsx`: los dos nombres, la paleta y la imagen (o null → el «mockup»). */
+export type ExerciseLinkOg = { exerciseName: string; clinicName: string; palette: AppPalette; image: ExerciseLinkOgImage | null };
 
 /** Baja y re-lee los bytes: lo que se embebe es lo que dicen los magic bytes, no lo que dice la fila. */
-async function downloadImage(bucket: StorageBucket, key: string, maxBytes: number): Promise<ExerciseLinkOgImage | null> {
+async function downloadImage(
+  bucket: StorageBucket,
+  key: string,
+  maxBytes: number,
+  source: ExerciseLinkOgImage["source"]
+): Promise<ExerciseLinkOgImage | null> {
   const r = await storageDownload(bucket, key, maxBytes);
   if (!r.ok) return null;
   const info = readImageInfo(r.data);
-  return info ? { bytes: r.data, mime: info.mime, width: info.width, height: info.height } : null;
+  return info ? { bytes: r.data, mime: info.mime, width: info.width, height: info.height, source } : null;
 }
 
 async function firstOgImage(row: LiveShare): Promise<ExerciseLinkOgImage | null> {
@@ -265,7 +285,7 @@ async function firstOgImage(row: LiveShare): Promise<ExerciseLinkOgImage | null>
     });
     // `stub:` = media de dev sin Storage (lib/exercise-media.ts): no hay objeto que bajar.
     if (!m || m.url.startsWith("stub:")) return null;
-    return downloadImage(EXERCISE_MEDIA_BUCKET, m.url, OG_GLOBAL_MAX_BYTES);
+    return downloadImage(EXERCISE_MEDIA_BUCKET, m.url, OG_GLOBAL_MAX_BYTES, "catalog");
   }
   const img = await prisma.exerciseImage.findFirst({
     where: { tenantId: row.tenantId, exerciseId: ex.id },
@@ -274,7 +294,15 @@ async function firstOgImage(row: LiveShare): Promise<ExerciseLinkOgImage | null>
   });
   // Segunda barrera del CHECK de M31 (= el firmador de EJ-IMG): la clave es del prefijo de ESTA fila.
   if (!img || !isExerciseImageKeyFor(row.tenantId, ex.id, img.storageKey)) return null;
-  return downloadImage(EXERCISE_IMAGE_BUCKET, img.storageKey, OG_OWN_MAX_BYTES);
+  // DEC-PUB (decisión 6, enmienda de C-EJ8): la MINIATURA de la primera foto, nunca la foto entera (1080×1350 en el
+  // PNG de `next/og` pesaba 854 kB, EJ-E2E-2). La clave se DERIVA de la de la fila (`ogKeyFor`, sin columna nueva) y se
+  // vuelve a chequear el prefijo. Falta (foto subida sin miniatura, Storage caído) o no es la tarjeta JPEG 1200×630 que
+  // arma DEC-OGU → `null` → el «mockup»: nunca se cae a bajar la foto grande.
+  const cardKey = ogKeyFor(img.storageKey);
+  if (!isExerciseImageKeyFor(row.tenantId, ex.id, cardKey)) return null;
+  const card = await downloadImage(EXERCISE_IMAGE_BUCKET, cardKey, EXERCISE_IMAGE_OG.maxBytes, "card");
+  const isCard = card?.mime === EXERCISE_IMAGE_OG.mime && card.width === EXERCISE_IMAGE_OG.width && card.height === EXERCISE_IMAGE_OG.height;
+  return isCard ? card : null;
 }
 
 /**
@@ -284,7 +312,12 @@ async function firstOgImage(row: LiveShare): Promise<ExerciseLinkOgImage | null>
 export async function resolveExerciseLinkOg(code: unknown, ip: string): Promise<ExerciseLinkOg | null> {
   const row = await loadLiveShare(code, ip);
   if (!row) return null;
-  return { exerciseName: row.exercise.name, clinicName: row.tenant.name, image: await firstOgImage(row) };
+  return {
+    exerciseName: row.exercise.name,
+    clinicName: row.tenant.name,
+    palette: exerciseLinkPalette(row.tenant.palette),
+    image: await firstOgImage(row),
+  };
 }
 
 export const getExerciseLinkOg: (code: string, ip: string) => Promise<ExerciseLinkOg | null> = cache(

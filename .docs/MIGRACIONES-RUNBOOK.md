@@ -38,9 +38,10 @@
     **link público** `publicCode` en `PatientExerciseShare`). Aditiva. Va **después de M30**, en el mismo `db:prod:deploy`
     que las que sigan pendientes, y **antes del push de F1**. Además, una tarea de consola: el bucket `exercise-media`
     tiene que existir PRIVADO y aceptar `image/jpeg` (lo mira `pre.M31.storage`). Paso a paso en «M31 en prod».
-    **F1 cerrado en `dev-bloque-c` (13-nov, gate ZG ✅, sin push).** Queda una decisión de Martin para la próxima
-    migración aditiva (no M31, ya aplicada con su checksum): `CHECK ("revokedAt" IS NULL OR "publicCode" IS NULL)` en
-    `PatientExerciseShare` (AUDIT «Ronda F1», EJ-MIG-H1). Si se aprueba, puede ir en la misma que la de BC1 de arriba.
+    **F1 cerrado en `dev-bloque-c` (13-nov, gate ZG ✅, sin push).** Decisión 2 de Martin (13-nov): el
+    `CHECK ("revokedAt" IS NULL OR "publicCode" IS NULL)` en `PatientExerciseShare` (AUDIT «Ronda F1», EJ-MIG-H1) va en
+    **M32** (W0 de BC2), con su precheck; no en M31, ya aplicada con su checksum. La migración aditiva de BC1 (trigger
+    `Booking_reject_import_undone` + índice, ZA-2/REP-PERF-1) queda **diferida al cierre del Bloque C** (decisión 1).
   **M29** queda reservada (reintegro parcial del plan, P1) y el Bloque C arranca en M30. Numeración del Bloque C
   (13-nov): **M30** Importar (BC1) · **M31** `bc_ejercicios` (F1) · **M32** HC por registro (BC2) · **M33** cargos por
   ausencia (BC3) · **M34+** Archivados (BC4). Cadena: **M25 → M26 → M27 →

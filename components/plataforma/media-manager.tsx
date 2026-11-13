@@ -283,7 +283,7 @@ export function MediaManager({
           <form ref={uploadRef} action={onUpload} style={{ display: "grid", gap: 10 }}>
             <label style={labelStyle}>
               Tipo
-              <select name="type" className={ctl.field} defaultValue="VIDEO" style={{ ...inputStyle, marginTop: 6, appearance: "auto", background: "#fff" }}>
+              <select name="type" className={ctl.field} defaultValue="VIDEO" style={{ ...inputStyle, marginTop: 6, background: "#fff" }}>
                 <option value="VIDEO">Video</option>
                 <option value="IMAGE">Imagen</option>
                 <option value="GIF">GIF</option>

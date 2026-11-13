@@ -500,6 +500,10 @@ export async function ensureTag(
   // escribir en la tabla GLOBAL de tags por RPC. Escritura → tira (C-EV4).
   const gate = await gatingForActor();
   if (!gate.canCreate) throw new ForbiddenError(MODULE_DENIED_COPY.ejercicios);
+  // DEC-REV (decisión 3 de Martin, 13-nov): el combo que llama a esto solo vive en el alta y la edición de un propio,
+  // que ya son de Titular/Profesional (C-EJ3). Sin el mismo gate de rol la Secretaria seguía escribiendo en la tabla
+  // GLOBAL `Tag` por RPC ([DEC-REV1]). Tira (contrato C-EV4); `getMemberAccess` da null en soporte: falla cerrado.
+  if (!canEditOwnExercises(await getMemberAccess(actor))) throw new ForbiddenError(EXERCISE_CREATE_FORBIDDEN);
   // Planes P2 (S13x): `Tag` es GLOBAL. Solo los kinds que usa la UI de la
   // biblioteca; DISCIPLINE (filtra la biblioteca de todos) y los de
   // diagnóstico los cura Plataforma (`lib/catalog-tags.ts`).
@@ -593,6 +597,23 @@ export async function createExercise(...args: Parameters<typeof createExerciseIm
   return withReadOnlyResult(() => createExerciseImpl(...args));
 }
 
+/** DEC-MIN: copy del rechazo por rol en el alta (no exportado: este archivo es "use server"). */
+const EXERCISE_CREATE_FORBIDDEN = "Solo el Titular o un profesional pueden crear ejercicios del consultorio.";
+
+/**
+ * DEC-MIN (decisión 3): ¿el actor puede crear ejercicios propios? Mismo veredicto que el corte de `createExercise`
+ * (solo lectura → módulo `ejercicios` → rol C-EJ3) y que `canEdit` de `getExercise`, para que /biblioteca y
+ * /terapia-manual no ofrezcan «Nuevo ejercicio» a quien después rebotaría. Solo devuelve un booleano del propio actor.
+ */
+export async function canCreateOwnExercises(): Promise<boolean> {
+  const actor = await getActor();
+  return (
+    !writableError(actor) &&
+    modulesFor(actor.entitlements).has("ejercicios") &&
+    canEditOwnExercises(await getMemberAccess(actor))
+  );
+}
+
 async function createExerciseImpl(raw: {
   name: string;
   description?: string;
@@ -627,6 +648,10 @@ async function createExerciseImpl(raw: {
   // lectura escribiría tags globales antes de que la tx del ejercicio falle.
   const readOnly = writableError(actor);
   if (readOnly) return { ok: false, error: readOnly };
+  // DEC-MIN (decisión 3 de Martin, 13-nov; ZA-5): el alta usa el MISMO gate de rol que editar/archivar (C-EJ3): la
+  // Secretaria, Facturación y el Administrador/a no crean ejercicios. Antes de zod y de los upserts de `Tag` (tabla
+  // global) para que un rechazo no deje nada escrito. `getMemberAccess` da null en soporte: falla cerrado.
+  if (!canEditOwnExercises(await getMemberAccess(actor))) return { ok: false, error: EXERCISE_CREATE_FORBIDDEN };
   // HD-3: zod ANTES de los upserts de `Tag` (tabla global): una entrada fuera de tope no deja ninguna fila.
   const parsed = CreateExerciseInput.safeParse(raw);
   if (!parsed.success) {

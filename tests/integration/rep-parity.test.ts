@@ -1,6 +1,9 @@
 /**
  * [REP-P1..P3] · BC1 Reportes · paridad de la plata (C-REP2: «Σ bloque (a) = `collectedGroupsInTx` = `revenueAmountsInTx`,
- * por consultorio y por profesional»). Sesión REP-T (W3). Corre en los 3 roles (`test:integration` = `kinesoft_app`
+ * por consultorio y por profesional»). Sesión REP-T (W3). Enmienda DEC (13-nov, decisión 5 de Martin, sesión DEC-REP):
+ * la paridad es contra esas sentencias RESTRINGIDAS a pacientes no archivados: acá = Caja / Ingresos − la plata del
+ * archivado (un solo cobro a mano de A, `M.aArchived`), con literales. El detalle de todas las ramas está en
+ * `rep-dec-archived.test.ts` ([DEC-REP1..6]). Corre en los 3 roles (`test:integration` = `kinesoft_app`
  * con RLS; `:owner` = BYPASSRLS, como prod; `:service`) y con TZ=UTC.
  *
  * Por qué otro archivo además de `rep-money.test.ts` (REP-Q1, W2): aquel mide el bloque contra el fixture de la Caja
@@ -13,20 +16,21 @@
  *     que cubre el turno entero y una parcial), con los guards y triggers reales de M18/M28;
  *   - aranceles de obra social confirmados (`insurerPaidAt` × `fixedFeeCents` de la cobertura vigente);
  *   - una regla de reparto B → A (20 % sobre copagos y online) para que la liquidación no sea trivial;
- *   - y un paciente ARCHIVADO con un cobro (REV-W2-3, ver [REP-P3]).
+ *   - y un paciente ARCHIVADO con un cobro (REV-W2-3 → decisión 5, ver [REP-P3]).
  *
  * Símbolos REALES: `loadReportMoneyBlock` (el bloque (a)), `collectedGroupsInTx` (Caja), `getRevenue` →
  * `revenueAmountsInTx` (el widget de Ingresos del Inicio, el único camino exportado a esa SQL) y `loadCajaPage` (la
  * página `/caja`, para las filas por profesional con el reparto). El alcance sale de `reportScopeFor` con las caps
  * reales del miembro. Se mockean la sesión, `next/cache` (setup) y el reloj (`Date`).
  *
- *   [REP-P1] Consultorio: líneas literales; Σ líneas = Σ `collectedGroupsInTx` = `revenueAmountsInTx` fuente por fuente;
- *            el pago del plan cae en «Pagos online» y la seña en «Señas online»; filas por profesional = `/caja` Mes.
+ *   [REP-P1] Consultorio: líneas literales; Σ líneas = Σ `collectedGroupsInTx` = `revenueAmountsInTx` fuente por fuente
+ *            (sin el archivado); el pago del plan cae en «Pagos online» y la seña en «Señas online»; filas por
+ *            profesional = `/caja` Mes (sin el archivado).
  *   [REP-P2] Por profesional: `?pro` de la Titular = alcance `own` del Profesional = Ingresos del Profesional = sus
- *            grupos de Caja = `/caja` del Profesional; y para la Titular, `?pro` = sus grupos de Caja.
- *   [REP-P3] REV-W2-3 (default de W3, decide Martin): el bloque (a) CUENTA la plata cobrada a un paciente que después se
- *            archivó (paridad con Caja e Ingresos, C-REP2 manda sobre C-REP4 en la plata), mientras que la operación
- *            (bloque (b)) ya no cuenta su turno (C-REP4). Si Martin decide lo contrario, este test es el que se da vuelta.
+ *            grupos de Caja = `/caja` del Profesional; y para la Titular, `?pro` = sus grupos de Caja (sin el archivado).
+ *   [REP-P3] Decisión 5 de Martin (13-nov; antes REV-W2-3, que la contaba): el bloque (a) NO cuenta la plata cobrada a un
+ *            paciente que después se archivó, aunque Caja e Ingresos sí (hallazgo DEC-REP-1); la operación (bloque (b))
+ *            tampoco cuenta su turno (C-REP4).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -92,6 +96,14 @@ const TENANT = {
   online: EXPECTED.A.online + EXPECTED.B.online,
   insurer: EXPECTED.A.insurer + EXPECTED.B.insurer,
 };
+/**
+ * Lo de Caja / Ingresos (que SIGUEN contando archivados) menos la plata del archivado: lo que muestra Reportes (decisión
+ * 5). El archivado tiene un solo cobro, a mano, de A, en un turno propio: un grupo (A · manual · CASH · 12/10) de 1 cobro.
+ */
+const withoutArchived = <S extends { manual: number; online: number; insurer: number }>(s: S, isA: boolean): S =>
+  isA ? { ...s, manual: s.manual - M.aArchived } : s;
+const REPORT_TENANT = withoutArchived(TENANT, true);
+const REPORT = { A: withoutArchived(EXPECTED.A, true), B: EXPECTED.B } as const;
 
 const sumOf = (gs: readonly CollectedGroup[], s?: CollectedGroup["source"]) =>
   gs.filter((g) => !s || g.source === s).reduce((a, g) => a + g.amountCents, 0);
@@ -350,38 +362,55 @@ describe.skipIf(!RUN)("[REP-P] Reportes · paridad de la plata con Caja e Ingres
     expect(scope.money.kind).toBe("tenant");
     const b = await money(scope);
     // Literales a mano: la seña en «Señas online», el pago del plan en «Pagos online».
-    expect(b.lines).toEqual({ onlineDeposits: M.deposit, onlinePayments: M.planPayment, inClinic: TENANT.manual, insurer: TENANT.insurer });
-    expect(b.total).toMatchObject({ current: total(TENANT), previous: M.prevA });
-    // C-REP2, fuente por fuente: = Caja = Ingresos del Inicio.
+    expect(b.lines).toEqual({ onlineDeposits: M.deposit, onlinePayments: M.planPayment, inClinic: REPORT_TENANT.manual, insurer: TENANT.insurer });
+    expect(b.total).toMatchObject({ current: total(REPORT_TENANT), previous: M.prevA });
+    // C-REP2 enmendado, fuente por fuente: = Caja = Ingresos del Inicio, sin el archivado.
     const groups = await cajaGroups();
-    expect(linesBySource(b)).toEqual(bySource(groups));
-    expect(linesBySource(b)).toEqual(await revenueAs(T.userId));
-    expect(b.total.current).toBe(sumOf(groups));
+    expect(linesBySource(b)).toEqual(withoutArchived(bySource(groups), true));
+    expect(linesBySource(b)).toEqual(withoutArchived(await revenueAs(T.userId), true));
+    expect(b.total.current).toBe(sumOf(groups) - M.aArchived);
     // El pago del plan está UNA vez (no se suman además las asignaciones) y como pago del plan en Caja.
     expect(groups.filter((g) => g.planPayment).reduce((a, g) => a + g.amountCents, 0)).toBe(M.planPayment);
     // Filas por profesional (bruto, reparto y neto) = `/caja` Mes de la Titular, tal cual.
     const caja = await cajaPageAs(T.userId);
     // (El orden es el de los nombres de cada roster; acá se compara por id.)
     const byId = <R extends { practitionerId: string }>(rs: R[]) => [...rs].sort((x, y) => x.practitionerId.localeCompare(y.practitionerId));
-    const cajaRows = byId(caja.settlement.rows.filter((r) => teamIds.includes(r.practitionerId)).map(cajaRow));
+    // La fila de A de Caja sin el cobro del archivado (un grupo de 1 cobro, sin reparto: la regla es B → A).
+    const cajaRows = byId(
+      caja.settlement.rows
+        .filter((r) => teamIds.includes(r.practitionerId))
+        .map(cajaRow)
+        .map((r) =>
+          r.practitionerId === A.practitionerId
+            ? {
+                ...r,
+                bySource: { ...r.bySource, manual: r.bySource.manual - M.aArchived },
+                gross: r.gross - M.aArchived,
+                net: r.net - M.aArchived,
+                count: r.count - 1,
+              }
+            : r
+        )
+    );
     expect(byId(b.byPractitioner.map(reportRow))).toEqual(cajaRows);
     // Y no es trivial (a mano): B destina 20 % de copagos + seña ($18.500 + $1.500) y 20 % de lo que el plan le pagó por
     // turnos que atendió ($10.000, P5-e, con su regla sobre `online`); el pago del plan en sí no lleva regla.
     const rowB = b.byPractitioner.find((r) => r.practitionerId === B.practitionerId)!;
     expect(rowB.givenCents).toBe(0.2 * (EXPECTED.B.manual + M.deposit) + 0.2 * (M.planFull + M.planPartial));
     expect(rowB.grossCents).toBe(total(EXPECTED.B));
+    expect(b.byPractitioner.find((r) => r.practitionerId === A.practitionerId)!.grossCents).toBe(total(REPORT.A));
   });
 
   it("[REP-P2] por profesional: ?pro de la Titular = own del Profesional = Ingresos = sus grupos de Caja = /caja", async () => {
     const groups = await cajaGroups();
     for (const [label, p, exp] of [
-      ["A", A, EXPECTED.A],
-      ["B", B, EXPECTED.B],
+      ["A", A, REPORT.A],
+      ["B", B, REPORT.B],
     ] as const) {
       const mine = groups.filter((g) => g.practitionerId === p.practitionerId);
       const filtered = await money(await scopeOf(T.userId, p.practitionerId));
       expect([label, linesBySource(filtered)]).toEqual([label, exp]);
-      expect([label, linesBySource(filtered)]).toEqual([label, bySource(mine)]);
+      expect([label, linesBySource(filtered)]).toEqual([label, withoutArchived(bySource(mine), p === A)]);
       expect([label, filtered.total.current]).toEqual([label, total(exp)]);
       expect([label, filtered.byPractitioner.map((r) => r.practitionerId)]).toEqual([label, [p.practitionerId]]);
     }
@@ -398,12 +427,13 @@ describe.skipIf(!RUN)("[REP-P] Reportes · paridad de la plata con Caja e Ingres
     expect(own.byPractitioner.map(reportRow)).toEqual(caja.settlement.rows.map(cajaRow));
   });
 
-  it("[REP-P3] REV-W2-3: la plata cobrada a un paciente archivado cuenta en (a) (= Caja = Ingresos); su turno no cuenta en (b)", async () => {
+  it("[REP-P3] decisión 5: la plata de un paciente archivado NO cuenta en (a) (Caja e Ingresos sí); su turno no cuenta en (b)", async () => {
     const scope = await scopeOf(T.userId);
     const b = await money(scope);
     const groups = await cajaGroups();
-    // Los $2.000 del archivado están en «Cobrado en el consultorio» de A, igual que en Caja y en Ingresos.
-    expect(b.lines.inClinic).toBe(TENANT.manual);
+    // Los $2.000 del archivado NO están en «Cobrado en el consultorio» de A; en Caja y en Ingresos siguen (DEC-REP-1).
+    expect(b.lines.inClinic).toBe(TENANT.manual - M.aArchived);
+    expect(b.byPractitioner.find((r) => r.practitionerId === A.practitionerId)!.bySource.manual).toBe(M.aTransfer);
     expect(sumOf(groups.filter((g) => g.practitionerId === A.practitionerId), "manual")).toBe(M.aTransfer + M.aArchived);
     expect((await revenueAs(T.userId)).manual).toBe(TENANT.manual);
     // Operación (C-REP4): el turno del archivado NO está entre los realizados del bloque (b).

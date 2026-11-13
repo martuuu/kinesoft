@@ -18,6 +18,7 @@ import {
   REPORT_AGING_LABELS,
   REPORT_BLOCK_TITLES,
   REPORT_MONEY_LINES,
+  REPORT_MONEY_ARCHIVED_NOTE,
   REPORT_MONEY_LINE_LABELS,
   REPORT_WEEKDAY_LABELS,
   type ReportBlock,
@@ -272,6 +273,8 @@ function headerLines(block: ReportBlock, ctx: SheetContext): string[] {
     );
     if (p.clamped) lines.push("El rango pedido pasaba de un año: se tomaron los últimos 366 días.");
   }
+  // DEC (decisión 5): la plata de archivados no está en el reporte y sí en Caja; lo mismo que dice la página.
+  if (block === "money") lines.push(REPORT_MONEY_ARCHIVED_NOTE);
   lines.push(`Alcance: ${scopeLabelFor(block, ctx)}`);
   lines.push(`Generado el ${ddmmyyyy(toARDateKey(ctx.generatedAt))} a las ${formatDateAR(ctx.generatedAt, "time")}`);
   return lines;

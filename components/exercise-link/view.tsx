@@ -10,7 +10,13 @@
  * indicaciones del consultorio → «Cómo se hace» del catálogo → «Compartido el …».
  *
  * Qué NO se muestra (C-EJ7 / D-EJ-6): ni el paciente ni el profesional: el DTO no los trae, y la marca de arriba es la
- * del consultorio (monograma + nombre; el DTO no trae logo ni paleta, así que va con los colores de la plataforma).
+ * del consultorio (monograma + nombre; sin logo).
+ *
+ * Colores del consultorio (DEC-PUB, decisión 6 de Martin; EJ-UL-H4): `data-palette` en la raíz con la key validada del
+ * DTO (`paletteAttr`: sky o desconocida → sin atributo, `:root` ya es sky), igual que la sede `/<slug>` y el turnero.
+ * `[data-palette]` de globals.css reasigna --sky-*, --lime-* y --bg-panel; la vista solo usa esos tokens para el color
+ * de marca (navy y estados no cambian). AA medido por paleta en `[DEC-PUB]` (`tests/unit/ej-ul-link.test.tsx`). El 404
+ * va sin paleta: no sabe de qué consultorio era (y no puede delatarlo).
  *
  * Movimiento solo CSS: la hoja entra con `k-enter` (global, ya apagado con reduced motion) y las fichitas de la dosis
  * con un escalonado corto bajo `prefers-reduced-motion: no-preference`; sin animación el estado final es el natural.
@@ -20,6 +26,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BRAND_NAME } from "@/lib/brand";
+import { paletteAttr, type AppPalette } from "@/lib/brand-palettes";
 import { clinicInitials } from "@/lib/portal-branding";
 import type { ExercisePublicView } from "@/lib/exercise-share-types";
 import { EXERCISE_PUBLIC_COPY } from "@/lib/exercise-share-types";
@@ -41,10 +48,19 @@ import s from "./view.module.css";
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 /** Marco de la página: consultorio arriba (o el logo de la app en el 404, que no sabe de qué consultorio era). */
-export function ExerciseLinkFrame({ clinicName, children }: { clinicName: string | null; children: ReactNode }) {
+export function ExerciseLinkFrame({
+  clinicName,
+  palette = null,
+  children,
+}: {
+  clinicName: string | null;
+  /** Key ya validada del DTO (`ExercisePublicView.palette`); null en el 404. */
+  palette?: AppPalette | null;
+  children: ReactNode;
+}) {
   const initials = clinicName ? clinicInitials(clinicName) : "";
   return (
-    <div className={s.page}>
+    <div className={s.page} data-palette={paletteAttr(palette)}>
       <header className={s.top}>
         {clinicName ? (
           <div className={s.brand}>
@@ -87,7 +103,7 @@ export function ExerciseLinkView({ view }: { view: ExercisePublicView }) {
   const n = view.gallery.length;
 
   return (
-    <ExerciseLinkFrame clinicName={view.clinicName}>
+    <ExerciseLinkFrame clinicName={view.clinicName} palette={view.palette}>
       <article className={cx(s.sheet, "k-enter")} aria-labelledby="ej-link-title">
         <header className={s.head}>
           <p className={s.eyebrow}>{COPY.eyebrow}</p>

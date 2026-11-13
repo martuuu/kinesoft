@@ -3471,12 +3471,19 @@ migración.
 - **Paridad con Caja (C-REP2).** El bloque (a) reusa `collectedGroupsInTx` / `collectedLedgerInTx` +
   `settleRevenueShares` / `methodBreakdown` / `projectCajaForScope` tal cual: Σ(a) = Caja = Ingresos, por consultorio y por
   profesional, también con pagos de plan y asignaciones de PP. «Señas online» = efecto efectivo DEPOSIT (`effectiveKindSql`,
-  D-REP-Q1-1). La plata de un paciente archivado **cuenta** (manda C-REP2; REV-W2-3 a confirmar).
+  D-REP-Q1-1). La plata de un paciente archivado **no cuenta** (decisión 5 de Martin, 13-nov; **enmienda de C-REP2**:
+  Σ(a) = `collectedGroupsInTx` / `revenueAmountsInTx` **restringidos a pacientes no archivados**; los cobros sin paciente
+  siguen contando). Vive en `lib/reports/money-ledger-internal.ts`: una copia de la sentencia de Caja con el predicado
+  `reportActivePatientSql` (`NOT EXISTS` por la PK de `Patient`) en las 6 ramas que tocan un paciente (Payment, OnlineCharge,
+  cobro a mano, arancel de OS, asignaciones del plan, «por realizar») y en la de señas; guard de deriva `[DEC-REP-G1]`
+  (estático) + `[DEC-REP1]` (con datos: sin archivados, copia = Caja). Es el estado de HOY: archivar saca su plata de todos
+  los períodos y restaurar la devuelve. El bloque (a) y su hoja del Excel lo avisan («No incluye lo cobrado a pacientes
+  archivados (Caja sí lo cuenta).»). `/caja` y el Inicio **siguen contándola** (DEC-REP-1, al cierre del Bloque C).
 - **Sin HC (C-REP3).** `lib/reports/**` no lee `Booking.title/description/notes`, `ClinicalNote`, `Diagnosis`,
   `Condition` ni títulos de plan (guard estático `[REP-C1]`). Nombres con `lib/patient-short-name.ts`; el teléfono, solo en
   «para reactivar». Así BC2 no toca estos archivos.
 - **Archivados (C-REP4).** `Patient.archivedAt IS NULL` en turnos, pacientes y listas; cada turno pasa por
-  `reportBookingBaseSql` (el único punto que editará BC4). Excepción: la plata cobrada (C-REP2).
+  `reportBookingBaseSql` (el único punto que editará BC4). Desde DEC (13-nov) también la plata: (a) y (d) los excluyen.
 - **Una tx por bloque.** `runReportBlockTx` (`lib/reports/report-tx-internal.ts`): `SET LOCAL statement_timeout = '5s'`,
   tope de tx 15 s, 57014/P2028 → «tardó demasiado» con «Reintentar» en ese bloque solo; log `reports.block_failed` sin
   PHI. La página arranca los 4 loaders en paralelo y cada `<Suspense>` espera el suyo; sin `unstable_cache` (hay PHI).
@@ -3493,8 +3500,10 @@ migración.
 - **Módulo (C-REP6).** `reportes` va en la lista `ALL_PLANS` de `lib/tenant-modules.ts` (no en `CORE`: el núcleo no se
   puede revocar y C-REP6 pide «revocable por Plataforma»). Vuelve al nav al final, antes de Configuración, sin sacarle el
   lugar a Caja en la barra inferior.
-- **Bundle.** Server-rendered; la única isla cliente es el `<form>` de filtros. `/reportes` mide 140,4 kB gz contra la meta
-  de 140 de C-REP7 (REP-PERF-3: el mapa de clases del CSS module; recomendación: meta ≤ 141).
+- **Bundle.** Server-rendered; la única isla cliente es el `<form>` de filtros. `/reportes` mide 140,4 kB gz; la meta de C-REP7
+  es **≤ 141 kB** (decisión 4 de Martin, 13-nov, REP-PERF-3: los 0,4 kB sobre 140 son el mapa de clases del CSS module de
+  la página y recortarlo a ciegas no vale el riesgo). Documental: `scripts/bundle-baseline.json` guarda la medición (140,4)
+  y el script bloquea por grupo `workspace` ≤ 180 + crecimiento > 10 %; no hay grupo propio de una sola ruta.
 
 **Consecuencias.** Las cancelaciones tardías y la multa entran en BC3 (Reportes+). Un turno borrado desaparece de los
 reportes hasta BC4 (D-REP-3). La Secretaria baja el Excel sin la hoja de plata y con «Por cobrar» en conteos (D-REP-K3).
@@ -3516,8 +3525,9 @@ reportes hasta BC4 (D-REP-3). La Secretaria baja el Excel sin la hoja de plata y
 
 Pedido de Martin del 12-nov (`wip-20/feedback-12nov.md` §F1): fotos 4:5 prolijas, carrusel con buen movimiento y
 compartir de varias maneras. Rama `dev-bloque-c`: `6378c44` (W0, **M31** `bc_ejercicios`) → `e1be006` (W1) → `829fbda`
-(W2) + W3/Z (E2E, revisores, fixers, gate y docs) sin commit al cierre de esta doc, **sin push**. Diseño con el SQL y los
-contratos literales C-EJ1..12: `wip-20/bc-design-f1.md`. Hallazgos y defaults a confirmar en AUDIT
+(W2) → `1594162` (W3/Z: E2E, revisores, fixers, gate y docs) + la ola **DEC** (13-nov, decisiones de Martin, sin migración),
+**sin push**. Diseño con el SQL y los contratos literales C-EJ1..12: `wip-20/bc-design-f1.md` (C-EJ7 y C-EJ8 enmendados
+en DEC). Hallazgos, defaults y decisiones en AUDIT
 [«Ronda F1»](AUDIT.md#ronda-f1).
 
 ### ADR-051 — Ejercicios con imágenes 4:5 y link público (status: ACCEPTED, F1, 13-nov-2026)
@@ -3546,7 +3556,10 @@ catálogo global de Plataforma y su policy `FOR SELECT USING (true)` filtraría 
   portal y el link.
 - **Editar y archivar propios (REQ3 mínimo, C-EJ3, D-EJ-1).** `updateOwnExercise` (parche con CAS sobre `updatedAt`, audita
   solo los nombres de los campos que cambian) y `archiveOwnExercise`: Titular, Profesional o co-titular
-  (`canEditOwnExercises`), nunca la Secretaria. El alta conserva su gate anterior (módulo + escritura): ZA-5 abierto.
+  (`canEditOwnExercises`), nunca la Secretaria. **El alta también** (ZA-5, decisión 3 de Martin, 13-nov, aplicada en DEC):
+  `createExerciseImpl` corta por rol después de solo lectura y módulo y antes de zod y de los `Tag` globales, y `ensureTag`
+  (el «crear etiqueta» del combo) lleva el mismo gate (DEC-REV-1); la UI no ofrece «Nuevo ejercicio»/«Nueva maniobra» sin
+  `canCreateOwnExercises()`. Quedan afuera Secretaria, Facturación y Administrador/a.
 - **Peso y descanso (C-EJ5).** `weightGrams` 1..300000 (UI en kg de a 0,5, «2,5 kg») y `restSeconds` 1..900 («60 s»,
   «1 min 30 s») en el compartido, con defaults en el ejercicio. Si el alta no trae la clave se precarga el default y se
   guarda lo efectivo: el portal y el link **no** caen al default después (cambiar el default no cambia indicaciones ya
@@ -3559,28 +3572,44 @@ catálogo global de Plataforma y su policy `FOR SELECT USING (true)` filtraría 
   archivar (ZA-1), `kind = EXERCISE`, consultorio abierto y con módulo `ejercicios`. Desconocido, mal formado, revocado o
   con rate limit (60/min/IP) dan **la misma** página «Este ejercicio ya no está disponible» con 404; desconocido, revocado y
   archivado cuestan además las mismas sentencias (EJ-PUB-H3). El GET nunca escribe; `noindex,nofollow` en meta y en `X-Robots-Tag`; `private, no-store`; el código no se
-  loguea (`scrubTokenPaths` y `redact()` lo tapan). DTO por allow-list: consultorio, ejercicio, galería, YouTube,
-  indicación y fecha; **nunca** el paciente, el profesional ni ids o claves (D-EJ-6). Sin vencimiento mientras el
+  loguea (`scrubTokenPaths` y `redact()` lo tapan). DTO por allow-list: consultorio, **paleta** (enmienda de C-EJ7 en DEC,
+  decisión 6: key de `Tenant.palette` validada contra la allow-list de paletas, desconocida → `sky`; la página pone
+  `data-palette` en su raíz como la sede y el turnero, AA medido por tokens en `[DEC-PUB5]`, el 404 sin paleta), ejercicio,
+  galería, YouTube, indicación y fecha; **nunca** el paciente, el profesional ni ids o claves (D-EJ-6). Sin vencimiento mientras el
   compartido esté vivo (D-EJ-4).
 - **Compartir de varias maneras.** El cajón del compartido ofrece portal (lo que ya había), copiar link, WhatsApp `wa.me`
   al celular del paciente con el texto de C-EJ9 (armado en el server; sin celular, `wa.me/?text=`), «Compartir…»
   (`navigator.share`), abrir e imprimir (`/e/<code>?imprimir=1` con `noopener`), regenerar y desactivar. La vista previa
-  de WhatsApp sale de `opengraph-image.tsx` (PNG 1200×630 con la primera foto; si pasa 280 kB, la misma sin foto; código
-  inválido → imagen genérica idéntica) y su `og:description` no lleva texto libre de la indicación (ZA-6).
+  de WhatsApp sale de `opengraph-image.tsx` y su `og:description` no lleva texto libre de la indicación (ZA-6).
+- **Vista previa con foto siempre (enmienda de C-EJ8 en DEC, decisión 6, 13-nov).** Al subir cada foto el cliente arma
+  una **miniatura OG**: tarjeta JPEG 1200×630 (la misma foto desenfocada + velo navy de fondo, la foto 4:5 nítida 504×630
+  al centro), sin texto, sin paleta y sin PHI, que viaja como `og` en el FormData de `addExerciseImage`. El server la valida
+  antes de subir nada (≤ 200 KiB, magic bytes JPEG, 1200×630 exactos, sin metadatos y releída), la guarda en
+  `ogKeyFor(storageKey)` (`…/<imageId>.og.jpg`, mismo prefijo) en paralelo con la foto, compensa las dos claves en
+  cualquier falla y las borra juntas. Sin columna ni migración; una foto sin miniatura (cliente viejo o navegador sin
+  canvas) sube igual. La OG lee la miniatura de la primera foto (nunca la foto entera) y la compone en `next/og` con la
+  paleta en una caja 4:5 de 352×440 con el consultorio, «EJERCICIO», el nombre y una píldora; si ese PNG pasa 280 kB sirve
+  la miniatura tal cual (`image/jpeg`). Sin fotos o sin miniatura → «mockup» de diseño con la paleta (112-122 kB); código
+  inválido o revocado → genérica idéntica (sky, sin nombres, 116 kB). Siempre `private, no-store` + `noindex`, < 300 kB.
+  Con una foto de cámara real lo habitual es la miniatura sola (sin nombres ni paleta en la imagen; los nombres van en
+  `og:title`): DEC-PUB-H1, al cierre del Bloque C.
 - **Galería solo CSS (C-EJ10, C-EJ11).** Un `ExerciseGallery` para la biblioteca, el portal y el link: scroll-snap,
   `@starting-style`, puntos tipo píldora, escala de los costados con `animation-timeline: view()` bajo `@supports`,
-  lightbox `<dialog>` con pinch nativo; con reduced motion, sin transform ni smooth. La isla cliente mide ≤ 2048 B gz
-  (`[EJ-GAL4]`; hoy 2038: cualquier agregado pide sacar algo antes). `/e/` vive en `app/(booking)/`, grupo `public`
+  lightbox `<dialog>` con pinch nativo; con reduced motion, sin transform ni smooth. En la primera y la última foto la
+  flecha queda atenuada con `aria-disabled` + `tabIndex -1` y no hace nada, en la tira y en el lightbox (DEC-GAL, ZF2-H2).
+  La isla cliente mide ≤ 2112 B gz (`[EJ-GAL4]`, subido de 2048 en DEC; hoy 2060: cualquier agregado pide sacar algo antes). `/e/` vive en `app/(booking)/`, grupo `public`
   (≤ 120 kB), sin framer, Drawer, Modal ni Toast; framer solo en el editor del workspace (`image-manager.tsx`, ratchet de
   importadores en 22).
 
 **Consecuencias.** Un link reenviado lo lee cualquiera (por diseño, sin identidad) y la vista previa queda en el chat
 aunque se revoque: el cajón lo avisa. Un ejercicio global compartido por link muestra la media del catálogo (EJ-PUB-H1,
 aceptado: no es PHI). Al borrar un consultorio quedan objetos en Storage hasta BC4. El export del consultorio suma las
-columnas nuevas de `Exercise` pero no las fotos (F1b). Abiertos para Martin: ZA-5 (gate de rol del alta) y EJ-MIG-H1
-(CHECK «revocado ⇒ sin link» en la próxima migración aditiva). **Diferido (F1b):** «Duplicar como propio», peso y
-descanso en las sesiones del plan, subir video/GIF o 1:1, fotos por paciente, QR, Cloud API con media, portadas en la
-grilla, mail con el link, OG en JPEG, paleta del consultorio en `/e/` y las flechas del lightbox en los extremos.
+columnas nuevas de `Exercise` pero no las fotos ni las miniaturas OG (F1b, decisión 7). ZA-5 aplicado en DEC; EJ-MIG-H1
+(CHECK «revocado ⇒ sin link») va en **M32** (W0 de BC2, con su precheck), decisión 2 de Martin. **Hecho en DEC (F1b
+parcial):** OG con foto siempre, paleta del consultorio en `/e/` y en su OG, flechas del lightbox en los extremos.
+**Diferido (F1b):** «Duplicar como propio», peso y descanso en las sesiones del plan, subir video/GIF o 1:1, fotos por
+paciente, QR, Cloud API con media, portadas en la grilla, mail con el link, logo del consultorio en `/e/` y las fotos en
+el export del consultorio.
 
 ### Módulos nuevos de F1
 
@@ -3593,6 +3622,7 @@ grilla, mail con el link, OG en JPEG, paleta del consultorio en `/e/` y las flec
 | `components/exercise-gallery/*` | Galería común (isla ≤ 2 kB) |
 | `components/biblioteca/{exercise-editor-drawer,image-manager,image-cropper,image-queue}.ts*` · `app/(app)/biblioteca/[slug]/*` | Editor, fotos y detalle |
 | `components/patients/profile/exercise-share-ways.tsx` · `lib/portal-exercises-internal.ts` | «Compartir» del cajón y portal con galería |
+| `lib/reports/money-ledger-internal.ts` (DEC) | Copia de la caja de Reportes sin pacientes archivados (enmienda de C-REP2) |
 
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)

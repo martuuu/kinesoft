@@ -11,7 +11,8 @@
  *   esperando a la hidratación, sin saltos de layout: width/height + aspect-ratio 4/5);
  * - [EJ-GAL3] reduced motion: todo el movimiento vive bajo `@media (prefers-reduced-motion: no-preference)` y la isla
  *   nunca pide `behavior: "smooth"` (deja que lo decida el CSS);
- * - [EJ-GAL4] el guard público (grafo de imports real, sin colores literales, isla ≤ 2 kB gz medida con esbuild).
+ * - [EJ-GAL4] el guard público (grafo de imports real, sin colores literales, isla ≤ 2112 B gz medida con esbuild; era
+ *   2048 = C-EJ10, +64 B por DEC-GAL).
  *
  * Los componentes se importan con `import()` dentro de cada test: así el archivo carga aunque el módulo todavía no
  * exista (tests primero, `it.fails`).
@@ -214,7 +215,7 @@ describe("[EJ-GAL] ExerciseGallery", () => {
     }
   });
 
-  it("[EJ-GAL4] guard público: sin framer, lib/motion*, Drawer, Modal, Toast ni confirm (grafo real), sin colores literales e isla ≤ 2 kB gz", async () => {
+  it("[EJ-GAL4] guard público: sin framer, lib/motion*, Drawer, Modal, Toast ni confirm (grafo real), sin colores literales e isla ≤ 2112 B gz", async () => {
     const cache: SpecCache = new Map();
     const files = walk(DIR).map(rel);
     expect(files).toEqual(expect.arrayContaining(["components/exercise-gallery/gallery.tsx", "components/exercise-gallery/gallery-dots.tsx"]));
@@ -245,7 +246,7 @@ describe("[EJ-GAL] ExerciseGallery", () => {
         literals.push(`${f}: ${m[0]}`);
     expect(literals).toEqual([]);
 
-    // Peso real (esbuild, minificado; react y next afuera: ya están en el chunk del framework). C-EJ10: ≤ 2 kB gz.
+    // Peso real (esbuild, minificado; react y next afuera: ya están en el chunk del framework). C-EJ10: ≤ 2 kB gz (+64 B, DEC-GAL).
     const { build } = await import("esbuild");
     const res = await build({
       entryPoints: [join(DIR, "gallery.tsx")],
@@ -264,7 +265,11 @@ describe("[EJ-GAL] ExerciseGallery", () => {
     const js = res.outputFiles.find((o) => o.path.endsWith(".js"))!;
     const gz = gzipSync(Buffer.from(js.contents)).length;
     console.log(`[EJ-GAL4] galería ${gz} B gz`);
-    expect(gz).toBeLessThanOrEqual(2048);
+    // DEC-GAL (decisión 6 de Martin, 13-nov): el tope sube de 2048 a 2112 B (+64, lo justo). Las flechas del lightbox se
+    // apagan en los extremos ([DEC-GAL]): eso pide el índice del lightbox como estado (antes un ref) y `aria-disabled` +
+    // `tabIndex` por flecha. Medido: 2038 → 2060 B gz; quedan ~50 B de margen para el ruido del minificador. Cualquier
+    // otra suma a la isla primero recorta (ZF2-H1).
+    expect(gz).toBeLessThanOrEqual(2112);
   });
 });
 

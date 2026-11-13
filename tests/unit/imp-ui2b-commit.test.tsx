@@ -455,7 +455,7 @@ describe("[IMP-U2b-6] paneles por estado", () => {
     const html = wrap(<UndonePanel summary={s} />);
     expect(html).toContain("570");
     expect(html).toContain("Tiene turnos: 20 pacientes");
-    expect(html).toContain("Se editó después de importarlo: 3 pacientes");
+    expect(html).toContain("Se modificó después de importarlo: 3 pacientes");
     expect(html).toContain(IMPORT_UNDO_COPY.fillsNotReverted);
     expect(html).toContain('href="/pacientes?filter=archived&amp;origen=importados"');
   });

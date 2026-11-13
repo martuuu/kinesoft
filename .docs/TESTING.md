@@ -707,7 +707,8 @@ su alcance queda vacío (anti falso verde).
 - **Build aislado con `node_modules` copiado, no con symlink.** Con symlink el trazado de Next corta en el link y el
   `.nft.json` de la ruta del Excel sale sin ningún paquete: falso negativo de «`exceljs` viaja con la ruta». Copia con
   `cp -cR` (APFS) o rsync del árbol sin `.env*`.
-- **Baselines regrabadas solo en las rutas de BC1** (`scripts/bundle-baseline.json`): `/reportes` 140,4, `/pacientes` 155,
+- **Baselines regrabadas solo en las rutas de BC1** (`scripts/bundle-baseline.json`; la meta de C-REP7 para `/reportes` es
+  ≤ 141, decisión 4 del 13-nov: la baseline guarda lo medido, no la meta): `/reportes` 140,4, `/pacientes` 155,
   `/pacientes/[id]` 175,2, `/pacientes/importar` 153, `/pacientes/importar/[batchId]` 156,2 y las dos catch-all de PP. El
   resto no se regraba (varía ±0,1 y regrabarlo borra la historia del +10 %).
 - **Selectores de Playwright con `exact`.** Desde que la ficha tiene «Otros teléfonos» / «Agregar teléfono»,
@@ -725,7 +726,7 @@ su alcance queda vacío (anti falso verde).
 - **Código que no se loguea:** `[EJ-XS4] ZA-3` espía `console.*` y `process.stdout/stderr.write` durante una colisión del
   código (el rojo solo se veía con owner, que imprime el DETAIL del 23505).
 - **Presupuesto de la isla de la galería:** `[EJ-GAL4]` mide con esbuild (como `[PP-UIK16]`) `gallery.tsx` +
-  `gallery-dots.tsx` en ≤ 2.048 B gz; hoy 2.038. `public-surface-imports` incluye `/e/` y el ratchet de importadores de
+  `gallery-dots.tsx` en ≤ 2.112 B gz (2.048 hasta DEC: las flechas de los extremos lo subieron +64); hoy 2.060. `public-surface-imports` incluye `/e/` y el ratchet de importadores de
   framer queda en **22** (el editor de fotos del workspace).
 - **El Storage del fake no firma** (`POST /object/sign` devuelve `{}`): el E2E sirve las imágenes con
   `serveSignedImages` (`tests/e2e/support/ej.ts`) y las fotos reales se ven solo en el QA con Supabase.
@@ -734,6 +735,25 @@ su alcance queda vacío (anti falso verde).
   prende `(hover: hover) and (pointer: fine)` en Chromium (ZB-20).
 - **Baselines regrabadas solo en las rutas de F1** (`scripts/bundle-baseline.json`): `/biblioteca/[slug]` 138,8 → 142,4,
   `/portal/c/[slug]/ejercicios/[id]` 108,6 → 111 y `/e/[code]` 102,8 (nueva); `/pacientes` solo cambió de lugar en el JSON.
+
+### Patrones nuevos de DEC (decisiones de Martin del 13-nov, sin migración)
+
+- **IDs:** `[DEC-MIN1..4]`, `[DEC-REP1..8]`, `[DEC-REP-G1..2]`, `[DEC-OGU1..7]`, `[DEC-PUB1..8]`, `[DEC-GAL1..5]`,
+  `[DEC-SEL1..7]`, `[DEC-REV1]`. No son las D-* de ningún bloque.
+- **Paridad enmendada con montos literales:** `[REP-P1..3]` (`rep-parity`) pasan a Caja/Ingresos menos la plata del
+  archivado; `[REP-P3]` se dio vuelta. `[DEC-REP1..6]` (`tests/integration/rep-dec-archived.test.ts`, 3 roles) arman todas
+  las ramas de la caja, dos archivados (a mano y por `import_undo`) y un invitado; `[DEC-REP1]` es el test de deriva (sin
+  archivados, copia = Caja). `[DEC-REP7]` (`rep-u-blocks`) y `[DEC-REP8]` (dentro de `rep-export`) fijan el aviso.
+- **Guard de copia contra el original:** `[DEC-REP-G1..2]` (`tests/unit/rep-dec-ledger-guard.test.ts`) compara el cuerpo
+  normalizado de `lib/reports/money-ledger-internal.ts` con el de `collectedLedgerInTx` sin comentarios ni líneas
+  `active(…)`: si alguien cambia Caja sin la copia, rojo con el diff.
+- **OG con `next/og` real, sin build:** `[DEC-PUB7/8]` (`tests/unit/dec-pub-og-size.test.tsx`) renderizan el «mockup» y la
+  genérica en cada paleta (≤ 200 kB) y una foto lisa / con textura contra el tope de 280 kB.
+- **Guard de CSS de selects:** `[DEC-SEL1..7]` (`tests/unit/dec-sel-guard.test.ts`) lee las hojas `.css` y `*-css.ts` y
+  el TSX: regla compartida presente, chevron a 14-16 px, ninguna hoja le da a un `select` su propio chevron ni
+  `appearance: auto|menulist`, ningún fondo a la derecha a < 12 px del borde, ningún `appearance: auto` inline.
+- **Copy barrido, no puntual:** `[DEC-MIN3/4]` (`tests/unit/imp-dec-min-copy.test.ts`) recorren todo el copy visible del
+  import y el CSV buscando «toc…».
 
 ### Build local (`next build`) — siempre con el env local explícito
 

@@ -119,7 +119,7 @@ describe("[IMP-RPT1] reporte: columnas y resultado", () => {
     ]);
     expect(row[3]).toBe(
       "Mismo DNI, otra persona · Crear sin DNI · El documento parecía un CUIT: guardamos el DNI del medio. · " +
-        "Tiene turnos · Se editó después de importarlo",
+        "Tiene turnos · Se modificó después de importarlo",
     );
   });
 

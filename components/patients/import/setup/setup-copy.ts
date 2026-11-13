@@ -32,7 +32,7 @@ export const SETUP_COPY = {
     },
     {
       title: "Se puede deshacer",
-      body: "Durante 7 días podés deshacer la importación. Los pacientes que nadie tocó quedan en Archivados.",
+      body: "Durante 7 días podés deshacer la importación. Los pacientes que no se modificaron después quedan en Archivados.",
     },
   ],
 

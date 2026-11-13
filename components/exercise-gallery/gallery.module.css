@@ -158,7 +158,13 @@
   }
   .prev { left: max(4px, calc((100cqi - min(84cqi, 400px)) / 2 - 22px)); }
   .next { right: max(4px, calc((100cqi - min(84cqi, 400px)) / 2 - 22px)); }
-  .arrow:disabled { visibility: hidden; }
+  /* DEC-GAL-D1: en el extremo la flecha queda atenuada en su lugar (no se oculta: marca dónde termina y el layout no
+     salta). Va con `aria-disabled` + `tabindex=-1` desde la isla; acá solo el aspecto. 0,35 sobre la card y sobre el
+     velo del lightbox se lee como «apagada» (WCAG 1.4.3 exime a los controles deshabilitados del contraste). */
+  .arrow[aria-disabled="true"] {
+    opacity: 0.35;
+    cursor: default;
+  }
   .arrow:focus-visible { box-shadow: var(--focus-ring); }
   /* En el lightbox: a los costados de la pantalla, sobre el velo oscuro (mismo estilo que «Cerrar»). */
   .lightbox .arrow:not([hidden]) {
@@ -359,10 +365,11 @@
 
   @media (hover: hover) and (pointer: fine) {
     .arrow:not([hidden]) {
-      transition: scale var(--dur-fast) var(--ease-out), visibility var(--dur-fast) allow-discrete;
+      transition: scale var(--dur-fast) var(--ease-out), opacity var(--dur-base) linear;
     }
-    .arrow:not([hidden]):hover { scale: 1.06; }
-    .arrow:not([hidden]):active { scale: 0.96; }
+    /* La apagada no reacciona al hover ni al click (DEC-GAL). */
+    .arrow:not([hidden]):not([aria-disabled="true"]):hover { scale: 1.06; }
+    .arrow:not([hidden]):not([aria-disabled="true"]):active { scale: 0.96; }
   }
 
   /* Lightbox: entra en 220 ms y sale en 160 (la salida más corta, como la hoja del portal). `overlay`/`display` con

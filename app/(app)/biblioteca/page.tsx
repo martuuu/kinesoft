@@ -1,4 +1,4 @@
-import { listAllTags, listExercises, loadFilterFacets } from "@/lib/exercises";
+import { canCreateOwnExercises, listAllTags, listExercises, loadFilterFacets } from "@/lib/exercises";
 import { gatingForActor } from "@/lib/plan-gating";
 import { getActor } from "@/lib/session";
 import { BibliotecaClient } from "@/components/biblioteca/biblioteca-client";
@@ -33,12 +33,14 @@ export default async function BibliotecaPage({ searchParams }: { searchParams: S
     favouritesOnly: searchParams.favs === "1",
     privateOnly: searchParams.priv === "1",
   };
-  const [items, facets, tags, gate, actor] = await Promise.all([
+  const [items, facets, tags, gate, actor, canCreateOwn] = await Promise.all([
     listExercises(filters),
     loadFilterFacets(),
     listAllTags(),
     gatingForActor(),
     getActor(),
+    // DEC-MIN (decisión 3): mismo gate de rol que el alta en el server; la Secretaria no ve «Nuevo ejercicio».
+    canCreateOwnExercises(),
   ]);
   return (
     <BibliotecaClient
@@ -50,6 +52,7 @@ export default async function BibliotecaPage({ searchParams }: { searchParams: S
         plan: gate.plan,
         canFavourite: gate.canFavourite,
         hasFullCatalog: gate.hasFullCatalog,
+        canCreateOwn,
       }}
       // Superadmins edit catalog items in place (same drawer as Plataforma).
       isPlatformAdmin={actor.isPlatformAdmin}

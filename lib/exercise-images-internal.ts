@@ -33,6 +33,7 @@ import {
   EXERCISE_IMAGE_COPY,
   EXERCISE_IMAGE_LIMITS,
   EXERCISE_IMAGE_LOCK_PREFIX,
+  EXERCISE_IMAGE_OG,
   EXERCISE_IMAGE_SIGN_TTL,
   exerciseImageStoragePrefix,
   isExerciseImageAspectOk,
@@ -111,6 +112,33 @@ export function checkExerciseImageBytes(raw: Uint8Array, declaredMime: string): 
     return { ok: false, error: EXERCISE_IMAGE_SERVER_COPY.fake };
   }
   return { ok: true, bytes, mime: info.mime, width: info.width, height: info.height };
+}
+
+// ─── Miniatura OG (DEC-OGU, decisión 6 de Martin) ──────────────────────────────────────────────────────────────────
+
+export type ExerciseOgThumbCheck = { ok: true; bytes: Uint8Array } | { ok: false; error: string };
+
+/**
+ * Valida la tarjeta OG (`EXERCISE_IMAGE_OG`) con el MISMO rigor que la foto, aunque la arme nuestro recorte: el
+ * cliente es del usuario y la OG se sirve sin login a quien tenga el link (y al crawler de WhatsApp).
+ *   1. no vacía y ≤ 200 KiB (es lo que se sirve tal cual: el tope ES la meta de peso de la vista previa);
+ *   2. magic bytes JPEG y MIME declarado coherente (vacío → mandan los bytes); PNG/SVG/HEIC → rechazo;
+ *   3. medida EXACTA 1200×630 (no hay redondeo: el canvas la fija), que además corta la bomba de descompresión;
+ *   4. sin metadatos (`stripImageMetadata`) y nueva lectura: lo que se guarda es lo que se validó.
+ * Un solo copy (`ogBad`) para todo: solo lo ve una subida por RPC o un cliente roto. PURA (sin I/O).
+ */
+export function checkExerciseOgThumbBytes(raw: Uint8Array, declaredMime: string): ExerciseOgThumbCheck {
+  const bad = { ok: false as const, error: EXERCISE_IMAGE_COPY.ogBad };
+  if (!raw || raw.length === 0 || raw.length > EXERCISE_IMAGE_OG.maxBytes) return bad;
+  const declared = (declaredMime ?? "").trim().toLowerCase();
+  if (declared && declared !== "image/jpeg" && declared !== "image/jpg" && declared !== "image/pjpeg") return bad;
+  const info = readImageInfo(raw);
+  if (!info || info.mime !== "image/jpeg") return bad;
+  if (info.width !== EXERCISE_IMAGE_OG.width || info.height !== EXERCISE_IMAGE_OG.height) return bad;
+  const bytes = stripImageMetadata(raw, "image/jpeg");
+  const again = bytes ? readImageInfo(bytes) : null;
+  if (!bytes || !again || again.mime !== "image/jpeg" || again.width !== info.width || again.height !== info.height) return bad;
+  return { ok: true, bytes };
 }
 
 // ─── Lock de la ingesta (C-EJ2) ────────────────────────────────────────────────────────────────────────────────────

@@ -131,10 +131,29 @@ async function fetchOg(ctx: BrowserContext, path: string) {
   return { status: r.status(), headers: r.headers(), body: await r.body() };
 }
 
-/** Ancho y alto de un PNG por su IHDR. */
-function pngSize(b: Buffer): { width: number; height: number } {
-  expect(b.subarray(1, 4).toString("ascii"), "la OG es PNG").toBe("PNG");
-  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+/**
+ * Ancho y alto de la OG por sus bytes: PNG (IHDR) o JPEG (primer SOF). DEC-PUB: la OG es el PNG compuesto de `next/og`
+ * o, si ese pasa la red de 280 kB, la miniatura JPEG de DEC-OGU tal cual (también 1200×630).
+ */
+function ogImageSize(b: Buffer, contentType: string | undefined): { width: number; height: number } {
+  if (contentType === "image/png") {
+    expect(b.subarray(1, 4).toString("ascii"), "la OG PNG es PNG").toBe("PNG");
+    return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  }
+  expect(contentType, "la OG es PNG o la miniatura JPEG").toBe("image/jpeg");
+  expect([b[0], b[1], b[2]], "magic bytes JPEG").toEqual([0xff, 0xd8, 0xff]);
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xff) {
+      i++;
+      continue;
+    }
+    const m = b[i + 1];
+    // SOF0..SOF15 salvo DHT (C4), JPG (C8) y DAC (CC): alto en +5, ancho en +7.
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  throw new Error("JPEG sin SOF");
 }
 
 async function expectAllGalleryImagesLoaded(gallery: Locator): Promise<void> {
@@ -454,18 +473,19 @@ for (const v of VARIANTS) {
         expect(doc.html.includes(leak), `el HTML del link no trae «${leak.slice(0, 4)}…»`).toBe(false);
       }
 
-      // Imagen OG: PNG 1200×630, `private, no-store`, tamaño medido (EJ-UL-H1: si pasa 300 kB, achicar). OJO: la foto de
-      // acá es de poca entropía (franjas lisas) y da ~264 kB; con una foto con entropía de cámara (gradientes + ruido)
-      // la MISMA OG midió 854 kB (EJ-E2E-2 en `f1-hallazgos.md`, handoff a ZF2). Este assert no lo detecta.
+      // Imagen OG 1200×630, `private, no-store`, ≤ 300 kB (EJ-UL-H1). DEC-PUB (C-EJ8 enmendado): el PNG compuesto
+      // (foto + nombres + paleta) si entra en la red de 280 kB; si no, la miniatura JPEG que guardó DEC-OGU al subir
+      // (con estas fotos sintéticas sale la JPEG: DEC-ZG midió el PNG compuesto por encima de la red).
       const og = await fetchOg(ctx, ogPath);
       expect(og.status).toBe(200);
-      expect(og.headers["content-type"]).toBe("image/png");
-      expect(og.headers["cache-control"]).toMatch(/private/);
-      expect(og.headers["cache-control"]).toMatch(/no-store/);
+      expect(["image/png", "image/jpeg"]).toContain(og.headers["content-type"]);
+      // Exacto (DEC-ZG-1): el default `public, immutable` de `ImageResponse` no puede quedar pegado delante.
+      expect(og.headers["cache-control"]).toBe("private, no-store");
       expect(og.headers["x-robots-tag"]).toBe("noindex, nofollow");
-      expect(pngSize(og.body)).toEqual({ width: 1200, height: 630 });
-      test.info().annotations.push({ type: "ej-medida", description: `OG /e/<code> ${(og.body.length / 1024).toFixed(1)} kB ${v.tag}` });
-      console.log(`[ej-medida] OG /e/<code> ${(og.body.length / 1024).toFixed(1)} kB ${v.tag}`);
+      expect(ogImageSize(og.body, og.headers["content-type"])).toEqual({ width: 1200, height: 630 });
+      const ogMeasure = `OG /e/<code> ${og.headers["content-type"]} ${(og.body.length / 1024).toFixed(1)} kB ${v.tag}`;
+      test.info().annotations.push({ type: "ej-medida", description: ogMeasure });
+      console.log(`[ej-medida] ${ogMeasure}`);
       expect(og.body.length, "OG ≤ 300 kB (EJ-UL-H1)").toBeLessThanOrEqual(300 * 1024);
 
       // 404 idéntico (sin oráculo): un código inventado con formato válido y uno mal formado.
@@ -483,6 +503,7 @@ for (const v of VARIANTS) {
       const ogFake = await fetchOg(ctx, ogPathFor(fakeLinkCode()));
       const ogBad = await fetchOg(ctx, ogPathFor("abc"));
       expect(ogFake.status).toBe(200);
+      expect(ogFake.headers["cache-control"], "la genérica (ImageResponse) tampoco lleva el default público").toBe("private, no-store");
       expect(sha256(ogBad.body), "OG genérica idéntica").toBe(sha256(ogFake.body));
       expect(sha256(ogFake.body)).not.toBe(sha256(og.body));
       ref404 = { main: normalizedMain(fake.html), title: titleOf(fake.html), og: sha256(ogFake.body) };
@@ -512,8 +533,15 @@ for (const v of VARIANTS) {
       if (v.tablet) {
         await gallery.hover();
         const next = gallery.getByRole("button", { name: "Paso siguiente" }).first();
+        const prev = gallery.getByRole("button", { name: "Paso anterior" }).first();
         await expect(next).toBeVisible();
+        // DEC-GAL-D1 (ZF2-H2): en la 1.ª foto «anterior» se ve apagada (`aria-disabled`, fuera del Tab), no oculta.
+        await expect(prev).toBeVisible();
+        await expect(prev).toHaveAttribute("aria-disabled", "true");
+        await expect(prev).toHaveAttribute("tabindex", "-1");
+        await expect(next).toHaveAttribute("aria-disabled", "false");
         await next.click();
+        await expect(prev).toHaveAttribute("aria-disabled", "false");
       } else {
         await gallery.getByRole("group", { name: "Pasos", exact: true }).evaluate((el) => el.scrollBy({ left: el.clientWidth * 0.8 }));
       }
@@ -522,12 +550,27 @@ for (const v of VARIANTS) {
       await gallery.getByRole("group", { name: "Pasos", exact: true }).focus();
       await page.keyboard.press("End");
       await expect(live).toHaveText("Paso 3 de 3");
+      // DEC-GAL-D1: en la última foto «siguiente» queda apagada y el click no hace nada (antes se veía y no andaba).
+      if (v.tablet) {
+        const next = gallery.getByRole("button", { name: "Paso siguiente" }).first();
+        await expect(next).toHaveAttribute("aria-disabled", "true");
+        await next.click({ force: true });
+        await expect(live).toHaveText("Paso 3 de 3");
+      }
 
       // Lightbox nativo: abre con la foto y Esc lo cierra.
       await gallery.getByRole("group", { name: "Paso 1 de 3" }).getByRole("link").click();
       const lb = page.locator("dialog[open]");
       await expect(lb).toBeVisible();
       await expect(lb).toHaveAttribute("aria-label", exName);
+      if (v.tablet) {
+        // DEC-GAL-D1 en el lightbox (ZF2-H2): abierto en la 1.ª foto, «anterior» apagada y su click no cierra el dialog.
+        const lbPrev = lb.getByRole("button", { name: "Paso anterior" });
+        await expect(lbPrev).toHaveAttribute("aria-disabled", "true");
+        await lbPrev.click({ force: true });
+        await expect(lb).toBeVisible();
+        await expect(lb.getByRole("button", { name: "Paso siguiente" })).toHaveAttribute("aria-disabled", "false");
+      }
       await page.keyboard.press("Escape");
       await expect(page.locator("dialog[open]")).toHaveCount(0);
 

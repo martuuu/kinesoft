@@ -22,7 +22,14 @@
  *      que el árbitro es el lock, no la constraint;
  *   6. si la tx falla, el ejercicio se archivó en el medio o ya está lleno → `storageRemove` compensatorio del objeto
  *      recién subido (nadie lo referencia).
- * Borrar: PRIMERO `storageRemove` y después la fila; si Storage falla, la fila queda (el usuario reintenta) y nunca
+ * DEC-OGU (decisión 6 de Martin, 13-nov): el `FormData` puede traer además `og`, la tarjeta JPEG 1200×630 de la vista
+ * previa del link (`EXERCISE_IMAGE_OG`). Es OPCIONAL (cliente viejo → la OG cae al «mockup»), pero si viene se valida
+ * igual de estricto ANTES de subir nada (`checkExerciseOgThumbBytes`), se sube junto a la foto en `ogKeyFor(clave)` y
+ * corre la misma suerte: si cualquiera de las dos subidas falla o la tx no commitea, se compensan las dos. Así vale el
+ * invariante «si el cliente mandó miniatura, la fila existe ⇔ existen los dos objetos». Sin columna (DEC va sin
+ * migración): la clave se deriva de la de la fila.
+ * Borrar: PRIMERO `storageRemove` (la foto Y su miniatura OG, exista o no: borrar una clave ausente no falla) y después
+ * la fila; si Storage falla, la fila queda (el usuario reintenta) y nunca
  * hay una fila que apunte a un objeto que «debería» estar. Al revés quedaría un objeto huérfano sin fila que lo
  * encuentre. Después de borrar se compactan las posiciones (0..n-1) en la misma tx: así la próxima alta va al FINAL
  * (la «primera libre» de un hueco al principio la pondría primera, que no es lo que nadie espera).
@@ -48,6 +55,7 @@ import {
   EXERCISE_IMAGE_BUCKET,
   EXERCISE_IMAGE_COPY,
   EXERCISE_IMAGE_LIMITS,
+  EXERCISE_IMAGE_OG,
   EXERCISE_IMAGE_UPLOAD_RATE,
   ReorderExerciseImagesInput,
   UpdateExerciseImageCaptionInput,
@@ -55,6 +63,7 @@ import {
   exerciseImageStorageKey,
   firstFreeImagePosition,
   isSameImageSet,
+  ogKeyFor,
   toExerciseImageDTO,
   type DeleteExerciseImageAction,
   type DeleteExerciseImageInputRaw,
@@ -68,6 +77,7 @@ import {
 import {
   EXERCISE_IMAGE_SERVER_COPY as SCOPY,
   checkExerciseImageBytes,
+  checkExerciseOgThumbBytes,
   listSignedExerciseImages,
   lockExerciseImagesInTx,
   ownExerciseEditorError,
@@ -137,6 +147,11 @@ export async function addExerciseImage(form: FormData): Promise<ActionResult<Exe
   if (!(file instanceof File) || file.size === 0) return fail(SCOPY.missing);
   // Tope antes de leer a memoria (el chequeo lo repite sobre los bytes reales).
   if (file.size > EXERCISE_IMAGE_LIMITS.maxBytes) return fail(EXERCISE_IMAGE_COPY.tooBig);
+  // DEC-OGU: ausente = cliente viejo (vale); presente tiene que ser un archivo no vacío dentro del tope.
+  const ogRaw = form.get(EXERCISE_IMAGE_OG.formField);
+  if (ogRaw !== null && (!(ogRaw instanceof File) || ogRaw.size === 0 || ogRaw.size > EXERCISE_IMAGE_OG.maxBytes)) {
+    return fail(EXERCISE_IMAGE_COPY.ogBad);
+  }
 
   const rl = await rateLimit(`exercise-image:upload:${actor.userId}`, {
     limit: EXERCISE_IMAGE_UPLOAD_RATE.max,
@@ -146,6 +161,12 @@ export async function addExerciseImage(form: FormData): Promise<ActionResult<Exe
 
   const checked = checkExerciseImageBytes(new Uint8Array(await file.arrayBuffer()), file.type);
   if (!checked.ok) return checked;
+  let ogBytes: Uint8Array | null = null;
+  if (ogRaw instanceof File) {
+    const og = checkExerciseOgThumbBytes(new Uint8Array(await ogRaw.arrayBuffer()), ogRaw.type);
+    if (!og.ok) return og;
+    ogBytes = og.bytes;
+  }
 
   const tenantId = actor.tenantId;
   // 3. Pre-chequeo sin lock: un ejercicio ajeno/archivado o lleno no sube nada a Storage.
@@ -163,11 +184,22 @@ export async function addExerciseImage(form: FormData): Promise<ActionResult<Exe
   if (pre.count >= EXERCISE_IMAGE_LIMITS.maxPerExercise) return fail(EXERCISE_IMAGE_COPY.full);
   if (!isStorageConfigured()) return fail(SCOPY.noStorage);
 
-  // 4. Upload fuera de la tx, con una clave nueva que arma el server (nunca pisa: `upsert: false`).
+  // 4. Upload fuera de la tx, con una clave nueva que arma el server (nunca pisa: `upsert: false`). La miniatura OG
+  //    (si vino) en paralelo: si una de las dos falla se borra la que entró y no hay fila (DEC-OGU).
   const imageId = randomUUID().replace(/-/g, "");
   const key = exerciseImageStorageKey(tenantId, exerciseId, imageId);
-  const up = await storageUpload(EXERCISE_IMAGE_BUCKET, key, checked.bytes, checked.mime);
-  if (!up.ok) return fail(EXERCISE_IMAGE_COPY.storageFailed);
+  const ogKey = ogBytes ? ogKeyFor(key) : null;
+  const [up, upOg] = await Promise.all([
+    storageUpload(EXERCISE_IMAGE_BUCKET, key, checked.bytes, checked.mime),
+    ogKey && ogBytes ? storageUpload(EXERCISE_IMAGE_BUCKET, ogKey, ogBytes, EXERCISE_IMAGE_OG.mime) : null,
+  ]);
+  /** Lo que hay que compensar si la fila no llega a existir (nunca se loguean las claves). */
+  const uploaded = ogKey ? [key, ogKey] : [key];
+  if (!up.ok || (upOg && !upOg.ok)) {
+    const landed = [up.ok ? key : null, upOg?.ok ? ogKey : null].filter((k): k is string => k !== null);
+    await storageRemove(EXERCISE_IMAGE_BUCKET, landed);
+    return fail(EXERCISE_IMAGE_COPY.storageFailed);
+  }
 
   // 5. Tx con lock, re-chequeo, re-conteo e INSERT en la primera libre.
   type TxOut = { kind: "ok"; position: number; ex: { slug: string; kind: string } } | { kind: "gone" } | { kind: "full" };
@@ -206,12 +238,12 @@ export async function addExerciseImage(form: FormData): Promise<ActionResult<Exe
       return { kind: "ok", position, ex };
     });
   } catch (e) {
-    // 6. La fila no existe: el objeto recién subido no lo referencia nadie.
-    await storageRemove(EXERCISE_IMAGE_BUCKET, [key]);
+    // 6. La fila no existe: los objetos recién subidos (foto y miniatura) no los referencia nadie.
+    await storageRemove(EXERCISE_IMAGE_BUCKET, uploaded);
     return unexpected(e, "add", EXERCISE_IMAGE_COPY.storageFailed);
   }
   if (out.kind !== "ok") {
-    await storageRemove(EXERCISE_IMAGE_BUCKET, [key]);
+    await storageRemove(EXERCISE_IMAGE_BUCKET, uploaded);
     return fail(out.kind === "full" ? EXERCISE_IMAGE_COPY.full : EXERCISE_IMAGE_COPY.notOwn);
   }
 
@@ -250,7 +282,9 @@ export async function deleteExerciseImage(input: DeleteExerciseImageInputRaw): P
   if (!row) return fail(EXERCISE_IMAGE_COPY.notFound);
   const { exerciseId } = row;
 
-  const rm = await storageRemove(EXERCISE_IMAGE_BUCKET, [row.storageKey]);
+  // DEC-OGU: la miniatura OG va en la misma llamada (si la foto es de antes de DEC o de un cliente viejo, no existe y
+  // Storage no falla por eso). Si Storage falla quedan las dos y la fila: el usuario reintenta.
+  const rm = await storageRemove(EXERCISE_IMAGE_BUCKET, [row.storageKey, ogKeyFor(row.storageKey)]);
   if (!rm.ok) return fail(EXERCISE_IMAGE_COPY.deleteFailed);
 
   let ex: { slug: string; kind: string } | null;

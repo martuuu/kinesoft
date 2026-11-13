@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
   images: [] as { element: unknown; options: Record<string, unknown> }[],
   /** Bytes del PNG que «pinta» el `ImageResponse` mockeado (EJ-E2E-2: la ruta re-renderiza sin foto si pasa 280 kB). */
   pngBytes: 1000,
+  /** DEC-PUB: satori no pudo pintar la composición (bytes raros que pasaron el sniff). */
+  pngThrows: false,
 }));
 
 vi.mock("@/lib/public-exercise-link-internal", () => {
@@ -55,6 +57,7 @@ vi.mock("next/og", () => ({
       state.images.push({ element, options });
     }
     async arrayBuffer() {
+      if (state.pngThrows) throw new Error("satori");
       return new ArrayBuffer(state.pngBytes);
     }
   },
@@ -63,7 +66,17 @@ vi.mock("next/og", () => ({
 import ExerciseLinkPage, * as pageModule from "@/app/(booking)/e/[code]/page";
 import ExerciseLinkNotFound, * as notFoundModule from "@/app/(booking)/e/[code]/not-found";
 import ExerciseLinkOpengraphImage, * as ogModule from "@/app/(booking)/e/[code]/opengraph-image";
-import { EXERCISE_OG_HEADERS, EXERCISE_OG_SIZE, exerciseOgElement } from "@/components/exercise-link/og";
+import {
+  EXERCISE_LINK_OG_CTA,
+  EXERCISE_OG_HEADERS,
+  EXERCISE_OG_PHOTO,
+  EXERCISE_OG_SIZE,
+  exerciseOgElement,
+} from "@/components/exercise-link/og";
+import { SEDE_OG_PALETTES } from "@/components/sede/sede-og";
+import { ALL_PALETTES } from "@/lib/brand-palettes";
+import { BRAND_NAME } from "@/lib/brand";
+import { exerciseLinkPalette } from "@/lib/exercise-share-types";
 import {
   exerciseLinkDose,
   exerciseLinkMetadata,
@@ -81,6 +94,7 @@ const OTHER = "Zz9yXw8vUt7s";
 
 const VIEW: ExercisePublicView = {
   clinicName: "Consultorio Norte",
+  palette: "sky",
   exerciseName: "Puente de glúteos",
   gallery: [
     { url: "https://x.supabase.co/storage/v1/object/sign/exercise-media/a.jpg?token=t1", width: 1080, height: 1350, caption: "Paso 1: acostate boca arriba" },
@@ -110,6 +124,7 @@ beforeEach(() => {
   state.ogCalls = [];
   state.images = [];
   state.pngBytes = 1000;
+  state.pngThrows = false;
 });
 
 describe("[EJ-UL1] ruta, metadata y presupuesto de /e/<code>", () => {
@@ -317,7 +332,7 @@ describe("[EJ-UL3] imagen para compartir (OG)", () => {
     for (const img of state.images) {
       expect(img.options).toMatchObject({ width: 1200, height: 630 });
       // `ImageResponse` mandaría `public, immutable, max-age=31536000`: la CDN guardaría un año un compartido revocado.
-      expect(img.options.headers).toEqual({ "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" });
+      expect(img.options.headers).toEqual({ "cache-control": "private, no-store", "x-robots-tag": "noindex, nofollow" });
     }
     expect(state.ogCalls).toEqual([
       [CODE, "203.0.113.7"],
@@ -325,11 +340,12 @@ describe("[EJ-UL3] imagen para compartir (OG)", () => {
     ]);
   });
 
-  it("[EJ-UL3] con foto: data URI (JPEG/PNG re-leído) a la izquierda, ejercicio y consultorio; sin foto, sin <img>", async () => {
+  it("[EJ-UL3] con foto: data URI (JPEG/PNG re-leído) en la tarjeta, ejercicio y consultorio; sin foto, sin <img>", async () => {
     state.og = {
       exerciseName: "Puente de glúteos",
       clinicName: "Consultorio Norte",
-      image: { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), mime: "image/jpeg", width: 1080, height: 1350 },
+      palette: "sky",
+      image: { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), mime: "image/jpeg", width: 1200, height: 630, source: "card" },
     };
     await ExerciseLinkOpengraphImage({ params: { code: CODE } });
     const html = ogMarkup(state.images[0].element);
@@ -345,11 +361,13 @@ describe("[EJ-UL3] imagen para compartir (OG)", () => {
     expect(noPhoto).toContain("Puente de glúteos");
   });
 
-  it("[EJ-UL3] EJ-E2E-2: con foto ≤ 280 kB sale ese PNG con headers privados; si pasa, la misma OG SIN foto (WhatsApp no muestra > ~300 kB)", async () => {
+  it("[EJ-UL3] EJ-E2E-2 + DEC-PUB: compuesta ≤ 280 kB sale ese PNG; si pasa, la MINIATURA JPEG tal cual (foto siempre), sin re-render", async () => {
+    const card = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
     state.og = {
       exerciseName: "Puente de glúteos",
       clinicName: "Consultorio Norte",
-      image: { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), mime: "image/jpeg", width: 1080, height: 1350 },
+      palette: "coral",
+      image: { bytes: card, mime: "image/jpeg", width: 1200, height: 630, source: "card" },
     };
     state.pngBytes = 280 * 1024;
     const ok = (await ExerciseLinkOpengraphImage({ params: { code: CODE } })) as Response;
@@ -362,6 +380,24 @@ describe("[EJ-UL3] imagen para compartir (OG)", () => {
 
     state.images = [];
     state.pngBytes = 280 * 1024 + 1;
+    const jpeg = (await ExerciseLinkOpengraphImage({ params: { code: CODE } })) as Response;
+    // Un solo render (el compuesto, que pasó el tope): la miniatura sale tal cual, con los MISMOS headers privados.
+    expect(state.images).toHaveLength(1);
+    expect(ogMarkup(state.images[0].element)).toContain("<img");
+    expect(jpeg.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(jpeg.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(jpeg.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(new Uint8Array(await jpeg.arrayBuffer())).toEqual(card);
+  });
+
+  it("[EJ-UL3] imagen del catálogo global que pasa el tope → la MISMA composición con el «mockup» (no hay miniatura que servir)", async () => {
+    state.og = {
+      exerciseName: "Puente de glúteos",
+      clinicName: "Consultorio Norte",
+      palette: "sky",
+      image: { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2]), mime: "image/png", width: 600, height: 750, source: "catalog" },
+    };
+    state.pngBytes = 280 * 1024 + 1;
     await ExerciseLinkOpengraphImage({ params: { code: CODE } });
     expect(state.images).toHaveLength(2);
     expect(ogMarkup(state.images[0].element)).toContain("<img");
@@ -369,13 +405,163 @@ describe("[EJ-UL3] imagen para compartir (OG)", () => {
     expect(fallback).not.toContain("<img");
     expect(fallback).toContain("Puente de glúteos");
     expect(fallback).toContain("Consultorio Norte");
-    expect(state.images[1].options.headers).toEqual({ "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" });
+    expect(state.images[1].options.headers).toEqual({ "cache-control": "private, no-store", "x-robots-tag": "noindex, nofollow" });
   });
 
   it("[EJ-UL3] metadata de la imagen: 1200×630 PNG, alt genérico (no delata el ejercicio)", () => {
     expect(ogModule.size).toEqual(EXERCISE_OG_SIZE);
     expect(ogModule.contentType).toBe("image/png");
     expect(ogModule.alt).toBe("Ejercicio compartido");
-    expect(EXERCISE_OG_HEADERS["Cache-Control"]).toBe("private, no-store");
+    expect(EXERCISE_OG_HEADERS["cache-control"]).toBe("private, no-store");
+    // DEC-ZG-1: `ImageResponse` hace `{ "cache-control": "public, immutable, …", ...options.headers }`; con la clave en
+    // otra caja quedaban las dos y la respuesta salía `public, immutable, …, private, no-store`. Así la pisa.
+    const ogDefaults: Record<string, string> = { "cache-control": "public, immutable, no-transform, max-age=31536000" };
+    const merged = new Headers({ ...ogDefaults, ...EXERCISE_OG_HEADERS });
+    expect(merged.get("cache-control")).toBe("private, no-store");
   });
 });
+
+// ─── DEC-PUB (decisión 6 de Martin, 13-nov): OG con foto siempre / «mockup», y la paleta del consultorio ─────────────
+
+/** Contraste WCAG entre dos hex `#rrggbb`. */
+function contrast(a: string, b: string): number {
+  const lum = (h: string) => {
+    const [r, g, bl] = [1, 3, 5]
+      .map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [lum(a), lum(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/** Tokens --sky-* de una paleta, leídos de globals.css (`:root` = sky; las demás, su bloque `[data-palette]`). */
+function paletteTokens(p: string): Record<string, string> {
+  const css = readFileSync(join(ROOT, "app/globals.css"), "utf8");
+  const start = p === "sky" ? css.indexOf(":root {") : css.indexOf(`[data-palette="${p}"] {`);
+  expect(start, p).toBeGreaterThanOrEqual(0);
+  const block = css.slice(start, css.indexOf("}", start));
+  const out: Record<string, string> = {};
+  for (const m of block.matchAll(/--(sky-\d+):\s*(#[0-9a-fA-F]{6})/g)) out[m[1]] = m[2].toLowerCase();
+  return out;
+}
+
+const OG_BASE = { exerciseName: "Puente de glúteos", clinicName: "Consultorio Norte" } as const;
+const JPEG_URI = "data:image/jpeg;base64,/9j/4AECAw==";
+
+describe("[DEC-PUB] vista previa con foto siempre y colores del consultorio", () => {
+  it("[DEC-PUB2] con foto: la miniatura en una caja 4:5 (cover), los dos nombres y los colores de SU paleta; sin dosis ni frecuencia", () => {
+    const html = ogMarkup(exerciseOgElement({ ...OG_BASE, palette: "coral", imageDataUri: JPEG_URI }));
+    expect(html).toContain(`src="${JPEG_URI}"`);
+    expect(html).toMatch(new RegExp(`<img[^>]*width="${EXERCISE_OG_PHOTO.width}"[^>]*height="${EXERCISE_OG_PHOTO.height}"`));
+    expect(html).toContain("object-fit:cover");
+    expect(EXERCISE_OG_PHOTO.width * 5).toBe(EXERCISE_OG_PHOTO.height * 4);
+    for (const t of ["Puente de glúteos", "Consultorio Norte", ">CN<", EXERCISE_LINK_OG_CTA]) expect(html, t).toContain(t);
+    const coral = SEDE_OG_PALETTES.coral!;
+    for (const hex of [coral.s800, coral.lime300]) expect(html.toLowerCase(), hex).toContain(hex);
+    expect(html.toLowerCase()).not.toContain(SEDE_OG_PALETTES.sky.s800);
+    // ZA-6: la OG no recibe la prescripción (el tipo no la tiene) y no aparece nada de eso.
+    expect(html).not.toMatch(/series|repeticiones|descanso|frecuencia/i);
+  });
+
+  it("[DEC-PUB2] sin foto: «mockup» de diseño (tarjeta dibujada con la mancuerna), nombres y paleta; sin <img>", () => {
+    for (const p of ALL_PALETTES) {
+      const html = ogMarkup(exerciseOgElement({ ...OG_BASE, palette: p, imageDataUri: null }));
+      expect(html, p).not.toContain("<img");
+      expect(html, p).toContain("<svg");
+      expect(html, p).toContain("Puente de glúteos");
+      expect(html, p).toContain("Consultorio Norte");
+      expect(html.toLowerCase(), p).toContain(SEDE_OG_PALETTES[p]!.s800);
+    }
+    // Nombre larguísimo: se corta (90) y baja de tamaño en vez de tapar el pie.
+    const long = ogMarkup(exerciseOgElement({ ...OG_BASE, exerciseName: "x".repeat(140), palette: "sky", imageDataUri: null }));
+    expect(long).toContain(`${"x".repeat(89)}…`);
+    expect(long).toContain("font-size:42px");
+  });
+
+  it("[DEC-PUB2] genérica (null): idéntica para todos, con la paleta de la plataforma, sin nombres; una paleta inventada cae a sky", () => {
+    const g = ogMarkup(exerciseOgElement(null));
+    expect(g).toBe(ogMarkup(exerciseOgElement(null)));
+    expect(g).toContain(BRAND_NAME);
+    expect(g).toContain("Ejercicio compartido");
+    expect(g).not.toMatch(/Consultorio Norte|Puente/);
+    expect(g.toLowerCase()).toContain(SEDE_OG_PALETTES.sky.s800);
+    const odd = ogMarkup(exerciseOgElement({ ...OG_BASE, palette: "neon" as never, imageDataUri: null }));
+    expect(odd.toLowerCase()).toContain(SEDE_OG_PALETTES.sky.s800);
+  });
+
+  it("[DEC-PUB3] la ruta pasa la paleta; si satori no puede pintar la composición → miniatura (propio) o «mockup» (catálogo), nunca un 500", async () => {
+    const card = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 9]);
+    state.og = { ...OG_BASE, palette: "violet", image: { bytes: card, mime: "image/jpeg", width: 1200, height: 630, source: "card" } };
+    await ExerciseLinkOpengraphImage({ params: { code: CODE } });
+    expect(ogMarkup(state.images[0].element).toLowerCase()).toContain(SEDE_OG_PALETTES.violet!.s800);
+
+    state.images = [];
+    state.pngThrows = true;
+    const r = (await ExerciseLinkOpengraphImage({ params: { code: CODE } })) as Response;
+    expect(r.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(r.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(new Uint8Array(await r.arrayBuffer())).toEqual(card);
+
+    state.images = [];
+    state.og = { ...OG_BASE, palette: "violet", image: { bytes: card, mime: "image/png", width: 600, height: 750, source: "catalog" } };
+    await ExerciseLinkOpengraphImage({ params: { code: CODE } });
+    expect(state.images).toHaveLength(2);
+    expect(ogMarkup(state.images[1].element)).not.toContain("<img");
+    expect(state.images[1].options.headers).toEqual({ "cache-control": "private, no-store", "x-robots-tag": "noindex, nofollow" });
+
+    // Sin imagen: un solo render, el «mockup» (no hay nada que medir).
+    state.images = [];
+    state.pngThrows = false;
+    state.og = { ...OG_BASE, palette: "mint", image: null };
+    await ExerciseLinkOpengraphImage({ params: { code: CODE } });
+    expect(state.images).toHaveLength(1);
+    expect(ogMarkup(state.images[0].element)).not.toContain("<img");
+  });
+
+  it("[DEC-PUB4] /e/<code> con la paleta del consultorio: data-palette en la raíz (sky = sin atributo, como la sede); el 404 sin paleta", async () => {
+    for (const p of ["coral", "tmp", "violet", "mint"] as const) {
+      state.view = { ...VIEW, palette: p };
+      const html = await page();
+      expect(html.startsWith(`<div class="`), p).toBe(true);
+      expect(html.slice(0, html.indexOf(">")), p).toContain(`data-palette="${p}"`);
+      expect(html.match(/data-palette=/g), p).toHaveLength(1);
+    }
+    state.view = VIEW; // sky
+    expect(await page()).not.toContain("data-palette");
+    expect(renderToStaticMarkup(<ExerciseLinkNotFound />)).not.toContain("data-palette");
+    // El fondo propio de la paleta sale de SUS tokens (sin hex de un consultorio en el CSS de la vista).
+    const css = readFileSync(join(ROOT, "components/exercise-link/view.module.css"), "utf8");
+    const rule = css.slice(css.indexOf(".page[data-palette]"), css.indexOf("}", css.indexOf(".page[data-palette]")));
+    expect(rule).toMatch(/var\(--sky-/);
+    expect(rule.replace("#f7fafd", "")).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+  });
+
+  it("[DEC-PUB5] AA en las cinco paletas: la vista (--sky-700 sobre blanco, --sky-50 y --sky-100; blanco sobre --sky-700) y la OG", () => {
+    for (const p of ALL_PALETTES) {
+      const t = paletteTokens(p);
+      expect(Object.keys(t), p).toEqual(expect.arrayContaining(["sky-50", "sky-100", "sky-700"]));
+      for (const [fg, bg] of [
+        [t["sky-700"], "#ffffff"], // «Ejercicio», links, «Imprimir»; y el monograma (blanco sobre --sky-700)
+        [t["sky-700"], t["sky-50"]], // «Indicaciones» sobre la nota
+        [t["sky-700"], t["sky-100"]], // número del paso
+      ])
+        expect(contrast(fg, bg), `${p} ${fg}/${bg}`).toBeGreaterThanOrEqual(4.5);
+      // OG: el degradé va de --sky-800 a --sky-700; se mide contra el más claro de los dos.
+      const c = SEDE_OG_PALETTES[p]!;
+      for (const [fg, bg] of [
+        ["#ffffff", c.s700], // nombre del ejercicio
+        [c.s200, c.s700], // consultorio
+        [c.lime300, c.s700], // «EJERCICIO»
+        ["#0f1e33", c.lime300], // llamada del pie
+      ])
+        expect(contrast(fg, bg), `OG ${p} ${fg}/${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("[DEC-PUB6] la paleta del DTO es una key conocida o sky (nada crudo llega a data-palette)", () => {
+    for (const p of ALL_PALETTES) expect(exerciseLinkPalette(p)).toBe(p);
+    for (const raw of [null, undefined, "", "neon", "TMP", 'sky"><script>', 42]) expect(exerciseLinkPalette(raw)).toBe("sky");
+  });
+});
+

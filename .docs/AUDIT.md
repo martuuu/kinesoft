@@ -3571,23 +3571,37 @@ en el Docker · `perf:bundle` 0 fuera de presupuesto (`/agenda` 179,2/180; `/pac
 `/pacientes/importar` 153,1; `/pacientes/importar/[batchId]` 156,5; `/reportes` 140,4) · `exceljs` en el `.nft.json` de la
 ruta del Excel y en ningún archivo de `.next/static` · E2E 263 ✓ + 9 skip (PP con código, solo en `test:e2e:otp`).
 
-<a id="bc1-defaults"></a>**Defaults aplicados, revertibles (Martin confirma).** Martin no contestó durante la tanda; el
-integrador de W3 los aplicó con la recomendación de cada sesión.
+<a id="bc1-dec"></a>**Decisiones de Martin del 13-nov (literales, aplicadas en la ola DEC, sin migración).**
+1. BC1 · migración aditiva (trigger `Booking_reject_import_undone` + índice `("batchId","resultPatientId")`, ZA-2/REP-PERF-1):
+   **diferida** al cierre del Bloque C (todavía no hay push). NO se hace en DEC.
+4. BC1 · `/reportes` 140,4 kB vs meta 140: **se ajusta la meta a 141** (con el porqué en la baseline/presupuesto).
+5. BC1 · defaults revertibles: importan **solo Titular y co-titular** (queda como está; confirmar con test); el criterio
+   «tocado» de Deshacer queda igual, pero **en todo lo visible se dice «modificado»** (copy de la UI, del reporte CSV y de
+   los motivos); la vista previa queda como está; **la plata de pacientes archivados SALE de Reportes** (todos los bloques
+   con plata: (a) ingresos y caja, (d) por cobrar; y el Excel), enmienda de C-REP2; el registro de la descarga del Excel
+   queda como está.
+
+(Las decisiones 2, 3, 6 y 7 son de F1: [«Ronda F1»](#f1-dec).) Al cierre del Bloque C se exponen juntas las decisiones
+que falten y el push.
+
+<a id="bc1-defaults"></a>**Defaults revertibles: decididos por Martin el 13-nov (decisión 5).** El integrador de W3 los
+aplicó con la recomendación de cada sesión; Martin confirmó 4 y dio vuelta REV-W2-3.
 
 | ID | Qué quedó | Por qué | Cómo se revierte |
 |---|---|---|---|
-| IMP-UP-1 | Importar (subir, ver la vista previa, confirmar, deshacer, reporte, botón de `/pacientes`) = `canImportPatients` = `tenant.sensitive` **y** `account.export` (Titular o co-titular), sin soporte | La decisión 24 dice «solo Titular y co-titular», pero desde T3 `tenant.sensitive` también llega al Administrador/a y al Profesional con «Configuración». Importar miles de fichas es el espejo de exportarlas | `canImportPatients` = `caps.has("tenant.sensitive")` en `lib/patient-import/access.ts` y dar vuelta `[IMP-UP1b]` y `[IMP-U1-3]` |
-| IMP-UNDO-2 | `ClinicalCase` («Tiene un caso de diagnóstico») y `PortalLinkRequest` («Pidió vincularse desde el portal») cuentan como «tocado»: el deshacer no los archiva | §B.8 no los listaba; archivar a un paciente que tiene un caso o pidió vincularse pierde contexto | Sacar las 2 líneas de `UNDO_RELATIONS` |
-| IMP-COMMIT-2 | La cobertura «Particular» de una ficha se reemplaza por la del archivo **solo si está vacía** (sin copago propio, plan, afiliado, plan del catálogo ni vigencia), en la vista previa y en el tramo | Un copago propio es un dato del consultorio; la vista previa no puede prometer lo que el tramo no hace | Sacar la condición `empty` de `computeFill` y de `covEmpty` |
-| REV-W2-3 | La plata cobrada a un paciente que después se archivó **cuenta** en Ingresos y caja de Reportes (como en `/caja` e Ingresos); sus turnos no cuentan en Turnos y ausentismo | C-REP2 (paridad con Caja) manda sobre C-REP4 en la plata: plata cobrada es plata | Dar vuelta `[REP-P3]` y cambiar Caja/Ingresos con él (si no, se rompe C-REP2) |
-| REP-R-1 | El Excel se audita con `auditSecurityEvent('report.export')` y no con `auditInTx` (enmienda de C-REP5) | En un consultorio en solo lectura la tx read-only rebotaba el INSERT del audit (25006) y el Excel daba 503, justo a quien se va | Volver a `auditInTx` y dar vuelta `[REP-X6b]` |
+| IMP-UP-1 ✅ confirmado (`[IMP-UP1/1b]`, `[IMP-U4-1]` en los 3 roles) | Importar (subir, ver la vista previa, confirmar, deshacer, reporte, botón de `/pacientes`) = `canImportPatients` = `tenant.sensitive` **y** `account.export` (Titular o co-titular), sin soporte | La decisión 24 dice «solo Titular y co-titular», pero desde T3 `tenant.sensitive` también llega al Administrador/a y al Profesional con «Configuración». Importar miles de fichas es el espejo de exportarlas | `canImportPatients` = `caps.has("tenant.sensitive")` en `lib/patient-import/access.ts` y dar vuelta `[IMP-UP1b]` y `[IMP-U1-3]` |
+| IMP-UNDO-2 ✅ confirmado | `ClinicalCase` («Tiene un caso de diagnóstico») y `PortalLinkRequest` («Pidió vincularse desde el portal») cuentan como modificados: el deshacer no los archiva. El criterio no cambió; desde DEC todo lo visible (UI, motivos y reporte CSV) dice «modificado», no «tocado» ni «editado» (`[DEC-MIN3/4]`) | §B.8 no los listaba; archivar a un paciente que tiene un caso o pidió vincularse pierde contexto | Sacar las 2 líneas de `UNDO_RELATIONS` |
+| IMP-COMMIT-2 ✅ confirmado | La cobertura «Particular» de una ficha se reemplaza por la del archivo **solo si está vacía** (sin copago propio, plan, afiliado, plan del catálogo ni vigencia), en la vista previa y en el tramo | Un copago propio es un dato del consultorio; la vista previa no puede prometer lo que el tramo no hace | Sacar la condición `empty` de `computeFill` y de `covEmpty` |
+| REV-W2-3 🔄 **dado vuelta** (DEC-REP) | La plata de un paciente archivado **ya no cuenta** en Reportes: ni en (a) Ingresos y caja (período y anterior, reparto, medios, señas) ni en (d) Por cobrar (que ya los excluía), ni en el Excel; los cobros sin paciente siguen. `/caja` y el Inicio la siguen contando (DEC-REP-1). La página y la hoja del Excel lo avisan | Enmienda de C-REP2: Σ(a) = Caja/Ingresos **restringidos a pacientes no archivados** (`lib/reports/money-ledger-internal.ts`; `[DEC-REP1..8]`, `[DEC-REP-G1..2]`, `[REP-P1..3]` enmendados, P3 dado vuelta) | Volver a `collectedLedgerInTx` en `money-internal.ts`, sacar el predicado de señas y el aviso, y dar vuelta `[REP-P3]` |
+| REP-R-1 ✅ confirmado | El Excel se audita con `auditSecurityEvent('report.export')` y no con `auditInTx` (enmienda de C-REP5) | En un consultorio en solo lectura la tx read-only rebotaba el INSERT del audit (25006) y el Excel daba 503, justo a quien se va | Volver a `auditInTx` y dar vuelta `[REP-X6b]` |
 
-<a id="bc1-decisiones"></a>**Decisiones de Martin pendientes** (todas con default vigente y recomendación):
+<a id="bc1-decisiones"></a>**Decisiones de Martin** (las no decididas el 13-nov siguen con su default y se exponen al cierre del
+Bloque C):
 
 | ID | Pregunta | Recomendación |
 |---|---|---|
-| ZA-2 (A) + REP-PERF-1 (A) | **Una migración aditiva nueva antes del push de BC1** (número a asignar: M31 es de F1): trigger `Booking_reject_import_undone` (cierra el turnero y Planes, que hoy dejan una ventana de ms para dar turno a un «Import deshecho») + índice `PatientImportRow("batchId","resultPatientId")` | Hacerla antes del primer import real de TMP. SQL en `wip-20/bc1-hallazgos.md` «## ZA» y handoff «REP-PERF (W4) → ZF1» |
-| REP-PERF-3 | `/reportes` mide 140,4 kB contra la meta 140 de C-REP7 (el mapa de clases del CSS module) | Enmendar la meta a ≤ 141 |
+| ZA-2 (A) + REP-PERF-1 (A) | **Una migración aditiva nueva**: trigger `Booking_reject_import_undone` (cierra el turnero y Planes, que hoy dejan una ventana de ms para dar turno a un «Import deshecho») + índice `PatientImportRow("batchId","resultPatientId")` | **Diferida al cierre del Bloque C** (decisión 1, 13-nov: todavía no hay push). Sigue haciendo falta antes del primer import real de TMP. SQL en `wip-20/bc1-hallazgos.md` «## ZA» y handoff «REP-PERF (W4) → ZF1» |
+| REP-PERF-3 | `/reportes` mide 140,4 kB contra la meta 140 de C-REP7 (el mapa de clases del CSS module) | ✅ **Decidido (decisión 4, 13-nov): meta ≤ 141** (ADR-049 «Bundle.»; la baseline guarda 140,4 medido, no la meta) |
 | R-W0-3 | El trigger asigna con el **primer turno insertado**, también uno del turnero que vence sin pagar o se cancela enseguida | Dejarlo (C-IMP7 literal); si se quiere «primer turno confirmado», es un cambio de M30 antes de prod |
 | IMP-RPT-4 | Deshacer una reimportación no vuelve a archivar a los que ese lote **reactivó** (quedan con motivo `not_created`) | Dejarlo |
 | IMP-MAP-4 | No hay campo «Nombre y apellido» en una sola columna para planillas genéricas | Esperar al primer import real |
@@ -3636,8 +3650,8 @@ integrador de W3 los aplicó con la recomendación de cada sesión.
 Pedido de Martin del 12-nov: «que los Profesionales carguen formato 4:5 y quede prolijo, con carousel y unas animaciones
 buenas […] y que se pueda compartir de varias maneras con sus pacientes». Diseño `wip-20/bc-design-f1.md` (SQL de M31,
 C-EJ1..12, D-EJ-1..11); detalle sesión por sesión en `wip-20/f1-hallazgos.md` y `wip-20/f1-handoffs.md`. Rama
-`dev-bloque-c`: `6378c44` (W0, M31) · `e1be006` (W1) · `829fbda` (W2) + W3 (EJ-E2E) y Z (ZA, ZB, ZF1, ZF2, ZG, DOC) sin
-commit al cierre, **sin push**. Sin altos ni bloqueantes en ningún revisor (W0-REV, W1-REV, W2-REV, ZA, ZB).
+`dev-bloque-c`: `6378c44` (W0, M31) · `e1be006` (W1) · `829fbda` (W2) · `1594162` (W3 EJ-E2E y Z: ZA, ZB, ZF1, ZF2, ZG,
+DOC) + la ola **DEC** (abajo), **sin push**. Sin altos ni bloqueantes en ningún revisor (W0-REV, W1-REV, W2-REV, ZA, ZB).
 
 **Gate ZG (13-nov) ✅:** `tsc` 0 · `guard:isolation` OK · `check:actions` OK (475 en el manifest) · `next lint` 0 errores ·
 unit 772 archivos / 11.724 en UTC (11.723 + 1 skip en AR) · integración por rol: kinesoft_app 5.177 ✓ (1 rojo por P1001
@@ -3647,11 +3661,33 @@ M31 re-verificada objeto por objeto en el Docker (58 migraciones, ninguna pendie
 `/agenda` 179,2/180, que F1 no movió) · isla de la galería 2.038/2.048 B gz · E2E 276 ✓ + 9 skip (1 rojo por el mismo
 P1001 en `cf-turnero`, 7/7 ×3 al re-correr); `ej-ejercicios` 14/14 en `@390` y `@tablet`.
 
+<a id="f1-dec"></a>**Decisiones de Martin del 13-nov (literales) y ola DEC.**
+2. F1 · EJ-MIG-H1: **se agrega el CHECK** `("revokedAt" IS NULL OR "publicCode" IS NULL)` en `PatientExerciseShare`.
+   Va en la próxima migración aditiva = **M32 (W0 de BC2)**, con su precheck. NO se hace en DEC.
+3. F1 · ZA-5: **la Secretaria NO crea ejercicios**. Gate `canEditOwnExercises` en el alta (server) + la UI no ofrece «Nuevo
+   ejercicio» a quien no puede.
+6. F1b, se hace AHORA: **vista previa (OG) con foto siempre** (miniatura JPEG generada y guardada al subir la foto; sin foto,
+   una OG de diseño «mockup» prolija con el nombre del ejercicio y del consultorio; enmienda de C-EJ8; sin PHI ni
+   `frequency`; ≤ 300 kB siempre, meta ≤ 200) · **los colores elegidos por el consultorio** (`Tenant.palette`) en
+   `/e/<code>` y en su OG · **las flechas del lightbox** se corrigen (deshabilitadas u ocultas con ARIA correcto; mismo
+   criterio en la galería).
+7. Las fotos de ejercicios en el export del consultorio: **queda para F1b** (no se hace).
+8. Nuevo: **inputs de búsqueda y selects con flecha/ícono pegados al borde derecho** (captura de Martin): revisar todos y
+   dejar un aire consistente, con un guard que impida volver atrás.
+
+(Las decisiones 1, 4 y 5 son de BC1: [«Ronda BC1»](#bc1-dec).) **La ola DEC** (13-nov, sin migración; sesiones DEC-MIN,
+DEC-REP, DEC-OGU, DEC-PUB, DEC-GAL, DEC-SEL, revisor DEC-REV, integrador DEC-INT; detalle en `wip-20/dec-hallazgos.md` y
+`wip-20/dec-handoffs.md`) aplicó 3, 4, 5, 6 y 8; **F1b quedó hecho salvo las fotos en el export** (decisión 7) y lo
+diferido de antes (D-EJ-7/8, 1:1, etc.). Decisión 8: una regla compartida en `app/globals.css`
+(`select:not([multiple]):not([size])`, chevron a 16 px del borde, 14 en controles chicos, padding derecho 38-40 px, con
+`!important` solo en appearance/background-image/posición/padding-right para ganarle a ~40 selects con estilo inline); el ✕
+nativo de `input[type=search]` y el ojo de la contraseña a ≥ 14 px; guard `[DEC-SEL1..7]`.
+
 <a id="f1-defaults"></a>**Defaults D-EJ (rigen; Martin los confirma).**
 
 | ID | Qué quedó | Cómo se revierte |
 |---|---|---|
-| D-EJ-1 | Editar y archivar propios y sus fotos: Titular, Profesional o co-titular (con audit); Secretaria y Administrador/a no (EJ-EX-H3 f) | `canEditOwnExercises` |
+| D-EJ-1 | Crear (desde DEC, decisión 3), editar y archivar propios y sus fotos, y crear etiquetas desde el combo: Titular, Profesional o co-titular (con audit); Secretaria, Facturación y Administrador/a no (EJ-EX-H3 f) | `canEditOwnExercises` |
 | D-EJ-2 | Solo 4:5 | 1:1 en F1b (recorte con otra proporción + CHECK de la ingesta) |
 | D-EJ-3 | Peso numérico en kg con decimales, paso 0,5 en la UI (EJ-K-D1); bandas en las instrucciones | `WEIGHT_STEP_GRAMS` = 250 para 1,25 kg, sin tocar la base |
 | D-EJ-4 | El link no vence mientras el compartido esté vivo; se regenera o desactiva | Vencimiento = columna nueva |
@@ -3681,15 +3717,15 @@ P1001 en `cf-turnero`, 7/7 ×3 al re-correr); `ej-ejercicios` 14/14 en `@390` y 
 | EJ-US-H2 · H3 · H5 | Al compartir uno nuevo el cajón no se cierra (pasa a editarlo); el link se crea a pedido desde cualquier manera; «Aparece en su portal del paciente» | Dejarlo |
 | EJ-E2E-H3 | «Cancelar» del pie del editor descarta la bandeja sin preguntar (X, Esc y fondo sí preguntan) | Dejarlo (convención del Drawer) |
 
-<a id="f1-decisiones"></a>**Decisiones de Martin pendientes** (todas con default vigente):
+<a id="f1-decisiones"></a>**Decisiones de Martin** (decididas el 13-nov, arriba; lo que no se decidió sigue con su default):
 
 | ID | Pregunta | Recomendación |
 |---|---|---|
-| ZA-5 (= EJ-EX-H1 = W1-REV-8) | El **alta** de un ejercicio propio no tiene gate de rol: por RPC la Secretaria puede crear uno que después no puede editar (por UI no llega: la biblioteca es superficie clínica) | Aplicar `canEditOwnExercises` en `createExerciseImpl` (1 línea + caso Secretaria en `ej-ex`), antes del push |
-| EJ-MIG-H1 (= W0-REV-4) | La base no exige «revocado ⇒ sin link»; hoy lo cubren dos barreras de código (revocar limpia en el mismo UPDATE, `[EJ-XS5]`; el resolver solo acepta vivos) | `CHECK ("revokedAt" IS NULL OR "publicCode" IS NULL)` en la próxima migración aditiva (no en M31, ya aplicada con su checksum) |
-| EJ-UL-H4 | `/e/` no usa la paleta ni el logo del consultorio (el DTO de C-EJ7 no los trae) | Sumarla en F1b, revisando antes la isla de la galería (ZF2-H1) |
-| EJ-UL-H1 · EJ-E2E-2 | La OG es PNG (`next/og`): con una foto real pesaba ~850 kB; ahora, si pasa 280 kB, sale sin foto | OG en JPEG en F1b |
-| EJ-EX-H2 | El export del consultorio no incluye las fotos (las columnas nuevas de `Exercise` sí) | F1b, con el resto de los adjuntos |
+| ZA-5 (= EJ-EX-H1 = W1-REV-8) | El **alta** de un ejercicio propio no tenía gate de rol: por RPC la Secretaria podía crear uno que después no podía editar | ✅ **Aplicado en DEC** (decisión 3): `createExerciseImpl` y `ensureTag` (DEC-REV-1) con `canEditOwnExercises`; la UI no ofrece «Nuevo ejercicio»/«Nueva maniobra» sin `canCreateOwnExercises()`. `[DEC-MIN1/2]`, `[DEC-REV1]` |
+| EJ-MIG-H1 (= W0-REV-4) | La base no exige «revocado ⇒ sin link»; hoy lo cubren dos barreras de código (revocar limpia en el mismo UPDATE, `[EJ-XS5]`; el resolver solo acepta vivos) | ✅ **Decidido (decisión 2): se agrega el CHECK** `("revokedAt" IS NULL OR "publicCode" IS NULL)` en **M32** (W0 de BC2), con su precheck. No en DEC |
+| EJ-UL-H4 | `/e/` no usaba la paleta del consultorio | ✅ **Hecho en DEC** (DEC-PUB, enmienda de C-EJ7): `palette` en el DTO público, `/e/` y su OG con los colores del consultorio. El logo sigue diferido (F1b) |
+| EJ-UL-H1 · EJ-E2E-2 | La OG era PNG (`next/og`): con una foto real pesaba ~850 kB y, si pasaba 280 kB, salía sin foto | ✅ **Hecho en DEC** (DEC-OGU + DEC-PUB, enmienda de C-EJ8): miniatura JPEG al subir, OG con foto siempre o «mockup» con la paleta, < 300 kB. Queda DEC-PUB-H1 |
+| EJ-EX-H2 | El export del consultorio no incluye las fotos (las columnas nuevas de `Exercise` sí) | **F1b** (decisión 7), con el resto de los adjuntos; tampoco las miniaturas OG |
 | EJ-PUB-H1 | Un global compartido por link muestra la media del catálogo sin login | Dejarlo (paridad con el portal; no es PHI) |
 
 | ID | Sev. | Dónde | Estado | Qué |
@@ -3712,19 +3748,43 @@ P1001 en `cf-turnero`, 7/7 ×3 al re-correr); `ej-ejercicios` 14/14 en `@390` y 
 | W2-REV-8 · W2-REV-9 | baja | `app/(booking)/e/[code]/error.tsx` · `image-manager.tsx` | 🟢 INT-W2 | Error propio de `/e/` («No pudimos cargar el ejercicio»); «Borrar» bloqueado mientras viaja un reorden |
 | W2-REV-10 · EJ-PUB-H2 | baja | rate limit de `/e/` | 🟡 aceptado | Página y OG comparten 60/min/IP: a escala, alguna vista previa de WhatsApp saldría genérica (no filtra nada) |
 | EJ-E2E-1 · ZB-1 | media | `gallery.module.css` | 🟢 ZF2 | En el papel salían flechas y fotos lavadas o achicadas |
-| EJ-E2E-2 | media | `app/(booking)/e/[code]/opengraph-image.tsx` | 🟢 ZF2 · JPEG → F1b | OG de ~850 kB con una foto real: tope 280 kB, si no sale sin foto. `[EJ-UL3]` |
+| EJ-E2E-2 | media | `app/(booking)/e/[code]/opengraph-image.tsx` | 🟢 ZF2 + DEC | OG de ~850 kB con una foto real: tope 280 kB (ZF2); desde DEC usa la miniatura JPEG de la primera foto y nunca la foto entera. `[EJ-UL3]`, `[DEC-PUB2..8]` |
 | ZB-2 | media | `gallery.module.css` | 🟢 ZF2 | A 390 el vecino asomaba 2 px (la pista de «deslizá»): ahora 16 |
 | ZB-4 · ZB-5 · ZB-18 | media/baja | copy de `/e/`, epígrafe y alta | 🟢 ZF2 | «Cuánto hacer» / «Cómo se hace»; el epígrafe ya no invita a «Paso 1:» (el número lo pone la galería); «Por defecto al compartir» como título |
 | ZB-6..10 · ZB-12..16 · ZB-22 | baja | editor, recorte, lightbox, detalle | 🟢 ZF2 | Ficha «Descanso» partida, doble contador de fotos, epígrafe de la miniatura, tarjeta «No sirve» con el nombre, pie del editor a 390, fotos del lightbox del mismo tamaño, lugar para las flechas, slider de zoom de 28 px, copy del recorte con mouse, unidades en minúscula, botones del link mitad y mitad |
 | ZB-11 · ZB-17 | baja | `gallery.*` | 🟢 ZF2 | Contraste de la píldora (≈ 6,3:1) y de los puntos; Tab ya no cae en las fotos de los costados |
 | EJ-UP-H1 | baja | `components/portal/exercise-list.tsx` | 🟢 ZF2 + DOC | Componente sin uso desde ES4: borrado (también su `[EJ-UP6]`) |
 | INT-W2-H1 | media | suite completa | 🟢 INT-W2 | 10 rojos que ninguna sesión vio por correr solo su área |
-| ZF2-H1 | info | `components/exercise-gallery/*` | 🟡 F1b | La isla mide 2.038 de 2.048 B: lo que sume F1b sale de otro lado primero |
-| ZF2-H2 | info | lightbox | 🔵 F1b | En el primer/último paso la flecha del lightbox se ve pero no hace nada |
+| ZF2-H1 | info | `components/exercise-gallery/*` | 🟡 DEC | La isla mide 2.060 de **2.112** B (tope subido +64 en DEC-GAL por las flechas): lo próximo que se sume sale de otro lado primero |
+| ZF2-H2 | info | lightbox | 🟢 DEC-GAL | En la primera/última foto la flecha queda atenuada, `aria-disabled` + `tabIndex -1`, el click no hace nada y no cierra el lightbox; mismo criterio en la tira. `[DEC-GAL1..5]` |
 | ZB-19 · ZB-20 | info | — | ⚪ | Swipe lento en el umbral (celular real); en Chromium `fullPage`/`emulateMedia` prenden `(hover: hover)` en un contexto móvil |
 | ZB-21 | info | `.k-drawer-panel [data-drawer-footer]` | 🔵 C | El pie sticky de los Drawer deja ver ~22 px de contenido (también en otros cajones) |
 | ZG-1 | info | Docker local | ⚪ | P1001 intermitente con build e integración en paralelo: no correrlos juntos en el gate |
 | ZG-2 | info | `/agenda` 179,2 / 180 | 🔵 PF / C | F1 no la movió; el próximo agregado al workspace la pasa |
+
+<a id="f1-dec-hallazgos"></a>**Ola DEC (13-nov) · integración DEC-INT:** `tsc` 0 · `guard:isolation` OK · `check:actions` OK (461 ids, 475 en
+el manifest) · unit 778 archivos / 11.759 en UTC (11.758 + 1 skip en AR) · integración `ej-`/`exercise`/`rep-`/`report`/
+`imp-`/`patient-import` (26 archivos) en los 3 roles: kinesoft_app 286 ✓, owner 286 ✓, service 286 ✓. Sin build ni E2E
+(los corre el gate DEC-ZG).
+
+| ID | Sev. | Dónde | Estado | Qué |
+|---|---|---|---|---|
+| DEC-REV-1 | alta | `lib/exercises.ts` `ensureTag` | 🟢 DEC-REV | El «crear etiqueta» del combo escribe en la tabla GLOBAL `Tag` y solo cortaba por módulo: por RPC la Secretaria seguía creando etiquetas. Mismo gate C-EJ3 después de solo lectura y módulo. `[DEC-REV1]` |
+| DEC-REP-1 | media | `/caja` e Inicio vs Reportes | 🔵 cierre C | Con un archivado que cobró en el mes, Reportes da menos que `/caja` e Ingresos del Inicio (y el reparto). Avisado en la página y el Excel. Recomendación: dejar Caja e Inicio como están (son la caja real) |
+| DEC-PUB-H1 | media | `opengraph-image.tsx` | 🔵 cierre C | El PNG compuesto (foto + nombres + paleta) solo entra en 280 kB con fotos lisas; con una de cámara sale la miniatura JPEG sola, sin nombres ni paleta en la imagen (van en `og:title`). Opciones: (a) así, (b) siempre la miniatura, (c) hornear la paleta al subir. Recomendación: (a), y (b) si el QA real de WhatsApp se ve raro |
+| DEC-REP-2 | baja | `lib/reports/money-ledger-internal.ts` | 🟡 deuda | Copia de ~130 líneas de la sentencia de Caja (`lib/caja-*` no era de DEC); la vigilan `[DEC-REP-G1]` y `[DEC-REP1]`. Cuando se toque Caja: `opts.excludeArchivedPatients` en `collectedLedgerInTx` y borrar la copia |
+| DEC-REP-4 | info | Reportes | 🔵 cierre C | La regla mira el estado de HOY: archivar saca la plata también de meses cerrados y del período anterior; restaurar la devuelve (`[DEC-REP6]`). Recomendación: dejarlo |
+| DEC-OGU-H1 | info | miniatura OG | 🟡 aceptado | La tarjeta con foto no lleva paleta ni nombre (se quedarían viejos al renombrar o cambiar la paleta) |
+| DEC-PUB-H2 · DEC-REV-6 | baja | `opengraph-image.tsx` | 🟡 QA | Cuando sale la miniatura, `og:image:type` dice png y el cuerpo es JPEG (`contentType` es estático en Next). Verificar en el QA en celular real |
+| DEC-PUB-H3 | baja | logs | 🔵 C | Una foto sin miniatura loguea `storage.failed "Object not found"` en cada pedido de la OG. Si molesta, tratar el 404 como `null` |
+| DEC-PUB-H5 · DEC-GAL-H2 | info | `/e/` · galería | 🟡 gate/QA | Sin mirar en navegador: `/e/` en coral/violeta/tmp y las flechas apagadas con mouse, reduced motion y foco al llegar al extremo |
+| DEC-REV-5 | baja | `lib/exercise-image-crop.ts` `renderOgThumb` | 🟡 QA iPhone | No libera sus 2 canvas (~3 MB): con muchas fotos en Safari iOS puede pegar en el tope de memoria; si el QA falla, `width = 0` en un `finally` |
+| DEC-SEL-H1 | baja | selects de ancho automático (`datetime-24-picker`, `schedule-slots-editor`, `day-lock`, `block-mode`) | 🟡 gate | Quedan ~10-12 px más anchos con el chevron nuevo («00»: 50 → 61 px): mirarlos a 360 px |
+| DEC-SEL-H2 | info | `components/sala/sala-css.ts:93-97` `.sala-search-clear` | 🔵 cierre C | Círculo de 32 px a 2 px adentro de una píldora de 36 (diseño de píldora anidada, dejado a propósito). Si Martin lo quiere con aire: `padding: 0 4px 0 12px` |
+| DEC-SEL-H3 · DEC-REV-3 | baja | `app/globals.css` · `[DEC-SEL3]` | 🟡 aceptado | El `!important` es deliberado: un select que necesite la flecha nativa se excluye a mano. El guard no ve una regla ≥ 0,3,0 con `!important` aplicada a un select por clase (hoy no hay ninguna) |
+| DEC-SEL-H4 | info | `components/sala/desk/desk-css.ts:111` | ⚪ | `.desk-search kbd` a 10 px del borde: es un atajo de teclado, no un chevron |
+| DEC-MIN-H3 | baja | toast de deshacer | 🟡 aceptado | Sigue «se mantuvieron N (ver motivos)» sin «modificados»: los mantenidos incluyen «ya estaba» y «ya estaba archivado», que no son modificaciones |
+| DEC-INT-1 | info | dueños | ⚪ | `app/(app)/terapia-manual/page.tsx` (DEC-MIN) y `lib/exercise-share-types.ts` (DEC-PUB) no tenían dueño en DEC: cambios mínimos y revisados por DEC-REV |
 
 
 ### Resumen del checklist (al 2026-09-29)
@@ -4386,11 +4446,12 @@ era intencional.
     `Exercise.updatedAt`.
 99. **`/e/<code>` sin oráculo y sin PHI (F1, C-EJ6/C-EJ7).** Todo negativo (desconocido, mal formado, revocado, ficha o
     ejercicio archivados, consultorio cortado, rate limit) da la misma página 404; el GET no escribe; el DTO es una
-    allow-list sin paciente, profesional, ids ni claves; el código nunca se loguea (`scrubTokenPaths`, `redact()`); el
+    allow-list sin paciente, profesional, ids ni claves (la paleta sí, desde DEC, validada contra la allow-list de paletas);
+    el código nunca se loguea (`scrubTokenPaths`, `redact()`); el
     `og:description` no lleva texto libre. Revocar el compartido limpia `publicCode` **en el mismo UPDATE** (el guard de
     M27 congela la fila revocada).
 100. **La galería pública es solo CSS (F1, C-EJ10/C-EJ11).** `/e/` sin framer, `lib/motion*`, Drawer, Modal ni Toast
-    (`public-surface-imports`); la isla de la galería ≤ 2.048 B gz (`[EJ-GAL4]`); con reduced motion, sin transform ni
+    (`public-surface-imports`); la isla de la galería ≤ 2.112 B gz (`[EJ-GAL4]`, subido de 2.048 en DEC); con reduced motion, sin transform ni
     smooth y el estado final completo.
 
 ---

@@ -22,6 +22,13 @@
  *   [EJ-IMG10] firma por id (C-EJ4): TTL 3600 staff / 600 portal y link, id de otro consultorio → null, lista en orden
  *              de posición; epígrafe (trim, vacío = NULL, ≤ 140, audit sin texto).
  *   [EJ-IMG11] rate limit: 60 subidas cada 10 min por usuario; la 61.ª se corta antes de leer el archivo.
+ *
+ * DEC-OGU (decisión 6 de Martin, 13-nov: vista previa con foto siempre; enmienda de C-EJ8): miniatura OG (`og`).
+ *   [DEC-OGU4] con `og` válido (JPEG 1200×630 ≤ 200 KiB) se guardan los dos objetos: la miniatura en `ogKeyFor(clave)`,
+ *              sin metadatos; sin `og` (cliente viejo) todo sigue como antes (un solo objeto).
+ *   [DEC-OGU5] `og` inválido (medida, tipo, magic bytes, peso, vacío o texto) → rechazo SIN subir nada.
+ *   [DEC-OGU6] compensación: tx que falla, ejercicio archivado o Storage caído → no queda ninguno de los dos objetos.
+ *   [DEC-OGU7] borrar la foto borra también su miniatura (Storage caído: quedan las dos y la fila).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
@@ -38,7 +45,7 @@ import { storageFake } from "@/tests/helpers/storage-fake";
 import { jpeg, pngFile } from "@/tests/helpers/image-bytes";
 import { waitForAdvisoryWaiter } from "@/tests/helpers/advisory-wait";
 import { READ_ONLY_MESSAGE } from "@/lib/tenant-access";
-import { EXERCISE_IMAGE_COPY } from "@/lib/exercise-images-types";
+import { EXERCISE_IMAGE_COPY, EXERCISE_IMAGE_OG, ogKeyFor } from "@/lib/exercise-images-types";
 
 vi.mock("@/lib/supabase/admin", async () => {
   const { storageFake: fake } = await import("@/tests/helpers/storage-fake");
@@ -87,6 +94,13 @@ function form(exerciseId: string, bytes: Uint8Array, type = "image/jpeg", captio
 }
 
 const uploads = () => storageFake.calls.filter((c) => c.op === "upload");
+
+/** DEC-OGU: el mismo FormData con la miniatura OG (`og`). `og` string = un campo de texto con ese nombre (RPC). */
+function formWithOg(exerciseId: string, og: Uint8Array | string, ogType = "image/jpeg"): FormData {
+  const fd = form(exerciseId, jpeg(1080, 1350));
+  fd.set(EXERCISE_IMAGE_OG.formField, typeof og === "string" ? og : new File([new Uint8Array(og)], "og.jpg", { type: ogType }));
+  return fd;
+}
 
 describe.skipIf(!RUN)("[EJ-IMG] imágenes 4:5 de ejercicios propios", () => {
   let db: PrismaClient;
@@ -530,5 +544,135 @@ describe.skipIf(!RUN)("[EJ-IMG] imágenes 4:5 de ejercicios propios", () => {
     }
     expect(await addExerciseImage(form(ex, jpeg(1080, 1350)))).toEqual({ ok: false, error: EXERCISE_IMAGE_COPY.rateLimited });
     expect(storageFake.calls).toEqual([]);
+  });
+
+  // ─── DEC-OGU: miniatura OG ─────────────────────────────────────────────────────────────────────────────────────
+
+  it("[DEC-OGU4] con `og` válido se guardan foto y miniatura (sin EXIF) en la clave derivada; sin `og`, como antes", async () => {
+    const ex = await newExercise(A.tenantId);
+    asUser(pro.userId);
+    const { addExerciseImage } = await act();
+    const r = await addExerciseImage(formWithOg(ex, jpegWithExif(1200, 630)));
+    expect(r.ok).toBe(true);
+    const [row] = await rows(ex);
+    const ogObj = storageFake.get(BUCKET, ogKeyFor(row.storageKey))!;
+    expect(ogObj).toBeDefined();
+    expect(ogObj.contentType).toBe("image/jpeg");
+    expect(new TextDecoder().decode(ogObj.bytes)).not.toContain("GPS-LAT");
+    expect(storageFake.keys(BUCKET).sort()).toEqual([row.storageKey, ogKeyFor(row.storageKey)].sort());
+    // La fila no cambia (sin columna nueva: DEC va sin migración) y el audit sigue solo con ids.
+    expect(row.sizeBytes).toBe(storageFake.get(BUCKET, row.storageKey)!.bytes.length);
+    const ev = await db.auditEvent.findFirst({ where: { tenantId: A.tenantId, action: "exercise.image.add", entityId: row.id } });
+    expect(ev?.payload).toEqual({ exerciseId: ex, position: 0 });
+
+    // Cliente viejo (sin `og`): una sola subida, la OG cae al «mockup».
+    storageFake.calls = [];
+    const r2 = await addExerciseImage(form(ex, jpeg(1080, 1350)));
+    expect(r2.ok).toBe(true);
+    expect(uploads()).toHaveLength(1);
+    const second = (await rows(ex))[1];
+    expect(storageFake.get(BUCKET, ogKeyFor(second.storageKey))).toBeUndefined();
+  });
+
+  it("[DEC-OGU4] el tope exacto entra: 200 KiB justos", async () => {
+    const ex = await newExercise(A.tenantId);
+    asUser(A.userId);
+    const { addExerciseImage } = await act();
+    // SOI/APP0/SOF + un SOS mínimo + datos de escaneo en cero hasta el EOI: un JPEG bien formado de 204 800 B justos.
+    const exact = new Uint8Array(EXERCISE_IMAGE_OG.maxBytes);
+    const head = jpeg(1200, 630).subarray(0, -2);
+    exact.set(head);
+    exact.set([0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0], head.length);
+    exact.set([0xff, 0xd9], exact.length - 2);
+    const r = await addExerciseImage(formWithOg(ex, exact));
+    expect(r.ok).toBe(true);
+    expect(uploads()).toHaveLength(2);
+  });
+
+  it.each([
+    ["4:5 en vez de 1200×630", jpeg(1080, 1350), "image/jpeg"],
+    ["1200×631", jpeg(1200, 631), "image/jpeg"],
+    ["600×315 (la mitad)", jpeg(600, 315), "image/jpeg"],
+    ["PNG 1200×630 declarado PNG", pngFile(1200, 630), "image/png"],
+    ["PNG con type JPEG", pngFile(1200, 630), "image/jpeg"],
+    ["SVG con type JPEG", enc('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), "image/jpeg"],
+    ["JPEG con type PNG", jpeg(1200, 630), "image/png"],
+    ["cortado (sin EOI)", jpeg(1200, 630).subarray(0, 30), "image/jpeg"],
+    ["más de 200 KiB", (() => { const b = new Uint8Array(EXERCISE_IMAGE_OG.maxBytes + 1); b.set(jpeg(1200, 630)); return b; })(), "image/jpeg"],
+    ["vacío", new Uint8Array(0), "image/jpeg"],
+    ["un texto en vez de un archivo", "tenants/otro/exercises/x/y.jpg", ""],
+  ] as const)("[DEC-OGU5] `og` %s → rechazo sin subir nada", async (_n, og, type) => {
+    const ex = await newExercise(A.tenantId);
+    asUser(A.userId);
+    const { addExerciseImage } = await act();
+    expect(await addExerciseImage(formWithOg(ex, og as Uint8Array | string, type))).toEqual({ ok: false, error: EXERCISE_IMAGE_COPY.ogBad });
+    expect(storageFake.calls).toEqual([]);
+    expect(await rows(ex)).toHaveLength(0);
+  });
+
+  it("[DEC-OGU6] la tx falla después de subir → se compensan foto y miniatura", async () => {
+    const ex = await newExercise(A.tenantId);
+    asUser(A.userId);
+    const { addExerciseImage } = await act();
+    auditFault.on = true;
+    expect(await addExerciseImage(formWithOg(ex, jpeg(1200, 630)))).toEqual({ ok: false, error: EXERCISE_IMAGE_COPY.storageFailed });
+    auditFault.on = false;
+    expect(uploads()).toHaveLength(2);
+    expect(storageFake.keys(BUCKET)).toEqual([]);
+    expect(await rows(ex)).toHaveLength(0);
+  });
+
+  it("[DEC-OGU6] el ejercicio se archiva mientras espera el lock → no queda ninguno de los dos objetos", async () => {
+    const ex = await newExercise(A.tenantId);
+    asUser(A.userId);
+    const { addExerciseImage } = await act();
+    const { exerciseImageLockKey } = await internal();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const holder = db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${exerciseImageLockKey(ex)}, 0))`;
+        await gate;
+        await tx.exercise.update({ where: { id: ex }, data: { archivedAt: new Date() } });
+      },
+      { timeout: 20_000 }
+    );
+    const p = addExerciseImage(formWithOg(ex, jpeg(1200, 630)));
+    try {
+      await waitForAdvisoryWaiter(db, exerciseImageLockKey(ex), { timeoutMs: 10_000 });
+      expect(uploads()).toHaveLength(2);
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await p).toEqual({ ok: false, error: EXERCISE_IMAGE_COPY.notOwn });
+    expect(storageFake.keys(BUCKET)).toEqual([]);
+    expect(await rows(ex)).toHaveLength(0);
+  });
+
+  it("[DEC-OGU6] Storage caído al subir → error claro, sin fila ni objetos", async () => {
+    const ex = await newExercise(A.tenantId);
+    asUser(A.userId);
+    const { addExerciseImage } = await act();
+    storageFake.failOps.add("upload");
+    expect(await addExerciseImage(formWithOg(ex, jpeg(1200, 630)))).toEqual({ ok: false, error: EXERCISE_IMAGE_COPY.storageFailed });
+    expect(storageFake.keys(BUCKET)).toEqual([]);
+    expect(await rows(ex)).toHaveLength(0);
+  });
+
+  it("[DEC-OGU7] borrar la foto borra también su miniatura; con Storage caído quedan las dos", async () => {
+    const ex = await newExercise(A.tenantId);
+    asUser(pro.userId);
+    const { addExerciseImage, deleteExerciseImage } = await act();
+    const r = await addExerciseImage(formWithOg(ex, jpeg(1200, 630)));
+    if (!r.ok) throw new Error(r.error);
+    const [row] = await rows(ex);
+    storageFake.failOps.add("remove");
+    expect(await deleteExerciseImage({ id: row.id })).toEqual({ ok: false, error: EXERCISE_IMAGE_COPY.deleteFailed });
+    expect(storageFake.keys(BUCKET)).toHaveLength(2);
+    storageFake.failOps.clear();
+    expect(await deleteExerciseImage({ id: row.id })).toEqual({ ok: true, data: { id: row.id } });
+    expect(storageFake.keys(BUCKET)).toEqual([]);
+    expect(await rows(ex)).toHaveLength(0);
   });
 });

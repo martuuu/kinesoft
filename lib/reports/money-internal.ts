@@ -3,13 +3,16 @@ import "server-only";
  * BC1 · Reportes · bloque (a) «Ingresos y caja» (REP-Q1; diseño `bc-design-rep.md` (a), C-REP2 y C-REP7). Server-only.
  *
  * La plata NO se recalcula acá (C-REP2: «Σ bloque (a) = `collectedGroupsInTx` = `revenueAmountsInTx`»). Todo sale de
- * Caja, tal cual:
- *   - `collectedLedgerInTx` (`lib/caja-internal.ts`) del período: los grupos de caja (las 4 fuentes con los predicados
- *     que comparte con Ingresos vía `lib/caja-collected-sql.ts`) + el reparto del pago del plan (PP-PLANPAY-b). Es la
- *     MISMA sentencia que `collectedGroupsInTx` (que devuelve solo `.groups`); se pide el ledger para que la liquidación
- *     por profesional (`settleRevenueShares`) incluya la fuente `plan` igual que `/caja`. Con `collectedGroupsInTx` a
- *     secas el neto de un profesional que atendió turnos pagados por un plan saldría distinto del de Caja.
- *   - `collectedGroupsInTx` del período anterior: solo el total (la comparación).
+ * Caja, tal cual, SIN la plata de pacientes archivados (DEC, 13-nov, decisión 5 de Martin; enmienda de C-REP2: la paridad
+ * es contra esas sentencias restringidas a pacientes no archivados, `lib/reports/money-ledger-internal.ts`; los cobros
+ * sin paciente siguen contando; Caja e Inicio SÍ cuentan archivados, hallazgo DEC-REP-1):
+ *   - `collectedLedgerInTx` (`lib/caja-internal.ts`; acá su versión `reportCollectedLedgerInTx`) del período: los grupos
+ *     de caja (las 4 fuentes con los predicados que comparte con Ingresos vía `lib/caja-collected-sql.ts`) + el reparto
+ *     del pago del plan (PP-PLANPAY-b). Es la MISMA sentencia que `collectedGroupsInTx` (que devuelve solo `.groups`);
+ *     se pide el ledger para que la liquidación por profesional (`settleRevenueShares`) incluya la fuente `plan` igual
+ *     que `/caja`. Con `collectedGroupsInTx` a secas el neto de un profesional que atendió turnos pagados por un plan
+ *     saldría distinto del de Caja.
+ *   - `collectedGroupsInTx` (`reportCollectedGroupsInTx`) del período anterior: solo el total (la comparación).
  *   - `settleRevenueShares` + `projectCajaForScope` (bruto, destina, recibe, neto) y `methodBreakdown` (medios), de
  *     `lib/caja-logic.ts`, sin tocar.
  *   - UNA sentencia propia: cuánto del online de Caja fueron SEÑAS. Las cuatro líneas del diseño («Señas online / Pagos
@@ -19,9 +22,10 @@ import "server-only";
  *
  * La sentencia de señas espeja la rama `OnlineCharge` de `collectedLedgerInTx` (PAID por `approvedAt` en el período, la
  * misma unión a `MpAccount` y la misma FILA, `onlineChargeRowSql`: profesional de la carga, o «Consultorio» para un pago
- * del plan con la cuenta del consultorio) y agrega «es seña» por el EFECTO efectivo del cobro (`effectiveKindSql`,
- * M26): un cobro imputado como seña de otro turno es una seña aunque haya nacido link. Si Caja cambia esa rama, se
- * cambia acá (lo cubre `[REP-P1]`: señas + pagos = online de Caja, con literales).
+ * del plan con la cuenta del consultorio; y el mismo «paciente no archivado», `reportActivePatientSql`) y agrega «es
+ * seña» por el EFECTO efectivo del cobro (`effectiveKindSql`, M26): un cobro imputado como seña de otro turno es una
+ * seña aunque haya nacido link. Si Caja cambia esa rama, se cambia acá (lo cubre `[REP-P1]`: señas + pagos = online de
+ * Caja, con literales).
  *
  * Alcance (C-REP1; `scope.money` = `revenueScopeFor` tal cual, NUNCA `dashboardScopeToken`):
  *   - `tenant` (Titular, co-titular, Admin, Facturación): todo el consultorio con filas por profesional. Con `?pro`
@@ -41,7 +45,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import type { DbClient } from "@/lib/rls";
 import { runReportBlockTx } from "@/lib/reports/report-tx-internal";
-import { collectedGroupsInTx, collectedLedgerInTx } from "@/lib/caja-internal";
+import { reportCollectedGroupsInTx, reportCollectedLedgerInTx, reportActivePatientSql } from "@/lib/reports/money-ledger-internal";
 import { methodBreakdown, projectCajaForScope, settleRevenueShares } from "@/lib/caja-logic";
 import type { CajaRosterEntry, CajaScope, CollectedGroup } from "@/lib/caja-types";
 import { onlineChargeRowSql } from "@/lib/caja-collected-sql";
@@ -95,7 +99,7 @@ async function onlineDepositsCentsInTx(
       FROM "OnlineCharge" c
       JOIN "MpAccount" ma ON ma."id" = c."mpAccountId" AND ma."tenantId" = c."tenantId"
      WHERE c."tenantId" = ${$t} AND c."status" = 'PAID' AND c."approvedAt" >= ${S} AND c."approvedAt" < ${E}
-       AND c."amountCents" > 0
+       AND c."amountCents" > 0 AND ${reportActivePatientSql(Prisma.raw(`c."patientId"`), $t)}
        AND (${$me}::text IS NULL OR ${onlineChargeRowSql("c", "ma")} = ${$me})`;
   // `bigint` para no desbordar en un año de un consultorio grande; a `number` acá (como Caja).
   return Number(row?.cents ?? 0);
@@ -126,9 +130,10 @@ export async function reportMoneyInTx(tx: DbClient, req: ReportMoneyRequest): Pr
   // también la suma en `own`). La Secretaria (`desk` en Caja) ni llega acá: su plata es `none` (decisión 12).
   const cajaScope: CajaScope = ownId ? { kind: "own", practitionerId: ownId } : { kind: "tenant" };
 
-  const { groups, plan } = await collectedLedgerInTx(tx, tenantId, period, { includeInsurer: true, practitionerId: ownId });
+  // DEC-REP (decisión 5): la versión de la sentencia de Caja SIN la plata de pacientes archivados (ver la cabecera).
+  const { groups, plan } = await reportCollectedLedgerInTx(tx, tenantId, period, { includeInsurer: true, practitionerId: ownId });
   // Del anterior solo el total: con `visibleId` la SQL ya se acota (lo suyo + quien le destina) y se filtra a lo suyo.
-  const previousGroups = await collectedGroupsInTx(tx, tenantId, period.previous, { includeInsurer: true, practitionerId: visibleId });
+  const previousGroups = await reportCollectedGroupsInTx(tx, tenantId, period.previous, { includeInsurer: true, practitionerId: visibleId });
   const depositsCents = await onlineDepositsCentsInTx(tx, tenantId, period, visibleId);
 
   // Líneas, medios y serie: SOLO los grupos cuyo bruto puede ver el alcance (en `own` la SQL trae también los de quien

@@ -172,6 +172,14 @@ describe("[REP-U2] (a) Ingresos y caja", () => {
     expect(t).toContain("Sin datos antes"); // ZB-13
   });
 
+  it("[DEC-REP7] decisión 5: el bloque (a) avisa que no incluye a los archivados (equipo y Profesional)", () => {
+    const team = text(html(<MoneyBlockView data={money()} level={2} vs={VS} />));
+    expect(team).toContain("No incluye lo cobrado a pacientes archivados (Caja sí lo cuenta).");
+    const own = money({ scope: "own", byPractitioner: [money().byPractitioner[0]] });
+    const t = text(html(<MoneyBlockView data={own} level={3} vs={VS} />));
+    expect(t).toContain("Lo que cobraste vos, con tu parte del reparto. No incluye lo cobrado a pacientes archivados");
+  });
+
   it("[REP-U2c] período sin cobros: lo dice, sin barras ni leyenda", () => {
     const empty = money({
       lines: { onlineDeposits: 0, onlinePayments: 0, inClinic: 0, insurer: 0 },

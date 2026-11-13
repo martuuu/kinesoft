@@ -33,6 +33,7 @@ import type { TenantModule } from "@/lib/tenant-modules";
 import type { ActionResult } from "@/lib/validation";
 import { toGalleryImage, type GalleryImage } from "@/lib/exercise-images-types";
 import { toARDateKey } from "@/lib/datetime-ar";
+import { DEFAULT_PALETTE, isAppPalette, type AppPalette } from "@/lib/brand-palettes";
 
 // ─── Permiso (D-PP-19) ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -429,6 +430,7 @@ export type ExercisePublicPrescription = {
 
 export const EXERCISE_PUBLIC_VIEW_KEYS = [
   "clinicName",
+  "palette",
   "exerciseName",
   "gallery",
   "youtubeEmbed",
@@ -444,6 +446,12 @@ export const EXERCISE_PUBLIC_GALLERY_KEYS = ["url", "width", "height", "caption"
  */
 export type ExercisePublicView = {
   clinicName: string;
+  /**
+   * DEC-PUB (decisión 6 de Martin, 13-nov; enmienda de C-EJ7): los colores del consultorio (`Tenant.palette`, CF3b
+   * ADR-038), SOLO la key validada contra `ALL_PALETTES` (desconocida o vacía → `sky`, como la sede). No es dato
+   * personal: es lo mismo que pinta su sede pública y su turnero.
+   */
+  palette: AppPalette;
   exerciseName: string;
   /** Firmadas a 600 s por id de imagen (C-EJ4). */
   gallery: { url: string; width: number; height: number; caption: string | null }[];
@@ -473,8 +481,14 @@ export type ExercisePublicRowLike = {
     defaultReps: number | null;
     durationSeconds: number | null;
   };
-  tenant: { name: string };
+  /** `palette` opcional: una fila sin ella (o con un valor viejo/desconocido) sale con la de siempre. */
+  tenant: { name: string; palette?: string | null };
 };
+
+/** `Tenant.palette` → la key que puede salir en el link (allow-list `ALL_PALETTES`); lo demás → `sky` (= la sede). */
+export function exerciseLinkPalette(raw: unknown): AppPalette {
+  return isAppPalette(raw) ? raw : DEFAULT_PALETTE;
+}
 
 /** Arma el DTO público campo a campo (C-EJ7). `sharedOn` se calcula en AR (un compartido a las 22 h AR no es «mañana»). */
 export function toExercisePublicView(
@@ -483,6 +497,7 @@ export function toExercisePublicView(
 ): ExercisePublicView {
   return {
     clinicName: row.tenant.name,
+    palette: exerciseLinkPalette(row.tenant.palette),
     exerciseName: row.exercise.name,
     gallery: extras.gallery.map((g) => ({ url: g.url, width: g.width, height: g.height, caption: g.caption })),
     youtubeEmbed: extras.youtubeEmbed,
