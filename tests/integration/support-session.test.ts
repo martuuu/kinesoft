@@ -32,7 +32,7 @@ import {
   createBooking,
   setBookingStatus,
   setBookingCopagoPaid,
-  deleteBooking,
+  archiveBooking,
   markReceptionAction,
 } from "@/lib/bookings";
 import {
@@ -358,7 +358,7 @@ describe.skipIf(!RUN)("[BO2-E] sesión de soporte", () => {
       ["cambiar estado del turno", () => setBookingStatus(bookingId, "CANCELLED", v)],
       ["recepción (llegó)", () => markReceptionAction(bookingId, "llego", v)],
       ["cobrar copago", () => setBookingCopagoPaid(bookingId, { paid: true, method: "CASH" }, v)],
-      ["borrar turno", () => deleteBooking(bookingId, v)],
+      ["borrar turno", () => archiveBooking(bookingId, v)],
       ["crear paciente", () => createPatient({ firstName: "Nuevo", lastName: "Paciente", documentId: `DNI-${uniqueSuffix()}` } as never, { assignTo: T.practitionerId })],
       ["editar paciente", () => updatePatient({ id: patientId, phone: "1122334455" } as never)],
       ["archivar paciente", () => setPatientArchived({ id: patientId, archived: true })],
@@ -426,7 +426,7 @@ describe.skipIf(!RUN)("[BO2-E] sesión de soporte", () => {
         ["setBookingStatus", () => setBookingStatus(guest.id, "CANCELLED", v)],
         ["markReceptionAction", () => markReceptionAction(guest.id, "llego", v)],
         ["setBookingCopagoPaid", () => setBookingCopagoPaid(guest.id, { paid: true, method: "CASH" }, v)],
-        ["deleteBooking", () => deleteBooking(guest.id, v)],
+        ["deleteBooking", () => archiveBooking(guest.id, v)],
         ["createPatient", () => createPatient({ firstName: "Nuevo", lastName: "Paciente", documentId: `DNI-${uniqueSuffix()}` } as never, { assignTo: T.practitionerId })],
         ["createTimeBlock", () => createTimeBlock({ practitionerId: T.practitionerId, startsAt: ar("2031-05-07", "12:00"), endsAt: ar("2031-05-07", "13:00") })],
       ];

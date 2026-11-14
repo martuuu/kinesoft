@@ -23,7 +23,7 @@
  *   [ARC-FILE7]  restaurar: limpia los dos campos en el mismo update; quien no es autor ni custodio no restaura.
  *   [ARC-FILE8]  no se comparte un archivado (`clinical-grants`).
  *   [ARC-FILE9]  el export completo incluye `archivedAt` (y las columnas nuevas de M34) en la allowlist `EXPORT_FIELDS`.
- *   [ARC-FILE10] audit sin nombre del archivo; `deletePatientFile` (deprecado) archiva sin tocar Storage.
+ *   [ARC-FILE10] audit sin nombre del archivo; archivar no toca Storage (ZF1 sacó el `deletePatientFile` deprecado).
  *
  * Actions reales con la matriz de 15 actores de BC2 (`hcr-matrix-harness`) en los 3 roles. Se mockean la sesión, la red de
  * Storage (`tests/helpers/storage-fake.ts`) y nada más.
@@ -37,7 +37,7 @@ vi.mock("@/lib/supabase/admin", async () => {
 
 import type { PrismaClient } from "@prisma/client";
 import { shareClinicalRecord } from "@/lib/clinical-grants";
-import { deletePatientFile, getDownloadUrl, listPatientFiles } from "@/lib/files";
+import { getDownloadUrl, listPatientFiles } from "@/lib/files";
 import { EXPORT_FIELDS } from "@/lib/tenant-export-logic";
 import { __setHcrBookingDataAccessForTests } from "@/lib/visibility";
 import { __rateLimitInternals } from "@/lib/rate-limit";
@@ -290,7 +290,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
 
   // ── [ARC-FILE10] audit y el delete viejo ────────────────────────────────────────────────────────────────────────
 
-  it("[ARC-FILE10] audit sin el nombre del archivo; `deletePatientFile` (deprecado) archiva sin tocar Storage", async () => {
+  it("[ARC-FILE10] audit sin el nombre del archivo; archivar no toca Storage (ZF1 sacó el `deletePatientFile` deprecado)", async () => {
     const f = await file("author");
     await m.asActor("author");
     expect((await archivePatientFile(f.id)).ok).toBe(true);
@@ -298,7 +298,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
 
     const old = await file("author");
     storageFake.calls = [];
-    expect((await deletePatientFile(old.id)).ok).toBe(true);
+    expect((await archivePatientFile(old.id)).ok).toBe(true);
     expect(removes()).toEqual([]);
     expect(storageFake.get(BUCKET, old.key)).toBeDefined();
     expect((await row(old.id)).archivedAt).toBeInstanceOf(Date);

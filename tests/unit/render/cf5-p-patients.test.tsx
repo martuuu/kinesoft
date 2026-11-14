@@ -34,7 +34,7 @@ import { bulkArchiveToast } from "@/components/patients/bulk-select";
 import { PATIENT_CREATED_TOAST } from "@/components/patients/new-patient-drawer";
 import { PATIENT_SAVED_TOAST } from "@/components/patients/profile/edit-patient-drawer";
 import { HERO_ARCHIVE_COPY } from "@/components/patients/profile/hero";
-import { turnoStatusToast, TURNO_DELETE_COPY } from "@/components/patients/profile/views/turnos-view-logic";
+import { turnoStatusToast } from "@/components/patients/profile/views/turnos-view-logic";
 import { STATUS_TOAST } from "@/components/agenda/booking-drawer/status-actions";
 
 const src = (rel: string) => readFileSync(rel, "utf8");
@@ -102,6 +102,5 @@ describe("[CF5-P3] copy de los toasts de pacientes", () => {
       title: STATUS_TOAST.NO_SHOW,
       description: "La sesión 3 queda sin turno para reprogramar.",
     });
-    expect(TURNO_DELETE_COPY.success).toBe("Turno eliminado");
   });
 });

@@ -6,7 +6,7 @@ open security items in [AUDIT.md](AUDIT.md).
 
 ## 0. Recent hardening (post-Sprint 18)
 
-- **Optimistic concurrency on bookings.** `updateBooking` / `deleteBooking` /
+- **Optimistic concurrency on bookings.** `updateBooking` / `archiveBooking` (BC4, was `deleteBooking`) /
   `setBookingStatus` accept `expectedUpdatedAt` (the `Booking.updatedAt` the
   client loaded) and reject the mutation if the row changed since — a stale
   drawer can't edit/delete a turno that moved or was already modified.
@@ -293,7 +293,7 @@ magic-link sign-in via `linkPortalPatientsOnSignIn`, driven by `next`). Since A3
 `lib/storage-internal.ts`, §13; since A2b, 30-sep-2026, every file action requires **full**
 access to the patient: basic gets an empty list and upload/delete/download are
 rejected; the download `AuditEvent` is written **before** the URL is signed,
-and `deletePatientFile` checks the storage `{ error }`).
+and, since BC4, `archivePatientFile` never touches Storage: the object stays, unsigned, until restored, §31).
 
 `lib/files.ts#uploadPatientFile`:
 
@@ -1525,3 +1525,39 @@ duro (guard `BEFORE DELETE`, D-PP-20).
   Idempotencia por el audit, buscado después del lock. La sugerencia de monto pasa por el mismo gate y no lleva PHI.
   Bordes anotados: el replay va antes del gate (F2R-7, inexplotable sin la UUID) y el sentido «al paciente» no mira la
   cobertura (F2R-2, acotado al gate de cobrar y con audit).
+
+## 31. Archivados: en la app nada se borra en duro (BC4, 14-nov-2026; en `dev-bloque-c`, sin push)
+
+Diseño en [ARCHITECTURE ADR-050](ARCHITECTURE.md); hallazgos y decisiones en [AUDIT «Ronda BC4»](AUDIT.md#ronda-bc4).
+**Cambia el modelo de borrado y de retención:** desde BC4 ninguna acción de usuario borra en duro un turno, archivo,
+servicio, obra social, diagnóstico propio, plantilla, ejercicio propio, excepción, bloqueo, miembro del equipo ni la cuenta
+del paciente. Se **archivan** (`archivedAt` / `archivedByUserId`) y se restauran.
+
+- **Guard estático C-ARC6** (`tests/unit/arc-no-hard-delete.test.ts`): cero `.delete` / `.deleteMany` sobre los modelos
+  archivables en `lib/`, `app/` y `components/` (también anidados), allowlist exacta con motivo y cantidad, `DELETE FROM`
+  crudo solo para `PortalOtpChallenge`, `storageRemove` del bucket `patient-files` solo en el rollback del alta y en
+  `discardObject`. Sin trigger de DELETE en la base todavía (D-ARC-20): el de `PatientFile` va en la migración siguiente
+  al deploy (§H-2). Un rollback de código a antes de BC4 vuelve a borrar en duro.
+- **Archivado = apagado (C-ARC4).** Las 7 CHECK de M34 garantizan turno ⇒ CANCELLED, obra social ⇒ inactiva, miembro y
+  cuenta ⇒ deshabilitados: un archivado no da acceso ni aparece en la agenda, el turnero ni el portal. Toda escritura
+  sobre un archivado se rechaza (también la 4B, ZA-2). Un archivo archivado **no se firma ni se descarga**
+  (`getDownloadUrl` exige `archivedAt: null`); sus grants quedan vivos pero invisibles.
+- **Permisos (C-ARC2).** Ver y restaurar = el gate de archivar, re-chequeado en la tx. El Titular **no** ve archivos
+  ajenos ni en Archivados (C-HCR2). Restaurar un miembro vuelve a pasar por el cupo y por «usuario no deshabilitado en
+  Plataforma», sin «Co-titular» ni delegaciones (no hay escalada por restaurar). Soporte: solo lectura en Archivados
+  (`restoreArchived` no es support-writable); sí puede archivar miembros (decide Martin, ZA-7).
+- **Cuenta del paciente (C-ARC8).** Canal service con el userId **de la sesión**. Rechaza staff y superadmin. Archiva y
+  deshabilita en una tx con lock por usuario, desvincula las fichas con rastro y borra los push; después del commit banea
+  y **revoca todas las sesiones** por la API admin (`authAdmin().signOut(jwt, "global")`, sin tocar cookies). Si el ban
+  falla, `disabledAt` corta el acceso en cada request y el OTP no emite. Restaurar es solo de Plataforma
+  (`requirePlatformAdmin("user.disable")`, step-up con 2FA). Las fichas clínicas quedan en cada consultorio (Ley 26.529).
+- **Retención: nunca se purga lo archivado** (D-ARC-13). Siguen solo las purgas que ya existían (OTP a los 2 días, PHI del
+  import, `pending/` de storage, credenciales de MP vencidas, push 404/410). Los objetos de archivos archivados se quedan
+  en el bucket. La supresión definitiva a pedido del titular (Ley 25.326) sigue por soporte (§H-3, con el abogado).
+- **PHI (C-ARC7).** Audits `<entidad>.archive` / `.restore` con ids, enums y conteos (`ArchiveAuditPayload` `.strict()`:
+  una clave con texto libre revierte la escritura). El `patientFile.delete` con el nombre del archivo se fue; el audit de
+  **descarga** todavía lo lleva (previo a BC4, ARC-FILE-H2, decide Martin). `patient.portal.unlink` / `.relink` llevan el
+  `userId` (es un id). La lista de Archivos muestra nombre de archivo y paciente al autor o custodio aunque haya perdido
+  `full` (ZA-6, decide Martin); restaurar y bajar sí lo exigen.
+- **Únicos parciales (M35).** DNI crudo, nombre de la obra social y las 2 claves de excepción cuentan solo vivos. Restaurar
+  con un vivo repetido da copy (nunca 500) y la base sigue siendo la barrera (prod conecta con BYPASSRLS).

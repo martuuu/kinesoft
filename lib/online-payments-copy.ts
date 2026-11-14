@@ -156,7 +156,7 @@ export const BOOKING_MONEY_COPY = {
 export const ONLINE_COLLECT_COPY = {
   mercadoPagoLocked: "Este turno se pagó por Mercado Pago: el cobro no se cambia a mano.",
   mercadoPagoInFlight: "Hay un pago de Mercado Pago en proceso: esperá a que se resuelva.",
-  deleteWithOnlineCharge: "Este turno tiene un cobro online: cancelalo en lugar de borrarlo.",
+  deleteWithOnlineCharge: "Este turno tiene un cobro online: cancelalo en vez de archivarlo.",
 } as const;
 
 // ── Links de pago (C-TP9, literales) ────────────────────────────────────────────────────────────────────────────────

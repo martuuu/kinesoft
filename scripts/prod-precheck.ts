@@ -11,13 +11,16 @@
  *      `bc_import_pacientes` (BC1, 12-nov; M29 reservada), M31 `bc_ejercicios` (F1, 13-nov), M32 `bc_hc_por_registro`
  *      (BC2, 14-nov: HC por registro; con el MENSAJE A TMP entre el `--pre` y el backup, con los números de R2) y M33
  *      `bc_cargos_ausencia` (BC3, 15-nov: cargos por ausencia + 4B; fuera del horario del turnero, con `pre.M33.liveHolds`
- *      = 0, anotando `pre.M33.f2Deferred` para el `--post`); MIGRACIONES-RUNBOOK «M25 en prod» … «M33 en prod». La que ya
- *      se aplicó con un push anterior sale «ya aplicada» y sus prechecks SKIP; las que siguen pendientes van juntas, en
- *      orden (M25 → M26 → M27 → M28 → M30 → M31 → M32 → M33).
+ *      = 0, anotando `pre.M33.f2Deferred` para el `--post`), M34 `bc_archivados` + M35 `bc_archivados_unicos` (BC4,
+ *      16-nov: Archivados; juntas y fuera del horario del turnero, con `pre.M35.oldUniques` y `pre.M35.collisions` = 0; si
+ *      M35 cae por lock, M34 queda y se reintenta solo M35); MIGRACIONES-RUNBOOK «M25 en prod» … «M34+M35 en prod». La que
+ *      ya se aplicó con un push anterior sale «ya aplicada» y sus prechecks SKIP; las que siguen pendientes van juntas, en
+ *      orden (M25 → M26 → M27 → M28 → M30 → M31 → M32 → M33 → M34 → M35).
  *   2. `--post` → push. `--booking-relfilenode=<el que imprimió el --pre>` es opcional: ni M25, ni M26, ni M27, ni M28,
- *      ni M30, ni M31, ni M32, ni M33 reescriben "Booking" (M26 y M28 le agregan FKs entrantes; M27, 2 columnas NULL sin
- *      DEFAULT; M30, un trigger; M32, un índice parcial; M33, 9 columnas NULL sin DEFAULT, 3 CHECK, 2 parciales y el segundo
- *      trigger). `--f2-deferred=<el pre.M33.f2Deferred del --pre>` es opcional: `post.M33.f2Backfill` compara el total del
+ *      ni M30, ni M31, ni M32, ni M33, ni M34, ni M35 reescriben "Booking" (M26 y M28 le agregan FKs entrantes; M27, 2
+ *      columnas NULL sin DEFAULT; M30, un trigger; M32, un índice parcial; M33, 9 columnas NULL sin DEFAULT, 3 CHECK, 2
+ *      parciales y el segundo trigger; M34, 2 columnas NULL y un CHECK NOT VALID; M35, el VALIDATE de ese CHECK).
+ *      `--f2-deferred=<el pre.M33.f2Deferred del --pre>` es opcional: `post.M33.f2Backfill` compara el total del
  *      backfill 4B (sin él, solo verifica que cada marca salga del audit). El `--post` de M32/M33 va INMEDIATAMENTE después
  *      del deploy: `post.M32.backfill` y `post.M33.f2Backfill` comparan contra lo que existía al aplicar cada una.
  *   3. `--roles` (CF4 OPS, plan §31.6): solo los roles de base (`kinesoft_app` / `kinesoft_service`: atributos, GRANTs

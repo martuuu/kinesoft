@@ -23,7 +23,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { deleteException, upsertException } from "@/lib/practitioner-schedule";
+import { archiveException, upsertException } from "@/lib/practitioner-schedule";
 import { mpCreatePreference, type MpAccountRef } from "@/lib/mp-connect/account-client";
 import { HOLDS_COPY } from "@/lib/online-payments-copy";
 import {
@@ -348,12 +348,12 @@ describe.skipIf(!RUN)("[CF5-EXC] excepciones del día frente a reservas en pasar
       expect(tw.ok).toBe(true);
       expect(await bookingStatus(hold)).toBe("PENDING");
 
-      const warn = await deleteException(own.data.id, { cancelPaymentHolds: false });
+      const warn = await archiveException(own.data.id, { cancelPaymentHolds: false });
       expect(warn).toMatchObject({ ok: false, error: HOLDS_COPY.warn(1), needsHoldConfirm: true, paymentHolds: { count: 1 } });
       expect((await exceptionsOfDay()).length).toBe(2);
       expect(await bookingStatus(hold)).toBe("PENDING");
 
-      const ok = await deleteException(own.data.id, { cancelPaymentHolds: true });
+      const ok = await archiveException(own.data.id, { cancelPaymentHolds: true });
       expect(ok).toMatchObject({ ok: true, data: { paymentHolds: { cancelled: 1, inFlight: 0 } } });
       expect((await exceptionsOfDay()).map((e) => e.practitionerId)).toEqual([null]);
       expect(await bookingStatus(hold)).toBe("CANCELLED");
@@ -370,7 +370,7 @@ describe.skipIf(!RUN)("[CF5-EXC] excepciones del día frente a reservas en pasar
         ranges: [{ startMin: 540, endMin: 720, locationId }],
       });
       if (!tw.ok) throw new Error(tw.error);
-      const r = await deleteException(tw.data.id, { cancelPaymentHolds: false });
+      const r = await archiveException(tw.data.id, { cancelPaymentHolds: false });
       expect(r).toMatchObject({ ok: true, data: { paymentHolds: { cancelled: 0, inFlight: 0 } } });
       expect(await bookingStatus(hold)).toBe("PENDING");
     });

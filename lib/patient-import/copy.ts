@@ -280,7 +280,8 @@ export const IMPORT_UNDO_COPY = {
   reimportReactivates:
     "Si volvés a importar el mismo archivo, estos pacientes se reactivan en vez de duplicarse.",
   dniBlocksManual:
-    "Un paciente con «Import deshecho» sigue ocupando su DNI: si lo querés cargar a mano, restauralo desde Archivados.",
+    // INT-W2-H1: desde M35 el DNI único es parcial de vivos, así que un archivado ya no bloquea el alta manual.
+    "Un paciente con «Import deshecho» queda en Archivados: para recuperarlo, restauralo desde ahí (si lo cargás a mano, se crea otro).",
 } as const;
 
 /** Motivos por los que un paciente se mantuvo al deshacer (códigos de `PatientImportRow.keptReasons`). */

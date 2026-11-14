@@ -51,7 +51,8 @@ export const tenantDiagnosisArea: ArchiveArea<"tenantDiagnosis"> = {
         kind: "tenantDiagnosis",
         id: r.id,
         title: r.title,
-        subtitle: r.code,
+        // ZB-13: dice de dónde es (ver `lib/archived/condition.ts`).
+        subtitle: [r.code, "De Mis fichas"].filter(Boolean).join(" · "),
         archivedAt: r.archivedAt.toISOString(),
         archivedByName: r.byName,
         canRestore: true,

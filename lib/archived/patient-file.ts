@@ -20,10 +20,8 @@
  * PHI (C-ARC7): el título es el nombre del archivo y el subtítulo el del paciente, solo para quien lo cargó o su
  * custodio (los mismos que lo ven en el perfil). El audit lleva solo `{ patientId }`.
  *
- * Ciclo de imports (a propósito, ver ARC-FILE-H1): `lib/archive-internal.ts` importa esta área para `AREAS` y esta área
- * importa de él `restoreStamp`/`auditArchiveInTx`/`archivePageSql`, que se usan solo DENTRO de las funciones (nunca al
- * cargar el módulo). Por eso quien importe esta área tiene que importar ANTES `@/lib/archive-internal` (lo hace
- * `lib/files.ts`): si el área entra primero, `AREAS` se arma con `patientFileArea` todavía sin inicializar.
+ * Sin ciclo de carga (INT-W2-H5): el núcleo carga las áreas con `import()` en `archiveAreaFor(kind)`, así que el orden de
+ * los imports ya no importa (el «ORDEN A PROPÓSITO» de ARC-FILE-H1 quedó de más y ZF1 lo sacó).
  */
 import "server-only";
 import { revalidatePath } from "next/cache";

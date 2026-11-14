@@ -20,7 +20,7 @@ import { useToast } from "@/components/ui/toast";
 import { repairCreatePractitioner, repairDeleteAuthOrphan } from "@/lib/platform-users";
 import { usePlatformAction } from "@/components/plataforma/reauth-modal";
 import type { HealthDetector, PlatformHealthReport } from "@/lib/platform-health-logic";
-import { useSyncEmail } from "@/components/plataforma/users/user-actions";
+import { useSyncEmail } from "@/components/plataforma/users/use-sync-email";
 import {
   HEALTH_DETECTORS,
   UNAVAILABLE_COPY,

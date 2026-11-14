@@ -28,7 +28,7 @@ import {
   createBooking,
   updateBooking,
   setBookingStatus,
-  deleteBooking,
+  archiveBooking,
   setBookingCopagoPaid,
   markReceptionAction,
   listAgendaBookings,
@@ -345,7 +345,7 @@ describe.skipIf(!RUN)("S12 · sincronía turno → sesión", () => {
 
   it("deleteBooking de un turno de plan → rechazo literal", async () => {
     const p = await createPlan(db, T, { sessions: 1, bookings: 1 });
-    const r = await deleteBooking(p.bookingIds[0], await ver(p.bookingIds[0]));
+    const r = await archiveBooking(p.bookingIds[0], await ver(p.bookingIds[0]));
     expect(r).toEqual({ ok: false, error: "Este turno es de un plan: cancelalo y la sesión queda sin turno" });
     expect(await db.booking.count({ where: { id: p.bookingIds[0] } })).toBe(1);
   });
@@ -468,7 +468,7 @@ describe.skipIf(!RUN)("S12 · sincronía turno → sesión", () => {
     expect((await setBookingStatus(b, "CONFIRMED", await ver(b), FORCE)).ok).toBe(true);
     expect((await booking(b)).copagoCents).toBeNull();
     expect((await updateBooking({ id: b, scheduledFor: nextSlot().toISOString(), expectedUpdatedAt: await ver(b), ...FORCE })).ok).toBe(true);
-    expect((await deleteBooking(b, await ver(b))).ok).toBe(true);
+    expect((await archiveBooking(b, await ver(b))).ok).toBe(true);
   });
 
   // ── Secretaria (contrato C8: el gate vive en el core) ─────────────────────

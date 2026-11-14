@@ -39,7 +39,7 @@ import type { PrismaClient } from "@prisma/client";
 import {
   createBooking,
   createBookingsBatch,
-  deleteBooking,
+  archiveBooking,
   listAgendaBookings,
   listBookingsInRange,
   updateBooking,
@@ -599,7 +599,7 @@ describe.skipIf(!RUN)("BC2 R-AG · turnos (C-HCR9) con la matriz de 15 actores",
       ["secretary", BOOKING_ARCHIVE_CLINICAL_ERROR, CLINICAL_RELINK_ERROR],
     ] as const) {
       await m.asActor(a);
-      const del = await deleteBooking(b.id, await v());
+      const del = await archiveBooking(b.id, await v());
       expect(del, a).toEqual({ ok: false, error: deleteError });
       const rel = await updateBooking({ id: b.id, patientId: m.otherPatientId, expectedUpdatedAt: await v() });
       expect(rel, a).toEqual({ ok: false, error: relinkError });

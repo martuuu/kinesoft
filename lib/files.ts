@@ -47,7 +47,7 @@
  *     `patientFile.archive` con solo `{ patientId }` en la misma tx. NO toca Storage: el `deleteMany` viejo borraba
  *     primero el objeto y, si el DELETE fallaba (FK de un grant, solo lectura, carrera), quedaba la fila sin estudio.
  *     Mismo gate que el borrado (autor o custodio, `patientFileGateInTx` de `lib/archived/patient-file.ts`, que es
- *     también el de restaurar). `deletePatientFile` delega y queda `@deprecated` hasta ZF1;
+ *     también el de restaurar). El `deletePatientFile` deprecado salió en ZF1 ([ARC-G5]);
  *   - uno COMPARTIDO se archiva (D-HCR-7 resuelto, D-ARC-5): los grants FILE quedan vivos, pero cada lector de acá
  *     filtra `archivedAt IS NULL`, así que ni el destinatario ni el autor lo ven ni lo bajan hasta que se restaura;
  *   - archivado = no se descarga (`getDownloadUrl` → «Archivo no encontrado.», sin firmar ni auditar, D-ARC-6);
@@ -75,8 +75,6 @@ import { patientAccessFor } from "@/lib/visibility";
 import { clinicalWriteError } from "@/lib/patient-access-internal";
 import { fileVisibleSql, loadClinicalScope } from "@/lib/clinical-visibility-internal";
 import { displayMemberName } from "@/lib/display-name";
-// ORDEN A PROPÓSITO (ARC-FILE-H1): el núcleo ANTES que el área. `lib/archive-internal.ts` importa el área para `AREAS`
-// y el área importa del núcleo; si el área entrara primero, `AREAS` se armaría con `patientFileArea` sin inicializar.
 import { archiveStamp, auditArchiveInTx } from "@/lib/archive-internal";
 import {
   listArchivedFilesOfPatientInTx,
@@ -371,15 +369,6 @@ export async function archivePatientFile(id: string): Promise<ActionResult<Archi
   if (!out.ok) return out;
   revalidatePath(`/pacientes/${out.patientId}`);
   return { ok: true, data: out.data };
-}
-
-/**
- * @deprecated BC4: usar `archivePatientFile`. Queda hasta ZF1 (C-ARC6 (5)) para la UI vieja; archiva, nunca borra:
- * ni la fila ni el objeto de Storage (ni el audit `patientFile.delete` con el nombre del archivo).
- */
-export async function deletePatientFile(id: string): Promise<ActionResult> {
-  const r = await archivePatientFile(id);
-  return r.ok ? { ok: true, data: undefined } : r;
 }
 
 /**

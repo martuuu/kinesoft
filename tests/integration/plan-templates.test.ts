@@ -17,11 +17,10 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import {
   createPlanTemplate,
-  deletePlanTemplate,
+  setPlanTemplateArchived,
   getPlanTemplate,
   getTemplatePrefill,
   listPlanTemplates,
-  setPlanTemplateArchived,
   updatePlanTemplate,
 } from "@/lib/plan-templates";
 import { previewPlan } from "@/lib/plans";
@@ -225,7 +224,7 @@ describe.skipIf(!RUN)("[P3-S17t] plantillas en el server", () => {
       expect((await getTemplatePrefill(id)).ok).toBe(false);
       expect((await updatePlanTemplate({ id, name: "pisada" })).ok).toBe(false);
       expect((await setPlanTemplateArchived(id, true)).ok).toBe(false);
-      expect((await deletePlanTemplate(id)).ok).toBe(false);
+      expect((await setPlanTemplateArchived(id, true)).ok).toBe(false);
       expect((await listPlanTemplates()).some((t) => t.id === id)).toBe(false);
       expect(await db.planTemplate.findUniqueOrThrow({ where: { id } })).toMatchObject({ archivedAt: null });
       expect((await db.planTemplate.findUniqueOrThrow({ where: { id } })).name).not.toBe("pisada");
@@ -377,7 +376,7 @@ describe.skipIf(!RUN)("[P3-S17t] plantillas en el server", () => {
         data: { tenantId: TGen.tenantId, authorId: TGen.practitionerId, name: "general", exerciseIds: [] },
       });
       asUser(TGen.userId);
-      expect((await deletePlanTemplate(row.id)).ok).toBe(false);
+      expect((await setPlanTemplateArchived(row.id, true)).ok).toBe(false);
       expect(await db.planTemplate.count({ where: { id: row.id } })).toBe(1);
     });
   });

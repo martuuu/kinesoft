@@ -311,7 +311,8 @@ export function ExceptionsEditor({
                   </button>
                   <button
                     type="button"
-                    style={{ ...linkBtn, color: "var(--danger-fg)" }}
+                    // BC4 ZB-11: neutro; el paso que cancela reservas («Archivar igual») sigue en rojo.
+                    style={{ ...linkBtn, color: "var(--navy-700)" }}
                     onClick={() => void onArchive(r)}
                     disabled={pending}
                     aria-busy={save.isBusy(`archive:${r.id}`) || undefined}

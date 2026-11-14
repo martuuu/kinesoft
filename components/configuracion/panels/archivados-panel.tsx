@@ -19,18 +19,21 @@
  * Restaurar va por `useSaveAction` (AGENTS §5) con `errorTo: "none"`: el choque de C-ARC5 («Hay otro paciente activo
  * con ese DNI…», «Ya hay otra excepción ese día: editala.») queda escrito debajo de SU fila, que sigue en la lista para
  * que el lector haga lo que dice el copy y vuelva a probar; un toast se iría antes de leerlo. Sin confirm: restaurar no
- * pierde nada (un turno vuelve CANCELLED, C-ARC10) y la fila desaparece de la vista.
+ * pierde nada (un turno vuelve CANCELLED, C-ARC10) y la fila desaparece de la vista. La excepción es el Equipo (ZB-9):
+ * devuelve el acceso y ocupa un lugar del plan, así que pregunta (`useConfirm` ANTES de `save.run`, CF5-ZF6-7).
  */
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { getArchivedSummary, listArchived, restoreArchived } from "@/lib/archive";
 import { ARCHIVE_COPY, type ArchiveKind, type ArchivedRow, type ArchivedSummary } from "@/lib/archive-types";
 import {
   ARCHIVADOS_COPY,
+  ARCHIVADOS_LIST_ID,
   EMPTY_ARCHIVADOS_LIST,
   appendArchivedPage,
   archivadosChips,
@@ -40,7 +43,9 @@ import {
   restoreErrorEffect,
   restoreRefOf,
   restoreSaveKey,
+  restoreMemberConfirm,
   restoredToast,
+  scrollListIntoViewOnNarrow,
   selectedArchivadosKind,
   type ArchivadosList,
 } from "./archivados-logic";
@@ -51,6 +56,7 @@ type Lists = Partial<Record<ArchiveKind, ArchivadosList>>;
 export function ArchivadosPanel({ readOnly = false, support = false }: { readOnly?: boolean; support?: boolean } = {}) {
   const toast = useToast();
   const save = useSaveAction();
+  const confirm = useConfirm();
   const [summary, setSummary] = useState<ArchivedSummary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [current, setCurrent] = useState<ArchiveKind | null>(null);
@@ -122,6 +128,7 @@ export function ArchivadosPanel({ readOnly = false, support = false }: { readOnl
 
   const onRestore = useCallback(
     async (row: ArchivedRow) => {
+      if (row.kind === "membership" && !(await confirm(restoreMemberConfirm(row.title)))) return;
       const key = restoreSaveKey(row.kind, row.id);
       setRowErrors((prev) => (key in prev ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== key)) : prev));
       const out = await save.run(() => restoreArchived(restoreRefOf(row)), {
@@ -156,7 +163,7 @@ export function ArchivadosPanel({ readOnly = false, support = false }: { readOnl
       }
       if (out.kind === "thrown") setRowErrors((prev) => ({ ...prev, [key]: out.error }));
     },
-    [save, toast, reload]
+    [save, toast, reload, confirm]
   );
 
   return (
@@ -180,6 +187,7 @@ export function ArchivadosPanel({ readOnly = false, support = false }: { readOnl
       onSelect={(k) => {
         setCurrent(k);
         setListError(null);
+        scrollListIntoViewOnNarrow();
       }}
       onLoadMore={() => {
         if (kind && list.nextCursor) void loadPage(kind, list.nextCursor);
@@ -302,7 +310,7 @@ export function ArchivadosView({
       </Card>
 
       {kind && (
-        <Card className={styles.card} aria-busy={!list.loaded || undefined}>
+        <Card id={ARCHIVADOS_LIST_ID} className={styles.card} aria-busy={!list.loaded || undefined}>
           {listError ? (
             <>
               <p role="alert" className={styles.rowError}>

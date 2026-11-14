@@ -33,7 +33,7 @@ import {
   createInvitation,
   listTeamMembers,
   reactivateMember,
-  removeMember,
+  archiveMember,
   resendInvitation,
   revokeInvitation,
   sendMemberPasswordReset,
@@ -263,7 +263,7 @@ describe.skipIf(!RUN)("[CT-K2] «Co-titular»: lo del Titular salvo el principal
       expect(await changeMemberRole(w.owner.membershipId, "PRACTITIONER"), actor).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
       expect(await changeMemberRole(w.owner.membershipId, "ADMIN"), actor).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
       expect(await suspendMember(w.owner.membershipId), actor).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
-      expect(await removeMember(w.owner.membershipId), actor).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
+      expect(await archiveMember(w.owner.membershipId), actor).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
       expect(await sendMemberPasswordReset(w.owner.membershipId), actor).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
       await expect(transferOwnership(w.pro.membershipId), actor).rejects.toBeInstanceOf(ForbiddenError);
       await expect(transferOwnership(w.coOwner.membershipId), actor).rejects.toBeInstanceOf(ForbiddenError);
@@ -304,7 +304,7 @@ describe.skipIf(!RUN)("[CT-K2] «Co-titular»: lo del Titular salvo el principal
     expect(await reactivateMember(w.pro2.membershipId)).toEqual({ ok: true, data: undefined });
     expect(await w.mem(w.pro2.userId)).toMatchObject({ disabledAt: null });
     // BC4 (C-ARC11): «Quitar» archiva y devuelve ArchiveDone; la fila queda archivada.
-    expect(await removeMember(w.sec.membershipId)).toMatchObject({ ok: true, data: { kind: "membership", id: w.sec.membershipId } });
+    expect(await archiveMember(w.sec.membershipId)).toMatchObject({ ok: true, data: { kind: "membership", id: w.sec.membershipId } });
     expect((await db.membership.findUniqueOrThrow({ where: { id: w.sec.membershipId } })).archivedAt).toBeInstanceOf(Date);
 
     // Cupo: el mismo que para el Titular (lleno → copy del plan, sin escribir). Los cupos a medida rigen solo en Libre
@@ -345,12 +345,12 @@ describe.skipIf(!RUN)("[CT-K2] «Co-titular»: lo del Titular salvo el principal
     }
     expect(await changeMemberRole(w.coOwner2.membershipId, "ADMIN")).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
     expect(await suspendMember(w.coOwner2.membershipId)).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
-    expect(await removeMember(w.coOwner2.membershipId)).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
+    expect(await archiveMember(w.coOwner2.membershipId)).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
 
     asUser(w.admin.userId);
     expect(await changeMemberRole(w.coOwner.membershipId, "ASSISTANT")).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
     expect(await suspendMember(w.coOwner.membershipId)).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
-    expect(await removeMember(w.coOwner.membershipId)).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
+    expect(await archiveMember(w.coOwner.membershipId)).toEqual({ ok: false, error: PRINCIPAL_ONLY_MESSAGE });
     for (const u of [w.coOwner.userId, w.coOwner2.userId]) {
       expect(await w.mem(u)).toMatchObject({ role: "PRACTITIONER", grantCoOwner: true, disabledAt: null, grantSettings: false });
     }

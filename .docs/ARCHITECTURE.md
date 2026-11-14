@@ -409,7 +409,7 @@ tabla `EmailLog` (`tenantId` nullable, RLS ENABLE + FORCE). Orden para prod en M
   clínico crea el `Practitioner` con agenda; bajar con turnos futuros o pacientes asignados se rechaza con conteo),
   `suspendMember`/`reactivateMember` (`Membership.disabledAt`; suspender anula las invitaciones pendientes a ese email;
   nadie suspende al OWNER ni a sí mismo), `sendMemberPasswordReset` (mail `admin_password_reset`, quien lo pide nunca
-  ve el link) y `removeMember`. El panel muestra el estado del último envío desde `EmailLog`.
+  ve el link) y `archiveMember` (BC4: archiva y deshabilita, ADR-050; `removeMember` ya no existe). El panel muestra el estado del último envío desde `EmailLog`.
 
 ### Roles y `Actor.practitionerId` nullable (IAM-4a)
 
@@ -666,7 +666,7 @@ booking. Only the plan engine writes the link (ES2b, ADR-001; AUDIT §5.38).
   `Booking` rows — **not** a plan).
 - **Sobreturno** is `Booking.isOverbooked` since B-pre (backfilled from the
   `[SOBRETURNO]` notes prefix, which writers keep adding until the contract).
-- **Edit/delete**: `updateBooking` / `deleteBooking` / `setBookingStatus`,
+- **Edit/archive**: `updateBooking` / `archiveBooking` (BC4: reemplaza a `deleteBooking`, ADR-050) / `setBookingStatus`,
   all under `runWithRls`, all guarded by `expectedUpdatedAt`
   (optimistic concurrency) so a stale drawer can't mutate a changed row.
 
@@ -1193,7 +1193,7 @@ See §Agenda profesional y catálogo (B-pre). Adjusts the plan's §11.3.
       `OnlineCharge`; relock si el turno efectivo cambió (2 reintentos, después 503).
     - **`createTimeBlock` / `applyDayLock`:** cupo (scope) → [sala] → sedes compartido → `Booking` id asc
       (`cancelBookingsInTx`) → UPDATE `OnlineCharge`.
-    - **`upsertException` / `deleteException`** (nuevo): **cupo (scope)** → sedes compartido → `room-schedule` →
+    - **`upsertException` / `archiveException`** (BC4: reemplaza a `deleteException`): **cupo (scope)** → sedes compartido → `room-schedule` →
       `schedexc` → `Booking` → `OnlineCharge`. Antes no tomaba el cupo y no se serializaba con el webhook.
     - **`/pagar` con la reserva bloqueada:** `Booking` → `OnlineCharge` (sin cupo: cancelar libera).
     Carreras `[CF5-RACE*]` en `tests/integration/cf5-races.test.ts`, en los tres roles.
@@ -3461,8 +3461,9 @@ esto puede pisar una ficha cargada ni borrar en forma definitiva.
 - **Un paciente por DNI normalizado.** `patient_dni_norm()` (IMMUTABLE, sin `SET` para que sea inlinable) y el único de
   expresión parcial `(tenantId, patient_dni_norm(documentId)) WHERE archivedAt IS NULL`: «30.123.456» y «30123456»
   chocan; un archivado libera. Toda búsqueda por DNI usa esa función; el P2002 de cualquiera de los dos únicos de DNI dice
-  «Ya existe un paciente con ese DNI en este consultorio (puede estar en Archivados).». El único crudo
-  `Patient_tenantId_documentId_key` **queda** hasta BC4 (D-IMP-5). El alta manual, la edición y el turnero guardan el DNI
+  «Ya existe un paciente con ese DNI en este consultorio.» (enmienda de BC4: sin «puede estar en Archivados», los
+  archivados ya no chocan). El único crudo pasó a parcial de vivos en M35 (`Patient_tenantId_documentId_live_key`, D-IMP-5
+  cerrado por BC4, ADR-050). El alta manual, la edición y el turnero guardan el DNI
   normalizado; editar una ficha con el mismo DNI en otro formato no lo reescribe (REV-W2-1).
 - **Contacto no único (C-IMP8, decisión 3).** DROP de `Patient_tenantId_email_key` y `_phone_key` (excepción aprobada a
   «todo aditivo», de una vía en cuanto dos fichas compartan contacto); quedan índices comunes. El turnero guarda el
@@ -3546,7 +3547,8 @@ migración.
   `Condition` ni títulos de plan (guard estático `[REP-C1]`). Nombres con `lib/patient-short-name.ts`; el teléfono, solo en
   «para reactivar». Así BC2 no toca estos archivos.
 - **Archivados (C-REP4).** `Patient.archivedAt IS NULL` en turnos, pacientes y listas; cada turno pasa por
-  `reportBookingBaseSql` (el único punto que editará BC4). Desde DEC (13-nov) también la plata: (a) y (d) los excluyen.
+  `reportBookingBaseSql`, el punto por el que Archivados alcanza a Reportes: desde BC4 (punto 3) los turnos archivados
+  salen por `notLapsedPublicHoldSql` (D-ARC-23, ADR-050). Desde DEC (13-nov) también la plata: (a) y (d) los excluyen.
 - **Una tx por bloque.** `runReportBlockTx` (`lib/reports/report-tx-internal.ts`): `SET LOCAL statement_timeout = '5s'`,
   tope de tx 15 s, 57014/P2028 → «tardó demasiado» con «Reintentar» en ese bloque solo; log `reports.block_failed` sin
   PHI. La página arranca los 4 loaders en paralelo y cada `<Suspense>` espera el suyo; sin `unstable_cache` (hay PHI).
@@ -3569,8 +3571,8 @@ migración.
   y el script bloquea por grupo `workspace` ≤ 180 + crecimiento > 10 %; no hay grupo propio de una sola ruta.
 
 **Consecuencias.** Las cancelaciones tardías y los cargos entraron con BC3 (Reportes+, enmienda de C-REP2 y C-REP7 en
-ADR-048). Un turno borrado desaparece de los
-reportes hasta BC4 (D-REP-3). La Secretaria baja el Excel sin la hoja de plata y con «Por cobrar» en conteos (D-REP-K3).
+ADR-048). Un turno archivado no cuenta en los
+reportes (D-REP-3 enmendado por BC4, D-ARC-23). La Secretaria baja el Excel sin la hoja de plata y con «Por cobrar» en conteos (D-REP-K3).
 
 ### Módulos nuevos de BC1
 
@@ -3667,7 +3669,7 @@ catálogo global de Plataforma y su policy `FOR SELECT USING (true)` filtraría 
 
 **Consecuencias.** Un link reenviado lo lee cualquiera (por diseño, sin identidad) y la vista previa queda en el chat
 aunque se revoque: el cajón lo avisa. Un ejercicio global compartido por link muestra la media del catálogo (EJ-PUB-H1,
-aceptado: no es PHI). Al borrar un consultorio quedan objetos en Storage hasta BC4. El export del consultorio suma las
+aceptado: no es PHI). Al borrar un consultorio quedan objetos en Storage (BC4 no purga nada: D-ARC-13). El export del consultorio suma las
 columnas nuevas de `Exercise` pero no las fotos ni las miniaturas OG (F1b, decisión 7). ZA-5 aplicado en DEC; EJ-MIG-H1
 (CHECK «revocado ⇒ sin link») va en **M32** (W0 de BC2, con su precheck), decisión 2 de Martin. **Hecho en DEC (F1b
 parcial):** OG con foto siempre, paleta del consultorio en `/e/` y en su OG, flechas del lightbox en los extremos.
@@ -3769,8 +3771,8 @@ confirma**. Cierra EV2-D7 (visibilidad por registro) y a6 (atender un paciente a
   (`applyActiveDiagnosisInTx`) hacen upsert del resumen del autor (el del custodio, si enmienda el custodio). El resumen
   nunca se borra (vaciar = NULL).
 - **Autor de archivos (M32).** `PatientFile.authorPractitionerId` (FK compuesta): al subir, el profesional de quien
-  sube. Borrar = autor o custodio; un archivo compartido (aun con el grant ya revocado) no se borra en duro: «Se
-  compartió: queda en la historia clínica» (D-HCR-7; lo resuelve Archivados, BC4). `listPatientFiles` es UNA `$queryRaw`
+  sube. Archivar = autor o custodio; desde BC4 un archivo compartido **se archiva** y sus grants quedan vivos e invisibles
+  hasta restaurarlo (D-HCR-7 resuelto, ADR-050). `listPatientFiles` es UNA `$queryRaw`
   con `fileVisibleSql`, autor y «ya compartido» (C-HCR3).
 - **Planes y suplente (C-HCR6, M32).** Lo **clínico** del plan (notas del plan, notas, dolor y esfuerzo de las
   sesiones, notas de ejercicio) lo ve y escribe el **equipo**: responsable (o el a cargo si el plan es legacy) ∪ grants
@@ -3828,7 +3830,8 @@ confirma**. Cierra EV2-D7 (visibilidad por registro) y a6 (atender un paciente a
 - Entre `db:prod:deploy` y el push, el código viejo sigue escribiendo `PatientShare` y `Patient.notes/diagnosis*`: deploy,
   `--post` y push van **en la misma ventana** (HCR-MIG-H5). Rollback de código seguro (el viejo ignora lo nuevo), pero
   pierde de vista los grants y resúmenes creados después.
-- Archivos sin autor (rama NULL del backfill) solo en el export hasta una custodia o BC4.
+- Archivos sin autor (rama NULL del backfill) solo en el export hasta una custodia (Archivados lista por autor o
+  custodio: BC4 no los cambia).
 - Quedan para una tanda *contract*: borrar `Patient.notes/diagnosis*`, `PatientShare` y `setPatientShares` /
   `getPatientShareList` (sin llamador desde W3, INT-W3-H2). El guard en la base contra reescribir el autor **no
   entró en M33** (§H-2 de BC3). El bloque está listo para una M33b si Martin lo pide (W0-REV-1).
@@ -3854,8 +3857,7 @@ confirma**. Cierra EV2-D7 (visibilidad por registro) y a6 (atender un paciente a
 
 Bloque C, tanda BC3 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.2, decisiones 15-18, 29 y 31-34,
 y §34.6). Rama `dev-bloque-c`: `31e1275` (W0, **M33** `bc_cargos_ausencia`) → `a4c109c` (W1, núcleo) → `61cd1c6` (W2,
-server por área) → `1df2f1d` (W3, UI) → W4 (E2E y bundle) + Z (ZA, ZB, ZF1, ZF2, ZG y DOC), **sin commit** al escribir
-esto, **sin push**. El diseño tiene el SQL literal de M33, los contratos C-AUS1..10, C-4B y C-REP+ (literales), los
+server por área) → `1df2f1d` (W3, UI) → `73b8e7f` (W4 + Z: E2E y bundle, ZA, ZB, ZF1, ZF2, ZG y DOC), **sin push**. El diseño tiene el SQL literal de M33, los contratos C-AUS1..10, C-4B y C-REP+ (literales), los
 defaults D-AUS-1..22 y D-4B-1..9, las enmiendas E1-E15 y las preguntas §H: `wip-20/bc-design-aus.md`. Los hallazgos, los
 defaults y las decisiones abiertas están en AUDIT [«Ronda BC3»](AUDIT.md#ronda-bc3).
 
@@ -3932,8 +3934,8 @@ ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Mar
   - `amountCents`, `depositAppliedCents`, `ruleId`, y `patientId` / `practitionerId` como instantáneas inmutables;
     `paidChargeId`.
   - Un cargo vivo por turno (único parcial). La FK compuesta va al `Booking` **del mismo paciente**. Cambiar el paciente o
-    borrar un turno con cargo da 23503: `updateBooking` lo mapea por `BookingFee_` y `deleteBooking` suma `has-fee` en
-    la misma sentencia.
+    borrar un turno con cargo daba 23503: `updateBooking` lo mapea por `BookingFee_`; desde BC4 el turno no se borra y
+    `archiveBooking` rechaza uno con cargo por la misma guarda (`has-fee`) en la misma sentencia.
   - `booking_fee_guard`:
     - monto, regla y seña aplicada son inmutables;
     - solo deja las transiciones válidas: PENDING → PAID (MANUAL u ONLINE); PENDING → WAIVED (manual o reactivated);
@@ -4119,6 +4121,173 @@ ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Mar
 | `components/configuracion/panels/{absence-fee-card,practitioner-policy-editor}.tsx` | «Cargo por ausencia» y «Por profesional» en Configuración y «Mi agenda» |
 | `tests/integration/aus-*.test.ts` · `tests/e2e/aus-{staff,portal,4b}.spec.ts` | M33, núcleo, plata, carreras, portal, MP, 4B, Reportes+, ZA y E2E |
 
+## BC4 (14-nov-2026): Archivados («en la app nada se borra en duro»)
+
+Bloque C, tanda BC4 (plan §34.8 y §34.9, `wip-20/anexo-bloque-c-archivados.md`). Rama `dev-bloque-c`: `b1ca7f9` (W0,
+**M34** `bc_archivados` + **M35** `bc_archivados_unicos`) → `3e7429e` (W1, núcleo) → `b0daf16` (W2, server por área) →
+`211dc02` (W3, UI) → W4 (E2E y perf) + Z (ZA, ZB, ZF1, ZF2, ZG y DOC), sin commit al escribir esto, **sin push**. Con BC4
+el **Bloque C queda completo** en `dev-bloque-c`. El diseño tiene el SQL literal, los contratos C-ARC1..12 (literales), los
+defaults D-ARC-1..25, los riesgos §G y las preguntas §H: `wip-20/bc-design-arc.md`. Los hallazgos, los defaults y las
+decisiones abiertas están en AUDIT [«Ronda BC4»](AUDIT.md#ronda-bc4).
+
+### ADR-050 — Archivados (status: ACCEPTED, BC4, 14-nov-2026)
+
+**Contexto.** Decisión de Martin (§34.8): **en la app nada se elimina en forma definitiva**. Hasta BC3, «Eliminar» borraba
+en duro turnos, archivos, servicios, obras sociales, diagnósticos propios, plantillas, excepciones, miembros del equipo y,
+en el portal, la cuenta del paciente quedaba como un pedido a soporte (G3 / D-PP-20). Prod está viva: un borrado por error
+de la Secretaria no se puede deshacer y la HC tiene que conservarse (Ley 26.529).
+
+**Decisión.**
+- **Helper único (C-ARC1).** `lib/archive-types.ts` (client-safe: `ARCHIVE_KINDS` con 11 tipos, zod `ArchiveRef`,
+  `ArchiveAuditPayload` `.strict()`, DTO `ArchivedRow`), `lib/archive-copy.ts` (`ARCHIVE_COPY`, sin imports, para que la UI
+  no arrastre zod: W3-REV-1 / INT-W3-H1), `lib/archive-logic.ts` (gates y `restoreConflictCopy`, puros),
+  `lib/archive-internal.ts` (`server-only`: `archiveStamp`, `restoreStamp`, `auditArchiveInTx`, `archivePageSql`,
+  `archiveAreaFor`) y `lib/archive.ts` (`"use server"`: `getArchivedSummary`, `listArchived`, `restoreArchived`). Cada tipo
+  tiene su área en `lib/archived/<kind>.ts` (`countSql`, `listInTx`, `restore`).
+  - Archivar y restaurar escriben **solo** con `archiveStamp`/`restoreStamp`, auditan con `auditArchiveInTx` en la misma
+    tx y llevan CAS (`updatedAt`, o `archivedAt IS NULL` / `= expectedArchivedAt`). Un CAS con 0 filas es «no
+    encontrado», nunca «ok» (W0-REV-2: bajo `kinesoft_app` una fila ajena da 0 filas sin error).
+  - Restaurar limpia `archivedAt`, `archivedByUserId` y `archivedReason` en el **mismo** UPDATE.
+  - Las áreas se cargan con `import()` en `archiveAreaFor(kind)`: el núcleo no importa estático a sus áreas (el ciclo
+    colgaba la suite unit y dejaba `AREAS.<kind>` en `undefined`, W2-REV-1 / INT-W2-H5).
+  - Desvíos del literal a favor del contrato (ARC-K-H5): `auditArchiveInTx` recibe además `tenantId` y `actorId` (el audit
+    de Plataforma no tiene Actor de consultorio) y el payload suma `count`, `patientId`, `practitionerId`, `groupId` y
+    `userId`. Una clave con texto libre tira en la tx y revierte la escritura.
+- **Permisos por rol y por tipo (C-ARC2).** Ver y restaurar = el mismo gate que archivar, re-chequeado en la tx
+  (`archiveScopeFor`). Turnos: `agenda.operateAll` todos, si no los propios con `full` (cambia permisos: **la Secretaria
+  archiva** y un profesional ya no archiva turnos de colegas, ARC-BK-H3). Archivos: autor o custodio vivo; el Titular
+  **no** ve archivos ajenos (C-HCR2). Servicios: `tenant.admin` o los propios. Obras sociales: `tenant.admin`. Excepciones:
+  `schedule.configure` (el gate real; C-ARC2 decía `tenant.admin`, ARC-K-H2) o las propias. Equipo: `requireTeamManager`.
+  Ejercicios propios: el gate de `archiveOwnExercise` (sin autor, ARC-K-H3). Cuentas de pacientes: solo Plataforma
+  (`requirePlatformAdmin("user.disable")`, con step-up). Facturación no ve la pestaña. **Soporte: solo lectura** en
+  Archivados y sin archivar servicios, obras sociales ni excepciones (los `archive*` no son support-writable); sí archiva
+  miembros (`archiveMember` está en `SUPPORT_WRITABLE_ACTIONS`, ZA-7). Decide Martin.
+- **Vista (C-ARC3).** Pestaña «Archivados» en Configuración (`?tab=archivados`, antes de «Soporte»), panel `next/dynamic`
+  (+0 sentencias en `/configuracion`): `getArchivedSummary` = 1 tx y 1 sentencia (`UNION ALL` de los tipos permitidos),
+  cada página de `listArchived` = 1 sentencia, 50 por página, `archivedAt DESC, id DESC`. Chips con contador, «Cargar más»,
+  «Archivado el dd/mm por X», [Restaurar] o el motivo del bloqueo debajo de la fila. «Pacientes» es un link a
+  `/pacientes?filter=archived` (D-ARC-18). Los archivos también se ven al pie de Archivos del perfil y los ejercicios
+  compartidos revocados en «Compartidos antes». Restaurar a alguien del equipo pide confirm (ZB-9); el resto, no.
+- **Archivado = apagado (C-ARC4).**
+  - Turnos: `lib/booking-visibility.ts` (`notLapsedPublicHoldWhere` / `…Sql`, alias `bookingVisibleWhere` /
+    `bookingVisibleSql`) suma `archivedAt IS NULL`: los 18 lectores de prod que lo usan (agenda, Mes, ficha, portal,
+    búsqueda, export de turnos, Reportes, **Inicio**) excluyen archivados sin tocarse. Abrir por id un archivado (drawer,
+    `.ics`, link) da «Este turno está en Archivados» (al paciente, «Este turno fue cancelado.», ARC-BK-H6); toda escritura
+    sobre un archivado se rechaza (alta, edición, Recepción, `toggleBilling`, 4B `confirmInsurerPaidInTx`: ZA-2).
+  - Las CHECK de M34 garantizan turno ⇒ CANCELLED, obra social ⇒ inactiva, miembro y cuenta ⇒ deshabilitados.
+  - Servicios, condiciones, excepciones y archivos filtran `archivedAt: null` en cada lector de §0.4 del diseño;
+    `agenda-page-loader` carga todos los servicios y marca `archived` (si no, la agenda pintaría turnos sin nombre). Toda
+    alta (turno, turnero, plan, plantilla, servicio del profesional) rechaza un servicio archivado
+    (`ARCHIVE_COPY.serviceArchived`); mover o re-planificar un plan que ya lo tenía sigue andando (D-ARC-7).
+  - El export completo **incluye** los archivados con `archivedAt` / `archivedByUserId` y el rastro del portal
+    (`Patient.portalUnlinkedUserId`, pregunta abierta ARC-FILE-H3).
+- **Únicos parciales (M35).** El DNI crudo (`Patient_tenantId_documentId_live_key`), el nombre de la obra social
+  (`Insurer_tenantId_name_live_key`) y las dos claves de `ScheduleException` (`…_practitionerId_date_live_key`,
+  `…_tenantId_date_tenantwide_live_key`) pasan a **parciales de vivos** (`WHERE "archivedAt" IS NULL`): un archivado no
+  ocupa la clave. Quedan **totales** `Membership_userId_tenantId_key` (reinvitar reusa la fila) y `UserProfile_email_key`
+  (D-ARC-16). De una vía: apenas un archivado repita la clave de un vivo, los totales no se pueden recrear.
+- **Restaurar con choques (C-ARC5).** Siempre copy, nunca 500: DNI, nombre de obra social, diagnóstico propio, excepción
+  del mismo día, vencido («Ya pasó: no hace falta restaurarlo.»), equipo sin lugar (`checkSeatForJoinInTx`), domicilio
+  principal (baja el otro en la tx). `mapRestoreConflict` decide por nombre de índice, por `meta.target` (también el de
+  expresión `lower(btrim(title))` del owner, W2-REV-5) o, bajo `kinesoft_app` sin target, por el tipo que se restaura. Alta
+  de una obra social con el nombre de una archivada (y sin viva homónima, ZB-3): «Ya existe en Archivados: restaurala» con
+  [Restaurar].
+- **Turnos (C-ARC10).** `archiveBooking` reemplaza a `deleteBooking` con las mismas guardas (plan, evolución, cobro online,
+  cargo, pago, copago u OS cobrados: un turno archivable nunca tiene plata, así la paridad de §A-16 se mantiene). Un turno
+  vivo (todo lo que no estaba CANCELLED) pasa a **CANCELLED con `cancelSource = 'ARCHIVE'`** en el MISMO UPDATE que
+  `archivedAt` (lo permite `Booking_close_trail_check` de M33): nunca genera cargo ni cuenta como tardía, y sale el
+  `notify: "cancelled"` de siempre. Restaurar deja el turno CANCELLED («Quedó cancelado: si hace falta, reactivalo desde la
+  agenda.», ZB-2); reactivarlo es la acción de siempre. Sentencias: 7 contra las 11 del `deleteBooking` de antes (C-ARC10
+  pedía +0). En `/agenda` el toast no trae [Deshacer] (bundle, D-ARC-22); en el perfil sí, solo para un turno que ya estaba
+  cancelado (archivar uno vivo cancela y avisa: [Deshacer] no lo deshace, ZB-1 / ZF2-D1).
+- **Archivos sin tocar el bucket (C-ARC9).** Archivar nunca llama a `storageRemove`: el objeto queda en el bucket, sin URL
+  firmada (`getDownloadUrl` exige `archivedAt: null`) hasta restaurarlo. Un archivo compartido **se puede archivar**: los
+  grants quedan vivos pero nadie lo ve mientras está archivado (D-HCR-7 resuelto, D-ARC-5). `storageRemove` del bucket
+  `patient-files` queda solo en el rollback del alta y en `discardObject` (`[ARC-G4a/4b]`); el barrido del cron solo toca
+  `pending/`.
+- **Equipo (C-ARC11).** `archiveMemberInTx` reemplaza a `removeMemberInTx`: `archivedAt` + `disabledAt` +
+  `disabledReason='MANUAL'` (subir de plan no la reactiva) + `grantCoOwner=false`, cierra el reparto, anula las invitaciones
+  pendientes a ese email (ARC-TEAM-H4) y el Titular nunca se archiva. `restoreMemberInTx`: cupo, usuario no deshabilitado en
+  Plataforma, rol de antes **sin** «Co-titular» ni delegaciones, corta la custodia de su HC. La reinvitación limpia
+  `archivedAt` en el mismo update. Quitar desde Plataforma archiva; Plataforma no tiene «Restaurar miembro» (ARC-TEAM-H7).
+- **Cuenta del paciente (C-ARC8).** `lib/patient-account-archive-internal.ts` (canal service, userId **de la sesión**).
+  «Eliminar mi cuenta» (la fila conserva ese nombre por las instrucciones de Meta) hace la baja **en el acto**: archiva
+  `UserProfile` (`portal_self`, deshabilitada), `PatientUserProfile` y los domicilios vivos (`account`); desvincula cada
+  ficha con rastro (`portalUnlinkedUserId/At` + audit con el `userId`); borra los push (allowlist: dispositivos). Después
+  del commit: ban de Auth, revocación global de sesiones por la API admin (`authAdmin().signOut(jwt, "global")`, que no
+  toca cookies: ZA-5), y mail. La sesión de este navegador la cierra «Ir al inicio» (cerrarla dentro de la action hacía que
+  Next re-renderizara la ruta y el paciente cayera en el ingreso sin ver el aviso: ARC-E2E-H1). Si la cuenta es del equipo
+  de algún consultorio o superadmin, se rechaza. **La restaura solo Plataforma** a pedido («Restaurar cuenta», con 2FA):
+  devuelve los domicilios `account`, re-vincula las fichas vivas sin otra ficha de la cuenta en ese consultorio y devuelve
+  `{ relinked, skipped }`. Las fichas clínicas quedan en cada consultorio. `setPlatformUserDisabled(false)` rechaza una
+  cuenta archivada y, al habilitar, corta la custodia de su HC donde atiende (HCR-ZF1-H1 cerrado). Domicilios quitados:
+  «Domicilios quitados» en Ajustes del portal con [Restaurar].
+- **Guard estático (C-ARC6).** `tests/unit/arc-no-hard-delete.test.ts` escanea `lib/`, `app/` y `components/` sin
+  comentarios y por **nombre de modelo** (sale de `schema.prisma`): cero `.delete(` / `.deleteMany(` sobre los modelos
+  archivables, también anidados (`deleteMany: {…}`, `[ARC-G6]`); allowlist exacta `(archivo, modelo, motivo, n)` con
+  ratchet (no crece sin cambiar el test); `DELETE FROM` crudo solo para `"PortalOtpChallenge"`; `storageRemove` de
+  `patient-files` solo en el alta y `discardObject`; ningún export `delete*` de los tipos archivables ni `removeMemberInTx`
+  (`[ARC-G5]`, desde ZF1). Residual documentado: un delegado en variable o `tx[model]` no se detecta (W1-REV-2).
+  - **Allowlist (internos con motivo):** los reemplazos por edición (cobertura, contacto de emergencia, horario semanal,
+    especialidades, plan de diagnóstico), `sessionExercise` de `lib/sessions.ts` (quitar o sustituir **sin registro**;
+    con nota o estado ≠ PENDING se rechaza con «Este ejercicio tiene registro: marcalo con Skip y agregá el nuevo», y el
+    borrado lleva la precondición en el WHERE contra la carrera: ZA-1), `pushSubscription` ×3 de
+    `lib/web-push-internal.ts` (incluido el tope de dispositivos `:256`, ARC-G-H4), `exerciseImage` (reemplazo de asset),
+    Media y Categorías de Plataforma (`lib/tags-admin.ts`, `lib/exercise-media.ts`; D-ARC-19) y las purgas que ya
+    existían. Fuera del guard: `authAdmin().deleteUser` de reparación y compensación (ARC-G-H6).
+- **Retención: nunca se purga lo archivado (D-ARC-13).** Siguen solo las purgas que ya existían: OTP a los 2 días, PHI del
+  import a NULL, `pending/` de storage, credenciales de MP vencidas, push 404/410. Los objetos de archivos archivados se
+  quedan en el bucket. La supresión definitiva a pedido del titular (Ley 25.326) sigue por soporte, fuera de BC4 (§H-3).
+- **Audit (C-ARC7).** `<entidad>.archive` / `.restore` para los 11 tipos, en la tx, con payload de ids, enums y conteos
+  (nunca nombre del paciente, del archivo, DNI, servicio, diagnóstico ni texto libre). Se fueron `patientFile.delete` (con
+  el nombre del archivo), `planTemplate.delete` y el `byAdmin` de plantillas (ARC-CAT-H4). Cuenta:
+  `portal.account.archive` / `.restore` (`UserSecurityEvent`), `patient.portal.unlink { reason, userId }`,
+  `patient.portal.relink { userId }`, `platform.user.portal_restore`. El audit de **descarga** de un archivo sigue con el
+  nombre (previo a BC4, ARC-FILE-H2).
+
+**Enmiendas que trae BC4.**
+- **C-IMP1 (copy del DNI):** «Ya existe un paciente con ese DNI en este consultorio.» (sin «puede estar en Archivados»: los
+  archivados ya no chocan). El copy de «Import deshecho» que decía que seguía ocupando el DNI se corrigió (INT-W2-H1).
+- **D-IMP-5 cerrado:** el DNI crudo total pasó a parcial de vivos en M35 (no se borró). Para dos vivos casi siempre salta
+  el normalizado de M30 (más viejo); el crudo solo con textos que normalizan a NULL (ARC-MIG-H3).
+- **D-REP-3 y C-REP4 punto 3:** «el turno borrado desaparece de Reportes» pasa a «**el turno archivado no cuenta**»; entra
+  solo, por `notLapsedPublicHoldSql` dentro de `reportBookingBaseSql` (D-ARC-23). Caja e Inicio siguen contando a los
+  pacientes archivados (DEC-REP-1); Inicio deja de listar **turnos** archivados (ARC-VIS-H3, coherente: ya excluía
+  cancelados).
+- **D-HCR-7 resuelto:** un archivo compartido se archiva (antes: «Se compartió: queda en la historia clínica»).
+- **HCR-ZF1-H1 cerrado:** habilitar un usuario desde Plataforma corta la custodia de su HC.
+- **G3 / D-PP-20:** «Eliminar mi cuenta» deja de ser un pedido a soporte: la baja es inmediata, la cuenta queda archivada
+  y la recupera Plataforma. `/privacidad#eliminar-cuenta` cambió de texto **sin subir `LEGAL_VERSION`** (ARC-U-PORT-H3,
+  decide Martin).
+- **C-BO4 acotado (decide Martin):** soporte ya no archiva servicios, obras sociales ni excepciones (W3-REV-7 / ZF1-H1).
+
+**Consecuencias.**
+- M34 es aditiva (25 columnas NULL + 7 CHECK); M35 **no** (4 `DROP INDEX`, aprobados en §34.8). Van juntas, después de
+  M33, fuera del horario del turnero y con `pre.M35.collisions` = 0; si M35 cae por lock, M34 queda y se reintenta sola
+  ([RUNBOOK «M34+M35 en prod»](MIGRACIONES-RUNBOOK.md)).
+- **Sin trigger de DELETE en la base en BC4** (D-ARC-20): el código viejo borra el objeto de storage antes del DELETE, y con
+  un trigger aplicado antes del push un «Eliminar» en esa ventana perdería el estudio. `PatientFile_no_hard_delete`
+  (reusa `pp_no_hard_delete()`) va listo para la primera migración **después** del deploy de BC4 (§H-2).
+- Rollback de código seguro: el código viejo ve los archivados como cancelados, inactivas o suspendidos; solo da 23514 si
+  reactiva, activa o reinvita algo que el código nuevo ya archivó (§G-6). Un rollback vuelve a borrar en duro.
+- Los objetos de archivos archivados se acumulan en el bucket (costo bajo, ROADMAP lo anota).
+- Presupuestos: `/agenda` 179,8/180 (cero código de BC4 en su first load: el panel y el drawer son diferidos), `/reportes`
+  141,0/141, portal 115,6/125, `/onboarding` 151/160, `/configuracion` 146,2 con el panel en un chunk diferido de 10,2 kB.
+  Sin índice nuevo en `Booking`: la lista de turnos archivados con 50.000 turnos y 5.000 archivados da 12-15 ms
+  (ARC-PERF-4, §H-7 cerrada en «no»).
+
+### Módulos nuevos de BC4
+
+| Módulo | Qué es |
+| --- | --- |
+| `lib/archive-{types,copy,logic,internal}.ts` · `lib/archive.ts` | Núcleo: tipos y zod, copy sin imports, gates y choques puros, sellos y audit, actions de la pestaña (C-ARC1) |
+| `lib/archived/{booking,patient-file,service,insurer,condition,tenant-diagnosis,plan-template,own-exercise,schedule-exception,time-block,membership}.ts` | Un área por tipo: conteo, página y restaurar con su gate |
+| `lib/booking-visibility.ts` (enmendado) | `archivedAt IS NULL` para todos los lectores de turnos (C-ARC4 a) |
+| `lib/patient-account-archive-internal.ts` | Baja y restauración de la cuenta del paciente (C-ARC8) |
+| `components/configuracion/panels/archivados-{panel,logic}.ts*` · `archivados.module.css` | Pestaña «Archivados» (diferida) |
+| `components/portal/profile/archived-addresses.tsx` | «Domicilios quitados» en Ajustes del portal |
+| `components/legal/legal-constants.ts` · `components/plataforma/users/use-sync-email.ts` | `PRIVACY_CONTACT_HREF` sin arrastrar la página legal; `useSyncEmail` aparte para que Salud no cargue `user-actions` (ARC-PERF-2) |
+| `tests/unit/arc-no-hard-delete.test.ts` · `tests/integration/arc-*.test.ts` · `tests/e2e/arc-archivados.spec.ts` · `tests/perf/arc-archivados.perf.test.ts` | Guard C-ARC6, M34/M35, núcleo, áreas, ataques de ZA, E2E y perf |
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 

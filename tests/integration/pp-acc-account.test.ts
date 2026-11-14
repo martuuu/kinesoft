@@ -314,7 +314,8 @@ describe.skipIf(!RUN)("PP-ACC · cuenta del paciente", () => {
       expect((await db.userProfile.findUniqueOrThrow({ where: { id: me } })).archivedAt).toBeNull();
 
       const r1 = await requestAccountDeletion({ confirm: true, message: "Ya no me atiendo más." });
-      expect(r1).toEqual({ ok: true, data: { status: "requested" } });
+      // ARC-PORT-H2 (ZF1): `"archived"` = la baja HECHA (era `"requested"` de G3, cuando abría un ticket). ZG.
+      expect(r1).toEqual({ ok: true, data: { status: "archived" } });
       // Sin ticket: la baja queda hecha (cuenta archivada, ficha desvinculada con rastro, domicilios archivados).
       expect(await db.supportThread.count({ where: { createdById: me } })).toBe(0);
       expect(await db.userProfile.findUniqueOrThrow({ where: { id: me } })).toMatchObject({ archivedReason: "portal_self" });

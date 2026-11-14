@@ -231,9 +231,9 @@
       (`PatientExerciseShare.publicCode`): no es el link de gestión del turno ni `/pagar`. «Fotos» de un ejercicio =
       `ExerciseImage` (propios), no `ExerciseMedia` (catálogo global de Plataforma). «F1b» = lo diferido de F1.
     - **Numeración (13-nov, manda sobre §34.3 del plan):** **M30** = `bc_import_pacientes` (BC1), **M31** =
-      `bc_ejercicios` (F1), **M32** = HC por registro (BC2), **M33** = cargos por ausencia (BC3), **M34+** = Archivados
-      (BC4); la 4B de F2 va dentro de M33. «M33b» = la migración opcional de §H-1/§H-2 de BC3, si Martin la aprueba. M29 sigue reservada (reintegro parcial del plan). ADR-046 = HC por
-      registro (✅ BC2), **ADR-047 = Importar**, ADR-048 = Ausencias, **ADR-049 = Reportes**, ADR-050 = Archivados, ADR-051 = F1.
+      `bc_ejercicios` (F1), **M32** = HC por registro (BC2), **M33** = cargos por ausencia (BC3), **M34** =
+      `bc_archivados` + **M35** = `bc_archivados_unicos` (BC4); la 4B de F2 va dentro de M33. «M33b» = la migración opcional de §H-1/§H-2 de BC3, si Martin la aprueba. M29 sigue reservada (reintegro parcial del plan). ADR-046 = HC por
+      registro (✅ BC2), **ADR-047 = Importar**, ADR-048 = Ausencias, **ADR-049 = Reportes**, **ADR-050 = Archivados** (✅ BC4), ADR-051 = F1.
     - **BC2 (13/14-nov, HC por registro; M32 = `bc_hc_por_registro`, ADR-046):** olas «W0» (sesión «HCR-MIG», sola),
       «W1» (K-SCOPE, K-VIS, K-CAP, K-GRANT), «W2» (R-HC, R-EXP, R-FILE, R-PLAN, R-SES, R-PAT, R-AG, R-DASH) y «W3» (U-VIS,
       U-FICHA, U-FILE, U-PAT, U-PLAN, U-CFG, U-AG, E2E), cada una con su revisor «W<n>-REV» e integrador «INT-W<n>»;
@@ -281,10 +281,40 @@
         - «`feePrompt`» es la pregunta «¿Cobrar cargo por ausencia de $X?».
         - «Cancelar igual» es el modo `forfeit` del portal; «Debe $X» es el chip de Recepción y /sala.
         - «4B» = la marca «A cargo de la OS» (`copagoInsurer*`) e `insurerPaidCents`.
+    - **BC4 (14-nov, Archivados; M34 = `bc_archivados`, M35 = `bc_archivados_unicos`, ADR-050):**
+      - **Olas.** «W0» (sesión «ARC-MIG», sola, las dos migraciones). «W1»: ARC-K (núcleo), ARC-G (guard), ARC-VIS
+        (lectores de turnos) y ARC-T (suites `it.fails`). «W2»: ARC-BK, ARC-FILE, ARC-SVC, ARC-CAT, ARC-AG, ARC-TEAM,
+        ARC-PORT y ARC-SES. «W3»: ARC-U-CFG, ARC-U-AG, ARC-U-PAT, ARC-U-CONF, ARC-U-PORT y ARC-U-PLAT. «W4»: ARC-E2E y
+        ARC-PERF. Cada ola con su revisor «W<n>-REV» y su integrador «INT-W<n>».
+      - **Cierre.** «ZA» (datos y seguridad), «ZB» (visual, UX y copy), «ZF1» (server), «ZF2» (UI), «ZG» (gate) y «DOC».
+        **No** son los ZA/ZB/ZF/ZG de BC1, F1, BC2, BC3, PP ni de ninguna tanda anterior.
+      - **Contratos y defaults.** «C-ARC1..12» son sus contratos (no los C1-C14 de Planes ni los C-* de otras tandas);
+        «D-ARC-1..25» sus defaults; «§A-1..17» las decisiones del diseño y «§H-1..15» sus preguntas abiertas
+        (`wip-20/bc-design-arc.md`). No son las §H de BC3.
+      - **Hallazgos.** «ARC-<SESIÓN>-Hn» (ARC-MIG-H1, ARC-U-PORT-H3…), «ARC-U-PAT-D1» / «ARC-U-CONF-D1» (decisiones de
+        sesión), «ARC-PERF-n», «ARC-E2E-Hn», «W0-REV-n»..«W3-REV-n», «INT-W1-Hn»..«INT-W3-Hn», «ZA-n», «ZB-n», «ZF1-H1»,
+        «ZF2-Dn» / «ZF2-Hn» y «ZG-n» **de BC4** (AUDIT «Ronda BC4»): no son los de BC1-BC3, F1 ni PP.
+      - **IDs de test.** `[ARC-MIG*]`, `[ARC-PRE*]`, `[ARC-K*]`, `[ARC-G*]` (guard), `[ARC-VIS*]`, `[ARC-BK*]` (+ `-VIS`,
+        `-W`, `-ICS`), `[ARC-FILE*]`, `[ARC-SVC*]`, `[ARC-CAT*]`, `[ARC-AG*]`, `[ARC-TEAM*]`, `[ARC-PORT*]`, `[ARC-SES*]`,
+        `[ARC-E2E1..7]` + `[ARC-E2E6b]`, `[ARC-PERF1..3]`, `[ARC-ZA*]`, `[ARC-ZF1-*]`, `[ARC-ZF2-*]`, `[ARC-INT3-*]`.
+        **`[ARC-U<n>]` = la pestaña Archivados** (ARC-U-CFG); las otras sesiones de W3 usan su prefijo
+        (`[ARC-U-AG*]`, `[ARC-U-PAT*]`, `[ARC-U-CONF*]`, `[ARC-U-PORT*]`, `[ARC-U-PLAT*]`, `[ARC-U-CFG-L*]`).
+      - **Vocabulario.** «Archivar» = `archivedAt` + `archivedByUserId` (restaurable desde Configuración › «Archivados»);
+        «archivado ⇒ apagado» (turno CANCELLED con `cancelSource = 'ARCHIVE'`, obra social inactiva, miembro y cuenta
+        deshabilitados). «Restaurar» limpia los dos campos (y `archivedReason`) en el mismo UPDATE; un turno restaurado
+        queda cancelado. «Cuenta archivada» = `UserProfile.archivedReason` (`portal_self` | `platform`); «Domicilios
+        quitados» = `PatientUserAddress.archivedReason` (`user` | `account`). «`_live_key`» = los 4 únicos parciales de
+        vivos de M35. «Archivados» (pestaña, BC4) no es «Import deshecho» ni el filtro `?filter=archived` de Pacientes
+        (que existía antes y es el link de la pestaña).
     - «Import deshecho» = `Patient.archivedReason = 'import_undo'` (archivado por el deshacer, restaurable): no es un
-      paciente borrado ni el «Archivados» completo de BC4. «Consultorio común» = paciente sin profesional asignado.
+      paciente borrado ni la pestaña «Archivados» de BC4. «Consultorio común» = paciente sin profesional asignado.
       «Falta DNI» = DNI NULL o vacío (filtro `?dni=falta`).
   - «Plan» choca en tres sentidos: plan de tratamiento, plan SaaS del tenant y plan de la obra social.
   - «Vertical» (`Tenant.vertical`: General / Kinesiología) es el tipo de consultorio: no es la «disciplina» de un
     servicio o plan (Kine / Osteo) ni el plan SaaS (`Tenant.plan`). «Kine PRO» = vertical Kinesiología + plan PRO.
+- **Nada se borra en duro desde la app (BC4, ADR-050).** Lo que el usuario «elimina» se archiva (`archiveStamp` /
+  `restoreStamp`, CAS y `auditArchiveInTx` en la misma tx) y se restaura desde Configuración › «Archivados». La regla la
+  custodia `tests/unit/arc-no-hard-delete.test.ts`: allowlist exacta con motivo y cantidad; agregar un `.delete` /
+  `.deleteMany` / `DELETE FROM` / `storageRemove` = cambiar el test con su motivo, nunca para pasar el gate. Lo archivado
+  no se purga.
 - Las skills genéricas de `.claude/skills/` no mandan sobre `.docs/`, sobre AGENTS.md ni sobre este archivo.

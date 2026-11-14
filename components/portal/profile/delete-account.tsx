@@ -4,7 +4,9 @@
  * [PP-UI-PERFIL] «Eliminar mi cuenta» (prototipo `hub.html` hoja `sh-eliminar`). BC4 (ARC-U-PORT, C-ARC8, D-ARC-14).
  *
  * Desde BC4 la baja es inmediata: `requestAccountDeletion` ARCHIVA la cuenta de la sesión (perfil, domicilios con motivo
- * `account`, fichas desvinculadas con rastro, push borrados), la banea y cierra la sesión (`signOut global`). En PP era
+ * `account`, fichas desvinculadas con rastro, push borrados) y la banea; revoca sus sesiones de todos los dispositivos
+ * por la API admin (sin tocar cookies, ZA-5) y la de este navegador la cierra «Ir al inicio» (POST a
+ * `/api/auth/sign-out`, ARC-E2E-H1). En PP era
  * un ticket al soporte que no tocaba nada (G3), y la hoja lo decía; ahora dice lo que pasa de verdad:
  * - se da de baja en el acto y se cierra la sesión;
  * - no se borra: queda archivada y la recupera solo Plataforma, a pedido por el formulario de privacidad (§H-4, §H-13);
@@ -13,9 +15,13 @@
  * - Sin el campo de mensaje de PP: la action lo descarta (no hay ticket), pedirlo sería prometer que alguien lo lee.
  * - La casilla sigue (sin ella zod rechaza: `confirm: true`) y el botón final dice lo que hace («Dar de baja mi
  *   cuenta», distinto de la fila para que nadie confunda «abrir la hoja» con «confirmar»).
- * - Éxito: `{ status: "requested" }` = baja HECHA (el nombre viene de G3, ARC-PORT-H2). La sesión ya no existe, así que
- *   la hoja muestra el aviso y lleva al inicio del portal con navegación COMPLETA (`location.assign`): un
- *   `router.push` reusaría el layout del hub ya pintado con la sesión vieja. Cerrar la hoja hace lo mismo.
+ * - Éxito: `{ status: "archived" }` = baja HECHA (era `"requested"` de G3; ARC-PORT-H2). La sesión se cierra al salir de la hoja
+ *   (navegación completa por POST, que además limpia las cookies): la action ya no toca cookies porque en Next 14.2
+ *   eso re-renderiza /portal/ajustes sin sesión y el paciente caía en el ingreso sin ver el aviso (ARC-E2E-H1). Hasta
+ *   el clic, la cookie que queda no sirve: `disabledAt` rebota cada request, Auth ya la baneó y el server ya revocó sus sesiones. Cerrar la hoja hace lo
+ *   mismo que «Ir al inicio».
+ * - «el formulario de privacidad» es link (ZB-8) en la hoja y en el aviso final: después de la baja no hay menú. Abre
+ *   en otra pestaña para no perder el aviso ni el cierre de sesión de «Ir al inicio».
  * - Rechazos (`PORTAL_ACCOUNT_COPY`: cuenta del equipo de un consultorio, ya dada de baja, deshabilitada) quedan en la
  *   hoja con su copy; la cuenta sigue como estaba.
  */
@@ -26,8 +32,24 @@ import { requestAccountDeletion } from "@/lib/patient-user-profile";
 import { PortalSheet } from "@/components/portal/ui/sheet";
 import { PortalListRow } from "@/components/portal/ui/list";
 import { DELETE_COPY as C } from "./profile-copy";
+import { PRIVACY_CONTACT_HREF, PRIVACY_FORM_PHRASE } from "@/components/legal/legal-constants";
 import { IconCalendar, IconInfo, IconShield, IconTrash } from "./icons";
 import s from "./profile.module.css";
+
+/** ZB-8: el texto con «el formulario de privacidad» hecho link (mismo texto visible; sin la frase, tal cual). */
+export function WithPrivacyLink({ text }: { text: string }) {
+  const at = text.indexOf(PRIVACY_FORM_PHRASE);
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <Link href={PRIVACY_CONTACT_HREF} className={s.link} prefetch={false} target="_blank" rel="noopener noreferrer">
+        {PRIVACY_FORM_PHRASE}
+      </Link>
+      {text.slice(at + PRIVACY_FORM_PHRASE.length)}
+    </>
+  );
+}
 
 export function DeleteAccount({ infoHref, doneHref }: { infoHref: string; doneHref: string }) {
   const save = useLightSave();
@@ -36,7 +58,16 @@ export function DeleteAccount({ infoHref, doneHref }: { infoHref: string; doneHr
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  const leave = () => window.location.assign(doneHref);
+  // ARC-E2E-H1: «Ir al inicio» (y cerrar la hoja) cierra la sesión con la ruta de siempre y vuelve al inicio del portal
+  // (`/api/auth/sign-out` exige Origin propio y pasa `next` por `safeNext`; así sale el resto del portal:
+  // `hub-states.tsx`, `portal-denied.tsx`, `onboarding-form.tsx`).
+  const leave = () => {
+    const f = document.createElement("form");
+    f.method = "post";
+    f.action = `/api/auth/sign-out?next=${encodeURIComponent(doneHref)}`;
+    document.body.appendChild(f);
+    f.submit();
+  };
 
   const send = () =>
     save.run("delete", async () => {
@@ -82,13 +113,15 @@ export function DeleteAccount({ infoHref, doneHref }: { infoHref: string; doneHr
       >
         {done ? (
           <p className={`${s.note} ${s.noteOk}`} role="status" data-deletion="archived">
-            {C.done}
+            <WithPrivacyLink text={C.done} />
           </p>
         ) : (
           <div className={s.form}>
             <p className={`${s.note} ${s.noteNeutral}`}>
               <IconInfo />
-              <span>{C.archived}</span>
+              <span>
+                <WithPrivacyLink text={C.archived} />
+              </span>
             </p>
             <p className={`${s.note} ${s.noteNeutral}`}>
               <IconShield />

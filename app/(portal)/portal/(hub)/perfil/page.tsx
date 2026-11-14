@@ -14,7 +14,8 @@
  */
 import { loadAccountPage } from "@/components/portal/profile/account-page";
 import { IconBuilding, IconCard, IconHome, IconPlus } from "@/components/portal/profile/icons";
-import { PROFILE_COPY as C } from "@/components/portal/profile/profile-copy";
+import Link from "next/link";
+import { ARCHIVED_ADDRESSES_COPY, PROFILE_COPY as C } from "@/components/portal/profile/profile-copy";
 import { formatBirthDate, formatDocumentId, profileInitials } from "@/components/portal/profile/profile-format";
 import s from "@/components/portal/profile/profile.module.css";
 import { PortalList, PortalListRow } from "@/components/portal/ui/list";
@@ -27,7 +28,7 @@ import {
   NO_CARDS_NOTE,
   formatBillingTaxId,
 } from "@/lib/patient-user-profile-types";
-import { hubAddress, hubAddresses, hubBilling, hubProfileDetails } from "@/lib/portal-paths";
+import { hubAddress, hubAddresses, hubBilling, hubProfileDetails, hubSettings } from "@/lib/portal-paths";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Perfil" };
@@ -59,7 +60,18 @@ export default async function PortalHubProfile() {
             <PortalListRow href={hubProfileDetails()} labelFirst subtitle={C.phone} title={p.phone || C.empty} />
           </PortalList>
 
-          <PortalList title={C.addresses} footer={account.canAddAddress ? ADDRESSES_FOOT : ADDRESSES_MAX_NOTE}>
+          <PortalList
+            title={C.addresses}
+            footer={
+              <>
+                {account.canAddAddress ? ADDRESSES_FOOT : ADDRESSES_MAX_NOTE}{" "}
+                {/* ZB-15: «Domicilios quitados» vive en Ajustes; acá queda la pista (0 sentencias). */}
+                <Link href={hubSettings()} className={s.link} prefetch={false} data-removed-addresses-hint="">
+                  {ARCHIVED_ADDRESSES_COPY.hint}
+                </Link>
+              </>
+            }
+          >
             {account.addresses.map((a) => (
               <PortalListRow
                 key={a.id}

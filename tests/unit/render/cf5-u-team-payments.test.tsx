@@ -115,7 +115,6 @@ describe("[CF5-U1] Usuarios: una key por acción y su toast", () => {
     expect(TEAM_TOAST.grant(false)).toBe("Permiso sacado");
     expect(TEAM_TOAST.coOwner("Ana", true)).toBe("Ana ahora es co-titular");
     expect(TEAM_TOAST.coOwner("Ana", false)).toBe("Ana dejó de ser co-titular");
-    expect(TEAM_TOAST.remove("Ana")).toBe("Ana ya no está en el equipo");
   });
 
   it("los mails: toast solo si salió; suspender con turnos futuros deja el aviso en la fila", () => {

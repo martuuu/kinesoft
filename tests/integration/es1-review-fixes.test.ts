@@ -26,7 +26,7 @@ import type { PrismaClient } from "@prisma/client";
 import { listPatients, setPatientShares, assignPatientToPractitioner } from "@/lib/patients";
 import {
   createBooking,
-  deleteBooking,
+  archiveBooking,
   setBookingCopagoPaid,
   listAgendaBookings,
 } from "@/lib/bookings";
@@ -268,7 +268,7 @@ describe.skipIf(!RUN)("P0.Z · hallazgos del revisor (b) de ES1", () => {
   it("[P0-Z] H-b3 BILLING no archiva un guest (sí lo cobra desde T3); la Secretaria sí; el kine, solo lo propio (C-ARC2)", async () => {
     const g = await seedGuest("2031-06-09");
     asUser(billing.userId);
-    expect((await deleteBooking(g.id, v(g.updatedAt))).ok).toBe(false);
+    expect((await archiveBooking(g.id, v(g.updatedAt))).ok).toBe(false);
     const row = await db.booking.findUniqueOrThrow({ where: { id: g.id } });
     expect(row.paymentStatus).toBe(g.paymentStatus);
     expect(+row.updatedAt).toBe(+g.updatedAt);
@@ -280,13 +280,13 @@ describe.skipIf(!RUN)("P0.Z · hallazgos del revisor (b) de ES1", () => {
     asUser(assistant.userId);
     // (Un turno cobrado no se borra, regla aparte: el borrado va sobre otro guest.)
     const g1 = await seedGuest("2031-06-09", "11:00");
-    expect(await deleteBooking(g1.id, v(g1.updatedAt))).toMatchObject({ ok: true });
+    expect(await archiveBooking(g1.id, v(g1.updatedAt))).toMatchObject({ ok: true });
     expect(await db.booking.count({ where: { id: g1.id } })).toBe(1);
     expect((await db.booking.findUniqueOrThrow({ where: { id: g1.id } })).archivedAt).toBeInstanceOf(Date);
 
     const g2 = await seedGuest("2031-06-09", "12:00");
     asUser(other.userId);
-    expect(await deleteBooking(g2.id, v(g2.updatedAt))).toEqual({ ok: false, error: BASIC_ACCESS_ERROR });
+    expect(await archiveBooking(g2.id, v(g2.updatedAt))).toEqual({ ok: false, error: BASIC_ACCESS_ERROR });
     const g2row = await db.booking.findUniqueOrThrow({ where: { id: g2.id } });
     expect(g2row.archivedAt).toBeNull();
     expect(+g2row.updatedAt).toBe(+g2.updatedAt);

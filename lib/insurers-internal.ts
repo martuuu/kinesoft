@@ -28,7 +28,10 @@ export async function resolveInsurerName(
   // social). Mismo hallazgo que el email de IAM-0a (lib/email-match.ts).
   const match = await withTenantDb(tenantId, tx, (c) =>
     c.insurer.findFirst({
-      where: { tenantId, name: { equals: escapeLike(name), mode: "insensitive" } },
+      // BC4 ZA-3 ([ARC-ZA3]): solo las VIVAS. Una archivada (inactiva) dejaba la cobertura colgada de una fila que nadie
+      // ofrece, y desde M35 puede convivir con una viva del mismo nombre (`findFirst` elegía cualquiera). Sin viva cae al
+      // texto libre, como antes de BC4 con la OS borrada.
+      where: { tenantId, archivedAt: null, name: { equals: escapeLike(name), mode: "insensitive" } },
       select: { id: true, name: true },
     })
   );

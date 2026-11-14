@@ -373,7 +373,12 @@ export async function getTemplatePrefill(templateId: string): Promise<ActionResu
             })
           : Promise.resolve([]),
         t.serviceId
-          ? tx.service.findFirst({ where: { id: t.serviceId, tenantId: actor.tenantId }, select: { id: true, discipline: true } })
+          ? // BC4 ZA-4 ([ARC-ZA4]): un servicio archivado no se pre-carga (el alta del plan lo rechaza con `serviceArchived`
+            // y el editor arrancaba con un valor imposible de guardar); `serviceOk` cae solo.
+            tx.service.findFirst({
+              where: { id: t.serviceId, tenantId: actor.tenantId, archivedAt: null },
+              select: { id: true, discipline: true },
+            })
           : Promise.resolve(null),
       ]);
       const byId = new Map(rows.map((e) => [e.id, e]));
@@ -641,14 +646,4 @@ async function setPlanTemplateArchivedImpl(id: string, archived: boolean): Promi
     if (r) return r;
     throw e;
   }
-}
-
-/**
- * @deprecated BC4 (C-ARC6, ARC-CAT): «Eliminar» ya no borra: delega en `setPlanTemplateArchived(id, true)` (mismo gate
- * de autor o `tenant.admin` y el módulo `plantillas`, en la tx; P0-S02t sigue valiendo). Antes era un `deleteMany` y los
- * planes que la usaron quedaban con `templateId` NULL (FK SET NULL): ahora conservan el vínculo y la plantilla se
- * restaura desde Archivados. Idempotente (una ya archivada da ok). El export se va en ZF1 (`[ARC-G5]`).
- */
-export async function deletePlanTemplate(id: string): Promise<ActionResult> {
-  return setPlanTemplateArchived(id, true);
 }

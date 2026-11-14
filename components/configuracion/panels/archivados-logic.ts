@@ -41,6 +41,33 @@ export const ARCHIVADOS_COPY = {
   emptyKind: "No queda nada archivado de este tipo.",
 } as const;
 
+/**
+ * BC4 ZB-9: restaurar a alguien del Equipo le devuelve el acceso y ocupa un lugar del plan con un clic: es el único tipo
+ * que pasa por confirm (el resto no abre nada y el choque queda debajo de su fila, ARC-U-CFG-H4). Nombre visible del
+ * miembro (la fila ya lo muestra), nunca el email.
+ */
+export function restoreMemberConfirm(name: string) {
+  return {
+    title: `¿Restaurar a ${name}?`,
+    message: "Vuelve a entrar al consultorio con su rol de antes, sin «Co-titular» ni delegaciones, y ocupa un lugar del plan.",
+    confirmLabel: "Restaurar",
+  };
+}
+
+/** BC4 ZB-4: id de la tarjeta de la lista, para llevarla a la vista al elegir un chip en mobile. */
+export const ARCHIVADOS_LIST_ID = "archivados-lista";
+
+/**
+ * BC4 ZB-4: a 390 px los chips ocupan varias filas y la lista queda debajo del pliegue (y de la barra inferior): al
+ * elegir un chip, en pantallas angostas (< 640, el corte de `archivados.module.css`) se baja hasta la lista. Sin
+ * `matchMedia` (ratchet `[MB2-ZA]`: el tier es para tablet/escritorio, no este corte) y salto instantáneo: sin
+ * animación no hay nada que respetar de `prefers-reduced-motion`.
+ */
+export function scrollListIntoViewOnNarrow(): void {
+  if (typeof window === "undefined" || window.innerWidth >= 640) return;
+  requestAnimationFrame(() => document.getElementById(ARCHIVADOS_LIST_ID)?.scrollIntoView({ block: "start" }));
+}
+
 export type ArchivadosChip = { kind: ArchiveKind; label: string; count: number };
 
 /** C-ARC3: un chip por tipo que el actor ve, con contador; los de 0 no se muestran. Orden: el del server (`ARCHIVE_KINDS`). */

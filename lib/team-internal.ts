@@ -1608,19 +1608,6 @@ export async function archiveMemberInTx(
   return { ok: true, data: { archivedAt: stamp.archivedAt } };
 }
 
-/**
- * @deprecated BC4 (C-ARC6 punto 5): «Quitar» ahora ARCHIVA (`archiveMemberInTx`); queda delegando hasta que ZF1 saque
- * el export (y dé vuelta `[ARC-G5]`). No borra nada.
- */
-export async function removeMemberInTx(
-  tx: DbClient,
-  ctx: TeamActorCtx,
-  input: { membershipId: string }
-): Promise<ActionResult> {
-  const r = await archiveMemberInTx(tx, ctx, input);
-  return r.ok ? { ok: true, data: undefined } : r;
-}
-
 /** BC4 (C-ARC11): la cuenta de la persona está deshabilitada en Plataforma: restaurarla no le devolvería el acceso. */
 export const RESTORE_MEMBER_USER_DISABLED_MESSAGE =
   "La cuenta de esta persona está deshabilitada en la plataforma. Pedile a soporte que la habilite antes de restaurarla.";

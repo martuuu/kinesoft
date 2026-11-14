@@ -25,9 +25,10 @@
  *   [ARC-BK7]  permisos: la Secretaria archiva; un profesional sin acceso completo al paciente no (y no lo ve en la lista).
  *   [ARC-BK8]  nunca `feePrompt` ni cargo (C-AUS3), aunque haya multa y sea tarde.
  *   [ARC-BK9]  `cancelSource=ARCHIVE` no es tardía en Reportes (`reportLateCancelSql` = false).
- *   [ARC-BK10] sentencias: `archiveBooking` = las de `deleteBooking` (+0, C-ARC10).
+ *   [ARC-BK10] sentencias: `archiveBooking` estable entre llamadas (el +0 contra el `deleteBooking` de antes de BC4 lo fija
+ *              `[ARC-PERF2]`; ZF1 sacó el `deleteBooking` que delegaba).
  *   [ARC-BK11] alta con un servicio archivado → rechazo (`ARCHIVE_COPY.serviceArchived`), sin turno.
- *   [ARC-BK12] audit sin PHI y el delete viejo ya no borra: `deleteBooking` delega (la fila queda archivada).
+ *   [ARC-BK12] audit sin PHI y archivar nunca borra ni audita `booking.delete` (la fila queda archivada).
  *
  * Sumados por ARC-BK (W2), C-ARC4 (d) «toda escritura sobre un archivado se rechaza / abrir por id → en Archivados»:
  *   [ARC-BK-W1]  editar notas, Recepción («Llegó»), cobrar el copago y reintentar el alta con la misma clave sobre un
@@ -73,7 +74,6 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import {
   createBooking,
-  deleteBooking,
   listAgendaBookings,
   listBookingsInRange,
   markReceptionAction,
@@ -422,11 +422,11 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
 
   // ── [ARC-BK10] presupuesto ──────────────────────────────────────────────────────────────────────────────────────
 
-  it("[ARC-BK10] `archiveBooking` gasta las mismas sentencias que `deleteBooking` (+0)", async () => {
+  it("[ARC-BK10] `archiveBooking` gasta las mismas sentencias en cada llamada (+0; el pre-BC4 lo fija [ARC-PERF2])", async () => {
     asUser(T.userId);
-    // Control: el delete de HOY sobre un vivo sin nada colgado (antes de que delegue). Si W2 ya delegó, mide lo mismo.
+    // Control: otro archivar sobre un vivo sin nada colgado (ZF1 sacó el `deleteBooking` deprecado).
     const ctl = await seed();
-    const m0 = await measure(() => deleteBooking(ctl.id, v(ctl.updatedAt)));
+    const m0 = await measure(() => archiveBooking(ctl.id, v(ctl.updatedAt)));
     expect(m0.result.ok).toBe(true);
     const b = await seed();
     const m1 = await measure(() => archiveBooking(b.id, v(b.updatedAt)));
@@ -456,9 +456,9 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
     expect(await db.booking.count({ where: { tenantId: T.tenantId, serviceId: svc } })).toBe(before);
   });
 
-  // ── [ARC-BK12] audit sin PHI y el delete viejo delega ───────────────────────────────────────────────────────────
+  // ── [ARC-BK12] audit sin PHI y archivar nunca borra ─────────────────────────────────────────────────────────────
 
-  it("[ARC-BK12] el audit solo lleva ids/enums y `deleteBooking` (deprecado) ya no borra: archiva", async () => {
+  it("[ARC-BK12] el audit solo lleva ids/enums y archivar (con versión) no borra ni audita `booking.delete`", async () => {
     const b = await seed();
     asUser(T.userId);
     expect((await archiveBooking(b.id)).ok).toBe(true);
@@ -468,7 +468,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
     expect(payload).not.toMatch(/Consulta/); // nombre del servicio
 
     const viaDelete = await seed();
-    const r = await deleteBooking(viaDelete.id, v(viaDelete.updatedAt));
+    const r = await archiveBooking(viaDelete.id, v(viaDelete.updatedAt));
     expect(r.ok).toBe(true);
     expect(await db.booking.count({ where: { id: viaDelete.id } })).toBe(1);
     expect((await row(viaDelete.id)).archivedAt).toBeInstanceOf(Date);

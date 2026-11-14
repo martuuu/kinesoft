@@ -35,6 +35,7 @@ import { PracticePicker, type PickedPractice } from "../catalog/practice-picker"
 import { durationOptionsWith } from "@/lib/service-durations";
 import {
   ARCHIVE_BUSY_TEXT,
+  IMPACT_BUSY_TEXT,
   CATALOG_SAVE_COPY,
   archiveConfirm,
   archivedToast,
@@ -285,6 +286,7 @@ function ServiceModal({
   // tira la pantalla entera. La lista se actualiza por la revalidación de `/configuracion`.
   const save = useSaveAction({ errorTo: "inline" });
   const pending = save.busy;
+  const [checking, setChecking] = useState(false);
   const router = useRouter();
   // CF4 (LU): versión fijada al abrir el drawer; un re-render con la lista refrescada no la cambia (ver arriba).
   const [version] = useState<string | undefined>(() => service?.updatedAt);
@@ -371,13 +373,18 @@ function ServiceModal({
    * usan lo siguen mostrando. El confirm va ANTES de `save.run` (CF5-E2E2). Si la cuenta falla, se confirma sin el número.
    */
   const onArchive = async () => {
-    if (!service || save.busy) return;
+    if (!service || save.busy || checking) return;
     let future = 0;
+    // W3-REV-5: la lectura de turnos futuros va antes del confirm (fuera de `save.run`): el botón dice «Revisando…» y
+    // un segundo clic no abre otra lectura ni otro confirm.
+    setChecking(true);
     try {
       const impact = await getServiceArchiveImpact(service.id);
       if (impact.ok) future = impact.data.futureBookings;
     } catch {
       future = 0;
+    } finally {
+      setChecking(false);
     }
     const ok = await confirm(archiveConfirm(`¿Archivar el servicio «${service.name}»?`, serviceFutureBookingsLine(future)));
     if (!ok) return;
@@ -591,12 +598,13 @@ function ServiceModal({
             <button
               type="button"
               onClick={() => void onArchive()}
-              disabled={pending}
-              aria-busy={save.isBusy("archive") || undefined}
+              disabled={pending || checking}
+              aria-busy={save.isBusy("archive") || checking || undefined}
               style={{
                 background: "transparent",
                 border: "none",
-                color: "var(--danger-fg)",
+                // BC4 ZB-11: neutro (archivar se restaura; el confirm ya es neutro). Rojo solo lo que cancela turnos.
+                color: "var(--navy-700)",
                 cursor: "pointer",
                 fontSize: 12.5,
                 fontWeight: 700,
@@ -605,7 +613,7 @@ function ServiceModal({
                 padding: "6px 0",
               }}
             >
-              {save.isBusy("archive") ? ARCHIVE_BUSY_TEXT : ARCHIVE_COPY.archiveAction}
+              {checking ? IMPACT_BUSY_TEXT : save.isBusy("archive") ? ARCHIVE_BUSY_TEXT : ARCHIVE_COPY.archiveAction}
             </button>
           )}
         </div>

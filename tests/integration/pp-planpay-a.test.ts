@@ -30,7 +30,7 @@ import { createPlan, previewPlan } from "@/lib/plans";
 import { repricePlan } from "@/lib/plans-edit";
 import { generatePlanBookings, linkBookingToSession, previewGeneratePlanBookings } from "@/lib/plans-adopt";
 import type { PlanCreateInput, PlanPreview, PlanRowResolution } from "@/lib/plans-types";
-import { deleteBooking, setBookingCopagoPaid, updateBooking } from "@/lib/bookings";
+import { archiveBooking, setBookingCopagoPaid, updateBooking } from "@/lib/bookings";
 import { BOOKING_ONLINE_CHARGE_PATIENT_ERROR } from "@/lib/bookings-types";
 import { refundOnlineCharge } from "@/lib/online-charge-actions";
 import { beginChargeRefundInTx } from "@/lib/online-charge-refund-internal";
@@ -516,7 +516,7 @@ describe.skipIf(!RUN)("[PP-PLANPAY-a] pago del plan: link, webhook, crédito, to
     const [id] = plan.bookingIds;
     // Fuera del plan (la FK de la asignación es al turno, no al plan): llega al EXISTS.
     await db.$executeRaw`UPDATE "Booking" SET "programId" = NULL, "sessionId" = NULL, "pricedByPlan" = false WHERE id = ${id}`;
-    const del = async () => deleteBooking(id, (await bookingRow(id)).updatedAt.toISOString());
+    const del = async () => archiveBooking(id, (await bookingRow(id)).updatedAt.toISOString());
     expect(await del()).toEqual({ ok: false, error: ONLINE_COLLECT_COPY.deleteWithOnlineCharge });
     await payFake(l.preferenceId, "refunded");
     expect(await db.onlineChargeAllocation.count({ where: { bookingId: id, reversedAt: { not: null } } })).toBe(1);

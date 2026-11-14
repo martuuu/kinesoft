@@ -295,7 +295,7 @@ export const BOOKING_FEE_COPY = {
   noFee: "Este turno no lleva cargo por ausencia.",
   generateExpired: "Pasaron más de 30 días: ya no se puede generar el cargo.",
   noTrail: "Este turno se cerró antes de que se registrara cuándo: no se puede generar el cargo.",
-  hasFeeDelete: "Este turno tiene un cargo por ausencia: cancelalo en vez de eliminarlo.",
+  hasFeeDelete: "Este turno tiene un cargo por ausencia: cancelalo en vez de archivarlo.",
   // INT-W1 (AUS-T-H3): el copago de un turno con cargo vivo (C-AUS9, `[AUS-BK9]`); lo usa AUS-BK en `toggleBilling`.
   copagoHasFee: "Este turno tiene un cargo por ausencia: cobralo o perdonalo desde el cargo, no como copago.",
   hasFeePatient: "Este turno tiene un cargo por ausencia: no se le puede cambiar el paciente.",

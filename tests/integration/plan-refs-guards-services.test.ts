@@ -16,7 +16,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { PrismaClient } from "@prisma/client";
-import { createService, updateService, deleteService, listServicesWithCounts } from "@/lib/services";
+import { createService, updateService, archiveService, listServicesWithCounts } from "@/lib/services";
 import { MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import { matchKey } from "@/lib/catalog/normalize";
 import {
@@ -63,7 +63,7 @@ describe.skipIf(!RUN)("S13 · servicios: disciplina con `planes` y guarda de bor
     const serviceId = await addService(db, K, { name: `Con plan ${uniqueSuffix()}` });
     await createPlan(db, K, { sessions: 1, data: { serviceId } });
     asUser(K.userId);
-    expect(await deleteService(serviceId)).toEqual({ ok: true, data: undefined });
+    expect(await archiveService(serviceId)).toMatchObject({ ok: true });
     expect(await archivedAtOf(serviceId)).toBeInstanceOf(Date);
   });
 
@@ -74,7 +74,7 @@ describe.skipIf(!RUN)("S13 · servicios: disciplina con `planes` y guarda de bor
       data: { serviceId, status: "CANCELLED", archivedAt: new Date() },
     });
     asUser(K.userId);
-    expect(await deleteService(serviceId)).toEqual({ ok: true, data: undefined });
+    expect(await archiveService(serviceId)).toMatchObject({ ok: true });
     expect(await archivedAtOf(serviceId)).toBeInstanceOf(Date);
   });
 
@@ -90,7 +90,7 @@ describe.skipIf(!RUN)("S13 · servicios: disciplina con `planes` y guarda de bor
       },
     });
     asUser(K.userId);
-    expect(await deleteService(serviceId)).toEqual({ ok: true, data: undefined });
+    expect(await archiveService(serviceId)).toMatchObject({ ok: true });
     expect(await archivedAtOf(serviceId)).toBeInstanceOf(Date);
     expect((await db.planTemplate.findUniqueOrThrow({ where: { id: tpl.id } })).serviceId).toBe(serviceId);
   });
@@ -98,7 +98,7 @@ describe.skipIf(!RUN)("S13 · servicios: disciplina con `planes` y guarda de bor
   it("control: servicio sin turnos ni planes se archiva (la fila queda)", async () => {
     const serviceId = await addService(db, K, { name: `Libre ${uniqueSuffix()}` });
     asUser(K.userId);
-    expect((await deleteService(serviceId)).ok).toBe(true);
+    expect((await archiveService(serviceId)).ok).toBe(true);
     expect(await db.service.findUnique({ where: { id: serviceId } })).not.toBeNull();
     expect(await archivedAtOf(serviceId)).toBeInstanceOf(Date);
   });

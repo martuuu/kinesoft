@@ -162,14 +162,28 @@ describe.skipIf(!RUN)("[WA-S8] consentimiento de WhatsApp en el turnero", () => 
   it("[WA-S8] getPublicClinic: modo off → whatsappNotices false sin queries extra; prendido → true solo con ACTIVE propia", async () => {
     await setStatus("SETUP");
     vi.stubEnv("WHATSAPP_MODE", "off");
-    const off = await measure(() => getPublicClinic(T.slug));
+    // BC4 ZG (INT-W3-H6 a): en la corrida completa dio 10 vs 11 y suelto pasa siempre. El evento `query` de Prisma llega
+    // por el event loop, no junto con el resultado: bajo carga el de la ÚLTIMA sentencia (la cuenta de WhatsApp, que va en
+    // paralelo con las políticas) podía llegar después de que `measure` dejara de grabar. Se drena una vuelta del loop
+    // ADENTRO de lo medido (getPublicClinic es solo lectura: no deja trabajo suelto que se cuele) y el mismo assert
+    // exacto se afirma también por texto, para que un rojo diga qué sentencia falta.
+    const settled = async () => {
+      const r = await getPublicClinic(T.slug);
+      await new Promise((ok) => setImmediate(ok));
+      await new Promise((ok) => setImmediate(ok));
+      return r;
+    };
+    const off = await measure(settled);
+    const offQueries = recorded().map((e) => e.query);
     expect(off.result?.whatsappNotices).toBe(false);
-    expect(recorded().filter((e) => /WhatsAppAccount/.test(e.query))).toEqual([]);
+    expect(offQueries.filter((q) => /WhatsAppAccount/.test(q))).toEqual([]);
 
     fakeMode();
-    const setup = await measure(() => getPublicClinic(T.slug));
+    const setup = await measure(settled);
+    const setupQueries = recorded().map((e) => e.query);
     expect(setup.result?.whatsappNotices).toBe(false); // SETUP no manda; la ACTIVE del otro consultorio no cuenta
-    expect(setup.m.statements).toBe(off.m.statements + 1);
+    expect(setupQueries.filter((q) => /WhatsAppAccount/.test(q)), setupQueries.join("\n")).toHaveLength(1);
+    expect(setup.m.statements, `off:\n${offQueries.join("\n")}\nsetup:\n${setupQueries.join("\n")}`).toBe(off.m.statements + 1);
 
     await setStatus("ACTIVE");
     expect((await getPublicClinic(T.slug))?.whatsappNotices).toBe(true);

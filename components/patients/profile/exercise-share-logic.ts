@@ -20,7 +20,6 @@ export const EXERCISE_SHARES_COPY = {
   share: "Compartir ejercicio",
   edit: "Editar indicación",
   revoke: "Quitar",
-  revokedSummary: (n: number) => `${n === 1 ? "1 quitado" : `${n} quitados`} (ya no los ve)`,
   archived: "El ejercicio se archivó: el paciente ya no lo ve.",
   shared: "Ejercicio compartido",
   updated: "Indicación guardada",
@@ -29,11 +28,12 @@ export const EXERCISE_SHARES_COPY = {
    * F1 EJ-US (C-EJ6): revocar también apaga el link público en el mismo UPDATE (EJ-XS). Si había uno, se dice ANTES
    * de confirmar: quien lo tenga (el paciente o a quien se lo reenvió) deja de poder abrirlo.
    */
+  // BC4 ZB-14: el mensaje dice dónde queda lo quitado («Compartidos antes», ARC-U-PAT).
   revokeConfirm: (name: string, hasLink = false) => ({
     title: "Quitar el ejercicio",
     message: hasLink
-      ? `«${name}» deja de verse en el portal del paciente y el link que compartiste deja de abrirse. Podés volver a compartirlo cuando quieras.`
-      : `«${name}» deja de verse en el portal del paciente. Podés volver a compartirlo cuando quieras.`,
+      ? `«${name}» deja de verse en el portal del paciente y el link que compartiste deja de abrirse. Podés volver a compartirlo cuando quieras. Queda en «Compartidos antes».`
+      : `«${name}» deja de verse en el portal del paciente. Podés volver a compartirlo cuando quieras. Queda en «Compartidos antes».`,
     confirmLabel: "Quitar",
     tone: "danger" as const,
   }),

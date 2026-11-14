@@ -246,6 +246,13 @@ export class GotrueFake implements AuthAdminPort, AuthAdminMfaPort, AuthAdminOtp
     return { ok: true, data: null };
   }
 
+  /** BC4 ZA-5: revocación de sesiones por jwt (no se valida el jwt: el test afirma la llamada con `calls`). */
+  async signOut(jwt: string, scope: "global" | "local" | "others"): Promise<AuthAdminResult<null>> {
+    const injected = this.record("signOut", [jwt, scope]);
+    if (injected) return injected;
+    return { ok: true, data: null };
+  }
+
   async updateUserById(
     id: string,
     p: { password?: string; emailConfirm?: boolean; fullName?: string | null; banDuration?: string | "none" }

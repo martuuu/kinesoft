@@ -10,7 +10,7 @@
  *   4. `storageRemove(` del bucket "patient-files" solo en `lib/files.ts` (`[ARC-G4a]`), y ahí solo en el rollback del
  *      alta y en `discardObject` (`[ARC-G4b]`; ARC-FILE sacó el `storageRemove` de `deletePatientFile` y INT-W2 lo dio
  *      vuelta a `it`).
- *   5. Desde ZF1, ningún export `delete*` de los tipos archivables ni `removeMemberInTx` (`it.fails`; lo da vuelta ZF1).
+ *   5. Desde ZF1, ningún export `delete*` de los tipos archivables ni `removeMemberInTx` (ZF1 sacó los 8 deprecados).
  *   6. (W1-REV) Cero borrados ANIDADOS de Prisma (`{ rel: { deleteMany: {} } }` dentro de un write), que 1-2 no ven.
  */
 import { describe, it, expect } from "vitest";
@@ -307,7 +307,7 @@ describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", () => {
     expect(where.filter((fn) => fn !== "uploadPatientFile" && fn !== "discardObject")).toEqual([]);
   });
 
-  it.fails("[ARC-G5] ningún export delete* de los tipos archivables ni removeMemberInTx (lo da vuelta ZF1)", () => {
+  it("[ARC-G5] ningún export delete* de los tipos archivables ni removeMemberInTx (ZF1 lo dio vuelta)", () => {
     const names = [
       "deleteBooking",
       "deletePatientFile",

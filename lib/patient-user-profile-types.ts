@@ -660,7 +660,7 @@ export type UpdateBillingDataAction = (input: BillingDataInputRaw) => Promise<Ac
  */
 export type RequestAccountDeletionAction = (
   input: RequestAccountDeletionInputRaw
-) => Promise<ActionResult<{ status: "requested" | "already_requested" }>>;
+) => Promise<ActionResult<{ status: "archived" }>>;
 
 /** Para chequear en ACC con `satisfies` que el módulo cumple el contrato entero. */
 export type PatientUserProfileActions = {

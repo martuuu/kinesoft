@@ -1287,8 +1287,8 @@ DevTools → Network → **Offline** justo antes de tocar el botón.
   cancelar la re-verificación → sin aviso rojo.
 
 ### Carga al instante, solo en el botón tocado
-- [ ] En el drawer del turno, tocar «Atendido» → solo ese botón dice «Guardando…»; «Ausente», «Cancelar» y «Eliminar»
-  siguen con su texto. Doble clic → un solo cambio.
+- [ ] En el drawer del turno, tocar «Atendido» → solo ese botón dice «Guardando…»; «Ausente», «Cancelar» y «Archivar
+  turno» (antes «Eliminar», BC4) siguen con su texto. Doble clic → un solo cambio.
 - [ ] En un editor en línea (matrícula, sitio web, descripción, anticipación, cobros online): sin cambios el botón dice
   «Sin cambios»; al guardar, «Guardando…» y después «Guardado ✓» en el propio botón, **sin** toast (fila 54). Enter con
   «Sin cambios» no manda nada.
@@ -1517,8 +1517,8 @@ dos consultorios.
 
 ### Perfil, ajustes y 404
 - [ ] Perfil: datos con y sin switches por consultorio; 5 domicilios («Quitá uno»); quitar el principal (sube el más
-  viejo); CUIT con verificador mal; DNI con Monotributista. «Eliminar mi cuenta» dos veces → «Ya tenemos tu pedido»;
-  `/privacidad#eliminar-cuenta` existe.
+  viejo); CUIT con verificador mal; DNI con Monotributista. «Eliminar mi cuenta»: desde BC4 da de baja en el acto
+  (ver QA «BC4»); `/privacidad#eliminar-cuenta` existe.
 - [ ] Ajustes: aviso del mismo día con un consultorio que lo manda; barra fija/flotante y ocultar (recargar); cerrar
   sesión en todos lados.
 - [ ] `/portal/xyz` → 404 del portal (no el del staff); `/portal/c/<slug>/xyz` → 404 dentro del consultorio.
@@ -1936,3 +1936,111 @@ Roles:
   el modal avisa «El copago pendiente del paciente pasa a $Y».
 - [ ] Facturación: «Confirmar» abre el mismo modal; «Desconfirmar» pregunta si había monto y lo borra. Reportes (d):
   «Pendiente de la OS» suma el copago que tomó la OS.
+
+## BC4 · Archivados: en la app nada se borra en duro (14-nov-2026)
+
+**Con migraciones M34** (`bc_archivados`, aditiva) **y M35** (`bc_archivados_unicos`, 4 únicos pasan a parciales de
+vivos). Van juntas, después de M33, fuera del horario del turnero y con `pre.M35.collisions` = 0. El orden es `--pre` →
+backup → deploy → `--post` → push → mensaje a TMP ([RUNBOOK «M34+M35 en prod»](MIGRACIONES-RUNBOOK.md)). El modelo está
+en ARCHITECTURE ADR-050. Los hallazgos y decisiones están en [AUDIT «Ronda BC4»](AUDIT.md#ronda-bc4).
+
+Ya corren en el gate:
+- la suite `arc-*` (integración, 3 roles: M34/M35, núcleo, cada área, permisos, choques, cuenta del paciente y los
+  ataques de ZA) y el guard estático `arc-no-hard-delete`;
+- el E2E `arc-archivados` (`[ARC-E2E1..7]` + `[ARC-E2E6b]`, con la cuenta del portal y Plataforma con el GoTrue falso).
+
+Esto es la pasada humana **con los usuarios reales de TMP**, el día siguiente al push. Cubre lo que el E2E no ve: el ban y
+la revocación de sesiones en Supabase real, el mail de la baja, el celular del paciente y la densidad de la pestaña con
+datos reales.
+
+**Cómo, sin tocar datos que no corresponda.** Archivar se restaura, pero archivar un turno **vivo lo cancela y avisa**.
+- En **TMP**, con los usuarios reales y Martin al lado, se archiva y se restaura **solo lo creado para la prueba**: un
+  servicio «QA BC4», una obra social «QA BC4», una excepción futura, una plantilla, un ejercicio propio y un archivo de
+  prueba en un paciente de prueba. Nunca un turno real, un miembro real ni la cuenta de un paciente real.
+- Turnos, equipo, choques y la cuenta del portal se prueban en el **consultorio de QA** (`scripts/qa-tenants.ts`), con
+  los mismos roles y un paciente de prueba con email propio.
+
+Roles:
+- **Titular**;
+- **P1** y **P2** (profesionales);
+- **Secretaria**;
+- **paciente** con cuenta del portal (consultorio de QA);
+- **superadmin** con 2FA (Plataforma).
+
+### 🔴 P0 · La pestaña y los permisos
+- [ ] Configuración › «Archivados» (antes de «Soporte»): «Lo que se archiva no se borra: queda acá y lo podés restaurar
+  cuando quieras.». Chips con contador (los de 0 no salen), «Cargar más» a los 50, cada fila con «Archivado el dd/mm por
+  X» y [Restaurar] o el motivo debajo.
+- [ ] Titular: ve todos los tipos salvo los **archivos de otros profesionales** (C-HCR2). P1: sus turnos, sus archivos,
+  sus servicios propios y sus excepciones. Secretaria: turnos de todos y bloqueos. Facturación: no ve la pestaña.
+- [ ] «Pacientes archivados» es un link a `/pacientes?filter=archived` (no hay lista propia).
+- [ ] Como soporte (superadmin «Entrar como soporte»): la lista se ve **sin** [Restaurar], con la línea que lo explica.
+- [ ] A 390: elegir un chip lleva a la lista; sin scroll horizontal. A 1024 con modo tablet, los botones no se cortan.
+
+### 🔴 P0 · Turnos (consultorio de QA)
+- [ ] Drawer de un turno CONFIRMED → «Archivar turno»: el confirm dice que **se cancela, con los mismos avisos que al
+  cancelarlo**, y que si se restaura vuelve cancelado. En `/agenda` el toast **no** trae [Deshacer]. El turno desaparece
+  de la agenda, el Mes, la ficha, el portal del paciente y Reportes.
+- [ ] Configuración › Archivados › Turnos › [Restaurar]: «Quedó cancelado: si hace falta, reactivalo desde la agenda.».
+  En la agenda aparece **Cancelado**; reactivarlo es la acción de siempre.
+- [ ] Perfil › Turnos de un turno ya **cancelado** → «Archivar» con [Deshacer] en el toast; [Deshacer] lo devuelve. Uno
+  vivo, sin [Deshacer].
+- [ ] Un turno con cobro, cargo, evolución o de plan **no** se archiva (mismo mensaje que antes al eliminar).
+- [ ] La Secretaria archiva turnos de cualquiera. P1 no ve «Archivar turno» en un turno de P2.
+- [ ] Abrir por link o `.ics` un turno archivado: staff «Este turno está en Archivados»; paciente «Este turno fue
+  cancelado.».
+
+### Archivos, servicios, obras sociales y catálogos (en TMP, solo lo de prueba)
+- [ ] Perfil › Archivos: «Archivar» (texto, sin «×»). El pie «Archivados (n)» lo lista al abrir y [Restaurar] lo
+  devuelve. Archivado no se descarga. Un archivo **compartido** también se archiva y quien lo recibió deja de verlo hasta
+  restaurarlo.
+- [ ] Servicio «QA BC4» con un turno futuro: el confirm dice «Tiene 1 turno futuro: siguen en la agenda.» (el botón dice
+  «Revisando…» mientras cuenta). El turno lo sigue mostrando; «Nuevo turno», el turnero, Planes y Plantillas no lo
+  ofrecen. Restaurar lo devuelve.
+- [ ] Obra social «QA BC4»: archivada queda inactiva. «Particular» no tiene «Archivar». Dar de alta otra «QA BC4» → «Ya
+  existe en Archivados: restaurala» con [Restaurar]. Con una viva y una archivada del mismo nombre, el alta dice «Ya
+  existe…» (sin [Restaurar]) y restaurar la archivada da «Ya hay una obra social activa con ese nombre…».
+- [ ] Diagnóstico personalizado (Configuración › Diagnósticos) y diagnóstico propio (Mis fichas): chips distintos, cada
+  fila dice de dónde viene. Restaurar uno con el nombre de otro vivo → «Ya hay un diagnóstico propio activo con ese
+  nombre.».
+- [ ] Plantilla: «Archivar» con [Deshacer]. Biblioteca: archivar un ejercicio propio dice que se restaura desde Archivados
+  (chip «Ejercicios y maniobras»).
+- [ ] Excepción futura: archivarla reabre el día; restaurarla vuelve a cerrarlo. Una vencida: «Ya pasó: no hace falta
+  restaurarlo.». Otra viva el mismo día: «Ya hay otra excepción ese día: editala.».
+- [ ] Bloqueo quitado: aparece en Archivados y se restaura por grupo (solo los días futuros).
+
+### Seguimiento y compartidos
+- [ ] /seguimiento: un ejercicio marcado «Hecho» o con nota no tiene «×» y dice «Con registro: no se quita. Marcalo con
+  Skip y agregá otro.». Uno pendiente sin nota se quita.
+- [ ] Perfil › ejercicios compartidos: «Quitar» avisa que queda en «Compartidos antes»; «Volver a compartir» crea uno
+  nuevo (con «Enviar» en el toast).
+
+### 🔴 P0 · Equipo (consultorio de QA)
+- [ ] Configuración › Usuarios › «Archivar» un profesional sin turnos futuros (busy «Archivando…»): deja de entrar y
+  libera el lugar. Con turnos futuros o pacientes asignados, rechazo con el conteo. El Titular nunca se archiva.
+- [ ] Archivados › Equipo › [Restaurar]: pide confirm («Vuelve a entrar… sin «Co-titular» ni delegaciones, y ocupa un lugar
+  del plan»). Sin lugar en el plan, el copy del cupo debajo de la fila. Restaurado entra con su rol, sin «Co-titular».
+- [ ] Reinvitar por email a alguien archivado reusa su fila y lo desarchiva.
+- [ ] Plataforma › consultorio › equipo › «Archivar»: «X pasó a Archivados del consultorio.».
+
+### 🔴 P0 · Cuenta del paciente (consultorio de QA) y Plataforma
+- [ ] Portal › Ajustes › «Eliminar mi cuenta» → hoja «¿Dar de baja tu cuenta?» → casilla → «Dar de baja mi cuenta»: se ve
+  «Diste de baja tu cuenta y cerramos tu sesión…» con el link al formulario de privacidad; «Ir al inicio» cierra la
+  sesión. Llega el mail de la baja.
+- [ ] En **otro dispositivo** con la misma cuenta abierta: la sesión deja de servir (revocación global + ban). Pedir un
+  código con ese email: no entra.
+- [ ] Del lado del consultorio: la ficha queda, desvinculada del portal; el historial dice que se desvinculó.
+- [ ] Una cuenta que también es del equipo de un consultorio: la baja se rechaza con copy.
+- [ ] Plataforma › Usuarios › la cuenta: tag «Cuenta archivada», [Restaurar cuenta] primero, sin «Habilitar» ni la línea
+  roja «Deshabilitado el…». Pide 2FA (step-up). El toast dice cuántas fichas re-vinculó y cuántas no (plural correcto).
+  El paciente vuelve a entrar y ve sus turnos y domicilios.
+- [ ] Domicilios: «Quitar» uno en Perfil › Domicilios (el pie dice «Los que quites quedan en Ajustes.»). Ajustes ›
+  «Domicilios quitados» › [Restaurar]: «Listo: volvió a tus domicilios.» queda visible aunque haya sido el último.
+- [ ] `/privacidad#eliminar-cuenta` describe la baja inmediata y la recuperación por el formulario (la URL de Meta no
+  cambió).
+
+### Import y DNI
+- [ ] Alta manual con el DNI de un paciente **archivado**: entra (los archivados no ocupan el DNI). Restaurar el archivado
+  con otro vivo del mismo DNI: «Hay otro paciente activo con ese DNI. Unificalos o cambiá el DNI antes de restaurar.».
+- [ ] Alta con el DNI de un vivo: «Ya existe un paciente con ese DNI en este consultorio.» (sin «puede estar en
+  Archivados»). Anotar si el panel de «Import deshecho» todavía dice que sigue ocupando el DNI (INT-W2-H1, abierto).

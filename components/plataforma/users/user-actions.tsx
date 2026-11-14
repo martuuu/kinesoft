@@ -33,7 +33,6 @@ import { useToast } from "@/components/ui/toast";
 import { usePlatformAction } from "@/components/plataforma/reauth-modal";
 import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import {
-  repairSyncProfileEmail,
   resetPlatformUserTwoFactor,
   restorePortalAccount,
   sendPlatformAccessLink,
@@ -44,9 +43,12 @@ import type { PlatformAccessLinkResult, PlatformUserDetail } from "@/lib/platfor
 // Solo el tipo: `lib/platform-users-read.ts` es `server-only` (el import de tipo se borra al compilar).
 import type { PlatformAccountArchive } from "@/lib/platform-users-read";
 import { BRAND_NAME } from "@/lib/brand";
+// ARC-PERF-2: el hook vive aparte para que Salud no arrastre este archivo entero.
+import { useSyncEmail } from "@/components/plataforma/users/use-sync-email";
 import {
   accessLinkBlockReason,
   accessLinkMessage,
+  ARCHIVED_ACCOUNT_FIRST,
   canOfferEmailSync,
   formatDateTimeAR,
   ONE_TIME_LINK_COPY,
@@ -131,13 +133,13 @@ export function CopyLinkBox({ url }: { url: string }) {
 
 // ── Link de acceso ────────────────────────────────────────────────────────────
 
-function AccessLinkAction({ user }: { user: PlatformUserDetail }) {
+function AccessLinkAction({ user, archived }: { user: PlatformUserDetail; archived: boolean }) {
   const toast = useToast();
   const runPlatform = usePlatformAction();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PlatformAccessLinkResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const block = accessLinkBlockReason(user);
+  const block = accessLinkBlockReason({ ...user, archived });
 
   async function onSend() {
     setBusy(true);
@@ -328,7 +330,8 @@ export function restoreAccountToast(d: { relinked: number; skipped: number }): {
         : `Se volvieron a vincular ${d.relinked} fichas.`;
   const skipped =
     d.skipped > 0
-      ? `${d.skipped} no se pudieron vincular: en ese consultorio ya tiene otra ficha vinculada o la ficha está archivada.`
+      ? // ZB-10 (d): era «1 no se pudieron vincular».
+        `${d.skipped === 1 ? "1 no se pudo vincular" : `${d.skipped} no se pudieron vincular`}: en ese consultorio ya tiene otra ficha vinculada o la ficha está archivada.`
       : "";
   return { title: "Cuenta restaurada", description: [relinked, skipped].filter(Boolean).join(" ") };
 }
@@ -425,7 +428,7 @@ export function SuperadminForm({
   );
 }
 
-function SuperadminAction({ user }: { user: PlatformUserDetail }) {
+function SuperadminAction({ user, archived }: { user: PlatformUserDetail; archived: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const runPlatform = usePlatformAction();
@@ -477,7 +480,12 @@ function SuperadminAction({ user }: { user: PlatformUserDetail }) {
         </Button>
       }
     >
-      {grant && user.disabled && <div style={{ fontSize: 12.5, color: "var(--navy-500)" }}>Habilitalo antes de darle acceso.</div>}
+      {grant && user.disabled && (
+        <div style={{ fontSize: 12.5, color: "var(--navy-500)" }}>
+          {/* ZB-10 (b): una cuenta archivada no se habilita, se restaura. */}
+          {archived ? ARCHIVED_ACCOUNT_FIRST : "Habilitalo antes de darle acceso."}
+        </div>
+      )}
       <Modal
         open={open}
         onClose={() => {
@@ -501,35 +509,6 @@ function SuperadminAction({ user }: { user: PlatformUserDetail }) {
 }
 
 // ── Sincronizar email ─────────────────────────────────────────────────────────
-
-/** También la usa Salud (detector de emails distintos). */
-export function useSyncEmail() {
-  const router = useRouter();
-  const confirm = useConfirm();
-  const toast = useToast();
-  const runPlatform = usePlatformAction();
-  return async function syncEmail(p: { userId: string; profileEmail: string; authEmail: string | null }): Promise<void> {
-    const ok = await confirm({
-      title: "¿Sincronizar el email?",
-      message: `El perfil pasa de ${p.profileEmail} a ${p.authEmail ?? "el email de su cuenta"}, que es con el que entra.`,
-      confirmLabel: "Sincronizar",
-    });
-    if (!ok) return;
-    try {
-      const r = await runPlatform(() => repairSyncProfileEmail({ userId: p.userId }));
-      if (!r.ok) {
-        toast.error("No se pudo sincronizar", { description: r.error });
-        return;
-      }
-      toast.success(r.data.changed ? "Email sincronizado" : "Ya estaba sincronizado");
-      // PF1.2 (C-PF4): con cambio, la action revalida `/plataforma`.
-      // refresh-ok: sin cambio no revalida, y la fila que ofrecía sincronizar estaba vieja.
-      if (!r.data.changed) router.refresh();
-    } catch {
-      toast.error("No se pudo sincronizar", { description: GENERIC_ERROR });
-    }
-  };
-}
 
 function SyncEmailAction({ user }: { user: PlatformUserDetail }) {
   const syncEmail = useSyncEmail();
@@ -676,13 +655,16 @@ export function UserActions({
   archive?: PlatformAccountArchive | null;
 }) {
   const isSelf = user.id === actorId;
+  const archived = archive !== null;
+  // ZB-10 (c): con la cuenta archivada, «Restaurar cuenta» va PRIMERO (antes quedaba debajo de un botón apagado).
   return (
     <div>
+      {archive && <AccountArchiveAction user={user} archive={archive} />}
       <SyncEmailAction user={user} />
-      <AccessLinkAction user={user} />
-      {archive ? <AccountArchiveAction user={user} archive={archive} /> : <DisableAction user={user} isSelf={isSelf} />}
+      <AccessLinkAction user={user} archived={archived} />
+      {!archive && <DisableAction user={user} isSelf={isSelf} />}
       <TwoFactorResetAction user={user} isSelf={isSelf} />
-      <SuperadminAction user={user} />
+      <SuperadminAction user={user} archived={archived} />
     </div>
   );
 }

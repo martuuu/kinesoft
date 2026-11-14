@@ -26,7 +26,7 @@
  *   [ARC-TEAM6]  restaurar con lugar: rol de antes, sin «Co-titular» ni delegaciones, habilitada, limpia el archivo.
  *   [ARC-TEAM7]  restaurar a quien atiende corta la custodia de su HC (CUSTODY → `CUSTODY_ENDED`).
  *   [ARC-TEAM8]  la reinvitación reusa la fila y limpia `archivedAt`/`archivedByUserId` en el MISMO update (sin 23514).
- *   [ARC-TEAM9]  Plataforma quita = archiva (la fila queda) y `removeMember` (deprecado) también.
+ *   [ARC-TEAM9]  Plataforma quita = archiva (la fila queda) y `archiveMember` también (ZF1 sacó `removeMember`).
  *   [ARC-TEAM10] `setPlatformUserDisabled(false)` corta la custodia en cada consultorio donde atiende (HCR-ZF1-H1).
  *   Suma de ARC-TEAM (W2), nacen `it`:
  *   [ARC-TEAM10b] habilitar desde Plataforma NO corta la custodia donde la persona sigue archivada (ahí sigue «ida»).
@@ -46,7 +46,7 @@ vi.mock("@/lib/two-factor-step-up", async (importOriginal) => ({
 }));
 
 import type { PrismaClient } from "@prisma/client";
-import { reactivateMember, removeMember } from "@/lib/invitations";
+import { reactivateMember } from "@/lib/invitations";
 import { listTeamMembersInTx } from "@/lib/invitations-read";
 import { joinTenantInTx } from "@/lib/invite-activation-internal";
 import { platformRemoveMember } from "@/lib/platform-team";
@@ -322,7 +322,7 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
 
   // ── Plataforma ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it("[ARC-TEAM9] Plataforma quita = archiva (la fila queda) y `removeMember` (deprecado) también", async () => {
+  it("[ARC-TEAM9] Plataforma quita = archiva (la fila queda) y `archiveMember` también (ZF1 sacó `removeMember`)", async () => {
     const a = await pro();
     asUser(superadminId);
     expect((await platformRemoveMember({ tenantId: T.tenantId, membershipId: a.membershipId })).ok).toBe(true);
@@ -333,7 +333,7 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
 
     const b = await pro();
     asUser(T.userId);
-    expect((await removeMember(b.membershipId)).ok).toBe(true);
+    expect((await archiveMember(b.membershipId)).ok).toBe(true);
     const mb = await db.membership.findUnique({ where: { id: b.membershipId } });
     expect(mb).not.toBeNull();
     expect(mb!.archivedAt).toBeInstanceOf(Date);

@@ -4,6 +4,7 @@ import { LEGAL_ENTITY, TERMS_PATH } from "@/lib/legal";
 import { hubSettings } from "@/lib/portal-paths";
 import { LegalDocument, legalEntityLine, type EntityData, type LegalSection } from "./legal-document";
 import s from "./legal-document.module.css";
+import { PRIVACY_CONTACT_HREF } from "./legal-constants";
 
 /**
  * [LG-P] Contenido de `/privacidad` (PV §27, bloque LG): los puntos (1)…(13) del brief, en ese orden.
@@ -65,7 +66,8 @@ export const AAIP_ACCESS_NOTICE =
 export const AAIP_AUTHORITY_NOTICE =
   "La AGENCIA DE ACCESO A LA INFORMACIÓN PÚBLICA, en su carácter de Órgano de Control de la Ley N° 25.326, tiene la atribución de atender las denuncias y reclamos que interpongan quienes resulten afectados en sus derechos por incumplimiento de las normas vigentes en materia de protección de datos personales.";
 
-export const PRIVACY_CONTACT_HREF = "/contacto?motivo=privacidad";
+// BC4 ZB-8: vive en `./legal-constants` (lo usa también la hoja del portal sin traer esta página); se re-exporta.
+export { PRIVACY_CONTACT_HREF };
 
 function sections(entity: EntityData): LegalSection[] {
   const operator = legalEntityLine(entity);
@@ -284,8 +286,11 @@ function sections(entity: EntityData): LegalSection[] {
             archivados y dejamos de usarlos. Tus turnos no se cancelan solos: si no vas a ir, avisale al consultorio.
           </p>
           <p>
-            Si cambiás de idea, podés recuperar la cuenta: escribinos desde el formulario de privacidad con el email de
-            la cuenta. No hay un plazo para pedirlo. Si además querés que suprimamos esos datos, pedilo por el mismo
+            Si cambiás de idea, podés recuperar la cuenta: escribinos desde{" "}
+            <Link href={PRIVACY_CONTACT_HREF} prefetch={false}>
+              el formulario de privacidad
+            </Link>{" "}
+            con el email de la cuenta. No hay un plazo para pedirlo. Si además querés que suprimamos esos datos, pedilo por el mismo
             formulario (ver «Tus derechos»).
           </p>
           <p>

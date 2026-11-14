@@ -45,6 +45,12 @@ export interface AuthAdminPort {
     fullName?: string | null;
   }): Promise<AuthAdminResult<AuthUserLite>>;
   deleteUser(id: string): Promise<AuthAdminResult<null>>;
+  /**
+   * BC4 ZA-5: revoca en GoTrue las sesiones del dueño del `jwt` (`global` = los refresh tokens de TODOS sus dispositivos)
+   * sin escribir cookies (es la API admin, no el cliente de la sesión). La usa la baja de cuenta del portal: cerrar la
+   * sesión con el cliente de cookies adentro de la server action re-renderizaba /portal/ajustes sin sesión (ARC-E2E-H1).
+   */
+  signOut(jwt: string, scope: "global" | "local" | "others"): Promise<AuthAdminResult<null>>;
   updateUserById(
     id: string,
     p: { password?: string; emailConfirm?: boolean; fullName?: string | null; banDuration?: string | "none" }
@@ -215,6 +221,14 @@ const supabasePort: AuthAdminPort = {
       // tomado y una invitación compensada no podría volver a crear la cuenta.
       const { error } = await c.auth.admin.deleteUser(id);
       if (error) return fail("deleteUser", error);
+      return { ok: true, data: null };
+    });
+  },
+
+  signOut(jwt, scope) {
+    return withClient("signOut", async (c) => {
+      const { error } = await c.auth.admin.signOut(jwt, scope);
+      if (error) return fail("signOut", error);
       return { ok: true, data: null };
     });
   },

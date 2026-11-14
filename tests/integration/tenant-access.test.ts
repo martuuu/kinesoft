@@ -29,7 +29,7 @@ import { localToARIso, toARDateKey } from "@/lib/datetime-ar";
 import {
   createBooking,
   createBookingsBatch,
-  deleteBooking,
+  archiveBooking,
   markReceptionAction,
   setBookingCopagoPaid,
   setBookingInsurerPaid,
@@ -318,7 +318,7 @@ describe.skipIf(!RUN)("[BO1-A] acceso del consultorio y bloqueos de sesión", ()
       ["markReceptionAction", () => markReceptionAction(b.id, "llego", v)],
       ["setBookingCopagoPaid", () => setBookingCopagoPaid(b.id, { paid: true, method: "CASH" }, v)],
       ["setBookingInsurerPaid", () => setBookingInsurerPaid(b.id, true, v)],
-      ["deleteBooking", () => deleteBooking(b.id, v)],
+      ["deleteBooking", () => archiveBooking(b.id, v)],
       ["createPatient", () => createPatient({ firstName: "Nuevo", lastName: "Paciente", documentId: `DNI-${uniqueSuffix()}` } as never)],
       ["updatePatient", () => updatePatient({ id: patientId, phone: "1122334455" } as never)],
       ["setPatientArchived", () => setPatientArchived({ id: patientId, archived: true })],

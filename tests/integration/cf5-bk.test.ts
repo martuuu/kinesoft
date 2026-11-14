@@ -32,7 +32,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
 
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { deleteBooking, setBookingCopagoPaid, updateBooking } from "@/lib/bookings";
+import { archiveBooking, setBookingCopagoPaid, updateBooking } from "@/lib/bookings";
 import type { CopagoMarkInput } from "@/lib/booking-collect";
 import { BOOKING_ONLINE_CHARGE_PATIENT_ERROR } from "@/lib/bookings-types";
 import { ONLINE_COLLECT_COPY } from "@/lib/online-payments-copy";
@@ -214,7 +214,7 @@ describe.skipIf(!RUN)("[CF5-BK] turnos con cobros imputados", () => {
     const del = await booking({ copagoCents: $(6_000), future: true });
     await impute(full.id, del, "FULL");
     await db.booking.update({ where: { id: del }, data: { paymentStatus: "PAID", copagoPaymentMethod: "MERCADO_PAGO", copagoPaidAt: new Date() } });
-    expect(await deleteBooking(del, v((await fresh(del)).updatedAt))).toEqual({ ok: false, error: ONLINE_COLLECT_COPY.deleteWithOnlineCharge });
+    expect(await archiveBooking(del, v((await fresh(del)).updatedAt))).toEqual({ ok: false, error: ONLINE_COLLECT_COPY.deleteWithOnlineCharge });
     expect(await db.booking.count({ where: { id: del } })).toBe(1);
   });
 

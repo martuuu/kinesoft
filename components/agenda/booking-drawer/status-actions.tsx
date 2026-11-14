@@ -80,7 +80,32 @@ export const ARCHIVE_BOOKING_COPY = {
   confirmLabel: "Archivar",
   success: "Movido a Archivados.",
   errorTitle: "No pudimos archivar el turno",
+  // BC4 ZB-1: archivar un turno que no estaba cancelado lo CANCELA (`lib/archived/booking.ts`: PENDING/CONFIRMED con el
+  // aviso de cancelación al paciente; COMPLETED/NO_SHOW también pasan a CANCELLED) y restaurarlo lo devuelve cancelado.
+  // El confirm de siempre («Lo podés restaurar») hacía creer que el turno volvía como estaba.
+  confirmMessageLive:
+    "Se cancela, con los mismos avisos que al cancelarlo. Se mueve a Archivados, en Configuración. Lo podés restaurar. Si lo restaurás, vuelve cancelado.",
+  confirmMessageClosed:
+    "Queda cancelado y se mueve a Archivados, en Configuración. Lo podés restaurar. Si lo restaurás, vuelve cancelado.",
+  successLive: "Turno cancelado y movido a Archivados.",
 } as const;
+
+/**
+ * BC4 ZB-1: qué dice el confirm y el toast de «Archivar» según el estado del turno, y si el [Deshacer] (solo el perfil
+ * lo ofrece, D-ARC-22) deshace de verdad: con un turno que no estaba cancelado no deshace la cancelación ni el aviso que
+ * ya le llegó al paciente, así que no se ofrece. Lo usan el drawer y Turnos del perfil.
+ */
+export function archiveBookingCopyFor(status: BookingStatus): { message: string; success: string; undoable: boolean } {
+  if (status === "CANCELLED") {
+    return { message: ARCHIVE_BOOKING_COPY.confirmMessage, success: ARCHIVE_BOOKING_COPY.success, undoable: true };
+  }
+  const live = status === "PENDING" || status === "CONFIRMED";
+  return {
+    message: live ? ARCHIVE_BOOKING_COPY.confirmMessageLive : ARCHIVE_BOOKING_COPY.confirmMessageClosed,
+    success: ARCHIVE_BOOKING_COPY.successLive,
+    undoable: false,
+  };
+}
 
 /** ¿La vista del turno trae alguna evolución (viva o anulada)? `null` (sin acceso / no leída) = no se sabe → false. */
 export function bookingHasClinicalNote(view: BookingClinicalNoteView | null): boolean {

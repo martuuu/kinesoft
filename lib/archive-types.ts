@@ -72,7 +72,8 @@ export const ARCHIVE_KIND_LABEL: Readonly<Record<ArchiveKind, string>> = {
   condition: "Diagnósticos personalizados",
   tenantDiagnosis: "Diagnósticos propios",
   planTemplate: "Plantillas",
-  ownExercise: "Ejercicios propios",
+  // ZB-7: las maniobras de Terapia manual también caen acá; «Ejercicios propios» no las nombraba.
+  ownExercise: "Ejercicios y maniobras",
   scheduleException: "Excepciones de horario",
   timeBlock: "Bloqueos",
   membership: "Equipo",

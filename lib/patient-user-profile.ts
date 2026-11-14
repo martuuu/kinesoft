@@ -62,6 +62,7 @@ import {
 import { archivePatientAccount } from "@/lib/patient-account-archive-internal";
 import { propagateAccountChange } from "@/lib/portal-profile-internal";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { authAdmin } from "@/lib/identity/auth-admin";
 import { hubAddresses, hubBilling, hubProfile, hubProfileDetails } from "@/lib/portal-paths";
 import { logger } from "@/lib/logger";
 import type { ActionResult } from "@/lib/validation";
@@ -248,31 +249,50 @@ export async function getMyArchivedAddresses(): Promise<ActionResult<MyArchivedA
 
 /**
  * BC4 (C-ARC8, D-ARC-14): «Eliminar mi cuenta» archiva la cuenta de la SESIÓN en el acto (sin ticket). `message` se
- * valida y se descarta (no hay a quién mandarlo y nunca va a un log). `requested` = la baja quedó hecha (ver
- * `RequestAccountDeletionAction`). Después del commit, cierra la sesión actual: la cuenta ya está deshabilitada y
- * baneada, así que la próxima request igual la cortaría (`disabledAt`); cerrarla acá borra las cookies ya.
+ * valida y se descarta (no hay a quién mandarlo y nunca va a un log). `archived` = la baja quedó hecha (ARC-PORT-H2:
+ * antes conservaba el `requested` de PP; la UI no lo lee, cualquier `ok` es la baja).
+ *
+ * BC4 ARC-E2E-H1: la sesión NO se cierra con el cliente de cookies acá: tocar cookies en una server action re-renderiza
+ * /portal/ajustes sin sesión y el paciente caía en el ingreso sin ver el aviso. La cierra «Ir al inicio» (POST a
+ * /api/auth/sign-out); hasta entonces `disabledAt` rebota cada request y Auth ya la baneó.
+ * BC4 ZA-5: igual se revocan las sesiones de TODOS sus dispositivos (lo que hacía el `signOut({ scope: "global" })`),
+ * por la API admin con el `access_token` leído ANTES de archivar: no escribe cookies, y si el ban post-commit falla los
+ * otros dispositivos no quedan con un refresh token renovable que solo frena `disabledAt`.
  */
 export async function requestAccountDeletion(
   input: RequestAccountDeletionInputRaw
-): Promise<ActionResult<{ status: "requested" | "already_requested" }>> {
+): Promise<ActionResult<{ status: "archived" }>> {
   const me = await accountUser();
   if (!me) return { ok: false, error: COPY.noSession };
   const parsed = RequestAccountDeletionInput.safeParse(input);
   if (!parsed.success) return zodFailure(parsed.error);
+  const accessToken = await sessionAccessToken();
   const r = await archivePatientAccount(me.id);
   if (!r.ok) return r;
-  await signOutAfterArchive();
-  revalidateAccount();
-  return { ok: true, data: { status: "requested" } };
+  if (accessToken) await revokeAllSessions(accessToken);
+  return { ok: true, data: { status: "archived" } };
 }
 
-/** Cierre de la sesión actual (todas las del usuario: `global`). supabase-js no tira, pero el entorno puede: nunca rompe la baja. */
-async function signOutAfterArchive(): Promise<void> {
+/**
+ * El `access_token` de la cookie (solo lectura: el middleware ya lo refrescó en este request). supabase-js no tira, pero
+ * fuera de un request `cookies()` sí: sin token no se revoca (la baja sigue; `disabledAt` y el ban cortan igual).
+ */
+async function sessionAccessToken(): Promise<string | null> {
   try {
-    const { error } = await getSupabaseServerClient().auth.signOut({ scope: "global" });
-    if (error) logger.warn("portal.account.archive_signout_failed", { status: (error as { status?: number }).status ?? null });
+    const { data, error } = await getSupabaseServerClient().auth.getSession();
+    return error ? null : (data?.session?.access_token ?? null);
+  } catch {
+    return null;
+  }
+}
+
+/** ZA-5: revocación global best-effort después del commit (nunca rompe la baja; el log sin PHI: solo el código). */
+async function revokeAllSessions(accessToken: string): Promise<void> {
+  try {
+    const res = await authAdmin().signOut(accessToken, "global");
+    if (!res.ok && res.code !== "not_found") logger.warn("portal.account.archive_signout_failed", { code: res.code });
   } catch (e) {
-    logger.warn("portal.account.archive_signout_failed", { status: e instanceof Error ? e.name : "throw" });
+    logger.warn("portal.account.archive_signout_failed", { code: e instanceof Error ? e.name : "throw" });
   }
 }
 

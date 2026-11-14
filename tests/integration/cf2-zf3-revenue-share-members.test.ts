@@ -29,7 +29,7 @@ vi.mock("@/lib/two-factor-step-up", async (importOriginal) => ({
   requireStepUp: async () => {},
 }));
 
-import { changeMemberRole, removeMember, suspendMember } from "@/lib/invitations";
+import { changeMemberRole, archiveMember, suspendMember } from "@/lib/invitations";
 import { setPlatformUserDisabled } from "@/lib/platform-users";
 import { listRevenueShares } from "@/lib/revenue-share";
 import { isRevenueShareConflict } from "@/lib/revenue-share-internal";
@@ -212,7 +212,7 @@ describe.skipIf(!RUN)("[CF2-ZF3] reparto: se cierra al sacar a un profesional; s
     const f = await fixture(t);
     asUser(t.userId);
     const before = new Date();
-    expect(await removeMember((await membershipOf(t, f.receiver.userId)).id)).toMatchObject({ ok: true });
+    expect(await archiveMember((await membershipOf(t, f.receiver.userId)).id)).toMatchObject({ ok: true });
     await expectClosedByMemberChange(t, f, { before, after: new Date(), closedById: t.userId, reason: "member.remove" });
   });
 

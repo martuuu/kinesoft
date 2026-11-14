@@ -35,7 +35,7 @@ vi.mock("@/lib/supabase/admin", async () => {
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { displayMemberName } from "@/lib/display-name";
-import { deletePatientFile, getDownloadUrl, listPatientFiles, uploadPatientFile } from "@/lib/files";
+import { archivePatientFile, getDownloadUrl, listPatientFiles, uploadPatientFile } from "@/lib/files";
 import { getActor } from "@/lib/session";
 import { runWithRls } from "@/lib/rls";
 import { patientAccessFor, __setHcrBookingDataAccessForTests } from "@/lib/visibility";
@@ -407,7 +407,7 @@ describe.skipIf(!RUN)("BC2 R-FILE · archivos por registro (R17-R20, I9) con la 
       const own = await ownFile(m.actors.author as { userId: string; practitionerId: string }, "author");
       for (const a of HCR_ACTORS.filter((x) => x !== "author")) {
         await m.asActor(a);
-        const res = await deletePatientFile(own.id);
+        const res = await archivePatientFile(own.id);
         expect(res.ok, a).toBe(false);
         expect(JSON.stringify(res), a).not.toContain(own.sentinel);
         if (a === "shortcut") expect(res, a).toEqual({ ok: false, error: NOT_FILE_AUTHOR }); // lo ve por el atajo, no lo borra
@@ -419,7 +419,7 @@ describe.skipIf(!RUN)("BC2 R-FILE · archivos por registro (R17-R20, I9) con la 
       }
       // ✅ El autor lo archiva (BC4): la fila queda con archivedAt, Storage intacto, audit patientFile.archive en la tx.
       await m.asActor("author");
-      expect(await deletePatientFile(own.id)).toEqual({ ok: true, data: undefined });
+      expect(await archivePatientFile(own.id)).toMatchObject({ ok: true });
       expect(await rowCount(own.id)).toBe(1);
       expect(await archivedAt(own.id)).toBeInstanceOf(Date);
       expect(removes()).toEqual([]);
@@ -436,12 +436,12 @@ describe.skipIf(!RUN)("BC2 R-FILE · archivos por registro (R17-R20, I9) con la 
       await fileGrant(revoked.id, true);
       // El destinatario lo ve por el grant, pero no lo borra.
       await m.asActor("recordGrantee");
-      expect(await deletePatientFile(live.id)).toEqual({ ok: false, error: NOT_FILE_AUTHOR });
+      expect(await archivePatientFile(live.id)).toEqual({ ok: false, error: NOT_FILE_AUTHOR });
       // El grant revocado ya no lo deja ver.
-      expect(await deletePatientFile(revoked.id)).toEqual({ ok: false, error: FILE_NOT_FOUND });
+      expect(await archivePatientFile(revoked.id)).toEqual({ ok: false, error: FILE_NOT_FOUND });
       await m.asActor("author");
       for (const f of [live, revoked]) {
-        expect(await deletePatientFile(f.id), f.sentinel).toEqual({ ok: true, data: undefined });
+        expect(await archivePatientFile(f.id), f.sentinel).toMatchObject({ ok: true });
         expect(await rowCount(f.id), f.sentinel).toBe(1);
         expect(await archivedAt(f.id), f.sentinel).toBeInstanceOf(Date);
         expect(storageFake.get(BUCKET, f.key), f.sentinel).toBeDefined();
@@ -456,11 +456,11 @@ describe.skipIf(!RUN)("BC2 R-FILE · archivos por registro (R17-R20, I9) con la 
       const dep = await ownFile(m.departed, "departed");
       for (const a of ["author", "owner", "assigned", "coOwner", "shortcut"] as const) {
         await m.asActor(a);
-        expect(await deletePatientFile(dep.id), a).toEqual({ ok: false, error: FILE_NOT_FOUND });
+        expect(await archivePatientFile(dep.id), a).toEqual({ ok: false, error: FILE_NOT_FOUND });
       }
       expect(removes()).toEqual([]);
       await m.asActor("custodian");
-      expect(await deletePatientFile(dep.id)).toEqual({ ok: true, data: undefined });
+      expect(await archivePatientFile(dep.id)).toMatchObject({ ok: true });
       expect(await rowCount(dep.id)).toBe(1);
       expect(await archivedAt(dep.id)).toBeInstanceOf(Date);
       expect(removes()).toEqual([]);

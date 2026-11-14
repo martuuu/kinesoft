@@ -42,6 +42,7 @@ import { ARCHIVE_COPY } from "@/lib/archive-copy";
 import type { ArchiveDone } from "@/lib/archive-types";
 import {
   ARCHIVE_BUSY_TEXT,
+  IMPACT_BUSY_TEXT,
   archiveConfirm,
   archivedToast,
   isServiceStaleMessage,
@@ -254,6 +255,9 @@ export function OwnServiceDrawer({
   const save = useSaveAction({ errorTo: "none" });
   const pending = save.busy;
   const confirm = useConfirm();
+  // W3-REV-5: contar los turnos futuros es una lectura ANTES del confirm (fuera de `save.run`): sin estado propio, con
+  // red lenta el clic parecía no hacer nada y un segundo clic abría otra lectura y otro confirm.
+  const [checking, setChecking] = useState(false);
   const editing = !!row;
   const dirty = isOwnServiceDirty(draft, original) || (!editing && forClinic !== initialForClinic);
 
@@ -315,13 +319,16 @@ export function OwnServiceDrawer({
       });
 
   const archive = async () => {
-    if (!row || save.busy) return;
+    if (!row || save.busy || checking) return;
     let future = 0;
+    setChecking(true);
     try {
       const impact = await getServiceArchiveImpact(row.serviceId);
       if (impact.ok) future = impact.data.futureBookings;
     } catch {
       future = 0;
+    } finally {
+      setChecking(false);
     }
     const ok = await confirm(
       archiveConfirm(
@@ -390,11 +397,12 @@ export function OwnServiceDrawer({
             <Button
               type="button"
               variant="ghost"
-              busy={save.isBusy("archive")}
-              busyText={ARCHIVE_BUSY_TEXT}
-              disabled={pending}
+              busy={save.isBusy("archive") || checking}
+              busyText={checking ? IMPACT_BUSY_TEXT : ARCHIVE_BUSY_TEXT}
+              disabled={pending || checking}
               onClick={() => void archive()}
-              style={{ width: "100%", justifyContent: "center", color: "var(--danger-fg)" }}
+              // ZB-11: neutro, como el resto de los «Archivar» de catálogos (se restaura; el confirm es neutro).
+              style={{ width: "100%", justifyContent: "center", color: "var(--navy-700)" }}
             >
               Archivar servicio
             </Button>

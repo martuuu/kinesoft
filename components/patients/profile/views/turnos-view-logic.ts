@@ -40,12 +40,8 @@ export function turnoStatusToast(status: BookingStatus, data: StatusChangeData):
   return p.options ? { title: p.title, ...p.options } : p.title;
 }
 
-export const TURNO_DELETE_COPY = {
-  success: "Turno eliminado",
-  errorTitle: "No pudimos eliminar el turno",
-} as const;
 export const TURNO_STATUS_ERROR_TITLE = "No pudimos actualizar el turno";
-/** Lo que dice el botón «⋯» de la fila mientras se guarda su cambio de estado o su borrado. */
+/** Lo que dice el botón «⋯» de la fila mientras se guarda su cambio de estado o su archivado. */
 export const TURNO_ROW_BUSY_TEXT = "Guardando…";
 
 /**

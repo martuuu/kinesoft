@@ -150,6 +150,8 @@ const miniBtn: React.CSSProperties = {
   fontWeight: 600,
   color: "var(--navy-700)",
   cursor: "pointer",
+  // ZB-12: sin cortar el texto (a 1024 en tablet «Editar» se partía y quedaba como un círculo).
+  whiteSpace: "nowrap",
 };
 
 /**

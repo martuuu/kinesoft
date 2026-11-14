@@ -272,10 +272,12 @@
 .condTable {
   min-width: 600px;
 }
+/* BC4 ZB-12: la columna de acciones pasó de 110 a 150 px: «Editar» + «Archivar» (antes «Eliminar», ya desbordaba) no
+   entraban y a 1024 en tablet (botones de 44 px) «Editar» quedaba como un círculo y «Archivar» contra el borde. */
 .condHead,
 .condRow {
   display: grid;
-  grid-template-columns: 1.6fr 110px 1fr 90px 110px;
+  grid-template-columns: 1.6fr 110px 1fr 90px 150px;
   gap: 14px;
 }
 .condHead {

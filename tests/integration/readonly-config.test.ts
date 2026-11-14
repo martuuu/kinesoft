@@ -16,17 +16,17 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import { cookies } from "next/headers";
 import type { PrismaClient } from "@prisma/client";
 import { READ_ONLY_MESSAGE, SUPPORT_READ_ONLY_MESSAGE } from "@/lib/tenant-access";
-import { createService, updateService, deleteService } from "@/lib/services";
+import { createService, updateService, archiveService } from "@/lib/services";
 import {
   createInsurer,
   updateInsurer,
-  deleteInsurer,
+  archiveInsurer,
   addInsurerFromCatalog,
   linkInsurerToPayer,
 } from "@/lib/insurers";
 import { createLocation, updateLocation, setPrimaryLocation, archiveLocation, restoreLocation } from "@/lib/locations";
 import { createRoom, updateRoom, archiveRoom, restoreRoom } from "@/lib/rooms";
-import { savePractitionerWeek, upsertException, deleteException } from "@/lib/practitioner-schedule";
+import { savePractitionerWeek, upsertException, archiveException } from "@/lib/practitioner-schedule";
 import {
   setBusinessHours,
   setSharedPatientView,
@@ -44,7 +44,7 @@ import {
   suspendMember,
   reactivateMember,
   sendMemberPasswordReset,
-  removeMember,
+  archiveMember,
 } from "@/lib/invitations";
 import { startSupport } from "@/lib/platform-support";
 import { SUPPORT_COOKIE } from "@/lib/support-session-internal";
@@ -194,10 +194,10 @@ describe.skipIf(!RUN)("[EV1-E2] Configuración en solo lectura → { ok:false, e
       const actions: Array<[string, () => Promise<unknown>]> = [
         ["createService", () => createService({ name: `Serv ${uniqueSuffix()}`, durationMin: 30, priceCents: 0 })],
         ["updateService", () => updateService(A.serviceId, { priceCents: 1234 })],
-        ["deleteService", () => deleteService(A.serviceId)],
+        ["deleteService", () => archiveService(A.serviceId)],
         ["createInsurer", () => createInsurer({ name: `OS ${uniqueSuffix()}`, copagoCents: 0, fixedFeeCents: 0 })],
         ["updateInsurer", () => updateInsurer(insurerId, { copagoCents: 999 } as never)],
-        ["deleteInsurer", () => deleteInsurer(insurerId)],
+        ["deleteInsurer", () => archiveInsurer(insurerId)],
         ["addInsurerFromCatalog", () => addInsurerFromCatalog(payerId)],
         ["linkInsurerToPayer", () => linkInsurerToPayer(insurerId, payerId)],
         ["createLocation", () => createLocation({ name: `Sede ${uniqueSuffix()}` })],
@@ -211,7 +211,7 @@ describe.skipIf(!RUN)("[EV1-E2] Configuración en solo lectura → { ok:false, e
         ["restoreRoom", () => restoreRoom({ id: roomArchived })],
         ["savePractitionerWeek", () => savePractitionerWeek(A.practitionerId, [{ dow: 1, startMin: 540, endMin: 780, locationId: locA }], null)],
         ["upsertException", () => upsertException({ practitionerId: A.practitionerId, date: "2031-03-10", kind: "CLOSED" })],
-        ["deleteException", () => deleteException(exceptionId)],
+        ["deleteException", () => archiveException(exceptionId)],
         ["setBusinessHours", () => setBusinessHours({ start: 9, end: 18 })],
         ["setSharedPatientView", () => setSharedPatientView(!tenantRow.sharedPatientView)],
         ["setPublicBookingEnabled", () => setPublicBookingEnabled(!tenantRow.publicBookingEnabled)],
@@ -226,7 +226,7 @@ describe.skipIf(!RUN)("[EV1-E2] Configuración en solo lectura → { ok:false, e
         ["suspendMember", () => suspendMember(memberId)],
         ["reactivateMember", () => reactivateMember(suspendedMemberId)],
         ["sendMemberPasswordReset", () => sendMemberPasswordReset(memberId)],
-        ["removeMember", () => removeMember(memberId)],
+        ["removeMember", () => archiveMember(memberId)],
       ];
       const results: Record<string, unknown> = {};
       for (const [name, act] of actions) {
@@ -283,10 +283,10 @@ describe.skipIf(!RUN)("[EV1-E2] Configuración en solo lectura → { ok:false, e
       expect(ex, JSON.stringify(ex)).toMatchObject({ ok: true });
       if (ex.ok) {
         expect(await db.scheduleException.count({ where: { id: ex.data.id, tenantId: A.tenantId } })).toBe(1);
-        expect(await deleteException(ex.data.id)).toMatchObject({ ok: true });
-        // BC4 (C-ARC6): «Eliminar» archiva (soporte sigue pudiendo por `deleteException`, que está en la allowlist).
-        expect(await db.scheduleException.count({ where: { id: ex.data.id, archivedAt: null } })).toBe(0);
-        expect(await db.scheduleException.count({ where: { id: ex.data.id } })).toBe(1);
+        // BC4 ZF1: `deleteException` salió con [ARC-G5]; su reemplazo `archiveException` NO está en la allowlist (soporte
+        // mira Archivados y no restaura, ARC-K-H7; ARC-AG-H2 abierta para Martin): soporte ya no archiva excepciones.
+        expect(await archiveException(ex.data.id)).toMatchObject({ ok: false });
+        expect(await db.scheduleException.count({ where: { id: ex.data.id, archivedAt: null } })).toBe(1);
       }
 
       const name = `Consultorio soporte ${uniqueSuffix()}`;

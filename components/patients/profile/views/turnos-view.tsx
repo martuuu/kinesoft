@@ -11,6 +11,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { setBookingStatus, archiveBooking } from "@/lib/bookings";
 import { ARCHIVE_COPY } from "@/lib/archive-copy";
 import { canArchiveBooking } from "@/components/agenda/booking-drawer/types";
+import { archiveBookingCopyFor } from "@/components/agenda/booking-drawer/status-actions";
 import { retryWithForce } from "@/components/agenda/booking-drawer/force-outcome";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { feePromptOf, useBookingClose, withFee, type FeePrompt } from "@/hooks/use-booking-close";
@@ -31,7 +32,6 @@ import { DisciplineChip } from "@/components/planes/discipline-chip";
 import { PlanBalance, PlanGroupHeader } from "@/components/planes/plan-balance";
 import {
   bookingPlanOrdinal,
-  canDeleteFromProfile,
   groupBookingsByPlan,
   isBillableBooking,
   planGroupMetas,
@@ -170,8 +170,8 @@ export function turnosDepositCancelConfirm(b: { onlineDepositCents?: number | nu
 }
 
 /**
- * BC4 (ARC-U-AG, C-ARC10): «Archivar» de la fila (era «Eliminar»). Copy propio solo para los títulos; el resto es
- * `ARCHIVE_COPY`. `TURNO_DELETE_COPY` (`./turnos-view-logic`) quedó sin uso acá (handoff a ZF2).
+ * BC4 (ARC-U-AG, C-ARC10): «Archivar» de la fila (era «Eliminar»). Copy propio solo para los títulos; el mensaje y el
+ * éxito según el estado son los del drawer (`archiveBookingCopyFor`, ZB-1) y el resto es `ARCHIVE_COPY`.
  */
 export const TURNO_ARCHIVE_COPY = {
   confirmTitle: "¿Archivar este turno?",
@@ -192,7 +192,7 @@ export function canArchiveFromProfile(
   b: { programId: string | null; practitionerId: string },
   gate: TurnoArchiveGate | null | undefined
 ): boolean {
-  if (!canDeleteFromProfile(b)) return false;
+  if (b.programId != null) return false;
   if (!gate) return true;
   return canArchiveBooking({ practitionerId: b.practitionerId, access: "full" }, gate);
 }
@@ -389,10 +389,13 @@ export function TurnosView({
   // rollback de la fila si el server lo rechaza (turno con cobro, ficha o cargo, o cambiado en otra pestaña: los copys
   // llegan del server). El turno queda CANCELLED en Archivados; el toast trae [Deshacer] (D-ARC-22: acá sí, en /agenda
   // no) con la marca `archivedAt` que devolvió el server como CAS del restaurar.
+  // ZB-1: un turno que no estaba cancelado se cancela (con el aviso al paciente) y vuelve cancelado: el confirm lo dice y
+  // el toast va SIN [Deshacer] (no deshace la cancelación ni el aviso). Con uno ya cancelado, el [Deshacer] de siempre.
   const archive = async (b: PatientBookingFull) => {
+    const copy = archiveBookingCopyFor(b.status);
     const ok = await confirm({
       title: TURNO_ARCHIVE_COPY.confirmTitle,
-      message: ARCHIVE_COPY.confirmArchive,
+      message: copy.message,
       confirmLabel: ARCHIVE_COPY.archiveAction,
       tone: "danger",
     });
@@ -405,10 +408,13 @@ export function TurnosView({
       () => archiveBooking(b.id, versionOf(b)),
       {
         key: `archive:${b.id}`,
-        success: (data) => ({
-          title: ARCHIVE_COPY.archivedToast,
-          action: { label: ARCHIVE_COPY.undo, onClick: () => void undoArchive(b, data.archivedAt) },
-        }),
+        success: (data) =>
+          copy.undoable
+            ? {
+                title: ARCHIVE_COPY.archivedToast,
+                action: { label: ARCHIVE_COPY.undo, onClick: () => void undoArchive(b, data.archivedAt) },
+              }
+            : { title: copy.success },
         errorTitle: TURNO_ARCHIVE_COPY.errorTitle,
       }
     );

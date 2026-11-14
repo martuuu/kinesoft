@@ -42,7 +42,7 @@ import { prismaService } from "@/lib/db";
 import {
   createBooking,
   createBookingsBatch,
-  deleteBooking,
+  archiveBooking,
   markReceptionAction,
   setBookingStatus,
   updateBooking,
@@ -205,13 +205,13 @@ describe.skipIf(!RUN)("[CF4-PNB] push desde los writers de turnos", () => {
     // Borrar (el Titular: `deleteBooking` exige acceso full) un turno vivo de P → cancelado.
     const d = await seed({ when: ar("2031-04-08", "09:00") });
     asUser(T.userId);
-    expect(await deleteBooking(d.id, d.updatedAt.toISOString())).toMatchObject({ ok: true });
+    expect(await archiveBooking(d.id, d.updatedAt.toISOString())).toMatchObject({ ok: true });
     expect(expectOnePushToP("Se canceló un turno tuyo").tag).toBe(`bk-cxl-${d.id}`);
 
     // Borrar uno ya cancelado no avisa de nuevo.
     net.calls.length = 0;
     const dc = await seed({ when: ar("2031-04-08", "11:00"), status: "CANCELLED" });
-    expect(await deleteBooking(dc.id, dc.updatedAt.toISOString())).toMatchObject({ ok: true });
+    expect(await archiveBooking(dc.id, dc.updatedAt.toISOString())).toMatchObject({ ok: true });
     expect(net.calls).toHaveLength(0);
   });
 

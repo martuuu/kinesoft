@@ -72,6 +72,8 @@ export type InsurerPaidErrorCode =
   | "stale"
   | "forbidden"
   | "readOnly"
+  // BC4 ZA-2: el turno está en Archivados (no recibe plata).
+  | "archived"
   | InsurerPaidBlock
   | InsurerDifferenceBlock;
 

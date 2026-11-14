@@ -31,7 +31,7 @@ vi.mock("@/lib/mp-connect/account-client", async (importOriginal) => {
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import {
-  deleteBooking,
+  archiveBooking,
   listAgendaBookings,
   markReceptionAction,
   setBookingCopagoPaid,
@@ -570,7 +570,7 @@ describe.skipIf(!RUN)("[TP-2e] cobro a mano con señas", () => {
     // Borrar: cualquier cobro online cuenta (también un link vivo sin pagar): la FK RESTRICT lo frenaría con 500.
     const del = await seed({ future: true });
     await charge(del.id, { kind: "FULL", origin: "LINK", amountCents: 6_000_00 });
-    expect(await deleteBooking(del.id, v((await fresh(del.id)).updatedAt))).toEqual({ ok: false, error: ONLINE_COLLECT_COPY.deleteWithOnlineCharge });
+    expect(await archiveBooking(del.id, v((await fresh(del.id)).updatedAt))).toEqual({ ok: false, error: ONLINE_COLLECT_COPY.deleteWithOnlineCharge });
     expect(await db.booking.count({ where: { id: del.id } })).toBe(1);
 
     // Cambiar el paciente: la FK compuesta (turno, tenant, paciente) daría 23503; acá, mensaje y nada escrito.

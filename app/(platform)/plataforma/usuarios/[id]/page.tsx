@@ -13,7 +13,8 @@ export const metadata = { title: "Usuario · Plataforma" };
  */
 export default async function PlataformaUsuarioPage({ params }: { params: { id: string } }) {
   // BC4 ARC-U-PLAT (C-ARC8): el archivo de la cuenta del portal (si la hay) cambia «Habilitar» por «Restaurar cuenta».
-  // +1 lectura y 1 conteo solo si la cuenta está archivada; `getPlatformAccountArchive` valida el id y hace su gate.
+  // +1 lectura por pk siempre (en paralelo); el conteo, solo si la cuenta está archivada (ARC-PERF-5).
+  // `getPlatformAccountArchive` valida el id y hace su gate.
   const [actor, user, archive] = await Promise.all([
     requirePlatformAdmin(),
     getPlatformUser(params.id),

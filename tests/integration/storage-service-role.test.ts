@@ -278,7 +278,7 @@ describe.skipIf(!RUN)("S02m · lib/files.ts por service role, gates intactos", (
     asUser(otherUser);
     const files = await import("@/lib/files");
     expect(await files.getDownloadUrl(f.id)).toMatchObject({ ok: false });
-    expect(await files.deletePatientFile(f.id)).toMatchObject({ ok: false });
+    expect(await files.archivePatientFile(f.id)).toMatchObject({ ok: false });
     expect(await files.uploadPatientFile(patientId, pdfForm("colado.pdf"))).toMatchObject({ ok: false });
     expect(supa.calls).toEqual([]);
     expect(await db.patientFile.count({ where: { id: f.id } })).toBe(1);
@@ -298,7 +298,7 @@ describe.skipIf(!RUN)("S02m · lib/files.ts por service role, gates intactos", (
     asUser(A.userId);
     const f = await realFile();
     supa.error = { message: "boom" };
-    expect(await (await import("@/lib/files")).deletePatientFile(f.id)).toEqual({ ok: true, data: undefined });
+    expect(await (await import("@/lib/files")).archivePatientFile(f.id)).toMatchObject({ ok: true });
     supa.error = null;
     expect(supa.calls.filter((c) => c.op === "remove")).toEqual([]);
     expect(await db.patientFile.count({ where: { id: f.id, archivedAt: { not: null } } })).toBe(1);

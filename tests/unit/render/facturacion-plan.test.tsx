@@ -36,13 +36,12 @@ vi.mock("@/lib/bookings", () => ({
 }));
 
 import { FacturacionView } from "@/components/patients/profile/views/facturacion-view";
-import { TurnosView } from "@/components/patients/profile/views/turnos-view";
+import { TurnosView, canArchiveFromProfile } from "@/components/patients/profile/views/turnos-view";
 import { ToastProvider } from "@/components/ui/toast";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { planBalanceItems, planBalanceNotes, balanceOutcome } from "@/components/planes/plan-balance";
 import {
   billingSummary,
-  canDeleteFromProfile,
   groupBookingsByPlan,
   isBillingVisible,
   planGroupMetas,
@@ -225,9 +224,9 @@ describe("[S22f] agrupado por plan (puro)", () => {
     expect(isBillingVisible(unpaid)).toBe(false);
   });
 
-  it("sin 'Eliminar' en turnos de plan", () => {
-    expect(canDeleteFromProfile({ programId: "p1" })).toBe(false);
-    expect(canDeleteFromProfile({ programId: null })).toBe(true);
+  it("sin 'Archivar' en turnos de plan (BC4: era `canDeleteFromProfile`)", () => {
+    expect(canArchiveFromProfile({ programId: "p1", practitionerId: "pr1" }, null)).toBe(false);
+    expect(canArchiveFromProfile({ programId: null, practitionerId: "pr1" }, null)).toBe(true);
   });
 
   it("pendiente agrupado = OS + copago suelto + Σ pendiente de planes del server (no el copago fila a fila)", () => {

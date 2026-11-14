@@ -37,7 +37,7 @@ import {
   createBooking,
   createBookingsBatch,
   updateBooking,
-  deleteBooking,
+  archiveBooking,
   setBookingStatus,
   setBookingCopagoPaid,
   setBookingInsurerPaid,
@@ -59,7 +59,7 @@ import { __setHcrBookingDataAccessForTests } from "@/lib/visibility";
 import type { PlanCreateInput } from "@/lib/plans-types";
 import { exportPatientsCsv as exportPatientsCsvFor } from "@/lib/patients-export-internal";
 import { getActor } from "@/lib/session";
-import { listPatientFiles, uploadPatientFile, deletePatientFile, getDownloadUrl } from "@/lib/files";
+import { listPatientFiles, uploadPatientFile, archivePatientFile, getDownloadUrl } from "@/lib/files";
 import { localToARIso } from "@/lib/datetime-ar";
 import {
   ownerClient,
@@ -317,7 +317,7 @@ const ROWS: Row[] = [
   },
   {
     name: "deleteBooking de un turno de B",
-    act: (c) => deleteBooking(c.bookingB),
+    act: (c) => archiveBooking(c.bookingB),
     untouched: async (c, db) => ((await db.booking.count({ where: { id: c.bookingB } })) === 1 ? 0 : 1),
   },
   {
@@ -338,7 +338,7 @@ const ROWS: Row[] = [
   },
   {
     name: "deletePatientFile de un archivo de B",
-    act: (c) => deletePatientFile(c.fileB),
+    act: (c) => archivePatientFile(c.fileB),
     untouched: async (c, db) => ((await db.patientFile.count({ where: { id: c.fileB, archivedAt: null } })) === 1 ? 0 : 1), // BC4: un archivado indebido también cuenta (ARC-FILE-H4)
   },
   {
@@ -501,7 +501,7 @@ const BASIC_ROWS: BasicRow[] = [
   },
   {
     name: "deletePatientFile",
-    act: (c) => deletePatientFile(c.fileId),
+    act: (c) => archivePatientFile(c.fileId),
     untouched: async (c, db) => ((await db.patientFile.count({ where: { id: c.fileId, archivedAt: null } })) === 1 ? 0 : 1), // BC4: un archivado indebido también cuenta (ARC-FILE-H4)
   },
   {

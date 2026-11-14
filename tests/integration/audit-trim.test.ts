@@ -18,7 +18,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { getPatientCore, setPatientDefaultCopago, setPatientShares, createPatient } from "@/lib/patients";
-import { deleteBooking, setBookingCopagoPaid } from "@/lib/bookings";
+import { archiveBooking, setBookingCopagoPaid } from "@/lib/bookings";
 import { exportPatientsCsv } from "@/lib/patients-export-internal";
 import { GET as exportTenant } from "@/app/api/consultorio/export/route";
 import { getActor } from "@/lib/session";
@@ -152,11 +152,11 @@ describe.skipIf(!RUN)("[PL-A] recorte de auditoría", () => {
     asUser(A.userId);
     const p = await addPatient(db, A);
     const b = await seedBooking(p);
-    await expect(withFailingAudit(b.id, () => deleteBooking(b.id, b.updatedAt.toISOString()))).rejects.toThrow();
+    await expect(withFailingAudit(b.id, () => archiveBooking(b.id, b.updatedAt.toISOString()))).rejects.toThrow();
     expect(await db.booking.count({ where: { id: b.id } })).toBe(1);
     expect((await db.booking.findUniqueOrThrow({ where: { id: b.id } })).archivedAt).toBeNull();
     // BC4 (C-ARC6, [ARC-BK1]): `deleteBooking` delega en `archiveBooking`; la fila queda archivada.
-    expect((await deleteBooking(b.id, b.updatedAt.toISOString())).ok).toBe(true);
+    expect((await archiveBooking(b.id, b.updatedAt.toISOString())).ok).toBe(true);
     expect(await db.booking.count({ where: { id: b.id } })).toBe(1);
     expect((await db.booking.findUniqueOrThrow({ where: { id: b.id } })).archivedAt).toBeInstanceOf(Date);
     expect((await auditsOf(b.id)).map((e) => e.action)).toEqual(["booking.archive"]);

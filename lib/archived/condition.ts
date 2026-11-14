@@ -41,7 +41,8 @@ export const conditionArea: ArchiveArea<"condition"> = {
         kind: "condition",
         id: r.id,
         title: r.name,
-        subtitle: r.cie10 ? `CIE-10 ${r.cie10}` : null,
+        // ZB-13: dice de dónde es («Diagnósticos personalizados» y «Diagnósticos propios» se leían casi iguales).
+        subtitle: [r.cie10 ? `CIE-10 ${r.cie10}` : null, "De la pestaña Diagnósticos"].filter(Boolean).join(" · "),
         archivedAt: r.archivedAt.toISOString(),
         archivedByName: r.byName,
         canRestore: true,

@@ -25,7 +25,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { archiveLocation } from "@/lib/locations";
-import { removeMember, changeMemberRole } from "@/lib/invitations";
+import { archiveMember, changeMemberRole } from "@/lib/invitations";
 import { changeMemberRoleInTx, runTeamTx, type TeamActorCtx } from "@/lib/team-internal";
 import {
   ownerClient,
@@ -139,7 +139,7 @@ describe.skipIf(!RUN)("S13g · guardas de sede y miembro con planes activos", ()
     });
     const mem = await membershipOf(A, kine.userId);
 
-    const r = await removeMember(mem.id);
+    const r = await archiveMember(mem.id);
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error).toContain("es responsable de 1 plan activo");
@@ -157,7 +157,7 @@ describe.skipIf(!RUN)("S13g · guardas de sede y miembro con planes activos", ()
     await createPlan(db, A, { patientId: await loosePatient(A), practitionerId: kine.practitionerId });
     const mem = await membershipOf(A, kine.userId);
 
-    const r = await removeMember(mem.id);
+    const r = await archiveMember(mem.id);
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error).toContain("1 paciente asignado");
@@ -175,7 +175,7 @@ describe.skipIf(!RUN)("S13g · guardas de sede y miembro con planes activos", ()
       data: { status: "COMPLETED" },
     });
     const mem = await membershipOf(A, kine.userId);
-    const r = await removeMember(mem.id);
+    const r = await archiveMember(mem.id);
     expect(r.ok).toBe(true);
     // BC4 (C-ARC11): archivar reemplazó al borrado; la fila queda con archivedAt.
     expect((await db.membership.findUniqueOrThrow({ where: { id: mem.id } })).archivedAt).toBeInstanceOf(Date);

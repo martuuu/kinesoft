@@ -197,7 +197,8 @@ describe("[MB-1e] Diagnósticos como cards < 768", () => {
   });
 
   it("CSS: < 768 sin encabezado de tabla, sin ancho mínimo y los rótulos de celda visibles", () => {
-    expect(rule(DESKTOP, ".condRow")).toMatch(/grid-template-columns:\s*1\.6fr 110px 1fr 90px 110px/);
+    // BC4 ZB-12: acciones de 110 a 150 px («Editar» + «Archivar» no entraban).
+    expect(rule(DESKTOP, ".condRow")).toMatch(/grid-template-columns:\s*1\.6fr 110px 1fr 90px 150px/);
     expect(rule(DESKTOP, ".cellLabel")).toMatch(/display:\s*none/);
     expect(rule(MOBILE, ".condHead")).toMatch(/display:\s*none/);
     expect(rule(MOBILE, ".condTable")).toMatch(/min-width:\s*0/);

@@ -296,6 +296,7 @@ export const bookingArea: ArchiveArea<"booking"> = {
     await afterBookingsCommitted(actor.tenantId, [out.ref], {
       by: { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null },
     });
-    return { ok: true, data: {} };
+    // ZB-2: el aviso dice que vuelve CANCELLED (el panel lo pinta como descripción del toast).
+    return { ok: true, data: { notice: ARCHIVE_COPY.bookingRestoredCancelled } };
   },
 };

@@ -28,6 +28,8 @@ export const ARCHIVE_COPY = {
   /** Esqueleto de W1: el área todavía no tiene su restaurar (lo implementa su dueño en W2). */
   pending: "Todavía no se puede restaurar esto desde Archivados.",
   generic: "No pudimos restaurarlo. Probá de nuevo en un rato.",
+  /** ZB-2: restaurar un turno lo deja CANCELLED (C-ARC4 (a)); quien restaura lo buscaba en la agenda como estaba. */
+  bookingRestoredCancelled: "Quedó cancelado: si hace falta, reactivalo desde la agenda.",
   alreadyArchived: "Ya estaba en Archivados.",
 
   // C-ARC4
@@ -42,7 +44,8 @@ export const ARCHIVE_COPY = {
   /** 23514 de `Membership_archived_check` (habilitar sin desarchivar). */
   membershipRestoreFirst: "Restaurá a la persona desde Archivados antes de habilitarla.",
   /** C-ARC11: `setPlatformUserDisabled(false)` sobre una cuenta archivada. */
-  accountRestoreFirst: "Restaurala desde Cuentas archivadas.",
+  // ZB-10 (e): «Cuentas archivadas» no existe como sección: el botón está en el detalle de la cuenta.
+  accountRestoreFirst: "Es una cuenta archivada: usá «Restaurar cuenta» en su detalle.",
   /** «Particular» no se archiva (D-ARC-8, `Insurer_archived_check`). */
   insurerParticular: "«Particular» no se puede archivar.",
 

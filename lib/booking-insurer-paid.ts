@@ -24,6 +24,7 @@ import { canConfirmInsurer } from "@/lib/capabilities";
 import { COLLECT_COPY } from "@/lib/booking-collect";
 import { afterBookingsCommitted } from "@/lib/booking-events-internal";
 import { STALE_ERROR } from "@/lib/bookings-constants";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
 import { withReadOnlyResult } from "@/lib/read-only-result";
 import { COPAGO_PAYER_COPY, type CopagoPayerCoverage, type CopagoPayerFacts, type CopagoPayerMoney } from "@/lib/booking-insurer-defer-logic";
 import {
@@ -123,6 +124,8 @@ const ROW_SELECT = {
   programId: true,
   sessionId: true,
   pricedByPlan: true,
+  // BC4 ZA-2: un turno archivado no recibe plata (C-ARC4 (d)).
+  archivedAt: true,
 } as const;
 
 type Row = {
@@ -142,6 +145,7 @@ type Row = {
   programId: string | null;
   sessionId: string | null;
   pricedByPlan: boolean;
+  archivedAt: Date | null;
 };
 
 /**
@@ -229,6 +233,10 @@ export async function confirmInsurerPaidInTx(
     };
   }
   if (+row.updatedAt !== +args.expectedUpdatedAt) return { kind: "stale" };
+  // BC4 ZA-2 ([ARC-ZA2]): confirmar el pago de la OS sobre un turno ARCHIVADO dejaba plata en un turno que no se ve en la
+  // agenda, en Reportes ni en Facturación (C-ARC4 (d): toda escritura sobre un archivado se rechaza; `toggleBilling` ya
+  // lo hacía). Después del stale: una versión vieja sigue siendo «cambió en otra sesión».
+  if (row.archivedAt) return { kind: "blocked", code: "archived", error: ARCHIVE_COPY.bookingArchived };
 
   const caps = await actorCapsInTx(tx, actor);
   if (!canConfirmInsurer(caps)) return { kind: "forbidden", error: COLLECT_COPY.insurerOnly };
@@ -262,6 +270,8 @@ export async function confirmInsurerPaidInTx(
       tenantId,
       updatedAt: row.updatedAt,
       insurerPaidAt: null,
+      // BC4 ZA-2: defensa (con el lock y el chequeo de arriba no debería pasar).
+      archivedAt: null,
       // Defensa del reverso (con el lock no deberían fallar): mismas precondiciones que el `updateMany` de 3A.
       ...(collect != null
         ? {

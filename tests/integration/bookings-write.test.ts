@@ -20,7 +20,7 @@ import {
   createBookingsBatch,
   updateBooking,
   setBookingStatus,
-  deleteBooking,
+  archiveBooking,
   setBookingCopagoPaid,
   setBookingInsurerPaid,
   listBookingsInRange,
@@ -374,10 +374,10 @@ describe.skipIf(!RUN)("turnos · write-paths (caracterización)", () => {
     if (!paid.ok || !failed.ok) throw new Error("setup");
     await db.payment.create({ data: { bookingId: paid.data.id, status: "PAID", amountCents: 5000, externalId: `t-${key()}` } });
     await db.payment.create({ data: { bookingId: failed.data.id, status: "FAILED", amountCents: 5000, externalId: `t-${key()}` } });
-    const d1 = await deleteBooking(paid.data.id);
+    const d1 = await archiveBooking(paid.data.id);
     expect(d1.ok).toBe(false);
     expect(d1.ok ? "" : d1.error).toMatch(/pago registrado/);
-    expect((await deleteBooking(failed.data.id)).ok).toBe(true);
+    expect((await archiveBooking(failed.data.id)).ok).toBe(true);
     // BC4 (C-ARC6, ARC-BK-H4): nada se borra; el Payment FAILED queda colgado del turno archivado.
     expect(await db.payment.count({ where: { bookingId: failed.data.id } })).toBe(1);
     expect((await db.booking.findUniqueOrThrow({ where: { id: failed.data.id } })).archivedAt).toBeInstanceOf(Date);
@@ -388,7 +388,7 @@ describe.skipIf(!RUN)("turnos · write-paths (caracterización)", () => {
     const r = await createBooking({ ...base(p, ar("2027-03-16", "10:00")), idempotencyKey: key() });
     if (!r.ok) throw new Error(r.error);
     await setBookingCopagoPaid(r.data.id, { paid: true, method: "CASH" }); // paymentStatus=PAID, sin fila Payment
-    const d = await deleteBooking(r.data.id);
+    const d = await archiveBooking(r.data.id);
     expect(d.ok).toBe(false);
     expect(d.ok ? "" : d.error).toMatch(/cobro registrado \(copago u OS\)/);
     expect(await db.booking.count({ where: { id: r.data.id } })).toBe(1);
@@ -399,7 +399,7 @@ describe.skipIf(!RUN)("turnos · write-paths (caracterización)", () => {
     const r = await createBooking({ ...base(p, ar("2027-03-17", "10:00")), idempotencyKey: key() });
     if (!r.ok) throw new Error(r.error);
     await setBookingInsurerPaid(r.data.id, true);
-    const d = await deleteBooking(r.data.id);
+    const d = await archiveBooking(r.data.id);
     expect(d.ok).toBe(false);
     expect(await db.booking.count({ where: { id: r.data.id } })).toBe(1);
   });
@@ -540,7 +540,7 @@ describe.skipIf(!RUN)("turnos · actor con acceso básico al paciente", () => {
     const results = [
       await updateBooking({ id: bookingId, notes: "pisado", expectedUpdatedAt: v }),
       await setBookingStatus(bookingId, "CANCELLED", v),
-      await deleteBooking(bookingId, v),
+      await archiveBooking(bookingId, v),
       await setBookingCopagoPaid(bookingId, { paid: true, method: "CASH" }, v),
       await setBookingInsurerPaid(bookingId, true, v),
     ];

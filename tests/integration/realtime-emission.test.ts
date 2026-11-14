@@ -72,7 +72,7 @@ import type { BookingStatus, PrismaClient } from "@prisma/client";
 import {
   createBooking,
   createBookingsBatch,
-  deleteBooking,
+  archiveBooking,
   markReceptionAction,
   setBookingCopagoPaid,
   updateBooking,
@@ -359,13 +359,13 @@ describe.skipIf(!RUN)("SV08 · emisión por write-path (realtime)", () => {
     expect(refs).toEqual(await Promise.all(rows.map((b) => refOfRow(b.id))));
   });
 
-  it("archiveBooking (deleteBooking delega, BC4): 1 publish post-commit (la fila ya está archivada) con el ref del turno", async () => {
+  it("archiveBooking (BC4; ZF1 sacó el deleteBooking que delegaba): 1 publish post-commit (la fila ya está archivada) con el ref del turno", async () => {
     const b = await seed({ when: ar("2031-03-06", "10:00"), roomId: R1 });
     const probe = assertOnPublish(async (call) => {
       expect((await db.booking.findUnique({ where: { id: call.refs![0].bookingId } }))?.archivedAt).toBeInstanceOf(Date);
     });
-    const r = await deleteBooking(b.id, b.updatedAt.toISOString());
-    expect(r).toEqual({ ok: true, data: undefined });
+    const r = await archiveBooking(b.id, b.updatedAt.toISOString());
+    expect(r).toMatchObject({ ok: true, data: { kind: "booking", id: b.id } });
     probe.done();
     expect(onlyCall(T.tenantId)).toEqual([
       { bookingId: b.id, practitionerId: b.practitionerId, scheduledFor: b.scheduledFor, roomId: R1, kind: "booking" },

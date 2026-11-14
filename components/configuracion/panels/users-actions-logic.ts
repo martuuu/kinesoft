@@ -41,7 +41,6 @@ export const TEAM_TOAST = {
   suspend: "Acceso suspendido",
   reactivate: "Acceso reactivado",
   reset: "Link para nueva contraseña enviado",
-  remove: (who: string) => `${who} ya no está en el equipo`,
   resend: "Invitación reenviada",
   regen: "Link nuevo generado y enviado",
   revoke: "Invitación anulada",

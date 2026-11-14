@@ -26,6 +26,8 @@ export const CATALOG_SAVE_COPY = {
 
 /** Lo que dice el botón de archivar mientras corre (la fila o el drawer). */
 export const ARCHIVE_BUSY_TEXT = "Archivando…";
+/** W3-REV-5: «Archivar servicio» mientras cuenta los turnos futuros que avisa el confirm (lectura previa). */
+export const IMPACT_BUSY_TEXT = "Revisando…";
 
 /**
  * Toast de archivar con [Deshacer] (D-ARC-22: en las listas de Configuración; en `/agenda` no). `onUndo` lo corre el

@@ -14,7 +14,6 @@ import { readFileSync } from "node:fs";
 import { createSaveGate, runSave, type SaveEffects, type SaveOutcome, type Saveable } from "@/lib/save-action-core";
 import { retryWithForce } from "@/components/agenda/booking-drawer/force-outcome";
 import {
-  TURNO_DELETE_COPY,
   TURNO_STATUS_ERROR_TITLE,
   settleTurnoMutation,
   statusChangeSaveable,
@@ -66,7 +65,8 @@ async function remove(server: () => Promise<Saveable<undefined>>) {
   const outcome = await runSave(
     createSaveGate(),
     () => server(),
-    { key: "delete:b1", success: TURNO_DELETE_COPY.success, errorTitle: TURNO_DELETE_COPY.errorTitle },
+    // BC4 (ZF2): «Eliminar» pasó a «Archivar» (C-ARC10); `TURNO_DELETE_COPY` ya no existe. Mismos textos que el perfil.
+    { key: "archive:b1", success: "Movido a Archivados.", errorTitle: "No pudimos archivar el turno" },
     effects
   );
   settleTurnoMutation(outcome, {
@@ -110,13 +110,13 @@ describe("[CF5-P1] Turnos del perfil: planes y saldos se recargan después de un
     expect(r.calls.error).toEqual([]);
   });
 
-  it("borrado ok → recarga planes y saldos; rechazado → restaura la fila y NO recarga", async () => {
+  it("archivado ok → recarga planes y saldos; rechazado → restaura la fila y NO recarga", async () => {
     const ok = await remove(async () => ({ ok: true, data: undefined }));
     expect(ok.log).toEqual(["drop", "reloadPlans"]);
-    expect(ok.calls.success.map(([t]) => t)).toEqual(["Turno eliminado"]);
+    expect(ok.calls.success.map(([t]) => t)).toEqual(["Movido a Archivados."]);
     const bad = await remove(async () => ({ ok: false, error: "El turno tiene un cobro registrado." }));
     expect(bad.log).toEqual(["drop", "restore"]);
-    expect(bad.calls.error.map(([t]) => t)).toEqual(["No pudimos eliminar el turno"]);
+    expect(bad.calls.error.map(([t]) => t)).toEqual(["No pudimos archivar el turno"]);
   });
 
   it("skipped (otra escritura en vuelo) → rollback y NO recarga (CF5-ZF6 FR-5: el parche ya se aplicó antes del `run`)", () => {

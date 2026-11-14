@@ -253,12 +253,13 @@ async function sessionExerciseForWrite(tx: DbClient, actor: Actor, sessionExerci
 
 /**
  * BC4 · §A-1 / D-ARC-3 (literal): «quitar o sustituir un `SessionExercise` **con contenido clínico** (notas o
- * `status ≠ PENDING`) se **rechaza** con «Este ejercicio tiene registro: marcalo como Salteado y agregá el nuevo». Sin
+ * `status ≠ PENDING`) se **rechaza** con «Este ejercicio tiene registro: marcalo como Salteado y agregá el nuevo» (desde ZB-6: «…con Skip…»). Sin
  * contenido sigue siendo edición del plan. Así nunca se pierde HC y no hace falta el parcial de `SessionExercise`.»
  * Antes (BC2) el autor clínico lo borraba igual, nota incluida (ARC-T-H7); y con DONE/SKIPPED sin nota no había ni gate.
  * La nota vacía o de solo espacios no es registro: `updateSessionExercise` tampoco la estampa como clínica.
  */
-const SESSION_EXERCISE_HAS_RECORD = "Este ejercicio tiene registro: marcalo como Salteado y agregá el nuevo";
+// BC4 ZB-6: el botón de Seguimiento dice «Skip» (no «Salteado»): el copy nombra el botón que la persona ve.
+const SESSION_EXERCISE_HAS_RECORD = "Este ejercicio tiene registro: marcalo con Skip y agregá el nuevo";
 
 function hasSessionExerciseRecord(sx: { notes: string | null; status: SessionExerciseStatus }): boolean {
   return (sx.notes !== null && sx.notes.trim() !== "") || sx.status !== "PENDING";
@@ -1542,7 +1543,11 @@ async function removeSessionExerciseImpl(id: string): Promise<ActionResult> {
     // BC4 (§A-1): DESPUÉS del gate clínico, para que quien no es del equipo siga viendo el copy de C-HCR4 (HCR-R38).
     if (g.hasRecord) throw new Denied(SESSION_EXERCISE_HAS_RECORD);
     // Sin registro es edición del plan: borrado interno permitido ([ARC-G2], allowlist `lib/sessions.ts|sessionExercise`).
-    await tx.sessionExercise.delete({ where: { id } });
+    // BC4 ZA-1 ([ARC-ZA1]): la lectura de `hasRecord` no lockea; si otra pestaña lo marcó Hecho (o le escribió nota) y
+    // todavía no confirmó, el DELETE esperaba su lock y borraba igual la fila con registro (se perdía HC). La precondición
+    // va en la MISMA sentencia: en READ COMMITTED el WHERE se re-evalúa después del lock, y 0 filas = ya tiene registro.
+    const del = await tx.sessionExercise.deleteMany({ where: { id, status: "PENDING", OR: [{ notes: null }, { notes: "" }] } });
+    if (del.count !== 1) throw new Denied(SESSION_EXERCISE_HAS_RECORD);
     return g;
   }));
   if (!res.ok) return res;
@@ -1606,7 +1611,12 @@ async function substituteSessionExerciseImpl(input: {
         reps: replacement.defaultReps ?? 12,
       },
     });
-    await tx.sessionExercise.delete({ where: { id: sx.id } });
+    // BC4 ZA-1: misma precondición que quitar (la fila vieja ya tiene `order` negativo y el reemplazo está creado: si el
+    // conteo da 0 porque otro le cargó registro mientras tanto, el throw revierte las tres escrituras).
+    const del = await tx.sessionExercise.deleteMany({
+      where: { id: sx.id, status: "PENDING", OR: [{ notes: null }, { notes: "" }] },
+    });
+    if (del.count !== 1) throw new Denied(SESSION_EXERCISE_HAS_RECORD);
     return sx;
   }));
   if (!res.ok) return res;

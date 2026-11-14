@@ -304,7 +304,7 @@ function InsurerModal({
   onClose: () => void;
   /** BC4: [Deshacer] del toast de archivar (lo corre el panel, que sigue montado). */
   onUndoArchive?: (done: ArchiveDone) => void;
-  /** BC4 (C-ARC5): [Restaurar] de la homónima archivada que rechazó el alta o el renombre. */
+  /** BC4 (C-ARC5): [Restaurar] de la homónima archivada que rechazó el alta (el renombre no la busca: ARC-E2E-H2, queda bloqueada en Archivados con el copy de C-ARC5). */
   onRestoreArchived?: (id: string) => Promise<{ kind: string }>;
 }) {
   // CF5-G: alta, edición y archivo con `useSaveAction`: botón con «Guardando…»/«Archivando…» al instante, error inline
@@ -369,7 +369,7 @@ function InsurerModal({
     });
     if (out.kind === "ok") onClose();
   };
-  // C-ARC5: el alta (o el renombre) chocó con una ARCHIVADA homónima: [Restaurar] al lado del error.
+  // C-ARC5: el alta chocó con una ARCHIVADA homónima: [Restaurar] al lado del error.
   const archivedTwinId = save.fieldErrors?.archivedInsurerId?.[0] ?? null;
   const restoreTwin = async () => {
     if (!archivedTwinId || !onRestoreArchived) return;
@@ -445,7 +445,8 @@ function InsurerModal({
               style={{
                 background: "transparent",
                 border: "none",
-                color: "var(--danger-fg)",
+                // BC4 ZB-11: neutro (archivar se restaura; el confirm ya es neutro). Rojo solo lo que cancela turnos.
+                color: "var(--navy-700)",
                 cursor: "pointer",
                 fontSize: 12.5,
                 fontWeight: 700,

@@ -18,7 +18,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import type { PrismaClient } from "@prisma/client";
-import { createService, deleteService, updateService } from "@/lib/services";
+import { createService, archiveService, updateService } from "@/lib/services";
 import { OWN_SERVICES_MAX, SERVICES_COPY } from "@/lib/services-types";
 import {
   hidePractitionerInsuredContact,
@@ -129,11 +129,11 @@ describe.skipIf(!RUN)("[CF3-AUC] servicios propios y switches de «Mi agenda»",
     expect(await svc(p2ServiceId)).toMatchObject({ priceCents: 2000, practitionerId: P2.practitionerId });
     expect(await svc(own.data.id)).toMatchObject({ practitionerId: P1.practitionerId });
 
-    await expect(deleteService(clinicServiceId)).rejects.toThrow(ADMIN_MSG);
-    await expect(deleteService(p2ServiceId)).rejects.toThrow(ADMIN_MSG);
+    expect(await archiveService(clinicServiceId)).toEqual({ ok: false, error: ADMIN_MSG });
+    expect(await archiveService(p2ServiceId)).toEqual({ ok: false, error: ADMIN_MSG });
     expect(await svc(clinicServiceId)).not.toBeNull();
     expect(await svc(p2ServiceId)).not.toBeNull();
-    expect(await deleteService(own.data.id)).toEqual({ ok: true, data: undefined });
+    expect(await archiveService(own.data.id)).toMatchObject({ ok: true });
     // BC4 (§A-7): «Eliminar» archiva; la fila queda con archivedAt.
     expect((await db.service.findUniqueOrThrow({ where: { id: own.data.id } })).archivedAt).toBeInstanceOf(Date);
     expect(revalidateTagSpy).toHaveBeenCalledWith(CLINIC_SITES_TAG);
@@ -362,12 +362,12 @@ describe.skipIf(!RUN)("[CF3-SV] «Para todo el consultorio» al crear un servici
     if (!r.ok) throw new Error(r.error);
     await expect(updateService(r.data.id, { priceCents: 1 })).rejects.toThrow(ADMIN_MSG);
     await expect(updateService(r.data.id, { practitionerId: P1.practitionerId })).rejects.toThrow(ADMIN_MSG);
-    await expect(deleteService(r.data.id)).rejects.toThrow(ADMIN_MSG);
+    expect(await archiveService(r.data.id)).toEqual({ ok: false, error: ADMIN_MSG });
     expect(await svc(r.data.id)).toEqual({ name: "SV compartido a editar", priceCents: 700, practitionerId: null });
 
     asUser(C.userId);
     expect(await updateService(r.data.id, { priceCents: 800 })).toMatchObject({ ok: true });
-    expect(await deleteService(r.data.id)).toEqual({ ok: true, data: undefined });
+    expect(await archiveService(r.data.id)).toMatchObject({ ok: true });
     // BC4 (§A-7): «Eliminar» archiva; la fila queda con archivedAt.
     expect((await db.service.findUniqueOrThrow({ where: { id: r.data.id } })).archivedAt).toBeInstanceOf(Date);
   });

@@ -20,7 +20,7 @@
  *
  *   [ARC-CAT1] Condition propia EN USO se archiva: la fila y el diagnóstico quedan; la lista de Configuración no la trae.
  *   [ARC-CAT2] Condition: restaurar (`requireConditionsWriter`); la Secretaria no restaura; restaurar limpia los dos campos.
- *   [ARC-CAT3] `deleteCustomCondition` (deprecado) archiva aunque no tenga diagnósticos: nunca borra.
+ *   [ARC-CAT3] archivar una Condition sin diagnósticos tampoco borra (ZF1 sacó el `deleteCustomCondition` deprecado).
  *   [ARC-CAT4] TenantDiagnosis: archivar estampa `archivedByUserId`; restaurar sin choque vuelve a la lista.
  *   [ARC-CAT5] TenantDiagnosis: restaurar con un vivo del mismo título → «Ya hay un diagnóstico propio activo con ese nombre.».
  *   [ARC-CAT6] Plantilla: «Eliminar» archiva (sin delete); archivar estampa quién; restaurar limpia los dos campos.
@@ -33,9 +33,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { PrismaClient } from "@prisma/client";
-import { deleteCustomCondition, listCustomConditions } from "@/lib/conditions";
+import { listCustomConditions } from "@/lib/conditions";
 import { archiveTenantDiagnosis } from "@/lib/diagnoses";
-import { createPlanTemplate, deletePlanTemplate, setPlanTemplateArchived, updatePlanTemplate } from "@/lib/plan-templates";
+import { createPlanTemplate, setPlanTemplateArchived, updatePlanTemplate } from "@/lib/plan-templates";
 import { archiveOwnExercise } from "@/lib/exercises";
 import { restoreArchived } from "@/lib/archive";
 import { ARCHIVE_COPY, type ArchiveDone } from "@/lib/archive-types";
@@ -56,7 +56,6 @@ const TENANT_DIAGNOSIS_CLASH = "Ya hay un diagnóstico propio activo con ese nom
 
 // ── símbolos de W2 (todavía no existen: la falla es «PENDIENTE», la razón correcta) ────────────────────────────────
 type ArchiveCustomCondition = (id: string) => Promise<ActionResult<ArchiveDone>>;
-type RestoreOwnExercise = (input: { id: string }) => Promise<ActionResult<{ id: string }>>;
 
 async function need<F>(spec: string, name: string): Promise<F> {
   let mod: Record<string, unknown>;
@@ -71,7 +70,6 @@ async function need<F>(spec: string, name: string): Promise<F> {
 }
 const archiveCustomCondition: ArchiveCustomCondition = async (id) =>
   (await need<ArchiveCustomCondition>("@/lib/conditions", "archiveCustomCondition"))(id);
-const restoreOwnExercise: RestoreOwnExercise = async (i) => (await need<RestoreOwnExercise>("@/lib/exercises", "restoreOwnExercise"))(i);
 
 describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plantillas y ejercicios", () => {
   let db: PrismaClient;
@@ -183,10 +181,10 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
     expect((await listCustomConditions()).map((x) => x.id)).toContain(c.id);
   });
 
-  it("[ARC-CAT3] `deleteCustomCondition` (deprecado) archiva aunque no tenga diagnósticos: nunca borra", async () => {
+  it("[ARC-CAT3] archivar una Condition sin diagnósticos tampoco borra (ZF1 sacó el `deleteCustomCondition` deprecado)", async () => {
     const c = await condition();
     asUser(T.userId);
-    expect((await deleteCustomCondition(c.id)).ok).toBe(true);
+    expect((await archiveCustomCondition(c.id)).ok).toBe(true);
     expect(await db.condition.count({ where: { id: c.id } })).toBe(1);
     expect((await condRow(c.id)).archivedAt).toBeInstanceOf(Date);
   });
@@ -219,7 +217,7 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
   it("[ARC-CAT6] plantilla: «Eliminar» archiva (sin delete); archivar estampa quién; restaurar limpia los dos campos", async () => {
     const viaDelete = await template();
     asUser(kine.userId);
-    expect((await deletePlanTemplate(viaDelete)).ok).toBe(true);
+    expect((await setPlanTemplateArchived(viaDelete, true)).ok).toBe(true);
     const d = await db.planTemplate.findUnique({ where: { id: viaDelete } });
     expect(d).not.toBeNull();
     expect(d!.archivedAt).toBeInstanceOf(Date);
@@ -234,12 +232,12 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
 
   // ── Ejercicios propios ──────────────────────────────────────────────────────────────────────────────────────────
 
-  it("[ARC-CAT7] ejercicio propio: archivar estampa quién; `restoreOwnExercise` y Archivados lo devuelven", async () => {
+  it("[ARC-CAT7] ejercicio propio: archivar estampa quién; Archivados lo devuelve (ZF1 sacó `restoreOwnExercise`, ZB-7)", async () => {
     const ex = await ownExercise();
     asUser(kine.userId);
     expect((await archiveOwnExercise({ id: ex })).ok).toBe(true);
     expect((await db.exercise.findUniqueOrThrow({ where: { id: ex } })).archivedByUserId).toBe(kine.userId);
-    expect(await restoreOwnExercise({ id: ex })).toEqual({ ok: true, data: { id: ex } });
+    expect((await restoreArchived({ kind: "ownExercise", id: ex })).ok).toBe(true);
     expect(await db.exercise.findUniqueOrThrow({ where: { id: ex } })).toMatchObject({ archivedAt: null, archivedByUserId: null });
 
     const ex2 = await ownExercise({ archived: true });

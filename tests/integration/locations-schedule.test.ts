@@ -31,7 +31,7 @@ import {
   getPractitionerScheduleSummary,
   listExceptions,
   upsertException,
-  deleteException,
+  archiveException,
 } from "@/lib/practitioner-schedule";
 import {
   ownerClient,
@@ -165,7 +165,7 @@ describe.skipIf(!RUN)("sedes, franjas y excepciones (B2.4a)", () => {
     expect(await db.practitionerSchedule.count({ where: { practitionerId: pracA.practitionerId } })).toBe(10);
     const exc = await upsertException({ practitionerId: pracA.practitionerId, date: "2030-01-07", kind: "CLOSED" });
     expect(exc.ok).toBe(true);
-    expect((await deleteException(exc.ok ? exc.data.id : "")).ok).toBe(true);
+    expect((await archiveException(exc.ok ? exc.data.id : "")).ok).toBe(true);
     // BC4 (C-ARC6): «Eliminar» archiva; la excepción queda archivada (no ocupa el único parcial de vivas).
     expect(await db.scheduleException.count({ where: { id: exc.ok ? exc.data.id : "", archivedAt: { not: null } } })).toBe(1);
     // Se deja como estaba: los casos de abajo arrancan sin franjas ni excepciones VIVAS.
@@ -324,11 +324,11 @@ describe.skipIf(!RUN)("sedes, franjas y excepciones (B2.4a)", () => {
     expect(bExc.ok).toBe(true);
     asUser(A.userId);
     if (bExc.ok) {
-      expect(await deleteException(bExc.data.id)).toEqual({ ok: false, error: "Excepción no encontrada." });
+      expect(await archiveException(bExc.data.id)).toEqual({ ok: false, error: "Excepción no encontrada." });
       expect(await db.scheduleException.count({ where: { id: bExc.data.id } })).toBe(1);
     }
     if (own.ok) {
-      expect((await deleteException(own.data.id)).ok).toBe(true);
+      expect((await archiveException(own.data.id)).ok).toBe(true);
       // BC4: archivada, no borrada.
       expect(await db.scheduleException.count({ where: { id: own.data.id, archivedAt: null } })).toBe(0);
       expect(await db.scheduleException.count({ where: { id: own.data.id } })).toBe(1);

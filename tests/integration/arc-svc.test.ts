@@ -27,7 +27,7 @@
  *   [ARC-SVC9]  alta con el nombre de una archivada → «Ya existe en Archivados: restaurala».
  *   [ARC-SVC10] el import no vincula una archivada (respaldo por nombre con `archivedAt: null`).
  *   [ARC-SVC11] la lista de Configuración y el picker de la agenda no traen archivadas.
- *   [ARC-SVC12] `deleteService` / `deleteInsurer` (deprecados) delegan: nunca borran en duro.
+ *   [ARC-SVC12] archivar servicio y obra social nunca borra en duro (ZF1 sacó los deprecados).
  *
  * Actions y lectores reales contra Postgres en los 3 roles. Solo se mockean la sesión y `next/cache` (integration-setup).
  */
@@ -37,9 +37,8 @@ import type { PrismaClient } from "@prisma/client";
 import { getActor } from "@/lib/session";
 import { capabilitiesForActor } from "@/lib/authz";
 import { runWithRls } from "@/lib/rls";
-import { deleteService } from "@/lib/services";
 import { listServicesWithCountsInTx } from "@/lib/services-read";
-import { createInsurer, deleteInsurer } from "@/lib/insurers";
+import { createInsurer } from "@/lib/insurers";
 import { listInsurersInTx } from "@/lib/insurers-read";
 import { listPractitionerServices } from "@/lib/practitioner-services";
 import { loadAgendaBootstrapInTx } from "@/lib/agenda-page-loader";
@@ -323,12 +322,12 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(boot.insurers.map((i) => i.id)).not.toContain(archived);
   });
 
-  it("[ARC-SVC12] `deleteService` y `deleteInsurer` (deprecados) delegan: nunca borran en duro", async () => {
+  it("[ARC-SVC12] archivar servicio y obra social nunca borra en duro (ZF1 sacó `deleteService`/`deleteInsurer`)", async () => {
     const svc = await addService(db, T, { name: `Sin uso ${uniqueSuffix()}` });
     const ins = await insurer(`OS Sin uso ${uniqueSuffix()}`);
     await asOwner();
-    expect((await deleteService(svc)).ok).toBe(true);
-    expect((await deleteInsurer(ins)).ok).toBe(true);
+    expect((await archiveService(svc)).ok).toBe(true);
+    expect((await archiveInsurer(ins)).ok).toBe(true);
     expect(await db.service.count({ where: { id: svc } })).toBe(1);
     expect(await db.insurer.count({ where: { id: ins } })).toBe(1);
     expect((await svcRow(svc)).archivedAt).toBeInstanceOf(Date);

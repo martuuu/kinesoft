@@ -98,7 +98,8 @@ export const SETTINGS_COPY = {
  */
 export const DELETE_COPY = {
   row: "Eliminar mi cuenta",
-  title: "¿Eliminar tu cuenta?",
+  // BC4 ZB-8: el título dice lo que pasa (debajo dice «No se borra»); la FILA sigue «Eliminar mi cuenta» (Meta).
+  title: "¿Dar de baja tu cuenta?",
   lead: "Tu cuenta del portal se da de baja en el acto: cerramos tu sesión, ya no vas a poder ingresar y se desvincula de tus consultorios.",
   archived:
     "No se borra: queda archivada, con tu perfil, tus domicilios y tus datos de facturación. Si cambiás de idea, escribinos desde el formulario de privacidad y la recuperamos.",
@@ -119,6 +120,11 @@ export const DELETE_COPY = {
  */
 export const ARCHIVED_ADDRESSES_COPY = {
   title: "Domicilios quitados",
+  /**
+   * ZB-15: pie de la lista de Domicilios del Perfil, link a Ajustes (antes solo lo decía una vez el aviso de quitar).
+   * Siempre, sin saber si hay alguno quitado: leerlo sumaría sentencias a `/portal/perfil` (la cuenta sale en 3).
+   */
+  hint: "Los que quites quedan en Ajustes.",
   foot: "Los que quitaste de tu perfil. Al restaurar uno, vuelve a tus domicilios.",
   removedOn: (date: string) => `Quitado el ${date}`,
   restore: "Restaurar",

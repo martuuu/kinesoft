@@ -312,6 +312,7 @@ describe.skipIf(!RUN)("[IAM-4a] Actor sin profesional para roles no clínicos", 
           return r;
         },
         deleteUser: (id) => fake.deleteUser(id),
+        signOut: (jwt, scope) => fake.signOut(jwt, scope),
         updateUserById: (id, p) => fake.updateUserById(id, p),
         getUser: (id) => fake.getUser(id),
         findUserByEmail: (e) => fake.findUserByEmail(e),

@@ -1360,28 +1360,17 @@ async function writeExceptionCore(
 }
 
 /**
- * @deprecated BC4 (C-ARC6): «Eliminar» una excepción ya no borra: ARCHIVA (`archiveException`, mismo gate, mismos
- * argumentos y misma validación de reservas en pasarela). Queda con su nombre hasta ZF1 porque la UI de antes de W3
- * (`exceptions-editor.tsx`) la llama y está en `SUPPORT_WRITABLE_ACTIONS`. Sin permiso sigue TIRANDO `ForbiddenError`
- * (contrato de CF3 AU-S que fijan sus tests); `archiveException` lo devuelve como `{ ok: false }`.
- */
-export async function deleteException(
-  ...args: Parameters<typeof archiveExceptionImpl>
-): Promise<ActionResult<ArchiveDone & ExceptionHoldsDone> | ExceptionHoldConfirm> {
-  return withReadOnlyResult(() => withSupportWritable("lib/practitioner-schedule.ts#deleteException", () => archiveExceptionImpl(...args)));
-}
-
-/**
  * BC4 (§A-10, C-ARC2): «Archivar» una excepción de horario. Reabre el día (rige la del consultorio o la plantilla) y la
  * clave viva queda libre (únicos parciales de M35): cargar otra ese día crea una fila nueva. La archivada se ve y se
  * restaura en Configuración → Archivados (`lib/archived/schedule-exception.ts`).
  *
- * Gate: el de `deleteException` (C-ARC2 «ver y restaurar = el mismo gate que archivar»; ARC-K-H2: `schedule.configure`
+ * Gate: el del `deleteException` de antes (C-ARC2 «ver y restaurar = el mismo gate que archivar»; ARC-K-H2: `schedule.configure`
  * todas, si no las propias). Sin permiso → `{ ok: false, error }` (la UI de Archivados no espera un throw).
  *
  * Soporte: SOLO LECTURA (sin `withSupportWritable`), como restaurar desde Archivados (ARC-K-H7, C-ARC2): su tx sale
- * como modo lectura y vuelve el copy de siempre. `deleteException` sigue en `SUPPORT_WRITABLE_ACTIONS` hasta ZF1
- * (ARC-AG-H2: si Martin quiere que soporte archive, se suma esta a la lista y se envuelve).
+ * como modo lectura y vuelve el copy de siempre. ZF1 sacó `deleteException` (y su entrada de `SUPPORT_WRITABLE_ACTIONS`):
+ * desde ahí soporte no archiva excepciones (ARC-AG-H2: si Martin quiere que soporte archive, se suma esta a la lista y
+ * se envuelve). Sin permiso devuelve `{ ok: false }` (el deprecado tiraba `ForbiddenError`).
  */
 export async function archiveException(
   ...args: Parameters<typeof archiveExceptionImpl>

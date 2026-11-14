@@ -100,6 +100,7 @@ describe.skipIf(!RUN)("IAM-2b activación desde /invite/<token>", () => {
         return r;
       },
       deleteUser: (id) => inner.deleteUser(id),
+      signOut: (jwt, scope) => inner.signOut(jwt, scope),
       updateUserById: (id, p) => inner.updateUserById(id, p),
       getUser: (id) => inner.getUser(id),
       findUserByEmail: (e) => inner.findUserByEmail(e),

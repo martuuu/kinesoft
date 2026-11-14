@@ -12,6 +12,9 @@
  *   consultorio sigue siendo opt-in desde Perfil › Domicilios (D-PP-12/13), como cualquier edición.
  * - Al restaurar, la fila sale de la lista en el acto y `router.refresh()` trae el Perfil nuevo; el error queda debajo
  *   de la fila (como «Cerrar sesión en todos lados»). Todo por `useLightSave` (sin doble clic, sin throw al boundary).
+ * - BC4 ZG: al restaurar el ÚLTIMO, el `refresh` trae `rows` vacío y la isla devolvía `null`: «Listo: volvió a tus
+ *   domicilios.» se veía un instante o nunca (`[ARC-E2E6]` cayó 1 de 3 corridas completas por eso). Ahora, si ya se
+ *   restauró alguno, la sección queda con la confirmación como única fila hasta salir de Ajustes.
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -36,7 +39,7 @@ export function ArchivedAddresses({ rows }: { rows: readonly ArchivedAddressRow[
   const [gone, setGone] = useState<readonly string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const visible = rows.filter((r) => !gone.includes(r.id));
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && gone.length === 0) return null;
 
   const restore = (id: string) =>
     save.run(id, async () => {
@@ -49,7 +52,10 @@ export function ArchivedAddresses({ rows }: { rows: readonly ArchivedAddressRow[
     });
 
   return (
-    <PortalList title={C.title} footer={visible.length < rows.length ? C.restored : C.foot}>
+    <PortalList title={C.title} footer={visible.length === 0 ? null : gone.length > 0 ? C.restored : C.foot}>
+      {visible.length === 0 ? (
+        <PortalListRow icon={<IconBuilding />} iconTone="neutral" title={<span role="status">{C.restored}</span>} />
+      ) : null}
       {visible.map((r) => {
         const busy = save.isBusy(r.id);
         const err = errors[r.id] || null;

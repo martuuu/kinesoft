@@ -16,7 +16,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { upsertPractitionerService, listPractitionerServices } from "@/lib/practitioner-services";
 import { PRACTITIONER_SERVICE_STALE } from "@/lib/practitioner-config-schemas";
-import { updateService, deleteService } from "@/lib/services";
+import { updateService, archiveService } from "@/lib/services";
 import { SERVICES_COPY } from "@/lib/services-types";
 import { asUser } from "@/tests/helpers/actor";
 import { ownerClient, createEphemeralTenant, addPractitioner, type EphemeralTenant } from "@/tests/helpers/tenant-factory";
@@ -109,15 +109,15 @@ describe.skipIf(!RUN)("[CF4-LU] lock optimista de servicios", () => {
     expect((await db.service.findUniqueOrThrow({ where: { id: own } })).priceCents).toBe(150);
   });
 
-  it("[CF4-LU5] `deleteService` con v1 después de otro guardado → stale y no se borra", async () => {
+  it("[CF4-LU5] `archiveService` con v1 después de otro guardado → stale y no se borra", async () => {
     const sid = await newService(1000);
     asUser(A.userId);
     const v1 = await svcVersion(sid);
     expect((await updateService(sid, { priceCents: 1500 }, v1)).ok).toBe(true);
-    expect(await deleteService(sid, v1)).toEqual({ ok: false, error: SERVICES_COPY.staleDelete });
+    expect(await archiveService(sid, v1)).toEqual({ ok: false, error: SERVICES_COPY.staleArchive });
     expect(await db.service.findUnique({ where: { id: sid }, select: { id: true } })).not.toBeNull();
     // Con la versión vigente, sí (BC4 §A-7: «Eliminar» archiva; la fila queda con archivedAt).
-    expect(await deleteService(sid, await svcVersion(sid))).toEqual({ ok: true, data: undefined });
+    expect(await archiveService(sid, await svcVersion(sid))).toMatchObject({ ok: true });
     expect((await db.service.findUniqueOrThrow({ where: { id: sid }, select: { archivedAt: true } })).archivedAt).toBeInstanceOf(Date);
   });
 
@@ -159,6 +159,6 @@ describe.skipIf(!RUN)("[CF4-LU] lock optimista de servicios", () => {
     expect((await updateService(sid, { priceCents: 1300 })).ok).toBe(true);
     expect((await updateService(sid, { priceCents: 1400 })).ok).toBe(true);
     expect((await db.service.findUniqueOrThrow({ where: { id: sid } })).priceCents).toBe(1400);
-    expect(await deleteService(sid)).toEqual({ ok: true, data: undefined });
+    expect(await archiveService(sid)).toMatchObject({ ok: true });
   });
 });

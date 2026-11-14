@@ -369,11 +369,6 @@ export async function archiveMember(...args: Parameters<typeof archiveMemberImpl
   return withReadOnlyResult(() => withSupportWritable("lib/invitations.ts#archiveMember", () => archiveMemberImpl(...args)));
 }
 
-/** @deprecated BC4: «Quitar» ahora ARCHIVA (ver `archiveMember`). Sale en ZF1 (C-ARC6 punto 5). */
-export async function removeMember(membershipId: string): Promise<ActionResult<ArchiveDone>> {
-  return archiveMember(membershipId);
-}
-
 async function archiveMemberImpl(membershipId: string): Promise<ActionResult<ArchiveDone>> {
   const { actor, role } = await requireTeamManager();
   const parsedId = IdInput.safeParse(membershipId);

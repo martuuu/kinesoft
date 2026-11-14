@@ -20,7 +20,7 @@ import type { PrismaClient } from "@prisma/client";
 import { listAgendaBookings, listBookingsInRange, setBookingCopagoPaid } from "@/lib/bookings";
 import { getDashboardData } from "@/lib/dashboard";
 import { upsertPractitionerService } from "@/lib/practitioner-services";
-import { updateService, deleteService } from "@/lib/services";
+import { updateService, archiveService } from "@/lib/services";
 import { formatARS } from "@/lib/format";
 import {
   ownerClient,
@@ -230,6 +230,6 @@ describe.skipIf(!RUN)("[CF3-ZF1] fixes de plata y permisos del cierre de CF3", (
     asUser(secre.userId);
     const msg = "Solo el titular o quien tenga el permiso «Configuración» puede modificar los servicios del consultorio.";
     await expect(updateService(T.serviceId, { priceCents: 1 })).rejects.toThrow(msg);
-    await expect(deleteService(T.serviceId)).rejects.toThrow(msg);
+    expect(await archiveService(T.serviceId)).toEqual({ ok: false, error: msg }); // BC4 ZF1: `archiveService` devuelve el rechazo
   });
 });

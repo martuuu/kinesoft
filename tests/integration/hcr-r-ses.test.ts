@@ -465,7 +465,7 @@ describe.skipIf(!RUN)("BC2 R-SES · sesiones y Seguimiento con la matriz (C-HCR6
     // BC4 §A-1 / D-ARC-3 ([ARC-SES1]): el AUTOR tampoco borra un ejercicio con registro; el guard va DESPUÉS del gate clínico.
     expect(await removeSessionExercise(s.exId!)).toEqual({
       ok: false,
-      error: "Este ejercicio tiene registro: marcalo como Salteado y agregá el nuevo",
+      error: "Este ejercicio tiene registro: marcalo con Skip y agregá el nuevo",
     });
     expect(await db.sessionExercise.count({ where: { id: s.exId! } })).toBe(1);
   });

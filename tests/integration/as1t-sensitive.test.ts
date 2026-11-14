@@ -34,7 +34,7 @@ import {
   resendInvitation,
   suspendMember,
 } from "@/lib/invitations";
-import { createCustomCondition, deleteCustomCondition, updateCustomCondition } from "@/lib/conditions";
+import { createCustomCondition, archiveCustomCondition, updateCustomCondition } from "@/lib/conditions";
 import { createService } from "@/lib/services";
 import { createInsurer } from "@/lib/insurers";
 import { createLocation } from "@/lib/locations";
@@ -223,7 +223,7 @@ describe.skipIf(!RUN)("[AS-1t] lo delicado de Configuración y las delegaciones 
     asUser(sec);
     await expect(createCustomCondition({ name: `Nueva ${uniqueSuffix()}` })).rejects.toThrow(SENSITIVE);
     await expect(updateCustomCondition(cond.id, { name: "Cambiada" })).rejects.toThrow(SENSITIVE);
-    await expect(deleteCustomCondition(cond.id)).rejects.toThrow(SENSITIVE);
+    await expect(archiveCustomCondition(cond.id)).rejects.toThrow(SENSITIVE);
     expect(await db.condition.count({ where: { tenantId: A.tenantId } })).toBe(before);
     expect((await db.condition.findUniqueOrThrow({ where: { id: cond.id } })).name).toBe("Propia del consultorio");
   });

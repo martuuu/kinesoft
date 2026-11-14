@@ -84,6 +84,7 @@ import { ShareActions } from "./share-actions";
 import { CalendarActions } from "./calendar-actions";
 import {
   ARCHIVE_BOOKING_COPY,
+  archiveBookingCopyFor,
   ArchiveBookingButton,
   StatusActions,
   cancelBookingConfirm,
@@ -622,9 +623,11 @@ export function BookingDrawer({
   const archive = async () => {
     if (!booking) return;
     const b = booking;
+    // ZB-1: uno vivo se cancela (con aviso) y vuelve cancelado; el confirm lo dice. `tone: "danger"` queda (W3-REV-4).
+    const copy = archiveBookingCopyFor(b.status);
     const ok = await confirm({
       title: ARCHIVE_BOOKING_COPY.confirmTitle,
-      message: ARCHIVE_BOOKING_COPY.confirmMessage,
+      message: copy.message,
       confirmLabel: ARCHIVE_BOOKING_COPY.confirmLabel,
       tone: "danger",
     });
@@ -634,7 +637,7 @@ export function BookingDrawer({
     if (out.kind === "thrown") return showFailure(ARCHIVE_BOOKING_COPY.errorTitle, out.error);
     if (out.kind !== "ok") return;
     if (!out.data.ok) return showFailure(ARCHIVE_BOOKING_COPY.errorTitle, out.data.error);
-    toast.success(ARCHIVE_BOOKING_COPY.success);
+    toast.success(copy.success);
     onSaved();
   };
 

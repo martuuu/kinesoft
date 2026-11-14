@@ -15,7 +15,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import {
-  removeMember,
+  archiveMember,
   changeMemberRole,
   createInvitation,
   resendInvitation,
@@ -90,7 +90,7 @@ describe.skipIf(!RUN)("equipo · baja de profesional y listPractitioners", () =>
     await addBooking(kine.practitionerId, new Date(Date.now() + 4 * DAY), "CANCELLED");
     const mem = await membershipOf(A, kine.userId);
 
-    const r = await removeMember(mem.id);
+    const r = await archiveMember(mem.id);
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error).toContain("2 turnos futuros");
@@ -108,7 +108,7 @@ describe.skipIf(!RUN)("equipo · baja de profesional y listPractitioners", () =>
     await db.patient.update({ where: { id: archived }, data: { archivedAt: new Date() } });
     const mem = await membershipOf(A, kine.userId);
 
-    const r = await removeMember(mem.id);
+    const r = await archiveMember(mem.id);
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.error).toContain("1 paciente asignado");
@@ -123,7 +123,7 @@ describe.skipIf(!RUN)("equipo · baja de profesional y listPractitioners", () =>
     const mem = await membershipOf(A, kine.userId);
     expect((await listPractitioners()).map((p) => p.id)).toContain(kine.practitionerId);
 
-    const r = await removeMember(mem.id);
+    const r = await archiveMember(mem.id);
     expect(r.ok).toBe(true);
     // BC4 (C-ARC11, [ARC-TEAM1]): «Quitar» archiva; la membresía queda archivada y deshabilitada.
     expect(await db.membership.findUniqueOrThrow({ where: { id: mem.id } })).toMatchObject({ disabledReason: "MANUAL" });
@@ -152,7 +152,7 @@ describe.skipIf(!RUN)("equipo · baja de profesional y listPractitioners", () =>
 
   it("no puede quitar un miembro de otro tenant", async () => {
     const memB = await membershipOf(B, B.userId);
-    const r = await removeMember(memB.id);
+    const r = await archiveMember(memB.id);
     expect(r.ok).toBe(false);
     expect(await db.membership.count({ where: { id: memB.id } })).toBe(1);
   });
@@ -233,7 +233,7 @@ describe.skipIf(!RUN)("equipo · gestión por OWNER y ADMIN (IAM-D3)", () => {
     const kine = await addPractitioner(db, A);
     const mem = await db.membership.findFirstOrThrow({ where: { tenantId: A.tenantId, userId: kine.userId } });
     expect(await changeMemberRole(mem.id, "BILLING")).toEqual({ ok: true, data: undefined });
-    expect(await removeMember(mem.id)).toMatchObject({ ok: true, data: { kind: "membership", id: mem.id } }); // BC4: ArchiveDone
+    expect(await archiveMember(mem.id)).toMatchObject({ ok: true, data: { kind: "membership", id: mem.id } }); // BC4: ArchiveDone
   });
 
   it("ADMIN no toca la membresía del OWNER ni asigna el OWNER", async () => {
@@ -241,7 +241,7 @@ describe.skipIf(!RUN)("equipo · gestión por OWNER y ADMIN (IAM-D3)", () => {
     asUser(admin.userId);
     const ownerMem = await db.membership.findFirstOrThrow({ where: { tenantId: A.tenantId, userId: A.userId } });
     expect((await changeMemberRole(ownerMem.id, "ASSISTANT")).ok).toBe(false);
-    expect((await removeMember(ownerMem.id)).ok).toBe(false);
+    expect((await archiveMember(ownerMem.id)).ok).toBe(false);
     const kine = await addPractitioner(db, A);
     const mem = await db.membership.findFirstOrThrow({ where: { tenantId: A.tenantId, userId: kine.userId } });
     expect((await changeMemberRole(mem.id, "OWNER")).ok).toBe(false);
@@ -264,7 +264,7 @@ describe.skipIf(!RUN)("equipo · gestión por OWNER y ADMIN (IAM-D3)", () => {
       await expect(listTeamMembers()).rejects.toBeInstanceOf(ForbiddenError);
       const mem = await db.membership.findFirstOrThrow({ where: { tenantId: A.tenantId, userId: u.userId } });
       await expect(changeMemberRole(mem.id, "ADMIN")).rejects.toBeInstanceOf(ForbiddenError);
-      await expect(removeMember(mem.id)).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(archiveMember(mem.id)).rejects.toBeInstanceOf(ForbiddenError);
       const after = await db.invitation.findUniqueOrThrow({ where: { id: invId } });
       expect(after).toEqual(before);
     });

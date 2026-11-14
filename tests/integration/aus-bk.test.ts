@@ -29,7 +29,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
 
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { deleteBooking, markReceptionAction, setBookingCopagoPaid, setBookingStatus } from "@/lib/bookings";
+import { archiveBooking, markReceptionAction, setBookingCopagoPaid, setBookingStatus } from "@/lib/bookings";
 import type { ForceFlags } from "@/lib/booking-force-flags";
 import { measure } from "@/tests/helpers/query-counter";
 import { addPatient, addPractitioner, createEphemeralTenant, ownerClient, uniqueSuffix, type EphemeralTenant } from "@/tests/helpers/tenant-factory";
@@ -276,7 +276,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
     expect((await row(b.id)).paymentStatus).toBe("UNPAID");
   });
 
-  it("[AUS-BK10] `deleteBooking` con cargo → `has-fee` legible (no 500), en la MISMA sentencia que los cobros (+0)", async () => {
+  it("[AUS-BK10] `archiveBooking` con cargo → `has-fee` legible (no 500), en la MISMA sentencia que los cobros (+0)", async () => {
     asUser(T.userId);
     // Control: un turno con un cobro online sale por `has-online-charge` con N sentencias.
     const ctl = await closedNoShow();
@@ -287,12 +287,12 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
         'ACTIVE'::"OnlineChargeStatus", ${acc}, ${T.practitionerId}, ${pat}, ${ctl.id}, 100000, 'ARS', 'Seña',
         ${randomBytes(16).toString("base64url")}, ${T.userId}, (now() AT TIME ZONE 'UTC') + interval '1 day',
         ${`ausbk:${randomUUID()}`}, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')`;
-    const m0 = await measure(() => deleteBooking(ctl.id, v(ctl.updatedAt)));
+    const m0 = await measure(() => archiveBooking(ctl.id, v(ctl.updatedAt)));
     expect(m0.result.ok).toBe(false);
 
     const b = await closedNoShow();
     await insertFee(b.id);
-    const m1 = await measure(() => deleteBooking(b.id, v(b.updatedAt)));
+    const m1 = await measure(() => archiveBooking(b.id, v(b.updatedAt)));
     expect(m1.result.ok).toBe(false);
     if (m1.result.ok) return;
     expect(m1.result.error).toMatch(/cargo/i);

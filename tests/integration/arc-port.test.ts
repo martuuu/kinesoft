@@ -53,6 +53,24 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 
+// BC4 ZF1 (ZA-5): la baja lee el `access_token` de la sesión para revocar todas las sesiones por la API admin. Sin token
+// este mock se comporta como el global de integration-setup (sin `getSession`: tira y cada lector cae a `getUser()`).
+const sb = vi.hoisted(() => ({ token: null as string | null }));
+vi.mock("@/lib/supabase/server", async () => {
+  const { currentTestUser } = await import("@/tests/helpers/actor");
+  return {
+    getSupabaseServerClient: () => ({
+      auth: {
+        getUser: async () => ({ data: { user: currentTestUser() }, error: null }),
+        getSession: async () => {
+          if (!sb.token) throw new Error("getSession no disponible en el mock");
+          return { data: { session: { access_token: sb.token } }, error: null };
+        },
+      },
+    }),
+  };
+});
+
 vi.mock("@/lib/two-factor-step-up", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/two-factor-step-up")>()),
   requireStepUp: async () => {},
@@ -336,6 +354,27 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     expect((await user(acc.userId)).archivedReason).toBe("portal_self");
     expect(await db.supportThread.count({ where: { createdById: acc.userId } })).toBe(0);
     expect((await patient(acc.patients[0]!.id)).userId).toBeNull();
+  });
+
+  it("[ARC-PORT8b] (ZA-5) la baja revoca las sesiones de todos los dispositivos por la API admin, sin tocar cookies", async () => {
+    const acc = await account();
+    asUser(acc.userId);
+    sb.token = `jwt-${acc.userId}`;
+    try {
+      const r = await requestAccountDeletion({ confirm: true, message: null });
+      expect(r).toEqual({ ok: true, data: { status: "archived" } });
+    } finally {
+      sb.token = null;
+    }
+    expect((await user(acc.userId)).archivedReason).toBe("portal_self");
+    // Después del commit: el ban (updateUserById) y la revocación global con el token de ESA sesión.
+    expect(gotrue.calls.filter((c) => c.method === "signOut")).toEqual([{ method: "signOut", args: [`jwt-${acc.userId}`, "global"] }]);
+    // Sin token (fuera de un request) la baja igual se hace y no se intenta revocar.
+    const acc2 = await account();
+    asUser(acc2.userId);
+    gotrue.calls.length = 0;
+    expect((await requestAccountDeletion({ confirm: true, message: null })).ok).toBe(true);
+    expect(gotrue.calls.some((c) => c.method === "signOut")).toBe(false);
   });
 
   // ── [ARC-PORT9..11] restaurar la cuenta ─────────────────────────────────────────────────────────────────────────

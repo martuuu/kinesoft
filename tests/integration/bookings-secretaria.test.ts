@@ -31,7 +31,7 @@ import {
   createBookingsBatch,
   updateBooking,
   setBookingStatus,
-  deleteBooking,
+  archiveBooking,
   setBookingCopagoPaid,
   setBookingInsurerPaid,
   listAgendaBookings,
@@ -342,7 +342,7 @@ describe.skipIf(!RUN)("Secretaria en turnos (P0-S07sb)", () => {
   it("[P0-S07sb] ASSISTANT archiva el turno (C-ARC2)", async () => {
     const b = await seedBooking({ patientId: pat, day: "2031-04-07" });
     asUser(assistant.userId);
-    expect((await deleteBooking(b.id, v(b.updatedAt))).ok).toBe(true);
+    expect((await archiveBooking(b.id, v(b.updatedAt))).ok).toBe(true);
     const row = await db.booking.findUniqueOrThrow({ where: { id: b.id } });
     expect(row).toMatchObject({ status: "CANCELLED", cancelSource: "ARCHIVE", archivedByUserId: assistant.userId });
     expect(row.archivedAt).toBeInstanceOf(Date);

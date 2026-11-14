@@ -16,7 +16,7 @@
  *  - Deshabilitar/habilitar: `UserProfile.disabledAt` es lo que corta el acceso en la app (`getSessionBlock`,
  *    `requirePlatformAdmin`); el ban de Auth además impide renovar el token y loguearse. Base primero (es la verdad
  *    de la app) y Auth después: si Auth falla, el resultado lo dice (`authSynced: false`) y reintentar es seguro.
- *    BC4 (C-ARC11): una cuenta ARCHIVADA no se habilita acá (copy «Restaurala desde Cuentas archivadas»); la restaura
+ *    BC4 (C-ARC11): una cuenta ARCHIVADA no se habilita acá (copy `ARCHIVE_COPY.accountRestoreFirst`, que manda a «Restaurar cuenta» de su detalle); la restaura
  *    `restorePortalAccount` (C-ARC8). Habilitar corta la custodia de su HC donde atiende (HCR-ZF1-H1).
  *  - Dar/quitar superadmin: con confirmación tipeada del email hasta que BO4 traiga MFA.
  *  - «Nunca el último superadmin»: las filas de superadmins se bloquean (`FOR UPDATE`) antes de contar, así dos

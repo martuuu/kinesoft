@@ -18,7 +18,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { createBooking, deleteBooking, updateBooking } from "@/lib/bookings";
+import { createBooking, archiveBooking, updateBooking } from "@/lib/bookings";
 import {
   BOOKING_CLINICAL_NOTE_PATIENT_ERROR,
   BOOKING_HAS_CLINICAL_NOTE_ERROR,
@@ -115,7 +115,7 @@ describe.skipIf(!RUN)("turnos con evolución (M9)", () => {
 
   it("[EV2] deleteBooking rechaza un turno con evolución («cancelalo») y el turno sigue", async () => {
     const { bookingId } = await bookingWithNote("2027-04-02");
-    const d = await deleteBooking(bookingId);
+    const d = await archiveBooking(bookingId);
     expect(d.ok).toBe(false);
     expect(d.ok ? "" : d.error).toBe(BOOKING_HAS_CLINICAL_NOTE_ERROR);
     expect(await db.booking.count({ where: { id: bookingId } })).toBe(1);
@@ -139,7 +139,7 @@ describe.skipIf(!RUN)("turnos con evolución (M9)", () => {
       UPDATE "ClinicalNote" SET "voidedAt" = now() AT TIME ZONE 'UTC', "voidedByUserId" = ${A.userId},
                                 "voidReason" = 'Cargada en el turno equivocado'
       WHERE "bookingId" = ${bookingId}`;
-    const d = await deleteBooking(bookingId);
+    const d = await archiveBooking(bookingId);
     expect(d.ok ? "" : d.error).toBe(BOOKING_HAS_CLINICAL_NOTE_ERROR);
     expect(await db.booking.count({ where: { id: bookingId } })).toBe(1);
   });
@@ -181,7 +181,7 @@ describe.skipIf(!RUN)("turnos con evolución (M9)", () => {
       other
     );
     const toDelete = await mk("12:00");
-    const d = await deleteBooking(toDelete);
+    const d = await archiveBooking(toDelete);
     expect(d.ok).toBe(true);
     // BC4 (C-ARC6): «borrar» archiva; la fila queda.
     expect((await db.booking.findUniqueOrThrow({ where: { id: toDelete } })).archivedAt).toBeInstanceOf(Date);
@@ -223,7 +223,7 @@ describe.skipIf(!RUN)("turnos con evolución (M9)", () => {
               now() AT TIME ZONE 'UTC', ${A.userId}, ${A.practitionerId}, 'Kine Test', ${randomUUID()},
               now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')`);
     const pid = await h.ready;
-    const del = deleteBooking(bookingId);
+    const del = archiveBooking(bookingId);
     del.catch(() => {});
     try {
       await waitBlockedBy(db, pid);

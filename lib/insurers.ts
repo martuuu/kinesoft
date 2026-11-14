@@ -94,9 +94,17 @@ async function createInsurerImpl(
         return null;
       }
       // BC4 (C-ARC5): desde M35 el único de nombre es PARCIAL (solo vivas): una archivada con ese nombre ya no frena el
-      // alta y quedarían dos «OSDE». Se ofrece restaurarla. Si también hay una viva, el P2002 de abajo manda.
-      const archivedTwin = await findArchivedTwinInTx(tx, actor.tenantId, parsed.data.name);
-      if (archivedTwin) throw new ArchivedTwin(archivedTwin);
+      // alta y quedarían dos «OSDE». Se ofrece restaurarla. Si también hay una VIVA, manda el P2002 de abajo («Ya
+      // existe…»): ZB-3 vio que buscar la archivada primero ofrecía un [Restaurar] que después chocaba con la viva
+      // (`conflictInsurerName`). Misma igualdad exacta que el único parcial. +1 sentencia, solo en el alta.
+      const liveTwin = await tx.insurer.findFirst({
+        where: { tenantId: actor.tenantId, name: parsed.data.name, archivedAt: null },
+        select: { id: true },
+      });
+      if (!liveTwin) {
+        const archivedTwin = await findArchivedTwinInTx(tx, actor.tenantId, parsed.data.name);
+        if (archivedTwin) throw new ArchivedTwin(archivedTwin);
+      }
       const created = await tx.insurer.create({
         data: {
           tenantId: actor.tenantId,
@@ -368,21 +376,6 @@ async function archiveInsurerImpl(id: string): Promise<ActionResult<ArchiveDone>
   revalidatePath("/agenda");
   revalidateTag(tags.insurers(actor.tenantId));
   return { ok: true, data: { kind: "insurer", id, archivedAt: out.archivedAt.toISOString() } };
-}
-
-/**
- * @deprecated BC4: usar `archiveInsurer`. Delega (nunca borra en duro ni «desactiva»: C-ARC6); sigue exportada hasta
- * ZF1 para las pantallas que todavía la llaman (Configuración, onboarding) y conserva su `withSupportWritable`.
- */
-export async function deleteInsurer(...args: Parameters<typeof deleteInsurerImpl>): ReturnType<typeof deleteInsurerImpl> {
-  return withReadOnlyResult(() => withSupportWritable("lib/insurers.ts#deleteInsurer", () => deleteInsurerImpl(...args)));
-}
-
-async function deleteInsurerImpl(id: string): Promise<ActionResult> {
-  // El `ForbiddenError` era el contrato de esta action (se tiraba): se conserva.
-  await requireTenantAdmin(ADMIN_MSG);
-  const r = await archiveInsurerImpl(id);
-  return r.ok ? { ok: true, data: undefined } : r;
 }
 
 /**

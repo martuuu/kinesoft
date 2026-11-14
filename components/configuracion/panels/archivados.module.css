@@ -12,6 +12,8 @@
   display: grid;
   gap: 14px;
   min-width: 0;
+  /* ZB-4: al bajar hasta la lista desde los chips, que no quede debajo del header flotante. */
+  scroll-margin-top: 72px;
 }
 
 .head {
@@ -165,6 +167,10 @@
     align-items: start;
   }
   .rowError {
+    grid-column: 1 / -1;
+  }
+  /* ZB-5: el motivo de una fila bloqueada va debajo de su «Archivado el…», como `rowError`, no suelto a la derecha. */
+  .blocked {
     grid-column: 1 / -1;
   }
 }

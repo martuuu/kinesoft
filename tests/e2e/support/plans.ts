@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import type { PrismaClient, SaasPlan, TenantVertical } from "@prisma/client";
 import { addPatient, addRoom, addStaff, createEphemeralTenant, deleteTenantDeep, ownerClient } from "../../helpers/tenant-factory";
 import { modulesFor, type TenantEntitlements, type TenantModule } from "../../../lib/tenant-modules";
@@ -150,12 +150,29 @@ export async function loginAs(browser: Browser, u: User): Promise<{ ctx: Browser
     await page.goto("/dashboard");
     if (!/\/login/.test(new URL(page.url()).pathname)) return { ctx, page };
   }
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(u.email);
-  await page.getByLabel("Contraseña", { exact: true }).fill(u.password);
-  await page.getByRole("button", { name: "Ingresar" }).click();
-  await page.waitForURL((url) => url.pathname.startsWith("/dashboard") || url.searchParams.has("error"));
-  expect(new URL(page.url()).searchParams.get("error"), `login de ${u.email}`).toBeNull();
+  // BC4 ZG: UN reintento si el rate limit lo frena (mismo patrón que `hcr.ts` / `imp.ts`). Con los logins de
+  // `arc-archivados` (BC4) delante en el orden alfabético, `[CF5-E1]`/`[CF5-E1b]` (`cf5-guardado`, justo después de
+  // `cf5-cobros`) caían en `/login?error=rate_limited` en la suite completa; sueltos pasaban. La ventana es de 1 min.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(u.email);
+    await page.getByLabel("Contraseña", { exact: true }).fill(u.password);
+    await page.getByRole("button", { name: "Ingresar" }).click();
+    await page.waitForURL((url) => url.pathname.startsWith("/dashboard") || url.searchParams.has("error"));
+    const error = new URL(page.url()).searchParams.get("error");
+    if (error === "rate_limited" && attempt === 0) {
+      // La espera no entra en el timeout de 60 s de un test sin `setTimeout` propio: se lo estira solo en este caso.
+      try {
+        test.info().setTimeout(test.info().timeout + 75_000);
+      } catch {
+        /* fuera de un test (global setup): no hay timeout que estirar */
+      }
+      await page.waitForTimeout(61_000);
+      continue;
+    }
+    expect(error, `login de ${u.email}`).toBeNull();
+    break;
+  }
   await ctx.storageState({ path: statePath });
   return { ctx, page };
 }

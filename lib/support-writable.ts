@@ -38,13 +38,11 @@ export const SUPPORT_WRITABLE_ACTIONS: ReadonlySet<string> = new Set([
   // Obras sociales
   "lib/insurers.ts#createInsurer",
   "lib/insurers.ts#updateInsurer",
-  "lib/insurers.ts#deleteInsurer",
   "lib/insurers.ts#addInsurerFromCatalog",
   "lib/insurers.ts#linkInsurerToPayer",
   // Servicios
   "lib/services.ts#createService",
   "lib/services.ts#updateService",
-  "lib/services.ts#deleteService",
   // Sedes
   "lib/locations.ts#createLocation",
   "lib/locations.ts#updateLocation",
@@ -59,7 +57,6 @@ export const SUPPORT_WRITABLE_ACTIONS: ReadonlySet<string> = new Set([
   // Horarios por profesional
   "lib/practitioner-schedule.ts#savePractitionerWeek",
   "lib/practitioner-schedule.ts#upsertException",
-  "lib/practitioner-schedule.ts#deleteException",
   "lib/practitioner-schedule.ts#setPractitionerBookingCap", // T3e-2c: tope por intervalo del profesional (Horarios)
   "lib/practitioner-schedule.ts#setPractitionerAgendaRules", // CF-A: reglas de agenda del profesional (servicios a la vez, pasos)
   "lib/practitioner-public.ts#setPractitionerPublicBooking",
@@ -79,9 +76,9 @@ export const SUPPORT_WRITABLE_ACTIONS: ReadonlySet<string> = new Set([
   "lib/invitations.ts#suspendMember",
   "lib/invitations.ts#reactivateMember",
   "lib/invitations.ts#sendMemberPasswordReset",
-  // BC4 (ARC-TEAM, INT-W2): «Quitar» ahora archiva. El envoltorio vive en `archiveMember`; `removeMember` (deprecado
-  // hasta ZF1) delega en él, así que soporte conserva el mismo alcance sin una entrada propia ([BO2-E] exige que toda
-  // entrada de la lista esté envuelta).
+  // BC4 (ARC-TEAM, INT-W2): «Quitar» ahora archiva: soporte conserva el mismo alcance con `archiveMember` (ZF1 sacó el
+  // `removeMember` deprecado). ZF1 también sacó `deleteInsurer`/`deleteService`/`deleteException`: sus reemplazos
+  // (`archive*`) NO están en la lista (soporte mira Archivados y no restaura, ARC-K-H7; ARC-SVC-H1/ARC-AG-H2 para Martin).
   "lib/invitations.ts#archiveMember",
 ]);
 

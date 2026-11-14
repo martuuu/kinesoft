@@ -39,6 +39,7 @@ import {
 } from "@/lib/exercises-types";
 import type { ExerciseImageDTO } from "@/lib/exercise-images-types";
 import { formatRest, gramsToKgInput, parseKg } from "@/lib/exercise-link-logic";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
 import tapStyles from "@/components/biblioteca/biblioteca.module.css";
 import s from "./exercise-editor-drawer.module.css";
 
@@ -494,17 +495,22 @@ export function ExerciseEditorDrawer({
   const archive = async () => {
     if (save.busy) return;
     // CF5-ZF6: el diálogo ANTES de `save.run` (adentro de la transition se cuelga).
+    // BC4 ZB-7: dice dónde queda (la Biblioteca no tiene [Restaurar]: alcanza Archivados, ARC-U-CFG-H5) y sin «danger»
+    // (se restaura).
     const ok = await confirm({
       title: `¿Archivar «${exercise.name}»?`,
-      message:
-        "Deja de verse en la biblioteca, en el portal del paciente y en los links que compartiste. Los planes que ya lo incluyen no cambian.",
-      confirmLabel: "Archivar",
-      tone: "danger",
+      message: `Deja de verse en la biblioteca, en el portal del paciente y en los links que compartiste. Los planes que ya lo incluyen no cambian. ${ARCHIVE_COPY.confirmArchive}`,
+      confirmLabel: ARCHIVE_COPY.archiveAction,
     });
     if (!ok) return;
     const out = await save.run(() => archiveOwnExercise({ id: exercise.id }), {
       key: "archive",
-      success: manual ? "Maniobra archivada" : "Ejercicio archivado",
+      success: {
+        title: manual ? "Maniobra archivada" : "Ejercicio archivado",
+        description: manual
+          ? "La restaurás desde Archivados, en Configuración."
+          : "Lo restaurás desde Archivados, en Configuración.",
+      },
     });
     if (out.kind === "ok") {
       onClose();

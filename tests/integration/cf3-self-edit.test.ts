@@ -17,7 +17,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { listPractitionerServices, upsertPractitionerService } from "@/lib/practitioner-services";
 import {
-  deleteException,
+  archiveException,
   getPractitionerSchedule,
   listExceptions,
   savePractitionerWeek,
@@ -223,7 +223,7 @@ describe.skipIf(!RUN)("[CF3-AUS] autoedición de la agenda del profesional (D-CF
     expect((await db.scheduleException.findUniqueOrThrow({ where: { id } })).kind).toBe("CUSTOM_HOURS");
     const listed = await listExceptions({ from: "2031-01-01", to: "2031-01-31", practitionerId: ana.practitionerId });
     expect(listed.ok && listed.data.map((x) => x.id)).toEqual([id]);
-    expect((await deleteException(id)).ok).toBe(true);
+    expect((await archiveException(id)).ok).toBe(true);
     // BC4 (C-ARC6): «Eliminar» archiva y estampa quién.
     expect(await db.scheduleException.findUniqueOrThrow({ where: { id } })).toMatchObject({ archivedByUserId: ana.userId });
     const ev = await db.auditEvent.findMany({ where: { tenantId: A.tenantId, entityId: id }, orderBy: { createdAt: "asc" } });
@@ -244,7 +244,8 @@ describe.skipIf(!RUN)("[CF3-AUS] autoedición de la agenda del profesional (D-CF
       asUser(u);
       await expect(upsertException({ practitionerId: beto.practitionerId, date: "2031-02-05", kind: "CLOSED" })).rejects.toBeInstanceOf(ForbiddenError);
       await expect(upsertException({ practitionerId: null, date: "2031-02-06", kind: "CLOSED" })).rejects.toBeInstanceOf(ForbiddenError);
-      for (const id of ids) await expect(deleteException(id)).rejects.toBeInstanceOf(ForbiddenError);
+      // BC4 ZF1: `archiveException` devuelve el ForbiddenError como `{ ok: false }` (el `deleteException` de antes lo tiraba).
+      for (const id of ids) expect(await archiveException(id)).toMatchObject({ ok: false });
     }
     expect(await db.scheduleException.count({ where: { id: { in: ids } } })).toBe(2);
     expect(await db.scheduleException.count({ where: { tenantId: A.tenantId, date: { in: [new Date("2031-02-05"), new Date("2031-02-06")] } } })).toBe(0);
@@ -252,7 +253,7 @@ describe.skipIf(!RUN)("[CF3-AUS] autoedición de la agenda del profesional (D-CF
     asUser(B.userId);
     const foreign = await upsertException({ practitionerId: B.practitionerId, date: "2031-02-07", kind: "CLOSED" });
     asUser(admin.userId);
-    expect(await deleteException(foreign.ok ? foreign.data.id : "x")).toEqual({ ok: false, error: "Excepción no encontrada." });
+    expect(await archiveException(foreign.ok ? foreign.data.id : "x")).toEqual({ ok: false, error: "Excepción no encontrada." });
     expect(await db.scheduleException.count({ where: { tenantId: B.tenantId } })).toBe(1);
   });
 

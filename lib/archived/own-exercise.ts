@@ -8,7 +8,8 @@
  *   global de Plataforma (`tenantId` NULL) nunca matchea.
  * - Restaurar = CAS sobre `archivedAt` + `restoreStamp` + `exercise.restore` (ARCHIVE_AUDIT: ownExercise audita como
  *   `exercise.*`, lo que ya escribía `archiveOwnExercise`). Sin únicos que choquen (el slug es global y no cambia).
- * - Lo usa también `restoreOwnExercise` (vía `restoreArchivedFor`): un solo restaurar.
+ * - Es el ÚNICO restaurar de un propio (ZB-7 / ARC-U-CFG-H5: la Biblioteca no tiene [Restaurar]; ZF1 sacó
+ *   `restoreOwnExercise`).
  */
 import "server-only";
 import { revalidatePath, revalidateTag } from "next/cache";

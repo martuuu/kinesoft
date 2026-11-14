@@ -45,20 +45,9 @@ const ALLOWLIST: Record<string, string> = {
   // `components/configuracion/panels/archivados-panel.tsx` (ARC-U-CFG; `restoreArchived` también es el [Deshacer]).
   // BC4 W2 (INT-W2): actions de archivar/restaurar de cada área que nacen sin llamador porque su UI es de W3
   // (ARC-U-CONF, ARC-U-PAT, ARC-U-PORT, ARC-U-PLAT). SALEN en W3, en el mismo cambio que las importa (guard (b)).
-  // `archiveMember` no está: `removeMember` (deprecado) delega en él dentro del módulo.
   // BC4 W3 (ARC-U-CONF): `archiveService`, `getServiceArchiveImpact`, `archiveInsurer` y `archiveException` ya salieron
-  // (las llaman Servicios, «Mi agenda», Obras sociales, Excepciones y el alta). Quedan sin llamador los `delete*` /
-  // `removeMember` deprecados que esas pantallas dejaron de usar: delegan en el archivar y salen con su export en ZF1
-  // (C-ARC6 punto 5).
-  "lib/services.ts#deleteService": "BC4 W3 (ARC-U-CONF): @deprecated, delega en archiveService (Configuración, «Mi agenda» y el alta ya llaman al nuevo); sale con ZF1 junto con su export. Gate serviceWriteScope (tira ForbiddenError) + withSupportWritable + CAS archivedAt IS NULL; nunca borra.",
-  "lib/insurers.ts#deleteInsurer": "BC4 W3 (ARC-U-CONF): @deprecated, delega en archiveInsurer (Obras sociales y el alta ya llaman al nuevo); sale con ZF1 junto con su export. Gate requireTenantAdmin + withSupportWritable; «Particular» no; archivedAt + active=false en el mismo UPDATE.",
-  "lib/practitioner-schedule.ts#deleteException": "BC4 W3 (ARC-U-CONF): @deprecated, delega en archiveException (el editor de excepciones ya llama al nuevo); sale con ZF1 junto con su export. Gate getActor + schedule.configure o la propia + withSupportWritable + CAS archivedAt IS NULL.",
-  "lib/conditions.ts#deleteCustomCondition": "BC4 W3 (ARC-U-CONF): @deprecated, delega en archiveCustomCondition (Diagnósticos ya llama al nuevo); sale con ZF1 junto con su export. Gate requireConditionsWriter (tenant.sensitive + módulo) + CAS archivedAt IS NULL; nunca borra.",
-  "lib/plan-templates.ts#deletePlanTemplate": "BC4 W3 (ARC-U-CONF): @deprecated, = setPlanTemplateArchived(id, true) (Plantillas ya no tiene «Borrar»); sale con ZF1 junto con su export. Gate plans.manage + autor o tenant.admin en la tx; nunca borra.",
-  "lib/invitations.ts#removeMember": "BC4 W3 (ARC-U-CONF): @deprecated, delega en archiveMember (Usuarios ya llama al nuevo); sale con ZF1 junto con su export. Gate requireTeamManager + withSupportWritable (en archiveMember) + las guardas de archiveMemberInTx.",
-  "lib/bookings.ts#deleteBooking": "BC4 W3 (ARC-U-AG): @deprecated, delega en archiveBooking (mismo gate getActor + zod + C-ARC2 + CAS + audit en la tx); la UI ya llama a archiveBooking. Sale en ZF1 con [ARC-G5].",
-  "lib/files.ts#deletePatientFile": "BC4 W3 (ARC-U-PAT): @deprecated, delega en archivePatientFile (que ahora llama Archivos del perfil); sale con ZF1 junto con su export. Mismo gate que archivar: getActor + writableError + autor o custodio en la tx, CAS archivedAt IS NULL, nunca toca Storage.",
-  "lib/exercises.ts#restoreOwnExercise": "BC4 W2 (ARC-CAT), sigue en W3 (INT-W3, ARC-U-CFG-H5): ninguna sesión de W3 tenía la Biblioteca y Archivados restaura ejercicios propios por restoreArchived; ZF1 decide borrarla o ZF2 la cablea en la Biblioteca, y sale de acá en ese cambio. Gate ownExerciseGateError (writableError + módulo ejercicios + canEditOwnExercises) + zod ArchiveOwnExerciseSchema → restoreArchivedFor (CAS sobre archivedAt, restoreStamp, exercise.restore en la tx).",
+  // (las llaman Servicios, «Mi agenda», Obras sociales, Excepciones y el alta). BC4 ZF1 sacó los 8 `delete*` /
+  // `removeMember` deprecados (C-ARC6 punto 5, [ARC-G5]) y `restoreOwnExercise` (ZB-7: se restaura desde Archivados).
   "lib/bookings.ts#listBookingsInRange": "Proyección completa vieja: la agenda usa listAgendaBookings desde B4.1; la usan 8 tests de integración y 3 de perf. Gate getActor + BookingsRangeQuery (≤62 días, HD-1) + bookingFieldAccess.",
   "lib/catalog.ts#suggestPayerForInsurer": "Sugerencia «Vincular a <Payer>» de M-cat cuya UI nunca se construyó (solo la usa catalog-tenant.test). Gate getActor + CatalogQuery; devuelve solo el payer del catálogo global.",
   "lib/conditions.ts#listCustomConditions": "PF2-d: /configuracion lo lee dentro de la tx única de configuracion-page-loader; la action queda para tests. Gate getActor + módulo diagnostico, where tenantId.",

@@ -88,7 +88,7 @@ describe.skipIf(!RUN)("[BO-Z] A1 · archivos del paciente en solo lectura", () =
         authorPractitionerId: A.practitionerId,
       },
     });
-    const r = await (await import("@/lib/files")).deletePatientFile(f.id);
+    const r = await (await import("@/lib/files")).archivePatientFile(f.id);
     expect(r).toEqual({ ok: false, error: READ_ONLY_MESSAGE });
     expect(supa.calls).toEqual([]);
     expect(await db.patientFile.count({ where: { id: f.id } })).toBe(1);
@@ -133,10 +133,10 @@ describe.skipIf(!RUN)("[BO-Z] A1 · archivos del paciente en solo lectura", () =
     const mine = await mk(A.practitionerId);
     const orphan = await mk(null);
     const files = await import("@/lib/files");
-    expect(await files.deletePatientFile(orphan.id)).toEqual({ ok: false, error: "Archivo no encontrado." });
+    expect(await files.archivePatientFile(orphan.id)).toEqual({ ok: false, error: "Archivo no encontrado." });
     expect(supa.calls).toEqual([]);
     expect(await db.patientFile.count({ where: { id: orphan.id } })).toBe(1);
-    expect(await files.deletePatientFile(mine.id)).toEqual({ ok: true, data: undefined });
+    expect(await files.archivePatientFile(mine.id)).toMatchObject({ ok: true });
     // BC4 (C-ARC6/C-ARC9): «borrar» archiva; Storage no se toca y la fila queda archivada.
     expect(supa.calls.map((c) => c.op)).toEqual([]);
     expect(await db.patientFile.count({ where: { id: mine.id, archivedAt: { not: null } } })).toBe(1);

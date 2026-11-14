@@ -96,7 +96,8 @@ export function UserDetailView({
         <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 6, overflowWrap: "anywhere" }}>
           {user.email} · {USER_KIND_LABEL[user.kind]} · Alta {formatDateTimeAR(user.createdAt)}
         </div>
-        {user.disabled && user.disabledAt && (
+        {/* ZB-10 (a) / INT-W3-H5: con la cuenta archivada la línea roja repetía el tag «Cuenta archivada» como alarma. */}
+        {!archive && user.disabled && user.disabledAt && (
           <div style={{ fontSize: 12.5, color: "var(--danger-fg)", marginTop: 6 }}>Deshabilitado el {formatDateTimeAR(user.disabledAt)}</div>
         )}
       </Card>

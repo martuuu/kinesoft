@@ -191,6 +191,9 @@ export function authStateLines(auth: PlatformUserAuthState): AuthStateLine[] {
   ];
 }
 
+/** BC4 ZB-10 (b): motivo de las acciones que piden «habilitar» en una cuenta archivada (solo se restaura). */
+export const ARCHIVED_ACCOUNT_FIRST = "Es una cuenta archivada: restaurala primero.";
+
 /** Se ofrece «Sincronizar email» solo si Auth respondió y el email difiere. */
 export function canOfferEmailSync(auth: PlatformUserAuthState): boolean {
   return auth.status === "ok" && auth.emailMismatch;
@@ -200,7 +203,9 @@ export function canOfferEmailSync(auth: PlatformUserAuthState): boolean {
  * Por qué no se ofrece «Mandar link de acceso» (null = se ofrece). Son los mismos cortes que hace el server: sin
  * esto el botón existiría para fallar siempre.
  */
-export function accessLinkBlockReason(u: { disabled: boolean; auth: PlatformUserAuthState }): string | null {
+export function accessLinkBlockReason(u: { disabled: boolean; auth: PlatformUserAuthState; archived?: boolean }): string | null {
+  // BC4 ZB-10 (b): una cuenta archivada no tiene «Habilitar» (se restaura): «habilitalo antes» era una salida muerta.
+  if (u.archived) return ARCHIVED_ACCOUNT_FIRST;
   if (u.disabled) return "Está deshabilitado: habilitalo antes de mandarle un link.";
   if (u.auth.status === "missing") return "No tiene cuenta en el servicio de acceso.";
   if (u.auth.status === "ok" && u.auth.emailMismatch) return "Primero sincronizá el email.";

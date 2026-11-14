@@ -24,9 +24,9 @@ import { READ_ONLY_MESSAGE } from "@/lib/tenant-access";
 import { createPlan, previewPlan } from "@/lib/plans";
 import type { PlanCreateInput, PlanPreview, PlanRowResolution } from "@/lib/plans-types";
 import { createPlanFromDiagnosis, searchPatientsForAssignment } from "@/lib/diagnosis";
-import { createCustomCondition, deleteCustomCondition, updateCustomCondition } from "@/lib/conditions";
+import { createCustomCondition, archiveCustomCondition, updateCustomCondition } from "@/lib/conditions";
 import { createExercise, ensureTag, listExercises } from "@/lib/exercises";
-import { createPlanTemplate, deletePlanTemplate, setPlanTemplateArchived, updatePlanTemplate } from "@/lib/plan-templates";
+import { createPlanTemplate, setPlanTemplateArchived, updatePlanTemplate } from "@/lib/plan-templates";
 import {
   adoptBookingSeries,
   generatePlanBookings,
@@ -202,12 +202,12 @@ describe.skipIf(!RUN)("[EV1-E1] solo lectura en actions clínicas + ILIKE escapa
       ["createPlanFromDiagnosis", () => createPlanFromDiagnosis({ plan: dxDraft, diagnosis: { conditionSlug: cond.slug, selection: EMPTY_SELECTION } })],
       ["createCustomCondition", () => createCustomCondition({ name: `Nueva ${s}` })],
       ["updateCustomCondition", () => updateCustomCondition(cond.id, { name: `Renombrada ${s}` })],
-      ["deleteCustomCondition", () => deleteCustomCondition(cond.id)],
+      ["deleteCustomCondition", () => archiveCustomCondition(cond.id)],
       ["createExercise", () => createExercise({ name: `Ejercicio RO ${s}` })],
       ["createPlanTemplate", () => createPlanTemplate({ name: `Otra ${s}`, discipline: "KINESIOLOGY", totalSessions: 4, exerciseIds: [] })],
       ["updatePlanTemplate", () => updatePlanTemplate({ id: tplRow.id, name: `Editada ${s}`, expectedUpdatedAt: tplRow.updatedAt.toISOString() })],
       ["setPlanTemplateArchived", () => setPlanTemplateArchived(tplRow.id, true)],
-      ["deletePlanTemplate", () => deletePlanTemplate(tplRow.id)],
+      ["deletePlanTemplate", () => setPlanTemplateArchived(tplRow.id, true)],
       [
         "generatePlanBookings",
         () => generatePlanBookings({ programId: pendingPlan, rows: acceptDefaults(genPreview.preview), stateToken: genPreview.preview.stateToken }),

@@ -27,7 +27,7 @@ import { addSessionExercise, bulkAddSessionExercises } from "@/lib/sessions";
 import {
   createCustomCondition,
   updateCustomCondition,
-  deleteCustomCondition,
+  archiveCustomCondition,
   listCustomConditions,
 } from "@/lib/conditions";
 import { globalSearch } from "@/lib/search";
@@ -338,7 +338,7 @@ describe.skipIf(!RUN)("EV-G · catálogo y ejercicios por módulos", () => {
     await expect(updateCustomCondition(existing.id, { name: "Cambiada" })).rejects.toBeInstanceOf(
       ForbiddenError
     );
-    await expect(deleteCustomCondition(existing.id)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(archiveCustomCondition(existing.id)).rejects.toBeInstanceOf(ForbiddenError);
 
     expect(await db.condition.count({ where: { tenantId: G.tenantId } })).toBe(before);
     expect((await db.condition.findUniqueOrThrow({ where: { id: existing.id } })).name).toBe(

@@ -2163,15 +2163,6 @@ export async function archiveBooking(id: string, expectedUpdatedAt?: string): Pr
   return withReadOnlyResult(() => archiveBookingImpl(id, expectedUpdatedAt));
 }
 
-/**
- * @deprecated BC4: usar `archiveBooking`. Delega (ya no borra: archiva) y devuelve lo mismo que antes (`data`
- * vacío) para los llamadores que todavía no pasaron a «Archivar» (W3). Sale en ZF1 ([ARC-G5]).
- */
-export async function deleteBooking(id: string, expectedUpdatedAt?: string): Promise<ActionResult> {
-  const r = await archiveBooking(id, expectedUpdatedAt);
-  return r.ok ? { ok: true, data: undefined } : r;
-}
-
 const ARCHIVE_BOOKING_ID = z.string().trim().min(1).max(64);
 const ARCHIVE_BOOKING_EXPECTED = z.string().datetime({ offset: true }).optional();
 

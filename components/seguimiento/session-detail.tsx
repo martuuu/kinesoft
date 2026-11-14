@@ -573,6 +573,17 @@ export function canOfferRemoveSessionExercise(
   return !sessionExerciseHasRecord(sx) && canRemoveSessionExercise({ exerciseNotes: notesMode }, sx.notes);
 }
 
+/** BC4 ZB-6: por qué una fila con registro no tiene «Quitar». Texto visible, no tooltip (en tablet no hay hover). */
+export const SESSION_EXERCISE_REMOVE_HINT = "Con registro: no se quita. Marcalo con Skip y agregá otro.";
+
+/** BC4 ZB-6: la pista va solo donde «Quitar» desapareció por el registro (no en una sesión de solo lectura). */
+export function sessionExerciseRemoveHint(
+  disabled: boolean,
+  sx: { notes: string | null; status: SessionExerciseStatus }
+): string | undefined {
+  return !disabled && sessionExerciseHasRecord(sx) ? SESSION_EXERCISE_REMOVE_HINT : undefined;
+}
+
 /**
  * ExerciseSequencer — the drag-and-drop list of exercises for a session.
  *
@@ -661,15 +672,18 @@ function ExerciseSequencer({
         renderRow={(sx, i) => {
           // `local` solo se re-siembra cuando cambia el ORDEN (la `key` del padre): el estado y la nota frescos (los
           // revalida `updateSessionExercise`) vienen en `exercises`. Sin esto, recién marcado Hecho seguía ofreciendo «Quitar».
+          // ARC-U-PAT-H1: la fila también pinta `cur` (Hecho/Skip, la opacidad y la nota en modo lectura); sus `useState`
+          // iniciales no cambian.
           const cur = exercises.find((e) => e.id === sx.id) ?? sx;
           return (
             <ExerciseRow
-              sx={sx}
+              sx={cur}
               order={i + 1}
               disabled={disabled}
               notesMode={notesMode}
               // BC2 (D-HCR-4 + C-HCR4) y BC4 (§A-1): con registro no se quita (Salteado + agregar el nuevo).
               onRemove={disabled || !canOfferRemoveSessionExercise(notesMode, cur) ? undefined : () => onRemove(sx.id)}
+              removeHint={sessionExerciseRemoveHint(disabled, cur)}
             />
           );
         }}
@@ -721,12 +735,15 @@ function ExerciseRow({
   disabled,
   notesMode,
   onRemove,
+  removeHint,
 }: {
   sx: SessionDTO["exercises"][number];
   order: number;
   disabled: boolean;
   notesMode: SessionClinicalMode;
   onRemove?: () => void;
+  /** ZB-6: por qué no está «Quitar» (fila con registro). */
+  removeHint?: string;
 }) {
   const [sets, setSets] = useState(sx.sets);
   const [reps, setReps] = useState(sx.reps);
@@ -809,6 +826,11 @@ function ExerciseRow({
               background: "rgba(255,255,255,0.7)",
             }}
           />
+        )}
+        {removeHint && (
+          <div data-remove-hint style={{ marginTop: 4, fontSize: 11, color: "var(--navy-500)" }}>
+            {removeHint}
+          </div>
         )}
         {saver.error && (
           <div role="alert" style={{ marginTop: 4, fontSize: 11, color: "var(--danger-fg)" }}>

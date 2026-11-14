@@ -158,7 +158,7 @@ describe("[ARC-U-AG5] drawer de /agenda: archiveBooking, sin [Deshacer] y sin im
   });
 });
 
-describe("[ARC-U-AG6] perfil (Turnos): «Archivar» con [Deshacer]", () => {
+describe("[ARC-U-AG6] perfil (Turnos): «Archivar» con [Deshacer] (solo si ya estaba cancelado, ZB-1)", () => {
   const src = read(TURNOS);
   it("archiveBooking + restoreArchived con expectedArchivedAt; deleteBooking ya no", () => {
     expect(src).toMatch(/archiveBooking\(b\.id, versionOf\(b\)\)/);
@@ -170,7 +170,9 @@ describe("[ARC-U-AG6] perfil (Turnos): «Archivar» con [Deshacer]", () => {
     const body = src.slice(src.indexOf("const archive = async"), src.indexOf("const undoArchive = async"));
     expect(body.indexOf("await confirm(")).toBeGreaterThan(-1);
     expect(body.indexOf("await confirm(")).toBeLessThan(body.indexOf("save.run("));
-    expect(body).toMatch(/message: ARCHIVE_COPY\.confirmArchive/);
+    // ZB-1 (ZF2): el mensaje sale por estado (`archiveBookingCopyFor`; con uno cancelado es `ARCHIVE_COPY.confirmArchive`,
+    // lo fija `[ARC-ZF2-1]`).
+    expect(body).toMatch(/message: copy\.message/);
     expect(src).toMatch(/label=\{ARCHIVE_COPY\.archiveAction\}/);
     expect(src).not.toMatch(/label="Eliminar"/);
   });
@@ -191,6 +193,7 @@ describe("[ARC-U-AG8] «Nuevo turno» no ofrece servicios archivados (ARC-SVC-H4
   it("el picker filtra `archived` (salvo el elegido) antes de servicesForPractitioner", () => {
     const src = read(MODAL);
     expect(src).toMatch(/servicesForPractitioner\(liveServices, enabledServiceIds, practitionerId, serviceId\)/);
-    expect(src).toMatch(/services\.filter\(\(s\) => !isArchivedService\(s\) \|\| s\.id === serviceId\)/);
+    // ZF2: `isArchivedService(s)` pasó a `s.archived` (el tipo de `Props["services"]` ya trae el campo).
+    expect(src).toMatch(/services\.filter\(\(s\) => !s\.archived \|\| s\.id === serviceId\)/);
   });
 });

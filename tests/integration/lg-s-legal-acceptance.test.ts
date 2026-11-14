@@ -104,6 +104,7 @@ describe.skipIf(!RUN)("LG-S · aceptación de Términos y Privacidad (server)", 
         return r;
       },
       deleteUser: (id) => inner.deleteUser(id),
+      signOut: (jwt, scope) => inner.signOut(jwt, scope),
       updateUserById: (id, p) => inner.updateUserById(id, p),
       getUser: (id) => inner.getUser(id),
       findUserByEmail: (e) => inner.findUserByEmail(e),

@@ -23,7 +23,7 @@ import type { PrismaClient } from "@prisma/client";
 import {
   createBooking,
   updateBooking,
-  deleteBooking,
+  archiveBooking,
   setBookingCopagoPaid,
   markReceptionAction,
 } from "@/lib/bookings";
@@ -350,7 +350,7 @@ describe.skipIf(!RUN)("core de turnos (S07c)", () => {
       const unpaid = await setBookingCopagoPaid(b.id, { paid: false }, paid.data.updatedAt);
       if (!unpaid.ok) throw new Error(unpaid.error);
       revalidateTagSpy.mockReset();
-      expect((await deleteBooking(b.id, unpaid.data.updatedAt)).ok).toBe(true);
+      expect((await archiveBooking(b.id, unpaid.data.updatedAt)).ok).toBe(true);
       expect(bookingDaysCalls()).toBe(1);
     });
 

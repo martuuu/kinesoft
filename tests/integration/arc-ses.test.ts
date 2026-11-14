@@ -38,7 +38,7 @@ import { addPatient, createEphemeralTenant, ownerClient, uniqueSuffix, type Ephe
 const RUN = process.env.INTEGRATION === "1";
 const DAY = 86_400_000;
 /** §A-1 (literal): quitar o sustituir un ejercicio con contenido clínico. */
-const HAS_RECORD_COPY = "Este ejercicio tiene registro: marcalo como Salteado y agregá el nuevo";
+const HAS_RECORD_COPY = "Este ejercicio tiene registro: marcalo con Skip y agregá el nuevo";
 
 // ── símbolos de W2 (todavía no existen: la falla es «PENDIENTE», la razón correcta) ────────────────────────────────
 type Reshare = (raw: { id: string }) => Promise<ActionResult<StaffExerciseShareDTO>>;

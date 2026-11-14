@@ -859,6 +859,51 @@ su alcance queda vacío (anti falso verde).
 - **Test viejo que fijaba un orden:** `cf2-mi-agenda.spec.ts` espera la sección `cancelaciones` entre «Turnero» y «Avisos»
   (ZG-1). Un spec que fije el orden de una pantalla se corre entero cuando se le suma una sección.
 
+### Patrones nuevos de BC4 (Archivados, M34 + M35, 14-nov-2026)
+
+- **IDs:**
+  - M34/M35: `[ARC-MIG1..14]` y los gates del precheck `[ARC-PRE1..4]` (`inf-prod-precheck`).
+  - Núcleo: `[ARC-K1..10]` (unit, matriz de C-ARC2, choques, copy) y `[ARC-K11..14]` (integración: 1 tx y 1 sentencia).
+  - Guard C-ARC6: `[ARC-G0..6]` (+ `[ARC-G1r]`, `[ARC-G4a/4b]`). Lectores de turnos: `[ARC-VIS1..6]` y `[ARC-BK-VIS1..3]`.
+  - Áreas (integración, 3 roles): `[ARC-BK*]` (+ `-W`, `-ICS`), `[ARC-FILE*]`, `[ARC-SVC0..12]`, `[ARC-CAT1..9]`,
+    `[ARC-AG1..10]`, `[ARC-TEAM1..13]` (+ `10b`), `[ARC-PORT0..14]` (+ `8b`), `[ARC-SES1..6]`.
+  - Render: **`[ARC-U<n>]` = la pestaña Archivados** (ARC-U-CFG); el resto lleva el prefijo de su sesión
+    (`[ARC-U-CFG-L*]`, `[ARC-U-AG*]`, `[ARC-U-PAT*]`, `[ARC-U-CONF*]`, `[ARC-U-PORT*]`, `[ARC-U-PLAT*]`), más
+    `[ARC-INT3-*]` (integrador de W3) y `[ARC-ZF2-*]`.
+  - E2E: `[ARC-E2E1..7]` + `[ARC-E2E6b]` (§F decía 1-5). Perf: `[ARC-PERF1..3]` (`tests/perf/arc-archivados.perf.test.ts`,
+    crea un fixture de 50.000 turnos, ≈ 15 s).
+  - Cierre: `[ARC-ZA1..4]` (ataques de ZA) y `[ARC-ZF1-1..3]`. Los `ZA/ZB/ZF/ZG` de BC4 no son los de otras tandas.
+- **Guard estático `arc-no-hard-delete`** (C-ARC6, en la unit): detecta borrados por **nombre de modelo** (sale de
+  `schema.prisma`), no por el nombre del cliente; el quitacomentarios respeta strings y templates (`"image/*"` no se come
+  código). Allowlist con `(archivo, modelo, motivo, n)`: un segundo borrado en un archivo ya permitido también rompe.
+  Agregar un borrado = cambiar el test con su motivo. Self-test del escáner en `[ARC-G0]`; una mutación temporal (un
+  `tx.booking.delete` o un `deleteMany: {}` anidado) tiene que ponerlo rojo.
+- **Las CHECK de M34 se prueban con SQL directo en los 3 roles:** archivar un turno vivo / reactivar un archivado →
+  23514; dos vivos con la misma clave → 23505 con el nombre `_live_key`; archivado + vivo pasa. Bajo `kinesoft_app` una
+  `Condition` global da 42501 en INSERT y **0 filas sin error** en UPDATE (RLS antes que la CHECK): por eso los CAS de
+  archivar y restaurar tratan 0 filas como «no encontrado».
+- **Choques bajo `kinesoft_app` llegan sin `meta.target`** y con el owner el de un índice de expresión trae
+  `lower(btrim(title))`: `[ARC-K13]` y `[ARC-CAT5]` corren en los 3 roles (el 500 de TenantDiagnosis solo salía en
+  `:owner`, que es prod).
+- **El núcleo carga las áreas con `import()`** (`archiveAreaFor`): un import estático de las 11 áreas colgaba la unit
+  (dos cadenas de carga de vite-node que se esperaban) y dejaba `AREAS.<kind>` en `undefined` si un área cargaba primero.
+  Los tests que reemplazan un área usan la vista síncrona `AREAS`.
+- **`ARCHIVE_COPY` vive en `lib/archive-copy.ts`, sin imports:** un componente que lo importe de `lib/archive-types.ts`
+  arrastra zod al chunk (`/onboarding` se pasaba de techo). `[ARC-INT3-1]` lo fija.
+- **Fake de Auth con `signOut(jwt, scope)`:** `AuthAdminPort` suma la revocación global; el fake y los 3 `trackingPort`
+  de tests la registran (`[ARC-PORT8b]`).
+- **Contador de sentencias con eventos asíncronos (ZG-2):** el evento `query` de Prisma llega por el event loop y, bajo la
+  carga de la suite, el de la última sentencia puede caer después de que `measure` deja de grabar. `[WA-S8]` drena dos
+  vueltas del loop **adentro** de lo medido y afirma por texto la lectura que faltaba, sin bajar el techo exacto. No es
+  global en `tests/helpers/query-counter.ts` a propósito (atraparía hooks post-commit de otros tests).
+- **E2E de BC4:** consultorio propio por test (`tests/e2e/support/arc.ts`), clínicas del portal con `createPpClinic` y un
+  superadmin **propio** con 2FA por códigos de recuperación («Restaurar cuenta» es riesgo alto: step-up). `loginAs` de
+  `tests/e2e/support/plans.ts` reintenta una vez a los 61 s ante `rate_limited` (ZG-3), como `hcr.ts` e `imp.ts`.
+  `pp-ui-perfil` con `--repeat-each` falla por diseño (el usuario del fixture acumula domicilios con el mismo nombre).
+- **Baselines regrabadas solo en 4 rutas** (ARC-PERF): `/plataforma/usuarios/[id]` 141,6, `/onboarding` 151,1 y
+  `/portal/perfil/domicilios(/[id])` 110,8. Las demás suben +0,1/+0,2 por el runtime de webpack (chunks diferidos nuevos):
+  eso no se regraba.
+
 ### Build local (`next build`) — siempre con el env local explícito
 
 Dos problemas. `.env.local` define `NODE_ENV`, y `next build` con ese valor falla en el prerender: el build local va
@@ -1078,6 +1123,8 @@ Corren en CI **sin levantar DB ni server**, parseando el repo. Sesión `ci-pipel
 - **Guards de BC3** — en la integración: `[AUS-$7]` (`"BookingFee"` solo en el fragmento de Caja); en la unit:
   `rep-dec-ledger-guard` con la rama de cargos y los first-load de `/agenda` (`[AUS-U1-8]`, `[AUS-U2-3]`) (ver «Patrones
   nuevos de BC3»).
+- **Guard de BC4** — en la unit: `arc-no-hard-delete` (C-ARC6: en la app nada se borra en duro; allowlist con motivo y
+  cantidad) y `[ARC-INT3-1]` (sin zod por `ARCHIVE_COPY` en los chunks de la app) (ver «Patrones nuevos de BC4»).
 - **Guards de la cara pública (VX)** — también en la unit: `public-surface-imports`, `public-claims`, `ui-ratchets`,
   `tokens-contract`, `bundle-groups`, `module-wall-page-cut` (ver «Patrones nuevos de VX»). El presupuesto de bundle
   corre después del build (`check-bundle-budget.mjs`).

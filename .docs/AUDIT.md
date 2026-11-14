@@ -1172,6 +1172,18 @@ y la 4B de F2 (decisiones 15-18, 29 y 31-34 de Martin, `wip-20/bc-design-aus.md`
 - Tabla, §H, D-AUS / D-4B y decisiones abiertas en [«Ronda BC3»](#ronda-bc3). ADR-040 y ADR-044 enmendadas, nota en
   ADR-033, §5.105-108 nuevos.
 
+**Ronda 51 · BC4 (14-nov-2026):** Archivados, «en la app nada se borra en duro» (§34.8, `wip-20/bc-design-arc.md`).
+- **Con migraciones M34** (`20261116120000_bc_archivados`, aditiva) **y M35** (`20261116130000_bc_archivados_unicos`, 4
+  `DROP INDEX` aprobados), solo en local. El orden para prod está en RUNBOOK «M34+M35 en prod»: después de M33, juntas,
+  fuera del horario del turnero y con `pre.M35.collisions` = 0.
+- Rama `dev-bloque-c`: `b1ca7f9` (W0) · `3e7429e` (W1) · `b0daf16` (W2) · `211dc02` (W3), más W4 y Z sin commit al
+  cierre, **sin push**. Con BC4 el Bloque C queda completo.
+- Qué entra (ADR-050): helper único con permisos por rol y tipo, pestaña «Archivados», únicos parciales de vivos, turnos
+  que se archivan cancelando (`cancelSource = 'ARCHIVE'`), archivos sin tocar el bucket, equipo y cuenta del paciente
+  archivables, guard estático C-ARC6 y retención sin purga de lo archivado.
+- Tabla, §A, §H, D-ARC y decisiones abiertas en [«Ronda BC4»](#ronda-bc4). Enmiendas de C-IMP1, D-IMP-5, D-REP-3 /
+  C-REP4, D-HCR-7, HCR-ZF1-H1 y G3 / D-PP-20; §5.109-111 nuevos.
+
 > **Estado en prod (10-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
 
@@ -3522,7 +3534,7 @@ contesta, queda así.
 | 119 | P7-a: cancelar un plan cancela también los turnos futuros con plata propia («Plata a resolver») | Dejarlo (P7 literal) |
 | 135 | Aviso del mismo día con `≤`: un turno sacado hoy después de la hora del aviso lo recibe en la próxima corrida (hasta las 12 AR) | Dejarlo |
 | 142 | Si el cambio del staff se avisa por WhatsApp, no sale también el mail (el push sí) | Dejarlo |
-| 146 | «Eliminar mi cuenta» dice «damos de baja», no «se borran» (D-PP-20). Meta y la Ley 25.326 hablan de suprimir | Dejar el texto hasta el Bloque C y revisar con el abogado si «Archivados» borra de verdad los datos de la cuenta (no las fichas) |
+| 146 | «Eliminar mi cuenta» dice «damos de baja», no «se borran» (D-PP-20). Meta y la Ley 25.326 hablan de suprimir | Desde BC4 la baja es inmediata y la cuenta queda **archivada** (no se borra); la supresión definitiva sigue por soporte (§H-3 de BC4). Revisar con el abogado |
 | 153 | El `notFound()` de una page dentro del consultorio responde 200 + `noindex` (el `loading.tsx` ya transmitió); el del layout, 404 | Dejarlo: páginas privadas, sin filtración. Un 404 real exige sacar `c/[slug]/loading.tsx` |
 | 11-16, 18, 19, 37, 40, 121, 122 | Defaults de plata del plan (fila «Consultorio» en Caja, «A transferir» solo entre profesionales, fecha del reparto, regla de quien atendió con `appliesOnline`, tope de $ 1.000.000 por cobro) | Dejarlos; están en ADR-044 |
 
@@ -3548,7 +3560,7 @@ default del push) el portal entra por el link mágico de siempre.
 | ppc perf-portal | filas 72, 94, 127, 163, 164 | Sentencias por página del consultorio, `dayReminderHour` en el hub, +2 post-commit del push en la agenda, piso del OTP con GoTrue lento; `/agenda` 179,0/180 (diferir cajones y vistas con `import()`) |
 | ppc copy-y-codigo-muerto | filas 159, 166, 168, H-CLI-1/2, H-PERFIL-2, H-PAY-UI-4 | Comentarios a archivos borrados; invitado con cookie vieja `stale` vs `notAllowed`; copy muerto de la isla de cancelar; `getPortalAuth`, `ProfileChangeForm`, `exercise-list.tsx` (borrado en F1), `portal-tabs.tsx`, `PortalLinkFormState`; íconos y `.btn` duplicados del portal |
 | ppc reintegro-parcial-plan | P1 | **M29** reservada (reintegro parcial del plan); el Bloque C arranca en M30 |
-| ppc archivados | G3, D-PP-20 | «Archivados» completo (cuenta del paciente archivada y recuperable, vista y «Restaurar»): `wip-20/anexo-bloque-c-archivados.md` |
+| ppc archivados | G3, D-PP-20 | 🟢 **Hecho en BC4** (14-nov, M34 + M35, ADR-050): cuenta del paciente archivada en el acto y recuperable por Plataforma, pestaña «Archivados» con «Restaurar» ([«Ronda BC4»](#ronda-bc4)) |
 | ppc staff-2fa | ZA-6 | Toda sesión del staff con 2FA o contraseña, no solo la de GoTrue |
 | ppc bundle-baseline | fila 195 | Sumar `/portal/[...rest]` y `/portal/c/[slug]/[...rest]` con `perf:bundle:baseline` en el próximo cierre |
 
@@ -4064,7 +4076,7 @@ Rama `dev-bloque-c`:
 - `a4c109c` (W1)
 - `61cd1c6` (W2)
 - `1df2f1d` (W3)
-- W4 (AUS-E2E, AUS-PERF) y Z (ZA, ZB, ZF1, ZF2, ZG, DOC), **sin commit**
+- `73b8e7f` (W4: AUS-E2E, AUS-PERF; y Z: ZA, ZB, ZF1, ZF2, ZG, DOC)
 
 **Sin push:** el push va al final del Bloque C. Modelo en [ARCHITECTURE ADR-048](ARCHITECTURE.md), QA en
 [QA «BC3»](QA.md) y prod en [RUNBOOK «M33 en prod»](MIGRACIONES-RUNBOOK.md). Los `ZA/ZB/ZF/ZG`, `W*-REV` e `INT-W*-H` de
@@ -4351,7 +4363,320 @@ cerrar el Bloque C, antes del push.
 | ZG-1 | media (test viejo) | `tests/e2e/cf2-mi-agenda.spec.ts:81` | 🟢 ZG | Fijaba el orden de «Mi agenda» sin la sección `cancelaciones` |
 | ZG-2 | info | 4 de lib | 🔵 · 🔴 | (1) Inicio del portal → Martin; (2) ZB-4 duradero; (3) WhatsApp crudo (no hay formateador de E.164 de AR); (4) contador del chip «Por cobrar» de la lista de /sala (`lib/reception-desk-state.ts`). Ninguno es de plata ni de seguridad: a un fixer de lib antes del push o a BC4 |
 | ZG-3 | info | `eslint .` | 🔴 limpieza | 9 errores viejos fuera de BC3; el gate es `npm run lint` (0) |
-| (git) | baja | raíz del repo | 🔴 Martin | `Screenshot 2026-11-13 at 5.23.10 PM.png` sin trackear: fuera del `git add -A` |
+| (git) | baja | raíz del repo | 🟢 | La captura sin trackear ya no está (verificado al cierre de BC4) |
+
+### <a id="ronda-bc4"></a>Ronda BC4 (14-nov): Archivados, «en la app nada se borra en duro» (M34 + M35, ADR-050)
+
+Decisión de Martin (§34.8): **en la app nada se elimina en forma definitiva**. «Eliminar» pasa a «Archivar» en turnos,
+archivos, servicios, obras sociales, diagnósticos propios, plantillas, ejercicios propios, excepciones, bloqueos y
+equipo; pestaña «Archivados» en Configuración con «Restaurar» por rol; la cuenta del paciente se da de baja en el acto y
+la recupera Plataforma. El diseño está en `wip-20/bc-design-arc.md`: §0 relevamiento, §A decisiones, §B SQL de M34/M35,
+C-ARC1..12 literales, D-ARC-1..25, §G riesgos y §H. El detalle sesión por sesión está en `wip-20/bc4-hallazgos.md` y
+`wip-20/bc4-handoffs.md`.
+
+Rama `dev-bloque-c`:
+- `b1ca7f9` (W0, M34 + M35 y precheck)
+- `3e7429e` (W1, núcleo, guard C-ARC6, lectores de turnos y suites `it.fails`)
+- `b0daf16` (W2, server por área)
+- `211dc02` (W3, UI)
+- W4 (ARC-E2E, ARC-PERF) y Z (ZA, ZB, ZF1, ZF2, ZG, DOC), **sin commit** al cierre
+
+**Sin push:** con BC4 el **Bloque C queda completo** y el push va ahora, con las decisiones de todas sus rondas. Modelo
+en [ARCHITECTURE ADR-050](ARCHITECTURE.md), QA en [QA «BC4»](QA.md) y prod en [RUNBOOK «M34+M35 en prod»](MIGRACIONES-RUNBOOK.md).
+Los `ZA/ZB/ZF/ZG`, `W*-REV` e `INT-W*-H` de esta ronda son de BC4, no los de BC1, F1, BC2, BC3 ni PP.
+
+**Gate ZG (14-nov) ✅.** Árbol = `211dc02` + W4 + ZF1 + ZF2 + ZG, todo en serie. Build y E2E en copia aislada sin `.env*`
+ni `.docs` (`node_modules` con `cp -cR`), con los locks.
+- `tsc` 0, `guard:isolation` OK, `lint` 0 errores (3 warnings viejos), `check:actions` OK (540 ids, todos en el
+  manifest). Ninguna entrada del ALLOWLIST de `server-surface-guard` tiene llamador.
+- `perf:bundle` exit 0:
+
+  | Ruta o grupo | kB | Techo |
+  |---|---|---|
+  | `/agenda` | 179,8 | 180 |
+  | `/reportes` | 141,0 | 141 |
+  | Portal (máx., `/portal/ajustes`) | 115,6 | 125 |
+  | Turnero (máx.) | 124 | 135 |
+  | Públicas (máx., `/forgot`) | 114,6 | 120 |
+  | `/onboarding` | 151 | 160 |
+  | `/configuracion` | 146,2 | – |
+  | `/plataforma/salud` | 134,1 (−4,6 %) | – |
+
+- Unit: 827 archivos, 12.402 en UTC; 12.401 + 1 skip en AR.
+- Integración completa (466 archivos): kinesoft_app 6.018 + 27 skip, owner 5.962 + 83 skip, service 6.018 + 27 skip.
+- `tests/perf` 70/70 (con `PERF_OUT_DIR` en el scratchpad: los `.json` versionados intactos), `compare.ts` sin
+  regresiones (73 escenarios, 43 nuevos).
+- `migrate deploy`: 62, nada pendiente. `prod-precheck --post` contra el Docker: 144 PASS · 0 FAIL · 1 SKIP (Data API: no
+  es Supabase), con todos los `post.M34.*` y `post.M35.*` en verde. sha256 = checksum = `PENDING_MIGRATIONS` (M34
+  `bdb0a534…312fe`, M35 `dc31f084…701f7`).
+- E2E completa (3.ª corrida, después de ZG-2..4): 297 ✓ + 9 skip (OTP y condicionales de entorno), 0 rojos, con
+  `arc-archivados` (`[ARC-E2E1..7]` + `[ARC-E2E6b]`), `pp-ui-perfil`, 32 `@390` y 14 `@tablet`.
+
+<a id="bc4-enmiendas"></a>**Enmiendas y cierres** (los escribe DOC; el código ya los cumple):
+- **C-IMP1 (copy del DNI):** «Ya existe un paciente con ese DNI en este consultorio.», sin «puede estar en Archivados».
+- **D-IMP-5 cerrado:** el DNI crudo total pasó a parcial de vivos en M35 (`Patient_tenantId_documentId_live_key`).
+- **D-REP-3 y C-REP4 punto 3:** el turno archivado no cuenta en Reportes (antes «el turno borrado desaparece»); entra por
+  `notLapsedPublicHoldSql` (D-ARC-23).
+- **D-HCR-7 resuelto:** un archivo compartido se archiva; los grants quedan vivos e invisibles hasta restaurarlo.
+- **HCR-ZF1-H1 cerrado:** habilitar un usuario desde Plataforma corta la custodia de su HC (`[ARC-TEAM10]`).
+- **G3 / D-PP-20:** «Eliminar mi cuenta» deja de ser un pedido a soporte: baja inmediata, cuenta archivada, la restaura
+  Plataforma. Cierra la fila `ppc archivados` de PP. La fila 146 de PP (texto contra la Ley 25.326) queda con §H-3.
+- **C-BO4 acotado (decide Martin):** soporte ya no archiva servicios, obras sociales ni excepciones (W3-REV-7).
+- **UserProfile_archived_check con COALESCE** (ARC-MIG-H1): desvío de §B a favor del contrato; sin él, una cuenta
+  archivada sin motivo pasaba.
+- **«Preservar» nuevos:** §5.109-111.
+
+<a id="bc4-a"></a>**§A del diseño: cómo quedó cada borde de §34.8.**
+
+| # | Borde | Quedó | Estado |
+|---|---|---|---|
+| 1 | Reemplazos por edición | Internos, en la allowlist con motivo, sin audit con valores. El ejercicio de sesión **con registro** no se quita ni se sustituye (con la precondición en el WHERE, ZA-1); sin registro sigue siendo edición | 🟢 default |
+| 2 | «Dejar de compartir» | `PatientShare` fuera; los `PatientExerciseShare` revocados en «Compartidos antes» con «Volver a compartir» (fila nueva) | 🟢 default |
+| 3 | Logos, firma y foto | Como hoy (el reemplazo borra el objeto viejo) | 🟢 default |
+| 4 | DNI crudo único | Parcial de vivos en M35 | 🟢 default |
+| 5 | Turnos | Archivar = CANCELLED + `cancelSource='ARCHIVE'` en el mismo UPDATE, mismas guardas; restaurar deja CANCELLED | 🟢 default |
+| 6 | Archivos | Sin tocar el bucket; el compartido se archiva | 🟢 default |
+| 7 | Servicios en uso | Se archivan con aviso de turnos futuros; los existentes lo siguen mostrando | 🟢 default |
+| 8 | Obras sociales | `archivedAt` + inactiva; «Particular» no se archiva; las inactivas de hoy siguen «Inactivas» | 🟢 default |
+| 9 | Equipo | Archivar = quitar (deshabilitada `MANUAL`); único total; restaurar sin «Co-titular» ni delegaciones, con cupo | 🟢 default |
+| 10 | Excepciones | Restaurar solo futuras y sin otra viva, por la misma validación del alta | 🟢 default |
+| 11 | Bloqueos | Restaurar por grupo (la quita), solo futuros, sin cancelar turnos | 🟢 default |
+| 12 | Cuenta del paciente | Baja inmediata; restaura solo Plataforma; staff → rechazo | 🟢 default |
+| 13 | Retención | No se purga nada archivado | 🟢 default |
+| 14 | Plataforma | Sin «Borrar» de ejercicios globales; Media y Categorías en la allowlist; quitar un miembro archiva | 🟢 default |
+| 15 | Pacientes en la vista | Link a `/pacientes?filter=archived` | 🟢 default |
+| 16 | Reportes, Caja e Inicio | Reportes saca los turnos archivados; Caja e Inicio sin cambios con pacientes archivados | 🟢 default |
+| 17 | Guard en la base | Sin trigger de DELETE en BC4; `PatientFile_no_hard_delete` listo para después del deploy (§H-2) | 🔵 Martin (cuándo) |
+
+<a id="bc4-h"></a>**Preguntas abiertas del diseño (§H): lo que quedó.**
+
+| ID | Pregunta | Quedó | Estado |
+|---|---|---|---|
+| H-1 | ¿Archivar `SessionExercise` en vez del guard? | No: guard de registro (D-ARC-3), con la precondición de ZA-1. Bloque SQL listo | 🟢 default |
+| H-2 | Trigger `PatientFile_no_hard_delete` | En la primera migración **después** de que BC4 esté en prod (D-ARC-20) | 🔵 Martin (rec.: sí, en la migración siguiente) |
+| H-3 | ¿Purga real a pedido del titular (Ley 25.326)? | No en BC4; sigue por soporte | 🔵 Martin (con el abogado, fila 146 de PP) |
+| H-4 | ¿Auto-restaurar la cuenta al volver a entrar? | No; restaura Plataforma | 🟢 default |
+| H-5 | ¿Caja e Inicio excluyen pacientes archivados? | No (DEC-REP-1) | 🟢 default |
+| H-6 | «Contract» de `PatientShare` y borrar `setPatientShares` / `getPatientShareList` | Fuera de BC4, en la tanda *contract* | 🔵 Martin (rec. de BC2: antes del push) |
+| H-7 | ¿Índice parcial de turnos archivados? | No: 12-15 ms con 50.000 turnos y 5.000 archivados (ARC-PERF-4) | 🟢 cerrada |
+| H-8 | ¿Archivar Categorías y Media de Plataforma? | No (allowlist) | 🟢 default |
+| H-9 | ¿Versionar logo, firma y foto? | No | 🟢 default |
+| H-10 | ¿Archivar un servicio con turnos futuros sin bloquear? | Sí, con aviso | 🟢 default |
+| H-11 | ¿Revocar los grants al archivar un archivo compartido? | No (quedan invisibles) | 🟢 default |
+| H-12 | ¿[Deshacer] en `/agenda`? | No (bundle) | 🟢 default |
+| H-13 | ¿Plazo de recuperación de la cuenta en la privacidad? | «A pedido, sin plazo» | 🟢 default |
+| H-14 | ¿Listado propio de pacientes en Archivados? | Link | 🟢 default |
+| H-15 | ¿Audit con el valor anterior en los reemplazos por edición? | No (PHI) | 🟢 default |
+
+<a id="bc4-defaults"></a>**Defaults D-ARC** (rigen; Martin los confirma al cerrar el Bloque C).
+
+| ID | Qué quedó | Cómo se revierte |
+|---|---|---|
+| D-ARC-1 | Archivar turno = cancelar (`ARCHIVE`) + archivar en el mismo UPDATE; restaurar deja CANCELLED | — (la CHECK de M34 lo exige) |
+| D-ARC-2 | Mismas guardas que el delete (plata y HC nunca se esconden); gate de C-ARC2 (la Secretaria archiva) | Gate en `canArchiveBooking` / `bookingArchivableInTx` |
+| D-ARC-3 | Ejercicio de sesión con registro: no se quita ni se sustituye | §H-1 (migración) |
+| D-ARC-4 | Reemplazos por edición internos, sin audit con valores | — |
+| D-ARC-5 | Archivo compartido: se archiva, grants vivos e invisibles | Revocar en `archivePatientFile` (§H-11) |
+| D-ARC-6 | Archivo archivado: no se descarga; el objeto queda | — |
+| D-ARC-7 | Servicio en uso: se archiva con aviso | Bloquear en `archiveService` |
+| D-ARC-8 | Obras sociales inactivas de hoy siguen «Inactivas» (sin backfill) | — |
+| D-ARC-9 | Equipo: único total, reinvitar reusa la fila; restaurar sin «Co-titular» ni delegaciones | — |
+| D-ARC-10 | Excepción: restaurar solo futuras y sin otra viva | — |
+| D-ARC-11 | Bloqueos: restaurar solo futuros, por grupo, sin cancelar turnos | — |
+| D-ARC-12 | DNI crudo: parcial (no se borra) | — |
+| D-ARC-13 | Retención: no se purga nada archivado | Purga de Plataforma a pedido (§H-3) |
+| D-ARC-14 | Cuenta: self-service inmediato; restaura solo Plataforma | Auto-restaurar al entrar (§H-4) |
+| D-ARC-15 | Cuenta que también es del equipo: rechazo con copy | — |
+| D-ARC-16 | `UserProfile.email`: único total | — |
+| D-ARC-17 | Restaurar una ficha no re-vincula el portal; restaurar la cuenta sí | — |
+| D-ARC-18 | Pacientes en Archivados = link | — |
+| D-ARC-19 | Plataforma sin «Borrar» de ejercicios globales; Media y Categorías en la allowlist | — |
+| D-ARC-20 | Sin trigger de DELETE en BC4 | §H-2 en la migración siguiente |
+| D-ARC-21 | Sin índice nuevo en `Booking` | §H-7 si un consultorio pasa ~200k turnos |
+| D-ARC-22 | Toast «Movido a Archivados» con [Deshacer] en listas de Configuración y el perfil; en `/agenda`, sin | — |
+| D-ARC-23 | Reportes sin turnos archivados; Caja e Inicio sin cambios con pacientes archivados | 1 línea por fragmento |
+| D-ARC-24 | Logos, firma y foto como hoy | §H-9 |
+| D-ARC-25 | `PatientShare` y su código muerto fuera de BC4 | §H-6 |
+
+<a id="bc4-decisiones"></a>**Decisiones de Martin pendientes.** Todas tienen el default seguro aplicado; se deciden con el
+push del Bloque C.
+
+| ID | Pregunta | Default aplicado | Recomendación |
+|---|---|---|---|
+| W3-REV-7 · ZA-7 · ZF1-H1 · ARC-U-CONF-H1 · ARC-SVC-H1 · ARC-AG-H2 · ARC-K-H7 · INT-W2-H2 | ¿Soporte archiva y restaura? Hoy: solo lectura en Archivados, sin archivar servicios, obras sociales ni excepciones (cambia C-BO4), pero **sí** archiva miembros (y su [Deshacer] rebota) | Como está | Coherente: sacar `#archiveMember` de `SUPPORT_WRITABLE_ACTIONS` (soporte en solo lectura para todo lo archivable). Si se quiere C-BO4 completo, envolver los 3 `archive*` y abrir `restoreArchived` para esos tipos |
+| ARC-U-PORT-H3 | `/privacidad#eliminar-cuenta` cambió de texto (baja inmediata, archivada, recuperación por soporte) sin subir `LEGAL_VERSION` | Sin subir | No subirla: no cambia qué datos se tratan ni para qué. Es la URL cargada en Meta |
+| ZA-6 · ARC-FILE-H5 | La lista «Archivos» de Archivados muestra nombre del archivo + paciente al autor o custodio aunque haya perdido el acceso `full` al paciente (restaurar y bajar sí lo exigen) | Como está (no se reprodujo; filtrar rompe el presupuesto de C-ARC1) | Dejarlo; si molesta, +1 sentencia con `patientAccessFor` sobre las 50 filas |
+| ZA-8 | La búsqueda de huecos acepta un servicio archivado (solo lectura; el alta lo rechaza) | Como está (reprogramar un turno con servicio archivado la usa) | Dejarlo |
+| ARC-BK-H3 · W2-REV-10 · ARC-U-AG-H3/H4 · ARC-CAT-H3 | Gate de archivar turnos = C-ARC2: la Secretaria archiva; un profesional ya no archiva turnos de colegas; plantilla exige `plans.manage` | Contrato literal | Mantener (archivar = ver y restaurar, y el [Deshacer] siempre anda) |
+| ARC-BK-H5 | Archivar un turno futuro vivo no manda mail al paciente (sí el push al profesional; desaparece del portal) | Como el delete de antes | Mantener: «Cancelar» es la acción con aviso; el confirm ya dice que se cancela |
+| ARC-SES-H4 | «Volver a compartir» no exige ser el autor del compartido revocado (sí el gate de compartir y ver la HC) | Así | Mantener |
+| ARC-PORT-H3 | Restaurar la cuenta re-vincula también fichas con rastro viejo de la misma cuenta | Literal de C-ARC8 | Mantener |
+| ARC-U-PORT-H4 | Plataforma no puede **archivar** una cuenta (`archivedReason='platform'` sin escritor): quien pide la baja por el formulario solo queda deshabilitado | Así | Después del push: `archivePortalAccount` de Plataforma que reuse `archivePatientAccount` |
+| ARC-TEAM-H7 · ARC-U-PLAT-H3 | Plataforma no tiene «Restaurar miembro» | Vuelve si el consultorio lo restaura o si se lo reinvita | Mantener |
+| ARC-FILE-H3 | `Patient.portalUnlinkedUserId` entra en el export completo | Adentro (id opaco de la cuenta que estaba vinculada) | Mantener |
+| ARC-FILE-H2 | El audit de **descarga** de un archivo lleva el nombre (previo a BC4, §5.9) | Como está | Sacarlo (`{ patientId }`) en una tanda chica; revisar `activity-view.tsx` |
+| ARC-K-H3 | Ejercicios propios archivados: los ve y restaura cualquier profesional con el módulo (el gate no mira autor) | Fiel a hoy | Mantener |
+| W1-REV-3 | Plataforma cuenta turnos archivados en «últimos 30 días / próximos» | Métrica de uso | Mantener |
+| H-2 · H-3 · H-6 | Trigger de DELETE de archivos, supresión por Ley 25.326, *contract* de `PatientShare` | Arriba (§H) | H-2 en la migración siguiente al deploy; H-3 con el abogado; H-6 antes del push |
+
+<a id="bc4-hallazgos"></a>**Hallazgos** (🟢 cerrado · 🟡 aceptado o default · 🔵 decide Martin, arriba · 🔴 abierto · ⚪ info).
+
+| ID | Sev. | Dónde | Estado | Qué |
+|---|---|---|---|---|
+| ARC-MIG-H1 | media | `UserProfile_archived_check` | 🟢 W0 | COALESCE: el `IN` con motivo NULL daba NULL y la CHECK lo aceptaba (`[ARC-MIG5]`) |
+| ARC-MIG-H2 | info | precheck | 🟢 W0 | `pre.M35.lastMigration`, `Booking_archived_check` dentro de `pre.M35.oldUniques`, choques solo de vivos si M34 ya está |
+| ARC-MIG-H3 | info | DNI | 🟢 ARC-PORT | Para dos vivos salta el normalizado de M30; el crudo solo con textos que normalizan a NULL. Los dos dan el copy |
+| ARC-MIG-H4 | baja | `scripts/prod-precheck.ts` | 🟢 DOC | Cabecera con la cadena hasta M35 |
+| ARC-MIG-H5 · W0-REV-2 | info | `Condition` global | 🟢 W2 | Bajo `kinesoft_app` RLS corre antes que la CHECK (INSERT 42501; UPDATE 0 filas): el CAS con 0 filas es «no encontrado» |
+| ARC-MIG-H6 | info | tests viejos | 🟢 W0 | `[IMP-PAT1]`, `[PP-MIG1]`, `[FC-0]` al esquema nuevo |
+| W0-REV-1 | baja | `migrate diff` | 🟡 | Lo corrió ARC-MIG (nada por M34/M35); W0-REV no pudo re-correrlo. Volver a mirarlo antes del push |
+| W0-REV-3 | media | import por nombre de OS | 🟢 ARC-SVC | El respaldo por nombre podía vincular una archivada (`[ARC-SVC10]`) |
+| W0-REV-4 | info | `UserProfile` sin RLS | ⚪ | Postura previa; ZA verificó que solo la cuenta y Plataforma escriben esas columnas |
+| ARC-G-H1 | info | C-ARC6 punto 4 | 🟢 INT-W2 | `[ARC-G4a]` activo desde W1; `[ARC-G4b]` dado vuelta al archivar archivos |
+| ARC-G-H2 | info | ratchet | 🟢 | `[ARC-G1r]` y la cantidad `n` por fila de la allowlist |
+| ARC-G-H3 · ZA-1 | media (HC) | `lib/sessions.ts` | 🟢 ZF1 | Allowlist con motivo; ZA-1 encontró que el borrado sin precondición perdía un ejercicio recién marcado Hecho: `deleteMany` con `PENDING` + nota vacía y `count !== 1` → rechazo (`[ARC-ZA1]`) |
+| ARC-G-H4 | info | `lib/web-push-internal.ts:256` | 🟢 DOC | Tope de dispositivos en la allowlist y en ADR-050 |
+| ARC-G-H5 | info | `storageSweepPending` | 🟡 | Primitiva exenta, fijada: solo `pending/` |
+| ARC-G-H6 | info | `authAdmin().deleteUser` | ⚪ | Reparación y compensaciones; fuera del guard |
+| ARC-VIS-H1 · ARC-T-H1 · ARC-T-H2 | info | lectores de turnos con base | 🟢 ARC-T · ARC-PERF | `[ARC-BK-VIS1..3]` y el EXPLAIN con 50k (sigue `Booking_hcr_mine_idx`, 0,4 ms) |
+| ARC-VIS-H2 · ARC-BK-H7 | media | lectores por id | 🟢 ARC-BK · ZA | Escrituras sobre un archivado rechazadas; ZA recorrió los `find` sin `archivedAt` (encontró ZA-2) |
+| ARC-VIS-H3 | info | Inicio | 🟢 DOC | Deja de listar turnos archivados (ya excluía cancelados) |
+| ARC-VIS-H4 | baja | textos de D-REP-3 | 🟢 INT-W1 · DOC | Comentarios de Reportes y ARCHITECTURE |
+| ARC-K-H1 | baja | copy del confirm | 🟢 ZB | «Se mueve a Archivados, en Configuración. Lo podés restaurar.» (sin «→», ratchet en 0) |
+| ARC-K-H2 | info | excepciones | 🟡 | Gate real `schedule.configure` (C-ARC2 decía `tenant.admin`); hoy vienen juntas |
+| ARC-K-H3 | info | ejercicios propios | 🔵 | Arriba |
+| ARC-K-H4 | info | Facturación | 🟡 | No ve la pestaña |
+| ARC-K-H5 | info | C-ARC1 | 🟢 DOC | `tenantId`/`actorId` y claves de ids en el payload (ADR-050) |
+| ARC-K-H6 · W1-REV-4 | info | choques sin target | 🟢 | Decide por el tipo; un único ajeno a C-ARC5 se re-tira (nunca se disfraza) |
+| ARC-K-H7 | info | soporte | 🔵 | Arriba |
+| ARC-T-H3 · ZG-1 | baja | `[PP-ACC7]` | 🟢 INT-W2 · ZG | Reescrito para la baja inmediata; ZG le puso `status: "archived"` |
+| ARC-T-H4 · ARC-SES-H2 | baja | `hardDeleteGlobalExercise` | 🟢 INT-W2 | Export, botón y tests fuera |
+| ARC-T-H5 | baja | `lib/patient-import/copy.ts` | 🟢 INT-W2 | Copy del DNI de C-IMP1 |
+| ARC-T-H6 | info | nombres | 🟢 | `restorePortalAccount`, `reshareExercise`, `{ unlinked }` |
+| ARC-T-H7 | info | `[ARC-SES1]` | 🟢 ARC-SES | El autor podía borrar un ejercicio con nota |
+| W1-REV-1 | media | guard C-ARC6 | 🟢 W1-REV | Detecta borrados anidados y `DELETE FROM ${…}` / `TRUNCATE` (`[ARC-G6]`, `[ARC-G3]`) |
+| W1-REV-2 | info | guard C-ARC6 | 🟡 | Residual: delegado en variable o `tx[model]` (hoy 0, documentado en el test) |
+| W1-REV-3 | info | métricas de Plataforma | 🔵 | Arriba |
+| INT-W1-H1 | media (gate) | `server-surface-guard` | 🟢 W3 | Actions sin llamador en el ALLOWLIST temporal; al cierre, ninguna |
+| INT-W1-H2 | info | `archiveAccessFor` | ⚪ | Es `async` (0 sentencias) |
+| INT-W1-H3 | info | vitest | ⚪ | `--maxWorkers=4 --minWorkers=1` para correr la unit con menos RAM |
+| ARC-SES-H1 | baja | `[HCR-R38]` | 🟢 INT-W2 | Al contrato de §A-1 |
+| ARC-SES-H3 | info | «registro» | 🟢 ZA-1 | Nota `""` no cuenta; desde ZA-1, una de solo espacios sí cuenta (más seguro) |
+| ARC-SES-H4 | info | volver a compartir | 🔵 | Arriba |
+| ARC-SES-H5 | info | zod | 🟡 | Reusa `RevokeExerciseShareInput` |
+| ARC-FILE-H1 · ARC-BK-H2 · ARC-AG-H5 · W2-REV-1 · INT-W2-H5 | alta | ciclo núcleo ↔ áreas | 🟢 W2-REV · INT-W2 | `AREAS` quedaba en `undefined` y la unit se colgaba: áreas por `import()` en `archiveAreaFor` |
+| ARC-FILE-H2 | media | audit de descarga | 🔵 | Arriba (previo a BC4) |
+| ARC-FILE-H3 | info | export | 🔵 | Arriba |
+| ARC-FILE-H4 | baja | `authz-matrix` | 🟢 INT-W2 | El «no tocado» mira `archivedAt: null` |
+| ARC-FILE-H5 · ZA-6 | baja | lista de Archivos | 🔵 | Arriba |
+| ARC-AG-H1 | info | `[ARC-AG8]` | 🟢 | La Secretaria sí gestiona bloqueos; otro profesional y Facturación como «sin permiso» |
+| ARC-AG-H2 | info | soporte | 🔵 | Arriba |
+| ARC-AG-H3 | info | restaurar con reservas pagándose | 🟡 | Rechaza con conteo (nada se anula sin verlo) |
+| ARC-AG-H4 · W2-REV-2 | media | `slotBlockedInTx` | 🟢 W2-REV | El respaldo del webhook ignoraba que la excepción estaba archivada |
+| ARC-AG-H6 · H7 | info | bloqueos | 🟡 | «Grupo» = la quita; los que quitó `archiveRoom` rebotan mientras la sala esté archivada |
+| ARC-TEAM-H1 | info | `[ARC-TEAM5]` | 🟢 | Fixture con `maxUsersOverride` en Libre |
+| ARC-TEAM-H2 · INT-W2-H2 | info | soporte | 🟢 INT-W2 · 🔵 | `#archiveMember` en la lista; el resto, arriba |
+| ARC-TEAM-H3 | info | guardas | 🟡 | El Titular nunca se archiva |
+| ARC-TEAM-H4 | info | invitaciones | 🟡 | Archivar y restaurar anulan las pendientes a ese email (+1 sentencia) |
+| ARC-TEAM-H5 · H6 · W2-REV-9 | media | `/pacientes`, `lib/session.ts` | 🟢 INT-W2 | El archivado sale `removed`; el LEFT JOIN de membresías filtra archivadas (INT-W2-H4: sin consultorios = como antes) |
+| ARC-TEAM-H7 | info | Plataforma | 🔵 | Arriba |
+| ARC-TEAM-H8 | info | `[ARC-TEAM10]` | 🟢 | Lo implementó ARC-PORT; `[ARC-TEAM10b]` |
+| ARC-TEAM-H9 | baja | «Archivado por» | 🟡 | Muestra el nombre del superadmin cuando archiva Plataforma |
+| ARC-TEAM-H10 | baja | comentarios | 🔴 limpieza | Quedan 2 «`removeMember` borra la membresía»: `lib/bookings.ts:752` y `lib/availability-loader.ts:333` (solo comentario) |
+| ARC-PORT-H1 | info | tipos cerrados | 🟢 INT-W2 | `UserSecurityEventKind` y `EmailKind` sin casts |
+| ARC-PORT-H2 | baja | tipo de la baja | 🟢 ZF1 | `{ status: "archived" }` |
+| ARC-PORT-H3 | info | re-vincular | 🔵 | Arriba |
+| ARC-PORT-H4 | info | cuenta deshabilitada | 🟡 | Archivar se rechaza (no limpiar un deshabilitado ajeno) |
+| ARC-PORT-H5 | info | `portal-auth-internal` | ⚪ | Sin cambios: archivada ⇒ deshabilitada |
+| ARC-PORT-H6 · ZA-5 | media (sesiones) | revocación | 🟢 ZF1 | Revoca global por la API admin sin tocar cookies (`AuthAdminPort.signOut`, `[ARC-PORT8b]`) |
+| ARC-PORT-H7 | info | tests viejos | 🟢 INT-W2 | — |
+| ARC-CAT-H1 · W2-REV-5 | media | choque de TenantDiagnosis con el owner | 🟢 W2-REV | El target de expresión daba 500 solo en `:owner` (= prod) |
+| ARC-CAT-H2 · W2-REV-3 | media | mover/re-planificar | 🟢 W2-REV | `existingServiceId` |
+| ARC-CAT-H3 | info | gate de plantilla | 🔵 | Arriba |
+| ARC-CAT-H4 | info | audit | 🟢 DOC | Sin `byAdmin` |
+| ARC-CAT-H5 | info | copy | 🟡 | «Plantilla inválida.» en `createPlan` |
+| ARC-CAT-H6 | info | `[ARC-CAT9]` | 🟢 | ID nuevo |
+| W2-REV-4 | baja | `findConditionInTx` | 🟢 W2-REV | Sin condiciones archivadas |
+| ARC-SVC-H1 | info | soporte | 🔵 | Arriba |
+| ARC-SVC-H2 · ZA-8 | info | loader por id | 🟡 · 🔵 | Trae el archivado pedido por id (mover no se rompe); toda alta rechaza por su cuenta |
+| ARC-SVC-H3 · H4 · W2-REV-6 | media | pickers | 🟢 W3 | Planes, plantillas y «Nuevo turno» no ofrecen archivados salvo el ya elegido |
+| ARC-SVC-H5 · H6 · H8 · H9 | info | OS e import | 🟡 | El import crea una viva homónima; el id de la archivada va en `fieldErrors`; editar un archivado se rechaza; restaurar la OS la habilita a todos |
+| ARC-SVC-H7 | info | tope de servicios propios | 🟢 INT-W2 | Cuenta solo vivos; copy sin «Borrá» |
+| ARC-BK-H1 | baja | carrera inversa de guardas | 🟡 | Si archivar llega primero, una evolución o cobro puede quedar en un turno archivado (no se pierde nada) |
+| ARC-BK-H3 | info | gate | 🔵 | Arriba |
+| ARC-BK-H4 | baja | `Payment` UNPAID/FAILED | 🟡 | Queda colgado del archivado (no es plata) |
+| ARC-BK-H5 | info | aviso al paciente | 🔵 | Arriba |
+| ARC-BK-H6 | info | `.ics` del paciente | 🟡 | «Este turno fue cancelado.» |
+| ARC-BK-H8 | info | `[ARC-BK-VIS3]` | 🟢 | Acepta «Bitmap Index Scan» |
+| W2-REV-7 · W2-REV-8 | baja | copago sin servicio, onboarding | 🟢 INT-W2 | Sin archivados |
+| INT-W2-H1 | baja (copy falso) | `lib/patient-import/copy.ts:282` | 🔴 | `IMPORT_UNDO_COPY.dniBlocksManual` dice que un «Import deshecho» sigue ocupando su DNI: falso desde M35. Texto propuesto (ZB de W2): «Un paciente con «Import deshecho» queda en Archivados: para recuperarlo, restauralo desde ahí (si lo cargás a mano, se crea otro).». A un fixer de lib antes del push |
+| INT-W2-H3 · H7 | baja | tests viejos | 🟢 INT-W2 | `membership.archive`; `[EV1-E2]` con la fila archivada |
+| INT-W2-H4 | info | sesión | ⚪ | Única membresía archivada = «sin consultorios», como antes |
+| INT-W2-H6 | baja | acople | 🔴 limpieza | Sellos y audit en un módulo sin sesión (`lib/archive-stamp-internal.ts`); opcional, sin bug |
+| INT-W2-H8 · INT-W3-H6 (b) | info | `[PP-MIG2-6]`, `[PP-MTX1]` | ⚪ ZG | No se reprodujeron en 5 corridas completas |
+| ARC-U-PLAT-H1 · W3-REV-3 | media | detalle de Plataforma | 🟢 INT-W3 | «Restaurar cuenta» cableado |
+| ARC-U-PLAT-H2 | info | Plataforma | 🟡 | «Cuenta archivada» reemplaza Deshabilitar/Habilitar |
+| ARC-U-PLAT-H3 | info | — | 🔵 | Con ARC-TEAM-H7 |
+| ARC-U-PLAT-H4 | info | guard compartido | 🟢 INT-W3 | — |
+| ARC-U-PORT-H1 | info | archivo nuevo | 🟢 | `archived-addresses.tsx` |
+| ARC-U-PORT-H2 · ARC-E2E-H1 | media | «Dar de baja mi cuenta» | 🟢 ZF1 + ZF2 | Sin `revalidatePath` ni cookies en la action; «Ir al inicio» cierra la sesión por POST (`[ARC-E2E6b]`) |
+| ARC-U-PORT-H3 | info | `LEGAL_VERSION` | 🔵 | Arriba |
+| ARC-U-PORT-H4 | info | Plataforma | 🔵 | Arriba |
+| ARC-U-PORT-H5 | info | brief | ⚪ | Manda C-ARC8 |
+| ARC-U-PORT-H6 | info | domicilio restaurado | 🟡 | No propaga a los consultorios (opt-in, D-PP-12/13) |
+| ARC-U-PORT-H7 · ARC-U-AG-H5 | info | bundle | 🟢 ARC-PERF | Medido |
+| ARC-U-CFG-H1 · H2 · W3-REV-2 | media (gate) | pestaña, `[CF5-B1]`, ratchets | 🟢 INT-W3 · W3-REV | `access.archives`, `ALL_ACCESS`, `refresh-ok` |
+| ARC-U-CFG-H3 | info | un [Restaurar] a la vez | 🟡 | — |
+| ARC-U-CFG-H4 · ZB-9 | media | restaurar sin confirm | 🟢 ZF2 | Errores debajo de la fila; el equipo pide confirm |
+| ARC-U-CFG-H5 · INT-W3-H2 · ZB-7 | baja | `restoreOwnExercise` | 🟢 ZF1 | Borrada: alcanza Archivados |
+| ARC-U-CFG-H6 | info | soporte y modo lectura | 🟡 | Lista sin [Restaurar] con la línea que lo explica |
+| ARC-U-AG-H1 · W3-REV-8 · ARC-E2E-H4 | info | IDs de test | 🟢 DOC | Prefijos en `CLAUDE.md` y TESTING |
+| ARC-U-AG-H2 | info | `updatedAt` tras [Deshacer] | 🟡 | El perfil recarga la lista (`onBookingsStale`) |
+| ARC-U-AG-H3 · H4 | info | gate de la UI | 🔵 | Con ARC-BK-H3 |
+| ARC-U-PAT-H1 | media | `ExerciseSequencer` | 🟢 ZF2 | Pinta el ejercicio fresco (`sx={cur}`) |
+| ARC-U-PAT-H2 | baja | nota oculta | 🟡 | El server rechaza y el optimista vuelve; opcional `hasRecord` en el DTO |
+| ARC-U-PAT-H3 | baja | «Archivados (n)» | 🟡 ZB | Número solo abierto |
+| ARC-U-PAT-H4 | baja | copy | 🟢 INT-W3 | `fileWarning` |
+| ARC-U-PAT-D1 · ARC-U-CONF-D1 | info | decisiones de sesión | ⚪ | Pie de Archivos, «Volver a compartir», [Deshacer] por panel, confirms neutros |
+| ARC-U-CONF-H1 | info | soporte | 🔵 | Arriba |
+| ARC-U-CONF-H2 · H3 · H4 | baja | stale, «Archivando…», `[HD-1]` | 🟢 INT-W3 · W3-REV | — |
+| W3-REV-1 · INT-W3-H1 | alta / media | zod en `/onboarding` y 9 componentes | 🟢 W3-REV · INT-W3 | `ARCHIVE_COPY` en `lib/archive-copy.ts` sin imports (`[ARC-INT3-1]`) |
+| W3-REV-4 · ZB-1 | alta (UX) | archivar un turno vivo | 🟢 ZF2 | El confirm dice que se cancela con avisos y que vuelve cancelado; sin [Deshacer] si no estaba cancelado (ZF2-D1: también Atendido/Ausente) |
+| W3-REV-5 | baja | «Archivar servicio» | 🟢 ZF2 | «Revisando…» mientras cuenta turnos futuros |
+| W3-REV-6 | baja | «×» del onboarding | 🟡 ZB | Queda (nombre accesible «Archivar…») |
+| W3-REV-7 | info | soporte | 🔵 | Arriba |
+| INT-W3-H3 | baja | historial del paciente | 🟢 ZB | Rótulos de archivar, restaurar y re-vincular |
+| INT-W3-H4 · ZF2-H2 | baja | copy viejo | 🟢 ZF2 · ZG | Borrados los sin uso; `deleteWithOnlineCharge` y `hasFeeDelete` → «…cancelalo en vez de archivarlo.» |
+| INT-W3-H5 · ZB-10 | baja | Plataforma › cuenta archivada | 🟢 ZF2 · ZF1 | Sin la línea roja, sin salidas muertas, [Restaurar cuenta] primero, plural, `accountRestoreFirst` |
+| INT-W3-H6 (a) · ZG-2 | info | `[WA-S8]` | 🟢 ZG | El evento de la última sentencia llegaba tarde: drena el event loop adentro de lo medido; assert exacto intacto |
+| ARC-E2E-H2 | baja | renombrar a una archivada | 🟡 ZB | Se permite; la archivada queda bloqueada con el copy al restaurar |
+| ARC-E2E-H3 | info | «Restaurar cuenta» pide 2FA | ⚪ QA | Step-up de `user.disable` |
+| ARC-PERF-1 | media | `/reportes` 141,1 | 🟢 ZG | 141,0 después de ZF1/ZF2 (era solo runtime) |
+| ARC-PERF-2 | baja | `/plataforma/salud` +4 | 🟢 ZF2 | `use-sync-email.ts`: 134,1 |
+| ARC-PERF-3 | info | `/plataforma/usuarios/[id]`, `/onboarding` | 🟡 | Es la funcionalidad; baseline regrabada en 4 rutas |
+| ARC-PERF-4 | info | §H-7 | 🟢 | Sin índice (12-15 ms) |
+| ARC-PERF-5 | info | Plataforma › usuario | 🟢 ZF2 · ⚪ | Comentario corregido; índice parcial de `portalUnlinkedUserId` si `Patient` crece (migración futura) |
+| ZA-2 | media (plata) | `confirmInsurerPaidInTx` | 🟢 ZF1 | Estampaba el pago de la OS en un turno archivado (`[ARC-ZA2]`) |
+| ZA-3 | baja-media | `resolveInsurerName` | 🟢 ZF1 | Vinculaba una OS archivada (`[ARC-ZA3]`) |
+| ZA-4 | baja | `getTemplatePrefill` | 🟢 ZF1 | Pre-cargaba un servicio archivado (`[ARC-ZA4]`) |
+| ZA-7 | info | soporte | 🔵 | Arriba |
+| ZA-8 | baja | huecos | 🔵 | Arriba |
+| ZA-9 | info | carreras conocidas | ⚪ | Archivar miembro o servicio mientras se da un turno (D-ARC-7) |
+| ZB-2 | media | restaurar un turno | 🟢 ZF1 | «Quedó cancelado: si hace falta, reactivalo desde la agenda.» |
+| ZB-3 | media | alta de OS con viva y archivada homónimas | 🟢 ZF1 | La viva primero (`[ARC-ZF1-*]`) |
+| ZB-4 · ZB-5 | media | Archivados a 390 y fila bloqueada | 🟢 ZF2 | Salta a la lista al elegir un chip (ZF2-D2: sin `matchMedia`); motivo debajo |
+| ZB-6 | media | Seguimiento | 🟢 ZF1 + ZF2 | «Con registro: no se quita. Marcalo con Skip…» |
+| ZB-8 | media | portal | 🟢 ZF2 | «¿Dar de baja tu cuenta?» y link al formulario (ZF2-D4: `legal-constants.ts`) |
+| ZB-11 · ZB-12 | baja | color y tablet | 🟢 ZF2 | Disparadores neutros (ZF2-D5 también en «Mi agenda»); Diagnósticos a 1024 |
+| ZB-13 | baja | dos chips de diagnósticos | 🟢 ZF1 | Subtítulo con el origen |
+| ZB-14 · ZB-15 | baja | «Compartidos antes», domicilios | 🟢 ZF2 | Dicen dónde queda (ZF2-D3: el pie de Domicilios siempre) |
+| ZF2-D6 | info | `getServiceArchiveImpact` | ⚪ | Estado local, no key de `useSaveAction` (la lectura va antes del confirm) |
+| ZF2-H1 | info | E2E sin correr en ZF2 | 🟢 ZG | — |
+| ZF1-H1 | info | soporte | 🔵 | Arriba |
+| ZG-3 | info | E2E | 🟢 ZG | `loginAs` reintenta una vez a los 61 s ante `rate_limited` |
+| ZG-4 | media (UI) | «Domicilios quitados» | 🟢 ZG | Restaurar el último domicilio hacía desaparecer la confirmación |
+| ZG-5 | info | `:owner` | ⚪ | Corte del port-forward de Docker; re-corrido verde |
+| (git) | info | árbol | ⚪ | 121 modificados + 8 nuevos de BC4, nada raro |
 
 
 ### Resumen del checklist (al 2026-09-29)
@@ -5075,6 +5400,24 @@ era intencional.
     - La preferencia de MP y el mail del cargo van después del commit.
     - El diálogo del cargo se abre **después** de que vuelve `run`, nunca con `useConfirm` dentro de la transition.
     - Sin decisión, el server responde `feePrompt` sin escribir nada.
+109. **En la app nada se borra en duro (BC4, C-ARC6).**
+    - Los modelos archivables se archivan con `archiveStamp` / `restoreStamp`, CAS y `auditArchiveInTx` en la misma tx; un
+      CAS con 0 filas es «no encontrado».
+    - `tests/unit/arc-no-hard-delete.test.ts` custodia la regla: allowlist exacta `(archivo, modelo, motivo, n)` con
+      ratchet. Agregar un borrado = cambiar el test con su motivo; no se «arregla» la allowlist para pasar el gate.
+    - Archivar nunca llama a `storageRemove`; lo archivado no se purga (D-ARC-13).
+110. **Archivado = apagado, en la base y en los lectores (C-ARC4).**
+    - Las 7 CHECK de M34 (turno ⇒ CANCELLED, OS ⇒ inactiva, miembro y cuenta ⇒ deshabilitados) no se relajan.
+    - Los lectores de turnos excluyen archivados **solo** por `lib/booking-visibility.ts`, siempre en un `AND` (nunca dentro
+      de un `OR` / `NOT`). Servicios, condiciones, excepciones y archivos filtran `archivedAt: null` en cada lector, salvo
+      `agenda-page-loader`, que carga todos y marca `archived`.
+    - Los 4 únicos parciales `_live_key` de M35 son drift aceptado: no se recrean totales ni se aceptan si `migrate dev`
+      los propone.
+111. **Restaurar con choques da copy y re-chequea el gate en la tx (C-ARC2, C-ARC5).**
+    - `restoreArchived` pasa por `writableError` → gate del tipo → área; un 23505/23514 sale como copy, nunca 500, y un
+      único ajeno a C-ARC5 se re-tira.
+    - Las áreas se cargan con `import()` en `archiveAreaFor`: el núcleo no importa estático a sus áreas (el ciclo colgaba
+      la suite y dejaba áreas en `undefined`).
 
 ---
 

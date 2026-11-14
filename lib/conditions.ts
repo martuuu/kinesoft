@@ -267,11 +267,3 @@ function revalidateConditions() {
   revalidatePath("/diagnostico");
   revalidateTag(cacheTags.catalog());
 }
-
-/**
- * @deprecated BC4 (C-ARC6): delega en `archiveCustomCondition` (nunca borra; antes era un DELETE que solo andaba sin
- * diagnósticos). El export se va en ZF1 (`[ARC-G5]`).
- */
-export async function deleteCustomCondition(id: string): Promise<ActionResult<ArchiveDone>> {
-  return archiveCustomCondition(id);
-}

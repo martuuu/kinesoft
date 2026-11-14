@@ -492,7 +492,8 @@ function TeamRow({
           : { label: "Suspender acceso", onSelect: suspend, danger: true },
         // A un suspendido no se le manda un link para entrar: primero se reactiva (el server también lo frena).
         ...(suspended ? [] : [{ label: "Mandar link para nueva contraseña", onSelect: sendReset }]),
-        { label: ARCHIVE_COPY.archiveAction, onSelect: archive, danger: true },
+        // BC4 ZB-11: sin `danger` (se restaura desde Archivados; el confirm ya es neutro).
+        { label: ARCHIVE_COPY.archiveAction, onSelect: archive },
       ];
   const showAttends = viewerIsOwner && isOwnerRow && member.isYou;
   const showGrants = access.grants;

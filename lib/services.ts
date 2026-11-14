@@ -587,26 +587,3 @@ async function archiveServiceImpl(id: string, expectedUpdatedAt?: string): Promi
   revalidateServices(actor.tenantId);
   return { ok: true, data: { kind: "service", id, archivedAt: out.archivedAt.toISOString() } };
 }
-
-/**
- * @deprecated BC4: usar `archiveService`. Delega (nunca borra en duro: C-ARC6); sigue exportada hasta ZF1 para las
- * pantallas que todavía la llaman (Configuración, «Mi agenda», onboarding) y conserva su `withSupportWritable`.
- */
-export async function deleteService(...args: Parameters<typeof deleteServiceImpl>): ReturnType<typeof deleteServiceImpl> {
-  return withReadOnlyResult(() => withSupportWritable("lib/services.ts#deleteService", () => deleteServiceImpl(...args)));
-}
-
-async function deleteServiceImpl(
-  id: string,
-  /** CF4 (LU, D-CF4-10): versión que vio el drawer; `undefined` = sin chequeo (onboarding, scripts, tests). */
-  expectedUpdatedAt?: string
-): Promise<ActionResult> {
-  // CF3 ZF1: el `ForbiddenError` era el contrato de esta action (se tiraba, como en create/update): se conserva, igual
-  // que su copy de «stale». Un servicio en uso ya no se rechaza: se archiva (§A-7).
-  await serviceWriteScope();
-  const r = await archiveServiceImpl(id, expectedUpdatedAt);
-  if (r.ok) return { ok: true, data: undefined };
-  if (r.error === ADMIN_MSG) throw new ForbiddenError(ADMIN_MSG);
-  if (r.error === STALE_ARCHIVE_MSG) return { ok: false, error: SERVICES_COPY.staleDelete };
-  return r;
-}

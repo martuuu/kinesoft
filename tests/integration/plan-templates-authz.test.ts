@@ -25,7 +25,7 @@ import { SAAS_PLAN_OF_LEGACY } from "@/lib/saas-plans-logic";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient, TenantPlan } from "@prisma/client";
-import { deletePlanTemplate, getTemplatePrefill } from "@/lib/plan-templates";
+import { setPlanTemplateArchived, getTemplatePrefill } from "@/lib/plan-templates";
 import { createPlan, previewPlan } from "@/lib/plans";
 import type { PlanCreateInput, PlanPreview, PlanRowResolution } from "@/lib/plans-types";
 import { toARDateKey } from "@/lib/datetime-ar";
@@ -473,7 +473,7 @@ describe.skipIf(!RUN)("[P0-S02t] gates de plantillas (sobre createPlan con templ
     it("[P0-S02t] deletePlanTemplate ajeno sin ser admin → rechazo", async () => {
       const tpl = await addTemplate(T, kineAssigned.practitionerId, [exFull]);
       asUser(kineBasic.userId);
-      const r = await deletePlanTemplate(tpl);
+      const r = await setPlanTemplateArchived(tpl, true);
       expect(r.ok).toBe(false);
       expect(await db.planTemplate.count({ where: { id: tpl } })).toBe(1);
     });
@@ -481,21 +481,21 @@ describe.skipIf(!RUN)("[P0-S02t] gates de plantillas (sobre createPlan con templ
     it("control positivo: el autor archiva la suya (BC4 C-ARC6: «Eliminar» archiva)", async () => {
       const tpl = await addTemplate(T, kineBasic.practitionerId, [exFull]);
       asUser(kineBasic.userId);
-      expect((await deletePlanTemplate(tpl)).ok).toBe(true);
+      expect((await setPlanTemplateArchived(tpl, true)).ok).toBe(true);
       expect((await db.planTemplate.findUniqueOrThrow({ where: { id: tpl } })).archivedAt).toBeInstanceOf(Date);
     });
 
     it("control positivo: OWNER archiva la de otro (BC4 C-ARC6)", async () => {
       const tpl = await addTemplate(T, kineAssigned.practitionerId, [exFull]);
       asUser(T.userId);
-      expect((await deletePlanTemplate(tpl)).ok).toBe(true);
+      expect((await setPlanTemplateArchived(tpl, true)).ok).toBe(true);
       expect((await db.planTemplate.findUniqueOrThrow({ where: { id: tpl } })).archivedAt).toBeInstanceOf(Date);
     });
 
     it("cross-tenant: OWNER de otro consultorio no la borra", async () => {
       const tpl = await addTemplate(T, kineAssigned.practitionerId, [exFull]);
       asUser(TOther.userId);
-      expect((await deletePlanTemplate(tpl)).ok).toBe(false);
+      expect((await setPlanTemplateArchived(tpl, true)).ok).toBe(false);
       expect(await db.planTemplate.count({ where: { id: tpl } })).toBe(1);
     });
   });

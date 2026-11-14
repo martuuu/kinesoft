@@ -30,7 +30,7 @@ export const ASSIGNABLE_ROLES: readonly Exclude<Role, "OWNER">[] = ROLE_ORDER.fi
 export type InvitableRole = "PRACTITIONER" | "ADMIN" | "ASSISTANT" | "BILLING";
 
 export const OWNER_LOCKED_REASON =
-  "Es el titular del consultorio. Para cambiarle el rol, suspenderlo o quitarlo, primero transferí la titularidad a otra persona del equipo.";
+  "Es el titular del consultorio. Para cambiarle el rol, suspenderlo o archivarlo, primero transferí la titularidad a otra persona del equipo.";
 
 export type ActionState = { enabled: boolean; reason?: string };
 

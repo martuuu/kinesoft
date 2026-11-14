@@ -314,11 +314,6 @@ export function feePendingCents(f: BillingFee | null | undefined): number {
   return Math.max(0, cents(f.amountCents) - cents(f.depositAppliedCents));
 }
 
-/** Turnos de plan no se eliminan desde la ficha (S22f): se cancelan o se sacan del plan. */
-export function canDeleteFromProfile(b: { programId: string | null }): boolean {
-  return b.programId == null;
-}
-
 export type BillingSummary = {
   osPaidCents: number;
   copagoPaidCents: number;
