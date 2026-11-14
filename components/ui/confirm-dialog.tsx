@@ -120,3 +120,11 @@ export function useConfirm(): ConfirmFn {
   if (!ctx) throw new Error("useConfirm must be used inside <ConfirmProvider>");
   return ctx;
 }
+
+/**
+ * Como `useConfirm`, pero sin `ConfirmProvider` devuelve `null` en vez de tirar (AUS-U2-H1 / W3-REV-14). Para las
+ * vistas que también se montan sueltas (Recepción y /sala en render tests) y tienen una respuesta segura sin diálogo.
+ */
+export function useOptionalConfirm(): ConfirmFn | null {
+  return useContext(ConfirmContext);
+}

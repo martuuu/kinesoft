@@ -24,7 +24,7 @@ const { proxy } = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true) }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true), useOptionalConfirm: () => vi.fn(async () => true) }));
 vi.mock("@/lib/clinical-grants", () => proxy());
 vi.mock("@/lib/invitations", () => proxy());
 vi.mock("@/lib/two-factor", () => proxy());

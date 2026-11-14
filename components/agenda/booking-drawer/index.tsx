@@ -188,12 +188,25 @@ const BookingMoneySection = dynamic(
  */
 export function moneySectionWanted(
   b: Pick<DrawerBooking, "onlineDepositCents" | "paidOnline" | "paymentStatus" | "patientId" | "status">,
-  o: { canCollect: boolean; onlineMoney: boolean }
+  o: { canCollect: boolean; onlineMoney: boolean; feeSection?: boolean }
 ): boolean {
   const hinted =
     (b.onlineDepositCents ?? 0) > 0 || b.paidOnline === true || b.paymentStatus === "AUTHORIZED" || b.paymentStatus === "REFUNDED";
   if (hinted) return true;
-  return o.onlineMoney && o.canCollect && !!b.patientId && (b.paymentStatus === "UNPAID" || b.paymentStatus === "FAILED") && b.status !== "CANCELLED";
+  return moneyLinkWanted(b, o) && (b.paymentStatus === "UNPAID" || b.paymentStatus === "FAILED");
+}
+
+/**
+ * ¿«Generar link de pago» del TURNO? (ZB-10, BC3) No en un turno cerrado que tiene la sección del cargo por ausencia: el
+ * cobro que corresponde ahí es el del cargo, con su propio link (el server igual rechaza el copago con cargo vivo).
+ */
+export function moneyLinkWanted(
+  b: Pick<DrawerBooking, "patientId" | "status">,
+  o: { canCollect: boolean; onlineMoney: boolean; feeSection?: boolean }
+): boolean {
+  if (b.status === "CANCELLED") return false;
+  if (o.feeSection && b.status === "NO_SHOW") return false;
+  return o.onlineMoney && o.canCollect && !!b.patientId;
 }
 
 // [AUS-U4] Sección del cargo por ausencia (perdonar / generar / cobrar / anular cobro / reenviar link): chunk aparte (§G-4).
@@ -383,6 +396,10 @@ export function BookingDrawer({
   const access = booking ? bookingDrawerAccess(booking, caps) : CLOSED;
   // [TP-3c] Mismo gate que «Cobrar» de la fila Copago y que `createPaymentLink` en el server (`canCollectCopago`).
   const collectsThis = booking ? canCollectCopago(caps, viewerPractitionerId ?? null, booking.practitionerId) : false;
+  // [AUS-U4] Sección del cargo por ausencia (y, con ella, sin «Generar link de pago» del turno ausente: ZB-10).
+  const feeWanted = booking
+    ? feeSectionWanted(booking, { canCollect: collectsThis, viewerPractitionerId: viewerPractitionerId ?? null, canManageAccount: caps.has("account.manage") })
+    : false;
 
   // S19c · fila Plan. Permisos = espejo de UI de `plan-authz-internal` (la
   // barrera es el server); sin el módulo `planes` (General) todo en false y la
@@ -961,7 +978,7 @@ export function BookingDrawer({
               practitionerName={practitionerName}
               onCopagoChanged={setCopagoResult}
               money={
-                moneySectionWanted(booking, { canCollect: collectsThis, onlineMoney }) ? (
+                moneySectionWanted(booking, { canCollect: collectsThis, onlineMoney, feeSection: feeWanted }) ? (
                   <BookingMoneySection
                     // Otro turno = otra sección: lo leído (cobros, pista, link) no vale para el siguiente.
                     key={booking.id}
@@ -978,7 +995,7 @@ export function BookingDrawer({
                       onlineDepositCents: booking.onlineDepositCents ?? 0,
                       paidOnline: booking.paidOnline === true,
                     }}
-                    canCollect={collectsThis && onlineMoney}
+                    canCollect={moneyLinkWanted(booking, { canCollect: collectsThis, onlineMoney, feeSection: feeWanted })}
                   />
                 ) : null
               }
@@ -1051,11 +1068,7 @@ export function BookingDrawer({
             )}
           </div>
 
-          {feeSectionWanted(booking, {
-            canCollect: collectsThis,
-            viewerPractitionerId: viewerPractitionerId ?? null,
-            canManageAccount: caps.has("account.manage"),
-          }) && (
+          {feeWanted && (
             // `version` = `updatedAt`: un cierre con «Cobrar» o una reactivación desde el mismo drawer vuelven a leer la sección.
             <FeeSection key={booking.id} bookingId={booking.id} version={new Date(booking.updatedAt).getTime()} />
           )}

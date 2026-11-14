@@ -82,13 +82,13 @@ describe("[PP-PAY] origen del cobro en Cobros", () => {
   });
 
   // BC3 (integrador W3, handoff «AUS-U4 → integrador / ZF1»): el link de un cargo por ausencia tiene rótulo propio.
-  it("[PP-PAY-V6] link con `feeId` (staff `fee:` o portal `portal:fee:`) → «Cargo por ausencia», «Del turno ausente»", () => {
+  it("[PP-PAY-V6] link con `feeId` (staff `fee:` o portal `portal:fee:`) → «Cargo por ausencia», «Cargo del turno» (ZB-14)", () => {
     expect(chargeSourceOf({ origin: "LINK", feeId: "fee1", idempotencyKey: "fee:fee1:auto" })).toBe("fee");
     expect(chargeSourceOf({ origin: "LINK", feeId: "fee1", idempotencyKey: `portal:fee:fee1:${UUID}` })).toBe("fee");
     expect(chargeSourceOf({ origin: "LINK", feeId: null, idempotencyKey: `link:${UUID}` })).toBe("link");
     expect(CHARGE_SOURCE_LABEL.fee).toBe("Cargo por ausencia");
     const v = chargeViewOf(row({ kind: "FREE", bookingId: null, feeId: "fee1", idempotencyKey: "fee:fee1:auto" }), { appUrl: "https://app.test" });
     expect(v.source).toBe("fee");
-    expect(cobroRowView(v)).toMatchObject({ originLabel: "Cargo por ausencia", kindLabel: "Del turno ausente" });
+    expect(cobroRowView(v)).toMatchObject({ originLabel: "Cargo por ausencia", kindLabel: "Cargo del turno" });
   });
 });

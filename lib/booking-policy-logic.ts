@@ -19,7 +19,7 @@
  */
 import { DEFAULT_PAYMENT_POLICY, type PaymentPolicyInput } from "@/lib/booking-payment-policy-types";
 import { formatARS } from "@/lib/format";
-import { windowDuration } from "@/lib/portal-self-service-copy";
+import { windowDuration } from "@/lib/window-duration";
 import type { AbsenceFeeRuleVersion } from "@/lib/absence-fee-logic";
 import type { AbsenceFeeAmountKind } from "@/lib/practitioner-booking-policy-types";
 import {
@@ -279,9 +279,9 @@ export function bookingPolicyNotice(
 ): BookingPolicyNotice {
   const lines = [windowsLine(p.cancelMinMinutes, p.rescheduleMinMinutes)];
   const deposit = p.deposit.mode !== "OFF";
+  // COPAGO = el pago completo (FULL): «lo que pagaste», no «la seña» (D-AUS-10: lo pagado de antemano incluye FULL).
+  const full = p.deposit.chargeKind === "COPAGO";
   if (deposit) {
-    // COPAGO = el pago completo (FULL): «lo que pagaste», no «la seña» (D-AUS-10: lo pagado de antemano incluye FULL).
-    const full = p.deposit.chargeKind === "COPAGO";
     const cond = conditionClause(true, p.cancelMinMinutes)!;
     lines.push(
       p.deposit.mode === "OPTIONAL"
@@ -302,7 +302,8 @@ export function bookingPolicyNotice(
       const what = amount ? `un cargo de ${amount}` : `un cargo del ${percentLabel(fee.percentBps ?? 0)} del precio de la sesión`;
       lines.push(`Si ${cond}, se cobra ${what}.`);
       // Decisión 31 (la mayor): lo pagado se pierde entero y, si el cargo es mayor, se cobra solo la diferencia.
-      if (deposit) lines.push("Lo que pagaste se descuenta del cargo.");
+      // ZB-2: «la perdés» + «se descuenta» se leía como si se sumaran; la seña es PARTE del cargo (C-AUS2).
+      if (deposit) lines.push(`Ese cargo incluye ${full ? "lo que pagaste" : "la seña"}: no se suman.`);
     }
   }
   return { lines };

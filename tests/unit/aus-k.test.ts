@@ -366,7 +366,14 @@ describe("[AUS-K] núcleo del cargo por ausencia", () => {
     expect(feePromptOf("bk_1", covered).line).toBe(`La seña de ${formatARS(900_000)} queda retenida.`);
     const noPrepaid = quoteAbsenceFee({ kind: "NO_SHOW", booking, practitionerId: PRO, versions, now: AR("2026-11-12T10:00:00"), particularQuoteCents: null, prepaidCents: 0 });
     if (noPrepaid.kind !== "fee") throw new Error("esperaba un cargo");
-    expect(feePromptOf("bk_1", noPrepaid).line).toBeNull();
+    // ZB-8: sin pagado de antemano, dice que crea una deuda (no que registra un pago); sin prometer mail.
+    expect(feePromptOf("bk_1", noPrepaid).line).toBe(
+      noPrepaid.chargeViaMp
+        ? "Queda como deuda del paciente: se la cobrás en Recepción o él la paga por el link."
+        : "Queda como deuda del paciente: se la cobrás en Recepción."
+    );
+    expect(feePromptOf("bk_1", { ...noPrepaid, chargeViaMp: true }).line).toMatch(/por el link\.$/);
+    expect(feePromptOf("bk_1", { ...noPrepaid, chargeViaMp: false }).line).toMatch(/en Recepción\.$/);
     // Nada de «→» en el copy (brief: sin flechas).
     expect(JSON.stringify(prompt)).not.toContain("→");
 

@@ -251,7 +251,9 @@ const FEE_NOTICE = {
   disputeTitle: (amount: string) => `Contracargo del pago de un cargo por ausencia · ${amount}`,
   refundBody: "El cargo quedó perdonado.",
   depositOutTitle: (amount: string) => `Reintegro de una seña que retenía un cargo · ${amount}`,
-  depositOutBody: "El cargo no cambió: revisalo en el turno.",
+  // ZA-3 (D-AUS-18): la salida manual, con su límite (`generateExpired`, 30 días del cierre).
+  depositOutBody:
+    "El cargo no cambió. Si querés cobrar la seña devuelta, perdoná el cargo y generalo de nuevo desde el turno (hasta 30 días después de la ausencia).",
 } as const;
 
 /** El cargo de un link de cargo, leído con su `FOR UPDATE` (C-AUS6) y el turno para el aviso y el realtime. */

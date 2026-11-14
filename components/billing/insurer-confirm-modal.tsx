@@ -29,6 +29,7 @@ import {
   INSURER_PAID_COPY,
   INSURER_PAID_POLICY,
   insurerDifferenceOffer,
+  insurerPendingDifferenceTrim,
   type InsurerPaidErrorCode,
   type InsurerPaidInput,
   type InsurerPaidOk,
@@ -78,6 +79,11 @@ export type InsurerConfirmView = {
   outsideNote: string | null;
   /** Lo que se manda; null = monto vacío o inválido (no se manda). */
   input: InsurerPaidInput | null;
+  /**
+   * ZA-2: sin tilde, el paciente ya debía una diferencia (confirmación anterior desconfirmada o D-4B-9) y el server la
+   * recorta contra lo que pagó la OS ahora: «El copago pendiente del paciente pasa a $Y». null = no cambia.
+   */
+  trimNote: string | null;
 };
 
 /**
@@ -94,6 +100,7 @@ export function insurerConfirmView(proposal: InsurerPaidProposal, paidCents: num
     valid && !o.offer && o.block !== "noDifference" && o.differenceCents >= INSURER_PAID_POLICY.minDifferenceCents
       ? INSURER_PAID_COPY.differenceOutside(o.differenceCents)
       : null;
+  const trim = valid && !checked ? insurerPendingDifferenceTrim(proposal, paidCents) : null;
   return {
     expectedCents: o.expectedCents,
     differenceCents: valid ? o.differenceCents : 0,
@@ -101,6 +108,7 @@ export function insurerConfirmView(proposal: InsurerPaidProposal, paidCents: num
     checked: valid && checked,
     outsideNote,
     input: valid ? { paidCents, collectDifferenceCents: checked ? o.differenceCents : null } : null,
+    trimNote: trim != null ? INSURER_PAID_COPY.pendingDifferenceTrim(trim) : null,
   };
 }
 
@@ -153,10 +161,12 @@ export function InsurerConfirmForm({
   const [invalid, setInvalid] = useState(false);
   const blocked = proposal?.alreadyConfirmed ? INSURER_PAID_COPY.blocks.alreadyConfirmed : null;
   const view = proposal && !blocked ? insurerConfirmView(proposal, amountCents, userChecked) : null;
+  // ZB-23: con copago que tomó la OS, el total esperado adelante («Esperado $X: arancel … + copago …»).
   const hint = proposal
     ? INSURER_PAID_COPY.suggestedHint(
         formatARS(proposal.feeCents),
-        proposal.copagoInsurerCents != null && proposal.copagoInsurerCents > 0 ? formatARS(proposal.copagoInsurerCents) : null
+        proposal.copagoInsurerCents != null && proposal.copagoInsurerCents > 0 ? formatARS(proposal.copagoInsurerCents) : null,
+        formatARS(proposal.expectedCents)
       )
     : undefined;
   const reason = loadError ?? blocked;
@@ -196,6 +206,11 @@ export function InsurerConfirmForm({
           {view?.outsideNote && (
             <p className={styles.note} data-testid="insurer-confirm-outside">
               {view.outsideNote}
+            </p>
+          )}
+          {view?.trimNote && (
+            <p className={styles.note} data-testid="insurer-confirm-trim">
+              {view.trimNote}
             </p>
           )}
         </>

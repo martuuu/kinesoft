@@ -29,7 +29,12 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >    prender el código del portal (`PORTAL_AUTH_MODE=otp`): **Node 22 en Vercel**, «Email OTP Length» = 8 y el rate limit
 >    de «token verifications» en Supabase, Google y Meta, y `diagnose-auth` S13-S19 en verde.
 > 7. **Bloque C** (rama `dev-bloque-c`): BC1 no pide nada en consolas; **F1** (§0.21) pide el bucket `exercise-media`
->    privado, con `image/jpeg` y ≥ 1,5 MB, **antes** de su push (lo frena `pre.M31.storage`).
+>    privado, con `image/jpeg` y ≥ 1,5 MB, **antes** de su push (lo frena `pre.M31.storage`). **BC2** y **BC3** no piden
+>    nada en consolas.
+>    - El link del cargo por ausencia de BC3 usa la conexión de Mercado Pago que ya existe (§0.12). Es un LINK FREE con
+>      `feeId`, con la cuenta del profesional o la del consultorio, y el mismo webhook.
+>    - El mail del cargo (`booking_fee_patient`) sale por Resend como los demás (§0.4).
+>    - Con `MP_CONNECT_MODE=off` el cargo existe igual y se cobra a mano en Recepción.
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 

@@ -63,6 +63,7 @@ button.rcp-fee:focus-visible { outline: 2px solid var(--sky-700); outline-offset
 .rcp-sec-h { margin: 0; font: inherit; }
 .rcp-sec-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px 0 14px; border: none; background: transparent; font: inherit; font-size: 13px; font-weight: 700; color: var(--navy-900); text-align: left; cursor: pointer; }
 .rcp-sec-label { flex: 1 1 auto; min-width: 0; }
+.rcp-sec-debt { font-size: 12px; font-weight: 700; color: var(--warn-fg); }
 .rcp-sec-n { font-size: 11px; font-weight: 700; min-width: 22px; text-align: center; padding: 1px 7px; border-radius: 999px; background: rgba(15,30,51,0.06); color: var(--navy-700); }
 .rcp-sec-btn svg { flex-shrink: 0; color: var(--navy-500); }
 .rcp-sec-btn[aria-expanded=&quot;false&quot;] svg { transform: rotate(-90deg); }

@@ -49,7 +49,7 @@ vi.mock("@/lib/payment-links", () => ({
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), show: vi.fn(), dismiss: vi.fn() }),
 }));
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true) }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true), useOptionalConfirm: () => vi.fn(async () => true) }));
 // Solo para leer qué le pasa el drawer a la fila: el componente real sigue renderizando.
 vi.mock("@/components/agenda/booking-drawer/billing-rows", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/agenda/booking-drawer/billing-rows")>();

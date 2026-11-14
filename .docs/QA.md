@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> PP, F2, BC1, F1, DEC y HCR (BC2). Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> PP, F2, BC1, F1, DEC, HCR (BC2) y BC3. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -20,7 +20,7 @@
   - **Nunca `npm run dev` pelado** contra algo que no sea el Docker (desde INF-DEV se niega a arrancar contra un
     Supabase remoto) y nunca un Preview que comparta la base de prod (H6).
 - **Fechas siempre con `TZ=UTC`** (`dev:local` ya la fija): en AR-local los bugs de timezone no se ven.
-- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP», el «BC1», el «F1», el «DEC» y el «HCR»** (dispositivos reales; el «HCR» con los usuarios de TMP, solo mirando y sobre sus propios pacientes), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
+- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP», el «BC1», el «F1», el «DEC», el «HCR» y el «BC3»** (dispositivos reales; el «HCR» y el «BC3» con los usuarios de TMP: el «HCR» solo mirando y sobre sus propios pacientes; el «BC3» mirando en TMP y escribiendo en el consultorio de QA), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
   uno de QA propio). Nada más del QA se corre contra prod, y nada sobre el consultorio del cliente.
 - Antes de marcar algo como manual, mirá la columna de cobertura: si dice **QA-M** (integración
   `tests/integration/plan-routing-matrix.test.ts`) o **QA-E** / **E2E** (Playwright, `tests/e2e/*.spec.ts`), ya corre
@@ -1812,3 +1812,127 @@ no atiende (en QA).
   resúmenes y confirmaciones; los ejercicios compartidos sin el código del link. Pasado el tiempo de inactividad, la
   descarga no sale.
 - [ ] Portal del paciente: igual que antes (solo «Documentos» compartidos).
+
+## BC3 · Cargos por ausencia, plazos y seña por profesional, regla del portal, Reportes+ y 4B (14-nov-2026)
+
+**Con migración M33** (`bc_cargos_ausencia`). Va después de M32, fuera del horario del turnero y con
+`pre.M33.liveHolds` = 0. El orden es `--pre` → backup → deploy → `--post --f2-deferred=<n>` → push → mensaje a TMP
+([RUNBOOK «M33 en prod»](MIGRACIONES-RUNBOOK.md)). El modelo está en ARCHITECTURE ADR-048 (con las enmiendas de
+ADR-040/044 y la nota de ADR-033). Los hallazgos y decisiones están en [AUDIT «Ronda BC3»](AUDIT.md#ronda-bc3).
+
+Ya corren en el gate:
+- la suite `aus-*` (integración, 3 roles: rastro, multa, cargo, la mayor, `feePrompt`, plata, MP, portal, carreras, 4B,
+  Reportes+ y ataques de ZA);
+- el E2E `aus-staff` / `aus-portal` / `aus-4b` (`[AUS-E2E1..6]`, MP falso).
+
+Esto es la pasada humana **con los usuarios reales de TMP**, el día siguiente al push. Cubre lo que el E2E no ve: el
+realtime real (AUS-E2E-H2), el mail y WhatsApp reales, y el celular del paciente.
+
+**Cómo, sin tocar datos que no corresponda.** La multa nace **apagada** (D-AUS-22), así que nada cambia en TMP hasta que
+alguien la prende.
+- En **TMP** solo se **mira**: Configuración, «Mi agenda», el aviso del turnero y Reportes. Cada profesional configura
+  lo suyo como uso normal y con Martin al lado.
+- Todo lo que **escribe** (marcar Ausente, cancelar tarde, cobrar, perdonar, generar, pagar, cancelar desde el portal,
+  4B) se hace en el **consultorio de QA** (`scripts/qa-tenants.ts`), con los mismos roles, con MP en sandbox o el modo
+  que tenga prod, y con un paciente de prueba con email propio.
+- Nunca crear, mover ni cerrar turnos en TMP.
+
+Roles:
+- **Titular**;
+- **P1** (profesional con MP conectado);
+- **P2** (profesional sin override);
+- **Secretaria**;
+- **paciente** con cuenta del portal;
+- **invitado** (reserva del turnero sin cuenta, con el link de gestión).
+
+### 🔴 P0 · Staff marca Ausente y contesta
+- [ ] (QA) La multa del consultorio está prendida: fija $5.000, por ausente y por tardía, con link de MP. P1 marca
+  **Ausente** un turno CONFIRMED suyo desde el drawer. **Después** de guardar sale «¿Cobrar cargo por ausencia de
+  $ 5.000?» con «Queda como deuda del paciente…». Con «Cobrar», el toast dice el cargo y la sección «Cargo por ausencia»
+  del turno queda «Por cobrar».
+- [ ] Mismo flujo con un turno que tenía seña de $3.000 pagada por MP: la línea dice «Se descuenta la seña de $ 3.000:
+  quedan $ 2.000». El cargo queda por $2.000 y en Caja no entra plata nueva por la parte de la seña. Con una multa ≤ la
+  seña, el cargo nace «Cobrado» con la seña y la línea dice que la seña queda retenida.
+- [ ] Cerrar el diálogo con Esc o tocando afuera = «No cobrar»: el turno queda Ausente sin cargo, y la sección ofrece «Sin
+  cargo. Podés generar uno de $X hasta el <fecha>».
+- [ ] Cancelar un turno **a tiempo** no pregunta. Cancelarlo **tarde** (dentro del plazo) sí pregunta. Un turno de plan,
+  uno de invitado o uno que no estaba CONFIRMED nunca preguntan.
+- [ ] El paciente recibe el **mail** del cargo (sin servicio, profesional ni diagnóstico) con el link. Abrir el link:
+  `/pagar/…` muestra el consultorio y el concepto «Cargo por ausencia del turno del …», **sin** «A nombre de <P1>».
+
+### 🔴 P0 · Secretaria
+- [ ] La Secretaria marca «Ausente» en Recepción. Contesta el mismo diálogo, también con «No cobrar».
+- [ ] Con un cargo pendiente, Recepción muestra el chip **«Debe $X»** en la fila (escritorio) y en la card (tablet y
+  celular). «Por cobrar» lo cuenta una vez por paciente, y la sección «Ausentes» plegada dice «· Debe $X». En /sala
+  aparece en «Lista y panel» y en «Flujo», con el panel «Por cobrar». La grilla de `/agenda` **no** lo muestra.
+- [ ] Tocar el chip abre el cobro: pide el medio de pago y el botón dice «Cobrar $ 5.000». Al cobrar desaparece el chip,
+  y Caja y Reportes (a) lo muestran en la fila de **P1**.
+- [ ] La Secretaria ve «Registrar cobro», «Reenviar link» y «Copiar link», pero **no** «Perdonar» ni «Generar cargo».
+  Si intenta «Deshacer Ausente» sobre un cargo que no creó ella: «solo el profesional del turno o el Titular pueden
+  reactivarlo». Si el cargo lo creó ella (error de dedo), puede deshacerlo.
+
+### Perdonar, generar, anular y reactivar
+- [ ] P1 (o el Titular) **perdona** un cargo pendiente: el confirm explica qué pasa con la seña y el cargo queda
+  «Perdonado». La seña vuelve a poder imputarse o reintegrarse desde Cobros.
+- [ ] P1 **genera** un cargo en un Ausente sin cargo dentro de los 30 días. Pasados los 30 días ya no se ofrece.
+- [ ] Un cargo cobrado a mano → «Anular cobro» → vuelve a «Por cobrar». Reactivar el turno con el cargo cobrado se
+  rechaza con «Anulá el cobro del cargo antes de reactivar». Con el cargo pendiente, reactivar lo perdona solo.
+- [ ] Facturación del paciente: la línea del cargo bajo el copago y «Cargos percibidos» en el resumen. Sobre una seña
+  retenida por el cargo **no** se ofrece «Imputar o reintegrar», y un turno cancelado o ausente no muestra «Por cobrar» del
+  copago.
+
+### 🔴 P0 · Link y pago
+- [ ] El paciente paga el link del mail con MP. **Sin recargar**, la sección del turno pasa a «Cobrado · Mercado Pago» por
+  realtime (Supabase real). Caja lo muestra en «Pagos online». Cobros lo rotula «Cargo por ausencia» / «Cargo del turno».
+- [ ] Portal › Pagos del paciente: sección «Cargos» con «Pagar», y «Te falta pagar» incluye el cargo. Si solo hay
+  cargos, no aparece el desglose de una fila. «Pagar» abre MP y, al volver, el cargo queda pagado.
+- [ ] Pagar el mismo cargo dos veces (por el link y por el portal): el segundo pago deja una campana al dueño de la
+  cuenta y no se reintegra solo. El reintegro de MP del pago del cargo lo deja «Perdonado» (reintegrado).
+- [ ] «Reenviar link» desde la sección da un link nuevo, y el anterior deja de servir.
+
+### 🔴 P0 · Portal: cancelar tarde con y sin penalidad
+- [ ] **Sin seña ni multa**, a menos del plazo: el detalle del turno **no** tiene botón de cancelar. Muestra el mensaje
+  armado («Hola, necesito cancelar mi turno del …», sin servicio ni profesional), «Copiar mensaje», un solo WhatsApp que
+  abre con el mensaje y el teléfono. Lo mismo para el invitado por el link de gestión.
+- [ ] **Con seña y/o multa**, a menos del plazo: «Cancelar igual». La hoja dice «Perdés la seña de $X», «se te cobra un
+  cargo de $Y» y «En total, $Z». Al confirmar:
+  - el turno queda cancelado sin reintegro;
+  - el cargo se crea solo y la isla dice «Te quedó un cargo de $X: lo podés pagar en Pagos», con «Ir a Pagos»;
+  - el invitado lee «el consultorio te dice cómo pagarlo».
+  Al recargar, el bloque del cancelado ya no nombra el cargo (ZG-2), pero Pagos sí lo muestra.
+- [ ] **A tiempo:** cancela y la seña se reintegra sola, como antes.
+- [ ] Turno de **plan**: sigue con «Avisar que no puedo ir», sin cancelar.
+- [ ] El **Inicio** del portal con un cargo pendiente: hoy puede decir «al día» (ZB-13, decide Martin). Anotar si
+  confunde.
+- [ ] Del lado del staff: el turno cancelado tarde por el paciente queda con el cargo y la campana de la cancelación.
+
+### Configuración y «Mi agenda» (en TMP solo mirar; editar en QA)
+- [ ] Configuración › General: «Portal del paciente» explica la regla nueva (Cancelar igual / WhatsApp; Avisar solo en
+  planes; los plazos pueden ser por profesional). Debajo están «Cargo por ausencia» (nace apagado; fijo o %, por ausente
+  y/o tardía, link de MP solo con cobros online, «si lo apagás, tampoco se cobra en los turnos ya dados») y «Por
+  profesional» (resumen + «Personalizar»).
+- [ ] «Así lo ve el paciente» dice «Ese cargo incluye la seña: no se suman» cuando hay seña y multa.
+- [ ] «Mi agenda» de P1: sección «Cancelaciones, seña y cargo por ausencia» después de «Turnero online». P1 elige
+  «Propio» para el plazo, la seña o la multa y guarda. Con «Usar el del consultorio», hereda. A 390, los radios y el select
+  («Opcional» / «Obligatoria») se leen bien. Un profesional REQUIRED sin MP conectado ve el aviso.
+- [ ] El turnero de P1 muestra **su** aviso (plazo, seña y multa; el % en pesos si el precio es público). En un servicio
+  sin pago online, no promete la seña. Lo mismo en `/ok`, el mail de confirmación, el detalle del portal y el link de
+  gestión.
+
+### Reportes
+- [ ] (b) «Cancelaciones tardías» con «Se registran desde <fecha>» (o «—» sin rastro), y la columna «Tardías» por
+  profesional.
+- [ ] (a) «Cargos por ausencia» es un desglose (a mano / MP / con seña) que **no** suma al total. Σ (a) = Caja = Ingresos.
+- [ ] (d) «Cargos por ausencia pendientes» por antigüedad, con el hint «sin lo que ya cubrió la seña».
+- [ ] El Profesional ve solo su plata y sus cargos. La Secretaria ve conteos, sin montos. El Excel trae las mismas filas.
+
+### 4B · obra social que paga distinto (consultorio de QA)
+- [ ] Recepción pasa el copago de un paciente con OS a «Obra social». El Titular (`billing.manage`) → drawer «Lo cubre la
+  obra social» → «Confirmar pago de la obra social». El modal muestra «Esperado $X: arancel $A + copago que tomó la obra
+  social $C».
+- [ ] Escribir menos que lo esperado → «Cobrar la diferencia al paciente ($D)» sale tildada → confirmar → el turno queda
+  «Por cobrar» $D. Cobrarlo en Recepción: Caja = OS pagada + D.
+- [ ] Destildada → la OS queda confirmada y la diferencia no se cobra. Si el paciente ya debía una diferencia anterior,
+  el modal avisa «El copago pendiente del paciente pasa a $Y».
+- [ ] Facturación: «Confirmar» abre el mismo modal; «Desconfirmar» pregunta si había monto y lo borra. Reportes (d):
+  «Pendiente de la OS» suma el copago que tomó la OS.

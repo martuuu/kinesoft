@@ -113,7 +113,10 @@ describe("[PP-STAFF1] R10 y copy", () => {
     expect(rescheduleHint(null)).toContain("Escribile al consultorio");
     expect(cancelHint(1440)).toContain("Hasta 24 horas antes del turno");
     expect(cancelHint(1440)).toContain("reintegro");
-    expect(cancelHint(1440)).toContain("«Avisar que no puedo ir»");
+    // ZB-1 (BC3, C-AUS4): fuera de plazo, «Cancelar igual» con seña o cargo, o WhatsApp; «Avisar» ya no es la salida general.
+    expect(cancelHint(1440)).toContain("«Cancelar igual»");
+    expect(cancelHint(1440)).toContain("«Escribile al consultorio»");
+    expect(cancelHint(1440)).not.toContain("«Avisar que no puedo ir»");
     expect(cancelHint(0)).toContain("Hasta la hora del turno");
     expect(rescheduleHint(720)).toContain("Hasta 12 horas antes del turno");
     expect(rescheduleHint(720)).toContain("2 veces");

@@ -64,6 +64,8 @@ export async function getPublicPaymentLink(token: string): Promise<PublicPayment
       idempotencyKey: true,
       createdByUserId: true,
       bookingId: true,
+      // ZA-4 (C-AUS8): el link de un cargo por ausencia no nombra al profesional (solo se mira si es de un cargo).
+      feeId: true,
     },
   });
   if (!c || c.origin !== "LINK") return null;
@@ -87,8 +89,10 @@ export async function getPublicPaymentLink(token: string): Promise<PublicPayment
   return {
     status,
     clinicName: c.tenant.name,
-    // «A nombre de»: a qué cuenta entra la plata. La del consultorio no lleva nombre de persona.
-    practitionerName: c.mpAccount.kind === "PRACTITIONER" ? c.practitioner.user.fullName?.trim() || null : null,
+    // «A nombre de»: a qué cuenta entra la plata. La del consultorio no lleva nombre de persona. ZA-4 (C-AUS8): el link de
+    // un cargo por ausencia (anónimo, reenviable) tampoco: el consultorio ya sale arriba.
+    practitionerName:
+      c.feeId == null && c.mpAccount.kind === "PRACTITIONER" ? c.practitioner.user.fullName?.trim() || null : null,
     amountCents: c.amountCents,
     concept: c.concept ?? "",
     expiresAt: c.expiresAt.toISOString(),

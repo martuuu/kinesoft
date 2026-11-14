@@ -140,6 +140,21 @@ export function insurerDifferenceOffer(
 }
 
 /**
+ * ZA-2 (P4): confirmar SIN tilde un turno con la marca de 4B que ya le debe una diferencia al paciente (una confirmación
+ * anterior que se desconfirmó, o D-4B-9) la recorta contra lo que pagó la OS ahora, para que «OS + lo que debe el
+ * paciente» nunca supere lo esperado. Solo achica: nunca agrega deuda sin el tilde. Devuelve el copago nuevo, o `null`
+ * si no cambia. El server lo escribe en el MISMO UPDATE; el modal (con la propuesta) lo muestra antes de confirmar.
+ * `f.payer.effectiveCopagoCents` es el override del turno (-1 = sigue la escalera: no hay diferencia que recortar).
+ */
+export function insurerPendingDifferenceTrim(f: InsurerPaidFacts, paidCents: number): number | null {
+  const current = f.payer.effectiveCopagoCents;
+  const unpaid = f.payer.paymentStatus === "UNPAID" || f.payer.paymentStatus === "FAILED";
+  if (f.copagoInsurerCents == null || !(current > 0) || !unpaid) return null;
+  const next = Math.min(current, insurerDifferenceCents(insurerExpectedCents(f), paidCents));
+  return next !== current ? next : null;
+}
+
+/**
  * Lo que se escribe al confirmar: la fecha, el monto y, si se cobra la diferencia, el copago D (en el MISMO UPDATE con
  * CAS). Nunca toca `paymentStatus`, el medio, quién cobró, `copagoPaidAt` ni la marca de 4B (D-4B-9: después del pago
  * de la OS la marca se conserva).
@@ -202,7 +217,8 @@ export function withInsurerPaid<T extends { updatedAt: string; insurerPaidAt?: s
     ...b,
     insurerPaidAt: typeof b.insurerPaidAt === "string" || b.insurerPaidAt == null ? r.insurerPaidAt : new Date(r.insurerPaidAt),
     insurerPaidCents: r.insurerPaidCents,
-    copagoCents: r.copagoCents,
+    // AUS-4BU-H1: `copagoCents` null en la respuesta = «sigue la escalera» (no se tocó): no pisar el de la fila.
+    ...(r.copagoCents != null ? { copagoCents: r.copagoCents } : {}),
     updatedAt: new Date(r.updatedAt).toISOString(),
   };
 }
@@ -211,9 +227,19 @@ export function withInsurerPaid<T extends { updatedAt: string; insurerPaidAt?: s
 export const INSURER_PAID_COPY = {
   title: "Confirmar pago de la obra social",
   amountLabel: "¿Cuánto pagó la obra social?",
-  /** Ayuda bajo el monto sugerido (montos ya formateados). */
-  suggestedHint: (feeLabel: string, copagoLabel: string | null) =>
-    copagoLabel ? `Arancel ${feeLabel} + copago que tomó la obra social ${copagoLabel}.` : `Arancel ${feeLabel}.`,
+  /**
+   * Ayuda bajo el monto sugerido (montos ya formateados). ZB-23: con `expectedLabel` (el total esperado) y copago, el
+   * total va adelante («Esperado $X: arancel … + copago …»); sin él, el texto de antes.
+   */
+  suggestedHint: (feeLabel: string, copagoLabel: string | null, expectedLabel?: string) =>
+    copagoLabel
+      ? expectedLabel
+        ? `Esperado ${expectedLabel}: arancel ${feeLabel} + copago que tomó la obra social ${copagoLabel}.`
+        : `Arancel ${feeLabel} + copago que tomó la obra social ${copagoLabel}.`
+      : `Arancel ${feeLabel}.`,
+  /** ZA-2: confirmar sin tilde recorta la diferencia que el paciente ya debía (`insurerPendingDifferenceTrim`). */
+  pendingDifferenceTrim: (cents: number) =>
+    cents > 0 ? `El copago pendiente del paciente pasa a ${formatARS(cents)}.` : "El paciente ya no debe la diferencia anterior.",
   /** El tilde de P3 (b). */
   collectDifference: (cents: number) => `Cobrar la diferencia al paciente (${formatARS(cents)})`,
   differenceOutside: (cents: number) => `La obra social pagó ${formatARS(cents)} menos. La diferencia se cobra por fuera.`,

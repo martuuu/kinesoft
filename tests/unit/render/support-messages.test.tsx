@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ success: () => {}, error: () => {}, warning: () => {}, info: () => {}, dismiss: () => {} }),
 }));
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true, useOptionalConfirm: () => async () => true }));
 vi.mock("@/lib/support-threads", () => ({
   listSupportThreads: async () => ({ ok: true, data: [] }),
   getSupportThread: async () => ({ ok: false, error: "x" }),

@@ -631,7 +631,7 @@ describe.skipIf(!RUN)("[AUS-FEE] núcleo y acciones del cargo por ausencia (C-AU
 
   it("[AUS-FEE12] reactivar: PENDING y PAID(DEPOSIT) se perdonan `reactivated` (links anulados); cobrado a mano o por MP → bloqueado; sin cargo → none", async () => {
     const now = new Date();
-    const react = (bookingId: string) => lockedTx(bookingId, (tx) => waiveOnReactivateInTx(tx, { tenantId: T.tenantId, bookingId, actorUserId: T.userId, now }));
+    const react = (bookingId: string) => lockedTx(bookingId, (tx) => waiveOnReactivateInTx(tx, { tenantId: T.tenantId, bookingId, actorUserId: T.userId, now, mayWaive: async () => true }));
     const b1 = await booking();
     await close(b1.id, "NO_SHOW");
     const f1 = await insertFee(b1);

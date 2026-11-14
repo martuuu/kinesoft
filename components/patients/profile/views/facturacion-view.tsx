@@ -170,6 +170,8 @@ export const FACT_MONEY_COPY = {
   /** Fila de un turno cancelado o ausente con un pago de Mercado Pago (D-CF5-1: el pago tardío queda visible). */
   money: "Imputar o reintegrar",
   modalTitle: "Pago de Mercado Pago",
+  /** ZB-6 (BC3, C-AUS2): la seña quedó dentro del cargo por ausencia; imputarla o reintegrarla lo rechaza el server. */
+  depositHeld: "Seña retenida por el cargo por ausencia",
 } as const;
 
 /**
@@ -177,10 +179,20 @@ export const FACT_MONEY_COPY = {
  * se reintegró (`rowReceiptWanted` sin REFUNDED), y el viewer cobra ese turno. Lo que se puede hacer de verdad lo dice
  * el server adentro del Modal (`actions.impute` / `actions.refund`): esto solo decide el rótulo del acceso.
  */
-export function rowMoneyWanted(b: Pick<PatientBookingFull, "status" | "paymentStatus" | "onlineDepositCents" | "copagoPaymentMethod" | "copagoCollectedById">): boolean {
+export function rowMoneyWanted(
+  b: Pick<PatientBookingFull, "status" | "paymentStatus" | "onlineDepositCents" | "copagoPaymentMethod" | "copagoCollectedById"> & {
+    fee?: Pick<PatientBookingFeeView, "status" | "depositAppliedCents"> | null;
+  }
+): boolean {
   if (b.status !== "CANCELLED" && b.status !== "NO_SHOW") return false;
   if (b.paymentStatus === "REFUNDED") return false;
+  if (depositHeldByFee(b)) return false;
   return rowReceiptWanted(b);
+}
+
+/** ZB-6: la seña del turno está retenida por un cargo vivo (o cobrado) que la descontó (`feeApplied`, C-AUS2). */
+export function depositHeldByFee(b: { fee?: Pick<PatientBookingFeeView, "status" | "depositAppliedCents"> | null }): boolean {
+  return b.fee != null && b.fee.status !== "WAIVED" && b.fee.depositAppliedCents > 0;
 }
 
 /**
@@ -215,8 +227,14 @@ function CopagoCell({
   onMoney,
   covers = false,
   onToPatient,
+  closed = false,
+  depositHeld = false,
 }: {
   amountCents: number;
+  /** ZB-6: turno cancelado o ausente: nadie debe el copago, sin rótulo «Por cobrar» (lo que se debe es el cargo). */
+  closed?: boolean;
+  /** ZB-6: la seña quedó dentro del cargo por ausencia: una línea gris en vez de «Imputar o reintegrar». */
+  depositHeld?: boolean;
   /**
    * F2-U: copago $ 0 con OS real y sin cobrar (`insurerCoversRow`): dice «Lo cubre la obra social». Con
    * `onToPatient` (el viewer puede, `canSetCopagoPayer`), «Cobrar al paciente» lo vuelve a «Por cobrar» con un monto.
@@ -242,7 +260,9 @@ function CopagoCell({
   // no se muestra «Por cobrar · $ 0» (§25.5: nunca $ 0). El botón «Cobrar» queda para cerrar el turno.
   const remaining = copagoRemainingCents({ resolvedCopagoCents: amountCents, onlineDepositCents: depositCents });
   const label =
-    view.label === "Por cobrar" && depositCents > 0
+    view.label === "Por cobrar" && closed
+      ? null
+      : view.label === "Por cobrar" && depositCents > 0
       ? remaining > 0
         ? BOOKING_MONEY_COPY.remaining(formatARS(remaining))
         : null
@@ -292,6 +312,11 @@ function CopagoCell({
       {/* Con seña, junto a «Cobrar» se lee cuánto falta (sin seña el botón solo, como antes de T5). */}
       {view.action === "collect" && depositCents > 0 && label && (
         <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--navy-500)" }}>{label}</span>
+      )}
+      {depositHeld && (
+        <span data-testid="fact-deposit-held" style={{ fontSize: 10.5, fontWeight: 600, color: "var(--navy-500)" }}>
+          {FACT_MONEY_COPY.depositHeld}
+        </span>
       )}
       {(onMoney ?? onReceipt) && (
         <button
@@ -913,6 +938,8 @@ function FacturacionViewInner({
             // Quien no cobra ese turno tampoco ve sus cobros online (`getBookingOnlineCharges`, mismo criterio).
             onReceipt={rowReceiptWanted(b) && canCollect(b) ? () => setReceiptFor({ bookingId: b.id, money: false }) : undefined}
             onMoney={rowMoneyWanted(b) && canCollect(b) ? () => setReceiptFor({ bookingId: b.id, money: true }) : undefined}
+            closed={offStatus}
+            depositHeld={offStatus && depositHeldByFee(b)}
           />
           {/* BC3 (C-AUS5): el cargo por ausencia es una fila propia del turno, nunca sumado al copago. */}
           {b.fee && (

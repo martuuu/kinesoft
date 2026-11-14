@@ -56,7 +56,7 @@ vi.mock("@/components/layout/tweaks-context", () => ({
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ success: () => {}, error: () => {}, warning: () => {}, info: () => {}, show: () => {}, dismiss: () => {} }),
 }));
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true, useOptionalConfirm: () => async () => true }));
 // La red: la action del Mes (la vista la llama si el resumen del loader no es de su grilla).
 vi.mock("@/lib/agenda-month", () => ({
   getAgendaMonthSummary: async (q: unknown) => {

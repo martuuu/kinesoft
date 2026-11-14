@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { formatARS } from "@/lib/format";
 import type { PatientFeeDue } from "@/lib/booking-fees-types";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useOptionalConfirm } from "@/components/ui/confirm-dialog";
 import { askFeeWith, closeWithFee, feeDecisionOf, feePromptOf, type FeeDecision, type FeePrompt } from "@/hooks/use-booking-close";
 import { FEE_PROMPT_COPY } from "@/components/agenda/booking-drawer/fee-prompt-copy";
 import type { FeeCollectModalProps } from "@/components/billing/fee-collect-modal";
@@ -206,26 +206,17 @@ export function FeeCollectHost({
 
 // ── BC3 · AUS-U2 (C-AUS3): «Ausente» desde Recepción y Sala con la pregunta del cargo ─────────────────────────────────
 
-type ConfirmFn = ReturnType<typeof useConfirm>;
-
 /**
  * La pregunta del cargo para Recepción y Sala: `askFeeWith` del hook de AUS-U1 (`hooks/use-booking-close.ts`) con el
- * `useConfirm` del layout. Sin `ConfirmProvider` (solo pasa en render tests que montan la vista suelta) contesta
+ * `useOptionalConfirm` del layout. Sin `ConfirmProvider` (solo pasa en render tests que montan la vista suelta) contesta
  * «No cobrar», que es lo mismo que cerrar el diálogo (D-AUS-9): nunca cobra sin que alguien lo confirme.
  *
  * Por qué no `useBookingClose()` directo: tira sin provider y Recepción y /sala se montan sueltas en ~13 render tests
  * que no lo mockean (AUS-U2-H1, handoff al integrador W3). La lógica del loop es la MISMA (`closeWithFee`).
  */
 export function useReceptionFeeAsk(): (prompt: FeePrompt) => Promise<FeeDecision> {
-  let confirm: ConfirmFn | null;
-  try {
-    // `useConfirm` es un solo `useContext` que tira si no hay provider: el orden de hooks es el mismo con y sin provider
-    // (AUS-U2-H1: el arreglo de fondo es un `useOptionalConfirm` en `components/ui/confirm-dialog.tsx`, ZF2).
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    confirm = useConfirm();
-  } catch {
-    confirm = null;
-  }
+  // Sin provider = `null` = «No cobrar» (AUS-U2-H1, ZF2: antes era un `useConfirm` en try/catch).
+  const confirm = useOptionalConfirm();
   return useCallback((prompt: FeePrompt) => (confirm ? askFeeWith(confirm, prompt) : Promise.resolve(feeDecisionOf(prompt, false))), [confirm]);
 }
 

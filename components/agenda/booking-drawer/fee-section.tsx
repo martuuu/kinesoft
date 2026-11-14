@@ -57,10 +57,12 @@ export const FEE_SECTION_COPY = {
   linkExpired: "El link de pago venció: podés reenviar uno nuevo.",
   paidOn: (when: string) => `el ${when}`,
   waivedOn: (when: string) => `el ${when}`,
-  generateHint: (when: string) => `Podés generarlo hasta el ${when}.`,
+  /** ZB-9: sin cargo (nunca hubo) vs. después de perdonar: no vuelve a preguntar «¿Cobrar…?» como estado suelto. */
+  generateNone: (amount: string, when: string) => `Sin cargo. Podés generar uno de ${amount} hasta el ${when}.`,
+  generateAgain: (amount: string, when: string) => `Si lo perdonaste por error, podés generar otro cargo de ${amount} hasta el ${when}.`,
   waiveConfirm: (amount: string): ConfirmOptions => ({
     title: `¿Perdonar el cargo de ${amount}?`,
-    message: "El paciente ya no lo debe. Lo pagado de antemano vuelve a las reglas de siempre.",
+    message: "El paciente ya no lo debe. Si había pagado una seña, queda como antes: la podés reintegrar o imputar desde Cobros.",
     confirmLabel: BOOKING_FEE_COPY.waive,
     tone: "danger",
   }),
@@ -109,10 +111,13 @@ export type FeeRowView = {
   id: string;
   /** «Ausente · $ 5.000» / «Cancelación tardía · $ 5.000». */
   title: string;
+  /** Las dos partes del título (ZB-18d: mono solo en el monto). */
+  label: string;
+  amount: string;
   /** «Por cobrar» / «Cobrado» / «Perdonado» / «Turno reactivado»… */
   status: string;
   tone: "pending" | "paid" | "waived";
-  /** El concepto del server (sin PHI). */
+  /** El concepto del server (sin PHI), sin repetir el título de la sección (ZB-18a): «Del turno del lun 10/11 10:30». */
   concept: string;
   details: string[];
   /** Solo lo que el server habilitó (`can.*`) + «Copiar link» con un link vivo. */
@@ -127,7 +132,8 @@ export function feeRowView(f: BookingFeeView, now: Date = new Date()): FeeRowVie
   let status: string = C.statusLabel[f.status];
   let tone: FeeRowView["tone"] = "pending";
   if (f.status === "PENDING") {
-    if (f.owedCents > 0) details.push(FEE_SECTION_COPY.owed(formatARS(f.owedCents)));
+    // ZB-18b: «Falta cobrar» solo cuando la seña descontó algo (sin seña es el mismo número que el título).
+    if (f.owedCents > 0 && f.depositAppliedCents > 0) details.push(FEE_SECTION_COPY.owed(formatARS(f.owedCents)));
     if (f.link?.expiresAt) {
       const live = f.link.status === "ACTIVE" && new Date(f.link.expiresAt).getTime() > now.getTime();
       details.push(live ? FEE_SECTION_COPY.linkUntil(arShortDateTime(f.link.expiresAt)) : FEE_SECTION_COPY.linkExpired);
@@ -150,7 +156,22 @@ export function feeRowView(f: BookingFeeView, now: Date = new Date()): FeeRowVie
   if (f.can.waive) actions.push("waive");
   if (f.can.resend) actions.push("resend");
   if (f.status === "PENDING" && f.link?.url) actions.push("copy");
-  return { id: f.id, title: `${C.kindLabel[f.kind]} · ${formatARS(f.amountCents)}`, status, tone, concept: f.concept, details, actions };
+  const label = C.kindLabel[f.kind];
+  const amount = formatARS(f.amountCents);
+  return { id: f.id, title: `${label} · ${amount}`, label, amount, status, tone, concept: shortConcept(f.concept), details, actions };
+}
+
+/** ZB-18a: el concepto literal del link (C-AUS8) empieza con el título de la sección; acá alcanza con «Del turno del…». */
+export function shortConcept(concept: string): string {
+  return concept.replace(/^Cargo por ausencia del /, "Del ");
+}
+
+/** ZB-9: el texto de «Generar cargo» según haya o no cargos (perdonados) en el turno. */
+export function generateLineOf(d: BookingFeesData): string | null {
+  if (!d.generate) return null;
+  const amount = formatARS(d.generate.quoteCents);
+  const when = arShortDate(d.generate.deadline);
+  return d.fees.length > 0 ? FEE_SECTION_COPY.generateAgain(amount, when) : FEE_SECTION_COPY.generateNone(amount, when);
 }
 
 /**
@@ -176,8 +197,9 @@ const tag = (tone: FeeRowView["tone"]) =>
     fontWeight: 700,
     padding: "2px 8px",
     borderRadius: 999,
-    background: tone === "paid" ? "var(--success-bg)" : tone === "pending" ? "rgba(31,79,190,0.08)" : "rgba(15,30,51,0.06)",
-    color: tone === "paid" ? "var(--success-fg)" : tone === "pending" ? "var(--sky-700)" : "var(--navy-500)",
+    // ZB-18c: «Por cobrar» en warn, como el chip «Debe» y el «Por cobrar» del copago.
+    background: tone === "paid" ? "var(--success-bg)" : tone === "pending" ? "var(--warn-bg)" : "rgba(15,30,51,0.06)",
+    color: tone === "paid" ? "var(--success-fg)" : tone === "pending" ? "var(--warn-fg)" : "var(--navy-500)",
   }) as const;
 
 export type FeeSectionBodyProps = {
@@ -196,7 +218,8 @@ export type FeeSectionBodyProps = {
 };
 
 const ACTION_LABEL: Record<FeeActionKey, string> = {
-  collect: BOOKING_FEE_COPY.charge,
+  // ZB-8: «Cobrar» es el botón del diálogo que CREA la deuda; acá se registra que pagó.
+  collect: FEE_SECTION_COPY.collectConfirm,
   uncollect: BOOKING_FEE_COPY.uncollect,
   waive: BOOKING_FEE_COPY.waive,
   resend: BOOKING_FEE_COPY.resendLink,
@@ -226,8 +249,8 @@ export function FeeSectionBody({
         return (
           <div key={f.id} data-fee={f.id} data-fee-status={f.status} style={{ display: "grid", gap: 6 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-              <span className="k-mono" style={{ fontWeight: 700, color: "var(--navy-900)" }}>
-                {v.title}
+              <span style={{ fontWeight: 700, color: "var(--navy-900)" }}>
+                {v.label} · <span className="k-mono">{v.amount}</span>
               </span>
               <span style={tag(v.tone)}>{v.status}</span>
             </div>
@@ -275,9 +298,7 @@ export function FeeSectionBody({
       })}
       {data.generate && (
         <div style={{ display: "grid", gap: 6 }} data-fee-generate="">
-          <span style={{ fontSize: 12, color: "var(--navy-700)" }}>
-            {BOOKING_FEE_COPY.promptTitle(data.generate.quoteCents)} {FEE_SECTION_COPY.generateHint(arShortDate(data.generate.deadline))}
-          </span>
+          <span style={{ fontSize: 12, color: "var(--navy-700)" }}>{generateLineOf(data)}</span>
           <div>
             <Button type="button" variant="ghost" size="sm" className="k-tap-m" disabled={busy} aria-busy={busyKey === "generate" || undefined} onClick={onGenerate}>
               {BOOKING_FEE_COPY.generate}

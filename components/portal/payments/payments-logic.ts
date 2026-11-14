@@ -175,6 +175,7 @@ export const PAYMENTS_COPY = {
   feeDueRow: "Cargos por ausencia",
   bookingsDueRow: "Turnos atendidos",
   dueSubWithFees: "Por lo que ya te atendieron y los cargos por ausencia que todavía no pagaste.",
+  dueSubFeesOnly: "Cargos por ausencia o por cancelar tarde que todavía no pagaste.",
   feeSheetTitle: "Pagar el cargo",
 } as const;
 
@@ -311,6 +312,7 @@ export type FeeRow = {
 export function feeRow(f: FeeInput): FeeRow | null {
   if (f.status === "WAIVED") return null;
   const kind = PAYMENTS_COPY.feeKind[f.kind] ?? PAYMENTS_COPY.feeKind.NO_SHOW;
+  const title = feeRowTitle(f.title);
   if (f.status === "PAID") {
     const how =
       f.paidWith === "prepaid"
@@ -318,7 +320,7 @@ export function feeRow(f: FeeInput): FeeRow | null {
         : f.paidWith === "online"
           ? PAYMENTS_COPY.feeStatus.paidOnline
           : PAYMENTS_COPY.feeStatus.paidClinic;
-    return { key: f.feeId, title: f.title, sub: `${kind} · ${how}`, amount: formatARS(f.amountCents), tone: "paid", pay: null, note: null };
+    return { key: f.feeId, title, sub: `${kind} · ${how}`, amount: formatARS(f.amountCents), tone: "paid", pay: null, note: null };
   }
   const discounted = f.depositAppliedCents > 0 ? ` · ${PAYMENTS_COPY.feeDiscounted(formatARS(f.depositAppliedCents))}` : "";
   const pay =
@@ -327,7 +329,7 @@ export function feeRow(f: FeeInput): FeeRow | null {
       : null;
   return {
     key: f.feeId,
-    title: f.title,
+    title,
     sub: `${kind} · ${PAYMENTS_COPY.feeStatus.pending}${discounted}`,
     amount: formatARS(f.owedCents),
     tone: "pending",
@@ -337,11 +339,25 @@ export function feeRow(f: FeeInput): FeeRow | null {
 }
 
 /**
+ * ZB-14 (BC3): el concepto del link es literal (C-AUS8, «Cargo por ausencia del turno del…») y en una cancelación tardía
+ * se leía «Cargo por ausencia» arriba y «Cancelación tardía» abajo. En la fila, el título es el turno («Turno del lun
+ * 9/11 10:30») y el tipo va en la línea de abajo. Si el concepto no tiene esa forma, queda tal cual.
+ */
+export function feeRowTitle(concept: string): string {
+  const m = /^Cargo por ausencia del (turno del .+)$/.exec(concept);
+  return m ? m[1].charAt(0).toLocaleUpperCase("es-AR") + m[1].slice(1) : concept;
+}
+
+/**
  * «Te falta pagar» con los cargos (AUS-P-H5, decisión de AUS-U4): lo atendido sin pagar (`totals.pendingCents`) MÁS lo que
  * se debe de cargos (`feesOwedCents`), los dos del server. Con cargos, el desglose dice cuánto es de cada cosa.
  */
-export function dueWithFees(pendingCents: number, feesOwedCents: number | undefined): { totalCents: number; split: boolean } {
+export function dueWithFees(
+  pendingCents: number,
+  feesOwedCents: number | undefined
+): { totalCents: number; split: boolean; feesOnly: boolean } {
   const fees = Number.isSafeInteger(feesOwedCents) && (feesOwedCents ?? 0) > 0 ? feesOwedCents! : 0;
   const pending = Number.isSafeInteger(pendingCents) && pendingCents > 0 ? pendingCents : 0;
-  return { totalCents: pending + fees, split: fees > 0 };
+  // ZB-12: el desglose solo con las dos cosas (con una sola fila repetía el total); solo cargos = su propio subtítulo.
+  return { totalCents: pending + fees, split: fees > 0 && pending > 0, feesOnly: fees > 0 && pending === 0 };
 }

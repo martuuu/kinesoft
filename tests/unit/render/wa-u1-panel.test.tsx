@@ -17,7 +17,7 @@ const actions = vi.hoisted(() => ({
   getWhatsAppPanel: vi.fn(),
 }));
 vi.mock("@/lib/whatsapp-actions", () => actions);
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true, useOptionalConfirm: () => async () => true }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: () => "", error: () => "", info: () => "" }) }));
 // `step-up-modal` (y el loader) arrastran `lib/session.ts`, que usa `cache` de React (solo existe en el server).
 vi.mock("react", async (importOriginal) => {

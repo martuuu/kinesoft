@@ -339,7 +339,7 @@ export function feePromptOf(bookingId: string, q: Extract<AbsenceFeeQuote, { kin
   const C = BOOKING_FEE_COPY;
   const line =
     q.prepaidCents <= 0
-      ? null
+      ? C.promptDebt(q.chargeViaMp)
       : q.owedCents === 0
         ? C.promptRetained(q.prepaidCents)
         : C.promptDiscount(q.prepaidCents, q.owedCents);

@@ -81,7 +81,7 @@ vi.mock("@/components/layout/tweaks-context", () => ({
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ success: () => {}, error: () => {}, warning: () => {}, info: () => {}, show: () => {}, dismiss: () => {} }),
 }));
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true, useOptionalConfirm: () => async () => true }));
 // La vista del Mes (chunk aparte, la arma MES-UI): se guardan las props que le arma la agenda = lo bajo test.
 vi.mock("@/components/agenda/views/month-view", () => ({
   MonthView: (p: Record<string, unknown>) => {

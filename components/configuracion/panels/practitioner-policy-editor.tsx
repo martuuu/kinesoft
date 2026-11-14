@@ -64,7 +64,8 @@ const box: React.CSSProperties = {
   minWidth: 0,
 };
 const hint: React.CSSProperties = { fontSize: 12.5, color: "var(--navy-500)", lineHeight: 1.45 };
-const radioRow: React.CSSProperties = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, minHeight: 44 };
+// ZB-16: sin wrap: a 390 el radio quedaba solo en un renglón y el rótulo caía abajo (el texto largo parte adentro del span).
+const radioRow: React.CSSProperties = { display: "flex", alignItems: "center", gap: 8, flexWrap: "nowrap", fontSize: 13, minHeight: 44 };
 const errStyle: React.CSSProperties = { fontSize: 12, color: "var(--danger-fg)" };
 const warnStyle: React.CSSProperties = {
   padding: "10px 12px",
@@ -219,6 +220,11 @@ export function PractitionerPolicyEditor({
                     </option>
                   ))}
                 </select>
+                {d.mode !== "OFF" && (
+                  <span style={hint} data-deposit-mode-hint>
+                    {d.mode === "OPTIONAL" ? COPY.depositModeOptionalHint : COPY.depositModeRequiredHint}
+                  </span>
+                )}
               </label>
               {d.mode !== "OFF" && (
                 <div role="radiogroup" aria-label={COPY.depositKindLabel} style={{ display: "grid", gap: 2 }}>
@@ -460,7 +466,8 @@ export function PractitionerPoliciesCard({
                   {isOpen ? COPY.closePractitioner : COPY.editPractitioner}
                 </Button>
               </div>
-              {warning && (
+              {/* ZB-17: abierta, el aviso ya sale adentro de «Seña online» (sin repetirlo en la cabecera). */}
+              {warning && !isOpen && (
                 <div role="note" style={warnStyle}>
                   {p.name}: {warning}
                 </div>

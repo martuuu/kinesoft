@@ -796,6 +796,69 @@ su alcance queda vacío (anti falso verde).
   (HCR-MIG-H2); las FK compuestas se prueban con el trigger apagado (owner, en la tx). `[HCR-MIG9/10]` re-ejecutan el SQL
   real de los backfills (leído del `migration.sql`) con el trigger prendido sobre fixtures de cada rama.
 
+### Patrones nuevos de BC3 (cargos por ausencia, M33, 14-nov-2026)
+
+- **IDs** (filtrar con `-t "REP\\+"`: el `+` se escapa):
+  - M33: `[AUS-MIG1..14]`.
+  - Núcleo: `[AUS-K1..14]`, `[AUS-POL1..10]`, `[AUS-CFG1..12]` / `[AUS-CFG-S1..5]`, `[AUS-MAIL1..14]`.
+  - 4B: `[AUS-4BK*]` y `[AUS-4B1..9]`.
+  - Server: `[AUS-BK1..12]`, `[AUS-PT1..10]`, `[AUS-PTK1..9]`, `[AUS-PORT1..4]`, `[AUS-MP1..9]` (+ `k`), `[AUS-$1..8]`,
+    `[AUS-R1..5]`, `[AUS-CXL1..6]`, `[AUS-FEE1..13]`, `[AUS-P1..10]` (+ `[AUS-P4b]`), `[AUS-TRN1..4]`.
+  - Reportes+: `[REP+1..6]`, `[REP+nk]` (unit de REP+K), `[REP+S-X1..4]`, `[REP+U1..5]`.
+  - Render: `[AUS-U1-1..8]`, `[AUS-U2-1..11]`, `[AUS-U3-1..6]` / `-L1..8` / `-R1..4`, `[AUS-U4-1..8]`, `[AUS-UP1..7]`
+    (+ `2b/2c`), `[AUS-4BU1..8]`, `[AUS-INT3-1..6]`.
+  - E2E: `[AUS-E2E1..6]`.
+  - Cierre: `[AUS-ZA1..5]` (+ `1b`, `2b`) y `[AUS-ZF2-1..11]` (+ `4b`).
+  - Los `ZA/ZB/ZF/ZG` de BC3 no son los de otras tandas.
+- **Rastro en la base, probado con SQL directo:**
+  - `[AUS-MIG*]` corre en los 3 roles: estampa, congela sin transición y limpia al reactivar. Un UPDATE sin fuente da
+    `UNKNOWN`.
+  - Los guards de `BookingFee`, `AbsenceFeeRule` y `OnlineCharge.feeId` corren antes que CHECK y FK: varios casos esperan
+    P0001 o 23514, no 23503 (AUS-MIG-H5/H6).
+  - `[AUS-MIG9]` saca las 3 inserciones del guard de M33 y lo compara byte a byte con el cuerpo de M28.
+  - `[AUS-MIG10]` re-ejecuta el SQL real del backfill 4B en ROLLBACK, con una fila por rama, y exige total = precheck.
+- **`feePrompt` sin escribir:** `[AUS-BK1]` cuenta 0 filas y el mismo `updatedAt`. Los diálogos se prueban **después**
+  de la llamada (`cf5-confirm-before-await` sigue verde).
+- **Paridad de plata con huella:**
+  - `[AUS-$1..8]` arma un cargo a mano, uno por MP y uno cubierto por la seña, y exige Caja = Ingresos = Reportes.
+  - `[AUS-$7]` exige que `"BookingFee"` aparezca solo en `lib/caja-collected-sql.ts` (distingue mayúsculas).
+  - `[DEC-REP-G1..2]` tiene la huella actualizada con la rama de cargos.
+- **Carreras reales** (`[AUS-R1..5]`, 10 rondas, 2 roles): marcar vs webhook, cobrar vs webhook, cobrar vs perdonar,
+  paciente vs staff y reactivar vs pagar.
+- **Ataques de ZA** (`tests/integration/aus-za.test.ts`):
+  - reactivar sin permiso;
+  - doble diferencia 4B;
+  - salida manual de D-AUS-18;
+  - ids de otro consultorio con `:owner` (BYPASSRLS, como prod);
+  - el link público sin el profesional.
+- **Presupuestos de sentencias:**
+  - `PATIENT_MAIL_STATEMENTS` 5 → **6** en `cf2-booking-notify` (C-AUS10 en el mail).
+  - `pf2-config-budget`: Titular 45, ADMIN 22, Profesional 8 (+1 declarada, E15). `[CF2-TL1]` + 4.
+  - `getPublicClinic` +1 exacta sin MP (`[AUS-POL10]`).
+  - Reportes (d) 4 (`[REP+6]`) y `[REP-B1]` ≤ 5 tx.
+  - `toggleBilling` 11/12 (`[TP-2e]`).
+- **`useOptionalConfirm` en los mocks:** toda factory de `vi.mock("@/components/ui/confirm-dialog")` exporta también
+  `useOptionalConfirm`, con el mismo valor que `useConfirm`. Son 52 factories. Sin él, el mock estricto de vitest tira al
+  importar Recepción o /sala.
+- **Render con actions de `lib/booking-fees`:** Facturación, la sección del cargo y los modales las cargan por `import()`
+  (con un import estático, `lib/session` rompe con «cache is not a function»). Un test que monta el drawer o Recepción
+  suma `vi.mock("@/lib/booking-fees")`.
+- **First load de `/agenda` en +0:** `[AUS-U1-8]`, `[AUS-U2-3]`, `[AUS-U4-6d]` y `[AUS-INT3-2]` fijan que la grilla, la
+  toolbar y la card no importan el hook, el chip ni la sección.
+- **E2E de BC3 sin MP real:** consultorio propio por test (`tests/e2e/support/aus.ts`) con MP falso y la multa prendida
+  por helper (salvo `[AUS-E2E1]`, que la prende por la UI). El paso del tiempo y la marca 4B se arman en la base. El
+  realtime no se puede afirmar con `REALTIME_DRIVER=off`: va al QA manual.
+- **Baselines regrabadas solo en 5 rutas** (`scripts/bundle-baseline.json`, AUS-PERF):
+  - `/sala` 162;
+  - `/dashboard` 159,1;
+  - `/c/[slug]/booking` 123,9;
+  - `/portal/c/[slug]/turnos/[id]` 113,1;
+  - `/booking/[id]/gestionar` 110,6.
+  `/planes` y reprogramar volvieron a su número de antes de BC3 (AUS-PERF-1/2). Todas las rutas suben +0,2 por el runtime
+  de webpack: eso no se regraba.
+- **Test viejo que fijaba un orden:** `cf2-mi-agenda.spec.ts` espera la sección `cancelaciones` entre «Turnero» y «Avisos»
+  (ZG-1). Un spec que fije el orden de una pantalla se corre entero cuando se le suma una sección.
+
 ### Build local (`next build`) — siempre con el env local explícito
 
 Dos problemas. `.env.local` define `NODE_ENV`, y `next build` con ese valor falla en el prerender: el build local va
@@ -967,6 +1030,9 @@ por IP vive en la base (10/h) y con 127.0.0.1 dos corridas seguidas lo agotan si
 | `rep-reportes` | (BC1) `/reportes` en General y Kine × Titular / Profesional / Secretaria (qué bloques y qué plata ve cada uno) + «Descargar Excel» |
 | `ej-ejercicios` | (F1, `@390` y `@tablet`) crear un propio con 3 fotos sintéticas (recorte 4:5 con el teclado, bandeja con dirty-guard, orden con «Después» y el asa, epígrafe, borrar) → compartir con peso y descanso, copiar y WhatsApp → `/e/<code>` anónimo (galería, headers `noindex`/`no-store`, OG 1200×630, 404 idéntico, impresión con todas las fotos y sin flechas, `?imprimir=1`, sin framer) → portal con galería; regenerar, desactivar y quitar apagan el link. Consultorio propio (`tests/e2e/support/ej.ts`), borrado al final |
 | `hcr-registro` | (BC2, `chromium` y `@390`) consultorio propio con autora, colega, suplente con atajo, Titular que atiende, Titular sin agenda y quien se fue (`createHcrTenant`): compartir una ficha con «Compartida con…» y cortarla (a 390, desde la ficha rápida), «Compartir mi historia clínica con…» (lo cargado y lo que venga) y «Dejar de compartir», el Titular que atiende y el Titular sin agenda ven datos y nunca HC ajena, la suplente queda «Pendiente de confirmar» y el responsable lee «La cargó…» y confirma, custodia con 2FA y solo conteos; en cada «no la ve», ningún byte del centinela en pantalla, DOM ni respuestas |
+| `aus-staff` | (BC3, `chromium`) `[AUS-E2E1]` marca Ausente → «Cobrar» → «Reenviar link» → pago con el MP falso → Caja y Reportes (a); `[AUS-E2E4]` Secretaria: «No cobrar» / Esc, chip «Debe $X» en la fila, en la card a 768 y en /sala (Lista y Flujo), cobro con medio, sin «Perdonar»; `[AUS-E2E5]` perdonar, reactivar que perdona y reactivar rechazado con el cobro hecho |
+| `aus-portal` | (BC3, `@390`) `[AUS-E2E2]` «Cancelar igual» con seña y multa (hoja con la pérdida del server, resultado con «Ir a Pagos», cargo en Pagos y en el drawer); `[AUS-E2E3]` tarde sin penalidad → WhatsApp con el mensaje, un solo WhatsApp, también por el link de gestión |
+| `aus-4b` | (BC3, `chromium`) `[AUS-E2E6]` la OS pagó menos: modal con «Esperado $X», diferencia tildada, cobro en Recepción, Caja y Reportes (d); Facturación confirma y desconfirma |
 
 Fuera por ahora: «informar pago». El rate limit del turnero es 5 reservas cada 5' por IP: un spec nuevo que reserve tiene
 que contar con eso. `tv.spec` falló una vez en la suite completa (Server Action con id viejo): si vuelve, subir
@@ -1009,6 +1075,9 @@ Corren en CI **sin levantar DB ni server**, parseando el repo. Sesión `ci-pipel
   manifest del server; ver «Patrones nuevos de CF»).
 - **Guards de BC2** — en la unit: `hcr-clinical-read-ratchet` (en 0), `hcr-no-grant-delete`, `hcr-author-immutable` y
   `portal-documents-guard` (ver «Patrones nuevos de BC2»).
+- **Guards de BC3** — en la integración: `[AUS-$7]` (`"BookingFee"` solo en el fragmento de Caja); en la unit:
+  `rep-dec-ledger-guard` con la rama de cargos y los first-load de `/agenda` (`[AUS-U1-8]`, `[AUS-U2-3]`) (ver «Patrones
+  nuevos de BC3»).
 - **Guards de la cara pública (VX)** — también en la unit: `public-surface-imports`, `public-claims`, `ui-ratchets`,
   `tokens-contract`, `bundle-groups`, `module-wall-page-cut` (ver «Patrones nuevos de VX»). El presupuesto de bundle
   corre después del build (`check-bundle-budget.mjs`).

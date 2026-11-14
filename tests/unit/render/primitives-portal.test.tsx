@@ -40,7 +40,7 @@ vi.mock("react-dom", async (importOriginal) => {
     },
   };
 });
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true) }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true), useOptionalConfirm: () => vi.fn(async () => true) }));
 vi.mock("@/lib/clinical-notes-read", () => proxy());
 vi.mock("@/lib/clinical-notes", () => proxy());
 

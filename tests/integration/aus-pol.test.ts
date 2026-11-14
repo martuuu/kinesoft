@@ -60,7 +60,7 @@ import { submitPublicBooking, listPublicSlots } from "@/lib/public-booking";
 import { getPublicClinic } from "@/lib/public-booking-read-internal";
 import { bookingPolicyNotice } from "@/lib/booking-policy-logic";
 import { absenceFeeAmountCents } from "@/lib/absence-fee-logic";
-import { wizardOnlinePaymentFor, wizardPolicyNoticeFor } from "@/lib/public-wizard-state";
+import { reservesWithoutOnlinePayment, wizardOnlinePaymentFor, wizardPolicyNoticeFor } from "@/lib/public-wizard-state";
 import { PENDING_PUBLIC_HOLD_MS } from "@/lib/booking-capacity";
 import type { SubmitPublicBookingInput } from "@/lib/public-booking-types";
 import { localToARIso, toARDateKey, toARDow } from "@/lib/datetime-ar";
@@ -569,5 +569,23 @@ describe.skipIf(!RUN)("[AUS-POL10] la seña por profesional llega al turnero, la
     // Sin seña pagada: el aviso no la nombra (copy único de `bookingPolicyNotice`).
     expect(ev?.notice).toEqual(bookingPolicyNotice({ ...effOff, deposit: { ...effOff.deposit, mode: "OFF" } }));
     expect(JSON.stringify(ev?.notice)).not.toContain("Consulta");
+  });
+
+  // ZB-3: un servicio que a un particular no se le cobra online (cotización $ 0) no promete «perdés la seña».
+  it("[AUS-POL10] ZB-3: sin cobro online para ESE servicio, el aviso del servicio no nombra la seña (paridad con el wizard)", async () => {
+    process.env.MP_CONNECT_MODE = "fake";
+    await db.insurer.updateMany({ where: { tenantId: P.tenantId, isParticular: true }, data: { copagoCents: 0 } });
+    try {
+      const clinic = (await getPublicClinic(P.slug))!;
+      expect(clinic.particularQuotes?.[P.practitionerId]?.[svc]).toBe(0);
+      // El wizard dice «se reserva sin pago online» para ese servicio…
+      expect(wizardOnlinePaymentFor(clinic, P.practitionerId, PRICE, undefined, svc)).toBeNull();
+      expect(reservesWithoutOnlinePayment(clinic, P.practitionerId, undefined, svc)).toBe(true);
+      // …y el aviso de ese servicio no promete perder una seña; sin servicio (el profesional cobra) la sigue nombrando.
+      expect(wizardPolicyNoticeFor(clinic, P.practitionerId, svc).join(" ")).not.toContain("seña");
+      expect(wizardPolicyNoticeFor(clinic, P.practitionerId, null).join(" ")).toContain("perdés la seña");
+    } finally {
+      await db.insurer.updateMany({ where: { tenantId: P.tenantId, isParticular: true }, data: { copagoCents: PRICE } });
+    }
   });
 });

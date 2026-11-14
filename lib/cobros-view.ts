@@ -332,7 +332,8 @@ export function cobroRowView(v: OnlineChargeView & { source?: ChargeSource }): C
     originLabel: v.source ? CHARGE_SOURCE_LABEL[v.source] : CHARGE_ORIGIN_LABEL[v.origin],
     // Un pago del plan es FREE («Sin turno» para un link suelto): para el plan, «Del plan» (cubre turnos del plan).
     // BC3: el link de un cargo también es FREE, pero viene de un turno ausente o cancelado tarde.
-    kindLabel: plan ? "Del plan" : v.source === "fee" ? "Del turno ausente" : CHARGE_KIND_LABEL[v.kind],
+    // ZB-14: neutro (también es el de una cancelación tardía); el concepto literal del link (C-AUS8) no cambia.
+    kindLabel: plan ? "Del plan" : v.source === "fee" ? "Cargo del turno" : CHARGE_KIND_LABEL[v.kind],
     amountLabel: formatARS(v.amountCents),
     statusLabel: v.statusLabel,
     statusTone: STATUS_TONE[v.status],

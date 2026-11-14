@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSelfServiceState, decideCancelMode, needsClinicContact, portalCancelIsLate } from "@/lib/portal-self-service-logic";
 import { SELF_SERVICE_COPY, cancelSheetBody, lateCancelNote, selfServiceNotes } from "@/lib/portal-self-service-copy";
+import { formatARS } from "@/lib/format";
 import { lateCancelContact, lateCancelWhatsAppMessage } from "@/lib/booking-fee-message-logic";
 import type {
   CancelDecision,
@@ -205,7 +206,8 @@ describe("[AUS-PTK] el paciente cancela tarde desde el portal (C-AUS4)", () => {
     expect(lateCancelNote(w, o)).toBe(
       "Ya pasó el plazo para cancelar este turno online: Kine Palermo lo permite hasta 24 h antes. Si no podés venir, escribile al consultorio.",
     );
-    expect(lateCancelNote(f, o)).toMatch(/Si cancelás igual: Perdés la seña de \$ 2\.000\.$/);
+    // ZB-11: coma + minúscula; sin cargo aparte, sin total.
+    expect(lateCancelNote(f, o)).toMatch(/Si cancelás igual, perdés la seña de \$ 2\.000\.$/);
     const a1 = decideCancelMode(cancelIn({ now: EARLY, rescheduledOutsideCancelWindow: true })) as Extract<CancelDecision, { mode: "whatsapp" }>;
     expect(lateCancelNote(a1, { ...o, now: EARLY })).toMatch(/^Como cambiaste este turno cuando ya había pasado el plazo para cancelar/);
     // Detalle: una nota `warn`; con «Cambiar día y horario» disponible, primero eso.
@@ -213,6 +215,31 @@ describe("[AUS-PTK] el paciente cancela tarde desde el portal (C-AUS4)", () => {
     expect(notes).toEqual([{ tone: "warn", text: `Podés cambiarlo hasta 12 h antes. ${lateCancelNote(w, o)}` }]);
     const all = JSON.stringify([SELF_SERVICE_COPY.forfeitSheet, SELF_SERVICE_COPY.lateContact, lateCancelNote(w, o), lateCancelNote(f, o)]);
     expect(all).not.toMatch(/reembolso/i);
+  });
+
+  it("[AUS-PTK8] ZB-4 / ZB-11 / ZB-22: total de la pérdida, resultado con el cargo que quedó y el invitado", () => {
+    const lines = ["Perdés la seña de $ 3.000.", "Se te cobra un cargo de $ 2.000."];
+    const f = decideCancelMode(cancelIn({ latePenalty: { ...forfeit(300_000, 500_000, 200_000), lines } })) as Extract<
+      CancelDecision,
+      { mode: "forfeit" }
+    >;
+    const total = `En total, ${formatARS(500_000)}.`;
+    expect(cancelSheetBody(f)).toBe(`${SELF_SERVICE_COPY.forfeitSheet.lead} ${lines.join(" ")} ${total} ${SELF_SERVICE_COPY.forfeitSheet.freed}`);
+    expect(cancelSheetBody(f, { guest: true })).toBe(
+      `${SELF_SERVICE_COPY.forfeitSheet.lead} ${lines.join(" ")} ${total} ${SELF_SERVICE_COPY.forfeitSheet.guestPay} ${SELF_SERVICE_COPY.forfeitSheet.freed}`,
+    );
+    const o = { clinicName: "Kine Palermo", now: LATE, cancelMinMinutes: 1440, rescheduleMinMinutes: 720, isPlanBooking: false };
+    expect(lateCancelNote(f, o)).toMatch(/Si cancelás igual, perdés la seña de \$ 3\.000\. Se te cobra un cargo de \$ 2\.000\. En total, /);
+    const c = SELF_SERVICE_COPY.cancelled.forfeit;
+    expect(c({ forfeitCents: 300_000, feeOwedCents: 200_000 }, true)).toBe(
+      `Cancelaste el turno. Le avisamos al consultorio. Te quedó un cargo de ${formatARS(200_000)}: lo podés pagar en Pagos.`,
+    );
+    expect(c({ forfeitCents: 0, feeOwedCents: 500_000 }, false)).toBe(
+      `Cancelaste el turno. Le avisamos al consultorio. Te quedó un cargo de ${formatARS(500_000)}: el consultorio te dice cómo pagarlo.`,
+    );
+    expect(c({ forfeitCents: 300_000, feeOwedCents: 0 }, true)).toBe(
+      `Cancelaste el turno. Le avisamos al consultorio. La seña de ${formatARS(300_000)} no se devuelve.`,
+    );
   });
 
   it("[AUS-PTK9] `portalCancelIsLate`: borde exacto a tiempo, 1 ms después tarde, A1 tarde, sin plazo nunca tarde", () => {

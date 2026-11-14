@@ -5,6 +5,7 @@ import { withCopagoPayer } from "@/lib/booking-insurer-defer-logic";
 import { payerGateFromCollect } from "../booking-drawer/copago-payer";
 import type { PaymentMethod } from "@/lib/payment-method";
 import type { BookingDTO } from "../agenda-utils";
+import type { FeeDueMap } from "./fee-due-chip";
 
 /**
  * [CF2-RC] Cobro del copago en el modo Recepción (plan §29 D-CF2-3, brief CF2 A.2). Puro (sin React): lo usa
@@ -49,16 +50,54 @@ export function receptionOwedCents(row: Pick<BookingDTO, "copagoCents" | "online
  */
 export function receptionOwedSummary(
   collect: ReceptionCollect | null | undefined,
-  rows: ReadonlyArray<BookingDTO>
+  rows: ReadonlyArray<BookingDTO>,
+  dues?: FeeDueMap | null
 ): { count: number; cents: number } {
   let count = 0;
   let cents = 0;
+  const feePatients = new Set<string>();
   for (const r of rows) {
-    if (!receptionOwes(collect, r)) continue;
+    const copago = receptionOwes(collect, r);
+    const fee = collect ? feeOwedOf(dues, r.patientId) : 0;
+    if (!copago && fee <= 0) continue;
     count += 1;
-    cents += receptionOwedCents(r);
+    if (copago) cents += receptionOwedCents(r);
+    // El cargo es del paciente (no del turno): una vez por paciente aunque tenga varias filas en el día.
+    if (fee > 0 && !feePatients.has(r.patientId!)) {
+      feePatients.add(r.patientId!);
+      cents += fee;
+    }
   }
   return { count, cents };
+}
+
+/**
+ * ZB-5 (BC3, AUS-E2E-H3): «Por cobrar» también es «debe un cargo por ausencia» (el chip «Debe $X»). Las deudas ya vienen
+ * recortadas por rol del server (`getPatientFeeDues`) y solo se piden con cobro: 0 sentencias nuevas.
+ */
+export function receptionOwesAny(collect: ReceptionCollect | null | undefined, row: BookingDTO, dues?: FeeDueMap | null): boolean {
+  return receptionOwes(collect, row) || (collect != null && feeOwedOf(dues, row.patientId) > 0);
+}
+
+/** ZB-20: lo que deben de cargos los pacientes de una sección (una vez por paciente). */
+export function sectionFeeDebtCents(rows: ReadonlyArray<Pick<BookingDTO, "patientId">>, dues: FeeDueMap | null | undefined): number {
+  const seen = new Set<string>();
+  let cents = 0;
+  for (const r of rows) {
+    const fee = feeOwedOf(dues, r.patientId);
+    if (fee > 0 && !seen.has(r.patientId!)) {
+      seen.add(r.patientId!);
+      cents += fee;
+    }
+  }
+  return cents;
+}
+
+/** Lo que debe de cargos el paciente de la fila (0 sin paciente o sin deuda). Mismo umbral que `feeDueOf`. */
+export function feeOwedOf(dues: FeeDueMap | null | undefined, patientId: string | null): number {
+  if (!dues || !patientId) return 0;
+  const d = dues.get(patientId);
+  return d && d.owedCents > 0 ? d.owedCents : 0;
 }
 
 type OnChanged = (b: BookingDTO, opts?: { stale?: boolean }) => void;

@@ -31,6 +31,7 @@ import {
   INSURER_PAID_COPY,
   insurerDifferenceBlock,
   insurerDifferenceCents,
+  insurerPendingDifferenceTrim,
   insurerExpectedCents,
   insurerPaidWrite,
   type InsurerDifferenceBlock,
@@ -251,6 +252,10 @@ export async function confirmInsurerPaidInTx(
 
   const write = insurerPaidWrite(input, new Date());
   const unpaid: PaymentStatus[] = ["UNPAID", "FAILED"];
+  // ZA-2 (P4): sin tilde, un turno con la marca de 4B que ya le debe una diferencia al paciente (una confirmación
+  // anterior desconfirmada, o D-4B-9) la RECORTA contra lo que pagó la OS ahora: «OS + lo que debe el paciente» nunca
+  // supera lo esperado. Solo achica (nunca agrega deuda sin el tilde); +0 sentencias (fila y arancel ya leídos).
+  const trim = collect == null ? insurerPendingDifferenceTrim(facts, input.paidCents) : null;
   const upd = await tx.booking.updateMany({
     where: {
       id,
@@ -269,8 +274,9 @@ export async function confirmInsurerPaidInTx(
             status: { notIn: ["CANCELLED", "NO_SHOW"] },
           }
         : {}),
+      ...(trim != null ? { copagoCents: row.copagoCents, paymentStatus: { in: unpaid } } : {}),
     },
-    data: write,
+    data: trim != null ? { ...write, copagoCents: trim } : write,
   });
   if (upd.count === 0) return { kind: "stale" };
   await auditInTx(tx, {
@@ -288,6 +294,7 @@ export async function confirmInsurerPaidInTx(
       differenceCents,
       collectedDifferenceCents: collect ?? 0,
       ...(collect != null ? { copagoFromCents: row.copagoCents, copagoToCents: collect } : {}),
+      ...(trim != null ? { copagoFromCents: row.copagoCents, copagoToCents: trim } : {}),
     },
   });
   const after = await tx.booking.findFirst({ where: { id, tenantId }, select: { updatedAt: true } });
@@ -297,7 +304,7 @@ export async function confirmInsurerPaidInTx(
     updatedAt: after!.updatedAt,
     insurerPaidAt: write.insurerPaidAt,
     insurerPaidCents: write.insurerPaidCents,
-    copagoCents: collect ?? row.copagoCents,
+    copagoCents: collect ?? trim ?? row.copagoCents,
     differenceCents: collect ?? 0,
     row,
   };

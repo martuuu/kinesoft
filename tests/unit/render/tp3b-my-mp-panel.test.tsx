@@ -14,7 +14,7 @@ const actions = vi.hoisted(() => ({
   setMpLinksDelegated: vi.fn(async (_i: { target: "own" | "clinic"; delegated: boolean }) => ({ ok: true as const, data: undefined })),
 }));
 vi.mock("@/lib/mp-connect-actions", () => actions);
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true, useOptionalConfirm: () => async () => true }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/configuracion",
   useSearchParams: () => new URLSearchParams(""),

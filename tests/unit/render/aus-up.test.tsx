@@ -81,7 +81,8 @@ vi.mock("@/lib/public-booking", () => ({
 import ClinicBookingPage from "@/app/(portal)/portal/c/[slug]/turnos/[id]/page";
 import GuestManagePage from "@/app/(booking)/booking/[id]/gestionar/page";
 import BookingOkPage from "@/app/(booking)/booking/[id]/ok/page";
-import { cancelExpectedFor } from "@/components/portal/clinic/booking-manage";
+import { BookingCancelAction, cancelExpectedFor } from "@/components/portal/clinic/booking-manage";
+import { manageTexts } from "@/components/portal/clinic/booking-manage-texts";
 import { BookingResult } from "@/components/booking/booking-result";
 import { SummaryAside } from "@/components/booking/public-booking-wizard";
 import { checkoutCopyFor } from "@/lib/public-wizard-state";
@@ -360,5 +361,13 @@ describe("[AUS-UP7] resultado y /ok", () => {
     expect(renderToStaticMarkup(<BookingResult initial={base} variant="ok" />)).not.toContain("data-policy-notice");
     const failed = { ...base, status: "PENDING" as const, paymentStatus: "FAILED" as const, onlinePayment: true, policyNotice: POLICY };
     expect(renderToStaticMarkup(<BookingResult initial={failed} variant="failed" />)).not.toContain("data-policy-notice");
+  });
+});
+
+describe("[AUS-ZF2-4b] la isla de cancelar también se monta en un turno cancelado (ZB-4), sin ofrecer nada", () => {
+  it("`closed`: sin botones ni hoja aunque la decisión vieja diga `forfeit`; abierto, «Cancelar igual»", () => {
+    const props = { scope: { kind: "guest" as const }, bookingId: "b1", scheduledForIso: "2026-11-20T15:00:00.000Z", summary: "x", texts: manageTexts(forfeit, "C"), cancel: forfeit };
+    expect(renderToStaticMarkup(<BookingCancelAction {...props} closed />)).toBe("");
+    expect(renderToStaticMarkup(<BookingCancelAction {...props} />)).toContain("data-cancel-forfeit");
   });
 });

@@ -74,11 +74,12 @@ test("[CF2-E2E] profesional: «Mi agenda» guarda su anticipación propia y pren
     await expect(noChanges).not.toHaveAttribute("aria-busy", /.*/);
     await expect.poll(async () => (await prac()).publicMinLeadMinutes).toBe(180);
 
-    // CF4 PNU-2: orden de las secciones de «Mi agenda».
+    // CF4 PNU-2: orden de las secciones de «Mi agenda». BC3 (AUS-U3, W3) suma «Cancelaciones, seña y cargo por
+    // ausencia» (`cancelaciones`) entre «Turnero» y «Avisos» (ZG: este spec fijaba el orden de antes de BC3).
     const order = await s.page
       .locator("[data-mi-agenda-section]")
       .evaluateAll((els) => els.map((e) => e.getAttribute("data-mi-agenda-section")));
-    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero", "avisos", "perfil"]);
+    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero", "cancelaciones", "avisos", "perfil"]);
     await expect(s.page.getByRole("switch", { name: "Avisarme por mail" })).toHaveCount(0);
 
     // Aviso por mail: vive en Configuración › «Avisos» (link desde «Mi agenda»). Nace apagado; se guarda al tocar.

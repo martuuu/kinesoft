@@ -56,7 +56,7 @@ import { MODULE_DENIED_COPY, roomsEnabled, waitingRoomEnabled } from "@/lib/tena
 import type { ForceFlags } from "@/lib/booking-force-flags";
 import { BOOKING_FEE_COPY, FeeDecisionSchema, type FeePrompt } from "@/lib/booking-fees-types";
 import { closeTrailPatch } from "@/lib/booking-close-logic";
-import { bookingFeeWriteErrorOf } from "@/lib/booking-fees-internal";
+import { afterFeeCommitted, bookingFeeWriteErrorOf } from "@/lib/booking-fees-internal";
 import { tags, ttl } from "@/lib/cache-tags";
 import { NotificationKind } from "@prisma/client";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
@@ -1623,7 +1623,7 @@ async function updateBookingImpl(
   // BC3 (C-AUS3/C-AUS7, §G-10): la pregunta del cargo (0 filas tocadas), reactivar con el cargo cobrado y cambiar el
   // paciente de un turno con cargo.
   if (outcome.kind === "fee-prompt") return { ok: false, error: outcome.prompt.title, feePrompt: outcome.prompt };
-  if (outcome.kind === "fee-reactivate-blocked") return { ok: false, error: BOOKING_FEE_COPY.reactivateUncollectFirst };
+  if (outcome.kind === "fee-reactivate-blocked") return { ok: false, error: outcome.error };
   if (outcome.kind === "fee-patient") return { ok: false, error: BOOKING_FEE_COPY.hasFeePatient };
   if (outcome.kind === "fee-error") return { ok: false, error: outcome.error };
   if (outcome.kind === "clinical-relink") return { ok: false, error: CLINICAL_RELINK_ERROR };
@@ -1841,8 +1841,9 @@ async function expireCancelledChargePreferences(tenantId: string, chargeIds: str
  */
 async function afterBookingFeeCommitted(tenantId: string, fee: BookingFeeCommitted | undefined | null, where: string): Promise<void> {
   if (!fee) return;
-  await import("@/lib/booking-fees-internal")
-    .then((m) => m.afterFeeCommitted(fee.after))
+  // W2-REV-4: el módulo ya se importa estático (`bookingFeeWriteErrorOf`): el `import()` dinámico sobraba.
+  await Promise.resolve()
+    .then(() => afterFeeCommitted(fee.after))
     .catch((err) =>
       logger.warn(`${where}: no se pudo completar el aviso del cargo por ausencia`, {
         tenantId,
@@ -2005,10 +2006,16 @@ async function markReceptionActionImpl(
     }
     // BC3 (C-AUS3 / C-AUS7): «Ausente» pregunta por el cargo igual que el drawer; «Deshacer Ausente» es reactivar
     // (perdona el cargo pendiente o rechaza si se cobró). Antes de escribir: `prompt` / `blocked` / `stale` salen sin filas.
-    const feeStep = await prepareBookingFeeStepInTx(tx, actor, { row, to: finalStatus, decision: feeDecision, now });
+    const feeStep = await prepareBookingFeeStepInTx(tx, actor, {
+      row,
+      to: finalStatus,
+      decision: feeDecision,
+      now,
+      caps: async () => caps,
+    });
     if (feeStep.kind === "stale") return { kind: "stale" as const };
     if (feeStep.kind === "prompt") return { kind: "fee-prompt" as const, prompt: feeStep.prompt };
-    if (feeStep.kind === "blocked") return { kind: "fee-blocked" as const };
+    if (feeStep.kind === "blocked") return { kind: "fee-blocked" as const, error: feeStep.error };
     const after = await tx.booking.update({
       where: { id: row.id, tenantId: actor.tenantId, updatedAt: row.updatedAt },
       data: {
@@ -2060,7 +2067,7 @@ async function markReceptionActionImpl(
   if (outcome.kind === "not-pending") return { ok: false, error: PLAN_SESSION_NOT_PENDING_ERROR(outcome.ordinal) };
   if (outcome.kind === "taken") return { ok: false, error: PLAN_SESSION_TAKEN_ERROR(outcome.ordinal) };
   if (outcome.kind === "fee-prompt") return { ok: false, error: outcome.prompt.title, feePrompt: outcome.prompt };
-  if (outcome.kind === "fee-blocked") return { ok: false, error: BOOKING_FEE_COPY.reactivateUncollectFirst };
+  if (outcome.kind === "fee-blocked") return { ok: false, error: outcome.error };
 
   const { row, transition, after, plan } = outcome;
   // Paridad con el drawer (`updateBooking`): un "Ausente" sale en la campana.

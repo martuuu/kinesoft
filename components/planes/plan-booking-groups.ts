@@ -18,7 +18,6 @@
  *    Secretaria igual no lo ve.
  */
 import { bookingHasMoney } from "@/lib/plan-pricing";
-import { insurerCollectedCents } from "@/lib/booking-insurer-paid-logic";
 import type { Discipline } from "@/lib/plans-constants";
 import type {
   PatientPlanBalances,
@@ -363,7 +362,9 @@ export function billingSummary(
   const visible = bookings.filter(isBillingVisible);
   const billable = bookings.filter(isBillableBooking);
   // BC3 · 4B (C-4B): la OS confirmada con monto cuenta lo que pagó (`insurerPaidCents`, 0 vale); sin monto, el arancel.
-  const osPaidCents = visible.reduce((s, b) => s + (b.insurerPaidAt ? insurerCollectedCents(b.insurerPaidCents, b.osAmountCents) : 0), 0);
+  // Misma regla que `insurerCollectedCents` (C-4B); inline para no arrastrar `booking-insurer-paid-logic` (copy + zod) al
+  // bundle de /planes (AUS-PERF-1: +4,2 kB).
+  const osPaidCents = visible.reduce((s, b) => s + (b.insurerPaidAt ? (b.insurerPaidCents ?? b.osAmountCents) : 0), 0);
   // BC3 (C-AUS5): los cargos son del turno suelto (E9: los de plan nunca tienen) y no entran al saldo P7 del plan.
   const feePaidCents = visible.reduce((s, b) => s + feeCollectedCents(b.fee), 0);
   const feePending = visible.reduce((s, b) => s + feePendingCents(b.fee), 0);

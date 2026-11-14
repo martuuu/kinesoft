@@ -37,7 +37,7 @@ vi.mock("@/lib/session", () => proxy());
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), show: vi.fn(), dismiss: vi.fn() }),
 }));
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true) }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true), useOptionalConfirm: () => vi.fn(async () => true) }));
 
 import { BookingDrawer } from "@/components/agenda/booking-drawer";
 import { BillingRows } from "@/components/agenda/booking-drawer/billing-rows";

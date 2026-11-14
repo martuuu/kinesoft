@@ -54,7 +54,7 @@ vi.mock("@/components/ui/toast", () => ({
     dismiss: () => {},
   }),
 }));
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => true, useOptionalConfirm: () => async () => true }));
 // La red: la action de preferencias. Se registra cada patch para afirmar QUÉ se guardó y cuándo.
 vi.mock("@/lib/preferences", () => ({
   updateAgendaViewPrefs: (patch: unknown) => {

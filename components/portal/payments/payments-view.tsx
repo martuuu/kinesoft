@@ -116,7 +116,9 @@ export function PaymentsSummary({
         {owes
           ? due.split
             ? C.dueSubWithFees
-            : withPlan
+            : due.feesOnly
+              ? C.dueSubFeesOnly
+              : withPlan
               ? C.dueSubWithPlan
               : C.dueSub
           : hasToConfirm

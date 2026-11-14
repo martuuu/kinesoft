@@ -130,8 +130,9 @@ export function samePortalSettings(a: PortalSettingsView, b: PortalSettingsView)
 
 export const PORTAL_SETTINGS_COPY = {
   title: "Portal del paciente",
+  // ZB-1 (BC3, decisión 33): lo del consultorio; cada profesional puede tener sus plazos en «Por profesional».
   intro:
-    "Lo que tus pacientes pueden hacer solos desde el portal con sus turnos. Vale para todos los turnos, también los que da el equipo.",
+    "Lo que tus pacientes pueden hacer solos desde el portal con sus turnos. Es lo del consultorio: cada profesional puede tener sus propios plazos en «Por profesional».",
   ...PORTAL_WINDOWS_NOTICE_COPY,
   cancelLabel: "Cancelar un turno",
   rescheduleLabel: "Cambiar día y horario",
@@ -141,7 +142,8 @@ export const PORTAL_SETTINGS_COPY = {
   cancelOff:
     "Apagado: el portal no deja cancelar. Al paciente le mostramos «Escribile al consultorio» con el WhatsApp y el teléfono del consultorio.",
   cancelOn: (until: string) =>
-    `${until}, el paciente lo cancela solo desde el portal; si pagó online, el reintegro sale automático. Más cerca del turno puede «Avisar que no puedo ir» y te llega el aviso: el turno no se cancela solo. Los turnos de un plan no los cancela el paciente.`,
+    // ZB-1 (C-AUS4 / E14): fuera de plazo, «Cancelar igual» (con seña o cargo) o WhatsApp; «Avisar» queda para los de plan.
+    `${until}, el paciente lo cancela solo desde el portal; si pagó online, el reintegro sale automático. Más cerca del turno, si hay seña o cargo por ausencia puede «Cancelar igual» (le mostramos antes lo que pierde); si no, le mostramos «Escribile al consultorio» con tu WhatsApp. Los turnos de un plan no los cancela el paciente: te avisa que no puede ir.`,
   // Reprogramar (C-PP-M3: máx. 2 cambios por turno).
   rescheduleOff:
     "Apagado: el portal no deja cambiar el horario. Al paciente le mostramos «Escribile al consultorio» con el WhatsApp y el teléfono del consultorio.",

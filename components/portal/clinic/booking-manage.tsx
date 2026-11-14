@@ -89,6 +89,14 @@ export type ManageTexts = {
   copied: string;
   whatsapp: string;
   call: string;
+  /**
+   * ZB-4 (BC3): después de «Cancelar igual», lo que quedó (cargo o seña) y dónde se paga, SIN el «Cancelaste el turno…» que
+   * ya dice el bloque del cancelado. null fuera de `forfeit` o si no quedó nada.
+   */
+  cancelledForfeit: string | null;
+  /** ZB-4: «Pagos» del portal cuando quedó un cargo y hay cuenta (el invitado no tiene). */
+  paymentsHref: string | null;
+  goToPayments: string;
 };
 
 /**
@@ -116,6 +124,7 @@ export function BookingCancelAction({
   summary,
   texts,
   cancel,
+  closed = false,
 }: {
   scope: PortalManageScope;
   bookingId: string;
@@ -125,19 +134,24 @@ export function BookingCancelAction({
   /** Copy de K-SELF ya armado en el server (`manageTexts`). */
   texts: ManageTexts;
   cancel: CancelDecision;
+  /** ZB-4: el turno ya está cancelado (la page monta la isla igual): sin acciones, solo el resultado que queda a la vista. */
+  closed?: boolean;
 }) {
   const router = useRouter();
   const save = useLightSave();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
-  const [outcome, setOutcome] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
+  // `persist`: el resultado de «Cancelar igual» con lo que quedó (ZB-4) sigue a la vista después de que la page se re-renderiza
+  // como cancelado (la page monta la isla en el mismo lugar con o sin cancelar); el resto se va como antes.
+  const [outcome, setOutcome] = useState<{ tone: "ok" | "danger"; text: string; href?: string | null; persist?: boolean } | null>(null);
   const uuid = useRef<string>("");
 
-  const forfeit = cancel.mode === "forfeit" ? cancel : null;
-  const canCancel = cancel.mode === "refund" || cancel.mode === "cancel" || forfeit !== null;
-  const canNotify = cancel.mode === "notify" && !cancel.alreadyNotified;
-  const lateContact = cancel.mode === "whatsapp" ? cancel : null;
-  if (!canCancel && !canNotify && !lateContact && !outcome) return null;
+  const forfeit = !closed && cancel.mode === "forfeit" ? cancel : null;
+  const canCancel = !closed && (cancel.mode === "refund" || cancel.mode === "cancel" || forfeit !== null);
+  const canNotify = !closed && cancel.mode === "notify" && !cancel.alreadyNotified;
+  const lateContact = !closed && cancel.mode === "whatsapp" ? cancel : null;
+  const shown = outcome && (outcome.persist || canCancel || canNotify || lateContact) ? outcome : null;
+  if (!canCancel && !canNotify && !lateContact && !shown) return null;
 
   const open = (which: Exclude<Sheet, null>) => {
     uuid.current = sheetUuid();
@@ -174,6 +188,12 @@ export function BookingCancelAction({
       });
       if (!r.ok) return failed(r);
       setSheet(null);
+      // ZB-4 (BC3): con «Cancelar igual», lo que quedó (cargo o seña) y dónde se paga. «Cancelaste el turno…» lo dice el
+      // bloque del cancelado de la page; acá va lo que sigue, y queda a la vista cuando la page se re-renderiza.
+      if (expected.mode === "forfeit" && texts.cancelledForfeit) {
+        setOutcome({ tone: "ok", text: texts.cancelledForfeit, href: texts.paymentsHref, persist: true });
+        return;
+      }
       const pending = r.data.refund?.status === "pending";
       setOutcome({
         tone: "ok",
@@ -198,10 +218,20 @@ export function BookingCancelAction({
 
   return (
     <>
-      {outcome ? (
-        <p className={s.note} data-tone={outcome.tone} role={outcome.tone === "ok" ? "status" : "alert"}>
-          {outcome.tone === "ok" ? <IconCheck /> : <IconInfo />}
-          <span>{outcome.text}</span>
+      {shown ? (
+        <p className={s.note} data-tone={shown.tone} role={shown.tone === "ok" ? "status" : "alert"} data-cancel-outcome="">
+          {shown.tone === "ok" ? <IconCheck /> : <IconInfo />}
+          <span>
+            {shown.text}
+            {shown.href ? (
+              <>
+                {" "}
+                <a href={shown.href} data-cancelled-pay="">
+                  {texts.goToPayments}
+                </a>
+              </>
+            ) : null}
+          </span>
         </p>
       ) : null}
       {lateContact ? <LateContact c={lateContact} texts={texts} /> : null}

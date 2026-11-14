@@ -200,7 +200,8 @@ describe.skipIf(!RUN)("[AUS-CXL] los cierres del sistema estampan su fuente y no
             bookingIds: [a],
             reason: "x",
             actorId: T.userId,
-            cancelSource: "STAFF",
+            // AUS-CXL-H2: el tipo ya lo frena en `tsc`; el cast prueba el cinturón de runtime (un caller sin tipos).
+            cancelSource: "STAFF" as unknown as "BLOCK",
           })
         )
       ).rejects.toThrow(/cancelBookingsInTx/);

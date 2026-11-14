@@ -13,7 +13,7 @@ import { readFileSync } from "fs";
 import { resolve } from "path";
 import { renderToStaticMarkup } from "react-dom/server";
 
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true) }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true), useOptionalConfirm: () => vi.fn(async () => true) }));
 
 import { Drawer, drawerHandlesEscape } from "@/components/ui/drawer";
 import { Modal, modalOwnsEscape } from "@/components/ui/modal";

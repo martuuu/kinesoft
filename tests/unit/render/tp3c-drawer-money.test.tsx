@@ -44,9 +44,9 @@ vi.mock("@/lib/online-charges-read", () => ({
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), show: vi.fn(), dismiss: vi.fn() }),
 }));
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true) }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true), useOptionalConfirm: () => vi.fn(async () => true) }));
 
-import { BookingDrawer, moneySectionWanted } from "@/components/agenda/booking-drawer";
+import { BookingDrawer, moneyLinkWanted, moneySectionWanted } from "@/components/agenda/booking-drawer";
 import { BillingRows } from "@/components/agenda/booking-drawer/billing-rows";
 import { CollectForm, collectAmountFor } from "@/components/agenda/booking-drawer/collect-modal";
 import type { DrawerBooking } from "@/components/agenda/booking-drawer/types";
@@ -233,6 +233,16 @@ describe("[TP-3c] drawer del turno: plata online", () => {
     expect(moneySectionWanted(booking({ paymentStatus: "PAID", copagoPaymentMethod: "CASH" }), { canCollect: true, onlineMoney: true })).toBe(false);
     expect(moneySectionWanted(booking({ status: "CANCELLED" }), { canCollect: true, onlineMoney: true })).toBe(false);
     expect(moneySectionWanted(booking({ patientId: null }), { canCollect: true, onlineMoney: true })).toBe(false);
+    // [AUS-ZF2-9] ZB-10 (BC3): un Ausente con la sección del cargo no ofrece «Generar link de pago» del turno (el cobro
+    // que corresponde es el del cargo, con su link); sin la sección (plan, sin paciente, quien no cobra), como antes.
+    const ausente = booking({ status: "NO_SHOW" });
+    expect(moneySectionWanted(ausente, { canCollect: true, onlineMoney: true })).toBe(true);
+    expect(moneySectionWanted(ausente, { canCollect: true, onlineMoney: true, feeSection: true })).toBe(false);
+    expect(moneyLinkWanted(ausente, { canCollect: true, onlineMoney: true, feeSection: true })).toBe(false);
+    expect(moneyLinkWanted(ausente, { canCollect: true, onlineMoney: true })).toBe(true);
+    expect(moneyLinkWanted(booking(), { canCollect: true, onlineMoney: true, feeSection: true })).toBe(true);
+    // Con la seña pagada la sección sigue (cobros, comprobante), pero sin «Generar link».
+    expect(moneySectionWanted(booking({ status: "NO_SHOW", onlineDepositCents: 300_000 }), { canCollect: true, onlineMoney: true, feeSection: true })).toBe(true);
 
     // Render del componente real: no lee nada al renderizar (la lectura va en el efecto, con la pista).
     renderToStaticMarkup(

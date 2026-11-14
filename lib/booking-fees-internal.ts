@@ -146,17 +146,6 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-const COPY_EXTRA = {
-  /** Cobrar / perdonar con un pago de MP retenido (AUTHORIZED) del link del cargo: se espera a que se resuelva. */
-  inFlight: "Hay un pago de Mercado Pago en proceso para este cargo. Esperá a que se acredite o se libere.",
-  /** El profesional / la Secretaria sin permiso de cobro sobre ese turno (C-AS2). */
-  collectForbidden: "No tenés permiso para cobrar este cargo.",
-  /** Ver la sección del cargo de un turno ajeno sin permiso de cobro. */
-  viewForbidden: "No tenés acceso a los cargos de este turno.",
-  /** «Reenviar link» sin MP o sin cuenta de cobro activa. */
-  noLink: "No hay una cuenta de Mercado Pago activa para generar el link de este cargo.",
-} as const;
-
 export type FeeFailure = { code: BookingFeeErrorCode; error: string; quote?: FeeGenerateQuote };
 const failure = (code: BookingFeeErrorCode, error?: string): FeeFailure => ({ code, error: error ?? (BOOKING_FEE_COPY[code] as string) });
 
@@ -641,7 +630,10 @@ const refOf = (f: LockedFee): NonNullable<FeeAfterCommit["bookingRef"]> => ({
 export type ReactivateFeeOutcome =
   | { kind: "none" }
   | { kind: "waived"; feeId: string; after: FeeAfterCommit }
-  | { kind: "blocked"; code: "reactivateUncollectFirst"; error: string };
+  | { kind: "blocked"; code: "reactivateUncollectFirst" | "reactivateForbidden"; error: string };
+
+/** ZA-1: lo que `mayWaive` mira del cargo vivo (misma fila del `FOR UPDATE`). */
+export type ReactivateFeeRef = { practitionerId: string; createdByUserId: string | null };
 
 /**
  * Antes de reactivar un turno cerrado (con el turno `FOR UPDATE`): toma el cargo vivo `FOR UPDATE` y aplica
@@ -651,10 +643,22 @@ export type ReactivateFeeOutcome =
  */
 export async function waiveOnReactivateInTx(
   tx: Tx,
-  o: { tenantId: string; bookingId: string; actorUserId: string; now: Date }
+  o: {
+    tenantId: string;
+    bookingId: string;
+    actorUserId: string;
+    now: Date;
+    /**
+     * ZA-1 (C-AUS7 / D-AUS-1): reactivar PERDONA el cargo pendiente, así que exige el permiso de perdonar
+     * (`canDecideFee`) o haber creado ese cargo (deshacer la propia marca). Solo se consulta con un cargo a perdonar.
+     */
+    mayWaive: (f: ReactivateFeeRef) => Promise<boolean>;
+  }
 ): Promise<ReactivateFeeOutcome> {
-  const rows = await tx.$queryRaw<{ id: string; kind: string; status: string; paidVia: string | null }[]>`
-    SELECT f."id", f."kind", f."status", f."paidVia" FROM "BookingFee" f
+  const rows = await tx.$queryRaw<
+    { id: string; kind: string; status: string; paidVia: string | null; practitionerId: string; createdByUserId: string | null }[]
+  >`
+    SELECT f."id", f."kind", f."status", f."paidVia", f."practitionerId", f."createdByUserId" FROM "BookingFee" f
      WHERE f."tenantId" = ${o.tenantId} AND f."bookingId" = ${o.bookingId} AND f."status" IN ('PENDING', 'PAID')
        FOR UPDATE`;
   const f = rows[0];
@@ -662,6 +666,9 @@ export async function waiveOnReactivateInTx(
   const decision = feeReactivateDecision({ status: f.status, paidVia: isBookingFeePaidVia(f.paidVia) ? f.paidVia : null });
   if (decision === "none") return { kind: "none" };
   if (decision !== "waive") return { kind: "blocked", code: "reactivateUncollectFirst", error: BOOKING_FEE_COPY.reactivateUncollectFirst };
+  if (!(await o.mayWaive({ practitionerId: f.practitionerId, createdByUserId: f.createdByUserId }))) {
+    return { kind: "blocked", code: "reactivateForbidden", error: BOOKING_FEE_COPY.reactivateForbidden };
+  }
   await guarded(() =>
     tx.bookingFee.updateMany({
       where: { id: f.id, tenantId: o.tenantId, status: f.status },
@@ -706,10 +713,10 @@ export async function collectFeeInTx(tx: Tx, actor: FeeActor, input: FeeCollectI
   const f = await lockFeeInTx(tx, actor.tenantId, input.feeId);
   if (!f) return transitionError("notFound");
   const caps = await actorCapsInTx(tx, actor);
-  if (!canCollectCopago(caps, actor.practitionerId, f.practitionerId)) return transitionError("forbidden", COPY_EXTRA.collectForbidden);
+  if (!canCollectCopago(caps, actor.practitionerId, f.practitionerId)) return transitionError("forbidden", BOOKING_FEE_COPY.collectForbidden);
   if (!sameVersion(f.updatedAt, input.expectedUpdatedAt)) return transitionError("stale");
   if (f.status !== "PENDING") return transitionError("notPending");
-  if (f.linkInFlight) return transitionError("linkLive", COPY_EXTRA.inFlight);
+  if (f.linkInFlight) return transitionError("feeInFlight");
   const method = (PAYMENT_METHODS as readonly string[]).includes(input.method) ? (input.method as PaymentMethod) : null;
   if (!method) return transitionError("invalid");
   await guarded(() =>
@@ -748,7 +755,7 @@ export async function uncollectFeeInTx(tx: Tx, actor: FeeActor, input: FeeTransi
   const f = await lockFeeInTx(tx, actor.tenantId, input.feeId);
   if (!f) return transitionError("notFound");
   const caps = await actorCapsInTx(tx, actor);
-  if (!canCollectCopago(caps, actor.practitionerId, f.practitionerId)) return transitionError("forbidden", COPY_EXTRA.collectForbidden);
+  if (!canCollectCopago(caps, actor.practitionerId, f.practitionerId)) return transitionError("forbidden", BOOKING_FEE_COPY.collectForbidden);
   if (!sameVersion(f.updatedAt, input.expectedUpdatedAt)) return transitionError("stale");
   if (f.status !== "PAID" || f.paidVia !== "MANUAL") return transitionError("notPending", BOOKING_FEE_COPY.notPending);
   await guarded(() =>
@@ -788,7 +795,7 @@ export async function waiveFeeInTx(tx: Tx, actor: FeeActor, input: FeeTransition
   if (d === "already-waived") return transitionError("alreadyWaived");
   if (d === "uncollect-first") return transitionError("uncollectFirst");
   if (d === "refund-in-cobros") return transitionError("refundInCobros");
-  if (f.linkInFlight) return transitionError("linkLive", COPY_EXTRA.inFlight);
+  if (f.linkInFlight) return transitionError("feeInFlight");
   await guarded(() =>
     tx.bookingFee.updateMany({
       where: { id: f.id, tenantId: actor.tenantId, status: f.status },
@@ -907,17 +914,17 @@ export async function resendFeeLinkInTx(tx: Tx, actor: FeeActor, input: FeeResen
   const f = await lockFeeInTx(tx, actor.tenantId, input.feeId);
   if (!f) return err("notFound");
   const caps = await actorCapsInTx(tx, actor);
-  if (!canCollectCopago(caps, actor.practitionerId, f.practitionerId)) return err("forbidden", COPY_EXTRA.collectForbidden);
+  if (!canCollectCopago(caps, actor.practitionerId, f.practitionerId)) return err("forbidden", BOOKING_FEE_COPY.collectForbidden);
   const key = feeLinkIdempotencyKey(f.id, input.idempotencyKey);
   const prev = await tx.onlineCharge.findFirst({ where: { tenantId: actor.tenantId, feeId: f.id, idempotencyKey: key }, select: { id: true, expiresAt: true } });
   if (prev) {
     return { kind: "ok", replay: true, chargeId: prev.id, expiresAt: prev.expiresAt, after: { tenantId: actor.tenantId, feeId: f.id, linkChargeId: null, cancelledChargeIds: [], mail: false } };
   }
   if (f.status !== "PENDING") return err("notPending");
-  if (f.linkInFlight) return err("linkLive", COPY_EXTRA.inFlight);
+  if (f.linkInFlight) return err("feeInFlight");
   const owed = f.amountCents - f.depositAppliedCents;
   if (owed < BOOKING_FEE_MIN_CENTS) return err("noFee");
-  if (mpConnectMode() === "off") return err("generic", COPY_EXTRA.noLink);
+  if (mpConnectMode() === "off") return err("generic", BOOKING_FEE_COPY.noLink);
   const cancelled = await cancelLiveFeeLinksInTx(tx, { tenantId: actor.tenantId, feeId: f.id, reason: "manual", byUserId: actor.userId, now });
   const r = await insertFeeLinkInTx(tx, {
     tenantId: actor.tenantId,
@@ -930,7 +937,7 @@ export async function resendFeeLinkInTx(tx: Tx, actor: FeeActor, input: FeeResen
     createdByUserId: actor.userId,
     now,
   });
-  if (r.kind !== "created") throw new BookingFeeWriteError(failure("generic", COPY_EXTRA.noLink)); // revierte la anulación
+  if (r.kind !== "created") throw new BookingFeeWriteError(failure("generic", BOOKING_FEE_COPY.noLink)); // revierte la anulación
   await auditInTx(tx, {
     tenantId: actor.tenantId,
     actorId: actor.userId,
@@ -1116,7 +1123,7 @@ export async function bookingFeesInTx(
   if (!facts) return { kind: "error", ...failure("notFound") };
   const canCollect = canCollectCopago(caps, actor.practitionerId, facts.practitionerId);
   const canDecide = mayDecideFee(caps, actor.practitionerId, facts.practitionerId);
-  if (!canCollect && !canDecide) return { kind: "error", ...failure("forbidden", COPY_EXTRA.viewForbidden) };
+  if (!canCollect && !canDecide) return { kind: "error", ...failure("forbidden", BOOKING_FEE_COPY.viewForbidden) };
   const rows = await feeViewRowsInTx(tx, actor.tenantId, Prisma.sql`f."bookingId" = ${bookingId}`, 20);
   const fees = rows.map((r) => feeViewOf(r, caps, actor.practitionerId)).filter((v): v is BookingFeeView => v != null);
   let generate: BookingFeesData["generate"] = null;

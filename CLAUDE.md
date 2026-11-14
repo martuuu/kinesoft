@@ -203,8 +203,8 @@
       «H-OTPP-n», «H-PPA-n», «H-PPB-n», «H-PWA-n», etc. son handoffs de `pp-handoffs.md`, no hallazgos H1-H6.
       «ppc …» = filas del Bloque C que dejó PP (como «mb2c …» las de MB2).
   - **Feedback del 12-nov (socio y cliente):** «F1» = ejercicios con fotos para compartir (→ Bloque C, **M31**
-    `bc_ejercicios`, ADR-051: es la misma F1 que se ejecutó el 13-nov, ver §34) y «F2» = «Por cobrar → Obra social» (3A sin migración, ✅; 4B va con **BC3**, número de
-    migración a asignar: **ya no es M30**). **No** son los fixers F1/F2/F3a de P3.Z,
+    `bc_ejercicios`, ADR-051: es la misma F1 que se ejecutó el 13-nov, ver §34) y «F2» = «Por cobrar → Obra social» (3A sin migración, ✅; la 4B entró con **BC3** dentro de
+    **M33**). **No** son los fixers F1/F2/F3a de P3.Z,
     ni el codemod «F2» de VX, ni F-a..F-e de la Ola F. «F2R-1..9» son hallazgos del revisor del diff de F2 (AUDIT
     «Ronda F2»); «3A» / «4B» son las opciones de `wip-20/f2-obra-social-investigacion.md` y «P1..P4» sus preguntas
     (no las P1-P7 del cobro por plan de PP). IDs de test `[F2-n]` (server) y `[F2-U<n>]` (render).
@@ -232,7 +232,7 @@
       `ExerciseImage` (propios), no `ExerciseMedia` (catálogo global de Plataforma). «F1b» = lo diferido de F1.
     - **Numeración (13-nov, manda sobre §34.3 del plan):** **M30** = `bc_import_pacientes` (BC1), **M31** =
       `bc_ejercicios` (F1), **M32** = HC por registro (BC2), **M33** = cargos por ausencia (BC3), **M34+** = Archivados
-      (BC4); la 4B de F2 va con BC3 con número a asignar. M29 sigue reservada (reintegro parcial del plan). ADR-046 = HC por
+      (BC4); la 4B de F2 va dentro de M33. «M33b» = la migración opcional de §H-1/§H-2 de BC3, si Martin la aprueba. M29 sigue reservada (reintegro parcial del plan). ADR-046 = HC por
       registro (✅ BC2), **ADR-047 = Importar**, ADR-048 = Ausencias, **ADR-049 = Reportes**, ADR-050 = Archivados, ADR-051 = F1.
     - **BC2 (13/14-nov, HC por registro; M32 = `bc_hc_por_registro`, ADR-046):** olas «W0» (sesión «HCR-MIG», sola),
       «W1» (K-SCOPE, K-VIS, K-CAP, K-GRANT), «W2» (R-HC, R-EXP, R-FILE, R-PLAN, R-SES, R-PAT, R-AG, R-DASH) y «W3» (U-VIS,
@@ -251,6 +251,36 @@
       la HC de un profesional que ya no atiende; «suplente» = quien atiende una sesión de un plan ajeno; «equipo del plan»
       = responsable ∪ PLAN ∪ custodio. «`full`» desde BC2 es acceso a **datos**, no a la HC. «Compartir con un
       profesional» de CF3 (`PatientShare`) quedó **congelado**: hoy es el atajo AUTHOR.
+    - **BC3 (14-nov, cargos por ausencia + Reportes+ + 4B de F2; M33 = `bc_cargos_ausencia`, ADR-048):**
+      - **Olas.** «W0» (sesión «AUS-MIG», sola). «W1»: AUS-K, AUS-POL, AUS-CFG, AUS-MAIL, AUS-4BK, REP+K y AUS-T. «W2»:
+        AUS-$, AUS-TRN, AUS-MP, AUS-P, AUS-FEE, AUS-CXL, AUS-PORT y AUS-BK. «W3»: AUS-U1..U4, AUS-UP, AUS-4BU, REP+S y
+        REP+U. «W4»: AUS-E2E y AUS-PERF. Cada ola tiene su revisor «W<n>-REV» y su integrador «INT-W<n>».
+      - **Cierre.** «ZA» (plata y seguridad), «ZB» (UX y copy), «ZF1» (server), «ZF2» (UI), «ZG» (gate) y «DOC». **No**
+        son los ZA/ZB/ZF/ZG de BC1, F1, BC2, PP ni de ninguna tanda anterior.
+      - **Prefijos.** «AUS-*» = BC3. «REP+» y «REP+S/REP+U/REP+K» son Reportes+ de BC3, no las «REP-*» de BC1. «AUS-4B*»
+        es la 4B de F2 hecha en BC3 (no las «3A/4B» de la investigación de F2 como opciones).
+      - **Contratos y defaults.** «C-AUS1..10», «C-4B» y «C-REP+» son sus contratos (no los C1-C14 de Planes ni los C-REP
+        de BC1). «D-AUS-1..22» y «D-4B-1..9» son sus defaults. «E1..E15» son las enmiendas del diseño
+        (`wip-20/bc-design-aus.md` §A): **no** son las E1..E4 de CF4. «§H-1..10» son sus preguntas abiertas. «P1..P4»
+        de C-4B son las de F2.
+      - **Hallazgos.** «AUS-<SESIÓN>-Hn» (AUS-MIG-H10, AUS-PORT-H4…), «REP+K-Hn», «REP+S-Hn», «REP+U-Hn», «W0-REV-n»..«W3-REV-n»,
+        «INT-W1-Hn»..«INT-W3-Hn», «AUS-PERF-n», «AUS-E2E-Hn», «ZA-n», «ZB-n», «ZF1-n», «AUS-ZF2-Hn» y «ZG-n» **de BC3**
+        (AUDIT «Ronda BC3»).
+      - **IDs de test.** `[AUS-MIG*]`, `[AUS-K*]`, `[AUS-POL*]`, `[AUS-CFG*]` / `[AUS-CFG-S*]`, `[AUS-MAIL*]`,
+        `[AUS-4BK*]`, `[AUS-4B*]`, `[AUS-BK*]`, `[AUS-PT*]`, `[AUS-PTK*]`, `[AUS-PORT*]`, `[AUS-MP*]`, `[AUS-$*]`, `[AUS-R*]`,
+        `[AUS-CXL*]`, `[AUS-FEE*]`, `[AUS-P*]`, `[AUS-TRN*]`, `[AUS-U1-*]`..`[AUS-U4-*]` (`[AUS-U3-L*]`, `[AUS-U3-R*]`),
+        `[AUS-UP*]`, `[AUS-4BU*]`, `[AUS-INT3-*]`, `[AUS-E2E1..6]`, `[AUS-ZA*]`, `[AUS-ZF2-*]`, `[REP+n]`, `[REP+nk]`,
+        `[REP+S-X*]` y `[REP+U*]`. Con `-t`, el `+` se escapa (`-t "REP\\+"`). `[AUS-$*]` no es una variable.
+      - **Precheck.** `pre.M33.*` / `post.M33.*` son gates de M33, no hallazgos.
+      - **Vocabulario.**
+        - «Cargo» / «cargo por ausencia» es una fila de `BookingFee` (NO_SHOW o LATE_CANCEL). No es el copago ni el
+          «cobro» online (`OnlineCharge`).
+        - «Multa» es la regla (`AbsenceFeeRule`); «seña» es lo pagado online de antemano (DEPOSIT o FULL).
+        - «Rastro de cierre» = `cancelledAt/cancelSource/…` que estampa `Booking_close_stamp`.
+        - «Tarde» = dentro del plazo efectivo **del profesional**.
+        - «`feePrompt`» es la pregunta «¿Cobrar cargo por ausencia de $X?».
+        - «Cancelar igual» es el modo `forfeit` del portal; «Debe $X» es el chip de Recepción y /sala.
+        - «4B» = la marca «A cargo de la OS» (`copagoInsurer*`) e `insurerPaidCents`.
     - «Import deshecho» = `Patient.archivedReason = 'import_undo'` (archivado por el deshacer, restaurable): no es un
       paciente borrado ni el «Archivados» completo de BC4. «Consultorio común» = paciente sin profesional asignado.
       «Falta DNI» = DNI NULL o vacío (filtro `?dni=falta`).

@@ -93,7 +93,7 @@ import type { ForceFlags } from "@/lib/booking-force-flags";
 import type { BookingChangeRef } from "@/lib/booking-events-internal";
 // BC3 (M33): rastro de cierre y cargo por ausencia (núcleo puro de W1 + resolver de la regla).
 import { closeTrailPatch, isReactivation } from "@/lib/booking-close-logic";
-import { bookingFeeEligibility, feePromptOf, feeQuoteStillValid } from "@/lib/absence-fee-logic";
+import { bookingFeeEligibility, canDecideFee, feePromptOf, feeQuoteStillValid } from "@/lib/absence-fee-logic";
 import {
   BOOKING_FEE_AUDIT,
   type BookingFeeAuditPayload,
@@ -155,7 +155,7 @@ export type BookingFeeStep =
   | { kind: "none" }
   | { kind: "stale" }
   | { kind: "prompt"; prompt: FeePrompt }
-  | { kind: "blocked" }
+  | { kind: "blocked"; error: string }
   | { kind: "charge"; quote: FeeQuote; facts: FeeBookingFacts }
   | { kind: "skip"; quote: FeeQuote }
   | { kind: "waived"; feeId: string; after: FeeAfterCommit };
@@ -174,8 +174,15 @@ export type BookingFeeStep =
  */
 export async function prepareBookingFeeStepInTx(
   tx: Tx,
-  actor: Pick<Actor, "tenantId" | "userId">,
-  args: { row: BookingFeeStepRow; to: BookingStatus; decision: FeeDecision | undefined; now: Date }
+  actor: Pick<Actor, "tenantId" | "userId" | "practitionerId">,
+  args: {
+    row: BookingFeeStepRow;
+    to: BookingStatus;
+    decision: FeeDecision | undefined;
+    now: Date;
+    /** ZA-1: las capabilities del actor (perezosas: solo se leen si reactivar encuentra un cargo a perdonar). */
+    caps: () => Promise<ReadonlySet<Capability>>;
+  }
 ): Promise<BookingFeeStep> {
   const { row, to, decision, now } = args;
   const tenantId = actor.tenantId;
@@ -196,8 +203,17 @@ export async function prepareBookingFeeStepInTx(
   }
   if (isReactivation(row.status, to) && row.patientId != null && row.programId == null) {
     if (!(await lockBookingCasInTx(tx, tenantId, row))) return { kind: "stale" };
-    const r = await waiveOnReactivateInTx(tx, { tenantId, bookingId: row.id, actorUserId: actor.userId, now });
-    if (r.kind === "blocked") return { kind: "blocked" };
+    // ZA-1 (C-AUS7 / D-AUS-1): reactivar perdona, así que pide lo mismo que «Perdonar» (el profesional del cargo o el
+    // Titular), salvo que quien reactiva sea quien creó ese cargo (deshace su propia marca: el error de dedo de Recepción).
+    const mayWaive = async (f: { practitionerId: string; createdByUserId: string | null }) =>
+      f.createdByUserId === actor.userId ||
+      canDecideFee({
+        feePractitionerId: f.practitionerId,
+        actorPractitionerId: actor.practitionerId ?? null,
+        canManageAccount: (await args.caps()).has("account.manage"),
+      });
+    const r = await waiveOnReactivateInTx(tx, { tenantId, bookingId: row.id, actorUserId: actor.userId, now, mayWaive });
+    if (r.kind === "blocked") return { kind: "blocked", error: r.error };
     if (r.kind === "waived") return { kind: "waived", feeId: r.feeId, after: r.after };
   }
   return { kind: "none" };
@@ -1820,8 +1836,9 @@ export type BookingUpdateTxOutcome =
   // BC3 (C-AUS3): cerrar el turno (Ausente o cancelar tarde) con una multa aplicable y sin decisión (o con una cotización
   // vieja): la pregunta, ANTES de escribir (molde `interval-cap`). El caller la reenvía con `force.fee`.
   | { kind: "fee-prompt"; prompt: FeePrompt }
-  // BC3 (C-AUS7): reactivar un turno cuyo cargo se cobró a mano o por MP. Copy: `BOOKING_FEE_COPY.reactivateUncollectFirst`.
-  | { kind: "fee-reactivate-blocked" }
+  // BC3 (C-AUS7): reactivar un turno cuyo cargo se cobró a mano o por MP (`BOOKING_FEE_COPY.reactivateUncollectFirst`), o
+  // con un cargo pendiente sin el permiso de perdonarlo (ZA-1, `BOOKING_FEE_COPY.reactivateForbidden`). `error` = el copy.
+  | { kind: "fee-reactivate-blocked"; error: string }
   // IAM-4b: mover (o reactivar / cambiar de sede) un turno cuyo profesional ya
   // no es reservable (turno viejo de la Secretaria, profesional suspendido).
   // Copy: PRACTITIONER_NOT_BOOKABLE_ERROR. Editar notas o cancelar sigue
@@ -2577,10 +2594,10 @@ export async function applyBookingUpdateInTx(
   // BC3 (C-AUS3 / C-AUS7): el cargo por ausencia, ÚLTIMO de los chequeos y antes de la primera escritura (la reserva
   // vencida de abajo escribe). 0 sentencias si la edición no cierra un turno con cargo posible ni reactiva uno con
   // paciente fuera de plan. `prompt` / `blocked` / `stale` salen sin escribir (el lock de la fila se suelta al commit).
-  const feeStep = await prepareBookingFeeStepInTx(tx, actor, { row: before, to: finalStatus, decision: force.fee, now });
+  const feeStep = await prepareBookingFeeStepInTx(tx, actor, { row: before, to: finalStatus, decision: force.fee, now, caps });
   if (feeStep.kind === "stale") return { kind: "stale" };
   if (feeStep.kind === "prompt") return { kind: "fee-prompt", prompt: feeStep.prompt };
-  if (feeStep.kind === "blocked") return { kind: "fee-reactivate-blocked" };
+  if (feeStep.kind === "blocked") return { kind: "fee-reactivate-blocked", error: feeStep.error };
 
   // CF4 ZF1 (ZA-1): mover (o pasar a otro paciente) un turno al instante de una reserva del turnero vencida sin pago de
   // ESE paciente. La reserva no se ve en ningún lado, pero el índice parcial la cuenta y el UPDATE daba P2002 («ya

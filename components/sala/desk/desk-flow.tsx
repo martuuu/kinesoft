@@ -4,13 +4,12 @@ import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } fro
 import { fmtHour, roomNameOf, type BookingDTO } from "@/components/agenda/agenda-utils";
 import { toARMinutes } from "@/lib/datetime-ar";
 import { formatARS } from "@/lib/format";
-import { deskOwedCents } from "@/lib/copago-owed";
+import { copagoOwedCents, deskOwedCents } from "@/lib/copago-owed";
 import { SERVICE_COLOR_FALLBACK } from "@/lib/service-colors";
 import { fmtMinutes } from "@/lib/reception-view-state";
 import { filterByQuery } from "@/lib/sala-board-state";
 import {
   attendingEntries,
-  cashEntries,
   chronological,
   minutesSince,
   minutesUntil,
@@ -28,6 +27,7 @@ import { DeskCopagoTag, DeskMenu, DeskPrimaryAction, DeskStateTag, deskRowLabel,
 import { DeskStrip } from "./desk-strip";
 import { FoldButton } from "@/components/sala/sala-fold";
 import { FeeCollectHost, FeeDueChip, feeDueOf, useFeeDues, type FeeCollectTarget, type FeeDue } from "@/components/agenda/reception/fee-due-chip";
+import { FEE_CASH_KIND, cashWithFees } from "./desk-fee-cash";
 
 /*
  * B · «Flujo» (RX-2b, brief RX §1.3 y §4.4; prototipo `design_source/vx0/recepcion.html` `boardB`).
@@ -197,7 +197,7 @@ export const DESK_FLOW_CSS = `
 .dl-fee { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font: inherit; font-size: 11px; font-weight: 700; white-space: nowrap; border: 1px dashed var(--warn-border); background: var(--warn-bg); color: var(--warn-fg); }
 button.dl-fee { cursor: pointer; }
 button.dl-fee:focus-visible { outline: 2px solid var(--sky-700); outline-offset: 2px; }
-@media (pointer: coarse) { button.dl-fee { min-height: 32px; } }
+@media (pointer: coarse) { button.dl-fee { min-height: 44px; } }
 
 @keyframes desk-flow-just { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lime-400) 60%, transparent); } to { box-shadow: 0 0 0 8px color-mix(in srgb, var(--lime-400) 0%, transparent); } }
 @media (prefers-reduced-motion: no-preference) {
@@ -288,7 +288,8 @@ export function DeskFlow({
   const soon = useMemo(() => soonEntries(visible, now), [visible, now]);
   const waiting = useMemo(() => waitingEntries(visible, now), [visible, now]);
   // T3: `cashEntries` con el viewer: el profesional solo ve y suma lo que puede cobrar (sus turnos).
-  const cash = useMemo(() => (canCollect ? cashEntries(visible, live.viewer) : null), [visible, canCollect, live.viewer]);
+  // ZB-5 (BC3): con los cargos por ausencia del paciente (el chip «Debe $X» es la acción de esas filas).
+  const cash = useMemo(() => (canCollect ? cashWithFees(visible, live.viewer, feeDues) : null), [visible, canCollect, live.viewer, feeDues]);
   const attending = useMemo(() => (canCollect ? [] : attendingEntries(visible, now)), [visible, now, canCollect]);
   const done = visible.filter((e) => e.state === "atendido" || e.state === "ausente").length;
 
@@ -651,13 +652,15 @@ const FlowTicket = memo(function FlowTicket({
     );
   } else if (kind === "cash") {
     const end = new Date(new Date(b.scheduledFor).getTime() + b.durationMin * 60_000);
+    const feeOnly = copagoOwedCents(b) <= 0 && (v.feeDue?.owedCents ?? 0) > 0;
     content = (
       <>
-        {head(<span className="desk-tk-amount desk-mono">{formatARS(deskOwedCents(b))}</span>)}
+        {/* ZB-5: una fila que está solo por el cargo dice lo que debe del cargo (nunca «$ 0»). */}
+        {head(<span className="desk-tk-amount desk-mono">{formatARS(feeOnly ? (v.feeDue?.owedCents ?? 0) : deskOwedCents(b))}</span>)}
         <div className="desk-tk-m">
           {b.obraSocial ? <span>{b.obraSocial}</span> : null}
           <span>
-            {cashKind(b.obraSocial)}
+            {feeOnly ? FEE_CASH_KIND : cashKind(b.obraSocial)}
             {/* [CF2-ZF1] (ZB-1) el carril «Por cobrar» también trae a quien llegó y no terminó: «terminó» solo si terminó. */}
             {e.state === "atendido" ? ` · terminó ${fmtHour(end)}` : null}
           </span>

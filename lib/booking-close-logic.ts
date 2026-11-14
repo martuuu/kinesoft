@@ -100,9 +100,16 @@ const NO_SHOW_ONLY: ReadonlySet<ClosePath> = new Set<ClosePath>(["reception-no-s
 /** Caminos que pueden marcar Ausente: el staff (drawer / Turnos / Inicio) y Recepción. El resto solo cancela. */
 const CAN_NO_SHOW: ReadonlySet<ClosePath> = new Set<ClosePath>(["staff-status", "reception-no-show"]);
 
-export function closeSourceFor(path: ClosePath): CancelSource {
+/**
+ * AUS-CXL-H2: genérica, devuelve el literal de ESE camino (`closeSourceFor("day-lock")` es `"BLOCK"`), así
+ * `cancelBookingsInTx` tipa `cancelSource` como fuente del sistema y una fuente con cargo no compila.
+ */
+export function closeSourceFor<P extends ClosePath>(path: P): (typeof CLOSE_PATH_SOURCE)[P] {
   return CLOSE_PATH_SOURCE[path];
 }
+
+/** Las fuentes que un lote del sistema (`cancelBookingsInTx`) puede estampar. */
+export type SystemCancelSource = (typeof SYSTEM_CANCEL_SOURCES)[number];
 
 /** El camino del paciente según `who.via` de `resolvePortalCancelWho` (portal con sesión o link de gestión). */
 export function patientClosePath(via: "patient" | "guest"): "portal" | "manage-link" {

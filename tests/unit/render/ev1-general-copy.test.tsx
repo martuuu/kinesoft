@@ -22,7 +22,7 @@ const { proxy } = vi.hoisted(() => ({
     ),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }) }));
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true) }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true), useOptionalConfirm: () => vi.fn(async () => true) }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ show: vi.fn(), success: vi.fn(), error: vi.fn() }) }));
 vi.mock("@/lib/patients", () => proxy());
 vi.mock("@/lib/catalog", () => proxy());

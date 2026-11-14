@@ -16,7 +16,7 @@ const actions = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/payment-links", () => actions);
 // El dirty-guard del Drawer usa `useConfirm` (necesita su provider en la app); acá alcanza con el hook.
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true) }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true), useOptionalConfirm: () => vi.fn(async () => true) }));
 
 import { PaymentLinkDrawer, PaymentLinkForm, PaymentLinkReady } from "@/components/payments/payment-link-drawer";
 import { PaymentLinkShare } from "@/components/payments/payment-link-share";

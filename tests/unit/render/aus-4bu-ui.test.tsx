@@ -100,7 +100,9 @@ describe("[AUS-4BU1] cuerpo del modal", () => {
   it("el campo con el sugerido, la ayuda P4 y «Confirmar» habilitado", () => {
     const html = form();
     expect(html).toContain(INSURER_PAID_COPY.amountLabel);
-    expect(html).toContain(INSURER_PAID_COPY.suggestedHint(formatARS(1_200_000), formatARS(300_000)));
+    // ZB-23 (ZF2): con copago que tomó la OS, el total esperado adelante.
+    expect(html).toContain(INSURER_PAID_COPY.suggestedHint(formatARS(1_200_000), formatARS(300_000), formatARS(1_500_000)));
+    expect(html).toContain(`Esperado ${formatARS(1_500_000)}`);
     expect(html).toContain(">" + INSURER_PAID_COPY.confirm + "<");
     expect(html).not.toContain('data-testid="insurer-confirm-difference"');
     expect(html).not.toContain("→");
@@ -289,5 +291,28 @@ describe("[AUS-4BU8] toast de éxito", () => {
   it("sin diferencia «Listo: pago… confirmado»; con diferencia, cuánto debe el paciente", () => {
     expect(insurerConfirmDoneCopy({ differenceCents: 0 })).toBe(INSURER_PAID_COPY.done);
     expect(insurerConfirmDoneCopy({ differenceCents: 600_000 })).toBe(INSURER_PAID_COPY.doneWithDifference(600_000));
+  });
+});
+
+describe("[AUS-ZF2-6] ZA-2: desconfirmar y reconfirmar sin tilde muestra el copago pendiente recortado", () => {
+  // Confirmación anterior con la diferencia tildada ($ 6.000) que se desconfirmó: el copago del turno quedó en $ 6.000.
+  const prev = () => {
+    const p = proposal();
+    return { ...p, payer: { ...p.payer, effectiveCopagoCents: 600_000 } };
+  };
+  it("la OS pagó todo: «El paciente ya no debe la diferencia anterior», sin tilde", () => {
+    const v = insurerConfirmView(prev(), 1_500_000, null);
+    expect(v.offer).toBe(false);
+    expect(v.trimNote).toBe(INSURER_PAID_COPY.pendingDifferenceTrim(0));
+    expect(form({ proposal: prev(), amountCents: 1_500_000 })).toContain('data-testid="insurer-confirm-trim"');
+  });
+  it("pagó $ 12.000 y destilda: el pendiente pasa a $ 3.000 (nunca suma deuda sin el tilde)", () => {
+    expect(insurerConfirmView(prev(), 1_200_000, false).trimNote).toBe(INSURER_PAID_COPY.pendingDifferenceTrim(300_000));
+  });
+  it("sin diferencia anterior, o con el tilde puesto: no hay nota", () => {
+    expect(insurerConfirmView(proposal(), 1_500_000, null).trimNote).toBeNull();
+    // Con el tilde puesto (sin diferencia anterior), la diferencia va por el tilde, no por el recorte.
+    expect(insurerConfirmView(proposal(), 900_000, true)).toMatchObject({ checked: true, trimNote: null });
+    expect(form({ amountCents: 1_500_000 })).not.toContain('data-testid="insurer-confirm-trim"');
   });
 });

@@ -11,6 +11,7 @@
  *   [AUS-4B6] Lo que cuenta como cobrado de la OS: `COALESCE(insurerPaidCents, arancel)` (versión TS).
  */
 import { describe, expect, it } from "vitest";
+import { formatARS } from "@/lib/format";
 import { COPAGO_PAYER_POLICY, copagoInsurerMarkWrite, type CopagoPayerFacts } from "@/lib/booking-insurer-defer-logic";
 import { COPAGO_PAYER_MAX_CENTS } from "@/lib/booking-insurer-defer-types";
 import {
@@ -25,6 +26,7 @@ import {
   insurerDifferenceOffer,
   insurerExpectedCents,
   insurerPaidWrite,
+  insurerPendingDifferenceTrim,
   withInsurerPaid,
   type InsurerPaidFacts,
 } from "@/lib/booking-insurer-paid-logic";
@@ -191,11 +193,38 @@ describe("[AUS-4B2] parche de la fila del cliente", () => {
     expect(dated.insurerPaidAt).toBeInstanceOf(Date);
   });
 
+  it("[AUS-4B2] AUS-4BU-H1: `copagoCents` null en la respuesta (sigue la escalera) no pisa el de la fila", () => {
+    const row = { id: "b1", updatedAt: "2026-11-14T12:00:00.000Z", insurerPaidAt: null as string | null, copagoCents: 4_000_00 };
+    const r = { updatedAt: "2026-11-14T13:00:01.000Z", insurerPaidAt: AT.toISOString(), insurerPaidCents: FEE, copagoCents: null };
+    expect(withInsurerPaid(row, r)).toEqual({ ...row, updatedAt: r.updatedAt, insurerPaidAt: AT.toISOString(), insurerPaidCents: FEE });
+  });
+
+  it("[AUS-4B2] ZA-2: confirmar sin tilde recorta la diferencia vieja contra lo pagado; nunca agrega deuda", () => {
+    // Diferencia vieja de 6.000 (copago override) y la OS pagó todo: pasa a 0.
+    expect(insurerPendingDifferenceTrim(facts({}, { effectiveCopagoCents: COPAGO }), FEE + COPAGO)).toBe(0);
+    // Pagó 17.000 de 18.000: la deuda pasa a 1.000.
+    expect(insurerPendingDifferenceTrim(facts({}, { effectiveCopagoCents: COPAGO }), 17_000_00)).toBe(1_000_00);
+    // D-4B-9 con 2.000 y la OS pagó solo el arancel (faltan 6.000): no sube a 6.000 (sin tilde no se agrega deuda).
+    expect(insurerPendingDifferenceTrim(facts({}, { effectiveCopagoCents: 2_000_00 }), FEE)).toBeNull();
+    // Sin marca, copago 0 / escalera (-1), o ya cobrado: no aplica.
+    expect(insurerPendingDifferenceTrim(facts({ copagoInsurerCents: null }, { effectiveCopagoCents: COPAGO }), FEE + COPAGO)).toBeNull();
+    expect(insurerPendingDifferenceTrim(facts({}, { effectiveCopagoCents: 0 }), FEE + COPAGO)).toBeNull();
+    expect(insurerPendingDifferenceTrim(facts({}, { effectiveCopagoCents: -1 }), FEE + COPAGO)).toBeNull();
+    expect(insurerPendingDifferenceTrim(facts({}, { effectiveCopagoCents: COPAGO, paymentStatus: "PAID" }), FEE + COPAGO)).toBeNull();
+    expect(INSURER_PAID_COPY.pendingDifferenceTrim(1_000_00)).toBe(`El copago pendiente del paciente pasa a ${formatARS(1_000_00)}.`);
+    expect(INSURER_PAID_COPY.pendingDifferenceTrim(0)).toBe("El paciente ya no debe la diferencia anterior.");
+  });
+
   it("[AUS-4B2] el copy no nombra servicio ni profesional y está en voseo", () => {
     const all = JSON.stringify({ ...INSURER_PAID_COPY, blocks: INSURER_PAID_COPY.blocks });
     expect(all).not.toMatch(/→/);
     expect(INSURER_PAID_COPY.blocks.alreadyConfirmed).toMatch(/desconfirmalo/);
     expect(INSURER_PAID_COPY.suggestedHint("$ 12.000", "$ 6.000")).toBe("Arancel $ 12.000 + copago que tomó la obra social $ 6.000.");
     expect(INSURER_PAID_COPY.suggestedHint("$ 12.000", null)).toBe("Arancel $ 12.000.");
+    // ZB-23: con el total esperado, va adelante.
+    expect(INSURER_PAID_COPY.suggestedHint("$ 12.000", "$ 6.000", "$ 18.000")).toBe(
+      "Esperado $ 18.000: arancel $ 12.000 + copago que tomó la obra social $ 6.000."
+    );
+    expect(INSURER_PAID_COPY.suggestedHint("$ 12.000", null, "$ 12.000")).toBe("Arancel $ 12.000.");
   });
 });

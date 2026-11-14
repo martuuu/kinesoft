@@ -320,7 +320,12 @@ describe("[AUS-POL9] bookingPolicyNotice (C-AUS10)", () => {
     expect(bookingPolicyNotice({ ...base, cancelMinMinutes: null, absenceFee: fee({ onNoShow: false }) }).lines).toHaveLength(1);
     // Con seña: la línea de descuento (decisión 31).
     const dep = { ...DEFAULT_PAYMENT_POLICY, mode: "REQUIRED" as const, chargeKind: "FIXED" as const, fixedCents: 2_000_00 };
-    expect(bookingPolicyNotice({ ...base, deposit: dep, absenceFee: fee() }).lines.at(-1)).toBe("Lo que pagaste se descuenta del cargo.");
+    // ZB-2: la seña es parte del cargo (no se suman); con FULL, «lo que pagaste».
+    expect(bookingPolicyNotice({ ...base, deposit: dep, absenceFee: fee() }).lines.at(-1)).toBe("Ese cargo incluye la seña: no se suman.");
+    const full = { ...dep, chargeKind: "COPAGO" as const };
+    expect(bookingPolicyNotice({ ...base, deposit: full, absenceFee: fee() }).lines.at(-1)).toBe(
+      "Ese cargo incluye lo que pagaste: no se suman."
+    );
   });
 
   it("[AUS-POL9] sin PHI ni «→»; percentLabel sin locale del host", () => {

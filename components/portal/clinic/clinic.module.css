@@ -475,6 +475,10 @@
   display: grid;
   gap: 10px;
 }
+/* ZB-4 (BC3): la page monta el contenedor también cancelado; sin nada adentro no suma un gap. */
+.actions:empty {
+  display: none;
+}
 .actions2 {
   display: grid;
   grid-template-columns: 1fr 1fr;

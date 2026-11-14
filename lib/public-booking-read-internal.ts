@@ -27,6 +27,7 @@ import { loadEffectiveBookingPoliciesInTx, loadEffectiveBookingPolicyInTx } from
 import { bookingPolicyNotice } from "@/lib/booking-policy-logic";
 import type { BookingPolicySet, EffectiveBookingPolicy } from "@/lib/booking-policy-types";
 import { absenceFeeAmountCents } from "@/lib/absence-fee-logic";
+import { quoteOnlineCharge } from "@/lib/online-charge-logic";
 import { isPublicReservation } from "@/lib/booking-capacity";
 import { getParticularCopagoCents, getPractitionerPriceCentsInTx } from "@/lib/billing-internal";
 import { particularQuoteCents } from "@/lib/copago";
@@ -366,8 +367,12 @@ function policyNoticeLines(eff: EffectiveBookingPolicy, charging: boolean, feeQu
 }
 
 /**
- * `PublicClinic.bookingPolicies` (C-AUS10): `lines` por profesional y, con la multa en % y el precio público, las líneas
- * por servicio con el cargo en pesos (`byService`, solo si cambian algo). Puro sobre lo ya leído (0 sentencias).
+ * `PublicClinic.bookingPolicies` (C-AUS10): `lines` por profesional y, con el precio público, las líneas por servicio
+ * (`byService`, solo si cambian algo): con la multa en %, el cargo en pesos; y (ZB-3) sin la seña cuando a un particular
+ * ESE servicio no se le cobraría online (precio $0, o una seña que da < $1: el wizard dice «se reserva sin pago online»,
+ * `reservesWithoutOnlinePayment` con la misma cotización, `quoteOnlineCharge` = la regla que copia `quoteTurnero`).
+ * Con el precio oculto (sin clave en `particularQuotes`) la seña queda: el server puede cobrar igual. Puro sobre lo ya
+ * leído (0 sentencias).
  */
 function publicBookingPolicies(
   set: BookingPolicySet | null,
@@ -383,10 +388,12 @@ function publicBookingPolicies(
     const notice: PublicBookingPolicyNotice = { lines: policyNoticeLines(eff, charging) };
     const fee = eff.absenceFee;
     const quotes = Object.prototype.hasOwnProperty.call(o.particularQuotes, id) ? o.particularQuotes[id] : undefined;
-    if (fee && fee.amountKind === "PERCENT" && quotes) {
+    const percentFee = fee && fee.amountKind === "PERCENT" ? fee : null;
+    if (quotes && (percentFee || charging)) {
       const byService: Record<string, string[]> = {};
       for (const [serviceId, quote] of Object.entries(quotes)) {
-        const lines = policyNoticeLines(eff, charging, absenceFeeAmountCents(fee, quote));
+        const svcCharging = charging && quoteOnlineCharge({ policy: eff.deposit, servicePriceCents: quote }) != null;
+        const lines = policyNoticeLines(eff, svcCharging, percentFee ? absenceFeeAmountCents(percentFee, quote) : undefined);
         if (lines.join("\n") !== notice.lines.join("\n")) byService[serviceId] = lines;
       }
       if (Object.keys(byService).length > 0) notice.byService = byService;

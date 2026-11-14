@@ -2218,6 +2218,18 @@ y M21 aplicadas antes del push, [RUNBOOK «M21 en prod»](MIGRACIONES-RUNBOOK.md
 
 > **Enmienda PP (12-nov):** el pago de un plan y sus asignaciones (Caja una vez por la cuenta que cobró, Reparto por
 > quien atendió con «A transferir») están en ADR-044.
+>
+> **Nota BC3 (14-nov, ADR-048, C-AUS5): rama manual de cargos.** Caja, Ingresos y Reportes tienen una rama `manual` más:
+> el cargo por ausencia PAID(MANUAL), por `paidAt`, en la fila de `BookingFee.practitionerId`, por `amountCents −
+> depositAppliedCents` y con el medio `paymentMethod`. Va por **un fragmento único**, `manualFeeCollectedItemsSql` de
+> `lib/caja-collected-sql.ts`, que interpolan `collectedLedgerInTx`, `revenueAmountsInTx` y `reportCollectedLedgerInTx`
+> (este último con `active(f."patientId")`). `"BookingFee"` aparece solo en ese archivo (`[AUS-$7]`). Usa el índice
+> parcial `BookingFee_tenantId_paidAt_manual_idx`. El reparto va por la fuente manual u online (`appliesManual` /
+> `appliesOnline`), sin flag nuevo. Un cargo pagado por MP entra **solo** por la rama online (el link con `feeId` no
+> tiene turno); uno cubierto por la seña suma 0. La OS cuenta `COALESCE(insurerPaidCents, arancel)`
+> (`insurerCollectedCentsSql`, 4B) en las tres. Ingresos pasó la OS de Prisma a la misma sentencia (1 por período) y de
+> `::int` a `::bigint`, porque desbordaba sobre $21,4 M por período (AUS-$-H1). Ingresos `own` = solo el cargo propio,
+> como el copago a mano (AUS-$-H5).
 
 **Contexto.** La Secretaria cobra con medio de pago, pero no había un «Cobrado hoy» por profesional en ningún lado, y
 los consultorios con un kine que le pasa un % a otro (el titular, en general) lo calculaban a mano. Martin (decisión 4,
@@ -2766,6 +2778,19 @@ cerradas en develop el mismo día, sin migración: abajo.
 
 ### ADR-040 — Imputación y reintegro de cobros online (status: ACCEPTED, CF5a, 10-nov-2026)
 
+> **Enmienda BC3 (14-nov, ADR-048, C-AUS2): `fee-applied`.** Mientras un turno tenga un cargo por ausencia vivo (PENDING
+> o PAID) con `depositAppliedCents > 0`, lo pagado de antemano de ese turno queda **retenido**:
+> - `imputationBlocker` y `refundBlocker` devuelven `fee-applied` («Lo pagado está retenido por un cargo por ausencia:
+>   perdonalo antes de imputarlo o reintegrarlo.»), bajo el lock del turno y antes del step-up;
+> - `online_charge_guard` (M33 = cuerpo de M28 + `feeId`) rechaza la imputación desde ese turno;
+> - bloquea **a nivel turno**, también una seña que entró después del cargo (AUS-MP-H5). Perdonar el cargo libera todo
+>   a las reglas de siempre;
+> - Facturación no ofrece «Imputar o reintegrar» sobre una seña retenida (ZB-6). Cobros sí muestra el botón, y la
+>   action responde con el copy (AUS-MP-H1, aceptado: apagarlo antes cuesta una lectura por página);
+> - el link de un cargo (`feeId`) **nunca** es imputable (CHECK de forma);
+> - el 2.º checkout del mismo link de un cargo sigue con el reintegro automático de D-CF5-8. El pago de un cargo que ya
+>   estaba saldado por otro camino va con campana y sin reintegro automático (D-AUS-17).
+
 **Contexto.** Con la pasarela de 15 min (CF4) aparecieron cobros PAID sin turno vivo: el pago tardío, el turno que se
 canceló o quedó ausente después de pagar, el link libre. La plata estaba en Mercado Pago pero la app solo sabía avisar
 «reintegralo desde Mercado Pago»: no se podía usar para otro turno ni devolver desde la app, y había dos reglas para la
@@ -3250,6 +3275,35 @@ crea la cuenta, quedarse con la ficha que el turnero creó, sin abrirle a nadie 
 
 ### ADR-044 — Autogestión, reintegro automático y cobro por plan (status: ACCEPTED, PP, 11/12-nov-2026)
 
+> **Enmienda BC3 (14-nov, ADR-048, C-AUS4, decisiones 32 y 34, E13 y E14): la regla del portal tarde.** Lo que sigue
+> reemplaza «Plazos del consultorio» y «Avisar que no puedo ir» de abajo para los turnos sueltos.
+> - **Los plazos son los efectivos del profesional** (`effectiveBookingPolicy`: `COALESCE` con los del consultorio,
+>   D-AUS-5 y D-AUS-13). Rigen en cancelar, en reprogramar, en el detalle y en el link de gestión. La nota de la home
+>   del portal sigue con los del consultorio (AUS-PORT-H4, abierta).
+> - **A tiempo:** cancela con reintegro (C-PP-M2, sin cambios).
+> - **Tarde** = fuera del plazo efectivo ahora, o un turno reprogramado fuera de él (A1).
+>   - **Sin pagado de antemano ni multa aplicable → `whatsapp`.** No hay botón y no se escribe nada. Se muestra el mensaje
+>     armado («Hola, necesito cancelar mi turno del …»), sin servicio ni profesional, con «Copiar mensaje», WhatsApp con el
+>     mensaje y el teléfono, y un solo WhatsApp en la página (`showClinicContact`).
+>   - **Con lo pagado o con multa → `forfeit`, «Cancelar igual».** El server arma la pérdida (`{ forfeitCents, feeCents,
+>     feeOwedCents }`): «Perdés la seña de $X» / «se te cobra un cargo de $Y», y «En total, $Z» si son las dos. El cliente
+>     la reenvía como `expected`; si cambió, responde `stale`. Al confirmar, en una tx:
+>     - el turno pasa a CANCELLED con `cancelSource` PATIENT_PORTAL o PATIENT_LINK, sin reintegro;
+>     - los links del turno se anulan;
+>     - el cargo LATE_CANCEL se crea **solo** (origen PATIENT_*, `createFeeInTx`), con su link si corresponde. La
+>       preferencia y el mail con la pérdida van después del commit.
+>     Un error de la base al crear el cargo revierte la cancelación (AUS-PORT-H9). Después, la isla dice «Te quedó un
+>     cargo de $X: lo podés pagar en Pagos» o, para el invitado, «el consultorio te dice cómo pagarlo» (ZB-4/ZB-22). Al
+>     recargar, esa línea se pierde (ZG-2).
+>   - **Con un bloqueo de plata** (todos los de C-PP-M2 menos `mp-off` y `account-inactive`: AUTHORIZED, reintegro en curso
+>     o parcial, copago cobrado a mano, OS liquidada, `Payment` legado) → `contact` (AUS-PORT-H2).
+>   - La multa del portal se cotiza con `late: "check"` (E13): si el paciente avisó a tiempo para ESE horario, no hay
+>     tardía, salvo A1 (AUS-PORT-H1).
+> - **«Avisar que no puedo ir» (C-PP-M4) queda solo para los turnos de plan** (E14). `notify` conserva en el tipo
+>   `out-of-window` y `rescheduled-late`, que el server ya no produce (AUS-PORT-H7, limpieza pendiente).
+> - Portal › Pagos suma la sección «Cargos», con «Pagar» si el server lo ofrece, y «Te falta pagar» incluye los cargos.
+>   La home del portal todavía no los muestra (ZB-13: +1 sentencia, decide Martin).
+
 **Contexto.** Decisiones 2, 7 y 8 de MB2+PP: el paciente cancela dentro del plazo con reintegro automático de la seña,
 fuera de plazo «Avisar que no puedo ir», reprograma (también turnos de plan) y paga desde el portal por turno y por plan.
 Todo sin `OnlineChargeOrigin` nuevo (ADD VALUE fuera de tx y rollback inseguro) y sin pasar por `applyBookingUpdateInTx`,
@@ -3362,10 +3416,9 @@ que exige un Actor del staff.
   `tenantId` → CAS por `updatedAt` → gate de cobrar (`canSetCopagoPayer`). La **idempotencia va por el payload del
   audit** (`idempotencyKey` en `booking.copago_to_insurer` / `_to_patient`), buscado después del lock. Se rechaza con
   plan, seña, link o pago de MP, cobrado o cancelado.
-- La versión completa es **4B**, que va con **BC3** (Bloque C, cargos por ausencia y Reportes+) con número de migración
-  a asignar (M30 es la de Importar): `copagoInsurerAt`, `insurerPaidCents`, diferencia
-  automática y listado «Pendiente de la OS» (`wip-20/f2-obra-social-investigacion.md` §4B). Bordes de 3A: AUDIT
-  [«Ronda F2»](AUDIT.md#ronda-f2) (F2R-1/F2R-2).
+- La versión completa, **4B**, entró con **BC3 dentro de M33** (ADR-048, C-4B): marca `copagoInsurerAt/ById/Cents`,
+  lo que pagó la OS (`insurerPaidCents`), la diferencia tildada y «Pendiente de la OS» con el copago que tomó la OS. Los
+  bordes de 3A están en AUDIT [«Ronda F2»](AUDIT.md#ronda-f2) (F2R-1/F2R-2).
 
 ### Módulos nuevos de PP y F2
 
@@ -3515,7 +3568,8 @@ migración.
   la página y recortarlo a ciegas no vale el riesgo). Documental: `scripts/bundle-baseline.json` guarda la medición (140,4)
   y el script bloquea por grupo `workspace` ≤ 180 + crecimiento > 10 %; no hay grupo propio de una sola ruta.
 
-**Consecuencias.** Las cancelaciones tardías y la multa entran en BC3 (Reportes+). Un turno borrado desaparece de los
+**Consecuencias.** Las cancelaciones tardías y los cargos entraron con BC3 (Reportes+, enmienda de C-REP2 y C-REP7 en
+ADR-048). Un turno borrado desaparece de los
 reportes hasta BC4 (D-REP-3). La Secretaria baja el Excel sin la hoja de plata y con «Por cobrar» en conteos (D-REP-K3).
 
 ### Módulos nuevos de BC1
@@ -3776,8 +3830,8 @@ confirma**. Cierra EV2-D7 (visibilidad por registro) y a6 (atender un paciente a
   pierde de vista los grants y resúmenes creados después.
 - Archivos sin autor (rama NULL del backfill) solo en el export hasta una custodia o BC4.
 - Quedan para una tanda *contract*: borrar `Patient.notes/diagnosis*`, `PatientShare` y `setPatientShares` /
-  `getPatientShareList` (sin llamador desde W3, INT-W3-H2). Guard en la base contra reescribir el autor: M33 si Martin
-  lo pide (W0-REV-1).
+  `getPatientShareList` (sin llamador desde W3, INT-W3-H2). El guard en la base contra reescribir el autor **no
+  entró en M33** (§H-2 de BC3). El bloque está listo para una M33b si Martin lo pide (W0-REV-1).
 - Decisiones abiertas con su default (2FA obligatoria para el export completo, reserva pública por DNI, excepción de
   `custodySelf`, oráculo «anulada», aviso de HC oculta, etc.): AUDIT [«Ronda BC2»](AUDIT.md#bc2-decisiones).
 
@@ -3795,6 +3849,275 @@ confirma**. Cierra EV2-D7 (visibilidad por registro) y a6 (atender un paciente a
 | `components/planes/plan-team{,-model}.ts*` · `components/seguimiento/session-{clinical-model,confirm-button}.ts*` | «Equipo del plan», «Seguir el plan con…», «Pendiente de confirmar» y «Confirmar» |
 | `components/configuracion/panels/custody-transfer-{card,logic}.ts*` | «Historia clínica de quien ya no atiende» (solo conteos) |
 | `tests/integration/hcr-matrix-harness.ts` · `hcr-*.test.ts` · `tests/e2e/hcr-registro.spec.ts` | Matriz de 15 actores con centinelas, M32, grants, áreas y E2E |
+
+## BC3 (14-nov-2026): cargos por ausencia, plazos y seña por profesional, regla del portal, Reportes+ y 4B
+
+Bloque C, tanda BC3 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.2, decisiones 15-18, 29 y 31-34,
+y §34.6). Rama `dev-bloque-c`: `31e1275` (W0, **M33** `bc_cargos_ausencia`) → `a4c109c` (W1, núcleo) → `61cd1c6` (W2,
+server por área) → `1df2f1d` (W3, UI) → W4 (E2E y bundle) + Z (ZA, ZB, ZF1, ZF2, ZG y DOC), **sin commit** al escribir
+esto, **sin push**. El diseño tiene el SQL literal de M33, los contratos C-AUS1..10, C-4B y C-REP+ (literales), los
+defaults D-AUS-1..22 y D-4B-1..9, las enmiendas E1-E15 y las preguntas §H: `wip-20/bc-design-aus.md`. Los hallazgos, los
+defaults y las decisiones abiertas están en AUDIT [«Ronda BC3»](AUDIT.md#ronda-bc3).
+
+### ADR-048 — Cargos por ausencia (status: ACCEPTED, BC3, 14-nov-2026)
+
+**Contexto.** TMP necesita cobrar las ausencias y las cancelaciones tardías. Hasta BC3, un turno cancelado o ausente no
+guardaba cuándo se cerró, quién lo cerró ni por qué camino. Los plazos y la seña eran del consultorio, y el portal
+ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Martin decidió (§34.2):
+- (15) la multa la fija el consultorio y cada profesional puede tener la suya, fija o en %, por ausente y/o por tardía,
+  con Mercado Pago o sin él;
+- (16) el % se calcula sobre el precio Particular;
+- (17, 29) se pregunta cada vez y contesta quien marca;
+- (18) con Mercado Pago, link por mail y «Pagar» en el portal;
+- (31) la penalidad es la mayor entre la seña y la multa;
+- (32) si el paciente cancela tarde con multa, el cargo se crea solo;
+- (33) plazos, seña y multa son del profesional y heredan del consultorio;
+- (34) en el portal, una cancelación tarde sin penalidad va a WhatsApp, y con penalidad se ofrece «Cancelar igual».
+
+**Decisión.**
+- **Rastro de cierre en `Booking` (M33, trigger; E4, E6).**
+  - Columnas `cancelledAt`, `cancelledByUserId`, `cancelSource`, `noShowAt` y `noShowByUserId`.
+  - La **hora la pone la base**: `Booking_close_stamp` (BEFORE UPDATE OF `status` + las 5 columnas, con WHEN) usa
+    `clock_timestamp()`. Ningún código escribe `cancelledAt` ni `noShowAt`.
+  - Cada camino escribe la fuente y quién cerró **en el mismo UPDATE** que cambia el estado (`closeTrailPatch`,
+    `closeSourceFor`). Fuentes: STAFF, PATIENT_PORTAL, PATIENT_LINK, BLOCK, PLAN, ARCHIVE, HOLD_LAPSED y UNKNOWN (CHECK).
+    Un UPDATE sin fuente queda `UNKNOWN`: es lo que estampa el código viejo después del deploy.
+  - Sin transición de estado, el trigger **congela** el rastro, también contra un UPDATE a mano. Reactivar lo limpia.
+  - `cancelBookingsInTx` exige una fuente del sistema (BLOCK, PLAN, ARCHIVE o HOLD_LAPSED) y tira con STAFF, PATIENT_* o
+    UNKNOWN. Hay 8 llamadas en 6 archivos, más P7-a, el portal, el staff y 2 de reserva vencida (`[AUS-CXL1-6]`).
+    `cancelledByUserId` de BLOCK o PLAN es quien disparó el lote, no alguien que decidió sobre ese turno (AUS-CXL-H3).
+  - El trigger es solo de UPDATE: un INSERT de un turno ya cerrado aceptaría un rastro a mano. Hoy ningún camino lo hace
+    (W0-REV-3).
+  - Es el **segundo trigger** de `Booking`. El otro, `Booking_import_autoassign` (M30), no comparte columnas con este, y
+    el resync de la seña del webhook no toca `status`.
+  - **Sin backfill:** lo cerrado antes de M33 queda con el rastro NULL. Por eso Reportes dice «Se registran desde
+    <fecha>».
+- **Política por profesional con herencia (C-AUS1, decisión 33).**
+  - `PractitionerBookingPolicy` guarda el plazo para cancelar, el plazo para reprogramar (D-AUS-5) y la seña. NULL
+    significa que hereda.
+  - Los plazos heredan **campo por campo**: `COALESCE(profesional, Tenant.portal{Cancel,Reschedule}MinMinutes)`.
+  - La seña hereda **en bloque** (D-AUS-14): si `depositMode` no es NULL, rigen modo, tipo y monto del profesional; si
+    es NULL, rige `BookingPaymentPolicy`. La cuenta (`useClinicAccount`) y la nota de cancelación son siempre del
+    consultorio.
+  - Hay un solo resolver, `effectiveBookingPolicy` (`lib/booking-policy-{types,logic,internal}.ts`), con 1 sentencia
+    para N profesionales. Lo usan el turnero, la pasarela de 15 min, el portal, el link de gestión, los diálogos del
+    staff, los mails, Cobros y Reportes.
+  - Sin plazo efectivo no hay autogestión ni cancelación tardía (D-AUS-6).
+  - El plazo de un profesional prende el portal aunque el consultorio esté en NULL (D-AUS-13, §H-5). Un profesional no
+    puede apagar un plazo que hereda: haría falta un valor centinela (AUS-U3-H6).
+  - El profesional edita su override en «Mi agenda». En Configuración, `tenant.sensitive` edita la del consultorio y la
+    de cualquier profesional (D-AUS-15; queda abierto `account.manage`, AUS-CFG-H6).
+  - Advisory lock `kinesoft:absfee:<tenant>:<practitionerId|clinic>`. Audits `absence_fee_rule.set`,
+    `absence_fee_rule.inherit` y `practitioner_booking_policy.update`, con solo ids, centavos, bps y minutos.
+  - Un profesional REQUIRED sin cuenta usable cae a «sin cobro» (TP-D8). La UI lo avisa y la action no lo bloquea.
+- **Multa versionada append-only (`AbsenceFeeRule`).**
+  - Hay una versión vigente para el consultorio (`practitionerId` NULL) y una por profesional (únicos parciales).
+  - `absence_fee_rule_guard` solo deja **cerrar** una versión (`effectiveTo` NULL → valor). Un UPDATE inválido da 23514
+    (AUS-MIG-H5). DELETE y TRUNCATE dan P0001, también al owner. Cambiar la multa es cerrar la vigente y abrir otra con
+    CAS.
+  - Para cada turno rige la versión **del profesional** que cubre `Booking.createdAt`. Si no hay, rige la del
+    consultorio.
+  - Esa versión y la de hoy, con la misma resolución, tienen que estar `active` **y con el motivo prendido** (lectura
+    conservadora de «la de hoy también», AUS-K-H1 y AUS-POL-H3). `chargeViaMp` también se exige en las dos.
+  - FIXED, o PERCENT sobre `particularQuoteCents` del profesional y servicio del turno (profesional → Particular →
+    servicio), redondeado a pesos half-up (D-AUS-11). Menos de $1 no genera cargo (D-AUS-12).
+  - **Nace apagada:** sin fila no hay multa (D-AUS-22). Apagar la versión de hoy deja sin cargo también a los turnos ya
+    dados (lo dice la tarjeta, AUS-CFG-H7). El CHECK exige un monto también con la multa apagada.
+- **`BookingFee` con guard (E9, E11).**
+  - `kind` NO_SHOW | LATE_CANCEL.
+  - `origin` STAFF | STAFF_LATER | PATIENT_PORTAL | PATIENT_LINK.
+  - `status` PENDING | PAID | WAIVED.
+  - `paidVia` MANUAL | ONLINE | DEPOSIT.
+  - `waiveReason` manual | reactivated | refunded.
+  - `amountCents`, `depositAppliedCents`, `ruleId`, y `patientId` / `practitionerId` como instantáneas inmutables;
+    `paidChargeId`.
+  - Un cargo vivo por turno (único parcial). La FK compuesta va al `Booking` **del mismo paciente**. Cambiar el paciente o
+    borrar un turno con cargo da 23503: `updateBooking` lo mapea por `BookingFee_` y `deleteBooking` suma `has-fee` en
+    la misma sentencia.
+  - `booking_fee_guard`:
+    - monto, regla y seña aplicada son inmutables;
+    - solo deja las transiciones válidas: PENDING → PAID (MANUAL u ONLINE); PENDING → WAIVED (manual o reactivated);
+      PAID(MANUAL) → PENDING («Anular cobro»); PAID(DEPOSIT) → WAIVED; PAID(ONLINE) → WAIVED `refunded`, conservando el
+      rastro del cobro;
+    - perdonar un PENDING no inventa un cobro (W0-REV-1);
+    - el INSERT exige un turno cerrado con el motivo del cargo, que no sea de plan (§H-4) y que sea del profesional del
+      cargo;
+    - el cargo **nunca se borra**.
+  - Plan, invitado (`patientId` NULL) y turnos que no estaban CONFIRMED nunca generan cargo (D-AUS-8). Lo exige
+    `bookingFeeEligibility`, y para los de plan también la base.
+- **Penalidad = la mayor (C-AUS2, decisión 31, E8).**
+  - «Pagado de antemano» = Σ de los `OnlineCharge` PAID **efectivos** del turno (`COALESCE(imputedBookingId,
+    bookingId)`, efecto DEPOSIT **o FULL**, D-AUS-10 y §H-3). No incluye las asignaciones del plan ni los cobros con
+    reintegro pedido o parcial (AUS-K-H6, predicado de `planChargeCreditableSql`).
+  - `depositAppliedCents = min(multa, pagado)`.
+    - Si la multa es menor o igual a lo pagado, el cargo nace PAID(DEPOSIT). El sobrante no se devuelve ni queda a
+      favor.
+    - Si la multa es mayor, queda PENDING por la diferencia.
+  - Sin multa, o con «No cobrar», lo pagado queda retenido como hoy (D-AUS-7).
+  - El copago cobrado **a mano** antes del turno no cuenta como pagado de antemano: el contrato habla de `OnlineCharge`
+    (ZA-5, pregunta abierta).
+- **La pregunta del staff = `feePrompt` (C-AUS3, decisiones 17 y 29, E7).**
+  - Quien marca Ausente o cancela **tarde**, Secretaria incluida, contesta «¿Cobrar cargo por ausencia de $X?» [Cobrar]
+    [No cobrar].
+  - La línea de abajo dice qué pasa con lo pagado («La seña de $Y queda retenida» / «Se descuenta la seña de $Y: quedan
+    $Z»). Sin nada pagado: «Queda como deuda del paciente: se la cobrás en Recepción», con «…o él la paga por el link»
+    si hay MP (ZB-8).
+  - Sin decisión, el server devuelve `feePrompt` **antes de escribir** (0 filas, molde `intervalCap`).
+  - El cliente (`hooks/use-booking-close.ts`) pregunta **después** de que vuelve `run` y reenvía `fee: { decision,
+    quoteCents }`. Si la cotización cambió, vuelve a preguntar, hasta 3 veces y sin loop.
+  - Cerrar el diálogo = «No cobrar» (D-AUS-9): audit `booking_fee.skip` sobre el turno. Si el chunk del diálogo no baja,
+    o no hay `ConfirmProvider` (`useOptionalConfirm`), también es «No cobrar». El turno queda para «Generar cargo».
+  - Lote, candado, plan, archivo y reserva vencida nunca preguntan ni generan.
+  - «Tarde» = `scheduledFor − ref < plazo efectivo`. `ref` es `patientCancelRequestedAt` si `patientReplyFor =
+    scheduledFor` (E13); si no, el momento del cierre.
+  - Se pregunta en el drawer, en Turnos del paciente, en el menú de Inicio, en Recepción y en /sala.
+  - Costo del cierre con cargo posible: +1 (`Booking FOR UPDATE` + CAS) y +2 (`quoteFeeInTx`). Toda otra edición queda
+    en +0.
+- **Perdonar, generar y cobrar (C-AUS7).**
+  - Perdonar y Generar: el profesional del cargo o el Titular (`account.manage`: principal o co-titular). Facturación y
+    Admin no pueden (D-AUS-1).
+  - «Generar cargo» va hasta 30 días después de `noShowAt` / `cancelledAt` (D-AUS-2). Sin rastro no se genera. Toma el
+    turno como CONFIRMED, salvo que tenga la huella de una reserva del turnero nunca pagada (AUS-K-H2 → AUS-FEE-H3).
+  - Cobrar a mano (con medio de pago) y «Anular cobro» los hace quien cobra (`canCollectCopago`).
+  - Reactivar perdona (`reactivated`) el cargo PENDING o PAID(DEPOSIT), **solo si quien reactiva puede perdonar o creó
+    ese cargo** (ZA-1; la excepción del creador es una pregunta abierta). Si no, «solo el profesional del turno o el
+    Titular pueden reactivarlo». Con un cobro a mano o por MP, reactivar se rechaza con «Anulá el cobro del cargo antes
+    de reactivar».
+  - Con un pago de MP retenido (link AUTHORIZED), cobrar y perdonar se rechazan (`feeInFlight`).
+  - Pasar NO_SHOW ↔ CANCELLED con un cargo vivo no pregunta y deja el `kind` original (aceptado, ZA-6).
+  - Audits, solo con ids y centavos: `booking_fee.generate`, `.skip`, `.waive`, `.collect`, `.uncollect`,
+    `.paid_online` y `.refunded`.
+  - Las acciones emiten el realtime del turno, sin push.
+- **Link de Mercado Pago con `feeId` (C-AUS8, E10, E12).**
+  - `OnlineCharge.feeId` es un LINK + FREE sin turno ni plan, **nunca imputable** (CHECK `OnlineCharge_fee_shape_check`).
+    Tiene FK simple y compuesta al cargo del mismo paciente, y un solo link vivo por cargo.
+  - Se crea con MP prendido, cuenta ACTIVE, `chargeViaMp` y una diferencia ≥ $1:
+    - vence a los 7 días (D-AUS-3);
+    - concepto «Cargo por ausencia del turno del <día dd/mm hh:mm>», el mismo para NO_SHOW y LATE_CANCEL (AUS-MAIL-H3);
+    - clave `fee:<feeId>:auto`, o `fee:<feeId>:<uuid>` al reenviar (D-AUS-16; reenviar no exige `chargeViaMp`,
+      AUS-FEE-H4);
+    - `createdByUserId` = quien marcó, la cuenta del paciente o `PORTAL_GUEST_CREATOR`.
+  - «Pagar» del portal: clave `portal:fee:<feeId>:<uuid>`, vigencia de 24 h (AUS-P-H3). Reusa el link vivo del staff y
+    reemplaza el vencido (`manual`). No depende de la seña del turnero (AUS-U4-H4).
+  - Mail al paciente si tiene email, también cuando el cargo queda cubierto por lo pagado (AUS-FEE-H5). Sin push al
+    paciente (D-AUS-4).
+  - Webhook: con `feeId` bloquea el turno del cargo → `BookingFee` → `OnlineCharge`.
+    - PAID → cargo PAID(ONLINE, `paidChargeId`) en la misma tx; anula con `collected` los otros links vivos del cargo.
+    - REFUNDED o contracargo → WAIVED `refunded`.
+    - Pago con el cargo ya saldado o perdonado → campana al dueño de la cuenta, sin reintegro automático (D-AUS-17). El
+      2.º checkout del **mismo** link es el duplicado de siempre (D-CF5-8, AUS-MP-H3).
+    - Un monto distinto no salda el cargo.
+  - Para anular links del cargo se reusan `collected` y `manual`: `OnlineCharge_cancel_check` no se toca (E10).
+  - **PHI:** el concepto, el mail, la página pública `/pagar/<token>`, el portal, los avisos del webhook y los audits no
+    llevan servicio, profesional, diagnóstico ni nombre. La página del link de un cargo no muestra «A nombre de <profesional>»
+    (ZA-4). La campana de «Cancelar igual» al staff conserva el nombre del paciente, como antes de BC3 (W2-REV-3).
+  - La preferencia y el mail van siempre **después del commit** (`afterFeeCommitted`, `afterPortalCancelCommitted`,
+    `startPortalFeePayment`).
+- **Locks (C-AUS6).** En toda escritura del cargo, el orden es `Booking FOR UPDATE` → `BookingFee FOR UPDATE` →
+  `OnlineCharge`: marcar, cobrar, anular el cobro, perdonar, generar, webhook, reactivar y portal. En el staff, el paso
+  del cargo va después de los locks de agenda.
+- **Recepción y /sala (C-AUS9).**
+  - Chip «Debe $X» desde `getPatientFeeDues(patientIds)`: 1 sentencia, ≤ 200 pacientes, índice parcial
+    `BookingFee_tenantId_patientId_pending_idx`. Está en Recepción (tabla y cards) y en /sala (Lista y Flujo). **Nunca
+    en la grilla de `/agenda`.**
+  - Al tocarlo se abre el cobro (≤ 10 cargos, con medio de pago, de a uno) en un chunk diferido.
+  - «Por cobrar» de Recepción y el panel y el carril de /sala cuentan a quien debe un cargo, una vez por paciente
+    (ZB-5). El chip de filtro de la lista de /sala todavía no (ZG-2).
+  - `toggleBilling` rechaza **marcar** el copago de un turno con cargo vivo (`copagoHasFee`, +0, sigue en 11/12).
+- **Aviso al paciente (C-AUS10).**
+  - `bookingPolicyNotice(effective)` es el copy único de plazos, seña y multa **del profesional**.
+  - Aparece en el turnero (resumen, con profesional y servicio elegidos), en `/ok` (opt-in `policyNotice`, +1 solo en
+    esa página), en el mail de confirmación (+1 declarado, `PATIENT_MAIL_STATEMENTS` 6), en el detalle del portal y en el
+    link de gestión.
+  - Una multa en % va en pesos cuando el precio es público; si no, «X % del precio de la sesión» (§H-8).
+  - Con seña y multa, el aviso dice «Ese cargo incluye la seña: no se suman» (ZB-2). No promete la seña en un servicio
+    que se reserva sin pago online (ZB-3).
+- **Plata (C-AUS5).** El ingreso es la plata y entra una sola vez:
+  - a mano: por la rama manual nueva de Caja = Ingresos = Reportes (nota en ADR-033);
+  - por MP: por la rama online que ya existía;
+  - cubierto por lo pagado: 0 plata nueva, porque ya contó al acreditarse.
+  - Un cargo **nunca** toca `copagoCents`, `paymentStatus`, `copagoPaidAt` ni el saldo del plan. La fila es la
+    instantánea `BookingFee.practitionerId`: si se reasigna un turno cerrado con cargo, el copago y el cargo quedan en
+    filas distintas (AUS-$-H4).
+- **4B de F2 dentro de M33 (C-4B, E3, D-4B-1..9).**
+  - `Booking.copagoInsurerAt/ById/Cents` («A cargo de la OS» y el copago que tomó la OS) e `insurerPaidCents` (lo que
+    pagó de verdad).
+  - El backfill sale del audit de 3A y se calcula en una tabla temporal antes de tomar `Booking`.
+  - «Pasar a la OS» (3A) escribe además la marca. Lo hace quien cobra (P1 a) y exige una OS del catálogo con arancel > 0
+    (P2 a).
+  - «Confirmar pago de la obra social» (`billing.manage`, `components/billing/insurer-confirm-modal.tsx`, en el drawer
+    con «Lo cubre la obra social» y en Facturación) pide **cuánto pagó**. El sugerido es arancel vigente +
+    `copagoInsurerCents` (P4), con el hint «Esperado $X: …».
+  - Si la OS pagó menos, propone tildado «Cobrar la diferencia al paciente ($D)» (P3 b, §H-9), que escribe `copagoCents
+    = D` en la misma tx. Sin tilde, confirmar recorta una diferencia anterior que ya excede lo esperado, y nunca suma
+    deuda (ZA-2, `insurerPendingDifferenceTrim`).
+  - El toggle viejo rechaza confirmar un turno con la marca (W1-REV-1).
+  - Desconfirmar limpia los dos campos y no revierte D (pregunta abierta, AUS-4BK-H2).
+  - Volver al paciente antes del pago de la OS limpia la marca; después, la conserva (D-4B-9).
+  - Caja, Ingresos y Reportes cuentan la OS como `COALESCE(insurerPaidCents, arancel resuelto)`
+    (`insurerCollectedCentsSql`). Lo confirmado antes de M33 sigue con el arancel resuelto al leer (D-4B-8).
+    `lib/copago.ts` y `lib/copago-owed.ts` no cambian.
+  - Actions `setBookingInsurerPaidAmount` y `getInsurerPaidProposal`, con el audit `booking.insurer_paid` (payload con
+    ids y centavos).
+- **Reportes+ (C-REP+, enmienda de C-REP2 y C-REP7; E5: sin tx nueva).**
+  - (a) suma columnas a la sentencia de señas (+0): cargos generados, cobrados (a mano / MP / con seña), perdonados y
+    pendientes. Es un **desglose que no suma al total**.
+  - (b) suma conteos y **cancelaciones tardías** (+0):
+    - cuenta CANCELLED con `cancelledAt` y `cancelSource` fuera de BLOCK, PLAN, ARCHIVE y HOLD_LAPSED;
+    - mide «tarde» contra el plazo efectivo **actual** de cada profesional, por el día AR del turno (REP+S-H5);
+    - UNKNOWN cuenta como cancelación del consultorio (D-AUS-21);
+    - un reprogramado tarde no cuenta (REP+K-H4);
+    - leyenda «Se registran desde <min(cancelledAt)>» (D-AUS-20).
+  - (d) suma **una** sentencia: cargos pendientes por antigüedad, con el corte de 12 meses de los copagos (3 → 4
+    sentencias, REP+K-H6). «Pendiente de la OS» suma `copagoInsurerCents`.
+  - Paridad Σ (a) = Caja = Ingresos, con los cargos y sin archivados.
+  - El Profesional ve solo su plata y sus cargos (W3-REV-2). Los conteos de (b), tardías incluidas, siguen la regla de
+    BC1 (ZA-7). La Secretaria ve conteos sin montos.
+  - El Excel suma las mismas filas (`moneyFeeXlsxRows`, `bookingsPlusXlsxRows`, `receivablesFeeXlsxRows`).
+
+**Descartados.**
+- Enums nuevos: los motivos y estados son TEXT + CHECK, porque ADD VALUE no corre en una tx.
+- Guardar el estado previo del turno: «Generar» usa la huella del turnero.
+- Un confirm de 3 vías en el diálogo del cargo (cerrar = «No cobrar», §G-8).
+- Saldo a favor con el sobrante de la seña.
+- Reintegro automático del pago duplicado de un cargo ya saldado.
+- `Booking_reject_import_undone` y el guard del autor clínico dentro de M33 (§H-1 y §H-2: bloques listos para una
+  M33b si Martin los pide).
+- Sacar a los archivados de Caja e Inicio (§H-10: solo Reportes los saca).
+- Un historial de versiones de la multa en la UI (AUS-U3-H4).
+
+**Consecuencias.**
+- La regla del portal que entregó PP cambia: «Avisar que no puedo ir» queda solo para los turnos de plan (enmienda de
+  ADR-044). El mensaje a TMP va después del push ([RUNBOOK «M33 en prod»](MIGRACIONES-RUNBOOK.md)).
+- La seña por profesional cambia `PENDING` y la capacidad de 15 min de la pasarela para esos turnos: un consultorio en OFF
+  con un profesional en REQUIRED cobra (`[AUS-POL10]`).
+- Las tardías se cuentan solo desde el deploy.
+- **D-AUS-18 (ZA-3):** si la seña que consumió un cargo se reintegra por el panel de MP, Caja baja y el cargo sigue
+  cubierto. Caja, Ingresos y Reportes siguen iguales entre sí. El aviso dice cómo salir: perdonar y «Generar cargo»
+  de nuevo, dentro de los 30 días.
+- El rollback del código es seguro: el código viejo estampa `UNKNOWN`, no lee lo nuevo y el guard nuevo acepta todo lo que
+  aceptaba el de M28. No ve los cargos, los plazos ni la seña por profesional, ni la marca 4B.
+- Presupuestos: `/agenda` 179,7/180, sin nada nuevo en su first load (hook, chip, sección y modales van en chunks
+  diferidos); `/reportes` 140,9/141; `toggleBilling` 11/12; Configuración +1 declarada (E15); `getPublicClinic` +1 sin
+  MP y +0 con MP (E15).
+
+### Módulos nuevos de BC3
+
+| Módulo | Qué es |
+| --- | --- |
+| `lib/booking-policy-{types,logic,internal}.ts` | Resolver único de plazos, seña y multa efectivos y `bookingPolicyNotice` (C-AUS1, C-AUS10) |
+| `lib/absence-fee-rules{,-internal}.ts` · `lib/practitioner-booking-policy{,-types}.ts` | Configuración: multa versionada y override por profesional |
+| `lib/absence-fee-logic.ts` · `lib/booking-fees-types.ts` · `lib/booking-close-logic.ts` | Núcleo puro: versión que rige, monto, la mayor, `feePrompt`, rastro y copy `BOOKING_FEE_COPY` |
+| `lib/booking-fees{,-internal}.ts` | Acciones del cargo (cobrar, anular, perdonar, generar, reenviar, deudas) y `createFeeInTx` / `quoteFeeInTx` |
+| `lib/booking-fee-message-logic.ts` · `lib/email/templates-fees.ts` | WhatsApp de la tardía sin penalidad y mail del cargo, sin PHI |
+| `lib/booking-insurer-paid{,-logic}.ts` | 4B: confirmar la OS con monto, diferencia y recorte |
+| `lib/reports/report-fees-sql.ts` | Fragmentos de Reportes+ (tardías, cargos en (a), (b) y (d)) |
+| `lib/window-duration.ts` | «24 h» sin arrastrar el copy del portal (AUS-PERF-2) |
+| `hooks/use-booking-close.ts` · `components/agenda/booking-drawer/{fee-prompt-copy.ts,fee-section.tsx}` | Pregunta del cargo y sección del cargo del drawer (diferida) |
+| `components/agenda/reception/fee-due-chip.tsx` · `components/billing/fee-collect-modal.tsx` · `components/sala/desk/desk-fee-cash.ts` | Chip «Debe $X», cobro diferido y «Por cobrar» de /sala |
+| `components/billing/insurer-confirm-modal.tsx` | Modal «Confirmar pago de la obra social» (4B) |
+| `components/configuracion/panels/{absence-fee-card,practitioner-policy-editor}.tsx` | «Cargo por ausencia» y «Por profesional» en Configuración y «Mi agenda» |
+| `tests/integration/aus-*.test.ts` · `tests/e2e/aus-{staff,portal,4b}.spec.ts` | M33, núcleo, plata, carreras, portal, MP, 4B, Reportes+, ZA y E2E |
 
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)

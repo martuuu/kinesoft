@@ -29,7 +29,7 @@ import type { ActionResult } from "@/lib/validation";
 import { turneroInviteText, whatsAppShareUrl } from "@/lib/booking-share";
 // BC3 AUS-U3: plazos, seña y cargo por ausencia (ver la sección al final).
 import { formatARS } from "@/lib/format";
-import { windowDuration } from "@/lib/portal-self-service-copy";
+import { windowDuration } from "@/lib/window-duration";
 import { PORTAL_WINDOW_PRESET_HOURS, windowLabel, type SelectOption } from "@/lib/portal-settings-logic";
 import { PAYMENT_LINK_COPY } from "@/lib/online-payments-copy";
 import {
@@ -571,8 +571,11 @@ export const BOOKING_POLICY_UI_COPY = {
   depositOwn: "Propia",
   depositModeLabel: "Cobro",
   depositModeOff: "Sin seña online",
-  depositModeOptional: "Opcional (el paciente elige pagar ahora o en el consultorio)",
-  depositModeRequired: "Obligatoria (el turno se confirma solo si paga)",
+  // ZB-16: opciones cortas (a 390 el select las cortaba con «…»); la explicación va debajo como hint.
+  depositModeOptional: "Opcional",
+  depositModeRequired: "Obligatoria",
+  depositModeOptionalHint: "El paciente elige pagar ahora o en el consultorio.",
+  depositModeRequiredHint: "El turno se confirma solo si paga.",
   depositKindLabel: "Cuánto",
   depositKindCopago: "El valor del turno",
   depositKindFixed: "Una seña fija",

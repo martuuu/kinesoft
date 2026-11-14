@@ -37,9 +37,19 @@ import { receptionSections, type ReceptionSectionId } from "./reception-sections
 import { receptionRowOperable } from "./reception-operable";
 import { formatARS } from "@/lib/format";
 import { porCobrarLabel } from "@/lib/copago-owed";
-import { receptionCanCollect, receptionCollectHandlers, receptionOwedCents, receptionOwedSummary, receptionOwes, type ReceptionCollect } from "./reception-collect";
+import {
+  receptionCanCollect,
+  receptionCollectHandlers,
+  receptionOwedCents,
+  receptionOwedSummary,
+  receptionOwes,
+  receptionOwesAny,
+  sectionFeeDebtCents,
+  type ReceptionCollect,
+} from "./reception-collect";
 import {
   FeeCollectHost,
+  feeDueChipLabel,
   feeDueOf,
   receptionActionWithFee,
   useFeeDues,
@@ -200,8 +210,9 @@ export function ReceptionView({
   const baseFilter: ReceptionFilter = filter === "por-cobrar" || filter === "demorados" ? "todos" : filter;
   const viewFilter: ReceptionViewFilter = filter === "por-cobrar" && !owedOnly ? "todos" : filter;
   const shown = useMemo(
-    () => receptionViewEntries(entries, viewFilter, collect ? (e) => receptionOwes(collect, e.row) : null),
-    [entries, viewFilter, collect]
+    // ZB-5: «Por cobrar» también trae a quien debe un cargo por ausencia (el chip «Debe $X»).
+    () => receptionViewEntries(entries, viewFilter, collect ? (e) => receptionOwesAny(collect, e.row, feeDues) : null),
+    [entries, viewFilter, collect, feeDues]
   );
   // «Por cobrar» y «Demorados» abren todas las secciones de las cards, como cualquier filtro que no es «Todos»
   // («en-sala» es solo eso: un valor ≠ «todos» para `receptionSections`).
@@ -209,7 +220,7 @@ export function ReceptionView({
     () => receptionSections(shown, viewFilter === baseFilter ? baseFilter : "en-sala", toggled),
     [shown, viewFilter, baseFilter, toggled]
   );
-  const owed = useMemo(() => (collect ? receptionOwedSummary(collect, entries.map((e) => e.row)) : null), [collect, entries]);
+  const owed = useMemo(() => (collect ? receptionOwedSummary(collect, entries.map((e) => e.row), feeDues) : null), [collect, entries, feeDues]);
   const byPractitioner = useMemo(() => new Map(practitioners.map((p) => [p.id, p])), [practitioners]);
   const isToday = dayKey === dayKeyOf(clock);
   const showRoom = roomById != null && Object.keys(roomById).length > 0;
@@ -468,6 +479,8 @@ export function ReceptionView({
           {sections.map((s) => {
             const head = `${uid}-h-${s.id}`;
             const body = `${uid}-b-${s.id}`;
+            // ZB-20: plegada, la cabecera avisa que alguien debe un cargo (sin abrirla no se veía el chip).
+            const sectionDebt = !s.open && collect ? sectionFeeDebtCents(s.entries.map((e) => e.row), feeDues) : 0;
             return (
               <section key={s.id} className="rcp-sec" data-section={s.id} aria-labelledby={head}>
                 <h3 className="rcp-sec-h" id={head}>
@@ -478,7 +491,15 @@ export function ReceptionView({
                     aria-controls={body}
                     onClick={() => setToggled((t) => ({ ...t, [s.id]: !s.open }))}
                   >
-                    <span className="rcp-sec-label">{s.label}</span>
+                    <span className="rcp-sec-label">
+                      {s.label}
+                      {sectionDebt > 0 && (
+                        <span className="rcp-sec-debt" data-section-fee-due="">
+                          {" "}
+                          · {feeDueChipLabel(sectionDebt)}
+                        </span>
+                      )}
+                    </span>
                     {/* El número visible es decorativo; el lector oye «Por llegar, 10 turnos» (sin «Por llegar10»). */}
                     <span className="rcp-sr">, {s.entries.length} {s.entries.length === 1 ? "turno" : "turnos"}</span>
                     <span className="rcp-sec-n k-mono" aria-hidden="true">
@@ -619,6 +640,7 @@ button.rcp-fee:focus-visible { outline: 2px solid var(--sky-700); outline-offset
 .rcp-sec-h { margin: 0; font: inherit; }
 .rcp-sec-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px 0 14px; border: none; background: transparent; font: inherit; font-size: 13px; font-weight: 700; color: var(--navy-900); text-align: left; cursor: pointer; }
 .rcp-sec-label { flex: 1 1 auto; min-width: 0; }
+.rcp-sec-debt { font-size: 12px; font-weight: 700; color: var(--warn-fg); }
 .rcp-sec-n { font-size: 11px; font-weight: 700; min-width: 22px; text-align: center; padding: 1px 7px; border-radius: 999px; background: rgba(15,30,51,0.06); color: var(--navy-700); }
 .rcp-sec-btn svg { flex-shrink: 0; color: var(--navy-500); }
 .rcp-sec-btn[aria-expanded="false"] svg { transform: rotate(-90deg); }

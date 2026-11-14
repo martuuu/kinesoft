@@ -147,24 +147,25 @@ export function GuestBookingView({
         </section>
       ) : null}
 
-      {!cancelled ? (
-        <div className={c.actions}>
-          {canReschedule ? (
-            <Link className={`${c.btn} ${c.block}`} data-variant="primary" href={bookingReschedule(b.bookingId)} prefetch={false}>
-              {SELF_SERVICE_COPY.actions.reschedule}
-            </Link>
-          ) : null}
-          <BookingCancelAction
-            scope={scope}
-            bookingId={b.bookingId}
-            scheduledForIso={b.scheduledForIso}
-            summary={summary}
-            texts={manageTexts(b.selfService.cancel, clinic.name)}
-            cancel={b.selfService.cancel}
-          />
-          {showClinicContact(b.selfService) ? <ContactButtons contact={b.clinicContact} /> : null}
-        </div>
-      ) : null}
+      {/* ZB-4 (BC3): el contenedor y la isla se montan también cancelado (mismo lugar del árbol), para que el resultado de
+          «Cancelar igual» siga a la vista cuando la page se re-renderiza; vacío, `.actions:empty` no ocupa lugar. */}
+      <div className={c.actions}>
+        {!cancelled && canReschedule ? (
+          <Link className={`${c.btn} ${c.block}`} data-variant="primary" href={bookingReschedule(b.bookingId)} prefetch={false}>
+            {SELF_SERVICE_COPY.actions.reschedule}
+          </Link>
+        ) : null}
+        <BookingCancelAction
+          scope={scope}
+          bookingId={b.bookingId}
+          scheduledForIso={b.scheduledForIso}
+          summary={summary}
+          texts={manageTexts(b.selfService.cancel, clinic.name)}
+          cancel={b.selfService.cancel}
+          closed={cancelled}
+        />
+        {!cancelled && showClinicContact(b.selfService) ? <ContactButtons contact={b.clinicContact} /> : null}
+      </div>
 
       {bottomNotes.map((n) => (
         <Note key={n.text} tone="neutral">

@@ -60,10 +60,12 @@ import {
   FeeSectionBody,
   arShortDateTime,
   feeRowView,
+  generateLineOf,
+  shortConcept,
   feeSectionHasContent,
   generatePromptOf,
 } from "@/components/agenda/booking-drawer/fee-section";
-import { FACT_FEE_COPY, FacturacionView, FeeCell, factFeeView, feeAfter } from "@/components/patients/profile/views/facturacion-view";
+import { FACT_FEE_COPY, FACT_MONEY_COPY, FacturacionView, FeeCell, depositHeldByFee, factFeeView, feeAfter, rowMoneyWanted } from "@/components/patients/profile/views/facturacion-view";
 import { FEE_LINK_TAG, PatientLinksBody, isFeeLink } from "@/components/payments/patient-links-list";
 import { ToastProvider } from "@/components/ui/toast";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
@@ -149,9 +151,11 @@ describe("[AUS-U4] «Cargos» del estado de cuenta del portal", () => {
     expect(feeRow(fee({ status: "PAID", paidWith: "online", owedCents: 0 }))!).toMatchObject({ tone: "paid", pay: null, amount: formatARS(5_000_00) });
     expect(feeRow(fee({ status: "WAIVED", owedCents: 0 }))).toBeNull();
     // «Te falta pagar» = lo atendido + lo que se debe de cargos (los dos del server); sin cargos, como antes.
-    expect(dueWithFees(1_000_00, 3_000_00)).toEqual({ totalCents: 4_000_00, split: true });
-    expect(dueWithFees(1_000_00, 0)).toEqual({ totalCents: 1_000_00, split: false });
-    expect(dueWithFees(0, undefined)).toEqual({ totalCents: 0, split: false });
+    expect(dueWithFees(1_000_00, 3_000_00)).toEqual({ totalCents: 4_000_00, split: true, feesOnly: false });
+    expect(dueWithFees(1_000_00, 0)).toEqual({ totalCents: 1_000_00, split: false, feesOnly: false });
+    expect(dueWithFees(0, undefined)).toEqual({ totalCents: 0, split: false, feesOnly: false });
+    // ZB-12 (ZF2): solo cargos = sin desglose de una fila y con su propio subtítulo.
+    expect(dueWithFees(0, 2_000_00)).toEqual({ totalCents: 2_000_00, split: false, feesOnly: true });
   });
 
   it("[AUS-U4-5] render: «Cargos» con la hoja del cargo, el aviso si no se paga online y el total con su desglose; sin PHI", () => {
@@ -174,6 +178,12 @@ describe("[AUS-U4] «Cargos» del estado de cuenta del portal", () => {
     expect(sum).toContain(formatARS(4_000_00));
     expect(sum).toContain(PAYMENTS_COPY.feeDueRow);
     expect(sum).toContain(PAYMENTS_COPY.dueSubWithFees);
+    const only = renderToStaticMarkup(
+      <PaymentsSummary account={{ ...account, totals: { pendingCents: 0, overpaidCents: 0 } } as PortalAccountDTO} onlineOpen feesOwedCents={2_000_00} />
+    );
+    expect(only).toContain(formatARS(2_000_00));
+    expect(only).not.toContain("data-fees-split");
+    expect(only).toContain(PAYMENTS_COPY.dueSubFeesOnly);
     // Sin cargos, igual que antes de BC3.
     const old = renderToStaticMarkup(<PaymentsSummary account={account} onlineOpen />);
     expect(old).toContain(formatARS(1_000_00));
@@ -237,7 +247,7 @@ describe("[AUS-U4] sección del cargo del drawer", () => {
     // Cobrado a mano: medio y día AR; perdonado: el motivo.
     const paid = feeRowView(view({ status: "PAID", owedCents: 0, paidVia: "MANUAL", paymentMethod: "CASH", paidAt: "2026-11-11T02:00:00.000Z", can: { collect: false, uncollect: true, waive: false, resend: false } }), now);
     expect(paid).toMatchObject({ tone: "paid", status: BOOKING_FEE_COPY.statusLabel.PAID, actions: ["uncollect"] });
-    expect(paid.details[0]).toMatch(/^A mano · .+, el 10\/11$/);
+    expect(paid.details[0]).toMatch(/^En el consultorio · .+, el 10\/11$/); // ZB-18e
     const waived = feeRowView(view({ status: "WAIVED", owedCents: 0, waiveReason: "reactivated", waivedAt: "2026-11-11T10:00:00.000Z" }), now);
     expect(waived).toMatchObject({ tone: "waived", status: BOOKING_FEE_COPY.waiveReasonLabel.reactivated, actions: [] });
   });
@@ -275,7 +285,28 @@ describe("[AUS-U4] sección del cargo del drawer", () => {
       />
     );
     expect(gen).toContain(BOOKING_FEE_COPY.generate);
-    expect(gen).toContain(FEE_SECTION_COPY.generateHint("10/12"));
+    expect(gen).toContain(FEE_SECTION_COPY.generateNone(formatARS(5_000_00), "10/12"));
+    // ZB-8: el botón de la fila REGISTRA el cobro («Cobrar» es el del diálogo que crea la deuda).
+    expect(html).toContain(`>${FEE_SECTION_COPY.collectConfirm}</button>`);
+  });
+
+  it("[AUS-ZF2-1] ZB-9/18: después de perdonar no vuelve a preguntar «¿Cobrar…?»; concepto corto, «Falta cobrar» solo con seña, mono solo en el monto", () => {
+    const generate = { kind: "NO_SHOW" as const, quoteCents: 5_000_00, prepaidCents: 0, depositAppliedCents: 0, owedCents: 5_000_00, deadline: "2026-12-10T13:30:00.000Z" };
+    const waivedData: BookingFeesData = { fees: [view({ status: "WAIVED", owedCents: 0, waiveReason: "manual" })], generate };
+    expect(generateLineOf(waivedData)).toBe(FEE_SECTION_COPY.generateAgain(formatARS(5_000_00), "10/12"));
+    expect(generateLineOf({ fees: [], generate })).toBe(FEE_SECTION_COPY.generateNone(formatARS(5_000_00), "10/12"));
+    expect(generateLineOf({ fees: [], generate: null })).toBeNull();
+    const props = { busyKey: null, collecting: null, method: null, methodError: null, onAction: noop, onMethod: noop, onCollectConfirm: noop, onCollectCancel: noop, onGenerate: noop };
+    const html = wrap(<FeeSectionBody data={waivedData} now={now} {...props} />);
+    expect(html).not.toContain(BOOKING_FEE_COPY.promptTitle(5_000_00));
+    const plain = feeRowView(view({ can: { collect: true, uncollect: false, waive: false, resend: false } }), now);
+    expect(plain.concept).toBe("Del turno del lun 10/11 10:30");
+    expect(shortConcept("Cargo por ausencia del turno del lun 10/11 10:30")).toBe("Del turno del lun 10/11 10:30");
+    expect(plain.details).toEqual([]);
+    expect(plain).toMatchObject({ label: BOOKING_FEE_COPY.kindLabel.NO_SHOW, amount: formatARS(5_000_00) });
+    const row = wrap(<FeeSectionBody data={{ fees: [view({})], generate: null }} now={now} {...props} />);
+    expect(row).toContain(`<span class="k-mono">${formatARS(5_000_00)}</span>`);
+    expect(FEE_SECTION_COPY.waiveConfirm("$ 1").message).not.toMatch(/reglas de siempre/);
   });
 
   it("[AUS-U4-6d] presupuesto: `fee-section` es cliente y NADIE la importa estático (solo `import()` / `next/dynamic`)", () => {
@@ -448,5 +479,19 @@ describe("[AUS-U4] links del paciente", () => {
     const html = renderToStaticMarkup(<PatientLinksBody rows={[fee, { ...base, id: "oc2", concept: "Sesión de octubre" }]} {...props} />);
     expect(html.split("data-fee-link").length - 1).toBe(1);
     expect(html).toContain(FEE_LINK_TAG);
+  });
+});
+
+describe("[AUS-ZF2-10] Facturación: la seña retenida por el cargo no ofrece «Imputar o reintegrar» (ZB-6)", () => {
+  const row = { status: "CANCELLED", paymentStatus: "UNPAID", onlineDepositCents: 3_000_00, copagoPaymentMethod: null, copagoCollectedById: null } as const;
+  it("con un cargo vivo (o cobrado) que descontó la seña: no; perdonado o sin descuento: como antes", () => {
+    expect(rowMoneyWanted(row)).toBe(true);
+    expect(rowMoneyWanted({ ...row, fee: { status: "PENDING", depositAppliedCents: 3_000_00 } })).toBe(false);
+    expect(rowMoneyWanted({ ...row, fee: { status: "PAID", depositAppliedCents: 3_000_00 } })).toBe(false);
+    expect(rowMoneyWanted({ ...row, fee: { status: "WAIVED", depositAppliedCents: 3_000_00 } })).toBe(true);
+    expect(rowMoneyWanted({ ...row, fee: { status: "PENDING", depositAppliedCents: 0 } })).toBe(true);
+    expect(depositHeldByFee({ fee: { status: "PENDING", depositAppliedCents: 1 } })).toBe(true);
+    expect(depositHeldByFee({ fee: null })).toBe(false);
+    expect(FACT_MONEY_COPY.depositHeld).toBe("Seña retenida por el cargo por ausencia");
   });
 });

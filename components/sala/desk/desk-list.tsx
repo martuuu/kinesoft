@@ -3,14 +3,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { fmtHour, roomNameOf, type BookingDTO } from "@/components/agenda/agenda-utils";
 import { formatARS } from "@/lib/format";
-import { deskOwedCents } from "@/lib/copago-owed";
 import { DUR, EASE_OUT } from "@/lib/motion";
 import { SERVICE_COLOR_FALLBACK } from "@/lib/service-colors";
 import { fmtMinutes, waitText } from "@/lib/reception-view-state";
 import { filterByQuery, type SalaPractitioner } from "@/lib/sala-board-state";
 import {
   attendingEntries,
-  cashEntries,
   chronological,
   deskFilters,
   matchesDeskFilter,
@@ -31,7 +29,8 @@ import { DESK_COMPACT_MAX, DESK_STACK_MAX } from "./desk-css";
 import { DeskStrip } from "./desk-strip";
 import { DeskCopagoTag, DeskMenu, DeskPrimaryAction, DeskStateTag } from "./desk-actions";
 import { FoldButton } from "@/components/sala/sala-fold";
-import { FeeCollectHost, FeeDueChip, feeDueOf, useFeeDues, type FeeCollectTarget, type FeeDue } from "@/components/agenda/reception/fee-due-chip";
+import { FeeCollectHost, FeeDueChip, feeDueOf, useFeeDues, type FeeCollectTarget, type FeeDue, type FeeDueMap } from "@/components/agenda/reception/fee-due-chip";
+import { FEE_CASH_KIND, cashFeeOnly, cashRowCents, cashWithFees } from "./desk-fee-cash";
 
 /**
  * A · «Lista y panel» (RX-2a, brief RX §1.2, prototipo `boardA()` de `design_source/vx0/recepcion.html`).
@@ -260,7 +259,7 @@ export function DeskList(p: {
         <WaitingCard entries={visible} now={now} pro={pro} roomById={live.roomById} />
         <SoonCard entries={visible} now={now} pro={pro} />
         {viewer.canCollect ? (
-          <CashCard entries={visible} pro={pro} viewer={viewer} />
+          <CashCard entries={visible} pro={pro} viewer={viewer} dues={feeDues} onFeeOpen={setFeeTarget} />
         ) : (
           <AttendingCard entries={visible} now={now} pro={pro} roomById={live.roomById} />
         )}
@@ -579,9 +578,22 @@ function SoonCard({ entries, now, pro }: { entries: ReadonlyArray<DeskEntry>; no
   );
 }
 
-function CashCard({ entries, pro, viewer }: { entries: ReadonlyArray<DeskEntry>; pro: ProOf; viewer: DeskViewer }) {
+function CashCard({
+  entries,
+  pro,
+  viewer,
+  dues,
+  onFeeOpen,
+}: {
+  entries: ReadonlyArray<DeskEntry>;
+  pro: ProOf;
+  viewer: DeskViewer;
+  /** ZB-5 (BC3): los cargos por ausencia por paciente (`useFeeDues`): también son «por cobrar». */
+  dues: FeeDueMap;
+  onFeeOpen: (t: FeeCollectTarget) => void;
+}) {
   // T3: solo lo que ESTE viewer cobra (al profesional, sus turnos): ni la lista ni el total suman copagos ajenos.
-  const { entries: list, totalCents } = cashEntries(entries, viewer);
+  const { entries: list, totalCents } = cashWithFees(entries, viewer, dues);
   return (
     <PanelCard
       id="cash"
@@ -599,7 +611,9 @@ function CashCard({ entries, pro, viewer }: { entries: ReadonlyArray<DeskEntry>;
     >
       {list.map((e) => {
         const b = e.row;
-        const what = !b.obraSocial || b.obraSocial === "Particular" ? "Sesión particular" : `Copago ${b.obraSocial}`;
+        const feeOnly = cashFeeOnly(b, dues);
+        const feeDue = viewer.canCollect ? feeDueOf(dues, b.patientId) : null;
+        const what = feeOnly ? FEE_CASH_KIND : !b.obraSocial || b.obraSocial === "Particular" ? "Sesión particular" : `Copago ${b.obraSocial}`;
         return (
           <li key={b.id} className="dl-it dl-cash" data-row={b.id}>
             <div className="dl-it-txt">
@@ -609,8 +623,16 @@ function CashCard({ entries, pro, viewer }: { entries: ReadonlyArray<DeskEntry>;
               </div>
             </div>
             <span className="desk-acts">
-              <span className="dl-amount desk-mono">{formatARS(deskOwedCents(b))}</span>
-              <DeskPrimaryAction entry={e} cash />
+              <span className="dl-amount desk-mono">{formatARS(cashRowCents(b, dues))}</span>
+              {feeDue && b.patientId ? (
+                <FeeDueChip
+                  className="dl-fee"
+                  due={feeDue}
+                  patientName={b.patientName}
+                  onOpen={() => onFeeOpen({ patientId: b.patientId!, patientName: b.patientName })}
+                />
+              ) : null}
+              {!feeOnly && <DeskPrimaryAction entry={e} cash />}
             </span>
           </li>
         );
@@ -770,7 +792,7 @@ export const DESK_LIST_CSS = `
 .dl-fee { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font: inherit; font-size: 11px; font-weight: 700; white-space: nowrap; border: 1px dashed var(--warn-border); background: var(--warn-bg); color: var(--warn-fg); }
 button.dl-fee { cursor: pointer; }
 button.dl-fee:focus-visible { outline: 2px solid var(--sky-700); outline-offset: 2px; }
-@media (pointer: coarse) { button.dl-fee { min-height: 32px; } }
+@media (pointer: coarse) { button.dl-fee { min-height: 44px; } }
 .dl-table .c-time { width: 64px; padding-left: 14px; }
 .dl-table .c-svc { width: 18%; }
 .dl-table .c-pro { width: 44px; }

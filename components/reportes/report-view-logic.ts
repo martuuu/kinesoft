@@ -346,7 +346,7 @@ export const REPORTS_PLUS_COPY = {
   feesMoneyHint:
     "Lo cobrado ya está sumado arriba: a mano en «Cobrado en el consultorio» y por Mercado Pago en «Pagos online»; lo descontado de la seña ya había entrado como seña.",
   feesCountsHint: "Generados, cobrados y perdonados en el período.",
-  feesPendingHint: "Los que el paciente todavía debe, por antigüedad del cargo.",
-  lateHint: "Canceladas dentro del plazo para cancelar de cada profesional.",
+  feesPendingHint: "Los que el paciente todavía debe, por antigüedad del cargo; sin lo que ya cubrió la seña.",
+  lateHint: "Canceladas con menos anticipación que el plazo de cada profesional.",
   noFeesPending: "No hay cargos pendientes.",
 } as const;

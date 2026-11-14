@@ -145,25 +145,26 @@ export default async function ClinicBookingPage({ params }: { params: { slug: st
         </section>
       ) : null}
 
-      {!cancelled ? (
-        <div className={s.actions}>
-          {canReschedule ? (
-            <Link className={`${s.btn} ${s.block}`} data-variant="primary" href={clinicBookingReschedule(slug, b.bookingId)}>
-              {SELF_SERVICE_COPY.actions.reschedule}
-            </Link>
-          ) : null}
-          <BookingCancelAction
-            scope={scope}
-            bookingId={b.bookingId}
-            scheduledForIso={b.scheduledForIso}
-            summary={summary}
-            texts={manageTexts(b.selfService.cancel, clinic.name)}
-            cancel={b.selfService.cancel}
-          />
-          {/* [AUS-UP] En modo `whatsapp` la isla ya trae el WhatsApp con el mensaje y el teléfono: sin los accesos genéricos repetidos. */}
-          {showClinicContact(b.selfService) ? <ContactButtons contact={b.clinicContact} /> : null}
-        </div>
-      ) : null}
+      {/* ZB-4 (BC3): el contenedor y la isla se montan también cancelado (mismo lugar del árbol), para que el resultado de
+          «Cancelar igual» siga a la vista cuando la page se re-renderiza; vacío, `.actions:empty` no ocupa lugar. */}
+      <div className={s.actions}>
+        {!cancelled && canReschedule ? (
+          <Link className={`${s.btn} ${s.block}`} data-variant="primary" href={clinicBookingReschedule(slug, b.bookingId)}>
+            {SELF_SERVICE_COPY.actions.reschedule}
+          </Link>
+        ) : null}
+        <BookingCancelAction
+          scope={scope}
+          bookingId={b.bookingId}
+          scheduledForIso={b.scheduledForIso}
+          summary={summary}
+          texts={manageTexts(b.selfService.cancel, clinic.name, { paymentsHref: clinicPayments(slug) })}
+          cancel={b.selfService.cancel}
+          closed={cancelled}
+        />
+        {/* [AUS-UP] En modo `whatsapp` la isla ya trae el WhatsApp con el mensaje y el teléfono: sin los accesos genéricos repetidos. */}
+        {!cancelled && showClinicContact(b.selfService) ? <ContactButtons contact={b.clinicContact} /> : null}
+      </div>
 
       {bottomNotes.map((n) => (
         <Note key={n.text} tone="neutral">

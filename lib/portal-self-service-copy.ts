@@ -15,6 +15,7 @@
  * por «hoy».
  */
 import { formatARS } from "@/lib/format";
+import { windowDuration } from "@/lib/window-duration";
 import { toARDateKey, toARDow, toARMinutes } from "@/lib/datetime-ar";
 import type {
   CancelBlockReason,
@@ -61,6 +62,22 @@ export const SELF_SERVICE_COPY = {
     /** El reintegro automático se agotó (cron `retryPendingPatientRefunds`, C-PP-M2): lo hace el consultorio. */
     refundByClinicDeposit: "El consultorio te va a devolver la seña.",
     refundByClinicPayment: "El consultorio te va a devolver lo que pagaste.",
+    /**
+     * ZB-4 (AUS-UP-H4): resultado de «Cancelar igual» (`forfeit`), con lo que quedó y dónde pagarlo. `withAccount` =
+     * portal (Pagos); el invitado (link de gestión) no tiene Pagos ni mail seguro: el consultorio le dice cómo.
+     */
+    forfeit: (p: { forfeitCents: number; feeOwedCents: number }, withAccount: boolean): string =>
+      [
+        "Cancelaste el turno. Le avisamos al consultorio.",
+        ...(p.feeOwedCents > 0
+          ? [
+              withAccount
+                ? `Te quedó un cargo de ${formatARS(p.feeOwedCents)}: lo podés pagar en Pagos.`
+                : `Te quedó un cargo de ${formatARS(p.feeOwedCents)}: el consultorio te dice cómo pagarlo.`,
+            ]
+          : []),
+        ...(p.forfeitCents > 0 && p.feeOwedCents === 0 ? [`La seña de ${formatARS(p.forfeitCents)} no se devuelve.`] : []),
+      ].join(" "),
   },
   notifySheet: {
     title: "¿Avisar que no podés ir?",
@@ -76,6 +93,8 @@ export const SELF_SERVICE_COPY = {
     lead: "Ya pasó el plazo para cancelar sin costo.",
     freed: "El horario queda libre para otra persona.",
     dismiss: "No, mantener el turno",
+    /** ZB-22: el invitado (link de gestión) con un cargo a pagar: no tiene Pagos. */
+    guestPay: "El consultorio te va a decir cómo pagarlo.",
   },
   /** BC3 C-AUS4 · modo `whatsapp`: sin botón de cancelar; el mensaje armado con «Copiar» y los accesos al consultorio. */
   lateContact: {
@@ -134,13 +153,8 @@ export type SelfServiceNote = { tone: "neutral" | "warn" | "ok"; text: string };
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"] as const;
 const DAY_MS = 86_400_000;
 
-/** «24 h», «12 h», «1 h 30 min», «45 min». Los presets son horas enteras (2/12/24/48/72 h); el resto, por si acaso. */
-export function windowDuration(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h === 0) return `${m} min`;
-  return m === 0 ? `${h} h` : `${h} h ${m} min`;
-}
+// Aparte para que los importadores cliente no arrastren este módulo entero (AUS-PERF-2). Re-export: server y `pp-k-self`.
+export { windowDuration };
 
 /** «hasta 24 h antes» / «hasta el horario del turno» (plazo 0). */
 function windowPhrase(minutes: number): string {
@@ -172,7 +186,7 @@ function subjectNoun(subject: RefundSubject): string {
  * Cuerpo de la hoja «¿Cancelar tu turno?». `refund`: el monto EXACTO del server (R5). `cancel`: sin plata. Las otras
  * variantes no abren esta hoja (null).
  */
-export function cancelSheetBody(d: CancelDecision): string | null {
+export function cancelSheetBody(d: CancelDecision, o: { guest?: boolean } = {}): string | null {
   if (d.mode === "refund") {
     return (
       `Te devolvemos ${subjectNoun(d.refundSubject)} de ${formatARS(d.refundCents)} por Mercado Pago, al mismo medio ` +
@@ -182,9 +196,22 @@ export function cancelSheetBody(d: CancelDecision): string | null {
   if (d.mode === "cancel") return SELF_SERVICE_COPY.cancelSheet.noMoney;
   // BC3 C-AUS4: «Perdés la seña de $X. Se te cobra un cargo de $Y.» tal cual lo armó el server (R5).
   if (d.mode === "forfeit") {
-    return [SELF_SERVICE_COPY.forfeitSheet.lead, ...d.lines, SELF_SERVICE_COPY.forfeitSheet.freed].join(" ");
+    // ZB-11: con seña Y cargo, el total (la mayor, C-AUS2); ZB-22: el invitado, cómo paga el cargo.
+    const guestPay = o.guest && d.feeOwedCents > 0 ? [SELF_SERVICE_COPY.forfeitSheet.guestPay] : [];
+    const total = forfeitTotal(d);
+    return [SELF_SERVICE_COPY.forfeitSheet.lead, ...d.lines, ...(total ? [total] : []), ...guestPay, SELF_SERVICE_COPY.forfeitSheet.freed].join(" ");
   }
   return null;
+}
+
+/** ZB-11: «En total, $X.» cuando se pierde la seña Y queda un cargo (la suma es la multa: la mayor, C-AUS2); si no, null. */
+function forfeitTotal(d: { forfeitCents: number; feeOwedCents: number }): string | null {
+  return d.forfeitCents > 0 && d.feeOwedCents > 0 ? `En total, ${formatARS(d.forfeitCents + d.feeOwedCents)}.` : null;
+}
+
+/** «Perdés…» → «perdés…» (después de una coma; las líneas literales de C-AUS4 empiezan en mayúscula). */
+function lowerFirst(s: string): string {
+  return s.charAt(0).toLocaleLowerCase("es-AR") + s.slice(1);
 }
 
 /**
@@ -201,7 +228,9 @@ export function lateCancelNote(
     : `Ya pasó el plazo para cancelar este turno online: ${o.clinicName} lo permite ${windowPhrase(o.cancelMinMinutes ?? 0)}.`;
   const notified = d.alreadyNotified && d.notifiedAtIso ? ` Le avisaste ${momentLabel(d.notifiedAtIso, o.now)}.` : "";
   if (d.mode === "whatsapp") return `${why}${notified} Si no podés venir, escribile al consultorio.`;
-  return `${why}${notified} Si cancelás igual: ${d.lines.join(" ")}`.trim();
+  // ZB-11: sin mayúscula después de los dos puntos (coma + minúscula) y con el total.
+  const total = forfeitTotal(d);
+  return `${why}${notified} Si cancelás igual, ${lowerFirst(d.lines.join(" "))}${total ? ` ${total}` : ""}`.trim();
 }
 
 /** Título de la tarjeta del reintegro en el detalle de un turno cancelado. */

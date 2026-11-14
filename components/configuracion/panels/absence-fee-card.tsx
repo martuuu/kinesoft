@@ -23,7 +23,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Switch } from "@/components/ui/switch";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { inheritAbsenceFeeRule, setAbsenceFeeRule } from "@/lib/absence-fee-rules";
-import { windowDuration } from "@/lib/portal-self-service-copy";
+import { windowDuration } from "@/lib/window-duration";
 import type { AbsenceFeeRuleView } from "@/lib/practitioner-booking-policy-types";
 import type { ConfiguracionClinicBookingPolicy } from "@/lib/configuracion-page-loader";
 import { InlineSave } from "./practitioners/inline-save";
@@ -49,7 +49,8 @@ const box: React.CSSProperties = {
   minWidth: 0,
 };
 const hint: React.CSSProperties = { fontSize: 12.5, color: "var(--navy-500)", lineHeight: 1.45 };
-const radioRow: React.CSSProperties = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, minHeight: 44 };
+// ZB-16: sin wrap: a 390 el radio quedaba solo en un renglón y el rótulo caía abajo (el texto largo parte adentro del span).
+const radioRow: React.CSSProperties = { display: "flex", alignItems: "center", gap: 8, flexWrap: "nowrap", fontSize: 13, minHeight: 44 };
 const errStyle: React.CSSProperties = { fontSize: 12, color: "var(--danger-fg)" };
 
 export function AbsenceFeeEditor({

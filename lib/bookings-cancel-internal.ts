@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import type { DbClient } from "@/lib/rls";
 import type { ChargeCancelReason } from "@/lib/online-payments-types";
-import { SYSTEM_CANCEL_SOURCES, type CancelSource } from "@/lib/booking-close-logic";
+import { SYSTEM_CANCEL_SOURCES, type SystemCancelSource } from "@/lib/booking-close-logic";
 
 /**
  * Cancelación en LOTE dentro de una transacción ajena (B4.1, para el candado
@@ -90,10 +90,11 @@ type CancelBookingsInput = {
   /** `UserProfile.id` de quien dispara el lote (audit + `Booking.cancelledByUserId`); null = el sistema sin actor. */
   actorId: string | null;
   /**
-   * BC3 (AUS-CXL): fuente del rastro de cierre, `closeSourceFor("<camino>")`. Obligatoria. El tipo es `CancelSource`
-   * (contrato de AUS-K: `closeSourceFor` devuelve `CancelSource`); que sea del SISTEMA lo exige el cuerpo (tira).
+   * BC3 (AUS-CXL): fuente del rastro de cierre, `closeSourceFor("<camino>")`. Obligatoria. AUS-CXL-H2: el tipo es
+   * `SystemCancelSource` (`closeSourceFor` es genérica): STAFF / PATIENT_* / UNKNOWN no compilan; el throw del cuerpo
+   * queda como cinturón para un caller sin tipos o con un cast.
    */
-  cancelSource: CancelSource;
+  cancelSource: SystemCancelSource;
   /** Acción del audit; default `booking.cancel.bulk`. */
   auditAction?: string;
   /** CF5 (D-CF5-16): anular también los cobros ACTIVE de los turnos cancelados (ver cabecera). */

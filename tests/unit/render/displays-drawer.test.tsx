@@ -18,7 +18,7 @@ const actions = vi.hoisted(() => ({
   revokeReceptionDisplay: vi.fn(async () => ({ ok: true, data: undefined })),
 }));
 vi.mock("@/lib/reception-displays", () => actions);
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true) }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true), useOptionalConfirm: () => vi.fn(async () => true) }));
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() }),
 }));

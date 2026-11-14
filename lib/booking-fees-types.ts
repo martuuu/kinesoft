@@ -87,7 +87,10 @@ export type FeePrompt = {
   depositAppliedCents: number;
   owedCents: number;
   title: string;
-  /** «La seña de $Y queda retenida.» / «Se descuenta la seña de $Y: quedan $Z.» / null sin pagado de antemano. */
+  /**
+   * «La seña de $Y queda retenida.» / «Se descuenta la seña de $Y: quedan $Z.» / sin pagado de antemano (ZB-8) «Queda
+   * como deuda del paciente: …». `null` ya no sale del server; el tipo lo conserva por compatibilidad del cliente.
+   */
   line: string | null;
   chargeLabel: string;
   skipLabel: string;
@@ -219,6 +222,7 @@ export type BookingFeeErrorCode =
   | "alreadyWaived"
   | "uncollectFirst"
   | "reactivateUncollectFirst"
+  | "reactivateForbidden"
   | "refundInCobros"
   | "quoteChanged"
   | "noFee"
@@ -229,6 +233,7 @@ export type BookingFeeErrorCode =
   | "hasFeePatient"
   | "feeApplied"
   | "linkLive"
+  | "feeInFlight"
   | "ruleChanged";
 
 export const BOOKING_FEE_COPY = {
@@ -237,6 +242,14 @@ export const BOOKING_FEE_COPY = {
   promptRetained: (prepaidCents: number) => `La seña de ${formatARS(prepaidCents)} queda retenida.`,
   promptDiscount: (prepaidCents: number, owedCents: number) =>
     `Se descuenta la seña de ${formatARS(prepaidCents)}: quedan ${formatARS(owedCents)}.`,
+  /**
+   * ZB-8: sin pagado de antemano, qué pasa al «Cobrar» (crea una deuda, no registra un pago). No promete mail: el link
+   * sale solo con MP y el paciente puede no tener mail.
+   */
+  promptDebt: (chargeViaMp: boolean) =>
+    chargeViaMp
+      ? "Queda como deuda del paciente: se la cobrás en Recepción o él la paga por el link."
+      : "Queda como deuda del paciente: se la cobrás en Recepción.",
   charge: "Cobrar",
   skip: "No cobrar",
   // El paciente cancela tarde (C-AUS4).
@@ -250,7 +263,8 @@ export const BOOKING_FEE_COPY = {
   // Etiquetas.
   kindLabel: { NO_SHOW: "Ausente", LATE_CANCEL: "Cancelación tardía" } satisfies Record<BookingFeeKind, string>,
   statusLabel: { PENDING: "Por cobrar", PAID: "Cobrado", WAIVED: "Perdonado" } satisfies Record<BookingFeeStatus, string>,
-  paidViaLabel: { DEPOSIT: "Con la seña", MANUAL: "A mano", ONLINE: "Mercado Pago" } satisfies Record<BookingFeePaidVia, string>,
+  // ZB-18e: «En el consultorio» como en el portal (no «A mano»).
+  paidViaLabel: { DEPOSIT: "Con la seña", MANUAL: "En el consultorio", ONLINE: "Mercado Pago" } satisfies Record<BookingFeePaidVia, string>,
   waiveReasonLabel: {
     manual: "Perdonado",
     reactivated: "Turno reactivado",
@@ -273,6 +287,9 @@ export const BOOKING_FEE_COPY = {
   alreadyWaived: "Este cargo ya estaba perdonado.",
   uncollectFirst: "Anulá el cobro del cargo antes de perdonarlo.",
   reactivateUncollectFirst: "Anulá el cobro del cargo antes de reactivar.",
+  // ZA-1 (C-AUS7): reactivar perdona el cargo pendiente: sin el permiso de perdonar (y sin haber creado el cargo), se frena.
+  reactivateForbidden:
+    "Este turno tiene un cargo por ausencia: solo el profesional del turno o el Titular pueden reactivarlo. Pediles que perdonen el cargo.",
   refundInCobros: "Este cargo se pagó por Mercado Pago: reintegralo desde Cobros.",
   quoteChanged: "El monto del cargo cambió. Revisalo antes de confirmar.",
   noFee: "Este turno no lleva cargo por ausencia.",
@@ -284,6 +301,15 @@ export const BOOKING_FEE_COPY = {
   hasFeePatient: "Este turno tiene un cargo por ausencia: no se le puede cambiar el paciente.",
   feeApplied: "Lo pagado está retenido por un cargo por ausencia: perdonalo antes de imputarlo o reintegrarlo.",
   linkLive: "Ya hay un link de pago vivo para este cargo.",
+  // AUS-FEE-H6: cobrar o perdonar con un pago de MP retenido (AUTHORIZED) del link del cargo: se espera a que se resuelva.
+  feeInFlight: "Hay un pago de Mercado Pago en proceso para este cargo. Esperá a que se acredite o se libere.",
+  // AUS-FEE-H7 (ex `COPY_EXTRA` de booking-fees-internal): textos con el código `forbidden` / `generic`, sin código propio.
+  /** El profesional / la Secretaria sin permiso de cobro sobre ese turno (C-AS2). */
+  collectForbidden: "No tenés permiso para cobrar este cargo.",
+  /** Ver la sección del cargo de un turno ajeno sin permiso de cobro. */
+  viewForbidden: "No tenés acceso a los cargos de este turno.",
+  /** «Reenviar link» sin MP o sin cuenta de cobro activa. */
+  noLink: "No hay una cuenta de Mercado Pago activa para generar el link de este cargo.",
   ruleChanged: "La multa cambió mientras la editabas. Actualizá la página.",
 } as const;
 
