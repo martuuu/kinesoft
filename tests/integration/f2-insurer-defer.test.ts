@@ -18,7 +18,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { getCopagoPayerSuggestion, setBookingCopagoPayer } from "@/lib/booking-insurer-defer";
+import { getCopagoPayerSuggestion, setBookingCopagoPayer, setBookingInsurerPaidAmount } from "@/lib/booking-insurer-defer";
 import { COPAGO_PAYER_AUDIT, COPAGO_PAYER_COPY } from "@/lib/booking-insurer-defer-logic";
 import { setBookingCopagoPaid, setBookingInsurerPaid } from "@/lib/bookings";
 import { COLLECT_COPY } from "@/lib/booking-collect";
@@ -420,7 +420,11 @@ describe.skipIf(!RUN)("[F2] «Lo paga la obra social» (server)", () => {
       // Facturación (Titular) confirma la OS: entra el arancel por la fuente `insurer`, el copago sigue en 0.
       asUser(W.T.userId);
       const fresh = await row(b.id);
-      expect(await setBookingInsurerPaid(b.id, true, v(fresh.updatedAt))).toMatchObject({ ok: true });
+      // BC3 4B (W1-REV-1): un turno «A cargo de la OS» se confirma con el monto (el toggle viejo lo rechaza). La OS pagó el
+      // arancel; la diferencia (el copago que tomó) no se cobra al paciente (`collectDifferenceCents: null`).
+      expect(
+        await setBookingInsurerPaidAmount(b.id, { paidCents: FEE, collectDifferenceCents: null }, v(fresh.updatedAt), key())
+      ).toMatchObject({ ok: true });
       expect(await money(W)).toEqual({ manual: 0, online: 0, insurer: FEE });
       expect((await facturacionOf(W)).summary).toMatchObject({ pendingCents: 0, copagoPaidCents: 0, osPaidCents: FEE });
       expect((await portalOf(W)).totals.pendingCents).toBe(0);
@@ -438,7 +442,8 @@ describe.skipIf(!RUN)("[F2] «Lo paga la obra social» (server)", () => {
       const d = await setBookingCopagoPayer(b.id, INSURER, v(b.updatedAt), key());
       if (!d.ok) throw new Error(d.error);
       asUser(W.T.userId);
-      const os = await setBookingInsurerPaid(b.id, true, d.data.updatedAt);
+      // BC3 4B (W1-REV-1): con la marca de 4B se confirma con el monto (el toggle viejo lo rechaza).
+      const os = await setBookingInsurerPaidAmount(b.id, { paidCents: FEE, collectDifferenceCents: null }, d.data.updatedAt, key());
       if (!os.ok) throw new Error(os.error);
       const osAt = (await row(b.id)).insurerPaidAt;
       expect(osAt).toBeInstanceOf(Date);
@@ -446,7 +451,7 @@ describe.skipIf(!RUN)("[F2] «Lo paga la obra social» (server)", () => {
       // Llegó la liquidación y la OS pagó menos: la recepción carga la diferencia (P3 = a). Con la OS ya confirmada.
       asUser(W.secretaria.userId);
       expect(await getCopagoPayerSuggestion(b.id)).toEqual({ ok: true, data: { suggestedCents: COPAGO } });
-      const back = await setBookingCopagoPayer(b.id, { to: "patient", amountCents: X }, v(os.data.updatedAt), key());
+      const back = await setBookingCopagoPayer(b.id, { to: "patient", amountCents: X }, os.data.updatedAt, key());
       expect(back).toMatchObject({ ok: true, data: { copagoCents: X, replayed: false } });
       if (!back.ok) return;
       const owed = await row(b.id);

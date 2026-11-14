@@ -237,7 +237,12 @@ export async function listPortalPatients(userId: string): Promise<PortalPatientR
 export const PORTAL_CONTEXT_MODULES = ["planes", "ejercicios", "turneroPublico"] as const satisfies readonly TenantModule[];
 export type PortalContextModule = (typeof PORTAL_CONTEXT_MODULES)[number];
 
-/** `BookingPaymentPolicy.mode` (sin fila = OFF, como `loadPublicChargeContext`). */
+/**
+ * ¿El consultorio cobra seña online? Desde BC3 (C-AUS1, decisión 33) la seña es del profesional y hereda en bloque del
+ * consultorio (`effectiveBookingPolicy`): «hay cobro» = algún modo EFECTIVO ≠ OFF (`anyDepositCharges`). El valor es el
+ * modo del consultorio si alguno cobra con él; si el consultorio está en OFF y algún profesional cobra con el suyo, el
+ * más fuerte de esos (REQUIRED > OPTIONAL); si nadie cobra, OFF. Los consumidores solo preguntan `!== "OFF"`.
+ */
 export type PortalPolicyMode = "OFF" | "OPTIONAL" | "REQUIRED";
 
 /**
@@ -379,14 +384,15 @@ function brandOf(t: BrandTenantRow, now: Date) {
  * proteger y es igual para todos los pacientes del consultorio.
  *
  * Hasta 3 sentencias en paralelo (tenant, política y, con Mercado Pago prendido, una cuenta ACTIVE); con
- * `MP_CONNECT_MODE` apagado no se busca la cuenta.
+ * `MP_CONNECT_MODE` apagado no se busca la cuenta. `windows` son los plazos DEL CONSULTORIO (la nota general de la home);
+ * el detalle de cada turno usa los del profesional (`lib/portal-bookings-internal.ts`, C-AUS1).
  */
 export async function loadPortalClinicContext(tenantId: string): Promise<PortalClinicContext | null> {
   if (!tenantId) return null;
   const mpOn = mpConnectMode() !== "off";
   const [t, policy, account] = await Promise.all([
     prisma.tenant.findUnique({ where: { id: tenantId }, select: CONTEXT_TENANT_SELECT }),
-    prisma.bookingPaymentPolicy.findUnique({ where: { tenantId }, select: { mode: true, planPaymentMode: true } }),
+    loadPortalPaymentMode(tenantId),
     mpOn
       ? prisma.mpAccount.findFirst({ where: { tenantId, status: "ACTIVE" }, select: { id: true } })
       : Promise.resolve(null),
@@ -406,14 +412,44 @@ export async function loadPortalClinicContext(tenantId: string): Promise<PortalC
     },
     dayReminderHour: normalizeDayReminderHour(t.patientDayReminderHour),
     payments: {
-      policyMode: asPolicyMode(policy?.mode),
-      planPaymentMode: asPlanPaymentMode(policy?.planPaymentMode) ?? "PER_BOOKING",
+      policyMode: policy.mode,
+      planPaymentMode: asPlanPaymentMode(policy.planPaymentMode) ?? "PER_BOOKING",
       mpConnected: mpOn && !!account,
     },
     modules: brand.modules,
     bookingOpen: brand.bookingOpen,
     surfacesOpen: brand.surfacesOpen,
   };
+}
+
+/**
+ * BC3 C-AUS1 · «¿hay cobro online?» del consultorio con la seña por profesional, en UNA sentencia (reemplaza a la lectura
+ * de `BookingPaymentPolicy`: +0 para `[PP-ID16]`). Misma herencia que `effectiveBookingPolicy` (la seña del profesional EN
+ * BLOQUE si `PractitionerBookingPolicy.depositMode` no es NULL; si no, la del consultorio; sin fila = OFF) y misma regla que
+ * `anyDepositCharges` (consultorio sin profesionales = el modo del consultorio). `tenantId` a mano en cada WHERE (canal
+ * service). Ver `PortalPolicyMode`.
+ */
+async function loadPortalPaymentMode(tenantId: string): Promise<{ mode: PortalPolicyMode; planPaymentMode: string | null }> {
+  const rows = await prisma.$queryRaw<{ clinicMode: string | null; planPaymentMode: string | null; pros: number; clinicCharges: boolean; ownMax: number | null }[]>`
+    SELECT bpp."mode"::text AS "clinicMode", bpp."planPaymentMode"::text AS "planPaymentMode",
+           (SELECT COUNT(*)::int FROM "Practitioner" p WHERE p."tenantId" = ${tenantId}) AS "pros",
+           EXISTS (
+             SELECT 1 FROM "Practitioner" p
+              LEFT JOIN "PractitionerBookingPolicy" o ON o."practitionerId" = p."id" AND o."tenantId" = p."tenantId"
+              WHERE p."tenantId" = ${tenantId} AND o."depositMode" IS NULL
+           ) AS "clinicCharges",
+           (SELECT MAX(CASE o."depositMode" WHEN 'REQUIRED' THEN 2 WHEN 'OPTIONAL' THEN 1 ELSE 0 END)::int
+              FROM "PractitionerBookingPolicy" o
+              JOIN "Practitioner" p ON p."id" = o."practitionerId" AND p."tenantId" = o."tenantId"
+             WHERE o."tenantId" = ${tenantId} AND o."depositMode" IS NOT NULL) AS "ownMax"
+      FROM (SELECT 1) one
+      LEFT JOIN "BookingPaymentPolicy" bpp ON bpp."tenantId" = ${tenantId}`;
+  const r = rows[0];
+  const clinic = asPolicyMode(r?.clinicMode);
+  // Con el modo del consultorio cobra quien no tiene seña propia (o todos, si no hay profesionales).
+  const clinicApplies = clinic !== "OFF" && (!r || r.pros === 0 || r.clinicCharges);
+  const own: PortalPolicyMode = r?.ownMax === 2 ? "REQUIRED" : r?.ownMax === 1 ? "OPTIONAL" : "OFF";
+  return { mode: clinicApplies ? clinic : own, planPaymentMode: r?.planPaymentMode ?? null };
 }
 
 // ── Hub (Inicio y Consultorios, D-PP-16) ─────────────────────────────────────────────────────────────────────────

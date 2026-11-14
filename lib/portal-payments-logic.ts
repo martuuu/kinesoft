@@ -128,16 +128,24 @@ export function portalBookingIdempotencyKey(bookingId: string, purpose: PortalPa
 
 /**
  * Lee una key del portal (Cobros: «Link de pago · desde el portal»; el reuso por propósito). Turno:
- * `portal:<bookingId>:<DEPOSIT|REST>:<uuid>`; plan: `portal:plan:<programId>:<uuid>` (`planPaymentIdempotencyKey`).
+ * `portal:<bookingId>:<DEPOSIT|REST>:<uuid>`; plan: `portal:plan:<programId>:<uuid>` (`planPaymentIdempotencyKey`);
+ * cargo por ausencia (BC3): `portal:fee:<feeId>:<uuid>` (`portalFeeIdempotencyKey`).
  * Un cuid nunca es «plan», así que no hay ambigüedad. Cualquier otra cosa (staff `link:`, turnero `pub:`) → null.
  */
 export function parsePortalChargeKey(
   key: string | null | undefined
-): { via: "portal"; bookingId: string; purpose: PortalPayPurpose } | { via: "portal"; programId: string } | null {
+):
+  | { via: "portal"; bookingId: string; purpose: PortalPayPurpose }
+  | { via: "portal"; programId: string }
+  | { via: "portal"; feeId: string }
+  | null {
   if (!key || !key.startsWith("portal:")) return null;
   const parts = key.split(":");
   if (parts.length !== 4 || !UUID_RE.test(parts[3])) return null;
   if (parts[1] === "plan") return ID_RE.test(parts[2]) ? { via: "portal", programId: parts[2] } : null;
+  // BC3 (C-AUS8, AUS-P): «Pagar» de un cargo por ausencia desde el estado de cuenta, `portal:fee:<feeId>:<uuid>`. Un cuid
+  // nunca es «fee» (como «plan»): sin ambigüedad con un turno.
+  if (parts[1] === "fee") return ID_RE.test(parts[2]) ? { via: "portal", feeId: parts[2] } : null;
   if (!ID_RE.test(parts[1]) || (parts[2] !== "DEPOSIT" && parts[2] !== "REST")) return null;
   return { via: "portal", bookingId: parts[1], purpose: parts[2] };
 }
@@ -339,3 +347,125 @@ export const PORTAL_PAY_COPY = {
   /** Cobros (staff): el origen de un link creado por el paciente (C-PP-M1). */
   fromPortal: "Link de pago · desde el portal",
 } as const satisfies { unavailable: Record<PortalPayUnavailable, string>; [k: string]: unknown };
+
+// ── BC3 · «Pagar» un cargo por ausencia desde el estado de cuenta (C-AUS8, AUS-P) ───────────────────────────────────
+
+/**
+ * Mínimo que se cobra online por un cargo = `BOOKING_FEE_MIN_CENTS` ($1, D-AUS-12: una diferencia menor se cobra en el
+ * consultorio). Copia del literal y no import: `lib/booking-fees-types.ts` trae zod, y este módulo lo leen Cobros y
+ * `/pagar` (cliente) por `parsePortalChargeKey`. La paridad la fija `[AUS-P2]`.
+ */
+export const PORTAL_FEE_MIN_CENTS = 100;
+
+/** Por qué el portal no ofrece «Pagar» un cargo. */
+export type PortalFeePayUnavailable =
+  | "not-yours"
+  | "not-pending"
+  | "nothing-due"
+  | "off"
+  | "no-online"
+  | "no-account"
+  | "in-flight";
+
+/** Un link VIVO (ACTIVE o AUTHORIZED) del cargo (`OnlineCharge.feeId` = este; único parcial de M33: a lo sumo uno). */
+export type PortalFeeChargeFacts = {
+  id: string;
+  status: string;
+  idempotencyKey: string | null;
+  amountCents: number;
+  expiresAt: Date;
+};
+
+export type PortalFeePaymentInput = {
+  now: Date;
+  /** `mpConnectMode()` (o «off» con el consultorio suspendido, BO2-D). */
+  connectMode: string;
+  /** Hay cuenta ACTIVE que cobraría: la del profesional del cargo, o la del consultorio con `useClinicAccount`. */
+  accountActive: boolean;
+  /** La ficha del portal (`requirePortalPatient`). */
+  patientId: string;
+  fee: {
+    id: string;
+    patientId: string;
+    status: string;
+    /** `feeOwedCents` (AUS-K) del server: PENDING = monto − lo descontado de lo pagado; si no, 0. */
+    owedCents: number;
+    /** «Cobrar por Mercado Pago» de la versión de la regla que generó el cargo (`BookingFee.ruleId`). */
+    chargeViaMp: boolean;
+  };
+  charges: readonly PortalFeeChargeFacts[];
+};
+
+/**
+ * - `reuse`: devolver el `/pagar` de ese link (el automático o el reenvío del staff, o uno del portal con el mismo monto);
+ * - `create`: con el turno y el cargo bloqueados, anular `cancelChargeIds` (motivo `manual`, E10) y crear el nuevo.
+ */
+export type PortalFeeLinkAction =
+  | { action: "reuse"; chargeId: string; by: "staff" | "portal" }
+  | { action: "create"; cancelChargeIds: string[] };
+
+export type PortalFeePayment =
+  | { kind: "unavailable"; reason: PortalFeePayUnavailable }
+  | { kind: "payable"; amountCents: number; link: PortalFeeLinkAction };
+
+/**
+ * `portal:fee:<feeId>:<uuid de la hoja>` (C-AUS8, literal; = `portalFeeLinkIdempotencyKey` de AUS-K, que no valida).
+ * 11 + 40 + 1 + 36 = 88 ≤ 120 (CHECK de M18). Un id o un uuid sin forma tira: una key con «:» de más se leería como otra.
+ */
+export function portalFeeIdempotencyKey(feeId: string, sheetUuid: string): string {
+  if (!ID_RE.test(feeId)) throw new RangeError("portalFeeIdempotencyKey: feeId inválido");
+  if (!UUID_RE.test(sheetUuid)) throw new RangeError("portalFeeIdempotencyKey: uuid inválido");
+  return `portal:fee:${feeId}:${sheetUuid}`;
+}
+
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
+ * ¿Se puede pagar este cargo desde el portal y con qué link? El server la llama DENTRO de la tx con el turno y el cargo
+ * bloqueados (C-AUS6: Booking → BookingFee → OnlineCharge), con el monto que devuelve y nunca con uno del cliente.
+ *
+ * Gates, en orden: de la ficha (`not-yours`, antes que nada que hable del consultorio) → PENDING (`not-pending`) → debe
+ * ≥ $1 (`nothing-due`: menos se cobra en el consultorio, D-AUS-12) → MP prendido (`off`) → la regla cobra por MP
+ * (`no-online`) → cuenta ACTIVE (`no-account`) → nada AUTHORIZED (`in-flight`).
+ * Link (molde de `portalLinkAction`): el link vivo del STAFF fresco se reusa tal cual (lo armó el consultorio); uno del
+ * PORTAL fresco con el mismo monto, también; un ACTIVE vencido por reloj o del portal con otro monto se anula y se crea.
+ */
+export function decidePortalFeePayment(i: PortalFeePaymentInput): PortalFeePayment {
+  const f = i.fee;
+  if (f.patientId !== i.patientId) return { kind: "unavailable", reason: "not-yours" };
+  if (f.status !== "PENDING") return { kind: "unavailable", reason: "not-pending" };
+  const owed = Number.isSafeInteger(f.owedCents) ? f.owedCents : 0;
+  if (owed < PORTAL_FEE_MIN_CENTS) return { kind: "unavailable", reason: "nothing-due" };
+  if (i.connectMode === "off") return { kind: "unavailable", reason: "off" };
+  if (!f.chargeViaMp) return { kind: "unavailable", reason: "no-online" };
+  if (!i.accountActive) return { kind: "unavailable", reason: "no-account" };
+  if (i.charges.some((c) => c.status === "AUTHORIZED")) return { kind: "unavailable", reason: "in-flight" };
+
+  const live = i.charges.filter((c) => c.status === "ACTIVE").sort(byId);
+  const fresh = live.filter((c) => c.expiresAt.getTime() > i.now.getTime());
+  const staff = fresh.find((c) => parsePortalChargeKey(c.idempotencyKey) == null);
+  if (staff) return { kind: "payable", amountCents: staff.amountCents, link: { action: "reuse", chargeId: staff.id, by: "staff" } };
+  const same = fresh.find((c) => c.amountCents === owed);
+  if (same) return { kind: "payable", amountCents: owed, link: { action: "reuse", chargeId: same.id, by: "portal" } };
+  return { kind: "payable", amountCents: owed, link: { action: "create", cancelChargeIds: live.map((c) => c.id) } };
+}
+
+/** Copy del cargo en el portal (voseo; sin servicio, profesional ni diagnóstico: C-AUS8). */
+export const PORTAL_FEE_COPY = {
+  pay: "Pagar el cargo",
+  unavailable: {
+    "not-yours": "Cargo no encontrado.",
+    "not-pending": "Este cargo no tiene nada para pagar.",
+    "nothing-due": "Este cargo lo pagás en el consultorio.",
+    off: PORTAL_PAY_COPY.unavailable.off,
+    "no-online": "Este cargo lo pagás en el consultorio.",
+    "no-account": "Este cargo no se puede pagar online: lo pagás en el consultorio.",
+    "in-flight": PAYMENT_LINK_COPY.inFlight,
+  },
+  /** Estado de cada cargo en «Cargos» del estado de cuenta. */
+  status: {
+    pending: "Pendiente",
+    paid: "Pagado",
+    prepaid: "Se descontó de lo que pagaste",
+  },
+} as const satisfies { unavailable: Record<PortalFeePayUnavailable, string>; [k: string]: unknown };

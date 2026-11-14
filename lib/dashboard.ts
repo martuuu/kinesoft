@@ -60,7 +60,13 @@ import {
 } from "@/lib/dashboard-revenue";
 import type { ActionResult } from "@/lib/validation";
 import { Prisma } from "@prisma/client";
-import { manualCollectedNetCentsSql, manualCollectedWhereSql, onlineChargeRowSql } from "@/lib/caja-collected-sql";
+import {
+  manualFeeCollectedItemsSql,
+  insurerCollectedCentsSql,
+  manualCollectedNetCentsSql,
+  manualCollectedWhereSql,
+  onlineChargeRowSql,
+} from "@/lib/caja-collected-sql";
 import { dayWindow } from "@/lib/availability/day";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 import { cajaScopeFor, cashTodayFrom } from "@/lib/caja-logic";
@@ -931,12 +937,14 @@ function cashTodayForDesk(ledger: { groups: readonly CollectedGroup[]; plan: Pla
  *
  *   Las tres van en UNA sentencia (C-TP11; antes dos `aggregate`): sumar la
  *   fuente online no podía costar una sentencia más (`pf2-dashboard-budget`).
- *   - Obra social (aparte): turnos con `insurerPaidAt` en el período × el
- *     arancel (`Insurer.fixedFeeCents`) de la cobertura vigente del paciente
- *     (la última por id, como `resolvePatientBilling` y la tab Facturación).
- *     El arancel se resuelve al leer (no es una columna del turno: P11, arancel
- *     retroactivo, sigue abierto). Se agrupa por paciente para no traer un
- *     turno por fila: 2 consultas acotadas por pacientes distintos.
+ *   - Cargos por ausencia cobrados a mano (BC3, C-AUS5): la rama única de
+ *     `lib/caja-collected-sql.ts`, sumada a «a mano» (ver abajo).
+ *   - Obra social (BC3, C-4B; antes 2 consultas Prisma aparte): turnos con
+ *     `insurerPaidAt` en el período × lo que pagó la OS (`insurerPaidCents`)
+ *     o, si es NULL, el arancel (`Insurer.fixedFeeCents`) de la cobertura
+ *     vigente del paciente (la última por id, como `resolvePatientBilling` y la
+ *     tab Facturación) resuelto al leer (P11, D-4B-8). Mismo fragmento que Caja
+ *     y Reportes, en la MISMA sentencia.
  */
 // Gate de SR (SRZ): antes cada período abría 3 `runWithRls` en paralelo y
 // `loadRevenue` pedía 2 períodos = 6 transacciones interactivas por llamada.
@@ -955,7 +963,6 @@ async function revenueAmountsInTx(
   practitionerId: string | null
 ): Promise<RevenueAmounts> {
   // `tenantId` a mano SIEMPRE; el profesional se suma encima, nunca lo reemplaza.
-  const own = practitionerId ? { practitionerId } : {};
   // C-TP11 literal (enmienda TP-ZF1 M1: una seña reintegrada DESPUÉS del cobro a mano se sigue restando del manual —
   // la recepción cobró solo el resto y la seña ya salió de MP al reintegrarse; antes el manual volvía al copago entero y
   // Ingresos contaba de más). CF5 (M26, sesión EFF): el LATERAL va por el turno y el efecto EFECTIVOS del cobro
@@ -971,48 +978,39 @@ async function revenueAmountsInTx(
   const $prof = practitionerId;
   const $start = start.toISOString();
   const $end = end.toISOString();
-  const [money] = await tx.$queryRaw<{ legacyMp: number; onlineMp: number; manualNet: number }[]>`
+  const S = Prisma.sql`(${$start}::timestamptz AT TIME ZONE 'UTC')`;
+  const E = Prisma.sql`(${$end}::timestamptz AT TIME ZONE 'UTC')`;
+  // BC3 [AUS-$] (C-AUS5): el cargo por ausencia cobrado A MANO es la rama `manualFeeCollectedItemsSql`, la MISMA que
+  // interpolan Caja y Reportes (fila = el profesional del cargo, por `paidAt`, neta de la seña aplicada); suma en
+  // «a mano». El cobrado por MP ya está en `onlineMp` (su link es un `OnlineCharge` PAID). C-4B [AUS-4B6]: la OS pasa de
+  // Prisma (`groupBy` + `coverage.findMany`: no veía `insurerPaidCents`) a esta misma sentencia con
+  // `insurerCollectedCentsSql` = `COALESCE(insurerPaidCents, arancel resuelto al leer)`, el fragmento de Caja y Reportes
+  // (−1/−2 sentencias por período; sin OS, `withInsurer` false, la subconsulta ni se evalúa). `::bigint` + `Number`:
+  // un `sum()::int` se desbordaba en $21,4 M por período (molde de `collectedLedgerInTx`).
+  const [money] = await tx.$queryRaw<
+    { legacyMp: bigint | number; onlineMp: bigint | number; manualNet: bigint | number; feeManual: bigint | number; insurer: bigint | number }[]
+  >`
     SELECT
       COALESCE((SELECT sum(p."amountCents") FROM "Payment" p JOIN "Booking" b ON b."id" = p."bookingId"
          WHERE b."tenantId" = ${$t} AND (${$prof}::text IS NULL OR b."practitionerId" = ${$prof}) AND p."status" = 'PAID'
-           AND p."createdAt" >= (${$start}::timestamptz AT TIME ZONE 'UTC') AND p."createdAt" < (${$end}::timestamptz AT TIME ZONE 'UTC')), 0)::int AS "legacyMp",
+           AND p."createdAt" >= ${S} AND p."createdAt" < ${E}), 0)::bigint AS "legacyMp",
       COALESCE((SELECT sum(c."amountCents") FROM "OnlineCharge" c
          JOIN "MpAccount" ma ON ma."id" = c."mpAccountId" AND ma."tenantId" = c."tenantId"
          WHERE c."tenantId" = ${$t} AND (${$prof}::text IS NULL OR ${onlineChargeRowSql("c", "ma")} = ${$prof}) AND c."status" = 'PAID'
-           AND c."approvedAt" >= (${$start}::timestamptz AT TIME ZONE 'UTC') AND c."approvedAt" < (${$end}::timestamptz AT TIME ZONE 'UTC')), 0)::int AS "onlineMp",
+           AND c."approvedAt" >= ${S} AND c."approvedAt" < ${E}), 0)::bigint AS "onlineMp",
       COALESCE((SELECT sum(${manualCollectedNetCentsSql("b")}) FROM "Booking" b
          WHERE b."tenantId" = ${$t} AND (${$prof}::text IS NULL OR b."practitionerId" = ${$prof})
-           AND b."copagoPaidAt" >= (${$start}::timestamptz AT TIME ZONE 'UTC') AND b."copagoPaidAt" < (${$end}::timestamptz AT TIME ZONE 'UTC')
-           AND ${manualCollectedWhereSql("b")}), 0)::int AS "manualNet"`;
-  let insurerCents = 0;
-  if (withInsurer) {
-    const perPatient = await tx.booking.groupBy({
-      by: ["patientId"],
-      where: { tenantId, ...own, patientId: { not: null }, insurerPaidAt: { gte: start, lt: end } },
-      _count: { _all: true },
-    });
-    if (perPatient.length > 0) {
-      const coverages = await tx.coverage.findMany({
-        where: {
-          patientId: { in: perPatient.map((r) => r.patientId!) },
-          patient: { tenantId },
-        },
-        orderBy: { id: "desc" },
-        select: { patientId: true, insurerRef: { select: { fixedFeeCents: true, isParticular: true } } },
-      });
-      const fee = new Map<string, number>();
-      for (const c of coverages) {
-        if (fee.has(c.patientId)) continue; // la primera = la de id mayor = la vigente
-        // Particular / texto libre: ninguna OS paga (cuenta como privado).
-        fee.set(c.patientId, c.insurerRef && !c.insurerRef.isParticular ? c.insurerRef.fixedFeeCents : 0);
-      }
-      insurerCents = perPatient.reduce((acc, r) => acc + r._count._all * (fee.get(r.patientId!) ?? 0), 0);
-    }
-  }
+           AND b."copagoPaidAt" >= ${S} AND b."copagoPaidAt" < ${E}
+           AND ${manualCollectedWhereSql("b")}), 0)::bigint AS "manualNet",
+      COALESCE((SELECT sum(fm."cents") FROM ${manualFeeCollectedItemsSql($t, S, E)} fm
+         WHERE (${$prof}::text IS NULL OR fm."pid" = ${$prof})), 0)::bigint AS "feeManual",
+      COALESCE((SELECT sum(${insurerCollectedCentsSql("b", $t)}) FROM "Booking" b
+         WHERE ${withInsurer}::boolean AND b."tenantId" = ${$t} AND (${$prof}::text IS NULL OR b."practitionerId" = ${$prof})
+           AND b."patientId" IS NOT NULL AND b."insurerPaidAt" >= ${S} AND b."insurerPaidAt" < ${E}), 0)::bigint AS "insurer"`;
   return {
-    mpCents: (money?.legacyMp ?? 0) + (money?.onlineMp ?? 0),
-    manualCents: money?.manualNet ?? 0,
-    insurerCents,
+    mpCents: Number(money?.legacyMp ?? 0) + Number(money?.onlineMp ?? 0),
+    manualCents: Number(money?.manualNet ?? 0) + Number(money?.feeManual ?? 0),
+    insurerCents: Number(money?.insurer ?? 0),
   };
 }
 

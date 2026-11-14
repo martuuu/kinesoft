@@ -160,7 +160,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
 
   // ── la pregunta (feePrompt) ─────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[AUS-BK1] marcar Ausente con multa y sin decisión → `feePrompt` con la cotización, 0 filas tocadas", async () => {
+  it("[AUS-BK1] marcar Ausente con multa y sin decisión → `feePrompt` con la cotización, 0 filas tocadas", async () => {
     const b = await seed();
     const before = await untouched(b.id);
     asUser(T.userId);
@@ -169,7 +169,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
     expect(await untouched(b.id)).toEqual(before);
   });
 
-  it.fails("[AUS-BK2] cancelar TARDE (dentro de las 24 h del plazo efectivo) → `feePrompt` LATE_CANCEL, sin escribir", async () => {
+  it("[AUS-BK2] cancelar TARDE (dentro de las 24 h del plazo efectivo) → `feePrompt` LATE_CANCEL, sin escribir", async () => {
     const b = await seed({ inMs: 2 * HOUR });
     const before = await untouched(b.id);
     asUser(T.userId);
@@ -178,7 +178,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
     expect(await untouched(b.id)).toEqual(before);
   });
 
-  it.fails("[AUS-BK3] la Secretaria contesta «Cobrar»: NO_SHOW + cargo PENDING de origen STAFF + audit sin PHI", async () => {
+  it("[AUS-BK3] la Secretaria contesta «Cobrar»: NO_SHOW + cargo PENDING de origen STAFF + audit sin PHI", async () => {
     const b = await seed();
     asUser(assistant.userId);
     const r = await setBookingStatus(b.id, "NO_SHOW", v(b.updatedAt), withFee({ decision: "charge", quoteCents: FEE }));
@@ -205,7 +205,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
     expect(JSON.stringify(a[0].payload)).not.toMatch(/Ana|Pérez|Kine|Sesión/);
   });
 
-  it.fails("[AUS-BK4] «No cobrar» (o cerrar el diálogo): NO_SHOW sin cargo + audit `booking_fee.skip`", async () => {
+  it("[AUS-BK4] «No cobrar» (o cerrar el diálogo): NO_SHOW sin cargo + audit `booking_fee.skip`", async () => {
     const b = await seed();
     asUser(T.userId);
     const r = await setBookingStatus(b.id, "NO_SHOW", v(b.updatedAt), withFee({ decision: "skip", quoteCents: FEE }));
@@ -215,7 +215,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
     expect(await audits(b.id, "booking_fee.skip")).toHaveLength(1);
   });
 
-  it.fails("[AUS-BK5] la cotización cambió entre la pregunta y la respuesta → vuelve a preguntar, sin escribir", async () => {
+  it("[AUS-BK5] la cotización cambió entre la pregunta y la respuesta → vuelve a preguntar, sin escribir", async () => {
     const b = await seed();
     const before = await untouched(b.id);
     asUser(T.userId);
@@ -224,7 +224,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
     expect(await untouched(b.id)).toEqual(before);
   });
 
-  it.fails("[AUS-BK6] cancelar a tiempo y el invitado no preguntan; el rastro queda STAFF + quién canceló", async () => {
+  it("[AUS-BK6] cancelar a tiempo y el invitado no preguntan; el rastro queda STAFF + quién canceló", async () => {
     asUser(T.userId);
     const onTime = await seed({ inMs: 5 * DAY });
     const r = await setBookingStatus(onTime.id, "CANCELLED", v(onTime.updatedAt));
@@ -240,7 +240,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
 
   // ── reactivar (C-AUS7) ──────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[AUS-BK7] reactivar un turno con cargo PENDING lo perdona (`reactivated`) y limpia el rastro", async () => {
+  it("[AUS-BK7] reactivar un turno con cargo PENDING lo perdona (`reactivated`) y limpia el rastro", async () => {
     const b = await closedNoShow();
     const feeId = await insertFee(b.id);
     asUser(T.userId);
@@ -251,7 +251,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
     expect(fee).toMatchObject({ status: "WAIVED", waiveReason: "reactivated", waivedByUserId: T.userId, paidVia: null, paidAt: null });
   });
 
-  it.fails("[AUS-BK8] reactivar con el cargo cobrado a mano → «Anulá el cobro del cargo antes de reactivar», nada cambia", async () => {
+  it("[AUS-BK8] reactivar con el cargo cobrado a mano → «Anulá el cobro del cargo antes de reactivar», nada cambia", async () => {
     const b = await closedNoShow();
     const feeId = await insertFee(b.id, { paid: true });
     asUser(T.userId);
@@ -265,7 +265,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
 
   // ── toggleBilling y deleteBooking (C-AUS9, +0 sentencias) ───────────────────────────────────────────────────────
 
-  it.fails("[AUS-BK9] `toggleBilling` rechaza el copago de un turno con cargo vivo (misma sentencia, +0)", async () => {
+  it("[AUS-BK9] `toggleBilling` rechaza el copago de un turno con cargo vivo (misma sentencia, +0)", async () => {
     const b = await closedNoShow();
     await insertFee(b.id);
     asUser(T.userId);
@@ -276,7 +276,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
     expect((await row(b.id)).paymentStatus).toBe("UNPAID");
   });
 
-  it.fails("[AUS-BK10] `deleteBooking` con cargo → `has-fee` legible (no 500), en la MISMA sentencia que los cobros (+0)", async () => {
+  it("[AUS-BK10] `deleteBooking` con cargo → `has-fee` legible (no 500), en la MISMA sentencia que los cobros (+0)", async () => {
     asUser(T.userId);
     // Control: un turno con un cobro online sale por `has-online-charge` con N sentencias.
     const ctl = await closedNoShow();
@@ -302,7 +302,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
 
   // ── rastro STAFF y Recepción ────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[AUS-BK11] rastro STAFF: NO_SHOW deja `noShowByUserId` (hora de la base); CANCELLED deja STAFF + quién", async () => {
+  it("[AUS-BK11] rastro STAFF: NO_SHOW deja `noShowByUserId` (hora de la base); CANCELLED deja STAFF + quién", async () => {
     asUser(assistant.userId);
     const b = await seed();
     const r = await setBookingStatus(b.id, "NO_SHOW", v(b.updatedAt), withFee({ decision: "skip", quoteCents: FEE }));
@@ -318,7 +318,7 @@ describe.skipIf(!RUN)("[AUS-BK] la pregunta del cargo al marcar Ausente o cancel
     expect(cx.cancelledAt).toBeInstanceOf(Date);
   });
 
-  it.fails("[AUS-BK12] Recepción «Ausente» sigue el mismo flujo: pregunta, «Cobrar» crea el cargo y estampa quién", async () => {
+  it("[AUS-BK12] Recepción «Ausente» sigue el mismo flujo: pregunta, «Cobrar» crea el cargo y estampa quién", async () => {
     const b = await seed();
     const before = await untouched(b.id);
     asUser(assistant.userId);

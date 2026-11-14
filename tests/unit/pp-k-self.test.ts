@@ -79,6 +79,9 @@ function cancelIn(over: Partial<CancelModeInput> = {}, money: Partial<CancelMode
     rescheduledOutsideCancelWindow: false,
     patientCancelRequestedAt: null,
     patientReplyFor: null,
+    // BC3 C-AUS4 (AUS-PORT): sin pérdida calculada, la rama tardía es `whatsapp` (sin botón, nada escrito).
+    latePenalty: null,
+    clinicContact: null,
     ...over,
     money: {
       copagoStatus: "UNPAID",
@@ -133,7 +136,8 @@ describe("[PP-K-SELF] ventanas", () => {
       [new Date(borderUtc.getTime() + MIN), false],
     ] as const) {
       expect(isWithinWindow(schedUtc, now, 1440)).toBe(ok);
-      expect(decideCancelMode(cancelIn({ scheduledFor: schedUtc, now })).mode).toBe(ok ? "cancel" : "notify");
+      // BC3 C-AUS4: tarde sin pérdida = `whatsapp` (antes `notify`, que quedó solo para los turnos de plan).
+      expect(decideCancelMode(cancelIn({ scheduledFor: schedUtc, now })).mode).toBe(ok ? "cancel" : "whatsapp");
       expect(decideReschedule(reschedIn({ scheduledFor: schedAr, now, rescheduleMinMinutes: 1440 })).kind).toBe(
         ok ? "allowed" : "contact",
       );
@@ -194,25 +198,26 @@ describe("[PP-K-SELF] decideCancelMode", () => {
     expect(outside.reason).toBe("plan-booking");
   });
 
-  it("[PP-KSELF7] fuera del plazo → notify; nunca reintegra aunque haya seña pagada (C-PP-M4)", () => {
+  it("[PP-KSELF7] fuera del plazo → nunca reintegra aunque haya seña pagada (BC3 C-AUS4: `whatsapp` o `forfeit`, ya no `notify`)", () => {
     const d = decideCancelMode(cancelIn({ now: new Date(CANCEL_BORDER.getTime() + MIN) }, { charges: [charge()] }));
-    expect(d).toEqual({ mode: "notify", reason: "out-of-window", alreadyNotified: false, notifiedAtIso: null });
+    expect(d).toMatchObject({ mode: "whatsapp", reason: "late", rescheduledLate: false, alreadyNotified: false, notifiedAtIso: null });
   });
 
   it("[PP-KSELF8] ya avisó para ESTE horario; un aviso de otro horario (turno movido) no cuenta", () => {
     const at = ar("2026-11-11T09:41:00");
     const now = new Date(CANCEL_BORDER.getTime() + 10 * MIN);
     const same = decideCancelMode(cancelIn({ now, patientCancelRequestedAt: at, patientReplyFor: SCHED }));
-    expect(same).toEqual({
-      mode: "notify",
-      reason: "out-of-window",
+    // BC3 C-AUS4: el suelto tarde es `whatsapp`; «ya avisó» viaja igual que en `notify`.
+    expect(same).toMatchObject({
+      mode: "whatsapp",
+      reason: "late",
       alreadyNotified: true,
       notifiedAtIso: at.toISOString(),
     });
     const moved = decideCancelMode(
       cancelIn({ now, patientCancelRequestedAt: at, patientReplyFor: ar("2026-11-10T10:30:00") }),
     );
-    expect(moved).toMatchObject({ mode: "notify", alreadyNotified: false, notifiedAtIso: null });
+    expect(moved).toMatchObject({ mode: "whatsapp", alreadyNotified: false, notifiedAtIso: null });
     const noReplyFor = decideCancelMode(cancelIn({ now, patientCancelRequestedAt: at, patientReplyFor: null }));
     expect(noReplyFor).toMatchObject({ alreadyNotified: false });
   });
@@ -354,7 +359,9 @@ describe("[PP-K-SELF] decideCancelMode", () => {
   it("[PP-KSELF15] los bloqueos de plata no aplican fuera del plazo ni en turnos de plan (no se cancela igual)", () => {
     const money = { insurerPaidAt: ar("2026-11-01T12:00:00"), charges: [charge({ status: "AUTHORIZED" })] };
     expect(decideCancelMode(cancelIn({ isPlanBooking: true }, money)).mode).toBe("notify");
-    expect(decideCancelMode(cancelIn({ now: new Date(CANCEL_BORDER.getTime() + MIN) }, money)).mode).toBe("notify");
+    // BC3 C-AUS4: tarde sin pérdida = `whatsapp` (no escribe nada: los bloqueos no lo cambian). Con pérdida (`forfeit`)
+    // los bloqueos sí mandan al consultorio: `[AUS-PTK3]`.
+    expect(decideCancelMode(cancelIn({ now: new Date(CANCEL_BORDER.getTime() + MIN) }, money)).mode).toBe("whatsapp");
   });
 });
 
@@ -558,13 +565,14 @@ describe("[PP-K-SELF] copy", () => {
         text: "Ya pasó el plazo para cambiar este turno online: Kine Palermo lo permite hasta 12 h antes. Si no podés venir, avisales.",
       },
     ]);
-    // Cancelar ya no, cambiar todavía sí (plazo de cancelar más largo que el de reprogramar).
+    // Cancelar ya no, cambiar todavía sí (plazo de cancelar más largo que el de reprogramar). BC3 C-AUS4: el suelto
+    // tarde es `whatsapp` («escribile al consultorio», ya no «avisales»).
     const mid = new Date(CANCEL_BORDER.getTime() + MIN);
     const half = buildSelfServiceState(cancelIn({ now: mid }), reschedIn({ now: mid }));
     expect(selfServiceNotes(half, { ...ctx, now: mid, isPlanBooking: false })).toEqual([
       {
         tone: "warn",
-        text: "Ya pasó el plazo para cancelar este turno online: Kine Palermo lo permite hasta 24 h antes. Todavía podés cambiarlo hasta 12 h antes; si no podés venir, avisales.",
+        text: "Podés cambiarlo hasta 12 h antes. Ya pasó el plazo para cancelar este turno online: Kine Palermo lo permite hasta 24 h antes. Si no podés venir, escribile al consultorio.",
       },
     ]);
     // Plazos apagados.
@@ -615,6 +623,7 @@ describe("[PP-K-SELF] copy", () => {
         "SELF_SERVICE_COPY",
         "cancelContactNote",
         "cancelSheetBody",
+        "lateCancelNote",
         "momentLabel",
         "notifiedNote",
         "notifySheetBody",
@@ -669,13 +678,14 @@ describe("[PP-W1-FIX] reprogramar no saltea el plazo de cancelar (A1) y «Llegó
     const moved = plus(10 * 24 * HOUR);
     const later = plus(HOUR);
     expect(flag(audits, 1440)).toBe(true);
-    // 3. Intentar cancelar: sin el flag era `refund` (el bug); con el flag, `notify` con motivo propio.
+    // 3. Intentar cancelar: sin el flag era `refund` (el bug); con el flag, tarde (BC3 C-AUS4: «reprogramado tarde = tarde»,
+    //    `whatsapp` sin pérdida calculada / `forfeit` con ella; ya no `notify`), con `rescheduledLate` que dice por qué.
     const money = { charges: [charge()] };
     expect(decideCancelMode(cancelIn({ scheduledFor: moved, now: later }, money)).mode).toBe("refund");
     const d = decideCancelMode(cancelIn({ scheduledFor: moved, now: later, rescheduledOutsideCancelWindow: true }, money));
-    expect(d).toEqual({ mode: "notify", reason: "rescheduled-late", alreadyNotified: false, notifiedAtIso: null });
-    // Sin plata tampoco se cancela solo (lo que sería `cancel` también pasa a `notify`).
-    expect(decideCancelMode(cancelIn({ scheduledFor: moved, now: later, rescheduledOutsideCancelWindow: true })).mode).toBe("notify");
+    expect(d).toMatchObject({ mode: "whatsapp", reason: "late", rescheduledLate: true, alreadyNotified: false, notifiedAtIso: null });
+    // Sin plata tampoco se cancela solo (lo que sería `cancel` también pasa a la rama tardía).
+    expect(decideCancelMode(cancelIn({ scheduledFor: moved, now: later, rescheduledOutsideCancelWindow: true })).mode).toBe("whatsapp");
     // Copy: lo dice con voseo y manda a avisar.
     const s = buildSelfServiceState(
       cancelIn({ scheduledFor: moved, now: later, rescheduledOutsideCancelWindow: true }, money),
@@ -685,7 +695,7 @@ describe("[PP-W1-FIX] reprogramar no saltea el plazo de cancelar (A1) y «Llegó
     expect(notes).toHaveLength(1);
     expect(notes[0].tone).toBe("warn");
     expect(notes[0].text).toMatch(/cambiaste este turno cuando ya había pasado el plazo para cancelar/);
-    expect(notes[0].text).toMatch(/avisale al consultorio\.$/);
+    expect(notes[0].text).toMatch(/escribile al consultorio\.$/); // BC3 C-AUS4: `whatsapp`
     expect(s.needsClinicContact).toBe(true);
   });
 
@@ -717,7 +727,7 @@ describe("[PP-W1-FIX] reprogramar no saltea el plazo de cancelar (A1) y «Llegó
     expect(flag([{ fromScheduledFor: plus(48 * HOUR), createdAt: null }], 1440)).toBe(true);
     // Un caller que no pasa el flag (JS sin tipos, DTO viejo) no reabre el reintegro: `!== false` es fail-closed.
     const missing = { ...cancelIn({}, { charges: [charge()] }), rescheduledOutsideCancelWindow: undefined as unknown as boolean };
-    expect(decideCancelMode(missing).mode).toBe("notify");
+    expect(decideCancelMode(missing).mode).toBe("whatsapp"); // BC3 C-AUS4: tarde, sin reintegro
   });
 
   it("[PP-W1F4] B5: con «Llegó» (attendingAt) no hay autogestión, aunque el plazo sea 0 y haya seña", () => {

@@ -23,6 +23,10 @@ import { prismaService as prisma } from "@/lib/db";
 import { publicOnlineChargeView, publicStatusAmountCents } from "@/lib/public-booking-payment";
 import { chargeFlagsOf } from "@/lib/online-charges-view";
 import { loadPublicOnlinePayment, resolvePublicCopagoCents } from "@/lib/public-booking-charge-internal";
+import { loadEffectiveBookingPoliciesInTx, loadEffectiveBookingPolicyInTx } from "@/lib/booking-policy-internal";
+import { bookingPolicyNotice } from "@/lib/booking-policy-logic";
+import type { BookingPolicySet, EffectiveBookingPolicy } from "@/lib/booking-policy-types";
+import { absenceFeeAmountCents } from "@/lib/absence-fee-logic";
 import { isPublicReservation } from "@/lib/booking-capacity";
 import { getParticularCopagoCents, getPractitionerPriceCentsInTx } from "@/lib/billing-internal";
 import { particularQuoteCents } from "@/lib/copago";
@@ -42,7 +46,7 @@ import { publicProPhotoUrlFor } from "@/lib/user-photo-logic";
 import { isSiteSlugShape, siteLogoUrl } from "@/lib/clinic-site-logic";
 import { RESERVED_SLUGS } from "@/lib/onboarding-logic";
 import { publicOpeningRanges, summarizeOpeningHours } from "@/lib/opening-hours-summary";
-import type { PublicBookingStatus, PublicClinic } from "@/lib/public-booking-types";
+import type { PublicBookingPolicyNotice, PublicBookingStatus, PublicClinic } from "@/lib/public-booking-types";
 
 function callerIp(): string {
   const h = headers();
@@ -236,14 +240,17 @@ export async function getPublicClinic(slug: string): Promise<PublicClinic | null
     .filter((o) => o.offeredBy.length > 0);
 
   const offering = new Set(offered.flatMap((o) => o.offeredBy));
-  // T5 (C-TP8): cobro online con la cuenta del vendedor. Con `MP_CONNECT_MODE=off` o la política en OFF no lee más.
+  const offeringIds = pracIds.filter((id) => offering.has(id));
+  // BC3 (C-AUS1/C-AUS10, E15: +1 sentencia declarada): la política EFECTIVA del consultorio y de cada profesional que se
+  // ofrece, en UNA sentencia y SIEMPRE (el aviso de plazos y multa no depende de Mercado Pago). Con ella, T5 (C-TP8):
+  // cobro online con la cuenta del vendedor; con `MP_CONNECT_MODE=off` o ninguna seña efectiva no lee más.
   // WA-S8: la casilla de WhatsApp, en paralelo; con `WHATSAPP_MODE=off` no lee nada (y con la cuenta cacheada, nada
   // en caliente).
-  const [policyPayment, whatsappNotices] = await Promise.all([
-    loadPublicOnlinePayment(
-      tenantId,
-      pracIds.filter((id) => offering.has(id))
-    ),
+  const [{ policySet, policyPayment }, whatsappNotices] = await Promise.all([
+    (async () => {
+      const policySet = await loadEffectiveBookingPoliciesInTx(prisma, tenantId, offeringIds);
+      return { policySet, policyPayment: await loadPublicOnlinePayment(tenantId, offeringIds, policySet) };
+    })(),
     turneroWhatsAppActive(tenantId),
   ]);
   // CF3 (D-CF3-1/3): qué números de plata salen (`buildPublicPricing`, puro y testeado): la cotización de un particular
@@ -267,6 +274,11 @@ export async function getPublicClinic(slug: string): Promise<PublicClinic | null
     ...policyPayment,
     particularCopagoCents: pricing.particularCopagoPublic ? particularCopagoCents : null,
   };
+  // BC3 (C-AUS10): el aviso de cada profesional, armado acá (copy único) para que el wizard no cargue la lógica.
+  const bookingPolicies = publicBookingPolicies(policySet, offeringIds, {
+    charging: new Set(onlinePayment?.practitionerIds ?? []),
+    particularQuotes: pricing.particularQuotes,
+  });
   const primary = locations.find((l) => l.isPrimary) ?? null;
   const locationOrder = locations.map((l) => l.id);
   // VX2-d1: el nav del turnero decía «lun-sáb 8 a 19hs» fijo. Ahora sale de las franjas de los profesionales
@@ -327,6 +339,7 @@ export async function getPublicClinic(slug: string): Promise<PublicClinic | null
     // Solo el copy del wizard (cotiza con `quoteOnlineCharge` sobre `particularCopagoCents`); cada submit lo decide
     // `decideOnlineCharge` con el copago real.
     onlinePayment,
+    bookingPolicies,
     whatsappNotices,
     particularQuotes: pricing.particularQuotes,
     insuredContactAvailable,
@@ -339,6 +352,48 @@ export async function getPublicClinic(slug: string): Promise<PublicClinic | null
         ? siteLogoUrl(tenant.slug, tenant.logoStorageKey, tenant.logoUpdatedAt)
         : null,
   };
+}
+
+/**
+ * BC3 (C-AUS10, §H-8): el aviso de la política de un profesional para el paciente. La seña solo se nombra si ese
+ * profesional cobra online de verdad (`charging`): con Mercado Pago apagado o sin cuenta usable no hay seña que perder.
+ * `feeQuoteCents` = la multa en % en pesos sobre la cotización de un particular (`absenceFeeAmountCents` de AUS-K, la
+ * ÚNICA cuenta del monto); sin cotización (precio oculto) queda «X % del precio de la sesión».
+ */
+function policyNoticeLines(eff: EffectiveBookingPolicy, charging: boolean, feeQuoteCents?: number | null): string[] {
+  const shown = charging ? eff : { ...eff, deposit: { ...eff.deposit, mode: "OFF" as const } };
+  return bookingPolicyNotice(shown, { feeQuoteCents }).lines;
+}
+
+/**
+ * `PublicClinic.bookingPolicies` (C-AUS10): `lines` por profesional y, con la multa en % y el precio público, las líneas
+ * por servicio con el cargo en pesos (`byService`, solo si cambian algo). Puro sobre lo ya leído (0 sentencias).
+ */
+function publicBookingPolicies(
+  set: BookingPolicySet | null,
+  practitionerIds: readonly string[],
+  o: { charging: ReadonlySet<string>; particularQuotes: Record<string, Record<string, number>> }
+): Record<string, PublicBookingPolicyNotice> {
+  const out: Record<string, PublicBookingPolicyNotice> = {};
+  if (!set) return out;
+  for (const id of practitionerIds) {
+    const eff = set.byPractitioner.get(id);
+    if (!eff) continue;
+    const charging = o.charging.has(id);
+    const notice: PublicBookingPolicyNotice = { lines: policyNoticeLines(eff, charging) };
+    const fee = eff.absenceFee;
+    const quotes = Object.prototype.hasOwnProperty.call(o.particularQuotes, id) ? o.particularQuotes[id] : undefined;
+    if (fee && fee.amountKind === "PERCENT" && quotes) {
+      const byService: Record<string, string[]> = {};
+      for (const [serviceId, quote] of Object.entries(quotes)) {
+        const lines = policyNoticeLines(eff, charging, absenceFeeAmountCents(fee, quote));
+        if (lines.join("\n") !== notice.lines.join("\n")) byService[serviceId] = lines;
+      }
+      if (Object.keys(byService).length > 0) notice.byService = byService;
+    }
+    out[id] = notice;
+  }
+  return out;
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -368,9 +423,14 @@ function initials(...parts: (string | null | undefined)[]): string {
  * staff responde null, igual que un id que no existe (404 indistinguible). Sin token firmado en la URL (D-CF4-9): el id
  * es un cuid, viaja en los `back_urls` de MP y en el historial del paciente, y un token rompería las preferencias en
  * vuelo al deploy.
+ *
+ * BC3 (C-AUS10, AUS-TRN): con `{ policyNotice: true }` (la página de confirmación, NO el poller) suma el aviso de la
+ * política del profesional del turno (+1 sentencia, `loadEffectiveBookingPolicyInTx`). null para un turno de plan
+ * (C-AUS4: se avisa, no se cancela desde la app) o ya cerrado.
  */
 export async function getPublicBookingStatus(
-  id: string
+  id: string,
+  opts: { policyNotice?: boolean } = {}
 ): Promise<PublicBookingStatus | null> {
   if (!PublicBookingIdSchema.safeParse(id).success) return null;
   // Rate-limit status polling — the success page already polls every 3s,
@@ -413,6 +473,8 @@ export async function getPublicBookingStatus(
       notes: true,
       copagoCents: true,
       onlineDepositCents: true,
+      // BC3 (C-AUS10): el aviso no va en un turno de plan. Columna de la MISMA lectura.
+      programId: true,
       onlineCharges: {
         where: { origin: "TURNERO" },
         take: 1,
@@ -479,6 +541,8 @@ export async function getPublicBookingStatus(
   const needsPrice =
     !onlineCharge && (!b.payment || (b.payment.status !== "PAID" && b.payment.expectedAmountCents == null));
   let fallbackPriceCents = b.service.priceCents;
+  // BC3 (§H-8): la cotización de un particular, si esta rama ya la calculó (para la multa en % en pesos del aviso).
+  let feeBaseCents: number | null = null;
   if (needsPrice) {
     if (!b.practitioner.showPublicPrice) {
       fallbackPriceCents = 0;
@@ -492,7 +556,21 @@ export async function getPublicBookingStatus(
         particularCopagoCents,
         servicePriceCents: b.service.priceCents,
       });
+      feeBaseCents = fallbackPriceCents;
     }
+  }
+
+  let policyNotice: string[] | null | undefined;
+  if (opts.policyNotice) {
+    const open = (b.status === "CONFIRMED" || b.status === "PENDING") && b.programId == null;
+    const eff = open ? await loadEffectiveBookingPolicyInTx(prisma, b.tenantId, b.practitionerId) : null;
+    policyNotice = eff
+      ? policyNoticeLines(
+          eff,
+          onlineCharge != null,
+          eff.absenceFee && feeBaseCents != null ? absenceFeeAmountCents(eff.absenceFee, feeBaseCents) : null
+        )
+      : null;
   }
 
   const patientInitials =
@@ -520,5 +598,6 @@ export async function getPublicBookingStatus(
       : publicStatusAmountCents({ priceCents: fallbackPriceCents, payment: b.payment }),
     onlinePayment: !!b.payment || !!onlineCharge,
     onlineCharge,
+    ...(policyNotice !== undefined ? { policyNotice } : {}),
   };
 }

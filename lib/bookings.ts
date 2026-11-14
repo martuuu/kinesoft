@@ -54,6 +54,9 @@ import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { applyReceptionAction, RECEPTION_ACTION_LABEL } from "@/lib/reception-state";
 import { MODULE_DENIED_COPY, roomsEnabled, waitingRoomEnabled } from "@/lib/tenant-modules";
 import type { ForceFlags } from "@/lib/booking-force-flags";
+import { BOOKING_FEE_COPY, FeeDecisionSchema, type FeePrompt } from "@/lib/booking-fees-types";
+import { closeTrailPatch } from "@/lib/booking-close-logic";
+import { bookingFeeWriteErrorOf } from "@/lib/booking-fees-internal";
 import { tags, ttl } from "@/lib/cache-tags";
 import { NotificationKind } from "@prisma/client";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
@@ -98,6 +101,9 @@ import {
   acceptClientKey,
   actorCapsInTx,
   applyBookingUpdateInTx,
+  applyBookingFeeStepInTx,
+  prepareBookingFeeStepInTx,
+  type BookingFeeCommitted,
   PRACTITIONER_NOT_BOOKABLE_ERROR,
   bookingRefsError,
   buildBookingCreateData,
@@ -174,6 +180,7 @@ import {
 } from "@/lib/bookings-schemas";
 import {
   BOOKING_ONLINE_CHARGE_PATIENT_ERROR,
+  INSURER_AMOUNT_REQUIRED_ERROR,
   patientReplyOf,
   type AgendaBookingRow,
   type BatchDateOutcome,
@@ -1482,6 +1489,12 @@ type UpdateBookingResult = ActionResult<{ updatedAt: Date }> & {
   // T3 (C-AS3): en un `ok: true`, el turno quedó 2.º+ de su intervalo nuevo bajo el tope (informativo).
   intervalCapNotice?: BookingIntervalCapNotice;
   /**
+   * BC3 (C-AUS3): marcar Ausente o cancelar tarde con una multa aplicable y sin decisión (o con una cotización que
+   * cambió): la pregunta, con el copy armado, y 0 filas tocadas. El cliente pregunta DESPUÉS de que `run` vuelve y
+   * reenvía con `fee: { decision, quoteCents }` (en `ForceFlags`). Cerrar el diálogo = «No cobrar» (D-AUS-9).
+   */
+  feePrompt?: FeePrompt;
+  /**
    * S12 (C4): aviso no bloqueante de la sincronía con la sesión del plan (p.
    * ej. salir de COMPLETED con evolución cargada: la sesión queda realizada).
    */
@@ -1511,6 +1524,9 @@ async function updateBookingImpl(
     // CF (§28): mover/alargar/reactivar aunque el profesional ya atienda otro servicio a esa hora (queda
     // sobreturno). Flag propio: `allowOverbooking` no lo pasa. Llega también desde `setBookingStatus` (reactivar).
     allowOtherService?: boolean;
+    // BC3 (C-AUS3): la respuesta a `feePrompt` («Cobrar» / «No cobrar» con la multa que vio). Llega desde
+    // `setBookingStatus` (en `ForceFlags`). Se valida acá (zod estricto): es input del cliente.
+    fee?: unknown;
     expectedUpdatedAt?: string;
   }
 ): Promise<UpdateBookingResult> {
@@ -1519,6 +1535,9 @@ async function updateBookingImpl(
   if (!parsed.success) {
     return { ok: false, error: "Datos inválidos", fieldErrors: parsed.error.flatten().fieldErrors };
   }
+  const feeParsed = raw.fee === undefined ? null : FeeDecisionSchema.safeParse(raw.fee);
+  if (feeParsed && !feeParsed.success) return { ok: false, error: "Datos inválidos" };
+  const feeDecision = feeParsed?.data;
   const { id, locationId: patchLocationId } = parsed.data;
   const patch = parsed.data;
   const now = new Date();
@@ -1543,6 +1562,7 @@ async function updateBookingImpl(
           allowRoomConflict: raw.allowRoomConflict,
           allowIntervalCap: raw.allowIntervalCap,
           allowOtherService: raw.allowOtherService,
+          ...(feeDecision ? { fee: feeDecision } : {}),
         },
       },
       { now }
@@ -1579,12 +1599,33 @@ async function updateBookingImpl(
     ) {
       return { kind: "online-charge-patient" as const };
     }
+    // BC3 (C-AUS6): un error de M33 al crear o perdonar el cargo (p. ej. otro cargo vivo que entró en carrera) revierte
+    // la tx entera (el turno tampoco se cierra) y vuelve con copy, nunca un 500 ni el texto crudo de la base.
+    const feeFailure = bookingFeeWriteErrorOf(e);
+    if (feeFailure && !/BookingFee_booking_tenant_patient_fkey/.test(String(e instanceof Error ? e.message : e))) {
+      return { kind: "fee-error" as const, error: feeFailure.error };
+    }
+    // BC3 (§G-10, AUS-MIG-H9): la misma carrera con un cargo por ausencia que entra entre el EXISTS del core y el UPDATE
+    // (FK compuesta `BookingFee_booking_tenant_patient_fkey`, RESTRICT). Mismo caso que `fee-patient` del core.
+    if (
+      e instanceof Prisma.PrismaClientKnownRequestError &&
+      e.code === "P2003" &&
+      /BookingFee_/.test(String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message))
+    ) {
+      return { kind: "fee-patient" as const };
+    }
     throw e;
   });
 
   if (outcome.kind === "notfound") return { ok: false, error: "Turno no encontrado." };
   if (outcome.kind === "basic") return { ok: false, error: BASIC_ACCESS_ERROR };
   if (outcome.kind === "online-charge-patient") return { ok: false, error: BOOKING_ONLINE_CHARGE_PATIENT_ERROR };
+  // BC3 (C-AUS3/C-AUS7, §G-10): la pregunta del cargo (0 filas tocadas), reactivar con el cargo cobrado y cambiar el
+  // paciente de un turno con cargo.
+  if (outcome.kind === "fee-prompt") return { ok: false, error: outcome.prompt.title, feePrompt: outcome.prompt };
+  if (outcome.kind === "fee-reactivate-blocked") return { ok: false, error: BOOKING_FEE_COPY.reactivateUncollectFirst };
+  if (outcome.kind === "fee-patient") return { ok: false, error: BOOKING_FEE_COPY.hasFeePatient };
+  if (outcome.kind === "fee-error") return { ok: false, error: outcome.error };
   if (outcome.kind === "clinical-relink") return { ok: false, error: CLINICAL_RELINK_ERROR };
   if (outcome.kind === "patient-slot") {
     return {
@@ -1731,14 +1772,16 @@ async function updateBookingImpl(
   // CF4: los refs ya vienen etiquetados por el core (cancelado / movido); acá solo falta quién lo hizo.
   await afterBookingsCommitted(actor.tenantId, outcome.refs, { by: changeBy(actor) });
   await expireCancelledChargePreferences(actor.tenantId, outcome.cancelledChargeIds, "updateBooking");
+  await afterBookingFeeCommitted(actor.tenantId, outcome.fee, "updateBooking");
   // S12 (C4): alta próxima, post-commit (la notificación nunca tira).
   if (outcome.plan?.discharge) {
     await notifyPlanNearingDischarge(actor.tenantId, outcome.plan.discharge, actor.userId ?? null);
   }
   // T5 (§25.8, decisión 2 del 19-oct): cancelar un turno con seña avisa que el reintegro se hace DESDE Mercado Pago
   // (la app no devuelve plata). `onlineDepositCents` ya vino en la lectura del core: 0 sentencias.
+  // BC3 (C-AUS2): con un cargo que se queda con lo pagado de antemano no hay reintegro que avisar.
   const refundNotice =
-    patch.status === "CANCELLED" && before.status !== "CANCELLED" && before.onlineDepositCents > 0
+    patch.status === "CANCELLED" && before.status !== "CANCELLED" && before.onlineDepositCents > 0 && outcome.fee?.kind !== "created"
       ? (await import("@/lib/online-charge-logic")).depositRefundNotice(before.onlineDepositCents)
       : null;
   const notices = [outcome.plan?.sessionKeptDone ? SESSION_KEPT_DONE_NOTICE : null, refundNotice].filter((n): n is string => !!n);
@@ -1786,6 +1829,22 @@ async function expireCancelledChargePreferences(tenantId: string, chargeIds: str
     .then((m) => m.expirePreferencesBestEffort(tenantId, chargeIds))
     .catch((err) =>
       logger.warn(`${where}: no se pudieron vencer las preferencias de los cobros anulados`, {
+        tenantId,
+        err: err instanceof Error ? err.message : String(err),
+      })
+    );
+}
+
+/**
+ * BC3 (C-AUS8): lo del cargo que va DESPUÉS del commit (mail al paciente, preferencia del link de MP): nunca con el turno
+ * tomado. Best effort: el cargo ya quedó; nunca tira.
+ */
+async function afterBookingFeeCommitted(tenantId: string, fee: BookingFeeCommitted | undefined | null, where: string): Promise<void> {
+  if (!fee) return;
+  await import("@/lib/booking-fees-internal")
+    .then((m) => m.afterFeeCommitted(fee.after))
+    .catch((err) =>
+      logger.warn(`${where}: no se pudo completar el aviso del cargo por ausencia`, {
         tenantId,
         err: err instanceof Error ? err.message : String(err),
       })
@@ -1843,15 +1902,20 @@ export async function setBookingStatus(
 // en `{ ok:false, error }` para que en prod Next no redacte el mensaje (lib/read-only-result.ts).
 export async function markReceptionAction(
   ...args: Parameters<typeof markReceptionActionImpl>
-): Promise<ActionResult<ReceptionActionResult>> {
+): Promise<ReceptionActionResponse> {
   return withReadOnlyResult(() => markReceptionActionImpl(...args));
 }
+
+/** BC3 (C-AUS3): «Ausente» con una multa aplicable y sin decisión devuelve la pregunta (0 filas), como el drawer. */
+type ReceptionActionResponse = ActionResult<ReceptionActionResult> & { feePrompt?: FeePrompt };
 
 async function markReceptionActionImpl(
   bookingId: string,
   action: ReceptionAction,
-  expectedUpdatedAt: string
-): Promise<ActionResult<ReceptionActionResult>> {
+  expectedUpdatedAt: string,
+  // BC3 (C-AUS3): 4.º argumento opcional, la respuesta a `feePrompt` (mismo contrato que `ForceFlags.fee`).
+  extra?: { fee?: unknown }
+): Promise<ReceptionActionResponse> {
   let actor: Actor;
   let caps: ReadonlySet<Capability>;
   try {
@@ -1865,6 +1929,9 @@ async function markReceptionActionImpl(
     return { ok: false, error: "Datos inválidos", fieldErrors: parsed.error.flatten().fieldErrors };
   }
   const input = parsed.data;
+  const feeParsed = extra?.fee === undefined ? null : FeeDecisionSchema.safeParse(extra.fee);
+  if (feeParsed && !feeParsed.success) return { ok: false, error: "Datos inválidos" };
+  const feeDecision = feeParsed?.data;
   // PL-2f (PL-D6): «Llamar» es de la Sala de Espera (Clínica / Libre). «Llegó», «En atención», «Atendido»,
   // «Ausente» y «Deshacer» son estados de agenda y siguen en el núcleo (todos los planes). Sin query: el plan
   // viene en el Actor. Mismo formato que el resto de los rechazos de esta action (`{ ok:false }`, no throw).
@@ -1899,6 +1966,12 @@ async function markReceptionActionImpl(
         // S12 (C4): vínculo con el plan (escalares: sin sentencia extra).
         sessionId: true,
         pricedByPlan: true,
+        // BC3 (C-AUS1/C-AUS3): lo que el paso del cargo necesita (escalares, misma sentencia).
+        programId: true,
+        serviceId: true,
+        createdAt: true,
+        patientCancelRequestedAt: true,
+        patientReplyFor: true,
       },
     });
     if (!row) return { kind: "notfound" as const };
@@ -1930,11 +2003,23 @@ async function markReceptionActionImpl(
       if (r.kind === "plan-session-not-pending") return { kind: "not-pending" as const, ordinal: r.ordinal };
       stamp = r.stamp;
     }
+    // BC3 (C-AUS3 / C-AUS7): «Ausente» pregunta por el cargo igual que el drawer; «Deshacer Ausente» es reactivar
+    // (perdona el cargo pendiente o rechaza si se cobró). Antes de escribir: `prompt` / `blocked` / `stale` salen sin filas.
+    const feeStep = await prepareBookingFeeStepInTx(tx, actor, { row, to: finalStatus, decision: feeDecision, now });
+    if (feeStep.kind === "stale") return { kind: "stale" as const };
+    if (feeStep.kind === "prompt") return { kind: "fee-prompt" as const, prompt: feeStep.prompt };
+    if (feeStep.kind === "blocked") return { kind: "fee-blocked" as const };
     const after = await tx.booking.update({
       where: { id: row.id, tenantId: actor.tenantId, updatedAt: row.updatedAt },
-      data: { ...t.patch, ...planStampData(stamp) },
+      data: {
+        ...t.patch,
+        ...planStampData(stamp),
+        // BC3 (M33): la fuente (STAFF) y quién marcó Ausente, en el MISMO UPDATE; la hora la pone la base.
+        ...closeTrailPatch({ from: row.status, to: finalStatus, path: "reception-no-show", byUserId: actor.userId ?? null }),
+      },
       select: { updatedAt: true, status: true, arrivedAt: true, calledAt: true, attendingAt: true },
     });
+    const fee = await applyBookingFeeStepInTx(tx, actor, { step: feeStep, row, origin: "STAFF", now });
     // "Atendido" cierra la sesión (solo `completedAt`); "Deshacer Atendido" la
     // reabre si está untouched; "Deshacer Ausente" re-alinea la fecha (I3).
     const plan: PlanSyncResult | null = row.sessionId
@@ -1949,11 +2034,14 @@ async function markReceptionActionImpl(
         })
       : null;
     const cancelledChargeIds = await cancelLiveChargesOnCloseInTx(tx, actor, row.id, row.status, t.patch.status);
-    return { kind: "ok" as const, row, transition: t, after, plan, cancelledChargeIds };
+    return { kind: "ok" as const, row, transition: t, after, plan, cancelledChargeIds, fee };
   }).catch(async (e) => {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
       return { kind: "stale" as const };
     }
+    // BC3 (C-AUS6): error de M33 al crear o perdonar el cargo → la tx vuelve entera, con copy (nunca un 500).
+    const feeFailure = bookingFeeWriteErrorOf(e);
+    if (feeFailure) return { kind: "invalid" as const, error: feeFailure.error };
     // S12 (C4): "Deshacer Ausente" con otro turno activo en la sesión pisa
     // `Booking_session_active_key` (I2). Antes era un 500.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
@@ -1971,6 +2059,8 @@ async function markReceptionActionImpl(
   if (outcome.kind === "invalid") return { ok: false, error: outcome.error };
   if (outcome.kind === "not-pending") return { ok: false, error: PLAN_SESSION_NOT_PENDING_ERROR(outcome.ordinal) };
   if (outcome.kind === "taken") return { ok: false, error: PLAN_SESSION_TAKEN_ERROR(outcome.ordinal) };
+  if (outcome.kind === "fee-prompt") return { ok: false, error: outcome.prompt.title, feePrompt: outcome.prompt };
+  if (outcome.kind === "fee-blocked") return { ok: false, error: BOOKING_FEE_COPY.reactivateUncollectFirst };
 
   const { row, transition, after, plan } = outcome;
   // Paridad con el drawer (`updateBooking`): un "Ausente" sale en la campana.
@@ -2019,6 +2109,7 @@ async function markReceptionActionImpl(
     { invalidateCaches: !!transition.patch.status, by: changeBy(actor) }
   );
   await expireCancelledChargePreferences(actor.tenantId, outcome.cancelledChargeIds, "markReceptionAction");
+  await afterBookingFeeCommitted(actor.tenantId, outcome.fee, "markReceptionAction");
   if (plan?.discharge) await notifyPlanNearingDischarge(actor.tenantId, plan.discharge, actor.userId ?? null);
   return {
     ok: true,
@@ -2098,13 +2189,18 @@ async function deleteBookingImpl(
     // PP M28 (H-MIG2-2, F13): una asignación de un pago del plan también ata el turno (FK RESTRICT, y la fila queda aunque
     // se revierta: `[PP-MIG2-9]`). Un turno de plan ya sale arriba (`plan-delete`), pero uno que se sacó del plan conserva
     // sus asignaciones (la FK es al turno, no al plan): sin esto, 23503 → 500. Mismo EXISTS, misma sentencia: +0.
+    //
+    // BC3 (C-AUS9, AUS-MIG-H9): un cargo por ausencia (vivo o perdonado: nunca se borra) ata el turno con la FK RESTRICT
+    // `BookingFee_bookingId_fkey` (23503 → 500). Tercer EXISTS de la MISMA sentencia: +0. Un cargo exige paciente.
     if (row.patientId) {
-      const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean }[]>`
+      const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean; fee: boolean }[]>`
         SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = ${actor.tenantId} AND n."bookingId" = ${id}) AS "note",
           (EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id}))
-           OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id})) AS "charge"`;
+           OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id})) AS "charge",
+          EXISTS (SELECT 1 FROM "BookingFee" f WHERE f."tenantId" = ${actor.tenantId} AND f."bookingId" = ${id}) AS "fee"`;
       if (links.note) return { kind: "has-clinical-note" as const };
       if (links.charge) return { kind: "has-online-charge" as const };
+      if (links.fee) return { kind: "has-fee" as const };
     }
     // Payment FK is onDelete: Restrict, so a paid turno can't be silently
     // wiped. Refuse the delete if a real payment is attached; for an
@@ -2172,12 +2268,23 @@ async function deleteBookingImpl(
     ) {
       return { kind: "has-online-charge" as const };
     }
+    // BC3: misma carrera con un cargo por ausencia (la RESTRICT `BookingFee_bookingId_fkey` de M33).
+    if (
+      e instanceof Prisma.PrismaClientKnownRequestError &&
+      e.code === "P2003" &&
+      /BookingFee_/.test(String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message))
+    ) {
+      return { kind: "has-fee" as const };
+    }
     throw e;
   });
   if (outcome.kind === "notfound") return { ok: false, error: "Turno no encontrado." };
   if (outcome.kind === "stale") return { ok: false, error: STALE_ERROR };
   if (outcome.kind === "basic") return { ok: false, error: BASIC_ACCESS_ERROR };
   if (outcome.kind === "plan-delete") return { ok: false, error: PLAN_DELETE_ERROR };
+  if (outcome.kind === "has-fee") {
+    return { ok: false, error: BOOKING_FEE_COPY.hasFeeDelete };
+  }
   if (outcome.kind === "has-clinical-note") return { ok: false, error: BOOKING_HAS_CLINICAL_NOTE_ERROR };
   if (outcome.kind === "has-online-charge") {
     const { ONLINE_COLLECT_COPY } = await import("@/lib/online-payments-copy");
@@ -2267,6 +2374,9 @@ async function toggleBilling(
         // PP M28: el plan (crédito sin aplicar) y quién cobró (un PAID de Mercado Pago sin cobrador puede ser del plan).
         programId: true,
         copagoCollectedById: true,
+        // BC3 4B (W1-REV-1, D-4B-6): la marca «A cargo de la OS» y lo que pagó la OS. Escalares: +0 sentencias.
+        copagoInsurerAt: true,
+        insurerPaidCents: true,
       },
     });
     if (!row) return { kind: "notfound" as const };
@@ -2280,6 +2390,13 @@ async function toggleBilling(
     }
     if (toggle.side === "insurer" && !canConfirmInsurer(caps)) {
       return { kind: "forbidden" as const, error: COLLECT_COPY.insurerOnly };
+    }
+    // BC3 4B (W1-REV-1, handoff INT-W1 → AUS-BK): un turno «A cargo de la OS» se confirma CON el monto que pagó la OS
+    // (`setBookingInsurerPaidAmount`, P4 = arancel + el copago que tomó). El toggle viejo escribiría solo la fecha y la
+    // plata contaría solo el arancel. Re-marcar uno ya confirmado no cambia nada (no toca el monto): pasa. Desmarcar
+    // sigue permitido (limpia también el monto, abajo). Sin sentencias: la marca vino en la lectura de la fila.
+    if (toggle.side === "insurer" && toggle.paid && row.copagoInsurerAt != null && row.insurerPaidAt == null) {
+      return { kind: "forbidden" as const, error: INSURER_AMOUNT_REQUIRED_ERROR };
     }
     // P2-Z · B-M3: marcar/desmarcar el cobro de un turno de plan CANCELLED o
     // NO_SHOW cambia si la cuota de su sesión "ya se pagó" (cobro previo,
@@ -2337,9 +2454,13 @@ async function toggleBilling(
       // (fixer de PP-W2, M4: `planChargeCreditableSql`, la misma regla que el saldo del plan). Leídos con el turno ya bloqueado:
       // la asignación del webhook toma este turno primero, así que quien esperó ve lo que el webhook commiteó.
       const programRef = row.programId;
-      const [mp] = await tx.$queryRaw<{ legacyStatus: string | null; paidOnline: boolean; inFlight: boolean; depositPaidCents: number; liveLinkIds: string[]; turneroToo: boolean; planAllocatedCents: number; planCreditCents: number }[]>`
+      // BC3 (C-AUS9, +0 sentencias, la MISMA): `liveFee` = el turno tiene un cargo por ausencia vivo (PENDING o PAID). Su
+      // plata va por el cargo (`BookingFee`, rama propia de Caja), nunca por el copago (C-AUS5): marcar el copago de un
+      // turno cerrado con cargo cobraría dos veces. Leído con el turno ya bloqueado (C-AUS6: Booking → BookingFee).
+      const [mp] = await tx.$queryRaw<{ legacyStatus: string | null; paidOnline: boolean; inFlight: boolean; depositPaidCents: number; liveLinkIds: string[]; turneroToo: boolean; planAllocatedCents: number; planCreditCents: number; liveFee: boolean }[]>`
         WITH k AS (SELECT NOT EXISTS (SELECT 1 FROM "Booking" b WHERE b."id" = ${id} AND b."tenantId" = ${actor.tenantId} AND b."status" = 'PENDING') AS "turneroToo")
         SELECT (SELECT p."status"::text FROM "Payment" p WHERE p."bookingId" = ${id}) AS "legacyStatus",
+          EXISTS (SELECT 1 FROM "BookingFee" f WHERE f."tenantId" = ${actor.tenantId} AND f."bookingId" = ${id} AND f."status" IN ('PENDING', 'PAID')) AS "liveFee",
           EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND ${effectiveBookingSql("c", Prisma.sql`${id}`)} AND ${effectiveKindSql("c", "FULL")} AND c."status" = 'PAID') AS "paidOnline",
           EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND c."bookingId" = ${id} AND c."status" = 'AUTHORIZED') AS "inFlight",
           COALESCE((SELECT sum(c."amountCents") FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND ${effectiveBookingSql("c", Prisma.sql`${id}`)} AND ${effectiveKindSql("c", "DEPOSIT")} AND c."status" = 'PAID'), 0)::int AS "depositPaidCents",
@@ -2360,6 +2481,11 @@ async function toggleBilling(
       if (mp.legacyStatus === "PAID" || mp.legacyStatus === "AUTHORIZED" || row.paymentStatus === "AUTHORIZED" || mp.paidOnline) {
         const { ONLINE_COLLECT_COPY } = await import("@/lib/online-payments-copy");
         return { kind: "forbidden" as const, error: ONLINE_COLLECT_COPY.mercadoPagoLocked };
+      }
+      // BC3 (C-AUS9): con un cargo vivo, el copago no se marca (se cobra o se perdona desde el cargo). Solo MARCAR:
+      // desmarcar un cobro a mano anterior no agrega plata (mismo criterio que `inFlight`).
+      if (mp.liveFee && toggle.mark.paid) {
+        return { kind: "forbidden" as const, error: BOOKING_FEE_COPY.copagoHasFee };
       }
       // En proceso: solo frena MARCAR (cobrar a mano mientras MP retiene un pago es cobrar dos veces si se acredita).
       // Desmarcar un cobro a mano no agrega plata: no se frena.
@@ -2453,7 +2579,11 @@ async function toggleBilling(
       // Mismo bug que el copago (hallazgo de F1): el widget cuenta lo que pagó la obra social por `insurerPaidAt`.
       // Re-marcar una OS ya cobrada no la muda de mes. Se reescribe la MISMA fecha (no se omite la clave): un
       // `updateMany` sin datos devuelve count 0 y se leería como stale.
-      write = { insurerPaidAt: toggle.paid ? (row.insurerPaidAt ?? now) : null };
+      // BC3 4B (D-4B-6, handoff AUS-4BK → AUS-BK): desconfirmar limpia también lo que pagó la OS (el CHECK
+      // `Booking_insurer_paid_cents_check` exige la fecha con el monto: sin esto, 23514). Re-marcar no toca el monto. La
+      // marca «A cargo de la OS» (`copagoInsurer*`) no se toca (C-4B).
+      write = toggle.paid ? { insurerPaidAt: row.insurerPaidAt ?? now } : { insurerPaidAt: null, insurerPaidCents: null };
+      if (!toggle.paid && row.insurerPaidCents != null) payload = { insurerPaidCents: row.insurerPaidCents };
       method = row.copagoPaymentMethod;
     } else if (toggle.mark.paid && row.paymentStatus === "PAID") {
       // P3.Z (revisor b · B1): `copagoPaidAt` es la fecha con la que el widget de ingresos cuenta el cobro en la

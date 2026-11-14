@@ -12,12 +12,14 @@
  * arma `lib/portal-self-service-copy.ts` con `lib/datetime-ar.ts`.
  */
 import { refundBlocker } from "@/lib/online-charge-imputation-logic";
+import { lateCancelContact } from "@/lib/booking-fee-message-logic";
 import {
   CANCEL_BLOCK_ORDER,
   type CancelBlockReason,
   type CancelDecision,
   type CancelModeInput,
   type CancelMoneyInput,
+  type LateCancelFacts,
   type PortalRescheduleAudit,
   type RefundSubject,
   type RescheduleInput,
@@ -194,17 +196,45 @@ function notifiedFor(i: CancelModeInput): string | null {
 }
 
 /**
+ * BC3 C-AUS4 · ¿cancelar AHORA es «tarde» para el portal? Fuera del plazo efectivo (`!isWithinWindow`, mismo borde `≥`
+ * que `isLateCancel` de AUS-K) o reprogramado fuera de ese plazo (A1, «reprogramado tarde = tarde»). Sin plazo usable:
+ * nunca tarde (D-AUS-6; `decideCancelMode` ya manda al consultorio con `window-off`). El server lo usa para decidir si
+ * cotiza la pérdida (`PortalLatePenalty`) antes de llamar a `decideCancelMode`: una sola regla para las dos cosas.
+ * A1 con `!== false` (como en `decideCancelMode`): un flag ausente no puede reabrir el reintegro.
+ */
+export function portalCancelIsLate(i: {
+  scheduledFor: Date;
+  now: Date;
+  cancelMinMinutes: number | null;
+  rescheduledOutsideCancelWindow: boolean;
+}): boolean {
+  if (!validWindow(i.cancelMinMinutes)) return false;
+  return !isWithinWindow(i.scheduledFor, i.now, i.cancelMinMinutes) || i.rescheduledOutsideCancelWindow !== false;
+}
+
+/**
+ * Bloqueos que frenan «Cancelar igual» (C-AUS4 `forfeit`): los de C-PP-M2 MENOS `mp-off` y `account-inactive`, que
+ * solo cuentan para un reintegro (tarde no se reintegra nada; el link del cargo, si no se puede armar, queda para
+ * cobrarlo a mano). Con cualquiera de los demás no se sabe bien qué plata hay (un cobro retenido, un reintegro en curso
+ * o parcial, un copago cobrado a mano, la obra social, el `Payment` legado): lo resuelve el consultorio.
+ */
+function forfeitBlockers(m: CancelMoneyInput, now: Date): CancelBlockReason[] {
+  return cancelBlockers(m, now).filter((r) => r !== "mp-off" && r !== "account-inactive");
+}
+
+/**
  * R4 · variante de «Cancelar» (la UI pinta esta y nada más). Orden:
  * 1. CANCELLED / COMPLETED / NO_SHOW o ya llegó (`attendingAt`, B5) → nada; ya empezó (`now ≥ scheduledFor`) → nada.
  * 2. PENDING → `contact` (C-PP-M2: elegible solo CONFIRMED; una reserva esperando el pago o sin confirmar la resuelve
  *    el consultorio, nunca un cancelar/reintegrar automático).
  * 3. Plazo NULL → `contact` (R10/E9, también en un turno de plan: con la autogestión apagada no hay «Avisar»; el
  *    prototipo «apagado» muestra solo WhatsApp y Llamar).
- * 4. Turno de plan → `notify` (decisión 7, C-PP-M4), en plazo o no.
- * 5. Fuera de plazo → `notify` (decisión 2): no cancela ni reintegra.
- * 6. En plazo: bloqueos de C-PP-M2 → `contact` (los resuelve el consultorio igual, también si reprogramó tarde).
- * 7. Reprogramó fuera del plazo de cancelar (A1) → `notify` (`rescheduled-late`): lo que sería `refund` o `cancel`.
- * 8. Con plata PAID → `refund` (monto exacto, R5); sin plata → `cancel`.
+ * 4. Turno de plan → `notify` (decisión 7, C-PP-M4, E14), en plazo o no.
+ * 5. Tarde (`portalCancelIsLate`: fuera del plazo efectivo del profesional, o reprogramado fuera de él, A1) — BC3 C-AUS4:
+ *    - pérdida `whatsapp` (sin pagado de antemano ni multa, o sin calcular) → `whatsapp`: sin botón, nada se escribe;
+ *    - pérdida `forfeit` → bloqueos de `forfeitBlockers` → `contact`; si no, `forfeit` («Cancelar igual»).
+ * 6. En plazo: bloqueos de C-PP-M2 → `contact`.
+ * 7. Con plata PAID → `refund` (monto exacto, R5); sin plata → `cancel` (C-PP-M2 sin cambios).
  */
 export function decideCancelMode(i: CancelModeInput): CancelDecision {
   // `attendingAt != null` (B5): ya está en la sala. Con plazo 0 el horario «todavía no llegó» y sin esto se cancelaba
@@ -216,24 +246,38 @@ export function decideCancelMode(i: CancelModeInput): CancelDecision {
   if (i.status !== "CONFIRMED") return { mode: "contact", reason: "not-confirmed", blockers: [] };
   if (!validWindow(i.cancelMinMinutes)) return { mode: "contact", reason: "window-off", blockers: [] };
 
-  if (i.isPlanBooking || !isWithinWindow(i.scheduledFor, i.now, i.cancelMinMinutes)) {
+  if (i.isPlanBooking) {
     const notifiedAtIso = notifiedFor(i);
-    return {
-      mode: "notify",
-      reason: i.isPlanBooking ? "plan-booking" : "out-of-window",
+    return { mode: "notify", reason: "plan-booking", alreadyNotified: notifiedAtIso != null, notifiedAtIso };
+  }
+
+  if (portalCancelIsLate(i)) {
+    const notifiedAtIso = notifiedFor(i);
+    const facts: LateCancelFacts = {
+      reason: "late",
+      rescheduledLate: isWithinWindow(i.scheduledFor, i.now, i.cancelMinMinutes),
       alreadyNotified: notifiedAtIso != null,
       notifiedAtIso,
     };
+    const p = i.latePenalty;
+    if (p?.mode === "forfeit") {
+      const blockers = forfeitBlockers(i.money, i.now);
+      if (blockers.length > 0) return { mode: "contact", reason: "blocked", blockers };
+      return {
+        mode: "forfeit",
+        ...facts,
+        forfeitCents: p.forfeitCents,
+        feeCents: p.feeCents,
+        feeOwedCents: p.feeOwedCents,
+        lines: [...p.lines],
+        confirmLabel: p.confirmLabel,
+      };
+    }
+    return { mode: "whatsapp", ...facts, ...lateCancelContact(i.clinicContact, i.scheduledFor) };
   }
 
   const blockers = cancelBlockers(i.money, i.now);
   if (blockers.length > 0) return { mode: "contact", reason: "blocked", blockers };
-
-  // A1: `!== false` y no `=== true`: un flag ausente (caller viejo, JS sin tipos) no puede reabrir el reintegro.
-  if (i.rescheduledOutsideCancelWindow !== false) {
-    const notifiedAtIso = notifiedFor(i);
-    return { mode: "notify", reason: "rescheduled-late", alreadyNotified: notifiedAtIso != null, notifiedAtIso };
-  }
 
   const deadlineIso = windowDeadline(i.scheduledFor, i.cancelMinMinutes).toISOString();
   const refundCents = portalRefundCents(i.money.charges);
@@ -279,6 +323,14 @@ export function decideReschedule(i: RescheduleInput): RescheduleVerdict {
 }
 
 /**
+ * E4 · algún camino manda al consultorio → el DTO lleva WhatsApp y teléfono. BC3: `whatsapp` también (es «escribile
+ * al consultorio» con el mensaje armado); `forfeit` no (tiene su botón). Una sola regla para K-SELF y MGA.
+ */
+export function needsClinicContact(c: CancelDecision, r: RescheduleVerdict): boolean {
+  return c.mode === "notify" || c.mode === "contact" || c.mode === "whatsapp" || r.kind === "contact";
+}
+
+/**
  * Estado completo de la autogestión del turno. `needsClinicContact` (E4): algún camino manda al consultorio
  * («Avisar», «Escribile al consultorio», cambios agotados o fuera de plazo) → el DTO lleva WhatsApp y teléfono.
  */
@@ -288,6 +340,6 @@ export function buildSelfServiceState(cancel: CancelModeInput, reschedule: Resch
   return {
     cancel: c,
     reschedule: r,
-    needsClinicContact: c.mode === "notify" || c.mode === "contact" || r.kind === "contact",
+    needsClinicContact: needsClinicContact(c, r),
   };
 }

@@ -111,7 +111,8 @@ export class ChargeRefundRelockError extends Error {
 /**
  * Paso 1 del reintegro pedido desde la app, DENTRO de la tx de la action (ya pasó authz: `refundPermission` y, en la
  * cuenta del consultorio, `requireStepUp`). 4-5 sentencias: lectura del cobro, `Booking FOR UPDATE` (si hay turno
- * efectivo), `OnlineCharge FOR UPDATE` + relectura, UPDATE del payload, audit.
+ * efectivo), `OnlineCharge FOR UPDATE` + relectura, [BC3: el cargo que retiene lo pagado, solo un PAID con turno],
+ * UPDATE del payload, audit.
  *
  * Bloquea igual que la vista (`refundBlocker`): no PAID, ya reintegrado, en disputa, o con un pedido en curso
  * (`refund.state = requested` de menos de 15 min). Un pedido que FALLÓ, o uno `requested` viejo (CF5 ZA-1), se puede
@@ -186,6 +187,18 @@ export async function beginChargeRefundInTx(
   if (eff.bookingId !== lockedBookingId) throw new ChargeRefundRelockError();
 
   const flags = chargeFlagsOf(c.rawPayload, { mpPaymentId: c.mpPaymentId });
+  // BC3 (C-AUS2, «fee-applied»): con el turno efectivo ya bloqueado, ¿tiene un cargo vivo que consume lo pagado? Sentencia
+  // aparte DESPUÉS del lock (snapshot nuevo: ve el cargo que commiteó quien tenía el turno; todo escritor de un cargo toma
+  // antes ese lock, C-AUS6). Misma condición que el guard de M33. +1 sentencia solo para un PAID con turno (la base no
+  // frena un reintegro: esta es la barrera). El link de un cargo (sin turno) no la paga y se reintegra (→ WAIVED `refunded`).
+  let feeApplied = false;
+  if (eff.bookingId && c.status === "PAID") {
+    const [f] = await tx.$queryRaw<{ feeApplied: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM "BookingFee" f
+                      WHERE f."tenantId" = ${o.tenantId} AND f."bookingId" = ${eff.bookingId}
+                        AND f."status" IN ('PENDING', 'PAID') AND f."depositAppliedCents" > 0) AS "feeApplied"`;
+    feeApplied = f?.feeApplied === true;
+  }
   // CF5 ZA-1: un `requested` viejo (la función murió antes del POST, o se perdió el webhook) se vuelve a pedir: el
   // UPDATE de abajo renueva `requestedAt` y el POST sale con la MISMA `refundKey` (MP no reintegra dos veces).
   const blocked = refundBlocker({
@@ -194,6 +207,7 @@ export async function beginChargeRefundInTx(
     refundState: flags.refundState,
     requestedAt: flags.refundRequestedAt,
     now: o.now,
+    feeApplied,
   });
   if (blocked) return { kind: "blocked", reason: blocked };
   // PAID siempre tiene comprobante (CHECK de M18); sin número de pago no hay a qué reintegrar.

@@ -33,6 +33,8 @@ import { sendEmail } from "@/lib/email";
 // Registra el sink de EmailLog (ver `lib/email/log.ts`: cada emisor lo importa junto con `sendEmail`).
 import "@/lib/email/log";
 import { buildPatientBookingMail, type PatientBookingMailEvent } from "@/lib/booking-patient-notify-internal";
+import { loadEffectiveBookingPolicyInTx } from "@/lib/booking-policy-internal";
+import { bookingPolicyNotice } from "@/lib/booking-policy-logic";
 import { bookingManageLinkPath, signBookingIcsToken, signBookingManageToken } from "@/lib/booking-manage-token";
 import { makePortalClaimMailToken } from "@/lib/portal-claim-token";
 import { portalClaimEntry, portalSignIn } from "@/lib/portal-paths";
@@ -882,9 +884,10 @@ export type PatientNotifyOutcome = {
  *   - `signupUrl`: solo si la ficha no tiene cuenta y la reserva no fue con sesión (`signup: "auto"`). Con
  *     `claim: true` (la ficha la creó este flujo del turnero) es `portalClaimEntry(token del mail)` (M4); si el turno ya
  *     llegó (`makePortalClaimMailToken` da null) o la ficha no es reclamable, el ingreso común `portalSignIn({ slug })`.
- *   - `deposit`: lo PAGADO por Mercado Pago imputado a este turno (null sin seña pagada); `windows`: los plazos del
- *     consultorio (NULL = apagado); turno de tratamiento sin plazo de cancelar (decisión 7); `refundOnCancel` solo con
- *     seña pagada y la cuenta de cobro ACTIVE (C-PP-M2).
+ *   - `deposit`: lo PAGADO por Mercado Pago imputado a este turno (null sin seña pagada); `windows`: los plazos
+ *     EFECTIVOS del profesional del turno (BC3, C-AUS1/D-AUS-5: los suyos o los del consultorio; NULL = apagado; 1
+ *     sentencia en paralelo con la de la seña); turno de tratamiento sin plazo de cancelar (decisión 7);
+ *     `refundOnCancel` solo con seña pagada y la cuenta de cobro ACTIVE (C-PP-M2).
  *   - Todos los links con `NEXT_PUBLIC_APP_URL` (nunca el host del request); el DTO va por la allow-list de K-MAIL.
  *
  * Nunca tira y tiene tope propio (`PATIENT_NOTIFY_TIMEOUT_MS`). Log `booking.patient_notify`: ids y resultado, nunca
@@ -939,6 +942,7 @@ async function sendPatientConfirmation(
       durationMin: true,
       programId: true,
       patientId: true,
+      practitionerId: true,
       patient: { select: { firstName: true, email: true, userId: true } },
       practitioner: { select: { user: { select: { fullName: true } } } },
       location: { select: { name: true, address: true, addressLine2: true, city: true, province: true } },
@@ -953,15 +957,24 @@ async function sendPatientConfirmation(
   const to = b.patient.email ?? opts.fallbackTo ?? null;
   if (!to) return { status: "skipped", reason: "no-recipient" };
 
-  // Seña PAGADA imputada a este turno (turno efectivo = COALESCE(imputedBookingId, bookingId), M26).
-  const paid = opts.hint?.noPaidCharges ? [] : await prisma.onlineCharge.findMany({
-    where: {
-      tenantId,
-      status: "PAID",
-      OR: [{ imputedBookingId: bookingId }, { bookingId, imputedBookingId: null }],
-    },
-    select: { amountCents: true, mpAccount: { select: { status: true } } },
-  });
+  // Seña PAGADA imputada a este turno (turno efectivo = COALESCE(imputedBookingId, bookingId), M26) y, en paralelo, los
+  // plazos EFECTIVOS del profesional del turno (BC3, C-AUS1: COALESCE del suyo con el del consultorio).
+  const [paid, policy] = await Promise.all([
+    opts.hint?.noPaidCharges
+      ? Promise.resolve([])
+      : prisma.onlineCharge.findMany({
+          where: {
+            tenantId,
+            status: "PAID",
+            OR: [{ imputedBookingId: bookingId }, { bookingId, imputedBookingId: null }],
+          },
+          select: { amountCents: true, mpAccount: { select: { status: true } } },
+        }),
+    loadEffectiveBookingPolicyInTx(prisma, tenantId, b.practitionerId),
+  ]);
+  // El profesional siempre es del consultorio (FK compuesta); si no apareciera, los plazos del consultorio (como antes).
+  const cancelMinMinutes = policy ? policy.cancelMinMinutes : tenantRow.portalCancelMinMinutes;
+  const rescheduleMinMinutes = policy ? policy.rescheduleMinMinutes : tenantRow.portalRescheduleMinMinutes;
   const paidCents = paid.reduce((acc, c) => acc + c.amountCents, 0);
 
   const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
@@ -983,11 +996,22 @@ async function sendPatientConfirmation(
     signupUrl,
     deposit: paidCents > 0 ? { paidCents, remainingCents: null } : null,
     windows: {
-      rescheduleMinMinutes: t.portalRescheduleMinMinutes,
+      rescheduleMinMinutes,
       // Decisión 7: un turno de tratamiento no se cancela desde el portal (se avisa).
-      cancelMinMinutes: b.programId ? null : t.portalCancelMinMinutes,
+      cancelMinMinutes: b.programId ? null : cancelMinMinutes,
       refundOnCancel: paidCents > 0 && paid.every((c) => c.mpAccount.status === "ACTIVE"),
     },
+    // BC3 (C-AUS10): el aviso de la política DEL PROFESIONAL (copy único). La seña solo se nombra si la pagó; un turno
+    // de tratamiento no se cancela desde la app ni tiene cargo (decisión 7, E9). La multa en % va como «X % del precio
+    // de la sesión» (§H-8: acá no se lee la cotización de un particular).
+    notice: policy
+      ? bookingPolicyNotice({
+          cancelMinMinutes: b.programId ? null : policy.cancelMinMinutes,
+          rescheduleMinMinutes: policy.rescheduleMinMinutes,
+          deposit: paidCents > 0 ? policy.deposit : { ...policy.deposit, mode: "OFF" },
+          absenceFee: b.programId ? null : policy.absenceFee,
+        })
+      : null,
   };
   const loc = b.location;
   const mail = buildPatientBookingMail(

@@ -107,6 +107,9 @@ const CHARGE_SELECT = {
   // llega al DTO (C-TP9).
   idempotencyKey: true,
   programId: true,
+  // BC3 (M33): el link de un cargo por ausencia (columna del cobro, +0 sentencias): no se ofrece imputar. El concepto del
+  // link ya viene sin PHI (`bookingFeeConcept`: fecha y hora del turno, nada de servicio ni profesional, C-AUS8).
+  feeId: true,
   booking: {
     select: { status: true, scheduledFor: true, paymentStatus: true, copagoPaymentMethod: true, copagoCollectedById: true },
   },
@@ -152,6 +155,7 @@ function rowOf(c: ChargeRecord): OnlineChargeRow {
     cancelReason: c.cancelReason,
     idempotencyKey: c.idempotencyKey,
     programId: c.programId,
+    feeId: c.feeId,
     booking: c.booking
       ? {
           status: c.booking.status,

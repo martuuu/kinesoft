@@ -353,9 +353,38 @@ function knownParticularQuote(clinic: PublicClinic, practitionerId: string, serv
   return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
 }
 
+/** Valor PROPIO de un mapa del payload (no `constructor` ni otra clave heredada: los ids vienen del server). */
+function ownEntry<T>(map: Record<string, T> | undefined, key: string | null | undefined): T | undefined {
+  return map && key && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+}
+
+/**
+ * BC3 (C-AUS1, §G-6, AUS-TRN): la seña con la que se cotiza es la EFECTIVA del profesional elegido
+ * (`onlinePayment.byPractitioner`, la propia en bloque o la del consultorio); sin el mapa (payload viejo), la de arriba.
+ * La nota de cancelación sigue siendo la del consultorio.
+ */
 function chargingPolicy(clinic: PublicClinic, practitionerId: string | null) {
   const op = clinic.onlinePayment;
-  return op && practitionerId && op.practitionerIds.includes(practitionerId) ? op : null;
+  if (!op || !practitionerId || !op.practitionerIds.includes(practitionerId)) return null;
+  const own = ownEntry(op.byPractitioner, practitionerId);
+  return own ? { ...op, ...own } : op;
+}
+
+/**
+ * BC3 (C-AUS10, AUS-TRN): las líneas del aviso de la política del profesional elegido (plazos, seña y multa), tal cual
+ * las armó el server (`PublicClinic.bookingPolicies`, copy único en `lib/booking-policy-logic.ts`). Con el servicio y la
+ * multa en %, las de ese servicio (el cargo en pesos, §H-8). [] = no hay aviso (sin profesional, sin mapa o clave
+ * ajena): el wizard no inventa una política.
+ */
+export function wizardPolicyNoticeFor(
+  clinic: PublicClinic,
+  practitionerId: string | null,
+  serviceId: string | null
+): string[] {
+  const n = ownEntry(clinic.bookingPolicies, practitionerId);
+  if (!n || !Array.isArray(n.lines)) return [];
+  const byService = ownEntry(n.byService, serviceId);
+  return Array.isArray(byService) ? byService : n.lines;
 }
 
 export function wizardOnlinePaymentFor(

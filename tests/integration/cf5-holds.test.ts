@@ -150,6 +150,7 @@ describe.skipIf(!RUN)("[CF5-HOLD] reservas en pasarela frente a bloqueos", () =>
           bookingIds: [hold, staff, inFlight],
           reason: "Bloqueo",
           actorId: T.userId,
+          cancelSource: "BLOCK",
           auditAction: "booking.cancel.slotBlocked",
           liveCharges: { cancelReason: "slot_blocked" },
         })
@@ -179,7 +180,7 @@ describe.skipIf(!RUN)("[CF5-HOLD] reservas en pasarela frente a bloqueos", () =>
       const holdCharge = await charge({ bookingId: hold });
 
       const res = await runWithRls(T.tenantId, (tx) =>
-        cancelBookingsInTx(tx, { tenantId: T.tenantId, bookingIds: [hold], reason: "Plan", actorId: null })
+        cancelBookingsInTx(tx, { tenantId: T.tenantId, bookingIds: [hold], reason: "Plan", actorId: null, cancelSource: "PLAN" })
       );
 
       expect(Object.keys(res).sort()).toEqual(["cancelled", "skipped"]);
@@ -196,6 +197,7 @@ describe.skipIf(!RUN)("[CF5-HOLD] reservas en pasarela frente a bloqueos", () =>
           bookingIds: [inFlight],
           reason: "Bloqueo",
           actorId: null,
+          cancelSource: "BLOCK",
           liveCharges: { cancelReason: "slot_blocked" },
         })
       );

@@ -762,7 +762,7 @@ describe.skipIf(!RUN)("B4.1 · recepción, proyección liviana y cancelación en
 
       const all = [pending, confirmed, completed, already, copagoPaid, osPaid, mpPaid, foreign].map((b) => b.id);
       const res = await runWithRls(A.tenantId, (tx) =>
-        cancelBookingsInTx(tx, { tenantId: A.tenantId, bookingIds: all, reason: "Feriado", actorId: A.userId })
+        cancelBookingsInTx(tx, { tenantId: A.tenantId, bookingIds: all, reason: "Feriado", actorId: A.userId, cancelSource: "BLOCK" })
       );
 
       expect(res.cancelled.map((c) => c.id).sort()).toEqual([pending.id, confirmed.id].sort());
@@ -802,7 +802,7 @@ describe.skipIf(!RUN)("B4.1 · recepción, proyección liviana y cancelación en
       const b = await seed(A, { when: ar("2027-06-02", "10:00") });
       await expect(
         runWithRls(A.tenantId, async (tx) => {
-          await cancelBookingsInTx(tx, { tenantId: A.tenantId, bookingIds: [b.id], reason: "x", actorId: A.userId });
+          await cancelBookingsInTx(tx, { tenantId: A.tenantId, bookingIds: [b.id], reason: "x", actorId: A.userId, cancelSource: "BLOCK" });
           throw new Error("rollback");
         })
       ).rejects.toThrow("rollback");
@@ -812,7 +812,7 @@ describe.skipIf(!RUN)("B4.1 · recepción, proyección liviana y cancelación en
 
     it("lista vacía → sin queries de escritura ni errores", async () => {
       const res = await runWithRls(A.tenantId, (tx) =>
-        cancelBookingsInTx(tx, { tenantId: A.tenantId, bookingIds: [], reason: "x", actorId: null })
+        cancelBookingsInTx(tx, { tenantId: A.tenantId, bookingIds: [], reason: "x", actorId: null, cancelSource: "BLOCK" })
       );
       expect(res).toEqual({ cancelled: [], skipped: [] });
     });

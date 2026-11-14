@@ -7,7 +7,10 @@ import { logger } from "@/lib/logger";
 import { getParticularCopagoCents, getPractitionerPriceCentsInTx, resolveBookingCopagoCents } from "@/lib/billing-internal";
 import type { PaymentPolicyInput } from "@/lib/booking-payment-policy-types";
 import type { MpAccountKind } from "@/lib/online-payments-types";
-import type { PublicClinicOnlinePayment } from "@/lib/public-booking-types";
+import type { PublicClinicOnlinePayment, PublicDepositPolicy } from "@/lib/public-booking-types";
+import { loadEffectiveBookingPolicyInTx } from "@/lib/booking-policy-internal";
+import { activeDepositPolicy } from "@/lib/booking-policy-logic";
+import type { BookingPolicySet } from "@/lib/booking-policy-types";
 import { mpCreatePreference, mpExpirePreference, type MpAccountRef } from "@/lib/mp-connect/account-client";
 import { buildChargePreference, connectNotificationUrl } from "@/lib/mp-connect/preference";
 import { mpAppUrl } from "@/lib/mp-connect/http";
@@ -16,7 +19,9 @@ import { mpAppUrl } from "@/lib/mp-connect/http";
  * Cobro online del turnero público (T5, C-TP8 del plan §25.5): contexto, copago y cobro TURNERO. Sin Actor
  * (`prismaService` y `tenantId` a mano, como el resto del turnero).
  *
- *   - `loadPublicChargeContext`: con modo `off` o política OFF no hace más lecturas; cuenta = la del profesional ACTIVE →
+ *   - `loadPublicChargeContext`: con modo `off` no lee nada; con la seña EFECTIVA del profesional en OFF no lee cuentas
+ *     (BC3, C-AUS1: la del profesional en bloque o la del consultorio, `loadEffectiveBookingPolicyInTx`, 1 sentencia
+ *     que reemplaza la lectura de `BookingPaymentPolicy`); cuenta = la del profesional ACTIVE →
  *     la del consultorio con `useClinicAccount`; **nunca la de la plataforma** (H-TP1: el checkout de TP-0 cobraba con
  *     `MP_ACCESS_TOKEN`, la cuenta de la plataforma, y la plata de un turno caía en la cuenta equivocada).
  *   - `resolvePublicCopagoCents`: mismos insumos que `lib/bookings.ts:1917-1937` (paridad con la agenda, AUDIT §5.5); con
@@ -33,21 +38,24 @@ export type PublicChargeContext = {
   account: { id: string; kind: MpAccountKind; webhookRef: string } | null;
 };
 
-const POLICY_SELECT = {
-  mode: true,
-  chargeKind: true,
-  fixedCents: true,
-  percentBps: true,
-  useClinicAccount: true,
-  cancellationNote: true,
-} satisfies Prisma.BookingPaymentPolicySelect;
-
-/** Política del consultorio, o null si no hay fila o está en OFF (= sin cobro: 0 lecturas más). */
-async function readActivePolicy(tenantId: string): Promise<PaymentPolicyInput | null> {
-  const p = await prisma.bookingPaymentPolicy.findUnique({ where: { tenantId }, select: POLICY_SELECT });
-  if (!p || p.mode === "OFF") return null;
-  return p;
+/**
+ * BC3 (C-AUS1, decisión 33, §G-6): la seña EFECTIVA del profesional, o null si no cobra (= sin cobro: 0 lecturas más).
+ * Hereda EN BLOQUE (D-AUS-14): la propia si tiene `depositMode`, si no la del consultorio; cuenta (`useClinicAccount`) y
+ * nota siempre del consultorio. Un consultorio en OFF con el profesional en REQUIRED cobra (y al revés, no). Un
+ * profesional que no es del consultorio → null (`tenantId` a mano en el resolver). Reemplaza la lectura de
+ * `BookingPaymentPolicy` del consultorio (+0 sentencias).
+ */
+async function readActiveDeposit(tenantId: string, practitionerId: string): Promise<PaymentPolicyInput | null> {
+  const eff = await loadEffectiveBookingPolicyInTx(prisma, tenantId, practitionerId);
+  return eff ? activeDepositPolicy(eff) : null;
 }
+
+const publicDeposit = (p: PaymentPolicyInput): PublicDepositPolicy => ({
+  mode: p.mode as PublicDepositPolicy["mode"],
+  chargeKind: p.chargeKind,
+  fixedCents: p.fixedCents,
+  percentBps: p.percentBps,
+});
 
 /**
  * Cuentas que pueden cobrar turnos del consultorio: ACTIVE (REAUTH_REQUIRED no puede crear preferencias y una
@@ -67,7 +75,7 @@ async function liveAccounts(tenantId: string, o: { practitionerIds: string[] | n
 export async function loadPublicChargeContext(tenantId: string, practitionerId: string): Promise<PublicChargeContext> {
   const connectMode = mpConnectMode();
   if (connectMode === "off") return { connectMode, policy: null, account: null };
-  const policy = await readActivePolicy(tenantId);
+  const policy = await readActiveDeposit(tenantId, practitionerId);
   if (!policy) return { connectMode, policy: null, account: null };
   const rows = await liveAccounts(tenantId, { practitionerIds: [practitionerId], clinic: policy.useClinicAccount });
   // La propia primero: la plata del turno es de quien atiende; la del consultorio solo si él no tiene y el titular lo
@@ -84,28 +92,42 @@ export async function loadPublicChargeContext(tenantId: string, practitionerId: 
 
 /**
  * `PublicClinic.onlinePayment` (C-TP8): la política y QUIÉNES cobran online (cuenta propia ACTIVE, o todos con la del
- * consultorio si `useClinicAccount`). null = el wizard no ofrece pagar (modo off, política OFF o nadie con cuenta
- * usable). Nunca trae nada de la cuenta (es público).
+ * consultorio si `useClinicAccount`). null = el wizard no ofrece pagar (modo off, ninguna seña efectiva o nadie con
+ * cuenta usable). Nunca trae nada de la cuenta (es público).
+ *
+ * BC3 (C-AUS1, §G-6, E15): la seña es la EFECTIVA de cada profesional (`set`, que el caller ya leyó en 1 sentencia
+ * para el aviso de C-AUS10: acá no se lee la política). `byPractitioner` la lleva por profesional; el nivel de arriba
+ * queda de fallback para un payload viejo (la del consultorio si cobra; si no, la del primero que cobra). Antes devolvía
+ * null con el CONSULTORIO en OFF; ahora devuelve el objeto si algún profesional cobra. Sin seña efectiva en nadie, no
+ * lee cuentas (0 sentencias).
  */
 export async function loadPublicOnlinePayment(
   tenantId: string,
-  practitionerIds: string[]
+  practitionerIds: string[],
+  set: BookingPolicySet | null
 ): Promise<PublicClinicOnlinePayment | null> {
-  if (mpConnectMode() === "off" || practitionerIds.length === 0) return null;
-  const policy = await readActivePolicy(tenantId);
-  if (!policy) return null;
-  const rows = await liveAccounts(tenantId, { practitionerIds, clinic: policy.useClinicAccount });
-  const clinic = policy.useClinicAccount && rows.some((a) => a.kind === "CLINIC");
+  if (mpConnectMode() === "off" || practitionerIds.length === 0 || !set) return null;
+  const deposits = new Map<string, PaymentPolicyInput>();
+  for (const id of practitionerIds) {
+    const eff = set.byPractitioner.get(id);
+    const d = eff ? activeDepositPolicy(eff) : null;
+    if (d) deposits.set(id, d);
+  }
+  if (deposits.size === 0) return null;
+  const useClinicAccount = set.clinic.deposit.useClinicAccount;
+  const rows = await liveAccounts(tenantId, { practitionerIds: [...deposits.keys()], clinic: useClinicAccount });
+  const clinic = useClinicAccount && rows.some((a) => a.kind === "CLINIC");
   const own = new Set(rows.filter((a) => a.kind === "PRACTITIONER").map((a) => a.practitionerId));
-  const charging = practitionerIds.filter((id) => clinic || own.has(id));
+  const charging = practitionerIds.filter((id) => deposits.has(id) && (clinic || own.has(id)));
   if (charging.length === 0) return null;
+  const top = activeDepositPolicy(set.clinic) ?? deposits.get(charging[0])!;
+  const byPractitioner: Record<string, PublicDepositPolicy> = {};
+  for (const id of charging) byPractitioner[id] = publicDeposit(deposits.get(id)!);
   return {
-    mode: policy.mode as "OPTIONAL" | "REQUIRED",
-    chargeKind: policy.chargeKind,
-    fixedCents: policy.fixedCents,
-    percentBps: policy.percentBps,
-    cancellationNote: policy.cancellationNote,
+    ...publicDeposit(top),
+    cancellationNote: set.clinic.deposit.cancellationNote,
     practitionerIds: charging,
+    byPractitioner,
   };
 }
 

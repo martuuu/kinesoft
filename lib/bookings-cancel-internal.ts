@@ -2,6 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import type { DbClient } from "@/lib/rls";
 import type { ChargeCancelReason } from "@/lib/online-payments-types";
+import { SYSTEM_CANCEL_SOURCES, type CancelSource } from "@/lib/booking-close-logic";
 
 /**
  * Cancelación en LOTE dentro de una transacción ajena (B4.1, para el candado
@@ -50,6 +51,12 @@ import type { ChargeCancelReason } from "@/lib/online-payments-types";
  * el guard de M18 no permite AUTHORIZED→CANCELLED y su turno ya se saltea como
  * `has-payment`. Sin el flag (Planes) todo queda como antes, salida incluida:
  * Planes sigue dependiendo del cron, que además vence la preferencia.
+ *
+ * BC3 (M33, ADR-048, AUS-CXL) — `cancelSource` OBLIGATORIO: la fuente del rastro de cierre (`Booking_close_stamp`) va en
+ * el MISMO UPDATE que el estado, con `cancelledByUserId` = `actorId`. La hora la pone la base (nunca `cancelledAt`). Solo
+ * fuentes del SISTEMA (`SYSTEM_CANCEL_SOURCES`: BLOCK / PLAN / ARCHIVE / HOLD_LAPSED): un lote nunca genera cargo
+ * (C-AUS3) y una fuente que podría llevarlo (STAFF / PATIENT_*) tira ANTES de escribir. Cada llamador la saca de
+ * `closeSourceFor("<camino>")` (`lib/booking-close-logic.ts`); la huella `[AUS-CXL1]` fija las 8 llamadas.
  */
 export type CancelSkipReason = "not-found" | "not-active" | "has-payment";
 
@@ -80,7 +87,13 @@ type CancelBookingsInput = {
   tenantId: string;
   bookingIds: readonly string[];
   reason: string;
+  /** `UserProfile.id` de quien dispara el lote (audit + `Booking.cancelledByUserId`); null = el sistema sin actor. */
   actorId: string | null;
+  /**
+   * BC3 (AUS-CXL): fuente del rastro de cierre, `closeSourceFor("<camino>")`. Obligatoria. El tipo es `CancelSource`
+   * (contrato de AUS-K: `closeSourceFor` devuelve `CancelSource`); que sea del SISTEMA lo exige el cuerpo (tira).
+   */
+  cancelSource: CancelSource;
   /** Acción del audit; default `booking.cancel.bulk`. */
   auditAction?: string;
   /** CF5 (D-CF5-16): anular también los cobros ACTIVE de los turnos cancelados (ver cabecera). */
@@ -102,6 +115,10 @@ export async function cancelBookingsInTx(
 ): Promise<CancelBookingsResult | CancelBookingsWithChargesResult> {
   const withCharges = <R extends CancelBookingsResult>(r: R, chargeIds: string[] = []) =>
     o.liveCharges ? { ...r, cancelledChargeIds: chargeIds } : r;
+  // Cinturón del tipo: un caller sin tipos (o un cast) no cuela una fuente con cargo ni el `UNKNOWN` de la base.
+  if (!(SYSTEM_CANCEL_SOURCES as readonly string[]).includes(o.cancelSource)) {
+    throw new Error(`cancelBookingsInTx: fuente de cierre inválida para un lote (${String(o.cancelSource)})`);
+  }
   const ids = [...new Set(o.bookingIds)].sort();
   if (ids.length === 0) return withCharges({ cancelled: [], skipped: [] });
 
@@ -155,7 +172,8 @@ export async function cancelBookingsInTx(
       // UPDATE repite la condición como las demás (cinturón y tiradores).
       onlineDepositCents: 0,
     },
-    data: { status: "CANCELLED" },
+    // Rastro de cierre (M33): fuente y quién en el MISMO UPDATE que el estado; la hora la pone `Booking_close_stamp`.
+    data: { status: "CANCELLED", cancelSource: o.cancelSource, cancelledByUserId: o.actorId },
   });
   // Con las filas lockeadas no puede cambiar nada entre la lectura y el
   // UPDATE; si igual difiere, que el caller revierta todo antes que dejar un

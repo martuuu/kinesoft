@@ -102,6 +102,7 @@ import { ExceptionRangesJson } from "@/lib/availability-loader";
 import { holdChargeIdsInTx, lockCapacityScopeInTx } from "@/lib/slot-holds-internal";
 import { paymentHoldKind, slotBlockedVerdict } from "@/lib/slot-holds-logic";
 import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
+import { closeSourceFor } from "@/lib/booking-close-logic";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
 import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
 import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
@@ -976,6 +977,7 @@ async function cancelBlockedHoldsInTx(
     bookingIds: cancellable,
     reason: o.reason,
     actorId: o.actorId,
+    cancelSource: closeSourceFor("schedule-exception"),
     auditAction: ONLINE_PAYMENTS_AUDIT.bookingCancelSlotBlocked,
     liveCharges: { cancelReason: "slot_blocked" },
   });

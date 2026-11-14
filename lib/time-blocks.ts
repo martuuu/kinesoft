@@ -82,6 +82,7 @@ import { HOLDS_COPY } from "@/lib/online-payments-copy";
 import { BAD_ROOM_ERROR } from "@/lib/bookings-constants";
 import { dayKeyOf, dayKeyRange } from "@/lib/availability/day";
 import { cancelBookingsInTx, type CancelBookingsResult } from "@/lib/bookings-cancel-internal";
+import { closeSourceFor } from "@/lib/booking-close-logic";
 import {
   afterAvailabilityCommitted,
   afterBookingsCommitted,
@@ -422,6 +423,7 @@ async function cancelPaymentHoldsInTx(
     bookingIds: cancellable,
     reason: o.reason,
     actorId: o.actorId,
+    cancelSource: closeSourceFor("payment-hold-block"),
     auditAction: ONLINE_PAYMENTS_AUDIT.bookingCancelSlotBlocked,
     liveCharges: { cancelReason: "slot_blocked" },
   });
@@ -1180,6 +1182,7 @@ async function applyDayLockImpl(raw: DayLockApplyInput): Promise<ApplyDayLockRes
             bookingIds: rest.map((a) => a.id),
             reason,
             actorId: actor.userId,
+            cancelSource: closeSourceFor("day-lock"),
             auditAction: "booking.cancel.dayLock",
             liveCharges: { cancelReason: "booking_cancelled" },
           });

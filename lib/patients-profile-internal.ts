@@ -33,6 +33,92 @@ import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { visibleSummariesInTx } from "@/lib/patient-clinical-summary-internal";
 import type { PatientFullCore } from "@/lib/patient-clinical-summary-types";
 import { chargeSeenAtCollectSql, effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
+import {
+  isBookingFeeKind,
+  isBookingFeeOrigin,
+  isBookingFeePaidVia,
+  isBookingFeeStatus,
+  isBookingFeeWaiveReason,
+  type BookingFeeKind,
+  type BookingFeeOrigin,
+  type BookingFeePaidVia,
+  type BookingFeeStatus,
+  type BookingFeeWaiveReason,
+} from "@/lib/booking-fees-types";
+import { feeOwedCents } from "@/lib/absence-fee-logic";
+import type { PaymentMethod } from "@/lib/payment-method";
+
+/**
+ * BC3 (C-AUS5 / C-AUS7, AUS-P): el cargo por ausencia de un turno, como lo muestra Facturación del perfil (la sección del
+ * cargo y el cobro, AUS-U4). Es el VIVO (PENDING o PAID) y, si no hay, el último perdonado (nada se borra). Solo ids,
+ * centavos, estados y fechas: ni el concepto ni la regla. `updatedAt` en ISO exacto = el `expectedUpdatedAt` de las
+ * actions de AUS-FEE (cobrar, anular, perdonar).
+ */
+export type PatientBookingFeeView = {
+  id: string;
+  kind: BookingFeeKind;
+  status: BookingFeeStatus;
+  origin: BookingFeeOrigin;
+  amountCents: number;
+  depositAppliedCents: number;
+  /** `feeOwedCents` (AUS-K): PENDING = monto − lo descontado de lo pagado; si no, 0. */
+  owedCents: number;
+  paidVia: BookingFeePaidVia | null;
+  paymentMethod: PaymentMethod | null;
+  paidAt: Date | null;
+  waivedAt: Date | null;
+  waiveReason: BookingFeeWaiveReason | null;
+  /** Instantánea del profesional del cargo (`canDecideFee`: él o el Titular perdonan y generan, C-AUS7). */
+  practitionerId: string;
+  createdAt: Date;
+  /** ISO 8601 (ms): el `expectedUpdatedAt` de cobrar / anular el cobro / perdonar. */
+  updatedAt: string;
+};
+
+/** Una fila de Facturación con su cargo (BC3). El tipo base (`PatientBookingFull`) es de `lib/patients-types.ts`. */
+export type PatientBookingWithFee = PatientBookingFull & { fee: PatientBookingFeeView | null };
+
+type FeeCols = {
+  feeId: string | null;
+  feeKind: string | null;
+  feeStatus: string | null;
+  feeOrigin: string | null;
+  feeAmountCents: number | null;
+  feeDepositAppliedCents: number | null;
+  feePaidVia: string | null;
+  feePaymentMethod: string | null;
+  feePaidAt: Date | null;
+  feeWaivedAt: Date | null;
+  feeWaiveReason: string | null;
+  feePractitionerId: string | null;
+  feeCreatedAt: Date | null;
+  feeUpdatedAt: Date | null;
+};
+
+/** Proyección de las columnas del LATERAL del cargo; un valor fuera de los CHECK de M33 → sin cargo (falla cerrado). */
+function feeViewOf(r: FeeCols): PatientBookingFeeView | null {
+  if (!r.feeId || !r.feePractitionerId || !r.feeCreatedAt || !r.feeUpdatedAt) return null;
+  if (!isBookingFeeKind(r.feeKind) || !isBookingFeeStatus(r.feeStatus) || !isBookingFeeOrigin(r.feeOrigin)) return null;
+  const amountCents = Number(r.feeAmountCents ?? 0);
+  const depositAppliedCents = Number(r.feeDepositAppliedCents ?? 0);
+  return {
+    id: r.feeId,
+    kind: r.feeKind,
+    status: r.feeStatus,
+    origin: r.feeOrigin,
+    amountCents,
+    depositAppliedCents,
+    owedCents: feeOwedCents({ status: r.feeStatus, amountCents, depositAppliedCents }),
+    paidVia: isBookingFeePaidVia(r.feePaidVia) ? r.feePaidVia : null,
+    paymentMethod: (r.feePaymentMethod as PaymentMethod | null) ?? null,
+    paidAt: r.feePaidAt,
+    waivedAt: r.feeWaivedAt,
+    waiveReason: isBookingFeeWaiveReason(r.feeWaiveReason) ? r.feeWaiveReason : null,
+    practitionerId: r.feePractitionerId,
+    createdAt: r.feeCreatedAt,
+    updatedAt: r.feeUpdatedAt.toISOString(),
+  };
+}
 
 /**
  * P0-S07sp (E1, PD-13): ¿el actor ve la lista de turnos y el estado de cobro
@@ -495,7 +581,7 @@ export async function patientBookingsAllInTx(
   take = 100,
   cursor?: string,
   scope?: ClinicalScope | null
-): Promise<{ rows: PatientBookingFull[]; hasMore: boolean; nextCursor: string | null }> {
+): Promise<{ rows: PatientBookingWithFee[]; hasMore: boolean; nextCursor: string | null }> {
   const size = Math.min(Math.max(Math.trunc(take) || 100, 1), 200);
   if (!seesBookings(access)) return { rows: [], hasMore: false, nextCursor: null };
   const found = await tx.booking.findMany({
@@ -532,20 +618,29 @@ export async function patientBookingsAllInTx(
   // copago entero, cuando la recepción cobró solo el resto. Misma condición de «visto al cobrar» que
   // `collectedInAdvanceCentsSql` (`lib/caja-collected-sql.ts`), así Facturación, Caja e Ingresos dicen lo mismo. Otro
   // LATERAL de la MISMA sentencia (usa `OnlineChargeAllocation_bookingId_idx`): +0 sentencias en el perfil.
+  //
+  // BC3 (C-AUS5, AUS-P): el cargo por ausencia de cada turno, otro LATERAL de la MISMA sentencia (`BookingFee_bookingId_idx`,
+  // +0: el perfil `full` está en su techo, pf2-profile-budget). El vivo (a lo sumo uno: `BookingFee_bookingId_live_key`)
+  // antes que los perdonados; entre perdonados, el último. `tenantId` a mano (BYPASSRLS en prod).
   const extras = ids.length
     ? await tx.$queryRaw<
-        {
+        ({
           id: string;
           serviceName: string;
           servicePriceCents: number;
           practitionerPriceCents: number | null;
           fullName: string | null;
           refundedAfterCents: number;
-        }[]
+        } & FeeCols)[]
       >`
         SELECT b."id", s."name" AS "serviceName", s."priceCents" AS "servicePriceCents",
           ps."priceCents" AS "practitionerPriceCents", u."fullName",
-          (COALESCE(r."cents", 0) + COALESCE(ra."cents", 0))::int AS "refundedAfterCents"
+          (COALESCE(r."cents", 0) + COALESCE(ra."cents", 0))::int AS "refundedAfterCents",
+          fe."id" AS "feeId", fe."kind" AS "feeKind", fe."status" AS "feeStatus", fe."origin" AS "feeOrigin",
+          fe."amountCents" AS "feeAmountCents", fe."depositAppliedCents" AS "feeDepositAppliedCents",
+          fe."paidVia" AS "feePaidVia", fe."paymentMethod"::text AS "feePaymentMethod", fe."paidAt" AS "feePaidAt",
+          fe."waivedAt" AS "feeWaivedAt", fe."waiveReason" AS "feeWaiveReason", fe."practitionerId" AS "feePractitionerId",
+          fe."createdAt" AS "feeCreatedAt", fe."updatedAt" AS "feeUpdatedAt"
         FROM "Booking" b
         JOIN "Service" s ON s."id" = b."serviceId"
         LEFT JOIN "PractitionerService" ps ON ps."tenantId" = b."tenantId"
@@ -563,10 +658,14 @@ export async function patientBookingsAllInTx(
               AND a."createdAt" <= b."copagoPaidAt" AND a."reversedAt" > b."copagoPaidAt"
               AND b."paymentStatus" = 'PAID'
               AND NOT COALESCE(b."copagoPaymentMethod" = 'MERCADO_PAGO' AND b."copagoCollectedById" IS NULL, false)) ra ON true
+        LEFT JOIN LATERAL (SELECT f.* FROM "BookingFee" f
+            WHERE f."tenantId" = b."tenantId" AND f."bookingId" = b."id"
+            ORDER BY (f."status" <> 'WAIVED') DESC, f."createdAt" DESC, f."id" DESC
+            LIMIT 1) fe ON true
         WHERE b."tenantId" = ${actor.tenantId} AND b."id" = ANY(${ids})`
     : [];
   const extraById = new Map(extras.map((e) => [e.id, e]));
-  const rows: PatientBookingFull[] = page.map(({ copagoCents: bookingCopago, ...b }) => {
+  const rows: PatientBookingWithFee[] = page.map(({ copagoCents: bookingCopago, ...b }) => {
     const extra = extraById.get(b.id);
     if (!extra) throw new Error(`patientBookingsAll: turno ${b.id} sin servicio o profesional`);
     return {
@@ -591,6 +690,8 @@ export async function patientBookingsAllInTx(
       }),
       osAmountCents: billing.insurerFixedFeeCents,
       refundedDepositAfterCollectCents: extra.refundedAfterCents,
+      // BC3: el cargo del turno (AUS-P). `insurerPaidCents` / `copagoInsurerAt` / `copagoInsurerCents` (4B) viajan en `...b`.
+      fee: feeViewOf(extra),
     };
   });
   return { rows, hasMore, nextCursor: hasMore ? page[page.length - 1].id : null };

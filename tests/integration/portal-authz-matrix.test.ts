@@ -1472,14 +1472,15 @@ describe.skipIf(!RUN)("[PP-MTX] C-PP5 · matriz del portal del paciente (PP)", {
     }
   });
 
-  it("[PP-MTX2] controles del dueño: en plazo cancela; fuera de plazo y de plan, cancelar ⛔ sin escribir y «Avisar» sí", async () => {
+  it("[PP-MTX2] controles del dueño: en plazo cancela; fuera de plazo y de plan, cancelar ⛔ sin escribir; «Avisar» solo el de plan", async () => {
     login(ME);
-    // Fuera de plazo: la hoja «vio» cancelar, el server dice «Avisar» → rechazo sin escribir (no se saltea el plazo).
+    // Fuera de plazo: la hoja «vio» cancelar, el server dice tarde → rechazo sin escribir (no se saltea el plazo). BC3
+    // C-AUS4 (E14): sin seña ni multa es `whatsapp` (sin botón): «Avisar» tampoco escribe en un turno suelto.
     const near = await booking(A, meA, { inMs: 3 * HOUR });
     expect((await refused("P cancela fuera de plazo", () => cancelOf(pa(A), near))).ok).toBe(false);
     const n1 = rec(await notifyOf(pa(A), near));
-    expect(n1.ok).toBe(true);
-    expect((await db.booking.findUniqueOrThrow({ where: { id: near.id } })).patientCancelRequestedAt).not.toBeNull();
+    expect(n1).toMatchObject({ ok: false, code: "stale" });
+    expect((await db.booking.findUniqueOrThrow({ where: { id: near.id } })).patientCancelRequestedAt).toBeNull();
 
     // Turno de plan (C-PP-M4 / D-PP-3): nunca se cancela desde el portal, ni en plazo.
     const plan = await planBooking(A, meA);

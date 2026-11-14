@@ -35,6 +35,7 @@ import {
   patientBookingsAllInTx,
   patientBookingsSummaryInTx,
   patientCoreInTx,
+  type PatientBookingWithFee,
   resolvePatientBillingInTx,
   seesBookings,
 } from "@/lib/patients-profile-internal";
@@ -335,7 +336,8 @@ export async function getPatientBookingsAll(patientId: string, take = 100, curso
   const actor = await getActor();
   const access = await patientAccessFor(actor, patientId);
   if (!seesBookings(access)) {
-    return { rows: [] as PatientBookingFull[], hasMore: false, nextCursor: null as string | null };
+    // BC3 W2 (AUS-P → integrador): el tipo de la fila trae `fee` (cargo por ausencia) para Facturación (AUS-U4).
+    return { rows: [] as PatientBookingWithFee[], hasMore: false, nextCursor: null as string | null };
   }
   // PF2-b: turnos + cobertura + copago Particular en UNA tx (antes, tres).
   return runWithRls(actor.tenantId, (tx) => patientBookingsAllInTx(tx, actor, patientId, access, take, cursor));

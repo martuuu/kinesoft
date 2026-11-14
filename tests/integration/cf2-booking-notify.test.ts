@@ -77,8 +77,12 @@ const SUBMIT_STATEMENTS = 36;
  * PP CLAIM-TRN (K-MAIL): el turnero manda ahora el mail de confirmación AL PACIENTE (`booking_confirmed_patient`) con el
  * turno CONFIRMED. Medido por la recuperación de CLAIM-TRN (11-nov): SELECT Booking, Patient, Practitioner, UserProfile
  * + INSERT EmailLog (la sede no se lee: el turno de este test no tiene `locationId`; el tenant viaja en el hint del submit).
+ *
+ * BC3 C-AUS10 (W2-REV-1, INT-W2): +1 = la política efectiva del profesional del turno (`loadEffectiveBookingPolicyInTx`, en
+ * paralelo con la seña pagada) para los plazos y el aviso del mail de confirmación. Declarado; no se pliega en
+ * `loadPublicChargeContext` porque ese lee la política solo con MP prendido.
  */
-const PATIENT_MAIL_STATEMENTS = 5;
+const PATIENT_MAIL_STATEMENTS = 6;
 const PATIENT_MAIL = "booking_confirmed_patient";
 const kindsOf = (mails: ReadonlyArray<{ kind: string }>) => mails.map((m) => m.kind).sort();
 

@@ -73,6 +73,18 @@ export type OnlineChargeRow = {
   idempotencyKey?: string | null;
   /** `OnlineCharge.programId` (M28): pago del plan («Pago del plan»). */
   programId?: string | null;
+  // ── BC3 (M33, AUS-MP). OPCIONALES: sin ellos la vista sale como antes (la action y la base frenan igual). ──
+  /**
+   * `OnlineCharge.feeId`: el link de un cargo por ausencia (C-AUS8). Su concepto ya viene sin PHI
+   * (`bookingFeeConcept`, solo fecha y hora) y nunca se imputa (forma de M33): la vista no ofrece «Imputar».
+   */
+  feeId?: string | null;
+  /**
+   * C-AUS2 «fee-applied»: el turno efectivo tiene un cargo vivo que consume lo pagado. Hoy ningún lector lo trae (costaría
+   * una sentencia más en las tres lecturas de `[CF5-RD3]`, AUS-MP-H1): «Imputar»/«Reintegrar» quedan habilitados y la
+   * action devuelve `FEE_APPLIED_COPY` bajo lock. Con el dato, la vista los apaga con la misma regla.
+   */
+  feeApplied?: boolean;
 };
 
 /**
@@ -295,6 +307,9 @@ function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeAction
         refundState: r.flags.refundState,
         portalRefundOpen: r.flags.portalRefundOpen,
         programId: r.programId ?? null,
+        // BC3 (M33): el link del cargo nunca se imputa; la seña que consume un cargo vivo, tampoco (si el lector lo trajo).
+        feeLink: r.feeId != null,
+        feeApplied: r.feeApplied === true,
       }) === null;
   }
   const rb = refundBlocker({
@@ -303,6 +318,7 @@ function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeAction
     refundState: r.flags.refundState,
     requestedAt: r.flags.refundRequestedAt,
     now,
+    feeApplied: r.feeApplied === true,
   });
   const refund = rb === null || rb === "refund-pending" ? (ctx.refund ?? null) : null;
   // [PP-STAFF3] Hallazgo 107: con permiso pero sin poder (sesiones del plan ya realizadas), el botón sale deshabilitado

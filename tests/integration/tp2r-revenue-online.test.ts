@@ -393,7 +393,7 @@ describe.skipIf(!RUN)("[TP-2r] Ingresos con cobros online y predicados de plata 
     for (const id of ids) expect([id, matched.has(id)]).toEqual([id, pure.get(id)]);
 
     const res = await runWithRls(T.tenantId, (tx) =>
-      cancelBookingsInTx(tx, { tenantId: T.tenantId, bookingIds: ids, reason: "tp2r", actorId: null })
+      cancelBookingsInTx(tx, { tenantId: T.tenantId, bookingIds: ids, reason: "tp2r", actorId: null, cancelSource: "BLOCK" })
     );
     const skippedMoney = new Set(res.skipped.filter((s) => s.reason === "has-payment").map((s) => s.id));
     for (const id of ids) expect([id, skippedMoney.has(id)]).toEqual([id, pure.get(id)]);

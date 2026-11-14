@@ -27,7 +27,7 @@ import "server-only";
  *     que va. `status` deja a UI-PAY ofrecer «Pagar el plan» también en un plan TERMINADO con deuda (P2); el link lo
  *     vuelve a validar el server (`createPlanPaymentLinkInTx`).
  */
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 // Superficie del paciente, sin Actor: canal service (BYPASSRLS). Ver lib/db.ts#prismaService.
 import { prismaService as prisma } from "@/lib/db";
 import type { DbClient } from "@/lib/rls";
@@ -50,8 +50,9 @@ export function explicitMoney(cents: number | null): PortalMoney {
 
 /**
  * Turnos sueltos que se listan: los no cancelados ni ausentes, y además los cancelados/ausentes con plata en juego
- * (cobrados o en proceso), porque esa plata existe aunque el turno no. Un cancelado sin cobrar no es deuda (decisión 3
- * del §16.1: cancelar no genera cargo) y solo confundiría.
+ * (cobrados o en proceso), porque esa plata existe aunque el turno no. Un cancelado sin cobrar no es deuda del TURNO y
+ * solo confundiría. BC3: si la ausencia o la cancelación tardía generó un cargo, el cargo es otra fila con su propio monto
+ * (`loadPortalFeesInTx`, «Cargos» del estado de cuenta), nunca el copago del turno (C-AUS5).
  */
 const LOOSE_VISIBLE: Prisma.BookingWhereInput = {
   OR: [
@@ -181,4 +182,92 @@ export async function loadPortalAccount(
   const overpaidCents = plans.reduce((a, p) => a + p.overpaidCents, 0);
 
   return { plans, looseBookings, totals: { pendingCents, creditCents, overpaidCents } };
+}
+
+// ── BC3 · Cargos por ausencia del estado de cuenta (C-AUS8, AUS-P) ────────────────────────────────────────────────────
+
+/** Pagados que se siguen mostrando (como el historial de pagos: 12 meses). Los PENDING se muestran siempre: son deuda. */
+export const PORTAL_FEES_PAID_DAYS = 365;
+/** Tope de cargos listados (un paciente real tiene cero o uno; acota el payload ante datos raros). */
+export const PORTAL_FEES_MAX = 20;
+
+/** Un link vivo (ACTIVE/AUTHORIZED) del cargo, lo que necesita `decidePortalFeePayment`. */
+export type PortalFeeLiveCharge = { id: string; status: string; idempotencyKey: string | null; amountCents: number; expiresAt: Date };
+
+/**
+ * Un cargo de la ficha como lo lee el estado de cuenta. Lleva `practitionerId` y `bookingId` para el server (la cuenta y el
+ * lock), pero el DTO del portal NO los copia (`portalFeeOf` en `lib/portal-payments-internal.ts`, allow-list).
+ */
+export type PortalFeeRow = {
+  id: string;
+  bookingId: string;
+  patientId: string;
+  practitionerId: string;
+  kind: string;
+  status: string;
+  paidVia: string | null;
+  amountCents: number;
+  depositAppliedCents: number;
+  createdAt: Date;
+  /** Del turno del cargo: el concepto sale de acá (`bookingFeeConcept`, fecha y hora AR, sin servicio). */
+  scheduledFor: Date;
+  /** «Cobrar por Mercado Pago» de la versión de la regla que generó el cargo. */
+  chargeViaMp: boolean;
+  /** Hay cuenta ACTIVE que cobraría: la del profesional del cargo o la del consultorio con `useClinicAccount`. */
+  accountActive: boolean;
+  live: PortalFeeLiveCharge[];
+};
+
+type RawFeeRow = Omit<PortalFeeRow, "live"> & { live: { id: string; status: string; idempotencyKey: string | null; amountCents: number; expiresAt: string }[] | null };
+
+/**
+ * Los cargos de la ficha para el estado de cuenta: PENDING (siempre) y PAID de los últimos 12 meses, sin los perdonados
+ * (perdonar o reactivar no le deja nada que hacer al paciente; un pago reintegrado sale en «Pagos y reintegros»). **Una**
+ * sentencia: el turno (fecha), la regla (`chargeViaMp`), la cuenta que cobraría (EXISTS sobre `MpAccount` con la regla del
+ * turnero: la del profesional o la del consultorio con `useClinicAccount`) y los links vivos del cargo (JSON).
+ *
+ * Canal del caller (`runWithRls(tenantId)` o service): `tenantId` y `patientId` a mano en cada tabla, la única barrera en
+ * prod (BYPASSRLS). Sin locks: es lectura; «Pagar» vuelve a decidir con el turno y el cargo bloqueados.
+ */
+export async function loadPortalFeesInTx(
+  tx: DbClient,
+  ref: { tenantId: string; patientId: string },
+  now: Date = new Date()
+): Promise<PortalFeeRow[]> {
+  const since = new Date(now.getTime() - PORTAL_FEES_PAID_DAYS * 86_400_000);
+  const rows = await tx.$queryRaw<RawFeeRow[]>(Prisma.sql`
+    SELECT f."id", f."bookingId", f."patientId", f."practitionerId", f."kind", f."status", f."paidVia",
+           f."amountCents", f."depositAppliedCents", f."createdAt", b."scheduledFor", r."chargeViaMp",
+           EXISTS (SELECT 1 FROM "MpAccount" a
+                    WHERE a."tenantId" = f."tenantId" AND a."status" = 'ACTIVE'
+                      AND (a."practitionerId" = f."practitionerId"
+                           OR (a."practitionerId" IS NULL AND COALESCE(p."useClinicAccount", false)))) AS "accountActive",
+           (SELECT json_agg(json_build_object(
+                     'id', c."id", 'status', c."status", 'idempotencyKey', c."idempotencyKey", 'amountCents', c."amountCents",
+                     'expiresAt', to_char(c."expiresAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ORDER BY c."id")
+              FROM "OnlineCharge" c
+             WHERE c."tenantId" = f."tenantId" AND c."feeId" = f."id" AND c."status" IN ('ACTIVE', 'AUTHORIZED')) AS "live"
+      FROM "BookingFee" f
+      JOIN "Booking" b ON b."id" = f."bookingId" AND b."tenantId" = f."tenantId"
+      JOIN "AbsenceFeeRule" r ON r."id" = f."ruleId" AND r."tenantId" = f."tenantId"
+      LEFT JOIN "BookingPaymentPolicy" p ON p."tenantId" = f."tenantId"
+     WHERE f."tenantId" = ${ref.tenantId} AND f."patientId" = ${ref.patientId}
+       AND (f."status" = 'PENDING' OR (f."status" = 'PAID' AND f."createdAt" >= (${since.toISOString()}::timestamptz AT TIME ZONE 'UTC')))
+     ORDER BY (f."status" = 'PENDING') DESC, f."createdAt" DESC, f."id" DESC
+     LIMIT ${PORTAL_FEES_MAX}`);
+  return rows
+    // Defensa en profundidad sobre BYPASSRLS: la fila tiene que ser de ESTA ficha.
+    .filter((r) => r.patientId === ref.patientId)
+    .map((r) => ({
+      ...r,
+      amountCents: Number(r.amountCents),
+      depositAppliedCents: Number(r.depositAppliedCents),
+      live: (r.live ?? []).map((c) => ({
+        id: c.id,
+        status: c.status,
+        idempotencyKey: c.idempotencyKey,
+        amountCents: Number(c.amountCents),
+        expiresAt: new Date(c.expiresAt),
+      })),
+    }));
 }

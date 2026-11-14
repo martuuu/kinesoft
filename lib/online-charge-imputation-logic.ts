@@ -39,14 +39,37 @@ export type ImputationSourceFacts = {
    * reparte entre los turnos del plan por `OnlineChargeAllocation`. Obligatorio, como `portalRefundOpen`.
    */
   programId: string | null;
+  /**
+   * BC3 (M33, C-AUS8): `OnlineCharge.feeId` no nulo = el link de un cargo por ausencia. Nunca se imputa (CHECK
+   * `OnlineCharge_fee_shape_check`: sin turno, sin plan y sin imputación). Opcional: sin el dato, un link FREE sigue como
+   * antes y la base lo frena con 23514.
+   */
+  feeLink?: boolean;
+  /**
+   * BC3 (M33, C-AUS2 «fee-applied»): el turno de origen tiene un cargo vivo (PENDING o PAID) con `depositAppliedCents > 0`,
+   * es decir, un cargo que consume lo pagado de antemano. Mientras exista, lo pagado queda retenido: no se imputa (el guard
+   * de M33 lo rechaza con P0001) ni se reintegra (`refundBlocker`). Perdonar el cargo lo libera. Opcional para no romper a
+   * los lectores de antes de BC3 (los tests y la portada del portal): sin el dato = sin cargo, y la base es la red.
+   */
+  feeApplied?: boolean;
 };
+
+/**
+ * Copy de «fee-applied» (C-AUS2). COPIADO de `BOOKING_FEE_COPY.feeApplied` (`lib/booking-fees-types.ts`) y no importado:
+ * ese módulo trae zod, y este lo importan módulos que bajan al cliente del portal. `[AUS-MP4k]` fija que son iguales.
+ */
+export const FEE_APPLIED_COPY = "Lo pagado está retenido por un cargo por ausencia: perdonalo antes de imputarlo o reintegrarlo.";
+/** El link de un cargo por ausencia (C-AUS8) no se imputa a otro turno: si sobra, se reintegra (D-AUS-17). */
+export const FEE_LINK_NOT_IMPUTABLE_COPY = "El pago de un cargo por ausencia no se imputa a otro turno. Si hace falta, reintegralo.";
 
 export type ImputationBlocker =
   | "plan-charge"
+  | "fee-link"
   | "not-paid"
   | "already-imputed"
   | "source-live"
   | "source-collected"
+  | "fee-applied"
   | "disputed"
   | "partial-refund"
   | "refund-pending";
@@ -70,9 +93,16 @@ export type ImputationBlocker =
  * - `refund-pending`: hay un reintegro pedido que MP todavía no confirmó. Uno que FALLÓ no bloquea: la plata sigue en
  *   la cuenta del consultorio. SALVO que lo haya pedido el portal y no esté agotado (`portalRefundOpen`, A1 del revisor
  *   de PP-W2): ése lo vuelve a pedir el cron solo, así que la plata todavía se va.
+ *
+ * BC3 (M33):
+ * - `fee-link`: el pago de un cargo por ausencia (`feeId`) nunca se imputa (forma de M33). Va después de `plan-charge`
+ *   (los dos son identidad del cobro, y un cobro no es las dos cosas: CHECK de forma);
+ * - `fee-applied` (C-AUS2): el origen tiene un cargo vivo que consume lo pagado. Va después de los motivos del origen
+ *   (vivo, cobrado a mano) y antes de reclamo / parcial / en curso: perdonar el cargo es lo primero que lo destraba.
  */
 export function imputationBlocker(s: ImputationSourceFacts): ImputationBlocker | null {
   if (s.programId) return "plan-charge";
+  if (s.feeLink === true) return "fee-link";
   if (s.status !== "PAID") return "not-paid";
   if (s.imputedBookingId) return "already-imputed";
   if (s.source) {
@@ -81,6 +111,7 @@ export function imputationBlocker(s: ImputationSourceFacts): ImputationBlocker |
       s.source.paymentStatus === "PAID" && (s.source.copagoPaymentMethod !== "MERCADO_PAGO" || s.source.copagoCollectedById !== null);
     if (byHand) return "source-collected";
   }
+  if (s.feeApplied === true) return "fee-applied";
   if (s.mpStatus && DISPUTED.has(s.mpStatus)) return "disputed";
   // Un valor basura (no entero / negativo) no es «sin reintegro»: fail closed.
   if (!isCents(s.refundedCents) || s.refundedCents !== 0) return "partial-refund";
@@ -164,6 +195,10 @@ export function imputationBlockerCopy(r: ImputationBlocker | TargetBlocker | "ex
   switch (r) {
     case "plan-charge":
       return IMPUTE_COPY.planCharge;
+    case "fee-link":
+      return FEE_LINK_NOT_IMPUTABLE_COPY;
+    case "fee-applied":
+      return FEE_APPLIED_COPY;
     case "not-paid":
       return IMPUTE_COPY.notPaid;
     case "already-imputed":
@@ -233,7 +268,7 @@ export function refundPermission(o: {
  * realizadas o cobradas (`planRefundCheckInTx`, mira el estado de los turnos bajo lock); `refundBlocker` (que solo ve el
  * cobro) nunca lo devuelve.
  */
-export type RefundBlocker = "not-paid" | "already-refunded" | "disputed" | "refund-pending" | "plan-consumed";
+export type RefundBlocker = "not-paid" | "already-refunded" | "fee-applied" | "disputed" | "refund-pending" | "plan-consumed";
 
 /**
  * CF5 ZA-1: a partir de cuánto un reintegro pedido desde la app y todavía `requested` se puede volver a pedir. El POST
@@ -259,6 +294,12 @@ export function refundRequestStale(requestedAt: string | null | undefined, now: 
  * CF5 ZA-1: un `requested` de más de `REFUND_REQUEST_STALE_MS` también se puede reintentar, con la MISMA clave: si MP ya
  * lo había hecho devuelve el mismo reintegro (o `already_refunded`) y el consumidor cierra el cobro; nunca hay dos.
  * Solo el reintegro: `imputationBlocker` sigue en `refund-pending` (la plata pudo haber vuelto).
+ *
+ * BC3 (C-AUS2): `feeApplied` = el turno efectivo del cobro tiene un cargo vivo que consume lo pagado (lo lee el caller
+ * bajo el lock del turno). Mientras exista, la seña queda retenida: no se reintegra (perdonar el cargo la libera). La
+ * base NO lo frena en el reintegro (MP devuelve la plata igual): esta es la barrera, en la vista, en la action y bajo
+ * lock en `beginChargeRefundInTx`. Opcional: sin el dato, como antes (el link del cargo y los cobros sin turno nunca
+ * lo tienen).
  */
 export function refundBlocker(o: {
   status: ChargeStatus;
@@ -266,9 +307,11 @@ export function refundBlocker(o: {
   refundState: "requested" | "failed" | null;
   requestedAt?: string | null;
   now?: Date | null;
+  feeApplied?: boolean;
 }): RefundBlocker | null {
   if (o.status === "REFUNDED") return "already-refunded";
   if (o.status !== "PAID") return "not-paid";
+  if (o.feeApplied === true) return "fee-applied";
   if (o.mpStatus && DISPUTED.has(o.mpStatus)) return "disputed";
   if (o.refundState === "requested" && !refundRequestStale(o.requestedAt, o.now)) return "refund-pending";
   return null;
@@ -281,6 +324,8 @@ export function refundBlockerCopy(r: RefundBlocker): string {
       return IMPUTE_COPY.notPaid;
     case "already-refunded":
       return REFUND_COPY.alreadyRefunded;
+    case "fee-applied":
+      return FEE_APPLIED_COPY;
     case "disputed":
       return IMPUTE_COPY.disputed;
     case "refund-pending":

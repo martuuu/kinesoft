@@ -31,6 +31,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { POST } from "@/app/api/webhooks/mercadopago/route";
 import { setBookingStatus } from "@/lib/bookings";
+import { STALE_ERROR } from "@/lib/bookings-constants";
 import type { ForceFlags } from "@/lib/booking-force-flags";
 import { cancelPortalBooking, type PortalCancelInput } from "@/lib/portal-booking-cancel-internal";
 import { makeBookingManageCookie } from "@/lib/booking-manage-token";
@@ -298,7 +299,7 @@ describe.skipIf(!RUN)("[AUS-R] carreras del cargo por ausencia (C-AUS6, 10 ronda
 
   // ── carreras ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[AUS-R1] marcar Ausente con «Cobrar» vs el webhook de la seña: un cargo, sin deadlock, seña aplicada según el orden", async () => {
+  it("[AUS-R1] marcar Ausente con «Cobrar» vs el webhook de la seña: un cargo, sin deadlock, seña aplicada según el orden", async () => {
     const seen = new Set<string>();
     for (let i = 0; i < ROUNDS; i++) {
       const p = await patient();
@@ -317,8 +318,10 @@ describe.skipIf(!RUN)("[AUS-R] carreras del cargo por ausencia (C-AUS6, 10 ronda
       const mark = valueOf(r.a, "setBookingStatus") as Result;
       expect(valueOf(r.b, "webhook")).toBe(200);
       // Si la seña entró antes, la cotización cambió (lo pagado baja la diferencia) y vuelve a preguntar: también vale.
+      // W2-REV (handoff AUS-BK → AUS-T): el resync de M18 mueve `Booking.updatedAt`, así que lo normal es STALE_ERROR (lock
+      // optimista de siempre) antes que `feePrompt`. Los dos son «no escribió nada».
       if (!mark.ok) {
-        expect(mark.feePrompt).toBeTruthy();
+        expect(mark.feePrompt ?? mark.error === STALE_ERROR).toBeTruthy();
         seen.add("re-prompt");
         continue;
       }
@@ -330,7 +333,7 @@ describe.skipIf(!RUN)("[AUS-R] carreras del cargo por ausencia (C-AUS6, 10 ronda
     expect(seen.has("fee-first")).toBe(true);
   }, RACE_TIMEOUT);
 
-  it.fails("[AUS-R2] cobrar a mano vs el webhook del link del cargo: PAID una sola vez; el pago perdedor es duplicado sin reintegro", async () => {
+  it("[AUS-R2] cobrar a mano vs el webhook del link del cargo: PAID una sola vez; el pago perdedor es duplicado sin reintegro", async () => {
     const collect = await w2("@/lib/booking-fees", "collectBookingFee");
     const seen = new Set<string>();
     for (let i = 0; i < ROUNDS; i++) {
@@ -355,7 +358,7 @@ describe.skipIf(!RUN)("[AUS-R] carreras del cargo por ausencia (C-AUS6, 10 ronda
     expect(seen.size).toBe(2);
   }, RACE_TIMEOUT);
 
-  it.fails("[AUS-R3] cobrar vs perdonar: gana uno y el otro vuelve `ok: false` sin escribir", async () => {
+  it("[AUS-R3] cobrar vs perdonar: gana uno y el otro vuelve `ok: false` sin escribir", async () => {
     const collect = await w2("@/lib/booking-fees", "collectBookingFee");
     const waive = await w2("@/lib/booking-fees", "waiveBookingFee");
     const seen = new Set<string>();
@@ -383,7 +386,7 @@ describe.skipIf(!RUN)("[AUS-R] carreras del cargo por ausencia (C-AUS6, 10 ronda
     expect(seen.size).toBe(2);
   }, RACE_TIMEOUT);
 
-  it.fails("[AUS-R4] el paciente cancela tarde vs el staff marca Ausente: un solo cierre y a lo sumo un cargo", async () => {
+  it("[AUS-R4] el paciente cancela tarde vs el staff marca Ausente: un solo cierre y a lo sumo un cargo", async () => {
     const seen = new Set<string>();
     for (let i = 0; i < ROUNDS; i++) {
       const p = await patient();
@@ -418,7 +421,7 @@ describe.skipIf(!RUN)("[AUS-R] carreras del cargo por ausencia (C-AUS6, 10 ronda
     expect(seen.size).toBe(2);
   }, RACE_TIMEOUT);
 
-  it.fails("[AUS-R5] reactivar vs pagar el link del cargo: WAIVED + duplicado, o PAID(ONLINE) + reactivar rechazado", async () => {
+  it("[AUS-R5] reactivar vs pagar el link del cargo: WAIVED + duplicado, o PAID(ONLINE) + reactivar rechazado", async () => {
     const seen = new Set<string>();
     for (let i = 0; i < ROUNDS; i++) {
       const p = await patient();

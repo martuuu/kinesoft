@@ -139,7 +139,7 @@ describe.skipIf(!RUN)("[AUS-4B] la obra social: marca al pasarle el copago, conf
     expect(after).toMatchObject({ insurerPaidCents: FEE, copagoCents: 0 });
   });
 
-  it.fails("[AUS-4B5] desconfirmar la OS limpia `insurerPaidAt` y `insurerPaidCents` (D-4B-6); la marca de 4B queda", async () => {
+  it("[AUS-4B5] desconfirmar la OS limpia `insurerPaidAt` y `insurerPaidCents` (D-4B-6); la marca de 4B queda", async () => {
     const b = await seed();
     await toInsurer(b.id);
     const confirmed = await confirm(b.id, { paidCents: FEE, collectDifferenceCents: null });
@@ -150,7 +150,7 @@ describe.skipIf(!RUN)("[AUS-4B] la obra social: marca al pasarle el copago, conf
     expect(after).toMatchObject({ insurerPaidAt: null, insurerPaidCents: null, copagoInsurerCents: COPAGO });
   });
 
-  it.fails("[AUS-4B6] Caja, Ingresos y Reportes cuentan lo que pagó la OS (`insurerPaidCents`), no el arancel", async () => {
+  it("[AUS-4B6] Caja, Ingresos y Reportes cuentan lo que pagó la OS (`insurerPaidCents`), no el arancel", async () => {
     const w = await createEphemeralTenant(db);
     try {
       const insurerId = await addInsurer(db, w, { name: `OS ${uniqueSuffix()}`, copagoCents: COPAGO, fixedFeeCents: FEE });
@@ -253,7 +253,7 @@ describe.skipIf(!RUN)("[AUS-4B] la obra social: marca al pasarle el copago, conf
   // se pierde el copago que tomó la OS (P4). AUS-BK (W2, dueño de `lib/bookings.ts`) rechaza `toggle.paid` cuando la fila
   // tiene la marca (`copagoInsurerAt`), con +0 sentencias (la columna entra en el select de `toggleBilling`, 11/12); la
   // UI de W3 (AUS-U4/AUS-4BU) lleva esos turnos al modal «Confirmar con monto». Hoy el toggle confirma: `it.fails`.
-  it.fails("[AUS-4B9] el toggle viejo NO confirma la OS de un turno con la marca de 4B (pide el monto); sin marca sigue igual (D-4B-8)", async () => {
+  it("[AUS-4B9] el toggle viejo NO confirma la OS de un turno con la marca de 4B (pide el monto); sin marca sigue igual (D-4B-8)", async () => {
     // Control: sin marca, el toggle viejo confirma como siempre (lo confirmado así cuenta el arancel resuelto, D-4B-8).
     const plain = await seed();
     asUser(facturacion.userId);

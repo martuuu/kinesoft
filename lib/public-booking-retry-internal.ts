@@ -5,6 +5,7 @@ import { prismaService as prisma } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { isPublicReservation } from "@/lib/booking-capacity";
 import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
+import { closeSourceFor } from "@/lib/booking-close-logic";
 import { afterBookingsCommitted } from "@/lib/booking-events-internal";
 import { consumeConnectWebhook } from "@/lib/mp-connect/consume";
 import {
@@ -155,6 +156,7 @@ export async function startPublicPayRetry(bookingId: string, now: Date = new Dat
           bookingIds: [bookingId],
           reason: "slot_blocked",
           actorId: null,
+          cancelSource: closeSourceFor("public-retry-blocked"),
           auditAction: ONLINE_PAYMENTS_AUDIT.bookingCancelSlotBlocked,
           liveCharges: { cancelReason: "slot_blocked" },
         });

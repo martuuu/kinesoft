@@ -18,6 +18,7 @@
  *    Secretaria igual no lo ve.
  */
 import { bookingHasMoney } from "@/lib/plan-pricing";
+import { insurerCollectedCents } from "@/lib/booking-insurer-paid-logic";
 import type { Discipline } from "@/lib/plans-constants";
 import type {
   PatientPlanBalances,
@@ -221,6 +222,24 @@ type BillingRow = {
    * del LATERAL de `patientBookingsAllInTx`). Requerida por la misma razón que `onlineDepositCents`.
    */
   refundedDepositAfterCollectCents: number;
+  /**
+   * BC3 · 4B (C-4B, D-4B-8): lo que pagó la OS al confirmar con monto (`Booking.insurerPaidCents`, `PatientBookingFull` ya la
+   * trae). null = confirmada con el toggle viejo o antes de M33: cuenta el arancel. Opcional para los productores viejos.
+   */
+  insurerPaidCents?: number | null;
+  /**
+   * BC3 (C-AUS5, AUS-P): el cargo por ausencia del turno que muestra Facturación (el vivo, o el último perdonado), de
+   * `patientBookingsAllInTx`. Opcional: sin la clave, el turno no tiene cargo.
+   */
+  fee?: BillingFee | null;
+};
+
+/** Lo que el resumen necesita del cargo (lo cumple `PatientBookingFeeView` de `lib/patients-profile-internal.ts`). */
+export type BillingFee = {
+  status: "PENDING" | "PAID" | "WAIVED";
+  amountCents: number;
+  depositAppliedCents: number;
+  paidVia: "DEPOSIT" | "MANUAL" | "ONLINE" | null;
 };
 
 /** Centavos saneados: un dato no entero o negativo no es plata (0). */
@@ -268,7 +287,32 @@ export function isCancelledWithMoney(b: BillingRow): boolean {
  * cancelado cobrado de un consultorio General no figuraba en ningún lado.
  */
 export function isBillingVisible(b: BillingRow): boolean {
-  return isBillableBooking(b) || isCancelledWithMoney(b);
+  return isBillableBooking(b) || isCancelledWithMoney(b) || hasLiveFee(b);
+}
+
+/**
+ * BC3 (C-AUS5): un turno con cargo vivo (PENDING o PAID) se ve en Facturación aunque no tenga plata del copago: el
+ * ausente sin seña con un cargo «Por cobrar» es justo lo que la recepción tiene que cobrar. Uno perdonado no suma (si
+ * tenía plata, ya lo muestra `isCancelledWithMoney`).
+ */
+export function hasLiveFee(b: Pick<BillingRow, "fee">): boolean {
+  return b.fee != null && (b.fee.status === "PENDING" || b.fee.status === "PAID");
+}
+
+/**
+ * BC3 (C-AUS5): plata NUEVA que entró por el cargo = `amountCents − depositAppliedCents` cuando se cobró a mano o por MP.
+ * El cubierto por lo pagado (`paidVia = DEPOSIT`) es 0: esa seña ya cuenta como percibida (`onlineDepositCents`). Perdonado
+ * (incluido el reintegrado, WAIVED `refunded`) = 0. Misma regla que la rama de cargos de Caja (`lib/caja-collected-sql.ts`).
+ */
+export function feeCollectedCents(f: BillingFee | null | undefined): number {
+  if (!f || f.status !== "PAID" || (f.paidVia !== "MANUAL" && f.paidVia !== "ONLINE")) return 0;
+  return Math.max(0, cents(f.amountCents) - cents(f.depositAppliedCents));
+}
+
+/** BC3 (C-AUS5): lo que falta cobrar del cargo (PENDING: monto − lo descontado de lo pagado). Misma regla que `feeOwedCents`. */
+export function feePendingCents(f: BillingFee | null | undefined): number {
+  if (!f || f.status !== "PENDING") return 0;
+  return Math.max(0, cents(f.amountCents) - cents(f.depositAppliedCents));
 }
 
 /** Turnos de plan no se eliminan desde la ficha (S22f): se cancelan o se sacan del plan. */
@@ -283,6 +327,10 @@ export type BillingSummary = {
   /** Σ "a favor" de los planes (server); 0 sin planes. */
   creditCents: number;
   billableCount: number;
+  /** BC3 (C-AUS5): Σ de lo cobrado por cargos por ausencia (a mano o por MP; sin lo cubierto por la seña). */
+  feePaidCents: number;
+  /** BC3 (C-AUS5): Σ de lo que falta cobrar de cargos PENDING. Ya está sumado en `pendingCents`. */
+  feePendingCents: number;
 };
 
 /**
@@ -304,6 +352,9 @@ export type BillingSummary = {
  *    bundle del perfil.
  *  - PEND-b: la seña reintegrada después del cobro a mano no cuenta como
  *    percibida (`refundedDepositAfterCollectCents`; ver `paidOf`).
+ *  - BC3 · 4B: la OS confirmada con monto cuenta `insurerPaidCents` (C-4B).
+ *  - BC3 (C-AUS5): cargos por ausencia aparte (`feePaidCents`) y lo que falta
+ *    de ellos suma a `pendingCents` (también `feePendingCents`).
  */
 export function billingSummary(
   bookings: readonly (BillingRow & { programId: string | null; copagoCents: number; osAmountCents: number })[],
@@ -311,7 +362,11 @@ export function billingSummary(
 ): BillingSummary {
   const visible = bookings.filter(isBillingVisible);
   const billable = bookings.filter(isBillableBooking);
-  const osPaidCents = visible.reduce((s, b) => s + (b.insurerPaidAt ? b.osAmountCents : 0), 0);
+  // BC3 · 4B (C-4B): la OS confirmada con monto cuenta lo que pagó (`insurerPaidCents`, 0 vale); sin monto, el arancel.
+  const osPaidCents = visible.reduce((s, b) => s + (b.insurerPaidAt ? insurerCollectedCents(b.insurerPaidCents, b.osAmountCents) : 0), 0);
+  // BC3 (C-AUS5): los cargos son del turno suelto (E9: los de plan nunca tienen) y no entran al saldo P7 del plan.
+  const feePaidCents = visible.reduce((s, b) => s + feeCollectedCents(b.fee), 0);
+  const feePending = visible.reduce((s, b) => s + feePendingCents(b.fee), 0);
   // PAID: el copago entero (si la seña quedó mayor porque el copago bajó, se percibió la seña). Sin cobrar: la seña.
   // PEND-b (AUDIT «Ronda T5», `t5z facturacion-percibido-de-mas`): una seña reintegrada DESPUÉS del cobro a mano ya no
   // está en `onlineDepositCents` (solo suma las PAID), pero la recepción cobró solo el resto: lo percibido es lo cobrado
@@ -326,8 +381,16 @@ export function billingSummary(
   const copagoDue = (b: BillingRow & { copagoCents: number }) =>
     b.paymentStatus === "PAID" ? 0 : Math.max(0, b.copagoCents - depositOf(b));
   if (!opts.grouped) {
-    const pendingCents = billable.reduce((s, b) => s + (b.insurerPaidAt ? 0 : b.osAmountCents) + copagoDue(b), 0);
-    return { osPaidCents, copagoPaidCents, pendingCents, creditCents: 0, billableCount: billable.length };
+    const pendingCents = billable.reduce((s, b) => s + (b.insurerPaidAt ? 0 : b.osAmountCents) + copagoDue(b), 0) + feePending;
+    return {
+      osPaidCents,
+      copagoPaidCents,
+      pendingCents,
+      creditCents: 0,
+      billableCount: billable.length,
+      feePaidCents,
+      feePendingCents: feePending,
+    };
   }
   const osPending = billable.reduce((s, b) => s + (b.insurerPaidAt ? 0 : b.osAmountCents), 0);
   const loosePending = billable.reduce(
@@ -338,8 +401,10 @@ export function billingSummary(
   return {
     osPaidCents,
     copagoPaidCents,
-    pendingCents: osPending + loosePending + (totals?.pendingCents ?? 0),
+    pendingCents: osPending + loosePending + (totals?.pendingCents ?? 0) + feePending,
     creditCents: totals?.creditCents ?? 0,
     billableCount: billable.length,
+    feePaidCents,
+    feePendingCents: feePending,
   };
 }

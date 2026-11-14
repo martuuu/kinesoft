@@ -234,7 +234,7 @@ describe.skipIf(!RUN)("[AUS-$] el cargo por ausencia en Caja, Ingresos y Reporte
 
   // ── casos ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[AUS-$1] Caja = Ingresos = Reportes con un cargo a mano, uno por MP y uno cubierto por la seña (una sola vez)", async () => {
+  it("[AUS-$1] Caja = Ingresos = Reportes con un cargo a mano, uno por MP y uno cubierto por la seña (una sola vez)", async () => {
     const w = await world();
     const a = await insertFee(w, await booking(w), { amount: $(5_000) });
     await collect(w, a, "TRANSFER");
@@ -253,7 +253,7 @@ describe.skipIf(!RUN)("[AUS-$] el cargo por ausencia en Caja, Ingresos y Reporte
     expect({ manual: sumOf(r, "manual"), online: sumOf(r, "online") }).toEqual({ manual: $(5_000), online: $(5_000) });
   });
 
-  it.fails("[AUS-$2] «Anular cobro» (PAID → PENDING) saca el cargo de Caja, Ingresos y Reportes", async () => {
+  it("[AUS-$2] «Anular cobro» (PAID → PENDING) saca el cargo de Caja, Ingresos y Reportes", async () => {
     const w = await world();
     const f = await insertFee(w, await booking(w), { amount: $(5_000) });
     await collect(w, f);
@@ -266,7 +266,7 @@ describe.skipIf(!RUN)("[AUS-$] el cargo por ausencia en Caja, Ingresos y Reporte
     expect(sumOf(await report(w), "manual")).toBe(0);
   });
 
-  it.fails("[AUS-$3] reparto por fuente: la regla `manual` reparte el cargo a mano; la `online` no lo toca (sin flag nuevo)", async () => {
+  it("[AUS-$3] reparto por fuente: la regla `manual` reparte el cargo a mano; la `online` no lo toca (sin flag nuevo)", async () => {
     const w = await world();
     // B le da 50 % de lo MANUAL a A; lo online no se reparte.
     await addRevenueShare(db, w.T, {
@@ -287,7 +287,7 @@ describe.skipIf(!RUN)("[AUS-$] el cargo por ausencia en Caja, Ingresos y Reporte
     expect(rowOf(w.T.practitionerId)).toMatchObject({ receivedCents: $(2_000) });
   });
 
-  it.fails("[AUS-$4] sin doble conteo con la seña: multa $5.000 con seña $2.000 cobrada → a mano entra solo la diferencia", async () => {
+  it("[AUS-$4] sin doble conteo con la seña: multa $5.000 con seña $2.000 cobrada → a mano entra solo la diferencia", async () => {
     const w = await world();
     const dep = await withDeposit(w, $(2_000));
     const f = await insertFee(w, dep, { amount: $(5_000), deposit: $(2_000) });
@@ -300,7 +300,7 @@ describe.skipIf(!RUN)("[AUS-$] el cargo por ausencia en Caja, Ingresos y Reporte
       .toEqual({ paymentStatus: "UNPAID", copagoCents: null, copagoPaidAt: null });
   });
 
-  it.fails("[AUS-$5] profesional = lo suyo: Caja `own` y Reportes `own` cuentan solo los cargos de su fila", async () => {
+  it("[AUS-$5] profesional = lo suyo: Caja `own` y Reportes `own` cuentan solo los cargos de su fila", async () => {
     const w = await world();
     await collect(w, await insertFee(w, await booking(w), { amount: $(5_000) }));
     const fb = await insertFee(w, await booking(w, { practitionerId: w.B.practitionerId }), { practitionerId: w.B.practitionerId, amount: $(4_000) });
@@ -328,7 +328,7 @@ describe.skipIf(!RUN)("[AUS-$] el cargo por ausencia en Caja, Ingresos y Reporte
     expect(sumOf(g, "manual")).toBe($(1_000));
   });
 
-  it.fails("[AUS-$7] huella del fragmento único: `BookingFee` vive en `caja-collected-sql.ts` y las 3 sentencias lo interpolan", () => {
+  it("[AUS-$7] huella del fragmento único: `BookingFee` vive en `caja-collected-sql.ts` y las 3 sentencias lo interpolan", () => {
     const read = (f: string) => readFileSync(path.join(process.cwd(), f), "utf8");
     const fragment = read("lib/caja-collected-sql.ts");
     expect(fragment).toMatch(/"BookingFee"/);
@@ -340,7 +340,7 @@ describe.skipIf(!RUN)("[AUS-$] el cargo por ausencia en Caja, Ingresos y Reporte
     }
   });
 
-  it.fails("[AUS-$8] archivados (DEC-REP): el cargo a mano de un paciente archivado sigue en Caja y sale de Reportes", async () => {
+  it("[AUS-$8] archivados (DEC-REP): el cargo a mano de un paciente archivado sigue en Caja y sale de Reportes", async () => {
     const w = await world();
     const x = await addPatient(db, w.T);
     const f = await insertFee(w, await booking(w, { patientId: x }), { patientId: x, amount: $(5_000) });

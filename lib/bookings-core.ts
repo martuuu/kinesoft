@@ -91,6 +91,24 @@ import { bookingFieldAccess, type BookingFieldAccess, type BookingFieldMode } fr
 import { PLAN_KEY_PREFIX } from "@/lib/plans-constants";
 import type { ForceFlags } from "@/lib/booking-force-flags";
 import type { BookingChangeRef } from "@/lib/booking-events-internal";
+// BC3 (M33): rastro de cierre y cargo por ausencia (núcleo puro de W1 + resolver de la regla).
+import { closeTrailPatch, isReactivation } from "@/lib/booking-close-logic";
+import { bookingFeeEligibility, feePromptOf, feeQuoteStillValid } from "@/lib/absence-fee-logic";
+import {
+  BOOKING_FEE_AUDIT,
+  type BookingFeeAuditPayload,
+  type FeeDecision,
+  type FeePrompt,
+} from "@/lib/booking-fees-types";
+import { auditInTx } from "@/lib/audit";
+import {
+  createFeeInTx,
+  quoteFeeInTx,
+  waiveOnReactivateInTx,
+  type FeeAfterCommit,
+  type FeeBookingFacts,
+  type FeeQuote,
+} from "@/lib/booking-fees-internal";
 import type { BookingUpdate } from "@/lib/validation";
 import { completeSessionInTx, reopenSessionIfUntouchedInTx } from "@/lib/sessions-internal";
 import { bookingHasMoney, priorPaidStamp, type PricingBooking } from "@/lib/plan-pricing";
@@ -107,6 +125,143 @@ import {
 } from "@/lib/bookings-constants";
 
 export type Tx = Prisma.TransactionClient;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BC3 (M33, ADR-048): el cargo por ausencia al cerrar o reactivar un turno desde el staff (C-AUS3 / C-AUS7).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Lo que el paso del cargo lee de la fila (todo escalar: viene en la lectura que el caller ya hizo). */
+export type BookingFeeStepRow = {
+  id: string;
+  status: BookingStatus;
+  patientId: string | null;
+  programId: string | null;
+  practitionerId: string;
+  serviceId: string;
+  scheduledFor: Date;
+  createdAt: Date;
+  patientCancelRequestedAt: Date | null;
+  patientReplyFor: Date | null;
+  updatedAt: Date;
+};
+
+/**
+ * Qué hace la escritura con el cargo (C-AUS3 / C-AUS7). `prompt` (la pregunta), `stale` (la fila cambió entre la lectura
+ * y el lock) y `blocked` (reactivar con el cargo cobrado a mano o por MP) salen ANTES de escribir (0 filas, molde
+ * `interval-cap`). `waived` ya escribió el perdón (Booking → BookingFee, con la fila tomada y la versión confirmada: el
+ * UPDATE del turno que sigue no puede dar stale; cualquier error posterior revierte la tx entera).
+ */
+export type BookingFeeStep =
+  | { kind: "none" }
+  | { kind: "stale" }
+  | { kind: "prompt"; prompt: FeePrompt }
+  | { kind: "blocked" }
+  | { kind: "charge"; quote: FeeQuote; facts: FeeBookingFacts }
+  | { kind: "skip"; quote: FeeQuote }
+  | { kind: "waived"; feeId: string; after: FeeAfterCommit };
+
+/**
+ * Antes del UPDATE del turno, con todos los demás chequeos ya hechos. 0 sentencias en toda edición que no cierra un turno
+ * con cargo posible (CONFIRMED, con paciente, fuera de plan: E9) ni reactiva uno con paciente fuera de plan.
+ *
+ *   - Cerrar (Ausente, o cancelar TARDE contra el plazo efectivo del profesional): `Booking FOR UPDATE` + CAS (C-AUS6) →
+ *     `quoteFeeInTx` (AUS-FEE: hechos + regla, 2 sentencias) → sin multa aplicable o a tiempo: `none`; sin decisión o con
+ *     otra multa: `prompt`; «No cobrar»: `skip`; «Cobrar»: `charge`.
+ *   - Reactivar: `Booking FOR UPDATE` + CAS → `waiveOnReactivateInTx` (AUS-FEE: `BookingFee FOR UPDATE`; PENDING o PAID por
+ *     lo pagado → perdón `reactivated`; cobrado a mano o por MP → `blocked`).
+ *
+ * El CAS en el lock (y no solo en el UPDATE) es lo que deja escribir el cargo alrededor del UPDATE del turno sin riesgo.
+ */
+export async function prepareBookingFeeStepInTx(
+  tx: Tx,
+  actor: Pick<Actor, "tenantId" | "userId">,
+  args: { row: BookingFeeStepRow; to: BookingStatus; decision: FeeDecision | undefined; now: Date }
+): Promise<BookingFeeStep> {
+  const { row, to, decision, now } = args;
+  const tenantId = actor.tenantId;
+  const closing = to !== row.status && (to === "NO_SHOW" || to === "CANCELLED");
+  if (closing) {
+    if (bookingFeeEligibility({ fromStatus: row.status, programId: row.programId, patientId: row.patientId })) return { kind: "none" };
+    if (!(await lockBookingCasInTx(tx, tenantId, row))) return { kind: "stale" };
+    const { quote, facts } = await quoteFeeInTx(tx, {
+      tenantId,
+      bookingId: row.id,
+      kind: to === "NO_SHOW" ? "NO_SHOW" : "LATE_CANCEL",
+      fromStatus: row.status,
+      now,
+    });
+    if (quote.kind !== "fee" || !facts) return { kind: "none" };
+    if (!decision || !feeQuoteStillValid(decision.quoteCents, quote)) return { kind: "prompt", prompt: feePromptOf(row.id, quote) };
+    return decision.decision === "charge" ? { kind: "charge", quote, facts } : { kind: "skip", quote };
+  }
+  if (isReactivation(row.status, to) && row.patientId != null && row.programId == null) {
+    if (!(await lockBookingCasInTx(tx, tenantId, row))) return { kind: "stale" };
+    const r = await waiveOnReactivateInTx(tx, { tenantId, bookingId: row.id, actorUserId: actor.userId, now });
+    if (r.kind === "blocked") return { kind: "blocked" };
+    if (r.kind === "waived") return { kind: "waived", feeId: r.feeId, after: r.after };
+  }
+  return { kind: "none" };
+}
+
+/** `Booking FOR UPDATE` + CAS por `updatedAt` (C-AUS6, la primera fila del orden de locks del cargo). */
+async function lockBookingCasInTx(tx: Tx, tenantId: string, row: Pick<BookingFeeStepRow, "id" | "updatedAt">): Promise<boolean> {
+  const [locked] = await tx.$queryRaw<{ updatedAt: Date }[]>`
+    SELECT "updatedAt" FROM "Booking" WHERE "id" = ${row.id} AND "tenantId" = ${tenantId} FOR UPDATE`;
+  return !!locked && +locked.updatedAt === +row.updatedAt;
+}
+
+/** Lo que el paso del cargo deja para después del commit (C-AUS8: mail, link y preferencias, nunca con la fila tomada). */
+export type BookingFeeCommitted = { kind: "created" | "waived"; feeId: string; after: FeeAfterCommit };
+
+/**
+ * Después del UPDATE del turno, en la MISMA tx (C-AUS6: el turno ya está tomado y cerrado con ese motivo, que el guard
+ * de M33 exige). `charge` → `createFeeInTx` (AUS-FEE: INSERT con la regla y lo pagado de antemano, link de MP si
+ * corresponde y audit `booking_fee.generate`); `skip` → audit `booking_fee.skip` sobre el TURNO (no hay cargo), solo ids
+ * y centavos (C-AUS8); `waived` (ya escrito en el paso previo) → solo lo de después del commit.
+ * La clave del cargo usa la versión del turno que vio quien marcó: un reintento de la misma marca es `replay`.
+ */
+export async function applyBookingFeeStepInTx(
+  tx: Tx,
+  actor: Pick<Actor, "tenantId" | "userId">,
+  args: { step: BookingFeeStep; row: BookingFeeStepRow; origin: "STAFF"; now: Date }
+): Promise<BookingFeeCommitted | null> {
+  const { step, row, origin, now } = args;
+  if (step.kind === "skip") {
+    const payload: BookingFeeAuditPayload = {
+      bookingId: row.id,
+      kind: step.quote.feeKind,
+      ruleId: step.quote.ruleId,
+      quoteCents: step.quote.quoteCents,
+      depositAppliedCents: step.quote.depositAppliedCents,
+      owedCents: step.quote.owedCents,
+    };
+    await auditInTx(tx, {
+      tenantId: actor.tenantId,
+      actorId: actor.userId,
+      action: BOOKING_FEE_AUDIT.skip,
+      entity: "Booking",
+      entityId: row.id,
+      payload,
+    });
+    return null;
+  }
+  if (step.kind === "charge") {
+    const created = await createFeeInTx(tx, {
+      tenantId: actor.tenantId,
+      bookingId: row.id,
+      quote: step.quote,
+      origin,
+      createdByUserId: actor.userId,
+      actorUserId: actor.userId,
+      idempotencyNonce: `v${row.updatedAt.getTime()}`,
+      now,
+      booking: { patientId: step.facts.patientId, practitionerId: step.facts.practitionerId, scheduledFor: step.facts.scheduledFor },
+    });
+    return { kind: "created", feeId: created.fee.id, after: created.after };
+  }
+  if (step.kind === "waived") return { kind: "waived", feeId: step.feeId, after: step.after };
+  return null;
+}
 
 /**
  * IAM-4b: el `practitionerId` del turno no es reservable en este consultorio
@@ -1575,6 +1730,11 @@ const UPDATE_BEFORE_SELECT = {
   // T5 (§25.8): Σ de señas PAID (la escribe solo el trigger de M18). Escalar, 0 sentencias: cancelar con seña devuelve
   // el aviso de reintegro (`depositRefundNotice`) sin leer `OnlineCharge`.
   onlineDepositCents: true,
+  // BC3 (C-AUS1/C-AUS3, E13): la versión de la multa que rige es la que cubre `createdAt`, y «tarde» se mide contra el
+  // pedido del paciente solo si fue para ESTE horario. Escalares: 0 sentencias (techo ESTRICTO de `updateBooking`).
+  createdAt: true,
+  patientCancelRequestedAt: true,
+  patientReplyFor: true,
 } satisfies Prisma.BookingSelect;
 
 export type BookingUpdateBefore = Prisma.BookingGetPayload<{ select: typeof UPDATE_BEFORE_SELECT }>;
@@ -1654,6 +1814,14 @@ export type BookingUpdateTxOutcome =
   // T5 (§25.8): el turno tiene cobros online (de su paciente; la FK compuesta lo frenaría con un 23503). Copy:
   // BOOKING_ONLINE_CHARGE_PATIENT_ERROR. No revela nada clínico: va igual para quien no ve HC.
   | { kind: "online-charge-patient" }
+  // BC3 (§G-10): el turno tiene un cargo por ausencia (de su paciente; la FK compuesta `BookingFee_booking_tenant_patient_fkey`
+  // lo frenaría con un 23503). Copy: `BOOKING_FEE_COPY.hasFeePatient`.
+  | { kind: "fee-patient" }
+  // BC3 (C-AUS3): cerrar el turno (Ausente o cancelar tarde) con una multa aplicable y sin decisión (o con una cotización
+  // vieja): la pregunta, ANTES de escribir (molde `interval-cap`). El caller la reenvía con `force.fee`.
+  | { kind: "fee-prompt"; prompt: FeePrompt }
+  // BC3 (C-AUS7): reactivar un turno cuyo cargo se cobró a mano o por MP. Copy: `BOOKING_FEE_COPY.reactivateUncollectFirst`.
+  | { kind: "fee-reactivate-blocked" }
   // IAM-4b: mover (o reactivar / cambiar de sede) un turno cuyo profesional ya
   // no es reservable (turno viejo de la Secretaria, profesional suspendido).
   // Copy: PRACTITIONER_NOT_BOOKABLE_ERROR. Editar notas o cancelar sigue
@@ -1678,6 +1846,8 @@ export type BookingUpdateTxOutcome =
        * confirmar). Solo cuando se chequeó el tope (cambio de intervalo o reactivación, sin `capLocksHeld`).
        */
       intervalCapNotice?: { practitionerName: string; used: number; time: string; to?: string; intervalMin?: number };
+      /** BC3: el cargo que esta edición creó o perdonó (para lo que va después del commit: mail y link, C-AUS8). */
+      fee?: BookingFeeCommitted;
     };
 
 /**
@@ -1823,15 +1993,20 @@ export async function applyBookingUpdateInTx(
     // (bookingId, tenantId, patientId) RESTRICT. Un turno que se sacó del plan conserva sus asignaciones (vivas o
     // revertidas: nunca se borran) y el UPDATE de paciente daría 23503 → 500. Es plata del paciente: mismo «tiene cobro
     // online», plegado a la MISMA sentencia (+0).
+    //
+    // BC3 (§G-10, AUS-MIG-H9): un cargo por ausencia (vivo o perdonado: nunca se borra) es del paciente del turno (FK
+    // compuesta `BookingFee_booking_tenant_patient_fkey`, RESTRICT): tercer EXISTS de la MISMA sentencia (+0).
     if (before.patientId != null) {
-      const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean }[]>`
+      const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean; fee: boolean }[]>`
         SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = ${actor.tenantId} AND n."bookingId" = ${id}) AS "note",
           (EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id}))
-           OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id})) AS "charge"`;
+           OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id})) AS "charge",
+          EXISTS (SELECT 1 FROM "BookingFee" f WHERE f."tenantId" = ${actor.tenantId} AND f."bookingId" = ${id}) AS "fee"`;
       // EV2-Z a1: `clinical` viaja para que el action no le revele a quien no ve HC (Secretaria) que el turno tiene
       // evolución: sin clínico recibe el copy genérico de «datos clínicos» (CLINICAL_RELINK_ERROR).
       if (links.note) return { kind: "clinical-note-patient", clinical: gate.clinical };
       if (links.charge) return { kind: "online-charge-patient" };
+      if (links.fee) return { kind: "fee-patient" };
     }
     // ZA-2 (b) (cierre de BC1): + `archivedReason` en la MISMA lectura (0 sentencias): la UI esconde los archivados,
     // pero la action aceptaba cualquier paciente del consultorio y el turno quedaba sobre un «Import deshecho». Sin lock
@@ -2399,6 +2574,14 @@ export async function applyBookingUpdateInTx(
     stamp = r.stamp;
   }
 
+  // BC3 (C-AUS3 / C-AUS7): el cargo por ausencia, ÚLTIMO de los chequeos y antes de la primera escritura (la reserva
+  // vencida de abajo escribe). 0 sentencias si la edición no cierra un turno con cargo posible ni reactiva uno con
+  // paciente fuera de plan. `prompt` / `blocked` / `stale` salen sin escribir (el lock de la fila se suelta al commit).
+  const feeStep = await prepareBookingFeeStepInTx(tx, actor, { row: before, to: finalStatus, decision: force.fee, now });
+  if (feeStep.kind === "stale") return { kind: "stale" };
+  if (feeStep.kind === "prompt") return { kind: "fee-prompt", prompt: feeStep.prompt };
+  if (feeStep.kind === "blocked") return { kind: "fee-reactivate-blocked" };
+
   // CF4 ZF1 (ZA-1): mover (o pasar a otro paciente) un turno al instante de una reserva del turnero vencida sin pago de
   // ESE paciente. La reserva no se ve en ningún lado, pero el índice parcial la cuenta y el UPDATE daba P2002 («ya
   // tiene un turno que arranca exactamente a esa hora»). Se libera acá: después de los locks de agenda (C2) y antes
@@ -2434,6 +2617,9 @@ export async function applyBookingUpdateInTx(
         // de avisos (24 h y el del día) daba el turno movido por «ya avisado» y el paciente no se enteraba del nuevo.
         // Mismo UPDATE (sin sentencia nueva), igual que hace la reprogramación del portal (RSC).
         ...(slotChanged ? { patientReminder24hSentAt: null, patientDayReminderSentAt: null } : {}),
+        // BC3 (M33, rastro de cierre): la FUENTE (STAFF) y QUIÉN, solo en la transición y en el MISMO UPDATE que el
+        // estado. La hora la pone la base (`Booking_close_stamp`); reactivar lo limpia solo. Vacío sin transición.
+        ...closeTrailPatch({ from: before.status, to: finalStatus, path: "staff-status", byUserId: actor.userId ?? null }),
       },
       select: { updatedAt: true },
     });
@@ -2441,6 +2627,9 @@ export async function applyBookingUpdateInTx(
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") return { kind: "stale" };
     throw e;
   }
+  // BC3: el cargo DESPUÉS del turno (Booking → BookingFee → OnlineCharge, C-AUS6): crearlo («Cobrar»), auditar «No
+  // cobrar» o perdonarlo al reactivar. Lo que va después del commit (mail, preferencia) viaja en `ok.fee`.
+  const fee = await applyBookingFeeStepInTx(tx, actor, { step: feeStep, row: before, origin: "STAFF", now });
   // S12 (C4): la sesión, después del turno (Booking → Session). I3 solo con
   // el turno activo: uno cancelado que se mueve no arrastra la fecha planificada.
   const plan = isPlan
@@ -2492,6 +2681,7 @@ export async function applyBookingUpdateInTx(
     plan,
     ...(roomWrite ? { roomId: targetRoomId } : {}),
     ...(intervalCapNotice ? { intervalCapNotice } : {}),
+    ...(fee ? { fee } : {}),
   };
 }
 

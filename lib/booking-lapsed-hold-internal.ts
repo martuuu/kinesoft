@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { PUBLIC_HOLD_CAPACITY_MS, isLapsedPublicHold } from "@/lib/booking-capacity";
 import { expireOwnHoldChargeInTx } from "@/lib/public-booking-charge-internal";
+import { closeSourceFor } from "@/lib/booking-close-logic";
 
 /**
  * CF4 ZF1 (ZA-1 del revisor ZA): liberar la reserva temporal del turnero que venció sin pago (`isLapsedPublicHold`)
@@ -48,7 +49,8 @@ export async function releaseLapsedPublicHoldInTx(
       // movido el turno.
       NOT: { onlineCharges: { some: { origin: "TURNERO", status: { in: ["AUTHORIZED", "PAID"] } } } },
     },
-    data: { status: "CANCELLED" },
+    // Rastro de cierre (M33): la decide el sistema (reserva vencida), sin usuario; la hora la pone `Booking_close_stamp`.
+    data: { status: "CANCELLED", cancelSource: closeSourceFor("hold-lapsed"), cancelledByUserId: null },
   });
   if (res.count !== 1) return null;
   await expireOwnHoldChargeInTx(tx, { tenantId: o.tenantId, bookingId: o.hold.id });

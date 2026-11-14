@@ -16,6 +16,10 @@ import "server-only";
  * a mano se resta como una seña; antes contaba en el turno de origen y el manual sumaba el copago entero → la plata dos
  * veces), sin el turno con `Payment` legado ni el pagado total online por el webhook; OS por
  * `insurerPaidAt` × el arancel de la cobertura vigente del paciente (la de id mayor) resuelto AL LEER (D-CF2-19).
+ * BC3 (C-4B): la OS cuenta lo que pagó (`insurerPaidCents`) si está y si no el arancel, con `insurerCollectedCentsSql`;
+ * y (C-AUS5) el cargo por ausencia cobrado a mano es una rama `manual` más (`manualFeeCollectedItemsSql`, fila = el
+ * profesional del cargo, por `paidAt`, neta de la seña aplicada, con la regla de reparto `appliesManual`). Los dos
+ * fragmentos viven en `lib/caja-collected-sql.ts` y los interpolan Ingresos y Reportes: no se copian.
  * Σ grupos = lo que muestra el widget de Ingresos, tenant y por profesional (`tests/integration/cf2-caja.test.ts`
  * `[CF2-PS2-2]`). Si se cambia un predicado acá, se cambia allá (y al revés).
  *
@@ -52,6 +56,8 @@ import {
 } from "@/lib/caja-types";
 import type { RevenueShareRuleView, RevenueSource } from "@/lib/revenue-share-types";
 import {
+  manualFeeCollectedItemsSql,
+  insurerCollectedCentsSql,
   manualCollectedNetCentsSql,
   manualCollectedWhereSql,
   onlineChargeRowSql,
@@ -172,15 +178,12 @@ export async function collectedLedgerInTx(
         FROM "Booking" b
        WHERE b."tenantId" = ${$t} AND b."copagoPaidAt" >= ${S} AND b."copagoPaidAt" < ${E} AND ${manualCollectedWhereSql("b")}
       UNION ALL
-      SELECT b."practitionerId", 'insurer', NULL::text, b."insurerPaidAt", COALESCE(f."cents", 0)::bigint, 'cash', false, NULL
+      SELECT fm."pid", 'manual', fm."method", fm."at", fm."cents", 'cash', false, NULL
+        FROM ${manualFeeCollectedItemsSql($t, S, E)} fm
+       WHERE fm."cents" > 0
+      UNION ALL
+      SELECT b."practitionerId", 'insurer', NULL::text, b."insurerPaidAt", ${insurerCollectedCentsSql("b", $t)}::bigint, 'cash', false, NULL
         FROM "Booking" b
-        LEFT JOIN LATERAL (
-          SELECT CASE WHEN i."id" IS NOT NULL AND NOT i."isParticular" THEN i."fixedFeeCents" ELSE 0 END AS "cents"
-            FROM "Coverage" cv
-            JOIN "Patient" pt ON pt."id" = cv."patientId" AND pt."tenantId" = ${$t}
-            LEFT JOIN "Insurer" i ON i."id" = cv."insurerId" AND i."tenantId" = ${$t}
-           WHERE cv."patientId" = b."patientId"
-           ORDER BY cv."id" DESC LIMIT 1) f ON true
        WHERE ${$ins}::boolean AND b."tenantId" = ${$t} AND b."patientId" IS NOT NULL
          AND b."insurerPaidAt" >= ${S} AND b."insurerPaidAt" < ${E}
       UNION ALL

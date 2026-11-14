@@ -708,8 +708,22 @@ describe.skipIf(!RUN)("[PP-CXL] cancelar desde el portal (C-PP-M2 / C-PP-M4) y e
 
   // ── «Avisar que no puedo ir» (C-PP-M4) ───────────────────────────────────────────────────────────────────────────
 
-  it("[PP-CXL8] fuera de plazo: «Avisar» marca el turno como WhatsApp (sin mover updatedAt), suena la campana una vez, no cancela ni reintegra", async () => {
-    const f = await paidDeposit({ scheduledFor: new Date(Date.now() + 3 * HOUR) });
+  it("[PP-CXL8] turno de plan fuera de plazo: «Avisar» marca el turno como WhatsApp (sin mover updatedAt), suena la campana una vez, no cancela ni reintegra", async () => {
+    // BC3 C-AUS4 (E14): «Avisar que no puedo ir» queda SOLO para los turnos de plan. Un suelto tarde (con seña: `forfeit`)
+    // ya no se avisa por acá → `stale`, nada escrito.
+    {
+      const s = await paidDeposit({ scheduledFor: new Date(Date.now() + 3 * HOUR) });
+      const sb = await snapshot(s.bookingId);
+      expect(
+        await notifyPortalCannotAttend({ principal: { kind: "guest", manageCookie: guestCookie(s) }, bookingId: s.bookingId, expectedScheduledFor: s.scheduledFor })
+      ).toEqual({ ok: false, error: "stale" });
+      expect(await snapshot(s.bookingId)).toEqual(sb);
+    }
+    const patientId = await addPatient(db, T, { firstName: "Dora", lastName: "Paz" });
+    const plan = await createPlan(db, T, { patientId, sessions: 1 });
+    const scheduledFor = new Date(Date.now() + 3 * HOUR);
+    const bookingId = await addPlanBooking(db, T, { patientId, programId: plan.programId, sessionId: plan.sessionIds[0], scheduledFor, copagoCents: COPAGO });
+    const f = { bookingId, patientId, scheduledFor };
     const before = await snapshot(f.bookingId);
     const input = { principal: { kind: "guest" as const, manageCookie: guestCookie(f) }, bookingId: f.bookingId, expectedScheduledFor: f.scheduledFor };
     const r = await notifyPortalCannotAttend(input);

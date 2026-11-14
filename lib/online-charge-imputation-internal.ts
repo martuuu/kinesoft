@@ -94,6 +94,9 @@ export function imputationGuardReasonOf(e: unknown): ImputationBlocker | TargetB
   if (/no es un turno vivo del mismo profesional y paciente/.test(text)) return "not-live";
   if (/el turno de origen sigue vivo/.test(text)) return "source-live";
   if (/la imputación ya se registró/.test(text)) return "already-imputed";
+  // M33 (C-AUS2): no debería llegar (se chequea antes bajo lock, `feeApplied`); es la red si un camino nuevo crea el cargo
+  // sin el lock del turno.
+  if (/\(fee-applied\)/.test(text)) return "fee-applied";
   return null;
 }
 
@@ -104,7 +107,20 @@ type SourceRow = {
   sourcePaymentStatus: string | null;
   sourceMethod: string | null;
   sourceCollectedById: string | null;
+  /** M33 (C-AUS2): el origen tiene un cargo vivo que consume lo pagado (`feeAppliedSql`). */
+  sourceFeeApplied: boolean | null;
 };
+
+/**
+ * M33 (C-AUS2, «fee-applied»): ¿el turno `bookingIdSql` tiene un cargo vivo que consume lo pagado de antemano? Es la
+ * MISMA condición que el guard de M33 (`online_charge_guard`, rama de la imputación): PENDING o PAID con
+ * `depositAppliedCents > 0`. Va como columna de la sentencia que ya lee el turno (+0). Bajo el `Booking FOR UPDATE` es
+ * exacta: todo escritor de un cargo toma antes ese mismo lock (C-AUS6).
+ */
+const feeAppliedSql = (tenantId: string, bookingIdSql: Prisma.Sql) => Prisma.sql`EXISTS (
+  SELECT 1 FROM "BookingFee" f
+   WHERE f."tenantId" = ${tenantId} AND f."bookingId" = ${bookingIdSql}
+     AND f."status" IN ('PENDING', 'PAID') AND f."depositAppliedCents" > 0)`;
 
 type ChargeFactsRow = {
   status: ChargeStatus;
@@ -120,6 +136,8 @@ type ChargeFactsRow = {
   rawPayload: unknown;
   /** M28: pago del plan (H-STAFF3-1: bloquea la imputación con copy, antes del UPDATE). */
   programId: string | null;
+  /** M33: el link de un cargo por ausencia (C-AUS8): nunca se imputa (CHECK de forma). */
+  feeId: string | null;
 };
 
 /**
@@ -148,6 +166,9 @@ function sourceFactsOf(c: ChargeFactsRow, s: SourceRow | null): ImputationSource
     refundState: flags.refundState,
     portalRefundOpen: flags.portalRefundOpen,
     programId: c.programId,
+    feeLink: c.feeId != null,
+    // Sin turno de origen no hay cargo que consuma nada; con turno sin fila, el origen ficticio de arriba ya bloquea.
+    feeApplied: c.bookingId != null && s?.sourceFeeApplied === true,
   };
 }
 
@@ -188,10 +209,11 @@ export async function imputationTargetsInTx(
   >`
     SELECT c."id", c."status"::text AS "status", c."kind"::text AS "kind", c."amountCents", c."practitionerId", c."patientId",
       c."bookingId", c."imputedBookingId", c."imputedKind"::text AS "imputedKind", c."mpStatus", c."mpPaymentId", c."approvedAt",
-      c."rawPayload", c."programId", u."fullName" AS "practitionerName",
+      c."rawPayload", c."programId", c."feeId", u."fullName" AS "practitionerName",
       s."status"::text AS "sourceStatus", s."paymentStatus"::text AS "sourcePaymentStatus",
       s."copagoPaymentMethod"::text AS "sourceMethod", s."copagoCollectedById" AS "sourceCollectedById",
-      s."scheduledFor" AS "sourceScheduledFor"
+      s."scheduledFor" AS "sourceScheduledFor",
+      (s."id" IS NOT NULL AND ${feeAppliedSql(o.tenantId, Prisma.sql`s."id"`)}) AS "sourceFeeApplied"
     FROM "OnlineCharge" c
     JOIN "Practitioner" p ON p."id" = c."practitionerId" AND p."tenantId" = c."tenantId"
     LEFT JOIN "UserProfile" u ON u."id" = p."userId"
@@ -353,6 +375,8 @@ type BookingFactsRow = {
   legacyPaid: boolean;
   inFlight: boolean;
   otherFullPaid: boolean;
+  /** M33 (C-AUS2): cargo vivo que consume lo pagado (solo importa en el origen). */
+  feeApplied: boolean;
 };
 
 const refOf = (b: BookingFactsRow): BookingChangeRef => ({
@@ -402,7 +426,7 @@ export async function imputeChargeInTx(
   // 2. Cobro, después los hechos de los turnos.
   const [c] = await tx.$queryRaw<ChargeFactsRow[]>`
     SELECT "status"::text AS "status", "kind"::text AS "kind", "amountCents", "practitionerId", "patientId", "bookingId",
-      "imputedBookingId", "imputedKind"::text AS "imputedKind", "mpStatus", "mpPaymentId", "rawPayload", "programId"
+      "imputedBookingId", "imputedKind"::text AS "imputedKind", "mpStatus", "mpPaymentId", "rawPayload", "programId", "feeId"
     FROM "OnlineCharge" WHERE "id" = ${o.chargeId} AND "tenantId" = ${tenantId} FOR UPDATE`;
   if (!c) return { kind: "blocked", reason: "not-found" };
   const rows = await tx.$queryRaw<BookingFactsRow[]>`
@@ -414,7 +438,8 @@ export async function imputeChargeInTx(
                 AND ${effectiveBookingSql("oc", Prisma.sql`b."id"`)}) AS "inFlight",
       EXISTS (SELECT 1 FROM "OnlineCharge" oc WHERE oc."tenantId" = ${tenantId} AND oc."id" <> ${o.chargeId}
                 AND oc."status" = 'PAID' AND ${effectiveBookingSql("oc", Prisma.sql`b."id"`)}
-                AND ${effectiveKindSql("oc", "FULL")}) AS "otherFullPaid"
+                AND ${effectiveKindSql("oc", "FULL")}) AS "otherFullPaid",
+      ${feeAppliedSql(tenantId, Prisma.sql`b."id"`)} AS "feeApplied"
     FROM "Booking" b WHERE b."tenantId" = ${tenantId} AND b."id" IN (${Prisma.join(lockIds)})`;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const target = byId.get(o.targetBookingId);
@@ -433,7 +458,13 @@ export async function imputeChargeInTx(
     sourceFactsOf(
       c,
       source
-        ? { sourceStatus: source.status, sourcePaymentStatus: source.paymentStatus, sourceMethod: source.copagoPaymentMethod, sourceCollectedById: source.copagoCollectedById }
+        ? {
+            sourceStatus: source.status,
+            sourcePaymentStatus: source.paymentStatus,
+            sourceMethod: source.copagoPaymentMethod,
+            sourceCollectedById: source.copagoCollectedById,
+            sourceFeeApplied: source.feeApplied,
+          }
         : null
     )
   );

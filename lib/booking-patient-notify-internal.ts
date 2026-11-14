@@ -2,6 +2,7 @@ import "server-only";
 import type { EmailKind, RenderedEmail } from "@/lib/email/types";
 import { bookingIcsLinkPath, isBookingIcsTokenFor } from "@/lib/booking-manage-token";
 import { plain, portalCodeEmail, type EmailClinicBrand } from "@/lib/email/templates";
+import { BOOKING_FEE_COPY } from "@/lib/booking-fees-types";
 import {
   patientBookingCancelledEmail,
   patientBookingConfirmedEmail,
@@ -122,6 +123,12 @@ export type PatientBookingMailEvent =
       signupUrl: string | null;
       deposit: { paidCents: number; remainingCents: number | null } | null;
       windows: { rescheduleMinMinutes: number | null; cancelMinMinutes: number | null; refundOnCancel: boolean } | null;
+      /**
+       * BC3 (C-AUS10, AUS-P): el aviso de la política DEL PROFESIONAL del turno (plazo, seña y multa), tal cual lo arma
+       * `bookingPolicyNotice(effective)` (copy único en `lib/booking-policy-logic.ts`). Opcional: sin él el mail dice lo de
+       * siempre con `windows`. Pasa por allow-list (`patientMailPolicyLines`).
+       */
+      notice?: { lines: readonly string[] } | null;
     }
   | {
       type: "rescheduled";
@@ -135,6 +142,11 @@ export type PatientBookingMailEvent =
       by: "patient" | "clinic";
       refund: { status: "requested" | "pending"; cents: number } | null;
       bookAgainUrl: string | null;
+      /**
+       * BC3 (C-AUS4, AUS-P): el paciente canceló TARDE con «Cancelar igual»: lo que pierde y el cargo, armados en el server
+       * (`{ forfeitCents, feeOwedCents }` de la pérdida). Las líneas salen de `BOOKING_FEE_COPY.patientPenaltyLines`.
+       */
+      penalty?: { forfeitCents: number; feeOwedCents: number } | null;
     }
   | { type: "reminder_24h"; manageUrl: string | null }
   | { type: "same_day"; manageUrl: string | null };
@@ -165,6 +177,38 @@ export function canonicalUrl(url: string | null | undefined, appUrl: string): st
   } catch {
     return null;
   }
+}
+
+/** Tope de líneas del aviso (C-AUS10 arma ≤ 4) y de largo de cada una: lo que pase de ahí no es el copy de la política. */
+const POLICY_LINES_MAX = 6;
+const POLICY_LINE_MAX_CHARS = 240;
+
+/**
+ * BC3 (C-AUS10): las líneas del aviso de la política que entran al mail, por allow-list: strings recortados, sin vacíos,
+ * a lo sumo 6 de ≤ 240. `null` = no hay nada que pintar (el template dice lo de siempre con `windows`). El aviso lo arma
+ * `bookingPolicyNotice` con la configuración (sin servicio, profesional ni diagnóstico); acá solo se acota.
+ */
+export function patientMailPolicyLines(notice: { lines: readonly unknown[] } | null | undefined): string[] | null {
+  if (!notice || !Array.isArray(notice.lines)) return null;
+  const lines = notice.lines
+    .filter((l): l is string => typeof l === "string")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && l.length <= POLICY_LINE_MAX_CHARS)
+    .slice(0, POLICY_LINES_MAX);
+  return lines.length > 0 ? lines : null;
+}
+
+/** Centavos saneados: entero > 0 o 0. */
+const posCents = (v: unknown): number => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0);
+
+/**
+ * BC3 (C-AUS4): las líneas de la pérdida de una cancelación tardía («Perdés la seña de $X» / «Se te cobra un cargo de $Y»),
+ * con el copy único de `BOOKING_FEE_COPY.patientPenaltyLines`. `null` = sin pérdida.
+ */
+export function patientMailPenaltyLines(p: { forfeitCents: number; feeOwedCents: number } | null | undefined): string[] | null {
+  if (!p) return null;
+  const lines = BOOKING_FEE_COPY.patientPenaltyLines({ forfeitCents: posCents(p.forfeitCents), feeOwedCents: posCents(p.feeOwedCents) });
+  return lines.length > 0 ? lines : null;
 }
 
 const KIND_BY_EVENT: Record<PatientBookingMailEvent["type"], PatientMailKind> = {
@@ -216,8 +260,11 @@ export function buildPatientBookingMail(
 
   let rendered: RenderedEmail;
   switch (event.type) {
-    case "confirmed":
-      rendered = patientBookingConfirmedEmail({
+    case "confirmed": {
+      // BC3 (C-AUS10): `policyLines` viaja en el objeto de parámetros (no literal) para que esto compile antes y después
+      // del handoff «AUS-P (W2) → integrador W2» en `lib/email/templates-bookings.ts` (sin dueño en §E): hasta que el
+      // template la lea, el mail dice lo de siempre con `windows` (`[AUS-P4b]`).
+      const params = {
         ...base,
         manageUrl: url(event.manageUrl),
         icsUrl: icsUrl(event.icsToken),
@@ -230,8 +277,11 @@ export function buildPatientBookingMail(
               refundOnCancel: event.windows.refundOnCancel,
             }
           : null,
-      });
+        policyLines: patientMailPolicyLines(event.notice),
+      };
+      rendered = patientBookingConfirmedEmail(params);
       break;
+    }
     case "rescheduled":
       rendered = patientBookingRescheduledEmail({
         ...base,
@@ -241,14 +291,18 @@ export function buildPatientBookingMail(
         icsUrl: icsUrl(event.icsToken),
       });
       break;
-    case "cancelled":
-      rendered = patientBookingCancelledEmail({
+    case "cancelled": {
+      // BC3 (C-AUS4): `penaltyLines`, mismo molde que `policyLines` (handoff a `templates-bookings.ts`).
+      const params = {
         ...base,
         by: event.by,
         refund: event.refund ? { status: event.refund.status, cents: event.refund.cents } : null,
         bookAgainUrl: url(event.bookAgainUrl),
-      });
+        penaltyLines: patientMailPenaltyLines(event.penalty),
+      };
+      rendered = patientBookingCancelledEmail(params);
       break;
+    }
     case "reminder_24h":
     case "same_day":
       rendered = patientBookingReminderEmail({

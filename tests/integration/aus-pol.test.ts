@@ -13,8 +13,9 @@
  *   [AUS-POL7]   `effectiveCancelMinMinutesSql` (el fragmento para Reportes) = el resolver, profesional por profesional.
  *   [AUS-POL8]   1 sentencia para N profesionales (app y service); un id de otro consultorio no aparece; con RLS, el GUC
  *                de otro consultorio no ve la fila del consultorio.
- *   [AUS-POL10]  `it.fails` hasta W2 (AUS-TRN / AUS-P): la seña por profesional llega al turnero y al «Pagar» del portal
- *                (`loadPublicChargeContext`) y a la pasarela (`submitPublicBooking` → PENDING de 15 min).
+ *   [AUS-POL10]  (AUS-TRN, W2) la seña por profesional llega al turnero y al «Pagar» del portal (`loadPublicChargeContext`),
+ *                a la pasarela (`submitPublicBooking` → PENDING de 15 min) y al wizard (`getPublicClinic`: seña efectiva
+ *                por profesional + el aviso de cada uno, C-AUS10; E15: +1 sentencia declarada con MP apagado).
  * Fixtures por el owner (las reglas no se borran nunca: cada escenario usa su consultorio y `cleanup()` las saca por la
  * réplica de `deleteTenantDeep`). Datos sintéticos, solo ids y centavos.
  */
@@ -28,6 +29,18 @@ vi.mock("@/lib/db", async (importOriginal) => {
 vi.mock("@/lib/rate-limit", () => ({
   rateLimit: async () => ({ ok: true, remaining: 99, retryAfterMs: 0 }),
 }));
+// AUS-TRN: el evento del mail de confirmación (plazos y aviso del profesional), sin depender del template.
+const mailEvents = vi.hoisted(() => [] as { type: string; windows?: unknown; notice?: unknown }[]);
+vi.mock("@/lib/booking-patient-notify-internal", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/booking-patient-notify-internal")>();
+  return {
+    ...actual,
+    buildPatientBookingMail: (...args: Parameters<typeof actual.buildPatientBookingMail>) => {
+      mailEvents.push(args[1] as (typeof mailEvents)[number]);
+      return actual.buildPatientBookingMail(...args);
+    },
+  };
+});
 
 import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
@@ -44,6 +57,10 @@ import { absenceRuleVersions } from "@/lib/booking-policy-logic";
 import { resolveAbsenceRule } from "@/lib/absence-fee-logic";
 import { loadPublicChargeContext } from "@/lib/public-booking-charge-internal";
 import { submitPublicBooking, listPublicSlots } from "@/lib/public-booking";
+import { getPublicClinic } from "@/lib/public-booking-read-internal";
+import { bookingPolicyNotice } from "@/lib/booking-policy-logic";
+import { absenceFeeAmountCents } from "@/lib/absence-fee-logic";
+import { wizardOnlinePaymentFor, wizardPolicyNoticeFor } from "@/lib/public-wizard-state";
 import { PENDING_PUBLIC_HOLD_MS } from "@/lib/booking-capacity";
 import type { SubmitPublicBookingInput } from "@/lib/public-booking-types";
 import { localToARIso, toARDateKey, toARDow } from "@/lib/datetime-ar";
@@ -331,9 +348,9 @@ describe.skipIf(!RUN)("[AUS-POL] política de reserva efectiva (SQL)", () => {
 });
 
 /**
- * [AUS-POL10] Consumidores de W2 (§G-6): hoy leen la política del CONSULTORIO (`readActivePolicy`), así que con el
- * consultorio en OFF y el profesional en REQUIRED no cobran. Los dan vuelta AUS-TRN (`lib/public-booking-charge-internal.ts`,
- * que también usa el «Pagar» del portal: `lib/portal-payments-internal.ts:169`) cuando lean `loadEffectiveBookingPolicyInTx`.
+ * [AUS-POL10] Consumidores de W2 (§G-6): antes leían la política del CONSULTORIO (`readActivePolicy`), así que con el
+ * consultorio en OFF y el profesional en REQUIRED no cobraban. Los dio vuelta AUS-TRN (`lib/public-booking-charge-internal.ts`,
+ * que también usa el «Pagar» del portal: `lib/portal-payments-internal.ts:169`) leyendo `loadEffectiveBookingPolicyInTx`.
  */
 describe.skipIf(!RUN)("[AUS-POL10] la seña por profesional llega al turnero, la pasarela y el portal (W2)", () => {
   let db: PrismaClient;
@@ -370,6 +387,9 @@ describe.skipIf(!RUN)("[AUS-POL10] la seña por profesional llega al turnero, la
         select: { id: true },
       })
     ).id;
+    // AUS-TRN: la factory crea «Particular» con copago $ 0 (default de la columna) y un particular nuevo paga eso
+    // (`particularQuoteCents`): sin esto el server no cobra nada y el turno nace CONFIRMED. Particular = el precio.
+    await db.insurer.updateMany({ where: { tenantId: P.tenantId, isParticular: true }, data: { copagoCents: PRICE } });
     fake = installFakeMp();
     await connectFakeAccount(db, P); // cuenta propia ACTIVE del profesional de la factory
     await connectFakeAccount(db, P, { kind: "CLINIC", seller: 2 });
@@ -388,7 +408,7 @@ describe.skipIf(!RUN)("[AUS-POL10] la seña por profesional llega al turnero, la
     await db?.$disconnect();
   });
 
-  it.fails("[AUS-POL10] turnero y «Pagar» del portal: loadPublicChargeContext usa la seña efectiva del profesional", async () => {
+  it("[AUS-POL10] turnero y «Pagar» del portal: loadPublicChargeContext usa la seña efectiva del profesional", async () => {
     process.env.MP_CONNECT_MODE = "fake";
     const ctx = await loadPublicChargeContext(P.tenantId, P.practitionerId);
     expect(ctx.policy).toMatchObject({ mode: "REQUIRED", chargeKind: "FIXED", fixedCents: 1_500_00, useClinicAccount: true });
@@ -407,7 +427,32 @@ describe.skipIf(!RUN)("[AUS-POL10] la seña por profesional llega al turnero, la
     }
   });
 
-  it.fails("[AUS-POL10] pasarela: consultorio OFF + profesional REQUIRED → PENDING con la reserva de 15 min", async () => {
+  it("[AUS-POL10] TP-D8 (AUS-CFG-H4): profesional REQUIRED sin cuenta propia y sin la del consultorio → sin cobro", async () => {
+    process.env.MP_CONNECT_MODE = "fake";
+    // pOff pasa a REQUIRED (sin cuenta propia) y el consultorio deja de prestar la suya.
+    await db.practitionerBookingPolicy.update({
+      where: { practitionerId: pOff },
+      data: { depositMode: "REQUIRED", depositKind: "FIXED", depositFixedCents: 1_000_00 },
+    });
+    await setPaymentPolicy(db, P.tenantId, { mode: "OFF", useClinicAccount: false });
+    try {
+      const ctx = await loadPublicChargeContext(P.tenantId, pOff);
+      expect(ctx.policy).toMatchObject({ mode: "REQUIRED", fixedCents: 1_000_00, useClinicAccount: false });
+      expect(ctx.account).toBeNull();
+      expect(decideOnlineCharge({ ...ctx, payNow: undefined, copagoCents: PRICE })).toEqual({ kind: "none", reason: "no-account" });
+      // El wizard tampoco le ofrece pagar (no está entre los que cobran); el de la factory, con cuenta propia, sí.
+      const clinic = (await getPublicClinic(P.slug))!;
+      expect(clinic.onlinePayment?.practitionerIds).toEqual([P.practitionerId]);
+    } finally {
+      await db.practitionerBookingPolicy.update({
+        where: { practitionerId: pOff },
+        data: { depositMode: "OFF", depositKind: "COPAGO", depositFixedCents: null },
+      });
+      await setPaymentPolicy(db, P.tenantId, { mode: "OFF", useClinicAccount: true });
+    }
+  });
+
+  it("[AUS-POL10] pasarela: consultorio OFF + profesional REQUIRED → PENDING con la reserva de 15 min", async () => {
     process.env.MP_CONNECT_MODE = "fake";
     const n = Math.floor(Math.random() * 1e8);
     const input: SubmitPublicBookingInput = {
@@ -434,5 +479,95 @@ describe.skipIf(!RUN)("[AUS-POL10] la seña por profesional llega al turnero, la
     const [c] = await db.onlineCharge.findMany({ where: { bookingId: b.id } });
     expect(c).toMatchObject({ kind: "DEPOSIT", amountCents: 1_500_00, status: "ACTIVE" });
     expect(c.expiresAt!.getTime()).toBe(b.createdAt.getTime() + PENDING_PUBLIC_HOLD_MS);
+  });
+
+  // Va ÚLTIMO: suma plazos y una multa al consultorio P (las reglas no se borran) que los dos de arriba no miran.
+  it("[AUS-POL10] wizard: getPublicClinic trae la seña efectiva por profesional y el aviso de cada uno (E15)", async () => {
+    await db.tenant.update({ where: { id: P.tenantId }, data: { portalCancelMinMinutes: H24 } });
+    await db.absenceFeeRule.create({
+      data: {
+        tenantId: P.tenantId,
+        practitionerId: P.practitionerId,
+        active: true,
+        amountKind: "PERCENT",
+        percentBps: 5_000,
+        onNoShow: true,
+        onLateCancel: true,
+        chargeViaMp: false,
+        effectiveFrom: new Date(Date.now() - DAY),
+      },
+    });
+    const eff = (await loadEffectiveBookingPolicyInTx(prismaService, P.tenantId, P.practitionerId))!;
+    const effOff = (await loadEffectiveBookingPolicyInTx(prismaService, P.tenantId, pOff))!;
+
+    // MP apagado: sin cobro online, pero el aviso (plazos + multa) igual sale, SIN la línea de la seña (no se cobra).
+    process.env.MP_CONNECT_MODE = "off";
+    const off = await measure(() => getPublicClinic(P.slug));
+    const offClinic = off.result!;
+    expect(offClinic.onlinePayment).toBeNull();
+    const noDeposit = { ...eff, deposit: { ...eff.deposit, mode: "OFF" as const } };
+    expect(offClinic.bookingPolicies?.[P.practitionerId]?.lines).toEqual(bookingPolicyNotice(noDeposit).lines);
+    expect(offClinic.bookingPolicies?.[P.practitionerId]?.lines.join(" ")).not.toContain("seña");
+    expect(offClinic.bookingPolicies?.[pOff]?.lines).toEqual(bookingPolicyNotice(effOff).lines);
+
+    // MP prendido: el consultorio en OFF y P.practitionerId en REQUIRED FIXED $1.500 → cobra; pOff (OFF) no.
+    process.env.MP_CONNECT_MODE = "fake";
+    const on = await measure(() => getPublicClinic(P.slug));
+    const clinic = on.result!;
+    // E15: la política se lee SIEMPRE (1 sentencia para todos, también con MP apagado); con MP solo suma las cuentas.
+    expect(on.m.statements).toBe(off.m.statements + 1);
+    const op = clinic.onlinePayment!;
+    expect(op.practitionerIds).toEqual([P.practitionerId]);
+    expect(op.byPractitioner).toEqual({
+      [P.practitionerId]: { mode: "REQUIRED", chargeKind: "FIXED", fixedCents: 1_500_00, percentBps: null },
+    });
+    expect(op).toMatchObject({ mode: "REQUIRED", chargeKind: "FIXED", fixedCents: 1_500_00 });
+    expect(wizardOnlinePaymentFor(clinic, P.practitionerId, PRICE, undefined, svc)).toMatchObject({
+      mode: "REQUIRED",
+      quote: { chargeKind: "DEPOSIT", amountCents: 1_500_00 },
+    });
+    expect(wizardOnlinePaymentFor(clinic, pOff, PRICE, undefined, svc)).toBeNull();
+
+    // C-AUS10 + §H-8: con el precio público, la multa en % sale en pesos para ESE servicio; sin servicio, «50 %».
+    const quote = clinic.particularQuotes?.[P.practitionerId]?.[svc];
+    expect(typeof quote).toBe("number");
+    const feeCents = absenceFeeAmountCents(eff.absenceFee!, quote!);
+    expect(wizardPolicyNoticeFor(clinic, P.practitionerId, svc)).toEqual(bookingPolicyNotice(eff, { feeQuoteCents: feeCents }).lines);
+    expect(wizardPolicyNoticeFor(clinic, P.practitionerId, null)).toEqual(bookingPolicyNotice(eff).lines);
+    expect(wizardPolicyNoticeFor(clinic, P.practitionerId, null).join(" ")).toContain("perdés la seña");
+    // Sin PHI: ni servicio ni profesional en el aviso.
+    expect(JSON.stringify(clinic.bookingPolicies)).not.toContain("Consulta");
+  });
+
+  // Después del de arriba (el consultorio ya tiene plazo de 24 h): pOff cancela con 48 h propias.
+  it("[AUS-POL10] mail de confirmación: plazos y aviso del profesional del turno, no los del consultorio", async () => {
+    process.env.MP_CONNECT_MODE = "fake";
+    await db.practitionerBookingPolicy.update({ where: { practitionerId: pOff }, data: { cancelMinMinutes: 48 * 60 } });
+    const effOff = (await loadEffectiveBookingPolicyInTx(prismaService, P.tenantId, pOff))!;
+    expect(effOff.cancelMinMinutes).toBe(48 * 60);
+    const n = Math.floor(Math.random() * 1e8);
+    mailEvents.length = 0;
+    const r = await submitPublicBooking({
+      tenantSlug: P.slug,
+      idempotencyKey: randomUUID(),
+      practitionerId: pOff,
+      serviceId: svc,
+      scheduledFor: await freeSlot(pOff),
+      patient: {
+        firstName: "Bea",
+        lastName: "Gómez",
+        email: `bea-${randomUUID().slice(0, 8)}@test.local`,
+        phone: `11${n.toString().padStart(8, "0")}`,
+        documentId: `${30_000_000 + (n % 9_000_000)}`,
+        dateOfBirth: "1991-06-11",
+        title: "Consulta",
+      },
+    });
+    expect(r.ok && r.data.next).toBe("reserved");
+    const ev = mailEvents.find((e) => e.type === "confirmed");
+    expect(ev?.windows).toMatchObject({ cancelMinMinutes: 48 * 60, rescheduleMinMinutes: null });
+    // Sin seña pagada: el aviso no la nombra (copy único de `bookingPolicyNotice`).
+    expect(ev?.notice).toEqual(bookingPolicyNotice({ ...effOff, deposit: { ...effOff.deposit, mode: "OFF" } }));
+    expect(JSON.stringify(ev?.notice)).not.toContain("Consulta");
   });
 });

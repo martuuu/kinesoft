@@ -28,9 +28,15 @@ export type SelfServiceMpAccountStatus = "ACTIVE" | "REAUTH_REQUIRED" | "DISCONN
  * - `refund`: dentro del plazo, con plata cobrada por Mercado Pago que se reintegra entera y sola (decisión 2, C-PP-M2);
  * - `cancel`: dentro del plazo y sin plata: se cancela y el horario queda libre;
  * - `notify`: «Avisar que no puedo ir» (fuera del plazo o turno de plan; C-PP-M4): no cancela ni reintegra;
- * - `contact`: «Escribile al consultorio» con WhatsApp y teléfono (plazo apagado, bloqueo fail-closed, sin confirmar).
+ * - `contact`: «Escribile al consultorio» con WhatsApp y teléfono (plazo apagado, bloqueo fail-closed, sin confirmar);
+ * - `whatsapp` (BC3, C-AUS4): TARDE sin pagado de antemano ni multa aplicable. Sin botón: el mensaje armado para WhatsApp,
+ *   el número clickeable y el teléfono. Reemplaza a `notify` en los turnos sueltos (decisión 34);
+ * - `forfeit` (BC3, C-AUS4): TARDE con pagado de antemano o multa. «Cancelar igual» con la pérdida armada en el server
+ *   (`forfeitCents` / `feeCents` / `feeOwedCents`); al confirmar cancela SIN reintegro y el cargo se crea solo.
+ * `notify` queda SOLO para los turnos de plan (E14). «Tarde» = fuera del plazo EFECTIVO del profesional del turno
+ * (`effectiveBookingPolicy`, C-AUS1) o reprogramado fuera de ese plazo (A1).
  */
-export type CancelMode = "refund" | "cancel" | "notify" | "contact";
+export type CancelMode = "refund" | "cancel" | "notify" | "contact" | "whatsapp" | "forfeit";
 
 /**
  * Bloqueos fail-closed de C-PP-M2 (D-PP-7). Con cualquiera de estos, dentro del plazo, el portal NO cancela: manda al
@@ -132,7 +138,63 @@ export type CancelDecision =
       reason: "window-off" | "not-confirmed" | "blocked";
       /** Vacío salvo con `reason: "blocked"`; ordenado por `CANCEL_BLOCK_ORDER`. */
       blockers: CancelBlockReason[];
-    };
+    }
+  | ({
+      /** BC3 C-AUS4: tarde sin pagado de antemano ni multa → sin botón; WhatsApp con el mensaje armado y el teléfono. */
+      mode: "whatsapp";
+    } & LateCancelFacts &
+      LateCancelContactView)
+  | ({
+      /** BC3 C-AUS4: tarde con pagado de antemano o multa → «Cancelar igual» con la pérdida armada en el server. */
+      mode: "forfeit";
+    } & LateCancelFacts &
+      PortalForfeit);
+
+/** Lo común de las dos variantes tardías (C-AUS4). */
+export type LateCancelFacts = {
+  reason: "late";
+  /** A1: es tarde porque lo reprogramó fuera del plazo de cancelar (el horario nuevo puede estar lejos). */
+  rescheduledLate: boolean;
+  /** Ya avisó «no puedo ir» para ESTE horario (WhatsApp del turno o el portal), como en `notify`. */
+  alreadyNotified: boolean;
+  notifiedAtIso: string | null;
+};
+
+/**
+ * Modo `whatsapp` (AUS-MAIL `lateCancelContact`): el mensaje SIN servicio, profesional ni paciente (solo día y hora,
+ * `[AUS-PT10]`), el `wa.me` solo con un celular AR válido y el teléfono. La UI los pinta tal cual (con «Copiar»).
+ */
+export type LateCancelContactView = {
+  message: string;
+  whatsappHref: string | null;
+  whatsappLabel: string | null;
+  phoneHref: string | null;
+  phoneLabel: string | null;
+};
+
+/**
+ * La pérdida de `forfeit` (C-AUS4), armada en el server con `patientLatePenalty` (AUS-K) y el copy único de
+ * `BOOKING_FEE_COPY`: la hoja la muestra tal cual y la reenvía como `expected` (R5: si cambió, `stale`).
+ *  - `forfeitCents`: lo pagado de antemano que se pierde (sin reintegro);
+ *  - `feeCents`: la multa entera; `feeOwedCents`: lo que queda por pagar después de descontar lo pagado (la mayor, C-AUS2);
+ *  - `lines`: «Perdés la seña de $X.» / «Se te cobra un cargo de $Y.» (`BOOKING_FEE_COPY.patientPenaltyLines`);
+ *  - `confirmLabel`: «Cancelar igual» (`BOOKING_FEE_COPY.cancelAnyway`).
+ * El copy viaja armado para que el portal no cargue `lib/booking-fees-types` (zod) en su bundle (techo 125 kB, §G-4).
+ */
+export type PortalForfeit = {
+  forfeitCents: number;
+  feeCents: number;
+  feeOwedCents: number;
+  lines: string[];
+  confirmLabel: string;
+};
+
+/**
+ * Lo que el server calculó para «si cancela tarde AHORA» (C-AUS4): `whatsapp` o `forfeit` con la pérdida. null = no se
+ * calculó (el turno no es tarde, es de plan o no está CONFIRMED); si igual llega a la rama tardía, cuenta como `whatsapp`
+ * (fail-closed: sin botón, nada se escribe).
+ */
+export type PortalLatePenalty = { mode: "whatsapp" } | ({ mode: "forfeit" } & PortalForfeit);
 
 /** Resultado de `decideReschedule` (serializable). */
 export type RescheduleVerdict =
@@ -199,7 +261,10 @@ export type CancelModeInput = {
    * un turno a 20 h se movía a 10 días y ahí se cancelaba con reintegro: reprogramar salteaba el plazo de cancelar.
    */
   rescheduledOutsideCancelWindow: boolean;
-  /** `Tenant.portalCancelMinMinutes` (NULL = apagado, R10). */
+  /**
+   * Plazo EFECTIVO para cancelar del profesional del turno (BC3 C-AUS1: `COALESCE(PractitionerBookingPolicy,
+   * Tenant.portalCancelMinMinutes)`, `effectiveBookingPolicy`). NULL = apagado (R10 / D-AUS-13).
+   */
   cancelMinMinutes: number | null;
   /** `Booking.programId != null`. */
   isPlanBooking: boolean;
@@ -207,6 +272,13 @@ export type CancelModeInput = {
   patientCancelRequestedAt: Date | null;
   patientReplyFor: Date | null;
   money: CancelMoneyInput;
+  /**
+   * BC3 C-AUS4: la pérdida si cancela tarde AHORA (la arma el server: lo pagado de antemano + la multa que aplicaría).
+   * Solo se mira en la rama tardía; null ahí = `whatsapp`.
+   */
+  latePenalty: PortalLatePenalty | null;
+  /** BC3 C-AUS4: WhatsApp y teléfono públicos del consultorio para el modo `whatsapp` (`lateCancelContact`). */
+  clinicContact: ClinicContactAccess | null;
 };
 
 export type RescheduleInput = {
@@ -216,7 +288,7 @@ export type RescheduleInput = {
   now: Date;
   /** `Booking.attendingAt` («Llegó»): con valor, nada (B5; mismo criterio que `CancelModeInput.attendingAt`). */
   attendingAt: Date | null;
-  /** `Tenant.portalRescheduleMinMinutes` (NULL = apagado, R10). */
+  /** Plazo EFECTIVO para reprogramar del profesional del turno (BC3 C-AUS1 / D-AUS-5). NULL = apagado (R10). */
   rescheduleMinMinutes: number | null;
   /** Reprogramaciones del paciente ya hechas sobre este turno (audit `booking.portal.reschedule`). */
   reschedulesUsed: number;

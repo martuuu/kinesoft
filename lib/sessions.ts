@@ -859,6 +859,12 @@ function bookingOutcomeError(o: Exclude<Awaited<ReturnType<typeof applyBookingUp
       return OTHER_SERVICE_ERROR({});
     case "plan-session-not-pending":
       return PLAN_SESSION_NOT_PENDING_ERROR(o.ordinal);
+    case "fee-prompt":
+    case "fee-reactivate-blocked":
+    case "fee-patient":
+      // BC3 (C-AUS3/C-AUS7): un patch de solo `scheduledFor` no cambia el estado ni el paciente: nunca pregunta por el
+      // cargo ni lo toca. Si alguna vez llegara, se frena con el copy genérico (sin escribir: el core sale antes).
+      return "No se pudo mover el turno de la sesión.";
     default:
       // foreign-patient / clinical-relink / plan-paid-cancel / plan-patient-change:
       // un patch de solo `scheduledFor` no los puede producir.

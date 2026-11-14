@@ -291,10 +291,11 @@ describe.skipIf(!RUN)("[PP-MGA] turnos del portal y gestión del invitado (C-PP4
     expect(await getPortalBookingDetail(A.slug, theirs.id)).toBeNull();
     expect(await getPortalBookingDetail(A.slug, inB.id)).toBeNull();
     expect(await getPortalBookingDetail(B.slug, b.id)).toBeNull();
-    // Un turno que manda al consultorio trae el contacto (E4): plazo de cancelar vencido → «Avisar».
+    // Un turno que manda al consultorio trae el contacto (E4): plazo de cancelar vencido → BC3 C-AUS4: sin seña ni multa
+    // es `whatsapp` (antes «Avisar», que quedó solo para los turnos de plan), con el mensaje armado.
     const near = await booking(A, mineA, { when: new Date(Date.now() + 3 * HOUR) });
     const dn = (await getPortalBookingDetail(A.slug, near.id))!;
-    expect(dn.booking.selfService.cancel).toMatchObject({ mode: "notify", reason: "out-of-window" });
+    expect(dn.booking.selfService.cancel).toMatchObject({ mode: "whatsapp", reason: "late", rescheduledLate: false });
     expect(dn.booking.clinicContact).toEqual({ whatsapp: "+5491122223333", phone: "011 4444-5555" });
   });
 

@@ -19,6 +19,7 @@
  *
  * Sin dependencias de server: se importa desde componentes cliente.
  */
+import type { FeeDecision } from "@/lib/booking-fees-types";
 
 /** Overrides que el usuario confirma. Mismos nombres que los inputs de
  *  `createBooking` / `updateBooking` / `setBookingStatus`. */
@@ -51,6 +52,13 @@ export type ForceFlags = {
    * servicio, que es justo lo que se quería ver.
    */
   allowOtherService?: boolean;
+  /**
+   * BC3 (C-AUS3): la respuesta a la pregunta del cargo por ausencia (`feePrompt` de `updateBooking` /
+   * `setBookingStatus` / `markReceptionAction`). NO es un aviso forzable de `nextForcePrompt`: el diálogo del cargo lo
+   * abre el cliente DESPUÉS de que `run` vuelve (molde `retryWithForce`). `quoteCents` = la multa que vio: si cambió,
+   * el server vuelve a preguntar. Cerrar el diálogo = «No cobrar» (D-AUS-9).
+   */
+  fee?: FeeDecision;
 };
 
 /**

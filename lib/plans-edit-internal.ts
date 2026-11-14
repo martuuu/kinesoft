@@ -37,6 +37,7 @@ import { planHasPaymentsInTx } from "@/lib/plan-payments-internal";
 import { PLAN_PAY_COPY } from "@/lib/plan-payment-logic";
 import { assertProgramInvariantsInTx } from "@/lib/plan-invariants-internal";
 import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
+import { closeSourceFor } from "@/lib/booking-close-logic";
 import type { BookingChangeRef } from "@/lib/booking-events-internal";
 import { formatARS } from "@/lib/format";
 import { planSessionOrdinals } from "@/lib/plan-display";
@@ -692,6 +693,7 @@ export async function archiveSessionsInTx(
     bookingIds: toCancel,
     reason: "Sesión del plan archivada",
     actorId: actor.userId,
+    cancelSource: closeSourceFor("plan-session-archive"),
     auditAction: "booking.cancel.plan-session-archive",
   });
   if (cancelled.cancelled.length !== toCancel.length) throw new PlanEditStale("cancel");

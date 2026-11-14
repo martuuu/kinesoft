@@ -565,7 +565,7 @@ describe.skipIf(!RUN)("S14 · lecturas de Planes", () => {
       ).map((r) => r.id)
     );
     const res = await runWithRls(K.tenantId, (tx) =>
-      cancelBookingsInTx(tx, { tenantId: K.tenantId, bookingIds: ids, reason: "paridad S14", actorId: null })
+      cancelBookingsInTx(tx, { tenantId: K.tenantId, bookingIds: ids, reason: "paridad S14", actorId: null, cancelSource: "PLAN" })
     );
     const skippedForMoney = new Set(res.skipped.filter((s) => s.reason === "has-payment").map((s) => s.id));
     const cancelled = new Set(res.cancelled.map((c) => c.id));

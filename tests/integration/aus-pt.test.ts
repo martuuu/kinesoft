@@ -12,8 +12,9 @@
  *     sin reintegro, links del turno anulados, el cargo se crea solo (origen `PATIENT_*`) + link y mail si corresponde;
  *   - reprogramado tarde (A1) = tarde; turnos de plan: como PP («Avisar», `notify`).
  *
- * NACEN `it.fails` (hoy: «tarde» = `notify`, `expected` solo acepta `refund`/`cancel`, sin rastro ni cargo). Excepción:
- * [AUS-PT7] (plan → `notify`) ya anda y es un cinturón: nace `it`. El integrador de W2 da vuelta el resto; nunca se borran.
+ * NACIERON `it.fails` (en W1: «tarde» = `notify`, `expected` solo aceptaba `refund`/`cancel`, sin rastro ni cargo). Excepción:
+ * [AUS-PT7] (plan → `notify`) ya andaba y es un cinturón: nació `it`. AUS-PORT (W2) dio vuelta el resto con AUS-FEE
+ * (`quoteFeeInTx` / `createFeeInTx` / `afterFeeCommitted`); nunca se borran.
  *
  * Firmas que la suite fija (handoff «AUS-T (W1) → AUS-PORT / AUS-FEE»):
  *   - `CancelDecision` suma `{ mode: "whatsapp"; reason: "late"; message; … }` (los datos de `lateCancelContact`, AUS-MAIL)
@@ -243,7 +244,7 @@ describe.skipIf(!RUN)("[AUS-PT] el paciente cancela desde la app: a tiempo, What
 
   // ── casos ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[AUS-PT1] tarde sin seña ni multa → modo `whatsapp` con el mensaje armado; nada escrito", async () => {
+  it("[AUS-PT1] tarde sin seña ni multa → modo `whatsapp` con el mensaje armado; nada escrito", async () => {
     const f = await plainBooking({ late: true });
     const before = await snapshot(f.bookingId);
     expect(await decide(f)).toMatchObject({ mode: "whatsapp", message: lateCancelWhatsAppMessage(f.scheduledFor) });
@@ -253,7 +254,7 @@ describe.skipIf(!RUN)("[AUS-PT] el paciente cancela desde la app: a tiempo, What
     expect(await snapshot(f.bookingId)).toEqual(before);
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-PT2] tarde con seña (multa ≤ seña) → modo `forfeit` con la pérdida armada en el server", async () => {
+  it("[AUS-PT2] tarde con seña (multa ≤ seña) → modo `forfeit` con la pérdida armada en el server", async () => {
     await feeRule(1500_00);
     const f = await paidDeposit({ late: true });
     const before = await snapshot(f.bookingId);
@@ -261,7 +262,7 @@ describe.skipIf(!RUN)("[AUS-PT] el paciente cancela desde la app: a tiempo, What
     expect(await snapshot(f.bookingId)).toEqual(before);
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-PT3] «Cancelar igual» con seña: CANCELLED (PATIENT_PORTAL) sin reintegro y el cargo nace PAID por la seña", async () => {
+  it("[AUS-PT3] «Cancelar igual» con seña: CANCELLED (PATIENT_PORTAL) sin reintegro y el cargo nace PAID por la seña", async () => {
     await feeRule(1500_00);
     const f = await paidDeposit({ late: true });
     const p = await portalPrincipal(f);
@@ -288,7 +289,7 @@ describe.skipIf(!RUN)("[AUS-PT] el paciente cancela desde la app: a tiempo, What
     expect(await db.onlineCharge.count({ where: { tenantId: T.tenantId, feeId: { not: null } } })).toBe(0);
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-PT4] tarde con multa y sin seña → «Cancelar igual» crea el cargo PENDING + link de 7 días + mail sin PHI", async () => {
+  it("[AUS-PT4] tarde con multa y sin seña → «Cancelar igual» crea el cargo PENDING + link de 7 días + mail sin PHI", async () => {
     await feeRule(5000_00);
     const f = await plainBooking({ late: true });
     expect(await decide(f)).toMatchObject({ mode: "forfeit", forfeitCents: 0, feeCents: 5000_00, feeOwedCents: 5000_00 });
@@ -316,7 +317,7 @@ describe.skipIf(!RUN)("[AUS-PT] el paciente cancela desde la app: a tiempo, What
     );
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-PT5] `expected` viejo (la pérdida cambió entre la hoja y el envío) → `stale`, nada escrito", async () => {
+  it("[AUS-PT5] `expected` viejo (la pérdida cambió entre la hoja y el envío) → `stale`, nada escrito", async () => {
     await feeRule(5000_00);
     const f = await plainBooking({ late: true });
     const before = await snapshot(f.bookingId);
@@ -325,7 +326,7 @@ describe.skipIf(!RUN)("[AUS-PT] el paciente cancela desde la app: a tiempo, What
     expect(await snapshot(f.bookingId)).toEqual(before);
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-PT6] a tiempo con seña: reintegro entero (C-PP-M2 intacto), sin cargo, rastro `PATIENT_LINK` del invitado", async () => {
+  it("[AUS-PT6] a tiempo con seña: reintegro entero (C-PP-M2 intacto), sin cargo, rastro `PATIENT_LINK` del invitado", async () => {
     await feeRule(5000_00);
     const f = await paidDeposit();
     const r = await cancelPortalBooking(input(f, { mode: "refund", refundCents: DEPOSIT }));
@@ -350,7 +351,7 @@ describe.skipIf(!RUN)("[AUS-PT] el paciente cancela desde la app: a tiempo, What
     expect(await db.bookingFee.count({ where: { tenantId: T.tenantId, bookingId } })).toBe(0);
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-PT8] el invitado del link de gestión: cargo `PATIENT_LINK` y link con `PORTAL_GUEST_CREATOR`", async () => {
+  it("[AUS-PT8] el invitado del link de gestión: cargo `PATIENT_LINK` y link con `PORTAL_GUEST_CREATOR`", async () => {
     await feeRule(5000_00);
     const f = await plainBooking({ late: true });
     const r = await cancelPortalBooking(input(f, forfeit(0, 5000_00, 5000_00)));
@@ -363,7 +364,7 @@ describe.skipIf(!RUN)("[AUS-PT] el paciente cancela desde la app: a tiempo, What
     });
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-PT9] reprogramado tarde (A1) = tarde: con multa es `forfeit` (ya no `notify`) aunque el horario nuevo esté lejos", async () => {
+  it("[AUS-PT9] reprogramado tarde (A1) = tarde: con multa es `forfeit` (ya no `notify`) aunque el horario nuevo esté lejos", async () => {
     await feeRule(5000_00);
     const f = await plainBooking();
     // Lo reprogramó desde el portal cuando faltaban 2 h para el horario viejo (fuera del plazo de 24 h).
@@ -379,7 +380,7 @@ describe.skipIf(!RUN)("[AUS-PT] el paciente cancela desde la app: a tiempo, What
     expect(await decide(f)).toMatchObject({ mode: "forfeit", feeCents: 5000_00, feeOwedCents: 5000_00 });
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-PT10] el mensaje de WhatsApp no tiene servicio, profesional ni paciente (solo día y hora)", async () => {
+  it("[AUS-PT10] el mensaje de WhatsApp no tiene servicio, profesional ni paciente (solo día y hora)", async () => {
     const f = await plainBooking({ late: true });
     const [svc, pro] = await Promise.all([
       db.service.findUniqueOrThrow({ where: { id: T.serviceId }, select: { name: true } }),

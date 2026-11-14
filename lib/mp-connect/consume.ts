@@ -31,6 +31,10 @@ import { slotBlockedInTx } from "@/lib/slot-holds-internal";
 import { effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
 import { parsePortalChargeKey } from "@/lib/portal-payments-logic";
 import type { BookingChangeRef } from "@/lib/booking-events-internal";
+import { auditInTx } from "@/lib/audit";
+import { paidOnlinePatch, refundWaivePatch } from "@/lib/absence-fee-logic";
+import { bookingFeeConcept } from "@/lib/booking-fee-message-logic";
+import { BOOKING_FEE_AUDIT, type BookingFeeAuditPayload } from "@/lib/booking-fees-types";
 import {
   PLAN_PAYMENT_NOTICE,
   lockPlanMoneyInTx,
@@ -117,6 +121,22 @@ import {
  *        turno que cubrió el plan no lo deja REFUNDED.
  *      - Regla M2 de PAY + fila 57: un link anulado del portal (`parsePortalChargeKey`) o un pago del plan anulado
  *        (reemplazado o `collected`) que igual se paga es `collectedLink` → duplicado (aviso + «Reintegrar»).
+ *
+ *      BC3 M33 (AUS-MP; C-AUS2, C-AUS6, C-AUS8, D-AUS-17/18; diseño `wip-20/bc-design-aus.md`):
+ *      - El link de un CARGO POR AUSENCIA (`feeId`, LINK FREE sin turno) bloquea en el orden de C-AUS6: el turno del cargo
+ *        (`fee.bookingId`) FOR UPDATE → `BookingFee` FOR UPDATE → `OnlineCharge` FOR UPDATE. El turno se toma aunque el
+ *        cobro no tenga `bookingId`: así el webhook espera detrás de quien marca, cobra, perdona o reactiva ese turno.
+ *      - PAID con el cargo PENDING → el cargo pasa a PAID (`ONLINE`, `paidChargeId`) en la MISMA tx + audit
+ *        `booking_fee.paid_online`; los otros links vivos del cargo se anulan (`collected`, E10) y se vencen después.
+ *      - PAID con el cargo ya cobrado (a mano o por la seña) o perdonado → duplicado: bandera + campana del cargo al
+ *        dueño de la cuenta, SIN reintegro automático (D-AUS-17; «Reintegrar» queda a mano en Cobros). El duplicado de
+ *        OTRO pago sobre el mismo link (segundo checkout de la misma preferencia) sigue con el reintegro de D-CF5-8.
+ *      - REFUNDED o contracargo del cobro que pagó el cargo → el cargo pasa a WAIVED (`refunded`) conservando el rastro
+ *        del cobro + audit `booking_fee.refunded`.
+ *      - La seña de un turno que consume un cargo vivo (`depositAppliedCents > 0`) reintegrada por fuera (panel de MP) o
+ *        con contracargo → campana del cargo; el cargo NO cambia (D-AUS-18).
+ *      - Avisos del cargo sin PHI (C-AUS8 + brief): ni servicio, ni profesional, ni nombre del paciente; solo el concepto
+ *        (`bookingFeeConcept`: fecha y hora del turno) y el monto.
  */
 
 type ConsumeResult = { ok: boolean; status: number; result: "applied" | "replay" | "ignored" | "mismatch" };
@@ -219,6 +239,36 @@ async function fetchPayment(account: MpAccountRef, paymentId: string, source: Mp
 
 type Notice = { title: string; body: string };
 
+/**
+ * BC3 (C-AUS8, D-AUS-17/18): avisos del cargo por ausencia. Todos dicen «cargo» en el título y van sin PHI: el cuerpo es
+ * el concepto (`bookingFeeConcept`, solo fecha y hora del turno) y nunca el servicio, el profesional ni el paciente.
+ */
+const FEE_NOTICE = {
+  paidTitle: (amount: string) => `Pago de un cargo por ausencia · ${amount}`,
+  duplicateTitle: (amount: string) => `Pago de un cargo ya cobrado o perdonado · ${amount}`,
+  duplicateBody: "El cargo ya estaba saldado: revisalo en Cobros y, si corresponde, reintegralo.",
+  refundTitle: (amount: string) => `Reintegro del pago de un cargo por ausencia · ${amount}`,
+  disputeTitle: (amount: string) => `Contracargo del pago de un cargo por ausencia · ${amount}`,
+  refundBody: "El cargo quedó perdonado.",
+  depositOutTitle: (amount: string) => `Reintegro de una seña que retenía un cargo · ${amount}`,
+  depositOutBody: "El cargo no cambió: revisalo en el turno.",
+} as const;
+
+/** El cargo de un link de cargo, leído con su `FOR UPDATE` (C-AUS6) y el turno para el aviso y el realtime. */
+type FeeLockRow = {
+  id: string;
+  bookingId: string;
+  kind: string;
+  status: string;
+  paidVia: string | null;
+  paidChargeId: string | null;
+  amountCents: number;
+  depositAppliedCents: number;
+  scheduledFor: Date;
+  practitionerId: string;
+  roomId: string | null;
+};
+
 
 /**
  * Las filas bloqueadas no son las que había que bloquear. Revierte la tx y el caller reintenta con una lectura nueva:
@@ -279,6 +329,10 @@ type TxOutcome =
       planRefs: BookingChangeRef[];
       /** PP M28: links anulados en la tx (de turnos cubiertos y el pago del plan reemplazado): vencer sus preferencias. */
       planCancelledChargeIds: string[];
+      /** BC3: el turno del cargo cuyo estado cambió en esta tx (realtime: chip «Debe $X», sección del cargo). */
+      feeRef: BookingChangeRef | null;
+      /** BC3: otros links vivos del cargo anulados al pagarse este (`collected`): vencer sus preferencias. */
+      feeCancelledChargeIds: string[];
     };
 
 /** PP M28: refs de realtime de los turnos que tocó un pago del plan (asignación, liberación, reversión). */
@@ -351,6 +405,10 @@ export async function consumeConnectWebhook(o: {
         // ANTES de la tx (el lock del paciente va primero). Columnas de la misma lectura.
         programId: true,
         patientId: true,
+        // BC3 (C-AUS6): el link de un cargo bloquea el turno del cargo (identidad inmutable del cobro y del cargo). +1
+        // sentencia por la relación, la misma lectura que `booking`.
+        feeId: true,
+        fee: { select: { bookingId: true } },
         // CF4 (E2): el horario de la reserva para las claves de agenda (+1 sentencia por la relación).
         booking: { select: { status: true, practitionerId: true, serviceId: true, scheduledFor: true, durationMin: true } },
       },
@@ -372,8 +430,12 @@ export async function consumeConnectWebhook(o: {
   // CF5: un cobro imputado nunca confirma nada (su turno efectivo es un CONFIRMED/COMPLETED, guard de M26).
   const lockWindowOf = (h: NonNullable<typeof head>): LateConfirmWindow | null =>
     !h.imputedBookingId && h.origin === "TURNERO" && h.booking?.status === "PENDING" ? windowOf(tenantId, h.booking) : null;
-  /** CF5 (M26): turno efectivo según la lectura de afuera (lo que se bloquea). */
-  const lockBookingOf = (h: NonNullable<typeof head>): string | null => h.imputedBookingId ?? h.bookingId;
+  /**
+   * CF5 (M26): turno efectivo según la lectura de afuera (lo que se bloquea). BC3 (C-AUS6): el link de un cargo (sin
+   * turno propio, nunca imputado: CHECK de forma de M33) bloquea el turno DEL CARGO.
+   */
+  const lockBookingOf = (h: NonNullable<typeof head>): string | null =>
+    h.feeId ? (h.fee?.bookingId ?? null) : (h.imputedBookingId ?? h.bookingId);
 
   /** PP M28: el plan y el paciente de un pago del plan (identidad inmutable del cobro: no cambian entre lecturas). */
   const lockPlanOf = (h: NonNullable<typeof head>): { programId: string; patientId: string } | null =>
@@ -382,7 +444,8 @@ export async function consumeConnectWebhook(o: {
   const runTx = (
     lockedBookingId: string | null,
     lockWindow: LateConfirmWindow | null,
-    lockPlan: { programId: string; patientId: string } | null
+    lockPlan: { programId: string; patientId: string } | null,
+    lockFeeId: string | null
   ) => prismaService.$transaction(async (tx): Promise<TxOutcome> => {
     // Orden C2 (`lib/booking-cap-lock.ts`): locks de agenda (cupo → día → hora, una sentencia) ANTES de las filas.
     if (lockWindow) await lockAgendaKeysMany(tx, lateConfirmLockKeys(lockWindow));
@@ -393,6 +456,19 @@ export async function consumeConnectWebhook(o: {
     // desde la app también toman el turno primero.
     if (lockedBookingId) {
       await tx.$queryRaw`SELECT "id" FROM "Booking" WHERE "id" = ${lockedBookingId} AND "tenantId" = ${tenantId} FOR UPDATE`;
+    }
+    // BC3 (C-AUS6): Booking → BookingFee → OnlineCharge. La fila bloqueada se devuelve en su última versión (si esperó
+    // detrás de otro escritor del cargo, ve lo que ése commiteó). El turno, sin lock acá (ya lo tiene el de arriba).
+    let fee: FeeLockRow | null = null;
+    if (lockFeeId) {
+      [fee] = await tx.$queryRaw<FeeLockRow[]>`
+        SELECT f."id", f."bookingId", f."kind", f."status", f."paidVia", f."paidChargeId", f."amountCents",
+               f."depositAppliedCents", b."scheduledFor", b."practitionerId", b."roomId"
+          FROM "BookingFee" f
+          JOIN "Booking" b ON b."id" = f."bookingId" AND b."tenantId" = f."tenantId"
+         WHERE f."id" = ${lockFeeId} AND f."tenantId" = ${tenantId}
+           FOR UPDATE OF f`;
+      fee ??= null;
     }
     await tx.$queryRaw`SELECT "id" FROM "OnlineCharge" WHERE "id" = ${chargeId} AND "tenantId" = ${tenantId} FOR UPDATE`;
     const c = await tx.onlineCharge.findFirstOrThrow({
@@ -413,6 +489,7 @@ export async function consumeConnectWebhook(o: {
         // PP: la regla M2 de PAY (link del portal anulado) y el pago del plan (fila 57).
         idempotencyKey: true,
         programId: true,
+        feeId: true,
         createdByUserId: true,
         preferenceId: true,
         mpPaymentId: true,
@@ -428,7 +505,13 @@ export async function consumeConnectWebhook(o: {
     });
     // CF5 (§4): con el cobro ya bloqueado, ¿el turno bloqueado es el efectivo? Si se imputó en el medio, se revierte y
     // se reintenta con la lectura nueva (el efecto de un reintegro tiene que caer en el turno que lo tiene HOY).
-    if (eff.bookingId !== lockedBookingId) throw new ChargeRelock("effective_booking");
+    // BC3: el link de un cargo no tiene turno efectivo; lo que se bloqueó es el turno del cargo (y el cargo). `feeId` es
+    // identidad (guard de M33): si la lectura de afuera no lo vio (no puede pasar), se relee.
+    if (c.feeId) {
+      if (c.feeId !== lockFeeId || !fee || fee.bookingId !== lockedBookingId) throw new ChargeRelock("effective_booking");
+    } else if (eff.bookingId !== lockedBookingId) {
+      throw new ChargeRelock("effective_booking");
+    }
     const bk = eff.bookingId
       ? await tx.booking.findFirstOrThrow({
           where: { id: eff.bookingId, tenantId },
@@ -572,9 +655,19 @@ export async function consumeConnectWebhook(o: {
     const collectedLink =
       from === "CANCELLED" &&
       (c.cancelReason === "collected" || parsePortalChargeKey(c.idempotencyKey) != null || c.programId != null);
+    // BC3 (C-AUS8, D-AUS-17): el pago del link de un cargo. Lo que decide si es plata del cargo o un duplicado es el
+    // ESTADO DEL CARGO (bloqueado arriba), no el del link: un link anulado viejo que se paga con el cargo todavía
+    // pendiente salda el cargo; uno vivo que se paga con el cargo ya cobrado a mano, por la seña o perdonado, es de más.
+    const feePayment = !!fee && to === "PAID" && from !== "PAID" && !otherPayment;
+    const feePaid = feePayment && fee!.status === "PENDING";
+    const feeDuplicate = feePayment && fee!.status !== "PENDING";
+    // REFUNDED o contracargo del cobro que pagó el cargo → WAIVED `refunded` (el rastro del cobro se conserva).
+    const feeRefunded =
+      !!fee && from === "PAID" && to === "REFUNDED" && fee.status === "PAID" && fee.paidVia === "ONLINE" && fee.paidChargeId === chargeId;
     const duplicate =
       incoming === "approved" &&
-      (otherPayment || (!amountMismatch && to === "PAID" && from !== "PAID" && (bookingWasPaid || collectedLink)));
+      (otherPayment ||
+        (!amountMismatch && to === "PAID" && from !== "PAID" && (c.feeId ? feeDuplicate : bookingWasPaid || collectedLink)));
 
     // ── rawPayload: intento + banderas + duplicados en UNA escritura (contrato §3.1; lo lee solo `chargeFlagsOf`) ──
     const history: Attempt[] = [
@@ -664,6 +757,70 @@ export async function consumeConnectWebhook(o: {
       }
     }
 
+    // ── BC3 (C-AUS8): el cargo del link, en esta misma tx (ya bloqueado: Booking → BookingFee → OnlineCharge) ──
+    let feeRef: BookingChangeRef | null = null;
+    let feeCancelledChargeIds: string[] = [];
+    if (fee && (feePaid || feeRefunded)) {
+      const owed = fee.amountCents - fee.depositAppliedCents;
+      // `updateMany` con el estado esperado en el WHERE (con el lock no puede cambiar; si cambiara, no se escribe sobre
+      // otro estado) y SOLO las columnas del parche (W0-REV-1: nada de inventar el rastro del cobro).
+      const n = feePaid
+        ? await tx.bookingFee.updateMany({
+            where: { id: fee.id, tenantId, status: "PENDING" },
+            data: paidOnlinePatch({ chargeId, paidAt: receipt.approvedAt ?? now }),
+          })
+        : await tx.bookingFee.updateMany({
+            where: { id: fee.id, tenantId, status: "PAID", paidVia: "ONLINE", paidChargeId: chargeId },
+            data: refundWaivePatch(now),
+          });
+      if (n.count === 1) {
+        const payload: BookingFeeAuditPayload = {
+          feeId: fee.id,
+          bookingId: fee.bookingId,
+          kind: fee.kind as BookingFeeAuditPayload["kind"],
+          amountCents: fee.amountCents,
+          depositAppliedCents: fee.depositAppliedCents,
+          owedCents: feePaid ? 0 : owed,
+          chargeId,
+          // El motivo del perdón (= `waiveReason`); el contracargo se distingue por el estado de MP del cobro.
+          ...(feeRefunded ? { reason: "refunded" as const } : {}),
+        };
+        await auditInTx(tx, {
+          tenantId,
+          action: feePaid ? BOOKING_FEE_AUDIT.paidOnline : BOOKING_FEE_AUDIT.refunded,
+          entity: "BookingFee",
+          entityId: fee.id,
+          payload,
+        });
+        feeRef = { bookingId: fee.bookingId, practitionerId: fee.practitionerId, scheduledFor: fee.scheduledFor, roomId: fee.roomId, kind: "booking" };
+      }
+      if (feePaid && n.count === 1) {
+        // Saldado el cargo, otro link vivo suyo (uno reenviado mientras se pagaba el viejo) cobraría de más: se anula con
+        // `collected` (E10: el motivo de siempre, sin tocar `OnlineCharge_cancel_check`) y se vence después del commit.
+        const nowIso = now.toISOString();
+        const rows = await tx.$queryRaw<{ id: string }[]>`
+          UPDATE "OnlineCharge"
+             SET "status" = 'CANCELLED', "cancelledAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC'), "cancelledByUserId" = NULL,
+                 "cancelReason" = 'collected', "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
+           WHERE "tenantId" = ${tenantId} AND "feeId" = ${fee.id} AND "id" <> ${chargeId} AND "status" = 'ACTIVE'
+          RETURNING "id"`;
+        feeCancelledChargeIds = rows.map((r) => r.id).sort();
+      }
+    }
+
+    // ── BC3 (D-AUS-18): la seña que consume un cargo vivo sale de PAID por fuera (panel de MP, contracargo) ──
+    // El cargo NO cambia (lo pagado ya contó como cubierto); se avisa. Con el turno efectivo bloqueado, todo escritor de un
+    // cargo espera (C-AUS6): la lectura, en sentencia aparte, ve lo commiteado. +1 sentencia solo en esa salida de PAID.
+    let depositFeeOut = false;
+    if (bk && transition && from === "PAID" && to !== "PAID" && (eff.kind === "DEPOSIT" || eff.kind === "FULL")) {
+      const [r] = await tx.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS "n" FROM "BookingFee" f
+         WHERE f."tenantId" = ${tenantId} AND f."bookingId" = ${bk.id}
+           AND f."status" IN ('PENDING', 'PAID') AND f."depositAppliedCents" > 0`;
+      depositFeeOut = (r?.n ?? 0) > 0;
+      if (depositFeeOut) logger.warn("mp_connect.webhook.fee_deposit_out", { chargeId, bookingId: bk.id });
+    }
+
     // ── PP M28: pago del plan (sin turno) → asignación o reversión, en esta misma tx ──
     let plan: Awaited<ReturnType<typeof settlePlanChargeInTx>> | null = null;
     if (c.programId && transition) {
@@ -673,7 +830,8 @@ export async function consumeConnectWebhook(o: {
     // ── Aviso (se manda después del commit) ──
     const amount = formatARS(capturedCents ?? c.amountCents);
     const who = `${c.patient.firstName} ${c.patient.lastName}`.trim();
-    const base = bk ? `${bk.service.name} · ${who}` : `Link de pago · ${who}`;
+    // BC3 (C-AUS8 + brief «PHI»): el link de un cargo nunca nombra al paciente ni el servicio: la base es el concepto.
+    const base = fee ? bookingFeeConcept(fee.scheduledFor) : bk ? `${bk.service.name} · ${who}` : `Link de pago · ${who}`;
     const dead = bk?.status === "CANCELLED" || bk?.status === "NO_SHOW";
     // CF5 (D-CF5-9): la reserva se anuló por un bloqueo (cobro `slot_blocked`) o el respaldo de la confirmación vio el
     // horario bloqueado. Mismo hecho, mismo aviso.
@@ -683,6 +841,19 @@ export async function consumeConnectWebhook(o: {
     const planBase = `${who || "Paciente"}`;
     if (incoming === "approved" && amountMismatch && !otherPayment) {
       notice = { title: `Pago con monto distinto · ${amount}`, body: `${base}. Esperábamos ${formatARS(c.amountCents)}. Revisalo en Mercado Pago.` };
+    } else if (feeDuplicate) {
+      // BC3 (D-AUS-17): sin reintegro automático; «Reintegrar» queda a mano en Cobros.
+      notice = { title: FEE_NOTICE.duplicateTitle(amount), body: `${base}. ${FEE_NOTICE.duplicateBody}` };
+    } else if (feePaid) {
+      notice = { title: FEE_NOTICE.paidTitle(amount), body: base };
+    } else if (feeRefunded) {
+      notice = {
+        title: incoming === "charged_back" ? FEE_NOTICE.disputeTitle(amount) : FEE_NOTICE.refundTitle(amount),
+        body: `${base}. ${FEE_NOTICE.refundBody}`,
+      };
+    } else if (depositFeeOut && bk) {
+      // BC3 (D-AUS-18): sin nombre ni servicio (es un aviso del cargo).
+      notice = { title: FEE_NOTICE.depositOutTitle(amount), body: `${bookingFeeConcept(bk.scheduledFor)}. ${FEE_NOTICE.depositOutBody}` };
     } else if (duplicate) {
       // Con reintegro automático el aviso sale DESPUÉS de intentarlo (título según el resultado); este queda para el
       // turno ya cobrado a mano o por otro cobro (D-CF5-8: aviso + «Reintegrar» manual).
@@ -745,6 +916,8 @@ export async function consumeConnectWebhook(o: {
       booking: bk ? { id: bk.id, practitionerId: bk.practitionerId, scheduledFor: bk.scheduledFor, roomId: bk.roomId } : null,
       planRefs: plan ? planRefsOf(plan) : [],
       planCancelledChargeIds: plan ? [...(plan.applied?.cancelledLinkIds ?? []), ...plan.cancelledPlanLinkIds] : [],
+      feeRef,
+      feeCancelledChargeIds,
     };
   // CF4 (E2): con la reserva del turnero la tx puede ESPERAR los locks de agenda (un alta del staff en curso) y correr
   // el veredicto (~5 sentencias): el default de 5 s de Prisma la abortaba bajo carga (500 → MP reintenta, pero el
@@ -759,7 +932,7 @@ export async function consumeConnectWebhook(o: {
       if (!head) return ignore("charge_not_found");
     }
     try {
-      outcome = await runTx(lockBookingOf(head!), lockWindowOf(head!), lockPlanOf(head!));
+      outcome = await runTx(lockBookingOf(head!), lockWindowOf(head!), lockPlanOf(head!), head!.feeId ?? null);
     } catch (err) {
       if (!(err instanceof ChargeRelock)) throw err;
       lastRelock = err.reason;
@@ -807,6 +980,16 @@ export async function consumeConnectWebhook(o: {
   }
   // PP M28: los turnos que cubrió (o descubrió) un pago del plan. Sin `notify`: es plata, no un turno nuevo.
   if (outcome.planRefs.length > 0) await afterBookingsCommitted(tenantId, outcome.planRefs);
+  // BC3: el cargo del turno cambió (pagado por MP o perdonado por el reintegro): la agenda y Recepción refrescan.
+  if (outcome.feeRef) await afterBookingsCommitted(tenantId, [outcome.feeRef]);
+  // BC3: los otros links vivos del cargo, anulados en la tx, se vencen en MP (best effort, como los del plan).
+  if (outcome.feeCancelledChargeIds.length > 0) {
+    try {
+      await expirePreferencesBestEffort(tenantId, outcome.feeCancelledChargeIds, { source });
+    } catch (err) {
+      logger.warn("mp_connect.webhook.fee_expire_failed", { chargeId, error: err instanceof Error ? err.name : "unknown" });
+    }
+  }
   // PP M28 (H-MIG2-4): los links de los turnos que cubrió el plan, y el pago del plan reemplazado, se vencen en MP
   // DESPUÉS del commit (best effort; si MP falla, el consumidor igual los toma como duplicado: `collected`).
   if (outcome.planCancelledChargeIds.length > 0) {

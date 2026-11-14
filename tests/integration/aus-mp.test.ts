@@ -15,6 +15,7 @@
  * NACEN `it.fails`: hoy el webhook trata el link del cargo como un link FREE cualquiera (no toca el cargo, no bloquea el
  * turno, la campana lleva el nombre), y la imputación / el reintegro no conocen `fee-applied` (la base lo frena con un
  * P0001 que hoy sube como excepción). El integrador de W2 los da vuelta; nunca se borran.
+ * W2 (AUS-MP): `[AUS-MP1..9]` pasan a `it` (`[AUS-MP8]` con `resendBookingFeeLink` de AUS-FEE ya en el árbol).
  *
  * Contratos que la suite fija (handoff «AUS-T (W1) → AUS-MP / AUS-FEE»): `imputeChargeInTx` → `{ kind: "blocked",
  * reason: "fee-applied" }`; `refundOnlineCharge` → `{ ok: false, error }` con «cargo» en el texto; las campanas nuevas
@@ -240,7 +241,7 @@ describe.skipIf(!RUN)("[AUS-MP] el cargo por ausencia, el webhook, la imputació
 
   // ── webhook ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[AUS-MP1] webhook PAID del link del cargo → cargo PAID(ONLINE) en la misma tx, audit y campana sin PHI", async () => {
+  it("[AUS-MP1] webhook PAID del link del cargo → cargo PAID(ONLINE) en la misma tx, audit y campana sin PHI", async () => {
     const f = await feeWithLink();
     const since = new Date();
     const pay = await payFake(f.prefId, "approved");
@@ -254,7 +255,7 @@ describe.skipIf(!RUN)("[AUS-MP] el cargo por ausencia, el webhook, la imputació
     expect(all).not.toContain(svc.name);
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-MP2] pago con el cargo ya cobrado a mano → campana del cargo al dueño de la cuenta, sin reintegro automático", async () => {
+  it("[AUS-MP2] pago con el cargo ya cobrado a mano → campana del cargo al dueño de la cuenta, sin reintegro automático", async () => {
     const f = await feeWithLink();
     await db.$executeRawUnsafe(
       `UPDATE "BookingFee" SET status = 'PAID', "paidAt" = ${NOW_SQL}, "paidVia" = 'MANUAL', "paymentMethod" = 'CASH', "collectedById" = $2,
@@ -271,7 +272,7 @@ describe.skipIf(!RUN)("[AUS-MP] el cargo por ausencia, el webhook, la imputació
     expect((await bells(since)).some((n) => /cargo/i.test(n.title))).toBe(true);
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-MP3] reintegro del cobro del cargo (staff y MP) → cargo WAIVED `refunded`, conserva el rastro del cobro", async () => {
+  it("[AUS-MP3] reintegro del cobro del cargo (staff y MP) → cargo WAIVED `refunded`, conserva el rastro del cobro", async () => {
     const f = await feeWithLink();
     const pay = await payFake(f.prefId, "approved");
     expect(pay.webhookResult).toBe("applied");
@@ -292,7 +293,7 @@ describe.skipIf(!RUN)("[AUS-MP] el cargo por ausencia, el webhook, la imputació
 
   // ── fee-applied (C-AUS2) ────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[AUS-MP4] imputar la seña que consume un cargo vivo → `fee-applied` desde la app (sin llegar al P0001 de la base)", async () => {
+  it("[AUS-MP4] imputar la seña que consume un cargo vivo → `fee-applied` desde la app (sin llegar al P0001 de la base)", async () => {
     const f = await consumedDeposit();
     const target = await booking(f.patientId, { close: false, copagoCents: FEE }); // con deuda: la imputación llegaría a escribir
     const t = await db.booking.findUniqueOrThrow({ where: { id: target.id }, select: { updatedAt: true } });
@@ -303,7 +304,7 @@ describe.skipIf(!RUN)("[AUS-MP] el cargo por ausencia, el webhook, la imputació
     expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: f.chargeId }, select: { imputedBookingId: true } })).toEqual({ imputedBookingId: null });
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-MP5] reintegrar la seña que consume un cargo vivo → rechazado con «cargo» (refundBlocker `fee-applied`), ni un POST", async () => {
+  it("[AUS-MP5] reintegrar la seña que consume un cargo vivo → rechazado con «cargo» (refundBlocker `fee-applied`), ni un POST", async () => {
     const f = await consumedDeposit();
     const before = fakeMpRefunds().length;
     asUser(T.userId);
@@ -316,7 +317,7 @@ describe.skipIf(!RUN)("[AUS-MP] el cargo por ausencia, el webhook, la imputació
     expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: f.chargeId }, select: { status: true } })).toEqual({ status: "PAID" });
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-MP6] perdonar el cargo libera lo pagado: después se imputa (y antes, `fee-applied`)", async () => {
+  it("[AUS-MP6] perdonar el cargo libera lo pagado: después se imputa (y antes, `fee-applied`)", async () => {
     const f = await consumedDeposit();
     const target = await booking(f.patientId, { close: false, copagoCents: FEE }); // con deuda: la imputación llegaría a escribir
     const impute = async () => {
@@ -337,7 +338,7 @@ describe.skipIf(!RUN)("[AUS-MP] el cargo por ausencia, el webhook, la imputació
 
   // ── locks (C-AUS6) ──────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[AUS-MP7] el webhook de un cobro con `feeId` bloquea `fee.bookingId` primero (espera detrás del turno tomado)", async () => {
+  it("[AUS-MP7] el webhook de un cobro con `feeId` bloquea `fee.bookingId` primero (espera detrás del turno tomado)", async () => {
     const f = await feeWithLink();
     // El pago existe en MP pero la notificación no llega sola: la mandamos a mano con el turno del cargo tomado.
     quiet = true;
@@ -375,7 +376,7 @@ describe.skipIf(!RUN)("[AUS-MP] el cargo por ausencia, el webhook, la imputació
 
   // ── Cobros y reintegro por fuera ────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[AUS-MP8] «Reenviar link» (AUS-FEE): link nuevo con clave `fee:<id>:<uuid>`, concepto sin PHI y el viejo anulado", async () => {
+  it("[AUS-MP8] «Reenviar link» (AUS-FEE): link nuevo con clave `fee:<id>:<uuid>`, concepto sin PHI y el viejo anulado", async () => {
     const f = await feeWithLink();
     asUser(T.userId);
     const resend = await w2("@/lib/booking-fees", "resendBookingFeeLink");
@@ -391,7 +392,7 @@ describe.skipIf(!RUN)("[AUS-MP] el cargo por ausencia, el webhook, la imputació
     expect(links[1].concept).not.toContain(svc.name);
   }, TEST_TIMEOUT);
 
-  it.fails("[AUS-MP9] la seña consumida por un cargo se reintegra por fuera (panel de MP) → campana del cargo; el cargo no cambia", async () => {
+  it("[AUS-MP9] la seña consumida por un cargo se reintegra por fuera (panel de MP) → campana del cargo; el cargo no cambia", async () => {
     const f = await consumedDeposit();
     const since = new Date();
     const r = await payFake(f.prefId, "refunded");

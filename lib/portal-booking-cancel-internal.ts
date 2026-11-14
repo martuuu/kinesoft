@@ -34,11 +34,26 @@ import {
 import {
   PORTAL_RESCHEDULE_AUDIT_ACTION,
   decideCancelMode,
+  portalCancelIsLate,
   portalReceptionMark,
   rescheduledOutsideCancelWindow,
 } from "@/lib/portal-self-service-logic";
+import { loadEffectiveBookingPolicyInTx } from "@/lib/booking-policy-internal";
+import { patientLatePenalty, samePatientPenalty } from "@/lib/absence-fee-logic";
+import { closeTrailPatch, patientClosePath } from "@/lib/booking-close-logic";
+import { BOOKING_FEE_COPY, PatientPenaltyExpectedSchema } from "@/lib/booking-fees-types";
+import {
+  afterFeeCommitted,
+  bookingFeeWriteErrorOf,
+  createFeeInTx,
+  quoteFeeInTx,
+  type FeeAfterCommit,
+  type FeeQuote,
+} from "@/lib/booking-fees-internal";
+import { PORTAL_GUEST_CREATOR } from "@/lib/portal-payments-internal";
 import type {
   CancelDecision,
+  PortalLatePenalty,
   PortalRescheduleAudit,
   SelfServiceBookingStatus,
   SelfServiceChargeInput,
@@ -71,6 +86,12 @@ import { publicSurfacesOpenFor } from "@/lib/public-booking-internal";
  *    `kinesoft-refund-<chargeId>` que «Reintegrar» del staff): portal y staff a la vez = un reintegro. Los cobros son
  *    los EFECTIVOS del turno (`effectiveBookingWhere`): lo imputado A este turno se reintegra (decisión 37); lo imputado
  *    DESDE él a otro turno no se toca (sigue pagando el otro).
+ *
+ * BC3 (C-AUS4, decisiones 32 y 34; AUS-PORT): el plazo es el EFECTIVO del profesional del turno (`effectiveBookingPolicy`,
+ * C-AUS1) y «tarde» ya no es «Avisar»: sin pagado de antemano ni multa → `whatsapp` (sin botón, nada se escribe); con
+ * alguno → `forfeit` («Cancelar igual»: cancela SIN reintegro, anula los links del turno y el cargo `LATE_CANCEL` se crea
+ * solo con origen PATIENT_PORTAL / PATIENT_LINK, `forfeitInTx`). Toda cancelación del paciente deja el rastro
+ * (`cancelSource` + `cancelledByUserId`) en el MISMO UPDATE que el estado. «Avisar que no puedo ir» queda para el plan.
  *
  * Orden de locks (§6, el del webhook de MP y el de la imputación): `Booking FOR UPDATE` → `OnlineCharge FOR UPDATE`
  * (adentro de `beginChargeRefundInTx`, que re-toma el mismo turno: re-entrante). Nada de locks de agenda: cancelar no
@@ -106,8 +127,15 @@ export type PortalSelfServicePrincipal =
   | { kind: "ref"; ref: PortalPatientRef }
   | { kind: "guest"; manageCookie?: string | null };
 
-/** Lo que vio el paciente en la hoja (sale del DTO de MGA): si la tx decide otra cosa, `stale`. */
-export type PortalCancelExpected = { mode: "refund" | "cancel"; refundCents: number };
+/**
+ * Lo que vio el paciente en la hoja (sale del DTO de MGA): si la tx decide otra cosa, `stale`.
+ *  - `refund` / `cancel` (a tiempo, C-PP-M2): el monto exacto del reintegro;
+ *  - `forfeit` (tarde, BC3 C-AUS4): la pérdida que mostró «Cancelar igual» (`forfeitCents`, `feeCents`, `feeOwedCents`),
+ *    tal cual la armó el server (R5). Si la tx calcula otra (entró un pago, cambió la multa) → `stale`.
+ */
+export type PortalCancelExpected =
+  | { mode: "refund" | "cancel"; refundCents: number }
+  | { mode: "forfeit"; forfeitCents: number; feeCents: number; feeOwedCents: number };
 
 /**
  * Lo que manda la hoja. Fixer de PP-W2 (M1): sin `tenantId` (sale de la identidad) ni `now` (el reloj es del server:
@@ -138,7 +166,21 @@ const InputSchema = z.object({
   bookingId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   expectedScheduledFor: z.coerce.date(),
 });
-const ExpectedSchema = z.object({ mode: z.enum(["refund", "cancel"]), refundCents: z.number().int().min(0) });
+const InWindowExpectedSchema = z.object({ mode: z.enum(["refund", "cancel"]), refundCents: z.number().int().min(0) });
+
+/**
+ * `expected` de las dos hojas. La rama `forfeit` valida los tres montos con `PatientPenaltyExpectedSchema` (AUS-K, `.strict()`
+ * y SIN `mode`: se saca antes, AUS-T-H4). Cualquier otra forma → `generic` sin leer nada.
+ */
+function parseExpected(raw: unknown): PortalCancelExpected | null {
+  if (raw && typeof raw === "object" && (raw as { mode?: unknown }).mode === "forfeit") {
+    const { mode: _mode, ...rest } = raw as Record<string, unknown>;
+    const p = PatientPenaltyExpectedSchema.safeParse(rest);
+    return p.success ? { mode: "forfeit", ...p.data } : null;
+  }
+  const p = InWindowExpectedSchema.safeParse(raw);
+  return p.success ? p.data : null;
+}
 
 type Who = {
   tenantId: string;
@@ -196,6 +238,7 @@ const BOOKING_SELECT = {
   id: true,
   status: true,
   scheduledFor: true,
+  createdAt: true,
   practitionerId: true,
   roomId: true,
   programId: true,
@@ -230,12 +273,44 @@ type LoadedCharge = Prisma.OnlineChargeGetPayload<{ select: typeof CHARGE_SELECT
 
 type Loaded =
   | { kind: "error"; error: SelfServiceErrorKey; why: string }
-  | { kind: "ok"; b: LoadedBooking; charges: LoadedCharge[]; decision: CancelDecision };
+  | { kind: "ok"; b: LoadedBooking; charges: LoadedCharge[]; decision: CancelDecision; feeQuote: FeeQuote | null };
 
 /**
- * Autoriza, bloquea el turno (`lock`) y decide (las dos acciones y la vista comparten esto). 6-7 sentencias, cero escrituras:
- * tenant (plazo + acceso), vínculo del paciente (solo con sesión), `Booking FOR UPDATE` por `(id, tenantId,
- * patientId)`, el turno, sus cobros efectivos y los audits de reprogramar.
+ * BC3 C-AUS4 · la pérdida si cancela tarde AHORA: lo pagado de antemano (C-AUS2: PAID efectivos DEPOSIT/FULL, sin las
+ * asignaciones del plan ni los cobros con reintegro pedido, AUS-K-H6) y la multa por tardía que aplicaría (C-AUS1,
+ * versión por instante). Las dos salen de `quoteFeeInTx` (AUS-FEE, 2 sentencias): la MISMA cotización que usa el staff,
+ * así la hoja, la tx y el cargo que nace dicen lo mismo.
+ *  - «Tarde» para la multa: el chequeo de AUS-FEE (C-AUS3 / E13: si avisó a tiempo para ESTE horario, no es tardía), salvo
+ *    A1 (reprogramado fuera del plazo de cancelar = tarde, C-AUS4), que va con `late: "assume"`.
+ *  - El copy de la pérdida va armado (`BOOKING_FEE_COPY`, único) para que el portal no cargue `booking-fees-types`.
+ */
+async function latePenaltyInTx(
+  tx: DbClient,
+  o: { tenantId: string; bookingId: string; now: Date; rescheduledLate: boolean }
+): Promise<{ penalty: PortalLatePenalty; feeQuote: FeeQuote | null }> {
+  const q = await quoteFeeInTx(tx, {
+    tenantId: o.tenantId,
+    bookingId: o.bookingId,
+    kind: "LATE_CANCEL",
+    fromStatus: "CONFIRMED",
+    now: o.now,
+    ...(o.rescheduledLate ? { late: "assume" as const } : {}),
+  });
+  const feeQuote = q.quote.kind === "fee" ? q.quote : null;
+  const p = patientLatePenalty({ prepaidCents: q.facts?.prepaidCents ?? 0, quote: feeQuote });
+  if (p.mode === "whatsapp") return { penalty: p, feeQuote: null };
+  return {
+    penalty: { ...p, lines: BOOKING_FEE_COPY.patientPenaltyLines(p), confirmLabel: BOOKING_FEE_COPY.cancelAnyway },
+    feeQuote,
+  };
+}
+
+/**
+ * Autoriza, bloquea el turno (`lock`) y decide (las dos acciones y la vista comparten esto). 7-8 sentencias, cero
+ * escrituras: tenant (acceso + contacto), vínculo del paciente (solo con sesión), `Booking FOR UPDATE` por `(id, tenantId,
+ * patientId)`, el turno, sus cobros efectivos, los audits de reprogramar y la política EFECTIVA del profesional del turno
+ * (BC3 C-AUS1: el plazo para cancelar es suyo y hereda del consultorio, `effectiveBookingPolicy`); si cancelar AHORA es
+ * tarde, +2 de la cotización (`latePenaltyInTx`).
  */
 async function loadAndDecide(
   tx: DbClient,
@@ -246,7 +321,7 @@ async function loadAndDecide(
   if (who.tenantId !== tenantId) return { kind: "error", error: "notAllowed", why: "tenant-mismatch" };
   const tenant = await tx.tenant.findFirst({
     where: { id: tenantId },
-    select: { portalCancelMinMinutes: true, status: true, subscriptionStatus: true, trialEndsAt: true, subscriptionStatusChangedAt: true },
+    select: { whatsapp: true, phone: true, status: true, subscriptionStatus: true, trialEndsAt: true, subscriptionStatusChangedAt: true },
   });
   // Consultorio suspendido / cerrado: las superficies sin Actor no escriben (BO2-D), como «Mis datos» del portal.
   if (!tenant || !publicSurfacesOpenFor(tenant, now)) return { kind: "error", error: "notAllowed", why: "tenant" };
@@ -268,26 +343,42 @@ async function loadAndDecide(
   if (who.cookieScheduledForMs != null && who.cookieScheduledForMs !== b.scheduledFor.getTime()) {
     return { kind: "error", error: "stale", why: "cookie-stale" };
   }
-  const [charges, audits] = await Promise.all([
+  const [charges, audits, policy] = await Promise.all([
     tx.onlineCharge.findMany({ where: { tenantId, ...effectiveBookingWhere(bookingId) }, select: CHARGE_SELECT, orderBy: { id: "asc" } }),
     tx.auditEvent.findMany({
       where: { tenantId, entityId: bookingId, action: PORTAL_RESCHEDULE_AUDIT },
       select: { payload: true, createdAt: true },
     }),
+    loadEffectiveBookingPolicyInTx(tx, tenantId, b.practitionerId, { now }),
   ]);
+  // C-AUS1: plazo efectivo del profesional del turno (null = sin plazo: sin autogestión, D-AUS-13).
+  const cancelMinMinutes = policy?.cancelMinMinutes ?? null;
   const rescheduleAudits: PortalRescheduleAudit[] = audits.map((a) => {
     const p = a.payload && typeof a.payload === "object" && !Array.isArray(a.payload) ? (a.payload as Record<string, unknown>) : {};
     const from = p.fromScheduledFor;
     return { fromScheduledFor: typeof from === "string" ? from : null, createdAt: a.createdAt };
   });
+  const rescheduledLate = rescheduledOutsideCancelWindow(rescheduleAudits, cancelMinMinutes);
+  // La pérdida solo se cotiza cuando `decideCancelMode` va a llegar a la rama tardía (CONFIRMED suelto, sin «Llegó», antes
+  // del horario y tarde): el resto de los casos no gasta las 2 lecturas.
+  const late =
+    b.status === "CONFIRMED" &&
+    b.programId == null &&
+    portalReceptionMark(b) == null &&
+    now.getTime() < b.scheduledFor.getTime() &&
+    portalCancelIsLate({ scheduledFor: b.scheduledFor, now, cancelMinMinutes, rescheduledOutsideCancelWindow: rescheduledLate })
+      ? await latePenaltyInTx(tx, { tenantId, bookingId, now, rescheduledLate })
+      : null;
   const decision = decideCancelMode({
     status: b.status as SelfServiceBookingStatus,
     scheduledFor: b.scheduledFor,
     now,
     attendingAt: portalReceptionMark(b),
-    rescheduledOutsideCancelWindow: rescheduledOutsideCancelWindow(rescheduleAudits, tenant.portalCancelMinMinutes),
-    cancelMinMinutes: tenant.portalCancelMinMinutes,
+    rescheduledOutsideCancelWindow: rescheduledLate,
+    cancelMinMinutes,
     isPlanBooking: b.programId != null,
+    latePenalty: late?.penalty ?? null,
+    clinicContact: { whatsapp: tenant.whatsapp?.trim() || null, phone: tenant.phone?.trim() || null },
     patientCancelRequestedAt: b.patientCancelRequestedAt,
     patientReplyFor: b.patientReplyFor,
     money: {
@@ -300,7 +391,7 @@ async function loadAndDecide(
       mpEnabled: mpConnectMode() !== "off",
     },
   });
-  return { kind: "ok", b, charges, decision };
+  return { kind: "ok", b, charges, decision, feeQuote: decision.mode === "forfeit" ? (late?.feeQuote ?? null) : null };
 }
 
 function toChargeInput(c: LoadedCharge): SelfServiceChargeInput {
@@ -335,6 +426,10 @@ export type PortalCancelTxOutcome =
       refundCents: number;
       refunds: { chargeId: string; account: MpAccountRef; mpPaymentId: string }[];
       cancelledChargeIds: string[];
+      /** BC3 C-AUS4: canceló tarde con «Cancelar igual» (sin reintegro). null = a tiempo (C-PP-M2). */
+      forfeit: { forfeitCents: number; feeCents: number; feeOwedCents: number } | null;
+      /** Lo de después del commit del cargo automático (preferencia del link y mail, AUS-FEE). null = sin cargo. */
+      feeAfter: FeeAfterCommit | null;
     };
 
 /** Replay (C-PP-M2): el turno ya está cancelado por el portal → lo mismo que la primera vez, sin escribir. */
@@ -402,17 +497,32 @@ export async function cancelPortalBookingInTx(
   // 1. `Booking FOR UPDATE` (+ autorización) y 2. re-evaluar `decideCancelMode` con el turno bloqueado.
   const l = await loadAndDecide(tx, { tenantId, bookingId, who, now, lock: true });
   if (l.kind === "error") return l;
-  const { b, charges, decision: d } = l;
+  const { b, charges, decision: d, feeQuote } = l;
   if (b.status === "CANCELLED") {
     return (await replayOf(tx, tenantId, bookingId)) ?? { kind: "error", error: "notAllowed", why: "cancelled-by-clinic" };
   }
   if (b.scheduledFor.getTime() !== o.expectedScheduledFor.getTime()) return { kind: "error", error: "stale", why: "moved" };
+  const ex = o.expected;
+  // BC3 C-AUS4: tarde. La hoja que vio era la de a tiempo → dice por qué ya no (plazo vencido o A1); `whatsapp` no tiene
+  // botón (nada que confirmar); `forfeit` exige la MISMA pérdida (R5).
+  if (d.mode === "whatsapp" || d.mode === "forfeit") {
+    if (ex.mode !== "forfeit") {
+      return { kind: "error", error: d.rescheduledLate ? "rescheduledLate" : "windowClosed", why: `late-${d.mode}` };
+    }
+    if (d.mode === "whatsapp") return { kind: "error", error: "stale", why: "late-whatsapp" };
+    if (!samePatientPenalty(ex, { mode: "forfeit", forfeitCents: d.forfeitCents, feeCents: d.feeCents, feeOwedCents: d.feeOwedCents })) {
+      return { kind: "error", error: "stale", why: "penalty-changed" };
+    }
+    return forfeitInTx(tx, { tenantId, bookingId, who, b, d, feeQuote, expectedScheduledFor: o.expectedScheduledFor, idempotencyKey: o.idempotencyKey, now });
+  }
   if (d.mode === "notify" && d.reason === "rescheduled-late") return { kind: "error", error: "rescheduledLate", why: d.reason };
   if (d.mode === "notify" && d.reason === "out-of-window") return { kind: "error", error: "windowClosed", why: d.reason };
   if (d.mode !== "refund" && d.mode !== "cancel") return { kind: "error", error: d.mode == null ? "notAllowed" : "stale", why: d.reason };
   // R5: lo que vio el paciente es lo que se hace. Otra variante u otro monto (entró un pago, el staff reintegró) → stale.
   const refundCents = d.mode === "refund" ? d.refundCents : 0;
-  if (d.mode !== o.expected.mode || refundCents !== o.expected.refundCents) return { kind: "error", error: "stale", why: "decision-changed" };
+  if (ex.mode === "forfeit" || d.mode !== ex.mode || refundCents !== ex.refundCents) {
+    return { kind: "error", error: "stale", why: "decision-changed" };
+  }
 
   // 3. Reintegro TOTAL de cada cobro PAID efectivo (D-PP-6; decisión 37: lo imputado A este turno también).
   const refunds: { chargeId: string; account: MpAccountRef; mpPaymentId: string }[] = [];
@@ -440,7 +550,8 @@ export async function cancelPortalBookingInTx(
       status: { in: ["PENDING", "CONFIRMED"] },
       scheduledFor: o.expectedScheduledFor,
     },
-    data: { status: "CANCELLED" },
+    // BC3: el rastro va en el MISMO UPDATE que el estado (la hora la pone la base): PATIENT_PORTAL / PATIENT_LINK.
+    data: { status: "CANCELLED", ...closeTrailPatch({ from: "CONFIRMED", to: "CANCELLED", path: patientClosePath(who.via), byUserId: who.userId }) },
   });
   if (upd.count !== 1) throw new PortalCancelAbort("stale", "update-count");
 
@@ -481,6 +592,112 @@ export async function cancelPortalBookingInTx(
     refundCents,
     refunds,
     cancelledChargeIds,
+    forfeit: null,
+    feeAfter: null,
+  };
+}
+
+/**
+ * BC3 C-AUS4 · «Cancelar igual» (tarde con pagado de antemano o multa), con el turno ya `FOR UPDATE` y la pérdida ya
+ * comparada con `expected`. Orden de locks C-AUS6 (`Booking` → `BookingFee` → `OnlineCharge`):
+ *  1. CANCELLED con el rastro PATIENT_PORTAL / PATIENT_LINK en el mismo UPDATE (sin reintegro: lo pagado queda);
+ *  2. el cargo se crea solo (`createFeeInTx` de AUS-FEE: `LATE_CANCEL`, origen PATIENT_*, la mayor entre seña y multa,
+ *     link FREE de 7 días si corresponde, audit `booking_fee.generate`), con la cotización de la decisión: `createdByUserId`
+ *     = el usuario del paciente o `PORTAL_GUEST_CREATOR` (E12); la clave sale del UUID de la hoja (replay = el mismo);
+ *  3. los links vivos DEL TURNO se anulan (el link del cargo no tiene turno: no lo toca);
+ *  4. el audit de la cancelación (marca del replay), sin PHI.
+ * Un error del cargo revierte todo (el paciente reintenta): nunca un turno cancelado tarde sin su cargo.
+ */
+async function forfeitInTx(
+  tx: DbClient,
+  o: {
+    tenantId: string;
+    bookingId: string;
+    who: Who;
+    b: LoadedBooking;
+    d: Extract<CancelDecision, { mode: "forfeit" }>;
+    feeQuote: FeeQuote | null;
+    expectedScheduledFor: Date;
+    idempotencyKey: string;
+    now: Date;
+  }
+): Promise<PortalCancelTxOutcome> {
+  const { tenantId, bookingId, who, b, d } = o;
+  const upd = await tx.booking.updateMany({
+    where: { id: bookingId, tenantId, patientId: who.patientId, status: "CONFIRMED", scheduledFor: o.expectedScheduledFor },
+    data: { status: "CANCELLED", ...closeTrailPatch({ from: "CONFIRMED", to: "CANCELLED", path: patientClosePath(who.via), byUserId: who.userId }) },
+  });
+  if (upd.count !== 1) throw new PortalCancelAbort("stale", "update-count");
+
+  let feeId: string | null = null;
+  let feeAfter: FeeAfterCommit | null = null;
+  if (o.feeQuote) {
+    try {
+      const r = await createFeeInTx(tx, {
+        tenantId,
+        bookingId,
+        quote: o.feeQuote,
+        origin: who.via === "patient" ? "PATIENT_PORTAL" : "PATIENT_LINK",
+        createdByUserId: who.userId ?? PORTAL_GUEST_CREATOR,
+        actorUserId: who.userId,
+        idempotencyNonce: o.idempotencyKey,
+        now: o.now,
+        // Ya leídos con el turno bloqueado (−1 sentencia).
+        booking: { patientId: who.patientId, practitionerId: b.practitionerId, scheduledFor: b.scheduledFor },
+      });
+      feeId = r.fee.id;
+      feeAfter = r.after;
+    } catch (err) {
+      // Un error de la base del cargo (otro vivo, regla cambiada) revierte la cancelación: el paciente reintenta y ve la
+      // pérdida de ahora (nunca un turno cancelado tarde sin su cargo). Sin PHI en el log: solo el código.
+      const f = bookingFeeWriteErrorOf(err);
+      if (f) throw new PortalCancelAbort("stale", `fee-${f.code}`);
+      throw err;
+    }
+  }
+
+  const { cancelledChargeIds } = await cancelLiveLinksForBookingInTx(tx, {
+    tenantId,
+    bookingId,
+    reason: "booking_cancelled",
+    byUserId: who.userId,
+    includeTurnero: true,
+  });
+
+  await auditInTx(tx, {
+    tenantId,
+    actorId: who.userId ?? undefined,
+    action: PORTAL_CANCEL_AUDIT,
+    entity: "Booking",
+    entityId: bookingId,
+    payload: {
+      via: who.via,
+      idempotencyKey: o.idempotencyKey,
+      scheduledFor: b.scheduledFor.toISOString(),
+      refundCents: 0,
+      refundChargeIds: [],
+      cancelledChargeIds,
+      late: true,
+      forfeitCents: d.forfeitCents,
+      feeCents: d.feeCents,
+      feeOwedCents: d.feeOwedCents,
+      feeId,
+    },
+  });
+
+  return {
+    kind: "cancelled",
+    tenantId,
+    bookingId,
+    patientId: who.patientId,
+    practitionerId: b.practitionerId,
+    scheduledFor: b.scheduledFor,
+    roomId: b.roomId,
+    refundCents: 0,
+    refunds: [],
+    cancelledChargeIds,
+    forfeit: { forfeitCents: d.forfeitCents, feeCents: d.feeCents, feeOwedCents: d.feeOwedCents },
+    feeAfter,
   };
 }
 
@@ -493,8 +710,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 export async function cancelPortalBooking(input: PortalCancelInput, now: Date = new Date()): Promise<PortalCancelResult> {
   const parsed = InputSchema.safeParse(input);
-  const expected = ExpectedSchema.safeParse(input.expected);
-  if (!parsed.success || !expected.success || !UUID_RE.test(input.idempotencyKey ?? "")) return { ok: false, error: "generic" };
+  const expected = parseExpected(input.expected);
+  if (!parsed.success || !expected || !UUID_RE.test(input.idempotencyKey ?? "")) return { ok: false, error: "generic" };
   const { bookingId, expectedScheduledFor } = parsed.data;
   const who = await resolvePrincipal(bookingId, input.principal, now);
   if ("error" in who) return { ok: false, error: who.error };
@@ -510,7 +727,7 @@ export async function cancelPortalBooking(input: PortalCancelInput, now: Date = 
           bookingId,
           who,
           expectedScheduledFor,
-          expected: expected.data,
+          expected,
           idempotencyKey: input.idempotencyKey,
           now,
         }),
@@ -548,6 +765,15 @@ async function afterPortalCancelCommitted(o: Extract<PortalCancelTxOutcome, { ki
     }
   }
 
+  // BC3 C-AUS4: el cargo automático (preferencia del link y mail al paciente), después del commit y sin el turno tomado.
+  if (o.feeAfter) {
+    try {
+      await afterFeeCommitted(o.feeAfter);
+    } catch (err) {
+      logger.warn("portal.cancel.fee_after_failed", { tenantId: o.tenantId, error: err instanceof Error ? err.name : "unknown" });
+    }
+  }
+
   let refund: PortalRefundView | null = null;
   if (o.refunds.length > 0) {
     const states = await refundPortalChargesAfterCommit({ tenantId: o.tenantId, charges: o.refunds, budgetMs: PORTAL_REFUND_BUDGET_MS });
@@ -573,7 +799,9 @@ async function afterPortalCancelCommitted(o: Extract<PortalCancelTxOutcome, { ki
       ? refund.status === "pending"
         ? ` No pudimos devolverle ${formatARS(refund.cents)} por Mercado Pago: reintegralo desde Cobros.`
         : ` Se le devuelven ${formatARS(refund.cents)} por Mercado Pago.`
-      : "";
+      : o.forfeit
+        ? lateCancelBellLine(o.forfeit)
+        : "";
     try {
       await notifyTenantOwners({
         tenantId: o.tenantId,
@@ -592,10 +820,31 @@ async function afterPortalCancelCommitted(o: Extract<PortalCancelTxOutcome, { ki
       by: "patient",
       // El mail solo conoce «pedido» y «lo hace el consultorio»: uno ya hecho es «pedido» (MP tarda en acreditarlo).
       refund: refund ? { status: refund.status === "pending" ? "pending" : "requested", cents: refund.cents } : null,
+      // BC3 C-AUS4 (handoff AUS-P): la pérdida confirmada en «Cancelar igual» (las líneas las arma el builder, copy único).
+      penalty: o.forfeit && (o.forfeit.forfeitCents > 0 || o.forfeit.feeOwedCents > 0)
+        ? { forfeitCents: o.forfeit.forfeitCents, feeOwedCents: o.forfeit.feeOwedCents }
+        : null,
       bookAgainUrl: ctx.bookAgainUrl,
     });
   }
   return refund;
+}
+
+/**
+ * BC3 C-AUS4: la línea de plata de la campana cuando canceló tarde («Cancelar igual»): qué quedó retenido y qué cargo
+ * nació. Solo montos (el nombre del paciente ya va en el título, como cualquier cancelación del portal).
+ */
+function lateCancelBellLine(f: { forfeitCents: number; feeCents: number; feeOwedCents: number }): string {
+  const parts: string[] = [];
+  if (f.forfeitCents > 0) parts.push(`lo pagado (${formatARS(f.forfeitCents)}) queda retenido`);
+  if (f.feeCents > 0) {
+    parts.push(
+      f.feeOwedCents > 0
+        ? `se generó un cargo por cancelación tardía de ${formatARS(f.feeCents)} (debe ${formatARS(f.feeOwedCents)})`
+        : `se generó un cargo por cancelación tardía de ${formatARS(f.feeCents)}, cubierto por lo pagado`
+    );
+  }
+  return parts.length > 0 ? ` Fuera de plazo: ${parts.join(" y ")}.` : " Fuera de plazo.";
 }
 
 type MailContext = { dto: PatientBookingMailDto; patientName: string; bookAgainUrl: string | null };
@@ -677,7 +926,8 @@ async function sendPatientMail(ctx: MailContext, event: PatientBookingMailEvent)
 // ── C-PP-M4 · «Avisar que no puedo ir» ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * C-PP-M4: fuera de plazo, turno de plan o reprogramado fuera de plazo (lo que `decideCancelMode` da como `notify`).
+ * C-PP-M4: lo que `decideCancelMode` da como `notify`. Desde BC3 (C-AUS4, E14) es SOLO el turno de plan: el suelto tarde es
+ * `whatsapp` (sin botón) o `forfeit` («Cancelar igual»), y acá da `stale`.
  * Escribe `patientCancelRequestedAt` + `patientReplyFor` como la respuesta de WhatsApp (`lib/whatsapp/reply-internal.ts`
  * `buttonInTx`): SIN mover `updatedAt` (WA-D22: el drawer abierto del staff no queda viejo por un aviso) y con
  * `patientReplyFor = scheduledFor` (el chip vale solo para ESTE horario). Suena la campana. No cancela ni reintegra.

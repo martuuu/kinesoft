@@ -41,6 +41,8 @@ import {
 } from "@/lib/caja-types";
 import type { RevenueSource } from "@/lib/revenue-share-types";
 import {
+  manualFeeCollectedItemsSql,
+  insurerCollectedCentsSql,
   manualCollectedNetCentsSql,
   manualCollectedWhereSql,
   onlineChargeRowSql,
@@ -138,15 +140,13 @@ export async function reportCollectedLedgerInTx(
        WHERE b."tenantId" = ${$t} AND b."copagoPaidAt" >= ${S} AND b."copagoPaidAt" < ${E} AND ${manualCollectedWhereSql("b")}
          AND ${active(`b."patientId"`)}
       UNION ALL
-      SELECT b."practitionerId", 'insurer', NULL::text, b."insurerPaidAt", COALESCE(f."cents", 0)::bigint, 'cash', false, NULL
+      SELECT fm."pid", 'manual', fm."method", fm."at", fm."cents", 'cash', false, NULL
+        FROM ${manualFeeCollectedItemsSql($t, S, E)} fm
+       WHERE fm."cents" > 0
+         AND ${active(`fm."patientId"`)}
+      UNION ALL
+      SELECT b."practitionerId", 'insurer', NULL::text, b."insurerPaidAt", ${insurerCollectedCentsSql("b", $t)}::bigint, 'cash', false, NULL
         FROM "Booking" b
-        LEFT JOIN LATERAL (
-          SELECT CASE WHEN i."id" IS NOT NULL AND NOT i."isParticular" THEN i."fixedFeeCents" ELSE 0 END AS "cents"
-            FROM "Coverage" cv
-            JOIN "Patient" pt ON pt."id" = cv."patientId" AND pt."tenantId" = ${$t}
-            LEFT JOIN "Insurer" i ON i."id" = cv."insurerId" AND i."tenantId" = ${$t}
-           WHERE cv."patientId" = b."patientId"
-           ORDER BY cv."id" DESC LIMIT 1) f ON true
        WHERE ${$ins}::boolean AND b."tenantId" = ${$t} AND b."patientId" IS NOT NULL
          AND b."insurerPaidAt" >= ${S} AND b."insurerPaidAt" < ${E}
          AND ${active(`b."patientId"`)}

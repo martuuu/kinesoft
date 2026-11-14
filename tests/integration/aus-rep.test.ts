@@ -234,7 +234,7 @@ describe.skipIf(!RUN)("[REP+] Reportes+: cancelaciones tardías y cargos por aus
     expect(d.fees?.rows.reduce((s, r) => s + (r.cents ?? 0), 0)).toBe($(2_000));
   });
 
-  it.fails("[REP+5] paridad C-REP2: Σ (a) = Caja, con el cargo cobrado a mano adentro de «Cobrado en el consultorio»", async () => {
+  it("[REP+5] paridad C-REP2: Σ (a) = Caja, con el cargo cobrado a mano adentro de «Cobrado en el consultorio»", async () => {
     const w = await world();
     await collect(w, await feeOnNoShow(w, $(5_000)));
     const a = await moneyBlock(w);

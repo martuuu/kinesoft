@@ -574,6 +574,9 @@ describe.skipIf(!RUN)("[TP-2t] turnero con cobro online", () => {
       practitionerIds: [T.practitionerId],
       // PEND-a (enmienda C-TP8): el copago de Particular, para que el wizard cotice lo que cobra el server.
       particularCopagoCents: PARTICULAR,
+      // BC3 (C-AUS1): la seña efectiva por profesional (sin override = la del consultorio, en bloque). W2-REV aplicó el
+      // handoff de AUS-TRN.
+      byPractitioner: { [T.practitionerId]: { mode: "OPTIONAL", chargeKind: "PERCENT", fixedCents: null, percentBps: 3000 } },
     });
     expect(c1).not.toHaveProperty("onlineCheckout");
     // Sin datos de la cuenta en lo público.

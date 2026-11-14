@@ -67,7 +67,18 @@ const CancelSchema = z
     scope: Scope,
     bookingId: BookingId,
     expectedScheduledFor: Instant,
-    expected: z.object({ mode: z.enum(["refund", "cancel"]), refundCents: z.number().int().min(0).max(1_000_000_000) }).strict(),
+    // BC3 C-AUS4: la hoja de a tiempo (`refund`/`cancel`) o la de «Cancelar igual» (`forfeit`, la pérdida del server).
+    expected: z.union([
+      z.object({ mode: z.enum(["refund", "cancel"]), refundCents: z.number().int().min(0).max(1_000_000_000) }).strict(),
+      z
+        .object({
+          mode: z.literal("forfeit"),
+          forfeitCents: z.number().int().min(0).max(1_000_000_000),
+          feeCents: z.number().int().min(0).max(1_000_000_000),
+          feeOwedCents: z.number().int().min(0).max(1_000_000_000),
+        })
+        .strict(),
+    ]),
     sheetUuid: z.string().uuid(),
   })
   .strict();
@@ -129,8 +140,10 @@ function revalidateBooking(scope: Scope, bookingId: string): void {
 // ── Cancelar / Avisar (CXL) ────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * «Cancelar turno» (C-PP-M2). `expected` = lo que pintó la hoja (`readPortalCancelDecision` en el DTO): si la tx decide
- * otra cosa, `stale` y nada se escribe. Tarda hasta ~8 s con reintegro (la hoja muestra «Cancelando…», B7).
+ * «Cancelar turno» (C-PP-M2) y «Cancelar igual» (BC3 C-AUS4: tarde con seña o multa; cancela sin reintegro y el cargo se
+ * crea solo). `expected` = lo que pintó la hoja (`readPortalCancelDecision` en el DTO): si la tx decide otra cosa, `stale`
+ * (o `windowClosed` / `rescheduledLate` si la hoja era la de a tiempo) y nada se escribe. Tarda hasta ~8 s con reintegro
+ * (la hoja muestra «Cancelando…», B7).
  */
 export async function cancelPortalBookingAction(raw: unknown): Promise<PortalManageResult<PortalCancelActionData>> {
   const parsed = CancelSchema.safeParse(raw);

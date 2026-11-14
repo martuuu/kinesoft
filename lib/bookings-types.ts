@@ -340,6 +340,11 @@ export const AGENDA_BOOKINGS_MAX_DAYS = 62;
  * Mismo molde que `BOOKING_CLINICAL_NOTE_PATIENT_ERROR`.
  */
 export const BOOKING_ONLINE_CHARGE_PATIENT_ERROR = "Este turno tiene un cobro online: no se puede cambiar el paciente.";
+/**
+ * BC3 4B (W1-REV-1, D-4B-4): confirmar con el toggle viejo un turno «A cargo de la OS» contaría solo el arancel (P4 =
+ * arancel + el copago que tomó la OS). Se confirma con el monto (`setBookingInsurerPaidAmount`). Copy provisorio: lo pule ZB.
+ */
+export const INSURER_AMOUNT_REQUIRED_ERROR = "Confirmalo con el monto que pagó la obra social.";
 /** Tope de profesionales en el filtro (la agenda multi-prof muestra ≤ ~12). */
 export const AGENDA_BOOKINGS_MAX_PRACTITIONERS = 50;
 

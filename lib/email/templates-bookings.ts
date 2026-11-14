@@ -357,6 +357,8 @@ export function patientBookingConfirmedEmail(
     signupUrl: string | null;
     deposit: { paidCents: number; remainingCents: number | null } | null;
     windows: { rescheduleMinMinutes: number | null; cancelMinMinutes: number | null; refundOnCancel: boolean } | null;
+    /** BC3 (C-AUS10): líneas del aviso del profesional (`bookingPolicyNotice`, allow-list del builder). Reemplazan el párrafo de plazos. */
+    policyLines?: readonly string[] | null;
   },
 ): RenderedEmail {
   const c = ctx(p);
@@ -375,8 +377,13 @@ export function patientBookingConfirmedEmail(
   const manage = p.manageUrl && safeHref(p.manageUrl) !== "#" ? p.manageUrl : null;
 
   // Plazos (D-PP-22): lo que el paciente puede hacer solo y hasta cuándo. Apagados → «escribile al consultorio» (E4).
+  // BC3 (C-AUS10): con el aviso del profesional, sus líneas (plazo, seña y multa EFECTIVOS, copy único de
+  // `bookingPolicyNotice`) REEMPLAZAN el párrafo de plazos: `lines[0]` ya es la línea de plazos, no se repite.
+  const policyLines = (p.policyLines ?? []).filter((l) => typeof l === "string" && l.trim().length > 0);
   let policy: string;
-  if (resched != null && cancel != null) {
+  if (policyLines.length > 0) {
+    policy = policyLines.join(" ");
+  } else if (resched != null && cancel != null) {
     policy = `Podés cambiar el día y horario ${windowPhrase(resched)} y cancelar ${windowPhrase(cancel)}.`;
   } else if (resched != null) {
     policy = `Podés cambiar el día y horario ${windowPhrase(resched)}. Si no podés ir, avisale al consultorio.`;
@@ -482,6 +489,8 @@ export function patientBookingCancelledEmail(
     by: "patient" | "clinic";
     refund: { status: "requested" | "pending"; cents: number } | null;
     bookAgainUrl: string | null;
+    /** BC3 (C-AUS4): lo que pierde por «Cancelar igual» (`BOOKING_FEE_COPY.patientPenaltyLines`, allow-list del builder). */
+    penaltyLines?: readonly string[] | null;
   },
 ): RenderedEmail {
   const c = ctx(p);
@@ -509,17 +518,19 @@ export function patientBookingCancelledEmail(
       refundHtml = para(escapeHtml(t));
     }
   }
+  // BC3 (C-AUS4): la pérdida de la cancelación tardía (seña retenida y/o cargo), solo ids y centavos en el origen.
+  const penalty = (p.penaltyLines ?? []).filter((l) => typeof l === "string" && l.trim().length > 0);
   const book = p.bookAgainUrl && safeHref(p.bookAgainUrl) !== "#" ? p.bookAgainUrl : null;
   const contact = contactLine(c);
   const notYou = byClinic ? "Si tenés dudas, escribile al consultorio." : "¿No fuiste vos? Escribile al consultorio.";
   return composeClinic({
     clinic: c.clinic,
     subject: byClinic ? `${c.tenant} canceló tu turno del ${c.day}` : `Cancelaste tu turno del ${c.day} en ${c.tenant}`,
-    preheader: refundText[0] ?? (byClinic ? `${c.tenant} canceló tu turno del ${c.day}.` : "El horario quedó libre."),
+    preheader: refundText[0] ?? penalty[0] ?? (byClinic ? `${c.tenant} canceló tu turno del ${c.day}.` : "El horario quedó libre."),
     eyebrow: "Turno cancelado",
     title,
-    paragraphs: [lead, ...card.text, ...refundText],
-    bodyBlocksHtml: [para(leadHtml), card.html, ...(refundHtml ? [refundHtml] : [])],
+    paragraphs: [lead, ...card.text, ...refundText, ...penalty],
+    bodyBlocksHtml: [para(leadHtml), card.html, ...(refundHtml ? [refundHtml] : []), ...penalty.map((l) => para(escapeHtml(l)))],
     ctas: book ? [{ label: "Sacar otro turno", url: book }] : [],
     afterCta: [notYou, ...(contact ? [contact.text] : [])],
     afterCtaHtml: [small(escapeHtml(notYou)), ...(contact ? [small(contact.html)] : [])],

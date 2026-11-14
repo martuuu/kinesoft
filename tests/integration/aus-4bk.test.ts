@@ -359,7 +359,7 @@ describe.skipIf(!RUN)("[AUS-4B] 4B de F2: marca «A cargo de la OS» y confirmar
 
   // AUS-BK (W2): `toggleBilling` lado OS con `paid=false` tiene que limpiar también `insurerPaidCents` (D-4B-6). Hoy
   // escribe solo `insurerPaidAt: null` y el CHECK `Booking_insurer_paid_cents_check` lo rechaza (23514).
-  it.fails("[AUS-4B5] desconfirmar limpia la fecha y el monto (lib/bookings.ts, W2)", async () => {
+  it("[AUS-4B5] desconfirmar limpia la fecha y el monto (lib/bookings.ts, W2)", async () => {
     const b = await seed();
     asUser(T.userId);
     const r = await setBookingInsurerPaidAmount(b.id, NO_DIFF(FEE - 1_000_00), v(b.updatedAt), key());
@@ -372,7 +372,7 @@ describe.skipIf(!RUN)("[AUS-4B] 4B de F2: marca «A cargo de la OS» y confirmar
 
   // AUS-$ (W2): la rama OS de Caja / Ingresos / Reportes cuenta `COALESCE("insurerPaidCents", <arancel>)` con un
   // fragmento único (`lib/caja-collected-sql.ts`). Hoy cuentan el arancel resuelto al leer.
-  it.fails("[AUS-4B6] Caja e Ingresos cuentan lo que pagó la OS, no el arancel (W2)", async () => {
+  it("[AUS-4B6] Caja e Ingresos cuentan lo que pagó la OS, no el arancel (W2)", async () => {
     const W = await createEphemeralTenant(db);
     try {
       const ins = await addInsurer(db, W, { name: `OS ${uniqueSuffix()}`, copagoCents: COPAGO, fixedFeeCents: FEE });

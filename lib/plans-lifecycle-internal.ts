@@ -12,6 +12,7 @@ import { assertPlanManageInTx } from "@/lib/plan-authz-internal";
 import { planTeamInTx } from "@/lib/clinical-grants-internal";
 import { lockTenantLocationsShared } from "@/lib/location-lock";
 import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
+import { closeSourceFor } from "@/lib/booking-close-logic";
 import { bookingHasMoney } from "@/lib/plan-pricing";
 import { assertProgramInvariantsInTx, ProgramInvariantViolation } from "@/lib/plan-invariants-internal";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
@@ -223,6 +224,7 @@ export async function applyFutureBookingsInTx(
     bookingIds: future.filter((b) => !b.hasMoney).map((b) => b.id),
     reason: o.reason,
     actorId: actor.userId ?? null,
+    cancelSource: closeSourceFor("plan-future"),
     auditAction: "booking.cancel.plan",
   });
   const lateMoney = res.skipped.filter((s) => s.reason === "has-payment").length;
@@ -357,6 +359,7 @@ async function cancelPlanFutureWithMoneyInTx(
     bookingIds: future.map((b) => b.id),
     reason: o.reason,
     actorId: byUserId,
+    cancelSource: closeSourceFor("plan-future-money"),
     auditAction: "booking.cancel.plan",
     liveCharges: { cancelReason: "booking_cancelled" },
   });
@@ -374,7 +377,8 @@ async function cancelPlanFutureWithMoneyInTx(
     if (rows.length > 0) {
       const upd = await tx.booking.updateMany({
         where: { id: { in: rows.map((r) => r.id) }, tenantId, status: { in: ["PENDING", "CONFIRMED"] } },
-        data: { status: "CANCELLED" },
+        // Rastro de cierre (M33): fuente y quién en el MISMO UPDATE; la hora la pone `Booking_close_stamp`.
+        data: { status: "CANCELLED", cancelSource: closeSourceFor("plan-future-money"), cancelledByUserId: byUserId },
       });
       // Filas bloqueadas: no puede diferir; si difiere, rollback antes que un lote a medias sin reportar.
       if (upd.count !== rows.length) throw new Error(`P7-a: se esperaban ${rows.length} filas y se cancelaron ${upd.count}`);

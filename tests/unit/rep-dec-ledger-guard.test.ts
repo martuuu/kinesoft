@@ -44,10 +44,12 @@ describe("[DEC-REP-G] la copia de Reportes = la sentencia de Caja + el predicado
     expect(normalize(report, "reportCollectedLedgerInTx")).toBe(normalize(caja, "collectedLedgerInTx"));
   });
 
-  it("[DEC-REP-G2] el predicado está en las 6 ramas que tocan un paciente, y Caja no lo tiene", () => {
-    const uses = report.split("\n").filter((l) => /AND \$\{active\(`[a-z]+\."patientId"`\)\}/.test(l)).map((l) => l.trim());
-    // Payment legado, OnlineCharge, cobro a mano, arancel de OS, asignaciones del plan, «por realizar».
-    expect(uses).toHaveLength(6);
+  it("[DEC-REP-G2] el predicado está en las 7 ramas que tocan un paciente, y Caja no lo tiene", () => {
+    const uses = report.split("\n").filter((l) => /AND \$\{active\(`[a-z_]+\."patientId"`\)\}/.test(l)).map((l) => l.trim());
+    // Payment legado, OnlineCharge, cobro a mano, cargo por ausencia a mano (BC3 [AUS-$], `fm."patientId"` = el del
+    // cargo), arancel de OS, asignaciones del plan, «por realizar».
+    expect(uses).toHaveLength(7);
+    expect(uses).toContain('AND ${active(`fm."patientId"`)}');
     expect(caja).not.toContain("archivedAt");
   });
 });

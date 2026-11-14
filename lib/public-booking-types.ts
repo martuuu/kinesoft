@@ -96,6 +96,15 @@ export type PublicClinic = {
    */
   onlinePayment?: PublicClinicOnlinePayment | null;
   /**
+   * BC3 (C-AUS10, AUS-TRN): el aviso de la política DE CADA PROFESIONAL que el turnero ofrece (plazos, seña y multa),
+   * armado en el server con `bookingPolicyNotice(effective)` (copy único en `lib/booking-policy-logic.ts`; el wizard no
+   * arrastra esa lógica: muestra las líneas tal cual con `wizardPolicyNoticeFor`). La línea de la seña solo va si ese
+   * profesional cobra online de verdad (está en `onlinePayment.practitionerIds`). `byService`: solo con la multa en %
+   * y el precio público (§H-8): las líneas con el cargo en pesos sobre `particularQuotes[p][s]`. Nunca servicio,
+   * profesional ni diagnóstico (C-AUS8). Clave ausente = sin aviso; ausente del todo = payload viejo.
+   */
+  bookingPolicies?: Record<string /* practitionerId */, PublicBookingPolicyNotice>;
+  /**
    * WA-S8 (§26.5, contrato para WA-U4): el consultorio avisa por WhatsApp = `WHATSAPP_MODE` ≠ off Y una cuenta del
    * consultorio ACTIVE en ese mismo modo (con otro modo el outbox no manda, C-WA7). Solo con true el wizard muestra la
    * casilla de consentimiento (DESTILDADA, texto `WA_CONSENT_TEXT`) y manda `waConsent` en el submit. Siempre lo
@@ -153,17 +162,46 @@ export type PublicInsuredContact =
  *   - número (incluido 0): hay fila Particular; 0 = el server no cobra online a un particular.
  *   - null: el consultorio no tiene fila Particular → el server cobra el precio del servicio.
  *   - ausente: payload viejo (fixtures de T5) → el wizard cotiza con el precio, como antes.
- * Solo se lee con el cobro online prendido (dentro de `onlinePayment`): con `MP_CONNECT_MODE=off` o la política en OFF
- * `getPublicClinic` no hace ninguna lectura extra.
+ * Solo se lee con el cobro online prendido (dentro de `onlinePayment`).
+ * BC3 (E15): la política efectiva (consultorio + profesionales) se lee SIEMPRE, en 1 sentencia (+1 declarada con
+ * `MP_CONNECT_MODE=off`), porque el aviso de `bookingPolicies` (plazos y multa) no depende de Mercado Pago; las cuentas
+ * se leen solo si algún profesional cobra seña.
  */
 export type PublicClinicOnlinePayment = {
+  /**
+   * BC3: la seña del CONSULTORIO si cobra; con el consultorio en OFF, la del primer profesional que cobra. Es el
+   * fallback de un payload viejo: el wizard cotiza con `byPractitioner[elegido]` (C-AUS1, §G-6).
+   */
   mode: "OPTIONAL" | "REQUIRED";
   chargeKind: PaymentPolicyInput["chargeKind"];
   fixedCents: PaymentPolicyInput["fixedCents"];
   percentBps: PaymentPolicyInput["percentBps"];
+  /** Siempre la del consultorio (C-AUS1). */
   cancellationNote: PaymentPolicyInput["cancellationNote"];
   practitionerIds: string[];
   particularCopagoCents?: number | null;
+  /**
+   * BC3 (C-AUS1, D-AUS-14, AUS-TRN): la seña EFECTIVA de cada profesional de `practitionerIds` (la propia en bloque o
+   * la del consultorio). Un consultorio en OFF con un profesional en REQUIRED cobra (§G-6). Ausente = payload viejo.
+   */
+  byPractitioner?: Record<string /* practitionerId */, PublicDepositPolicy>;
+};
+
+/** BC3 (C-AUS1): la seña efectiva de un profesional que cobra online en el turnero (sin cuenta ni nota: son públicas). */
+export type PublicDepositPolicy = {
+  mode: "OPTIONAL" | "REQUIRED";
+  chargeKind: PaymentPolicyInput["chargeKind"];
+  fixedCents: PaymentPolicyInput["fixedCents"];
+  percentBps: PaymentPolicyInput["percentBps"];
+};
+
+/**
+ * BC3 (C-AUS10): el aviso de la política de un profesional. `lines` = sin servicio (la multa en % como «X % del precio
+ * de la sesión»); `byService[serviceId]` = con el cargo en pesos para ese servicio (solo multa en % y precio público).
+ */
+export type PublicBookingPolicyNotice = {
+  lines: string[];
+  byService?: Record<string /* serviceId */, string[]>;
 };
 
 export type PublicLocation = {
@@ -294,6 +332,12 @@ export type PublicBookingStatus = {
    * `receipt` solo con el cobro PAID/REFUNDED (`approvedAtLabel` en hora AR).
    */
   onlineCharge?: PublicBookingOnlineCharge | null;
+  /**
+   * BC3 (C-AUS10, AUS-TRN): el aviso de la política del profesional del turno para la pantalla de confirmación, SOLO si
+   * la página lo pide (`getPublicBookingStatus(id, { policyNotice: true })`: +1 sentencia; el poller no lo pide).
+   * Ausente = no se pidió; null = turno de plan o de otro estado que no lo muestra.
+   */
+  policyNotice?: string[] | null;
 };
 
 /**

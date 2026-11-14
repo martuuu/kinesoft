@@ -19,6 +19,13 @@ import "server-only";
  *     un PAGO DEL PLAN cobrado con la cuenta del CONSULTORIO (`MpAccount.kind = 'CLINIC'`), que va a la fila
  *     «Consultorio» (P5-a, default de la fila 11 de pp-hallazgos). Los cobros de TURNO con la cuenta del consultorio
  *     siguen en la fila del profesional, como siempre. `MpAccount.kind` es inmutable de hecho (§10.5 del diseño).
+ *
+ * BC3 (M33, sesión AUS-$): suma el TERCER consumidor, la copia de Reportes sin archivados
+ * (`lib/reports/money-ledger-internal.ts`, que ya interpolaba estos fragmentos), y dos fragmentos más que interpolan
+ * las tres sentencias (Caja = Ingresos = Reportes, `[AUS-$1..8]`, `[AUS-4B6]`):
+ *   - Rama manual de cargos por ausencia (C-AUS5, `manualFeeCollectedItemsSql`): `"BookingFee"` aparece SOLO acá
+ *     (huella `[AUS-$7]`). Por MP el cargo ya cuenta en la rama online; cubierto por la seña, 0 plata nueva.
+ *   - Lo que cuenta la OS (C-4B, `insurerCollectedCentsSql`): `COALESCE(insurerPaidCents, arancel resuelto al leer)`.
  */
 import { Prisma } from "@prisma/client";
 import { chargeSeenAtCollectSql, effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
@@ -88,4 +95,69 @@ export function planChargeAccountRowSql(c: ChargeAlias = "c", ma: AccountAlias =
   const ca = Prisma.raw(c);
   const aa = Prisma.raw(ma);
   return Prisma.sql`(CASE WHEN ${aa}."kind" = 'CLINIC' THEN ${CAJA_CLINIC_ROW_ID}::text ELSE ${ca}."practitionerId" END)`;
+}
+
+/** Alias de `BookingFee` en los fragmentos del cargo por ausencia. */
+type FeeAlias = "f" | "rep_f";
+
+/**
+ * [AUS-$] BC3 · C-AUS5: lo que cuenta como plata nueva un cargo por ausencia cobrado A MANO = la multa menos lo que ya
+ * cubrió la seña (`depositAppliedCents`: esa plata contó cuando se acreditó, por la rama online). Siempre > 0 en una
+ * fila que cumple `manualFeeWhereSql` (el CHECK de estado exige `depositAppliedCents < amountCents` para cobrar el resto).
+ */
+export function manualFeeNetCentsSql(alias: FeeAlias = "f"): Prisma.Sql {
+  const f = Prisma.raw(alias);
+  return Prisma.sql`(${f}."amountCents" - ${f}."depositAppliedCents")`;
+}
+
+/**
+ * [AUS-$] Condición de la rama manual de cargos: PAID con `paidVia = 'MANUAL'` (literal del índice parcial
+ * `BookingFee_tenantId_paidAt_manual_idx`). El cobrado por MP (`ONLINE`) ya cuenta en la rama online (el link es un
+ * `OnlineCharge` PAID con `feeId`) y el cubierto entero por la seña (`DEPOSIT`) no es plata nueva. «Anular cobro»
+ * (PAID → PENDING) lo saca solo. El tenant y el rango por `paidAt` los pone el caller (o `manualFeeCollectedItemsSql`).
+ */
+export function manualFeeWhereSql(alias: FeeAlias = "f"): Prisma.Sql {
+  const f = Prisma.raw(alias);
+  return Prisma.sql`${f}."status" = 'PAID' AND ${f}."paidVia" = 'MANUAL'`;
+}
+
+/**
+ * [AUS-$] BC3 · C-AUS5: la rama manual de cargos por ausencia, ÚNICA para Caja (`collectedLedgerInTx`), Ingresos
+ * (`revenueAmountsInTx`) y Reportes (`reportCollectedLedgerInTx`, que le suma su predicado de archivados sobre
+ * `"patientId"`). Subconsulta entre paréntesis con las columnas:
+ *   - `pid` = `BookingFee.practitionerId` (instantánea inmutable: la fila del cargo, no la del turno actual);
+ *   - `method` = `paymentMethod` (el CHECK lo exige con MANUAL; `UNKNOWN` solo por las dudas, como el copago);
+ *   - `at` = `paidAt` (día del cobro, el de la regla de reparto vigente);
+ *   - `cents` = `manualFeeNetCentsSql` (neta de la seña aplicada);
+ *   - `patientId` = el del cargo (para el predicado de archivados de Reportes).
+ * `tenantId` a mano (en prod la conexión es BYPASSRLS). `start` / `end` son los bordes del caller, ya convertidos a la
+ * hora de pared UTC de las columnas `timestamp(3)`. Nunca toca `copagoCents` / `paymentStatus` del turno: el cargo es
+ * otra plata, y el copago cobrado del mismo turno sigue en la rama manual del turno.
+ */
+export function manualFeeCollectedItemsSql(tenantId: string, start: Prisma.Sql, end: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(SELECT f."practitionerId" AS "pid", COALESCE(f."paymentMethod"::text, 'UNKNOWN') AS "method",
+       f."paidAt" AS "at", ${manualFeeNetCentsSql("f")}::bigint AS "cents", f."patientId" AS "patientId"
+     FROM "BookingFee" f
+    WHERE f."tenantId" = ${tenantId} AND ${manualFeeWhereSql("f")} AND f."paidAt" >= ${start} AND f."paidAt" < ${end})`;
+}
+
+/**
+ * [AUS-4B6] BC3 · C-4B: lo que cuenta la OS de un turno confirmado (`insurerPaidAt` no nulo), ÚNICO para Caja, Ingresos
+ * y Reportes = `COALESCE(insurerPaidCents, arancel resuelto, 0)`:
+ *   - `insurerPaidCents` = lo que la OS pagó de verdad (confirmar con monto, 4B; incluye el copago que tomó la OS);
+ *   - si es NULL (lo confirmado antes de M33 o con el toggle viejo sin marca, D-4B-8): el arancel de la cobertura
+ *     vigente del paciente (la de id mayor) resuelto AL LEER (D-CF2-19): `Insurer.fixedFeeCents` si es una OS del
+ *     catálogo y no «Particular»; si no, 0. Es la subconsulta escalar del LATERAL de siempre (mismo orden, mismo
+ *     tenant a mano sobre `Patient` e `Insurer`); `COALESCE` no la evalúa cuando ya hay monto.
+ * Versión TS para lectores Prisma: `insurerCollectedCents` (`lib/booking-insurer-paid-logic.ts`).
+ */
+export function insurerCollectedCentsSql(alias: BookingAlias, tenantId: string): Prisma.Sql {
+  const b = Prisma.raw(alias);
+  return Prisma.sql`COALESCE(${b}."insurerPaidCents", (
+          SELECT CASE WHEN i."id" IS NOT NULL AND NOT i."isParticular" THEN i."fixedFeeCents" ELSE 0 END
+            FROM "Coverage" cv
+            JOIN "Patient" pt ON pt."id" = cv."patientId" AND pt."tenantId" = ${tenantId}
+            LEFT JOIN "Insurer" i ON i."id" = cv."insurerId" AND i."tenantId" = ${tenantId}
+           WHERE cv."patientId" = ${b}."patientId"
+           ORDER BY cv."id" DESC LIMIT 1), 0)`;
 }

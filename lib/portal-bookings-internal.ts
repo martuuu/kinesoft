@@ -36,7 +36,9 @@ import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 import { publicPractitionerName } from "@/lib/display-name";
 import { googleCalendarUrl } from "@/lib/calendar-links";
 import { bookingIcs, type ClinicBookingsView } from "@/lib/portal-paths";
-import { decideReschedule, portalReceptionMark } from "@/lib/portal-self-service-logic";
+import { decideReschedule, needsClinicContact, portalReceptionMark } from "@/lib/portal-self-service-logic";
+import { loadEffectiveBookingPolicyInTx } from "@/lib/booking-policy-internal";
+import { bookingPolicyNotice } from "@/lib/booking-policy-logic";
 import type { PublicSlot, PublicSlotWindow } from "@/lib/public-booking-types";
 import type {
   CancelDecision,
@@ -134,6 +136,13 @@ export type PortalBookingDetailDTO = SelfServiceBookingDTO & {
   refund: PortalBookingRefund | null;
   pay: PortalBookingPayOptionsDTO;
   calendar: PortalBookingCalendar | null;
+  /**
+   * BC3 C-AUS10: la política DEL PROFESIONAL del turno (plazos, seña y multa) en el copy único de `bookingPolicyNotice`
+   * (`lib/booking-policy-logic.ts`); la UI pinta las líneas tal cual. Solo de un turno PENDING / CONFIRMED que todavía no
+   * empezó; si no, null. Sin precio: un % se muestra como «X % del precio de la sesión» (§H-8). Opcional en el TIPO solo
+   * para no romper los fixtures de render de W3 (AUS-UP lo vuelve obligatorio); el server la manda SIEMPRE (allow-list).
+   */
+  policyNotice?: string[] | null;
 };
 
 export const PORTAL_BOOKING_DETAIL_KEYS = [
@@ -154,12 +163,15 @@ export const PORTAL_BOOKING_DETAIL_KEYS = [
   "refund",
   "pay",
   "calendar",
+  "policyNotice",
 ] as const satisfies readonly (keyof PortalBookingDetailDTO)[];
 
 /**
- * Marca y plazos del consultorio para la pantalla del detalle (sobre todo la del invitado, que no tiene el layout del
- * portal). Es `PortalClinicContext` SIN `contact`: WhatsApp y teléfono viajan solo en `booking.clinicContact` y solo si
- * algún camino manda al consultorio (K-SELF `needsClinicContact`).
+ * Marca y plazos para la pantalla del detalle (sobre todo la del invitado, que no tiene el layout del portal). Es
+ * `PortalClinicContext` SIN `contact`: WhatsApp y teléfono viajan solo en `booking.clinicContact` y solo si algún camino
+ * manda al consultorio (K-SELF `needsClinicContact`). BC3 (C-AUS1, D-AUS-5): en el detalle, `windows` son los plazos
+ * EFECTIVOS del profesional de ESE turno (heredan del consultorio), los mismos que deciden cancelar y reprogramar: la nota
+ * («podés cancelarlo hasta 24 h antes») y la regla dicen lo mismo.
  */
 export type PortalBookingClinicDTO = Omit<PortalClinicContext, "contact">;
 
@@ -299,6 +311,7 @@ const DETAIL_SELECT = {
   arrivedAt: true,
   calledAt: true,
   attendingAt: true,
+  practitionerId: true,
   service: { select: { name: true } },
   practitioner: { select: { user: { select: { fullName: true } } } },
   location: { select: { name: true, address: true } },
@@ -323,12 +336,18 @@ async function detailFor(viewer: Viewer, bookingId: string): Promise<PortalBooki
     viewer.kind === "patient" ? { kind: "ref", ref: viewer.ref } : { kind: "guest", manageCookie: viewer.cookie };
   const who = await resolvePortalPrincipal(bookingId, principal, now);
   if ("error" in who) return null;
-  const [cancelRaw, audits, pay, money] = await Promise.all([
+  const [cancelRaw, audits, pay, money, policy] = await Promise.all([
     runWithRls(scope.tenantId, (tx) => readPortalCancelDecision(tx, { tenantId: scope.tenantId, bookingId, who, now })),
     portalRescheduleAudits(prisma, scope.tenantId, bookingId),
     getPortalBookingPayOptions(payerOf(viewer), bookingId, now),
     loadMoney(scope.tenantId, bookingId, b.status === "CANCELLED"),
+    // C-AUS1 / D-AUS-5: plazos del profesional del turno (1 sentencia; la decisión de cancelar lee el mismo resolver).
+    loadEffectiveBookingPolicyInTx(prisma, scope.tenantId, b.practitionerId, { now }),
   ]);
+  const windows = {
+    cancelMinMinutes: policy?.cancelMinMinutes ?? null,
+    rescheduleMinMinutes: policy?.rescheduleMinMinutes ?? null,
+  };
 
   const closed: CancelDecision = { mode: null, reason: "not-active" };
   let cancel: CancelDecision = cancelRaw ?? closed;
@@ -338,7 +357,7 @@ async function detailFor(viewer: Viewer, bookingId: string): Promise<PortalBooki
         scheduledFor: b.scheduledFor,
         now,
         attendingAt: portalReceptionMark(b),
-        rescheduleMinMinutes: ctx.windows.rescheduleMinMinutes,
+        rescheduleMinMinutes: windows.rescheduleMinMinutes,
         reschedulesUsed: audits.length,
       })
     : { kind: "unavailable", reason: "not-active" };
@@ -358,8 +377,8 @@ async function detailFor(viewer: Viewer, bookingId: string): Promise<PortalBooki
   const selfService: SelfServiceState = {
     cancel,
     reschedule,
-    // Misma regla que `buildSelfServiceState` (K-SELF, E4): algún camino manda al consultorio.
-    needsClinicContact: cancel.mode === "notify" || cancel.mode === "contact" || reschedule.kind === "contact",
+    // Misma regla que `buildSelfServiceState` (K-SELF, E4; BC3: `whatsapp` también): algún camino manda al consultorio.
+    needsClinicContact: needsClinicContact(cancel, reschedule),
   };
 
   // PP-W3F11 (B3): «Este turno ya está pagado» con `paidOnlineCents: 0` le cuenta al invitado que lo pagó el plan (B4).
@@ -399,6 +418,10 @@ async function detailFor(viewer: Viewer, bookingId: string): Promise<PortalBooki
     refund: b.status === "CANCELLED" ? (guest ? money.ownRefund : money.refund) : null,
     pay: payDto,
     calendar: calendarOf({ ...scope, bookingId: b.id, b, clinicName: ctx.name, practitionerName, now }),
+    policyNotice:
+      policy && (b.status === "PENDING" || b.status === "CONFIRMED") && b.scheduledFor.getTime() > now.getTime()
+        ? bookingPolicyNotice(policy).lines
+        : null,
   };
   // Allow-list explícita (no un spread de `ctx`): si ID suma un campo al contexto, no viaja solo al invitado.
   const clinic: PortalBookingClinicDTO = {
@@ -407,7 +430,7 @@ async function detailFor(viewer: Viewer, bookingId: string): Promise<PortalBooki
     vertical: ctx.vertical,
     palette: ctx.palette,
     logoUrl: ctx.logoUrl,
-    windows: ctx.windows,
+    windows,
     dayReminderHour: ctx.dayReminderHour,
     payments: ctx.payments,
     modules: ctx.modules,
@@ -543,8 +566,11 @@ export type PortalCancelActionInput = {
   bookingId: string;
   /** `scheduledForIso` del DTO que pintó la hoja. */
   expectedScheduledFor: string;
-  /** `{ mode: cancel.mode, refundCents: cancel.mode === "refund" ? cancel.refundCents : 0 }` del DTO (R5). */
-  expected: { mode: "refund" | "cancel"; refundCents: number };
+  /**
+   * Lo que pintó la hoja (R5): a tiempo `{ mode: cancel.mode, refundCents: cancel.mode === "refund" ? cancel.refundCents : 0 }`;
+   * «Cancelar igual» (BC3 C-AUS4) `{ mode: "forfeit", forfeitCents, feeCents, feeOwedCents }` tal cual vino en `cancel`.
+   */
+  expected: { mode: "refund" | "cancel"; refundCents: number } | { mode: "forfeit"; forfeitCents: number; feeCents: number; feeOwedCents: number };
   /** UUID por instancia de la hoja. */
   sheetUuid: string;
 };

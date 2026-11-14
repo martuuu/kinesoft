@@ -66,6 +66,7 @@ import { TENANT_ACCESS_SELECT } from "@/lib/tenant-access";
 // el turno no cambia su estado: de la sincronía con la sesión solo aplica el write-through I3, con la misma función.
 import { writeThroughPlanSessionInTx } from "@/lib/plan-session-sync-internal";
 import { PORTAL_RESCHEDULE_AUDIT_ACTION, PORTAL_RESCHEDULE_MAX, decideReschedule, portalReceptionMark } from "@/lib/portal-self-service-logic";
+import { loadEffectiveBookingPolicyInTx } from "@/lib/booking-policy-internal";
 import type { PortalRescheduleAudit, RescheduleVerdict } from "@/lib/portal-self-service-types";
 import type { PortalPatientRef } from "@/lib/portal-identity-internal";
 import type { SelfServiceErrorKey } from "@/lib/portal-self-service-copy";
@@ -356,10 +357,11 @@ export async function reschedulePortalBookingInTx(
     return err("stale", "moved");
   }
 
-  const tenant = await tx.tenant.findUnique({
-    where: { id: tenantId },
-    select: { portalRescheduleMinMinutes: true, ...TENANT_ACCESS_SELECT },
-  });
+  const [tenant, policy] = await Promise.all([
+    tx.tenant.findUnique({ where: { id: tenantId }, select: TENANT_ACCESS_SELECT }),
+    // BC3 C-AUS1 / D-AUS-5: el plazo para reprogramar es del profesional del turno y hereda del consultorio.
+    loadEffectiveBookingPolicyInTx(tx, tenantId, b.practitionerId, { now: o.now }),
+  ]);
   // BO2-D: con el consultorio suspendido o dado de baja las superficies públicas sin Actor se cierran.
   if (!tenant || !publicSurfacesOpenFor(tenant, o.now)) return err("notAllowed", "tenant-closed");
 
@@ -369,7 +371,7 @@ export async function reschedulePortalBookingInTx(
     scheduledFor: b.scheduledFor,
     now: o.now,
     attendingAt: portalReceptionMark(b),
-    rescheduleMinMinutes: tenant.portalRescheduleMinMinutes,
+    rescheduleMinMinutes: policy?.rescheduleMinMinutes ?? null,
     reschedulesUsed: audits.length,
   });
   const vErr = verdictError(verdict);
@@ -731,10 +733,11 @@ async function rescheduleContext(q: SlotsQuery, now: Date) {
     select: BOOKING_SELECT,
   });
   if (!b) return { kind: "unavailable" as const, reason: "not-found" as const };
-  const tenant = await prismaService.tenant.findUnique({
-    where: { id: tenantId },
-    select: { portalRescheduleMinMinutes: true, ...TENANT_ACCESS_SELECT },
-  });
+  const [tenant, policy] = await Promise.all([
+    prismaService.tenant.findUnique({ where: { id: tenantId }, select: TENANT_ACCESS_SELECT }),
+    // BC3 C-AUS1 / D-AUS-5: plazo del profesional del turno (el mismo que vuelve a mirar la escritura).
+    loadEffectiveBookingPolicyInTx(prismaService, tenantId, b.practitionerId, { now }),
+  ]);
   if (!tenant || !publicSurfacesOpenFor(tenant, now)) return { kind: "unavailable" as const, reason: "not-found" as const };
   const audits = await portalRescheduleAudits(prismaService, tenantId, b.id);
   const verdict = decideReschedule({
@@ -742,7 +745,7 @@ async function rescheduleContext(q: SlotsQuery, now: Date) {
     scheduledFor: b.scheduledFor,
     now,
     attendingAt: portalReceptionMark(b),
-    rescheduleMinMinutes: tenant.portalRescheduleMinMinutes,
+    rescheduleMinMinutes: policy?.rescheduleMinMinutes ?? null,
     reschedulesUsed: audits.length,
   });
   if (verdict.kind !== "allowed") return { kind: "unavailable" as const, reason: "verdict" as const, verdict };

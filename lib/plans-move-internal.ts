@@ -85,6 +85,7 @@ import { bookingHasMoney } from "@/lib/plan-pricing";
 import { planSessionOrdinals } from "@/lib/plan-display";
 import { applyBookingUpdateInTx, type BookingUpdatePatch } from "@/lib/bookings-core";
 import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
+import { closeSourceFor } from "@/lib/booking-close-logic";
 import type { BookingChangeRef } from "@/lib/booking-events-internal";
 import { addDays, dayKeyDiff, dayKeyOf, instantAt, minutesOfDayAR } from "@/lib/availability/day";
 import { expandPlanDates, planStateToken, type PlanPreview, type PlanRowResolution, type PlanScheduleV1 } from "@/lib/availability/plan";
@@ -836,6 +837,7 @@ export async function replanInTx(
     bookingIds: sel.cancelIds,
     reason: "plan.replan",
     actorId: actor.userId,
+    cancelSource: closeSourceFor("plan-replan"),
     auditAction: "booking.cancel.replan",
   });
   if (cancelled.skipped.length) throw new StalePlanPreview(null, "write-conflict");

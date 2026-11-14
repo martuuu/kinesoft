@@ -68,6 +68,22 @@ export const SELF_SERVICE_COPY = {
     dismiss: "Volver",
   },
   /**
+   * BC3 C-AUS4 · hoja «¿Cancelar igual?» (`forfeit`). Las líneas de la pérdida y el botón («Cancelar igual») vienen
+   * armados en el DTO (`lines` / `confirmLabel`, copy único de `BOOKING_FEE_COPY`); acá solo el marco.
+   */
+  forfeitSheet: {
+    title: "¿Cancelar igual?",
+    lead: "Ya pasó el plazo para cancelar sin costo.",
+    freed: "El horario queda libre para otra persona.",
+    dismiss: "No, mantener el turno",
+  },
+  /** BC3 C-AUS4 · modo `whatsapp`: sin botón de cancelar; el mensaje armado con «Copiar» y los accesos al consultorio. */
+  lateContact: {
+    title: "Escribile al consultorio",
+    copyMessage: "Copiar mensaje",
+    copied: "Mensaje copiado",
+  },
+  /**
    * A1 (revisor de W1): el turno se reprogramó estando fuera del plazo de cancelar (`notify` con `rescheduled-late`).
    * Dice el porqué: el horario nuevo está «en plazo» y sin la explicación el paciente no entiende por qué no puede
    * cancelar.
@@ -164,7 +180,28 @@ export function cancelSheetBody(d: CancelDecision): string | null {
     );
   }
   if (d.mode === "cancel") return SELF_SERVICE_COPY.cancelSheet.noMoney;
+  // BC3 C-AUS4: «Perdés la seña de $X. Se te cobra un cargo de $Y.» tal cual lo armó el server (R5).
+  if (d.mode === "forfeit") {
+    return [SELF_SERVICE_COPY.forfeitSheet.lead, ...d.lines, SELF_SERVICE_COPY.forfeitSheet.freed].join(" ");
+  }
   return null;
+}
+
+/**
+ * BC3 C-AUS4 · nota del detalle para las dos variantes tardías. Dice por qué (fuera de plazo, o A1: lo reprogramó
+ * cuando ya no se podía cancelar) y qué hacer: `whatsapp` → escribile al consultorio; `forfeit` → lo que perdés si
+ * cancelás igual (las líneas del server). Si ya avisó para este horario, lo reconoce (como `notify`).
+ */
+export function lateCancelNote(
+  d: Extract<CancelDecision, { mode: "whatsapp" | "forfeit" }>,
+  o: { clinicName: string; now: Date; cancelMinMinutes: number | null },
+): string {
+  const why = d.rescheduledLate
+    ? "Como cambiaste este turno cuando ya había pasado el plazo para cancelar, ya no se cancela sin costo."
+    : `Ya pasó el plazo para cancelar este turno online: ${o.clinicName} lo permite ${windowPhrase(o.cancelMinMinutes ?? 0)}.`;
+  const notified = d.alreadyNotified && d.notifiedAtIso ? ` Le avisaste ${momentLabel(d.notifiedAtIso, o.now)}.` : "";
+  if (d.mode === "whatsapp") return `${why}${notified} Si no podés venir, escribile al consultorio.`;
+  return `${why}${notified} Si cancelás igual: ${d.lines.join(" ")}`.trim();
 }
 
 /** Título de la tarjeta del reintegro en el detalle de un turno cancelado. */
@@ -273,7 +310,8 @@ export function rescheduleDoneLead(o: { whenLabel: string; practitionerName: str
 
 /**
  * Nota principal del detalle del turno según el estado (una por escenario del prototipo). Vacía si no hay nada que
- * ofrecer (cancelado, realizado, ya empezó). `cancelMinMinutes`/`rescheduleMinMinutes` = los del consultorio.
+ * ofrecer (cancelado, realizado, ya empezó). `cancelMinMinutes`/`rescheduleMinMinutes` = los EFECTIVOS del profesional
+ * del turno (BC3 C-AUS1: el detalle los manda en `clinic.windows`).
  */
 export function selfServiceNotes(
   s: SelfServiceState,
@@ -290,6 +328,15 @@ export function selfServiceNotes(
   if (c.mode === null) return [];
   const canChange = r.kind === "allowed";
   const changePhrase = `Podés cambiarlo ${windowPhrase(o.rescheduleMinMinutes ?? 0)}`;
+
+  if (c.mode === "whatsapp" || c.mode === "forfeit") {
+    const lead = canChange ? `${changePhrase}. ` : "";
+    const lateNotes: SelfServiceNote[] = [{ tone: "warn", text: `${lead}${lateCancelNote(c, o)}` }];
+    if (r.kind === "contact" && (r.reason === "limit-reached" || r.reason === "out-of-window")) {
+      lateNotes.push({ tone: "neutral", text: rescheduleContactNote(r, o) });
+    }
+    return lateNotes;
+  }
 
   if (c.mode === "contact") {
     if (c.reason === "blocked" && canChange) {

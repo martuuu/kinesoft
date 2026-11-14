@@ -232,6 +232,8 @@ type RefundHead = {
   accountPractitionerId: string | null;
   accountStatus: MpAccountStatus;
   practitionerName: string | null;
+  /** BC3 (C-AUS2): el turno efectivo tiene un cargo vivo que consume lo pagado (sin lock: lo repite `beginChargeRefundInTx`). */
+  feeApplied: boolean;
 };
 
 /**
@@ -270,7 +272,10 @@ export async function refundOnlineCharge(raw: RefundOnlineChargeInput): Promise<
       (tx) => tx.$queryRaw<RefundHead[]>`
         SELECT c."practitionerId", c."patientId", c."status"::text AS "status", c."mpStatus", c."mpPaymentId", c."rawPayload",
           a."kind"::text AS "accountKind", a."practitionerId" AS "accountPractitionerId", a."status"::text AS "accountStatus",
-          u."fullName" AS "practitionerName"
+          u."fullName" AS "practitionerName",
+          EXISTS (SELECT 1 FROM "BookingFee" f
+                   WHERE f."tenantId" = c."tenantId" AND f."bookingId" = COALESCE(c."imputedBookingId", c."bookingId")
+                     AND f."status" IN ('PENDING', 'PAID') AND f."depositAppliedCents" > 0) AS "feeApplied"
         FROM "OnlineCharge" c
         JOIN "MpAccount" a ON a."id" = c."mpAccountId" AND a."tenantId" = c."tenantId"
         JOIN "Practitioner" p ON p."id" = c."practitionerId" AND p."tenantId" = c."tenantId"
@@ -306,6 +311,8 @@ export async function refundOnlineCharge(raw: RefundOnlineChargeInput): Promise<
       refundState: preFlags.refundState,
       requestedAt: preFlags.refundRequestedAt,
       now: new Date(),
+      // BC3 (C-AUS2): antes del step-up, así no se pide un código para una seña que retiene un cargo.
+      feeApplied: head.feeApplied === true,
     });
     if (pre) return fail(refundBlockerCopy(pre));
 

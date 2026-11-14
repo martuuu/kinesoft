@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import type { BookingEffect } from "@/lib/online-charge-logic";
+import { closeSourceFor } from "@/lib/booking-close-logic";
 
 /**
  * Escritor ÚNICO del copago pagado online (T5, C-TP7 del plan §25.6). No toca `lib/bookings.ts` (serial, de TP-2e): el
@@ -64,7 +65,9 @@ export async function applyOnlineChargeToBookingInTx(
         WHERE ${where} AND "paymentStatus" = 'AUTHORIZED'::"PaymentStatus"`;
       break;
     case "cancel-lapsed":
-      n = await tx.$executeRaw`UPDATE "Booking" SET "status" = 'CANCELLED'::"BookingStatus", ${BUMP}
+      // BC3 (M33): rastro de cierre en el MISMO UPDATE (sin usuario: lo decide el webhook); la hora la pone la base.
+      n = await tx.$executeRaw`UPDATE "Booking" SET "status" = 'CANCELLED'::"BookingStatus",
+          "cancelSource" = ${closeSourceFor("webhook-cancel-lapsed")}, "cancelledByUserId" = NULL, ${BUMP}
         WHERE ${where} AND "status" = 'PENDING'::"BookingStatus"`;
       break;
     case "mark-refunded":

@@ -17,12 +17,21 @@ import {
   resolveLinkCopagoInTx,
 } from "@/lib/payment-links-internal";
 import { effectivePlanPaymentMode } from "@/lib/plan-payment-logic";
-import { loadPortalAccount } from "@/lib/portal-account-internal";
+import { loadPortalAccount, loadPortalFeesInTx, type PortalFeeRow } from "@/lib/portal-account-internal";
+import { mpConnectMode } from "@/lib/env";
+import { feeOwedCents } from "@/lib/absence-fee-logic";
+import { bookingFeeConcept } from "@/lib/booking-fee-message-logic";
+import { isBookingFeeKind, isBookingFeeStatus, type BookingFeeKind, type BookingFeeStatus } from "@/lib/booking-fees-types";
 import type { PortalAccountDTO } from "@/lib/portal-account-types";
 import { requirePortalPatient, type PortalPatientRef } from "@/lib/portal-identity-internal";
 import {
   decidePortalBookingPayment,
+  decidePortalFeePayment,
   pickPortalPayOption,
+  portalFeeIdempotencyKey,
+  PORTAL_FEE_COPY,
+  type PortalFeePayment,
+  type PortalFeePayUnavailable,
   portalBookingIdempotencyKey,
   portalChargeConcept,
   portalLinkExpiresAt,
@@ -628,6 +637,36 @@ export type PortalPaymentsDTO = {
     bookingId: string | null;
   }[];
   inProcessCents: number;
+  /**
+   * BC3 (C-AUS8, AUS-P): «Cargos» del estado de cuenta: los cargos por ausencia de la ficha (PENDING siempre, PAID de los
+   * últimos 12 meses; los perdonados no). Allow-list: el concepto (`bookingFeeConcept`: fecha y hora AR, sin servicio ni
+   * profesional), tipo, estado, centavos y la oferta «Pagar» que el server aceptaría AHORA (misma decisión que el POST).
+   * `loadPortalPayments` lo trae SIEMPRE; opcional solo para los DTO sintéticos de los tests de render previos a BC3 (la UI
+   * lee `fees ?? []`).
+   */
+  fees?: PortalFeeDTO[];
+  /** Σ de lo que se debe de cargos PENDING (`owedCents`). Aparte de `account.totals` (que no cambia de forma). Ídem `fees`. */
+  feesOwedCents?: number;
+};
+
+/** Un cargo por ausencia en el estado de cuenta del portal (BC3, C-AUS8). */
+export type PortalFeeDTO = {
+  feeId: string;
+  /** «Cargo por ausencia del turno del lun 9/11 10:30» (C-AUS8 literal; el mismo concepto que el link y Cobros). */
+  title: string;
+  kind: BookingFeeKind;
+  status: BookingFeeStatus;
+  /** Cómo se pagó (solo PAID): `prepaid` = se descontó de lo pagado de antemano; `online` = Mercado Pago; `clinic` = en el consultorio. */
+  paidWith: "prepaid" | "online" | "clinic" | null;
+  amountCents: number;
+  depositAppliedCents: number;
+  /** Lo que falta pagar (PENDING: monto − lo descontado; si no, 0). */
+  owedCents: number;
+  /** ISO 8601. */
+  createdAt: string;
+  pay:
+    | { kind: "payable"; amountCents: number; label: string }
+    | { kind: "unavailable"; reason: PortalFeePayUnavailable; message: string };
 };
 
 /** UI-PAY (W4): exportado para el comprobante (`pagos/<id>`), que proyecta UN cobro igual que el historial. */
@@ -697,12 +736,12 @@ export function historyOf(c: HistoryRow): PortalPaymentsDTO["history"][number] {
 export async function loadPortalPayments(
   ref: Pick<PortalPatientRef, "tenantId" | "patientId" | "userId" | "modules" | "tenant"> & { surfacesOpen?: boolean },
   now: Date = new Date()
-): Promise<PortalPaymentsDTO> {
+): Promise<PortalPaymentsDTO & { fees: PortalFeeDTO[]; feesOwedCents: number }> {
   const { tenantId, patientId } = ref;
   const payer: ResolvedPayer = { tenantId, patientId, userId: ref.userId, signedScheduledForMs: null };
   const account = await loadPortalAccount(ref, now);
 
-  const { payable, history } = await runWithRls(tenantId, async (tx) => {
+  const { payable, history, fees } = await runWithRls(tenantId, async (tx) => {
     const candidates = await tx.booking.findMany({
       where: {
         tenantId,
@@ -746,11 +785,349 @@ export async function loadPortalPayments(
       take: PAYMENTS_HISTORY_MAX,
       select: HISTORY_SELECT,
     });
-    return { payable, history: rows.map(historyOf) };
+    // BC3 (C-AUS8): «Cargos» en la MISMA tx (+1 sentencia; la oferta «Pagar» sale de la misma decisión pura que el POST).
+    const feeRows = await loadPortalFeesInTx(tx, { tenantId, patientId }, now);
+    const connectMode = open ? mpConnectMode() : "off";
+    const fees = feeRows.map((r) => portalFeeOf(r, { patientId, connectMode, now })).filter((f): f is PortalFeeDTO => f != null);
+    return { payable, history: rows.map(historyOf), fees };
   });
 
   const inProcessCents = history.filter((h) => h.status === "AUTHORIZED").reduce((a, h) => a + h.amountCents, 0);
-  return { account, payable, history, inProcessCents };
+  const feesOwedCents = fees.filter((f) => f.status === "PENDING").reduce((a, f) => a + f.owedCents, 0);
+  return { account, payable, history, inProcessCents, fees, feesOwedCents };
+}
+
+/** La decisión «Pagar» de un cargo leído (sin lock): la misma que `createPortalFeePaymentInTx` toma bajo lock. */
+function decideFee(r: PortalFeeRow, o: { patientId: string; connectMode: string; now: Date }): PortalFeePayment {
+  const status = isBookingFeeStatus(r.status) ? r.status : "WAIVED";
+  return decidePortalFeePayment({
+    now: o.now,
+    connectMode: o.connectMode,
+    accountActive: r.accountActive,
+    patientId: o.patientId,
+    fee: {
+      id: r.id,
+      patientId: r.patientId,
+      status,
+      owedCents: feeOwedCents({ status, amountCents: r.amountCents, depositAppliedCents: r.depositAppliedCents }),
+      chargeViaMp: r.chargeViaMp,
+    },
+    charges: r.live,
+  });
+}
+
+/** Proyección por allow-list de un cargo al DTO del portal (C-AUS8: nada de servicio, profesional, regla ni ids de cobro). */
+function portalFeeOf(r: PortalFeeRow, o: { patientId: string; connectMode: string; now: Date }): PortalFeeDTO | null {
+  if (!isBookingFeeKind(r.kind) || !isBookingFeeStatus(r.status)) return null;
+  const d = decideFee(r, o);
+  const paidWith: PortalFeeDTO["paidWith"] =
+    r.status !== "PAID" ? null : r.paidVia === "DEPOSIT" ? "prepaid" : r.paidVia === "ONLINE" ? "online" : "clinic";
+  return {
+    feeId: r.id,
+    title: bookingFeeConcept(r.scheduledFor),
+    kind: r.kind,
+    status: r.status,
+    paidWith,
+    amountCents: r.amountCents,
+    depositAppliedCents: r.depositAppliedCents,
+    owedCents: feeOwedCents({ status: r.status, amountCents: r.amountCents, depositAppliedCents: r.depositAppliedCents }),
+    createdAt: r.createdAt.toISOString(),
+    pay:
+      d.kind === "payable"
+        ? { kind: "payable", amountCents: d.amountCents, label: PORTAL_FEE_COPY.pay }
+        : { kind: "unavailable", reason: d.reason, message: PORTAL_FEE_COPY.unavailable[d.reason] },
+  };
+}
+
+// ── BC3 · «Pagar» un cargo por ausencia (C-AUS8, AUS-P) ─────────────────────────────────────────────────────────────
+
+export type PortalFeePayFailure =
+  | PortalFeePayUnavailable
+  /** Cargo inexistente o de otra ficha: el mismo copy que `not-yours` (no se revela nada). */
+  | "not-found"
+  | "invalid"
+  | "rate-limited"
+  /** Replay de una hoja cuyo link ya se cerró (vencido, anulado, pagado). */
+  | "closed"
+  | "preference-failed"
+  | "busy";
+
+export type CreatePortalFeePaymentInTxResult =
+  | {
+      ok: true;
+      chargeId: string;
+      outcome: "replay" | "reuse" | "created";
+      reusedFrom: "staff" | "portal" | null;
+      status: string;
+      /** Links del cargo anulados para reemplazar: el caller vence sus preferencias DESPUÉS del commit (M2). */
+      cancelledChargeIds: string[];
+    }
+  | { ok: false; reason: PortalFeePayFailure };
+
+type FeeLockRow = {
+  id: string;
+  bookingId: string;
+  patientId: string;
+  practitionerId: string;
+  status: string;
+  amountCents: number;
+  depositAppliedCents: number;
+  scheduledFor: Date;
+  chargeViaMp: boolean;
+  useClinicAccount: boolean;
+};
+
+/**
+ * C-AUS8 «Pagar» del estado de cuenta, dentro de la tx del caller (GUC del tenant puesto). Solo el paciente con cuenta: la
+ * clave es `portal:fee:<feeId>:<uuid de la hoja>` y el creador, su usuario.
+ *
+ * Locks (C-AUS6): `Booking FOR UPDATE` (el turno del cargo; el `bookingId` es identidad inmutable del cargo, así que leerlo
+ * antes sin lock es seguro) → `BookingFee FOR UPDATE` → `OnlineCharge`. El mismo orden que marcar, cobrar, perdonar y el
+ * webhook: una carrera con «Cobrar» de la recepción espera al turno y después ve el cargo PAID (`not-pending`).
+ *
+ * Pasos: clave → turno → cargo de la ficha → replay por la clave (ANTES de las reglas) → consultorio abierto →
+ * cuenta que cobraría → `decidePortalFeePayment` → `reuse` devuelve ese link; `create` anula los vivos (motivo `manual`,
+ * E10) y crea el LINK FREE con `feeId` (sin turno ni plan, `practitionerId` = el del cargo, monto = lo que se debe, 24 h,
+ * como los links del portal: C-PP-M1). El guard de M33 vuelve a exigir cargo PENDING, misma ficha y profesional y monto ≤
+ * lo que se debe.
+ */
+export async function createPortalFeePaymentInTx(
+  tx: Tx,
+  i: { tenantId: string; patientId: string; feeId: string; uuid: string; userId: string; now: Date }
+): Promise<CreatePortalFeePaymentInTxResult> {
+  let key: string;
+  try {
+    key = portalFeeIdempotencyKey(i.feeId, i.uuid);
+  } catch {
+    return { ok: false, reason: "invalid" };
+  }
+
+  // El turno del cargo, sin lock (identidad inmutable) y solo de ESTA ficha: un cargo ajeno sale como inexistente.
+  const head = await tx.bookingFee.findFirst({
+    where: { id: i.feeId, tenantId: i.tenantId, patientId: i.patientId },
+    select: { bookingId: true },
+  });
+  if (!head) return { ok: false, reason: "not-found" };
+  await tx.$queryRaw`SELECT "id" FROM "Booking" WHERE "id" = ${head.bookingId} AND "tenantId" = ${i.tenantId} FOR UPDATE`;
+  const [fee] = await tx.$queryRaw<FeeLockRow[]>`
+    SELECT f."id", f."bookingId", f."patientId", f."practitionerId", f."status", f."amountCents", f."depositAppliedCents",
+           b."scheduledFor", r."chargeViaMp", COALESCE(p."useClinicAccount", false) AS "useClinicAccount"
+      FROM "BookingFee" f
+      JOIN "Booking" b ON b."id" = f."bookingId" AND b."tenantId" = f."tenantId"
+      JOIN "AbsenceFeeRule" r ON r."id" = f."ruleId" AND r."tenantId" = f."tenantId"
+      LEFT JOIN "BookingPaymentPolicy" p ON p."tenantId" = f."tenantId"
+     WHERE f."id" = ${i.feeId} AND f."tenantId" = ${i.tenantId} AND f."patientId" = ${i.patientId}
+       FOR UPDATE OF f`;
+  if (!fee || fee.patientId !== i.patientId) return { ok: false, reason: "not-found" };
+
+  const prev = await tx.onlineCharge.findFirst({
+    where: { tenantId: i.tenantId, idempotencyKey: key, origin: "LINK" },
+    select: { id: true, status: true, feeId: true, patientId: true, createdByUserId: true },
+  });
+  if (prev) {
+    // La key nace con el cargo adentro, pero se re-chequea todo: una fila de otra ficha o de otra persona no se devuelve.
+    if (prev.feeId !== fee.id || prev.patientId !== i.patientId || prev.createdByUserId !== i.userId) return { ok: false, reason: "invalid" };
+    return { ok: true, chargeId: prev.id, outcome: "replay", reusedFrom: null, status: prev.status, cancelledChargeIds: [] };
+  }
+
+  // Consultorio suspendido o cerrado → las superficies sin Actor no escriben (BO2-D), como el pago de un turno.
+  const open = await surfacesOpenInTx(tx, i.tenantId, i.now);
+
+  // La cuenta que cobraría (regla del turnero, sin la de la plataforma): la ACTIVE del profesional del cargo, o la del
+  // consultorio con `useClinicAccount`. El guard de M18/M33 la vuelve a exigir ACTIVE, del consultorio y del profesional.
+  const accounts = await tx.mpAccount.findMany({
+    where: { tenantId: i.tenantId, status: "ACTIVE", OR: [{ practitionerId: fee.practitionerId }, { practitionerId: null }] },
+    select: { id: true, kind: true, practitionerId: true },
+  });
+  const account =
+    accounts.find((a) => a.practitionerId === fee.practitionerId) ??
+    (fee.useClinicAccount ? accounts.find((a) => a.practitionerId == null) : undefined) ??
+    null;
+
+  const live = await tx.onlineCharge.findMany({
+    where: { tenantId: i.tenantId, feeId: fee.id, status: { in: ["ACTIVE", "AUTHORIZED"] } },
+    select: { id: true, status: true, idempotencyKey: true, amountCents: true, expiresAt: true },
+  });
+  const status = isBookingFeeStatus(fee.status) ? fee.status : "WAIVED";
+  const decision = decidePortalFeePayment({
+    now: i.now,
+    connectMode: open ? mpConnectMode() : "off",
+    accountActive: account != null,
+    patientId: i.patientId,
+    fee: {
+      id: fee.id,
+      patientId: fee.patientId,
+      status,
+      owedCents: feeOwedCents({ status, amountCents: Number(fee.amountCents), depositAppliedCents: Number(fee.depositAppliedCents) }),
+      chargeViaMp: fee.chargeViaMp,
+    },
+    charges: live,
+  });
+  if (decision.kind === "unavailable") return { ok: false, reason: decision.reason === "not-yours" ? "not-found" : decision.reason };
+  if (decision.link.action === "reuse") {
+    return { ok: true, chargeId: decision.link.chargeId, outcome: "reuse", reusedFrom: decision.link.by, status: "ACTIVE", cancelledChargeIds: [] };
+  }
+  if (!account) return { ok: false, reason: "no-account" };
+
+  const cancelledChargeIds: string[] = [];
+  const nowIso = i.now.toISOString();
+  if (decision.link.cancelChargeIds.length > 0) {
+    // Solo ACTIVE del MISMO cargo (un AUTHORIZED ya cortó en la decisión). Motivo `manual` (E10: no se toca el CHECK de
+    // motivos). Fechas en UTC explícito (`timestamp` sin zona), como el reemplazo de links de un turno.
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE "OnlineCharge"
+         SET "status" = 'CANCELLED',
+             "cancelledAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC'),
+             "cancelledByUserId" = ${i.userId},
+             "cancelReason" = ${PORTAL_REPLACED_LINK_REASON},
+             "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
+       WHERE "tenantId" = ${i.tenantId} AND "feeId" = ${fee.id} AND "origin" = 'LINK' AND "status" = 'ACTIVE'
+         AND "id" = ANY(${decision.link.cancelChargeIds}::text[])
+      RETURNING "id"`;
+    cancelledChargeIds.push(...rows.map((r) => r.id));
+  }
+
+  const token = await newPaymentLinkToken();
+  const created = await tx.onlineCharge.create({
+    data: {
+      tenantId: i.tenantId,
+      origin: "LINK",
+      kind: "FREE",
+      mpAccountId: account.id,
+      practitionerId: fee.practitionerId,
+      patientId: i.patientId,
+      feeId: fee.id,
+      amountCents: decision.amountCents,
+      concept: bookingFeeConcept(fee.scheduledFor),
+      publicToken: token,
+      expiresAt: portalLinkExpiresAt(i.now),
+      idempotencyKey: key,
+      createdByUserId: i.userId,
+    },
+    select: { id: true },
+  });
+
+  // Audit solo con ids y centavos (C-AUS8): sin concepto ni token.
+  await auditInTx(tx, {
+    tenantId: i.tenantId,
+    actorId: i.userId,
+    action: ONLINE_PAYMENTS_AUDIT.paymentLinkCreate,
+    entity: "OnlineCharge",
+    entityId: created.id,
+    payload: {
+      via: "portal",
+      guest: false,
+      purpose: "fee",
+      kind: "FREE",
+      amountCents: decision.amountCents,
+      feeId: fee.id,
+      bookingId: fee.bookingId,
+      patientId: i.patientId,
+      practitionerId: fee.practitionerId,
+      accountKind: account.kind,
+      replacedChargeIds: cancelledChargeIds,
+    },
+  });
+
+  return { ok: true, chargeId: created.id, outcome: "created", reusedFrom: null, status: "ACTIVE", cancelledChargeIds };
+}
+
+const FeeStartSchema = z.object({
+  feeId: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
+  sheetUuid: z.string().uuid(),
+});
+
+export type StartPortalFeePaymentResult =
+  | { ok: true; checkoutUrl: string; payUrl: string; chargeId: string }
+  | { ok: false; reason: PortalFeePayFailure; message: string };
+
+/** Copy de los rechazos de «Pagar» un cargo (los de la decisión vienen de `PORTAL_FEE_COPY.unavailable`). */
+export const PORTAL_FEE_SERVER_COPY = {
+  "not-found": PORTAL_FEE_COPY.unavailable["not-yours"],
+  invalid: PORTAL_PAY_SERVER_COPY.invalid,
+  "rate-limited": PORTAL_PAY_SERVER_COPY["rate-limited"],
+  closed: PORTAL_PAY_SERVER_COPY.closed,
+  "preference-failed": PORTAL_PAY_SERVER_COPY["preference-failed"],
+  busy: "Hay otro pago de este cargo en marcha. Esperá un momento y volvé a intentarlo.",
+} as const satisfies Record<Exclude<PortalFeePayFailure, PortalFeePayUnavailable>, string>;
+
+export function portalFeePayFailureCopy(reason: PortalFeePayFailure): string {
+  if (Object.prototype.hasOwnProperty.call(PORTAL_FEE_SERVER_COPY, reason)) {
+    return PORTAL_FEE_SERVER_COPY[reason as keyof typeof PORTAL_FEE_SERVER_COPY];
+  }
+  return PORTAL_FEE_COPY.unavailable[reason as PortalFeePayUnavailable];
+}
+
+const failFee = (reason: PortalFeePayFailure): StartPortalFeePaymentResult => ({ ok: false, reason, message: portalFeePayFailureCopy(reason) });
+
+/**
+ * «Pagar» un cargo por ausencia desde el estado de cuenta del portal (C-AUS8). Molde de `startPortalBookingPayment`:
+ * zod → `requirePortalPatient(slug)` (solo el paciente con cuenta: el estado de cuenta es del portal) → rate limit por ficha
+ * (el MISMO cupo que pagar un turno o el plan, `PAY_RATE`) → tx de `createPortalFeePaymentInTx` → DESPUÉS del commit:
+ * vencer las preferencias de lo anulado (M2) → abrir la preferencia del link (idempotente). Nunca tira por un rechazo.
+ */
+export async function startPortalFeePayment(
+  slug: string,
+  raw: { feeId: string; sheetUuid: string },
+  now: Date = new Date()
+): Promise<StartPortalFeePaymentResult> {
+  const parsed = FeeStartSchema.safeParse(raw);
+  if (!parsed.success) return failFee("invalid");
+  const input = parsed.data;
+
+  const ref = await requirePortalPatient(slug);
+  if (!ref) return failFee("not-found");
+  const { tenantId, patientId, userId } = ref;
+
+  const rl = await rateLimit(`portal-pay:${tenantId}:${patientId}`, PAY_RATE);
+  if (!rl.ok) return failFee("rate-limited");
+
+  const run = () =>
+    runWithRls(tenantId, (tx) =>
+      createPortalFeePaymentInTx(tx, { tenantId, patientId, feeId: input.feeId, uuid: input.sheetUuid, userId, now })
+    );
+
+  let r: CreatePortalFeePaymentInTxResult;
+  try {
+    r = await run();
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      // Doble envío de la MISMA hoja: el segundo espera el lock del turno y ve la fila del primero en el replay, así que esto
+      // casi no pasa. Como en el pago del turno, NO se decide por `e.meta.target`: se re-lee por la key de ESTA hoja. Si no
+      // está, el P2002 vino del único «un link vivo por cargo»: otro pago del cargo está en marcha.
+      const key = portalFeeIdempotencyKey(input.feeId, input.sheetUuid);
+      const prev = await runWithRls(tenantId, (tx) =>
+        tx.onlineCharge.findFirst({
+          where: { tenantId, idempotencyKey: key, origin: "LINK" },
+          select: { id: true, status: true, feeId: true, patientId: true, createdByUserId: true },
+        })
+      );
+      if (!prev || prev.feeId !== input.feeId || prev.patientId !== patientId || prev.createdByUserId !== userId) return failFee("busy");
+      r = { ok: true, chargeId: prev.id, outcome: "replay", reusedFrom: null, status: prev.status, cancelledChargeIds: [] };
+    } else {
+      throw e;
+    }
+  }
+  if (!r.ok) {
+    logger.info("portal.fee_pay.rejected", { tenantId, feeId: input.feeId, reason: r.reason });
+    return failFee(r.reason);
+  }
+
+  // M2: después del commit, vencer las preferencias de lo anulado (el link automático vencido o uno del portal viejo).
+  if (r.cancelledChargeIds.length > 0) await expirePreferencesBestEffort(tenantId, r.cancelledChargeIds);
+
+  if (r.status !== "ACTIVE") return failFee("closed");
+  const pref = await openPaymentLinkPreference({ tenantId, chargeId: r.chargeId });
+  if (!pref.ok) return failFee("preference-failed");
+  const token = await runWithRls(tenantId, (tx) =>
+    tx.onlineCharge.findFirst({ where: { id: r.chargeId, tenantId }, select: { publicToken: true } })
+  );
+  return {
+    ok: true,
+    checkoutUrl: pref.checkoutUrl,
+    payUrl: token?.publicToken ? paymentLinkUrl(token.publicToken) : "",
+    chargeId: r.chargeId,
+  };
 }
 
 /** Entrada de la page `/portal/c/<slug>/pagos`. null → 404 (como un consultorio ajeno). */
