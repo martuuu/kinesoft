@@ -84,7 +84,8 @@ export async function findConditionInTx(
   slug: string
 ): Promise<{ id: string; name: string } | null> {
   return tx.condition.findFirst({
-    where: { slug, OR: [{ tenantId: null }, { tenantId }] },
+    // BC4 C-ARC4 (c) (W2-REV): una condición archivada no arma planes nuevos (un slug viejo por RPC).
+    where: { slug, archivedAt: null, OR: [{ tenantId: null }, { tenantId }] },
     select: { id: true, name: true },
   });
 }

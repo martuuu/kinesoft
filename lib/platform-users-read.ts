@@ -250,3 +250,31 @@ export async function getPlatformUser(userId: unknown): Promise<PlatformUserDeta
     auth,
   };
 }
+
+/**
+ * BC4 (C-ARC8, C-ARC2 «Cuentas de pacientes: solo Plataforma»): estado de archivado de una cuenta, para «Cuenta
+ * archivada · Restaurar» del detalle (ARC-U-PLAT, W3). Lectura aparte y no una clave más de `PlatformUserDetail`: ese
+ * DTO es lista cerrada (fijada por `platform-users.test.ts`) y la mayoría de las cuentas no está archivada.
+ * PHI: de las fichas, solo CUÁNTAS tienen el rastro de esta cuenta (vivas y desvinculadas, las que `restorePatientAccount`
+ * intentaría re-vincular); nunca de qué consultorio. null = no existe o no está archivada. 1 sentencia + 1 conteo.
+ */
+export type PlatformAccountArchive = {
+  archivedAt: string;
+  reason: "portal_self" | "platform" | null;
+  /** Fichas con el rastro de esta cuenta, sin vincular (conteo). */
+  unlinkedCount: number;
+};
+
+export async function getPlatformAccountArchive(userId: unknown): Promise<PlatformAccountArchive | null> {
+  await requirePlatformAdmin("platform.read");
+  const id = UserIdInput.safeParse(userId);
+  if (!id.success) return null;
+  const u = await prismaService.userProfile.findUnique({
+    where: { id: id.data },
+    select: { archivedAt: true, archivedReason: true },
+  });
+  if (!u?.archivedAt) return null;
+  const unlinkedCount = await prismaService.patient.count({ where: { portalUnlinkedUserId: id.data, userId: null } });
+  const reason = u.archivedReason === "portal_self" || u.archivedReason === "platform" ? u.archivedReason : null;
+  return { archivedAt: u.archivedAt.toISOString(), reason, unlinkedCount };
+}

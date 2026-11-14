@@ -560,7 +560,7 @@ export function patientCreateData(
 
 /**
  * Resuelve las decisiones CREATE del lote: crea la `Insurer` del consultorio (nombre = `Payer.name`, vinculada) con
- * `ON CONFLICT (tenantId, name) DO NOTHING` (si ya existe una con ese nombre, la usa) y reescribe la entrada a
+ * `ON CONFLICT DO NOTHING` (si ya existe una VIVA con ese nombre, la usa; BC4: el único es parcial de vivas) y reescribe la entrada a
  * `{ action: "LINK", insurerId }`. Una prestadora que se archivó en el medio → «Dejar como texto». NO sube `version`
  * (no es una decisión del usuario: es aplicar la que ya tomó). El caller ya tomó el lock del import y el lote.
  * La obra social nueva nace activa con copago 0 («copago $ 0: configurá el precio», §B.4) y la aceptan todos los
@@ -598,7 +598,13 @@ export async function prepareInsurersInTx(
         payload: { name: payer.name, payerId: payer.id, from: "patientImport", batchId: o.batchId },
       });
     } else {
-      const existing = await tx.insurer.findFirst({ where: { tenantId: o.tenantId, name: payer.name }, select: { id: true } });
+      // BC4 (W0-REV-3, [ARC-SVC10]): el ON CONFLICT lo frenó la VIVA (`Insurer_tenantId_name_live_key` es parcial desde
+      // M35), así que el respaldo busca solo vivas: sin el filtro, con una archivada homónima podía vincular la archivada.
+      // Si solo hay una archivada con ese nombre, el INSERT de arriba ya creó una viva nueva (no se reactiva sola).
+      const existing = await tx.insurer.findFirst({
+        where: { tenantId: o.tenantId, name: payer.name, archivedAt: null },
+        select: { id: true },
+      });
       insurerId = existing?.id ?? null;
       if (insurerId) linked++;
     }
@@ -753,7 +759,8 @@ export async function commitPatientImportChunkInTx(tx: Tx, o: CommitChunkInput):
   const linkIds = [...new Set(Object.values(insurerMap).flatMap((d) => (d.action === "LINK" ? [d.insurerId] : [])))];
   const insurers = new Map(
     (linkIds.length
-      ? await tx.insurer.findMany({ where: { tenantId: o.tenantId, id: { in: linkIds } }, select: { id: true, name: true } })
+      ? // BC4: un LINK a una obra social que se archivó después de decidir vuelve a texto (como una que ya no existe).
+        await tx.insurer.findMany({ where: { tenantId: o.tenantId, id: { in: linkIds }, archivedAt: null }, select: { id: true, name: true } })
       : []
     ).map((i) => [i.id, { name: i.name }]),
   );

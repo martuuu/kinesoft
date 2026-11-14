@@ -146,7 +146,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
 
   // ── [ARC-FILE1] sin Storage ─────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-FILE1] archivar no toca el bucket: 0 `remove`, el objeto sigue y la fila queda con el rastro", async () => {
+  it("[ARC-FILE1] archivar no toca el bucket: 0 `remove`, el objeto sigue y la fila queda con el rastro", async () => {
     const f = await file("author");
     storageFake.calls = [];
     await m.asActor("author");
@@ -163,7 +163,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
 
   // ── [ARC-FILE2] compartido ──────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-FILE2] uno compartido se archiva: el grant queda vivo, el destinatario deja de verlo y lo vuelve a ver al restaurar", async () => {
+  it("[ARC-FILE2] uno compartido se archiva: el grant queda vivo, el destinatario deja de verlo y lo vuelve a ver al restaurar", async () => {
     const f = await file("author", { shareWith: "recordGrantee" });
     await m.asActor("recordGrantee");
     expect(await listedIds()).toContain(f.id);
@@ -185,7 +185,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
 
   // ── [ARC-FILE3] descarga ────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-FILE3] descargar un archivado → «Archivo no encontrado.», sin firmar ni auditar la descarga", async () => {
+  it("[ARC-FILE3] descargar un archivado → «Archivo no encontrado.», sin firmar ni auditar la descarga", async () => {
     const f = await file("author", { archived: true });
     await m.asActor("author");
     storageFake.calls = [];
@@ -201,7 +201,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
 
   // ── [ARC-FILE4] [ARC-FILE5] permisos ────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-FILE4] archiva el autor o el custodio del que se fue; el Titular no (ni lo ve en Archivados)", async () => {
+  it("[ARC-FILE4] archiva el autor o el custodio del que se fue; el Titular no (ni lo ve en Archivados)", async () => {
     const own = await file("author");
     const departed = await file("departed");
 
@@ -219,7 +219,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
     expect((await row(departed.id)).archivedAt).toBeInstanceOf(Date);
   });
 
-  it.fails("[ARC-FILE5] el destinatario de un grant FILE lo ve pero no lo archiva", async () => {
+  it("[ARC-FILE5] el destinatario de un grant FILE lo ve pero no lo archiva", async () => {
     const f = await file("author", { shareWith: "recordGrantee" });
     await m.asActor("recordGrantee");
     const r = await archivePatientFile(f.id);
@@ -231,7 +231,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
 
   // ── [ARC-FILE6] [ARC-FILE7] lectores y restaurar ────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-FILE6] la lista del perfil no trae archivados; Archivados sí (al autor)", async () => {
+  it("[ARC-FILE6] la lista del perfil no trae archivados; Archivados sí (al autor)", async () => {
     const live = await file("author");
     const arch = await file("author", { archived: true });
     await m.asActor("author");
@@ -243,7 +243,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
     expect(archived).not.toContain(live.id);
   });
 
-  it.fails("[ARC-FILE7] restaurar limpia archivedAt y archivedByUserId; quien no es autor ni custodio no restaura", async () => {
+  it("[ARC-FILE7] restaurar limpia archivedAt y archivedByUserId; quien no es autor ni custodio no restaura", async () => {
     const f = await file("author", { archived: true });
     for (const who of ["owner", "secretary", "recordGrantee", "coOwner"] as const) {
       await m.asActor(who);
@@ -258,7 +258,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
 
   // ── [ARC-FILE8] compartir un archivado ──────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-FILE8] no se comparte un archivado (grant FILE nuevo → rechazo, sin fila)", async () => {
+  it("[ARC-FILE8] no se comparte un archivado (grant FILE nuevo → rechazo, sin fila)", async () => {
     const f = await file("author", { archived: true });
     await m.asActor("author");
     const r = await shareClinicalRecord({ kind: "FILE", recordId: f.id, granteePractitionerIds: [m.pid("recordGrantee")] });
@@ -268,7 +268,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
 
   // ── [ARC-FILE9] export ──────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-FILE9] el export completo incluye archivedAt (y las columnas nuevas de M34) en la allowlist", () => {
+  it("[ARC-FILE9] el export completo incluye archivedAt (y las columnas nuevas de M34) en la allowlist", () => {
     const F = EXPORT_FIELDS as unknown as Record<string, readonly string[]>;
     const want: Record<string, string[]> = {
       patientFiles: ["archivedAt", "archivedByUserId"],
@@ -290,7 +290,7 @@ describe.skipIf(!RUN)("[ARC-FILE] archivar y restaurar archivos del paciente (C-
 
   // ── [ARC-FILE10] audit y el delete viejo ────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-FILE10] audit sin el nombre del archivo; `deletePatientFile` (deprecado) archiva sin tocar Storage", async () => {
+  it("[ARC-FILE10] audit sin el nombre del archivo; `deletePatientFile` (deprecado) archiva sin tocar Storage", async () => {
     const f = await file("author");
     await m.asActor("author");
     expect((await archivePatientFile(f.id)).ok).toBe(true);

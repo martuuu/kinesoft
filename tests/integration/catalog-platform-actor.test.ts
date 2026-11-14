@@ -22,7 +22,6 @@ import {
   updateGlobalExercise,
   archiveGlobalExercise,
   restoreGlobalExercise,
-  hardDeleteGlobalExercise,
   upsertExerciseArticle,
 } from "@/lib/exercises-admin";
 import { createTag, renameTag, deleteTag } from "@/lib/tags-admin";
@@ -117,7 +116,7 @@ describe.skipIf(!RUN)("[BO2-F] catálogo global con requirePlatformAdmin + regis
     return ex;
   }
 
-  it("[BO2-F] superadmin sin consultorio: ejercicios (crear/editar/archivar/restaurar/artículo/borrar) → registro global", async () => {
+  it("[BO2-F] superadmin sin consultorio: ejercicios (crear/editar/archivar/restaurar/artículo) → registro global (BC4 D-ARC-19: sin borrado duro)", async () => {
     asUser(superId);
     const created = await createGlobalExercise({ name: `BO2F ejercicio ${uniqueSuffix()}`, kind: "EXERCISE", difficulty: 2 });
     expect(created.ok).toBe(true);
@@ -131,8 +130,6 @@ describe.skipIf(!RUN)("[BO2-F] catálogo global con requirePlatformAdmin + regis
     expect((await db.exercise.findUniqueOrThrow({ where: { id } })).archivedAt).not.toBeNull();
     expect((await restoreGlobalExercise(id)).ok).toBe(true);
     expect((await upsertExerciseArticle({ exerciseId: id, title: "Artículo", bodyMarkdown: "# cuerpo" })).ok).toBe(true);
-    expect((await hardDeleteGlobalExercise(id)).ok).toBe(true);
-    expect(await db.exercise.findUnique({ where: { id } })).toBeNull();
 
     const rows = await platformRows(id);
     expect(rows.map((r) => r.action)).toEqual([
@@ -141,7 +138,6 @@ describe.skipIf(!RUN)("[BO2-F] catálogo global con requirePlatformAdmin + regis
       "platform.catalog.exercise.archive",
       "platform.catalog.exercise.restore",
       "platform.catalog.exercise.article",
-      "platform.catalog.exercise.delete",
     ]);
     for (const r of rows) {
       expect(r.tenantId).toBeNull();
@@ -280,7 +276,6 @@ describe.skipIf(!RUN)("[BO2-F] catálogo global con requirePlatformAdmin + regis
       ["updateGlobalExercise", () => updateGlobalExercise({ id: ex.id, name: "Pisado" })],
       ["archiveGlobalExercise", () => archiveGlobalExercise(ex.id)],
       ["restoreGlobalExercise", () => restoreGlobalExercise(ex.id)],
-      ["hardDeleteGlobalExercise", () => hardDeleteGlobalExercise(ex.id)],
       ["upsertExerciseArticle", () => upsertExerciseArticle({ exerciseId: ex.id, title: "X" })],
       ["createTag", () => createTag({ label: `BO2F nope ${uniqueSuffix()}`, kind: "EQUIPMENT" })],
       ["renameTag", () => renameTag(tagSlug, "Pisado")],

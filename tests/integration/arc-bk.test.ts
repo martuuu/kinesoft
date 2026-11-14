@@ -29,6 +29,13 @@
  *   [ARC-BK11] alta con un servicio archivado → rechazo (`ARCHIVE_COPY.serviceArchived`), sin turno.
  *   [ARC-BK12] audit sin PHI y el delete viejo ya no borra: `deleteBooking` delega (la fila queda archivada).
  *
+ * Sumados por ARC-BK (W2), C-ARC4 (d) «toda escritura sobre un archivado se rechaza / abrir por id → en Archivados»:
+ *   [ARC-BK-W1]  editar notas, Recepción («Llegó»), cobrar el copago y reintentar el alta con la misma clave sobre un
+ *                archivado → copy, sin escribir (ningún 500 por `Booking_archived_check`).
+ *   [ARC-BK-ICS1] el `.ics` del staff de un archivado → 404 «Este turno está en Archivados.»; el del paciente (token del
+ *                mail) → 404 «Este turno fue cancelado.» (para el paciente no existe «Archivados»); uno inexistente,
+ *                el 404 de siempre.
+ *
  * Cobertura en base de [ARC-VIS] (handoff «ARC-VIS (W1) → ARC-T»; la capa 1 de ARC-VIS no tiene base). NACEN `it`:
  * `lib/booking-visibility.ts` ya excluye archivados desde W1, así que tienen que pasar hoy y custodian que W2 no lo rompa.
  *   [ARC-BK-VIS1] la agenda (`listAgendaBookings` con cancelados, `listBookingsInRange`) no trae un archivado; el mismo
@@ -64,8 +71,18 @@ vi.mock("@/lib/booking-events-internal", async (importOriginal) => {
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
-import { createBooking, deleteBooking, listAgendaBookings, listBookingsInRange, setBookingStatus } from "@/lib/bookings";
-import { STALE_ERROR } from "@/lib/bookings-constants";
+import {
+  createBooking,
+  deleteBooking,
+  listAgendaBookings,
+  listBookingsInRange,
+  markReceptionAction,
+  setBookingCopagoPaid,
+  setBookingStatus,
+  updateBooking,
+} from "@/lib/bookings";
+import { BOOKING_ARCHIVED_PATIENT_ICS_COPY, STALE_ERROR } from "@/lib/bookings-constants";
+import { signBookingIcsToken } from "@/lib/booking-manage-token";
 import { reportLateCancelSql } from "@/lib/reports/report-fees-sql";
 import { reportBookingBaseSql } from "@/lib/reports/report-sql";
 import { runWithRls } from "@/lib/rls";
@@ -189,7 +206,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
 
   // ── [ARC-BK1] [ARC-BK2] archivar ────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-BK1] archivar un vivo → CANCELLED + ARCHIVE + rastro en el MISMO update, y push «cancelado»", async () => {
+  it("[ARC-BK1] archivar un vivo → CANCELLED + ARCHIVE + rastro en el MISMO update, y push «cancelado»", async () => {
     const b = await seed();
     asUser(T.userId);
     events.refs = [];
@@ -211,7 +228,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
     expect(idsOf(await listArchived({ kind: "booking" }))).toContain(b.id);
   });
 
-  it.fails("[ARC-BK2] archivar uno ya cancelado: solo el rastro de archivado, sin cambiar la fuente y sin push", async () => {
+  it("[ARC-BK2] archivar uno ya cancelado: solo el rastro de archivado, sin cambiar la fuente y sin push", async () => {
     const b = await seed();
     await db.$executeRawUnsafe(`UPDATE "Booking" SET status = 'CANCELLED', "cancelSource" = 'STAFF' WHERE id = $1`, b.id);
     const before = await row(b.id);
@@ -229,7 +246,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
 
   // ── [ARC-BK3] las 6 guardas ─────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-BK3] las 6 guardas del delete (plan, evolución, cobro online, cargo, pago, copago u OS) → rechazo sin tocar nada", async () => {
+  it("[ARC-BK3] las 6 guardas del delete (plan, evolución, cobro online, cargo, pago, copago u OS) → rechazo sin tocar nada", async () => {
     asUser(T.userId);
     const guarded: { why: string; id: string }[] = [];
     // plan
@@ -303,7 +320,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
     expect(await db.payment.count({ where: { bookingId: withPayment.id } })).toBe(1);
   });
 
-  it.fails("[ARC-BK4] stale: con un `expectedUpdatedAt` viejo → STALE_ERROR y no toca nada", async () => {
+  it("[ARC-BK4] stale: con un `expectedUpdatedAt` viejo → STALE_ERROR y no toca nada", async () => {
     const b = await seed();
     const old = v(b.updatedAt);
     await db.booking.update({ where: { id: b.id }, data: { notes: "editado en otra sesión" } });
@@ -316,7 +333,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
 
   // ── [ARC-BK5] [ARC-BK6] restaurar y reactivar ───────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-BK5] restaurar: limpia archivedAt y archivedByUserId en el MISMO update y queda CANCELLED", async () => {
+  it("[ARC-BK5] restaurar: limpia archivedAt y archivedByUserId en el MISMO update y queda CANCELLED", async () => {
     const b = await seedArchived();
     asUser(T.userId);
     const r = await restoreArchived({ kind: "booking", id: b.id, expectedArchivedAt: v(b.archivedAt!) });
@@ -329,7 +346,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
     expect(again.ok).toBe(false);
   });
 
-  it.fails("[ARC-BK6] reactivar un archivado → «Restaurá el turno desde Archivados antes de reactivarlo», nunca 500", async () => {
+  it("[ARC-BK6] reactivar un archivado → «Restaurá el turno desde Archivados antes de reactivarlo», nunca 500", async () => {
     const b = await seedArchived();
     asUser(T.userId);
     const r = await setBookingStatus(b.id, "CONFIRMED", v(b.updatedAt));
@@ -341,7 +358,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
 
   // ── [ARC-BK7] permisos ──────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-BK7] la Secretaria archiva; un profesional sin acceso completo no (ni lo ve en Archivados)", async () => {
+  it("[ARC-BK7] la Secretaria archiva; un profesional sin acceso completo no (ni lo ve en Archivados)", async () => {
     const b1 = await seed();
     asUser(secretary.userId);
     expect((await archiveBooking(b1.id)).ok).toBe(true);
@@ -361,7 +378,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
 
   // ── [ARC-BK8] [ARC-BK9] sin cargo y sin tardía ──────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-BK8] nunca `feePrompt` ni cargo, aunque haya multa por tardía y el turno sea en 2 h", async () => {
+  it("[ARC-BK8] nunca `feePrompt` ni cargo, aunque haya multa por tardía y el turno sea en 2 h", async () => {
     await db.tenant.update({ where: { id: T.tenantId }, data: { portalCancelMinMinutes: 24 * 60 } });
     const ruleId = `arcbk-late-${uniqueSuffix()}`;
     await db.$executeRawUnsafe(
@@ -386,7 +403,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
     }
   });
 
-  it.fails("[ARC-BK9] un turno archivado a 2 h no es «tardía» en Reportes (fuente ARCHIVE excluida)", async () => {
+  it("[ARC-BK9] un turno archivado a 2 h no es «tardía» en Reportes (fuente ARCHIVE excluida)", async () => {
     await db.tenant.update({ where: { id: T.tenantId }, data: { portalCancelMinMinutes: 24 * 60 } });
     try {
       const b = await seed({ inMs: 2 * HOUR });
@@ -405,7 +422,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
 
   // ── [ARC-BK10] presupuesto ──────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-BK10] `archiveBooking` gasta las mismas sentencias que `deleteBooking` (+0)", async () => {
+  it("[ARC-BK10] `archiveBooking` gasta las mismas sentencias que `deleteBooking` (+0)", async () => {
     asUser(T.userId);
     // Control: el delete de HOY sobre un vivo sin nada colgado (antes de que delegue). Si W2 ya delegó, mide lo mismo.
     const ctl = await seed();
@@ -419,7 +436,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
 
   // ── [ARC-BK11] alta con servicio archivado ──────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-BK11] dar un turno con un servicio archivado → rechazo, sin turno", async () => {
+  it("[ARC-BK11] dar un turno con un servicio archivado → rechazo, sin turno", async () => {
     const svc = await addService(db, T, { name: `Servicio archivado ${uniqueSuffix()}` });
     await db.service.update({ where: { id: svc }, data: { archivedAt: new Date(), archivedByUserId: T.userId } });
     asUser(T.userId);
@@ -441,7 +458,7 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
 
   // ── [ARC-BK12] audit sin PHI y el delete viejo delega ───────────────────────────────────────────────────────────
 
-  it.fails("[ARC-BK12] el audit solo lleva ids/enums y `deleteBooking` (deprecado) ya no borra: archiva", async () => {
+  it("[ARC-BK12] el audit solo lleva ids/enums y `deleteBooking` (deprecado) ya no borra: archiva", async () => {
     const b = await seed();
     asUser(T.userId);
     expect((await archiveBooking(b.id)).ok).toBe(true);
@@ -457,6 +474,58 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
     expect((await row(viaDelete.id)).archivedAt).toBeInstanceOf(Date);
     expect(await audits(viaDelete.id, "booking.delete")).toHaveLength(0);
   });
+  // ── [ARC-BK-W1] [ARC-BK-ICS1] escrituras y lecturas por id de un archivado (C-ARC4 (d)) ─────────────────────────
+
+  it("[ARC-BK-W1] notas, Recepción, copago y el reintento del alta sobre un archivado → copy, sin escribir", async () => {
+    const b = await seedArchived();
+    const before = await snapshot(b.id);
+    asUser(T.userId);
+    const notes = await updateBooking({ id: b.id, notes: "nota nueva", expectedUpdatedAt: v(b.updatedAt) });
+    expect(notes).toMatchObject({ ok: false, error: ARCHIVE_COPY.bookingArchived });
+    const llego = await markReceptionAction(b.id, "llego", v(b.updatedAt));
+    expect(llego).toMatchObject({ ok: false, error: ARCHIVE_COPY.bookingArchived });
+    const paid = await setBookingCopagoPaid(b.id, { paid: true, method: "CASH" }, v(b.updatedAt));
+    expect(paid).toEqual({ ok: false, error: ARCHIVE_COPY.bookingArchived });
+    // El mismo modal que lo creó reintenta con su clave: la rama `update` del upsert lo reactivaría (23514).
+    const again = await createBooking({
+      patientId: pat,
+      serviceId: T.serviceId,
+      practitionerId: T.practitionerId,
+      scheduledFor: b.scheduledFor.toISOString(),
+      durationMin: 45,
+      idempotencyKey: b.idempotencyKey,
+      // Los avisos forzables (franja, cupo) van antes de la tx que escribe: se pasan para llegar al upsert.
+      allowOutOfHours: true,
+      allowOverbooking: true,
+      allowSamePatientDay: true,
+      allowPatientOverlap: true,
+      allowBlocked: true,
+    });
+    expect(again).toMatchObject({ ok: false, error: ARCHIVE_COPY.bookingArchived });
+    expect(await snapshot(b.id)).toEqual(before);
+    expect((await row(b.id)).notes).toBeNull();
+  });
+
+  it("[ARC-BK-ICS1] `.ics` de un archivado: staff «en Archivados», paciente «fue cancelado»; inexistente, 404 de siempre", async () => {
+    const b = await seedArchived();
+    asUser(T.userId);
+    const staff = await import("@/app/(app)/agenda/turno/[id]/calendario/route");
+    const s1 = await staff.GET(new Request(`http://app.test/agenda/turno/${b.id}/calendario`), { params: { id: b.id } });
+    expect(s1.status).toBe(404);
+    expect(await s1.text()).toBe(ARCHIVE_COPY.bookingArchived);
+    const s2 = await staff.GET(new Request(`http://app.test/agenda/turno/nope/calendario`), { params: { id: "nope-arcbk" } });
+    expect(s2.status).toBe(404);
+    expect(await s2.text()).toBe("Not found");
+
+    const patient = await import("@/app/(booking)/booking/[id]/ics/route");
+    const t = signBookingIcsToken({ bookingId: b.id, patientId: pat, tenantId: T.tenantId, scheduledFor: b.scheduledFor, now: new Date() });
+    const p1 = await patient.GET(new Request(`http://app.test/booking/${b.id}/ics?t=${encodeURIComponent(t)}`), { params: { id: b.id } });
+    expect(p1.status).toBe(404);
+    const body = await p1.text();
+    expect(body).toBe(BOOKING_ARCHIVED_PATIENT_ICS_COPY);
+    expect(body).not.toMatch(/Archivad/);
+  });
+
   // ── [ARC-BK-VIS*] cobertura en base del predicado de ARC-VIS (nacen `it`) ─────────────────────────────────────
 
   /** Par archivado + cancelado de control, en una ventana propia (lejos de los demás fixtures). */
@@ -515,7 +584,9 @@ describe.skipIf(!RUN)("[ARC-BK] archivar y restaurar turnos (C-ARC10)", () => {
                         AND ${frag}`
         );
       });
-      return plan.map((r) => r["QUERY PLAN"]).join("\n").match(/using "?([A-Za-z0-9_]+)"?/g) ?? [];
+      // ARC-BK (W2): «Index Scan using X» y también «Bitmap Index Scan on X» (con más filas en la base del Docker el
+      // planner pasa a bitmap y el regex viejo, solo «using», no veía ningún índice: falso rojo en :owner/:service).
+      return plan.map((r) => r["QUERY PLAN"]).join("\n").match(/(?:using|Index Scan on) "?[A-Za-z0-9_]+"?/g) ?? [];
     };
     const withArchive = await indexesOf(vis);
     expect(withArchive.length).toBeGreaterThan(0);

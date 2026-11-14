@@ -7,8 +7,9 @@
  * del equipo sigue siendo «a cargo» de sus pacientes y dueño de sus turnos pasados, y sin su nombre la celda caería al
  * fallback «Profesional». Por eso van todos, con su estado para que la UI pueda marcarlos.
  *
- * Estado: `removed` = la fila `Practitioner` queda pero ya no hay membership en este consultorio (`removeMemberInTx`
- * borra la membership y conserva el profesional por sus turnos); `suspended` = membership o usuario con `disabledAt`;
+ * Estado: `removed` = la fila `Practitioner` queda pero ya no hay membership VIVA en este consultorio: sin membership o
+ * ARCHIVADA (BC4: archivar reemplazó al borrado de `removeMemberInTx`; la membresía archivada también tiene `disabledAt`,
+ * por eso se mira `archivedAt` antes); `suspended` = membership o usuario con `disabledAt`;
  * `active` = el resto.
  *
  * Cache: `unstable_cache` con `["practitioners:names", tenantId]` y el tag `tags.practitioners` (el mismo que
@@ -41,7 +42,7 @@ async function loadPractitionerNames(tenantId: string): Promise<PractitionerName
           select: {
             fullName: true,
             disabledAt: true,
-            memberships: { where: { tenantId }, select: { disabledAt: true }, take: 1 },
+            memberships: { where: { tenantId }, select: { disabledAt: true, archivedAt: true }, take: 1 },
           },
         },
       },
@@ -49,7 +50,7 @@ async function loadPractitionerNames(tenantId: string): Promise<PractitionerName
   );
   return rows.map((p) => {
     const m = p.user.memberships[0];
-    const status: PractitionerNameStatus = !m ? "removed" : m.disabledAt || p.user.disabledAt ? "suspended" : "active";
+    const status: PractitionerNameStatus = !m || m.archivedAt ? "removed" : m.disabledAt || p.user.disabledAt ? "suspended" : "active";
     return { id: p.id, name: displayMemberName(p.user.fullName), status };
   });
 }

@@ -37,18 +37,11 @@ import {
   type AddressPlan,
   type BillingDataInputT,
   type MyAccountDTO,
+  type MyArchivedAddressDTO,
   type MyBillingDTO,
   type MyProfileInputT,
 } from "@/lib/patient-user-profile-types";
 import type { AccountPropagationSnapshot } from "@/lib/portal-pending-changes";
-import { env, platformInboxEmail } from "@/lib/env";
-import { sendEmail } from "@/lib/email";
-import "@/lib/email/log";
-import { leadReceivedEmail } from "@/lib/email/templates-support";
-import { ticketSubject } from "@/lib/support-threads-internal";
-import { TICKET_SOURCE_LABEL } from "@/lib/support-ticket-sources";
-import { LEAD_EMAIL_MAX, LEAD_NAME_MAX, SUPPORT_BODY_MAX } from "@/lib/support-threads-types";
-import { logger } from "@/lib/logger";
 
 type Tx = Prisma.TransactionClient;
 
@@ -61,7 +54,8 @@ async function lockAccountInTx(tx: Tx, userId: string): Promise<void> {
 
 /** Falla con motivo de negocio adentro de la tx (corta y revierte; se traduce a copy en la action). */
 export class AccountWriteRefused extends Error {
-  constructor(readonly reason: "stale" | Exclude<AddressPlan, { ok: true }>["reason"]) {
+  // BC4: `not_restorable` = un domicilio que se archivó CON la cuenta (`account`): no se restaura desde Ajustes.
+  constructor(readonly reason: "stale" | "not_restorable" | Exclude<AddressPlan, { ok: true }>["reason"]) {
     super(reason);
   }
 }
@@ -315,14 +309,18 @@ export async function setMyPrimaryAddress(userId: string, id: string): Promise<A
   });
 }
 
-/** «Quitar» (D-PP-20): `archivedAt`, nunca DELETE. Si era el principal, sube el vivo más viejo. */
+/**
+ * «Quitar» (D-PP-20): `archivedAt`, nunca DELETE. Si era el principal, sube el vivo más viejo. BC4 (C-ARC8): con motivo
+ * `user`, que es lo que separa «lo quitó el paciente» (lo restaura él desde Ajustes) de «se fue con la cuenta»
+ * (`account`, lo devuelve solo Plataforma al restaurar la cuenta).
+ */
 export async function archiveMyAddress(userId: string, id: string): Promise<AccountWrite<{ newPrimaryId: string | null }>> {
   return mutateAddresses(userId, async (tx, live) => {
     const plan = planOrThrow(live, { kind: "archive", id });
     const { count } = await tx.patientUserAddress.updateMany({
       where: { id, userId, archivedAt: null },
-      // `isPrimary = false` también: un «Restaurar» del Bloque C con otro principal vivo chocaría con el único parcial.
-      data: { archivedAt: new Date(), isPrimary: false },
+      // `isPrimary = false` también: un «Restaurar» con otro principal vivo chocaría con el único parcial.
+      data: { archivedAt: new Date(), archivedReason: "user", isPrimary: false },
     });
     if (count !== 1) throw new AccountWriteRefused("not_found");
     await promote(tx, userId, plan.promoteId);
@@ -330,102 +328,53 @@ export async function archiveMyAddress(userId: string, id: string): Promise<Acco
   });
 }
 
+/** Domicilio que el paciente PUEDE restaurar: quitado por él (`user`) o de antes de BC4 (sin motivo). Nunca `account`. */
+const restorableWhere = (userId: string) => ({
+  userId,
+  archivedAt: { not: null },
+  OR: [{ archivedReason: null }, { archivedReason: "user" }],
+});
+
+/**
+ * BC4 (C-ARC8, C-ARC5 «Domicilio principal con otro vivo»): «Restaurar» desde los Archivados de Ajustes. Corre por el
+ * mismo plan que «Agregar» (`planAddressMutation` con `add`): respeta el tope de 5 vivos, y si vuelve como principal
+ * (una fila de antes de BC4 que se archivó siendo principal) o es el único, BAJA al principal vivo primero, en la tx
+ * (el único parcial `PatientUserAddress_primary_key` mira solo vivos). Limpia `archivedAt` y `archivedReason` en el
+ * MISMO update. Uno archivado con la cuenta (`account`) → `not_restorable`, sin escribir.
+ */
+export async function restoreMyAddress(userId: string, id: string): Promise<AccountWrite<null>> {
+  return mutateAddresses(userId, async (tx, live) => {
+    const row = await tx.patientUserAddress.findFirst({
+      where: { id, ...restorableWhere(userId) },
+      select: { id: true, isPrimary: true },
+    });
+    if (!row) {
+      const other = await tx.patientUserAddress.findFirst({ where: { id, userId }, select: { archivedReason: true } });
+      throw new AccountWriteRefused(other?.archivedReason === "account" ? "not_restorable" : "not_found");
+    }
+    const plan = planOrThrow(live, { kind: "add", isPrimary: row.isPrimary });
+    await demote(tx, userId, plan.demoteId);
+    const { count } = await tx.patientUserAddress.updateMany({
+      where: { id, ...restorableWhere(userId) },
+      data: { archivedAt: null, archivedReason: null, isPrimary: plan.newIsPrimary },
+    });
+    if (count !== 1) throw new AccountWriteRefused("not_found");
+    return { plan, data: null };
+  });
+}
+
+/** «Archivados» de Ajustes: solo los que el paciente puede restaurar, el más reciente primero (máx. 20). */
+export async function listMyArchivedAddresses(userId: string): Promise<MyArchivedAddressDTO[]> {
+  const rows = await prisma.patientUserAddress.findMany({
+    where: restorableWhere(userId),
+    select: { ...ADDRESS_SELECT, archivedAt: true },
+    orderBy: [{ archivedAt: "desc" }, { id: "desc" }],
+    take: 20,
+  });
+  return rows.map((r) => ({ ...toMyAddressDTO(r), archivedAt: (r.archivedAt as Date).toISOString() }));
+}
+
 /** Un domicilio VIVO de la cuenta, para el «Pedir un cambio» del consultorio. null si no es de la cuenta. */
 export async function readMyLiveAddress(userId: string, id: string): Promise<AddressRow | null> {
   return prisma.patientUserAddress.findFirst({ where: { id, userId, archivedAt: null }, select: ADDRESS_SELECT });
-}
-
-// ─── «Eliminar mi cuenta» (G3, D-PP-20) ────────────────────────────────────────────────────────────────────────────
-
-/**
- * Mismo lock por usuario que los tickets de sesión (`lib/tickets.ts`, ZF1a/ZA B5): el «ya pedido» se cuenta y se
- * inserta bajo el lock, así dos toques simultáneos no abren dos tickets.
- */
-const ticketUserLockKey = (userId: string) => `kinesoft:ticket-user:${userId}`;
-
-/** Texto fijo del ticket: quien lo atiende sabe qué se pide y que en PP no se ejecutó nada. */
-const DELETION_TICKET_INTRO =
-  "Pedido desde el portal de pacientes: eliminar mi cuenta. (En PP no se ejecuta nada: el archivado de la cuenta llega con «Archivados» del Bloque C.)";
-
-/**
- * G3: un ticket a la bandeja de Plataforma (LEAD, origen PRIVACY, como un pedido ARCO de `/contacto`), con la identidad
- * de la SESIÓN (nombre de la cuenta y email verificado; nunca datos del form). No toca la cuenta, las fichas ni el
- * vínculo. Idempotente por cuenta: con un ticket PRIVACY propio todavía ABIERTO devuelve `already_requested` sin crear
- * otro (ni otro mail). El mail a Plataforma va después del commit y sin el mensaje (como los tickets de sesión).
- */
-export async function requestAccountDeletionTicket(
-  me: PortalUser,
-  message: string | null
-): Promise<{ ok: true; data: { status: "requested" | "already_requested" } }> {
-  const profile = await prisma.patientUserProfile.findUnique({
-    where: { userId: me.id },
-    select: { firstName: true, lastName: true, phone: true },
-  });
-  const email = me.email.trim().toLowerCase().slice(0, LEAD_EMAIL_MAX);
-  const fromProfile = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim();
-  // DIR-0 (`no-email-as-name`): sin nombre en el perfil ni en la cuenta, el nombre queda NULL y la bandeja de
-  // Plataforma pinta «Sin nombre» (`platform-inbox.ts`); el email ya viaja aparte en `leadEmail`. Nunca el email como
-  // nombre (se mostraría como persona en la bandeja y en el asunto).
-  const name = (fromProfile || me.fullName?.trim() || "").slice(0, LEAD_NAME_MAX).trim() || null;
-  const body = (message ? `${DELETION_TICKET_INTRO}\n\n${message}` : DELETION_TICKET_INTRO).slice(0, SUPPORT_BODY_MAX);
-  const subject = ticketSubject("PRIVACY", name ? `Eliminar cuenta del portal · ${name}` : "Eliminar cuenta del portal");
-
-  const out = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${ticketUserLockKey(me.id)}, 0))`;
-    const open = await tx.supportThread.findFirst({
-      where: { kind: "LEAD", source: "PRIVACY", createdById: me.id, status: "OPEN" },
-      select: { id: true },
-    });
-    if (open) return { status: "already_requested" as const, threadId: open.id };
-    const now = new Date();
-    const t = await tx.supportThread.create({
-      data: {
-        kind: "LEAD",
-        tenantId: null,
-        subject,
-        status: "OPEN",
-        createdById: me.id,
-        leadName: name,
-        leadEmail: email,
-        leadPhone: profile?.phone ?? null,
-        source: "PRIVACY",
-      },
-      select: { id: true },
-    });
-    // authorUserId NULL: lo exige el CHECK de M8 para autor LEAD; quién fue queda en `createdById` del hilo.
-    await tx.supportMessage.create({
-      data: { threadId: t.id, tenantId: null, authorKind: "LEAD", authorUserId: null, body, createdAt: now },
-    });
-    return { status: "requested" as const, threadId: t.id };
-  });
-
-  if (out.status === "requested") {
-    const to = platformInboxEmail();
-    if (to) {
-      await sendEmail({
-        kind: "lead_received",
-        to,
-        tenantId: null,
-        entity: "SupportThread",
-        entityId: out.threadId,
-        actorId: me.id,
-        ...leadReceivedEmail({
-          // Mismo rótulo que la bandeja para un hilo sin nombre (`platform-inbox.ts`), nunca el email (DIR-0).
-          name: name ?? "Sin nombre",
-          email,
-          phone: profile?.phone ?? null,
-          clinicName: null,
-          planLabel: null,
-          message: body,
-          url: `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/plataforma/mensajes/${encodeURIComponent(out.threadId)}`,
-          sourceLabel: TICKET_SOURCE_LABEL.PRIVACY,
-          includeMessage: false,
-        }),
-      });
-    } else {
-      logger.info("portal.account.deletion_notify_skipped", { reason: "no_inbox_email" });
-    }
-  }
-  logger.info("portal.account.deletion_requested", { status: out.status });
-  return { ok: true, data: { status: out.status } };
 }

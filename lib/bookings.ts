@@ -196,6 +196,7 @@ import type { ReceptionAction } from "@/lib/reception-state";
 import { bookablePractitionerWhere, isActorPractitioner } from "@/lib/practitioner-scope";
 import { readOnlyFailure, withReadOnlyResult } from "@/lib/read-only-result";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
+import { ARCHIVE_COPY, type ArchiveDone } from "@/lib/archive-types";
 import { releaseLapsedPublicHoldInTx, releaseOwnExpiredPublicHold, type LapsedHoldCandidate } from "@/lib/booking-lapsed-hold-internal";
 
 /** Clave del mapa de precios por profesional × servicio (CF3, D-CF3-1). */
@@ -1066,9 +1067,12 @@ export async function createBooking(
       // invisible here and the ON CONFLICT update fails the policy instead.)
       const holder = await tx.booking.findUnique({
         where: { idempotencyKey },
-        select: { tenantId: true, id: true, programId: true },
+        // BC4 (C-ARC4 (d)): `archivedAt` escalar, 0 sentencias. La rama `update` del upsert sobre un turno archivado
+        // lo reactivaría → 23514 de `Booking_archived_check` (un 500).
+        select: { tenantId: true, id: true, programId: true, archivedAt: true },
       });
       if (holder && holder.tenantId !== actor.tenantId) return { kind: "foreign-key" as const };
+      if (holder?.archivedAt) return { kind: "archived" as const };
       // C3 (S12): el turno de esta key ya lo adoptó un plan. El reintento del
       // alta (respuesta perdida, doble click tardío) es el MISMO intento →
       // éxito idempotente SIN update: la rama `update` del upsert le pisaría
@@ -1377,6 +1381,7 @@ export async function createBooking(
       };
     }
     if (w.kind === "foreign-key") return { ok: false, error: "No pudimos crear el turno." };
+    if (w.kind === "archived") return { ok: false, error: ARCHIVE_COPY.bookingArchived };
     // Éxito idempotente: no se escribió nada → ni `afterBookingsCommitted`.
     if (w.kind === "adopted") {
       // PF-0d: el cliente ya no hace `router.refresh()` después de crear: la
@@ -1614,11 +1619,20 @@ async function updateBookingImpl(
     ) {
       return { kind: "fee-patient" as const };
     }
+    // BC4 (C-ARC4 (d)): 23514 de `Booking_archived_check` (reactivar un archivado) → copy, nunca un 500.
+    if (/Booking_archived_check/.test(String(e instanceof Error ? e.message : e))) {
+      return { kind: "archived" as const, reactivate: true };
+    }
     throw e;
   });
 
   if (outcome.kind === "notfound") return { ok: false, error: "Turno no encontrado." };
   if (outcome.kind === "basic") return { ok: false, error: BASIC_ACCESS_ERROR };
+  // BC4 (C-ARC4 (d), [ARC-BK6]): el core rechaza toda escritura sobre un archivado antes de escribir; el 23514 de
+  // abajo es la red de una carrera (archivado entre la lectura y el UPDATE: el CAS por `updatedAt` ya la frena).
+  if (outcome.kind === "archived") {
+    return { ok: false, error: outcome.reactivate ? ARCHIVE_COPY.bookingRestoreFirst : ARCHIVE_COPY.bookingArchived };
+  }
   if (outcome.kind === "online-charge-patient") return { ok: false, error: BOOKING_ONLINE_CHARGE_PATIENT_ERROR };
   // BC3 (C-AUS3/C-AUS7, §G-10): la pregunta del cargo (0 filas tocadas), reactivar con el cargo cobrado y cambiar el
   // paciente de un turno con cargo.
@@ -1973,6 +1987,8 @@ async function markReceptionActionImpl(
         createdAt: true,
         patientCancelRequestedAt: true,
         patientReplyFor: true,
+        // BC4 (C-ARC4 (d), ARC-BK): escalar, misma sentencia.
+        archivedAt: true,
       },
     });
     if (!row) return { kind: "notfound" as const };
@@ -1983,6 +1999,9 @@ async function markReceptionActionImpl(
     ) {
       return { kind: "forbidden" as const };
     }
+    // BC4 (C-ARC4 (d)): un turno archivado no pasa por Recepción (está CANCELLED; «Ausente» daría el 23514 de
+    // `Booking_archived_check`, un 500). Se restaura desde Archivados.
+    if (row.archivedAt) return { kind: "invalid" as const, error: ARCHIVE_COPY.bookingArchived };
     if (+row.updatedAt !== +expected) return { kind: "stale" as const };
     const t = applyReceptionAction(row, input.action, now);
     if (!t.ok) return { kind: "invalid" as const, error: t.error };
@@ -2132,188 +2151,47 @@ async function markReceptionActionImpl(
   };
 }
 
-// BO3-F: el cuerpo va en `deleteBookingImpl`; el wrapper convierte el ReadOnlyModeError (modo lectura / soporte)
-// en `{ ok:false, error }` para que en prod Next no redacte el mensaje (lib/read-only-result.ts).
-export async function deleteBooking(
-  ...args: Parameters<typeof deleteBookingImpl>
-): Promise<ActionResult> {
-  return withReadOnlyResult(() => deleteBookingImpl(...args));
+// BC4 (C-ARC10, D-ARC-1/2): «Eliminar turno» pasó a «Archivar turno». Nada se borra en duro (C-ARC6): el turno queda
+// CANCELLED (`cancelSource='ARCHIVE'` si estaba vivo) y en Archivados, de donde se restaura (`restoreArchived`, que lo
+// deja CANCELLED). Las guardas son las del delete de antes (plan, evolución, cobro online, cargo, pago, copago u OS) y
+// el gate es el de C-ARC2 (`agenda.operateAll`, o los propios con acceso full). El cuerpo (`archiveBookingInTx`) y el
+// área de Archivados viven en `lib/archived/booking.ts`, cargado con `import()`: su grafo (el núcleo de Archivados y
+// los copys de cobro online) no entra por este archivo a ninguna ruta (molde de T5, TP-2i).
+//
+// BO3-F: el wrapper convierte el ReadOnlyModeError (modo lectura / soporte) en `{ ok:false, error }`.
+export async function archiveBooking(id: string, expectedUpdatedAt?: string): Promise<ActionResult<ArchiveDone>> {
+  return withReadOnlyResult(() => archiveBookingImpl(id, expectedUpdatedAt));
 }
 
-async function deleteBookingImpl(
-  id: string,
-  expectedUpdatedAt?: string
-): Promise<ActionResult> {
+/**
+ * @deprecated BC4: usar `archiveBooking`. Delega (ya no borra: archiva) y devuelve lo mismo que antes (`data`
+ * vacío) para los llamadores que todavía no pasaron a «Archivar» (W3). Sale en ZF1 ([ARC-G5]).
+ */
+export async function deleteBooking(id: string, expectedUpdatedAt?: string): Promise<ActionResult> {
+  const r = await archiveBooking(id, expectedUpdatedAt);
+  return r.ok ? { ok: true, data: undefined } : r;
+}
+
+const ARCHIVE_BOOKING_ID = z.string().trim().min(1).max(64);
+const ARCHIVE_BOOKING_EXPECTED = z.string().datetime({ offset: true }).optional();
+
+async function archiveBookingImpl(rawId: string, rawExpected?: string): Promise<ActionResult<ArchiveDone>> {
   const actor = await getActor();
-  // RLS Etapa 2: lookup + delete share the tx so policies guard the
-  // destructive side too. The optimistic-concurrency check rejects a delete
-  // when the row changed since the client loaded it.
-  const outcome = await runWithRls(actor.tenantId, async (tx) => {
-    const row = await tx.booking.findFirst({
-      where: { id, tenantId: actor.tenantId },
-      select: {
-        id: true,
-        patientId: true,
-        updatedAt: true,
-        paymentStatus: true,
-        insurerPaidAt: true,
-        payment: { select: { status: true } },
-        // Para el `BookingChangeRef` post-commit (misma sentencia, sin round-trip).
-        practitionerId: true,
-        scheduledFor: true,
-        programId: true,
-        roomId: true, // SR: sala del ref (escalar)
-        // CF4: borrar un turno vivo avisa «Se canceló un turno tuyo»; uno ya cancelado, no (misma sentencia).
-        status: true,
-      },
-    });
-    if (!row) return { kind: "notfound" as const };
-    if (expectedUpdatedAt && +row.updatedAt !== +new Date(expectedUpdatedAt)) {
-      return { kind: "stale" as const };
-    }
-    if (!(await hasFullAccess(actor, row.patientId, tx))) return { kind: "basic" as const };
-    // S12 (C4, I7): un turno de plan no se borra en duro (la FK de la sesión
-    // es RESTRICT y el turno es historia de la sesión): se cancela y la
-    // sesión queda "sin turno". Después del gate: quien no opera el turno no
-    // se entera de que es de un plan.
-    if (row.programId) return { kind: "plan-delete" as const };
-    // EV2-D23 (C-EV2-7): un turno con evolución (viva, enmienda o anulada) no se borra en duro: se cancela. La FK
-    // RESTRICT de M9 lo frenaría igual, pero con un P2003 (500). Antes de mirar pagos, después del gate (quien no opera
-    // el turno no se entera de que tiene evolución). Cuesta +1 sentencia SOLO en `deleteBooking` (no está en el techo
-    // STRICT de tests/perf/compare.ts), y solo si el turno tiene paciente: un guest no puede tener evolución.
-    //
-    // T5 (§25.8, C-TP10): un turno con un cobro online (cualquiera: un link vivo, una seña, uno anulado o vencido) no
-    // se borra: `OnlineCharge` nunca se borra y su FK al turno es RESTRICT (23503 → 500). El chequeo se pliega a la
-    // MISMA sentencia de la evolución (dos EXISTS): +0 sentencias. Solo con paciente: un cobro exige paciente (la FK
-    // compuesta turno-tenant-paciente), así que un guest no puede tener cobros.
-    //
-    // CF5 BK (M26): las DOS columnas, no el turno efectivo. Las dos FK son RESTRICT (la de M18 por `bookingId` y la de
-    // M26 por `imputedBookingId`): un cobro imputado a otro turno sigue colgando de su origen, y uno imputado A este
-    // turno también lo ata. Antes el destino seguía de largo: con el FULL imputado (PAID por MP) daba «tiene cobro» en
-    // vez de «tiene cobro online», y sin él el DELETE chocaba con la FK (lo salvaba el P2003 de abajo, con la tx ya
-    // perdida). Misma sentencia: +0.
-    //
-    // PP M28 (H-MIG2-2, F13): una asignación de un pago del plan también ata el turno (FK RESTRICT, y la fila queda aunque
-    // se revierta: `[PP-MIG2-9]`). Un turno de plan ya sale arriba (`plan-delete`), pero uno que se sacó del plan conserva
-    // sus asignaciones (la FK es al turno, no al plan): sin esto, 23503 → 500. Mismo EXISTS, misma sentencia: +0.
-    //
-    // BC3 (C-AUS9, AUS-MIG-H9): un cargo por ausencia (vivo o perdonado: nunca se borra) ata el turno con la FK RESTRICT
-    // `BookingFee_bookingId_fkey` (23503 → 500). Tercer EXISTS de la MISMA sentencia: +0. Un cargo exige paciente.
-    if (row.patientId) {
-      const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean; fee: boolean }[]>`
-        SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = ${actor.tenantId} AND n."bookingId" = ${id}) AS "note",
-          (EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id}))
-           OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id})) AS "charge",
-          EXISTS (SELECT 1 FROM "BookingFee" f WHERE f."tenantId" = ${actor.tenantId} AND f."bookingId" = ${id}) AS "fee"`;
-      if (links.note) return { kind: "has-clinical-note" as const };
-      if (links.charge) return { kind: "has-online-charge" as const };
-      if (links.fee) return { kind: "has-fee" as const };
-    }
-    // Payment FK is onDelete: Restrict, so a paid turno can't be silently
-    // wiped. Refuse the delete if a real payment is attached; for an
-    // abandoned checkout (UNPAID/FAILED) clean up the orphan payment first
-    // so the Restrict constraint is satisfied.
-    const pay = row.payment;
-    if (pay && (pay.status === "AUTHORIZED" || pay.status === "PAID" || pay.status === "REFUNDED")) {
-      return { kind: "has-payment" as const };
-    }
-    // H1: a copago collected BY HAND (Facturación toggle → paymentStatus, no
-    // Payment row) or a confirmed obra social payment (insurerPaidAt) is a
-    // money record too. Deleting the turno used to erase it with no trace.
-    if (
-      row.paymentStatus === "PAID" ||
-      row.paymentStatus === "AUTHORIZED" ||
-      row.paymentStatus === "REFUNDED" ||
-      row.insurerPaidAt != null
-    ) {
-      return { kind: "has-billing" as const };
-    }
-    if (pay) {
-      await tx.payment.delete({ where: { bookingId: id } });
-    }
-    // `updatedAt` in the where: a concurrent edit → P2025 → rollback (the
-    // orphan-payment cleanup above too) → "stale".
-    await tx.booking.delete({ where: { id, tenantId: actor.tenantId, updatedAt: row.updatedAt } });
-    // PL-A (seguridad): borrar en duro no deja rastro en la agenda; el audit va en la tx del delete (si falla, el
-    // turno sigue). Antes `audit()` aparte: un fallo propio dejaba el borrado sin rastro.
-    await auditInTx(tx, {
-      tenantId: actor.tenantId,
-      actorId: actor.userId ?? undefined,
-      action: "booking.delete",
-      entity: "Booking",
-      entityId: id,
-    });
-    const ref: BookingChangeRef = {
-      bookingId: row.id,
-      practitionerId: row.practitionerId,
-      scheduledFor: row.scheduledFor,
-      kind: "booking",
-      roomId: row.roomId,
-      ...(row.status === "PENDING" || row.status === "CONFIRMED" ? { notify: "cancelled" as const } : {}),
-    };
-    return { kind: "ok" as const, patientId: row.patientId, ref };
-  }).catch((e) => {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
-      return { kind: "stale" as const };
-    }
-    // EV2-Z a3: carrera chequeo/escritura. Una evolución que entra entre el `findFirst` de arriba y el DELETE la
-    // frena la RESTRICT de M9 con un P2003; es el mismo caso que «tiene evolución», no un 500. Solo esa FK: otro
-    // P2003 (p. ej. un pago que entró en carrera) sigue su camino.
-    if (
-      e instanceof Prisma.PrismaClientKnownRequestError &&
-      e.code === "P2003" &&
-      String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message).includes("ClinicalNote_")
-    ) {
-      return { kind: "has-clinical-note" as const };
-    }
-    // T5: misma carrera con un cobro online que entra entre el chequeo y el DELETE (la RESTRICT de M18). PP M28: o una
-    // asignación de un pago del plan (`OnlineChargeAllocation_…`, la RESTRICT de M28).
-    if (
-      e instanceof Prisma.PrismaClientKnownRequestError &&
-      e.code === "P2003" &&
-      /OnlineCharge_|OnlineChargeAllocation_/.test(String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message))
-    ) {
-      return { kind: "has-online-charge" as const };
-    }
-    // BC3: misma carrera con un cargo por ausencia (la RESTRICT `BookingFee_bookingId_fkey` de M33).
-    if (
-      e instanceof Prisma.PrismaClientKnownRequestError &&
-      e.code === "P2003" &&
-      /BookingFee_/.test(String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message))
-    ) {
-      return { kind: "has-fee" as const };
-    }
-    throw e;
-  });
-  if (outcome.kind === "notfound") return { ok: false, error: "Turno no encontrado." };
-  if (outcome.kind === "stale") return { ok: false, error: STALE_ERROR };
-  if (outcome.kind === "basic") return { ok: false, error: BASIC_ACCESS_ERROR };
-  if (outcome.kind === "plan-delete") return { ok: false, error: PLAN_DELETE_ERROR };
-  if (outcome.kind === "has-fee") {
-    return { ok: false, error: BOOKING_FEE_COPY.hasFeeDelete };
-  }
-  if (outcome.kind === "has-clinical-note") return { ok: false, error: BOOKING_HAS_CLINICAL_NOTE_ERROR };
-  if (outcome.kind === "has-online-charge") {
-    const { ONLINE_COLLECT_COPY } = await import("@/lib/online-payments-copy");
-    return { ok: false, error: ONLINE_COLLECT_COPY.deleteWithOnlineCharge };
-  }
-  if (outcome.kind === "has-payment") {
-    return {
-      ok: false,
-      error: "Este turno tiene un pago registrado. Cancelalo en vez de eliminarlo para conservar el comprobante.",
-    };
-  }
-  if (outcome.kind === "has-billing") {
-    return {
-      ok: false,
-      error: "Este turno tiene un cobro registrado (copago u OS): cancelalo en vez de eliminarlo.",
-    };
-  }
-  const owned = { patientId: outcome.patientId };
+  const id = ARCHIVE_BOOKING_ID.safeParse(rawId);
+  const expected = ARCHIVE_BOOKING_EXPECTED.safeParse(rawExpected);
+  if (!id.success || !expected.success) return { ok: false, error: "Datos inválidos" };
+  const { archiveBookingInTx, bookingArchiveGateFor } = await import("@/lib/archived/booking");
+  const gate = await bookingArchiveGateFor(actor);
+  // RLS Etapa 2: lectura, guardas, UPDATE con CAS y audit en la MISMA tx (C-ARC1). Sin `.catch` de FK: ya no hay DELETE
+  // que una RESTRICT pueda frenar (las carreras de EV2-Z a3 / T5 / BC3 dejaron de existir como 500).
+  const outcome = await runWithRls(actor.tenantId, (tx) =>
+    archiveBookingInTx(tx, actor, { id: id.data, expectedUpdatedAt: expected.data, scope: gate.scope, clinical: gate.clinical })
+  );
+  if (outcome.kind === "error") return { ok: false, error: outcome.error };
   revalidatePath("/agenda");
-  if (owned.patientId) revalidatePath(`/pacientes/${owned.patientId}`);
+  if (outcome.patientId) revalidatePath(`/pacientes/${outcome.patientId}`);
   await afterBookingsCommitted(actor.tenantId, [outcome.ref], { by: changeBy(actor) });
-  return { ok: true, data: undefined };
+  return { ok: true, data: { kind: "booking", id: id.data, archivedAt: outcome.archivedAt.toISOString() } };
 }
 
 /**
@@ -2384,9 +2262,13 @@ async function toggleBilling(
         // BC3 4B (W1-REV-1, D-4B-6): la marca «A cargo de la OS» y lo que pagó la OS. Escalares: +0 sentencias.
         copagoInsurerAt: true,
         insurerPaidCents: true,
+        // BC4 (C-ARC4 (d), D-ARC-2): escalar, +0. Un archivado nunca tiene plata (las guardas de archivar lo exigen):
+        // cobrarlo dejaría plata escondida en Archivados.
+        archivedAt: true,
       },
     });
     if (!row) return { kind: "notfound" as const };
+    if (row.archivedAt) return { kind: "forbidden" as const, error: ARCHIVE_COPY.bookingArchived };
     if (expectedUpdatedAt && +row.updatedAt !== +new Date(expectedUpdatedAt)) {
       return { kind: "stale" as const };
     }

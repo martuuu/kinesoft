@@ -90,6 +90,7 @@ export async function slotBlockedInTx(
         ON e."tenantId" = ${o.tenantId}
        AND e."date" BETWEEN ${from}::date AND ${to}::date
        AND (e."practitionerId" IS NULL OR e."practitionerId" = ${o.practitionerId})
+       AND e."archivedAt" IS NULL -- BC4 C-ARC4 (c): una excepción archivada no cierra el día (W2-REV, ARC-AG-H4)
      ORDER BY e."id"`;
   const primaryLocationId = rows[0]?.primaryLocationId ?? null;
   const resolveLocation = (id: string | null | undefined): string => id ?? primaryLocationId ?? NO_LOCATION_ID;

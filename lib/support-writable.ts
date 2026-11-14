@@ -79,7 +79,10 @@ export const SUPPORT_WRITABLE_ACTIONS: ReadonlySet<string> = new Set([
   "lib/invitations.ts#suspendMember",
   "lib/invitations.ts#reactivateMember",
   "lib/invitations.ts#sendMemberPasswordReset",
-  "lib/invitations.ts#removeMember",
+  // BC4 (ARC-TEAM, INT-W2): «Quitar» ahora archiva. El envoltorio vive en `archiveMember`; `removeMember` (deprecado
+  // hasta ZF1) delega en él, así que soporte conserva el mismo alcance sin una entrada propia ([BO2-E] exige que toda
+  // entrada de la lista esté envuelta).
+  "lib/invitations.ts#archiveMember",
 ]);
 
 export function isSupportWritableAction(name: string): boolean {

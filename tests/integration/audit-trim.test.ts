@@ -148,15 +148,18 @@ describe.skipIf(!RUN)("[PL-A] recorte de auditoría", () => {
     expect((await auditsOf(p)).map((e) => e.action)).toEqual(["hc.grant"]);
   });
 
-  it("[PL-A] borrar turno: audit en la tx (si el audit falla, el turno sigue)", async () => {
+  it("[PL-A] archivar turno: audit en la tx (si el audit falla, el turno sigue vivo)", async () => {
     asUser(A.userId);
     const p = await addPatient(db, A);
     const b = await seedBooking(p);
     await expect(withFailingAudit(b.id, () => deleteBooking(b.id, b.updatedAt.toISOString()))).rejects.toThrow();
     expect(await db.booking.count({ where: { id: b.id } })).toBe(1);
+    expect((await db.booking.findUniqueOrThrow({ where: { id: b.id } })).archivedAt).toBeNull();
+    // BC4 (C-ARC6, [ARC-BK1]): `deleteBooking` delega en `archiveBooking`; la fila queda archivada.
     expect((await deleteBooking(b.id, b.updatedAt.toISOString())).ok).toBe(true);
-    expect(await db.booking.count({ where: { id: b.id } })).toBe(0);
-    expect((await auditsOf(b.id)).map((e) => e.action)).toEqual(["booking.delete"]);
+    expect(await db.booking.count({ where: { id: b.id } })).toBe(1);
+    expect((await db.booking.findUniqueOrThrow({ where: { id: b.id } })).archivedAt).toBeInstanceOf(Date);
+    expect((await auditsOf(b.id)).map((e) => e.action)).toEqual(["booking.archive"]);
   });
 
   it("[PL-A] cobro del copago del turno: audit en la tx (si el audit falla, no queda cobrado)", async () => {

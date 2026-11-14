@@ -50,7 +50,7 @@ import {
   RoleChangeRaceError,
   changeMemberRoleInTx,
   reactivateMemberInTx,
-  removeMemberInTx,
+  archiveMemberInTx,
   revokeInvitationInTx,
   runTeamTx,
   setMemberClinicalInTx,
@@ -62,6 +62,7 @@ import {
   teamSendMemberPasswordReset,
 } from "@/lib/team-internal";
 import type { ActionResult } from "@/lib/validation";
+import type { ArchiveDone } from "@/lib/archive-types";
 import type {
   InvitationRow,
   InvitationSendResult,
@@ -356,21 +357,32 @@ async function sendMemberPasswordResetImpl(membershipId: string): Promise<Action
 }
 
 /**
- * Quitar a alguien del equipo (A2b-S-cfg). Se rechaza, con conteo, mientras tenga turnos futuros, pacientes
- * asignados o planes ACTIVE a cargo (S13g): hay que reasignarlos primero.
+ * BC4 «Archivar» a alguien del equipo (C-ARC11, §A-9; antes «Quitar», que borraba la membresía). Mismo gate
+ * (`requireTeamManager`) y mismas guardas: se rechaza, con conteo, mientras tenga turnos futuros, pacientes asignados o
+ * planes ACTIVE a cargo (S13g). La fila queda archivada y deshabilitada (MANUAL): sale del equipo y del cupo, se
+ * restaura desde Configuración → Archivados o vuelve si se la reinvita. Devuelve `ArchiveDone` para el [Deshacer].
+ *
+ * Soporte: `archiveMember` está en `SUPPORT_WRITABLE_ACTIONS` (INT-W2), igual que lo estaba «Quitar»: el reemplazo
+ * conserva lo que soporte ya podía hacer. `removeMember` queda como alias deprecado que delega acá (sin entrada propia).
  */
-export async function removeMember(...args: Parameters<typeof removeMemberImpl>): ReturnType<typeof removeMemberImpl> {
-  return withReadOnlyResult(() => withSupportWritable("lib/invitations.ts#removeMember", () => removeMemberImpl(...args)));
+export async function archiveMember(...args: Parameters<typeof archiveMemberImpl>): ReturnType<typeof archiveMemberImpl> {
+  return withReadOnlyResult(() => withSupportWritable("lib/invitations.ts#archiveMember", () => archiveMemberImpl(...args)));
 }
 
-async function removeMemberImpl(membershipId: string): Promise<ActionResult> {
+/** @deprecated BC4: «Quitar» ahora ARCHIVA (ver `archiveMember`). Sale en ZF1 (C-ARC6 punto 5). */
+export async function removeMember(membershipId: string): Promise<ActionResult<ArchiveDone>> {
+  return archiveMember(membershipId);
+}
+
+async function archiveMemberImpl(membershipId: string): Promise<ActionResult<ArchiveDone>> {
   const { actor, role } = await requireTeamManager();
   const parsedId = IdInput.safeParse(membershipId);
   if (!parsedId.success) return { ok: false, error: "Miembro no encontrado." };
   const ctx = tenantCtx(actor, role);
-  const r = await runTeamTx(ctx, (tx) => removeMemberInTx(tx, ctx, { membershipId: parsedId.data }));
-  if (r.ok) revalidateTeam(actor.tenantId, true);
-  return r;
+  const r = await runTeamTx(ctx, (tx) => archiveMemberInTx(tx, ctx, { membershipId: parsedId.data }));
+  if (!r.ok) return r;
+  revalidateTeam(actor.tenantId, true);
+  return { ok: true, data: { kind: "membership", id: parsedId.data, archivedAt: r.data.archivedAt.toISOString() } };
 }
 
 /*

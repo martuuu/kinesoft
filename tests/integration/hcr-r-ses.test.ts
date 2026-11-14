@@ -450,7 +450,7 @@ describe.skipIf(!RUN)("BC2 R-SES · sesiones y Seguimiento con la matriz (C-HCR6
     expect(JSON.stringify(d)).not.toContain("HCR R38 nota de ejercicio");
   });
 
-  it("[HCR-R38] quitar o sustituir un ejercicio CON nota: solo quien escribe lo clínico; sin nota, operativo", async () => {
+  it("[HCR-R38] quitar o sustituir un ejercicio CON nota: quien no es del equipo ve el copy de C-HCR4; el autor, el de §A-1 (BC4); sin nota, operativo", async () => {
     const s = await mkSession({ practitioner: "author", exerciseNotes: "HCR R38 nota a borrar", author: "author" });
     await m.asActor("owner");
     expect(await removeSessionExercise(s.exId!)).toEqual({ ok: false, error: SESSION_CLINICAL_COPY.exerciseWithNotes });
@@ -462,6 +462,11 @@ describe.skipIf(!RUN)("BC2 R-SES · sesiones y Seguimiento con la matriz (C-HCR6
     const bare = await mkSession({ practitioner: "author", exerciseNotes: null });
     expect(await removeSessionExercise(bare.exId!)).toEqual({ ok: true, data: undefined });
     await m.asActor("author");
-    expect(await removeSessionExercise(s.exId!)).toEqual({ ok: true, data: undefined });
+    // BC4 §A-1 / D-ARC-3 ([ARC-SES1]): el AUTOR tampoco borra un ejercicio con registro; el guard va DESPUÉS del gate clínico.
+    expect(await removeSessionExercise(s.exId!)).toEqual({
+      ok: false,
+      error: "Este ejercicio tiene registro: marcalo como Salteado y agregá el nuevo",
+    });
+    expect(await db.sessionExercise.count({ where: { id: s.exId! } })).toBe(1);
   });
 });

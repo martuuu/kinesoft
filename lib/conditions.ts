@@ -22,6 +22,10 @@
  *     General no lo tiene). Las escrituras tiran `ForbiddenError` vía
  *     `requireModule`; la lista compartida (`listCustomConditions`, la usa la
  *     pestaña de Configuración) devuelve `[]` sin el módulo.
+ *   - BC4 (ARC-CAT, C-ARC4 (c), C-ARC6): una custom ya no se borra, se ARCHIVA (`archiveCustomCondition`), aunque esté
+ *     en uso: antes el delete solo andaba sin diagnósticos (Diagnosis RESTRICT) y en uso no había forma de sacarla del
+ *     selector. Archivada = fuera de la lista, de los selectores, de la búsqueda y de las facetas; los diagnósticos ya
+ *     guardados la siguen nombrando (la relación es por id). Se restaura desde Archivados (`lib/archived/condition.ts`).
  */
 import { revalidatePath, revalidateTag } from "next/cache";
 import { Prisma } from "@prisma/client";
@@ -33,6 +37,8 @@ import { requireModule, requireTenantSensitive } from "@/lib/authz";
 import { modulesFor } from "@/lib/tenant-modules";
 import { tags as cacheTags } from "@/lib/cache-tags";
 import type { ActionResult } from "@/lib/validation";
+import { archiveStamp, auditArchiveInTx } from "@/lib/archive-internal";
+import { ARCHIVE_COPY, type ArchiveDone } from "@/lib/archive-types";
 
 export type CustomConditionRow = {
   id: string;
@@ -86,7 +92,8 @@ export async function listCustomConditions(): Promise<CustomConditionRow[]> {
   // Lectura compartida: sin el módulo, vacío (no rompe la pantalla).
   if (!modulesFor(actor.entitlements).has("diagnostico")) return [];
   const rows = await runWithRls(actor.tenantId, (tx) => tx.condition.findMany({
-    where: { tenantId: actor.tenantId },
+    // BC4: las archivadas viven en Archivados, no en la lista de Configuración.
+    where: { tenantId: actor.tenantId, archivedAt: null },
     orderBy: { name: "asc" },
     select: {
       id: true,
@@ -174,8 +181,9 @@ async function updateCustomConditionImpl(
   raw: Partial<z.input<typeof ConditionInput>>
 ): Promise<ActionResult> {
   const actor = await requireConditionsWriter();
+  // BC4: una archivada no se edita (se restaura primero); para el que edita es «no encontrada».
   const owned = await runWithRls(actor.tenantId, (tx) => tx.condition.findFirst({
-    where: { id, tenantId: actor.tenantId },
+    where: { id, tenantId: actor.tenantId, archivedAt: null },
     select: { id: true },
   }));
   if (!owned) {
@@ -209,34 +217,61 @@ async function updateCustomConditionImpl(
   return { ok: true, data: undefined };
 }
 
-// EV1-E1 (readonly-residual-actions): el cuerpo va en `deleteCustomConditionImpl`; el wrapper convierte el ReadOnlyModeError
-// (modo lectura / soporte) en `{ ok:false, error }` para que en prod Next no redacte el mensaje
-// (lib/read-only-result.ts, mismo patrón que BO3-F).
-export async function deleteCustomCondition(...args: Parameters<typeof deleteCustomConditionImpl>): ReturnType<typeof deleteCustomConditionImpl> {
-  return withReadOnlyResult(() => deleteCustomConditionImpl(...args));
+const ConditionId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+/**
+ * BC4 (ARC-CAT, C-ARC1, C-ARC7): archiva una custom de ESTE consultorio, esté o no en uso. `requireConditionsWriter`
+ * tira `ForbiddenError` (como el resto de las escrituras de este archivo). Un solo UPDATE con CAS sobre `archivedAt IS
+ * NULL` + `archiveStamp` y el audit `condition.archive` (solo ids) en la misma tx.
+ *
+ * W0-REV-2: bajo `kinesoft_app` una Condition GLOBAL (tenantId NULL) la oculta la policy y el UPDATE afecta 0 filas SIN
+ * error; con el owner, el `tenantId` del WHERE hace lo mismo. Por eso `count = 0` se re-lee y nunca se toma por éxito:
+ * global, ajena o inexistente = «no encontrado»; ya archivada = «ya estaba».
+ */
+export async function archiveCustomCondition(id: string): Promise<ActionResult<ArchiveDone>> {
+  return withReadOnlyResult(() => archiveCustomConditionImpl(id));
 }
 
-async function deleteCustomConditionImpl(id: string): Promise<ActionResult> {
+async function archiveCustomConditionImpl(id: string): Promise<ActionResult<ArchiveDone>> {
   const actor = await requireConditionsWriter();
-  const owned = await runWithRls(actor.tenantId, (tx) => tx.condition.findFirst({
-    where: { id, tenantId: actor.tenantId },
-    select: { id: true, _count: { select: { diagnoses: true } } },
-  }));
-  if (!owned) {
-    return {
-      ok: false,
-      error: "Diagnóstico no encontrado o pertenece al catálogo global.",
-    };
-  }
-  if (owned._count.diagnoses > 0) {
-    return {
-      ok: false,
-      error: `No se puede borrar: hay ${owned._count.diagnoses} clínica${owned._count.diagnoses === 1 ? "" : "s"} usándolo. Editá el nombre si querés actualizarlo.`,
-    };
-  }
-  await runWithRls(actor.tenantId, (tx) => tx.condition.delete({ where: { id } }));
+  if (!ConditionId.safeParse(id).success) return { ok: false, error: ARCHIVE_COPY.invalid };
+  const stamp = archiveStamp(actor);
+  const out = await runWithRls(actor.tenantId, async (tx): Promise<ActionResult<ArchiveDone>> => {
+    const res = await tx.condition.updateMany({
+      where: { id, tenantId: actor.tenantId, archivedAt: null },
+      data: stamp,
+    });
+    if (res.count !== 1) {
+      const cur = await tx.condition.findFirst({ where: { id, tenantId: actor.tenantId }, select: { archivedAt: true } });
+      return {
+        ok: false,
+        error: cur ? ARCHIVE_COPY.alreadyArchived : "Diagnóstico no encontrado o pertenece al catálogo global.",
+      };
+    }
+    await auditArchiveInTx(tx, {
+      tenantId: actor.tenantId,
+      actorId: actor.userId,
+      kind: "condition",
+      id,
+      action: "archive",
+      payload: { via: "config" },
+    });
+    return { ok: true, data: { kind: "condition", id, archivedAt: stamp.archivedAt.toISOString() } };
+  });
+  if (out.ok) revalidateConditions();
+  return out;
+}
+
+function revalidateConditions() {
   revalidatePath("/configuracion");
   revalidatePath("/diagnostico");
   revalidateTag(cacheTags.catalog());
-  return { ok: true, data: undefined };
+}
+
+/**
+ * @deprecated BC4 (C-ARC6): delega en `archiveCustomCondition` (nunca borra; antes era un DELETE que solo andaba sin
+ * diagnósticos). El export se va en ZF1 (`[ARC-G5]`).
+ */
+export async function deleteCustomCondition(id: string): Promise<ActionResult<ArchiveDone>> {
+  return archiveCustomCondition(id);
 }

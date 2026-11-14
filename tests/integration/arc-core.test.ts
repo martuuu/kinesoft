@@ -279,11 +279,12 @@ describe.skipIf(!RUN)("[ARC-K11..14] núcleo de Archivados (C-ARC1/2/5/7)", () =
       expect((await db.insurer.findUniqueOrThrow({ where: { id: archived } })).archivedAt).not.toBeNull();
     });
 
-    it("ref inválido → «Datos inválidos»; un área esqueleto → «pendiente» (no 500)", async () => {
+    it("ref inválido → «Datos inválidos»; un servicio VIVO → «no encontrado» (no 500)", async () => {
       asUser(T.userId);
       expect(await restoreArchived({ kind: "insurer", id: "a b" } as never)).toEqual({ ok: false, error: ARCHIVE_COPY.invalid });
       expect(await restoreArchived({ kind: "patient", id: "x" } as never)).toEqual({ ok: false, error: ARCHIVE_COPY.invalid });
-      expect(await restoreArchived({ kind: "service", id: T.serviceId })).toEqual({ ok: false, error: ARCHIVE_COPY.pending });
+      // INT-W2: ya no hay áreas esqueleto (W2 las implementó todas); restaurar algo que no está archivado no es un 500.
+      expect(await restoreArchived({ kind: "service", id: T.serviceId })).toEqual({ ok: false, error: ARCHIVE_COPY.notFound });
     });
 
     it("Titular restaura una OS: limpia los sellos y la activa en el MISMO UPDATE, con audit", async () => {

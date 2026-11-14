@@ -14,8 +14,10 @@ import { suggestDisciplineFromSpecialties } from "@/lib/services-discipline";
 import type { ServiceRow } from "@/lib/services-types";
 
 export async function listServicesWithCountsInTx(tx: DbClient, tenantId: string): Promise<ServiceRow[]> {
+  // BC4 (C-ARC4 (c), D-ARC-7): Configuración › Servicios lista solo los VIVOS; los archivados están en la pestaña
+  // Archivados (`lib/archived/service.ts`). Sin columna nueva en la fila: el filtro va en la misma sentencia.
   const rows = await tx.service.findMany({
-    where: { tenantId },
+    where: { tenantId, archivedAt: null },
     orderBy: { name: "asc" },
     include: {
       practitioner: { include: { user: { select: { fullName: true, email: true } } } },

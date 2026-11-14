@@ -4,12 +4,10 @@
  * con los dos roles: `kinesoft_app` (RLS) y owner BYPASSRLS (= prod).
  *
  * Lo que se protege:
- *  - `deleteService`: M1 dejó `TreatmentProgram.serviceId` en RESTRICT. Antes
- *    la guarda contaba solo turnos, así que un servicio con planes (y sin
- *    turnos) llegaba al DELETE y Postgres lo rechazaba con P2003 → 500 genérico.
- *    Ahora se cuenta también `programs` (incluidos archivados/cancelados: la
- *    FK no mira el estado) con un mensaje accionable. `PlanTemplate.serviceId`
- *    es SET NULL: una plantilla no bloquea y queda sin servicio.
+ *  - `deleteService`: BC4 (§A-7, C-ARC6, [ARC-SVC1]/[ARC-SVC12]) — «Eliminar» ARCHIVA: ya no hay DELETE, así que ni la
+ *    FK RESTRICT de `TreatmentProgram.serviceId` ni el SET NULL de `PlanTemplate.serviceId` entran en juego. Un
+ *    servicio con planes (vivos, archivados o cancelados) se archiva igual y la fila queda; una plantilla conserva su
+ *    servicio (D-ARC-7: lo existente lo sigue usando). Antes (S13) la guarda rechazaba con «planes de tratamiento».
  *  - Enmienda EV0 literal: "**S13**: disciplina del servicio solo con `planes`
  *    (UI y server)." → `createService`/`updateService` rechazan `discipline`
  *    no nula sin el módulo `planes` (consultorio General). Limpiarla (null) se
@@ -58,29 +56,29 @@ describe.skipIf(!RUN)("S13 · servicios: disciplina con `planes` y guarda de bor
 
   // ── deleteService ────────────────────────────────────────────────────────
 
-  it("[P2-S13] deleteService con planes o plantillas → mensaje claro, no P2003", async () => {
+  // BC4 (§A-7, [ARC-SVC1]/[ARC-SVC12]): los 4 casos de S13 se mantienen con el contrato nuevo: «Eliminar» archiva.
+  const archivedAtOf = async (id: string) => (await db.service.findUniqueOrThrow({ where: { id } })).archivedAt;
+
+  it("[P2-S13] deleteService con planes → se ARCHIVA (BC4), la fila queda y no hay P2003", async () => {
     const serviceId = await addService(db, K, { name: `Con plan ${uniqueSuffix()}` });
     await createPlan(db, K, { sessions: 1, data: { serviceId } });
     asUser(K.userId);
-    const r = await deleteService(serviceId);
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/planes de tratamiento/);
-    expect(await db.service.findUnique({ where: { id: serviceId } })).not.toBeNull();
+    expect(await deleteService(serviceId)).toEqual({ ok: true, data: undefined });
+    expect(await archivedAtOf(serviceId)).toBeInstanceOf(Date);
   });
 
-  it("un plan archivado/cancelado también bloquea (la FK no mira el estado)", async () => {
+  it("un plan archivado/cancelado tampoco bloquea: se archiva y la fila queda (BC4)", async () => {
     const serviceId = await addService(db, K, { name: `Plan archivado ${uniqueSuffix()}` });
     await createPlan(db, K, {
       sessions: 1,
       data: { serviceId, status: "CANCELLED", archivedAt: new Date() },
     });
     asUser(K.userId);
-    const r = await deleteService(serviceId);
-    expect(r.ok).toBe(false);
-    expect(await db.service.findUnique({ where: { id: serviceId } })).not.toBeNull();
+    expect(await deleteService(serviceId)).toEqual({ ok: true, data: undefined });
+    expect(await archivedAtOf(serviceId)).toBeInstanceOf(Date);
   });
 
-  it("solo una plantilla → se borra y la plantilla queda sin servicio (SET NULL)", async () => {
+  it("solo una plantilla → se archiva y la plantilla CONSERVA su servicio (sin SET NULL: no hay borrado)", async () => {
     const serviceId = await addService(db, K, { name: `Con plantilla ${uniqueSuffix()}` });
     const tpl = await db.planTemplate.create({
       data: {
@@ -92,17 +90,17 @@ describe.skipIf(!RUN)("S13 · servicios: disciplina con `planes` y guarda de bor
       },
     });
     asUser(K.userId);
-    const r = await deleteService(serviceId);
-    expect(r).toEqual({ ok: true, data: undefined });
-    expect(await db.service.findUnique({ where: { id: serviceId } })).toBeNull();
-    expect((await db.planTemplate.findUniqueOrThrow({ where: { id: tpl.id } })).serviceId).toBeNull();
+    expect(await deleteService(serviceId)).toEqual({ ok: true, data: undefined });
+    expect(await archivedAtOf(serviceId)).toBeInstanceOf(Date);
+    expect((await db.planTemplate.findUniqueOrThrow({ where: { id: tpl.id } })).serviceId).toBe(serviceId);
   });
 
-  it("control: servicio sin turnos ni planes se borra", async () => {
+  it("control: servicio sin turnos ni planes se archiva (la fila queda)", async () => {
     const serviceId = await addService(db, K, { name: `Libre ${uniqueSuffix()}` });
     asUser(K.userId);
     expect((await deleteService(serviceId)).ok).toBe(true);
-    expect(await db.service.findUnique({ where: { id: serviceId } })).toBeNull();
+    expect(await db.service.findUnique({ where: { id: serviceId } })).not.toBeNull();
+    expect(await archivedAtOf(serviceId)).toBeInstanceOf(Date);
   });
 
   // ── disciplina con/sin `planes` ───────────────────────────────────────────

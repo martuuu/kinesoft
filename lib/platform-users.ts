@@ -16,6 +16,8 @@
  *  - Deshabilitar/habilitar: `UserProfile.disabledAt` es lo que corta el acceso en la app (`getSessionBlock`,
  *    `requirePlatformAdmin`); el ban de Auth además impide renovar el token y loguearse. Base primero (es la verdad
  *    de la app) y Auth después: si Auth falla, el resultado lo dice (`authSynced: false`) y reintentar es seguro.
+ *    BC4 (C-ARC11): una cuenta ARCHIVADA no se habilita acá (copy «Restaurala desde Cuentas archivadas»); la restaura
+ *    `restorePortalAccount` (C-ARC8). Habilitar corta la custodia de su HC donde atiende (HCR-ZF1-H1).
  *  - Dar/quitar superadmin: con confirmación tipeada del email hasta que BO4 traiga MFA.
  *  - «Nunca el último superadmin»: las filas de superadmins se bloquean (`FOR UPDATE`) antes de contar, así dos
  *    superadmins que se deshabilitan mutuamente a la vez no dejan la plataforma sin nadie (el segundo espera y ve 1).
@@ -49,6 +51,9 @@ import { emailEqualsFilter, normalizeEmail } from "@/lib/email-match";
 import { isClinicalMember } from "@/lib/roles";
 import { provisionPractitionerAgenda } from "@/lib/agenda-defaults";
 import { closeRevenueSharesForPractitionerInTx } from "@/lib/revenue-share-internal";
+import { endCustodyOfReturningAuthorInTx } from "@/lib/clinical-grants-internal";
+import { restorePatientAccount } from "@/lib/patient-account-archive-internal";
+import { ARCHIVE_COPY } from "@/lib/archive-types";
 import { tags } from "@/lib/cache-tags";
 import { logger } from "@/lib/logger";
 import {
@@ -196,8 +201,14 @@ export async function setPlatformUserDisabled(raw: unknown): Promise<ActionResul
   const res = await failAsResult(async () => {
     const changed = await prismaService.$transaction(async (tx) => {
       const activeAdmins = await lockAdminsAndTarget(tx, userId);
-      const target = await tx.userProfile.findUnique({ where: { id: userId }, select: { isPlatformAdmin: true, disabledAt: true } });
+      const target = await tx.userProfile.findUnique({
+        where: { id: userId },
+        select: { isPlatformAdmin: true, disabledAt: true, archivedAt: true },
+      });
       if (!target) throw new PlatformUserError(NOT_FOUND);
+      // BC4 (C-ARC11): una cuenta ARCHIVADA no se habilita sola (el UPDATE daría el 23514 de `UserProfile_archived_check`):
+      // se restaura con «Restaurar cuenta», que además devuelve domicilios y vínculos y desbanea.
+      if (!disabled && target.archivedAt) throw new PlatformUserError(ARCHIVE_COPY.accountRestoreFirst);
       if (disabled) {
         const block = disableBlockReason({
           actorId: actor.userId,
@@ -219,6 +230,18 @@ export async function setPlatformUserDisabled(raw: unknown): Promise<ActionResul
       if (disabled) {
         const pracs = await tx.practitioner.findMany({ where: { userId }, select: { id: true, tenantId: true }, orderBy: { tenantId: "asc" } });
         for (const p of pracs) await closeRevenueSharesForPractitionerInTx(tx, p.tenantId, p.id, actor.userId, "user.disable");
+      } else {
+        // BC4 (C-ARC11, cierra HCR-ZF1-H1): habilitarla es «vuelve a atender» en cada consultorio donde atiende (membresía
+        // aceptada, viva, sin suspender y clínica): su HC deja de estar en custodia (CUSTODY_ENDED, `hc.revoke`), como al
+        // reactivar desde el equipo. Sin esto, el custodio seguía con un grant vivo (datos `full`) sobre un colega activo.
+        const attends = await tx.membership.findMany({
+          where: { userId, acceptedAt: { not: null }, disabledAt: null, archivedAt: null },
+          select: { tenantId: true, role: true, clinical: true },
+          orderBy: { tenantId: "asc" },
+        });
+        for (const m of attends) {
+          if (isClinicalMember(m)) await endCustodyOfReturningAuthorInTx(tx, { tenantId: m.tenantId, userId, actorUserId: actor.userId });
+        }
       }
       await auditPlatformGlobalInTx(tx, {
         actor: refOf(actor),
@@ -244,6 +267,41 @@ export async function setPlatformUserDisabled(raw: unknown): Promise<ActionResul
   // DIR-Z (revisor A, M2): el snapshot del directorio excluye a los deshabilitados; purgarlo ya.
   revalidateTag(tags.directory());
   return { ok: true, data: { changed: res.data, authSynced } };
+}
+
+// ── Restaurar una cuenta de paciente archivada (BC4, C-ARC8) ──────────────────
+
+const RestorePortalAccountInput = z.object({ userId: Id }).strict();
+
+/**
+ * BC4 (C-ARC8, D-ARC-14): «Eliminar mi cuenta» archiva la cuenta del portal y SOLO Plataforma la restaura, a pedido (el
+ * formulario de privacidad). Mismo gate que deshabilitar/habilitar (`user.disable`, riesgo alto: step-up). Limpia la
+ * cuenta, devuelve los domicilios que se fueron con ella, re-vincula las fichas que puede (`skipped` = las que no: otra
+ * ficha de la cuenta ya vinculada en ese consultorio, o la ficha archivada) y desbanea, todo en
+ * `restorePatientAccount`; el `PlatformAuditEvent` va en la MISMA tx (hook `inTx`). Payload solo con conteos.
+ */
+export async function restorePortalAccount(raw: unknown): Promise<ActionResult<{ relinked: number; skipped: number }>> {
+  const actor = await requirePlatformAdmin("user.disable");
+  const parsed = RestorePortalAccountInput.safeParse(raw);
+  if (!parsed.success) return INVALID;
+  const { userId } = parsed.data;
+  const r = await restorePatientAccount(userId, {
+    actorId: actor.userId,
+    inTx: (tx, out) =>
+      auditPlatformGlobalInTx(tx, {
+        actor: refOf(actor),
+        action: "platform.user.portal_restore",
+        entity: "UserProfile",
+        entityId: userId,
+        targetUserId: userId,
+        payload: { relinked: out.relinked, skipped: out.skipped },
+      }),
+  });
+  if (r.ok) {
+    revalidatePath("/plataforma", "layout");
+    revalidateTag(tags.directory());
+  }
+  return r;
 }
 
 // ── Dar / quitar superadmin ───────────────────────────────────────────────────

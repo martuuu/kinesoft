@@ -14,7 +14,9 @@ export async function listInsurersInTx(
   opts: { onlyActive?: boolean } = {}
 ): Promise<InsurerRow[]> {
   const rows = await tx.insurer.findMany({
-    where: { tenantId, ...(opts.onlyActive ? { active: true } : {}) },
+    // BC4 (C-ARC4 (b), D-ARC-8): las ARCHIVADAS no se listan (están en Configuración › Archivados); las `active=false`
+    // de antes siguen como «Inactivas». Con `onlyActive` el filtro sobra (archivada ⇒ inactiva, CHECK) pero es gratis.
+    where: { tenantId, archivedAt: null, ...(opts.onlyActive ? { active: true } : {}) },
     orderBy: [{ active: "desc" }, { name: "asc" }],
     include: {
       _count: { select: { coverages: true } },

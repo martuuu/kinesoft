@@ -284,7 +284,9 @@ describe.skipIf(!RUN)("[EV1-E2] Configuración en solo lectura → { ok:false, e
       if (ex.ok) {
         expect(await db.scheduleException.count({ where: { id: ex.data.id, tenantId: A.tenantId } })).toBe(1);
         expect(await deleteException(ex.data.id)).toMatchObject({ ok: true });
-        expect(await db.scheduleException.count({ where: { id: ex.data.id } })).toBe(0);
+        // BC4 (C-ARC6): «Eliminar» archiva (soporte sigue pudiendo por `deleteException`, que está en la allowlist).
+        expect(await db.scheduleException.count({ where: { id: ex.data.id, archivedAt: null } })).toBe(0);
+        expect(await db.scheduleException.count({ where: { id: ex.data.id } })).toBe(1);
       }
 
       const name = `Consultorio soporte ${uniqueSuffix()}`;

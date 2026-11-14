@@ -358,8 +358,11 @@ describe.skipIf(!RUN)("[BO2-B] equipo de un consultorio desde /plataforma", () =
     await expectPlatformAudit("platform.membership.reactivate", mem.id);
 
     expect(await platformRemoveMember({ tenantId: T.tenantId, membershipId: mem.id })).toEqual({ ok: true, data: undefined });
-    expect(await db.membership.count({ where: { id: mem.id } })).toBe(0);
-    await expectPlatformAudit("platform.membership.remove", mem.id);
+    // BC4 (C-ARC11): Plataforma también ARCHIVA (la fila queda, con quién la archivó) y audita `.archive`.
+    const archived = await db.membership.findUniqueOrThrow({ where: { id: mem.id } });
+    expect(archived.archivedAt).toBeInstanceOf(Date);
+    expect(archived.archivedByUserId).toBe(superadminId);
+    await expectPlatformAudit("platform.membership.archive", mem.id);
   });
 
   it("quitar se frena con conteo si atiende pacientes (mismas reglas que Configuración)", async () => {

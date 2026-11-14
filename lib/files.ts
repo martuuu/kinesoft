@@ -10,8 +10,9 @@
  *    is disabled, but the table flow (list / add metadata / delete) is
  *    exercised end-to-end so the UI can be developed without S3.
  *
- * The DB row is the source of truth for visibility; deleting the row
- * also removes the underlying object.
+ * The DB row is the source of truth for visibility. BC4 (C-ARC9): ya no se
+ * borra nada en duro: «Archivar» estampa `archivedAt` en la fila y el objeto
+ * queda en el bucket, sin URL firmada, hasta restaurarlo (ver más abajo).
  *
  * Acceso (A2b-S-vis, 30-sep): los archivos son HC (estudios, derivaciones,
  * consentimientos). Antes solo se chequeaba el tenant, así que un profesional
@@ -38,13 +39,23 @@
  *   - subir: `clinicalWriteError` (escribir HC PROPIA: `full` + profesional del actor) y el autor es ese profesional.
  *     La Secretaria, Facturación, el Titular sin agenda y soporte siguen sin subir (C-HCR10). El autor NO se cambia
  *     nunca después del alta (W0-REV-1; lo vigila `tests/unit/hcr-author-immutable.test.ts`);
- *   - borrar: solo el autor o su custodio (como anular una ficha, EV2-D15); con un grant FILE (vivo o revocado: los
- *     grants no se borran nunca) la FK RESTRICT `ClinicalAccessGrant_file_fkey` lo impide → «Se compartió: queda en
- *     la HC» (D-HCR-7). Ese chequeo va ANTES de tocar Storage: si no, se borraba el objeto y la fila quedaba colgada.
+ *   - borrar: solo el autor o su custodio (como anular una ficha, EV2-D15). Hasta BC4, con un grant FILE la FK RESTRICT
+ *     lo impedía («Se compartió: queda en la HC», D-HCR-7).
+ *
+ * BC4 W2 · ARC-FILE (M34, ADR-050; `wip-20/bc-design-arc.md` §A-6, C-ARC4 (c), C-ARC6 (4), C-ARC7, C-ARC9):
+ *   - «Eliminar» pasa a ser ARCHIVAR (`archivePatientFile`): un UPDATE con CAS (`archivedAt IS NULL`) + audit
+ *     `patientFile.archive` con solo `{ patientId }` en la misma tx. NO toca Storage: el `deleteMany` viejo borraba
+ *     primero el objeto y, si el DELETE fallaba (FK de un grant, solo lectura, carrera), quedaba la fila sin estudio.
+ *     Mismo gate que el borrado (autor o custodio, `patientFileGateInTx` de `lib/archived/patient-file.ts`, que es
+ *     también el de restaurar). `deletePatientFile` delega y queda `@deprecated` hasta ZF1;
+ *   - uno COMPARTIDO se archiva (D-HCR-7 resuelto, D-ARC-5): los grants FILE quedan vivos, pero cada lector de acá
+ *     filtra `archivedAt IS NULL`, así que ni el destinatario ni el autor lo ven ni lo bajan hasta que se restaura;
+ *   - archivado = no se descarga (`getDownloadUrl` → «Archivo no encontrado.», sin firmar ni auditar, D-ARC-6);
+ *   - `storageRemove` del bucket queda solo en el rollback del alta y en `discardObject` (`[ARC-G4b]`).
  */
 import { revalidatePath } from "next/cache";
 import { randomBytes } from "node:crypto";
-import { Prisma, PatientFileCategory } from "@prisma/client";
+import { PatientFileCategory } from "@prisma/client";
 import { runWithRls } from "@/lib/rls";
 import { getActor, writableError } from "@/lib/session";
 import { auditInTx, auditSecurityEvent } from "@/lib/audit";
@@ -64,8 +75,16 @@ import { patientAccessFor } from "@/lib/visibility";
 import { clinicalWriteError } from "@/lib/patient-access-internal";
 import { fileVisibleSql, loadClinicalScope } from "@/lib/clinical-visibility-internal";
 import { displayMemberName } from "@/lib/display-name";
-import { clinicalVisible, isCustodianOf } from "@/lib/clinical-visibility-logic";
-import type { ClinicalScope } from "@/lib/clinical-visibility-types";
+// ORDEN A PROPÓSITO (ARC-FILE-H1): el núcleo ANTES que el área. `lib/archive-internal.ts` importa el área para `AREAS`
+// y el área importa del núcleo; si el área entrara primero, `AREAS` se armaría con `patientFileArea` sin inicializar.
+import { archiveStamp, auditArchiveInTx } from "@/lib/archive-internal";
+import {
+  listArchivedFilesOfPatientInTx,
+  patientFileGateInTx,
+  patientFileManageable,
+  patientFileVisible,
+} from "@/lib/archived/patient-file";
+import { ARCHIVE_COPY, type ArchiveDone, type ArchivedRow } from "@/lib/archive-types";
 import { headMatchesMime } from "@/lib/file-sniff";
 import { rateLimit } from "@/lib/rate-limit";
 import { makePatientFileUploadToken, readPatientFileUploadToken } from "@/lib/patient-file-upload-token";
@@ -130,10 +149,11 @@ async function hasFullAccess(actor: Actor, patientId: string, tx: DbClient) {
   return (await patientAccessFor(actor, patientId, tx)) === "full";
 }
 
-type FileAuthorRef = { id: string; patientId: string; authorPractitionerId: string | null };
-
 /** Fila de `listPatientFiles` (una sentencia: archivo + nombre del autor + «ya compartido»). */
-type ListedFileRow = FileAuthorRef & {
+type ListedFileRow = {
+  id: string;
+  patientId: string;
+  authorPractitionerId: string | null;
   name: string;
   mime: string;
   sizeBytes: number;
@@ -146,34 +166,12 @@ type ListedFileRow = FileAuthorRef & {
   shared: boolean;
 };
 
-/** C-HCR2: el archivo se ve si el resolver lo deja (autor ∈ autores visibles del paciente ∨ grant FILE sobre él). */
-function fileVisible(scope: ClinicalScope, f: FileAuthorRef): boolean {
-  return clinicalVisible(scope, { kind: "file", patientId: f.patientId, fileId: f.id, authorPractitionerId: f.authorPractitionerId });
-}
-
-/**
- * Borrar (y, en W3, compartir) = el autor o su custodio (C-HCR5, C-HCR7). Un AUTHOR o un grant FILE hacia mí solo deja
- * LEER (PA-4). Sin autor (PA-13) nadie lo ve ni lo borra en la app.
- */
-function fileManageable(scope: ClinicalScope, f: FileAuthorRef): boolean {
-  if (!fileVisible(scope, f) || !f.authorPractitionerId) return false;
-  return f.authorPractitionerId === scope.viewerPractitionerId || isCustodianOf(scope, f.patientId, f.authorPractitionerId);
-}
-
-/** Carrera «compartir ↔ borrar»: el grant FILE entró entre el chequeo y el DELETE (23503 de la FK RESTRICT → P2003). */
-function isSharedFileFkError(e: unknown): boolean {
-  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== "P2003") return false;
-  const field = String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message);
-  return /ClinicalAccessGrant/.test(field) || field.includes("fileId");
-}
-
 const NO_ACCESS = "No tenés acceso completo a este paciente.";
 // BC2 (C-HCR2/C-HCR3): un archivo que el resolver no deja ver responde igual que uno que no existe (ni nombre ni autor).
 const FILE_NOT_FOUND = "Archivo no encontrado.";
-// BC2: borrar es del autor o su custodio (como anular una ficha ajena, EV2-D15); con un grant solo se lee (PA-4).
-const NOT_FILE_AUTHOR = "Solo puede borrar este archivo el profesional que lo cargó.";
-// D-HCR-7 (literal): un archivo compartido no se borra en duro (FK RESTRICT del grant FILE); Archivados lo resolverá.
-const FILE_SHARED_KEEP = "Se compartió: queda en la HC.";
+// BC2: gestionar es del autor o su custodio (como anular una ficha ajena, EV2-D15); con un grant solo se lee (PA-4).
+// BC4: «borrar» pasó a «archivar» (el compartido ya no se rechaza: D-HCR-7 resuelto por D-ARC-5).
+const NOT_FILE_AUTHOR = "Solo puede archivar este archivo el profesional que lo cargó.";
 const TOO_BIG = "El archivo no puede superar 25 MB.";
 const BAD_TYPE = "Tipo de archivo no permitido.";
 // T4-Z (revisor b): «no es lo que dice ser» no le decía al profesional qué pasó ni si se subió algo.
@@ -198,7 +196,9 @@ export async function listPatientFiles(patientId: string): Promise<PatientFileRo
     // sentencia. Con Prisma (`include: { author: { user } }`) eran +2 sentencias por request (sin `relationJoins`) y
     // C-HCR3 / `[HCR-R-FILE6]` permiten solo la del scope. `fileVisibleSql` es el espejo de `fileVisibleWhere`
     // (paridad `[HCR-P1]`). El nombre solo si el autor sigue siendo miembro (mismo criterio que los resúmenes por autor).
-    // `shared` cuenta también los grants REVOCADOS: la FK RESTRICT frena el borrado igual.
+    // `shared` cuenta también los grants REVOCADOS (D-HCR-7: «ya compartido» no se olvida).
+    // BC4 (C-ARC4 (c)): los archivados no salen, ni para el autor ni para el destinatario de un grant FILE (el grant
+    // sigue vivo: al restaurar lo vuelve a ver). Los del autor/custodio están en `listArchivedPatientFiles`.
     const files = await tx.$queryRaw<ListedFileRow[]>`
       SELECT f."id", f."patientId", f."name", f."mime", f."sizeBytes", f."category"::text AS "category",
              f."description", f."createdAt", f."storageKey", f."authorPractitionerId",
@@ -209,7 +209,7 @@ export async function listPatientFiles(patientId: string): Promise<PatientFileRo
         LEFT JOIN "Practitioner" pr ON pr."id" = f."authorPractitionerId" AND pr."tenantId" = f."tenantId"
         LEFT JOIN "Membership" m ON m."userId" = pr."userId" AND m."tenantId" = f."tenantId"
         LEFT JOIN "UserProfile" u ON u."id" = m."userId"
-       WHERE f."tenantId" = ${actor.tenantId} AND f."patientId" = ${patientId}
+       WHERE f."tenantId" = ${actor.tenantId} AND f."patientId" = ${patientId} AND f."archivedAt" IS NULL
          AND ${fileVisibleSql(scope, "f")}
        ORDER BY f."createdAt" DESC, f."id" DESC`;
     return { scope, files };
@@ -225,7 +225,8 @@ export async function listPatientFiles(patientId: string): Promise<PatientFileRo
     description: r.description,
     createdAt: r.createdAt,
     hasDownload: haveStorage && !r.storageKey.startsWith("stub:"),
-    canDelete: fileManageable(out.scope, r),
+    // BC4: «puede archivarlo» (el campo conserva el nombre de BC2; la UI de W3 dice «Archivar»).
+    canDelete: patientFileManageable(out.scope, r),
     authorPractitionerId: r.authorPractitionerId,
     authorName: r.authorPractitionerId && r.authorIsMember ? displayMemberName(r.authorFullName) : null,
     mine: r.authorPractitionerId !== null && r.authorPractitionerId === out.scope.viewerPractitionerId,
@@ -326,82 +327,89 @@ export async function uploadPatientFile(
   return { ok: true, data: { id: row.id } };
 }
 
-export async function deletePatientFile(id: string): Promise<ActionResult> {
+/**
+ * BC4 (C-ARC9, D-ARC-6): «Archivar» un archivo del paciente. Un UPDATE con CAS (`archivedAt IS NULL`) y el audit
+ * `patientFile.archive` (solo `{ patientId }`: nunca el nombre del archivo, C-ARC7) en la MISMA tx. No toca Storage: el
+ * objeto queda en el bucket, sin URL firmada, hasta restaurarlo (`restoreArchived({ kind: "patientFile", id })`).
+ * Mismo gate que el borrado de BC2: autor o custodio (`patientFileGateInTx`); un grant FILE hacia mí solo deja leer.
+ * Un archivo compartido SE archiva (D-ARC-5): los grants quedan vivos e invisibles mientras esté archivado.
+ * Devuelve `ArchiveDone` para el [Deshacer] del toast (W3).
+ */
+export async function archivePatientFile(id: string): Promise<ActionResult<ArchiveDone>> {
   const actor = await getActor();
-  // BO-Z (A1): sin este corte, en solo lectura (enforce) se borraba el objeto de Storage (service role, fuera de
-  // la tx) y DESPUÉS la tx del `deleteMany` fallaba por read-only: la fila quedaba apuntando a un estudio que ya
-  // no existe. Pérdida de datos clínicos. El corte va antes de tocar Storage.
   const readOnly = writableError(actor);
   if (readOnly) return { ok: false, error: readOnly };
-  const found = await runWithRls(actor.tenantId, async (tx) => {
+  if (typeof id !== "string" || id.length === 0 || id.length > 64) return { ok: false, error: FILE_NOT_FOUND };
+  const out = await runWithRls(actor.tenantId, async (tx): Promise<ActionResult<ArchiveDone> & { patientId?: string }> => {
     const row = await tx.patientFile.findFirst({
       where: { id, tenantId: actor.tenantId },
+      select: { id: true, patientId: true, authorPractitionerId: true, archivedAt: true },
     });
-    if (!row) return { kind: "notfound" as const };
-    if (!(await hasFullAccess(actor, row.patientId, tx))) return { kind: "basic" as const };
-    // BC2 (R19): lo que el resolver no deja ver es «no encontrado»; verlo por un grant no alcanza para borrarlo.
-    const scope = await loadClinicalScope(tx, actor, [row.patientId]);
-    if (!fileVisible(scope, row)) return { kind: "notfound" as const };
-    if (!fileManageable(scope, row)) return { kind: "notauthor" as const };
-    // D-HCR-7 / C-HCR4: integridad, cuenta TODO grant FILE (vivo o revocado: no se borran nunca y la FK RESTRICT los
-    // ve a todos) y responde con copy genérico, sin destinatarios. ANTES de Storage: si no, el objeto se borraba y el
-    // DELETE de la fila lo frenaba la FK (estudio perdido, fila colgada).
-    const grants = await tx.clinicalAccessGrant.count({ where: { tenantId: actor.tenantId, fileId: row.id } });
-    if (grants > 0) return { kind: "shared" as const };
-    return { kind: "ok" as const, row };
+    if (!row) return { ok: false, error: FILE_NOT_FOUND };
+    const gate = await patientFileGateInTx(tx, actor, row);
+    if (gate === "basic") return { ok: false, error: NO_ACCESS };
+    if (gate === "notfound") return { ok: false, error: FILE_NOT_FOUND };
+    if (gate === "notauthor") return { ok: false, error: NOT_FILE_AUTHOR };
+    if (row.archivedAt) return { ok: false, error: ARCHIVE_COPY.alreadyArchived };
+    const stamp = archiveStamp(actor);
+    const r = await tx.patientFile.updateMany({
+      where: { id: row.id, tenantId: actor.tenantId, archivedAt: null },
+      data: stamp,
+    });
+    // Doble clic / dos pestañas: el CAS deja ganar a uno solo; el otro ve que ya estaba.
+    if (r.count !== 1) return { ok: false, error: ARCHIVE_COPY.alreadyArchived };
+    await auditArchiveInTx(tx, {
+      tenantId: actor.tenantId,
+      actorId: actor.userId,
+      kind: "patientFile",
+      id: row.id,
+      action: "archive",
+      payload: { patientId: row.patientId },
+    });
+    return { ok: true, data: { kind: "patientFile", id: row.id, archivedAt: stamp.archivedAt.toISOString() }, patientId: row.patientId };
   });
-  if (found.kind === "notfound") return { ok: false, error: FILE_NOT_FOUND };
-  if (found.kind === "basic") return { ok: false, error: NO_ACCESS };
-  if (found.kind === "notauthor") return { ok: false, error: NOT_FILE_AUTHOR };
-  if (found.kind === "shared") return { ok: false, error: FILE_SHARED_KEEP };
-  const row = found.row;
+  if (!out.ok) return out;
+  revalidatePath(`/pacientes/${out.patientId}`);
+  return { ok: true, data: out.data };
+}
 
-  if (storageEnabled() && !row.storageKey.startsWith("stub:")) {
-    // supabase-js no tira: antes el error se ignoraba y se borraba la fila,
-    // dejando el objeto (PHI) huérfano en el bucket sin forma de encontrarlo.
-    // Si el storage falla, no se toca la fila y el usuario reintenta.
-    const rm = await storageRemove(BUCKET, [row.storageKey]);
-    if (!rm.ok) return { ok: false, error: "No pudimos borrar el archivo. Probá de nuevo." };
-  }
+/**
+ * @deprecated BC4: usar `archivePatientFile`. Queda hasta ZF1 (C-ARC6 (5)) para la UI vieja; archiva, nunca borra:
+ * ni la fila ni el objeto de Storage (ni el audit `patientFile.delete` con el nombre del archivo).
+ */
+export async function deletePatientFile(id: string): Promise<ActionResult> {
+  const r = await archivePatientFile(id);
+  return r.ok ? { ok: true, data: undefined } : r;
+}
 
-  // PL-A (seguridad): borrar un adjunto (PHI) se audita en la tx del delete de la fila.
-  try {
-    await runWithRls(actor.tenantId, async (tx) => {
-      await tx.patientFile.deleteMany({ where: { id, tenantId: actor.tenantId } });
-      await auditInTx(tx, {
-        tenantId: actor.tenantId,
-        actorId: actor.userId ?? undefined,
-        action: "patientFile.delete",
-        entity: "PatientFile",
-        entityId: id,
-        payload: { name: row.name, patientId: row.patientId },
-      });
-    });
-  } catch (e) {
-    // Carrera: lo compartieron entre el chequeo y el DELETE. La FK RESTRICT frena el borrado (la fila queda: D-HCR-7);
-    // si ya se había borrado el objeto de Storage queda la fila sin objeto, que se reporta (solo ids) para revisarla.
-    if (isSharedFileFkError(e)) {
-      reportError("patient_file.delete_shared_race", e, { fileId: id });
-      return { ok: false, error: FILE_SHARED_KEEP };
-    }
-    throw e;
-  }
-  revalidatePath(`/pacientes/${row.patientId}`);
-  return { ok: true, data: undefined };
+/**
+ * C-ARC3: los archivados de ESTE paciente que el actor gestiona (autor o custodio), para «Archivados (n)» al pie de
+ * Archivos del perfil, con [Restaurar] (`restoreArchived({ kind: "patientFile", id, expectedArchivedAt: archivedAt })`).
+ * Mismo gate de datos que `listPatientFiles` (sin `full` → lista vacía); el Titular no ve los ajenos (C-HCR2).
+ */
+export async function listArchivedPatientFiles(patientId: string): Promise<ArchivedRow[]> {
+  const actor = await getActor();
+  if (typeof patientId !== "string" || patientId.length === 0 || patientId.length > 64) return [];
+  return runWithRls(actor.tenantId, async (tx) => {
+    if (!(await hasFullAccess(actor, patientId, tx))) return [];
+    const scope = await loadClinicalScope(tx, actor, [patientId]);
+    return listArchivedFilesOfPatientInTx(tx, actor, scope, patientId);
+  });
 }
 
 /** Server-side signed download URL — short-lived (10 min). */
 export async function getDownloadUrl(id: string): Promise<ActionResult<{ url: string }>> {
   const actor = await getActor();
   const found = await runWithRls(actor.tenantId, async (tx) => {
+    // BC4 (C-ARC9, D-ARC-6): un archivado no se descarga hasta restaurarlo: «no encontrado», sin firmar ni auditar.
     const row = await tx.patientFile.findFirst({
-      where: { id, tenantId: actor.tenantId },
+      where: { id, tenantId: actor.tenantId, archivedAt: null },
     });
     if (!row) return { kind: "notfound" as const };
     if (!(await hasFullAccess(actor, row.patientId, tx))) return { kind: "basic" as const };
     // BC2 (R18): sin el resolver no hay link (ni audit de descarga): lo que no se ve es «no encontrado».
     const scope = await loadClinicalScope(tx, actor, [row.patientId]);
-    if (!fileVisible(scope, row)) return { kind: "notfound" as const };
+    if (!patientFileVisible(scope, row)) return { kind: "notfound" as const };
     return { kind: "ok" as const, row };
   });
   if (found.kind === "notfound") return { ok: false, error: FILE_NOT_FOUND };

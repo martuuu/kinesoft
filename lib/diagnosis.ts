@@ -110,7 +110,10 @@ export async function loadCatalog(): Promise<CatalogDTO> {
           // conditions. Custom rows have no anatomy/tag/exercise
           // links but still show up as pickable confirmed diagnoses
           // in the Diagnóstico door (S23, editor de planes).
+          // BC4: sin las custom archivadas (la global nunca lo está, CHECK de M34). El caché se invalida con el tag
+          // `catalog` al archivar o restaurar.
           where: {
+            archivedAt: null,
             OR: [{ tenantId: null }, { tenantId: actor.tenantId }],
           },
           include: {

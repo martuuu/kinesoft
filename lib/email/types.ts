@@ -73,7 +73,9 @@ export type EmailKind =
   | "portal_code"
   // BC3 (C-AUS8, AUS-MAIL): al PACIENTE, el cargo por ausencia (con o sin link de MP). Sin PHI: horario del turno, tipo
   // del cargo y centavos; nunca servicio, profesional, diagnóstico ni nombre.
-  | "booking_fee_patient";
+  | "booking_fee_patient"
+  // BC4 (C-ARC8): al paciente, «Diste de baja tu cuenta». Sin consultorios ni fichas.
+  | "portal_account_archived";
 
 /**
  * Por dónde salió (o no) un mail:

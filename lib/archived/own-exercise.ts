@@ -1,19 +1,91 @@
 /**
- * BC4 W1 · ARC-K · ESQUELETO del área «ownExercise» de Archivados (`wip-20/bc-design-arc.md` C-ARC1, §E). En W2 lo
- * reemplaza ENTERO su dueño (ARC-CAT) manteniendo el nombre del export (`ownExerciseArea`), que es lo que importa el
- * dispatcher `AREAS` de `lib/archive-internal.ts`.
+ * BC4 W2 · ARC-CAT · área «ownExercise» de Archivados: los ejercicios PROPIOS del consultorio (`Exercise` con
+ * `tenantId`) que archivó `archiveOwnExercise` (`lib/exercises.ts`). Hasta BC4 no había restaurar (§0.2). C-ARC1/2/7.
  *
- * Mientras tanto no cuenta, no lista y no restaura nada: `countSql` es un `SELECT 0` (el resumen sigue siendo UNA
- * sentencia), `listInTx` devuelve `[]` sin tocar la base y `restore` responde `ARCHIVE_COPY.pending` (nunca un 500).
- * Qué tiene que hacer cada método: la interfaz `ArchiveArea` de `lib/archive-types.ts` (modelo: `Exercise`).
+ * - Gate (C-ARC2 = el de `archiveOwnExercise`, `ownExerciseGateError`): módulo `ejercicios` + `canEditOwnExercises`
+ *   (Titular o Profesional; no mira autor: cualquiera de los dos archiva y restaura los del consultorio). Soporte (sin
+ *   membresía) nunca. `restore` lo re-chequea con la membresía del actor (0 sentencias) y ata la fila al tenant: un
+ *   global de Plataforma (`tenantId` NULL) nunca matchea.
+ * - Restaurar = CAS sobre `archivedAt` + `restoreStamp` + `exercise.restore` (ARCHIVE_AUDIT: ownExercise audita como
+ *   `exercise.*`, lo que ya escribía `archiveOwnExercise`). Sin únicos que choquen (el slug es global y no cambia).
+ * - Lo usa también `restoreOwnExercise` (vía `restoreArchivedFor`): un solo restaurar.
  */
 import "server-only";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { Prisma } from "@prisma/client";
-import { ARCHIVE_COPY, type ArchiveArea } from "@/lib/archive-types";
+import { getMemberAccess } from "@/lib/authz";
+import { tags as cacheTags } from "@/lib/cache-tags";
+import { canEditOwnExercises } from "@/lib/exercises-types";
+import { runWithRls } from "@/lib/rls";
+import { ForbiddenError } from "@/lib/session";
+import { modulesFor } from "@/lib/tenant-modules";
+import { ARCHIVE_COPY, type ArchiveArea, type ArchivedRow } from "@/lib/archive-types";
+import { archivePageSql, auditArchiveInTx, restoreStamp } from "@/lib/archive-internal";
+
+type Row = { id: string; name: string; archivedAt: Date; byName: string | null };
 
 export const ownExerciseArea: ArchiveArea<"ownExercise"> = {
   kind: "ownExercise",
-  countSql: () => Prisma.sql`SELECT 0`,
-  listInTx: async () => [],
-  restore: async () => ({ ok: false, error: ARCHIVE_COPY.pending }),
+
+  countSql: (ctx) =>
+    Prisma.sql`SELECT count(*) FROM "Exercise" e WHERE e."tenantId" = ${ctx.tenantId} AND e."archivedAt" IS NOT NULL`,
+
+  async listInTx(tx, ctx, page) {
+    const rows = await tx.$queryRaw<Row[]>`
+      SELECT e.id, e.name, e."archivedAt", u."fullName" AS "byName"
+      FROM "Exercise" e LEFT JOIN "UserProfile" u ON u.id = e."archivedByUserId"
+      WHERE e."tenantId" = ${ctx.tenantId} AND e."archivedAt" IS NOT NULL
+      ${archivePageSql({ alias: "e" }, page)}`;
+    return rows.map(
+      (r): ArchivedRow => ({
+        kind: "ownExercise",
+        id: r.id,
+        title: r.name,
+        subtitle: null,
+        archivedAt: r.archivedAt.toISOString(),
+        archivedByName: r.byName,
+        canRestore: true,
+        blockedReason: null,
+      })
+    );
+  },
+
+  async restore(actor, ref) {
+    if (!modulesFor(actor.entitlements).has("ejercicios") || !canEditOwnExercises(await getMemberAccess(actor))) {
+      throw new ForbiddenError(ARCHIVE_COPY.forbidden);
+    }
+    const out = await runWithRls(actor.tenantId, async (tx) => {
+      const res = await tx.exercise.updateMany({
+        where: {
+          id: ref.id,
+          tenantId: actor.tenantId,
+          archivedAt: ref.expectedArchivedAt ? new Date(ref.expectedArchivedAt) : { not: null },
+        },
+        data: restoreStamp(),
+      });
+      const cur = await tx.exercise.findFirst({
+        where: { id: ref.id, tenantId: actor.tenantId },
+        select: { slug: true, archivedAt: true },
+      });
+      if (res.count !== 1) {
+        return { ok: false as const, error: cur?.archivedAt ? ARCHIVE_COPY.stale : ARCHIVE_COPY.notFound };
+      }
+      await auditArchiveInTx(tx, {
+        tenantId: actor.tenantId,
+        actorId: actor.userId,
+        kind: "ownExercise",
+        id: ref.id,
+        action: "restore",
+      });
+      return { ok: true as const, data: {}, slug: cur?.slug ?? null };
+    });
+    if (!out.ok) return out;
+    // = `revalidateExercise` de lib/exercises.ts (biblioteca, detalle, terapia manual y las dos cachés del tenant).
+    revalidatePath("/biblioteca");
+    if (out.slug) revalidatePath(`/biblioteca/${out.slug}`);
+    revalidatePath("/terapia-manual");
+    revalidateTag(cacheTags.exercises(actor.tenantId));
+    revalidateTag(cacheTags.exerciseFacets(actor.tenantId));
+    return { ok: true, data: {} };
+  },
 };

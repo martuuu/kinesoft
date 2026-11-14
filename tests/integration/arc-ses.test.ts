@@ -133,7 +133,7 @@ describe.skipIf(!RUN)("[ARC-SES] ejercicios de sesión con registro y volver a c
 
   // ── [ARC-SES1] [ARC-SES2] con registro ──────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-SES1] quitar un ejercicio con nota o con estado ≠ PENDING → rechazo con copy y la fila queda", async () => {
+  it("[ARC-SES1] quitar un ejercicio con nota o con estado ≠ PENDING → rechazo con copy y la fila queda", async () => {
     asUser(T.userId);
     for (const rec of [{ notes: "Dolor 3/10 al final" }, { status: "DONE" as const }, { status: "SKIPPED" as const }]) {
       const { sessionId, sx } = await sessionWith(rec);
@@ -144,7 +144,7 @@ describe.skipIf(!RUN)("[ARC-SES] ejercicios de sesión con registro y volver a c
     }
   });
 
-  it.fails("[ARC-SES2] sustituir un ejercicio con nota o con estado ≠ PENDING → rechazo con copy; nada cambia", async () => {
+  it("[ARC-SES2] sustituir un ejercicio con nota o con estado ≠ PENDING → rechazo con copy; nada cambia", async () => {
     asUser(T.userId);
     for (const rec of [{ notes: "Hizo 2 series" }, { status: "DONE" as const }]) {
       const { sessionId, sx } = await sessionWith(rec);
@@ -171,7 +171,7 @@ describe.skipIf(!RUN)("[ARC-SES] ejercicios de sesión con registro y volver a c
 
   // ── [ARC-SES4] [ARC-SES5] volver a compartir ────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-SES4] «Volver a compartir» = fila nueva con la misma prescripción; la revocada queda intacta", async () => {
+  it("[ARC-SES4] «Volver a compartir» = fila nueva con la misma prescripción; la revocada queda intacta", async () => {
     const { patientId, revoked } = await revokedShare();
     asUser(T.userId);
     const r = await reshareExercise({ id: revoked.id });
@@ -200,7 +200,7 @@ describe.skipIf(!RUN)("[ARC-SES] ejercicios de sesión con registro y volver a c
     expect(await db.auditEvent.count({ where: { tenantId: T.tenantId, entityId: fresh.id } })).toBeGreaterThan(0);
   });
 
-  it.fails("[ARC-SES5] el ejercicio archivado no se vuelve a compartir", async () => {
+  it("[ARC-SES5] el ejercicio archivado no se vuelve a compartir", async () => {
     const ex = (await db.exercise.create({ data: { slug: `arcses-${uniqueSuffix()}`, name: "Se archiva", tenantId: T.tenantId } })).id;
     const { patientId, revoked } = await revokedShare(ex);
     await db.exercise.update({ where: { id: ex }, data: { archivedAt: new Date() } });
@@ -212,7 +212,7 @@ describe.skipIf(!RUN)("[ARC-SES] ejercicios de sesión con registro y volver a c
 
   // ── [ARC-SES6] Plataforma sin borrado duro ──────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-SES6] Plataforma: sin `hardDeleteGlobalExercise`; un global en uso se archiva y sus compartidos quedan", async () => {
+  it("[ARC-SES6] Plataforma: sin `hardDeleteGlobalExercise`; un global en uso se archiva y sus compartidos quedan", async () => {
     const mod = await import("@/lib/exercises-admin");
     const gid = (await db.exercise.create({ data: { slug: `arcses-g-${uniqueSuffix()}`, name: `Global SES ${uniqueSuffix()}`, tenantId: null } })).id;
     globals.push(gid);

@@ -47,6 +47,7 @@ import { tags } from "@/lib/cache-tags";
 import { readOnlyFailure, withReadOnlyResult } from "@/lib/read-only-result";
 import { Prisma } from "@prisma/client";
 import type { ActionResult } from "@/lib/validation";
+import { ARCHIVE_COPY } from "@/lib/archive-types";
 import {
   EntityId,
   PRACTITIONER_SERVICE_STALE,
@@ -81,7 +82,9 @@ export async function listPractitionerServices(
     if (!prac) return null;
     const [services, ps] = await Promise.all([
       tx.service.findMany({
-        where: { tenantId },
+        // BC4 (C-ARC4 (c), §A-7): el editor por profesional («Mi agenda» / Configuración › Profesionales) no ofrece un
+        // servicio archivado; sus filas `PractitionerService` quedan como estaban y vuelven al restaurarlo.
+        where: { tenantId, archivedAt: null },
         orderBy: { name: "asc" },
         select: {
           id: true,
@@ -187,10 +190,12 @@ async function upsertPractitionerServiceImpl(
           where: writablePractitionerWhere(actor, pid.data, via),
           select: { id: true },
         }),
-        tx.service.findFirst({ where: { id: sid.data, tenantId }, select: { id: true, practitionerId: true } }),
+        tx.service.findFirst({ where: { id: sid.data, tenantId }, select: { id: true, practitionerId: true, archivedAt: true } }),
       ]);
       if (!prac) return { kind: "error" as const, error: "Profesional no encontrado." };
       if (!svc) return { kind: "error" as const, error: "Servicio no encontrado." };
+      // BC4 (C-ARC4 (c)): «servicio del profesional» es un alta más: sobre un archivado se rechaza (primero se restaura).
+      if (svc.archivedAt) return { kind: "error" as const, error: ARCHIVE_COPY.serviceArchived };
       if (via === "self" && svc.practitionerId !== null && svc.practitionerId !== prac.id) {
         return { kind: "error" as const, error: FOREIGN_OWNED_MSG };
       }

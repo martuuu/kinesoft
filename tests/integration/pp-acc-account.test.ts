@@ -13,7 +13,7 @@
  *   [PP-ACC4] quitar el principal = archivar (nunca DELETE) y sube el vivo más viejo.
  *   [PP-ACC5] un PENDING por consultorio, solo a los elegidos; un slug ajeno se descarta en silencio; fusiona.
  *   [PP-ACC6] DNI y nombre no se propagan (ni el email): el pedido no los trae y la ficha no cambia.
- *   [PP-ACC7] «Eliminar mi cuenta» deja UN ticket al soporte y no borra ni toca nada (G3).
+ *   [PP-ACC7] «Eliminar mi cuenta» ARCHIVA la cuenta en el acto, sin ticket (BC4 D-ARC-14 / [ARC-PORT8]; antes G3 = ticket).
  *   [PP-ACC8] staff y sin sesión → rechazo sin escribir.
  *   [PP-ACC9] datos de facturación: se guarda el número normalizado; CUIT inválido → rechazo.
  *   [PP-ACC10] Perfil del consultorio: datos de la ficha + pedido abierto; «Pedir un cambio» con un domicilio de la
@@ -45,6 +45,9 @@ import {
 import { requestPortalProfileChange } from "@/lib/portal-profile";
 import { loadPortalClinicProfile } from "@/lib/portal-profile-internal";
 import { ADDRESS_PLAN_COPY } from "@/lib/patient-user-profile-types";
+import { __setAuthAdminForTests } from "@/lib/identity/auth-admin";
+import { __setEmailTransportForTests, type SendEmailInput, type SendEmailResult } from "@/lib/email";
+import { GotrueFake } from "@/tests/helpers/gotrue-fake";
 
 const RUN = process.env.INTEGRATION === "1";
 
@@ -63,6 +66,12 @@ describe.skipIf(!RUN)("PP-ACC · cuenta del paciente", () => {
   });
   afterAll(async () => {
     if (users.length) {
+      // BC4 ([PP-ACC7]): archivar la cuenta escribe UserSecurityEvent (solo inserción, trigger de M8): la limpieza de TEST
+      // lo saltea en modo réplica, como `arc-port.test.ts`.
+      await db.$transaction([
+        db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
+        db.$executeRaw`DELETE FROM "UserSecurityEvent" WHERE "userId" = ANY(${users}::text[])`,
+      ]);
       const threads = await db.supportThread.findMany({ where: { createdById: { in: users } }, select: { id: true } });
       const ids = threads.map((t) => t.id);
       if (ids.length) {
@@ -284,41 +293,43 @@ describe.skipIf(!RUN)("PP-ACC · cuenta del paciente", () => {
     expect([prof.firstName, prof.documentId]).toEqual(["Otra", "99888777"]);
   });
 
-  it("[PP-ACC7] «Eliminar mi cuenta» deja UN ticket al soporte y no borra ni toca nada", async () => {
+  it("[PP-ACC7] «Eliminar mi cuenta» archiva la cuenta en el acto, sin ticket (BC4 D-ARC-14, ver [ARC-PORT8])", async () => {
     const me = await account();
     const pa = await linkTo(A, me);
     asUser(me);
     await updateMyProfile(PROFILE);
     await addAddress(addr("Thames 1520"));
-    const snap = async () => ({
-      user: await db.userProfile.findUniqueOrThrow({ where: { id: me } }),
-      profile: await db.patientUserProfile.findUniqueOrThrow({ where: { userId: me } }),
-      addresses: await allAddresses(me),
-      patient: await db.patient.findUniqueOrThrow({ where: { id: pa } }),
+    // Auth y mail con fakes (el ban y el aviso salen después del commit y no revierten la baja).
+    const gotrue = new GotrueFake();
+    const now = new Date().toISOString();
+    gotrue.users.set(me, { id: me, email: `${me}@test.local`, emailConfirmedAt: now, lastSignInAt: now, createdAt: now, bannedUntil: null, password: null, fullName: null });
+    const sent: SendEmailInput[] = [];
+    __setAuthAdminForTests(gotrue);
+    __setEmailTransportForTests(async (i: SendEmailInput): Promise<SendEmailResult> => {
+      sent.push(i);
+      return { ok: true, transport: "resend", providerId: `re_${sent.length}` };
     });
-    const before = await snap();
+    try {
+      expect(await requestAccountDeletion({ confirm: false as unknown as true })).toMatchObject({ ok: false });
+      expect((await db.userProfile.findUniqueOrThrow({ where: { id: me } })).archivedAt).toBeNull();
 
-    expect(await requestAccountDeletion({ confirm: false as unknown as true })).toMatchObject({ ok: false });
-    expect(await db.supportThread.count({ where: { createdById: me } })).toBe(0);
+      const r1 = await requestAccountDeletion({ confirm: true, message: "Ya no me atiendo más." });
+      expect(r1).toEqual({ ok: true, data: { status: "requested" } });
+      // Sin ticket: la baja queda hecha (cuenta archivada, ficha desvinculada con rastro, domicilios archivados).
+      expect(await db.supportThread.count({ where: { createdById: me } })).toBe(0);
+      expect(await db.userProfile.findUniqueOrThrow({ where: { id: me } })).toMatchObject({ archivedReason: "portal_self" });
+      expect(await db.patient.findUniqueOrThrow({ where: { id: pa } })).toMatchObject({ userId: null, portalUnlinkedUserId: me });
+      expect((await allAddresses(me)).every((x) => x.archivedAt !== null)).toBe(true);
+      expect(gotrue.users.get(me)?.bannedUntil).not.toBeNull();
+      // El texto libre se valida y se descarta: no viaja en el mail.
+      expect(sent).toHaveLength(1);
+      expect(JSON.stringify(sent[0])).not.toContain("Ya no me atiendo más.");
 
-    const r1 = await requestAccountDeletion({ confirm: true, message: "Ya no me atiendo más." });
-    expect(r1).toEqual({ ok: true, data: { status: "requested" } });
-    const r2 = await requestAccountDeletion({ confirm: true });
-    expect(r2).toEqual({ ok: true, data: { status: "already_requested" } });
-
-    const threads = await db.supportThread.findMany({ where: { createdById: me }, include: { messages: true } });
-    expect(threads).toHaveLength(1);
-    expect(threads[0]).toMatchObject({
-      kind: "LEAD",
-      source: "PRIVACY",
-      tenantId: null,
-      status: "OPEN",
-      leadEmail: `${me}@test.local`,
-      leadName: "Lucía Fernández",
-    });
-    expect(threads[0]!.messages).toHaveLength(1);
-    expect(threads[0]!.messages[0]!.body).toContain("Ya no me atiendo más.");
-    expect(await snap()).toEqual(before);
+      expect((await requestAccountDeletion({ confirm: true })).ok).toBe(false);
+    } finally {
+      __setAuthAdminForTests(null);
+      __setEmailTransportForTests(null);
+    }
   });
 
   it("[PP-ACC8] staff y sin sesión → rechazo sin escribir", async () => {

@@ -83,8 +83,17 @@ export type LoadAvailabilityParams = {
   practitionerIds?: ReadonlyArray<string>;
   /** Acota `services` y `practitionerServices` a ese servicio. NO acota los
    *  turnos: el solape del paciente y la ocupación del profesional cruzan
-   *  servicios. */
+   *  servicios.
+   *  BC4 (C-ARC4 (c), §A-7): pedido por id, un servicio ARCHIVADO se carga igual (mover o validar un turno que ya
+   *  existe con ese servicio no se rompe al archivarlo); el alta lo rechaza ANTES (bookings-core, plans-engine). El
+   *  turnero pasa `excludeArchivedService`. Sin `serviceId`, la lista nunca trae archivados. */
   serviceId?: string;
+  /**
+   * BC4 (C-ARC4 (c)): con `serviceId`, un servicio archivado cuenta como inexistente (sin servicios ni reglas → sin
+   * horarios). Lo pasa el turnero (`lib/public-booking.ts`): un servicio archivado no se ofrece ni armando el request.
+   * Misma sentencia de la fase 1 (0 nuevas).
+   */
+  excludeArchivedService?: boolean;
   /** Acota franjas (plantilla y CUSTOM_HOURS) y bloqueos a esa sede. NO acota
    *  los turnos: el profesional no puede estar en dos sedes a la vez. */
   locationId?: string;
@@ -353,7 +362,10 @@ async function loadForRuns(
       select: { id: true },
     }),
     serviceId
-      ? db.service.findFirst({ where: { tenantId, id: serviceId }, select: { id: true } })
+      ? db.service.findFirst({
+          where: { tenantId, id: serviceId, ...(params.excludeArchivedService ? { archivedAt: null } : {}) },
+          select: { id: true },
+        })
       : Promise.resolve(null),
     locationId
       ? db.location.findFirst({ where: { tenantId, id: locationId }, select: { id: true } })
@@ -447,6 +459,8 @@ async function loadForRuns(
           ? { date: { gte: fromDb, lte: toDb } }
           : { AND: [{ OR: runWindows.map((w) => ({ date: { gte: w.fromDb, lte: w.toDb } })) }] }),
         OR: [{ practitionerId: null }, ...(hasPracs ? [{ practitionerId: { in: pracIds } }] : [])],
+        // BC4 (C-ARC4 (c), §A-10): una excepción archivada no cierra ni cambia el día (reabre la agenda y el turnero).
+        archivedAt: null,
       },
       select: { id: true, practitionerId: true, date: true, kind: true, ranges: true, reason: true },
       orderBy: [{ date: "asc" }, { id: "asc" }],
@@ -537,7 +551,9 @@ async function loadForRuns(
     rangesOnly || serviceUnknown
       ? Promise.resolve([])
       : db.service.findMany({
-          where: { tenantId, ...(serviceFilter ? { id: serviceFilter } : {}) },
+          // BC4 (C-ARC4 (c)): sin servicio pedido, solo los VIVOS (es el catálogo que ofrecen la agenda —
+          // `enabledServiceIds` del selector— y el «primer libre»). Pedido por id ya pasó por la fase 1 (ver `serviceId`).
+          where: { tenantId, ...(serviceFilter ? { id: serviceFilter } : { archivedAt: null }) },
           // `practitionerId` (dueño) decide el default sin fila PS (types.ts).
           select: { id: true, durationMin: true, maxConcurrent: true, practitionerId: true },
           orderBy: { id: "asc" },

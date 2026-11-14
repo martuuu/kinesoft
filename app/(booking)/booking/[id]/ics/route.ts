@@ -11,6 +11,7 @@ import { resolveGuest } from "@/lib/portal-bookings-internal";
 import { getPortalUser, requirePortalPatient } from "@/lib/portal-identity-internal";
 import { patientBookingCalendarEvent } from "@/lib/email/templates-bookings";
 import { bookingIcsUid, buildBookingIcs, calendarFileName, icsSequenceFromVersion, type IcsStatus } from "@/lib/calendar-links";
+import { BOOKING_ARCHIVED_PATIENT_ICS_COPY } from "@/lib/bookings-constants";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +30,8 @@ export const dynamic = "force-dynamic";
  *      fila): desde la página de gestión del invitado.
  *   3. Sin `t` ni cookie, la sesión del portal del paciente DUEÑO (C-PP1: `requirePortalPatient(slug)` del consultorio del
  *      turno, y la ficha de la sesión tiene que ser la del turno). Staff, superadmin o cuenta deshabilitada → no.
- *   Nada de eso → 404 (no se confirma que el turno exista).
+ *   Nada de eso → 404 (no se confirma que el turno exista). Un turno que el consultorio archivó (BC4, C-ARC4 (d)) → 404 con
+ *   «Este turno fue cancelado.» solo para su dueño.
  *
  * Contenido (C-CAL): UID `<id>@kinesoft` (el mismo que el mail, la agenda exportada y el drawer del staff) y SEQUENCE de la
  * versión de la fila (`icsSequenceFromVersion`: crece con cada reprogramación, así el calendario reemplaza el evento).
@@ -120,7 +122,23 @@ export async function GET(req: Request, { params }: { params: { id: string } }):
       location: { select: { name: true, address: true } },
     },
   });
-  if (!b) return notFound();
+  if (!b) {
+    // BC4 (C-ARC4 (d)): el consultorio archivó el turno (el helper lo excluye). Para el paciente es un turno cancelado
+    // («Archivados» es una pantalla del consultorio). Solo en este camino de 404 (+1 sentencia) y con el MISMO dueño ya
+    // verificado (`tenantId` + `patientId` de la credencial): no es un oráculo de ids ajenos.
+    const hidden = await prisma.booking.findFirst({
+      where: { id, tenantId: owner.tenantId, patientId: owner.patientId },
+      select: { archivedAt: true },
+    });
+    if (hidden?.archivedAt) {
+      logger.info("booking.ics.refused", { bookingId: id, via: owner.via, reason: "archived" });
+      return new Response(BOOKING_ARCHIVED_PATIENT_ICS_COPY, {
+        status: 404,
+        headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8" },
+      });
+    }
+    return notFound();
+  }
   if (owner.via === "ics") {
     // `stale` = el turno se reprogramó después de firmar el mail: ese `.ics` traería el horario viejo → 404 (H-KMAIL-2).
     const again = verifyBookingIcsToken(t, { expectedBookingId: id, currentScheduledFor: b.scheduledFor });

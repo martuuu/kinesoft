@@ -339,7 +339,7 @@ const ROWS: Row[] = [
   {
     name: "deletePatientFile de un archivo de B",
     act: (c) => deletePatientFile(c.fileB),
-    untouched: async (c, db) => ((await db.patientFile.count({ where: { id: c.fileB } })) === 1 ? 0 : 1),
+    untouched: async (c, db) => ((await db.patientFile.count({ where: { id: c.fileB, archivedAt: null } })) === 1 ? 0 : 1), // BC4: un archivado indebido también cuenta (ARC-FILE-H4)
   },
   {
     name: "getDownloadUrl de un archivo de B",
@@ -502,7 +502,7 @@ const BASIC_ROWS: BasicRow[] = [
   {
     name: "deletePatientFile",
     act: (c) => deletePatientFile(c.fileId),
-    untouched: async (c, db) => ((await db.patientFile.count({ where: { id: c.fileId } })) === 1 ? 0 : 1),
+    untouched: async (c, db) => ((await db.patientFile.count({ where: { id: c.fileId, archivedAt: null } })) === 1 ? 0 : 1), // BC4: un archivado indebido también cuenta (ARC-FILE-H4)
   },
   {
     name: "getDownloadUrl (sin audit de descarga)",

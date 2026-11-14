@@ -116,9 +116,9 @@ describe.skipIf(!RUN)("[CF4-LU] lock optimista de servicios", () => {
     expect((await updateService(sid, { priceCents: 1500 }, v1)).ok).toBe(true);
     expect(await deleteService(sid, v1)).toEqual({ ok: false, error: SERVICES_COPY.staleDelete });
     expect(await db.service.findUnique({ where: { id: sid }, select: { id: true } })).not.toBeNull();
-    // Con la versión vigente, sí.
+    // Con la versión vigente, sí (BC4 §A-7: «Eliminar» archiva; la fila queda con archivedAt).
     expect(await deleteService(sid, await svcVersion(sid))).toEqual({ ok: true, data: undefined });
-    expect(await db.service.findUnique({ where: { id: sid }, select: { id: true } })).toBeNull();
+    expect((await db.service.findUniqueOrThrow({ where: { id: sid }, select: { archivedAt: true } })).archivedAt).toBeInstanceOf(Date);
   });
 
   it("[CF4-LU6] encadenado con las versiones devueltas: cada guardado usa la que le devolvió el anterior", async () => {

@@ -259,8 +259,9 @@ export async function loadOnboardingContext(
           vertical: true,
         },
       }),
+      // BC4 (C-ARC4): el onboarding lista solo lo VIVO (lo que el consultorio usa); lo archivado está en Archivados.
       tx.service.findMany({
-        where: { tenantId },
+        where: { tenantId, archivedAt: null },
         select: {
           id: true,
           name: true,
@@ -272,7 +273,7 @@ export async function loadOnboardingContext(
         orderBy: { name: "asc" },
       }),
       tx.insurer.findMany({
-        where: { tenantId },
+        where: { tenantId, archivedAt: null },
         select: { id: true, name: true, isParticular: true, copagoCents: true },
         orderBy: [{ isParticular: "desc" }, { name: "asc" }],
       }),

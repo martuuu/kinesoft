@@ -26,6 +26,8 @@
  *   [ARC-CAT6] Plantilla: «Eliminar» archiva (sin delete); archivar estampa quién; restaurar limpia los dos campos.
  *   [ARC-CAT7] Ejercicio propio: archivar estampa quién; `restoreOwnExercise` lo devuelve (y por Archivados también).
  *   [ARC-CAT8] Audit de archivar/restaurar una Condition: solo ids (sin el nombre del diagnóstico).
+ *   [ARC-CAT9] (sumado por ARC-CAT en W2, C-ARC4 (c)) alta de plantilla con un servicio archivado → `serviceArchived`;
+ *              editar una plantilla que YA lo tenía sigue andando (D-ARC-7: lo existente lo sigue usando).
  *
  * Actions reales contra Postgres en los 3 roles. Solo se mockean la sesión y `next/cache` (integration-setup).
  */
@@ -33,7 +35,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { deleteCustomCondition, listCustomConditions } from "@/lib/conditions";
 import { archiveTenantDiagnosis } from "@/lib/diagnoses";
-import { deletePlanTemplate, setPlanTemplateArchived } from "@/lib/plan-templates";
+import { createPlanTemplate, deletePlanTemplate, setPlanTemplateArchived, updatePlanTemplate } from "@/lib/plan-templates";
 import { archiveOwnExercise } from "@/lib/exercises";
 import { restoreArchived } from "@/lib/archive";
 import { ARCHIVE_COPY, type ArchiveDone } from "@/lib/archive-types";
@@ -157,7 +159,7 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
 
   // ── Condition ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-CAT1] una Condition propia EN USO se archiva: la fila y el diagnóstico quedan; Configuración no la lista", async () => {
+  it("[ARC-CAT1] una Condition propia EN USO se archiva: la fila y el diagnóstico quedan; Configuración no la lista", async () => {
     const c = await condition({ inUse: true });
     asUser(T.userId);
     const r = await archiveCustomCondition(c.id);
@@ -170,7 +172,7 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
     expect((await listCustomConditions()).map((x) => x.id)).not.toContain(c.id);
   });
 
-  it.fails("[ARC-CAT2] restaurar una Condition: la Secretaria no; el Titular sí y limpia los dos campos", async () => {
+  it("[ARC-CAT2] restaurar una Condition: la Secretaria no; el Titular sí y limpia los dos campos", async () => {
     const c = await condition({ archived: true });
     asUser(secretary.userId);
     expect((await restoreArchived({ kind: "condition", id: c.id })).ok).toBe(false);
@@ -181,7 +183,7 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
     expect((await listCustomConditions()).map((x) => x.id)).toContain(c.id);
   });
 
-  it.fails("[ARC-CAT3] `deleteCustomCondition` (deprecado) archiva aunque no tenga diagnósticos: nunca borra", async () => {
+  it("[ARC-CAT3] `deleteCustomCondition` (deprecado) archiva aunque no tenga diagnósticos: nunca borra", async () => {
     const c = await condition();
     asUser(T.userId);
     expect((await deleteCustomCondition(c.id)).ok).toBe(true);
@@ -191,7 +193,7 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
 
   // ── TenantDiagnosis ─────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-CAT4] TenantDiagnosis: archivar estampa quién; restaurar sin choque lo devuelve", async () => {
+  it("[ARC-CAT4] TenantDiagnosis: archivar estampa quién; restaurar sin choque lo devuelve", async () => {
     const id = await tenantDiagnosis(`Propio ${uniqueSuffix()}`);
     asUser(kine.userId);
     expect((await archiveTenantDiagnosis({ id })).ok).toBe(true);
@@ -202,7 +204,7 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
     expect(await db.tenantDiagnosis.findUniqueOrThrow({ where: { id } })).toMatchObject({ archivedAt: null, archivedByUserId: null });
   });
 
-  it.fails("[ARC-CAT5] TenantDiagnosis: restaurar con un vivo del mismo título → copy de C-ARC5, nunca 500", async () => {
+  it("[ARC-CAT5] TenantDiagnosis: restaurar con un vivo del mismo título → copy de C-ARC5, nunca 500", async () => {
     const title = `Duplicado ${uniqueSuffix()}`;
     const archived = await tenantDiagnosis(title, { archived: true });
     await tenantDiagnosis(title);
@@ -214,7 +216,7 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
 
   // ── Plantillas ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-CAT6] plantilla: «Eliminar» archiva (sin delete); archivar estampa quién; restaurar limpia los dos campos", async () => {
+  it("[ARC-CAT6] plantilla: «Eliminar» archiva (sin delete); archivar estampa quién; restaurar limpia los dos campos", async () => {
     const viaDelete = await template();
     asUser(kine.userId);
     expect((await deletePlanTemplate(viaDelete)).ok).toBe(true);
@@ -232,7 +234,7 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
 
   // ── Ejercicios propios ──────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-CAT7] ejercicio propio: archivar estampa quién; `restoreOwnExercise` y Archivados lo devuelven", async () => {
+  it("[ARC-CAT7] ejercicio propio: archivar estampa quién; `restoreOwnExercise` y Archivados lo devuelven", async () => {
     const ex = await ownExercise();
     asUser(kine.userId);
     expect((await archiveOwnExercise({ id: ex })).ok).toBe(true);
@@ -247,7 +249,7 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
 
   // ── Audit ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-CAT8] archivar y restaurar una Condition se audita solo con ids (sin el nombre del diagnóstico)", async () => {
+  it("[ARC-CAT8] archivar y restaurar una Condition se audita solo con ids (sin el nombre del diagnóstico)", async () => {
     const c = await condition();
     asUser(T.userId);
     expect((await archiveCustomCondition(c.id)).ok).toBe(true);
@@ -255,5 +257,23 @@ describe.skipIf(!RUN)("[ARC-CAT] catálogo propio archivado: diagnósticos, plan
     const audits = await db.auditEvent.findMany({ where: { tenantId: T.tenantId, entityId: c.id } });
     expect(audits.map((a) => a.action).sort()).toEqual(["condition.archive", "condition.restore"]);
     for (const a of audits) expect(JSON.stringify(a.payload ?? {})).not.toContain(c.name);
+  });
+
+  // ── Alta con servicio archivado (C-ARC4 (c)) ───────────────────────────────────────────────────────────────────
+
+  it("[ARC-CAT9] alta de plantilla con un servicio archivado → serviceArchived; editar una que ya lo tenía sigue andando", async () => {
+    asUser(T.userId);
+    const made = await createPlanTemplate({ name: `Con servicio ${uniqueSuffix()}`, serviceId: T.serviceId, totalSessions: 4, exerciseIds: [] });
+    expect(made.ok).toBe(true);
+    const tplId = made.ok ? made.data.id : "";
+    await db.service.update({ where: { id: T.serviceId }, data: { archivedAt: new Date(), archivedByUserId: T.userId } });
+    try {
+      expect(
+        await createPlanTemplate({ name: `Nueva ${uniqueSuffix()}`, serviceId: T.serviceId, totalSessions: 4, exerciseIds: [] })
+      ).toMatchObject({ ok: false, error: ARCHIVE_COPY.serviceArchived });
+      expect((await updatePlanTemplate({ id: tplId, name: `Renombrada ${uniqueSuffix()}`, serviceId: T.serviceId })).ok).toBe(true);
+    } finally {
+      await db.service.update({ where: { id: T.serviceId }, data: { archivedAt: null, archivedByUserId: null } });
+    }
   });
 });

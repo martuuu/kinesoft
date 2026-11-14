@@ -354,9 +354,7 @@ describe("[IMP-RPT4] ventana de 7 días, reimportación y copy", () => {
     expect(IMPORT_RESULT_COPY.undone).toBe("Import deshecho");
     expect(IMPORT_UNDO_COPY.cta).toBe("Deshacer importación");
     expect(IMPORT_INSURER_COPY.title).toBe("Obras sociales");
-    expect(IMPORT_ERROR_COPY.dniTaken).toBe(
-      "Ya existe un paciente con ese DNI en este consultorio (puede estar en Archivados).",
-    );
+    expect(IMPORT_ERROR_COPY.dniTaken).toBe("Ya existe un paciente con ese DNI en este consultorio."); // BC4 (M35): C-IMP1 enmendado
     expect(IMPORT_UNDO_COPY.done(3, 1)).toBe("Import deshecho: se archivaron 3 pacientes y se mantuvo 1 (ver motivos).");
     expect(IMPORT_UNDO_COPY.done(1, 0)).toBe("Import deshecho: se archivaron 1 paciente.");
   });

@@ -332,7 +332,8 @@ export const IMPORT_ERROR_COPY = {
   closed: "Esta importación ya se cerró.",
   conflictsPending: "Todavía hay conflictos sin decidir.",
   practitionerUnavailable: "El profesional elegido ya no atiende en el consultorio. Elegí otro o «Consultorio común».",
-  dniTaken: "Ya existe un paciente con ese DNI en este consultorio (puede estar en Archivados).",
+  // BC4 (M35, C-IMP1 enmendado): un archivado ya no ocupa el DNI (únicos parciales de vivos).
+  dniTaken: "Ya existe un paciente con ese DNI en este consultorio.",
   generic: "No pudimos completar la importación. Probá de nuevo; lo que ya se guardó no se duplica.",
 } as const;
 

@@ -257,9 +257,10 @@ export async function joinTenantInTx(
   // (`suspendMember`), así que una vieja no sirve de puerta de vuelta. Se lee antes para auditarlo.
   const prior = await tx.membership.findUnique({
     where: { userId_tenantId: { userId, tenantId: inv.tenantId } },
-    select: { disabledAt: true },
+    select: { disabledAt: true, archivedAt: true },
   });
   const reactivated = !!prior?.disabledAt;
+  const unarchived = !!prior?.archivedAt;
   // PL-1c (PL-D5): un ADMIN entra con «Configuración» delegada (la invitación de ADMIN viene tildada; es lo que
   // hacía un ADMIN antes de PL). T3 (C-AS1, decisión 2 del 19-oct): y con «Planes y pagos» (el Administrador/a cambia
   // el plan y ve la facturación por defecto; el Titular se lo puede sacar). Antes «Planes y pagos» nunca venía por
@@ -287,6 +288,11 @@ export async function joinTenantInTx(
       disabledAt: null,
       disabledById: null,
       disabledReason: null,
+      // BC4 (C-ARC11, D-ARC-9): reinvitar a alguien ARCHIVADO reusa su fila (el único userId+tenantId sigue total) y la
+      // desarchiva en el MISMO update. Sin esto, limpiar `disabledAt` con `archivedAt` puesto choca con la CHECK
+      // `Membership_archived_check` (archivado ⇒ deshabilitado) y la aceptación caía con un 23514.
+      archivedAt: null,
+      archivedByUserId: null,
     },
   });
 
@@ -304,7 +310,7 @@ export async function joinTenantInTx(
     action: "invitation.accept",
     entity: "Invitation",
     entityId: inv.id,
-    payload: { via: p.via, ...(p.adopted ? { adopted: true } : {}), ...(reactivated ? { reactivated: true } : {}) },
+    payload: { via: p.via, ...(p.adopted ? { adopted: true } : {}), ...(reactivated ? { reactivated: true } : {}), ...(unarchived ? { unarchived: true } : {}) },
   });
   if (p.recordLegal) {
     await recordLegalAcceptanceInTx(tx, {

@@ -76,6 +76,8 @@ import {
 
 type Fail = { ok: false; error: string };
 const fail = (error: string): Fail => ({ ok: false, error });
+/** BC4 (ARC-FILE): compartir un archivo que está en Archivados. Local: el copy de K-GRANT vive en `clinical-grants-types`. */
+const FILE_ARCHIVED = "Ese archivo está en Archivados: restauralo para compartirlo.";
 type Tx = Prisma.TransactionClient;
 
 /**
@@ -209,6 +211,7 @@ export async function shareClinicalRecord(input: unknown): Promise<ActionResult<
     const out = await withLiveRetry(() =>
       runWithRls(tenantId, async (tx): Promise<ActionResult<ClinicalGrantShareResult> & { patientId?: string }> => {
         let target: GrantTarget;
+        let archivedFile = false;
         if (kind === "NOTE") {
           const note = await tx.clinicalNote.findFirst({
             where: { id: recordId, tenantId },
@@ -227,17 +230,22 @@ export async function shareClinicalRecord(input: unknown): Promise<ActionResult<
         } else {
           const file = await tx.patientFile.findFirst({
             where: { id: recordId, tenantId },
-            select: { id: true, patientId: true, authorPractitionerId: true },
+            select: { id: true, patientId: true, authorPractitionerId: true, archivedAt: true },
           });
           if (!file) return fail(COPY.recordNotFound);
           // PA-13: un archivo sin autor no es de nadie en la app (solo el export completo): nadie lo comparte.
           if (!file.authorPractitionerId) return fail(COPY.fileNotShareable);
+          archivedFile = file.archivedAt !== null;
           target = { patientId: file.patientId, scope: "FILE", authorPractitionerId: file.authorPractitionerId, fileId: file.id };
         }
         const custody = await custodyAuthorsInTx(tx, actor, target.patientId);
         if (!canActAsAuthor(actor, target.authorPractitionerId, custody)) {
           return fail(COPY.notAuthor);
         }
+        // BC4 (ARC-FILE, D-ARC-6, `[ARC-FILE8]`): un archivo archivado no se ve ni se descarga; compartirlo le daría al
+        // destinatario un grant sobre algo invisible (y, por C-HCR1, `full` de DATOS del paciente por un registro que
+        // nadie ve). Se restaura primero. Va DESPUÉS de la autoría: a un tercero no le dice que existe ni que está archivado.
+        if (archivedFile) return fail(FILE_ARCHIVED);
         // ZA-4 (C-HCR1/C-HCR5): un grant vivo (también NOTE/FILE) da `full` de DATOS al destinatario. Sin acceso propio
         // al paciente (un autor de una ficha vieja, hoy sin turno ni grant) no le abre la ficha a un colega: mismo gate
         // que el atajo AUTHOR (INT-W2, HCR-R-PAT-H3), después de la autoría.

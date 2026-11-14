@@ -76,16 +76,19 @@ export const EXPORT_FIELDS = {
     "active", "sortOrder", "createdAt", "updatedAt",
   ],
   rooms: ["id", "locationId", "name", "kind", "capacity", "active", "sortOrder", "createdAt", "updatedAt"],
+  // BC4 M34 (C-ARC4 (e), ARC-FILE): el export completo trae TAMBIÉN lo archivado, con cuándo y quién lo archivó (en la
+  // app lo archivado no se borra: sin estas columnas el archivo mostraba como vivo algo que el consultorio sacó de uso).
+  // `archivedByUserId` y los `*UserId` de BC4 son ids opacos del equipo (cruzan con `team.userId`, como `actorId`).
   services: [
     "id", "practitionerId", "name", "durationMin", "priceCents", "description", "color", "maxConcurrent",
-    "practiceId", "discipline",
+    "practiceId", "discipline", "archivedAt", "archivedByUserId",
   ],
   insurers: [
     "id", "name", "copagoCents", "fixedFeeCents", "isParticular", "active", "notes", "payerId", "createdAt",
-    "updatedAt",
+    "updatedAt", "archivedAt", "archivedByUserId",
   ],
   payerPlans: ["id", "payerId", "name", "slug", "archivedAt", "createdAt", "updatedAt"],
-  team: ["id", "userId", "role", "invitedAt", "acceptedAt", "disabledAt"],
+  team: ["id", "userId", "role", "invitedAt", "acceptedAt", "disabledAt", "archivedAt", "archivedByUserId"],
   practitioners: ["id", "licenseNumber", "honorific", "specialty", "bio", "yearsExp", "createdAt"],
   practitionerSchedules: [
     "id", "practitionerId", "locationId", "roomId", "dow", "startMin", "endMin", "validFrom", "validUntil",
@@ -93,10 +96,12 @@ export const EXPORT_FIELDS = {
   ],
   scheduleExceptions: [
     "id", "practitionerId", "date", "kind", "ranges", "reason", "createdById", "createdAt", "updatedAt",
+    "archivedAt", "archivedByUserId",
   ],
+  // BC4 M34: el bloqueo ya era soft (`deletedAt`); M34 suma quién lo quitó.
   timeBlocks: [
     "id", "practitionerId", "locationId", "roomId", "startsAt", "endsAt", "allDay", "reason", "groupId",
-    "createdById", "createdAt", "updatedAt", "deletedAt",
+    "createdById", "createdAt", "updatedAt", "deletedAt", "deletedByUserId",
   ],
   practitionerServices: [
     "id", "practitionerId", "serviceId", "enabled", "durationMin", "visibility", "minLeadMinutes", "maxLeadDays",
@@ -119,6 +124,11 @@ export const EXPORT_FIELDS = {
     "diagnosisTitle", "diagnosisNote", "archivedAt", "createdAt", "updatedAt",
     "sex", "otherPhones", "otherEmails", "importBatchId", "externalSource", "externalId", "autoAssignOnFirstBooking",
     "archivedReason",
+    // BC4 M34 (C-ARC8): quién archivó la ficha y el rastro del desvínculo del portal (cuenta del paciente que se dio de
+    // baja o ficha archivada). `portalUnlinkedUserId` es el id opaco de la cuenta que ESTABA vinculada: a diferencia de
+    // `Patient.userId` (vínculo vivo, fuera a propósito), es historia de la ficha y sin él el export no explica por qué
+    // una ficha con portal dejó de tenerlo. No es un secreto ni da acceso a nada (Pregunta abierta ARC-FILE-H3).
+    "archivedByUserId", "portalUnlinkedUserId", "portalUnlinkedAt",
   ],
   coverages: [
     "id", "patientId", "insurer", "insurerId", "payerPlanId", "planName", "memberId", "copagoCents", "validUntil",
@@ -136,6 +146,8 @@ export const EXPORT_FIELDS = {
     "copagoPaymentMethod", "copagoCollectedById", "onlineDepositCents",
     "pricedByPlan", "guestName", "guestEmail", "guestPhone", "title", "description", "notes", "isOverbooked",
     "arrivedAt", "calledAt", "attendingAt", "isTelemedicine", "telemedicineUrl", "createdAt", "updatedAt",
+    // BC4 M34 (C-ARC10): el turno archivado sale (CANCELLED + `archivedAt`); en la app desaparece de todo lector.
+    "archivedAt", "archivedByUserId",
   ],
   payments: [
     "id", "bookingId", "provider", "externalId", "status", "expectedAmountCents", "amountCents", "currency",
@@ -212,27 +224,28 @@ export const EXPORT_FIELDS = {
     "snapshotSha256", "pdfSha256", "pdfSizeBytes", "sharedByUserId", "sharedByPractitionerId", "sharedAt",
     "revokedAt", "revokedByUserId", "revokeReason", "createdAt",
   ],
-  tenantDiagnoses: ["id", "title", "code", "createdByUserId", "archivedAt", "createdAt", "updatedAt"],
+  tenantDiagnoses: ["id", "title", "code", "createdByUserId", "archivedAt", "createdAt", "updatedAt", "archivedByUserId"],
   planTemplates: [
     "id", "authorId", "name", "description", "totalSessions", "frequency", "exerciseIds", "discipline", "serviceId",
     "durationMin", "schedule", "pricingMode", "pricePerSessionCents", "totalPriceCents", "notes", "archivedAt",
-    "createdAt", "updatedAt",
+    "createdAt", "updatedAt", "archivedByUserId",
   ],
   customExercises: [
     "id", "slug", "name", "description", "videoUrl", "difficulty", "defaultSets", "defaultReps", "durationSeconds",
     "instructions", "equipment", "muscleGroups", "cues", "kind", "isBasic", "archivedAt", "createdAt",
     // F1 (M31, EJ-EX-H2): peso/descanso por defecto y la versión del CAS. Las imágenes (`ExerciseImage`, filas y
     // bytes de Storage) NO se exportan todavía: van con F1b (decisión abierta en f1-hallazgos).
-    "updatedAt", "defaultWeightGrams", "defaultRestSeconds",
+    "updatedAt", "defaultWeightGrams", "defaultRestSeconds", "archivedByUserId",
   ],
   customConditions: [
     "id", "cie10", "slug", "name", "summary", "contra", "severity", "recoveryWeeksMin", "recoveryWeeksMax",
-    "mechanism", "redFlags", "createdAt", "updatedAt",
+    "mechanism", "redFlags", "createdAt", "updatedAt", "archivedAt", "archivedByUserId",
   ],
   // BC2 M32: + `authorPractitionerId` (el autor clínico del archivo; NULL = sin autor, solo este export lo trae, PA-13).
+  // BC4 M34 (C-ARC9): + el archivo archivado (sus bytes siguen en el bucket; acá, como siempre, solo metadatos).
   patientFiles: [
     "id", "patientId", "uploaderId", "name", "mime", "sizeBytes", "category", "description", "createdAt",
-    "authorPractitionerId",
+    "authorPractitionerId", "archivedAt", "archivedByUserId",
   ],
   // BC2 M32 (C-HCR8, AUDIT §5.50 ampliado): el export completo trae TODA la HC, también la que en la app solo ve su
   // autor (decisión 7: «el Titular no ve HC ajena en la app; el export completo del consultorio la sigue incluyendo»),

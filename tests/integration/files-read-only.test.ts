@@ -114,7 +114,7 @@ describe.skipIf(!RUN)("[BO-Z] A1 · archivos del paciente en solo lectura", () =
     expect(row).toEqual({ authorPractitionerId: A.practitionerId, uploaderId: A.userId });
   });
 
-  it("[HCR-R-FILE] banner (default): el autor borra lo suyo; un archivo SIN autor (PA-13) no se ve ni se borra", async () => {
+  it("[HCR-R-FILE] banner (default): el autor archiva lo suyo; un archivo SIN autor (PA-13) no se ve ni se archiva", async () => {
     delete process.env.TENANT_ACCESS_ENFORCEMENT;
     asUser(A.userId);
     const mk = (author: string | null) =>
@@ -137,7 +137,8 @@ describe.skipIf(!RUN)("[BO-Z] A1 · archivos del paciente en solo lectura", () =
     expect(supa.calls).toEqual([]);
     expect(await db.patientFile.count({ where: { id: orphan.id } })).toBe(1);
     expect(await files.deletePatientFile(mine.id)).toEqual({ ok: true, data: undefined });
-    expect(supa.calls.map((c) => c.op)).toEqual(["remove"]);
-    expect(await db.patientFile.count({ where: { id: mine.id } })).toBe(0);
+    // BC4 (C-ARC6/C-ARC9): «borrar» archiva; Storage no se toca y la fila queda archivada.
+    expect(supa.calls.map((c) => c.op)).toEqual([]);
+    expect(await db.patientFile.count({ where: { id: mine.id, archivedAt: { not: null } } })).toBe(1);
   });
 });

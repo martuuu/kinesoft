@@ -271,6 +271,10 @@ describe("[ARC-K4] choque por `meta.target` y sin target (§G-3)", () => {
     );
     expect(restoreConflictCopy({ code: "P2002", target: ["tenantId", "name"] }, "insurer")).toBe(ARCHIVE_COPY.conflictInsurerName);
     expect(restoreConflictCopy({ code: "P2002", target: ["tenantId", "title"] }, "tenantDiagnosis")).toBe(ARCHIVE_COPY.conflictTenantDiagnosis);
+    // ARC-CAT-H1 / W2-REV-5: con el owner (prod) el parcial de vivos de TenantDiagnosis llega como expresión (medido 14-nov).
+    expect(
+      restoreConflictCopy({ code: "P2002", target: ["tenantId", "lower(btrim(title))"] }, "tenantDiagnosis"),
+    ).toBe(ARCHIVE_COPY.conflictTenantDiagnosis);
     expect(restoreConflictCopy({ code: "P2002", target: ["practitionerId", "date"] }, "scheduleException")).toBe(
       ARCHIVE_COPY.conflictScheduleException
     );

@@ -426,23 +426,53 @@ export function addressCoreChanged(
   );
 }
 
-// ─── «Eliminar mi cuenta» (G3, D-PP-20) ────────────────────────────────────────────────────────────────────────────
+// ─── «Eliminar mi cuenta» (BC4 C-ARC8; antes G3, D-PP-20) ──────────────────────────────────────────────────────────
 
 /**
- * G3: en PP no se ejecuta ninguna baja. Ajustes muestra las instrucciones (las que pide Meta para el login con
- * Facebook) y manda un pedido al soporte; el archivado real de la cuenta llega con «Archivados» del Bloque C.
- * OJO: el ancla `#eliminar-cuenta` todavía no existe en `app/(legal)/privacidad` (hallazgo de PP-K-ACC).
+ * BC4 (ARC-PORT, D-ARC-14): «Eliminar mi cuenta» ARCHIVA la cuenta en el acto (`lib/patient-account-archive-internal.ts`)
+ * y la restaura solo Plataforma, a pedido. Reemplaza el ticket de G3, que no tocaba nada. Ajustes sigue mostrando las
+ * instrucciones públicas (las que pide Meta para el login con Facebook): `/privacidad#eliminar-cuenta` describe la baja
+ * inmediata y la recuperación por soporte (ARC-U-PORT, W3).
  */
 export const ACCOUNT_DELETION_INFO_HREF = "/privacidad#eliminar-cuenta";
 export const RequestAccountDeletionInput = z
   .object({
     /** La casilla «Entiendo…» del prototipo: sin ella no se manda nada. */
     confirm: z.literal(true, { errorMap: () => ({ message: "Marcá la casilla para confirmar el pedido." }) }),
-    /** Opcional: por qué se va o qué quiere que se borre. Va al soporte, nunca a un log. */
+    /**
+     * Opcional: por qué se va. Desde BC4 no viaja a ningún lado (no hay ticket) y nunca a un log: se valida y se
+     * descarta, así la UI de PP no se rompe. ARC-U-PORT (W3) decide si el campo sigue.
+     */
     message: optionalCheckedText({ max: 1000, multiline: true }),
   })
   .strict();
 export type RequestAccountDeletionInputRaw = z.input<typeof RequestAccountDeletionInput>;
+
+/** `UserProfile.archivedReason` (CHECK `UserProfile_archived_check` de M34): desde el portal o desde Plataforma. */
+export const ACCOUNT_ARCHIVED_REASONS = ["portal_self", "platform"] as const;
+export type AccountArchivedReason = (typeof ACCOUNT_ARCHIVED_REASONS)[number];
+/** `PatientUserAddress.archivedReason` (CHECK de M34): lo quitó el paciente, o se fue con la cuenta. */
+export const ADDRESS_ARCHIVED_REASONS = ["user", "account"] as const;
+export type AddressArchivedReason = (typeof ADDRESS_ARCHIVED_REASONS)[number];
+
+/** Copy de archivar / restaurar la cuenta (C-ARC8, D-ARC-15). Voseo, sin datos de la persona. */
+export const PORTAL_ACCOUNT_COPY = {
+  staff:
+    "Esta cuenta también es del equipo de un consultorio: no se puede dar de baja desde el portal. Escribinos desde la página de privacidad.",
+  notFound: "No encontramos la cuenta. Actualizá la página.",
+  alreadyArchived: "Esta cuenta ya está dada de baja.",
+  disabled: "Esta cuenta está deshabilitada. Escribinos desde la página de privacidad.",
+  notArchived: "Esta cuenta no está archivada.",
+  failed: "No pudimos completar el cambio. Probá de nuevo en un momento.",
+  addressNotRestorable: "Ese domicilio se archivó junto con la cuenta: vuelve solo si se restaura la cuenta.",
+} as const;
+
+/** C-ARC8: restaurar un domicilio que quitó el paciente (solo `archivedReason IS NULL OR 'user'`). */
+export const RestoreAddressInput = z.object({ id: AccountRowId, propagateToSlugs: PropagateToSlugs }).strict();
+export type RestoreAddressInputRaw = z.input<typeof RestoreAddressInput>;
+
+/** Fila de «Archivados» en Ajustes: el domicilio + cuándo se quitó (solo los que puede restaurar el paciente). */
+export type MyArchivedAddressDTO = MyAddressDTO & { archivedAt: string };
 
 // ─── DTO (C-PP6: allow-list) ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -623,7 +653,11 @@ export type ArchiveAddressAction = (
 export type SetPrimaryAddressAction = (input: SetPrimaryAddressInputRaw) => Promise<ActionResult<PropagationResult>>;
 /** No se propaga: los datos de facturación los lee el consultorio cuando factura (R6), no van a la ficha. */
 export type UpdateBillingDataAction = (input: BillingDataInputRaw) => Promise<ActionResult<MyBillingDTO>>;
-/** G3: solo el pedido al soporte (idempotente por cuenta: un segundo pedido devuelve `already_requested`). */
+/**
+ * BC4 (C-ARC8): archiva la cuenta de la sesión en el acto. Devuelve `requested` cuando la baja QUEDÓ HECHA (el nombre
+ * viene del ticket de G3 y se conserva para no romper la UI de PP; `already_requested` ya no sale: una cuenta dada de
+ * baja no tiene sesión). ARC-U-PORT (W3) cambia el copy de `requested` a «Diste de baja tu cuenta» (ARC-PORT-H2).
+ */
 export type RequestAccountDeletionAction = (
   input: RequestAccountDeletionInputRaw
 ) => Promise<ActionResult<{ status: "requested" | "already_requested" }>>;

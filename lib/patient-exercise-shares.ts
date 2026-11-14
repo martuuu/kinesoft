@@ -86,6 +86,7 @@ import {
   clearExerciseShareCodeInTx,
   exerciseShareFailure,
   isShareCodeCollision,
+  reshareCopyData,
   revokeExerciseShareInTx,
   setExerciseShareCodeInTx,
   sharedByNamesInTx,
@@ -370,6 +371,82 @@ export async function revokeExerciseShare(
     return out;
   } catch (e) {
     return unexpected(e, "revoke");
+  }
+}
+
+// ─── BC4 · Volver a compartir uno revocado (§A-2, «Compartidos antes») ────────────────────────────────────────────
+
+/**
+ * BC4 (§A-2): «Volver a compartir» = INSERT de una COPIA viva con la misma prescripción (`reshareCopyData`);
+ * la revocada queda igual (el guard de M27 la congela). `id` = el compartido REVOCADO (lo lista
+ * `listPatientExerciseShares({ includeRevoked: true })` en «Compartidos antes»).
+ *
+ * Mismo gate que `shareExercise` (`full` + módulo `ejercicios`, D-PP-19; ficha viva; ejercicio compartible HOY según el
+ * catálogo visible: archivado o fuera del plan → `notShareable`). Además la prescripción vieja es clínica (D-HCR-6): solo
+ * se copia la que el resolver deja ver; otra → «no lo encontramos» (no se confirma que existe). No exige ser el autor:
+ * la copia es un compartido NUEVO de quien la hace (queda como autor), igual que si lo compartiera a mano.
+ * Si ya hay uno vivo de ese ejercicio, el único `PatientExerciseShare_live_key` lo rechaza (`alreadyShared`), sin
+ * pre-chequeo (misma carrera que `shareExercise`). Audit `patient.exerciseShare.share` con `fromShareId` (solo ids).
+ */
+export async function reshareExercise(input: RevokeExerciseShareInputRaw): Promise<ActionResult<StaffExerciseShareDTO>> {
+  const actor = await getActor();
+  const ro = writableError(actor);
+  if (ro) return fail(ro);
+  const denied = moduleError(actor);
+  if (denied) return fail(denied);
+  // Mismo input que revocar (`{ id }` estricto): es el id del compartido revocado.
+  const parsed = RevokeExerciseShareInput.safeParse(input);
+  if (!parsed.success) return fail(COPY.invalid);
+  const { id } = parsed.data;
+  const tenantId = actor.tenantId;
+
+  try {
+    const out = await runWithRls(
+      tenantId,
+      async (tx): Promise<ActionResult<StaffExerciseShareDTO> & { patientId?: string }> => {
+        const old = await tx.patientExerciseShare.findFirst({ where: { id, tenantId }, select: SHARE_ROW_SELECT });
+        if (!old) return fail(COPY.shareNotFound);
+        const accessErr = await shareAccessError(actor, old.patientId, tx);
+        if (accessErr) return fail(accessErr);
+        const scope = await loadClinicalScope(tx, actor, [old.patientId]);
+        if (!clinicalVisible(scope, { kind: "exerciseShare", patientId: old.patientId, sharedByUserId: old.sharedByUserId })) {
+          return fail(COPY.shareNotFound);
+        }
+        // Uno vivo se corrige desde la lista; «Volver a compartir» es solo para los de «Compartidos antes».
+        if (!old.revokedAt) return fail(EXERCISE_SHARE_COPY.alreadyShared);
+        const patient = await tx.patient.findFirst({ where: { id: old.patientId, tenantId }, select: { archivedAt: true } });
+        if (!patient) return fail(COPY.patientNotFound);
+        if (patient.archivedAt) return fail(COPY.patientArchived);
+        // Se valida HOY, no cuando se compartió: archivado o fuera del catálogo visible del plan SaaS → no se comparte.
+        const gate = await gatingForActor(tx);
+        const exercise = await tx.exercise.findFirst({
+          where: { AND: [{ id: old.exerciseId, kind: "EXERCISE" }, assignableExerciseWhere(gate)] },
+          select: { id: true },
+        });
+        if (!exercise) return fail(EXERCISE_SHARE_COPY.notShareable);
+
+        const created = await tx.patientExerciseShare.create({
+          data: reshareCopyData(old, actor.userId),
+          select: SHARE_ROW_SELECT,
+        });
+        await auditInTx(tx, {
+          tenantId,
+          actorId: actor.userId,
+          action: "patient.exerciseShare.share",
+          entity: "PatientExerciseShare",
+          entityId: created.id,
+          payload: { patientId: created.patientId, exerciseId: created.exerciseId, fromShareId: id },
+        });
+        return { ok: true, data: await dtoInTx(tx, tenantId, created), patientId: created.patientId };
+      }
+    );
+    if (out.ok) {
+      if (out.patientId) revalidateProfile(out.patientId);
+      return { ok: true, data: out.data };
+    }
+    return out;
+  } catch (e) {
+    return unexpected(e, "reshare");
   }
 }
 

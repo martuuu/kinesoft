@@ -49,6 +49,9 @@ import { ServiceInput, type ActionResult } from "@/lib/validation";
 import { OWN_SERVICES_MAX, SERVICES_COPY, type ServiceRow } from "@/lib/services-types";
 import { ServiceCreateInput, serviceOwnerFor, serviceScopeOf } from "@/lib/services-schemas";
 import { PRACTITIONER_NOT_BOOKABLE, bookablePractitionerWhere, isActorPractitioner } from "@/lib/practitioner-scope";
+import { bookingVisibleWhere } from "@/lib/booking-visibility";
+import { ARCHIVE_COPY, type ArchiveDone } from "@/lib/archive-types";
+import { archiveStamp, auditArchiveInTx } from "@/lib/archive-internal";
 
 // CF3 ZF1: sin roles en inglés («Solo OWNER/ADMIN…»): el gate es `tenant.admin`, que hoy es el Titular o quien
 // tenga el permiso «Configuración» (CONFIG_DELEGATED). El profesional sigue editando SUS servicios (D-CF3-6).
@@ -282,12 +285,15 @@ async function updateServiceImpl(
       const beforeRow = await tx.service.findFirst({
         // IAM-4a: por la vía propia el gate garantizó `actor.practitionerId`; `ownPid` nunca es null acá (sin `null === null`).
         where: { id, tenantId: actor.tenantId, ...(via === "self" && ownPid ? { practitionerId: ownPid } : {}) },
-        select: { name: true, priceCents: true, practiceId: true, discipline: true, practitionerId: true, updatedAt: true },
+        select: { name: true, priceCents: true, practiceId: true, discipline: true, practitionerId: true, updatedAt: true, archivedAt: true },
       });
       if (!beforeRow) throw new ServiceGone();
       // CF4 (LU): la versión que vio el drawer contra la de ahora (milisegundos: TIMESTAMP(3) y el ISO del cliente).
       if (expectedUpdatedAt !== undefined && beforeRow.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)) throw new StaleService();
-      const { practitionerId: ownerBefore, updatedAt: versionBefore, ...before } = beforeRow;
+      const { practitionerId: ownerBefore, updatedAt: versionBefore, archivedAt: archivedBefore, ...before } = beforeRow;
+      // BC4 (C-ARC4 (c)): un servicio archivado no se edita (no se ofrece en ninguna pantalla): primero se restaura. Va
+      // después de la versión: un drawer viejo sobre un servicio que otro archivó ve «stale» (que es lo que pasó).
+      if (archivedBefore) throw new ServiceArchived();
       // La FK practiceId saltea RLS: práctica existente y no archivada, acá.
       // Solo si CAMBIA: si Plataforma archiva la práctica que el servicio ya
       // tenía, editar el precio no puede empezar a fallar por eso.
@@ -381,6 +387,7 @@ async function updateServiceImpl(
     if (e instanceof PracticeNotFound) return { ok: false, error: e.message };
     if (e instanceof ServiceGone) return { ok: false, error: "Servicio no encontrado." };
     if (e instanceof StaleService) return { ok: false, error: SERVICES_COPY.stale };
+    if (e instanceof ServiceArchived) return { ok: false, error: ARCHIVE_COPY.serviceArchived };
     // B4: el UPDATE con la pertenencia en el WHERE no encontró la fila (reasignada o borrada en el medio). CF4 (LU):
     // con versión, lo más probable es que otro la haya guardado en el medio (una reasignación también la cambia).
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
@@ -403,6 +410,8 @@ class PracticeNotFound extends Error {}
 class ServiceGone extends Error {}
 /** CF4 (LU): el servicio cambió desde que el drawer lo leyó (versión distinta). Corta y revierte la tx. */
 class StaleService extends Error {}
+/** BC4 (C-ARC4 (c)): el servicio está en Archivados. Corta y revierte la tx. */
+class ServiceArchived extends Error {}
 
 /**
  * Vía propia: el `Practitioner` del Actor sigue siendo del USUARIO, del tenant y reservable (`writablePractitionerWhere`;
@@ -420,7 +429,10 @@ async function assertOwnPractitioner(tx: DbClient, actor: Actor, practitionerId:
 async function assertOwnCreateAllowed(tx: DbClient, actor: Actor, practitionerId: string): Promise<void> {
   await assertOwnPractitioner(tx, actor, practitionerId);
   await tx.$queryRaw`SELECT "id" FROM "Practitioner" WHERE "id" = ${practitionerId} AND "tenantId" = ${actor.tenantId} FOR UPDATE`;
-  const count = await tx.service.count({ where: { tenantId: actor.tenantId, practitionerId } });
+  // BC4 (ARC-SVC): el tope cuenta solo los propios VIVOS. Un archivado no se ofrece en ningún lado; si contara, quien
+  // llega al tope y archiva uno que ya no usa quedaba trabado (antes podía borrarlo). Restaurar por la vía propia
+  // vuelve a mirar el tope (`lib/archived/service.ts`).
+  const count = await tx.service.count({ where: { tenantId: actor.tenantId, practitionerId, archivedAt: null } });
   if (count >= OWN_SERVICES_MAX) throw new OwnServiceLimit();
 }
 
@@ -439,9 +451,147 @@ function auditDiff<T extends Record<string, unknown>>(before: T, after: T): Audi
   return Object.keys(b).length ? { before: b, after: a } : null;
 }
 
-const DELETE_IN_USE_MSG =
-  "No se puede borrar: hay turnos o planes de tratamiento que usan este servicio. Editá el nombre o el precio si querés actualizarlo.";
+// ─── BC4 · Archivar (ARC-SVC; C-ARC1/2/4/7, §A-7, D-ARC-7) ──────────────────────────────────────────────────────────
+//
+// «En la app nada se borra en duro» (plan §34.8). Antes `deleteService` rechazaba un servicio con turnos o planes («No se
+// puede borrar…») y borraba en duro el resto. Ahora se ARCHIVA siempre, aunque esté en uso (§A-7, §H-10): la fila queda
+// (los turnos y planes viejos lo siguen pintando: `agenda-page-loader` lo trae con `archived: true`) y deja de ofrecerse
+// en Configuración, el turnero, los servicios del profesional, la disponibilidad y toda alta (C-ARC4 (c)). Se restaura
+// desde Configuración › Archivados (`lib/archived/service.ts`). Mismo gate que la escritura (`serviceWriteScope`:
+// «Configuración» todo, el profesional lo suyo).
 
+/** Stale de archivar (el de `SERVICES_COPY.staleDelete` dice «borrarlo»). */
+const STALE_ARCHIVE_MSG = "Otra persona cambió este servicio. Abrilo de nuevo y revisalo antes de archivarlo.";
+
+/**
+ * Turnos FUTUROS VIVOS del servicio: PENDING o CONFIRMED desde `now`, visibles (sin archivados ni reservas públicas
+ * vencidas: `bookingVisibleWhere`, siempre dentro de un AND). Es lo que avisa el confirm (§A-7) y el conteo del audit
+ * (`futureBookings`, C-ARC7). Una sentencia por `Booking_tenantId_scheduledFor_idx`.
+ */
+async function countFutureLiveBookingsInTx(tx: DbClient, tenantId: string, serviceId: string, now: Date): Promise<number> {
+  return tx.booking.count({
+    where: {
+      tenantId,
+      serviceId,
+      status: { in: ["PENDING", "CONFIRMED"] },
+      scheduledFor: { gte: now },
+      AND: [bookingVisibleWhere(now)],
+    },
+  });
+}
+
+/** El gate de escritura como resultado (archivar devuelve `{ ok:false }`, nunca tira: lo llama el [Deshacer] y la UI nueva). */
+async function serviceWriteScopeResult(): Promise<{ ok: true; actor: Actor; via: SelfScopeVia } | { ok: false; error: string }> {
+  try {
+    const { actor, via } = await serviceWriteScope();
+    return { ok: true, actor, via };
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false, error: e.message };
+    throw e;
+  }
+}
+
+/**
+ * Cuántos turnos futuros vivos tiene el servicio, para el confirm de «Archivar» (§A-7: «Tiene N turnos futuros: siguen
+ * en la agenda»). Solo lectura, mismo gate que archivar. 1 tx, 2 sentencias.
+ */
+export async function getServiceArchiveImpact(id: string): Promise<ActionResult<{ futureBookings: number }>> {
+  return withReadOnlyResult(async () => {
+    if (typeof id !== "string" || id.length === 0 || id.length > 64) return { ok: false, error: "Datos inválidos" };
+    const scope = await serviceWriteScopeResult();
+    if (!scope.ok) return scope;
+    const { actor, via } = scope;
+    const out = await runWithRls(actor.tenantId, async (tx) => {
+      const owned = await tx.service.findFirst({
+        where: { id, tenantId: actor.tenantId, archivedAt: null },
+        select: { practitionerId: true },
+      });
+      if (!owned) return null;
+      if (via === "self" && !isActorPractitioner(actor, owned.practitionerId)) return "forbidden" as const;
+      return countFutureLiveBookingsInTx(tx, actor.tenantId, id, new Date());
+    });
+    if (out === null) return { ok: false, error: "Servicio no encontrado." };
+    if (out === "forbidden") return { ok: false, error: ADMIN_MSG };
+    return { ok: true, data: { futureBookings: out } };
+  });
+}
+
+/**
+ * Archiva el servicio (C-ARC1): `archiveStamp` + CAS (`archivedAt IS NULL`, la pertenencia por la vía propia y, con
+ * versión, `updatedAt`) + audit `service.archive { via, futureBookings }` en la MISMA tx. Sin `withSupportWritable`:
+ * soporte mira Archivados y no restaura (ARC-K-H7), así que tampoco archiva por acá (ARC-SVC-H1).
+ */
+export async function archiveService(id: string, expectedUpdatedAt?: string): Promise<ActionResult<ArchiveDone>> {
+  return withReadOnlyResult(() => archiveServiceImpl(id, expectedUpdatedAt));
+}
+
+async function archiveServiceImpl(id: string, expectedUpdatedAt?: string): Promise<ActionResult<ArchiveDone>> {
+  if (typeof id !== "string" || id.length === 0 || id.length > 64) return { ok: false, error: "Datos inválidos" };
+  if (expectedUpdatedAt !== undefined && (typeof expectedUpdatedAt !== "string" || Number.isNaN(Date.parse(expectedUpdatedAt)))) {
+    return { ok: false, error: "Datos inválidos" };
+  }
+  const scope = await serviceWriteScopeResult();
+  if (!scope.ok) return scope;
+  const { actor, via } = scope;
+  // Por la vía propia el gate garantizó `actor.practitionerId` (IAM-4a: nunca `null` como dueño).
+  const ownPid = via === "self" ? actor.practitionerId : null;
+  let out:
+    | { kind: "ok"; archivedAt: Date }
+    | { kind: "error"; error: string };
+  try {
+    out = await runWithRls(actor.tenantId, async (tx) => {
+      const owned = await tx.service.findFirst({
+        where: { id, tenantId: actor.tenantId },
+        select: { practitionerId: true, updatedAt: true, archivedAt: true },
+      });
+      if (!owned) return { kind: "error" as const, error: "Servicio no encontrado." };
+      // CF3 (D-CF3-6): por la vía propia, solo un servicio suyo (el del consultorio o el de otro = sin permiso).
+      if (via === "self" && !isActorPractitioner(actor, owned.practitionerId)) return { kind: "error" as const, error: ADMIN_MSG };
+      if (owned.archivedAt) return { kind: "error" as const, error: ARCHIVE_COPY.alreadyArchived };
+      if (expectedUpdatedAt !== undefined && owned.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)) {
+        return { kind: "error" as const, error: STALE_ARCHIVE_MSG };
+      }
+      const now = new Date();
+      const futureBookings = await countFutureLiveBookingsInTx(tx, actor.tenantId, id, now);
+      const stamp = archiveStamp(actor);
+      // CAS en la MISMA sentencia (la lectura de arriba no lockea): otro que lo archivó, lo reasignó (vía propia) o lo
+      // editó (con versión) entre las dos → 0 filas → stale, sin audit. `tenantId` a mano (BYPASSRLS en prod).
+      const res = await tx.service.updateMany({
+        where: {
+          id,
+          tenantId: actor.tenantId,
+          archivedAt: null,
+          ...(ownPid ? { practitionerId: ownPid } : {}),
+          ...(expectedUpdatedAt !== undefined ? { updatedAt: owned.updatedAt } : {}),
+        },
+        data: { ...stamp, updatedAt: new Date(Math.max(Date.now(), owned.updatedAt.getTime() + 1)) },
+      });
+      if (res.count !== 1) return { kind: "error" as const, error: STALE_ARCHIVE_MSG };
+      await auditArchiveInTx(tx, {
+        tenantId: actor.tenantId,
+        actorId: actor.userId,
+        kind: "service",
+        id,
+        action: "archive",
+        payload: { via, futureBookings },
+      });
+      return { kind: "ok" as const, archivedAt: stamp.archivedAt };
+    });
+  } catch (e) {
+    const ro = readOnlyFailure(e);
+    if (ro) return ro;
+    logger.error("service.archive.failed", { err: e instanceof Error ? e.message : String(e) });
+    return { ok: false, error: "No pudimos archivar el servicio." };
+  }
+  if (out.kind === "error") return { ok: false, error: out.error };
+  revalidateServices(actor.tenantId);
+  return { ok: true, data: { kind: "service", id, archivedAt: out.archivedAt.toISOString() } };
+}
+
+/**
+ * @deprecated BC4: usar `archiveService`. Delega (nunca borra en duro: C-ARC6); sigue exportada hasta ZF1 para las
+ * pantallas que todavía la llaman (Configuración, «Mi agenda», onboarding) y conserva su `withSupportWritable`.
+ */
 export async function deleteService(...args: Parameters<typeof deleteServiceImpl>): ReturnType<typeof deleteServiceImpl> {
   return withReadOnlyResult(() => withSupportWritable("lib/services.ts#deleteService", () => deleteServiceImpl(...args)));
 }
@@ -451,73 +601,12 @@ async function deleteServiceImpl(
   /** CF4 (LU, D-CF4-10): versión que vio el drawer; `undefined` = sin chequeo (onboarding, scripts, tests). */
   expectedUpdatedAt?: string
 ): Promise<ActionResult> {
-  if (expectedUpdatedAt !== undefined && typeof expectedUpdatedAt !== "string") return { ok: false, error: "Datos inválidos" };
-  const { actor, via } = await serviceWriteScope();
-  // ES2a → S13: M1 dejó `TreatmentProgram.serviceId` en RESTRICT (un plan no
-  // puede quedar sin servicio en silencio) y `Booking.serviceId` ya lo era.
-  // Antes se contaban solo los turnos: un servicio con planes y sin turnos
-  // llegaba al DELETE y Postgres lo rechazaba (P2003 → 500 genérico). Se
-  // cuentan todos los planes, archivados y cancelados incluidos: la FK no mira
-  // el estado. `PlanTemplate.serviceId` es SET NULL: una plantilla no bloquea,
-  // queda sin servicio y el editor lo pide al usarla.
-  let outcome: "not-found" | "in-use" | "stale" | "deleted";
-  const checked = expectedUpdatedAt !== undefined;
-  // Por la vía propia el gate garantizó `actor.practitionerId` (IAM-4a: nunca `null` como dueño).
-  const ownPid = via === "self" ? actor.practitionerId : null;
-  try {
-    outcome = await runWithRls(actor.tenantId, async (tx) => {
-      const owned = await tx.service.findFirst({
-        where: { id, tenantId: actor.tenantId },
-        select: { practitionerId: true, updatedAt: true, _count: { select: { bookings: true, programs: true } } },
-      });
-      if (!owned) return "not-found" as const;
-      // CF3 (D-CF3-6): por la vía propia, solo un servicio suyo (el del consultorio o el de otro = lo de siempre).
-      if (via === "self" && !isActorPractitioner(actor, owned.practitionerId)) throw new ForbiddenError(ADMIN_MSG);
-      // CF4 (LU, M2): no se borra algo distinto de lo que el usuario estaba mirando (otro le cambió nombre o precio).
-      if (expectedUpdatedAt !== undefined && owned.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)) return "stale" as const;
-      if (owned._count.bookings > 0 || owned._count.programs > 0) return "in-use" as const;
-      // CF3 ZF1 (B4): pertenencia también en el WHERE del DELETE (la lectura de arriba no lockea): un servicio
-      // reasignado en el medio no lo borra el profesional anterior (P2025 → «Servicio no encontrado.»).
-      // CF4 (LU): con versión, también en el WHERE (CAS; P2025 → stale).
-      await tx.service.delete({
-        where: {
-          id,
-          tenantId: actor.tenantId,
-          ...(via === "self" && ownPid ? { practitionerId: ownPid } : {}),
-          ...(checked ? { updatedAt: owned.updatedAt } : {}),
-        },
-      });
-      await auditInTx(tx, {
-        tenantId: actor.tenantId,
-        actorId: actor.userId,
-        action: "service.delete",
-        entity: "Service",
-        entityId: id,
-        ...(via === "self" ? { payload: { via } } : {}),
-      });
-      return "deleted" as const;
-    });
-  } catch (e) {
-    // Conteo y DELETE van en la misma tx pero sin lock: un turno o plan creado
-    // entre los dos igual dispara la FK. Mismo mensaje en vez de un 500.
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2003") {
-      outcome = "in-use";
-    } else {
-      // CF3 ZF1: el `ForbiddenError` es el contrato (se tira, como en create/update); el modo lectura/soporte sale con
-      // su copy; cualquier otra falla (P2025 de un borrado concurrente, red) daba un 500 que en prod Next redacta.
-      if (e instanceof ForbiddenError) throw e;
-      const ro = readOnlyFailure(e);
-      if (ro) return ro;
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") {
-        return { ok: false, error: checked ? SERVICES_COPY.staleDelete : "Servicio no encontrado." };
-      }
-      logger.error("service.delete.failed", { err: e instanceof Error ? e.message : String(e) });
-      return { ok: false, error: "No pudimos borrar el servicio." };
-    }
-  }
-  if (outcome === "not-found") return { ok: false, error: "Servicio no encontrado." };
-  if (outcome === "in-use") return { ok: false, error: DELETE_IN_USE_MSG };
-  if (outcome === "stale") return { ok: false, error: SERVICES_COPY.staleDelete };
-  revalidateServices(actor.tenantId);
-  return { ok: true, data: undefined };
+  // CF3 ZF1: el `ForbiddenError` era el contrato de esta action (se tiraba, como en create/update): se conserva, igual
+  // que su copy de «stale». Un servicio en uso ya no se rechaza: se archiva (§A-7).
+  await serviceWriteScope();
+  const r = await archiveServiceImpl(id, expectedUpdatedAt);
+  if (r.ok) return { ok: true, data: undefined };
+  if (r.error === ADMIN_MSG) throw new ForbiddenError(ADMIN_MSG);
+  if (r.error === STALE_ARCHIVE_MSG) return { ok: false, error: SERVICES_COPY.staleDelete };
+  return r;
 }

@@ -3,7 +3,7 @@
  *
  * Símbolos REALES: las actions de `lib/patient-exercise-shares.ts` con el `getActor()` real (solo se mockea la sesión
  * de Supabase con `asUser`), `loadPortalSharedExercises` de `lib/portal-exercises-internal.ts` (canal service) y
- * `hardDeleteGlobalExercise` de `lib/exercises-admin.ts` con el `requirePlatformAdmin` real. Corre en los 3 roles
+ * `archiveGlobalExercise` de `lib/exercises-admin.ts` con el `requirePlatformAdmin` real. Corre en los 3 roles
  * (`test:integration` = kinesoft_app con RLS; `:owner` = BYPASSRLS como prod; `:service`).
  *
  *   [PP-XS1]  compartir: fila, DTO del staff, audit sin prescripción; global solo con el catálogo global del plan.
@@ -16,7 +16,7 @@
  *   [PP-XS8]  portal: solo vivos de ESA ficha, sin archivados, defaults del catálogo, allow-list exacta del DTO.
  *   [PP-XS9]  portal: sin el módulo → [] aunque haya filas.
  *   [PP-XS10] aislamiento: otro consultorio no lista, no edita ni revoca por id.
- *   [PP-XS11] H-MIG-1: borrado duro de un global con un compartido (aunque revocado) → ok:false con copy, sin 23503.
+ *   [PP-XS11] H-MIG-1 / D-ARC-19 (BC4): ya no hay borrado duro; el global con un compartido revocado se archiva y el compartido queda.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import type { PrismaClient } from "@prisma/client";
@@ -27,7 +27,7 @@ import {
   listPatientExerciseShares,
 } from "@/lib/patient-exercise-shares";
 import { loadPortalSharedExercises } from "@/lib/portal-exercises-internal";
-import { hardDeleteGlobalExercise } from "@/lib/exercises-admin";
+import { archiveGlobalExercise } from "@/lib/exercises-admin";
 import { EXERCISE_SHARE_COPY, PORTAL_SHARED_EXERCISE_DTO_KEYS } from "@/lib/exercise-share-types";
 import { MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import {
@@ -354,26 +354,16 @@ describe.skipIf(!RUN)("PP-XS · ejercicios compartidos (staff, portal y borrado 
     expect(row.sets).toBeNull();
   });
 
-  it("[PP-XS11] H-MIG-1: borrado duro de un global con un compartido revocado → ok:false con copy", async () => {
-    const ex = await exercise({ name: `Global borrable ${uniqueSuffix()}`, tenantId: null });
+  it("[PP-XS11] H-MIG-1 / D-ARC-19: un global con un compartido revocado se ARCHIVA (no hay borrado duro) y el compartido queda", async () => {
+    const ex = await exercise({ name: `Global archivable ${uniqueSuffix()}`, tenantId: null });
     asUser(K.userId);
     const s = await shareExercise({ patientId: pK2, exerciseId: ex });
     expect(s.ok).toBe(true);
     if (!s.ok) return;
     expect((await revokeExerciseShare({ id: s.data.id })).ok).toBe(true);
-
     asUser(superId);
-    const r = await hardDeleteGlobalExercise(ex);
-    expect(r).toEqual({
-      ok: false,
-      error:
-        "No se puede borrar: está usado en planes, diagnósticos o compartido con pacientes. Archivalo en su lugar (queda oculto pero preserva el historial).",
-    });
-    expect(await db.exercise.count({ where: { id: ex } })).toBe(1);
-
-    // Control positivo: un global sin uso sí se borra (el conteo nuevo no bloquea de más).
-    const free = await exercise({ name: `Global libre ${uniqueSuffix()}`, tenantId: null });
-    expect(await hardDeleteGlobalExercise(free)).toEqual({ ok: true, data: undefined });
-    expect(await db.exercise.count({ where: { id: free } })).toBe(0);
+    expect(await archiveGlobalExercise(ex)).toEqual({ ok: true, data: undefined });
+    expect((await db.exercise.findUniqueOrThrow({ where: { id: ex } })).archivedAt).toBeInstanceOf(Date);
+    expect(await db.patientExerciseShare.count({ where: { exerciseId: ex } })).toBe(1);
   });
 });

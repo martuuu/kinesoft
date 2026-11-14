@@ -146,8 +146,9 @@ export async function getPublicClinic(slug: string): Promise<PublicClinic | null
     // `discipline` viajaban a cada visita del turnero sin uso). Lo usan el motor (`eligiblePractitioners` /
     // `resolvePractitionerService`: duración, cupos y dueño), la cotización (`priceCents`) y el DTO (nombre y
     // descripción). Misma sentencia.
+    // BC4 (C-ARC4 (c), §A-7): el turnero no ofrece un servicio archivado (filtro en la misma sentencia).
     prisma.service.findMany({
-      where: { tenantId },
+      where: { tenantId, archivedAt: null },
       select: { id: true, name: true, description: true, durationMin: true, maxConcurrent: true, practitionerId: true, priceCents: true },
       orderBy: { name: "asc" },
     }),

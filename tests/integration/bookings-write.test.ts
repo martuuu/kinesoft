@@ -367,7 +367,7 @@ describe.skipIf(!RUN)("turnos · write-paths (caracterización)", () => {
   });
 
   // ── Borrado y cobros ───────────────────────────────────────────────────
-  it("deleteBooking con Payment PAID (MP) → rechaza; con Payment FAILED borra turno y pago", async () => {
+  it("deleteBooking con Payment PAID (MP) → rechaza; con Payment FAILED archiva (el pago queda)", async () => {
     const [p1, p2] = [await addPatient(db, A), await addPatient(db, A)];
     const paid = await createBooking({ ...base(p1, ar("2027-03-15", "10:00")), idempotencyKey: key() });
     const failed = await createBooking({ ...base(p2, ar("2027-03-15", "10:00")), idempotencyKey: key() });
@@ -378,7 +378,9 @@ describe.skipIf(!RUN)("turnos · write-paths (caracterización)", () => {
     expect(d1.ok).toBe(false);
     expect(d1.ok ? "" : d1.error).toMatch(/pago registrado/);
     expect((await deleteBooking(failed.data.id)).ok).toBe(true);
-    expect(await db.payment.count({ where: { bookingId: failed.data.id } })).toBe(0);
+    // BC4 (C-ARC6, ARC-BK-H4): nada se borra; el Payment FAILED queda colgado del turno archivado.
+    expect(await db.payment.count({ where: { bookingId: failed.data.id } })).toBe(1);
+    expect((await db.booking.findUniqueOrThrow({ where: { id: failed.data.id } })).archivedAt).toBeInstanceOf(Date);
   });
 
   it("[A2-S06 · H1] deleteBooking de un turno con copago cobrado a mano → rechaza", async () => {

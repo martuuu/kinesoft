@@ -63,6 +63,7 @@ import { distributePackage, priorPaidStamp, type PricingBooking } from "@/lib/pl
 import { assignableExerciseWhere, resolveCapabilities } from "@/lib/plan-gating";
 import { disciplineLabel } from "@/lib/plan-display";
 import { MODULE_DENIED_COPY } from "@/lib/tenant-modules";
+import { ARCHIVE_COPY } from "@/lib/archive-types";
 import { PLAN_KEY_PREFIX, PLAN_MAX_DURATION, PLAN_MIN_DURATION, type Discipline } from "@/lib/plans-constants";
 import { BAD_LOCATION_ERROR } from "@/lib/bookings-constants";
 import { buildBookingCreateData, defaultLocationFor, practitionerServiceRule } from "@/lib/bookings-core";
@@ -140,6 +141,8 @@ export const PLAN_ENGINE_COPY = {
   durationShort: "La duración del plan tiene que ser de al menos 15 minutos.",
   location: BAD_LOCATION_ERROR,
   template: "Plantilla inválida.",
+  /** BC4 (C-ARC4 (c)): toda alta rechaza un servicio archivado. */
+  serviceArchived: ARCHIVE_COPY.serviceArchived,
   exercises: "Hay ejercicios que no se pueden asignar.",
   program: "Plan inválido.",
   fromBooking: "El turno de origen no es de este paciente.",
@@ -158,6 +161,12 @@ export type PlanRefsInput = {
   durationMin?: number | null;
   templateId?: string | null;
   exerciseIds?: ReadonlyArray<string>;
+  /**
+   * BC4 (C-ARC4 (c), D-ARC-7): el servicio que el plan (o la plantilla) YA tiene. Un servicio archivado se rechaza en
+   * toda alta, salvo que sea este: los planes existentes lo siguen usando (generar, mover, re-planificar con el mismo).
+   * Sin él (plan nuevo, plantilla nueva) un archivado es `serviceArchived`.
+   */
+  existingServiceId?: string | null;
 };
 
 export type PlanRefsOk = {
@@ -224,13 +233,14 @@ export async function validatePlanRefsInTx(tx: DbClient, actor: Actor, refs: Pla
     }),
     tx.service.findFirst({
       where: { id: refs.serviceId, tenantId },
-      select: { id: true, name: true, discipline: true, durationMin: true, maxConcurrent: true, practitionerId: true },
+      select: { id: true, name: true, discipline: true, durationMin: true, maxConcurrent: true, practitionerId: true, archivedAt: true },
     }),
     refs.locationId
       ? tx.location.findFirst({ where: { id: refs.locationId, tenantId, active: true }, select: { id: true } })
       : Promise.resolve(null),
     refs.templateId
       ? tx.planTemplate.findFirst({
+          // Archivada = «Plantilla inválida» (C-ARC4 (c), ya desde P3: el prefill la frena antes con «está archivada»).
           where: { id: refs.templateId, tenantId, archivedAt: null },
           select: { id: true, exerciseIds: true },
         })
@@ -246,6 +256,9 @@ export async function validatePlanRefsInTx(tx: DbClient, actor: Actor, refs: Pla
     throw new PlanRejected(PLAN_ENGINE_COPY.practitioner, "practitionerId");
   }
   if (!service) throw new PlanRejected(PLAN_ENGINE_COPY.service, "serviceId");
+  if (service.archivedAt && service.id !== refs.existingServiceId) {
+    throw new PlanRejected(PLAN_ENGINE_COPY.serviceArchived, "serviceId");
+  }
   if (refs.discipline && service.discipline && service.discipline !== refs.discipline) {
     throw new PlanRejected(PLAN_ENGINE_COPY.discipline(service.discipline), "serviceId");
   }
@@ -631,6 +644,7 @@ async function programEngineInTx(tx: DbClient, actor: Actor, p: Omit<ProgramPrev
     serviceId: program.serviceId,
     locationId: program.locationId,
     durationMin: program.durationMin,
+    existingServiceId: program.serviceId,
   });
   const ctx: PlanEngineContext = {
     tenantId: actor.tenantId,

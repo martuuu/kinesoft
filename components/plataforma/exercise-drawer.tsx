@@ -23,7 +23,6 @@ import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { FormField } from "@/components/ui/form-field";
 import { useToast } from "@/components/ui/toast";
-import { useConfirm } from "@/components/ui/confirm-dialog";
 import { PathHintLink } from "@/components/ui/path-hint-link";
 import { PATH_HINTS } from "@/lib/path-hints";
 import { usePlatformSave } from "@/components/plataforma/use-platform-save";
@@ -34,7 +33,6 @@ import {
   updateGlobalExercise,
   archiveGlobalExercise,
   restoreGlobalExercise,
-  hardDeleteGlobalExercise,
   getGlobalExerciseForAdmin,
 } from "@/lib/exercises-admin";
 import { MediaManager, type MediaItem } from "@/components/plataforma/media-manager";
@@ -57,7 +55,6 @@ export function ExerciseDrawer({
   showFichaLink?: boolean;
 }) {
   const toast = useToast();
-  const confirm = useConfirm();
   // CF5-Y: crear, guardar, archivar y borrar por el hook (un throw adentro de la transition async tiraba la pantalla al
   // error boundary y se perdía el formulario). §1d: crear/archivar/borrar cierran el drawer → toast; guardar en modo
   // edición deja el drawer abierto → «Guardado ✓» en el botón, sin toast. Re-render: (a) las actions revalidan la
@@ -136,24 +133,6 @@ export function ExerciseDrawer({
       .then((o) => {
         if (o.kind === "ok") onClose();
       });
-  };
-
-  const doDelete = async () => {
-    if (!exerciseId) return;
-    const ok = await confirm({
-      title: "Borrar ejercicio",
-      message:
-        "Se borra definitivamente. Si está usado en planes o diagnósticos, no se podrá (archivalo en su lugar).",
-      confirmLabel: "Borrar",
-      tone: "danger",
-    });
-    if (!ok) return;
-    const o = await save.run(() => hardDeleteGlobalExercise(exerciseId), {
-      key: "delete",
-      errorTo: "toast",
-      success: "Ejercicio borrado",
-    });
-    if (o.kind === "ok") onClose();
   };
 
   const ex = full;
@@ -359,22 +338,6 @@ export function ExerciseDrawer({
                     Archivar
                   </Button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => void doDelete()}
-                  disabled={pending}
-                  aria-busy={save.isBusy("delete") || undefined}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "var(--danger-fg)",
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {save.isBusy("delete") ? "Borrando…" : "Borrar definitivamente"}
-                </button>
               </section>
             </>
           )}

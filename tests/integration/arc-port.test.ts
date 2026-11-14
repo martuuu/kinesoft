@@ -139,12 +139,13 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     if (!db) return;
     for (const t of [A, B, C]) await t?.cleanup();
     if (users.length) {
-      // Registro solo inserción: la limpieza de TEST lo saltea en modo réplica (como deleteTenantDeep).
+      // Registros solo inserción (PlatformAuditEvent y UserSecurityEvent, triggers de M8): la limpieza de TEST los saltea
+      // en modo réplica (como deleteTenantDeep).
       await db.$transaction([
         db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
         db.$executeRaw`DELETE FROM "PlatformAuditEvent" WHERE "targetUserId" = ANY(${users}::text[]) OR "actorId" = ANY(${users}::text[])`,
+        db.$executeRaw`DELETE FROM "UserSecurityEvent" WHERE "userId" = ANY(${users}::text[])`,
       ]);
-      await db.userSecurityEvent.deleteMany({ where: { userId: { in: users } } });
       const threads = await db.supportThread.findMany({ where: { createdById: { in: users } }, select: { id: true } });
       if (threads.length) {
         const ids = threads.map((t) => t.id);
@@ -245,7 +246,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
 
   // ── [ARC-PORT1..8] archivar la cuenta ───────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-PORT1] archivar la cuenta: UserProfile + PatientUserProfile + evento de seguridad", async () => {
+  it("[ARC-PORT1] archivar la cuenta: UserProfile + PatientUserProfile + evento de seguridad", async () => {
     const acc = await account();
     const r = await archivePatientAccount(acc.userId);
     expect(r).toMatchObject({ ok: true, data: { unlinked: 2 } });
@@ -258,7 +259,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     expect(ev).toHaveLength(1);
   });
 
-  it.fails("[ARC-PORT2] domicilios vivos → `account` conservando `isPrimary`; el quitado por el paciente queda igual", async () => {
+  it("[ARC-PORT2] domicilios vivos → `account` conservando `isPrimary`; el quitado por el paciente queda igual", async () => {
     const acc = await account();
     const before = await address(acc.addresses.removed);
     expect((await archivePatientAccount(acc.userId)).ok).toBe(true);
@@ -271,7 +272,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     expect(await address(acc.addresses.removed)).toEqual(before);
   });
 
-  it.fails("[ARC-PORT3] cada ficha vinculada se desvincula con rastro y audit con userId; la ficha clínica queda", async () => {
+  it("[ARC-PORT3] cada ficha vinculada se desvincula con rastro y audit con userId; la ficha clínica queda", async () => {
     const acc = await account();
     expect((await archivePatientAccount(acc.userId)).ok).toBe(true);
     for (const { tenant, id } of acc.patients) {
@@ -284,7 +285,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     }
   });
 
-  it.fails("[ARC-PORT4] borra los dispositivos push de la cuenta y solo esos", async () => {
+  it("[ARC-PORT4] borra los dispositivos push de la cuenta y solo esos", async () => {
     const acc = await account();
     const other = await account({ tenants: [] });
     expect((await archivePatientAccount(acc.userId)).ok).toBe(true);
@@ -292,7 +293,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     expect(await db.pushSubscription.count({ where: { userId: other.userId } })).toBe(1);
   });
 
-  it.fails("[ARC-PORT5] después del commit: ban en Auth y el mail «Diste de baja tu cuenta»", async () => {
+  it("[ARC-PORT5] después del commit: ban en Auth y el mail «Diste de baja tu cuenta»", async () => {
     const acc = await account();
     expect((await archivePatientAccount(acc.userId)).ok).toBe(true);
     expect(gotrue.users.get(acc.userId)?.bannedUntil).not.toBeNull();
@@ -301,7 +302,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     expect(sent[0]!.subject).toMatch(/baja/i);
   });
 
-  it.fails("[ARC-PORT6] después de archivar, el OTP del portal no le emite código («sin código»)", async () => {
+  it("[ARC-PORT6] después de archivar, el OTP del portal no le emite código («sin código»)", async () => {
     const acc = await account();
     // Ficha con su email: hoy le emitiría código (la regla del link de siempre).
     await db.patient.update({ where: { id: acc.patients[0]!.id }, data: { email: acc.email } });
@@ -310,7 +311,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     expect(await resolvePortalCodeTarget(acc.email, { claim: null })).toEqual({ kind: "skip", reason: "disabled" });
   });
 
-  it.fails("[ARC-PORT7] una cuenta que también es del equipo → rechazo, sin tocar nada", async () => {
+  it("[ARC-PORT7] una cuenta que también es del equipo → rechazo, sin tocar nada", async () => {
     const acc = await account();
     await db.membership.create({ data: { userId: acc.userId, tenantId: C.tenantId, role: "PRACTITIONER", acceptedAt: new Date() } });
     const before = {
@@ -327,7 +328,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     expect(gotrue.calls).toHaveLength(0);
   });
 
-  it.fails("[ARC-PORT8] «Eliminar mi cuenta» desde el portal archiva en el acto, sin ticket", async () => {
+  it("[ARC-PORT8] «Eliminar mi cuenta» desde el portal archiva en el acto, sin ticket", async () => {
     const acc = await account();
     asUser(acc.userId);
     const r = await requestAccountDeletion({ confirm: true, message: null });
@@ -339,7 +340,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
 
   // ── [ARC-PORT9..11] restaurar la cuenta ─────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-PORT9] restaurar: limpia la cuenta y los domicilios `account`, re-vincula, limpia el rastro y desbanea", async () => {
+  it("[ARC-PORT9] restaurar: limpia la cuenta y los domicilios `account`, re-vincula, limpia el rastro y desbanea", async () => {
     const acc = await account();
     expect((await archivePatientAccount(acc.userId)).ok).toBe(true);
     const removedBefore = await address(acc.addresses.removed);
@@ -359,7 +360,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     expect(gotrue.users.get(acc.userId)?.bannedUntil).toBeNull();
   });
 
-  it.fails("[ARC-PORT10] restaurar saltea el consultorio con otra ficha vinculada y la ficha archivada", async () => {
+  it("[ARC-PORT10] restaurar saltea el consultorio con otra ficha vinculada y la ficha archivada", async () => {
     const acc = await account({ tenants: [A, B, C] });
     expect((await archivePatientAccount(acc.userId)).ok).toBe(true);
     const [inA, inB, inC] = acc.patients;
@@ -376,7 +377,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     expect((await patient(inC!.id)).userId).toBeNull();
   });
 
-  it.fails("[ARC-PORT11] Plataforma: solo superadmin restaura y audita; habilitar una archivada → «Cuentas archivadas»", async () => {
+  it("[ARC-PORT11] Plataforma: solo superadmin restaura y audita; habilitar una archivada → «Cuentas archivadas»", async () => {
     const acc = await account();
     expect((await archivePatientAccount(acc.userId)).ok).toBe(true);
     // Habilitar sin restaurar: rechazo con copy (nunca el 23514 de UserProfile_archived_check).
@@ -398,7 +399,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
 
   // ── [ARC-PORT12] domicilios ─────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-PORT12] restaurar un domicilio quitado (baja al otro principal en la tx); uno `account` no", async () => {
+  it("[ARC-PORT12] restaurar un domicilio quitado (baja al otro principal en la tx); uno `account` no", async () => {
     const acc = await account({ tenants: [] });
     // Un principal quitado por el paciente (fila vieja con `isPrimary`), con otro principal vivo.
     const oldPrimary = await db.patientUserAddress.create({
@@ -424,7 +425,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
 
   // ── [ARC-PORT13] [ARC-PORT14] ficha y DNI ───────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-PORT13] archivar una ficha vinculada deja rastro + userId en el audit; restaurarla no re-vincula; con un DNI vivo → copy", async () => {
+  it("[ARC-PORT13] archivar una ficha vinculada deja rastro + userId en el audit; restaurarla no re-vincula; con un DNI vivo → copy", async () => {
     const acc = await account({ tenants: [A] });
     const { id } = acc.patients[0]!;
     const dni = `3${String(Date.now()).slice(-7)}`;
@@ -449,7 +450,7 @@ describe.skipIf(!RUN)("[ARC-PORT] cuenta del paciente, domicilios y DNI (C-ARC8)
     expect((await patient(id)).archivedAt).toBeInstanceOf(Date);
   });
 
-  it.fails("[ARC-PORT14] C-IMP1: alta con un DNI vivo → copy nuevo; con uno solo archivado entra", async () => {
+  it("[ARC-PORT14] C-IMP1: alta con un DNI vivo → copy nuevo; con uno solo archivado entra", async () => {
     const dni = `4${String(Date.now()).slice(-7)}`;
     await addPatient(db, A, { documentId: dni });
     asUser(A.userId);

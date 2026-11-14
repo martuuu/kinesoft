@@ -30,7 +30,9 @@ export async function listTeamMembersInTx(
   actorUserId: string
 ): Promise<TeamMemberView[]> {
   const rows = await tx.membership.findMany({
-    where: { tenantId },
+    // BC4 (C-ARC11, C-ARC3): las archivadas no son del equipo: están en Configuración → Archivados (se restauran ahí o
+    // se reinvitan). Antes «quitar» borraba la fila; ahora queda, así que la lista las saca acá.
+    where: { tenantId, archivedAt: null },
     include: {
       user: {
         select: {

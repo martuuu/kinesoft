@@ -118,6 +118,7 @@ import { logger } from "@/lib/logger";
 import { writeThroughPlanSessionInTx } from "@/lib/plan-session-sync-internal";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
+import { ARCHIVE_COPY } from "@/lib/archive-types";
 import {
   BAD_LOCATION_ERROR,
   BASIC_ACCESS_ERROR,
@@ -1119,7 +1120,9 @@ export type BookingRefsRejection =
   | { kind: "bad-service" }
   | { kind: "bad-location" }
   | { kind: "basic" }
-  | { kind: "service-disabled"; serviceName: string };
+  | { kind: "service-disabled"; serviceName: string }
+  // BC4 (C-ARC4 (c), ARC-BK): el servicio está en Archivados. Copy: `ARCHIVE_COPY.serviceArchived`.
+  | { kind: "service-archived" };
 
 export type BookingRefsOk = {
   kind: "ok";
@@ -1208,7 +1211,10 @@ export async function validateBookingRefsInTx(
       : Promise.resolve(null),
     tx.service.findFirst({
       where: { id: refs.serviceId, tenantId: actor.tenantId },
-      select: { id: true, durationMin: true, name: true, maxConcurrent: true, practitionerId: true },
+      // BC4 (C-ARC4 (c)): `archivedAt` escalar en la MISMA lectura (0 sentencias; techos ESTRICTOS de `f.createBooking`
+      // y del lote): un servicio archivado no se ofrece para turnos nuevos. Se lee y se rechaza abajo (no se filtra en
+      // el WHERE) para que el copy diga «está en Archivados» y no «Servicio inválido».
+      select: { id: true, durationMin: true, name: true, maxConcurrent: true, practitionerId: true, archivedAt: true },
     }),
     // IAM-4b: reservable en ESTE consultorio (rol clínico, membresía aceptada
     // y sin suspender), no solo «del tenant». Antes la Secretaria y
@@ -1232,6 +1238,9 @@ export async function validateBookingRefsInTx(
   if (patient?.archivedReason === "import_undo") return { kind: "import-undone" };
   if (!prac) return { kind: "foreign-practitioner" };
   if (!service) return { kind: "bad-service" };
+  // BC4 (C-ARC4 (c), [ARC-BK11]): antes del gate, como «Servicio inválido»: que un servicio del consultorio esté
+  // archivado no es dato de ningún paciente. Los turnos viejos lo siguen mostrando (agenda-page-loader carga todos).
+  if (service.archivedAt) return { kind: "service-archived" };
   if (refs.locationId && !location) return { kind: "bad-location" };
   // E1 (S07sb): operar = full || `agenda.operateAll` (la Secretaria, que
   // desde PD-13 nunca tiene full). PRACTITIONER en básico y BILLING siguen
@@ -1323,6 +1332,8 @@ export function bookingRefsError(r: BookingRefsRejection): string {
       return BASIC_ACCESS_ERROR;
     case "service-disabled":
       return SERVICE_DISABLED_ERROR(r.serviceName);
+    case "service-archived":
+      return ARCHIVE_COPY.serviceArchived;
   }
 }
 
@@ -1701,6 +1712,28 @@ export async function notifyPlanNearingDischarge(
   }
 }
 
+/**
+ * ¿Qué ata el turno a su paciente y a la plata? Tres EXISTS en UNA sentencia: evolución (cualquier nota: viva, enmienda
+ * o anulada), cobro online (las DOS columnas, `bookingId` e `imputedBookingId`, CF5 BK M26, más las asignaciones de un
+ * pago del plan, PP M28) y cargo por ausencia (BC3). Solo booleanos: no devuelve nada de la HC.
+ *
+ * La comparten el re-vínculo de paciente (`applyBookingUpdateInTx`: las FK compuestas lo frenarían con 23503) y
+ * archivar (`archiveBookingInTx`, lib/archived/booking.ts, D-ARC-2: plata y HC no se esconden en Archivados). Era la
+ * misma sentencia copiada en `deleteBooking` y acá; BC4 la deja en un solo lugar.
+ */
+export async function bookingLinksInTx(
+  tx: Tx,
+  tenantId: string,
+  bookingId: string
+): Promise<{ note: boolean; charge: boolean; fee: boolean }> {
+  const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean; fee: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = ${tenantId} AND n."bookingId" = ${bookingId}) AS "note",
+      (EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${tenantId} AND (c."bookingId" = ${bookingId} OR c."imputedBookingId" = ${bookingId}))
+       OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a WHERE a."tenantId" = ${tenantId} AND a."bookingId" = ${bookingId})) AS "charge",
+      EXISTS (SELECT 1 FROM "BookingFee" f WHERE f."tenantId" = ${tenantId} AND f."bookingId" = ${bookingId}) AS "fee"`;
+  return links!;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Edición: el cuerpo de la tx de `updateBooking` (C8, S07c).
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1751,6 +1784,8 @@ const UPDATE_BEFORE_SELECT = {
   createdAt: true,
   patientCancelRequestedAt: true,
   patientReplyFor: true,
+  // BC4 (C-ARC4 (d), ARC-BK): un turno archivado no se edita (escalar, 0 sentencias; techo ESTRICTO de `updateBooking`).
+  archivedAt: true,
 } satisfies Prisma.BookingSelect;
 
 export type BookingUpdateBefore = Prisma.BookingGetPayload<{ select: typeof UPDATE_BEFORE_SELECT }>;
@@ -1844,6 +1879,12 @@ export type BookingUpdateTxOutcome =
   // Copy: PRACTITIONER_NOT_BOOKABLE_ERROR. Editar notas o cancelar sigue
   // andando: no re-clasifica.
   | { kind: "practitioner-not-bookable" }
+  // BC4 (C-ARC4 (d), ARC-BK): el turno está en Archivados (siempre CANCELLED, `Booking_archived_check`). Toda escritura
+  // se rechaza ANTES de escribir: reactivarlo (o marcarlo atendido / ausente) daría 23514 (un 500), y editar notas, sede
+  // u hora de algo que nadie ve en la agenda no tiene sentido. `reactivate` elige el copy: «Restaurá el turno desde
+  // Archivados antes de reactivarlo» (`ARCHIVE_COPY.bookingRestoreFirst`) o «Este turno está en Archivados»
+  // (`ARCHIVE_COPY.bookingArchived`).
+  | { kind: "archived"; reactivate: boolean }
   | {
       kind: "ok";
       before: BookingUpdateBefore;
@@ -1980,6 +2021,11 @@ export async function applyBookingUpdateInTx(
     touchesText && !!patientId && bookingTextWritableInTx(tx, actor, { patientId, practitionerId: before.practitionerId });
   const gate = await bookingGateInTx(tx, actor, before.patientId, caps, textWriterFor(before.patientId));
   if (!gate.canOperate) return { kind: "basic" };
+  // BC4 (C-ARC4 (d), [ARC-BK6]): después del gate (quien no opera el turno ve «acceso básico», como siempre) y antes de
+  // cualquier lectura o escritura más. Se restaura desde Archivados (queda CANCELLED) y recién ahí se reactiva.
+  if (before.archivedAt) {
+    return { kind: "archived", reactivate: patch.status !== undefined && patch.status !== "CANCELLED" };
+  }
   // Tenant-scope + access check on the re-bound patient (`undefined` = leave
   // alone) — atomic with the update. S07sb: el destino pasa por el MISMO
   // gate (no `hasFullAccess`): la Secretaria asigna paciente a un guest.
@@ -2014,11 +2060,7 @@ export async function applyBookingUpdateInTx(
     // BC3 (§G-10, AUS-MIG-H9): un cargo por ausencia (vivo o perdonado: nunca se borra) es del paciente del turno (FK
     // compuesta `BookingFee_booking_tenant_patient_fkey`, RESTRICT): tercer EXISTS de la MISMA sentencia (+0).
     if (before.patientId != null) {
-      const [links] = await tx.$queryRaw<{ note: boolean; charge: boolean; fee: boolean }[]>`
-        SELECT EXISTS (SELECT 1 FROM "ClinicalNote" n WHERE n."tenantId" = ${actor.tenantId} AND n."bookingId" = ${id}) AS "note",
-          (EXISTS (SELECT 1 FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id}))
-           OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id})) AS "charge",
-          EXISTS (SELECT 1 FROM "BookingFee" f WHERE f."tenantId" = ${actor.tenantId} AND f."bookingId" = ${id}) AS "fee"`;
+      const links = await bookingLinksInTx(tx, actor.tenantId, id);
       // EV2-Z a1: `clinical` viaja para que el action no le revele a quien no ve HC (Secretaria) que el turno tiene
       // evolución: sin clínico recibe el copy genérico de «datos clínicos» (CLINICAL_RELINK_ERROR).
       if (links.note) return { kind: "clinical-note-patient", clinical: gate.clinical };

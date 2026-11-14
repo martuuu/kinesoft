@@ -478,18 +478,18 @@ describe.skipIf(!RUN)("[P0-S02t] gates de plantillas (sobre createPlan con templ
       expect(await db.planTemplate.count({ where: { id: tpl } })).toBe(1);
     });
 
-    it("control positivo: el autor borra la suya", async () => {
+    it("control positivo: el autor archiva la suya (BC4 C-ARC6: «Eliminar» archiva)", async () => {
       const tpl = await addTemplate(T, kineBasic.practitionerId, [exFull]);
       asUser(kineBasic.userId);
       expect((await deletePlanTemplate(tpl)).ok).toBe(true);
-      expect(await db.planTemplate.count({ where: { id: tpl } })).toBe(0);
+      expect((await db.planTemplate.findUniqueOrThrow({ where: { id: tpl } })).archivedAt).toBeInstanceOf(Date);
     });
 
-    it("control positivo: OWNER borra la de otro", async () => {
+    it("control positivo: OWNER archiva la de otro (BC4 C-ARC6)", async () => {
       const tpl = await addTemplate(T, kineAssigned.practitionerId, [exFull]);
       asUser(T.userId);
       expect((await deletePlanTemplate(tpl)).ok).toBe(true);
-      expect(await db.planTemplate.count({ where: { id: tpl } })).toBe(0);
+      expect((await db.planTemplate.findUniqueOrThrow({ where: { id: tpl } })).archivedAt).toBeInstanceOf(Date);
     });
 
     it("cross-tenant: OWNER de otro consultorio no la borra", async () => {

@@ -21,6 +21,7 @@ import { gatingForActor } from "@/lib/plan-gating";
 import { tags as cacheTags, ttl } from "@/lib/cache-tags";
 import type { ActionResult } from "@/lib/validation";
 import { auditInTx } from "@/lib/audit";
+import { archiveStamp, auditArchiveInTx, restoreArchivedFor } from "@/lib/archive-internal";
 import { getMemberAccess } from "@/lib/authz";
 import { listSignedExerciseImages } from "@/lib/exercise-images-internal";
 import type { ExerciseImageDTO } from "@/lib/exercise-images-types";
@@ -403,7 +404,8 @@ export async function loadFilterFacets(): Promise<FilterFacets> {
       const conditions = !hasDiagnostico
         ? []
         : await runWithRls(actor.tenantId, (tx) => tx.condition.findMany({
-            where: { OR: [{ tenantId: null }, { tenantId: actor.tenantId }] },
+            // BC4: sin las custom archivadas (el filtro no ofrece lo que el selector ya no muestra).
+            where: { archivedAt: null, OR: [{ tenantId: null }, { tenantId: actor.tenantId }] },
             select: { slug: true, name: true },
             orderBy: { name: "asc" },
           }));
@@ -939,25 +941,48 @@ async function archiveOwnExerciseImpl(input: ArchiveOwnExerciseInput): Promise<A
   const tenantId = actor.tenantId;
   try {
     const out = await runWithRls(tenantId, async (tx): Promise<ActionResult<{ id: string }> & { slug?: string }> => {
+      // BC4 (C-ARC1/C-ARC7): `archiveStamp` (quién y cuándo) y el audit del núcleo (`exercise.archive`, solo ids). Se
+      // restaura con `restoreOwnExercise` o desde Archivados (`lib/archived/own-exercise.ts`).
       const res = await tx.exercise.updateMany({
         where: { id, tenantId, archivedAt: null },
-        data: { archivedAt: new Date() },
+        data: archiveStamp(actor),
       });
       const row = await tx.exercise.findFirst({ where: { id, tenantId }, select: { slug: true } });
       if (!row) return editFail(EXERCISE_EDIT_COPY.notFound);
       if (res.count !== 1) return editFail(EXERCISE_EDIT_COPY.alreadyArchived);
-      await auditInTx(tx, {
-        tenantId,
-        actorId: actor.userId,
-        action: "exercise.archive",
-        entity: "Exercise",
-        entityId: id,
-      });
+      await auditArchiveInTx(tx, { tenantId, actorId: actor.userId, kind: "ownExercise", id, action: "archive" });
       return { ok: true, data: { id }, slug: row.slug };
     });
     if (!out.ok) return out;
     if (out.slug) revalidateExercise(tenantId, out.slug);
     return { ok: true, data: out.data };
+  } catch (e) {
+    const ro = readOnlyFailure(e);
+    if (ro) return ro;
+    return editFail(EXERCISE_EDIT_COPY.generic);
+  }
+}
+
+/**
+ * BC4 (ARC-CAT, §0.2: «No hay restaurar»): devuelve a la biblioteca un propio archivado. Mismo gate que
+ * `archiveOwnExercise` (C-ARC2: `ownExerciseGateError`, con su copy) y después el MISMO camino que «Restaurar» en
+ * Archivados (`restoreArchivedFor` → `ownExerciseArea.restore`): CAS sobre `archivedAt`, `restoreStamp` y
+ * `exercise.restore` en la misma tx. Así hay un solo restaurar, no dos que puedan divergir.
+ */
+export async function restoreOwnExercise(input: ArchiveOwnExerciseInput): Promise<ActionResult<{ id: string }>> {
+  return withReadOnlyResult(() => restoreOwnExerciseImpl(input));
+}
+
+async function restoreOwnExerciseImpl(input: ArchiveOwnExerciseInput): Promise<ActionResult<{ id: string }>> {
+  const actor = await getActor();
+  const gateErr = await ownExerciseGateError(actor);
+  if (gateErr) return editFail(gateErr);
+  const parsed = ArchiveOwnExerciseSchema.safeParse(input);
+  if (!parsed.success) return editFail(EXERCISE_EDIT_COPY.invalid);
+  const { id } = parsed.data;
+  try {
+    const r = await restoreArchivedFor(actor, { kind: "ownExercise", id });
+    return r.ok ? { ok: true, data: { id } } : editFail(r.error);
   } catch (e) {
     const ro = readOnlyFailure(e);
     if (ro) return ro;

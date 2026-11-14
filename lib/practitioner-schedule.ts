@@ -110,7 +110,10 @@ import { HOLDS_COPY } from "@/lib/online-payments-copy";
 import type { ActionResult } from "@/lib/validation";
 import { bookablePractitionerWhere, isActorPractitioner } from "@/lib/practitioner-scope";
 import { auditInTx } from "@/lib/audit";
-import { getActor } from "@/lib/session";
+import { getActor, type Actor } from "@/lib/session";
+// BC4 (C-ARC1): archivar y restaurar solo con estos helpers (sello, CAS y audit en la tx del write).
+import { archiveStamp, auditArchiveInTx, restoreStamp } from "@/lib/archive-internal";
+import { ARCHIVE_COPY, type ArchiveDone } from "@/lib/archive-types";
 import {
   assertSelfOrAgendaViewAll,
   assertSelfOrScheduleConfigure,
@@ -412,6 +415,8 @@ async function futureExceptionWarnings(
     where: {
       tenantId,
       kind: "CUSTOM_HOURS",
+      // BC4 (C-ARC4 (c)): una excepción archivada no rige; no avisa choques.
+      archivedAt: null,
       date: { gte: dayKeyToDbDate(o.today) },
       practitionerId: { not: o.practitionerId },
       AND: [{ practitionerId: { not: null } }],
@@ -424,7 +429,7 @@ async function futureExceptionWarnings(
   const dates = [...new Set(withRoom.map((e) => dbDateToDayKey(e.date)))];
   if (dates.length === 0) return [];
   const sameDays = await tx.scheduleException.findMany({
-    where: { tenantId, date: { in: dates.map(dayKeyToDbDate) } },
+    where: { tenantId, archivedAt: null, date: { in: dates.map(dayKeyToDbDate) } },
     select: { date: true, practitionerId: true, kind: true, ranges: true },
   });
   const names = await practitionerNames(
@@ -895,6 +900,7 @@ async function blockedHoldsInTx(
       LEFT JOIN "ScheduleException" e
         ON e."tenantId" = ${o.tenantId}
        AND e."date" = ${o.key.date}::date
+       AND e."archivedAt" IS NULL
      ORDER BY e."id"`;
   const primaryLocationId = exRows[0]?.primaryLocationId ?? null;
   const resolveLocation = (id: string | null | undefined): string => id || primaryLocationId || NO_LOCATION_ID;
@@ -1042,6 +1048,8 @@ export async function listExceptions(range: {
     tx.scheduleException.findMany({
       where: {
         tenantId: actor.tenantId,
+        // BC4 (C-ARC4 (c)): las archivadas viven en Configuración → Archivados, no en el editor.
+        archivedAt: null,
         date: { gte: dayKeyToDbDate(from), lte: dayKeyToDbDate(to) },
         ...(practitionerId ? { OR: [{ practitionerId }, { practitionerId: null }] } : {}),
       },
@@ -1082,6 +1090,31 @@ async function upsertExceptionImpl(
   // CF3 AU-S: la de un profesional, el propio o «Configuración»; la de TODO el consultorio (null), solo «Configuración»
   // (`isActorPractitioner` con null da false).
   const { via } = await assertSelfOrScheduleConfigure(actor, input.practitionerId, SELF_WRITE_MSG);
+  return writeExceptionCore(actor, now, input, via, null);
+}
+
+/** BC4 (§A-10): restaurar desde Archivados revive ESTA fila (no crea otra) con la validación del alta. */
+type ExceptionRevive = { id: string; expectedArchivedAt: Date | null };
+type ExceptionWriteInput = z.output<typeof UpsertExceptionInput>;
+
+/**
+ * Cuerpo común de `upsertException` y de `restoreException` (BC4, §A-10 «pasa por la misma validación del upsert»):
+ * locks (cap → sedes compartido → room-schedule → schedexc), profesional reservable, sedes y salas activas, choque de
+ * sala con el día efectivo de los demás y las reservas en pasarela. Con `revive`:
+ *   - la clave viva tiene que estar libre (si no, C-ARC5 «Ya hay otra excepción ese día: editala.»): restaurar nunca
+ *     pisa la que se cargó después;
+ *   - la escritura es `restoreStamp()` sobre la fila archivada con CAS (`archivedAt` = el que vio la UI, o no nulo) y
+ *     `scheduleException.restore` en la misma tx (C-ARC1/C-ARC7);
+ *   - las salas «dormidas» (sin el módulo) son las de la propia fila: no hay otra fila viva que las conserve.
+ * El gate y el «ya pasó» los resuelve el caller ANTES (son de la fila, no del payload).
+ */
+async function writeExceptionCore(
+  actor: Actor,
+  now: Date,
+  input: ExceptionWriteInput,
+  via: SelfScopeVia,
+  revive: ExceptionRevive | null
+): Promise<ActionResult<{ id: string } & ExceptionHoldsDone> | ExceptionHoldConfirm> {
   const ranges = input.kind === "CUSTOM_HOURS" ? (input.ranges ?? []) : null;
   if (ranges) {
     const shape = validateDayRanges(ranges);
@@ -1128,10 +1161,10 @@ async function upsertExceptionImpl(
       if (input.practitionerId && !(await findBookablePractitioner(tx, actor, input.practitionerId, via))) {
         throw new Abort({ ok: false, error: PRAC_NOT_FOUND });
       }
-      if (!roomsOn && sentRoomIds.length > 0) {
+      if (!roomsOn && sentRoomIds.length > 0 && !revive) {
         // Bajo el lock `schedexc` de ese profesional y día: la excepción no cambia en el medio.
         const prev = await tx.scheduleException.findFirst({
-          where: { tenantId: actor.tenantId, practitionerId: input.practitionerId, date },
+          where: { tenantId: actor.tenantId, practitionerId: input.practitionerId, date, archivedAt: null },
           select: { ranges: true },
         });
         const sleeping = new Set((parseStoredRanges(prev?.ranges ?? null) ?? []).flatMap((r) => (r.roomId ? [r.roomId] : [])));
@@ -1174,6 +1207,7 @@ async function upsertExceptionImpl(
               where: {
                 tenantId: actor.tenantId,
                 date,
+                archivedAt: null,
                 OR: [{ practitionerId: null }, { practitionerId: { not: input.practitionerId } }],
               },
               select: { practitionerId: true, kind: true, ranges: true },
@@ -1241,10 +1275,34 @@ async function upsertExceptionImpl(
         ranges: ranges ? (ranges as Prisma.InputJsonValue) : Prisma.DbNull,
         reason: input.reason,
       };
+      // BC4 (M35): la clave única es solo de las VIVAS; una archivada del mismo día no se edita ni se revive acá.
       const existing = await tx.scheduleException.findFirst({
-        where: { tenantId: actor.tenantId, practitionerId: input.practitionerId, date },
+        where: { tenantId: actor.tenantId, practitionerId: input.practitionerId, date, archivedAt: null },
         select: { id: true },
       });
+      if (revive) {
+        if (existing) throw new Abort({ ok: false, error: ARCHIVE_COPY.conflictScheduleException });
+        const back = await tx.scheduleException.updateMany({
+          where: {
+            id: revive.id,
+            tenantId: actor.tenantId,
+            archivedAt: revive.expectedArchivedAt ?? { not: null },
+          },
+          data: restoreStamp(),
+        });
+        if (back.count !== 1) {
+          throw new Abort({ ok: false, error: revive.expectedArchivedAt ? ARCHIVE_COPY.stale : ARCHIVE_COPY.notFound });
+        }
+        await auditArchiveInTx(tx, {
+          tenantId: actor.tenantId,
+          actorId: actor.userId,
+          kind: "scheduleException",
+          id: revive.id,
+          action: "restore",
+          payload: { via, ...(input.practitionerId ? { practitionerId: input.practitionerId } : {}) },
+        });
+        return { id: revive.id, created: false, holds: await cancelHolds() };
+      }
       const auditSelf = async (id: string, created: boolean) => {
         if (via !== "self") return;
         // Ver la cabecera (Audit). El motivo es texto libre del profesional («Vacaciones»): no va al payload.
@@ -1291,28 +1349,69 @@ async function upsertExceptionImpl(
     if (e instanceof Abort) return e.result;
     if (e instanceof ForbiddenError) throw e; // PL-2f: 403 del módulo `salas`
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      return { ok: false, error: "Ya hay una excepción para ese día. Recargá y editala." };
+      // BC4: al restaurar, la otra viva entró entre el chequeo y el UPDATE (el parcial `_live_key` frena): copy C-ARC5.
+      return { ok: false, error: revive ? ARCHIVE_COPY.conflictScheduleException : "Ya hay una excepción para ese día. Recargá y editala." };
     }
-    logger.error("scheduleException.upsert.failed", { err: e instanceof Error ? e.message : String(e) });
-    return { ok: false, error: "No pudimos guardar la excepción." };
+    logger.error(revive ? "scheduleException.restore.failed" : "scheduleException.upsert.failed", {
+      err: e instanceof Error ? e.message : String(e),
+    });
+    return { ok: false, error: revive ? ARCHIVE_COPY.generic : "No pudimos guardar la excepción." };
   }
 }
 
-export async function deleteException(...args: Parameters<typeof deleteExceptionImpl>): ReturnType<typeof deleteExceptionImpl> {
-  return withReadOnlyResult(() => withSupportWritable("lib/practitioner-schedule.ts#deleteException", () => deleteExceptionImpl(...args)));
+/**
+ * @deprecated BC4 (C-ARC6): «Eliminar» una excepción ya no borra: ARCHIVA (`archiveException`, mismo gate, mismos
+ * argumentos y misma validación de reservas en pasarela). Queda con su nombre hasta ZF1 porque la UI de antes de W3
+ * (`exceptions-editor.tsx`) la llama y está en `SUPPORT_WRITABLE_ACTIONS`. Sin permiso sigue TIRANDO `ForbiddenError`
+ * (contrato de CF3 AU-S que fijan sus tests); `archiveException` lo devuelve como `{ ok: false }`.
+ */
+export async function deleteException(
+  ...args: Parameters<typeof archiveExceptionImpl>
+): Promise<ActionResult<ArchiveDone & ExceptionHoldsDone> | ExceptionHoldConfirm> {
+  return withReadOnlyResult(() => withSupportWritable("lib/practitioner-schedule.ts#deleteException", () => archiveExceptionImpl(...args)));
 }
 
 /**
- * CF5 EXC: borrar la excepción PROPIA de un profesional deja regir la de todo el consultorio de ese día, si hay: un
- * CERRADO o un horario especial más chico también le cierra el día (el otro camino de este archivo que puede tapar una
- * reserva en pasarela). Mismo trato que `upsertException`: `opts.cancelPaymentHolds` (`false` → aviso sin borrar;
- * `true`/omitido → borra y anula) y el cupo de (profesional, día) ANTES de escribir. Borrar la del consultorio solo
- * abre (cada profesional vuelve a su excepción propia o a su plantilla, que no se mira: D-CF5-11): sin locks nuevos.
+ * BC4 (§A-10, C-ARC2): «Archivar» una excepción de horario. Reabre el día (rige la del consultorio o la plantilla) y la
+ * clave viva queda libre (únicos parciales de M35): cargar otra ese día crea una fila nueva. La archivada se ve y se
+ * restaura en Configuración → Archivados (`lib/archived/schedule-exception.ts`).
+ *
+ * Gate: el de `deleteException` (C-ARC2 «ver y restaurar = el mismo gate que archivar»; ARC-K-H2: `schedule.configure`
+ * todas, si no las propias). Sin permiso → `{ ok: false, error }` (la UI de Archivados no espera un throw).
+ *
+ * Soporte: SOLO LECTURA (sin `withSupportWritable`), como restaurar desde Archivados (ARC-K-H7, C-ARC2): su tx sale
+ * como modo lectura y vuelve el copy de siempre. `deleteException` sigue en `SUPPORT_WRITABLE_ACTIONS` hasta ZF1
+ * (ARC-AG-H2: si Martin quiere que soporte archive, se suma esta a la lista y se envuelve).
  */
-async function deleteExceptionImpl(
+export async function archiveException(
+  ...args: Parameters<typeof archiveExceptionImpl>
+): Promise<ActionResult<ArchiveDone & ExceptionHoldsDone> | ExceptionHoldConfirm> {
+  return withReadOnlyResult(async () => {
+    try {
+      return await archiveExceptionImpl(...args);
+    } catch (e) {
+      if (e instanceof ForbiddenError) return { ok: false as const, error: e.message };
+      throw e;
+    }
+  });
+}
+
+/**
+ * Archivar (antes: borrar). CF5 EXC: archivar la excepción PROPIA de un profesional deja regir la de todo el consultorio
+ * de ese día, si hay: un CERRADO o un horario especial más chico también le cierra el día (el otro camino de este
+ * archivo que puede tapar una reserva en pasarela). Mismo trato que `upsertException`: `opts.cancelPaymentHolds`
+ * (`false` → aviso sin escribir; `true`/omitido → archiva y anula) y el cupo de (profesional, día) ANTES de escribir.
+ * Archivar la del consultorio solo abre (cada profesional vuelve a su excepción propia o a su plantilla, que no se
+ * mira: D-CF5-11): sin locks nuevos.
+ *
+ * BC4: un solo UPDATE con `archiveStamp` y CAS `archivedAt IS NULL` + `scheduleException.archive` en la misma tx (con
+ * `via`, también por «Configuración»: C-ARC7 audita todo archivar). Payload solo ids y enums: ni el motivo (texto libre)
+ * ni el día (C-ARC7).
+ */
+async function archiveExceptionImpl(
   id: string,
   opts?: ExceptionHoldsOptions
-): Promise<ActionResult<ExceptionHoldsDone> | ExceptionHoldConfirm> {
+): Promise<ActionResult<ArchiveDone & ExceptionHoldsDone> | ExceptionHoldConfirm> {
   const actor = await getActor();
   const now = new Date();
   const caps = await capabilitiesForActor(actor);
@@ -1326,15 +1425,16 @@ async function deleteExceptionImpl(
   if (!optsOk.success) return { ok: false, error: "Datos inválidos" };
   const cancelPaymentHolds = optsOk.data?.cancelPaymentHolds;
   const out = await runWithRls(actor.tenantId, async (tx) => {
+    // Solo vivas: archivar una archivada es «no encontrada» (como borrar dos veces).
     const row = await tx.scheduleException.findFirst({
-      where: { id: idOk.data, tenantId: actor.tenantId },
+      where: { id: idOk.data, tenantId: actor.tenantId, archivedAt: null },
       select: { id: true, practitionerId: true, date: true, kind: true },
     });
     if (!row) return null;
     const via: SelfScopeVia = config ? "config" : "self";
     if (via === "self") {
       // Propia = del profesional del actor (nunca la de todo el consultorio: `practitionerId` null) y ese profesional
-      // sigue siendo suyo y reservable en el tenant (misma validación que crear). Lo ajeno → 403 sin borrar; el id
+      // sigue siendo suyo y reservable en el tenant (misma validación que crear). Lo ajeno → 403 sin escribir; el id
       // ya es del tenant, así que el 403 no le revela nada que `listExceptions` no le muestre.
       const mine =
         isActorPractitioner(actor, row.practitionerId) &&
@@ -1346,8 +1446,8 @@ async function deleteExceptionImpl(
     if (row.practitionerId) {
       // Cupo (profesional, día) antes del write (C2 (1e)). Lo de antes son lecturas sin lock. Con el cupo tomado, un
       // upsert de la misma clave o de todo el consultorio ese día espera (toma el mismo cupo), así que las excepciones
-      // que lee `blockedHoldsInTx` no cambian hasta el COMMIT. Si otro borró la fila en el medio, el deleteMany no
-      // borra nada y las reservas se evalúan igual contra lo que queda (correcto: es lo que rige).
+      // que lee `blockedHoldsInTx` no cambian hasta el COMMIT. Si otro archivó la fila en el medio, el CAS no escribe
+      // y se responde «no encontrada».
       await lockCapacityScopeInTx(tx, { tenantId: actor.tenantId, practitionerIds: [row.practitionerId], dayKeys: [dayKey] });
       holds = await blockedHoldsInTx(tx, {
         tenantId: actor.tenantId,
@@ -1358,31 +1458,112 @@ async function deleteExceptionImpl(
       // Nada escrito todavía: devolver sin escribir es el aviso (la tx solo tomó locks y leyó).
       if (holds.length > 0 && cancelPaymentHolds === false) return { kind: "confirm" as const, confirm: holdConfirmOf(holds) };
     }
-    await tx.scheduleException.deleteMany({ where: { id: row.id, tenantId: actor.tenantId } });
-    if (via === "self") {
-      await auditInTx(tx, {
-        tenantId: actor.tenantId,
-        actorId: actor.userId,
-        action: "scheduleException.delete",
-        entity: "ScheduleException",
-        entityId: row.id,
-        payload: { via, practitionerId: row.practitionerId, date: dayKey, kind: row.kind },
-      });
-    }
+    const stamp = archiveStamp(actor);
+    const archived = await tx.scheduleException.updateMany({
+      where: { id: row.id, tenantId: actor.tenantId, archivedAt: null },
+      data: stamp,
+    });
+    if (archived.count !== 1) return null;
+    await auditArchiveInTx(tx, {
+      tenantId: actor.tenantId,
+      actorId: actor.userId,
+      kind: "scheduleException",
+      id: row.id,
+      action: "archive",
+      payload: { via, ...(row.practitionerId ? { practitionerId: row.practitionerId } : {}) },
+    });
     const done = await cancelBlockedHoldsInTx(tx, {
       tenantId: actor.tenantId,
       actorId: actor.userId,
       holds,
-      reason: `Excepción borrada del ${dayKey}: rige la de todo el consultorio`,
+      reason: `Excepción archivada del ${dayKey}: rige la de todo el consultorio`,
     });
-    return { kind: "done" as const, done };
+    return { kind: "done" as const, done, archivedAt: stamp.archivedAt };
   });
   if (!out) return { ok: false, error: "Excepción no encontrada." };
   if (out.kind === "confirm") return out.confirm;
   revalidateAll();
   await afterHoldsCommitted(actor.tenantId, actor, out.done);
-  return { ok: true, data: { paymentHolds: { cancelled: out.done.cancelled, inFlight: out.done.inFlight } } };
+  return {
+    ok: true,
+    data: {
+      kind: "scheduleException",
+      id: idOk.data,
+      archivedAt: out.archivedAt.toISOString(),
+      paymentHolds: { cancelled: out.done.cancelled, inFlight: out.done.inFlight },
+    },
+  };
 }
+
+/**
+ * BC4 (§A-10, D-ARC-10): restaurar una excepción archivada. La llama el área de Archivados
+ * (`lib/archived/schedule-exception.ts`) y queda como action para el editor de W3.
+ *   1. la fila archivada del tenant y el gate de archivar (C-ARC2), por fila: la propia o «Configuración»;
+ *   2. solo si el día es hoy o futuro (AR): una vencida → «Ya pasó: no hace falta restaurarlo.» (C-ARC5);
+ *   3. la MISMA validación del alta (`writeExceptionCore` con `revive`): profesional reservable, sedes y salas activas,
+ *      choque de sala, la clave viva libre (si no, «Ya hay otra excepción ese día: editala.») y las reservas en pasarela.
+ *      Restaurar sin pregunta previa NO anula reservas: `cancelPaymentHolds` por defecto es `false` acá (al revés que
+ *      el alta, D-CF5-13): el panel de Archivados no tiene el paso de confirmar, y anular un pago en curso sin que nadie
+ *      lo vea es peor que pedirle que confirme.
+ */
+export async function restoreException(
+  id: string,
+  opts?: { expectedArchivedAt?: string | null; cancelPaymentHolds?: boolean }
+): Promise<ActionResult<{ id: string } & ExceptionHoldsDone> | ExceptionHoldConfirm> {
+  return withReadOnlyResult(async () => {
+    try {
+      return await restoreExceptionImpl(id, opts);
+    } catch (e) {
+      if (e instanceof ForbiddenError) return { ok: false as const, error: e.message };
+      throw e;
+    }
+  });
+}
+
+const RestoreExceptionOpts = z
+  .object({
+    expectedArchivedAt: z.string().datetime({ offset: true }).nullish(),
+    cancelPaymentHolds: z.boolean().optional(),
+  })
+  .strict()
+  .optional();
+
+async function restoreExceptionImpl(
+  id: string,
+  opts?: { expectedArchivedAt?: string | null; cancelPaymentHolds?: boolean }
+): Promise<ActionResult<{ id: string } & ExceptionHoldsDone> | ExceptionHoldConfirm> {
+  const actor = await getActor();
+  const now = new Date();
+  const idOk = EntityId.safeParse(id);
+  const optsOk = RestoreExceptionOpts.safeParse(opts);
+  if (!idOk.success || !optsOk.success) return { ok: false, error: ARCHIVE_COPY.invalid };
+  const row = await runWithRls(actor.tenantId, (tx) =>
+    tx.scheduleException.findFirst({
+      where: { id: idOk.data, tenantId: actor.tenantId, archivedAt: { not: null } },
+      select: { id: true, practitionerId: true, date: true, kind: true, ranges: true, reason: true, archivedAt: true },
+    })
+  );
+  if (!row) return { ok: false, error: ARCHIVE_COPY.notFound };
+  // El gate del alta sobre la clave de la fila (C-ARC2): la del consultorio solo con «Configuración».
+  const { via } = await assertSelfOrScheduleConfigure(actor, row.practitionerId, SELF_WRITE_MSG);
+  const date = dbDateToDayKey(row.date);
+  if (date < toARDateKey(now)) return { ok: false, error: ARCHIVE_COPY.expired };
+  const expected = optsOk.data?.expectedArchivedAt ? new Date(optsOk.data.expectedArchivedAt) : null;
+  if (expected && expected.getTime() !== row.archivedAt!.getTime()) return { ok: false, error: ARCHIVE_COPY.stale };
+  // El payload es la propia fila: pasa por el mismo zod que el alta (una fila vieja con un rango roto no revive a ciegas).
+  const parsed = UpsertExceptionInput.safeParse({
+    practitionerId: row.practitionerId,
+    date,
+    kind: row.kind,
+    ranges: row.kind === "CUSTOM_HOURS" ? parseStoredRanges(row.ranges) : null,
+    reason: row.reason,
+    cancelPaymentHolds: optsOk.data?.cancelPaymentHolds ?? false,
+  });
+  if (!parsed.success) return { ok: false, error: EXCEPTION_RESTORE_INVALID };
+  return writeExceptionCore(actor, now, parsed.data, via, { id: row.id, expectedArchivedAt: row.archivedAt });
+}
+
+const EXCEPTION_RESTORE_INVALID = "Esta excepción tiene un horario que ya no es válido: cargala de nuevo desde Horarios.";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Tope de turnos por intervalo (T3e-2c, C-AS3)

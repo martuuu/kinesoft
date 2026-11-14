@@ -125,7 +125,9 @@ describe.skipIf(!RUN)("equipo · baja de profesional y listPractitioners", () =>
 
     const r = await removeMember(mem.id);
     expect(r.ok).toBe(true);
-    expect(await db.membership.count({ where: { id: mem.id } })).toBe(0);
+    // BC4 (C-ARC11, [ARC-TEAM1]): «Quitar» archiva; la membresía queda archivada y deshabilitada.
+    expect(await db.membership.findUniqueOrThrow({ where: { id: mem.id } })).toMatchObject({ disabledReason: "MANUAL" });
+    expect((await db.membership.findUniqueOrThrow({ where: { id: mem.id } })).archivedAt).toBeInstanceOf(Date);
     // La fila Practitioner queda (historial del turno pasado)…
     expect(await db.practitioner.count({ where: { id: kine.practitionerId } })).toBe(1);
     // …pero ya no se ofrece en la agenda.
@@ -134,7 +136,7 @@ describe.skipIf(!RUN)("equipo · baja de profesional y listPractitioners", () =>
     expect(ids).toContain(A.practitionerId);
     expect(revalidateTagSpy).toHaveBeenCalledWith(tags.practitioners(A.tenantId));
     const ev = await db.auditEvent.findFirst({
-      where: { tenantId: A.tenantId, action: "membership.remove", entityId: mem.id },
+      where: { tenantId: A.tenantId, action: "membership.archive", entityId: mem.id }, // BC4: «Quitar» archiva (C-ARC11)
     });
     expect(ev).not.toBeNull();
   });
@@ -231,7 +233,7 @@ describe.skipIf(!RUN)("equipo · gestión por OWNER y ADMIN (IAM-D3)", () => {
     const kine = await addPractitioner(db, A);
     const mem = await db.membership.findFirstOrThrow({ where: { tenantId: A.tenantId, userId: kine.userId } });
     expect(await changeMemberRole(mem.id, "BILLING")).toEqual({ ok: true, data: undefined });
-    expect(await removeMember(mem.id)).toEqual({ ok: true, data: undefined });
+    expect(await removeMember(mem.id)).toMatchObject({ ok: true, data: { kind: "membership", id: mem.id } }); // BC4: ArchiveDone
   });
 
   it("ADMIN no toca la membresía del OWNER ni asigna el OWNER", async () => {

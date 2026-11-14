@@ -177,7 +177,8 @@ describe.skipIf(!RUN)("S13g · guardas de sede y miembro con planes activos", ()
     const mem = await membershipOf(A, kine.userId);
     const r = await removeMember(mem.id);
     expect(r.ok).toBe(true);
-    expect(await db.membership.count({ where: { id: mem.id } })).toBe(0);
+    // BC4 (C-ARC11): archivar reemplazó al borrado; la fila queda con archivedAt.
+    expect((await db.membership.findUniqueOrThrow({ where: { id: mem.id } })).archivedAt).toBeInstanceOf(Date);
   });
 
   it("changeMemberRole: responsable de planes ACTIVE no pasa a ASSISTANT, BILLING ni ADMIN (§20.17)", async () => {

@@ -148,7 +148,8 @@ describe("[BO5-C] allowlist de columnas", () => {
 
   it("[FC-2i] export con las allow-lists literales (C-FC7): patientDocuments, tenantDiagnoses y honorific; claves de Storage prohibidas", () => {
     expect(EXPORT_FIELDS.patientDocuments).toEqual(["id","patientId","kind","noteId","noteRevision","title","occurredAt","snapshot","snapshotVersion","snapshotSha256","pdfSha256","pdfSizeBytes","sharedByUserId","sharedByPractitionerId","sharedAt","revokedAt","revokedByUserId","revokeReason","createdAt"]);
-    expect(EXPORT_FIELDS.tenantDiagnoses).toEqual(["id","title","code","createdByUserId","archivedAt","createdAt","updatedAt"]);
+    // BC4 (M34, [ARC-FILE9]): suma quién archivó.
+    expect(EXPORT_FIELDS.tenantDiagnoses).toEqual(["id","title","code","createdByUserId","archivedAt","createdAt","updatedAt","archivedByUserId"]);
     expect(EXPORT_FIELDS.practitioners).toContain("honorific");
     expect(EXPORT_FORBIDDEN_FIELDS).toEqual(expect.arrayContaining(["pdfStorageKey", "logoStorageKey", "signatureStorageKey"]));
     // Hallazgo 10: `diagnoses` (asistente de diagnóstico) sigue siendo otra entidad, con su allowlist de siempre.

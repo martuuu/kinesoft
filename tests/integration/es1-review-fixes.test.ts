@@ -30,6 +30,7 @@ import {
   setBookingCopagoPaid,
   listAgendaBookings,
 } from "@/lib/bookings";
+import { BASIC_ACCESS_ERROR } from "@/lib/bookings-constants";
 import { searchPatientsForAssignment } from "@/lib/diagnosis";
 import { localToARIso } from "@/lib/datetime-ar";
 import {
@@ -262,7 +263,9 @@ describe.skipIf(!RUN)("P0.Z · hallazgos del revisor (b) de ES1", () => {
   // T3 (C-AS1/C-AS2): BILLING sigue sin borrar un guest, pero desde T3 lo COBRA (`billing.collect`: «cobrar el copago
   // de cualquier turno, guest incluido»). Lo que H-b3 cerraba era que BILLING operara guests por `hasFullAccess`; el
   // cobro ya no pasa por ahí.
-  it("[P0-Z] H-b3 BILLING no borra un guest (sí lo cobra desde T3); la Secretaria y el kine borran (como hoy)", async () => {
+  // BC4 (C-ARC2, ARC-BK-H3): «borrar» = archivar con el gate de C-ARC2: la Secretaria archiva (`agenda.operateAll`); un
+  // profesional sin `operateAll` solo los turnos PROPIOS, así que el guest de otro profesional ya no.
+  it("[P0-Z] H-b3 BILLING no archiva un guest (sí lo cobra desde T3); la Secretaria sí; el kine, solo lo propio (C-ARC2)", async () => {
     const g = await seedGuest("2031-06-09");
     asUser(billing.userId);
     expect((await deleteBooking(g.id, v(g.updatedAt))).ok).toBe(false);
@@ -278,12 +281,15 @@ describe.skipIf(!RUN)("P0.Z · hallazgos del revisor (b) de ES1", () => {
     // (Un turno cobrado no se borra, regla aparte: el borrado va sobre otro guest.)
     const g1 = await seedGuest("2031-06-09", "11:00");
     expect(await deleteBooking(g1.id, v(g1.updatedAt))).toMatchObject({ ok: true });
-    expect(await db.booking.count({ where: { id: g1.id } })).toBe(0);
+    expect(await db.booking.count({ where: { id: g1.id } })).toBe(1);
+    expect((await db.booking.findUniqueOrThrow({ where: { id: g1.id } })).archivedAt).toBeInstanceOf(Date);
 
     const g2 = await seedGuest("2031-06-09", "12:00");
     asUser(other.userId);
-    expect(await deleteBooking(g2.id, v(g2.updatedAt))).toMatchObject({ ok: true });
-    expect(await db.booking.count({ where: { id: g2.id } })).toBe(0);
+    expect(await deleteBooking(g2.id, v(g2.updatedAt))).toEqual({ ok: false, error: BASIC_ACCESS_ERROR });
+    const g2row = await db.booking.findUniqueOrThrow({ where: { id: g2.id } });
+    expect(g2row.archivedAt).toBeNull();
+    expect(+g2row.updatedAt).toBe(+g2.updatedAt);
   });
 
   it("[P0-Z] H-b3 listAgendaBookings: un guest no es operable para BILLING", async () => {

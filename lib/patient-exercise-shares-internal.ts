@@ -54,6 +54,44 @@ export const SHARE_ROW_SELECT = {
 export type ShareRow = Prisma.PatientExerciseShareGetPayload<{ select: typeof SHARE_ROW_SELECT }>;
 
 /**
+ * BC4 · §A-2 (anexo de Archivados, opción a; sin migración): «Volver a compartir» un compartido REVOCADO = INSERT de una
+ * COPIA viva con la MISMA prescripción. La revocada no se toca: el guard de M27 la congela (P0001 a cualquier UPDATE) y
+ * es el rastro de lo que el paciente vio y cuándo dejó de verlo. La copia nace sin link público (`publicCode` null: el
+ * link viejo murió con la revocación, C-EJ6) y con autor = quien la vuelve a compartir (`sharedByUserId`, D-HCR-6).
+ * Se copia lo GUARDADO, sin recaer en los defaults del ejercicio (C-EJ5: la indicación ya dada no cambia).
+ */
+export function reshareCopyData(
+  row: Pick<
+    ShareRow,
+    | "tenantId"
+    | "patientId"
+    | "exerciseId"
+    | "sets"
+    | "reps"
+    | "durationSeconds"
+    | "weightGrams"
+    | "restSeconds"
+    | "frequency"
+    | "instructions"
+  >,
+  actorUserId: string
+): Prisma.PatientExerciseShareUncheckedCreateInput {
+  return {
+    tenantId: row.tenantId,
+    patientId: row.patientId,
+    exerciseId: row.exerciseId,
+    sets: row.sets,
+    reps: row.reps,
+    durationSeconds: row.durationSeconds,
+    weightGrams: row.weightGrams,
+    restSeconds: row.restSeconds,
+    frequency: row.frequency,
+    instructions: row.instructions,
+    sharedByUserId: actorUserId,
+  };
+}
+
+/**
  * «Quitar» = revocar, una sola vez (D-PP-20). Devuelve el `revokedAt` escrito, o `null` si no había uno VIVO con ese
  * id en este consultorio (ya revocado, inexistente o ajeno: el caller distingue con una lectura). `updatedAt` se mueve
  * al mismo instante: es la última escritura de la fila (después queda congelada por el trigger).

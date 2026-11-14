@@ -11,7 +11,8 @@ export type PatientFileRow = {
   hasDownload: boolean;
   /**
    * BC2 (R-FILE, C-HCR2): quien lista puede borrarlo = es el autor o su custodio. Con un grant (atajo AUTHOR o «Compartida
-   * con…») solo se lee. Un archivo ya compartido igual responde «Se compartió: queda en la HC» al borrar (D-HCR-7).
+   * con…») solo se lee. BC4: «borrar» ARCHIVA (`archivePatientFile`) y un archivo compartido se puede archivar
+   * (D-ARC-5); sus grants quedan vivos e invisibles.
    */
   canDelete: boolean;
   /** BC2 (C-HCR2): autor clínico (Practitioner). Id de profesional, no dato del paciente. */

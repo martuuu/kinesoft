@@ -224,12 +224,13 @@ describe.skipIf(!RUN)("[CF3-AUS] autoedición de la agenda del profesional (D-CF
     const listed = await listExceptions({ from: "2031-01-01", to: "2031-01-31", practitionerId: ana.practitionerId });
     expect(listed.ok && listed.data.map((x) => x.id)).toEqual([id]);
     expect((await deleteException(id)).ok).toBe(true);
-    expect(await db.scheduleException.count({ where: { id } })).toBe(0);
+    // BC4 (C-ARC6): «Eliminar» archiva y estampa quién.
+    expect(await db.scheduleException.findUniqueOrThrow({ where: { id } })).toMatchObject({ archivedByUserId: ana.userId });
     const ev = await db.auditEvent.findMany({ where: { tenantId: A.tenantId, entityId: id }, orderBy: { createdAt: "asc" } });
     expect(ev.map((x) => [x.action, (x.payload as { via?: string }).via])).toEqual([
       ["scheduleException.upsert", "self"],
       ["scheduleException.upsert", "self"],
-      ["scheduleException.delete", "self"],
+      ["scheduleException.archive", "self"],
     ]);
   });
 

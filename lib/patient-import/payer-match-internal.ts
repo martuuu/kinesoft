@@ -18,8 +18,10 @@ type Tx = Prisma.TransactionClient;
 
 export async function loadCoverageCatalogsInTx(tx: Tx, tenantId: string): Promise<CoverageCatalogs> {
   const [insurers, payers] = await Promise.all([
+    // BC4 (C-ARC4): las obras sociales archivadas no se sugieren ni se ofrecen para «Vincular» (las inactivas de antes sí,
+    // como hasta ahora: la UI las marca).
     tx.insurer.findMany({
-      where: { tenantId },
+      where: { tenantId, archivedAt: null },
       select: { id: true, name: true, active: true, isParticular: true, payerId: true },
       orderBy: { name: "asc" },
     }),
@@ -76,7 +78,7 @@ export async function validateInsurerDecisionsInTx(
     else if (d.action === "CREATE") payerIds.add(d.payerId);
   }
   if (linkIds.size > 0) {
-    const n = await tx.insurer.count({ where: { tenantId, id: { in: [...linkIds] }, isParticular: false } });
+    const n = await tx.insurer.count({ where: { tenantId, id: { in: [...linkIds] }, isParticular: false, archivedAt: null } });
     if (n !== linkIds.size) return INVALID;
   }
   if (payerIds.size > 0) {

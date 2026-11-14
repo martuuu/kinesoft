@@ -306,6 +306,8 @@ export async function loadAccessMemberships(userId: string): Promise<{
   // (cada login pregunta a qué consultorio entrar) la única fuente del consultorio activo es la cookie `kine_tenant`,
   // y leer la preferencia sumaba una sentencia a CADA request (rompía el techo estricto de createBooking: 34 → 35).
   // M6: Practitioner es único por (tenantId, userId): el JOIN da a lo sumo uno por membresía.
+  // BC4 (ARC-TEAM-H6, INT-W2): una membresía ARCHIVADA no existe para la sesión (antes la fila se borraba): sin el
+  // filtro, quien fue archivado veía el consultorio como «acceso suspendido». Misma sentencia.
   const rows = await prismaService.$queryRaw<AccessRow[]>`
     SELECT u."fullName", u."email", u."isPlatformAdmin", u."disabledAt" AS "userDisabledAt",
            u."twoFactorTotp", u."twoFactorEmail",
@@ -319,7 +321,7 @@ export async function loadAccessMemberships(userId: string): Promise<{
            t."trialEndsAt", t."subscriptionStatusChangedAt",
            p."id" AS "practitionerId"
       FROM "UserProfile" u
-      LEFT JOIN "Membership" m ON m."userId" = u."id"
+      LEFT JOIN "Membership" m ON m."userId" = u."id" AND m."archivedAt" IS NULL
       LEFT JOIN "Tenant" t ON t."id" = m."tenantId"
       LEFT JOIN "Practitioner" p ON p."tenantId" = m."tenantId" AND p."userId" = u."id"
      WHERE u."id" = ${userId}

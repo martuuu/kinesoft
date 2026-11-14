@@ -38,7 +38,7 @@ export const OWN_SERVICES_MAX = 30;
 export const SERVICES_COPY = {
   /** Vía propia: editar o borrar es solo de lo suyo; crear a nombre de OTRO profesional, nunca. */
   ownOnly: "Solo podés crear o editar tus propios servicios. Para los del consultorio hace falta el permiso «Configuración».",
-  ownLimit: `Llegaste al máximo de ${OWN_SERVICES_MAX} servicios propios. Borrá alguno que no uses o crealo para todo el consultorio.`,
+  ownLimit: `Llegaste al máximo de ${OWN_SERVICES_MAX} servicios propios. Archivá alguno que no uses o crealo para todo el consultorio.`,
   notBookable: "Tu usuario no está habilitado para atender en este consultorio.",
   /**
    * CF4 (LU, hallazgo M2): dos personas editando el mismo servicio se pisaban en silencio (ganaba el último guardado).

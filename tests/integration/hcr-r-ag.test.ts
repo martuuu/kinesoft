@@ -47,9 +47,9 @@ import {
 import { exportBookingsIcs } from "@/lib/bookings-export-internal";
 import { validateBookingRefsInTx } from "@/lib/bookings-core";
 import {
-  BASIC_ACCESS_ERROR,
   BOOKING_CLINICAL_NOTE_PATIENT_ERROR,
   BOOKING_HAS_CLINICAL_NOTE_ERROR,
+  BOOKING_ARCHIVE_CLINICAL_ERROR,
   CLINICAL_RELINK_ERROR,
 } from "@/lib/bookings-constants";
 import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
@@ -591,11 +591,12 @@ describe.skipIf(!RUN)("BC2 R-AG · turnos (C-HCR9) con la matriz de 15 actores",
     });
     const v = async () => (await db.booking.findUniqueOrThrow({ where: { id: b.id } })).updatedAt.toISOString();
     // El Titular y el co-titular (datos `full`, no ven la ficha): el copy genérico de «tiene una ficha». La Secretaria
-    // no borra turnos con paciente (gate de siempre) y al re-vincular recibe el copy de «datos clínicos» (EV2-Z a1).
+    // archiva (C-ARC2, BC4) pero no se entera de que hay ficha: copy de datos clínicos; al re-vincular recibe el copy de
+    // «datos clínicos» (EV2-Z a1).
     for (const [a, deleteError, relinkError] of [
       ["owner", BOOKING_HAS_CLINICAL_NOTE_ERROR, BOOKING_CLINICAL_NOTE_PATIENT_ERROR],
       ["coOwner", BOOKING_HAS_CLINICAL_NOTE_ERROR, BOOKING_CLINICAL_NOTE_PATIENT_ERROR],
-      ["secretary", BASIC_ACCESS_ERROR, CLINICAL_RELINK_ERROR],
+      ["secretary", BOOKING_ARCHIVE_CLINICAL_ERROR, CLINICAL_RELINK_ERROR],
     ] as const) {
       await m.asActor(a);
       const del = await deleteBooking(b.id, await v());

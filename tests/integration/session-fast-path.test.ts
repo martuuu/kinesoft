@@ -256,6 +256,8 @@ describe.skipIf(!RUN)("[PF-0b] sesión con JWT local", () => {
         twoFactorEmail: true,
         photoUpdatedAt: true,
         memberships: {
+          // BC4 (INT-W2): la sesión no ve membresías archivadas (ARC-TEAM-H6); la referencia filtra igual.
+          where: { archivedAt: null },
           select: {
             tenantId: true,
             role: true,

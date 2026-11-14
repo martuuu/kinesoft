@@ -280,6 +280,9 @@ async function archiveRoomImpl(raw: RoomArchiveInput): Promise<ArchiveRoomResult
             tenantId: actor.tenantId,
             kind: "CUSTOM_HOURS",
             date: { gte: today },
+            // BC4 (C-ARC4 (c)): una excepción archivada no rige; no frena archivar la sede/sala (si se restaura, la
+            // validación del alta la rechaza contra una sede o sala inactiva).
+            archivedAt: null,
             ranges: { array_contains: [{ roomId: room.id }] },
           },
         }),
@@ -291,7 +294,8 @@ async function archiveRoomImpl(raw: RoomArchiveInput): Promise<ArchiveRoomResult
       await tx.room.updateMany({ where: { id: room.id, tenantId: actor.tenantId }, data: { active: false } });
       await tx.timeBlock.updateMany({
         where: { tenantId: actor.tenantId, roomId: room.id, deletedAt: null, endsAt: { gt: now } },
-        data: { deletedAt: now },
+        // BC4 (M34): quién los quitó (rastro de Archivados). Restaurarlos exige la sala activa (`restoreTimeBlock`).
+        data: { deletedAt: now, deletedByUserId: actor.userId },
       });
       return { kind: "done" as const };
     });

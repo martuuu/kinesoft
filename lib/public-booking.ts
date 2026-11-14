@@ -202,6 +202,7 @@ export async function listPublicSlots(raw: ListPublicSlotsInput): Promise<Public
     tenantId: tenant.id,
     practitionerIds: [input.practitionerId],
     serviceId: input.serviceId,
+    excludeArchivedService: true, // BC4 (C-ARC4 (c)): el turnero no ofrece un servicio archivado
     locationId: input.locationId,
     from: input.date,
     to: input.date,
@@ -257,6 +258,7 @@ export async function listPublicSlotWindow(raw: ListPublicSlotWindowInput): Prom
       tenantId: tenant.id,
       practitionerIds: [input.practitionerId],
       serviceId: input.serviceId,
+      excludeArchivedService: true, // BC4 (C-ARC4 (c)): el turnero no ofrece un servicio archivado
       locationId: input.locationId,
       from,
       to,
@@ -372,6 +374,7 @@ export async function findFirstPublicSlot(raw: FirstPublicSlotInput): Promise<Pu
       tenantId: tenant.id,
       publicBookingOnly: true,
       serviceId: input.serviceId,
+      excludeArchivedService: true, // BC4 (C-ARC4 (c)): el turnero no ofrece un servicio archivado
       locationId: input.locationId,
       from,
       to: addDays(from, PUBLIC_FIRST_FREE_HORIZON_DAYS - 1),
@@ -608,8 +611,10 @@ export async function submitPublicBooking(
   /** PP (C-PP3): solo el turnero anónimo deja prueba de reclamo; «Para mí» vincula en la tx y «Para otra persona» nunca. */
   const proofAllowed = !self && data.forWhom !== "other";
 
+  // BC4 (C-ARC4 (c), §A-7): un servicio archivado no se reserva por el turnero, ni armando el request. Para el paciente
+  // es «Servicio no encontrado.» (el copy de staff, «restauralo», no le sirve).
   const service = await prisma.service.findFirst({
-    where: { id: data.serviceId, tenantId: tenant.id },
+    where: { id: data.serviceId, tenantId: tenant.id, archivedAt: null },
   });
   // Si ESTE profesional lo ofrece online lo decide el motor más abajo
   // (`resolvePublicOffer`): reemplaza el viejo "servicio atado a otro
@@ -738,6 +743,7 @@ export async function submitPublicBooking(
       tenantId: tenant.id,
       practitionerIds: [data.practitionerId],
       serviceId: service.id,
+      excludeArchivedService: true, // BC4 (C-ARC4 (c)): el turnero no ofrece un servicio archivado
       from: dateKey,
       to: dateKey,
     });
@@ -866,6 +872,7 @@ export async function submitPublicBooking(
           tenantId: tenant.id,
           practitionerIds: [data.practitionerId],
           serviceId: service.id,
+          excludeArchivedService: true, // BC4 (C-ARC4 (c)): el turnero no ofrece un servicio archivado
           from: dateKey,
           to: dateKey,
         });

@@ -677,7 +677,8 @@ export async function loadConfiguracionInTx(
       // = listCustomConditions (lib/conditions.ts): sin el módulo, vacío.
       g.tenantAdmin && g.diagnostico
         ? tx.condition.findMany({
-            where: { tenantId },
+            // BC4: sin las archivadas (= listCustomConditions); se ven y restauran en Archivados.
+            where: { tenantId, archivedAt: null },
             orderBy: { name: "asc" },
             select: {
               id: true,

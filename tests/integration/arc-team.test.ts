@@ -28,6 +28,12 @@
  *   [ARC-TEAM8]  la reinvitación reusa la fila y limpia `archivedAt`/`archivedByUserId` en el MISMO update (sin 23514).
  *   [ARC-TEAM9]  Plataforma quita = archiva (la fila queda) y `removeMember` (deprecado) también.
  *   [ARC-TEAM10] `setPlatformUserDisabled(false)` corta la custodia en cada consultorio donde atiende (HCR-ZF1-H1).
+ *   Suma de ARC-TEAM (W2), nacen `it`:
+ *   [ARC-TEAM10b] habilitar desde Plataforma NO corta la custodia donde la persona sigue archivada (ahí sigue «ida»).
+ *   [ARC-TEAM11] sobre una archivada, «Reactivar» no la toca (copy, sin el 23514 de `Membership_archived_check`).
+ *   [ARC-TEAM12] invitar el email de una archivada se permite (antes «ya es miembro»): la invitación reusa la fila.
+ *   [ARC-TEAM13] Archivados lista y cuenta la archivada (nombre, rol de antes, quién la archivó; cuenta deshabilitada en
+ *                Plataforma → bloqueada con motivo), una sentencia por página bajo el rol del canal.
  *
  * Actions reales contra Postgres en los 3 roles. Se mockean la sesión, `next/cache`, el step-up de Plataforma (se prueba en
  * two-factor.test.ts), GoTrue (`GotrueFake`) y el transporte de mail.
@@ -40,17 +46,18 @@ vi.mock("@/lib/two-factor-step-up", async (importOriginal) => ({
 }));
 
 import type { PrismaClient } from "@prisma/client";
-import { removeMember } from "@/lib/invitations";
+import { reactivateMember, removeMember } from "@/lib/invitations";
 import { listTeamMembersInTx } from "@/lib/invitations-read";
 import { joinTenantInTx } from "@/lib/invite-activation-internal";
 import { platformRemoveMember } from "@/lib/platform-team";
 import { getTenantTeamForPlatform } from "@/lib/platform-team-read";
 import { setPlatformUserDisabled } from "@/lib/platform-users";
+import { createInvitationInTx, runTeamTx, type TeamActorCtx } from "@/lib/team-internal";
 import { runWithRls } from "@/lib/rls";
 import { __setEmailTransportForTests, type SendEmailInput, type SendEmailResult } from "@/lib/email";
 import { __setAuthAdminForTests } from "@/lib/identity/auth-admin";
 import { __rateLimitInternals } from "@/lib/rate-limit";
-import { restoreArchived } from "@/lib/archive";
+import { getArchivedSummary, listArchived, restoreArchived } from "@/lib/archive";
 import type { ArchiveDone } from "@/lib/archive-types";
 import type { ActionResult } from "@/lib/validation";
 import { GotrueFake } from "@/tests/helpers/gotrue-fake";
@@ -189,7 +196,7 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
 
   // ── archivar ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-TEAM1] archivar deja la fila con el rastro, deshabilitada MANUAL y sin «Co-titular»", async () => {
+  it("[ARC-TEAM1] archivar deja la fila con el rastro, deshabilitada MANUAL y sin «Co-titular»", async () => {
     const p = await pro({ coOwner: true });
     asUser(T.userId);
     const r = await archiveMember(p.membershipId);
@@ -202,7 +209,7 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
     expect(audit).toHaveLength(1);
   });
 
-  it.fails("[ARC-TEAM2] mismas guardas: el Titular principal no se archiva; la Secretaria sin gestión de equipo no archiva", async () => {
+  it("[ARC-TEAM2] mismas guardas: el Titular principal no se archiva; la Secretaria sin gestión de equipo no archiva", async () => {
     const ownerMem = await membershipOf(T.userId);
     const p = await pro();
     const sec = await addStaff(db, T, "ASSISTANT");
@@ -216,7 +223,7 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
     expect((await archiveMember(p.membershipId)).ok).toBe(true);
   });
 
-  it.fails("[ARC-TEAM3] archivar cierra el reparto de % del profesional", async () => {
+  it("[ARC-TEAM3] archivar cierra el reparto de % del profesional", async () => {
     const p = await pro();
     const share = await addRevenueShare(db, T, { giverPractitionerId: p.practitionerId, receiverPractitionerId: T.practitionerId, shareBps: 3000 });
     asUser(T.userId);
@@ -225,7 +232,7 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
     expect(s.effectiveTo).toBeInstanceOf(Date);
   });
 
-  it.fails("[ARC-TEAM4] el listado del equipo (consultorio y Plataforma) no trae a la archivada", async () => {
+  it("[ARC-TEAM4] el listado del equipo (consultorio y Plataforma) no trae a la archivada", async () => {
     const p = await archivedPro();
     asUser(T.userId);
     const team = await runWithRls(T.tenantId, (tx) => listTeamMembersInTx(tx, T.tenantId, T.userId));
@@ -237,11 +244,13 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
 
   // ── restaurar ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-TEAM5] restaurar sin lugar → el copy del cupo, sin tocar nada", async () => {
+  it("[ARC-TEAM5] restaurar sin lugar → el copy del cupo, sin tocar nada", async () => {
     const p = await archivedPro();
     const before = await membershipOf(p.userId);
+    // ARC-TEAM (W2): el cupo vigente es `maxUsersOverride`, que solo vale en Libre (PL-Z a3#1, `effectiveLimits`;
+    // molde `ct-k2-co-owner`). `seatLimitOverride` es el legado de BO-D7 que ya nadie lee: con él no se llenaba nada.
     const live = await db.membership.count({ where: { tenantId: T.tenantId, disabledAt: null } });
-    await db.tenant.update({ where: { id: T.tenantId }, data: { seatLimitOverride: live } });
+    await db.tenant.update({ where: { id: T.tenantId }, data: { saasPlan: "LIBRE", maxUsersOverride: live } });
     try {
       asUser(T.userId);
       const r = await restoreArchived({ kind: "membership", id: p.membershipId });
@@ -249,11 +258,11 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
       if (!r.ok) expect(r.error).toMatch(/lugar|cupo|usuarios/i);
       expect(await membershipOf(p.userId)).toEqual(before);
     } finally {
-      await db.tenant.update({ where: { id: T.tenantId }, data: { seatLimitOverride: null } });
+      await db.tenant.update({ where: { id: T.tenantId }, data: { saasPlan: "CLINICA", maxUsersOverride: null } });
     }
   });
 
-  it.fails("[ARC-TEAM6] restaurar con lugar: rol de antes, habilitada, sin «Co-titular» ni delegaciones, sin el archivo", async () => {
+  it("[ARC-TEAM6] restaurar con lugar: rol de antes, habilitada, sin «Co-titular» ni delegaciones, sin el archivo", async () => {
     const p = await archivedPro();
     asUser(T.userId);
     expect((await restoreArchived({ kind: "membership", id: p.membershipId })).ok).toBe(true);
@@ -270,7 +279,7 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
     expect(await db.auditEvent.count({ where: { tenantId: T.tenantId, action: "membership.restore", entityId: p.membershipId } })).toBe(1);
   });
 
-  it.fails("[ARC-TEAM7] restaurar a quien atiende corta la custodia de su HC", async () => {
+  it("[ARC-TEAM7] restaurar a quien atiende corta la custodia de su HC", async () => {
     const p = await archivedPro();
     const custodian = await pro();
     const g = await custody(p.practitionerId, custodian.practitionerId);
@@ -281,7 +290,7 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
     expect(row.revokeReason).toBe("CUSTODY_ENDED");
   });
 
-  it.fails("[ARC-TEAM8] la reinvitación reusa la fila y limpia archivedAt/archivedByUserId en el MISMO update", async () => {
+  it("[ARC-TEAM8] la reinvitación reusa la fila y limpia archivedAt/archivedByUserId en el MISMO update", async () => {
     const p = await archivedPro();
     const inv = await db.invitation.create({
       data: {
@@ -313,7 +322,7 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
 
   // ── Plataforma ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-TEAM9] Plataforma quita = archiva (la fila queda) y `removeMember` (deprecado) también", async () => {
+  it("[ARC-TEAM9] Plataforma quita = archiva (la fila queda) y `removeMember` (deprecado) también", async () => {
     const a = await pro();
     asUser(superadminId);
     expect((await platformRemoveMember({ tenantId: T.tenantId, membershipId: a.membershipId })).ok).toBe(true);
@@ -330,7 +339,68 @@ describe.skipIf(!RUN)("[ARC-TEAM] archivar y restaurar miembros del equipo (C-AR
     expect(mb!.archivedAt).toBeInstanceOf(Date);
   });
 
-  it.fails("[ARC-TEAM10] habilitar desde Plataforma corta la custodia en cada consultorio donde atiende (HCR-ZF1-H1)", async () => {
+  it("[ARC-TEAM10b] habilitar desde Plataforma no corta la custodia donde sigue archivada", async () => {
+    const p = await archivedPro();
+    const custodian = await pro();
+    await db.userProfile.update({ where: { id: p.userId }, data: { disabledAt: new Date(), disabledReason: "Plataforma (test)" } });
+    const g = await custody(p.practitionerId, custodian.practitionerId);
+    asUser(superadminId);
+    expect((await setPlatformUserDisabled({ userId: p.userId, disabled: false })).ok).toBe(true);
+    expect((await db.userProfile.findUniqueOrThrow({ where: { id: p.userId } })).disabledAt).toBeNull();
+    expect((await grantRow(g)).revokedAt).toBeNull();
+  });
+
+  it("[ARC-TEAM11] «Reactivar» sobre una archivada no la toca (copy, sin 23514)", async () => {
+    const p = await archivedPro();
+    const before = await membershipOf(p.userId);
+    asUser(T.userId);
+    const r = await reactivateMember(p.membershipId);
+    expect(r).toEqual({ ok: false, error: "Miembro no encontrado." });
+    expect(await membershipOf(p.userId)).toEqual(before);
+  });
+
+  it("[ARC-TEAM12] invitar el email de una archivada se permite (la aceptación reusa la fila, [ARC-TEAM8])", async () => {
+    const p = await archivedPro();
+    const ctx: TeamActorCtx = { via: "tenant", tenantId: T.tenantId, actorUserId: T.userId, actorRole: "OWNER", actorRef: null };
+    const r = await runTeamTx(ctx, (tx) =>
+      createInvitationInTx(tx, ctx, {
+        email: `${p.userId}@test.local`,
+        firstName: "Vuelve",
+        lastName: "Invitada",
+        role: "PRACTITIONER",
+        specialty: null,
+        rawToken: `raw-${uniqueSuffix()}`,
+        now: new Date(),
+      })
+    );
+    expect(r.ok).toBe(true);
+    expect((await membershipOf(p.userId)).archivedAt).toBeInstanceOf(Date);
+  });
+
+  it("[ARC-TEAM13] Archivados lista y cuenta la archivada; la de cuenta deshabilitada sale bloqueada", async () => {
+    const a = await archivedPro();
+    const b = await archivedPro();
+    await db.userProfile.update({ where: { id: b.userId }, data: { disabledAt: new Date(), disabledReason: "Plataforma (test)" } });
+    asUser(T.userId);
+    const sum = await getArchivedSummary();
+    expect(sum.ok).toBe(true);
+    if (sum.ok) expect(sum.data.kinds.find((k) => k.kind === "membership")?.count ?? 0).toBeGreaterThanOrEqual(2);
+    const page = await listArchived({ kind: "membership" });
+    expect(page.ok).toBe(true);
+    if (!page.ok) return;
+    const ra = page.data.rows.find((r) => r.id === a.membershipId)!;
+    const rb = page.data.rows.find((r) => r.id === b.membershipId)!;
+    expect(ra).toMatchObject({ kind: "membership", canRestore: true, blockedReason: null });
+    expect(ra.subtitle).toContain(`${a.userId}@test.local`);
+    expect(ra.archivedByName).not.toBeNull();
+    expect(rb).toMatchObject({ canRestore: false });
+    expect(rb.blockedReason).toMatch(/deshabilitada/);
+    const r = await restoreArchived({ kind: "membership", id: b.membershipId });
+    expect(r.ok).toBe(false);
+    expect((await membershipOf(b.userId)).archivedAt).toBeInstanceOf(Date);
+  });
+
+  it("[ARC-TEAM10] habilitar desde Plataforma corta la custodia en cada consultorio donde atiende (HCR-ZF1-H1)", async () => {
     const p = await pro();
     const custodian = await pro();
     await db.userProfile.update({ where: { id: p.userId }, data: { disabledAt: new Date(), disabledReason: "Plataforma (test)" } });

@@ -4,9 +4,10 @@
  * `lib/locations.ts`, `lib/rooms.ts`, `lib/time-blocks.ts`, `lib/archived/{schedule-exception,time-block}.ts`) con los
  * lectores de disponibilidad de ARC-SVC (`lib/availability-loader.ts`) y el núcleo de ARC-K (`lib/archive.ts`).
  *
- * NACEN `it.fails`: hoy `archiveException` no existe (`deleteException` borra en duro), `listExceptions` y la
- * disponibilidad no conocen `archivedAt`, `deleteTimeBlock` no estampa `deletedByUserId` y las áreas de Archivados son
- * esqueletos de W1. El integrador de W2 los da vuelta; nunca se borran.
+ * Nacieron `it.fails` en W1 (ARC-T); ARC-AG (W2) los dio vuelta con `archiveException`/`restoreException`
+ * (`lib/practitioner-schedule.ts`), `restoreTimeBlock` (`lib/time-blocks.ts`) y las áreas
+ * `lib/archived/{schedule-exception,time-block}.ts`. [ARC-AG1]/[ARC-AG3] dependen además de que la disponibilidad
+ * (`lib/availability-loader.ts`, de ARC-SVC) excluya las archivadas. Nunca se borran.
  *
  * Firmas que la suite fija (handoff «ARC-T (W1) → ARC-AG / ARC-K»):
  *   - `archiveException(id: string, opts?: ExceptionHoldsOptions): Promise<ActionResult<ArchiveDone & ExceptionHoldsDone> | ExceptionHoldConfirm>`
@@ -24,7 +25,12 @@
  *   [ARC-AG5] restaurar con otra viva en la misma clave (profesional y de consultorio) → «Ya hay otra excepción ese día: editala.».
  *   [ARC-AG6] permisos: el profesional archiva/restaura las propias, no las de otro; la Secretaria sin «Configuración» no.
  *   [ARC-AG7] bloqueo: quitar estampa `deletedByUserId`; restaurar un grupo futuro lo devuelve entero, sin cancelar turnos.
- *   [ARC-AG8] bloqueo vencido → «Ya pasó…»; quien no gestiona bloqueos no restaura.
+ *   [ARC-AG9] (ARC-AG, W2) Archivados lista las excepciones: título sin el motivo, la vencida y la que choca bloqueadas
+ *             con su copy, el profesional solo ve las suyas; el resumen las cuenta en la misma sentencia.
+ *   [ARC-AG10] (ARC-AG, W2) bloqueos: UNA fila por quita (el grupo de 3 días es una), solo con algo futuro; archivar
+ *             una sala estampa quién y su bloqueo no revive mientras la sala esté archivada.
+ *   [ARC-AG8] bloqueo vencido → «Ya pasó…»; quien no gestiona bloqueos no restaura (otro profesional y Facturación;
+ *             la Secretaria sí los gestiona, C-ARC2).
  *
  * Actions reales contra Postgres en los 3 roles. Solo se mockean la sesión y `next/cache` (integration-setup).
  */
@@ -34,12 +40,15 @@ import { listExceptions, upsertException } from "@/lib/practitioner-schedule";
 import { deleteTimeBlock } from "@/lib/time-blocks";
 import { loadAvailabilityInputs } from "@/lib/availability-loader";
 import { runWithRls } from "@/lib/rls";
-import { restoreArchived } from "@/lib/archive";
+import { getArchivedSummary, listArchived, restoreArchived } from "@/lib/archive";
+import { archiveRoom } from "@/lib/rooms";
+import { BAD_ROOM_ERROR } from "@/lib/bookings-constants";
 import { ARCHIVE_COPY, type ArchiveDone } from "@/lib/archive-types";
 import type { ActionResult } from "@/lib/validation";
 import { asUser } from "@/tests/helpers/actor";
 import {
   addPractitioner,
+  addRoom,
   addStaff,
   createEphemeralTenant,
   ownerClient,
@@ -151,7 +160,7 @@ describe.skipIf(!RUN)("[ARC-AG] excepciones y bloqueos archivados", () => {
 
   // ── excepciones ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-AG1] archivar un CERRADO futuro reabre el día: ni la lista ni la disponibilidad lo ven y la clave queda libre", async () => {
+  it("[ARC-AG1] archivar un CERRADO futuro reabre el día: ni la lista ni la disponibilidad lo ven y la clave queda libre", async () => {
     const day = freshDay();
     const id = await exception({ day });
     asUser(T.userId);
@@ -170,7 +179,7 @@ describe.skipIf(!RUN)("[ARC-AG] excepciones y bloqueos archivados", () => {
     expect((await excRow(id)).archivedAt).toBeInstanceOf(Date);
   });
 
-  it.fails("[ARC-AG2] archivar pasa por la validación de reservas a confirmar: sin reservas, `cancelPaymentHolds: false` no frena", async () => {
+  it("[ARC-AG2] archivar pasa por la validación de reservas a confirmar: sin reservas, `cancelPaymentHolds: false` no frena", async () => {
     const day = freshDay();
     const id = await exception({ day });
     asUser(T.userId);
@@ -181,7 +190,7 @@ describe.skipIf(!RUN)("[ARC-AG] excepciones y bloqueos archivados", () => {
     expect(await db.scheduleException.count({ where: { id } })).toBe(1);
   });
 
-  it.fails("[ARC-AG3] restaurar una futura vuelve a cerrar el día y limpia los dos campos", async () => {
+  it("[ARC-AG3] restaurar una futura vuelve a cerrar el día y limpia los dos campos", async () => {
     const day = freshDay();
     const id = await exception({ day, archived: true });
     asUser(T.userId);
@@ -192,7 +201,7 @@ describe.skipIf(!RUN)("[ARC-AG] excepciones y bloqueos archivados", () => {
     expect(await availabilityExceptions(day)).toContain(day);
   });
 
-  it.fails("[ARC-AG4] restaurar una vencida → «Ya pasó: no hace falta restaurarlo.»", async () => {
+  it("[ARC-AG4] restaurar una vencida → «Ya pasó: no hace falta restaurarlo.»", async () => {
     const id = await exception({ day: dayKey(-3), archived: true });
     asUser(T.userId);
     expect(ARCHIVE_COPY.expired).toBe(EXPIRED);
@@ -200,7 +209,7 @@ describe.skipIf(!RUN)("[ARC-AG] excepciones y bloqueos archivados", () => {
     expect((await excRow(id)).archivedAt).toBeInstanceOf(Date);
   });
 
-  it.fails("[ARC-AG5] restaurar con otra viva en la misma clave → «Ya hay otra excepción ese día: editala.» (profesional y consultorio)", async () => {
+  it("[ARC-AG5] restaurar con otra viva en la misma clave → «Ya hay otra excepción ese día: editala.» (profesional y consultorio)", async () => {
     asUser(T.userId);
     expect(ARCHIVE_COPY.conflictScheduleException).toBe(EXCEPTION_CLASH);
     for (const practitionerId of [T.practitionerId, null]) {
@@ -215,7 +224,7 @@ describe.skipIf(!RUN)("[ARC-AG] excepciones y bloqueos archivados", () => {
     }
   });
 
-  it.fails("[ARC-AG6] el profesional archiva y restaura las propias, no las de otro; la Secretaria sin «Configuración» no", async () => {
+  it("[ARC-AG6] el profesional archiva y restaura las propias, no las de otro; la Secretaria sin «Configuración» no", async () => {
     const own = await exception({ day: freshDay(), practitionerId: kine.practitionerId });
     const foreign = await exception({ day: freshDay() });
     asUser(kine.userId);
@@ -234,7 +243,7 @@ describe.skipIf(!RUN)("[ARC-AG] excepciones y bloqueos archivados", () => {
 
   // ── bloqueos ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-AG7] bloqueo: quitar estampa quién; restaurar un grupo futuro lo devuelve entero, sin cancelar turnos", async () => {
+  it("[ARC-AG7] bloqueo: quitar estampa quién; restaurar un grupo futuro lo devuelve entero, sin cancelar turnos", async () => {
     const g = await blockGroup({ days: [30, 31, 32] });
     asUser(T.userId);
     const del = await deleteTimeBlock({ groupId: g.groupId });
@@ -249,16 +258,91 @@ describe.skipIf(!RUN)("[ARC-AG] excepciones y bloqueos archivados", () => {
     expect(await db.booking.count({ where: { tenantId: T.tenantId, status: "CANCELLED" } })).toBe(before);
   });
 
-  it.fails("[ARC-AG8] bloqueo vencido → «Ya pasó…»; quien no gestiona bloqueos no restaura", async () => {
+  it("[ARC-AG8] bloqueo vencido → «Ya pasó…»; quien no gestiona bloqueos no restaura", async () => {
     const past = await blockGroup({ days: [-5], deleted: true });
     asUser(T.userId);
     expect(await restoreArchived({ kind: "timeBlock", id: past.ids[0]! })).toEqual({ ok: false, error: EXPIRED });
 
     const future = await blockGroup({ days: [40], deleted: true });
-    asUser(secretary.userId);
-    expect((await restoreArchived({ kind: "timeBlock", id: future.ids[0]! })).ok).toBe(false);
+    // ARC-AG (W2): la Secretaria SÍ gestiona bloqueos (`agenda.manageBlocks`, C-ARC2); «quien no gestiona» los de esta
+    // agenda es otro profesional (`manageOwnBlocks`, solo la suya) y Facturación (sin ninguna de las dos).
+    const billing = await addStaff(db, T, "BILLING");
+    for (const who of [kine.userId, billing.userId]) {
+      asUser(who);
+      expect((await restoreArchived({ kind: "timeBlock", id: future.ids[0]! })).ok, who).toBe(false);
+    }
     expect((await db.timeBlock.findUniqueOrThrow({ where: { id: future.ids[0]! } })).deletedAt).toBeInstanceOf(Date);
     asUser(T.userId);
     expect((await restoreArchived({ kind: "timeBlock", id: future.ids[0]! })).ok).toBe(true);
+  });
+
+  // ── la vista (ARC-AG, W2) ─────────────────────────────────────────────────────────────────────────────────────────
+
+  async function listed(kind: "scheduleException" | "timeBlock") {
+    const r = await listArchived({ kind });
+    if (!r.ok) throw new Error(r.error);
+    return r.data.rows;
+  }
+
+  it("[ARC-AG9] Archivados lista las excepciones con su estado y por alcance; el resumen las cuenta", async () => {
+    const ok = await exception({ day: freshDay(), archived: true });
+    const past = await exception({ day: dayKey(-4), archived: true });
+    const clashDay = freshDay();
+    const clash = await exception({ day: clashDay, archived: true });
+    await exception({ day: clashDay });
+    const kines = await exception({ day: freshDay(), practitionerId: kine.practitionerId, archived: true });
+    await db.scheduleException.update({ where: { id: ok }, data: { reason: "Turno con el dentista" } });
+
+    asUser(T.userId);
+    const rows = await listed("scheduleException");
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    expect(byId.get(ok)).toMatchObject({ canRestore: true, blockedReason: null, archivedByName: expect.any(String) });
+    expect(byId.get(ok)!.title).toMatch(/^Día cerrado · \d{2}\/\d{2}\/\d{4}$/);
+    expect(JSON.stringify(byId.get(ok))).not.toContain("dentista");
+    expect(byId.get(past)).toMatchObject({ canRestore: false, blockedReason: EXPIRED });
+    expect(byId.get(clash)).toMatchObject({ canRestore: false, blockedReason: EXCEPTION_CLASH });
+    expect(byId.has(kines)).toBe(true);
+    const sum = await getArchivedSummary();
+    if (!sum.ok) throw new Error(sum.error);
+    expect(sum.data.kinds.find((k) => k.kind === "scheduleException")?.count).toBe(rows.length);
+
+    asUser(kine.userId);
+    expect((await listed("scheduleException")).map((r) => r.id)).toEqual([kines]);
+  });
+
+  it("[ARC-AG10] bloqueos: una fila por quita y solo con algo futuro; la sala archivada estampa quién y no revive", async () => {
+    asUser(T.userId);
+    const g = await blockGroup({ days: [50, 51, 52] });
+    expect((await deleteTimeBlock({ groupId: g.groupId })).ok).toBe(true);
+    const gone = await blockGroup({ days: [-9], deleted: true });
+    const rows = await listed("timeBlock");
+    const mine = rows.filter((r) => g.ids.includes(r.id));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ canRestore: true, subtitle: expect.any(String) });
+    expect(mine[0]!.title).toMatch(/^Bloqueo · \d{2}\/\d{2} al \d{2}\/\d{2}$/);
+    expect(JSON.stringify(mine[0])).not.toContain("Congreso");
+    expect(rows.some((r) => gone.ids.includes(r.id))).toBe(false);
+
+    // Sala con un bloqueo futuro: archivarla lo quita (con quién) y no se restaura mientras la sala esté archivada.
+    const room = await addRoom(db, T);
+    const start = new Date(Date.now() + 60 * DAY_MS);
+    start.setUTCHours(14, 0, 0, 0);
+    const blk = await db.timeBlock.create({
+      data: {
+        tenantId: T.tenantId,
+        practitionerId: null,
+        roomId: room.roomId,
+        locationId: room.locationId,
+        startsAt: start,
+        endsAt: new Date(start.getTime() + 3_600_000),
+        createdById: T.userId,
+      },
+      select: { id: true },
+    });
+    const arch = await archiveRoom({ id: room.roomId });
+    expect(arch.ok).toBe(true);
+    expect(await db.timeBlock.findUniqueOrThrow({ where: { id: blk.id } })).toMatchObject({ deletedByUserId: T.userId });
+    expect(await restoreArchived({ kind: "timeBlock", id: blk.id })).toEqual({ ok: false, error: BAD_ROOM_ERROR });
+    expect((await db.timeBlock.findUniqueOrThrow({ where: { id: blk.id } })).deletedAt).toBeInstanceOf(Date);
   });
 });

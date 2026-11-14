@@ -431,6 +431,8 @@ export async function moveSeriesInTx(
     discipline: program.discipline,
     practitionerId: program.practitionerId!,
     serviceId: program.serviceId!,
+    // BC4 D-ARC-7 (W2-REV, ARC-CAT-H2): el servicio que el plan ya usa sigue valiendo aunque se haya archivado.
+    existingServiceId: program.serviceId,
     locationId: program.locationId,
     durationMin: program.durationMin,
   });
@@ -684,6 +686,8 @@ async function validateReplanRefsInTx(tx: DbClient, actor: Actor, program: Progr
     discipline: program.discipline,
     practitionerId: r.practitionerId,
     serviceId: r.serviceId,
+    // BC4 D-ARC-7: re-planificar con el MISMO servicio (archivado) anda; cambiar a OTRO archivado se rechaza.
+    existingServiceId: program.serviceId,
     locationId: r.locationId,
     durationMin: r.durationMin,
   });

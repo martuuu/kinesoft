@@ -232,6 +232,8 @@ async function sessionExerciseForWrite(tx: DbClient, actor: Actor, sessionExerci
       // BC2 (D-HCR-4: la nota del ejercicio es clínica). Solo para saber SI hay nota (integridad, C-HCR4): quitar o
       // sustituir el ejercicio la borraría, así que lo hace quien puede escribir lo clínico de la sesión.
       notes: true,
+      // BC4 (§A-1, D-ARC-3): el estado dice si el ejercicio ya tiene registro (≠ PENDING) y no se puede quitar.
+      status: true,
       session: {
         select: {
           id: true,
@@ -245,8 +247,21 @@ async function sessionExerciseForWrite(tx: DbClient, actor: Actor, sessionExerci
   });
   if (!sx) throw new Denied("Ejercicio no encontrado.");
   if ((await patientAccessFor(actor, sx.session.program.patientId, tx)) !== "full") throw new Denied(NO_ACCESS);
-  const { notes, ...rest } = sx;
-  return { ...rest, hasNotes: notes !== null };
+  const { notes, status, ...rest } = sx;
+  return { ...rest, hasNotes: notes !== null, hasRecord: hasSessionExerciseRecord({ notes, status }) };
+}
+
+/**
+ * BC4 · §A-1 / D-ARC-3 (literal): «quitar o sustituir un `SessionExercise` **con contenido clínico** (notas o
+ * `status ≠ PENDING`) se **rechaza** con «Este ejercicio tiene registro: marcalo como Salteado y agregá el nuevo». Sin
+ * contenido sigue siendo edición del plan. Así nunca se pierde HC y no hace falta el parcial de `SessionExercise`.»
+ * Antes (BC2) el autor clínico lo borraba igual, nota incluida (ARC-T-H7); y con DONE/SKIPPED sin nota no había ni gate.
+ * La nota vacía o de solo espacios no es registro: `updateSessionExercise` tampoco la estampa como clínica.
+ */
+const SESSION_EXERCISE_HAS_RECORD = "Este ejercicio tiene registro: marcalo como Salteado y agregá el nuevo";
+
+function hasSessionExerciseRecord(sx: { notes: string | null; status: SessionExerciseStatus }): boolean {
+  return (sx.notes !== null && sx.notes.trim() !== "") || sx.status !== "PENDING";
 }
 
 /** Lo que hace falta de una sesión para decidir la escritura clínica (solo ids). */
@@ -1524,6 +1539,9 @@ async function removeSessionExerciseImpl(id: string): Promise<ActionResult> {
     const g = await sessionExerciseForWrite(tx, actor, id);
     // BC2 (D-HCR-4, C-HCR4): quitar un ejercicio CON nota borra una nota clínica → solo quien la puede escribir.
     if (g.hasNotes) await sessionClinicalAuthorInTx(tx, actor, exerciseNotesTarget(g), EXERCISE_NOTES_COPY);
+    // BC4 (§A-1): DESPUÉS del gate clínico, para que quien no es del equipo siga viendo el copy de C-HCR4 (HCR-R38).
+    if (g.hasRecord) throw new Denied(SESSION_EXERCISE_HAS_RECORD);
+    // Sin registro es edición del plan: borrado interno permitido ([ARC-G2], allowlist `lib/sessions.ts|sessionExercise`).
     await tx.sessionExercise.delete({ where: { id } });
     return g;
   }));
@@ -1568,6 +1586,8 @@ async function substituteSessionExerciseImpl(input: {
     const sx = await sessionExerciseForWrite(tx, actor, input.sessionExerciseId);
     // BC2 (D-HCR-4, C-HCR4): sustituir borra la fila vieja (y su nota clínica) → mismo gate que quitar.
     if (sx.hasNotes) await sessionClinicalAuthorInTx(tx, actor, exerciseNotesTarget(sx), EXERCISE_NOTES_COPY);
+    // BC4 (§A-1): con registro no se sustituye (se marca Salteado y se agrega el nuevo); antes de cualquier escritura.
+    if (sx.hasRecord) throw new Denied(SESSION_EXERCISE_HAS_RECORD);
     const replacement = await tx.exercise.findFirst({
       where: { AND: [{ id: input.newExerciseId }, assignableExerciseWhere(gate)] },
       select: { id: true, defaultSets: true, defaultReps: true },

@@ -273,6 +273,9 @@ async function archiveLocationImpl(id: string): Promise<ArchiveLocationResult> {
             tenantId: actor.tenantId,
             kind: "CUSTOM_HOURS",
             date: { gte: today },
+            // BC4 (C-ARC4 (c)): una excepción archivada no rige; no frena archivar la sede/sala (si se restaura, la
+            // validación del alta la rechaza contra una sede o sala inactiva).
+            archivedAt: null,
             ranges: { array_contains: [{ locationId: loc.id }] },
           },
         }),

@@ -146,7 +146,28 @@ export const PLAN_PATIENT_CHANGE_ERROR =
  * RESTRICT de M9 (`ClinicalNote_bookingId_fkey`) lo frena igual, pero con un P2003 = 500: la evolución es historia
  * clínica del turno, así que se cancela.
  */
-export const BOOKING_HAS_CLINICAL_NOTE_ERROR = "Este turno tiene una ficha: cancelalo en vez de eliminarlo.";
+export const BOOKING_HAS_CLINICAL_NOTE_ERROR = "Este turno tiene una ficha: cancelalo en vez de archivarlo.";
+
+// ─── BC4 · archivar un turno (C-ARC10, D-ARC-1/2; `archiveBooking`) ─────────────────────────────────────────────────
+// «Eliminar turno» pasó a «Archivar turno» (nada se borra en duro). Las guardas son las del delete de antes: un turno con
+// plata o con HC no se esconde en Archivados, se cancela. El cobro online y el cargo por ausencia siguen usando su copy
+// de módulo (`ONLINE_COLLECT_COPY.deleteWithOnlineCharge`, `BOOKING_FEE_COPY.hasFeeDelete`).
+
+/**
+ * La Secretaria (sin `clinical.read`) opera el turno pero no ve la HC: no se le dice que hay una evolución, solo que
+ * hay datos clínicos (molde de `CLINICAL_RELINK_ERROR`, EV2-Z a1).
+ */
+export const BOOKING_ARCHIVE_CLINICAL_ERROR = "Este turno tiene datos clínicos: cancelalo en vez de archivarlo.";
+/** `Payment` AUTHORIZED / PAID / REFUNDED colgado del turno. */
+export const BOOKING_ARCHIVE_PAYMENT_ERROR =
+  "Este turno tiene un pago registrado. Cancelalo en vez de archivarlo para conservar el comprobante.";
+/** H1: copago cobrado a mano o la OS confirmada. */
+export const BOOKING_ARCHIVE_BILLING_ERROR = "Este turno tiene un cobro registrado (copago u OS): cancelalo en vez de archivarlo.";
+/**
+ * El `.ics` del PACIENTE de un turno archivado (`/booking/<id>/ics`): para el paciente un turno archivado es un turno
+ * cancelado; «Archivados» es una pantalla del consultorio y no se nombra.
+ */
+export const BOOKING_ARCHIVED_PATIENT_ICS_COPY = "Este turno fue cancelado.";
 /**
  * EV2 (brief §0 R1, C-EV2-7): la evolución es del paciente del turno. La FK compuesta
  * `ClinicalNote_booking_tenant_patient_fkey` (ON UPDATE NO ACTION) frena el re-vínculo con 23503 = 500; acá, mensaje.

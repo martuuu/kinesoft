@@ -23,6 +23,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { auditInTx } from "@/lib/audit";
+import { archiveStamp, auditArchiveInTx } from "@/lib/archive-internal";
 import { capabilitiesForActor } from "@/lib/authz";
 import {
   dedupeRecents,
@@ -248,7 +249,8 @@ export async function searchDiagnoses(input: { q: string }): Promise<DiagnosisSe
       // texto normalizado: se trae entero y se rankea acá, sin tildes.
       g.kine
         ? tx.condition.findMany({
-            where: { OR: [{ tenantId: null }, { tenantId: actor.tenantId }] },
+            // BC4: una propia archivada sale del selector (las globales nunca están archivadas, CHECK de M34).
+            where: { archivedAt: null, OR: [{ tenantId: null }, { tenantId: actor.tenantId }] },
             select: { id: true, name: true },
             take: 2000,
           })
@@ -290,7 +292,7 @@ async function currentOptionsInTx(
       ? tx.tenantDiagnosis.findMany({ where: { id: { in: ownIds }, tenantId: actor.tenantId, archivedAt: null }, select: { id: true, code: true, title: true } })
       : [],
     kineIds.length
-      ? tx.condition.findMany({ where: { id: { in: kineIds }, OR: [{ tenantId: null }, { tenantId: actor.tenantId }] }, select: { id: true, name: true } })
+      ? tx.condition.findMany({ where: { id: { in: kineIds }, archivedAt: null, OR: [{ tenantId: null }, { tenantId: actor.tenantId }] }, select: { id: true, name: true } })
       : [],
   ]);
   const icdBy = new Map(icd.map((r) => [r.id, r]));
@@ -340,7 +342,7 @@ export async function getDiagnosisPickerHome(): Promise<DiagnosisPickerHome | nu
         select: {
           diagnosisCode: { select: { id: true, code: true, title: true, retiredAt: true } },
           tenantDiagnosis: { select: { id: true, tenantId: true, code: true, title: true, archivedAt: true } },
-          condition: { select: { id: true, tenantId: true, name: true } },
+          condition: { select: { id: true, tenantId: true, name: true, archivedAt: true } },
         },
       }),
       tx.clinicalNote.findMany({
@@ -367,7 +369,8 @@ export async function getDiagnosisPickerHome(): Promise<DiagnosisPickerHome | nu
       } else if (f.condition) {
         const c = f.condition;
         // `Condition` puede ser global o propia: la FK no lo valida (comentario de M14), la app sí.
-        if (!g.kine || (c.tenantId !== null && c.tenantId !== actor.tenantId)) continue;
+        // BC4: una propia archivada no se ofrece (como el propio archivado de arriba); el favorito queda para cuando vuelva.
+        if (!g.kine || (c.tenantId !== null && c.tenantId !== actor.tenantId) || c.archivedAt) continue;
         fav.kine.add(c.id);
         favorites.push(option("kine", c.id, null, c.name, { favorite: true }));
       }
@@ -432,7 +435,7 @@ export async function toggleDiagnosisFavorite(input: {
         } else {
           const c = g.kine
             ? await tx.condition.findFirst({
-                where: { id: ref.id, OR: [{ tenantId: null }, { tenantId: actor.tenantId }] },
+                where: { id: ref.id, archivedAt: null, OR: [{ tenantId: null }, { tenantId: actor.tenantId }] },
                 select: { id: true },
               })
             : null;
@@ -587,14 +590,15 @@ export async function archiveTenantDiagnosis(input: { id: string }): Promise<Act
         if (!cur) throw new TenantDiagnosisRejected(DIAGNOSIS_COPY.notAvailable);
         if (!canManageRow(g, actor, cur.createdByUserId)) throw new TenantDiagnosisRejected(DIAGNOSIS_COPY.forbidden);
         if (cur.archivedAt) return;
-        await tx.tenantDiagnosis.updateMany({ where: { id, tenantId: actor.tenantId, archivedAt: null }, data: { archivedAt: new Date() } });
-        await auditInTx(tx, {
-          tenantId: actor.tenantId,
-          actorId: actor.userId,
-          action: "tenantDiagnosis.archive",
-          entity: "TenantDiagnosis",
-          entityId: id,
+        // BC4 (C-ARC1/C-ARC7): `archiveStamp` (quién y cuándo) y el audit del núcleo (`tenantDiagnosis.archive`, solo
+        // ids). Se restaura desde Archivados (`lib/archived/tenant-diagnosis.ts`). Si el UPDATE no tocó la fila (otro la
+        // archivó entre la lectura y acá), no se audita dos veces.
+        const res = await tx.tenantDiagnosis.updateMany({
+          where: { id, tenantId: actor.tenantId, archivedAt: null },
+          data: archiveStamp(actor),
         });
+        if (res.count !== 1) return;
+        await auditArchiveInTx(tx, { tenantId: actor.tenantId, actorId: actor.userId, kind: "tenantDiagnosis", id, action: "archive" });
       });
       return { ok: true, data: undefined };
     } catch (e) {

@@ -33,7 +33,7 @@ import {
   RoleChangeRaceError,
   changeMemberRoleInTx,
   reactivateMemberInTx,
-  removeMemberInTx,
+  archiveMemberInTx,
   revokeInvitationInTx,
   runTeamTx,
   setMemberClinicalInTx,
@@ -222,6 +222,12 @@ export async function platformReactivateMember(raw: unknown): Promise<ActionResu
   return { ok: true, data: undefined };
 }
 
+/**
+ * «Quitar» desde Plataforma = ARCHIVAR (BC4, §A-14, C-ARC11): el mismo núcleo que Configuración (`archiveMemberInTx`,
+ * mismas guardas; el Titular nunca), con `archivedByUserId` = el superadmin y el audit `platform.membership.archive`.
+ * La fila queda: el consultorio la ve en Archivados y la restaura ahí; desde acá vuelve reinvitándola (la invitación
+ * reusa la fila y la desarchiva, `joinTenantInTx`).
+ */
 export async function platformRemoveMember(raw: unknown): Promise<ActionResult> {
   const admin = await requirePlatformAdmin("team.access.revoke");
   const parsed = MemberRef.safeParse(raw);
@@ -229,9 +235,10 @@ export async function platformRemoveMember(raw: unknown): Promise<ActionResult> 
   const c = await platformCtx(admin, parsed.data.tenantId);
   if (!c) return NO_TENANT;
   const ctx = c.ctx;
-  const r = await runTeamTx(ctx, (tx) => removeMemberInTx(tx, ctx, { membershipId: parsed.data.membershipId }));
-  if (r.ok) revalidateTeam(parsed.data.tenantId, true);
-  return r;
+  const r = await runTeamTx(ctx, (tx) => archiveMemberInTx(tx, ctx, { membershipId: parsed.data.membershipId }));
+  if (!r.ok) return r;
+  revalidateTeam(parsed.data.tenantId, true);
+  return { ok: true, data: undefined };
 }
 
 /** «Mandar link para nueva contraseña»: el superadmin tampoco ve el link (solo si el mail salió). */

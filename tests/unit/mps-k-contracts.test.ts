@@ -7,7 +7,15 @@
  * `lockTenant`/`lockSubscription` se fijan por tipo (importar el núcleo en unit trae Prisma): si dejan de exportarse
  * o cambian de firma, `tsc` falla acá.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// BC4 (INT-W2-H6): `lib/team-internal.ts` (que trae `saas-plan-change-internal` ← `saas-billing-schedule-internal`)
+// ahora importa el núcleo de Archivados, y el núcleo importa `lib/session`, que llama `cache()` de React al cargar. En
+// unit (sin react-server) `cache` no existe: se reemplaza por la identidad, como en los demás unit que cargan la sesión.
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return { ...actual, default: actual, cache: <T,>(fn: T) => fn };
+});
 import type { Prisma } from "@prisma/client";
 import * as adjustments from "@/lib/saas-adjustments-internal";
 import * as mp from "@/lib/saas-billing-mp-internal";

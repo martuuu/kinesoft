@@ -7,7 +7,7 @@
  *
  * NACEN `it.fails`: hoy `archiveService` / `archiveInsurer` no existen (`deleteService` rechaza «en uso» y borra en duro si no;
  * `deleteInsurer` desactiva o borra), ningún lector conoce `Service.archivedAt` y el respaldo por nombre del import puede
- * vincular una obra social ARCHIVADA (W0-REV-3). El integrador de W2 los da vuelta; nunca se borran.
+ * vincular una obra social ARCHIVADA (W0-REV-3). ARC-SVC (W2) los dio vuelta a `it`; nunca se borran.
  *
  * Firmas que la suite fija (handoff «ARC-T (W1) → ARC-SVC / ARC-K»):
  *   - `archiveService(id: string, expectedUpdatedAt?: string): Promise<ActionResult<ArchiveDone>>` en
@@ -158,7 +158,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
 
   // ── servicios ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-SVC1] un servicio EN USO se archiva: la fila queda y avisa los turnos futuros vivos", async () => {
+  it("[ARC-SVC1] un servicio EN USO se archiva: la fila queda y avisa los turnos futuros vivos", async () => {
     const svc = await serviceInUse();
     const s0 = await svcRow(svc);
     await asOwner();
@@ -173,7 +173,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(audit[0]!.payload).toMatchObject({ futureBookings: 2 });
   });
 
-  it.fails("[ARC-SVC2] la agenda lo sigue cargando (pinta los turnos viejos) y lo marca `archived`", async () => {
+  it("[ARC-SVC2] la agenda lo sigue cargando (pinta los turnos viejos) y lo marca `archived`", async () => {
     const svc = await archivedService();
     const actor = await asOwner();
     const caps = await capabilitiesForActor(actor);
@@ -185,7 +185,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(live?.archived).toBe(false);
   });
 
-  it.fails("[ARC-SVC3] Configuración, turnero, servicios del profesional y disponibilidad no lo ofrecen", async () => {
+  it("[ARC-SVC3] Configuración, turnero, servicios del profesional y disponibilidad no lo ofrecen", async () => {
     const svc = await archivedService();
     await asOwner();
     const cfg = await runWithRls(T.tenantId, (tx) => listServicesWithCountsInTx(tx, T.tenantId));
@@ -207,7 +207,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(JSON.stringify(clinic!.services)).not.toContain(svc);
   });
 
-  it.fails("[ARC-SVC4] restaurar lo vuelve a ofrecer y limpia los dos campos", async () => {
+  it("[ARC-SVC4] restaurar lo vuelve a ofrecer y limpia los dos campos", async () => {
     const svc = await archivedService();
     await asOwner();
     const r = await restoreArchived({ kind: "service", id: svc });
@@ -217,7 +217,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(cfg.map((s) => s.id)).toContain(svc);
   });
 
-  it.fails("[ARC-SVC5] por «self» el profesional archiva el suyo y no el ajeno; la Secretaria sin «Configuración» no archiva", async () => {
+  it("[ARC-SVC5] por «self» el profesional archiva el suyo y no el ajeno; la Secretaria sin «Configuración» no archiva", async () => {
     const own = await db.service.create({
       data: { tenantId: T.tenantId, practitionerId: kine.practitionerId, name: `Propio ${uniqueSuffix()}`, durationMin: 30, priceCents: 1000 },
       select: { id: true },
@@ -237,7 +237,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
 
   // ── obras sociales ──────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[ARC-SVC6] obra social: archivada ⇒ inactiva en el MISMO update; la fila queda aunque no tenga coberturas", async () => {
+  it("[ARC-SVC6] obra social: archivada ⇒ inactiva en el MISMO update; la fila queda aunque no tenga coberturas", async () => {
     const id = await insurer(`OS Archivable ${uniqueSuffix()}`);
     await asOwner();
     const r = await archiveInsurer(id);
@@ -248,7 +248,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(await db.auditEvent.count({ where: { tenantId: T.tenantId, entityId: id, action: "insurer.archive" } })).toBe(1);
   });
 
-  it.fails("[ARC-SVC7] «Particular» no se archiva", async () => {
+  it("[ARC-SVC7] «Particular» no se archiva", async () => {
     await asOwner();
     const r = await archiveInsurer(T.particularInsurerId);
     expect(r.ok).toBe(false);
@@ -259,7 +259,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(ARCHIVE_COPY.conflictInsurerName).toBe(INSURER_NAME_CLASH);
   });
 
-  it.fails("[ARC-SVC8] restaurar con una viva del mismo nombre → copy de C-ARC5, nunca 500; renombrada, restaura activa", async () => {
+  it("[ARC-SVC8] restaurar con una viva del mismo nombre → copy de C-ARC5, nunca 500; renombrada, restaura activa", async () => {
     const name = `OS Duplicada ${uniqueSuffix()}`;
     const archived = await insurer(name, { archived: true });
     const live = await insurer(name);
@@ -271,7 +271,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(await insRow(archived)).toMatchObject({ active: true, archivedAt: null, archivedByUserId: null });
   });
 
-  it.fails("[ARC-SVC9] alta con el nombre de una archivada → «Ya existe en Archivados: restaurala», sin fila nueva", async () => {
+  it("[ARC-SVC9] alta con el nombre de una archivada → «Ya existe en Archivados: restaurala», sin fila nueva", async () => {
     const name = `OS En Archivados ${uniqueSuffix()}`;
     await insurer(name, { archived: true });
     await asOwner();
@@ -281,7 +281,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(await db.insurer.count({ where: { tenantId: T.tenantId, name } })).toBe(1);
   });
 
-  it.fails("[ARC-SVC10] el import no vincula una archivada: con una archivada y una viva homónimas, LINK a la viva", async () => {
+  it("[ARC-SVC10] el import no vincula una archivada: con una archivada y una viva homónimas, LINK a la viva", async () => {
     const name = `Prestadora Import ${uniqueSuffix()}`;
     const payer = await db.payer.create({
       data: {
@@ -311,7 +311,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(out.map.k1).not.toEqual({ action: "LINK", insurerId: archived });
   });
 
-  it.fails("[ARC-SVC11] la lista de Configuración no trae archivadas (las «Inactivas» de antes sí) y el picker tampoco", async () => {
+  it("[ARC-SVC11] la lista de Configuración no trae archivadas (las «Inactivas» de antes sí) y el picker tampoco", async () => {
     const archived = await insurer(`OS Lista Arch ${uniqueSuffix()}`, { archived: true });
     const inactive = await db.insurer.create({ data: { tenantId: T.tenantId, name: `OS Inactiva ${uniqueSuffix()}`, active: false } });
     const actor = await asOwner();
@@ -323,7 +323,7 @@ describe.skipIf(!RUN)("[ARC-SVC] servicios y obras sociales archivados (C-ARC4)"
     expect(boot.insurers.map((i) => i.id)).not.toContain(archived);
   });
 
-  it.fails("[ARC-SVC12] `deleteService` y `deleteInsurer` (deprecados) delegan: nunca borran en duro", async () => {
+  it("[ARC-SVC12] `deleteService` y `deleteInsurer` (deprecados) delegan: nunca borran en duro", async () => {
     const svc = await addService(db, T, { name: `Sin uso ${uniqueSuffix()}` });
     const ins = await insurer(`OS Sin uso ${uniqueSuffix()}`);
     await asOwner();

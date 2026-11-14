@@ -90,6 +90,12 @@ export type AgendaServiceOption = {
   priceCents: number;
   color: string | null;
   discipline: Discipline | null;
+  /**
+   * BC4 (C-ARC4 (c), §A-7): el servicio está en Archivados. La agenda carga TODOS (los turnos viejos pintan su nombre y
+   * color, y el cable `encodeAgendaWire` decodifica contra esta lista), pero el selector de un turno nuevo no ofrece
+   * los `archived` (y el alta los rechaza en el server con `ARCHIVE_COPY.serviceArchived`).
+   */
+  archived: boolean;
 };
 export type AgendaLocationOption = { id: string; name: string; isPrimary: boolean; address?: string | null };
 
@@ -171,17 +177,21 @@ export async function loadAgendaBootstrapInTx(
   opts: { patientId?: string | null } = {}
 ): Promise<AgendaBootstrap> {
   const tenantId = actor.tenantId;
-  const services = await tx.service.findMany({
-    where: { tenantId },
-    orderBy: { name: "asc" },
-    select: { id: true, name: true, durationMin: true, priceCents: true, color: true, discipline: true },
-  });
+  // BC4 (§A-7, §G-7): SIN filtrar archivados a propósito (pintaría turnos sin nombre); se marcan con `archived`.
+  const services = (
+    await tx.service.findMany({
+      where: { tenantId },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, durationMin: true, priceCents: true, color: true, discipline: true, archivedAt: true },
+    })
+  ).map(({ archivedAt, ...s }): AgendaServiceOption => ({ ...s, archived: archivedAt !== null }));
   const practitioners = await tx.practitioner.findMany({
     where: bookablePractitionerWhere(tenantId, { includeDisabledFilter: true }),
     orderBy: { createdAt: "asc" },
     select: { id: true, user: { select: { fullName: true } } },
   });
   // `isParticular` se filtra en la query (antes en la página): la obra social "Particular" no va al select del modal.
+  // BC4: una ARCHIVADA ya queda afuera por `active: true` (`Insurer_archived_check`: archivada ⇒ inactiva).
   const insurers = await tx.insurer.findMany({
     where: { tenantId, active: true, isParticular: false },
     orderBy: [{ active: "desc" }, { name: "asc" }],

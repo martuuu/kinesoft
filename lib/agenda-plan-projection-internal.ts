@@ -129,7 +129,8 @@ export async function loadAgendaPlanProjection(
   const preloaded = rows.every((r) => r.serviceDiscipline !== undefined);
   const services = preloaded
     ? rows.map((r) => ({ id: r.serviceId, discipline: r.serviceDiscipline ?? null }))
-    : await tx.service.findMany({
+    : // BC4: por id de turnos que YA existen: un servicio archivado también (los turnos viejos lo siguen mostrando).
+      await tx.service.findMany({
         where: { tenantId, id: { in: serviceIds } },
         select: { id: true, discipline: true },
       });

@@ -183,7 +183,8 @@ describe.skipIf(!RUN)("turnos con evolución (M9)", () => {
     const toDelete = await mk("12:00");
     const d = await deleteBooking(toDelete);
     expect(d.ok).toBe(true);
-    expect(await db.booking.count({ where: { id: toDelete } })).toBe(0);
+    // BC4 (C-ARC6): «borrar» archiva; la fila queda.
+    expect((await db.booking.findUniqueOrThrow({ where: { id: toDelete } })).archivedAt).toBeInstanceOf(Date);
   });
 
   it("[EV2-Z a1] la Secretaria (sin clínico) que cambia el paciente no se entera de la evolución: copy de datos clínicos", async () => {

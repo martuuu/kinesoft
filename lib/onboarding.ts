@@ -365,7 +365,8 @@ export async function completeOnboarding(): Promise<ActionResult> {
   const { actor, completedAt } = await requireOnboardingOwner();
   if (completedAt) return { ok: true, data: undefined };
   const services = await runWithRls(actor.tenantId, (tx) =>
-    tx.service.count({ where: { tenantId: actor.tenantId } })
+    // BC4 (W2-REV-8, INT-W2): un servicio archivado no sirve para la agenda ni el turnero.
+    tx.service.count({ where: { tenantId: actor.tenantId, archivedAt: null } })
   );
   if (services === 0) {
     return { ok: false, error: "Cargá al menos un servicio: la agenda y el turnero lo necesitan." };

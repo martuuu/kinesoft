@@ -359,10 +359,10 @@ describe.skipIf(!RUN)("SV08 · emisión por write-path (realtime)", () => {
     expect(refs).toEqual(await Promise.all(rows.map((b) => refOfRow(b.id))));
   });
 
-  it("deleteBooking: 1 publish post-commit (la fila ya no está) con el ref del turno borrado", async () => {
+  it("archiveBooking (deleteBooking delega, BC4): 1 publish post-commit (la fila ya está archivada) con el ref del turno", async () => {
     const b = await seed({ when: ar("2031-03-06", "10:00"), roomId: R1 });
     const probe = assertOnPublish(async (call) => {
-      expect(await db.booking.findUnique({ where: { id: call.refs![0].bookingId } })).toBeNull();
+      expect((await db.booking.findUnique({ where: { id: call.refs![0].bookingId } }))?.archivedAt).toBeInstanceOf(Date);
     });
     const r = await deleteBooking(b.id, b.updatedAt.toISOString());
     expect(r).toEqual({ ok: true, data: undefined });

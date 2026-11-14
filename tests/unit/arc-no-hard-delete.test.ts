@@ -2,14 +2,14 @@
  * [ARC-G] BC4 W1 · ARC-G · guard estático de C-ARC6 «Nada se borra en duro desde la app» (ADR-050, M34 + M35).
  * Molde: `tests/unit/hcr-no-grant-delete.test.ts`. Escanea `lib/`, `app/` y `components/` SIN comentarios (un comentario
  * que explica la regla no es una violación; los strings y templates se respetan, así «image/*» no abre un comentario).
- *   1. Cero `.(delete|deleteMany)(` sobre los modelos archivables de §0.2 A y B. Arranca `it.fails` (lo da vuelta INT-W2);
- *      mientras tanto `[ARC-G1r]` congela los borrados que W2 saca (no crece).
+ *   1. Cero `.(delete|deleteMany)(` sobre los modelos archivables de §0.2 A y B. Nació `it.fails` en W1 (con `[ARC-G1r]`
+ *      congelando los borrados que sacaba W2); INT-W2 lo dio vuelta y borró `W2_REMOVES` y `[ARC-G1r]` (14-nov).
  *   2. Allowlist exacta `(archivo, modelo, motivo, n)` de los demás borrados de Prisma: §0.2 D (internos) + C (Plataforma).
  *      Ratchet: un borrado nuevo, uno de más o una fila que ya no existe rompen el test.
  *   3. `DELETE FROM` crudo solo para "PortalOtpChallenge"; `TRUNCATE` nunca.
  *   4. `storageRemove(` del bucket "patient-files" solo en `lib/files.ts` (`[ARC-G4a]`), y ahí solo en el rollback del
- *      alta y en `discardObject` (`[ARC-G4b]`, `it.fails` hasta que ARC-FILE saque el `storageRemove` de
- *      `deletePatientFile`; lo da vuelta INT-W2).
+ *      alta y en `discardObject` (`[ARC-G4b]`; ARC-FILE sacó el `storageRemove` de `deletePatientFile` y INT-W2 lo dio
+ *      vuelta a `it`).
  *   5. Desde ZF1, ningún export `delete*` de los tipos archivables ni `removeMemberInTx` (`it.fails`; lo da vuelta ZF1).
  *   6. (W1-REV) Cero borrados ANIDADOS de Prisma (`{ rel: { deleteMany: {} } }` dentro de un write), que 1-2 no ven.
  */
@@ -159,19 +159,6 @@ const ARCHIVABLE: ReadonlySet<string> = new Set([
 
 type Row = { file: string; model: string; n: number; reason: string; pending?: string };
 
-const W2_REMOVES: readonly Row[] = [
-  { file: "lib/bookings.ts", model: "booking", n: 1, reason: "deleteBooking → archiveBooking", pending: "ARC-BK" },
-  { file: "lib/bookings.ts", model: "payment", n: 1, reason: "deleteBooking borra el Payment huérfano", pending: "ARC-BK" },
-  { file: "lib/files.ts", model: "patientFile", n: 1, reason: "deletePatientFile → archivar", pending: "ARC-FILE" },
-  { file: "lib/services.ts", model: "service", n: 1, reason: "deleteService → archivar", pending: "ARC-SVC" },
-  { file: "lib/insurers.ts", model: "insurer", n: 1, reason: "deleteInsurer → archivar", pending: "ARC-SVC" },
-  { file: "lib/conditions.ts", model: "condition", n: 1, reason: "deleteCustomCondition → archivar", pending: "ARC-CAT" },
-  { file: "lib/plan-templates.ts", model: "planTemplate", n: 1, reason: "deletePlanTemplate → archivar", pending: "ARC-CAT" },
-  { file: "lib/practitioner-schedule.ts", model: "scheduleException", n: 1, reason: "deleteException → archivar", pending: "ARC-AG" },
-  { file: "lib/team-internal.ts", model: "membership", n: 1, reason: "removeMemberInTx → archiveMemberInTx", pending: "ARC-TEAM" },
-  { file: "lib/exercises-admin.ts", model: "exercise", n: 1, reason: "hardDeleteGlobalExercise se saca (D-ARC-19)", pending: "ARC-SES" },
-];
-
 const ALLOWLIST: readonly Row[] = [
   { file: "lib/patients.ts", model: "coverage", n: 2, reason: "reemplazo por edición: cobertura" },
   { file: "lib/patient-portal-requests-internal.ts", model: "coverage", n: 2, reason: "reemplazo por edición: cobertura pedida desde el portal" },
@@ -193,7 +180,7 @@ const ALLOWLIST: readonly Row[] = [
   { file: "lib/portal-push.ts", model: "pushSubscription", n: 1, reason: "dispositivos: push del portal" },
   { file: "lib/web-push-actions.ts", model: "pushSubscription", n: 2, reason: "dispositivos: quitar un dispositivo" },
   { file: "lib/web-push-internal.ts", model: "pushSubscription", n: 3, reason: "dispositivos: 404/410 y tope por usuario" },
-  { file: "lib/patient-account-archive-internal.ts", model: "pushSubscription", n: 1, reason: "dispositivos: baja de la cuenta del paciente (C-ARC8 paso 7)", pending: "ARC-PORT" },
+  { file: "lib/patient-account-archive-internal.ts", model: "pushSubscription", n: 1, reason: "dispositivos: baja de la cuenta del paciente (C-ARC8 paso 7)" },
   { file: "lib/exercise-images.ts", model: "exerciseImage", n: 1, reason: "reemplazo de asset: foto de ejercicio propio (§A-3)" },
   { file: "lib/patient-import-stage-internal.ts", model: "patientImportRow", n: 1, reason: "staging del import: re-stage" },
   { file: "lib/exercise-media.ts", model: "exerciseMedia", n: 1, reason: "Plataforma: media del ejercicio (D-ARC-19, §H-8)" },
@@ -259,19 +246,9 @@ describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", () => {
     expect(prismaDeletes(src)).toEqual(["booking", "insurer", "membership"]);
   });
 
-  it.fails("[ARC-G1] cero delete/deleteMany sobre los modelos archivables (§0.2 A y B; lo da vuelta INT-W2)", () => {
+  it("[ARC-G1] cero delete/deleteMany sobre los modelos archivables (§0.2 A y B; dado vuelta por INT-W2)", () => {
     const hits = [...deleteSites().keys()].filter((k) => ARCHIVABLE.has(k.split("|")[1]));
     expect(hits).toEqual([]);
-  });
-
-  it("[ARC-G1r] hasta INT-W2 los borrados de archivables son SOLO los que saca W2 (no crecen)", () => {
-    const expected = new Map(W2_REMOVES.map((r) => [key(r), r.n]));
-    const extra: string[] = [];
-    for (const [k, n] of deleteSites()) {
-      if (!ARCHIVABLE.has(k.split("|")[1])) continue;
-      if ((expected.get(k) ?? 0) < n) extra.push(`${k} ×${n}`);
-    }
-    expect(extra).toEqual([]);
   });
 
   it("[ARC-G2] los demás borrados de Prisma son exactamente la allowlist con motivo (ratchet)", () => {
@@ -324,7 +301,7 @@ describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", () => {
     expect(storageRemoveArgs(sweep.src).map((c) => enclosingFn(sweep.src, c.index))).toEqual(["storageSweepPending"]);
   });
 
-  it.fails("[ARC-G4b] en lib/files.ts, storageRemove solo en el rollback del alta y en discardObject (lo da vuelta INT-W2)", () => {
+  it("[ARC-G4b] en lib/files.ts, storageRemove solo en el rollback del alta y en discardObject (dado vuelta por INT-W2)", () => {
     const files = SOURCES.find((f) => f.rel === "lib/files.ts")!;
     const where = storageRemoveArgs(files.src).map((c) => enclosingFn(files.src, c.index));
     expect(where.filter((fn) => fn !== "uploadPatientFile" && fn !== "discardObject")).toEqual([]);

@@ -166,9 +166,11 @@ describe.skipIf(!RUN)("sedes, franjas y excepciones (B2.4a)", () => {
     const exc = await upsertException({ practitionerId: pracA.practitionerId, date: "2030-01-07", kind: "CLOSED" });
     expect(exc.ok).toBe(true);
     expect((await deleteException(exc.ok ? exc.data.id : "")).ok).toBe(true);
-    // Se deja como estaba: los casos de abajo arrancan sin franjas ni excepciones.
+    // BC4 (C-ARC6): «Eliminar» archiva; la excepción queda archivada (no ocupa el único parcial de vivas).
+    expect(await db.scheduleException.count({ where: { id: exc.ok ? exc.data.id : "", archivedAt: { not: null } } })).toBe(1);
+    // Se deja como estaba: los casos de abajo arrancan sin franjas ni excepciones VIVAS.
     await db.practitionerSchedule.deleteMany({ where: { practitionerId: pracA.practitionerId } });
-    expect(await db.scheduleException.count({ where: { tenantId: A.tenantId } })).toBe(0);
+    expect(await db.scheduleException.count({ where: { tenantId: A.tenantId, archivedAt: null } })).toBe(0);
   });
 
   // ── franjas ─────────────────────────────────────────────────────────────
@@ -272,7 +274,7 @@ describe.skipIf(!RUN)("sedes, franjas y excepciones (B2.4a)", () => {
     expect(afterA.map((r) => r.id).sort()).toEqual(beforeA.map((r) => r.id).sort());
     expect(await db.practitionerSchedule.count({ where: { practitionerId: B.practitionerId } })).toBe(beforeB);
     expect(await db.practitionerSchedule.count({ where: { locationId: locB, tenantId: A.tenantId } })).toBe(0);
-    expect(await db.scheduleException.count({ where: { tenantId: { in: [A.tenantId, B.tenantId] } } })).toBe(0);
+    expect(await db.scheduleException.count({ where: { tenantId: { in: [A.tenantId, B.tenantId] }, archivedAt: null } })).toBe(0);
   });
 
   // ── excepciones ─────────────────────────────────────────────────────────
@@ -295,7 +297,7 @@ describe.skipIf(!RUN)("sedes, franjas y excepciones (B2.4a)", () => {
     const own = await upsertException({ practitionerId: A.practitionerId, date: day, kind: "CLOSED" });
     expect(own.ok).toBe(true);
 
-    const rows = await db.scheduleException.findMany({ where: { tenantId: A.tenantId }, orderBy: { createdAt: "asc" } });
+    const rows = await db.scheduleException.findMany({ where: { tenantId: A.tenantId, archivedAt: null }, orderBy: { createdAt: "asc" } });
     expect(rows).toHaveLength(3);
     const twRow = rows.find((r) => r.practitionerId === null)!;
     expect(twRow.reason).toBe("Paro");
@@ -327,7 +329,9 @@ describe.skipIf(!RUN)("sedes, franjas y excepciones (B2.4a)", () => {
     }
     if (own.ok) {
       expect((await deleteException(own.data.id)).ok).toBe(true);
-      expect(await db.scheduleException.count({ where: { id: own.data.id } })).toBe(0);
+      // BC4: archivada, no borrada.
+      expect(await db.scheduleException.count({ where: { id: own.data.id, archivedAt: null } })).toBe(0);
+      expect(await db.scheduleException.count({ where: { id: own.data.id } })).toBe(1);
     }
   });
 

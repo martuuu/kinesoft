@@ -103,8 +103,9 @@ export async function resolveDiagnosesInTx(
       : [],
     kineIds.length
       ? tx.condition.findMany({
-          // Global (tenantId NULL) o propia de ESTE consultorio; nunca la custom de otro.
-          where: { id: { in: kineIds }, OR: [{ tenantId: null }, { tenantId: actor.tenantId }] },
+          // Global (tenantId NULL) o propia de ESTE consultorio; nunca la custom de otro. BC4: viva (una archivada es
+          // `notAvailable` como el propio archivado; la ya congelada en `keep` se conserva sin re-leer).
+          where: { id: { in: kineIds }, archivedAt: null, OR: [{ tenantId: null }, { tenantId: actor.tenantId }] },
           select: { id: true, name: true },
         })
       : [],

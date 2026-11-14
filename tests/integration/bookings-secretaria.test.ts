@@ -11,7 +11,7 @@
  *   - el `copagoCents` de un actor sin full se ignora (rige lib/copago.ts);
  *   - re-vínculo sin `clinical.read`: guest → paciente sí; paciente → paciente
  *     solo si título, descripción y notas (sin `[SOBRETURNO]`) están vacíos;
- *   - `deleteBooking` sigue exigiendo full. Los toggles de cobro, desde T3 (C-AS2), van por capability:
+ *   - `deleteBooking` (BC4: delega en `archiveBooking`) sigue el gate de C-ARC2: la Secretaria ARCHIVA. Los toggles de cobro, desde T3 (C-AS2), van por capability:
  *     la Secretaria cobra el copago (`billing.collect`) y no confirma la obra social (`billing.manage`).
  *
  * Desde PD-13 (S02p) la Secretaria (ASSISTANT) tiene SIEMPRE el nivel `admin`
@@ -338,12 +338,14 @@ describe.skipIf(!RUN)("Secretaria en turnos (P0-S07sb)", () => {
     });
   }
 
-  it("[P0-S07sb] ASSISTANT no borra el turno", async () => {
+  // BC4 (C-ARC2, ARC-BK-H3): la Secretaria (`agenda.operateAll`) ahora ARCHIVA el turno (antes no lo borraba).
+  it("[P0-S07sb] ASSISTANT archiva el turno (C-ARC2)", async () => {
     const b = await seedBooking({ patientId: pat, day: "2031-04-07" });
     asUser(assistant.userId);
-    expect((await deleteBooking(b.id, v(b.updatedAt))).ok).toBe(false);
+    expect((await deleteBooking(b.id, v(b.updatedAt))).ok).toBe(true);
     const row = await db.booking.findUniqueOrThrow({ where: { id: b.id } });
-    expect(+row.updatedAt).toBe(+b.updatedAt);
+    expect(row).toMatchObject({ status: "CANCELLED", cancelSource: "ARCHIVE", archivedByUserId: assistant.userId });
+    expect(row.archivedAt).toBeInstanceOf(Date);
   });
 
   // T3 (C-AS2, AUDIT §5.35 enmendado): la Secretaria COBRA el copago (decisión 1 del 19-oct: «si paga en efectivo lo

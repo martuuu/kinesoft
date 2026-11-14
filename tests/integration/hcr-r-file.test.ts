@@ -15,8 +15,8 @@
  *                  Facturación, Titular sin agenda, soporte y quien no tiene datos `full` no suben (C-HCR10). Lo que sube
  *                  el Titular no lo ve el autor y viceversa (decisión 7, estricto).
  *   [HCR-R-FILE4]  R20 subida firmada (request + confirm): autor = profesional de quien confirma; la Secretaria no firma.
- *   [HCR-R-FILE5]  R19 deletePatientFile: borra el autor o su custodio; con un grant FILE (vivo o revocado) → «Se compartió:
- *                  queda en la HC» (D-HCR-7) ANTES de tocar Storage; un grant solo deja leer.
+ *   [HCR-R-FILE5]  R19 deletePatientFile: archiva (BC4) el autor o su custodio; compartido también (D-ARC-5); nunca toca
+ *                  Storage; un grant solo deja leer.
  *   [HCR-R-FILE6]  C-HCR3: la lista suma UNA sentencia por request (el scope), no una por archivo; un no lector, 0.
  */
 import { vi, describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
@@ -62,8 +62,7 @@ const FILE_RECORDS = ["file-author", "fileb-author", "file-departed"] as const s
 
 const NO_ACCESS = "No tenés acceso completo a este paciente.";
 const FILE_NOT_FOUND = "Archivo no encontrado.";
-const NOT_FILE_AUTHOR = "Solo puede borrar este archivo el profesional que lo cargó.";
-const FILE_SHARED_KEEP = "Se compartió: queda en la HC.";
+const NOT_FILE_AUTHOR = "Solo puede archivar este archivo el profesional que lo cargó.";
 
 /**
  * Quién escribe HC PROPIA sobre el paciente de la matriz con la ampliación por turno prendida (C-HCR1: datos `full` +
@@ -398,9 +397,12 @@ describe.skipIf(!RUN)("BC2 R-FILE · archivos por registro (R17-R20, I9) con la 
       }
     }
     const rowCount = (id: string) => db.patientFile.count({ where: { id } });
+    // BC4 (C-ARC6): «borrar» archiva; la fila queda y lo que se mira es si sigue VIVA.
+    const liveCount = (id: string) => db.patientFile.count({ where: { id, archivedAt: null } });
+    const archivedAt = async (id: string) => (await db.patientFile.findUniqueOrThrow({ where: { id } })).archivedAt;
     const removes = () => storageFake.calls.filter((c) => c.op === "remove");
 
-    it("[HCR-R-FILE5] nadie más que el autor borra su archivo; un grant solo deja leer; la respuesta no lleva el nombre", async () => {
+    it("[HCR-R-FILE5] nadie más que el autor archiva su archivo; un grant solo deja leer; la respuesta no lleva el nombre", async () => {
       storageFake.reset();
       const own = await ownFile(m.actors.author as { userId: string; practitionerId: string }, "author");
       for (const a of HCR_ACTORS.filter((x) => x !== "author")) {
@@ -412,19 +414,21 @@ describe.skipIf(!RUN)("BC2 R-FILE · archivos por registro (R17-R20, I9) con la 
         if (a === "owner" || a === "assigned" || a === "custodian" || a === "recordGrantee") {
           expect(res, a).toEqual({ ok: false, error: FILE_NOT_FOUND }); // datos `full`, pero el archivo no es suyo ni compartido
         }
-        expect(await rowCount(own.id), a).toBe(1);
+        expect(await liveCount(own.id), a).toBe(1);
         expect(removes(), a).toEqual([]);
       }
-      // ✅ El autor lo borra: objeto fuera de Storage, fila fuera, audit en la tx.
+      // ✅ El autor lo archiva (BC4): la fila queda con archivedAt, Storage intacto, audit patientFile.archive en la tx.
       await m.asActor("author");
       expect(await deletePatientFile(own.id)).toEqual({ ok: true, data: undefined });
-      expect(await rowCount(own.id)).toBe(0);
-      expect(removes()).toEqual([{ op: "remove", bucket: BUCKET, args: [[own.key]] }]);
-      expect(storageFake.get(BUCKET, own.key)).toBeUndefined();
-      expect(await db.auditEvent.count({ where: { action: "patientFile.delete", entityId: own.id } })).toBe(1);
+      expect(await rowCount(own.id)).toBe(1);
+      expect(await archivedAt(own.id)).toBeInstanceOf(Date);
+      expect(removes()).toEqual([]);
+      expect(storageFake.get(BUCKET, own.key)).toBeDefined();
+      expect(await db.auditEvent.count({ where: { action: "patientFile.delete", entityId: own.id } })).toBe(0);
+      expect(await db.auditEvent.count({ where: { action: "patientFile.archive", entityId: own.id } })).toBe(1);
     });
 
-    it("[HCR-R-FILE5] D-HCR-7: compartido (grant vivo o revocado) → «Se compartió: queda en la HC», sin tocar Storage", async () => {
+    it("[HCR-R-FILE5] D-ARC-5: compartido (grant vivo o revocado) SE archiva sin tocar Storage; el destinatario no", async () => {
       storageFake.reset();
       const live = await ownFile(m.actors.author as { userId: string; practitionerId: string }, "shared");
       const revoked = await ownFile(m.actors.author as { userId: string; practitionerId: string }, "revoked");
@@ -437,15 +441,17 @@ describe.skipIf(!RUN)("BC2 R-FILE · archivos por registro (R17-R20, I9) con la 
       expect(await deletePatientFile(revoked.id)).toEqual({ ok: false, error: FILE_NOT_FOUND });
       await m.asActor("author");
       for (const f of [live, revoked]) {
-        expect(await deletePatientFile(f.id), f.sentinel).toEqual({ ok: false, error: FILE_SHARED_KEEP });
+        expect(await deletePatientFile(f.id), f.sentinel).toEqual({ ok: true, data: undefined });
         expect(await rowCount(f.id), f.sentinel).toBe(1);
+        expect(await archivedAt(f.id), f.sentinel).toBeInstanceOf(Date);
         expect(storageFake.get(BUCKET, f.key), f.sentinel).toBeDefined();
       }
       expect(removes()).toEqual([]);
       expect(await db.auditEvent.count({ where: { action: "patientFile.delete", entityId: { in: [live.id, revoked.id] } } })).toBe(0);
+      expect(await db.auditEvent.count({ where: { action: "patientFile.archive", entityId: { in: [live.id, revoked.id] } } })).toBe(2);
     });
 
-    it("[HCR-R-FILE5] el custodio borra lo del profesional que se fue; el autor, el Titular y el a cargo no lo ven", async () => {
+    it("[HCR-R-FILE5] el custodio archiva lo del profesional que se fue; el autor, el Titular y el a cargo no lo ven", async () => {
       storageFake.reset();
       const dep = await ownFile(m.departed, "departed");
       for (const a of ["author", "owner", "assigned", "coOwner", "shortcut"] as const) {
@@ -455,8 +461,9 @@ describe.skipIf(!RUN)("BC2 R-FILE · archivos por registro (R17-R20, I9) con la 
       expect(removes()).toEqual([]);
       await m.asActor("custodian");
       expect(await deletePatientFile(dep.id)).toEqual({ ok: true, data: undefined });
-      expect(await rowCount(dep.id)).toBe(0);
-      expect(removes()).toEqual([{ op: "remove", bucket: BUCKET, args: [[dep.key]] }]);
+      expect(await rowCount(dep.id)).toBe(1);
+      expect(await archivedAt(dep.id)).toBeInstanceOf(Date);
+      expect(removes()).toEqual([]);
     });
   });
 

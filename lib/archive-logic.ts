@@ -232,7 +232,10 @@ export function restoreConflictCopy(e: ArchiveDbError, kind: RestoreConflictKind
     // "patient_dni_norm(documentId)"]` (medido el 14-nov), no como `documentId` (molde `patientUniqueError`).
     if (fields.some((f) => f.includes("documentId"))) return ARCHIVE_COPY.conflictPatientDni;
     if (kind === "insurer" && fields.includes("name")) return ARCHIVE_COPY.conflictInsurerName;
-    if (kind === "tenantDiagnosis" && fields.includes("title")) return ARCHIVE_COPY.conflictTenantDiagnosis;
+    // ARC-CAT-H1: el parcial de vivos de M35 es de EXPRESIÓN; con el owner llega `["tenantId","lower(btrim(title))"]`.
+    if (kind === "tenantDiagnosis" && fields.some((f) => f === "title" || f.includes("btrim(title)"))) {
+      return ARCHIVE_COPY.conflictTenantDiagnosis;
+    }
     if (kind === "scheduleException" && fields.includes("date")) return ARCHIVE_COPY.conflictScheduleException;
     return null;
   }

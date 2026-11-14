@@ -98,6 +98,8 @@ export async function globalSearch(q: string): Promise<SearchHit[]> {
           // conexión tiene BYPASSRLS y el ⌘K listaba condiciones custom de
           // otros consultorios (test [EV0-EV-G] en exercise-entitlements).
           { OR: [{ tenantId: null }, { tenantId: actor.tenantId }] },
+          // BC4: una custom archivada no se busca (vive en Archivados).
+          { archivedAt: null },
           {
             OR: [
               { name: { contains: like, mode: insensitive } },

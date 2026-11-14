@@ -12,8 +12,9 @@
  * el paciente eligió (`propagateToSlugs`); nunca nombre, DNI ni email. Es un PEDIDO de cambio que el consultorio
  * aprueba (la ficha no se toca desde el portal: S24d).
  *
- * G3: «Eliminar mi cuenta» no ejecuta nada en PP: deja un pedido al soporte (ticket de Plataforma, origen PRIVACY) y la
- * pantalla muestra las instrucciones (`ACCOUNT_DELETION_INFO_HREF`). El archivado real llega con el Bloque C.
+ * BC4 (ARC-PORT, C-ARC8, D-ARC-14): «Eliminar mi cuenta» ARCHIVA la cuenta en el acto (antes, G3: solo un ticket que no
+ * tocaba nada) y solo Plataforma la restaura. «Restaurar» un domicilio quitado y su lista («Archivados» en Ajustes)
+ * también viven acá. La escritura de la cuenta está en `lib/patient-account-archive-internal.ts`.
  *
  * Logs `portal.account.*`: solo motivo y slug; nunca valores, email ni el id del domicilio (C-PP6).
  */
@@ -26,18 +27,22 @@ import {
   ArchiveAddressInput,
   BillingDataInput,
   MyProfileInput,
+  PORTAL_ACCOUNT_COPY,
   RequestAccountDeletionInput,
+  RestoreAddressInput,
   SetPrimaryAddressInput,
   UpdateAddressInput,
   type AddAddressInputRaw,
   type ArchiveAddressInputRaw,
   type BillingDataInputRaw,
   type MyAccountDTO,
+  type MyArchivedAddressDTO,
   type MyBillingDTO,
   type MyProfileInputRaw,
   type PatientUserProfileActions,
   type PropagationResult,
   type RequestAccountDeletionInputRaw,
+  type RestoreAddressInputRaw,
   type SetPrimaryAddressInputRaw,
   type UpdateAddressInputRaw,
 } from "@/lib/patient-user-profile-types";
@@ -46,14 +51,17 @@ import {
   AccountWriteRefused,
   addMyAddress,
   archiveMyAddress,
+  listMyArchivedAddresses,
   readMyAccount,
-  requestAccountDeletionTicket,
+  restoreMyAddress as restoreMyAddressInternal,
   setMyPrimaryAddress,
   updateMyAddress,
   writeMyBilling,
   writeMyProfile,
 } from "@/lib/patient-user-profile-internal";
+import { archivePatientAccount } from "@/lib/patient-account-archive-internal";
 import { propagateAccountChange } from "@/lib/portal-profile-internal";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { hubAddresses, hubBilling, hubProfile, hubProfileDetails } from "@/lib/portal-paths";
 import { logger } from "@/lib/logger";
 import type { ActionResult } from "@/lib/validation";
@@ -88,7 +96,13 @@ function zodFailure(e: z.ZodError): { ok: false; error: string; fieldErrors: Rec
 function writeFailure(e: unknown, op: string): { ok: false; error: string } {
   if (e instanceof AccountWriteRefused) {
     logger.info("portal.account.refused", { op, reason: e.reason });
-    return { ok: false, error: e.reason === "stale" ? COPY.stale : ADDRESS_PLAN_COPY[e.reason] };
+    const error =
+      e.reason === "stale"
+        ? COPY.stale
+        : e.reason === "not_restorable"
+          ? PORTAL_ACCOUNT_COPY.addressNotRestorable
+          : ADDRESS_PLAN_COPY[e.reason];
+    return { ok: false, error };
   }
   // Sin `e.message`: un error de Prisma puede traer valores del domicilio o del DNI. Alcanza con el código.
   logger.error("portal.account.failed", {
@@ -205,6 +219,39 @@ export async function updateBillingData(input: BillingDataInputRaw): Promise<Act
   }
 }
 
+/**
+ * BC4 (C-ARC8): restaurar un domicilio que quitó el paciente. Si vuelve como principal, baja al otro en la tx; si eso
+ * cambia el principal que ve el consultorio, se propaga como cualquier cambio (D-PP-13).
+ */
+export async function restoreMyAddress(input: RestoreAddressInputRaw): Promise<ActionResult<PropagationResult>> {
+  const me = await accountUser();
+  if (!me) return { ok: false, error: COPY.noSession };
+  const parsed = RestoreAddressInput.safeParse(input);
+  if (!parsed.success) return zodFailure(parsed.error);
+  let w;
+  try {
+    w = await restoreMyAddressInternal(me.id, parsed.data.id);
+  } catch (e) {
+    return writeFailure(e, "address.restore");
+  }
+  const propagation = await propagateAccountChange(me.id, parsed.data.propagateToSlugs, w);
+  revalidateAccount(hubAddresses());
+  return { ok: true, data: propagation };
+}
+
+/** «Archivados» de Ajustes: los domicilios que el paciente quitó y puede restaurar (nunca los que se fueron con la cuenta). */
+export async function getMyArchivedAddresses(): Promise<ActionResult<MyArchivedAddressDTO[]>> {
+  const me = await accountUser();
+  if (!me) return { ok: false, error: COPY.noSession };
+  return { ok: true, data: await listMyArchivedAddresses(me.id) };
+}
+
+/**
+ * BC4 (C-ARC8, D-ARC-14): «Eliminar mi cuenta» archiva la cuenta de la SESIÓN en el acto (sin ticket). `message` se
+ * valida y se descarta (no hay a quién mandarlo y nunca va a un log). `requested` = la baja quedó hecha (ver
+ * `RequestAccountDeletionAction`). Después del commit, cierra la sesión actual: la cuenta ya está deshabilitada y
+ * baneada, así que la próxima request igual la cortaría (`disabledAt`); cerrarla acá borra las cookies ya.
+ */
 export async function requestAccountDeletion(
   input: RequestAccountDeletionInputRaw
 ): Promise<ActionResult<{ status: "requested" | "already_requested" }>> {
@@ -212,7 +259,21 @@ export async function requestAccountDeletion(
   if (!me) return { ok: false, error: COPY.noSession };
   const parsed = RequestAccountDeletionInput.safeParse(input);
   if (!parsed.success) return zodFailure(parsed.error);
-  return requestAccountDeletionTicket(me, parsed.data.message);
+  const r = await archivePatientAccount(me.id);
+  if (!r.ok) return r;
+  await signOutAfterArchive();
+  revalidateAccount();
+  return { ok: true, data: { status: "requested" } };
+}
+
+/** Cierre de la sesión actual (todas las del usuario: `global`). supabase-js no tira, pero el entorno puede: nunca rompe la baja. */
+async function signOutAfterArchive(): Promise<void> {
+  try {
+    const { error } = await getSupabaseServerClient().auth.signOut({ scope: "global" });
+    if (error) logger.warn("portal.account.archive_signout_failed", { status: (error as { status?: number }).status ?? null });
+  } catch (e) {
+    logger.warn("portal.account.archive_signout_failed", { status: e instanceof Error ? e.name : "throw" });
+  }
 }
 
 // `tsc` falla acá si una firma se aparta del contrato de K-ACC (no se exporta: el archivo es "use server").

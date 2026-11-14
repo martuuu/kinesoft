@@ -57,6 +57,12 @@ import type { PlanLimitOverrides, PlanLimits } from "@/lib/saas-plans-types";
 import { provisionPractitionerAgenda } from "@/lib/agenda-defaults";
 import { closeRevenueSharesForPractitionerInTx, closeRevenueSharesForUserInTx } from "@/lib/revenue-share-internal";
 import { endCustodyOfReturningAuthorInTx } from "@/lib/clinical-grants-internal";
+// BC4 (C-ARC1/C-ARC11): archivar y restaurar a un miembro solo con los sellos y el audit del núcleo de Archivados. El
+// núcleo importa `lib/archived/membership.ts`, que importa este archivo: el ciclo es inofensivo porque ninguno de los
+// tres usa al otro en el cuerpo del módulo (solo adentro de funciones).
+import { archiveStamp, auditArchiveInTx, restoreStamp } from "@/lib/archive-internal";
+import { ARCHIVE_COPY, ArchiveAuditPayload } from "@/lib/archive-types";
+import { archiveAuditAction } from "@/lib/archive-logic";
 import { issueAccessLink } from "@/lib/identity/access-link";
 import { logger } from "@/lib/logger";
 import { sendEmail } from "@/lib/email";
@@ -388,9 +394,15 @@ export async function ensureClinicalPractitionerInTx(tx: DbClient, tenantId: str
   return { practitionerId: prac.id, provisioned: !hasSchedule };
 }
 
+/**
+ * El miembro sobre el que se actúa (rol, permisos, suspender, reactivar, link, archivar). BC4 (C-ARC11): un archivado
+ * NO aparece acá: está en Archivados y lo único que admite es restaurarlo (`restoreMemberInTx`) o reinvitarlo
+ * (`joinTenantInTx`). Sin este filtro, «Reactivar» sobre una fila archivada limpiaba `disabledAt` con `archivedAt`
+ * puesto y la base lo rechazaba con un 23514 (`Membership_archived_check`) en vez de un copy.
+ */
 function findMemberInTx(tx: DbClient, tenantId: string, membershipId: string) {
   return tx.membership.findFirst({
-    where: { id: membershipId, tenantId },
+    where: { id: membershipId, tenantId, archivedAt: null },
     select: {
       id: true,
       userId: true,
@@ -717,8 +729,11 @@ export async function createInvitationInTx(
     if (platformAdmin) return fail("Ese email es de una cuenta de Plataforma: no se puede sumar al equipo desde soporte.");
   }
 
+  // BC4 (D-ARC-9, C-ARC11): un miembro ARCHIVADO se puede volver a invitar, como antes a uno quitado (la fila se
+  // borraba). El único `Membership_userId_tenantId_key` sigue total: aceptar reusa la fila y la desarchiva en el MISMO
+  // update (`joinTenantInTx`). Ocupa lugar desde la invitación (abajo), igual que alguien nuevo.
   const existing = await tx.membership.findFirst({
-    where: { tenantId, user: { email: emailLc } },
+    where: { tenantId, user: { email: emailLc }, archivedAt: null },
     select: { id: true, disabledAt: true },
   });
   if (existing) {
@@ -1478,56 +1493,217 @@ export async function setMemberCoOwnerInTx(
 }
 
 /**
- * Quitar a alguien del equipo (A2b-S-cfg). Se rechaza, con conteo, mientras tenga turnos futuros activos,
- * pacientes asignados sin archivar o planes ACTIVE a cargo (S13g): hay que reasignarlos primero. Borra la
- * Membership y deja el UserProfile y el Practitioner (historia; puede ser miembro de otros consultorios).
- * El audit va en la misma tx (antes salía por `audit()` aparte: si fallaba, no quedaba rastro).
+ * Lo que queda colgado si la persona deja de estar en el equipo (archivar; antes «quitar»). Se rechaza, con conteo,
+ * mientras tenga turnos futuros activos, pacientes asignados sin archivar o planes ACTIVE a cargo (S13g): hay que
+ * reasignarlos primero. null = no tiene nada (o no atiende en este consultorio).
+ */
+async function memberLoadErrorInTx(
+  tx: DbClient,
+  tenantId: string,
+  userId: string,
+  practitionerId: string | null
+): Promise<{ ok: false; error: string } | null> {
+  if (!practitionerId) return null;
+  const [{ futureBookings, assignedPatients }, activePlans] = await Promise.all([
+    countPractitionerLoad(tx, tenantId, practitionerId),
+    countActivePlansAsResponsible(tx, tenantId, userId),
+  ]);
+  if (futureBookings === 0 && assignedPatients === 0 && activePlans === 0) return null;
+  const parts: string[] = [];
+  if (futureBookings > 0) parts.push(`${futureBookings} turno${futureBookings === 1 ? "" : "s"} futuro${futureBookings === 1 ? "" : "s"}`);
+  if (assignedPatients > 0) {
+    parts.push(`${assignedPatients} paciente${assignedPatients === 1 ? "" : "s"} asignado${assignedPatients === 1 ? "" : "s"}`);
+  }
+  // "No se puede archivar: tiene 1 paciente asignado y es responsable de 2 planes activos."
+  const clauses: string[] = [];
+  if (parts.length) clauses.push(`tiene ${parts.join(" y ")}`);
+  if (activePlans > 0) clauses.push(activePlansCopy(activePlans));
+  return fail(`No se puede archivar: ${clauses.join(" y ")}. Reasignalos primero.`);
+}
+
+/**
+ * BC4 (C-ARC7): `membership.archive` / `membership.restore` en la tx de la escritura, solo ids y enums
+ * (`ArchiveAuditPayload` `.strict()`: una clave con texto TIRA y revierte el write). Via "tenant" va por
+ * `auditArchiveInTx` (el `AuditEvent` del consultorio, como cualquier área de Archivados); via "platform" por
+ * `teamAuditInTx` (`platform.membership.archive` en el consultorio + la fila global de Plataforma, como el resto de
+ * lo que hace el superadmin sobre el equipo).
+ */
+async function memberArchiveAuditInTx(
+  tx: DbClient,
+  ctx: TeamActorCtx,
+  membershipId: string,
+  action: "archive" | "restore",
+  payload: ArchiveAuditPayload
+): Promise<void> {
+  if (ctx.via === "tenant") {
+    await auditArchiveInTx(tx, { tenantId: ctx.tenantId, actorId: ctx.actorUserId, kind: "membership", id: membershipId, action, payload });
+    return;
+  }
+  await teamAuditInTx(tx, ctx, {
+    action: archiveAuditAction("membership", action),
+    entity: "Membership",
+    entityId: membershipId,
+    payload: ArchiveAuditPayload.parse(payload),
+  });
+}
+
+/** BC4: el Titular principal nunca se archiva (ni desde Plataforma): primero se transfiere la titularidad. */
+export const ARCHIVE_OWNER_MESSAGE =
+  "No se puede archivar al titular. Transferí primero la titularidad a otra persona del equipo.";
+
+/**
+ * BC4 «Archivar» a alguien del equipo (C-ARC11, §A-9, D-ARC-9; antes «Quitar», A2b-S-cfg, que BORRABA la membresía y
+ * perdía quién estuvo, con qué rol y desde cuándo). Mismas guardas que el quitar de siempre: nadie se archiva a sí
+ * mismo, el Titular nunca, a un co-titular solo el principal y nunca con turnos futuros, pacientes asignados o planes
+ * activos a cargo. En UN update con CAS (`archivedAt IS NULL`):
+ *  - `archivedAt`/`archivedByUserId` (`archiveStamp`);
+ *  - `disabledAt`/`disabledById` + `disabledReason = 'MANUAL'`: la CHECK `Membership_archived_check` exige archivado ⇒
+ *    deshabilitado, y MANUAL hace que subir de plan NO la reactive (`applyPlanChangeInTx` solo reactiva
+ *    `PLAN_DOWNGRADE`); el cupo (`countSeatsInTx`) y la custodia de su HC («se fue», `disabledAt`) lo ven sin cambios;
+ *  - `grantCoOwner = false` (el principal lo decide de nuevo si vuelve; restaurar no lo devuelve).
+ * Después, en la misma tx: anula las invitaciones pendientes a su email en este consultorio (como suspender: aceptar
+ * una vieja reusaría la fila y lo desarchivaría por la puerta de atrás), cierra su reparto de % (CF2-ZF3) y audita
+ * `membership.archive`. UserProfile y Practitioner quedan (historia; puede estar en otros consultorios).
+ */
+export async function archiveMemberInTx(
+  tx: DbClient,
+  ctx: TeamActorCtx,
+  input: { membershipId: string }
+): Promise<ActionResult<{ archivedAt: Date }>> {
+  const { tenantId } = ctx;
+  const m = await findMemberInTx(tx, tenantId, input.membershipId);
+  if (!m) return fail("Miembro no encontrado.");
+  if (m.userId === ctx.actorUserId) return fail("No podés archivarte a vos mismo.");
+  if (m.role === "OWNER") return fail(actsAsOwner(ctx) ? ARCHIVE_OWNER_MESSAGE : PRINCIPAL_ONLY_MESSAGE);
+  const coOwnerDenied = coOwnerTargetError(ctx, m);
+  if (coOwnerDenied) return coOwnerDenied;
+  const prac = await tx.practitioner.findFirst({ where: { userId: m.userId, tenantId }, select: { id: true } });
+  const loadDenied = await memberLoadErrorInTx(tx, tenantId, m.userId, prac?.id ?? null);
+  if (loadDenied) return loadDenied;
+
+  const stamp = archiveStamp({ userId: ctx.actorUserId });
+  const upd = await tx.membership.updateMany({
+    where: { id: m.id, tenantId, archivedAt: null, role: { not: "OWNER" }, ...notCoOwnerUnlessPrincipal(ctx) },
+    data: {
+      ...stamp,
+      disabledAt: stamp.archivedAt,
+      disabledById: ctx.actorUserId,
+      disabledReason: "MANUAL",
+      grantCoOwner: false,
+    },
+  });
+  if (upd.count !== 1) return fail("Miembro no encontrado.");
+  await tx.invitation.updateMany({
+    where: { tenantId, email: normalizeEmail(m.user.email), acceptedAt: null, revokedAt: null },
+    data: { revokedAt: stamp.archivedAt, revokedById: ctx.actorUserId },
+  });
+  // CF2-ZF3 (ZA-1): fuera del equipo, sus reglas de reparto se cierran en `now` (el Practitioner queda: historia).
+  if (prac) await closeRevenueSharesForPractitionerInTx(tx, tenantId, prac.id, ctx.actorUserId, "member.remove");
+  await memberArchiveAuditInTx(tx, ctx, m.id, "archive", {
+    via: ctx.via,
+    reason: "MANUAL",
+    userId: m.userId,
+    ...(prac ? { practitionerId: prac.id } : {}),
+  });
+  return { ok: true, data: { archivedAt: stamp.archivedAt } };
+}
+
+/**
+ * @deprecated BC4 (C-ARC6 punto 5): «Quitar» ahora ARCHIVA (`archiveMemberInTx`); queda delegando hasta que ZF1 saque
+ * el export (y dé vuelta `[ARC-G5]`). No borra nada.
  */
 export async function removeMemberInTx(
   tx: DbClient,
   ctx: TeamActorCtx,
   input: { membershipId: string }
 ): Promise<ActionResult> {
+  const r = await archiveMemberInTx(tx, ctx, input);
+  return r.ok ? { ok: true, data: undefined } : r;
+}
+
+/** BC4 (C-ARC11): la cuenta de la persona está deshabilitada en Plataforma: restaurarla no le devolvería el acceso. */
+export const RESTORE_MEMBER_USER_DISABLED_MESSAGE =
+  "La cuenta de esta persona está deshabilitada en la plataforma. Pedile a soporte que la habilite antes de restaurarla.";
+
+/**
+ * BC4 «Restaurar» un miembro archivado (C-ARC11, §A-9, D-ARC-9), desde Configuración → Archivados
+ * (`lib/archived/membership.ts`). Lo mismo que reactivar a un suspendido, más lo del archivo:
+ *  - CAS sobre `archivedAt` (`expectedArchivedAt` de la fila que vio la persona: si alguien la restauró y la volvieron
+ *    a archivar en el medio, «cambió mientras mirabas»);
+ *  - la cuenta no puede estar deshabilitada en Plataforma (sería restaurar a alguien que igual no puede entrar);
+ *  - soporte no reabre un rol clínico y sumar a alguien que atiende pide Titular o profesional (`supportRoleError`,
+ *    `clinicalAssignError`, las mismas barreras que reactivar e invitar);
+ *  - pide un lugar libre de su tipo (`requireFreeSeatInTx`, copy del cupo lleno; la invitación pendiente a su email no
+ *    cuenta doble y se anula: con la fila restaurada, aceptarla le cambiaría el rol por la puerta de atrás);
+ *  - vuelve con el ROL de antes y SIN delegaciones ni «Co-titular» (las decide de nuevo quien corresponde), habilitada,
+ *    y limpia `archivedAt`/`archivedByUserId` + `disabledAt`/`disabledById`/`disabledReason` en el MISMO update (la
+ *    CHECK `Membership_archived_check` rechaza cualquier otro orden);
+ *  - si atiende: su `Practitioner` + agenda (como reactivar) y `endCustodyOfReturningAuthorInTx` (su HC deja de estar
+ *    en custodia: vuelve a atender, C-HCR7).
+ */
+export async function restoreMemberInTx(
+  tx: DbClient,
+  ctx: TeamActorCtx,
+  input: { membershipId: string; expectedArchivedAt?: Date | null; now?: Date }
+): Promise<ActionResult<{ changed: boolean }>> {
   const { tenantId } = ctx;
-  const m = await findMemberInTx(tx, tenantId, input.membershipId);
-  if (!m) return fail("Miembro no encontrado.");
-  if (m.userId === ctx.actorUserId) return fail("No podés quitarte a vos mismo del equipo.");
-  if (m.role === "OWNER" && !actsAsOwner(ctx)) return fail(PRINCIPAL_ONLY_MESSAGE);
-  if (m.role === "OWNER" && ctx.via === "platform") {
-    return fail("No se puede quitar al titular. Transferí primero la titularidad a otra persona del equipo.");
-  }
-  const coOwnerDenied = coOwnerTargetError(ctx, m);
-  if (coOwnerDenied) return coOwnerDenied;
-  const prac = await tx.practitioner.findFirst({ where: { userId: m.userId, tenantId }, select: { id: true } });
-  if (prac) {
-    const [{ futureBookings, assignedPatients }, activePlans] = await Promise.all([
-      countPractitionerLoad(tx, tenantId, prac.id),
-      countActivePlansAsResponsible(tx, tenantId, m.userId),
-    ]);
-    if (futureBookings > 0 || assignedPatients > 0 || activePlans > 0) {
-      const parts: string[] = [];
-      if (futureBookings > 0) parts.push(`${futureBookings} turno${futureBookings === 1 ? "" : "s"} futuro${futureBookings === 1 ? "" : "s"}`);
-      if (assignedPatients > 0) {
-        parts.push(`${assignedPatients} paciente${assignedPatients === 1 ? "" : "s"} asignado${assignedPatients === 1 ? "" : "s"}`);
-      }
-      // "No se puede quitar: tiene 1 paciente asignado y es responsable de 2 planes activos."
-      const clauses: string[] = [];
-      if (parts.length) clauses.push(`tiene ${parts.join(" y ")}`);
-      if (activePlans > 0) clauses.push(activePlansCopy(activePlans));
-      return fail(`No se puede quitar: ${clauses.join(" y ")}. Reasignalos primero.`);
-    }
-  }
-  const del = await tx.membership.deleteMany({ where: { id: m.id, tenantId, ...notCoOwnerUnlessPrincipal(ctx) } });
-  if (del.count !== 1) return fail("Miembro no encontrado.");
-  // CF2-ZF3 (ZA-1): fuera del equipo, sus reglas de reparto se cierran en `now` (el Practitioner queda: historia).
-  if (prac) await closeRevenueSharesForPractitionerInTx(tx, tenantId, prac.id, ctx.actorUserId, "member.remove");
-  await teamAuditInTx(tx, ctx, {
-    action: "membership.remove",
-    entity: "Membership",
-    entityId: m.id,
-    payload: { userId: m.userId, role: m.role },
+  const now = input.now ?? new Date();
+  const m = await tx.membership.findFirst({
+    where: { id: input.membershipId, tenantId, archivedAt: { not: null } },
+    select: {
+      id: true,
+      userId: true,
+      role: true,
+      clinical: true,
+      acceptedAt: true,
+      archivedAt: true,
+      user: { select: { email: true, disabledAt: true } },
+    },
   });
-  return { ok: true, data: undefined };
+  if (!m || !m.archivedAt) return fail(ARCHIVE_COPY.notFound);
+  if (input.expectedArchivedAt && m.archivedAt.getTime() !== input.expectedArchivedAt.getTime()) {
+    return fail(ARCHIVE_COPY.stale);
+  }
+  // Un OWNER archivado no puede existir (archivar lo frena); si apareciera, lo decide el principal.
+  if (m.role === "OWNER" && !actsAsOwner(ctx)) return fail(PRINCIPAL_ONLY_MESSAGE);
+  if (m.user.disabledAt) return fail(RESTORE_MEMBER_USER_DISABLED_MESSAGE);
+  const supportDenied = supportRoleError(ctx, m.role);
+  if (supportDenied) return supportDenied;
+  const escalation = await clinicalAssignError(tx, ctx, m);
+  if (escalation) return escalation;
+  const emailLc = normalizeEmail(m.user.email);
+  const seat = await requireFreeSeatInTx(tx, ctx, now, seatKindOf(m), { excludeInvitationEmail: emailLc });
+  if (!seat.ok) return seat;
+
+  const upd = await tx.membership.updateMany({
+    where: { id: m.id, tenantId, archivedAt: m.archivedAt },
+    data: {
+      ...restoreStamp(),
+      disabledAt: null,
+      disabledById: null,
+      disabledReason: null,
+      grantCoOwner: false,
+      grantSettings: false,
+      grantBilling: false,
+    },
+  });
+  if (upd.count !== 1) return fail(ARCHIVE_COPY.stale);
+  await tx.invitation.updateMany({
+    where: { tenantId, email: emailLc, acceptedAt: null, revokedAt: null },
+    data: { revokedAt: now, revokedById: ctx.actorUserId },
+  });
+  let practitionerId: string | null = null;
+  if (isClinicalMember(m)) {
+    practitionerId = (await ensureClinicalPractitionerInTx(tx, tenantId, m.userId)).practitionerId;
+    // BC2 (ZA-2, C-HCR7) / BC4 (§A-9): vuelve a atender → su HC deja de estar en custodia (CUSTODY_ENDED).
+    if (m.acceptedAt) await endCustodyOfReturningAuthorInTx(tx, { tenantId, userId: m.userId, actorUserId: ctx.actorUserId });
+  }
+  await memberArchiveAuditInTx(tx, ctx, m.id, "restore", {
+    via: ctx.via,
+    userId: m.userId,
+    ...(practitionerId ? { practitionerId } : {}),
+  });
+  return { ok: true, data: { changed: true } };
 }
 
 /**

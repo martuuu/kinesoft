@@ -134,7 +134,8 @@ describe.skipIf(!RUN)("[CF3-AUC] servicios propios y switches de «Mi agenda»",
     expect(await svc(clinicServiceId)).not.toBeNull();
     expect(await svc(p2ServiceId)).not.toBeNull();
     expect(await deleteService(own.data.id)).toEqual({ ok: true, data: undefined });
-    expect(await svc(own.data.id)).toBeNull();
+    // BC4 (§A-7): «Eliminar» archiva; la fila queda con archivedAt.
+    expect((await db.service.findUniqueOrThrow({ where: { id: own.data.id } })).archivedAt).toBeInstanceOf(Date);
     expect(revalidateTagSpy).toHaveBeenCalledWith(CLINIC_SITES_TAG);
   });
 
@@ -367,7 +368,8 @@ describe.skipIf(!RUN)("[CF3-SV] «Para todo el consultorio» al crear un servici
     asUser(C.userId);
     expect(await updateService(r.data.id, { priceCents: 800 })).toMatchObject({ ok: true });
     expect(await deleteService(r.data.id)).toEqual({ ok: true, data: undefined });
-    expect(await svc(r.data.id)).toBeNull();
+    // BC4 (§A-7): «Eliminar» archiva; la fila queda con archivedAt.
+    expect((await db.service.findUniqueOrThrow({ where: { id: r.data.id } })).archivedAt).toBeInstanceOf(Date);
   });
 
   it("[CF3-SV4] el Titular: desmarcado → suyo (o del elegido), marcado → del consultorio aunque venga un profesional", async () => {

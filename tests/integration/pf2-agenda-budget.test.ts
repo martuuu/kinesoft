@@ -106,6 +106,8 @@ async function legacyAgendaProps(monday: string) {
       priceCents: s.priceCents,
       color: s.color,
       discipline: s.discipline,
+      // BC4 (C-ARC4 (c)): `AgendaServiceOption.archived` (el loader trae todos y marca los archivados).
+      archived: s.archivedAt !== null,
     })),
     practitioners: practitioners.map((p) => ({ id: p.id, name: displayMemberName(p.user.fullName) })),
     insurers: insurers.filter((i) => !i.isParticular).map((i) => ({ id: i.id, name: i.name })),

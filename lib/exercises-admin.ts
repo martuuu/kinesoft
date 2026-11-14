@@ -334,41 +334,11 @@ export async function restoreGlobalExercise(id: string): Promise<ActionResult> {
   return setArchived(actor, id, false);
 }
 
-/**
- * Hard delete — only when nothing historical references the exercise. Sessions
- * (PHI plans) and condition links must never be cascade-destroyed, so we refuse
- * and point the caller at archive instead. Favourites / tags / media / article
- * cascade away safely.
- */
-export async function hardDeleteGlobalExercise(id: string): Promise<ActionResult> {
-  const actor = await requirePlatformAdmin("catalog.write");
-  const existing = await prismaService.exercise.findFirst({
-    where: { id, tenantId: null },
-    select: { id: true },
-  });
-  if (!existing) return { ok: false, error: "Ejercicio global no encontrado." };
-  // PP (H-MIG-1, D-PP-20): M27 agregó `PatientExerciseShare.exerciseId → Exercise ON DELETE RESTRICT`. Se cuentan
-  // TODOS los compartidos, también los revocados (la FK no distingue): sin esto `tx.exercise.delete` tiraba
-  // P2003/23503 dentro del `$transaction` y llegaba al error boundary de Plataforma en vez de un `ActionResult`.
-  const [sessions, links, shares] = await Promise.all([
-    prismaService.sessionExercise.count({ where: { exerciseId: id } }),
-    prismaService.conditionExerciseLink.count({ where: { exerciseId: id } }),
-    prismaService.patientExerciseShare.count({ where: { exerciseId: id } }),
-  ]);
-  if (sessions > 0 || links > 0 || shares > 0) {
-    return {
-      ok: false,
-      error:
-        "No se puede borrar: está usado en planes, diagnósticos o compartido con pacientes. Archivalo en su lugar (queda oculto pero preserva el historial).",
-    };
-  }
-  await prismaService.$transaction(async (tx) => {
-    await tx.exercise.delete({ where: { id } });
-    await auditExercise(tx, actor, "platform.catalog.exercise.delete", id);
-  });
-  revalidateCatalog();
-  return { ok: true, data: undefined };
-}
+// BC4 (D-ARC-19, §A-14, C-ARC6): `hardDeleteGlobalExercise` se sacó. «Borrar» un ejercicio global desaparece de
+// Plataforma: archivar y restaurar (arriba) cubren el caso y nunca pierden historial. El borrado ya rechazaba todo
+// ejercicio con sesiones, links de diagnóstico o compartidos (FK RESTRICT de M27); solo podía borrar uno sin uso, que
+// archivado queda igual de oculto. El guard estático `tests/unit/arc-no-hard-delete.test.ts` ([ARC-G1]/[ARC-G5]) impide
+// que vuelva.
 
 /** Create/update the long-form "Ejercicio completo" article (1:1). */
 export async function upsertExerciseArticle(raw: unknown): Promise<ActionResult> {

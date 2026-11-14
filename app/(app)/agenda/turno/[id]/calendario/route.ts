@@ -8,6 +8,7 @@ import { displayMemberName } from "@/lib/display-name";
 import { readIdleShellState } from "@/lib/idle-logout-internal";
 import { rateLimit } from "@/lib/rate-limit";
 import { env } from "@/lib/env";
+import { ARCHIVE_COPY } from "@/lib/archive-types";
 import {
   buildBookingIcs,
   calendarFileName,
@@ -32,6 +33,8 @@ export const dynamic = "force-dynamic";
  *   4. id con forma de id, rate limit por usuario;
  *   5. el turno `where: { id, tenantId }` dentro de `runWithRls` (en prod la conexión tiene BYPASSRLS: el `tenantId` a
  *      mano es la única barrera) y sin la reserva pública vencida (`notLapsedPublicHoldWhere`, como la agenda);
+ *   5b. BC4 (C-ARC4 (d)): un turno en Archivados → 404 con «Este turno está en Archivados.» (mismo permiso de ver que
+ *      el punto 6; sin permiso, el 404 de siempre);
  *   6. permiso de VER ese turno = el mismo criterio que la agenda (`listAgendaBookings`): `agenda.viewAll`, o el turno
  *      es del profesional del actor. Hoy todos los roles tienen `agenda.viewAll`; la rama del profesional queda como red
  *      (falla cerrado) para un rol futuro sin ella. Turno de otro consultorio, inexistente o sin permiso → 404 igual.
@@ -103,12 +106,25 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
             select: { name: true, address: true, city: true },
           })
         : booking?.location ?? null;
-    return booking ? { booking, location } : null;
+    if (booking) return { kind: "live" as const, booking, location };
+    // BC4 (C-ARC4 (d)): el turno puede estar en Archivados (el helper de arriba lo excluye, como a la agenda). Solo en
+    // este camino de 404 (+1 sentencia, nunca en la descarga normal): el mismo `{ id, tenantId }` sin el helper, sin
+    // ningún dato del turno más que de quién es (para el mismo permiso de abajo).
+    const hidden = await tx.booking.findFirst({
+      where: { id: params.id, tenantId: actor.tenantId },
+      select: { practitionerId: true, archivedAt: true },
+    });
+    return hidden?.archivedAt ? { kind: "archived" as const, practitionerId: hidden.practitionerId } : null;
   });
   if (!loaded) return plain(404, "Not found");
-  const { booking, location } = loaded;
 
   const caps = await memberCapabilitiesForActor(actor);
+  if (loaded.kind === "archived") {
+    // Mismo permiso de VER que el turno vivo: quien no lo vería en la agenda recibe el 404 de siempre (sin oráculo).
+    if (!caps.has("agenda.viewAll") && !isActorPractitioner(actor, loaded.practitionerId)) return plain(404, "Not found");
+    return plain(404, ARCHIVE_COPY.bookingArchived);
+  }
+  const { booking, location } = loaded;
   if (!caps.has("agenda.viewAll") && !isActorPractitioner(actor, booking.practitionerId)) return plain(404, "Not found");
 
   const p = booking.patient;

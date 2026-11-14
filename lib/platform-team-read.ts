@@ -33,7 +33,8 @@ export async function getTenantTeamForPlatform(tenantId: string): Promise<Platfo
     if (!seats) return null;
     const [members, invitations] = await Promise.all([
       tx.membership.findMany({
-        where: { tenantId },
+        // BC4 (C-ARC11): las archivadas no son del equipo (la fila queda como historia; vuelve si se la reinvita).
+        where: { tenantId, archivedAt: null },
         select: {
           id: true,
           userId: true,

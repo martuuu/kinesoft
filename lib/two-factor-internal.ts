@@ -63,7 +63,11 @@ export type UserSecurityEventKind =
   // CF3 ZF4a (M24): la foto de la persona (`UserProfile.photo*`), sin payload. La escribe solo `writeOwnPhotoInTx`
   // (lib/user-photo-internal.ts), por acá (un solo escritor de la tabla).
   | "photo.updated"
-  | "photo.removed";
+  | "photo.removed"
+  // BC4 (C-ARC8): baja y restauración de la cuenta del portal; payload solo conteos. Las escribe solo
+  // `lib/patient-account-archive-internal.ts`.
+  | "portal.account.archive"
+  | "portal.account.restore";
 
 type Tx = Prisma.TransactionClient;
 

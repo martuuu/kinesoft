@@ -294,21 +294,14 @@ describe.skipIf(!RUN)("S02m · lib/files.ts por service role, gates intactos", (
     });
   });
 
-  it("{ error } al borrar → la fila queda (sin objeto huérfano)", async () => {
+  it("archivar no toca Storage aunque Storage falle (C-ARC9; BC4: deletePatientFile delega en archivar)", async () => {
     asUser(A.userId);
     const f = await realFile();
     supa.error = { message: "boom" };
-    const r = await (await import("@/lib/files")).deletePatientFile(f.id);
-    expect(r).toMatchObject({ ok: false });
-    expect(await db.patientFile.count({ where: { id: f.id } })).toBe(1);
-    supa.error = null;
     expect(await (await import("@/lib/files")).deletePatientFile(f.id)).toEqual({ ok: true, data: undefined });
-    expect(supa.calls.filter((c) => c.op === "remove").at(-1)).toEqual({
-      op: "remove",
-      bucket: "patient-files",
-      args: [[f.storageKey]],
-    });
-    expect(await db.patientFile.count({ where: { id: f.id } })).toBe(0);
+    supa.error = null;
+    expect(supa.calls.filter((c) => c.op === "remove")).toEqual([]);
+    expect(await db.patientFile.count({ where: { id: f.id, archivedAt: { not: null } } })).toBe(1);
   });
 
   it("upload: { error } → no crea fila; ok → sube por admin bajo <tenant>/<paciente>/ y crea la fila", async () => {

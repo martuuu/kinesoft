@@ -1,6 +1,6 @@
 /**
  * BC4 W1 · ARC-K (`wip-20/bc-design-arc.md` C-ARC1, C-ARC5, C-ARC7) · núcleo de «Archivados» del lado del server: los
- * sellos de archivar/restaurar, el audit, el mapeo de choques, el keyset de la lista, el dispatcher estático `AREAS` y
+ * sellos de archivar/restaurar, el audit, el mapeo de choques, el keyset de la lista, el dispatcher `archiveAreaFor` y
  * los cuerpos de las tres actions de `lib/archive.ts` (acá, con el Actor ya resuelto, para poder medirlos y testearlos).
  *
  * Regla de C-ARC1: cada área escribe SOLO con `archiveStamp`/`restoreStamp`, audita con `auditArchiveInTx` en la MISMA
@@ -46,17 +46,6 @@ import {
   type ArchiveAccess,
   type ArchiveDbError,
 } from "@/lib/archive-logic";
-import { bookingArea } from "@/lib/archived/booking";
-import { patientFileArea } from "@/lib/archived/patient-file";
-import { serviceArea } from "@/lib/archived/service";
-import { insurerArea } from "@/lib/archived/insurer";
-import { conditionArea } from "@/lib/archived/condition";
-import { tenantDiagnosisArea } from "@/lib/archived/tenant-diagnosis";
-import { planTemplateArea } from "@/lib/archived/plan-template";
-import { ownExerciseArea } from "@/lib/archived/own-exercise";
-import { scheduleExceptionArea } from "@/lib/archived/schedule-exception";
-import { timeBlockArea } from "@/lib/archived/time-block";
-import { membershipArea } from "@/lib/archived/membership";
 
 // ─── Sellos (C-ARC1, literal) ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -160,19 +149,63 @@ export function archivePageSql(
 
 // ─── Dispatcher estático (C-ARC1) ───────────────────────────────────────────────────────────────────────────────────
 
-export const AREAS: { readonly [K in ArchiveKind]: ArchiveArea<K> } = {
-  booking: bookingArea,
-  patientFile: patientFileArea,
-  service: serviceArea,
-  insurer: insurerArea,
-  condition: conditionArea,
-  tenantDiagnosis: tenantDiagnosisArea,
-  planTemplate: planTemplateArea,
-  ownExercise: ownExerciseArea,
-  scheduleException: scheduleExceptionArea,
-  timeBlock: timeBlockArea,
-  membership: membershipArea,
+/**
+ * Dispatcher por tipo. INT-W2 (cambio sobre W2-REV-1): las áreas se cargan con `import()` la primera vez que se piden, y
+ * NO con imports estáticos. Por qué: cada `lib/archived/<kind>.ts` importa este módulo (sellos, audit, keyset) y varias
+ * importan su módulo de dominio (`practitioner-schedule`, `time-blocks`, `team-internal`…), que a su vez importa este
+ * módulo. Con imports estáticos eso era un ciclo: W2-REV-1 arregló el `undefined` con getters, pero en vite-node dos
+ * cadenas de carga concurrentes que entran al ciclo por puntas distintas se esperan entre sí y el proceso queda colgado
+ * (medido el 14-nov: `tests/unit/render/dir3c-config-directory.test.tsx` y `mb2-cfg.test.tsx` colgaban la suite unit
+ * entera; `configuracion-client` + `archive-internal` alcanzaba para reproducirlo). Sin el ciclo no hay orden de carga
+ * que importe. Los tres cuerpos que usan un área ya eran async: +0 sentencias.
+ */
+const AREA_LOADERS: { readonly [K in ArchiveKind]: () => Promise<ArchiveArea<K>> } = {
+  booking: async () => (await import("@/lib/archived/booking")).bookingArea,
+  patientFile: async () => (await import("@/lib/archived/patient-file")).patientFileArea,
+  service: async () => (await import("@/lib/archived/service")).serviceArea,
+  insurer: async () => (await import("@/lib/archived/insurer")).insurerArea,
+  condition: async () => (await import("@/lib/archived/condition")).conditionArea,
+  tenantDiagnosis: async () => (await import("@/lib/archived/tenant-diagnosis")).tenantDiagnosisArea,
+  planTemplate: async () => (await import("@/lib/archived/plan-template")).planTemplateArea,
+  ownExercise: async () => (await import("@/lib/archived/own-exercise")).ownExerciseArea,
+  scheduleException: async () => (await import("@/lib/archived/schedule-exception")).scheduleExceptionArea,
+  timeBlock: async () => (await import("@/lib/archived/time-block")).timeBlockArea,
+  membership: async () => (await import("@/lib/archived/membership")).membershipArea,
 };
+const loadedAreas: { [K in ArchiveKind]?: ArchiveArea<K> } = {};
+/** Reemplazos explícitos (solo los tests del núcleo, `[ARC-K11..14]`, asignan un área de prueba y la devuelven). */
+const areaOverride: { [K in ArchiveKind]?: ArchiveArea<K> } = {};
+
+/** El área de un tipo (la carga la primera vez). Un reemplazo de test gana. */
+export async function archiveAreaFor<K extends ArchiveKind>(kind: K): Promise<ArchiveArea<K>> {
+  const o = areaOverride[kind] as ArchiveArea<K> | undefined;
+  if (o) return o;
+  const hit = loadedAreas[kind] as ArchiveArea<K> | undefined;
+  if (hit) return hit;
+  const area = await AREA_LOADERS[kind]();
+  (loadedAreas as Record<ArchiveKind, ArchiveArea>)[kind] = area as ArchiveArea;
+  return area;
+}
+
+/**
+ * Vista síncrona para los tests del núcleo: leer devuelve el reemplazo o el área ya cargada (`undefined` si todavía no
+ * se pidió); asignar instala un reemplazo (asignar `undefined` lo saca). La app usa `archiveAreaFor`.
+ */
+export const AREAS: { readonly [K in ArchiveKind]: ArchiveArea<K> } = Object.defineProperties(
+  {},
+  Object.fromEntries(
+    (Object.keys(AREA_LOADERS) as ArchiveKind[]).map((k) => [
+      k,
+      {
+        enumerable: true,
+        get: () => areaOverride[k] ?? loadedAreas[k],
+        set: (v: ArchiveArea | undefined) => {
+          (areaOverride as Record<ArchiveKind, ArchiveArea | undefined>)[k] = v;
+        },
+      },
+    ])
+  )
+) as { readonly [K in ArchiveKind]: ArchiveArea<K> };
 
 // ─── Contexto ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -206,9 +239,10 @@ export async function archivedSummaryFor(actor: Actor): Promise<ActionResult<Arc
   const patientsHref = archivedPatientsVisible(access) ? ARCHIVED_PATIENTS_HREF : null;
   if (kinds.length === 0) return { ok: true, data: { kinds: [], patientsHref } };
   const now = new Date();
-  const parts = kinds.map((kind) => {
+  const areas = await Promise.all(kinds.map((kind) => archiveAreaFor(kind)));
+  const parts = kinds.map((kind, i) => {
     const ctx = archiveCtxFor(actor, access, archiveScopeFor(kind, access)!, now);
-    return Prisma.sql`SELECT ${kind}::text AS "kind", (${AREAS[kind].countSql(ctx)})::int AS "n"`;
+    return Prisma.sql`SELECT ${kind}::text AS "kind", (${(areas[i] as ArchiveArea).countSql(ctx)})::int AS "n"`;
   });
   const rows = await runWithRls(actor.tenantId, (tx) =>
     tx.$queryRaw<{ kind: string; n: number }[]>`${Prisma.join(parts, " UNION ALL ")}`
@@ -228,7 +262,7 @@ export async function listArchivedFor(actor: Actor, input: unknown): Promise<Act
   const scope = archiveScopeFor(kind, access);
   if (!scope) return { ok: false, error: ARCHIVE_COPY.forbidden };
   const ctx = archiveCtxFor(actor, access, scope);
-  const area = AREAS[kind] as ArchiveArea;
+  const area = (await archiveAreaFor(kind)) as ArchiveArea;
   const rows = await runWithRls(actor.tenantId, (tx) => area.listInTx(tx, ctx, { cursor, limit: ARCHIVE_PAGE_SIZE }));
   return { ok: true, data: archivePageOf(rows, ARCHIVE_PAGE_SIZE) };
 }
@@ -246,7 +280,7 @@ export async function restoreArchivedFor(actor: Actor, ref: unknown): Promise<Ac
   const access = await archiveAccessFor(actor);
   const kind = parsed.data.kind;
   if (!archiveScopeFor(kind, access)) return { ok: false, error: ARCHIVE_COPY.forbidden };
-  const area = AREAS[kind] as ArchiveArea;
+  const area = (await archiveAreaFor(kind)) as ArchiveArea;
   try {
     return await area.restore(actor, parsed.data as ArchiveRefOf<typeof kind>);
   } catch (e) {

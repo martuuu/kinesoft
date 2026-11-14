@@ -39,6 +39,7 @@ import { modulesFor } from "@/lib/tenant-modules";
 import { memberCapabilitiesForActor } from "@/lib/authz";
 import { capabilitiesForMembership, MEMBER_ACCESS_SELECT, type Capability } from "@/lib/capabilities";
 import { auditInTx } from "@/lib/audit";
+import { archiveStamp, auditArchiveInTx, restoreStamp } from "@/lib/archive-internal";
 import { assignableExerciseWhere, gatingForActor, type ExerciseCapabilities } from "@/lib/plan-gating";
 import { PLAN_MAX_SESSIONS, type Discipline } from "@/lib/plans-constants";
 import {
@@ -69,7 +70,6 @@ const COPY = {
   role: "Tu rol no puede armar plantillas de plan.",
   notFound: "Plantilla no encontrada.",
   notAuthor: "Solo quien creó la plantilla o un administrador puede cambiarla.",
-  notAuthorDelete: "Solo quien creó la plantilla o un administrador puede borrarla.",
   archived: "La plantilla está archivada. Restaurala para usarla.",
   stale: "Otra persona cambió la plantilla mientras la editabas. Cerrá y volvé a abrirla.",
 } as const;
@@ -149,7 +149,9 @@ async function validateTemplateRefsInTx(
   gate: ExerciseCapabilities,
   refs: { discipline: Discipline | null; serviceId: string | null; durationMin: number | null },
   exerciseIds: ReadonlyArray<string> | undefined,
-  authorId: string
+  authorId: string,
+  /** BC4: el servicio que la plantilla YA tenía (editar): si después lo archivaron, se puede seguir guardando con él. */
+  existingServiceId: string | null = null
 ): Promise<Discipline | null> {
   if (refs.serviceId) {
     const ok = await validatePlanRefsInTx(tx, actor, {
@@ -159,6 +161,7 @@ async function validateTemplateRefsInTx(
       locationId: null,
       durationMin: refs.durationMin,
       exerciseIds,
+      existingServiceId,
     });
     return refs.discipline ?? ok.service.discipline;
   }
@@ -532,7 +535,8 @@ async function updatePlanTemplateImpl(
           gate,
           refsTouched ? merged : { discipline: merged.discipline, serviceId: null, durationMin: null },
           p.exerciseIds,
-          cur.authorId
+          cur.authorId,
+          cur.serviceId
         );
       }
 
@@ -611,17 +615,21 @@ async function setPlanTemplateArchivedImpl(id: string, archived: boolean): Promi
       if (!cur) return "not_found" as const;
       if (!isAdmin && !isActorPractitioner(actor, cur.authorId)) throw new ForbiddenError(COPY.notAuthor);
       if ((cur.archivedAt !== null) === archived) return "ok" as const;
-      await tx.planTemplate.updateMany({
-        where: { id, tenantId: actor.tenantId },
-        data: { archivedAt: archived ? new Date() : null },
+      // BC4 (C-ARC1/C-ARC7): `archiveStamp`/`restoreStamp` (quién, y restaurar limpia los dos campos en el MISMO
+      // UPDATE), CAS sobre el estado leído y el audit del núcleo (`planTemplate.archive|restore`, solo ids: el
+      // `byAdmin` de antes no es id, enum ni conteo, sale). Si otro lo cambió entre la lectura y acá, no se audita.
+      const res = await tx.planTemplate.updateMany({
+        where: { id, tenantId: actor.tenantId, archivedAt: archived ? null : { not: null } },
+        data: archived ? archiveStamp(actor) : restoreStamp(),
       });
-      await auditInTx(tx, {
+      if (res.count !== 1) return "ok" as const;
+      await auditArchiveInTx(tx, {
         tenantId: actor.tenantId,
-        actorId: actor.userId ?? undefined,
-        action: archived ? "planTemplate.archive" : "planTemplate.restore",
-        entity: "PlanTemplate",
-        entityId: id,
-        payload: { byAdmin: !isActorPractitioner(actor, cur.authorId) },
+        actorId: actor.userId,
+        kind: "planTemplate",
+        id,
+        action: archived ? "archive" : "restore",
+        payload: { via: "config" },
       });
       return "ok" as const;
     });
@@ -636,67 +644,11 @@ async function setPlanTemplateArchivedImpl(id: string, archived: boolean): Promi
 }
 
 /**
- * P0-S02t: solo el autor o un OWNER/ADMIN. Antes bastaba con ser miembro del
- * tenant, así que cualquier profesional (o la Secretaria) borraba por id las
- * plantillas de un colega. El chequeo y el borrado van en la misma tx y el
- * `deleteMany` repite el filtro (tenant + autor si no es admin): aunque la
- * fila cambiara entre la lectura y el delete, nunca borra una ajena. En prod
- * la conexión tiene BYPASSRLS, así que el `tenantId` a mano es la barrera.
- *
- * S17t: también exige el módulo `plantillas` (en la tx), como el resto de las
- * escrituras. Los planes que la usaron quedan con `templateId` NULL (FK SET
- * NULL de M1). Para sacarla de la vista sin perder el vínculo: archivar.
+ * @deprecated BC4 (C-ARC6, ARC-CAT): «Eliminar» ya no borra: delega en `setPlanTemplateArchived(id, true)` (mismo gate
+ * de autor o `tenant.admin` y el módulo `plantillas`, en la tx; P0-S02t sigue valiendo). Antes era un `deleteMany` y los
+ * planes que la usaron quedaban con `templateId` NULL (FK SET NULL): ahora conservan el vínculo y la plantilla se
+ * restaura desde Archivados. Idempotente (una ya archivada da ok). El export se va en ZF1 (`[ARC-G5]`).
  */
-// EV1-E1 (readonly-residual-actions): el cuerpo va en `deletePlanTemplateImpl`; el wrapper convierte el ReadOnlyModeError
-// (modo lectura / soporte) en `{ ok:false, error }` para que en prod Next no redacte el mensaje
-// (lib/read-only-result.ts, mismo patrón que BO3-F).
-export async function deletePlanTemplate(...args: Parameters<typeof deletePlanTemplateImpl>): ReturnType<typeof deletePlanTemplateImpl> {
-  return withReadOnlyResult(() => deletePlanTemplateImpl(...args));
-}
-
-async function deletePlanTemplateImpl(id: string): Promise<ActionResult> {
-  const actor = await getActor();
-  if (typeof id !== "string" || !id) return { ok: false, error: COPY.notFound };
-
-  try {
-    const result = await runWithRls(actor.tenantId, async (tx) => {
-      const gate = await gatingForActor(tx);
-      if (!gate.canBuildTemplates) throw new ForbiddenError(COPY.upgrade);
-      const isAdmin = (await memberCapsInTx(tx, actor)).has("tenant.admin");
-      const tpl = await tx.planTemplate.findFirst({
-        where: { id, tenantId: actor.tenantId },
-        select: { id: true, authorId: true },
-      });
-      if (!tpl) return "not_found" as const;
-      if (!isAdmin && !isActorPractitioner(actor, tpl.authorId)) return "forbidden" as const;
-      const del = await tx.planTemplate.deleteMany({
-        where: {
-          id,
-          tenantId: actor.tenantId,
-          // IAM-4a: acá `actor.practitionerId` no es null (el `isActorPractitioner` de arriba ya cortó a quien no
-          // tiene profesional); `tpl.authorId` es el mismo valor y es NOT NULL.
-          ...(isAdmin ? {} : { authorId: tpl.authorId }),
-        },
-      });
-      if (del.count === 0) return "not_found" as const;
-      await auditInTx(tx, {
-        tenantId: actor.tenantId,
-        actorId: actor.userId ?? undefined,
-        action: "planTemplate.delete",
-        entity: "PlanTemplate",
-        entityId: id,
-        payload: { authorId: tpl.authorId, byAdmin: !isActorPractitioner(actor, tpl.authorId) },
-      });
-      return "ok" as const;
-    });
-
-    if (result === "not_found") return { ok: false, error: COPY.notFound };
-    if (result === "forbidden") return { ok: false, error: COPY.notAuthorDelete };
-    revalidateTemplates();
-    return { ok: true, data: undefined };
-  } catch (e) {
-    const r = rejection(e);
-    if (r) return r;
-    throw e;
-  }
+export async function deletePlanTemplate(id: string): Promise<ActionResult> {
+  return setPlanTemplateArchived(id, true);
 }

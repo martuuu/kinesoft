@@ -17,7 +17,7 @@ import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { runWithRls } from "@/lib/rls";
-import { getActor } from "@/lib/session";
+import { ForbiddenError, getActor } from "@/lib/session";
 import { requireTenantAdmin } from "@/lib/authz";
 import { findActivePayer } from "@/lib/catalog-validate";
 import { enableInsurerForPractitioners } from "@/lib/agenda-defaults";
@@ -28,6 +28,9 @@ import { tags, ttl } from "@/lib/cache-tags";
 import type { ActionResult } from "@/lib/validation";
 import type { InsurerRow } from "@/lib/insurers-types";
 import { listInsurersInTx } from "@/lib/insurers-read";
+import { ARCHIVE_COPY, type ArchiveDone } from "@/lib/archive-types";
+import { archiveDbErrorOf, archiveStamp, auditArchiveInTx } from "@/lib/archive-internal";
+import { archiveCheckCopy } from "@/lib/archive-logic";
 
 // CF3 ZF2: sin «OWNER/ADMIN» (jerga en inglés): el gate es `tenant.admin`, que viene con «Configuración».
 const ADMIN_MSG = "Solo quien tiene permiso de «Configuración» puede modificar el catálogo de obras sociales.";
@@ -90,6 +93,10 @@ async function createInsurerImpl(
       if (parsed.data.payerId && !(await findActivePayer(tx, parsed.data.payerId))) {
         return null;
       }
+      // BC4 (C-ARC5): desde M35 el único de nombre es PARCIAL (solo vivas): una archivada con ese nombre ya no frena el
+      // alta y quedarían dos «OSDE». Se ofrece restaurarla. Si también hay una viva, el P2002 de abajo manda.
+      const archivedTwin = await findArchivedTwinInTx(tx, actor.tenantId, parsed.data.name);
+      if (archivedTwin) throw new ArchivedTwin(archivedTwin);
       const created = await tx.insurer.create({
         data: {
           tenantId: actor.tenantId,
@@ -127,6 +134,7 @@ async function createInsurerImpl(
     // EV1-E2 (readonly-residual-actions): modo lectura / soporte → su copy, no el genérico de abajo.
     const ro = readOnlyFailure(e);
     if (ro) return ro;
+    if (e instanceof ArchivedTwin) return archivedTwinResult(e.insurerId);
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       return { ok: false, error: "Ya existe una obra social con ese nombre." };
     }
@@ -163,7 +171,7 @@ async function updateInsurerImpl(
     // (A2b-S-cfg) describe exactamente lo que pisó este update, y (PL-A2,
     // §20.5.9) si la tx se revierte no queda un audit de algo que no pasó.
     await runWithRls(actor.tenantId, async (tx) => {
-      const { isParticular, active: wasActive, ...before } = await tx.insurer.findFirstOrThrow({
+      const { isParticular, active: wasActive, archivedAt, ...before } = await tx.insurer.findFirstOrThrow({
         where: { id, tenantId: actor.tenantId },
         select: {
           name: true,
@@ -172,8 +180,12 @@ async function updateInsurerImpl(
           payerId: true,
           isParticular: true,
           active: true,
+          archivedAt: true,
         },
       });
+      // BC4 (C-ARC4): una archivada no se edita ni se activa (`Insurer_archived_check` lo frenaría con un 23514): primero
+      // se restaura desde Archivados.
+      if (archivedAt) throw new PayerNotFound(ARCHIVED_EDIT_MSG);
       // "Particular" es el pago de bolsillo: no es ninguna prestadora.
       if (isParticular && parsed.data.payerId) {
         throw new PayerNotFound("«Particular» no se vincula a una prestadora.");
@@ -224,6 +236,10 @@ async function updateInsurerImpl(
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       return { ok: false, error: "Ya existe una obra social con ese nombre." };
     }
+    // BC4: si otro la archivó entre la lectura y el UPDATE que la activa, la CHECK de M34 da 23514 → copy, nunca 500.
+    const dbErr = archiveDbErrorOf(e);
+    const checkCopy = dbErr ? archiveCheckCopy(dbErr) : null;
+    if (checkCopy) return { ok: false, error: checkCopy };
     logger.error("insurer.update.failed", { err: e instanceof Error ? e.message : String(e) });
     return { ok: false, error: "No pudimos guardar la obra social." };
   }
@@ -250,52 +266,123 @@ function auditDiff<T extends Record<string, unknown>>(before: T, after: T): Audi
   return Object.keys(b).length ? { before: b, after: a } : null;
 }
 
+// ─── BC4 · Archivar (ARC-SVC; C-ARC1/2/4/5/7, §A-8, D-ARC-8) ────────────────────────────────────────────────────────
+//
+// «En la app nada se borra en duro» (plan §34.8). Antes `deleteInsurer` desactivaba la que tenía pacientes y borraba
+// en duro el resto. Ahora se ARCHIVA siempre: `archivedAt` + `active=false` en el MISMO UPDATE (`Insurer_archived_check`),
+// así todos los pickers (que ya leen `active: true`) la dejan de ofrecer sin tocarse, y las coberturas viejas siguen
+// resolviendo su nombre. «Particular» no se archiva. Las `active=false` de antes siguen como «Inactivas» (D-ARC-8, sin
+// backfill). Se restaura desde Configuración › Archivados (`lib/archived/insurer.ts`; choque de nombre → C-ARC5).
+
+/** Editar, activar o vincular una archivada (la UI no la muestra; un request armado o una pantalla vieja). */
+const ARCHIVED_EDIT_MSG = "Esa obra social está en Archivados: restaurala para editarla.";
+
+/** Corta la tx de un alta cuyo nombre coincide con una obra social ARCHIVADA (C-ARC5: «Ya existe en Archivados»). */
+class ArchivedTwin extends Error {
+  constructor(public insurerId: string) {
+    super("archived-twin");
+  }
+}
+
+/** La archivada con exactamente ese nombre (el mismo criterio que `Insurer_tenantId_name_live_key`), o null. */
+async function findArchivedTwinInTx(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  name: string
+): Promise<string | null> {
+  const row = await tx.insurer.findFirst({
+    where: { tenantId, name, archivedAt: { not: null } },
+    orderBy: { archivedAt: "desc" },
+    select: { id: true },
+  });
+  return row?.id ?? null;
+}
+
+/**
+ * C-ARC5: «Ya existe en Archivados: restaurala», con [Restaurar]. El id de la archivada viaja en
+ * `fieldErrors.archivedInsurerId[0]` (es un id, no PHI; `ActionResult` no tiene otro canal) para que la UI llame
+ * `restoreArchived({ kind: "insurer", id })` sin buscarla.
+ */
+function archivedTwinResult(insurerId: string): { ok: false; error: string; fieldErrors: Record<string, string[]> } {
+  return {
+    ok: false,
+    error: `${ARCHIVE_COPY.insurerExistsArchived}.`,
+    fieldErrors: { name: [`${ARCHIVE_COPY.insurerExistsArchived}.`], archivedInsurerId: [insurerId] },
+  };
+}
+
+/**
+ * Archiva la obra social (C-ARC1): `archiveStamp` + `active=false` + CAS (`archivedAt IS NULL`, nunca «Particular») +
+ * audit `insurer.archive { count }` (pacientes con esa cobertura, un conteo) en la MISMA tx. Gate `requireTenantAdmin`
+ * (C-ARC2). Sin `withSupportWritable`: soporte no restaura (ARC-K-H7), así que tampoco archiva por acá (ARC-SVC-H1).
+ */
+export async function archiveInsurer(id: string): Promise<ActionResult<ArchiveDone>> {
+  return withReadOnlyResult(() => archiveInsurerImpl(id));
+}
+
+async function archiveInsurerImpl(id: string): Promise<ActionResult<ArchiveDone>> {
+  if (typeof id !== "string" || id.length === 0 || id.length > 64) return { ok: false, error: "Datos inválidos" };
+  let actor: Awaited<ReturnType<typeof requireTenantAdmin>>;
+  try {
+    actor = await requireTenantAdmin(ADMIN_MSG);
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { ok: false, error: e.message };
+    throw e;
+  }
+  let out: { kind: "ok"; archivedAt: Date } | { kind: "error"; error: string };
+  try {
+    out = await runWithRls(actor.tenantId, async (tx) => {
+      const owned = await tx.insurer.findFirst({
+        where: { id, tenantId: actor.tenantId },
+        select: { isParticular: true, archivedAt: true, _count: { select: { coverages: true } } },
+      });
+      if (!owned) return { kind: "error" as const, error: "Obra social no encontrada." };
+      // "Particular" es el pago de bolsillo que todo consultorio necesita (`Insurer_archived_check` tampoco la deja).
+      if (owned.isParticular) return { kind: "error" as const, error: ARCHIVE_COPY.insurerParticular };
+      if (owned.archivedAt) return { kind: "error" as const, error: ARCHIVE_COPY.alreadyArchived };
+      const stamp = archiveStamp(actor);
+      // CAS en la misma sentencia (la lectura no lockea): otro que la archivó en el medio → 0 filas, sin audit.
+      const res = await tx.insurer.updateMany({
+        where: { id, tenantId: actor.tenantId, archivedAt: null, isParticular: false },
+        data: { ...stamp, active: false },
+      });
+      if (res.count !== 1) return { kind: "error" as const, error: ARCHIVE_COPY.alreadyArchived };
+      await auditArchiveInTx(tx, {
+        tenantId: actor.tenantId,
+        actorId: actor.userId,
+        kind: "insurer",
+        id,
+        action: "archive",
+        payload: { via: "config", count: owned._count.coverages },
+      });
+      return { kind: "ok" as const, archivedAt: stamp.archivedAt };
+    });
+  } catch (e) {
+    const ro = readOnlyFailure(e);
+    if (ro) return ro;
+    logger.error("insurer.archive.failed", { err: e instanceof Error ? e.message : String(e) });
+    return { ok: false, error: "No pudimos archivar la obra social." };
+  }
+  if (out.kind === "error") return { ok: false, error: out.error };
+  revalidatePath("/configuracion");
+  revalidatePath("/agenda");
+  revalidateTag(tags.insurers(actor.tenantId));
+  return { ok: true, data: { kind: "insurer", id, archivedAt: out.archivedAt.toISOString() } };
+}
+
+/**
+ * @deprecated BC4: usar `archiveInsurer`. Delega (nunca borra en duro ni «desactiva»: C-ARC6); sigue exportada hasta
+ * ZF1 para las pantallas que todavía la llaman (Configuración, onboarding) y conserva su `withSupportWritable`.
+ */
 export async function deleteInsurer(...args: Parameters<typeof deleteInsurerImpl>): ReturnType<typeof deleteInsurerImpl> {
   return withReadOnlyResult(() => withSupportWritable("lib/insurers.ts#deleteInsurer", () => deleteInsurerImpl(...args)));
 }
 
 async function deleteInsurerImpl(id: string): Promise<ActionResult> {
-  const actor = await requireTenantAdmin(ADMIN_MSG);
-  const owned = await runWithRls(actor.tenantId, (tx) => tx.insurer.findFirst({
-    where: { id, tenantId: actor.tenantId },
-    include: { _count: { select: { coverages: true } } },
-  }));
-  if (!owned) return { ok: false, error: "Obra social no encontrada." };
-  // "Particular" is the default out-of-pocket row every tenant needs — it
-  // can be renamed/repriced but never deleted.
-  if (owned.isParticular) {
-    return { ok: false, error: "«Particular» no se puede eliminar; podés ajustar su precio." };
-  }
-  // Soft-delete when in use: deactivate but keep the row so historical
-  // Coverages still resolve. Hard-delete only when zero references.
-  if (owned._count.coverages > 0) {
-    await runWithRls(actor.tenantId, async (tx) => {
-      await tx.insurer.update({ where: { id }, data: { active: false } });
-      await auditInTx(tx, {
-        tenantId: actor.tenantId,
-        actorId: actor.userId,
-        action: "insurer.deactivate",
-        entity: "Insurer",
-        entityId: id,
-      });
-    });
-    revalidatePath("/configuracion");
-    revalidateTag(tags.insurers(actor.tenantId));
-    return { ok: true, data: undefined };
-  }
-  await runWithRls(actor.tenantId, async (tx) => {
-    await tx.insurer.delete({ where: { id } });
-    await auditInTx(tx, {
-      tenantId: actor.tenantId,
-      actorId: actor.userId,
-      action: "insurer.delete",
-      entity: "Insurer",
-      entityId: id,
-    });
-  });
-  revalidatePath("/configuracion");
-  revalidateTag(tags.insurers(actor.tenantId));
-  return { ok: true, data: undefined };
+  // El `ForbiddenError` era el contrato de esta action (se tiraba): se conserva.
+  await requireTenantAdmin(ADMIN_MSG);
+  const r = await archiveInsurerImpl(id);
+  return r.ok ? { ok: true, data: undefined } : r;
 }
 
 /**
@@ -304,8 +391,9 @@ async function deleteInsurerImpl(id: string): Promise<ActionResult> {
  * monto fijo nacen en 0: siguen siendo del Insurer (precedencia de
  * `lib/copago.ts` intacta) y la UI abre el editor para cargarlos.
  *
- * Si ya hay un Insurer con ese nombre (`@@unique([tenantId, name])`) no se
- * pisa nada: devuelve `status: "exists"` y la UI ofrece vincularlo.
+ * Si ya hay un Insurer VIVO con ese nombre (`Insurer_tenantId_name_live_key`, parcial desde M35) no se
+ * pisa nada: devuelve `status: "exists"` y la UI ofrece vincularlo. Si solo hay uno archivado, «Ya existe en
+ * Archivados: restaurala» (C-ARC5, BC4).
  */
 export async function addInsurerFromCatalog(...args: Parameters<typeof addInsurerFromCatalogImpl>): ReturnType<typeof addInsurerFromCatalogImpl> {
   return withReadOnlyResult(() => withSupportWritable("lib/insurers.ts#addInsurerFromCatalog", () => addInsurerFromCatalogImpl(...args)));
@@ -322,13 +410,17 @@ async function addInsurerFromCatalogImpl(
       // La FK payerId saltea RLS: prestadora existente y no archivada, acá.
       const payer = await findActivePayer(tx, payerId.data);
       if (!payer) return null;
+      // BC4 (M35): el nombre es único solo entre las VIVAS. «Ya existe» = una viva (se ofrece vincularla); si solo hay
+      // una archivada, se ofrece restaurarla (C-ARC5) en vez de crear una segunda con el mismo nombre.
       const existing = await tx.insurer.findFirst({
-        where: { tenantId: actor.tenantId, name: payer.name },
+        where: { tenantId: actor.tenantId, name: payer.name, archivedAt: null },
         select: { id: true, payerId: true },
       });
       if (existing) {
         return { status: "exists" as const, insurerId: existing.id, linkedPayerId: existing.payerId };
       }
+      const archivedTwin = await findArchivedTwinInTx(tx, actor.tenantId, payer.name);
+      if (archivedTwin) throw new ArchivedTwin(archivedTwin);
       const row = await tx.insurer.create({
         data: { tenantId: actor.tenantId, name: payer.name, payerId: payer.id },
         select: { id: true, name: true },
@@ -355,6 +447,7 @@ async function addInsurerFromCatalogImpl(
     // EV1-E2 (readonly-residual-actions): modo lectura / soporte → su copy, no el genérico de abajo.
     const ro = readOnlyFailure(e);
     if (ro) return ro;
+    if (e instanceof ArchivedTwin) return archivedTwinResult(e.insurerId);
     // Carrera con otro alta del mismo nombre entre el findFirst y el create.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       return { ok: false, error: "Ya existe una obra social con ese nombre." };
@@ -385,9 +478,10 @@ async function linkInsurerToPayerImpl(
   const r = await runWithRls(actor.tenantId, async (tx) => {
     const owned = await tx.insurer.findFirst({
       where: { id: insurerId, tenantId: actor.tenantId },
-      select: { id: true, payerId: true, isParticular: true },
+      select: { id: true, payerId: true, isParticular: true, archivedAt: true },
     });
     if (!owned) return { ok: false as const, error: "Obra social no encontrada." };
+    if (owned.archivedAt) return { ok: false as const, error: ARCHIVED_EDIT_MSG };
     // "Particular" es el pago de bolsillo: no es ninguna prestadora.
     if (owned.isParticular && payerId) {
       return { ok: false as const, error: "«Particular» no se vincula a una prestadora." };

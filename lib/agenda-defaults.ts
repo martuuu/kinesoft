@@ -210,10 +210,13 @@ export async function provisionPractitionerAgenda(
     startHour: tenant.businessHoursStart,
     endHour: tenant.businessHoursEnd,
   });
+  // BC4 (C-ARC4 (c)): no se le crea fila de un servicio archivado a quien recién entra. Si después se restaura, sin fila
+  // el motor aplica el default de siempre (`resolvePractitionerService`: del consultorio o suyo = habilitado y PUBLIC).
   const services = await tx.service.findMany({
-    where: { tenantId, OR: [{ practitionerId: null }, { practitionerId }] },
+    where: { tenantId, archivedAt: null, OR: [{ practitionerId: null }, { practitionerId }] },
     select: { id: true },
   });
+  // Una obra social archivada ya queda afuera por `active: true` (`Insurer_archived_check`).
   const insurers = await tx.insurer.findMany({
     where: { tenantId, active: true },
     select: { id: true },

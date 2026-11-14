@@ -22,6 +22,7 @@ import { MODULE_DENIED_COPY, modulesFor } from "@/lib/tenant-modules";
 import { canWriteClinical, type Capability, type PatientAccessLevel } from "@/lib/capabilities";
 import { findUsablePayerPlan } from "@/lib/catalog-validate";
 import { auditInTx } from "@/lib/audit";
+import { restoreConflictCopy } from "@/lib/archive-logic";
 import { logger } from "@/lib/logger";
 import { notify, notifyTenantOwners } from "@/lib/notifications-internal";
 import { getPractitionerPriceCentsInTx, resolveBookingCopagoCents } from "@/lib/billing-internal";
@@ -225,26 +226,35 @@ async function setPatientArchivedImpl(input: {
         : null;
       // ES4-Z (M1, decisión con default): archivar DESVINCULA la cuenta del portal. Una ficha archivada con `userId`
       // ocupaba el único (tenantId, userId): la persona no podía vincular una ficha nueva en ese consultorio (el CAS
-      // daba P2002 → «conflict») y tampoco veía la archivada. Reactivar no re-vincula: lo hace el próximo login o una
-      // invitación. Audit en la misma tx (sin el userId: alcanza con saber que se desvinculó).
+      // daba P2002 → «conflict») y tampoco veía la archivada. Reactivar no re-vincula (D-ARC-17): lo hace el próximo
+      // login o una invitación.
+      // BC4 (C-ARC7/C-ARC8): el desvínculo deja RASTRO (`portalUnlinkedUserId/At`) y el audit lleva el userId (es un id,
+      // no PHI): sin él no se sabía a qué cuenta pertenecía la ficha. Una sentencia, como el `updateMany` de antes: el
+      // rastro toma el `userId` viejo (en un UPDATE el lado derecho ve la fila de antes).
+      const now = new Date();
       const unlinked = input.archived
-        ? await tx.patient.updateMany({
-            where: { id: input.id, tenantId: actor.tenantId, userId: { not: null } },
-            data: { userId: null },
-          })
-        : { count: 0 };
+        ? await tx.$queryRaw<{ userId: string }[]>`
+            UPDATE "Patient"
+               SET "portalUnlinkedUserId" = "userId", "portalUnlinkedAt" = ${now}, "userId" = NULL, "updatedAt" = ${now}
+             WHERE "id" = ${input.id} AND "tenantId" = ${actor.tenantId} AND "userId" IS NOT NULL
+            RETURNING "portalUnlinkedUserId" AS "userId"`
+        : [];
+      // BC4: quién archivó (rastro sin FK); restaurar limpia los dos en el MISMO update (C-ARC1). Un P2002 al restaurar
+      // es un DNI vivo igual (únicos parciales de M30/M35) → copy de C-ARC5 en el catch.
       await tx.patient.update({
         where: { id: input.id, tenantId: actor.tenantId },
-        data: { archivedAt: input.archived ? new Date() : null },
+        data: input.archived
+          ? { archivedAt: now, archivedByUserId: actor.userId }
+          : { archivedAt: null, archivedByUserId: null },
       });
-      if (unlinked.count > 0) {
+      for (const u of unlinked) {
         await auditInTx(tx, {
           tenantId: actor.tenantId,
           actorId: actor.userId ?? undefined,
           action: "patient.portal.unlink",
           entity: "Patient",
           entityId: input.id,
-          payload: { reason: "archived" },
+          payload: { reason: "archived", userId: u.userId },
         });
       }
       return { denied: null, refs: plans?.refs ?? [], plans };
@@ -252,6 +262,8 @@ async function setPatientArchivedImpl(input: {
   } catch (e) {
     const r = patientArchivePlansRejection(e);
     if (r) return r;
+    const conflict = input.archived ? null : patientRestoreConflict(e);
+    if (conflict) return { ok: false, error: conflict };
     throw e;
   }
   if (outcome.denied) return { ok: false, error: outcome.denied };
@@ -368,16 +380,21 @@ export async function getPatientName(id: string) {
   }));
 }
 
-/** C-IMP1 (BC1, literal): el copy de un DNI repetido, venga del único crudo o del normalizado. */
-const PATIENT_DNI_TAKEN_COPY = "Ya existe un paciente con ese DNI en este consultorio (puede estar en Archivados).";
+/**
+ * C-IMP1 (BC1), enmendado por BC4 (C-ARC5, literal): el copy de un DNI repetido, venga del único crudo o del
+ * normalizado. Sin «(puede estar en Archivados)»: desde M35 los DOS únicos de DNI son parciales de VIVOS, así que un
+ * archivado ya no choca (D-IMP-5 cerrado).
+ */
+const PATIENT_DNI_TAKEN_COPY = "Ya existe un paciente con ese DNI en este consultorio.";
 
 /**
  * P2002 de `Patient` en el alta / edición de la ficha → error por campo. Null si `e` no es un P2002 (el caller cae a su
  * mensaje genérico).
  *
- * BC1 IMP-PAT (C-IMP1, M30): hay DOS únicos de DNI y los dos dan el mismo copy (el «puede estar en Archivados» es por el
- * crudo, que todavía incluye archivados hasta BC4, D-IMP-5):
- *  - el crudo `(tenantId, documentId)` → `meta.target = ["tenantId","documentId"]`;
+ * BC1 IMP-PAT (C-IMP1, M30) + BC4 (M35): hay DOS únicos de DNI, los dos parciales sobre los vivos
+ * (`WHERE "archivedAt" IS NULL`), y los dos dan el mismo copy. Para dos vivos con un DNI que normaliza a algo salta casi
+ * siempre el NORMALIZADO (es el índice más viejo; ARC-MIG-H3); el crudo solo con textos que normalizan a NULL («--»):
+ *  - el crudo `Patient_tenantId_documentId_live_key` → `meta.target` con `documentId` (o el nombre del índice);
  *  - el normalizado `Patient_tenantId_documentIdNorm_key` → `meta.target = ["tenantId","patient_dni_norm(documentId)"]`
  *    (medido en IMP-MIG): por eso `some(includes)` y no `includes("documentId")`, que no lo matcheaba.
  * Bajo `kinesoft_app` (RLS) Postgres no manda el detalle del índice y Prisma deja `meta.target = null` (medido acá:
@@ -397,6 +414,20 @@ function patientUniqueError(
   const isDni = target ? target.some((t) => t.includes("documentId")) : Boolean(write.documentId);
   if (isDni) return { ok: false, error: PATIENT_DNI_TAKEN_COPY, fieldErrors: { documentId: ["DNI ya registrado"] } };
   return { ok: false, error: "Ya existe un paciente con esos datos en este consultorio." };
+}
+
+/**
+ * BC4 (C-ARC5, §G-3): P2002 al RESTAURAR fichas → copy «Hay otro paciente activo con ese DNI…». Restaurar solo cambia
+ * `archivedAt`, así que el único que puede saltar es uno de DNI (los dos son parciales de vivos; `userId` y
+ * `external_key` ya contaban al archivado). Bajo `kinesoft_app` llega sin `meta.target`: decide el tipo («patient»).
+ * Usa la lógica pura de `lib/archive-logic.ts` (no `lib/archive-internal.ts`, que arrastra el dispatcher de todas las
+ * áreas a este módulo).
+ */
+function patientRestoreConflict(e: unknown): string | null {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== "P2002") return null;
+  const raw = e.meta?.target;
+  const target = Array.isArray(raw) ? raw.map(String) : typeof raw === "string" ? raw : null;
+  return restoreConflictCopy({ code: "P2002", message: e.message, target }, "patient");
 }
 
 /*
@@ -1308,7 +1339,9 @@ export async function getPatientBillingPreview(
   const { b, service, practitionerPriceCents } = await runWithRls(actor.tenantId, async (tx) => {
     const billing = await resolvePatientBillingInTx(tx, patientId, actor.tenantId);
     const svc = await tx.service.findFirst({
-      where: { tenantId: actor.tenantId, ...(serviceId ? { id: serviceId } : {}) },
+      // BC4 (W2-REV-7, INT-W2): sin `serviceId`, el «primero por nombre» es entre los VIVOS; con id se respeta el pedido
+      // (un turno existente puede tener un servicio ya archivado, D-ARC-7).
+      where: { tenantId: actor.tenantId, ...(serviceId ? { id: serviceId } : { archivedAt: null }) },
       orderBy: { name: "asc" },
       select: { id: true, priceCents: true },
     });
@@ -1714,39 +1747,41 @@ async function bulkArchivePatientsImpl(input: {
         ? await applyPatientArchivePlansInTx(tx, actor, { patientIds: ids, action: plansAction, now: new Date() })
         : null;
       // ES4-Z (M1): igual que `setPatientArchived`, archivar desvincula la cuenta del portal, con un audit por ficha.
+      // BC4 (C-ARC7/C-ARC8): con rastro (`portalUnlinkedUserId/At`) y el userId en el audit; una sentencia (antes eran
+      // dos: buscar las vinculadas y desvincularlas).
+      const now = new Date();
       if (input.archived) {
-        const linked = await tx.patient.findMany({
-          where: { id: { in: ids }, tenantId: actor.tenantId, userId: { not: null } },
-          select: { id: true },
-          orderBy: { id: "asc" },
-        });
-        if (linked.length) {
-          await tx.patient.updateMany({
-            where: { id: { in: linked.map((p) => p.id) }, tenantId: actor.tenantId },
-            data: { userId: null },
+        const linked = await tx.$queryRaw<{ id: string; userId: string }[]>`
+          UPDATE "Patient"
+             SET "portalUnlinkedUserId" = "userId", "portalUnlinkedAt" = ${now}, "userId" = NULL, "updatedAt" = ${now}
+           WHERE "id" = ANY(${ids}::text[]) AND "tenantId" = ${actor.tenantId} AND "userId" IS NOT NULL
+          RETURNING "id", "portalUnlinkedUserId" AS "userId"`;
+        // `auditInTx` uno por uno (máx. 200) y no `createMany`: así cada fila lleva el `supportSessionId` si lo hay.
+        for (const p of [...linked].sort((a, b) => a.id.localeCompare(b.id))) {
+          await auditInTx(tx, {
+            tenantId: actor.tenantId,
+            actorId: actor.userId ?? undefined,
+            action: "patient.portal.unlink",
+            entity: "Patient",
+            entityId: p.id,
+            payload: { reason: "archived", userId: p.userId },
           });
-          // `auditInTx` uno por uno (máx. 200) y no `createMany`: así cada fila lleva el `supportSessionId` si lo hay.
-          for (const p of linked) {
-            await auditInTx(tx, {
-              tenantId: actor.tenantId,
-              actorId: actor.userId ?? undefined,
-              action: "patient.portal.unlink",
-              entity: "Patient",
-              entityId: p.id,
-              payload: { reason: "archived" },
-            });
-          }
         }
       }
       const r = await tx.patient.updateMany({
         where: { id: { in: ids }, tenantId: actor.tenantId },
-        data: { archivedAt: input.archived ? new Date() : null },
+        data: input.archived
+          ? { archivedAt: now, archivedByUserId: actor.userId }
+          : { archivedAt: null, archivedByUserId: null },
       });
       return { kind: "ok" as const, count: r.count, refs: plans?.refs ?? [], plans };
     });
   } catch (e) {
     const r = patientArchivePlansRejection(e);
     if (r) return r;
+    // BC4 (C-ARC5): restaurar en lote con un DNI vivo igual → copy (todo-o-nada, como el resto del lote), nunca 500.
+    const conflict = input.archived ? null : patientRestoreConflict(e);
+    if (conflict) return { ok: false, error: conflict };
     throw e;
   }
   if (outcome.kind === "missing") {

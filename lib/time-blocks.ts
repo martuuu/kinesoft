@@ -90,6 +90,9 @@ import {
 } from "@/lib/booking-events-internal";
 import { logger } from "@/lib/logger";
 import type { ActionResult } from "@/lib/validation";
+import { z } from "zod";
+// BC4 (C-ARC1/C-ARC7): restaurar audita con el helper del núcleo, en la tx del write.
+import { auditArchiveInTx } from "@/lib/archive-internal";
 import {
   AFFECTED_LIST_LIMIT,
   DayLockApply,
@@ -797,9 +800,10 @@ async function deleteTimeBlockImpl(
         return { kind: "forbidden" };
       }
       const ids = rows.map((r) => r.id);
+      // BC4 (M34, §A-11): quién lo quitó, en el MISMO update (rastro de Archivados; restaurar limpia los dos).
       await tx.timeBlock.updateMany({
         where: { tenantId, id: { in: ids }, deletedAt: null },
-        data: { deletedAt: new Date() },
+        data: { deletedAt: new Date(), deletedByUserId: actor.userId },
       });
       // Ventana y alcance del aviso realtime (SV06b): unión de las filas del
       // grupo (todas comparten ventana, pero no se asume).
@@ -1349,7 +1353,8 @@ async function removeDayLockImpl(raw: DayLockRemoveInput): Promise<ActionResult<
         const deletedIds = rows.map((b) => b.id);
         await tx.timeBlock.updateMany({
           where: { tenantId, id: { in: deletedIds }, deletedAt: null },
-          data: { deletedAt: new Date() },
+          // BC4 (M34): quién lo quitó, en el mismo update.
+          data: { deletedAt: new Date(), deletedByUserId: actor.userId },
         });
         // Lo que sigue tocando el día pedido (otros bloqueos, no del grupo).
         const remaining = await tx.timeBlock.findMany({
@@ -1402,7 +1407,8 @@ async function removeDayLockImpl(raw: DayLockRemoveInput): Promise<ActionResult<
       if (deletedIds.length) {
         await tx.timeBlock.updateMany({
           where: { tenantId, id: { in: deletedIds }, deletedAt: null },
-          data: { deletedAt: new Date() },
+          // BC4 (M34): quién lo quitó, en el mismo update.
+          data: { deletedAt: new Date(), deletedByUserId: actor.userId },
         });
       }
       const gone = new Set(deletedIds);
@@ -1467,3 +1473,213 @@ export async function dayLockGroupSpans(raw: DayLockGroupSpansInput): Promise<Ac
   data.sort((a, b) => a.groupId.localeCompare(b.groupId));
   return { ok: true, data };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BC4 · Archivados (§A-11, D-ARC-11): restaurar un bloqueo quitado
+// ─────────────────────────────────────────────────────────────────────────────
+
+const RESTORE_BLOCK_EXPIRED = "Ya pasó: no hace falta restaurarlo.";
+const RESTORE_BLOCK_FORBIDDEN = "No tenés permiso para restaurar este bloqueo.";
+const RestoreTimeBlockInput = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    expectedDeletedAt: z.string().datetime({ offset: true }).nullish(),
+  })
+  .strict();
+
+/** «Hay N turnos en ese horario: siguen como están.» (§A-11: el aviso cuenta los vivos que se superponen). */
+function restoredOverlapNotice(n: number): string | undefined {
+  if (n === 0) return undefined;
+  return n === 1
+    ? "Hay 1 turno en ese horario: sigue como está."
+    : `Hay ${n} turnos en ese horario: siguen como están.`;
+}
+
+/**
+ * BC4 (§A-11, C-ARC2): devuelve un bloqueo quitado. Lo llama el área de Archivados (`lib/archived/time-block.ts`).
+ *   - El id puede ser el de CUALQUIER fila del grupo: se restaura la QUITA entera (mismo `groupId` y mismo `deletedAt`:
+ *     `deleteTimeBlock`, `removeDayLock` y `archiveRoom` estampan un solo instante por operación). Un día que se
+ *     desbloqueó suelto antes («el miércoles atiendo») tiene otro `deletedAt` y no vuelve con el resto.
+ *   - Solo las filas que terminan en el futuro; si no queda ninguna → «Ya pasó: no hace falta restaurarlo.».
+ *   - Permiso: el de quitar (`canManageBlocksFor`, todas o ninguna); un bloqueo de sala, además el módulo `salas`.
+ *   - Locks y validación del alta (`createTimeBlock`): cupo del alcance → sala → sedes compartido, y la sede y la sala
+ *     tienen que seguir activas (un bloqueo que quitó `archiveRoom` no revive sobre una sala archivada).
+ *   - NO cancela turnos: avisa cuántos vivos quedan debajo. Si hay reservas del turnero pagándose debajo, NO restaura
+ *     (el alta las anularía; desde Archivados no hay paso de confirmar): se rechaza con el conteo.
+ *   - Un UPDATE con CAS (`deletedAt` = el de la quita) que limpia `deletedAt` y `deletedByUserId`, y
+ *     `timeBlock.restore` en la misma tx (C-ARC7: ids y conteos). Quitar sigue sin audit (PL-A2, §20.5.9).
+ */
+export async function restoreTimeBlock(
+  raw: z.input<typeof RestoreTimeBlockInput>
+): Promise<ActionResult<{ restored: number; notice?: string }>> {
+  return withReadOnlyResult(() => restoreTimeBlockImpl(raw));
+}
+
+async function restoreTimeBlockImpl(
+  raw: z.input<typeof RestoreTimeBlockInput>
+): Promise<ActionResult<{ restored: number; notice?: string }>> {
+  const parsed = RestoreTimeBlockInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "Datos inválidos." };
+  const { actor, caps } = await actorWithCaps();
+  const tenantId = actor.tenantId;
+  const now = new Date();
+
+  type TxOut =
+    | { kind: "error"; error: string }
+    | {
+        kind: "ok";
+        ids: string[];
+        scope: string | null;
+        startsAt: Date;
+        endsAt: Date;
+        overlapping: number;
+      };
+  let out: TxOut;
+  try {
+    out = await runWithRls(tenantId, async (tx): Promise<TxOut> => {
+      const ref = await tx.timeBlock.findFirst({
+        where: { id: parsed.data.id, tenantId, deletedAt: { not: null } },
+        select: { id: true, groupId: true, deletedAt: true },
+      });
+      if (!ref) return { kind: "error", error: "No lo encontramos en Archivados. Puede que ya lo hayan restaurado." };
+      const expected = parsed.data.expectedDeletedAt ? new Date(parsed.data.expectedDeletedAt) : null;
+      if (expected && expected.getTime() !== ref.deletedAt!.getTime()) {
+        return { kind: "error", error: "Alguien lo cambió mientras mirabas. Volvé a abrir Archivados." };
+      }
+      const all = await tx.timeBlock.findMany({
+        where: { tenantId, deletedAt: ref.deletedAt, ...(ref.groupId ? { groupId: ref.groupId } : { id: ref.id }) },
+        orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+      });
+      const rows = all.filter((b) => b.endsAt.getTime() > now.getTime());
+      if (rows.length === 0) return { kind: "error", error: RESTORE_BLOCK_EXPIRED };
+
+      const roomRows = rows.filter((b) => b.roomId);
+      const pracRows = rows.filter((b) => !b.roomId);
+      if (roomRows.length > 0 && (!roomsEnabled(actor.entitlements) || !canManageBlocksFor(caps, actor.practitionerId, null))) {
+        return { kind: "error", error: RESTORE_BLOCK_FORBIDDEN };
+      }
+      if (pracRows.some((b) => !canManageBlocksFor(caps, actor.practitionerId, b.practitionerId))) {
+        return { kind: "error", error: RESTORE_BLOCK_FORBIDDEN };
+      }
+
+      const startsAt = new Date(Math.min(...rows.map((b) => b.startsAt.getTime())));
+      const endsAt = new Date(Math.max(...rows.map((b) => b.endsAt.getTime())));
+      const lastInstant = (b: { startsAt: Date; endsAt: Date }) =>
+        new Date(Math.max(b.startsAt.getTime(), b.endsAt.getTime() - 1));
+      const pracIds = [...new Set(pracRows.flatMap((b) => (b.practitionerId ? [b.practitionerId] : [])))];
+      const forAll = pracRows.some((b) => b.practitionerId === null);
+
+      // Orden del alta (C2 1b): cupo → sala → sedes.
+      if (pracRows.length > 0) {
+        await lockCapacityScopeInTx(tx, {
+          tenantId,
+          practitionerIds: forAll
+            ? (await tx.practitioner.findMany({ where: { tenantId }, select: { id: true } })).map((p) => p.id)
+            : pracIds,
+          dayKeys: [...new Set(pracRows.flatMap((b) => dayKeyRange(dayKeyOf(b.startsAt), dayKeyOf(lastInstant(b)))))].sort(),
+        });
+      }
+      const roomIds = [...new Set(roomRows.map((b) => b.roomId!))];
+      for (const roomId of roomIds) {
+        const mine = roomRows.filter((b) => b.roomId === roomId);
+        const room = await lockAndCheckRoom(tx, {
+          tenantId,
+          roomId,
+          locationId: mine[0].locationId,
+          start: new Date(Math.min(...mine.map((b) => b.startsAt.getTime()))),
+          end: new Date(Math.max(...mine.map((b) => b.endsAt.getTime()))),
+        });
+        if (!room.ok) return { kind: "error", error: room.error };
+      }
+      const locationIds = [...new Set(pracRows.flatMap((b) => (b.locationId ? [b.locationId] : [])))];
+      let locationIsPrimary = false;
+      for (const locationId of locationIds) {
+        const loc = await lockAndCheckLocation(tx, tenantId, locationId);
+        if (!loc.ok) return { kind: "error", error: loc.error };
+        locationIsPrimary = loc.isPrimary;
+      }
+
+      // Lo que queda debajo (solo lectura): los turnos vivos se avisan; las reservas en pasarela frenan.
+      const hit: DayLockAffected[] = [];
+      if (pracRows.length > 0) {
+        hit.push(
+          ...(await findAffectedBookings(tx, {
+            tenantId,
+            startsAt,
+            endsAt,
+            windows: pracRows.map((b) => ({ startsAt: b.startsAt, endsAt: b.endsAt })),
+            practitionerIds: forAll ? null : pracIds,
+            locationId: locationIds.length === 1 ? locationIds[0] : null,
+            locationIsPrimary,
+            now,
+          }))
+        );
+      }
+      for (const roomId of roomIds) {
+        hit.push(
+          ...(await findAffectedBookings(tx, {
+            tenantId,
+            startsAt,
+            endsAt,
+            windows: roomRows.filter((b) => b.roomId === roomId).map((b) => ({ startsAt: b.startsAt, endsAt: b.endsAt })),
+            practitionerIds: null,
+            locationId: null,
+            locationIsPrimary: false,
+            roomId,
+            now,
+          }))
+        );
+      }
+      const holds = hit.filter((b) => b.paymentHold != null).length;
+      if (holds > 0) {
+        return {
+          kind: "error",
+          error: `Hay ${holds} ${holds === 1 ? "reserva online pagándose" : "reservas online pagándose"} en ese horario: no lo restauramos para no anularlas. Creá el bloqueo de nuevo desde la agenda.`,
+        };
+      }
+
+      const ids = rows.map((b) => b.id);
+      const back = await tx.timeBlock.updateMany({
+        where: { tenantId, id: { in: ids }, deletedAt: ref.deletedAt },
+        data: { deletedAt: null, deletedByUserId: null },
+      });
+      if (back.count !== ids.length) throw new StaleRestore();
+      await auditArchiveInTx(tx, {
+        tenantId,
+        actorId: actor.userId,
+        kind: "timeBlock",
+        id: ref.id,
+        action: "restore",
+        payload: { count: ids.length, ...(ref.groupId ? { via: "group" as const, groupId: ref.groupId } : {}) },
+      });
+      return {
+        kind: "ok",
+        ids,
+        scope: availabilityScopeOf(
+          rows.map((b) => b.practitionerId),
+          roomRows[0]?.roomId ?? null
+        ),
+        startsAt,
+        endsAt,
+        overlapping: new Set(hit.map((b) => b.id)).size,
+      };
+    });
+  } catch (e) {
+    if (e instanceof ReadOnlyModeError) throw e;
+    if (e instanceof StaleRestore) {
+      return { ok: false, error: "Alguien lo cambió mientras mirabas. Volvé a abrir Archivados." };
+    }
+    logger.error("timeBlock.restore.failed", { err: e instanceof Error ? e.message : String(e) });
+    return { ok: false, error: "No pudimos restaurar el bloqueo." };
+  }
+  if (out.kind === "error") return { ok: false, error: out.error };
+
+  revalidatePath("/agenda");
+  // SV06b: restaurar vuelve a sacar esos slots (como crear el bloqueo).
+  await emitAvailability(tenantId, out.scope, out.startsAt, out.endsAt);
+  const notice = restoredOverlapNotice(out.overlapping);
+  return { ok: true, data: { restored: out.ids.length, ...(notice ? { notice } : {}) } };
+}
+
+/** El CAS de restaurar no tocó todas las filas (otra pestaña restauró una en el medio): se revierte la tx entera. */
+class StaleRestore extends Error {}

@@ -303,8 +303,9 @@ describe.skipIf(!RUN)("[CT-K2] «Co-titular»: lo del Titular salvo el principal
     expect((await suspendMember(w.pro2.membershipId)).ok).toBe(true);
     expect(await reactivateMember(w.pro2.membershipId)).toEqual({ ok: true, data: undefined });
     expect(await w.mem(w.pro2.userId)).toMatchObject({ disabledAt: null });
-    expect(await removeMember(w.sec.membershipId)).toEqual({ ok: true, data: undefined });
-    expect(await db.membership.count({ where: { id: w.sec.membershipId } })).toBe(0);
+    // BC4 (C-ARC11): «Quitar» archiva y devuelve ArchiveDone; la fila queda archivada.
+    expect(await removeMember(w.sec.membershipId)).toMatchObject({ ok: true, data: { kind: "membership", id: w.sec.membershipId } });
+    expect((await db.membership.findUniqueOrThrow({ where: { id: w.sec.membershipId } })).archivedAt).toBeInstanceOf(Date);
 
     // Cupo: el mismo que para el Titular (lleno → copy del plan, sin escribir). Los cupos a medida rigen solo en Libre
     // (`effectiveLimits`); el cupo se lee de `saasPlan` (readTenantSeatRowInTx).

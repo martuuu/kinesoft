@@ -150,7 +150,8 @@ describe.skipIf(!RUN)("[CF5-EXC] excepciones del día frente a reservas en pasar
     db.onlineCharge.findUniqueOrThrow({ where: { id }, select: { status: true, cancelReason: true, cancelledByUserId: true } });
   const exceptionsOfDay = () =>
     db.scheduleException.findMany({
-      where: { tenantId: T.tenantId, date: new Date(`${DAY}T00:00:00.000Z`) },
+      // BC4: solo las vivas (una archivada no tapa el día).
+      where: { tenantId: T.tenantId, date: new Date(`${DAY}T00:00:00.000Z`), archivedAt: null },
       select: { id: true, practitionerId: true, kind: true },
     });
   const slotBlockedAudits = () =>

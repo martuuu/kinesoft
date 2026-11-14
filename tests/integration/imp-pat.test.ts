@@ -3,7 +3,7 @@
  *
  * Contratos (literales de `wip-20/bc-design-imp.md`):
  *  - C-IMP1: «Toda consulta por DNI usa `patient_dni_norm(...)`. Un P2002 de cualquiera de los dos índices de DNI → «Ya
- *    existe un paciente con ese DNI en este consultorio (puede estar en Archivados).»»
+ *    existe un paciente con ese DNI en este consultorio.»» (enmendado por BC4/M35: sin «(puede estar en Archivados)»).
  *  - C-IMP7: «Asignar a…» masivo desde Pacientes: ≤ 200 ids, `tenant.sensitive`, `patient.reassign` por paciente. La
  *    auto-asignación al primer turno vale solo para importados en «Consultorio común»; una reasignación la apaga
  *    (trigger `Patient_import_guard`).
@@ -44,7 +44,7 @@ import {
 import { asUser } from "@/tests/helpers/actor";
 
 const RUN = process.env.INTEGRATION === "1";
-const DNI_COPY = "Ya existe un paciente con ese DNI en este consultorio (puede estar en Archivados).";
+const DNI_COPY = "Ya existe un paciente con ese DNI en este consultorio."; // BC4 (M35): C-IMP1 enmendado
 
 /** DNI sintético de 8 dígitos, distinto en cada llamada (no choca entre tests del mismo consultorio). */
 let dniSeq = 10_000_000 + Math.floor(Math.random() * 80_000_000);
