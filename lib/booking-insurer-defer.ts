@@ -6,6 +6,10 @@
  * `lib/copago.ts` ni `lib/bookings.ts` (serial): escritor del copago fuera de bookings, como el del webhook de MP
  * (`lib/booking-copago-internal.ts`).
  *
+ * BC3 · 4B (M33, C-4B): pasar a la OS escribe además la marca «A cargo de la OS» (`copagoInsurerAt/ById/Cents`) en el
+ * mismo UPDATE, y este módulo expone «Confirmar la OS con cuánto pagó» (`setBookingInsurerPaidAmount`,
+ * `getInsurerPaidProposal`), cuyo cuerpo vive en `lib/booking-insurer-paid.ts` (server-only).
+ *
  * Contrato (AGENTS.md §4): `getActor()` → zod → `runWithRls(tenantId, tx => …)` con `tenantId` a mano en cada WHERE
  * (en prod la conexión tiene BYPASSRLS: es la única barrera) → `Booking FOR UPDATE` → re-evaluar TODO dentro de la tx
  * con la fila bloqueada → `updateMany` con CAS por `updatedAt` → audit en la misma tx (o los dos, o ninguno).
@@ -25,12 +29,31 @@ import {
   COPAGO_PAYER_AUDIT,
   COPAGO_PAYER_COPY,
   canSetCopagoPayer,
+  copagoInsurerMarkWrite,
   copagoPayerBlock,
   copagoPayerWrite,
   type CopagoPayerBlock,
-  type CopagoPayerCoverage,
-  type CopagoPayerMoney,
 } from "@/lib/booking-insurer-defer-logic";
+import {
+  bookingMoneyInTx,
+  confirmInsurerPaidAmount,
+  coverageKindOf,
+  insurerCoverageInTx,
+  insurerPaidProposalInTx,
+  ownInsurerRef,
+  resolvedInsurerFeeCents,
+} from "@/lib/booking-insurer-paid";
+import {
+  INSURER_PAID_COPY,
+  INSURER_PAID_POLICY,
+  InsurerPaidInputSchema,
+  insurerDifferenceCents,
+  insurerExpectedCents,
+  type InsurerPaidErrorCode,
+  type InsurerPaidInput,
+  type InsurerPaidProposal,
+  type InsurerPaidResult,
+} from "@/lib/booking-insurer-paid-logic";
 import {
   CopagoPayerInputSchema,
   CopagoPayerKeySchema,
@@ -57,35 +80,10 @@ const ROW_SELECT = {
   programId: true,
   sessionId: true,
   pricedByPlan: true,
+  copagoInsurerCents: true,
 } as const;
 
 type Row = Prisma.BookingGetPayload<{ select: typeof ROW_SELECT }>;
-
-/**
- * La cobertura vigente (id mayor, como `resolvePatientBillingInTx`) y lo que la escalera necesita. `tenantId` a mano
- * en el paciente y en la fila del catálogo: una `Coverage` no tiene `tenantId` propio y la FK a `Insurer` saltea RLS.
- */
-async function coverageInTx(tx: DbClient, tenantId: string, patientId: string | null) {
-  if (!patientId) return null;
-  return tx.coverage.findFirst({
-    where: { patientId, patient: { tenantId } },
-    orderBy: { id: "desc" },
-    select: {
-      copagoCents: true,
-      insurerRef: { select: { tenantId: true, copagoCents: true, fixedFeeCents: true, isParticular: true } },
-    },
-  });
-}
-type CoverageRow = Awaited<ReturnType<typeof coverageInTx>>;
-
-function coverageKind(c: CoverageRow, tenantId: string): CopagoPayerCoverage {
-  if (!c) return { kind: "none" };
-  // Una fila del catálogo de OTRO consultorio (dato corrupto) cuenta como texto libre: falla cerrado con P2.
-  const ref = c.insurerRef && c.insurerRef.tenantId === tenantId ? c.insurerRef : null;
-  if (!ref) return { kind: "freeText" };
-  if (ref.isParticular) return { kind: "particular" };
-  return { kind: "insurer", feeCents: ref.fixedFeeCents };
-}
 
 /**
  * La escalera de `lib/copago.ts` SIN el override del turno (`bookingOverride: null`): lo que el turno cobraría si no
@@ -94,7 +92,7 @@ function coverageKind(c: CoverageRow, tenantId: string): CopagoPayerCoverage {
  */
 async function ladderCentsInTx(tx: DbClient, tenantId: string, row: Pick<Row, "patientId" | "practitionerId" | "serviceId">) {
   const [coverage, particularCopago, [service]] = await Promise.all([
-    coverageInTx(tx, tenantId, row.patientId),
+    insurerCoverageInTx(tx, tenantId, row.patientId),
     getParticularCopagoCents(tenantId, tx),
     tx.$queryRaw<{ priceCents: number; practitionerPriceCents: number | null }[]>`
       SELECT s."priceCents", ps."priceCents" AS "practitionerPriceCents"
@@ -103,7 +101,7 @@ async function ladderCentsInTx(tx: DbClient, tenantId: string, row: Pick<Row, "p
         ON ps."serviceId" = s."id" AND ps."practitionerId" = ${row.practitionerId} AND ps."tenantId" = ${tenantId}
       WHERE s."id" = ${row.serviceId} AND s."tenantId" = ${tenantId}`,
   ]);
-  const ref = coverage?.insurerRef && coverage.insurerRef.tenantId === tenantId ? coverage.insurerRef : null;
+  const ref = ownInsurerRef(coverage, tenantId);
   const ladderCents = resolveBookingCopagoCents({
     bookingOverride: null,
     coverageOverride: coverage?.copagoCents ?? null,
@@ -114,31 +112,7 @@ async function ladderCentsInTx(tx: DbClient, tenantId: string, row: Pick<Row, "p
     practitionerPriceCents: service?.practitionerPriceCents ?? null,
     insurerIsParticular: ref?.isParticular === true,
   });
-  return { ladderCents, coverage: coverageKind(coverage, tenantId) };
-}
-
-/**
- * Plata online o legada del turno, en UNA sentencia y DESPUÉS del `FOR UPDATE` (snapshot nuevo: ve lo que un webhook
- * que esperaba el mismo lock commiteó; molde de `toggleBilling`, `lib/bookings.ts`).
- * - `OnlineCharge` ACTIVE (link o turnero vivo), AUTHORIZED o PAID, propio o imputado a este turno (M26). Más amplio
- *   que el de `toggleBilling` a propósito: acá no hay un caso en que un cobro online vivo deba dejar pasar el cambio.
- * - asignaciones vivas de un pago del plan (M28).
- * - `Payment` legado con plata.
- */
-async function moneyInTx(tx: DbClient, tenantId: string, id: string): Promise<CopagoPayerMoney> {
-  const [m] = await tx.$queryRaw<{ legacyStatus: string | null; onlineCharge: boolean; planAllocatedCents: number }[]>`
-    SELECT
-      (SELECT p."status"::text FROM "Payment" p WHERE p."bookingId" = ${id}) AS "legacyStatus",
-      EXISTS (SELECT 1 FROM "OnlineCharge" c
-               WHERE c."tenantId" = ${tenantId} AND (c."bookingId" = ${id} OR c."imputedBookingId" = ${id})
-                 AND c."status" IN ('ACTIVE', 'AUTHORIZED', 'PAID')) AS "onlineCharge",
-      COALESCE((SELECT sum(a."cents") FROM "OnlineChargeAllocation" a
-                 WHERE a."tenantId" = ${tenantId} AND a."bookingId" = ${id} AND a."reversedAt" IS NULL), 0)::int AS "planAllocatedCents"`;
-  return {
-    legacyPayment: m.legacyStatus === "PAID" || m.legacyStatus === "AUTHORIZED" || m.legacyStatus === "REFUNDED",
-    onlineCharge: m.onlineCharge,
-    planAllocatedCents: m.planAllocatedCents,
-  };
+  return { ladderCents, coverage: coverageKindOf(coverage, tenantId) };
 }
 
 const fail = (code: CopagoPayerErrorCode, error: string) => ({ ok: false as const, error, code });
@@ -202,7 +176,7 @@ export async function setBookingCopagoPayer(
       });
       if (prior) {
         const copagoCents = row.copagoCents ?? (await ladderCentsInTx(tx, tenantId, row)).ladderCents;
-        return { kind: "ok" as const, updatedAt: row.updatedAt, copagoCents, replayed: true, row };
+        return { kind: "ok" as const, updatedAt: row.updatedAt, copagoCents, copagoInsurerCents: row.copagoInsurerCents, replayed: true, row };
       }
       if (+row.updatedAt !== +expected) return { kind: "stale" as const };
       // 4. Gate (P1): el de cobrar el turno, con la membresía leída en ESTA tx.
@@ -213,7 +187,7 @@ export async function setBookingCopagoPayer(
           : { kind: "forbidden" as const, code: "forbiddenRole" as const, error: COLLECT_COPY.roleCannotCollect };
       }
       // 5. Hechos con la fila bloqueada y decisión pura (la misma que usa la UI).
-      const [money, ladder] = await Promise.all([moneyInTx(tx, tenantId, id), ladderCentsInTx(tx, tenantId, row)]);
+      const [money, ladder] = await Promise.all([bookingMoneyInTx(tx, tenantId, id), ladderCentsInTx(tx, tenantId, row)]);
       const block = copagoPayerBlock(data.to, {
         status: row.status,
         paymentStatus: row.paymentStatus,
@@ -226,7 +200,16 @@ export async function setBookingCopagoPayer(
       });
       if (block) return { kind: "blocked" as const, block };
       // 6. Write con CAS por `updatedAt` + las precondiciones en el WHERE (defensa: con el lock no deberían fallar).
+      //    4B (M33, C-4B): en el MISMO UPDATE va la marca «A cargo de la OS» (cuándo, quién y el copago que regía) o,
+      //    al volver al paciente ANTES del pago de la OS, su limpieza; después del pago se conserva (D-4B-9).
+      const fromCents = row.copagoCents ?? ladder.ladderCents;
       const write = copagoPayerWrite(data);
+      const mark = copagoInsurerMarkWrite(data.to, {
+        at: new Date(),
+        byUserId: actor.userId ?? null,
+        fromCents,
+        insurerPaid: row.insurerPaidAt != null,
+      });
       const unpaid: PaymentStatus[] = ["UNPAID", "FAILED"];
       const upd = await tx.booking.updateMany({
         where: {
@@ -238,8 +221,10 @@ export async function setBookingCopagoPayer(
           sessionId: null,
           pricedByPlan: false,
           status: { notIn: ["CANCELLED", "NO_SHOW"] },
+          // La OS no se paga en el medio (con el lock no debería pasar): la marca se decidió con este valor.
+          insurerPaidAt: row.insurerPaidAt == null ? null : { not: null },
         },
-        data: write,
+        data: { ...write, ...mark },
       });
       if (upd.count === 0) return { kind: "stale" as const };
       // 7. Audit en la misma tx (PL-A, plata). Payload sin PHI: la clave, el override de antes (null = seguía la
@@ -253,13 +238,20 @@ export async function setBookingCopagoPayer(
         payload: {
           idempotencyKey: key.data,
           overrideCents: row.copagoCents,
-          fromCents: row.copagoCents ?? ladder.ladderCents,
+          fromCents,
           resolvedCents: ladder.ladderCents,
           toCents: write.copagoCents,
         },
       });
-      const after = await tx.booking.findFirst({ where: { id, tenantId }, select: { updatedAt: true } });
-      return { kind: "ok" as const, updatedAt: after!.updatedAt, copagoCents: write.copagoCents, replayed: false, row };
+      const after = await tx.booking.findFirst({ where: { id, tenantId }, select: { updatedAt: true, copagoInsurerCents: true } });
+      return {
+        kind: "ok" as const,
+        updatedAt: after!.updatedAt,
+        copagoCents: write.copagoCents,
+        copagoInsurerCents: after!.copagoInsurerCents,
+        replayed: false,
+        row,
+      };
     })
   );
 
@@ -282,13 +274,23 @@ export async function setBookingCopagoPayer(
       },
     ]);
   }
-  return { ok: true, data: { updatedAt: res.updatedAt.toISOString(), copagoCents: res.copagoCents, replayed: res.replayed } };
+  return {
+    ok: true,
+    data: {
+      updatedAt: res.updatedAt.toISOString(),
+      copagoCents: res.copagoCents,
+      copagoInsurerCents: res.copagoInsurerCents,
+      replayed: res.replayed,
+    },
+  };
 }
 
 /**
- * Valor inicial del monto de «Cobrar al paciente» (F2-U lo pide al abrir el campo). El copago que regía cuando se pasó
- * a la OS (`fromCents` del último `booking.copago.insurer_defer`) o, sin rastro (p. ej. una OS con copago 0 por
- * convenio), la escalera sin el override. Solo lectura; mismo gate que la action.
+ * Valor inicial del monto de «Cobrar al paciente» (F2-U lo pide al abrir el campo). Con la marca de 4B: la diferencia
+ * si la OS se confirmó con monto y pagó menos, o el copago que tomó la OS (`copagoInsurerCents`). Sin marca (turnos
+ * pasados antes de M33 que el backfill no marcó): el copago que regía cuando se pasó a la OS (`fromCents` del último
+ * `booking.copago.insurer_defer`) o, sin rastro (p. ej. una OS con copago 0 por convenio), la escalera sin el override.
+ * Solo lectura; mismo gate que la action.
  */
 export async function getCopagoPayerSuggestion(id: string): Promise<ActionResult<CopagoPayerSuggestion>> {
   const actor = await getActor();
@@ -297,12 +299,22 @@ export async function getCopagoPayerSuggestion(id: string): Promise<ActionResult
   const res = await runWithRls(tenantId, async (tx) => {
     const row = await tx.booking.findFirst({
       where: { id, tenantId },
-      select: { practitionerId: true, patientId: true, serviceId: true },
+      select: { practitionerId: true, patientId: true, serviceId: true, copagoInsurerCents: true, insurerPaidCents: true },
     });
     if (!row) return { kind: "notfound" as const };
     const caps = await actorCapsInTx(tx, actor);
     if (!canSetCopagoPayer(caps, actor.practitionerId, row.practitionerId)) {
       return { kind: "forbidden" as const, error: caps.has("billing.collectOwn") ? COLLECT_COPY.ownOnly : COLLECT_COPY.roleCannotCollect };
+    }
+    // 4B (M33): con la marca, la sugerencia sale de la fila. Si la OS ya se confirmó con monto y pagó menos, la
+    // diferencia (P4: arancel vigente + copago que tomó la OS − lo pagado); si no, el copago que tomó la OS.
+    if (row.copagoInsurerCents != null) {
+      if (row.insurerPaidCents != null) {
+        const fee = resolvedInsurerFeeCents(await insurerCoverageInTx(tx, tenantId, row.patientId), tenantId);
+        const d = insurerDifferenceCents(insurerExpectedCents({ feeCents: fee, copagoInsurerCents: row.copagoInsurerCents }), row.insurerPaidCents);
+        if (d >= INSURER_PAID_POLICY.minDifferenceCents) return { kind: "ok" as const, suggestedCents: d };
+      }
+      if (row.copagoInsurerCents > 0) return { kind: "ok" as const, suggestedCents: row.copagoInsurerCents };
     }
     const last = await tx.auditEvent.findFirst({
       where: { tenantId, entity: "Booking", entityId: id, action: COPAGO_PAYER_AUDIT.insurer },
@@ -317,4 +329,45 @@ export async function getCopagoPayerSuggestion(id: string): Promise<ActionResult
   if (res.kind === "notfound") return { ok: false, error: "Turno no encontrado." };
   if (res.kind === "forbidden") return { ok: false, error: res.error };
   return { ok: true, data: { suggestedCents: res.suggestedCents } };
+}
+
+/**
+ * BC3 · 4B (C-4B, D-4B-3/4/5): confirmar el pago de la obra social CON cuánto pagó. Escribe `insurerPaidAt` +
+ * `insurerPaidCents` y, si el modal mandó la diferencia tildada («Cobrar la diferencia al paciente ($D)», P3 b),
+ * `copagoCents = D` en el MISMO UPDATE. Gate `billing.manage` (D-4B-5, el mismo que el toggle viejo). La diferencia se
+ * recalcula con el turno bloqueado: si no es la que vio el modal → `differenceChanged`, sin escribir.
+ *
+ * - `expectedUpdatedAt`: la versión que ve Facturación (ISO). Distinta → `stale`.
+ * - `idempotencyKey`: UUID por apertura del modal; el reintento devuelve lo escrito con `replayed: true`.
+ * Desconfirmar sigue por `setBookingInsurerPaid(id, false)` (`lib/bookings.ts`), que limpia también el monto (D-4B-6).
+ */
+export async function setBookingInsurerPaidAmount(
+  id: string,
+  input: InsurerPaidInput,
+  expectedUpdatedAt: string,
+  idempotencyKey: string
+): Promise<InsurerPaidResult> {
+  const actor = await getActor();
+  const failPaid = (code: InsurerPaidErrorCode, error: string) => ({ ok: false as const, error, code });
+  const parsed = InsurerPaidInputSchema.safeParse(input);
+  if (!parsed.success) return failPaid("invalid", INSURER_PAID_COPY.amountInvalid);
+  const key = CopagoPayerKeySchema.safeParse(idempotencyKey);
+  const expected = typeof expectedUpdatedAt === "string" ? new Date(expectedUpdatedAt) : null;
+  if (!key.success || typeof id !== "string" || id.length === 0 || !expected || Number.isNaN(+expected)) {
+    return failPaid("invalid", INSURER_PAID_COPY.keyInvalid);
+  }
+  return confirmInsurerPaidAmount(actor, { id, input: parsed.data, expectedUpdatedAt: expected, idempotencyKey: key.data });
+}
+
+/**
+ * Lo que el modal de «Confirmar con monto» necesita al abrirse (solo lectura; gate `billing.manage`): arancel vigente,
+ * la marca de 4B, el sugerido (P4) y los hechos para calcular la diferencia por monto (`insurerDifferenceOffer`).
+ */
+export async function getInsurerPaidProposal(id: string): Promise<ActionResult<InsurerPaidProposal>> {
+  const actor = await getActor();
+  if (typeof id !== "string" || id.length === 0) return { ok: false, error: "Turno no encontrado." };
+  const res = await runWithRls(actor.tenantId, (tx) => insurerPaidProposalInTx(tx, actor, id));
+  if (res.kind === "notfound") return { ok: false, error: "Turno no encontrado." };
+  if (res.kind === "forbidden") return { ok: false, error: res.error };
+  return { ok: true, data: res.proposal };
 }

@@ -14,8 +14,9 @@
  * Por qué no un medio de pago `OBRA_SOCIAL` ni reusar `insurerPaidAt`/`paymentStatus`: §3B y §4A de la investigación
  * (marcaría PAID y entraría como plata cobrada en Caja, Ingresos y Facturación; FAILED/AUTHORIZED son de Mercado Pago).
  *
- * Lo que 3A NO da (Bloque C, M30 «4B»): la marca distinguible de «copago $0 por convenio», el monto real que pagó la
- * OS, la diferencia automática y el listado de pendientes de OS entre pacientes.
+ * Lo que 3A NO daba llegó con la 4B (BC3, M33): la marca distinguible de «copago $0 por convenio»
+ * (`copagoInsurerMarkWrite`), el monto real que pagó la OS y la diferencia automática (`lib/booking-insurer-paid-logic.ts`)
+ * y el listado de pendientes de OS (Reportes (d), REP+). 3A sigue escribiendo `copagoCents = 0`.
  */
 import type { PaymentStatus } from "@prisma/client";
 import { canCollectCopago, canConfirmInsurer, type Capability } from "@/lib/capabilities";
@@ -46,6 +47,12 @@ export const COPAGO_PAYER_POLICY = {
    * Pasar a la OS un turno que la OS ya pagó, no (no tiene sentido y escondería la deuda).
    */
   undeferAfterInsurerPaid: true as boolean,
+  /**
+   * 4B (M33, D-4B-9 / C-4B): «Cobrar al paciente» DESPUÉS del pago de la OS conserva la marca «A cargo de la OS»
+   * (`copagoInsurerAt/ById/Cents`): la OS se hizo cargo y pagó; lo que se le cobra al paciente es la diferencia. Antes
+   * del pago de la OS la limpia (el turno vuelve a ser del paciente). En `false` la limpia siempre.
+   */
+  keepInsurerMarkAfterInsurerPaid: true as boolean,
 } as const;
 
 /** Por qué no se puede (el server rechaza sin escribir; la UI no ofrece la opción). Orden = orden de evaluación. */
@@ -199,6 +206,24 @@ export function canSetCopagoPayer(
 /** Lo que se escribe en el turno: SOLO el copago (paymentStatus, medio, quién cobró y `copagoPaidAt` no se tocan). */
 export function copagoPayerWrite(input: { to: "insurer" } | { to: "patient"; amountCents: number }): { copagoCents: number } {
   return { copagoCents: input.to === "insurer" ? 0 : input.amountCents };
+}
+
+/**
+ * 4B (M33, C-4B): la marca «A cargo de la OS» que acompaña al copago en el MISMO `updateMany` con CAS.
+ * - `insurer`: cuándo, quién y el copago que regía (`fromCents`: el override del turno o la escalera; P4 = lo que la OS
+ *   tomó además del arancel). El CHECK `Booking_copago_insurer_check` exige los tres juntos (quién puede ser null: un
+ *   actor sin `userId`) y paciente en el turno (3A ya lo exige por la cobertura).
+ * - `patient` antes del pago de la OS: limpia la marca. Después (`insurerPaid`): la conserva (D-4B-9), salvo la política.
+ * Devuelve `{}` cuando no hay nada que escribir (el copago va igual).
+ */
+export function copagoInsurerMarkWrite(
+  to: "insurer" | "patient",
+  ctx: { at: Date; byUserId: string | null; fromCents: number; insurerPaid: boolean },
+  policy: Pick<typeof COPAGO_PAYER_POLICY, "keepInsurerMarkAfterInsurerPaid"> = COPAGO_PAYER_POLICY
+): { copagoInsurerAt?: Date | null; copagoInsurerById?: string | null; copagoInsurerCents?: number | null } {
+  if (to === "insurer") return { copagoInsurerAt: ctx.at, copagoInsurerById: ctx.byUserId, copagoInsurerCents: ctx.fromCents };
+  if (ctx.insurerPaid && policy.keepInsurerMarkAfterInsurerPaid) return {};
+  return { copagoInsurerAt: null, copagoInsurerById: null, copagoInsurerCents: null };
 }
 
 /** Acciones del audit (payload: ids y montos, sin PHI). */

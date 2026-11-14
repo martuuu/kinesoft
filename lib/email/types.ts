@@ -70,7 +70,10 @@ export type EmailKind =
   | "booking_reminder_patient" // recordatorio de 24 h (cron diario, G2)
   | "booking_day_reminder_patient" // aviso del mismo día (cron horario, G2)
   // PP (C-PP2, PP0-d): código de 6 a 8 números del portal, con la marca de la plataforma. El código nunca va en el asunto.
-  | "portal_code";
+  | "portal_code"
+  // BC3 (C-AUS8, AUS-MAIL): al PACIENTE, el cargo por ausencia (con o sin link de MP). Sin PHI: horario del turno, tipo
+  // del cargo y centavos; nunca servicio, profesional, diagnóstico ni nombre.
+  | "booking_fee_patient";
 
 /**
  * Por dónde salió (o no) un mail:

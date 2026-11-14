@@ -14,6 +14,7 @@
  *   - Ningún DTO lleva título, descripción ni notas de turno, ni nada de HC (C-REP3).
  */
 import type { DayKey, Dow } from "@/lib/availability/types";
+import type { CancelSource } from "@/lib/booking-close-logic";
 import type { MethodTotal, SourceCents } from "@/lib/caja-types";
 import type { Capability } from "@/lib/capabilities";
 import type { RevenueScope } from "@/lib/dashboard-revenue";
@@ -207,6 +208,12 @@ export type ReportMoneyBlock = {
   byPractitioner: ReportMoneyPractitionerRow[];
   series: ReportSeriesPoint[];
   granularity: ReportSeriesGranularity;
+  /**
+   * BC3 · Reportes+ (C-REP+ (a)): la plata de los cargos por ausencia del período, como DESGLOSE (ya está adentro de
+   * las líneas: a mano en «Cobrado en el consultorio», MP en «Pagos online»; lo cubierto por la seña ya contó como seña).
+   * Opcional hasta que REP+S (W3) lo cargue; después siempre viene.
+   */
+  fees?: ReportFeeMoney;
 };
 
 // (b) Turnos y ausentismo ─────────────────────────────────────────────────────
@@ -240,6 +247,10 @@ export type ReportBookingsPractitionerRow = {
   counts: ReportOutcomeCounts;
   absencePct: number | null;
   occupancyPct: number | null;
+  /** BC3 · Reportes+ (C-REP+ (b)): tardías del período de este profesional (opcional hasta REP+S, W3). */
+  lateCancels?: ReportLateCancelCounts;
+  /** BC3 · Reportes+: conteos de cargos del período (fila = `BookingFee.practitionerId`; opcional hasta REP+S, W3). */
+  fees?: ReportFeeCounts;
 };
 
 export type ReportAbsenceRankingRow = {
@@ -266,6 +277,10 @@ export type ReportBookingsBlock = {
   absenceRanking: ReportAbsenceRankingRow[];
   series: ReportSeriesPoint[];
   granularity: ReportSeriesGranularity;
+  /** BC3 · Reportes+ (C-REP+ (b)): cancelaciones tardías + la leyenda «Se registran desde» (opcional hasta REP+S, W3). */
+  lateCancels?: ReportLateCancels;
+  /** BC3 · Reportes+: cargos generados / cobrados / perdonados del período, solo conteos (opcional hasta REP+S, W3). */
+  fees?: ReportFeeCounts;
 };
 
 // (c) Pacientes ───────────────────────────────────────────────────────────────
@@ -317,8 +332,13 @@ export type ReportInsurerPendingRow = {
   insurerName: string;
   monthKey: string;
   sessions: number;
-  /** sesiones × `fixedFeeCents`; null sin montos o sin arancel cargado. */
+  /**
+   * sesiones × `fixedFeeCents` (+ `copagoInsurerCents` desde 4B, `insurerPendingCents`); null sin montos o sin arancel
+   * cargado.
+   */
   cents: number | null;
+  /** BC3 · 4B (C-4B/P4): Σ del copago que tomó la OS, ya incluido en `cents`; null sin montos (opcional hasta REP+S, W3). */
+  copagoInsurerCents?: number | null;
 };
 
 export type ReportReceivablesBlock = {
@@ -328,4 +348,74 @@ export type ReportReceivablesBlock = {
   copagosTotal: { count: number; cents: number | null };
   insurer: ReportInsurerPendingRow[];
   insurerTotal: { sessions: number; cents: number | null };
+  /** BC3 · Reportes+ (C-REP+ (d)): cargos por ausencia pendientes por antigüedad (opcional hasta REP+S, W3). */
+  fees?: ReportFeePending;
 };
+
+// ─── BC3 · Reportes+ (C-REP+, ADR-048): tardías y cargos por ausencia ────────
+// Puro y client-safe como todo el archivo. Las constantes de texto van sueltas (no en un objeto) para que la barra de
+// filtros no las arrastre al bundle si no las usa (`/reportes` ≤ 141 kB).
+
+/** Fuentes de cierre que NO son una cancelación (C-REP+ (b)): candado/bloqueo, plan, archivo y reserva vencida. */
+// INT-W1: `satisfies` ata los literales a `CancelSource` de AUS-K (`SYSTEM_CANCEL_SOURCES` / `FEE_CAPABLE_CANCEL_SOURCES`).
+export const REPORT_LATE_CANCEL_EXCLUDED_SOURCES = ["BLOCK", "PLAN", "ARCHIVE", "HOLD_LAPSED"] as const satisfies readonly CancelSource[];
+/** Fuentes del paciente (portal y link de gestión). Las demás que cuentan (STAFF, UNKNOWN) son del consultorio (D-AUS-21). */
+export const REPORT_PATIENT_CANCEL_SOURCES = ["PATIENT_PORTAL", "PATIENT_LINK"] as const satisfies readonly CancelSource[];
+
+/** Tardías: total y quién canceló (`byPatient + byClinic = total`). */
+export type ReportLateCancelCounts = { total: number; byPatient: number; byClinic: number };
+
+/**
+ * Desde cuándo hay rastro de cierre (M33 no tiene backfill: «las tardías se cuentan desde el deploy»):
+ *   - `full`: el período empieza el día del primer rastro o después: los números son completos;
+ *   - `partial`: el período empieza antes: la UI muestra la leyenda «Se registran desde <fecha>»;
+ *   - `none`: el período termina antes del primer rastro: la UI muestra «—» y la leyenda, nunca un «0» que mentiría.
+ */
+export type ReportLateCancelCoverage = "full" | "partial" | "none";
+
+export type ReportLateCancels = {
+  current: ReportLateCancelCounts;
+  previous: ReportLateCancelCounts;
+  /** Día AR del primer `cancelledAt` del consultorio; hoy si todavía no hay ninguno (D-AUS-20). */
+  sinceKey: DayKey;
+  coverage: ReportLateCancelCoverage;
+  previousCoverage: ReportLateCancelCoverage;
+};
+
+export const REPORT_LATE_CANCELS_LABEL = "Cancelaciones tardías";
+
+/** Eventos de un cargo en el período (C-REP+): generado (`createdAt`), cobrado (`paidAt`, hoy PAID), perdonado (`waivedAt`). */
+export const REPORT_FEE_EVENTS = ["generated", "paid", "waived"] as const;
+export type ReportFeeEvent = (typeof REPORT_FEE_EVENTS)[number];
+export type ReportFeeCounts = Record<ReportFeeEvent, number>;
+export const REPORT_FEE_EVENT_LABELS: Record<ReportFeeEvent, string> = {
+  generated: "Cargos generados",
+  paid: "Cargos cobrados",
+  waived: "Cargos perdonados",
+};
+
+export type ReportFeeMoneyEntry = { count: number; cents: number };
+
+/**
+ * (a) Cargos del período en plata. `collectedManual` y `collectedOnline` son plata nueva (ya adentro de las líneas de
+ * Caja); `collectedDeposit` es lo que se descontó de lo pagado de antemano (0 plata nueva, C-AUS5).
+ */
+export type ReportFeeMoney = {
+  generated: ReportFeeMoneyEntry;
+  collectedManual: ReportFeeMoneyEntry;
+  collectedOnline: ReportFeeMoneyEntry;
+  collectedDeposit: ReportFeeMoneyEntry;
+  waived: ReportFeeMoneyEntry;
+};
+export const REPORT_FEE_COLLECTED_LABELS = {
+  collectedManual: "A mano",
+  collectedOnline: "Por Mercado Pago",
+  collectedDeposit: "Con la seña",
+} as const;
+
+/** (d) Cargos pendientes por antigüedad (los 4 tramos de los copagos); `cents` null = sin montos (Secretaria, soporte). */
+export type ReportFeePending = {
+  rows: ReportAgingRow[];
+  total: { count: number; cents: number | null };
+};
+export const REPORT_FEE_PENDING_LABEL = "Cargos por ausencia pendientes";

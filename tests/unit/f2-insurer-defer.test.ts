@@ -109,7 +109,13 @@ describe("[F2-1] elegibilidad de «Lo paga la obra social»", () => {
   });
 
   it("[F2-1] defaults P1-P3 fijados (cambiarlos es una decisión de Martin, no un refactor)", () => {
-    expect(COPAGO_PAYER_POLICY).toEqual({ gate: "collect", requireInsurerFee: true, undeferAfterInsurerPaid: true });
+    // BC3 4B (M33): + D-4B-9, volver al paciente después del pago de la OS conserva la marca «A cargo de la OS».
+    expect(COPAGO_PAYER_POLICY).toEqual({
+      gate: "collect",
+      requireInsurerFee: true,
+      undeferAfterInsurerPaid: true,
+      keepInsurerMarkAfterInsurerPaid: true,
+    });
   });
 
   it("[F2-1] P2 en (b/c): sin exigir arancel, texto libre y arancel 0 pasan; Particular y sin cobertura no", () => {

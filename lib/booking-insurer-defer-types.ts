@@ -55,6 +55,11 @@ export type CopagoPayerOk = {
   updatedAt: string;
   /** El copago del turno que quedó escrito: 0 (a cargo de la OS) o el monto del reverso. */
   copagoCents: number;
+  /**
+   * 4B (M33): la marca «A cargo de la OS» después del write: el copago que tomó la OS, o null si no está marcado
+   * (se volvió al paciente antes del pago de la OS). Opcional en el tipo para los parches de fila viejos.
+   */
+  copagoInsurerCents?: number | null;
   /** true = la misma `idempotencyKey` ya se había aplicado (doble envío): no se escribió nada. */
   replayed: boolean;
 };
@@ -64,9 +69,9 @@ export type CopagoPayerResult = { ok: true; data: CopagoPayerOk } | { ok: false;
 /** Sugerencia del monto del reverso (`getCopagoPayerSuggestion`). */
 export type CopagoPayerSuggestion = {
   /**
-   * El copago que tenía el turno antes de pasarlo a la OS (audit de la última vez) o, si no hay rastro, la escalera de
-   * `lib/copago.ts` sin el override del turno. Es solo el valor inicial del campo: la recepción carga lo que corresponda
-   * (P3 = a: la diferencia contra lo que pagó la OS no se calcula sola, no hay dónde guardarlo sin migración).
+   * 4B (M33): con la marca, la diferencia si la OS se confirmó con monto y pagó menos, o el copago que tomó la OS. Sin
+   * marca: el copago que tenía el turno antes de pasarlo a la OS (audit de la última vez) o, si no hay rastro, la
+   * escalera de `lib/copago.ts` sin el override del turno. Es solo el valor inicial del campo.
    */
   suggestedCents: number;
 };

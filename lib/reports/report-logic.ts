@@ -8,12 +8,20 @@
  * proyecta lo que ellas devuelven. Tests: `tests/unit/rep-logic.test.ts`.
  */
 import type { DayKey, Dow } from "@/lib/availability/types";
-import { dayKeyDiff, dayKeyRange } from "@/lib/availability/day";
+import { dayKeyDiff, dayKeyRange, isDayKey } from "@/lib/availability/day";
 import {
+  REPORT_AGING_BUCKETS,
   REPORT_AGING_MAX_DAYS,
+  REPORT_FEE_EVENTS,
   REPORT_WEEKDAY_ORDER,
   type ReportAgingBucket,
   type ReportComparison,
+  type ReportFeeCounts,
+  type ReportFeeMoney,
+  type ReportFeeMoneyEntry,
+  type ReportFeePending,
+  type ReportLateCancelCounts,
+  type ReportLateCancelCoverage,
   type ReportOpsScope,
   type ReportOutcome,
   type ReportOutcomeCounts,
@@ -172,4 +180,130 @@ export function projectRowsForScope<T extends { practitionerId: string }>(
     case "own":
       return rows.filter((r) => r.practitionerId === scope.practitionerId);
   }
+}
+
+// ─── BC3 · Reportes+ (C-REP+, ADR-048): tardías y cargos por ausencia ────────
+// La SQL está en `lib/reports/report-fees-sql.ts` (server-only); acá solo se proyecta lo que devuelve. Tests:
+// `tests/unit/rep-plus-logic.test.ts` ([REP+2k], [REP+4k]).
+
+/**
+ * Día AR desde el que hay rastro de cierre (D-AUS-20): el que devuelve `reportCancelTrailSinceKeySql`, o HOY si todavía
+ * no hay ninguno (o si el dato no es un día válido o cae después de hoy: nunca una leyenda «desde» en el futuro).
+ */
+export function lateCancelSinceKey(sinceKey: string | null, todayKey: DayKey): DayKey {
+  if (sinceKey == null || !isDayKey(sinceKey) || sinceKey > todayKey) return todayKey;
+  return sinceKey as DayKey;
+}
+
+/** «Se registran desde dd/mm/aaaa» (sin `toLocale*`: no depende del ICU ni del TZ del proceso). */
+export function lateCancelSinceLabel(sinceKey: DayKey): string {
+  return `Se registran desde ${sinceKey.slice(8, 10)}/${sinceKey.slice(5, 7)}/${sinceKey.slice(0, 4)}`;
+}
+
+/** ¿Las tardías del tramo están completas? Ver `ReportLateCancelCoverage`. */
+export function lateCancelCoverage(sinceKey: DayKey, span: { fromKey: string; toKey: string }): ReportLateCancelCoverage {
+  if (span.toKey < sinceKey) return "none";
+  return span.fromKey < sinceKey ? "partial" : "full";
+}
+
+export function emptyLateCancelCounts(): ReportLateCancelCounts {
+  return { total: 0, byPatient: 0, byClinic: 0 };
+}
+
+/**
+ * Suma las tardías de una fila del agregado (`COUNT(*) FILTER (WHERE late)` y `… WHERE late AND byPatient`). Lo que no
+ * es del paciente es del consultorio (STAFF y UNKNOWN, D-AUS-21). Un dato roto (más del paciente que el total) se
+ * recorta: nunca un negativo. Devuelve un objeto nuevo.
+ */
+export function addLateCancels(c: ReportLateCancelCounts, late: number, latePatient: number): ReportLateCancelCounts {
+  const total = Math.max(0, late);
+  const byPatient = Math.min(Math.max(0, latePatient), total);
+  return { total: c.total + total, byPatient: c.byPatient + byPatient, byClinic: c.byClinic + total - byPatient };
+}
+
+export function emptyFeeCounts(): ReportFeeCounts {
+  return { generated: 0, paid: 0, waived: 0 };
+}
+
+/** Suma un evento de la rama de cargos del agregado (`reportFeeEventsSql`); uno desconocido no cuenta. Objeto nuevo. */
+export function addFeeEvent(c: ReportFeeCounts, event: string | null, n = 1): ReportFeeCounts {
+  if (event == null || !(REPORT_FEE_EVENTS as readonly string[]).includes(event)) return c;
+  const k = event as keyof ReportFeeCounts;
+  return { ...c, [k]: c[k] + n };
+}
+
+/** Entero ≥ 0 desde lo que mande el driver (número, string de un `bigint`); cualquier otra cosa → 0. */
+function nonNegInt(v: unknown): number {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
+  return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+}
+
+/**
+ * La columna `json` de `reportFeeMoneyJsonSql` → `ReportFeeMoney`. Acepta el objeto ya parseado o el texto JSON; sin
+ * columna (o rota) → todo en 0. Los centavos llegan como número (o string si el driver deja el `bigint` como texto).
+ */
+export function feeMoneyFromJson(raw: unknown): ReportFeeMoney {
+  let o: Record<string, unknown> = {};
+  if (typeof raw === "string") {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") o = parsed as Record<string, unknown>;
+    } catch {
+      o = {};
+    }
+  } else if (raw && typeof raw === "object") {
+    o = raw as Record<string, unknown>;
+  }
+  const entry = (prefix: string): ReportFeeMoneyEntry => ({
+    count: nonNegInt(o[`${prefix}Count`]),
+    cents: nonNegInt(o[`${prefix}Cents`]),
+  });
+  return {
+    generated: entry("generated"),
+    collectedManual: entry("manual"),
+    collectedOnline: entry("online"),
+    collectedDeposit: entry("deposit"),
+    waived: entry("waived"),
+  };
+}
+
+/**
+ * (d) Cargos pendientes por antigüedad desde las filas de `reportFeePendingSql` (`{ dayKey, n, cents }` por día AR de
+ * `createdAt`): los 4 tramos de los copagos, siempre y en orden, con el mismo corte (`agingBucketOf`: lo futuro y lo de
+ * más de 12 meses no entra). Sin montos (Secretaria, soporte) → todos los `cents` null (`receivablesAmount`).
+ */
+export function feeAgingRows(
+  rows: ReadonlyArray<{ dayKey: string; n: number | string; cents: number | string | bigint }>,
+  todayKey: DayKey,
+  scope: ReportReceivablesScope
+): ReportFeePending {
+  const acc = new Map<ReportAgingBucket, { count: number; cents: number }>(
+    REPORT_AGING_BUCKETS.map((b) => [b, { count: 0, cents: 0 }])
+  );
+  for (const r of rows) {
+    if (!isDayKey(r.dayKey)) continue;
+    const bucket = agingBucketOf(r.dayKey as DayKey, todayKey);
+    if (!bucket) continue;
+    const cur = acc.get(bucket)!;
+    cur.count += nonNegInt(r.n);
+    cur.cents += nonNegInt(typeof r.cents === "bigint" ? r.cents.toString() : r.cents);
+  }
+  let count = 0;
+  let cents = 0;
+  const out = REPORT_AGING_BUCKETS.map((bucket) => {
+    const a = acc.get(bucket)!;
+    count += a.count;
+    cents += a.cents;
+    return { bucket, count: a.count, cents: receivablesAmount(scope, a.cents) };
+  });
+  return { rows: out, total: { count, cents: receivablesAmount(scope, cents) } };
+}
+
+/**
+ * «Pendiente de la OS» de una fila (OS × mes) con 4B (C-4B/P4, C-REP+ (d)): sesiones × arancel + Σ `copagoInsurerCents`
+ * (el copago que tomó la OS). Arancel 0 = «sin arancel cargado» → null, como hoy: no se inventa un monto a medias.
+ */
+export function insurerPendingCents(sessions: number, feeCents: number, copagoInsurerCents: number | null): number | null {
+  if (!(feeCents > 0)) return null;
+  return sessions * feeCents + (copagoInsurerCents ?? 0);
 }
