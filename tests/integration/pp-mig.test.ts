@@ -258,6 +258,8 @@ describe.skipIf(!RUN)("M27 pp_portal_paciente", () => {
       billingTaxCondition: "text YES",
       termsVersion: "text YES",
       termsAcceptedAt: "timestamp YES",
+      // BC4 M34 (bc_archivados, ARC-MIG): la cuenta del portal se archiva (C-ARC8; la fija [ARC-MIG1]).
+      archivedAt: "timestamp YES",
       createdAt: "timestamp NO CURRENT_TIMESTAMP",
       updatedAt: "timestamp NO",
     });
@@ -273,6 +275,8 @@ describe.skipIf(!RUN)("M27 pp_portal_paciente", () => {
       notes: "text YES",
       isPrimary: "bool NO false",
       archivedAt: "timestamp YES",
+      // BC4 M34 (ARC-MIG): user | account, con su CHECK (restaurar la cuenta devuelve solo lo que archivó la cuenta).
+      archivedReason: "text YES",
       createdAt: "timestamp NO CURRENT_TIMESTAMP",
       updatedAt: "timestamp NO",
     });

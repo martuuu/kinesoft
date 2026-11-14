@@ -309,6 +309,11 @@ model UserProfile {
   // y UserProfile_photo_check (las dos o ninguna). UserProfile no tiene RLS: el userId SIEMPRE de la sesión.
   photoStorageKey     String?
   photoUpdatedAt      DateTime?
+  // BC4 M34 (C-ARC8, D-ARC-14): la cuenta del portal se archiva («Eliminar mi cuenta» = portal_self; Plataforma =
+  // platform) y la restaura solo Plataforma. Archivada ⇒ deshabilitada (CHECK UserProfile_archived_check, con
+  // COALESCE: sin motivo no entra; drift aceptado). El email sigue siendo único TOTAL (D-ARC-16).
+  archivedAt     DateTime?
+  archivedReason String?   // portal_self | platform
   createdAt    DateTime      @default(now())
 
   memberships  Membership[]
@@ -388,6 +393,8 @@ model PatientUserProfile {
   billingTaxCondition String?   // CONSUMIDOR_FINAL | MONOTRIBUTO | RESPONSABLE_INSCRIPTO | EXENTO (CHECK en la base)
   termsVersion        String?
   termsAcceptedAt     DateTime?
+  // BC4 M34 (C-ARC8): se archiva con la cuenta (archivePatientAccount) y vuelve con restorePatientAccount.
+  archivedAt          DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -416,6 +423,9 @@ model PatientUserAddress {
   notes        String?
   isPrimary    Boolean   @default(false)
   archivedAt   DateTime?
+  // BC4 M34 (C-ARC8): user = lo archivó el paciente («Quitar»); account = lo archivó «Eliminar mi cuenta» (restaurar la
+  // cuenta devuelve solo esos). CHECK PatientUserAddress_archivedReason_check: motivo ⇒ archivado (drift aceptado).
+  archivedReason String?   // user | account
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -515,6 +525,11 @@ model Membership {
   // (ADMIN, Secretaria, o transferirle la titularidad) tiene que escribir grantCoOwner = false en la MISMA escritura o
   // rebota con 23514. Drift aceptado.
   grantCoOwner   Boolean @default(false)
+  // BC4 M34 (C-ARC11): «Quitar del equipo» = archivar. Archivada ⇒ disabledAt (CHECK Membership_archived_check, drift
+  // aceptado): cupos, custodia, acceso y reserva ya miran disabledAt. El único (userId, tenantId) queda TOTAL: reinvitar
+  // reusa la fila y limpia archivedAt / archivedByUserId en el MISMO update.
+  archivedAt       DateTime?
+  archivedByUserId String?   // sin FK: rastro
 
   user   UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
   tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -724,6 +739,12 @@ model Patient {
   externalId               String?
   autoAssignOnFirstBooking Boolean  @default(false)
   archivedReason           String?
+  // BC4 M34 (bc_archivados, ADR-050): quién archivó (rastro sin FK) y el desvínculo de la cuenta del portal CON rastro
+  // («Eliminar mi cuenta» o archivar la ficha): juntos o ninguno (CHECK Patient_portal_unlinked_check, drift aceptado).
+  // Plataforma re-vincula al restaurar la CUENTA (restorePatientAccount); restaurar la FICHA no re-vincula (C-ARC8).
+  archivedByUserId         String?
+  portalUnlinkedUserId     String?
+  portalUnlinkedAt         DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -759,14 +780,16 @@ model Patient {
   // Uniqueness within a tenant. On PostgreSQL a composite UNIQUE treats
   // NULLs as distinct, so this enforces "no duplicate VALUE" while still
   // allowing many patients with no DNI:
-  //   - documentId (DNI): crudo, único también entre archivados (D-IMP-5: hacerlo parcial es de BC4 Archivados).
+  //   - documentId (DNI): el crudo es PARCIAL `Patient_tenantId_documentId_live_key` (tenantId, documentId) WHERE
+  //     archivedAt IS NULL desde M35 (D-IMP-5, BC4), como el normalizado; un archivado libera el DNI; restaurar con un
+  //     vivo del mismo DNI → 23505. Ya no se modela con @@unique (Prisma no expresa WHERE; drift aceptado, ver «BC4
+  //     M34/M35: DRIFT ACEPTADO» al final): buscar por DNI con findFirst + archivedAt: null, nunca `tenantId_documentId`.
   //     BC1 M30 (C-IMP1) suma en la base el único NORMALIZADO Patient_tenantId_documentIdNorm_key =
   //     (tenantId, patient_dni_norm(documentId)) WHERE archivedAt IS NULL («30.123.456» = «30123456»): índice de
   //     expresión, no se modela (drift aceptado). Toda consulta por DNI usa patient_dni_norm(...); un P2002 de
-  //     cualquiera de los dos → «Ya existe un paciente con ese DNI en este consultorio (puede estar en Archivados).»
+  //     cualquiera de los dos → el copy de C-IMP1 (BC4 lo enmienda: sin «puede estar en Archivados», C-ARC5).
   //   - email / phone: BC1 M30 (decisión 3 de Martin, C-IMP8) ya NO son únicos — familias que comparten contacto.
   //     Índices comunes para buscar. El email único global es el de la CUENTA (UserProfile.email).
-  @@unique([tenantId, documentId])
   @@index([tenantId, email])
   @@index([tenantId, phone])
   // Planes M1: una ficha por (consultorio, cuenta del portal) — PD-14.
@@ -838,6 +861,10 @@ model PatientFile {
   // autor: lo ve solo el export completo hasta una custodia (PA-13). Backfill G1: quien subió, si atiende o se fue; si no,
   // el profesional a cargo (si atiende o se fue); si no, NULL.
   authorPractitionerId String?
+  // BC4 M34 (C-ARC9): archivar NO toca el bucket (el objeto queda; sin URL firmada hasta restaurar). Los grants quedan
+  // vivos pero invisibles mientras esté archivado (D-ARC-5).
+  archivedAt           DateTime?
+  archivedByUserId     String?
 
   patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
   author  Practitioner? @relation("PatientFileAuthor", fields: [authorPractitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "PatientFile_author_tenant_fkey")
@@ -996,6 +1023,10 @@ model Insurer {
   // El Insurer sigue siendo del tenant (precio/copago propios); `payerId` solo
   // dice "es esta obra social". Null = sin vincular (no hay auto-link).
   payerId       String?
+  // BC4 M34 (C-ARC4, D-ARC-8): archivada ⇒ inactiva y no «Particular» (CHECK Insurer_archived_check, drift aceptado).
+  // Las `active = false` de antes siguen «Inactivas» (sin backfill).
+  archivedAt       DateTime?
+  archivedByUserId String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -1004,7 +1035,9 @@ model Insurer {
   coverages Coverage[]
   practitionerPayers PractitionerPayer[]
 
-  @@unique([tenantId, name])
+  // BC4 M35: el nombre es único entre las NO archivadas: parcial Insurer_tenantId_name_live_key (tenantId, name) WHERE
+  // archivedAt IS NULL (drift aceptado; ya no hay @@unique ni `tenantId_name`). Restaurar con una viva del mismo nombre →
+  // 23505 → copy de C-ARC5. `createManyAndReturn({ skipDuplicates })` (ON CONFLICT DO NOTHING sin destino) lo respeta.
   @@index([tenantId])
   @@index([tenantId, payerId])
 }
@@ -1654,6 +1687,9 @@ model Condition {
   //   via the extras picker.
   tenantId         String?
   createdById      String?
+  // BC4 M34: solo la PROPIA se archiva (CHECK Condition_archived_check: archivedAt ⇒ tenantId; drift aceptado).
+  archivedAt       DateTime?
+  archivedByUserId String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt @default(now())
 
@@ -1727,6 +1763,7 @@ model Exercise {
   // Soft-delete: archived exercises drop out of catalog browse but stay
   // referenceable by historical SessionExercise / ConditionExerciseLink rows.
   archivedAt   DateTime?
+  archivedByUserId String? // BC4 M34: quién archivó (rastro sin FK)
   createdAt    DateTime @default(now())
   // F1 M31 (bc_ejercicios): versión para el lock optimista de «Editar» un propio (REQ3 mínimo, §A.5; CAS de EJ-EX).
   // NOT NULL DEFAULT CURRENT_TIMESTAMP en la base (las filas viejas quedaron con la hora del ALTER); sin el @default acá,
@@ -1874,6 +1911,7 @@ model PlanTemplate {
   totalPriceCents      Int?
   notes                String?
   archivedAt           DateTime?
+  archivedByUserId     String? // BC4 M34: quién archivó (rastro sin FK)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -2398,6 +2436,7 @@ model TenantDiagnosis {
   searchText      String
   createdByUserId String? // sin FK: rastro para «editar el propio» (FC-D22)
   archivedAt      DateTime?
+  archivedByUserId String? // BC4 M34: quién archivó (rastro sin FK)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -2504,6 +2543,10 @@ model Service {
   // mismo servicio se pisaban y ganaba el último guardado). El `@default(now())` replica el DEFAULT CURRENT_TIMESTAMP
   // de la base: sin él, `migrate diff` vería drift. Las filas previas a M25 quedaron con la hora del ALTER.
   updatedAt      DateTime @default(now()) @updatedAt
+  // BC4 M34 (C-ARC4 c, D-ARC-7): archivado aunque esté en uso. Los turnos y planes viejos lo siguen mostrando
+  // (`agenda-page-loader` carga todos y marca `archived`); toda alta y el turnero lo rechazan.
+  archivedAt       DateTime?
+  archivedByUserId String?
 
   tenant       Tenant        @relation(fields: [tenantId], references: [id])
   practitioner Practitioner? @relation(fields: [practitionerId], references: [id])
@@ -2626,6 +2669,11 @@ model Booking {
   copagoInsurerById  String?
   copagoInsurerCents Int?
   insurerPaidCents   Int?
+  // BC4 M34 (C-ARC10): archivado ⇒ CANCELLED (CHECK Booking_archived_check, validado en M35; drift aceptado). Lo excluye
+  // la visibilidad (`lib/booking-visibility.ts`); nunca lo escribas fuera de `archiveBookingInTx`/`restoreBookingInTx`.
+  // Sin índice propio (D-ARC-21): la lista de archivados usa Booking_tenantId_scheduledFor_idx.
+  archivedAt         DateTime?
+  archivedByUserId   String?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -3601,8 +3649,10 @@ enum ScheduleExceptionKind {
 
 // Excepción de un día puntual. `practitionerId` null = todo el consultorio.
 // `ranges` = [{startMin,endMin,locationId}] (validado con zod al escribir;
-// CHECK en SQL: CUSTOM_HOURS exige ranges). Únicos parciales en SQL: uno por
-// (practitionerId, date) y uno por (tenantId, date) entre las de consultorio.
+// CHECK en SQL: CUSTOM_HOURS exige ranges). Únicos parciales VIVOS en SQL (BC4 M35, drift
+// aceptado): ScheduleException_practitionerId_date_live_key = una viva por (practitionerId, date) y
+// ScheduleException_tenantId_date_tenantwide_live_key = una viva por (tenantId, date) entre las de
+// consultorio, los dos WHERE archivedAt IS NULL (una archivada no ocupa el día; restaurar con otra viva → 23505).
 model ScheduleException {
   id             String                @id @default(cuid())
   tenantId       String
@@ -3614,6 +3664,9 @@ model ScheduleException {
   // UserProfile.id de quien la cargó. Sin FK a propósito: es autoría, no
   // pertenencia (no debe impedir borrar un usuario ni cascadear).
   createdById    String
+  // BC4 M34: archivar en vez de borrar (restaurar solo si la fecha es ≥ hoy AR y no hay otra viva, D-ARC-10).
+  archivedAt       DateTime?
+  archivedByUserId String?
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
 
@@ -3645,6 +3698,7 @@ model TimeBlock {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   deletedAt      DateTime?
+  deletedByUserId String? // BC4 M34: quién lo quitó (rastro sin FK; restaurar limpia los dos)
 
   tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   practitioner Practitioner? @relation(fields: [practitionerId], references: [id], onDelete: Cascade)
@@ -4368,3 +4422,19 @@ model BookingFee {
 //       "BookingFee_{guard,no_truncate}".
 //   • PractitionerBookingPolicy: CHECKs PractitionerBookingPolicy_{windows,deposit}_check.
 //   • RLS ENABLE + FORCE de las 3 tablas nuevas y sus policies <Tabla>_tenant_isolation.
+
+// BC4 M34/M35: DRIFT ACEPTADO (NO borrar si `migrate diff` / `migrate dev` lo propone; migrate dev prohibido, AGENTS §4.3).
+// «Archivados» (ADR-050): en la app nada se elimina en forma definitiva.
+//   • M34, los 7 CHECK «archivado ⇒ apagado» (C-ARC4): Patient_portal_unlinked_check (portalUnlinkedUserId/At juntos o
+//       ninguno), Booking_archived_check (archivedAt ⇒ status = CANCELLED; NOT VALID en M34, VALIDATE en M35),
+//       Insurer_archived_check (archivedAt ⇒ NOT active AND NOT isParticular), Condition_archived_check (archivedAt ⇒
+//       tenantId), Membership_archived_check (archivedAt ⇒ disabledAt), UserProfile_archived_check (COALESCE: sin archivar
+//       y sin motivo, o archivada + deshabilitada + motivo portal_self | platform) y PatientUserAddress_archivedReason_check
+//       (motivo ⇒ archivedAt y user | account). Un 23514 de cualquiera se mapea a copy (C-ARC4 d, C-ARC5).
+//   • M35, los 4 únicos PARCIALES «WHERE archivedAt IS NULL» que reemplazan a los totales (borrados con DROP INDEX):
+//       Patient_tenantId_documentId_live_key (tenantId, documentId), Insurer_tenantId_name_live_key (tenantId, name),
+//       ScheduleException_practitionerId_date_live_key (practitionerId, date) WHERE practitionerId IS NOT NULL AND
+//       archivedAt IS NULL y ScheduleException_tenantId_date_tenantwide_live_key (tenantId, date) WHERE practitionerId IS
+//       NULL AND archivedAt IS NULL. De UNA vía: con un archivado y un vivo iguales, el total no se puede recrear.
+//   • Sin triggers, funciones, tablas ni policies nuevas. Quedan TOTALES a propósito: Membership_userId_tenantId_key
+//       (reinvitar reusa la fila) y UserProfile_email_key (D-ARC-16).

@@ -142,6 +142,8 @@ describe.skipIf(!RUN)("M14 fichas_clinicas · objetos", () => {
       searchText: "text NO",
       createdByUserId: "text YES",
       archivedAt: "timestamp YES",
+      // BC4 M34 (bc_archivados, ARC-MIG): quién archivó, rastro sin FK (la fija [ARC-MIG1]).
+      archivedByUserId: "text YES",
       createdAt: "timestamp NO CURRENT_TIMESTAMP",
       updatedAt: "timestamp NO",
     });

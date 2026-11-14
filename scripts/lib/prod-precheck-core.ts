@@ -7,10 +7,12 @@
  * (PP, `pp_portal_paciente`, 11-nov), **M28** (PP, `pp_cobro_plan`, 11-nov), **M30** (BC1, `bc_import_pacientes`,
  * 12-nov; M29 reservada), **M31** (F1, `bc_ejercicios`, 13-nov), **M32** (BC2, `bc_hc_por_registro`, 14-nov: HC por
  * registro, con backfills) y **M33** (BC3, `bc_cargos_ausencia`, 15-nov: cargos por ausencia, rastro de cierre en Booking,
- * plazos y seña por profesional y 4B de F2, con el backfill 4B): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con
- * su checksum y con sus objetos) y corre los prechecks de M25, M26, M27, M28, M30, M31, M32 y M33 (cada uno se saltea si su
- * migración ya está aplicada; los de M32 traen además los números R1-R9 del mensaje a TMP); el `--post` verifica las 20
- * objeto por objeto (y los backfills de M32 y M33 fila por fila).
+ * plazos y seña por profesional y 4B de F2, con el backfill 4B), **M34** (BC4, `bc_archivados`, 16-nov: Archivados, aditiva)
+ * y **M35** (BC4, `bc_archivados_unicos`, 16-nov: los 4 únicos totales pasan a parciales de vivos + el VALIDATE del CHECK de
+ * Booking): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus objetos) y corre los
+ * prechecks de M25, M26, M27, M28, M30, M31, M32, M33, M34 y M35 (cada uno se saltea si su migración ya está aplicada; los
+ * de M32 traen además los números R1-R9 del mensaje a TMP; los de M35, los choques de cada único nuevo = 0); el `--post`
+ * verifica las 22 objeto por objeto (y los backfills de M32 y M33 fila por fila).
  *
  * Por qué existe: hasta T5 cada migración tenía su bloque de SQL suelto en el RUNBOOK y Martin lo copiaba a mano en el
  * SQL editor de Supabase, uno por uno, comparando a ojo contra el comentario («-- 0 filas», «-- = el md5 de M9»). Con
@@ -95,6 +97,10 @@ export const LAST_APPLIED_BEFORE_PENDING = "20261105130000_cf3_practitioner_phot
  *  - M33 (BC3, 15-nov, cargos por ausencia + 4B de F2; ADR-048): AUS-MIG de BC3-W0, rama `dev-bloque-c`. Después de M32, en
  *    el mismo `db:prod:deploy` que las que sigan pendientes (… → M32 → M33), fuera del horario del turnero (ACCESS EXCLUSIVE
  *    sobre Booking y OnlineCharge) y con `pre.M33.liveHolds` = 0 (RUNBOOK «M33 en prod»).
+ *  - M34 + M35 (BC4, 16-nov, Archivados; ADR-050): ARC-MIG de BC4-W0, rama `dev-bloque-c`. Después de M33, en el mismo
+ *    `db:prod:deploy` (… → M33 → M34 → M35), fuera del horario del turnero, con `pre.M35.oldUniques` PASS y
+ *    `pre.M35.collisions` = 0 (RUNBOOK «M34+M35 en prod»). M35 va aparte a propósito (§G-1): si cae por lock_timeout
+ *    (55P03) o deadlock (40P01), M34 queda aplicada y se reintenta SOLO M35 (`migrate resolve --rolled-back`).
  */
 export const PENDING_MIGRATIONS = [
   { key: "M25", name: "20261109120000_cf4_version_servicios_avisos", sha256: "b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2" },
@@ -105,6 +111,8 @@ export const PENDING_MIGRATIONS = [
   { key: "M31", name: "20261113120000_bc_ejercicios", sha256: "36b002291205aaeed98adc36729acd88446576cdde8511ff760a84e32a5fe8c0" },
   { key: "M32", name: "20261114120000_bc_hc_por_registro", sha256: "5614da9c2afdf70b28a94d9a5c4c47c885e558120dccc5228134b822819f3cc3" },
   { key: "M33", name: "20261115120000_bc_cargos_ausencia", sha256: "34f364650b8b0d7c37b7247968ad11a104e4429317e003d7cd04e557b6890eb1" },
+  { key: "M34", name: "20261116120000_bc_archivados", sha256: "bdb0a534664a830825659d88cbce67f7ac4aec5b8f85fd68a27e7e7db52312fe" },
+  { key: "M35", name: "20261116130000_bc_archivados_unicos", sha256: "dc31f08401b5808006b6645fe485a15a8ff77d4d21623cdc35e0b0d48e3701f7" },
 ] as const;
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -2122,6 +2130,159 @@ export async function m33F2BackfillCheck(
   );
 }
 
+// ─── M34 + M35 (BC4 · Archivados, ADR-050) ──────────────────────────────────
+
+/** Las 25 columnas de M34 (todas NULL, sin DEFAULT: ADD COLUMN solo de catálogo). */
+const M34_COLUMNS = [
+  "Patient.archivedByUserId",
+  "Patient.portalUnlinkedUserId",
+  "Patient.portalUnlinkedAt",
+  "Booking.archivedAt",
+  "Booking.archivedByUserId",
+  "PatientFile.archivedAt",
+  "PatientFile.archivedByUserId",
+  "Service.archivedAt",
+  "Service.archivedByUserId",
+  "Insurer.archivedAt",
+  "Insurer.archivedByUserId",
+  "Condition.archivedAt",
+  "Condition.archivedByUserId",
+  "PlanTemplate.archivedByUserId",
+  "Exercise.archivedByUserId",
+  "TenantDiagnosis.archivedByUserId",
+  "ScheduleException.archivedAt",
+  "ScheduleException.archivedByUserId",
+  "TimeBlock.deletedByUserId",
+  "Membership.archivedAt",
+  "Membership.archivedByUserId",
+  "UserProfile.archivedAt",
+  "UserProfile.archivedReason",
+  "PatientUserProfile.archivedAt",
+  "PatientUserAddress.archivedReason",
+] as const;
+/** «udt NULLABLE default» (information_schema). Los timestamp, con precisión 3 (lo chequea aparte). */
+const M34_COLUMN_SHAPE: Record<(typeof M34_COLUMNS)[number], string> = Object.fromEntries(
+  M34_COLUMNS.map((c) => [c, /\.(archivedAt|portalUnlinkedAt)$/.test(c) ? "timestamp YES -" : "text YES -"])
+) as Record<(typeof M34_COLUMNS)[number], string>;
+/** `pg_get_constraintdef` de los 7 CHECK, grabados del Docker después de `migrate deploy` (14-nov). */
+export const M34_CHECK_DEFS = {
+  Patient_portal_unlinked_check: `CHECK ((("portalUnlinkedUserId" IS NULL) = ("portalUnlinkedAt" IS NULL)))`,
+  Booking_archived_check: `CHECK ((("archivedAt" IS NULL) OR (status = 'CANCELLED'::"BookingStatus")))`,
+  Insurer_archived_check: `CHECK ((("archivedAt" IS NULL) OR ((NOT active) AND (NOT "isParticular"))))`,
+  Condition_archived_check: `CHECK ((("archivedAt" IS NULL) OR ("tenantId" IS NOT NULL)))`,
+  Membership_archived_check: `CHECK ((("archivedAt" IS NULL) OR ("disabledAt" IS NOT NULL)))`,
+  // ARC-MIG-H1: con COALESCE (desvío del SQL de §B): sin él una cuenta archivada SIN motivo pasaba (NULL del IN).
+  UserProfile_archived_check:
+    `CHECK (COALESCE(((("archivedAt" IS NULL) AND ("archivedReason" IS NULL)) OR (("archivedAt" IS NOT NULL) AND ` +
+    `("disabledAt" IS NOT NULL) AND ("archivedReason" = ANY (ARRAY['portal_self'::text, 'platform'::text])))), false))`,
+  PatientUserAddress_archivedReason_check:
+    `CHECK ((("archivedReason" IS NULL) OR (("archivedAt" IS NOT NULL) AND ("archivedReason" = ANY (ARRAY['user'::text, 'account'::text])))))`,
+} as const;
+const M34_CHECKS = Object.keys(M34_CHECK_DEFS) as (keyof typeof M34_CHECK_DEFS)[];
+/** Los 4 parciales de M35 (`pg_get_indexdef` del Docker): un vivo por clave; el archivado no ocupa. */
+export const M35_NEW_UNIQUES = {
+  Patient_tenantId_documentId_live_key:
+    `CREATE UNIQUE INDEX "Patient_tenantId_documentId_live_key" ON public."Patient" USING btree ("tenantId", "documentId") WHERE ("archivedAt" IS NULL)`,
+  Insurer_tenantId_name_live_key:
+    `CREATE UNIQUE INDEX "Insurer_tenantId_name_live_key" ON public."Insurer" USING btree ("tenantId", name) WHERE ("archivedAt" IS NULL)`,
+  ScheduleException_practitionerId_date_live_key:
+    `CREATE UNIQUE INDEX "ScheduleException_practitionerId_date_live_key" ON public."ScheduleException" USING btree ("practitionerId", date) ` +
+    `WHERE (("practitionerId" IS NOT NULL) AND ("archivedAt" IS NULL))`,
+  ScheduleException_tenantId_date_tenantwide_live_key:
+    `CREATE UNIQUE INDEX "ScheduleException_tenantId_date_tenantwide_live_key" ON public."ScheduleException" USING btree ("tenantId", date) ` +
+    `WHERE (("practitionerId" IS NULL) AND ("archivedAt" IS NULL))`,
+} as const;
+const M35_UNIQUES = Object.keys(M35_NEW_UNIQUES) as (keyof typeof M35_NEW_UNIQUES)[];
+/**
+ * Los 4 que M35 borra, con su definición EXACTA de antes (`pg_get_indexdef` del Docker con M33, 14-nov). El `--pre` los
+ * exige así: si en prod alguno es distinto (otro WHERE, otras columnas), el DROP borraría algo que no es lo que suponemos.
+ */
+export const M35_DROPPED = {
+  Patient_tenantId_documentId_key:
+    `CREATE UNIQUE INDEX "Patient_tenantId_documentId_key" ON public."Patient" USING btree ("tenantId", "documentId")`,
+  Insurer_tenantId_name_key: `CREATE UNIQUE INDEX "Insurer_tenantId_name_key" ON public."Insurer" USING btree ("tenantId", name)`,
+  ScheduleException_practitionerId_date_key:
+    `CREATE UNIQUE INDEX "ScheduleException_practitionerId_date_key" ON public."ScheduleException" USING btree ("practitionerId", date) ` +
+    `WHERE ("practitionerId" IS NOT NULL)`,
+  ScheduleException_tenantId_date_tenantwide_key:
+    `CREATE UNIQUE INDEX "ScheduleException_tenantId_date_tenantwide_key" ON public."ScheduleException" USING btree ("tenantId", date) ` +
+    `WHERE ("practitionerId" IS NULL)`,
+} as const;
+const M35_DROPPED_NAMES = Object.keys(M35_DROPPED) as (keyof typeof M35_DROPPED)[];
+/** BC4 no suma triggers: Booking sigue con exactamente los dos de M30 y M33. */
+const M34_BOOKING_TRIGGERS = M33_BOOKING_TRIGGERS_AFTER;
+
+/**
+ * Los choques de cada único nuevo de M35 sobre los datos (§B.2): grupos con más de una fila VIVA por clave. Antes de M34
+ * no existe `archivedAt` en Insurer / ScheduleException (en Patient sí, de siempre): `archivedColumn` = false cuenta todas
+ * las filas (lo que miraba el total; tiene que dar 0 porque el total lo impedía). Un choque > 0 hace caer el CREATE UNIQUE
+ * INDEX de M35 (23505, P3018): se resuelve ANTES del deploy (unificar / renombrar). Exportado para [ARC-MIG14].
+ */
+const m35CollisionSql = (archivedColumn: boolean) => {
+  const live = archivedColumn ? ` AND "archivedAt" IS NULL` : "";
+  return [
+    {
+      key: "Patient (tenantId, documentId)",
+      sql: `SELECT count(*) AS n FROM (SELECT 1 FROM "Patient" WHERE "documentId" IS NOT NULL${live} GROUP BY "tenantId", "documentId" HAVING count(*) > 1) x`,
+    },
+    {
+      key: "Insurer (tenantId, name)",
+      sql: `SELECT count(*) AS n FROM (SELECT 1 FROM "Insurer" WHERE true${live} GROUP BY "tenantId", "name" HAVING count(*) > 1) x`,
+    },
+    {
+      key: "ScheduleException (practitionerId, date)",
+      sql: `SELECT count(*) AS n FROM (SELECT 1 FROM "ScheduleException" WHERE "practitionerId" IS NOT NULL${live} GROUP BY "practitionerId", "date" HAVING count(*) > 1) x`,
+    },
+    {
+      key: "ScheduleException (tenantId, date) de consultorio",
+      sql: `SELECT count(*) AS n FROM (SELECT 1 FROM "ScheduleException" WHERE "practitionerId" IS NULL${live} GROUP BY "tenantId", "date" HAVING count(*) > 1) x`,
+    },
+  ];
+};
+export async function m35CollisionsCheck(tx: Tx, o: { archivedColumn: boolean }): Promise<Pick<CheckRow, "status" | "detail">> {
+  const bad: string[] = [];
+  for (const q of m35CollisionSql(o.archivedColumn)) {
+    const n = await scalar(tx, q.sql);
+    if (n > 0) bad.push(`${q.key}: ${n}`);
+  }
+  return bad.length === 0
+    ? pass("0 choques en los 4 únicos nuevos")
+    : fail(`grupos repetidos entre los vivos (el CREATE UNIQUE INDEX de M35 daría 23505): ${list(bad)} → unificalos / renombralos antes`);
+}
+
+/**
+ * `pre.M35.oldUniques`: los 4 que M35 borra existen con EXACTAMENTE su definición (si no, el DROP borraría otra cosa) y
+ * ninguno de los 4 parciales existe. Si M34 ya está aplicada (reintento de M35 sola), además tiene que estar
+ * Booking_archived_check (el VALIDATE de M35 lo da por sentado). Exportado para [ARC-PRE4] (estado de antes de M35, en ROLLBACK).
+ */
+export async function m35OldUniquesCheck(tx: Tx, o: { m34Pending: boolean }): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; def: string; u: boolean; v: boolean }>(
+    tx,
+    `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisunique AS u, i.indisvalid AS v
+       FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+    [...M35_DROPPED_NAMES, ...M35_UNIQUES]
+  );
+  const bad: string[] = [];
+  for (const n of M35_DROPPED_NAMES) {
+    const x = r.find((y) => y.n === n);
+    if (!x) bad.push(`${n} no existe`);
+    else if (x.def !== M35_DROPPED[n] || !x.u || !x.v) bad.push(`${n} con otra definición (${x.def})`);
+  }
+  const already = M35_UNIQUES.filter((n) => r.some((y) => y.n === n));
+  if (already.length) bad.push(`ya existen: ${already.join(", ")}`);
+  if (!o.m34Pending) {
+    const ck = await rows<{ v: boolean }>(
+      tx,
+      `SELECT convalidated AS v FROM pg_constraint WHERE conname = 'Booking_archived_check' AND conrelid = to_regclass('public."Booking"')`
+    );
+    if (ck.length !== 1) bad.push("Booking_archived_check no existe (M34 aplicada sin su CHECK: el VALIDATE de M35 fallaría)");
+  }
+  return bad.length === 0
+    ? pass(`los 4 viejos con su definición exacta; ninguno de los 4 parciales existe${o.m34Pending ? "" : "; Booking_archived_check presente"}`)
+    : fail(list(bad));
+}
+
 /** Objetos de cada migración ya aplicada: el `--pre` los exige presentes (mismo inventario que el `--post`). */
 const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
   M12: { columns: M12_COLUMNS, types: ["BookingCapMode", "BookingPaymentMethod"] },
@@ -2261,7 +2422,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   const expected = new Set<string>(PENDING_MIGRATIONS.map((m) => m.name));
-  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30, M31, M32, M33 (CF4 + CF5 + PP + BC1 + F1 + BC2 + BC3; M12..M24 ya aplicadas)", async () => {
+  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30, M31, M32, M33, M34, M35 (CF4 + CF5 + PP + BC1 + F1 + BC2 + BC3 + BC4; M12..M24 ya aplicadas)", async () => {
     const unexpected = ms.pending.filter((n) => !expected.has(n));
     if (unexpected.length > 0) {
       return fail(`pendientes que NO son de esta salida (revisar antes de deployar): ${list(unexpected)}`);
@@ -2273,7 +2434,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M33 = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M35 = el sha256 verificado en local", async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
@@ -2297,7 +2458,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => present(tx, APPLIED_OBJECTS[m.key]));
   }
 
-  // Pendientes (M25, M26, M27, M28, M30, M31, M32, M33): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (M25, M26, M27, M28, M30, M31, M32, M33, M34, M35): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -3121,6 +3282,62 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${num(r?.c)} cancelados · ${num(r?.n)} ausentes (sin hora, fuente ni quién: «Se registran desde» el deploy)`);
   });
 
+  // M34 + M35 (RUNBOOK «M34+M35 en prod»; BC4 «Archivados», ADR-050). M34: nada existe todavía y la cadena es la esperada;
+  // `info` dimensiona el VALIDATE de M35 y lo que queda «Inactiva» (D-ARC-8). M35: los 4 únicos que borra existen con
+  // EXACTAMENTE su definición (si no, el DROP borraría otra cosa) y ninguno nuevo existe; los choques de cada único nuevo
+  // tienen que dar 0 (el CREATE UNIQUE INDEX caería con 23505). Si M34 ya está aplicada (reintento de M35 tras un 55P03 /
+  // 40P01), las consultas cuentan solo los vivos (`archivedAt IS NULL`).
+  const m34Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M34")!.name);
+  await gate("pre.M34.absent", "M34", "M34: las 25 columnas y los 7 CHECK no existen", () =>
+    allOf(
+      () => absent(tx, { columns: M34_COLUMNS }),
+      async () => {
+        const r = await rows<{ n: string }>(
+          tx,
+          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
+          [...M34_CHECKS]
+        );
+        return r.length === 0 ? pass("ni los 7 CHECK") : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => `CHECK ${x.n}`))}`);
+      }
+    )
+  );
+  const lastMigrationGate = (key: PendingKey) => async (): Promise<Verdict> => {
+    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === key);
+    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
+    const at = first === -1 || first > own ? own : first;
+    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
+    const last = await rows<{ n: string }>(
+      tx,
+      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+        ORDER BY finished_at DESC LIMIT 1`
+    );
+    const got = last[0]?.n ?? "ninguna";
+    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
+    return got === want
+      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
+      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
+  };
+  await gate("pre.M34.lastMigration", "M34", "M34: la última migración aplicada es la anterior a la primera pendiente (M33, M32, …, M24)", lastMigrationGate("M34"));
+  await gate("pre.M34.info", "M34", "M34 (informativo): obras sociales inactivas, pacientes archivados y tamaño de Booking (el VALIDATE de M35)", async () => {
+    const [r] = await rows<{ ins: unknown; pat: unknown; bk: unknown }>(
+      tx,
+      `SELECT (SELECT count(*) FROM "Insurer" WHERE NOT "active") AS ins,
+              (SELECT count(*) FROM "Patient" WHERE "archivedAt" IS NOT NULL) AS pat,
+              (SELECT count(*) FROM "Booking") AS bk`
+    );
+    return pass(
+      `${num(r?.ins)} obras sociales inactivas (quedan «Inactivas», no pasan a Archivados) · ${num(r?.pat)} pacientes archivados · ` +
+        `${num(r?.bk)} turnos (los recorre el VALIDATE de M35, SHARE UPDATE EXCLUSIVE: no frena el turnero)`
+    );
+  });
+  await gate("pre.M35.lastMigration", "M35", "M35: la última migración aplicada es la anterior a la primera pendiente (M34 si se reintenta sola)", lastMigrationGate("M35"));
+  await gate("pre.M35.oldUniques", "M35", "M35: los 4 únicos que borra existen con su definición exacta, ninguno nuevo existe y Booking_archived_check está (o lo crea M34)", () =>
+    m35OldUniquesCheck(tx, { m34Pending })
+  );
+  await gate("pre.M35.collisions", "M35", "M35: choques en los 4 únicos nuevos (tiene que dar 0)", () =>
+    m35CollisionsCheck(tx, { archivedColumn: !m34Pending })
+  );
+
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
   await c.check("pre.M22.reservedSlugs", "M22", "CF3: consultorios o alias cuyo slug pasa a estar reservado (tiene que dar 0)", async () => {
@@ -3151,7 +3368,11 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   // ROW EXCLUSIVE en Tenant, Patient, Practitioner, ClinicalNote y TreatmentProgram (FKs); M33 ACCESS SHARE en AuditEvent
   // (el backfill 4B, ANTES de Booking), ACCESS EXCLUSIVE en Booking (ADD COLUMN solo catálogo + 3 CHECK + 2 índices + trigger +
   // backfill) y DESPUÉS en OnlineCharge (feeId, CHECK, FKs e índices), y SHARE ROW EXCLUSIVE en Tenant y Practitioner (FKs de
-  // las 3 tablas nuevas); todo con lock_timeout 5 s.
+  // las 3 tablas nuevas); M34 ACCESS EXCLUSIVE (ADD COLUMN solo catálogo + CHECK sobre columnas nuevas) en Patient → Booking →
+  // PatientFile, Service, Insurer, Condition, PlanTemplate, Exercise, TenantDiagnosis, ScheduleException, TimeBlock,
+  // Membership, UserProfile, PatientUserProfile y PatientUserAddress; M35 SHARE UPDATE EXCLUSIVE en Booking (VALIDATE) y
+  // después SHARE + ACCESS EXCLUSIVE (CREATE UNIQUE INDEX + DROP INDEX) en Patient → Insurer → ScheduleException; todo con
+  // lock_timeout 5 s.
   // Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de agenda y del turnero, Exercise en
   // cada carga de la biblioteca y del portal, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de
   // MP: una tx larga sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
@@ -3166,7 +3387,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28, M30, M31, M32 y M33", async () => {
+  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28, M30, M31, M32, M33, M34 y M35", async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
@@ -3174,7 +3395,9 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
         WHERE c.relnamespace = 'public'::regnamespace
           AND c.relname IN ('Service','UserPreferences','OnlineCharge','Booking','Tenant','Patient','UserProfile','Exercise',
                             'TreatmentProgram','BookingPaymentPolicy','Practitioner','PatientExerciseShare',
-                            'PatientFile','Session','ClinicalNote','AuditEvent')
+                            'PatientFile','Session','ClinicalNote','AuditEvent',
+                            'Insurer','Condition','PlanTemplate','TenantDiagnosis','ScheduleException','TimeBlock',
+                            'Membership','PatientUserProfile','PatientUserAddress')
           AND l.pid <> pg_backend_pid()
           AND (NOT l.granted OR l.mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')
                OR now() - a.xact_start > interval '30 seconds')
@@ -3236,7 +3459,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? warn(`${ms.applied.size} aplicadas; la base tiene migraciones que el repo no conoce: ${list(ms.unknownInDb)}`)
       : pass(`${ms.applied.size} aplicadas = ${ms.repo.length} del repo («Database schema is up to date!»)`);
   });
-  await c.check("post.migrate.checksums", "base", "Checksum de M12..M33 en _prisma_migrations = sha256 del repo", async () => {
+  await c.check("post.migrate.checksums", "base", "Checksum de M12..M35 en _prisma_migrations = sha256 del repo", async () => {
     const bad: string[] = [];
     for (const m of TRACKED_MIGRATIONS) {
       const r = ms.db.find((x) => x.migration_name === m.name && x.finished_at && !x.rolled_back_at);
@@ -4624,6 +4847,91 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   // Reemplazar el guard no tocó la seña: la fórmula de M28 sigue dando onlineDepositCents en todos los turnos.
   await c.check("post.M33.depositDrift", "M33", "M33: onlineDepositCents = booking_online_deposit_total() en todos los turnos (tiene que dar 0)", () =>
     depositDriftCheck(tx, "M28")
+  );
+
+  // M34 + M35 (BC4 · Archivados): RUNBOOK «M34+M35 en prod». Definiciones EXACTAS (como M24..M33): las 25 columnas, los 7
+  // CHECK, los 4 parciales nuevos y los 4 viejos ausentes, el VALIDATE de Booking, los invariantes «archivado ⇒ apagado»,
+  // 0 choques entre vivos y Booking sin triggers nuevos.
+  await c.check("post.M34.objects", "M34", "M34: las 25 columnas existen", () => present(tx, { columns: M34_COLUMNS }));
+  await c.check("post.M34.columns", "M34", "M34: las 25 columnas TEXT / TIMESTAMP(3), NULL, sin DEFAULT", async () => {
+    const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+      tx,
+      `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
+              datetime_precision::int AS prec
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+      [...M34_COLUMNS]
+    );
+    const bad: string[] = [];
+    const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
+    for (const col of M34_COLUMNS) {
+      const x = r.find((y) => y.n === col);
+      if (shape(x) !== M34_COLUMN_SHAPE[col]) bad.push(`${col}: ${shape(x)} (≠ ${M34_COLUMN_SHAPE[col]})`);
+      if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${col}: precisión ${x.prec} (≠ 3)`);
+    }
+    return bad.length === 0 ? pass("tipos, nulabilidad y DEFAULT como el SQL de M34") : fail(list(bad));
+  });
+  await c.check("post.M34.checks", "M34", `M34: ${M34_CHECKS.length} CHECK por nombre, validados y con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M34_CHECKS, "c"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M34_CHECKS]
+        );
+        const bad = M34_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M34_CHECK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M34") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+      }
+    )
+  );
+  await c.check("post.M34.bookingTriggers", "M34", "M34/M35: Booking sigue con exactamente Booking_close_stamp y Booking_import_autoassign", () =>
+    triggers(tx, "Booking", M34_BOOKING_TRIGGERS)
+  );
+  await c.check("post.M35.uniques", "M35", "M35: los 4 únicos parciales válidos y exactos; los 4 totales de antes no existen", async () => {
+    const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
+      tx,
+      `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisunique AS u
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      [...M35_UNIQUES, ...M35_DROPPED_NAMES]
+    );
+    const bad: string[] = [];
+    for (const n of M35_UNIQUES) {
+      const x = r.find((y) => y.n === n);
+      if (!x || !x.v) bad.push(`${n} falta o quedó inválido`);
+      else if (x.def !== M35_NEW_UNIQUES[n]) bad.push(`${n} con otra definición`);
+      else if (!x.u) bad.push(`${n} no es único`);
+    }
+    const still = M35_DROPPED_NAMES.filter((n) => r.some((y) => y.n === n));
+    if (still.length) bad.push(`siguen existiendo: ${still.join(", ")}`);
+    return bad.length === 0 ? pass("4 parciales únicos exactos (drift aceptado); los 4 totales borrados") : fail(list(bad));
+  });
+  await c.check("post.M35.validated", "M35", "M35: Booking_archived_check convalidado", async () => {
+    const r = await rows<{ v: boolean }>(
+      tx,
+      `SELECT convalidated AS v FROM pg_constraint WHERE conname = 'Booking_archived_check' AND conrelid = to_regclass('public."Booking"')`
+    );
+    if (r.length !== 1) return fail("Booking_archived_check no existe");
+    return r[0].v ? pass("convalidated = true") : fail("sigue NOT VALID: el VALIDATE de M35 no corrió");
+  });
+  await c.check("post.M35.invariants", "M35", "M35: archivados que no están apagados (Booking ≠ CANCELLED, OS activa o Particular, miembro o cuenta habilitados; tiene que dar 0)", async () => {
+    const [r] = await rows<{ b: unknown; i: unknown; m: unknown; u: unknown }>(
+      tx,
+      `SELECT (SELECT count(*) FROM "Booking" WHERE "archivedAt" IS NOT NULL AND "status" <> 'CANCELLED') AS b,
+              (SELECT count(*) FROM "Insurer" WHERE "archivedAt" IS NOT NULL AND ("active" OR "isParticular")) AS i,
+              (SELECT count(*) FROM "Membership" WHERE "archivedAt" IS NOT NULL AND "disabledAt" IS NULL) AS m,
+              (SELECT count(*) FROM "UserProfile" WHERE "archivedAt" IS NOT NULL AND "disabledAt" IS NULL) AS u`
+    );
+    const parts = { turnos: num(r?.b), "obras sociales": num(r?.i), miembros: num(r?.m), cuentas: num(r?.u) };
+    const total = Object.values(parts).reduce((a, n) => a + n, 0);
+    return total === 0
+      ? pass("0")
+      : fail(Object.entries(parts).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`).join(" · ") + " (¿un CHECK deshabilitado o NOT VALID?)");
+  });
+  await c.check("post.M35.collisions", "M35", "M35: choques entre vivos en los 4 únicos nuevos (tiene que dar 0)", () =>
+    m35CollisionsCheck(tx, { archivedColumn: true })
   );
 }
 

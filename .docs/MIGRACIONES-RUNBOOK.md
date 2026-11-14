@@ -59,10 +59,17 @@
     turnero** (ACCESS EXCLUSIVE sobre Booking y OnlineCharge) y con `pre.M33.liveHolds` = 0. **BC3 cerrado en
     `dev-bloque-c` (14-nov: M33 commiteada en `31e1275`, W1..W3 commiteadas hasta `1df2f1d`, W4 y Z sin commit al cierre,
     gate ZG ✅ con `--post` local 136 PASS y los 4 md5 y el sha256 de abajo, sin push).** Paso a paso en «M33 en prod».
+  - **M34** `20261116120000_bc_archivados` + **M35** `20261116130000_bc_archivados_unicos` (Bloque C, BC4 «Archivados»,
+    ADR-050, rama `dev-bloque-c`: en la app nada se borra en duro). M34 es **aditiva** (25 columnas NULL + 7 CHECK
+    «archivado ⇒ apagado»); M35 **no es aditiva** (los 4 únicos totales `Patient_tenantId_documentId_key`,
+    `Insurer_tenantId_name_key` y los 2 de `ScheduleException` pasan a **parciales de vivos**, + el VALIDATE del CHECK de
+    `Booking`). Van **después de M33**, en el mismo `db:prod:deploy` (… → M33 → M34 → M35), **fuera del horario del
+    turnero** y con `pre.M35.collisions` = 0. M35 va aparte a propósito: si cae por lock, M34 queda y se reintenta solo M35.
+    **ARC-MIG (BC4-W0, 14-nov): aplicadas solo en el Docker local, sin commit.** Paso a paso en «M34+M35 en prod».
   **M29** queda reservada (reintegro parcial del plan, P1) y el Bloque C arranca en M30. Numeración del Bloque C
   (13-nov): **M30** Importar (BC1) · **M31** `bc_ejercicios` (F1) · **M32** HC por registro (BC2) · **M33** cargos por
-  ausencia (BC3) · **M34+** Archivados (BC4). Cadena: **M25 → M26 → M27 →
-  M28 → M30 → M31 → M32 → M33**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
+  ausencia (BC3) · **M34+M35** Archivados (BC4). Cadena: **M25 → M26 → M27 →
+  M28 → M30 → M31 → M32 → M33 → M34 → M35**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
   en el mismo `db:prod:deploy`.
   **PP cerrado en develop (12-nov, `9128c60`..`449cf95`; M27 y M28 commiteadas, sin push).**
   **Paso 0, ANTES del push (decisión de Martin, 12-nov): Node 22.** Vercel › Project Settings › General › Node.js
@@ -157,6 +164,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261113120000_bc_ejercicios` (**M31**) | EJ-MIG (F1, ola W0, sola) | **aplicada solo en el Docker local (13-nov), commiteada en `6378c44` (rama `dev-bloque-c`), sin push**. sha256 de `migration.sql` = `36b002291205aaeed98adc36729acd88446576cdde8511ff760a84e32a5fe8c0` (SQL literal de `wip-20/bc-design-f1.md` §B con cabecera). Una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (`Exercise.updatedAt` DEFAULT CURRENT_TIMESTAMP con `atthasmissing = t`). Objetos: tabla `ExerciseImage` (imágenes 4:5 de ejercicios PROPIOS; RLS ENABLE + FORCE + `ExerciseImage_tenant_isolation`; FK compuesta `ExerciseImage_exercise_tenant_fkey` → `Exercise(id, tenantId)` CASCADE; 6 CHECK: posición 0..9, JPEG/PNG, 320..4096 px, ≤ 2 MiB, epígrafe, prefijo de la clave de Storage; único **DIFERIBLE** `ExerciseImage_exercise_position_key`); en `Exercise` `updatedAt`, `defaultWeightGrams`, `defaultRestSeconds` (CHECK `Exercise_f1_defaults_check`) y el único `Exercise_id_tenantId_key`; en `PatientExerciseShare` `weightGrams`, `restSeconds`, `publicCode` (base58 de 12, único `PatientExerciseShare_publicCode_key`) y `publicCodeIssuedAt` (CHECK `_f1_prescription_check` y `_public_code_check`). El guard de M27 no se toca (no lista columnas). Drift aceptado: el único diferible (lo único que `migrate diff` propone borrar por M31), los CHECK, ENABLE/FORCE y la policy. Verificada objeto por objeto (catálogo con psql + `tests/integration/ej-m31.test.ts` `[EJ-MIG1..10]`, 3 roles; `--post` del precheck en verde); `migrate status` al día (58); `guard:isolation` con `ExerciseImage` en la categoría por defecto. Orden: «M31 en prod» |
 | `20261114120000_bc_hc_por_registro` (**M32**) | HCR-MIG (BC2, ola W0, sola) | **aplicada solo en el Docker local (13-nov), commiteada en `192146c`, sin push**; re-verificada objeto por objeto en el gate ZG (14-nov: `migrate deploy` sin pendientes, 59). sha256 de `migration.sql` = `5614da9c2afdf70b28a94d9a5c4c47c885e558120dccc5228134b822819f3cc3` (SQL literal de `wip-20/bc-design-hcr.md` §B, con cabecera). Una tx, `lock_timeout` 5 s, sin enums, sin GRANT, sin DROP, sin SET NOT NULL; no reescribe ninguna tabla (columnas nuevas NULL sin DEFAULT). Objetos: tablas `ClinicalAccessGrant` (4 CHECK, 8 FK RESTRICT compuestas por consultorio y paciente, 5 únicos parciales de vivos + el parcial del resolver, trigger `ClinicalAccessGrant_guard` + `_no_truncate`) y `PatientClinicalSummary` (2 CHECK, 3 FK, único por autor), ambas con RLS ENABLE + FORCE + policy de tenant; `PatientFile.authorPractitionerId` (FK compuesta) + único `(id, tenantId, patientId)`; 6 columnas de `Session` (2 CHECK, 2 FK, trigger `Session_clinical_guard`, índice + parcial `Session_hcr_pending_idx`); `Booking_hcr_mine_idx` (parcial); `PatientExerciseShare_revoked_no_code_check` (F1). Backfills sobre los datos del Docker = lo que dijo el `--pre`: 0 grants (R1), 1 resumen (R5), 0 archivos con autor (R4), 17 sesiones con autor y 0 confirmadas por el backfill (R7). Drift aceptado: lo único que `migrate diff` propone por M32 es borrar la FK `ClinicalAccessGrant_program_patient_fkey`. Verificada objeto por objeto (catálogo con psql + `tests/integration/hcr-mig.test.ts` `[HCR-MIG1..15]`, 3 roles; `--post` del precheck en verde con `post.M32.backfill` fila por fila); `migrate status` al día (59); `guard:isolation` con las 2 tablas en la categoría por defecto (sin cambios en el guard). Orden: «M32 en prod» |
 | `20261115120000_bc_cargos_ausencia` (**M33**) | AUS-MIG (BC3, ola W0, sola) | **aplicada solo en el Docker local (14-nov); commiteada en `31e1275`, sin push** (BC3 cerrado, gate ZG ✅; re-verificada en ZG con `--post` 136 PASS · 0 FAIL). sha256 de `migration.sql` = `34f364650b8b0d7c37b7247968ad11a104e4429317e003d7cd04e557b6890eb1` (SQL literal de `wip-20/bc-design-aus.md` §B, con una línea de verificación en la cabecera). Una tx, `lock_timeout` 5 s, sin enums, sin GRANT, sin DROP, sin SET NOT NULL; no reescribe ninguna tabla (columnas nuevas NULL sin DEFAULT). md5 de `online_charge_guard` medido en el Docker ANTES de aplicar = `ddcd83cd…` (M28); después `f2e37369…`. Objetos: 9 columnas de `Booking` (rastro de cierre + 4B) con 3 CHECK, 2 parciales y el trigger `Booking_close_stamp` (BEFORE, con WHEN; `Booking` queda con exactamente 2 triggers); `PractitionerBookingPolicy`, `AbsenceFeeRule` y `BookingFee` (RLS ENABLE + FORCE + policy de tenant, FKs compuestas, únicos parciales, guards que no dejan borrar); `OnlineCharge."feeId"` (CHECK de forma, FK simple + compuesta, 2 parciales) y `online_charge_guard` = cuerpo de M28 + feeId. Backfill 4B sobre los datos del Docker = lo que dijo el `--pre`: 0 (no hay audit de 3A en el Docker; [AUS-MIG10] lo prueba con una fila por rama). Drift aceptado: lo único que `migrate diff` propone por M33 es borrar las 2 FKs compuestas. Verificada objeto por objeto (catálogo con psql + `tests/integration/aus-mig.test.ts` `[AUS-MIG1..14]`, 3 roles; `--post` del precheck en verde); `migrate status` al día (60); `guard:isolation` con las 3 tablas en la categoría por defecto. Orden: «M33 en prod» |
+| `20261116120000_bc_archivados` (**M34**) + `20261116130000_bc_archivados_unicos` (**M35**) | ARC-MIG (BC4, ola W0, sola) | **aplicadas solo en el Docker local (14-nov), sin commit**. sha256 de `migration.sql`: M34 = `bdb0a534664a830825659d88cbce67f7ac4aec5b8f85fd68a27e7e7db52312fe`, M35 = `dc31f08401b5808006b6645fe485a15a8ff77d4d21623cdc35e0b0d48e3701f7` (= `_prisma_migrations.checksum` = `PENDING_MIGRATIONS`). SQL de `wip-20/bc-design-arc.md` §B literal salvo **un desvío** (ARC-MIG-H1): `UserProfile_archived_check` con `COALESCE(…, false)` (sin eso una cuenta archivada sin motivo pasaba). M34: una tx, `lock_timeout` 5 s, sin enums, tablas, triggers, funciones, GRANT, DROP ni SET NOT NULL; 25 columnas TEXT / TIMESTAMP(3) NULL sin DEFAULT en 15 tablas y 7 CHECK (`Booking_archived_check` NOT VALID). M35: una tx, `lock_timeout` 5 s: VALIDATE de `Booking_archived_check` primero, después cada parcial `…_live_key` (WHERE `archivedAt` IS NULL) ANTES del DROP de su total, en el orden Patient → Insurer → ScheduleException. `migrate diff` no propone nada por M34/M35. Verificada objeto por objeto (psql + `tests/integration/arc-mig.test.ts` `[ARC-MIG1..14]`, `imp-mig.test.ts` y `inf-prod-precheck.test.ts` `[ARC-PRE1..4]`, 3 roles; `--post` con `post.M34.*` / `post.M35.*` en PASS); `migrate status` al día (62). Orden: «M34+M35 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -2242,6 +2250,129 @@ profesional configura plazo, seña y multa (o hereda). Con `KINESOFT_CONFIRM_PRO
    trigger de Booking, las 3 tablas (los guards rechazan TRUNCATE y DELETE: hay que dropear sus triggers antes), las 10
    columnas, los CHECK, los índices y las funciones, y volver a crear el guard de M28: **pierde los cargos y el rastro**; no
    se hace sin backup y sin decisión de Martin.
+
+**M34+M35 en prod (ARC-MIG, BC4 · Archivados, 14-nov; ADR-050).** ⚠️ **Dos migraciones nuevas**
+(`20261116120000_bc_archivados` = M34 y `20261116130000_bc_archivados_unicos` = M35, solas en su ola W0; rama
+`dev-bloque-c`). **M34 es aditiva; M35 NO** (4 `DROP INDEX`, la excepción a «todo aditivo» aprobada en el plan §34.8, como el
+DROP de M30). Diseño: `wip-20/bc-design-arc.md` §B + C-ARC1..12. **Van después de M33** (las frenan `pre.M34.lastMigration`
+/ `pre.M35.lastMigration` si no), **juntas en el mismo `db:prod:deploy`** (… → M33 → M34 → M35), **fuera del horario del
+turnero**, y con **`pre.M35.collisions` = 0**.
+Compatible con el código de prod previo: el código viejo no lee ni escribe nada nuevo (columnas NULL), sigue borrando en duro
+(no hay triggers de DELETE: D-ARC-20) y los únicos nuevos son MÁS permisivos (solo vivos) que los que reemplazan: **el
+rollback de código es seguro**. Los únicos CHECK que el código viejo podría violar exigen un archivado, que solo crea el
+código nuevo (§G-6). Objetos:
+- **M34 · 25 columnas** (todas NULL, sin DEFAULT: ADD COLUMN solo de catálogo): `archivedAt` + `archivedByUserId` en
+  `Booking`, `PatientFile`, `Service`, `Insurer`, `Condition`, `ScheduleException` y `Membership`; `archivedByUserId` en
+  `Patient`, `PlanTemplate`, `Exercise` y `TenantDiagnosis` (ya tenían `archivedAt`); `Patient.portalUnlinkedUserId/At` (el
+  desvínculo del portal CON rastro); `TimeBlock.deletedByUserId`; `UserProfile.archivedAt/archivedReason`;
+  `PatientUserProfile.archivedAt`; `PatientUserAddress.archivedReason`.
+- **M34 · 7 CHECK «archivado ⇒ apagado»** (C-ARC4; los lectores que ya miran `status` / `active` / `disabledAt` no cambian):
+  `Booking_archived_check` (archivado ⇒ CANCELLED; **NOT VALID** en M34, solo catálogo sobre la tabla caliente),
+  `Insurer_archived_check` (⇒ inactiva y no «Particular»), `Membership_archived_check` (⇒ `disabledAt`),
+  `Condition_archived_check` (solo la propia), `UserProfile_archived_check` (⇒ deshabilitada y con motivo `portal_self` |
+  `platform`; **con COALESCE**, ARC-MIG-H1), `PatientUserAddress_archivedReason_check` (motivo ⇒ archivado, `user` |
+  `account`) y `Patient_portal_unlinked_check` (el par juntos o ninguno).
+- **M35 · VALIDATE** de `Booking_archived_check` (SHARE UPDATE EXCLUSIVE: recorre `Booking` sin frenar lecturas ni
+  escrituras) y **los 4 únicos parciales** (un vivo por clave; el archivado no ocupa): `Patient_tenantId_documentId_live_key`
+  (DNI crudo, D-IMP-5), `Insurer_tenantId_name_live_key`, `ScheduleException_practitionerId_date_live_key` y
+  `ScheduleException_tenantId_date_tenantwide_live_key`, **cada uno creado ANTES del DROP de su total** en la misma tx. Sin
+  `IF EXISTS` a propósito: si un total no existe, prod no es lo que el runbook supone y la tx cae entera.
+- **Quedan TOTALES a propósito:** `Membership_userId_tenantId_key` (reinvitar reusa la fila) y `UserProfile_email_key`
+  (D-ARC-16). Sin índice nuevo en `Booking` (D-ARC-21), sin triggers, funciones, tablas, policies ni GRANT nuevos.
+Drift aceptado (si `migrate dev` / `migrate diff` los propone borrar, no se acepta): los 7 CHECK y los 4 parciales (en
+`schema.prisma` ya no hay `@@unique([tenantId, documentId])` en `Patient` ni `@@unique([tenantId, name])` en `Insurer`;
+bloque «BC4 M34/M35: DRIFT ACEPTADO» al final). Hoy `migrate diff --from-schema-datasource … --to-schema-datamodel` no
+propone nada por M34/M35.
+**Es de UNA vía:** apenas exista un archivado con el mismo DNI, nombre o día que un vivo, volver a los totales da 23505. Es
+lo pedido (§34.8).
+**Locks (hasta el COMMIT de cada una):** M34: ACCESS EXCLUSIVE sobre `Patient` → `Booking` (el orden de la app al dar un
+turno) → las 13 frías (`PatientFile`, `Service`, `Insurer`, `Condition`, `PlanTemplate`, `Exercise`, `TenantDiagnosis`,
+`ScheduleException`, `TimeBlock`, `Membership`, `UserProfile`, `PatientUserProfile`, `PatientUserAddress`); todo catálogo
+salvo los CHECK validados sobre columnas recién creadas (todo NULL, recorren tablas chicas). `UserProfile` se lee en cada
+request: son milisegundos. M35: SHARE UPDATE EXCLUSIVE sobre `Booking` (el VALIDATE, primero) → SHARE + ACCESS EXCLUSIVE sobre
+`Patient` → `Insurer` → `ScheduleException` (CREATE UNIQUE INDEX + DROP INDEX; el recorrido de `Booking` no corre con
+`Patient` tomado). `lock_timeout` 5 s en las dos.
+**Si M35 cae por `lock_timeout` (`55P03`) o por deadlock (`40P01`)** (lo más probable de las dos: es la que recorre `Booking`
+y toma `Patient`): **M34 queda aplicada** (es su propia tx) y M35 vuelve atrás ENTERA (los 4 totales siguen, ningún parcial
+existe, el CHECK de Booking sigue NOT VALID: todo coherente). Prisma deja M35 como fallida (P3009). Entonces:
+`npm run db:prod:precheck -- --pre` otra vez (ahora `pre.state.M34` = «ya aplicada», `pre.M35.lastMigration` = «última =
+20261116120000_bc_archivados», `pre.M35.oldUniques` PASS con «Booking_archived_check presente», `pre.M35.collisions` = 0
+contando solo vivos; mirá `pre.activity.locks` / `pre.activity.longTx`: quién tenía el lock) → `npx prisma migrate resolve
+--rolled-back 20261116130000_bc_archivados_unicos` (con el `.env.prod.local`, §2.4) → reintentar `npm run db:prod:deploy` (aplica
+SOLO M35) en un horario sin uso. Sin backup nuevo (M35 no cambió nada). Si la que cae es **M34**, lo mismo con su nombre: la
+tx vuelve atrás entera y M35 no llegó a correr.
+**Si M35 cae por `23505`** (P3018 al crear un parcial): hay dos VIVOS repetidos en esa clave (no debería: el total lo
+impedía; `pre.M35.collisions` lo cuenta). Nada quedó a medias: resolvé el choque desde la app (unificar fichas / renombrar la
+obra social / editar la excepción), `migrate resolve --rolled-back`, `--pre` y reintentar.
+**Verificada en ARC-MIG (14-nov), contra el Docker local:**
+- `migrate deploy`: 62, nada pendiente.
+- Objeto por objeto con psql: las 25 columnas (TEXT / TIMESTAMP(3), NULL, sin DEFAULT), los 7 CHECK (`convalidated` = true
+  después de M35), los 4 parciales (`indisunique`, `indisvalid`, def exacta) y los 4 totales ausentes, `Booking` con
+  exactamente `Booking_close_stamp` y `Booking_import_autoassign`, RLS / policies / GRANT de las 15 tablas sin cambios.
+- `[ARC-MIG1..14]` en los 3 roles: un archivado libera el único y un vivo sigue chocando (DNI, nombre y día), restaurar con un
+  vivo → 23505, archivar un turno vivo / reactivar un archivado → 23514, el código viejo inserta, cancela, reactiva,
+  deshabilita y borra como antes.
+- `prod-precheck --post`: `post.M34.objects`, `columns`, `checks` («7 CHECK validados · definiciones = las del SQL de M34»),
+  `bookingTriggers`; `post.M35.uniques`, `validated`, `invariants` (0) y `collisions` (0), todos PASS.
+- sha256 = checksum de `_prisma_migrations` = `PENDING_MIGRATIONS`: M34 `bdb0a534…312fe`, M35 `dc31f084…701f7`.
+**Orden, sin saltear:** `db:prod:precheck -- --pre` → `db:prod:backup` → `db:prod:deploy` (M34 y M35, fuera del horario del
+turnero) → `db:prod:precheck -- --post` (inmediatamente) → push del código de BC4 → mensaje a TMP. Con
+`KINESOFT_CONFIRM_PROD=<ref>` delante de los dos precheck y el `pg_dump` ≥ 17 en el PATH.
+1. **Precheck** (`--pre`, solo lectura). Gates (FAIL frena): `pre.state.M34` y `pre.state.M35` PASS «pendiente»;
+   `pre.M34.absent` PASS (ninguna de las 25 columnas ni de los 7 CHECK); `pre.M34.lastMigration` PASS («última =
+   20261115120000_bc_cargos_ausencia», o la anterior a la primera pendiente); `pre.M35.lastMigration` PASS (ídem; «M34 → M35
+   van juntas»); **`pre.M35.oldUniques`** PASS (los 4 totales existen con EXACTAMENTE su definición y ningún parcial existe);
+   **`pre.M35.collisions`** PASS («0 choques en los 4 únicos nuevos»; un FAIL nombra la clave y cuántos grupos: resolvelo
+   desde la app ANTES). Informativo (anotalo): `pre.M34.info` (obras sociales inactivas —quedan «Inactivas», no pasan a
+   Archivados, D-ARC-8—, pacientes archivados, y el total de turnos que recorre el VALIDATE). Y `pre.activity.locks` /
+   `pre.activity.longTx` limpios (miran las 15 tablas).
+   A mano (solo lectura):
+   ```sql
+   SELECT c.relname, pg_get_indexdef(i.indexrelid) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+    WHERE c.relname IN ('Patient_tenantId_documentId_key','Insurer_tenantId_name_key',
+                        'ScheduleException_practitionerId_date_key','ScheduleException_tenantId_date_tenantwide_key');
+   -- 4 filas: ("tenantId", "documentId") · ("tenantId", name) · ("practitionerId", date) WHERE ("practitionerId" IS NOT NULL)
+   --          · ("tenantId", date) WHERE ("practitionerId" IS NULL)
+   SELECT count(*) FROM (SELECT 1 FROM "Patient" WHERE "documentId" IS NOT NULL GROUP BY "tenantId","documentId" HAVING count(*) > 1) x;   -- 0
+   SELECT count(*) FROM (SELECT 1 FROM "Insurer" GROUP BY "tenantId","name" HAVING count(*) > 1) x;                                       -- 0
+   SELECT count(*) FROM (SELECT 1 FROM "ScheduleException" WHERE "practitionerId" IS NOT NULL GROUP BY "practitionerId","date" HAVING count(*) > 1) x; -- 0
+   SELECT count(*) FROM (SELECT 1 FROM "ScheduleException" WHERE "practitionerId" IS NULL GROUP BY "tenantId","date" HAVING count(*) > 1) x;          -- 0
+   SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+    ORDER BY finished_at DESC LIMIT 1;   -- 20261115120000_bc_cargos_ausencia (o la anterior a la primera pendiente)
+   ```
+2. **Backup:** `npm run db:prod:backup`.
+3. **Deploy de las migraciones** (fuera del horario del turnero; turnero, agenda y Sala sin uso): `npm run db:prod:deploy`
+   (aplica M34 y M35, en ese orden, cada una en su tx) → `npm run db:prod:status` → «Database schema is up to date!». Si cae
+   M35: el procedimiento de arriba (M34 queda; se reintenta solo M35).
+4. **Postcheck** (`--post`, inmediatamente): PASS en `post.migrate.status`, `post.migrate.checksums` (M12..M35) y los de
+   M34/M35: `post.M34.objects` («los 25 objetos existen»), `post.M34.columns`, `post.M34.checks` («7 CHECK validados ·
+   definiciones = las del SQL de M34»), `post.M34.bookingTriggers` (exactamente `Booking_close_stamp` y
+   `Booking_import_autoassign`), `post.M35.uniques` («4 parciales únicos exactos (drift aceptado); los 4 totales borrados»),
+   `post.M35.validated` («convalidated = true»), `post.M35.invariants` («0») y `post.M35.collisions` («0 choques…»). **FAIL** =
+   no pushees, pegá la salida. A mano:
+   ```sql
+   SELECT conname, convalidated FROM pg_constraint
+    WHERE conname IN ('Patient_portal_unlinked_check','Booking_archived_check','Insurer_archived_check','Condition_archived_check',
+                      'Membership_archived_check','UserProfile_archived_check','PatientUserAddress_archivedReason_check');  -- 7 filas, t
+   SELECT relname FROM pg_class WHERE relname IN ('Patient_tenantId_documentId_key','Insurer_tenantId_name_key',
+          'ScheduleException_practitionerId_date_key','ScheduleException_tenantId_date_tenantwide_key');               -- 0 filas
+   SELECT relname FROM pg_class WHERE relname LIKE '%\_live\_key' AND relname IN ('Patient_tenantId_documentId_live_key',
+          'Insurer_tenantId_name_live_key','ScheduleException_practitionerId_date_live_key',
+          'ScheduleException_tenantId_date_tenantwide_live_key');                                                       -- 4 filas
+   SELECT checksum FROM _prisma_migrations WHERE migration_name IN ('20261116120000_bc_archivados','20261116130000_bc_archivados_unicos');
+   -- bdb0a534664a830825659d88cbce67f7ac4aec5b8f85fd68a27e7e7db52312fe · dc31f08401b5808006b6645fe485a15a8ff77d4d21623cdc35e0b0d48e3701f7
+   ```
+   Entre el deploy y el push el código viejo sigue borrando en duro (sin trigger, D-ARC-20) y no archiva nada: conviene la
+   misma ventana.
+5. **Push** (Martin) del código de BC4. Nada en Supabase ni en Vercel **por M34/M35**.
+6. **Mensaje a TMP** (lo manda Martin, después del push): «Eliminar» ahora es «Archivar»; está la pestaña Archivados
+   (Configuración → Archivados) con «Restaurar»; la cuenta del portal se da de baja sola y la recupera soporte.
+7. **Rollback:** revertir el código sin tocar M34/M35 (el código viejo ignora las columnas nuevas y ve los archivados como
+   «cancelado», «inactiva» o «suspendido»). ⚠️ El código viejo que reactive un turno, active una obra social o reinvite a un
+   miembro **archivados** da 23514 (500): solo existen si el código nuevo ya archivó (§G-6, aceptado). Sacar M35 = migración
+   nueva que recrea los 4 totales: **da 23505 apenas haya un archivado repetido con un vivo** (de una vía, §G-2). Sacar M34 =
+   DROP de los 7 CHECK y las 25 columnas: **pierde quién archivó, los motivos y el rastro del desvínculo**; no se hace sin
+   backup y sin decisión de Martin.
 
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.

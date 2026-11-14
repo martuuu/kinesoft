@@ -1382,20 +1382,27 @@ async function seedDemoTenant() {
 
   const patients: { id: string }[] = [];
   for (const s of seedsP) {
-    const p = await prisma.patient.upsert({
-      where: { tenantId_documentId: { tenantId: tenant.id, documentId: s.dni } },
-      create: {
-        tenantId: tenant.id,
-        firstName: s.first,
-        lastName: s.last,
-        documentId: s.dni,
-        dateOfBirth: new Date(s.dob),
-        email: s.email,
-        phone: s.phone,
-        notes: s.first === "Sofía" ? "Maratonista amateur. Dolor lateral de rodilla der. al correr." : null,
-      },
-      update: {},
-    });
+    // BC4 M35: el DNI crudo es PARCIAL (Patient_tenantId_documentId_live_key, solo vivos) y ya no hay `tenantId_documentId`
+    // para un upsert. Mismo efecto que el upsert con `update: {}` de antes: si hay una ficha VIVA con ese DNI se reusa; si
+    // no, se crea (una archivada con el mismo DNI ya no lo ocupa).
+    const p =
+      (await prisma.patient.findFirst({
+        where: { tenantId: tenant.id, documentId: s.dni, archivedAt: null },
+        select: { id: true },
+      })) ??
+      (await prisma.patient.create({
+        data: {
+          tenantId: tenant.id,
+          firstName: s.first,
+          lastName: s.last,
+          documentId: s.dni,
+          dateOfBirth: new Date(s.dob),
+          email: s.email,
+          phone: s.phone,
+          notes: s.first === "Sofía" ? "Maratonista amateur. Dolor lateral de rodilla der. al correr." : null,
+        },
+        select: { id: true },
+      }));
     await prisma.coverage.deleteMany({ where: { patientId: p.id } });
     await prisma.coverage.create({
       data: { patientId: p.id, insurer: s.insurer, planName: s.insurer === "OSDE" ? "410" : null },

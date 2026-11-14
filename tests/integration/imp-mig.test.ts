@@ -11,7 +11,9 @@
  *               «30.123.456» y «30123456» chocan en el mismo consultorio (23505 Patient_tenantId_documentIdNorm_key); en
  *               otro consultorio no; sin DNI se repite sin límite.
  *   [IMP-MIG2]  El único normalizado mira solo los NO archivados: un archivado libera el índice (y restaurarlo con un
- *               vivo del mismo DNI choca). El único crudo de siempre sigue (D-IMP-5: hacerlo parcial es de BC4).
+ *               vivo del mismo DNI choca). BC4 M35 (ARC-MIG, D-IMP-5 cerrado): el crudo también es PARCIAL
+ *               (`Patient_tenantId_documentId_live_key` WHERE archivedAt IS NULL): el mismo texto exacto archivado ya
+ *               no choca; dos vivos con un texto que normaliza a NULL chocan en el crudo parcial.
  *   [IMP-MIG3]  C-IMP8: email y teléfono repetidos se aceptan en el mismo consultorio (los 2 únicos ya no existen; quedan
  *               índices comunes para buscar).
  *   [IMP-MIG4]  C-IMP7: el trigger Booking_import_autoassign asigna el profesional del PRIMER turno a un importado en
@@ -81,7 +83,8 @@ const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const uniq = (name: string, cols: string) => new RegExp(`"${esc(name)}"|${esc(`Key (${cols})=`)}`);
 const KEY = {
   dniNorm: uniq("Patient_tenantId_documentIdNorm_key", `"tenantId", patient_dni_norm("documentId")`),
-  dniRaw: uniq("Patient_tenantId_documentId_key", `"tenantId", "documentId"`),
+  // BC4 M35: el crudo total `Patient_tenantId_documentId_key` se borró; su reemplazo es el parcial de vivos.
+  dniRaw: uniq("Patient_tenantId_documentId_live_key", `"tenantId", "documentId"`),
   external: uniq("Patient_tenantId_external_key", `"tenantId", "externalSource", "externalId"`),
   openBatch: uniq("PatientImportBatch_open_key", `"tenantId"`),
   batchRow: uniq("PatientImportRow_batch_row_key", `"batchId", "rowNumber"`),
@@ -317,7 +320,7 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
   // ═══════════════════════════════════════════════════════════════════
   // [IMP-MIG2] Un archivado libera el índice
   // ═══════════════════════════════════════════════════════════════════
-  it("[IMP-MIG2] un archivado libera el DNI normalizado; restaurarlo con un vivo del mismo DNI choca; el único crudo sigue", async () => {
+  it("[IMP-MIG2] un archivado libera el DNI (normalizado y, desde M35, crudo); restaurarlo con un vivo del mismo DNI choca", async () => {
     for (const mode of MODES) {
       const out = await inTx(db, async (tx) => {
         await as(tx, mode);
@@ -327,16 +330,26 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
         const restore = await attempt(tx, () =>
           tx.$executeRawUnsafe(`UPDATE "Patient" SET "archivedAt" = NULL WHERE id = $1`, archived)
         );
-        // D-IMP-5: el único CRUDO de siempre no es parcial (BC4 Archivados): el mismo texto exacto choca aunque esté archivado.
+        // D-IMP-5 (cerrado por BC4 M35): el CRUDO es parcial. El mismo texto exacto ARCHIVADO ya no choca; VIVO choca (con
+        // el vivo «27555444»: lo frena el normalizado, que es el índice más viejo).
+        const sameRawArchived = await attempt(tx, () => insertPatient(tx, { documentId: "27.555.444", archivedAt: new Date() }));
         const sameRaw = await attempt(tx, () => insertPatient(tx, { documentId: "27.555.444" }));
-        return { otherArchived, live, restore, sameRaw };
+        // Un texto que normaliza a NULL lo ve solo el crudo parcial: dos vivos chocan ahí, uno archivado no.
+        await insertPatient(tx, { documentId: "--" });
+        const rawLive = await attempt(tx, () => insertPatient(tx, { documentId: "--" }));
+        const rawArchived = await attempt(tx, () => insertPatient(tx, { documentId: "--", archivedAt: new Date() }));
+        return { otherArchived, live, restore, sameRawArchived, sameRaw, rawLive, rawArchived };
       });
       expect(out.otherArchived.code, mode).toBe("OK");
       expect(out.live.code, mode).toBe("OK");
       expect(out.restore.code, mode).toBe("23505");
       expect(out.restore.message, mode).toMatch(uniqueOf(mode, KEY.dniNorm));
+      expect(out.sameRawArchived.code, mode).toBe("OK");
       expect(out.sameRaw.code, mode).toBe("23505");
-      expect(out.sameRaw.message, mode).toMatch(uniqueOf(mode, KEY.dniRaw));
+      expect(out.sameRaw.message, mode).toMatch(uniqueOf(mode, KEY.dniNorm));
+      expect(out.rawLive.code, mode).toBe("23505");
+      expect(out.rawLive.message, mode).toMatch(uniqueOf(mode, KEY.dniRaw));
+      expect(out.rawArchived.code, mode).toBe("OK");
     }
   });
 
@@ -803,6 +816,7 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
     expect(partial.Patient_tenantId_documentIdNorm_key).toBe(
       `("tenantId", patient_dni_norm("documentId")) WHERE ("archivedAt" IS NULL)`
     );
+    expect(partial.Patient_tenantId_documentId_live_key).toBe(`("tenantId", "documentId") WHERE ("archivedAt" IS NULL)`);
     expect(partial.Patient_tenantId_external_key).toBe(`("tenantId", "externalSource", "externalId") WHERE ("externalId" IS NOT NULL)`);
     expect(partial.Patient_tenantId_importBatchId_idx).toBe(`("tenantId", "importBatchId") WHERE ("importBatchId" IS NOT NULL)`);
     expect(partial.Patient_tenantId_missingDni_idx).toBe(`("tenantId") WHERE (("documentId" IS NULL) AND ("archivedAt" IS NULL))`);
@@ -813,14 +827,15 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
       SELECT c.relname AS n, i.indisunique AS u FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
        WHERE c.relname IN ('Patient_tenantId_documentIdNorm_key', 'Patient_tenantId_external_key', 'PatientImportBatch_open_key',
                            'PatientImportBatch_id_tenantId_key', 'PatientImportRow_batch_row_key', 'Patient_tenantId_email_idx',
-                           'Patient_tenantId_phone_idx', 'Patient_tenantId_documentId_key')
+                           'Patient_tenantId_phone_idx', 'Patient_tenantId_documentId_key', 'Patient_tenantId_documentId_live_key')
        ORDER BY 1`;
     expect(Object.fromEntries(uniq.map((x) => [x.n, x.u]))).toEqual({
       PatientImportBatch_id_tenantId_key: true,
       PatientImportBatch_open_key: true,
       PatientImportRow_batch_row_key: true,
       Patient_tenantId_documentIdNorm_key: true,
-      Patient_tenantId_documentId_key: true,
+      // BC4 M35 (D-IMP-5): el crudo total no existe más; su reemplazo es el parcial de vivos.
+      Patient_tenantId_documentId_live_key: true,
       Patient_tenantId_email_idx: false,
       Patient_tenantId_external_key: true,
       Patient_tenantId_phone_idx: false,

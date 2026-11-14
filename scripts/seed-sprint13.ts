@@ -162,11 +162,11 @@ async function main() {
   for (const t of tenants) {
     let created = 0;
     for (const ins of STARTER_INSURERS) {
-      const result = await prisma.insurer.upsert({
-        where: { tenantId_name: { tenantId: t.id, name: ins.name } },
-        create: { ...ins, tenantId: t.id },
-        update: {},
-      });
+      // BC4 M35: el nombre es único solo entre las NO archivadas (Insurer_tenantId_name_live_key) y ya no hay
+      // `tenantId_name` para un upsert: se reusa la viva con ese nombre o se crea (una archivada no lo ocupa).
+      const result =
+        (await prisma.insurer.findFirst({ where: { tenantId: t.id, name: ins.name, archivedAt: null }, select: { id: true } })) ??
+        (await prisma.insurer.create({ data: { ...ins, tenantId: t.id }, select: { id: true } }));
       if (result) created++;
     }
     console.log(`  · ${t.slug}: ${created} insurers ensured`);

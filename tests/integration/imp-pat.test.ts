@@ -9,7 +9,8 @@
  *    (trigger `Patient_import_guard`).
  *  - C-IMP8: teléfono/email repetidos entre pacientes del mismo consultorio se permiten (familias).
  *
- *   [IMP-PAT1] P2002 del único NORMALIZADO (`patient_dni_norm(documentId)`) y del crudo → el copy de C-IMP1, sin escribir.
+ *   [IMP-PAT1] P2002 del único NORMALIZADO (`patient_dni_norm(documentId)`) y del crudo → el copy de C-IMP1, sin escribir
+ *               (desde BC4 M35 el crudo es parcial de vivos: el DNI de un archivado ya no choca).
  *   [IMP-PAT2] el DNI se GUARDA normalizado (alta y edición), igual que `patient_dni_norm` en la base.
  *   [IMP-PAT3] contacto repetido entre fichas (C-IMP8): alta y edición pasan (green desde M30: guarda de regresión).
  *   [IMP-PAT4] sexo y «Otros teléfonos / emails» (≤ 5, normalizados) en el alta y en la edición full y admin.
@@ -130,15 +131,16 @@ describe.skipIf(!RUN)("[IMP-PAT] ficha del paciente con M30", () => {
     expect(await db.patient.count({ where: { tenantId: A.tenantId, lastName: "Choque" } })).toBe(0);
   });
 
-  it("[IMP-PAT1] alta con el DNI de un ARCHIVADO (único crudo) y edición hacia un DNI ocupado → mismo copy", async () => {
+  it("[IMP-PAT1] alta con el DNI de un ARCHIVADO entra (BC4 M35: el crudo es parcial) y edición hacia un DNI ocupado → copy", async () => {
     const d = dni();
     const archived = await addPatient(db, A, { documentId: d });
     await db.patient.update({ where: { id: archived }, data: { archivedAt: new Date() } });
     asUser(A.userId);
-    // «12.345.678» se guarda «12345678»: el normalizado no mira archivados, el crudo sí.
+    // «12.345.678» se guarda «12345678». Hasta BC4 el único CRUDO total lo frenaba aunque la otra estuviera archivada
+    // (D-IMP-5); desde M35 (ARC-MIG) el crudo es PARCIAL de vivos, como el normalizado: un archivado libera el DNI.
     const r = await createPatient({ firstName: "Ana", lastName: "Archivada", documentId: dotted(d) });
-    expect(r).toEqual({ ok: false, error: DNI_COPY, fieldErrors: { documentId: ["DNI ya registrado"] } });
-    expect(await db.patient.count({ where: { tenantId: A.tenantId, lastName: "Archivada" } })).toBe(0);
+    expect(r.ok).toBe(true);
+    expect(await db.patient.count({ where: { tenantId: A.tenantId, lastName: "Archivada" } })).toBe(1);
 
     const d2 = dni();
     await addPatient(db, A, { documentId: dotted(d2) });
