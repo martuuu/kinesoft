@@ -1,0 +1,170 @@
+/* BC4 W3 · ARC-U-CFG: Configuración → «Archivados» (C-ARC3). Mobile primero (390 px): una columna; la fila pone
+   [Restaurar] abajo del texto y desde 640 px a la derecha. Tokens de `app/globals.css`, sin colores sueltos. */
+
+.panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.card {
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.head {
+  display: grid;
+  gap: 4px;
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--navy-500);
+}
+
+.note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--navy-500);
+}
+
+.state {
+  font-size: 13px;
+  color: var(--navy-500);
+}
+
+/* Chips por tipo: envuelven (no scrollean) para que a 390 px se vean todos sin adivinar que hay más. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--navy-200);
+  background: transparent;
+  color: var(--navy-700);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--navy-900);
+  border-color: var(--navy-900);
+  color: #fff;
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--sky-500);
+  outline-offset: 2px;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.row {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--navy-100);
+  min-width: 0;
+}
+
+.row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.rowMain {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rowTitle {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--navy-900);
+  overflow-wrap: anywhere;
+}
+
+.rowSub {
+  font-size: 13px;
+  color: var(--navy-700);
+  overflow-wrap: anywhere;
+}
+
+.rowBy {
+  font-size: 12px;
+  color: var(--navy-500);
+}
+
+.rowAction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.blocked {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--navy-700);
+}
+
+.rowError {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--danger-fg);
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+}
+
+.patients {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sky-700);
+}
+
+@media (min-width: 640px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .rowError {
+    grid-column: 1 / -1;
+  }
+}

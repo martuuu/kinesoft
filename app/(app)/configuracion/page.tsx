@@ -10,6 +10,7 @@ import { ConfiguracionClient } from "@/components/configuracion/configuracion-cl
 import type { PlanChoice } from "@/components/configuracion/panels/plan-change-drawer";
 import { supportDraftFromNuevo } from "@/components/configuracion/panels/support-draft-logic";
 import { MP_CONNECT_RETURNS, type MpConnectReturn } from "@/lib/mp-connect-types";
+import { archiveAccessOf, canSeeArchives } from "@/lib/archive-logic";
 
 export const dynamic = "force-dynamic";
 
@@ -130,7 +131,16 @@ export default async function ConfiguracionPage({
       support={!!actor.support}
       // T3 (C-AS1): `sensitive` = `tenant.sensitive` (lo delicado de Configuración) para que la UI se lo esconda a la
       // Secretaria con «Configuración» (T3d-1g; el server ya se lo niega).
-      access={{ tenantAdmin, billing, team: team !== null && pending !== null, sensitive, coOwner }}
+      // BC4 ARC-U-CFG (C-ARC3): la pestaña Archivados se ve si el actor ve al menos un tipo (Facturación no, ARC-K-H4);
+      // el panel lee sus datos al abrir. 0 sentencias: `caps` ya es `capabilitiesForActor(actor)`.
+      access={{
+        tenantAdmin,
+        billing,
+        team: team !== null && pending !== null,
+        sensitive,
+        coOwner,
+        archives: canSeeArchives(archiveAccessOf(actor, caps)),
+      }}
       exportActive={exportActive}
       initialTab={supportDraft ? "soporte" : rawTab}
       initialSupportDraft={supportDraft}

@@ -100,9 +100,8 @@ describe("[HCR-UVIS4] chip y copy en voseo, sin jerga", () => {
     for (const t of texts) {
       expect(t).not.toMatch(/\bHC\b|grant|permiso AUTHOR|scope/i);
     }
-    expect(CLINICAL_SHARE_COPY.fileWarning).toBe(
-      "Una vez compartido, el archivo no se puede borrar: queda en la historia clínica."
-    );
+    // BC4 (D-ARC-5): un compartido se archiva; el aviso dice qué pasa entonces.
+    expect(CLINICAL_SHARE_COPY.fileWarning).toBe("Si después lo archivás, deja de verlo hasta que lo restaures.");
   });
 });
 

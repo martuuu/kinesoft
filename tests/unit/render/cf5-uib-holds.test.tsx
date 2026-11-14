@@ -18,7 +18,7 @@ vi.mock("@/lib/time-blocks", () => ({
   dayLockGroupSpans: async () => ({ ok: true, data: [] }),
 }));
 vi.mock("@/lib/practitioner-schedule", () => ({
-  deleteException: vi.fn(),
+  archiveException: vi.fn(),
   upsertException: vi.fn(),
   listExceptions: vi.fn(),
   getPractitionerSchedule: vi.fn(),
@@ -28,7 +28,7 @@ import { PaymentHoldsWarning } from "@/components/schedule/payment-holds-warning
 import { DayLockAffectedList, PaymentHoldChip } from "@/components/agenda/day-lock/day-lock-dialog";
 import { BlockMode } from "@/components/agenda/booking-modal/block-mode";
 import {
-  deleteExceptionWithHolds,
+  archiveExceptionWithHolds,
   exceptionToast,
   holdsConfirmOptions,
   upsertExceptionWithHolds,
@@ -140,33 +140,33 @@ describe("[CF5-UIB7] «Bloquear horario» del modal", () => {
   });
 });
 
-describe("[CF5-UIB8] excepciones: aviso en dos pasos al guardar y al borrar", () => {
-  it("borrar · «Volver» en el segundo confirm: una sola llamada (con `false`), no se escribe nada", async () => {
+describe("[CF5-UIB8] excepciones: aviso en dos pasos al guardar y al archivar (BC4: antes borrar)", () => {
+  it("archivar · «Volver» en el segundo confirm: una sola llamada (con `false`), no se escribe nada", async () => {
     const del = vi.fn(async (_id: string, _o: { cancelPaymentHolds: boolean }) => holds);
     const confirm = vi.fn(async () => false);
-    expect(await deleteExceptionWithHolds("e1", { del, confirm })).toBeNull();
+    expect(await archiveExceptionWithHolds("e1", { archive: del, confirm })).toBeNull();
     expect(del.mock.calls).toEqual([["e1", { cancelPaymentHolds: false }]]);
     expect(confirm).toHaveBeenCalledWith({
       title: "Hay 2 reservas online pagándose",
       message: `${holds.error} Horarios: 10:00 (se anula), 11:30 (pago en proceso).`,
-      // CF5-ZF2 (ZB-13): al BORRAR el botón dice lo que hace el usuario.
-      confirmLabel: "Borrar igual",
+      // CF5-ZF2 (ZB-13): el botón dice lo que hace el usuario (BC4 ARC-U-CONF: archivar; antes «Borrar igual»).
+      confirmLabel: "Archivar igual",
       cancelLabel: "Volver",
       tone: "danger",
     });
   });
 
-  it("borrar · «Borrar igual»: reenvía con `true`", async () => {
+  it("archivar · «Archivar igual»: reenvía con `true`", async () => {
     const ok = { ok: true as const, data: { paymentHolds: { cancelled: 1, inFlight: 1 } } };
     const del = vi.fn(async (_id: string, o: { cancelPaymentHolds: boolean }) => (o.cancelPaymentHolds ? ok : holds));
-    expect(await deleteExceptionWithHolds("e1", { del, confirm: async () => true })).toBe(ok);
+    expect(await archiveExceptionWithHolds("e1", { archive: del, confirm: async () => true })).toBe(ok);
     expect(del.mock.calls.map((c) => c[1])).toEqual([{ cancelPaymentHolds: false }, { cancelPaymentHolds: true }]);
   });
 
-  it("borrar sin reservas (o la del consultorio): sin segundo confirm", async () => {
+  it("archivar sin reservas (o la del consultorio): sin segundo confirm", async () => {
     const confirm = vi.fn(async () => true);
     const del = vi.fn(async () => ({ ok: true as const, data: { paymentHolds: { cancelled: 0, inFlight: 0 } } }));
-    await deleteExceptionWithHolds("e1", { del, confirm });
+    await archiveExceptionWithHolds("e1", { archive: del, confirm });
     expect(confirm).not.toHaveBeenCalled();
     expect(del).toHaveBeenCalledTimes(1);
   });
@@ -195,6 +195,6 @@ describe("[CF5-UIB8] excepciones: aviso en dos pasos al guardar y al borrar", ()
     expect(exceptionToast("Excepción creada", { paymentHolds: { cancelled: 0, inFlight: 2 } })).toEqual({
       title: "Excepción creada",
     });
-    expect(holdsConfirmOptions(holdPromptOf(holds)).confirmLabel).toBe("Borrar igual");
+    expect(holdsConfirmOptions(holdPromptOf(holds)).confirmLabel).toBe("Archivar igual");
   });
 });

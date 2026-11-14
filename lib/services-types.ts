@@ -46,6 +46,8 @@ export const SERVICES_COPY = {
    */
   stale: "Otra persona cambió este servicio mientras lo editabas. Cerrá y volvé a abrirlo para ver lo último guardado.",
   staleDelete: "Otra persona cambió este servicio. Abrilo de nuevo y revisalo antes de borrarlo.",
+  /** BC4 (ARC-U-CONF-H2): el de archivar vive acá (un `"use server"` no exporta constantes) para que la UI lo compare. */
+  staleArchive: "Otra persona cambió este servicio. Abrilo de nuevo y revisalo antes de archivarlo.",
   /** CF3b (SV): checkbox del alta, en «Mi agenda» y en Configuración › Servicios. */
   forClinicLabel: "Para todo el consultorio",
   /** «Mi agenda», desmarcado (el default): servicio propio. */

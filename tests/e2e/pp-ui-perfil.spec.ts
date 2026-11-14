@@ -131,12 +131,12 @@ for (const [w, h] of [
     await expect(page.locator('nav[data-variant="fixed"]')).toHaveCount(1);
     await page.getByText("Flotante", { exact: true }).click();
     await expect(page.locator('nav[data-variant="floating"]')).toHaveCount(1);
-    // G3: la hoja explica y pide; el link a las instrucciones públicas.
+    // BC4 (C-ARC8): la hoja explica la baja inmediata y el archivado; el link a las instrucciones públicas.
     await page.getByRole("button", { name: "Eliminar mi cuenta" }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole("link", { name: "Cómo se elimina una cuenta" })).toHaveAttribute("href", "/privacidad#eliminar-cuenta");
-    await expect(sheet.getByRole("button", { name: "Pedir que eliminen mi cuenta" })).toBeDisabled();
+    await expect(sheet.getByRole("link", { name: "Cómo se elimina y se recupera una cuenta" })).toHaveAttribute("href", "/privacidad#eliminar-cuenta");
+    await expect(sheet.getByRole("button", { name: "Dar de baja mi cuenta" })).toBeDisabled();
     await shot(page, `ajustes-eliminar-${w}`);
     await page.keyboard.press("Escape");
 

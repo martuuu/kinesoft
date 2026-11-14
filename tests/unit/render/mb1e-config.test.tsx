@@ -27,6 +27,8 @@ vi.mock("@/lib/insurers", () => ({
   addInsurerFromCatalog: vi.fn(),
   linkInsurerToPayer: vi.fn(),
 }));
+// BC4 W3 (ARC-U-CONF): el [Deshacer] de archivar importa `restoreArchived` (lib/archive → lib/session usa `cache`).
+vi.mock("@/lib/archive", () => ({ restoreArchived: vi.fn(async () => ({ ok: true, data: {} })) }));
 vi.mock("@/lib/catalog", () => ({ listInsurerPayerSuggestions: vi.fn(async () => ({ ok: true, data: {} })) }));
 vi.mock("@/lib/conditions", () => ({
   createCustomCondition: vi.fn(),

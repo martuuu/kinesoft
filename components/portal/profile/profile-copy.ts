@@ -1,8 +1,9 @@
 /**
  * [PP-UI-PERFIL] Copy del Perfil (hub y consultorio) y de los Ajustes del portal, del prototipo aprobado
  * (`design_source/pp0/hub.html` «Perfil», «Ajustes»; `consultorio.html` «Perfil en el consultorio»), con las enmiendas
- * del plan §33: «Quitar» y no «Borrar» (D-PP-20), «Eliminar mi cuenta» = pedido al soporte sin borrar nada (G3), sin
- * «Anular pedido» (hallazgo 63) y sin el tag «Ingresás con Google» (hallazgo 67). Voseo.
+ * del plan §33: «Quitar» y no «Borrar» (D-PP-20), sin «Anular pedido» (hallazgo 63) y sin el tag «Ingresás con Google»
+ * (hallazgo 67). Voseo. BC4 (ARC-U-PORT, C-ARC8): «Eliminar mi cuenta» ARCHIVA la cuenta en el acto (ya no es el pedido
+ * al soporte de G3) y los domicilios quitados se restauran desde Ajustes («Domicilios quitados»).
  *
  * Sin imports a propósito: lo leen las islas de cliente (ver `profile-format.ts`). Los textos que ya fija el contrato de
  * la cuenta (`BILLING_DATA_LEGEND`, `NO_CARDS_NOTE`, `ADDRESSES_FOOT`, `PROPAGATION_FOOT`…) NO se copian acá: las pages
@@ -50,7 +51,9 @@ export const PROFILE_COPY = {
   remove: "Quitar domicilio",
   removing: "Quitando…",
   removeTitle: "¿Quitar este domicilio?",
-  removeText: "Deja de aparecer en tu perfil. Si era el principal, pasa a serlo el que cargaste primero.",
+  // BC4 (C-ARC8): «Quitar» archiva con motivo `user`; vuelve con [Restaurar] en Ajustes › «Domicilios quitados».
+  removeText:
+    "Deja de aparecer en tu perfil. Si era el principal, pasa a serlo el que cargaste primero. Podés restaurarlo desde Ajustes.",
   removeConfirm: "Sí, quitarlo",
   cancel: "Volver",
   billingName: "Nombre o razón social",
@@ -82,23 +85,46 @@ export const SETTINGS_COPY = {
   signingOut: "Cerrando…",
 } as const;
 
-/** G3 (plan §33): en PP «Eliminar mi cuenta» NO borra nada: explica y deja el pedido al soporte. */
+/**
+ * BC4 (ARC-U-PORT, C-ARC8, D-ARC-14): «Eliminar mi cuenta» archiva la cuenta EN EL ACTO (`requestAccountDeletion` →
+ * `archivePatientAccount`) y cierra la sesión. No se borra nada: perfil, domicilios y facturación quedan archivados y
+ * la cuenta la restaura solo Plataforma, a pedido por el formulario de privacidad (§H-4: no se auto-restaura al volver
+ * a entrar; §H-13: sin plazo). Reemplaza el copy del ticket de G3 («Recibimos tu pedido…»), que ya no es cierto.
+ *
+ * Sin el campo «¿Querés contarnos algo?»: desde BC4 la action lo valida y lo DESCARTA (no hay ticket ni log adonde
+ * mandarlo); pedirlo sería prometer que alguien lo lee. La fila sigue diciendo «Eliminar mi cuenta» porque así la
+ * nombran las instrucciones públicas (`/privacidad#eliminar-cuenta`, las que pide Meta para el login con Facebook); el
+ * botón final dice lo que hace («Dar de baja mi cuenta»).
+ */
 export const DELETE_COPY = {
   row: "Eliminar mi cuenta",
   title: "¿Eliminar tu cuenta?",
-  lead: "Le pedimos al equipo de soporte que dé de baja tu cuenta del portal: dejás de tener acceso y se desvincula de tus consultorios. Hasta que te confirmen, tu cuenta sigue igual.",
-  records:
-    "Tus fichas y tu historia clínica quedan en cada consultorio: la ley les pide guardarlas (Ley 26.529).",
-  bookings: "Tus turnos siguen en pie. Si no vas a ir, cancelalos antes desde cada consultorio.",
-  messageLabel: "¿Querés contarnos algo?",
-  optional: "(opcional)",
-  check: "Quiero que eliminen mi cuenta del portal.",
-  info: "Cómo se elimina una cuenta",
-  send: "Pedir que eliminen mi cuenta",
-  sending: "Mandando…",
+  lead: "Tu cuenta del portal se da de baja en el acto: cerramos tu sesión, ya no vas a poder ingresar y se desvincula de tus consultorios.",
+  archived:
+    "No se borra: queda archivada, con tu perfil, tus domicilios y tus datos de facturación. Si cambiás de idea, escribinos desde el formulario de privacidad y la recuperamos.",
+  records: "Tus fichas y tu historia clínica quedan en cada consultorio: la ley les pide guardarlas (Ley 26.529).",
+  bookings: "Tus turnos no se cancelan. Si no vas a ir, cancelalos antes desde cada consultorio.",
+  check: "Entiendo que mi cuenta se da de baja ahora y que solo se recupera a pedido.",
+  info: "Cómo se elimina y se recupera una cuenta",
+  send: "Dar de baja mi cuenta",
+  sending: "Dando de baja…",
   back: "Volver",
-  requested: "Recibimos tu pedido. El equipo de soporte te escribe por email para confirmarlo.",
-  already: "Ya tenemos tu pedido. El equipo de soporte te escribe por email para confirmarlo.",
+  done: "Diste de baja tu cuenta y cerramos tu sesión. Si fue un error, escribinos desde el formulario de privacidad.",
+  home: "Ir al inicio",
+} as const;
+
+/**
+ * BC4 (C-ARC8): «Domicilios quitados» en Ajustes. Solo los que quitó el paciente (`archivedReason` user o NULL, máx. 20,
+ * `getMyArchivedAddresses`); los que se fueron con la cuenta no aparecen (vuelven solo si Plataforma restaura la cuenta).
+ */
+export const ARCHIVED_ADDRESSES_COPY = {
+  title: "Domicilios quitados",
+  foot: "Los que quitaste de tu perfil. Al restaurar uno, vuelve a tus domicilios.",
+  removedOn: (date: string) => `Quitado el ${date}`,
+  restore: "Restaurar",
+  restoring: "Restaurando…",
+  restoreAria: (address: string) => `Restaurar ${address}`,
+  restored: "Listo: volvió a tus domicilios.",
 } as const;
 
 export const CLINIC_PROFILE_COPY = {

@@ -11,7 +11,7 @@
  *     (use next free / force sobreturno / cancel).
  *   - Switch the booking status (Confirmar / Realizado / Ausente /
  *     Cancelar).
- *   - Delete the booking.
+ *   - Archive the booking (BC4: «Archivar turno», was «Eliminar»).
  *
  * Gating (P0-S07u, Planes E1; `bookingDrawerAccess` en `./types`):
  *   - operar (Reprogramar, Editar duración/paciente, Cambiar estado, Cancelar)
@@ -22,7 +22,8 @@
  *     custodio; sin el campo, cerrado). Con los campos ocultos (null),
  *     "Usar como diagnóstico" mandaba vacíos y BORRABA el diagnóstico. Quien lee
  *     el texto por un atajo AUTHOR lo ve en las filas, sin editarlo;
- *   - Eliminar = la regla de siempre (full o guest), sin cambios.
+ *   - Archivar (BC4, era Eliminar) = C-ARC2: `agenda.operateAll`, o el turno propio con full o guest
+ *     (`canArchiveBooking`). Sin [Deshacer] acá (D-ARC-22): se restaura desde Configuración → Archivados.
  * Acceso básico sin `agenda.operateAll` sigue siendo solo ver (decisión del
  * dueño, 30-sep; A2a-S06). El server rechaza igual; esto solo lo refleja.
  *
@@ -56,7 +57,7 @@ import { Skel } from "@/components/ui/skeleton";
 import { buttonClassName } from "@/components/ui/button";
 import styles from "./booking-drawer.module.css";
 import {
-  deleteBooking,
+  archiveBooking,
   markReceptionAction,
   setBookingStatus,
   updateBooking,
@@ -82,7 +83,8 @@ import { RecentBookings } from "./recent-bookings";
 import { ShareActions } from "./share-actions";
 import { CalendarActions } from "./calendar-actions";
 import {
-  DeleteBookingButton,
+  ARCHIVE_BOOKING_COPY,
+  ArchiveBookingButton,
   StatusActions,
   cancelBookingConfirm,
   bookingHasClinicalNote,
@@ -247,7 +249,7 @@ const CLOSED: BookingDrawerAccess = {
   canOperate: false,
   clinicalWritable: false,
   notesWritable: false,
-  canDelete: false,
+  canArchive: false,
 };
 
 export function BookingDrawer({
@@ -305,7 +307,7 @@ export function BookingDrawer({
   whatsapp?: boolean;
 }) {
   // CF5-T (§32, diseño UX §2): UN `useSaveAction` para todas las escrituras del drawer, con una clave por botón
-  // (`status:<S>`, `reception:<a>`, `reschedule`, `details`, `room`, `delete`, `diagnosis`, `plan:remove`). Antes era
+  // (`status:<S>`, `reception:<a>`, `reschedule`, `details`, `room`, `archive`, `diagnosis`, `plan:remove`). Antes era
   // un `useTransition` compartido: un throw (red caída, digest de prod) adentro de la transition async tiraba la agenda al
   // error boundary («Algo salió mal», se perdía lo tipeado) y los botones se apagaban todos iguales, sin decir cuál se
   // había tocado. `pending` (todo apagado) sigue siendo el «hay algo en vuelo»; el «Guardando…» va solo en el botón de
@@ -393,7 +395,7 @@ export function BookingDrawer({
   const [roomDraft, setRoomDraft] = useState<string>(NO_ROOM_VALUE);
 
   const caps = useMemo(() => capabilitySet(capabilities), [capabilities]);
-  const access = booking ? bookingDrawerAccess(booking, caps) : CLOSED;
+  const access = booking ? bookingDrawerAccess(booking, caps, viewerPractitionerId ?? null) : CLOSED;
   // [TP-3c] Mismo gate que «Cobrar» de la fila Copago y que `createPaymentLink` en el server (`canCollectCopago`).
   const collectsThis = booking ? canCollectCopago(caps, viewerPractitionerId ?? null, booking.practitionerId) : false;
   // [AUS-U4] Sección del cargo por ausencia (y, con ella, sin «Generar link de pago» del turno ausente: ZB-10).
@@ -594,13 +596,13 @@ export function BookingDrawer({
     onSaved();
   };
 
-  // S19c · "Cancelalo" en lugar de "Eliminar" (C13): un turno de plan no se
-  // borra (PLAN_DELETE_ERROR del server); se cancela y la sesión queda sin turno.
+  // S19c · "Cancelalo" en lugar de "Archivar" (C13): un turno de plan no se
+  // archiva (PLAN_DELETE_ERROR del server); se cancela y la sesión queda sin turno.
   const cancelPlanBooking = async () => {
     const session = planOrdinal != null ? `la sesión ${planOrdinal}` : "la sesión";
     const ok = await confirm({
       title: "¿Cancelar este turno?",
-      message: [`Es de un plan: no se elimina. Lo cancelamos y ${session} queda sin turno para reprogramar.`, depositCancelWarning(booking?.onlineDepositCents)].filter(Boolean).join(" "),
+      message: [`Es de un plan: no se archiva. Lo cancelamos y ${session} queda sin turno para reprogramar.`, depositCancelWarning(booking?.onlineDepositCents)].filter(Boolean).join(" "),
       confirmLabel: "Cancelar turno",
       tone: "danger",
     });
@@ -614,22 +616,25 @@ export function BookingDrawer({
     if (await confirm(cancelBookingConfirm(booking))) await setStatus("CANCELLED");
   };
 
-  const remove = async () => {
+  // BC4 (C-ARC10): «Archivar turno» (era «Eliminar»). El turno queda CANCELLED y en Archivados; el server conserva las
+  // guardas del borrado (plan, ficha, cobro online, cargo, pago, copago u OS) y sus rechazos llegan con copy. Sin
+  // [Deshacer] en /agenda (D-ARC-22, §H-12: bundle): el toast solo avisa. `useConfirm` antes de `runRaw` (CF5-E2E2).
+  const archive = async () => {
     if (!booking) return;
     const b = booking;
     const ok = await confirm({
-      title: "¿Eliminar este turno?",
-      message: "Se quitará de la agenda de forma permanente. Esta acción no se puede deshacer.",
-      confirmLabel: "Eliminar",
+      title: ARCHIVE_BOOKING_COPY.confirmTitle,
+      message: ARCHIVE_BOOKING_COPY.confirmMessage,
+      confirmLabel: ARCHIVE_BOOKING_COPY.confirmLabel,
       tone: "danger",
     });
     if (!ok) return;
     setError(null);
-    const out = await runRaw("delete", () => deleteBooking(b.id, b.updatedAt));
-    if (out.kind === "thrown") return showFailure("No pudimos eliminar el turno", out.error);
+    const out = await runRaw("archive", () => archiveBooking(b.id, b.updatedAt));
+    if (out.kind === "thrown") return showFailure(ARCHIVE_BOOKING_COPY.errorTitle, out.error);
     if (out.kind !== "ok") return;
-    if (!out.data.ok) return showFailure("No pudimos eliminar el turno", out.data.error);
-    toast.success("Turno eliminado");
+    if (!out.data.ok) return showFailure(ARCHIVE_BOOKING_COPY.errorTitle, out.data.error);
+    toast.success(ARCHIVE_BOOKING_COPY.success);
     onSaved();
   };
 
@@ -825,7 +830,7 @@ export function BookingDrawer({
   // P0-S07u (handoff S02p H7): era `patientAccess !== "basic"`, y la
   // Secretaria con Consultorio común (fila "basic" = nivel admin) perdía la
   // edición. Ahora es `canOperate` (guest sigue operable).
-  const { canOperate, clinicalWritable, notesWritable, canDelete } = access;
+  const { canOperate, clinicalWritable, notesWritable, canArchive } = access;
   const roomModel = booking ? drawerRoomModel(booking, rooms, primaryLocationId) : null;
 
   // HF-2c: «Llegó» · «En atención» · «Deshacer» (y «Llamar» con Sala de Espera). Reglas en `./reception-actions`.
@@ -1200,15 +1205,15 @@ export function BookingDrawer({
           )}
 
 
-          {canDelete &&
+          {canArchive &&
             typeof booking.programId === "string" &&
             (booking.status === "PENDING" || booking.status === "CONFIRMED") && (
-            // S19c · C13 "Cancelalo" en lugar de "Eliminar". Mismo permiso que
-            // Eliminar (la regla vigente); sin C9 queda Eliminar y decide el server.
+            // S19c · C13 "Cancelalo" en lugar de "Archivar". Mismo permiso que
+            // Archivar (C-ARC2); sin C9 queda Archivar y decide el server.
             // P3.Z (F3a): solo en un turno activo. En un Realizado o Ausente
             // ofrecía cancelar un turno que ya pasó (y liberar su sesión).
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 12, color: "var(--navy-500)", marginTop: 4 }}>
-              <span>Es de un plan: no se elimina.</span>
+              <span>Es de un plan: no se archiva.</span>
               <button
                 type="button"
                 onClick={() => void cancelPlanBooking()}
@@ -1229,16 +1234,16 @@ export function BookingDrawer({
             </div>
           )}
 
-          {canDelete && typeof booking.programId !== "string" && (
-            <DeleteBookingButton
-              onDelete={() => void remove()}
+          {canArchive && typeof booking.programId !== "string" && (
+            <ArchiveBookingButton
+              onArchive={() => void archive()}
               pending={pending}
-              busy={save.isBusy("delete")}
+              busy={save.isBusy("archive")}
               blockedByNote={bookingHasClinicalNote(noteRowEligible ? noteView : null)}
             />
           )}
 
-          {/* G7: «Cambiar estado» + el error, pegados al pie (sticky) con separador. Eliminar/Cancelalo quedan
+          {/* G7: «Cambiar estado» + el error, pegados al pie (sticky) con separador. Archivar/Cancelalo quedan
               arriba, en el cuerpo: son destructivos y no van al lado de la primaria. */}
           {(canOperate || error) && (
             <div className={styles.footer} data-drawer-footer="">

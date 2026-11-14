@@ -10,13 +10,16 @@ import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useSaveAction } from "@/hooks/use-save-action";
 import {
+  archiveCustomCondition,
   createCustomCondition,
   updateCustomCondition,
-  deleteCustomCondition,
   type CustomConditionRow,
 } from "@/lib/conditions";
+import { restoreArchived } from "@/lib/archive";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import type { ArchiveDone } from "@/lib/archive-types";
 import styles from "../configuracion.module.css";
-import { CATALOG_SAVE_COPY } from "./catalog-save-copy";
+import { ARCHIVE_BUSY_TEXT, CATALOG_SAVE_COPY, archiveConfirm, archivedToast, undoRefOf } from "./catalog-save-copy";
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
@@ -24,6 +27,10 @@ import { CATALOG_SAVE_COPY } from "./catalog-save-copy";
 export function DiagnosticosPanel({ conditions }: { conditions: CustomConditionRow[] }) {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<CustomConditionRow | null>(null);
+  // BC4 W3 (ARC-U-CONF, D-ARC-22): el [Deshacer] del toast corre en el panel (la fila archivada se va con la revalidación).
+  const undo = useSaveAction();
+  const undoArchive = (done: ArchiveDone) =>
+    void undo.run(() => restoreArchived(undoRefOf(done)), { key: "undo", success: ARCHIVE_COPY.restored });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -104,7 +111,7 @@ export function DiagnosticosPanel({ conditions }: { conditions: CustomConditionR
                 >
                   Editar
                 </button>
-                <DeleteConditionButton id={c.id} name={c.name} />
+                <ArchiveConditionButton id={c.id} name={c.name} onUndo={undoArchive} />
               </div>
             </div>
           ))}
@@ -145,46 +152,47 @@ const miniBtn: React.CSSProperties = {
   cursor: "pointer",
 };
 
-function DeleteConditionButton({
+/**
+ * BC4 (§A-7 / ARC-CAT, ARC-U-CONF): «Eliminar» → «Archivar», también en uso (antes «No se puede borrar: hay N clínicas
+ * usándolo» y «Esta acción es definitiva»). Los diagnósticos de pacientes que ya lo usan lo siguen mostrando; deja de
+ * ofrecerse para nuevos. Toast con [Deshacer] (lo corre el panel).
+ */
+function ArchiveConditionButton({
   id,
   name,
-  onDone,
+  onUndo,
 }: {
   id: string;
   name: string;
-  onDone?: () => void;
+  onUndo?: (done: ArchiveDone) => void;
 }) {
-  // CF5-G: la baja pasa por `useSaveAction` (toast de éxito y de error; antes un throw tiraba «Algo salió mal» y el
-  // éxito no decía nada). La fila desaparece por la revalidación de `/configuracion` (re-render (a) de §1d).
+  // CF5-G: pasa por `useSaveAction` (toast de éxito y de error; un throw, como el `ForbiddenError` sin permiso, no tira
+  // la pantalla). La fila desaparece por la revalidación de `/configuracion` (re-render (a) de §1d).
   const save = useSaveAction();
   const confirm = useConfirm();
   const onClick = async () => {
     if (save.busy) return;
-    const ok = await confirm({
-      title: `¿Eliminar "${name}"?`,
-      message: "Esta acción es definitiva.",
-      confirmLabel: "Eliminar",
-      tone: "danger",
-    });
+    const ok = await confirm(
+      archiveConfirm(`¿Archivar «${name}»?`, "Los pacientes que ya lo tienen lo siguen viendo; deja de ofrecerse para nuevos.")
+    );
     if (!ok) return;
-    const out = await save.run(() => deleteCustomCondition(id), {
-      key: "delete",
-      success: CATALOG_SAVE_COPY.conditionDeleted,
-      errorTitle: "No se eliminó",
+    await save.run(() => archiveCustomCondition(id), {
+      key: "archive",
+      success: (done) => (onUndo ? archivedToast(() => onUndo(done)) : ARCHIVE_COPY.archivedToast),
+      errorTitle: "No se archivó",
     });
-    if (out.kind === "ok") onDone?.();
   };
-  const deleting = save.isBusy("delete");
+  const archiving = save.isBusy("archive");
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={save.busy}
-      aria-busy={deleting || undefined}
-      style={{ ...miniBtn, color: "var(--danger-fg)", borderColor: "var(--danger-border)" }}
+      aria-busy={archiving || undefined}
+      style={miniBtn}
       title={save.error ?? undefined}
     >
-      {deleting ? "Eliminando…" : "Eliminar"}
+      {archiving ? ARCHIVE_BUSY_TEXT : ARCHIVE_COPY.archiveAction}
     </button>
   );
 }

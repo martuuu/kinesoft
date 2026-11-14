@@ -24,6 +24,11 @@
  *   a «Compartir» (lo siguiente que se hace casi siempre es mandárselo).
  * - La fila suma «Link activo» y «Enviar» (abre el cajón directo en «Compartir»). «Quitar» avisa que el link también
  *   se apaga (EJ-XS lo limpia en el mismo UPDATE de la revocación).
+ *
+ * BC4 W3 · ARC-U-PAT (bc-design-arc §A-2, C-ARC3): los quitados son «Compartidos antes», agrupados por ejercicio (cada
+ * revocación deja su fila: se muestra la última y cuántas veces se compartió), con «Volver a compartir» =
+ * `reshareExercise({ id })` (una COPIA nueva con la misma indicación y sin link; la revocada queda como rastro). No se
+ * ofrece si ya hay uno vivo del mismo ejercicio ni si el ejercicio se archivó: se dice por qué (el server igual lo frena).
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -39,6 +44,7 @@ import { listExercises } from "@/lib/exercises";
 import type { ExerciseRow } from "@/lib/exercises-types";
 import {
   listPatientExerciseShares,
+  reshareExercise,
   revokeExerciseShare,
   shareExercise,
   updateExerciseSharePrescription,
@@ -108,7 +114,24 @@ export function ExerciseSharesPanel({ patientId }: { patientId: string }) {
     if (out.kind === "ok" || out.kind === "rejected") await load();
   };
 
-  const { live, revoked } = splitShares(rows ?? []);
+  // «Volver a compartir» (§A-2): sin confirm (no apaga nada); la lista se pone al día con o sin éxito (ya había uno
+  // vivo, se archivó el ejercicio: el copy del server sale en el toast).
+  const reshare = async (row: StaffExerciseShareDTO) => {
+    const out = await save.run(() => reshareExercise({ id: row.id }), {
+      key: `reshare:${row.id}`,
+      // La copia nace sin link: lo siguiente casi siempre es mandárselo, así que el toast ofrece «Enviar» (abre el cajón
+      // de la copia directo en «Compartir», como al compartir uno nuevo).
+      success: (data) => ({
+        title: PREVIOUS_SHARES_COPY.reshared,
+        action: { label: COPY.send, onClick: () => setDrawer({ kind: "edit", row: data, focus: "share" }) },
+      }),
+      errorTitle: PREVIOUS_SHARES_COPY.errorTitle,
+    });
+    if (out.kind === "ok" || out.kind === "rejected") await load();
+  };
+
+  const { live } = splitShares(rows ?? []);
+  const previous = previousShares(rows ?? []);
 
   return (
     <Card
@@ -200,21 +223,13 @@ export function ExerciseSharesPanel({ patientId }: { patientId: string }) {
         </ul>
       )}
 
-      {revoked.length > 0 && (
-        <details data-testid="exercise-shares-revoked">
-          <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--navy-500)", minHeight: 32 }}>
-            {COPY.revokedSummary(revoked.length)}
-          </summary>
-          <ul style={{ listStyle: "none", margin: "8px 0 0", padding: 0, display: "grid", gap: 4 }}>
-            {revoked.map((row) => (
-              <li key={row.id} style={{ fontSize: 12, color: "var(--navy-500)" }}>
-                <Tag tone="soft">{row.exerciseName}</Tag>{" "}
-                compartido el {new Date(row.sharedAt).toLocaleDateString("es-AR", AR_DAY)}
-                {row.revokedAt ? `, quitado el ${new Date(row.revokedAt).toLocaleDateString("es-AR", AR_DAY)}` : ""}
-              </li>
-            ))}
-          </ul>
-        </details>
+      {previous.length > 0 && (
+        <PreviousSharesList
+          items={previous}
+          busyId={previous.find((p) => save.isBusy(`reshare:${p.row.id}`))?.row.id ?? null}
+          disabled={save.busy}
+          onReshare={(row) => void reshare(row)}
+        />
       )}
 
       {drawer && (
@@ -227,6 +242,106 @@ export function ExerciseSharesPanel({ patientId }: { patientId: string }) {
         />
       )}
     </Card>
+  );
+}
+
+export const PREVIOUS_SHARES_COPY = {
+  title: (n: number) => `Compartidos antes (${n})`,
+  intro: "El paciente ya no los ve. «Volver a compartir» lo comparte otra vez con la misma indicación.",
+  reshare: "Volver a compartir",
+  reshareLabel: (name: string) => `Volver a compartir ${name}`,
+  busy: "Compartiendo…",
+  reshared: "Ejercicio compartido de nuevo",
+  errorTitle: "No pudimos volver a compartirlo",
+  blockedLive: "Ya está compartido.",
+  blockedArchived: "El ejercicio está archivado.",
+  times: (n: number) => (n === 1 ? "" : ` · compartido ${n} veces`),
+} as const;
+
+/** Un ejercicio de «Compartidos antes»: el revocado más reciente, cuántas veces se compartió y si se puede volver a compartir. */
+export type PreviousShare = {
+  row: StaffExerciseShareDTO;
+  times: number;
+  canReshare: boolean;
+  blocked: "live" | "archived" | null;
+};
+
+/**
+ * Agrupa los revocados por `exerciseId` (cada revocación deja su fila, D-PP-20) y se queda con el último. Orden: el
+ * quitado más reciente primero. `blocked`: «live» si hay uno vivo del mismo ejercicio (el server respondería «ya
+ * compartido»), «archived» si el ejercicio se archivó (`notShareable`). Puro: lo fija [ARC-U-PAT9].
+ */
+export function previousShares(rows: readonly StaffExerciseShareDTO[]): PreviousShare[] {
+  const liveIds = new Set(rows.filter((r) => r.revokedAt == null).map((r) => r.exerciseId));
+  const latest = (r: StaffExerciseShareDTO) => r.revokedAt ?? r.sharedAt;
+  const groups = new Map<string, { row: StaffExerciseShareDTO; times: number }>();
+  for (const r of rows) {
+    if (r.revokedAt == null) continue;
+    const g = groups.get(r.exerciseId);
+    if (!g) groups.set(r.exerciseId, { row: r, times: 1 });
+    else {
+      g.times += 1;
+      if (latest(r) > latest(g.row)) g.row = r;
+    }
+  }
+  return [...groups.values()]
+    .map(({ row, times }): PreviousShare => {
+      const blocked = liveIds.has(row.exerciseId) ? "live" : row.exerciseArchived ? "archived" : null;
+      return { row, times, canReshare: blocked === null, blocked };
+    })
+    .sort((a, b) => (latest(a.row) < latest(b.row) ? 1 : latest(a.row) > latest(b.row) ? -1 : 0));
+}
+
+/** «Compartidos antes» (plegado, como los quitados de PP: nada se borra). Exportado para el render test. */
+export function PreviousSharesList({
+  items,
+  busyId,
+  disabled,
+  onReshare,
+}: {
+  items: readonly PreviousShare[];
+  busyId: string | null;
+  disabled: boolean;
+  onReshare: (row: StaffExerciseShareDTO) => void;
+}) {
+  return (
+    <details data-testid="exercise-shares-revoked">
+      <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--navy-500)", minHeight: 32 }}>
+        {PREVIOUS_SHARES_COPY.title(items.length)}
+      </summary>
+      <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--navy-500)" }}>{PREVIOUS_SHARES_COPY.intro}</p>
+      <ul style={{ listStyle: "none", margin: "8px 0 0", padding: 0, display: "grid", gap: 6 }}>
+        {items.map(({ row, times, canReshare, blocked }) => (
+          <li
+            key={row.id}
+            data-testid="exercise-share-previous"
+            style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 12, color: "var(--navy-500)" }}
+          >
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <Tag tone="soft">{row.exerciseName}</Tag>{" "}
+              compartido el {new Date(row.sharedAt).toLocaleDateString("es-AR", AR_DAY)}
+              {row.revokedAt ? `, quitado el ${new Date(row.revokedAt).toLocaleDateString("es-AR", AR_DAY)}` : ""}
+              {PREVIOUS_SHARES_COPY.times(times)}
+            </div>
+            {canReshare ? (
+              <Button
+                variant="ghost"
+                size="md"
+                disabled={disabled}
+                busy={busyId === row.id}
+                busyText={PREVIOUS_SHARES_COPY.busy}
+                aria-label={PREVIOUS_SHARES_COPY.reshareLabel(row.exerciseName)}
+                onClick={() => onReshare(row)}
+              >
+                {PREVIOUS_SHARES_COPY.reshare}
+              </Button>
+            ) : (
+              <span>{blocked === "live" ? PREVIOUS_SHARES_COPY.blockedLive : PREVIOUS_SHARES_COPY.blockedArchived}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

@@ -89,6 +89,7 @@ const ALL_ACCESS: ConfigTabAccess = {
   onlinePayments: true,
   myMp: true,
   whatsapp: true,
+  archives: true,
 };
 
 const entries = Object.entries(PATH_HINTS) as [PathHintKey, PathHint][];

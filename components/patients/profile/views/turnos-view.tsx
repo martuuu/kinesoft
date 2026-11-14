@@ -8,13 +8,14 @@ import { Tag } from "@/components/ui/tag";
 import { IconPlus } from "@/components/ui/icons";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { setBookingStatus, deleteBooking } from "@/lib/bookings";
+import { setBookingStatus, archiveBooking } from "@/lib/bookings";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import { canArchiveBooking } from "@/components/agenda/booking-drawer/types";
 import { retryWithForce } from "@/components/agenda/booking-drawer/force-outcome";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { feePromptOf, useBookingClose, withFee, type FeePrompt } from "@/hooks/use-booking-close";
 import { FEE_PROMPT_COPY, feeSuccessText } from "@/components/agenda/booking-drawer/fee-prompt-copy";
 import {
-  TURNO_DELETE_COPY,
   TURNO_ROW_BUSY_TEXT,
   TURNO_STATUS_ERROR_TITLE,
   settleTurnoMutation,
@@ -139,7 +140,7 @@ const TURNOS_MIN_WIDTH_ADMIN = 780;
  * S22f (ES3 P3.1): con el módulo `planes` y algún turno de plan cargado, la
  * lista se agrupa por plan (chip de disciplina, nunca el título sin permiso,
  * saldo compacto del server) + "Turnos sueltos". Sin módulo o sin turnos de
- * plan → la vista de siempre. Los turnos de plan no tienen "Eliminar": se
+ * plan → la vista de siempre. Los turnos de plan no tienen «Archivar»: se
  * cancelan (el server además rechaza borrar un turno con cobro).
  */
 /**
@@ -168,6 +169,34 @@ export function turnosDepositCancelConfirm(b: { onlineDepositCents?: number | nu
   };
 }
 
+/**
+ * BC4 (ARC-U-AG, C-ARC10): «Archivar» de la fila (era «Eliminar»). Copy propio solo para los títulos; el resto es
+ * `ARCHIVE_COPY`. `TURNO_DELETE_COPY` (`./turnos-view-logic`) quedó sin uso acá (handoff a ZF2).
+ */
+export const TURNO_ARCHIVE_COPY = {
+  confirmTitle: "¿Archivar este turno?",
+  errorTitle: "No pudimos archivar el turno",
+  undoErrorTitle: "No pudimos restaurar el turno",
+} as const;
+
+/** C-ARC2 de turnos para el perfil: lo que el perfil sabe del viewer (`agenda.operateAll` y `actor.practitionerId`). */
+export type TurnoArchiveGate = { operateAll: boolean; viewerPractitionerId: string | null };
+
+/**
+ * ¿La fila ofrece «Archivar»? Nunca un turno de plan (S22f: se cancela o se saca del plan). Con `gate`, C-ARC2: el perfil
+ * completo ya es acceso full, así que es `operateAll` o el turno del profesional del viewer (un turno de otro profesional
+ * de un paciente compartido rebotaba con BASIC_ACCESS_ERROR). Sin `gate` (el perfil todavía no lo pasa) se ofrece y
+ * decide el server, como antes de BC4.
+ */
+export function canArchiveFromProfile(
+  b: { programId: string | null; practitionerId: string },
+  gate: TurnoArchiveGate | null | undefined
+): boolean {
+  if (!canDeleteFromProfile(b)) return false;
+  if (!gate) return true;
+  return canArchiveBooking({ practitionerId: b.practitionerId, access: "full" }, gate);
+}
+
 export type TurnosViewProps = {
   patientId: string;
   bookings: PatientBookingFull[] | null;
@@ -175,8 +204,8 @@ export type TurnosViewProps = {
   patchBooking: (id: string, partial: Partial<PatientBookingFull>) => void;
   dropBooking: (id: string) => void;
   /**
-   * Rollback del borrado optimista: re-inserta la fila si el server rechaza el
-   * borrado. Sin este callback la fila recién se quita cuando el server
+   * Rollback del archivado optimista: re-inserta la fila si el server rechaza el
+   * archivado. Sin este callback la fila recién se quita cuando el server
    * confirma (no hay optimismo que deshacer).
    */
   restoreBooking?: (b: PatientBookingFull) => void;
@@ -203,11 +232,19 @@ export type TurnosViewProps = {
   /** CF3 (SH-U): nombre de pila para el recordatorio por fila si el bundle no llega (el bundle trae el suyo). */
   patientFirstName?: string;
   /**
-   * CF5-P: se llama después de un cambio de estado o un borrado EXITOSO (nunca después de un error ni de un confirm
+   * CF5-P: se llama después de un cambio de estado o un archivado EXITOSO (nunca después de un error ni de un confirm
    * cancelado). El perfil recarga planes + saldos: son una copia en estado que la revalidación no toca, y cancelar o
    * marcar ausente un turno de plan cambia «Sesión n de N» y el saldo (antes quedaban viejos hasta recargar).
    */
   onChanged?: () => void;
+  /** BC4 (C-ARC2): gate de «Archivar» por fila (`canArchiveFromProfile`). Sin él decide el server. */
+  archiveGate?: TurnoArchiveGate | null;
+  /**
+   * BC4: después de un [Deshacer] exitoso. Restaurar cambia el estado (queda CANCELLED) y la versión (`updatedAt`) que
+   * el cliente no conoce: el perfil vuelve a pedir la lista. Sin él la fila se re-inserta como Cancelado con la versión
+   * vieja (la próxima escritura sobre ella diría «cambiado en otra pestaña»).
+   */
+  onBookingsStale?: () => void;
 };
 
 export function TurnosView({
@@ -225,6 +262,8 @@ export function TurnosView({
   showPlanTitles = false,
   patientFirstName = "",
   onChanged,
+  archiveGate = null,
+  onBookingsStale,
 }: TurnosViewProps) {
   const readOnly = readOnlyProp || admin;
   const toast = useToast();
@@ -346,15 +385,15 @@ export function TurnosView({
       onChanged,
     });
   };
-  // Borrado: confirmación con `useConfirm` (no `window.confirm`), lock y
-  // rollback de la fila si el server lo rechaza (p. ej. turno con cobro
-  // registrado, o cambiado en otra pestaña). Antes la fila desaparecía aunque
-  // el borrado fallara.
-  const remove = async (b: PatientBookingFull) => {
+  // Archivar (BC4, C-ARC10; era «Eliminar»): confirmación con `useConfirm` ANTES de `save.run` (CF5-E2E2), lock y
+  // rollback de la fila si el server lo rechaza (turno con cobro, ficha o cargo, o cambiado en otra pestaña: los copys
+  // llegan del server). El turno queda CANCELLED en Archivados; el toast trae [Deshacer] (D-ARC-22: acá sí, en /agenda
+  // no) con la marca `archivedAt` que devolvió el server como CAS del restaurar.
+  const archive = async (b: PatientBookingFull) => {
     const ok = await confirm({
-      title: "¿Eliminar este turno?",
-      message: "Esta acción es definitiva. Si solo no va a venir, usá «Cancelar turno».",
-      confirmLabel: "Eliminar",
+      title: TURNO_ARCHIVE_COPY.confirmTitle,
+      message: ARCHIVE_COPY.confirmArchive,
+      confirmLabel: ARCHIVE_COPY.archiveAction,
       tone: "danger",
     });
     if (!ok) return;
@@ -363,8 +402,15 @@ export function TurnosView({
     if (save.busy) return;
     if (restoreBooking) dropBooking(b.id);
     const outcome = await save.run(
-      () => deleteBooking(b.id, versionOf(b)),
-      { key: `delete:${b.id}`, success: TURNO_DELETE_COPY.success, errorTitle: TURNO_DELETE_COPY.errorTitle }
+      () => archiveBooking(b.id, versionOf(b)),
+      {
+        key: `archive:${b.id}`,
+        success: (data) => ({
+          title: ARCHIVE_COPY.archivedToast,
+          action: { label: ARCHIVE_COPY.undo, onClick: () => void undoArchive(b, data.archivedAt) },
+        }),
+        errorTitle: TURNO_ARCHIVE_COPY.errorTitle,
+      }
     );
     settleTurnoMutation(outcome, {
       commit: () => {
@@ -375,6 +421,23 @@ export function TurnosView({
       },
       onChanged,
     });
+  };
+  // [Deshacer] del toast de archivar: `restoreArchived` con `expectedArchivedAt` (si alguien lo restauró y lo volvió a
+  // archivar en el medio, «cambiado» en vez de pisarlo). El turno vuelve CANCELLED (C-ARC10), no a su estado anterior.
+  // `import()`: la action trae el núcleo de Archivados y solo hace falta si se toca [Deshacer] (ni el render del perfil
+  // ni sus tests la cargan).
+  const undoArchive = async (b: PatientBookingFull, archivedAt: string) => {
+    const outcome = await save.run(
+      async () => {
+        const m = await import("@/lib/archive");
+        return m.restoreArchived({ kind: "booking", id: b.id, expectedArchivedAt: archivedAt });
+      },
+      { key: `undo:${b.id}`, success: ARCHIVE_COPY.restored, errorTitle: TURNO_ARCHIVE_COPY.undoErrorTitle }
+    );
+    if (outcome.kind !== "ok") return;
+    if (onBookingsStale) onBookingsStale();
+    else if (restoreBooking) restoreBooking({ ...b, status: "CANCELLED", archivedAt: null });
+    onChanged?.();
   };
 
   const grouped = shouldGroupByPlan(plansEnabled, sorted);
@@ -463,9 +526,9 @@ export function TurnosView({
             <TurnoActionsMenu
               booking={b}
               onStatus={(s) => void setStatus(b, s)}
-              onDelete={canDeleteFromProfile(b) ? () => void remove(b) : undefined}
+              onArchive={canArchiveFromProfile(b, archiveGate) ? () => void archive(b) : undefined}
               disabled={save.busy}
-              busy={save.isBusy(`status:${b.id}`) || save.isBusy(`delete:${b.id}`)}
+              busy={save.isBusy(`status:${b.id}`) || save.isBusy(`archive:${b.id}`) || save.isBusy(`undo:${b.id}`)}
               share={rowShare}
             />
           )}
@@ -522,7 +585,7 @@ type RowShareActions = { onOpen: () => void; onWhatsApp: () => void; onCopy: () 
 function TurnoActionsMenu({
   booking,
   onStatus,
-  onDelete,
+  onArchive,
   disabled,
   busy = false,
   share = null,
@@ -531,11 +594,11 @@ function TurnoActionsMenu({
   booking: PatientBookingFull;
   /** Ausente (nivel `admin`) = sin cambios de estado: se operan en la agenda. */
   onStatus?: (s: PatientBookingFull["status"]) => void;
-  /** Ausente = sin "Eliminar" (turno de plan, `canDeleteFromProfile`). */
-  onDelete?: () => void;
+  /** Ausente = sin «Archivar» (turno de plan, o de otro profesional: `canArchiveFromProfile`). */
+  onArchive?: () => void;
   disabled: boolean;
   /**
-   * CF5-P: esta fila se está guardando (cambio de estado o borrado). El menú se cierra al elegir, así que la carga se
+   * CF5-P: esta fila se está guardando (cambio de estado o archivado). El menú se cierra al elegir, así que la carga se
    * ve en el botón de la fila: `aria-busy` + «Guardando…» en vez de «⋯» (antes no se veía nada hasta la respuesta).
    */
   busy?: boolean;
@@ -641,10 +704,10 @@ function TurnoActionsMenu({
           <Link href={`/agenda?view=timeline&date=${dateKey}`} role="menuitem" tabIndex={-1} style={itemStyle} onClick={() => setOpen(false)}>
             {admin ? CONTACT_MENU_COPY.rowAgenda : "Abrir en agenda"}
           </Link>
-          {onDelete && (
+          {onArchive && (
             <>
               {sep}
-              <Item label="Eliminar" onClick={onDelete} danger />
+              <Item label={ARCHIVE_COPY.archiveAction} onClick={onArchive} danger />
             </>
           )}
         </div>

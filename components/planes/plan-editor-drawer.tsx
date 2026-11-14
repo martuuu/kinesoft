@@ -97,6 +97,7 @@ import {
   type PlanReplanOriginal,
 } from "@/lib/plan-editor-state";
 import tap from "@/components/planes/planes-mobile.module.css";
+import { pickableServices } from "@/components/configuracion/panels/catalog-save-copy";
 
 /**
  * Props del editor: las congeladas de C10 + `permissions` opcional (handoff
@@ -128,7 +129,7 @@ type GenerateBase = { programId: string; sessionIds?: string[] };
 type AnyBase = PlanCreateBase | PlanReplanBase | GenerateBase;
 
 type Loaded = {
-  options: PlanEditorOptions;
+  options: DrawerOptions;
   draft: PlanEditorDraft;
   replanOriginal: PlanReplanOriginal | null;
   patientId: string | null;
@@ -146,7 +147,10 @@ type Loaded = {
   ordinalSessions: PreviewOrdinalSession[] | null;
 };
 
-const EMPTY_OPTIONS: PlanEditorOptions = { services: [], practitioners: [], locations: [] };
+/** BC4 (W2-REV-6): las opciones con la marca `archived` de cada servicio (el form recibe solo los que se pueden elegir). */
+type DrawerOptions = Omit<PlanEditorOptions, "services"> & { services: Array<PlanEditorOptions["services"][number] & { archived?: boolean }> };
+
+const EMPTY_OPTIONS: DrawerOptions = { services: [], practitioners: [], locations: [] };
 
 function newKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -154,7 +158,7 @@ function newKey(): string {
   return `ed-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-async function loadOptions(): Promise<PlanEditorOptions> {
+async function loadOptions(): Promise<DrawerOptions> {
   const [services, practitioners, locations] = await Promise.all([
     listServices().catch(() => []),
     listPractitioners().catch(() => []),
@@ -162,12 +166,15 @@ async function loadOptions(): Promise<PlanEditorOptions> {
     listLocations().catch(() => []),
   ]);
   return {
+    // BC4 (W2-REV-6): `listServices` trae también los archivados (los planes viejos los muestran); se marcan y el
+    // selector los saca con `pickableServices` (queda el que el plan ya tenía).
     services: services.map((s) => ({
       id: s.id,
       name: s.name,
       discipline: (s.discipline ?? null) as Discipline | null,
       durationMin: s.durationMin,
       priceCents: s.priceCents,
+      archived: s.archivedAt != null,
     })),
     practitioners: practitioners.map((p) => ({ id: p.id, name: displayMemberName(p.user.fullName) })),
     locations: locations.map((l) => ({ id: l.id, name: l.name, isPrimary: l.isPrimary })),
@@ -181,6 +188,12 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
   const sequencer = useRef(createPreviewSequencer());
 
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // W2-REV-6 (ARC-SVC-H3): el selector no ofrece servicios archivados, salvo el que el plan (o la plantilla que lo
+  // precargó) ya traía al abrir; el alta igual los rechaza con `ARCHIVE_COPY.serviceArchived`.
+  const formOptions = useMemo(
+    () => (loaded ? { ...loaded.options, services: pickableServices(loaded.options.services, loaded.draft.serviceId) } : null),
+    [loaded]
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<PlanEditorDraft | null>(null);
   const [baseline, setBaseline] = useState<PlanEditorDraft | null>(null);
@@ -546,7 +559,7 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
                   setDraft(next);
                   setServerErrors({});
                 }}
-                options={loaded.options}
+                options={formOptions ?? loaded.options}
                 errors={shownErrors}
                 needsPatient={!props.patientId}
                 showAuthorization={props.permissions?.authorize ?? true}

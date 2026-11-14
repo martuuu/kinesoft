@@ -10,6 +10,7 @@ import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import type { PlatformUserDetail, PlatformUserMembership } from "@/lib/platform-health-logic";
+import type { PlatformAccountArchive } from "@/lib/platform-users-read";
 import { tenantHref } from "@/components/plataforma/tenants/labels";
 import { UserActions } from "@/components/plataforma/users/user-actions";
 import {
@@ -65,7 +66,16 @@ function MembershipRow({ m }: { m: PlatformUserMembership }) {
   );
 }
 
-export function UserDetailView({ user, actorId }: { user: PlatformUserDetail; actorId: string }) {
+export function UserDetailView({
+  user,
+  actorId,
+  archive = null,
+}: {
+  user: PlatformUserDetail;
+  actorId: string;
+  /** BC4 (C-ARC8): cuenta del portal archivada (`getPlatformAccountArchive`). Con ella, «Cuenta archivada» + «Restaurar cuenta». */
+  archive?: PlatformAccountArchive | null;
+}) {
   const lines = authStateLines(user.auth);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -80,7 +90,7 @@ export function UserDetailView({ user, actorId }: { user: PlatformUserDetail; ac
             {displayUserName(user.fullName)}
           </h1>
           {user.isPlatformAdmin && <Tag tone="lime">Superadmin</Tag>}
-          {user.disabled && <Tag tone="soft">Deshabilitado</Tag>}
+          {archive ? <Tag tone="soft">Cuenta archivada</Tag> : user.disabled && <Tag tone="soft">Deshabilitado</Tag>}
           {user.id === actorId && <Tag tone="sky">Sos vos</Tag>}
         </div>
         <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 6, overflowWrap: "anywhere" }}>
@@ -123,7 +133,7 @@ export function UserDetailView({ user, actorId }: { user: PlatformUserDetail; ac
       </Card>
 
       <Card style={{ padding: "6px 20px 6px" }}>
-        <UserActions user={user} actorId={actorId} />
+        <UserActions user={user} actorId={actorId} archive={archive} />
       </Card>
     </div>
   );

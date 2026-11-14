@@ -2,9 +2,8 @@
  * [HCR-UFILE1..8] BC2 W3 · U-FILE (`components/patients/archivos-view.tsx`; bc-design-hcr §E W3, C-HCR2/C-HCR5/D-HCR-7).
  *
  * La pestaña Archivos con HC por registro: cada archivo dice quién lo cargó, el autor (o su custodio) elige «Solo yo» /
- * «Compartida con…» por archivo, borra solo lo propio, un archivo ya compartido no ofrece «Eliminar» (el server igual
- * responde «Se compartió: queda en la HC.» y se muestra tal cual) y quien no escribe HC (Secretaria, Titular sin agenda)
- * no ve «Subir archivo».
+ * «Compartida con…» por archivo, archiva solo lo propio (BC4: «Eliminar» pasó a «Archivar» y un archivo compartido también
+ * se archiva, D-ARC-5; lo fija [ARC-U-PAT1..6]) y quien no escribe HC (Secretaria, Titular sin agenda) no ve «Subir archivo».
  *
  * vitest con `renderToStaticMarkup` (sin clics): se renderizan las piezas reales y el cableado se afirma en el fuente.
  */
@@ -30,7 +29,7 @@ vi.mock("react", async (importOriginal) => {
 import { readFileSync } from "node:fs";
 import {
   FILE_SHARE_COPY,
-  canOfferFileDelete,
+  canOfferFileArchive,
   fileAuthorLabel,
   fileGrantsByFile,
 } from "@/components/patients/archivos-view";
@@ -64,7 +63,7 @@ describe("[HCR-UFILE] Archivos con HC por registro", () => {
   it("[HCR-UFILE2] compartir por archivo = panel de U-VIS (lazy) en un diálogo «Quién ve este archivo» (ZB-5), solo en archivos propios", () => {
     const s = SRC();
     expect(s).toContain('import { LazyClinicalRecordSharePanel, LazyClinicalVisibilitySelector } from "@/components/clinical-share/lazy";');
-    expect(s).toMatch(/\{!readOnly && f\.canDelete && grantsState\.view && \(\s*<FileVisibility file=\{f\} view=\{grantsState\.view\} onChanged=\{\(\) => onShareChanged\(f\.id\)\} \/>/);
+    expect(s).toMatch(/\{!readOnly && f\.canDelete && grantsState\.view && \(\s*<FileVisibility file=\{f\} view=\{grantsState\.view\} onChanged=\{onShareChanged\} \/>/);
     const fv = s.slice(s.indexOf("function FileVisibility("));
     expect(fv).toMatch(/\{open && \(\s*<Modal open onClose=\{\(\) => setOpen\(false\)\} title=\{FILE_SHARE_COPY\.manageTitle\}[\s\S]*?<LazyClinicalRecordSharePanel\s+kind="FILE"\s+recordId=\{file\.id\}/);
     expect(fv).toMatch(/canShare\s+onChanged=\{onChanged\}/);
@@ -90,18 +89,16 @@ describe("[HCR-UFILE] Archivos con HC por registro", () => {
     expect(m.size).toBe(2);
   });
 
-  it("[HCR-UFILE4] «Eliminar» solo con canDelete y si no se compartió (D-HCR-7)", () => {
-    const shared = new Set(["f2"]);
-    expect(canOfferFileDelete({ id: "f1", canDelete: true }, shared)).toBe(true);
-    expect(canOfferFileDelete({ id: "f1", canDelete: false }, shared)).toBe(false);
-    expect(canOfferFileDelete({ id: "f2", canDelete: true }, shared)).toBe(false);
-    expect(canOfferFileDelete({ id: "f3", canDelete: true, shared: true }, shared)).toBe(false);
-    expect(SRC()).toMatch(/canOfferFileDelete\(f, sharedIds\) && \(\s*<FileDeleteButton/);
+  it("[HCR-UFILE4] «Archivar» solo con canDelete (autor o custodio); BC4 D-ARC-5: compartido también", () => {
+    expect(canOfferFileArchive({ id: "f1", canDelete: true })).toBe(true);
+    expect(canOfferFileArchive({ id: "f1", canDelete: false })).toBe(false);
+    expect(canOfferFileArchive({ id: "f3", canDelete: true, shared: true })).toBe(true);
+    expect(SRC()).toMatch(/canOfferFileArchive\(f\) && \(\s*<FileArchiveButton/);
   });
 
-  it("[HCR-ZB5] archivo propio ya compartido: en vez de «Eliminar», dice por qué (D-HCR-7, sin «HC»)", () => {
-    expect(FILE_SHARE_COPY.sharedKeeps).toBe("Se compartió: queda en la historia clínica");
-    expect(SRC()).toMatch(/\{!readOnly && f\.canDelete && !canOfferFileDelete\(f, sharedIds\) && \([\s\S]*?\{FILE_SHARE_COPY\.sharedKeeps\}/);
+  it("[HCR-ZB5] BC4 (D-ARC-5): un archivo propio ya compartido ofrece «Archivar»; el «Se compartió: queda…» se fue", () => {
+    expect(FILE_SHARE_COPY).not.toHaveProperty("sharedKeeps");
+    expect(SRC()).not.toMatch(/sharedKeeps/);
   });
 
   it("[HCR-UFILE5] archivo ajeno visible (por un grant): chip «Compartido con vos», sin panel ni «Eliminar»", () => {
@@ -116,14 +113,13 @@ describe("[HCR-UFILE] Archivos con HC por registro", () => {
     expect(s).toMatch(/grantsState\.status === "error" && \([\s\S]*?role="alert"/);
   });
 
-  it("[HCR-UFILE7] el borrado muestra la copy del server tal cual (D-HCR-7 incluida) en el toast de error", () => {
+  it("[HCR-UFILE7] archivar muestra la copy del server tal cual en el toast de error (BC4: archivePatientFile)", () => {
     const s = SRC();
     // `useSaveAction` pone `r.error` como descripción del toast; acá no se reescribe ni se traga.
-    expect(s).toMatch(/save\.run\(\(\) => deletePatientFile\(id\), \{\s*key: `delete:\$\{id\}`,\s*success: ARCHIVO_DELETE_COPY\.success,\s*errorTitle: ARCHIVO_DELETE_COPY\.errorTitle,\s*\}\)/);
-    // La copy del rechazo no se duplica en el cliente (sale del server, «…queda en la HC.»).
+    expect(s).toMatch(/save\.run\(\(\) => archivePatientFile\(id\), \{\s*key: `archive:\$\{id\}`,[\s\S]*?errorTitle: ARCHIVO_ARCHIVE_COPY\.errorTitle,\s*\}\)/);
     expect(s).not.toMatch(/["'`]Se compartió: queda en la HC/);
-    // Lo que se compartió o se dejó de compartir en esta visita no vuelve a ofrecer «Eliminar» (el grant revocado queda).
-    expect(s).toMatch(/const onShareChanged = \(fileId: string\) => \{\s*setSharedHere/);
+    // Compartir o dejar de compartir solo recarga los permisos (ya no frena «Archivar», D-ARC-5).
+    expect(s).toMatch(/const onShareChanged = \(\) => grantsState\.reload\(\);/);
   });
 
   it("[HCR-UFILE8] «Subir archivo» solo con canUpload (default false): la Secretaria / el Titular sin agenda no lo ven", () => {

@@ -63,6 +63,9 @@ vi.mock("@/lib/patient-user-profile", () => ({
   setPrimaryAddress: vi.fn(),
   updateBillingData: vi.fn(),
   requestAccountDeletion: vi.fn(),
+  // BC4 (ARC-U-PORT): Ajustes lee los domicilios quitados ([ARC-U-PORT1..2] fija la sección; acá, ninguno).
+  restoreMyAddress: vi.fn(),
+  getMyArchivedAddresses: async () => ({ ok: true, data: [] }),
 }));
 vi.mock("@/lib/portal-push", () => ({
   getPortalPushSettings: async () => st.push,
@@ -389,7 +392,7 @@ describe("[PP-UI-PERFIL6] Ajustes", () => {
     expect(inputWith(fixed, 'value="fixed"')).toContain('checked=""');
     expect(inputWith(fixed, 'aria-label="Ocultar al bajar"')).not.toContain('checked=""');
   });
-  it("legales, cerrar sesión y «Eliminar mi cuenta» (G3: pedido + instrucciones, sin borrar nada)", async () => {
+  it("legales, cerrar sesión y «Eliminar mi cuenta» (BC4: archiva en el acto; [ARC-U-PORT3] fija la hoja)", async () => {
     const out = await html(SettingsPage());
     expect(out).toContain('href="/terminos"');
     expect(out).toContain('href="/privacidad"');
@@ -400,7 +403,7 @@ describe("[PP-UI-PERFIL6] Ajustes", () => {
     expect(out).toContain("Eliminar mi cuenta");
     expect(out).toContain(`href="${ACCOUNT_DELETION_INFO_HREF}"`);
     expect(out).toContain("Ley 26.529");
-    // El prototipo prometía una baja inmediata que en PP no existe (G3).
+    // El prototipo prometía un borrado definitivo: desde BC4 la baja es inmediata pero la cuenta se ARCHIVA (C-ARC8).
     expect(out).not.toMatch(/no se puede deshacer|Eliminamos tu cuenta|Se borran tu cuenta/);
   });
 });

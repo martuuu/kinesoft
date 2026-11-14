@@ -18,7 +18,6 @@ vi.mock("@/lib/plans-edit", () => ({
 vi.mock("@/lib/plan-templates", () => ({
   listPlanTemplates: async () => [],
   setPlanTemplateArchived: async () => ({ ok: true, data: undefined }),
-  deletePlanTemplate: async () => ({ ok: true, data: undefined }),
 }));
 
 import { renderToStaticMarkup } from "react-dom/server";
@@ -70,37 +69,31 @@ function buttonTag(html: string, label: string): { tag: string; text: string } {
 }
 
 describe("[CF5-L5] plantillas: la fila dice qué botón está guardando", () => {
-  it("quieta: Archivar y Borrar habilitados, sin aria-busy", () => {
-    const html = render(<TemplateRowItem row={ROW} busy={null} onOpen={noop} onArchive={noop} onDelete={noop} />);
-    for (const l of ["Archivar", "Borrar"]) {
-      const b = buttonTag(html, l);
-      expect(b.text).toBe(l);
-      expect(b.tag).not.toContain("aria-busy");
-      expect(b.tag).not.toContain("disabled");
-    }
+  // BC4 W3 (ARC-U-CONF, C-ARC6): la fila ya no tiene «Borrar» (en la app nada se borra en duro); queda Archivar/Restaurar.
+  it("quieta: Archivar habilitado, sin aria-busy, y sin Borrar", () => {
+    const html = render(<TemplateRowItem row={ROW} busy={null} onOpen={noop} onArchive={noop} />);
+    const b = buttonTag(html, "Archivar");
+    expect(b.text).toBe("Archivar");
+    expect(b.tag).not.toContain("aria-busy");
+    expect(b.tag).not.toContain("disabled");
+    expect(html).not.toContain("Borrar");
   });
 
-  it("archivando: SOLO Archivar dice «Archivando…» con aria-busy; Borrar queda deshabilitado sin carga", () => {
-    const html = render(<TemplateRowItem row={ROW} busy="archive" onOpen={noop} onArchive={noop} onDelete={noop} />);
+  it("archivando: Archivar dice «Archivando…» con aria-busy", () => {
+    const html = render(<TemplateRowItem row={ROW} busy="archive" onOpen={noop} onArchive={noop} />);
     const a = buttonTag(html, "Archivar");
     expect(a.text).toBe("Archivando…");
     expect(a.tag).toContain('aria-busy="true"');
-    const d = buttonTag(html, "Borrar");
-    expect(d.text).toBe("Borrar");
-    expect(d.tag).toContain("disabled");
-    expect(d.tag).not.toContain("aria-busy");
   });
 
-  it("borrando: «Borrando…»; una archivada que se restaura dice «Restaurando…»", () => {
-    const del = render(<TemplateRowItem row={ROW} busy="delete" onOpen={noop} onArchive={noop} onDelete={noop} />);
-    expect(buttonTag(del, "Borrar").text).toBe("Borrando…");
+  it("una archivada que se restaura dice «Restaurando…»", () => {
     const archived = { ...ROW, archivedAt: UPDATED } as PlanTemplateRow;
-    const res = render(<TemplateRowItem row={archived} busy="archive" onOpen={noop} onArchive={noop} onDelete={noop} />);
+    const res = render(<TemplateRowItem row={archived} busy="archive" onOpen={noop} onArchive={noop} />);
     expect(buttonTag(res, "Restaurar").text).toBe("Restaurando…");
   });
 
   it("otra fila guardando (`locked`): los botones de esta no se pueden tocar, pero no dicen «…ando»", () => {
-    const html = render(<TemplateRowItem row={ROW} busy={null} locked onOpen={noop} onArchive={noop} onDelete={noop} />);
+    const html = render(<TemplateRowItem row={ROW} busy={null} locked onOpen={noop} onArchive={noop} />);
     const a = buttonTag(html, "Archivar");
     expect(a.text).toBe("Archivar");
     expect(a.tag).toContain("disabled");

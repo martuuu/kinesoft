@@ -140,7 +140,7 @@ describe("[BO3-C] acciones del OWNER", () => {
     const row = rowOf(html, "m1");
     expect(row).toMatch(/<select[^>]*disabled=""[^>]*aria-label="Rol de Ana Dueña"/);
     expect(row).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Suspender \(no disponible: [^"]*transferí la titularidad/);
-    expect(row).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Quitar del equipo \(no disponible:/);
+    expect(row).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Archivar \(no disponible:/); // BC4 (ARC-U-PLAT): «Quitar del equipo» → «Archivar»
     expect(row).toContain('title="Es el titular del consultorio.');
     expect(row).not.toContain("Transferir titularidad");
     expect(row).toMatch(/<button type="button"(?![^>]*disabled="")[^>]*>Mandar link para cambiar la contraseña</);
@@ -160,7 +160,7 @@ describe("[BO3-C] acciones del OWNER", () => {
     expect(row).not.toContain('value="OWNER"');
     expect(row).toMatch(/<button type="button"(?![^>]*disabled="")[^>]*>Transferir titularidad</);
     expect(row).toMatch(/<button type="button"(?![^>]*disabled="")[^>]*>Suspender</);
-    expect(row).toMatch(/<button type="button"(?![^>]*disabled="")[^>]*>Quitar del equipo</);
+    expect(row).toMatch(/<button type="button"(?![^>]*disabled="")[^>]*>Archivar</); // BC4 (ARC-U-PLAT): «Quitar del equipo» → «Archivar»
   });
 
   it("suspendido: muestra Reactivar y apaga el link de contraseña", () => {

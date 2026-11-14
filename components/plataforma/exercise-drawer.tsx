@@ -55,8 +55,10 @@ export function ExerciseDrawer({
   showFichaLink?: boolean;
 }) {
   const toast = useToast();
-  // CF5-Y: crear, guardar, archivar y borrar por el hook (un throw adentro de la transition async tiraba la pantalla al
-  // error boundary y se perdía el formulario). §1d: crear/archivar/borrar cierran el drawer → toast; guardar en modo
+  // CF5-Y: crear, guardar y archivar por el hook (un throw adentro de la transition async tiraba la pantalla al
+  // error boundary y se perdía el formulario). BC4 (D-ARC-19, C-ARC6): sin borrado definitivo de un ejercicio global,
+  // solo Archivar / Restaurar (un ejercicio del catálogo puede estar en planes y compartidos de los consultorios).
+  // §1d: crear/archivar cierran el drawer → toast; guardar en modo
   // edición deja el drawer abierto → «Guardado ✓» en el botón, sin toast. Re-render: (a) las actions revalidan la
   // lista de Plataforma/Biblioteca; el formulario abierto ya muestra lo que se escribió.
   const save = usePlatformSave({ errorTo: "inline" });

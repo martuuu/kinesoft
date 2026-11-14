@@ -84,8 +84,14 @@ const secretariaRow = booking({
   clinicalWritable: false,
 });
 
+// BC4 (ARC-U-AG): «Archivar turno» sigue a C-ARC2 y necesita el profesional del viewer (el del fixture, `p1`, como lo pasa
+// la agenda). La Secretaria archiva por `agenda.operateAll`, sin profesional propio.
 const renderDrawer = (b: DrawerBooking, capabilities: readonly string[] | null) =>
-  renderToStaticMarkup(<BookingDrawer booking={b} onClose={() => {}} onSaved={() => {}} capabilities={capabilities} />);
+  renderToStaticMarkup(
+    <BookingDrawer booking={b} onClose={() => {}} onSaved={() => {}} capabilities={capabilities} viewerPractitionerId={
+      capabilities?.includes("agenda.operateAll") ? null : "p1"
+    } />
+  );
 
 const editForm = (b: DrawerBooking, clinicalWritable: boolean, notesWritable: boolean) =>
   renderToStaticMarkup(
@@ -106,7 +112,7 @@ const editForm = (b: DrawerBooking, clinicalWritable: boolean, notesWritable: bo
   );
 
 describe("[P0-S07u] drawer: la Secretaria opera pero no ve clínica", () => {
-  it("ve Reprogramar, Editar, Estado y Cancelar; no ve Eliminar, cobros, últimos turnos ni el aviso de solo lectura", () => {
+  it("ve Reprogramar, Editar, Estado, Cancelar y Archivar (BC4, C-ARC2); no ve cobros, últimos turnos ni el aviso de solo lectura", () => {
     const html = renderDrawer(secretariaRow, ASSISTANT);
     expect(html).toContain("Reprogramar");
     expect(html).toContain("Editar");
@@ -116,7 +122,7 @@ describe("[P0-S07u] drawer: la Secretaria opera pero no ve clínica", () => {
     expect(html).toContain("Realizado");
     expect(html).toContain("Ausente");
     expect(html).toContain("Cancelar");
-    expect(html).not.toContain("Eliminar turno");
+    expect(html).toContain("Archivar turno");
     expect(html).not.toMatch(/cobrad|marcar como pagado/i);
     expect(html).not.toContain("Últimos turnos");
     expect(html).not.toContain("acceso básico");
@@ -136,7 +142,7 @@ describe("[P0-S07u] drawer: la Secretaria opera pero no ve clínica", () => {
     );
     expect(html).toContain("Consultorio 2");
     expect(html).toContain('aria-label="Cambiar la sala"');
-    // Sigue sin clínica ni Eliminar.
+    // Sigue sin clínica (Archivar sí desde BC4: lo cubre el test de arriba).
     expect(html).not.toContain("Eliminar turno");
     expect(html).not.toContain("Últimos turnos");
   });
@@ -164,7 +170,7 @@ describe("[P0-S07u] drawer: la Secretaria opera pero no ve clínica", () => {
   it("guest: la Secretaria escribe las notas (administrativas) pero no título ni descripción", () => {
     const guest = booking({ patientId: null, patientAccess: "none", title: null, description: null, notes: "Llamar" });
     const a = bookingDrawerAccess({ ...guest, canOperate: true, clinicalWritable: false }, assistantCaps);
-    expect(a).toEqual({ canOperate: true, clinicalWritable: false, notesWritable: true, canDelete: true });
+    expect(a).toEqual({ canOperate: true, clinicalWritable: false, notesWritable: true, canArchive: true });
     const html = editForm(guest, a.clinicalWritable, a.notesWritable);
     expect(html).toContain("Notas");
     expect(html).not.toContain("Título (diagnóstico)");
@@ -172,7 +178,7 @@ describe("[P0-S07u] drawer: la Secretaria opera pero no ve clínica", () => {
 });
 
 describe("[P0-S07u] drawer: PRACTITIONER en básico no ve nada operable", () => {
-  it("sin Reprogramar, Editar, Estado, Cancelar ni Eliminar; con el aviso de acceso básico", () => {
+  it("sin Reprogramar, Editar, Estado, Cancelar ni Archivar; con el aviso de acceso básico", () => {
     const row = booking({
       patientAccess: "basic",
       title: null,
@@ -188,16 +194,16 @@ describe("[P0-S07u] drawer: PRACTITIONER en básico no ve nada operable", () => 
     expect(html).not.toContain("Cambiar estado");
     expect(html).not.toContain("Confirmar");
     expect(html).not.toContain("Cancelar");
-    expect(html).not.toContain("Eliminar turno");
+    expect(html).not.toContain("Archivar turno");
     expect(html).toContain("acceso básico");
     expect(html).toContain("Ver datos básicos");
   });
 
-  it("el kine con full ve todo, Eliminar incluido", () => {
+  it("el kine con full ve todo, Archivar incluido (su turno)", () => {
     const html = renderDrawer(booking({ canOperate: true, clinicalWritable: true }), PRACTITIONER);
     expect(html).toContain("Reprogramar");
     expect(html).toContain("Cambiar estado");
-    expect(html).toContain("Eliminar turno");
+    expect(html).toContain("Archivar turno");
     expect(html).toContain("Abrir historia clínica");
   });
 });
@@ -208,7 +214,7 @@ describe("[P0-S07u] bookingDrawerAccess: el server manda; sin sus campos, falla 
       canOperate: true,
       clinicalWritable: false,
       notesWritable: false,
-      canDelete: false,
+      canArchive: true,
     });
   });
 
@@ -218,18 +224,18 @@ describe("[P0-S07u] bookingDrawerAccess: el server manda; sin sus campos, falla 
       canOperate: false,
       clinicalWritable: false,
       notesWritable: false,
-      canDelete: false,
+      canArchive: false,
     });
     expect(renderDrawer(row, ASSISTANT)).not.toContain("Reprogramar");
   });
 
   it("[HCR-UAG1] fallback: full + clinical.read opera pero NO escribe el texto (C-HCR9: full = datos); sin clinical.read solo opera", () => {
     // BC2: con paciente el texto es del profesional del turno; sin `clinicalWritable` del server, cerrado.
-    expect(bookingDrawerAccess(booking(), practitionerCaps)).toEqual({
+    expect(bookingDrawerAccess(booking(), practitionerCaps, "p1")).toEqual({
       canOperate: true,
       clinicalWritable: false,
       notesWritable: false,
-      canDelete: true,
+      canArchive: true,
     });
     expect(bookingDrawerAccess(booking(), assistantCaps).clinicalWritable).toBe(false);
   });
@@ -240,11 +246,11 @@ describe("[P0-S07u] bookingDrawerAccess: el server manda; sin sus campos, falla 
 
   it("fallback: guest operable y, con clinical.read, con título editable (guest = full, como el server)", () => {
     const guest = booking({ patientId: null, patientAccess: "none" });
-    expect(bookingDrawerAccess(guest, practitionerCaps)).toEqual({
+    expect(bookingDrawerAccess(guest, practitionerCaps, "p1")).toEqual({
       canOperate: true,
       clinicalWritable: true,
       notesWritable: true,
-      canDelete: true,
+      canArchive: true,
     });
   });
 });

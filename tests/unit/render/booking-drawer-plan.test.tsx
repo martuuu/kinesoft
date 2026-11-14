@@ -112,8 +112,12 @@ const perms = (caps: string[], access: "full" | "basic" | "none", plansModule = 
 
 const ALL: PlanPermissions = { manage: true, schedule: true, authorize: true, restore: false, templates: false };
 
+// BC4 (ARC-U-AG): «Archivar turno» (era «Eliminar») sigue a C-ARC2 y necesita el profesional del viewer: el de los
+// turnos del fixture (`p1`), como lo pasa la agenda (`ownPractitionerId`). La Secretaria (ASSISTANT) archiva por operateAll.
 const renderDrawer = (b: DrawerBooking, caps: readonly string[] | null) =>
-  renderToStaticMarkup(<BookingDrawer booking={b} onClose={() => {}} onSaved={() => {}} capabilities={caps} />);
+  renderToStaticMarkup(
+    <BookingDrawer booking={b} onClose={() => {}} onSaved={() => {}} capabilities={caps} viewerPractitionerId="p1" />
+  );
 
 const GENERAL = Array.from(modulesFor({ vertical: "GENERAL" as never, plan: "PRO" as never, publicBookingEnabled: false, moduleGrants: [], moduleRevokes: [] }));
 
@@ -340,28 +344,28 @@ describe("[P3-S19c] render de la fila", () => {
 });
 
 describe("[P3-S19c] drawer completo", () => {
-  it("turno de plan: 'Cancelalo' en lugar de 'Eliminar turno'", () => {
+  it("turno de plan: 'Cancelalo' en lugar de 'Archivar turno'", () => {
     const html = renderDrawer(planBooking(), PRACTITIONER);
     expect(html).toContain("Cancelalo");
-    expect(html).toContain("Es de un plan: no se elimina.");
-    expect(html).not.toContain("Eliminar turno");
+    expect(html).toContain("Es de un plan: no se archiva.");
+    expect(html).not.toContain("Archivar turno");
     expect(html).toContain('data-testid="drawer-plan-row"');
     expect(html).toContain("Sacar del plan");
     expect(html).not.toContain("Lumbalgia");
   });
 
-  it("turno suelto: sigue 'Eliminar turno' (regla vigente) y la puerta 4", () => {
+  it("turno suelto: 'Archivar turno' (BC4, era Eliminar) y la puerta 4", () => {
     const html = renderDrawer(booking(), PRACTITIONER);
-    expect(html).toContain("Eliminar turno");
+    expect(html).toContain("Archivar turno");
     expect(html).not.toContain("Cancelalo");
     expect(html).toContain("Crear plan desde este turno");
   });
 
-  it("Secretaria en un turno de plan: opera (S07u), no elimina ni ve 'Cancelalo' (regla de Eliminar), no gestiona el plan", () => {
+  it("Secretaria en un turno de plan: opera (S07u), ve 'Cancelalo' (BC4, C-ARC2: archiva con operateAll) y no gestiona el plan", () => {
     const html = renderDrawer(secretaria(planBooking()), ASSISTANT);
     expect(html).toContain("Cambiar estado");
-    expect(html).not.toContain("Eliminar turno");
-    expect(html).not.toContain("Cancelalo");
+    expect(html).not.toContain("Archivar turno");
+    expect(html).toContain("Cancelalo");
     expect(html).toContain("Renovar autorización");
     expect(html).not.toContain("Sacar del plan");
     expect(html).not.toContain("Lumbalgia");
@@ -370,13 +374,13 @@ describe("[P3-S19c] drawer completo", () => {
   it("consultorio General: ni fila Plan ni puerta 4 (enmienda EV0)", () => {
     const html = renderToStaticMarkup(
       <TenantModulesProvider modules={GENERAL}>
-        <BookingDrawer booking={outOfPlan()} onClose={() => {}} onSaved={() => {}} capabilities={PRACTITIONER} />
+        <BookingDrawer booking={outOfPlan()} onClose={() => {}} onSaved={() => {}} capabilities={PRACTITIONER} viewerPractitionerId="p1" />
       </TenantModulesProvider>
     );
     expect(html).not.toContain("drawer-plan-row");
     expect(html).not.toContain("Crear plan desde este turno");
     expect(html).not.toContain("Fuera de plan");
-    expect(html).toContain("Eliminar turno");
+    expect(html).toContain("Archivar turno");
   });
 
   it("paciente bloqueado: el copy del core existe y es el que usa el drawer", () => {
@@ -447,15 +451,15 @@ describe("[P3-F3a] Vincular a una sesión: stale", () => {
 });
 
 describe("[P3-F3a] 'Cancelalo' solo en turnos activos", () => {
-  it("PENDING y CONFIRMED lo ofrecen; Realizado y Ausente no (ni 'Eliminar turno')", () => {
+  it("PENDING y CONFIRMED lo ofrecen; Realizado y Ausente no (ni 'Archivar turno')", () => {
     for (const status of ["PENDING", "CONFIRMED"] as const) {
       expect(renderDrawer(planBooking({ status }), PRACTITIONER), status).toContain("Cancelalo");
     }
     for (const status of ["COMPLETED", "NO_SHOW", "CANCELLED"] as const) {
       const html = renderDrawer(planBooking({ status }), PRACTITIONER);
       expect(html, status).not.toContain("Cancelalo");
-      expect(html, status).not.toContain("Es de un plan: no se elimina.");
-      expect(html, status).not.toContain("Eliminar turno");
+      expect(html, status).not.toContain("Es de un plan: no se archiva.");
+      expect(html, status).not.toContain("Archivar turno");
     }
   });
 });

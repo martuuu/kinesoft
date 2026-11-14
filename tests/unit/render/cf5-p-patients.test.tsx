@@ -29,7 +29,7 @@ vi.mock("react", async (importOriginal) => {
 });
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ARCHIVO_DELETE_COPY, FileDeleteButton } from "@/components/patients/archivos-view";
+import { ARCHIVO_ARCHIVE_COPY, FileArchiveButton } from "@/components/patients/archivos-view";
 import { bulkArchiveToast } from "@/components/patients/bulk-select";
 import { PATIENT_CREATED_TOAST } from "@/components/patients/new-patient-drawer";
 import { PATIENT_SAVED_TOAST } from "@/components/patients/profile/edit-patient-drawer";
@@ -39,33 +39,35 @@ import { STATUS_TOAST } from "@/components/agenda/booking-drawer/status-actions"
 
 const src = (rel: string) => readFileSync(rel, "utf8");
 
-describe("[CF5-P2] Archivos: borrar muestra la carga en la fila", () => {
-  it("la fila que se borra dice «Eliminando…» con aria-busy y queda deshabilitada", () => {
-    const html = renderToStaticMarkup(<FileDeleteButton name="rx.pdf" deleting disabled onClick={() => {}} />);
+// BC4 (ARC-U-PAT): «Eliminar» pasó a «Archivar»; la carga en la fila sigue igual.
+describe("[CF5-P2] Archivos: archivar muestra la carga en la fila", () => {
+  it("la fila que se archiva dice «Archivando…» con aria-busy y queda deshabilitada", () => {
+    const html = renderToStaticMarkup(<FileArchiveButton name="rx.pdf" archiving disabled onClick={() => {}} />);
     expect(html).toContain('aria-busy="true"');
-    expect(html).toContain("Eliminando…");
-    expect(html).toContain('aria-label="Eliminando… rx.pdf"');
+    expect(html).toContain("Archivando…");
+    expect(html).toContain('aria-label="Archivando… rx.pdf"');
     expect(html).toMatch(/<button[^>]*disabled=""/);
   });
 
-  it("otra fila mientras se borra: deshabilitada, sin aria-busy, con su nombre accesible", () => {
-    const html = renderToStaticMarkup(<FileDeleteButton name="eco.png" deleting={false} disabled onClick={() => {}} />);
+  it("otra fila mientras se archiva: deshabilitada, sin aria-busy, con su nombre accesible", () => {
+    const html = renderToStaticMarkup(<FileArchiveButton name="eco.png" archiving={false} disabled onClick={() => {}} />);
     expect(html).not.toContain("aria-busy");
-    expect(html).not.toContain("Eliminando…");
-    expect(html).toContain('aria-label="Eliminar eco.png"');
+    expect(html).not.toContain("Archivando…");
+    expect(html).toContain('aria-label="Archivar eco.png"');
     expect(html).toMatch(/<button[^>]*disabled=""/);
   });
 
-  it("sin borrado en curso: habilitada", () => {
-    const html = renderToStaticMarkup(<FileDeleteButton name="eco.png" deleting={false} disabled={false} onClick={() => {}} />);
+  it("sin archivado en curso: habilitada", () => {
+    const html = renderToStaticMarkup(<FileArchiveButton name="eco.png" archiving={false} disabled={false} onClick={() => {}} />);
     expect(html).not.toMatch(/disabled=""/);
   });
 
-  it("el borrado va por `useSaveAction` con toast de éxito y de error, y la fila sale solo si el server borró", () => {
+  it("archivar va por `useSaveAction` con toast (con [Deshacer]) y de error, y la fila sale solo si el server archivó", () => {
     const s = src("components/patients/archivos-view.tsx");
-    expect(ARCHIVO_DELETE_COPY).toEqual({ success: "Archivo eliminado", errorTitle: "No pudimos eliminar el archivo", busy: "Eliminando…" });
-    expect(s).toMatch(/save\.run\(\(\) => deletePatientFile\(id\), \{[\s\S]*?success: ARCHIVO_DELETE_COPY\.success/);
-    expect(s).toMatch(/if \(outcome\.kind === "ok"\) setFiles\(/);
+    expect(ARCHIVO_ARCHIVE_COPY.errorTitle).toBe("No pudimos archivar el archivo");
+    expect(ARCHIVO_ARCHIVE_COPY.busy).toBe("Archivando…");
+    expect(s).toMatch(/save\.run\(\(\) => archivePatientFile\(id\), \{[\s\S]*?success: \(done\) => fileArchivedToast\(done, undoArchive\)/);
+    expect(s).toMatch(/if \(outcome\.kind === "ok"\) \{\s*setFiles\(/);
   });
 });
 

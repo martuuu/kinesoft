@@ -53,8 +53,8 @@ import { attendedNoteHref } from "@/components/agenda/reception/attended-note-to
 import { PlanHistoryBody, planHistoryEventLabel } from "@/components/planes/plan-history";
 import { ClinicalNoteRow, CLINICAL_NOTE_ROW_COPY } from "@/components/agenda/booking-drawer/clinical-note-row";
 import {
-  DELETE_BLOCKED_BY_NOTE_HINT,
-  DeleteBookingButton,
+  ARCHIVE_BLOCKED_BY_NOTE_HINT,
+  ArchiveBookingButton,
   NOTE_TOAST_ACTION_LABEL,
   NOTE_TOAST_DURATION_MS,
   STATUS_TOAST,
@@ -232,23 +232,23 @@ describe("[EV2-Z] fixes de UI del drawer del turno", () => {
     expect(statusToastPayload("COMPLETED", { description: "x" }).options?.duration).toBeUndefined();
   });
 
-  it("[EV2-Z] «Eliminar turno» deshabilitado con el porqué si hay evolución viva o anulada", () => {
+  it("[EV2-Z] «Archivar turno» (BC4, era Eliminar) deshabilitado con el porqué si hay evolución viva o anulada", () => {
     expect(bookingHasClinicalNote(null)).toBe(false);
     expect(bookingHasClinicalNote(view({ canCreate: true }))).toBe(false);
     expect(bookingHasClinicalNote(view({ note: note() }))).toBe(true);
     const voided = note({ voided: { at: "2026-10-15T13:30:00.000Z", byUserId: "u-pro", reason: "Duplicada" } });
     expect(bookingHasClinicalNote(view({ voided: [voided] }))).toBe(true);
 
-    const blocked = renderToStaticMarkup(<DeleteBookingButton onDelete={() => {}} pending={false} blockedByNote />);
-    expect(blocked).toMatch(/<button[^>]*disabled=""[^>]*aria-describedby="booking-delete-hint"/);
-    expect(blocked).toContain(`id="booking-delete-hint"`);
-    expect(blocked).toContain("Tiene una ficha: cancelalo en vez de eliminarlo.");
-    expect(DELETE_BLOCKED_BY_NOTE_HINT).toBe("Tiene una ficha: cancelalo en vez de eliminarlo.");
+    const blocked = renderToStaticMarkup(<ArchiveBookingButton onArchive={() => {}} pending={false} blockedByNote />);
+    expect(blocked).toMatch(/<button[^>]*disabled=""[^>]*aria-describedby="booking-archive-hint"/);
+    expect(blocked).toContain(`id="booking-archive-hint"`);
+    expect(blocked).toContain("Tiene una ficha: cancelalo en vez de archivarlo.");
+    expect(ARCHIVE_BLOCKED_BY_NOTE_HINT).toBe("Tiene una ficha: cancelalo en vez de archivarlo.");
 
-    const free = renderToStaticMarkup(<DeleteBookingButton onDelete={() => {}} pending={false} blockedByNote={false} />);
+    const free = renderToStaticMarkup(<ArchiveBookingButton onArchive={() => {}} pending={false} blockedByNote={false} />);
     expect(free).not.toContain("disabled");
-    expect(free).not.toContain(DELETE_BLOCKED_BY_NOTE_HINT);
-    expect(free).toContain("Eliminar turno");
+    expect(free).not.toContain(ARCHIVE_BLOCKED_BY_NOTE_HINT);
+    expect(free).toContain("Archivar turno");
   });
 
   it("[EV2-Z/PF1.0-b] link a la HC con target de 44 px; la tarjeta del drawer ofrece el menú «⋯» con Versiones (el Modal va por portal)", () => {

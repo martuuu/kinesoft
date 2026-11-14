@@ -8,8 +8,11 @@
  * Servicios. Acá el dueño lo pone el server (`createService` sin `practitionerId` = el profesional del Actor) y el
  * profesional ve solo lo que entiende: nombre, duración (grilla de 15), color, precio y cuántos pacientes por horario.
  *
- * Borrar: `deleteService` borra de verdad; si el servicio tiene turnos o planes, el server lo rechaza con su copy
- * («No se puede borrar: …») y se muestra tal cual. No hay «archivar» de servicios en el modelo.
+ * Archivar (BC4, §A-7; antes «Borrar», que borraba de verdad o rechazaba si tenía turnos o planes): `archiveService`
+ * por la vía «self» archiva aunque esté en uso. Antes del confirm se cuentan los turnos futuros vivos
+ * (`getServiceArchiveImpact`) y el confirm los avisa; los turnos y planes que ya lo usan lo siguen mostrando. Toast
+ * «Movido a Archivados.» con [Deshacer]: lo corre el `save` de este drawer aunque ya se haya cerrado (la action y el
+ * toast no dependen de que siga montado; el error va al toast) y después avisa al editor (`restored`) para que recargue.
  *
  * CF3b · sesión SV (decisión de Martin del 05-nov): el alta suma el checkbox «Para todo el consultorio»
  * (`ForClinicCheckbox`), desmarcado por defecto. Marcado, el server lo deja sin dueño (del consultorio) y, por la
@@ -20,7 +23,7 @@
  * «Configuración» lo dejaba compartido aunque el copy dijera «Queda como tuyo»).
  *
  * CF4 · sesión LU (hallazgo M2): al abrir para editar se fija la versión del servicio (`row.serviceUpdatedAt`) y viaja
- * como `expectedUpdatedAt` en «Guardar» y «Borrar». Si otro lo cambió en el medio, el server rechaza: el error queda
+ * como `expectedUpdatedAt` en «Guardar» y «Archivar». Si otro lo cambió en el medio, el server rechaza: el error queda
  * en el drawer (abierto, con lo tipeado y su dirty-guard), se refresca la página y el editor recarga la lista
  * (`onStale`). La versión fijada NO se actualiza con esa recarga: el próximo guardado desde este drawer sigue
  * rebotando hasta cerrarlo y volver a abrirlo, que es lo que dice el copy («Cerrá y volvé a abrirlo»).
@@ -33,7 +36,18 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { createService, deleteService, updateService } from "@/lib/services";
+import { archiveService, createService, getServiceArchiveImpact, updateService } from "@/lib/services";
+import { restoreArchived } from "@/lib/archive";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import type { ArchiveDone } from "@/lib/archive-types";
+import {
+  ARCHIVE_BUSY_TEXT,
+  archiveConfirm,
+  archivedToast,
+  isServiceStaleMessage,
+  serviceFutureBookingsLine,
+  undoRefOf,
+} from "../catalog-save-copy";
 import { SERVICES_COPY } from "@/lib/services-types";
 import { SERVICE_COLORS } from "@/lib/service-colors";
 import { durationOptionsWith } from "@/lib/service-durations";
@@ -52,7 +66,10 @@ import { ErrorBox } from "../../controls";
 export type OwnServiceSaved =
   | { kind: "created"; serviceId: string; forClinic: boolean }
   | { kind: "updated"; serviceId: string; draft: OwnServiceDraft; payload: OwnServicePayload }
-  | { kind: "deleted"; serviceId: string };
+  /** BC4: archivado (el nombre quedó por el editor, que lo saca de la lista). */
+  | { kind: "deleted"; serviceId: string }
+  /** BC4: [Deshacer] del archivo; el editor recarga su lista. */
+  | { kind: "restored"; serviceId: string };
 
 /**
  * Campos del formulario, sin el Drawer (se testean con `renderToStaticMarkup`: el Drawer no pinta nada antes de
@@ -230,8 +247,8 @@ export function OwnServiceDrawer({
   const [errors, setErrors] = useState<OwnServiceErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [priceInvalid, setPriceInvalid] = useState(false);
-  // CF5-R (§32): alta, edición y borrado pasan por `useSaveAction` (un throw ya no llega al error boundary; el botón
-  // clickeado dice «Guardando…»/«Borrando…» en el mismo clic). Drawer que se cierra al guardar → toast (§1d); el valor
+  // CF5-R (§32): alta, edición y archivo pasan por `useSaveAction` (un throw ya no llega al error boundary; el botón
+  // clickeado dice «Guardando…»/«Archivando…» en el mismo clic). Drawer que se cierra al guardar → toast (§1d); el valor
   // nuevo reaparece por `onSaved` (el editor recarga la lista). `errorTo: "none"`: el error queda en el `ErrorBox` del
   // drawer, que sigue abierto con lo tipeado (y el stale de versión recarga, `failed`).
   const save = useSaveAction({ errorTo: "none" });
@@ -243,7 +260,7 @@ export function OwnServiceDrawer({
   /** Rechazo por versión: error en línea, drawer abierto, página y lista refrescadas. */
   const failed = (message: string) => {
     setError(message);
-    if (message === SERVICES_COPY.stale || message === SERVICES_COPY.staleDelete) {
+    if (message === SERVICES_COPY.stale || isServiceStaleMessage(message)) {
       router.refresh(); // refresh-ok: stale de versión (CF4 LU): la action no revalidó, hay que traer lo último guardado
       onStale?.();
     }
@@ -290,16 +307,33 @@ export function OwnServiceDrawer({
     if (out.kind === "ok") onSaved({ kind: "created", serviceId: out.data.id, forClinic });
   };
 
-  const remove = async () => {
+  const undoArchive = (done: ArchiveDone) =>
+    void save
+      .run(() => restoreArchived(undoRefOf(done)), { key: "undo", errorTo: "toast", success: ARCHIVE_COPY.restored })
+      .then((out) => {
+        if (out.kind === "ok") onSaved({ kind: "restored", serviceId: done.id });
+      });
+
+  const archive = async () => {
     if (!row || save.busy) return;
-    const ok = await confirm({
-      title: `¿Borrar «${row.serviceName}»?`,
-      message: "Deja de aparecer en tu agenda y en el turnero. Si ya tiene turnos o planes, no se puede borrar.",
-      confirmLabel: "Borrar",
-      tone: "danger",
-    });
+    let future = 0;
+    try {
+      const impact = await getServiceArchiveImpact(row.serviceId);
+      if (impact.ok) future = impact.data.futureBookings;
+    } catch {
+      future = 0;
+    }
+    const ok = await confirm(
+      archiveConfirm(
+        `¿Archivar «${row.serviceName}»?`,
+        serviceFutureBookingsLine(future) ?? "Deja de aparecer en tu agenda y en el turnero para turnos nuevos."
+      )
+    );
     if (!ok) return;
-    const out = await save.run(() => deleteService(row.serviceId, version), { key: "delete", success: "Servicio borrado" });
+    const out = await save.run(() => archiveService(row.serviceId, version), {
+      key: "archive",
+      success: (done) => archivedToast(() => undoArchive(done)),
+    });
     if (out.kind === "rejected") return failed(out.error);
     if (out.kind === "thrown") return setError(out.error);
     if (out.kind === "ok") onSaved({ kind: "deleted", serviceId: row.serviceId });
@@ -356,13 +390,13 @@ export function OwnServiceDrawer({
             <Button
               type="button"
               variant="ghost"
-              busy={save.isBusy("delete")}
-              busyText="Borrando…"
+              busy={save.isBusy("archive")}
+              busyText={ARCHIVE_BUSY_TEXT}
               disabled={pending}
-              onClick={() => void remove()}
+              onClick={() => void archive()}
               style={{ width: "100%", justifyContent: "center", color: "var(--danger-fg)" }}
             >
-              Borrar servicio
+              Archivar servicio
             </Button>
           )}
         </div>

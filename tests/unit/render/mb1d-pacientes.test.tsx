@@ -258,11 +258,11 @@ describe("[MB-1d] pestaña Archivos a 390", () => {
     expect(rule(mobileBlocks(c), ".action")).toMatch(/min-height:\s*44px/);
   });
 
-  it("el botón de eliminar (solo ícono) tiene nombre accesible", () => {
+  it("el botón de archivar de la fila tiene nombre accesible con el archivo", () => {
     const tsx = readFileSync(join(ROOT, "components/patients/archivos-view.tsx"), "utf8");
-    // CF5-P: el botón salió a `FileDeleteButton` (con «Eliminando…» mientras borra); el nombre sigue siendo el archivo.
-    expect(tsx).toMatch(/`Eliminar \$\{name\}`/);
-    expect(tsx).toMatch(/<FileDeleteButton\s+name=\{f\.name\}/);
+    // CF5-P: el botón salió a su componente (con «…ando» mientras corre); BC4 (ARC-U-PAT): «Eliminar» pasó a «Archivar».
+    expect(tsx).toMatch(/`\$\{ARCHIVE_COPY\.archiveAction\} \$\{name\}`/);
+    expect(tsx).toMatch(/<FileArchiveButton\s+name=\{f\.name\}/);
   });
 });
 

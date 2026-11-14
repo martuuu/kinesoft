@@ -20,6 +20,8 @@ const { proxy } = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async () => true), useOptionalConfirm: () => vi.fn(async () => true) }));
 vi.mock("@/lib/invitations", () => proxy());
+// BC4 W3 (ARC-U-CONF): el [Deshacer] de archivar importa `restoreArchived` (lib/archive → lib/session usa `cache`).
+vi.mock("@/lib/archive", () => ({ restoreArchived: vi.fn(async () => ({ ok: true, data: {} })) }));
 vi.mock("@/lib/two-factor", () => proxy());
 vi.mock("@/lib/practitioner-public", () => proxy());
 vi.mock("@/lib/platform-team", () => proxy());

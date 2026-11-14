@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/platform-actor";
-import { getPlatformUser } from "@/lib/platform-users-read";
+import { getPlatformAccountArchive, getPlatformUser } from "@/lib/platform-users-read";
 import { UserDetailView } from "@/components/plataforma/users/user-detail";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,13 @@ export const metadata = { title: "Usuario · Plataforma" };
  * request que usa el layout.
  */
 export default async function PlataformaUsuarioPage({ params }: { params: { id: string } }) {
-  const [actor, user] = await Promise.all([requirePlatformAdmin(), getPlatformUser(params.id)]);
+  // BC4 ARC-U-PLAT (C-ARC8): el archivo de la cuenta del portal (si la hay) cambia «Habilitar» por «Restaurar cuenta».
+  // +1 lectura y 1 conteo solo si la cuenta está archivada; `getPlatformAccountArchive` valida el id y hace su gate.
+  const [actor, user, archive] = await Promise.all([
+    requirePlatformAdmin(),
+    getPlatformUser(params.id),
+    getPlatformAccountArchive(params.id),
+  ]);
   if (!user) notFound();
-  return <UserDetailView user={user} actorId={actor.userId} />;
+  return <UserDetailView user={user} actorId={actor.userId} archive={archive} />;
 }

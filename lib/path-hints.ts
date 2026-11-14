@@ -18,6 +18,8 @@
  *  - `directorio` (DIR-3c), `sitio-web` (CF3, D-CF3-10), `facturacion` (PL-3a: los mails de cobro).
  *  - `mi-agenda` (CF2, T.C; CF4 NAV: `#servicios`), `avisos` (CF4 PNU, D-CF4-5), `mis-fichas` (FC-3i).
  *  - `mercado-pago` (TP-3a: cuenta propia), `exportar` (BO5-C: mail `tenant_export_request`).
+ *  - `archivados` (BC4 ARC-U-CFG, C-ARC3): lo archivado desde cada pantalla, con [Restaurar]. El confirm de «Archivar»
+ *    lo nombra como «Archivados, en Configuración» (`pathHintText`, sin «→»).
  */
 export const CONFIG_TAB_KEYS = [
   "general",
@@ -37,6 +39,7 @@ export const CONFIG_TAB_KEYS = [
   "avisos",
   "mis-fichas",
   "mercado-pago",
+  "archivados",
   "soporte",
   "exportar",
 ] as const;
@@ -65,6 +68,7 @@ export const CONFIG_TAB_LABEL: Readonly<Record<ConfigTabKey, string>> = {
   avisos: "Avisos",
   "mis-fichas": "Mis fichas",
   "mercado-pago": "Mi Mercado Pago",
+  archivados: "Archivados",
   soporte: "Soporte",
   exportar: "Exportar datos",
 };

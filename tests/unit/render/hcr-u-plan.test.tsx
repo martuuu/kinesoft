@@ -239,13 +239,15 @@ describe("[HCR-UPLAN2] detalle de la sesión: la parte clínica oculta a quien s
     expect(out).not.toContain("Registrar sesión");
   });
 
-  it("control: el equipo ve y edita (panel, «+ Nota» o «Editar nota», «Guardar anotaciones»)", () => {
+  it("control: el equipo ve y edita (panel, «+ Nota» o «Editar nota», «Guardar anotaciones»); con registro no quita", () => {
     const out = html(<SessionDetail session={detail(EDIT)} scheduledLabel="x" />);
     expect(out).toContain("Anotaciones del profesional");
     expect(out).toContain(S_NOTE);
     expect(out).toContain("Editar nota");
     expect(out).toContain('data-testid="session-notes-save"');
-    expect(out).toContain('aria-label="Quitar ejercicio"');
+    // BC4 (§A-1 / D-ARC-3, [ARC-U-PAT8]): el ejercicio del fixture tiene nota = registro: ni el equipo lo quita (se marca
+    // Salteado y se agrega el nuevo). Antes (BC2) el equipo sí veía «Quitar».
+    expect(out).not.toContain('aria-label="Quitar ejercicio"');
   });
 });
 

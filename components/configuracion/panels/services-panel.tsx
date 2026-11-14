@@ -21,15 +21,27 @@ import { disciplineLabel } from "@/lib/plan-display";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { SERVICES_COPY, type ServiceRow } from "@/lib/services-types";
 import {
+  archiveService,
   createService,
+  getServiceArchiveImpact,
   updateService,
-  deleteService,
 } from "@/lib/services";
+import { restoreArchived } from "@/lib/archive";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import type { ArchiveDone } from "@/lib/archive-types";
 import { ErrorBox } from "../controls";
 import styles from "../configuracion.module.css";
 import { PracticePicker, type PickedPractice } from "../catalog/practice-picker";
 import { durationOptionsWith } from "@/lib/service-durations";
-import { CATALOG_SAVE_COPY } from "./catalog-save-copy";
+import {
+  ARCHIVE_BUSY_TEXT,
+  CATALOG_SAVE_COPY,
+  archiveConfirm,
+  archivedToast,
+  isServiceStaleMessage,
+  serviceFutureBookingsLine,
+  undoRefOf,
+} from "./catalog-save-copy";
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
@@ -60,6 +72,11 @@ export function ServicesPanel({
   // Enmienda EV0 de S13: la disciplina solo existe con `planes`. Esconderla es
   // UX; la barrera es `createService`/`updateService`.
   const hasPlanes = useTenantModules().has("planes");
+  // BC4 W3 (ARC-U-CONF, D-ARC-22): el [Deshacer] del toast de archivar corre ACÁ (el drawer ya se cerró y la fila se fue
+  // con la revalidación). `restoreArchived` revalida `/configuracion`: la fila vuelve por props.
+  const undo = useSaveAction();
+  const undoArchive = (done: ArchiveDone) =>
+    void undo.run(() => restoreArchived(undoRefOf(done)), { key: "undo", success: ARCHIVE_COPY.restored });
   return (
     <Card style={{ padding: 0, overflow: "hidden" }}>
       <header
@@ -157,6 +174,7 @@ export function ServicesPanel({
           hasPlanes={hasPlanes}
           service={editing}
           onClose={() => setEditing(null)}
+          onUndoArchive={undoArchive}
         />
       )}
     </Card>
@@ -251,6 +269,7 @@ function ServiceModal({
   service,
   ownPractitionerId = null,
   onClose,
+  onUndoArchive,
 }: {
   practitioners: { id: string; name: string }[];
   hasPlanes: boolean;
@@ -258,8 +277,10 @@ function ServiceModal({
   /** Solo en el alta: el `Practitioner` del usuario si atiende (habilita «Para todo el consultorio»). */
   ownPractitionerId?: string | null;
   onClose: () => void;
+  /** BC4: [Deshacer] del toast de archivar (lo corre el panel, que sigue montado). */
+  onUndoArchive?: (done: ArchiveDone) => void;
 }) {
-  // CF5-G: alta, edición y baja con `useSaveAction`: «Guardando…»/«Eliminando…» en el botón al instante, error
+  // CF5-G: alta, edición y archivo con `useSaveAction`: «Guardando…»/«Archivando…» en el botón al instante, error
   // inline (el Drawer queda abierto con lo cargado y su dirty-guard) y toast al cerrar (§1d). Un throw (sin red) ya no
   // tira la pantalla entera. La lista se actualiza por la revalidación de `/configuracion`.
   const save = useSaveAction({ errorTo: "inline" });
@@ -268,7 +289,7 @@ function ServiceModal({
   // CF4 (LU): versión fijada al abrir el drawer; un re-render con la lista refrescada no la cambia (ver arriba).
   const [version] = useState<string | undefined>(() => service?.updatedAt);
   const failed = (message: string) => {
-    if (message === SERVICES_COPY.stale || message === SERVICES_COPY.staleDelete) router.refresh(); // refresh-ok: stale de versión (CF4 LU): la action no revalidó
+    if (message === SERVICES_COPY.stale || isServiceStaleMessage(message)) router.refresh(); // refresh-ok: stale de versión (CF4 LU): la action no revalidó
   };
   const scopeChoice = !service && !!ownPractitionerId;
   const [forClinic, setForClinic] = useState(true);
@@ -344,18 +365,26 @@ function ServiceModal({
   };
 
   const confirm = useConfirm();
-  const onDelete = async () => {
+  /**
+   * BC4 (D-ARC-7, ARC-U-CONF): «Eliminar» → «Archivar». Se archiva aunque esté en uso: antes del confirm se cuentan los
+   * turnos futuros vivos (`getServiceArchiveImpact`, solo lectura) y el confirm los avisa; los turnos y planes que ya lo
+   * usan lo siguen mostrando. El confirm va ANTES de `save.run` (CF5-E2E2). Si la cuenta falla, se confirma sin el número.
+   */
+  const onArchive = async () => {
     if (!service || save.busy) return;
-    const ok = await confirm({
-      title: `¿Eliminar el servicio "${service.name}"?`,
-      confirmLabel: "Eliminar",
-      tone: "danger",
-    });
+    let future = 0;
+    try {
+      const impact = await getServiceArchiveImpact(service.id);
+      if (impact.ok) future = impact.data.futureBookings;
+    } catch {
+      future = 0;
+    }
+    const ok = await confirm(archiveConfirm(`¿Archivar el servicio «${service.name}»?`, serviceFutureBookingsLine(future)));
     if (!ok) return;
     setError(null);
-    const out = await save.run(() => deleteService(service.id, version), {
-      key: "delete",
-      success: CATALOG_SAVE_COPY.serviceDeleted,
+    const out = await save.run(() => archiveService(service.id, version), {
+      key: "archive",
+      success: (done) => (onUndoArchive ? archivedToast(() => onUndoArchive(done)) : ARCHIVE_COPY.archivedToast),
     });
     if (out.kind === "rejected") failed(out.error);
     else if (out.kind === "ok") onClose();
@@ -561,9 +590,9 @@ function ServiceModal({
           {service && (
             <button
               type="button"
-              onClick={() => void onDelete()}
+              onClick={() => void onArchive()}
               disabled={pending}
-              aria-busy={save.isBusy("delete") || undefined}
+              aria-busy={save.isBusy("archive") || undefined}
               style={{
                 background: "transparent",
                 border: "none",
@@ -576,7 +605,7 @@ function ServiceModal({
                 padding: "6px 0",
               }}
             >
-              {save.isBusy("delete") ? "Eliminando…" : "Eliminar"}
+              {save.isBusy("archive") ? ARCHIVE_BUSY_TEXT : ARCHIVE_COPY.archiveAction}
             </button>
           )}
         </div>

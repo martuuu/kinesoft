@@ -19,7 +19,7 @@
  * puede dejar afuera reservas del turnero que se están pagando. El server no
  * escribe nada en el primer envío (`cancelPaymentHolds: false`) y devuelve
  * `needsHoldConfirm`: al GUARDAR, el drawer muestra el aviso con la lista
- * (`PaymentHoldsWarning`); al BORRAR (la propia de un profesional deja regir la
+ * (`PaymentHoldsWarning`); al ARCHIVAR (la propia de un profesional deja regir la
  * del consultorio), un segundo `useConfirm` con el mismo texto. «Bloquear igual»
  * reenvía con `true`; «Volver» no escribe. El resultado: toast con
  * `HOLDS_COPY.done`. Las dos escrituras pasan por `useSaveAction` (E3): antes un
@@ -48,11 +48,15 @@ import type {
   ScheduleExceptionRow,
 } from "@/lib/practitioner-schedule-schemas";
 import {
-  deleteException,
+  archiveException,
   getPractitionerSchedule,
   listExceptions,
   upsertException,
 } from "@/lib/practitioner-schedule";
+import { restoreArchived } from "@/lib/archive";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import type { ArchiveDone } from "@/lib/archive-types";
+import { ARCHIVE_BUSY_TEXT, archiveConfirm, archivedToast, undoRefOf } from "../catalog-save-copy";
 import { toARDateKey } from "@/lib/datetime-ar";
 import {
   dayKeyLabel,
@@ -142,25 +146,43 @@ export function ExceptionsEditor({
     };
   }, [practitionerId]);
 
-  const onDelete = async (r: ScheduleExceptionRow) => {
-    const ok = await confirm({
-      title: `¿Borrar la excepción del ${dayKeyLabel(r.date)}?`,
-      message:
+  /**
+   * BC4 (§A-10, ARC-U-CONF): «Borrar» → «Archivar». Archivar reabre el día igual que borrar; el segundo confirm (reservas
+   * online que la del consultorio taparía) sigue igual. El [Deshacer] restaura y recarga la lista: el server re-chequea que
+   * la fecha no haya pasado y que no haya otra viva ese día (copy de C-ARC5 en el toast) y, si taparía reservas en
+   * pasarela, no la restaura.
+   */
+  const undoArchive = (done: ArchiveDone) =>
+    void save.run(
+      async () => {
+        const res = await restoreArchived(undoRefOf(done));
+        if (res.ok) await load();
+        return res;
+      },
+      { key: "undo", success: ARCHIVE_COPY.restored }
+    );
+
+  const onArchive = async (r: ScheduleExceptionRow) => {
+    const ok = await confirm(
+      archiveConfirm(
+        `¿Archivar la excepción del ${dayKeyLabel(r.date)}?`,
         r.practitionerId === null
           ? "Es de todo el consultorio: ese día vuelve a regir el horario normal para todos los profesionales."
-          : `Ese día vuelve a regir el horario normal de ${practitionerName}.`,
-      confirmLabel: "Borrar",
-      tone: "danger",
-    });
+          : `Ese día vuelve a regir el horario normal de ${practitionerName}.`
+      )
+    );
     if (!ok) return;
-    // Paso 2 (solo si hace falta): borrar la propia deja regir la del consultorio, que puede cerrar el día con reservas
+    // Paso 2 (solo si hace falta): archivar la propia deja regir la del consultorio, que puede cerrar el día con reservas
     // online pagándose. El `useConfirm` lleva el copy del server y las horas (`holdPromptText`); «Volver» = `null`.
-    const out = await save.run<ExceptionHoldsDone>(
-      () => deleteExceptionWithHolds(r.id, { del: deleteException, confirm }),
+    const out = await save.run<ArchiveDone & ExceptionHoldsDone>(
+      () => archiveExceptionWithHolds(r.id, { archive: archiveException, confirm }),
       {
-        key: `delete:${r.id}`,
-        errorTitle: "No se pudo borrar",
-        success: (d) => exceptionToast("Excepción borrada", d),
+        key: `archive:${r.id}`,
+        errorTitle: "No se pudo archivar",
+        success: (d) => ({
+          ...exceptionToast(ARCHIVE_COPY.archivedToast, d),
+          action: archivedToast(() => undoArchive(d)).action,
+        }),
       }
     );
     if (out.kind === "ok") await load();
@@ -290,11 +312,11 @@ export function ExceptionsEditor({
                   <button
                     type="button"
                     style={{ ...linkBtn, color: "var(--danger-fg)" }}
-                    onClick={() => void onDelete(r)}
+                    onClick={() => void onArchive(r)}
                     disabled={pending}
-                    aria-busy={save.isBusy(`delete:${r.id}`) || undefined}
+                    aria-busy={save.isBusy(`archive:${r.id}`) || undefined}
                   >
-                    {save.isBusy(`delete:${r.id}`) ? "Borrando…" : "Borrar"}
+                    {save.isBusy(`archive:${r.id}`) ? ARCHIVE_BUSY_TEXT : ARCHIVE_COPY.archiveAction}
                   </button>
                 </div>
               </li>
@@ -701,27 +723,27 @@ function ExceptionDrawer({
 }
 
 /**
- * CF5-UIB · borrar con el aviso en dos pasos (contrato de EXC): `deleteException(id, { cancelPaymentHolds: false })`;
- * si vuelve `needsHoldConfirm`, un `useConfirm` con el copy del server y las horas; «Borrar igual» → reenvía con
- * `true`, «Volver» → `null` (no se escribe nada). Exportada con las dependencias inyectadas para probar el símbolo real
- * sin DOM (los render tests corren con `renderToStaticMarkup`, sin clics).
+ * CF5-UIB · archivar (BC4; antes borrar) con el aviso en dos pasos (contrato de EXC):
+ * `archiveException(id, { cancelPaymentHolds: false })`; si vuelve `needsHoldConfirm`, un `useConfirm` con el copy del
+ * server y las horas; «Archivar igual» → reenvía con `true`, «Volver» → `null` (no se escribe nada). Exportada con las
+ * dependencias inyectadas para probar el símbolo real sin DOM (los render tests corren con `renderToStaticMarkup`).
  */
-export function deleteExceptionWithHolds<R>(
+export function archiveExceptionWithHolds<R>(
   id: string,
-  deps: { del: (id: string, opts: { cancelPaymentHolds: boolean }) => Promise<R>; confirm: (o: ConfirmOptions) => Promise<boolean> }
+  deps: { archive: (id: string, opts: { cancelPaymentHolds: boolean }) => Promise<R>; confirm: (o: ConfirmOptions) => Promise<boolean> }
 ): Promise<R | null> {
   return confirmPaymentHolds(
-    (cancelPaymentHolds) => deps.del(id, { cancelPaymentHolds }),
+    (cancelPaymentHolds) => deps.archive(id, { cancelPaymentHolds }),
     (p) => deps.confirm(holdsConfirmOptions(p))
   );
 }
 
 /**
- * El `useConfirm` del segundo paso al borrar: título y lista del aviso, «Borrar igual» / «Volver». CF5-ZF2 (ZB-13): era
- * «Bloquear igual» (`HOLDS_COPY.confirm`), pero quien toca esto está BORRANDO una excepción.
+ * El `useConfirm` del segundo paso al archivar: título y lista del aviso, «Archivar igual» / «Volver». CF5-ZF2 (ZB-13):
+ * era «Bloquear igual» (`HOLDS_COPY.confirm`) y después «Borrar igual»; desde BC4 la excepción se archiva.
  */
 export function holdsConfirmOptions(p: HoldPrompt): ConfirmOptions {
-  return { title: p.title, message: holdPromptText(p), confirmLabel: "Borrar igual", cancelLabel: "Volver", tone: "danger" };
+  return { title: p.title, message: holdPromptText(p), confirmLabel: "Archivar igual", cancelLabel: "Volver", tone: "danger" };
 }
 
 /** CF5-UIB · guardar con el aviso en dos pasos: el MISMO payload, primero con `false` y, si se confirma, con `true`. */

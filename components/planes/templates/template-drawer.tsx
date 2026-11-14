@@ -68,6 +68,7 @@ import {
 } from "@/lib/plan-editor-state";
 import type { PlanPricingInput, PlanScheduleV1 } from "@/lib/plans-types";
 import tap from "@/components/planes/planes-mobile.module.css";
+import { pickableServices } from "@/components/configuracion/panels/catalog-save-copy";
 
 // ─── Copy ────────────────────────────────────────────────────────────────────
 
@@ -505,7 +506,10 @@ export type TemplateDrawerProps = {
   onSaved: (id: string) => void;
 };
 
-async function loadServices(): Promise<PlanEditorService[]> {
+/** BC4 (W2-REV-6): `archived` marca los servicios archivados; el picker los saca con `pickableServices`. */
+type DrawerService = PlanEditorService & { archived: boolean };
+
+async function loadServices(): Promise<DrawerService[]> {
   const rows = await listServices().catch(() => []);
   return rows.map((s) => ({
     id: s.id,
@@ -513,6 +517,7 @@ async function loadServices(): Promise<PlanEditorService[]> {
     discipline: (s.discipline ?? null) as Discipline | null,
     durationMin: s.durationMin,
     priceCents: s.priceCents,
+    archived: s.archivedAt != null,
   }));
 }
 
@@ -525,7 +530,7 @@ export function TemplateDrawer(props: TemplateDrawerProps) {
 function TemplateDrawerInstance({ open, templateId, discipline, onClose, onSaved }: TemplateDrawerProps) {
   const toast = useToast();
   const isNew = templateId == null;
-  const [services, setServices] = useState<PlanEditorService[]>([]);
+  const [services, setServices] = useState<DrawerService[]>([]);
   const [detail, setDetail] = useState<PlanTemplateDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [baseline, setBaseline] = useState<TemplateDraft | null>(() => (isNew ? emptyTemplateDraft(discipline ?? null) : null));
@@ -564,6 +569,9 @@ function TemplateDrawerInstance({ open, templateId, discipline, onClose, onSaved
   const readOnly = !isNew && detail != null && !detail.canEdit;
   const loading = !isNew && detail == null && loadError == null;
   const dirty = !readOnly && isTemplateDraftDirty(baseline, draft);
+  // W2-REV-6 (ARC-SVC-H3): el selector no ofrece servicios archivados, salvo el que la plantilla ya tenía guardado (el
+  // alta o el guardado con uno archivado igual los rechaza el server con `ARCHIVE_COPY.serviceArchived`).
+  const pickable = useMemo(() => pickableServices(services, baseline?.serviceId), [services, baseline?.serviceId]);
   const existingIds = useMemo(() => new Set(draft.exercises.map((x) => x.id)), [draft.exercises]);
   const title = isNew ? TEMPLATE_COPY.titleCreate : readOnly ? TEMPLATE_COPY.titleView : TEMPLATE_COPY.titleEdit;
 
@@ -620,7 +628,7 @@ function TemplateDrawerInstance({ open, templateId, discipline, onClose, onSaved
           <TemplateForm
             draft={draft}
             onChange={setDraft}
-            services={services}
+            services={pickable}
             errors={errors}
             disabled={readOnly || saving}
             onPriceInvalidChange={setPriceInvalid}

@@ -73,7 +73,8 @@ export const TEAM_BUSY_TEXT: Record<TeamActionKey, string> = {
   suspend: "Suspendiendo el acceso…",
   reactivate: "Reactivando…",
   reset: "Mandando el link…",
-  remove: "Quitando del equipo…",
+  // BC4 ARC-U-CONF: la key sigue siendo "remove" pero la acción ahora archiva (`archiveMember`).
+  remove: "Archivando…",
   resend: "Reenviando…",
   regen: "Generando el link…",
   revoke: "Anulando…",

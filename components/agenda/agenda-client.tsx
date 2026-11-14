@@ -356,6 +356,11 @@ export type Props = {
     priceCents: number;
     color: string | null;
     discipline?: Discipline | null;
+    /**
+     * BC4 (ARC-SVC): el loader manda TODOS los servicios y marca los archivados (los turnos viejos los siguen
+     * pintando); el alta del modal no los ofrece salvo el ya elegido. Solo tipo (handoff ARC-U-AG → INT-W3).
+     */
+    archived?: boolean;
   }[];
   practitioners: { id: string; name: string }[];
   patients: { id: string; name: string }[];
@@ -1940,7 +1945,7 @@ export function AgendaClient(props: Props) {
           setEditing(null);
           // PF-0d: sin `router.refresh()`. Todas las actions que terminan en
           // `onSaved` revalidan en su OK (`updateBooking`, `setBookingStatus`,
-          // `deleteBooking` → "/agenda"; `removeBookingFromPlan`,
+          // `archiveBooking` → "/agenda"; `removeBookingFromPlan`,
           // `linkBookingToSession`, `generatePlanBookings`, `movePlanSeries` →
           // `/pacientes/<id>` + tags). En Next 14.2 CUALQUIER revalidación en la
           // action devuelve el árbol de la página actual (revalidate.js:

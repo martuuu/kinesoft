@@ -247,15 +247,19 @@ function sections(entity: EntityData): LegalSection[] {
     {
       // [PP-UI-PERFIL] G3 (plan §33) y hallazgo 46: las instrucciones de borrado que pide Meta para el ingreso con
       // Facebook («URL de instrucciones para la eliminación de datos»), con ancla fija: la enlaza «Eliminar mi cuenta» de
-      // los Ajustes del portal (`ACCOUNT_DELETION_INFO_HREF`). Describe lo que hace hoy el producto (pedido al soporte,
-      // sin baja automática) y no sube `LEGAL_VERSION`: no cambia qué datos se tratan ni para qué.
+      // los Ajustes del portal (`ACCOUNT_DELETION_INFO_HREF`).
+      // BC4 (ARC-U-PORT, C-ARC8, D-ARC-13/14): describe lo que hace hoy el producto. La baja es inmediata y la hace el
+      // paciente (`archivePatientAccount`): la cuenta se ARCHIVA (no se purga nada archivado, D-ARC-13), la restaura
+      // Plataforma a pedido y sin plazo (§H-4, §H-13), y la supresión definitiva (Ley 25.326) sigue por el formulario
+      // (§H-3). En PP decía «el soporte revisa el pedido y te responde»: ya no es cierto. No sube `LEGAL_VERSION`: no
+      // cambia qué datos se tratan ni para qué (hallazgo ARC-U-PORT-H3, lo confirma Martin).
       id: "eliminar-cuenta",
       title: "Cómo eliminar tu cuenta del portal de pacientes",
       content: (
         <>
           <p>
-            Si entraste al portal de pacientes de {BRAND_NAME} con tu email, con Google o con Facebook, podés pedir que
-            eliminemos tu cuenta y los datos que cargaste en ella:
+            Si entraste al portal de pacientes de {BRAND_NAME} con tu email, con Google o con Facebook, podés dar de
+            baja tu cuenta vos mismo, cuando quieras:
           </p>
           <ol>
             <li>
@@ -265,7 +269,7 @@ function sections(entity: EntityData): LegalSection[] {
               </Link>
               .
             </li>
-            <li>En «Cuenta», tocá «Eliminar mi cuenta», marcá la casilla y confirmá el pedido.</li>
+            <li>En «Cuenta», tocá «Eliminar mi cuenta», marcá la casilla y tocá «Dar de baja mi cuenta».</li>
             <li>
               Si no podés entrar, escribinos desde{" "}
               <Link href={PRIVACY_CONTACT_HREF} prefetch={false}>
@@ -275,9 +279,14 @@ function sections(entity: EntityData): LegalSection[] {
             </li>
           </ol>
           <p>
-            El equipo de soporte revisa el pedido y te responde por email para confirmarlo. Damos de baja tu cuenta del
-            portal: deja de tener acceso y se desvincula de tus consultorios, y dejamos de usar tus datos de perfil, tus
-            domicilios y tus datos de facturación.
+            La baja es inmediata: cerramos tu sesión, la cuenta deja de tener acceso y se desvincula de tus
+            consultorios. Tus datos de perfil, tus domicilios y tus datos de facturación no se borran: quedan
+            archivados y dejamos de usarlos. Tus turnos no se cancelan solos: si no vas a ir, avisale al consultorio.
+          </p>
+          <p>
+            Si cambiás de idea, podés recuperar la cuenta: escribinos desde el formulario de privacidad con el email de
+            la cuenta. No hay un plazo para pedirlo. Si además querés que suprimamos esos datos, pedilo por el mismo
+            formulario (ver «Tus derechos»).
           </p>
           <p>
             Tu ficha y tu historia clínica no se eliminan con la cuenta: las guarda cada consultorio, que es el

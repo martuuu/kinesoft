@@ -27,6 +27,8 @@ vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ show: vi.fn(), succ
 vi.mock("@/lib/patients", () => proxy());
 vi.mock("@/lib/catalog", () => proxy());
 vi.mock("@/lib/insurers", () => proxy());
+// BC4 W3 (ARC-U-CONF): el [Deshacer] de archivar importa `restoreArchived` (lib/archive → lib/session usa `cache`).
+vi.mock("@/lib/archive", () => ({ restoreArchived: vi.fn(async () => ({ ok: true, data: {} })) }));
 vi.mock("@/lib/portal", () => proxy());
 vi.mock("@/lib/plans", () => proxy());
 vi.mock("@/lib/plans-lifecycle", () => proxy());

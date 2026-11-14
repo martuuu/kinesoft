@@ -461,7 +461,7 @@ function auditDiff<T extends Record<string, unknown>>(before: T, after: T): Audi
 // «Configuración» todo, el profesional lo suyo).
 
 /** Stale de archivar (el de `SERVICES_COPY.staleDelete` dice «borrarlo»). */
-const STALE_ARCHIVE_MSG = "Otra persona cambió este servicio. Abrilo de nuevo y revisalo antes de archivarlo.";
+const STALE_ARCHIVE_MSG = SERVICES_COPY.staleArchive;
 
 /**
  * Turnos FUTUROS VIVOS del servicio: PENDING o CONFIRMED desde `now`, visibles (sin archivados ni reservas públicas

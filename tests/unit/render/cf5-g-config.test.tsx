@@ -46,7 +46,7 @@ vi.mock("@/hooks/use-save-action", async (importOriginal) => {
 });
 
 import { GeneralPanel } from "@/components/configuracion/panels/general-panel";
-import { CATALOG_SAVE_COPY, insurerDeleteToast } from "@/components/configuracion/panels/catalog-save-copy";
+import { CATALOG_SAVE_COPY } from "@/components/configuracion/panels/catalog-save-copy";
 import { TweaksProvider } from "@/components/layout/tweaks-context";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { ToastProvider } from "@/components/ui/toast";
@@ -144,41 +144,32 @@ describe("[CF5-G1] General: cada tarjeta con su propio «Guardando…»", () => 
   });
 });
 
-describe("[CF5-G2] toasts de alta, edición y baja de los catálogos", () => {
+describe("[CF5-G2] toasts de alta, edición y archivo de los catálogos", () => {
   it("el copy", () => {
     expect(CATALOG_SAVE_COPY).toMatchObject({
       insurerCreated: "Obra social creada",
       insurerSaved: "Obra social guardada",
-      insurerDeleted: "Obra social eliminada",
       serviceCreated: "Servicio creado",
       serviceSaved: "Servicio guardado",
-      serviceDeleted: "Servicio eliminado",
       conditionCreated: "Diagnóstico creado",
       conditionSaved: "Diagnóstico guardado",
-      conditionDeleted: "Diagnóstico eliminado",
     });
   });
 
-  it("la baja de una obra social con pacientes dice «desactivada» (el server no la borra)", () => {
-    expect(insurerDeleteToast(0)).toBe("Obra social eliminada");
-    expect(insurerDeleteToast(3)).toEqual({
-      title: "Obra social desactivada",
-      description: CATALOG_SAVE_COPY.insurerDeactivatedHint,
-    });
-  });
-
+  // BC4 W3 (ARC-U-CONF): «Eliminar» pasó a «Archivar» y su toast es «Movido a Archivados.» con [Deshacer]
+  // (`archivedToast`, lo prueba [ARC-U-CONF1]); ya no hay `*Deleted` ni `insurerDeleteToast`.
   // Los Modals/Drawers no pintan nada en el render estático (se abren con un clic): se afirma el cableado en la
   // fuente, que el éxito va por el `success` del hook (no un toast suelto que se pueda saltear con un throw).
   it("cada panel pasa su toast como `success` de `useSaveAction`", () => {
     const ins = src("components/configuracion/panels/insurers-panel.tsx");
     expect(ins).toContain("success: insurer ? CATALOG_SAVE_COPY.insurerSaved : CATALOG_SAVE_COPY.insurerCreated");
-    expect(ins).toContain("success: insurerDeleteToast(insurer.patientsCount)");
+    expect(ins).toMatch(/archiveInsurer\(insurer\.id\), \{\s*key: "archive",\s*success: \(done\) =>/);
     const svc = src("components/configuracion/panels/services-panel.tsx");
     expect(svc).toContain("success: service ? CATALOG_SAVE_COPY.serviceSaved : CATALOG_SAVE_COPY.serviceCreated");
-    expect(svc).toContain("success: CATALOG_SAVE_COPY.serviceDeleted");
+    expect(svc).toMatch(/archiveService\(service\.id, version\), \{\s*key: "archive",\s*success: \(done\) =>/);
     const dx = src("components/configuracion/panels/diagnosticos-panel.tsx");
     expect(dx).toContain("success: existing ? CATALOG_SAVE_COPY.conditionSaved : CATALOG_SAVE_COPY.conditionCreated");
-    expect(dx).toContain("success: CATALOG_SAVE_COPY.conditionDeleted");
+    expect(dx).toMatch(/archiveCustomCondition\(id\), \{\s*key: "archive",\s*success: \(done\) =>/);
   });
 });
 

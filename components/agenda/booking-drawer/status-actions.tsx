@@ -62,8 +62,25 @@ export const NOTE_TOAST_ACTION_LABEL = "Cargar ficha";
  */
 export const NOTE_TOAST_DURATION_MS = 10_000;
 
-/** EV2-Z bajo: «Eliminar turno» deshabilitado si el turno tiene evolución (viva o anulada: el server lo rechaza). */
-export const DELETE_BLOCKED_BY_NOTE_HINT = "Tiene una ficha: cancelalo en vez de eliminarlo.";
+/**
+ * EV2-Z bajo: «Archivar turno» deshabilitado si el turno tiene evolución (viva o anulada: el server lo rechaza con
+ * `BOOKING_HAS_CLINICAL_NOTE_ERROR`, mismo sentido). BC4 (ARC-U-AG): era «…en vez de eliminarlo.».
+ */
+export const ARCHIVE_BLOCKED_BY_NOTE_HINT = "Tiene una ficha: cancelalo en vez de archivarlo.";
+
+/**
+ * BC4 (ARC-U-AG, C-ARC10): copy de «Archivar turno» del drawer. Son los textos de `ARCHIVE_COPY` (`lib/archive-types`)
+ * COPIADOS a propósito: ese módulo trae zod y los schemas de Archivados, y el drawer es un chunk de `/agenda` (179,4/180,
+ * §G-5). La paridad la fija `[ARC-U-AG4]`. Sin [Deshacer] en `/agenda` (D-ARC-22, §H-12): se restaura desde
+ * Configuración → Archivados.
+ */
+export const ARCHIVE_BOOKING_COPY = {
+  confirmTitle: "¿Archivar este turno?",
+  confirmMessage: "Se mueve a Archivados, en Configuración. Lo podés restaurar.",
+  confirmLabel: "Archivar",
+  success: "Movido a Archivados.",
+  errorTitle: "No pudimos archivar el turno",
+} as const;
 
 /** ¿La vista del turno trae alguna evolución (viva o anulada)? `null` (sin acceso / no leída) = no se sabe → false. */
 export function bookingHasClinicalNote(view: BookingClinicalNoteView | null): boolean {
@@ -92,28 +109,29 @@ export function statusToastPayload(
   return Object.keys(options).length > 0 ? { title, options } : { title };
 }
 
-/** CF5-T: texto de «Eliminar turno» mientras borra. */
-export const DELETE_BUSY_TEXT = "Eliminando…";
+/** CF5-T: texto de «Archivar turno» mientras archiva (BC4: era «Eliminando…»). */
+export const ARCHIVE_BUSY_TEXT = "Archivando…";
 
 /** CF5-T: texto del botón de estado que se clickeó mientras guarda (el resto queda apagado, sin texto nuevo). */
 export const STATUS_BUSY_TEXT = "Guardando…";
 
 /**
- * «Eliminar turno» (turno suelto; el de plan ofrece «Cancelalo»). EV2-Z bajo: con una evolución (viva o anulada) el
- * server rechaza el borrado (la FK protege la HC): se deshabilita con el porqué en vez de dejar apretar y fallar.
- * `blockedByNote` solo lo puede saber quien lee la fila «Evolución»; para la Secretaria queda habilitado y la barrera
- * sigue siendo el server.
+ * «Archivar turno» (turno suelto; el de plan ofrece «Cancelalo»). BC4 (C-ARC10): era «Eliminar turno»; ahora el turno
+ * queda CANCELLED y en Archivados (nada se borra en duro, C-ARC6). EV2-Z bajo: con una evolución (viva o anulada) el
+ * server rechaza archivarlo (la HC nunca se esconde, D-ARC-2): se deshabilita con el porqué en vez de dejar apretar y
+ * fallar. `blockedByNote` solo lo puede saber quien lee la fila «Evolución»; para la Secretaria queda habilitado y la
+ * barrera sigue siendo el server (`BOOKING_ARCHIVE_CLINICAL_ERROR`).
  */
-export function DeleteBookingButton({
-  onDelete,
+export function ArchiveBookingButton({
+  onArchive,
   pending,
   busy = false,
   blockedByNote,
 }: {
-  onDelete: () => void;
+  onArchive: () => void;
   pending: boolean;
   /**
-   * CF5-T: el borrado de ESTE botón está en vuelo (`save.isBusy("delete")`). Antes el botón solo se apagaba con el
+   * CF5-T: el archivado de ESTE botón está en vuelo (`save.isBusy("archive")`). Antes el botón solo se apagaba con el
    * `pending` compartido del drawer y se veía igual que «no se puede»: el usuario volvía a hacer clic.
    */
   busy?: boolean;
@@ -123,10 +141,10 @@ export function DeleteBookingButton({
     <div style={{ display: "grid", gap: 2, marginTop: 4, justifyItems: "start" }}>
       <button
         type="button"
-        onClick={onDelete}
+        onClick={onArchive}
         disabled={pending || busy || blockedByNote}
         aria-busy={busy || undefined}
-        aria-describedby={blockedByNote ? "booking-delete-hint" : undefined}
+        aria-describedby={blockedByNote ? "booking-archive-hint" : undefined}
         style={{
           background: "transparent",
           border: "none",
@@ -137,11 +155,11 @@ export function DeleteBookingButton({
           padding: 0,
         }}
       >
-        {busy ? DELETE_BUSY_TEXT : "Eliminar turno"}
+        {busy ? ARCHIVE_BUSY_TEXT : "Archivar turno"}
       </button>
       {blockedByNote && (
-        <span id="booking-delete-hint" style={{ fontSize: 12, color: "var(--navy-500)" }}>
-          {DELETE_BLOCKED_BY_NOTE_HINT}
+        <span id="booking-archive-hint" style={{ fontSize: 12, color: "var(--navy-500)" }}>
+          {ARCHIVE_BLOCKED_BY_NOTE_HINT}
         </span>
       )}
     </div>
@@ -156,7 +174,7 @@ export function DeleteBookingButton({
  * al reactivar. Quien la renderiza decide si se muestra: `canOperate`
  * (P0-S07u; antes `patientAccess !== "basic"`). La Secretaria con
  * `agenda.operateAll` la ve completa, Cancelar incluido; un PRACTITIONER en
- * básico no. Eliminar NO está acá: sigue la regla de siempre en `index.tsx`.
+ * básico no. Archivar NO está acá: su gate (C-ARC2) vive en `bookingDrawerAccess` (`./types`).
  *
  * S19c: `planSession` (turno de plan) suma la línea de ayuda de C13: Ausente y
  * Cancelar no consumen la sesión, que queda "sin turno" para reprogramar.

@@ -554,6 +554,26 @@ export function SessionDetail({
 }
 
 /**
+ * BC4 · §A-1 / D-ARC-3: un ejercicio de la sesión con REGISTRO (nota no vacía o estado ≠ PENDING) no se quita ni se
+ * sustituye: se marca Salteado y se agrega el nuevo, así nunca se pierde HC. Mismo predicado que `lib/sessions.ts`
+ * (`hasSessionExerciseRecord`, interno del server); el server lo rechaza igual con «Este ejercicio tiene registro…».
+ */
+export function sessionExerciseHasRecord(sx: { notes: string | null; status: SessionExerciseStatus }): boolean {
+  return (sx.notes !== null && sx.notes.trim() !== "") || sx.status !== "PENDING";
+}
+
+/**
+ * «Quitar» se ofrece sin registro (§A-1) y con el gate clínico de BC2 (`canRemoveSessionExercise`, D-HCR-4). Con la nota
+ * oculta (`hidden`) la UI no la ve: si había una, el server rechaza con el copy y sale en el error de la lista.
+ */
+export function canOfferRemoveSessionExercise(
+  notesMode: SessionClinicalMode,
+  sx: { notes: string | null; status: SessionExerciseStatus }
+): boolean {
+  return !sessionExerciseHasRecord(sx) && canRemoveSessionExercise({ exerciseNotes: notesMode }, sx.notes);
+}
+
+/**
  * ExerciseSequencer — the drag-and-drop list of exercises for a session.
  *
  * Owns the local ordering so the reorder feels instant. The server save
@@ -610,8 +630,10 @@ function ExerciseSequencer({
     const before = local;
     setLocal((s) => s.filter((x) => x.id !== id));
     const out = await save.run(() => removeSessionExercise(id), { key: `remove:${id}` });
-    if (out.kind === "skipped") setLocal(before);
-    else if (out.kind === "rejected" || out.kind === "thrown") router.refresh(); // refresh-ok: rollback del optimista; la action falló y no revalidó
+    // BC4: el rechazo (p. ej. «Este ejercicio tiene registro…», §A-1) no cambia el orden, así que la `key` del padre no
+    // remonta la lista: sin volver a `before` la fila quedaba escondida aunque el server no la quitó.
+    if (out.kind !== "ok") setLocal(before);
+    if (out.kind === "rejected" || out.kind === "thrown") router.refresh(); // refresh-ok: rollback del optimista; la action falló y no revalidó
   };
 
   return (
@@ -636,16 +658,21 @@ function ExerciseSequencer({
         items={local}
         onReorder={(ids) => void reorder(ids)}
         emptyLabel="Sin ejercicios. Apretá Agregar para sumar uno."
-        renderRow={(sx, i) => (
-          <ExerciseRow
-            sx={sx}
-            order={i + 1}
-            disabled={disabled}
-            notesMode={notesMode}
-            // BC2 (D-HCR-4 + C-HCR4): quitar un ejercicio CON nota la borra: solo quien escribe lo clínico.
-            onRemove={disabled || !canRemoveSessionExercise({ exerciseNotes: notesMode }, sx.notes) ? undefined : () => onRemove(sx.id)}
-          />
-        )}
+        renderRow={(sx, i) => {
+          // `local` solo se re-siembra cuando cambia el ORDEN (la `key` del padre): el estado y la nota frescos (los
+          // revalida `updateSessionExercise`) vienen en `exercises`. Sin esto, recién marcado Hecho seguía ofreciendo «Quitar».
+          const cur = exercises.find((e) => e.id === sx.id) ?? sx;
+          return (
+            <ExerciseRow
+              sx={sx}
+              order={i + 1}
+              disabled={disabled}
+              notesMode={notesMode}
+              // BC2 (D-HCR-4 + C-HCR4) y BC4 (§A-1): con registro no se quita (Salteado + agregar el nuevo).
+              onRemove={disabled || !canOfferRemoveSessionExercise(notesMode, cur) ? undefined : () => onRemove(sx.id)}
+            />
+          );
+        }}
       />
 
       {save.error && (

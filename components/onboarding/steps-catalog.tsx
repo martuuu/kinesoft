@@ -14,6 +14,10 @@
  *     vinculada) y el copago se guarda después con `updateInsurer`. Sin
  *     elegir, se crea a mano como siempre (el catálogo puede estar vacío en
  *     un entorno sin import: entonces se sugieren los nombres comunes).
+ *
+ * BC4 W3 (ARC-U-CONF, C-ARC6): la «X» de cada fila ya no borra: ARCHIVA (`archiveService` / `archiveInsurer`) con el
+ * confirm de siempre de Archivados y un toast con [Deshacer]. Una obra social cuyo nombre coincide con una archivada se
+ * rechaza con «Ya existe en Archivados: restaurala.» y un [Restaurar] al lado del error (C-ARC5).
  */
 import { useState } from "react";
 import { FormField } from "@/components/ui/form-field";
@@ -25,8 +29,13 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { PracticePicker, type PickedPractice } from "@/components/configuracion/catalog/practice-picker";
 import { useCatalogSearch } from "@/components/configuracion/catalog/use-catalog-search";
-import { createService, deleteService } from "@/lib/services";
-import { addInsurerFromCatalog, createInsurer, deleteInsurer, linkInsurerToPayer, updateInsurer } from "@/lib/insurers";
+import { archiveService, createService } from "@/lib/services";
+import { addInsurerFromCatalog, archiveInsurer, createInsurer, linkInsurerToPayer, updateInsurer } from "@/lib/insurers";
+import { restoreArchived } from "@/lib/archive";
+// W3-REV: el copy sin zod (`lib/archive-copy`); de `archive-types` solo tipos (sus schemas metían zod en /onboarding).
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import type { ArchiveDone, ArchiveRef } from "@/lib/archive-types";
+import { archiveConfirm, undoRefOf } from "@/components/configuracion/panels/catalog-save-copy";
 import { searchPayers } from "@/lib/catalog";
 import css from "./onboarding.module.css";
 import type { PayerOption } from "@/lib/catalog-schemas";
@@ -109,12 +118,20 @@ export function StepServices({
     });
   };
 
-  const remove = async (s: OnboardingService) => {
-    if (!(await confirm({ title: `¿Quitar «${s.name}»?`, tone: "danger", confirmLabel: "Quitar" }))) return;
-    save.run(`remove:${s.id}`, async () => {
-      const r = await deleteService(s.id);
+  const restore = (ref: ArchiveRef) =>
+    save.run("undo", async () => {
+      const r = await restoreArchived(ref);
       if (!r.ok) toast.error(r.error);
-      else toast.success("Servicio quitado");
+      else toast.success(ARCHIVE_COPY.restored);
+      refresh();
+    });
+
+  const remove = async (s: OnboardingService) => {
+    if (!(await confirm(archiveConfirm(`¿Archivar «${s.name}»?`)))) return;
+    save.run(`remove:${s.id}`, async () => {
+      const r = await archiveService(s.id);
+      if (!r.ok) toast.error(r.error);
+      else toast.success(ARCHIVE_COPY.archivedToast, { action: undoAction(r.data, restore) });
       refresh();
     });
   };
@@ -136,7 +153,7 @@ export function StepServices({
                 s.maxConcurrent == null ? "sin límite de cupo" : `${s.maxConcurrent} a la vez`
               }`}
               action={
-                <Button type="button" variant="ghost" onClick={() => remove(s)} busy={save.isBusy(`remove:${s.id}`)} disabled={pending} aria-label={`Quitar ${s.name}`} style={{ padding: 8 }}>
+                <Button type="button" variant="ghost" onClick={() => remove(s)} busy={save.isBusy(`remove:${s.id}`)} disabled={pending} aria-label={`${ARCHIVE_COPY.archiveAction} ${s.name}`} style={{ padding: 8 }}>
                   <IconX size={14} />
                 </Button>
               }
@@ -233,6 +250,8 @@ export function StepInsurers({
   const save = useLightSave();
   const pending = save.busy;
   const [error, setError] = useState<string | null>(null);
+  /** C-ARC5: el alta chocó con una obra social ARCHIVADA homónima (su id, para el [Restaurar]). */
+  const [archivedTwin, setArchivedTwin] = useState<string | null>(null);
   const [name, setName] = useState("");
   /** Prestadora del catálogo elegida para lo que está en el campo (null = a mano). */
   const [payer, setPayer] = useState<PayerOption | null>(null);
@@ -260,6 +279,7 @@ export function StepInsurers({
 
   const add = () => {
     setError(null);
+    setArchivedTwin(null);
     if (!q) {
       setError("Escribí el nombre de la obra social.");
       return;
@@ -269,6 +289,7 @@ export function StepInsurers({
         const r = await createInsurer({ name, copagoCents: copago ?? 0, fixedFeeCents: 0 });
         if (!r.ok) {
           setError(r.error);
+          setArchivedTwin(r.fieldErrors?.archivedInsurerId?.[0] ?? null);
           return;
         }
         resetForm();
@@ -278,6 +299,7 @@ export function StepInsurers({
       const r = await addInsurerFromCatalog(payer.id);
       if (!r.ok) {
         setError(r.error);
+        setArchivedTwin(r.fieldErrors?.archivedInsurerId?.[0] ?? null);
         return;
       }
       if (r.data.status === "exists") {
@@ -295,12 +317,25 @@ export function StepInsurers({
     });
   };
 
-  const remove = async (i: OnboardingInsurer) => {
-    if (!(await confirm({ title: `¿Quitar «${i.name}»?`, tone: "danger", confirmLabel: "Quitar" }))) return;
-    save.run(`remove:${i.id}`, async () => {
-      const r = await deleteInsurer(i.id);
+  const restore = (ref: ArchiveRef) =>
+    save.run("undo", async () => {
+      const r = await restoreArchived(ref);
       if (!r.ok) toast.error(r.error);
-      else toast.success("Obra social quitada");
+      else {
+        toast.success(ARCHIVE_COPY.restored);
+        setError(null);
+        setArchivedTwin(null);
+        resetForm();
+      }
+      refresh();
+    });
+
+  const remove = async (i: OnboardingInsurer) => {
+    if (!(await confirm(archiveConfirm(`¿Archivar «${i.name}»?`)))) return;
+    save.run(`remove:${i.id}`, async () => {
+      const r = await archiveInsurer(i.id);
+      if (!r.ok) toast.error(r.error);
+      else toast.success(ARCHIVE_COPY.archivedToast, { action: undoAction(r.data, restore) });
       refresh();
     });
   };
@@ -352,7 +387,7 @@ export function StepInsurers({
             title={i.name}
             meta={i.copagoCents > 0 ? `Copago ${formatARS(i.copagoCents)}` : "Sin copago"}
             action={
-              <Button type="button" variant="ghost" onClick={() => remove(i)} busy={save.isBusy(`remove:${i.id}`)} disabled={pending} aria-label={`Quitar ${i.name}`} style={{ padding: 8 }}>
+              <Button type="button" variant="ghost" onClick={() => remove(i)} busy={save.isBusy(`remove:${i.id}`)} disabled={pending} aria-label={`${ARCHIVE_COPY.archiveAction} ${i.name}`} style={{ padding: 8 }}>
                 <IconX size={14} />
               </Button>
             }
@@ -431,6 +466,13 @@ export function StepInsurers({
         </div>
       </div>
       {error && <InlineError>{error}</InlineError>}
+      {archivedTwin && (
+        <div style={{ marginTop: 8 }}>
+          <Button type="button" variant="ghost" onClick={() => restore({ kind: "insurer", id: archivedTwin })} busy={save.isBusy("undo")} disabled={pending}>
+            {ARCHIVE_COPY.restoreAction}
+          </Button>
+        </div>
+      )}
       {save.thrown && <InlineError>{save.thrown}</InlineError>}
       <StepFooter
         back={STEP.services}
@@ -462,4 +504,9 @@ function SuggestionButton({ title, meta, onClick }: { title: string; meta?: stri
       {meta && <span style={{ fontSize: 11.5, color: "var(--navy-500)", flexShrink: 0 }}>{meta}</span>}
     </button>
   );
+}
+
+/** BC4 (D-ARC-22): el [Deshacer] del toast de archivar (restaura con el `archivedAt` como CAS). */
+function undoAction(done: ArchiveDone, restore: (ref: ArchiveRef) => void): { label: string; onClick: () => void } {
+  return { label: ARCHIVE_COPY.undo, onClick: () => restore(undoRefOf(done)) };
 }

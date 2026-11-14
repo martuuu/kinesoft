@@ -23,7 +23,6 @@ vi.mock("@/lib/plan-templates", () => ({
   createPlanTemplate: async () => ({ ok: false, error: "x" }),
   updatePlanTemplate: async () => ({ ok: false, error: "x" }),
   setPlanTemplateArchived: async () => ({ ok: true, data: undefined }),
-  deletePlanTemplate: async () => ({ ok: true, data: undefined }),
 }));
 
 import { renderToStaticMarkup } from "react-dom/server";
@@ -134,14 +133,15 @@ describe("[S21t] TemplateList — gate de módulo (EV0: has('plantillas'))", () 
 });
 
 describe("[S21t] TemplateList — filas y permisos", () => {
-  it("fila editable: nombre, disciplina, datos y acciones Editar/Archivar/Borrar", () => {
+  // BC4 W3 (ARC-U-CONF, C-ARC6): sin «Borrar» (en la app nada se borra en duro); archivar se restaura.
+  it("fila editable: nombre, disciplina, datos y acciones Editar/Archivar (sin Borrar)", () => {
     const html = render(<TemplateList canManage templatesEnabled initialTemplates={[row()]} />);
     expect(html).toContain('data-state="ready"');
     expect(html).toContain("Lumbalgia aguda");
     expect(html).toContain('aria-label="Kinesiología"');
     expect(html).toContain(">Editar<");
     expect(html).toContain(">Archivar<");
-    expect(html).toContain(">Borrar<");
+    expect(html).not.toContain(">Borrar<");
     expect(html).toContain(">Nueva plantilla<");
     expect(html).toContain("Creada por Lic. Pérez");
   });

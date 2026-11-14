@@ -722,6 +722,15 @@ export function PatientProfile({
               // CF5-P: cancelar / marcar ausente / borrar un turno cambia «Sesión n de N» y el saldo del plan; los
               // planes y saldos son copia en estado (la revalidación no los toca): se recargan después de un éxito.
               onChanged={() => void reloadPlans()}
+              // BC4 ARC-U-AG (C-ARC2): «Archivar» por fila solo con `agenda.operateAll` o el turno propio con acceso
+              // full (sin el gate se ofrecía en todas y el server rebotaba los ajenos con BASIC_ACCESS_ERROR).
+              archiveGate={{ operateAll: caps.has("agenda.operateAll"), viewerPractitionerId: viewerPractitionerId ?? null }}
+              // ARC-U-AG-H2: el [Deshacer] deja el turno CANCELLED con un `updatedAt` que el cliente no conoce; se
+              // descarta la lista y el efecto de arriba la vuelve a pedir (sin esto la próxima escritura daba «cambiado»).
+              onBookingsStale={() => {
+                setBookingsAll(null);
+                setNextCursor(null);
+              }}
             />
           )}
           {tab === "sesiones" && (

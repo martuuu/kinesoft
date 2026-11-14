@@ -72,6 +72,8 @@ const PANEL_LOADERS = {
   "mercado-pago": () => import("./panels/online-payments-panel"),
   // WA-U1: el panel y el alta embebida (`whatsapp-signup.ts`, importado estático desde el panel) en UN chunk.
   whatsapp: () => import("./panels/whatsapp-panel"),
+  // BC4 ARC-U-CFG (C-ARC3): carga sus datos al abrir (`getArchivedSummary`): +0 sentencias en el render de la página.
+  archivados: () => import("./panels/archivados-panel"),
 } satisfies Record<Tab, () => Promise<unknown>>;
 
 /** `import()` sin await (C-PF2): deja el chunk de la pestaña en camino antes del click. */
@@ -129,6 +131,12 @@ const MercadoPagoTab = dynamic(() => import("./panels/online-payments-panel").th
 // WA-U1 (§26.5 «UI», ~0 kB de primer load): fuera del JS inicial como las demás. El SDK de Facebook ni siquiera viaja
 // en el chunk: lo inyecta el panel al tocar «Conectar» (sandbox/live).
 const WhatsAppPanel = dynamic(() => import("./panels/whatsapp-panel").then((m) => m.WhatsAppPanel), { loading: PanelSkeleton });
+
+// BC4 ARC-U-CFG (C-ARC3, brief BC4: «el panel de Archivados es `next/dynamic` y carga al abrir»): su propio chunk, sin
+// props del loader. Pide el resumen y la primera página al montar (2 sentencias) y nada más hasta «Cargar más».
+const ArchivadosPanel = dynamic(() => import("./panels/archivados-panel").then((m) => m.ArchivadosPanel), {
+  loading: PanelSkeleton,
+});
 
 type Props = {
   role: Role;
@@ -479,6 +487,10 @@ export function ConfiguracionClient(props: Props) {
         <MercadoPagoTab tab="mercado-pago" account={myMp} mpReturn={mpReturn} support={props.support} />
       )}
       {tab === "whatsapp" && can("whatsapp") && whatsapp && <WhatsAppPanel config={whatsapp} support={props.support} />}
+      {tab === "archivados" && can("archivados") && (
+        // C-ARC2: soporte solo mira; modo lectura tampoco restaura (el server los rechaza igual con `writableError`).
+        <ArchivadosPanel readOnly={!!props.readOnly} support={!!props.support} />
+      )}
       {tab === "soporte" && can("soporte") && (
         // PL-2d (C-PL11): la pestaña «Soporte» junta los Mensajes con el equipo de la plataforma y los Accesos de soporte.
         // PL-F1b: Mensajes y Accesos para cualquier miembro (antes PL-D20: `tenant.admin || account.billing`).

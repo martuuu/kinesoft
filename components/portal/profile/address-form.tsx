@@ -10,7 +10,8 @@
  * - Lo que ve el consultorio es solo el principal: los switches de «Mandar el cambio…» aparecen cuando lo que se guarda
  *   es (o pasa a ser) el principal.
  * - «Quitar domicilio» ARCHIVA (D-PP-20: nada se borra en forma definitiva) y se confirma en una hoja `PortalSheet`
- *   (el portal no usa `useConfirm`). Si era el principal, ACC promueve el más viejo vivo.
+ *   (el portal no usa `useConfirm`). Si era el principal, ACC promueve el más viejo vivo. BC4 (C-ARC8): queda con
+ *   motivo `user` y el paciente lo restaura desde Ajustes («Domicilios quitados»); la hoja lo dice.
  * - Todo por `useLightSave`; al terminar, de vuelta al Perfil (prototipo `data-go-submit="#perfil"`).
  */
 import { useState } from "react";

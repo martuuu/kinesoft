@@ -22,9 +22,10 @@ describe("[CF5-ZB2-2] cancelar un step-up propio es silencioso aunque no se pase
 });
 
 describe("[CF5-ZB2-3] plantillas: la recarga va adentro del guardado", () => {
-  it("archivar y borrar recargan dentro de save.run", () => {
+  // BC4 W3 (ARC-U-CONF): «Borrar» se fue (C-ARC6); queda archivar/restaurar, una sola recarga adentro de save.run.
+  it("archivar y restaurar recargan dentro de save.run", () => {
     const src = readFileSync("components/planes/templates/template-list.tsx", "utf8");
     expect(src).not.toMatch(/if \(out\.kind === "ok"\) await reload\(\)/);
-    expect(src.match(/if \(r\.ok\) await reload\(\);/g)?.length).toBe(2);
+    expect(src.match(/if \(r\.ok\) await reload\(\);/g)?.length).toBe(1);
   });
 });

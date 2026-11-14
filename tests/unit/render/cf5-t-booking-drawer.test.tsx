@@ -23,8 +23,8 @@ vi.mock("@/lib/session", () => proxy());
 // transitions): el render afirma el estado que recibe cada pieza (`busyStatus`, `busyAction`, `busy`, `saving`) y lo
 // async del hook lo cubren los tests de CF5-A (`runSave`) y el E2E.
 import {
-  DeleteBookingButton,
-  DELETE_BUSY_TEXT,
+  ArchiveBookingButton,
+  ARCHIVE_BUSY_TEXT,
   STATUS_BUSY_TEXT,
   StatusActions,
 } from "@/components/agenda/booking-drawer/status-actions";
@@ -137,21 +137,21 @@ describe("[CF5-T2] recepción: «Guardando…» solo en la acción que se clicke
   });
 });
 
-describe("[CF5-T3] «Eliminar turno» ocupado", () => {
-  it("con `busy`: «Eliminando…», aria-busy y apagado", () => {
+describe("[CF5-T3] «Archivar turno» (BC4, era Eliminar) ocupado", () => {
+  it("con `busy`: «Archivando…», aria-busy y apagado", () => {
     const html = renderToStaticMarkup(
-      <DeleteBookingButton onDelete={() => {}} pending busy blockedByNote={false} />
+      <ArchiveBookingButton onArchive={() => {}} pending busy blockedByNote={false} />
     );
     const [b] = buttons(html);
-    expect(b.text).toBe(DELETE_BUSY_TEXT);
+    expect(b.text).toBe(ARCHIVE_BUSY_TEXT);
     expect(b.tag).toContain('aria-busy="true"');
     expect(b.tag).toContain('disabled=""');
   });
 
-  it("apagado por otro guardado del drawer (sin `busy`): dice «Eliminar turno», sin aria-busy", () => {
-    const html = renderToStaticMarkup(<DeleteBookingButton onDelete={() => {}} pending blockedByNote={false} />);
+  it("apagado por otro guardado del drawer (sin `busy`): dice «Archivar turno», sin aria-busy", () => {
+    const html = renderToStaticMarkup(<ArchiveBookingButton onArchive={() => {}} pending blockedByNote={false} />);
     const [b] = buttons(html);
-    expect(b.text).toBe("Eliminar turno");
+    expect(b.text).toBe("Archivar turno");
     expect(b.tag).not.toContain("aria-busy");
   });
 

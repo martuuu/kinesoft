@@ -24,7 +24,7 @@ import {
   revokeInvitation,
   regenerateInvitationUrl,
   changeMemberRole,
-  removeMember,
+  archiveMember,
   suspendMember,
   reactivateMember,
   sendMemberPasswordReset,
@@ -33,6 +33,10 @@ import {
   setMemberGrants,
   transferOwnership,
 } from "@/lib/invitations";
+import { restoreArchived } from "@/lib/archive";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import type { ArchiveDone } from "@/lib/archive-types";
+import { archivedToast, undoRefOf } from "./catalog-save-copy";
 import { ROLE_ORDER, INVITABLE_ROLES, roleLabel, roleDescription, isClinicalMember } from "@/lib/roles";
 import { isCoOwner } from "@/lib/roles-core";
 import { canAddSeat, seatKindOf } from "@/lib/plan-catalog";
@@ -151,6 +155,12 @@ export function UsersPanel({
   const viewerIsOwner = viewerRole === "OWNER";
   // CF3b: el co-titular se reconoce por su propia fila (la del Actor), sin prop nueva desde la página.
   const viewer: TeamViewer = { principal: viewerIsOwner, coOwner: !viewerIsOwner && team.some((m) => m.isYou && isCoOwner(m)) };
+  // BC4 W3 (ARC-U-CONF, C-ARC11, D-ARC-22): «Quitar del equipo» ahora ARCHIVA la membresía. El [Deshacer] del toast corre
+  // acá: la fila archivada sale del listado con la revalidación (`TeamRow` se desmonta). Restaurar re-chequea el cupo y la
+  // cuenta en Plataforma (copy del server en el toast si no se puede) y vuelve sin «Co-titular» ni delegaciones.
+  const undo = useSaveAction();
+  const undoArchive = (done: ArchiveDone) =>
+    void undo.run(() => restoreArchived(undoRefOf(done)), { key: "undo", success: ARCHIVE_COPY.restored });
 
   return (
     <StepUpProvider>
@@ -203,6 +213,7 @@ export function UsersPanel({
               viewerIsOwner={viewerIsOwner}
               viewer={viewer}
               currentOwner={team.find((x) => x.role === "OWNER") ?? null}
+              onUndoArchive={undoArchive}
             />
           ))}
         </ul>
@@ -266,7 +277,7 @@ const NOTICE_COLOR: Record<RowNotice["tone"], string> = { ok: "var(--navy-500)",
 /**
  * Fila de un miembro (IAM-4c → PL-3b). El rol se cambia con el <select> (salvo el del Titular, que se transfiere);
  * el resto de las acciones van en el menú «⋯»: «Transferir titularidad» (solo el Titular), «Suspender acceso» /
- * «Reactivar», «Mandar link para nueva contraseña» y «Quitar del equipo». Debajo, según corresponda: «Atiendo
+ * «Reactivar», «Mandar link para nueva contraseña» y «Archivar» (BC4: antes «Quitar del equipo»). Debajo, según corresponda: «Atiendo
  * pacientes» (fila propia del Titular), los permisos delegados (solo los ve el Titular) y «Aparece en el turnero
  * online» (quien atiende). Todo confirma con `useConfirm` y el resultado (o el rechazo del server) queda escrito
  * debajo de la fila.
@@ -276,12 +287,15 @@ function TeamRow({
   viewerIsOwner = false,
   viewer = { principal: viewerIsOwner, coOwner: false },
   currentOwner = null,
+  onUndoArchive,
 }: {
   member: TeamMemberView;
   viewerIsOwner?: boolean;
   /** CF3b: quién mira (Titular principal / co-titular). Default: lo que dice `viewerIsOwner`. */
   viewer?: TeamViewer;
   currentOwner?: TeamMemberRow | null;
+  /** BC4: [Deshacer] del toast de archivar (lo corre el panel: esta fila se va del listado). */
+  onUndoArchive?: (done: ArchiveDone) => void;
 }) {
   const isOwnerRow = member.role === "OWNER";
   const vertical = useTenantVertical();
@@ -449,16 +463,21 @@ function TeamRow({
     }
   };
 
-  const remove = async () => {
+  // BC4 (C-ARC11): «Quitar del equipo» → «Archivar». Mismas guardas que el quitar de antes (turnos futuros o pacientes
+  // asignados → copy del server debajo de la fila); se mueve a Archivados y vuelve si lo restauran o si lo invitás de
+  // nuevo (la invitación reusa la fila). La `key` sigue siendo "remove" (`TEAM_ACTION_KEYS`).
+  const archive = async () => {
     const ok = await confirm({
-      title: `¿Quitar a ${who} del equipo?`,
-      message:
-        "Deja de tener acceso al consultorio. Si tiene turnos futuros o pacientes asignados, primero tenés que reasignarlos. Si solo querés cortarle el acceso por un tiempo, usá «Suspender acceso».",
-      confirmLabel: "Quitar",
-      tone: "danger",
+      title: `¿Archivar a ${who}?`,
+      message: `Deja de tener acceso al consultorio y libera su lugar. ${ARCHIVE_COPY.confirmArchive} Si tiene turnos futuros o pacientes asignados, primero tenés que reasignarlos. Si solo querés cortarle el acceso por un tiempo, usá «Suspender acceso».`,
+      confirmLabel: ARCHIVE_COPY.archiveAction,
     });
     if (!ok) return;
-    void run("remove", () => removeMember(member.membershipId), TEAM_TOAST.remove(who));
+    setNotice(null);
+    void save.run(() => archiveMember(member.membershipId), {
+      key: "remove",
+      success: (done) => (onUndoArchive ? archivedToast(() => onUndoArchive(done)) : ARCHIVE_COPY.archivedToast),
+    });
   };
 
   const lastReset = member.lastPasswordResetEmail;
@@ -473,7 +492,7 @@ function TeamRow({
           : { label: "Suspender acceso", onSelect: suspend, danger: true },
         // A un suspendido no se le manda un link para entrar: primero se reactiva (el server también lo frena).
         ...(suspended ? [] : [{ label: "Mandar link para nueva contraseña", onSelect: sendReset }]),
-        { label: "Quitar del equipo", onSelect: remove, danger: true },
+        { label: ARCHIVE_COPY.archiveAction, onSelect: archive, danger: true },
       ];
   const showAttends = viewerIsOwner && isOwnerRow && member.isYou;
   const showGrants = access.grants;

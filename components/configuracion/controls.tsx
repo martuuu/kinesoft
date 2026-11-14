@@ -64,6 +64,10 @@ export function parseConfigTab(raw: string | string[] | null | undefined): Tab {
  *    del Titular por sus capacidades (CT-K1) salvo la suscripción a la plataforma: «Plan y uso» y «Facturación» NUNCA,
  *    aunque le quede un «Planes y pagos» delegado de antes (el server ya le saca `account.billing`; esto es la misma
  *    regla en la UI). «Exportar datos» SÍ (es profesional y Martin lo pidió). Opcional; ausente = no es co-titular.
+ *  - `archives` (BC4 ARC-U-CFG, C-ARC3): «Archivados» = ve al menos uno de los 11 tipos archivables
+ *    (`canSeeArchives(archiveAccessOf(actor, caps))`, 0 sentencias; lo arma la página). Facturación no la ve
+ *    (ARC-K-H4: ningún tipo le corresponde; sus pacientes archivados siguen en `/pacientes?filter=archived`). Opcional;
+ *    ausente = no se ve (deny por default, como `sensitive`).
  */
 export type ConfigTabAccess = {
   tenantAdmin: boolean;
@@ -79,6 +83,7 @@ export type ConfigTabAccess = {
   myMp?: boolean;
   whatsapp?: boolean;
   coOwner?: boolean;
+  archives?: boolean;
 };
 
 /**
@@ -138,6 +143,9 @@ const TAB_DEFS: readonly TabDef[] = [
   { key: "mis-fichas", label: CONFIG_TAB_LABEL["mis-fichas"], module: "evoluciones", visible: (a) => !!a.fichas },
   // TP-3a (TP-UI-D2): la cuenta propia de Mercado Pago, personal como «Mis fichas».
   { key: "mercado-pago", label: CONFIG_TAB_LABEL["mercado-pago"], visible: (a) => !!a.myMp },
+  // BC4 (ARC-U-CFG, C-ARC3): lo archivado que el actor ve y restaura (por tipo, C-ARC2). Antes de Soporte: es del
+  // consultorio (turnos, servicios, equipo…) y también de lo propio de un Profesional sin delegaciones.
+  { key: "archivados", label: CONFIG_TAB_LABEL["archivados"], visible: (a) => !!a.archives },
   // PL-2d: «Soporte» = Mensajes + Accesos de soporte (la key no cambia: los mails ya linkean `?tab=soporte`).
   // PL-F1b: visible para cualquier miembro (antes `tenantAdmin || billing`, PL-D20).
   { key: "soporte", label: CONFIG_TAB_LABEL["soporte"], visible: () => true },

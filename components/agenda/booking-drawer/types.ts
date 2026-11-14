@@ -1,6 +1,6 @@
 import type { BookingStatus, PaymentStatus } from "@prisma/client";
 import type { ForceFlags, ForcePrompt } from "@/lib/booking-force-flags";
-import { canOperateBooking, canWriteClinical, type Capability } from "@/lib/capabilities";
+import { canOperateBooking, canWriteClinical, type Capability, type PatientAccessLevel } from "@/lib/capabilities";
 import type { AgendaPlanFields } from "@/lib/bookings-types";
 import type { PaymentMethod } from "@/lib/payment-method";
 
@@ -108,9 +108,25 @@ export type BookingDrawerAccess = {
   clinicalWritable: boolean;
   /** Notas: las clínicas con `clinicalWritable`; en un guest, las del staff. */
   notesWritable: boolean;
-  /** Eliminar turno: la regla de siempre, en forma positiva (ver abajo). */
-  canDelete: boolean;
+  /** «Archivar turno» (BC4, C-ARC2): `canOperate` y `canArchiveBooking` (ver abajo). */
+  canArchive: boolean;
 };
+
+/**
+ * BC4 (C-ARC2, turnos): ¿se ofrece «Archivar turno»? `agenda.operateAll` (Titular, Secretaria) cualquiera; si no, solo
+ * los turnos del profesional del viewer con acceso full al paciente (un guest cuenta como full, como en el server).
+ * Es el gate de `bookingArchivableInTx` (`lib/archived/booking.ts`): antes «Eliminar» era `full || guest` y un
+ * profesional con un paciente compartido veía el botón en el turno de otro y rebotaba con BASIC_ACCESS_ERROR, y la
+ * Secretaria no lo veía aunque el server ahora la deja (ARC-BK-H3). Sin `viewerPractitionerId` (no llegó el prop,
+ * o Facturación sin agenda): falla cerrado. Puro: lo comparten el drawer y el perfil (Turnos).
+ */
+export function canArchiveBooking(
+  b: { practitionerId: string; access: PatientAccessLevel },
+  o: { operateAll: boolean; viewerPractitionerId: string | null | undefined }
+): boolean {
+  if (o.operateAll) return true;
+  return !!o.viewerPractitionerId && o.viewerPractitionerId === b.practitionerId && b.access === "full";
+}
 
 /**
  * Gating del drawer (P0-S07u, Planes E1). Puro para testearlo sin montar nada;
@@ -127,9 +143,8 @@ export type BookingDrawerAccess = {
  * - Notas: en un turno guest las carga el staff (administrativas, misma regla
  *   que `bookingFieldAccess` para `hasPatient: false`), así que siguen a
  *   `canOperate`; con paciente son clínicas y siguen a `clinicalWritable`.
- * - Eliminar = la regla de hoy (`patientAccess !== "basic"`) escrita como
- *   `full || guest`: es lo mismo para la fila actual, pero si mañana la fila
- *   trae `admin` no lo habilita. El cobro del copago no pasa por acá: lo decide
+ * - Archivar (BC4, era Eliminar) = `canOperate` y `canArchiveBooking` (C-ARC2): `agenda.operateAll`, o el turno del
+ *   profesional del viewer con full (o guest). El cobro del copago no pasa por acá: lo decide
  *   `copagoCollectView` (billing-rows.tsx) con `canCollectCopago` (T3d-1r).
  *
  * Fallback sin los campos del server (proyección completa, o antes de S07sb):
@@ -150,9 +165,11 @@ const NO_CAPS: ReadonlySet<Capability> = new Set();
 export function bookingDrawerAccess(
   booking: Pick<
     DrawerBooking,
-    "patientId" | "patientAccess" | "clinicalHidden" | "canOperate" | "clinicalWritable"
+    "patientId" | "patientAccess" | "clinicalHidden" | "canOperate" | "clinicalWritable" | "practitionerId"
   >,
-  caps: ReadonlySet<Capability>
+  caps: ReadonlySet<Capability>,
+  /** BC4 (C-ARC2): `actor.practitionerId`, para «Archivar turno» en los turnos propios. Sin él, solo con operateAll. */
+  viewerPractitionerId: string | null = null
 ): BookingDrawerAccess {
   const isGuest = !booking.patientId || booking.patientAccess === "none";
   const access = isGuest ? "full" : booking.patientAccess;
@@ -168,7 +185,12 @@ export function bookingDrawerAccess(
     canOperate,
     clinicalWritable,
     notesWritable: clinicalWritable || (isGuest && canOperate),
-    canDelete: canOperate && access === "full",
+    canArchive:
+      canOperate &&
+      canArchiveBooking(
+        { practitionerId: booking.practitionerId, access },
+        { operateAll: caps.has("agenda.operateAll"), viewerPractitionerId }
+      ),
   };
 }
 

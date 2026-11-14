@@ -15,6 +15,11 @@
  * - Resetear la 2FA (PL-2a): `useConfirm` (riesgo high: con MFA en enforce pide el código otra vez). A uno mismo no se
  *   ofrece (lo cambia desde Seguridad de la cuenta, con step-up). Si quedó un factor en el servicio de acceso, aviso
  *   con «Reintentá» (el server es idempotente).
+ * - Cuenta archivada (BC4, C-ARC8 / D-ARC-14): «Eliminar mi cuenta» del portal ARCHIVA la cuenta (deshabilitada por
+ *   CHECK) y solo Plataforma la restaura, a pedido. Con `archive` (de `getPlatformAccountArchive`, lo lee la página), el
+ *   bloque de deshabilitar se reemplaza por «Cuenta archivada · Restaurar cuenta» (`restorePortalAccount`): «Habilitar»
+ *   sobre una archivada el server lo rechaza (`ARCHIVE_COPY.accountRestoreFirst`) porque dejaría la cuenta a medias
+ *   (sin domicilios ni fichas re-vinculadas). PHI: de las fichas, solo cuántas; nunca de qué consultorio.
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -26,19 +31,24 @@ import { useToast } from "@/components/ui/toast";
 // BO4: todas las actions de usuarios pasan por `runPlatform` (rate limit legible; deshabilitar y superadmin son
 // riesgo high y, con MFA en enforce, piden el código otra vez).
 import { usePlatformAction } from "@/components/plataforma/reauth-modal";
+import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import {
   repairSyncProfileEmail,
   resetPlatformUserTwoFactor,
+  restorePortalAccount,
   sendPlatformAccessLink,
   setPlatformSuperadmin,
   setPlatformUserDisabled,
 } from "@/lib/platform-users";
 import type { PlatformAccessLinkResult, PlatformUserDetail } from "@/lib/platform-health-logic";
+// Solo el tipo: `lib/platform-users-read.ts` es `server-only` (el import de tipo se borra al compilar).
+import type { PlatformAccountArchive } from "@/lib/platform-users-read";
 import { BRAND_NAME } from "@/lib/brand";
 import {
   accessLinkBlockReason,
   accessLinkMessage,
   canOfferEmailSync,
+  formatDateTimeAR,
   ONE_TIME_LINK_COPY,
   superadminConfirmReady,
   superadminCopy,
@@ -285,6 +295,77 @@ function DisableAction({ user, isSelf }: { user: PlatformUserDetail; isSelf: boo
         </form>
       </Modal>
     </ActionBlock>
+  );
+}
+
+// ── Cuenta del paciente archivada (BC4, C-ARC8) ──────────────────────────────
+
+const fichas = (n: number) => `${n} ficha${n === 1 ? "" : "s"}`;
+
+/** Bajada del bloque «Cuenta archivada»: quién la archivó, cuándo (hora AR) y cuántas fichas se re-vincularían. */
+export function accountArchiveHint(a: PlatformAccountArchive): string {
+  const when = formatDateTimeAR(a.archivedAt);
+  const who =
+    a.reason === "portal_self"
+      ? `La dio de baja desde el portal el ${when}.`
+      : a.reason === "platform"
+        ? `La archivó Plataforma el ${when}.`
+        : `Archivada el ${when}.`;
+  const count =
+    a.unlinkedCount > 0 ? `${fichas(a.unlinkedCount)} para volver a vincular.` : "Sin fichas para volver a vincular.";
+  return `${who} No puede entrar al portal. ${count}`;
+}
+
+/** Toast de «Restaurar cuenta» con lo que devolvió `restorePortalAccount` (solo conteos). */
+export function restoreAccountToast(d: { relinked: number; skipped: number }): { title: string; description: string } {
+  const relinked =
+    d.relinked === 0
+      ? d.skipped === 0
+        ? "No había fichas para volver a vincular."
+        : ""
+      : d.relinked === 1
+        ? "Se volvió a vincular 1 ficha."
+        : `Se volvieron a vincular ${d.relinked} fichas.`;
+  const skipped =
+    d.skipped > 0
+      ? `${d.skipped} no se pudieron vincular: en ese consultorio ya tiene otra ficha vinculada o la ficha está archivada.`
+      : "";
+  return { title: "Cuenta restaurada", description: [relinked, skipped].filter(Boolean).join(" ") };
+}
+
+export const RESTORE_ACCOUNT_CONFIRM = {
+  title: "¿Restaurar la cuenta?",
+  message:
+    "Vuelve a poder entrar al portal, recupera los domicilios que tenía y se vuelven a vincular sus fichas donde se pueda. Hacelo solo si confirmaste que es la persona quien lo pide.",
+  confirmLabel: "Restaurar cuenta",
+} as const;
+
+function AccountArchiveAction({ user, archive }: { user: PlatformUserDetail; archive: PlatformAccountArchive }) {
+  // Sin `router.refresh()`: la action ya hace `revalidatePath("/plataforma", "layout")` y la página vuelve sin archivo.
+  const confirm = useConfirm();
+  const save = usePlatformSave();
+
+  async function onRestore() {
+    // El confirm va ANTES de `save.run` (nunca adentro de la transition del hook).
+    const ok = await confirm(RESTORE_ACCOUNT_CONFIRM);
+    if (!ok) return;
+    await save.run(() => restorePortalAccount({ userId: user.id }), {
+      key: "restoreAccount",
+      success: restoreAccountToast,
+      errorTitle: "No se pudo restaurar",
+    });
+  }
+
+  return (
+    <ActionBlock
+      title="Cuenta archivada"
+      hint={accountArchiveHint(archive)}
+      action={
+        <Button variant="ghost" onClick={onRestore} disabled={save.busy} busy={save.isBusy("restoreAccount")} busyText="Restaurando…">
+          Restaurar cuenta
+        </Button>
+      }
+    />
   );
 }
 
@@ -584,13 +665,22 @@ function ActionBlock({
   );
 }
 
-export function UserActions({ user, actorId }: { user: PlatformUserDetail; actorId: string }) {
+export function UserActions({
+  user,
+  actorId,
+  archive = null,
+}: {
+  user: PlatformUserDetail;
+  actorId: string;
+  /** BC4: `getPlatformAccountArchive(user.id)`; null = la cuenta no está archivada. */
+  archive?: PlatformAccountArchive | null;
+}) {
   const isSelf = user.id === actorId;
   return (
     <div>
       <SyncEmailAction user={user} />
       <AccessLinkAction user={user} />
-      <DisableAction user={user} isSelf={isSelf} />
+      {archive ? <AccountArchiveAction user={user} archive={archive} /> : <DisableAction user={user} isSelf={isSelf} />}
       <TwoFactorResetAction user={user} isSelf={isSelf} />
       <SuperadminAction user={user} />
     </div>

@@ -18,17 +18,20 @@ import type { PayerOption } from "@/lib/catalog-schemas";
 import {
   createInsurer,
   updateInsurer,
-  deleteInsurer,
+  archiveInsurer,
   addInsurerFromCatalog,
   linkInsurerToPayer,
 } from "@/lib/insurers";
+import { restoreArchived } from "@/lib/archive";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import type { ArchiveDone } from "@/lib/archive-types";
 import { listInsurerPayerSuggestions } from "@/lib/catalog";
 import { ErrorBox } from "../controls";
 import styles from "../configuracion.module.css";
 import { PayerPickerModal } from "../catalog/payer-picker";
 import { PayerPlansInfo } from "../catalog/payer-plans-info";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
-import { CATALOG_SAVE_COPY, insurerDeleteToast } from "./catalog-save-copy";
+import { ARCHIVE_BUSY_TEXT, CATALOG_SAVE_COPY, archiveConfirm, archivedToast, undoRefOf } from "./catalog-save-copy";
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
@@ -52,6 +55,14 @@ export function InsurersPanel({ insurers }: { insurers: InsurerRow[] }) {
   // siempre ahora los arma el hook). Una sola compuerta: mientras una corre, la otra no arranca.
   const save = useSaveAction();
   const busy = save.busy;
+  // BC4 W3 (ARC-U-CONF, D-ARC-22 / C-ARC5): [Deshacer] del toast de archivar y [Restaurar] de una homónima archivada.
+  // Corren acá (el modal ya se cerró o se va a cerrar); `restoreArchived` revalida `/configuracion` y la fila vuelve por
+  // props. Choque con una viva homónima → el copy de C-ARC5 en el toast (nunca un 500).
+  const undo = useSaveAction();
+  const undoArchive = (done: ArchiveDone) =>
+    void undo.run(() => restoreArchived(undoRefOf(done)), { key: "undo", success: ARCHIVE_COPY.restored });
+  const restoreArchivedInsurer = (id: string) =>
+    undo.run(() => restoreArchived({ kind: "insurer", id }), { key: "restore", success: ARCHIVE_COPY.restored });
   // Alta desde el catálogo: al volver el refresh con la OS nueva, se abre su
   // editor para cargar copago y monto fijo (nacen en 0).
   const [openAfterRefresh, setOpenAfterRefresh] = useState<string | null>(null);
@@ -92,12 +103,25 @@ export function InsurersPanel({ insurers }: { insurers: InsurerRow[] }) {
     });
 
   const addFromCatalog = async (payer: PayerOption) => {
+    // BC4 (C-ARC5): con el nombre de una ARCHIVADA el server rechaza con «Ya existe en Archivados: restaurala.» y su id en
+    // `fieldErrors.archivedInsurerId`: el error se arma acá (`errorTo: "none"`) para sumarle [Restaurar] al toast.
     const out = await save.run(() => addInsurerFromCatalog(payer.id), {
       key: "catalog",
-      errorTitle: "No pudimos agregarla",
+      errorTo: "none",
       success: (d) =>
         d.status === "created" ? { title: `Agregaste ${payer.name}`, description: "Cargá el copago y el monto fijo." } : null,
     });
+    if (out.kind === "rejected" || out.kind === "thrown") {
+      const archivedId = out.kind === "rejected" ? out.fieldErrors?.archivedInsurerId?.[0] : undefined;
+      if (archivedId) {
+        toast.error(out.error, {
+          action: { label: ARCHIVE_COPY.restoreAction, onClick: () => void restoreArchivedInsurer(archivedId) },
+        });
+      } else {
+        toast.error("No pudimos agregarla", { description: out.error });
+      }
+      return;
+    }
     if (out.kind !== "ok") return;
     const r = out;
     setPickingFromCatalog(false);
@@ -241,12 +265,14 @@ export function InsurersPanel({ insurers }: { insurers: InsurerRow[] }) {
           onClose={() => setPickingFromCatalog(false)}
         />
       )}
-      {creating && <InsurerModal onClose={() => setCreating(false)} />}
+      {creating && <InsurerModal onClose={() => setCreating(false)} onRestoreArchived={restoreArchivedInsurer} />}
       {editing && (
         <InsurerModal
           insurer={editing}
           suggestion={suggestions[editing.id]}
           onClose={() => setEditing(null)}
+          onUndoArchive={undoArchive}
+          onRestoreArchived={restoreArchivedInsurer}
         />
       )}
     </Card>
@@ -270,12 +296,18 @@ function InsurerModal({
   insurer,
   suggestion,
   onClose,
+  onUndoArchive,
+  onRestoreArchived,
 }: {
   insurer?: InsurerRow;
   suggestion?: PayerOption;
   onClose: () => void;
+  /** BC4: [Deshacer] del toast de archivar (lo corre el panel, que sigue montado). */
+  onUndoArchive?: (done: ArchiveDone) => void;
+  /** BC4 (C-ARC5): [Restaurar] de la homónima archivada que rechazó el alta o el renombre. */
+  onRestoreArchived?: (id: string) => Promise<{ kind: string }>;
 }) {
-  // CF5-G: alta, edición y baja con `useSaveAction`: botón con «Guardando…»/«Eliminando…» al instante, error inline
+  // CF5-G: alta, edición y archivo con `useSaveAction`: botón con «Guardando…»/«Archivando…» al instante, error inline
   // (el Modal queda abierto con lo cargado) y toast al cerrar (§1d). La lista se actualiza por la revalidación.
   const save = useSaveAction({ errorTo: "inline" });
   const pending = save.busy;
@@ -316,20 +348,32 @@ function InsurerModal({
   };
 
   const confirm = useConfirm();
-  const onDelete = async () => {
+  /**
+   * BC4 (D-ARC-8, ARC-U-CONF): «Eliminar» → «Archivar». Archivar = `archivedAt` + inactiva en el mismo UPDATE; los
+   * pacientes que la tienen la conservan (sus coberturas siguen apuntándole) y deja de aparecer en el selector. Antes,
+   * sin pacientes se borraba en duro. «Particular» no tiene el botón (y el server la rechaza igual).
+   */
+  const onArchive = async () => {
     if (!insurer || save.busy) return;
-    const ok = await confirm({
-      title: `¿Eliminar "${insurer.name}"?`,
-      message: "Si tiene pacientes asociados, se desactiva en su lugar.",
-      confirmLabel: "Eliminar",
-      tone: "danger",
-    });
+    const ok = await confirm(
+      archiveConfirm(
+        `¿Archivar «${insurer.name}»?`,
+        insurer.patientsCount > 0 ? "Los pacientes que la tienen la conservan; deja de aparecer en el selector de cobertura." : null
+      )
+    );
     if (!ok) return;
     setError(null);
-    const out = await save.run(() => deleteInsurer(insurer.id), {
-      key: "delete",
-      success: insurerDeleteToast(insurer.patientsCount),
+    const out = await save.run(() => archiveInsurer(insurer.id), {
+      key: "archive",
+      success: (done) => (onUndoArchive ? archivedToast(() => onUndoArchive(done)) : ARCHIVE_COPY.archivedToast),
     });
+    if (out.kind === "ok") onClose();
+  };
+  // C-ARC5: el alta (o el renombre) chocó con una ARCHIVADA homónima: [Restaurar] al lado del error.
+  const archivedTwinId = save.fieldErrors?.archivedInsurerId?.[0] ?? null;
+  const restoreTwin = async () => {
+    if (!archivedTwinId || !onRestoreArchived) return;
+    const out = await onRestoreArchived(archivedTwinId);
     if (out.kind === "ok") onClose();
   };
 
@@ -376,6 +420,13 @@ function InsurerModal({
         </label>
 
         {error && <ErrorBox>{error}</ErrorBox>}
+        {archivedTwinId && onRestoreArchived && !localError && (
+          <div>
+            <Button type="button" variant="ghost" onClick={() => void restoreTwin()} disabled={pending}>
+              {ARCHIVE_COPY.restoreAction}
+            </Button>
+          </div>
+        )}
 
         <div
           style={{
@@ -388,9 +439,9 @@ function InsurerModal({
           {insurer && !insurer.isParticular && (
             <button
               type="button"
-              onClick={() => void onDelete()}
+              onClick={() => void onArchive()}
               disabled={pending}
-              aria-busy={save.isBusy("delete") || undefined}
+              aria-busy={save.isBusy("archive") || undefined}
               style={{
                 background: "transparent",
                 border: "none",
@@ -400,7 +451,7 @@ function InsurerModal({
                 fontWeight: 700,
               }}
             >
-              {save.isBusy("delete") ? "Eliminando…" : "Eliminar"}
+              {save.isBusy("archive") ? ARCHIVE_BUSY_TEXT : ARCHIVE_COPY.archiveAction}
             </button>
           )}
           <div style={{ display: "flex", gap: 8 }}>

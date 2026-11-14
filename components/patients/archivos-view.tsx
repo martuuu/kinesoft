@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * HC Archivos tab — uploads, list, signed downloads, delete. Lazy
+ * HC Archivos tab — uploads, list, signed downloads, archive. Lazy
  * loads on tab open via `listPatientFiles`. Re-fetches on every
  * successful mutation (controlled by a `bump` counter so the effect
  * dep array re-fires).
@@ -9,30 +9,45 @@
  * BC2 W3 · U-FILE (HC por registro, ADR-046; bc-design-hcr C-HCR2/C-HCR5/D-HCR-7). Un archivo es de su AUTOR: la lista
  * ya llega filtrada por el resolver del server (lo que no se ve no viaja). Acá solo se pinta:
  *   - quién lo cargó («Cargado por vos» / «Cargado por <nombre>»);
- *   - el autor (o su custodio) = `canDelete` elige «Solo yo» / «Compartida con…» por archivo, y solo él lo borra;
- *   - un archivo compartido no se borra (FK RESTRICT): no se ofrece «Eliminar»; si igual llega al server (otra pestaña,
- *     un grant ya revocado), la copy «Se compartió: queda en la HC.» sale tal cual en el toast de error;
+ *   - el autor (o su custodio) = `canDelete` elige «Solo yo» / «Compartida con…» por archivo, y solo él lo archiva;
+ *   - quien no escribe historia clínica (Secretaria, Facturación, Titular sin agenda) no ve «Subir archivo».
+ *
+ * BC4 W3 · ARC-U-PAT (M34, ADR-050; bc-design-arc C-ARC3, C-ARC9, D-ARC-5, D-ARC-22). En la app nada se borra en duro:
+ *   - «Eliminar» pasó a «Archivar» (`archivePatientFile`): la fila sale de la lista, el objeto queda en Storage sin URL
+ *     firmada y vuelve con [Deshacer] del toast (= `restoreArchived` con el `archivedAt` que devolvió el archivado; el
+ *     perfil no es `/agenda`, así que el toast lleva [Deshacer]);
+ *   - un archivo COMPARTIDO también se archiva (D-ARC-5): sus grants quedan vivos e invisibles mientras está archivado.
+ *     Antes no se ofrecía (FK RESTRICT del borrado, D-HCR-7) y la fila explicaba por qué; con el archivado no se pierde
+ *     nada, así que ese texto y el registro de «compartidos en esta visita» se fueron;
+ *   - «Archivados (n)» al pie: los archivados de ESTE paciente que quien mira gestiona (autor o custodio; el Titular no
+ *     ve los ajenos, C-HCR2). Carga recién al abrir el pie (`listArchivedPatientFiles`, 1 sentencia): la pestaña no
+ *     suma lecturas al abrirse. [Restaurar] por fila, o el motivo si no se puede.
  *   - quien no escribe historia clínica (Secretaria, Facturación, Titular sin agenda) no ve «Subir archivo».
  * La pestaña ya es un chunk diferido del perfil (`TAB_LOADERS.archivos`): nada de esto pesa en el first load.
  */
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { IconFile, IconX } from "@/components/ui/icons";
+import { IconFile } from "@/components/ui/icons";
 import styles from "./archivos-view.module.css";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { useSaveAction } from "@/hooks/use-save-action";
 import {
+  archivePatientFile,
   confirmPatientFileUpload,
-  deletePatientFile,
   getDownloadUrl,
+  listArchivedPatientFiles,
   listPatientFiles,
   requestPatientFileUpload,
   uploadPatientFile,
 } from "@/lib/files";
 import type { PatientFileRow } from "@/lib/files-types";
+import { restoreArchived } from "@/lib/archive";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import type { ArchiveDone, ArchivedRow } from "@/lib/archive-types";
+import { archivedByLine } from "@/lib/archive-logic";
 import type { ClinicalGrantDTO } from "@/lib/clinical-grants-types";
 // U-VIS (W3): el panel «Solo yo» / «Compartida con…» es el mismo de las fichas; va lazy (no pesa hasta que hay un archivo
 // propio en pantalla) y los grants se leen UNA vez por pestaña con su hook.
@@ -84,11 +99,9 @@ type FileRowView = PatientFileRow;
 
 export const FILE_SHARE_COPY = {
   sharedWithMe: "Compartido con vos",
-  uploadShared: "Archivo subido y compartido. Ya no se puede eliminar: queda en la historia clínica.",
+  uploadShared: "Archivo subido y compartido.",
   uploadShareErrorTitle: "El archivo se subió, pero no pudimos compartirlo",
   empty: "Sin archivos tuyos ni compartidos con vos.",
-  /** ZB-5: un archivo propio ya compartido no ofrece «Eliminar»; sin esto la columna quedaba vacía sin decir por qué. */
-  sharedKeeps: "Se compartió: queda en la historia clínica",
   manage: "Quién lo ve",
   manageTitle: "Quién ve este archivo",
   manageAria: (name: string) => `Quién ve el archivo «${name}»`,
@@ -112,12 +125,25 @@ export function fileGrantsByFile(grants: readonly ClinicalGrantDTO[]): Map<strin
   return m;
 }
 
-/** «Eliminar» solo para el autor o su custodio y si no se compartió (D-HCR-7). El server es la barrera igual. */
-export function canOfferFileDelete(
-  row: Pick<FileRowView, "id" | "canDelete"> & Partial<Pick<FileRowView, "shared">>,
-  sharedIds: ReadonlySet<string>
-): boolean {
-  return row.canDelete && row.shared !== true && !sharedIds.has(row.id);
+/**
+ * «Archivar» para el autor o su custodio (`canDelete` = «puede archivarlo», mismo predicado del server). BC4 (D-ARC-5):
+ * compartido o no — antes un compartido no se ofrecía (D-HCR-7, el borrado chocaba con la FK). El server es la barrera.
+ */
+export function canOfferFileArchive(row: Pick<FileRowView, "id" | "canDelete"> & Partial<Pick<FileRowView, "shared">>): boolean {
+  return row.canDelete;
+}
+
+/** Toast del archivado (D-ARC-22: fuera de `/agenda` lleva [Deshacer]); `onUndo` recibe lo que devolvió la action. */
+export function fileArchivedToast(
+  done: ArchiveDone,
+  onUndo: (done: ArchiveDone) => void
+): { title: string; action: { label: string; onClick: () => void } } {
+  return { title: ARCHIVE_COPY.archivedToast, action: { label: ARCHIVE_COPY.undo, onClick: () => onUndo(done) } };
+}
+
+/** Rótulo del pie: sin cargar no se inventa el número (cargar = abrirlo; contar antes sería otra lectura por pestaña). */
+export function archivedFilesFooterLabel(n: number | null): string {
+  return n === null ? ARCHIVE_COPY.tabLabel : `${ARCHIVE_COPY.tabLabel} (${n})`;
 }
 
 export function ArchivosView({
@@ -143,14 +169,15 @@ export function ArchivosView({
   const [files, setFiles] = useState<FileRowView[]>([]);
   const [loading, setLoading] = useState(true);
   const [listFailed, setListFailed] = useState(false);
-  // Solo la descarga (una lectura que abre una pestaña) sigue en una transition; el borrado va por `useSaveAction`.
+  // Solo la descarga (una lectura que abre una pestaña) sigue en una transition; archivar va por `useSaveAction`.
   const [, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const save = useSaveAction();
-  // CF5-P: qué fila se está borrando. Antes el borrado no mostraba nada hasta que la fila desaparecía (y un error se
-  // pintaba en la card de subida, lejos de la fila): ahora la fila dice «Eliminando…» y el resultado sale en un toast.
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  // CF5-P: qué fila se está archivando (antes, borrando). La fila dice «Archivando…» y el resultado sale en un toast.
+  const [archivingId, setArchivingId] = useState<string | null>(null);
   const [bump, setBump] = useState(0);
+  // BC4: el pie «Archivados (n)» se recarga (si está abierto) cuando se archiva o se deshace desde la lista de arriba.
+  const [archivedBump, setArchivedBump] = useState(0);
   const confirm = useConfirm();
   const toast = useToast();
 
@@ -186,15 +213,7 @@ export function ArchivosView({
   const grantsState = usePatientClinicalGrants(anyOwn || showUpload ? patientId : null);
   // Decisión 8: todo archivo nuevo arranca «Solo yo».
   const [visibility, setVisibility] = useState<ClinicalVisibilityValue>(PRIVATE_VISIBILITY);
-  const byFile = fileGrantsByFile(grantsState.view?.grants ?? []);
-  // Archivos que se compartieron (o se dejaron de compartir) en esta visita: el grant revocado igual frena el borrado
-  // (FK RESTRICT, D-HCR-7), así que «Eliminar» no vuelve aunque ya no quede nadie vivo.
-  const [sharedHere, setSharedHere] = useState<ReadonlySet<string>>(() => new Set());
-  const sharedIds = new Set<string>([...sharedHere, ...byFile.keys()]);
-  const onShareChanged = (fileId: string) => {
-    setSharedHere((s) => new Set([...s, fileId]));
-    grantsState.reload();
-  };
+  const onShareChanged = () => grantsState.reload();
 
   // Subida en curso: `null` = no hay. Va fuera de `useTransition` para que la barra se actualice en cada evento de
   // progreso (dentro de una transición React difiere los renders y la barra saltaba de 0 a 100).
@@ -266,7 +285,6 @@ export function ArchivosView({
           success: FILE_SHARE_COPY.uploadShared,
           errorTitle: FILE_SHARE_COPY.uploadShareErrorTitle,
         });
-        setSharedHere((s) => new Set([...s, outcome.id]));
         grantsState.reload();
       } else {
         toast.success(UPLOAD_COPY.uploaded);
@@ -283,24 +301,42 @@ export function ArchivosView({
     setError(UPLOAD_COPY.cancelled);
   };
 
-  // A2b-S-ui: `useConfirm` en vez del `window.confirm` nativo (AGENTS §5).
-  const onDelete = async (id: string) => {
+  // [Deshacer] del toast (D-ARC-22): CAS sobre el `archivedAt` que devolvió el archivado; si alguien lo tocó en el medio,
+  // el server devuelve el copy de C-ARC5 y va al toast de error (nunca un 500).
+  const undoArchive = (done: ArchiveDone) => {
+    void save
+      .run(() => restoreArchived({ kind: "patientFile", id: done.id, expectedArchivedAt: done.archivedAt }), {
+        key: `undo:${done.id}`,
+        success: ARCHIVE_COPY.restored,
+        errorTitle: ARCHIVO_ARCHIVE_COPY.restoreErrorTitle,
+      })
+      .then((o) => {
+        if (o.kind !== "ok") return;
+        refresh();
+        setArchivedBump((b) => b + 1);
+      });
+  };
+
+  // A2b-S-ui: `useConfirm` en vez del `window.confirm` nativo (AGENTS §5), y ANTES de la action (nunca en la transition).
+  const onArchive = async (id: string) => {
     const ok = await confirm({
-      title: "¿Eliminar este archivo?",
-      message: "Se borra de la historia clínica del paciente. Esta acción no se puede deshacer.",
-      confirmLabel: "Eliminar",
-      tone: "danger",
+      title: ARCHIVO_ARCHIVE_COPY.confirmTitle,
+      message: ARCHIVE_COPY.confirmArchive,
+      confirmLabel: ARCHIVE_COPY.archiveAction,
     });
     if (!ok) return;
-    setDeletingId(id);
-    const outcome = await save.run(() => deletePatientFile(id), {
-      key: `delete:${id}`,
-      success: ARCHIVO_DELETE_COPY.success,
-      errorTitle: ARCHIVO_DELETE_COPY.errorTitle,
+    setArchivingId(id);
+    const outcome = await save.run(() => archivePatientFile(id), {
+      key: `archive:${id}`,
+      success: (done) => fileArchivedToast(done, undoArchive),
+      errorTitle: ARCHIVO_ARCHIVE_COPY.errorTitle,
     });
-    setDeletingId(null);
-    // Re-render (diseño §1d (d)): la lista es estado local de la pestaña; se quita la fila solo si el server borró.
-    if (outcome.kind === "ok") setFiles((s) => s.filter((f) => f.id !== id));
+    setArchivingId(null);
+    // Re-render (diseño §1d (d)): la lista es estado local de la pestaña; se quita la fila solo si el server archivó.
+    if (outcome.kind === "ok") {
+      setFiles((s) => s.filter((f) => f.id !== id));
+      setArchivedBump((b) => b + 1);
+    }
   };
 
   /**
@@ -530,7 +566,7 @@ export function ArchivosView({
                   )}
                 </div>
                 {!readOnly && f.canDelete && grantsState.view && (
-                  <FileVisibility file={f} view={grantsState.view} onChanged={() => onShareChanged(f.id)} />
+                  <FileVisibility file={f} view={grantsState.view} onChanged={onShareChanged} />
                 )}
               </div>
               <span style={{ fontSize: 11.5, color: "var(--navy-500)" }}>
@@ -562,18 +598,13 @@ export function ArchivosView({
                     Descargar
                   </button>
                 )}
-                {!readOnly && canOfferFileDelete(f, sharedIds) && (
-                  <FileDeleteButton
+                {!readOnly && canOfferFileArchive(f) && (
+                  <FileArchiveButton
                     name={f.name}
-                    deleting={deletingId === f.id}
-                    disabled={deletingId !== null}
-                    onClick={() => void onDelete(f.id)}
+                    archiving={archivingId === f.id}
+                    disabled={archivingId !== null}
+                    onClick={() => void onArchive(f.id)}
                   />
-                )}
-                {!readOnly && f.canDelete && !canOfferFileDelete(f, sharedIds) && (
-                  <span style={{ fontSize: 11, color: "var(--navy-500)", textAlign: "right", lineHeight: 1.3 }}>
-                    {FILE_SHARE_COPY.sharedKeeps}
-                  </span>
                 )}
               </div>
             </div>
@@ -583,6 +614,9 @@ export function ArchivosView({
         )}
         </div>
         </div>
+        {!readOnly && (canUpload || anyOwn) && (
+          <ArchivedFilesFooter key={patientId} patientId={patientId} reloadKey={archivedBump} onRestored={refresh} />
+        )}
       </Card>
     </div>
   );
@@ -638,24 +672,29 @@ function FileVisibility({
   );
 }
 
-export const ARCHIVO_DELETE_COPY = {
-  success: "Archivo eliminado",
-  errorTitle: "No pudimos eliminar el archivo",
-  busy: "Eliminando…",
+export const ARCHIVO_ARCHIVE_COPY = {
+  confirmTitle: "¿Archivar este archivo?",
+  errorTitle: "No pudimos archivar el archivo",
+  restoreErrorTitle: "No pudimos restaurar el archivo",
+  busy: "Archivando…",
+  restoreBusy: "Restaurando…",
+  footerLoading: "Cargando archivados…",
+  footerFailed: "No pudimos cargar los archivados.",
+  footerEmpty: "No hay archivos archivados de este paciente.",
 } as const;
 
 /**
- * CF5-P: «Eliminar» de una fila. Mientras se borra ESTA fila dice «Eliminando…» con `aria-busy`; con otra fila borrando
- * queda deshabilitado (un borrado por vez, como la compuerta de `useSaveAction`). Exportado para el render test.
+ * CF5-P: «Archivar» de una fila (antes «Eliminar»). Mientras se archiva ESTA fila dice «Archivando…» con `aria-busy`;
+ * con otra fila en curso queda deshabilitado (uno por vez, como la compuerta de `useSaveAction`). Exportado para el test.
  */
-export function FileDeleteButton({
+export function FileArchiveButton({
   name,
-  deleting,
+  archiving,
   disabled,
   onClick,
 }: {
   name: string;
-  deleting: boolean;
+  archiving: boolean;
   disabled: boolean;
   onClick: () => void;
 }) {
@@ -663,25 +702,163 @@ export function FileDeleteButton({
     <button
       type="button"
       className={styles.action}
-      // Era un ícono solo, sin nombre accesible (el lector decía «botón»).
-      aria-label={deleting ? `${ARCHIVO_DELETE_COPY.busy} ${name}` : `Eliminar ${name}`}
-      aria-busy={deleting || undefined}
+      // Texto y no la «×» de antes: una cruz se lee como «borrar» y archivar se deshace. El nombre accesible lleva el
+      // archivo (varias filas dicen «Archivar»).
+      aria-label={archiving ? `${ARCHIVO_ARCHIVE_COPY.busy} ${name}` : `${ARCHIVE_COPY.archiveAction} ${name}`}
+      aria-busy={archiving || undefined}
       disabled={disabled}
       onClick={onClick}
       style={{
         background: "transparent",
-        color: "var(--danger-fg)",
+        color: "var(--navy-700)",
         border: "none",
         padding: "5px 8px",
         borderRadius: 8,
         fontSize: 11,
         fontWeight: 600,
         cursor: disabled ? "default" : "pointer",
-        opacity: disabled && !deleting ? 0.5 : 1,
+        opacity: disabled && !archiving ? 0.5 : 1,
       }}
     >
-      {deleting ? ARCHIVO_DELETE_COPY.busy : <IconX size={11} />}
+      {archiving ? ARCHIVO_ARCHIVE_COPY.busy : ARCHIVE_COPY.archiveAction}
     </button>
+  );
+}
+
+/**
+ * «Archivados (n)» al pie de la tabla (C-ARC3). Plegado por defecto: `listArchivedPatientFiles` corre recién al abrirlo
+ * (y otra vez si se archiva o se deshace algo con el pie abierto). Se remonta por paciente (`key`), así que nunca muestra
+ * los archivados del paciente anterior.
+ */
+function ArchivedFilesFooter({
+  patientId,
+  reloadKey,
+  onRestored,
+}: {
+  patientId: string;
+  reloadKey: number;
+  onRestored: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<ArchivedRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [bump, setBump] = useState(0);
+  const save = useSaveAction();
+  const panelId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setFailed(false);
+    listArchivedPatientFiles(patientId)
+      .then((r) => {
+        if (!cancelled) setRows(r);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, patientId, reloadKey, bump]);
+
+  const onRestore = async (row: ArchivedRow) => {
+    setRestoringId(row.id);
+    const out = await save.run(
+      () => restoreArchived({ kind: "patientFile", id: row.id, expectedArchivedAt: row.archivedAt }),
+      { key: `restore:${row.id}`, success: ARCHIVE_COPY.restored, errorTitle: ARCHIVO_ARCHIVE_COPY.restoreErrorTitle }
+    );
+    setRestoringId(null);
+    if (out.kind === "ok") {
+      setRows((s) => (s ? s.filter((r) => r.id !== row.id) : s));
+      onRestored();
+    } else if (out.kind === "rejected") {
+      // Ya lo restauró otro o cambió: la lista se pone al día (el copy de C-ARC5 ya salió en el toast).
+      setBump((b) => b + 1);
+    }
+  };
+
+  return (
+    <div style={{ borderTop: "1px solid rgba(15,30,51,0.06)", padding: "8px 18px 12px" }} data-testid="archived-files-footer">
+      <Button
+        type="button"
+        variant="ghost"
+        size="md"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {archivedFilesFooterLabel(rows ? rows.length : null)}
+      </Button>
+      {open && (
+        <div id={panelId} style={{ marginTop: 8 }}>
+          {failed ? (
+            <div role="alert" style={{ fontSize: 12.5, color: "var(--navy-700)", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              {ARCHIVO_ARCHIVE_COPY.footerFailed}
+              <Button type="button" variant="ghost" size="sm" onClick={() => setBump((b) => b + 1)}>
+                {UPLOAD_COPY.retry}
+              </Button>
+            </div>
+          ) : rows === null ? (
+            <div role="status" style={{ fontSize: 12.5, color: "var(--navy-500)" }}>
+              {ARCHIVO_ARCHIVE_COPY.footerLoading}
+            </div>
+          ) : (
+            <ArchivedFilesList rows={rows} restoringId={restoringId} onRestore={(r) => void onRestore(r)} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Lista del pie (exportada para el render test): nombre, «Archivado el 10/11 por Ana» y [Restaurar] o el motivo. */
+export function ArchivedFilesList({
+  rows,
+  restoringId,
+  onRestore,
+  now,
+}: {
+  rows: readonly ArchivedRow[];
+  restoringId: string | null;
+  onRestore: (row: ArchivedRow) => void;
+  /** Solo para el test (el año se omite si es el actual). */
+  now?: Date;
+}) {
+  if (rows.length === 0) {
+    return <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-500)" }}>{ARCHIVO_ARCHIVE_COPY.footerEmpty}</p>;
+  }
+  return (
+    <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
+      {rows.map((row) => (
+        <li
+          key={row.id}
+          style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", fontSize: 13, padding: "6px 0" }}
+        >
+          <div style={{ flex: 1, minWidth: 160 }}>
+            <div style={{ fontWeight: 600, color: "var(--navy-900)", overflowWrap: "anywhere" }}>{row.title}</div>
+            <div style={{ fontSize: 11, color: "var(--navy-500)" }}>{archivedByLine(row.archivedAt, row.archivedByName, now)}</div>
+          </div>
+          {row.canRestore ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="md"
+              aria-label={`${ARCHIVE_COPY.restoreAction} ${row.title}`}
+              disabled={restoringId !== null}
+              busy={restoringId === row.id}
+              busyText={ARCHIVO_ARCHIVE_COPY.restoreBusy}
+              onClick={() => onRestore(row)}
+            >
+              {ARCHIVE_COPY.restoreAction}
+            </Button>
+          ) : (
+            <span style={{ fontSize: 11.5, color: "var(--navy-500)", maxWidth: 260 }}>{row.blockedReason}</span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -9,11 +9,13 @@
  *     `canBuildTemplates` del server). Sin él (Kine FREE) el listado se ve
  *     deshabilitado con el aviso de `MODULE_DENIED_COPY.plantillas` y NO se
  *     llama a ninguna action: el server igual devolvería `[]` / rechazaría.
- *   - Crear = `canManage` (`plans.manage`). Editar / archivar / borrar = la
- *     fila (`row.canEdit`: autor o OWNER/ADMIN, lo decide el server); quien no
+ *   - Crear = `canManage` (`plans.manage`). Editar / archivar = la fila
+ *     (`row.canEdit`: autor o OWNER/ADMIN, lo decide el server); quien no
  *     puede, la abre en solo lectura.
- *   - Borrar pide confirmación (`useConfirm`, nunca `window.confirm`) y
- *     recomienda archivar: los planes que la usaron pierden el vínculo.
+ *   - BC4 (C-ARC6, ARC-U-CONF): ya no hay «Borrar» (en la app nada se borra en
+ *     duro; `deletePlanTemplate` quedó como un archivar deprecado). Archivar
+ *     pide confirmación (`useConfirm`, nunca `window.confirm`) y el toast trae
+ *     [Deshacer]; los planes que la usaron conservan el vínculo.
  *   - "Usar plantilla" (aplicarla a un paciente) no vive acá: es del perfil
  *     (S22a) con `getTemplatePrefill` + el editor único.
  *
@@ -28,7 +30,9 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { DisciplineChip } from "@/components/planes/discipline-chip";
 import dynamic from "next/dynamic";
-import { deletePlanTemplate, listPlanTemplates, setPlanTemplateArchived } from "@/lib/plan-templates";
+import { listPlanTemplates, setPlanTemplateArchived } from "@/lib/plan-templates";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import { archiveConfirm, archivedToast } from "@/components/configuracion/panels/catalog-save-copy";
 import type { PlanTemplateRow } from "@/lib/plan-templates-types";
 import { MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import { formatARS } from "@/lib/format";
@@ -50,7 +54,7 @@ const preloadTemplateDrawer = () => void loadTemplateDrawer();
 export type TemplateListProps = {
   /** Filtra por disciplina (pestaña `/planes/[disciplina]`) y es la disciplina inicial del alta. */
   discipline?: Discipline;
-  /** `plans.manage`: puede crear plantillas. Editar/archivar/borrar lo decide cada fila (`canEdit`). */
+  /** `plans.manage`: puede crear plantillas. Editar/archivar lo decide cada fila (`canEdit`). */
   canManage: boolean;
   /** `useTenantModules().has('plantillas')`. Sin él: listado deshabilitado con aviso. */
   templatesEnabled: boolean;
@@ -157,7 +161,7 @@ function TemplateListEnabled({
   initialTemplates?: PlanTemplateRow[];
 }) {
   const confirm = useConfirm();
-  // CF5-L: archivar/restaurar/borrar por `useSaveAction` (antes sin `catch`: un throw quedaba en la red global sin
+  // CF5-L: archivar/restaurar por `useSaveAction` (antes sin `catch`: un throw quedaba en la red global sin
   // decir qué falló). Toast de éxito y de error (UX §1d: archivar/borrar → toast) y la lista se relee (`reload`).
   const save = useSaveAction();
   const [rows, setRows] = useState<PlanTemplateRow[] | null>(initialTemplates ?? null);
@@ -189,7 +193,12 @@ function TemplateListEnabled({
     void reload();
   }, [reload]);
 
-  const archive = async (row: PlanTemplateRow, archived: boolean) => {
+  const archive = async (row: PlanTemplateRow, archived: boolean, opts?: { skipConfirm?: boolean }) => {
+    // BC4: archivar confirma ANTES de `save.run` (CF5-E2E2); restaurar (o el [Deshacer]) no.
+    if (archived && !opts?.skipConfirm) {
+      const ok = await confirm(archiveConfirm(`¿Archivar «${row.name}»?`, "Los planes que ya la usaron no cambian."));
+      if (!ok) return;
+    }
     // CF5 Z (ZB2-3): la recarga va ADENTRO del guardado: el botón sigue ocupado hasta que la fila cambia (si no, el
     // toast salía con la fila todavía en la lista y un segundo clic volvía a mandar la acción).
     await save.run(
@@ -198,26 +207,12 @@ function TemplateListEnabled({
         if (r.ok) await reload();
         return r;
       },
-      { key: `archive:${row.id}`, success: archived ? "Plantilla archivada" : "Plantilla restaurada" }
-    );
-  };
-
-  const remove = async (row: PlanTemplateRow) => {
-    const ok = await confirm({
-      title: `¿Borrar «${row.name}»?`,
-      message: "No se puede deshacer. Los planes que la usaron no cambian, pero pierden el vínculo con la plantilla. Si solo querés sacarla de la lista, archivala.",
-      confirmLabel: "Borrar",
-      cancelLabel: "Cancelar",
-      tone: "danger",
-    });
-    if (!ok) return;
-    await save.run(
-      async () => {
-        const r = await deletePlanTemplate(row.id);
-        if (r.ok) await reload();
-        return r;
-      },
-      { key: `delete:${row.id}`, success: "Plantilla borrada" }
+      {
+        key: `archive:${row.id}`,
+        success: archived
+          ? archivedToast(() => void archive(row, false, { skipConfirm: true }))
+          : "Plantilla restaurada",
+      }
     );
   };
 
@@ -256,7 +251,6 @@ function TemplateListEnabled({
                 locked={save.busy}
                 onOpen={() => setDrawer({ open: true, templateId: row.id })}
                 onArchive={(a) => void archive(row, a)}
-                onDelete={() => void remove(row)}
               />
             ))}
           </ul>
@@ -278,10 +272,10 @@ function TemplateListEnabled({
 
 /** Qué botón de la fila está guardando (o null). */
 function templateRowBusy(save: { isBusy(key: string): boolean }, id: string): TemplateRowBusy {
-  return save.isBusy(`archive:${id}`) ? "archive" : save.isBusy(`delete:${id}`) ? "delete" : null;
+  return save.isBusy(`archive:${id}`) ? "archive" : null;
 }
 
-export type TemplateRowBusy = "archive" | "delete" | null;
+export type TemplateRowBusy = "archive" | null;
 
 export function TemplateRowItem({
   row,
@@ -289,16 +283,14 @@ export function TemplateRowItem({
   locked = busy != null,
   onOpen,
   onArchive,
-  onDelete,
 }: {
   row: PlanTemplateRow;
-  /** El botón de esta fila que dice «Archivando…» / «Borrando…» (o null). */
+  /** El botón de esta fila que dice «Archivando…» / «Restaurando…» (o null). */
   busy: TemplateRowBusy;
   /** Hay una escritura en vuelo en la lista: los botones no se pueden tocar (la compuerta del hook igual frena). */
   locked?: boolean;
   onOpen: () => void;
   onArchive: (archived: boolean) => void;
-  onDelete: () => void;
 }) {
   const archived = row.archivedAt != null;
   return (
@@ -341,32 +333,18 @@ export function TemplateRowItem({
           {row.canEdit ? "Editar" : "Ver"}
         </Button>
         {row.canEdit && (
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              style={smallBtn}
-              onClick={() => onArchive(!archived)}
-              disabled={locked}
-              busy={busy === "archive"}
-              busyText={archived ? "Restaurando…" : "Archivando…"}
-              aria-label={`${archived ? "Restaurar" : "Archivar"} ${row.name}`}
-            >
-              {archived ? "Restaurar" : "Archivar"}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              style={{ ...smallBtn, color: "var(--danger-fg)" }}
-              onClick={onDelete}
-              disabled={locked}
-              busy={busy === "delete"}
-              busyText="Borrando…"
-              aria-label={`Borrar ${row.name}`}
-            >
-              Borrar
-            </Button>
-          </>
+          <Button
+            type="button"
+            variant="ghost"
+            style={smallBtn}
+            onClick={() => onArchive(!archived)}
+            disabled={locked}
+            busy={busy === "archive"}
+            busyText={archived ? "Restaurando…" : "Archivando…"}
+            aria-label={`${archived ? ARCHIVE_COPY.restoreAction : ARCHIVE_COPY.archiveAction} ${row.name}`}
+          >
+            {archived ? ARCHIVE_COPY.restoreAction : ARCHIVE_COPY.archiveAction}
+          </Button>
         )}
       </div>
     </li>

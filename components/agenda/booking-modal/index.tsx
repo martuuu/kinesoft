@@ -209,6 +209,14 @@ const RULE_PROBE_DEBOUNCE_MS = 200;
 /** El alta no carga el scope clínico: los AUTHOR/CUSTODY los resuelve el server (C-HCR9); acá solo «es mío». */
 const NO_SHARED_AUTHORS: ReadonlySet<string> = new Set();
 
+/**
+ * BC4: `AgendaServiceOption.archived` (`lib/agenda-page-loader.ts`). `Props["services"]` de `agenda-client` todavía no
+ * declara el campo (handoff ARC-U-AG → INT-W3): se lee estructural, sin `any`, y sin el campo cuenta como vivo.
+ */
+function isArchivedService(s: object): boolean {
+  return "archived" in s && s.archived === true;
+}
+
 /** CF5-M: `key` de `useSaveAction` del submit del alta (los avisos usan `prompt:<acción>`, `PROMPT_BUSY_KEYS`). */
 const CREATE_KEY = "create";
 /** `work` de `runCreate` ya mostró lo suyo (prompts, errores, toasts): para el hook la escritura terminó bien. */
@@ -429,9 +437,16 @@ export function BookingModal({
     if (plan.serviceChanged) applyService(plan.serviceId, id);
     else if (!isGuest && selectedPatient) fetchBilling(selectedPatient.id, plan.serviceId, id);
   };
+  // BC4 (ARC-SVC-H4, W2-REV-6): la agenda carga TODOS los servicios (los turnos viejos pintan uno archivado) y los marca
+  // `archived`; el alta no los ofrece (el server igual rechaza con `ARCHIVE_COPY.serviceArchived`). El elegido se queda
+  // aunque se archive con el modal abierto (que el rechazo llegue con su copy, no un select vacío).
+  const liveServices = useMemo(
+    () => services.filter((s) => !isArchivedService(s) || s.id === serviceId),
+    [services, serviceId]
+  );
   const visibleServices = useMemo(
-    () => servicesForPractitioner(services, enabledServiceIds, practitionerId, serviceId),
-    [services, enabledServiceIds, practitionerId, serviceId]
+    () => servicesForPractitioner(liveServices, enabledServiceIds, practitionerId, serviceId),
+    [liveServices, enabledServiceIds, practitionerId, serviceId]
   );
 
   // ── Fecha/hora (controlada por schedule-section; acá el ISO para el resto) ─

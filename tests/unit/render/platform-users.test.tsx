@@ -15,6 +15,9 @@ vi.mock("@/lib/platform-users", () => ({
   repairCreatePractitioner: vi.fn(),
   repairDeleteAuthOrphan: vi.fn(),
   repairSyncProfileEmail: vi.fn(),
+  // BC4 ARC-U-PLAT: `UserActions` importa `restorePortalAccount` (cuenta archivada).
+  restorePortalAccount: vi.fn(),
+  resetPlatformUserTwoFactor: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/components/ui/toast", () => ({
@@ -157,6 +160,24 @@ describe("[BO3-D] detalle de usuario", () => {
     const plain = renderToStaticMarkup(<UserDetailView user={detail({ isPlatformAdmin: false })} actorId="admin" />);
     expect(plain).not.toMatch(/<button[^>]*disabled=""[^>]*>Resetear verificación<\/button>/);
     expect(plain).not.toContain("data-reset-other-admin");
+  });
+
+  it("[ARC-U-PLAT-INT1] cuenta del portal archivada: tag «Cuenta archivada» y «Restaurar cuenta» en vez de «Habilitar» (INT-W3)", () => {
+    const html = renderToStaticMarkup(
+      <UserDetailView
+        user={detail({ disabled: true, disabledAt: "2026-11-11T02:30:00.000Z" })}
+        actorId="admin"
+        archive={{ archivedAt: "2026-11-11T02:30:00.000Z", reason: "portal_self", unlinkedCount: 2 }}
+      />
+    );
+    expect(html).toContain("Cuenta archivada");
+    expect(html).toContain("Restaurar cuenta");
+    expect(html).not.toContain(">Habilitar<");
+    expect(html).not.toMatch(/<span[^>]*>Deshabilitado<\/span>/);
+    // Sin archivo, la cuenta deshabilitada sigue como antes.
+    const plain = renderToStaticMarkup(<UserDetailView user={detail({ disabled: true, disabledAt: "2026-11-11T02:30:00.000Z" })} actorId="admin" />);
+    expect(plain).toContain(">Habilitar<");
+    expect(plain).not.toContain("Cuenta archivada");
   });
 });
 

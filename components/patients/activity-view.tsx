@@ -211,6 +211,8 @@ function humanizeAction(action: string): string {
     "patient.portal_invite": "Invitado al portal",
     "patient.portal_invite.resend": "Invitación al portal reenviada",
     "patient.portal.unlink": "Desvinculado del portal (archivado)",
+    // BC4 (C-ARC8): Plataforma restauró la cuenta del portal y la ficha volvió a quedar vinculada (payload `{ userId }`).
+    "patient.portal.relink": "Vinculado de nuevo al portal",
     "patient.share.update": "Permisos de acceso actualizados",
     // BC2 (R-PAT / U-PAT): «Compartir mi historia clínica con…» y «Dejar de compartir» escriben grants (payload solo ids).
     "hc.grant": "Compartió su historia clínica",
@@ -232,7 +234,11 @@ function humanizeAction(action: string): string {
     "patient.import.autoAssign": "Asignado al profesional de su primer turno",
     "booking.create": "Turno creado",
     "booking.update": "Turno actualizado",
+    // `booking.delete` queda para el historial anterior a BC4: desde M34 un turno se archiva (C-ARC6), no se borra.
     "booking.delete": "Turno eliminado",
+    // BC4 (C-ARC4/C-ARC10): archivar deja el turno cancelado y fuera de la agenda; restaurar lo devuelve CANCELLED.
+    "booking.archive": "Turno archivado",
+    "booking.restore": "Turno restaurado",
     "booking.series.create": "Serie de turnos creada",
     "booking.plan.create": "Plan creado desde la agenda",
     "booking.public.create": "Reserva pública creada",
@@ -276,6 +282,9 @@ function humanizeAction(action: string): string {
     "sessionExercise.bulkCreate": "Ejercicios asignados en lote",
     "patientFile.upload": "Archivo subido",
     "patientFile.delete": "Archivo eliminado",
+    // BC4 (D-ARC-5): «Eliminar» de Archivos pasó a «Archivar» (el objeto queda en Storage); payload solo ids.
+    "patientFile.archive": "Archivo movido a Archivados",
+    "patientFile.restore": "Archivo restaurado",
     "patientFile.download": "Archivo descargado",
     // EV2 (EV2-D16, EV2-D11): fichas de HC e impresión auditada. El payload trae ids, revisión y tipo; nunca texto.
     // FC-3h2 (Anexo B): «evolución» → «ficha»; «Evolución» queda solo como tipo de ficha (CLINICAL_NOTE_KIND_LABEL).

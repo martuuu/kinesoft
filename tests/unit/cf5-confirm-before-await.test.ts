@@ -217,15 +217,16 @@ describe("[CF5-ZF6-7] FR-5: Turnos de la ficha vuelve a ser optimista (el parche
     expect(log).toEqual(["rollback", "rollback"]);
   });
 
-  it("en la vista, `if (save.busy) return` y el parche (estado / borrado) van ANTES de `save.run`, fuera de `fn`", () => {
+  // BC4 (ARC-U-AG): «Eliminar» pasó a «Archivar» (`archive`, seguido del [Deshacer] `undoArchive`); misma regla.
+  it("en la vista, `if (save.busy) return` y el parche (estado / archivado) van ANTES de `save.run`, fuera de `fn`", () => {
     const t = src("components/patients/profile/views/turnos-view.tsx");
-    const setStatus = t.slice(t.indexOf("const setStatus = async"), t.indexOf("const remove = async"));
+    const setStatus = t.slice(t.indexOf("const setStatus = async"), t.indexOf("const archive = async"));
     const run1 = setStatus.indexOf("save.run(");
     expect(setStatus.indexOf("if (save.busy) return;")).toBeGreaterThan(0);
     expect(setStatus.indexOf("if (save.busy) return;")).toBeLessThan(setStatus.indexOf("patchBooking(b.id, { status });"));
     expect(setStatus.indexOf("patchBooking(b.id, { status });")).toBeLessThan(run1);
     expect(setStatus.slice(run1)).not.toContain("patchBooking(b.id, { status });");
-    const remove = t.slice(t.indexOf("const remove = async"), t.indexOf("const grouped ="));
+    const remove = t.slice(t.indexOf("const archive = async"), t.indexOf("const undoArchive = async"));
     const run2 = remove.indexOf("save.run(");
     expect(remove.indexOf("if (save.busy) return;")).toBeLessThan(remove.indexOf("if (restoreBooking) dropBooking(b.id);"));
     expect(remove.indexOf("if (restoreBooking) dropBooking(b.id);")).toBeLessThan(run2);

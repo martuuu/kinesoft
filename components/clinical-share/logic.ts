@@ -62,7 +62,9 @@ export const CLINICAL_SHARE_COPY = {
   shareCancel: "Cancelar",
   sharedToast: (n: number, s: ClinicalShareSubject = "NOTE") =>
     `${feminine(s) ? "Compartida" : "Compartido"} con ${n === 1 ? "1 profesional" : `${n} profesionales`}`,
-  fileWarning: "Una vez compartido, el archivo no se puede borrar: queda en la historia clínica.",
+  // BC4 (D-ARC-5, §H-11): un archivo compartido se puede archivar y sus grants quedan invisibles hasta restaurarlo;
+  // el «no se puede borrar» de HCR-U-FILE ya no es cierto.
+  fileWarning: "Si después lo archivás, deja de verlo hasta que lo restaures.",
   loadError: "No pudimos cargar con quién está compartido. Probá de nuevo.",
 } as const;
 

@@ -145,14 +145,15 @@ describe("[CF5-U1] Usuarios: una key por acción y su toast", () => {
       suspend: /run\("suspend", \(\) => suspendMember\(/,
       reactivate: /run\("reactivate", \(\) => reactivateMember\(/,
       reset: /run\("reset", \(\) => sendMemberPasswordReset\(/,
-      remove: /run\("remove", \(\) => removeMember\(/,
+      // BC4 W3 (ARC-U-CONF): «Quitar del equipo» archiva (`archiveMember`, toast con [Deshacer]); la key sigue "remove".
+      remove: /save\.run\(\(\) => archiveMember\(member\.membershipId\), \{\s*key: "remove"/,
       resend: /run\("resend", \(\) => resendInvitation\(/,
       regen: /run\("regen", \(\) => regenerateInvitationUrl\(/,
       revoke: /save\.run\(\(\) => revokeInvitation\([^)]*\), \{ key: "revoke"/,
       invite: /key: "invite", success: TEAM_TOAST\.invite/,
     };
     for (const k of TEAM_ACTION_KEYS) expect(src, k).toMatch(calls[k]);
-    for (const fn of ["changeMemberRole", "suspendMember", "removeMember", "createInvitation", "revokeInvitation"]) {
+    for (const fn of ["changeMemberRole", "suspendMember", "archiveMember", "createInvitation", "revokeInvitation"]) {
       expect(src, fn).not.toMatch(new RegExp(`await\\s+${fn}\\(`));
     }
   });

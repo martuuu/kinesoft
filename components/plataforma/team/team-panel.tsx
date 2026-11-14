@@ -218,6 +218,22 @@ function isUnchanged(data: unknown): boolean {
   return typeof data === "object" && data !== null && "changed" in data && (data as { changed: unknown }).changed === false;
 }
 
+/**
+ * BC4 (C-ARC11, §A-9/§A-14): «Quitar» desde Plataforma ARCHIVA la membresía (`platformRemoveMember` → `archiveMemberInTx`,
+ * mismas guardas que quitar): sale del equipo y del cupo, queda en Archivados del consultorio y vuelve si el consultorio la
+ * restaura ahí o si se la reinvita (la invitación reusa la fila). Plataforma no tiene «Restaurar miembro» (ARC-TEAM-H7).
+ * Exportado para el render test: el confirm vive adentro del handler.
+ */
+export function archiveMemberConfirm(who: string): { title: string; message: string; confirmLabel: string; tone: "danger" } {
+  return {
+    title: `¿Archivar a ${who}?`,
+    message:
+      "Deja de tener acceso al consultorio. Se mueve a Archivados del consultorio. Vuelve si lo restauran ahí o si lo invitás de nuevo. Si tiene turnos futuros o pacientes asignados, primero hay que reasignarlos. Si solo hay que cortarle el acceso por un tiempo, usá «Suspender».",
+    confirmLabel: "Archivar",
+    tone: "danger",
+  };
+}
+
 export function MemberRow({
   tenantId,
   member,
@@ -322,15 +338,9 @@ export function MemberRow({
   };
 
   const remove = async () => {
-    const ok = await confirm({
-      title: `¿Quitar a ${who} del equipo?`,
-      message:
-        "Deja de tener acceso al consultorio. Si tiene turnos futuros o pacientes asignados, primero hay que reasignarlos. Si solo hay que cortarle el acceso por un tiempo, usá «Suspender».",
-      confirmLabel: "Quitar",
-      tone: "danger",
-    });
+    const ok = await confirm(archiveMemberConfirm(who));
     if (!ok) return;
-    run("remove", () => platformRemoveMember(ref), () => toast.success(`${who} ya no está en el equipo.`));
+    run("remove", () => platformRemoveMember(ref), () => toast.success(`${who} pasó a Archivados del consultorio.`));
   };
 
   const sendReset = async () => {
@@ -448,7 +458,7 @@ export function MemberRow({
         <RowAction state={acts.passwordReset} label="Mandar link para cambiar la contraseña" onClick={sendReset} busy={busy} working={save.isBusy("reset") ? "Mandando…" : null} />
         <RowAction state={acts.reactivate} label="Reactivar" onClick={reactivate} busy={busy} working={save.isBusy("reactivate") ? "Reactivando…" : null} />
         <RowAction state={acts.suspend} label="Suspender" onClick={suspend} danger busy={busy} working={save.isBusy("suspend") ? "Suspendiendo…" : null} />
-        <RowAction state={acts.remove} label="Quitar del equipo" onClick={remove} danger busy={busy} working={save.isBusy("remove") ? "Quitando…" : null} />
+        <RowAction state={acts.remove} label="Archivar" onClick={remove} danger busy={busy} working={save.isBusy("remove") ? "Archivando…" : null} />
       </div>
       {isOwner && (
         <label data-attends style={PLATFORM_CHECK}>
@@ -481,7 +491,7 @@ export function MemberRow({
       )}
       {isOwner && (
         <div style={{ flex: "1 1 100%", fontSize: 11.5, color: "var(--navy-500)" }}>
-          Para cambiarle el rol, suspenderlo o quitarlo, primero transferí la titularidad a otra persona del equipo.
+          Para cambiarle el rol, suspenderlo o archivarlo, primero transferí la titularidad a otra persona del equipo.
         </div>
       )}
       {/* BO-Z C5: el porqué de lo apagado, visible (antes solo en el tooltip). */}
