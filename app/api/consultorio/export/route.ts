@@ -26,6 +26,10 @@ export const dynamic = "force-dynamic";
  * el consultorio activo cuando hay uno.
  *
  * Rate limit: 3 por hora POR CONSULTORIO (no por usuario: dos titulares no suman cupo).
+ *
+ * BC2 (C-HCR8, AUDIT §5.50 ampliado): el archivo trae TODA la HC (de todos los autores), los permisos, los resúmenes por
+ * autor y las confirmaciones del suplente, también para el Titular sin agenda, que en la app no ve HC (decisión 7). Es
+ * la vía para llevarse la HC entera: por eso la 2FA pendiente corta antes de todo (arriba).
  */
 export async function GET(req: Request) {
   const snapshot = await getAccessSnapshot();

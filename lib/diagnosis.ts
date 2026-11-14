@@ -41,8 +41,8 @@ import { ForbiddenError, getActor, type Actor } from "@/lib/session";
 import { auditInTx } from "@/lib/audit";
 import { modulesFor, MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import { assignableExerciseWhere, gatingForActor } from "@/lib/plan-gating";
-import { hcAccessError } from "@/lib/patient-access-internal";
-import { visibilityForActor, bulkPatientAccess } from "@/lib/visibility";
+import { clinicalWriteError } from "@/lib/patient-access-internal";
+import { visibilityForActor, bulkPatientAccess, hcrBookingDataAccessOn } from "@/lib/visibility";
 import { ownPatientsWhere } from "@/lib/practitioner-scope";
 import { tags as cacheTags, ttl } from "@/lib/cache-tags";
 import { diagnosisRampSteps, rankSelection } from "@/lib/diagnosis-engine";
@@ -272,7 +272,9 @@ export async function searchPatientsForAssignment(
     archivedAt: null,
     ...v.patientWhere,
     // IAM-4a: `ownPatientsWhere` (nunca `assignedPractitionerId IS NULL` con un actor sin profesional).
-    ...(v.seesAll ? {} : { AND: [ownPatientsWhere(actor)] }),
+    // BC2 · R-PAT (C-HCR1, handoff K-VIS): a cargo ∪ grants vivos ∪ (con la ampliación por turno) turno conmigo, el
+    // mismo `full` de DATOS que decide `bulkPatientAccess` abajo (sin la opción quedaba más estrecho).
+    ...(v.seesAll ? {} : { AND: [ownPatientsWhere(actor, { bookingDataAccess: hcrBookingDataAccessOn() })] }),
     ...(term
       ? {
           OR: [
@@ -433,7 +435,8 @@ export async function getDiagnosisPlanPrefill(
  *
  * Gates, en orden y DENTRO de la tx:
  *  1. `diagnostico` (enmienda EV0) antes de abrir nada;
- *  2. `hcAccessError`: acceso full al paciente (S02d; básico = solo ver);
+ *  2. `clinicalWriteError`: acceso full al paciente (S02d; básico = solo ver) y un profesional propio, porque el caso
+ *     de Diagnóstico es HC PROPIA de quien lo arma (BC2 · R-PAT, C-HCR1: `full` = DATOS, no HC ajena);
  *  3. condición global o del tenant (`where` a mano: prod es BYPASSRLS);
  *  4. ejercicios asignables con el plan del tenant leído en la tx (y ≥ 1, zod);
  *  5. `createPlanInTx` → `assertPlanManageInTx` (`planes`, `plans.manage`,
@@ -477,7 +480,7 @@ async function createPlanFromDiagnosisImpl(
       runWithRls(
         tenantId,
         async (tx): Promise<Out> => {
-          const denied = await hcAccessError(actor, plan.patientId, tx);
+          const denied = await clinicalWriteError(actor, plan.patientId, tx);
           if (denied) throw new PlanRejected(denied, "patientId");
           const condition = await findConditionInTx(tx, tenantId, diagnosis.conditionSlug);
           if (!condition) throw new PlanRejected(DIAGNOSIS_COPY.unknownCondition, "conditionSlug");

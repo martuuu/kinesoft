@@ -200,8 +200,16 @@ describe.skipIf(!RUN)("P0-S07sp · Secretaria en pacientes", () => {
     if (!o.ok) throw new Error(o.error);
     const orow = await db.patient.findUniqueOrThrow({ where: { id: o.data.id } });
     expect(orow.assignedPractitionerId).toBe(kine.practitionerId);
-    expect(orow.notes).toBe("nota");
-    expect(orow.diagnosisTitle).toBe("Cervicalgia");
+    // BC2 · [HCR-R-PAT] (R23, decisión 1): notas y diagnóstico del alta = el resumen de QUIEN LA CARGA (el Titular),
+    // aunque la ficha quede a cargo del kine; `Patient.notes/diagnosis*` quedan congeladas (M32).
+    expect(orow.notes).toBeNull();
+    expect(orow.diagnosisTitle).toBeNull();
+    expect(
+      await db.patientClinicalSummary.findFirst({
+        where: { patientId: o.data.id, authorPractitionerId: A.practitionerId },
+        select: { notes: true, diagnosisTitle: true },
+      })
+    ).toEqual({ notes: "nota", diagnosisTitle: "Cervicalgia" });
 
     const own = await createPatient(newPatient());
     if (!own.ok) throw new Error(own.error);
@@ -214,7 +222,10 @@ describe.skipIf(!RUN)("P0-S07sp · Secretaria en pacientes", () => {
     if (!k.ok) throw new Error(k.error);
     const krow = await db.patient.findUniqueOrThrow({ where: { id: k.data.id } });
     expect(krow.assignedPractitionerId).toBe(kine.practitionerId);
-    expect(krow.diagnosisTitle).toBe("Esguince");
+    expect(
+      (await db.patientClinicalSummary.findFirst({ where: { patientId: k.data.id, authorPractitionerId: kine.practitionerId } }))
+        ?.diagnosisTitle
+    ).toBe("Esguince");
   });
 
   it("PRACTITIONER no regala la ficha: assignTo ajeno se ignora (re-asignar es de OWNER/ADMIN)", async () => {
@@ -282,12 +293,15 @@ describe.skipIf(!RUN)("P0-S07sp · Secretaria en pacientes", () => {
     // PL-A (plan §20.5.9): abrir el perfil ya no audita (lectura de PHI).
     expect(await db.auditEvent.count({ where: { tenantId: A.tenantId, entityId: p } })).toBe(0);
 
-    // Controles: OWNER full (con notas); un PRACTITIONER sin acceso en un
+    // Controles: OWNER full; un PRACTITIONER sin acceso en un
     // tenant sin "Consultorio común" sigue en básico (ver test de abajo).
+    // BC2 · [HCR-R-PAT] (R22, C-HCR1): `full` = DATOS. Las notas viejas de `Patient` están congeladas (M32): el core
+    // `full` trae el resumen PROPIO de quien mira («Mi diagnóstico»), nunca esas columnas.
     asUser(A.userId);
     const full = await getPatientCore(p);
     expect(full?.access).toBe("full");
-    expect(full).toHaveProperty("notes", "Nota clínica privada");
+    expect(full).toHaveProperty("notes", null);
+    expect(JSON.stringify(full)).not.toContain("Nota clínica privada");
   });
 
   it("turnos y cobro para admin: title/description/notes redactados; EVA sigue cerrada", async () => {
@@ -333,11 +347,16 @@ describe.skipIf(!RUN)("P0-S07sp · Secretaria en pacientes", () => {
     }
     expect(await getPatientBillableCount(p)).toBe(1);
 
-    // Control: OWNER (full + clinical.read) ve los campos.
+    // Control: el profesional DEL TURNO (full + clinical.read) ve los campos. BC2 · [HCR-R-PAT] (R31, C-HCR9): el texto
+    // de un turno con paciente es de su profesional; el Titular, con `full` de datos, ya no lo ve.
+    asUser(kine.userId);
+    const kineRows = await getPatientBookingsSummary(p, 5);
+    expect(kineRows[0]).toMatchObject({ title: "Lumbalgia", description: "Irradiada", notes: "Refiere dolor 8/10" });
+    expect((await getPatientBookingsAll(p)).rows[0].notes).toBe("Refiere dolor 8/10");
     asUser(A.userId);
     const ownerRows = await getPatientBookingsSummary(p, 5);
-    expect(ownerRows[0]).toMatchObject({ title: "Lumbalgia", description: "Irradiada", notes: "Refiere dolor 8/10" });
-    expect((await getPatientBookingsAll(p)).rows[0].notes).toBe("Refiere dolor 8/10");
+    expect(ownerRows[0]).toMatchObject({ title: null, description: null, notes: null });
+    expect((await getPatientBookingsAll(p)).rows[0].notes).toBeNull();
   });
 
   it("control: PRACTITIONER básico (tenant sin Consultorio común) sigue sin turnos ni core admin", async () => {

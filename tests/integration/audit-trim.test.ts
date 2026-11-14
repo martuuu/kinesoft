@@ -128,17 +128,24 @@ describe.skipIf(!RUN)("[PL-A] recorte de auditoría", () => {
     expect((await auditsOf(p)).map((e) => e.action)).toEqual(["patient.copago.update"]);
   });
 
-  it("[PL-A] compartir paciente: audit en la tx (si el audit falla, no se comparte)", async () => {
+  // BC2 · [HCR-R-PAT] (R44, PA-9, C-HCR5): «Compartir mi HC con…» escribe un grant AUTHOR (no `PatientShare`, congelada
+  // desde M32) y audita `hc.grant` (entity Patient, solo ids) en la misma tx. La action ahora responde `ok:false` con el
+  // copy genérico en vez de tirar: lo que importa sigue igual, si el audit falla no queda el grant.
+  it("[PL-A][HCR-R-PAT] compartir paciente: audit en la tx (si el audit falla, no se comparte)", async () => {
     asUser(A.userId);
     const other = await addPractitioner(db, A, "PRACTITIONER");
     const p = await addPatient(db, A);
-    await expect(
-      withFailingAudit(p, () => setPatientShares({ patientId: p, practitionerIds: [other.practitionerId] }))
-    ).rejects.toThrow();
-    expect(await db.patientShare.count({ where: { patientId: p } })).toBe(0);
+    const failed = await withFailingAudit(p, () => setPatientShares({ patientId: p, practitionerIds: [other.practitionerId] }));
+    expect(failed.ok).toBe(false);
+    expect(await db.clinicalAccessGrant.count({ where: { patientId: p } })).toBe(0);
     expect((await setPatientShares({ patientId: p, practitionerIds: [other.practitionerId] })).ok).toBe(true);
-    expect(await db.patientShare.count({ where: { patientId: p } })).toBe(1);
-    expect((await auditsOf(p)).map((e) => e.action)).toEqual(["patient.share.update"]);
+    expect(
+      await db.clinicalAccessGrant.count({
+        where: { patientId: p, scope: "AUTHOR", authorPractitionerId: A.practitionerId, granteePractitionerId: other.practitionerId, revokedAt: null },
+      })
+    ).toBe(1);
+    expect(await db.patientShare.count({ where: { patientId: p } })).toBe(0);
+    expect((await auditsOf(p)).map((e) => e.action)).toEqual(["hc.grant"]);
   });
 
   it("[PL-A] borrar turno: audit en la tx (si el audit falla, el turno sigue)", async () => {

@@ -19,6 +19,10 @@ vi.mock("@/lib/rls", () => ({
 }));
 vi.mock("@/lib/visibility", () => ({ bulkPatientAccess: async () => new Map() }));
 vi.mock("@/lib/agenda-plan-projection-internal", () => ({ loadAgendaPlanProjection: async () => new Map() }));
+// BC2 (C-HCR9, R-AG): el export pasa por el resolver único; acá no hay paciente (guests): scope vacío, sin base.
+vi.mock("@/lib/clinical-visibility-internal", () => ({
+  loadClinicalScope: async () => ({ tenantId: "t1", viewerUserId: "u1", viewerPractitionerId: null, canRead: false, modules: new Set(), patients: new Map() }),
+}));
 
 const unfold = (s: string) => s.replace(/\r\n[ \t]/g, "");
 /** Valor de la propiedad `name` del evento con ese UID (el export trae varios VEVENT). */

@@ -9,6 +9,12 @@ import "server-only";
  * Contrato: nunca tira y nunca tarda más de `DELIVERY_TIMEOUT_MS`. Corre DESPUÉS del commit de compartir: el documento
  * ya existe y el paciente ya lo ve en su portal; un Resend caído o lento no puede convertir eso en un error ni dejar la
  * action colgada (la UI muestra `emailFailed` y listo).
+ *
+ * BC2 (HC por registro, C-HCR8, sesión R-EXP): «el envío = solo lo visible para quien lo pide». `deliverPatientDocument`
+ * recibe el scope de quien compartió (`viewer`, el que cargó el gate de compartir) y no manda nada de un documento cuya
+ * raíz ese actor no ve (`documentVisibleTo`, la misma regla del registro, C-HCR2): defensa en profundidad sobre el
+ * chequeo de autoría de `lib/patient-documents.ts`, sin sentencias nuevas (va en el `select` que ya se hacía). Los
+ * drenados de la cola de WhatsApp (`prepareWhatsAppDocument`, sin actor) mandan lo que ya se validó al encolar.
  */
 import "@/lib/email/log";
 import { sendEmail } from "@/lib/email";
@@ -16,6 +22,8 @@ import { portalDocumentEmail, portalDocumentRevokedEmail } from "@/lib/email/tem
 import { env } from "@/lib/env";
 import { HC_PDF_MAX_BYTES } from "@/lib/hc-pdf/render-internal";
 import { logger } from "@/lib/logger";
+import { clinicalVisible } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { PATIENT_DOCUMENTS_BUCKET, patientDocumentPdfKey, sha256OfBytes } from "@/lib/patient-documents-internal";
 import type { DocumentDeliveryChannel, DocumentDeliveryOutcome } from "@/lib/patient-documents-types";
 import { rateLimit } from "@/lib/rate-limit";
@@ -27,10 +35,23 @@ export type { DocumentDeliveryChannel, DocumentDeliveryOutcome } from "@/lib/pat
 /** Tope del aviso (§24.5: «≤5 s, nunca tira ni bloquea»). Pasado el tope se responde `failed`; el envío puede seguir. */
 export const DELIVERY_TIMEOUT_MS = 5_000;
 
+/**
+ * C-HCR2/C-HCR8 · ¿El documento (siempre de una RAÍZ, trigger de M14) es visible para quien pide el envío? Hereda de la
+ * raíz: autor = yo, AUTHOR/CUSTODY del autor hacia mí o grant NOTE. Puro (ids del `select`, nunca contenido).
+ */
+export function documentVisibleTo(
+  viewer: ClinicalScope,
+  doc: { patientId: string; noteId: string; note: { authorPractitionerId: string } },
+): boolean {
+  return clinicalVisible(viewer, { kind: "note", patientId: doc.patientId, rootId: doc.noteId, rootAuthorPractitionerId: doc.note.authorPractitionerId });
+}
+
 export async function deliverPatientDocument(input: {
   tenantId: string;
   documentId: string;
   actorUserId: string;
+  /** BC2 (C-HCR8): scope de quien pide el envío (el de su gate de compartir); sin la raíz visible no sale nada. */
+  viewer: ClinicalScope;
   channel: DocumentDeliveryChannel;
   replaced: boolean;
   /** WA-S6: la clave de idempotencia del compartir (arma `doc:<documentId>:<key>` en la cola). Solo canal whatsapp. */
@@ -74,16 +95,29 @@ export async function deliverPatientDocument(input: {
  * WA-S6. Import dinámico: `lib/whatsapp/document-internal.ts` importa de este módulo (`loadPatientDocumentPdfForDelivery`,
  * el cupo por paciente); así no hay ciclo estático y el canal mail no carga la cola de WhatsApp.
  */
-async function deliverWhatsApp(input: { tenantId: string; documentId: string; actorUserId: string; shareKey?: string }): Promise<DocumentDeliveryOutcome> {
+async function deliverWhatsApp(input: {
+  tenantId: string;
+  documentId: string;
+  actorUserId: string;
+  viewer: ClinicalScope;
+  shareKey?: string;
+}): Promise<DocumentDeliveryOutcome> {
   if (!input.shareKey) return { channel: "whatsapp", status: "skipped" };
   const { deliverDocumentWhatsApp } = await import("@/lib/whatsapp/document-internal");
-  return deliverDocumentWhatsApp({ tenantId: input.tenantId, documentId: input.documentId, shareKey: input.shareKey, actorUserId: input.actorUserId });
+  return deliverDocumentWhatsApp({
+    tenantId: input.tenantId,
+    documentId: input.documentId,
+    shareKey: input.shareKey,
+    actorUserId: input.actorUserId,
+    viewer: input.viewer,
+  });
 }
 
 async function deliverEmail(input: {
   tenantId: string;
   documentId: string;
   actorUserId: string;
+  viewer: ClinicalScope;
   replaced: boolean;
 }): Promise<DocumentDeliveryOutcome> {
   const channel = "email" as const;
@@ -93,6 +127,9 @@ async function deliverEmail(input: {
       where: { id: input.documentId, tenantId: input.tenantId },
       select: {
         revokedAt: true,
+        patientId: true,
+        noteId: true,
+        note: { select: { authorPractitionerId: true } },
         patient: { select: { userId: true, user: { select: { email: true, disabledAt: true } } } },
         tenant: { select: { name: true, slug: true, publicEmail: true } },
       },
@@ -100,6 +137,8 @@ async function deliverEmail(input: {
   );
   // Revocado entre el commit y el aviso (o un id que no es de este consultorio): no se avisa de algo que no está.
   if (!doc || doc.revokedAt) return { channel, status: "skipped" };
+  // BC2 (C-HCR8): nunca un aviso de un documento que quien lo pide no ve.
+  if (!documentVisibleTo(input.viewer, doc)) return { channel, status: "skipped" };
   // §24.5: solo al email VERIFICADO de la cuenta del portal vinculada. `Patient.userId` lo escribe únicamente
   // `/portal/vincular` con una sesión de email confirmado (ES4 S24v), así que el email de esa cuenta es el verificado.
   // Nunca `Patient.email`: lo carga el consultorio a mano y puede ser de otra persona (un familiar, un typo).

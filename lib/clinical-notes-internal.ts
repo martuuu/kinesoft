@@ -10,6 +10,9 @@ import type { DbClient } from "@/lib/rls";
 import type { Actor } from "@/lib/session";
 import { modulesFor } from "@/lib/tenant-modules";
 import { patientAccessFor, type AccessLevel } from "@/lib/visibility";
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import { clinicalVisible, emptyClinicalScope } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 
 /**
  * EV2 (C-EV2-3) · Núcleo server-only de evoluciones: el gate único y la proyección de la nota. Lo usan las escrituras
@@ -20,13 +23,36 @@ import { patientAccessFor, type AccessLevel } from "@/lib/visibility";
 
 export type ClinicalNoteGate = {
   access: AccessLevel;
+  /** Puerta POR PACIENTE (`clinical.read` + `full` de datos). Qué ficha se ve la decide `scope` (C-HCR2). */
   canRead: boolean;
+  /** Escribir HC PROPIA (C-HCR1). Sobre lo ajeno deciden `amendDecision`/`voidDecision` con `custodyAuthorIds`. */
   canWrite: boolean;
-  /** OWNER con `clinical` (EV2-D15). El ADMIN nunca (§20.17). */
-  isClinicalOwner: boolean;
+  /**
+   * BC2 (C-HCR3, AUDIT §5.54 enmendado: «el gate devuelve también el scope»). El scope del resolver ÚNICO sobre ESTE
+   * paciente, cargado en la MISMA tx (1 sentencia; 0 si `!canRead`). Todo lector de fichas filtra con él: autor,
+   * custodia, atajo AUTHOR, grant NOTE de la raíz o equipo del plan. Ni el rol ni `sharedPatientView` suman.
+   */
+  scope: ClinicalScope;
+  /**
+   * CUSTODY(autor → actor) vivos sobre el paciente (`scope.patients.get(id).custodyOf`): anular/enmendar lo ajeno es
+   * solo del autor o su custodio (EV2-D15 enmendada, PA-4). Reemplaza al viejo `isClinicalOwner` (el Titular ya no).
+   */
+  custodyAuthorIds: ReadonlySet<string>;
 };
 
-const CLOSED_GATE: ClinicalNoteGate = { access: "none", canRead: false, canWrite: false, isClinicalOwner: false };
+const NO_AUTHORS: ReadonlySet<string> = new Set();
+
+function closedGate(actor: Actor, access: AccessLevel): ClinicalNoteGate {
+  // Scope vacío SIN ir a la base: `canRead: false` cierra todos los fragmentos (FALSE / `id IN []`).
+  const scope = emptyClinicalScope({
+    tenantId: actor.tenantId,
+    viewerUserId: actor.userId,
+    viewerPractitionerId: null,
+    canRead: false,
+    modules: modulesFor(actor.entitlements),
+  });
+  return { access, canRead: false, canWrite: false, scope, custodyAuthorIds: NO_AUTHORS };
+}
 
 /**
  * Gate único: módulo `evoluciones` (`modulesFor(actor.entitlements)`), caps de `capabilitiesForActor(actor)` (0
@@ -34,23 +60,44 @@ const CLOSED_GATE: ClinicalNoteGate = { access: "none", canRead: false, canWrite
  * Paciente de otro consultorio → access "none" → todo false.
  *
  * Sin el módulo no se toca la base (mismo orden que los gates de Planes, lib/plan-authz-internal.ts): todo cerrado y
- * access "none". `isClinicalOwner` exige además poder leer: un Titular sin acceso `full` a ESTE paciente no anula.
+ * access "none". BC2 (C-HCR1/C-HCR3): `canRead` abre la HC del PACIENTE (los datos), no la de otros autores: con
+ * `canRead` se carga el scope del resolver (+1 sentencia por request, el presupuesto de C-HCR3) y cada lector filtra
+ * sus fichas con él. Sin `canRead` no se consulta (un no lector nunca paga la sentencia ni ve nada).
  */
 export async function clinicalNoteGateInTx(tx: DbClient, actor: Actor, patientId: string): Promise<ClinicalNoteGate> {
-  if (!modulesFor(actor.entitlements).has("evoluciones")) return CLOSED_GATE;
+  if (!modulesFor(actor.entitlements).has("evoluciones")) return closedGate(actor, "none");
   const [caps, access] = await Promise.all([capabilitiesForActor(actor), patientAccessFor(actor, patientId, tx)]);
   const canRead = canReadClinicalNotes(caps, access);
+  if (!canRead) return closedGate(actor, access);
+  const scope = await loadClinicalScope(tx, actor, [patientId]);
   return {
     access,
     canRead,
     canWrite: canWriteClinicalNotes(caps, access, actor.practitionerId),
-    // Titular = `account.manage` (el principal y el co-titular; SUPPORT_CAPS nunca `account.*`), sin comparar el rol
-    // (guard PL-1b). CT-INT (CF3b, H3): era `account.owner`, que desde CT-K1 es SOLO el principal; anular/corregir
-    // evoluciones ajenas (EV2-D15, «el Titular clínico») es de las funciones que comparte con el co-titular.
-    // Clínico = `canRead`: `clinical.read` sale de `isClinicalMember`, que deja afuera al ADMIN (nunca atiende,
-    // §20.17) y al Titular que no atiende.
-    isClinicalOwner: canRead && caps.has("account.manage"),
+    scope,
+    custodyAuthorIds: scope.patients.get(patientId)?.custodyOf ?? NO_AUTHORS,
   };
+}
+
+/** Lo mínimo de una nota para decidir si se ve (C-HCR2): ids, nunca contenido. */
+export type NoteVisibilityRow = { id: string; patientId: string; authorPractitionerId: string; amendsNoteId: string | null };
+
+/**
+ * ¿El actor ve ESTA nota? (C-HCR2: la enmienda hereda de su raíz). Raíz → regla pura sobre el scope (0 sentencias);
+ * enmienda → 1 sentencia para el autor de su raíz (solo ids). Lo usan las lecturas puntuales (historial) y las
+ * escrituras sobre una nota existente (editar, enmendar, anular): una nota que no se ve responde como «no podés»
+ * (copy único, no revela si está anulada ni de quién es).
+ */
+export async function noteVisibleInTx(tx: DbClient, scope: ClinicalScope, tenantId: string, n: NoteVisibilityRow): Promise<boolean> {
+  if (!scope.canRead) return false;
+  if (n.amendsNoteId === null) {
+    return clinicalVisible(scope, { kind: "note", patientId: n.patientId, rootId: n.id, rootAuthorPractitionerId: n.authorPractitionerId });
+  }
+  const root = await tx.clinicalNote.findFirst({
+    where: { id: n.amendsNoteId, tenantId, patientId: n.patientId },
+    select: { id: true, authorPractitionerId: true },
+  });
+  return root !== null && clinicalVisible(scope, { kind: "note", patientId: n.patientId, rootId: root.id, rootAuthorPractitionerId: root.authorPractitionerId });
 }
 
 /** `select` único de la nota + proyección mínima del turno (escalares + booking.service.name). Sin `idempotencyKey`. */
@@ -99,12 +146,18 @@ function toImportSourceDTO(raw: Prisma.JsonValue | null): ImportSourceDTO | null
 }
 
 /**
+ * Proyección de permisos (BC2): `custodyAuthorIds` = los autores de los que el actor es custodio sobre el paciente
+ * (`gate.custodyAuthorIds`); el viejo `isClinicalOwner` ya no existe (EV2-D15 enmendada, decisión 7).
+ */
+export type NoteDtoCtx = { actorUserId: string; custodyAuthorIds: ReadonlySet<string> | null; canWrite: boolean; now: Date };
+
+/**
  * `bodyDoc` y `diagnoses` se guardan YA re-armados por el server (`validateHcDoc`, `resolveDiagnosesInTx`) y la base
  * los acota con CHECK (M14): acá solo se tipan, no se re-validan en cada lectura (la timeline lee hasta 50 por página).
  */
 export function toClinicalNoteDTO(
   row: ClinicalNoteSelected,
-  ctx: { actorUserId: string; isClinicalOwner: boolean; canWrite: boolean; now: Date }
+  ctx: NoteDtoCtx
 ): ClinicalNoteDTO {
   // El CHECK de anulación es todo o nada; igual se exige el trío para no inventar un `voided` a medias.
   const voided =
@@ -134,8 +187,15 @@ export function toClinicalNoteDTO(
         }
       : null,
     permissions: permissionsFor(
-      { authorUserId: row.authorUserId, createdAt: row.createdAt, voidedAt: row.voidedAt, amendsNoteId: row.amendsNoteId },
-      ctx
+      {
+        authorUserId: row.authorUserId,
+        // BC2 (C-HCR7): la custodia va de profesional a profesional.
+        authorPractitionerId: row.authorPractitionerId,
+        createdAt: row.createdAt,
+        voidedAt: row.voidedAt,
+        amendsNoteId: row.amendsNoteId,
+      },
+      { actorUserId: ctx.actorUserId, custodyAuthorIds: ctx.custodyAuthorIds, canWrite: ctx.canWrite, now: ctx.now }
     ),
     bodyDoc: (row.bodyDoc as HcDoc | null) ?? null,
     diagnoses: Array.isArray(row.diagnoses) ? (row.diagnoses as unknown as DiagnosisSnapshot[]) : [],

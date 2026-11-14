@@ -4,18 +4,25 @@ import type { Prisma } from "@prisma/client";
 import type { DbClient } from "@/lib/rls";
 import type { Capability, PatientAccessLevel } from "@/lib/capabilities";
 import { canSeePlanAuthorization, planTitleFor } from "@/lib/plan-authz-internal";
-import { planBalance, type PlanPricing } from "@/lib/plan-pricing";
-import { planMoneyByProgramInTx, planMoneyOf, type PlanMoney } from "@/lib/plan-payments-internal";
 import { isLinkedProgram, planSessionOrdinals } from "@/lib/plan-display";
 import { dbDateToDayKey } from "@/lib/availability/day";
 import { toARDateKey } from "@/lib/datetime-ar";
 import type { PlanScheduleV1 } from "@/lib/plans-types";
+import { clinicalVisible, isPlanTeam, nullIfHidden, sessionClinicalVisible } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
+import { PLAN_READ_COPY } from "@/lib/plans-read-types";
+import { PLAN_READ_SELECT, balanceOf, loadPlansInTx, type RawPlan } from "@/lib/plans-read-load-internal";
+// BC2 W2 (W2-REV-1): la carga y el saldo viven en un archivo sin el resolver (el portal los usa y no puede alcanzar
+// `lib/clinical-*`, [FC-1e]); se re-exportan acá para que el resto de los callers no cambie.
+export { PLAN_READ_SELECT, balanceOf, loadPlansInTx, type RawPlan };
 import type {
   PlanAuthorizationDTO,
   PlanBalanceDTO,
   PlanDetailDTO,
+  PatientPlanBalances,
   PlanDTO,
   PlanHeaderDTO,
+  PlanReadResult,
   PlanReadLevel,
   PlanSessionDTO,
   PlanSessionState,
@@ -36,6 +43,16 @@ import type {
  * LECTURA (`planReadLevel`) es la regla de §5 "Lecturas" y vive acá porque
  * P2-C1 no la publicó como función; está escrita con los mismos predicados
  * positivos (`=== 'full'`) para no abrirle nada al nivel `admin` de PD-13.
+ *
+ * BC2 · R-PLAN (W2, C-HCR6 + D-HCR-5). Un plan tiene dos partes:
+ *   - OPERATIVA (sesiones, fechas, título, cantidad de ejercicios, cuota, saldo, autorización): la ve un profesional
+ *     con DATOS `full` del paciente (C-HCR1) y, además, el EQUIPO del plan y quien tenga un turno del plan aunque su
+ *     acceso al paciente sea `basic` (`planAccessFor`). El título es operativo para los profesionales y sigue oculto
+ *     para los no clínicos (`planTitleFor`, D-HCR-5).
+ *   - CLÍNICA (`TreatmentProgram.notes`, `Session.notes`): solo con el scope del resolver único (C-HCR3):
+ *     equipo = responsable (o el a cargo si el plan es legacy) ∪ grants `PLAN` ∪ custodio, más quien lee por el
+ *     `AUTHOR` del responsable; el suplente ve solo las sesiones que escribió. Se nulifica ACÁ, en el server. Sin scope
+ *     (un caller que todavía no lo pasa) lo clínico sale `null`: el lado seguro.
  */
 
 // ─── Nivel de lectura (§5 "Lecturas") ────────────────────────────────────────
@@ -67,114 +84,108 @@ export function canReadAnyPlan(caps: ReadonlySet<Capability>): boolean {
 
 // ─── Query ───────────────────────────────────────────────────────────────────
 
-/** Estados que liberan la sesión (I2, C4): todo lo demás la ocupa. */
-const INACTIVE_FOR_SESSION = ["CANCELLED", "NO_SHOW"] as const;
-
-/**
- * Lo que se lee de cada plan. Trae columnas clínicas (título, notas) porque
- * el nivel se decide por fila después; la proyección (abajo) es la que decide
- * qué sale. Nada de esto viaja al cliente sin pasar por `project*`.
- */
-export const PLAN_READ_SELECT = {
-  id: true,
-  patientId: true,
-  title: true,
-  notes: true,
-  status: true,
-  discipline: true,
-  practitionerId: true,
-  serviceId: true,
-  locationId: true,
-  templateId: true,
-  durationMin: true,
-  schedule: true,
-  pricingMode: true,
-  pricePerSessionCents: true,
-  totalPriceCents: true,
-  archivedAt: true,
-  createdAt: true,
-  updatedAt: true,
-  patient: { select: { firstName: true, lastName: true } },
-  practitioner: { select: { user: { select: { fullName: true, email: true } } } },
-  service: { select: { name: true } },
-  // Todos los turnos del plan, en cualquier estado: el saldo (P7) cuenta los
-  // cancelados y ausentes cobrados, y R-LEGACY mira si hay alguno.
-  // D-CF5-14: `onlineDepositCents` (seña online efectiva, también la imputada) = cobrado de un turno no PAID. Columna
-  // del mismo SELECT de la relación: +0 sentencias.
-  bookings: { select: { status: true, paymentStatus: true, copagoCents: true, onlineDepositCents: true, insurerPaidAt: true } },
-  sessions: {
-    orderBy: { index: "asc" },
-    select: {
-      id: true,
-      index: true,
-      practitionerId: true,
-      scheduledFor: true,
-      completedAt: true,
-      archivedAt: true,
-      title: true,
-      notes: true,
-      priceCents: true,
-      _count: { select: { exercises: true } },
-      // Solo el turno ACTIVO (I2: a lo sumo uno). Es el criterio de
-      // `sessionWithoutActiveBookingWhere`; el test lo compara con el predicado.
-      bookings: {
-        where: { status: { notIn: [...INACTIVE_FOR_SESSION] } },
-        select: { id: true, scheduledFor: true, status: true, updatedAt: true },
-        orderBy: { scheduledFor: "asc" },
-      },
-    },
-  },
-  // La vigente (único parcial: a lo sumo una sin `supersededAt`).
-  authorizations: {
-    where: { supersededAt: null },
-    select: { id: true, code: true, authorizedSessions: true, startsOn: true, expiresOn: true },
-    take: 1,
-  },
-} satisfies Prisma.TreatmentProgramSelect;
-
-export type RawPlan = Prisma.TreatmentProgramGetPayload<{ select: typeof PLAN_READ_SELECT }> & {
-  /**
-   * PP M28 (diseño §2.6): plata de los pagos del plan (crédito sin aplicar y pagos en proceso). Solo viene si el caller
-   * lo pidió (`loadPlansInTx(…, { money: true })`); ausente = el saldo de antes de M28 (sin el crédito).
-   */
-  planMoney?: PlanMoney;
-};
-
-/**
- * Lee planes del tenant. `where` es un fragmento SIN tenantId: el `tenantId`
- * va acá a mano, dentro de un `AND`, porque en prod la conexión tiene
- * BYPASSRLS y es la única barrera (y un spread del caller podría pisarlo).
- *
- * PP M28 · `money: true` suma UNA sentencia por lote (`planMoneyByProgramInTx`, solo si hay planes) y deja el crédito
- * del plan en `planMoney`, que `balanceOf` suma a lo cobrado. Es opt-in a propósito: los techos de sentencias del
- * perfil y de `/planes` (`pf2-profile-budget`) son de otros dueños y se discuten antes de subir; sin la opción, el
- * saldo de un plan pagado por adelantado mostraría «pendiente» lo que ya está en el crédito (handoff de PLANPAY-a).
- */
-export async function loadPlansInTx(
-  tx: DbClient,
-  tenantId: string,
-  where: Prisma.TreatmentProgramWhereInput,
-  opts: { take?: number; money?: boolean } = {}
-): Promise<RawPlan[]> {
-  const plans: RawPlan[] = await tx.treatmentProgram.findMany({
-    where: { AND: [{ tenantId }, where] },
-    select: PLAN_READ_SELECT,
-    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-    ...(opts.take ? { take: opts.take } : {}),
-  });
-  if (!opts.money || plans.length === 0) return plans;
-  const money = await planMoneyByProgramInTx(tx, tenantId, plans.map((p) => p.id));
-  return plans.map((p) => ({ ...p, planMoney: planMoneyOf(money, p.id) }));
-}
-
 // ─── Proyección ──────────────────────────────────────────────────────────────
 
 export type ProjectCtx = {
   caps: ReadonlySet<Capability>;
+  /** Acceso EFECTIVO a este plan (`planAccessFor`): decide título y autorización. */
   access: PatientAccessLevel;
   level: PlanReadLevel;
   now: Date;
+  /**
+   * BC2 (C-HCR3/C-HCR6): scope del resolver para la parte CLÍNICA (notas del plan y de cada sesión). Ausente o `null`
+   * → lo clínico sale `null` (lado seguro: un caller que no lo pasa no abre HC ajena).
+   */
+  scope?: ClinicalScope | null;
 };
+
+// ─── Acceso por plan (BC2 · C-HCR6) ──────────────────────────────────────────
+
+/** Lo que `planAccessFor` mira de un plan (todo viene en `PLAN_READ_SELECT`: +0 sentencias). */
+export type PlanAccessRow = {
+  id: string;
+  patientId: string;
+  /** Turnos del plan (los de `PLAN_READ_SELECT`). Ausente = el caller ya lo resolvió en `bookedWithViewer`. */
+  bookings?: ReadonlyArray<{ practitionerId: string; status: string }>;
+  /** «Tengo un turno no cancelado del plan», contado por el caller en su propia sentencia (`getPlanHistory`). */
+  bookedWithViewer?: boolean;
+  sessions: ReadonlyArray<{ practitionerId: string; clinicalAuthorPractitionerId: string | null }>;
+};
+
+/**
+ * «Quien tenga un turno del plan» (C-HCR6): un turno NO cancelado del plan conmigo (NO_SHOW cuenta, como en C-HCR1),
+ * una sesión del plan a mi nombre o una sesión cuya parte clínica escribí (el suplente). Solo ids del plan ya leído.
+ */
+export function hasPlanTurn(p: PlanAccessRow, practitionerId: string | null): boolean {
+  if (!practitionerId) return false; // IAM-4a: nunca `null === null`
+  return (
+    p.bookedWithViewer === true ||
+    (p.bookings ?? []).some((b) => b.practitionerId === practitionerId && b.status !== "CANCELLED") ||
+    p.sessions.some((s) => s.practitionerId === practitionerId || s.clinicalAuthorPractitionerId === practitionerId)
+  );
+}
+
+/**
+ * Acceso EFECTIVO de un profesional a la parte OPERATIVA de un plan (C-HCR6): sus DATOS del paciente (C-HCR1) o, si son
+ * `basic`, `full` cuando es del EQUIPO del plan o tiene un turno del plan. Solo amplía a quien lee HC (`scope.canRead`:
+ * `clinical.read` + profesional; nunca Secretaria, Facturación, Titular sin agenda ni soporte, C-HCR10). `none`
+ * (paciente de otro consultorio) queda `none`. NO abre lo clínico: eso es `planNotesFor` / `sessionNotesFor`.
+ */
+export function planAccessFor(
+  scope: ClinicalScope | null | undefined,
+  p: PlanAccessRow,
+  access: PatientAccessLevel
+): PatientAccessLevel {
+  if (access === "none" || access === "full" || !scope?.canRead) return access;
+  if (isPlanTeam(scope, p.patientId, p.id) || hasPlanTurn(p, scope.viewerPractitionerId)) return "full";
+  return access;
+}
+
+/**
+ * Contexto de proyección de UN plan (nivel según el acceso efectivo), o `null` si el actor no lo lee. Lo usan
+ * `lib/plans-read.ts` y el perfil del paciente (`lib/patient-profile-loader.ts`, R-PAT) para no divergir.
+ */
+export function planProjectCtxFor(
+  v: { caps: ReadonlySet<Capability>; access: PatientAccessLevel; scope: ClinicalScope | null; now: Date },
+  p: PlanAccessRow
+): ProjectCtx | null {
+  const access = planAccessFor(v.scope, p, v.access);
+  const level = planReadLevel(v.caps, access);
+  return level ? { caps: v.caps, access, level, now: v.now, scope: v.scope } : null;
+}
+
+/**
+ * ¿Puede haber ALGÚN plan del paciente que el actor lea? Corta antes de cargar planes (mismo «forbidden» que antes)
+ * salvo que lea HC: ahí el equipo o un turno del plan pueden abrir un plan con acceso `basic`.
+ */
+export function mayReadPatientPlans(
+  caps: ReadonlySet<Capability>,
+  access: PatientAccessLevel,
+  scope: ClinicalScope | null
+): boolean {
+  if (access === "none") return false;
+  return planReadLevel(caps, access) !== null || !!scope?.canRead;
+}
+
+/** `TreatmentProgram.notes` (clínico, C-HCR6): equipo ∪ AUTHOR del responsable. Nunca en `admin`. */
+export function planNotesFor(p: Pick<RawPlan, "id" | "patientId" | "notes">, ctx: ProjectCtx): string | null {
+  const visible =
+    ctx.level === "full" && !!ctx.scope && clinicalVisible(ctx.scope, { kind: "planClinical", patientId: p.patientId, programId: p.id });
+  return nullIfHidden(visible, p.notes);
+}
+
+/** `Session.notes` (clínico, C-HCR6): lectores del plan ∪ autor clínico de la sesión (el suplente ve lo suyo). */
+function sessionNotesFor(
+  p: Pick<RawPlan, "id" | "patientId">,
+  s: { notes: string | null; clinicalAuthorPractitionerId: string | null },
+  ctx: ProjectCtx
+): string | null {
+  const visible =
+    ctx.level === "full" &&
+    !!ctx.scope &&
+    sessionClinicalVisible(ctx.scope, { patientId: p.patientId, programId: p.id, clinicalAuthorPractitionerId: s.clinicalAuthorPractitionerId });
+  return nullIfHidden(visible, s.notes);
+}
 
 type RawSession = RawPlan["sessions"][number];
 
@@ -203,40 +214,6 @@ export function sessionDayKey(scheduledFor: Date, linked: boolean): string {
     return scheduledFor.toISOString().slice(0, 10);
   }
   return toARDateKey(scheduledFor);
-}
-
-function pricingOf(p: Pick<RawPlan, "pricingMode" | "pricePerSessionCents" | "totalPriceCents">): PlanPricing {
-  if (p.pricingMode === "PER_SESSION" && p.pricePerSessionCents != null) {
-    return { mode: "PER_SESSION", pricePerSessionCents: p.pricePerSessionCents };
-  }
-  if (p.pricingMode === "PACKAGE" && p.totalPriceCents != null) {
-    return { mode: "PACKAGE", totalPriceCents: p.totalPriceCents };
-  }
-  return null;
-}
-
-/**
- * Saldo P7 con el `planBalance` puro (S16p, sin editarlo). `insurerPaidAt` NO
- * entra en "cobrado" (copago del paciente ≠ arancel de la OS: ver la decisión
- * en `PlanBalanceDTO`); se cuenta aparte.
- */
-export function balanceOf(p: RawPlan): PlanBalanceDTO {
-  const live = p.sessions.filter((s) => s.archivedAt == null);
-  const b = planBalance({
-    pricing: pricingOf(p),
-    sessions: live.map((s) => ({ priceCents: s.priceCents, completed: s.completedAt != null })),
-    bookings: p.bookings,
-    // S14r (08-oct): en un plan CANCELLED el pactado = devengado (no cuenta las
-    // sesiones canceladas que el paciente ya no va a hacer).
-    programStatus: p.status,
-    // PP M28 (§2.6, K-PAY-2): el crédito sin aplicar es plata cobrada del plan. Una sola vez: lo asignado ya está en el
-    // copago PAID o en `onlineDepositCents` de cada turno, y `planPaymentView` NO recibe este `planBalance` (lo arma
-    // ella con los mismos dos términos).
-    ...(p.planMoney
-      ? { planCreditCents: p.planMoney.creditCents, planChargesInProcessCents: p.planMoney.inProcessCents }
-      : {}),
-  });
-  return { ...b, insurerPaidBookings: p.bookings.filter((x) => x.insurerPaidAt != null).length };
 }
 
 /**
@@ -295,9 +272,10 @@ function sessionsOf(p: RawPlan, ctx: ProjectCtx, linked: boolean) {
       completedAt: s.completedAt,
       archivedAt: s.archivedAt,
       booking: b ? { id: b.id, scheduledFor: b.scheduledFor, status: b.status, updatedAt: b.updatedAt } : null,
-      // Título de la sesión: misma regla que el del plan (es clínico).
+      // Título de la sesión: misma regla que el del plan (operativo para los profesionales, D-HCR-5).
       title: planTitleFor(ctx.caps, ctx.access, s.title),
-      notes: full ? s.notes : null,
+      // BC2 (C-HCR6): clínico → resolver; el suplente ve lo que escribió, no las otras sesiones.
+      notes: sessionNotesFor(p, s, ctx),
       priceCents: full ? s.priceCents : null,
       exerciseCount: full ? s._count.exercises : null,
     };
@@ -345,7 +323,7 @@ export function projectPlan(p: RawPlan, ctx: ProjectCtx): PlanDTO {
   const { _sessions, ...header } = projectHeader(p, ctx);
   const dto: PlanDTO = {
     ...header,
-    notes: ctx.level === "full" ? p.notes : null,
+    notes: planNotesFor(p, ctx),
     pricingMode: p.pricingMode,
     balance: balanceOf(p),
     sessions: _sessions,
@@ -367,6 +345,45 @@ export function projectPlanDetail(p: RawPlan, ctx: ProjectCtx): PlanDetailDTO {
     templateId: p.templateId,
     pricePerSessionCents: p.pricePerSessionCents,
     totalPriceCents: p.totalPriceCents,
+  };
+}
+
+/**
+ * Planes + saldos de UN paciente, por plan (BC2, C-HCR6). Única proyección para `getPatientPlans`,
+ * `getPatientPlanBalances` y el perfil (`patientPlansAndBalancesInTx`, R-PAT): reciben las MISMAS filas y no pueden
+ * divergir (paridad de `pf2-profile-budget`).
+ *   - Cada plan sale con SU contexto (`planProjectCtxFor`): con acceso `basic`, solo los planes del equipo o con turno
+ *     del actor; lo clínico por el scope.
+ *   - `plans`: sin archivados salvo `includeArchived`. `balances`: todos (un plan cerrado puede seguir debiendo).
+ *   - «forbidden» igual que antes de BC2: sin nivel por el paciente y sin ningún plan que el actor lea.
+ */
+export function projectPatientPlansAndBalances(
+  all: readonly RawPlan[],
+  v: { caps: ReadonlySet<Capability>; access: PatientAccessLevel; scope: ClinicalScope | null; now: Date },
+  opts: { includeArchived?: boolean } = {}
+): { plans: PlanReadResult<PlanDTO[]>; balances: PlanReadResult<PatientPlanBalances> } {
+  const forbidden = { ok: false as const, error: PLAN_READ_COPY.forbidden };
+  if (!mayReadPatientPlans(v.caps, v.access, v.scope)) return { plans: forbidden, balances: forbidden };
+  const plans: PlanDTO[] = [];
+  const balances: PatientPlanBalances = {
+    plans: [],
+    totals: { pendingCents: 0, creditCents: 0, collectedCents: 0, inProcessCents: 0 },
+  };
+  for (const p of all) {
+    const ctx = planProjectCtxFor(v, p);
+    if (!ctx) continue; // un plan que no lee (otro equipo, acceso `basic`): ni DTO, ni saldo, ni título
+    if (opts.includeArchived || p.archivedAt == null) plans.push(projectPlan(p, ctx));
+    const balance = balanceOf(p);
+    balances.plans.push({ programId: p.id, discipline: p.discipline, status: p.status, title: planTitleFor(v.caps, ctx.access, p.title), balance });
+    balances.totals.pendingCents += balance.pendingCents;
+    balances.totals.creditCents += balance.creditCents;
+    balances.totals.collectedCents += balance.collectedCents;
+    balances.totals.inProcessCents += balance.inProcessCents;
+  }
+  const levelByPatient = planReadLevel(v.caps, v.access) !== null;
+  return {
+    plans: plans.length === 0 && !levelByPatient ? forbidden : { ok: true, data: plans },
+    balances: balances.plans.length === 0 && !levelByPatient ? forbidden : { ok: true, data: balances },
   };
 }
 

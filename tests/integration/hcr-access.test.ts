@@ -364,7 +364,8 @@ describe.skipIf(!RUN)("BC2 · K-VIS · C-HCR1 dos ejes (HCR-V1..14)", () => {
     __setHcrBookingDataAccessForTests(null);
     // W1-REV: tripwire. Entre W1 y el cierre de W2 la constante TIENE que estar apagada (los lectores todavía abren HC
     // con `full`). La da vuelta a `true` el integrador de W2 en el mismo cambio que prende la constante.
-    expect(HCR_BOOKING_DATA_ACCESS).toBe(false);
+    // INT-W2 (W1-REV): prendida al cerrar W2, en el mismo cambio que la constante.
+    expect(HCR_BOOKING_DATA_ACCESS).toBe(true);
     expect(hcrBookingDataAccessOn()).toBe(HCR_BOOKING_DATA_ACCESS);
     const expected = HCR_BOOKING_DATA_ACCESS ? "full" : "basic";
     expect(await levels(b, [p.future])).toEqual([expected]);

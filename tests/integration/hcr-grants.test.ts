@@ -63,6 +63,7 @@ import {
 } from "@/lib/clinical-grants";
 import { CLINICAL_GRANT_COPY as C } from "@/lib/clinical-grants-types";
 import { getPatientTimeline } from "@/lib/clinical-notes-read";
+import { __setHcrBookingDataAccessForTests } from "@/lib/visibility";
 import { voidClinicalNote } from "@/lib/clinical-notes";
 import { setStepUpCookie, STEP_UP_COOKIE, TWO_FACTOR_COOKIE } from "@/lib/two-factor-cookie";
 import { StepUpRequiredError, TwoFactorSetupRequiredError } from "@/lib/two-factor-step-up";
@@ -313,8 +314,25 @@ describe.skipIf(!RUN)("[HCR-G] [HCR-X] permisos de HC (K-GRANT)", () => {
     expect(rows[0]).toMatchObject({ scope: "AUTHOR", authorPractitionerId: k1.practitionerId, granteePractitionerId: k2.practitionerId, noteId: null, fileId: null, programId: null });
   });
 
-  // Depende de K-VIS (grant vivo → `full`) + K-SCOPE/R-HC (la timeline filtra por autor): lo da vuelta el integrador W2.
-  it.fails("[HCR-G5b] con el atajo, k2 ve en la timeline lo cargado y lo que venga de k1, y no lo de k3", async () => {
+  it("[HCR-G11] INT-W2 (HCR-R-PAT-H3, C-HCR1): un profesional sin acceso `full` al paciente no «comparte su HC» (vacía) con un colega: el grant le abriría los datos", async () => {
+    // Paciente a cargo de k1; k3 no tiene turno, grant ni nada sobre él (ampliación por turno apagada: dato `basic`).
+    const p = await addPatient(db, A, { assignedPractitionerId: k1.practitionerId });
+    __setHcrBookingDataAccessForTests(false);
+    try {
+      asUser(k3.userId);
+      const r = await shareAuthorClinicalRecord({ patientId: p, granteePractitionerIds: [k2.practitionerId] });
+      expect(r).toEqual({ ok: false, error: "No tenés acceso completo a este paciente." });
+      expect(await grantsOf(p)).toHaveLength(0);
+      // Control: el a cargo (datos `full`) sí comparte la suya.
+      asUser(k1.userId);
+      expect(await shareAuthorClinicalRecord({ patientId: p, granteePractitionerIds: [k2.practitionerId] })).toMatchObject({ ok: true, data: { created: 1 } });
+    } finally {
+      __setHcrBookingDataAccessForTests(null);
+    }
+  });
+
+  // Depende de K-VIS (grant vivo → `full`) + K-SCOPE/R-HC (la timeline filtra por autor). Dado vuelta por R-HC (W2).
+  it("[HCR-G5b] con el atajo, k2 ve en la timeline lo cargado y lo que venga de k1, y no lo de k3", async () => {
     const p = await addPatient(db, A, { assignedPractitionerId: k1.practitionerId });
     const before = await insertNote({ author: k1, patientId: p });
     await insertNote({ author: k3, patientId: p });
@@ -663,8 +681,9 @@ describe.skipIf(!RUN)("[HCR-G] [HCR-X] permisos de HC (K-GRANT)", () => {
     expect(await shareClinicalRecord({ kind: "NOTE", recordId: note, granteePractitionerIds: [k2.practitionerId] })).toEqual({ ok: false, error: C.notAuthor });
   });
 
-  // Depende de K-VIS (custodia → `full`), K-CAP (anular ajena = custodio, EV2-D15 enmendado) y R-HC: integrador W2.
-  it.fails("[HCR-X4b] el custodio ve y anula la ficha del que se fue", async () => {
+  // Depende de K-VIS (custodia → `full`), K-CAP (anular ajena = custodio, EV2-D15 enmendado) y R-HC (el gate pasa
+  // `custodyAuthorIds` del scope a `voidDecision`). Dado vuelta por R-HC (W2).
+  it("[HCR-X4b] el custodio ve y anula la ficha del que se fue", async () => {
     const d = await addPractitioner(db, A);
     const p = await addPatient(db, A, { assignedPractitionerId: k1.practitionerId });
     const note = await insertNote({ author: d, patientId: p });

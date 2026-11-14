@@ -1,6 +1,12 @@
 /**
  * Export completo del consultorio (BO5-C, plan §19.5; BO-D4): las queries y el stream.
  *
+ * BC2 (HC por registro, C-HCR8, AUDIT §5.50 ampliado): es la ÚNICA salida que trae TODA la HC (de todos los autores),
+ * más los permisos (`clinicalAccessGrants`), los resúmenes por autor (`patientClinicalSummaries`), las indicaciones de
+ * ejercicios (`patientExerciseShares`, D-HCR-6) y las confirmaciones del suplente (columnas `clinical*` de `sessions`).
+ * Por eso NO pasa por el resolver de visibilidad (el Titular sin agenda lo baja igual: decisión 7) y la puerta es la de
+ * siempre: Titular o co-titular, 2FA no pendiente, rate limit, soporte nunca (`app/api/consultorio/export/route.ts`).
+ *
  * `server-only` y SIN `"use server"`: la ÚNICA puerta es `app/api/consultorio/export/route.ts` (OWNER, rate limit,
  * 403 a soporte). Como export de un archivo de actions sería un RPC que saltea todo eso (mismo hallazgo que
  * `exportPatientsCsv` en la revisión A2).
@@ -151,6 +157,14 @@ const PAGE: Record<ExportEntity, (tx: Tx, tenantId: string, args: PageArgs, sinc
     tx.condition.findMany({ where: { tenantId }, select: selectOf("customConditions"), ...a }).then(asRows),
   patientFiles: (tx, tenantId, a) =>
     tx.patientFile.findMany({ where: { tenantId }, select: selectOf("patientFiles"), ...a }).then(asRows),
+  // BC2 M32 (C-HCR8): TODOS los permisos y resúmenes, sin pasar por el resolver a propósito (este export es la única
+  // salida de la HC completa: `HCR_READ_ALLOWLIST` del ratchet, R16). Las dos tablas tienen `tenantId` propio.
+  clinicalAccessGrants: (tx, tenantId, a) =>
+    tx.clinicalAccessGrant.findMany({ where: { tenantId }, select: selectOf("clinicalAccessGrants"), ...a }).then(asRows),
+  patientClinicalSummaries: (tx, tenantId, a) =>
+    tx.patientClinicalSummary.findMany({ where: { tenantId }, select: selectOf("patientClinicalSummaries"), ...a }).then(asRows),
+  patientExerciseShares: (tx, tenantId, a) =>
+    tx.patientExerciseShare.findMany({ where: { tenantId }, select: selectOf("patientExerciseShares"), ...a }).then(asRows),
   supportSessions: (tx, tenantId, a) =>
     tx.supportSession.findMany({ where: { tenantId }, select: selectOf("supportSessions"), ...a }).then(asRows),
   auditEvents: (tx, tenantId, a, since) =>

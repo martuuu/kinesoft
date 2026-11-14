@@ -32,6 +32,15 @@
  *     `patient.exerciseShare.link.{create,rotate,disable}` con ids: el código nunca va al audit ni a un log.
  *   - WhatsApp (`getExerciseShareWhatsApp`): asegura el link y arma `wa.me` con el celular de `getPatientShareContact`.
  *   Mismo gate que compartir para todo (acceso `full` + módulo, D-PP-19).
+ *
+ * BC2 · R-PAT (R41, D-HCR-6, PA-3, C-HCR2/C-HCR5): del lado del EQUIPO un ejercicio compartido es CLÍNICO y tiene
+ * autor = quien lo compartió (`sharedByUserId` → su profesional en este consultorio; sin columna nueva, PA-3). `full`
+ * pasa a ser DATOS (C-HCR1): ya no alcanza para ver la prescripción de otro profesional.
+ *   - Listar: solo los que el resolver deja ver (los propios, los de un autor que le compartió su HC o del que es
+ *     custodio): `exerciseShareVisibleWhere` (+1 sentencia, el scope).
+ *   - Corregir, quitar y manejar el link: solo el AUTOR o su custodio (como enmendar/anular una ficha, PA-4); con el
+ *     atajo AUTHOR solo se lee. Uno que no ve → «no lo encontramos» (no confirma que existe).
+ *   - El PORTAL y el link público no cambian (C-HCR10, P3/P5).
  */
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
@@ -42,6 +51,8 @@ import { auditInTx } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { readOnlyFailure } from "@/lib/read-only-result";
 import { gatingForActor, assignableExerciseWhere } from "@/lib/plan-gating";
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import { clinicalVisible, exerciseShareVisibleWhere, isCustodianOf } from "@/lib/clinical-visibility-logic";
 import { modulesFor, moduleDeniedCopy } from "@/lib/tenant-modules";
 import { rateLimit, rateLimitedMessage } from "@/lib/rate-limit";
 import { env } from "@/lib/env";
@@ -90,6 +101,7 @@ const COPY = {
   shareNotFound: "No encontramos ese ejercicio compartido. Actualizá la página.",
   stale: "La indicación cambió mientras la editabas. Actualizá la página para ver la versión actual.",
   linkArchived: "Ese ejercicio está archivado: no se puede compartir por link.",
+  notAuthor: "Solo quien lo compartió (o quien recibió su historia clínica) puede cambiarlo.",
 } as const;
 
 type Fail = { ok: false; error: string };
@@ -106,6 +118,29 @@ async function shareAccessError(actor: Actor, patientId: string, tx: Parameters<
   if (accessLevel === "none") return COPY.patientNotFound;
   if (!canShareExercises({ accessLevel, modules: modulesFor(actor.entitlements) })) return COPY.forbidden;
   return null;
+}
+
+/**
+ * BC2 (D-HCR-6, C-HCR5): ¿quien llama puede CAMBIAR este compartido (corregir, quitar, link)? El autor (quien lo
+ * compartió) o su custodio (C-HCR7). Uno que el resolver no deja ver → «no lo encontramos» (no se confirma que existe);
+ * uno que ve por el atajo AUTHOR → solo lectura. +1 sentencia (el scope) y +1 solo si no es el autor (su profesional).
+ * `null` = puede seguir. Va DESPUÉS de `shareAccessError` (datos `full` + módulo).
+ */
+async function shareWriteError(
+  actor: Actor,
+  share: { patientId: string; sharedByUserId: string },
+  tx: Prisma.TransactionClient
+): Promise<string | null> {
+  const scope = await loadClinicalScope(tx, actor, [share.patientId]);
+  if (!clinicalVisible(scope, { kind: "exerciseShare", patientId: share.patientId, sharedByUserId: share.sharedByUserId })) {
+    return COPY.shareNotFound;
+  }
+  if (share.sharedByUserId === actor.userId) return null;
+  const author = await tx.practitioner.findFirst({
+    where: { tenantId: actor.tenantId, userId: share.sharedByUserId },
+    select: { id: true },
+  });
+  return author && isCustodianOf(scope, share.patientId, author.id) ? null : COPY.notAuthor;
 }
 
 /** Error inesperado: log sin el mensaje (puede traer valores de la prescripción) y copy genérico. */
@@ -237,11 +272,13 @@ export async function updateExerciseSharePrescription(
       async (tx): Promise<ActionResult<StaffExerciseShareDTO> & { patientId?: string }> => {
         const current = await tx.patientExerciseShare.findFirst({
           where: { id, tenantId },
-          select: { patientId: true, revokedAt: true },
+          select: { patientId: true, revokedAt: true, sharedByUserId: true },
         });
         if (!current) return fail(COPY.shareNotFound);
         const accessErr = await shareAccessError(actor, current.patientId, tx);
         if (accessErr) return fail(accessErr);
+        const authorErr = await shareWriteError(actor, current, tx);
+        if (authorErr) return fail(authorErr);
         if (current.revokedAt) return fail(EXERCISE_SHARE_COPY.alreadyRevoked);
 
         // CAS: `revokedAt: null` en el WHERE porque el trigger rechaza CUALQUIER UPDATE de uno revocado (también el
@@ -303,11 +340,13 @@ export async function revokeExerciseShare(
       async (tx): Promise<ActionResult<{ revokedAt: string }> & { patientId?: string }> => {
         const current = await tx.patientExerciseShare.findFirst({
           where: { id, tenantId },
-          select: { patientId: true, exerciseId: true, revokedAt: true },
+          select: { patientId: true, exerciseId: true, revokedAt: true, sharedByUserId: true },
         });
         if (!current) return fail(COPY.shareNotFound);
         const accessErr = await shareAccessError(actor, current.patientId, tx);
         if (accessErr) return fail(accessErr);
+        const authorErr = await shareWriteError(actor, current, tx);
+        if (authorErr) return fail(authorErr);
         if (current.revokedAt) return fail(EXERCISE_SHARE_COPY.alreadyRevoked);
 
         const revokedAt = await revokeExerciseShareInTx(tx, { tenantId, id, actorUserId: actor.userId });
@@ -350,12 +389,14 @@ export async function listPatientExerciseShares(
   return runWithRls(tenantId, async (tx): Promise<ActionResult<StaffExerciseShareDTO[]>> => {
     const patient = await tx.patient.findFirst({ where: { id: patientId, tenantId }, select: { id: true } });
     if (!patient) return fail(COPY.patientNotFound);
-    // Ver alcanza con `full` (la prescripción es clínica): mismo gate que compartir.
+    // Ver pide `full` (DATOS) + módulo, mismo gate que compartir; y desde BC2 la prescripción es clínica del lado del
+    // equipo (D-HCR-6): solo la que el resolver deja ver (propia, AUTHOR o custodia). +1 sentencia (el scope).
     const accessErr = await shareAccessError(actor, patientId, tx);
     if (accessErr) return fail(accessErr);
+    const scope = await loadClinicalScope(tx, actor, [patientId]);
 
     const rows = await tx.patientExerciseShare.findMany({
-      where: { tenantId, patientId, ...(includeRevoked ? {} : { revokedAt: null }) },
+      where: { AND: [{ tenantId, patientId, ...(includeRevoked ? {} : { revokedAt: null }) }, exerciseShareVisibleWhere(scope)] },
       orderBy: [{ sharedAt: "desc" }, { id: "desc" }],
       select: SHARE_ROW_SELECT,
     });
@@ -398,6 +439,7 @@ async function liveShareForLinkInTx(actor: Actor, id: string, tx: Prisma.Transac
       patientId: true,
       exerciseId: true,
       revokedAt: true,
+      sharedByUserId: true,
       publicCode: true,
       publicCodeIssuedAt: true,
       exercise: { select: { name: true, archivedAt: true } },
@@ -407,6 +449,10 @@ async function liveShareForLinkInTx(actor: Actor, id: string, tx: Prisma.Transac
   if (!current) return { fail: fail(COPY.shareNotFound), current: null } as const;
   const accessErr = await shareAccessError(actor, current.patientId, tx);
   if (accessErr) return { fail: fail(accessErr), current: null } as const;
+  // BC2 (D-HCR-6): el link expone la prescripción al paciente: lo maneja el autor o su custodio (como «Compartir con el
+  // paciente» una ficha, HCR-K-CAP-H2).
+  const authorErr = await shareWriteError(actor, current, tx);
+  if (authorErr) return { fail: fail(authorErr), current: null } as const;
   if (current.revokedAt) return { fail: fail(EXERCISE_SHARE_LINK_COPY.notLive), current: null } as const;
   return { fail: null, current } as const;
 }

@@ -105,9 +105,9 @@ describe("[HCR-NODEL] ClinicalAccessGrant / PatientClinicalSummary no se borran;
     expect(offenders(/(INSERT\s+INTO|UPDATE)\s+"ClinicalAccessGrant"/i, allow)).toEqual([]);
   });
 
-  // PA-9: PatientShare queda congelada desde M32; `setPatientShares` pasa a grants AUTHOR en W2 (R-PAT). Hasta entonces
-  // `lib/patients.ts` la sigue escribiendo: el integrador de W2 da vuelta este `it.fails` cuando R-PAT termine.
-  it.fails("[HCR-NODEL5] nadie escribe PatientShare (desde W2)", () => {
+  // PA-9: PatientShare queda congelada desde M32; `setPatientShares` pasó a grants AUTHOR en W2 (R-PAT, dado vuelta con
+  // su ID): nadie la escribe.
+  it("[HCR-NODEL5] nadie escribe PatientShare (desde W2)", () => {
     expect(offenders(/\.patientShare\s*\.\s*(create|createMany|update|updateMany|upsert|delete|deleteMany)\s*\(/)).toEqual([]);
   });
 });

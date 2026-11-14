@@ -2,6 +2,8 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { auditSecurityEvent } from "@/lib/audit";
 import { CLINICAL_NOTE_SELECT, clinicalNoteGateInTx, toClinicalNoteDTO } from "@/lib/clinical-notes-internal";
+import { noteVisibleWhere } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { CLINICAL_NOTE_KIND_LABEL, CLINICAL_RECORD_PRINT_MAX, type ClinicalNoteDTO } from "@/lib/clinical-notes-types";
 import { HC_PRINT_MAX_ENTRIES, type HcPrintEntryRow } from "@/lib/hc-print-internal";
 import { type DbClient, runWithRls } from "@/lib/rls";
@@ -22,6 +24,11 @@ import type { Actor } from "@/lib/session";
  *
  * El audit va por `auditSecurityEvent` (tx propia del canal service) y no por `auditInTx` dentro de `runWithRls`:
  * leer no tiene write al que atarse (PL-D13) y así funciona también con el consultorio en solo lectura.
+ *
+ * BC2 (C-HCR8): «la impresión incluye solo lo visible para quien la pide». Las fichas se filtran en el SQL con el
+ * scope del gate (C-HCR3): autor, custodia, atajo AUTHOR o grant NOTE de la raíz (la enmienda hereda). El Titular que
+ * imprime la HC de un paciente ve SUS fichas, no las de otros (decisión 7); la HC completa sale por el export del
+ * consultorio (C-HCR8, AUDIT §5.50).
  */
 export type ClinicalRecordPrint = {
   patient: { firstName: string; lastName: string; documentId: string | null; dateOfBirth: string | null };
@@ -48,14 +55,14 @@ export async function loadClinicalRecordForPrint(actor: Actor, patientId: string
     // derivación); la página avisa que el resto sale por el export del consultorio. Se trae una de más para saber
     // si hubo corte sin un `count` aparte. Desempate estable: `createdAt`, después `id`.
     const rows = await tx.clinicalNote.findMany({
-      where: { tenantId: actor.tenantId, patientId },
+      where: { AND: [{ tenantId: actor.tenantId, patientId }, noteVisibleWhere(gate.scope)] },
       select: CLINICAL_NOTE_SELECT,
       orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
       take: CLINICAL_RECORD_PRINT_MAX + 1,
     });
     const truncated = rows.length > CLINICAL_RECORD_PRINT_MAX;
     // `canWrite: false`: la impresión es de solo lectura; los `permissions` del DTO no habilitan nada acá.
-    const ctx = { actorUserId: actor.userId, isClinicalOwner: gate.isClinicalOwner, canWrite: false, now };
+    const ctx = { actorUserId: actor.userId, custodyAuthorIds: gate.custodyAuthorIds, canWrite: false, now };
     const notes = rows
       .slice(0, CLINICAL_RECORD_PRINT_MAX)
       .reverse()
@@ -147,17 +154,21 @@ function toPrintRow(n: PrintEntryNote): HcPrintEntryRow {
  * de la URL. 1 sentencia. null = no es una raíz de ESTE paciente en ESTE consultorio: una enmienda, la ficha de otro
  * paciente (otra ficha en la URL) o de otro consultorio dan lo mismo → 404 sin distinguir. `tenantId` y `patientId` a
  * mano en el WHERE: prod es BYPASSRLS. El gate `canRead` lo corre el caller ANTES, en la misma tx.
+ *
+ * BC2 (C-HCR8): `scope` = `gate.scope` del mismo gate (C-HCR3, sin sentencia extra). Una ficha que el actor no ve da
+ * null (= 404, igual que «no existe»): la raíz y sus enmiendas se filtran en el SQL (la enmienda hereda de la raíz).
  */
 export async function readFichaPrintRowsInTx(
   tx: DbClient,
   tenantId: string,
-  p: { patientId: string; noteId: string },
+  p: { patientId: string; noteId: string; scope: ClinicalScope },
 ): Promise<{ rows: HcPrintEntryRow[]; locationId: string | null; root: HcPrintEntryRow } | null> {
   const notes = await tx.clinicalNote.findMany({
     where: {
-      tenantId,
-      patientId: p.patientId,
-      OR: [{ id: p.noteId, amendsNoteId: null }, { amendsNoteId: p.noteId }],
+      AND: [
+        { tenantId, patientId: p.patientId, OR: [{ id: p.noteId, amendsNoteId: null }, { amendsNoteId: p.noteId }] },
+        noteVisibleWhere(p.scope),
+      ],
     },
     select: PRINT_ENTRY_SELECT,
   });
@@ -172,14 +183,18 @@ export async function readFichaPrintRowsInTx(
  * de fichas y no de filas: cortar por filas podía dejar una raíz sin parte de sus enmiendas, y el loader descarta las
  * enmiendas sueltas. Se trae una raíz de más para saber si hubo corte sin un `count` aparte (mismo truco que
  * `loadClinicalRecordForPrint`). 2 sentencias; desempate estable `createdAt`, `id`.
+ *
+ * BC2 (C-HCR8): solo las raíces VISIBLES para quien descarga (`scope` = `gate.scope`); sus enmiendas heredan (van por
+ * `amendsNoteId IN` de raíces ya filtradas). El tope de 300 es de raíces visibles.
  */
 export async function readRecordPrintRowsInTx(
   tx: DbClient,
   tenantId: string,
   patientId: string,
+  scope: ClinicalScope,
 ): Promise<{ rows: HcPrintEntryRow[]; truncated: boolean; fichaCount: number }> {
   const roots = await tx.clinicalNote.findMany({
-    where: { tenantId, patientId, amendsNoteId: null },
+    where: { AND: [{ tenantId, patientId, amendsNoteId: null }, noteVisibleWhere(scope)] },
     select: PRINT_ENTRY_SELECT,
     orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     take: HC_PRINT_MAX_ENTRIES + 1,

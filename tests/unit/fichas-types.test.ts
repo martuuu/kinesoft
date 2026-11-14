@@ -62,6 +62,8 @@ describe("[FC-1b] tipos de documentos compartidos (C-FC6)", () => {
     const m = await import("@/lib/patient-documents-types");
     expect(m.PATIENT_DOCUMENT_COPY).toEqual({
       forbidden: "No tenés acceso para compartir la historia clínica de este paciente.",
+      // BC2 INT-W2 (HCR-R-EXP-H4): quien la ve por un grant la lee pero no la comparte.
+      notAuthor: "Solo quien escribió la ficha (o quien custodia su historia clínica) puede compartirla con el paciente.",
       notFound: "No encontramos la ficha.",
       notRoot: "Se comparte la ficha original; las enmiendas van incluidas.",
       voided: "La ficha está anulada: no se puede compartir.",

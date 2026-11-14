@@ -83,6 +83,9 @@ describe.skipIf(!RUN)("[BO-Z] A1 · archivos del paciente en solo lectura", () =
         sizeBytes: 4,
         storageKey: `${A.tenantId}/${patientId}/${uniqueSuffix()}.pdf`,
         category: "REPORT",
+        // [HCR-R-FILE] BC2 (M32): el archivo es del Titular (autor clínico). Sin autor nadie lo ve en la app (PA-13) y el
+        // rechazo sería «no encontrado»: con autor, lo único que frena el borrado es el solo lectura.
+        authorPractitionerId: A.practitionerId,
       },
     });
     const r = await (await import("@/lib/files")).deletePatientFile(f.id);
@@ -106,5 +109,35 @@ describe.skipIf(!RUN)("[BO-Z] A1 · archivos del paciente en solo lectura", () =
     const r = await (await import("@/lib/files")).uploadPatientFile(patientId, pdfForm("ok.pdf"));
     expect(r).toMatchObject({ ok: true });
     expect(supa.calls.map((c) => c.op)).toEqual(["upload"]);
+    // [HCR-R-FILE] BC2 (C-HCR2): el autor es el profesional de quien sube (el Titular que atiende).
+    const row = await db.patientFile.findFirstOrThrow({ where: { patientId, name: "ok.pdf" }, select: { authorPractitionerId: true, uploaderId: true } });
+    expect(row).toEqual({ authorPractitionerId: A.practitionerId, uploaderId: A.userId });
+  });
+
+  it("[HCR-R-FILE] banner (default): el autor borra lo suyo; un archivo SIN autor (PA-13) no se ve ni se borra", async () => {
+    delete process.env.TENANT_ACCESS_ENFORCEMENT;
+    asUser(A.userId);
+    const mk = (author: string | null) =>
+      db.patientFile.create({
+        data: {
+          tenantId: A.tenantId,
+          patientId,
+          name: "rx.pdf",
+          mime: "application/pdf",
+          sizeBytes: 4,
+          storageKey: `${A.tenantId}/${patientId}/${uniqueSuffix()}.pdf`,
+          category: "REPORT",
+          authorPractitionerId: author,
+        },
+      });
+    const mine = await mk(A.practitionerId);
+    const orphan = await mk(null);
+    const files = await import("@/lib/files");
+    expect(await files.deletePatientFile(orphan.id)).toEqual({ ok: false, error: "Archivo no encontrado." });
+    expect(supa.calls).toEqual([]);
+    expect(await db.patientFile.count({ where: { id: orphan.id } })).toBe(1);
+    expect(await files.deletePatientFile(mine.id)).toEqual({ ok: true, data: undefined });
+    expect(supa.calls.map((c) => c.op)).toEqual(["remove"]);
+    expect(await db.patientFile.count({ where: { id: mine.id } })).toBe(0);
   });
 });

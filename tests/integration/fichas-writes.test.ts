@@ -148,11 +148,19 @@ describe.skipIf(!RUN)("[FC-2a] escrituras de fichas", () => {
     const pid = await patient();
     await db.patient.update({ where: { id: pid }, data: { diagnosisTitle: "Anterior", diagnosisNote: "Nota que no se toca" } });
     const text = { kind: "text" as const, text: "Lumbalgia mecánica" };
+    // [HCR-R-HC] BC2 (M32, C-HCR2): «usar como diagnóstico activo» escribe el resumen DEL AUTOR, no Patient.
+    const mine = () =>
+      db.patientClinicalSummary.findFirst({
+        where: { tenantId: A.tenantId, patientId: pid, authorPractitionerId: A.practitionerId },
+        select: { diagnosisTitle: true, diagnosisNote: true },
+      });
     expect((await create({ patientId: pid, body: "x", diagnoses: [text], setActiveDiagnosis: false })).ok).toBe(true);
-    expect(await db.patient.findUniqueOrThrow({ where: { id: pid }, select: { diagnosisTitle: true } })).toEqual({ diagnosisTitle: "Anterior" });
+    expect(await mine()).toBeNull(); // false: no crea el resumen
     expect((await create({ patientId: pid, body: "y", diagnoses: [text], setActiveDiagnosis: true })).ok).toBe(true);
+    expect(await mine()).toEqual({ diagnosisTitle: "Lumbalgia mecánica", diagnosisNote: null });
+    // Patient.diagnosisTitle quedó congelado (M32): no se toca.
     expect(await db.patient.findUniqueOrThrow({ where: { id: pid }, select: { diagnosisTitle: true, diagnosisNote: true } })).toEqual({
-      diagnosisTitle: "Lumbalgia mecánica",
+      diagnosisTitle: "Anterior",
       diagnosisNote: "Nota que no se toca",
     });
   });

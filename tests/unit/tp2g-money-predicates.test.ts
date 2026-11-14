@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 // `portal-account-internal` arrastra el lector de planes (y por él la sesión) y el cliente service: acá solo se prueba
 // su función pura, así que se cortan esas dos importaciones (no es la función bajo test).
-vi.mock("@/lib/plans-read-internal", () => ({ balanceOf: vi.fn(), loadPlansInTx: vi.fn() }));
+vi.mock("@/lib/plans-read-load-internal", () => ({ balanceOf: vi.fn(), loadPlansInTx: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prismaService: {} }));
 import { bookingHasMoney } from "@/lib/plan-pricing";
 import { billingSummary, isBillingVisible, isCancelledWithMoney } from "@/components/planes/plan-booking-groups";

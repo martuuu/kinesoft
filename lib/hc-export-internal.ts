@@ -17,12 +17,23 @@ import "server-only";
  *      devolver los bytes: se registra lo que efectivamente sale (formato, cantidad, si hubo corte) y no hay camino que
  *      devuelva bytes sin evento. Si el audit tira → `audit-failed` y la ruta responde 503 sin cuerpo (falla cerrado).
  *
+ * BC2 (HC por registro, C-HCR8, sesión R-EXP): «los exports por paciente o por ficha y la impresión incluyen solo lo
+ * visible para quien los pide». `gate.canRead` es la puerta de DATOS del paciente (`full`, C-HCR1); quién ve CADA ficha
+ * lo decide el scope del resolver único que el gate ya cargó en la misma tx (`gate.scope`, C-HCR3, AUDIT §5.54
+ * enmendado; 0 sentencias extra): la ficha de otro autor sin grant → `not-found` igual que una ajena (no se distingue
+ * «no existe» de «no es tuya»), y la HC completa lleva solo las raíces visibles con sus enmiendas (heredan de la raíz,
+ * C-HCR2). El Titular que atiende no baja la HC ajena (decisión 7: la tiene el export
+ * completo del consultorio). El filtro se aplica sobre las filas en el server, ANTES de armar el contenido: nada de lo
+ * ajeno llega al render, al nombre del archivo ni al conteo del audit.
+ *
  * El audit va con `entity: "Patient"` (y el `noteId` en el payload) para que aparezca en la Actividad del paciente
  * (`getPatientActivity` filtra por entidades del paciente y `ClinicalNote` no es una). Payload sin PHI: ids, formato,
  * conteos. Funciona con el consultorio en solo lectura (descargar es leer) porque el audit va por el canal service.
  */
 import { auditSecurityEvent } from "@/lib/audit";
 import { clinicalNoteGateInTx } from "@/lib/clinical-notes-internal";
+import { clinicalVisible } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { readFichaPrintRowsInTx, readRecordPrintRowsInTx } from "@/lib/clinical-notes-print-internal";
 import { loadHcAssets, type HcRenderAssets } from "@/lib/hc-assets-internal";
 import { renderHcDocx } from "@/lib/hc-docx-internal";
@@ -33,6 +44,7 @@ import { buildHcPrintableContent, hcFileBase, type HcPrintSource } from "@/lib/h
 import { logger } from "@/lib/logger";
 import { runWithRls } from "@/lib/rls";
 import type { Actor } from "@/lib/session";
+import type { HcPrintEntryRow } from "@/lib/hc-print-internal";
 
 export type HcExportResult =
   | { kind: "ok"; bytes: Uint8Array; contentType: string; disposition: string }
@@ -42,6 +54,25 @@ export type HcExportResult =
   | { kind: "audit-failed" };
 
 type Prepared = { source: HcPrintSource; fileBase: string; count: number };
+
+/**
+ * C-HCR2/C-HCR8 · De las filas de la descarga (raíces + enmiendas), las que el actor ve: una raíz visible (autor = yo,
+ * AUTHOR/CUSTODY del autor hacia mí o grant NOTE sobre ella) arrastra TODAS sus enmiendas (heredan de la raíz, aunque
+ * las haya escrito el custodio); una enmienda cuya raíz no vino en las filas o no es visible no sale. Pura sobre el
+ * scope (sin ir a la base).
+ */
+export function visiblePrintRows(scope: ClinicalScope, patientId: string, rows: readonly HcPrintEntryRow[]): HcPrintEntryRow[] {
+  const visibleRoots = new Set(
+    rows
+      .filter(
+        (r) =>
+          r.parentId === null &&
+          clinicalVisible(scope, { kind: "note", patientId, rootId: r.id, rootAuthorPractitionerId: r.authorPractitionerId ?? "" }),
+      )
+      .map((r) => r.id),
+  );
+  return rows.filter((r) => visibleRoots.has(r.parentId ?? r.id));
+}
 
 /** Falla blanda (C-FC5): un logo o una firma que no baja no impide la descarga. */
 async function loadAssetsSoft(source: HcPrintSource, signatureOwners: Record<string, string>): Promise<HcRenderAssets> {
@@ -110,9 +141,14 @@ export async function exportFichaDocument(
   const prepared = await runWithRls(actor.tenantId, async (tx): Promise<Prepared | null> => {
     const gate = await clinicalNoteGateInTx(tx, actor, p.patientId);
     if (!gate.canRead) return null;
-    const read = await readFichaPrintRowsInTx(tx, actor.tenantId, { patientId: p.patientId, noteId: p.noteId });
+    // C-HCR8: la ficha de otro autor (sin grant) da lo mismo que una que no existe (404 sin audit). La lectura ya filtra
+    // en el SQL con el scope del gate; `visiblePrintRows` lo vuelve a mirar sobre las filas (defensa en profundidad, 0
+    // sentencias): ninguna fila ajena llega al render aunque cambie la consulta.
+    const read = await readFichaPrintRowsInTx(tx, actor.tenantId, { patientId: p.patientId, noteId: p.noteId, scope: gate.scope });
     if (!read) return null;
-    const source = await loadHcPrintSourceInTx(tx, actor, { patientId: p.patientId, rows: read.rows, locationId: read.locationId });
+    const rows = visiblePrintRows(gate.scope, p.patientId, read.rows);
+    if (!rows.some((r) => r.id === p.noteId)) return null;
+    const source = await loadHcPrintSourceInTx(tx, actor, { patientId: p.patientId, rows, locationId: read.locationId });
     if (!source || source.entries.length === 0) return null;
     const fileBase = hcFileBase({
       lastName: source.patient.lastName,
@@ -122,7 +158,7 @@ export async function exportFichaDocument(
       title: read.root.title?.trim() || read.root.label,
       shortId: hcShortId(p.noteId),
     });
-    return { source, fileBase, count: read.rows.length };
+    return { source, fileBase, count: rows.length };
   });
   if (!prepared) return { kind: "not-found" };
   return renderAndAudit(actor, prepared, p.format, {
@@ -137,8 +173,11 @@ export async function exportClinicalRecordPdf(actor: Actor, patientId: string): 
   const prepared = await runWithRls(actor.tenantId, async (tx): Promise<Prepared | null> => {
     const gate = await clinicalNoteGateInTx(tx, actor, patientId);
     if (!gate.canRead) return null;
-    const read = await readRecordPrintRowsInTx(tx, actor.tenantId, patientId);
-    const source = await loadHcPrintSourceInTx(tx, actor, { patientId, rows: read.rows, truncated: read.truncated, locationId: null });
+    // C-HCR8: solo las raíces visibles para quien pide, con sus enmiendas; el tope de 300 (y `truncated`) es sobre lo
+    // visible porque la lectura filtra en el SQL con el scope del gate. `visiblePrintRows`: defensa en profundidad.
+    const read = await readRecordPrintRowsInTx(tx, actor.tenantId, patientId, gate.scope);
+    const rows = visiblePrintRows(gate.scope, patientId, read.rows);
+    const source = await loadHcPrintSourceInTx(tx, actor, { patientId, rows, truncated: read.truncated, locationId: null });
     // Sin fichas igual sale el PDF (membrete + paciente, sin entradas): es la respuesta honesta a «bajame la HC».
     if (!source) return null;
     const fileBase = hcFileBase({
@@ -148,7 +187,7 @@ export async function exportClinicalRecordPdf(actor: Actor, patientId: string): 
       title: null,
       shortId: hcShortId(patientId),
     });
-    return { source, fileBase, count: read.fichaCount };
+    return { source, fileBase, count: rows.filter((r) => r.parentId === null).length };
   });
   if (!prepared) return { kind: "not-found" };
   return renderAndAudit(actor, prepared, "pdf", {

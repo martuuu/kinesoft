@@ -107,8 +107,10 @@ export type AccessLevel = PatientAccessLevel;
  * apagada porque entre W1 y W2 los lectores clínicos todavía abren HC con `full`: prenderla antes ampliaría la HC
  * ajena a cualquiera con un turno. La prende el integrador de W2, con la matriz `[HCR-R*]` + `[HCR-V*]` en verde en
  * los 3 roles. Sin flag en runtime (D-HCR-8): es código, no configuración.
+ * INT-W2 (13-nov): prendida, con `[HCR-R*]` + `[HCR-V*]` en verde en `kinesoft_app`, `:owner` y `:service` (todos los
+ * lectores de §0.1 filtran con el resolver; el ratchet quedó en 0).
  */
-export const HCR_BOOKING_DATA_ACCESS = false;
+export const HCR_BOOKING_DATA_ACCESS = true;
 
 /** Solo tests (`[HCR-V*]`): fuerza la ampliación por turno sin tocar la constante; `null` = la constante. */
 let bookingDataAccessOverride: boolean | null = null;

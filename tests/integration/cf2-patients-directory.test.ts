@@ -50,6 +50,7 @@ import {
   type EphemeralTenant,
 } from "@/tests/helpers/tenant-factory";
 import { asUser } from "@/tests/helpers/actor";
+import { __setHcrBookingDataAccessForTests } from "@/lib/visibility";
 
 const RUN = process.env.INTEGRATION === "1";
 const HOUR = 3_600_000;
@@ -227,15 +228,23 @@ describe.skipIf(!RUN)("CF2 P-S1 · directorio de pacientes desde los turnos", ()
 
   it("[CF2-PS1-3] fila basic: profesionales visibles, última visita y estado ocultos", async () => {
     asUser(kineB.userId);
-    const a = rowOf((await listPatients({ q: sfx })).rows, pA);
-    expect(a).toMatchObject({
-      access: "basic",
-      lastVisit: null,
-      activity: null,
-      assignedPractitionerId: K.practitionerId,
-      practitionerIds: [K.practitionerId, kineB.practitionerId],
-    });
-    expect(a.upcomingAt?.toISOString()).toBe(nextA.toISOString());
+    // INT-W2: kineB tiene un turno con pA; la fila `basic` existe sin la ampliación por turno de C-HCR1.
+    __setHcrBookingDataAccessForTests(false);
+    try {
+      const a = rowOf((await listPatients({ q: sfx })).rows, pA);
+      expect(a).toMatchObject({
+        access: "basic",
+        lastVisit: null,
+        activity: null,
+        assignedPractitionerId: K.practitionerId,
+        practitionerIds: [K.practitionerId, kineB.practitionerId],
+      });
+      expect(a.upcomingAt?.toISOString()).toBe(nextA.toISOString());
+    } finally {
+      __setHcrBookingDataAccessForTests(null);
+    }
+    // [HCR-V-INT-W2] Con la constante prendida, su turno con pA le da `full` (datos): visita y estado a la vista.
+    expect(rowOf((await listPatients({ q: sfx })).rows, pA)).toMatchObject({ access: "full", activity: "active" });
   });
 
   it("[CF2-PS1-4] orden y filtro de «Última visita» con el mismo criterio, también para la Secretaria", async () => {
@@ -250,9 +259,15 @@ describe.skipIf(!RUN)("CF2 P-S1 · directorio de pacientes desde los turnos", ()
       expect(f.map((r) => r.id)).toEqual([pA]);
     }
     // Kine con filas basic: ordenar por un dato que no ve no las delata (van al final, en orden SQL).
+    // INT-W2: filas `basic` = sin la ampliación por turno de C-HCR1 (kineB tiene turno con pA y pC).
     asUser(kineB.userId);
-    const lv = (await listPatients({ q: sfx, sort: "lastVisit.desc" })).rows.map((r) => r.id);
-    expect(lv).toEqual([pE, pA, pB, pC, pD]);
+    __setHcrBookingDataAccessForTests(false);
+    try {
+      const lv = (await listPatients({ q: sfx, sort: "lastVisit.desc" })).rows.map((r) => r.id);
+      expect(lv).toEqual([pE, pA, pB, pC, pD]);
+    } finally {
+      __setHcrBookingDataAccessForTests(null);
+    }
   });
 
   it("[CF2-INTP-4] un PENDING pasado (reserva online impaga) no es visita: columna, reciente, orden y filtro", async () => {

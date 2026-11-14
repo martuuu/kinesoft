@@ -150,9 +150,10 @@ describe.skipIf(!RUN)("P0.Z · hallazgos del revisor (b) de ES1", () => {
     const noProg = ids((await listPatients({ filter: "no-program" })).rows);
     expect(noProg).toContain(pPlain);
     expect(noProg).not.toContain(pDx);
-    // OWNER: full sobre todo.
+    // [HCR-R-DASH4] El Titular tiene DATOS (`full`) de todos, pero el caso es HC del kine (C-HCR2): el filtro por
+    // diagnóstico no lo encuentra (antes era un oráculo de HC ajena).
     asUser(T.userId);
-    expect(ids((await listPatients({ diagnosisSlug: condSlug })).rows)).toEqual([pDx]);
+    expect(ids((await listPatients({ diagnosisSlug: condSlug })).rows)).toEqual([]);
   });
 
   it("[P0-Z] H-b1 listPatients: obra social, edad, última visita y email no filtran filas basic (sí las `admin`, que ven esos datos)", async () => {
@@ -183,14 +184,18 @@ describe.skipIf(!RUN)("P0.Z · hallazgos del revisor (b) de ES1", () => {
     asUser(assistant.userId);
     const r = await setPatientShares({ patientId: pSec, practitionerIds: [other.practitionerId] });
     expect(r.ok).toBe(false);
-    expect(await db.patientShare.count({ where: { patientId: pSec } })).toBe(0);
+    expect(await db.clinicalAccessGrant.count({ where: { patientId: pSec } })).toBe(0);
 
-    // Control: el kine asignado sí comparte (y se limpia).
+    // Control: el kine asignado sí comparte SU HC (y se revoca, nunca se borra). BC2 · [HCR-R-PAT] (R44, PA-9): grant
+    // AUTHOR en vez de `PatientShare` (congelada desde M32).
     asUser(kine.userId);
+    const live = { patientId: pDx, scope: "AUTHOR", authorPractitionerId: kine.practitionerId, granteePractitionerId: other.practitionerId };
     const ok = await setPatientShares({ patientId: pDx, practitionerIds: [other.practitionerId] });
     expect(ok).toMatchObject({ ok: true });
-    expect(await db.patientShare.count({ where: { patientId: pDx, practitionerId: other.practitionerId } })).toBe(1);
+    expect(await db.clinicalAccessGrant.count({ where: { ...live, revokedAt: null } })).toBe(1);
     expect(await setPatientShares({ patientId: pDx, practitionerIds: [] })).toMatchObject({ ok: true });
+    expect(await db.clinicalAccessGrant.count({ where: { ...live, revokedAt: null } })).toBe(0);
+    expect(await db.clinicalAccessGrant.count({ where: { ...live, revokeReason: "MANUAL" } })).toBe(1);
     expect(await db.patientShare.count({ where: { patientId: pDx } })).toBe(0);
   });
 

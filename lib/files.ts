@@ -28,10 +28,23 @@
  * todo pasa por `lib/storage-internal.ts` (service role) y la ÚNICA puerta son
  * los gates de acá (intactos); los buckets quedan privados y sin policies.
  * Las claves siempre salen de la fila `PatientFile`, nunca del cliente.
+ *
+ * BC2 · HC por registro (M32, ADR-046) · sesión R-FILE (W2), lecturas R17-R20 e I9 de bc-design-hcr §0.1. Desde BC2
+ * `full` es acceso a los DATOS del paciente (C-HCR1) y ya no abre los archivos de otro: un archivo es de su AUTOR
+ * (`PatientFile.authorPractitionerId`, C-HCR2) y se ve solo si el resolver único (`lib/clinical-visibility-*`, C-HCR3)
+ * lo deja (autor, atajo AUTHOR o CUSTODY de él, o grant FILE sobre ese archivo). Por eso:
+ *   - listar / descargar: gate de datos (`full`) Y resolver; lo que el resolver no deja ver responde como «no
+ *     encontrado» (ni el nombre ni la existencia salen: el nombre puede ser PHI);
+ *   - subir: `clinicalWriteError` (escribir HC PROPIA: `full` + profesional del actor) y el autor es ese profesional.
+ *     La Secretaria, Facturación, el Titular sin agenda y soporte siguen sin subir (C-HCR10). El autor NO se cambia
+ *     nunca después del alta (W0-REV-1; lo vigila `tests/unit/hcr-author-immutable.test.ts`);
+ *   - borrar: solo el autor o su custodio (como anular una ficha, EV2-D15); con un grant FILE (vivo o revocado: los
+ *     grants no se borran nunca) la FK RESTRICT `ClinicalAccessGrant_file_fkey` lo impide → «Se compartió: queda en
+ *     la HC» (D-HCR-7). Ese chequeo va ANTES de tocar Storage: si no, se borraba el objeto y la fila quedaba colgada.
  */
 import { revalidatePath } from "next/cache";
 import { randomBytes } from "node:crypto";
-import { PatientFileCategory } from "@prisma/client";
+import { Prisma, PatientFileCategory } from "@prisma/client";
 import { runWithRls } from "@/lib/rls";
 import { getActor, writableError } from "@/lib/session";
 import { auditInTx, auditSecurityEvent } from "@/lib/audit";
@@ -48,6 +61,10 @@ import {
   storageUpload,
 } from "@/lib/storage-internal";
 import { patientAccessFor } from "@/lib/visibility";
+import { clinicalWriteError } from "@/lib/patient-access-internal";
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import { clinicalVisible, fileVisibleWhere, isCustodianOf } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { headMatchesMime } from "@/lib/file-sniff";
 import { rateLimit } from "@/lib/rate-limit";
 import { makePatientFileUploadToken, readPatientFileUploadToken } from "@/lib/patient-file-upload-token";
@@ -112,7 +129,36 @@ async function hasFullAccess(actor: Actor, patientId: string, tx: DbClient) {
   return (await patientAccessFor(actor, patientId, tx)) === "full";
 }
 
+type FileAuthorRef = { id: string; patientId: string; authorPractitionerId: string | null };
+
+/** C-HCR2: el archivo se ve si el resolver lo deja (autor ∈ autores visibles del paciente ∨ grant FILE sobre él). */
+function fileVisible(scope: ClinicalScope, f: FileAuthorRef): boolean {
+  return clinicalVisible(scope, { kind: "file", patientId: f.patientId, fileId: f.id, authorPractitionerId: f.authorPractitionerId });
+}
+
+/**
+ * Borrar (y, en W3, compartir) = el autor o su custodio (C-HCR5, C-HCR7). Un AUTHOR o un grant FILE hacia mí solo deja
+ * LEER (PA-4). Sin autor (PA-13) nadie lo ve ni lo borra en la app.
+ */
+function fileManageable(scope: ClinicalScope, f: FileAuthorRef): boolean {
+  if (!fileVisible(scope, f) || !f.authorPractitionerId) return false;
+  return f.authorPractitionerId === scope.viewerPractitionerId || isCustodianOf(scope, f.patientId, f.authorPractitionerId);
+}
+
+/** Carrera «compartir ↔ borrar»: el grant FILE entró entre el chequeo y el DELETE (23503 de la FK RESTRICT → P2003). */
+function isSharedFileFkError(e: unknown): boolean {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== "P2003") return false;
+  const field = String((e.meta as { field_name?: unknown } | undefined)?.field_name ?? e.message);
+  return /ClinicalAccessGrant/.test(field) || field.includes("fileId");
+}
+
 const NO_ACCESS = "No tenés acceso completo a este paciente.";
+// BC2 (C-HCR2/C-HCR3): un archivo que el resolver no deja ver responde igual que uno que no existe (ni nombre ni autor).
+const FILE_NOT_FOUND = "Archivo no encontrado.";
+// BC2: borrar es del autor o su custodio (como anular una ficha ajena, EV2-D15); con un grant solo se lee (PA-4).
+const NOT_FILE_AUTHOR = "Solo puede borrar este archivo el profesional que lo cargó.";
+// D-HCR-7 (literal): un archivo compartido no se borra en duro (FK RESTRICT del grant FILE); Archivados lo resolverá.
+const FILE_SHARED_KEEP = "Se compartió: queda en la HC.";
 const TOO_BIG = "El archivo no puede superar 25 MB.";
 const BAD_TYPE = "Tipo de archivo no permitido.";
 // T4-Z (revisor b): «no es lo que dice ser» no le decía al profesional qué pasó ni si se subió algo.
@@ -126,17 +172,22 @@ function safeExt(fileName: string): string {
 
 export async function listPatientFiles(patientId: string): Promise<PatientFileRow[]> {
   const actor = await getActor();
-  const rows = await runWithRls(actor.tenantId, async (tx) => {
+  const out = await runWithRls(actor.tenantId, async (tx) => {
     // Básico/ajeno → lista vacía (mismo contrato que las otras lecturas de
     // HC con acceso insuficiente): ni siquiera nombres de archivo.
-    if (!(await hasFullAccess(actor, patientId, tx))) return [];
-    return tx.patientFile.findMany({
-      where: { patientId, tenantId: actor.tenantId },
+    if (!(await hasFullAccess(actor, patientId, tx))) return null;
+    // BC2 (R17): `full` = datos; QUÉ archivos se ven lo decide el resolver en la MISMA consulta (C-HCR3: +1 sentencia
+    // por request, la del scope; 0 si el actor no lee HC). Lo que no se ve no sale del server: ni nombre ni descripción.
+    const scope = await loadClinicalScope(tx, actor, [patientId]);
+    const files = await tx.patientFile.findMany({
+      where: { AND: [{ patientId, tenantId: actor.tenantId }, fileVisibleWhere(scope)] },
       orderBy: { createdAt: "desc" },
     });
+    return { scope, files };
   });
+  if (!out) return [];
   const haveStorage = storageEnabled();
-  return rows.map((r) => ({
+  return out.files.map((r) => ({
     id: r.id,
     name: r.name,
     mime: r.mime,
@@ -145,6 +196,7 @@ export async function listPatientFiles(patientId: string): Promise<PatientFileRo
     description: r.description,
     createdAt: r.createdAt,
     hasDownload: haveStorage && !r.storageKey.startsWith("stub:"),
+    canDelete: fileManageable(out.scope, r),
   }));
 }
 
@@ -163,9 +215,12 @@ export async function uploadPatientFile(
   // o una sesión de soporte dejaba el objeto subido y lo borraba recién en el catch.
   const readOnly = writableError(actor);
   if (readOnly) return { ok: false, error: readOnly };
-  const access = await runWithRls(actor.tenantId, (tx) => patientAccessFor(actor, patientId, tx));
-  if (access === "none") return { ok: false, error: "Paciente no encontrado." };
-  if (access !== "full") return { ok: false, error: NO_ACCESS };
+  // BC2 (R20): subir = escribir HC PROPIA (`full` + profesional del actor, C-HCR1). Mismos mensajes que antes; quien no
+  // atiende (Secretaria, Facturación, Titular sin agenda) es `admin` y sigue sin subir (C-HCR10).
+  const denied = await runWithRls(actor.tenantId, (tx) => clinicalWriteError(actor, patientId, tx));
+  if (denied) return { ok: false, error: denied };
+  const authorPractitionerId = actor.practitionerId;
+  if (!authorPractitionerId) return { ok: false, error: NO_ACCESS };
 
   const file = formData.get("file");
   const rawCategory = String(formData.get("category") ?? "OTHER");
@@ -215,6 +270,8 @@ export async function uploadPatientFile(
         tenantId: actor.tenantId,
         patientId,
         uploaderId: actor.userId ?? undefined,
+        // BC2 (C-HCR2): el autor clínico es el profesional que sube. Se fija acá y no se cambia nunca (W0-REV-1).
+        authorPractitionerId,
         // HD-3: el nombre lo elige el cliente; se guarda acotado (la extensión de la clave sale de `safeExt`).
         name: file.name.slice(0, 255),
         mime,
@@ -249,10 +306,21 @@ export async function deletePatientFile(id: string): Promise<ActionResult> {
     });
     if (!row) return { kind: "notfound" as const };
     if (!(await hasFullAccess(actor, row.patientId, tx))) return { kind: "basic" as const };
+    // BC2 (R19): lo que el resolver no deja ver es «no encontrado»; verlo por un grant no alcanza para borrarlo.
+    const scope = await loadClinicalScope(tx, actor, [row.patientId]);
+    if (!fileVisible(scope, row)) return { kind: "notfound" as const };
+    if (!fileManageable(scope, row)) return { kind: "notauthor" as const };
+    // D-HCR-7 / C-HCR4: integridad, cuenta TODO grant FILE (vivo o revocado: no se borran nunca y la FK RESTRICT los
+    // ve a todos) y responde con copy genérico, sin destinatarios. ANTES de Storage: si no, el objeto se borraba y el
+    // DELETE de la fila lo frenaba la FK (estudio perdido, fila colgada).
+    const grants = await tx.clinicalAccessGrant.count({ where: { tenantId: actor.tenantId, fileId: row.id } });
+    if (grants > 0) return { kind: "shared" as const };
     return { kind: "ok" as const, row };
   });
-  if (found.kind === "notfound") return { ok: false, error: "Archivo no encontrado." };
+  if (found.kind === "notfound") return { ok: false, error: FILE_NOT_FOUND };
   if (found.kind === "basic") return { ok: false, error: NO_ACCESS };
+  if (found.kind === "notauthor") return { ok: false, error: NOT_FILE_AUTHOR };
+  if (found.kind === "shared") return { ok: false, error: FILE_SHARED_KEEP };
   const row = found.row;
 
   if (storageEnabled() && !row.storageKey.startsWith("stub:")) {
@@ -264,17 +332,27 @@ export async function deletePatientFile(id: string): Promise<ActionResult> {
   }
 
   // PL-A (seguridad): borrar un adjunto (PHI) se audita en la tx del delete de la fila.
-  await runWithRls(actor.tenantId, async (tx) => {
-    await tx.patientFile.deleteMany({ where: { id, tenantId: actor.tenantId } });
-    await auditInTx(tx, {
-      tenantId: actor.tenantId,
-      actorId: actor.userId ?? undefined,
-      action: "patientFile.delete",
-      entity: "PatientFile",
-      entityId: id,
-      payload: { name: row.name, patientId: row.patientId },
+  try {
+    await runWithRls(actor.tenantId, async (tx) => {
+      await tx.patientFile.deleteMany({ where: { id, tenantId: actor.tenantId } });
+      await auditInTx(tx, {
+        tenantId: actor.tenantId,
+        actorId: actor.userId ?? undefined,
+        action: "patientFile.delete",
+        entity: "PatientFile",
+        entityId: id,
+        payload: { name: row.name, patientId: row.patientId },
+      });
     });
-  });
+  } catch (e) {
+    // Carrera: lo compartieron entre el chequeo y el DELETE. La FK RESTRICT frena el borrado (la fila queda: D-HCR-7);
+    // si ya se había borrado el objeto de Storage queda la fila sin objeto, que se reporta (solo ids) para revisarla.
+    if (isSharedFileFkError(e)) {
+      reportError("patient_file.delete_shared_race", e, { fileId: id });
+      return { ok: false, error: FILE_SHARED_KEEP };
+    }
+    throw e;
+  }
   revalidatePath(`/pacientes/${row.patientId}`);
   return { ok: true, data: undefined };
 }
@@ -288,9 +366,12 @@ export async function getDownloadUrl(id: string): Promise<ActionResult<{ url: st
     });
     if (!row) return { kind: "notfound" as const };
     if (!(await hasFullAccess(actor, row.patientId, tx))) return { kind: "basic" as const };
+    // BC2 (R18): sin el resolver no hay link (ni audit de descarga): lo que no se ve es «no encontrado».
+    const scope = await loadClinicalScope(tx, actor, [row.patientId]);
+    if (!fileVisible(scope, row)) return { kind: "notfound" as const };
     return { kind: "ok" as const, row };
   });
-  if (found.kind === "notfound") return { ok: false, error: "Archivo no encontrado." };
+  if (found.kind === "notfound") return { ok: false, error: FILE_NOT_FOUND };
   if (found.kind === "basic") return { ok: false, error: NO_ACCESS };
   const row = found.row;
   if (!storageEnabled() || row.storageKey.startsWith("stub:")) {
@@ -407,9 +488,9 @@ export async function requestPatientFileUpload(input: {
   if (!ALLOWED_MIME.has(mime)) return { ok: false, error: BAD_TYPE };
   if (!patientId) return { ok: false, error: "Paciente no encontrado." };
 
-  const access = await runWithRls(actor.tenantId, (tx) => patientAccessFor(actor, patientId, tx));
-  if (access === "none") return { ok: false, error: "Paciente no encontrado." };
-  if (access !== "full") return { ok: false, error: NO_ACCESS };
+  // BC2 (R20): mismo gate que `uploadPatientFile` (HC PROPIA: `full` + profesional del actor).
+  const denied = await runWithRls(actor.tenantId, (tx) => clinicalWriteError(actor, patientId, tx));
+  if (denied) return { ok: false, error: denied };
 
   if (!signedUploadSwitchOn() || !storageEnabled()) return { ok: true, data: { mode: "stub" } };
 
@@ -467,19 +548,23 @@ export async function confirmPatientFileUpload(input: {
 
   // El acceso se re-chequea (pudo cambiar en los 15 min) y en la misma lectura se mira el replay.
   const gate = await runWithRls(actor.tenantId, async (tx) => {
-    const access = await patientAccessFor(actor, claims.patientId, tx);
-    if (access !== "full") return { kind: access === "none" ? ("notfound" as const) : ("basic" as const) };
+    // BC2 (R20): mismo gate que al pedir la firma (HC PROPIA). El autor es el profesional de quien confirma, que es el
+    // mismo usuario que pidió la firma (lo exige el token).
+    const denied = await clinicalWriteError(actor, claims.patientId, tx);
+    if (denied || !actor.practitionerId) return { kind: "denied" as const, error: denied ?? NO_ACCESS };
     const existing = await tx.patientFile.findFirst({
       where: { id: claims.fileId, tenantId: actor.tenantId, patientId: claims.patientId },
       select: { id: true },
     });
     return existing ? { kind: "replay" as const } : { kind: "ok" as const };
   });
-  if (gate.kind === "notfound" || gate.kind === "basic") {
+  if (gate.kind === "denied") {
     // Solo se borra lo pendiente: si ya se había confirmado, la clave final es de la fila y no se toca.
     await discardObject(pending);
-    return { ok: false, error: gate.kind === "notfound" ? "Paciente no encontrado." : NO_ACCESS };
+    return { ok: false, error: gate.error };
   }
+  const authorPractitionerId = actor.practitionerId;
+  if (!authorPractitionerId) return { ok: false, error: NO_ACCESS }; // no pasa: el gate ya lo exigió (estrecha el tipo)
   // 3. Replay: doble click, reintento después de un timeout. Mismo resultado, sin volver a tocar Storage.
   if (gate.kind === "replay") return { ok: true, data: { id: claims.fileId, replayed: true } };
 
@@ -524,6 +609,8 @@ export async function confirmPatientFileUpload(input: {
           tenantId: actor.tenantId,
           patientId: claims.patientId,
           uploaderId: actor.userId ?? undefined,
+          // BC2 (C-HCR2): autor = profesional de quien confirma; no se cambia nunca después (W0-REV-1).
+          authorPractitionerId,
           name: claims.fileName,
           mime: claims.mime,
           sizeBytes: claims.sizeBytes,

@@ -18,6 +18,11 @@
  *
  * FC-2b: las sentencias viven en `lib/clinical-notes-timeline-internal.ts` (server-only) para que
  * `getPatientClinicalHome` las componga en UNA tx (la tx 3 del perfil) con el mismo gate.
+ *
+ * BC2 (HC por registro, C-HCR1..3): el gate abre la HC del PACIENTE (`full` = datos), no la de otros autores. Cada
+ * lectura filtra sus fichas con el scope del resolver que trae el gate (`gate.scope`, 1 sentencia por request): autor,
+ * custodia, atajo AUTHOR, grant NOTE de la raíz o equipo del plan. Ni el rol ni `sharedPatientView` suman. El PHI
+ * ajeno no sale de la base (los filtros van en el SQL), así que tampoco viaja al cliente.
  */
 import {
   bookingTargetDecision,
@@ -25,10 +30,12 @@ import {
   mergeTimeline,
   normalizeTimelineQuery,
 } from "@/lib/clinical-notes-logic";
-import { clinicalNoteGateInTx, type ClinicalNoteGate } from "@/lib/clinical-notes-internal";
+import { clinicalNoteGateInTx, noteVisibleInTx, type ClinicalNoteGate } from "@/lib/clinical-notes-internal";
+import { noteRevisionVisibleWhere } from "@/lib/clinical-visibility-logic";
 import {
   CLINICAL_HOME_FIRST_PAGE_ITEMS,
   CLINICAL_HOME_FIRST_PAGE_MAX_CHARS,
+  bookingForNoteViewInTx,
   bookingNotesInTx,
   capTimelinePage,
   clinicalSummaryInTx,
@@ -57,9 +64,10 @@ const validId = (raw: unknown): raw is string => typeof raw === "string" && ID_R
 
 const readCtx = (actor: Actor, gate: ClinicalNoteGate, now: Date): NoteReadCtx => ({
   actorUserId: actor.userId,
-  isClinicalOwner: gate.isClinicalOwner,
+  custodyAuthorIds: gate.custodyAuthorIds,
   canWrite: gate.canWrite,
   now,
+  scope: gate.scope,
 });
 
 /** null = sin módulo, sin acceso o paciente ajeno (no revela cuál). Sesiones solo con el módulo `sesiones`. */
@@ -108,12 +116,19 @@ export async function getClinicalNoteHistory(noteId: string): Promise<ClinicalNo
   const actor = await getActor();
   const tenantId = actor.tenantId;
   return runWithRls(tenantId, async (tx) => {
-    const note = await tx.clinicalNote.findFirst({ where: { id: noteId, tenantId }, select: { patientId: true } });
+    const note = await tx.clinicalNote.findFirst({
+      where: { id: noteId, tenantId },
+      select: { id: true, patientId: true, authorPractitionerId: true, amendsNoteId: true },
+    });
     if (!note) return null;
     const gate = await clinicalNoteGateInTx(tx, actor, note.patientId);
     if (!gate.canRead) return null;
+    // BC2 (C-HCR2): las revisiones heredan de su nota (y la enmienda de su raíz). Una nota que no se ve → null, igual
+    // que «sin acceso» (no `[]`: eso diría que existe y no tiene ediciones).
+    if (!(await noteVisibleInTx(tx, gate.scope, tenantId, note))) return null;
     const rows = await tx.clinicalNoteRevision.findMany({
-      where: { tenantId, noteId },
+      // El fragmento va además del chequeo de arriba (defensa en profundidad: el mismo resolver en el SQL).
+      where: { AND: [{ tenantId, noteId }, noteRevisionVisibleWhere(gate.scope)] },
       orderBy: { revision: "desc" },
       select: { revision: true, kind: true, title: true, body: true, occurredAt: true, savedAt: true, createdAt: true },
     });
@@ -144,10 +159,7 @@ async function bookingClinicalNoteViewInTx(
   now: Date
 ): Promise<BookingClinicalNoteView | null> {
   const tenantId = actor.tenantId;
-  const booking = await tx.booking.findFirst({
-    where: { id: bookingId, tenantId, patientId },
-    select: { patientId: true, status: true, scheduledFor: true },
-  });
+  const booking = await bookingForNoteViewInTx(tx, { tenantId, patientId, bookingId });
   if (!booking) return null;
   const rows = await bookingNotesInTx(tx, { tenantId, patientId, bookingId, ctx: readCtx(actor, gate, now) });
   const roots = rows.filter((r) => r.amendsNoteId === null);
@@ -158,7 +170,9 @@ async function bookingClinicalNoteViewInTx(
   // enmiendas de una raíz anulada no se listan: la raíz anulada ya se muestra colapsada con su motivo.
   const amendments: ClinicalNoteDTO[] = live ? rows.filter((r) => r.amendsNoteId === live.id) : [];
   const target = bookingTargetDecision(booking, patientId, now);
-  return { note: live, amendments, voided, canCreate: gate.canWrite && !live && target.ok };
+  // BC2 (C-HCR4): `live` es solo la VISIBLE; si el turno ya tiene una raíz viva de otro profesional (invisible), no se
+  // ofrece crear (el índice parcial la rechazaría). Sin decir de quién ni qué: la vista queda «sin ficha, sin crear».
+  return { note: live, amendments, voided, canCreate: gate.canWrite && !live && !booking.hasLiveNote && target.ok };
 }
 
 /** Drawer del turno. null si no hay acceso o el turno es guest/ajeno: no revela si tiene ficha. */

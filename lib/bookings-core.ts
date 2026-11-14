@@ -206,14 +206,22 @@ export async function bookingGateInTx(
   tx: Tx,
   actor: Actor,
   patientId: string | null,
-  caps: () => Promise<ReadonlySet<Capability>>
+  caps: () => Promise<ReadonlySet<Capability>>,
+  /**
+   * BC2 (C-HCR9): ¿el actor ESCRIBE el texto de ESTE turno? (el profesional del turno o su custodio,
+   * `bookingTextWritableInTx` / `custodyOfBookingPractitionerSql`). Solo se evalúa con paciente y `full` (sin `full` los campos quedan ocultos igual): así la función
+   * perezosa de la edición no suma sentencias en el camino de siempre. Con un guest no aplica (las notas son del staff).
+   */
+  textWriter: boolean | (() => Promise<boolean>)
 ): Promise<BookingGate> {
   const level: PatientAccessLevel = patientId ? await patientAccessFor(actor, patientId, tx) : "full";
   if (patientId && level === "full") {
+    // `full` = DATOS (C-HCR1): abre el paciente, no el texto de un turno ajeno (C-HCR9).
+    const own = typeof textWriter === "function" ? await textWriter() : textWriter;
     return {
       level,
       canOperate: true,
-      fields: bookingFieldAccess({ clinical: true, access: "full", hasPatient: true }),
+      fields: bookingFieldAccess({ clinical: true, access: "full", hasPatient: true, bookingPractitionerVisible: own }),
       full: true,
       clinical: true,
     };
@@ -222,14 +230,73 @@ export async function bookingGateInTx(
   const clinical = c.has("clinical.read");
   // Guest: `level` vale "full" solo para `bookingFieldAccess` (la regla de
   // guest no mira el nivel); operar y el copago propio van por `guestOperable`.
+  // Con paciente y sin `full` los tres quedan ocultos sin mirar de quién es el turno (`false`: forma positiva, 0
+  // sentencias); un guest ignora `bookingPractitionerVisible`.
   const canOperate = patientId ? canOperateBooking(c, level) : guestOperable(c);
   return {
     level,
     canOperate,
-    fields: bookingFieldAccess({ clinical, access: level, hasPatient: !!patientId }),
+    fields: bookingFieldAccess({ clinical, access: level, hasPatient: !!patientId, bookingPractitionerVisible: false }),
     full: patientId ? level === "full" : canOperate,
     clinical,
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BC2 (C-HCR9): texto de un turno con paciente = HC del PROFESIONAL DEL TURNO.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * SQL: ¿el actor es CUSTODIO del profesional del turno sobre ese paciente? Es la mitad «ajena» de la regla de
+ * ESCRITURA de title/description/notes de un turno con paciente (C-HCR9, sesión R-AG de BC2).
+ *
+ * El texto es del profesional del turno: lo escribe él o su CUSTODIO (C-HCR7: hereda la HC de quien se fue, igual
+ * que anular/enmendar, EV2-D15/PA-4). Un grant AUTHOR hacia el actor deja LEER el texto (`bookingTextVisible` del
+ * resolver, en las listas de `lib/bookings.ts`) pero no pisarlo: «con grant solo se lee» (PA-4, C-HCR6). Ni el rol
+ * (Titular, co-titular, a cargo) ni `sharedPatientView` suman (C-HCR2). Sin profesional (Secretaria, Facturación,
+ * Titular sin agenda, soporte) nunca.
+ *
+ * Por qué SQL plano y no `loadClinicalScope`: este core lo alcanza el portal (cancelar con reintegro →
+ * `mp-connect/consume` → `booking-late-confirm-internal` → acá) y `portal-documents-guard` ([FC-1e]) prohíbe que ese
+ * grafo llegue a `lib/clinical-*`. Este EXISTS es el espejo, para UN autor, de `VisibleSet.custodyOf` del resolver
+ * (mismos filtros que `loadClinicalScope`: consultorio, paciente, destinatario = yo, scope CUSTODY, `revokedAt IS
+ * NULL`); `[HCR-R-AG5]` cruza los dos. `patient`/`tenant` son las columnas del llamador (alias simples).
+ */
+export function custodyOfBookingPractitionerSql(o: {
+  patient: Prisma.Sql;
+  tenant: Prisma.Sql;
+  bookingPractitionerId: string;
+  actorPractitionerId: string | null;
+}): Prisma.Sql {
+  if (!o.actorPractitionerId) return Prisma.sql`FALSE`;
+  return Prisma.sql`EXISTS (SELECT 1 FROM "ClinicalAccessGrant" g
+      WHERE g."tenantId" = ${o.tenant} AND g."patientId" = ${o.patient} AND g."scope" = 'CUSTODY'
+        AND g."authorPractitionerId" = ${o.bookingPractitionerId}
+        AND g."granteePractitionerId" = ${o.actorPractitionerId} AND g."revokedAt" IS NULL)`;
+}
+
+/**
+ * La regla de ESCRITURA (C-HCR9) para UN turno dentro de la tx de escritura (la edición). 0 sentencias si el actor es el
+ * profesional del turno (el camino de siempre) o no atiende; si no, UNA sentencia (`custodyOfBookingPractitionerSql`)
+ * para saber si es custodio de ese profesional sobre ese paciente. La edición la pide solo con texto en el patch.
+ */
+export async function bookingTextWritableInTx(
+  tx: Tx,
+  actor: Actor,
+  b: { patientId: string; practitionerId: string | null }
+): Promise<boolean> {
+  const me = actor.practitionerId;
+  if (typeof me !== "string" || me.length === 0) return false;
+  if (typeof b.practitionerId !== "string" || b.practitionerId.length === 0) return false;
+  if (b.practitionerId === me) return true;
+  const [row] = await tx.$queryRaw<{ custodyOfBookingPractitioner: boolean }[]>`
+    SELECT ${custodyOfBookingPractitionerSql({
+      patient: Prisma.sql`${b.patientId}`,
+      tenant: Prisma.sql`${actor.tenantId}`,
+      bookingPractitionerId: b.practitionerId,
+      actorPractitionerId: me,
+    })} AS "custodyOfBookingPractitioner"`;
+  return row?.custodyOfBookingPractitioner === true;
 }
 
 /** Un campo es escribible solo si lo es en los dos lados (re-vínculo: el turno antes y después). */
@@ -877,7 +944,11 @@ export type BookingRefsRejection =
 
 export type BookingRefsOk = {
   kind: "ok";
-  /** Con el diagnóstico por defecto (autocompleta título/descripción del alta). */
+  /**
+   * BC2 (C-HCR9, [HCR-D1-2]): `diagnosisTitle`/`diagnosisNote` = el resumen («Mi diagnóstico», `PatientClinicalSummary`)
+   * DEL PROFESIONAL DEL TURNO sobre ese paciente, nunca el de otro autor ni `Patient.diagnosis*` (congeladas desde
+   * M32). Autocompletan título/descripción del alta: es copiar texto de un autor a un registro del MISMO autor.
+   */
   patient: { id: string; diagnosisTitle: string | null; diagnosisNote: string | null } | null;
   service: ServiceForRule & { name: string };
   practitionerId: string;
@@ -907,6 +978,9 @@ export async function validateBookingRefsInTx(
   actor: Actor,
   refs: BookingRefsInput
 ): Promise<BookingRefsRejection | BookingRefsOk> {
+  // BC2 (C-HCR9): el profesional del actor (null = no atiende → nunca custodio; nunca `= NULL` contra el grant).
+  const actorPid = actor.practitionerId;
+  const me = typeof actorPid === "string" && actorPid.length > 0 ? actorPid : null;
   const [patient, service, prac, location] = await Promise.all([
     // BC1 (IMP-UNDO, hallazgo IMP-UNDO-1): `FOR KEY SHARE` serializa el alta con «Deshacer importación» (que toma la
     // ficha `FOR UPDATE`): si el deshacer llegó antes, esta lectura espera su commit y ve el motivo; si llegó después,
@@ -914,11 +988,42 @@ export async function validateBookingRefsInTx(
     // `findFirst`: 0 sentencias nuevas (techos de createBooking / createBookingsBatch).
     // En una tx de SOLO LECTURA (consultorio suspendido, soporte sin escritura) Postgres rechaza cualquier `FOR …`
     // con 25006 aunque no escriba nada: ahí va sin lock (no hay alta que serializar; el preview del batch sigue andando).
+    //
+    // BC2 (C-HCR9, sesión R-AG; techo ESTRICTO de `f.createBooking` / el lote: 0 sentencias nuevas), en la MISMA
+    // sentencia, como subconsultas escalares (el `FOR KEY SHARE` solo toma la ficha, que es la única tabla del FROM):
+    //   - `diagnosisTitle`/`diagnosisNote` = el resumen del PROFESIONAL DEL TURNO (`PatientClinicalSummary`, único
+    //     por (consultorio, paciente, autor)). Antes era `Patient.diagnosis*`, el del a cargo: el alta copiaba el
+    //     diagnóstico AJENO en el turno de otro profesional (`lib/bookings.ts` alta y lote). No es una proyección al
+    //     actor (la respuesta del alta es solo el id): copia texto de un autor a un registro del MISMO autor.
+    //   - `custodyOfPractitioner` = un CUSTODY vivo del profesional del turno hacia el actor sobre este paciente
+    //     (`custodyOfBookingPractitionerSql`, espejo de `VisibleSet.custodyOf`). Decide si el actor escribe el texto
+    //     (C-HCR9: el profesional del turno o su custodio); `[HCR-R-AG5]` lo cruza con el resolver.
     refs.patientId
       ? tx
-          .$queryRaw<{ id: string; diagnosisTitle: string | null; diagnosisNote: string | null; archivedReason: string | null }[]>`
-            SELECT "id", "diagnosisTitle", "diagnosisNote", "archivedReason" FROM "Patient"
-             WHERE "id" = ${refs.patientId} AND "tenantId" = ${actor.tenantId}
+          .$queryRaw<
+            {
+              id: string;
+              diagnosisTitle: string | null;
+              diagnosisNote: string | null;
+              archivedReason: string | null;
+              custodyOfPractitioner: boolean;
+            }[]
+          >`
+            SELECT p."id", p."archivedReason",
+                   (SELECT s."diagnosisTitle" FROM "PatientClinicalSummary" s
+                     WHERE s."tenantId" = p."tenantId" AND s."patientId" = p."id"
+                       AND s."authorPractitionerId" = ${refs.practitionerId}) AS "diagnosisTitle",
+                   (SELECT s."diagnosisNote" FROM "PatientClinicalSummary" s
+                     WHERE s."tenantId" = p."tenantId" AND s."patientId" = p."id"
+                       AND s."authorPractitionerId" = ${refs.practitionerId}) AS "diagnosisNote",
+                   ${custodyOfBookingPractitionerSql({
+                     patient: Prisma.sql`p."id"`,
+                     tenant: Prisma.sql`p."tenantId"`,
+                     bookingPractitionerId: refs.practitionerId,
+                     actorPractitionerId: me,
+                   })} AS "custodyOfPractitioner"
+              FROM "Patient" p
+             WHERE p."id" = ${refs.patientId} AND p."tenantId" = ${actor.tenantId}
              ${isReadOnlyFor(actor.tenantId) ? Prisma.empty : Prisma.sql`FOR KEY SHARE`}`
           .then((r) => r[0] ?? null)
       : Promise.resolve(null),
@@ -955,7 +1060,11 @@ export async function validateBookingRefsInTx(
   // (antes contaba como full y fijaba copago). El paciente ya se validó
   // contra el tenant arriba. También para el dryRun del batch: el preflight
   // expone la ocupación del paciente.
-  const gate = await bookingGateInTx(tx, actor, patient?.id ?? null, lazyCapsInTx(tx, actor));
+  // BC2 (C-HCR9): el texto del alta es del profesional ELEGIDO; lo escribe él o su custodio (sin sentencia: el
+  // custodio salió en la lectura de la ficha). Si no, se descarta lo que mande el actor y se autocompleta con el
+  // resumen de ese profesional (lib/bookings.ts).
+  const textWriter = !!me && (prac.id === me || patient?.custodyOfPractitioner === true);
+  const gate = await bookingGateInTx(tx, actor, patient?.id ?? null, lazyCapsInTx(tx, actor), textWriter);
   if (!gate.canOperate) return { kind: "basic" };
   const rule = await practitionerServiceRule(tx, actor.tenantId, prac.id, service);
   if (!rule.enabled) return { kind: "service-disabled", serviceName: service.name };
@@ -1663,7 +1772,14 @@ export async function applyBookingUpdateInTx(
   // `agenda.operateAll`. Acceso básico sin operateAll (PRACTITIONER ajeno,
   // BILLING) = solo ver: ni estado, ni reprogramar, ni notas.
   const caps = lazyCapsInTx(tx, actor);
-  const gate = await bookingGateInTx(tx, actor, before.patientId, caps);
+  // BC2 (C-HCR9): quién escribe el texto del turno (`bookingTextWritableInTx`) se averigua SOLO si el patch trae
+  // título, descripción o notas: mover, cambiar estado o sede no lo necesitan (techo ESTRICTO de `updateBooking`, 0
+  // sentencias nuevas), y sin texto en el patch `writableFields` no tiene nada que sacar. El profesional del turno
+  // no cambia en una edición (no está en `BookingUpdate`); el custodio es por paciente: el re-vínculo re-pregunta.
+  const touchesText = patch.title !== undefined || patch.description !== undefined || patch.notes !== undefined;
+  const textWriterFor = (patientId: string | null) => async () =>
+    touchesText && !!patientId && bookingTextWritableInTx(tx, actor, { patientId, practitionerId: before.practitionerId });
+  const gate = await bookingGateInTx(tx, actor, before.patientId, caps, textWriterFor(before.patientId));
   if (!gate.canOperate) return { kind: "basic" };
   // Tenant-scope + access check on the re-bound patient (`undefined` = leave
   // alone) — atomic with the update. S07sb: el destino pasa por el MISMO
@@ -1716,7 +1832,7 @@ export async function applyBookingUpdateInTx(
     });
     if (!owned) return { kind: "foreign-patient" };
     if (owned.archivedReason === "import_undo") return { kind: "import-undone" };
-    const target = await bookingGateInTx(tx, actor, owned.id, caps);
+    const target = await bookingGateInTx(tx, actor, owned.id, caps, textWriterFor(owned.id));
     if (!target.canOperate) return { kind: "basic" };
     // Sin `clinical.read`: guest → paciente sí; paciente → paciente solo si
     // el turno no trae nada clínico (lo arrastraría a otra HC sin verlo).

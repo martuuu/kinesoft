@@ -9,6 +9,7 @@ import { isClinicalMember } from "@/lib/roles";
 import { auditInTx } from "@/lib/audit";
 import { lockPlanPatient, planPatientLockKey, withTxConflictRetry } from "@/lib/plan-lock";
 import { assertPlanManageInTx } from "@/lib/plan-authz-internal";
+import { planTeamInTx } from "@/lib/clinical-grants-internal";
 import { lockTenantLocationsShared } from "@/lib/location-lock";
 import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
 import { bookingHasMoney } from "@/lib/plan-pricing";
@@ -899,6 +900,9 @@ export async function changeProgramStatusFlow(
   });
 }
 
+/** BC2 (C-HCR6): copy del rechazo de escribir las notas del plan sin ser del equipo. */
+export const PLAN_NOTES_TEAM_ONLY = "Las notas del plan las escribe el equipo del plan.";
+
 /**
  * Título y notas (PD-10), con CAS. No es estructural (C2: no toma
  * `lockPlanPatient`) ni toca turnos: no emite nada a la agenda más que el
@@ -920,6 +924,15 @@ export async function updateProgramDetailsFlow(
     const data: { title?: string; notes?: string | null } = {};
     if (input.title !== undefined && input.title !== current?.title) data.title = input.title;
     if (input.notes !== undefined && input.notes !== current?.notes) data.notes = input.notes;
+    if (data.notes !== undefined) {
+      // BC2 (C-HCR6, W2-REV-2 / HCR-R-PLAN-H4): las notas del plan son clínicas y las escribe solo el EQUIPO
+      // (responsable o a cargo legacy ∪ PLAN ∪ custodio). Quien tiene `plans.manage` + datos `full` sin ser del equipo
+      // (Titular, co-titular, a cargo de un plan no legacy) las recibe en null: si escribiera, pisaría en silencio lo del
+      // equipo. Solo cuando de verdad cambian, así editar el título sigue igual para todos.
+      const me = actor.practitionerId;
+      const team = me ? await planTeamInTx(tx, actor.tenantId, program.id) : null;
+      if (!me || !team?.team.has(me)) return { result: { ok: false, error: PLAN_NOTES_TEAM_ONLY }, commit: null };
+    }
     const fields = Object.keys(data);
     if (fields.length === 0) {
       return { result: { ok: true, data: { updatedAt: program.updatedAt.toISOString(), changed: false } }, commit: null };

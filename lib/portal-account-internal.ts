@@ -31,7 +31,8 @@ import type { Prisma } from "@prisma/client";
 // Superficie del paciente, sin Actor: canal service (BYPASSRLS). Ver lib/db.ts#prismaService.
 import { prismaService as prisma } from "@/lib/db";
 import type { DbClient } from "@/lib/rls";
-import { balanceOf, loadPlansInTx } from "@/lib/plans-read-internal";
+// BC2 (W2-REV-1): de la carga SIN el resolver; el portal no alcanza `lib/clinical-*` ([FC-1e], C-HCR10).
+import { balanceOf, loadPlansInTx } from "@/lib/plans-read-load-internal";
 import { portalSectionsFor } from "@/lib/portal-nav";
 import type { PortalPatientRef } from "@/lib/portal-identity-internal";
 import type { PortalAccountDTO, PortalMoney } from "@/lib/portal-account-types";

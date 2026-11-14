@@ -95,3 +95,58 @@ export type CompleteSessionResult = {
    */
   suggestDischarge?: boolean;
 };
+
+// ─── BC2 · HC por registro (M32, ADR-046) · R-SES (W2): lo clínico de la sesión (C-HCR6) ─────────────────────────────
+
+/**
+ * Qué puede hacer quien mira con la parte CLÍNICA de una sesión (notas, dolor, esfuerzo, notas de los ejercicios; D-HCR-4).
+ * La calcula `getSessionDetail` en el server con el resolver único (C-HCR3); lo que no se ve ya viaja en `null`.
+ *
+ * C-HCR6 (literal, extracto): «La parte clínica la ve el equipo: responsable (o el a cargo si el plan es legacy) ∪ grants
+ * `PLAN` ∪ custodio. El suplente escribe lo de su sesión y queda «Pendiente de confirmar» hasta que lo confirma el
+ * responsable o un miembro del equipo.»
+ */
+export type SessionClinicalView = {
+  /** Lo clínico de ESTA sesión se ve (equipo / lectores del plan, o lo cargó quien mira). Si no, viaja en `null`. */
+  visible: boolean;
+  /** Puede cargar o editar lo clínico (equipo del plan, o el profesional de la sesión sobre lo suyo). */
+  writable: boolean;
+  /** Lo cargó alguien de afuera del equipo y nadie lo confirmó todavía («Pendiente de confirmar»). Solo si `visible`. */
+  pendingConfirmation: boolean;
+  /** Ve «Confirmar»: es del equipo, no es quien lo cargó y el consultorio tiene Planes (`confirmSessionClinical`). */
+  canConfirm: boolean;
+};
+
+/**
+ * Regla PURA de escritura clínica de una sesión (C-HCR6), sin base: la usa `lib/sessions.ts` con `isPlanTeam` del
+ * resolver. Por qué el suplente NO pisa lo de otro: no lo ve (viaja en `null`), así que su borrador vacío borraría en
+ * silencio lo que cargó el equipo; lo edita el equipo.
+ */
+export type SessionClinicalWriteDecision =
+  | { ok: true; as: "team" | "substitute" }
+  | { ok: false; reason: "noAuthor" | "notTeam" | "othersContent" };
+
+export function sessionClinicalWriteDecision(i: {
+  /** `clinical.read` ∧ profesional propio (el `canRead` del scope). */
+  canRead: boolean;
+  actorPractitionerId: string | null;
+  /** Soy del equipo del plan (`isPlanTeam`). */
+  team: boolean;
+  sessionPractitionerId: string;
+  clinicalAuthorPractitionerId: string | null;
+}): SessionClinicalWriteDecision {
+  const me = i.actorPractitionerId;
+  if (!i.canRead || typeof me !== "string" || me.length === 0) return { ok: false, reason: "noAuthor" };
+  if (i.team) return { ok: true, as: "team" };
+  if (i.sessionPractitionerId !== me) return { ok: false, reason: "notTeam" };
+  if (i.clinicalAuthorPractitionerId !== null && i.clinicalAuthorPractitionerId !== me) return { ok: false, reason: "othersContent" };
+  return { ok: true, as: "substitute" };
+}
+
+/** Copy (voseo, sin nombres ni contenido: C-HCR4). */
+export const SESSION_CLINICAL_COPY = {
+  noAuthor: "Solo un profesional que atiende puede cargar las anotaciones de la sesión.",
+  notTeam: "Las anotaciones de esta sesión las carga el equipo del plan o quien atendió la sesión.",
+  othersContent: "Esta sesión ya tiene anotaciones de otro profesional: las edita el equipo del plan.",
+  exerciseWithNotes: "Este ejercicio tiene una nota cargada: lo quita el equipo del plan o quien atendió la sesión.",
+} as const;

@@ -4,8 +4,10 @@
  * FC-2d (T4, C-FC6, brief §24.5) · Compartir una ficha con el paciente y dejar de compartirla.
  *
  * `shareClinicalNoteWithPatient`, en orden (literal de §24.5):
- *   1. gate `canWrite` (FC-D8: comparte cualquier profesional con escritura clínica sobre el paciente), raíz viva y
- *      replay por clave, todo en la tx1, que además arma la fuente DESDE LA BASE (el cliente solo manda el id);
+ *   1. gate `canWrite` (datos del paciente), raíz viva y replay por clave, todo en la tx1, que además arma la fuente
+ *      DESDE LA BASE (el cliente solo manda el id). BC2 (HCR-K-CAP-H2, C-HCR5): FC-D8 («cualquier profesional con
+ *      escritura clínica») queda enmendado: comparte SOLO el autor de la raíz o su custodio (`shareAuthority`, en
+ *      la tx1 y otra vez en la tx2); con un grant solo se lee. La ficha que el actor no ve → «no encontramos»;
  *   2. FUERA de toda tx: `buildHcPrintableContent("shared")` → `renderHcPdf` (≤ 4 MB) → `storageUpload` con la clave
  *      derivada `{tenantId}/{patientId}/{documentId}.pdf` (la que el portal re-deriva). Render y subida tardan
  *      segundos: con una tx abierta retendrían una conexión del pool y el lock de la nota todo ese tiempo;
@@ -49,6 +51,8 @@ import { HC_PDF_MAX_BYTES, renderHcPdf } from "@/lib/hc-pdf/render-internal";
 import { finalizeHcPrintable, loadHcPrintSourceInTx } from "@/lib/hc-print-internal";
 import { buildHcPrintableContent, type HcPrintSource } from "@/lib/hc-print-model";
 import type { HcPrintableV1 } from "@/lib/hc-print-types";
+import { clinicalVisible, isCustodianOf } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { deliverPatientDocument, PATIENT_NOTIFY_RATE_LIMIT, patientNotifyRateKey } from "@/lib/patient-documents-delivery-internal";
 import {
   PATIENT_DOCUMENTS_BUCKET,
@@ -157,6 +161,8 @@ type Prepared = {
   kind: "prepared";
   root: ShareRootState;
   source: HcPrintSource;
+  /** BC2: el scope de quien comparte; la entrega (mail / WhatsApp) vuelve a mirar que el documento sea visible para él. */
+  scope: ClinicalScope;
   patientPortal: "linked" | "not-linked";
 };
 
@@ -194,6 +200,10 @@ async function shareImpl(input: {
       if (!root) return fail(COPY.notFound);
       const gate = await clinicalNoteGateInTx(tx, actor, root.patientId);
       if (!gate.canWrite) return fail(COPY.forbidden);
+      // BC2 (C-HCR5): solo el autor de la raíz o su custodio. Antes del replay: una clave vieja no abre lo que hoy no podés.
+      const authority = shareAuthority(gate.scope, root);
+      if (authority.kind === "hidden") return fail(COPY.notFound);
+      if (authority.kind === "not-author") return fail(COPY.notAuthor);
       // Solo lectura (deuda) o soporte: rechazo ANTES de render y Storage (no se sube nada que después no se pueda
       // escribir). Va después del gate: al soporte (sin clínico) le corresponde «no tenés acceso».
       const ro = writableError(actor);
@@ -204,11 +214,11 @@ async function shareImpl(input: {
       if (root.amendsNoteId !== null) return fail(COPY.notRoot);
       if (root.voidedAt) return fail(COPY.voided);
 
-      const { rows, locationId } = await readShareEntryRowsInTx(tx, tenantId, noteId);
+      const { rows, locationId } = await readShareEntryRowsInTx(tx, tenantId, noteId, authority.scope);
       const source = await loadHcPrintSourceInTx(tx, actor, { patientId: root.patientId, rows, locationId });
       if (!source || source.entries.length === 0) return fail(COPY.notFound);
       const patient = await tx.patient.findFirst({ where: { id: root.patientId, tenantId }, select: { userId: true } });
-      return { kind: "prepared", root, source, patientPortal: patient?.userId ? "linked" : "not-linked" };
+      return { kind: "prepared", root, source, scope: authority.scope, patientPortal: patient?.userId ? "linked" : "not-linked" };
     });
     if ("ok" in step1) return step1;
     if (step1.kind === "replay") return { ok: true, data: step1.data };
@@ -259,6 +269,10 @@ async function shareImpl(input: {
         if (!gate.canWrite) return fail(COPY.forbidden);
         const now = await readShareRootStateInTx(tx, tenantId, noteId);
         if (!now) return fail(COPY.notFound);
+        // BC2: re-chequeo (la custodia se pudo revocar mientras se armaba el PDF).
+        const again = shareAuthority(gate.scope, now);
+        if (again.kind === "hidden") return fail(COPY.notFound);
+        if (again.kind === "not-author") return fail(COPY.notAuthor);
         if (now.voidedAt) return fail(COPY.voided);
         if (now.revision !== root.revision || now.digest !== root.digest) return fail(COPY.changed);
 
@@ -355,14 +369,14 @@ async function shareImpl(input: {
         logger.info("patientDocument.notify_capped", { tenantId, documentId: sharedId });
         return { channel: "email", status: "skipped" };
       }
-      return deliverPatientDocument({ tenantId, documentId: sharedId, actorUserId: actor.userId, channel: "email", replaced });
+      return deliverPatientDocument({ tenantId, documentId: sharedId, actorUserId: actor.userId, viewer: step1.scope, channel: "email", replaced });
     };
     // WA-S6: el cupo por paciente lo cuenta `deliverDocumentWhatsApp` recién cuando hay a quién mandarle (con
     // consentimiento y cuenta activa): un paciente sin WhatsApp no le gasta el cupo al mail.
     const [delivery, whatsappDelivery] = await Promise.all([
       emailDelivery(),
       whatsapp
-        ? deliverPatientDocument({ tenantId, documentId: sharedId, actorUserId: actor.userId, channel: "whatsapp", replaced, shareKey: key })
+        ? deliverPatientDocument({ tenantId, documentId: sharedId, actorUserId: actor.userId, viewer: step1.scope, channel: "whatsapp", replaced, shareKey: key })
         : Promise.resolve(null),
     ]);
     return { ok: true, data: { ...result.data, delivery, whatsappDelivery } };
@@ -452,11 +466,21 @@ async function revokeImpl(input: { documentId: string }): Promise<ActionResult<{
     const result = await runWithRls(tenantId, async (tx): Promise<ActionResult<{ documentId: string; revokedAt: string; patientId: string }>> => {
       const doc = await tx.patientDocument.findFirst({
         where: { id: documentId, tenantId },
-        select: { id: true, patientId: true, revokedAt: true },
+        // `noteId` es siempre una raíz (trigger de M14): su autor decide quién deja de compartir (BC2).
+        select: { id: true, patientId: true, revokedAt: true, noteId: true, note: { select: { authorPractitionerId: true } } },
       });
       if (!doc) return fail(COPY.docNotFound);
       const gate = await clinicalNoteGateInTx(tx, actor, doc.patientId);
       if (!gate.canWrite) return fail(COPY.forbidden);
+      // BC2 (C-HCR5, HCR-K-CAP-H2): deja de compartir el mismo que puede compartir (autor de la raíz o su custodio).
+      // Antes del «ya revocado → ok»: a quien no puede, ni el estado del documento.
+      const authority = shareAuthority(gate.scope, {
+        patientId: doc.patientId,
+        rootId: doc.noteId,
+        rootAuthorPractitionerId: doc.note.authorPractitionerId,
+      });
+      if (authority.kind === "hidden") return fail(COPY.docNotFound);
+      if (authority.kind === "not-author") return fail(COPY.notAuthor);
       // Idempotente: ya revocado (por quien sea y por el motivo que sea) → ok con su fecha, sin audit nuevo.
       if (doc.revokedAt) return { ok: true, data: { documentId: doc.id, revokedAt: doc.revokedAt.toISOString(), patientId: doc.patientId } };
       const ro = writableError(actor);
@@ -492,6 +516,27 @@ async function revokeImpl(input: { documentId: string }): Promise<ActionResult<{
 }
 
 // ─── Helpers (no exportados: el archivo es "use server") ─────────────────────
+
+type ShareAuthority = { kind: "ok"; scope: ClinicalScope } | { kind: "hidden" } | { kind: "not-author" };
+
+/**
+ * BC2 · ¿Puede este actor sacar esta ficha hacia el paciente (compartir, dejar de compartir)? Pura sobre el scope que ya
+ * cargó el gate en la misma tx (`clinicalNoteGateInTx`, AUDIT §5.54 enmendado): 0 sentencias extra.
+ *   - `hidden`: no ve la raíz (otro autor sin grant): el caller responde «no encontramos», como si no existiera;
+ *   - `not-author`: la ve (atajo AUTHOR o grant NOTE) pero no es el autor ni su custodio. Con un grant solo se lee
+ *     (C-HCR5, PA-4, HCR-K-CAP-H2) → «no tenés acceso»;
+ *   - `ok`: autor o custodio (C-HCR7); el `scope` sirve para leer las filas y para la entrega (solo lo visible, C-HCR8).
+ * Lo corre el caller DESPUÉS del gate de datos (`canWrite`): no lo reemplaza.
+ */
+function shareAuthority(scope: ClinicalScope, root: { patientId: string; rootId: string; rootAuthorPractitionerId: string }): ShareAuthority {
+  const ref = { kind: "note", patientId: root.patientId, rootId: root.rootId, rootAuthorPractitionerId: root.rootAuthorPractitionerId } as const;
+  if (!clinicalVisible(scope, ref)) return { kind: "hidden" };
+  // `viewerPractitionerId` del scope (nunca `actor.practitionerId` suelto, guard IAM-4a); con la raíz visible no es null.
+  const me = scope.viewerPractitionerId;
+  const isAuthor = me !== null && me === root.rootAuthorPractitionerId;
+  if (!isAuthor && !isCustodianOf(scope, root.patientId, root.rootAuthorPractitionerId)) return { kind: "not-author" };
+  return { kind: "ok", scope };
+}
 
 function fail(error: string): Fail {
   return { ok: false, error };

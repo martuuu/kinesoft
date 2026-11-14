@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
  *
  * Sin sesión (o con la 2FA pendiente: `tryGetActor` da null) → 401. Soporte → 403: soporte nunca baja datos del
  * consultorio (BO2-E), y una ficha es PHI en un archivo que sale de la plataforma. Rate limit por usuario ANTES de la
- * base. Formato o id inválidos, sin `canRead`, ajeno, enmienda u otra ficha en la URL → 404 sin distinguir.
+ * base. Formato o id inválidos, sin `canRead`, ajeno, enmienda, otra ficha en la URL o la ficha de otro autor que no
+ * te compartieron (BC2, C-HCR8: solo lo visible para quien pide) → 404 sin distinguir.
  * El audit va antes del primer byte (`lib/hc-export-internal.ts`); si falla → 503 sin cuerpo.
  */
 export async function GET(_req: Request, { params }: { params: { id: string; noteId: string; format: string } }): Promise<Response> {

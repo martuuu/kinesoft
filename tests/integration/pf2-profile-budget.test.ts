@@ -58,8 +58,9 @@ const BUDGET = 3;
  * contador en una) + timeline 3 (raíces con el LATERAL del documento, enmiendas, sesiones) + compositor 1 + deep link 2
  * (turno, notas). Antes de FC-2b la timeline iba en una 4ª tx pedida por el cliente al montar. Si sube, es un N+1 o una
  * lectura nueva: se discute, no se corre el número.
+ * BC2 R-HC (13-nov, C-HCR3): 12 = gate 4 (paciente, ajustes, membresía + el scope del resolver, C-HCR3, BC2 R-HC).
  */
-const HOME_TX_STATEMENTS = 11;
+const HOME_TX_STATEMENTS = 12;
 /**
  * [CF-L1] Techo de sentencias del perfil `full` completo (las 3 tx + actor), peor caso con deep link, cache en frío.
  * Medido el 30-oct: 37. Antes de CF eran 38: la EVA salió de la app (§28, decisión 4) y el loader dejó de leer
@@ -69,8 +70,13 @@ const HOME_TX_STATEMENTS = 11;
  * PP-W2 (11-nov, H-PPA-4 / fila 78): +1 discutido y aceptado por el integrador, el dinero del plan de M28
  * (`planMoneyByProgramInTx`, una sentencia por lote, solo si el paciente tiene planes): sin ella el saldo del plan no veía
  * el crédito de un pago por adelantado y lo mostraba «pendiente» (cobrable a mano otra vez).
+ * BC2 W2 (13-nov, INT-W2; W2-REV-4 / HCR-R-PAT-H9): +3 aceptados por el integrador, ninguno por fila. Tx 1: el scope
+ * del resolver (`loadClinicalScope`, C-HCR3, una vez por carga) + los resúmenes por autor en UNA sentencia (reemplazan
+ * las columnas congeladas de Patient). Tx 3: el gate de la HC vuelve a cargar el scope (+1, R-HC). Medido con la
+ * constante `HCR_BOOKING_DATA_ACCESS` prendida: Titular 41, a cargo 42 (el peor caso: ve su ficha y la timeline
+ * completa). Decide Martin si se unifica el scope entre tx (W2-REV-4: volvería a 41).
  */
-const FULL_PROFILE_STATEMENTS = 39;
+const FULL_PROFILE_STATEMENTS = 42;
 
 /** Claves exactas de `PatientAdminCore` (congelado) y de la proyección básica. */
 const ADMIN_CORE_KEYS = [
@@ -197,7 +203,9 @@ describe.skipIf(!RUN)("PF2-b · perfil del paciente en ≤ 3 tx, misma visibilid
       expect(m.statements).toBeLessThanOrEqual(FULL_PROFILE_STATEMENTS);
       // La tx 3 es la «clinical home» completa: la página no tiene que pedir nada más al montar.
       if (result.access !== "full") return;
-      expect(result.clinicalHome?.firstPage?.items.length).toBeGreaterThan(0);
+      // [HCR-R-HC] BC2 (C-HCR2, decisión 7): la ficha del fixture es del a cargo; el Titular no ve HC ajena (0 ítems).
+      if (who === kineACargo.userId) expect(result.clinicalHome?.firstPage?.items.length).toBeGreaterThan(0);
+      else expect(result.clinicalHome?.firstPage?.items).toEqual([]);
       expect(result.clinicalHome?.composer).not.toBeNull();
     }
   });
@@ -279,9 +287,15 @@ describe.skipIf(!RUN)("PF2-b · perfil del paciente en ≤ 3 tx, misma visibilid
       const r = await pageLoad(patientId, { tab: "evoluciones", turno: bookingId });
       if (r.access !== "full") throw new Error(`esperaba full, vino ${r.access}`);
       expect(r.core).toEqual(await getPatientCore(patientId));
-      expect(r.core).toHaveProperty("notes", "Nota clínica privada");
+      // BC2 · [HCR-R-PAT] (R22, C-HCR1): `Patient.notes` está congelada (M32): el core `full` trae «Mi diagnóstico» de
+      // quien mira (ninguno en el fixture), nunca esa columna.
+      expect(r.core).toHaveProperty("notes", null);
+      expect(JSON.stringify(r.core)).not.toContain("Nota clínica privada");
       expect(r.recentBookings).toEqual(await getPatientBookingsSummary(patientId, 5));
-      expect(r.recentBookings[0]).toMatchObject({ title: "Lumbalgia", notes: "Refiere dolor 8/10" });
+      // [HCR-R-PAT] (R31, C-HCR9): el texto del turno es de su profesional (el Titular): el a cargo no lo ve.
+      expect(r.recentBookings[0]).toMatchObject(
+        who === A.userId ? { title: "Lumbalgia", notes: "Refiere dolor 8/10" } : { title: null, description: null, notes: null }
+      );
       expect(r.billableCount).toBe(await getPatientBillableCount(patientId));
       expect(r.billableCount).toBe(1);
       // CF (§28, decisión 4): la carga ya no trae EVA (el paciente tiene una fila de `EvaScore` en el fixture).
@@ -291,7 +305,8 @@ describe.skipIf(!RUN)("PF2-b · perfil del paciente en ≤ 3 tx, misma visibilid
       // FC-3d: `clinicalSummary` suelto se borró del loader (nadie lo consumía): el resumen es `clinicalHome.summary`.
       expect(r).not.toHaveProperty("clinicalSummary");
       expect(r.clinicalHome?.summary).toEqual(await getPatientClinicalSummary(patientId));
-      expect(r.clinicalHome?.summary.liveCount).toBe(1);
+      // [HCR-R-HC] (R5, C-HCR2): el contador cuenta solo raíces visibles; la ficha es del a cargo.
+      expect(r.clinicalHome?.summary.liveCount).toBe(who === kineACargo.userId ? 1 : 0);
       // FC-2b: la tx 3 da lo mismo que los lectores sueltos (resumen, «Cargar más» desde cero, drawer del turno).
       expect(r.clinicalHome).toEqual(await getPatientClinicalHome(patientId, { noteBookingId: bookingId, timeline: true }));
       const page = await getPatientTimeline({ patientId, limit: 10 });
@@ -327,7 +342,9 @@ describe.skipIf(!RUN)("PF2-b · perfil del paciente en ≤ 3 tx, misma visibilid
     asUser(G.userId);
     const { result: r, m } = await measure(() => pageLoad(gPatient));
     if (r.access !== "full") throw new Error(`esperaba full, vino ${r.access}`);
-    expect(recorded().filter((e) => /"(TreatmentProgram|EvaScore)"/.test(e.query))).toEqual([]);
+    // BC2: la sentencia ÚNICA del resolver (`loadClinicalScope`, C-HCR3) mira los ids de planes del paciente para el
+    // equipo; no carga planes. Fuera de esa, ninguna lectura de planes ni EVA.
+    expect(recorded().filter((e) => /"(TreatmentProgram|EvaScore)"/.test(e.query) && !/WITH pts AS/.test(e.query))).toEqual([]);
     expect(r.plans).toBeNull();
     expect(r.balances).toBeNull();
     expect(r).not.toHaveProperty("evaScores");

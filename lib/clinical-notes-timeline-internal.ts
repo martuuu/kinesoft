@@ -15,7 +15,9 @@ import "server-only";
  */
 import { Prisma, type BookingStatus, type ClinicalNoteKind } from "@prisma/client";
 import { mergeTimeline } from "@/lib/clinical-notes-logic";
-import { toClinicalNoteDTO, type ClinicalNoteSelected } from "@/lib/clinical-notes-internal";
+import { toClinicalNoteDTO, type ClinicalNoteSelected, type NoteDtoCtx } from "@/lib/clinical-notes-internal";
+import { noteRootVisibleSql, noteVisibleSql, sessionClinicalVisibleSql } from "@/lib/clinical-visibility-internal";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import {
   CLINICAL_NOTE_FUTURE_LIMIT_MS,
   type ClinicalNoteDTO,
@@ -47,8 +49,12 @@ export const CLINICAL_HOME_FIRST_PAGE_MAX_CHARS = 60_000;
 export const COMPOSER_CANDIDATES_DAYS = 30;
 export const COMPOSER_CANDIDATES_MAX = 20;
 
-/** Lo que el que llama ya resolvió con el gate (`clinicalNoteGateInTx`) y necesita la proyección de permisos. */
-export type NoteReadCtx = { actorUserId: string; isClinicalOwner: boolean; canWrite: boolean; now: Date };
+/**
+ * Lo que el que llama ya resolvió con el gate (`clinicalNoteGateInTx`): la proyección de permisos (`custodyAuthorIds`,
+ * EV2-D15 enmendada) y el SCOPE del resolver (C-HCR3). BC2: todo lector de acá filtra con `scope` en el SQL (el PHI
+ * ajeno no sale de la base): autor, custodia, atajo AUTHOR, grant NOTE de la raíz o equipo del plan (C-HCR2).
+ */
+export type NoteReadCtx = NoteDtoCtx & { scope: ClinicalScope };
 
 /** Fila cruda de nota + proyección del turno + documento vivo, en la MISMA sentencia (ver `NOTE_COLUMNS`). */
 type RawNoteRow = {
@@ -220,6 +226,7 @@ export async function timelineRowsInTx(
   }
 ): Promise<TimelineRows> {
   const { tenantId, patientId, cursor, limit } = p;
+  const scope = p.ctx.scope;
   const pattern = p.q ? `%${escapeLike(p.q)}%` : null;
 
   // Keyset (at DESC, key DESC) con key = 'n:'||id / 's:'||id, el orden de `mergeTimeline` (contrato EV2-1a): en un
@@ -257,17 +264,21 @@ export async function timelineRowsInTx(
           AND (a.title ILIKE ${pattern} OR a.body ILIKE ${pattern})))`
     : Prisma.empty;
 
-  // (1) Raíces (anuladas incluidas: se muestran colapsadas con su motivo, EV2-D23) + documento vivo (LATERAL).
+  // (1) Raíces (anuladas incluidas: se muestran colapsadas con su motivo, EV2-D23) + documento vivo (LATERAL). BC2
+  // (C-HCR2): solo las raíces que el resolver da por visibles; la búsqueda y el keyset corren DESPUÉS de ese filtro,
+  // así una búsqueda nunca matchea (ni cuenta, ni pagina) sobre texto ajeno.
   const rootRows = await tx.$queryRaw<RawNoteRow[]>`
     SELECT ${NOTE_COLUMNS}
     FROM "ClinicalNote" n ${NOTE_JOINS}
     WHERE n."tenantId" = ${tenantId} AND n."patientId" = ${patientId} AND n."amendsNoteId" IS NULL
+      AND ${noteRootVisibleSql(scope, "n")}
       ${noteKeyset} ${noteSearch}
     ORDER BY n."occurredAt" DESC, n.id COLLATE "C" DESC
     LIMIT ${limit + 1}`;
 
   // (2) Enmiendas de esas raíces (todas: van colgadas debajo, en orden de creación; las ordena `mergeTimeline`). Sin
-  // el LATERAL: una enmienda nunca tiene documento (`sharedDocument: null`).
+  // el LATERAL: una enmienda nunca tiene documento (`sharedDocument: null`). BC2: `rootIds` ya son raíces visibles y
+  // la enmienda hereda de su raíz (C-HCR2), así que filtrar por `rootIds` ES el filtro del resolver.
   const rootIds = rootRows.map((r) => r.id);
   const amendmentRows = rootIds.length
     ? await tx.$queryRaw<RawNoteRow[]>`
@@ -279,6 +290,9 @@ export async function timelineRowsInTx(
   // (3) Sesiones completadas (kine, módulo `sesiones`) de planes y sesiones no archivados, con los agregados de
   // ejercicios (`DONE`, mismo criterio que Seguimiento, lib/sessions.ts) y el turno ACTIVO
   // (Booking_session_active_key: a lo sumo uno) en la misma sentencia. Con búsqueda, filtra por las notas de la sesión.
+  // BC2 (C-HCR6): la timeline es la HC; una sesión entra solo si su parte CLÍNICA (notas, rpe) es visible: plan que leo
+  // (equipo ∪ AUTHOR del responsable) o sesión de un autor clínico que veo (el suplente ve lo suyo). La parte operativa
+  // de las demás sesiones vive en Planes/Seguimiento, no acá.
   const sessionRows = p.withSessions
     ? await tx.$queryRaw<SessionRow[]>`
         SELECT s.id, s."programId", tp.title AS "programTitle", s."completedAt", b.id AS "bookingId", s.notes,
@@ -291,6 +305,7 @@ export async function timelineRowsInTx(
           AND b.status NOT IN ('CANCELLED', 'NO_SHOW')
         WHERE tp."tenantId" = ${tenantId} AND tp."patientId" = ${patientId} AND tp."archivedAt" IS NULL
           AND s."archivedAt" IS NULL AND s."completedAt" IS NOT NULL
+          AND ${sessionClinicalVisibleSql(scope, "s", "tp")}
           ${sessionKeyset} ${pattern ? Prisma.sql`AND s.notes ILIKE ${pattern}` : Prisma.empty}
         ORDER BY s."completedAt" DESC, s.id COLLATE "C" DESC
         LIMIT ${limit + 1}`
@@ -349,6 +364,7 @@ export function capTimelinePage(rows: TimelineRows, maxItems: number, maxChars: 
  * «Última ficha» de Resumen + contador de la pestaña, en UNA sentencia: el `count(*) OVER ()` se calcula sobre las
  * raíces vivas ANTES del `LIMIT 1` (en la CTE, sin joins: el LATERAL y el turno se leen solo para la última). «Viva» =
  * raíz no anulada (mismo criterio que el índice parcial y Seguimiento, EV2-D18). Sin fichas → `{ latest: null, 0 }`.
+ * BC2: «última» y contador son de las raíces VISIBLES (es la proyección de la pestaña, no un chequeo de integridad).
  */
 export async function clinicalSummaryInTx(
   tx: DbClient,
@@ -360,6 +376,7 @@ export async function clinicalSummaryInTx(
       FROM "ClinicalNote" n
       WHERE n."tenantId" = ${p.tenantId} AND n."patientId" = ${p.patientId}
         AND n."amendsNoteId" IS NULL AND n."voidedAt" IS NULL
+        AND ${noteRootVisibleSql(p.ctx.scope, "n")}
       ORDER BY n."occurredAt" DESC, n.id COLLATE "C" DESC
       LIMIT 1
     )
@@ -372,7 +389,8 @@ export async function clinicalSummaryInTx(
 /**
  * Notas de un turno (raíces y enmiendas) en orden de creación, con el documento vivo de la raíz. El que llama ya
  * validó que el turno es de ESE paciente y corrió el gate; el `patientId` igual va en el WHERE (defensa en
- * profundidad: el turno y la nota tienen que ser del mismo paciente).
+ * profundidad: el turno y la nota tienen que ser del mismo paciente). BC2: solo las visibles (la enmienda hereda de su
+ * raíz); que el turno YA tenga ficha (de quien sea) lo responde `bookingHasLiveNoteInTx` (integridad, C-HCR4).
  */
 export async function bookingNotesInTx(
   tx: DbClient,
@@ -382,6 +400,7 @@ export async function bookingNotesInTx(
     SELECT ${NOTE_COLUMNS}
     FROM "ClinicalNote" n ${NOTE_JOINS}
     WHERE n."tenantId" = ${p.tenantId} AND n."bookingId" = ${p.bookingId} AND n."patientId" = ${p.patientId}
+      AND ${noteVisibleSql(p.ctx.scope, "n")}
     ORDER BY n."createdAt" ASC, n.id ASC`;
   return rows.map((r) => rawToDTO(r, p.ctx));
 }
@@ -391,6 +410,10 @@ export async function bookingNotesInTx(
  * se les puede cargar ficha, `bookingTargetDecision`), hasta 12 h en el futuro (EV2-D12) y desde hace
  * `COMPOSER_CANDIDATES_DAYS`, con `hasLiveNote` (la raíz viva del turno, índice parcial de M9). Usa
  * `Booking_patientId_scheduledFor_idx`.
+ *
+ * BC2 · I5 (C-HCR4, integridad ≠ proyección): `hasLiveNote` cuenta la raíz viva de CUALQUIER autor, a propósito: el
+ * índice parcial «una raíz viva por turno» rechazaría la ficha nueva igual. Es un booleano sin autor ni contenido
+ * (el chip dice «ya tiene ficha», nada más), así que no pasa por el resolver.
  */
 export async function composerCandidatesInTx(
   tx: DbClient,
@@ -428,4 +451,28 @@ export async function composerCandidatesInTx(
     practitionerId: r.practitionerId,
     hasLiveNote: r.hasLiveNote,
   }));
+}
+
+/**
+ * El turno del drawer / deep link + si YA tiene una raíz viva de CUALQUIER autor, en UNA sentencia (la misma que leía
+ * el turno antes de BC2: el presupuesto no cambia). null = no existe, es de otro consultorio o de OTRO paciente.
+ *
+ * BC2 (C-HCR4, integridad ≠ proyección): las notas del turno se filtran por el resolver (`bookingNotesInTx`), pero
+ * «¿se puede cargar otra?» cuenta TODO: si la raíz viva es de otro profesional, el índice parcial de M9 rechazaría la
+ * ficha nueva. Sale como booleano (sin autor ni contenido) y solo apaga `canCreate`.
+ */
+export async function bookingForNoteViewInTx(
+  tx: DbClient,
+  p: { tenantId: string; patientId: string; bookingId: string }
+): Promise<{ patientId: string; status: BookingStatus; scheduledFor: Date; hasLiveNote: boolean } | null> {
+  const rows = await tx.$queryRaw<{ patientId: string; status: BookingStatus; scheduledFor: Date; hasLiveNote: boolean }[]>`
+    SELECT b."patientId", b.status::text AS status, b."scheduledFor",
+      EXISTS (
+        SELECT 1 FROM "ClinicalNote" c
+        WHERE c."tenantId" = b."tenantId" AND c."bookingId" = b.id AND c."amendsNoteId" IS NULL AND c."voidedAt" IS NULL
+      ) AS "hasLiveNote"
+    FROM "Booking" b
+    WHERE b.id = ${p.bookingId} AND b."tenantId" = ${p.tenantId} AND b."patientId" = ${p.patientId}
+    LIMIT 1`;
+  return rows[0] ?? null;
 }

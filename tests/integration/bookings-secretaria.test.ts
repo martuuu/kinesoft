@@ -78,6 +78,11 @@ describe.skipIf(!RUN)("Secretaria en turnos (P0-S07sb)", () => {
       where: { id: pat },
       data: { diagnosisTitle: "Lumbalgia", diagnosisNote: "Dolor lumbar crónico" },
     });
+    // BC2 (C-HCR9, [HCR-D1]): el alta autocompleta con el resumen («Mi diagnóstico») DEL PROFESIONAL DEL TURNO, ya no
+    // con `Patient.diagnosis*` (congeladas desde M32). Los turnos de este archivo son del Titular (`T.practitionerId`).
+    await db.patientClinicalSummary.create({
+      data: { tenantId: T.tenantId, patientId: pat, authorPractitionerId: T.practitionerId, diagnosisTitle: "Lumbalgia", diagnosisNote: "Dolor lumbar crónico" },
+    });
     await db.coverage.create({ data: { patientId: pat, insurer: "OSDE", copagoCents: 777 } });
   });
 
@@ -89,6 +94,8 @@ describe.skipIf(!RUN)("Secretaria en turnos (P0-S07sb)", () => {
   /** Turno sembrado con el owner client (no pasa por ningún gate). */
   async function seedBooking(data: {
     patientId?: string | null;
+    /** BC2 (C-HCR9): de quién es el turno (default: el Titular). */
+    practitionerId?: string;
     day: string;
     hhmm?: string;
     title?: string | null;
@@ -102,7 +109,7 @@ describe.skipIf(!RUN)("Secretaria en turnos (P0-S07sb)", () => {
         tenantId: T.tenantId,
         patientId: data.patientId ?? null,
         guestName: data.guestName,
-        practitionerId: T.practitionerId,
+        practitionerId: data.practitionerId ?? T.practitionerId,
         serviceId: T.serviceId,
         scheduledFor: new Date(ar(data.day, data.hhmm ?? "10:00")),
         durationMin: 45,
@@ -357,7 +364,8 @@ describe.skipIf(!RUN)("Secretaria en turnos (P0-S07sb)", () => {
   });
 
   it("listAgendaBookings: canOperate / clinicalWritable por fila y cobertura visible para `admin` (PD-13)", async () => {
-    const withPat = await seedBooking({ patientId: pat, day: "2031-04-14", title: "Lumbalgia", notes: "clínica" });
+    // BC2 (C-HCR9): el turno es del a cargo (`kine`): su texto es SUYO. El de otro profesional lo cubre `[HCR-R-AG1]`.
+    const withPat = await seedBooking({ patientId: pat, practitionerId: kine.practitionerId, day: "2031-04-14", title: "Lumbalgia", notes: "clínica" });
     const guest = await seedBooking({ day: "2031-04-14", hhmm: "12:00", guestName: "Externa", title: "Contractura", notes: "tel" });
     const range = { from: new Date(ar("2031-04-14", "00:00")), to: new Date(ar("2031-04-15", "00:00")) };
     const pick = <T extends { id: string }>(rows: T[], id: string) => rows.find((r) => r.id === id)!;

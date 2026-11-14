@@ -118,7 +118,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
   let RO: EphemeralTenant;
   let S: EphemeralTenant;
   let P1: Member; // dueño del paciente (asignado), autor de las fichas
-  let P2: Member; // profesional con share: también comparte (FC-D8)
+  let P2: Member; // profesional con el atajo AUTHOR de P1 (ve la HC de P1; desde BC2 NO la comparte: HCR-K-CAP-H2)
   let P3: Member; // profesional básico: sin asignación ni share
   let ADM: Member;
   let SEC: { userId: string };
@@ -190,18 +190,27 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
   }
 
   /**
-   * Paciente de A asignado a P1 y compartido con P2.
+   * Paciente de A asignado a P1, con la HC de P1 compartida con P2 («Compartir mi HC con…»: grant AUTHOR P1 → P2).
    *
-   * [HCR-W2-EXP] BC2 W1 (K-VIS, C-HCR1): `PatientShare` ya no da `full` desde M32, así que los 8 casos que actúan como
-   * P2 (`it.fails("[HCR-W2-EXP] …")`) quedan sin acceso. R-EXP (W2) los da vuelta: (1) este fixture pasa a un grant
-   * AUTHOR de P1 hacia P2 (molde en bc2-handoffs.md «K-VIS → R-EXP»); (2) con HCR-K-CAP-H2 (compartir una ficha con el
-   * paciente = autor de la raíz o su custodio) los casos de «replay/reemplazo/revocar/rate limit/tope/portal info» pasan
-   * a actuar como P1 (el autor), y «lo comparte un profesional con share» se invierte a un rechazo.
+   * [HCR-W2-EXP] BC2 (R-EXP, W2): `PatientShare` quedó congelada en M32 (ya no da `full`); el fixture es el grant AUTHOR
+   * (molde de bc2-handoffs.md «K-VIS → R-EXP»). Con HCR-K-CAP-H2 (C-HCR5: compartir una ficha con el paciente = autor de
+   * la raíz o su custodio; con un grant solo se lee) los casos de replay/reemplazo/revocar/rate limit/tope actúan como
+   * P1 (el autor), y «lo comparte un profesional con share» pasó a ser un rechazo.
    */
   async function patient(t: EphemeralTenant = A): Promise<string> {
     if (t !== A) return addPatient(db, t);
     const id = await addPatient(db, A, { assignedPractitionerId: P1.practitionerId });
-    await db.patientShare.create({ data: { tenantId: A.tenantId, patientId: id, practitionerId: P2.practitionerId, sharedById: P1.userId } });
+    await db.clinicalAccessGrant.create({
+      data: {
+        tenantId: A.tenantId,
+        patientId: id,
+        scope: "AUTHOR",
+        authorPractitionerId: P1.practitionerId,
+        granteePractitionerId: P2.practitionerId,
+        source: "MANUAL",
+        createdByUserId: P1.userId,
+      },
+    });
     return id;
   }
 
@@ -405,19 +414,24 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     expect(revalidatePathSpy).toHaveBeenCalledWith(`/pacientes/${pid}`);
   });
 
-  it.fails("[HCR-W2-EXP] [FC-2d] lo comparte un profesional con share (FC-D8: cualquiera con escritura clínica)", async () => {
+  it("[HCR-W2-EXP] [FC-2d] un profesional con la HC compartida (atajo AUTHOR) la VE pero no la comparte: solo el autor o su custodio (HCR-K-CAP-H2, C-HCR5)", async () => {
     const pid = await patient();
     const noteId = await seedNote(A, pid, P1);
-    const r = await shareAs(P2.userId, noteId, { notify: false });
+    // FC-D8 enmendado por BC2: antes «cualquiera con escritura clínica»; ahora P2 recibe «solo quien escribió la ficha…» (`notAuthor`), sin render
+    // ni subida, sin documento ni audit.
+    await expectRejectedClean(await shareAs(P2.userId, noteId, { notify: false }), C.notAuthor, noteId, pid);
+    // Una ficha PROPIA de P2 sobre el mismo paciente sí la comparte él (escribe y comparte lo suyo, C-HCR1).
+    const own = await seedNote(A, pid, P2);
+    const r = await shareAs(P2.userId, own, { notify: false });
     expect(r).toMatchObject({ ok: true, data: { patientPortal: "not-linked", delivery: null } });
-    const [doc] = await docsOf(noteId);
+    const [doc] = await docsOf(own);
     expect(doc).toMatchObject({ sharedByUserId: P2.userId, sharedByPractitionerId: P2.practitionerId });
     expect(mails).toEqual([]);
   });
 
   // ── Replay y reemplazo ──────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[HCR-W2-EXP] [FC-2d] replay: la misma clave devuelve el mismo documento sin render, sin subir ni mandar otro mail", async () => {
+  it("[HCR-W2-EXP] [FC-2d] replay: la misma clave devuelve el mismo documento sin render, sin subir ni mandar otro mail", async () => {
     const pid = await patient();
     await linkPortal(pid);
     const noteId = await seedNote(A, pid, P1);
@@ -437,18 +451,19 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     expect(await docsOf(noteId)).toHaveLength(1);
     expect(await sharesOf(pid)).toHaveLength(1);
 
-    // La misma clave de otra persona (o para otra ficha) → keyReused.
+    // La misma clave para otra ficha → keyReused. Otra persona que no es autora (P2, con el atajo) ni llega a la clave:
+    // BC2 mira la autoría ANTES del replay (una clave vieja no abre lo que hoy no podés).
     const other = await seedNote(A, pid, P1);
     expect(await shareAs(P1.userId, other, { idempotencyKey: key })).toEqual({ ok: false, error: C.keyReused });
-    expect(await shareAs(P2.userId, noteId, { idempotencyKey: key })).toEqual({ ok: false, error: C.keyReused });
+    expect(await shareAs(P2.userId, noteId, { idempotencyKey: key })).toEqual({ ok: false, error: C.notAuthor });
   });
 
-  it.fails("[HCR-W2-EXP] [FC-2d] reemplazo (uno solo vivo): el viejo queda REPLACED con la misma hora y el PDF viejo NO se borra; mail de «actualizó»", async () => {
+  it("[HCR-W2-EXP] [FC-2d] reemplazo (uno solo vivo): el viejo queda REPLACED con la misma hora y el PDF viejo NO se borra; mail de «actualizó»", async () => {
     const pid = await patient();
     await linkPortal(pid);
     const noteId = await seedNote(A, pid, P1);
     const first = await shareAs(P1.userId, noteId);
-    const second = await shareAs(P2.userId, noteId);
+    const second = await shareAs(P1.userId, noteId);
     expect(first.ok && second.ok).toBe(true);
     if (!first.ok || !second.ok) return;
     expect(second.data.replacedDocumentId).toBe(first.data.document.id);
@@ -456,7 +471,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     const docs = await docsOf(noteId);
     expect(docs).toHaveLength(2);
     const [old, cur] = docs;
-    expect(old).toMatchObject({ id: first.data.document.id, revokeReason: "REPLACED", revokedByUserId: P2.userId });
+    expect(old).toMatchObject({ id: first.data.document.id, revokeReason: "REPLACED", revokedByUserId: P1.userId });
     expect(old.revokedAt!.getTime()).toBe(cur.sharedAt.getTime());
     expect(cur).toMatchObject({ id: second.data.document.id, revokedAt: null });
     expect(await db.patientDocument.count({ where: { noteId, revokedAt: null } })).toBe(1);
@@ -468,7 +483,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     expect(audits.map((a) => (a.payload as { replacedDocumentId: string | null }).replacedDocumentId)).toEqual([null, first.data.document.id]);
 
     // El replay del segundo envío sigue diciendo qué reemplazó.
-    asUser(P2.userId);
+    asUser(P1.userId);
     const replay = await shareClinicalNoteWithPatient({ noteId, idempotencyKey: (await db.patientDocument.findUniqueOrThrow({ where: { id: cur.id } })).idempotencyKey, notify: true });
     expect(replay).toMatchObject({ ok: true, data: { replayed: true, replacedDocumentId: first.data.document.id } });
   });
@@ -678,27 +693,31 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
 
   // ── Revocar ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[HCR-W2-EXP] [FC-2d] revocar MANUAL idempotente", async () => {
+  it("[HCR-W2-EXP] [FC-2d] revocar MANUAL idempotente; con el atajo AUTHOR no se revoca (solo el autor o su custodio)", async () => {
     const pid = await patient();
     const noteId = await seedNote(A, pid, P1);
     const s = await shareAs(P1.userId, noteId, { notify: false });
     if (!s.ok) throw new Error(s.error);
     const id = s.data.document.id;
 
+    // BC2 (HCR-K-CAP-H2): P2 ve la ficha (atajo AUTHOR) pero no la saca ni la retira del portal.
     asUser(P2.userId);
+    expect(await revokePatientDocument({ documentId: id })).toEqual({ ok: false, error: C.notAuthor });
+    expect(await db.patientDocument.count({ where: { id, revokedAt: null } })).toBe(1);
+
+    asUser(P1.userId);
     const r1 = await revokePatientDocument({ documentId: id });
     expect(r1.ok).toBe(true);
     if (!r1.ok) return;
     const row = await db.patientDocument.findUniqueOrThrow({ where: { id } });
-    expect(row).toMatchObject({ revokeReason: "MANUAL", revokedByUserId: P2.userId });
+    expect(row).toMatchObject({ revokeReason: "MANUAL", revokedByUserId: P1.userId });
     expect(r1.data).toEqual({ documentId: id, revokedAt: row.revokedAt!.toISOString() });
 
-    // Segunda vez (doble click u otra persona): ok con la misma fecha, sin audit nuevo.
-    asUser(P1.userId);
+    // Segunda vez (doble click): ok con la misma fecha, sin audit nuevo.
     expect(await revokePatientDocument({ documentId: id })).toEqual({ ok: true, data: r1.data });
     const revokes = (await sharesOf(pid)).filter((a) => a.action === "patientDocument.revoke");
     expect(revokes).toHaveLength(1);
-    expect(revokes[0]).toMatchObject({ actorId: P2.userId, entity: "Patient", entityId: pid });
+    expect(revokes[0]).toMatchObject({ actorId: P1.userId, entity: "Patient", entityId: pid });
     expect(revokes[0].payload).toMatchObject({ documentId: id, reason: "MANUAL" });
     expect(fx.removed).toEqual([]); // revocar no borra el PDF
 
@@ -802,7 +821,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     expect(await db.patientDocument.count({ where: { noteId: root, revokedAt: null } })).toBe(0);
   }, 30_000);
 
-  it.fails("[HCR-W2-EXP] [T4Z-B6] replay después de anular: la misma clave responde `voided`, no el documento revocado como vigente", async () => {
+  it("[HCR-W2-EXP] [T4Z-B6] replay después de anular: la misma clave responde `voided`, no el documento revocado como vigente", async () => {
     const pid = await patient();
     const noteId = await seedNote(A, pid, P1);
     const key = randomUUID();
@@ -818,37 +837,38 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     const n2 = await seedNote(A, pid, P1);
     const k2 = randomUUID();
     expect((await shareAs(P1.userId, n2, { idempotencyKey: k2, notify: false })).ok).toBe(true);
-    expect((await shareAs(P2.userId, n2, { notify: false })).ok).toBe(true);
+    expect((await shareAs(P1.userId, n2, { notify: false })).ok).toBe(true);
     expect(await shareAs(P1.userId, n2, { idempotencyKey: k2, notify: false })).toEqual({ ok: false, error: C.notLive });
   });
 
-  it.fails("[HCR-W2-EXP] [T4Z-M2] rate limit por usuario: 30 envíos / 10 min; el 31 se rechaza ANTES de render y Storage", async () => {
+  it("[HCR-W2-EXP] [T4Z-M2] rate limit por usuario: 30 envíos / 10 min; el 31 se rechaza ANTES de render y Storage", async () => {
     const pid = await patient();
     const noteId = await seedNote(A, pid, P1);
-    for (let i = 0; i < 30; i++) expect((await shareAs(P2.userId, noteId, { notify: false })).ok).toBe(true);
+    for (let i = 0; i < 30; i++) expect((await shareAs(P1.userId, noteId, { notify: false })).ok).toBe(true);
     fx.renders = 0;
     fx.uploads = [];
-    expect(await shareAs(P2.userId, noteId, { notify: false })).toEqual({ ok: false, error: C.rateLimited });
+    expect(await shareAs(P1.userId, noteId, { notify: false })).toEqual({ ok: false, error: C.rateLimited });
     expect(fx.renders).toBe(0);
     expect(fx.uploads).toEqual([]);
-    // Es por usuario: otro profesional sigue pudiendo.
-    expect((await shareAs(P1.userId, noteId, { notify: false })).ok).toBe(true);
+    // Es por usuario: otro profesional sigue pudiendo (con una ficha SUYA: desde BC2 solo el autor comparte).
+    const own = await seedNote(A, pid, P2);
+    expect((await shareAs(P2.userId, own, { notify: false })).ok).toBe(true);
   }, 60_000);
 
-  it.fails("[HCR-W2-EXP] [T4Z-M2] tope de aviso por paciente (3 / h): pasado el tope se comparte igual, sin mail, y la entrega vuelve `skipped`", async () => {
+  it("[HCR-W2-EXP] [T4Z-M2] tope de aviso por paciente (3 / h): pasado el tope se comparte igual, sin mail, y la entrega vuelve `skipped`", async () => {
     const pid = await patient();
     await linkPortal(pid);
     const noteId = await seedNote(A, pid, P1);
     for (let i = 0; i < 3; i++) {
       expect(await shareAs(P1.userId, noteId)).toMatchObject({ ok: true, data: { delivery: { channel: "email", status: "sent" } } });
     }
-    const r = await shareAs(P2.userId, noteId);
+    const r = await shareAs(P1.userId, noteId);
     expect(r).toMatchObject({ ok: true, data: { replayed: false, delivery: { channel: "email", status: "skipped" } } });
     expect(mails).toHaveLength(3);
     expect(await db.patientDocument.count({ where: { noteId, revokedAt: null } })).toBe(1);
   }, 30_000);
 
-  it.fails("[HCR-W2-EXP] [T4Z-M3] getPatientPortalShareInfo: email de la cuenta vinculada ENMASCARADO; sin vínculo → null; mismo gate que compartir", async () => {
+  it("[HCR-W2-EXP] [T4Z-M3] getPatientPortalShareInfo: email de la cuenta vinculada ENMASCARADO; sin vínculo → null; mismo gate que compartir", async () => {
     const pid = await patient();
     asUser(P1.userId);
     expect(await getPatientPortalShareInfo({ patientId: pid })).toEqual({ ok: true, data: { portal: "not-linked", maskedEmail: null } });
@@ -856,7 +876,7 @@ describe.skipIf(!RUN)("[FC-2d] compartir con el paciente", () => {
     const r = await getPatientPortalShareInfo({ patientId: pid });
     expect(r).toEqual({ ok: true, data: { portal: "linked", maskedEmail: `${email[0]}***@paciente.test` } });
     expect(JSON.stringify(r)).not.toContain(email.split("@")[0]);
-    // Profesional con share también (FC-D8).
+    // Profesional con la HC compartida (atajo AUTHOR → `full` de datos) también: es dato del paciente, no HC.
     asUser(P2.userId);
     expect(await getPatientPortalShareInfo({ patientId: pid })).toMatchObject({ ok: true, data: { portal: "linked" } });
     // Sin escritura clínica → forbidden; de otro consultorio → notFound (ni existe).

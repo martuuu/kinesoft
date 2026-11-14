@@ -27,6 +27,11 @@ import { getParticularCopagoCents, resolveBookingCopagoCents } from "@/lib/billi
 import type { PatientAdminCore, PatientBookingFull, PatientCoreWithAccess } from "@/lib/patients-types";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 import { Prisma } from "@prisma/client";
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import { bookingTextVisible } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
+import { visibleSummariesInTx } from "@/lib/patient-clinical-summary-internal";
+import type { PatientFullCore } from "@/lib/patient-clinical-summary-types";
 import { chargeSeenAtCollectSql, effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
 
 /**
@@ -120,16 +125,72 @@ export function billingPreviewSource(b: PatientBilling, practitionerPriceCents: 
  * `bookingFieldAccess` (la misma regla que la agenda y el ICS: con paciente,
  * los tres campos solo con `clinical.read` + full). Para `admin` quedan en
  * null: el campo viaja (forma estable para la UI) pero sin contenido.
+ *
+ * BC2 · R-PAT (C-HCR9 + C-HCR2): el texto de un turno con paciente es del PROFESIONAL DEL TURNO. Se redacta POR TURNO
+ * (antes, por paciente: `full` abría el texto de los turnos de cualquier colega): lo ve el profesional del turno o
+ * quien tiene su HC compartida (AUTHOR) o en custodia (`bookingTextVisible` del resolver). Sin scope (rama `admin` o
+ * `basic`) `bookingPractitionerVisible` es `false`: cerrado. El scope lo carga el que llama (UNA sentencia por
+ * request, C-HCR3); `null` = no lee HC.
  */
-export async function bookingTextRedactor(actor: Actor, access: AccessLevel) {
+export async function bookingTextRedactor(actor: Actor, access: AccessLevel, scope: ClinicalScope | null, patientId: string) {
   const caps = await memberCapabilitiesForActor(actor);
-  const fa = bookingFieldAccess({ clinical: caps.has("clinical.read"), access, hasPatient: true });
-  return <T extends { title: string | null; description: string | null; notes: string | null }>(b: T): T => ({
-    ...b,
-    title: fa.title === "rw" ? b.title : null,
-    description: fa.description === "rw" ? b.description : null,
-    notes: fa.notes === "rw" ? b.notes : null,
-  });
+  const clinical = caps.has("clinical.read");
+  return <T extends { title: string | null; description: string | null; notes: string | null; practitionerId: string | null }>(
+    b: T
+  ): T => {
+    const fa = bookingFieldAccess({
+      clinical,
+      access,
+      hasPatient: true,
+      bookingPractitionerVisible:
+        isOwnBooking(actor, b) || (scope !== null && bookingTextVisible(scope, { patientId, practitionerId: b.practitionerId })),
+    });
+    return {
+      ...b,
+      title: fa.title === "rw" ? b.title : null,
+      description: fa.description === "rw" ? b.description : null,
+      notes: fa.notes === "rw" ? b.notes : null,
+    };
+  };
+}
+
+/** ¿El turno es del profesional de quien mira? (IAM-4a: un actor sin profesional nunca, ni `null === null`.) */
+function isOwnBooking(actor: Actor, b: { practitionerId: string | null }): boolean {
+  const me = actor.practitionerId ?? null;
+  return me !== null && b.practitionerId !== null && b.practitionerId === me;
+}
+
+/**
+ * Scope para redactar el texto de los turnos de UNA página: el del que llama si ya lo cargó (el loader del perfil);
+ * si no, se carga SOLO si hay algún turno ajeno con `full` (los propios se ven sin él): +0 sentencias cuando todos los
+ * turnos son del que mira (el caso común de Facturación y del drawer), +1 en el resto (C-HCR3).
+ */
+async function bookingsScopeInTx(
+  tx: DbClient,
+  actor: Actor,
+  patientId: string,
+  access: AccessLevel,
+  scope: ClinicalScope | null | undefined,
+  rows: ReadonlyArray<{ practitionerId: string | null }>
+): Promise<ClinicalScope | null> {
+  if (scope !== undefined || access !== "full") return scope ?? null;
+  return rows.some((b) => !isOwnBooking(actor, b)) ? profileScopeInTx(tx, actor, patientId, access, undefined) : null;
+}
+
+/**
+ * BC2 (C-HCR3): el scope del resolver para el perfil de UN paciente. Solo con `full` (DATOS, C-HCR1): `admin` y
+ * `basic` nunca ven HC y no gastan la sentencia. Si el que llama ya lo cargó (el loader del perfil, una vez por
+ * request), se reusa.
+ */
+async function profileScopeInTx(
+  tx: DbClient,
+  actor: Actor,
+  patientId: string,
+  access: AccessLevel,
+  scope: ClinicalScope | null | undefined
+): Promise<ClinicalScope | null> {
+  if (access !== "full") return null;
+  return scope ?? loadClinicalScope(tx, actor, [patientId]);
 }
 
 /**
@@ -140,8 +201,9 @@ export async function patientCoreInTx(
   tx: DbClient,
   actor: Actor,
   id: string,
-  access: AccessLevel
-): Promise<PatientCoreWithAccess | null> {
+  access: AccessLevel,
+  scope?: ClinicalScope | null
+): Promise<PatientFullCore | Exclude<PatientCoreWithAccess, { access: "full" }> | null> {
   if (access === "none") return null;
 
   if (access === "admin") {
@@ -304,7 +366,23 @@ export async function patientCoreInTx(
       emergency: true,
     },
   });
-  return patient ? { ...patient, access: "full" as const } : null;
+  if (!patient) return null;
+  // BC2 · R-PAT (R22, C-HCR1/C-HCR2, decisión 1): `full` = DATOS. `Patient.notes/diagnosisTitle/diagnosisNote` están
+  // CONGELADAS desde M32 (las lee solo el export completo, C-HCR8) y NUNCA salen de acá: esas tres claves pasan a ser el
+  // resumen PROPIO de quien mira («Mi diagnóstico», `null` si no escribió nada), así la UI que ya las lee muestra lo
+  // suyo y no la nota de otro. Los resúmenes de otros autores que el resolver deja ver (AUTHOR / custodia) van aparte,
+  // con su autor, en `clinicalSummaries`. +1 sentencia (los resúmenes con el nombre del autor en un SELECT).
+  const sc = await profileScopeInTx(tx, actor, id, access, scope);
+  const clinicalSummaries = sc ? await visibleSummariesInTx(tx, sc, id) : [];
+  const mine = clinicalSummaries.find((s) => s.mine);
+  return {
+    ...patient,
+    notes: mine?.notes ?? null,
+    diagnosisTitle: mine?.diagnosisTitle ?? null,
+    diagnosisNote: mine?.diagnosisNote ?? null,
+    clinicalSummaries,
+    access: "full" as const,
+  };
 }
 
 /** Cuerpo de `getPatientBillableCount`: turnos que no están UNPAID. `admin` también (estado de cobro, PD-13). */
@@ -330,7 +408,8 @@ export async function patientBookingsSummaryInTx(
   actor: Actor,
   patientId: string,
   access: AccessLevel,
-  take = 5
+  take = 5,
+  scope?: ClinicalScope | null
 ) {
   if (!seesBookings(access)) return [];
   // HD-3 (PV §27): `getPatientBookingsSummary` es un export de `"use server"` (RPC) y le pasa el `take` del cliente tal
@@ -352,6 +431,8 @@ export async function patientBookingsSummaryInTx(
       title: true,
       description: true,
       copagoCents: true,
+      // BC2 (C-HCR9): de quién es el texto del turno (se usa para redactar y no sale en la fila).
+      practitionerId: true,
     },
   });
   // CF3 PR-C2 (D-CF3-1): el servicio y el precio del profesional del turno salen de UN SELECT con JOIN, en lugar del
@@ -361,12 +442,14 @@ export async function patientBookingsSummaryInTx(
   // que el LEFT JOIN no duplica filas.
   const priced = await bookingPricesInTx(tx, actor.tenantId, rows.map((r) => r.id));
   const billing = await resolvePatientBillingInTx(tx, patientId, actor.tenantId);
-  const redact = await bookingTextRedactor(actor, access);
+  const redact = await bookingTextRedactor(actor, access, await bookingsScopeInTx(tx, actor, patientId, access, scope, rows), patientId);
   return rows.map(({ copagoCents: bookingCopago, ...b }) => {
     const p = priced.get(b.id);
     if (!p) throw new Error(`patientBookingsSummary: turno ${b.id} sin servicio`);
+    const { practitionerId: _pid, ...redacted } = redact(b);
+    void _pid;
     return {
-      ...redact(b),
+      ...redacted,
       serviceName: p.serviceName,
       obraSocial: billing.obraSocial,
       copagoCents: resolveBookingCopagoCents({
@@ -410,7 +493,8 @@ export async function patientBookingsAllInTx(
   patientId: string,
   access: AccessLevel,
   take = 100,
-  cursor?: string
+  cursor?: string,
+  scope?: ClinicalScope | null
 ): Promise<{ rows: PatientBookingFull[]; hasMore: boolean; nextCursor: string | null }> {
   const size = Math.min(Math.max(Math.trunc(take) || 100, 1), 200);
   if (!seesBookings(access)) return { rows: [], hasMore: false, nextCursor: null };
@@ -422,7 +506,7 @@ export async function patientBookingsAllInTx(
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
   });
   const billing = await resolvePatientBillingInTx(tx, patientId, actor.tenantId);
-  const redact = await bookingTextRedactor(actor, access);
+  const redact = await bookingTextRedactor(actor, access, await bookingsScopeInTx(tx, actor, patientId, access, scope, found), patientId);
   const hasMore = found.length > size;
   const page = hasMore ? found.slice(0, size) : found;
   // T3-Y: el modal de cobro de Facturación dice a quién se imputa el pago (decisión de Martin 19-oct), así que la fila

@@ -66,6 +66,7 @@ import { reimportMode, UNDO_RELATIONS, type UndoRelation } from "@/lib/patient-i
 import { IMPORT_ERROR_COPY, IMPORT_UNDO_COPY } from "@/lib/patient-import/copy";
 import { GET as reportGET } from "@/app/api/pacientes/importar/[batchId]/reporte/route";
 import { createBooking, createBookingsBatch, updateBooking } from "@/lib/bookings";
+import { setPatientDiagnosis, setPatientShares } from "@/lib/patients";
 import { startSupport } from "@/lib/platform-support";
 import { SUPPORT_COOKIE } from "@/lib/support-session-internal";
 import { __rateLimitInternals } from "@/lib/rate-limit";
@@ -433,6 +434,24 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
       await db.userProfile.create({ data: { id: uid, email: `${uid}@test.local`, fullName: "Paciente Portal" } });
       return db.portalLinkRequest.create({ data: { tenantId: t.tenantId, patientId, userId: uid } });
     },
+    // BC2 (W0-REV-2): «Compartir mi HC con…» (grant AUTHOR) y «Mi diagnóstico» (resumen por autor). Molde directo, sin
+    // tocar `Patient.updatedAt` (así el único motivo es la relación); la action real va en [HCR-IMP1].
+    clinical_access_grant: (t, patientId) =>
+      db.clinicalAccessGrant.create({
+        data: {
+          tenantId: t.tenantId,
+          patientId,
+          scope: "AUTHOR",
+          authorPractitionerId: t.practitionerId,
+          granteePractitionerId: kineA.practitionerId,
+          source: "MANUAL",
+          createdByUserId: t.userId,
+        },
+      }),
+    clinical_summary: (t, patientId) =>
+      db.patientClinicalSummary.create({
+        data: { tenantId: t.tenantId, patientId, authorPractitionerId: t.practitionerId, diagnosisTitle: "Lumbalgia" },
+      }),
   };
 
   // ── [IMP-UNDO1] ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -474,9 +493,9 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
 
   // ── [IMP-UNDO2..5] un test por criterio de «tocado» ─────────────────────────────────────────────────────────
 
-  it("[IMP-UNDO2] el SQL del deshacer mira EXACTAMENTE las 12 tablas de §B.8 + las 2 de IMP-UNDO-2, y cada una (salvo ClinicalCase) tiene FK a Patient (el FOR UPDATE espera un INSERT en vuelo)", async () => {
+  it("[IMP-UNDO2] el SQL del deshacer mira EXACTAMENTE las 12 tablas de §B.8 + las 2 de IMP-UNDO-2 + las 2 de BC2, y cada una (salvo ClinicalCase) tiene FK a Patient (el FOR UPDATE espera un INSERT en vuelo)", async () => {
     expect(UNDO_RELATION_SQL.map((r) => r.table)).toEqual(UNDO_RELATIONS.map((r) => r.model));
-    expect(UNDO_RELATION_SQL).toHaveLength(14);
+    expect(UNDO_RELATION_SQL).toHaveLength(16);
     const fks = await db.$queryRaw<{ t: string }[]>`
       SELECT DISTINCT replace(conrelid::regclass::text, '"', '') AS t FROM pg_constraint
        WHERE contype = 'f' AND confrelid = '"Patient"'::regclass`;
@@ -505,6 +524,34 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
       expect((await patientRow(intact.id)).archivedReason).toBe("import_undo");
     },
   );
+
+  it("[HCR-IMP1] BC2 (W0-REV-2): «Compartir mi HC con…» y «Usar como diagnóstico» con las actions reales → KEPT por la relación nueva (grant / resumen por autor), nunca por PatientShare ni Patient.diagnosis*", async () => {
+    const batch = await makeBatch(A);
+    const shared = await importedPatient(A, batch);
+    const dx = await importedPatient(A, batch);
+    const intact = await importedPatient(A, batch);
+    asUser(A.userId);
+    expect(await setPatientShares({ patientId: shared.id, practitionerIds: [kineA.practitionerId] })).toMatchObject({ ok: true });
+    asUser(A.userId);
+    expect(await setPatientDiagnosis(dx.id, "Lumbalgia", "")).toMatchObject({ ok: true });
+    // Lo que escribieron las actions (M32): grant AUTHOR y resumen del autor; PatientShare y Patient.diagnosis* quietos.
+    expect(await db.clinicalAccessGrant.count({ where: { tenantId: A.tenantId, patientId: shared.id, revokedAt: null } })).toBe(1);
+    expect(await db.patientClinicalSummary.count({ where: { tenantId: A.tenantId, patientId: dx.id } })).toBe(1);
+    expect(await db.patientShare.count({ where: { patientId: { in: [shared.id, dx.id] } } })).toBe(0);
+
+    const out = await undoAll(A.userId, batch);
+    expect(out.at(-1)).toMatchObject({ ok: true, data: { done: true, archived: 1, kept: 2 } });
+    const keptShared = await stagingOf(batch, shared.id);
+    const keptDx = await stagingOf(batch, dx.id);
+    expect(keptShared.status).toBe("KEPT");
+    expect(keptShared.keptReasons).toContain("clinical_access_grant");
+    expect(keptShared.keptReasons).not.toContain("patient_share");
+    expect(keptDx.status).toBe("KEPT");
+    expect(keptDx.keptReasons).toContain("clinical_summary");
+    expect((await patientRow(shared.id)).archivedAt).toBeNull();
+    expect((await patientRow(dx.id)).archivedAt).toBeNull();
+    expect((await patientRow(intact.id)).archivedReason).toBe("import_undo");
+  });
 
   it("[IMP-UNDO3] con cuenta del portal (userId no nulo) → KEPT portal_account", async () => {
     const batch = await makeBatch(A);

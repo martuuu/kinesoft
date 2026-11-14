@@ -14,6 +14,7 @@ import { getMemberAccess, memberCapabilitiesForActor } from "@/lib/authz";
 import { isClinicalMember } from "@/lib/roles";
 import { modulesFor } from "@/lib/tenant-modules";
 import { bulkPatientAccess } from "@/lib/visibility";
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
 import { liveProgramWhere, liveSessionWhere } from "@/lib/plan-predicates";
 import { planSessionOrdinals } from "@/lib/plan-display";
 import { getUserPreferences } from "@/lib/preferences";
@@ -33,12 +34,15 @@ import {
   dashboardWindows,
   greetingHonorific,
   nextApptTimeLabel,
+  recentCondFor,
+  recentCondPatientIds,
   resolveDashboardScope,
   scopeNeedsSharedView,
   weekBars,
   type ChartBar as LogicChartBar,
   type ChartRange as LogicChartRange,
   type CountsScope,
+  type RecentCondRef,
 } from "@/lib/dashboard-logic";
 import { formatARS } from "@/lib/format";
 import type { KpiKey, Preferences } from "@/lib/preferences-constants";
@@ -228,7 +232,12 @@ type DashboardCounts = Omit<
   // request. Si se hiciera adentro, un share revocado seguiría mostrando el
   // diagnóstico hasta que venza el TTL, y la clave de cache tendría que
   // incluir los shares del actor.
-  recent: (Omit<DashboardData["recent"][number], "access">)[];
+  //
+  // BC2 R-DASH (C-HCR2/C-HCR3): `cond` es la condición del caso de Diagnóstico de su AUTOR. La fila cruda lleva el
+  // autor y el paciente del caso (solo ids) para que el resolver la nulifique por request (`recentCondFor`): este
+  // cache se comparte por token de scope (el Titular y la vista compartida caen en `"all"`), no por actor. Opcionales
+  // en el TIPO porque una entrada cacheada antes del deploy no los trae: sin autor, la condición no sale (lado seguro).
+  recent: (Omit<DashboardData["recent"][number], "access"> & RecentCondRef)[];
   next: (DashboardData["next"][number] & { patientId: string | null; serviceName: string })[];
 };
 
@@ -431,20 +440,27 @@ const _loadDashboardCounts = unstable_cache(
           if (recentIds.length === RECENT_ROWS) break;
         }
       }
+      // BC2 R-DASH: `select` y no `include` (mismas sentencias): antes se leían enteras la sesión (notas, rpe, dolor),
+      // el plan (notas), el paciente (notas y diagnóstico, congelados desde M32) y el caso (notas). Nada de eso viajaba,
+      // pero tampoco tiene que salir de la base para armar una fila de Inicio.
       const recentSessions = recentIds.length
         ? await tx.session.findMany({
             where: { id: { in: recentIds }, program: { tenantId } },
             orderBy: [{ completedAt: "desc" }, { id: "asc" }],
-            include: {
+            select: {
+              id: true,
               program: {
-                include: {
+                select: {
                   // Para el ordinal (M13) y el total de vivas, como el chip de la agenda.
                   sessions: {
                     where: liveSessionWhere,
                     select: { id: true, index: true, scheduledFor: true, archivedAt: true },
                   },
                   patient: {
-                    include: {
+                    select: {
+                      id: true,
+                      firstName: true,
+                      lastName: true,
                       bookings: {
                         where: {
                           scheduledFor: { gte: now },
@@ -458,10 +474,13 @@ const _loadDashboardCounts = unstable_cache(
                       },
                     },
                   },
+                  // El autor y el paciente del caso: con eso el resolver decide si la condición se ve (C-HCR2).
                   case: {
-                    include: {
+                    select: {
+                      authorId: true,
+                      patientId: true,
                       diagnoses: {
-                        include: { condition: true },
+                        select: { condition: { select: { name: true } } },
                         take: 1,
                         orderBy: { rank: "asc" },
                       },
@@ -547,6 +566,9 @@ const _loadDashboardCounts = unstable_cache(
           // [PF2-a] D6 de VX0-b: el diagnóstico (condición de rango 1 del caso) o vacío, que la UI muestra como
           // «Sin diagnóstico cargado». Antes caía al título del plan, que no es un diagnóstico.
           cond: s.program.case?.diagnoses[0]?.condition?.name ?? "",
+          // BC2 R-DASH: de quién es esa condición (ids). Se nulifica FUERA del cache, por actor (`recentCondFor`).
+          condAuthorId: s.program.case?.authorId ?? null,
+          condPatientId: s.program.case?.patientId ?? null,
           // [P2-S14] antes: `s.index` / `totalSessions`, que con sesiones
           // archivadas (index fijo) no coincidía con el chip de la agenda.
           sessionsDone: planSessionOrdinals(s.program.sessions).get(s.id) ?? 0,
@@ -703,6 +725,10 @@ async function loadDashboard(
 
   const page = await runWithRls(tenantId, async (tx) => {
     const accessMap = await bulkPatientAccess(actor, patientIds, tx);
+    // BC2 R-DASH (C-HCR3): el scope clínico SOLO de las filas de «Recientes» que traen una condición y que el actor ve
+    // con datos (`full`; las demás salen sin condición igual). 1 sentencia en la tx de la página (0 tx nuevas: C-PF8),
+    // y 0 si no hay ninguna o el actor no lee HC (Secretaria, Facturación, Titular sin agenda, soporte).
+    const clinicalScope = await loadClinicalScope(tx, actor, recentCondPatientIds(counts.recent, accessMap));
     // Recordatorio pospuesto: fila de DismissedReminder con dismissedUntil > ahora (lo escribe dismissReminder de
     // lib/notifications.ts), con la tx de la página.
     const dismissed = await tx.dismissedReminder.findUnique({
@@ -760,6 +786,7 @@ async function loadDashboard(
         : false;
     return {
       accessMap,
+      clinicalScope,
       portalWindowsNotice,
       reminderDismissed: !!dismissed && dismissed.dismissedUntil > new Date(),
       // TP-3z: `myMp` = existe «Mi Mercado Pago» (cobros online prendidos): el menú de perfil ofrece el ítem solo así.
@@ -804,10 +831,18 @@ async function loadDashboard(
     revenue: page.revenue,
     revenueScope: revenueScope.kind,
     cashToday: page.cashToday,
+    // Se arma la fila campo por campo (no `...r`): los ids del autor del caso no viajan al cliente.
     recent: counts.recent.map((r) =>
       seesClinical(r.id)
         ? {
-            ...r,
+            id: r.id,
+            name: r.name,
+            // BC2 R-DASH (C-HCR2): `full` = DATOS; la condición es HC de su autor y sale solo si el resolver la deja ver
+            // (autor ∪ AUTHOR/CUSTODY hacia mí). Ni el Titular, ni el a cargo, ni «todo el consultorio» suman nada.
+            cond: recentCondFor(page.clinicalScope, r),
+            sessionsDone: r.sessionsDone,
+            sessionsTotal: r.sessionsTotal,
+            nextBookingId: r.nextBookingId,
             nextBookingAt: toDate(r.nextBookingAt),
             nextBookingUpdatedAt: toDate(r.nextBookingUpdatedAt),
             access: "full" as const,

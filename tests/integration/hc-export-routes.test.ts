@@ -313,7 +313,7 @@ describe.skipIf(!RUN)("[FC-2g] rutas de descarga del equipo", () => {
   });
 
   it("HC completa: 200 PDF con todas las fichas del paciente y audit { format, count, truncated: false }", async () => {
-    asUser(K.userId); // Titular clínico: también descarga
+    asUser(pro.userId); // el autor (BC2: el Titular ya no baja la HC ajena, ver el caso de abajo)
     const res = await record(patientId);
     expect(res.status).toBe(200);
     expectDownloadHeaders(res, "application/pdf", "pdf");
@@ -327,11 +327,33 @@ describe.skipIf(!RUN)("[FC-2g] rutas de descarga del equipo", () => {
     expect(ev).toHaveLength(1);
     expect(ev[0]).toMatchObject({
       action: "clinicalRecord.download",
-      actorId: K.userId,
+      actorId: pro.userId,
       entity: "Patient",
       entityId: patientId,
       payload: { format: "pdf", count: 1, truncated: false },
     });
+  });
+
+  it("[HCR-W2-EXP] [HCR-T3] el Titular clínico (datos `full`) NO baja la HC de otro autor: la ficha → 404 sin audit; la HC completa sale sin esas fichas (count 0)", async () => {
+    // BC2 (decisión 7, C-HCR8): los exports por paciente o por ficha llevan solo lo visible para quien pide; la HC de
+    // todos los autores la tiene el export completo del consultorio. Antes de BC2 el Titular clínico bajaba todo.
+    asUser(K.userId);
+    for (const f of ["pdf", "docx"]) {
+      const res = await ficha(patientId, root, f);
+      expect(res.status).toBe(404);
+      expect(res.headers.get("content-disposition")).toBeNull();
+    }
+    expect(await events()).toHaveLength(0);
+
+    const res = await record(patientId);
+    expect(res.status).toBe(200);
+    const text = pdfPlainText(new Uint8Array(await res.arrayBuffer()));
+    for (const leak of [SENTINEL, "Corrijo: EVA 5/10", "Enmienda equivocada"]) expect(text).not.toContain(leak);
+    expect((fx.lastDoc as HcPrintableV1).content.fichas).toEqual([]);
+    expect(JSON.stringify(fx.lastDoc)).not.toContain(SENTINEL);
+    const ev = await events();
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ action: "clinicalRecord.download", actorId: K.userId, payload: { format: "pdf", count: 0, truncated: false } });
   });
 
   it("HC completa sin fichas: igual sale el PDF (membrete y paciente) y se audita count 0", async () => {

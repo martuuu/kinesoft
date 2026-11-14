@@ -14,6 +14,12 @@
  * corre dentro de la misma `runWithRls` que la escritura (helper
  * `sessionForWrite`), así no hay ventana entre chequeo y escritura.
  *
+ * BC2 · HC por registro (M32, ADR-046) · R-SES: desde BC2 `full` = DATOS (C-HCR1) y alcanza solo para lo OPERATIVO
+ * (ver la sesión, reprogramar, cerrar, ejercicios sin nota). Lo CLÍNICO (notas, dolor, esfuerzo, notas de ejercicios,
+ * D-HCR-4) se lee por el resolver único (C-HCR3: `getSessionDetail` lo nulifica) y se escribe solo como equipo del plan
+ * o como el profesional de la sesión sobre lo suyo (C-HCR6: `sessionClinicalAuthorInTx`), dejando el autor en la fila
+ * («Pendiente de confirmar» si no es del equipo; lo confirma `confirmSessionClinical`, lib/clinical-grants.ts).
+ *
  * Planes P0 · S02s: el cierre vive en `lib/sessions-internal.ts`
  * (`completeSessionInTx`, C8) para que la agenda lo reuse desde P2; los
  * schemas zod en `lib/sessions-schemas.ts`; el alta de sesión a medida
@@ -50,8 +56,14 @@ import { ForbiddenError, getActor, type Actor } from "@/lib/session";
 import { auditInTx } from "@/lib/audit";
 import { assignableExerciseWhere, gatingForActor } from "@/lib/plan-gating";
 import { withTxConflictRetry } from "@/lib/plan-lock";
-import { bulkPatientAccess, patientAccessFor, visibilityForActor } from "@/lib/visibility";
+import { bulkPatientAccess, hcrBookingDataAccessOn, patientAccessFor, visibilityForActor } from "@/lib/visibility";
 import { ownPatientsWhere } from "@/lib/practitioner-scope";
+import { notLapsedPublicHoldSql } from "@/lib/booking-visibility";
+// BC2 · HC por registro (M32, ADR-046) · R-SES (W2): toda lectura clínica de la sesión pasa por el resolver único
+// (C-HCR3) y lo clínico se nulifica ACÁ, en el server. La escritura clínica (C-HCR6) la decide `sessionClinicalAuthorInTx`.
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import { clinicalVisible, isPlanTeam, nullIfHidden, sessionClinicalVisible } from "@/lib/clinical-visibility-logic";
+import { planTeamInTx } from "@/lib/clinical-grants-internal";
 import { dayKeyOf, dayWindow } from "@/lib/availability/day";
 import { modulesFor, MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import { planSessionOrdinals } from "@/lib/plan-display";
@@ -86,7 +98,15 @@ import {
   STALE_ERROR,
   UPDATE_SAME_INSTANT_ERROR,
 } from "@/lib/bookings-constants";
-import { completeSessionInTx, recordSessionEvolutionInTx } from "@/lib/sessions-internal";
+import {
+  completeSessionInTx,
+  metaHasClinicalContent,
+  metaTouchesClinical,
+  recordSessionEvolutionInTx,
+  sessionClinicalStamp,
+  type SessionClinicalAuthor,
+  type SessionMetaParsed,
+} from "@/lib/sessions-internal";
 import { assertPlanScheduleInTx } from "@/lib/plan-authz-internal";
 import {
   BulkAddSessionExercisesInput,
@@ -109,6 +129,9 @@ import {
 
 import {
   OPEN_SESSIONS_BUCKET_LIMIT,
+  SESSION_CLINICAL_COPY,
+  sessionClinicalWriteDecision,
+  type SessionClinicalView,
   type CompleteSessionResult,
   type DischargeSuggestionRow,
   type OpenSessionBucket,
@@ -174,12 +197,13 @@ async function sessionForWrite(tx: DbClient, actor: Actor, sessionId: string) {
     where: { id: sessionId, program: { tenantId: actor.tenantId } },
     select: {
       id: true,
+      programId: true,
       index: true,
       completedAt: true,
       scheduledFor: true,
       practitionerId: true,
-      paInPre: true,
-      paInPost: true,
+      // BC2 (C-HCR6): quién cargó lo clínico (id, nunca el contenido): decide si el suplente puede escribir.
+      clinicalAuthorPractitionerId: true,
       archivedAt: true,
       program: {
         select: {
@@ -204,12 +228,114 @@ async function sessionExerciseForWrite(tx: DbClient, actor: Actor, sessionExerci
       id: true,
       order: true,
       sessionId: true,
-      session: { select: { program: { select: { patientId: true } } } },
+      // BC2 (D-HCR-4: la nota del ejercicio es clínica). Solo para saber SI hay nota (integridad, C-HCR4): quitar o
+      // sustituir el ejercicio la borraría, así que lo hace quien puede escribir lo clínico de la sesión.
+      notes: true,
+      session: {
+        select: {
+          id: true,
+          programId: true,
+          practitionerId: true,
+          clinicalAuthorPractitionerId: true,
+          program: { select: { patientId: true } },
+        },
+      },
     },
   });
   if (!sx) throw new Denied("Ejercicio no encontrado.");
   if ((await patientAccessFor(actor, sx.session.program.patientId, tx)) !== "full") throw new Denied(NO_ACCESS);
-  return sx;
+  const { notes, ...rest } = sx;
+  return { ...rest, hasNotes: notes !== null };
+}
+
+/** Lo que hace falta de una sesión para decidir la escritura clínica (solo ids). */
+type SessionClinicalTarget = {
+  id: string;
+  programId: string;
+  practitionerId: string;
+  clinicalAuthorPractitionerId: string | null;
+  patientId: string;
+};
+
+/**
+ * BC2 · C-HCR6 (literal, extracto): «La parte clínica la ve el equipo: responsable (o el a cargo si el plan es legacy)
+ * ∪ grants `PLAN` ∪ custodio. El suplente escribe lo de su sesión y queda «Pendiente de confirmar» hasta que lo confirma
+ * el responsable o un miembro del equipo.»
+ *
+ * Gate de ESCRITURA de lo clínico de una sesión (notas, dolor, esfuerzo, notas de ejercicios; D-HCR-4), en la tx del
+ * caller y DESPUÉS de `sessionForWrite` (`full` = datos, C-HCR1). Antes alcanzaba `full`: el Titular, «todo el
+ * consultorio» o cualquiera con un grant escribía (y pisaba) lo clínico de un plan ajeno. Ahora:
+ *   - equipo del plan (`isPlanTeam` del resolver, 1 sentencia) → escribe y queda como autor;
+ *   - el profesional de la sesión (el suplente) → escribe lo SUYO: si ya lo cargó otro, no (no lo ve, y su borrador
+ *     vacío lo borraría en silencio); queda «Pendiente de confirmar» (autor ∉ equipo, sin confirmar);
+ *   - cualquier otro → `Denied` con copy genérico (sin autor ni contenido, C-HCR4).
+ * Devuelve el autor a estampar (`sessionClinicalStamp`).
+ */
+async function sessionClinicalAuthorInTx(
+  tx: DbClient,
+  actor: Actor,
+  s: SessionClinicalTarget,
+  copy: { notTeam: string; othersContent: string } = SESSION_CLINICAL_COPY
+): Promise<SessionClinicalAuthor> {
+  const scope = await loadClinicalScope(tx, actor, [s.patientId]);
+  const d = sessionClinicalWriteDecision({
+    canRead: scope.canRead,
+    actorPractitionerId: scope.viewerPractitionerId,
+    team: isPlanTeam(scope, s.patientId, s.programId),
+    sessionPractitionerId: s.practitionerId,
+    clinicalAuthorPractitionerId: s.clinicalAuthorPractitionerId,
+  });
+  if (!d.ok) throw new Denied(d.reason === "noAuthor" ? SESSION_CLINICAL_COPY.noAuthor : copy[d.reason]);
+  // `d.ok` ⇒ `canRead` ⇒ `viewerPractitionerId` no es null (normalizeBase del resolver los ata).
+  return { practitionerId: scope.viewerPractitionerId!, userId: actor.userId };
+}
+
+/**
+ * Meta que llega a un CIERRE (Seguimiento o «Cargar evolución»): el panel manda siempre las claves (`null` = vacío).
+ * Quien no puede escribir lo clínico igual puede cerrar la sesión (es operativo: realizada, ejercicios hechos), pero
+ * su meta se descarta si viene vacía (si no, `null` vaciaría lo que cargó el equipo y él no ve) y se rechaza si trae
+ * algo. Devuelve la meta a escribir y el autor (null = no se escribe nada clínico).
+ */
+async function closingMetaInTx(
+  tx: DbClient,
+  actor: Actor,
+  s: SessionClinicalTarget,
+  m: SessionMetaParsed
+): Promise<{ meta: SessionMetaParsed; clinicalAuthor: SessionClinicalAuthor | null }> {
+  if (!metaTouchesClinical(m)) return { meta: m, clinicalAuthor: null };
+  try {
+    return { meta: m, clinicalAuthor: await sessionClinicalAuthorInTx(tx, actor, s) };
+  } catch (e) {
+    if (e instanceof Denied && !metaHasClinicalContent(m)) return { meta: {}, clinicalAuthor: null };
+    throw e;
+  }
+}
+
+/** Copy de quitar/sustituir un ejercicio con nota (sin decir de quién es: C-HCR4). */
+const EXERCISE_NOTES_COPY = {
+  notTeam: SESSION_CLINICAL_COPY.exerciseWithNotes,
+  othersContent: SESSION_CLINICAL_COPY.exerciseWithNotes,
+};
+
+function exerciseNotesTarget(g: Awaited<ReturnType<typeof sessionExerciseForWrite>>): SessionClinicalTarget {
+  return { ...g.session, patientId: g.session.program.patientId };
+}
+
+/**
+ * Autor de lo clínico de la sesión cuando lo escrito es una nota de ejercicio (D-HCR-4). SQL crudo a propósito: no
+ * mueve `Session.updatedAt` (una nota de ejercicio nunca lo movió; mismo criterio que `confirmSessionClinical`). Va
+ * ANTES del UPDATE del ejercicio: mismo orden de filas que el cierre (Session → SessionExercise), sin ciclos.
+ */
+async function stampSessionClinicalInTx(tx: DbClient, sessionId: string, author: SessionClinicalAuthor): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE "Session"
+       SET "clinicalAuthorPractitionerId" = ${author.practitionerId},
+           "clinicalAuthorUserId" = ${author.userId},
+           "clinicalAuthoredAt" = date_trunc('milliseconds', now() AT TIME ZONE 'UTC'),
+           "clinicalConfirmedAt" = NULL,
+           "clinicalConfirmedByUserId" = NULL,
+           "clinicalConfirmedByPractitionerId" = NULL
+     WHERE id = ${sessionId}`;
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -309,7 +435,11 @@ export async function listOpenSessions(now: Date = new Date()): Promise<OpenSess
     // posible; se corta sin consultar. Antes el `{ assignedPractitionerId: null }` del filtro de abajo abría las
     // sesiones de los pacientes SIN asignar (y el `shares.some.practitionerId: null` tiraba en Prisma).
     if (!vis.seesAll && !actor.practitionerId) return EMPTY_OPEN_SESSIONS;
-    const patientAccessWhere: Prisma.PatientWhereInput = vis.seesAll ? {} : ownPatientsWhere(actor);
+    // BC2 (C-HCR1, handoff K-VIS): `full` = DATOS; el turno conmigo cuenta con la constante de K-VIS. Este filtro es solo
+    // de DATOS (qué filas lista Seguimiento): las filas no llevan nada clínico (título del plan y de la sesión son
+    // operativos, D-HCR-5); lo clínico se ve en el detalle, por el resolver.
+    const bookingDataAccess = hcrBookingDataAccessOn();
+    const patientAccessWhere: Prisma.PatientWhereInput = vis.seesAll ? {} : ownPatientsWhere(actor, { bookingDataAccess, now });
     const programWhere = (statuses: ("ACTIVE" | "COMPLETED" | "PAUSED")[]): Prisma.TreatmentProgramWhereInput => ({
       tenantId,
       ...liveProgramWhere,
@@ -359,14 +489,23 @@ export async function listOpenSessions(now: Date = new Date()): Promise<OpenSess
     // EV2-2d (EV2-D18): una evolución de HC raíz viva del turno ACTIVO de la sesión también la saca del bucket
     // (mismo `EXISTS` que `lockSessionEvolutionStateInTx` al reabrir, en esta misma sentencia; anulada, vuelve).
     // EV2-Z A2: «Registrar sesión» NO lo mira: la sesión sale del bucket pero se le pueden cargar anotaciones.
+    // BC2 (I3, C-HCR4): «Sin evolución» es INTEGRIDAD: cuenta lo clínico de TODOS los autores (y una ficha de cualquiera)
+    // y solo devuelve el id de la sesión; nunca contenido ni autor.
     // Espejo SQL de `ownPatientsWhere`. Acá `actor.practitionerId` no es null (corte de arriba); con null el `=`
     // de SQL igual daría NULL (falso), pero no se depende de eso.
+    // BC2 (C-HCR1, handoff K-VIS): `PatientShare` quedó congelada en M32 (ya no da nada) → grants vivos hacia mí de
+    // cualquier scope y, con la constante, un turno no cancelado conmigo (la reserva pública vencida no).
     const ownPid = actor.practitionerId;
     const accessSql = vis.seesAll
       ? Prisma.sql`TRUE`
       : ownPid
         ? Prisma.sql`(pa."assignedPractitionerId" = ${ownPid} OR EXISTS (
-          SELECT 1 FROM "PatientShare" sh WHERE sh."patientId" = pa.id AND sh."practitionerId" = ${ownPid}))`
+          SELECT 1 FROM "ClinicalAccessGrant" g WHERE g."tenantId" = pa."tenantId" AND g."patientId" = pa.id
+             AND g."granteePractitionerId" = ${ownPid} AND g."revokedAt" IS NULL)${
+          bookingDataAccess
+            ? Prisma.sql` OR EXISTS (SELECT 1 FROM "Booking" bk WHERE bk."tenantId" = pa."tenantId" AND bk."patientId" = pa.id
+                 AND bk."practitionerId" = ${ownPid} AND bk."status" <> 'CANCELLED' AND ${notLapsedPublicHoldSql(now, "bk")})`
+            : Prisma.empty})`
         : Prisma.sql`FALSE`;
     const sinEvRows = await tx.$queryRaw<{ id: string; total: number }[]>`
       SELECT s.id, count(*) OVER ()::int AS total
@@ -500,6 +639,16 @@ export async function listOpenSessions(now: Date = new Date()): Promise<OpenSess
  * S12b: `program.sessions` solo trae las vivas (una archivada está oculta) y
  * el resultado suma `ordinal`/`totalLive` (M13: "Sesión n de N" por fecha
  * entre las vivas; `null` si la sesión pedida está archivada).
+ *
+ * BC2 · R-SES (R37, M32, ADR-046): `full` = DATOS (C-HCR1); lo clínico pasa por el resolver único (C-HCR3) y se
+ * nulifica ACÁ:
+ *   - el paciente viaja solo con el nombre (antes `patient: true` traía el paciente ENTERO —`notes`, `diagnosisTitle`,
+ *     `diagnosisNote`— a una pantalla que muestra el nombre: riesgo 6 del Paso 0);
+ *   - notas, dolor y esfuerzo de la sesión y las notas de los ejercicios (D-HCR-4) → `null` salvo que el actor lea lo
+ *     clínico del plan o haya cargado él esa sesión (`sessionClinicalVisible`: equipo ∪ AUTHOR del responsable ∪ autor);
+ *   - las notas del plan → solo equipo/lectores del plan; el caso de Diagnóstico → solo su autor (o AUTHOR/CUSTODY de
+ *     él) y sin `notes`/zonas: viaja solo el nombre del diagnóstico;
+ *   - `clinical` dice qué puede hacer quien mira (ver, escribir, «Pendiente de confirmar», «Confirmar»; C-HCR6).
  */
 export async function getSessionDetail(id: string) {
   const actor = await getActor();
@@ -510,9 +659,15 @@ export async function getSessionDetail(id: string) {
       include: {
         program: {
           include: {
-            patient: true,
+            // Solo lo que la pantalla muestra (el nombre); NUNCA `patient: true` (R37).
+            patient: { select: { id: true, firstName: true, lastName: true } },
             case: {
-              include: { diagnoses: { include: { condition: true }, take: 1, orderBy: { rank: "asc" } } },
+              select: {
+                id: true,
+                authorId: true,
+                patientId: true,
+                diagnoses: { select: { condition: { select: { name: true } } }, take: 1, orderBy: { rank: "asc" } },
+              },
             },
             sessions: {
               where: liveSessionWhere,
@@ -543,9 +698,57 @@ export async function getSessionDetail(id: string) {
       },
     });
     if (!s) return null;
-    if ((await patientAccessFor(actor, s.program.patientId, tx)) !== "full") return null;
+    const patientId = s.program.patientId;
+    if ((await patientAccessFor(actor, patientId, tx)) !== "full") return null;
+
+    // C-HCR3: UNA sentencia para el scope del actor sobre este paciente.
+    const scope = await loadClinicalScope(tx, actor, [patientId]);
+    const author = s.clinicalAuthorPractitionerId;
+    const visible = sessionClinicalVisible(scope, { patientId, programId: s.programId, clinicalAuthorPractitionerId: author });
+    const planNotesVisible = clinicalVisible(scope, { kind: "planClinical", patientId, programId: s.programId });
+    const c = s.program.case;
+    const caseVisible = !!c && clinicalVisible(scope, { kind: "case", patientId: c.patientId, authorPractitionerId: c.authorId });
+    const team = isPlanTeam(scope, patientId, s.programId);
+    const write = sessionClinicalWriteDecision({
+      canRead: scope.canRead,
+      actorPractitionerId: scope.viewerPractitionerId,
+      team,
+      sessionPractitionerId: s.practitionerId,
+      clinicalAuthorPractitionerId: author,
+    });
+    // «Pendiente de confirmar» = lo cargó alguien de afuera del equipo y nadie lo confirmó. El equipo de OTRO profesional
+    // (el autor) no sale del scope del actor: se pide solo cuando hace falta (el caso común no suma sentencias).
+    let pendingConfirmation = false;
+    if (visible && author !== null && s.clinicalConfirmedAt === null) {
+      const plan = await planTeamInTx(tx, actor.tenantId, s.programId);
+      pendingConfirmation = !!plan && !plan.team.has(author);
+    }
+    const me = scope.viewerPractitionerId;
+    const clinical: SessionClinicalView = {
+      visible,
+      writable: write.ok,
+      pendingConfirmation,
+      // La barrera es `confirmSessionClinical` (equipo, nunca el autor, módulo `planes`).
+      canConfirm: pendingConfirmation && team && me !== null && author !== me && scope.modules.has("planes"),
+    };
+
     const ordinals = planSessionOrdinals(s.program.sessions.map((x) => ({ ...x, archivedAt: null })));
-    return { ...s, ordinal: ordinals.get(s.id) ?? null, totalLive: s.program.sessions.length };
+    return {
+      ...s,
+      notes: nullIfHidden(visible, s.notes),
+      rpe: nullIfHidden(visible, s.rpe),
+      paInPre: nullIfHidden(visible, s.paInPre),
+      paInPost: nullIfHidden(visible, s.paInPost),
+      exercises: s.exercises.map((x) => ({ ...x, notes: nullIfHidden(visible, x.notes) })),
+      program: {
+        ...s.program,
+        notes: nullIfHidden(planNotesVisible, s.program.notes),
+        case: caseVisible ? c : null,
+      },
+      ordinal: ordinals.get(s.id) ?? null,
+      totalLive: s.program.sessions.length,
+      clinical,
+    };
   });
 }
 
@@ -573,6 +776,12 @@ async function updateSessionExerciseImpl(input: {
 
   const res = await denied(() => runWithRls(actor.tenantId, async (tx) => {
     const g = await sessionExerciseForWrite(tx, actor, sessionExerciseId);
+    // BC2 (D-HCR-4, C-HCR6): la nota del ejercicio es clínica → la escribe el equipo o el suplente sobre lo suyo, y deja
+    // autor en la sesión. Estado, series y repeticiones son operativos (`full` alcanza, como antes).
+    if (data.notes !== undefined) {
+      const author = await sessionClinicalAuthorInTx(tx, actor, { ...g.session, patientId: g.session.program.patientId });
+      if (data.notes.trim() !== "") await stampSessionClinicalInTx(tx, g.session.id, author);
+    }
     await tx.sessionExercise.update({ where: { id: sessionExerciseId }, data });
     return g;
   }));
@@ -867,7 +1076,14 @@ async function updateSessionMetaImpl(input: SessionMetaUpdateInput): Promise<Act
 
   const res = await denied(() => runWithRls(actor.tenantId, async (tx) => {
     const g = await sessionForWrite(tx, actor, sessionId);
-    await tx.session.update({ where: { id: sessionId }, data: meta });
+    // BC2 (C-HCR6): «Guardar anotaciones» es solo clínico → equipo o suplente sobre lo suyo; queda como autor.
+    const author = metaTouchesClinical(meta)
+      ? await sessionClinicalAuthorInTx(tx, actor, { ...g, patientId: g.program.patientId })
+      : null;
+    await tx.session.update({
+      where: { id: sessionId },
+      data: { ...meta, ...(author && metaHasClinicalContent(meta) ? sessionClinicalStamp(author, new Date()) : {}) },
+    });
     // PL-A (PL-D14, integridad de HC): notas y puntajes de la sesión, auditados en la misma tx.
     await auditInTx(tx, {
       tenantId: actor.tenantId,
@@ -982,6 +1198,9 @@ async function completeSessionFromSeguimientoImpl(
   const res = await denied(() => withTxConflictRetry(() => runWithRls(tenantId, async (tx) => {
     const s = await sessionForWrite(tx, actor, sessionId);
     if (s.archivedAt) throw new Denied(ARCHIVED_SESSION);
+    // BC2 (C-HCR6): cerrar es operativo; lo clínico que trae el panel lo escribe solo el equipo o el suplente (ver
+    // `closingMetaInTx`). Se decide antes de cualquier lock (lectura de grants, sin FOR UPDATE).
+    const close = await closingMetaInTx(tx, actor, { ...s, patientId: s.program.patientId }, m);
 
     // (1) C2 (3): el turno activo vinculado, primero. El WHERE se re-evalúa
     // después de esperar el lock: si otro lo canceló, ya no viene.
@@ -998,12 +1217,20 @@ async function completeSessionFromSeguimientoImpl(
       sessionId,
       actorId: actor.userId ?? null,
       source: "seguimiento",
-      meta: m,
+      meta: close.meta,
+      clinicalAuthor: close.clinicalAuthor,
       now,
     });
     if (!claimed) {
       // (4) "Cargar evolución" implícito: ya realizada (por la agenda) y sin evolución.
-      await recordSessionEvolutionInTx(tx, { tenantId, sessionId, actorId: actor.userId ?? null, meta: m, now });
+      await recordSessionEvolutionInTx(tx, {
+        tenantId,
+        sessionId,
+        actorId: actor.userId ?? null,
+        meta: close.meta,
+        clinicalAuthor: close.clinicalAuthor,
+        now,
+      });
       return { s, alreadyCompleted: true, refs: [] as BookingChangeRef[], discharge: null, suggest: false } as const;
     }
 
@@ -1127,11 +1354,14 @@ async function loadSessionEvolutionImpl(
   const res = await denied(() => runWithRls(actor.tenantId, async (tx) => {
     const s = await sessionForWrite(tx, actor, sessionId);
     if (s.archivedAt) throw new Denied(ARCHIVED_SESSION);
+    // BC2 (C-HCR6): mismo criterio que el cierre (`closingMetaInTx`).
+    const load = await closingMetaInTx(tx, actor, { ...s, patientId: s.program.patientId }, parsed.data);
     const ev = await recordSessionEvolutionInTx(tx, {
       tenantId: actor.tenantId,
       sessionId,
       actorId: actor.userId ?? null,
-      meta: parsed.data,
+      meta: load.meta,
+      clinicalAuthor: load.clinicalAuthor,
       now,
     });
     if (ev.reason === "not-completed") throw new Denied("La sesión todavía no se realizó: cerrala desde Seguimiento.");
@@ -1218,6 +1448,11 @@ async function addSessionExerciseImpl(raw: SessionExerciseAddT): Promise<ActionR
 
   const res = await denied(() => runWithRls(actor.tenantId, async (tx) => {
     const g = await sessionForWrite(tx, actor, input.sessionId);
+    // BC2 (D-HCR-4, C-HCR6): agregar con nota es escribir lo clínico de la sesión (equipo o suplente; deja autor).
+    if (input.notes !== undefined && input.notes.trim() !== "") {
+      const author = await sessionClinicalAuthorInTx(tx, actor, { ...g, patientId: g.program.patientId });
+      await stampSessionClinicalInTx(tx, g.id, author);
+    }
     // Asignable = visible en el plan SaaS Y no archivado (antes solo
     // `gate.visibility`: un archivado seguía entrando por id).
     const ex = await tx.exercise.findFirst({
@@ -1265,6 +1500,8 @@ async function removeSessionExerciseImpl(id: string): Promise<ActionResult> {
   if (off) return off;
   const res = await denied(() => runWithRls(actor.tenantId, async (tx) => {
     const g = await sessionExerciseForWrite(tx, actor, id);
+    // BC2 (D-HCR-4, C-HCR4): quitar un ejercicio CON nota borra una nota clínica → solo quien la puede escribir.
+    if (g.hasNotes) await sessionClinicalAuthorInTx(tx, actor, exerciseNotesTarget(g), EXERCISE_NOTES_COPY);
     await tx.sessionExercise.delete({ where: { id } });
     return g;
   }));
@@ -1307,6 +1544,8 @@ async function substituteSessionExerciseImpl(input: {
 
   const res = await denied(() => runWithRls(actor.tenantId, async (tx) => {
     const sx = await sessionExerciseForWrite(tx, actor, input.sessionExerciseId);
+    // BC2 (D-HCR-4, C-HCR4): sustituir borra la fila vieja (y su nota clínica) → mismo gate que quitar.
+    if (sx.hasNotes) await sessionClinicalAuthorInTx(tx, actor, exerciseNotesTarget(sx), EXERCISE_NOTES_COPY);
     const replacement = await tx.exercise.findFirst({
       where: { AND: [{ id: input.newExerciseId }, assignableExerciseWhere(gate)] },
       select: { id: true, defaultSets: true, defaultReps: true },

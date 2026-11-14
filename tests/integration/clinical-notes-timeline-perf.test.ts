@@ -154,8 +154,9 @@ describe.skipIf(!RUN)("EV2-2b · getPatientTimeline: sentencias constantes y sin
     const d = (x: { events: QueryEvent[] }) => dataStatements(x.events).length;
     expect(d(b1), dataStatements(b1.events).map((e) => e.query).join("\n---\n")).toBeLessThanOrEqual(4);
     expect(d(b2)).toBeLessThanOrEqual(4);
-    // Anti-false-green: el filtro por tabla matchea de verdad (raíces + enmiendas + sesiones = 3).
-    expect(d(b1)).toBe(3);
+    // Anti-false-green: el filtro por tabla matchea de verdad: raíces + enmiendas + sesiones + el scope del resolver
+    // (BC2, C-HCR3: hace JOIN "ClinicalNote") = 4.
+    expect(d(b1)).toBe(4);
     expect(d(b1)).toBe(d(s1));
     expect(d(b2)).toBe(d(s1));
     // Y el total (gate + actor incluidos) tampoco depende del volumen.

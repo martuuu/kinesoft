@@ -31,6 +31,45 @@ import type { SessionMeta } from "@/lib/validation";
 
 export type SessionMetaParsed = z.output<typeof SessionMeta>;
 
+/**
+ * BC2 · R-SES (M32, C-HCR6): quién escribe lo clínico de la sesión. Lo decide el caller en la misma tx
+ * (`lib/sessions.ts`, con el resolver único); acá solo se estampa. `null` = el caller no escribe nada clínico.
+ */
+export type SessionClinicalAuthor = { practitionerId: string; userId: string };
+
+/** ¿La meta toca algún campo clínico (aunque sea `null` = vaciarlo)? `undefined` = no se toca. Exige un autor decidido. */
+export function metaTouchesClinical(m: SessionMetaParsed | undefined | null): boolean {
+  if (!m) return false;
+  return m.notes !== undefined || m.paInPre !== undefined || m.paInPost !== undefined || m.rpe !== undefined;
+}
+
+/**
+ * ¿La meta CARGA algo clínico (algún valor no nulo)? Solo eso estampa autor: vaciar no hace autor a nadie (un cierre
+ * con el panel vacío no deja una sesión «Pendiente de confirmar» sin nada adentro).
+ */
+export function metaHasClinicalContent(m: SessionMetaParsed | undefined | null): boolean {
+  if (!m) return false;
+  return m.notes != null || m.paInPre != null || m.paInPost != null || m.rpe != null;
+}
+
+/**
+ * Columnas de autoría que acompañan TODA escritura clínica de una sesión (CHECKs de M32: los 3 del autor juntos; la
+ * confirmación se limpia). Por qué se limpia la confirmación: lo confirmado era lo que había; si el suplente lo cambia
+ * vuelve a «Pendiente de confirmar», y si lo cambia el equipo pasa a ser suyo (autor ∈ equipo = nada que confirmar).
+ * Además `Session_clinical_confirm_check` prohíbe confirmante = autor: un miembro que confirmó y después edita
+ * violaría el CHECK si la confirmación quedara. Quien reescribe pasa a ser el autor (W0-REV-1: en Session es a propósito).
+ */
+export function sessionClinicalStamp(author: SessionClinicalAuthor, now: Date) {
+  return {
+    clinicalAuthorPractitionerId: author.practitionerId,
+    clinicalAuthorUserId: author.userId,
+    clinicalAuthoredAt: now,
+    clinicalConfirmedAt: null,
+    clinicalConfirmedByUserId: null,
+    clinicalConfirmedByPractitionerId: null,
+  };
+}
+
 export type CompleteSessionInTxParams = {
   tenantId: string;
   sessionId: string;
@@ -46,6 +85,11 @@ export type CompleteSessionInTxParams = {
   source: "seguimiento" | "booking";
   /** Solo con `'seguimiento'`; ya validada con `SessionMeta`. Se ignora con `'booking'`. */
   meta?: SessionMetaParsed;
+  /**
+   * BC2 (C-HCR6): autor de lo clínico que trae `meta`. OBLIGATORIO si `meta` toca un campo clínico: sin autor la meta
+   * no se escribe (el caller la tiene que haber descartado o rechazado antes; acá se tira para no escribir HC sin autor).
+   */
+  clinicalAuthor?: SessionClinicalAuthor | null;
   now: Date;
 };
 
@@ -75,6 +119,8 @@ export async function completeSessionInTx(
   if (!s) return { claimed: false, programId: null };
 
   const m = p.source === "seguimiento" ? (p.meta ?? {}) : {};
+  if (metaTouchesClinical(m) && !p.clinicalAuthor) throw new Error("[sessions-internal] meta clínica sin autor (C-HCR6)");
+  const stamp = metaHasClinicalContent(m) && p.clinicalAuthor ? sessionClinicalStamp(p.clinicalAuthor, p.now) : {};
   const claimed = await tx.session.updateMany({
     // Filtros escalares a propósito: con un filtro de relación Prisma puede
     // resolver primero los ids y después actualizar por id, y el WHERE ya no
@@ -84,7 +130,14 @@ export async function completeSessionInTx(
     data:
       p.source === "booking"
         ? { completedAt: p.now }
-        : { completedAt: p.now, notes: m.notes, paInPre: m.paInPre, paInPost: m.paInPost, rpe: m.rpe },
+        : {
+            completedAt: p.now,
+            notes: m.notes,
+            paInPre: m.paInPre,
+            paInPost: m.paInPost,
+            rpe: m.rpe,
+            ...stamp,
+          },
   });
   if (claimed.count === 0) return { claimed: false, programId: s.programId };
 
@@ -249,7 +302,15 @@ export type RecordEvolutionReason = "not-found" | "not-completed" | "touched";
  */
 export async function recordSessionEvolutionInTx(
   tx: DbClient,
-  p: { tenantId: string; sessionId: string; actorId: string | null; meta: SessionMetaParsed; now: Date }
+  p: {
+    tenantId: string;
+    sessionId: string;
+    actorId: string | null;
+    meta: SessionMetaParsed;
+    /** BC2 (C-HCR6): obligatorio si `meta` trae algo clínico (ver `CompleteSessionInTxParams.clinicalAuthor`). */
+    clinicalAuthor?: SessionClinicalAuthor | null;
+    now: Date;
+  }
 ): Promise<{ recorded: boolean; reason?: RecordEvolutionReason }> {
   const st = await lockSessionEvolutionStateInTx(tx, p.tenantId, p.sessionId, { countClinicalNote: false });
   if (!st) return { recorded: false, reason: "not-found" };
@@ -261,11 +322,12 @@ export async function recordSessionEvolutionInTx(
     select: { index: true, program: { select: { patientId: true } } },
   });
   const m = p.meta;
-  const hasMeta = m.notes != null || m.paInPre != null || m.paInPost != null || m.rpe != null;
-  if (hasMeta) {
+  const hasMeta = metaHasClinicalContent(m);
+  if (metaTouchesClinical(m) && !p.clinicalAuthor) throw new Error("[sessions-internal] meta clínica sin autor (C-HCR6)");
+  if (hasMeta && p.clinicalAuthor) {
     await tx.session.update({
       where: { id: p.sessionId },
-      data: { notes: m.notes, paInPre: m.paInPre, paInPost: m.paInPost, rpe: m.rpe },
+      data: { notes: m.notes, paInPre: m.paInPre, paInPost: m.paInPost, rpe: m.rpe, ...sessionClinicalStamp(p.clinicalAuthor, p.now) },
     });
   }
   const ex = await tx.sessionExercise.updateMany({

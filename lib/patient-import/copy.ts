@@ -301,6 +301,8 @@ export const IMPORT_KEPT_REASON_COPY: Record<string, string> = {
   patient_exercise_share: "Tiene ejercicios compartidos",
   clinical_case: "Tiene un caso de diagnóstico", // IMP-UNDO-2
   portal_link_request: "Pidió vincularse desde el portal", // IMP-UNDO-2
+  clinical_access_grant: "Tiene historia clínica compartida", // BC2 (W0-REV-2)
+  clinical_summary: "Tiene diagnóstico o notas cargadas", // BC2 (W0-REV-2)
   portal_account: "Tiene cuenta en el portal",
   edited: "Se modificó después de importarlo", // DEC-MIN (decisión 5): «modificado», no «tocado»/«editado»
   coverage_changed: "Se modificó su obra social",

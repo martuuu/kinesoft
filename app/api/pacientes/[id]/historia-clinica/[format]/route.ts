@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * FC-2g (C-FC7, FC-D31) · `GET /api/pacientes/[id]/historia-clinica/pdf` — la HC completa, SOLO en PDF, con las 300
- * fichas más recientes. Mismo esquema que la ficha suelta: 401 / soporte 403 / rate limit (más corto: es el render
+ * fichas más recientes que quien pide puede ver (BC2, C-HCR8: la HC de otros autores sin grant no sale; la tiene el
+ * export completo del consultorio). Mismo esquema que la ficha suelta: 401 / soporte 403 / rate limit (más corto: es el render
  * caro) / `canRead` o 404 / audit `clinicalRecord.download` antes del primer byte o 503 sin cuerpo. Si el PDF pasa de
  * 4 MB → 413 con «Usá Imprimir historia clínica» (la página imprimible no tiene ese tope).
  */

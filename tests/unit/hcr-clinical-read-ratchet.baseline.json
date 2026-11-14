@@ -1,32 +1,5 @@
 {
-  "measuredAt": "2026-11-13, BC2 W1 (K-SCOPE, regrabado por el integrador W1) sobre 192146c + W1. 26 archivos de lib/ que hacen las 44 lecturas R de §0.1 (las 10 I y las 5 P van por allowlist o caen en un archivo R; clinical-notes-write-internal.ts escribe Patient.diagnosisTitle y su lectura es de R-HC). Los 2 de K-GRANT pasaron a HCR_READ_ALLOWLIST (solo autoría e ids). Solo baja: los R-* de W2 lo bajan y el integrador de W2 lo regraba (meta 0), exigiendo el caso [HCR-R*] de cada lectura antes de sacarla (W1-REV-4).",
-  "count": 26,
-  "files": [
-    "lib/agenda-plan-projection-internal.ts",
-    "lib/bookings-core.ts",
-    "lib/bookings-export-internal.ts",
-    "lib/bookings.ts",
-    "lib/clinical-notes-print-internal.ts",
-    "lib/clinical-notes-read.ts",
-    "lib/clinical-notes-timeline-internal.ts",
-    "lib/clinical-notes-write-internal.ts",
-    "lib/clinical-notes.ts",
-    "lib/dashboard.ts",
-    "lib/diagnosis.ts",
-    "lib/files.ts",
-    "lib/hc-export-internal.ts",
-    "lib/patient-documents-delivery-internal.ts",
-    "lib/patient-documents-internal.ts",
-    "lib/patient-documents.ts",
-    "lib/patient-exercise-shares.ts",
-    "lib/patient-profile-loader.ts",
-    "lib/patients-list-internal.ts",
-    "lib/patients-profile-internal.ts",
-    "lib/patients.ts",
-    "lib/plans-read-internal.ts",
-    "lib/plans-read.ts",
-    "lib/sessions-internal.ts",
-    "lib/sessions.ts",
-    "lib/whatsapp/document-internal.ts"
-  ]
+  "measuredAt": "2026-11-13, BC2 W1 (K-SCOPE, regrabado por el integrador W1) sobre 192146c + W1. 26 archivos de lib/ que hacen las 44 lecturas R de §0.1 (las 10 I y las 5 P van por allowlist o caen en un archivo R; clinical-notes-write-internal.ts escribe Patient.diagnosisTitle y su lectura es de R-HC). Los 2 de K-GRANT pasaron a HCR_READ_ALLOWLIST (solo autoría e ids). Solo baja: los R-* de W2 lo bajan y el integrador de W2 lo regraba (meta 0), exigiendo el caso [HCR-R*] de cada lectura antes de sacarla (W1-REV-4). | R-HC (W2, 13-nov): −5 (clinical-notes-{print-internal,read,timeline-internal}.ts y clinical-notes.ts importan el resolver con su [HCR-R-HC*]; clinical-notes-write-internal.ts pasa a HCR_READ_ALLOWLIST: ya no lee HC, escribe el resumen PROPIO). | R-PAT (W2, 13-nov): −5 (patients.ts, patients-profile-internal.ts, patient-profile-loader.ts y patient-exercise-shares.ts importan el resolver con su [HCR-R-PAT*]; diagnosis.ts pasa a HCR_READ_ALLOWLIST: R42 no devuelve HC, solo ids y «con plan activo»). | R-PLAN (W2, 13-nov): −2 (plans-read.ts y plans-read-internal.ts importan el resolver con su [HCR-R-PLAN1..4]; agenda-plan-projection-internal.ts (R34) queda: solo lee el título, operativo por D-HCR-5, → HCR_READ_ALLOWLIST por handoff al integrador, con [HCR-R-PLAN5]). | R-EXP (W2, 13-nov): −5 (hc-export-internal.ts, patient-documents.ts, patient-documents-internal.ts, patient-documents-delivery-internal.ts y whatsapp/document-internal.ts importan el resolver con su [HCR-R-EXP1..5]; tenant-export-* siguen en HCR_READ_ALLOWLIST: R16 = TODA la HC, [HCR-T1/T2]). | INT-W2 (13-nov): −3 (agenda-plan-projection-internal.ts R34 [HCR-R-PLAN5], sessions-internal.ts I4/R38 [HCR-I3]/[HCR-R38], bookings-core.ts R25/R29 [HCR-D1]/[HCR-R-AG5] → HCR_READ_ALLOWLIST con motivo, handoffs R-PLAN/R-SES/R-AG). Meta cumplida: 0.",
+  "count": 0,
+  "files": []
 }

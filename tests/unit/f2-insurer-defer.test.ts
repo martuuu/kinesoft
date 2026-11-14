@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 
 // `portal-account-internal` arrastra la lectura de planes y el cliente de la base: se cortan esos bordes (molde de
 // tp2g-money-predicates); `loosePendingCents`, que es lo que se prueba, corre real.
-vi.mock("@/lib/plans-read-internal", () => ({ balanceOf: vi.fn(), loadPlansInTx: vi.fn() }));
+vi.mock("@/lib/plans-read-load-internal", () => ({ balanceOf: vi.fn(), loadPlansInTx: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prismaService: {} }));
 import type { BookingDTO } from "@/components/agenda/agenda-utils";
 import { capabilitiesFor } from "@/lib/capabilities";

@@ -8,6 +8,9 @@ import { describe, it, expect, vi } from "vitest";
 // El núcleo de notas arrastra el actor y las capabilities (`lib/authz.ts` → sesión, cookies): no es lo que se prueba
 // acá. Se reemplaza solo la proyección de la fila (la usan las lecturas, no estos puros).
 vi.mock("@/lib/clinical-notes-internal", () => ({ toClinicalNoteDTO: vi.fn() }));
+// BC2 (R-HC): las lecturas ahora importan los fragmentos SQL del resolver (que arrastra `lib/authz` → sesión). Estos
+// puros no los usan.
+vi.mock("@/lib/clinical-visibility-internal", () => ({ noteRootVisibleSql: vi.fn(), noteVisibleSql: vi.fn(), sessionClinicalVisibleSql: vi.fn() }));
 
 import {
   CLINICAL_HOME_FIRST_PAGE_ITEMS,

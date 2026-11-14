@@ -38,6 +38,7 @@ import {
   TwoFactorSetupRequiredError,
 } from "@/lib/two-factor-step-up";
 import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
+import { clinicalWriteError } from "@/lib/patient-access-internal";
 import type { ActionResult } from "@/lib/validation";
 import {
   CLINICAL_GRANT_COPY as COPY,
@@ -274,6 +275,12 @@ export async function shareAuthorClinicalRecord(input: unknown): Promise<ActionR
         if (!canActAsAuthor(actor, authorId, custody)) {
           return fail(COPY.notAuthor);
         }
+        // C-HCR1 (INT-W2, HCR-R-PAT-H3): un grant vivo da `full` de DATOS al destinatario; sin acceso propio no se le
+        // abre la ficha a un colega (mismo gate que `setPatientShares`). El custodio comparte en nombre del que se fue
+        // (su CUSTODY ya le da `full`). Va después de la autoría para que «no es tuyo» siga siendo la respuesta a quien
+        // pide en nombre de otro.
+        const noAccess = await clinicalWriteError(actor, patientId, tx);
+        if (noAccess) return fail(noAccess);
         const grantees = await validGranteesInTx(tx, actor, authorId, granteePractitionerIds);
         if (!grantees.ok) return grantees;
         const data = await grantToEachInTx(tx, actor, { patientId, scope: "AUTHOR", authorPractitionerId: authorId }, grantees.ids, "MANUAL");

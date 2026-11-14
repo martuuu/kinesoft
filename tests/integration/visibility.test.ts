@@ -141,7 +141,14 @@ describe.skipIf(!RUN)("A2b-S-vis · visibilidad de HC y export", () => {
     it("el asignado edita diagnóstico", async () => {
       asUser(kineA.userId);
       expect((await setPatientDiagnosis(pat, "Lumbalgia mecánica", "L4-L5")).ok).toBe(true);
-      expect(await db.patient.count({ where: { id: pat, diagnosisTitle: "Lumbalgia mecánica" } })).toBe(1);
+      // BC2 · [HCR-R-PAT] (R24, handoff K-VIS → R-PAT): «Mi diagnóstico» va al resumen del AUTOR; `Patient.diagnosis*`
+      // quedan congeladas desde M32.
+      expect(
+        await db.patientClinicalSummary.count({
+          where: { tenantId: T.tenantId, patientId: pat, authorPractitionerId: kineA.practitionerId, diagnosisTitle: "Lumbalgia mecánica" },
+        })
+      ).toBe(1);
+      expect(await db.patient.count({ where: { id: pat, diagnosisTitle: "Lumbalgia mecánica" } })).toBe(0);
     });
 
     it("el asignado ve archivos y actividad", async () => {
@@ -239,6 +246,9 @@ describe.skipIf(!RUN)("A2b-S-vis · visibilidad de HC y export", () => {
     });
 
     it("audita cada export con cantidades", async () => {
+      // INT-W2: con `HCR_BOOKING_DATA_ACCESS` prendida, el turno de kineB con `pat` le da `full` (C-HCR1); este caso mide
+      // el conteo `basic` del audit, así que fija la ampliación apagada (la vuelve a la constante al final y en el `afterAll`).
+      __setHcrBookingDataAccessForTests(false);
       asUser(kineB.userId);
       const before = await db.auditEvent.count({ where: { tenantId: T.tenantId, action: "patient.export" } });
       await exportPatientsCsv({ ids: [pat] });
@@ -248,6 +258,7 @@ describe.skipIf(!RUN)("A2b-S-vis · visibilidad de HC y export", () => {
       });
       expect(await db.auditEvent.count({ where: { tenantId: T.tenantId, action: "patient.export" } })).toBe(before + 1);
       expect(ev?.payload).toMatchObject({ count: 1, basicCount: 1, archived: "include", requestedIds: 1 });
+      __setHcrBookingDataAccessForTests(null);
     });
   });
 });

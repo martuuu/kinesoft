@@ -214,6 +214,9 @@ describe("[IMP-RPT3] decideUndo: criterios de §B.8", () => {
       // INT-W3 (IMP-UNDO-2, default revertible).
       "ClinicalCase",
       "PortalLinkRequest",
+      // BC2 (W0-REV-2): grants de HC y resumen por autor.
+      "ClinicalAccessGrant",
+      "PatientClinicalSummary",
     ]);
   });
 
@@ -232,6 +235,8 @@ describe("[IMP-RPT3] decideUndo: criterios de §B.8", () => {
     "patient_exercise_share",
     "clinical_case",
     "portal_link_request",
+    "clinical_access_grant",
+    "clinical_summary",
   ] as const) {
     it(`[IMP-RPT3] con filas en ${rel} → KEEP «${IMPORT_KEPT_REASON_COPY[rel]}»`, () => {
       const d = decideUndo(facts({ relations: { [rel]: 1 } }));

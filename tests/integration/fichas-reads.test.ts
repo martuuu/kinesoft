@@ -344,6 +344,43 @@ describe.skipIf(!RUN)("[FC-2b] lecturas de fichas", () => {
     expect((await getPatientClinicalHome(pid, { noteBookingId: "x'; drop" }))?.deepLink).toBeNull();
   });
 
+  // [HCR-W2-HC] BC2 (C-HCR1/C-HCR2/C-HCR4, R6 + I5): el profesional A CARGO (datos `full`) que no es autor entra a la
+  // HC pero no ve la ficha del Titular en NINGUNA pieza del inicio (resumen, primera página, deep link); el chip del
+  // compositor sí cuenta que el turno ya tiene ficha (integridad: booleano sin autor ni texto) y el deep link no ofrece
+  // crear otra. Con el atajo AUTHOR del Titular hacia él, la ve (solo lectura).
+  it("[HCR-W2-HC] getPatientClinicalHome de un colega con `full`: sin la ficha ajena; con el atajo AUTHOR, la ve", async () => {
+    const { pid, id, bookingId } = await seeded({ withBooking: true });
+    const colega = await addPractitioner(db, A, "PRACTITIONER");
+    await db.patient.update({ where: { id: pid }, data: { assignedPractitionerId: colega.practitionerId } });
+    // El turno de la ficha está dentro de la ventana del compositor solo si es reciente: uno nuevo con la ficha viva.
+    const recent = await db.booking.create({
+      data: { tenantId: A.tenantId, patientId: pid, practitionerId: A.practitionerId, serviceId: A.serviceId, scheduledFor: new Date(Date.now() - 2 * H), durationMin: 45, status: "COMPLETED", idempotencyKey: randomUUID() },
+      select: { id: true },
+    });
+    await db.clinicalNote.create({
+      data: { tenantId: A.tenantId, patientId: pid, bookingId: recent.id, body: "Ficha del Titular en el turno", occurredAt: new Date(Date.now() - 2 * H), authorUserId: A.userId, authorPractitionerId: A.practitionerId, authorName: "Kine Sembrado", idempotencyKey: randomUUID() },
+    });
+    asUser(colega.userId);
+    const home = await getPatientClinicalHome(pid, { timeline: true, noteBookingId: bookingId });
+    expect(home).not.toBeNull();
+    expect(home!.summary).toEqual({ latest: null, liveCount: 0 });
+    expect(home!.firstPage!.items).toEqual([]);
+    expect(home!.deepLink).toEqual({ note: null, amendments: [], voided: [], canCreate: false });
+    expect(home!.composer!.candidates.find((c) => c.id === recent.id)).toMatchObject({ hasLiveNote: true });
+    const s = JSON.stringify(home);
+    for (const txt of ["Dolor lumbar", "Ficha del Titular en el turno", "Lumbalgia mecánica", "MN 1234", "hc.docx"]) expect(s).not.toContain(txt);
+
+    await db.clinicalAccessGrant.create({
+      data: { tenantId: A.tenantId, patientId: pid, scope: "AUTHOR", authorPractitionerId: A.practitionerId, granteePractitionerId: colega.practitionerId, source: "MANUAL", createdByUserId: A.userId },
+    });
+    const shared = await getPatientClinicalHome(pid, { timeline: true, noteBookingId: bookingId });
+    expect(shared!.summary.liveCount).toBe(2);
+    expect(shared!.firstPage!.items.some((i) => i.type === "note" && i.note.id === id)).toBe(true);
+    expect(shared!.deepLink!.note!.id).toBe(id);
+    // Con el atajo se lee: ni enmienda ni anula (PA-4, EV2-D15 enmendada).
+    expect(shared!.deepLink!.note!.permissions).toMatchObject({ canAmend: false, canVoid: false });
+  });
+
   it("[FC-2b] sin acceso clínico (Secretaria), paciente ajeno o id basura → null", async () => {
     const { pid } = await seeded();
     const secretaria = await addPractitioner(db, A, "ASSISTANT");

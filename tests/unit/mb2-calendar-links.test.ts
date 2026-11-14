@@ -232,6 +232,10 @@ vi.mock("@/lib/rls", () => ({
 }));
 vi.mock("@/lib/visibility", () => ({ bulkPatientAccess: async () => new Map() }));
 vi.mock("@/lib/agenda-plan-projection-internal", () => ({ loadAgendaPlanProjection: async () => new Map() }));
+// BC2 (C-HCR9, R-AG): el export pasa por el resolver único; acá no hay lector clínico: scope vacío, sin base.
+vi.mock("@/lib/clinical-visibility-internal", () => ({
+  loadClinicalScope: async () => ({ tenantId: "t1", viewerUserId: "u1", viewerPractitionerId: null, canRead: false, modules: new Set(), patients: new Map() }),
+}));
 
 describe("[MB2-BOOK4] paridad con exportBookingsIcs (UID, horas y escape)", () => {
   it("el mismo turno sale con el mismo UID, DTSTART/DTEND y SUMMARY escapado igual", async () => {

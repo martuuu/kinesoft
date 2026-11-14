@@ -29,9 +29,11 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { runWithRls } from "@/lib/rls";
-import { getActor } from "@/lib/session";
+import { getActor, type Actor } from "@/lib/session";
 import { modulesFor } from "@/lib/tenant-modules";
 import { bulkPatientAccess } from "@/lib/visibility";
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import { caseVisibleWhere } from "@/lib/clinical-visibility-logic";
 import { escapeLike } from "@/lib/email-match";
 import { PARTICULAR_INSURER_KEY } from "@/lib/patients-os-filter";
 import { liveProgramWhere, liveSessionWhere } from "@/lib/plan-predicates";
@@ -135,6 +137,12 @@ export async function listPatientsDirectory(
       }
     : {};
 
+  // BC2 R-DASH: el «caso propio con ese diagnóstico» (el `_count` de la fase 1). Sin profesional no hay caso propio
+  // (nunca `authorId: null`, guard IAM-4a): el actor sin agenda no lee HC y el filtro no le devuelve filas igual.
+  const dxPid = actor.practitionerId;
+  const dxOwnCase: Prisma.ClinicalCaseWhereInput | null =
+    diagnosisSlug && dxPid ? { authorId: dxPid, diagnoses: { some: { condition: { slug: diagnosisSlug } } } } : null;
+
   // EV1-B: Prisma 5 NO escapa `contains`: arma `ILIKE '%' || $1 || '%'` con el
   // valor crudo (medido contra el Docker: `contains: "%"` → param `"%%%"`), así
   // que buscar «%» traía todo el directorio y «_» matcheaba cualquier carácter.
@@ -233,11 +241,16 @@ export async function listPatientsDirectory(
         email: true,
         phone: true,
         dateOfBirth: true,
-        notes: true,
+        // BC2 R-DASH: `Patient.notes` ya NO se lee (congelada desde M32: era el resumen del a cargo y la ve solo el export
+        // completo; las notas son ahora por autor, `PatientClinicalSummary`). Ninguna pantalla del directorio la mostraba,
+        // pero viajaba en la respuesta RPC de `listPatients` a todo el que tuviera `full`.
         assignedPractitionerId: true,
         importBatchId: true,
         archivedReason: true,
         coverages: insurerKey ? coverageSelect : undefined,
+        // BC2 R-DASH (C-HCR2): con `?diagnosisSlug=`, cuántos planes tienen un caso PROPIO con ese diagnóstico. `_count`
+        // va en la MISMA sentencia (subconsulta), así que el caso común (filtro sobre mis diagnósticos) suma 0.
+        ...(dxOwnCase ? { _count: { select: { programs: { where: { case: dxOwnCase } } } } } : {}),
       },
     });
 
@@ -249,7 +262,15 @@ export async function listPatientsDirectory(
     const clinicalFilter = Boolean(diagnosisSlug) || filter === "active" || filter === "no-program";
     const maskedFilter = Boolean(insurerKey) || ageMin != null || ageMax != null || Boolean(lvFrom || lvTo);
     const qLower = q?.toLowerCase();
+    // BC2 R-DASH (C-HCR2/C-HCR3): el filtro por diagnóstico deja solo los pacientes con un caso con ese diagnóstico que
+    // el actor VE (autor ∪ AUTHOR/CUSTODY hacia mí). El pre-filtro SQL de arriba matchea cualquier autor: sin esto, el
+    // Titular, el a cargo o «todo el consultorio» encontraban al paciente por el diagnóstico de otro (un oráculo de HC
+    // ajena). `null` = sin filtro.
+    const dxVisible = diagnosisSlug
+      ? await visibleDiagnosisPatients(tx, actor, light, accessMap, diagnosisSlug)
+      : null;
     const visible = light.filter((p) =>
+      (dxVisible === null || dxVisible.has(p.id)) &&
       isDirectoryVisible(
         {
           firstName: p.firstName,
@@ -434,7 +455,8 @@ export async function listPatientsDirectory(
         phone: p.phone,
         documentId: p.documentId,
         dateOfBirth: p.dateOfBirth,
-        notes: p.notes,
+        // BC2 R-DASH: `Patient.notes` congelada (M32): el directorio no la lee ni la devuelve.
+        notes: null,
         createdAt: p.createdAt,
         activeProgramTitle: prog?.title ?? null,
         sessionsTotal: progAgg.totalLive,
@@ -584,5 +606,54 @@ function groupPrograms(programs: ProgramChip[]): Map<string, ProgramChip[]> {
     if (list) list.push(pr);
     else out.set(pr.patientId, [pr]);
   }
+  return out;
+}
+
+/**
+ * BC2 R-DASH (C-HCR2, C-HCR3; lectura R40 de bc-design-hcr §0.1): de los pacientes que matchearon el pre-filtro SQL por
+ * diagnóstico (un caso de CUALQUIER autor), los que tienen un caso con ese diagnóstico que el actor VE. Solo filas
+ * `full` (el filtro clínico ya descarta las demás, `isDirectoryVisible`). Presupuesto (C-HCR3, ≤ 1 por request en el
+ * caso común):
+ *   - con un caso PROPIO (`_count` de la fase 1): 0 sentencias;
+ *   - si quedan pacientes: el scope del resolver (1 sentencia, 0 si el actor no lee HC);
+ *   - solo si en alguno veo a OTRO autor (AUTHOR/CUSTODY hacia mí): 1 más, los casos visibles con `caseVisibleWhere`.
+ * Integridad ≠ proyección (C-HCR4) no aplica: esto PROYECTA (decide qué filas ve el actor), no cuenta.
+ */
+async function visibleDiagnosisPatients(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  light: ReadonlyArray<{ id: string; _count?: { programs?: number } }>,
+  accessMap: ReadonlyMap<string, DirectoryRowAccess>,
+  diagnosisSlug: string,
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  const rest: string[] = [];
+  for (const p of light) {
+    if (accessMap.get(p.id) !== "full") continue;
+    if ((p._count?.programs ?? 0) > 0) out.add(p.id);
+    else rest.push(p.id);
+  }
+  if (rest.length === 0) return out;
+  const scope = await loadClinicalScope(tx, actor, rest);
+  // Sin otro autor visible en el paciente (`authors` = {yo} ∪ AUTHOR/CUSTODY), el único caso que podría ver es uno
+  // propio, y el `_count` ya dijo que no hay.
+  const shared = rest.filter((id) => (scope.patients.get(id)?.authors.size ?? 0) > 1);
+  if (shared.length === 0) return out;
+  const cases = await tx.clinicalCase.findMany({
+    where: {
+      AND: [
+        {
+          tenantId: actor.tenantId,
+          patientId: { in: shared },
+          // Mismo criterio que el pre-filtro: el caso cuelga de un plan del paciente.
+          program: { is: { tenantId: actor.tenantId, patientId: { in: shared } } },
+          diagnoses: { some: { condition: { slug: diagnosisSlug } } },
+        },
+        caseVisibleWhere(scope),
+      ],
+    },
+    select: { patientId: true },
+  });
+  for (const c of cases) if (c.patientId) out.add(c.patientId);
   return out;
 }

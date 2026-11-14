@@ -11,8 +11,8 @@ import "server-only";
  *    propio archivado entre la lectura y el INSERT quedaría guardado igual;
  *  - la matrícula se lee del Practitioner del autor en la tx (regla 3, +1 sentencia): lo que se congela es la que tenía
  *    al firmar, no la de una sesión cacheada;
- *  - el diagnóstico activo del paciente (regla 5) se escribe en la misma tx para que nunca quede un `diagnosisTitle`
- *    que apunta a una ficha que no se guardó (CAS perdido, 23505, 24 h).
+ *  - el diagnóstico activo (regla 5; desde BC2 el del resumen del autor) se escribe en la misma tx para que nunca quede
+ *    un `diagnosisTitle` que apunta a una ficha que no se guardó (CAS perdido, 23505, 24 h).
  */
 import { Prisma } from "@prisma/client";
 import { resolveDiagnosesInTx } from "@/lib/diagnoses-internal";
@@ -89,18 +89,42 @@ export async function authorLicenseInTx(tx: DbClient, tenantId: string, practiti
 }
 
 /**
- * Regla 5: «Usar como diagnóstico activo» → `Patient.diagnosisTitle` = «{código} {título}» del principal (el primero),
- * ≤80. `diagnosisNote` no se toca (es texto del profesional, no sale de la ficha). Devuelve si escribió, para el audit.
+ * Regla 5: «Usar como diagnóstico activo» → «{código} {título}» del principal (el primero), ≤80. Devuelve si escribió,
+ * para el audit.
+ *
+ * BC2 (M32, C-HCR2, decisión 9): el diagnóstico activo es POR AUTOR. Se escribe en el resumen del profesional que firma
+ * (`PatientClinicalSummary` de `(paciente, autor)`, «Mi diagnóstico»), nunca más en `Patient.diagnosisTitle`: esa
+ * columna quedó congelada en M32 (la lee solo el export completo) y escribirla le volvería a mostrar el diagnóstico de
+ * un profesional a todos los demás. `notes`/`diagnosisNote` del resumen no se tocan (son texto del profesional, no salen
+ * de la ficha). El autor se fija SOLO en el alta del resumen (rama `create`; W0-REV-1, `hcr-author-immutable`); un
+ * upsert nativo (ON CONFLICT del único `(tenantId, patientId, authorPractitionerId)`) no choca con un doble envío.
  */
 export async function applyActiveDiagnosisInTx(
   tx: DbClient,
-  p: { tenantId: string; patientId: string; setActive: boolean | undefined; snapshots: DiagnosisSnapshot[] | undefined }
+  p: {
+    tenantId: string;
+    patientId: string;
+    /** El profesional AUTOR de la ficha que se guarda (el resumen que se toca es el suyo). */
+    authorPractitionerId: string;
+    setActive: boolean | undefined;
+    snapshots: DiagnosisSnapshot[] | undefined;
+  }
 ): Promise<boolean> {
   const principal = p.snapshots?.[0];
   if (!p.setActive || !principal) return false;
-  await tx.patient.updateMany({
-    where: { id: p.patientId, tenantId: p.tenantId },
-    data: { diagnosisTitle: activeDiagnosisTitle(principal) },
+  const title = activeDiagnosisTitle(principal);
+  // CHECK de M32 (`PatientClinicalSummary_text_check`): sin título en blanco. El zod ya lo impide; esto no escribe basura.
+  if (title.trim() === "") return false;
+  await tx.patientClinicalSummary.upsert({
+    where: {
+      tenantId_patientId_authorPractitionerId: {
+        tenantId: p.tenantId,
+        patientId: p.patientId,
+        authorPractitionerId: p.authorPractitionerId,
+      },
+    },
+    create: { tenantId: p.tenantId, patientId: p.patientId, authorPractitionerId: p.authorPractitionerId, diagnosisTitle: title, source: "APP" },
+    update: { diagnosisTitle: title },
   });
   return true;
 }

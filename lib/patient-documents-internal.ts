@@ -6,12 +6,19 @@ import "server-only";
  * `lib/patient-documents.ts` (las actions) y `lib/patient-documents-delivery-internal.ts` (el aviso y la costura de
  * WhatsApp de T6). El portal NO importa este módulo: lee `lib/portal-documents-internal.ts`, que no puede nombrar el
  * modelo de notas (guard de §24.2 hallazgo 2).
+ *
+ * BC2 (HC por registro, sesión R-EXP): compartir una ficha con el paciente es sacar HC del sistema. Desde M32 lo hace solo
+ * el AUTOR de la raíz o su CUSTODIO (C-HCR5 «nunca se comparte lo de otro autor»; HCR-K-CAP-H2: con un grant solo se
+ * lee; lo decide `lib/patient-documents.ts` con el scope del gate) y el armado lee solo lo visible para quien comparte
+ * (C-HCR8, `readShareEntryRowsInTx`). La ficha que el actor ni ve se responde igual que una que no existe.
  */
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { hcSourceVersion, verificationCodeFromSha256 } from "@/lib/hc-print-model";
 import { CLINICAL_NOTE_KIND_LABEL } from "@/lib/clinical-notes-types";
 import { sha256Hex, type HcPrintEntryRow } from "@/lib/hc-print-internal";
+import { noteVisibleWhere } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import type { SharedDocumentDTO } from "@/lib/patient-documents-types";
 import type { DbClient } from "@/lib/rls";
 import type { StorageBucket } from "@/lib/storage-internal";
@@ -63,6 +70,9 @@ export type ShareRootState = {
   revision: number;
   voidedAt: Date | null;
   digest: string;
+  /** BC2: la RAÍZ de la ficha pedida (ella misma, o la raíz de una enmienda) y su autor: de ahí sale quién comparte. */
+  rootId: string;
+  rootAuthorPractitionerId: string;
 };
 
 /**
@@ -71,11 +81,22 @@ export type ShareRootState = {
  * huellas difieren.
  */
 export async function readShareRootStateInTx(tx: DbClient, tenantId: string, noteId: string): Promise<ShareRootState | null> {
-  const root = await tx.clinicalNote.findFirst({
+  const row = await tx.clinicalNote.findFirst({
     where: { id: noteId, tenantId },
-    select: { id: true, patientId: true, amendsNoteId: true, revision: true, voidedAt: true },
+    select: {
+      id: true,
+      patientId: true,
+      amendsNoteId: true,
+      revision: true,
+      voidedAt: true,
+      authorPractitionerId: true,
+      // Una enmienda hereda el permiso de su raíz (C-HCR2): su autor es el de la raíz, no el de la enmienda.
+      amends: { select: { id: true, authorPractitionerId: true } },
+    },
   });
-  if (!root) return null;
+  if (!row) return null;
+  const { amends, authorPractitionerId, ...root } = row;
+  const origin = { rootId: amends?.id ?? root.id, rootAuthorPractitionerId: amends?.authorPractitionerId ?? authorPractitionerId };
   // Una enmienda nunca tiene enmiendas (las enmiendas apuntan a la raíz): con una enmienda se corta antes de leer.
   const amendments =
     root.amendsNoteId === null
@@ -84,7 +105,7 @@ export async function readShareRootStateInTx(tx: DbClient, tenantId: string, not
           select: { id: true, revision: true, voidedAt: true },
         })
       : [];
-  return { ...root, digest: sourceDigestOf(root, amendments) };
+  return { ...root, ...origin, digest: sourceDigestOf(root, amendments) };
 }
 
 const ENTRY_SELECT = {
@@ -112,15 +133,18 @@ const ENTRY_SELECT = {
  * puede nombrar el modelo las lee). Anuladas incluidas: `buildHcPrintableContent("shared")` las saca del contenido y
  * la huella las cuenta. `label` sale resuelto (el enum del tipo nunca viaja al contenido, §24.2 hallazgo 2).
  * `locationId` = la sede del turno de la raíz, para el membrete. 1 sentencia (la raíz ya se validó en
- * `readShareRootStateInTx`).
+ * `readShareRootStateInTx`). BC2 (C-HCR8): además, solo lo VISIBLE para quien comparte (`noteVisibleWhere`, dentro del
+ * `AND`): defensa en profundidad sobre el chequeo de autoría de la action; una raíz que no ve da 0 filas y el caller responde «no
+ * encontramos».
  */
 export async function readShareEntryRowsInTx(
   tx: DbClient,
   tenantId: string,
   noteId: string,
+  scope: ClinicalScope,
 ): Promise<{ rows: HcPrintEntryRow[]; locationId: string | null }> {
   const notes = await tx.clinicalNote.findMany({
-    where: { tenantId, OR: [{ id: noteId }, { amendsNoteId: noteId }] },
+    where: { AND: [{ tenantId, OR: [{ id: noteId }, { amendsNoteId: noteId }] }, noteVisibleWhere(scope)] },
     select: ENTRY_SELECT,
   });
   const rows = notes.map(

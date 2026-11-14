@@ -189,16 +189,22 @@ describe.skipIf(!RUN)("pacientes · cobertura y copago (caracterización)", () =
     expect((await db.patient.findUniqueOrThrow({ where: { id: c.data.id } })).email).toBe(`otro-${s}@mail.com`);
   });
 
-  it("[A2-S08] updatePatient: vacía los opcionales y guarda notas de hasta 4000", async () => {
+  // BC2 · [HCR-R-PAT] (R23, decisión 1): las notas van al resumen del AUTOR (quien edita; acá el Titular que atiende);
+  // `Patient.notes` queda congelada (M32: la lee solo el export completo).
+  const myNotes = async (p: string) =>
+    (await db.patientClinicalSummary.findFirst({ where: { patientId: p, authorPractitionerId: A.practitionerId } }))?.notes ?? null;
+
+  it("[A2-S08][HCR-R-PAT] updatePatient: vacía los opcionales y guarda notas de hasta 4000 (en el resumen del autor)", async () => {
     const p = await addPatient(db, A, { phone: `11${Date.now().toString().slice(-8)}`, notes: "vieja" });
     const long = "x".repeat(3500);
     const r = await updatePatient({ id: p, phone: "", notes: long, dateOfBirth: "" });
     expect(r.ok).toBe(true);
     expect(await db.patient.findUniqueOrThrow({ where: { id: p } })).toMatchObject({
       phone: null,
-      notes: long,
+      notes: "vieja",
       dateOfBirth: null,
     });
+    expect(await myNotes(p)).toBe(long);
   });
 
   it("[A2-S08] updatePatient con expectedUpdatedAt viejo → rechaza sin escribir", async () => {
@@ -209,7 +215,8 @@ describe.skipIf(!RUN)("pacientes · cobertura y copago (caracterización)", () =
     // Segunda pestaña con la versión vieja.
     const stale = await updatePatient({ id: p, notes: "pisada", expectedUpdatedAt: seen });
     expect(stale.ok).toBe(false);
-    expect((await db.patient.findUniqueOrThrow({ where: { id: p } })).notes).toBe("primera");
+    // [HCR-R-PAT]: el lock sigue cubriendo las notas (que ahora van al resumen del autor).
+    expect(await myNotes(p)).toBe("primera");
     // Con el updatedAt devuelto por el guardado OK, sí pasa.
     if (!first.ok) throw new Error("unreachable");
     const again = await updatePatient({ id: p, notes: "tercera", expectedUpdatedAt: first.data.updatedAt });
@@ -219,7 +226,7 @@ describe.skipIf(!RUN)("pacientes · cobertura y copago (caracterización)", () =
   it("[PL-A] updatePatient (edición demográfica) ya no audita: ruido operativo (plan §20.5.9)", async () => {
     const p = await addPatient(db, A, { notes: "a" });
     expect((await updatePatient({ id: p, notes: "b", firstName: "Paciente" })).ok).toBe(true);
-    expect((await db.patient.findUniqueOrThrow({ where: { id: p } })).notes).toBe("b");
+    expect(await myNotes(p)).toBe("b"); // [HCR-R-PAT]: resumen del autor
     expect(await db.auditEvent.count({ where: { tenantId: A.tenantId, entityId: p } })).toBe(0);
   });
 

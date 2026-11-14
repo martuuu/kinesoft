@@ -85,9 +85,13 @@ const RELATION_TABLE: Record<UndoRelation, string> = {
   patient_exercise_share: "PatientExerciseShare",
   clinical_case: "ClinicalCase",
   portal_link_request: "PortalLinkRequest",
+  // BC2 (W0-REV-2): las dos tienen `tenantId` y FK a Patient; índices con prefijo (tenantId, patientId)
+  // (`ClinicalAccessGrant_tenantId_patientId_idx`, `PatientClinicalSummary_patient_author_key`) → index scan.
+  clinical_access_grant: "ClinicalAccessGrant",
+  clinical_summary: "PatientClinicalSummary",
 };
 
-/** `EXISTS(...) AS "<reason>"` por relación. Exportado para el guard del test (las 12 de §B.8 + 2 de IMP-UNDO-2). */
+/** `EXISTS(...) AS "<reason>"` por relación. Exportado para el guard del test (las 12 de §B.8 + 2 de IMP-UNDO-2 + 2 de BC2). */
 export const UNDO_RELATION_SQL: readonly { reason: UndoRelation; table: string }[] = UNDO_RELATIONS.map((r) => ({
   reason: r.reason,
   table: RELATION_TABLE[r.reason],

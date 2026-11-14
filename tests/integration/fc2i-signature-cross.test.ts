@@ -131,9 +131,26 @@ describe.skipIf(!RUN)("[FC-2i] corrida cruzada: firma del autor en el PDF compar
     expect(await assets.uploadOwnSignature(form(sigB))).toMatchObject({ ok: true });
     expect(await assets.updateOwnSignatureInfo({ honorific: "KLGA", licenseNumber: "MN 2222" })).toMatchObject({ ok: true });
 
-    // B firma la ficha; la comparte el Titular A.
+    // B firma la ficha; la comparte el Titular A como custodio de B.
     const note = await createClinicalNote({ patientId, body: "Ficha de B · FC-2i", idempotencyKey: randomUUID() });
     if (!note.ok) throw new Error(note.error);
+    // BC2 (HCR-K-CAP-H2, C-HCR5/C-HCR7): comparte el autor o su CUSTODIO. A comparte como custodio de B (B se fue), así
+    // quien comparte sigue siendo distinto del autor y la firma que viaja tiene que ser la de B, no la de quien comparte.
+    await db.membership.update({
+      where: { userId_tenantId: { userId: B.userId, tenantId: K.tenantId } },
+      data: { disabledAt: new Date(), disabledReason: "MANUAL" },
+    });
+    await db.clinicalAccessGrant.create({
+      data: {
+        tenantId: K.tenantId,
+        patientId,
+        scope: "CUSTODY",
+        authorPractitionerId: B.practitionerId,
+        granteePractitionerId: K.practitionerId,
+        source: "CUSTODY_TRANSFER",
+        createdByUserId: K.userId,
+      },
+    });
     asUser(K.userId);
     const shared = await shareClinicalNoteWithPatient({ noteId: note.data.note.id, idempotencyKey: randomUUID(), notify: false });
     expect(shared, JSON.stringify(shared)).toMatchObject({ ok: true });

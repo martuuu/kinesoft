@@ -69,6 +69,7 @@ import type { Actor } from "@/lib/session";
 import type { DbClient } from "@/lib/rls";
 import { Prisma } from "@prisma/client";
 import { auditInTx } from "@/lib/audit";
+import { activeCliniciansInTx, createClinicalGrantInTx, revokeClinicalGrantsInTx } from "@/lib/clinical-grants-internal";
 import type { Capability } from "@/lib/capabilities";
 import { assertPlanManageInTx, assertPlanScheduleInTx } from "@/lib/plan-authz-internal";
 import { lockPlanPatient } from "@/lib/plan-lock";
@@ -571,6 +572,53 @@ function fromAtOf(plan: MoveSeriesPlan, at: Date): number {
 // Re-planificar desde la sesión N (L7) · plans.manage
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * BC2 · R-PLAN (D-HCR-3, C-HCR6): re-planificar es el ÚNICO lugar donde cambia el responsable de un plan
+ * (`writeRefsKeepingStampInTx`; los legacy no se re-planifican). Al cambiar:
+ *   - el responsable ANTERIOR conserva un grant `PLAN` revocable (`source = PLAN_HANDOFF`, autor = el responsable NUEVO,
+ *     W0-REV-3) para seguir viendo lo clínico del plan que escribió; solo si sigue atendiendo (activo y clínico:
+ *     `activeCliniciansInTx`, más estricto que el trigger) y si no lo sigue ya por un `PLAN` vivo;
+ *   - el `PLAN` vivo que el responsable NUEVO tenía sobre el plan se revoca con `SUPERSEDED` (ahora es el equipo por
+ *     ser responsable; si el plan vuelve a cambiar de manos, recibe su propio `PLAN_HANDOFF`).
+ * Se pre-chequea el vivo en vez de atrapar el 23505 del único parcial: un error de Postgres aborta la tx entera del
+ * re-planificar. La carrera con un «Seguir el plan con…» simultáneo es la misma que un doble clic: el 23505 tira la tx
+ * y el usuario reintenta. Las escrituras van por `lib/clinical-grants-internal.ts` (única puerta, audit `hc.grant` /
+ * `hc.revoke` con ids, sin texto).
+ */
+async function planHandoffInTx(
+  tx: DbClient,
+  h: { tenantId: string; patientId: string; programId: string; fromId: string; toId: string; actorUserId: string }
+): Promise<void> {
+  if (h.fromId === h.toId) return;
+  const live = await tx.clinicalAccessGrant.findMany({
+    where: {
+      tenantId: h.tenantId,
+      programId: h.programId,
+      scope: "PLAN",
+      revokedAt: null,
+      granteePractitionerId: { in: [h.fromId, h.toId] },
+    },
+    select: { id: true, granteePractitionerId: true },
+  });
+  const superseded = live.filter((g) => g.granteePractitionerId === h.toId).map((g) => g.id);
+  if (superseded.length > 0) {
+    await revokeClinicalGrantsInTx(tx, { tenantId: h.tenantId, ids: superseded, actorUserId: h.actorUserId, reason: "SUPERSEDED" });
+  }
+  if (live.some((g) => g.granteePractitionerId === h.fromId)) return; // ya sigue el plan
+  const [stillAttends] = await activeCliniciansInTx(tx, h.tenantId, [h.fromId]);
+  if (!stillAttends) return; // se fue o ya no atiende: su HC la hereda un custodio (C-HCR7), no un PLAN
+  await createClinicalGrantInTx(tx, {
+    tenantId: h.tenantId,
+    patientId: h.patientId,
+    scope: "PLAN",
+    authorPractitionerId: h.toId,
+    granteePractitionerId: h.fromId,
+    programId: h.programId,
+    source: "PLAN_HANDOFF",
+    actorUserId: h.actorUserId,
+  });
+}
+
 type ReplanRefs = {
   practitionerId: string;
   serviceId: string;
@@ -828,6 +876,18 @@ export async function replanInTx(
     },
   });
   await assertProgramInvariantsInTx(tx, { tenantId, programId: program.id });
+  // BC2 (D-HCR-3): cambio de responsable → el anterior sigue el plan (PLAN_HANDOFF). Al final: el plan ya quedó escrito
+  // y el grant tiene FK al plan; cualquier error vuelve todo atrás.
+  if (program.practitionerId && program.practitionerId !== refs.practitioner.id) {
+    await planHandoffInTx(tx, {
+      tenantId,
+      patientId: program.patientId,
+      programId: program.id,
+      fromId: program.practitionerId,
+      toId: refs.practitioner.id,
+      actorUserId: actor.userId,
+    });
+  }
   await auditInTx(tx, {
     tenantId,
     actorId: actor.userId,

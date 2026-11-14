@@ -111,6 +111,20 @@ export const HCR_READ_ALLOWLIST: Readonly<Record<string, string>> = {
   "lib/diagnoses.ts": "R43: el picker lee solo las fichas PROPIAS (authorUserId = actor)",
   "lib/validation.ts": "no lee la base: zod de entrada (largos de notes/diagnosis*)",
   "lib/clinical-notes-types.ts": "no lee la base: tipos del DTO",
+  // R-HC (W2): «usar como diagnóstico activo» ya no escribe Patient.diagnosisTitle (congelado en M32); hace un upsert
+  // del resumen PROPIO del autor que firma. No lee HC ajena (el `diagnosisTitle` que matchea el escáner es el dato que
+  // escribe); lo cubre `[HCR-R-HC4]` de tests/integration/hcr-r-hc.test.ts.
+  "lib/clinical-notes-write-internal.ts": "R-HC: escribe el resumen PROPIO del autor (PatientClinicalSummary, C-HCR2); no lee HC",
+  // R-PAT (W2): tipos puros del resumen por autor (el escáner ve los nombres de campo `diagnosisTitle/Note`).
+  "lib/patient-clinical-summary-types.ts": "no lee la base: tipos del resumen por autor («Mi diagnóstico», R-PAT)",
+  // R-PAT (W2), R42: el picker devuelve nombre, «HC-xxxx» y «con plan activo» (operativo, C-HCR6) de pacientes con
+  // `full` de DATOS; el alta desde Diagnóstico escribe el caso PROPIO (`clinicalWriteError`) y devuelve solo ids. No
+  // proyecta HC; lo cubre `[HCR-R-PAT9]` de tests/integration/hcr-r-pat.test.ts.
+  "lib/diagnosis.ts": "R42 (R-PAT): no devuelve HC (picker con datos operativos; alta del caso PROPIO, solo ids)",
+  // INT-W2 (handoffs R-PLAN, R-SES y R-AG → integrador W2). Cada uno con su caso [HCR-R*] (W1-REV-4).
+  "lib/agenda-plan-projection-internal.ts": "R34: solo el título del plan, OPERATIVO para los profesionales (D-HCR-5, planTitleFor); no lee notas del plan ni de la sesión ([HCR-R-PLAN5])",
+  "lib/sessions-internal.ts": "I4 + escrituras de la sesión (cierre, «Cargar evolución»): cuenta todo (C-HCR4) y estampa el autor clínico (C-HCR6); no proyecta HC: el gate y la proyección viven en lib/sessions.ts, que importa el resolver ([HCR-I3], [HCR-R38])",
+  "lib/bookings-core.ts": "R25/R29 (R-AG, BC2): lo alcanza el portal (portal-documents-guard [FC-1e]) y no puede importar lib/clinical-*. Lee el resumen del PROFESIONAL DEL TURNO solo para copiarlo en SU turno (C-HCR9; nunca se proyecta al actor) y un EXISTS de CUSTODY espejo de VisibleSet.custodyOf ([HCR-R-AG5] lo cruza con el resolver). Las proyecciones de texto de turnos las hace lib/bookings.ts con el resolver ([HCR-D1], [HCR-D1b], [HCR-R-AG4], [HCR-R-AG6b])",
 };
 /** Prefijos allowlisteados (Importar no lee HC: `lib/patient-import-commit-internal.ts:16`). */
 const ALLOW_PREFIXES: readonly string[] = ["lib/patient-import"];

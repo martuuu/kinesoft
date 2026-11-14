@@ -38,7 +38,7 @@ import { countRoomOverlapsInTx, loadRoomBookingsInTx, lockActiveRoomInTx } from 
 import { bulkPatientAccess } from "@/lib/visibility";
 import { ForbiddenError, type Actor } from "@/lib/session";
 import { memberCapabilitiesForActor, requireCapability } from "@/lib/authz";
-import { canCollectCopago, canConfirmInsurer, canOperateBooking, canWriteClinical, type Capability } from "@/lib/capabilities";
+import { canCollectCopago, canConfirmInsurer, canOperateBooking, type Capability } from "@/lib/capabilities";
 import { COLLECT_COPY, type CopagoMarkInput } from "@/lib/booking-collect";
 // T5 (TP-2i): `online-payments-copy`, `online-charge-logic`, `payment-links-internal` y `mp-connect/account-client`
 // se cargan con `import()` donde se usan (ramas raras: cancelar con seña, borrar/cobrar con cobro online). Importados
@@ -47,6 +47,10 @@ import { COLLECT_COPY, type CopagoMarkInput } from "@/lib/booking-collect";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/payment-method";
 import { z } from "zod";
 import { bookingFieldAccess } from "@/lib/booking-field-access";
+// BC2 (C-HCR3/C-HCR9): el texto de un turno con paciente y el chip de diagnóstico pasan por el resolver único.
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import { bookingTextVisible, clinicalVisible, isCustodianOf } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { applyReceptionAction, RECEPTION_ACTION_LABEL } from "@/lib/reception-state";
 import { MODULE_DENIED_COPY, roomsEnabled, waitingRoomEnabled } from "@/lib/tenant-modules";
 import type { ForceFlags } from "@/lib/booking-force-flags";
@@ -62,6 +66,22 @@ import type { BookingChangeBy } from "@/lib/push-events-logic";
  */
 function changeBy(actor: Pick<Actor, "userId" | "practitionerId">): BookingChangeBy {
   return { userId: actor.userId ?? null, practitionerId: actor.practitionerId ?? null };
+}
+
+/**
+ * BC2 (C-HCR9, sesión R-AG): ¿el actor ESCRIBE title/description/notes de un turno con paciente? El profesional del
+ * turno o su CUSTODIO (C-HCR7, como anular/enmendar: EV2-D15/PA-4). Un AUTHOR hacia el actor deja LEER
+ * (`bookingTextVisible`) pero no pisar: «con grant solo se lee». Ni el rol ni `sharedPatientView` suman (C-HCR2); sin
+ * profesional (`viewerPractitionerId` null sin `clinical.read`) nunca. Pura sobre el scope de la página (C-HCR3). Es
+ * la MISMA regla que el gate de escritura (`bookingGateInTx` + `custodyOfBookingPractitionerSql` en
+ * `lib/bookings-core.ts`, que no puede importar el resolver: lo alcanza el portal); `[HCR-R-AG1]`/`[HCR-R-AG5]` las
+ * cruzan. No exportada: un `"use server"` solo exporta actions async.
+ */
+function bookingTextWritable(scope: ClinicalScope, b: { patientId: string; practitionerId: string | null }): boolean {
+  const me = scope.viewerPractitionerId;
+  if (!scope.canRead || typeof me !== "string" || me.length === 0) return false;
+  if (typeof b.practitionerId !== "string" || b.practitionerId.length === 0) return false;
+  return b.practitionerId === me || isCustodianOf(scope, b.patientId, b.practitionerId);
 }
 // S07c (ES2b P2.0): los helpers de los write-paths y el cuerpo de la tx de
 // `updateBooking` viven en el core server-only (`lib/bookings-core.ts`), para
@@ -228,7 +248,7 @@ export async function listBookingsInRange(raw: BookingsRangeQueryInput): Promise
   // Sprint 16: agenda shows every booking in the tenant; per-row access
   // tier is resolved below. The diagnosis chip is hidden when the actor
   // only has BASIC access to that booking's patient.
-  const { rows, practitionerPrices } = await runWithRls(actor.tenantId, async (tx) => {
+  const { rows, practitionerPrices, scope } = await runWithRls(actor.tenantId, async (tx) => {
     const rows = await tx.booking.findMany({
       where: {
         tenantId: actor.tenantId,
@@ -252,6 +272,7 @@ export async function listBookingsInRange(raw: BookingsRangeQueryInput): Promise
             },
             programs: {
               where: { status: "ACTIVE" },
+              // BC2 (C-HCR2): `authorId` del caso decide si el chip de diagnóstico se ve (`kind: "case"`).
               include: { case: { include: { diagnoses: { include: { condition: true }, take: 1, orderBy: { rank: "asc" } } } } },
               // S07k: con dos ACTIVE (legacy de prod; el único parcial llega con
               // M1) el chip mostraba el que Postgres devolviera primero. Gana el
@@ -273,7 +294,10 @@ export async function listBookingsInRange(raw: BookingsRangeQueryInput): Promise
       actor.tenantId,
       rows.map((b) => ({ practitionerId: b.practitionerId, serviceId: b.serviceId }))
     );
-    return { rows, practitionerPrices };
+    // BC2 (C-HCR3/C-HCR9, R-AG): scope clínico de TODOS los pacientes de la página en UNA sentencia (0 sin
+    // `clinical.read`), en la misma tx: decide el texto de cada turno y el chip de diagnóstico.
+    const scope = await loadClinicalScope(tx, actor, [...new Set(rows.map((b) => b.patientId).filter((id): id is string => !!id))]);
+    return { rows, practitionerPrices, scope };
   });
 
   const patientIds = rows
@@ -299,12 +323,21 @@ export async function listBookingsInRange(raw: BookingsRangeQueryInput): Promise
     // (decisión de S07sb, ver el tipo en lib/bookings-types.ts). El gate de
     // campos usa el nivel real (`bookingFieldAccess` exige "full").
     const access: BookingRow["patientAccess"] = level === "full" || level === "none" ? level : "basic";
-    const fields = bookingFieldAccess({ clinical, access: level, hasPatient: !!b.patientId });
-    // Chip de diagnóstico = HC: solo clinical.read + full (= `canWriteClinical`
-    // en lectura). Un guest no tiene plan.
+    // BC2 (C-HCR9): con paciente, el texto es del profesional del turno (∪ AUTHOR/CUSTODY de él hacia el actor):
+    // `full` (DATOS, C-HCR1) ya no alcanza. El PHI se nulifica acá, en el server (C-HCR3).
+    const fields = bookingFieldAccess({
+      clinical,
+      access: level,
+      hasPatient: !!b.patientId,
+      bookingPractitionerVisible: b.patientId ? bookingTextVisible(scope, { patientId: b.patientId, practitionerId: b.practitionerId }) : false,
+    });
+    // Chip de diagnóstico = HC: solo clinical.read + full y, desde BC2 (C-HCR2), el CASO visible para el actor (es de
+    // su autor: `ClinicalCase.authorId`; ni el rol ni `sharedPatientView` suman). Un guest no tiene plan.
+    const kase = b.patient?.programs[0]?.case ?? null;
     const cond =
-      clinical && access === "full"
-        ? b.patient?.programs[0]?.case?.diagnoses[0]?.condition?.name ?? null
+      clinical && access === "full" && kase && b.patientId &&
+      clinicalVisible(scope, { kind: "case", patientId: b.patientId, authorPractitionerId: kase.authorId })
+        ? kase.diagnoses[0]?.condition?.name ?? null
         : null;
     const name = b.patient
       ? `${b.patient.firstName} ${b.patient.lastName}`
@@ -514,6 +547,10 @@ export async function listAgendaBookings(raw: AgendaBookingsQueryInput): Promise
     });
     const patientIds = [...new Set(rows.map((b) => b.patientId).filter((id): id is string => !!id))];
     const access = await bulkPatientAccess(actor, patientIds, tx);
+    // BC2 (C-HCR3/C-HCR9, R-AG): el scope clínico de todos los pacientes de la semana en UNA sentencia (0 sin
+    // `clinical.read`: Secretaria, Facturación, Titular sin agenda, soporte). Es la única sentencia nueva de la agenda
+    // (C-HCR3: ≤ 1 por request; techo +10 % de `listAgendaBookings*` en tests/perf/compare.ts).
+    const scope = await loadClinicalScope(tx, actor, patientIds);
     // C9 (Planes): chip del plan, disciplina y "Fuera de plan", con queries
     // planas sobre las filas ya filtradas por tenant (S12p; sin el módulo
     // `planes`, neutro y sin queries).
@@ -570,7 +607,7 @@ export async function listAgendaBookings(raw: AgendaBookingsQueryInput): Promise
           .map((r) => ({ practitionerId: r.practitionerId, serviceId: r.serviceId }))
       ),
     ]);
-    return { locations, rows, access, coverages, particularCopago, practitionerPrices, c9 };
+    return { locations, rows, access, coverages, particularCopago, practitionerPrices, c9, scope };
   });
   if (!loaded) return [];
 
@@ -585,14 +622,26 @@ export async function listAgendaBookings(raw: AgendaBookingsQueryInput): Promise
     // nivel real (forma positiva `=== "full"`), así `admin` nunca ve HC.
     const level = b.patientId ? (loaded.access.get(b.patientId) ?? "basic") : "none";
     const access: "full" | "basic" | "none" = level === "full" || level === "none" ? level : "basic";
-    const fields = bookingFieldAccess({ clinical, access: level, hasPatient: !!b.patientId });
+    // BC2 (C-HCR9): con paciente, el texto es del profesional del turno. LEER: él ∪ AUTHOR/CUSTODY de él hacia el
+    // actor (`bookingTextVisible`, resolver único); el PHI se nulifica acá (C-HCR3). `full` (DATOS) ya no alcanza.
+    const ref = b.patientId ? { patientId: b.patientId, practitionerId: b.practitionerId } : null;
+    const fields = bookingFieldAccess({
+      clinical,
+      access: level,
+      hasPatient: !!b.patientId,
+      bookingPractitionerVisible: ref ? bookingTextVisible(loaded.scope, ref) : false,
+    });
     // S07sb (E1): permisos de la fila calculados acá, la UI no los deduce de
     // `patientAccess` (que manda `admin` como "basic"). Guest: `guestOperable`
     // (P0.Z: BILLING no), igual que en los write-paths (`bookingGateInTx`). `clinicalWritable` = el
-    // título/descripción se escriben (= se leen): con paciente es
-    // `canWriteClinical`; en un guest, `clinical.read`.
+    // título/descripción/notas se escriben: en un guest, `clinical.read`; con paciente (BC2, C-HCR9) la MISMA regla
+    // que el gate de escritura (`bookingGateInTx` → `bookingTextWritable`): el profesional del turno o su custodio.
+    // Un AUTHOR hacia el actor deja leer, no pisar («con grant solo se lee», PA-4). Antes `canWriteClinical(caps,
+    // level)` abría el texto de un turno ajeno a cualquiera con `full`.
     const canOperate = b.patientId ? canOperateBooking(caps, level) : guestOperable(caps);
-    const clinicalWritable = b.patientId ? canWriteClinical(caps, level) : fields.title === "rw";
+    const clinicalWritable = ref
+      ? bookingFieldAccess({ clinical, access: level, hasPatient: true, bookingPractitionerVisible: bookingTextWritable(loaded.scope, ref) }).title === "rw"
+      : fields.title === "rw";
     const seesBilling = level === "full" || level === "admin";
     const coverage = seesBilling && b.patientId ? coverageOf.get(b.patientId) : undefined;
     const insurer = coverage?.insurerRef;
@@ -813,7 +862,7 @@ export async function createBooking(
   // saltean RLS y en prod la conexión tiene BYPASSRLS, así que un
   // `practitionerId` de otro consultorio se persistía tal cual (IDOR, A2a-S06).
   // El paciente además tiene que ser de acceso `full` (acceso básico = solo ver).
-  // El diagnóstico por defecto del paciente auto-completa title/description
+  // El resumen del PROFESIONAL DEL TURNO (BC2, C-HCR9) auto-completa title/description
   // del turno cuando el caller no los envía (overridable por turno).
   // B3.1: en el mismo tx, la sede elegida (del tenant y activa; se re-valida
   // con lock al escribir), la regla del profesional para el servicio
@@ -841,7 +890,8 @@ export async function createBooking(
   const { service, rule, duration, end, input, gate } = pre;
   const patientDiag = pre.patient;
   // E1 (S07sb): lo que el actor no puede leer no lo escribe (título,
-  // descripción y notas según `bookingFieldAccess`), y su `copagoCents` solo
+  // descripción y notas según `bookingFieldAccess`; BC2, C-HCR9: con paciente,
+  // solo el profesional del turno o su custodio), y su `copagoCents` solo
   // vale con acceso full: sin full rige la precedencia de lib/copago.ts
   // (AUDIT §5.5) — la Secretaria no fija el precio de la sesión.
   const own = writableFields(data, gate.fields);
@@ -977,10 +1027,10 @@ export async function createBooking(
   const isTelemedicine = data.isTelemedicine ?? false;
   const telemedicineUrl = isTelemedicine ? (data.telemedicineUrl ?? null) : null;
 
-  // Auto-fill the per-turno mini-diagnóstico from the patient's default when
-  // the caller didn't provide an explicit title/description. S07sb: también
-  // cuando el actor no puede escribirlos (Secretaria) — el diagnóstico es del
-  // paciente, no lo escribe el actor, y el kine lo ve en su turno.
+  // Auto-fill the per-turno mini-diagnóstico when the caller didn't provide an explicit title/description. S07sb:
+  // también cuando el actor no puede escribirlos (Secretaria). BC2 (C-HCR9, [HCR-D1]): SOLO con el resumen («Mi
+  // diagnóstico») DEL PROFESIONAL DEL TURNO (`validateBookingRefsInTx`); se acabó la copia del diagnóstico ajeno
+  // (`Patient.diagnosis*`, el del a cargo, congelado desde M32) en el turno de otro profesional.
   const title = own.title ?? patientDiag?.diagnosisTitle ?? null;
   const description = own.description ?? patientDiag?.diagnosisNote ?? null;
 
@@ -2800,8 +2850,8 @@ async function createBookingsBatchImpl(
   const own = writableFields(data, gate.fields);
   const copagoCents = gate.full ? (data.copagoCents ?? null) : null;
 
-  // Diagnóstico por defecto del paciente para auto-completar title/description
-  // de cada turno del batch cuando el caller no los envía.
+  // Diagnóstico por defecto para auto-completar title/description de cada turno del batch cuando el caller no los
+  // envía. BC2 (C-HCR9, [HCR-D2]): el resumen DEL PROFESIONAL DEL LOTE, nunca el de otro autor (ver createBooking).
   const patientDiag = pre.patient;
   const title = own.title ?? patientDiag?.diagnosisTitle ?? null;
   const description = own.description ?? patientDiag?.diagnosisNote ?? null;

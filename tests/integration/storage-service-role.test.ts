@@ -258,6 +258,8 @@ describe.skipIf(!RUN)("S02m · lib/files.ts por service role, gates intactos", (
         sizeBytes: 4,
         storageKey: key ?? `${A.tenantId}/${patientId}/${uniqueSuffix()}.pdf`,
         category: "REPORT",
+        // [HCR-R-FILE] BC2 (M32): el archivo es del Titular (autor clínico); sin autor nadie lo ve en la app (PA-13).
+        authorPractitionerId: A.practitionerId,
       },
     });
     return f;

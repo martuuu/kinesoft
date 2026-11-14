@@ -116,9 +116,14 @@ async function seedBooking(
   return b.id;
 }
 
-async function seedProgram(db: PrismaClient, t: EphemeralTenant, patientId: string, title: string): Promise<string> {
+/**
+ * `responsable` = el profesional del plan (default: el Titular de la factory). BC2 (C-HCR6): la parte clínica de las
+ * sesiones (notas, rpe) la ve el EQUIPO del plan, así que la timeline de un profesional muestra las sesiones de SUS
+ * planes; los de «orden, cursor y búsqueda» son de PRO.
+ */
+async function seedProgram(db: PrismaClient, t: EphemeralTenant, patientId: string, title: string, responsable?: string): Promise<string> {
   const p = await db.treatmentProgram.create({
-    data: { tenantId: t.tenantId, patientId, title, startDate: new Date("2026-01-01T03:00:00Z"), practitionerId: t.practitionerId },
+    data: { tenantId: t.tenantId, patientId, title, startDate: new Date("2026-01-01T03:00:00Z"), practitionerId: responsable ?? t.practitionerId },
     select: { id: true },
   });
   return p.id;
@@ -209,7 +214,20 @@ describe.skipIf(!RUN)("EV2-2b · lecturas de evoluciones", () => {
     pro = { userId: p.userId, practitionerId: p.practitionerId, name: "Kine EV2-2b" };
 
     patientId = await addPatient(db, K, { assignedPractitionerId: p.practitionerId });
-    await db.patientShare.create({ data: { tenantId: K.tenantId, patientId, practitionerId: share.practitionerId } });
+    // [HCR-W2-HC] BC2 (C-HCR1/C-HCR2): «compartido» = atajo AUTHOR de PRO hacia PRO_SHARE («Compartir mi HC con…»). El
+    // `PatientShare` viejo ya no da nada (congelado en M32): con este grant PRO_SHARE tiene `full` de datos Y ve la HC
+    // de PRO (solo lectura, PA-4).
+    await db.clinicalAccessGrant.create({
+      data: {
+        tenantId: K.tenantId,
+        patientId,
+        scope: "AUTHOR",
+        authorPractitionerId: p.practitionerId,
+        granteePractitionerId: share.practitionerId,
+        source: "MANUAL",
+        createdByUserId: p.userId,
+      },
+    });
 
     // Turno con: raíz anulada, raíz viva (después de anular la primera, EV2-D2) y una enmienda de la viva.
     bookingWithNote = await seedBooking(db, K, { patientId, at: new Date("2026-03-10T13:00:00Z") });
@@ -367,19 +385,35 @@ describe.skipIf(!RUN)("EV2-2b · lecturas de evoluciones", () => {
       expect(await getBookingClinicalNote(bookingWithNote)).not.toBeNull();
       expect(await getClinicalNoteHistory(editedNote)).not.toBeNull();
     };
-    it.each(["OWNER", "PRO"] as const)("%s (clínico con acceso full) lee", readsAll);
-    // [HCR-W2-HC] BC2 W1 (K-VIS, C-HCR1): el fixture arma «compartido» con `PatientShare`, que desde M32 ya no da `full`.
-    // R-HC (W2) cambia el fixture por un grant AUTHOR de PRO hacia PRO_SHARE (molde en bc2-handoffs.md «K-VIS → R-HC»)
-    // y lo da vuelta; con el resolver, PRO_SHARE lee la HC de PRO por ese grant (C-HCR2), no por el rol.
-    it.fails("[HCR-W2-HC] PRO_SHARE (clínico con acceso full) lee", () => readsAll("PRO_SHARE"));
+    it("PRO (autor y a cargo) lee", () => readsAll("PRO"));
+    // [HCR-W2-HC] BC2 (C-HCR2): el fixture arma «compartido» con un grant AUTHOR de PRO hacia PRO_SHARE (antes
+    // `PatientShare`, que desde M32 no da nada); con el resolver, PRO_SHARE lee la HC de PRO por ese grant, no por el rol.
+    it("[HCR-W2-HC] PRO_SHARE (atajo AUTHOR de PRO) lee", () => readsAll("PRO_SHARE"));
+    // [HCR-W2-HC] BC2 (decisión 7, «estricto + custodia»): el Titular que atiende tiene `full` de DATOS del paciente
+    // (entra a la HC, no es null) pero NO ve las fichas de PRO: ni en la timeline, ni en el resumen, ni en el drawer del
+    // turno, ni el historial. Antes era `it.each(["OWNER", "PRO"])(… lee)`.
+    it("[HCR-W2-HC] OWNER (Titular clínico, `full` de datos) entra a la HC pero no ve las fichas de PRO", async () => {
+      asUser(K.userId);
+      const page = await getPatientTimeline({ patientId });
+      expect(page).not.toBeNull();
+      expect(page!.items.filter((i) => i.type === "note")).toEqual([]);
+      const s = await getPatientClinicalSummary(patientId);
+      expect(s).toEqual({ latest: null, liveCount: 0 });
+      // El turno tiene ficha viva de PRO: no se muestra NI se ofrece crear otra (C-HCR4: integridad genérica).
+      expect(await getBookingClinicalNote(bookingWithNote)).toEqual({ note: null, amendments: [], voided: [], canCreate: false });
+      // El historial de una ficha que no ve: null, como «sin acceso» (no `[]`).
+      expect(await getClinicalNoteHistory(editedNote)).toBeNull();
+      expect(await getClinicalNoteHistory(liveRoot)).toBeNull();
+      // Anti-false-green: en nada de lo que devolvió aparece texto de PRO.
+      const all = JSON.stringify([page, s, await getBookingClinicalNote(bookingWithNote)]);
+      for (const txt of ["Dolor lumbar EV2-2b", "Primera versión anulada", "Enmienda: además irradia", "v3"]) expect(all).not.toContain(txt);
+    });
   });
 
   describe("contenido", () => {
-    // [HCR-W2-HC] BC2 W1: los permisos esperados son los de antes (PRO_SHARE con `PatientShare` enmienda; el Titular
-    // anula lo ajeno, EV2-D15). Con PA-4 + EV2-D15 enmendada (K-CAP) y C-HCR1 (K-VIS) eso cambia: PRO_SHARE (grant AUTHOR)
-    // solo lee → canAmend/canVoid false; el Titular no ve ni anula la HC de PRO (decisión 7). R-HC (W2) rehace el
-    // fixture con el grant, ajusta las expectativas y lo da vuelta (sin borrar las de la raíz/enmienda/anulada del autor).
-    it.fails("[HCR-W2-HC] getBookingClinicalNote: raíz viva, su enmienda, la anulada aparte con su motivo, y permisos por actor", async () => {
+    // [HCR-W2-HC] BC2: con PA-4 + EV2-D15 enmendada (K-CAP) y C-HCR1/C-HCR2 (K-VIS, R-HC): PRO_SHARE (atajo AUTHOR) ve
+    // pero solo lee → canAmend/canVoid false; el Titular no ve la ficha de PRO (decisión 7) → nota null y sin crear.
+    it("[HCR-W2-HC] getBookingClinicalNote: raíz viva, su enmienda, la anulada aparte con su motivo, y permisos por actor", async () => {
       asUser(pro.userId);
       const v = await getBookingClinicalNote(bookingWithNote);
       expect(v).not.toBeNull();
@@ -403,14 +437,17 @@ describe.skipIf(!RUN)("EV2-2b · lecturas de evoluciones", () => {
       // Ya hay raíz viva: no se puede crear otra.
       expect(v!.canCreate).toBe(false);
 
-      // Con share (puede escribir, no es autor ni Titular): no anula.
+      // Con el atajo AUTHOR (ve la HC de PRO, no es autor ni custodio): solo lee (PA-4, EV2-D15 enmendada).
       asUser(users.PRO_SHARE);
       const s = await getBookingClinicalNote(bookingWithNote);
-      expect(s!.note!.permissions).toEqual({ canEdit: false, canAmend: true, canVoid: false, editableUntil: null });
-      // Titular clínico: anula aunque no sea el autor (EV2-D15).
+      expect(s!.note!.id).toBe(liveRoot);
+      expect(s!.note!.permissions).toEqual({ canEdit: false, canAmend: false, canVoid: false, editableUntil: null });
+      expect(s!.amendments.map((a) => a.id)).toEqual([amendment]);
+      expect(s!.canCreate).toBe(false);
+      // Titular clínico: ya no ve ni anula lo ajeno (decisión 7). La vista no dice que hay ficha ni de quién.
       asUser(K.userId);
       const o = await getBookingClinicalNote(bookingWithNote);
-      expect(o!.note!.permissions.canVoid).toBe(true);
+      expect(o).toEqual({ note: null, amendments: [], voided: [], canCreate: false });
     });
 
     it("getBookingClinicalNote en un turno sin evolución: { note: null } y canCreate para quien escribe", async () => {
@@ -480,7 +517,7 @@ describe.skipIf(!RUN)("EV2-2b · lecturas de evoluciones", () => {
       // `_` < `a`): si la lectura no usa el mismo orden que `mergeTimeline`, la paginación repite o pierde.
       tieNoteIds = [`ev2b${sfx}-x`, `ev2b${sfx}Ax`, `ev2b${sfx}_x`, `ev2b${sfx}ax`, `ev2b${sfx}bx`];
       for (const id of tieNoteIds) await seedNote(db, K, { id, patientId: P, body: `empate ${id}`, occurredAt: AT, author: pro });
-      const program = await seedProgram(db, K, P, "Plan EV2-2b");
+      const program = await seedProgram(db, K, P, "Plan EV2-2b", pro.practitionerId);
       tieSessionIds = [`ev2b${sfx}-s`, `ev2b${sfx}Zs`];
       let idx = 1;
       for (const id of tieSessionIds) await seedCompletedSession(db, K, { id, programId: program, index: idx++, completedAt: AT });

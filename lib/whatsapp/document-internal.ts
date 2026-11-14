@@ -5,6 +5,8 @@ import { toARDateKey } from "@/lib/datetime-ar";
 import { whatsappMode } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { rateLimit } from "@/lib/rate-limit";
+import { clinicalVisible } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { loadPatientDocumentPdfForDelivery, PATIENT_NOTIFY_RATE_LIMIT, patientNotifyRateKey } from "@/lib/patient-documents-delivery-internal";
 import type { DocumentDeliveryOutcome } from "@/lib/patient-documents-types";
 import { getLiveAccountCached } from "@/lib/whatsapp/account-internal";
@@ -36,6 +38,11 @@ import { TEMPLATE_SPECS } from "@/lib/whatsapp/templates";
  *
  * Nada de PHI fuera: los parámetros salen de `buildTemplateParams` (nombre y consultorio, WA-D16); el nombre del archivo
  * es genérico con la fecha (el título de una ficha puede ser clínico: «Lumbalgia»); los logs llevan ids.
+ *
+ * BC2 (HC por registro, C-HCR8, sesión R-EXP): el envío por WhatsApp saca HC hacia un tercero, así que sale SOLO si la
+ * raíz del documento es visible para quien lo pide (`viewer`, el scope de su gate de compartir; misma regla del registro
+ * que el resto, C-HCR2: el documento hereda de su raíz). Va en el mismo `select` del documento: sin sentencias nuevas. Los
+ * drenados de la cola no tienen actor: mandan lo que ya pasó este chequeo al encolar (y re-chequean revocado + SHA).
  */
 
 /** Un documento compartido que no salió en 24 h ya no es «lo que te acabo de compartir»: vence (el portal lo sigue mostrando). */
@@ -49,6 +56,8 @@ export type WaDocumentShareInput = {
   /** La clave de idempotencia del compartir: arma `doc:<documentId>:<key>`. */
   shareKey: string;
   actorUserId: string;
+  /** BC2 (C-HCR8): scope de quien pide el envío; sin la raíz visible no se encola. */
+  viewer: ClinicalScope;
 };
 
 const out = (status: DocumentDeliveryOutcome["status"]): DocumentDeliveryOutcome => ({ channel: "whatsapp", status });
@@ -78,9 +87,21 @@ export async function deliverDocumentWhatsApp(i: WaDocumentShareInput): Promise<
 
   const doc = await prismaService.patientDocument.findFirst({
     where: { id: i.documentId, tenantId: i.tenantId, revokedAt: null },
-    select: { id: true, patientId: true, patient: { select: { phone: true, waConsent: true, waPhoneE164: true } } },
+    select: {
+      id: true,
+      patientId: true,
+      noteId: true,
+      note: { select: { authorPractitionerId: true } },
+      patient: { select: { phone: true, waConsent: true, waPhoneE164: true } },
+    },
   });
   if (!doc) return out("skipped");
+  // BC2 (C-HCR8): solo lo visible para quien lo pide; si no, ni consentimiento ni cupo ni audit.
+  const rootRef = { kind: "note", patientId: doc.patientId, rootId: doc.noteId, rootAuthorPractitionerId: doc.note.authorPractitionerId } as const;
+  if (!clinicalVisible(i.viewer, rootRef)) {
+    logger.info("whatsapp.document.not_queued", { tenantId: i.tenantId, documentId: i.documentId, reason: "not_visible" });
+    return out("skipped");
+  }
   const tpl = await prismaService.whatsAppTemplate.findFirst({
     where: { tenantId: i.tenantId, accountId: acc.id, key: "DOCUMENT_SHARED" },
     select: { status: true },

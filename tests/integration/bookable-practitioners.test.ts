@@ -157,8 +157,12 @@ describe.skipIf(!RUN)("IAM-2e · profesionales reservables por rol", () => {
       practitionerIds: [kine.practitionerId, assistant.practitionerId, billing.practitionerId, disabledKine.practitionerId],
     });
     expect(r.ok).toBe(true);
-    const shares = await db.patientShare.findMany({ where: { patientId }, select: { practitionerId: true } });
-    expect(shares.map((s) => s.practitionerId)).toEqual([kine.practitionerId]);
+    // BC2 · [HCR-R-PAT] (R44, PA-9): compartir = grant AUTHOR del Titular (autor) hacia cada destinatario válido.
+    const shares = await db.clinicalAccessGrant.findMany({
+      where: { patientId, scope: "AUTHOR", revokedAt: null },
+      select: { granteePractitionerId: true },
+    });
+    expect(shares.map((s) => s.granteePractitionerId)).toEqual([kine.practitionerId]);
   });
 
   it("[IAM-2e] el turno viejo de la Secretaria sigue en la agenda (los turnos se listan por tenant y fecha, no por la lista de profesionales)", async () => {

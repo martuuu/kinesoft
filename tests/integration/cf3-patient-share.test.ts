@@ -15,7 +15,8 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { getPatientShareBundle } from "@/lib/booking-share-actions";
-import { loadPatientProfilePage } from "@/lib/patient-profile-loader";
+import { loadPatientProfile, loadPatientProfilePage } from "@/lib/patient-profile-loader";
+import { runWithRls } from "@/lib/rls";
 import { upcomingBookingsText, bookingReminderText } from "@/lib/booking-share";
 import { localToARIso, toARDateKey } from "@/lib/datetime-ar";
 import { getActor } from "@/lib/session";
@@ -28,6 +29,7 @@ import {
   type EphemeralTenant,
 } from "@/tests/helpers/tenant-factory";
 import { asUser } from "@/tests/helpers/actor";
+import { __setHcrBookingDataAccessForTests } from "@/lib/visibility";
 
 const RUN = process.env.INTEGRATION === "1";
 const DAY = 86_400_000;
@@ -207,7 +209,15 @@ describe.skipIf(!RUN)("[CF3-SHS] getPatientShareBundle", () => {
 
   it("[CF3-SHS4] kine sin el paciente (basic) → hidden y nada más; el Titular sobre el mismo paciente sí lo ve", async () => {
     asUser(kineBasico.userId);
-    expect(await getPatientShareBundle(patientId)).toEqual({ contact: { status: "hidden" } });
+    // INT-W2: «sin el paciente» = sin la ampliación por turno de C-HCR1 (el kine tiene un turno con él).
+    __setHcrBookingDataAccessForTests(false);
+    try {
+      expect(await getPatientShareBundle(patientId)).toEqual({ contact: { status: "hidden" } });
+    } finally {
+      __setHcrBookingDataAccessForTests(null);
+    }
+    // [HCR-V-INT-W2] Con la constante prendida, su turno con el paciente le da `full` de DATOS (contacto).
+    expect((await getPatientShareBundle(patientId)).contact.status).toBe("ok");
     asUser(T.userId);
     expect((await getPatientShareBundle(patientId)).contact.status).toBe("ok");
   });
@@ -277,5 +287,33 @@ describe.skipIf(!RUN)("[CF3-SHS] getPatientShareBundle", () => {
     );
     expect(reminder).toContain(`en ${b.clinicName}`);
     expect(reminder).toContain(", en Sede Centro");
+  });
+
+  // BC2 · R-PAT (§E «da vuelta cf3-patient-share»): el perfil `full` es DATOS (C-HCR1). La nota del fixture vive en
+  // `Patient.notes`, CONGELADA desde M32 (la lee solo el export completo): ya no sale en el core ni en el bundle; lo que
+  // sale es «Mi diagnóstico» de quien mira (su `PatientClinicalSummary`). Los turnos del bundle siguen sin texto.
+  it("[CF3-SHS10][HCR-R-PAT] perfil full: sin las notas congeladas de `Patient`; «Mi diagnóstico» = el resumen propio", async () => {
+    asUser(T.userId);
+    // Tx 1 del perfil (core + turnos + planes), sin el `cache()` de la página: se lee dos veces.
+    const tx1 = async () => {
+      const a = await getActor();
+      return runWithRls(a.tenantId, (tx) => loadPatientProfile(a, tx, { patientId, noteBookingId: null }));
+    };
+    const before = await tx1();
+    if (before.access !== "full") throw new Error(`esperaba full, vino ${before.access}`);
+    expect(before.core.notes).toBeNull();
+    expect(JSON.stringify(before)).not.toContain("Nota clínica privada");
+    expect(JSON.stringify(await getPatientShareBundle(patientId))).not.toContain("Nota clínica privada");
+
+    await db.patientClinicalSummary.create({
+      data: { tenantId: T.tenantId, patientId, authorPractitionerId: T.practitionerId, notes: "Nota del Titular" },
+    });
+    const after = await tx1();
+    if (after.access !== "full") throw new Error(`esperaba full, vino ${after.access}`);
+    expect(after.core.notes).toBe("Nota del Titular");
+    expect(after.core.clinicalSummaries.map((x) => [x.mine, x.notes])).toEqual([[true, "Nota del Titular"]]);
+    // El kine sin el paciente (básico) no ve nada de eso.
+    asUser(kineBasico.userId);
+    expect(JSON.stringify(await tx1())).not.toContain("Nota del Titular");
   });
 });

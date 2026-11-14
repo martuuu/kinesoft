@@ -185,6 +185,10 @@ export const EXPORT_FIELDS = {
   sessions: [
     "id", "programId", "practitionerId", "index", "scheduledFor", "completedAt", "notes", "rpe", "paInPre",
     "paInPost", "title", "priceCents", "archivedAt", "updatedAt",
+    // BC2 M32 (C-HCR6/C-HCR8): autor clínico de la sesión y la confirmación del suplente («Pendiente de confirmar»). Los
+    // `*UserId` son ids opacos del equipo (cruzan con `team.userId`); confirmada con fecha y sin quién = el backfill (PA-2).
+    "clinicalAuthorPractitionerId", "clinicalAuthorUserId", "clinicalAuthoredAt", "clinicalConfirmedAt",
+    "clinicalConfirmedByUserId", "clinicalConfirmedByPractitionerId",
   ],
   sessionExercises: ["id", "sessionId", "exerciseId", "order", "sets", "reps", "status", "notes"],
   evaScores: ["id", "patientId", "sessionId", "takenAt", "value", "source", "note"],
@@ -225,7 +229,32 @@ export const EXPORT_FIELDS = {
     "id", "cie10", "slug", "name", "summary", "contra", "severity", "recoveryWeeksMin", "recoveryWeeksMax",
     "mechanism", "redFlags", "createdAt", "updatedAt",
   ],
-  patientFiles: ["id", "patientId", "uploaderId", "name", "mime", "sizeBytes", "category", "description", "createdAt"],
+  // BC2 M32: + `authorPractitionerId` (el autor clínico del archivo; NULL = sin autor, solo este export lo trae, PA-13).
+  patientFiles: [
+    "id", "patientId", "uploaderId", "name", "mime", "sizeBytes", "category", "description", "createdAt",
+    "authorPractitionerId",
+  ],
+  // BC2 M32 (C-HCR8, AUDIT §5.50 ampliado): el export completo trae TODA la HC, también la que en la app solo ve su
+  // autor (decisión 7: «el Titular no ve HC ajena en la app; el export completo del consultorio la sigue incluyendo»),
+  // más QUIÉN la puede ver: los permisos (vivos y revocados: se revocan, nunca se borran, C-HCR5) y los resúmenes por
+  // autor («Mi diagnóstico» y notas del paciente). `Patient.notes/diagnosis*` siguen saliendo en `patients` (congeladas
+  // desde M32). `createdByUserId`/`revokedByUserId` son ids opacos del equipo (cruzan con `team.userId`).
+  clinicalAccessGrants: [
+    "id", "patientId", "scope", "authorPractitionerId", "granteePractitionerId", "noteId", "fileId", "programId",
+    "source", "createdByUserId", "createdAt", "revokedAt", "revokedByUserId", "revokeReason",
+  ],
+  patientClinicalSummaries: [
+    "id", "patientId", "authorPractitionerId", "notes", "diagnosisTitle", "diagnosisNote", "source", "createdAt",
+    "updatedAt",
+  ],
+  // BC2 (C-HCR8 «toda la HC», D-HCR-6: el ejercicio indicado es clínico del lado del equipo): las indicaciones de
+  // ejercicios al paciente (PP M27 / F1 M31), vivas y revocadas. SIN `publicCode`: es el link público `/e/<code>` que
+  // sigue abriendo la indicación sin sesión (fuera de la app sería un link suelto, como `publicToken`); sale solo la
+  // fecha en que se emitió. `sharedByUserId`/`revokedByUserId`: ids opacos del equipo (cruzan con `team.userId`).
+  patientExerciseShares: [
+    "id", "patientId", "exerciseId", "sets", "reps", "durationSeconds", "frequency", "instructions", "weightGrams",
+    "restSeconds", "sharedByUserId", "sharedAt", "revokedAt", "revokedByUserId", "publicCodeIssuedAt", "updatedAt",
+  ],
   supportSessions: ["id", "scope", "reason", "startedAt", "endedAt", "endedReason"],
   auditEvents: ["id", "actorId", "action", "entity", "entityId", "payload", "createdAt"],
 } as const satisfies Record<string, readonly string[]>;
@@ -252,6 +281,8 @@ export const EXPORT_FORBIDDEN_FIELDS = [
   "seatLimitOverride",
   // T5 (C-TP11): token del link de pago, llave del webhook y los sobres de las credenciales de MP.
   "publicToken",
+  // BC2: el link público de una indicación de ejercicios (`/e/<code>`, F1) abre sin sesión.
+  "publicCode",
   "webhookRef",
   "accessTokenBox",
   "refreshTokenBox",

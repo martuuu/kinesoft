@@ -157,11 +157,13 @@ describe.skipIf(!RUN)("EV2-3d · imprimir historia clínica", () => {
     expect(JSON.stringify(ev[0].payload)).not.toContain("Primera consulta");
   });
 
-  it("Titular clínico: también imprime y audita", async () => {
+  it("[HCR-R-HC] Titular clínico: imprime solo lo suyo (0 fichas de PRO) y audita ese conteo (decisión 7, C-HCR8)", async () => {
     asUser(K.userId);
     const r = await loadClinicalRecordForPrint(await getActor(), patientId);
-    expect(r?.notes).toHaveLength(4);
-    expect(await printEvents(patientId)).toHaveLength(1);
+    expect(r?.notes).toEqual([]);
+    const ev = await printEvents(patientId);
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ payload: { count: 0 } });
   });
 
   it.each(["ASSISTANT", "BILLING", "ADMIN", "PRO_BASIC"] as const)("%s: null y sin audit", async (role) => {

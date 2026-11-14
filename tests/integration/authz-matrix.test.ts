@@ -55,6 +55,7 @@ import {
 import { setProgramStatus, deleteProgram, deleteSession } from "@/lib/programs";
 import { createPlan } from "@/lib/plans";
 import { updatePlanDetails } from "@/lib/plans-lifecycle";
+import { __setHcrBookingDataAccessForTests } from "@/lib/visibility";
 import type { PlanCreateInput } from "@/lib/plans-types";
 import { exportPatientsCsv as exportPatientsCsvFor } from "@/lib/patients-export-internal";
 import { getActor } from "@/lib/session";
@@ -644,7 +645,12 @@ const COLS: readonly Col[] = ["XT", "OWNER", "BASIC", "ASSISTANT", "ASSISTANT_CF
  * isolated = action sin ids de entrada: el actor de otro consultorio opera el SUYO, y K queda intacto.
  */
 type Exp = "ok" | "deny" | "ro" | "isolated";
-type Cell = { exp: Exp; fails?: string; note?: string };
+/**
+ * `bookingDataAccess` (INT-W2): fija la ampliación por turno de C-HCR1 para ESA celda. Desde que
+ * `HCR_BOOKING_DATA_ACCESS` está prendida, el BASIC con un turno PROPIO del paciente pasa a `full` (datos); las celdas que
+ * definen «BASIC = acceso básico» sobre su propio turno la fijan apagada, y `[HCR-V-INT-W2]` prueba lo prendido.
+ */
+type Cell = { exp: Exp; fails?: string; note?: string; bookingDataAccess?: boolean };
 type Cells = Partial<Record<Col, Exp | Cell>>;
 
 /** Lo que una celda tiene a mano. `host` = el consultorio dueño de la fixture (K, o G en la columna GENERAL). */
@@ -1021,7 +1027,7 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
     {
       kind: "write",
       name: "Turnos · updateBooking (reprogramar)",
-      cells: { XT: "deny", OWNER: "ok", BASIC: { exp: "deny", note: "E1: sin full no modifica, aunque el turno sea de su agenda" }, ASSISTANT: "ok", BILLING: "deny", ADMIN: "ok", GENERAL: "ok", SUPPORT: "ro" },
+      cells: { XT: "deny", OWNER: "ok", BASIC: { exp: "deny", note: "E1: sin full no modifica, aunque el turno sea de su agenda; ampliación por turno apagada", bookingDataAccess: false }, ASSISTANT: "ok", BILLING: "deny", ADMIN: "ok", GENERAL: "ok", SUPPORT: "ro" },
       setup: (fx) => fxBooking(fx),
       act: (fx) => {
         fx.to = s26bAt().toISOString();
@@ -1032,7 +1038,7 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
     {
       kind: "write",
       name: "Turnos · setBookingStatus (cancelar)",
-      cells: { XT: "deny", OWNER: "ok", BASIC: { exp: "deny", note: "E1: sin full no cancela, aunque el turno sea de su agenda" }, ASSISTANT: "ok", BILLING: "deny", ADMIN: "ok", GENERAL: "ok", SUPPORT: "ro" },
+      cells: { XT: "deny", OWNER: "ok", BASIC: { exp: "deny", note: "E1: sin full no cancela, aunque el turno sea de su agenda; ampliación por turno apagada", bookingDataAccess: false }, ASSISTANT: "ok", BILLING: "deny", ADMIN: "ok", GENERAL: "ok", SUPPORT: "ro" },
       setup: (fx) => fxBooking(fx),
       act: (fx) => setBookingStatus(fx.bookingId as string, "CANCELLED", fx.bookingUpdatedAt as string),
       effect: async (fx, db) => (await db.booking.findUniqueOrThrow({ where: { id: fx.bookingId as string } })).status === "CANCELLED",
@@ -1223,14 +1229,16 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
       // T3-Z M2: compartir decide quién ve la HC: es `tenant.sensitive` (lo delicado de Configuración), no `tenant.admin`.
       // Antes la Secretaria con «Configuración» abría la HC a otro profesional; el corte de staff (T3) se la saca.
       // BC2 (C-HCR5, C-HCR10): comparten solo el autor o su custodio («Compartir mi HC con…»); el Administrador/a no
-      // atiende, no es autor de nada → ⛔ cuando R-PAT pase `setPatientShares` a grants AUTHOR. PRO_CFG comparte LO SUYO
-      // (si R-PAT decide otra cosa, da vuelta la celda con su ID).
+      // atiende, no es autor de nada → ⛔ (dada vuelta por R-PAT: `setPatientShares` escribe grants AUTHOR).
+      // [HCR-R-PAT] PRO_CFG ✅ → ⛔: «Configuración» ya no suma nada (era `tenant.sensitive`); comparte SU HC solo quien
+      // tiene DATOS `full` del paciente (`clinicalWriteError`): un grant vivo da `full` al destinatario (C-HCR1), así que
+      // sin acceso no se le abre la ficha a un colega. El paciente de la fixture está a cargo del Titular.
       cells: {
         OWNER: "ok",
         ASSISTANT: "deny",
         ASSISTANT_CFG: { exp: "deny", note: "«quién ve la HC» es tenant.sensitive (T3-Z M2)" },
-        ADMIN: { exp: "deny", fails: "HCR-R-PAT", note: "C-HCR5/C-HCR10: no es autor ni custodio" },
-        PRO_CFG: { exp: "ok", note: "BC2: comparte su propia HC (C-HCR5)" },
+        ADMIN: { exp: "deny", note: "C-HCR5/C-HCR10: no es autor ni custodio (HCR-R-PAT)" },
+        PRO_CFG: { exp: "deny", note: "[HCR-R-PAT] sin `full` de datos sobre el paciente no comparte su HC (C-HCR1)" },
       },
       act: (fx) => setPatientShares({ patientId: fx.patientId, practitionerIds: [basic.practitionerId] }),
       // BC2: `PatientShare` queda congelada desde M32 (PA-9); compartir escribe un grant AUTHOR vivo hacia el destinatario.
@@ -1358,7 +1366,7 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
     {
       kind: "read",
       name: "EV2 · getPatientTimeline",
-      cells: { XT: "deny", OWNER: "ok", BASIC: "deny", ASSISTANT: { exp: "deny", note: "nunca HC (PD-13)" }, BILLING: "deny", ADMIN: { exp: "deny", note: "nunca HC (§20.17)" }, CO_OWNER: { exp: "deny", fails: "HCR-R-HC", note: "C-HCR2: la ficha es del Titular; ni el rol ni la supervisión suman" }, GENERAL: "ok", SUPPORT: { exp: "deny", note: "SUPPORT_CAPS sin clinical.read → null" } },
+      cells: { XT: "deny", OWNER: "ok", BASIC: "deny", ASSISTANT: { exp: "deny", note: "nunca HC (PD-13)" }, BILLING: "deny", ADMIN: { exp: "deny", note: "nunca HC (§20.17)" }, CO_OWNER: { exp: "deny", note: "C-HCR2: la ficha es del Titular; ni el rol ni la supervisión suman (dado vuelta por R-HC, W2)" }, GENERAL: "ok", SUPPORT: { exp: "deny", note: "SUPPORT_CAPS sin clinical.read → null" } },
       setup: (fx) => fxNote(fx, "S26b timeline secreta"),
       seen: async (fx) => JSON.stringify(await getPatientTimeline({ patientId: fx.patientId })).includes("S26b timeline secreta"),
     },
@@ -2123,7 +2131,7 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
       cells: {
         XT: { exp: "deny", note: "turno de K" },
         OWNER: "ok",
-        BASIC: { exp: "deny", note: "paciente en básico: aunque el turno sea suyo, el consentimiento y el historial son del paciente" },
+        BASIC: { exp: "deny", note: "paciente en básico: aunque el turno sea suyo, el consentimiento y el historial son del paciente; ampliación por turno apagada", bookingDataAccess: false },
         ASSISTANT: "ok",
         BILLING: { exp: "ok", note: "admin: ve canal e historial (enmascarado), no manda" },
         ADMIN: "ok",
@@ -2217,7 +2225,7 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
         ASSISTANT: "deny",
         BILLING: "deny",
         ADMIN: { exp: "deny", note: "sin clinical.read" },
-        CO_OWNER: { exp: "deny", fails: "HCR-R-AG", note: "C-HCR9: el turno es del Titular; `full` = datos" },
+        CO_OWNER: { exp: "deny", note: "C-HCR9 (R-AG): el turno es del Titular; `full` = datos" },
         GENERAL: "ok",
         SUPPORT: { exp: "deny", note: "según destino: soporte no tiene clinical.read" },
       },
@@ -2294,19 +2302,44 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
       const cell: Cell = typeof raw === "string" ? { exp: raw } : raw;
       const title = `${cell.fails ? `[${cell.fails}] ` : ""}${row.name} · ${col} → ${LABEL[cell.exp]}${cell.note ? ` (${cell.note})` : ""}`;
       (cell.fails ? it.fails : it)(title, async () => {
-        const fx = await baseFx(col);
-        await row.setup?.(fx);
-        become(col);
-        if (row.kind === "write") {
-          const r = await row.act(fx);
-          if (cell.exp === "ok") expect(r.ok, JSON.stringify(r)).toBe(true);
-          if (cell.exp === "deny" || cell.exp === "ro") expect(r.ok, JSON.stringify(r)).toBe(false);
-          expect(await row.effect(fx, db)).toBe(cell.exp === "ok");
-        } else {
-          expect(await row.seen(fx)).toBe(cell.exp === "ok");
+        if (cell.bookingDataAccess !== undefined) __setHcrBookingDataAccessForTests(cell.bookingDataAccess);
+        try {
+          const fx = await baseFx(col);
+          await row.setup?.(fx);
+          become(col);
+          if (row.kind === "write") {
+            const r = await row.act(fx);
+            if (cell.exp === "ok") expect(r.ok, JSON.stringify(r)).toBe(true);
+            if (cell.exp === "deny" || cell.exp === "ro") expect(r.ok, JSON.stringify(r)).toBe(false);
+            expect(await row.effect(fx, db)).toBe(cell.exp === "ok");
+          } else {
+            expect(await row.seen(fx)).toBe(cell.exp === "ok");
+          }
+        } finally {
+          __setHcrBookingDataAccessForTests(null);
         }
       });
     }
+  }
+
+  // INT-W2 · C-HCR1 + D-HCR-1 con `HCR_BOOKING_DATA_ACCESS` prendida: un turno no cancelado CONMIGO da `full` de DATOS,
+  // y con `full` el profesional opera los turnos de ese paciente como el a cargo (y ve el canal de WhatsApp del turno,
+  // que es dato de contacto). Las mismas filas, con la constante tal como quedó (sin override).
+  for (const name of ["Turnos · updateBooking (reprogramar)", "Turnos · setBookingStatus (cancelar)", "WhatsApp · getBookingWhatsAppPanel (sección del drawer)"]) {
+    it(`[HCR-V-INT-W2] ${name} · BASIC con SU turno y la ampliación prendida → ✅ (C-HCR1, D-HCR-1)`, async () => {
+      const row = ROWS_S26B.find((r) => r.name === name);
+      if (!row) throw new Error(`fila ${name}`);
+      const fx = await baseFx("BASIC");
+      await row.setup?.(fx);
+      become("BASIC");
+      if (row.kind === "write") {
+        const r = await row.act(fx);
+        expect(r.ok, JSON.stringify(r)).toBe(true);
+        expect(await row.effect(fx, db)).toBe(true);
+      } else {
+        expect(await row.seen(fx)).toBe(true);
+      }
+    });
   }
 
   it("Ejercicios globales · KINE INDIVIDUAL (ex FREE) no asigna un global (enmienda EV0 de S26b)", async () => {
@@ -2325,11 +2358,11 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
   });
 
   // [HCR-CAP9] BC2 (C-HCR7, EV2-D15 enmendada, PA-4): el CUSTODIO de un profesional que se fue anula y enmienda sus
-  // fichas; el Titular no (ve los datos del paciente, no su HC). Nace `it.fails`: lo da vuelta R-HC (W2) cuando el gate
-  // le pase la custodia del scope (`custodyAuthorIds` de lib/clinical-visibility-*) a `voidDecision`/`amendDecision`/
+  // fichas; el Titular no (ve los datos del paciente, no su HC). Nació `it.fails`; lo dio vuelta R-HC (W2): el gate le
+  // pasa la custodia del scope (`gate.custodyAuthorIds`, lib/clinical-visibility-*) a `voidDecision`/`amendDecision`/
   // `permissionsFor`, con K-VIS dando `full` por el grant vivo. El grant va por insert del owner: acá se mide la puerta
   // de anular/enmendar, no la de transferir (eso es [HCR-X*] de K-GRANT).
-  it.fails("[HCR-CAP9] el custodio anula y enmienda la ficha del profesional que se fue; el Titular no", async () => {
+  it("[HCR-CAP9] el custodio anula y enmienda la ficha del profesional que se fue; el Titular no", async () => {
     const gone = await addPractitioner(db, K, "PRACTITIONER");
     const custodian = await addPractitioner(db, K, "PRACTITIONER");
     const patientId = await addPatient(db, K, { assignedPractitionerId: gone.practitionerId });

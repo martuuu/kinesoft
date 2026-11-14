@@ -7,6 +7,8 @@
 export type SharedDocumentDTO = { id: string; noteId: string; noteRevision: number; title: string; sharedAt: string; verificationCode: string };
 export const PATIENT_DOCUMENT_COPY = {
   forbidden: "No tenés acceso para compartir la historia clínica de este paciente.", notFound: "No encontramos la ficha.",
+  // BC2 (HCR-R-EXP-H4): quien VE la ficha por un grant (atajo AUTHOR o «Compartida con…») la lee pero no la comparte.
+  notAuthor: "Solo quien escribió la ficha (o quien custodia su historia clínica) puede compartirla con el paciente.",
   notRoot: "Se comparte la ficha original; las enmiendas van incluidas.", voided: "La ficha está anulada: no se puede compartir.",
   changed: "La ficha cambió mientras la compartías. Probá de nuevo.", raced: "Alguien compartió esta ficha recién. Recargá para ver el estado.",
   keyReused: "Ese envío ya se usó. Cerrá y volvé a abrir «Compartir con el paciente».", pdfFailed: "No pudimos generar el PDF. Probá de nuevo en un rato.",

@@ -32,9 +32,9 @@ import { memberCapabilitiesForActor } from "@/lib/authz";
 import { modulesFor } from "@/lib/tenant-modules";
 import { patientAccessFor, type AccessLevel } from "@/lib/visibility";
 import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
-import { liveProgramWhere } from "@/lib/plan-predicates";
-import { planTitleFor } from "@/lib/plan-authz-internal";
-import { balanceOf, loadPlansInTx, planReadLevel, projectPlan } from "@/lib/plans-read-internal";
+import { loadPlansInTx, mayReadPatientPlans, projectPatientPlansAndBalances } from "@/lib/plans-read-internal";
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import {
   PatientIdInput,
   PatientPlansInput,
@@ -50,7 +50,8 @@ import {
   patientBookingsSummaryInTx,
   patientCoreInTx,
 } from "@/lib/patients-profile-internal";
-import type { PatientAdminCore, PatientBasic, PatientCore } from "@/lib/patients-types";
+import type { PatientAdminCore, PatientBasic } from "@/lib/patients-types";
+import type { PatientFullCore } from "@/lib/patient-clinical-summary-types";
 import { listInsurers } from "@/lib/insurers";
 import { getPatientClinicalHome } from "@/lib/clinical-notes-read";
 import type { PatientClinicalHome } from "@/lib/clinical-notes-types";
@@ -109,7 +110,8 @@ export type PatientProfileTx =
     }
   | {
       access: "full";
-      core: PatientCore & { access: "full" };
+      /** BC2 (R22): DATOS + «Mi diagnóstico» de quien mira + los resúmenes por autor que el resolver deja ver. */
+      core: PatientFullCore;
       plans: PlanReadResult<PlanDTO[]> | null;
       balances: PlanReadResult<PatientPlanBalances> | null;
       recentBookings: Awaited<ReturnType<typeof patientBookingsSummaryInTx>>;
@@ -136,7 +138,11 @@ export async function loadPatientProfile(
 ): Promise<PatientProfileTx> {
   const { patientId } = input;
   const access = await patientAccessFor(actor, patientId, tx);
-  const core = await patientCoreInTx(tx, actor, patientId, access);
+  // BC2 · R-PAT (C-HCR3): el scope del resolver UNA vez por carga, solo con `full` (DATOS): lo usan el core («Mi
+  // diagnóstico» y los resúmenes por autor), el texto de los turnos (C-HCR9) y las notas de los planes (C-HCR6). +1
+  // sentencia en el perfil `full`; `admin` y `basic` no la gastan (nunca ven HC).
+  const scope = access === "full" ? await loadClinicalScope(tx, actor, [patientId]) : null;
+  const core = await patientCoreInTx(tx, actor, patientId, access, scope);
   if (!core) return { access: "none" };
   if (core.access === "basic") return { access: "basic", core };
 
@@ -148,12 +154,12 @@ export async function loadPatientProfile(
   // `admin` (sin título ni notas, S14) y saldos, para agrupar Turnos por plan (H1 de S22f). Ningún slice clínico.
   if (core.access === "admin") {
     const bookingsPage = await patientBookingsAllInTx(tx, actor, patientId, access, PROFILE_ADMIN_BOOKINGS);
-    const pb = plansEnabled ? await patientPlansAndBalancesInTx(tx, actor, caps, patientId, access) : null;
+    const pb = plansEnabled ? await patientPlansAndBalancesInTx(tx, actor, caps, patientId, access, null) : null;
     return { access: "admin", core, bookingsPage, plans: pb?.plans ?? null, balances: pb?.balances ?? null };
   }
 
-  const pb = plansEnabled ? await patientPlansAndBalancesInTx(tx, actor, caps, patientId, access) : null;
-  const recentBookings = await patientBookingsSummaryInTx(tx, actor, patientId, access, PROFILE_RECENT_BOOKINGS);
+  const pb = plansEnabled ? await patientPlansAndBalancesInTx(tx, actor, caps, patientId, access, scope) : null;
+  const recentBookings = await patientBookingsSummaryInTx(tx, actor, patientId, access, PROFILE_RECENT_BOOKINGS, scope);
   // CF3 (SH-S): +1 sentencia en el perfil `full` (una sola: servicio, profesional y sede van en el JOIN). Presupuesto
   // pf2-profile: techo 37 → 38, el máximo que permitía el brief. `admin` ya trae `nextBookingAt` y sus 100 turnos.
   const [nextBooking = null] = await patientUpcomingBookingsInTx(tx, actor.tenantId, patientId, 1);
@@ -271,43 +277,32 @@ export function shareBookingOf(r: UpcomingBookingRow): PatientShareBooking {
  *
  * Mismos cortes que los lectores públicos: id inválido → `invalid`; sin nivel de lectura de planes (caps del miembro
  * + acceso) → `forbidden`. El que llama ya miró el módulo `planes`.
+ *
+ * BC2 · R-PAT (R35, C-HCR6): misma proyección POR PLAN que `getPatientPlans` / `getPatientPlanBalances` de R-PLAN
+ * (`planProjectCtxFor` + `projectPlan` con el scope): la parte operativa por el acceso efectivo al plan y las notas del
+ * plan y de cada sesión solo para el equipo (∪ AUTHOR del responsable; el suplente, lo suyo). `scope` = el del loader
+ * (`null` en la rama `admin`: no lee HC, lo clínico sale `null`).
  */
 export async function patientPlansAndBalancesInTx(
   tx: DbClient,
   actor: Actor,
   caps: ReadonlySet<Capability>,
   patientId: string,
-  access: AccessLevel
+  access: AccessLevel,
+  scope: ClinicalScope | null
 ): Promise<{ plans: PlanReadResult<PlanDTO[]>; balances: PlanReadResult<PatientPlanBalances> }> {
   const fail = (error: string) => ({ plans: { ok: false as const, error }, balances: { ok: false as const, error } });
   if (!PatientPlansInput.safeParse({ patientId }).success || !PatientIdInput.safeParse({ patientId }).success) {
     return fail(PLAN_READ_COPY.invalid);
   }
-  const level = planReadLevel(caps, access);
-  if (!level) return fail(PLAN_READ_COPY.forbidden);
   // PP (H-PPA-4, M28): el saldo con el crédito del plan y los pagos en proceso (`money`, +1 sentencia por lote; sube
   // `FULL_PROFILE_STATEMENTS` 38 → 39). Es la única fuente del crédito en el staff: sin esto, un plan pagado por
   // adelantado sin turnos mostraba «pendiente» la plata que ya está cobrada (y se podía cobrar de nuevo a mano).
+  // BC2: si el actor no puede leer ningún plan, ni se cargan (mismo corte que los lectores públicos).
+  if (!mayReadPatientPlans(caps, access, scope)) return fail(PLAN_READ_COPY.forbidden);
   const all = await loadPlansInTx(tx, actor.tenantId, { patientId }, { money: true });
-
-  const now = new Date();
-  const live = all.filter((p) => p.archivedAt === liveProgramWhere.archivedAt);
-  const plans = live.map((p) => projectPlan(p, { caps, access, level, now }));
-
-  const balances: PatientPlanBalances = {
-    plans: [],
-    totals: { pendingCents: 0, creditCents: 0, collectedCents: 0, inProcessCents: 0 },
-  };
-  for (const p of all) {
-    const balance = balanceOf(p);
-    const title = planTitleFor(caps, access, p.title);
-    balances.plans.push({ programId: p.id, discipline: p.discipline, status: p.status, title, balance });
-    balances.totals.pendingCents += balance.pendingCents;
-    balances.totals.creditCents += balance.creditCents;
-    balances.totals.collectedCents += balance.collectedCents;
-    balances.totals.inProcessCents += balance.inProcessCents;
-  }
-  return { plans: { ok: true, data: plans }, balances: { ok: true, data: balances } };
+  // La MISMA proyección que `getPatientPlans` / `getPatientPlanBalances` (R-PLAN): paridad exacta, la fija pf2.
+  return projectPatientPlansAndBalances(all, { caps, access, scope, now: new Date() });
 }
 
 export type PatientProfileData =

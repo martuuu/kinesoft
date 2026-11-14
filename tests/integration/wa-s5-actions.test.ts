@@ -35,6 +35,7 @@ import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
 import { getBookingWhatsAppPanel, sendBookingReminderNow, dismissPatientReply } from "@/lib/whatsapp-booking-actions";
 import { setPatientWhatsAppConsent } from "@/lib/whatsapp-consent-actions";
 import { setMyWhatsAppConsent, getMyWhatsAppConsent } from "@/lib/portal-whatsapp-consent";
+import { __setHcrBookingDataAccessForTests } from "@/lib/visibility";
 
 const RUN = process.env.INTEGRATION === "1";
 const DAY = 86_400_000;
@@ -150,11 +151,19 @@ describe.skipIf(!RUN)("[WA-S5] actions de WhatsApp (turno, consentimiento, porta
   it("[WA-S5] sendBookingReminderNow: el profesional DEL TURNO manda aunque vea al paciente en básico", async () => {
     const f = await fixture({ practitionerId: basic.practitionerId });
     asUser(basic.userId);
-    // El panel sigue cerrado (paciente en básico), pero el recordatorio es del turno de su agenda (WA-D25).
-    expect(await getBookingWhatsAppPanel(f.booking.id)).toBeNull();
-    const r = await sendBookingReminderNow({ bookingId: f.booking.id, idempotencyKey: randomUUID() });
-    expect(r.ok, JSON.stringify(r)).toBe(true);
-    expect(await manualReminders(f.booking.id)).toHaveLength(1);
+    // INT-W2: «en básico» = sin la ampliación por turno de C-HCR1 (con la constante prendida, su turno le da `full`).
+    __setHcrBookingDataAccessForTests(false);
+    try {
+      // El panel sigue cerrado (paciente en básico), pero el recordatorio es del turno de su agenda (WA-D25).
+      expect(await getBookingWhatsAppPanel(f.booking.id)).toBeNull();
+      const r = await sendBookingReminderNow({ bookingId: f.booking.id, idempotencyKey: randomUUID() });
+      expect(r.ok, JSON.stringify(r)).toBe(true);
+      expect(await manualReminders(f.booking.id)).toHaveLength(1);
+    } finally {
+      __setHcrBookingDataAccessForTests(null);
+    }
+    // [HCR-V-INT-W2] Con la constante prendida (C-HCR1), su turno le da `full` de DATOS: ve el panel del turno.
+    expect(await getBookingWhatsAppPanel(f.booking.id)).not.toBeNull();
   });
 
   // ── Recordatorio manual ─────────────────────────────────────────────────────────────────────────────────────

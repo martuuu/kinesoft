@@ -20,6 +20,11 @@
  *
  * Este archivo exporta SOLO funciones async; tipos, zod y copy viven en
  * `lib/plans-read-types.ts`.
+ *
+ * BC2 · R-PLAN (W2, C-HCR6): cada lectura carga el scope del resolver único (`loadClinicalScope`, UNA sentencia para
+ * todos los pacientes de la respuesta, C-HCR3) y proyecta por plan (`planProjectCtxFor`): la parte operativa la ven
+ * los DATOS `full`, el equipo del plan y quien tenga un turno del plan; las notas del plan y de las sesiones solo el
+ * equipo (∪ AUTHOR del responsable; el suplente, lo suyo). Lo clínico se nulifica en el server.
  */
 import { displayMemberName } from "@/lib/display-name";
 import type { Prisma } from "@prisma/client";
@@ -29,7 +34,8 @@ import { memberCapabilitiesForActor } from "@/lib/authz";
 import type { Capability } from "@/lib/capabilities";
 import { modulesFor, MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import { patientAccessFor, bulkPatientAccess } from "@/lib/visibility";
-import { assertPlanScheduleInTx, canSeePlanAuthorization, planTitleFor } from "@/lib/plan-authz-internal";
+import { assertPlanScheduleInTx, canSeePlanAuthorization } from "@/lib/plan-authz-internal";
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
 import {
   linkedProgramWhere,
   liveProgramWhere,
@@ -37,13 +43,15 @@ import {
 } from "@/lib/plan-predicates";
 import { dbDateToDayKey } from "@/lib/availability/day";
 import {
-  balanceOf,
   canReadAnyPlan,
   historyDetail,
   loadPlansInTx,
+  mayReadPatientPlans,
+  planAccessFor,
+  planProjectCtxFor,
   planReadLevel,
   projectHeader,
-  projectPlan,
+  projectPatientPlansAndBalances,
   projectPlanDetail,
   schedulableSessionsOf,
 } from "@/lib/plans-read-internal";
@@ -119,13 +127,15 @@ export async function listPlans(raw: ListPlansInputT = {}): Promise<PlanReadResu
     const plans = await loadPlansInTx(tx, actor.tenantId, where, { take: PLAN_LIST_MAX + 1, money: true });
     const truncated = plans.length > PLAN_LIST_MAX;
     const page = plans.slice(0, PLAN_LIST_MAX);
-    const access = await bulkPatientAccess(actor, [...new Set(page.map((p) => p.patientId))], tx);
+    const patientIds = [...new Set(page.map((p) => p.patientId))];
+    const access = await bulkPatientAccess(actor, patientIds, tx);
+    // BC2 (C-HCR3/C-HCR6): +1 sentencia para toda la página (0 sin `clinical.read`).
+    const scope = await loadClinicalScope(tx, actor, patientIds);
     const rows: PlanListResult["rows"] = [];
     for (const p of page) {
-      const acc = access.get(p.patientId) ?? "none";
-      const level = planReadLevel(caps, acc);
-      if (!level) continue;
-      const { _sessions: _omit, ...header } = projectHeader(p, { caps, access: acc, level, now });
+      const ctx = planProjectCtxFor({ caps, access: access.get(p.patientId) ?? "none", scope, now }, p);
+      if (!ctx) continue;
+      const { _sessions: _omit, ...header } = projectHeader(p, ctx);
       void _omit;
       if (input.onlyWithSinTurno && header.sinTurno === 0) continue;
       rows.push({ ...header, patientName: `${p.patient.firstName} ${p.patient.lastName}` });
@@ -151,8 +161,11 @@ export async function getPlanDetail(raw: PlanIdInputT): Promise<PlanReadResult<P
     const [p] = await loadPlansInTx(tx, actor.tenantId, { id: parsed.data.programId }, { money: true });
     if (!p) return notFound;
     const access = await patientAccessFor(actor, p.patientId, tx);
-    if (planReadLevel(caps, access) !== "full") return forbidden;
-    return { ok: true as const, data: projectPlanDetail(p, { caps, access, level: "full", now: new Date() }) };
+    // BC2 (C-HCR6): +1 sentencia; el equipo o un turno del plan abren la parte operativa aunque el acceso sea `basic`.
+    const scope = await loadClinicalScope(tx, actor, [p.patientId]);
+    const ctx = planProjectCtxFor({ caps, access, scope, now: new Date() }, p);
+    if (ctx?.level !== "full") return forbidden;
+    return { ok: true as const, data: projectPlanDetail(p, ctx) };
   });
 }
 
@@ -172,16 +185,16 @@ export async function getPatientPlans(raw: PatientPlansInputT): Promise<PlanRead
 
   return runWithRls(actor.tenantId, async (tx) => {
     const access = await patientAccessFor(actor, patientId, tx);
-    const level = planReadLevel(caps, access);
-    if (!level) return forbidden;
+    // BC2 (C-HCR3/C-HCR6): +1 sentencia (0 sin `clinical.read`).
+    const scope = await loadClinicalScope(tx, actor, [patientId]);
+    if (!mayReadPatientPlans(caps, access, scope)) return forbidden;
     const plans = await loadPlansInTx(
       tx,
       actor.tenantId,
       { AND: [{ patientId }, includeArchived ? {} : liveProgramWhere] },
       { money: true }
     );
-    const now = new Date();
-    return { ok: true as const, data: plans.map((p) => projectPlan(p, { caps, access, level, now })) };
+    return projectPatientPlansAndBalances(plans, { caps, access, scope, now: new Date() }, { includeArchived }).plans;
   });
 }
 
@@ -205,21 +218,12 @@ export async function getPatientPlanBalances(raw: PatientIdInputT): Promise<Plan
 
   return runWithRls(actor.tenantId, async (tx) => {
     const access = await patientAccessFor(actor, patientId, tx);
-    const level = planReadLevel(caps, access);
-    if (!level) return forbidden;
+    // BC2 (C-HCR6): +1 sentencia; el saldo es operativo: lo ve quien lee el plan (equipo o turno del plan incluidos).
+    const scope = await loadClinicalScope(tx, actor, [patientId]);
+    if (!mayReadPatientPlans(caps, access, scope)) return forbidden;
     // PP (H-PPA-4): sin `money` un plan pagado por adelantado sin turnos mostraba «pendiente» lo que está en el crédito.
     const plans = await loadPlansInTx(tx, actor.tenantId, { patientId }, { money: true });
-    const out = empty;
-    for (const p of plans) {
-      const balance = balanceOf(p);
-      const title = planTitleFor(caps, access, p.title);
-      out.plans.push({ programId: p.id, discipline: p.discipline, status: p.status, title, balance });
-      out.totals.pendingCents += balance.pendingCents;
-      out.totals.creditCents += balance.creditCents;
-      out.totals.collectedCents += balance.collectedCents;
-      out.totals.inProcessCents += balance.inProcessCents;
-    }
-    return { ok: true as const, data: out };
+    return projectPatientPlansAndBalances(plans, { caps, access, scope, now: new Date() }).balances;
   });
 }
 
@@ -228,7 +232,8 @@ export async function getPatientPlanBalances(raw: PatientIdInputT): Promise<Plan
  * archivadas) y de sus autorizaciones, con el payload por allowlist
  * (`historyDetail`) y el nombre del actor; más el historial de órdenes de la
  * OS (las filas con `supersededAt`), solo para quien puede ver la autorización.
- * Solo nivel `full`: es la bitácora clínica del tratamiento.
+ * Solo nivel `full`. BC2 (C-HCR6): el nivel es el del PLAN (equipo o turno del plan incluidos); los eventos son
+ * operativos (acción, fecha, quién) y el payload pasa por la allowlist sin texto: nada clínico sale de acá.
  */
 export async function getPlanHistory(raw: PlanIdInputT): Promise<PlanReadResult<PlanHistory>> {
   const actor = await getActor();
@@ -237,6 +242,8 @@ export async function getPlanHistory(raw: PlanIdInputT): Promise<PlanReadResult<
   if (!parsed.success) return invalid;
   const caps = await capsOf(actor);
   const tenantId = actor.tenantId;
+  // IAM-4a: sin profesional no hay «turno del plan» (`in: []` no matchea nada; nunca `= null`).
+  const me = actor.practitionerId;
 
   return runWithRls(tenantId, async (tx) => {
     const program = await tx.treatmentProgram.findFirst({
@@ -244,7 +251,10 @@ export async function getPlanHistory(raw: PlanIdInputT): Promise<PlanReadResult<
       select: {
         id: true,
         patientId: true,
-        sessions: { select: { id: true } },
+        // BC2 (C-HCR6): «turno del plan» para `planAccessFor`. El conteo va en la MISMA sentencia del plan (un `select`
+        // anidado de turnos sería una más); las columnas de la sesión, en la de sesiones que ya estaba.
+        _count: { select: { bookings: { where: { practitionerId: { in: me ? [me] : [] }, status: { not: "CANCELLED" } } } } },
+        sessions: { select: { id: true, practitionerId: true, clinicalAuthorPractitionerId: true } },
         authorizations: {
           select: {
             id: true,
@@ -260,7 +270,9 @@ export async function getPlanHistory(raw: PlanIdInputT): Promise<PlanReadResult<
       },
     });
     if (!program) return notFound;
-    const access = await patientAccessFor(actor, program.patientId, tx);
+    const patientAccess = await patientAccessFor(actor, program.patientId, tx);
+    const scope = await loadClinicalScope(tx, actor, [program.patientId]); // +1 sentencia (C-HCR3)
+    const access = planAccessFor(scope, { ...program, bookedWithViewer: program._count.bookings > 0 }, patientAccess);
     if (planReadLevel(caps, access) !== "full") return forbidden;
 
     const events = await tx.auditEvent.findMany({

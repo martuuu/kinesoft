@@ -142,7 +142,9 @@ describe("[HCR-CAP5] bookingPractitionerVisibleFor · el del turno ∪ AUTHOR/CU
 // rige la regla vieja (`full` alcanza), que deja leer y pisar el texto de un turno ajeno. Cada llamador lo tiene que
 // pasar (R-AG: bookings ×2, bookings-core ×2, bookings-export-internal; R-PAT: patients-profile-internal; U-AG: booking-modal).
 // El número solo baja; en 0, el que lo deja en 0 da vuelta CAP6b y vuelve el campo obligatorio (Z).
-const UNWIRED_BASELINE = 7;
+// BC2 W2 (R-AG, 13-nov): 7 → 2 (cableados bookings ×2, bookings-core ×2 y bookings-export-internal; R-AG suma además la
+// regla de ESCRITURA de `clinicalWritable` en bookings.ts). Quedan R-PAT (patients-profile-internal) y U-AG (W3).
+const UNWIRED_BASELINE = 2;
 
 function scan(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

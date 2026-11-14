@@ -230,7 +230,10 @@ describe.skipIf(!RUN)("S14 · lecturas de Planes", () => {
     const d = ok(await getPlanDetail({ programId: A.programId }));
     expect(d.level).toBe("full");
     expect(d.title).toBe(SECRET_TITLE);
-    expect(d.notes).toBe(SECRET_NOTES);
+    // [HCR-R-PLAN] BC2 (C-HCR6, decisión 7): el Titular no es del equipo del plan (responsable = PRO): ve lo operativo
+    // (título incluido, D-HCR-5) pero NO las notas del plan ni de las sesiones. Antes de BC2 las veía.
+    expect(d.notes).toBeNull();
+    expect(d.sessions.every((s) => s.notes === null)).toBe(true);
     expect(d.linked).toBe(true);
     expect(d.totalLive).toBe(4);
     expect(d.done).toBe(1);
@@ -283,6 +286,9 @@ describe.skipIf(!RUN)("S14 · lecturas de Planes", () => {
     const d = ok(await getPlanDetail({ programId: A.programId }));
     expect(d.title).toBe(SECRET_TITLE);
     expect(d.practitionerId).toBe(proPractitionerId);
+    // [HCR-R-PLAN] El responsable (equipo, C-HCR6) ve las notas del plan y de la sesión.
+    expect(d.notes).toBe(SECRET_NOTES);
+    expect(d.sessions.find((s) => s.id === A.s.done)?.notes).toBe(SECRET_NOTES);
   });
 
   it("ASSISTANT pide getPlanDetail → Forbidden", async () => {

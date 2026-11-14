@@ -242,7 +242,10 @@ describe.skipIf(!RUN)("[AS-1b] pacientes editados por Secretaria/Admin, portal y
     asUser(A.userId);
     const r = await updatePatient({ id, notes: "Mejoró" });
     if (!r.ok) throw new Error(r.error);
-    expect((await snapshot(id)).notes).toBe("Mejoró");
+    // BC2 · [HCR-R-PAT] (R23): las notas son el resumen del AUTOR (el Titular que atiende), no `Patient.notes` (congelada).
+    expect(
+      (await db.patientClinicalSummary.findFirst({ where: { patientId: id, authorPractitionerId: A.practitionerId } }))?.notes
+    ).toBe("Mejoró");
   });
 
   // ── export CSV ─────────────────────────────────────────────────────────
@@ -355,10 +358,12 @@ describe.skipIf(!RUN)("[AS-1b] pacientes editados por Secretaria/Admin, portal y
     expect(row!.dateOfBirth?.toISOString().slice(0, 10)).toBe("1985-01-20");
     expect(+row!.upcomingAt!).toBe(+upcoming);
 
-    // Control: el titular (full) ve las notas; el plan, en el export (CF2 decisión 3: salió de la página).
+    // Control: el titular (full) ve la fila completa; el plan, en el export (CF2 decisión 3: salió de la página).
+    // [HCR-R-DASH] BC2 (R40, M32): `Patient.notes` está congelada y ya no viaja en la lista a nadie (era HC sin autor).
     asUser(A.userId);
     const full = (await listPatients({ q: tag })).rows.find((r) => r.id === id);
-    expect(full).toMatchObject({ access: "full", notes: "Nota clínica" });
+    expect(full).toMatchObject({ access: "full", notes: null });
+    expect(JSON.stringify(full)).not.toContain("Nota clínica");
     const exported = (await listPatientsDirectory({ q: tag }, "all")).rows.find((r) => r.id === id);
     expect(exported!.activePlans).toHaveLength(1);
   });

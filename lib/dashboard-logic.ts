@@ -14,6 +14,8 @@ import { localToARIso, toARDateKey, toARDow, toARMinutes } from "@/lib/datetime-
 import { HONORIFIC_OPTIONS } from "@/lib/directory-constants";
 import { isClinicalMember, isOversightMember } from "@/lib/roles-core";
 import type { MemberAccess } from "@/lib/saas-plans-types";
+import { clinicalVisible } from "@/lib/clinical-visibility-logic";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 
 export type ChartRange = "week" | "month" | "3m";
 export type ChartBar = { label: string; done: number; missed: number };
@@ -240,4 +242,42 @@ export type CountsScope = "own" | "all";
 
 export function todayHeadlineLead(scope: CountsScope | undefined): string {
   return scope === "all" ? "Hoy hay" : "Hoy tenés";
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// BC2 R-DASH · «Pacientes recientes» sin HC ajena (C-HCR2, C-HCR3; lectura R39 de bc-design-hcr §0.1)
+// ──────────────────────────────────────────────────────────────────────
+
+/**
+ * Lo que la fila cruda de «Recientes» (la del cache de los counts) trae del caso de Diagnóstico: solo ids. Opcionales
+ * porque una entrada cacheada antes del deploy no los tiene (sin autor = la condición no sale).
+ */
+export type RecentCondRef = { condAuthorId?: string | null; condPatientId?: string | null };
+
+/**
+ * Pacientes de «Recientes» para los que hay que resolver el scope clínico: los que traen una condición y que el actor ve
+ * con DATOS (`full`). El resto sale sin condición sin preguntarle nada a la base (0 sentencias si la lista queda vacía).
+ */
+export function recentCondPatientIds(
+  rows: ReadonlyArray<{ id: string; cond: string } & RecentCondRef>,
+  access: ReadonlyMap<string, string>
+): string[] {
+  const out = new Set<string>();
+  for (const r of rows) {
+    // Un caso sin paciente lo ve solo su autor: no hace falta el scope de nadie (el `canRead` sale sin sentencia).
+    if (r.cond && r.condAuthorId && r.condPatientId && access.get(r.id) === "full") out.add(r.condPatientId);
+  }
+  return [...out];
+}
+
+/**
+ * La condición de una fila de «Recientes», nulificada en el server (C-HCR3) si el actor no ve el caso: el caso es HC de
+ * su AUTOR (`ClinicalCase.authorId`; C-HCR2: autor ∪ AUTHOR/CUSTODY hacia mí; ni el rol ni `sharedPatientView` suman).
+ * `""` es el «nulo» que la UI ya muestra como «Sin diagnóstico cargado» (contrato de S14). Un caso sin paciente lo ve
+ * solo su autor (`clinicalVisible`, `kind: "case"`).
+ */
+export function recentCondFor(scope: ClinicalScope, r: { id: string; cond: string } & RecentCondRef): string {
+  if (!r.cond || !r.condAuthorId) return "";
+  const visible = clinicalVisible(scope, { kind: "case", patientId: r.condPatientId ?? null, authorPractitionerId: r.condAuthorId });
+  return visible ? r.cond : "";
 }

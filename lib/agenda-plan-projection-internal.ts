@@ -44,6 +44,11 @@ import { activeLinkedPlanDisciplines, planSessionOrdinals } from "@/lib/plan-dis
  *   - `plan.title` solo con `clinical.read` + acceso full (`planTitleFor`):
  *     ASSISTANT, BILLING y el PRACTITIONER básico reciben null, pero ven
  *     disciplina y contador (V1-D18: "los ve todo el que ve el turno").
+ *     BC2 (R34, D-HCR-5): el título es OPERATIVO para los profesionales; acá
+ *     no se lee nada clínico (ni `notes` del plan ni de la sesión), así que
+ *     no pasa por el resolver (`lib/clinical-visibility-*`). Con
+ *     `HCR_BOOKING_DATA_ACCESS` prendida, quien tiene el turno (= un turno del
+ *     plan, C-HCR6) ya tiene `full` y ve el título. `[HCR-R-PLAN6]` lo fija.
  *   - Ordinal M13 = por fecha entre las sesiones NO archivadas
  *     (`planSessionOrdinals`); `totalLive` = cantidad de vivas, no la caché
  *     `totalSessions` (en un legacy difieren y el chip diría "3/8" con 3 filas).

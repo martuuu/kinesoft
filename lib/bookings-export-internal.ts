@@ -30,12 +30,20 @@
  * todo neutro → sin «Sesión». La proyección nunca selecciona la autorización
  * de la OS (E2) y acá el título del plan no se usa aunque venga (el chip
  * tampoco lo muestra): un calendario externo no es lugar para contexto clínico.
+ *
+ * BC2 (C-HCR9, sesión R-AG): con paciente, título/descripción/notas son HC del PROFESIONAL DEL TURNO. `full` pasó a
+ * ser DATOS (C-HCR1: Titular, co-titular, a cargo, `sharedPatientView`, un turno conmigo, un grant) y ya no alcanza:
+ * el detalle sale solo si el turno es del actor o tiene un AUTHOR/CUSTODY vivo de ese profesional sobre el paciente
+ * (`bookingTextVisible` del resolver único, C-HCR3: UNA sentencia para todos los pacientes del rango). Sin texto
+ * clínico ajeno en el `.ics`.
  */
 import "server-only";
 import { runWithRls } from "@/lib/rls";
 import { bulkPatientAccess } from "@/lib/visibility";
 import { capabilitiesForMembership, MEMBER_ACCESS_SELECT } from "@/lib/capabilities";
 import { bookingFieldAccess } from "@/lib/booking-field-access";
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import { bookingTextVisible } from "@/lib/clinical-visibility-logic";
 import { loadAgendaPlanProjection } from "@/lib/agenda-plan-projection-internal";
 import { disciplineShortLabel } from "@/lib/plan-display";
 import type { Actor } from "@/lib/session";
@@ -47,7 +55,7 @@ export async function exportBookingsIcs(
   actor: Actor,
   opts: { from: Date; to: Date }
 ): Promise<string> {
-  const { rows, caps, access, planFields } = await runWithRls(actor.tenantId, async (tx) => {
+  const { rows, caps, access, planFields, scope } = await runWithRls(actor.tenantId, async (tx) => {
     const [rows, membership] = await Promise.all([
       tx.booking.findMany({
         where: {
@@ -63,6 +71,8 @@ export async function exportBookingsIcs(
           durationMin: true,
           status: true,
           patientId: true,
+          // BC2 (C-HCR9): de quién es el texto del turno.
+          practitionerId: true,
           serviceId: true,
           programId: true,
           sessionId: true,
@@ -85,6 +95,8 @@ export async function exportBookingsIcs(
     ]);
     const patientIds = [...new Set(rows.map((b) => b.patientId).filter((id): id is string => !!id))];
     const access = await bulkPatientAccess(actor, patientIds, tx);
+    // BC2 (C-HCR3): +1 sentencia por export (0 sin `clinical.read`), no por fila.
+    const scope = await loadClinicalScope(tx, actor, patientIds);
     // Sin membresía → set vacío (AUDIT §5.35: capabilities fallan cerrado) →
     // sin detalle clínico.
     // PL-1 (H-PL1): por miembro: un Titular que no atiende exporta sin detalle clínico.
@@ -104,7 +116,7 @@ export async function exportBookingsIcs(
       })),
       caps
     );
-    return { rows, caps, access, planFields };
+    return { rows, caps, access, planFields, scope };
   });
   const clinical = caps.has("clinical.read");
 
@@ -126,6 +138,8 @@ export async function exportBookingsIcs(
       clinical,
       access: b.patientId ? access.get(b.patientId) ?? "basic" : "none",
       hasPatient: !!b.patientId,
+      // BC2 (C-HCR9): un turno ajeno (sin AUTHOR/CUSTODY de su profesional) sale sin detalle.
+      bookingPractitionerVisible: b.patientId ? bookingTextVisible(scope, { patientId: b.patientId, practitionerId: b.practitionerId }) : false,
     });
     const detail = [
       fields.title === "rw" ? b.title : null,

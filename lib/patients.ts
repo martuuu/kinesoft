@@ -27,7 +27,7 @@ import { notify, notifyTenantOwners } from "@/lib/notifications-internal";
 import { getPractitionerPriceCentsInTx, resolveBookingCopagoCents } from "@/lib/billing-internal";
 import { resolveInsurerName } from "@/lib/insurers-internal";
 // P0-S02a (E0): `visibilityForActor` salió con `getPatient`, su único uso acá.
-import { patientAccessFor, bulkPatientAccess } from "@/lib/visibility";
+import { patientAccessFor, bulkPatientAccess, listPatientShares } from "@/lib/visibility";
 import {
   billingPreviewSource,
   type BillingPreviewSource,
@@ -38,7 +38,19 @@ import {
   resolvePatientBillingInTx,
   seesBookings,
 } from "@/lib/patients-profile-internal";
-import { hcAccessError } from "@/lib/patient-access-internal";
+import { clinicalWriteError, hcAccessError } from "@/lib/patient-access-internal";
+// BC2 · R-PAT (C-HCR3): toda lectura clínica del perfil pasa por el resolver único.
+import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import { clinicalVisible, sessionClinicalVisible } from "@/lib/clinical-visibility-logic";
+import { upsertAuthorSummaryInTx } from "@/lib/patient-clinical-summary-internal";
+import { CLINICAL_SUMMARY_MAX, type PatientFullCore } from "@/lib/patient-clinical-summary-types";
+import {
+  activeCliniciansInTx,
+  clinicalGrantFailure,
+  createClinicalGrantInTx,
+  isLiveGrantCollision,
+  revokeClinicalGrantsInTx,
+} from "@/lib/clinical-grants-internal";
 import { env } from "@/lib/env";
 import { issueAccessLink } from "@/lib/identity/access-link";
 import { sendEmail } from "@/lib/email";
@@ -266,7 +278,10 @@ async function setPatientArchivedImpl(input: {
  * admin access still write the audit row (`patient.read.basic` /
  * `patient.read.admin`) so OWNER/ADMIN can see who looked at whose data.
  */
-export async function getPatientCore(id: string): Promise<PatientCoreWithAccess | null> {
+// BC2 · R-PAT (R22): el `full` trae «Mi diagnóstico» + los resúmenes por autor visibles (`PatientFullCore`).
+export async function getPatientCore(
+  id: string
+): Promise<PatientFullCore | Exclude<PatientCoreWithAccess, { access: "full" }> | null> {
   const actor = await getActor();
   const access = await patientAccessFor(actor, id);
   if (access === "none") return null;
@@ -475,13 +490,8 @@ export async function createPatient(
       const created = await tx.patient.create({
         data: {
           ...patientData,
-          // Clinical fields only for roles that read them. Patient-level active
-          // diagnosis (short title + long note) ARE Patient columns (unlike
-          // insurerId/insurerName), so persist them explicitly — empty → null.
-          // Auto-fills new turnos.
-          notes: clinical ? notes ?? null : null,
-          diagnosisTitle: clinical ? diagnosisTitle ?? null : null,
-          diagnosisNote: clinical ? diagnosisNote ?? null : null,
+          // BC2 · R-PAT (R23, decisión 1): las notas y el diagnóstico ya NO van a `Patient` (columnas congeladas desde
+          // M32, las lee solo el export completo): son el resumen POR AUTOR de quien los escribe (abajo).
           tenantId: actor.tenantId,
           // PP-STAFF2: las 6 columnas juntas (`Patient_address_check`); sin domicilio no se escribe ninguna.
           ...(parsedAddress.data ? patientAddressColumns(parsedAddress.data, new Date()) : {}),
@@ -513,6 +523,18 @@ export async function createPatient(
       if (resolvedName) {
         await tx.coverage.create({
           data: { patientId: created.id, insurer: resolvedName, insurerId: resolvedInsurerId },
+        });
+      }
+      // BC2 · R-PAT (R23): notas y diagnóstico del alta = «Mi diagnóstico» de quien la carga (su HC, aunque la ficha
+      // quede a cargo de otro: lo clínico es de su autor, decisión 1). Solo un rol que lee HC y atiende (un campo se
+      // escribe solo si se puede leer); sin profesional no hay autor (IAM-4a) y se ignoran como con la Secretaria.
+      const authorPid = clinical ? actor.practitionerId : null;
+      if (authorPid) {
+        await upsertAuthorSummaryInTx(tx, {
+          tenantId: actor.tenantId,
+          patientId: created.id,
+          authorPractitionerId: authorPid,
+          patch: { notes, diagnosisTitle, diagnosisNote },
         });
       }
       return created;
@@ -559,7 +581,10 @@ export async function createPatient(
   }
 }
 
-/** Campos de `Patient` que edita `updatePatient` (y que se comparan para el audit). */
+/**
+ * Campos de `Patient` que edita `updatePatient` (y que se comparan para el audit). BC2 · R-PAT (R23): sin
+ * `notes`/`diagnosisTitle`/`diagnosisNote`, congeladas desde M32: van al resumen del autor (`PatientClinicalSummary`).
+ */
 const PATIENT_EDITABLE_FIELDS = [
   "firstName",
   "lastName",
@@ -567,9 +592,6 @@ const PATIENT_EDITABLE_FIELDS = [
   "phone",
   "documentId",
   "dateOfBirth",
-  "notes",
-  "diagnosisTitle",
-  "diagnosisNote",
   // BC1 M30 (IMP-PAT): administrativos; las listas se reemplazan enteras.
   "sex",
   "otherPhones",
@@ -633,6 +655,7 @@ async function updatePatientImpl(
     | { kind: "forbidden" }
     | { kind: "noEditAdmin" }
     | { kind: "clinical" }
+    | { kind: "clinicalWrite"; error: string }
     | { kind: "invalid" }
     | { kind: "stale" }
     | { kind: "ok"; changed: string[]; updatedAt: Date };
@@ -650,9 +673,6 @@ async function updatePatientImpl(
           phone: true,
           documentId: true,
           dateOfBirth: true,
-          notes: true,
-          diagnosisTitle: true,
-          diagnosisNote: true,
           sex: true,
           otherPhones: true,
           otherEmails: true,
@@ -663,6 +683,12 @@ async function updatePatientImpl(
       let source: Partial<typeof parsed.data>;
       if (access === "full") {
         source = parsed.data;
+        // BC2 · R-PAT (R23, C-HCR1): `full` = DATOS. Las notas y el diagnóstico son HC PROPIA del que edita (su resumen):
+        // escribirlas pide además un profesional que quede como autor (`clinicalWriteError`, forma positiva).
+        if (sendsClinical) {
+          const denied = await clinicalWriteError(actor, id, tx);
+          if (denied) return { kind: "clinicalWrite", error: denied };
+        }
       } else if (access === "admin") {
         if (!caps.has("patients.editAdmin")) return { kind: "noEditAdmin" };
         if (sendsClinical) return { kind: "clinical" };
@@ -707,11 +733,26 @@ async function updatePatientImpl(
       // cerrada `PatientAdminUpdate` y se guarda normalizado (`patientEmail`: trim + minúsculas).
       // `updatedAt` leído en el WHERE: si otra tx lo movió entre el SELECT y
       // acá (READ COMMITTED), count = 0 → stale en vez de pisar.
+      // BC2 · R-PAT: si solo llegaron notas/diagnóstico (van al resumen del autor), `data` queda vacío; igual se mueve
+      // `Patient.updatedAt` en el MISMO CAS: el lock optimista del drawer («La ficha cambió en otra sesión») sigue
+      // cubriendo las notas como antes, y «Deshacer importación» sigue viendo la ficha como tocada (W0-REV-2).
       const res = await tx.patient.updateMany({
         where: { id, tenantId: actor.tenantId, updatedAt: before.updatedAt },
-        data,
+        data: Object.keys(data).length > 0 ? data : { updatedAt: new Date() },
       });
       if (res.count === 0) return { kind: "stale" };
+      // BC2 · R-PAT (R23): notas y diagnóstico → el resumen PROPIO (autor = el profesional del que edita), nunca
+      // `Patient` (congeladas) ni el resumen de otro. Solo en la rama `full` (la `admin` ya rechazó las claves clínicas).
+      // IAM-4a: el autor por variable local (nunca `clave: actor.practitionerId`); `clinicalWriteError` ya exigió uno.
+      const authorPid = actor.practitionerId;
+      if (access === "full" && sendsClinical && authorPid) {
+        await upsertAuthorSummaryInTx(tx, {
+          tenantId: actor.tenantId,
+          patientId: id,
+          authorPractitionerId: authorPid,
+          patch: { notes: parsed.data.notes, diagnosisTitle: parsed.data.diagnosisTitle, diagnosisNote: parsed.data.diagnosisNote },
+        });
+      }
       const after = await tx.patient.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } });
       return { kind: "ok", changed, updatedAt: after.updatedAt };
     });
@@ -730,6 +771,7 @@ async function updatePatientImpl(
   if (outcome.kind === "clinical") {
     return { ok: false, error: "Las notas y el diagnóstico los edita el profesional a cargo." };
   }
+  if (outcome.kind === "clinicalWrite") return { ok: false, error: outcome.error };
   if (outcome.kind === "invalid") {
     // Mismo shape que el parseo de arriba: los `fieldErrors` del `.strict()` (si la clave de más era la única
     // falla, no hay campo que marcar y queda el mensaje general).
@@ -917,10 +959,13 @@ export async function setPatientDiagnosis(...args: Parameters<typeof setPatientD
 // HD-3 (PV §27): Next expone todo export de un `"use server"` como RPC; el drawer de la agenda no es el único cliente.
 // Sin tope se podía guardar un diagnóstico de megas (viaja a cada turno nuevo como título/descripción) y un no-string
 // rompía en `.trim()` con un TypeError que Next redacta. Const no exportada: `lib/validation.ts` es de LG-S esta ola.
+// BC2 · R-PAT (R24, PA-5): topes = los del CHECK `PatientClinicalSummary_text_check` de M32 y del zod de la ficha
+// (`lib/validation.ts`: 80 el título, 2000 la nota). Antes 200/4000 entraban en `Patient` (sin CHECK); en el resumen un
+// título de 81+ daba 23514 en la base.
 const PatientDiagnosisSet = z.object({
   patientId: z.string().min(1).max(64),
-  title: z.string().max(200),
-  note: z.string().max(4000),
+  title: z.string().max(CLINICAL_SUMMARY_MAX.diagnosisTitle),
+  note: z.string().max(CLINICAL_SUMMARY_MAX.diagnosisNote),
 });
 
 async function setPatientDiagnosisImpl(
@@ -930,7 +975,10 @@ async function setPatientDiagnosisImpl(
 ): Promise<ActionResult> {
   const parsed = PatientDiagnosisSet.safeParse({ patientId: patientIdArg, title: titleArg, note: noteArg });
   if (!parsed.success) {
-    return { ok: false, error: "El diagnóstico es muy largo: hasta 200 caracteres el título y 4000 la nota." };
+    return {
+      ok: false,
+      error: `El diagnóstico es muy largo: hasta ${CLINICAL_SUMMARY_MAX.diagnosisTitle} caracteres el título y ${CLINICAL_SUMMARY_MAX.diagnosisNote} la nota.`,
+    };
   }
   const { patientId, title, note } = parsed.data;
   const actor = await getActor();
@@ -947,12 +995,18 @@ async function setPatientDiagnosisImpl(
     if (!canWriteClinical(caps, access)) {
       return { ok: false as const, error: "No tenés acceso completo a este paciente." };
     }
-    await tx.patient.update({
-      where: { id: patientId, tenantId: actor.tenantId },
-      data: {
-        diagnosisTitle: title.trim() || null,
-        diagnosisNote: note.trim() || null,
-      },
+    // BC2 · R-PAT (R24, C-HCR1): escribir HC PROPIA = `full` + un profesional que quede como autor.
+    const denied = await clinicalWriteError(actor, patientId, tx);
+    // IAM-4a: el autor por variable local (nunca `clave: actor.practitionerId`).
+    const authorPid = actor.practitionerId;
+    if (denied || !authorPid) return { ok: false as const, error: denied ?? "No tenés acceso completo a este paciente." };
+    // «Mi diagnóstico» (decisión 1): el diagnóstico activo es del AUTOR, no del paciente. `Patient.diagnosis*` quedan
+    // congeladas (M32); el turno nuevo se autocompleta con el resumen del profesional del turno (C-HCR9, R-AG).
+    await upsertAuthorSummaryInTx(tx, {
+      tenantId: actor.tenantId,
+      patientId,
+      authorPractitionerId: authorPid,
+      patch: { diagnosisTitle: title.trim() || null, diagnosisNote: note.trim() || null },
     });
     // PL-A (PL-D14, integridad de HC): en la misma tx. Sin el texto (es HC).
     await auditInTx(tx, {
@@ -1720,6 +1774,12 @@ async function bulkArchivePatientsImpl(input: {
  * A2b-S-vis: exige acceso `full`. Los payloads del audit llevan nombres de
  * archivos, títulos de planes y cambios de diagnóstico: con acceso básico
  * el feed filtraba HC que la ficha misma esconde. Básico/ajeno → `[]`.
+ *
+ * BC2 · R-PAT (R21, PA-10, C-HCR2/C-HCR3): `full` = DATOS, ya no alcanza para los payloads clínicos. Paciente, turnos y
+ * planes van siempre (ids, conteos y nombres de campo: operativos, sin texto); una SESIÓN solo si su parte clínica es
+ * visible para quien mira (el payload lleva dolor/esfuerzo: equipo del plan o autor de la sesión) y un ARCHIVO solo si
+ * el archivo es visible (el payload lleva su nombre: autor, AUTHOR/custodia o grant FILE). Lo decide el resolver único
+ * (+1 sentencia: el scope de este paciente).
  */
 // HD-3 (PV §27): tope del feed. Next expone el export como RPC y `take` iba directo de `opts.limit` a Prisma: sin tope
 // un cliente pedía todo el audit del paciente, y un negativo hace que Prisma lea desde el FINAL (los más viejos).
@@ -1735,28 +1795,40 @@ export async function getPatientActivity(
   const rawLimit = Math.trunc(Number(opts?.limit)) || ACTIVITY_LIMIT_DEFAULT;
   const limit = Math.min(Math.max(rawLimit, 1), ACTIVITY_LIMIT_MAX);
   const actor = await getActor();
-  const owned = await runWithRls(actor.tenantId, async (tx) => {
+  const loaded = await runWithRls(actor.tenantId, async (tx) => {
     if (await hcAccessError(actor, patientId, tx)) return null;
-    return tx.patient.findFirst({
+    const row = await tx.patient.findFirst({
       where: { id: patientId, tenantId: actor.tenantId },
       select: {
         id: true,
         bookings: { select: { id: true } },
         programs: {
-          select: { id: true, sessions: { select: { id: true } } },
+          // `clinicalAuthorPractitionerId`: el suplente ve los eventos de SU sesión (C-HCR6).
+          select: { id: true, sessions: { select: { id: true, clinicalAuthorPractitionerId: true } } },
         },
-        files: { select: { id: true } },
+        files: { select: { id: true, authorPractitionerId: true } },
       },
     });
+    if (!row) return null;
+    return { owned: row, scope: await loadClinicalScope(tx, actor, [row.id]) };
   });
-  if (!owned) return [];
+  if (!loaded) return [];
+  const { owned, scope } = loaded;
 
   const childEntities: Record<string, string[]> = {
     Patient: [owned.id],
     Booking: owned.bookings.map((b) => b.id),
     TreatmentProgram: owned.programs.map((p) => p.id),
-    Session: owned.programs.flatMap((p) => p.sessions.map((s) => s.id)),
-    PatientFile: owned.files.map((f) => f.id),
+    Session: owned.programs.flatMap((p) =>
+      p.sessions
+        .filter((s) =>
+          sessionClinicalVisible(scope, { patientId: owned.id, programId: p.id, clinicalAuthorPractitionerId: s.clinicalAuthorPractitionerId })
+        )
+        .map((s) => s.id)
+    ),
+    PatientFile: owned.files
+      .filter((f) => clinicalVisible(scope, { kind: "file", patientId: owned.id, fileId: f.id, authorPractitionerId: f.authorPractitionerId }))
+      .map((f) => f.id),
   };
 
   const orFragments = Object.entries(childEntities)
@@ -1797,51 +1869,39 @@ export async function getPatientActivity(
 }
 
 // ══════════════════════════════════════════════════════════════════════
-// Patient sharing — Sprint 16
+// Patient sharing — Sprint 16 → BC2 «Compartir mi HC con…» (grants AUTHOR)
 // ══════════════════════════════════════════════════════════════════════
 
-/**
- * Authorise a share mutation. Only the patient's OWNER (assigned
- * practitioner) and tenant OWNER/ADMIN can change shares. Returns the
- * patient row or an error.
- */
-async function requireShareAuthority(patientId: string) {
-  const actor = await getActor();
-  const patient = await runWithRls(actor.tenantId, (tx) => tx.patient.findFirst({
-    where: { id: patientId, tenantId: actor.tenantId },
-    select: { id: true, assignedPractitionerId: true },
-  }));
-  if (!patient) return { ok: false as const, error: "Paciente no encontrado." };
-  // PL-1b: «dueño» exige que el MIEMBRO atienda (un Titular sin agenda con un paciente asignado de antes no lo es).
-  const memberCaps = await memberCapabilitiesForActor(actor);
-  // PL-3b (C-PL5): por miembro, no por rol. T3-Z M2: `tenant.sensitive` (antes `tenant.admin`): compartir abre la HC a
-  // otro profesional, que es «quién ve la HC», lo delicado que el corte de staff le saca a la Secretaria aunque tenga
-  // «Configuración». Soporte no comparte (en `memberCapabilitiesForActor` vale como la Secretaria).
-  const isAdmin = memberCaps.has("tenant.sensitive");
-  // P0.Z (H-b2): "dueño" = asignado Y con `clinical.read`. En prod hay
-  // pacientes asignados a la Secretaria (precheck 15): sin el chequeo de rol,
-  // ella manejaba los shares y abría la HC a otros profesionales, aunque por
-  // PD-13 nunca tiene full sobre esa ficha.
-  // IAM-4a: `isActorPractitioner` (nunca `null === null` con un paciente sin asignar).
-  const isOwner =
-    isActorPractitioner(actor, patient.assignedPractitionerId) && memberCaps.has("clinical.read");
-  if (!isAdmin && !isOwner) {
-    return {
-      ok: false as const,
-      error: `Solo el profesional asignado, ${SENSITIVE_WHO} puede compartir este paciente.`,
-    };
-  }
-  return { ok: true as const, actor, patient };
-}
+/** Topes del RPC (un `"use server"` recibe cualquier cosa): un consultorio no tiene 100 profesionales. */
+const PatientSharesInput = z.object({
+  patientId: z.string().min(1).max(64),
+  practitionerIds: z.array(z.string().min(1).max(64)).max(100),
+});
+
+const SHARE_COPY = {
+  invalid: "Datos inválidos.",
+  notFound: "Paciente no encontrado.",
+  notClinical: "Solo un profesional que atiende puede compartir su historia clínica.",
+  generic: "No pudimos actualizar con quién compartís tu historia clínica. Probá de nuevo.",
+} as const;
 
 /**
- * Replace the share set for a patient atomically. Receives the full list
- * of practitioner ids that should have access (excluding the owner —
- * they always have it). Anything in the list that isn't already shared
- * gets a new PatientShare; existing shares not in the list are removed.
+ * «Compartir mi HC con…» (BC2, decisión 8, C-HCR5, PA-9). Recibe la lista COMPLETA de profesionales con los que quien
+ * llama comparte SU historia clínica de este paciente (lo cargado y lo que venga): crea un grant AUTHOR vivo para cada
+ * uno que no lo tenga y REVOCA (nunca borra) el de los que salieron de la lista. Idempotente.
  *
- * Idempotent — running with the same list twice is a no-op after the
- * first call.
+ * Antes (Sprint 16 → T3-Z M2) el profesional a cargo o un rol con `tenant.sensitive` escribía `PatientShare`, que abría
+ * TODA la HC del paciente. Desde M32 `PatientShare` está congelada (el backfill la pasó a grants AUTHOR del a cargo) y
+ * cada autor comparte LO SUYO:
+ *  - el autor = el profesional de quien llama (nunca lo de otro autor, C-HCR5); un rol que no atiende (Administrador/a,
+ *    Secretaria, Facturación, Titular sin agenda, soporte) no tiene HC propia y no comparte (C-HCR10);
+ *  - quien llama necesita DATOS `full` del paciente (`clinicalWriteError`, como escribir HC propia): un grant vivo da
+ *    `full` de datos al destinatario (C-HCR1), así que alguien sin acceso no puede abrirle la ficha a un colega;
+ *  - destinatarios: profesionales clínicos ACTIVOS del consultorio (`activeCliniciansInTx`); el resto se descarta en
+ *    silencio, como antes (un suspendido que estaba en la lista pierde el compartido al guardar). Uno mismo no cuenta.
+ * Audit `hc.grant` / `hc.revoke` en la misma tx (solo ids, sin texto: lo escriben los internos de K-GRANT, el único
+ * lugar que escribe `ClinicalAccessGrant`). Los compartidos POR REGISTRO («Compartida con…») no se tocan acá: se
+ * revocan desde su registro o con «Revocar todo» (D-HCR-2).
  */
 // BO3-F: el cuerpo va en `setPatientSharesImpl`; el wrapper convierte el ReadOnlyModeError (modo lectura / soporte)
 // en `{ ok:false, error }` para que en prod Next no redacte el mensaje (lib/read-only-result.ts).
@@ -1853,82 +1913,81 @@ async function setPatientSharesImpl(input: {
   patientId: string;
   practitionerIds: string[];
 }): Promise<ActionResult> {
-  const auth = await requireShareAuthority(input.patientId);
-  if (!auth.ok) return auth;
-  const { actor, patient } = auth;
+  const actor = await getActor();
+  const ro = writableError(actor);
+  if (ro) return { ok: false, error: ro };
+  const parsed = PatientSharesInput.safeParse(input);
+  if (!parsed.success) return { ok: false, error: SHARE_COPY.invalid };
+  const { patientId } = parsed.data;
+  // IAM-4a: el autor sale de una variable local, nunca `clave: actor.practitionerId` (null sería «sin autor»).
+  const authorPid = actor.practitionerId;
+  const memberCaps = await memberCapabilitiesForActor(actor);
+  if (!authorPid || !memberCaps.has("clinical.read")) return { ok: false, error: SHARE_COPY.notClinical };
+  const tenantId = actor.tenantId;
 
-  // Reject shares to the owner themselves (no-op anyway) and de-dupe.
-  const wantedRaw = Array.from(new Set(input.practitionerIds))
-    .filter((id) => id !== patient.assignedPractitionerId);
+  type Out = { ok: true; added: string[] } | { ok: false; error: string };
+  const run = () =>
+    runWithRls(tenantId, async (tx): Promise<Out> => {
+      const patient = await tx.patient.findFirst({ where: { id: patientId, tenantId }, select: { id: true } });
+      if (!patient) return { ok: false, error: SHARE_COPY.notFound };
+      const denied = await clinicalWriteError(actor, patientId, tx);
+      if (denied) return { ok: false, error: denied };
 
-  // Validate every requested practitioner belongs to this tenant — no
-  // cross-tenant grants — and is still an active member (invitación aceptada):
-  // un profesional removido no recibe shares nuevos y los que tenía se quitan
-  // al guardar (no está en `wanted`). Mismo filtro que `listPractitioners`
-  // (IAM-2e: rol clínico y sin suspender; la Secretaria no recibe la HC).
-  const tenantPractitioners = await runWithRls(actor.tenantId, (tx) => tx.practitioner.findMany({
-    where: {
-      ...bookablePractitionerWhere(actor.tenantId, { includeDisabledFilter: true }),
-      id: { in: wantedRaw },
-    },
-    select: { id: true },
-  }));
-  const wanted = new Set(tenantPractitioners.map((p) => p.id));
-
-  const existing = await runWithRls(actor.tenantId, (tx) => tx.patientShare.findMany({
-    where: { patientId: input.patientId },
-    select: { practitionerId: true },
-  }));
-  const existingSet = new Set(existing.map((r) => r.practitionerId));
-
-  const toAdd = [...wanted].filter((id) => !existingSet.has(id));
-  const toRemove = [...existingSet].filter((id) => !wanted.has(id));
-
-  // PL-A (acceso): compartir da HC completa a otro profesional → audit en la misma tx que los shares.
-  await runWithRls(actor.tenantId, async (tx) => {
-    if (toRemove.length > 0) {
-      await tx.patientShare.deleteMany({
-        where: {
-          patientId: input.patientId,
-          practitionerId: { in: toRemove },
-        },
+      const requested = [...new Set(parsed.data.practitionerIds)].filter((id) => id !== authorPid);
+      const valid = requested.length ? await activeCliniciansInTx(tx, tenantId, requested) : [];
+      const wanted = new Set(valid.map((p) => p.practitionerId));
+      const live = await tx.clinicalAccessGrant.findMany({
+        where: { tenantId, patientId, scope: "AUTHOR", authorPractitionerId: authorPid, revokedAt: null },
+        select: { id: true, granteePractitionerId: true },
       });
+      const liveGrantees = new Set(live.map((g) => g.granteePractitionerId));
+      const added = [...wanted].filter((id) => !liveGrantees.has(id));
+      const toRevoke = live.filter((g) => !wanted.has(g.granteePractitionerId)).map((g) => g.id);
+      for (const granteePractitionerId of added) {
+        await createClinicalGrantInTx(tx, {
+          tenantId,
+          patientId,
+          scope: "AUTHOR",
+          authorPractitionerId: authorPid,
+          granteePractitionerId,
+          source: "MANUAL",
+          actorUserId: actor.userId,
+        });
+      }
+      await revokeClinicalGrantsInTx(tx, { tenantId, ids: toRevoke, actorUserId: actor.userId, reason: "MANUAL" });
+      return { ok: true, added };
+    });
+
+  let out: Out;
+  try {
+    try {
+      out = await run();
+    } catch (e) {
+      // Doble clic: el único parcial de vivos (23505) frena al segundo; repetido UNA vez ve al ganador y no duplica.
+      if (!isLiveGrantCollision(e)) throw e;
+      out = await run();
     }
-    if (toAdd.length > 0) {
-      await tx.patientShare.createMany({
-        data: toAdd.map((practitionerId) => ({
-          tenantId: actor.tenantId,
-          patientId: input.patientId,
-          practitionerId,
-          sharedById: actor.userId,
-        })),
-      });
-    }
-    if (toAdd.length > 0 || toRemove.length > 0) {
-      await auditInTx(tx, {
-        tenantId: actor.tenantId,
-        actorId: actor.userId,
-        action: "patient.share.update",
-        entity: "Patient",
-        entityId: input.patientId,
-        payload: { added: toAdd, removed: toRemove },
-      });
-    }
-  });
+  } catch (e) {
+    const ro2 = readOnlyFailure(e);
+    if (ro2) return ro2;
+    const known = clinicalGrantFailure(e);
+    if (known) return { ok: false, error: known };
+    logger.error("patient.share.failed", { error: e instanceof Error ? e.name : "unknown" });
+    return { ok: false, error: SHARE_COPY.generic };
+  }
+  if (!out.ok) return out;
 
   // Notify each NEWLY-added practitioner (not the ones already shared, and
   // never the actor doing the sharing) that a patient was shared with them.
   // Fire-and-forget — `notify` never throws and must not block the mutation.
-  if (toAdd.length > 0) {
+  if (out.added.length > 0) {
     const [addedPractitioners, patientRow] = await Promise.all([
-      runWithRls(actor.tenantId, (tx) => tx.practitioner.findMany({
-        where: { id: { in: toAdd }, tenantId: actor.tenantId },
+      runWithRls(tenantId, (tx) => tx.practitioner.findMany({
+        where: { id: { in: out.added }, tenantId },
         select: { id: true, userId: true },
       })),
-      // `patient` from requireShareAuthority only carries id +
-      // assignedPractitionerId, so pull the name with a minimal select.
-      runWithRls(actor.tenantId, (tx) => tx.patient.findFirst({
-        where: { id: input.patientId, tenantId: actor.tenantId },
+      runWithRls(tenantId, (tx) => tx.patient.findFirst({
+        where: { id: patientId, tenantId },
         select: { firstName: true, lastName: true },
       })),
     ]);
@@ -1940,37 +1999,37 @@ async function setPatientSharesImpl(input: {
       // actor who performed the share.
       if (!prac.userId || prac.userId === actor.userId) continue;
       await notify({
-        tenantId: actor.tenantId,
+        tenantId,
         userId: prac.userId,
         // String cast: the regenerated Prisma client isn't in place yet, so
         // NotificationKind.PATIENT_SHARED would be undefined at runtime.
         kind: "PATIENT_SHARED" as NotificationKind,
         title: "Te compartieron un paciente",
         body: patientName,
-        link: `/pacientes/${input.patientId}`,
+        link: `/pacientes/${patientId}`,
       });
     }
   }
 
-  revalidatePath(`/pacientes/${input.patientId}`);
+  revalidatePath(`/pacientes/${patientId}`);
   revalidatePath(`/pacientes`);
   return { ok: true, data: undefined };
 }
 
 /**
- * Convenience: list the practitionerIds currently granted access.
- * Used by the SharePatientButton popover to pre-check boxes.
+ * Con quién comparte quien llama SU historia clínica de este paciente (grants AUTHOR vivos de su autoría, PA-9): lo
+ * usa el popover «Compartir mi HC con…» para pre-marcar. Solo con DATOS `full` y un profesional propio; el resto, `[]`.
+ * Los compartidos de OTROS autores no se listan acá (no son de quien mira: C-HCR5).
  */
 export async function getPatientShareList(patientId: string): Promise<string[]> {
+  if (typeof patientId !== "string" || !patientId || patientId.length > 64) return [];
   const actor = await getActor();
-  const access = await patientAccessFor(actor, patientId);
-  // Only people with full access can SEE who else is shared into the HC.
-  if (access !== "full") return [];
-  const rows = await runWithRls(actor.tenantId, (tx) => tx.patientShare.findMany({
-    where: { patientId },
-    select: { practitionerId: true },
-  }));
-  return rows.map((r) => r.practitionerId);
+  // IAM-4a: variable local (nunca `clave: actor.practitionerId`).
+  const pid = actor.practitionerId;
+  if (!pid) return [];
+  return runWithRls(actor.tenantId, async (tx) => {
+    const access = await patientAccessFor(actor, patientId, tx);
+    if (access !== "full") return [];
+    return listPatientShares(patientId, actor.tenantId, tx, pid);
+  });
 }
-
-

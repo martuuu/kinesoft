@@ -41,27 +41,33 @@ describe.skipIf(!RUN)("HD-3 · topes de entrada en pacientes", () => {
   // CF (§28): acá estaba «[HD-3] EVA 11 / −1 / 7.5 rechazada». `recordEvaScore` se borró con la EVA (lo fija
   // patients-rpc-surface `[CF-L1]`); `EvaScoreCreate` sigue validando el cierre de sesión.
 
-  it("[HD-3] diagnóstico: título de 201 rechazado y diagnóstico intacto; nota de 4001 rechazada", async () => {
+  // BC2 · [HCR-R-PAT] (R24, PA-5): «Mi diagnóstico» va al resumen del AUTOR (`PatientClinicalSummary`) y los topes pasan a
+  // ser los del CHECK de M32 (80 el título, 2000 la nota; antes 200/4000 en `Patient`, sin CHECK). `Patient.diagnosis*`
+  // quedan congeladas: ni el rechazo ni el éxito las tocan.
+  it("[HD-3][HCR-R-PAT] diagnóstico: título de 81 rechazado y diagnóstico intacto; nota de 2001 rechazada", async () => {
     const p = await addPatient(db, A);
     await db.patient.update({ where: { id: p }, data: { diagnosisTitle: "Original", diagnosisNote: "Nota" } });
     asUser(A.userId);
 
-    expect((await setPatientDiagnosis(p, "t".repeat(201), "")).ok).toBe(false);
-    expect((await setPatientDiagnosis(p, "Nuevo", "n".repeat(4001))).ok).toBe(false);
+    expect((await setPatientDiagnosis(p, "t".repeat(81), "")).ok).toBe(false);
+    expect((await setPatientDiagnosis(p, "Nuevo", "n".repeat(2001))).ok).toBe(false);
     // Por RPC puede llegar cualquier cosa: un no-string ya no rompe con TypeError en `.trim()`.
     expect((await setPatientDiagnosis(p, 123 as unknown as string, "")).ok).toBe(false);
     expect((await setPatientDiagnosis("x".repeat(65), "Nuevo", "")).ok).toBe(false);
+    expect(await db.patientClinicalSummary.count({ where: { patientId: p } })).toBe(0);
+
+    // Control: en el tope exacto se guarda, en el resumen del autor (el Titular que atiende); `Patient` no se toca.
+    const ok = await setPatientDiagnosis(p, "t".repeat(80), "n".repeat(2000));
+    expect(ok.ok).toBe(true);
+    const row = await db.patientClinicalSummary.findFirstOrThrow({
+      where: { tenantId: A.tenantId, patientId: p, authorPractitionerId: A.practitionerId },
+    });
+    expect(row.diagnosisTitle).toHaveLength(80);
+    expect(row.diagnosisNote).toHaveLength(2000);
     expect(await db.patient.findUniqueOrThrow({ where: { id: p } })).toMatchObject({
       diagnosisTitle: "Original",
       diagnosisNote: "Nota",
     });
-
-    // Control: en el tope exacto se guarda.
-    const ok = await setPatientDiagnosis(p, "t".repeat(200), "n".repeat(4000));
-    expect(ok.ok).toBe(true);
-    const row = await db.patient.findUniqueOrThrow({ where: { id: p } });
-    expect(row.diagnosisTitle).toHaveLength(200);
-    expect(row.diagnosisNote).toHaveLength(4000);
   });
 
   it("[HD-3] getPatientBookingsSummary con take: 10_000 devuelve ≤50", async () => {

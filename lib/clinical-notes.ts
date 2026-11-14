@@ -21,6 +21,12 @@
  *   en la tx (`resolveDiagnosesInTx`); `authorLicense` e `importSource` se escriben solo al nacer la fila (identidad:
  *   el trigger de M14 los vuelve inmutables); el diagnóstico activo del paciente va en la misma tx y después del CAS.
  *   Las piezas con Prisma están en `lib/clinical-notes-write-internal.ts`; las puras, en `-logic.ts`.
+ * - BC2 (HC por registro, C-HCR1/C-HCR2): el gate habilita escribir HC PROPIA (`full` = datos). Sobre una nota que ya
+ *   existe, editar es del autor y enmendar/anular del autor o su custodio (`gate.custodyAuthorIds`, EV2-D15 enmendada,
+ *   PA-4): las dos implican que la ficha es visible, así que todo DTO que devuelve una escritura es de una ficha que el
+ *   actor ve (R7); los dos caminos que no pasan por esa regla (replay por clave, re-anular idempotente) re-chequean
+ *   con el resolver. «Usar como diagnóstico activo» escribe el RESUMEN del autor
+ *   (`PatientClinicalSummary`), nunca más `Patient.diagnosisTitle` (congelado desde M32).
  * - Errores de la base que se traducen: 23505/P2002 (raíz viva del turno o clave de idempotencia; bajo RLS
  *   `meta.target` llega null, así que se decide releyendo en una tx nueva, precedente
  *   `resolveBookingUpdateUniqueViolation`) y P0001 de la red de 24 h + 10 min (EV2-D17).
@@ -33,10 +39,12 @@ import { auditInTx } from "@/lib/audit";
 import {
   CLINICAL_NOTE_SELECT,
   clinicalNoteGateInTx,
+  noteVisibleInTx,
   toClinicalNoteDTO,
   type ClinicalNoteGate,
   type ClinicalNoteSelected,
 } from "@/lib/clinical-notes-internal";
+import { clinicalVisible } from "@/lib/clinical-visibility-logic";
 import {
   AmendClinicalNoteSchema,
   CreateClinicalNoteSchema,
@@ -224,6 +232,7 @@ async function createInTx(
   const activeDiagnosis = await applyActiveDiagnosisInTx(tx, {
     tenantId,
     patientId: row.patientId,
+    authorPractitionerId,
     setActive: p.setActiveDiagnosis,
     snapshots: dx.snapshots,
   });
@@ -267,6 +276,7 @@ async function editImpl(input: EditClinicalNoteInput): Promise<ActionResult<{ no
         if (!note) return fail(COPY.notFound);
         const gate = await clinicalNoteGateInTx(tx, actor, note.patientId);
         if (!gate.canWrite) return fail(COPY.forbidden);
+        // BC2 (R7): editar es solo del autor (EV2-D1), así que el DTO que vuelve es siempre de una ficha propia.
         const d = editDecision(note, actor.userId, now);
         if (!d.ok) return fail(EDIT_REJECTION[d.reason]);
         if (p.occurredAt && !occurredAtDecision(p.occurredAt, now).ok) {
@@ -297,9 +307,11 @@ async function editImpl(input: EditClinicalNoteInput): Promise<ActionResult<{ no
         // va DESPUÉS de este chequeo: un `{ ok:false }` no aborta la tx, así que escribirlo antes lo dejaría aplicado
         // con la edición perdida.
         if (n.count === 0) return fail(row.voidedAt ? COPY.voided : COPY.stale);
+        // Editar es solo del autor (EV2-D1): el resumen que se toca es el SUYO (el autor congelado de la ficha).
         const activeDiagnosis = await applyActiveDiagnosisInTx(tx, {
           tenantId,
           patientId: row.patientId,
+          authorPractitionerId: row.authorPractitionerId,
           setActive: p.setActiveDiagnosis,
           snapshots: dx.snapshots,
         });
@@ -354,9 +366,10 @@ async function amendImpl(input: AmendClinicalNoteInput): Promise<ActionResult<{ 
         if (!root) return fail(COPY.notFound);
         const gate = await clinicalNoteGateInTx(tx, actor, root.patientId);
         if (!gate.canWrite) return fail(COPY.forbidden);
-        // PA-4 (BC2): enmendar una raíz ajena = solo su autor o su custodio. La custodia la suma R-HC en W2
-        // (`custodyAuthorIds` del scope); hasta entonces solo el autor enmienda (lado seguro).
-        const d = amendDecision(root, { userId: actor.userId });
+        // PA-4 (BC2): enmendar una raíz ajena = solo su autor o su custodio (`custodyAuthorIds` del scope del gate, la
+        // misma sentencia: C-HCR3). Con un grant AUTHOR/NOTE solo se lee. Autor o custodio ⇒ la raíz es visible (R7: el
+        // DTO que vuelve nunca es de una ficha que el actor no ve).
+        const d = amendDecision(root, { userId: actor.userId, custodyAuthorIds: gate.custodyAuthorIds });
         if (!d.ok) return fail(d.reason === "voided" ? COPY.voided : d.reason === "forbidden" ? COPY.amendForbidden : COPY.amendTarget);
         const replay = await replayByKey(tx, actor, gate, p.idempotencyKey, { patientId: root.patientId, amendsNoteId: root.id }, now);
         if (replay) return replay;
@@ -394,9 +407,11 @@ async function amendImpl(input: AmendClinicalNoteInput): Promise<ActionResult<{ 
           },
           select: CLINICAL_NOTE_SELECT,
         });
+        // La enmienda es del actor (autor o custodio): el diagnóstico activo va a SU resumen, no al del autor de la raíz.
         const activeDiagnosis = await applyActiveDiagnosisInTx(tx, {
           tenantId,
           patientId: row.patientId,
+          authorPractitionerId,
           setActive: p.setActiveDiagnosis,
           snapshots: dx.snapshots,
         });
@@ -462,9 +477,9 @@ async function voidImpl(input: VoidClinicalNoteInput): Promise<ActionResult<{ no
       if (!gate.canRead) return fail(COPY.forbidden);
       const current = () => tx.clinicalNote.findFirstOrThrow({ where: { id: note.id, tenantId }, select: CLINICAL_NOTE_SELECT });
 
-      // EV2-D15 enmendada (BC2): anular lo ajeno = solo el custodio; `isClinicalOwner` ya no da nada (la custodia la
-      // cablea R-HC en W2 con `custodyAuthorIds`).
-      const d = voidDecision(note, { userId: actor.userId });
+      // EV2-D15 enmendada (BC2): anular lo ajeno = solo el custodio (`custodyAuthorIds` del scope del gate); el Titular
+      // ya no (decisión 7: transfiere la HC de quien se va a un custodio).
+      const d = voidDecision(note, { userId: actor.userId, custodyAuthorIds: gate.custodyAuthorIds });
       // T4Z-M1: anular una ENMIENDA revoca lo compartido de su RAÍZ (abajo). Antes se toma la raíz con
       // `FOR NO KEY UPDATE`, que choca con el `FOR SHARE` de la tx2 de compartir: si no, compartir podía leer la huella
       // SIN la anulación, la revocación de acá correr antes de que existiera el documento nuevo, y ese documento (con la
@@ -476,7 +491,9 @@ async function voidImpl(input: VoidClinicalNoteInput): Promise<ActionResult<{ no
       }
       if (!d.ok) {
         // EV2-D15: anular es idempotente para quien anuló (doble click): ok con la nota tal como quedó, sin audit.
-        if (d.reason === "voided" && note.voidedByUserId === actor.userId) {
+        // BC2 (R7): haberla anulado no alcanza para volver a verla (pudo perder la custodia después): el DTO sale solo
+        // si la ficha sigue siendo visible; si no, la respuesta es la de cualquiera sobre una anulada (sin texto).
+        if (d.reason === "voided" && note.voidedByUserId === actor.userId && (await noteVisibleInTx(tx, gate.scope, tenantId, note))) {
           return { ok: true, data: { note: dto(await current(), actor, gate, now) } };
         }
         return fail(d.reason === "voided" ? COPY.voided : COPY.voidForbidden);
@@ -489,6 +506,7 @@ async function voidImpl(input: VoidClinicalNoteInput): Promise<ActionResult<{ no
       const row = await current();
       if (n.count === 0) {
         // Otra tx ganó en el medio: si fue el mismo actor anulando, es el mismo doble click.
+        // (Llegar acá exige `voidDecision` ok = autor o custodio ⇒ visible: el DTO no expone nada ajeno.)
         if (row.voidedAt) return row.voidedByUserId === actor.userId ? { ok: true, data: { note: dto(row, actor, gate, now) } } : fail(COPY.voided);
         return fail(COPY.stale);
       }
@@ -538,12 +556,16 @@ async function voidImpl(input: VoidClinicalNoteInput): Promise<ActionResult<{ no
 
 // ─── Helpers (no exportados: el archivo es "use server") ─────────────────────
 
-/** Lo que necesitan las reglas puras (NoteRuleRow) + el paciente para el gate. */
+/**
+ * Lo que necesitan las reglas puras (NoteRuleRow) + el paciente para el gate. BC2: `authorPractitionerId` para la
+ * custodia (C-HCR7) y para decidir si la nota se ve (`noteVisibleInTx`).
+ */
 const RULE_SELECT = {
   id: true,
   patientId: true,
   bookingId: true,
   authorUserId: true,
+  authorPractitionerId: true,
   createdAt: true,
   voidedAt: true,
   amendsNoteId: true,
@@ -582,7 +604,7 @@ function forbiddenResult(e: unknown): Fail {
 }
 
 function dto(row: ClinicalNoteSelected, actor: Actor, gate: ClinicalNoteGate, now: Date): ClinicalNoteDTO {
-  return toClinicalNoteDTO(row, { actorUserId: actor.userId, isClinicalOwner: gate.isClinicalOwner, canWrite: gate.canWrite, now });
+  return toClinicalNoteDTO(row, { actorUserId: actor.userId, custodyAuthorIds: gate.custodyAuthorIds, canWrite: gate.canWrite, now });
 }
 
 /**
@@ -608,6 +630,13 @@ async function replayByKey(
     prev.authorUserId === actor.userId &&
     prev.amendsNoteId === expected.amendsNoteId;
   if (!same) return fail(COPY.keyReused);
+  // BC2 (R7): la nota es del actor, pero una ENMIENDA hereda de su raíz (C-HCR2): si dejó de ver la raíz (le sacaron la
+  // custodia en el medio), el replay no devuelve el texto. Raíz propia: regla pura, 0 sentencias.
+  const visible =
+    prev.amendsNoteId === null
+      ? clinicalVisible(gate.scope, { kind: "note", patientId: prev.patientId, rootId: prev.id, rootAuthorPractitionerId: prev.authorPractitionerId })
+      : await noteVisibleInTx(tx, gate.scope, actor.tenantId, prev);
+  if (!visible) return fail(COPY.forbidden);
   return { ok: true, data: { note: dto(prev, actor, gate, now), replayed: true } };
 }
 
