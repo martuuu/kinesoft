@@ -2,8 +2,8 @@ import "server-only";
 /**
  * BC1 · Reportes · fragmentos SQL de los turnos (C-REP4). El ÚNICO lugar que decide qué turno existe para un reporte
  * y qué resultado tiene: lo usan los loaders de `lib/reports/*-internal.ts` (hoy `bookings-internal.ts`, REP-Q2) y es
- * el punto que va a editar Archivados (BC4, plan §34.8: «los reportes pasan por `reportBookingBaseSql`»). Si un
- * loader de Reportes lee `"Booking"` sin pasar por acá, Archivados no lo alcanza.
+ * el punto por el que Archivados alcanza a Reportes (BC4, plan §34.8: «los reportes pasan por `reportBookingBaseSql`»). Si
+ * un loader de Reportes lee `"Booking"` sin pasar por acá, Archivados no lo alcanza.
  *
  * Por qué fragmentos y no una vista o un CTE compartido: cada bloque agrupa distinto (profesional × día, paciente,
  * mes) y el plan de Postgres sale mejor con el predicado inline sobre el índice `(tenantId, scheduledFor)` que con
@@ -42,7 +42,10 @@ function utcInstant(now: Date): Prisma.Sql {
  *      reintegró también se había cobrado). El webhook que cancela por pago tardío deja el turno UNPAID con el cobro
  *      PAID → ese caso cuenta.
  *   3. **El paciente no está archivado** (`Patient.archivedAt IS NULL`, C-REP4; «Import deshecho» también archiva).
- *      Un invitado de la recepción (`patientId` null) cuenta. Hoy un turno borrado desaparece (D-REP-3, hasta BC4).
+ *      Un invitado de la recepción (`patientId` null) cuenta. El turno ARCHIVADO no cuenta (D-REP-3 enmendado por BC4,
+ *      D-ARC-23: «el turno borrado desaparece» pasó a «el archivado no cuenta»; ya no hay borrado en duro). No hace
+ *      falta un predicado acá: viene solo por `notLapsedPublicHoldSql` (punto 1, C-ARC4 (a)). Un turno archivable
+ *      nunca tiene plata (las guardas de archivar), así que la paridad de plata no cambia.
  *
  * Los alias internos (`rep_oc`, `rep_p`) son raros a propósito: el caller no puede pisarlos con el suyo.
  */

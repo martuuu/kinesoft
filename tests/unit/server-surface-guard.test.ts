@@ -41,6 +41,13 @@ const ALLOWLIST: Record<string, string> = {
   // AUS-U2 sacó `getPatientFeeDues`, `getPatientFeesToCollect` y `collectBookingFee` (`fee-due-chip.tsx`,
   // `components/billing/fee-collect-modal.tsx`) y W3-REV las 5 de AUS-U4 (`fee-section.tsx`, `facturacion-view.tsx`).
   // INT-W3 (cierre de W3): no queda ninguna action de BC3 en este ALLOWLIST; la sección del cargo ya la monta el drawer.
+  // BC4 W1 (INT-W1): las 3 actions de la pestaña «Archivados» (`lib/archive.ts`, ARC-K) nacen sin llamador porque el panel
+  // (`components/configuracion/panels/archivados-panel.tsx`) es de ARC-U-CFG en W3; el [Deshacer] del toast de archivar
+  // (W3) también llama `restoreArchived`. Hoy solo las usan `arc-core` y las suites `arc-*` de W2. SALEN en W3, en el
+  // mismo cambio que las importa (el guard (b) lo exige).
+  "lib/archive.ts#getArchivedSummary": "BC4 W1 (ARC-K): el panel de Archivados la llama al abrir y es de ARC-U-CFG (W3); sale de acá en W3. Gate getActor + withReadOnlyResult + archiveScopeFor por tipo (canSeeArchives), 1 tx y 1 sentencia con where tenantId.",
+  "lib/archive.ts#listArchived": "BC4 W1 (ARC-K): «Cargar más» del panel de Archivados (ARC-U-CFG, W3); sale de acá en W3. Gate getActor + zod ListArchivedInput (cursor keyset validado) + archiveScopeFor del tipo; 1 sentencia con where tenantId y alcance own/all.",
+  "lib/archive.ts#restoreArchived": "BC4 W1 (ARC-K): [Restaurar] del panel y [Deshacer] del toast (W3); sale de acá en W3. Gate getActor + zod ArchiveRef strict + writableError + archiveScopeFor + gate real por fila en la tx del área; choques → copy C-ARC5.",
   "lib/bookings.ts#listBookingsInRange": "Proyección completa vieja: la agenda usa listAgendaBookings desde B4.1; la usan 8 tests de integración y 3 de perf. Gate getActor + BookingsRangeQuery (≤62 días, HD-1) + bookingFieldAccess.",
   "lib/catalog.ts#suggestPayerForInsurer": "Sugerencia «Vincular a <Payer>» de M-cat cuya UI nunca se construyó (solo la usa catalog-tenant.test). Gate getActor + CatalogQuery; devuelve solo el payer del catálogo global.",
   "lib/conditions.ts#listCustomConditions": "PF2-d: /configuracion lo lee dentro de la tx única de configuracion-page-loader; la action queda para tests. Gate getActor + módulo diagnostico, where tenantId.",

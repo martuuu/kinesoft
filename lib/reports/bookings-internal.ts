@@ -18,7 +18,7 @@ import "server-only";
  *
  * Qué turnos y qué resultado: SOLO `lib/reports/report-sql.ts` (`reportBookingBaseSql` + `reportBookingOutcomeSql`),
  * que espejan `bookingOutcome` (`lib/dashboard-logic.ts`) y `notLapsedPublicHoldSql`, sacan los pacientes archivados
- * y las reservas `pub:` canceladas que nunca se cobraron. Es el punto que va a editar Archivados (BC4).
+ * y las reservas `pub:` canceladas que nunca se cobraron. BC4: los turnos archivados los saca `notLapsedPublicHoldSql` (D-ARC-23).
  *
  * Día y día de semana AR: la clave `YYYY-MM-DD` sale de la sentencia (−3 fijo) y el día de semana de esa clave en JS
  * (`dowOfDayKey`), nunca `getDay()` del host (en Vercel, UTC, el domingo 23:30 AR sería lunes).
