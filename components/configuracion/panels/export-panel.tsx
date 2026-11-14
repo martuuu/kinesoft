@@ -13,7 +13,9 @@ import { EyebrowLabel } from "@/components/ui/eyebrow";
  * cargarlo entero en la memoria de la pestaña. `tenantId` va en la URL solo cuando el que lo monta lo pasa (p. ej.
  * /suspendido, donde no hay consultorio activo).
  *
- * Lo que incluye y lo que no sale de `EXPORT_FIELDS` (lib/tenant-export-logic.ts); si cambia allá, cambia acá.
+ * Lo que incluye y lo que no sale de `EXPORT_FIELDS` (lib/tenant-export-logic.ts); si cambia allá, cambia acá. BC2
+ * (C-HCR8): incluye TODA la historia clínica de todos los autores, más permisos, resúmenes por profesional y
+ * confirmaciones; los exports por paciente o por ficha llevan solo lo visible para quien los pide.
  */
 export const EXPORT_ROUTE = "/api/consultorio/export";
 
@@ -80,6 +82,14 @@ export function ExportPanel({
           {/* CF (30-oct): sin «EVA». Las filas de `EvaScore` siguen saliendo en el archivo (los datos quedan, §28.1 punto 4),
               pero la app ya no tiene EVA y nombrarla acá la prometía. */}
           <li>Historia clínica: diagnósticos, evaluaciones y notas.</li>
+          {/* BC2 (C-HCR8, AUDIT §5.50 ampliado): en la app cada profesional ve solo la HC que escribió o que le
+              compartieron, y el Titular no ve la ajena (decisión 7); el export completo es la excepción y la incluye
+              TODA. Se dice explícito porque es lo que lo hace delicado. */}
+          <li data-export-hc-all>
+            <strong>Toda la historia clínica, de todos los profesionales</strong>, aunque en la app cada uno vea solo la
+            suya y la que le compartieron. También con quién compartió cada uno, el diagnóstico de cada profesional y
+            qué sesiones confirmó el responsable del plan.
+          </li>
           <li>El registro de actividad de los últimos 12 meses.</li>
         </ul>
       </Card>

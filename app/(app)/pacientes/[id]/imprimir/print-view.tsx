@@ -37,9 +37,9 @@ function fmtBirth(ymd: string): string {
 export const PRINT_COPY = {
   truncated: (n: number) =>
     `Se imprimen las ${n} fichas más recientes. Para la historia completa, pedile la exportación al/la Titular.`,
-  // Anula el autor o el Titular (`permissionsFor`): si no fue el autor, fue el Titular. No se lee el nombre del
-  // Titular: el DTO no lo trae y para la HC alcanza con el rol.
-  voidedBy: "el/la Titular",
+  // BC2 (EV2-D15 enmendada, HCR-K-CAP-H3): anula el autor o su custodio (las anteriores a BC2, el Titular); si no fue
+  // el autor no se nombra a nadie: el DTO no trae quién y decir «el Titular» sería falso para una custodia.
+  voidedBy: "otra persona del equipo",
   close: "Cerrar",
   diagnoses: "Diagnósticos",
   principal: "principal",
@@ -47,7 +47,7 @@ export const PRINT_COPY = {
   imported: "Importada",
 } as const;
 
-/** «Anulada el {fecha} por {quién} · Motivo: {motivo}»; quién = el autor si anuló él, si no «el/la Titular». */
+/** «Anulada el {fecha} por {quién} · Motivo: {motivo}»; quién = el autor si anuló él, si no «otra persona del equipo». */
 export function voidedLine(note: ClinicalNoteDTO): string | null {
   if (!note.voided) return null;
   const who = note.voided.byUserId === note.author.userId ? note.author.name : PRINT_COPY.voidedBy;

@@ -365,13 +365,13 @@ export function voidReasonCounter(reason: string): string {
 }
 
 /**
- * Quién la anuló. El DTO trae solo el `byUserId`; por la regla de EV2-D15 anula el autor o el/la Titular clínico/a,
- * así que si no fue el autor fue la cuenta Titular (sin otra query, y nunca un email). T4-Z: «la cuenta Titular» y no
- * «el/la Titular» (la barra se leía como un formulario).
+ * Quién la anuló. El DTO trae solo el `byUserId`. BC2 (EV2-D15 enmendada, HCR-K-CAP-H3): anula el autor o su custodio
+ * (antes de BC2, también el Titular), así que si no fue el autor no se nombra a nadie: «otra persona del equipo» (sin
+ * otra query, y nunca un email).
  */
 export function voidedByLabel(note: ClinicalNoteDTO): string {
   if (!note.voided) return "";
-  return note.voided.byUserId === note.author.userId ? note.author.name : "la cuenta Titular";
+  return note.voided.byUserId === note.author.userId ? note.author.name : "otra persona del equipo";
 }
 
 /**

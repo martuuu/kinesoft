@@ -90,7 +90,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { createBooking, createBookingsBatch } from "@/lib/bookings";
 import { createPatient, setPatientDefaultCopago } from "@/lib/patients";
-import { bookingFieldAccess } from "@/lib/booking-field-access";
+import { bookingFieldAccess, bookingPractitionerVisibleFor } from "@/lib/booking-field-access";
 import { capabilitySet } from "@/lib/agenda-client-state";
 import { classifyBookingInstant } from "@/lib/availability-actions";
 import { isoToARLocalInput, localToARIso, toARDateKey } from "@/lib/datetime-ar";
@@ -206,6 +206,8 @@ const NO_SERVICE_DURATION_PLACEHOLDER = 45;
 
 /** Espera antes de preguntar la regla profesional × servicio (duración/habilitado). */
 const RULE_PROBE_DEBOUNCE_MS = 200;
+/** El alta no carga el scope clínico: los AUTHOR/CUSTODY los resuelve el server (C-HCR9); acá solo «es mío». */
+const NO_SHARED_AUTHORS: ReadonlySet<string> = new Set();
 
 /** CF5-M: `key` de `useSaveAction` del submit del alta (los avisos usan `prompt:<acción>`, `PROMPT_BUSY_KEYS`). */
 const CREATE_KEY = "create";
@@ -545,10 +547,18 @@ export function BookingModal({
     () => servicesHintViewer(capabilities, viewerPractitionerId),
     [capabilities, viewerPractitionerId]
   );
+  // BC2 (C-HCR9, [HCR-UAG4]): con paciente, el texto del turno es HC del PROFESIONAL DEL TURNO. En el alta solo se
+  // ofrece si el elegido es el propio (el server acepta también al custodio y descarta el resto; con otro profesional
+  // autocompleta con el resumen de ESE profesional, [HCR-D1]). Sin profesional propio (Titular sin agenda), nunca.
   const fieldAccess = bookingFieldAccess({
     clinical: hasClinical,
     access: "full",
     hasPatient: isGuest || !!selectedPatient,
+    bookingPractitionerVisible: bookingPractitionerVisibleFor({
+      actorPractitionerId: viewerPractitionerId ?? null,
+      bookingPractitionerId: practitionerId || null,
+      sharedAuthorIds: NO_SHARED_AUTHORS,
+    }),
   });
   const insurerForSlots = isGuest && newCoverage.startsWith("ins:") ? newCoverage.slice(4) : null;
   const practitionerLabels = useMemo(
@@ -843,7 +853,7 @@ export function BookingModal({
         durationMin: durationOverride,
         durationEdited: durationOverride !== null,
         // Mini-diagnóstico opcional. Vacío → undefined, y el server toma
-        // el diagnóstico del paciente (alta simple y batch). Un campo oculto
+        // el diagnóstico (resumen) del profesional del turno (alta simple y batch, C-HCR9). Un campo oculto
         // (P0-S07u, `fieldAccess`) no está en el FormData → "" → no viaja.
         title: String(formData.get("title") ?? ""),
         description: String(formData.get("description") ?? ""),
@@ -1108,7 +1118,7 @@ export function BookingModal({
           />
 
           {/* G6 (VX0-b): «Detalles» colapsable al final. Son opcionales (el server completa título y descripción con
-              el diagnóstico del paciente si quedan vacíos) y ocupaban el primer pliegue entre Paciente y Fecha. Un
+              el diagnóstico del profesional del turno si quedan vacíos, C-HCR9) y ocupaban el primer pliegue entre Paciente y Fecha. Un
               `<details>` cerrado sigue enviando sus campos con el form; ninguno es `required`. Placeholders
               distintos: antes título y descripción repetían el mismo texto. */}
           {(fieldAccess.title === "rw" || fieldAccess.description === "rw" || fieldAccess.notes === "rw") && (
@@ -1121,7 +1131,7 @@ export function BookingModal({
                   <FormField
                     label={hasDiagnostico ? "Título (diagnóstico)" : "Motivo de consulta"}
                     name="title"
-                    placeholder={hasDiagnostico ? "Vacío = el diagnóstico del paciente" : "Opcional"}
+                    placeholder={hasDiagnostico ? "Vacío = tu diagnóstico del paciente" : "Opcional"}
                   />
                 )}
                 {fieldAccess.description === "rw" && (
@@ -1129,7 +1139,7 @@ export function BookingModal({
                     as="textarea"
                     label={hasDiagnostico ? "Descripción (diagnóstico)" : "Detalle"}
                     name="description"
-                    placeholder={hasDiagnostico ? "Vacío = la descripción del diagnóstico del paciente" : "Opcional"}
+                    placeholder={hasDiagnostico ? "Vacío = la descripción de tu diagnóstico" : "Opcional"}
                   />
                 )}
                 {fieldAccess.notes === "rw" && <FormField as="textarea" label="Notas" name="notes" />}

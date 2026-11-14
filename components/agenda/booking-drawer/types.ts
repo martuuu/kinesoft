@@ -58,7 +58,10 @@ export type DrawerBooking = {
   roomId?: string | null;
   isTelemedicine?: boolean;
   telemedicineUrl?: string | null;
-  /** Sin `clinical.read` o sin full: title/description/notas llegan null a propósito. */
+  /**
+   * El server no manda el texto (title/description/notas en null a propósito): sin `clinical.read`, sin `full` o, con
+   * paciente, un turno de otro profesional que no le compartió su historia clínica a quien mira (BC2, C-HCR9).
+   */
   clinicalHidden?: boolean;
   /**
    * P0-S07u (E1): permisos de la fila calculados en el server (S07sb,
@@ -130,10 +133,17 @@ export type BookingDrawerAccess = {
  *   `copagoCollectView` (billing-rows.tsx) con `canCollectCopago` (T3d-1r).
  *
  * Fallback sin los campos del server (proyección completa, o antes de S07sb):
- * operar solo con `full` o guest; clínico con `canWriteClinical`, contando el
- * guest como `full` (igual que `hasFullAccess(actor, null)` en el server) y
- * nunca si la fila dice `clinicalHidden`. Es decir, falla cerrado: sin
- * `agenda.operateAll` en el fallback la Secretaria sigue en solo lectura.
+ * operar solo con `full` o guest; clínico SOLO en un guest con `canWriteClinical`
+ * (contado como `full`, igual que `hasFullAccess(actor, null)` en el server) y
+ * nunca si la fila dice `clinicalHidden`. Con paciente, sin `clinicalWritable`
+ * del server no se escribe (BC2, C-HCR9: `full` ya no es HC). Es decir, falla
+ * cerrado: sin `agenda.operateAll` en el fallback la Secretaria sigue en solo
+ * lectura.
+ *
+ * BC2: `clinicalHidden` (LEER) y `clinicalWritable` (ESCRIBIR) pueden diferir:
+ * con el atajo AUTHOR del profesional del turno la fila llega con el texto y
+ * `clinicalWritable: false` → las filas del drawer lo muestran (solo lectura) y
+ * el form Editar no tiene esos campos (HCR-R-AG-H1).
  */
 const NO_CAPS: ReadonlySet<Capability> = new Set();
 
@@ -149,8 +159,11 @@ export function bookingDrawerAccess(
   // Fallback sin `agenda.operateAll` a propósito (falla cerrado): solo el
   // server sabe si el operateAll aplica a esta fila.
   const canOperate = booking.canOperate ?? canOperateBooking(NO_CAPS, access);
+  // BC2 (C-HCR9, [HCR-UAG1]): con paciente el texto es HC del PROFESIONAL DEL TURNO y `full` es DATOS (C-HCR1), así que
+  // `canWriteClinical(caps, "full")` abriría el texto de un turno ajeno: sin `clinicalWritable` del server, cerrado. El
+  // guest no es HC (título/descripción del staff con `clinical.read`, igual que `bookingFieldAccess`): queda el fallback.
   const clinicalWritable =
-    booking.clinicalWritable ?? (!booking.clinicalHidden && canWriteClinical(caps, access));
+    booking.clinicalWritable ?? (isGuest && !booking.clinicalHidden && canWriteClinical(caps, access));
   return {
     canOperate,
     clinicalWritable,

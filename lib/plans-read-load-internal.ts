@@ -43,7 +43,9 @@ export const PLAN_READ_SELECT = {
   archivedAt: true,
   createdAt: true,
   updatedAt: true,
-  patient: { select: { firstName: true, lastName: true } },
+  // BC2 W3 (U-PLAN): `assignedPractitionerId` = responsable de un plan legacy (`planClinicalFor`); columna de la misma
+  // fila (+0 sentencias) y el portal no la proyecta.
+  patient: { select: { firstName: true, lastName: true, assignedPractitionerId: true } },
   practitioner: { select: { user: { select: { fullName: true, email: true } } } },
   service: { select: { name: true } },
   // Todos los turnos del plan, en cualquier estado: el saldo (P7) cuenta los

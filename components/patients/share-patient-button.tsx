@@ -1,241 +1,86 @@
 "use client";
 
 /**
- * Inline "Compartir" popover for the patient hero. Lists the
- * practitioners of the consultorio (except the current owner), with
- * checkboxes pre-checked for those already shared into the HC. Submits
- * the diff via `setPatientShares` server action.
+ * BC2 W3 · U-PAT · «Compartir mi historia clínica con…» del hero del paciente (atajo AUTHOR, decisión 8 de Martin:
+ * lo cargado y lo que venga de QUIEN COMPARTE sobre este paciente; C-HCR5).
  *
- * Visible to the patient's owner and to OWNER/ADMIN. PRACTITIONER who
- * is neither sees nothing (the basic view doesn't include this button).
+ * Antes (Sprint 16 → FC-UI-D8) era «Compartir con un profesional»: el a cargo o un rol con `tenant.sensitive` abría TODA
+ * la HC del paciente (`PatientShare`). Desde M32 cada autor comparte lo SUYO, así que:
+ *  - el botón lo ve solo quien lee HC y atiende (`canShareMyHc`); los no clínicos tienen el hero administrativo y nunca
+ *    llegan acá (C-HCR10);
+ *  - del picker sale quien mira (no el a cargo): el a cargo puede no ver mi HC.
+ *
+ * Bundle: este archivo entra ESTÁTICO al first load de `/pacientes/[id]` (≈179 de 180 kB). Acá queda solo el botón;
+ * el panel (con `useSaveAction`, `useConfirm`, las actions de K-GRANT y su zod) baja con `next/dynamic` al primer click
+ * y se precarga en hover/foco (`[CF5-P4]` vigila que el hook del guardado no entre estático).
  */
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
-import { IconCheck, IconX } from "@/components/ui/icons";
-import {
-  setPatientShares,
-  getPatientShareList,
-} from "@/lib/patients";
+import { SHARE_MY_HC_COPY, canShareMyHc, hasOtherPractitioners } from "./share-patient-logic";
 
 import heroStyles from "./profile/hero.module.css";
+
+const loadPanel = () => import("./share-patient-panel");
+function preloadPanel() {
+  void loadPanel().catch(() => {});
+}
+const SharePatientPanel = dynamic(() => loadPanel().then((m) => m.SharePatientPanel), {
+  ssr: false,
+  loading: () => null,
+});
+
 type PractitionerOption = { id: string; name: string };
 
 export function SharePatientButton({
   patientId,
-  ownerPractitionerId,
+  viewerPractitionerId,
+  capabilities,
   practitioners,
 }: {
   patientId: string;
-  /** The patient's `assignedPractitionerId` — excluded from the picker. */
-  ownerPractitionerId: string | null;
-  /** Every practitioner in the tenant (the popover filters out the owner). */
-  practitioners: PractitionerOption[];
+  /** `actor.practitionerId`: el autor de lo que se comparte (y el que sale del picker). */
+  viewerPractitionerId: string | null;
+  /** Capabilities del MIEMBRO (las del hero): sin `clinical.read` no hay HC propia que compartir. */
+  capabilities: readonly string[];
+  /** Profesionales del consultorio: sin otro que quien mira, no hay con quién compartir (no se pinta). */
+  practitioners: readonly PractitionerOption[];
 }) {
   const [open, setOpen] = useState(false);
-  const [pending, start] = useTransition();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [initialised, setInitialised] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  // Al cerrar con Escape o «Cerrar» el foco vuelve al botón (`Button` no reenvía `ref`: se busca adentro); con un click
+  // afuera no, el foco es de lo que se clickeó.
+  const close = useCallback((opts?: { restoreFocus?: boolean }) => {
+    setOpen(false);
+    if (opts?.restoreFocus !== false) wrapRef.current?.querySelector<HTMLButtonElement>("button[aria-haspopup]")?.focus();
+  }, []);
 
-  // Lazy-load the current share set the first time the popover opens.
-  useEffect(() => {
-    if (open && !initialised) {
-      getPatientShareList(patientId).then((ids) => {
-        setSelected(new Set(ids));
-        setInitialised(true);
-      });
-    }
-  }, [open, initialised, patientId]);
-
-  // Close on outside click + Escape.
-  useEffect(() => {
-    if (!open) return;
-    const handleClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", handleClick);
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      document.removeEventListener("mousedown", handleClick);
-      document.removeEventListener("keydown", handleKey);
-    };
-  }, [open]);
-
-  const toggle = (id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-    setSaved(false);
-  };
-
-  const save = () => {
-    setError(null);
-    setSaved(false);
-    // CF5-P: try/catch explícito y NO `useSaveAction`: este botón entra estático al first load de `/pacientes/[id]`
-    // (178,9 de 180 kB) y el hook arrastra el step-up y la red. Un throw (red caída) ya no tira «Algo salió mal» sobre
-    // el perfil: queda el error en el panel. El éxito ya se ve en el panel («Guardado ✓», editor en línea: sin toast).
-    start(async () => {
-      try {
-        const r = await setPatientShares({
-          patientId,
-          practitionerIds: Array.from(selected),
-        });
-        if (!r.ok) {
-          setError(r.error);
-          return;
-        }
-        setSaved(true);
-        // Auto-close after a moment so the user sees the confirmation.
-        setTimeout(() => setOpen(false), 800);
-      } catch (e) {
-        console.error("setPatientShares failed", e);
-        setError("No pudimos conectar. Revisá la conexión y probá de nuevo.");
-      }
-    });
-  };
-
-  const shareablePractitioners = practitioners.filter(
-    (p) => p.id !== ownerPractitionerId
-  );
-
-  if (shareablePractitioners.length === 0) {
-    // Solo consultorio — no one else to share with.
+  if (!canShareMyHc(capabilities, viewerPractitionerId) || !hasOtherPractitioners(practitioners, viewerPractitionerId)) {
     return null;
   }
 
   return (
-    <div ref={ref} style={{ position: "relative" }}>
+    <div ref={wrapRef} style={{ position: "relative" }}>
       <Button
         variant="ghost"
         onClick={() => setOpen((v) => !v)}
+        onPointerEnter={preloadPanel}
+        onFocus={preloadPanel}
         aria-expanded={open}
+        aria-haspopup="dialog"
         className={heroStyles.action}
         style={{ fontSize: 12.5 }}
       >
-        {/* FC-UI-D8 (§24.2 #14): «Compartir» a secas choca con «Compartir con el paciente» de la ficha. */}
-        Compartir con un profesional
+        {/* FC-UI-D8: nunca «Compartir» a secas (choca con «Compartir con el paciente» de la ficha). */}
+        {SHARE_MY_HC_COPY.trigger}
       </Button>
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Compartir con un profesional"
-          style={{
-            position: "absolute",
-            top: "calc(100% + 6px)",
-            right: 0,
-            minWidth: 280,
-            background: "rgba(255,255,255,0.98)",
-            backdropFilter: "blur(8px)",
-            border: "1px solid rgba(15,30,51,0.1)",
-            borderRadius: 14,
-            boxShadow: "0 20px 40px -12px rgba(15,30,51,0.18)",
-            padding: 14,
-            zIndex: 50,
-          }}
-        >
-          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--navy-300)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>
-            Compartir con
-          </div>
-          <p style={{ fontSize: 11.5, color: "var(--navy-500)", margin: "0 0 12px", lineHeight: 1.4 }}>
-            Los profesionales marcados podrán ver la historia clínica completa
-            mientras esté activo el permiso.
-          </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 220, overflow: "auto" }}>
-            {!initialised ? (
-              <div style={{ fontSize: 12, color: "var(--navy-300)", padding: "8px 4px" }}>Cargando…</div>
-            ) : (
-              shareablePractitioners.map((p) => {
-                const on = selected.has(p.id);
-                return (
-                  <label
-                    key={p.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      padding: "8px 6px",
-                      borderRadius: 8,
-                      cursor: "pointer",
-                      background: on ? "rgba(200,245,100,0.15)" : "transparent",
-                    }}
-                  >
-                    <span
-                      aria-hidden
-                      style={{
-                        width: 18,
-                        height: 18,
-                        borderRadius: 6,
-                        border: on ? "none" : "1.5px solid rgba(15,30,51,0.2)",
-                        background: on ? "var(--sky-700)" : "transparent",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        color: "#fff",
-                        flexShrink: 0,
-                      }}
-                    >
-                      {on && <IconCheck size={12} stroke={3} />}
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      onChange={() => toggle(p.id)}
-                      style={{ display: "none" }}
-                    />
-                    <span style={{ fontSize: 13, color: "var(--navy-900)" }}>{p.name}</span>
-                  </label>
-                );
-              })
-            )}
-          </div>
-          {error && (
-            <div style={{ marginTop: 10, padding: 8, borderRadius: 8, background: "var(--danger-bg)", color: "var(--danger-fg)", fontSize: 11.5 }}>
-              {error}
-            </div>
-          )}
-          {saved && (
-            <div style={{ marginTop: 10, padding: 8, borderRadius: 8, background: "rgba(200,245,100,0.2)", color: "var(--navy-900)", fontSize: 11.5, display: "flex", alignItems: "center", gap: 6 }}>
-              <IconCheck size={12} stroke={3} /> Permisos actualizados
-            </div>
-          )}
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 12 }}>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              disabled={pending}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "var(--navy-500)",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-                padding: "8px 4px",
-              }}
-            >
-              <IconX size={11} /> Cancelar
-            </button>
-            <Button
-              type="button"
-              variant="primary"
-              onClick={save}
-              disabled={pending || !initialised}
-              busy={pending}
-              busyText="Guardando…"
-              style={{ fontSize: 12, padding: "8px 14px" }}
-            >
-              Guardar
-            </Button>
-          </div>
-        </div>
+      {open && viewerPractitionerId && (
+        <SharePatientPanel
+          patientId={patientId}
+          viewerPractitionerId={viewerPractitionerId}
+          anchorRef={wrapRef}
+          onClose={close}
+        />
       )}
     </div>
   );

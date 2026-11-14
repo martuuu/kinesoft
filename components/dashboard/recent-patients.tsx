@@ -130,8 +130,10 @@ function RecentRow({ p }: { p: DashboardData["recent"][number] }) {
           </div>
           <div className={styles.ellipsis} style={{ fontSize: 11.5, color: "var(--navy-500)" }}>
             {/* T3c-1b (§23.5): el diagnóstico es HC → solo `=== "full"` (una fila que no sea full nunca lo muestra,
-                aunque el DTO crezca a `admin`). */}
-            {p.access === "full" ? p.cond || "Sin diagnóstico cargado" : "Acceso básico"}
+                aunque el DTO crezca a `admin`). BC2 (HCR-R-DASH-H2, [HCR-UAG5]): `full` es DATOS y `cond` llega ""
+                también cuando el diagnóstico es de otro profesional que no te lo compartió: «Sin diagnóstico cargado»
+                afirmaba algo falso; «Sin diagnóstico» no delata ni niega nada ajeno. */}
+            {p.access === "full" ? p.cond || "Sin diagnóstico" : "Acceso básico"}
           </div>
         </div>
         {p.access === "full" && (

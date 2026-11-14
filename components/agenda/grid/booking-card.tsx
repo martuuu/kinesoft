@@ -198,7 +198,10 @@ export function PlanMarks({ b, size = "xs" }: { b: BookingDTO; size?: "xs" | "sm
  * (`isOverbooked`), recepción ("En sala 12′" / "Llamado" (SV09) / "En atención") y telemedicina
  * (ícono de cámara con `aria-label`). Planes (S19a): chip `Kine · 3/10` y
  * "Fuera de plan" (`bookingPlanMarks`, arriba). Con `clinicalHidden` (sin
- * `clinical.read`) no se muestra título/descripción aunque viniera algo.
+ * `clinical.read`, o un turno de otro profesional que no te compartió su
+ * historia clínica: BC2, C-HCR9) no se muestra título/descripción aunque
+ * viniera algo, y no hay marca de «oculto»: la tarjeta se ve como un turno sin
+ * detalle.
  */
 /**
  * Ids de los turnos que cambiaron por otra sesión hace menos de `FLASH_MS`
@@ -339,8 +342,8 @@ export function BookingCard({
   const dimmed = hl === "dimmed";
   // Card subtitle: the mini-diagnosis (title), falling back to the longer
   // description — whichever the kine filled. Never the service name.
-  // Sin `clinical.read` el server ya manda null; el gate se repite acá para que
-  // un DTO de otra proyección nunca filtre contenido clínico a la Secretaria.
+  // Sin `clinical.read` (o, BC2, con un turno ajeno no compartido) el server ya manda null; el gate se repite acá
+  // para que un DTO de otra proyección nunca filtre contenido clínico.
   const cardLabel = b.clinicalHidden ? null : b.title || b.description;
   // Planes (S19a): chip en la primera línea (junto al paciente) y "Fuera de
   // plan" en la segunda, con los otros badges de texto.

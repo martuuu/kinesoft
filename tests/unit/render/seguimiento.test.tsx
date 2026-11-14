@@ -278,6 +278,8 @@ function detail(over: Record<string, unknown> = {}, program: Record<string, unkn
     updatedAt: new Date("2026-10-01T12:00:00.000Z"),
     ordinal: 3,
     totalLive: 10,
+    // BC2 (C-HCR6): `getSessionDetail` trae qué de lo clínico ve y escribe quien mira; acá, el equipo del plan.
+    clinical: { visible: true, writable: true, pendingConfirmation: false, canConfirm: false },
     exercises: [],
     program: {
       id: "prog1",

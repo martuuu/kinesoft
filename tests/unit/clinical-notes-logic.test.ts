@@ -389,6 +389,7 @@ function session(id: string, completedH: number, bookingId: string | null = null
     bookingId,
     notes: null,
     rpe: null,
+    pendingConfirmation: false, // BC2 W3 (INT-W3): campo nuevo del DTO
     exercisesDone: 3,
     exercisesTotal: 4,
   };

@@ -5,6 +5,15 @@
  * loads on tab open via `listPatientFiles`. Re-fetches on every
  * successful mutation (controlled by a `bump` counter so the effect
  * dep array re-fires).
+ *
+ * BC2 W3 · U-FILE (HC por registro, ADR-046; bc-design-hcr C-HCR2/C-HCR5/D-HCR-7). Un archivo es de su AUTOR: la lista
+ * ya llega filtrada por el resolver del server (lo que no se ve no viaja). Acá solo se pinta:
+ *   - quién lo cargó («Cargado por vos» / «Cargado por <nombre>»);
+ *   - el autor (o su custodio) = `canDelete` elige «Solo yo» / «Compartida con…» por archivo, y solo él lo borra;
+ *   - un archivo compartido no se borra (FK RESTRICT): no se ofrece «Eliminar»; si igual llega al server (otra pestaña,
+ *     un grant ya revocado), la copy «Se compartió: queda en la HC.» sale tal cual en el toast de error;
+ *   - quien no escribe historia clínica (Secretaria, Facturación, Titular sin agenda) no ve «Subir archivo».
+ * La pestaña ya es un chunk diferido del perfil (`TAB_LOADERS.archivos`): nada de esto pesa en el first load.
  */
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { Card } from "@/components/ui/card";
@@ -23,6 +32,14 @@ import {
   uploadPatientFile,
 } from "@/lib/files";
 import type { PatientFileRow } from "@/lib/files-types";
+import type { ClinicalGrantDTO } from "@/lib/clinical-grants-types";
+// U-VIS (W3): el panel «Solo yo» / «Compartida con…» es el mismo de las fichas; va lazy (no pesa hasta que hay un archivo
+// propio en pantalla) y los grants se leen UNA vez por pestaña con su hook.
+import { LazyClinicalRecordSharePanel, LazyClinicalVisibilitySelector } from "@/components/clinical-share/lazy";
+import { usePatientClinicalGrants } from "@/components/clinical-share/use-patient-clinical-grants";
+import { PRIVATE_VISIBILITY, visibilityGranteeIds } from "@/components/clinical-share/logic";
+import type { ClinicalVisibilityValue } from "@/components/clinical-share/types";
+import { shareClinicalRecord } from "@/lib/clinical-grants";
 import type { PatientFileCategory } from "@prisma/client";
 import {
   UPLOAD_COPY,
@@ -57,9 +74,49 @@ const FILE_CATEGORIES: { value: string; label: string }[] = [
   { value: "OTHER", label: "Otro" },
 ];
 
+/**
+ * Fila tal como la pinta la UI = `PatientFileRow` (INT-W3: `listPatientFiles` ya manda `authorPractitionerId`,
+ * `authorName`, `mine` y `shared` en la misma sentencia). Se deja el alias para no tocar a los consumidores.
+ */
+type FileRowView = PatientFileRow;
+
+export const FILE_SHARE_COPY = {
+  sharedWithMe: "Compartido con vos",
+  uploadShared: "Archivo subido y compartido. Ya no se puede eliminar: queda en la historia clínica.",
+  uploadShareErrorTitle: "El archivo se subió, pero no pudimos compartirlo",
+  empty: "Sin archivos tuyos ni compartidos con vos.",
+} as const;
+
+/** Línea de autor de la fila; `null` si el server todavía no manda el dato. */
+export function fileAuthorLabel(row: Partial<Pick<FileRowView, "mine" | "authorName">>): string | null {
+  if (row.mine === true) return "Cargado por vos";
+  return row.authorName ? `Cargado por ${row.authorName}` : null;
+}
+
+/** Grants FILE vivos (los que quien mira puede revocar) agrupados por archivo. AUTHOR/NOTE/PLAN no son «por archivo». */
+export function fileGrantsByFile(grants: readonly ClinicalGrantDTO[]): Map<string, ClinicalGrantDTO[]> {
+  const m = new Map<string, ClinicalGrantDTO[]>();
+  for (const g of grants) {
+    if (g.scope !== "FILE" || !g.fileId) continue;
+    const list = m.get(g.fileId);
+    if (list) list.push(g);
+    else m.set(g.fileId, [g]);
+  }
+  return m;
+}
+
+/** «Eliminar» solo para el autor o su custodio y si no se compartió (D-HCR-7). El server es la barrera igual. */
+export function canOfferFileDelete(
+  row: Pick<FileRowView, "id" | "canDelete"> & Partial<Pick<FileRowView, "shared">>,
+  sharedIds: ReadonlySet<string>
+): boolean {
+  return row.canDelete && row.shared !== true && !sharedIds.has(row.id);
+}
+
 export function ArchivosView({
   patientId,
   readOnly = false,
+  canUpload = false,
 }: {
   patientId: string;
   /**
@@ -69,8 +126,14 @@ export function ArchivosView({
    * que el default es editable, igual que `TurnosView`.
    */
   readOnly?: boolean;
+  /**
+   * BC2 (C-HCR10): solo quien escribe HC propia sube (el server exige `full` + profesional, `clinicalWriteError`). Falla
+   * cerrado: sin el prop, la Secretaria / Facturación / el Titular sin agenda no ven un botón que el server rechaza.
+   */
+  canUpload?: boolean;
 }) {
-  const [files, setFiles] = useState<PatientFileRow[]>([]);
+  const showUpload = !readOnly && canUpload;
+  const [files, setFiles] = useState<FileRowView[]>([]);
   const [loading, setLoading] = useState(true);
   const [listFailed, setListFailed] = useState(false);
   // Solo la descarga (una lectura que abre una pestaña) sigue en una transition; el borrado va por `useSaveAction`.
@@ -107,6 +170,24 @@ export function ArchivosView({
   }, [patientId, bump]);
 
   const refresh = () => setBump((b) => b + 1);
+
+  // ── «Solo yo» / «Compartida con…» (C-HCR5) ──────────────────────────────────────────────────────────────────────
+  // Una sola lectura por pestaña y solo si hay archivos propios (los ajenos no tienen panel): `listPatientClinicalGrants`
+  // devuelve los grants vivos que quien mira puede revocar + los destinatarios (solo ids y nombres de profesionales).
+  // Con «Subir archivo» a la vista también: el selector «Solo yo» / «Compartida con…» del alta necesita los destinatarios.
+  const anyOwn = !readOnly && files.some((f) => f.canDelete);
+  const grantsState = usePatientClinicalGrants(anyOwn || showUpload ? patientId : null);
+  // Decisión 8: todo archivo nuevo arranca «Solo yo».
+  const [visibility, setVisibility] = useState<ClinicalVisibilityValue>(PRIVATE_VISIBILITY);
+  const byFile = fileGrantsByFile(grantsState.view?.grants ?? []);
+  // Archivos que se compartieron (o se dejaron de compartir) en esta visita: el grant revocado igual frena el borrado
+  // (FK RESTRICT, D-HCR-7), así que «Eliminar» no vuelve aunque ya no quede nadie vivo.
+  const [sharedHere, setSharedHere] = useState<ReadonlySet<string>>(() => new Set());
+  const sharedIds = new Set<string>([...sharedHere, ...byFile.keys()]);
+  const onShareChanged = (fileId: string) => {
+    setSharedHere((s) => new Set([...s, fileId]));
+    grantsState.reload();
+  };
 
   // Subida en curso: `null` = no hay. Va fuera de `useTransition` para que la barra se actualice en cada evento de
   // progreso (dentro de una transición React difiere los renders y la barra saltaba de 0 a 100).
@@ -168,7 +249,21 @@ export function ArchivosView({
       formRef.current?.reset();
       setChosen(null);
       setUpload(null);
-      toast.success(UPLOAD_COPY.uploaded);
+      // «Compartida con…» al subir: el archivo ya existe (es del autor, «Solo yo»); se comparte DESPUÉS del alta con su id.
+      // Si compartir falla, el archivo queda subido y «Solo yo»: el toast lo dice y se puede compartir desde la fila.
+      const grantees = visibilityGranteeIds(visibility);
+      setVisibility(PRIVATE_VISIBILITY);
+      if (grantees.length > 0) {
+        await save.run(() => shareClinicalRecord({ kind: "FILE", recordId: outcome.id, granteePractitionerIds: grantees }), {
+          key: `share:${outcome.id}`,
+          success: FILE_SHARE_COPY.uploadShared,
+          errorTitle: FILE_SHARE_COPY.uploadShareErrorTitle,
+        });
+        setSharedHere((s) => new Set([...s, outcome.id]));
+        grantsState.reload();
+      } else {
+        toast.success(UPLOAD_COPY.uploaded);
+      }
       refresh();
       return;
     }
@@ -230,8 +325,8 @@ export function ArchivosView({
 
   return (
     // MB-1d: grilla por clase (< 768 una columna; ver archivos-view.module.css).
-    <div className={`${styles.layout} ${readOnly ? styles.layoutReadOnly : ""}`}>
-      {!readOnly && (
+    <div className={`${styles.layout} ${showUpload ? "" : styles.layoutReadOnly}`}>
+      {showUpload && (
       <Card glass style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
         <div className="k-display" style={{ fontSize: 14, fontWeight: 700 }}>
           Subir archivo
@@ -306,6 +401,17 @@ export function ArchivosView({
               }}
             />
           </label>
+          {grantsState.view && grantsState.view.recipients.length > 0 && (
+            <LazyClinicalVisibilitySelector
+              value={visibility}
+              onChange={setVisibility}
+              recipients={grantsState.view.recipients}
+              authorPractitionerId={null}
+              subject="FILE"
+              disabled={uploading}
+              idPrefix="archivo-subir"
+            />
+          )}
           {upload && upload.phase !== "done" && (
             <UploadProgress state={upload} />
           )}
@@ -367,6 +473,12 @@ export function ArchivosView({
           <span>Subido</span>
           <span style={{ textAlign: "right" }}>{readOnly ? "" : "Acción"}</span>
         </div>
+        {grantsState.status === "error" && (
+          // Sin los permisos no se puede pintar «Solo yo» / «Compartida con…» sin mentir: se avisa y la lista sigue.
+          <div role="alert" style={{ padding: "8px 18px", fontSize: 11.5, color: "var(--danger-fg)" }}>
+            {grantsState.error}
+          </div>
+        )}
         {loading ? (
           <div role="status" style={{ padding: 24, color: "var(--navy-500)", textAlign: "center", fontSize: 13 }}>
             Cargando archivos…
@@ -380,12 +492,14 @@ export function ArchivosView({
           </div>
         ) : files.length === 0 ? (
           <div style={{ padding: 24, color: "var(--navy-500)", textAlign: "center", fontSize: 13 }}>
-            Sin archivos cargados.
+            {FILE_SHARE_COPY.empty}
           </div>
         ) : (
-          files.map((f) => (
+          files.map((f) => {
+            const author = fileAuthorLabel(f);
+            return (
+            <div key={f.id}>
             <div
-              key={f.id}
               style={{
                 padding: "12px 18px",
                 display: "grid",
@@ -401,6 +515,13 @@ export function ArchivosView({
                 {f.description && (
                   <div style={{ fontSize: 11, color: "var(--navy-500)" }}>{f.description}</div>
                 )}
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 4 }}>
+                  {author && <span style={{ fontSize: 11, color: "var(--navy-500)" }}>{author}</span>}
+                  {!readOnly && !f.canDelete && (
+                    // Visible sin ser autor ni custodio = lo ve por un grant (atajo o «Compartida con…»): solo lectura.
+                    <span className={styles.chip}>{FILE_SHARE_COPY.sharedWithMe}</span>
+                  )}
+                </div>
               </div>
               <span style={{ fontSize: 11.5, color: "var(--navy-500)" }}>
                 {FILE_CATEGORIES.find((c) => c.value === f.category)?.label ?? f.category}
@@ -431,7 +552,7 @@ export function ArchivosView({
                     Descargar
                   </button>
                 )}
-                {!readOnly && (
+                {!readOnly && canOfferFileDelete(f, sharedIds) && (
                   <FileDeleteButton
                     name={f.name}
                     deleting={deletingId === f.id}
@@ -441,7 +562,22 @@ export function ArchivosView({
                 )}
               </div>
             </div>
-          ))
+            {!readOnly && f.canDelete && grantsState.view && (
+              <div className={styles.sharePanel}>
+                <LazyClinicalRecordSharePanel
+                  kind="FILE"
+                  recordId={f.id}
+                  recordLabel={f.name}
+                  authorPractitionerId={f.authorPractitionerId ?? null}
+                  view={grantsState.view}
+                  canShare
+                  onChanged={() => onShareChanged(f.id)}
+                />
+              </div>
+            )}
+            </div>
+            );
+          })
         )}
         </div>
         </div>

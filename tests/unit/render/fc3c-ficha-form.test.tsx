@@ -5,6 +5,12 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
+// BC2 W3 (U-FICHA): «Quién la ve» del form lee/comparte con las actions de permisos de HC (red).
+vi.mock("@/lib/clinical-grants", () => ({
+  listPatientClinicalGrants: async () => ({ ok: true, data: { grants: [], recipients: [] } }),
+  shareClinicalRecord: async () => ({ ok: false, error: "x" }),
+  revokeClinicalGrant: async () => ({ ok: false, error: "x" }),
+}));
 vi.mock("@/lib/clinical-notes", () => ({
   createClinicalNote: async () => ({ ok: false, error: "x" }),
   editClinicalNote: async () => ({ ok: false, error: "x" }),

@@ -82,6 +82,8 @@ const detail = (over: Partial<SessionDTO> = {}): SessionDTO =>
     index: 2,
     ordinal: 3,
     totalLive: 10,
+    // BC2 (C-HCR6): `getSessionDetail` trae qué de lo clínico ve y escribe quien mira; acá, el equipo del plan.
+    clinical: { visible: true, writable: true, pendingConfirmation: false, canConfirm: false },
     title: null,
     scheduledFor: new Date("2026-10-06T12:00:00.000Z"),
     completedAt: null,

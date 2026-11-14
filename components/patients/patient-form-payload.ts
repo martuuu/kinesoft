@@ -10,14 +10,55 @@
  */
 
 import type { PatientSex } from "@/lib/patient-sex";
+import { CLINICAL_SUMMARY_MAX } from "@/lib/patient-clinical-summary-types";
 
 /** Lo único que se lee del form: `FormData` en el navegador, un objeto simple en el test. */
 export type FormLike = { get(name: string): FormDataEntryValue | null };
 
 export type PatientFormMode = "full" | "admin";
 
-/** Claves clínicas del paciente: nunca salen en modo `admin` (mismo set que `PATIENT_CLINICAL_KEYS` del server). */
+/**
+ * Claves clínicas del paciente: nunca salen en modo `admin` (mismo set que `PATIENT_CLINICAL_KEYS` del server).
+ *
+ * BC2 · U-PAT (M32, decisión 1 de Martin): en modo `full` estas tres claves son «Mi diagnóstico» y «Mis notas
+ * generales» de QUIEN GUARDA: `createPatient` / `updatePatient` las escriben en SU `PatientClinicalSummary` (autor = el
+ * profesional del que guarda; nunca `Patient.notes/diagnosis*`, congeladas, ni el resumen de otro autor). Por eso el
+ * formulario las manda siempre las tres (vaciar = borrar lo propio; sin resumen previo, vaciar no crea una fila) y el
+ * valor inicial de «Editar paciente» es el resumen propio que trae el core `full`, nunca el de otro profesional.
+ */
 export const CLINICAL_FORM_KEYS = ["notes", "diagnosisTitle", "diagnosisNote"] as const;
+
+/**
+ * BC2 · U-PAT · rótulos de los campos clínicos de «Nuevo paciente» y «Editar paciente» (modo `full`): son el resumen
+ * PROPIO de quien guarda. El autocompletado del turno (C-HCR9) usa solo el resumen del profesional DEL TURNO.
+ */
+export const PATIENT_SUMMARY_FORM_COPY = {
+  diagnosisKine: "Mi diagnóstico (opcional)",
+  diagnosisGeneral: "Mi motivo de consulta (opcional)",
+  notes: "Mis notas generales",
+  privacy: "Es parte de tu historia clínica: lo ven vos y quien la reciba cuando la compartas.",
+  autofillHint: "Autocompleta el título y la descripción de tus turnos nuevos con este paciente.",
+} as const;
+
+/** Copy de los topes del resumen propio (= CHECK `PatientClinicalSummary_text_check` de M32, PA-5). */
+export const CLINICAL_SUMMARY_TOO_LONG = `Tu diagnóstico o tus notas son muy largos: hasta ${CLINICAL_SUMMARY_MAX.diagnosisTitle} caracteres el título, ${CLINICAL_SUMMARY_MAX.diagnosisNote} la descripción y ${CLINICAL_SUMMARY_MAX.notes} las notas generales.`;
+
+/**
+ * BC2 · U-PAT: el resumen propio topa en 80 / 2000 / 4000 (antes 200 / 4000 sin CHECK, en `Patient`). Se frena en el
+ * cliente con la copy de arriba, antes de mandar: el server rechazaría el pedido ENTERO (zod) y se perdería el resto de
+ * lo editado en un «Datos inválidos». Devuelve los `fieldErrors` por campo (vacío = ok). En modo `admin` no hay campos
+ * clínicos: nunca hay error.
+ */
+export function clinicalSummaryFieldErrors(mode: PatientFormMode, fd: FormLike): Record<string, string[]> {
+  if (mode !== "full") return {};
+  const out: Record<string, string[]> = {};
+  for (const key of CLINICAL_FORM_KEYS) {
+    const max = CLINICAL_SUMMARY_MAX[key];
+    // Sin `trim`: el zod del server (`PatientCreate`/`PatientUpdate`) mide el texto tal cual llega.
+    if (str(fd, key).length > max) out[key] = [`Hasta ${max} caracteres.`];
+  }
+  return out;
+}
 
 const str = (fd: FormLike, k: string) => String(fd.get(k) ?? "");
 

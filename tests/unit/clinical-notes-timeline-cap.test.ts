@@ -102,6 +102,7 @@ describe("[FC-2b] capTimelinePage", () => {
       rpe: null,
       exercisesDone: 0,
       exercisesTotal: 0,
+      pendingConfirmation: false, // BC2 W3 (INT-W3): campo nuevo del DTO
     };
     const page = capTimelinePage({ roots: roots(2, 100), amendments: [], sessions: [s] }, 10, 60_000);
     expect(page.items.map((i) => i.key)).toEqual(["s:s1"]);

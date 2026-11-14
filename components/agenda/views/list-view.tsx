@@ -30,7 +30,9 @@ import styles from "./views.module.css";
  * lleva las iniciales del profesional (canal no cromático). Debajo del
  * paciente: "Sobreturno", recepción ("En sala 12′") y telemedicina, en texto.
  * Junto al nombre (S19a): chip del plan `Kine · 3/10` o "Fuera de plan".
- * Sin `clinical.read` (`clinicalHidden`) no hay subtítulo clínico.
+ * Sin `clinical.read`, o con un turno de otro profesional que no te compartió
+ * su historia clínica (`clinicalHidden`, BC2 C-HCR9), no hay subtítulo clínico
+ * ni marca de «oculto».
  *
  * SR: con `roomById` (el caller lo pasa solo cuando la sala aporta,
  * `showRoomOnCards`) la sala va como texto en una línea propia debajo del

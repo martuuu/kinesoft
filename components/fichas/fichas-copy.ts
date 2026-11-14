@@ -108,7 +108,8 @@ export const QUICK_FICHA_COPY = {
   format: "Dar formato",
   more: "Más datos",
   // El prototipo decía «tipo, título, diagnósticos»; la fecha también va acá (sin turno es la única forma de fecharla).
-  moreHint: "tipo, título, fecha y diagnósticos",
+  // BC2 (U-FICHA): y «Quién la ve» (decisión 8: «Solo yo» por default).
+  moreHint: "tipo, título, fecha, diagnósticos y quién la ve",
 } as const;
 
 /** Diagnósticos (FC-3b). */

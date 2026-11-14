@@ -69,13 +69,14 @@ export type BookingDTO = {
   locationName?: string | null;
   isTelemedicine?: boolean;
   telemedicineUrl?: string | null;
-  /** Sin `clinical.read` o acceso básico: title/description/notas vienen null a propósito. */
+  /** Sin `clinical.read`, acceso básico o (BC2, C-HCR9) turno de otro profesional no compartido: title/description/notas vienen null a propósito. */
   clinicalHidden?: boolean;
   /**
    * P0-S07u (E1): permisos por fila calculados en el server (`AgendaBookingRow`,
    * S07sb). `canOperate` = `canOperateBooking` (reprogramar, estado, cancelar);
-   * `clinicalWritable` = `canWriteClinical` (título, descripción, notas, "Usar
-   * como diagnóstico", "últimos turnos"). Opcionales: la proyección completa
+   * `clinicalWritable` = escribir el texto del turno (BC2: el profesional del
+   * turno o su custodio; título, descripción, notas, "Usar como mi diagnóstico",
+   * "últimos turnos"). Opcionales: la proyección completa
    * (`listBookingsInRange`) no los trae y el drawer cae en `bookingDrawerAccess`,
    * que falla cerrado.
    */

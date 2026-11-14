@@ -1,6 +1,6 @@
 /**
  * [FC-3i] Copy de la pestaña «Mis fichas» (FC-UI-D3) y del logo de General (que se dibuja desde el chunk de «Mis
- * fichas»). El del radio «¿Quién ve la historia clínica…?» está en `fichas-settings-logic.ts` (`HC_VISIBILITY_COPY`):
+ * fichas»). El del radio «¿Quién ve los datos de cada paciente?» (antes «…la historia clínica…») está en `fichas-settings-logic.ts` (`HC_VISIBILITY_COPY`):
  * General no tiene que bajar este archivo, y compartirlo con «Mis fichas» armaba un chunk compartido más.
  *
  * Vive acá y no en `components/fichas/fichas-copy.ts` (donde FC-3k le reservó el bloque) porque ese archivo viaja en el

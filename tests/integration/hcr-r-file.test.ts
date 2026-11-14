@@ -32,7 +32,9 @@ vi.mock("@/lib/supabase/admin", async () => {
   return { getSupabaseAdminClient: () => fake.client() };
 });
 
+import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
+import { displayMemberName } from "@/lib/display-name";
 import { deletePatientFile, getDownloadUrl, listPatientFiles, uploadPatientFile } from "@/lib/files";
 import { getActor } from "@/lib/session";
 import { runWithRls } from "@/lib/rls";
@@ -161,6 +163,62 @@ describe.skipIf(!RUN)("BC2 R-FILE · archivos por registro (R17-R20, I9) con la 
       expect(await canDelete("shortcut")).toEqual({ [F1]: false, [F2]: false });
       expect(await canDelete("recordGrantee")).toEqual({ [F1]: false });
       expect(await canDelete("custodian")).toEqual({ [FD]: true });
+    });
+
+    it("[HCR-R-FILE1c] INT-W3 (handoff U-FILE 1): autor, «Cargado por…», `mine` y `shared` (vivo o revocado) en la misma sentencia", async () => {
+      const F1 = m.records["file-author"].id; // compartido (FILE vivo) con recordGrantee
+      const F2 = m.records["fileb-author"].id; // sin grant
+      const authorUser = await db.userProfile.findUniqueOrThrow({ where: { id: m.actors.author.userId }, select: { fullName: true } });
+      const pick = (rows: Awaited<ReturnType<typeof listPatientFiles>>) =>
+        Object.fromEntries(rows.map((f) => [f.id, { a: f.authorPractitionerId, n: f.authorName, mine: f.mine, shared: f.shared }]));
+      await m.asActor("author");
+      const mineRows = await listPatientFiles(m.patientId);
+      expect(pick(mineRows)).toEqual({
+        [F1]: { a: m.pid("author"), n: displayMemberName(authorUser.fullName), mine: true, shared: true },
+        [F2]: { a: m.pid("author"), n: displayMemberName(authorUser.fullName), mine: true, shared: false },
+      });
+      // Quien lo ve por un grant: el nombre del autor (profesional, no PHI), `mine` false; nada de otros archivos.
+      await m.asActor("recordGrantee");
+      const shared = await listPatientFiles(m.patientId);
+      expect(pick(shared)).toEqual({ [F1]: { a: m.pid("author"), n: displayMemberName(authorUser.fullName), mine: false, shared: true } });
+      expect(hcrLeaked("recordGrantee", shared)).toEqual([]);
+      // Un grant solo REVOCADO cuenta igual (la FK RESTRICT frena el borrado: D-HCR-7).
+      const id = randomUUID();
+      await db.patientFile.create({
+        data: {
+          id,
+          tenantId: m.tenantId,
+          patientId: m.patientId,
+          uploaderId: m.actors.author.userId,
+          authorPractitionerId: m.pid("author"),
+          name: "hcr-revoked-only.pdf",
+          mime: "application/pdf",
+          sizeBytes: 10,
+          storageKey: `stub:${uniqueSuffix()}`,
+        },
+      });
+      const g = await db.clinicalAccessGrant.create({
+        data: {
+          tenantId: m.tenantId,
+          patientId: m.patientId,
+          scope: "FILE",
+          authorPractitionerId: m.pid("author"),
+          granteePractitionerId: m.pid("recordGrantee"),
+          fileId: id,
+          source: "MANUAL",
+          createdByUserId: m.actors.author.userId,
+        },
+        select: { id: true },
+      });
+      await db.$executeRaw`UPDATE "ClinicalAccessGrant"
+        SET "revokedAt" = GREATEST(now() AT TIME ZONE 'UTC', "createdAt"), "revokedByUserId" = ${m.actors.author.userId}, "revokeReason" = 'MANUAL'
+        WHERE id = ${g.id}`;
+      await m.asActor("author");
+      const after = (await listPatientFiles(m.patientId)).find((f) => f.id === id);
+      expect(after).toMatchObject({ mine: true, shared: true, canDelete: true });
+      // El que lo tenía revocado ya no lo ve.
+      await m.asActor("recordGrantee");
+      expect((await listPatientFiles(m.patientId)).some((f) => f.id === id)).toBe(false);
     });
   });
 

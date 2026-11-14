@@ -216,7 +216,11 @@ export type AgendaBookingRow = BookingRow & {
   attendingAt: Date | null;
   /** SV (M5): la recepción llamó al paciente al box (estado «Llamado»). */
   calledAt: Date | null;
-  /** true = title/description ocultos (sin `clinical.read`, o con paciente sin full); notas según `bookingFieldAccess`. */
+  /**
+   * true = title/description ocultos (LEER). Sin `clinical.read`; o, con paciente (BC2, C-HCR9), si el turno no es del
+   * actor ni de un profesional que le compartió su HC (AUTHOR) o del que es custodio (`bookingTextVisible`). Notas
+   * según `bookingFieldAccess`.
+   */
   clinicalHidden: boolean;
   /**
    * S07sb (E1): el actor puede crear/mover/cambiar estado/cancelar este turno
@@ -227,9 +231,9 @@ export type AgendaBookingRow = BookingRow & {
    */
   canOperate: boolean;
   /**
-   * S07sb (E1): el actor escribe (= lee) título y descripción. Con paciente =
-   * `canWriteClinical(caps, access)`; guest = `clinical.read`. Las notas: con
-   * paciente siguen a esto; en un guest siguen a `canOperate` (son del staff).
+   * S07sb (E1): el actor ESCRIBE título y descripción. BC2 (C-HCR9, HCR-R-AG-H1): con paciente = el profesional del
+   * turno o su custodio (`bookingTextWritable`); un AUTHOR hacia el actor LEE (`clinicalHidden: false`) pero no
+   * escribe. Guest = `clinical.read`. Las notas: con paciente siguen a esto; en un guest siguen a `canOperate`.
    */
   clinicalWritable: boolean;
   /**

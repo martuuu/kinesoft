@@ -165,11 +165,14 @@ export type FichaMenuOptions = {
  *   (la tarjeta anulada no tiene menú).
  * - Carpeta: solo si ya está elegida (`ready`) o hay que re-pedir el permiso (`needs-permission`, se pide dentro del
  *   gesto). Sin carpeta o sin soporte, «PDF» ya es la descarga común y repetirla confunde.
- * - Compartir (FC-D8): cualquier profesional con escritura clínica. El DTO no trae `canWrite` suelto; en una raíz
- *   viva `canAmend` = `canWrite && amendDecision` y `amendDecision` solo rechaza anuladas y enmiendas, así que es
- *   exactamente el gate de la action. `sharedDocument: null` = la lectura no lo trae → no se ofrece.
+ * - Compartir con el paciente (FC-D8, BC2 PA-4): solo el autor de la raíz o su custodio. El DTO no trae `canWrite`
+ *   suelto; en una raíz viva `canAmend` = `canWrite && amendDecision` y, desde BC2, `amendDecision` además exige autor o
+ *   custodio (HCR-K-CAP-H2): es exactamente el gate de `shareClinicalNoteWithPatient` / `revokePatientDocument`, que a
+ *   quien la ve por un grant le responden `PATIENT_DOCUMENT_COPY.notAuthor`. `sharedDocument: null` = la lectura no lo
+ *   trae → no se ofrece.
  * - «Dejar de compartir» explícito con el documento vivo o desactualizado (FC-UI-D6).
- * - Enmendar / Versiones / Anular: las reglas de EV2 (`noteActions`, sin tocar).
+ * - Enmendar / Versiones / Anular: las reglas de EV2 (`noteActions`, sin tocar), que leen `permissions` del server:
+ *   con BC2 una ficha que me compartieron llega sin `canAmend` ni `canVoid` (PA-4, EV2-D15 enmendada) y no los ofrece.
  */
 export function fichaMenuItems(note: ClinicalNoteDTO, o: FichaMenuOptions): FichaMenuItem[] {
   if (note.voided) return [];

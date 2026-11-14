@@ -21,6 +21,9 @@ import { PATIENT_ADDRESS_COPY, addressFromForm, samePatientAddress, validateAddr
 import { patientAddressFromColumns, type PortalPendingAddressT } from "@/lib/portal-pending-changes";
 import type { PatientAdminCore } from "@/lib/patients-types";
 import {
+  CLINICAL_SUMMARY_TOO_LONG,
+  PATIENT_SUMMARY_FORM_COPY,
+  clinicalSummaryFieldErrors,
   copagoFieldFromCents,
   patientExtrasPayload,
   patientUpdatePayload,
@@ -247,6 +250,8 @@ export function EditPatientModal(props: EditPatientModalProps) {
   const error = clientError ?? save.error;
   // PP-STAFF2: errores del domicilio por campo (validación del cliente con el schema del server, antes de escribir).
   const [addressErrors, setAddressErrors] = useState<Record<string, string[]>>({});
+  // BC2 · U-PAT: errores de largo de «Mi diagnóstico» / «Mis notas generales» (topes del resumen por autor, M32).
+  const [summaryErrors, setSummaryErrors] = useState<Record<string, string[]>>({});
   const currentCoverage = patient.coverage;
   const initialCoverageMode = currentCoverage
     ? currentCoverage.insurerId
@@ -406,6 +411,13 @@ export function EditPatientModal(props: EditPatientModalProps) {
     if (save.busy) return;
     setError(null);
     setAddressErrors({});
+    // BC2 · U-PAT: el resumen propio topa en 80 / 2000 / 4000 (M32); se frena antes de escribir nada.
+    const tooLong = clinicalSummaryFieldErrors(mode, formData);
+    setSummaryErrors(tooLong);
+    if (Object.keys(tooLong).length > 0) {
+      setError(CLINICAL_SUMMARY_TOO_LONG);
+      return;
+    }
     // PP-STAFF2: el domicilio se valida ANTES de escribir nada (todo o nada, `Patient_address_check`): un domicilio a
     // medias no tiene que dejar guardado el resto del formulario y el drawer abierto con un error a mitad de camino.
     let addressChange: { value: PortalPendingAddressT | null } | null = null;
@@ -734,15 +746,19 @@ export function EditPatientModal(props: EditPatientModalProps) {
           </Section>
         )}
 
-        {/* Modo admin: sin notas ni diagnóstico (los carga el profesional a cargo). */}
+        {/* Modo admin: sin notas ni diagnóstico (los carga el profesional a cargo).
+            BC2 · U-PAT: en `full` los tres campos son el resumen PROPIO de quien edita («Mi diagnóstico»; el core trae
+            el suyo, nunca el de otro autor) y `updatePatient` los escribe en SU `PatientClinicalSummary`. */}
         {mode === "full" && (
           <>
-            <Section title={isKine ? "Diagnóstico (opcional)" : "Motivo de consulta (opcional)"}>
+            <Section title={isKine ? PATIENT_SUMMARY_FORM_COPY.diagnosisKine : PATIENT_SUMMARY_FORM_COPY.diagnosisGeneral}>
+              <p style={{ fontSize: 12, color: "var(--navy-500)", margin: "0 0 8px" }}>{PATIENT_SUMMARY_FORM_COPY.privacy}</p>
               <FormField
                 label="Título"
                 name="diagnosisTitle"
                 placeholder={isKine ? "ej: Lumbalgia" : "ej: Control anual"}
                 defaultValue={patient.diagnosisTitle ?? ""}
+                error={summaryErrors.diagnosisTitle?.[0]}
                 hint="Máx. 80 caracteres."
               />
               <FormField
@@ -751,13 +767,20 @@ export function EditPatientModal(props: EditPatientModalProps) {
                 name="diagnosisNote"
                 placeholder="Detalle del cuadro, objetivos, indicaciones…"
                 defaultValue={patient.diagnosisNote ?? ""}
-                hint="Autocompleta el título y la descripción de los turnos nuevos del paciente."
+                error={summaryErrors.diagnosisNote?.[0]}
+                hint={PATIENT_SUMMARY_FORM_COPY.autofillHint}
               />
             </Section>
 
-            <Section title="Notas generales">
-              <FormField as="textarea" label="" name="notes" defaultValue={patient.notes ?? ""} />
-            </Section>
+            {/* A11y: antes era una `Section` con `label=""` y el textarea quedaba sin nombre accesible; ahora el rótulo
+                es del campo, como en «Nuevo paciente». */}
+            <FormField
+              as="textarea"
+              label={PATIENT_SUMMARY_FORM_COPY.notes}
+              name="notes"
+              defaultValue={patient.notes ?? ""}
+              error={summaryErrors.notes?.[0]}
+            />
           </>
         )}
 

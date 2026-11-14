@@ -100,6 +100,11 @@ export function sessionPastUnclosed(
   return s.state === "unbooked" && !s.sinTurno && +new Date(s.scheduledFor) < +now;
 }
 
+/** Título del plan para el grupo (D-HCR-5): solo con nivel `full`. Puro. */
+export function sesionesPlanTitle(plan: Pick<PlanDTO, "title" | "level">): string | null {
+  return plan.level === "full" ? plan.title : null;
+}
+
 export function SesionesView({ patient, plans, permissions, onOpenEditor, onOpenPlan }: SesionesViewProps) {
   const groups = sesionesViewGroups(plans);
   const empty = groups.every((g) => g.sessions.length === 0);
@@ -180,7 +185,11 @@ function PlanGroup({
   const { plan, sessions } = group;
   // Generar turnos solo en un plan ACTIVE y vinculado (un legacy no tiene `sinTurno`).
   const schedulable = canSchedule && plan.status === "ACTIVE";
-  const heading = plan.title ?? (plan.discipline ? `de ${disciplineLabel(plan.discipline)}` : "sin disciplina");
+  // D-HCR-5 (BC2): el título es operativo para los profesionales y no se muestra a los no clínicos. El server ya lo
+  // manda en null fuera de `full` (`planTitleFor`); acá se repite por nivel, como `planCardHeading` (defensa en
+  // profundidad: la vista no confía en que el lector lo haya anulado).
+  const title = sesionesPlanTitle(plan);
+  const heading = title ?? (plan.discipline ? `de ${disciplineLabel(plan.discipline)}` : "sin disciplina");
   return (
     <section aria-label={`Sesiones del plan ${heading}`}>
       <div
@@ -198,7 +207,7 @@ function PlanGroup({
         }}
       >
         <DisciplineChip discipline={plan.discipline} label="long" />
-        {plan.title && <span>{plan.title}</span>}
+        {title && <span>{title}</span>}
         <Tag tone={plan.status === "ACTIVE" ? "lime" : "soft"}>{PLAN_STATUS_LABEL[plan.status]}</Tag>
         <span style={{ marginLeft: "auto", fontWeight: 500, color: "var(--navy-500)" }}>
           {plan.done} de {plan.totalLive} realizadas

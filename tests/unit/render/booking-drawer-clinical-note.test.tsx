@@ -35,6 +35,8 @@ vi.mock("@/lib/diagnosis", () => proxy());
 vi.mock("@/lib/availability-actions", () => proxy());
 vi.mock("@/lib/time-blocks", () => proxy());
 vi.mock("@/lib/session", () => proxy());
+// BC2 W3 (INT-W3): `FichaForm` importa `@/lib/clinical-grants` ("use server" → `lib/authz` → `cache`).
+vi.mock("@/lib/clinical-grants", () => proxy());
 vi.mock("@/lib/clinical-notes", () => proxy());
 vi.mock("@/lib/clinical-notes-read", () => proxy());
 // [FC-3c] el editor es `FichaForm`, cuyo `DiagnosisField` (FC-3b) importa las actions de diagnósticos.

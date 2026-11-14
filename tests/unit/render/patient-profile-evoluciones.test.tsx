@@ -47,8 +47,9 @@ import {
   deepLinkOutcome,
   insertNoteInItems,
   replaceNoteInItems,
-  sessionDetailLine,
 } from "@/components/patients/profile/views/evoluciones-view";
+// BC2 W3 (U-FICHA): la sesión de la timeline pasó al chunk diferido de la HC (`ficha-timeline-parts.tsx`).
+import { sessionDetailLine } from "@/components/fichas/ficha-timeline-parts";
 import { ResumenView, latestNoteExcerpt } from "@/components/patients/profile/views/resumen-view";
 import { permissionsFor } from "@/lib/clinical-notes-logic";
 import { CLINICAL_NOTE_COPY } from "@/lib/clinical-notes-types";
@@ -119,6 +120,7 @@ function session(over: Partial<TimelineSessionDTO> = {}): TimelineSessionDTO {
     rpe: 6,
     exercisesDone: 8,
     exercisesTotal: 10,
+    pendingConfirmation: false, // BC2 W3 (INT-W3): campo nuevo del DTO
     ...over,
   };
 }

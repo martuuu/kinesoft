@@ -78,6 +78,14 @@ const NoteCard = dynamic(() => loadHcSsrParts().then((m) => m.NoteCard));
  * de mobile usa el mismo chunk del form. Lo pesado (Tiptap, picker) sigue diferido adentro del form.
  */
 const FichaForm = dynamic(() => loadHcSsrParts().then((m) => m.FichaForm));
+/**
+ * BC2 W3 (U-FICHA): «quién la ve» de cada ficha, la sesión del plan (con «Pendiente de confirmar» del suplente) y el
+ * aviso de historia de otros autores que no se comparte (C-HCR4). Mismo chunk SSR que la tarjeta: sin chunk nuevo y
+ * sin sumar al first load (la sesión, que vivía acá, incluso le resta).
+ */
+const FichaVisibilityLine = dynamic(() => loadHcSsrParts().then((m) => m.FichaVisibilityLine));
+const TimelineSessionBlock = dynamic(() => loadHcSsrParts().then((m) => m.TimelineSessionBlock));
+const HiddenHistoryNotice = dynamic(() => loadHcSsrParts().then((m) => m.HiddenHistoryNotice));
 // Tarjeta y composer viajan en el MISMO chunk (`hc-ssr-parts.ts`): un pedido y una entrada menos en el runtime.
 if (typeof window !== "undefined") void loadHcSsrParts().catch(() => {});
 import { bookingTargetDecision } from "@/lib/clinical-notes-logic";
@@ -89,11 +97,9 @@ import {
   type ClinicalNoteDTO,
   type TimelineItem,
   type TimelinePage,
-  type TimelineSessionDTO,
 } from "@/lib/clinical-notes-types";
 import { stripPlanIntentParams } from "@/lib/plans-deeplink-params";
 import styles from "./evoluciones-view.module.css";
-import { formatDateAR } from "@/lib/format";
 import type { BookingStatus } from "@prisma/client";
 
 export const EVOLUCIONES_VIEW_COPY = {
@@ -111,8 +117,6 @@ export const EVOLUCIONES_VIEW_COPY = {
   empty: HC_HOME_COPY.empty,
   emptyWrite: HC_HOME_COPY.emptyHint,
   emptySearch: (q: string) => `No encontramos fichas con «${q}».`,
-  sessionTitle: "Sesión del plan",
-  sessionInNote: "Sesión registrada",
   bookingUnavailable: "No se puede cargar una ficha en ese turno.",
 } as const;
 
@@ -303,17 +307,6 @@ export function insertNoteInItems(items: TimelineItem[], note: ClinicalNoteDTO, 
     }
   }
   return [...rest, item].sort(compareItems);
-}
-
-/**
- * Línea de detalle de una sesión completada: «8/10 ejercicios · RPE 6». CF (§28, decisión 4): ya no lleva «EVA a → b»
- * (la EVA salió de toda la app; los puntajes viejos quedan en `Session.paInPre/paInPost` y no se muestran).
- */
-export function sessionDetailLine(s: TimelineSessionDTO): string {
-  const parts: string[] = [];
-  if (s.exercisesTotal > 0) parts.push(`${s.exercisesDone}/${s.exercisesTotal} ejercicios`);
-  if (s.rpe != null) parts.push(`RPE ${s.rpe}`);
-  return parts.join(" · ");
 }
 
 // ─── Vista ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -651,10 +644,20 @@ export function EvolucionesView({
           {activeQuery ? (
             EVOLUCIONES_VIEW_COPY.emptySearch(activeQuery)
           ) : (
-            <>
-              <p style={{ margin: 0 }}>{EVOLUCIONES_VIEW_COPY.empty}</p>
-              {canWrite && <p style={{ margin: "6px 0 0" }}>{EVOLUCIONES_VIEW_COPY.emptyWrite}</p>}
-            </>
+            // BC2 (C-HCR4): si hay fichas de otros profesionales que no se comparten con quien mira, «Todavía no hay
+            // fichas» sería falso: el aviso lo reemplaza (sin cuántas ni de quién).
+            <HiddenHistoryNotice
+              summary={clinicalHome?.summary}
+              asEmpty
+              canWrite={canWrite}
+              writeHint={EVOLUCIONES_VIEW_COPY.emptyWrite}
+              fallback={
+                <>
+                  <p style={{ margin: 0 }}>{EVOLUCIONES_VIEW_COPY.empty}</p>
+                  {canWrite && <p style={{ margin: "6px 0 0" }}>{EVOLUCIONES_VIEW_COPY.emptyWrite}</p>}
+                </>
+              }
+            />
           )}
         </Card>
       )}
@@ -682,14 +685,22 @@ export function EvolucionesView({
                     context={cardContext}
                     now={now}
                   />
-                  {it.session && <SessionBlock session={it.session} nested />}
+                  {/* W3-REV: la línea va PEGADA a la tarjeta (es de la ficha, no de la sesión; la E2E la busca como
+                      `article[data-note-id] + [data-testid="ficha-visibility"]`). */}
+                  <FichaVisibilityLine note={it.note} viewerPractitionerId={viewerPractitionerId} />
+                  {it.session && <TimelineSessionBlock session={it.session} nested />}
                 </div>
               ) : (
-                <SessionBlock session={it.session} />
+                <TimelineSessionBlock session={it.session} />
               )}
             </li>
           ))}
         </ol>
+      )}
+
+      {/* Al pie, cuando ya no hay más páginas: hay historia de otros profesionales que no se ve (C-HCR4). */}
+      {status === "ready" && items.length > 0 && !nextCursor && !activeQuery && (
+        <HiddenHistoryNotice summary={clinicalHome?.summary} />
       )}
 
       {status === "ready" && nextCursor && (
@@ -723,41 +734,5 @@ export function EvolucionesView({
         />
       )}
     </div>
-  );
-}
-
-/**
- * Sesión completada de un plan. Suelta (sin evolución de su turno en la página) va como tarjeta propia; dentro de una
- * evolución, indentada debajo (es el registro del plan: ejercicios, RPE), sin acciones: se edita en Seguimiento.
- */
-function SessionBlock({ session, nested = false }: { session: TimelineSessionDTO; nested?: boolean }) {
-  const detail = sessionDetailLine(session);
-  return (
-    <section
-      data-session-id={session.id}
-      style={{
-        display: "grid",
-        gap: 4,
-        padding: nested ? "8px 12px" : 14,
-        marginLeft: nested ? 16 : 0,
-        borderRadius: "var(--r-md)",
-        background: "rgba(246,249,253,0.8)",
-        border: "1px dashed rgba(15,30,51,0.12)",
-      }}
-    >
-      <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
-        <strong style={{ fontSize: 12, color: "var(--navy-700)" }}>
-          {nested ? EVOLUCIONES_VIEW_COPY.sessionInNote : EVOLUCIONES_VIEW_COPY.sessionTitle}
-          {session.programTitle ? ` · ${session.programTitle}` : ""}
-        </strong>
-        <span style={{ fontSize: 12, color: "var(--navy-400)" }}>{formatDateAR(session.completedAt, "longDateTime")}</span>
-      </div>
-      {detail && <span style={{ fontSize: 12, color: "var(--navy-500)" }}>{detail}</span>}
-      {session.notes && (
-        <p style={{ margin: 0, fontSize: 13, whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--navy-700)" }}>
-          {session.notes}
-        </p>
-      )}
-    </section>
   );
 }

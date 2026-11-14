@@ -23,11 +23,12 @@
  * ve al ganador y responde «ya estaba» (un vivo, nunca dos).
  */
 import { revalidatePath } from "next/cache";
-import type { Prisma } from "@prisma/client";
+import type { NotificationKind, Prisma } from "@prisma/client";
 import { auditInTx } from "@/lib/audit";
 import { displayMemberName } from "@/lib/display-name";
 import { capabilitiesForActor } from "@/lib/authz";
 import { logger } from "@/lib/logger";
+import { notify } from "@/lib/notifications-internal";
 import { runWithRls } from "@/lib/rls";
 import { getActor, writableError, type Actor } from "@/lib/session";
 import { readOnlyFailure } from "@/lib/read-only-result";
@@ -287,10 +288,49 @@ export async function shareAuthorClinicalRecord(input: unknown): Promise<ActionR
         return { ok: true, data };
       })
     );
-    if (out.ok) revalidatePatient(patientId);
+    if (out.ok) {
+      revalidatePatient(patientId);
+      await notifyNewAuthorGrantees(tenantId, actor, patientId, out.data);
+    }
     return out;
   } catch (e) {
     return unexpected(e, "share.author");
+  }
+}
+
+/**
+ * U-PAT (W3, HCR-U-PAT-H2): el aviso «Te compartieron un paciente» que mandaba `setPatientShares` a cada destinatario
+ * NUEVO (el que ya lo tenía vivo no se re-avisa; quien comparte nunca). `grantToEachInTx` empuja los nuevos DESPUÉS de
+ * los vivos: los nuevos son `grantIds.slice(alreadyShared)`. Fuera de la tx y sin el nombre del paciente en `body`
+ * (HCR-R-PAT-H11): el grant ya quedó; un fallo acá solo se loguea (ids), nunca cambia la respuesta.
+ */
+async function notifyNewAuthorGrantees(
+  tenantId: string,
+  actor: Actor,
+  patientId: string,
+  data: ClinicalGrantShareResult
+): Promise<void> {
+  const fresh = data.grantIds.slice(data.alreadyShared);
+  if (fresh.length === 0) return;
+  try {
+    const rows = await runWithRls(tenantId, (tx) =>
+      tx.clinicalAccessGrant.findMany({
+        where: { tenantId, id: { in: fresh } },
+        select: { grantee: { select: { userId: true } } },
+      })
+    );
+    for (const r of rows) {
+      if (!r.grantee.userId || r.grantee.userId === actor.userId) continue;
+      await notify({
+        tenantId,
+        userId: r.grantee.userId,
+        kind: "PATIENT_SHARED" as NotificationKind,
+        title: "Te compartieron un paciente",
+        link: `/pacientes/${patientId}`,
+      });
+    }
+  } catch (e) {
+    logger.warn("hc.grant.notify.failed", { tenantId, grants: fresh.length, error: e instanceof Error ? e.name : "unknown" });
   }
 }
 

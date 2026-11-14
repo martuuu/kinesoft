@@ -49,6 +49,12 @@ import {
   type SessionClinicalNote,
   type SessionMetaDraft,
 } from "@/components/seguimiento/seguimiento-model";
+import {
+  SESSION_CLINICAL_UI_COPY,
+  canRemoveSessionExercise,
+  sessionClinicalUi,
+  type SessionClinicalMode,
+} from "@/components/seguimiento/session-clinical-model";
 
 /**
  * P3.Z (gate de bundle de ES3): "Agendar" (S20) arrastra la tabla de preview
@@ -57,6 +63,15 @@ import {
  */
 const ScheduleSessionModal = dynamic(
   () => import("@/components/seguimiento/schedule-session-modal").then((m) => m.ScheduleSessionModal),
+  { ssr: false, loading: () => null }
+);
+
+/**
+ * BC2 W3 (C-HCR6): «Confirmar» la sesión del suplente. Lazy: solo lo ve el equipo con una sesión pendiente, y así el
+ * módulo de permisos de HC no entra al primer pintado de /seguimiento/[id].
+ */
+const SessionConfirmButton = dynamic(
+  () => import("@/components/seguimiento/session-confirm-button").then((m) => m.SessionConfirmButton),
   { ssr: false, loading: () => null }
 );
 
@@ -152,14 +167,18 @@ export function SessionDetail({
     ? { ...clinicalNote, hasLiveNote: clinicalNote.hasLiveNote || noteSaved }
     : null;
   const noteAction = sessionClinicalNoteAction(noteState);
+  // BC2 W3 (C-HCR6): qué de lo clínico de la sesión ve y escribe quien mira (lo decidió el server: `session.clinical`;
+  // lo que no se ve ya viene en null). La parte operativa (cerrar, agendar, ejercicios sin nota) no cambia.
+  const cui = sessionClinicalUi(session.clinical);
   // Tag "Sin evolución": la cerró la agenda ("Atendido") y no tiene nada cargado
-  // (ni la meta de la sesión ni una evolución de HC viva del turno, EV2-D18).
-  const withoutEvolution = isSessionWithoutEvolution(session, { hasClinicalNote: !!noteState?.hasLiveNote });
+  // (ni la meta de la sesión ni una evolución de HC viva del turno, EV2-D18). BC2: solo si lo clínico se ve (si no,
+  // los campos vienen en null y el tag mentiría).
+  const withoutEvolution = cui.probeEvolution && isSessionWithoutEvolution(session, { hasClinicalNote: !!noteState?.hasLiveNote });
   // "Registrar sesión" (EV2-D19) depende SOLO de la meta de la sesión, no de la
   // evolución de HC (EV2-Z A2): con la HC cargada y sin registro, el panel tiene que
-  // seguir abierto para registrar la sesión del plan.
-  const unrecorded = isSessionWithoutEvolution(session);
-  const editable = !completed || unrecorded;
+  // seguir abierto para registrar la sesión del plan. BC2: registrar escribe lo clínico → solo quien lo escribe.
+  const unrecorded = cui.canRecord && isSessionWithoutEvolution(session);
+  const editable = cui.notes === "edit" && (!completed || unrecorded);
   const diagnosis = session.program.case?.diagnoses?.[0]?.condition?.name ?? null;
   const discipline = session.program.discipline ?? null;
   // CF5-H (§32): un solo hook para «Cerrar sesión», «Registrar sesión» y «Guardar anotaciones» (las tres escriben la
@@ -205,15 +224,14 @@ export function SessionDetail({
     setLocalError(null);
     const ok = await confirm({
       title: "¿Cerrar la sesión?",
-      message: "Se marca como realizada con las anotaciones y el RPE que cargaste. Los ejercicios pendientes quedan como hechos.",
+      message: cui.sendMetaOnClose ? SESSION_CLINICAL_UI_COPY.closeWithNotes : SESSION_CLINICAL_UI_COPY.closeWithoutNotes,
       confirmLabel: "Cerrar sesión",
     });
     if (!ok) return;
     setErrorAt("top");
-    const out = await save.run(
-      () => completeSessionFromSeguimiento(session.id, sessionMetaPayload(draft)),
-      SESSION_SAVE_OPTIONS.finish
-    );
+    // BC2 (C-HCR6): quien no escribe lo clínico cierra SIN meta (lo que lee en el panel no es suyo para reenviar).
+    const meta = cui.sendMetaOnClose ? sessionMetaPayload(draft) : undefined;
+    const out = await save.run(() => completeSessionFromSeguimiento(session.id, meta), SESSION_SAVE_OPTIONS.finish);
     // PF1.2 (C-PF4): `completeSessionFromSeguimiento` revalida /seguimiento/[id]: sin `router.refresh()`.
     if (out.kind === "ok" && out.data.suggestDischarge) setDischargeSuggested(true);
   };
@@ -356,6 +374,19 @@ export function SessionDetail({
                 </Button>
               </div>
             )}
+            {cui.pending && (
+              <div
+                data-testid="session-pending-confirmation"
+                role="status"
+                style={{ flexBasis: "100%", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
+              >
+                <Tag tone="sky">{SESSION_CLINICAL_UI_COPY.pendingTag}</Tag>
+                <span style={{ fontSize: 12, color: "var(--navy-500)", flex: "1 1 200px" }}>
+                  {cui.canConfirm ? SESSION_CLINICAL_UI_COPY.pendingHintTeam : SESSION_CLINICAL_UI_COPY.pendingHintAuthor}
+                </span>
+                {cui.canConfirm && <SessionConfirmButton sessionId={session.id} disabled={save.busy} />}
+              </div>
+            )}
             {noteAction && (
               <div
                 data-session-note-action=""
@@ -443,12 +474,15 @@ export function SessionDetail({
             sessionId={session.id}
             exercises={session.exercises}
             disabled={completed}
+            notesMode={cui.exerciseNotes}
             disciplineSlug={discipline ? DISCIPLINE_TAG_SLUGS[discipline] : null}
           />
         </main>
 
+        {cui.notes !== "hidden" && (
         <SessionNotes
           className={styles.side}
+          mode={cui.notes}
           session={session}
           draft={draft}
           onChange={(d) => {
@@ -463,6 +497,7 @@ export function SessionDetail({
           error={notesError}
           evolution={unrecorded ? { onLoad: () => void loadEvolution() } : null}
         />
+        )}
 
         {clinicalNote && noteAction?.kind === "create" && noteMounted && (
           <FichaDrawer
@@ -512,11 +547,14 @@ function ExerciseSequencer({
   sessionId,
   exercises,
   disabled,
+  notesMode,
   disciplineSlug,
 }: {
   sessionId: string;
   exercises: SessionDTO["exercises"];
   disabled: boolean;
+  /** BC2 (D-HCR-4): la nota del ejercicio es clínica. */
+  notesMode: SessionClinicalMode;
   /** Filtra el picker por la disciplina del plan (S18s · `DISCIPLINE_TAG_SLUGS`). */
   disciplineSlug: string | null;
 }) {
@@ -586,7 +624,9 @@ function ExerciseSequencer({
             sx={sx}
             order={i + 1}
             disabled={disabled}
-            onRemove={disabled ? undefined : () => onRemove(sx.id)}
+            notesMode={notesMode}
+            // BC2 (D-HCR-4 + C-HCR4): quitar un ejercicio CON nota la borra: solo quien escribe lo clínico.
+            onRemove={disabled || !canRemoveSessionExercise({ exerciseNotes: notesMode }, sx.notes) ? undefined : () => onRemove(sx.id)}
           />
         )}
       />
@@ -635,11 +675,13 @@ function ExerciseRow({
   sx,
   order,
   disabled,
+  notesMode,
   onRemove,
 }: {
   sx: SessionDTO["exercises"][number];
   order: number;
   disabled: boolean;
+  notesMode: SessionClinicalMode;
   onRemove?: () => void;
 }) {
   const [sets, setSets] = useState(sx.sets);
@@ -682,7 +724,12 @@ function ExerciseRow({
         {sx.exercise.muscleGroups && (
           <div style={{ fontSize: 11, color: "var(--navy-300)" }}>{sx.exercise.muscleGroups}</div>
         )}
+        {notesMode === "read" && sx.notes && (
+          <div style={{ marginTop: 4, fontSize: 11.5, color: "var(--navy-700)", whiteSpace: "pre-wrap" }}>{sx.notes}</div>
+        )}
+        {notesMode === "edit" && (
         <button
+          type="button"
           onClick={() => setOpenNotes((v) => !v)}
           style={{
             background: "transparent",
@@ -697,7 +744,8 @@ function ExerciseRow({
         >
           {sx.notes ? "Editar nota" : openNotes ? "Cancelar" : "+ Nota"}
         </button>
-        {openNotes && (
+        )}
+        {notesMode === "edit" && openNotes && (
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -885,6 +933,7 @@ function StatusButton({
 /** Exportado para el render test (CF5-H1: estados del botón con un `save` de prueba); lo monta `SessionDetail`. */
 export function SessionNotes({
   className,
+  mode = "edit",
   session,
   draft,
   onChange,
@@ -896,6 +945,11 @@ export function SessionNotes({
   evolution,
 }: {
   className?: string;
+  /**
+   * BC2 (C-HCR6): `read` = lo ve pero lo edita el equipo (atajo del responsable): sin «Guardar anotaciones» ni
+   * «Registrar sesión», campos deshabilitados. `hidden` no llega acá (`SessionDetail` no monta el panel).
+   */
+  mode?: SessionClinicalMode;
   session: SessionDTO;
   draft: SessionMetaDraft;
   onChange: (d: SessionMetaDraft) => void;
@@ -915,6 +969,8 @@ export function SessionNotes({
   evolution?: { onLoad: () => void } | null;
 }) {
   const set = <K extends keyof SessionMetaDraft>(k: K, v: SessionMetaDraft[K]) => onChange({ ...draft, [k]: v });
+  const readOnly = mode !== "edit";
+  const off = disabled || readOnly;
 
   return (
     <Card className={className} style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
@@ -924,7 +980,7 @@ export function SessionNotes({
       </div>
       {/* CF-L2: sin EVA pre/post (sale de la app); el RPE queda. Una columna de 1/3 para que el campo no se estire. */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
-        <MiniField label="RPE" value={draft.rpe} onChange={(v) => set("rpe", v)} disabled={disabled} />
+        <MiniField label="RPE" value={draft.rpe} onChange={(v) => set("rpe", v)} disabled={off} />
       </div>
       <textarea
         value={draft.notes}
@@ -932,7 +988,7 @@ export function SessionNotes({
         rows={6}
         maxLength={4000}
         placeholder="Cómo respondió, observaciones, próximos pasos…"
-        disabled={disabled}
+        disabled={off}
         style={{
           padding: 12,
           borderRadius: 12,
@@ -957,14 +1013,18 @@ export function SessionNotes({
           No se guardó: {error}
         </div>
       )}
-      {dirty && !error && (
+      {dirty && !error && !readOnly && (
         <div style={{ fontSize: 11, color: "var(--navy-500)" }}>
           {evolution
             ? `Cambios sin guardar. Se guardan al apretar «${SEGUIMIENTO_COPY.registrarSesion}».`
             : "Cambios sin guardar. También se guardan al cerrar la sesión."}
         </div>
       )}
-      {evolution ? (
+      {readOnly ? (
+        <p data-testid="session-notes-read-only" style={{ margin: 0, fontSize: 11.5, color: "var(--navy-500)" }}>
+          {SESSION_CLINICAL_UI_COPY.readOnly}
+        </p>
+      ) : evolution ? (
         <Button
           variant="primary"
           onClick={evolution.onLoad}
@@ -979,7 +1039,7 @@ export function SessionNotes({
         // deshabilitado igual con o sin cambios, y al guardar no quedaba ninguna señal de que se guardó.
         <SaveButton
           variant="ghost"
-          dirty={dirty && !disabled}
+          dirty={dirty && !off}
           busy={save.isBusy(SESSION_SAVE_OPTIONS.notes.key)}
           justSaved={save.justSaved(SESSION_SAVE_OPTIONS.notes.key)}
           label={SEGUIMIENTO_SAVE_COPY.saveNotes}

@@ -141,7 +141,7 @@ describe("[FC-3e2] tarjeta: permisos (reglas de EV2 con el menú «⋯»)", () =
     expect(html).toContain('<span class="k-tag k-tag-soft" style="border:1px solid var(--navy-200)">Anulada</span>');
     expect(html).not.toContain(FICHA_CARD_COPY.shared);
     expect(buttons(html)).toEqual([]);
-    expect(render(<NoteCard note={{ ...n, voided: { ...n.voided!, byUserId: "user-owner" } }} now={NOW} />)).toContain("por la cuenta Titular");
+    expect(render(<NoteCard note={{ ...n, voided: { ...n.voided!, byUserId: "user-owner" } }} now={NOW} />)).toContain("por otra persona del equipo"); // [HCR-K-CAP-H3]
   });
 
   it("[FC-3e] drawer del turno (`hideBooking`, solo lectura): la anulada editada ofrece el historial; la viva, el «⋯»", () => {

@@ -125,15 +125,17 @@ describe("[AS-1u] Nuevo paciente desde /pacientes", () => {
     expect(html).toContain("Juan Kine");
     expect(html).toContain("Ana Osteo");
     expect(html).toMatch(/<select[^>]*required/);
-    for (const s of ["Diagnóstico", "Motivo de consulta", "Notas generales", 'name="notes"', 'name="diagnosisTitle"']) {
+    // BC2 · [HCR-UPAT7]: también los rótulos nuevos del resumen propio («Mi diagnóstico», «Mis notas generales»).
+    for (const s of ["Diagnóstico", "diagnóstico", "Motivo de consulta", "motivo de consulta", "Notas generales", "notas generales", 'name="notes"', 'name="diagnosisTitle"']) {
       expect(html).not.toContain(s);
     }
   });
 
   it("el profesional sigue con el alta completa (sin selector de profesional)", () => {
     const html = wrap(<NewPatientModal insurers={[]} onClose={() => {}} />);
-    expect(html).toContain("Diagnóstico");
-    expect(html).toContain("Notas generales");
+    // BC2 · [HCR-UPAT7]: los campos clínicos son el resumen PROPIO de quien da el alta («Mi diagnóstico»).
+    expect(html).toContain("Mi diagnóstico");
+    expect(html).toContain("Mis notas generales");
     expect(html).not.toContain("Profesional a cargo");
   });
 
@@ -274,7 +276,8 @@ describe("[AS-1u] «Editar datos» en modo admin", () => {
     }
     // T3e-2p: la proyección admin trae `insurerId` (antes se reconocía por nombre).
     expect(html).toMatch(/<option value="ins:os_1"[^>]*selected/);
-    for (const s of ["Diagnóstico", "Motivo de consulta", "Notas generales", 'name="notes"', "Profesional asignado"]) {
+    // BC2 · [HCR-UPAT7]: también los rótulos nuevos del resumen propio.
+    for (const s of ["Diagnóstico", "diagnóstico", "Motivo de consulta", "motivo de consulta", "Notas generales", "notas generales", 'name="notes"', "Profesional asignado"]) {
       expect(html).not.toContain(s);
     }
   });

@@ -211,6 +211,10 @@ function humanizeAction(action: string): string {
     "patient.portal_invite.resend": "Invitación al portal reenviada",
     "patient.portal.unlink": "Desvinculado del portal (archivado)",
     "patient.share.update": "Permisos de acceso actualizados",
+    // BC2 (R-PAT / U-PAT): «Compartir mi historia clínica con…» y «Dejar de compartir» escriben grants (payload solo ids).
+    "hc.grant": "Compartió su historia clínica",
+    "hc.revoke": "Dejó de compartir su historia clínica",
+    "hc.confirm": "Confirmó una sesión",
     // PP-STAFF2: domicilio de la ficha (el audit no lleva el domicilio, solo si se borró) y ejercicios compartidos (XS).
     "patient.address.update": "Domicilio actualizado",
     "patient.exerciseShare.share": "Ejercicio compartido",

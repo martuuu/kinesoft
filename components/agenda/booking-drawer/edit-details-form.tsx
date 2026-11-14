@@ -1,10 +1,12 @@
 "use client";
 
+import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { PatientPicker, type PickedPatient } from "@/components/patients/patient-picker";
 import { PLAN_PATIENT_CHANGE_ERROR } from "@/lib/bookings-constants";
 import { ConflictBanner } from "./conflict-banner";
+import { MY_DIAGNOSIS_COPY } from "./diagnosis-payload";
 import { fieldLabel, miniGhostBtn } from "./styles";
 import type { DrawerBooking, ForcePrompt } from "./types";
 
@@ -36,8 +38,9 @@ export type EditDetailsValues = {
  * - `onPatientChange`: selección del picker (`null` = lo vació sin elegir otro).
  *   En un turno de plan no hay picker (`patientLockedByPlan`): nunca se llama.
  * - `onChange(patch)`: cambio de un campo.
- * - `onApplyAsPatientDiagnosis`: solo si el turno tiene paciente y
- *   `clinicalWritable`. Opcional: sin él (o sin el módulo `diagnostico`,
+ * - `onApplyAsPatientDiagnosis` («Usar como mi diagnóstico»): solo si el turno
+ *   tiene paciente y `clinicalWritable`. BC2 (C-HCR9): guarda el diagnóstico de
+ *   QUIEN lo usa (su resumen por autor), no uno «del paciente» que vean todos. Opcional: sin él (o sin el módulo `diagnostico`,
  *   Clínica general, EV1-C1) el botón no aparece.
  * - Sin el módulo `diagnostico` (Clínica general) título y descripción se
  *   rotulan «Motivo de consulta» / «Detalle»: son los mismos campos del turno,
@@ -90,6 +93,8 @@ export function EditDetailsForm({
   onDismissConflict: () => void;
 }) {
   const diagnostico = useTenantModules().has("diagnostico");
+  // Cada rótulo apunta a su campo (antes eran `<label>` sueltos: el lector de pantalla no los asociaba).
+  const ids = { duration: useId(), title: useId(), description: useId(), notes: useId() };
   return (
     <div
       style={{
@@ -124,8 +129,9 @@ export function EditDetailsForm({
           onChange={onPatientChange}
         />
       )}
-      <label style={fieldLabel}>Duración (min)</label>
+      <label style={fieldLabel} htmlFor={ids.duration}>Duración (min)</label>
       <input
+        id={ids.duration}
         type="number"
         min={15}
         max={240}
@@ -143,13 +149,14 @@ export function EditDetailsForm({
       />
       {clinicalWritable && (
         <>
-          <label style={fieldLabel}>{diagnostico ? "Título (diagnóstico)" : "Motivo de consulta"}</label>
+          <label style={fieldLabel} htmlFor={ids.title}>{diagnostico ? "Título (diagnóstico)" : "Motivo de consulta"}</label>
           <input
+            id={ids.title}
             type="text"
             maxLength={80}
             value={values.title}
             onChange={(e) => onChange({ title: e.target.value })}
-            placeholder={diagnostico ? "ej: Lumbalgia — se autocompleta del paciente" : "ej: Control anual"}
+            placeholder={diagnostico ? "ej: Lumbalgia — se completa con tu diagnóstico" : "ej: Control anual"}
             style={{
               padding: "10px 12px",
               borderRadius: 10,
@@ -158,8 +165,9 @@ export function EditDetailsForm({
               fontSize: 13,
             }}
           />
-          <label style={fieldLabel}>{diagnostico ? "Descripción" : "Detalle"}</label>
+          <label style={fieldLabel} htmlFor={ids.description}>{diagnostico ? "Descripción" : "Detalle"}</label>
           <textarea
+            id={ids.description}
             value={values.description}
             onChange={(e) => onChange({ description: e.target.value })}
             rows={2}
@@ -181,17 +189,18 @@ export function EditDetailsForm({
               disabled={pending || savingDiagnosis}
               aria-busy={savingDiagnosis || undefined}
               style={{ ...miniGhostBtn, alignSelf: "flex-start" }}
-              title="Guardar este título y descripción como el diagnóstico del paciente (se aplica a sus turnos futuros)"
+              title={MY_DIAGNOSIS_COPY.hint}
             >
-              {savingDiagnosis ? "Guardando…" : "Usar como diagnóstico del paciente"}
+              {savingDiagnosis ? "Guardando…" : MY_DIAGNOSIS_COPY.button}
             </button>
           )}
         </>
       )}
       {notesWritable && (
         <>
-          <label style={fieldLabel}>Notas</label>
+          <label style={fieldLabel} htmlFor={ids.notes}>Notas</label>
           <textarea
+            id={ids.notes}
             value={values.notes}
             onChange={(e) => onChange({ notes: e.target.value })}
             rows={3}

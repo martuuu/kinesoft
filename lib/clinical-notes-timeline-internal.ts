@@ -204,6 +204,7 @@ type SessionRow = {
   rpe: number | null;
   exercisesDone: number;
   exercisesTotal: number;
+  pendingConfirmation: boolean;
 };
 
 /** Las tres listas de una página, ya proyectadas, listas para `mergeTimeline` (que trae `limit + 1` de cada una). */
@@ -298,9 +299,22 @@ export async function timelineRowsInTx(
         SELECT s.id, s."programId", tp.title AS "programTitle", s."completedAt", b.id AS "bookingId", s.notes,
           s.rpe,
           (SELECT count(*) FROM "SessionExercise" x WHERE x."sessionId" = s.id AND x.status = 'DONE')::int AS "exercisesDone",
-          (SELECT count(*) FROM "SessionExercise" x WHERE x."sessionId" = s.id)::int AS "exercisesTotal"
+          (SELECT count(*) FROM "SessionExercise" x WHERE x."sessionId" = s.id)::int AS "exercisesTotal",
+          -- BC2 W3 (INT-W3, handoff U-FICHA 1; C-HCR6): «Pendiente de confirmar» con el MISMO criterio que
+          -- «getSessionDetail» (planTeamInTx): la cargó alguien de afuera del equipo (responsable, o el a cargo si
+          -- es legacy; grants PLAN del plan; custodio del responsable) y nadie la confirmó. En la misma sentencia.
+          (s."clinicalAuthorPractitionerId" IS NOT NULL AND s."clinicalConfirmedAt" IS NULL
+            AND s."clinicalAuthorPractitionerId" IS DISTINCT FROM COALESCE(tp."practitionerId", pa."assignedPractitionerId")
+            AND NOT EXISTS (SELECT 1 FROM "ClinicalAccessGrant" g
+              WHERE g."tenantId" = tp."tenantId" AND g."revokedAt" IS NULL
+                AND g."granteePractitionerId" = s."clinicalAuthorPractitionerId"
+                AND ((g.scope = 'PLAN' AND g."programId" = tp.id)
+                  OR (g.scope = 'CUSTODY' AND g."patientId" = tp."patientId"
+                      AND g."authorPractitionerId" = COALESCE(tp."practitionerId", pa."assignedPractitionerId"))))
+          ) AS "pendingConfirmation"
         FROM "Session" s
         JOIN "TreatmentProgram" tp ON tp.id = s."programId"
+        JOIN "Patient" pa ON pa.id = tp."patientId" AND pa."tenantId" = tp."tenantId"
         LEFT JOIN "Booking" b ON b."sessionId" = s.id AND b."tenantId" = ${tenantId}
           AND b.status NOT IN ('CANCELLED', 'NO_SHOW')
         WHERE tp."tenantId" = ${tenantId} AND tp."patientId" = ${patientId} AND tp."archivedAt" IS NULL
@@ -324,6 +338,7 @@ export async function timelineRowsInTx(
       rpe: s.rpe,
       exercisesDone: s.exercisesDone,
       exercisesTotal: s.exercisesTotal,
+      pendingConfirmation: s.pendingConfirmation,
     })),
   };
 }

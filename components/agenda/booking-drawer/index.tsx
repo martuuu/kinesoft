@@ -17,9 +17,11 @@
  *   - operar (Reprogramar, Editar duración/paciente, Cambiar estado, Cancelar)
  *     = `canOperate` del server (`canOperateBooking` = full || operateAll). Antes
  *     era `patientAccess !== "basic"` y la Secretaria quedaba en solo lectura;
- *   - título, descripción, notas, "Usar como diagnóstico" y "Últimos turnos" =
- *     `clinicalWritable` (`canWriteClinical`). Con los campos ocultos (null),
- *     "Usar como diagnóstico" mandaba vacíos y BORRABA el diagnóstico;
+ *   - título, descripción, notas, "Usar como mi diagnóstico" y "Últimos turnos" =
+ *     `clinicalWritable` del server (BC2, C-HCR9: el profesional del turno o su
+ *     custodio; sin el campo, cerrado). Con los campos ocultos (null),
+ *     "Usar como diagnóstico" mandaba vacíos y BORRABA el diagnóstico. Quien lee
+ *     el texto por un atajo AUTHOR lo ve en las filas, sin editarlo;
  *   - Eliminar = la regla de siempre (full o guest), sin cambios.
  * Acceso básico sin `agenda.operateAll` sigue siendo solo ver (decisión del
  * dueño, 30-sep; A2a-S06). El server rechaza igual; esto solo lo refleja.
@@ -63,6 +65,7 @@ import type { PatientReply, ReceptionActionResult } from "@/lib/bookings-types";
 import type { ReceptionAction } from "@/lib/reception-state";
 import { isStaleError } from "@/lib/reception-view-state";
 import { getPatientBookingsSummary, setPatientDiagnosis } from "@/lib/patients";
+import { MY_DIAGNOSIS_COPY, diagnosisPayloadFromBooking } from "./diagnosis-payload";
 import type { PatientBookingSummary } from "@/lib/patients-types";
 import { localToARIso, isoToARLocalInput } from "@/lib/datetime-ar";
 import { useToast } from "@/components/ui/toast";
@@ -680,19 +683,21 @@ export function BookingDrawer({
     onSaved();
   };
 
-  // Write the current title/description as the patient's default diagnosis, so
-  // it auto-fills their future turnos.
+  // «Usar como mi diagnóstico»: guarda título/descripción como el diagnóstico de QUIEN lo usa (BC2: el resumen por
+  // autor, `PatientClinicalSummary`; ya no `Patient.diagnosis*`), que autocompleta SUS turnos nuevos (C-HCR9).
   // P0-S07u: solo con `clinicalWritable`. Sin él título y descripción llegan
-  // null (ocultos) y esto mandaba "" → borraba el diagnóstico del paciente.
+  // null (ocultos) y esto mandaba "" → borraba el diagnóstico.
+  // HCR-R-PAT-H4: recorta a los topes del CHECK de M32 (80/2000) antes de mandar y lo avisa en el toast.
   const applyAsPatientDiagnosis = () => {
     if (!booking?.patientId || !access.clinicalWritable || !diagnosisModule) return;
     const pid = booking.patientId;
     setError(null);
-    // Sin forzables: el hook resuelve el toast de éxito y el de error (mismo copy que antes).
-    void save.run(() => setPatientDiagnosis(pid, editTitle, editDescription), {
+    const d = diagnosisPayloadFromBooking(editTitle, editDescription);
+    // Sin forzables: el hook resuelve el toast de éxito y el de error.
+    void save.run(() => setPatientDiagnosis(pid, d.title, d.note), {
       key: "diagnosis",
-      success: "Diagnóstico del paciente actualizado",
-      errorTitle: "No pudimos guardar el diagnóstico del paciente",
+      success: d.clipped ? { title: MY_DIAGNOSIS_COPY.success, description: MY_DIAGNOSIS_COPY.clipped } : MY_DIAGNOSIS_COPY.success,
+      errorTitle: MY_DIAGNOSIS_COPY.errorTitle,
     });
   };
 

@@ -177,8 +177,10 @@ describe("[PF1.1-config · C3/C4] General", () => {
     const h = html();
     expect(h).not.toMatch(/OWNER|ADMIN/);
     expect(h).not.toContain("Tweaks");
-    // [FC-3i] Hallazgo 13 (§24.2): «ven todo» era falso desde PL-1b; la ven solo si atienden.
-    expect(h).toContain("El Titular y los administradores que atienden ven la historia clínica de todos los pacientes");
+    // [FC-3i] Hallazgo 13 (§24.2): «ven todo» era falso desde PL-1b. [HCR-UCFG] BC2 (decisión 7): ni el rol ni la
+    // opción abren la HC ajena; el copy del Titular que «ve la de todos» quedó falso.
+    expect(h).toContain("La historia clínica no depende de esta opción");
+    expect(h).not.toContain("ven la historia clínica de todos los pacientes");
     expect(h).not.toContain("El Titular y los administradores ven todo");
     expect(h).toContain("«Apariencia»");
   });

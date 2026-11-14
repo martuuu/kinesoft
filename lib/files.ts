@@ -62,8 +62,9 @@ import {
 } from "@/lib/storage-internal";
 import { patientAccessFor } from "@/lib/visibility";
 import { clinicalWriteError } from "@/lib/patient-access-internal";
-import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
-import { clinicalVisible, fileVisibleWhere, isCustodianOf } from "@/lib/clinical-visibility-logic";
+import { fileVisibleSql, loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import { displayMemberName } from "@/lib/display-name";
+import { clinicalVisible, isCustodianOf } from "@/lib/clinical-visibility-logic";
 import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { headMatchesMime } from "@/lib/file-sniff";
 import { rateLimit } from "@/lib/rate-limit";
@@ -131,6 +132,20 @@ async function hasFullAccess(actor: Actor, patientId: string, tx: DbClient) {
 
 type FileAuthorRef = { id: string; patientId: string; authorPractitionerId: string | null };
 
+/** Fila de `listPatientFiles` (una sentencia: archivo + nombre del autor + «ya compartido»). */
+type ListedFileRow = FileAuthorRef & {
+  name: string;
+  mime: string;
+  sizeBytes: number;
+  category: PatientFileCategory;
+  description: string | null;
+  createdAt: Date;
+  storageKey: string;
+  authorFullName: string | null;
+  authorIsMember: boolean;
+  shared: boolean;
+};
+
 /** C-HCR2: el archivo se ve si el resolver lo deja (autor ∈ autores visibles del paciente ∨ grant FILE sobre él). */
 function fileVisible(scope: ClinicalScope, f: FileAuthorRef): boolean {
   return clinicalVisible(scope, { kind: "file", patientId: f.patientId, fileId: f.id, authorPractitionerId: f.authorPractitionerId });
@@ -179,10 +194,24 @@ export async function listPatientFiles(patientId: string): Promise<PatientFileRo
     // BC2 (R17): `full` = datos; QUÉ archivos se ven lo decide el resolver en la MISMA consulta (C-HCR3: +1 sentencia
     // por request, la del scope; 0 si el actor no lee HC). Lo que no se ve no sale del server: ni nombre ni descripción.
     const scope = await loadClinicalScope(tx, actor, [patientId]);
-    const files = await tx.patientFile.findMany({
-      where: { AND: [{ patientId, tenantId: actor.tenantId }, fileVisibleWhere(scope)] },
-      orderBy: { createdAt: "desc" },
-    });
+    // BC2 W3 (INT-W3, handoff U-FILE 1): el autor («Cargado por…») y «ya compartido» (D-HCR-7) salen en la MISMA
+    // sentencia. Con Prisma (`include: { author: { user } }`) eran +2 sentencias por request (sin `relationJoins`) y
+    // C-HCR3 / `[HCR-R-FILE6]` permiten solo la del scope. `fileVisibleSql` es el espejo de `fileVisibleWhere`
+    // (paridad `[HCR-P1]`). El nombre solo si el autor sigue siendo miembro (mismo criterio que los resúmenes por autor).
+    // `shared` cuenta también los grants REVOCADOS: la FK RESTRICT frena el borrado igual.
+    const files = await tx.$queryRaw<ListedFileRow[]>`
+      SELECT f."id", f."patientId", f."name", f."mime", f."sizeBytes", f."category"::text AS "category",
+             f."description", f."createdAt", f."storageKey", f."authorPractitionerId",
+             u."fullName" AS "authorFullName", (m."userId" IS NOT NULL) AS "authorIsMember",
+             EXISTS (SELECT 1 FROM "ClinicalAccessGrant" g
+                      WHERE g."tenantId" = f."tenantId" AND g."fileId" = f."id") AS "shared"
+        FROM "PatientFile" f
+        LEFT JOIN "Practitioner" pr ON pr."id" = f."authorPractitionerId" AND pr."tenantId" = f."tenantId"
+        LEFT JOIN "Membership" m ON m."userId" = pr."userId" AND m."tenantId" = f."tenantId"
+        LEFT JOIN "UserProfile" u ON u."id" = m."userId"
+       WHERE f."tenantId" = ${actor.tenantId} AND f."patientId" = ${patientId}
+         AND ${fileVisibleSql(scope, "f")}
+       ORDER BY f."createdAt" DESC, f."id" DESC`;
     return { scope, files };
   });
   if (!out) return [];
@@ -197,6 +226,10 @@ export async function listPatientFiles(patientId: string): Promise<PatientFileRo
     createdAt: r.createdAt,
     hasDownload: haveStorage && !r.storageKey.startsWith("stub:"),
     canDelete: fileManageable(out.scope, r),
+    authorPractitionerId: r.authorPractitionerId,
+    authorName: r.authorPractitionerId && r.authorIsMember ? displayMemberName(r.authorFullName) : null,
+    mine: r.authorPractitionerId !== null && r.authorPractitionerId === out.scope.viewerPractitionerId,
+    shared: r.shared,
   }));
 }
 

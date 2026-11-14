@@ -107,6 +107,11 @@ export type TimelineSessionDTO = {
   rpe: number | null;
   exercisesDone: number;
   exercisesTotal: number;
+  /**
+   * BC2 (C-HCR6): la parte clínica la cargó alguien de afuera del equipo del plan (el suplente) y nadie del equipo la
+   * confirmó. Mismo criterio que `SessionClinicalView.pendingConfirmation` de `getSessionDetail`. Booleano, sin texto.
+   */
+  pendingConfirmation: boolean;
 };
 
 /**
@@ -204,7 +209,9 @@ export const CLINICAL_NOTE_COPY = {
   future: "Todavía no llegó la hora del turno: la ficha se puede cargar desde 12 h antes.",
   /** EV2-Z: `future` habla del turno; sin turno el límite es la fecha que se eligió (EV2-D12). */
   futureNoBooking: "La fecha de la ficha no puede ser más de 12 h en el futuro.",
-  bookingTaken: "Este turno ya tiene una ficha. Editala o enmendala.",
+  // BC2 (W2-REV-5): genérico. Con HC por registro la ficha del turno puede ser de otro profesional que no la comparte:
+  // «Editala o enmendala» le pedía algo imposible y delataba que existe algo editable (C-HCR4).
+  bookingTaken: "Este turno ya tiene una ficha.",
   notAuthor: "Solo quien la escribió puede editarla.",
   windowClosed: "Pasaron más de 24 h: agregá una enmienda o anulala con un motivo.",
   voided: "La ficha está anulada.",

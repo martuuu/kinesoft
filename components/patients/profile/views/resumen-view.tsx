@@ -12,6 +12,7 @@ import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { KindTag } from "@/components/clinical-notes/kind-tag";
 import { authorLine, noteDateLabel } from "@/components/clinical-notes/clinical-notes-ui";
 import type { ClinicalNoteDTO, PatientClinicalSummary } from "@/lib/clinical-notes-types";
+import type { PatientClinicalSummaryView } from "@/lib/patient-clinical-summary-types";
 
 import heroStyles from "../hero.module.css";
 /**
@@ -25,11 +26,38 @@ export type ResumenClinicalProps = {
   onEditPatient?: () => void;
 };
 
-/** Copy del Resumen (PF1.1: D6 y D12 de VX0-b). */
+/**
+ * Copy del Resumen (PF1.1: D6 y D12 de VX0-b). BC2 · U-PAT: el diagnóstico y las notas generales son POR AUTOR
+ * (`PatientClinicalSummary`, decisión 1 de Martin): la card dice «Mi diagnóstico» y lo de otros profesionales va aparte,
+ * con su autor, solo si el server lo mandó (C-HCR2: me compartieron su historia clínica o soy su custodio).
+ */
 export const RESUMEN_COPY = {
-  noDiagnosis: "Sin diagnóstico cargado",
-  addDiagnosis: "Cargar diagnóstico",
+  myDiagnosis: "Mi diagnóstico",
+  noDiagnosis: "Todavía no cargaste tu diagnóstico",
+  addDiagnosis: "Cargar mi diagnóstico",
+  othersDiagnosis: "De otros profesionales",
+  myNotes: "Tuyas",
+  noNotes: "Sin notas generales. Editá el paciente para agregarlas.",
+  /** Autor que ya no es del consultorio (`authorName` null). */
+  formerMember: "Profesional que ya no está en el consultorio",
 } as const;
+
+/** «De <autor>» de un resumen ajeno. */
+export function summaryAuthorLabel(s: Pick<PatientClinicalSummaryView, "authorName">): string {
+  return `De ${s.authorName ?? RESUMEN_COPY.formerMember}`;
+}
+
+/**
+ * Los resúmenes AJENOS que llegaron del server (`PatientFullCore.clinicalSummaries`, ya filtrados por el resolver y
+ * nulificados: C-HCR3). El propio («Mi diagnóstico») viaja en `patient.diagnosisTitle/notes` y se excluye acá. La forma
+ * de `PatientWithRelations` es la de `PatientCore` (el shell no tipa el campo nuevo), así que se lee defensivo: sin la
+ * clave (vista vieja, un test) = sin ajenos. Puro: lo usa el render test.
+ */
+export function otherAuthorSummaries(patient: unknown): PatientClinicalSummaryView[] {
+  const list = (patient as { clinicalSummaries?: unknown } | null)?.clinicalSummaries;
+  if (!Array.isArray(list)) return [];
+  return (list as PatientClinicalSummaryView[]).filter((s) => s && !s.mine);
+}
 
 /** Tope del extracto de «Última ficha»: la nota entera está en la pestaña. */
 export const LATEST_NOTE_EXCERPT_MAX = 280;
@@ -104,6 +132,9 @@ export function ResumenView({
   const isActive = plan?.status === "ACTIVE";
   const summary = plan ? resumenPlanSummary(plan) : null;
   const canGenerate = !!plan && isActive && permissions.schedule && plan.sinTurno > 0;
+  const others = otherAuthorSummaries(patient);
+  const othersWithDiagnosis = others.filter((s) => s.diagnosisTitle || s.diagnosisNote);
+  const othersWithNotes = others.filter((s) => s.notes);
   return (
     <div
       style={{
@@ -266,10 +297,11 @@ export function ResumenView({
                 textTransform: "uppercase",
               }}
             >
-              Diagnóstico principal
+              {RESUMEN_COPY.myDiagnosis}
             </div>
             {/* D6 (VX0-b): sin diagnóstico cargado se dice eso y se ofrece cargarlo; nunca el título del plan como
-                fallback (el shell lo pasaba y se leía «Plan Sesión kinésica · 6 sesiones» como diagnóstico). */}
+                fallback (el shell lo pasaba y se leía «Plan Sesión kinésica · 6 sesiones» como diagnóstico).
+                BC2: `diagnosisName` es el título del resumen PROPIO de quien mira (nunca el de otro autor). */}
             {diagnosisName ? (
               <div className="k-display" style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>
                 {diagnosisName}
@@ -284,6 +316,7 @@ export function ResumenView({
                 )}
               </div>
             )}
+            {othersWithDiagnosis.length > 0 && <OtherDiagnoses summaries={othersWithDiagnosis} />}
           </Card>
         )}
         {clinicalSummary && (
@@ -299,21 +332,61 @@ export function ResumenView({
           <div className="k-display" style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>
             Notas generales
           </div>
+          {/* BC2: `patient.notes` = las notas PROPIAS de quien mira; las de otros autores, abajo con su nombre. */}
+          {othersWithNotes.length > 0 && <div style={authorLabelStyle}>{RESUMEN_COPY.myNotes}</div>}
           <p
             style={{
               fontSize: 13,
               color: "var(--navy-700)",
               margin: 0,
               whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
             }}
           >
-            {patient.notes ?? "Sin notas generales. Editá el paciente para agregarlas."}
+            {patient.notes ?? RESUMEN_COPY.noNotes}
           </p>
+          {othersWithNotes.map((s) => (
+            <div key={s.authorPractitionerId} style={{ marginTop: 12 }}>
+              <div style={authorLabelStyle}>{summaryAuthorLabel(s)}</div>
+              <p style={{ fontSize: 13, color: "var(--navy-700)", margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                {s.notes}
+              </p>
+            </div>
+          ))}
         </Card>
       </div>
       {/* CF (§28, decisión 4 de Martin): la card «EVA · dolor» (curva + «Registrar») salió del Resumen con la EVA de
           toda la app. Los `EvaScore` guardados quedan en la base (y en el export); nadie los carga ni los muestra. */}
     </div>
+  );
+}
+
+const authorLabelStyle = { fontSize: 11, fontWeight: 700, color: "var(--navy-500)", marginBottom: 4 } as const;
+
+/**
+ * BC2 · U-PAT: los diagnósticos de OTROS autores que quien mira puede leer (le compartieron su historia clínica o es su
+ * custodio). Solo lectura: «Editar paciente» edita únicamente el propio.
+ */
+function OtherDiagnoses({ summaries }: { summaries: PatientClinicalSummaryView[] }) {
+  return (
+    <section aria-label={RESUMEN_COPY.othersDiagnosis} style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid rgba(15,30,51,0.08)" }}>
+      <div style={{ fontSize: 10, color: "var(--navy-500)", fontWeight: 700, textTransform: "uppercase", marginBottom: 6 }}>
+        {RESUMEN_COPY.othersDiagnosis}
+      </div>
+      <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 10 }}>
+        {summaries.map((s) => (
+          <li key={s.authorPractitionerId}>
+            {s.diagnosisTitle && <div style={{ fontSize: 14, fontWeight: 700, color: "var(--navy-900)" }}>{s.diagnosisTitle}</div>}
+            {s.diagnosisNote && (
+              <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "var(--navy-700)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                {latestNoteExcerpt(s.diagnosisNote)}
+              </p>
+            )}
+            <span style={{ fontSize: 12, color: "var(--navy-400)" }}>{summaryAuthorLabel(s)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

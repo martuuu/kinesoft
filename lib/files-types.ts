@@ -14,6 +14,14 @@ export type PatientFileRow = {
    * con…») solo se lee. Un archivo ya compartido igual responde «Se compartió: queda en la HC» al borrar (D-HCR-7).
    */
   canDelete: boolean;
+  /** BC2 (C-HCR2): autor clínico (Practitioner). Id de profesional, no dato del paciente. */
+  authorPractitionerId: string | null;
+  /** Nombre del autor para «Cargado por…» (`displayMemberName`); null si no se resolvió o ya no es miembro. */
+  authorName: string | null;
+  /** Lo cargó quien mira (autor = `scope.viewerPractitionerId`). */
+  mine: boolean;
+  /** Tiene algún grant FILE, vivo o revocado: ya no se borra en duro (D-HCR-7, FK RESTRICT). */
+  shared: boolean;
 };
 
 /**

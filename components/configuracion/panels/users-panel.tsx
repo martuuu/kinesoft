@@ -2,6 +2,7 @@
 
 import { displayUserName } from "@/lib/display-name";
 import { useEffect, useId, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import type { Role, TenantVertical } from "@prisma/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,18 @@ import {
   type TeamViewer,
 } from "./users-co-owner-logic";
 import { TEAM_BUSY_TEXT, TEAM_TOAST, activeTeamAction, emailToast, suspendNotice, type TeamActionKey } from "./users-actions-logic";
+import { canTransferCustody } from "./custody-transfer-logic";
 import styles from "../configuracion.module.css";
+
+/**
+ * BC2 (C-HCR7): «Transferir historia clínica». Diferido y sin SSR: solo lo baja quien puede transferir (Titular /
+ * co-titular), la lista se pide al montar (sin datos que pintar en el server) y así las actions de
+ * `lib/clinical-grants` no entran al chunk de Usuarios.
+ */
+const CustodyTransferCard = dynamic(() => import("./custody-transfer-card").then((m) => m.CustodyTransferCard), {
+  ssr: false,
+  loading: () => null,
+});
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
@@ -93,7 +105,7 @@ const STAFF_ROLES: ReadonlySet<Role> = new Set<Role>(["ASSISTANT", "BILLING"]);
 
 /** Qué cubre «Configuración» delegada a la Secretaria o Facturación (T3d-1g). Exportada para el test. */
 export const STAFF_SETTINGS_HINT =
-  "Servicios, obras sociales, horarios, sedes y salas. El turnero, los cobros online, quién ve la historia clínica, los datos del consultorio y el equipo los maneja el titular o el administrador.";
+  "Servicios, obras sociales, horarios, sedes y salas. El turnero, los cobros online, quién ve los datos de los pacientes, los datos del consultorio y el equipo los maneja el titular o el administrador.";
 
 // PL-Z M3: el copy anterior hablaba de «lugar de profesional / no clínico del plan», una distinción que el plan no
 // muestra en ningún lado (el cupo es uno: «Lugares»). Se dice solo lo que cambia para la persona.
@@ -184,6 +196,12 @@ export function UsersPanel({
           ))}
         </ul>
       </Card>
+
+      {/* BC2 (C-HCR7): «Transferir historia clínica» de quien ya no atiende. Solo Titular / co-titular (`account.manage`;
+          el server lo exige igual, con 2FA por el `StepUpProvider` de arriba). Ve solo conteos, nunca contenido. */}
+      {canTransferCustody(viewer) && (
+        <CustodyTransferCard selfPractitionerId={team.find((m) => m.isYou)?.practitionerId ?? null} />
+      )}
 
       {pendingInvites.length > 0 && (
         <Card style={{ padding: 0, overflow: "hidden" }}>

@@ -39,6 +39,7 @@ import {
   type ProgramStatusValue,
 } from "@/lib/plans-lifecycle-state";
 import type { PlanBookingsOutcome, PlanStatusChangePreview } from "@/lib/plans-edit-types";
+import { PLAN_TEAM_COPY } from "@/components/planes/plan-team-model";
 
 // ─── Copy y helpers puros (los testea `plan-card.test.tsx`) ──────────────────
 
@@ -377,6 +378,13 @@ export type PlanDetailsDrawerProps = {
   updatedAt: string;
   title: string;
   notes: string | null;
+  /**
+   * BC2 (C-HCR6, HCR-R-PLAN-H4): quien mira es del equipo del plan (`PlanDTO.clinical.team`). Si no, `notes` viene en
+   * `null` aunque el plan tenga notas: el campo no se muestra y `notes` nunca se manda (el server rechaza con
+   * `PLAN_NOTES_TEAM_ONLY`; un Titular que viera el campo vacío y escribiera pisaría las notas del equipo). Ausente =
+   * no (lado seguro).
+   */
+  notesEditable?: boolean;
   onDone: (done: PlanLifecycleDone) => void;
   onStale?: () => void;
 };
@@ -386,7 +394,17 @@ export type PlanDetailsDrawerProps = {
  * Total, frecuencia e inicio salieron de este drawer (handoff S15): cantidad
  * y precio tienen sus diálogos (S22e) y el horario se cambia re-planificando.
  */
-export function PlanDetailsDrawer({ open, onClose, programId, updatedAt, title, notes, onDone, onStale }: PlanDetailsDrawerProps) {
+export function PlanDetailsDrawer({
+  open,
+  onClose,
+  programId,
+  updatedAt,
+  title,
+  notes,
+  notesEditable = false,
+  onDone,
+  onStale,
+}: PlanDetailsDrawerProps) {
   const [t, setT] = useState(title);
   const [n, setN] = useState(notes ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -405,7 +423,7 @@ export function PlanDetailsDrawer({ open, onClose, programId, updatedAt, title, 
   }, [open]);
 
   const titleChanged = t.trim() !== title.trim();
-  const notesChanged = n.trim() !== (notes ?? "").trim();
+  const notesChanged = notesEditable && n.trim() !== (notes ?? "").trim();
   const dirty = titleChanged || notesChanged;
 
   const submit = async (): Promise<void> => {
@@ -438,7 +456,7 @@ export function PlanDetailsDrawer({ open, onClose, programId, updatedAt, title, 
   };
 
   return (
-    <Drawer open={open} onClose={onClose} title="Editar plan" width={480} dirty={dirty && !pending}>
+    <Drawer open={open} onClose={onClose} title={notesEditable ? "Editar plan" : "Editar el nombre del plan"} width={480} dirty={dirty && !pending}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -447,7 +465,13 @@ export function PlanDetailsDrawer({ open, onClose, programId, updatedAt, title, 
         style={{ display: "grid", gap: 12 }}
       >
         <FormField label="Nombre del plan" name="title" required value={t} onChange={(v) => setT(v.slice(0, 120))} disabled={pending} />
-        <FormField as="textarea" label="Notas" name="notes" rows={5} value={n} onChange={(v) => setN(v.slice(0, 4000))} disabled={pending} />
+        {notesEditable ? (
+          <FormField as="textarea" label="Notas" name="notes" rows={5} value={n} onChange={(v) => setN(v.slice(0, 4000))} disabled={pending} />
+        ) : (
+          <p data-testid="plan-notes-team-only" style={{ margin: 0, fontSize: 12, color: "var(--navy-500)" }}>
+            {PLAN_TEAM_COPY.notesTeamOnly}
+          </p>
+        )}
         <p style={{ margin: 0, fontSize: 12, color: "var(--navy-500)" }}>
           La cantidad de sesiones y el precio se cambian desde la tarjeta del plan; el horario, con «Editar desde la sesión».
         </p>

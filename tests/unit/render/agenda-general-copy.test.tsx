@@ -100,6 +100,8 @@ describe("[EV1-C1] modal de turno nuevo", () => {
     onSaved: () => {},
     defaultISO: "2026-10-05T12:00:00.000Z",
     defaultPractitionerId: "p1",
+    // [HCR-UAG4] BC2 (C-HCR9): los campos de texto del alta solo aparecen si el turno es de quien lo carga.
+    viewerPractitionerId: "p1",
     capabilities: [...capabilitiesFor("OWNER")],
   };
 
@@ -117,8 +119,9 @@ describe("[EV1-C1] modal de turno nuevo", () => {
     expect(html).toContain("Título (diagnóstico)");
     expect(html).toContain("Descripción (diagnóstico)");
     // G6 (PF1.2): placeholders distintos para título y descripción (antes repetían el mismo texto).
-    expect(html).toContain("Vacío = el diagnóstico del paciente");
-    expect(html).toContain("Vacío = la descripción del diagnóstico del paciente");
+    // [HCR-UAG4] BC2 (C-HCR9): el server autocompleta con el diagnóstico del profesional del turno (acá, el propio).
+    expect(html).toContain("Vacío = tu diagnóstico del paciente");
+    expect(html).toContain("Vacío = la descripción de tu diagnóstico");
     expect(html).toContain("Varias sesiones");
     expect(html).not.toContain("Motivo de consulta");
     expect(html).not.toContain("Varios turnos");
@@ -253,14 +256,14 @@ describe("[EV1-C1] drawer: editar detalles, filas y recordatorio", () => {
     const html = general(form);
     expect(html).toContain("Motivo de consulta");
     expect(html).toContain(">Detalle<");
-    expect(html).not.toContain("Usar como diagnóstico del paciente");
+    expect(html).not.toMatch(/Usar como (mi )?diagnóstico/); // [HCR-UAG3]
     expect(html).not.toContain("diagnóstico");
   });
 
   it("Kine (golden): título de diagnóstico y el botón", () => {
     const html = kine(form);
     expect(html).toContain("Título (diagnóstico)");
-    expect(html).toContain("Usar como diagnóstico del paciente");
+    expect(html).toContain("Usar como mi diagnóstico"); // [HCR-UAG3]
     expect(html).not.toContain("Motivo de consulta");
   });
 
@@ -280,7 +283,7 @@ describe("[EV1-C1] drawer: editar detalles, filas y recordatorio", () => {
         onDismissConflict={() => {}}
       />
     );
-    expect(html).not.toContain("Usar como diagnóstico del paciente");
+    expect(html).not.toMatch(/Usar como (mi )?diagnóstico/); // [HCR-UAG3]
   });
 
   it("filas: «Motivo» en General, «Diagnóstico» en Kine", () => {

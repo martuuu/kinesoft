@@ -52,6 +52,7 @@ import {
   type PlanLifecycleDone,
 } from "@/components/planes/plan-lifecycle-dialogs";
 import { PlanHistoryDrawer } from "@/components/planes/plan-history";
+import { planClinicalOf } from "@/components/planes/plan-team-model";
 import {
   planEditTargetOf,
   type PlanEditDone,
@@ -87,6 +88,13 @@ const PlanPriceDialog = dynamic(() => loadEditDialogs().then((m) => m.PlanPriceD
 const CustomSessionDialog = dynamic(() => loadEditDialogs().then((m) => m.CustomSessionDialog), { ssr: false });
 const RenewAuthorizationDialog = dynamic(() => loadEditDialogs().then((m) => m.RenewAuthorizationDialog), { ssr: false });
 const preloadEditDialogs = () => void loadEditDialogs();
+
+// BC2 W3 · U-PLAN (C-HCR6): «Equipo del plan» y «Seguir el plan con…» bajan solo con la card abierta y para quien es
+// del equipo o lo puede compartir (no suman al primer pintado del perfil).
+const PlanTeamSection = dynamic(() => import("@/components/planes/plan-team").then((m) => m.PlanTeamSection), {
+  ssr: false,
+  loading: () => null,
+});
 
 const AR_TZ = "America/Argentina/Buenos_Aires";
 
@@ -210,6 +218,14 @@ export function planCardActions(
   if (permissions.authorize && "authorization" in plan && plan.authorization !== undefined) out.push("renew");
   if (full) out.push("history");
   return out;
+}
+
+/**
+ * BC2 (C-HCR6, HCR-R-PLAN-H4): las notas del plan las escribe el equipo. A quien no lo es (el Titular, «todo el
+ * consultorio», el a cargo de un plan con otro responsable) el drawer le ofrece solo el nombre (D-HCR-5: operativo).
+ */
+export function planDetailsActionLabel(team: boolean): string {
+  return team ? "Editar nombre y notas" : "Editar nombre";
 }
 
 /** Instante de la sesión que se muestra: el del turno activo si hay (I3), si no la fecha planificada. */
@@ -345,6 +361,8 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
   const has = (k: PlanCardActionKey) => actions.includes(k);
   const archivedPlan = plan.archivedAt != null;
   const full = plan.level === "full";
+  // BC2 (C-HCR6): lo clínico del plan (notas) es del equipo; compartir, del responsable o su custodio. Sale del server.
+  const clinical = planClinicalOf(plan);
   const pct = plan.totalLive > 0 ? Math.round((plan.done / plan.totalLive) * 100) : 0;
   const discharge = permissions.manage ? planDischargePrompt(plan) : null;
   // E2: la clave ausente = el actor no la puede ver. `null` (sin vigente) solo con obra social.
@@ -591,7 +609,7 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
                   ))}
                 {has("details") && (
                   <button type="button" style={miniBtn} disabled={pending} onClick={() => setDialog({ kind: "details" })}>
-                    Editar nombre y notas
+                    {planDetailsActionLabel(clinical.team)}
                   </button>
                 )}
                 {has("count") && (
@@ -641,6 +659,16 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
 
             {plan.notes && full && (
               <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-700)", whiteSpace: "pre-wrap" }}>{plan.notes}</p>
+            )}
+
+            {full && !archivedPlan && (clinical.team || clinical.canShare) && (
+              <PlanTeamSection
+                programId={plan.id}
+                patientId={patientId}
+                responsiblePractitionerId={plan.practitionerId}
+                responsibleName={plan.practitionerName}
+                flags={clinical}
+              />
             )}
 
             {live.length === 0 ? (
@@ -747,6 +775,7 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
           updatedAt={target.updatedAt}
           title={plan.title}
           notes={plan.notes}
+          notesEditable={clinical.team}
           onDone={lifecycleDone}
           onStale={stale}
         />

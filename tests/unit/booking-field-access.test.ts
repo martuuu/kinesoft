@@ -144,7 +144,8 @@ describe("[HCR-CAP5] bookingPractitionerVisibleFor · el del turno ∪ AUTHOR/CU
 // El número solo baja; en 0, el que lo deja en 0 da vuelta CAP6b y vuelve el campo obligatorio (Z).
 // BC2 W2 (R-AG, 13-nov): 7 → 2 (cableados bookings ×2, bookings-core ×2 y bookings-export-internal; R-AG suma además la
 // regla de ESCRITURA de `clinicalWritable` en bookings.ts). Quedan R-PAT (patients-profile-internal) y U-AG (W3).
-const UNWIRED_BASELINE = 2;
+// BC2 W3 (U-AG, 13-nov): 2 → 0 (R-PAT ya lo cableó en W2; U-AG cablea el alta de `components/agenda/booking-modal`).
+const UNWIRED_BASELINE = 0;
 
 function scan(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -188,7 +189,7 @@ describe("[HCR-CAP6] bookingFieldAccess · todo llamador pasa bookingPractitione
     expect(u.length, u.join("\n")).toBeLessThanOrEqual(UNWIRED_BASELINE);
   });
 
-  it.fails("[HCR-CAP6b] ningún llamador sin cablear (lo da vuelta quien deja el ratchet en 0; después el campo pasa a obligatorio)", () => {
+  it("[HCR-CAP6b] ningún llamador sin cablear (lo da vuelta quien deja el ratchet en 0; después el campo pasa a obligatorio)", () => {
     expect(unwiredCalls()).toEqual([]);
   });
 });

@@ -748,7 +748,11 @@ export function PatientProfile({
               insured={isInsured(coverage)}
             />
           )}
-          {tab === "archivos" && <ArchivosView patientId={patient.id} />}
+          {tab === "archivos" && (
+            // BC2 W3 (U-FILE, C-HCR10): subir = HC PROPIA (`clinicalWriteError` del server: `full` + profesional del
+            // actor). `clinical.read` para que un rol sin HC no vea el botón; `ArchivosView` falla cerrado sin el prop.
+            <ArchivosView patientId={patient.id} canUpload={Boolean(viewerPractitionerId) && caps.has("clinical.read")} />
+          )}
           {tab === "antec" && <AntecedentesView patient={patient} />}
           {tab === "fact" && (
             <FacturacionView

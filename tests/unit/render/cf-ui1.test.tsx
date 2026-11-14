@@ -10,6 +10,13 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
+// BC2 W3 (INT-W3, handoff U-FICHA 3): `FichaForm`/`FichaDrawer` importan `@/lib/clinical-grants` ("use server" →
+// `lib/authz` → `cache` de React, que fuera de Next no existe). Mismo mock que los tests de fichas.
+vi.mock("@/lib/clinical-grants", () => ({
+  listPatientClinicalGrants: async () => ({ ok: true, data: { grants: [], recipients: [] } }),
+  shareClinicalRecord: async () => ({ ok: false, error: "x" }),
+  revokeClinicalGrant: async () => ({ ok: false, error: "x" }),
+}));
 vi.mock("@/lib/clinical-notes", () => ({
   createClinicalNote: async () => ({ ok: false, error: "x" }),
   editClinicalNote: async () => ({ ok: false, error: "x" }),

@@ -29,6 +29,13 @@
  *   (`quickTextChange`, el mismo doc que emite el textarea del editor antes del swap). Lógica pura en
  *   `ficha-quick-logic.ts`.
  *
+ * - [BC2 W3 · U-FICHA] «Quién la ve» (decisión 8): al crear, «Solo yo» por default o «Compartida con…» (selector de
+ *   U-VIS). En el Drawer va a la vista; en la rápida, adentro de «Más datos»; en el composer inline es un botón compacto
+ *   en la fila de «Guardar ficha» que despliega el selector (sin fila nueva, revisión b A1). Después de crear, en el
+ *   MISMO `save.run`, se comparte la raíz con `shareClinicalRecord`; si eso falla, la ficha queda guardada «Solo yo» y
+ *   se dice por qué. Al editar, «Quién la ve» lo pone `FichaDrawer` arriba del form (panel de U-VIS FUERA del `<form>`:
+ *   sus botones no pueden disparar el submit de la ficha). Una enmienda hereda de la raíz (C-HCR2): solo se avisa.
+ *
  * Estático a propósito (§24.9: el composer está en el first load de /pacientes/[id]); nada de Drawer ni de lo
  * diferido acá (lo frena `hc-first-load-guard.test.ts`).
  */
@@ -72,6 +79,14 @@ import {
 import { occurredAtAfterBookingChange } from "@/lib/hc-composer-logic";
 import { hcDraftStore } from "@/lib/hc-draft-store";
 import { amendClinicalNote, createClinicalNote, editClinicalNote } from "@/lib/clinical-notes";
+import { shareClinicalRecord } from "@/lib/clinical-grants";
+import { CLINICAL_GRANT_COPY } from "@/lib/clinical-grants-types";
+import { useToast } from "@/components/ui/toast";
+import { PRIVATE_VISIBILITY, visibilityGranteeIds } from "@/components/clinical-share/logic";
+import type { ClinicalVisibilityValue } from "@/components/clinical-share/types";
+import { FichaVisibilitySelector, FichaVisibilityToggle } from "@/components/fichas/ficha-visibility-field";
+import { FICHA_VISIBILITY_COPY as VIS_COPY } from "@/components/fichas/ficha-visibility-logic";
+import { reloadFichaGrants, useFichaGrants } from "@/components/fichas/use-ficha-grants";
 
 export { kindKeyStep };
 
@@ -129,6 +144,7 @@ export function FichaForm({
   carry,
 }: FichaFormProps) {
   const confirm = useConfirm();
+  const toast = useToast();
   const formRef = useRef<HTMLFormElement>(null);
   // useId: el composer inline y el FichaDrawer pueden estar montados a la vez (ids repetidos rompen los <label>).
   const uid = useId();
@@ -145,6 +161,7 @@ export function FichaForm({
     bodyError: `${uid}-body-error`,
     bodyMeta: `${uid}-body-meta`,
     extras: `${uid}-extras`,
+    vis: `${uid}-vis`,
   };
   const clock = () => nowProp ?? new Date();
 
@@ -197,6 +214,15 @@ export function FichaForm({
   const plainNow = useMemo(() => !quick || formatted || isPlainDoc(draft.doc, draft.text), [quick, formatted, draft.doc, draft.text]);
   const plainEditor = quick && !formatted && plainNow;
   const quickTextRef = useRef<HTMLTextAreaElement>(null);
+  // BC2 (decisión 8): «Quién la ve». No es parte del borrador ni del dirty-guard: elegir con quién compartir no es
+  // contenido clínico, y volver a «Solo yo» es el default seguro si se pierde.
+  const [visibility, setVisibility] = useState<ClinicalVisibilityValue>(PRIVATE_VISIBILITY);
+  const [visOpen, setVisOpen] = useState(false);
+  // Selector a la vista: Drawer siempre; rápida con «Más datos» abierto; inline con el botón desplegado.
+  const visSelectorShown =
+    mode.type === "create" && (variant === "drawer" || (quick && extrasOpen) || (variant === "inline" && visOpen));
+  // Una sola lectura por paciente (compartida con los chips de la timeline); solo si se va a mostrar el selector.
+  const grants = useFichaGrants(mode.type === "create" ? mode.patientId : null, visSelectorShown);
   // Pedidos de foco después del render: al primer campo inválido, al título al desplegar o al editor recién montado.
   const [focusReq, setFocusReq] = useState<{ n: number; target: "invalid" | "title" | "editor" } | null>(null);
 
@@ -259,6 +285,8 @@ export function FichaForm({
     setResetKey((k) => k + 1);
     setExtrasOpen(!compact);
     setFormatted(false);
+    setVisibility(PRIVATE_VISIBILITY);
+    setVisOpen(false);
   };
 
   // Rápida: el textarea crece con el texto (desde 220 px), así el pie fijo nunca tapa lo que se está escribiendo y el
@@ -309,11 +337,30 @@ export function FichaForm({
     }
     setErrors({});
     if (mode.type === "create") {
-      const out = await save.run(() => createClinicalNote(buildFichaCreateInput(mode.patientId, draft, v.doc)), {
-        key: "ficha",
-        success: COPY.saved,
-      });
+      // BC2: crear y, si eligió «Compartida con…», compartir la raíz en el MISMO `run` (un solo «Guardando…»). Si el
+      // compartir falla la ficha YA está guardada: queda «Solo yo» y se avisa (nunca se pierde lo escrito por eso).
+      const granteeIds = visibilityGranteeIds(visibility);
+      let shareError: string | null = null;
+      const out = await save.run(
+        async () => {
+          const created = await createClinicalNote(buildFichaCreateInput(mode.patientId, draft, v.doc));
+          if (!created.ok || granteeIds.length === 0) return created;
+          try {
+            const shared = await shareClinicalRecord({ kind: "NOTE", recordId: created.data.note.id, granteePractitionerIds: granteeIds });
+            if (!shared.ok) shareError = shared.error;
+          } catch {
+            shareError = CLINICAL_GRANT_COPY.generic;
+          }
+          return created;
+        },
+        {
+          key: "ficha",
+          success: () => (shareError ? null : granteeIds.length > 0 ? VIS_COPY.sharedAfterSave(granteeIds.length) : COPY.saved),
+        }
+      );
       if (out.kind !== "ok") return;
+      if (shareError) toast.error(VIS_COPY.shareAfterSaveFailedTitle, { description: shareError });
+      if (granteeIds.length > 0) reloadFichaGrants(mode.patientId);
       if (scope) hcDraftStore.clear(scope);
       onSaved(out.data.note, { type: "create", replayed: out.data.replayed });
       if (variant === "inline") resetToFresh(draft.bookingId);
@@ -487,6 +534,20 @@ export function FichaForm({
     </>
   );
 
+  // ── «Quién la ve» (BC2) ──────────────────────────────────────────────────────────────────────────────────────────
+  const visibilityField = visSelectorShown ? (
+    <div id={ids.vis}>
+      <FichaVisibilitySelector
+        grants={grants}
+        authorPractitionerId={viewerPractitionerId}
+        value={visibility}
+        onChange={setVisibility}
+        disabled={saving}
+        idPrefix={ids.vis}
+      />
+    </div>
+  ) : null;
+
   // ── Rápida (MB2-HC): textarea plano, línea de abajo con «Dar formato» y el pliegue «Más datos» ───────────────────
   const quickMeta = plainEditor ? quickMetaLine(draft.text) : null;
   const quickBody = plainEditor ? (
@@ -563,6 +624,7 @@ export function FichaForm({
           {titleField}
           {whenField}
           {diagnosesFields}
+          {visibilityField}
         </div>
       )}
     </div>
@@ -598,6 +660,11 @@ export function FichaForm({
           {mode.type === "amend" && (
             <p style={hintStyle}>
               {amendOfLabel(noteDateLabel(mode.note.occurredAt), mode.note.author.name)} {COPY.amendHint}
+            </p>
+          )}
+          {mode.type === "amend" && (
+            <p style={hintStyle} data-testid="amend-visibility">
+              {VIS_COPY.amendInherits}
             </p>
           )}
           {mode.type === "amend" && carry?.text.trim() && (
@@ -648,6 +715,9 @@ export function FichaForm({
               {diagnosesFields}
             </>
           )}
+
+          {/* Drawer: a la vista, después de los diagnósticos. Inline: lo despliega el botón de la fila de abajo. */}
+          {visibilityField}
         </>
       )}
 
@@ -683,6 +753,19 @@ export function FichaForm({
         {...(variant !== "inline" ? { "data-drawer-footer": "" } : {})}
         style={variant !== "inline" ? { ...actionsStyle, ...drawerFooterStyle } : actionsStyle}
       >
+        {variant === "inline" && mode.type === "create" && (
+          // BC2: «Quién la ve: Solo yo» en la fila de «Guardar ficha» (sin fila nueva); despliega el selector arriba.
+          <span style={{ marginRight: extrasOpen ? "auto" : undefined }}>
+            <FichaVisibilityToggle
+              value={visibility}
+              grants={grants}
+              open={visOpen}
+              onToggle={() => setVisOpen((o) => !o)}
+              controlsId={ids.vis}
+              disabled={saving}
+            />
+          </span>
+        )}
         {variant === "inline" && compact && !extrasOpen && (
           // En la fila de «Guardar ficha» y no en una propia: otra fila más era lo que el composer no podía gastar (A1).
           <Button

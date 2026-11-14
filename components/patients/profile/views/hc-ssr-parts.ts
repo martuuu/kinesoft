@@ -9,3 +9,6 @@
  */
 export { NoteCard } from "@/components/clinical-notes/note-card";
 export { FichaForm } from "@/components/fichas/ficha-form";
+// BC2 W3 (U-FICHA): «quién la ve», sesión del suplente y aviso de historia de otros autores. En el MISMO chunk que la
+// tarjeta (sin chunk nuevo: cada chunk diferido suma una entrada al runtime de webpack de todas las rutas).
+export { FichaVisibilityLine, HiddenHistoryNotice, TimelineSessionBlock } from "@/components/fichas/ficha-timeline-parts";

@@ -9,7 +9,12 @@ import { FormField } from "@/components/ui/form-field";
 import { Section } from "@/components/patients/profile/ui";
 import { createPatient } from "@/lib/patients";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
-import { patientCreatePayload } from "@/components/patients/patient-form-payload";
+import {
+  CLINICAL_SUMMARY_TOO_LONG,
+  PATIENT_SUMMARY_FORM_COPY,
+  clinicalSummaryFieldErrors,
+  patientCreatePayload,
+} from "@/components/patients/patient-form-payload";
 import { useToast } from "@/components/ui/toast";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { WA_CONSENT_UI_COPY, WhatsAppConsentField, consentPhoneError } from "@/components/patients/whatsapp-consent-field";
@@ -93,6 +98,13 @@ export function NewPatientModal({
     setFieldErrors({});
     if (mode === "admin" && !assignTo) {
       setFieldErrors({ assignTo: ["Elegí el profesional a cargo."] });
+      return;
+    }
+    // BC2 · U-PAT: «Mi diagnóstico» y «Mis notas generales» topan en 80 / 2000 / 4000 (resumen del autor, M32).
+    const tooLong = clinicalSummaryFieldErrors(mode, formData);
+    if (Object.keys(tooLong).length > 0) {
+      setFieldErrors(tooLong);
+      setError(CLINICAL_SUMMARY_TOO_LONG);
       return;
     }
     // WA-U3: el consentimiento se ancla al celular cargado (WA-D17); sin celular, se frena ANTES de crear para no
@@ -217,9 +229,12 @@ export function NewPatientModal({
           />
         )}
 
+        {/* BC2 · U-PAT: lo clínico del alta es de quien la carga («Mi diagnóstico», decisión 1 de Martin): lo ven él y
+            a quien le comparta su historia clínica, aunque la ficha quede a cargo de otro profesional. */}
         {mode === "full" && (
           <>
-            <Section title={isKine ? "Diagnóstico (opcional)" : "Motivo de consulta (opcional)"}>
+            <Section title={isKine ? PATIENT_SUMMARY_FORM_COPY.diagnosisKine : PATIENT_SUMMARY_FORM_COPY.diagnosisGeneral}>
+              <p style={{ fontSize: 12, color: "var(--navy-500)", margin: "0 0 8px" }}>{PATIENT_SUMMARY_FORM_COPY.privacy}</p>
               <FormField
                 label="Título"
                 name="diagnosisTitle"
@@ -233,11 +248,11 @@ export function NewPatientModal({
                 name="diagnosisNote"
                 placeholder="Detalle del cuadro, objetivos, indicaciones…"
                 error={fieldErrors.diagnosisNote?.[0]}
-                hint="Autocompleta el título y la descripción de los turnos nuevos del paciente."
+                hint={PATIENT_SUMMARY_FORM_COPY.autofillHint}
               />
             </Section>
 
-            <FormField as="textarea" label="Notas generales" name="notes" error={fieldErrors.notes?.[0]} />
+            <FormField as="textarea" label={PATIENT_SUMMARY_FORM_COPY.notes} name="notes" error={fieldErrors.notes?.[0]} />
           </>
         )}
 

@@ -1047,14 +1047,16 @@ function PrefRow({
 }
 
 /**
- * [FC-3i] «¿Quién ve la historia clínica de cada paciente?» (antes el switch «Vista compartida del consultorio»).
+ * [FC-3i] «¿Quién ve los datos de cada paciente?» (antes el switch «Vista compartida del consultorio» y, hasta BC2, «¿Quién ve
+ * la historia clínica…?»). BC2 (C-HCR1/C-HCR2, ADR-046): `sharedPatientView` abre DATOS, nunca historia clínica; la HC es
+ * de quien la escribe (el copy lo dice literal: `HC_VISIBILITY_COPY.visibilityAllHint`). Lo de abajo es la historia:
  * Hallazgo 13 (§24.2): el copy viejo decía «El Titular y los administradores ven todo, con cualquiera de los dos
  * modos», falso desde PL-1b: el rol solo ya no abre la HC; la ven si ATIENDEN (`lib/visibility.ts`, regla 1 y nivel
  * 0). Radio y no switch: las dos opciones se leen enteras antes de elegir, y el default («Cada profesional») queda
- * nombrado. Ampliar a «Todos» pide confirmación (`useConfirm`): abre la HC de cada paciente a todo el equipo clínico.
+ * nombrado. Ampliar a «Todos» pide confirmación (`useConfirm`): abre los datos (desde BC2, no la HC) de cada paciente a todo el equipo clínico.
  * Achicar se aplica directo (es lo seguro).
  */
-function HcVisibilityCard({
+export function HcVisibilityCard({
   shared,
   onApply,
   pending,

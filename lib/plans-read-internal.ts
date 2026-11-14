@@ -8,7 +8,7 @@ import { isLinkedProgram, planSessionOrdinals } from "@/lib/plan-display";
 import { dbDateToDayKey } from "@/lib/availability/day";
 import { toARDateKey } from "@/lib/datetime-ar";
 import type { PlanScheduleV1 } from "@/lib/plans-types";
-import { clinicalVisible, isPlanTeam, nullIfHidden, sessionClinicalVisible } from "@/lib/clinical-visibility-logic";
+import { clinicalVisible, isCustodianOf, isPlanTeam, nullIfHidden, sessionClinicalVisible } from "@/lib/clinical-visibility-logic";
 import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { PLAN_READ_COPY } from "@/lib/plans-read-types";
 import { PLAN_READ_SELECT, balanceOf, loadPlansInTx, type RawPlan } from "@/lib/plans-read-load-internal";
@@ -18,6 +18,7 @@ export { PLAN_READ_SELECT, balanceOf, loadPlansInTx, type RawPlan };
 import type {
   PlanAuthorizationDTO,
   PlanBalanceDTO,
+  PlanClinicalView,
   PlanDetailDTO,
   PatientPlanBalances,
   PlanDTO,
@@ -315,6 +316,26 @@ export function projectHeader(p: RawPlan, ctx: ProjectCtx): PlanHeaderDTO & { _s
 }
 
 /**
+ * BC2 W3 (U-PLAN, C-HCR6): banderas del equipo para la UI. Mismas reglas que `planTeamInTx` (equipo) y
+ * `shareClinicalPlan` (responsable, o el a cargo si es legacy, o su custodio; con el módulo Planes). Solo del scope ya
+ * cargado: +0 sentencias. La UI las usa para ofrecer; el server vuelve a chequear al escribir.
+ */
+export function planClinicalFor(
+  p: Pick<RawPlan, "id" | "patientId" | "practitionerId"> & { patient: { assignedPractitionerId: string | null } },
+  ctx: ProjectCtx
+): PlanClinicalView {
+  const s = ctx.scope;
+  if (ctx.level !== "full" || !s?.canRead) return { team: false, canShare: false };
+  const me = s.viewerPractitionerId;
+  // = `planResponsibleOf` (lib/clinical-grants-types): copiado y no importado para no arrastrar ese módulo (y su zod)
+  // al grafo de /pacientes/[id] ([HCR-UPAT5]). Responsable del plan, o el a cargo si es legacy.
+  const responsible = p.practitionerId ?? p.patient.assignedPractitionerId ?? null;
+  const canShare =
+    !!me && !!responsible && s.modules.has("planes") && (me === responsible || isCustodianOf(s, p.patientId, responsible));
+  return { team: isPlanTeam(s, p.patientId, p.id), canShare };
+}
+
+/**
  * DTO de la PlanCard. La autorización (E2) se agrega SOLO si el actor la
  * puede ver: si no, la clave no existe (no `undefined`, no `null`), así un
  * `JSON.stringify` o un spread en la UI no pueden filtrarla.
@@ -331,6 +352,7 @@ export function projectPlan(p: RawPlan, ctx: ProjectCtx): PlanDTO {
   if (canSeePlanAuthorization(ctx.caps, ctx.access)) {
     dto.authorization = authorizationOf(p, header.linked);
   }
+  if (ctx.level === "full") dto.clinical = planClinicalFor(p, ctx);
   return dto;
 }
 

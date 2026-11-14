@@ -82,3 +82,25 @@ label:has(> .fileInput:focus-visible) {
     opacity: 0.5;
   }
 }
+
+/*
+ * BC2 W3 · U-FILE: chip «Compartido con vos» (archivo ajeno que se ve por un grant) y el lugar del panel de compartir de
+ * U-VIS debajo de la fila de un archivo propio (alineado con el nombre).
+ */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sky-50);
+  color: var(--navy-700);
+  font-size: 10.5px;
+  font-weight: 600;
+  border: 1px solid rgba(15, 30, 51, 0.08);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.sharePanel {
+  padding: 0 18px 12px;
+  border-bottom: 1px solid rgba(15, 30, 51, 0.04);
+}

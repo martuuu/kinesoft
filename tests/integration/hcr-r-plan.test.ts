@@ -363,6 +363,42 @@ describe.skipIf(!RUN)("BC2 · R-PLAN · planes por registro (C-HCR6)", () => {
       await db.treatmentProgram.update({ where: { id: m.programs.p }, data: { title: original.title, notes: original.notes } });
     }
   });
+
+  it("[HCR-R-PLAN8] INT-W3 (handoff U-PLAN): PlanDTO.clinical = equipo y «Seguir el plan con…» por plan; ausente en `admin`", async () => {
+    type Flags = Record<string, { team: boolean; canShare: boolean } | "sin clave" | undefined>;
+    const flagsOf = async (a: HcrActor): Promise<Flags | { ok: false; error: string }> => {
+      await m.asActor(a);
+      const res = await getPatientPlans({ patientId: m.patientId });
+      if (!res.ok) return res;
+      return Object.fromEntries(res.data.map((p) => [p.id, "clinical" in p ? p.clinical : "sin clave"]));
+    };
+    const flagsOk = async (a: HcrActor): Promise<Flags> => {
+      const f = await flagsOf(a);
+      if ("ok" in f) throw new Error(`${a}: ${String(f.error)}`);
+      return f as Flags;
+    };
+    const none = { team: false, canShare: false };
+    const { p, legacy, departed } = m.programs;
+    // Responsable de P: equipo y comparte. Grant PLAN: equipo, no comparte (solo lee/escribe las notas).
+    expect((await flagsOk("author"))[p]).toEqual({ team: true, canShare: true });
+    expect((await flagsOk("planTeam"))[p]).toEqual({ team: true, canShare: false });
+    // Custodio del que se fue: equipo de su plan y lo comparte por él (C-HCR7); de P, nada.
+    const cu = await flagsOk("custodian");
+    expect(cu).toMatchObject({ [departed]: { team: true, canShare: true }, [p]: none });
+    // El a cargo es el responsable del plan legacy (sin responsable propio); de P, nada.
+    expect(await flagsOk("assigned")).toMatchObject({ [legacy]: { team: true, canShare: true }, [p]: none });
+    // Titular, co-titular y «todo el consultorio»: ven los planes, ninguno es equipo ni comparte.
+    for (const a of ["owner", "coOwner", "sharedView"] as const) {
+      const f = await flagsOk(a);
+      expect(f, a).toMatchObject({ [p]: none, [legacy]: none, [departed]: none });
+    }
+    // No clínicos (C-HCR10): o no leen planes, o nivel `admin` sin la clave.
+    for (const a of NON_CLINICAL) {
+      const f = await flagsOf(a);
+      if ("ok" in f) continue;
+      for (const v of Object.values(f as Flags)) expect(v, a).toBe("sin clave");
+    }
+  });
 });
 
 // ─── D-HCR-3 · traspaso de responsable al re-planificar ───────────────────────────────────────────────────────────

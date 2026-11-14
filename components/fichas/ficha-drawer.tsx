@@ -13,6 +13,8 @@
  * - [MB2-HC · C-MB2-HC] En el teléfono (`useUiTier`, solo comportamiento: el Drawer nunca sale en el HTML del server)
  *   crear abre la ficha RÁPIDA: el mismo `FichaForm` con `variant="quick"` (textarea plano, Tiptap no baja hasta «Dar
  *   formato»). Editar y enmendar siguen con el form completo. Lo decide `fichaDrawerVariant` (puro, con test).
+ * - [BC2 W3 · U-FICHA] Editar una ficha propia muestra «Quién la ve» arriba del form (fuera del `<form>`: el panel de
+ *   U-VIS comparte o deja de compartir en el acto y sus botones no pueden enviar la ficha).
  * - [MB2-HC · C-MB2-T] En tablet el panel mide `min(580px, 100vw − 64px)` (regla de `ficha-form.module.css`).
  */
 import { useCallback, useState } from "react";
@@ -21,6 +23,8 @@ import { FichaForm } from "@/components/fichas/ficha-form";
 import { useUiTier } from "@/components/layout/ui-prefs-context";
 import { fichaDrawerVariant } from "@/components/fichas/ficha-quick-logic";
 import { FICHA_FORM_COPY as COPY } from "@/components/fichas/fichas-copy";
+import { FichaEditShare } from "@/components/fichas/ficha-visibility-field";
+import { canManageFichaShare } from "@/components/fichas/ficha-visibility-logic";
 import type { FichaCarry, FichaDrawerProps, FichaFormMode } from "@/components/fichas/fichas-ui-types";
 
 export const FICHA_DRAWER_WIDTH = 560;
@@ -70,6 +74,7 @@ export function FichaDrawer({ open, onClose, mode, onSaved, onDirtyChange, onSwi
       dirty={dirty && !keepsDraft}
       dirtyMessage={COPY.dirtyMessage}
     >
+      {active.type === "edit" && canManageFichaShare(active.note, rest.viewerPractitionerId) && <FichaEditShare note={active.note} />}
       <FichaForm
         key={active.type}
         {...rest}

@@ -150,7 +150,7 @@ export function PatientHero({
    */
   nextBooking?: HeroNextBookingData | null;
   /**
-   * PF1.1 (D6): contador que sube cuando otra superficie de la ficha pide «Editar paciente» (el «Cargar diagnóstico»
+   * PF1.1 (D6): contador que sube cuando otra superficie de la ficha pide «Editar paciente» (el «Cargar mi diagnóstico»
    * de Resumen). Cada cambio > 0 abre el drawer; el estado del drawer sigue viviendo acá.
    */
   editRequest?: number;
@@ -264,6 +264,8 @@ export function PatientHero({
           onEdit={() => setEditing(true)}
           canSeeEmailReason={canSeeEmailReason}
           portal={portal}
+          capabilities={capabilities}
+          viewerPractitionerId={viewerPractitionerId}
         />
       </Card>
 
@@ -455,6 +457,8 @@ function PatientHeroActions({
   onEdit,
   canSeeEmailReason,
   portal,
+  capabilities,
+  viewerPractitionerId,
 }: {
   patient: PatientWithRelations;
   insurers: InsurerOption[];
@@ -468,6 +472,9 @@ function PatientHeroActions({
   onEdit: () => void;
   canSeeEmailReason: boolean;
   portal: PortalInviteState;
+  /** BC2 · U-PAT: capabilities del miembro y su profesional, para «Compartir mi historia clínica con…». */
+  capabilities: readonly Capability[];
+  viewerPractitionerId: string | null;
 }) {
   const confirm = useConfirm();
   const toast = useToast();
@@ -567,9 +574,12 @@ function PatientHeroActions({
           </ButtonLink>
         )}
         <HeroSecondary>
+        {/* BC2 · U-PAT: «Compartir mi historia clínica con…» (atajo AUTHOR de quien mira; decisión 8). Solo con
+            `clinical.read` + profesional propio: lo decide el botón (C-HCR10). */}
         <SharePatientButton
           patientId={patient.id}
-          ownerPractitionerId={patient.assignedPractitionerId}
+          viewerPractitionerId={viewerPractitionerId}
+          capabilities={capabilities}
           practitioners={practitioners}
         />
         <Button

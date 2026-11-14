@@ -21,6 +21,12 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}, unstable_cache: (f: unknown) => f }));
+// BC2 W3 (U-FICHA): «Quién la ve» del form lee/comparte con las actions de permisos de HC (red).
+vi.mock("@/lib/clinical-grants", () => ({
+  listPatientClinicalGrants: async () => ({ ok: true, data: { grants: [], recipients: [] } }),
+  shareClinicalRecord: async () => ({ ok: false, error: "x" }),
+  revokeClinicalGrant: async () => ({ ok: false, error: "x" }),
+}));
 vi.mock("@/lib/clinical-notes", () => ({
   createClinicalNote: async () => ({ ok: false, error: "x" }),
   editClinicalNote: async () => ({ ok: false, error: "x" }),
@@ -178,7 +184,7 @@ describe("[MB2-HC5] FichaDrawer variant=\"quick\" (C-MB2-HC)", () => {
     const html = drawer({ variant: "quick" });
     const b = buttons(html);
     expect(b).toContain(QUICK_FICHA_COPY.format);
-    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-controls="[^"]+"[^>]*>[\s\S]*?Más datos[\s\S]*?tipo, título, fecha y diagnósticos/);
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-controls="[^"]+"[^>]*>[\s\S]*?Más datos[\s\S]*?tipo, título, fecha, diagnósticos y quién la ve/);
     expect(html).not.toContain('role="radiogroup"');
     expect(html).not.toContain(FICHA_FORM_COPY.titleLabel);
     expect(html).not.toContain("<fieldset");

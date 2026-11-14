@@ -267,7 +267,9 @@ describe("[PF1.1-dashboard] tablero completo", () => {
       const html = renderToStaticMarkup(<RecentPatients items={[row, { ...row, sessionsDone: 2 }]} />);
       expect(err.mock.calls.flat().join(" ")).not.toMatch(/same key/);
       // Fila sin diagnóstico: texto explícito, no una línea vacía.
-      expect(html).toContain("Sin diagnóstico cargado");
+      // [HCR-UAG5] BC2: «Sin diagnóstico» (puede haber uno de otro profesional que no se ve; «cargado» lo negaba).
+      expect(html).toContain("Sin diagnóstico");
+      expect(html).not.toContain("Sin diagnóstico cargado");
     } finally {
       err.mockRestore();
     }

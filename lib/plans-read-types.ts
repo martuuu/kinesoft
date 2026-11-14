@@ -167,9 +167,22 @@ export type PlanHeaderDTO = {
   createdAt: Date;
 };
 
+/**
+ * BC2 W3 (U-PLAN, C-HCR6): lo clínico del plan que maneja quien mira. Sale del scope ya cargado (+0 sentencias). Solo
+ * en nivel `full`; la clave no existe en `admin`.
+ */
+export type PlanClinicalView = {
+  /** Es del equipo (responsable / a cargo si es legacy ∪ PLAN ∪ custodio): ve y escribe las notas del plan. */
+  team: boolean;
+  /** «Seguir el plan con…»: es el responsable (o el a cargo si es legacy) o su custodio, con el módulo Planes. */
+  canShare: boolean;
+};
+
 export type PlanDTO = PlanHeaderDTO & {
   /** Solo `full`. */
   notes: string | null;
+  /** BC2 W3: banderas del equipo para la UI (solo nivel `full`; ausente en `admin`). */
+  clinical?: PlanClinicalView;
   pricingMode: PlanPricingModeValue | null;
   balance: PlanBalanceDTO;
   sessions: PlanSessionDTO[];

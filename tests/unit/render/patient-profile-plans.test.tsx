@@ -389,7 +389,8 @@ describe("[P3-S22h] Resumen", () => {
       expect(html).not.toContain("Plan de tratamiento");
       expect(html).not.toContain("Crear plan");
       expect(html).not.toContain("Título secreto");
-      expect(html).not.toContain("Diagnóstico principal");
+      // BC2 · [HCR-UPAT6]: la card es «Mi diagnóstico» (el resumen de quien mira).
+      expect(html).not.toContain("Mi diagnóstico");
       expect(html).not.toContain("Lumbalgia secreta");
       expect(html).not.toContain("EVA");
       expect(html).toContain("Notas generales");
@@ -401,7 +402,7 @@ describe("[P3-S22h] Resumen", () => {
       </TenantModulesProvider>,
     );
     expect(pro).toContain("Plan de tratamiento");
-    expect(pro).toContain("Diagnóstico principal");
+    expect(pro).toContain("Mi diagnóstico");
   });
 
   it("[P0-S02u-perfil] pickProfilePlans: focus = el ACTIVE más reciente por createdAt", () => {

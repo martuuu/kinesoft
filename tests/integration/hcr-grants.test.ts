@@ -314,6 +314,25 @@ describe.skipIf(!RUN)("[HCR-G] [HCR-X] permisos de HC (K-GRANT)", () => {
     expect(rows[0]).toMatchObject({ scope: "AUTHOR", authorPractitionerId: k1.practitionerId, granteePractitionerId: k2.practitionerId, noteId: null, fileId: null, programId: null });
   });
 
+  it("[HCR-G12] INT-W3 (HCR-U-PAT-H2): el atajo avisa «Te compartieron un paciente» a cada destinatario NUEVO, una vez; sin el nombre del paciente", async () => {
+    const p = await addPatient(db, A, { assignedPractitionerId: k1.practitionerId });
+    const notes = (userId: string) =>
+      db.notification.findMany({ where: { tenantId: A.tenantId, userId, kind: "PATIENT_SHARED", link: `/pacientes/${p}` } });
+    asUser(k1.userId);
+    expect(await shareAuthorClinicalRecord({ patientId: p, granteePractitionerIds: [k2.practitionerId] })).toMatchObject({ ok: true, data: { created: 1 } });
+    const n2 = await notes(k2.userId);
+    expect(n2).toHaveLength(1);
+    expect(n2[0]).toMatchObject({ title: "Te compartieron un paciente", body: null });
+    // k2 ya lo tenía vivo (no se re-avisa); k3 es nuevo (1 aviso); quien comparte nunca recibe el suyo.
+    expect(await shareAuthorClinicalRecord({ patientId: p, granteePractitionerIds: [k2.practitionerId, k3.practitionerId] })).toMatchObject({
+      ok: true,
+      data: { created: 1, alreadyShared: 1 },
+    });
+    expect(await notes(k2.userId)).toHaveLength(1);
+    expect(await notes(k3.userId)).toHaveLength(1);
+    expect(await notes(k1.userId)).toHaveLength(0);
+  });
+
   it("[HCR-G11] INT-W2 (HCR-R-PAT-H3, C-HCR1): un profesional sin acceso `full` al paciente no «comparte su HC» (vacía) con un colega: el grant le abriría los datos", async () => {
     // Paciente a cargo de k1; k3 no tiene turno, grant ni nada sobre él (ampliación por turno apagada: dato `basic`).
     const p = await addPatient(db, A, { assignedPractitionerId: k1.practitionerId });

@@ -148,7 +148,8 @@ describe("[P0-S07u] drawer: la Secretaria opera pero no ve clínica", () => {
     expect(html).not.toContain("Título (diagnóstico)");
     expect(html).not.toContain("Descripción");
     expect(html).not.toContain("Notas");
-    expect(html).not.toContain("Usar como diagnóstico");
+    // [HCR-UAG3] el botón ahora dice «Usar como mi diagnóstico»: se mira cualquiera de las dos formas.
+    expect(html).not.toMatch(/Usar como (mi )?diagnóstico/);
   });
 
   it("con clinicalWritable (el kine a cargo) el form Editar muestra todo", () => {
@@ -156,7 +157,8 @@ describe("[P0-S07u] drawer: la Secretaria opera pero no ve clínica", () => {
     expect(html).toContain("Título (diagnóstico)");
     expect(html).toContain("Descripción");
     expect(html).toContain("Notas");
-    expect(html).toContain("Usar como diagnóstico del paciente");
+    // [HCR-UAG3] BC2 (C-HCR9): guarda el diagnóstico de quien lo usa.
+    expect(html).toContain("Usar como mi diagnóstico");
   });
 
   it("guest: la Secretaria escribe las notas (administrativas) pero no título ni descripción", () => {
@@ -221,11 +223,12 @@ describe("[P0-S07u] bookingDrawerAccess: el server manda; sin sus campos, falla 
     expect(renderDrawer(row, ASSISTANT)).not.toContain("Reprogramar");
   });
 
-  it("fallback: full + clinical.read habilita todo; full sin clinical.read solo opera", () => {
+  it("[HCR-UAG1] fallback: full + clinical.read opera pero NO escribe el texto (C-HCR9: full = datos); sin clinical.read solo opera", () => {
+    // BC2: con paciente el texto es del profesional del turno; sin `clinicalWritable` del server, cerrado.
     expect(bookingDrawerAccess(booking(), practitionerCaps)).toEqual({
       canOperate: true,
-      clinicalWritable: true,
-      notesWritable: true,
+      clinicalWritable: false,
+      notesWritable: false,
       canDelete: true,
     });
     expect(bookingDrawerAccess(booking(), assistantCaps).clinicalWritable).toBe(false);
@@ -317,8 +320,10 @@ describe("[P0-S07u] modal: campos de texto según clinical.read", () => {
     expect(html).not.toContain(">Notas<");
   });
 
-  it("PRACTITIONER con paciente: título, descripción y notas", () => {
-    const html = renderToStaticMarkup(<BookingModal {...props} capabilities={PRACTITIONER} defaultPatientId="pt1" />);
+  it("PRACTITIONER con paciente: título, descripción y notas (el turno es suyo: [HCR-UAG4])", () => {
+    const html = renderToStaticMarkup(
+      <BookingModal {...props} capabilities={PRACTITIONER} defaultPatientId="pt1" viewerPractitionerId="p1" />
+    );
     expect(html).toContain("Título (diagnóstico)");
     expect(html).toContain("Descripción (diagnóstico)");
     expect(html).toContain("Notas");

@@ -403,4 +403,49 @@ describe.skipIf(!RUN)("BC2 R-HC · fichas y evoluciones por registro (C-HCR2, C-
       }
     });
   });
+
+  describe("[HCR-R-HC7] INT-W3 (handoff U-FICHA 1, C-HCR6): «Pendiente de confirmar» en la timeline = getSessionDetail", () => {
+    const pendingOf = async (a: HcrActor) => {
+      await m.asActor(a);
+      const page = await getPatientTimeline({ patientId: m.patientId, limit: 50 });
+      const out: Record<string, boolean> = {};
+      for (const item of page?.items ?? []) {
+        if (item.session) out[item.session.id] = item.session.pendingConfirmation;
+      }
+      return out;
+    };
+
+    it("la sesión del suplente sin confirmar sale pendiente; la confirmada y la del responsable, no (para el equipo y para el suplente)", async () => {
+      const { s1, s2, s3 } = m.sessions;
+      for (const a of ["author", "planTeam"] as const) {
+        expect(await pendingOf(a), a).toEqual({ [s1]: false, [s2]: true, [s3]: false });
+      }
+      expect(await pendingOf("substitute")).toEqual({ [s2]: true, [s3]: false });
+    });
+
+    it("con un PLAN vivo hacia el suplente (pasa a ser del equipo) deja de estar pendiente; al revocarlo, vuelve", async () => {
+      const { s2 } = m.sessions;
+      const g = await db.clinicalAccessGrant.create({
+        data: {
+          tenantId: m.tenantId,
+          patientId: m.patientId,
+          scope: "PLAN",
+          authorPractitionerId: m.pid("author"),
+          granteePractitionerId: m.pid("substitute"),
+          programId: m.programs.p,
+          source: "MANUAL",
+          createdByUserId: m.actors.author.userId,
+        },
+        select: { id: true },
+      });
+      try {
+        expect((await pendingOf("author"))[s2]).toBe(false);
+      } finally {
+        await db.$executeRaw`UPDATE "ClinicalAccessGrant"
+          SET "revokedAt" = GREATEST(now() AT TIME ZONE 'UTC', "createdAt"), "revokedByUserId" = ${m.actors.author.userId}, "revokeReason" = 'MANUAL'
+          WHERE id = ${g.id}`;
+      }
+      expect((await pendingOf("author"))[s2]).toBe(true);
+    });
+  });
 });

@@ -62,9 +62,9 @@ describe("[EV2-Z] impresión de la historia clínica", () => {
     expect(html).toContain("Mejoró la movilidad.");
   });
 
-  it("anulada por otro que no es el autor = el/la Titular", () => {
+  it("[HCR-K-CAP-H3] anulada por otro que no es el autor = «otra persona del equipo» (custodio o, antes de BC2, el Titular)", () => {
     const n = note({ voided: { at: "2026-10-14T15:00:00.000Z", byUserId: "user-owner", reason: "Duplicada" } });
-    expect(voidedLine(n)).toBe("Anulada el 14/10/2026, 12:00 por el/la Titular · Motivo: Duplicada");
+    expect(voidedLine(n)).toBe("Anulada el 14/10/2026, 12:00 por otra persona del equipo · Motivo: Duplicada");
     expect(voidedLine(note())).toBeNull();
   });
 
