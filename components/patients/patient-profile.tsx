@@ -1187,7 +1187,8 @@ function AdminDatosView({
         {/* T3d-1u: antes decía que los datos y los cobros los actualizaba el profesional; desde T3 la recepción edita
             los datos y la cobertura, y la Secretaria y Facturación cobran desde la pestaña Facturación. */}
         {canEdit
-          ? "Las notas y el diagnóstico los carga el profesional a cargo."
+          ? // ZB-12 (BC2): la HC es de cada autor (C-HCR2), no «del profesional a cargo».
+            "La historia clínica la escribe cada profesional que lo atiende y no se ve desde acá."
           : "Los datos del paciente los actualiza la recepción o el profesional a cargo."}
       </p>
     </Card>

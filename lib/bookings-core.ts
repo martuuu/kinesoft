@@ -272,7 +272,15 @@ export function custodyOfBookingPractitionerSql(o: {
   return Prisma.sql`EXISTS (SELECT 1 FROM "ClinicalAccessGrant" g
       WHERE g."tenantId" = ${o.tenant} AND g."patientId" = ${o.patient} AND g."scope" = 'CUSTODY'
         AND g."authorPractitionerId" = ${o.bookingPractitionerId}
-        AND g."granteePractitionerId" = ${o.actorPractitionerId} AND g."revokedAt" IS NULL)`;
+        AND g."granteePractitionerId" = ${o.actorPractitionerId} AND g."revokedAt" IS NULL
+        -- ZA-2 (C-HCR7): la custodia vale solo mientras el autor NO atiende. Copia literal de
+        -- custodyAuthorDepartedSql (lib/clinical-visibility-internal.ts; este core no puede importar lib/clinical-*).
+        AND NOT EXISTS (SELECT 1 FROM "Practitioner" hcr_pr
+              JOIN "UserProfile" hcr_u ON hcr_u.id = hcr_pr."userId" AND hcr_u."disabledAt" IS NULL
+              JOIN "Membership" hcr_m ON hcr_m."userId" = hcr_pr."userId" AND hcr_m."tenantId" = g."tenantId"
+               AND hcr_m."acceptedAt" IS NOT NULL AND hcr_m."disabledAt" IS NULL
+               AND (hcr_m.role = 'PRACTITIONER' OR (hcr_m.role = 'OWNER' AND hcr_m.clinical))
+             WHERE hcr_pr.id = g."authorPractitionerId" AND hcr_pr."tenantId" = g."tenantId"))`;
 }
 
 /**
@@ -1547,7 +1555,11 @@ const UPDATE_BEFORE_SELECT = {
   title: true,
   description: true,
   notes: true,
-  patient: { select: { firstName: true, lastName: true } },
+  // INT-W3-H1: `userId` (y el `idempotencyKey` de abajo) marcan en el ref si el turno es «avisable» al paciente
+  // (`patientNotifiable`), así el aviso de turno movido/cancelado no relee el turno y el consultorio fuera de la tx
+  // cuando no hay a quién avisar. Misma sentencia (la relación ya se leía; el escalar no suma).
+  patient: { select: { firstName: true, lastName: true, userId: true } },
+  idempotencyKey: true,
   // S12 (C4/C5): vínculo y plata del turno de plan. Escalares a propósito: un
   // `select` de relación sumaría una sentencia a TODA edición (techo estricto
   // de `updateBooking` en tests/perf/compare.ts); lo demás se lee solo si el
@@ -1836,7 +1848,16 @@ export async function applyBookingUpdateInTx(
     if (!target.canOperate) return { kind: "basic" };
     // Sin `clinical.read`: guest → paciente sí; paciente → paciente solo si
     // el turno no trae nada clínico (lo arrastraría a otra HC sin verlo).
-    if (!gate.clinical && before.patientId && hasClinicalText(before)) {
+    // BC2 (ZA-5, C-HCR9): lo mismo para un clínico que NO escribe ese texto (el Titular, el a cargo o un colega con
+    // datos `full` sobre el turno de otro profesional): el texto es del profesional del turno (o su custodio) y al
+    // re-vincularlo pasaría a la HC de otro paciente (y lo leería quien tenga el AUTHOR de ese profesional sobre el
+    // destino). +1 sentencia SOLO en esta rama (re-vínculo con texto de un turno ajeno); el techo de mover no cambia.
+    if (
+      before.patientId &&
+      hasClinicalText(before) &&
+      !(gate.clinical &&
+        (await bookingTextWritableInTx(tx, actor, { patientId: before.patientId, practitionerId: before.practitionerId })))
+    ) {
       return { kind: "clinical-relink" };
     }
     // Escribible solo si lo es antes Y después del re-vínculo: la nota de
@@ -2448,6 +2469,10 @@ export async function applyBookingUpdateInTx(
           : null,
       kind: "booking",
       ...bookingUpdateNotify(before.status, finalStatus, slotChanged),
+      // INT-W3-H1: mismo criterio que la lectura del aviso al paciente (`notifyPatientsOfClinicBookingChanges`: ficha
+      // con cuenta del portal o reserva pública `pub:%`), con las columnas que esta tx ya leyó. Si cambió el paciente
+      // no se marca (el de después no se leyó acá) y el aviso decide leyendo, como siempre.
+      ...(patientChanged ? {} : { patientNotifiable: bookingPatientNotifiable(before) }),
     },
     // CF4 ZF1: la reserva liberada también cambió (la Sala de Espera realtime la saca). Sin `notify`: nunca estuvo en la
     // agenda del profesional, no hay nada que avisarle.
@@ -2483,6 +2508,22 @@ export async function applyBookingUpdateInTx(
  * (hallazgo 15) no existe acá; el replan de un plan que cambia de profesional cancela y crea turnos NUEVOS (dos refs
  * con ids distintos: «Se canceló» al anterior y «Turno nuevo» al nuevo).
  */
+/**
+ * INT-W3-H1 (PP-W3 `c418ff5`): ¿el aviso de turno movido/cancelado al PACIENTE tiene a quién llegar? Espejo exacto del
+ * filtro de la lectura de `notifyPatientsOfClinicBookingChanges` (`p."userId" IS NOT NULL OR b."idempotencyKey" LIKE
+ * 'pub:%'`, siempre con paciente: la lectura hace JOIN a Patient). `false` = seguro que no: el aviso corta antes de
+ * leer (−2 sentencias fuera de la tx en cada reprogramación sin portal). La ficha archivada la sigue filtrando la
+ * lectura (acá no se mira: `true` no corta nada).
+ */
+export function bookingPatientNotifiable(b: {
+  patientId: string | null;
+  patient: { userId: string | null } | null;
+  idempotencyKey: string | null;
+}): boolean {
+  if (!b.patientId) return false;
+  return b.patient?.userId != null || (b.idempotencyKey ?? "").startsWith("pub:");
+}
+
 export function bookingUpdateNotify(
   beforeStatus: string,
   finalStatus: string,

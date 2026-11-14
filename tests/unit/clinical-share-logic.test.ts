@@ -2,13 +2,12 @@
  * BC2 W3 · U-VIS · lógica pura de `components/clinical-share/*` (C-HCR5, D-HCR-2, D-HCR-7). Sin red ni React: lo que
  * deciden los componentes (a quién se manda, qué ve el chip, cuándo se pregunta dos veces) se prueba acá.
  */
-import { describe, expect, it, vi } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import {
   CLINICAL_SHARE_COPY,
   PRIVATE_VISIBILITY,
   recordShareState,
-  revokeAllFlow,
   selectableRecipients,
   shareChipLabel,
   visibilityGranteeIds,
@@ -107,46 +106,12 @@ describe("[HCR-UVIS4] chip y copy en voseo, sin jerga", () => {
   });
 });
 
-describe("[HCR-UVIS5] «Dejar de compartir todo» (D-HCR-2): confirma ANTES, corta el atajo y OFRECE los de a uno", () => {
-  it("[HCR-UVIS5] cancelar la primera pregunta no llama a nada", async () => {
-    const revoke = vi.fn();
-    const out = await revokeAllFlow({ name: "Ana", confirm: async () => false, revoke });
-    expect(out).toBeNull();
-    expect(revoke).not.toHaveBeenCalled();
-  });
-  it("[HCR-UVIS5] sin compartidos de a uno: una sola llamada, sin segunda pregunta", async () => {
-    const confirm = vi.fn(async () => true);
-    const revoke = vi.fn(async () => ({ kind: "ok" as const, data: { revokedAuthor: 1, revokedRecords: 0, remainingRecords: 0 } }));
-    const out = await revokeAllFlow({ name: "Ana", confirm, revoke });
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(revoke).toHaveBeenCalledTimes(1);
-    expect(revoke).toHaveBeenCalledWith(false);
-    expect(out).toEqual({ revokedAuthor: 1, revokedRecords: 0, remainingRecords: 0 });
-  });
-  it("[HCR-UVIS5] con 3 de a uno: segunda pregunta con el número y, si acepta, includeRecords", async () => {
-    const asked: string[] = [];
-    const confirm = vi.fn(async (o: { title: string }) => (asked.push(o.title), true));
-    const revoke = vi
-      .fn()
-      .mockResolvedValueOnce({ kind: "ok", data: { revokedAuthor: 1, revokedRecords: 0, remainingRecords: 3 } })
-      .mockResolvedValueOnce({ kind: "ok", data: { revokedAuthor: 0, revokedRecords: 3, remainingRecords: 0 } });
-    const out = await revokeAllFlow({ name: "Ana", confirm, revoke });
-    expect(revoke.mock.calls).toEqual([[false], [true]]);
-    expect(asked[1]).toContain("3");
-    expect(out).toEqual({ revokedAuthor: 1, revokedRecords: 3, remainingRecords: 0 });
-  });
-  it("[HCR-UVIS5] si dice «Dejarlos así», queda el resultado del primero (los de a uno siguen)", async () => {
-    let n = 0;
-    const revoke = vi.fn(async () => ({ kind: "ok" as const, data: { revokedAuthor: 1, revokedRecords: 0, remainingRecords: 2 } }));
-    const out = await revokeAllFlow({ name: "Ana", confirm: async () => ++n === 1, revoke });
-    expect(revoke).toHaveBeenCalledTimes(1);
-    expect(out).toEqual({ revokedAuthor: 1, revokedRecords: 0, remainingRecords: 2 });
-  });
-  it("[HCR-UVIS5] un error del primero corta (no pregunta de nuevo)", async () => {
-    const confirm = vi.fn(async () => true);
-    const revoke = vi.fn(async () => ({ kind: "rejected" as const, error: "x" }));
-    expect(await revokeAllFlow({ name: "Ana", confirm, revoke })).toBeNull();
-    expect(confirm).toHaveBeenCalledTimes(1);
+describe("[HCR-UVIS5] «Dejar de compartir todo» vive en un solo lugar (ZB-14, W3-REV-7)", () => {
+  it("[HCR-UVIS5] el botón viejo, su flujo y su copy ya no existen; el flujo D-HCR-2 es el del hero (share-patient-logic)", () => {
+    expect(existsSync("components/clinical-share/revoke-all-button.tsx")).toBe(false);
+    const logic = readFileSync("components/clinical-share/logic.ts", "utf8");
+    expect(logic).not.toMatch(/revokeAll/);
+    expect(Object.keys(CLINICAL_SHARE_COPY).filter((k) => k.startsWith("revokeAll"))).toEqual([]);
   });
 });
 
@@ -178,14 +143,9 @@ describe("[HCR-UVIS6] nada de PHI ni de server en `components/clinical-share/*`;
     const types = readFileSync(`${DIR}/types.ts`, "utf8");
     expect([...types.matchAll(/^import (?!type)/gm)]).toEqual([]);
   });
-  it("[HCR-UVIS6] `lazy.tsx` baja con next/dynamic el selector, la lista, el panel y «Dejar de compartir todo»", () => {
+  it("[HCR-UVIS6] `lazy.tsx` baja con next/dynamic el selector y el panel (la lista va dentro del panel)", () => {
     const lazy = readFileSync(`${DIR}/lazy.tsx`, "utf8");
-    for (const name of [
-      "LazyClinicalVisibilitySelector",
-      "LazyClinicalShareList",
-      "LazyClinicalRecordSharePanel",
-      "LazyRevokeAllClinicalGrantsButton",
-    ]) {
+    for (const name of ["LazyClinicalVisibilitySelector", "LazyClinicalRecordSharePanel"]) {
       expect(lazy).toMatch(new RegExp(`export const ${name} = dynamic(<\\w+>)?\\(`));
     }
     expect(lazy).not.toMatch(/^import (?!type|dynamic)[^;]*from\s+"\.\//m);

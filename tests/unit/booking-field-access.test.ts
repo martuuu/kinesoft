@@ -13,19 +13,21 @@ import type { PatientAccessLevel } from "@/lib/capabilities";
 const ALL_RW = { title: "rw", description: "rw", notes: "rw" } as const;
 const ALL_HIDDEN = { title: "hidden", description: "hidden", notes: "hidden" } as const;
 
+// ZA-9 (cierre Z de BC2): `bookingPractitionerVisible` es obligatorio. Los casos de antes de BC2 son el turno PROPIO
+// (`true`); el turno ajeno lo cubre [HCR-CAP4].
 describe("bookingFieldAccess · turno con paciente", () => {
   it("clinical.read + full → los tres rw", () => {
-    expect(bookingFieldAccess({ clinical: true, access: "full", hasPatient: true })).toEqual(ALL_RW);
+    expect(bookingFieldAccess({ clinical: true, access: "full", hasPatient: true, bookingPractitionerVisible: true })).toEqual(ALL_RW);
   });
 
   it.each(["admin", "basic", "none"] as PatientAccessLevel[])("clinical.read + %s → los tres ocultos", (access) => {
-    expect(bookingFieldAccess({ clinical: true, access, hasPatient: true })).toEqual(ALL_HIDDEN);
+    expect(bookingFieldAccess({ clinical: true, access, hasPatient: true, bookingPractitionerVisible: true })).toEqual(ALL_HIDDEN);
   });
 
   it.each(["full", "admin", "basic", "none"] as PatientAccessLevel[])(
     "sin clinical.read + %s → los tres ocultos (Secretaria con sharedPatientView incluida)",
     (access) => {
-      expect(bookingFieldAccess({ clinical: false, access, hasPatient: true })).toEqual(ALL_HIDDEN);
+      expect(bookingFieldAccess({ clinical: false, access, hasPatient: true, bookingPractitionerVisible: true })).toEqual(ALL_HIDDEN);
     }
   );
 });
@@ -34,14 +36,14 @@ describe("bookingFieldAccess · turno guest (sin paciente)", () => {
   it.each(["full", "admin", "basic", "none"] as PatientAccessLevel[])(
     "clinical.read (acceso %s, se ignora) → los tres rw",
     (access) => {
-      expect(bookingFieldAccess({ clinical: true, access, hasPatient: false })).toEqual(ALL_RW);
+      expect(bookingFieldAccess({ clinical: true, access, hasPatient: false, bookingPractitionerVisible: true })).toEqual(ALL_RW);
     }
   );
 
   it.each(["full", "admin", "basic", "none"] as PatientAccessLevel[])(
     "sin clinical.read (acceso %s) → title/description ocultos, notas rw (administrativas)",
     (access) => {
-      expect(bookingFieldAccess({ clinical: false, access, hasPatient: false })).toEqual({
+      expect(bookingFieldAccess({ clinical: false, access, hasPatient: false, bookingPractitionerVisible: true })).toEqual({
         title: "hidden",
         description: "hidden",
         notes: "rw",
@@ -66,7 +68,7 @@ describe("bookingFieldAccess · paridad con la lectura de listAgendaBookings", (
       for (const access of levels) {
         it(`clinical=${clinical} patient=${hasPatient} access=${access}`, () => {
           const r = readRule(clinical, access, hasPatient);
-          const w = bookingFieldAccess({ clinical, access, hasPatient });
+          const w = bookingFieldAccess({ clinical, access, hasPatient, bookingPractitionerVisible: true });
           expect(w.title === "rw").toBe(r.showClinical);
           expect(w.description === "rw").toBe(r.showClinical);
           expect(w.notes === "rw").toBe(r.showNotes);
@@ -145,6 +147,8 @@ describe("[HCR-CAP5] bookingPractitionerVisibleFor · el del turno ∪ AUTHOR/CU
 // BC2 W2 (R-AG, 13-nov): 7 → 2 (cableados bookings ×2, bookings-core ×2 y bookings-export-internal; R-AG suma además la
 // regla de ESCRITURA de `clinicalWritable` en bookings.ts). Quedan R-PAT (patients-profile-internal) y U-AG (W3).
 // BC2 W3 (U-AG, 13-nov): 2 → 0 (R-PAT ya lo cableó en W2; U-AG cablea el alta de `components/agenda/booking-modal`).
+// BC2 Z (ZF1, ZA-9): en 0 el campo pasó a OBLIGATORIO (`tsc` frena a un llamador nuevo sin él). El ratchet queda como
+// segunda red (p. ej. un llamador que lo pasa por spread de un objeto sin tipar).
 const UNWIRED_BASELINE = 0;
 
 function scan(dir: string, out: string[] = []): string[] {

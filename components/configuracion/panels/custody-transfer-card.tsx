@@ -154,7 +154,8 @@ function CustodyRow({
                 border: "1px solid rgba(15,30,51,0.1)",
                 background: "rgba(255,255,255,0.7)",
                 fontSize: 13,
-                maxWidth: "100%",
+                // ZB-20: en escritorio ocupaba ~1100 px; a 390 sigue a lo ancho (el `min` lo deja en 100 %).
+                maxWidth: "min(100%, 360px)",
               }}
             >
               <option value="">{CUSTODY_COPY.recipientPlaceholder}</option>

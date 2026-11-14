@@ -77,7 +77,9 @@ const HEAD_UPDATE_STATEMENTS = 26;
  * de dispositivos solo con VAPID, que acá no hay). Es la medición del handoff, no una regresión de la action: el
  * `HEAD_UPDATE_STATEMENTS` de adentro de la action no se mueve.
  */
-const PATIENT_NOTIFY_STATEMENTS = 2;
+// ZF1 (INT-W3-H1): `applyBookingUpdateInTx` marca el ref con `patientNotifiable` (columnas que ya leyó) y el paso 5
+// corta ANTES de leer si la ficha no tiene cuenta del portal ni es reserva pública (el caso de este fixture): 2 → 0.
+const PATIENT_NOTIFY_STATEMENTS = 0;
 
 describe.skipIf(!RUN)("write-paths de turnos con sala (SR3a)", () => {
   let db: PrismaClient;

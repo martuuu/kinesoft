@@ -18,6 +18,7 @@
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { IconFile, IconX } from "@/components/ui/icons";
 import styles from "./archivos-view.module.css";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -37,8 +38,9 @@ import type { ClinicalGrantDTO } from "@/lib/clinical-grants-types";
 // propio en pantalla) y los grants se leen UNA vez por pestaña con su hook.
 import { LazyClinicalRecordSharePanel, LazyClinicalVisibilitySelector } from "@/components/clinical-share/lazy";
 import { usePatientClinicalGrants } from "@/components/clinical-share/use-patient-clinical-grants";
-import { PRIVATE_VISIBILITY, visibilityGranteeIds } from "@/components/clinical-share/logic";
-import type { ClinicalVisibilityValue } from "@/components/clinical-share/types";
+import { PRIVATE_VISIBILITY, recordShareState, visibilityGranteeIds } from "@/components/clinical-share/logic";
+import { ClinicalShareChip } from "@/components/clinical-share/share-chip";
+import type { ClinicalVisibilityValue, PatientClinicalGrantsView } from "@/components/clinical-share/types";
 import { shareClinicalRecord } from "@/lib/clinical-grants";
 import type { PatientFileCategory } from "@prisma/client";
 import {
@@ -85,6 +87,11 @@ export const FILE_SHARE_COPY = {
   uploadShared: "Archivo subido y compartido. Ya no se puede eliminar: queda en la historia clínica.",
   uploadShareErrorTitle: "El archivo se subió, pero no pudimos compartirlo",
   empty: "Sin archivos tuyos ni compartidos con vos.",
+  /** ZB-5: un archivo propio ya compartido no ofrece «Eliminar»; sin esto la columna quedaba vacía sin decir por qué. */
+  sharedKeeps: "Se compartió: queda en la historia clínica",
+  manage: "Quién lo ve",
+  manageTitle: "Quién ve este archivo",
+  manageAria: (name: string) => `Quién ve el archivo «${name}»`,
 } as const;
 
 /** Línea de autor de la fila; `null` si el server todavía no manda el dato. */
@@ -522,6 +529,9 @@ export function ArchivosView({
                     <span className={styles.chip}>{FILE_SHARE_COPY.sharedWithMe}</span>
                   )}
                 </div>
+                {!readOnly && f.canDelete && grantsState.view && (
+                  <FileVisibility file={f} view={grantsState.view} onChanged={() => onShareChanged(f.id)} />
+                )}
               </div>
               <span style={{ fontSize: 11.5, color: "var(--navy-500)" }}>
                 {FILE_CATEGORIES.find((c) => c.value === f.category)?.label ?? f.category}
@@ -560,21 +570,13 @@ export function ArchivosView({
                     onClick={() => void onDelete(f.id)}
                   />
                 )}
+                {!readOnly && f.canDelete && !canOfferFileDelete(f, sharedIds) && (
+                  <span style={{ fontSize: 11, color: "var(--navy-500)", textAlign: "right", lineHeight: 1.3 }}>
+                    {FILE_SHARE_COPY.sharedKeeps}
+                  </span>
+                )}
               </div>
             </div>
-            {!readOnly && f.canDelete && grantsState.view && (
-              <div className={styles.sharePanel}>
-                <LazyClinicalRecordSharePanel
-                  kind="FILE"
-                  recordId={f.id}
-                  recordLabel={f.name}
-                  authorPractitionerId={f.authorPractitionerId ?? null}
-                  view={grantsState.view}
-                  canShare
-                  onChanged={() => onShareChanged(f.id)}
-                />
-              </div>
-            )}
             </div>
             );
           })
@@ -582,6 +584,56 @@ export function ArchivosView({
         </div>
         </div>
       </Card>
+    </div>
+  );
+}
+
+/**
+ * ZB-5 (BC2, W3-REV-8): estado y «Quién lo ve» en la fila de un archivo propio, con el panel de U-VIS en un `Modal`
+ * (mismo patrón que las fichas). Antes el panel quedaba abierto debajo de cada fila: a 1440 dos archivos llenaban la
+ * tabla y a 390 «Dejar de compartir» quedaba fuera de vista, dentro del scroll horizontal de la tabla (`min-width`).
+ * El panel sigue lazy: baja recién al abrir el diálogo.
+ */
+function FileVisibility({
+  file,
+  view,
+  onChanged,
+}: {
+  file: FileRowView;
+  view: PatientClinicalGrantsView;
+  onChanged: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const author = file.authorPractitionerId ?? null;
+  const { grantees } = recordShareState(view.grants, "FILE", file.id, author);
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 4 }} data-testid="file-visibility">
+      <ClinicalShareChip grantees={grantees} subject="FILE" />
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className={styles.manage}
+        data-testid="file-visibility-manage"
+        aria-haspopup="dialog"
+        aria-label={FILE_SHARE_COPY.manageAria(file.name)}
+        onClick={() => setOpen(true)}
+      >
+        {FILE_SHARE_COPY.manage}
+      </Button>
+      {open && (
+        <Modal open onClose={() => setOpen(false)} title={FILE_SHARE_COPY.manageTitle} width={480}>
+          <LazyClinicalRecordSharePanel
+            kind="FILE"
+            recordId={file.id}
+            recordLabel={file.name}
+            authorPractitionerId={author}
+            view={view}
+            canShare
+            onChanged={onChanged}
+          />
+        </Modal>
+      )}
     </div>
   );
 }

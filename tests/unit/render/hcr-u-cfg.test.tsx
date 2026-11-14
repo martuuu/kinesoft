@@ -183,7 +183,8 @@ describe("[HCR-UCFG] Exportar datos (C-HCR8)", () => {
     const t = text(renderToStaticMarkup(<ExportPanel />));
     expect(t).toContain("Toda la historia clínica, de todos los profesionales");
     expect(t).toContain("el diagnóstico de cada profesional");
-    // Lo de antes sigue (lo afirma [CF-L]).
-    expect(t).toContain("Historia clínica: diagnósticos, evaluaciones y notas.");
+    // ZB-19: una sola línea de HC (la genérica de antes la repetía).
+    expect(t).not.toContain("Historia clínica: diagnósticos, evaluaciones y notas.");
+    expect(t.match(/historia clínica/gi)?.length ?? 0).toBeGreaterThan(0);
   });
 });

@@ -90,7 +90,8 @@ export function ActivityTimeline({ events }: { events: ActivityEvent[] }) {
             Actividad
           </div>
           <div style={{ fontSize: 12, color: "var(--navy-500)" }}>
-            {events.length} eventos · todo cambio sobre la HC queda registrado.
+            {/* ZB-13: «historia clínica», nunca «HC» suelto en la UI. */}
+            {events.length} eventos · todo cambio sobre la historia clínica queda registrado.
           </div>
         </div>
       </div>

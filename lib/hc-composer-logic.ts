@@ -30,8 +30,10 @@ export type PickDefaultComposerBookingInput = {
  * Turno que el chip propone al abrir el composer (§24.7 «Chip del turno»):
  *   1. solo los de HOY en día AR y sin ficha viva (un turno con ficha viva ya está «cargado»: proponerlo terminaría
  *      en el rechazo `bookingTaken` de la action);
- *   2. los del propio profesional antes que los de otro (en un consultorio con varios, la Secretaria no carga fichas
- *      y un profesional casi siempre escribe la de SU paciente de recién);
+ *   2. SOLO los del propio profesional (BC2, ZB-3): antes, sin turno propio caía al de otro profesional; con la HC
+ *      por registro una ficha propia sobre el turno de otro deja ese turno «con ficha» (una viva por turno, §5.57) y
+ *      su profesional después recibe `bookingTaken` sin poder ver cuál es (C-HCR4). El de otro se puede seguir
+ *      eligiendo a mano desde «Cambiar turno». Sin profesional (no atiende, no carga fichas) → null;
  *   3. dentro del grupo, el más cercano a `now` (el que acaba de atender o está atendiendo); empate → el anterior,
  *      que es el que ya pasó.
  * Sin turno hoy → null («Sin turno»): nunca se adivina uno de ayer, que se puede elegir a mano.
@@ -45,7 +47,8 @@ export function pickDefaultComposerBooking(input: PickDefaultComposerBookingInpu
   const todays = input.candidates.filter((c) => !c.hasLiveNote && toARDateKey(c.scheduledFor) === today);
   if (todays.length === 0) return null;
   const own = input.ownPractitionerId ? todays.filter((c) => c.practitionerId === input.ownPractitionerId) : [];
-  const pool = own.length > 0 ? own : todays;
+  if (own.length === 0) return null;
+  const pool = own;
   let best: HcComposerBookingCandidate | null = null;
   let bestDist = Infinity;
   let bestAt = Infinity;

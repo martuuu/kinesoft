@@ -238,6 +238,11 @@ export async function shareClinicalRecord(input: unknown): Promise<ActionResult<
         if (!canActAsAuthor(actor, target.authorPractitionerId, custody)) {
           return fail(COPY.notAuthor);
         }
+        // ZA-4 (C-HCR1/C-HCR5): un grant vivo (también NOTE/FILE) da `full` de DATOS al destinatario. Sin acceso propio
+        // al paciente (un autor de una ficha vieja, hoy sin turno ni grant) no le abre la ficha a un colega: mismo gate
+        // que el atajo AUTHOR (INT-W2, HCR-R-PAT-H3), después de la autoría.
+        const noAccess = await clinicalWriteError(actor, target.patientId, tx);
+        if (noAccess) return fail(noAccess);
         const grantees = await validGranteesInTx(tx, actor, target.authorPractitionerId, granteePractitionerIds);
         if (!grantees.ok) return grantees;
         const data = await grantToEachInTx(tx, actor, target, grantees.ids, "MANUAL");
@@ -361,6 +366,9 @@ export async function shareClinicalPlan(input: unknown): Promise<ActionResult<Cl
         if (!canActAsAuthor(actor, plan.responsibleId, custody)) {
           return fail(COPY.planForbidden);
         }
+        // ZA-4 (C-HCR1/C-HCR5): el PLAN también da `full` de DATOS al destinatario; sin acceso propio no se comparte.
+        const noAccess = await clinicalWriteError(actor, plan.patientId, tx);
+        if (noAccess) return fail(noAccess);
         const grantees = await validGranteesInTx(tx, actor, plan.responsibleId, granteePractitionerIds);
         if (!grantees.ok) return grantees;
         const data = await grantToEachInTx(
@@ -766,6 +774,9 @@ export async function confirmSessionClinical(input: unknown): Promise<ActionResu
     );
     if (!out.ok) return out;
     if (out.patientId) revalidatePatient(out.patientId);
+    // U-PLAN (W3, opcional; ZF1): el detalle de Seguimiento también muestra «Pendiente de confirmar». El id ya pasó
+    // por zod y la sesión existe en este consultorio (si no, `out.ok` sería false).
+    revalidatePath(`/seguimiento/${sessionId}`);
     return { ok: true, data: out.data };
   } catch (e) {
     return unexpected(e, "session.confirm");

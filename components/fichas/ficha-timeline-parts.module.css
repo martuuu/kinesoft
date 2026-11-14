@@ -1,0 +1,8 @@
+/* ZG (BC2): «Quién la ve» de cada ficha es `size="sm"` (40 px) y globals solo lo sube a 44 por debajo de 768. A 768 y en
+   el tablet forzado (C-MB2-T) quedaba en 40: `mb2-tap-audit` (perfil-evoluciones@768, baseline 0) lo marcó. En
+   escritorio no define nada (la línea de la ficha sigue compacta). */
+@media (--k-tablet-down) {
+  .manage {
+    min-height: 44px;
+  }
+}

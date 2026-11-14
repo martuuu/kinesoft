@@ -22,6 +22,7 @@ const req = vi.hoisted(() => ({
   csvCalls: 0,
   icsCalls: 0,
   platformReads: 0,
+  snapshotReads: 0,
 }));
 
 vi.mock("next/headers", () => ({
@@ -50,7 +51,10 @@ vi.mock("@/lib/session", () => {
       req.actorReads++;
       return { tenantId: "t-zf1b", userId: "u-zf1b", support: null };
     },
-    getAccessSnapshot: async () => null,
+    getAccessSnapshot: async () => {
+      req.snapshotReads++;
+      return null;
+    },
   };
 });
 vi.mock("@/lib/rate-limit", () => ({ rateLimit: async () => ({ ok: true, remaining: 1, retryAfterMs: 0 }) }));
@@ -81,6 +85,7 @@ vi.mock("@/lib/platform-mfa-actions", () => ({ verifyPlatformReauth: vi.fn() }))
 
 import { GET as exportPatients } from "@/app/api/pacientes/export/route";
 import { GET as exportAgenda } from "@/app/api/agenda/export/route";
+import { GET as exportTenant } from "@/app/api/consultorio/export/route";
 import CuentaLayout from "@/app/cuenta/layout";
 import PlatformLayout from "@/app/(platform)/layout";
 import { UIProviders } from "@/components/providers/ui-providers";
@@ -107,6 +112,7 @@ beforeEach(() => {
   req.csvCalls = 0;
   req.icsCalls = 0;
   req.platformReads = 0;
+  req.snapshotReads = 0;
 });
 
 describe("[ZF1b] exports con la sesión vencida por inactividad", () => {
@@ -128,6 +134,19 @@ describe("[ZF1b] exports con la sesión vencida por inactividad", () => {
     expect(await res.text()).not.toContain("VCALENDAR");
     expect(req.icsCalls).toBe(0);
     expect(req.actorReads).toBe(0);
+  });
+
+  it("[ZA-8] GET /api/consultorio/export (toda la HC, C-HCR8) con kine_idle vencida → 401 sin leer la sesión", async () => {
+    expired();
+    const res = await exportTenant(new Request("http://localhost/api/consultorio/export"));
+    expect(res.status).toBe(401);
+    expect(res.headers.get("Content-Disposition")).toBeNull();
+    expect(req.snapshotReads).toBe(0);
+    expect(req.actorReads).toBe(0);
+    // Control: vigente → sigue al chequeo de siempre (la foto de acceso; acá null → 401 por sesión, no por inactividad).
+    fresh();
+    expect((await exportTenant(new Request("http://localhost/api/consultorio/export"))).status).toBe(401);
+    expect(req.snapshotReads).toBe(1);
   });
 
   it("control: con la cookie vigente (o sesión persistente) los dos exports responden como hoy", async () => {

@@ -61,11 +61,18 @@ describe("[HCR-UFILE] Archivos con HC por registro", () => {
     expect(SRC()).toMatch(/const author = fileAuthorLabel\(f\);[\s\S]*\{author && <span/);
   });
 
-  it("[HCR-UFILE2] compartir por archivo = panel de U-VIS (lazy), solo en archivos propios (canDelete) y con kind FILE", () => {
+  it("[HCR-UFILE2] compartir por archivo = panel de U-VIS (lazy) en un diálogo «Quién ve este archivo» (ZB-5), solo en archivos propios", () => {
     const s = SRC();
     expect(s).toContain('import { LazyClinicalRecordSharePanel, LazyClinicalVisibilitySelector } from "@/components/clinical-share/lazy";');
-    expect(s).toMatch(/\{!readOnly && f\.canDelete && grantsState\.view && \([\s\S]*?<LazyClinicalRecordSharePanel\s+kind="FILE"\s+recordId=\{f\.id\}/);
-    expect(s).toMatch(/canShare\s+onChanged=\{\(\) => onShareChanged\(f\.id\)\}/);
+    expect(s).toMatch(/\{!readOnly && f\.canDelete && grantsState\.view && \(\s*<FileVisibility file=\{f\} view=\{grantsState\.view\} onChanged=\{\(\) => onShareChanged\(f\.id\)\} \/>/);
+    const fv = s.slice(s.indexOf("function FileVisibility("));
+    expect(fv).toMatch(/\{open && \(\s*<Modal open onClose=\{\(\) => setOpen\(false\)\} title=\{FILE_SHARE_COPY\.manageTitle\}[\s\S]*?<LazyClinicalRecordSharePanel\s+kind="FILE"\s+recordId=\{file\.id\}/);
+    expect(fv).toMatch(/canShare\s+onChanged=\{onChanged\}/);
+    // Cada botón con su archivo en el nombre accesible (N filas, N botones distintos).
+    expect(fv).toMatch(/aria-label=\{FILE_SHARE_COPY\.manageAria\(file\.name\)\}/);
+    expect(FILE_SHARE_COPY.manageAria("estudio.pdf")).toBe("Quién ve el archivo «estudio.pdf»");
+    // Ya no hay un panel abierto debajo de cada fila.
+    expect(s).not.toContain("styles.sharePanel");
     // Ni el panel ni las actions de compartir entran estáticos a la pestaña.
     expect(s).not.toMatch(/from "@\/components\/clinical-share\/record-share-panel"/);
   });
@@ -92,6 +99,11 @@ describe("[HCR-UFILE] Archivos con HC por registro", () => {
     expect(SRC()).toMatch(/canOfferFileDelete\(f, sharedIds\) && \(\s*<FileDeleteButton/);
   });
 
+  it("[HCR-ZB5] archivo propio ya compartido: en vez de «Eliminar», dice por qué (D-HCR-7, sin «HC»)", () => {
+    expect(FILE_SHARE_COPY.sharedKeeps).toBe("Se compartió: queda en la historia clínica");
+    expect(SRC()).toMatch(/\{!readOnly && f\.canDelete && !canOfferFileDelete\(f, sharedIds\) && \([\s\S]*?\{FILE_SHARE_COPY\.sharedKeeps\}/);
+  });
+
   it("[HCR-UFILE5] archivo ajeno visible (por un grant): chip «Compartido con vos», sin panel ni «Eliminar»", () => {
     expect(FILE_SHARE_COPY.sharedWithMe).toBe("Compartido con vos");
     expect(SRC()).toMatch(/\{!readOnly && !f\.canDelete && \([\s\S]*?\{FILE_SHARE_COPY\.sharedWithMe\}/);
@@ -108,8 +120,8 @@ describe("[HCR-UFILE] Archivos con HC por registro", () => {
     const s = SRC();
     // `useSaveAction` pone `r.error` como descripción del toast; acá no se reescribe ni se traga.
     expect(s).toMatch(/save\.run\(\(\) => deletePatientFile\(id\), \{\s*key: `delete:\$\{id\}`,\s*success: ARCHIVO_DELETE_COPY\.success,\s*errorTitle: ARCHIVO_DELETE_COPY\.errorTitle,\s*\}\)/);
-    // La copy no se duplica en el cliente (sale del server): ningún literal «Se compartió…».
-    expect(s).not.toMatch(/["'`]Se compartió/);
+    // La copy del rechazo no se duplica en el cliente (sale del server, «…queda en la HC.»).
+    expect(s).not.toMatch(/["'`]Se compartió: queda en la HC/);
     // Lo que se compartió o se dejó de compartir en esta visita no vuelve a ofrecer «Eliminar» (el grant revocado queda).
     expect(s).toMatch(/const onShareChanged = \(fileId: string\) => \{\s*setSharedHere/);
   });

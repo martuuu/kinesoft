@@ -20,11 +20,11 @@ import { ClinicalShareChip } from "@/components/clinical-share/share-chip";
 import { ClinicalVisibilitySelector } from "@/components/clinical-share/visibility-selector";
 import { ClinicalShareList } from "@/components/clinical-share/share-list";
 import { ClinicalRecordSharePanel } from "@/components/clinical-share/record-share-panel";
-import { RevokeAllClinicalGrantsButton } from "@/components/clinical-share/revoke-all-button";
 import type { ClinicalGrantDTO, PatientClinicalGrantsView } from "@/components/clinical-share/types";
 
 const ana = { practitionerId: "p-ana", name: "Ana López" };
 const beto = { practitionerId: "p-beto", name: "Beto Ruiz" };
+const caro = { practitionerId: "p-caro", name: "Caro Paz" };
 const ME = "p-me";
 const me = { practitionerId: ME, name: "Yo Mismo" };
 
@@ -48,12 +48,17 @@ function grant(over: Partial<ClinicalGrantDTO> & Pick<ClinicalGrantDTO, "id" | "
 }
 
 describe("[HCR-UVIS7] chip de estado", () => {
-  it("[HCR-UVIS7] «Solo yo» sin nadie; «Compartida con 2» con los nombres para lectores de pantalla", () => {
+  it("[HCR-UVIS7] chip «Solo yo» sin nadie; compartido, con quién en texto visible (ZB-6)", () => {
     expect(html(<ClinicalShareChip grantees={[]} />)).toContain("Solo yo");
     const two = html(<ClinicalShareChip grantees={[ana, beto]} />);
-    expect(two).toContain("Compartida con 2");
-    expect(two).toContain('<span class="k-sr-only">Compartida con Ana López y Beto Ruiz</span>');
-    expect(html(<ClinicalShareChip grantees={[ana]} subject="FILE" />)).toContain("Compartido con 1");
+    expect(two).toContain(">Compartida con Ana López y Beto Ruiz</span>");
+    expect(two).not.toContain("k-tag");
+    expect(html(<ClinicalShareChip grantees={[ana]} subject="FILE" />)).toContain("Compartido con Ana López");
+    // Con más de 3: dos nombres y «N más» a la vista; la lista entera para lectores de pantalla y en `title`.
+    const dan = { practitionerId: "p-dan", name: "Dan Gil" };
+    const many = html(<ClinicalShareChip grantees={[ana, beto, caro, dan]} />);
+    expect(many).toContain('<span aria-hidden="true">Compartida con Ana López, Beto Ruiz y 2 más</span>');
+    expect(many).toContain('<span class="k-sr-only">Compartida con Ana López, Beto Ruiz, Caro Paz y Dan Gil</span>');
   });
 });
 
@@ -158,7 +163,7 @@ describe("[HCR-UVIS10] panel de un registro guardado", () => {
   });
   it("[HCR-UVIS10] archivo: chip, lista del registro y botón «Compartir con…» con el aviso de D-HCR-7", () => {
     const out = html(<ClinicalRecordSharePanel kind="FILE" recordId="f1" authorPractitionerId={ME} view={view} canShare />);
-    expect(out).toContain("Compartido con 1");
+    expect(out).toContain("Compartido con Ana López");
     expect(out).toContain("Ana López");
     expect(out).not.toContain("Beto Ruiz</span><button");
     expect(out).toContain("Compartir con…");
@@ -166,10 +171,3 @@ describe("[HCR-UVIS10] panel de un registro guardado", () => {
   });
 });
 
-describe("[HCR-UVIS11] «Dejar de compartir todo»", () => {
-  it("[HCR-UVIS11] botón con nombre accesible del destinatario", () => {
-    const out = html(<RevokeAllClinicalGrantsButton patientId="pa" grantee={ana} />);
-    expect(out).toContain("Dejar de compartir todo");
-    expect(out).toContain('aria-label="Dejar de compartir toda tu historia clínica con Ana López"');
-  });
-});

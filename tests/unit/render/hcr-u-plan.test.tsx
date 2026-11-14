@@ -220,7 +220,11 @@ describe("[HCR-UPLAN1] sessionClinicalUi: qué pinta Seguimiento según `session
 describe("[HCR-UPLAN2] detalle de la sesión: la parte clínica oculta a quien solo tiene la operativa", () => {
   it("sin ver ni escribir: sin panel de anotaciones, sin «+ Nota», con «Cerrar sesión» y los ejercicios", () => {
     const out = html(<SessionDetail session={detail(HIDDEN)} scheduledLabel="x" />);
-    expect(out).not.toContain("Anotaciones del profesional");
+    // ZB-10: en vez de la columna vacía, una tarjeta genérica (no dice si hay texto) sin campos ni «Guardar».
+    expect(out).toContain('data-testid="session-notes-hidden"');
+    expect(text(out)).toContain(SESSION_CLINICAL_UI_COPY.notesHidden);
+    expect(SESSION_CLINICAL_UI_COPY.notesHidden).toBe("Las notas del plan las ve y las escribe el equipo del plan.");
+    expect(out).not.toContain("<textarea");
     expect(out).not.toContain("+ Nota");
     expect(out).not.toContain("session-notes-save");
     expect(out).toContain("Cerrar sesión");
@@ -271,7 +275,32 @@ describe("[HCR-UPLAN4] «Pendiente de confirmar» y «Confirmar» (C-HCR6)", () 
     expect(text(out)).toContain(SESSION_CLINICAL_UI_COPY.pendingHintTeam);
     // El botón es lazy (`next/dynamic`): se monta con el id de la sesión.
     expect(out).toMatch(/data-lazy=""[^>]*data-session="ses3"/);
+    // ZB-9: el tag y «Confirmar» van en el encabezado de «Anotaciones del profesional» (lo que se confirma), no arriba.
+    const notesAt = out.indexOf("Anotaciones del profesional");
+    expect(notesAt).toBeGreaterThan(-1);
+    expect(out.indexOf('data-testid="session-pending-confirmation"')).toBeGreaterThan(notesAt);
+    expect(out.indexOf('data-testid="session-pending-confirmation"')).toBeLessThan(out.indexOf("<textarea"));
     expect(html(<SessionConfirmButton sessionId="ses3" />)).toMatch(/<button[^>]*>Confirmar<\/button>/);
+  });
+
+  it("[ZB-9] con `clinicalAuthorName` el equipo lee quién la cargó; sin el campo, el aviso genérico", () => {
+    const out = html(
+      <SessionDetail
+        session={detail({ ...EDIT, pendingConfirmation: true, canConfirm: true, clinicalAuthorName: "Sara" })}
+        scheduledLabel="x"
+      />,
+    );
+    expect(text(out)).toContain("La cargó Sara, que no es del equipo del plan. Revisá lo que cargó y confirmalo.");
+    expect(text(out)).not.toContain(SESSION_CLINICAL_UI_COPY.pendingHintTeam);
+    // El suplente nunca recibe el campo; si llegara, sin canConfirm sigue el aviso del autor.
+    const sub = html(
+      <SessionDetail
+        session={detail({ ...EDIT, pendingConfirmation: true, canConfirm: false, clinicalAuthorName: "Sara" })}
+        scheduledLabel="x"
+      />,
+    );
+    expect(text(sub)).toContain(SESSION_CLINICAL_UI_COPY.pendingHintAuthor);
+    expect(text(sub)).not.toContain("La cargó Sara");
   });
 
   it("el suplente que la cargó: chip y aviso, sin «Confirmar» (no se confirma a sí mismo)", () => {
@@ -291,6 +320,8 @@ describe("[HCR-UPLAN4] «Pendiente de confirmar» y «Confirmar» (C-HCR6)", () 
     const btn = readFileSync(join(process.cwd(), "components/seguimiento/session-confirm-button.tsx"), "utf8");
     expect(btn).toContain("confirmSessionClinical({ sessionId })");
     expect(btn).not.toMatch(/import \{[^}]*useConfirm/);
+    // ZF1: la action revalida /seguimiento/<id>; el botón ya no refresca a mano.
+    expect(btn).not.toContain("router.refresh");
     const src = readFileSync(join(process.cwd(), "components/seguimiento/session-detail.tsx"), "utf8");
     // El módulo de permisos no entra estático al detalle (bundle de /seguimiento/[id]).
     expect(src).not.toMatch(/from "@\/lib\/clinical-grants"/);

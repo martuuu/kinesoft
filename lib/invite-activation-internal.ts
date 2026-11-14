@@ -10,6 +10,7 @@ import { authAdmin } from "@/lib/identity/auth-admin";
 import { canSafelyDeleteAuthUser } from "@/lib/access-logic";
 import { findInvitationByRawToken, type InvitationLookup } from "@/lib/invitations-internal";
 import { provisionPractitionerAgenda } from "@/lib/agenda-defaults";
+import { endCustodyOfReturningAuthorInTx } from "@/lib/clinical-grants-internal";
 import { auditInTx } from "@/lib/audit";
 import { emailEqualsFilter, normalizeEmail, sameEmail } from "@/lib/email-match";
 import { hashKeyPart, rateLimitAll, rateLimitedMessage } from "@/lib/rate-limit";
@@ -291,6 +292,10 @@ export async function joinTenantInTx(
 
   if (practitionerId) {
     await provisionPractitionerAgenda(tx, { tenantId: inv.tenantId, practitionerId });
+  }
+  // BC2 (ZA-2, C-HCR7): vuelve a atender (re-entra con un rol que atiende) → su HC deja de estar en custodia.
+  if (practitionerId && isClinicalMember(member)) {
+    await endCustodyOfReturningAuthorInTx(tx, { tenantId: inv.tenantId, userId, actorUserId: userId });
   }
 
   await auditInTx(tx, {

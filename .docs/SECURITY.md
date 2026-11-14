@@ -88,33 +88,74 @@ to the seeded `movare` tenant + first practitioner when there's no
 Supabase session. **Never set this in production** — `lib/session.ts`
 also enforces `NODE_ENV !== "production"`.
 
-## 1.1 Access matrix: basic = view only (owner decision, 30-sep-2026)
+## 1.1 Access matrix: patient data vs. clinical record (BC2, 14-nov-2026; basic = view only since 30-sep)
 
-A PRACTITIONER who is neither the assigned practitioner nor has a
-`PatientShare` has **basic** access (`lib/visibility.ts`). OWNER/ADMIN always
-have full access; the tenant flag `sharedPatientView` grants full to everyone
-**with `clinical.read`** (since ES1, roles without it get the `admin` level, §13).
-**The server enforces it; the UI only mirrors it.**
+Since BC2 (ADR-046, M32) access has **two independent axes**. **The server enforces both; the UI only mirrors them.**
+
+**Axis 1 — patient DATA** (`lib/visibility.ts`: `patientAccessFor` / `bulkPatientAccess`, C-HCR1). Levels
+`full | admin | basic | none`:
+- `full` = contact, coverage, birth date, address and bookings, operate them (`canOperateBooking`) and write the
+  actor's **own** clinical record (`clinicalWriteError`). Sources: clinical Titular or co-titular, tenant flag
+  `sharedPatientView` («Todo el consultorio»), the assigned practitioner, **a non-cancelled booking with me** (any date;
+  NO_SHOW counts; an expired public hold does not; `HCR_BOOKING_DATA_ACCESS`, on) and **a live `ClinicalAccessGrant`
+  towards me** on that patient (any scope).
+- `admin` = every member without `clinical.read` (Secretaria, Facturación, Titular/ADMIN who doesn't attend, support):
+  administrative data of every patient, never clinical content, never more or less (AUDIT §5.6).
+- `basic` = name, DNI, next appointment; PHI nulled at the projection.
+- `PatientShare` is **frozen** (M32): it no longer grants anything; its rows were backfilled into AUTHOR grants.
+
+**Axis 2 — the CLINICAL RECORD, per record** (`lib/clinical-visibility-*`, C-HCR2/C-HCR3). `full` **never** opens
+someone else's record. A note (and its amendments, revisions and patient documents), file, per-author summary
+(diagnosis and notes), clinical case and booking text is visible only to: its **author**; the author's **custodian**
+(CUSTODY, only while the author no longer attends); whoever holds the author's **AUTHOR** shortcut («Compartir mi
+historia clínica con…»); whoever holds a **NOTE/FILE** grant on that root record («Compartida con…»). The clinical part
+of a plan (plan notes, session notes, pain and effort, exercise notes) belongs to the **plan team** (responsible, or
+the assigned practitioner for a legacy plan, ∪ PLAN grants ∪ the responsible's custodian); a substitute sees and writes
+only their own session, which stays «Pendiente de confirmar» until a team member confirms it. Role and
+`sharedPatientView` add **nothing**. Requires `clinical.read`, the module and a practitioner on the actor.
+
+| Who | Patient data | Own clinical record | Someone else's clinical record |
+| --- | --- | --- | --- |
+| Author (any clinical practitioner with data `full`) | `full` | read, write, share, revoke | — |
+| Clinical Titular / co-titular | `full` | yes | **no** (only counts in the custody card; the full tenant export has everything, §5.50) |
+| Assigned practitioner / «Todo el consultorio» / booking with me | `full` | yes | **no**, unless shared |
+| Grantee (AUTHOR / NOTE / FILE) | `full` (the grant gives data) | yes | **read only** what was shared |
+| Plan team (PLAN) | `full` | yes | read and write the plan's clinical part, confirm the substitute |
+| Custodian (CUSTODY of a departed author) | `full` | yes | read, void, amend and share that author's records |
+| Secretaria / Facturación / Titular who doesn't attend / support | `admin` | — | **never** (no grants either, C-HCR10) |
+| Patient (portal) | own | — | only what was shared to «Documentos» (unchanged, §23) |
+
+**Writes on someone else's record:** voiding or amending a foreign note = **custodian only** (EV2-D15 amended, PA-4);
+sharing a note with the patient = author or custodian (FC-D8 amended); a booking's text is written by its practitioner
+or their custodian (an AUTHOR only reads, C-HCR9); re-linking a booking with text to another patient requires being
+able to write that text (ZA-5). **Sharing** (author or custodian only) requires the actor's own data `full` and a
+grantee who is an active clinical practitioner of the tenant, not the author and not the caller; grants are revoked
+once and never deleted (trigger, also for the owner; AUDIT §5.102). **Custody** (Titular/co-titular, `account.manage`
++ step-up) only over someone who no longer attends; it ends (`CUSTODY_ENDED`) when the author attends again.
+**Integrity checks** («this booking has a note», undo import) count every author and answer with generic copy (C-HCR4).
+
+**Basic = view only** (owner decision, 30-sep-2026), still in force on the data axis:
 
 | Action | full | basic |
 | --- | --- | --- |
-| See the booking (name, time, service) | ✅ | ✅ (notes, `title`, `description` nulled — `lib/bookings.ts:633-635`; in the agenda's `listAgendaBookings` also for any role without `clinical.read`, §13) |
-| Edit / reschedule / change status / delete a booking, toggle copago or OS paid | ✅ | ❌ `BASIC_ACCESS_ERROR` (`lib/bookings.ts:64`) |
-| Create a booking (single or batch) for that patient | ✅ | ❌ |
+| See the booking (name, time, service) | ✅ (title/description/notes only if the booking's text is visible to me, C-HCR9) | ✅ (text nulled; in the agenda's `listAgendaBookings` also for any role without `clinical.read`, §13) |
+| Edit / reschedule / change status / delete a booking, toggle copago or OS paid | ✅ | ❌ `BASIC_ACCESS_ERROR` |
+| Create a booking (single or batch) for that patient | ✅ (prefill only from the booking practitioner's own summary) | ❌ |
 | Guest bookings (no patient) | ✅ | ✅ operable |
 | Edit patient, coverage, default copago, portal invite | ✅ | ❌ |
-| Sessions (detail, close, reschedule, meta, exercises) | ✅ | ❌ (`getSessionDetail` → 404) |
-| Files, activity, clinical-history mutations (diagnosis, plans, EVA) | ✅ | ❌ (list → `[]`) |
+| Sessions (detail, close, reschedule, exercises) | ✅ operational; clinical part only for the plan team / own session | ❌ (`getSessionDetail` → 404) |
+| Files, activity, own diagnosis, plans, EVA | ✅ (files and clinical events only if visible) | ❌ (list → `[]`) |
 | Archive / bulk archive (all-or-nothing) | ✅ | ❌ |
-| Dashboard recent/upcoming | ✅ | row without diagnosis/progress/actions |
-| ICS / CSV export | ✅ | row masked (no notes/title/description/PHI) |
+| Dashboard recent/upcoming | ✅ (diagnosis only if visible) | row without diagnosis/progress/actions |
+| ICS / CSV export | ✅ (booking text only if visible) | row masked (no notes/title/description/PHI) |
 
 **Exports are route-only.** `exportBookingsIcs` and `exportPatientsCsv` live in
 `lib/bookings-export-internal.ts` / `lib/patients-export-internal.ts`
 (`server-only`). As `"use server"` exports they were callable as RPC, skipping
 the route's rate-limit and the 90-day cap. The CSV neutralises formula cells
 (`= + - @`, TAB/CR — `lib/csv.ts`) and writes an `AuditEvent`
-`patient.export`.
+`patient.export`. Per-patient and per-note exports and printing carry only what
+the requester sees (C-HCR8).
 
 **Input ids are validated against the tenant** before any write, because FK
 checks bypass RLS: `practitionerId` in `createBooking`/batch, `patientId` in the
@@ -1024,7 +1065,9 @@ Hallazgos en [AUDIT.md «Hallazgos de PL-Z»](AUDIT.md); consola en [EXTERNAL-CO
   sigue la re-verificación de BO4 (§19). El superadmin tiene que tener la 2FA activa; un superadmin no resetea la 2FA de
   otro superadmin (a2#8).
 - **Export del consultorio** (a2#2): con la 2FA pendiente, `GET /api/consultorio/export` responde 401. El export del
-  Titular que no atiende incluye la HC: **excepción de portabilidad** (Ley 25.326), AUDIT §5.50.
+  Titular que no atiende incluye la HC: **excepción de portabilidad** (Ley 25.326), AUDIT §5.50. Desde BC2 es la única
+  vía a TODA la HC también para el Titular que atiende, y corta por inactividad (ZA-8); exigir 2FA prendida + step-up
+  queda como decisión de Martin (AUDIT «Ronda BC2»).
 - **Guard de escalada a HC** (PL-Z, a3#5, `lib/team-internal.ts`): asignar un rol que atiende (invitar, cambiar de rol,
   reactivar) exige ser Titular o miembro clínico. Sin esto, un ADMIN con «Configuración» (que no ve HC) podía invitar a
   una cuenta propia como Profesional y abrirse la HC. Copy: «Solo el titular o un profesional del consultorio pueden
@@ -1060,14 +1103,17 @@ verificación en dos pasos» y eso bloquea las acciones `high` de Plataforma.
 
 Modelo e invariantes en [ARCHITECTURE.md ADR-020](ARCHITECTURE.md); «preservar» en AUDIT §5.50-55; hallazgos en
 [AUDIT.md «Hallazgos de EV2»](AUDIT.md). Un solo gate (`clinicalNoteGateInTx`): módulo `evoluciones` + `clinical.read` +
-acceso `full` al paciente para leer; además `practitionerId` para escribir. Los rechazos no distinguen «no existe» de
-«no podés» (`forbidden` / `notFound` sin pistas).
+acceso `full` al paciente; además `practitionerId` para escribir. **Desde BC2 (ADR-046) el gate devuelve el scope del
+resolver y cada lectura filtra por registro:** `full` es acceso a datos, nunca a fichas ajenas (§1.1). Los rechazos no
+distinguen «no existe» de «no podés» (`forbidden` / `notFound` sin pistas).
 
 | Rol | Ver | Crear / enmendar | Editar (24 h) | Anular | Imprimir | Export del consultorio |
 |---|---|---|---|---|---|---|
-| Titular clínico (OWNER que atiende) | todos (supervisión → acceso `full`) | sí | solo las propias | **todas** (EV2-D15) | sí (auditado) | sí, con HC (2FA) |
-| Titular que no atiende | no | no | no | no | no (404) | **sí, con HC** (§5.50, 2FA) |
-| Profesional dueño, con share o con «vista compartida» del consultorio | sí | sí | solo las propias | solo las propias | sí (auditado) | — |
+| Autor (profesional con datos `full`) | las propias | sí (enmendar: solo las propias) | solo las propias | solo las propias | sí, lo visible (auditado) | — |
+| Titular clínico / co-titular | **solo las propias y las compartidas** (BC2) | las propias | solo las propias | solo las propias (EV2-D15 enmendada) | lo visible | sí, con toda la HC (2FA pendiente → 401) |
+| Profesional con grant AUTHOR / NOTE | también las compartidas | no sobre las ajenas (PA-4) | solo las propias | solo las propias | lo visible | — |
+| Custodio de un autor que ya no atiende | también las del autor | sí, también las del autor | solo las propias | **las del autor** (EV2-D15 enmendada) | lo visible | — |
+| Titular que no atiende | no | no | no | no | no (404) | **sí, con HC** (§5.50, 2FA pendiente → 401) |
 | Profesional sin acceso o con acceso básico | no | no | no | no | no (404) | — |
 | ADMIN (nunca atiende, §20.17) | no (aunque la fila diga `clinical = true`) | no | no | no | no | — |
 | Secretaria (ASSISTANT) / Facturación (BILLING) | no | no | no | no | no | — |
@@ -1084,8 +1130,8 @@ acceso `full` al paciente para leer; además `practitionerId` para escribir. Los
   sacado el share entre los dos envíos; ahora la tx de recuperación vuelve a pasar por el gate.
 - **Inferencia cerrada (a1):** al cambiar el paciente de un turno con evolución, quien no es clínico recibe el error
   genérico, no «tiene una evolución».
-- 🔴 **Abierto (a6, C0):** un kine que atiende el turno de un paciente de otro kine sin share no puede cargarle la
-  evolución (falla cerrado), aunque la UI le ofrezca el toast.
+- 🟢 **a6 cerrado en BC2:** un turno no cancelado da datos `full` al profesional que atiende, y la ficha que carga es
+  suya (no necesita ver la HC de otros).
 
 ## 22. Directorio público (DIR, 16-oct-2026)
 
@@ -1129,7 +1175,8 @@ hallazgos en [AUDIT.md «DIR y MB (16-oct)»](AUDIT.md). Por default **apagado**
 
 Diseño en [ARCHITECTURE.md ADR-025](ARCHITECTURE.md) (+ enmienda T4 de ADR-020); «preservar» en AUDIT §5.56-61;
 hallazgos en [AUDIT «Ronda T4»](AUDIT.md); M14 en [RUNBOOK «M14 en prod»](MIGRACIONES-RUNBOOK.md). Leer y escribir fichas
-sigue pasando por el gate único de §21 (`clinicalNoteGateInTx`).
+sigue pasando por el gate único de §21 (`clinicalNoteGateInTx`); desde BC2 «`canRead` sobre el paciente» abre solo las
+fichas visibles por registro (§1.1).
 
 **Superficies nuevas**
 
@@ -1139,7 +1186,7 @@ sigue pasando por el gate único de §21 (`clinicalNoteGateInTx`).
 | `GET /api/pacientes/[id]/historia-clinica/pdf` | ídem | ídem, 5/10 min por usuario, 300 fichas, 60 s (`vercel.json`) | `clinicalRecord.download` antes de los bytes |
 | Portal «Documentos» (`/portal/c/[slug]/documentos`, lista y vista) | el paciente vinculado (`requirePortalPatient`) | solo `PatientDocument` propios y vivos; `select` sin ids de nota ni claves; otro paciente o revocado → 404; staff → 404 | la vista no se audita (FC-D28) |
 | `GET /portal/c/[slug]/documentos/[id]/pdf` | ídem | proxeada (nunca una URL firmada al navegador), sha256 verificado, clave **derivada** (`{tenantId}/{patientId}/{id}.pdf`), 30/10 min por IP | `patientDocument.download` con ip/ua explícitos **antes de los bytes**; si falla → 503 |
-| `shareClinicalNoteWithPatient` / `revokePatientDocument` / `getPatientPortalShareInfo` (`lib/patient-documents.ts`) | profesional con escritura clínica (FC-D8); nunca BASIC/ASSISTANT/BILLING/soporte/ADMIN | raíz viva, re-gate en tx2, orden nota → documentos, 30/10 min por usuario | `patientDocument.share` / `.revoke` en la tx |
+| `shareClinicalNoteWithPatient` / `revokePatientDocument` / `getPatientPortalShareInfo` (`lib/patient-documents.ts`) | el autor de la raíz o su custodio (FC-D8 enmendada en BC2); nunca BASIC/ASSISTANT/BILLING/soporte/ADMIN | raíz viva, re-gate en tx2, orden nota → documentos, 30/10 min por usuario | `patientDocument.share` / `.revoke` en la tx |
 | Subida firmada de archivos (§6) | acceso `full` | token HMAC 15 min + magic bytes + `move` | el de `patient-files` |
 | Logo y firma (`lib/practice-assets.ts`) | logo: `tenant.sensitive`; firma: solo la propia | PNG/JPEG con magic bytes y tope de dimensiones; logo ≤ 1 MB, firma ≤ 512 KB; `expectedUpdatedAt` | `tenant.logo.update/remove`, `practitioner.signature.update/remove`, `practitioner.signature_info.update` |
 | Diagnósticos (`lib/diagnoses.ts`) | escritura clínica crea propios; editar/archivar quien lo creó o `tenant.sensitive` (FC-D22) | el server re-lee y congela; `DiagnosisCode` GLOBAL_READONLY | — |

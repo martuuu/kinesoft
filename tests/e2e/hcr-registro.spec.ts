@@ -140,7 +140,8 @@ const visibilityLine = (page: Page, noteId: string): Locator =>
 /** «Quién la ve» de una ficha guardada → Modal «Quién ve esta ficha» con el panel de U-VIS. */
 async function openNoteSharing(page: Page, noteId: string): Promise<Locator> {
   await expect(card(page, noteId)).toBeVisible();
-  await visibilityLine(page, noteId).getByRole("button", { name: FICHA_VISIBILITY_COPY.manage, exact: true }).click();
+  // ZB-16: el nombre accesible ahora incluye la ficha («Quién ve la ficha «…»»): se busca por testid.
+  await visibilityLine(page, noteId).getByTestId("ficha-visibility-manage").click();
   const dialog = page.getByRole("dialog", { name: FICHA_VISIBILITY_COPY.manageTitle });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -204,9 +205,9 @@ async function perRecordFlow(viewport: { width: number; height: number } | null,
     // P2 la ve, con quién la escribió.
     await openHc(b.page, f.patient.id);
     await expect(card(b.page, note.id)).toContainText(S);
-    await expect(visibilityLine(b.page, note.id).getByTestId("ficha-shared-by")).toHaveText(FICHA_VISIBILITY_COPY.sharedBy(f.p1.fullName));
+    await expect(visibilityLine(b.page, note.id).getByTestId("ficha-shared-by")).toHaveText(FICHA_VISIBILITY_COPY.sharedBy);
     // Es de otro autor: P2 no la puede compartir.
-    await expect(visibilityLine(b.page, note.id).getByRole("button", { name: FICHA_VISIBILITY_COPY.manage, exact: true })).toHaveCount(0);
+    await expect(visibilityLine(b.page, note.id).getByTestId("ficha-visibility-manage")).toHaveCount(0);
 
     // P1 deja de compartir (`useConfirm` ANTES del await).
     await dialog.getByRole("button", { name: CLINICAL_SHARE_COPY.stopSharingWith(f.p2.fullName) }).click();
@@ -385,7 +386,8 @@ test("[HCR-E2E4] la suplente carga la sesión → «Pendiente de confirmar» →
     await a.page.goto(url);
     await expect(notesBox(a.page)).toHaveValue(new RegExp(S));
     await expect(a.page.getByText(SESSION_CLINICAL_UI_COPY.pendingTag, { exact: true }).first()).toBeVisible();
-    await expect(a.page.getByText(SESSION_CLINICAL_UI_COPY.pendingHintTeam)).toBeVisible();
+    // ZB-9 (ZG): el equipo lee quién la cargó (`clinicalAuthorName`); el genérico queda para cuando el server no lo manda.
+    await expect(a.page.getByText(SESSION_CLINICAL_UI_COPY.pendingHintTeamBy(f.sub.fullName))).toBeVisible();
     await a.page.getByRole("button", { name: SESSION_CLINICAL_UI_COPY.confirm, exact: true }).click();
     await expect(a.page.getByText(SESSION_CLINICAL_UI_COPY.confirmed, { exact: true })).toBeVisible();
     const db2 = ownerClient();

@@ -11,9 +11,7 @@
 import dynamic from "next/dynamic";
 import type {
   ClinicalRecordSharePanelProps,
-  ClinicalShareListProps,
   ClinicalVisibilitySelectorProps,
-  RevokeAllClinicalGrantsButtonProps,
 } from "./types";
 
 export const LazyClinicalVisibilitySelector = dynamic<ClinicalVisibilitySelectorProps>(
@@ -21,17 +19,7 @@ export const LazyClinicalVisibilitySelector = dynamic<ClinicalVisibilitySelector
   { ssr: false }
 );
 
-export const LazyClinicalShareList = dynamic<ClinicalShareListProps>(
-  () => import("./share-list").then((m) => m.ClinicalShareList),
-  { ssr: false }
-);
-
 export const LazyClinicalRecordSharePanel = dynamic<ClinicalRecordSharePanelProps>(
   () => import("./record-share-panel").then((m) => m.ClinicalRecordSharePanel),
-  { ssr: false }
-);
-
-export const LazyRevokeAllClinicalGrantsButton = dynamic<RevokeAllClinicalGrantsButtonProps>(
-  () => import("./revoke-all-button").then((m) => m.RevokeAllClinicalGrantsButton),
   { ssr: false }
 );

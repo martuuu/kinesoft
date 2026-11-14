@@ -84,8 +84,8 @@ label:has(> .fileInput:focus-visible) {
 }
 
 /*
- * BC2 W3 · U-FILE: chip «Compartido con vos» (archivo ajeno que se ve por un grant) y el lugar del panel de compartir de
- * U-VIS debajo de la fila de un archivo propio (alineado con el nombre).
+ * BC2 W3 · U-FILE: chip «Compartido con vos» (archivo ajeno que se ve por un grant). El panel de compartir de un archivo
+ * propio ya no va debajo de la fila: se abre en un diálogo desde «Quién lo ve» (ZB-5).
  */
 .chip {
   display: inline-flex;
@@ -100,7 +100,11 @@ label:has(> .fileInput:focus-visible) {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.sharePanel {
-  padding: 0 18px 12px;
-  border-bottom: 1px solid rgba(15, 30, 51, 0.04);
+
+/* ZG (BC2): «Quién lo ve» (`size="sm"`, 40 px) a 44 también a 768 y en el tablet forzado (C-MB2-T); globals lo sube solo
+   por debajo de 768. Mismo criterio que «Quién la ve» de las fichas. */
+@media (--k-tablet-down) {
+  .manage {
+    min-height: 44px;
+  }
 }

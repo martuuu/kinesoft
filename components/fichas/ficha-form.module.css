@@ -68,6 +68,11 @@
   text-align: left;
   cursor: pointer;
 }
+/* ZB-8: «Más datos» nunca se parte en dos líneas (lo que se recorta con «…» es el hint). */
+.foldBtn > span:first-child {
+  flex: none;
+  white-space: nowrap;
+}
 .foldBtn:focus-visible {
   outline: 2px solid var(--sky-700);
   outline-offset: -2px;

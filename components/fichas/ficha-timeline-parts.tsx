@@ -3,8 +3,8 @@
 /**
  * BC2 W3 · U-FICHA · piezas de la línea de tiempo de la historia clínica que dependen de «quién ve qué» (C-HCR2):
  *
- * - `FichaVisibilityLine`: debajo de cada ficha raíz. Propia → chip «Solo yo» / «Compartida con 2» (U-VIS) y «Quién la
- *   ve» (panel de U-VIS para compartir o dejar de compartir). Ajena → «Compartida por <autor>» o, si quien mira es el
+ * - `FichaVisibilityLine`: debajo de cada ficha raíz. Propia → chip «Solo yo» o «Compartida con Ana y Beto» (U-VIS, ZB-6)
+ *   y «Quién la ve» (panel de U-VIS para compartir o dejar de compartir). Ajena → «Compartida con vos» o, si quien mira es el
  *   custodio, «De <autor> · a tu cargo» (también con «Quién la ve»: C-HCR5 deja compartir al custodio).
  * - `TimelineSessionBlock`: la sesión completada del plan (era `SessionBlock` de `evoluciones-view.tsx`) con
  *   «Pendiente de confirmar» cuando la cargó un suplente y nadie del equipo la confirmó (C-HCR6). Confirmar es de
@@ -19,6 +19,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Tag } from "@/components/ui/tag";
+import styles from "./ficha-timeline-parts.module.css";
 import { ClinicalShareChip } from "@/components/clinical-share/share-chip";
 import { recordShareState } from "@/components/clinical-share/logic";
 import { FichaSharePanelBody } from "@/components/fichas/ficha-visibility-field";
@@ -34,6 +35,8 @@ import { useFichaGrants } from "@/components/fichas/use-ficha-grants";
 import { formatDateAR } from "@/lib/format";
 import type { ClinicalNoteDTO, PatientClinicalHome, TimelineSessionDTO } from "@/lib/clinical-notes-types";
 
+// ZB-6: alineada con el contenido de la tarjeta (16) y más cerca de SU tarjeta que de la siguiente (el `gap` del
+// contenedor es 8; el `li` siguiente queda a ~20): antes se leía suelta entre dos tarjetas.
 const lineStyle: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
@@ -41,7 +44,8 @@ const lineStyle: React.CSSProperties = {
   flexWrap: "wrap",
   fontSize: 12,
   color: "var(--navy-500)",
-  paddingLeft: 4,
+  paddingLeft: 16,
+  marginTop: -4,
 };
 
 export type FichaVisibilityLineProps = {
@@ -74,8 +78,11 @@ export function FichaVisibilityLine({ note, viewerPractitionerId }: FichaVisibil
           type="button"
           variant="ghost"
           size="sm"
+          className={styles.manage}
           data-testid="ficha-visibility-manage"
           aria-haspopup="dialog"
+          // ZB-16: con N fichas, N botones «Quién la ve» iguales para un lector de pantalla. El texto visible no cambia.
+          aria-label={`Quién ve la ficha «${note.title || formatDateAR(note.occurredAt)}»`}
           onClick={() => setOpen(true)}
         >
           {C.manage}

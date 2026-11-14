@@ -110,7 +110,10 @@ export function revokeRecordsConfirmCopy(row: MyShareRow): ConfirmCopy | null {
   if (!row.author || row.records === 0) return null;
   return {
     title: "¿También lo que le compartiste uno por uno?",
-    message: `Además le compartiste ${recordsLabel(row.records)}. Si no los incluís, los va a seguir viendo.`,
+    // ZB-14: concuerda en número («1 ficha… lo», «3 fichas… los»).
+    message: `Además le compartiste ${recordsLabel(row.records)}. ${
+      row.records === 1 ? "Si no lo incluís, lo va a seguir viendo." : "Si no los incluís, los va a seguir viendo."
+    }`,
     confirmLabel: "Sí, también eso",
     cancelLabel: "No, dejarlos",
   };

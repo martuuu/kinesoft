@@ -1,6 +1,7 @@
 import { getAccessSnapshot, tryGetActor } from "@/lib/session";
 import { rateLimit } from "@/lib/rate-limit";
 import { loadExportTenant, streamTenantExport } from "@/lib/tenant-export-internal";
+import { readIdleShellState } from "@/lib/idle-logout-internal";
 import { TENANT_EXPORT_RATE_LIMIT, chooseExportTenant, exportFilename } from "@/lib/tenant-export-logic";
 
 export const runtime = "nodejs";
@@ -32,6 +33,14 @@ export const dynamic = "force-dynamic";
  * la vía para llevarse la HC entera: por eso la 2FA pendiente corta antes de todo (arriba).
  */
 export async function GET(req: Request) {
+  // BC2 Z (ZA-8, parte que no depende de Martin): el mismo cierre por inactividad (IN, §27) que los otros exports
+  // (`pacientes/export`, `agenda/export`). Esta ruta tampoco pasa por el layout `(app)` y desde BC2 es la vía a TODA la
+  // HC: en la PC compartida que Chrome reabrió, un GET bajaba el consultorio entero. 401 ANTES de leer nada. No depende
+  // del consultorio activo (cookie de ESTA sesión), así que el Titular de un consultorio suspendido sigue exportando.
+  // Exigir 2FA prendida + step-up (como la custodia) lo decide Martin (ZA-8 / HCR-R-EXP-H3).
+  if ((await readIdleShellState()).kind === "expired") {
+    return new Response("Unauthorized", { status: 401, headers: { "Cache-Control": "no-store" } });
+  }
   const snapshot = await getAccessSnapshot();
   if (!snapshot || !snapshot.profile) return new Response("Unauthorized", { status: 401 });
   // PL-Z (a2#2, ALTO): la 2FA del usuario pendiente corta acá también. Esta ruta no pasa por `getActor` (donde se

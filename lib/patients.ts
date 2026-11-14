@@ -16,7 +16,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { runWithRls } from "@/lib/rls";
 import { bookablePractitionerWhere, isActorPractitioner } from "@/lib/practitioner-scope";
-import { getActor, writableError } from "@/lib/session";
+import { getActor, writableError, type Actor } from "@/lib/session";
 import { memberCapabilitiesForActor } from "@/lib/authz";
 import { MODULE_DENIED_COPY, modulesFor } from "@/lib/tenant-modules";
 import { canWriteClinical, type Capability, type PatientAccessLevel } from "@/lib/capabilities";
@@ -41,6 +41,7 @@ import {
 import { clinicalWriteError, hcAccessError } from "@/lib/patient-access-internal";
 // BC2 · R-PAT (C-HCR3): toda lectura clínica del perfil pasa por el resolver único.
 import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
+import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { clinicalVisible, sessionClinicalVisible } from "@/lib/clinical-visibility-logic";
 import { upsertAuthorSummaryInTx } from "@/lib/patient-clinical-summary-internal";
 import { CLINICAL_SUMMARY_MAX, type PatientFullCore } from "@/lib/patient-clinical-summary-types";
@@ -1837,11 +1838,12 @@ export async function getPatientActivity(
 
   if (orFragments.length === 0) return [];
 
-  const events = await runWithRls(actor.tenantId, (tx) => tx.auditEvent.findMany({
+  const allEvents = await runWithRls(actor.tenantId, (tx) => tx.auditEvent.findMany({
     where: { tenantId: actor.tenantId, OR: orFragments },
     orderBy: { createdAt: "desc" },
     take: limit,
   }));
+  const events = await visibleActivityEvents(actor, owned.id, scope, allEvents);
 
   // Resolve actor names in a single round-trip.
   const userIds = Array.from(
@@ -1866,6 +1868,89 @@ export async function getPatientActivity(
     ip: e.ip,
     payload: (e.payload as Record<string, unknown> | null) ?? null,
   }));
+}
+
+/** Lo que `visibleActivityEvents` mira de cada evento (`AuditEvent` de Prisma lo cumple). */
+type ActivityAuditRow = { entity: string; action: string; actorId: string | null; payload: unknown };
+
+/**
+ * BC2 (ZA-3, C-HCR2 / PA-10): los eventos de HC se auditan con `entity: "Patient"` (para que la Actividad los lea por
+ * paciente), así que «Patient entra siempre» listaba «Ficha cargada · <autor> · fecha» con `noteId`, tipo y
+ * diagnósticos de fichas que el actor NO ve: revelaba que existe HC ajena, de quién y cuándo (más que el
+ * `hasHiddenHistory` que frenó W3-REV-6). Quedan solo los eventos de registros visibles:
+ *   - con `noteId`/`amendsNoteId` (fichas: crear, editar, enmendar, anular, descargar; `patientDocument.share`) o
+ *     `documentId` (documento compartido: revocar, descargar, WhatsApp): su RAÍZ tiene que ser visible (las enmiendas y
+ *     los documentos heredan de la raíz, C-HCR2). Las fichas y documentos se resuelven en UNA sentencia, solo si hay
+ *     eventos así (0 en el caso de siempre, `[HCR-R-PAT8]`);
+ *   - `hc.grant`/`hc.revoke` (llevan `authorPractitionerId`): si el autor del permiso es alguien cuya HC veo entera
+ *     (yo, AUTHOR o CUSTODY hacia mí) o el destinatario soy yo;
+ *   - `patient.diagnosis.update` (el resumen POR AUTOR, sin texto): si quien lo escribió es un autor que veo.
+ * Un evento clínico que no se puede resolver (ficha borrada, payload raro) no se muestra: ante la duda, oculto.
+ * El resto (datos, turnos, planes, sesiones y archivos ya filtrados por entidad) pasa igual. Puede devolver menos de
+ * `limit` eventos: se filtra después del `take` para no sumar sentencias por fila.
+ */
+async function visibleActivityEvents<E extends ActivityAuditRow>(
+  actor: Actor,
+  patientId: string,
+  scope: ClinicalScope,
+  events: E[]
+): Promise<E[]> {
+  const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+  const payloadOf = (e: E): Record<string, unknown> =>
+    e.payload && typeof e.payload === "object" && !Array.isArray(e.payload) ? (e.payload as Record<string, unknown>) : {};
+  const noteIds = new Set<string>();
+  const documentIds = new Set<string>();
+  for (const e of events) {
+    if (e.entity !== "Patient") continue;
+    const pl = payloadOf(e);
+    for (const k of ["noteId", "amendsNoteId"] as const) {
+      const v = str(pl[k]);
+      if (v) noteIds.add(v);
+    }
+    const d = str(pl.documentId);
+    if (d) documentIds.add(d);
+  }
+  // Raíz (id + autor ACTUAL) de cada ficha o documento citado, en una sentencia y con `tenantId`/`patientId` a mano.
+  const roots = new Map<string, { rootId: string; rootAuthor: string }>();
+  if (noteIds.size > 0 || documentIds.size > 0) {
+    const tenantId = actor.tenantId;
+    const rows = await runWithRls(tenantId, (tx) => tx.$queryRaw<{ k: string; ref: string; rootId: string; rootAuthor: string }[]>`
+      SELECT 'note' AS k, n.id AS ref, r.id AS "rootId", r."authorPractitionerId" AS "rootAuthor"
+        FROM "ClinicalNote" n
+        JOIN "ClinicalNote" r ON r.id = COALESCE(n."amendsNoteId", n.id) AND r."tenantId" = n."tenantId"
+       WHERE n."tenantId" = ${tenantId} AND n."patientId" = ${patientId} AND n.id = ANY(${[...noteIds]}::text[])
+      UNION ALL
+      SELECT 'doc', d.id, r.id, r."authorPractitionerId"
+        FROM "PatientDocument" d
+        JOIN "ClinicalNote" n ON n.id = d."noteId" AND n."tenantId" = d."tenantId"
+        JOIN "ClinicalNote" r ON r.id = COALESCE(n."amendsNoteId", n.id) AND r."tenantId" = n."tenantId"
+       WHERE d."tenantId" = ${tenantId} AND d."patientId" = ${patientId} AND d.id = ANY(${[...documentIds]}::text[])`);
+    for (const r of rows) roots.set(`${r.k}:${r.ref}`, { rootId: r.rootId, rootAuthor: r.rootAuthor });
+  }
+  const rootVisible = (key: string): boolean => {
+    const r = roots.get(key);
+    return !!r && clinicalVisible(scope, { kind: "note", patientId, rootId: r.rootId, rootAuthorPractitionerId: r.rootAuthor });
+  };
+  const vs = scope.patients.get(patientId);
+  const me = scope.viewerPractitionerId;
+  return events.filter((e) => {
+    if (e.entity !== "Patient") return true;
+    const pl = payloadOf(e);
+    const refs = [
+      ...(["noteId", "amendsNoteId"] as const).map((k) => str(pl[k])).filter((v): v is string => !!v).map((v) => `note:${v}`),
+      ...(str(pl.documentId) ? [`doc:${str(pl.documentId)}`] : []),
+    ];
+    if (refs.length > 0 && !refs.every(rootVisible)) return false;
+    if (e.action === "hc.grant" || e.action === "hc.revoke") {
+      const author = str(pl.authorPractitionerId);
+      const grantee = str(pl.granteePractitionerId);
+      return scope.canRead && ((!!author && !!vs?.authors.has(author)) || (!!me && grantee === me));
+    }
+    if (e.action === "patient.diagnosis.update") {
+      return scope.canRead && !!e.actorId && !!vs?.authorUserIds.has(e.actorId);
+    }
+    return true;
+  });
 }
 
 // ══════════════════════════════════════════════════════════════════════

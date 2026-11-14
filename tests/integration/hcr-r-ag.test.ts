@@ -371,7 +371,10 @@ describe.skipIf(!RUN)("BC2 R-AG · turnos (C-HCR9) con la matriz de 15 actores",
       expect(await row(r6)).toEqual({ title: null, description: null, notes: null });
     });
 
-    it("[HCR-D1b] el custodio del profesional del turno escribe su texto; el Titular no", async () => {
+    // ZF1 (ZA-2, C-HCR7): una CUSTODY vale solo mientras su autor NO atiende. Acá el autor del grant (`bookingOnly`)
+    // atiende (si no, no se le podría dar un turno nuevo), así que su custodio ya NO escribe su texto en el alta: queda
+    // como el Titular. El custodio de quien SE FUE escribiendo el texto de su turno lo cubre [HCR-R-AG4].
+    it("[HCR-D1b] una custodia de un profesional que ATIENDE no da su texto en el alta (ZA-2); el Titular tampoco", async () => {
       __setHcrBookingDataAccessForTests(true);
       // CUSTODY de bookingOnly → custodian sobre el OTRO paciente (los grants son por paciente: no toca la matriz).
       const g = await db.clinicalAccessGrant.create({
@@ -389,7 +392,7 @@ describe.skipIf(!RUN)("BC2 R-AG · turnos (C-HCR9) con la matriz de 15 actores",
       try {
         await m.asActor("custodian");
         const r1 = await create("bookingOnly", { patientId: m.otherPatientId, title: "del custodio", notes: "nota del custodio" });
-        expect(await row(r1)).toEqual({ title: "del custodio", description: null, notes: "nota del custodio" });
+        expect(await row(r1)).toEqual({ title: null, description: null, notes: null });
         await m.asActor("owner");
         const r2 = await create("bookingOnly", { patientId: m.otherPatientId, title: "del Titular", notes: "del Titular" });
         expect(await row(r2)).toEqual({ title: null, description: null, notes: null });

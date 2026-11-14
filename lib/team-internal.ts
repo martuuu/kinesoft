@@ -56,6 +56,7 @@ import {
 import type { PlanLimitOverrides, PlanLimits } from "@/lib/saas-plans-types";
 import { provisionPractitionerAgenda } from "@/lib/agenda-defaults";
 import { closeRevenueSharesForPractitionerInTx, closeRevenueSharesForUserInTx } from "@/lib/revenue-share-internal";
+import { endCustodyOfReturningAuthorInTx } from "@/lib/clinical-grants-internal";
 import { issueAccessLink } from "@/lib/identity/access-link";
 import { logger } from "@/lib/logger";
 import { sendEmail } from "@/lib/email";
@@ -1134,6 +1135,10 @@ export async function changeMemberRoleInTx(
   if (isClinicalMember(m) && !nextIsClinical) {
     await closeRevenueSharesForUserInTx(tx, tenantId, m.userId, ctx.actorUserId, "member.nonClinical");
   }
+  // BC2 (ZA-2, C-HCR7): vuelve a atender (aceptada y sin suspender) → su HC deja de estar en custodia.
+  if (nextIsClinical && !isClinicalMember(m) && m.acceptedAt && !m.disabledAt) {
+    await endCustodyOfReturningAuthorInTx(tx, { tenantId, userId: m.userId, actorUserId: ctx.actorUserId });
+  }
   let demoted: number | undefined;
   if (transfer) {
     // §20.17 (el Administrador/a nunca atiende): el Titular anterior queda con «Configuración» delegada y, según
@@ -1271,7 +1276,11 @@ export async function reactivateMemberInTx(
     data: { disabledAt: null, disabledById: null, disabledReason: null },
   });
   if (upd.count !== 1) return { ok: true, data: { changed: false } };
-  if (isClinicalMember(m)) await ensureClinicalPractitionerInTx(tx, tenantId, m.userId);
+  if (isClinicalMember(m)) {
+    await ensureClinicalPractitionerInTx(tx, tenantId, m.userId);
+    // BC2 (ZA-2, C-HCR7): vuelve a atender → su HC deja de estar en custodia (CUSTODY_ENDED, audit hc.revoke).
+    if (m.acceptedAt) await endCustodyOfReturningAuthorInTx(tx, { tenantId, userId: m.userId, actorUserId: ctx.actorUserId });
+  }
   await teamAuditInTx(tx, ctx, {
     action: "membership.reactivate",
     entity: "Membership",
@@ -1342,6 +1351,10 @@ export async function setMemberClinicalInTx(
   if (upd.count !== 1) throw new RoleChangeRaceError();
   // CF2-ZF3 (ZA-1): «no atiende» = deja de ser reservable: sus reglas de reparto se cierran desde ahora.
   if (!i.clinical) await closeRevenueSharesForUserInTx(tx, tenantId, m.userId, ctx.actorUserId, "member.nonClinical");
+  // BC2 (ZA-2, C-HCR7): vuelve a atender (aceptada y sin suspender) → su HC deja de estar en custodia.
+  if (i.clinical && m.acceptedAt && !m.disabledAt) {
+    await endCustodyOfReturningAuthorInTx(tx, { tenantId, userId: m.userId, actorUserId: ctx.actorUserId });
+  }
   await teamAuditInTx(tx, ctx, {
     action: "membership.clinical.change",
     entity: "Membership",

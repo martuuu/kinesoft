@@ -87,7 +87,15 @@ export async function custodyAuthorsInTx(
   const me = actor.practitionerId;
   if (!me) return new Set();
   const rows = await tx.clinicalAccessGrant.findMany({
-    where: { tenantId: actor.tenantId, patientId, scope: "CUSTODY", granteePractitionerId: me, revokedAt: null },
+    where: {
+      tenantId: actor.tenantId,
+      patientId,
+      scope: "CUSTODY",
+      granteePractitionerId: me,
+      revokedAt: null,
+      // ZA-2 (C-HCR7): solo mientras el autor NO atiende (espejo de `custodyAuthorDepartedSql` del resolver).
+      author: { NOT: bookablePractitionerWhere(actor.tenantId, { includeDisabledFilter: true }) },
+    },
     select: { authorPractitionerId: true },
   });
   return new Set(rows.map((r) => r.authorPractitionerId));
@@ -153,7 +161,15 @@ export async function planTeamInTx(tx: Tx, tenantId: string, programId: string):
 /** Custodios vivos de `authorId` sobre `patientId` (a lo sumo uno: único parcial `custody_live_key`). */
 async function custodyAuthorsOfInTx(tx: Tx, tenantId: string, patientId: string, authorId: string): Promise<string[]> {
   const rows = await tx.clinicalAccessGrant.findMany({
-    where: { tenantId, patientId, scope: "CUSTODY", authorPractitionerId: authorId, revokedAt: null },
+    where: {
+      tenantId,
+      patientId,
+      scope: "CUSTODY",
+      authorPractitionerId: authorId,
+      revokedAt: null,
+      // ZA-2 (C-HCR7): solo mientras el autor NO atiende (espejo de `custodyAuthorDepartedSql` del resolver).
+      author: { NOT: bookablePractitionerWhere(tenantId, { includeDisabledFilter: true }) },
+    },
     select: { granteePractitionerId: true },
   });
   return rows.map((r) => r.granteePractitionerId);
@@ -282,6 +298,32 @@ export async function revokeClinicalGrantsInTx(
 }
 
 // ─── Custodia (C-HCR7) ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * BC2 (ZA-2, C-HCR7 + decisión 7): la persona `userId` VUELVE a atender en `tenantId` (reactivar, pasar a un rol que
+ * atiende, «¿Atiende?» = sí, aceptar una invitación nueva, subir de plan): su HC deja de ser «de alguien que se fue», así
+ * que toda custodia viva sobre ella se revoca con `CUSTODY_ENDED` (un `hc.revoke` por paciente, en la tx del llamador).
+ * Sin esto, el Titular suspendía al autor, se transfería su HC (excepción «único que atiende» de `custodySelf`) y lo
+ * reactivaba: seguía leyendo la HC de un colega ACTIVO. El resolver además ignora una custodia cuyo autor está activo
+ * (`custodyLiveSql`), por si una escritura futura reabre a alguien sin pasar por acá.
+ * 1 sentencia si no tiene custodias (el caso de siempre); 2 + audit si tiene.
+ */
+export async function endCustodyOfReturningAuthorInTx(
+  tx: Tx,
+  args: { tenantId: string; userId: string; actorUserId: string }
+): Promise<number> {
+  const live = await tx.clinicalAccessGrant.findMany({
+    where: { tenantId: args.tenantId, scope: "CUSTODY", revokedAt: null, author: { tenantId: args.tenantId, userId: args.userId } },
+    select: { id: true },
+  });
+  const revoked = await revokeClinicalGrantsInTx(tx, {
+    tenantId: args.tenantId,
+    ids: live.map((g) => g.id),
+    actorUserId: args.actorUserId,
+    reason: "CUSTODY_ENDED",
+  });
+  return revoked.length;
+}
 
 /**
  * (autor, paciente) de todo lo clínico del consultorio, por la regla «Autor por tipo de registro» (§C del diseño):

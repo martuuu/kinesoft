@@ -16,7 +16,12 @@ import "server-only";
 import { Prisma, type BookingStatus, type ClinicalNoteKind } from "@prisma/client";
 import { mergeTimeline } from "@/lib/clinical-notes-logic";
 import { toClinicalNoteDTO, type ClinicalNoteSelected, type NoteDtoCtx } from "@/lib/clinical-notes-internal";
-import { noteRootVisibleSql, noteVisibleSql, sessionClinicalVisibleSql } from "@/lib/clinical-visibility-internal";
+import {
+  custodyAuthorDepartedSql,
+  noteRootVisibleSql,
+  noteVisibleSql,
+  sessionClinicalVisibleSql,
+} from "@/lib/clinical-visibility-internal";
 import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import {
   CLINICAL_NOTE_FUTURE_LIMIT_MS,
@@ -310,7 +315,8 @@ export async function timelineRowsInTx(
                 AND g."granteePractitionerId" = s."clinicalAuthorPractitionerId"
                 AND ((g.scope = 'PLAN' AND g."programId" = tp.id)
                   OR (g.scope = 'CUSTODY' AND g."patientId" = tp."patientId"
-                      AND g."authorPractitionerId" = COALESCE(tp."practitionerId", pa."assignedPractitionerId"))))
+                      AND g."authorPractitionerId" = COALESCE(tp."practitionerId", pa."assignedPractitionerId")
+                      AND ${custodyAuthorDepartedSql(Prisma.sql`g."authorPractitionerId"`, tenantId)})))
           ) AS "pendingConfirmation"
         FROM "Session" s
         JOIN "TreatmentProgram" tp ON tp.id = s."programId"

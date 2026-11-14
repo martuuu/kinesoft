@@ -15,6 +15,7 @@ import {
 } from "../../helpers/tenant-factory";
 import { arAt, arDay } from "./cf";
 import { E2E_BASE_URL, E2E_PASSWORD, E2E_STATE_DIR, E2E_USERS_FILE } from "./e2e-constants.mjs";
+import { INSTALL_GUIDE_KEY_E2E, TIER_SUGGEST_KEY_E2E } from "./mb2";
 
 /**
  * BC2 W3 · E2E (§E «E2E»; ADR-046, M32) · consultorio propio de `tests/e2e/hcr-*.spec.ts`, armado con la MISMA factory
@@ -261,11 +262,29 @@ export async function hcrLogin(browser: Browser, u: User, viewport: { width: num
     timezoneId: "America/Argentina/Buenos_Aires",
     viewport: viewport ?? { width: 1366, height: 768 },
     hasTouch: narrow,
+    // ZG: con el service worker de la PWA activo, las respuestas que pasan por él (las páginas de la app, incluido
+    // /pacientes/<id>) nunca entregan su cuerpo a Playwright: `r.text()` no resolvía y `watchLeaks` las salteaba por
+    // timeout (primera corrida de ZG: 99 de /pacientes/<id> sin inspeccionar = verde falso). Bloqueado, cada respuesta
+    // llega directa del server y se inspecciona entera. Ninguna spec de HCR prueba la PWA.
+    serviceWorkers: "block",
   });
   // Nada sale de la máquina (fuentes, YouTube, Meta, MP real…).
   await ctx.route(
     (url) => url.origin !== new URL(E2E_BASE_URL).origin,
     (route) => route.abort()
+  );
+  // ZF2: sin esto la guía «Instalá Consultorio Online» (y la sugerencia de vista) se abren a los pocos segundos y tapan
+  // los clics (primera corrida: E2E1-3 vencían el timeout con el modal encima). Mismo patrón que `mb2Page`.
+  await ctx.addInitScript(
+    ([a, b]) => {
+      try {
+        if (localStorage.getItem(a) === null) localStorage.setItem(a, "shown");
+        localStorage.setItem(b, "1");
+      } catch {
+        /* sin storage: la guía podría abrirse */
+      }
+    },
+    [INSTALL_GUIDE_KEY_E2E, TIER_SUGGEST_KEY_E2E] as const
   );
   const leaks = watchLeaks(ctx);
   const page = await ctx.newPage();
@@ -298,21 +317,50 @@ export async function hcrLogin(browser: Browser, u: User, viewport: { width: num
  * `text/x-component` de navegaciones y server actions, JSON de las rutas). «No aparece en la página» se afirma con
  * `expectNoLeak`: ni en el DOM ni en ningún byte que haya viajado al navegador (C-HCR3: el PHI se nulifica en el server).
  */
-export type LeakWatch = { bodies: () => Promise<string[]>; reset: () => void };
+export type LeakWatch = { bodies: () => Promise<string[]>; uninspected: () => string[]; reset: () => void };
 
 function watchLeaks(ctx: BrowserContext): LeakWatch {
   let pending: Promise<string>[] = [];
+  // ZG: lo que no se pudo leer no puede contar como «sin centinela»: `expectNoLeak` falla si es de la página bajo prueba.
+  let skipped: string[] = [];
+  // Una respuesta de ANTES del último `reset()` (p. ej. el /dashboard del login) no cuenta para lo que se afirma después:
+  // tampoco está en `pending`. Sin esto, su timer caía en la lista nueva.
+  let gen = 0;
   const origin = new URL(E2E_BASE_URL).origin;
   ctx.on("response", (r: Response) => {
     if (new URL(r.url()).origin !== origin) return;
     const type = r.headers()["content-type"] ?? "";
     if (!/text\/html|text\/x-component|application\/json|text\/plain/.test(type)) return;
-    pending.push(r.text().catch(() => ""));
+    // ZF2: una respuesta que nunca termina (long-poll / stream) colgaba `Promise.all` hasta el timeout del test (primera
+    // corrida: E2E1/2/3/5 vencían acá, sin leak). Lo que no termina en 10 s no se puede inspeccionar: se marca y se avisa.
+    // ZG: el timer se cancela cuando el cuerpo llega. Antes disparaba SIEMPRE a los 10 s (también con el cuerpo ya
+    // leído) y el aviso salía para cada respuesta: ruido que tapaba si alguna de verdad no terminaba.
+    // Un prefetch del router (links del menú: /caja, /reportes…) puede quedar sin terminar cuando el router lo descarta
+    // (corrida de ZG: solo esos). No es la página bajo prueba y no trae datos de la página (prefetch = hasta el
+    // `loading`): se avisa, pero no hace fallar. Cualquier otra respuesta sin leer SÍ falla en `expectNoLeak`.
+    const prefetch = r.request().headers()["next-router-prefetch"] !== undefined;
+    const myGen = gen;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const guard = new Promise<string>((res) => {
+      timer = setTimeout(() => {
+        const path = new URL(r.url()).pathname;
+        const req = r.request();
+        console.warn(
+          `[hcr] respuesta sin terminar, no inspeccionada${prefetch ? " (prefetch)" : ""}: ${req.method()} ${path} ${r.status()} ${type.split(";")[0]}${req.headers()["next-action"] ? " action" : ""}`
+        );
+        if (!prefetch && myGen === gen) skipped.push(path);
+        res("");
+      }, 10_000);
+    });
+    pending.push(Promise.race([r.text().catch(() => ""), guard]).finally(() => clearTimeout(timer)));
   });
   return {
     bodies: () => Promise.all(pending),
+    uninspected: () => [...skipped],
     reset: () => {
+      gen += 1;
       pending = [];
+      skipped = [];
     },
   };
 }
@@ -323,6 +371,14 @@ export async function expectNoLeak(s: HcrSession, sentinels: readonly string[]):
   await s.page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
   const html = await s.page.content();
   const bodies = await s.leaks.bodies();
+  // ZG: falla si quedó sin leer una respuesta de la página bajo prueba (documento, RSC o action de ESA ruta). Las de una
+  // página que ya se dejó (p. ej. una action de /dashboard que el navegador cortó al navegar; corrida completa de ZG)
+  // no traen lo de esta página: se avisan en el log y no tumban la afirmación.
+  const here = new URL(s.page.url()).pathname;
+  expect(
+    s.leaks.uninspected().filter((path) => path === here),
+    "respuestas de la página bajo prueba sin inspeccionar (verde falso)"
+  ).toEqual([]);
   for (const x of sentinels) {
     await expect(s.page.getByText(x), `${x} en pantalla`).toHaveCount(0);
     expect(html.includes(x), `${x} en el DOM`).toBe(false);

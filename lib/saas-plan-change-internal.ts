@@ -42,6 +42,7 @@ import { displayUserName } from "@/lib/display-name";
 import { normalizeEmail } from "@/lib/email-match";
 import { isClinicalMember, isCoOwner, isPrincipalOwner } from "@/lib/roles";
 import { closeRevenueSharesForUserInTx } from "@/lib/revenue-share-internal";
+import { endCustodyOfReturningAuthorInTx } from "@/lib/clinical-grants-internal";
 import {
   ensureClinicalPractitionerInTx,
   invitationSeatKind,
@@ -427,7 +428,11 @@ export async function applyPlanChangeInTx(
     });
     if (upd.count !== toReactivate.length) throw new PlanChangeRaceError();
     for (const m of toReactivate) {
-      if (isClinicalMember(m)) await ensureClinicalPractitionerInTx(tx, tenantId, m.userId);
+      if (isClinicalMember(m)) {
+        await ensureClinicalPractitionerInTx(tx, tenantId, m.userId);
+        // BC2 (ZA-2, C-HCR7): vuelve a atender → su HC deja de estar en custodia (como `reactivateMemberInTx`).
+        await endCustodyOfReturningAuthorInTx(tx, { tenantId, userId: m.userId, actorUserId: ctx.actorUserId });
+      }
     }
   }
 

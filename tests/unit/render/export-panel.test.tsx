@@ -19,7 +19,8 @@ describe("[BO5-C] ExportPanel", () => {
     const html = renderToStaticMarkup(<ExportPanel />);
     expect(html).toContain("Los archivos adjuntos");
     expect(html).toContain("puede tardar");
-    expect(html).toContain("Historia clínica");
+    // ZB-19: la HC la nombra el ítem «Toda la historia clínica, de todos los profesionales».
+    expect(html).toContain("Toda la historia clínica");
   });
 
   it("[CF-L] sin claims de EVA (salió de la app, decisión de Martin 30-oct)", () => {
@@ -27,6 +28,7 @@ describe("[BO5-C] ExportPanel", () => {
     // no la nombra: es una pantalla de la app y la app ya no tiene EVA.
     const html = renderToStaticMarkup(<ExportPanel />);
     expect(html).not.toMatch(/\bEVA\b/);
-    expect(html).toContain("Historia clínica: diagnósticos, evaluaciones y notas.");
+    // ZB-19 (BC2): la línea genérica de la HC salió (repetía el ítem «Toda la historia clínica…»); la HC sigue nombrada.
+    expect(html).toContain("Toda la historia clínica, de todos los profesionales");
   });
 });

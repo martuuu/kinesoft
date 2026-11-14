@@ -65,15 +65,21 @@ Every domain table carries `tenantId`. Two layers of isolation:
    the app-layer `tenantId` filter is the only gate there. See AUDIT.md
    (Ronda 4) + EXTERNAL-CONFIG.md §3.
 
-**Patient visibility** (`lib/visibility.ts`): owner (`assignedPractitionerId`)
-or an explicit `PatientShare` → `full` access; everyone else → `basic` (name,
-DNI, next appointment only; PHI nulled at the projection, not just hidden in
-UI). `bulkPatientAccess()` resolves N patients in one share lookup.
-Tenant-wide `sharedPatientView` flag grants everyone full access.
-**Basic = view only** (owner decision, 30-sep-2026): every write on a patient
-(bookings, coverage, sessions, files, clinical history, archive) requires
-`full`, enforced server-side; guest bookings stay operable. Matrix in
-SECURITY.md §1.1.
+**Patient visibility — two axes since BC2 (ADR-046).** `lib/visibility.ts`
+(`patientAccessFor` / `bulkPatientAccess`, N patients in a constant number of
+statements) decides **patient DATA**: `full` (contact, coverage, birth date,
+address, bookings, operate them, write OWN clinical record) for the clinical
+Titular/co-titular, `sharedPatientView`, the assigned practitioner, a
+non-cancelled booking with me and a live `ClinicalAccessGrant` towards me;
+`admin` for every member without `clinical.read`; otherwise `basic` (name,
+DNI, next appointment; PHI nulled at the projection). **`full` never opens
+someone else's clinical record:** each record (note, file, summary, plan
+notes, session notes, booking text) is visible to its author, their
+custodian and whoever the author shared it with, resolved by
+`lib/clinical-visibility-internal.ts` (`loadClinicalScope`, one statement).
+`PatientShare` is frozen (M32). **Basic = view only** (30-sep-2026): every
+write on a patient requires `full`, server-side; guest bookings stay operable.
+Matrix in SECURITY.md §1.1.
 
 ## Server-side conventions
 
@@ -525,7 +531,7 @@ plataforma, distinto de `Membership.disabledAt` de M6); tablas `PlatformAuditEve
   (`lib/support-writable.ts:95`) habilita la escritura solo si la action está en la allowlist estática
   `SUPPORT_WRITABLE_ACTIONS` (obras sociales, servicios, sedes, salas, horarios, datos del consultorio, turnero,
   usuarios y equipo) y vive en un archivo de `SUPPORT_WRITABLE_FILES` (guard `tests/unit/support-writable.test.ts`).
-  Afuera a propósito: `setSharedPatientView` (decide quién ve la HC) y bloqueos de agenda. Si el consultorio está en
+  Afuera a propósito: `setSharedPatientView` (decide quién ve los datos de los pacientes; desde BC2 no abre HC) y bloqueos de agenda. Si el consultorio está en
   solo lectura por su suscripción (`enforce`), soporte tampoco escribe.
 - Rechazados para soporte: exports de agenda, pacientes y consultorio (403) y el realtime (`realtimeAllowed`,
   `lib/realtime-bootstrap.ts:30`). Banda fija (`components/layout/support-banner.tsx`) y lista para el OWNER.
@@ -948,7 +954,8 @@ copago of any booking) and `billing.collectOwn` (PRACTITIONER: own bookings only
 `canCollectCopago(caps, actorPractitionerId, bookingPractitionerId)`; `patients.editAdmin` (OWNER, ADMIN, ASSISTANT:
 contact, DNI, birth date, coverage, own copago, portal requests); `tenant.sensitive` (OWNER, plus any role with
 `grantSettings` **except** ASSISTANT and BILLING), guarded by `requireTenantSensitive` (`lib/authz.ts:150`): public
-booking switch (tenant and other practitioners), directory, who sees the clinical record, clinic data, team, own
+booking switch (tenant and other practitioners), directory, who sees patient data (`sharedPatientView`; since BC2 it
+no longer opens clinical records, ADR-046), clinic data, team, own
 diagnoses, support end. `tenant.admin` keeps services, insurers, schedules, locations, rooms and booking caps.
 `capabilitiesForMember` delegates `CONFIG_DELEGATED = [tenant.admin, schedule.configure, tenant.sensitive]` and then
 applies the **staff cut** (`STAFF_ROLES = {ASSISTANT, BILLING}` lose `tenant.sensitive` and `account.billing`), the same
@@ -1462,7 +1469,9 @@ See §Agenda profesional y catálogo (B-pre). Adjusts the plan's §11.3.
     evolución no se borre ni cambie de paciente (la app lo rechaza antes con mensaje y traduce el P2003/23503 de la
     carrera).
   - **Gate único:** `clinicalNoteGateInTx` (`lib/clinical-notes-internal.ts`, C-EV2-3) = módulo `evoluciones` +
-    `clinical.read` + acceso `full` (+ `practitionerId` para escribir), dentro de la tx. Lo usan escrituras
+    `clinical.read` + acceso `full` (+ `practitionerId` para escribir), dentro de la tx. **Enmienda BC2 (ADR-046,
+    AUDIT §5.54):** `full` es acceso a DATOS; el gate devuelve además el `scope` del resolver y los custodios, y cada
+    lectura filtra por registro. Lo usan escrituras
     (`lib/clinical-notes.ts`), lecturas (`-read.ts`) e impresión (`-print-internal.ts`); el replay del 23505 vuelve a
     pasar por el gate (EV2-Z a2). Lógica pura (24 h, permisos, decisiones de turno y fecha) en
     `lib/clinical-notes-logic.ts`.
@@ -2511,7 +2520,8 @@ de WhatsApp Business.
 
   `account.owner` = transferir, dar/quitar «Co-titular», su «Atiendo pacientes» y las cuentas externas a su nombre (MP
   del consultorio y su OAuth, WhatsApp Business). `account.manage` = delegar «Configuración» (dar «Planes y pagos» exige
-  además `account.billing`), gestionar el equipo y anular evoluciones ajenas (EV2-D15). `account.export` = el export
+  además `account.billing`), gestionar el equipo y transferir la HC de quien ya no atiende (custodia, ADR-046; desde BC2 anular una evolución
+  ajena es solo del custodio, EV2-D15 enmendada). `account.export` = el export
   completo (`GET /api/consultorio/export`, que decide sin Actor con `canExportTenantData`, el mismo predicado). El resto:
   el co-titular tiene lo del Titular que atiende (`ALL`). Helpers en `lib/roles-core.ts` (`isPrincipalOwner`,
   `isCoOwner`, `isOversightMember`) y `lib/capabilities.ts` (`canExportTenantData`, `MEMBER_ACCESS_SELECT` con
@@ -2523,7 +2533,7 @@ de WhatsApp Business.
   al principal (`lib/mp-connect/cron-internal.ts`, ZF4a).
 - **Sí:** supervisa todo el consultorio como el Titular (`isOversightMember` en `lib/visibility.ts` y
   `lib/dashboard.ts`, un solo predicado desde ZF4a), recibe los avisos del Titular (`notifications-internal.ts`),
-  exporta (también desde `/suspendido`) y anula notas ajenas.
+  exporta (también desde `/suspendido`). Desde BC2 no ve ni anula HC ajena (ADR-046).
 - **Protecciones del principal** (`lib/team-internal.ts`): `actsAsOwner` sale del **rol** OWNER (el wrapper nunca lo
   arma por capacidades) y `teamStandingInTx` relee en la tx quién actúa (`principal` | `coOwner` | `member`): si el
   principal le sacó la marca un segundo antes, ya no puede. Frente al principal el co-titular tiene los límites del
@@ -3623,6 +3633,168 @@ el export del consultorio.
 | `components/biblioteca/{exercise-editor-drawer,image-manager,image-cropper,image-queue}.ts*` · `app/(app)/biblioteca/[slug]/*` | Editor, fotos y detalle |
 | `components/patients/profile/exercise-share-ways.tsx` · `lib/portal-exercises-internal.ts` | «Compartir» del cajón y portal con galería |
 | `lib/reports/money-ledger-internal.ts` (DEC) | Copia de la caja de Reportes sin pacientes archivados (enmienda de C-REP2) |
+
+
+## BC2 (13/14-nov-2026): HC por registro
+
+Bloque C, tanda BC2 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.2 decisiones 1 y 7-10, §34.5).
+Rama `dev-bloque-c`: `192146c` (W0, **M32** `bc_hc_por_registro`) → `55efc3a` (W1, núcleo) → `c6045c4` (W2, lecturas por
+área) → `1b701de` (W3, UI) → Z (ZA, ZB, ZF1, ZF2, ZG y DOC, **sin commit** al escribir esto), **sin push**. Diseño con el
+SQL literal de M32, los contratos C-HCR1..10 (literales), los defaults D-HCR-1..8 y las preguntas PA-1..14:
+`wip-20/bc-design-hcr.md`. Hallazgos, defaults y decisiones abiertas en AUDIT [«Ronda BC2»](AUDIT.md#ronda-bc2).
+
+### ADR-046 — Historia clínica por registro (status: ACCEPTED, BC2, 13/14-nov-2026)
+
+**Contexto.** Hasta BC2, el acceso `full` a un paciente abría **toda** su HC: el Titular o co-titular que atiende, el
+profesional a cargo, cualquiera con un `PatientShare` y, con `sharedPatientView` («Todo el consultorio»), todos los
+profesionales veían las fichas, archivos, notas y diagnósticos de todos los autores. Martin decidió el 10-nov
+(decisiones 1 y 7-10): **un paciente por consultorio** (una ficha de datos por DNI que usan todos los que lo atienden), y
+**lo clínico es de cada autor y se comparte a mano** («Solo yo» por default, «Compartida con…» por registro y el atajo
+«Compartir mi historia clínica con…»), **estricto + custodia** (el Titular no ve HC ajena en la app; el export completo
+la sigue incluyendo; puede transferir la HC de quien se va), y en los planes **el suplente carga y el responsable
+confirma**. Cierra EV2-D7 (visibilidad por registro) y a6 (atender un paciente ajeno sin share).
+
+**Decisión.**
+- **Dos ejes (C-HCR1).** `patientAccessFor` / `bulkPatientAccess` (`lib/visibility.ts`) deciden **DATOS**: `full` abre
+  contacto, cobertura, nacimiento, domicilio y turnos, operar según `canOperateBooking` y escribir HC **propia**
+  (`clinicalWriteError`, `lib/patient-access-internal.ts`). `full` **nunca** abre HC ajena. Dan `full`: Titular o
+  co-titular que atiende, `sharedPatientView`, el profesional a cargo, un turno no cancelado conmigo (cualquier fecha;
+  NO_SHOW cuenta; la reserva pública vencida no) y un grant vivo hacia mí sobre el paciente (cualquier scope). Nunca para
+  quien no atiende (`admin`, AUDIT §5.6). La ampliación por turno vive detrás de la constante interna
+  `HCR_BOOKING_DATA_ACCESS` (**prendida** desde el integrador de W2, con la matriz en verde en los 3 roles; sin flag de
+  runtime, D-HCR-8). Los tests la fijan con `__setHcrBookingDataAccessForTests` (molde `__set…ForTests`) porque una
+  constante ESM no se puede mockear desde afuera del módulo; `ownPatientsWhere` (puro) recibe `{ bookingDataAccess }` y
+  sin la opción queda más estrecho, nunca más amplio. `PatientShare` quedó **congelada** (no se lee ni se escribe; guard
+  `[HCR-NODEL5]`): la reemplazan los grants. `hcAccessError` conserva el nombre pero es gate de datos (HCR-K-VIS-H8).
+- **Regla del registro (C-HCR2).** visible(R,V) ⇔ `clinical.read`(V) ∧ módulo ∧ V tiene profesional ∧ (autor(R) = V ∨
+  CUSTODY(autor→V) ∨ AUTHOR(autor→V) ∨ grant del registro raíz → V ∨ (R es del plan ∧ V ∈ equipo)). Ni el rol ni
+  `sharedPatientView` suman. Enmiendas, revisiones y documentos heredan de la raíz. Autor por tipo: ficha, enmienda,
+  revisión y `PatientDocument` → el de la raíz; `PatientFile` → `authorPractitionerId` (NULL = solo el export completo,
+  PA-13); `PatientClinicalSummary` → su autor; `ClinicalCase` → `authorId`; texto de un turno con paciente → su
+  profesional (C-HCR9); notas, dolor y esfuerzo de la sesión, EVA, `SessionExercise.notes` (D-HCR-4) y
+  `TreatmentProgram.notes` → **equipo del plan** ∪ autor de la sesión; `PatientExerciseShare` (D-HCR-6) →
+  `sharedByUserId` → profesional (PA-3, sin columna). «∧ módulo» se exige solo donde los lectores ya lo exigían
+  (`evoluciones`, `ejercicios`; HCR-K-SCOPE-H1).
+- **Un solo resolver (C-HCR3).** `lib/clinical-visibility-{types,logic,internal}.ts`: `loadClinicalScope(tx, actor,
+  patientIds)` resuelve autores visibles por paciente, ids de fichas y archivos con grant, planes del equipo y custodias
+  en **una** sentencia (0 si el actor no lee HC); fragmentos Prisma (`noteVisibleWhere`, `fileVisibleWhere`,
+  `summaryVisibleWhere`, `caseVisibleWhere`, `exerciseShareVisibleWhere`…) y su espejo SQL (`noteVisibleSql`,
+  `fileVisibleSql`, `summaryVisibleSql`) con test de paridad `[HCR-P1]`. NOTE/FILE se resuelven por el registro **y su
+  autor actual** (un autor reescrito por SQL deja de abrir, `[HCR-SC4]`, W0-REV-1). El PHI se nulifica en el server. Las
+  59 lecturas clínicas relevadas (44 de contenido, 10 de integridad, 5 de portal) las cubre el ratchet
+  `hcr-clinical-read-ratchet` (en **0**) y la matriz `[HCR-R*]` con centinelas. Dos excepciones de forma, ambas por el
+  guard del portal (`portal-documents-guard`, C-HCR10): `lib/bookings-core.ts` no importa el resolver y resuelve el
+  custodio del profesional del turno con un `EXISTS` espejo (`custodyOfBookingPractitionerSql`, cruzado con el resolver
+  en `[HCR-R-AG5]`); la carga cruda de planes y el saldo viven en `lib/plans-read-load-internal.ts` (sin el resolver),
+  que importa el portal.
+- **Integridad ≠ proyección (C-HCR4).** Lo que cuenta («tiene ficha», «no se borra un turno con ficha», `hasLiveNote`,
+  deshacer import) cuenta **todo** y responde con copy genérica, sin autor ni contenido (`bookingTaken` = «Este turno ya
+  tiene una ficha.»).
+- **`ClinicalAccessGrant` (M32): una tabla para todos los permisos.** `scope` AUTHOR (atajo: lo cargado y lo que venga),
+  NOTE y FILE («Compartida con…» de una raíz o un archivo), PLAN (seguir el plan) y CUSTODY (transferencia); `source`
+  MANUAL | PATIENT_SHARE (backfill) | PLAN_HANDOFF | CUSTODY_TRANSFER. FKs compuestas RESTRICT al paciente, autor,
+  destinatario, ficha y archivo **del mismo paciente** y al plan (prod es BYPASSRLS: las FK son la barrera); únicos
+  parciales de vivos (un vivo por registro y destinatario); trigger `clinical_access_grant_guard`: **nunca se borra**
+  (DELETE y TRUNCATE rechazados también al owner), nace vivo, **se revoca una sola vez** (`revokedAt`,
+  `revokedByUserId`, `revokeReason` MANUAL | REVOKE_ALL | SUPERSEDED | CUSTODY_ENDED) y la identidad es inmutable; NOTE
+  solo sobre una raíz viva del mismo autor; FILE solo de un archivo del mismo autor; el destinatario atiende en el
+  consultorio (PA-8). Sin REVOKE DELETE al rol de la app (PA-12: rompería `collectRolesChecks`; la barrera es el
+  trigger). Actions en `lib/clinical-grants{,-internal,-types}.ts` (C-HCR5): comparten **solo el autor o su custodio**;
+  el destinatario es un profesional clínico, activo, del consultorio, distinto del autor y de quien llama; compartir un
+  registro, el plan o el atajo exige además **datos `full` propios** (`clinicalWriteError`; sin eso dos colegas se
+  abrían datos mutuamente, HCR-R-PAT-H3 / ZA-4). Los P0001/23505 del trigger se mapean a copy. Audit en la tx, **solo
+  ids**: `hc.grant`, `hc.revoke` y `hc.confirm` (este último no movía `Session.updatedAt`: confirmar no es editar).
+  «Dejar de compartir» el atajo ofrece revocar también lo compartido uno por uno (D-HCR-2, dos `useConfirm` antes del
+  primer await). El atajo avisa al destinatario (`PATIENT_SHARED`, fuera de la tx, sin nombre del paciente en logs).
+  Guards estáticos: `hcr-no-grant-delete` (ningún `delete`/`DELETE FROM` de grants ni resúmenes, ninguna escritura de
+  `PatientShare`) y `hcr-author-immutable` (nadie reescribe `authorPractitionerId` de archivos ni resúmenes).
+- **Resumen por autor (M32).** `PatientClinicalSummary` (único por paciente y autor; topes 4000 / 80 / 2000 por CHECK =
+  el zod) reemplaza a `Patient.notes/diagnosisTitle/diagnosisNote`, que quedan **congeladas**: el backfill las copió al
+  resumen del a cargo y desde BC2 solo las lee el export completo (se borran en una tanda *contract*). «Mi diagnóstico»
+  y «Mis notas generales» del perfil escriben el resumen de quien carga; «Usar como diagnóstico» y la ficha
+  (`applyActiveDiagnosisInTx`) hacen upsert del resumen del autor (el del custodio, si enmienda el custodio). El resumen
+  nunca se borra (vaciar = NULL).
+- **Autor de archivos (M32).** `PatientFile.authorPractitionerId` (FK compuesta): al subir, el profesional de quien
+  sube. Borrar = autor o custodio; un archivo compartido (aun con el grant ya revocado) no se borra en duro: «Se
+  compartió: queda en la historia clínica» (D-HCR-7; lo resuelve Archivados, BC4). `listPatientFiles` es UNA `$queryRaw`
+  con `fileVisibleSql`, autor y «ya compartido» (C-HCR3).
+- **Planes y suplente (C-HCR6, M32).** Lo **clínico** del plan (notas del plan, notas, dolor y esfuerzo de las
+  sesiones, notas de ejercicio) lo ve y escribe el **equipo**: responsable (o el a cargo si el plan es legacy) ∪ grants
+  PLAN ∪ custodio del responsable; con el AUTHOR del responsable solo se lee. El suplente escribe lo de su sesión
+  (`Session.clinicalAuthorPractitionerId`) y queda «Pendiente de confirmar» hasta que confirma un miembro del equipo
+  (`clinicalConfirmedBy*`; CHECK confirmante ≠ autor; trigger `session_clinical_guard`: autor y confirmante del
+  consultorio del plan, PA-1). Quien reescribe pasa a ser el autor y la confirmación se limpia (HCR-R-SES-H2). Cambiar
+  el responsable deja al anterior un PLAN revocable (`PLAN_HANDOFF`, D-HCR-3, en `replanInTx`). Mandar `notes` a
+  `updatePlanDetails` exige ser del equipo **por la presencia de la clave**, cambien o no (sin oráculo de igualdad,
+  ZA-1). **Enmienda de C-HCR6 (W2-REV-3, default; decide Martin):** lo **operativo** (sesiones, fechas, título, ejercicios,
+  cuota, saldo, bitácora por allowlist) lo ve quien tiene datos `full` **∪** el equipo **∪** quien tiene un turno del
+  plan (turno no cancelado del plan, sesión a su nombre o sesión que escribió); la lectura literal dejaba al Titular sin
+  gestionar los planes de su consultorio. El DTO trae `PlanDTO.clinical = { team, canShare }`,
+  `TimelineSessionDTO.pendingConfirmation` y, solo para el equipo, `SessionClinicalView.clinicalAuthorName`.
+- **Custodia (C-HCR7, ampliada en Z).** El Titular o co-titular (`account.manage` + step-up 2FA, audit) transfiere la
+  HC de un profesional que **ya no atiende** a otro: un CUSTODY por paciente con cualquier registro suyo; re-transferir
+  revoca la anterior (`SUPERSEDED`). El Titular ve solo conteos. No se nombra custodio a sí mismo salvo que sea el único
+  que atiende (`custodySelf`, INT-W1-H1). **Una CUSTODY vale solo mientras su autor NO atiende** (ZA-2): el resolver,
+  `custodyAuthorsInTx`, `planTeamInTx` y el espejo de `bookings-core` la cuentan solo con el autor fuera de
+  `bookablePractitionerWhere` (`custodyAuthorDepartedSql`), y volver a atender (reactivar, cambio de rol a uno que
+  atiende, «Atiendo pacientes» = sí, aceptar una invitación nueva, subir de plan) la revoca con `CUSTODY_ENDED` en la
+  misma tx (`endCustodyOfReturningAuthorInTx`). Sin esto, suspender → transferirse → reactivar dejaba al Titular leyendo
+  la HC de un colega activo.
+- **Turnos (C-HCR9).** `title/description/notes` de un turno con paciente son HC de su profesional: LEER = él ∪
+  AUTHOR/CUSTODY de él hacia mí (`bookingTextVisible`, agenda, rango, ICS, CSV); ESCRIBIR = él o su custodio (un AUTHOR
+  solo lee, HCR-R-AG-H1). `bookingFieldAccess` exige `bookingPractitionerVisible` (obligatorio desde ZA-9). El alta y el
+  lote autocompletan solo con el resumen de ese profesional (se acabó la copia de `Patient.diagnosis*` ajeno).
+  Re-vincular un turno con texto a otro paciente exige poder escribir ese texto (ZA-5). El chip de diagnóstico de
+  `listBookingsInRange` sigue al autor del caso.
+- **Anular y enmendar (enmienda de EV2-D15 y EV2-D14, PA-4).** Anular o enmendar una ficha ajena: **solo el custodio**
+  (el Titular y el co-titular ya no). Con un grant AUTHOR o NOTE solo se lee. Compartir una ficha con el paciente y
+  retirarla: autor o custodio (enmienda de FC-D8, HCR-K-CAP-H2). La impresión de una ficha anulada por otro dice «por
+  otra persona del equipo».
+- **Export (C-HCR8, AUDIT §5.50 ampliado).** El export completo del consultorio trae **toda** la HC más
+  `clinicalAccessGrants` (vivos y revocados), `patientClinicalSummaries`, `PatientFile.authorPractitionerId`, las 6
+  columnas `Session.clinical*`, `Patient.notes/diagnosis*` congeladas y `patientExerciseShares` **sin** `publicCode`
+  (nuevo en `EXPORT_FORBIDDEN_FIELDS`); `TENANT_EXPORT_VERSION` sigue en 1 (aditivo). Corta por inactividad como los
+  otros exports (ZA-8). Los exports por paciente o por ficha y la impresión llevan solo lo visible («Descargar historia
+  clínica (PDF)»: lo tuyo y lo que te compartieron).
+- **Actividad (PA-10, enmendada en ZA-3).** Paciente, turnos y planes siempre para quien tiene datos `full`; sesiones y
+  archivos solo si son visibles; los eventos de HC auditados con `entity: "Patient"` (fichas, documentos,
+  `hc.grant`/`hc.revoke`, `patient.diagnosis.update`) solo si su raíz o su autor son visibles (o el destinatario soy
+  yo). Puede devolver menos de `limit`.
+- **Portal y no clínicos (C-HCR10).** El portal no cambia (§5.59). Secretaria, Facturación, Titular sin agenda y
+  soporte nunca ven HC ni reciben grants (lo frena la app y, en la base, el trigger).
+- **Presupuesto (C-HCR3, W2-REV-4 aceptado con techos).** ≤ 1 sentencia extra por request en general, nunca por fila.
+  Excepciones medidas y fijadas: perfil `full` 42 (+3: scope y resúmenes en la tx 1, scope otra vez en la tx 3;
+  `pf2-profile-budget`), `HOME_TX_STATEMENTS` 12, `getPlanDetail` 15, filtro por diagnóstico del directorio +2 solo con un
+  grant ajeno (`[HCR-R-DASH5]`). Bajar uno = que el gate de la HC reciba el scope ya cargado.
+
+**Consecuencias.**
+- TMP **pierde visibilidad** al deployar: el Titular y los a cargo dejan de ver la HC ajena y «Todo el consultorio»
+  pasa a compartir solo datos. El mensaje a TMP va **antes** del deploy, con los números de `pre.M32.R2`
+  ([RUNBOOK «M32 en prod»](MIGRACIONES-RUNBOOK.md)).
+- Entre `db:prod:deploy` y el push, el código viejo sigue escribiendo `PatientShare` y `Patient.notes/diagnosis*`: deploy,
+  `--post` y push van **en la misma ventana** (HCR-MIG-H5). Rollback de código seguro (el viejo ignora lo nuevo), pero
+  pierde de vista los grants y resúmenes creados después.
+- Archivos sin autor (rama NULL del backfill) solo en el export hasta una custodia o BC4.
+- Quedan para una tanda *contract*: borrar `Patient.notes/diagnosis*`, `PatientShare` y `setPatientShares` /
+  `getPatientShareList` (sin llamador desde W3, INT-W3-H2). Guard en la base contra reescribir el autor: M33 si Martin
+  lo pide (W0-REV-1).
+- Decisiones abiertas con su default (2FA obligatoria para el export completo, reserva pública por DNI, excepción de
+  `custodySelf`, oráculo «anulada», aviso de HC oculta, etc.): AUDIT [«Ronda BC2»](AUDIT.md#bc2-decisiones).
+
+### Módulos nuevos de BC2
+
+| Módulo | Qué es |
+| --- | --- |
+| `lib/clinical-visibility-{types,logic,internal}.ts` | Resolver único (C-HCR3): scope en 1 sentencia, fragmentos Prisma y SQL |
+| `lib/clinical-grants{,-internal,-types}.ts` | Compartir, revocar, revocar todo, seguir el plan, transferir custodia, confirmar la sesión |
+| `lib/patient-clinical-summary-{types,internal}.ts` | Resumen por autor («Mi diagnóstico», notas) |
+| `lib/plans-read-load-internal.ts` | Carga cruda de planes y saldo sin el resolver (la importa el portal) |
+| `components/clinical-share/*` | Selector «Solo yo» / «Compartida con…», chip y panel «Quién la ve» |
+| `components/fichas/{ficha-visibility-logic,ficha-visibility-field,ficha-timeline-parts,use-ficha-grants}.ts*` | «Quién la ve» en fichas y timeline |
+| `components/patients/share-patient-{panel,logic}.ts*` | «Compartir mi historia clínica con…» y «Dejar de compartir» |
+| `components/planes/plan-team{,-model}.ts*` · `components/seguimiento/session-{clinical-model,confirm-button}.ts*` | «Equipo del plan», «Seguir el plan con…», «Pendiente de confirmar» y «Confirmar» |
+| `components/configuracion/panels/custody-transfer-{card,logic}.ts*` | «Historia clínica de quien ya no atiende» (solo conteos) |
+| `tests/integration/hcr-matrix-harness.ts` · `hcr-*.test.ts` · `tests/e2e/hcr-registro.spec.ts` | Matriz de 15 actores con centinelas, M32, grants, áreas y E2E |
 
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)

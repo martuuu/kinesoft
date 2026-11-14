@@ -64,6 +64,7 @@ import { notLapsedPublicHoldSql } from "@/lib/booking-visibility";
 import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
 import { clinicalVisible, isPlanTeam, nullIfHidden, sessionClinicalVisible } from "@/lib/clinical-visibility-logic";
 import { planTeamInTx } from "@/lib/clinical-grants-internal";
+import { displayMemberName } from "@/lib/display-name";
 import { dayKeyOf, dayWindow } from "@/lib/availability/day";
 import { modulesFor, MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import { planSessionOrdinals } from "@/lib/plan-display";
@@ -724,10 +725,25 @@ export async function getSessionDetail(id: string) {
       pendingConfirmation = !!plan && !plan.team.has(author);
     }
     const me = scope.viewerPractitionerId;
+    // ZB-9 (ZF1): quién la cargó, para que el equipo sepa qué está confirmando. Solo con «Pendiente de confirmar» (ya
+    // se ve el contenido: no es un chequeo de integridad, C-HCR4 no aplica) y solo para el EQUIPO (quien la confirma); +1 sentencia
+    // SOLO en ese caso. Nombre visible del miembro, nunca el email.
+    const clinicalAuthorName =
+      pendingConfirmation && team && author !== null && author !== me
+        ? displayMemberName(
+            (
+              await tx.practitioner.findFirst({
+                where: { id: author, tenantId: actor.tenantId },
+                select: { user: { select: { fullName: true } } },
+              })
+            )?.user.fullName
+          )
+        : null;
     const clinical: SessionClinicalView = {
       visible,
       writable: write.ok,
       pendingConfirmation,
+      ...(clinicalAuthorName ? { clinicalAuthorName } : {}),
       // La barrera es `confirmSessionClinical` (equipo, nunca el autor, módulo `planes`).
       canConfirm: pendingConfirmation && team && me !== null && author !== me && scope.modules.has("planes"),
     };

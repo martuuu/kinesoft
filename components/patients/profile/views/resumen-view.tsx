@@ -418,7 +418,8 @@ function LatestNoteCard({
           <span style={{ fontSize: 12, color: "var(--navy-400)" }}>{authorLine(latest)}</span>
         </>
       ) : (
-        <p style={{ margin: 0, fontSize: 13, color: "var(--navy-500)" }}>Todavía no hay fichas.</p>
+        // ZB-4 (BC2): el vacío de antes («no hay fichas») era falso con HC ajena oculta; esto es cierto siempre.
+        <p style={{ margin: 0, fontSize: 13, color: "var(--navy-500)" }}>Todavía no tenés fichas de este paciente.</p>
       )}
       {onOpen && (
         <div>

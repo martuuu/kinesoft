@@ -333,6 +333,8 @@ export type PatientChangeRef = {
   scheduledFor: Date;
   prev?: { scheduledFor: Date } | null;
   notify?: "created" | "cancelled" | "moved" | "arrived";
+  /** INT-W3-H1: `false` = sin cuenta del portal ni reserva pública (nadie a quien avisar): no es candidato. */
+  patientNotifiable?: boolean;
 };
 
 /**
@@ -351,6 +353,8 @@ export function patientChangeCandidates(
   const seen = new Set<string>();
   for (const r of refs) {
     if (seen.has(r.bookingId)) continue;
+    // INT-W3-H1: solo `false` corta (quien armó el ref ya sabe que no hay a quién avisar); ausente = la lectura decide.
+    if (r.patientNotifiable === false) continue;
     if (r.notify === "cancelled") {
       if (r.scheduledFor.getTime() <= now.getTime()) continue;
       out.push({ bookingId: r.bookingId, kind: "cancelled", prevScheduledFor: null });

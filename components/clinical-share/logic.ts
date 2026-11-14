@@ -4,11 +4,9 @@
  * `tests/unit/clinical-share-logic.test.ts` ([HCR-UVIS1..6]).
  */
 import type { ConfirmOptions } from "@/components/ui/confirm-dialog";
-import type { SaveOutcome } from "@/hooks/use-save-action";
 import type {
   ClinicalGrantDTO,
   ClinicalGrantPerson,
-  ClinicalGrantRevokeAllResult,
   ClinicalShareRecordKind,
   ClinicalShareSubject,
   ClinicalVisibilityValue,
@@ -37,7 +35,11 @@ export const CLINICAL_SHARE_COPY = {
     feminine(s)
       ? "Nadie más del consultorio la ve. La podés compartir cuando quieras."
       : "Nadie más del consultorio lo ve. Lo podés compartir cuando quieras.",
-  sharedHint: "Elegí con quién. Lo ve mientras no dejes de compartirlo.",
+  // ZB-7: concuerda con el registro (una ficha «la ven», un archivo «lo ven») y en plural (pueden ser varios).
+  sharedHint: (s: ClinicalShareSubject = "NOTE") =>
+    feminine(s)
+      ? "Elegí con quién. La ven mientras no dejes de compartirla."
+      : "Elegí con quién. Lo ven mientras no dejes de compartirlo.",
   pickAtLeastOne: "Elegí al menos un profesional.",
   noRecipients: "No hay otros profesionales que atiendan en el consultorio.",
   alreadySees: (s: ClinicalShareSubject = "NOTE") => (feminine(s) ? "Ya la ve" : "Ya lo ve"),
@@ -61,24 +63,6 @@ export const CLINICAL_SHARE_COPY = {
   sharedToast: (n: number, s: ClinicalShareSubject = "NOTE") =>
     `${feminine(s) ? "Compartida" : "Compartido"} con ${n === 1 ? "1 profesional" : `${n} profesionales`}`,
   fileWarning: "Una vez compartido, el archivo no se puede borrar: queda en la historia clínica.",
-  revokeAll: "Dejar de compartir todo",
-  revokeAllAria: (name: string) => `Dejar de compartir toda tu historia clínica con ${name}`,
-  revokeAllConfirm: (name: string): ConfirmOptions => ({
-    title: `¿Dejar de compartir tu historia clínica con ${name}?`,
-    message: `${name} deja de ver lo que cargaste de este paciente y lo que cargues después.`,
-    confirmLabel: "Dejar de compartir",
-    tone: "danger",
-  }),
-  revokeAllRecords: (name: string, n: number): ConfirmOptions => ({
-    title: n === 1 ? `${name} todavía ve 1 registro que le compartiste aparte` : `${name} todavía ve ${n} registros que le compartiste aparte`,
-    message: "Son fichas o archivos que compartiste de a uno. ¿Dejás de compartirlos también?",
-    confirmLabel: "Dejar de compartirlos",
-    cancelLabel: "Dejarlos así",
-    tone: "danger",
-  }),
-  revokeAllDone: (name: string) => `Dejaste de compartir tu historia clínica con ${name}`,
-  revokeAllPartial: (name: string) =>
-    `Dejaste de compartir tu historia clínica con ${name}. Lo que le compartiste aparte lo sigue viendo.`,
   loadError: "No pudimos cargar con quién está compartido. Probá de nuevo.",
 } as const;
 
@@ -86,6 +70,16 @@ export const CLINICAL_SHARE_COPY = {
 export function shareChipLabel(count: number, subject: ClinicalShareSubject = "NOTE"): string {
   if (count <= 0) return CLINICAL_SHARE_COPY.private;
   return `${feminine(subject) ? "Compartida" : "Compartido"} con ${count}`;
+}
+
+/**
+ * ZB-6: «Compartida con Ana López y Beto Ruiz» en texto visible (el número solo no decía con quién y `title` no existe
+ * en touch). Con más de 3, los dos primeros y «N más» (la lista entera está en el panel «Quién la ve»).
+ */
+export function sharedWithNamesLabel(names: readonly string[], subject: ClinicalShareSubject = "NOTE"): string {
+  const head = feminine(subject) ? "Compartida con" : "Compartido con";
+  if (names.length <= 3) return `${head} ${joinNames(names)}`;
+  return `${head} ${names.slice(0, 2).join(", ")} y ${names.length - 2} más`;
 }
 
 /** «Ana López y Beto Ruiz» / «Ana, Beto y Caro» (para `aria-label` y `title`). */
@@ -146,29 +140,4 @@ export function recordShareState(
 function uniquePeople(people: readonly ClinicalGrantPerson[]): ClinicalGrantPerson[] {
   const seen = new Set<string>();
   return people.filter((p) => (seen.has(p.practitionerId) ? false : (seen.add(p.practitionerId), true)));
-}
-
-/**
- * D-HCR-2: «Dejar de compartir todo». Confirma ANTES de llamar (regla cf5-confirm-before-await: el `confirm` nunca va
- * adentro de `save.run`), corta el atajo y, si quedan compartidos de a uno, PREGUNTA de nuevo antes de revocarlos.
- * `revoke(includeRecords)` es un `save.run` del caller. Devuelve el resultado sumado, o `null` si no se hizo nada.
- */
-export async function revokeAllFlow(deps: {
-  name: string;
-  confirm: (opts: ConfirmOptions) => Promise<boolean>;
-  revoke: (includeRecords: boolean) => Promise<SaveOutcome<ClinicalGrantRevokeAllResult>>;
-}): Promise<ClinicalGrantRevokeAllResult | null> {
-  if (!(await deps.confirm(CLINICAL_SHARE_COPY.revokeAllConfirm(deps.name)))) return null;
-  const first = await deps.revoke(false);
-  if (first.kind !== "ok") return null;
-  const remaining = first.data.remainingRecords;
-  if (remaining <= 0) return first.data;
-  if (!(await deps.confirm(CLINICAL_SHARE_COPY.revokeAllRecords(deps.name, remaining)))) return first.data;
-  const second = await deps.revoke(true);
-  if (second.kind !== "ok") return first.data;
-  return {
-    revokedAuthor: first.data.revokedAuthor + second.data.revokedAuthor,
-    revokedRecords: first.data.revokedRecords + second.data.revokedRecords,
-    remainingRecords: second.data.remainingRecords,
-  };
 }

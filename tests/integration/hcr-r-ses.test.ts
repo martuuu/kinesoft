@@ -24,6 +24,7 @@
  *              (D-HCR-4) solo equipo/suplente y estampan autor; quitar/sustituir un ejercicio con nota, igual.
  * [HCR-S6] (cambio de responsable → PLAN_HANDOFF) es de R-PLAN (`lib/plans-move-internal.ts`): handoff en bc2-handoffs.
  */
+import { displayMemberName } from "@/lib/display-name";
 import { vi, describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 
 vi.mock("@/lib/db", async (importOriginal) => {
@@ -184,9 +185,12 @@ describe.skipIf(!RUN)("BC2 R-SES · sesiones y Seguimiento con la matriz (C-HCR6
       await m.asActor(a);
       return (await getSessionDetail(m.sessions[k]))!.clinical;
     };
-    // S2 = la escribió el suplente, sin confirmar.
-    expect(await view("author", "s2")).toEqual({ visible: true, writable: true, pendingConfirmation: true, canConfirm: true });
-    expect(await view("planTeam", "s2")).toEqual({ visible: true, writable: true, pendingConfirmation: true, canConfirm: true });
+    // S2 = la escribió el suplente, sin confirmar. ZB-9 (ZF1): el equipo ve quién la cargó; nadie más.
+    const subName = displayMemberName(
+      (await db.userProfile.findUniqueOrThrow({ where: { id: m.actors.substitute.userId }, select: { fullName: true } })).fullName
+    );
+    expect(await view("author", "s2")).toEqual({ visible: true, writable: true, pendingConfirmation: true, canConfirm: true, clinicalAuthorName: subName });
+    expect(await view("planTeam", "s2")).toEqual({ visible: true, writable: true, pendingConfirmation: true, canConfirm: true, clinicalAuthorName: subName });
     // «Con el AUTHOR del responsable solo se lee» (C-HCR6).
     expect(await view("shortcut", "s2")).toEqual({ visible: true, writable: false, pendingConfirmation: true, canConfirm: false });
     expect(await view("substitute", "s2")).toEqual({ visible: true, writable: true, pendingConfirmation: true, canConfirm: false });
@@ -329,7 +333,8 @@ describe.skipIf(!RUN)("BC2 R-SES · sesiones y Seguimiento con la matriz (C-HCR6
     await m.asActor("author");
     const d = await getSessionDetail(s.id);
     expect(d!.notes).toBe("HCR S1 nota del suplente");
-    expect(d!.clinical).toEqual({ visible: true, writable: true, pendingConfirmation: true, canConfirm: true });
+    expect(d!.clinical).toMatchObject({ visible: true, writable: true, pendingConfirmation: true, canConfirm: true });
+    expect(typeof d!.clinical.clinicalAuthorName).toBe("string"); // ZB-9: el responsable ve quién la cargó
     await m.asActor("owner");
     expect(JSON.stringify(await getSessionDetail(s.id))).not.toContain("HCR S1 nota del suplente");
   });

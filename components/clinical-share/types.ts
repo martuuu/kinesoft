@@ -62,7 +62,7 @@ export type ClinicalVisibilitySelectorProps = {
   legend?: string;
 };
 
-/** Chip compacto de estado: «Solo yo» / «Compartida con 2» (los nombres van en `title` y en el texto para lectores). */
+/** Estado: chip «Solo yo» o, compartido, «Compartida con Ana López y Beto Ruiz» en texto (ZB-6). */
 export type ClinicalShareChipProps = {
   /** Quienes lo ven además del autor (grants del registro ∪ atajo), sin repetir. */
   grantees: readonly ClinicalGrantPerson[];
@@ -110,18 +110,6 @@ export type ClinicalRecordSharePanelProps = {
   recordLabel?: string;
   /** Después de compartir o revocar (recargar `view`). */
   onChanged?: () => void;
-};
-
-/** «Dejar de compartir todo» con UN profesional sobre UN paciente (D-HCR-2: atajo y, si acepta, los de a uno). */
-export type RevokeAllClinicalGrantsButtonProps = {
-  patientId: string;
-  grantee: ClinicalGrantPerson;
-  /** Solo un custodio, por la HC del profesional que se fue. Sin él, el autor es quien mira. */
-  authorPractitionerId?: string;
-  disabled?: boolean;
-  /** Texto del botón. Default «Dejar de compartir todo». */
-  label?: string;
-  onDone?: (result: ClinicalGrantRevokeAllResult) => void;
 };
 
 /** Estado de `usePatientClinicalGrants(patientId)` (lee con `listPatientClinicalGrants`, sin PHI). */

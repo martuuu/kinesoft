@@ -83,7 +83,7 @@ export function memberRoleLabel(
 }
 
 /**
- * «¿Atiende?» al invitar (§20.17): lo define el rol. Profesional sí; Administrador/a, Secretaría y Facturación no.
+ * «¿Atiende?» al invitar (§20.17): lo define el rol. Profesional sí; Administrador/a, Secretaria y Facturación no.
  * Exportada para el test.
  */
 export function inviteAttendsCopy(role: Role): string {
@@ -110,7 +110,18 @@ export const STAFF_SETTINGS_HINT =
 // PL-Z M3: el copy anterior hablaba de «lugar de profesional / no clínico del plan», una distinción que el plan no
 // muestra en ningún lado (el cupo es uno: «Lugares»). Se dice solo lo que cambia para la persona.
 const ATTENDS_ON_COPY = "Tenés agenda propia, ves historias clínicas y podés aparecer en el turnero online.";
-const ATTENDS_OFF_COPY = "No tenés agenda ni aparecés en el turnero, y no ves historias clínicas (como la Secretaría).";
+/**
+ * ZA-2 (BC2, C-HCR7): al volver a atender, la custodia de su historia clínica se corta en el server (`CUSTODY_ENDED`).
+ * Se avisa en el confirm de «Reactivar», sin nombrar al custodio (el panel no lo tiene y no hace falta otra lectura
+ * antes del confirm): es cierto haya o no custodia.
+ */
+export const REACTIVATE_CUSTODY_NOTE = "Si su historia clínica quedó a cargo de otro profesional, vuelve a ser solo suya.";
+/**
+ * ZA-2 (ZG): el mismo aviso para «Atiendo pacientes» = sí, que es el switch del propio Titular (de ahí el voseo en
+ * segunda persona). El server corta la custodia también por ese camino (`setMemberClinicalInTx`).
+ */
+export const ATTENDS_CUSTODY_NOTE = "Si tu historia clínica quedó a cargo de otro profesional, vuelve a ser solo tuya.";
+const ATTENDS_OFF_COPY = "No tenés agenda ni aparecés en el turnero, y no ves historias clínicas (como la Secretaria).";
 
 /*
  * IAM-D3 → PL-3b: el equipo lo gestiona quien tiene «Configuración» (`tenant.admin`): el Titular, o quien la tenga
@@ -326,9 +337,11 @@ function TeamRow({
           : "";
     // CF3b (M23): co-titular es solo de un Profesional; el server lo apaga en la misma escritura del rol (CT-K2).
     const coOwnerLoss = coOwner ? CO_OWNER_ROLE_CHANGE_SUFFIX : "";
+    // ZA-2 (BC2): pasar a un rol que atiende corta en el server la custodia de su HC (`changeMemberRoleInTx`).
+    const custody = role === "PRACTITIONER" && !attends ? ` ${REACTIVATE_CUSTODY_NOTE}` : "";
     const ok = await confirm({
       title: `¿Cambiar el rol de ${who}?`,
-      message: `De ${memberRoleLabel(member, vertical)} a ${label(role)}: ${roleDescription(role, vertical)}${agenda}${coOwnerLoss}`,
+      message: `De ${memberRoleLabel(member, vertical)} a ${label(role)}: ${roleDescription(role, vertical)}${agenda}${coOwnerLoss}${custody}`,
       confirmLabel: "Cambiar rol",
     });
     if (!ok) return;
@@ -343,7 +356,7 @@ function TeamRow({
     const ok = await confirm({
       title: next ? "¿Vas a atender pacientes?" : "¿Dejás de atender pacientes?",
       message: next
-        ? `${ATTENDS_ON_COPY} Si no tenías agenda, se crea con el horario del consultorio.`
+        ? `${ATTENDS_ON_COPY} Si no tenías agenda, se crea con el horario del consultorio. ${ATTENDS_CUSTODY_NOTE}`
         : `${ATTENDS_OFF_COPY} Si tenés turnos futuros, pacientes asignados o planes activos, primero reasignalos.`,
       confirmLabel: next ? "Sí, atiendo" : "Dejar de atender",
       tone: next ? undefined : "danger",
@@ -413,7 +426,7 @@ function TeamRow({
   const reactivate = async () => {
     const ok = await confirm({
       title: `¿Reactivar a ${who}?`,
-      message: `Vuelve a entrar al consultorio como ${memberRoleLabel(member, vertical)}.`,
+      message: `Vuelve a entrar al consultorio como ${memberRoleLabel(member, vertical)}.${attends ? ` ${REACTIVATE_CUSTODY_NOTE}` : ""}`,
       confirmLabel: "Reactivar",
     });
     if (!ok) return;

@@ -60,6 +60,15 @@
   margin: 0;
   letter-spacing: -0.02em;
 }
+/* El menú del teléfono y el panel de «Compartir mi historia clínica con…» son `absolute` dentro del Card glass
+   (contexto de apilamiento por el backdrop-filter): sin esto las pestañas (sticky, z 15) y las cards de la HC que
+   vienen después los tapaban al abrirse hacia abajo. ZB-1 (BC2): vale en todo ancho; antes vivía solo bajo 768 y a
+   1440/820 el panel quedaba detrás de las cards y no se podía clickear «Dejar de compartir». Solo mientras hay uno
+   abierto: si no, al scrollear el hero pasaría por encima de las pestañas pegadas. */
+.hero:has([aria-expanded="true"]:not(.moreToggle)) {
+  position: relative;
+  z-index: 16;
+}
 .meta {
   font-size: 13px;
   color: var(--navy-500);
@@ -160,13 +169,6 @@
     align-items: center;
     gap: 10px;
     padding: 14px;
-  }
-  /* El menú del teléfono y el panel de «Compartir» son `absolute` dentro del Card glass (contexto de apilamiento por
-     el backdrop-filter): sin esto las pestañas sticky (z 15) los tapaban al abrirse hacia abajo. Solo mientras hay
-     uno abierto: si no, al scrollear el hero pasaría por encima de las pestañas pegadas. */
-  .hero:has([aria-expanded="true"]:not(.moreToggle)) {
-    position: relative;
-    z-index: 16;
   }
   .info,
   .actions,
@@ -328,7 +330,11 @@
   .secondary[data-open] > :first-child {
     grid-column: 1 / -1;
   }
-  .secondary[data-open] button {
+  /* ZB-2 (BC2): solo las acciones del hero (hijas directas o el `div > Button` del trigger de «Compartir…»). Con
+     `.secondary[data-open] button` también pegaba en los botones del panel que se monta adentro («Dejar de compartir»,
+     «Cerrar») y a 390 cada fila se partía palabra por palabra. */
+  .secondary[data-open] > button,
+  .secondary[data-open] > div > button {
     width: 100%;
     justify-content: center;
   }

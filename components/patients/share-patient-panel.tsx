@@ -96,6 +96,9 @@ export function SharePatientPanel({
       return await confirm(opts);
     } finally {
       confirming.current = false;
+      // ZB-15: al cerrar el confirm el foco caía en `BODY` (el botón que lo abrió puede haberse desmontado o
+      // deshabilitado): vuelve al panel, que sigue abierto.
+      panelRef.current?.focus();
     }
   };
 
@@ -162,6 +165,14 @@ export function SharePatientPanel({
           e.stopPropagation();
           onClose();
         }
+      }}
+      onBlur={(e) => {
+        // ZB-15: es un `role="dialog"` no modal; si el Tab saca el foco del panel (a «Editar», las pestañas…) se cierra,
+        // como con un click afuera. Mientras hay un confirm abierto el foco es del diálogo y el panel sigue.
+        if (confirming.current) return;
+        const next = e.relatedTarget as Node | null;
+        if (!next || panelRef.current?.contains(next) || anchorRef?.current?.contains(next)) return;
+        onClose({ restoreFocus: false });
       }}
       data-testid="share-my-hc-panel"
       style={{

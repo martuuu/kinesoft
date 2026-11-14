@@ -81,8 +81,8 @@ export function ExportPanel({
           <li>Planes de tratamiento, sesiones y ejercicios de cada sesión.</li>
           {/* CF (30-oct): sin «EVA». Las filas de `EvaScore` siguen saliendo en el archivo (los datos quedan, §28.1 punto 4),
               pero la app ya no tiene EVA y nombrarla acá la prometía. */}
-          <li>Historia clínica: diagnósticos, evaluaciones y notas.</li>
-          {/* BC2 (C-HCR8, AUDIT §5.50 ampliado): en la app cada profesional ve solo la HC que escribió o que le
+          {/* BC2 (C-HCR8, AUDIT §5.50 ampliado; ZB-19: reemplaza la línea «Historia clínica: diagnósticos, evaluaciones y
+              notas.», que quedaba repetida): en la app cada profesional ve solo la HC que escribió o que le
               compartieron, y el Titular no ve la ajena (decisión 7); el export completo es la excepción y la incluye
               TODA. Se dice explícito porque es lo que lo hace delicado. */}
           <li data-export-hc-all>

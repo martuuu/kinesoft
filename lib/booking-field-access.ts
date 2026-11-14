@@ -50,18 +50,15 @@ export function bookingFieldAccess(input: {
   hasPatient: boolean;
   /**
    * BC2 (C-HCR9): `bookingPractitionerVisibleFor(...)` del turno. Se ignora si `hasPatient` es false.
-   *
-   * OPCIONAL SOLO durante la transición W1 → W3 de BC2: `undefined` = el llamador todavía no lo calcula y rige la
-   * regla vieja (`full` alcanza, que deja ver el texto de un turno ajeno). El ratchet `[HCR-CAP6]`
-   * (`tests/unit/booking-field-access.test.ts`) cuenta los llamadores sin cablear; en 0 pasa a obligatorio. Nada de
-   * esto se pushea antes de Z (brief BC2).
+   * Obligatorio desde el cierre Z (ZA-9): un llamador nuevo sin él no compila, en vez de reabrir en silencio la regla
+   * vieja (`full` alcanzaba y dejaba ver el texto de un turno ajeno).
    */
-  bookingPractitionerVisible?: boolean;
+  bookingPractitionerVisible: boolean;
 }): BookingFieldAccess {
   const { clinical, access, hasPatient, bookingPractitionerVisible } = input;
   if (hasPatient) {
-    // Forma positiva: `false` cierra; `true` o (transición) `undefined` dejan que decidan rol + acceso.
-    const ownText = bookingPractitionerVisible !== false;
+    // Forma positiva: solo `true` abre (rol + acceso deciden el resto).
+    const ownText = bookingPractitionerVisible === true;
     const m: BookingFieldMode = clinical && access === "full" && ownText ? "rw" : "hidden";
     return { title: m, description: m, notes: m };
   }

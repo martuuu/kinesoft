@@ -93,7 +93,7 @@ export function ClinicalVisibilitySelector({
         {!shareable && !shared
           ? CLINICAL_SHARE_COPY.noRecipients
           : shared
-            ? CLINICAL_SHARE_COPY.sharedHint
+            ? CLINICAL_SHARE_COPY.sharedHint(subject)
             : CLINICAL_SHARE_COPY.privateHint(subject)}
       </p>
       {shared && (

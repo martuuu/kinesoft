@@ -85,7 +85,7 @@ import { useToast } from "@/components/ui/toast";
 import { PRIVATE_VISIBILITY, visibilityGranteeIds } from "@/components/clinical-share/logic";
 import type { ClinicalVisibilityValue } from "@/components/clinical-share/types";
 import { FichaVisibilitySelector, FichaVisibilityToggle } from "@/components/fichas/ficha-visibility-field";
-import { FICHA_VISIBILITY_COPY as VIS_COPY } from "@/components/fichas/ficha-visibility-logic";
+import { FICHA_VISIBILITY_COPY as VIS_COPY, visibilitySummary } from "@/components/fichas/ficha-visibility-logic";
 import { reloadFichaGrants, useFichaGrants } from "@/components/fichas/use-ficha-grants";
 
 export { kindKeyStep };
@@ -613,7 +613,14 @@ export function FichaForm({
         onClick={() => setExtrasOpen((o) => !o)}
       >
         <span>{QUICK_FICHA_COPY.more}</span>
-        <span className={styles.foldHint}>· {QUICK_FICHA_COPY.moreHint}</span>
+        {/* ZB-8: a 390 el hint fijo se cortaba en «…diagnósticos y quié…» y no se veía quién ve la ficha. Al crear, el
+            pliegue dice el VALOR («Más datos · Solo yo»); los nombres, si ya se leyeron los permisos. */}
+        <span className={styles.foldHint}>
+          ·{" "}
+          {mode.type === "create"
+            ? `${VIS_COPY.legend}: ${visibilitySummary(visibility, grants.view?.recipients ?? [])}`
+            : QUICK_FICHA_COPY.moreHint}
+        </span>
         <span className={styles.chev} aria-hidden="true">
           <IconChevD size={18} />
         </span>

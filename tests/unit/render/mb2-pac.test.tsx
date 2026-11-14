@@ -432,7 +432,19 @@ describe("[MB2-PAC] perfil: hero compacto en el celular (C-MB2-SCR, R-MB-16)", (
   });
 
   it("[MB2-PAC2e] el menú del teléfono abierto sube el hero sobre las pestañas sticky (y solo entonces)", () => {
-    expect(phone).toMatch(/\.hero:has\(\[aria-expanded="true"\]:not\(\.moreToggle\)\)\s*\{\s*position: relative;\s*z-index: 16/);
+    // ZB-1 (BC2): la regla salió de la media query del celular (vale en todo ancho, ver [HCR-ZB1]).
+    expect(outsideMedia(HERO)).toMatch(/\.hero:has\(\[aria-expanded="true"\]:not\(\.moreToggle\)\)\s*\{\s*position: relative;\s*z-index: 16/);
+  });
+
+  it("[HCR-ZB1] la regla que sube el hero vale en todo ancho (el panel de «Compartir…» no queda tapado a ≥ 768)", () => {
+    // Fuera de toda media query, y ninguna media query la pisa con otro z-index.
+    expect(outsideMedia(HERO)).toMatch(/\.hero:has\(\[aria-expanded="true"\]:not\(\.moreToggle\)\)\s*\{\s*position: relative;\s*z-index: 16/);
+    expect(blocks(HERO, PHONE)).not.toMatch(/\.hero:has/);
+  });
+
+  it("[HCR-ZB2] a 390 el ancho completo pega solo en las acciones del hero, no en los botones del panel de adentro", () => {
+    expect(phone).not.toMatch(/\.secondary\[data-open\] button\s*[{,]/);
+    expect(phone).toMatch(/\.secondary\[data-open\] > button,\s*\.secondary\[data-open\] > div > button\s*\{[^}]*width: 100%/);
   });
 
   it("[MB2-PAC2g] tablet (768-1023 y forzado): acciones, chips y teléfono del hero a 44 (D-MB2-17); el celular gana a `.trigger`", () => {

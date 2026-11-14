@@ -113,6 +113,12 @@ export type SessionClinicalView = {
   writable: boolean;
   /** Lo cargó alguien de afuera del equipo y nadie lo confirmó todavía («Pendiente de confirmar»). Solo si `visible`. */
   pendingConfirmation: boolean;
+  /**
+   * ZB-9: nombre visible de quien cargó lo clínico, SOLO con `pendingConfirmation`, para el EQUIPO del plan y si no es
+   * quien mira («La cargó <nombre>…»). Ausente en cualquier otro caso. Opcional para no romper los armados de la UI (fallback
+   * `{ visible: false… }` de `session-clinical-model.ts`) ni sus tests.
+   */
+  clinicalAuthorName?: string | null;
   /** Ve «Confirmar»: es del equipo, no es quien lo cargó y el consultorio tiene Planes (`confirmSessionClinical`). */
   canConfirm: boolean;
 };

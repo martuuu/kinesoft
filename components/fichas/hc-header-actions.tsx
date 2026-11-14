@@ -3,7 +3,7 @@
 /**
  * FC-3e1 (§24.7 «Inicio de la HC», C-FC7, FC-D31) · Acciones del encabezado de la historia clínica:
  *   - «Imprimir historia clínica» → la página imprimible (auditada en el server, sin tope de tamaño);
- *   - «Descargar historia clínica completa (PDF)» → `GET /api/pacientes/{id}/historia-clinica/pdf`;
+ *   - «Descargar historia clínica (PDF)» (lo que ve quien lo pide, C-HCR8) → `GET /api/pacientes/{id}/historia-clinica/pdf`;
  *   - menú «⋯»: «Importar fichas de Word» (`WordImportDrawer`) y «Carpeta de respaldo» (`BackupSetup`).
  *
  * Por qué la descarga va por `fetch` + blob y no por un `<a href>` directo: la ruta responde 413 con el copy de
@@ -210,6 +210,7 @@ export function HcHeaderActions({ patientId, patientName, hasNotes, canWrite, ba
             disabled={downloading}
             aria-busy={downloading || undefined}
             data-hc-download-record=""
+            title={HC_HOME_COPY.downloadRecordTitle}
           >
             {HC_HOME_COPY.downloadRecord}
           </Button>

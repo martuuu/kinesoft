@@ -921,18 +921,21 @@ export async function updateProgramDetailsFlow(
       where: { id: program.id, tenantId: actor.tenantId },
       select: { title: true, notes: true },
     });
-    const data: { title?: string; notes?: string | null } = {};
-    if (input.title !== undefined && input.title !== current?.title) data.title = input.title;
-    if (input.notes !== undefined && input.notes !== current?.notes) data.notes = input.notes;
-    if (data.notes !== undefined) {
+    if (input.notes !== undefined) {
       // BC2 (C-HCR6, W2-REV-2 / HCR-R-PLAN-H4): las notas del plan son clínicas y las escribe solo el EQUIPO
       // (responsable o a cargo legacy ∪ PLAN ∪ custodio). Quien tiene `plans.manage` + datos `full` sin ser del equipo
       // (Titular, co-titular, a cargo de un plan no legacy) las recibe en null: si escribiera, pisaría en silencio lo del
-      // equipo. Solo cuando de verdad cambian, así editar el título sigue igual para todos.
+      // equipo. ZA-1 (C-HCR4): el gate va por la PRESENCIA de `notes`, ANTES de compararlas con las actuales. Si solo
+      // corriera cuando cambian, un no-equipo distinguiría «sin notas» (ok) de «con notas» (error) mandando `null`, y
+      // confirmaría un texto adivinado (ok ⇔ igual). La UI manda `notes` solo si el equipo las cambió, así que editar
+      // el título sigue igual para todos.
       const me = actor.practitionerId;
       const team = me ? await planTeamInTx(tx, actor.tenantId, program.id) : null;
       if (!me || !team?.team.has(me)) return { result: { ok: false, error: PLAN_NOTES_TEAM_ONLY }, commit: null };
     }
+    const data: { title?: string; notes?: string | null } = {};
+    if (input.title !== undefined && input.title !== current?.title) data.title = input.title;
+    if (input.notes !== undefined && input.notes !== current?.notes) data.notes = input.notes;
     const fields = Object.keys(data);
     if (fields.length === 0) {
       return { result: { ok: true, data: { updatedAt: program.updatedAt.toISOString(), changed: false } }, commit: null };

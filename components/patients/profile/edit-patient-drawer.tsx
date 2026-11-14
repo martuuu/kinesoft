@@ -746,7 +746,7 @@ export function EditPatientModal(props: EditPatientModalProps) {
           </Section>
         )}
 
-        {/* Modo admin: sin notas ni diagnóstico (los carga el profesional a cargo).
+        {/* Modo admin: sin notas ni diagnóstico (la historia clínica la escribe cada profesional que lo atiende, BC2).
             BC2 · U-PAT: en `full` los tres campos son el resumen PROPIO de quien edita («Mi diagnóstico»; el core trae
             el suyo, nunca el de otro autor) y `updatePatient` los escribe en SU `PatientClinicalSummary`. */}
         {mode === "full" && (

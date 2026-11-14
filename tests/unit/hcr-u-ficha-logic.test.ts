@@ -71,8 +71,8 @@ describe("[HCR-UF] U-FICHA · de quién es la ficha", () => {
     );
   });
 
-  it("[HCR-UF2] línea de lo ajeno: «Compartida por <autor>» / custodia; la propia no tiene línea (lleva el chip)", () => {
-    expect(foreignFichaLabel(note(), "pr-yo")).toBe("Compartida por Lic. Otro");
+  it("[HCR-UF2] línea de lo ajeno: «Compartida con vos» (ZB-17: el autor ya está en la tarjeta) / custodia; la propia no tiene línea (lleva el chip)", () => {
+    expect(foreignFichaLabel(note(), "pr-yo")).toBe("Compartida con vos");
     expect(foreignFichaLabel(note({ permissions: { canEdit: false, canAmend: true, canVoid: false, editableUntil: null } }), "pr-yo")).toBe(
       "De Lic. Otro · a tu cargo"
     );

@@ -186,6 +186,24 @@ export function SessionDetail({
   // nuevo) llegaba al error boundary y se perdían las anotaciones sin guardar. Re-render: (a) las tres revalidan
   // /seguimiento/[id] y el borrador vuelve a coincidir con las props.
   const save = useSaveAction({ errorTo: "inline" });
+  // C-HCR6: la sesión del suplente queda «Pendiente de confirmar» hasta que la confirma el responsable o el equipo.
+  const pendingBlock = cui.pending ? (
+    <div
+      data-testid="session-pending-confirmation"
+      role="status"
+      style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
+    >
+      <Tag tone="sky">{SESSION_CLINICAL_UI_COPY.pendingTag}</Tag>
+      <span style={{ fontSize: 12, color: "var(--navy-500)", flex: "1 1 200px" }}>
+        {cui.canConfirm
+          ? session.clinical?.clinicalAuthorName
+            ? SESSION_CLINICAL_UI_COPY.pendingHintTeamBy(session.clinical.clinicalAuthorName)
+            : SESSION_CLINICAL_UI_COPY.pendingHintTeam
+          : SESSION_CLINICAL_UI_COPY.pendingHintAuthor}
+      </span>
+      {cui.canConfirm && <SessionConfirmButton sessionId={session.id} disabled={save.busy} />}
+    </div>
+  ) : null;
   // Dónde se pinta `save.error`: el de «Guardar anotaciones» en la tarjeta de anotaciones (como antes), el resto arriba.
   const [errorAt, setErrorAt] = useState<"top" | "notes">("top");
   // Validación del cliente (antes de llamar al server): no pasa por el hook.
@@ -374,19 +392,9 @@ export function SessionDetail({
                 </Button>
               </div>
             )}
-            {cui.pending && (
-              <div
-                data-testid="session-pending-confirmation"
-                role="status"
-                style={{ flexBasis: "100%", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
-              >
-                <Tag tone="sky">{SESSION_CLINICAL_UI_COPY.pendingTag}</Tag>
-                <span style={{ fontSize: 12, color: "var(--navy-500)", flex: "1 1 200px" }}>
-                  {cui.canConfirm ? SESSION_CLINICAL_UI_COPY.pendingHintTeam : SESSION_CLINICAL_UI_COPY.pendingHintAuthor}
-                </span>
-                {cui.canConfirm && <SessionConfirmButton sessionId={session.id} disabled={save.busy} />}
-              </div>
-            )}
+            {/* ZB-9: «Pendiente de confirmar» + «Confirmar» van en el encabezado de las anotaciones (lo que se confirma);
+                acá solo queda si el panel no se pinta. */}
+            {cui.notes === "hidden" && pendingBlock && <div style={{ flexBasis: "100%" }}>{pendingBlock}</div>}
             {noteAction && (
               <div
                 data-session-note-action=""
@@ -479,9 +487,18 @@ export function SessionDetail({
           />
         </main>
 
-        {cui.notes !== "hidden" && (
+        {cui.notes === "hidden" ? (
+          // ZB-10: la tercera columna no queda vacía para quien no es del equipo (genérico, no dice si hay texto).
+          <Card className={styles.side} data-testid="session-notes-hidden" style={{ padding: 16, minWidth: 0, alignSelf: "start" }}>
+            <div className="k-display" style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>
+              Anotaciones del profesional
+            </div>
+            <p style={{ margin: 0, fontSize: 12, color: "var(--navy-500)", lineHeight: 1.4 }}>{SESSION_CLINICAL_UI_COPY.notesHidden}</p>
+          </Card>
+        ) : (
         <SessionNotes
           className={styles.side}
+          pending={pendingBlock}
           mode={cui.notes}
           session={session}
           draft={draft}
@@ -933,6 +950,7 @@ function StatusButton({
 /** Exportado para el render test (CF5-H1: estados del botón con un `save` de prueba); lo monta `SessionDetail`. */
 export function SessionNotes({
   className,
+  pending,
   mode = "edit",
   session,
   draft,
@@ -945,6 +963,8 @@ export function SessionNotes({
   evolution,
 }: {
   className?: string;
+  /** ZB-9: «Pendiente de confirmar» (+ «Confirmar» para el equipo), pegado al encabezado de lo que se confirma. */
+  pending?: React.ReactNode;
   /**
    * BC2 (C-HCR6): `read` = lo ve pero lo edita el equipo (atajo del responsable): sin «Guardar anotaciones» ni
    * «Registrar sesión», campos deshabilitados. `hidden` no llega acá (`SessionDetail` no monta el panel).
@@ -978,6 +998,7 @@ export function SessionNotes({
         {/* CF4 (PRO): «del profesional», también la carga un osteópata. */}
         Anotaciones del profesional
       </div>
+      {pending}
       {/* CF-L2: sin EVA pre/post (sale de la app); el RPE queda. Una columna de 1/3 para que el campo no se estire. */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
         <MiniField label="RPE" value={draft.rpe} onChange={(v) => set("rpe", v)} disabled={off} />

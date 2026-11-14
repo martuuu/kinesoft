@@ -65,15 +65,21 @@ export async function loadClinicalScope(
         FROM "ClinicalAccessGrant" g
        WHERE g."tenantId" = ${tenantId} AND g."granteePractitionerId" = ${me} AND g."revokedAt" IS NULL
          AND g."patientId" = ANY(${ids}::text[])
+    ), gc AS (
+      -- ZA-2 (C-HCR7): una CUSTODY cuenta solo mientras su autor NO atiende. Si el autor volvió (reactivado, rol que
+      -- atiende, «¿Atiende?», invitación nueva, plan que sube), su HC no es «de alguien que se fue»: las escrituras
+      -- que lo reabren la revocan (CUSTODY_ENDED) y esto cubre cualquier camino que no lo haga.
+      SELECT g.* FROM g WHERE g.scope = 'CUSTODY' AND ${custodyAuthorDepartedSql(Prisma.sql`g.author`, tenantId)}
     )
     SELECT pts.id AS "patientId",
            pts.assigned AS "assignedPractitionerId",
            ARRAY(SELECT DISTINCT g.author FROM g WHERE g."patientId" = pts.id AND g.scope = 'AUTHOR') AS "authorGrantors",
-           ARRAY(SELECT DISTINCT g.author FROM g WHERE g."patientId" = pts.id AND g.scope = 'CUSTODY') AS "custodyGrantors",
+           ARRAY(SELECT DISTINCT gc.author FROM gc WHERE gc."patientId" = pts.id) AS "custodyGrantors",
            ARRAY(SELECT DISTINCT pr."userId" FROM "Practitioner" pr
                   WHERE pr."tenantId" = ${tenantId}
                     AND (pr.id = ${me}
-                         OR pr.id IN (SELECT g.author FROM g WHERE g."patientId" = pts.id AND g.scope IN ('AUTHOR', 'CUSTODY')))
+                         OR pr.id IN (SELECT g.author FROM g WHERE g."patientId" = pts.id AND g.scope = 'AUTHOR')
+                         OR pr.id IN (SELECT gc.author FROM gc WHERE gc."patientId" = pts.id))
                 ) AS "authorUserIds",
            ARRAY(SELECT DISTINCT n.id FROM g
                    JOIN "ClinicalNote" n ON n.id = g."noteId" AND n."tenantId" = ${tenantId}
@@ -87,8 +93,8 @@ export async function loadClinicalScope(
                   WHERE tp."tenantId" = ${tenantId} AND tp."patientId" = pts.id
                     AND (COALESCE(tp."practitionerId", pts.assigned) = ${me}
                          OR EXISTS (SELECT 1 FROM g WHERE g."patientId" = pts.id AND g.scope = 'PLAN' AND g."programId" = tp.id)
-                         OR EXISTS (SELECT 1 FROM g WHERE g."patientId" = pts.id AND g.scope = 'CUSTODY'
-                                       AND g.author = COALESCE(tp."practitionerId", pts.assigned)))
+                         OR EXISTS (SELECT 1 FROM gc WHERE gc."patientId" = pts.id
+                                       AND gc.author = COALESCE(tp."practitionerId", pts.assigned)))
                   ORDER BY tp.id) AS "teamProgramIds",
            ARRAY(SELECT tp.id FROM "TreatmentProgram" tp
                   WHERE tp."tenantId" = ${tenantId} AND tp."patientId" = pts.id
@@ -98,6 +104,24 @@ export async function loadClinicalScope(
            ARRAY(SELECT DISTINCT g.scope FROM g WHERE g."patientId" = pts.id) AS "liveGrantScopes"
       FROM pts`;
   return buildClinicalScope(base, rows);
+}
+
+/**
+ * ZA-2 (C-HCR7): «el autor de esta custodia ya NO atiende en `tenantId`» = NOT (espejo SQL de
+ * `bookablePractitionerWhere(tenantId, { includeDisabledFilter: true })`: usuario habilitado + membresía aceptada, sin
+ * suspender, PRACTITIONER u OWNER `clinical`). Es la condición de `transferClinicalCustody` (`custodyFromActive`) leída
+ * en cada lectura: la custodia vale solo mientras sigue siendo cierta. Lo usan el resolver y la marca «Pendiente de
+ * confirmar» de la timeline; los lectores Prisma (`custodyAuthorsInTx`, `planTeamInTx`) usan el `where` original y
+ * `lib/bookings-core.ts` (fuera del grafo de `lib/clinical-*` por el portal) su propia copia; `[HCR-ZA2b]` los cruza.
+ * `authorCol` es una columna del llamador (nunca input del usuario).
+ */
+export function custodyAuthorDepartedSql(authorCol: Prisma.Sql, tenantId: string): Prisma.Sql {
+  return Prisma.sql`NOT EXISTS (SELECT 1 FROM "Practitioner" hcr_pr
+      JOIN "UserProfile" hcr_u ON hcr_u.id = hcr_pr."userId" AND hcr_u."disabledAt" IS NULL
+      JOIN "Membership" hcr_m ON hcr_m."userId" = hcr_pr."userId" AND hcr_m."tenantId" = ${tenantId}
+       AND hcr_m."acceptedAt" IS NOT NULL AND hcr_m."disabledAt" IS NULL
+       AND (hcr_m.role = 'PRACTITIONER' OR (hcr_m.role = 'OWNER' AND hcr_m.clinical))
+     WHERE hcr_pr.id = ${authorCol} AND hcr_pr."tenantId" = ${tenantId})`;
 }
 
 // ─── Fragmentos SQL (espejo de los Prisma; [HCR-P1]) ────────────────────────────────────────────────────────────────

@@ -222,7 +222,8 @@ export function ClinicalRecordPrintView({ record, backHref }: { record: Clinical
 
       <section style={{ marginTop: 18 }}>
         {entries.length === 0 ? (
-          <p style={{ color: "var(--navy-500)" }}>Todavía no hay fichas cargadas para este paciente.</p>
+          // ZB-4 (BC2): la impresión trae solo lo visible para quien imprime (C-HCR8): «no hay fichas» podía ser falso.
+          <p style={{ color: "var(--navy-500)" }}>No hay fichas tuyas ni compartidas con vos para imprimir.</p>
         ) : (
           entries.map(({ note, amendments }) => (
             <article key={note.id} className="k-print-note">

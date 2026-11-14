@@ -755,6 +755,47 @@ su alcance queda vacío (anti falso verde).
 - **Copy barrido, no puntual:** `[DEC-MIN3/4]` (`tests/unit/imp-dec-min-copy.test.ts`) recorren todo el copy visible del
   import y el CSV buscando «toc…».
 
+### Patrones nuevos de BC2 (HC por registro, M32, 13/14-nov-2026)
+
+- **IDs:** `[HCR-MIG1..15]` (M32 objeto por objeto, backfills y precheck), `[HCR-V1..14]` (datos, C-HCR1), `[HCR-SC*]` y
+  `[HCR-P1]` (resolver y paridad Prisma/SQL), `[HCR-G1..12]` (compartir), `[HCR-X1..6]` (custodia), `[HCR-S1..6]`
+  (suplente), `[HCR-T1..3]` (export), `[HCR-D1..2]` (autocompletado del turno), `[HCR-CAP*]`, `[HCR-NODEL*]`,
+  `[HCR-AUT*]`, `[HCR-RAT*]`, la matriz por área `[HCR-R-<ÁREA><n>]` (`hcr-r-{hc,exp,file,plan,ses,pat,ag,dash}`),
+  `[HCR-IMP1]`, render `[HCR-U<área><n>]` (`[HCR-UF*]`, `[HCR-UPAT*]`, `[HCR-UPLAN*]`, `[HCR-UVIS*]`…), E2E
+  `[HCR-E2E1..5]` y el cierre `[HCR-ZA1..5]` (+ `b`), `[HCR-ZB*]`, `[HCR-ZA2-UI]`. Los `ZA/ZB/ZF/ZG` de BC2 no son los de
+  otras tandas.
+- **Matriz declarativa con centinelas** (`tests/integration/hcr-matrix-harness.ts`): un consultorio con 15 actores
+  (autor, grant de registro, atajo, solo turno, a cargo, Titular, co-titular, Titular sin agenda, «Todo el consultorio»,
+  Secretaria, Facturación, soporte, custodio, equipo del plan, suplente) y un centinela `HCR-SENTINEL-<tipo>-<autor>` en
+  cada campo clínico. Cada ⛔ afirma que `JSON.stringify(respuesta)` **no** contiene el centinela ajeno (`hcrLeaked`) y
+  cada ✅ que sí está (`hcrMissing`), siempre dentro de `expect(...).toEqual([])`. Se llama la action real (solo se
+  mockea la cookie). El harness prende `sharedPatientView` solo mientras actúa ese actor: llamar `m.asActor(a)` antes de
+  cada lectura. Contra el falso verde, cada área se probó con una mutación a mano (sacar un filtro → N rojos) y se
+  revirtió.
+- **Ratchet de lecturas clínicas** (`tests/unit/hcr-clinical-read-ratchet.test.ts` + baseline, en **0**): escanea `lib/**`
+  y `app/**` (modelos clínicos, `FROM|JOIN` de tablas clínicas, `diagnosisTitle|Note`, `rpe|paIn*`, `patient: true`) más
+  las 59 lecturas relevadas en el diseño, y cuenta archivos que leen HC sin importar `lib/clinical-visibility-*` ni estar
+  en el allowlist con motivo (portal, export completo, integridad, propias, import). Una lectura sale del baseline solo
+  con su caso `[HCR-R*]` (el ratchet asegura que el archivo pasó por el resolver, no que cada lectura lo haga: eso lo
+  prueba la matriz).
+- **Guards estáticos de BC2:** `hcr-no-grant-delete` (ningún `delete`/`DELETE FROM`/`truncate` de grants ni resúmenes,
+  ninguna escritura de `PatientShare`), `hcr-author-immutable` (`[HCR-AUT2]`: nadie reescribe `authorPractitionerId` en
+  `lib/`, `app/` ni `scripts/`, con self-test) y `portal-documents-guard` (el portal no alcanza `lib/clinical-*`: por eso
+  `bookings-core` usa un espejo SQL y existe `plans-read-load-internal`).
+- **Constante sin flag de runtime:** `HCR_BOOKING_DATA_ACCESS` se fija por test con `__setHcrBookingDataAccessForTests`;
+  el tripwire `[HCR-V12]` afirma su valor (`true`) y se cambia en el mismo commit que la constante.
+- **Presupuestos de sentencias con query-counter:** `loadClinicalScope` = 1 sentencia con 1 o 50 pacientes (`[HCR-V13]`,
+  `[HCR-SC3]`); techos nuevos `FULL_PROFILE_STATEMENTS` 42, `HOME_TX_STATEMENTS` 12, `getPlanDetail` 15; alta y lote de
+  turnos con y sin texto con las **mismas** sentencias (`[HCR-R-AG6b]`).
+- **E2E sin fuga de bytes** (`tests/e2e/hcr-registro.spec.ts`, `tests/e2e/support/hcr.ts`): `expectNoLeak` mira pantalla,
+  DOM (con el RSC inline) y el cuerpo de **todas** las respuestas del server local, siempre con un control visible en la
+  misma pantalla. Contexto con `serviceWorkers: "block"`, timer de 10 s que se cancela al llegar el cuerpo, «generaciones»
+  por `reset()`, y una respuesta de la página bajo prueba que no se pudo leer **falla** (rojo, no verde falso); solo
+  avisan los prefetch del menú y lo de una página ya dejada (ZG-3).
+- **M32 en los 3 roles:** el trigger corre antes que CHECK y FK, así que varios casos esperan P0001 y no 23514/23503
+  (HCR-MIG-H2); las FK compuestas se prueban con el trigger apagado (owner, en la tx). `[HCR-MIG9/10]` re-ejecutan el SQL
+  real de los backfills (leído del `migration.sql`) con el trigger prendido sobre fixtures de cada rama.
+
 ### Build local (`next build`) — siempre con el env local explícito
 
 Dos problemas. `.env.local` define `NODE_ENV`, y `next build` con ese valor falla en el prerender: el build local va
@@ -925,6 +966,7 @@ por IP vive en la base (10/h) y con 127.0.0.1 dos corridas seguidas lo agotan si
 | `imp-importar` | (BC1, también `@390` y `@tablet`) punta a punta con el fixture sintético (subir → vista previa → «Aceptar sugerencias» → obras sociales → «Importar» → reporte CSV); NEEDS_REVIEW; retomar a mitad; deshacer con un turno («Se mantuvieron»); filtros y «Asignar a…»; planilla genérica con ejemplos; gate por rol; ficha con Sexo y otros contactos; turno a un «Import deshecho» rechazado. Consultorios propios (`tests/e2e/support/imp.ts`), borrados en `afterAll`; `impLogin` reintenta una vez a los 61 s por el tope del `/login` |
 | `rep-reportes` | (BC1) `/reportes` en General y Kine × Titular / Profesional / Secretaria (qué bloques y qué plata ve cada uno) + «Descargar Excel» |
 | `ej-ejercicios` | (F1, `@390` y `@tablet`) crear un propio con 3 fotos sintéticas (recorte 4:5 con el teclado, bandeja con dirty-guard, orden con «Después» y el asa, epígrafe, borrar) → compartir con peso y descanso, copiar y WhatsApp → `/e/<code>` anónimo (galería, headers `noindex`/`no-store`, OG 1200×630, 404 idéntico, impresión con todas las fotos y sin flechas, `?imprimir=1`, sin framer) → portal con galería; regenerar, desactivar y quitar apagan el link. Consultorio propio (`tests/e2e/support/ej.ts`), borrado al final |
+| `hcr-registro` | (BC2, `chromium` y `@390`) consultorio propio con autora, colega, suplente con atajo, Titular que atiende, Titular sin agenda y quien se fue (`createHcrTenant`): compartir una ficha con «Compartida con…» y cortarla (a 390, desde la ficha rápida), «Compartir mi historia clínica con…» (lo cargado y lo que venga) y «Dejar de compartir», el Titular que atiende y el Titular sin agenda ven datos y nunca HC ajena, la suplente queda «Pendiente de confirmar» y el responsable lee «La cargó…» y confirma, custodia con 2FA y solo conteos; en cada «no la ve», ningún byte del centinela en pantalla, DOM ni respuestas |
 
 Fuera por ahora: «informar pago». El rate limit del turnero es 5 reservas cada 5' por IP: un spec nuevo que reserve tiene
 que contar con eso. `tv.spec` falló una vez en la suite completa (Server Action con id viejo): si vuelve, subir
@@ -965,6 +1007,8 @@ Corren en CI **sin levantar DB ni server**, parseando el repo. Sesión `ci-pipel
   «Patrones nuevos de PV»).
 - **Guard de CF** — **después del build**: `npm run check:actions` (toda action referenciada por el cliente está en el
   manifest del server; ver «Patrones nuevos de CF»).
+- **Guards de BC2** — en la unit: `hcr-clinical-read-ratchet` (en 0), `hcr-no-grant-delete`, `hcr-author-immutable` y
+  `portal-documents-guard` (ver «Patrones nuevos de BC2»).
 - **Guards de la cara pública (VX)** — también en la unit: `public-surface-imports`, `public-claims`, `ui-ratchets`,
   `tokens-contract`, `bundle-groups`, `module-wall-page-cut` (ver «Patrones nuevos de VX»). El presupuesto de bundle
   corre después del build (`check-bundle-budget.mjs`).

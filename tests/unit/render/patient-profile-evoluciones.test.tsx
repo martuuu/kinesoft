@@ -261,7 +261,7 @@ describe("[EV2-3a] ResumenView: Última evolución", () => {
 
   it("sin evoluciones: lo dice, y lleva a la pestaña", () => {
     const html = resumen({ clinicalSummary: { latest: null, liveCount: 0 }, onOpenEvoluciones: noop });
-    expect(html).toContain("Todavía no hay fichas.");
+    expect(html).toContain("Todavía no tenés fichas de este paciente."); // ZB-4
     expect(buttons(html)).toContain("Ir a la historia clínica");
   });
 
@@ -363,14 +363,14 @@ describe("[EV2-3a] EvolucionesView: línea de tiempo", () => {
   it("vacía: lo dice y sugiere cómo cargar la primera (solo a quien escribe)", () => {
     expect(view({ initialPage: { items: [], nextCursor: null } })).toContain("Escribí la primera arriba o desde el turno en la agenda.");
     const ro = view({ canWrite: false, initialPage: { items: [], nextCursor: null } });
-    expect(ro).toContain("Todavía no hay fichas de este paciente.");
+    expect(ro).toContain("Todavía no tenés fichas de este paciente ni te compartieron ninguna."); // ZB-4
     expect(ro).not.toContain("Cargá la primera");
   });
 
   it("antes de la primera respuesta muestra «Cargando» (sin lista vacía engañosa)", () => {
     const html = view();
     expect(html).toContain("Cargando fichas…");
-    expect(html).not.toContain("Todavía no hay fichas");
+    expect(html).not.toContain("Todavía no tenés fichas");
   });
 });
 

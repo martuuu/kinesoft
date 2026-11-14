@@ -53,25 +53,26 @@ describe("[FC-3c] pickDefaultComposerBooking", () => {
   it("[FC-3c] turno de las 23:00 AR visto a las 23:30 AR: es de HOY (en UTC ya es mañana)", () => {
     const now = new Date("2026-10-16T02:30:00.000Z"); // 23:30 AR del 15
     const b2300 = cand({ id: "b-2300", scheduledFor: "2026-10-16T02:00:00.000Z" }); // 23:00 AR del 15
-    expect(pickDefaultComposerBooking({ candidates: [b2300], ownPractitionerId: null, now })?.id).toBe("b-2300");
+    expect(pickDefaultComposerBooking({ candidates: [b2300], ownPractitionerId: "pr-otro", now })?.id).toBe("b-2300");
   });
 
   it("[FC-3c] un turno de mañana AR más cercano no gana al de hoy (mismo día UTC que `now`)", () => {
     const now = new Date("2026-10-16T02:50:00.000Z"); // 23:50 AR del 15
     const tomorrow = cand({ id: "b-0000", scheduledFor: "2026-10-16T03:00:00.000Z" }); // 00:00 AR del 16
     const today = cand({ id: "b-2300", scheduledFor: "2026-10-16T02:00:00.000Z" });
-    expect(pickDefaultComposerBooking({ candidates: [tomorrow, today], ownPractitionerId: null, now })?.id).toBe("b-2300");
-    expect(pickDefaultComposerBooking({ candidates: [tomorrow], ownPractitionerId: null, now })).toBeNull();
+    expect(pickDefaultComposerBooking({ candidates: [tomorrow, today], ownPractitionerId: "pr-otro", now })?.id).toBe("b-2300");
+    expect(pickDefaultComposerBooking({ candidates: [tomorrow], ownPractitionerId: "pr-otro", now })).toBeNull();
   });
 
-  it("[FC-3c] el propio primero aunque el de otro esté más cerca; sin propio, el más cercano", () => {
+  it("[FC-3c][ZB-3] el propio aunque el de otro esté más cerca; sin propio (o sin profesional), «Sin turno»", () => {
     const now = new Date("2026-10-15T15:00:00.000Z"); // 12:00 AR
     const otro = cand({ id: "b-otro", scheduledFor: "2026-10-15T14:45:00.000Z", practitionerId: "pr-otro" });
     const mio = cand({ id: "b-mio", scheduledFor: "2026-10-15T12:00:00.000Z", practitionerId: "pr-yo" });
     const mioTarde = cand({ id: "b-mio-tarde", scheduledFor: "2026-10-15T20:00:00.000Z", practitionerId: "pr-yo" });
     expect(pickDefaultComposerBooking({ candidates: [mioTarde, otro, mio], ownPractitionerId: "pr-yo", now })?.id).toBe("b-mio");
-    expect(pickDefaultComposerBooking({ candidates: [mioTarde, otro, mio], ownPractitionerId: null, now })?.id).toBe("b-otro");
-    expect(pickDefaultComposerBooking({ candidates: [otro], ownPractitionerId: "pr-yo", now })?.id).toBe("b-otro");
+    // BC2 (ZB-3): nunca el turno de OTRO profesional por default (dejaría su turno «con ficha»); se elige a mano.
+    expect(pickDefaultComposerBooking({ candidates: [mioTarde, otro, mio], ownPractitionerId: null, now })).toBeNull();
+    expect(pickDefaultComposerBooking({ candidates: [otro], ownPractitionerId: "pr-yo", now })).toBeNull();
   });
 
   it("[FC-3c] sin turno hoy → null; uno con ficha viva queda afuera", () => {
@@ -82,7 +83,7 @@ describe("[FC-3c] pickDefaultComposerBooking", () => {
     expect(pickDefaultComposerBooking({ candidates: [ayer], ownPractitionerId: null, now })).toBeNull();
     expect(pickDefaultComposerBooking({ candidates: [conFicha, ayer], ownPractitionerId: null, now })).toBeNull();
     const libre = cand({ id: "b-libre", scheduledFor: "2026-10-15T19:00:00.000Z" });
-    expect(pickDefaultComposerBooking({ candidates: [conFicha, libre], ownPractitionerId: null, now })?.id).toBe("b-libre");
+    expect(pickDefaultComposerBooking({ candidates: [conFicha, libre], ownPractitionerId: "pr-otro", now })?.id).toBe("b-libre");
   });
 });
 
@@ -130,7 +131,8 @@ describe("[FC-3c] estado inicial y armado de inputs", () => {
 
   it("[FC-3c] FC-UI-D5: sin fichas «Primera consulta», con fichas «Evolución»; el chip arranca en el de hoy", () => {
     const bookings = [cand({ id: "b-hoy", scheduledFor: "2026-10-15T14:00:00.000Z" })];
-    const first = initialFichaDraft({ type: "create", patientId: "p", patientHasNotes: false, bookings }, { viewerPractitionerId: null, now, idempotencyKey: KEY });
+    // ZB-3: el chip arranca solo en un turno PROPIO de hoy (el de `cand` es de «pr-otro»).
+    const first = initialFichaDraft({ type: "create", patientId: "p", patientHasNotes: false, bookings }, { viewerPractitionerId: "pr-otro", now, idempotencyKey: KEY });
     expect(first.kind).toBe("FIRST_VISIT");
     expect(first.bookingId).toBe("b-hoy");
     expect(first.occurredAtLocal).toBe("2026-10-15T11:00");

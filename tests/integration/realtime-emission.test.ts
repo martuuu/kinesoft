@@ -148,7 +148,8 @@ const bookingCalls = () => realtimeFake.calls.filter((c): c is RealtimeFakeCall 
  */
 function norm(r: BookingChangeRef): BookingChangeRef {
   // CF4: `notify` es solo para el push (paso 4 del hook); no viaja en el mensaje realtime, así que no se compara acá.
-  const { prev, kind, notify: _notify, ...rest } = r;
+  // ZF1 (INT-W3-H1): `patientNotifiable` tampoco (es solo para el aviso al paciente, paso 5).
+  const { prev, kind, notify: _notify, patientNotifiable: _pn, ...rest } = r;
   return { ...rest, kind: kind ?? "booking", ...(prev ? { prev } : {}) };
 }
 

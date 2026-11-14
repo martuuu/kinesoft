@@ -27,7 +27,8 @@ import {
   setBookingCopagoPaid,
   markReceptionAction,
 } from "@/lib/bookings";
-import { applyBookingUpdateInTx, type BookingUpdateTxOutcome } from "@/lib/bookings-core";
+import { applyBookingUpdateInTx, bookingPatientNotifiable, type BookingUpdateTxOutcome } from "@/lib/bookings-core";
+import { patientChangeCandidates } from "@/lib/patient-push-logic";
 import {
   OUT_OF_HOURS_ERROR,
   STALE_ERROR,
@@ -205,6 +206,8 @@ describe.skipIf(!RUN)("core de turnos (S07c)", () => {
           prev: { practitionerId: T.practitionerId, scheduledFor: new Date(ar("2027-11-05", "10:00")), roomId: null },
           kind: "booking",
           notify: "moved", // CF4 PNB: mover un turno avisa al profesional por push
+          // ZF1 (INT-W3-H1): ficha sin cuenta del portal y turno no público → el aviso al paciente corta sin leer.
+          patientNotifiable: false,
         },
       ]);
       expect(o.written).toMatchObject({ notes: "control" });
@@ -214,6 +217,39 @@ describe.skipIf(!RUN)("core de turnos (S07c)", () => {
 
       const o2 = await core({ id: b.id, notes: "otra" });
       expect(o2.kind === "ok" && o2.refs[0].prev).toBeNull();
+    });
+
+    it("[INT-W3-H1] patientNotifiable: true con cuenta del portal o reserva pública; false sin ninguna; sin marca si cambia el paciente", async () => {
+      // Con cuenta del portal: el ref sale avisable (el paso 5 lee y avisa como siempre).
+      const withPortal = await addPatient(db, T);
+      const u = `test-user-${randomUUID()}`;
+      await db.userProfile.create({ data: { id: u, email: `${u}@test.local` } });
+      await db.patient.update({ where: { id: withPortal }, data: { userId: u } });
+      const b1 = await book(withPortal, ar("2027-11-10", "10:00"));
+      const o1 = await core({ id: b1.id, scheduledFor: ar("2027-11-10", "11:00") });
+      expect(o1.kind === "ok" && o1.refs[0].patientNotifiable).toBe(true);
+      // Reserva pública (`pub:%`) sin cuenta: avisable (mail a la audiencia digital).
+      const pubPatient = await addPatient(db, T);
+      const b2 = await book(pubPatient, ar("2027-11-11", "10:00"));
+      await db.booking.update({ where: { id: b2.id }, data: { idempotencyKey: `pub:${randomUUID()}` } });
+      const o2 = await core({ id: b2.id, scheduledFor: ar("2027-11-11", "11:00") });
+      expect(o2.kind === "ok" && o2.refs[0].patientNotifiable).toBe(true);
+      // Ninguna de las dos: no avisable → no es candidato (0 lecturas fuera de la tx).
+      const plain = await addPatient(db, T);
+      const b3 = await book(plain, ar("2027-11-12", "10:00"));
+      const o3 = await core({ id: b3.id, scheduledFor: ar("2027-11-12", "11:00") });
+      expect(o3.kind === "ok" && o3.refs[0].patientNotifiable).toBe(false);
+      if (o3.kind === "ok") expect(patientChangeCandidates(o3.refs, { userId: "staff" }, new Date(ar("2027-11-01", "10:00")))).toEqual([]);
+      if (o1.kind === "ok") expect(patientChangeCandidates(o1.refs, { userId: "staff" }, new Date(ar("2027-11-01", "10:00")))).toHaveLength(1);
+      // Cambio de paciente: el de después no se leyó en la tx → sin marca (la lectura del aviso decide).
+      const to = await addPatient(db, T);
+      const o4 = await core({ id: b3.id, patientId: to });
+      expect(o4.kind === "ok" && "patientNotifiable" in o4.refs[0]).toBe(false);
+      // El espejo puro.
+      expect(bookingPatientNotifiable({ patientId: null, patient: null, idempotencyKey: "pub:x" })).toBe(false);
+      expect(bookingPatientNotifiable({ patientId: "p", patient: { userId: null }, idempotencyKey: "abc" })).toBe(false);
+      expect(bookingPatientNotifiable({ patientId: "p", patient: { userId: "u" }, idempotencyKey: "abc" })).toBe(true);
+      expect(bookingPatientNotifiable({ patientId: "p", patient: { userId: null }, idempotencyKey: "pub:abc" })).toBe(true);
     });
 
     it("capLocksHeld: el caller ya tomó el cupo; el core igual valida y escribe", async () => {

@@ -12,17 +12,28 @@
  * Separado de `seguimiento-model.ts` a propósito: ese archivo lo importa también el Resumen del perfil.
  */
 import type { SessionClinicalView } from "@/lib/sessions-types";
+import { PLAN_TEAM_COPY } from "@/components/planes/plan-team-model";
 
 export const SESSION_CLINICAL_UI_COPY = {
   pendingTag: "Pendiente de confirmar",
   confirm: "Confirmar",
   confirming: "Confirmando…",
   confirmed: "Sesión confirmada",
-  /** Para quien puede confirmar (responsable o equipo). Sin nombre de quién la cargó (C-HCR4: sin autor). */
+  /**
+   * Para quien puede confirmar (responsable o equipo) cuando el server no manda el nombre. El equipo ya ve el contenido
+   * de la sesión, así que nombrar a quien la cargó no filtra nada: C-HCR4 es de integridad (conteos), no de esto.
+   */
   pendingHintTeam: "La cargó un profesional que no es del equipo del plan. Revisala y confirmala.",
+  /** ZB-9: con `SessionClinicalView.clinicalAuthorName` (solo llega al equipo del plan, nunca al suplente). */
+  pendingHintTeamBy: (name: string) => `La cargó ${name}, que no es del equipo del plan. Revisá lo que cargó y confirmalo.`,
   /** Para el suplente que la cargó: él no se confirma a sí mismo. */
   pendingHintAuthor: "La confirma el responsable del plan o alguien del equipo.",
   readOnly: "Solo lectura: las anotaciones las edita el equipo del plan.",
+  /**
+   * ZB-10: quien no es del equipo no ve las anotaciones; antes la tercera columna quedaba vacía. Genérico (la misma copy
+   * que en el plan): no dice si hay texto ni de quién (C-HCR4).
+   */
+  notesHidden: PLAN_TEAM_COPY.notesTeamOnly,
   closeWithNotes: "Se marca como realizada con las anotaciones y el RPE que cargaste. Los ejercicios pendientes quedan como hechos.",
   closeWithoutNotes: "Se marca como realizada. Los ejercicios pendientes quedan como hechos.",
 } as const;

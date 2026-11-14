@@ -184,7 +184,7 @@ describe("[MB2-HC5] FichaDrawer variant=\"quick\" (C-MB2-HC)", () => {
     const html = drawer({ variant: "quick" });
     const b = buttons(html);
     expect(b).toContain(QUICK_FICHA_COPY.format);
-    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-controls="[^"]+"[^>]*>[\s\S]*?Más datos[\s\S]*?tipo, título, fecha, diagnósticos y quién la ve/);
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-controls="[^"]+"[^>]*>[\s\S]*?Más datos[\s\S]*?Quién la ve: Solo yo/);
     expect(html).not.toContain('role="radiogroup"');
     expect(html).not.toContain(FICHA_FORM_COPY.titleLabel);
     expect(html).not.toContain("<fieldset");

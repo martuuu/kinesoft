@@ -233,7 +233,24 @@
     - **Numeración (13-nov, manda sobre §34.3 del plan):** **M30** = `bc_import_pacientes` (BC1), **M31** =
       `bc_ejercicios` (F1), **M32** = HC por registro (BC2), **M33** = cargos por ausencia (BC3), **M34+** = Archivados
       (BC4); la 4B de F2 va con BC3 con número a asignar. M29 sigue reservada (reintegro parcial del plan). ADR-046 = HC por
-      registro, **ADR-047 = Importar**, ADR-048 = Ausencias, **ADR-049 = Reportes**, ADR-050 = Archivados, ADR-051 = F1.
+      registro (✅ BC2), **ADR-047 = Importar**, ADR-048 = Ausencias, **ADR-049 = Reportes**, ADR-050 = Archivados, ADR-051 = F1.
+    - **BC2 (13/14-nov, HC por registro; M32 = `bc_hc_por_registro`, ADR-046):** olas «W0» (sesión «HCR-MIG», sola),
+      «W1» (K-SCOPE, K-VIS, K-CAP, K-GRANT), «W2» (R-HC, R-EXP, R-FILE, R-PLAN, R-SES, R-PAT, R-AG, R-DASH) y «W3» (U-VIS,
+      U-FICHA, U-FILE, U-PAT, U-PLAN, U-CFG, U-AG, E2E), cada una con su revisor «W<n>-REV» e integrador «INT-W<n>»;
+      cierre «ZA/ZB» (revisores), «ZF1/ZF2» (fixers), «ZG» (gate) y «DOC». Las sesiones son «HCR-*» (se nombran sin el
+      prefijo: «K-VIS», «R-AG»); **no** son las «R1..R9» del precheck de M32 (`pre.M32.R1..R9`), ni las lecturas «R1..R44»,
+      «I1..I10» y «P1..P5» del relevamiento del diseño (`wip-20/bc-design-hcr.md` §0.1). «C-HCR1..10» son sus contratos
+      (no los C1-C14 de Planes), «D-HCR-1..8» sus defaults y «PA-1..14» las preguntas abiertas del diseño (no las «P1..P7»
+      del cobro por plan de PP ni las «P1..P4» de F2). Hallazgos: «HCR-<sesión>-Hn» (HCR-MIG-H5, HCR-K-VIS-H4,
+      HCR-R-PAT-H3, HCR-U-FICHA-H7, HCR-ZF1-H1…), «W0-REV-n»..«W3-REV-n», «INT-W1-Hn»..«INT-W3-Hn», «ZA-n», «ZB-n» y «ZG-n»
+      **de BC2** (AUDIT «Ronda BC2»): **no** son los W*-REV ni los ZA/ZB/ZF/ZG de BC1, F1, PP ni de ninguna tanda anterior.
+      IDs de test `[HCR-…]` (`[HCR-MIG*]`, `[HCR-V*]`, `[HCR-G*]`, `[HCR-X*]`, `[HCR-S*]`, `[HCR-R-<ÁREA>n]`, `[HCR-ZA*]`,
+      `[HCR-ZB*]`, `[HCR-E2E*]`). «P1/P2» en la E2E y el QA «HCR» son los dos profesionales del fixture, no prioridades.
+      Vocabulario: «grant» = fila de `ClinicalAccessGrant` (AUTHOR = el atajo «Compartir mi historia clínica con…»,
+      NOTE/FILE = «Compartida con…», PLAN = «Seguir el plan con…», CUSTODY = transferencia); «custodio» = quien recibió
+      la HC de un profesional que ya no atiende; «suplente» = quien atiende una sesión de un plan ajeno; «equipo del plan»
+      = responsable ∪ PLAN ∪ custodio. «`full`» desde BC2 es acceso a **datos**, no a la HC. «Compartir con un
+      profesional» de CF3 (`PatientShare`) quedó **congelado**: hoy es el atajo AUTHOR.
     - «Import deshecho» = `Patient.archivedReason = 'import_undo'` (archivado por el deshacer, restaurable): no es un
       paciente borrado ni el «Archivados» completo de BC4. «Consultorio común» = paciente sin profesional asignado.
       «Falta DNI» = DNI NULL o vacío (filtro `?dni=falta`).

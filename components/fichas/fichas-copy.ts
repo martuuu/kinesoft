@@ -14,14 +14,19 @@
 export const HC_HOME_COPY = {
   tabLabel: "Historia clínica",
   print: "Imprimir historia clínica",
-  downloadRecord: "Descargar historia clínica completa (PDF)",
+  // ZB-11 (BC2, C-HCR8): el PDF por paciente trae solo lo que ve quien lo pide; «completa» le mentía al colega con
+  // una ficha compartida. El completo de verdad es el export del consultorio (Configuración).
+  downloadRecord: "Descargar historia clínica (PDF)",
+  downloadRecordTitle: "Lo tuyo y lo que te compartieron",
   preparingPdf: "Preparando el PDF…",
   moreActions: "Más acciones de la historia clínica",
   importWord: "Importar fichas de Word",
   backupFolder: "Carpeta de respaldo",
   composerBar: "Nueva ficha",
   loadMore: "Cargar más",
-  empty: "Todavía no hay fichas de este paciente.",
+  // ZB-4 (BC2): con fichas de otros profesionales ocultas, «Todavía no hay fichas» era falso. Esto es cierto en todos
+  // los casos y no delata si hay HC ajena (mismo patrón que Archivos).
+  empty: "Todavía no tenés fichas de este paciente ni te compartieron ninguna.",
   emptyHint: "Escribí la primera arriba o desde el turno en la agenda.",
   draftDot: "Hay una ficha sin guardar",
 } as const;

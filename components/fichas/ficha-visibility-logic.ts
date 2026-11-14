@@ -20,15 +20,21 @@ export const FICHA_VISIBILITY_COPY = {
   legend: "Quién la ve",
   change: "Cambiar",
   hide: "Listo",
-  /** Línea de una ficha de otro profesional que me compartieron (autor visible, C-HCR2). */
-  sharedBy: (name: string) => `Compartida por ${name}`,
+  /**
+   * Línea de una ficha de otro profesional que me compartieron. ZB-17: la tarjeta ya muestra el autor; «Compartida por
+   * <autor>» lo repetía. Mismo patrón que «Compartido con vos» de Archivos.
+   */
+  sharedBy: "Compartida con vos",
   /** Custodia (C-HCR7): la historia clínica de quien se fue quedó a cargo de quien mira. */
   custodyOf: (name: string) => `De ${name} · a tu cargo`,
   sharedWithNames: (names: readonly string[]) =>
     names.length <= 2 ? `Compartida con ${names.join(" y ")}` : `Compartida con ${names[0]} y ${names.length - 1} más`,
   /** Atajo AUTHOR («Compartir mi HC con…»): lo nuevo también lo ven, sin elegirlo acá. */
+  // ZB-7: «Sara también la ve: le compartiste…» (antes «Además la ve Sara: tiene tu historia clínica… compartida»).
   viaAuthorHint: (names: readonly string[]) =>
-    `Además la ${names.length === 1 ? "ve" : "ven"} ${names.join(", ")}: tiene${names.length === 1 ? "" : "n"} tu historia clínica de este paciente compartida.`,
+    names.length === 1
+      ? `${names[0]} también la ve: le compartiste toda tu historia clínica de este paciente.`
+      : `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]} también la ven: les compartiste toda tu historia clínica de este paciente.`,
   amendInherits: "La enmienda la ve la misma gente que la ficha original.",
   manage: "Quién la ve",
   manageTitle: "Quién ve esta ficha",
@@ -88,7 +94,7 @@ export function foreignFichaLabel(
 ): string | null {
   const o = fichaOwnership(note, viewerPractitionerId);
   if (o === "mine") return null;
-  return o === "custody" ? FICHA_VISIBILITY_COPY.custodyOf(note.author.name) : FICHA_VISIBILITY_COPY.sharedBy(note.author.name);
+  return o === "custody" ? FICHA_VISIBILITY_COPY.custodyOf(note.author.name) : FICHA_VISIBILITY_COPY.sharedBy;
 }
 
 /**

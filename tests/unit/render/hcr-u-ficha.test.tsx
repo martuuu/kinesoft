@@ -43,6 +43,7 @@ import { FichaEditShare } from "@/components/fichas/ficha-visibility-field";
 import { FichaVisibilityLine, HiddenHistoryNotice, TimelineSessionBlock } from "@/components/fichas/ficha-timeline-parts";
 import { EvolucionesView } from "@/components/patients/profile/views/evoluciones-view";
 import { FICHA_VISIBILITY_COPY as C } from "@/components/fichas/ficha-visibility-logic";
+import { HC_HOME_COPY } from "@/components/fichas/fichas-copy";
 import type { FichaFormMode } from "@/components/fichas/fichas-ui-types";
 import type { ClinicalNoteDTO, PatientClinicalHome, TimelineSessionDTO } from "@/lib/clinical-notes-types";
 
@@ -125,9 +126,9 @@ describe("[HCR-UF] U-FICHA · «Quién la ve» al crear / editar / enmendar", ()
     expect(html).not.toContain("ficha-visibility-loading");
   });
 
-  it("[HCR-UF11] rápida del celular: «Quién la ve» adentro de «Más datos» (plegado no aparece; la pista lo nombra)", () => {
+  it("[HCR-UF11] rápida del celular: «Quién la ve» adentro de «Más datos» (plegado no aparece; la pista dice el valor, ZB-8)", () => {
     const html = form(create(), "quick");
-    expect(html).toMatch(/Más datos[\s\S]*?tipo, título, fecha, diagnósticos y quién la ve/);
+    expect(html).toMatch(/Más datos<\/span><span[^>]*>·\s*(<!-- -->)?Quién la ve: Solo yo<\/span>/);
     expect(html).not.toContain("ficha-visibility-loading");
     expect(html).not.toContain("ficha-visibility-toggle");
   });
@@ -150,9 +151,9 @@ describe("[HCR-UF] U-FICHA · «Quién la ve» al crear / editar / enmendar", ()
 });
 
 describe("[HCR-UF] U-FICHA · línea de tiempo", () => {
-  it("[HCR-UF14] compartida conmigo: «Compartida por <autor>», sin «Quién la ve» y sin repetir el contenido", () => {
+  it("[HCR-UF14] compartida conmigo: «Compartida con vos» (ZB-17), sin «Quién la ve» y sin repetir el contenido", () => {
     const html = render(<FichaVisibilityLine note={note()} viewerPractitionerId={ME} />);
-    expect(html).toContain("Compartida por Lic. Otro");
+    expect(html).toContain("Compartida con vos");
     expect(html).not.toContain("ficha-visibility-manage");
     expect(html).not.toContain(SENTINEL);
   });
@@ -160,7 +161,7 @@ describe("[HCR-UF] U-FICHA · línea de tiempo", () => {
   it("[HCR-UF15] propia: «Quién la ve» (diálogo); el chip recién con los permisos leídos (nunca un «Solo yo» supuesto)", () => {
     const html = render(<FichaVisibilityLine note={mine()} viewerPractitionerId={ME} />);
     expect(html).toMatch(/<button[^>]*data-testid="ficha-visibility-manage"[^>]*aria-haspopup="dialog"/);
-    expect(html).not.toContain("Compartida por");
+    expect(html).not.toContain("Compartida con vos");
     expect(html).not.toContain("Solo yo");
   });
 
@@ -202,6 +203,7 @@ describe("[HCR-UF] U-FICHA · Evoluciones con las piezas diferidas (SSR)", () =>
   beforeAll(async () => {
     await Loadable.preloadAll();
   });
+  const HC_EMPTY = HC_HOME_COPY.empty;
   const home = (summary: Record<string, unknown>, items: PatientClinicalHome["firstPage"]): PatientClinicalHome =>
     ({ summary: { latest: null, liveCount: 0, ...summary }, firstPage: items, composer: null, deepLink: null }) as PatientClinicalHome;
 
@@ -210,11 +212,11 @@ describe("[HCR-UF] U-FICHA · Evoluciones con las piezas diferidas (SSR)", () =>
       <EvolucionesView patientId="p" canWrite={false} now={NOW} viewerPractitionerId={ME} clinicalHome={home({ hasHiddenHistory: true }, { items: [], nextCursor: null })} />
     );
     expect(html).toContain(C.hiddenNotice);
-    expect(html).not.toContain("Todavía no hay fichas de este paciente.");
+    expect(html).not.toContain(HC_EMPTY);
     const plain = render(
       <EvolucionesView patientId="p" canWrite={false} now={NOW} viewerPractitionerId={ME} clinicalHome={home({}, { items: [], nextCursor: null })} />
     );
-    expect(plain).toContain("Todavía no hay fichas de este paciente.");
+    expect(plain).toContain(HC_EMPTY);
     expect(plain).not.toContain(C.hiddenNotice);
   });
 
@@ -229,7 +231,7 @@ describe("[HCR-UF] U-FICHA · Evoluciones con las piezas diferidas (SSR)", () =>
         clinicalHome={home({ hasHiddenHistory: true }, { items: [item], nextCursor: null })}
       />
     );
-    expect(html).toContain("Compartida por Lic. Otro");
-    expect(html.indexOf(C.hiddenNotice)).toBeGreaterThan(html.indexOf("Compartida por Lic. Otro"));
+    expect(html).toContain("Compartida con vos");
+    expect(html.indexOf(C.hiddenNotice)).toBeGreaterThan(html.indexOf("Compartida con vos"));
   });
 });

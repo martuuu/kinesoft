@@ -87,6 +87,12 @@ export type BookingChangeRef = {
    * copia solo campos con nombre.
    */
   notify?: BookingNotifyKind;
+  /**
+   * INT-W3-H1: `false` = el paciente del turno seguro NO recibe el aviso de movido/cancelado (sin cuenta del portal y
+   * no es una reserva pública): `patientChangeCandidates` lo saca y el paso 5 no lee nada. Ausente o `true` = el aviso
+   * lee y decide como siempre. Lo pone quien ya leyó esas columnas en su tx (hoy `applyBookingUpdateInTx`).
+   */
+  patientNotifiable?: boolean;
 };
 
 export async function afterBookingsCommitted(

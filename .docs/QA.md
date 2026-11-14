@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> PP, F2, BC1, F1 y DEC. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> PP, F2, BC1, F1, DEC y HCR (BC2). Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -20,7 +20,7 @@
   - **Nunca `npm run dev` pelado** contra algo que no sea el Docker (desde INF-DEV se niega a arrancar contra un
     Supabase remoto) y nunca un Preview que comparta la base de prod (H6).
 - **Fechas siempre con `TZ=UTC`** (`dev:local` ya la fija): en AR-local los bugs de timezone no se ven.
-- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP», el «BC1», el «F1» y el «DEC»** (dispositivos reales), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
+- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP», el «BC1», el «F1», el «DEC» y el «HCR»** (dispositivos reales; el «HCR» con los usuarios de TMP, solo mirando y sobre sus propios pacientes), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
   uno de QA propio). Nada más del QA se corre contra prod, y nada sobre el consultorio del cliente.
 - Antes de marcar algo como manual, mirá la columna de cobertura: si dice **QA-M** (integración
   `tests/integration/plan-routing-matrix.test.ts`) o **QA-E** / **E2E** (Playwright, `tests/e2e/*.spec.ts`), ya corre
@@ -290,6 +290,7 @@
 - [ ] Secretaria: nunca nivel «full» de pacientes sin asignar ni sesiones abiertas de ellos en Seguimiento *(IAM-4a)*.
 - [ ] Secretaria, Facturación, Admin y Titular que no atiende: ningún texto de HC (perfil, drawer, Recepción, Seguimiento) y `/pacientes/<id>/imprimir` → 404 *(EV2; QA-E cubre Secretaría)*.
 - [ ] Profesional sin acceso al paciente → no ve ninguna ficha ni evolución *(EV2)*.
+- [ ] Titular que atiende, a cargo y «Todo el consultorio»: ven los datos del paciente pero **ninguna** ficha, archivo, diagnóstico ni nota de otro profesional salvo que se la compartan *(BC2, QA «HCR»)*.
 - [ ] Portal del paciente y ⌘K: ninguna evolución; el portal sin notas de sesión *(EV2, Planes P0)*.
 - [ ] `/sala` nunca muestra título de diagnóstico, notas ni título del plan, tampoco tras un cambio en vivo (la respuesta de `listSalaBookings` no trae `title`/`notes`/`description`) *(SV)*.
 - [ ] Perfil administrativo de la Secretaria: turnos y facturación por plan **sin títulos** de plan *(Planes P3)*.
@@ -1729,3 +1730,85 @@ build ni E2E en las sesiones: lo visual se mira acá (y en el gate DEC-ZG).
 - [ ] `/reportes` (Titular), con un paciente archivado que cobró en el mes: «Ingresos y caja» da menos que `/caja` Mes
   por exactamente esos cobros y dice «No incluye lo cobrado a pacientes archivados (Caja sí lo cuenta).»; el Excel lo
   dice en el encabezado de «Ingresos y caja». Restaurar al paciente: vuelve a contar.
+
+## HCR · Historia clínica por registro (BC2, 13/14-nov-2026)
+
+**Con migración M32** (`bc_hc_por_registro`): va después de M31, fuera del horario del turnero, con el mensaje a TMP
+**antes** y deploy → `--post` → push en la misma ventana ([RUNBOOK «M32 en prod»](MIGRACIONES-RUNBOOK.md)). Modelo en
+ARCHITECTURE ADR-046 y [SECURITY §1.1](SECURITY.md); hallazgos y decisiones en [AUDIT «Ronda BC2»](AUDIT.md#ronda-bc2).
+Lo cubren ya la matriz de 15 actores con centinelas (`tests/integration/hcr-*`, 3 roles) y el E2E `hcr-registro`
+(compartir una ficha y cortarla, «Quién la ve», Titular que atiende y Titular sin agenda, suplente pendiente y confirmar,
+custodia con 2FA, a 390): esto es la pasada humana **con los usuarios reales de TMP**, el día siguiente al deploy.
+
+**Cómo, sin tocar datos de pacientes que no corresponda:** cada persona entra con **su** login, en su compu o celular,
+con Martin al lado. Lo que solo **mira** se hace sobre pacientes reales. Lo que **escribe** (compartir, confirmar,
+transferir) lo hace el profesional sobre **sus** pacientes como uso normal y se deshace al final («Dejar de compartir»;
+un grant revocado queda en el historial, no se borra); la custodia y lo que no sea uso normal se prueba en el
+consultorio de QA (`scripts/qa-tenants.ts`) con los mismos roles. Nunca crear ni mover turnos en TMP. Roles: **P1** y
+**P2** (dos profesionales con pacientes y fichas propias), **Titular** (atiende), **co-titular** (si TMP lo tiene),
+**Secretaria**, **suplente** (alguien que atiende sesiones de un plan de P1) y, para la custodia, un profesional que ya
+no atiende (en QA).
+
+### 🔴 P0 · Nadie ve lo que no es suyo
+- [ ] **P2** abre un paciente de P1 que también atiende (tiene turno con él): ve datos y turnos, en «Historia clínica»
+  solo sus fichas (o «Todavía no tenés fichas de este paciente ni te compartieron ninguna.»); **ninguna** ficha, archivo,
+  diagnóstico ni nota de P1. En Resumen, «Mi diagnóstico» es el suyo; los de P1 no aparecen.
+- [ ] **Titular** (y **co-titular**): en un paciente de P1, ve datos, cobertura y turnos, pero **no** las fichas, archivos,
+  diagnóstico ni notas de P1. La pestaña «Historia clínica» no muestra un número que delate fichas ajenas. «Descargar
+  historia clínica (PDF)» trae solo lo suyo.
+- [ ] **Titular**: en la agenda y en el drawer de un turno de P1, sin título, descripción ni notas de ese turno; en
+  Seguimiento de un plan de P1, la tarjeta «Las notas del plan las ve y las escribe el equipo del plan.», sin texto.
+- [ ] **Secretaria**: perfil administrativo sin «Compartir mi historia clínica con…» y con «La historia clínica la
+  escribe cada profesional que lo atiende y no se ve desde acá.»; agenda, Recepción y drawer sin texto clínico;
+  Actividad del paciente sin «Ficha cargada» ni «Compartió su historia clínica».
+- [ ] **P1**, **P2** y **Titular** en Actividad de un paciente compartido: solo ven los eventos de fichas que ven.
+- [ ] **Lo que ya estaba compartido sigue:** quien tenía un paciente compartido antes del deploy ve la HC **del profesional
+  a cargo** de ese paciente (y no la de otros autores). Si TMP usaba «Todo el consultorio», ahora ve los datos de todos,
+  no la HC.
+
+### 🔴 P0 · Compartir y dejar de compartir
+- [ ] **P1**, en una ficha suya: «Quién la ve: Solo yo» → «Compartida con…» → elige a **P2** → la línea dice «Compartida
+  con <P2>». **P2** (recargando) ve **esa** ficha con «Compartida con vos» y ninguna otra de P1.
+- [ ] **P1** → «Quién la ve» → «Dejar de compartir» (confirma antes) → **P2** recarga y la ficha desapareció.
+- [ ] **P1**, en el paciente: «Compartir mi historia clínica con…» → **P2** → P2 ve todas las fichas, archivos y el
+  diagnóstico de P1 de ese paciente, también una ficha nueva que P1 cargue después. **P2** no puede enmendar ni anular
+  las de P1 (no le aparece el menú). «Dejar de compartir» pregunta dos veces (el atajo y, aparte, lo compartido uno por
+  uno) y corta lo elegido. P2 recibe el aviso «Te compartieron un paciente».
+- [ ] **P1** sube un archivo con «Compartida con… P2»: P2 lo ve con «Cargado por <P1>». P1 ya no puede eliminarlo («Se
+  compartió: queda en la historia clínica»), aun después de dejar de compartirlo.
+- [ ] En la lista de destinatarios no aparecen la Secretaria, Facturación ni el Titular que no atiende.
+- [ ] A 390 (celular de P1): el panel «Compartir mi historia clínica con…» se lee entero y «Dejar de compartir» se toca;
+  en la ficha rápida, «Más datos · Quién la ve: Solo yo».
+
+### Plan compartido y suplente
+- [ ] **P1** (responsable de un plan) → «Seguir el plan con…» → elige a **P2** → «Equipo del plan» muestra a los dos; P2
+  ve y escribe las notas del plan y de las sesiones.
+- [ ] El **suplente** carga notas, dolor y esfuerzo en **su** sesión del plan de P1: queda «Pendiente de confirmar»; no ve
+  las otras sesiones clínicas ni las notas del plan.
+- [ ] **P1** abre esa sesión en Seguimiento: «La cargó <suplente>, que no es del equipo del plan. Revisá lo que cargó y
+  confirmalo.» → «Confirmar» → el tag desaparece. En la línea de tiempo del perfil también se ve «Pendiente de confirmar»
+  hasta confirmar.
+- [ ] **Titular** (no es del equipo): ve el plan (sesiones, fechas, cuota, saldo, título) y lo gestiona, pero no las
+  notas; si intenta editar el nombre, el campo de notas no aparece.
+
+### Custodia (consultorio de QA)
+- [ ] **Titular** con 2FA → Configuración → Usuarios → «Historia clínica de quien ya no atiende»: ve solo conteos del que
+  se fue (suspendido); «Pasa a» = P2 → «Transferir historia clínica» pide confirmar y el código de 2FA. El Titular sigue
+  sin ver el contenido.
+- [ ] **P2** ve las fichas del que se fue, como custodio puede anular y enmendarlas, y la ficha indica que la ve por custodia.
+- [ ] **Reactivar** al que se fue: el confirm avisa «Si su historia clínica quedó a cargo de otro profesional, vuelve a ser
+  solo suya.»; después, P2 ya no ve sus fichas. Lo mismo con el cambio de rol a Profesional y con «Atiendo pacientes» =
+  sí del Titular («…vuelve a ser solo tuya.»).
+- [ ] Sin 2FA, la tarjeta pide activarla; la Secretaria no ve la tarjeta.
+
+### Turnos (consultorio de QA), Configuración y export
+- [ ] **P2** crea un turno para un paciente de P1: el título se autocompleta con el diagnóstico **de P2** (o vacío), nunca
+  con el de P1. Un turno nuevo para otro profesional no muestra campos de texto.
+- [ ] **Titular** intenta cambiar el paciente de un turno de P1 con texto: «Este turno tiene datos clínicos: pedile al
+  profesional que lo cambie».
+- [ ] Configuración → General: «¿Quién ve los datos de cada paciente?» con «Todo el consultorio ve los datos de los
+  pacientes. La historia clínica es siempre de quien la escribe.»; ampliar pide confirmación.
+- [ ] Configuración → Exportar (Titular con 2FA): el JSON trae toda la HC, de todos los profesionales, más permisos,
+  resúmenes y confirmaciones; los ejercicios compartidos sin el código del link. Pasado el tiempo de inactividad, la
+  descarga no sale.
+- [ ] Portal del paciente: igual que antes (solo «Documentos» compartidos).

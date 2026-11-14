@@ -36,7 +36,8 @@ export const HC_VISIBILITY_COPY = {
   visibilityAll: "Todo el consultorio",
   visibilityAllHint: "Todo el consultorio ve los datos de los pacientes. La historia clínica es siempre de quien la escribe.",
   visibilityRoles:
-    "La historia clínica no depende de esta opción: cada profesional ve la que escribió y la que otro le compartió, también el Titular. La Secretaria y Facturación nunca ven la historia clínica.",
+    // ZB-18: «…también el Titular» al final se leía ambiguo.
+    "La historia clínica no depende de esta opción: cada profesional ve la que escribió y la que le compartieron. Vale también para el Titular. La Secretaria y Facturación nunca ven la historia clínica.",
   visibilityAllWarning:
     "Con esta opción todos los profesionales ven los datos de cada paciente, pero no su historia clínica: esa se sigue compartiendo desde el paciente.",
   widenTitle: "¿Mostrar los datos de todos los pacientes a todos los profesionales?",
