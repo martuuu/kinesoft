@@ -72,6 +72,9 @@ vi.mock("@/lib/patient-documents", () => proxy());
 // pasan por `lib/authz` (React `cache`).
 vi.mock("@/lib/online-charges-read", () => proxy());
 vi.mock("@/lib/payment-links", () => proxy());
+// BC3 (integrador W3, W3-REV-9): la sección del cargo por ausencia del drawer (diferida, `fee-section.tsx`) importa las
+// actions de `lib/booking-fees` ("use server" → `lib/authz` → React `cache`): es la red, igual que las de arriba.
+vi.mock("@/lib/booking-fees", () => proxy());
 // [CF2-AG2] La vista Mes (diferida, la carga el mock de `next/dynamic`) llama a `getAgendaMonthSummary` ("use server" →
 // `lib/authz` → React `cache`): es la red.
 vi.mock("@/lib/agenda-month", () => proxy());

@@ -29,6 +29,22 @@ import "server-only";
 import type ExcelJSNs from "exceljs";
 import { neutralizeFormula } from "@/lib/csv";
 import { BRAND_NAME } from "@/lib/brand";
+import { lateCancelSinceLabel } from "@/lib/reports/report-logic";
+import {
+  REPORT_AGING_LABELS,
+  REPORT_FEE_COLLECTED_LABELS,
+  REPORT_FEE_EVENTS,
+  REPORT_FEE_EVENT_LABELS,
+  REPORT_FEE_PENDING_LABEL,
+  REPORT_LATE_CANCELS_LABEL,
+  type ReportBookingsBlock,
+  type ReportBookingsPractitionerRow,
+  type ReportFeeCounts,
+  type ReportFeeMoney,
+  type ReportFeePending,
+  type ReportLateCancelCounts,
+  type ReportLateCancelCoverage,
+} from "@/lib/reports/report-types";
 
 export type XlsxColumnType = "text" | "money" | "int" | "percent" | "date";
 
@@ -183,4 +199,89 @@ export async function buildReportWorkbook(blocks: readonly XlsxBlock[]): Promise
   const out = await wb.xlsx.writeBuffer();
   // ExcelJS tipa el resultado con su propio `Buffer` (interfaz sobre ArrayBuffer); en Node es un Buffer real.
   return Buffer.isBuffer(out) ? out : Buffer.from(out as ArrayBuffer);
+}
+
+// ─── BC3 · Reportes+ (C-REP+): tardías y cargos por ausencia en el Excel ─────
+// Filas listas para sumar a las tablas «largas» de la ruta (`app/api/reportes/export/route.ts`): mismas columnas
+// `section` / `concept` / `count` / `amount` de (a) y (d); (b) suma sus columnas (`XLSX_BOOKINGS_PLUS_COLUMNS`). Puras:
+// no leen la base ni deciden alcance (vuelcan el bloque ya proyectado, como el resto de este módulo). Sin PHI: conteos,
+// centavos y el nombre del profesional que la página ya muestra.
+
+export type XlsxRow = Record<string, XlsxCellInput>;
+
+/** (b) Columnas que se suman a la tabla de Turnos: tardías (total, del paciente, del consultorio) y cargos (conteos). */
+export const XLSX_BOOKINGS_PLUS_COLUMNS: readonly XlsxColumn[] = [
+  { key: "lateTotal", label: REPORT_LATE_CANCELS_LABEL, type: "int" },
+  { key: "lateByPatient", label: "Tardías del paciente", type: "int" },
+  { key: "lateByClinic", label: "Tardías del consultorio", type: "int" },
+  ...REPORT_FEE_EVENTS.map((e): XlsxColumn => ({ key: `fee_${e}`, label: REPORT_FEE_EVENT_LABELS[e], type: "int" })),
+];
+
+/** Tardías como celdas; con cobertura `none` quedan VACÍAS (nunca un «0» que mentiría: no había rastro todavía). */
+function lateCells(c: ReportLateCancelCounts | undefined, coverage: ReportLateCancelCoverage): XlsxRow {
+  if (!c || coverage === "none") return {};
+  return { lateTotal: c.total, lateByPatient: c.byPatient, lateByClinic: c.byClinic };
+}
+
+function feeCountCells(f: ReportFeeCounts | undefined): XlsxRow {
+  if (!f) return {};
+  return Object.fromEntries(REPORT_FEE_EVENTS.map((e) => [`fee_${e}`, f[e]]));
+}
+
+/**
+ * (b) Tardías y cargos del período: el resumen (período y anterior), la leyenda «Se registran desde» cuando algún tramo
+ * no es completo (C-REP+ (b), D-AUS-20) y una fila por profesional (equipo) o la propia (`mine`). `[]` si el bloque no
+ * trae los campos (bloque vacío por alcance).
+ */
+export function bookingsPlusXlsxRows(b: ReportBookingsBlock): XlsxRow[] {
+  const late = b.lateCancels;
+  if (!late && !b.fees) return [];
+  const section = `${REPORT_LATE_CANCELS_LABEL} y cargos por ausencia`;
+  const coverage = late?.coverage ?? "full";
+  const rows: XlsxRow[] = [
+    { section, concept: "Período", ...lateCells(late?.current, coverage), ...feeCountCells(b.fees) },
+    { section, concept: "Período anterior", ...lateCells(late?.previous, late?.previousCoverage ?? "full") },
+  ];
+  if (late && (late.coverage !== "full" || late.previousCoverage !== "full")) {
+    rows.push({ section, concept: lateCancelSinceLabel(late.sinceKey) });
+  }
+  const proRow = (r: ReportBookingsPractitionerRow): XlsxRow => ({
+    section,
+    concept: r.practitionerName,
+    ...lateCells(r.lateCancels, coverage),
+    ...feeCountCells(r.fees),
+  });
+  rows.push(...b.byPractitioner.map(proRow));
+  if (b.mine) rows.push(proRow(b.mine));
+  return rows;
+}
+
+/**
+ * (a) La plata de los cargos del período (columnas `count` / `amount` de la tabla de Ingresos). Es un DESGLOSE de lo
+ * que ya está en las líneas: la última fila lo aclara para que nadie lo sume dos veces.
+ */
+export function moneyFeeXlsxRows(fees: ReportFeeMoney | undefined): XlsxRow[] {
+  if (!fees) return [];
+  const section = "Cargos por ausencia";
+  const paid = REPORT_FEE_EVENT_LABELS.paid;
+  return [
+    { section, concept: REPORT_FEE_EVENT_LABELS.generated, count: fees.generated.count, amount: fees.generated.cents },
+    ...(["collectedManual", "collectedOnline", "collectedDeposit"] as const).map((k) => ({
+      section,
+      concept: `${paid} · ${REPORT_FEE_COLLECTED_LABELS[k]}`,
+      count: fees[k].count,
+      amount: fees[k].cents,
+    })),
+    { section, concept: REPORT_FEE_EVENT_LABELS.waived, count: fees.waived.count, amount: fees.waived.cents },
+    { section, concept: "Lo cobrado ya está en las líneas del resumen (no se suma otra vez)." },
+  ];
+}
+
+/** (d) Cargos pendientes por antigüedad + total (columnas `count` / `amount`; sin montos los `cents` ya vienen null). */
+export function receivablesFeeXlsxRows(fees: ReportFeePending | undefined): XlsxRow[] {
+  if (!fees) return [];
+  return [
+    ...fees.rows.map((r) => ({ section: REPORT_FEE_PENDING_LABEL, concept: REPORT_AGING_LABELS[r.bucket], count: r.count, amount: r.cents })),
+    { section: REPORT_FEE_PENDING_LABEL, concept: "Total", count: fees.total.count, amount: fees.total.cents },
+  ];
 }

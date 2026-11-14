@@ -105,6 +105,32 @@ export function ContactButtons({ contact }: { contact: ClinicContactAccess | nul
   );
 }
 
+/**
+ * BC3 C-AUS10 · el aviso de la política DEL PROFESIONAL del turno (plazos, seña y multa), con las líneas tal cual las
+ * armó el server (`policyNotice`, copy único de `bookingPolicyNotice`). En el detalle la primera línea (siempre la de
+ * los plazos) repite lo que ya dicen las notas de autogestión (`selfServiceNotes`), así que por defecto se omite
+ * (`withWindows` la deja, para una pantalla sin esas notas). Sin líneas que mostrar, nada.
+ */
+export function PolicyNotice({ lines, withWindows = false }: { lines: readonly string[] | null | undefined; withWindows?: boolean }) {
+  const shown = (lines ?? []).slice(withWindows ? 0 : 1).filter((l) => l.trim() !== "");
+  if (shown.length === 0) return null;
+  return (
+    <p className={s.note} data-tone="info" data-policy-notice="">
+      <IconInfo />
+      <span>{shown.join(" ")}</span>
+    </p>
+  );
+}
+
+/**
+ * BC3 C-AUS4 · los accesos genéricos al consultorio (`ContactButtons`) sobran en el modo `whatsapp`: el bloque de la
+ * isla ya trae el WhatsApp con el mensaje armado y el teléfono. Pura, para que el detalle del portal y el del invitado
+ * decidan igual.
+ */
+export function showClinicContact(self: { needsClinicContact: boolean; cancel: { mode: string | null } }): boolean {
+  return self.needsClinicContact && self.cancel.mode !== "whatsapp";
+}
+
 export function EmptyState({ title, text, action }: { title: string; text?: string; action?: ReactNode }) {
   return (
     <div className={s.card}>

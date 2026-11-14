@@ -9,11 +9,12 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { setBookingCopagoPaid } from "@/lib/bookings";
-import type { Capability } from "@/lib/capabilities";
+import { canConfirmInsurer, type Capability } from "@/lib/capabilities";
 import type { PaymentStatus } from "@prisma/client";
 import { COPAGO_PAYER_COPY, canSetCopagoPayer, withCopagoPayer } from "@/lib/booking-insurer-defer-logic";
 import type { CopagoPayerOk } from "@/lib/booking-insurer-defer-types";
-import { copagoPayerUiFor, insurerCoversRow, payerFactsFromAgendaRow, type AgendaPayerRow } from "./copago-payer";
+import type { InsurerPaidOk } from "@/lib/booking-insurer-paid-logic";
+import { copagoPayerUiFor, insurerConfirmOfferedOnRow, insurerCoversRow, payerFactsFromAgendaRow, type AgendaPayerRow } from "./copago-payer";
 import { COLLECT_COPY, UNDO_COLLECT_CONFIRM, copagoCollectView } from "@/lib/booking-collect";
 import type { PaymentMethod } from "@/lib/payment-method";
 import { isStaleError } from "@/lib/reception-view-state";
@@ -26,6 +27,10 @@ import type { DrawerBooking } from "./types";
 const CollectModal = dynamic(() => import("./collect-modal").then((m) => m.CollectModal), { ssr: false });
 // F2-U: «Cobrar al paciente $X» vive en el mismo chunk diferido que el modal de cobro (baja al primer toque).
 const CopagoPatientModal = dynamic(() => import("./collect-modal").then((m) => m.CopagoPatientModal), { ssr: false });
+// BC3 · 4B: «Confirmar pago de la obra social» con monto, chunk propio (MoneyInput + actions de 4B) al primer toque.
+const InsurerConfirmModal = dynamic(() => import("@/components/billing/insurer-confirm-modal").then((m) => m.InsurerConfirmModal), {
+  ssr: false,
+});
 
 const NO_CAPS: ReadonlySet<Capability> = new Set();
 
@@ -46,6 +51,12 @@ function osLabel(obraSocial: string): string {
 export function copagoLabel(booking: Pick<DrawerBooking, "pricedByPlan">): string {
   return booking.pricedByPlan === true ? "Copago (plan)" : "Copago";
 }
+
+/**
+ * BC3 · 4B: el botón de la fila Copago. Literal acá y no `INSURER_PAID_COPY.title` (`lib/booking-insurer-paid-logic.ts`
+ * trae zod y viaja en el chunk diferido del modal, no en el del drawer); `[AUS-4BU6]` fija que digan lo mismo.
+ */
+export const INSURER_CONFIRM_LABEL = "Confirmar pago de la obra social";
 
 export const COPAGO_PLAN_HINT = "Es la cuota de la sesión del plan: se cambia desde el precio del plan.";
 
@@ -117,6 +128,13 @@ export function BillingRows({
     setPatientMounted(true);
     setToPatient(true);
   };
+  // BC3 · 4B: «Confirmar pago de la obra social» (`billing.manage`), montado al primer toque.
+  const [insurerOpen, setInsurerOpen] = useState(false);
+  const [insurerMounted, setInsurerMounted] = useState(false);
+  const openInsurer = () => {
+    setInsurerMounted(true);
+    setInsurerOpen(true);
+  };
   const [busy, setBusy] = useState(false);
   // La agenda le pasa al drawer la fila viva pero con el `updatedAt` que se vio al abrir (SV09, agenda-client): sin
   // esto, después de cobrar la fila seguiría diciendo «Por cobrar» y «Deshacer» saldría con la versión vieja (stale).
@@ -160,6 +178,18 @@ export function BillingRows({
       copagoCents: next.copagoCents,
     });
   };
+
+  // BC3 · 4B: con la diferencia tildada el copago pasa a D y la fila vuelve a «Por cobrar» con ese monto; sin ella
+  // el copago queda como estaba (`copagoCents` null = sigue la escalera: no se pisa el de la fila).
+  const showInsurerConfirm = insurerConfirmOfferedOnRow(covers, canConfirmInsurer(caps));
+  const onInsurerPaid = (r: InsurerPaidOk) =>
+    applyChange({
+      id: booking.id,
+      paymentStatus: booking.paymentStatus,
+      copagoPaymentMethod: booking.copagoPaymentMethod ?? null,
+      updatedAt: new Date(r.updatedAt).toISOString(),
+      copagoCents: r.differenceCents > 0 && r.copagoCents != null ? r.copagoCents : undefined,
+    });
 
   const onCollected = (r: CollectResult) =>
     applyChange({ id: booking.id, paymentStatus: "PAID", copagoPaymentMethod: r.method, updatedAt: r.updatedAt });
@@ -240,6 +270,11 @@ export function BillingRows({
                 {COPAGO_PAYER_COPY.patientOption}
               </button>
             )}
+            {showInsurerConfirm && (
+              <button type="button" onClick={openInsurer} className="k-tap-m" style={miniGhostBtn} data-testid="copago-insurer-confirm">
+                {INSURER_CONFIRM_LABEL}
+              </button>
+            )}
           </span>
         )}
         {view.label && (
@@ -281,6 +316,14 @@ export function BillingRows({
           description={booking.patientName}
           onClose={() => setToPatient(false)}
           onSaved={onPayerChanged}
+        />
+      )}
+      {insurerMounted && (
+        <InsurerConfirmModal
+          target={insurerOpen ? booking : null}
+          description={booking.patientName}
+          onClose={() => setInsurerOpen(false)}
+          onSaved={onInsurerPaid}
         />
       )}
       {booking.title && <Row label={diagnostico ? "Diagnóstico" : "Motivo"}>{booking.title}</Row>}

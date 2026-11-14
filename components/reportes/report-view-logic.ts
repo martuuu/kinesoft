@@ -10,12 +10,15 @@
  * depende del TZ del proceso (en Vercel, UTC) ni del ICU del navegador.
  */
 import type { DayKey } from "@/lib/availability/types";
-import { deltaPct } from "@/lib/reports/report-logic";
+import { deltaPct, lateCancelSinceLabel } from "@/lib/reports/report-logic";
 import { reportHref } from "@/lib/reports/report-period";
 import {
   REPORTS_PATH,
   REPORT_PERIOD_KINDS,
   type ReportPeriod,
+  type ReportFeeCounts,
+  type ReportLateCancelCounts,
+  type ReportLateCancels,
   type ReportPeriodKind,
   type ReportScope,
   type ReportSearchParams,
@@ -287,3 +290,63 @@ export function barHeights(values: readonly number[]): number[] {
 export function topWithRest<T>(rows: readonly T[], limit: number): { top: T[]; rest: T[] } {
   return { top: rows.slice(0, limit), rest: rows.slice(limit) };
 }
+
+// ─── BC3 · Reportes+ (REP+U, C-REP+): tardías y cargos por ausencia ──────────
+// Solo presentación (la proyección es de `lib/reports/report-logic.ts`, REP+K). Lo testea `[REP+U*]`.
+
+const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
+
+/** «3 del paciente · 2 del consultorio» (UNKNOWN y STAFF son del consultorio, D-AUS-21); null sin tardías. */
+export function lateCancelSplit(c: ReportLateCancelCounts): string | null {
+  if (c.total <= 0) return null;
+  return `${formatCount(c.byPatient)} del paciente · ${formatCount(c.byClinic)} del consultorio`;
+}
+
+export type LateCancelsView = {
+  /** «—» sin rastro en el tramo (`coverage = none`): nunca un «0» que mentiría. */
+  value: string;
+  /** «Se registran desde dd/mm/aaaa» si el tramo no está completo; null con `full`. */
+  since: string | null;
+  split: string | null;
+  /** Solo con los DOS tramos completos: comparar contra un anterior sin rastro sería un «+N» falso. */
+  delta: DeltaView | null;
+};
+
+/** El tile de tardías de (b) según el handoff «REP+K → REP+U». */
+export function lateCancelsView(l: ReportLateCancels, vs: string): LateCancelsView {
+  const none = l.coverage === "none";
+  return {
+    value: none ? "—" : formatCount(l.current.total),
+    since: l.coverage === "full" ? null : lateCancelSinceLabel(l.sinceKey),
+    split: none ? null : lateCancelSplit(l.current),
+    delta:
+      l.coverage === "full" && l.previousCoverage === "full"
+        ? deltaView(l.current.total, l.previous.total, { kind: "count", better: "down", vs })
+        : null,
+  };
+}
+
+/** «3 generados · 1 cobrado · 1 perdonado» (sin los que están en 0); null si no hubo ningún movimiento. */
+export function feeCountsSentence(c: ReportFeeCounts): string | null {
+  const parts: string[] = [];
+  if (c.generated > 0) parts.push(plural(c.generated, "generado", "generados"));
+  if (c.paid > 0) parts.push(plural(c.paid, "cobrado", "cobrados"));
+  if (c.waived > 0) parts.push(plural(c.waived, "perdonado", "perdonados"));
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** «1 cargo» / «3 cargos». */
+export const feesLabel = (n: number): string => plural(n, "cargo", "cargos");
+
+/** «4 cancelaciones tardías» (la frase de «Tus turnos» del Profesional). */
+export const lateCancelsLabel = (n: number): string => plural(n, "cancelación tardía", "cancelaciones tardías");
+
+export const REPORTS_PLUS_COPY = {
+  feesTitle: "Cargos por ausencia",
+  feesMoneyHint:
+    "Lo cobrado ya está sumado arriba: a mano en «Cobrado en el consultorio» y por Mercado Pago en «Pagos online»; lo descontado de la seña ya había entrado como seña.",
+  feesCountsHint: "Generados, cobrados y perdonados en el período.",
+  feesPendingHint: "Los que el paciente todavía debe, por antigüedad del cargo.",
+  lateHint: "Canceladas dentro del plazo para cancelar de cada profesional.",
+  noFeesPending: "No hay cargos pendientes.",
+} as const;

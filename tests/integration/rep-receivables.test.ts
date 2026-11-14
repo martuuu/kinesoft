@@ -201,6 +201,8 @@ describe.skipIf(!RUN)("[REP-Q8] [REP-Q9] Reportes · Por cobrar y obras sociales
       monthKey: "2026-10",
       sessions: 3,
       cents: 15000,
+      // BC3 · 4B (C-4B/P4): el copago que tomó la OS (ninguno en este fixture).
+      copagoInsurerCents: 0,
     });
     // Ningún tramo de copagos tiene los $10 de c10 de más (lo fija el total exacto de [REP-Q8a]).
     expect(b.copagosTotal.count).toBe(8);
@@ -209,10 +211,10 @@ describe.skipIf(!RUN)("[REP-Q8] [REP-Q9] Reportes · Por cobrar y obras sociales
   it("[REP-Q8c] obras sociales sin liquidar por OS × mes AR × arancel (inactiva adentro, sin arancel → null)", async () => {
     const b = await data(caps("OWNER"), P1);
     expect(b.insurer).toEqual([
-      { insurerId: IOMA, insurerName: "IOMA", monthKey: "2026-09", sessions: 1, cents: 3000 },
-      { insurerId: OSDE, insurerName: "OSDE", monthKey: "2026-09", sessions: 1, cents: 5000 },
-      { insurerId: OSDE, insurerName: "OSDE", monthKey: "2026-10", sessions: 3, cents: 15000 },
-      { insurerId: SIN, insurerName: "Sin Arancel", monthKey: "2026-10", sessions: 1, cents: null },
+      { insurerId: IOMA, insurerName: "IOMA", monthKey: "2026-09", sessions: 1, cents: 3000, copagoInsurerCents: 0 },
+      { insurerId: OSDE, insurerName: "OSDE", monthKey: "2026-09", sessions: 1, cents: 5000, copagoInsurerCents: 0 },
+      { insurerId: OSDE, insurerName: "OSDE", monthKey: "2026-10", sessions: 3, cents: 15000, copagoInsurerCents: 0 },
+      { insurerId: SIN, insurerName: "Sin Arancel", monthKey: "2026-10", sessions: 1, cents: null, copagoInsurerCents: 0 },
     ]);
     expect(b.insurerTotal).toEqual({ sessions: 6, cents: 23000 });
   });
@@ -242,7 +244,7 @@ describe.skipIf(!RUN)("[REP-Q8] [REP-Q9] Reportes · Por cobrar y obras sociales
     // Vista de equipo filtrada por P2.
     const pro2 = await data(caps("OWNER"), P1, { pro: P2 });
     expect(pro2.copagosTotal).toEqual({ count: 1, cents: 4500 });
-    expect(pro2.insurer).toEqual([{ insurerId: IOMA, insurerName: "IOMA", monthKey: "2026-09", sessions: 1, cents: 3000 }]);
+    expect(pro2.insurer).toEqual([{ insurerId: IOMA, insurerName: "IOMA", monthKey: "2026-09", sessions: 1, cents: 3000, copagoInsurerCents: 0 }]);
 
     // Soporte (BO2-E): vista de equipo SIN montos, como la Secretaria (sin plata por `revenueScopeFor`).
     const sup = await data(SUPPORT_CAPS, null, { support: true });

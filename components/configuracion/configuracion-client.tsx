@@ -18,6 +18,7 @@ import type { TenantPlanUsageView } from "@/lib/tenant-plan-usage-logic";
 import type { BillingOverview } from "@/lib/saas-billing-types";
 import type {
   ConfiguracionAvisosData,
+  ConfiguracionBookingPolicyData,
   ConfiguracionDirectoryData,
   ConfiguracionMiAgendaData,
   ConfiguracionWhatsAppData,
@@ -203,6 +204,8 @@ type Props = {
   logo?: PracticeAssetState | null;
   /** [PP-STAFF1] «Portal del paciente» en General (`tenant.sensitive`); null/ausente = sin la tarjeta. */
   portal?: PortalSettingsView | null;
+  /** BC3 AUS-U3: cargo por ausencia y plazos/seña por profesional (General). */
+  bookingPolicy?: ConfiguracionBookingPolicyData | null;
   /** TP-3a: «Cobros online» (`tenant.sensitive`). null/ausente = sin pestaña (la Secretaría, Facturación). */
   onlinePayments?: OnlinePaymentsSettingsView | null;
   /** TP-3a: precio de referencia de la vista previa del monto online. */
@@ -386,6 +389,7 @@ export function ConfiguracionClient(props: Props) {
           support={props.support}
           logo={sensitive ? props.logo ?? null : null}
           portal={sensitive ? props.portal ?? null : null}
+          bookingPolicy={sensitive ? props.bookingPolicy ?? null : null}
           // CF3b (ZF4b): quien no ve «Plan y uso» (sin `account.billing`: Admin sin «Planes y pagos», co-titular) lee
           // «pedile al titular que amplíe el plan» en vez de un link a una pestaña que no tiene.
           seesPlan={!!props.access.billing}

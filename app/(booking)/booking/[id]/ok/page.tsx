@@ -18,7 +18,9 @@ export default async function BookingOkPage({
   // CF4 (E2, TPX): MP vuelve acá antes que el webhook. Con el `payment_id` de la URL el server CONSULTA el pago a MP y
   // confirma por el camino del webhook (idempotente); la URL nunca decide. Después se lee el estado ya resuelto.
   await confirmReturnedPayment(params.id, returnedPaymentId(searchParams));
-  const status = await getPublicBookingStatus(params.id);
+  // BC3 C-AUS10 (AUS-TRN-H7): solo esta página pide el aviso de la política del profesional (+1 sentencia); `/pending`,
+  // `/failed` y el poller (`/api/booking/[id]/status`) no.
+  const status = await getPublicBookingStatus(params.id, { policyNotice: true });
   if (!status) notFound();
   const retry = await loadPublicPayRetry(params.id);
   return <BookingResult initial={status} variant="ok" retry={retry} />;

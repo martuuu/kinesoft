@@ -34,22 +34,13 @@ const ALLOWLIST: Record<string, string> = {
   "lib/user-license.ts#getOwnLicense":
     "CT-L (M23): «Mi agenda» recibe la matrícula del loader de /configuracion (ownLicenseInTx en su tx); la action queda para tests. Gate getAccessSnapshot (perfil, no deshabilitado, 2FA no pendiente), userId de la sesión, sin input.",
   // BC3 W1 (INT-W1): 5 actions nuevas de W1 sin llamador de producción todavía. Las saca la ola de UI (W3) en el mismo
-  // cambio que las importa (el guard (b) lo exige): AUS-U3 las 3 de configuración; AUS-4BU/AUS-U4 las 2 de 4B.
-  "lib/absence-fee-rules.ts#inheritAbsenceFeeRule": "BC3 W1 (AUS-CFG): «Usar la del consultorio» de la multa; la UI llega en W3 (AUS-U3, Mi agenda / Configuración). Gate propio profesional o tenant.sensitive + zod strict + CAS expectedOpenId bajo advisory lock; withReadOnlyResult; audit sin PHI.",
-  "lib/absence-fee-rules.ts#setAbsenceFeeRule": "BC3 W1 (AUS-CFG): multa del consultorio o de un profesional (cerrar + abrir versión); la UI llega en W3 (AUS-U3). Gate tenant.sensitive (consultorio) o propio profesional; zod espejo de los CHECK de M33; CAS bajo advisory lock; withReadOnlyResult.",
-  "lib/booking-insurer-defer.ts#getInsurerPaidProposal": "BC3 4B (W1): el modal «Confirmar la OS con monto» llega en W3 (AUS-4BU insurer-confirm-modal, lo importa AUS-U4). Gate getActor + canConfirmInsurer (billing.manage) en la tx + where tenantId; solo lectura, devuelve ids y centavos.",
-  "lib/booking-insurer-defer.ts#setBookingInsurerPaidAmount": "BC3 4B (W1): el modal «Confirmar la OS con monto» llega en W3 (AUS-4BU/AUS-U4). Gate getActor + zod InsurerPaidInputSchema + UUID + Booking FOR UPDATE + canConfirmInsurer + CAS updatedAt + audit booking.insurer_paid; withReadOnlyResult.",
-  // BC3 W2 (INT-W2, W2-REV-2 / AUS-FEE-H2): las 8 actions del cargo por ausencia (`lib/booking-fees.ts`) no tienen llamador de
-  // producción hasta la ola de UI. Las sacan AUS-U2 (chip «Debe $X» + modal de cobro) y AUS-U4 (sección del drawer) en W3,
-  // en el mismo cambio que las importa (el guard (b) lo exige).
-  "lib/booking-fees.ts#collectBookingFee": "BC3 W2 (AUS-FEE): «Cobrar» del cargo (modal del chip / sección del drawer); UI en W3 (AUS-U2/U4). Gate getActor + zod FeeCollectInputSchema + Booking FOR UPDATE → BookingFee FOR UPDATE + canCollectCopago + CAS updatedAt; withReadOnlyResult; audit sin PHI.",
-  "lib/booking-fees.ts#generateBookingFee": "BC3 W2 (AUS-FEE): «Generar cargo» ≤ 30 días; UI en W3 (AUS-U4 fee-section). Gate getActor + zod + Booking FOR UPDATE + canDecideFee (profesional del turno o account.manage) + cotización; withReadOnlyResult.",
-  "lib/booking-fees.ts#getBookingFees": "BC3 W2 (AUS-FEE): sección del cargo del drawer (diferida); UI en W3 (AUS-U4). Gate getActor + canCollectCopago o canDecideFee sobre el profesional del turno; solo lectura, ids y centavos.",
-  "lib/booking-fees.ts#getPatientFeeDues": "BC3 W2 (AUS-FEE): chip «Debe $X» de Recepción y Sala; UI en W3 (AUS-U2). Gate getActor + zod ≤ 200 + feeScopeOf (collect = todo, collectOwn = lo suyo, sin cobro = nada); 1 sentencia, ids y centavos.",
-  "lib/booking-fees.ts#getPatientFeesToCollect": "BC3 W2 (AUS-FEE): modal de cobro desde el chip (diferido); UI en W3 (AUS-U2). Gate getActor + feeScopeOf; ≤ 10 PENDING, ids y centavos.",
-  "lib/booking-fees.ts#resendBookingFeeLink": "BC3 W2 (AUS-FEE): «Reenviar link» del cargo; UI en W3 (AUS-U4). Gate getActor + zod uuid + locks C-AUS6 + canCollectCopago; replay por clave fee:<id>:<uuid>; withReadOnlyResult.",
-  "lib/booking-fees.ts#uncollectBookingFee": "BC3 W2 (AUS-FEE): «Anular cobro» (PAID(MANUAL) → PENDING); UI en W3 (AUS-U4). Gate getActor + zod + locks C-AUS6 + canCollectCopago + CAS updatedAt; withReadOnlyResult.",
-  "lib/booking-fees.ts#waiveBookingFee": "BC3 W2 (AUS-FEE): «Perdonar» el cargo; UI en W3 (AUS-U4). Gate getActor + zod + locks C-AUS6 + canDecideFee (profesional del cargo o account.manage) + CAS updatedAt; withReadOnlyResult.",
+  // cambio que las importa (el guard (b) lo exige): las 3 de configuración ya salieron (AUS-U3, W3: las llaman
+  // `absence-fee-card.tsx` y `practitioner-policy-editor.tsx`); las 2 de 4B ya salieron (AUS-4BU, W3:
+  // las llama `components/billing/insurer-confirm-modal.tsx`).
+  // BC3 W2 (INT-W2, W2-REV-2 / AUS-FEE-H2): las 8 actions del cargo por ausencia (`lib/booking-fees.ts`) ya salieron en W3:
+  // AUS-U2 sacó `getPatientFeeDues`, `getPatientFeesToCollect` y `collectBookingFee` (`fee-due-chip.tsx`,
+  // `components/billing/fee-collect-modal.tsx`) y W3-REV las 5 de AUS-U4 (`fee-section.tsx`, `facturacion-view.tsx`).
+  // INT-W3 (cierre de W3): no queda ninguna action de BC3 en este ALLOWLIST; la sección del cargo ya la monta el drawer.
   "lib/bookings.ts#listBookingsInRange": "Proyección completa vieja: la agenda usa listAgendaBookings desde B4.1; la usan 8 tests de integración y 3 de perf. Gate getActor + BookingsRangeQuery (≤62 días, HD-1) + bookingFieldAccess.",
   "lib/catalog.ts#suggestPayerForInsurer": "Sugerencia «Vincular a <Payer>» de M-cat cuya UI nunca se construyó (solo la usa catalog-tenant.test). Gate getActor + CatalogQuery; devuelve solo el payer del catálogo global.",
   "lib/conditions.ts#listCustomConditions": "PF2-d: /configuracion lo lee dentro de la tx única de configuracion-page-loader; la action queda para tests. Gate getActor + módulo diagnostico, where tenantId.",
@@ -70,7 +61,6 @@ const ALLOWLIST: Record<string, string> = {
   "lib/platform-support.ts#listSupportSessionsForTenant": "PF2-d: la pestaña «Accesos de soporte» la carga configuracion-page-loader en su tx única; la action queda para tests. Gate getActor, rechaza soporte.",
   "lib/portal-vincular.ts#linkPortalByInvite": "Contrato §3.4 del portal (devuelve el slug); la página usa submitPortalInvite. Gate token firmado + getPortalUser no-staff + rate limit 10/h (linkByInvite).",
   "lib/portal.ts#getPortalAuth": "PP UI-CLI / UI-HUB (W4): el Inicio viejo del consultorio y el hub viejo eran sus únicos llamadores; el layout nuevo lee loadPortalClinicShell y el hub loadPortalHubContext. Queda para PP-Z (borrar con lib/portal.ts). Gate getPortalUser no-staff (C-PP1).",
-  "lib/practitioner-booking-policy.ts#setPractitionerBookingPolicy": "BC3 W1 (AUS-CFG): plazos y seña por profesional con «Usar la del consultorio»; la UI llega en W3 (AUS-U3). Gate propio profesional o tenant.sensitive; zod espejo de los CHECK de M33; FOR UPDATE + CAS updatedAt; withReadOnlyResult.",
   "lib/practitioner-schedule.ts#getPractitionerScheduleSummary": "PF2-d: el resumen de horarios lo arma configuracion-page-loader en su tx única; la action queda para tests. Gate requireCapability agenda.viewAll.",
   "lib/programs.ts#deleteProgram": "«Eliminar plan» legacy (P2-S15: archiva, no borra); su UI se borró con el Tab Plan viejo. Gate requireModule planes + rol OWNER/ADMIN, withReadOnlyResult.",
   "lib/programs.ts#deleteSession": "Legacy de P2-S15: ya no borra nada, siempre devuelve el copy LEGACY_EDIT_COPY.deleteSession. Gate requireModule planes; sin escritura.",

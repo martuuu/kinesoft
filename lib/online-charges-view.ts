@@ -335,8 +335,10 @@ function actionsViewOf(r: OnlineChargeRow, ctx: ChargeViewContext): ChargeAction
  * regla que usa el webhook para tratar los anulados del portal como duplicados (M2): si las dos lecturas divergieran,
  * Cobros diría «desde el portal» de un cobro que el webhook no reconoce.
  */
-export function chargeSourceOf(r: Pick<OnlineChargeRow, "origin" | "idempotencyKey" | "programId">): ChargeSource {
+export function chargeSourceOf(r: Pick<OnlineChargeRow, "origin" | "idempotencyKey" | "programId" | "feeId">): ChargeSource {
   if (r.origin === "TURNERO") return "turnero";
+  // BC3: el link de un cargo por ausencia (staff `fee:` o portal `portal:fee:`) se rotula por el cargo.
+  if (r.feeId) return "fee";
   const portal = parsePortalChargeKey(r.idempotencyKey) != null;
   if (r.programId) return portal ? "plan-portal" : "plan";
   return portal ? "portal" : "link";

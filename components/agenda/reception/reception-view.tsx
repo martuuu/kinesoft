@@ -38,6 +38,15 @@ import { receptionRowOperable } from "./reception-operable";
 import { formatARS } from "@/lib/format";
 import { porCobrarLabel } from "@/lib/copago-owed";
 import { receptionCanCollect, receptionCollectHandlers, receptionOwedCents, receptionOwedSummary, receptionOwes, type ReceptionCollect } from "./reception-collect";
+import {
+  FeeCollectHost,
+  feeDueOf,
+  receptionActionWithFee,
+  useFeeDues,
+  useReceptionFeeAsk,
+  type FeeCollectTarget,
+} from "./fee-due-chip";
+import { feeSuccessText } from "../booking-drawer/fee-prompt-copy";
 
 /**
  * [CF2-RC] El modal «Registrar cobro» del drawer, en su propio chunk (`ssr:false`): el picker y el modal bajan recién
@@ -106,6 +115,10 @@ type ViewFilter = ReceptionViewFilter;
  *   (`ReceptionCard`) y los chips de filtro como franja de KPIs (+ «Demorados» y «Atendidos n/N»). Las dos copias se
  *   dibujan siempre y el CSS de tier (`reception.module.css`, plugin `postcss-ui-tier`) elige una; `useUiTier()` solo
  *   decide el comportamiento: el ajuste de alto de la tabla corre con tier desktop.
+ * - BC3 · AUS-U2 (C-AUS9, C-AUS3): con `collect`, chip «Debe $X» (cargos por ausencia pendientes del paciente,
+ *   `useFeeDues` → `getPatientFeeDues`) en la columna «Cobro»; tocarlo abre el cobro del cargo en un chunk diferido
+ *   (`FeeCollectHost`). «Ausente» pasa por la pregunta del cargo (`receptionActionWithFee`, hook de AUS-U1): si el server
+ *   devuelve `feePrompt` (0 filas) se pregunta DESPUÉS de que la llamada volvió y se reenvía con `{ fee }`.
  */
 export function ReceptionView({
   dayKey,
@@ -142,6 +155,9 @@ export function ReceptionView({
   const [filter, setFilter] = useState<ViewFilter>("todos");
   // [CF2-RC] fila con el modal de cobro abierto (null = cerrado; el modal queda montado para la animación de salida).
   const [collecting, setCollecting] = useState<BookingDTO | null>(null);
+  // BC3 · AUS-U2: paciente con el cobro del cargo abierto (null = cerrado).
+  const [feeTarget, setFeeTarget] = useState<FeeCollectTarget | null>(null);
+  const askFee = useReceptionFeeAsk();
   const [announce, setAnnounce] = useState("");
   // AS-0d: secciones que el usuario plegó/desplegó en el celular (el resto, con el default de `receptionSections`).
   const [toggled, setToggled] = useState<Partial<Record<ReceptionSectionId, boolean>>>({});
@@ -168,6 +184,8 @@ export function ReceptionView({
 
   const dayBookings = useMemo(() => bookingsOfDay(bookings, dayKey), [bookings, dayKey]);
   const merged = useMemo(() => mergeReceptionOverrides(dayBookings, overrides), [dayBookings, overrides]);
+  // BC3 · AUS-U2: «Debe $X» por paciente. Las filas del padre (no las optimistas): un re-listado vuelve a pedir.
+  const { dues: feeDues, refresh: refreshFeeDues } = useFeeDues(dayBookings, collect != null);
   // Poda: el padre ya trajo la versión nueva de una fila confirmada.
   useEffect(() => {
     if (merged.overrides !== overrides) setOverrides(merged.overrides);
@@ -245,9 +263,14 @@ export function ReceptionView({
     const after = sortForReception([begun.optimistic], new Date())[0];
     setAnnounce(`${b.patientName}: ${after ? stateTagText(after) : RECEPTION_ACTION_LABEL[action]}`);
 
-    let res: Awaited<ReturnType<typeof markReceptionAction>>;
+    // BC3 (C-AUS3): «Ausente» con multa vuelve con `feePrompt` sin escribir; se pregunta acá, con la fila todavía en
+    // vuelo (botones deshabilitados), y se reenvía con la respuesta. Las otras acciones nunca preguntan.
+    let res: Awaited<ReturnType<typeof markReceptionAction>> | { ok: false; error: string };
+    let fee: Parameters<typeof feeSuccessText>[0] = null;
     try {
-      res = await markReceptionAction(b.id, action, b.updatedAt);
+      const out = await receptionActionWithFee((extra) => markReceptionAction(b.id, action, b.updatedAt, extra), askFee);
+      res = out.res;
+      fee = out.fee ? { decision: out.fee } : null;
     } catch {
       res = { ok: false, error: "No pudimos guardar el cambio. Revisá la conexión y reintentá." };
     }
@@ -261,6 +284,8 @@ export function ReceptionView({
         onChanged(done.booking);
         offerNote(action, done.booking);
       }
+      const charged = feeSuccessText(fee);
+      if (charged) toast.success(`${b.patientName} · ausente`, { description: charged });
       return;
     }
     const back = rollbackReceptionAction(overridesRef.current, b.id);
@@ -298,11 +323,20 @@ export function ReceptionView({
     };
   }
 
+  // BC3 · AUS-U2: el chip solo para quien cobra (las deudas ya vienen recortadas por rol); abre el cobro del cargo.
+  function feeDueProps(row: BookingDTO) {
+    const due = collect ? feeDueOf(feeDues, row.patientId) : null;
+    if (!due || !row.patientId) return null;
+    const patientId = row.patientId;
+    return { due, onOpen: () => setFeeTarget({ patientId, patientName: row.patientName }) };
+  }
+
   function renderRow(e: (typeof shown)[number]) {
     return (
       <ReceptionRow
         key={e.row.id}
         {...rowProps(e)}
+        feeDue={feeDueProps(e.row)}
       />
     );
   }
@@ -456,7 +490,7 @@ export function ReceptionView({
                 <div id={body} className="rcp-sec-body" hidden={!s.open}>
                   <div className="rcp-grid">
                     {s.entries.map((e) => (
-                      <ReceptionCard key={e.row.id} {...rowProps(e)} />
+                      <ReceptionCard key={e.row.id} {...rowProps(e)} feeDue={feeDueProps(e.row)} />
                     ))}
                   </div>
                 </div>
@@ -475,6 +509,7 @@ export function ReceptionView({
           {...(collecting ? receptionCollectHandlers(collecting, onChanged, toast.warning) : { onSaved: () => {}, onStale: () => {} })}
         />
       )}
+      {collect && <FeeCollectHost target={feeTarget} onClose={() => setFeeTarget(null)} onCollected={refreshFeeDues} />}
     </section>
   );
 }
@@ -566,6 +601,10 @@ const RECEPTION_CSS = `
 .rcp-cobro-in { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; color: var(--navy-700); }
 .rcp-cobro-in:empty::before { content: "—"; color: var(--navy-300); }
 .rcp-chip-owed[aria-pressed="false"] { border-style: dashed; }
+/* BC3 · AUS-U2: «Debe $X» (cargo por ausencia): borde punteado ámbar + texto, nunca solo color. */
+.rcp-fee { display: inline-flex; align-items: center; min-height: 28px; padding: 3px 10px; border-radius: 999px; font: inherit; font-size: 11px; font-weight: 700; white-space: nowrap; border: 1px dashed var(--warn-border); background: var(--warn-bg); color: var(--warn-fg); }
+button.rcp-fee { cursor: pointer; }
+button.rcp-fee:focus-visible { outline: 2px solid var(--sky-700); outline-offset: 2px; }
 .rcp-chip:disabled { cursor: default; color: var(--navy-500); }
 .rcp-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .rcp-btn { display: inline-flex; align-items: center; justify-content: center; padding: 6px 11px; min-height: 32px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; border: 1px solid rgba(15,30,51,0.14); background: #fff; color: var(--navy-900); cursor: pointer; white-space: nowrap; }

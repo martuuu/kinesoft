@@ -18,6 +18,11 @@
  *    acá sumaba ~2,3 kB gz a la isla y dejaba el detalle en 129,8 kB (> 125, `perf:bundle`).
  *  - Toda escritura por `useLightSave` (sin doble clic, sin throw al boundary; prohibidos `useConfirm`/`confirm()` en
  *    el portal).
+ *  - BC3 C-AUS4 (tarde, plazo EFECTIVO del profesional): `forfeit` → «Cancelar igual» abre la hoja «¿Cancelar igual?» con
+ *    la pérdida que armó el server (`lines`) y confirma `expected = { mode: "forfeit", forfeitCents, feeCents,
+ *    feeOwedCents }` TAL CUAL vinieron (R5: si cambió, `stale`); `whatsapp` → SIN botón ni hoja: el mensaje armado con
+ *    «Copiar», el WhatsApp del consultorio (el `wa.me` del server, ya con el mensaje) y el teléfono. Los turnos de plan
+ *    siguen con «Avisar que no puedo ir» (C-PP-M4).
  *  - `stale` / `windowClosed` / `rescheduledLate` / `limitReached` / `notAllowed`: el turno cambió → se cierra la hoja,
  *    se muestra el error y se recarga el detalle (`router.refresh()`: en un rechazo la action no revalida), que trae
  *    la variante nueva. En un OK no hace falta: la action ya revalida el detalle y su respuesta trae el árbol nuevo
@@ -37,7 +42,7 @@ import type { PortalManageErrorCode, PortalManageScope } from "@/lib/portal-book
 import type { CancelDecision } from "@/lib/portal-self-service-types";
 import { sheetUuid } from "./clinic-format";
 import { PAY_SHEET_TEXT } from "@/components/portal/payments/pay-sheet-copy";
-import { IconCheck, IconExternal, IconInfo, IconSend } from "./icons";
+import { IconChat, IconCheck, IconExternal, IconInfo, IconPhone, IconSend } from "./icons";
 import s from "./clinic.module.css";
 
 /** Errores que dicen «el turno ya no es el que viste»: se cierra la hoja y se recarga el detalle. */
@@ -75,7 +80,34 @@ export type ManageTexts = {
   notifyDismiss: string;
   cancelledNoMoney: string;
   refundByClinic: string;
+  /** BC3 C-AUS4 · hoja de `forfeit` (el botón y las líneas de la pérdida vienen en la decisión). */
+  forfeitTitle: string;
+  forfeitDismiss: string;
+  /** BC3 C-AUS4 · bloque de `whatsapp`. */
+  lateContactTitle: string;
+  copyMessage: string;
+  copied: string;
+  whatsapp: string;
+  call: string;
 };
+
+/**
+ * Lo que confirma la hoja (R5): a tiempo, `{ mode, refundCents }` como en PP; tarde con pérdida (C-AUS4), los 3 números
+ * de la decisión TAL CUAL. null = esa variante no cancela desde acá (`whatsapp`, `notify`, `contact`, sin turno).
+ */
+export function cancelExpectedFor(
+  cancel: CancelDecision,
+):
+  | { mode: "refund" | "cancel"; refundCents: number }
+  | { mode: "forfeit"; forfeitCents: number; feeCents: number; feeOwedCents: number }
+  | null {
+  if (cancel.mode === "refund") return { mode: "refund", refundCents: cancel.refundCents };
+  if (cancel.mode === "cancel") return { mode: "cancel", refundCents: 0 };
+  if (cancel.mode === "forfeit") {
+    return { mode: "forfeit", forfeitCents: cancel.forfeitCents, feeCents: cancel.feeCents, feeOwedCents: cancel.feeOwedCents };
+  }
+  return null;
+}
 
 export function BookingCancelAction({
   scope,
@@ -101,9 +133,11 @@ export function BookingCancelAction({
   const [outcome, setOutcome] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
   const uuid = useRef<string>("");
 
-  const canCancel = cancel.mode === "refund" || cancel.mode === "cancel";
+  const forfeit = cancel.mode === "forfeit" ? cancel : null;
+  const canCancel = cancel.mode === "refund" || cancel.mode === "cancel" || forfeit !== null;
   const canNotify = cancel.mode === "notify" && !cancel.alreadyNotified;
-  if (!canCancel && !canNotify && !outcome) return null;
+  const lateContact = cancel.mode === "whatsapp" ? cancel : null;
+  if (!canCancel && !canNotify && !lateContact && !outcome) return null;
 
   const open = (which: Exclude<Sheet, null>) => {
     uuid.current = sheetUuid();
@@ -129,12 +163,13 @@ export function BookingCancelAction({
 
   const confirmCancel = () =>
     save.run("cancel", async () => {
-      if (cancel.mode !== "refund" && cancel.mode !== "cancel") return;
+      const expected = cancelExpectedFor(cancel);
+      if (!expected) return;
       const r = await cancelPortalBookingAction({
         scope,
         bookingId,
         expectedScheduledFor: scheduledForIso,
-        expected: { mode: cancel.mode, refundCents: cancel.mode === "refund" ? cancel.refundCents : 0 },
+        expected,
         sheetUuid: uuid.current,
       });
       if (!r.ok) return failed(r);
@@ -169,9 +204,17 @@ export function BookingCancelAction({
           <span>{outcome.text}</span>
         </p>
       ) : null}
+      {lateContact ? <LateContact c={lateContact} texts={texts} /> : null}
       {canCancel ? (
-        <button type="button" className={`${s.btn} ${s.block}`} data-variant="dangerText" onClick={() => open("cancel")} aria-haspopup="dialog">
-          {texts.cancel}
+        <button
+          type="button"
+          className={`${s.btn} ${s.block}`}
+          data-variant="dangerText"
+          onClick={() => open("cancel")}
+          aria-haspopup="dialog"
+          data-cancel-forfeit={forfeit ? "" : undefined}
+        >
+          {forfeit ? forfeit.confirmLabel : texts.cancel}
         </button>
       ) : null}
       {canNotify ? (
@@ -185,7 +228,7 @@ export function BookingCancelAction({
           open={sheet === "cancel"}
           onClose={close}
           dismissible={!save.busy}
-          title={texts.cancelTitle}
+          title={forfeit ? texts.forfeitTitle : texts.cancelTitle}
           description={summary}
           footer={
             <div className={s.actions}>
@@ -195,16 +238,16 @@ export function BookingCancelAction({
                 </p>
               ) : null}
               <button type="button" className={`${s.btn} ${s.block}`} data-variant="danger" onClick={confirmCancel} disabled={save.busy} data-confirm-cancel="">
-                {save.isBusy("cancel") ? MANAGE_BUSY_COPY.cancelling : texts.cancelConfirm}
+                {save.isBusy("cancel") ? MANAGE_BUSY_COPY.cancelling : forfeit ? forfeit.confirmLabel : texts.cancelConfirm}
               </button>
               <button type="button" className={`${s.btn} ${s.block}`} onClick={close} disabled={save.busy}>
-                {texts.cancelDismiss}
+                {forfeit ? texts.forfeitDismiss : texts.cancelDismiss}
               </button>
             </div>
           }
         >
           {body ? (
-            <p className={s.note} data-tone={cancel.mode === "refund" ? "ok" : undefined}>
+            <p className={s.note} data-tone={cancel.mode === "refund" ? "ok" : forfeit ? "warn" : undefined}>
               {cancel.mode === "refund" ? <IconCheck /> : <IconInfo />}
               <span>{body}</span>
             </p>
@@ -238,6 +281,68 @@ export function BookingCancelAction({
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * BC3 C-AUS4 · modo `whatsapp` (tarde, sin seña ni multa): sin botón de cancelar. El mensaje armado en el server (solo
+ * día y hora, sin servicio ni profesional) con «Copiar», el WhatsApp del consultorio (el `wa.me` del server, que ya
+ * lleva el mensaje) y el teléfono; cualquiera de los dos puede faltar (solo el mensaje). Nada se escribe.
+ */
+function LateContact({ c, texts }: { c: Extract<CancelDecision, { mode: "whatsapp" }>; texts: ManageTexts }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(c.message);
+      setCopied(true);
+    } catch {
+      // Sin permiso de portapapeles (http, iframe, navegador viejo): el mensaje queda a la vista para copiarlo a mano.
+    }
+  };
+  return (
+    <section className={`${s.card} ${s.cardPad}`} aria-labelledby="late-contact-h" data-late-contact="">
+      <h2 className={s.cardH} id="late-contact-h">
+        {texts.lateContactTitle}
+      </h2>
+      <p className={s.note} style={{ userSelect: "all" }}>
+        <IconChat />
+        <span>{c.message}</span>
+      </p>
+      <div className={s.actions}>
+        <button type="button" className={`${s.btn} ${s.block}`} data-variant="tinted" onClick={copy} aria-live="polite">
+          {copied ? (
+            <>
+              <IconCheck />
+              {texts.copied}
+            </>
+          ) : (
+            texts.copyMessage
+          )}
+        </button>
+        {c.whatsappHref ? (
+          <a
+            className={`${s.btn} ${s.block}`}
+            data-variant="primary"
+            href={c.whatsappHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-late-contact-chat=""
+          >
+            <IconChat />
+            {texts.whatsapp}
+            {c.whatsappLabel ? ` · ${c.whatsappLabel}` : ""}
+            <span className="k-sr-only"> (se abre en otra pestaña)</span>
+          </a>
+        ) : null}
+        {c.phoneHref ? (
+          <a className={`${s.btn} ${s.block}`} data-variant="outline" href={c.phoneHref} data-late-contact-phone="">
+            <IconPhone />
+            {texts.call}
+            {c.phoneLabel ? ` · ${c.phoneLabel}` : ""}
+          </a>
+        ) : null}
+      </div>
+    </section>
   );
 }
 

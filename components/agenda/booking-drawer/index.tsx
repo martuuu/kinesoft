@@ -95,6 +95,10 @@ import type { BookingClinicalNoteView } from "@/lib/clinical-notes-types";
 import type { FichaDrawerProps, FichaFormCreateMode } from "@/components/fichas/fichas-ui-types";
 import { sectionCard } from "./styles";
 import { editDetailsToast, rescheduleToast, successInfoText } from "./force-outcome";
+// BC3 (C-AUS3, AUS-U1): la pregunta del cargo por ausencia. Hook y copy livianos (tipos del cargo con `import type`),
+// en el chunk del drawer: el first load de /agenda no cambia (`[AUS-U1-8]`).
+import { feePromptToAsk, isFeePromptLoop, useBookingClose, withFee, type FeeDecision } from "@/hooks/use-booking-close";
+import { FEE_PROMPT_COPY, feeSuccessText } from "./fee-prompt-copy";
 import {
   forcePromptConfirm,
   nextForcePrompt,
@@ -190,6 +194,24 @@ export function moneySectionWanted(
     (b.onlineDepositCents ?? 0) > 0 || b.paidOnline === true || b.paymentStatus === "AUTHORIZED" || b.paymentStatus === "REFUNDED";
   if (hinted) return true;
   return o.onlineMoney && o.canCollect && !!b.patientId && (b.paymentStatus === "UNPAID" || b.paymentStatus === "FAILED") && b.status !== "CANCELLED";
+}
+
+// [AUS-U4] Sección del cargo por ausencia (perdonar / generar / cobrar / anular cobro / reenviar link): chunk aparte (§G-4).
+// Nunca estática (`[AUS-U4-6d]`): `/agenda` está en 179/180.
+const FeeSection = dynamic(() => import("./fee-section").then((m) => m.FeeSection), { ssr: false });
+
+/**
+ * [AUS-U4] ¿Se monta la sección del cargo? Ausente o cancelado, con paciente, fuera de plan (E9) y un viewer que cobra el
+ * turno o decide (profesional del turno o `account.manage`, C-AUS7). Repetida acá para no volver estático `fee-section`.
+ * `programId` undefined (proyección sin C9) = no se sabe: se monta y decide el server. Puro, para el test.
+ */
+export function feeSectionWanted(
+  b: Pick<DrawerBooking, "status" | "patientId" | "practitionerId"> & { programId?: string | null },
+  o: { canCollect: boolean; viewerPractitionerId: string | null; canManageAccount: boolean }
+): boolean {
+  if (b.status !== "NO_SHOW" && b.status !== "CANCELLED") return false;
+  if (!b.patientId || b.programId) return false;
+  return o.canCollect || o.canManageAccount || (o.viewerPractitionerId != null && o.viewerPractitionerId === b.practitionerId);
 }
 
 // [WA-U2] Sección WhatsApp del turno (estado del canal, recordatorio a mano, historial, respuesta del paciente): chunk
@@ -313,6 +335,7 @@ export function BookingDrawer({
   }, [bookingProp, receptionResult, copagoResult]);
   const toast = useToast();
   const confirm = useConfirm();
+  const { askFee } = useBookingClose();
   const router = useRouter();
   // Reschedule sub-flow — opens an inline form that lets the user pick
   // a new datetime. Wires the existing `updateBooking` conflict response
@@ -497,6 +520,12 @@ export function BookingDrawer({
     if (out.kind !== "ok") return;
     const { r, view } = out.data;
     if (!r.ok) {
+      // BC3 (C-AUS3): Ausente o cancelar tarde con multa → el server devuelve la pregunta sin escribir. Se pregunta
+      // ACÁ, con el `run` ya resuelto (nunca adentro), y se reenvía con la respuesta (cerrar = «No cobrar», E7). Una
+      // multa nueva vuelve a preguntar; la misma ya contestada es error, sin loop.
+      const feeAsk = feePromptToAsk(r, force.fee);
+      if (feeAsk) return setStatus(status, withFee(force, await askFee(feeAsk)));
+      if (isFeePromptLoop(r, force.fee)) return showFailure("No pudimos actualizar el turno", FEE_PROMPT_COPY.loop);
       // Reactivating a CANCELLED turno re-checks the cupo, the patient's own
       // overlap and (B3.1) the agenda: bloqueo / fuera de horario. Offer the
       // explicit override and re-send with the flags accumulated (después de que `run` resolvió).
@@ -512,7 +541,9 @@ export function BookingDrawer({
     // queda realizada") manda si viene.
     // T3e-2u2: al reactivar, el 2.º turno del intervalo bajo el tope suma el aviso informativo de C-AS3.
     const description =
-      successInfoText(r) ?? planStatusToastDescription(status, { isPlan: isPlanBooking, ordinal: planOrdinal });
+      successInfoText(r) ??
+      planStatusToastDescription(status, { isPlan: isPlanBooking, ordinal: planOrdinal }) ??
+      feeSuccessText(force.fee ? { decision: force.fee } : null);
     const target = b.patientId && offersNoteAfterStatus(status, view) ? noteTargetOf(b, b.patientId) : null;
     const payload = statusToastPayload(status, {
       description,
@@ -800,11 +831,15 @@ export function BookingDrawer({
    */
   const runReception = async (
     action: ReceptionAction,
-    from: { id: string; updatedAt: string; patientName: string } | null = booking
+    from: { id: string; updatedAt: string; patientName: string } | null = booking,
+    // BC3 (C-AUS3): la respuesta a la pregunta del cargo («Ausente» con multa), en el reenvío.
+    fee?: FeeDecision
   ): Promise<void> => {
     if (!from) return;
     setError(null);
-    const out = await runRaw(`reception:${action}`, () => markReceptionAction(from.id, action, from.updatedAt));
+    const out = await runRaw(`reception:${action}`, () =>
+      markReceptionAction(from.id, action, from.updatedAt, fee ? { fee } : undefined)
+    );
     if (out.kind === "thrown") {
       toast.error("No pudimos actualizar la recepción", { description: out.error });
       return;
@@ -812,6 +847,13 @@ export function BookingDrawer({
     if (out.kind !== "ok") return;
     const r = out.data;
     if (!r.ok) {
+      // BC3 (C-AUS3): la pregunta del cargo, con el `run` ya resuelto (0 filas: el `updatedAt` sigue valiendo).
+      const feeAsk = feePromptToAsk(r, fee);
+      if (feeAsk) return runReception(action, from, await askFee(feeAsk));
+      if (isFeePromptLoop(r, fee)) {
+        toast.error("No pudimos actualizar la recepción", { description: FEE_PROMPT_COPY.loop });
+        return;
+      }
       if (isStaleError(r.error)) {
         toast.error("El turno cambió en otra sesión", {
           description: "Traemos la versión nueva de la agenda: revisalo y probá de nuevo.",
@@ -825,8 +867,9 @@ export function BookingDrawer({
     }
     setReceptionResult({ id: from.id, result: r.data });
     const next = { id: from.id, updatedAt: r.data.updatedAt, patientName: from.patientName };
+    const description = r.data.notice ?? feeSuccessText(fee ? { decision: fee } : null);
     toast.success(receptionToastTitle(action, from.patientName), {
-      ...(r.data.notice ? { description: r.data.notice } : {}),
+      ...(description ? { description } : {}),
       ...(action === "deshacer"
         ? {}
         : { action: { label: "Deshacer", onClick: () => void runReception("deshacer", next) } }),
@@ -1007,6 +1050,15 @@ export function BookingDrawer({
               </div>
             )}
           </div>
+
+          {feeSectionWanted(booking, {
+            canCollect: collectsThis,
+            viewerPractitionerId: viewerPractitionerId ?? null,
+            canManageAccount: caps.has("account.manage"),
+          }) && (
+            // `version` = `updatedAt`: un cierre con «Cobrar» o una reactivación desde el mismo drawer vuelven a leer la sección.
+            <FeeSection key={booking.id} bookingId={booking.id} version={new Date(booking.updatedAt).getTime()} />
+          )}
 
           {planModel && (
             <PlanRow

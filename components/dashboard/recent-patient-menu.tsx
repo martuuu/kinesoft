@@ -16,6 +16,8 @@ import {
   withForce,
   type ForceFlags,
 } from "@/lib/booking-force-flags";
+import { feePromptToAsk, isFeePromptLoop, useBookingClose, withFee, type FeeDecision, type FeePrompt } from "@/hooks/use-booking-close";
+import { FEE_PROMPT_COPY, feeSuccessText } from "@/components/agenda/booking-drawer/fee-prompt-copy";
 import type { DashboardData } from "@/lib/dashboard";
 import styles from "./dashboard.module.css";
 
@@ -37,6 +39,7 @@ export function QuickMenu({
 }) {
   const router = useRouter();
   const confirm = useConfirm();
+  const { askFee } = useBookingClose();
   const toast = useToast();
   const netMode = useWriteNetMode();
   const [pending, start] = useTransition();
@@ -47,63 +50,80 @@ export function QuickMenu({
   const inFlight = useRef(false);
   const canEdit = patient.access === "full" && !!patient.nextBookingId;
 
-  const setStatus = (status: QuickStatus) => {
+  // BC3 (C-AUS3, AUS-U1): `fee` = la respuesta a la pregunta del cargo por ausencia, en el reenvío.
+  const setStatus = async (status: QuickStatus, fee?: FeeDecision): Promise<void> => {
     if (!canEdit || inFlight.current) return;
     inFlight.current = true;
     setBusyStatus(status);
     setError(null);
-    // CF5-D (§0 del diseño): un throw adentro de una transición async no es silencioso, tira la pantalla entera al
-    // `error.tsx` («Algo salió mal»). Antes no había try: sin red, marcar «Realizado» desde Inicio rompía Inicio.
-    start(async () => {
-      try {
-        let force: ForceFlags = {};
-        // Cupo, superposición y (B5.7) bloqueo / fuera de horario: se confirma y se re-llama acumulando el flag
-        // (`lib/booking-force-flags.ts`). En un loop y no recursivo, para que el «Guardando…» y el freno de doble
-        // click duren hasta el final (cada flag se pide una sola vez: termina).
-        for (;;) {
-          const r = await setBookingStatus(
-            patient.nextBookingId!,
-            status,
-            patient.nextBookingUpdatedAt ? new Date(patient.nextBookingUpdatedAt).toISOString() : undefined,
-            force
-          );
-          if (r.ok) {
-            // CF5-D: antes no había confirmación; el menú se cerraba y nada decía que el cambio se guardó.
-            const payload = statusToastPayload(status);
-            toast.success(payload.title, payload.options);
-            // C-PF4: el éxito pasa por `updateBooking`, que hace `revalidatePath("/dashboard")`: Next trae el RSC nuevo
-            // con la respuesta de la action (KPIs y, desde CF5-D, también el gráfico: `chartSync`).
-            onClose();
+    // BC3 (C-AUS3): «Ausente» con multa → el server devuelve la pregunta sin escribir. La transition se resuelve CON la
+    // pregunta (no la abre adentro: regla CF5-ZF6) y el diálogo sale acá afuera; después se reenvía con la respuesta
+    // (cerrar = «No cobrar», E7). Una multa nueva vuelve a preguntar; la misma ya contestada es error, sin loop.
+    const feeAsk = await new Promise<FeePrompt | null>((settle) => {
+      // CF5-D (§0 del diseño): un throw adentro de una transición async no es silencioso, tira la pantalla entera al
+      // `error.tsx` («Algo salió mal»). Antes no había try: sin red, marcar «Realizado» desde Inicio rompía Inicio.
+      start(async () => {
+        try {
+          let force: ForceFlags = {};
+          // Cupo, superposición y (B5.7) bloqueo / fuera de horario: se confirma y se re-llama acumulando el flag
+          // (`lib/booking-force-flags.ts`). En un loop y no recursivo, para que el «Guardando…» y el freno de doble
+          // click duren hasta el final (cada flag se pide una sola vez: termina).
+          for (;;) {
+            const r = await setBookingStatus(
+              patient.nextBookingId!,
+              status,
+              patient.nextBookingUpdatedAt ? new Date(patient.nextBookingUpdatedAt).toISOString() : undefined,
+              withFee(force, fee)
+            );
+            if (r.ok) {
+              // CF5-D: antes no había confirmación; el menú se cerraba y nada decía que el cambio se guardó.
+              const payload = statusToastPayload(status, { description: feeSuccessText(fee ? { decision: fee } : null) });
+              toast.success(payload.title, payload.options);
+              // C-PF4: el éxito pasa por `updateBooking`, que hace `revalidatePath("/dashboard")`: Next trae el RSC nuevo
+              // con la respuesta de la action (KPIs y, desde CF5-D, también el gráfico: `chartSync`).
+              onClose();
+              return;
+            }
+            const asked = feePromptToAsk(r, fee);
+            if (asked) {
+              settle(asked);
+              return;
+            }
+            if (isFeePromptLoop(r, fee)) {
+              setError(FEE_PROMPT_COPY.loop);
+              return;
+            }
+            const prompt = nextForcePrompt(r, force);
+            if (prompt) {
+              if (!(await confirm(forcePromptConfirm(prompt, "edit")))) return;
+              force = withForce(force, prompt);
+              continue;
+            }
+            setError(r.error);
+            // Un rechazo por lock ("stale") deja el `updatedAt` viejo en pantalla:
+            // refrescamos para que el próximo intento use el valor actual.
+            // refresh-ok: el rechazo sale de `updateBooking` antes de cualquier `revalidatePath` (no hay RSC nuevo).
+            router.refresh();
             return;
           }
-          const prompt = nextForcePrompt(r, force);
-          if (prompt) {
-            if (!(await confirm(forcePromptConfirm(prompt, "edit")))) return;
-            force = withForce(force, prompt);
-            continue;
-          }
-          setError(r.error);
-          // Un rechazo por lock ("stale") deja el `updatedAt` viejo en pantalla:
-          // refrescamos para que el próximo intento use el valor actual.
-          // refresh-ok: el rechazo sale de `updateBooking` antes de cualquier `revalidatePath` (no hay RSC nuevo).
-          router.refresh();
-          return;
+        } catch (err) {
+          // CF5-ZF3 (ZB-14): el copy sale del núcleo del guardado (`classifyThrown`, el mismo de `useSaveAction`). Antes
+          // `thrownActionText` lo repetía con los mismos literales y, si cambiaba `SAVE_COPY`, Inicio quedaba distinto. Con
+          // el contexto de la red: un error redactado en modo lectura o en soporte dice lo que es, no el genérico.
+          const c = classifyThrown(err, {
+            redactedMessage: (e) => redactedMessageFor(netMode, window.location.pathname, e),
+          });
+          // `redirect()`/`notFound()` de Next (sesión vencida): no es un error de guardado, que lo maneje Next.
+          if (c.kind === "rethrow") throw err;
+          setError(c.message);
+        } finally {
+          inFlight.current = false;
+          setBusyStatus(null);
+          settle(null);
         }
-      } catch (err) {
-        // CF5-ZF3 (ZB-14): el copy sale del núcleo del guardado (`classifyThrown`, el mismo de `useSaveAction`). Antes
-        // `thrownActionText` lo repetía con los mismos literales y, si cambiaba `SAVE_COPY`, Inicio quedaba distinto. Con
-        // el contexto de la red: un error redactado en modo lectura o en soporte dice lo que es, no el genérico.
-        const c = classifyThrown(err, {
-          redactedMessage: (e) => redactedMessageFor(netMode, window.location.pathname, e),
-        });
-        // `redirect()`/`notFound()` de Next (sesión vencida): no es un error de guardado, que lo maneje Next.
-        if (c.kind === "rethrow") throw err;
-        setError(c.message);
-      } finally {
-        inFlight.current = false;
-        setBusyStatus(null);
-      }
+      });
     });
+    if (feeAsk) await setStatus(status, await askFee(feeAsk));
   };
 
   return (
@@ -156,14 +176,14 @@ export function QuickMenu({
                 busy={busyStatus === "COMPLETED"}
                 icon={<IconCheck size={12} stroke={3} />}
                 label="Marcar realizado"
-                onClick={() => setStatus("COMPLETED")}
+                onClick={() => void setStatus("COMPLETED")}
               />
               <MenuButton
                 disabled={pending || busyStatus !== null}
                 busy={busyStatus === "NO_SHOW"}
                 icon={<IconX size={12} style={{ color: "var(--danger-fg)" }} />}
                 label="Marcar ausente"
-                onClick={() => setStatus("NO_SHOW")}
+                onClick={() => void setStatus("NO_SHOW")}
               />
             </>
           )}

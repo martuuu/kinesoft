@@ -79,6 +79,7 @@ export default async function ConfiguracionPage({
     fichas,
     logo,
     portal,
+    bookingPolicy,
     onlinePayments,
     myMp,
     previewServicePriceCents,
@@ -158,6 +159,8 @@ export default async function ConfiguracionPage({
       logo={logo}
       // [PP-STAFF1]: «Portal del paciente» (plazos y aviso del mismo día), de la fila del Tenant del loader (0 sentencias).
       portal={portal}
+      // BC3 AUS-U3: cargo por ausencia y plazos/seña por profesional (General), +0 sentencias (viaja en la tx del loader).
+      bookingPolicy={bookingPolicy}
       // TP-3a: «Cobros online» y «Mi Mercado Pago» salen de la misma tx del loader (§25.11: sin tx nueva).
       onlinePayments={onlinePayments}
       previewServicePriceCents={previewServicePriceCents}

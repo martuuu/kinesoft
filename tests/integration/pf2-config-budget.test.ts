@@ -166,8 +166,9 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     // (M21) tampoco: columnas de la ficha propia y del select de Profesionales; la del consultorio, de la fila del Tenant.
     // [CT-L] +1 DECLARADA (42 → 43, 05-nov): la matrícula de la persona para «Mi agenda» (`ownLicenseInTx`, UserProfile;
     // ver la cabecera del loader). [CF4-PNU2] +1 DECLARADA (43 → 44, 09-nov): las prefs de avisos de la persona para la
-    // pestaña «Avisos» (`UserPreferences.notificationPrefs`; ver la cabecera del loader).
-    expect(m.statements).toBeLessThanOrEqual(44);
+    // pestaña «Avisos» (`UserPreferences.notificationPrefs`; ver la cabecera del loader). [AUS-U3] +1 DECLARADA (44 → 45,
+    // 14-nov, BC3 E15): plazos, seña y cargo por ausencia del consultorio y por profesional (`loadBookingPolicyConfigInTx`).
+    expect(m.statements).toBeLessThanOrEqual(45);
 
     asUser(T.userId);
     const [settings, insurers, services, team, pending, conditions, locations, summary, rooms, support] =
@@ -261,8 +262,9 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     const { result: r, m } = await load(adminUserId);
     console.info(`[PF2-d] /configuracion ADMIN: ${m.transactions} tx · ${m.statements} sentencias`);
     expect(m.transactions).toBeLessThanOrEqual(1);
-    // [CF-U4] Sin sentencias nuevas por las reglas de agenda (21 antes de CF-U4).
-    expect(m.statements).toBeLessThanOrEqual(21);
+    // [CF-U4] Sin sentencias nuevas por las reglas de agenda (21 antes de CF-U4). [AUS-U3] +1 DECLARADA (21 → 22, BC3
+    // E15): la sección «Cargo por ausencia» / «Por profesional» de General (`loadBookingPolicyConfigInTx`).
+    expect(m.statements).toBeLessThanOrEqual(22);
     expect(r.planUsage).toBeNull();
     expect(r.billingOverview).toBeNull();
     expect(r.catalog).toEqual([]);
@@ -277,8 +279,10 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     // [CF2-TL] 4 medidas antes de CF2 (02-nov, 3 app + 1 service) + 1 DECLARADA: la anticipación del consultorio para
     // «Usar la del consultorio (N)» de «Mi agenda» (sin `tenant.admin` no se lee la fila del Tenant; ver la cabecera
     // del loader). [CT-L] +1 DECLARADA (5 → 6, 05-nov): la matrícula de la persona para «Mi agenda». [CF4-PNU2] +1
-    // DECLARADA (6 → 7, 09-nov): las prefs de avisos de la persona para «Avisos».
-    expect(m.statements).toBeLessThanOrEqual(7);
+    // DECLARADA (6 → 7, 09-nov): las prefs de avisos de la persona para «Avisos». [AUS-U3] +1 DECLARADA (7 → 8, BC3 E15):
+    // sus plazos, seña y cargo en «Mi agenda» (`loadBookingPolicyConfigInTx` filtrada a él; la seña del consultorio viaja
+    // en la misma sentencia que la anticipación, LEFT JOIN, +0).
+    expect(m.statements).toBeLessThanOrEqual(8);
     expect(r.miAgenda?.practitionerId).toBeTruthy();
     expect(r.tenant).toBeNull();
     expect(r.team).toBeNull();

@@ -37,6 +37,8 @@ import { deskEntries, type DeskViewer } from "@/lib/reception-desk-state";
 import type { BookingDTO } from "@/components/agenda/agenda-utils";
 import { noteLocalReception } from "@/lib/arrival-local-notes";
 import type { SalaLive } from "./sala-live-types";
+import { receptionActionWithFee, useReceptionFeeAsk } from "@/components/agenda/reception/fee-due-chip";
+import { feeSuccessText } from "@/components/agenda/booking-drawer/fee-prompt-copy";
 
 /** Cada cuánto avanza el reloj de las esperas (§18.5: tictac de 30 s). */
 const CLOCK_TICK_MS = 30_000;
@@ -91,6 +93,9 @@ export type SalaLiveWithBoard = SalaLive & {
  * - **Foco**: después de una acción, el botón primario nuevo de esa card del Tablero (o la card): el botón
  *   clickeado suele desaparecer con el cambio de estado y el foco del teclado caía al `<body>`. En el escritorio
  *   no hay `.sala-card` y no hace nada: cada cara maneja su foco.
+ * - BC3 · AUS-U2 (C-AUS3): «Ausente» pasa por la pregunta del cargo (`receptionActionWithFee`, hook de AUS-U1): con una
+ *   multa aplicable el server devuelve `feePrompt` sin escribir, se pregunta DESPUÉS de que la llamada volvió (la fila
+ *   sigue en vuelo) y se reenvía con `{ fee }`. Cerrar el diálogo = «No cobrar» (D-AUS-9).
  */
 export function useSalaLive({
   dayKey: initialDayKey,
@@ -106,6 +111,10 @@ export function useSalaLive({
   onCommittedRef.current = onCommitted;
   const toastRef = useRef(toast);
   toastRef.current = toast;
+  // BC3 · AUS-U2: la pregunta del cargo, por ref (como el toast) para que `run` siga estable (las cards son `memo`).
+  const askFee = useReceptionFeeAsk();
+  const askFeeRef = useRef(askFee);
+  askFeeRef.current = askFee;
   const realtime = useRealtime();
 
   const [rows, setRows] = useState<BookingDTO[]>(() => initialRows.map(fromSalaWire));
@@ -282,9 +291,15 @@ export function useSalaLive({
         setSrAnnounce(`${shortPatientName(b)}: ${after ? stateTagText(after) : RECEPTION_ACTION_LABEL[action]}`);
       }
 
-      let res: Awaited<ReturnType<typeof markReceptionAction>>;
+      let res: Awaited<ReturnType<typeof markReceptionAction>> | { ok: false; error: string };
+      let fee: Parameters<typeof feeSuccessText>[0] = null;
       try {
-        res = await markReceptionAction(b.id, action, b.updatedAt);
+        const out = await receptionActionWithFee(
+          (extra) => markReceptionAction(b.id, action, b.updatedAt, extra),
+          (prompt) => askFeeRef.current(prompt)
+        );
+        res = out.res;
+        fee = out.fee ? { decision: out.fee } : null;
       } catch {
         res = { ok: false, error: "No pudimos guardar el cambio. Revisá la conexión y reintentá." };
       }
@@ -299,6 +314,8 @@ export function useSalaLive({
           setRows((prev) => prev.map((r) => (r.id === saved.id ? toSalaRow(saved) : r)));
           onCommittedRef.current?.(action, saved);
         }
+        const charged = feeSuccessText(fee);
+        if (charged) toastRef.current.success(`${shortPatientName(b)} · ausente`, { description: charged });
         setFocusReq((f) => ({ id: b.id, n: (f?.n ?? 0) + 1 }));
         return;
       }

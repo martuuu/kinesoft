@@ -191,7 +191,7 @@ describe.skipIf(!RUN)("[AUS-4B] la obra social: marca al pasarle el copago, conf
     }
   });
 
-  it.fails("[AUS-4B7] (d) «Pendiente de la OS» suma el copago que tomó la OS (`copagoInsurerCents`) al arancel", async () => {
+  it("[AUS-4B7] (d) «Pendiente de la OS» suma el copago que tomó la OS (`copagoInsurerCents`) al arancel", async () => {
     const w = await createEphemeralTenant(db);
     try {
       const insurerId = await addInsurer(db, w, { name: `OS ${uniqueSuffix()}`, copagoCents: COPAGO, fixedFeeCents: FEE });

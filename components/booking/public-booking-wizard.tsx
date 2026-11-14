@@ -64,6 +64,7 @@ import {
   servicesForPractitioner,
   windowNavAt,
   wizardOnlinePaymentFor,
+  wizardPolicyNoticeFor,
   insuredCoverageTextAfterContact,
   TURNERO_CONTACT_MISSING,
   type Attempt,
@@ -874,6 +875,10 @@ export function SummaryAside({
 }) {
   const when = slotISO ? formatWhenAR(slotISO) : null;
   const address = location ? formatLocationAddress(location) : "";
+  // BC3 C-AUS10: la política DEL PROFESIONAL elegido (plazos, seña y multa), con las líneas armadas en el server
+  // (`bookingPolicies`); con el servicio, las de ese servicio (la multa en % en pesos, §H-8). Sin servicio todavía no:
+  // la línea del cargo cambiaría al elegirlo.
+  const policyLines = practitioner && service ? wizardPolicyNoticeFor(clinic, practitioner.id, service.id) : [];
   // CF3 ZF3: `getInsuredContact` dijo que no para ESTE profesional (cambiar de profesional vuelve al texto con nombre).
   const [failedFor, setFailedFor] = useState<{ pid: string | null } | null>(null);
   const contactFailed = !!failedFor && failedFor.pid === (practitioner?.id ?? null);
@@ -942,6 +947,11 @@ export function SummaryAside({
           )}
           <p className={s.totalNote}>{checkout.note}</p>
           {cancellationNote && <p className={s.cancelNote}>{cancellationNote}</p>}
+          {policyLines.length > 0 && (
+            <p className={s.cancelNote} data-policy-notice="">
+              {policyLines.join("\n")}
+            </p>
+          )}
         </div>
         {/* PP (D-PP-4 / E4): WhatsApp y teléfono del consultorio para dudas antes de reservar, en todos los pasos. */}
         <ClinicContact

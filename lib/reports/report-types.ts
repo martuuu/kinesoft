@@ -211,9 +211,9 @@ export type ReportMoneyBlock = {
   /**
    * BC3 · Reportes+ (C-REP+ (a)): la plata de los cargos por ausencia del período, como DESGLOSE (ya está adentro de
    * las líneas: a mano en «Cobrado en el consultorio», MP en «Pagos online»; lo cubierto por la seña ya contó como seña).
-   * Opcional hasta que REP+S (W3) lo cargue; después siempre viene.
+   * Obligatorio desde el integrador W3 (REP+S lo carga siempre).
    */
-  fees?: ReportFeeMoney;
+  fees: ReportFeeMoney;
 };
 
 // (b) Turnos y ausentismo ─────────────────────────────────────────────────────
@@ -247,10 +247,10 @@ export type ReportBookingsPractitionerRow = {
   counts: ReportOutcomeCounts;
   absencePct: number | null;
   occupancyPct: number | null;
-  /** BC3 · Reportes+ (C-REP+ (b)): tardías del período de este profesional (opcional hasta REP+S, W3). */
-  lateCancels?: ReportLateCancelCounts;
-  /** BC3 · Reportes+: conteos de cargos del período (fila = `BookingFee.practitionerId`; opcional hasta REP+S, W3). */
-  fees?: ReportFeeCounts;
+  /** BC3 · Reportes+ (C-REP+ (b)): tardías del período de este profesional (0 si no hubo). */
+  lateCancels: ReportLateCancelCounts;
+  /** BC3 · Reportes+: conteos de cargos del período (fila = `BookingFee.practitionerId`; 0 si no hubo). */
+  fees: ReportFeeCounts;
 };
 
 export type ReportAbsenceRankingRow = {
@@ -277,9 +277,12 @@ export type ReportBookingsBlock = {
   absenceRanking: ReportAbsenceRankingRow[];
   series: ReportSeriesPoint[];
   granularity: ReportSeriesGranularity;
-  /** BC3 · Reportes+ (C-REP+ (b)): cancelaciones tardías + la leyenda «Se registran desde» (opcional hasta REP+S, W3). */
+  /**
+   * BC3 · Reportes+ (C-REP+ (b)): cancelaciones tardías + la leyenda «Se registran desde». Opcional SOLO porque el
+   * bloque vacío por alcance (`operations = none`) no las trae; con operaciones siempre vienen.
+   */
   lateCancels?: ReportLateCancels;
-  /** BC3 · Reportes+: cargos generados / cobrados / perdonados del período, solo conteos (opcional hasta REP+S, W3). */
+  /** BC3 · Reportes+: cargos generados / cobrados / perdonados del período, solo conteos (ausente solo con `operations = none`). */
   fees?: ReportFeeCounts;
 };
 
@@ -337,8 +340,8 @@ export type ReportInsurerPendingRow = {
    * cargado.
    */
   cents: number | null;
-  /** BC3 · 4B (C-4B/P4): Σ del copago que tomó la OS, ya incluido en `cents`; null sin montos (opcional hasta REP+S, W3). */
-  copagoInsurerCents?: number | null;
+  /** BC3 · 4B (C-4B/P4): Σ del copago que tomó la OS, ya incluido en `cents`; null sin montos. */
+  copagoInsurerCents: number | null;
 };
 
 export type ReportReceivablesBlock = {
@@ -348,8 +351,8 @@ export type ReportReceivablesBlock = {
   copagosTotal: { count: number; cents: number | null };
   insurer: ReportInsurerPendingRow[];
   insurerTotal: { sessions: number; cents: number | null };
-  /** BC3 · Reportes+ (C-REP+ (d)): cargos por ausencia pendientes por antigüedad (opcional hasta REP+S, W3). */
-  fees?: ReportFeePending;
+  /** BC3 · Reportes+ (C-REP+ (d)): cargos por ausencia pendientes por antigüedad (siempre viene). */
+  fees: ReportFeePending;
 };
 
 // ─── BC3 · Reportes+ (C-REP+, ADR-048): tardías y cargos por ausencia ────────

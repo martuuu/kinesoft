@@ -21,6 +21,9 @@
  *      contacto «Si te piden un turno antes» (D-CF2-9) y el WhatsApp para pacientes con obra social (D-CF3-5). Este
  *      último va DESPUÉS del contacto y no antes (el orden del brief) porque usa el MISMO número guardado ahí: prenderlo
  *      sin número es un error que el usuario no puede resolver sin bajar.
+ *   4b. BC3 AUS-U3 «Cancelaciones, seña y cargo por ausencia» (C-AUS1, decisión 33): sus plazos para cancelar y
+ *      reprogramar desde la app, su seña y su cargo por ausencia, cada uno con «Usar la del consultorio», más «Así lo ve
+ *      el paciente» (`PractitionerPolicySection`, chunk diferido). Solo si el loader manda `bookingPolicy`.
  *   5. «Avisos»: UNA línea con el link a Configuración › «Avisos» (CF4, D-CF4-5). El mail y la notificación de
  *      turnos online y «Este dispositivo» se mudaron a esa pestaña (`avisos-panel.tsx`), junto con los avisos nuevos.
  *   6. «Tu perfil» (al final desde CF4): «Tu foto» (CF3b PH-U1, M24, `PhotoSection`) y «Matrícula» de la PERSONA (CF3b
@@ -60,6 +63,7 @@ import { PhotoSection } from "./photo-section";
 import { USER_LICENSE_COPY as LICENSE_COPY } from "@/lib/user-license-logic";
 import {
   AVISOS_TAB_HREF,
+  BOOKING_POLICY_UI_COPY as POLICY_COPY,
   MI_AGENDA_COPY as COPY,
   PHOTO_COPY,
   insuredContactUiOf,
@@ -97,6 +101,11 @@ const ScheduleEditor = dynamic(() => import("./practitioners/schedule-editor").t
 const ExceptionsEditor = dynamic(() => import("./practitioners/exceptions-editor").then((m) => m.ExceptionsEditor), {
   loading: SectionSkeleton,
 });
+// BC3 AUS-U3: plazos, seña y cargo por ausencia propios.
+const PractitionerPolicySection = dynamic(
+  () => import("./practitioner-policy-editor").then((m) => m.PractitionerPolicySection),
+  { loading: SectionSkeleton }
+);
 
 const intro: React.CSSProperties = { fontSize: 13, color: "var(--navy-500)", margin: "6px 0 0", lineHeight: 1.45, maxWidth: 640 };
 const hintStyle: React.CSSProperties = { fontSize: 11.5, color: "var(--navy-500)", lineHeight: 1.4 };
@@ -166,7 +175,8 @@ export function MiAgendaPanel({
   const [leadDirty, setLeadDirty] = useState(false);
   const [contactDirty, setContactDirty] = useState(false);
   const [licenseDirty, setLicenseDirty] = useState(false);
-  const dirty = servicesDirty || leadDirty || contactDirty || licenseDirty;
+  const [policyDirty, setPolicyDirty] = useState(false);
+  const dirty = servicesDirty || leadDirty || contactDirty || licenseDirty || policyDirty;
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -242,6 +252,18 @@ export function MiAgendaPanel({
         </div>
         <InsuredContactSwitch data={data} readOnly={readOnly} />
       </Section>
+
+      {data.bookingPolicy && (
+        <Section id="cancelaciones" title={POLICY_COPY.sectionTitle} introText={POLICY_COPY.sectionIntroSelf}>
+          <PractitionerPolicySection
+            row={data.bookingPolicy.own}
+            clinic={data.bookingPolicy.clinic}
+            self
+            readOnly={readOnly}
+            onDirtyChange={setPolicyDirty}
+          />
+        </Section>
+      )}
 
       <AvisosLine onGoToAvisos={onGoToAvisos} />
 

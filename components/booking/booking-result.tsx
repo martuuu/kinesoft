@@ -411,6 +411,13 @@ export function BookingResult({
         )}
       </dl>
 
+      {/* BC3 C-AUS10: la política del profesional (plazos, seña y multa) que pidió `/ok` (`initial`: el poller no la
+          trae, así que no se toma de `status`). Solo con el turno en pie. */}
+      {DONE.has(effective) && initial.policyNotice && initial.policyNotice.length > 0 && (
+        <p className={s.note} data-policy-notice="" style={{ whiteSpace: "pre-line", textAlign: "left" }}>
+          {initial.policyNotice.join("\n")}
+        </p>
+      )}
       {DONE.has(effective) && <DoneActions status={status} outcome={outcome} />}
       {showVerify && !canRetry && <p className={s.verify}>{RESULT_SLOT_BLOCKED_COPY.verifyUnavailable}</p>}
       {canRetry && retry?.kind === "retry" && (

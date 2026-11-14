@@ -22,7 +22,7 @@ import { formatARS } from "@/lib/format";
 import { clinicBookingReschedule, clinicBookingWizard, clinicPayments } from "@/lib/portal-paths";
 import { PortalList, PortalListRow } from "@/components/portal/ui/list";
 import { BookingCancelAction, BookingPayAction } from "@/components/portal/clinic/booking-manage";
-import { BookingCalendar, ContactButtons, Note, Tag } from "@/components/portal/clinic/booking-blocks";
+import { BookingCalendar, ContactButtons, Note, PolicyNotice, Tag, showClinicContact } from "@/components/portal/clinic/booking-blocks";
 import { manageTexts } from "@/components/portal/clinic/booking-manage-texts";
 import { bookingDayLabel, bookingStatusTag, bookingTimeRange, bookingWhenLabel, untilLabel } from "@/components/portal/clinic/clinic-format";
 import { directionsHref } from "@/components/portal/clinic/clinic-contact-links";
@@ -160,7 +160,8 @@ export default async function ClinicBookingPage({ params }: { params: { slug: st
             texts={manageTexts(b.selfService.cancel, clinic.name)}
             cancel={b.selfService.cancel}
           />
-          {b.selfService.needsClinicContact ? <ContactButtons contact={b.clinicContact} /> : null}
+          {/* [AUS-UP] En modo `whatsapp` la isla ya trae el WhatsApp con el mensaje y el teléfono: sin los accesos genéricos repetidos. */}
+          {showClinicContact(b.selfService) ? <ContactButtons contact={b.clinicContact} /> : null}
         </div>
       ) : null}
 
@@ -169,6 +170,9 @@ export default async function ClinicBookingPage({ params }: { params: { slug: st
           {n.text}
         </Note>
       ))}
+
+      {/* [AUS-UP] C-AUS10: la política del profesional (sin la línea 0 de plazos, que ya dicen las notas). */}
+      {!cancelled ? <PolicyNotice lines={b.policyNotice} /> : null}
 
       {b.calendar ? (
         <BookingCalendar googleUrl={b.calendar.googleUrl} icsUrl={b.calendar.icsUrl} userAgent={userAgent()} />

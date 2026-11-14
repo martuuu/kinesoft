@@ -18,8 +18,14 @@
  *
  * Inline (sin Drawer), como «Reglas de la agenda»: tres `<select>` y un botón; `useSaveAction` con su key (`portal`),
  * «Guardado ✓» en el botón, sin toast. Dirty-guard del shell por `onDirtyChange` (CF-ZF4 · B18).
+ *
+ * BC3 AUS-U3 (C-AUS1, decisiones 15 y 33; D-AUS-15/22): con `bookingPolicy` (el loader lo manda con el mismo gate que
+ * esta tarjeta) se montan debajo, en un chunk diferido, «Cargo por ausencia» del consultorio (`AbsenceFeeCard`, nace
+ * apagado) y «Por profesional» (`PractitionerPoliciesCard`: plazos, seña y cargo de cada uno con «Usar la del
+ * consultorio»). Los plazos de ESTA tarjeta son los que hereda cada profesional sin override. El dirty-guard sube el OR.
  */
 import { useEffect, useId, useState } from "react";
+import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { SaveButton } from "@/components/ui/save-button";
@@ -41,12 +47,48 @@ import {
   type PortalSettingsView,
   type SelectOption,
 } from "@/lib/portal-settings-logic";
+import type { ConfiguracionBookingPolicyData } from "@/lib/configuracion-page-loader";
 import styles from "../configuracion.module.css";
+
+// BC3 AUS-U3: diferidos (el primer render de General no los necesita; opciones literales, el transform de Next lo pide).
+const AbsenceFeeCard = dynamic(() => import("./absence-fee-card").then((m) => m.AbsenceFeeCard));
+const PractitionerPoliciesCard = dynamic(() => import("./practitioner-policy-editor").then((m) => m.PractitionerPoliciesCard));
 
 /** Ancla de la tarjeta: el aviso de Inicio lleva a `/configuracion?tab=general#portal-paciente`. */
 export const PORTAL_SETTINGS_ANCHOR = "portal-paciente";
 
 export function PortalSettingsCard({
+  portal,
+  bookingPolicy = null,
+  readOnly = false,
+  onDirtyChange,
+}: {
+  portal: PortalSettingsView;
+  /** BC3 AUS-U3: plazos, seña y cargo por ausencia del consultorio y por profesional (null = sin esas tarjetas). */
+  bookingPolicy?: ConfiguracionBookingPolicyData | null;
+  /** Consultorio en solo lectura / soporte: se ve, no se guarda (las actions lo rechazan igual). */
+  readOnly?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  // BC3 AUS-U3: el dirty de esta tarjeta y el de las dos de abajo suben juntos (OR) al shell.
+  const [portalDirty, setPortalDirty] = useState(false);
+  const [feeDirty, setFeeDirty] = useState(false);
+  const [practitionersDirty, setPractitionersDirty] = useState(false);
+  const anyDirty = portalDirty || feeDirty || practitionersDirty;
+  useEffect(() => { onDirtyChange?.(anyDirty); }, [anyDirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+  if (!bookingPolicy) return <PortalWindowsCard portal={portal} onDirtyChange={setPortalDirty} />;
+  return (
+    <>
+      <PortalWindowsCard portal={portal} onDirtyChange={setPortalDirty} />
+      <AbsenceFeeCard clinic={bookingPolicy.clinic} readOnly={readOnly} onDirtyChange={setFeeDirty} />
+      <PractitionerPoliciesCard data={bookingPolicy} readOnly={readOnly} onDirtyChange={setPractitionersDirty} />
+    </>
+  );
+}
+
+/** La tarjeta «Portal del paciente» de siempre (plazos del consultorio y aviso del mismo día). */
+function PortalWindowsCard({
   portal,
   onDirtyChange,
 }: {

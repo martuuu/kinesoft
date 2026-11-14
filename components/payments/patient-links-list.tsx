@@ -25,6 +25,10 @@
  * `next/dynamic` (el mismo chunk que el drawer del turno y /cobros) y el reintegro es `use-refund-charge.tsx`. Después
  * de imputar o reintegrar se relee la lista o el comprobante y se avisa al caller (`onMoneyChanged`): los turnos del
  * paciente cambiaron en el server (pagado, por cobrar, seña).
+ *
+ * BC3 (AUS-U4): el link de un cargo por ausencia sale con su rótulo «Cargo por ausencia» (`isFeeLink`), sin «Imputar»
+ * (el server no lo ofrece: `imputationBlocker` `fee-link`); «Reenviar link» de un vencido va por la sección del cargo del
+ * drawer (D-AUS-16), que crea uno nuevo.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
@@ -107,6 +111,18 @@ export function rowReceiptWanted(b: {
   if (b.paymentStatus === "REFUNDED") return true;
   return b.paymentStatus === "PAID" && b.copagoPaymentMethod === "MERCADO_PAGO" && b.copagoCollectedById === null;
 }
+
+/**
+ * BC3 (C-AUS8, AUS-U4): ¿es el link de un cargo por ausencia? Lo dice `source === "fee"` de `chargeViewOf` (handoff
+ * «AUS-MP → AUS-U4 / integrador»: `ChargeSource` suma `"fee"` en `lib/cobros-view.ts`). Comparado como texto para que
+ * compile antes y después de ese cambio: sin él, ningún link se marca y todo se ve como hoy.
+ */
+export function isFeeLink(c: Pick<OnlineChargeView, "source">): boolean {
+  return (c.source as string | undefined) === "fee";
+}
+
+/** Rótulo del link de un cargo en la lista (el concepto del server ya dice de qué turno es, sin PHI). */
+export const FEE_LINK_TAG = "Cargo por ausencia";
 
 /** Los links del paciente (el cobro del turnero vive en su turno). */
 export function linkRowsOf(charges: readonly OnlineChargeView[]): OnlineChargeView[] {
@@ -421,6 +437,11 @@ export function PatientLinksBody({ rows, loading, error, canCreate, busyId, onNe
                     <span style={{ fontSize: 11, fontWeight: 700, color: c.status === "PAID" ? "var(--success-fg)" : "var(--navy-500)" }}>
                       {c.statusLabel}
                     </span>
+                    {isFeeLink(c) && (
+                      <span data-fee-link="" style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 8px", borderRadius: 999, background: "rgba(15,30,51,0.06)", color: "var(--navy-700)" }}>
+                        {FEE_LINK_TAG}
+                      </span>
+                    )}
                   </span>
                   <span style={{ fontSize: 12, color: "var(--navy-500)", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {[c.concept, when, c.practitionerName].filter(Boolean).join(" · ")}

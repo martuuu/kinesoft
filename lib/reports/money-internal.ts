@@ -37,9 +37,13 @@ import "server-only";
  *     de un colega nunca sale del server (`[REP-P3]`).
  *   - `none` (Secretaria, soporte, caps vacías): `null` sin abrir transacción.
  *
+ * BC3 · Reportes+ (C-REP+ (a), +0): la sentencia de señas lleva además UNA columna `json` con la plata de los cargos por
+ * ausencia del período (`reportFeeMoneyJsonSql`, fila `BookingFee.practitionerId`, sin archivados) → `fees`: generados,
+ * cobrados a mano / por MP / con la seña, perdonados. Es un desglose de lo que ya está en las líneas (no se suma).
+ *
  * Presupuesto (C-REP7): UNA `runWithRls` con 4 sentencias (`SET LOCAL statement_timeout = '5s'` + ledger del período +
- * grupos del anterior + señas). Un timeout o un error rompen SOLO este bloque (`{ ok: false }`); el log lleva ids y el
- * nombre del error, nunca plata ni pacientes. Sin `unstable_cache` (el Inicio cachea su widget; acá el período es
+ * grupos del anterior + señas con la columna de cargos). Un timeout o un error rompen SOLO este bloque (`{ ok: false }`);
+ * el log lleva ids y el nombre del error, nunca plata ni pacientes. Sin `unstable_cache` (el Inicio cachea su widget; acá el período es
  * libre y el Excel tiene que decir lo mismo que la página).
  */
 import { Prisma } from "@prisma/client";
@@ -50,9 +54,11 @@ import { methodBreakdown, projectCajaForScope, settleRevenueShares } from "@/lib
 import type { CajaRosterEntry, CajaScope, CollectedGroup } from "@/lib/caja-types";
 import { onlineChargeRowSql } from "@/lib/caja-collected-sql";
 import { effectiveKindSql } from "@/lib/online-charge-effective-sql";
-import { compareValues, projectRowsForScope, reportSeriesKeys, seriesGranularity, sumBy } from "@/lib/reports/report-logic";
+import { compareValues, feeMoneyFromJson, projectRowsForScope, reportSeriesKeys, seriesGranularity, sumBy } from "@/lib/reports/report-logic";
+import { reportFeeMoneyJsonSql } from "@/lib/reports/report-fees-sql";
 import type {
   ReportBlockResult,
+  ReportFeeMoney,
   ReportMoneyBlock,
   ReportMoneyPractitionerRow,
   ReportPeriod,
@@ -89,20 +95,24 @@ async function onlineDepositsCentsInTx(
   tenantId: string,
   range: { start: Date; end: Date },
   visibleId: string | null,
-): Promise<number> {
+): Promise<{ depositsCents: number; fees: ReportFeeMoney }> {
   const $t = tenantId;
   const $me = visibleId;
   const S = Prisma.sql`(${range.start.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
   const E = Prisma.sql`(${range.end.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
-  const [row] = await tx.$queryRaw<{ cents: bigint | number | null }[]>`
-    SELECT COALESCE(sum(c."amountCents") FILTER (WHERE ${effectiveKindSql("c", "DEPOSIT")}), 0)::bigint AS "cents"
+  // BC3 · Reportes+ (C-REP+ (a), +0): la plata de los cargos del período va como UNA columna más de esta sentencia
+  // (subconsulta escalar `json`, siempre una fila). Es un DESGLOSE: no se suma a las líneas (ver `reportMoneyInTx`).
+  const fees = reportFeeMoneyJsonSql({ tenantId: $t, start: range.start, end: range.end, practitionerId: $me });
+  const [row] = await tx.$queryRaw<{ cents: bigint | number | null; fees: unknown }[]>`
+    SELECT COALESCE(sum(c."amountCents") FILTER (WHERE ${effectiveKindSql("c", "DEPOSIT")}), 0)::bigint AS "cents",
+           ${fees} AS "fees"
       FROM "OnlineCharge" c
       JOIN "MpAccount" ma ON ma."id" = c."mpAccountId" AND ma."tenantId" = c."tenantId"
      WHERE c."tenantId" = ${$t} AND c."status" = 'PAID' AND c."approvedAt" >= ${S} AND c."approvedAt" < ${E}
        AND c."amountCents" > 0 AND ${reportActivePatientSql(Prisma.raw(`c."patientId"`), $t)}
        AND (${$me}::text IS NULL OR ${onlineChargeRowSql("c", "ma")} = ${$me})`;
   // `bigint` para no desbordar en un año de un consultorio grande; a `number` acá (como Caja).
-  return Number(row?.cents ?? 0);
+  return { depositsCents: Number(row?.cents ?? 0), fees: feeMoneyFromJson(row?.fees) };
 }
 
 /** Serie del período: Σ de los grupos por día AR (≤ 62 días) o por mes, con 0 donde no hubo cobros. */
@@ -134,7 +144,7 @@ export async function reportMoneyInTx(tx: DbClient, req: ReportMoneyRequest): Pr
   const { groups, plan } = await reportCollectedLedgerInTx(tx, tenantId, period, { includeInsurer: true, practitionerId: ownId });
   // Del anterior solo el total: con `visibleId` la SQL ya se acota (lo suyo + quien le destina) y se filtra a lo suyo.
   const previousGroups = await reportCollectedGroupsInTx(tx, tenantId, period.previous, { includeInsurer: true, practitionerId: visibleId });
-  const depositsCents = await onlineDepositsCentsInTx(tx, tenantId, period, visibleId);
+  const { depositsCents, fees } = await onlineDepositsCentsInTx(tx, tenantId, period, visibleId);
 
   // Líneas, medios y serie: SOLO los grupos cuyo bruto puede ver el alcance (en `own` la SQL trae también los de quien
   // le destina: nunca se suman acá).
@@ -176,6 +186,10 @@ export async function reportMoneyInTx(tx: DbClient, req: ReportMoneyRequest): Pr
     byPractitioner,
     series: moneySeries(visible, period),
     granularity: seriesGranularity(period),
+    // C-REP+ (a): desglose de los cargos de la fila visible (`visibleId`): lo cobrado a mano ya está en «Cobrado en el
+    // consultorio» (rama manual de Caja, C-AUS5), lo de MP en «Pagos online» y lo cubierto por la seña ya contó como
+    // seña. Nunca se suma a `lines` ni a `total` (paridad C-REP2: Σ (a) = Caja = Ingresos).
+    fees,
   };
 }
 

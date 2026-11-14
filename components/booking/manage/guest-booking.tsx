@@ -12,6 +12,9 @@
  * `ks_bm` de ESTE turno, que viaja sola porque las actions se postean a `/booking/<id>/…`):
  *   - «Cambiar día y horario» solo con `reschedule.kind === "allowed"` → `/booking/<id>/reprogramar`;
  *   - «Cancelar turno» (refund con el monto EXACTO, R5; cancel) o «Avisar que no puedo ir»; `contact` → WhatsApp/Llamar;
+ *   - BC3 C-AUS4, tarde (plazo del profesional): `forfeit` → «Cancelar igual» con la pérdida del server; `whatsapp` → el
+ *     mensaje armado con el WhatsApp y el teléfono, sin botón (y sin repetir los accesos genéricos); C-AUS10: el aviso
+ *     de la política del profesional (`policyNotice`);
  *   - «Pagar» con las opciones del server (C-PP-M1; para el invitado nunca «pagalo desde el plan», B4).
  * Un rechazo `notAllowed` (cookie vieja) recarga la página, que cae en «Este link ya no sirve».
  *
@@ -27,7 +30,7 @@ import { bookingReschedule, clinicBookingWizard, portalSignIn } from "@/lib/port
 import { PortalList, PortalListRow } from "@/components/portal/ui/list";
 import { BookingCancelAction, BookingPayAction } from "@/components/portal/clinic/booking-manage";
 import { manageTexts } from "@/components/portal/clinic/booking-manage-texts";
-import { BookingCalendar, ContactButtons, Note, Tag } from "@/components/portal/clinic/booking-blocks";
+import { BookingCalendar, ContactButtons, Note, PolicyNotice, Tag, showClinicContact } from "@/components/portal/clinic/booking-blocks";
 import { bookingDayLabel, bookingStatusTag, bookingTimeRange, bookingWhenLabel, untilLabel } from "@/components/portal/clinic/clinic-format";
 import { directionsHref } from "@/components/portal/clinic/clinic-contact-links";
 import { DETAIL_COPY } from "@/components/portal/clinic/clinic-copy";
@@ -159,7 +162,7 @@ export function GuestBookingView({
             texts={manageTexts(b.selfService.cancel, clinic.name)}
             cancel={b.selfService.cancel}
           />
-          {b.selfService.needsClinicContact ? <ContactButtons contact={b.clinicContact} /> : null}
+          {showClinicContact(b.selfService) ? <ContactButtons contact={b.clinicContact} /> : null}
         </div>
       ) : null}
 
@@ -168,6 +171,9 @@ export function GuestBookingView({
           {n.text}
         </Note>
       ))}
+
+      {/* BC3 C-AUS10: la política del profesional de ESTE turno (null si no está activo y futuro). */}
+      {!cancelled ? <PolicyNotice lines={b.policyNotice} /> : null}
 
       {b.calendar ? <BookingCalendar googleUrl={b.calendar.googleUrl} icsUrl={b.calendar.icsUrl} userAgent={userAgent} /> : null}
 

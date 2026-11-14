@@ -51,6 +51,13 @@ vi.mock("@/lib/practitioner-self-settings", () => ({
   setPractitionerPublicLead: async () => ({ ok: true, data: { publicMinLeadMinutes: null } }),
   hidePractitionerLeadContact: async () => ({ ok: true, data: { show: false } }),
 }));
+// BC3 AUS-U3 (W3-REV): «Mi agenda» monta la sección «Cancelaciones, seña y cargo por ausencia», que importa estas dos
+// server actions ("use server", con `lib/session`). Es red: se mockea.
+vi.mock("@/lib/practitioner-booking-policy", () => ({ setPractitionerBookingPolicy: async () => ({ ok: true, data: undefined }) }));
+vi.mock("@/lib/absence-fee-rules", () => ({
+  setAbsenceFeeRule: async () => ({ ok: true, data: undefined }),
+  inheritAbsenceFeeRule: async () => ({ ok: true, data: undefined }),
+}));
 vi.mock("@/lib/locations", () => ({ listLocations: async () => [] }));
 vi.mock("@/lib/rooms", () => ({ listRooms: async () => [] }));
 vi.mock("@/lib/web-push-actions", () => ({

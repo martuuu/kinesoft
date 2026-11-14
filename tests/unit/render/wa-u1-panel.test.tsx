@@ -541,5 +541,7 @@ describe("[WA-U1] loader: dato de la pestaña sin queries", () => {
     });
     expect(whatsappTabFor({ support: undefined } as never, caps("tenant.sensitive"))?.canManage).toBe(false);
     expect(whatsappTabFor({ support: { sessionId: "s" } } as never, caps("tenant.sensitive", "account.owner"))?.canManage).toBe(false);
-  });
+    // W3-REV: el `import()` del loader (con BC3 suma la lectura de la regla por profesional) tarda ~1 s solo y pasa los
+    // 5 s por defecto con la suite entera en paralelo. Es el costo de cargar el módulo, no del test.
+  }, 20_000);
 });

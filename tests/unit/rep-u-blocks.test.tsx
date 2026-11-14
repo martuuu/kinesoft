@@ -15,7 +15,7 @@ import {
 import { MoneySlot, ReceivablesSlot } from "@/components/reportes/report-slots";
 import { ReportFilterBar } from "@/components/reportes/report-filter-bar";
 import { reportJumpOptions } from "@/components/reportes/report-view-logic";
-import { compareValues, emptyOutcomeCounts } from "@/lib/reports/report-logic";
+import { compareValues, emptyFeeCounts, emptyLateCancelCounts, emptyOutcomeCounts } from "@/lib/reports/report-logic";
 import type {
   ReportBookingsBlock,
   ReportMoneyBlock,
@@ -35,6 +35,12 @@ import type {
  */
 const VS = "vs. octubre 2026";
 
+// BC3 (integrador W3, punto 6 de REP+S): los campos de Reportes+ son obligatorios en el tipo; en estos fixtures de BC1
+// van en cero (sin cargos ni tardías), que es lo que los bloques ocultan (REP+U-H5): lo que afirman los tests no cambia.
+const zeroFee = { count: 0, cents: 0 };
+const noFeeMoney = { generated: zeroFee, collectedManual: zeroFee, collectedOnline: zeroFee, collectedDeposit: zeroFee, waived: zeroFee };
+const noPlus = () => ({ lateCancels: emptyLateCancelCounts(), fees: emptyFeeCounts() });
+
 const money = (over: Partial<ReportMoneyBlock> = {}): ReportMoneyBlock => ({
   scope: "tenant",
   lines: { onlineDeposits: 1_000_00, onlinePayments: 2_000_00, inClinic: 5_000_00, insurer: 2_000_00 },
@@ -43,6 +49,7 @@ const money = (over: Partial<ReportMoneyBlock> = {}): ReportMoneyBlock => ({
     { method: "CASH", cents: 3_000_00, count: 4 },
     { method: "TRANSFER", cents: 2_000_00, count: 2 },
   ],
+  fees: noFeeMoney,
   byPractitioner: [
     {
       practitionerId: "p1",
@@ -87,8 +94,8 @@ const bookings = (over: Partial<ReportBookingsBlock> = {}): ReportBookingsBlock 
     { dow: 3, counts: counts(8, 1), occupancyPct: null },
   ],
   byPractitioner: [
-    { practitionerId: "p1", practitionerName: "Ana Pérez", counts: counts(25, 4), absencePct: 14, occupancyPct: 71 },
-    { practitionerId: "p2", practitionerName: "Bruno Gómez", counts: counts(15, 2), absencePct: 12, occupancyPct: 55 },
+    { practitionerId: "p1", practitionerName: "Ana Pérez", counts: counts(25, 4), absencePct: 14, occupancyPct: 71, ...noPlus() },
+    { practitionerId: "p2", practitionerName: "Bruno Gómez", counts: counts(15, 2), absencePct: 12, occupancyPct: 55, ...noPlus() },
   ],
   mine: null,
   absenceRanking: [{ patientId: "pat1", patientShortName: "Laura M.", missed: 3, attended: 7 }],
@@ -126,10 +133,11 @@ const receivables = (amounts: boolean): ReportReceivablesBlock => ({
   ],
   copagosTotal: { count: 5, cents: amounts ? 10_000_00 : null },
   insurer: [
-    { insurerId: "os1", insurerName: "OSDE", monthKey: "2026-10", sessions: 12, cents: amounts ? 36_000_00 : null },
-    { insurerId: "os2", insurerName: "IOMA", monthKey: "2026-10", sessions: 3, cents: null },
+    { insurerId: "os1", insurerName: "OSDE", monthKey: "2026-10", sessions: 12, cents: amounts ? 36_000_00 : null, copagoInsurerCents: amounts ? 0 : null },
+    { insurerId: "os2", insurerName: "IOMA", monthKey: "2026-10", sessions: 3, cents: null, copagoInsurerCents: amounts ? 0 : null },
   ],
   insurerTotal: { sessions: 15, cents: amounts ? 36_000_00 : null },
+  fees: { rows: [], total: { count: 0, cents: amounts ? 0 : null } },
 });
 
 const html = (el: JSX.Element) => renderToStaticMarkup(el);
@@ -213,7 +221,7 @@ describe("[REP-U3] (b) Turnos y ausentismo", () => {
   });
 
   it("[REP-U3b] «Consultorio» del Profesional: sin filas de colegas, con «Tus turnos»", () => {
-    const mine = { practitionerId: "p1", practitionerName: "Ana Pérez", counts: counts(25, 4), absencePct: 14, occupancyPct: 71 };
+    const mine = { practitionerId: "p1", practitionerName: "Ana Pérez", counts: counts(25, 4), absencePct: 14, occupancyPct: 71, ...noPlus() };
     const data = bookings({ byPractitioner: [], mine, absenceRanking: [] });
     const t = text(html(<BookingsBlockView data={data} level={3} vs={VS} clinic />));
     expect(t).toContain("Todo el consultorio.");

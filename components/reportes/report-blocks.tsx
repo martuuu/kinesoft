@@ -10,6 +10,9 @@ import { sharesOf, sumBy } from "@/lib/reports/report-logic";
 import {
   REPORT_AGING_LABELS,
   REPORT_BLOCK_TITLES,
+  REPORT_FEE_COLLECTED_LABELS,
+  REPORT_FEE_PENDING_LABEL,
+  REPORT_LATE_CANCELS_LABEL,
   REPORT_MONEY_LINES,
   REPORT_MONEY_ARCHIVED_NOTE,
   REPORT_MONEY_LINE_LABELS,
@@ -17,6 +20,9 @@ import {
   type ReportBlock,
   type ReportBookingsBlock,
   type ReportBookingsPractitionerRow,
+  type ReportFeeMoney,
+  type ReportFeePending,
+  type ReportLateCancelCoverage,
   type ReportMoneyBlock,
   type ReportPatientsBlock,
   type ReportReceivablesBlock,
@@ -25,8 +31,13 @@ import {
 } from "@/lib/reports/report-types";
 import {
   REPORTS_COPY,
+  REPORTS_PLUS_COPY,
   barHeights,
   deltaView,
+  feeCountsSentence,
+  feesLabel,
+  lateCancelsLabel,
+  lateCancelsView,
   formatCount,
   formatDayKey,
   formatMonthKey,
@@ -349,6 +360,8 @@ export function MoneyBlockView({ data, level, vs }: { data: ReportMoneyBlock } &
         </>
       )}
 
+      {data.fees ? <FeeMoneySub fees={data.fees} level={level} /> : null}
+
       {own && mine && (mine.givenCents > 0 || mine.receivedCents > 0) ? (
         <Sub level={level} title="Reparto">
           <dl className={styles.tiles}>
@@ -362,6 +375,36 @@ export function MoneyBlockView({ data, level, vs }: { data: ReportMoneyBlock } &
 
       {!own && data.byPractitioner.length > 0 ? <MoneyTable rows={data.byPractitioner} level={level} /> : null}
     </BlockShell>
+  );
+}
+
+/**
+ * BC3 · REP+U (C-REP+ (a)): los cargos por ausencia del período en plata, como DESGLOSE. Lo cobrado ya está adentro de las
+ * líneas (a mano y Mercado Pago) y lo descontado de la seña ya contó como seña: no se suma a ningún total. Solo llega a
+ * quien ve plata (el bloque (a) no existe para la Secretaria, C-REP1) y, para el Profesional, ya viene con lo suyo.
+ */
+function FeeMoneySub({ fees, level }: { fees: ReportFeeMoney; level: HeadingLevel }) {
+  const collected = [fees.collectedManual, fees.collectedOnline, fees.collectedDeposit];
+  const collectedCents = sumBy(collected, (e) => e.cents);
+  const collectedCount = sumBy(collected, (e) => e.count);
+  if (fees.generated.count + collectedCount + fees.waived.count === 0) return null;
+  const parts = (["collectedManual", "collectedOnline", "collectedDeposit"] as const).filter((k) => fees[k].count > 0);
+  return (
+    <Sub level={level} title={REPORTS_PLUS_COPY.feesTitle} hint={REPORTS_PLUS_COPY.feesMoneyHint}>
+      <dl className={styles.tiles}>
+        <Tile label="Generados" value={formatARS(fees.generated.cents)} hint={feesLabel(fees.generated.count)} />
+        <Tile
+          label="Cobrados"
+          value={formatARS(collectedCents)}
+          hint={
+            collectedCount > 0
+              ? parts.map((k) => `${REPORT_FEE_COLLECTED_LABELS[k]} ${formatARS(fees[k].cents)}`).join(" · ")
+              : feesLabel(0)
+          }
+        />
+        <Tile label="Perdonados" value={formatARS(fees.waived.cents)} hint={feesLabel(fees.waived.count)} />
+      </dl>
+    </Sub>
   );
 }
 
@@ -439,6 +482,10 @@ export function BookingsBlockView({
   const t = data.totals;
   const p = data.previousTotals;
   const any = t.done + t.missed + t.upcoming + t.cancelled > 0;
+  const lateView = data.lateCancels ? lateCancelsView(data.lateCancels, vs) : null;
+  // C-REP+: el Profesional ve SOLO sus cargos (los de `mine`), nunca los del consultorio; el equipo, los del bloque.
+  const feeSentence = clinic ? null : data.fees ? feeCountsSentence(data.fees) : null;
+  const mineExtra = data.mine ? mineReportPlusSentence(data.mine, data.lateCancels?.coverage ?? null) : null;
   return (
     <BlockShell block="bookings" level={level} hint={clinic ? "Todo el consultorio." : undefined}>
       <dl className={styles.tiles}>
@@ -467,6 +514,15 @@ export function BookingsBlockView({
           hint={data.occupancyPct == null ? "Sin horarios de atención cargados." : "Tiempo con turnos sobre el horario de atención."}
         />
         <Tile label="Cancelados" value={formatCount(t.cancelled)} />
+        {lateView ? (
+          <Tile
+            label={REPORT_LATE_CANCELS_LABEL}
+            value={lateView.value}
+            hint={[lateView.split, lateView.since].filter(Boolean).join(". ") || REPORTS_PLUS_COPY.lateHint}
+            delta={lateView.delta}
+            vs={vs}
+          />
+        ) : null}
         {t.upcoming > 0 ? <Tile label="Por venir" value={formatCount(t.upcoming)} /> : null}
       </dl>
 
@@ -475,6 +531,13 @@ export function BookingsBlockView({
           <p className={styles.mine}>
             {mineSentence(data.mine)}
           </p>
+          {mineExtra ? <p className={styles.mine}>{mineExtra}</p> : null}
+        </Sub>
+      ) : null}
+
+      {feeSentence ? (
+        <Sub level={level} title={REPORTS_PLUS_COPY.feesTitle} hint={REPORTS_PLUS_COPY.feesCountsHint}>
+          <p className={styles.mine}>{feeSentence}</p>
         </Sub>
       ) : null}
 
@@ -496,7 +559,9 @@ export function BookingsBlockView({
         </div>
       )}
 
-      {data.byPractitioner.length > 0 ? <BookingsByPractitioner rows={data.byPractitioner} level={level} /> : null}
+      {data.byPractitioner.length > 0 ? (
+        <BookingsByPractitioner rows={data.byPractitioner} level={level} lateCoverage={data.lateCancels?.coverage ?? null} />
+      ) : null}
 
       {data.absenceRanking.length > 0 ? (
         <Sub
@@ -528,6 +593,21 @@ export function mineSentence(r: Pick<ReportBookingsPractitionerRow, "counts" | "
   if (r.absencePct != null) parts.push(`${r.absencePct}% de ausentismo`);
   if (r.occupancyPct != null) parts.push(`${r.occupancyPct}% de ocupación`);
   return parts.join(" · ");
+}
+
+/**
+ * BC3 · REP+U: la segunda línea de «Tus turnos» del Profesional: sus tardías (si hay rastro en el período) y SUS cargos
+ * («4 cancelaciones tardías · Cargos: 2 generados · 1 cobrado»). null si no hay nada que decir.
+ */
+export function mineReportPlusSentence(
+  r: Pick<ReportBookingsPractitionerRow, "lateCancels" | "fees">,
+  coverage: ReportLateCancelCoverage | null
+): string | null {
+  const parts: string[] = [];
+  if (r.lateCancels && coverage && coverage !== "none") parts.push(lateCancelsLabel(r.lateCancels.total));
+  const fees = r.fees ? feeCountsSentence(r.fees) : null;
+  if (fees) parts.push(`Cargos por ausencia: ${fees}`);
+  return parts.length ? parts.join(" · ") : null;
 }
 
 function WeekdayTable({ rows, level }: { rows: ReportBookingsBlock["byWeekday"]; level: HeadingLevel }) {
@@ -571,7 +651,16 @@ function WeekdayTable({ rows, level }: { rows: ReportBookingsBlock["byWeekday"];
   );
 }
 
-function BookingsByPractitioner({ rows, level }: { rows: ReportBookingsBlock["byPractitioner"]; level: HeadingLevel }) {
+function BookingsByPractitioner({
+  rows,
+  level,
+  lateCoverage,
+}: {
+  rows: ReportBookingsBlock["byPractitioner"];
+  level: HeadingLevel;
+  /** null = DTO sin tardías: sin columna. `none` = sin rastro en el período: «—». */
+  lateCoverage: ReportLateCancelCoverage | null;
+}) {
   return (
     <Sub level={level} title="Por profesional">
       <div className={cn(styles.tableWrap, styles.wrapStack)}>
@@ -585,6 +674,7 @@ function BookingsByPractitioner({ rows, level }: { rows: ReportBookingsBlock["by
               <th scope="col" className={styles.num}>Ausentismo</th>
               <th scope="col" className={styles.num}>Ocupación</th>
               <th scope="col" className={styles.num}>Cancelados</th>
+              {lateCoverage ? <th scope="col" className={styles.num}>Tardías</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -596,6 +686,11 @@ function BookingsByPractitioner({ rows, level }: { rows: ReportBookingsBlock["by
                 <td className={styles.num} data-label="Ausentismo">{formatPct(r.absencePct)}</td>
                 <td className={styles.num} data-label="Ocupación">{formatPct(r.occupancyPct)}</td>
                 <td className={styles.num} data-label="Cancelados">{formatCount(r.counts.cancelled)}</td>
+                {lateCoverage ? (
+                  <td className={styles.num} data-label="Tardías">
+                    {lateCoverage === "none" ? "—" : formatCount(r.lateCancels?.total ?? 0)}
+                  </td>
+                ) : null}
               </tr>
             ))}
           </tbody>
@@ -728,6 +823,8 @@ export function ReceivablesBlockView({ data, level }: { data: ReportReceivablesB
     share: max ? Math.round((weights[i] / max) * 100) : 0,
   }));
   const hint = amounts ? REPORTS_COPY.receivablesNow : `${REPORTS_COPY.receivablesNow} ${REPORTS_COPY.noAmounts}`;
+  // 4B (C-4B/P4): el copago que tomó la OS ya está adentro de `cents`; solo se aclara cuánto es (y solo con montos).
+  const insurerCopago = amounts ? sumBy(data.insurer, (r) => r.copagoInsurerCents ?? 0) : 0;
   return (
     <BlockShell block="receivables" level={level} hint={hint}>
       <div className={styles.split}>
@@ -754,6 +851,7 @@ export function ReceivablesBlockView({ data, level }: { data: ReportReceivablesB
             </span>
             {amounts ? <span className={styles.tileHint}>en {formatCount(data.insurerTotal.sessions)} sesiones</span> : null}
           </div>
+          {insurerCopago > 0 ? <p className={styles.subHint}>{insurerCopagoNote(insurerCopago)}</p> : null}
           {data.insurer.length === 0 ? (
             <p className={styles.empty}>No hay sesiones de obra social sin liquidar.</p>
           ) : (
@@ -778,6 +876,9 @@ export function ReceivablesBlockView({ data, level }: { data: ReportReceivablesB
                       {amounts ? (
                         <td className={styles.num} data-label="A liquidar" data-zero={r.cents == null ? "" : undefined}>
                           {r.cents == null ? "Sin arancel" : formatARS(r.cents)}
+                          {r.cents != null && (r.copagoInsurerCents ?? 0) > 0 ? (
+                            <span className={cn(styles.hbarMeta, styles.block1)}>{insurerCopagoNote(r.copagoInsurerCents ?? 0)}</span>
+                          ) : null}
                         </td>
                       ) : null}
                     </tr>
@@ -788,6 +889,35 @@ export function ReceivablesBlockView({ data, level }: { data: ReportReceivablesB
           )}
         </Sub>
       </div>
+
+      {data.fees && data.fees.total.count > 0 ? <FeePendingSub fees={data.fees} amounts={amounts} level={level} /> : null}
     </BlockShell>
+  );
+}
+
+const insurerCopagoNote = (cents: number) => `Incluye ${formatARS(cents)} de copagos a cargo de la obra social.`;
+
+/** BC3 · REP+U (C-REP+ (d)): cargos por ausencia pendientes, en los mismos 4 tramos que los copagos. */
+function FeePendingSub({ fees, amounts, level }: { fees: ReportFeePending; amounts: boolean; level: HeadingLevel }) {
+  const withCents = amounts && fees.total.cents != null;
+  const weights = fees.rows.map((r) => (withCents ? (r.cents ?? 0) : r.count));
+  const max = Math.max(0, ...weights);
+  const rows: HBarRow[] = fees.rows
+    .filter((r) => r.count > 0)
+    .map((r) => ({
+      key: r.bucket,
+      name: REPORT_AGING_LABELS[r.bucket],
+      value: withCents && r.cents != null ? formatARS(r.cents) : feesLabel(r.count),
+      meta: withCents && r.cents != null ? feesLabel(r.count) : undefined,
+      share: max ? Math.round(((withCents ? (r.cents ?? 0) : r.count) / max) * 100) : 0,
+    }));
+  return (
+    <Sub level={level} title={REPORT_FEE_PENDING_LABEL} hint={REPORTS_PLUS_COPY.feesPendingHint}>
+      <div className={styles.hero}>
+        <span className={styles.heroValue}>{withCents ? formatARS(fees.total.cents ?? 0) : feesLabel(fees.total.count)}</span>
+        {withCents ? <span className={styles.tileHint}>en {feesLabel(fees.total.count)}</span> : null}
+      </div>
+      <HBars rows={rows} variant="warn" label={`${REPORT_FEE_PENDING_LABEL} por antigüedad`} />
+    </Sub>
   );
 }

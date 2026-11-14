@@ -21,6 +21,7 @@ import {
   type CopagoPayerFacts,
 } from "@/lib/booking-insurer-defer-logic";
 import type { CopagoPayerInput } from "@/lib/booking-insurer-defer-types";
+import { INSURER_AMOUNT_REQUIRED_ERROR } from "@/lib/bookings-types";
 import { pathHintText } from "@/lib/path-hints";
 
 /** Lo que la fila de la agenda / sala / Recepción (`BookingDTO`, o el `DrawerBooking` que la agenda le pasa) trae. */
@@ -208,4 +209,27 @@ export function payerBlockParts(block: CopagoPayerFixBlock): { before: string; a
   const i = text.lastIndexOf(where);
   if (i < 0) return { before: text, after: "", linked: false };
   return { before: text.slice(0, i), after: text.slice(i + where.length), linked: true };
+}
+
+/**
+ * BC3 · 4B (C-4B, W1-REV-1): ¿la fila tiene la marca «A cargo de la OS» sin confirmar? Entonces «Confirmar» de la OS va
+ * al modal con monto (`components/billing/insurer-confirm-modal.tsx`) y no al toggle viejo, que el server rechaza con
+ * `INSURER_AMOUNT_REQUIRED_ERROR`. Facturación trae `copagoInsurerAt` (AUS-P); la agenda no (usa el fallback de abajo).
+ */
+export function insurerConfirmNeedsAmount(b: { copagoInsurerAt?: Date | string | null; insurerPaidAt?: Date | string | null }): boolean {
+  return b.copagoInsurerAt != null && b.insurerPaidAt == null;
+}
+
+/** El toggle viejo de la OS rebotó porque el turno pide el monto (la fila no traía la marca): abrir el modal. */
+export function isInsurerAmountRequiredError(error: string | null | undefined): boolean {
+  return error === INSURER_AMOUNT_REQUIRED_ERROR;
+}
+
+/**
+ * BC3 · 4B: ¿la fila Copago del drawer ofrece «Confirmar pago de la obra social»? Con el rótulo «Lo cubre la obra
+ * social» (copago $ 0, OS real, suelto, sin cobrar) y el gate del server (`canConfirmInsurer` = `billing.manage`,
+ * D-4B-5). La agenda no trae `insurerPaidAt`: si ya estaba confirmada, el modal lo dice (`alreadyConfirmed`).
+ */
+export function insurerConfirmOfferedOnRow(covers: boolean, canConfirm: boolean): boolean {
+  return covers && canConfirm;
 }

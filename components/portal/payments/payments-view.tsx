@@ -13,6 +13,8 @@
  *     seña» / «Pagar lo que falta»).
  *   - **Turnos atendidos sin pagar**: los del estado de cuenta con monto que NO están en «Para pagar» (pagos online
  *     apagados, o un turno «a confirmar»). Hallazgo 61: un turno nunca aparece en las dos listas con montos distintos.
+ *   - **Cargos** (BC3, C-AUS8): los cargos por ausencia, con «Pagar» (la misma hoja, `cargo:<feeId>`) si el server lo
+ *     ofrece. Lo que se debe de cargos suma a «Te falta pagar» con su desglose (AUS-P-H5).
  *   - **Pagos y reintegros** (historial de Mercado Pago, hallazgo 62: lo pagado en el consultorio no está) con el
  *     comprobante.
  *   - Consultorio suspendido, Mercado Pago apagado o sin cobro online: no se ofrece nada y, si hay algo para pagar, el
@@ -33,8 +35,12 @@ import c from "@/components/portal/clinic/clinic.module.css";
 import { PaySheet, type PaySheetChoice } from "./pay-sheet";
 import { PAY_SHEET_TEXT } from "./pay-sheet-copy";
 import {
+  dueWithFees,
   encodePayChoice,
+  feeRow,
   historyRows,
+  type FeeInput,
+  type FeeRow,
   PAYMENTS_COPY as C,
   payableRow,
   paymentReceiptHref,
@@ -76,20 +82,94 @@ const IconRefund = () => (
 
 // ── Estado de cuenta ────────────────────────────────────────────────────────────────────────────────────────────────
 
-export function PaymentsSummary({ account, onlineOpen }: { account: PortalAccountDTO; onlineOpen: boolean }) {
+export function PaymentsSummary({
+  account,
+  onlineOpen,
+  feesOwedCents,
+}: {
+  account: PortalAccountDTO;
+  onlineOpen: boolean;
+  /** BC3 (AUS-P-H5): lo que se debe de cargos por ausencia (`PortalPaymentsDTO.feesOwedCents`); suma a «Te falta pagar». */
+  feesOwedCents?: number;
+}) {
   const { totals } = account;
   // Sin deuda con cifra, pero con turnos «a confirmar» sin cobrar: «Estás al día» sería una promesa que el consultorio
   // todavía no hizo (ES4).
   const hasToConfirm = account.looseBookings.some((b) => b.amount.kind === "to_confirm" && !b.paid && !b.cancelled && !b.inProcess);
-  const owes = totals.pendingCents > 0;
+  const due = dueWithFees(totals.pendingCents, feesOwedCents);
+  const owes = due.totalCents > 0;
+  const withPlan = account.plans.some((p) => p.dueCents != null && p.dueCents > 0);
   return (
     <section className={`${c.card} ${c.cardPad}`} data-payments-summary={owes ? "due" : "ok"}>
       <span className={c.cardH}>{owes ? C.due : C.statement}</span>
       <span className={c.amount} data-p3="pending">
-        {owes ? formatARS(totals.pendingCents) : hasToConfirm ? C.noFixedDebt : C.upToDate}
+        {owes ? formatARS(due.totalCents) : hasToConfirm ? C.noFixedDebt : C.upToDate}
       </span>
+      {due.split ? (
+        <div className={s.rows} data-fees-split="">
+          {totals.pendingCents > 0 ? <Row label={C.bookingsDueRow} value={formatARS(totals.pendingCents)} p3="pending-bookings" /> : null}
+          <Row label={C.feeDueRow} value={formatARS(feesOwedCents ?? 0)} p3="pending-fees" />
+        </div>
+      ) : null}
       {totals.overpaidCents > 0 ? <Row label={PLAN_PAY_COPY.overpaid} value={formatARS(totals.overpaidCents)} p3="overpaid-total" neg /> : null}
-      <span className={c.tiny}>{owes ? (account.plans.some((p) => p.dueCents != null && p.dueCents > 0) ? C.dueSubWithPlan : C.dueSub) : hasToConfirm ? C.toConfirmSub : onlineOpen ? C.onlineSub : C.offlineSub}</span>
+      <span className={c.tiny}>
+        {owes
+          ? due.split
+            ? C.dueSubWithFees
+            : withPlan
+              ? C.dueSubWithPlan
+              : C.dueSub
+          : hasToConfirm
+            ? C.toConfirmSub
+            : onlineOpen
+              ? C.onlineSub
+              : C.offlineSub}
+      </span>
+    </section>
+  );
+}
+
+// ── Cargos (BC3, C-AUS8) ────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * «Cargos» del estado de cuenta: los cargos por ausencia de la ficha (PENDING y PAID de 12 meses, del server). «Pagar» va
+ * por la MISMA hoja (form POST, `cargo:<feeId>`) solo si el server lo ofrece (`pay.kind === "payable"`): esa decisión ya
+ * mira Mercado Pago, la cuenta y la regla del cargo, así que no depende de `onlineOpen` (la política de la seña). Sin
+ * servicio, profesional ni diagnóstico: el título es el concepto del server.
+ */
+export function FeesList({ fees, action }: { fees: readonly FeeInput[]; action: string }) {
+  const rows = fees.map(feeRow).filter((r): r is FeeRow => r != null);
+  if (rows.length === 0) return null;
+  return (
+    <section data-fees="">
+      <h2 className={s.listH}>{C.fees}</h2>
+      <ul className={s.payList} role="list">
+        {rows.map((r) => (
+          <li key={r.key} className={s.payItem} data-fee={r.key} data-fee-tone={r.tone}>
+            <div className={s.payRow}>
+              <span className={s.payMain}>
+                <span className={s.payTitle}>{r.title}</span>
+                <span className={s.paySub}>{r.sub}</span>
+              </span>
+              <b className={s.amountSm}>{r.amount}</b>
+              {r.pay ? (
+                <PaySheet
+                  action={action}
+                  testId={`fee-${r.key}`}
+                  triggerLabel={C.pay}
+                  triggerAriaLabel={`${C.pay} el ${r.title.charAt(0).toLocaleLowerCase("es-AR")}${r.title.slice(1)}`}
+                  triggerSize="sm"
+                  title={C.feeSheetTitle}
+                  description={r.title}
+                  choices={[{ value: r.pay.choice, title: r.pay.label, amount: r.pay.amount }]}
+                />
+              ) : null}
+            </div>
+            {r.note ? <p className={c.tiny}>{r.note}</p> : null}
+          </li>
+        ))}
+      </ul>
+      <p className={c.tiny}>{C.feesNote}</p>
     </section>
   );
 }
@@ -297,6 +377,9 @@ export type PaymentsViewProps = {
 
 export function PaymentsView({ slug, payments, offers, planOfBooking, onlineOpen, contact, action, error, now }: PaymentsViewProps) {
   const { account, payable, history, inProcessCents } = payments;
+  // BC3 (C-AUS8): opcionales en el tipo por los DTO sintéticos previos a BC3; `loadPortalPayments` los manda siempre.
+  const fees = payments.fees ?? [];
+  const feesOwedCents = payments.feesOwedCents ?? 0;
   const toPay = onlineOpen ? payable : [];
   const payableIds = new Set(toPay.map((p) => p.bookingId));
   // Hallazgo 61: lo que ya está en «Para pagar» no se repite (con el monto del estado de cuenta, que puede diferir).
@@ -329,7 +412,7 @@ export function PaymentsView({ slug, payments, offers, planOfBooking, onlineOpen
       ) : null}
       <div className={s.grid}>
         <div className={s.col}>
-          <PaymentsSummary account={account} onlineOpen={onlineOpen} />
+          <PaymentsSummary account={account} onlineOpen={onlineOpen} feesOwedCents={feesOwedCents} />
           {account.plans.map((p) => (
             <PlanStatementCard
               key={p.programId}
@@ -339,7 +422,7 @@ export function PaymentsView({ slug, payments, offers, planOfBooking, onlineOpen
               bookingChoices={planBookings(p.programId)}
             />
           ))}
-          {!onlineOpen && owesSomething ? (
+          {!onlineOpen && (owesSomething || fees.some((f) => f.status === "PENDING" && f.pay.kind !== "payable")) ? (
             <div className={c.actions} data-pay-contact="">
               <p className={c.tiny}>{C.contactLead}</p>
               <ContactButtons contact={contact} />
@@ -347,6 +430,7 @@ export function PaymentsView({ slug, payments, offers, planOfBooking, onlineOpen
           ) : null}
         </div>
         <div className={s.col}>
+          {fees.length > 0 ? <FeesList fees={fees} action={action} /> : null}
           {toPay.length > 0 ? <ToPayList items={toPay} action={action} now={now} /> : null}
           {unpaid.length > 0 ? (
             <PortalList title={C.unpaidDone}>

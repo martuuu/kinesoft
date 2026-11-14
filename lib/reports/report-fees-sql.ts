@@ -32,7 +32,7 @@ import "server-only";
  */
 import { Prisma } from "@prisma/client";
 import { effectiveCancelMinMinutesSql } from "@/lib/booking-policy-internal";
-import { onlineChargeRowSql } from "@/lib/caja-collected-sql";
+import { manualFeeNetCentsSql, manualFeeWhereSql, onlineChargeRowSql } from "@/lib/caja-collected-sql";
 import { reportActivePatientSql } from "@/lib/reports/money-ledger-internal";
 import { REPORT_LATE_CANCEL_EXCLUDED_SOURCES, REPORT_PATIENT_CANCEL_SOURCES } from "@/lib/reports/report-types";
 
@@ -175,9 +175,9 @@ export function reportFeeMoneyJsonSql(r: ReportFeeRange): Prisma.Sql {
       FROM (
         SELECT count(*) FILTER (WHERE ${gen})::int AS "generatedCount",
                COALESCE(sum(rep_f."amountCents") FILTER (WHERE ${gen}), 0)::bigint AS "generatedCents",
-               count(*) FILTER (WHERE ${paid} AND rep_f."paidVia" = 'MANUAL')::int AS "manualCount",
-               COALESCE(sum(rep_f."amountCents" - rep_f."depositAppliedCents")
-                 FILTER (WHERE ${paid} AND rep_f."paidVia" = 'MANUAL'), 0)::bigint AS "manualCents",
+               count(*) FILTER (WHERE ${paid} AND ${manualFeeWhereSql("rep_f")})::int AS "manualCount",
+               COALESCE(sum(${manualFeeNetCentsSql("rep_f")})
+                 FILTER (WHERE ${paid} AND ${manualFeeWhereSql("rep_f")}), 0)::bigint AS "manualCents",
                count(*) FILTER (WHERE ${paid} AND rep_f."depositAppliedCents" > 0)::int AS "depositCount",
                COALESCE(sum(rep_f."depositAppliedCents") FILTER (WHERE ${paid}), 0)::bigint AS "depositCents",
                count(*) FILTER (WHERE ${waived})::int AS "waivedCount",

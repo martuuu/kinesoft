@@ -28,12 +28,16 @@ import {
   loadPortalPayments,
   PAY_RATE,
   portalPayFailureCopy,
+  PORTAL_FEE_SERVER_COPY,
   PORTAL_PAY_SERVER_COPY,
+  portalFeePayFailureCopy,
   startPortalBookingPayment,
+  startPortalFeePayment,
+  type PortalFeePayFailure,
   type PortalPayFailure,
   type PortalPaymentsDTO,
 } from "@/lib/portal-payments-internal";
-import { PORTAL_PAY_COPY } from "@/lib/portal-payments-logic";
+import { PORTAL_FEE_COPY, PORTAL_PAY_COPY } from "@/lib/portal-payments-logic";
 import { rateLimit } from "@/lib/rate-limit";
 import { runWithRls } from "@/lib/rls";
 import type { PayChoice } from "@/components/portal/payments/payments-logic";
@@ -259,8 +263,15 @@ export type PortalPlanPayFailure =
   | "preference-failed"
   | "busy";
 
-/** Código del `?error=` (sin PHI): el de PAY tal cual, o `plan-<motivo>` / `plan-not-payable-<detalle>`. */
-export type PortalPayErrorCode = PortalPayFailure | `plan-${PortalPlanPayFailure}` | `plan-not-payable-${PlanNotPayableDetail}`;
+/**
+ * Código del `?error=` (sin PHI): el de PAY tal cual, `plan-<motivo>` / `plan-not-payable-<detalle>`, o `fee-<motivo>`
+ * (BC3, «Pagar» un cargo por ausencia, C-AUS8).
+ */
+export type PortalPayErrorCode =
+  | PortalPayFailure
+  | `plan-${PortalPlanPayFailure}`
+  | `plan-not-payable-${PlanNotPayableDetail}`
+  | `fee-${PortalFeePayFailure}`;
 
 export type StartPortalPaymentResult = { ok: true; checkoutUrl: string } | { ok: false; code: PortalPayErrorCode };
 
@@ -284,6 +295,10 @@ const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.c
 /** El copy de un `?error=` conocido; null = código desconocido (se ignora: no se pinta texto que venga de la URL). */
 export function portalPayErrorMessage(code: string | null | undefined): string | null {
   if (typeof code !== "string" || code.length === 0 || code.length > 60) return null;
+  if (code.startsWith("fee-")) {
+    const r = code.slice("fee-".length);
+    return own(PORTAL_FEE_SERVER_COPY, r) || own(PORTAL_FEE_COPY.unavailable, r) ? portalFeePayFailureCopy(r as PortalFeePayFailure) : null;
+  }
   if (code.startsWith("plan-not-payable-")) {
     const detail = code.slice("plan-not-payable-".length);
     return own(PLAN_PAY_COPY.notPayable, detail) ? PLAN_PAY_COPY.notPayable[detail as PlanNotPayableDetail] : null;
@@ -397,11 +412,16 @@ export async function startPortalPlanPayment(
 }
 
 /**
- * Lo que hace el POST de la hoja con la elección ya parseada: el turno va al núcleo de PAY (C-PP-M1) y el plan al de
- * arriba. El monto NUNCA viene del form.
+ * Lo que hace el POST de la hoja con la elección ya parseada: el turno va al núcleo de PAY (C-PP-M1), el plan al de
+ * arriba y el cargo por ausencia al de AUS-P (`startPortalFeePayment`). El monto NUNCA viene del form.
  */
 export async function startPortalPayment(slug: string, choice: PayChoice, sheetUuid: string, now: Date = new Date()): Promise<StartPortalPaymentResult> {
   if (choice.kind === "plan") return startPortalPlanPayment(slug, { programId: choice.programId, sheetUuid }, now);
+  // BC3 (C-AUS8, handoff AUS-P → AUS-U4): «Pagar» un cargo de «Cargos». El núcleo decide el monto bajo los locks de C-AUS6.
+  if (choice.kind === "fee") {
+    const r = await startPortalFeePayment(slug, { feeId: choice.feeId, sheetUuid }, now);
+    return r.ok ? { ok: true, checkoutUrl: r.checkoutUrl } : { ok: false, code: `fee-${r.reason}` };
+  }
   const r = await startPortalBookingPayment({ kind: "patient", slug }, { bookingId: choice.bookingId, purpose: choice.purpose, sheetUuid }, now);
   return r.ok ? { ok: true, checkoutUrl: r.checkoutUrl } : { ok: false, code: r.reason };
 }

@@ -55,6 +55,7 @@ import { ClinicMpAccountCard } from "./clinic-mp-account-card";
 import { PlanPaymentModeCard } from "./plan-payment-mode-card";
 import { MyMpPanel, useDropMpReturnParam } from "./my-mp-panel";
 import { ErrorBox, Switch } from "../controls";
+import { formatPercentBps, parsePercentBps } from "./mi-agenda-logic";
 
 // TP-3a: «Mi Mercado Pago» (TP-3b) viaja en este mismo chunk (ver `configuracion-client.tsx`: un chunk diferido menos).
 export { MyMpPanel } from "./my-mp-panel";
@@ -96,6 +97,9 @@ export const ONLINE_PAYMENTS_COPY = {
   unsaved: "Tenés cambios sin guardar.",
   practitionersEmpty: "Todavía no hay profesionales que atiendan.",
   linksAllowed: "Autorizó links de pago",
+  /** BC3 AUS-U3: la seña por profesional (General › «Por profesional» y «Mi agenda»). */
+  perPractitionerHint:
+    "Es la seña de todo el consultorio. Cada profesional puede tener la suya: se configura en General, en «Por profesional», o cada uno desde «Mi agenda».",
   particularZero:
     "Particular está en $ 0: el turnero no les cobra online a los pacientes particulares. Cargá su precio en Obras sociales.",
 } as const;
@@ -111,24 +115,9 @@ export type PolicyDraft = {
   note: string;
 };
 
-/**
- * «30» → 3000 bps, «12,5» → 1250, «0,01» → 1. Aritmética de strings (nada de `Number()*100`): hasta 3 enteros y 2
- * decimales, coma o punto. null = no se entiende. El rango (0,01..100) lo valida `draftErrors`.
- */
-export function parsePercentBps(raw: string): number | null {
-  const m = /^\s*(\d{1,3})(?:[.,](\d{1,2}))?\s*%?\s*$/.exec(raw);
-  if (!m) return null;
-  const dec = (m[2] ?? "").padEnd(2, "0");
-  return parseInt(m[1], 10) * 100 + parseInt(dec, 10);
-}
-
-/** 3000 → «30», 1250 → «12,5», 1 → «0,01». */
-export function formatPercentBps(bps: number | null): string {
-  if (bps == null || !Number.isInteger(bps)) return "";
-  const int = Math.floor(bps / 100);
-  const dec = String(bps % 100).padStart(2, "0").replace(/0+$/, "");
-  return dec ? `${int},${dec}` : String(int);
-}
+// BC3 AUS-U3: los porcentajes se parsean igual en «Cobros online» y en la seña / el cargo por profesional: UNA función,
+// que vive con la lógica pura de los editores de BC3 (`mi-agenda-logic.ts`). Re-export para los que la importan de acá.
+export { formatPercentBps, parsePercentBps } from "./mi-agenda-logic";
 
 export function draftOf(p: PaymentPolicyInput): PolicyDraft {
   return {
@@ -554,6 +543,10 @@ function PolicyCard({
               {Object.keys(errors).some((k) => k === "fixedCents" || k === "percentBps")
                 ? ONLINE_PAYMENTS_COPY.previewIncomplete
                 : previewLine(next, previewServicePriceCents)}
+            </p>
+            {/* BC3 AUS-U3 (decisión 33, D-AUS-14): esta es la seña del consultorio; cada profesional puede tener la suya. */}
+            <p style={{ ...hint, margin: "4px 0 0" }} data-per-practitioner-hint="">
+              {ONLINE_PAYMENTS_COPY.perPractitionerHint}
             </p>
           </fieldset>
 

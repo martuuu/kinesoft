@@ -127,6 +127,7 @@ function detail(o: Partial<PortalBookingDetailResult["booking"]> = {}, clinic: P
         options: [{ purpose: "REST", amountCents: 650_000, label: "Pagar el resto" }],
       },
       calendar: { googleUrl: "https://calendar.google.com/x", icsUrl: `https://app.test/booking/${ID}/ics?t=icstok` },
+      policyNotice: null, // BC3 (integrador W3, AUS-PORT-H5): obligatorio en el DTO
       ...o,
       selfService: { cancel, reschedule, needsClinicContact: needs },
     } as PortalBookingDetailResult["booking"],

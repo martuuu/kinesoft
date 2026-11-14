@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type CSSProperties } from "react";
+import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { IconCheck } from "@/components/ui/icons";
@@ -21,6 +22,10 @@ import {
 import { copagoPayerUiFor, insurerCoversRow, payerFactsFromFacturacion } from "@/components/agenda/booking-drawer/copago-payer";
 import { COPAGO_PAYER_COPY, canSetCopagoPayer } from "@/lib/booking-insurer-defer-logic";
 import { setBookingInsurerPaid, setBookingCopagoPaid } from "@/lib/bookings";
+import { BOOKING_FEE_COPY } from "@/lib/booking-fees-types";
+import { canDecideFee } from "@/lib/absence-fee-logic";
+import { insurerCollectedCents, type InsurerPaidOk } from "@/lib/booking-insurer-paid-logic";
+import type { PatientBookingFeeView } from "@/lib/patients-profile-internal";
 import { isPublicReservation } from "@/lib/booking-capacity";
 import {
   COLLECT_COPY,
@@ -31,7 +36,7 @@ import {
   copagoRemainingCents,
   type CopagoCollectView,
 } from "@/lib/booking-collect";
-import { canCollectCopago, canConfirmInsurer, type Capability } from "@/lib/capabilities";
+import { canCollectCopago, canConfirmInsurer, hasCapability, type Capability } from "@/lib/capabilities";
 import { formatARS } from "@/lib/format";
 import { PAYMENT_METHOD_LABEL, type PaymentMethod } from "@/lib/payment-method";
 import { isStaleError } from "@/lib/reception-view-state";
@@ -303,6 +308,172 @@ function CopagoCell({
   );
 }
 
+// ── Cargo por ausencia (BC3, AUS-U4: C-AUS5 / C-AUS7) ──────────────────────────────────────────────────────────────
+
+/**
+ * Las actions del cargo se cargan al usarlas (`import()` dinámico, molde de `collect-form.tsx` y del modal de 4B): los
+ * render tests que montan Facturación no mockean `lib/booking-fees` y el import estático arrastraba `lib/session`. El
+ * guard HD-1 (`server-surface-guard`) cuenta el `import()` como llamador.
+ */
+type FeeActions = typeof import("@/lib/booking-fees");
+const collectBookingFee = async (...a: Parameters<FeeActions["collectBookingFee"]>) => (await import("@/lib/booking-fees")).collectBookingFee(...a);
+const uncollectBookingFee = async (...a: Parameters<FeeActions["uncollectBookingFee"]>) => (await import("@/lib/booking-fees")).uncollectBookingFee(...a);
+const waiveBookingFee = async (...a: Parameters<FeeActions["waiveBookingFee"]>) => (await import("@/lib/booking-fees")).waiveBookingFee(...a);
+
+/**
+ * Una fila de Facturación con su cargo por ausencia (`getPatientBookingsAll` lo trae en cada fila: el vivo antes que el
+ * último perdonado, AUS-P). Opcional para los callers y fixtures de antes de BC3.
+ */
+export type FactBooking = PatientBookingFull & { fee?: PatientBookingFeeView | null };
+
+export type FactFeeAction = "collect" | "uncollect" | "waive";
+
+export type FactFeeView = {
+  /** «Cargo por ausencia · $ 5.000» / «Cancelación tardía · $ 5.000». */
+  label: string;
+  status: string;
+  tone: "pending" | "paid" | "waived";
+  detail: string | null;
+  actions: FactFeeAction[];
+};
+
+/** Copy del cargo en Facturación (lo del cargo en sí es `BOOKING_FEE_COPY`, de AUS-K). */
+export const FACT_FEE_COPY = {
+  label: (kind: PatientBookingFeeView["kind"], amount: string) =>
+    `${kind === "NO_SHOW" ? "Cargo por ausencia" : "Cargo por cancelación tardía"} · ${amount}`,
+  owed: (amount: string) => `Falta cobrar ${amount}`,
+  discountedOwed: (deposit: string, owed: string) => `Se descontó la seña de ${deposit} · falta ${owed}`,
+  discounted: (deposit: string) => `Se descontó la seña de ${deposit}`,
+  onlineRefund: "Se pagó por Mercado Pago: el reintegro va por Cobros.",
+  summary: "Cargos percibidos",
+  collectTitle: "Cobrar cargo por ausencia",
+  waiveConfirm: (amount: string) => ({
+    title: `¿Perdonar el cargo de ${amount}?`,
+    message: "El paciente ya no lo debe. Lo pagado de antemano vuelve a las reglas de siempre.",
+    confirmLabel: BOOKING_FEE_COPY.waive,
+    tone: "danger" as const,
+  }),
+  uncollectConfirm: (amount: string) => ({
+    title: `¿Anular el cobro de ${amount}?`,
+    message: "El cargo vuelve a quedar por cobrar y sale de la caja.",
+    confirmLabel: BOOKING_FEE_COPY.uncollect,
+    tone: "danger" as const,
+  }),
+  done: { collect: "Cargo cobrado", uncollect: "Cobro del cargo anulado", waive: "Cargo perdonado" },
+  failed: { collect: "No pudimos cobrar el cargo", uncollect: "No pudimos anular el cobro", waive: "No pudimos perdonar el cargo" },
+  insurerUnconfirm: (amount: string) => ({
+    title: "¿Desconfirmar el pago de la obra social?",
+    message: `Se borra el monto que pagó (${amount}) y el turno vuelve a quedar pendiente de la obra social.`,
+    confirmLabel: "Desconfirmar",
+    tone: "danger" as const,
+  }),
+} as const;
+
+/**
+ * Qué muestra y qué ofrece la línea del cargo (puro). Los permisos son los del server (C-AUS7): cobrar y anular el cobro
+ * con `canCollectCopago` del turno; perdonar con `canDecideFee` (profesional del cargo o Titular). Perdonar un cobrado a
+ * mano pide anular el cobro antes, y uno pagado por Mercado Pago se reintegra en Cobros (`feeWaiveDecision`): no se ofrece.
+ */
+export function factFeeView(fee: PatientBookingFeeView, access: { canCollect: boolean; canDecide: boolean }): FactFeeView {
+  const C = BOOKING_FEE_COPY;
+  const label = FACT_FEE_COPY.label(fee.kind, formatARS(fee.amountCents));
+  if (fee.status === "WAIVED") {
+    return { label, status: fee.waiveReason ? C.waiveReasonLabel[fee.waiveReason] : C.statusLabel.WAIVED, tone: "waived", detail: null, actions: [] };
+  }
+  if (fee.status === "PENDING") {
+    const owed = formatARS(fee.owedCents);
+    const detail = fee.depositAppliedCents > 0 ? FACT_FEE_COPY.discountedOwed(formatARS(fee.depositAppliedCents), owed) : FACT_FEE_COPY.owed(owed);
+    const actions: FactFeeAction[] = [];
+    if (access.canCollect && fee.owedCents > 0) actions.push("collect");
+    if (access.canDecide) actions.push("waive");
+    return { label, status: C.statusLabel.PENDING, tone: "pending", detail, actions };
+  }
+  const via = fee.paidVia ? C.paidViaLabel[fee.paidVia] : null;
+  const method = fee.paidVia === "MANUAL" && fee.paymentMethod ? PAYMENT_METHOD_LABEL[fee.paymentMethod] : null;
+  const parts = [via, method, fee.depositAppliedCents > 0 && fee.paidVia !== "DEPOSIT" ? FACT_FEE_COPY.discounted(formatARS(fee.depositAppliedCents)) : null];
+  const actions: FactFeeAction[] = [];
+  if (fee.paidVia === "MANUAL" && access.canCollect) actions.push("uncollect");
+  if (fee.paidVia === "DEPOSIT" && access.canDecide) actions.push("waive");
+  return {
+    label,
+    status: C.statusLabel.PAID,
+    tone: "paid",
+    detail: fee.paidVia === "ONLINE" ? [parts.filter(Boolean).join(" · "), FACT_FEE_COPY.onlineRefund].filter(Boolean).join(". ") : parts.filter(Boolean).join(" · ") || null,
+    actions,
+  };
+}
+
+/**
+ * El cargo después de una acción OK, para parchear la fila cuando el perfil no recarga la lista (`onBookingsChanged`
+ * ausente). Solo lo que la acción cambió; los montos no se mueven (el monto del cargo es inmutable, M33).
+ */
+export function feeAfter(
+  fee: PatientBookingFeeView,
+  action: FactFeeAction,
+  d: { updatedAt: string; method?: PaymentMethod; now?: Date }
+): PatientBookingFeeView {
+  const now = d.now ?? new Date();
+  if (action === "collect") {
+    return { ...fee, status: "PAID", paidVia: "MANUAL", paymentMethod: d.method ?? null, paidAt: now, owedCents: 0, updatedAt: d.updatedAt };
+  }
+  if (action === "uncollect") {
+    return {
+      ...fee,
+      status: "PENDING",
+      paidVia: null,
+      paymentMethod: null,
+      paidAt: null,
+      owedCents: Math.max(0, fee.amountCents - fee.depositAppliedCents),
+      updatedAt: d.updatedAt,
+    };
+  }
+  return { ...fee, status: "WAIVED", waiveReason: "manual", waivedAt: now, owedCents: 0, updatedAt: d.updatedAt };
+}
+
+const FEE_TONE = {
+  pending: { color: "var(--sky-700)" },
+  paid: { color: "var(--success-fg)" },
+  waived: { color: "var(--navy-500)" },
+} as const;
+
+const FEE_ACTION_LABEL: Record<FactFeeAction, string> = {
+  collect: BOOKING_FEE_COPY.charge,
+  uncollect: BOOKING_FEE_COPY.uncollect,
+  waive: BOOKING_FEE_COPY.waive,
+};
+
+/** La línea del cargo debajo del copago (presentacional). */
+export function FeeCell({ view, pending, onAction }: { view: FactFeeView; pending: boolean; onAction: (a: FactFeeAction) => void }) {
+  return (
+    <div data-testid="fact-fee" data-fee-tone={view.tone} style={{ display: "flex", flexDirection: "column", gap: 3, alignItems: "flex-start", marginTop: 6 }}>
+      <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--navy-900)" }}>{view.label}</span>
+      <span style={{ fontSize: 10.5, fontWeight: 700, ...FEE_TONE[view.tone] }}>{view.status}</span>
+      {view.detail && <span style={{ fontSize: 10.5, color: "var(--navy-500)" }}>{view.detail}</span>}
+      {view.actions.length > 0 && (
+        <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {view.actions.map((a) => (
+            <button
+              key={a}
+              type="button"
+              onClick={() => onAction(a)}
+              disabled={pending}
+              className="k-tap-m"
+              data-fee-action={a}
+              style={a === "collect" ? ACTION_PILL : { ...ACTION_PILL, borderColor: "rgba(15,30,51,0.18)", color: "var(--navy-700)", background: "transparent" }}
+            >
+              {FEE_ACTION_LABEL[a]}
+            </button>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// CF5-ZF2 (ZB-1) / BC3 4B: el modal «Confirmar pago de la obra social» (AUS-4BU) baja recién al primer «Confirmar» (trae
+// `MoneyInput` y las actions de 4B por `import()`).
+const InsurerConfirmModal = dynamic(() => import("@/components/billing/insurer-confirm-modal").then((m) => m.InsurerConfirmModal), { ssr: false });
+
 /**
  * S22f (ES3 P3.1): con el módulo `planes` y algún turno de plan cargado,
  * Facturación se agrupa por plan, cada plan con su saldo P7 DEL SERVER
@@ -317,9 +488,10 @@ function CopagoCell({
  * caller (perfil) re-pide `getPatientPlanBalances` con `onBillingChanged`.
  */
 export type FacturacionViewProps = {
-  bookings: PatientBookingFull[] | null;
+  /** BC3: cada fila puede traer su cargo por ausencia (`FactBooking.fee`, de `getPatientBookingsAll`). */
+  bookings: FactBooking[] | null;
   loading: boolean;
-  patchBooking: (id: string, partial: Partial<PatientBookingFull>) => void;
+  patchBooking: (id: string, partial: Partial<FactBooking>) => void;
   /** `useTenantModules().has('planes')`. Sin módulo: nunca se agrupa. */
   plansEnabled?: boolean;
   /** `getPatientPlans` (data): disciplina, estado y "Sesión n de N". */
@@ -421,6 +593,19 @@ function FacturacionViewInner({
   const payer = useCopagoPayerChoice(collecting?.id ?? null, payerUi, save);
   // F2-U: el turno cuyo «Cobrar al paciente» está abierto.
   const [toPatient, setToPatient] = useState<PatientBookingFull | null>(null);
+  // BC3 (AUS-U4): «Cobrar» del cargo por ausencia (modal con el medio de pago, el mismo `CollectForm`).
+  const [feeCollecting, setFeeCollecting] = useState<{ b: FactBooking; fee: PatientBookingFeeView } | null>(null);
+  const [feeMethod, setFeeMethod] = useState<PaymentMethod | null>(null);
+  const [feeMethodError, setFeeMethodError] = useState<string | null>(null);
+  const [feeSaving, setFeeSaving] = useState(false);
+  // BC3 · 4B (C-4B): el turno cuyo «Confirmar» de la OS está abierto (modal con el monto). `insurerMounted`: el chunk del
+  // modal baja recién al primer toque y queda montado para la animación de salida.
+  const [insurerFor, setInsurerFor] = useState<FactBooking | null>(null);
+  const [insurerMounted, setInsurerMounted] = useState(false);
+  const canManageAccount = caps ? hasCapability(caps, "account.manage") : false;
+  // C-AUS7: perdonar = profesional del cargo o Titular. Falla cerrado sin `billingAccess` (decide el server igual).
+  const canDecide = (fee: PatientBookingFeeView) =>
+    caps != null && canDecideFee({ feePractitionerId: fee.practitionerId, actorPractitionerId: billingAccess?.practitionerId ?? null, canManageAccount });
 
   if (loading || bookings === null) {
     return (
@@ -439,9 +624,19 @@ function FacturacionViewInner({
   // rendered with and patches back the NEW `updatedAt` the server returns.
   // Without that patch the second toggle in a row (OS, then copago) would carry
   // the old version and bounce as "cambió en otra sesión".
-  const confirmOS = (b: PatientBookingFull, next: boolean) => {
+  //
+  // BC3 · 4B (C-4B, recomendación de AUS-4BU): «Confirmar» abre SIEMPRE el modal con el monto que pagó la OS (sugerido =
+  // arancel + el copago que tomó la OS, P4). «Desconfirmar» sigue con el toggle (D-4B-6: el server limpia el monto) y,
+  // si había monto, pregunta antes (el `confirm` va ANTES de `save.run`, nunca adentro).
+  const confirmOS = async (b: FactBooking, next: boolean) => {
     if (save.busy) return;
-    patchBooking(b.id, { insurerPaidAt: next ? new Date() : null });
+    if (next) {
+      setInsurerMounted(true);
+      setInsurerFor(b);
+      return;
+    }
+    if (b.insurerPaidCents != null && !(await confirm(FACT_FEE_COPY.insurerUnconfirm(formatARS(b.insurerPaidCents))))) return;
+    patchBooking(b.id, { insurerPaidAt: null, insurerPaidCents: null });
     void save
       .run(() => setBookingInsurerPaid(b.id, next, new Date(b.updatedAt).toISOString()), { key: `os:${b.id}`, errorTo: "none" })
       .then((out) => {
@@ -451,7 +646,7 @@ function FacturacionViewInner({
           onBillingChanged?.();
           return;
         }
-        patchBooking(b.id, { insurerPaidAt: b.insurerPaidAt });
+        patchBooking(b.id, { insurerPaidAt: b.insurerPaidAt, insurerPaidCents: b.insurerPaidCents });
         // `skipped` = otro guardado en vuelo (doble toque): se vuelve atrás sin ruido.
         if (out.kind === "rejected" || out.kind === "thrown") {
           toast.error("No pudimos actualizar el pago de la obra social", { description: out.error });
@@ -566,6 +761,86 @@ function FacturacionViewInner({
     toast.error(COLLECT_COPY.collectFailed, { description: r.error });
   };
 
+  /** 4B: lo que devolvió el server en la fila (confirmación, monto, copago nuevo si se cobró la diferencia, versión). */
+  const onInsurerSaved = (b: FactBooking, r: InsurerPaidOk) => {
+    patchBooking(b.id, {
+      insurerPaidAt: new Date(r.insurerPaidAt),
+      insurerPaidCents: r.insurerPaidCents,
+      copagoCents: r.copagoCents ?? b.copagoCents,
+      updatedAt: new Date(r.updatedAt),
+    });
+    setInsurerFor(null);
+    onBillingChanged?.();
+  };
+
+  /** BC3: después de una acción del cargo, la lista (si el perfil recarga) o el parche de la fila; y el saldo. */
+  const afterFee = (b: FactBooking, fee: PatientBookingFeeView, action: FactFeeAction, d: { updatedAt: string; method?: PaymentMethod }) => {
+    if (onBookingsChanged) onBookingsChanged();
+    else patchBooking(b.id, { fee: feeAfter(fee, action, d) });
+    onBillingChanged?.();
+  };
+  const feeStale = (code: string | undefined) =>
+    code === "stale" || code === "notPending" || code === "alreadyWaived" || code === "notFound";
+  const onFeeAction = async (b: FactBooking, fee: PatientBookingFeeView, a: FactFeeAction) => {
+    if (save.busy || feeSaving) return;
+    if (a === "collect") {
+      setFeeMethod(null);
+      setFeeMethodError(null);
+      setFeeCollecting({ b, fee });
+      return;
+    }
+    const amount = formatARS(fee.amountCents);
+    // El confirm va ANTES de `save.run` (cf5-confirm-before-await).
+    if (!(await confirm(a === "waive" ? FACT_FEE_COPY.waiveConfirm(amount) : FACT_FEE_COPY.uncollectConfirm(amount)))) return;
+    let code: string | undefined;
+    const out = await save.run(
+      async () => {
+        const r = a === "waive" ? await waiveBookingFee({ feeId: fee.id, expectedUpdatedAt: fee.updatedAt }) : await uncollectBookingFee({ feeId: fee.id, expectedUpdatedAt: fee.updatedAt });
+        if (!r.ok) code = (r as { code?: string }).code;
+        return r;
+      },
+      { key: `fee:${fee.id}`, errorTo: "none" }
+    );
+    if (out.kind === "ok") {
+      toast.success(FACT_FEE_COPY.done[a]);
+      afterFee(b, fee, a, { updatedAt: out.data.updatedAt });
+      return;
+    }
+    if (out.kind === "rejected" || out.kind === "thrown") {
+      toast.error(FACT_FEE_COPY.failed[a], { description: out.error });
+      if (feeStale(code)) onBookingsChanged?.();
+    }
+  };
+  const submitFeeCollect = async () => {
+    if (!feeCollecting || feeSaving) return;
+    const v = validateCollect(feeMethod);
+    if (!v.ok) {
+      setFeeMethodError(v.error);
+      return;
+    }
+    const { b, fee } = feeCollecting;
+    setFeeSaving(true);
+    let r: Awaited<ReturnType<typeof collectBookingFee>>;
+    try {
+      r = await collectBookingFee({ feeId: fee.id, method: v.method, expectedUpdatedAt: fee.updatedAt });
+    } catch {
+      r = { ok: false, error: "Revisá la conexión y reintentá." };
+    }
+    setFeeSaving(false);
+    if (r.ok) {
+      rememberPaymentMethod(v.method);
+      toast.success(`${FACT_FEE_COPY.done.collect} · ${formatARS(fee.owedCents)} · ${PAYMENT_METHOD_LABEL[v.method]}`);
+      setFeeCollecting(null);
+      afterFee(b, fee, "collect", { updatedAt: r.data.updatedAt, method: v.method });
+      return;
+    }
+    toast.error(FACT_FEE_COPY.failed.collect, { description: r.error });
+    if (feeStale((r as { code?: string }).code)) {
+      setFeeCollecting(null);
+      onBookingsChanged?.();
+    }
+  };
+
   const columnsHeader = (
     <div className={tableStyles.head} style={{ padding: "12px 18px", gap: 14, fontSize: 10, fontWeight: 700, color: "var(--navy-500)", letterSpacing: "0.06em", textTransform: "uppercase", whiteSpace: "nowrap", borderBottom: "1px solid rgba(15,30,51,0.06)" }}>
       <span>Fecha</span>
@@ -576,7 +851,7 @@ function FacturacionViewInner({
       <span style={{ textAlign: "right" }}>Turno</span>
     </div>
   );
-  const row = (b: PatientBookingFull, plan: PlanGroupMeta | null) => {
+  const row = (b: FactBooking, plan: PlanGroupMeta | null) => {
     // PF1.1 (D8): la columna «Obra social» dice la cobertura del turno aunque la OS no reintegre nada (monto 0);
     // antes decía «Particular» a un paciente de OSDE con un servicio sin parte de OS. El toggle de la OS sigue
     // existiendo solo con monto.
@@ -606,7 +881,15 @@ function FacturacionViewInner({
           {insured ? b.obraSocial : "Particular"}
         </span>
         <div data-label="OS (prestadora)">
-          <PaidCell amountCents={b.osAmountCents} paid={!!b.insurerPaidAt} available={hasOS} pending={pending} onToggle={(n) => confirmOS(b, n)} canToggle={canInsurer} />
+          {/* 4B (C-4B): confirmada con monto, lo que pagó la OS (`insurerPaidCents`); si no, el arancel resuelto. */}
+          <PaidCell
+            amountCents={insurerCollectedCents(b.insurerPaidAt ? b.insurerPaidCents : null, b.osAmountCents)}
+            paid={!!b.insurerPaidAt}
+            available={hasOS}
+            pending={pending}
+            onToggle={(n) => void confirmOS(b, n)}
+            canToggle={canInsurer}
+          />
         </div>
         <div data-label="Copago (paciente)">
           <CopagoCell
@@ -631,6 +914,14 @@ function FacturacionViewInner({
             onReceipt={rowReceiptWanted(b) && canCollect(b) ? () => setReceiptFor({ bookingId: b.id, money: false }) : undefined}
             onMoney={rowMoneyWanted(b) && canCollect(b) ? () => setReceiptFor({ bookingId: b.id, money: true }) : undefined}
           />
+          {/* BC3 (C-AUS5): el cargo por ausencia es una fila propia del turno, nunca sumado al copago. */}
+          {b.fee && (
+            <FeeCell
+              view={factFeeView(b.fee, { canCollect: canCollect(b), canDecide: canDecide(b.fee) })}
+              pending={pending || saving || feeSaving}
+              onAction={(a) => void onFeeAction(b, b.fee!, a)}
+            />
+          )}
         </div>
         {/* B4b: el estado del turno va arriba a la derecha de la card bajo 768, al lado de la fecha. */}
         <div className={tableStyles.actions} style={{ display: "flex", justifyContent: "flex-end" }}>
@@ -646,6 +937,12 @@ function FacturacionViewInner({
       <span style={{ width: 1, height: 32, background: "rgba(15,30,51,0.08)" }} />
       <Summary label="Copago percibido" value={formatARS(summary.copagoPaidCents)} tone="lime" />
       <span style={{ width: 1, height: 32, background: "rgba(15,30,51,0.08)" }} />
+      {summary.feePaidCents > 0 && (
+        <>
+          <Summary label={FACT_FEE_COPY.summary} value={formatARS(summary.feePaidCents)} tone="lime" />
+          <span style={{ width: 1, height: 32, background: "rgba(15,30,51,0.08)" }} />
+        </>
+      )}
       <Summary label="Pendiente de cobro" value={formatARS(summary.pendingCents)} tone="sky" />
       {summary.creditCents > 0 && (
         <>
@@ -713,6 +1010,50 @@ function FacturacionViewInner({
       })}
     />
   );
+  const feeCollectModal = (
+    <Modal
+      open={feeCollecting != null}
+      onClose={() => {
+        if (!feeSaving) setFeeCollecting(null);
+      }}
+      title={FACT_FEE_COPY.collectTitle}
+      description={feeCollecting && patientName ? patientName : undefined}
+      width={460}
+    >
+      {feeCollecting && (
+        <CollectForm
+          amountCents={feeCollecting.fee.owedCents}
+          depositCents={0}
+          imputation={collectImputationLine({ practitionerId: feeCollecting.b.practitionerId, practitionerName: feeCollecting.b.practitionerName })}
+          method={feeMethod}
+          onMethod={(m) => {
+            setFeeMethod(m);
+            setFeeMethodError(null);
+          }}
+          error={feeMethodError}
+          saving={feeSaving}
+          onCancel={() => {
+            if (!feeSaving) setFeeCollecting(null);
+          }}
+          onConfirm={() => void submitFeeCollect()}
+        />
+      )}
+    </Modal>
+  );
+  const insurerModal = insurerMounted ? (
+    <InsurerConfirmModal
+      target={insurerFor ? { id: insurerFor.id, updatedAt: insurerFor.updatedAt } : null}
+      description={patientName}
+      onClose={() => setInsurerFor(null)}
+      onSaved={(r) => {
+        if (insurerFor) onInsurerSaved(insurerFor, r);
+      }}
+      onStale={() => {
+        setInsurerFor(null);
+        payerStale();
+      }}
+    />
+  ) : null;
   const patientModal = (
     <CopagoPatientModal
       target={toPatient}
@@ -764,6 +1105,8 @@ function FacturacionViewInner({
         {collectModal}
         {patientModal}
         {receiptModal}
+        {feeCollectModal}
+        {insurerModal}
       </div>
     );
   }
@@ -791,6 +1134,8 @@ function FacturacionViewInner({
       {collectModal}
       {patientModal}
       {receiptModal}
+      {feeCollectModal}
+      {insurerModal}
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
 import { stateTagText, waitText, type ReceptionDayEntry } from "@/lib/reception-view-state";
 import { ARCHIVED_ROOM_LABEL, fmtHour, type BookingDTO } from "../agenda-utils";
 import { receptionRowPlan } from "./reception-next";
+import { FeeDueChip, type FeeDue } from "./fee-due-chip";
 import { ReceptionMoreMenu, ReceptionPrimaryButton, type ReceptionStepContext } from "./reception-actions";
 
 /**
@@ -95,6 +96,7 @@ export function ReceptionRow({
   onOpen,
   room,
   collect,
+  feeDue = null,
 }: {
   entry: ReceptionDayEntry<BookingDTO>;
   /** Acciones a mostrar (ya filtradas por día con `visibleActions`). */
@@ -116,6 +118,12 @@ export function ReceptionRow({
    * `owedCents` != null = debe y el viewer la cobra: botón «Cobrar» (abre el `CollectModal` de la vista).
    */
   collect?: { copago: boolean; owedCents: number | null; onCollect: (b: BookingDTO) => void };
+  /**
+   * BC3 · AUS-U2 (C-AUS9) · chip «Debe $X» del paciente (cargos por ausencia pendientes, de `getPatientFeeDues`). Va en
+   * la columna «Cobro» (solo existe con `collect`): es plata que falta, separada del copago del turno. `onOpen` null =
+   * se ve sin acción. null/ausente = no debe (o el viewer no cobra).
+   */
+  feeDue?: { due: FeeDue; onOpen: (() => void) | null } | null;
 }) {
   const b = entry.row;
   const time = fmtHour(new Date(b.scheduledFor));
@@ -219,6 +227,7 @@ export function ReceptionRow({
           {/* Vacío (sin plata online ni tag) = «—» por CSS (`.rcp-cobro-in:empty`): MoneyBadge no pinta nada. */}
           <span className="rcp-cobro-in">
             <MoneyBadge b={b} copago={collect.copago} />
+            {feeDue && <FeeDueChip className="rcp-fee" due={feeDue.due} patientName={b.patientName} onOpen={feeDue.onOpen} />}
             {collect.owedCents != null && !cancelled && (
               <button
                 type="button"

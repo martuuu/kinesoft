@@ -31,6 +31,7 @@ import { DESK_COMPACT_MAX, DESK_STACK_MAX } from "./desk-css";
 import { DeskStrip } from "./desk-strip";
 import { DeskCopagoTag, DeskMenu, DeskPrimaryAction, DeskStateTag } from "./desk-actions";
 import { FoldButton } from "@/components/sala/sala-fold";
+import { FeeCollectHost, FeeDueChip, feeDueOf, useFeeDues, type FeeCollectTarget, type FeeDue } from "@/components/agenda/reception/fee-due-chip";
 
 /**
  * A · «Lista y panel» (RX-2a, brief RX §1.2, prototipo `boardA()` de `design_source/vx0/recepcion.html`).
@@ -59,6 +60,11 @@ import { FoldButton } from "@/components/sala/sala-fold";
  *
  * PD-13: se lee nombre, hora, servicio, profesional, sala, obra social, copago y cobro. Nunca `title`, `notes`,
  * `description` ni `patientCondition` (el render test pasa filas con esos campos llenos).
+ *
+ * BC3 · AUS-U2 (C-AUS9): para quien cobra (`viewer.canCollect`), chip «Debe $X» (cargos por ausencia pendientes del
+ * paciente, `useFeeDues` → `getPatientFeeDues`, ya recortado por rol en el server) al lado del tag de cobro de la fila;
+ * tocarlo abre el cobro del cargo en un chunk diferido (`FeeCollectHost`). La cara «Flujo» lo lleva igual (`desk-flow.tsx`,
+ * integrador W3 por AUS-U2-H2).
  */
 export function DeskList(p: {
   live: SalaLive;
@@ -77,6 +83,9 @@ export function DeskList(p: {
   const filter: DeskFilter = filterState === "por-cobrar" && !viewer.canCollect ? "todos" : filterState;
 
   const proById = useMemo(() => new Map(live.practitioners.map((x) => [x.id, x])), [live.practitioners]);
+  // BC3 · AUS-U2: «Debe $X» por paciente y el paciente con el cobro del cargo abierto.
+  const { dues: feeDues, refresh: refreshFeeDues } = useFeeDues(live.rows, viewer.canCollect);
+  const [feeTarget, setFeeTarget] = useState<FeeCollectTarget | null>(null);
 
   // Profesional (franja) → base de los contadores de los chips.
   const byPro = useMemo(
@@ -154,10 +163,11 @@ export function DeskList(p: {
     const room = roomNameOf(live.roomById, e.row);
     const late = pastScheduled(e, now);
     const wait = deskWaitText(e, now);
+    const feeDue = viewer.canCollect ? feeDueOf(feeDues, e.row.patientId) : null;
     rowsMarkup.push(
       <DeskListRow
         key={e.row.id}
-        sig={deskRowSig(e, { pro: pr, room, late, wait, anchor: i === anchor, just: live.pulseIds.has(e.row.id) })}
+        sig={deskRowSig(e, { pro: pr, room, late, wait, anchor: i === anchor, just: live.pulseIds.has(e.row.id), feeDue })}
         entry={e}
         pro={pr}
         room={room}
@@ -165,6 +175,8 @@ export function DeskList(p: {
         wait={wait}
         anchor={i === anchor}
         just={live.pulseIds.has(e.row.id)}
+        feeDue={feeDue}
+        onFeeOpen={setFeeTarget}
       />
     );
   });
@@ -253,13 +265,23 @@ export function DeskList(p: {
           <AttendingCard entries={visible} now={now} pro={pro} roomById={live.roomById} />
         )}
       </aside>
+      {viewer.canCollect && <FeeCollectHost target={feeTarget} onClose={() => setFeeTarget(null)} onCollected={refreshFeeDues} />}
     </div>
   );
 }
 
 // ── Fila de la tabla ─────────────────────────────────────────────────────────
 
-type RowView = { pro: SalaPractitioner; room: string | null; late: boolean; wait: string | null; anchor: boolean; just: boolean };
+type RowView = {
+  pro: SalaPractitioner;
+  room: string | null;
+  late: boolean;
+  wait: string | null;
+  anchor: boolean;
+  just: boolean;
+  /** BC3 · AUS-U2: «Debe $X» del paciente (null = no debe o el viewer no cobra). Opcional para las firmas viejas. */
+  feeDue?: FeeDue | null;
+};
 
 /**
  * Firma de lo que la fila pinta (para el memo): si no cambia, la fila no re-renderiza con cada tick del reloj. Los
@@ -301,6 +323,7 @@ export function deskRowSig(e: DeskEntry, v: RowView): string {
     v.wait ?? "",
     v.anchor ? "a" : "",
     v.just ? "j" : "",
+    v.feeDue ? `f${v.feeDue.owedCents}:${v.feeDue.count}` : "",
   ].join("|");
 }
 
@@ -330,7 +353,17 @@ function ServiceBar({ row, small = false }: { row: Pick<BookingDTO, "serviceColo
 }
 
 const DeskListRow = memo(
-  function DeskListRow({ entry: e, pro, room, late, wait, anchor, just }: { sig: string; entry: DeskEntry } & RowView) {
+  function DeskListRow({
+    entry: e,
+    pro,
+    room,
+    late,
+    wait,
+    anchor,
+    just,
+    feeDue = null,
+    onFeeOpen,
+  }: { sig: string; entry: DeskEntry; onFeeOpen?: (t: FeeCollectTarget) => void } & RowView) {
     const b = e.row;
     const past = e.state === "atendido" || e.state === "ausente";
     return (
@@ -379,6 +412,14 @@ const DeskListRow = memo(
           <span className="dl-state">
             <DeskStateTag entry={e} />
             <DeskCopagoTag row={b} />
+            {feeDue && b.patientId ? (
+              <FeeDueChip
+                className="dl-fee"
+                due={feeDue}
+                patientName={b.patientName}
+                onOpen={onFeeOpen ? () => onFeeOpen({ patientId: b.patientId as string, patientName: b.patientName }) : null}
+              />
+            ) : null}
           </span>
         </td>
         <td className="c-wait">
@@ -725,6 +766,11 @@ export const DESK_LIST_CSS = `
 .dl-row[data-past=true] td { color: var(--navy-500); }
 .dl-row[data-past=true] .dl-name { color: var(--navy-700); font-weight: 550; }
 .dl-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
+/* BC3 · AUS-U2: «Debe $X» (cargo por ausencia): borde punteado ámbar + texto, nunca solo color. */
+.dl-fee { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font: inherit; font-size: 11px; font-weight: 700; white-space: nowrap; border: 1px dashed var(--warn-border); background: var(--warn-bg); color: var(--warn-fg); }
+button.dl-fee { cursor: pointer; }
+button.dl-fee:focus-visible { outline: 2px solid var(--sky-700); outline-offset: 2px; }
+@media (pointer: coarse) { button.dl-fee { min-height: 32px; } }
 .dl-table .c-time { width: 64px; padding-left: 14px; }
 .dl-table .c-svc { width: 18%; }
 .dl-table .c-pro { width: 44px; }

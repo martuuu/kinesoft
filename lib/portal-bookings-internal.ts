@@ -139,10 +139,10 @@ export type PortalBookingDetailDTO = SelfServiceBookingDTO & {
   /**
    * BC3 C-AUS10: la política DEL PROFESIONAL del turno (plazos, seña y multa) en el copy único de `bookingPolicyNotice`
    * (`lib/booking-policy-logic.ts`); la UI pinta las líneas tal cual. Solo de un turno PENDING / CONFIRMED que todavía no
-   * empezó; si no, null. Sin precio: un % se muestra como «X % del precio de la sesión» (§H-8). Opcional en el TIPO solo
-   * para no romper los fixtures de render de W3 (AUS-UP lo vuelve obligatorio); el server la manda SIEMPRE (allow-list).
+   * empezó; si no, null. Sin precio: un % se muestra como «X % del precio de la sesión» (§H-8). Obligatorio desde el
+   * integrador W3 (AUS-PORT-H5): el server la manda SIEMPRE (allow-list) y los fixtures la declaran.
    */
-  policyNotice?: string[] | null;
+  policyNotice: string[] | null;
 };
 
 export const PORTAL_BOOKING_DETAIL_KEYS = [

@@ -157,6 +157,7 @@ function detail(id: string, o: Partial<PortalBookingDetailResult["booking"]> = {
       refund: null,
       pay: { kind: "unavailable", bookingId: id, reason: "off", message: "Este consultorio no tiene pagos online." },
       calendar: { googleUrl: "https://calendar.google.com/x", icsUrl: `https://app.test/booking/${id}/ics?t=tok` },
+      policyNotice: null, // BC3 (integrador W3, AUS-PORT-H5): obligatorio en el DTO
       ...o,
       selfService: { cancel, reschedule, needsClinicContact: needs },
     },

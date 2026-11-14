@@ -108,7 +108,10 @@ describe.skipIf(!RUN)("[CF2-TL] /configuracion: «Mi agenda» y la anticipación
     // [CT-L] +1 más DECLARADA (05-nov): la matrícula de la persona para «Mi agenda» (UserProfile, `ownLicenseInTx`).
     // [CF4 PNU] +1 más DECLARADA (09-nov): las preferencias de avisos de la pestaña «Avisos» (UserPreferences.notificationPrefs),
     // la misma que sube pf2-config-budget (Profesional 6 → 7).
-    expect(m.statements).toBeLessThanOrEqual(PRO_BASELINE_STATEMENTS + 3);
+    // [AUS-U3] +1 más DECLARADA (14-nov, BC3 E15): sus plazos, seña y cargo por ausencia (`loadBookingPolicyConfigInTx`),
+    // la misma que sube pf2-config-budget (Profesional 7 → 8). Los plazos y la seña del consultorio viajan en la lectura
+    // de la anticipación (LEFT JOIN, +0).
+    expect(m.statements).toBeLessThanOrEqual(PRO_BASELINE_STATEMENTS + 4);
     expect(plain(r.miAgenda)).toEqual({
       practitionerId: pro.practitionerId,
       name: expect.any(String),
@@ -132,6 +135,11 @@ describe.skipIf(!RUN)("[CF2-TL] /configuracion: «Mi agenda» y la anticipación
       // CF3b PH-S (M24): la foto de la persona (no subió) y el opt-in de este consultorio (default false). 0 sentencias:
       // viaja en la misma lectura de UserProfile que la matrícula y en el select del profesional.
       photo: { url: null, showPublic: false },
+      // [AUS-U3] BC3: lo del consultorio que hereda (sin plazos ni cargo; sin cobros online la seña no viaja) y lo suyo.
+      bookingPolicy: {
+        clinic: { cancelMinMinutes: null, rescheduleMinMinutes: null, deposit: null, feeRule: null },
+        own: { practitionerId: pro.practitionerId, name: expect.any(String), policy: null, feeRule: null, depositAccountReady: null },
+      },
     });
     // El nombre es el del actor (el mismo que ve en la agenda), nunca el email.
     expect(r.miAgenda?.name).not.toContain("@");

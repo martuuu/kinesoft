@@ -95,6 +95,10 @@
     min-height: 44px;
   }
   /* 40 visibles, 44 tocables (E4 / D-MB2-17). */
+  /* BC3 · AUS-U2-H3: el chip «Debe $X» de la card, target de 44 px en táctil (el estilo base vive en `RECEPTION_CSS`). */
+  .root :global(.rcp-fee) {
+    min-height: 44px;
+  }
   .root :global(.rcp-chip) {
     position: relative;
     flex-shrink: 0;

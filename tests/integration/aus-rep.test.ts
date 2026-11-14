@@ -180,7 +180,7 @@ describe.skipIf(!RUN)("[REP+] Reportes+: cancelaciones tardías y cargos por aus
 
   // ── casos ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[REP+1] tardías: cuentan STAFF, PATIENT_* y UNKNOWN; excluyen BLOCK, PLAN, ARCHIVE y HOLD_LAPSED; a tiempo no", async () => {
+  it("[REP+1] tardías: cuentan STAFF, PATIENT_* y UNKNOWN; excluyen BLOCK, PLAN, ARCHIVE y HOLD_LAPSED; a tiempo no", async () => {
     const w = await world();
     for (const source of ["STAFF", "PATIENT_PORTAL", "UNKNOWN", "BLOCK", "PLAN", "ARCHIVE", "HOLD_LAPSED"]) {
       await cancel(await booking(w, { inMs: 2 * HOUR }), source); // dentro de las 24 h → tarde
@@ -190,7 +190,7 @@ describe.skipIf(!RUN)("[REP+] Reportes+: cancelaciones tardías y cargos por aus
     expect(b.lateCancels?.current).toEqual({ total: 3, byPatient: 1, byClinic: 2 });
   });
 
-  it.fails("[REP+2] leyenda «Se registran desde»: el primer `cancelledAt` del consultorio (o hoy sin ninguno) y su cobertura", async () => {
+  it("[REP+2] leyenda «Se registran desde»: el primer `cancelledAt` del consultorio (o hoy sin ninguno) y su cobertura", async () => {
     const empty = await world();
     const e = await bookingsBlock(empty);
     expect(e.lateCancels?.sinceKey).toBe(todayKey());
@@ -201,7 +201,7 @@ describe.skipIf(!RUN)("[REP+] Reportes+: cancelaciones tardías y cargos por aus
     expect(b.lateCancels).toMatchObject({ sinceKey: todayKey(), coverage: p.fromKey >= todayKey() ? "full" : "partial" });
   });
 
-  it.fails("[REP+3] tarde contra el plazo efectivo ACTUAL de cada profesional (override de B: 1 h; consultorio: 24 h)", async () => {
+  it("[REP+3] tarde contra el plazo efectivo ACTUAL de cada profesional (override de B: 1 h; consultorio: 24 h)", async () => {
     const w = await world();
     await db.practitionerBookingPolicy.create({ data: { practitionerId: w.B.practitionerId, tenantId: w.T.tenantId, cancelMinMinutes: 60 } });
     await cancel(await booking(w, { inMs: 2 * HOUR }), "STAFF"); // A: 2 h < 24 h → tarde
@@ -213,7 +213,7 @@ describe.skipIf(!RUN)("[REP+] Reportes+: cancelaciones tardías y cargos por aus
     expect(row(w.B.practitionerId)?.lateCancels).toMatchObject({ total: 0 });
   });
 
-  it.fails("[REP+4] cargos en (a) plata, (b) conteos y (d) pendientes por antigüedad", async () => {
+  it("[REP+4] cargos en (a) plata, (b) conteos y (d) pendientes por antigüedad", async () => {
     const w = await world();
     const paid = await feeOnNoShow(w, $(5_000));
     await collect(w, paid);
@@ -246,7 +246,7 @@ describe.skipIf(!RUN)("[REP+] Reportes+: cancelaciones tardías y cargos por aus
     expect(a.total.current).toBe(cajaTotal);
   });
 
-  it.fails("[REP+6] [REP-B1] (d) con los cargos en ≤ 4 sentencias y 1 tx; sin montos (Secretaria) los centavos vienen null", async () => {
+  it("[REP+6] [REP-B1] (d) con los cargos en ≤ 4 sentencias y 1 tx; sin montos (Secretaria) los centavos vienen null", async () => {
     const w = await world();
     await feeOnNoShow(w, $(2_000));
     const { result, m } = await measure(() => receivablesBlock(w));

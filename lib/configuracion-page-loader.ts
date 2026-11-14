@@ -76,6 +76,16 @@ import "server-only";
  * Profesional 6 → 7 en pf2-config-budget; el ADMIN que no atiende ni es co-titular, sin cambio). No se suma a la
  * lectura de `UserProfile` de la matrícula: es otra tabla, y Prisma 5 sin `relationJoins` la mandaría igual aparte. Lo
  * de «Turnos online» (mail/push) sale de la fila del profesional propio que ya lee «Mi agenda» (0 sentencias).
+ *
+ * BC3 AUS-U3 (C-AUS1, decisiones 15 y 33; D-AUS-15/22; E15): plazos, seña y cargo por ausencia del consultorio
+ * (`bookingPolicy`, General, `tenant.sensitive` + `tenant.admin`, el mismo gate que «Portal del paciente») y del
+ * profesional propio («Mi agenda», `miAgenda.bookingPolicy`). +1 sentencia DECLARADA para quien ve cualquiera de las dos
+ * (Titular 44 → 45, ADMIN 21 → 22, Profesional 7 → 8 en pf2-config-budget): `loadBookingPolicyConfigInTx` de AUS-CFG
+ * (multas vigentes + overrides crudos, sin resolver herencia; con «Mi agenda» sola, filtrada al profesional propio). Lo
+ * del consultorio que se hereda sale de lo que ya se leía: los plazos de la fila del Tenant, la seña de la política de
+ * «Cobros online». El Profesional sin «Configuración» no lee esas dos: su lectura de la anticipación del consultorio pasa
+ * a un SELECT del Tenant con LEFT JOIN a `BookingPaymentPolicy` (misma sentencia, +0). Sin cobros online
+ * (`MP_CONNECT_MODE=off`) la seña no viaja (null: no se configura) y no se pregunta por la cuenta.
  */
 import { runWithRls, type DbClient } from "@/lib/rls";
 // DIR-3c: solo para `ProfessionalPublicProfile` (SERVICE_ONLY, DIR-D12); ver la cabecera.
@@ -136,6 +146,13 @@ import { bookingHref } from "@/lib/public-booking-links";
 // CF3b PH-S: la matrícula (CT-L) y la foto de la persona salen de UNA lectura de UserProfile (ver la cabecera).
 import { ownLicenseAndPhotoInTx } from "@/lib/user-photo-internal";
 import type { UserLicenseView } from "@/lib/user-license-logic";
+// BC3 AUS-U3: la lectura de la regla por profesional (1 sentencia, AUS-CFG) y sus vistas crudas.
+import { loadBookingPolicyConfigInTx } from "@/lib/absence-fee-rules-internal";
+import type {
+  AbsenceFeeRuleView,
+  BookingPolicyConfigView,
+  PractitionerBookingPolicyView,
+} from "@/lib/practitioner-booking-policy-types";
 
 /** Mismo texto que `READ_MSG` de lib/locations.ts y lib/practitioner-schedule.ts (lo que tiraban sus lectores). */
 const AGENDA_READ_MSG = "No tenés permiso para ver la agenda del consultorio.";
@@ -270,6 +287,55 @@ export type ConfiguracionMiAgendaData = {
    * 0 sentencias: la foto viaja en la lectura de `UserProfile` de la matrícula y el flag en el select del profesional.
    */
   photo: { url: string | null; showPublic: boolean };
+  /**
+   * BC3 AUS-U3 (C-AUS1, decisión 33): sus plazos, su seña y su cargo por ausencia («Usar la del consultorio») + lo del
+   * consultorio que hereda. Opcional en el tipo (fixtures de render viejos); el loader lo manda siempre con «Mi agenda».
+   */
+  bookingPolicy?: ConfiguracionOwnBookingPolicy | null;
+};
+
+/**
+ * BC3 AUS-U3: lo del consultorio que hereda un profesional sin override (C-AUS1), CRUDO.
+ *   - Plazos: `Tenant.portalCancelMinMinutes` / `portalRescheduleMinMinutes` (NULL = sin plazo: sin autogestión ni
+ *     tardías, D-AUS-6/13).
+ *   - Seña: `BookingPaymentPolicy` (sin fila = `DEFAULT_PAYMENT_POLICY`, OFF). null = cobros online apagados
+ *     (`MP_CONNECT_MODE=off`): la seña no se configura ni se muestra.
+ *   - Multa: la versión VIGENTE del consultorio (abierta, prendida o apagada; null = sin multa, D-AUS-22).
+ */
+export type ConfiguracionClinicBookingPolicy = {
+  cancelMinMinutes: number | null;
+  rescheduleMinMinutes: number | null;
+  deposit: PaymentPolicyInput | null;
+  feeRule: AbsenceFeeRuleView | null;
+};
+
+/** BC3 AUS-U3: el override de UN profesional tal cual está (sin resolver herencia: eso es `effectiveBookingPolicy`). */
+export type ConfiguracionPractitionerBookingPolicy = {
+  practitionerId: string;
+  name: string;
+  /** Plazos y seña propios (null = no tiene fila: hereda todo). */
+  policy: PractitionerBookingPolicyView | null;
+  /** Su multa vigente propia (null = usa la del consultorio). */
+  feeRule: AbsenceFeeRuleView | null;
+  /**
+   * TP-D8 (AUS-TRN-H4): ¿tiene con qué cobrar una seña online? Cuenta propia ACTIVE, o la del consultorio ACTIVE con
+   * «Usar la cuenta del consultorio». null = no aplica (sin cobros online) o no se sabe (el Profesional sin
+   * «Configuración» no lee la cuenta del consultorio: con «Usar la cuenta del consultorio» prendido no se le avisa).
+   */
+  depositAccountReady: boolean | null;
+};
+
+/** BC3 AUS-U3: General › debajo de «Portal del paciente» (`tenant.sensitive` + `tenant.admin`). */
+export type ConfiguracionBookingPolicyData = {
+  clinic: ConfiguracionClinicBookingPolicy;
+  /** Una fila por profesional que atiende (los de `practitioners`, mismo orden). */
+  practitioners: ConfiguracionPractitionerBookingPolicy[];
+};
+
+/** BC3 AUS-U3: «Mi agenda» › «Cancelaciones, seña y cargo por ausencia». */
+export type ConfiguracionOwnBookingPolicy = {
+  clinic: ConfiguracionClinicBookingPolicy;
+  own: ConfiguracionPractitionerBookingPolicy;
 };
 
 /**
@@ -335,6 +401,8 @@ export type ConfiguracionTxData = {
   myMp: MpAccountView | null;
   /** TP-3a: precio de referencia de la vista previa de «¿Cuánto se cobra online?»; null = sin servicio con precio. */
   previewServicePriceCents: number | null;
+  /** BC3 AUS-U3: plazos, seña y cargo por ausencia del consultorio y por profesional; null = sin la sección. */
+  bookingPolicy: ConfiguracionBookingPolicyData | null;
 };
 
 type Gates = {
@@ -378,6 +446,11 @@ type Gates = {
   onlinePayments: boolean;
   /** TP-3a: «Mi Mercado Pago» = profesional propio y no soporte (= `getMyMpAccount`). */
   myMp: boolean;
+  /**
+   * BC3 AUS-U3: la sección del consultorio en General = el gate de «Portal del paciente» (`tenant.sensitive` y la fila
+   * del Tenant, que viene con `tenant.admin`). La escritura la vuelve a exigir cada action (D-AUS-15).
+   */
+  bookingPolicy: boolean;
 };
 
 /**
@@ -415,6 +488,7 @@ function gatesFor(actor: Actor, caps: ReadonlySet<Capability>): Gates {
     // `MP_CONNECT_MODE=off` las dos pestañas no existen (ni sus lecturas: las cuentas no se piden).
     onlinePayments: tenantAdmin && sensitive && onlineOn,
     myMp: !actor.support && !!actor.practitionerId && onlineOn,
+    bookingPolicy: tenantAdmin && sensitive,
   };
 }
 
@@ -496,6 +570,9 @@ export async function loadConfiguracionInTx(
   const myPractitionerId: string | null = g.fichas || g.miAgenda ? actor.practitionerId : null;
   // TP-3a: ídem (`g.myMp` ya exige `actor.practitionerId`).
   const myMpPractitionerId: string | null = g.myMp ? actor.practitionerId : null;
+  // BC3 AUS-U3: sin cobros online la seña no se configura (no viaja) y no se pregunta por la cuenta.
+  const depositOn = mpConnectMode() !== "off";
+  const ownPolicyPractitionerId: string | null = g.miAgenda ? myPractitionerId : null;
 
   // Dentro de una tx interactiva Prisma manda las sentencias en serie por la misma conexión: el `Promise.all` solo
   // las encola sin esperar a que el código de una termine para pedir la siguiente.
@@ -519,6 +596,7 @@ export async function loadConfiguracionInTx(
     tenantLeadRow,
     ownProfile,
     notifPrefsRow,
+    policyConfig,
   ] = await Promise.all([
       // = getTenantSettings (lib/tenant-settings.ts); además da el horario del consultorio para el resumen de
       // horarios (= `tenantHours` de lib/practitioner-schedule.ts): una sentencia menos.
@@ -716,8 +794,19 @@ export async function loadConfiguracionInTx(
       // la fila del Tenant de arriba (0 sentencias); el Profesional sin delegaciones no la lee, así que acá va +1
       // (declarada en pf2-config-budget). No se suma como relación al select de la ficha: sin `relationJoins` Prisma 5
       // la manda igual como sentencia aparte, y un raw con JOIN reescribiría la lectura de «Mis fichas».
+      // BC3 AUS-U3: la MISMA sentencia trae también los plazos y la seña del consultorio que hereda en «Mi agenda»
+      // (LEFT JOIN a `BookingPaymentPolicy`, 1:1 por `tenantId`; sin fila, columnas NULL = OFF). `tenantId` a mano en
+      // los dos lados (en prod la conexión es BYPASSRLS). Raw y no `select` con relación: Prisma 5 sin `relationJoins`
+      // la mandaría aparte.
       g.miAgenda && myPractitionerId && !g.tenantAdmin
-        ? tx.tenant.findFirst({ where: { id: tenantId }, select: { publicMinLeadMinutes: true } })
+        ? tx
+            .$queryRaw<TenantLeadPolicyRow[]>`
+              SELECT t."publicMinLeadMinutes", t."portalCancelMinMinutes", t."portalRescheduleMinMinutes",
+                     p."mode", p."chargeKind", p."fixedCents", p."percentBps", p."useClinicAccount", p."cancellationNote"
+                FROM "Tenant" t
+                LEFT JOIN "BookingPaymentPolicy" p ON p."tenantId" = t."id" AND p."tenantId" = ${tenantId}
+               WHERE t."id" = ${tenantId}`
+            .then((rows) => rows[0] ?? null)
         : null,
       // CF3b CT-L (M23): la matrícula de la PERSONA para «Mi agenda» (+1 declarada; ver la cabecera). `actor.userId` =
       // la sesión (el soporte no llega: `g.miAgenda` lo excluye). CF3b PH-S: + la foto de la persona en la MISMA
@@ -728,6 +817,13 @@ export async function loadConfiguracionInTx(
       g.avisos
         ? tx.userPreferences.findUnique({ where: { userId: actor.userId }, select: { notificationPrefs: true } })
         : null,
+      // BC3 AUS-U3 (E15, +1 declarada): multas vigentes y overrides crudos. Con la sección del consultorio, de todo el
+      // equipo; con «Mi agenda» sola, la del consultorio + lo del profesional propio (nunca un id del input).
+      g.bookingPolicy
+        ? loadBookingPolicyConfigInTx(tx, tenantId)
+        : ownPolicyPractitionerId
+          ? loadBookingPolicyConfigInTx(tx, tenantId, { practitionerId: ownPolicyPractitionerId })
+          : null,
     ]);
 
   let tenant: TenantSettings | null = null;
@@ -826,16 +922,7 @@ export async function loadConfiguracionInTx(
         linksDelegated: v ? v.status !== "DISCONNECTED" && v.linksDelegated : false,
       };
     });
-    const policy: PaymentPolicyInput = policyRow
-      ? {
-          mode: policyRow.mode,
-          chargeKind: policyRow.chargeKind,
-          fixedCents: policyRow.fixedCents,
-          percentBps: policyRow.percentBps,
-          useClinicAccount: policyRow.useClinicAccount,
-          cancellationNote: policyRow.cancellationNote,
-        }
-      : DEFAULT_PAYMENT_POLICY;
+    const policy: PaymentPolicyInput = paymentPolicyOfRow(policyRow);
     onlinePayments = {
       policy,
       policyUpdatedAt: policyRow ? policyRow.updatedAt.toISOString() : null,
@@ -852,6 +939,59 @@ export async function loadConfiguracionInTx(
   }
   const myMp =
     g.myMp && myMpPractitionerId ? mpViewOf(accounts.byPractitioner.get(myMpPractitionerId) ?? null, connectMode) : null;
+
+  // BC3 AUS-U3: lo del consultorio que se hereda, de lo ya leído (plazos del Tenant, seña de «Cobros online» o del JOIN).
+  let clinicPolicy: ConfiguracionClinicBookingPolicy | null = null;
+  if (policyConfig) {
+    if (tenantRow) {
+      clinicPolicy = {
+        cancelMinMinutes: tenantRow.portalCancelMinMinutes,
+        rescheduleMinMinutes: tenantRow.portalRescheduleMinMinutes,
+        // `onlinePayments` (= `tenant.sensitive` + `tenant.admin` + cobros online) es lo que lee la política; un
+        // `tenant.admin` clínico sin «lo delicado» no existe hoy: si existiera, no ve la seña (null) en vez de una falsa.
+        deposit: depositOn && g.onlinePayments ? paymentPolicyOfRow(policyRow) : null,
+        feeRule: policyConfig.clinicFeeRule,
+      };
+    } else if (tenantLeadRow) {
+      clinicPolicy = {
+        cancelMinMinutes: tenantLeadRow.portalCancelMinMinutes,
+        rescheduleMinMinutes: tenantLeadRow.portalRescheduleMinMinutes,
+        deposit: depositOn ? paymentPolicyOfJoin(tenantLeadRow) : null,
+        feeRule: policyConfig.clinicFeeRule,
+      };
+    }
+  }
+  const depositAccountReady = (practitionerId: string): boolean | null => {
+    if (!depositOn || !clinicPolicy?.deposit) return null;
+    if (accounts.byPractitioner.get(practitionerId)?.status === "ACTIVE") return true;
+    if (!clinicPolicy.deposit.useClinicAccount) return false;
+    // Con «Cobros online» se leyeron todas las cuentas (la del consultorio incluida); sin eso, no se sabe.
+    if (!g.onlinePayments) return null;
+    return accounts.clinic?.status === "ACTIVE";
+  };
+  const policyRowOf = (cfg: BookingPolicyConfigView, practitionerId: string, name: string): ConfiguracionPractitionerBookingPolicy => ({
+    practitionerId,
+    name,
+    policy: cfg.practitionerPolicies[practitionerId] ?? null,
+    feeRule: cfg.practitionerFeeRules[practitionerId] ?? null,
+    depositAccountReady: depositAccountReady(practitionerId),
+  });
+  const bookingPolicy: ConfiguracionBookingPolicyData | null =
+    g.bookingPolicy && policyConfig && clinicPolicy
+      ? {
+          clinic: clinicPolicy,
+          practitioners: pracs.map((p) => policyRowOf(policyConfig, p.id, displayMemberName(p.user.fullName))),
+        }
+      : null;
+  const ownBookingPolicy: ConfiguracionOwnBookingPolicy | null =
+    ownPolicyPractitionerId && policyConfig && clinicPolicy
+      ? {
+          clinic: clinicPolicy,
+          own:
+            bookingPolicy?.practitioners.find((r) => r.practitionerId === ownPolicyPractitionerId) ??
+            policyRowOf(policyConfig, ownPolicyPractitionerId, actor.practitionerName),
+        }
+      : null;
 
   return {
     tenant,
@@ -902,13 +1042,57 @@ export async function loadConfiguracionInTx(
             license: ownProfile?.license ?? { license: null, updatedAt: null },
             // CF3b PH-S: la foto de la persona (avatar, `/api/me/photo?v=`) y el opt-in de ESTE consultorio.
             photo: { url: ownProfile?.photoUrl ?? null, showPublic: me.showPhotoPublic },
+            bookingPolicy: ownBookingPolicy,
           }
         : null,
     avisos: g.avisos ? avisosViewOf(g, notifPrefsRow?.notificationPrefs ?? null, g.miAgenda && me ? me : null) : null,
     onlinePayments,
     myMp,
     previewServicePriceCents: g.onlinePayments ? previewServicePriceOf(services) : null,
+    bookingPolicy,
   };
+}
+
+/** Fila del SELECT del Tenant + LEFT JOIN `BookingPaymentPolicy` de «Mi agenda» del Profesional (BC3 AUS-U3). */
+type TenantLeadPolicyRow = {
+  publicMinLeadMinutes: number | null;
+  portalCancelMinMinutes: number | null;
+  portalRescheduleMinMinutes: number | null;
+  mode: PaymentPolicyInput["mode"] | null;
+  chargeKind: PaymentPolicyInput["chargeKind"] | null;
+  fixedCents: number | null;
+  percentBps: number | null;
+  useClinicAccount: boolean | null;
+  cancellationNote: string | null;
+};
+
+/** La política de la fila de `BookingPaymentPolicy` (sin fila = `DEFAULT_PAYMENT_POLICY`, OFF), como `getOnlinePaymentsSettings`. */
+function paymentPolicyOfRow(
+  row: Pick<PaymentPolicyInput, "mode" | "chargeKind" | "fixedCents" | "percentBps" | "useClinicAccount" | "cancellationNote"> | null
+): PaymentPolicyInput {
+  return row
+    ? {
+        mode: row.mode,
+        chargeKind: row.chargeKind,
+        fixedCents: row.fixedCents,
+        percentBps: row.percentBps,
+        useClinicAccount: row.useClinicAccount,
+        cancellationNote: row.cancellationNote,
+      }
+    : DEFAULT_PAYMENT_POLICY;
+}
+
+/** Lo mismo desde las columnas del LEFT JOIN (todas NULL = sin fila). */
+function paymentPolicyOfJoin(r: TenantLeadPolicyRow): PaymentPolicyInput {
+  if (r.mode == null || r.chargeKind == null) return DEFAULT_PAYMENT_POLICY;
+  return paymentPolicyOfRow({
+    mode: r.mode,
+    chargeKind: r.chargeKind,
+    fixedCents: r.fixedCents,
+    percentBps: r.percentBps,
+    useClinicAccount: r.useClinicAccount === true,
+    cancellationNote: r.cancellationNote,
+  });
 }
 
 /**
@@ -1041,6 +1225,7 @@ export async function loadConfiguracionPage(
     onlinePayments: null,
     myMp: null,
     previewServicePriceCents: null,
+    bookingPolicy: null,
   };
   const [data, planUsage, billingOverview, catalog, snapshot, profileStatuses] = await Promise.all([
     needsTx ? runWithRls(actor.tenantId, (tx) => loadConfiguracionInTx(tx, actor, caps)) : empty,

@@ -43,6 +43,7 @@ import { AlertModeControl } from "@/components/realtime/alert-prefs-controls";
 import type { PracticeAssetState } from "./practice-asset-field";
 import { PortalSettingsCard } from "./portal-settings-card";
 import type { PortalSettingsView } from "@/lib/portal-settings-logic";
+import type { ConfiguracionBookingPolicyData } from "@/lib/configuracion-page-loader";
 import { HC_VISIBILITY_COPY as VIS_COPY, hcVisibilityChange, hcVisibilityOf, type HcVisibility } from "./fichas-settings-logic";
 import { BRAND_NAME } from "@/lib/brand";
 import {
@@ -75,6 +76,7 @@ export function GeneralPanel({
   support = false,
   logo = null,
   portal = null,
+  bookingPolicy = null,
   seesPlan = true,
   onDirtyChange,
 }: {
@@ -89,6 +91,8 @@ export function GeneralPanel({
   logo?: PracticeAssetState | null;
   /** [PP-STAFF1] «Portal del paciente» (`tenant.sensitive`); null = sin la tarjeta (la página no lo leyó). */
   portal?: PortalSettingsView | null;
+  /** BC3 AUS-U3: «Cargo por ausencia» y «Por profesional» debajo del portal (gate `tenant.sensitive` + `tenant.admin`); null = sin las tarjetas. */
+  bookingPolicy?: ConfiguracionBookingPolicyData | null;
   /**
    * CF3 (ZF4b): quien mira ve «Plan y uso» (`account.billing` y no co-titular, la misma regla que la pestaña en
    * `controls.tsx`). Decide la pista de la fila «Plan». Ausente = true (la pista de siempre).
@@ -273,7 +277,7 @@ export function GeneralPanel({
       {sensitive && <FeaturesCard tenant={tenant} seesPlan={seesPlan} />}
 
       {/* [PP-STAFF1] Justo debajo del switch «Turnos online»: plazos del portal y aviso del mismo día (R10/G2). */}
-      {sensitive && portal && <PortalSettingsCard portal={portal} onDirtyChange={setPortalDirty} />}
+      {sensitive && portal && <PortalSettingsCard portal={portal} bookingPolicy={bookingPolicy} readOnly={support} onDirtyChange={setPortalDirty} />}
 
       {sensitive && (
         <HcVisibilityCard

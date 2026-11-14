@@ -27,6 +27,7 @@ import { DESK_COMPACT_MAX, DESK_STACK_MAX } from "./desk-css";
 import { DeskCopagoTag, DeskMenu, DeskPrimaryAction, DeskStateTag, deskRowLabel, useDeskActions } from "./desk-actions";
 import { DeskStrip } from "./desk-strip";
 import { FoldButton } from "@/components/sala/sala-fold";
+import { FeeCollectHost, FeeDueChip, feeDueOf, useFeeDues, type FeeCollectTarget, type FeeDue } from "@/components/agenda/reception/fee-due-chip";
 
 /*
  * B · «Flujo» (RX-2b, brief RX §1.3 y §4.4; prototipo `design_source/vx0/recepcion.html` `boardB`).
@@ -70,6 +71,11 @@ import { FoldButton } from "@/components/sala/sala-fold";
  *
  * PD-13: se lee nombre, hora, obra social, sobreturno, sala, servicio (color) y copago. Nunca `title`, `notes`,
  * `description` ni `patientCondition` (el render test pasa filas con esos campos llenos).
+ *
+ * BC3 · AUS-U2 (C-AUS9, integrador W3 por AUS-U2-H2): para quien cobra (`viewer.canCollect`), chip «Debe $X» (cargos
+ * por ausencia pendientes del paciente, `useFeeDues` → `getPatientFeeDues`, recortado por rol en el server) al lado
+ * del tag de cobro de la fila y del ticket; tocarlo abre el cobro del cargo en un chunk diferido (`FeeCollectHost`).
+ * Mismo molde que «Lista y panel» (`desk-list.tsx`).
  */
 
 /** Ancho del sidebar colapsado: el fallback por viewport (sin container queries) suma esto, igual que DESK_CSS. */
@@ -187,6 +193,12 @@ export const DESK_FLOW_CSS = `
   @media (max-width: ${DESK_STACK_MAX + SIDEBAR_PX}px) {${STACK_RULES}}
 }
 
+/* BC3 · AUS-U2: «Debe $X» (cargo por ausencia), copia de la regla de \`DESK_LIST_CSS\`: borde punteado ámbar + texto, nunca solo color. */
+.dl-fee { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font: inherit; font-size: 11px; font-weight: 700; white-space: nowrap; border: 1px dashed var(--warn-border); background: var(--warn-bg); color: var(--warn-fg); }
+button.dl-fee { cursor: pointer; }
+button.dl-fee:focus-visible { outline: 2px solid var(--sky-700); outline-offset: 2px; }
+@media (pointer: coarse) { button.dl-fee { min-height: 32px; } }
+
 @keyframes desk-flow-just { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lime-400) 60%, transparent); } to { box-shadow: 0 0 0 8px color-mix(in srgb, var(--lime-400) 0%, transparent); } }
 @media (prefers-reduced-motion: no-preference) {
   .desk-tk[data-just=true] { animation: desk-flow-just 600ms ease-out 1; }
@@ -253,6 +265,9 @@ export function DeskFlow({
 }): JSX.Element {
   const now = live.clock;
   const canCollect = live.viewer.canCollect;
+  // BC3 · AUS-U2: «Debe $X» por paciente y el paciente con el cobro del cargo abierto (como `desk-list.tsx`).
+  const { dues: feeDues, refresh: refreshFeeDues } = useFeeDues(live.rows, canCollect);
+  const [feeTarget, setFeeTarget] = useState<FeeCollectTarget | null>(null);
 
   const pros = useMemo(() => {
     const m = new Map<string, ProInfo>();
@@ -311,9 +326,10 @@ export function DeskFlow({
     late: extra.late ?? false,
     anchor: extra.anchor ?? false,
     just: extra.just ?? false,
+    feeDue: canCollect ? feeDueOf(feeDues, e.row.patientId) : null,
   });
   const ticket = (kind: TicketKind, e: DeskEntry, v: FlowView) => (
-    <FlowTicket key={e.row.id} sig={flowRowSig(e, v)} kind={kind} entry={e} view={v} />
+    <FlowTicket key={e.row.id} sig={flowRowSig(e, v)} kind={kind} entry={e} view={v} onFeeOpen={setFeeTarget} />
   );
 
   return (
@@ -351,7 +367,7 @@ export function DeskFlow({
                   );
                 }
                 const v = view(it.entry, null, { anchor: it.anchor });
-                return <TimelineRow key={it.key} sig={flowRowSig(it.entry, v)} entry={it.entry} view={v} />;
+                return <TimelineRow key={it.key} sig={flowRowSig(it.entry, v)} entry={it.entry} view={v} onFeeOpen={setFeeTarget} />;
               })}
             </ul>
           )}
@@ -392,6 +408,7 @@ export function DeskFlow({
           )}
         </div>
       </div>
+      {canCollect && <FeeCollectHost target={feeTarget} onClose={() => setFeeTarget(null)} onCollected={refreshFeeDues} />}
     </div>
   );
 }
@@ -440,7 +457,16 @@ function Lane({
  * Lo que una fila o un ticket pinta además de la entrada: derivado del catálogo (profesional, sala), del reloj
  * (`minutes`: hasta el turno, de espera o en el box; `late`: ya pasó la hora) o de la cara (`anchor`, `just`).
  */
-export type FlowView = { pro: ProInfo; room: string | null; minutes: number | null; late: boolean; anchor: boolean; just: boolean };
+export type FlowView = {
+  pro: ProInfo;
+  room: string | null;
+  minutes: number | null;
+  late: boolean;
+  anchor: boolean;
+  just: boolean;
+  /** BC3 · AUS-U2: «Debe $X» del paciente (null = no debe o el viewer no cobra). Opcional para las firmas viejas. */
+  feeDue?: FeeDue | null;
+};
 
 type TicketKind = "soon" | "wait" | "cash" | "attend";
 
@@ -487,12 +513,36 @@ export function flowRowSig(e: DeskEntry, v: FlowView): string {
     v.late ? "l" : "",
     v.anchor ? "a" : "",
     v.just ? "j" : "",
+    v.feeDue ? `f${v.feeDue.owedCents}:${v.feeDue.count}` : "",
   ].join("|");
+}
+
+/** BC3 · AUS-U2: el chip «Debe $X» de la fila o el ticket (nada si no debe o no hay paciente). */
+function FlowFee({ row: b, feeDue, onOpen }: { row: BookingDTO; feeDue: FeeDue | null | undefined; onOpen?: (t: FeeCollectTarget) => void }) {
+  if (!feeDue || !b.patientId) return null;
+  const patientId = b.patientId;
+  return (
+    <FeeDueChip
+      className="dl-fee"
+      due={feeDue}
+      patientName={b.patientName}
+      onOpen={onOpen ? () => onOpen({ patientId, patientName: b.patientName }) : null}
+    />
+  );
 }
 
 const sameSig = (a: { sig: string }, b: { sig: string }) => a.sig === b.sig;
 
-const TimelineRow = memo(function TimelineRow({ entry: e, view: v }: { sig: string; entry: DeskEntry; view: FlowView }) {
+const TimelineRow = memo(function TimelineRow({
+  entry: e,
+  view: v,
+  onFeeOpen,
+}: {
+  sig: string;
+  entry: DeskEntry;
+  view: FlowView;
+  onFeeOpen?: (t: FeeCollectTarget) => void;
+}) {
   const b = e.row;
   return (
     <li
@@ -514,6 +564,7 @@ const TimelineRow = memo(function TimelineRow({ entry: e, view: v }: { sig: stri
       <span className="desk-tl-s">
         {e.state === "por-llegar" ? null : <DeskStateTag entry={e} />}
         <DeskCopagoTag row={b} />
+        <FlowFee row={b} feeDue={v.feeDue} onOpen={onFeeOpen} />
       </span>
     </li>
   );
@@ -539,8 +590,20 @@ function FlowMeta({ pro, room }: { pro: ProInfo; room: string | null }) {
   );
 }
 
-const FlowTicket = memo(function FlowTicket({ kind, entry: e, view: v }: { sig: string; kind: TicketKind; entry: DeskEntry; view: FlowView }) {
+const FlowTicket = memo(function FlowTicket({
+  kind,
+  entry: e,
+  view: v,
+  onFeeOpen,
+}: {
+  sig: string;
+  kind: TicketKind;
+  entry: DeskEntry;
+  view: FlowView;
+  onFeeOpen?: (t: FeeCollectTarget) => void;
+}) {
   const b = e.row;
+  const fee = <FlowFee row={b} feeDue={v.feeDue} onOpen={onFeeOpen} />;
   const head = (right: ReactNode) => (
     <div className="desk-tk-h">
       <span className="desk-tk-name" title={b.patientName}>{b.patientName}</span>
@@ -560,6 +623,7 @@ const FlowTicket = memo(function FlowTicket({ kind, entry: e, view: v }: { sig: 
           {b.isOverbooked ? <span className="desk-flag">Sobreturno</span> : null}
           <span className="desk-tk-end">
             <DeskCopagoTag row={b} />
+            {fee}
             {e.state === "demorado" ? <DeskStateTag entry={e} /> : <span className="desk-mono">en {fmtMinutes(v.minutes ?? 0)}</span>}
           </span>
         </div>
@@ -574,6 +638,7 @@ const FlowTicket = memo(function FlowTicket({ kind, entry: e, view: v }: { sig: 
         <div className="desk-tk-wait">
           {e.state === "llamado" ? <DeskStateTag entry={e} /> : null}
           <DeskCopagoTag row={b} />
+          {fee}
           <span>
             Espera <b className="desk-mono">{fmtMinutes(w)}</b>
           </span>
@@ -596,6 +661,7 @@ const FlowTicket = memo(function FlowTicket({ kind, entry: e, view: v }: { sig: 
             {/* [CF2-ZF1] (ZB-1) el carril «Por cobrar» también trae a quien llegó y no terminó: «terminó» solo si terminó. */}
             {e.state === "atendido" ? ` · terminó ${fmtHour(end)}` : null}
           </span>
+          {fee}
         </div>
         {meta}
       </>
@@ -607,6 +673,7 @@ const FlowTicket = memo(function FlowTicket({ kind, entry: e, view: v }: { sig: 
         {meta}
         <div className="desk-tk-wait">
           <DeskCopagoTag row={b} />
+          {fee}
           <span>
             En atención <b className="desk-mono">{fmtMinutes(v.minutes ?? 0)}</b>
           </span>

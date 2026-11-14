@@ -45,6 +45,10 @@ exports[`[SV09] agenda en vivo > golden: con realtime off, el markup de cada vis
 .rcp-cobro-in { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; color: var(--navy-700); }
 .rcp-cobro-in:empty::before { content: &quot;—&quot;; color: var(--navy-300); }
 .rcp-chip-owed[aria-pressed=&quot;false&quot;] { border-style: dashed; }
+/* BC3 · AUS-U2: «Debe $X» (cargo por ausencia): borde punteado ámbar + texto, nunca solo color. */
+.rcp-fee { display: inline-flex; align-items: center; min-height: 28px; padding: 3px 10px; border-radius: 999px; font: inherit; font-size: 11px; font-weight: 700; white-space: nowrap; border: 1px dashed var(--warn-border); background: var(--warn-bg); color: var(--warn-fg); }
+button.rcp-fee { cursor: pointer; }
+button.rcp-fee:focus-visible { outline: 2px solid var(--sky-700); outline-offset: 2px; }
 .rcp-chip:disabled { cursor: default; color: var(--navy-500); }
 .rcp-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .rcp-btn { display: inline-flex; align-items: center; justify-content: center; padding: 6px 11px; min-height: 32px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; border: 1px solid rgba(15,30,51,0.14); background: #fff; color: var(--navy-900); cursor: pointer; white-space: nowrap; }

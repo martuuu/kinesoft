@@ -311,7 +311,7 @@ describe.skipIf(!RUN)("[AUS-$] el cargo por ausencia en Caja, Ingresos y Reporte
     expect(own.byPractitioner).toMatchObject([{ practitionerId: w.B.practitionerId, bySource: { manual: $(4_000) } }]);
   });
 
-  it.fails("[AUS-$6] Secretaria sin montos: (d) cuenta los cargos pendientes pero sin centavos; Caja sin OS igual los cuenta", async () => {
+  it("[AUS-$6] Secretaria sin montos: (d) cuenta los cargos pendientes pero sin centavos; Caja sin OS igual los cuenta", async () => {
     const w = await world();
     await insertFee(w, await booking(w), { amount: $(5_000) });
     const r = await loadReportReceivablesBlock({

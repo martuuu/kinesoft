@@ -294,9 +294,10 @@ const TURNERO_TITLE: Record<OnlineChargeView["kind"], string> = {
  * [PP-PAY] De dónde vino el cobro (lo calcula el server con `chargeSourceOf`, lib/online-charges-view.ts). Vive acá y
  * no en el módulo del server porque este es client-safe y es el que pinta la fila.
  *   - `portal`: link que el paciente generó desde el portal (C-PP-M1, key `portal:`);
- *   - `plan` / `plan-portal`: pago del plan (M28, `programId`), armado por el staff o por el paciente.
+ *   - `plan` / `plan-portal`: pago del plan (M28, `programId`), armado por el staff o por el paciente;
+ *   - `fee`: link de un cargo por ausencia (BC3, `OnlineCharge.feeId`; staff o portal, el cargo manda sobre el origen).
  */
-export type ChargeSource = "turnero" | "link" | "portal" | "plan" | "plan-portal";
+export type ChargeSource = "turnero" | "link" | "portal" | "plan" | "plan-portal" | "fee";
 
 /**
  * `portal` = `PORTAL_PAY_COPY.fromPortal` (lib/portal-payments-logic.ts) copiado y no importado: ese módulo arrastra
@@ -308,6 +309,8 @@ export const CHARGE_SOURCE_LABEL: Readonly<Record<ChargeSource, string>> = {
   portal: "Link de pago · desde el portal",
   plan: "Pago del plan",
   "plan-portal": "Pago del plan · desde el portal",
+  // BC3 (AUS-U4 decidió que sí, integrador W3): el staff distingue el link de un cargo de un link suelto.
+  fee: "Cargo por ausencia",
 };
 
 /** Título del pago del plan sin concepto (no pasa: el CHECK de M18 exige concepto en un LINK; queda de red). */
@@ -328,7 +331,8 @@ export function cobroRowView(v: OnlineChargeView & { source?: ChargeSource }): C
         : TURNERO_TITLE[v.kind],
     originLabel: v.source ? CHARGE_SOURCE_LABEL[v.source] : CHARGE_ORIGIN_LABEL[v.origin],
     // Un pago del plan es FREE («Sin turno» para un link suelto): para el plan, «Del plan» (cubre turnos del plan).
-    kindLabel: plan ? "Del plan" : CHARGE_KIND_LABEL[v.kind],
+    // BC3: el link de un cargo también es FREE, pero viene de un turno ausente o cancelado tarde.
+    kindLabel: plan ? "Del plan" : v.source === "fee" ? "Del turno ausente" : CHARGE_KIND_LABEL[v.kind],
     amountLabel: formatARS(v.amountCents),
     statusLabel: v.statusLabel,
     statusTone: STATUS_TONE[v.status],

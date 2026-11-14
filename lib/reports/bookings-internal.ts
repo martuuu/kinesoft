@@ -35,7 +35,7 @@ import type { DbClient } from "@/lib/rls";
 import { runReportBlockTx } from "@/lib/reports/report-tx-internal";
 import { loadAvailabilityInputs } from "@/lib/availability-loader";
 import { dayKeyRange, dowOfDayKey } from "@/lib/availability/day";
-import type { Dow } from "@/lib/availability/types";
+import type { DayKey, Dow } from "@/lib/availability/types";
 import { aggregateMonthLoad, type MonthLoadBooking } from "@/lib/agenda-month-load";
 import { displayMemberName } from "@/lib/display-name";
 import { shortNameFromParts } from "@/lib/patient-short-name";
@@ -46,10 +46,23 @@ import {
   reportBookingOutcomeSql,
   reportBookingWindowSql,
 } from "@/lib/reports/report-sql";
+import { toARDateKey } from "@/lib/datetime-ar";
+import {
+  reportCancelByPatientSql,
+  reportCancelTrailSinceKeySql,
+  reportFeeEventsSql,
+  reportLateCancelSql,
+} from "@/lib/reports/report-fees-sql";
 import {
   absencePct,
+  addFeeEvent,
+  addLateCancels,
   addOutcome,
+  emptyFeeCounts,
+  emptyLateCancelCounts,
   emptyOutcomeCounts,
+  lateCancelCoverage,
+  lateCancelSinceKey,
   orderWeekdays,
   pctOf,
   projectRowsForScope,
@@ -61,6 +74,9 @@ import type {
   ReportBlockResult,
   ReportBookingsBlock,
   ReportBookingsPractitionerRow,
+  ReportFeeCounts,
+  ReportLateCancelCounts,
+  ReportLateCancels,
   ReportOutcome,
   ReportOutcomeCounts,
   ReportPeriod,
@@ -85,15 +101,26 @@ export const REPORT_ABSENCE_RANKING_MIN = 2;
 
 // Tope de la tx (≤ 11 sentencias × 5 s): `REPORT_BLOCK_TX_OPTS` de `report-tx-internal.ts` (común a los 4 bloques).
 
+/**
+ * Una fila del `UNION ALL`. `k`:
+ *   - `agg`: profesional × día AR × resultado, con las tardías (`nl`, `nlp`: BC3 · C-REP+ (b));
+ *   - `span`: un turno del período que ocupa (Carga);
+ *   - `fee`: conteo de un evento de cargos del período (`outcome` = `generated` / `paid` / `waived`, NO un resultado de
+ *     turno; `pid` = `BookingFee.practitionerId`);
+ *   - `since`: UNA fila con la leyenda «Se registran desde» en `day` (día AR del primer `cancelledAt` del consultorio, o
+ *     null si todavía no hay ninguno).
+ */
 type BaseRow = {
-  k: "agg" | "span";
-  pid: string;
-  day: string;
-  outcome: ReportOutcome | null;
+  k: "agg" | "span" | "fee" | "since";
+  pid: string | null;
+  day: string | null;
+  outcome: string | null;
   n: number;
   at: Date | null;
   dur: number | null;
   ob: boolean | null;
+  nl: number | null;
+  nlp: number | null;
 };
 
 type RankingRow = { patientId: string; firstName: string | null; lastName: string | null; missed: number; attended: number };
@@ -157,10 +184,16 @@ export async function reportBookingsInTx(tx: DbClient, req: ReportBookingsReques
   });
 
   // ── 3. Agregado (período + anterior) y tramos (período) en una sentencia ──
+  // BC3 · Reportes+ (C-REP+ (b), +0 sentencias): las tardías son dos columnas más del agregado (`late`, `bypat`, con el
+  // plazo efectivo ACTUAL de cada profesional, fragmento único de AUS-POL vía `reportLateCancelSql`), la leyenda es una
+  // rama de UNA fila (`since`, subconsulta escalar por el índice parcial de `cancelledAt`) y los cargos del período son
+  // una rama más (`fee`, `reportFeeEventsSql`, sin archivados). BLOCK / PLAN / ARCHIVE / HOLD_LAPSED nunca cuentan como
+  // tardías y no se lee `cancelledByUserId` (en BLOCK / PLAN es quien disparó el lote, no quien canceló: AUS-CXL-H3).
   const rows = await tx.$queryRaw<BaseRow[]>(Prisma.sql`
     WITH rb AS (
       SELECT b."practitionerId" AS pid, b."scheduledFor" AS at, b."durationMin" AS dur, b."isOverbooked" AS ob,
-             b."status"::text AS st, ${reportArDayKeySql("b")} AS day, ${reportBookingOutcomeSql("b", now)} AS outcome
+             b."status"::text AS st, ${reportArDayKeySql("b")} AS day, ${reportBookingOutcomeSql("b", now)} AS outcome,
+             ${reportLateCancelSql("b")} AS late, ${reportCancelByPatientSql("b")} AS bypat
         FROM "Booking" b
        WHERE b."tenantId" = ${tenantId}
          AND ${reportBookingWindowSql("b", winStart, winEnd)}
@@ -168,11 +201,18 @@ export async function reportBookingsInTx(tx: DbClient, req: ReportBookingsReques
          AND ${reportBookingBaseSql("b", now)}
     )
     (SELECT 'agg' AS k, pid, day, outcome, COUNT(*)::int AS n,
-            NULL::timestamp(3) AS at, NULL::int AS dur, NULL::boolean AS ob
+            NULL::timestamp(3) AS at, NULL::int AS dur, NULL::boolean AS ob,
+            COUNT(*) FILTER (WHERE late)::int AS nl, COUNT(*) FILTER (WHERE late AND bypat)::int AS nlp
        FROM rb WHERE outcome IS NOT NULL GROUP BY pid, day, outcome)
     UNION ALL
-    (SELECT 'span', pid, day, NULL, 1, at, dur, ob
-       FROM rb WHERE st <> 'CANCELLED' AND day >= ${period.fromKey} AND day <= ${period.toKey})`);
+    (SELECT 'span', pid, day, NULL, 1, at, dur, ob, NULL::int, NULL::int
+       FROM rb WHERE st <> 'CANCELLED' AND day >= ${period.fromKey} AND day <= ${period.toKey})
+    UNION ALL
+    (SELECT 'fee', ev.pid, NULL::text, ev.event, ev.n, NULL::timestamp(3), NULL::int, NULL::boolean, NULL::int, NULL::int
+       FROM (${reportFeeEventsSql({ tenantId, start: period.start, end: period.end, practitionerId: sqlPro })}) ev)
+    UNION ALL
+    (SELECT 'since', NULL::text, ${reportCancelTrailSinceKeySql(tenantId)}, NULL::text, 0,
+            NULL::timestamp(3), NULL::int, NULL::boolean, NULL::int, NULL::int)`);
 
   const inCur = (day: string) => day >= period.fromKey && day <= period.toKey;
   const inPrev = (day: string) => day >= prev.fromKey && day <= prev.toKey;
@@ -182,10 +222,28 @@ export async function reportBookingsInTx(tx: DbClient, req: ReportBookingsReques
 
   let totals = emptyOutcomeCounts();
   let previousTotals = emptyOutcomeCounts();
+  let lateCurrent = emptyLateCancelCounts();
+  let latePrevious = emptyLateCancelCounts();
+  let feeTotals = emptyFeeCounts();
+  let sinceRaw: string | null = null;
   const byPro = new Map<string, ReportOutcomeCounts>();
+  const lateByPro = new Map<string, ReportLateCancelCounts>();
+  const feeByPro = new Map<string, ReportFeeCounts>();
   const byDow = new Map<number, ReportOutcomeCounts>();
   const spans: MonthLoadBooking[] = [];
   for (const r of rows) {
+    if (r.k === "since") {
+      sinceRaw = r.day;
+      continue;
+    }
+    if (r.k === "fee") {
+      // La rama de cargos NO es un resultado de turno: nunca pasa por `addOutcome`.
+      const n = Number(r.n);
+      feeTotals = addFeeEvent(feeTotals, r.outcome, n);
+      if (r.pid != null) feeByPro.set(r.pid, addFeeEvent(feeByPro.get(r.pid) ?? emptyFeeCounts(), r.outcome, n));
+      continue;
+    }
+    if (r.pid == null || r.day == null) continue;
     if (r.k === "span") {
       if (r.at == null) continue;
       // `status` solo lo mira `aggregateMonthLoad` para descartar CANCELLED: la sentencia ya los sacó.
@@ -193,19 +251,36 @@ export async function reportBookingsInTx(tx: DbClient, req: ReportBookingsReques
       continue;
     }
     if (r.outcome == null) continue;
+    const outcome = r.outcome as ReportOutcome;
+    const nl = Number(r.nl ?? 0);
+    const nlp = Number(r.nlp ?? 0);
     if (inCur(r.day)) {
-      totals = addOutcome(totals, r.outcome, r.n);
-      byPro.set(r.pid, addOutcome(byPro.get(r.pid) ?? emptyOutcomeCounts(), r.outcome, r.n));
+      totals = addOutcome(totals, outcome, r.n);
+      byPro.set(r.pid, addOutcome(byPro.get(r.pid) ?? emptyOutcomeCounts(), outcome, r.n));
+      if (nl > 0) {
+        lateCurrent = addLateCancels(lateCurrent, nl, nlp);
+        lateByPro.set(r.pid, addLateCancels(lateByPro.get(r.pid) ?? emptyLateCancelCounts(), nl, nlp));
+      }
       const dow = dowOfDayKey(r.day);
-      byDow.set(dow, addOutcome(byDow.get(dow) ?? emptyOutcomeCounts(), r.outcome, r.n));
-      if (r.outcome === "done") {
+      byDow.set(dow, addOutcome(byDow.get(dow) ?? emptyOutcomeCounts(), outcome, r.n));
+      if (outcome === "done") {
         const key = granularity === "day" ? r.day : r.day.slice(0, 7);
         if (seriesMap.has(key)) seriesMap.set(key, seriesMap.get(key)! + r.n);
       }
     } else if (inPrev(r.day)) {
-      previousTotals = addOutcome(previousTotals, r.outcome, r.n);
+      previousTotals = addOutcome(previousTotals, outcome, r.n);
+      if (nl > 0) latePrevious = addLateCancels(latePrevious, nl, nlp);
     }
   }
+  // Leyenda (D-AUS-20): sin rastro todavía → hoy. La cobertura dice si los números del tramo están completos.
+  const sinceKey = lateCancelSinceKey(sinceRaw, toARDateKey(now) as DayKey);
+  const lateCancels: ReportLateCancels = {
+    current: lateCurrent,
+    previous: latePrevious,
+    sinceKey,
+    coverage: lateCancelCoverage(sinceKey, period),
+    previousCoverage: lateCancelCoverage(sinceKey, prev),
+  };
 
   // ── Carga: la misma fórmula del Mes (`aggregateMonthLoad`), reagrupada por día de semana y por profesional ──
   const carga = aggregateMonthLoad(input, spans, { from: period.fromKey, to: period.toKey }, []);
@@ -237,7 +312,8 @@ export async function reportBookingsInTx(tx: DbClient, req: ReportBookingsReques
 
   // ── Profesionales: los del equipo (orden del motor) y después los que solo tienen turnos (cancelados incluidos) ──
   const proIds = [...carga.p];
-  const extra = [...byPro.keys()].filter((id) => !proIds.includes(id)).sort();
+  // Un profesional con cargos del período y sin turnos (la fila del cargo es una instantánea) también tiene fila.
+  const extra = [...new Set([...byPro.keys(), ...feeByPro.keys()])].filter((id) => !proIds.includes(id)).sort();
   proIds.push(...extra);
   const wanted = ops.kind === "team" ? proIds : [ops.practitionerId];
   const names = await practitionerNames(tx, tenantId, wanted, req.roster);
@@ -249,6 +325,8 @@ export async function reportBookingsInTx(tx: DbClient, req: ReportBookingsReques
       counts,
       absencePct: absencePct(counts),
       occupancyPct: loadPct(loadByPro.get(id)),
+      lateCancels: lateByPro.get(id) ?? emptyLateCancelCounts(),
+      fees: feeByPro.get(id) ?? emptyFeeCounts(),
     };
   };
   const byPractitioner = ops.kind === "team" ? projectRowsForScope(proIds.map(proRow), ops) : [];
@@ -269,6 +347,10 @@ export async function reportBookingsInTx(tx: DbClient, req: ReportBookingsReques
     absenceRanking,
     series: seriesKeys.map((key) => ({ key, value: seriesMap.get(key) ?? 0 })),
     granularity,
+    lateCancels,
+    // C-REP+ «Profesional = solo lo suyo» (W3-REV-2): en `clinic` el agregado de cargos es el SUYO, nunca el del
+    // consultorio (la página ya no lo pinta, pero el Excel vuelca `fees` del bloque: `bookingsPlusXlsxRows`).
+    fees: ops.kind === "clinic" ? (feeByPro.get(ops.practitionerId) ?? emptyFeeCounts()) : feeTotals,
   };
 }
 

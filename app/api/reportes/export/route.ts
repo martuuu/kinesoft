@@ -38,7 +38,17 @@ import { loadReportMoneyBlock } from "@/lib/reports/money-internal";
 import { loadReportBookingsBlock } from "@/lib/reports/bookings-internal";
 import { loadReportPatientsBlock } from "@/lib/reports/patients-internal";
 import { loadReportReceivablesBlock } from "@/lib/reports/receivables-internal";
-import { XLSX_MIME, buildReportWorkbook, type XlsxBlock, type XlsxCellInput, type XlsxColumn } from "@/lib/reports/xlsx-internal";
+import {
+  XLSX_MIME,
+  XLSX_BOOKINGS_PLUS_COLUMNS,
+  bookingsPlusXlsxRows,
+  buildReportWorkbook,
+  moneyFeeXlsxRows,
+  receivablesFeeXlsxRows,
+  type XlsxBlock,
+  type XlsxCellInput,
+  type XlsxColumn,
+} from "@/lib/reports/xlsx-internal";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -365,6 +375,8 @@ function moneyTable(m: ReportMoneyBlock): Table {
       received: r.receivedCents,
       amount: r.netCents,
     })),
+    // BC3 Reportes+ (REP+S-H1): cargos por ausencia como desglose (lo cobrado ya está en las líneas; no se suma otra vez).
+    ...moneyFeeXlsxRows(m.fees),
     ...seriesRows(m.series, m.granularity, m.granularity === "day" ? "Cobrado por día" : "Cobrado por mes", "amount"),
   ];
   return { columns, rows };
@@ -382,6 +394,8 @@ function bookingsTable(b: ReportBookingsBlock): Table {
     { key: "cancelled", label: "Cancelados", type: "int" },
     { key: "absence", label: "Ausentismo", type: "percent" },
     { key: "occupancy", label: "Ocupación", type: "percent" },
+    // BC3 Reportes+ (REP+S-H1): tardías (vacías sin rastro) y conteos de cargos por ausencia.
+    ...XLSX_BOOKINGS_PLUS_COLUMNS,
   ];
   const counts = (c: ReportOutcomeCounts) => ({
     done: c.done,
@@ -415,6 +429,7 @@ function bookingsTable(b: ReportBookingsBlock): Table {
       missed: r.missed,
       absence: fraction(r.missed, r.attended),
     })),
+    ...bookingsPlusXlsxRows(b),
     ...seriesRows(b.series, b.granularity, b.granularity === "day" ? "Realizados por día" : "Realizados por mes", "done"),
   ];
   return { columns, rows };
@@ -470,6 +485,8 @@ function receivablesTable(r: ReportReceivablesBlock): Table {
       amount: i.cents,
     })),
     { section: "Obras sociales sin liquidar", concept: "Total", count: r.insurerTotal.sessions, amount: r.insurerTotal.cents },
+    // BC3 Reportes+ (REP+S-H1): cargos por ausencia pendientes por tramo (sin montos, los `cents` ya vienen null).
+    ...receivablesFeeXlsxRows(r.fees),
   ];
   return { columns, rows };
 }

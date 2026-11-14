@@ -1,13 +1,18 @@
 import "server-only";
 /**
  * BC1 · Reportes · bloque (d) «Por cobrar y obras sociales» (REP-Q3; diseño `wip-20/bc-design-rep.md` «Módulos de
- * consulta» 4). Server-only: UNA transacción (C-REP7) con `statement_timeout` de 5 s y DOS sentencias de datos (+ el
- * `SET LOCAL` = 3, techo 4):
+ * consulta» 4). Server-only: UNA transacción (C-REP7) con `statement_timeout` de 5 s y TRES sentencias de datos (+ el
+ * `SET LOCAL` = 4 = techo, `[REP-B1]` / `[REP+6]`):
  *   1. Copagos pendientes: los candidatos de los últimos 12 meses con lo que hace falta para la escalera del copago; el
  *      monto y el «se debe» salen en TS de `resolveBookingCopagoCents` (`lib/copago.ts`, fuente única, AUDIT §5.5) y
  *      `copagoOwedCents` (`lib/copago-owed.ts`, el criterio ÚNICO de «Por cobrar» de la agenda, /sala y Recepción,
  *      [CF2-ZF1]). No se reimplementa ninguno en SQL: si la escalera o el predicado cambian, el reporte cambia con ellos.
- *   2. Sesiones de obra social sin liquidar (`insurerPaidAt IS NULL`) por obra social × mes AR, × `fixedFeeCents`.
+ *   2. Sesiones de obra social sin liquidar (`insurerPaidAt IS NULL`) por obra social × mes AR, × `fixedFeeCents`, más
+ *      (BC3 · 4B, C-4B/P4) el copago que tomó la OS (`copagoInsurerCents`, `insurerPendingCents`). Lo que la OS ya
+ *      pagó (confirmada, `insurerPaidAt` no nulo) no es pendiente: no entra acá (Caja lo cuenta con
+ *      `insurerCollectedCentsSql`).
+ *   3. (BC3 · Reportes+, C-REP+ (d)) Cargos por ausencia PENDING por antigüedad (`reportFeePendingSql`, fila
+ *      `BookingFee.practitionerId`, sin archivados), los mismos 4 tramos y el mismo corte que los copagos.
  *
  * Es una FOTO de hoy (antigüedad contra el día AR de `now`), no del período elegido: «lo que te deben» no depende del mes
  * que estás mirando. El período solo decide el encabezado; los dos tramos se cortan a 12 meses (`REPORT_AGING_MAX_DAYS`,
@@ -44,7 +49,8 @@ import type { DayKey } from "@/lib/availability/types";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { resolveBookingCopagoCents } from "@/lib/copago";
 import { copagoOwedCents } from "@/lib/copago-owed";
-import { agingBucketOf, receivablesAmount } from "@/lib/reports/report-logic";
+import { agingBucketOf, feeAgingRows, insurerPendingCents, receivablesAmount } from "@/lib/reports/report-logic";
+import { reportFeePendingSql, reportInsurerCopagoCentsSql } from "@/lib/reports/report-fees-sql";
 import {
   reportArDayKeySql,
   reportBookingBaseSql,
@@ -87,7 +93,17 @@ type CopagoSqlRow = {
   particularCopago: number | null;
 };
 
-type InsurerSqlRow = { insurerId: string; insurerName: string; feeCents: number; monthKey: string; sessions: number };
+type InsurerSqlRow = {
+  insurerId: string;
+  insurerName: string;
+  feeCents: number;
+  monthKey: string;
+  sessions: number;
+  /** 4B (C-4B/P4): Σ del copago que tomó la OS (`copagoInsurerCents`) en esa OS × mes. */
+  copagoInsurerCents: number | bigint;
+};
+
+type FeePendingSqlRow = { dayKey: string; n: number | string; cents: number | string | bigint };
 
 /** Copagos pendientes: una fila por tramo (siempre los 4, en orden) con su cantidad y sus centavos. */
 export function agingRowsOf(
@@ -120,8 +136,10 @@ export async function reportReceivablesInTx(
   const todayKey = toARDateKey(now) as DayKey;
   // [hace 12 meses, fin de hoy AR): `agingBucketOf` descarta lo futuro y lo de más de 365 días; el corte en SQL es el
   // mismo borde (día AR), así no se traen filas que después se tiran.
-  const from = ts(dayWindow(addDays(todayKey, -REPORT_AGING_MAX_DAYS)).start);
-  const to = ts(dayWindow(todayKey).end);
+  const fromAt = dayWindow(addDays(todayKey, -REPORT_AGING_MAX_DAYS)).start;
+  const toAt = dayWindow(todayKey).end;
+  const from = ts(fromAt);
+  const to = ts(toAt);
 
   // 1 · Copagos: candidatos (el predicado de `copagoOwedCents` acota en SQL; la decisión final la toma la función) +
   // los insumos de la escalera. «Particular» del consultorio = sub-consulta escalar (una vez por sentencia).
@@ -184,7 +202,8 @@ export async function reportReceivablesInTx(
   // 2 · Obras sociales sin liquidar, por OS × mes AR del turno.
   const insurerRows = await tx.$queryRaw<InsurerSqlRow[]>`
     SELECT i."id" AS "insurerId", i."name" AS "insurerName", i."fixedFeeCents" AS "feeCents",
-           to_char(b."scheduledFor" - INTERVAL '3 hours', 'YYYY-MM') AS "monthKey", count(*)::int AS "sessions"
+           to_char(b."scheduledFor" - INTERVAL '3 hours', 'YYYY-MM') AS "monthKey", count(*)::int AS "sessions",
+           COALESCE(sum(${reportInsurerCopagoCentsSql("b")}), 0)::bigint AS "copagoInsurerCents"
       FROM "Booking" b
       JOIN "Patient" pt ON pt."id" = b."patientId" AND pt."tenantId" = ${$t} AND pt."archivedAt" IS NULL
       CROSS JOIN LATERAL (
@@ -203,7 +222,9 @@ export async function reportReceivablesInTx(
     .map((r) => {
       const sessions = Number(r.sessions);
       const fee = Number(r.feeCents);
-      const raw = fee > 0 ? sessions * fee : null;
+      const copagoInsurer = Number(r.copagoInsurerCents ?? 0);
+      // 4B: sesiones × arancel + el copago que tomó la OS; arancel 0 → «sin arancel cargado» (null), como antes.
+      const raw = insurerPendingCents(sessions, fee, copagoInsurer);
       insurerSessions += sessions;
       if (raw != null) insurerCents += raw;
       return {
@@ -212,9 +233,18 @@ export async function reportReceivablesInTx(
         monthKey: r.monthKey,
         sessions,
         cents: raw == null ? null : receivablesAmount(rs, raw),
+        copagoInsurerCents: receivablesAmount(rs, copagoInsurer),
       };
     })
     .sort((a, b) => a.insurerName.localeCompare(b.insurerName, "es") || a.monthKey.localeCompare(b.monthKey));
+
+  // 3 · BC3 · Reportes+ (C-REP+ (d)): cargos por ausencia PENDING por día AR de `createdAt` (la sentencia nueva, de 3 a 4),
+  // con el mismo corte de 12 meses y la misma fila (`BookingFee.practitionerId`: lo suyo para el Profesional). Sin
+  // montos (Secretaria) `feeAgingRows` deja los `cents` en null.
+  const feeRows = await tx.$queryRaw<FeePendingSqlRow[]>(
+    reportFeePendingSql({ tenantId: $t, practitionerId: $pid, from: fromAt, to: toAt })
+  );
+  const fees = feeAgingRows(feeRows, todayKey, rs);
 
   return {
     amounts: rs.amounts,
@@ -222,6 +252,7 @@ export async function reportReceivablesInTx(
     copagosTotal: { count: copagosCount, cents: receivablesAmount(rs, copagosCents) },
     insurer,
     insurerTotal: { sessions: insurerSessions, cents: receivablesAmount(rs, insurerCents) },
+    fees,
   };
 }
 

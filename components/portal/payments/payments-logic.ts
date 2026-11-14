@@ -11,6 +11,7 @@
  * es del día siguiente: nunca `getDate`/`toLocale*` del host.
  */
 import { formatARS } from "@/lib/format";
+import { PORTAL_FEE_COPY } from "@/lib/portal-payments-logic";
 import { clinicPaymentReceipt, clinicPaymentStart, clinicPayments } from "@/lib/portal-paths";
 import { arParts, arTime, bookingWhenLabel, MONTHS_SHORT, WEEKDAYS_SHORT } from "@/components/portal/clinic/clinic-format";
 
@@ -43,10 +44,15 @@ export type PayPurpose = "DEPOSIT" | "REST";
  * Lo que el paciente eligió en la hoja. Un solo campo (`choice`) para que el modo «Ambos» (D-PP-18) sea UNA hoja con
  * radios: «Todo lo que falta» del plan o el turno ya hecho, y el POST sabe a qué núcleo ir sin otro campo.
  *   - `plan:<programId>` → `createPlanPaymentLinkInTx` (vía portal);
- *   - `turno:<bookingId>:<DEPOSIT|REST>` → `startPortalBookingPayment`.
+ *   - `turno:<bookingId>:<DEPOSIT|REST>` → `startPortalBookingPayment`;
+ *   - `cargo:<feeId>` → `startPortalFeePayment` (BC3, C-AUS8).
  * Los montos NO viajan: el server los vuelve a decidir bajo lock (C-PP-M1, C-PP-M5).
  */
-export type PayChoice = { kind: "plan"; programId: string } | { kind: "booking"; bookingId: string; purpose: PayPurpose };
+export type PayChoice =
+  | { kind: "plan"; programId: string }
+  | { kind: "booking"; bookingId: string; purpose: PayPurpose }
+  /** BC3 (C-AUS8): «Pagar» un cargo por ausencia de «Cargos» → `startPortalFeePayment` (clave `portal:fee:<feeId>:<uuid>`). */
+  | { kind: "fee"; feeId: string };
 
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
@@ -54,6 +60,10 @@ export function encodePayChoice(c: PayChoice): string {
   if (c.kind === "plan") {
     if (!ID_RE.test(c.programId)) throw new RangeError("encodePayChoice: programId inválido");
     return `plan:${c.programId}`;
+  }
+  if (c.kind === "fee") {
+    if (!ID_RE.test(c.feeId)) throw new RangeError("encodePayChoice: feeId inválido");
+    return `cargo:${c.feeId}`;
   }
   if (!ID_RE.test(c.bookingId)) throw new RangeError("encodePayChoice: bookingId inválido");
   if (c.purpose !== "DEPOSIT" && c.purpose !== "REST") throw new RangeError("encodePayChoice: propósito inválido");
@@ -65,6 +75,7 @@ export function parsePayChoice(raw: unknown): PayChoice | null {
   if (typeof raw !== "string" || raw.length > 100) return null;
   const parts = raw.split(":");
   if (parts[0] === "plan" && parts.length === 2 && ID_RE.test(parts[1]!)) return { kind: "plan", programId: parts[1]! };
+  if (parts[0] === "cargo" && parts.length === 2 && ID_RE.test(parts[1]!)) return { kind: "fee", feeId: parts[1]! };
   if (parts[0] === "turno" && parts.length === 3 && ID_RE.test(parts[1]!) && (parts[2] === "DEPOSIT" || parts[2] === "REST")) {
     return { kind: "booking", bookingId: parts[1]!, purpose: parts[2] };
   }
@@ -155,6 +166,16 @@ export const PAYMENTS_COPY = {
   receiptPending: "Mercado Pago todavía no confirmó este pago. Cuando se acredite, vas a ver el comprobante acá.",
   receiptMpNote: "Mercado Pago también te manda el comprobante por mail.",
   seeBooking: "Ver el turno",
+  /** BC3 (C-AUS8): «Cargos» del estado de cuenta (cargos por ausencia). Sin servicio, profesional ni diagnóstico. */
+  fees: "Cargos",
+  feesNote: "Los cargos por ausencia o por cancelar tarde, según la política del consultorio.",
+  feeKind: { NO_SHOW: "Ausencia", LATE_CANCEL: "Cancelación tardía" },
+  feeStatus: { pending: "Pendiente", paidOnline: "Pagado con Mercado Pago", paidClinic: "Pagado en el consultorio" },
+  feeDiscounted: (amount: string) => `Se descontaron ${amount} de lo que pagaste`,
+  feeDueRow: "Cargos por ausencia",
+  bookingsDueRow: "Turnos atendidos",
+  dueSubWithFees: "Por lo que ya te atendieron y los cargos por ausencia que todavía no pagaste.",
+  feeSheetTitle: "Pagar el cargo",
 } as const;
 
 /** Rótulo del estado del plan en la tarjeta (prototipo `tag-info`). */
@@ -253,4 +274,74 @@ export function historyRows(history: readonly HistoryInput[], now: Date): Histor
     }
   }
   return rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.key < b.key ? -1 : 1));
+}
+
+// ── «Cargos» (BC3, C-AUS8) ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** Lo que la UI necesita de `PortalFeeDTO` (`lib/portal-payments-internal.ts`, server-only: acá va estructural). */
+export type FeeInput = {
+  feeId: string;
+  title: string;
+  kind: "NO_SHOW" | "LATE_CANCEL";
+  status: "PENDING" | "PAID" | "WAIVED";
+  paidWith: "prepaid" | "online" | "clinic" | null;
+  amountCents: number;
+  depositAppliedCents: number;
+  owedCents: number;
+  pay: { kind: "payable"; amountCents: number; label: string } | { kind: "unavailable"; reason: string; message: string };
+};
+
+export type FeeRow = {
+  key: string;
+  title: string;
+  sub: string;
+  /** PENDING: lo que falta (`owedCents` del server); PAID: el monto del cargo. */
+  amount: string;
+  tone: "pending" | "paid";
+  /** «Pagar»: el monto que el server aceptaría AHORA (`pay.amountCents`) y la elección codificada; null = no se ofrece. */
+  pay: { choice: string; amount: string; label: string } | null;
+  /** Por qué no se ofrece «Pagar» (solo PENDING; el copy es del server). */
+  note: string | null;
+};
+
+/**
+ * Fila de «Cargos»: concepto del server (`bookingFeeConcept`, sin servicio ni profesional), de qué es, estado y monto.
+ * Los perdonados no llegan (AUS-P-H7); si llegara uno, no se pinta. Montos del server, sin restas.
+ */
+export function feeRow(f: FeeInput): FeeRow | null {
+  if (f.status === "WAIVED") return null;
+  const kind = PAYMENTS_COPY.feeKind[f.kind] ?? PAYMENTS_COPY.feeKind.NO_SHOW;
+  if (f.status === "PAID") {
+    const how =
+      f.paidWith === "prepaid"
+        ? PORTAL_FEE_COPY.status.prepaid
+        : f.paidWith === "online"
+          ? PAYMENTS_COPY.feeStatus.paidOnline
+          : PAYMENTS_COPY.feeStatus.paidClinic;
+    return { key: f.feeId, title: f.title, sub: `${kind} · ${how}`, amount: formatARS(f.amountCents), tone: "paid", pay: null, note: null };
+  }
+  const discounted = f.depositAppliedCents > 0 ? ` · ${PAYMENTS_COPY.feeDiscounted(formatARS(f.depositAppliedCents))}` : "";
+  const pay =
+    f.pay.kind === "payable"
+      ? { choice: encodePayChoice({ kind: "fee", feeId: f.feeId }), amount: formatARS(f.pay.amountCents), label: f.pay.label }
+      : null;
+  return {
+    key: f.feeId,
+    title: f.title,
+    sub: `${kind} · ${PAYMENTS_COPY.feeStatus.pending}${discounted}`,
+    amount: formatARS(f.owedCents),
+    tone: "pending",
+    pay,
+    note: f.pay.kind === "unavailable" ? f.pay.message : null,
+  };
+}
+
+/**
+ * «Te falta pagar» con los cargos (AUS-P-H5, decisión de AUS-U4): lo atendido sin pagar (`totals.pendingCents`) MÁS lo que
+ * se debe de cargos (`feesOwedCents`), los dos del server. Con cargos, el desglose dice cuánto es de cada cosa.
+ */
+export function dueWithFees(pendingCents: number, feesOwedCents: number | undefined): { totalCents: number; split: boolean } {
+  const fees = Number.isSafeInteger(feesOwedCents) && (feesOwedCents ?? 0) > 0 ? feesOwedCents! : 0;
+  const pending = Number.isSafeInteger(pendingCents) && pendingCents > 0 ? pendingCents : 0;
+  return { totalCents: pending + fees, split: fees > 0 };
 }

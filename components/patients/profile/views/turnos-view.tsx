@@ -11,6 +11,8 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { setBookingStatus, deleteBooking } from "@/lib/bookings";
 import { retryWithForce } from "@/components/agenda/booking-drawer/force-outcome";
 import { useSaveAction } from "@/hooks/use-save-action";
+import { feePromptOf, useBookingClose, withFee, type FeePrompt } from "@/hooks/use-booking-close";
+import { FEE_PROMPT_COPY, feeSuccessText } from "@/components/agenda/booking-drawer/fee-prompt-copy";
 import {
   TURNO_DELETE_COPY,
   TURNO_ROW_BUSY_TEXT,
@@ -228,6 +230,7 @@ export function TurnosView({
   const toast = useToast();
   const share = useRowShare(patientId, patientFirstName);
   const confirm = useConfirm();
+  const feeClose = useBookingClose();
   // CF5-P: las dos escrituras pasan por `useSaveAction` (un throw ya no tira «Algo salió mal», doble clic = nada).
   const save = useSaveAction();
   // `setBookingStatus` devuelve la nueva versión (`data.updatedAt`): se guarda
@@ -298,22 +301,45 @@ export function TurnosView({
     // de render (puede ir un tick atrasado), si el `run` igual vuelve `skipped`, `settleTurnoMutation` deshace.
     if (save.busy) return;
     patchBooking(b.id, { status });
-    const outcome = await save.run(
-      async () => {
-        // Una confirmación por aviso forzable (bloqueo, fuera de horario, cupo, tope por intervalo de T3, paciente
-        // superpuesto, sala), acumulando los flags; un aviso ya aceptado que vuelve es error real. T3e-2u2: antes era
-        // un `for` fijo de 5 intentos que, con 6 clases, podía salir sin la última llamada y revertir la fila en
-        // silencio (ver `retryWithForce`).
-        const out = await retryWithForce((force) => setBookingStatus(b.id, status, expected, force), confirm, "reactivate");
-        return statusChangeSaveable(out);
+    // BC3 (C-AUS3, AUS-U1): Ausente o cancelar tarde con multa → el server devuelve la pregunta sin escribir. Cada
+    // intento es UN `save.run`; si trae la pregunta, la `fn` vuelve `null` (sin feedback) y la guarda en `asked`, y
+    // `close` abre el diálogo con el `run` ya resuelto (nunca adentro de la transition) y reenvía con la respuesta
+    // (cerrar = «No cobrar», E7). La fila sigue con el estado optimista mientras se pregunta; se asienta al final.
+    const asked: { prompt: FeePrompt | null } = { prompt: null };
+    const { outcome, unanswered } = await feeClose.close(
+      (fee) => {
+        asked.prompt = null;
+        return save.run(
+          async () => {
+            // Una confirmación por aviso forzable (bloqueo, fuera de horario, cupo, tope por intervalo de T3, paciente
+            // superpuesto, sala), acumulando los flags; un aviso ya aceptado que vuelve es error real. T3e-2u2: antes era
+            // un `for` fijo de 5 intentos que, con 6 clases, podía salir sin la última llamada y revertir la fila en
+            // silencio (ver `retryWithForce`).
+            const out = await retryWithForce(
+              async (force) => {
+                const r = await setBookingStatus(b.id, status, expected, withFee(force, fee));
+                asked.prompt = feePromptOf(r);
+                return r;
+              },
+              confirm,
+              "reactivate"
+            );
+            if (asked.prompt) return null;
+            return statusChangeSaveable(out);
+          },
+          {
+            key: `status:${b.id}`,
+            // S12/C4 + T3 (C-AS3): el aviso no bloqueante (sesión del plan, 2.º turno del intervalo) va de descripción.
+            // BC3: con «Cobrar», «Se registró el cargo por ausencia de $X.».
+            success: (data) =>
+              turnoStatusToast(status, { ...data, info: data.info ?? feeSuccessText(fee ? { decision: fee } : null) }),
+            errorTitle: TURNO_STATUS_ERROR_TITLE,
+          }
+        );
       },
-      {
-        key: `status:${b.id}`,
-        // S12/C4 + T3 (C-AS3): el aviso no bloqueante (sesión del plan, 2.º turno del intervalo) va de descripción.
-        success: (data) => turnoStatusToast(status, data),
-        errorTitle: TURNO_STATUS_ERROR_TITLE,
-      }
+      () => asked.prompt
     );
+    if (unanswered) toast.error(TURNO_STATUS_ERROR_TITLE, { description: FEE_PROMPT_COPY.loop });
     settleTurnoMutation(outcome, {
       commit: (data) => patchBooking(b.id, { updatedAt: new Date(data.updatedAt) }),
       rollback: () => patchBooking(b.id, { status: prevStatus }),

@@ -8,6 +8,7 @@ import type { ReceptionAction } from "@/lib/reception-state";
 import type { ReceptionDayEntry } from "@/lib/reception-view-state";
 import { ARCHIVED_ROOM_LABEL, fmtHour, type BookingDTO } from "../agenda-utils";
 import { ReceptionBadges, ReceptionStateTag } from "./reception-row";
+import { FeeDueChip, type FeeDue } from "./fee-due-chip";
 import { receptionRowPlan } from "./reception-next";
 import { ReceptionMoreMenu, ReceptionPrimaryButton, type ReceptionStepContext } from "./reception-actions";
 
@@ -37,6 +38,7 @@ export function ReceptionCard({
   onOpen,
   room,
   collect,
+  feeDue = null,
 }: {
   entry: ReceptionDayEntry<BookingDTO>;
   actions: ReceptionAction[];
@@ -50,6 +52,8 @@ export function ReceptionCard({
   /** Igual que en la fila: `undefined` = el consultorio no usa salas; `null` = sin sala (o archivada si hay `roomId`). */
   room?: { name: string } | null;
   collect?: { copago: boolean; owedCents: number | null; onCollect: (b: BookingDTO) => void };
+  /** BC3 · AUS-U2: chip «Debe $X» (cargos por ausencia del paciente); solo para quien cobra. Igual que en la fila. */
+  feeDue?: { due: FeeDue; onOpen: (() => void) | null } | null;
 }) {
   const b = entry.row;
   const time = fmtHour(new Date(b.scheduledFor));
@@ -93,6 +97,7 @@ export function ReceptionCard({
           </span>
         )}
         {collect && <MoneyBadge b={b} copago={collect.copago} compact />}
+        {collect && feeDue && <FeeDueChip className="rcp-fee" due={feeDue.due} patientName={b.patientName} onOpen={feeDue.onOpen} />}
       </span>
       {hasActions && (
         <span className="rcp-card-acts">
