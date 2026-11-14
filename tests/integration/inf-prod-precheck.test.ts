@@ -150,17 +150,17 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     expect(post.rows.find((r) => r.id === "post.M26.checks")?.detail).toMatch(/2 CHECK validados · definiciones = las del SQL de M26/);
     expect(post.rows.find((r) => r.id === "post.M26.fks")?.detail).toMatch(/2 FK validados · definiciones = las del SQL de M26/);
     expect(post.rows.find((r) => r.id === "post.M26.trigger")?.detail).toMatch(/AFTER UPDATE OF status, "imputedBookingId".*INVOKER/);
-    // M18 sigue PASS con el CHECK de M26 y los 2 de M28 sumados a su cuenta (24 + 1 + 2).
-    expect(post.rows.find((r) => r.id === "post.M18.checks")?.detail).toMatch(/^27 CHECK validados/);
+    // M18 sigue PASS con el CHECK de M26, los 2 de M28 y el de M33 (feeId) sumados a su cuenta (24 + 1 + 2 + 1).
+    expect(post.rows.find((r) => r.id === "post.M18.checks")?.detail).toMatch(/^28 CHECK validados/);
     // [CF4-MIG4] M25 objeto por objeto (DEFAULT CURRENT_TIMESTAMP, 0 NULLs y el CHECK con la definición exacta).
     const m25 = post.rows.filter((r) => r.group === "M25").map((r) => r.id).sort();
     expect(m25).toEqual(["post.M25.checks", "post.M25.columns", "post.M25.objects"]);
     for (const id of m25) expect(post.rows.find((r) => r.id === id)?.status, id).toBe("PASS");
     expect(post.rows.find((r) => r.id === "post.M25.columns")?.detail).toMatch(/\d+ servicios, 0 con updatedAt NULL/);
     expect(post.rows.find((r) => r.id === "post.M25.checks")?.detail).toMatch(/1 CHECK validados · definición = la del SQL de M25/);
-    // [EJ-MIG10] M31 (F1) y [HCR-MIG14] M32 (BC2) sumadas al final de las verificadas (sus post.M3x.* los fijan
-    // tests/integration/ej-m31.test.ts y tests/integration/hcr-mig.test.ts).
-    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27, M28, M30, M31, M32 con el checksum verificado/);
+    // [EJ-MIG10] M31 (F1), [HCR-MIG14] M32 (BC2) y [AUS-MIG13] M33 (BC3) sumadas al final de las verificadas (sus
+    // post.M3x.* los fijan tests/integration/ej-m31.test.ts, hcr-mig.test.ts y aus-mig.test.ts).
+    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27, M28, M30, M31, M32, M33 con el checksum verificado/);
     // [PP-MIG11] M27 objeto por objeto (definiciones exactas de CHECK, FK y parciales; md5 del guard; RLS).
     const m27 = post.rows.filter((r) => r.group === "M27").map((r) => r.id).sort();
     expect(m27).toEqual([
@@ -188,7 +188,9 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     );
     // Las 5 tablas nuevas entran en el chequeo de GRANT del rol de la app (DEFAULT PRIVILEGES).
     expect(post.rows.find((r) => r.id === "post.grants.app")?.title).toMatch(/SELECT sobre las \d+ tablas nuevas/);
-    // [PP-MIG2-10] M28 objeto por objeto (definiciones exactas; md5 de las 6 funciones; RLS; sin drift de la seña).
+    // [PP-MIG2-10] M28 objeto por objeto (definiciones exactas; md5 de las 6 funciones; RLS; sin drift de la seña). Desde
+    // [AUS-MIG13] (BC3) el md5 de online_charge_guard se agrupa en M33, que la reemplazó (cuerpo de M28 + feeId); el que
+    // exigen post.md5.online_charge_guard y post.M28.functions es el de DESPUÉS del deploy (EXPECTED_MD5).
     const m28 = post.rows.filter((r) => r.group === "M28").map((r) => r.id).sort();
     expect(m28).toEqual([
       "post.M28.checks",
@@ -201,18 +203,21 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       "post.M28.rls",
       "post.M28.rows",
       "post.M28.triggers",
-      "post.md5.online_charge_guard",
       "post.md5.online_charge_sync_booking",
     ]);
     for (const id of m28) expect(post.rows.find((r) => r.id === id)?.status, `${id}: ${post.rows.find((r) => r.id === id)?.detail}`).toBe("PASS");
-    expect(post.rows.find((r) => r.id === "post.md5.online_charge_guard")?.detail).toBe("md5 = ddcd83cd52ae33d928347750557def83");
+    expect(post.rows.find((r) => r.id === "post.md5.online_charge_guard")).toMatchObject({
+      status: "PASS",
+      group: "M33",
+      detail: "md5 = f2e373694617d993bb31824a7f1f3b72",
+    });
     expect(post.rows.find((r) => r.id === "post.md5.online_charge_sync_booking")?.detail).toBe("md5 = e5e6d1b006f420cbf53121e995bc0806");
     expect(post.rows.find((r) => r.id === "post.M28.columns")?.detail).toMatch(/DEFAULT solo de catálogo: sí/);
     expect(post.rows.find((r) => r.id === "post.M28.checks")?.detail).toMatch(/^5 CHECK validados · definiciones = las del SQL de M28/);
     expect(post.rows.find((r) => r.id === "post.M28.fks")?.detail).toMatch(/^10 FK validados · definiciones = las del SQL de M28/);
     expect(post.rows.find((r) => r.id === "post.M28.indexes")?.detail).toBe("7 índices válidos; 2 parciales exactos, el del link vivo único");
     expect(post.rows.find((r) => r.id === "post.M28.functions")?.detail).toMatch(
-      /md5 = 40aac19d9ccfab7cd393c97b71bd7a4c · md5 = ce09ea3b6d9dede7cbd65be4cf2b5551 · md5 = 920b47025ffda766d43a00e954cc4588 · md5 = 1e85d39d65ea4c14a4bde6feaa93e82e · md5 = ddcd83cd52ae33d928347750557def83 · md5 = e5e6d1b006f420cbf53121e995bc0806 · INVOKER/
+      /md5 = 40aac19d9ccfab7cd393c97b71bd7a4c · md5 = ce09ea3b6d9dede7cbd65be4cf2b5551 · md5 = 920b47025ffda766d43a00e954cc4588 · md5 = 1e85d39d65ea4c14a4bde6feaa93e82e · md5 = f2e373694617d993bb31824a7f1f3b72 · md5 = e5e6d1b006f420cbf53121e995bc0806 · INVOKER/
     );
     expect(post.rows.find((r) => r.id === "post.M28.rls")?.detail).toBe("1 tablas con ENABLE + FORCE; 1 policies exactas");
     expect(post.rows.find((r) => r.id === "post.M28.depositDrift")?.detail).toBe("0 turnos con drift");
@@ -223,8 +228,8 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     // [CF4-MIG4] + [CF5-MIG6] + [PP-MIG11] M25, M26 y M27, en ese orden (las primeras pueden ya estar aplicadas si
     // CF4 / CF5 se pushean antes).
     // [PP-MIG2-10] + M28, después de M27 (mismo push de PP). [IMP-MIG12] + M30 (BC1), [EJ-MIG10] + M31 (F1) y
-    // [HCR-MIG14] + M32 (BC2), en ese orden.
-    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27", "M28", "M30", "M31", "M32"]);
+    // [HCR-MIG14] + M32 (BC2) y [AUS-MIG13] + M33 (BC3), en ese orden.
+    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27", "M28", "M30", "M31", "M32", "M33"]);
     expect(PENDING_MIGRATIONS.map((m) => m.name)).toEqual([
       "20261109120000_cf4_version_servicios_avisos",
       "20261110120000_cf5_cobros_imputacion",
@@ -233,6 +238,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       "20261112120000_bc_import_pacientes",
       "20261113120000_bc_ejercicios",
       "20261114120000_bc_hc_por_registro",
+      "20261115120000_bc_cargos_ausencia",
     ]);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe(APPLIED_MIGRATIONS[APPLIED_MIGRATIONS.length - 1].name);
     const pending = pre.rows.find((r) => r.id === "pre.migrations.pending");

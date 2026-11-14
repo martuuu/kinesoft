@@ -138,6 +138,10 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   // BC2 M32 (bc_hc_por_registro): ClinicalAccessGrant tampoco se borra nunca (trigger clinical_access_grant_guard rechaza
   // DELETE y TRUNCATE, también al owner: se revoca) y es RESTRICT hacia Tenant, Patient, Practitioner, ClinicalNote,
   // PatientFile y TreatmentProgram: va en la misma tx de réplica, antes que las notas.
+  // BC3 M33 (bc_cargos_ausencia): BookingFee y AbsenceFeeRule tampoco se borran nunca (booking_fee_guard /
+  // absence_fee_rule_guard rechazan DELETE y TRUNCATE, también al owner: se perdona / se cierra). El cargo es RESTRICT hacia
+  // Booking (simple y compuesta), Practitioner, AbsenceFeeRule y Tenant, y el link de pago de un cargo (OnlineCharge."feeId")
+  // es RESTRICT hacia el cargo: van en la misma tx de réplica, hijo → padre (cobro → cargo → regla), antes que los turnos.
   await db.$transaction([
     db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
     db.$executeRaw`DELETE FROM "ClinicalAccessGrant" WHERE "tenantId" = ${tenantId}`,
@@ -145,6 +149,8 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
     // guard rechaza DELETE (también al owner): primera línea de la réplica, antes que el cobro.
     db.$executeRaw`DELETE FROM "OnlineChargeAllocation" WHERE "tenantId" = ${tenantId}`,
     db.$executeRaw`DELETE FROM "OnlineCharge" WHERE "tenantId" = ${tenantId}`,
+    db.$executeRaw`DELETE FROM "BookingFee" WHERE "tenantId" = ${tenantId}`,
+    db.$executeRaw`DELETE FROM "AbsenceFeeRule" WHERE "tenantId" = ${tenantId}`,
     db.$executeRaw`DELETE FROM "PatientDocument" WHERE "tenantId" = ${tenantId}`,
     db.$executeRaw`DELETE FROM "ClinicalNoteRevision" WHERE "tenantId" = ${tenantId}`,
     db.$executeRaw`DELETE FROM "ClinicalNote" WHERE "tenantId" = ${tenantId}`,
@@ -247,6 +253,8 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   // El trigger de solo cierre es BEFORE UPDATE: el DELETE pasa sin modo réplica. PushSubscription no tiene tenantId y
   // cascadea del UserProfile (abajo).
   await db.practitionerRevenueShare.deleteMany({ where: { tenantId } });
+  // BC3 M33: los plazos y la seña por profesional son RESTRICT hacia Tenant y Practitioner (FK compuesta); sin trigger.
+  await db.practitionerBookingPolicy.deleteMany({ where: { tenantId } });
   await db.tenant.delete({ where: { id: tenantId } });
   // IAM-1 (M6): un usuario puede ser profesional en VARIOS consultorios.
   // Practitioner → UserProfile es RESTRICT, así que el perfil de quien sigue

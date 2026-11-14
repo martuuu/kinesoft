@@ -217,6 +217,11 @@ model Tenant {
   // cascada con el consultorio: la baja es lógica).
   clinicalAccessGrants    ClinicalAccessGrant[]
   clinicalSummaries       PatientClinicalSummary[]
+  // BC3 M33 (bc_cargos_ausencia, ADR-048): plazos/seña por profesional, la multa versionada y los cargos. RESTRICT (la
+  // multa y los cargos explican plata: no se borran en cascada).
+  practitionerBookingPolicies PractitionerBookingPolicy[]
+  absenceFeeRules             AbsenceFeeRule[]
+  bookingFees                 BookingFee[]
 
   @@index([slug])
 }
@@ -636,6 +641,11 @@ model Practitioner {
   filesAuthored         PatientFile[]            @relation("PatientFileAuthor")
   sessionsAuthored      Session[]                @relation("SessionClinicalAuthor")
   sessionsConfirmed     Session[]                @relation("SessionClinicalConfirmedBy")
+  // BC3 M33 (bc_cargos_ausencia, ADR-048): plazos y seña propios (NULL = hereda del consultorio), su multa versionada y los
+  // cargos de sus turnos (instantánea). FKs compuestas por consultorio, RESTRICT.
+  bookingPolicy         PractitionerBookingPolicy?
+  absenceFeeRules       AbsenceFeeRule[]
+  bookingFees           BookingFee[]
 
   @@unique([tenantId, userId])
   @@unique([id, tenantId], map: "Practitioner_id_tenantId_key") // EV2 M9: destino de FK compuesta
@@ -2602,6 +2612,20 @@ model Booking {
   // staff y no deben dar «stale» a quien tiene el drawer abierto; el `@updatedAt` del cliente lo movería).
   patientDayReminderSentAt DateTime?
   patientReminder24hSentAt DateTime?
+  // M33 (BC3, ADR-048): rastro de cierre. La HORA la pone la base (trigger Booking_close_stamp); la FUENTE y QUIÉN las
+  // pone cada camino en el MISMO UPDATE (sin fuente → 'UNKNOWN'). Sin transición de estado el rastro no cambia.
+  // cancelSource: STAFF | PATIENT_PORTAL | PATIENT_LINK | BLOCK | PLAN | ARCHIVE | HOLD_LAPSED | UNKNOWN (CHECK Booking_close_trail_check).
+  cancelledAt        DateTime?
+  cancelledByUserId  String?
+  cancelSource       String?
+  noShowAt           DateTime?
+  noShowByUserId     String?
+  // M33 (F2 4B): «A cargo de la OS» (3A sigue escribiendo copagoCents = 0), el copago que tomó la OS y lo que pagó de
+  // verdad al confirmar (NULL = el arancel). CHECKs Booking_copago_insurer_check / Booking_insurer_paid_cents_check.
+  copagoInsurerAt    DateTime?
+  copagoInsurerById  String?
+  copagoInsurerCents Int?
+  insurerPaidCents   Int?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -2627,6 +2651,10 @@ model Booking {
   planAllocations OnlineChargeAllocation[]
   // WA M15: historial de WhatsApp del turno (SET NULL: borrar el turno no arrastra el rastro).
   whatsAppMessages WhatsAppMessage[]
+  // M33 (BC3): cargos por ausencia del turno (RESTRICT; a lo sumo uno vivo: único PARCIAL BookingFee_bookingId_live_key).
+  // La FK compuesta (bookingId, tenantId, patientId) no se modela (drift aceptado). Los parciales del rastro y de 4B
+  // (Booking_tenantId_cancelledAt_idx, Booking_tenantId_copagoInsurerAt_idx) tampoco.
+  fees             BookingFee[]
 
   @@unique([id, tenantId, patientId], map: "Booking_id_tenantId_patientId_key") // EV2 M9: destino de FK compuesta (la evolución es del paciente de ESE turno)
   @@index([tenantId, scheduledFor])
@@ -2882,6 +2910,10 @@ model OnlineCharge {
   // practitionerId = responsable del plan. Se ASIGNA a turnos (OnlineChargeAllocation), no se imputa. Un link vivo por
   // plan (único PARCIAL OnlineCharge_programId_live_link_key) y el índice de la FK también parcial: sin @@index.
   programId         String?
+  // M33 (BC3): pago de un cargo por ausencia, LINK + FREE + sin turno, sin plan y nunca imputable (CHECK
+  // OnlineCharge_fee_shape_check). Un link vivo por cargo (único PARCIAL OnlineCharge_feeId_live_link_key) y el índice de la
+  // FK también parcial: sin @@index. La FK compuesta (feeId, tenantId, patientId) no se modela (drift aceptado).
+  feeId             String?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
@@ -2896,6 +2928,7 @@ model OnlineCharge {
   // PP M28: FK simple (las compuestas con tenantId y patientId no se modelan: drift aceptado).
   program        TreatmentProgram? @relation(fields: [programId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "OnlineCharge_programId_fkey")
   allocations    OnlineChargeAllocation[]
+  fee            BookingFee?       @relation(fields: [feeId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "OnlineCharge_feeId_fkey")
 
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, createdAt(sort: Desc)])
@@ -4217,3 +4250,121 @@ model PatientImportRow {
 //       "Session_clinical_guard" (BEFORE INSERT OR UPDATE OF clinicalAuthorPractitionerId, clinicalConfirmedByPractitionerId,
 //       programId).
 //   • RLS ENABLE + FORCE de ClinicalAccessGrant y PatientClinicalSummary y sus policies <Tabla>_tenant_isolation.
+
+/// BC3 M33 (bc_cargos_ausencia, ADR-048, C-AUS1): plazos para cancelar/reprogramar y seña POR PROFESIONAL (decisión 33).
+/// NULL = hereda: el plazo de Tenant.portal*MinMinutes y la seña de BookingPaymentPolicy EN BLOQUE (modo, tipo y monto;
+/// CHECK PractitionerBookingPolicy_deposit_check «todo o nada»). Cuenta MP y nota de cancelación son siempre del consultorio.
+/// Lo lee un único resolver (`effectiveBookingPolicy`, lib/booking-policy-*).
+model PractitionerBookingPolicy {
+  practitionerId       String   @id
+  tenantId             String
+  cancelMinMinutes     Int?
+  rescheduleMinMinutes Int?
+  depositMode          String?  // OFF | OPTIONAL | REQUIRED; NULL = la seña del consultorio en bloque
+  depositKind          String?  // COPAGO | FIXED | PERCENT
+  depositFixedCents    Int?
+  depositPercentBps    Int?
+  updatedByUserId      String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  practitioner Practitioner @relation(fields: [practitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "PractitionerBookingPolicy_practitioner_tenant_fkey")
+
+  @@unique([practitionerId, tenantId], map: "PractitionerBookingPolicy_practitionerId_tenantId_key")
+  @@index([tenantId])
+}
+
+/// BC3 M33 (C-AUS1): la multa por ausencia/cancelación tardía, versionada y append-only (molde PractitionerRevenueShare
+/// de M21). practitionerId NULL = la del consultorio; una vigente por consultorio y una por profesional (únicos PARCIALES).
+/// Cambiar = cerrar + abrir; apagar = versión active=false; volver a heredar = cerrar la del profesional. Trigger
+/// absence_fee_rule_guard: solo se cierra (effectiveTo NULL → valor) y nunca se borra (DELETE/TRUNCATE → P0001).
+model AbsenceFeeRule {
+  id              String    @id @default(cuid())
+  tenantId        String
+  practitionerId  String?
+  active          Boolean
+  amountKind      String    // FIXED | PERCENT (sobre particularQuoteCents)
+  fixedCents      Int?
+  percentBps      Int?
+  onNoShow        Boolean
+  onLateCancel    Boolean
+  chargeViaMp     Boolean
+  effectiveFrom   DateTime
+  effectiveTo     DateTime?
+  createdByUserId String?
+  closedByUserId  String?
+  createdAt       DateTime  @default(now())
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  practitioner Practitioner? @relation(fields: [practitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "AbsenceFeeRule_practitioner_tenant_fkey")
+  fees         BookingFee[]
+
+  @@unique([id, tenantId], map: "AbsenceFeeRule_id_tenantId_key")
+  @@index([tenantId, practitionerId, effectiveFrom], map: "AbsenceFeeRule_tenantId_practitionerId_effectiveFrom_idx")
+  @@index([practitionerId])
+}
+
+/// BC3 M33 (C-AUS1/2/5/7): el cargo por ausencia de un turno cerrado (NO_SHOW / LATE_CANCEL), nunca de plan ni de invitado
+/// (la base lo exige). Monto, regla, lo aplicado de la seña e identidad INMUTABLES; transiciones válidas en la base
+/// (booking_fee_guard): PENDING → PAID (MANUAL | ONLINE) | WAIVED (manual | reactivated); PAID(MANUAL) → PENDING («Anular
+/// cobro»); PAID(DEPOSIT) → WAIVED (manual | reactivated); PAID(ONLINE) → WAIVED (refunded). Nace PENDING o PAID por lo
+/// pagado de antemano (DEPOSIT). Un vivo por turno (único PARCIAL). Nunca se borra (DELETE/TRUNCATE → P0001).
+model BookingFee {
+  id                  String    @id @default(cuid())
+  tenantId            String
+  bookingId           String
+  patientId           String
+  practitionerId      String
+  kind                String    // NO_SHOW | LATE_CANCEL
+  ruleId              String
+  amountCents         Int
+  depositAppliedCents Int       @default(0)
+  status              String    @default("PENDING") // PENDING | PAID | WAIVED
+  origin              String    // STAFF | STAFF_LATER | PATIENT_PORTAL | PATIENT_LINK
+  idempotencyKey      String
+  createdByUserId     String?
+  createdAt           DateTime  @default(now())
+  paidAt              DateTime?
+  paidVia             String?   // DEPOSIT | MANUAL | ONLINE
+  paymentMethod       BookingPaymentMethod?
+  collectedById       String?
+  paidChargeId        String?
+  waivedAt            DateTime?
+  waivedByUserId      String?
+  waiveReason         String?   // manual | reactivated | refunded
+  updatedAt           DateTime  @updatedAt
+
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  booking      Booking        @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "BookingFee_bookingId_fkey")
+  practitioner Practitioner   @relation(fields: [practitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "BookingFee_practitioner_tenant_fkey")
+  rule         AbsenceFeeRule @relation(fields: [ruleId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "BookingFee_rule_tenant_fkey")
+  charges      OnlineCharge[]
+
+  @@unique([id, tenantId, patientId], map: "BookingFee_id_tenantId_patientId_key")
+  @@unique([tenantId, idempotencyKey], map: "BookingFee_tenantId_idempotencyKey_key")
+  @@index([bookingId])
+  @@index([tenantId, createdAt])
+  @@index([ruleId])
+  @@index([practitionerId])
+}
+
+// BC3 M33: DRIFT ACEPTADO (NO borrar si `migrate diff` / `migrate dev` lo propone; migrate dev prohibido, AGENTS §4.3):
+//   • Booking: CHECKs Booking_close_trail_check, Booking_copago_insurer_check y Booking_insurer_paid_cents_check; los
+//       parciales Booking_tenantId_cancelledAt_idx (WHERE cancelledAt IS NOT NULL) y Booking_tenantId_copagoInsurerAt_idx
+//       (WHERE copagoInsurerAt IS NOT NULL AND insurerPaidAt IS NULL); la función booking_close_stamp() (INVOKER, search_path
+//       fijo) y el trigger "Booking_close_stamp" (BEFORE UPDATE OF status + las 5 del rastro, con WHEN). Es el SEGUNDO trigger
+//       de Booking (el otro es Booking_import_autoassign de M30): el precheck exige exactamente esos dos.
+//   • OnlineCharge: CHECK OnlineCharge_fee_shape_check, la FK compuesta OnlineCharge_fee_tenant_patient_fkey (feeId, tenantId,
+//       patientId) → BookingFee(id, tenantId, patientId), el parcial OnlineCharge_feeId_idx y el único PARCIAL
+//       OnlineCharge_feeId_live_link_key (WHERE feeId IS NOT NULL AND status IN ('ACTIVE','AUTHORIZED')); online_charge_guard()
+//       reemplazada (cuerpo de M28 + feeId + «fee-applied»).
+//   • AbsenceFeeRule: CHECKs AbsenceFeeRule_{amount,triggers,period}_check, únicos PARCIALES AbsenceFeeRule_clinic_open_key y
+//       AbsenceFeeRule_practitioner_open_key, absence_fee_rule_guard() y los triggers "AbsenceFeeRule_{guard,no_truncate}".
+//   • BookingFee: CHECKs BookingFee_{kind,origin,amount,idempotencyKey,state,paid_via}_check, la FK compuesta
+//       BookingFee_booking_tenant_patient_fkey (bookingId, tenantId, patientId) → Booking(id, tenantId, patientId), el único
+//       PARCIAL BookingFee_bookingId_live_key (WHERE status IN ('PENDING','PAID')) y los parciales
+//       BookingFee_tenantId_patientId_pending_idx y BookingFee_tenantId_paidAt_manual_idx; booking_fee_guard() y los triggers
+//       "BookingFee_{guard,no_truncate}".
+//   • PractitionerBookingPolicy: CHECKs PractitionerBookingPolicy_{windows,deposit}_check.
+//   • RLS ENABLE + FORCE de las 3 tablas nuevas y sus policies <Tabla>_tenant_isolation.

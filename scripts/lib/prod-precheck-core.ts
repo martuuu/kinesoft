@@ -5,11 +5,12 @@
  * `c288e5d`, M22..M24 (CF3 + CF3b) con el push de CF3 (05-nov), y las pendientes son **M25** (CF4,
  * `cf4_version_servicios_avisos`, 09-nov, sin push todavía), **M26** (CF5, `cf5_cobros_imputacion`, 10-nov), **M27**
  * (PP, `pp_portal_paciente`, 11-nov), **M28** (PP, `pp_cobro_plan`, 11-nov), **M30** (BC1, `bc_import_pacientes`,
- * 12-nov; M29 reservada), **M31** (F1, `bc_ejercicios`, 13-nov) y **M32** (BC2, `bc_hc_por_registro`, 14-nov: HC por
- * registro, con backfills): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus objetos) y
- * corre los prechecks de M25, M26, M27, M28, M30, M31 y M32 (cada uno se saltea si su migración ya está aplicada; los de
- * M32 traen además los números R1-R9 del mensaje a TMP); el `--post` verifica las 19 objeto por objeto (y los backfills de
- * M32 fila por fila).
+ * 12-nov; M29 reservada), **M31** (F1, `bc_ejercicios`, 13-nov), **M32** (BC2, `bc_hc_por_registro`, 14-nov: HC por
+ * registro, con backfills) y **M33** (BC3, `bc_cargos_ausencia`, 15-nov: cargos por ausencia, rastro de cierre en Booking,
+ * plazos y seña por profesional y 4B de F2, con el backfill 4B): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con
+ * su checksum y con sus objetos) y corre los prechecks de M25, M26, M27, M28, M30, M31, M32 y M33 (cada uno se saltea si su
+ * migración ya está aplicada; los de M32 traen además los números R1-R9 del mensaje a TMP); el `--post` verifica las 20
+ * objeto por objeto (y los backfills de M32 y M33 fila por fila).
  *
  * Por qué existe: hasta T5 cada migración tenía su bloque de SQL suelto en el RUNBOOK y Martin lo copiaba a mano en el
  * SQL editor de Supabase, uno por uno, comparando a ojo contra el comentario («-- 0 filas», «-- = el md5 de M9»). Con
@@ -91,6 +92,9 @@ export const LAST_APPLIED_BEFORE_PENDING = "20261105130000_cf3_practitioner_phot
  *  - M32 (BC2, 14-nov, HC por registro; ADR-046): HCR-MIG de BC2-W0, rama `dev-bloque-c`. Después de M31, en el mismo
  *    `db:prod:deploy` que las que sigan pendientes (… → M31 → M32), fuera del horario del turnero y con el mensaje a TMP
  *    (R2 del `--pre`) mandado ANTES (RUNBOOK «M32 en prod»).
+ *  - M33 (BC3, 15-nov, cargos por ausencia + 4B de F2; ADR-048): AUS-MIG de BC3-W0, rama `dev-bloque-c`. Después de M32, en
+ *    el mismo `db:prod:deploy` que las que sigan pendientes (… → M32 → M33), fuera del horario del turnero (ACCESS EXCLUSIVE
+ *    sobre Booking y OnlineCharge) y con `pre.M33.liveHolds` = 0 (RUNBOOK «M33 en prod»).
  */
 export const PENDING_MIGRATIONS = [
   { key: "M25", name: "20261109120000_cf4_version_servicios_avisos", sha256: "b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2" },
@@ -100,6 +104,7 @@ export const PENDING_MIGRATIONS = [
   { key: "M30", name: "20261112120000_bc_import_pacientes", sha256: "6f7b849b1bac16eaadc7943490298149f815e30950dae85bf95113f76a533210" },
   { key: "M31", name: "20261113120000_bc_ejercicios", sha256: "36b002291205aaeed98adc36729acd88446576cdde8511ff760a84e32a5fe8c0" },
   { key: "M32", name: "20261114120000_bc_hc_por_registro", sha256: "5614da9c2afdf70b28a94d9a5c4c47c885e558120dccc5228134b822819f3cc3" },
+  { key: "M33", name: "20261115120000_bc_cargos_ausencia", sha256: "34f364650b8b0d7c37b7247968ad11a104e4429317e003d7cd04e557b6890eb1" },
 ] as const;
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -111,10 +116,12 @@ type PendingKey = (typeof PENDING_MIGRATIONS)[number]["key"];
 export const EXPECTED_MD5 = {
   clinical_note_guard: "d0164760670b55036a575042e945adcf",
   patient_document_guard: "677758023a72e44e21c8af18aa2c952b",
-  // PP M28: las dos funciones de OnlineCharge reemplazadas OTRA vez con CREATE OR REPLACE (guard de M26 + "programId";
-  // la seña sale de booking_online_deposit_total, que suma las asignaciones del plan). md5 del Docker local tras
-  // `migrate deploy` (11-nov). Las de M26 quedan en `M26_MD5` para el `pre.M28.md5` (y las de M18 en `M18_MD5`).
-  online_charge_guard: "ddcd83cd52ae33d928347750557def83",
+  // BC3 M33: online_charge_guard reemplazada OTRA vez (cuerpo de M28 LITERAL + "feeId" en la identidad, la validación del
+  // cargo al INSERT y «fee-applied» en la imputación). md5 del Docker local tras `migrate deploy` (14-nov). La de M28 queda
+  // en `M28_MD5` para el `pre.M33.md5` (las de M26 en `M26_MD5` y las de M18 en `M18_MD5`).
+  online_charge_guard: "f2e373694617d993bb31824a7f1f3b72",
+  // PP M28: online_charge_sync_booking reemplazada con CREATE OR REPLACE (la seña sale de booking_online_deposit_total, que
+  // suma las asignaciones del plan). md5 del Docker local tras `migrate deploy` (11-nov). M33 no la toca.
   online_charge_sync_booking: "e5e6d1b006f420cbf53121e995bc0806",
   // PP M28: «lo cobrado de antemano» del turno (una sola fórmula), su escritura, y el guard + la sincronía de la asignación.
   booking_online_deposit_total: "40aac19d9ccfab7cd393c97b71bd7a4c",
@@ -140,6 +147,12 @@ export const EXPECTED_MD5 = {
   // `migrate deploy` (13-nov).
   clinical_access_grant_guard: "19ae10fce7c359096467f7d53d2f868f",
   session_clinical_guard: "31240be8e592f0c730a6cee1c32976d8",
+  // BC3 M33: rastro de cierre de Booking (hora de la base, congela sin transición, limpia al reactivar), guard de la multa
+  // versionada (solo se cierra) y guard del cargo (validación al INSERT, transiciones, inmutables, nunca se borra). md5 del
+  // Docker local tras `migrate deploy` (14-nov; booking_fee_guard re-aplicado por W0-REV-1, mismo día).
+  booking_close_stamp: "d34729a1caa0a9724db55301506bf964",
+  absence_fee_rule_guard: "1637e057e0470a9fb264f0f61b78a325",
+  booking_fee_guard: "4ef2180ff59f57986472f690dd2090a9",
 } as const;
 
 /**
@@ -162,6 +175,15 @@ export const M26_MD5 = {
   online_charge_sync_booking: "e9ef8ace78937504923b8414b19ee0cc",
 } as const;
 
+/**
+ * md5(prosrc) del guard de M28 que M33 reemplaza (el de `EXPECTED_MD5` hasta BC3-W0; Docker local 11-nov y de nuevo 14-nov
+ * antes de aplicar M33). El `pre.M33.md5` lo exige en prod antes del deploy si M28 ya está aplicada (si M28 va en el mismo
+ * deploy, el de M26; si M26 también, el de M18): el cuerpo de M33 COPIA el de M28 literal y un parche a mano se perdería.
+ */
+export const M28_MD5 = {
+  online_charge_guard: "ddcd83cd52ae33d928347750557def83",
+} as const;
+
 export type PrecheckOptions = {
   /** Conexión owner (DIRECT_URL): con BYPASSRLS, si no los conteos de tablas con RLS darían 0 falsos. */
   db: PrismaClient;
@@ -172,6 +194,8 @@ export type PrecheckOptions = {
   pgDumpVersion: string | null;
   /** `--post`: el relfilenode de `Booking` que anotó el `--pre` (ni M18 ni M26 tienen que reescribir la tabla). */
   bookingRelfilenode?: number | null;
+  /** `--post`: el `pre.M33.f2Deferred` que imprimió el `--pre` (turnos que el backfill 4B iba a marcar). */
+  f2Deferred?: number | null;
   /**
    * Solo tests: corre los prechecks de `--pre` de las PENDIENTES (M25, M26) aunque ya estén aplicadas. En el Docker
    * están aplicadas y sin esto su SQL no se ejecutaría nunca antes del día del push (el «no existe» da FAIL, que es lo
@@ -1759,6 +1783,345 @@ export async function m32BackfillActual(
   };
 }
 
+// M33 (BC3 · cargos por ausencia + 4B de F2, 15-nov; ADR-048): RUNBOOK «M33 en prod». 3 tablas con RLS de tenant
+// (PractitionerBookingPolicy, AbsenceFeeRule, BookingFee), 10 columnas (9 de Booking: rastro de cierre + 4B; OnlineCharge.feeId),
+// 15 CHECK (4 sobre tablas que ya existen), 11 FK (las compuestas por consultorio y paciente son la barrera con BYPASSRLS), 23
+// índices (9 PARCIALES: drift aceptado), 3 funciones nuevas INVOKER con search_path fijo + online_charge_guard reemplazada
+// (cuerpo de M28 LITERAL + feeId) y 5 triggers; el de Booking (Booking_close_stamp) es el SEGUNDO de esa tabla. Definiciones
+// EXACTAS (`pg_get_*def`, Docker local tras `migrate deploy` del 14-nov, como M24..M32). El backfill 4B se verifica fila por
+// fila contra el audit de 3A (`m33F2BackfillCheck`) con los MISMOS filtros que el SQL (`m33DeferSql`).
+const M33_TABLES = ["PractitionerBookingPolicy", "AbsenceFeeRule", "BookingFee"] as const;
+const M33_COLUMNS = [
+  "Booking.cancelledAt",
+  "Booking.cancelledByUserId",
+  "Booking.cancelSource",
+  "Booking.noShowAt",
+  "Booking.noShowByUserId",
+  "Booking.copagoInsurerAt",
+  "Booking.copagoInsurerById",
+  "Booking.copagoInsurerCents",
+  "Booking.insurerPaidCents",
+  "OnlineCharge.feeId",
+] as const;
+/** «udt NULLABLE default» (information_schema): las 10 nacen NULL y sin DEFAULT (ADD COLUMN solo catálogo sobre Booking). */
+const M33_COLUMN_SHAPE: Record<(typeof M33_COLUMNS)[number], string> = {
+  "Booking.cancelledAt": "timestamp YES -",
+  "Booking.cancelledByUserId": "text YES -",
+  "Booking.cancelSource": "text YES -",
+  "Booking.noShowAt": "timestamp YES -",
+  "Booking.noShowByUserId": "text YES -",
+  "Booking.copagoInsurerAt": "timestamp YES -",
+  "Booking.copagoInsurerById": "text YES -",
+  "Booking.copagoInsurerCents": "int4 YES -",
+  "Booking.insurerPaidCents": "int4 YES -",
+  "OnlineCharge.feeId": "text YES -",
+};
+/** Las columnas de las 3 tablas nuevas (timestamp siempre con precisión 3). */
+const M33_TABLE_COLUMN_SHAPE: Record<(typeof M33_TABLES)[number], Record<string, string>> = {
+  PractitionerBookingPolicy: {
+    practitionerId: "text NO -",
+    tenantId: "text NO -",
+    cancelMinMinutes: "int4 YES -",
+    rescheduleMinMinutes: "int4 YES -",
+    depositMode: "text YES -",
+    depositKind: "text YES -",
+    depositFixedCents: "int4 YES -",
+    depositPercentBps: "int4 YES -",
+    updatedByUserId: "text YES -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+    updatedAt: "timestamp NO -",
+  },
+  AbsenceFeeRule: {
+    id: "text NO -",
+    tenantId: "text NO -",
+    practitionerId: "text YES -",
+    active: "bool NO -",
+    amountKind: "text NO -",
+    fixedCents: "int4 YES -",
+    percentBps: "int4 YES -",
+    onNoShow: "bool NO -",
+    onLateCancel: "bool NO -",
+    chargeViaMp: "bool NO -",
+    effectiveFrom: "timestamp NO -",
+    effectiveTo: "timestamp YES -",
+    createdByUserId: "text YES -",
+    closedByUserId: "text YES -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+  },
+  BookingFee: {
+    id: "text NO -",
+    tenantId: "text NO -",
+    bookingId: "text NO -",
+    patientId: "text NO -",
+    practitionerId: "text NO -",
+    kind: "text NO -",
+    ruleId: "text NO -",
+    amountCents: "int4 NO -",
+    depositAppliedCents: "int4 NO 0",
+    status: "text NO 'PENDING'::text",
+    origin: "text NO -",
+    idempotencyKey: "text NO -",
+    createdByUserId: "text YES -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+    paidAt: "timestamp YES -",
+    paidVia: "text YES -",
+    paymentMethod: "BookingPaymentMethod YES -",
+    collectedById: "text YES -",
+    paidChargeId: "text YES -",
+    waivedAt: "timestamp YES -",
+    waivedByUserId: "text YES -",
+    waiveReason: "text YES -",
+    updatedAt: "timestamp NO -",
+  },
+};
+export const M33_CHECK_DEFS = {
+  Booking_close_trail_check:
+    `CHECK (((("cancelSource" IS NULL) OR ("cancelSource" = ANY (ARRAY['STAFF'::text, 'PATIENT_PORTAL'::text, 'PATIENT_LINK'::text, ` +
+    `'BLOCK'::text, 'PLAN'::text, 'ARCHIVE'::text, 'HOLD_LAPSED'::text, 'UNKNOWN'::text]))) AND ((status = 'CANCELLED'::"BookingStatus") OR ` +
+    `(("cancelledAt" IS NULL) AND ("cancelledByUserId" IS NULL) AND ("cancelSource" IS NULL))) AND (("cancelledAt" IS NOT NULL) OR ` +
+    `(("cancelledByUserId" IS NULL) AND ("cancelSource" IS NULL))) AND (("cancelledAt" IS NULL) OR ("cancelSource" IS NOT NULL)) AND ` +
+    `((status = 'NO_SHOW'::"BookingStatus") OR (("noShowAt" IS NULL) AND ("noShowByUserId" IS NULL))) AND (("noShowByUserId" IS NULL) OR ` +
+    `("noShowAt" IS NOT NULL))))`,
+  Booking_copago_insurer_check:
+    `CHECK (((("copagoInsurerAt" IS NULL) = ("copagoInsurerCents" IS NULL)) AND (("copagoInsurerById" IS NULL) OR ("copagoInsurerAt" IS NOT NULL)) ` +
+    `AND (("copagoInsurerCents" IS NULL) OR (("copagoInsurerCents" >= 0) AND ("copagoInsurerCents" <= 100000000))) AND ` +
+    `(("copagoInsurerAt" IS NULL) OR ("patientId" IS NOT NULL))))`,
+  Booking_insurer_paid_cents_check:
+    `CHECK ((("insurerPaidCents" IS NULL) OR ((("insurerPaidCents" >= 0) AND ("insurerPaidCents" <= 100000000)) AND ("insurerPaidAt" IS NOT NULL))))`,
+  OnlineCharge_fee_shape_check:
+    `CHECK ((("feeId" IS NULL) OR ((origin = 'LINK'::"OnlineChargeOrigin") AND (kind = 'FREE'::"OnlineChargeKind") AND ("bookingId" IS NULL) ` +
+    `AND ("imputedBookingId" IS NULL) AND ("programId" IS NULL))))`,
+  PractitionerBookingPolicy_windows_check:
+    `CHECK (((("cancelMinMinutes" IS NULL) OR (("cancelMinMinutes" >= 0) AND ("cancelMinMinutes" <= 20160))) AND ` +
+    `(("rescheduleMinMinutes" IS NULL) OR (("rescheduleMinMinutes" >= 0) AND ("rescheduleMinMinutes" <= 20160)))))`,
+  PractitionerBookingPolicy_deposit_check:
+    `CHECK (COALESCE(((("depositMode" IS NULL) AND ("depositKind" IS NULL) AND ("depositFixedCents" IS NULL) AND ("depositPercentBps" IS NULL)) ` +
+    `OR (("depositMode" = ANY (ARRAY['OFF'::text, 'OPTIONAL'::text, 'REQUIRED'::text])) AND ((("depositKind" = 'COPAGO'::text) AND ` +
+    `("depositFixedCents" IS NULL) AND ("depositPercentBps" IS NULL)) OR (("depositKind" = 'FIXED'::text) AND (("depositFixedCents" >= 100) ` +
+    `AND ("depositFixedCents" <= 100000000)) AND ("depositPercentBps" IS NULL)) OR (("depositKind" = 'PERCENT'::text) AND ` +
+    `(("depositPercentBps" >= 1) AND ("depositPercentBps" <= 10000)) AND ("depositFixedCents" IS NULL))))), false))`,
+  AbsenceFeeRule_amount_check:
+    `CHECK (COALESCE(((("amountKind" = 'FIXED'::text) AND (("fixedCents" >= 100) AND ("fixedCents" <= 100000000)) AND ("percentBps" IS NULL)) ` +
+    `OR (("amountKind" = 'PERCENT'::text) AND (("percentBps" >= 1) AND ("percentBps" <= 10000)) AND ("fixedCents" IS NULL))), false))`,
+  AbsenceFeeRule_triggers_check: `CHECK (((NOT active) OR "onNoShow" OR "onLateCancel"))`,
+  AbsenceFeeRule_period_check: `CHECK ((("effectiveTo" IS NULL) OR ("effectiveTo" >= "effectiveFrom")))`,
+  BookingFee_kind_check: `CHECK ((kind = ANY (ARRAY['NO_SHOW'::text, 'LATE_CANCEL'::text])))`,
+  BookingFee_origin_check: `CHECK ((origin = ANY (ARRAY['STAFF'::text, 'STAFF_LATER'::text, 'PATIENT_PORTAL'::text, 'PATIENT_LINK'::text])))`,
+  BookingFee_amount_check:
+    `CHECK (((("amountCents" >= 100) AND ("amountCents" <= 100000000)) AND (("depositAppliedCents" >= 0) AND ("depositAppliedCents" <= "amountCents"))))`,
+  BookingFee_idempotencyKey_check: `CHECK (((char_length("idempotencyKey") >= 8) AND (char_length("idempotencyKey") <= 120)))`,
+  BookingFee_state_check:
+    `CHECK (COALESCE((((status = 'PENDING'::text) AND ("depositAppliedCents" < "amountCents") AND ("paidAt" IS NULL) AND ("paidVia" IS NULL) ` +
+    `AND ("paymentMethod" IS NULL) AND ("collectedById" IS NULL) AND ("paidChargeId" IS NULL) AND ("waivedAt" IS NULL) AND ` +
+    `("waivedByUserId" IS NULL) AND ("waiveReason" IS NULL)) OR ((status = 'PAID'::text) AND ("paidAt" IS NOT NULL) AND ("paidVia" IS NOT NULL) ` +
+    `AND ("waivedAt" IS NULL) AND ("waivedByUserId" IS NULL) AND ("waiveReason" IS NULL)) OR ((status = 'WAIVED'::text) AND ` +
+    `("waivedAt" IS NOT NULL) AND (("waiveReason" = ANY (ARRAY['manual'::text, 'reactivated'::text])) OR (("waiveReason" = 'refunded'::text) ` +
+    `AND ("paidVia" = 'ONLINE'::text))))), false))`,
+  BookingFee_paid_via_check:
+    `CHECK (COALESCE(((("paidVia" IS NULL) AND ("paidAt" IS NULL) AND ("paymentMethod" IS NULL) AND ("collectedById" IS NULL) AND ` +
+    `("paidChargeId" IS NULL)) OR (("paidVia" = 'MANUAL'::text) AND ("paidAt" IS NOT NULL) AND ("paymentMethod" IS NOT NULL) AND ` +
+    `("collectedById" IS NOT NULL) AND ("paidChargeId" IS NULL)) OR (("paidVia" = 'ONLINE'::text) AND ("paidAt" IS NOT NULL) AND ` +
+    `("paidChargeId" IS NOT NULL) AND ("paymentMethod" IS NULL) AND ("collectedById" IS NULL)) OR (("paidVia" = 'DEPOSIT'::text) AND ` +
+    `("paidAt" IS NOT NULL) AND ("depositAppliedCents" = "amountCents") AND ("paymentMethod" IS NULL) AND ("collectedById" IS NULL) AND ` +
+    `("paidChargeId" IS NULL))), false))`,
+} as const;
+const M33_CHECKS = Object.keys(M33_CHECK_DEFS) as (keyof typeof M33_CHECK_DEFS)[];
+/** Los 4 CHECK que van sobre tablas que YA existen (el resto nace con las tablas nuevas): los mira el `pre.M33.absent`. */
+const M33_EXISTING_TABLE_CHECKS = [
+  "Booking_close_trail_check",
+  "Booking_copago_insurer_check",
+  "Booking_insurer_paid_cents_check",
+  "OnlineCharge_fee_shape_check",
+] as const;
+export const M33_FK_DEFS = {
+  PractitionerBookingPolicy_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
+  PractitionerBookingPolicy_practitioner_tenant_fkey:
+    `FOREIGN KEY ("practitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+  AbsenceFeeRule_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
+  AbsenceFeeRule_practitioner_tenant_fkey: `FOREIGN KEY ("practitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+  BookingFee_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
+  BookingFee_bookingId_fkey: `FOREIGN KEY ("bookingId") REFERENCES "Booking"(id) ON DELETE RESTRICT`,
+  BookingFee_booking_tenant_patient_fkey:
+    `FOREIGN KEY ("bookingId", "tenantId", "patientId") REFERENCES "Booking"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
+  BookingFee_practitioner_tenant_fkey: `FOREIGN KEY ("practitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+  BookingFee_rule_tenant_fkey: `FOREIGN KEY ("ruleId", "tenantId") REFERENCES "AbsenceFeeRule"(id, "tenantId") ON DELETE RESTRICT`,
+  OnlineCharge_feeId_fkey: `FOREIGN KEY ("feeId") REFERENCES "BookingFee"(id) ON DELETE RESTRICT`,
+  OnlineCharge_fee_tenant_patient_fkey:
+    `FOREIGN KEY ("feeId", "tenantId", "patientId") REFERENCES "BookingFee"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
+} as const;
+const M33_FKS = Object.keys(M33_FK_DEFS) as (keyof typeof M33_FK_DEFS)[];
+/** Las 2 FK sobre OnlineCharge (tabla que ya existe): las mira el `pre.M33.absent`. */
+const M33_EXISTING_TABLE_FKS = ["OnlineCharge_feeId_fkey", "OnlineCharge_fee_tenant_patient_fkey"] as const;
+const m33Idx = m32Idx;
+/** Todos los índices de M33 con su definición exacta (los 9 parciales son drift aceptado: NO se borran si migrate dev lo propone). */
+export const M33_INDEX_DEFS = {
+  PractitionerBookingPolicy_pkey: m33Idx("PractitionerBookingPolicy", "PractitionerBookingPolicy_pkey", `"practitionerId"`, { unique: true }),
+  PractitionerBookingPolicy_practitionerId_tenantId_key: m33Idx(
+    "PractitionerBookingPolicy",
+    "PractitionerBookingPolicy_practitionerId_tenantId_key",
+    `"practitionerId", "tenantId"`,
+    { unique: true }
+  ),
+  PractitionerBookingPolicy_tenantId_idx: m33Idx("PractitionerBookingPolicy", "PractitionerBookingPolicy_tenantId_idx", `"tenantId"`),
+  AbsenceFeeRule_pkey: m33Idx("AbsenceFeeRule", "AbsenceFeeRule_pkey", "id", { unique: true }),
+  AbsenceFeeRule_id_tenantId_key: m33Idx("AbsenceFeeRule", "AbsenceFeeRule_id_tenantId_key", `id, "tenantId"`, { unique: true }),
+  AbsenceFeeRule_clinic_open_key: m33Idx("AbsenceFeeRule", "AbsenceFeeRule_clinic_open_key", `"tenantId"`, {
+    unique: true,
+    where: `(("practitionerId" IS NULL) AND ("effectiveTo" IS NULL))`,
+  }),
+  AbsenceFeeRule_practitioner_open_key: m33Idx("AbsenceFeeRule", "AbsenceFeeRule_practitioner_open_key", `"tenantId", "practitionerId"`, {
+    unique: true,
+    where: `(("practitionerId" IS NOT NULL) AND ("effectiveTo" IS NULL))`,
+  }),
+  AbsenceFeeRule_tenantId_practitionerId_effectiveFrom_idx: m33Idx(
+    "AbsenceFeeRule",
+    "AbsenceFeeRule_tenantId_practitionerId_effectiveFrom_idx",
+    `"tenantId", "practitionerId", "effectiveFrom"`
+  ),
+  AbsenceFeeRule_practitionerId_idx: m33Idx("AbsenceFeeRule", "AbsenceFeeRule_practitionerId_idx", `"practitionerId"`),
+  BookingFee_pkey: m33Idx("BookingFee", "BookingFee_pkey", "id", { unique: true }),
+  BookingFee_id_tenantId_patientId_key: m33Idx("BookingFee", "BookingFee_id_tenantId_patientId_key", `id, "tenantId", "patientId"`, { unique: true }),
+  BookingFee_tenantId_idempotencyKey_key: m33Idx("BookingFee", "BookingFee_tenantId_idempotencyKey_key", `"tenantId", "idempotencyKey"`, {
+    unique: true,
+  }),
+  BookingFee_bookingId_live_key: m33Idx("BookingFee", "BookingFee_bookingId_live_key", `"bookingId"`, {
+    unique: true,
+    where: `(status = ANY (ARRAY['PENDING'::text, 'PAID'::text]))`,
+  }),
+  BookingFee_bookingId_idx: m33Idx("BookingFee", "BookingFee_bookingId_idx", `"bookingId"`),
+  BookingFee_tenantId_createdAt_idx: m33Idx("BookingFee", "BookingFee_tenantId_createdAt_idx", `"tenantId", "createdAt"`),
+  BookingFee_ruleId_idx: m33Idx("BookingFee", "BookingFee_ruleId_idx", `"ruleId"`),
+  BookingFee_practitionerId_idx: m33Idx("BookingFee", "BookingFee_practitionerId_idx", `"practitionerId"`),
+  BookingFee_tenantId_patientId_pending_idx: m33Idx("BookingFee", "BookingFee_tenantId_patientId_pending_idx", `"tenantId", "patientId"`, {
+    where: `(status = 'PENDING'::text)`,
+  }),
+  BookingFee_tenantId_paidAt_manual_idx: m33Idx("BookingFee", "BookingFee_tenantId_paidAt_manual_idx", `"tenantId", "paidAt"`, {
+    where: `((status = 'PAID'::text) AND ("paidVia" = 'MANUAL'::text))`,
+  }),
+  Booking_tenantId_cancelledAt_idx: m33Idx("Booking", "Booking_tenantId_cancelledAt_idx", `"tenantId", "cancelledAt"`, {
+    where: `("cancelledAt" IS NOT NULL)`,
+  }),
+  Booking_tenantId_copagoInsurerAt_idx: m33Idx("Booking", "Booking_tenantId_copagoInsurerAt_idx", `"tenantId", "copagoInsurerAt"`, {
+    where: `(("copagoInsurerAt" IS NOT NULL) AND ("insurerPaidAt" IS NULL))`,
+  }),
+  OnlineCharge_feeId_idx: m33Idx("OnlineCharge", "OnlineCharge_feeId_idx", `"feeId"`, { where: `("feeId" IS NOT NULL)` }),
+  OnlineCharge_feeId_live_link_key: m33Idx("OnlineCharge", "OnlineCharge_feeId_live_link_key", `"feeId"`, {
+    unique: true,
+    where: `(("feeId" IS NOT NULL) AND (status = ANY (ARRAY['ACTIVE'::"OnlineChargeStatus", 'AUTHORIZED'::"OnlineChargeStatus"])))`,
+  }),
+} as const;
+const M33_INDEXES = Object.keys(M33_INDEX_DEFS) as (keyof typeof M33_INDEX_DEFS)[];
+const M33_UNIQUE_INDEXES = M33_INDEXES.filter((n) => M33_INDEX_DEFS[n].startsWith("CREATE UNIQUE"));
+/** Los 4 índices nuevos sobre tablas que YA existen (Booking, OnlineCharge): los mira el `pre.M33.absent`. */
+const M33_EXISTING_TABLE_INDEXES = [
+  "Booking_tenantId_cancelledAt_idx",
+  "Booking_tenantId_copagoInsurerAt_idx",
+  "OnlineCharge_feeId_idx",
+  "OnlineCharge_feeId_live_link_key",
+] as const;
+const M33_PROCS = ["booking_close_stamp", "absence_fee_rule_guard", "booking_fee_guard"] as const;
+export const M33_TRIGGER_DEFS = {
+  Booking_close_stamp:
+    `CREATE TRIGGER "Booking_close_stamp" BEFORE UPDATE OF status, "cancelledAt", "cancelledByUserId", "cancelSource", "noShowAt", ` +
+    `"noShowByUserId" ON public."Booking" FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) OR ` +
+    `(((((old."cancelledAt" IS DISTINCT FROM new."cancelledAt") OR (old."cancelledByUserId" IS DISTINCT FROM new."cancelledByUserId")) OR ` +
+    `(old."cancelSource" IS DISTINCT FROM new."cancelSource")) OR (old."noShowAt" IS DISTINCT FROM new."noShowAt")) OR ` +
+    `(old."noShowByUserId" IS DISTINCT FROM new."noShowByUserId")))) EXECUTE FUNCTION booking_close_stamp()`,
+  AbsenceFeeRule_guard:
+    `CREATE TRIGGER "AbsenceFeeRule_guard" BEFORE DELETE OR UPDATE ON public."AbsenceFeeRule" FOR EACH ROW EXECUTE FUNCTION absence_fee_rule_guard()`,
+  AbsenceFeeRule_no_truncate:
+    `CREATE TRIGGER "AbsenceFeeRule_no_truncate" BEFORE TRUNCATE ON public."AbsenceFeeRule" FOR EACH STATEMENT EXECUTE FUNCTION absence_fee_rule_guard()`,
+  BookingFee_guard:
+    `CREATE TRIGGER "BookingFee_guard" BEFORE INSERT OR DELETE OR UPDATE ON public."BookingFee" FOR EACH ROW EXECUTE FUNCTION booking_fee_guard()`,
+  BookingFee_no_truncate:
+    `CREATE TRIGGER "BookingFee_no_truncate" BEFORE TRUNCATE ON public."BookingFee" FOR EACH STATEMENT EXECUTE FUNCTION booking_fee_guard()`,
+} as const;
+const M33_TRIGGERS = Object.keys(M33_TRIGGER_DEFS) as (keyof typeof M33_TRIGGER_DEFS)[];
+/** Los destinos de FK compuesta que M33 da por sentados (únicos de EV2 M9). */
+const M33_FK_TARGETS = ["Booking_id_tenantId_patientId_key", "Practitioner_id_tenantId_key"] as const;
+/** Los triggers de Booking antes y después de M33 (§G-2: ZA los revisa juntos; el opcional H-1 sumaría un tercero). */
+const M33_BOOKING_TRIGGERS_BEFORE = ["Booking_import_autoassign"] as const;
+const M33_BOOKING_TRIGGERS_AFTER = ["Booking_close_stamp", "Booking_import_autoassign"] as const;
+
+/**
+ * Candidatos del backfill 4B (B0 de M33), escritos UNA vez con los MISMOS filtros que el migration.sql: el último evento de
+ * 3A por turno, y vale solo si es un «pasar a la OS» con `fromCents` entero de hasta 9 dígitos y ≤ $1.000.000. `cutoff` = el
+ * parámetro posicional del corte (`post`: el started_at de M33; lo escrito después por el código viejo no cuenta).
+ * [AUS-MIG10] re-ejecuta el SQL REAL del archivo y compara su total con `m33F2DeferredExpected`.
+ */
+const m33DeferSql = (cutoff?: string) => `
+  SELECT a."tenantId", a."entityId" AS "bookingId", a."createdAt", a."actorId", a."cents"
+    FROM (
+      SELECT DISTINCT ON (e."tenantId", e."entityId")
+             e."tenantId", e."entityId", e."action", e."createdAt", e."actorId",
+             CASE WHEN jsonb_typeof(e."payload"->'fromCents') = 'number'
+                       AND (e."payload"->>'fromCents') ~ '^[0-9]{1,9}$'
+                  THEN (e."payload"->>'fromCents')::integer END AS "cents"
+        FROM "AuditEvent" e
+       WHERE e."entity" = 'Booking' AND e."entityId" IS NOT NULL
+         AND e."action" IN ('booking.copago.insurer_defer', 'booking.copago.insurer_undefer')${cutoff ? `
+         AND e."createdAt" < ${cutoff}` : ""}
+       ORDER BY e."tenantId", e."entityId", e."createdAt" DESC, e."id" DESC
+    ) a
+   WHERE a."action" = 'booking.copago.insurer_defer' AND a."cents" IS NOT NULL AND a."cents" <= 100000000`;
+
+/**
+ * Lo que el backfill 4B VA a marcar sobre los datos de hoy (`pre.M33.f2Deferred`; el número se le pasa al `--post` con
+ * `--f2-deferred=<n>`). Sin la condición `"copagoInsurerAt" IS NULL` del UPDATE: antes de M33 la columna no existe (y todas
+ * serían NULL). Exportado para [AUS-MIG10].
+ */
+export async function m33F2DeferredExpected(tx: Tx): Promise<number> {
+  return scalar(
+    tx,
+    `SELECT count(*) AS n FROM (${m33DeferSql()}) d JOIN "Booking" b ON b."id" = d."bookingId" AND b."tenantId" = d."tenantId"
+      WHERE b."copagoCents" = 0 AND b."patientId" IS NOT NULL AND b."insurerPaidAt" IS NULL`
+  );
+}
+
+/**
+ * `post.M33.f2Backfill`: cada turno marcado «A cargo de la OS» sale del audit de 3A (mismo instante, quién y monto que el
+ * último «pasar a la OS» anterior al corte) y, si el `--pre` pasó su número (`f2Deferred`), el total coincide. Corte = el
+ * started_at de M33 en _prisma_migrations (lo que el código viejo escriba después en el audit no cuenta; el código viejo no
+ * escribe las columnas). Exportado para que [AUS-MIG13] lo corra con una marca rota a propósito (que pueda dar FAIL).
+ */
+export async function m33F2BackfillCheck(
+  tx: Tx,
+  o: { f2Deferred: number | null; cutoff?: Date }
+): Promise<Pick<CheckRow, "status" | "detail">> {
+  let cutoff = o.cutoff ?? null;
+  if (!cutoff) {
+    const r = await rows<{ at: Date | null }>(
+      tx,
+      `SELECT started_at AS at FROM _prisma_migrations WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL`,
+      PENDING_MIGRATIONS.find((m) => m.key === "M33")!.name
+    );
+    cutoff = r[0]?.at ?? null;
+    if (!cutoff) return fail("M33 no está aplicada (o quedó rolled back)");
+  }
+  const bad = await rows<{ id: string }>(
+    tx,
+    `SELECT b."id" FROM "Booking" b
+       LEFT JOIN (${m33DeferSql("$1::timestamp")}) d ON d."bookingId" = b."id" AND d."tenantId" = b."tenantId"
+      WHERE b."copagoInsurerAt" IS NOT NULL
+        AND (d."bookingId" IS NULL OR d."createdAt" <> b."copagoInsurerAt" OR d."cents" <> b."copagoInsurerCents"
+             OR d."actorId" IS DISTINCT FROM b."copagoInsurerById")
+      ORDER BY 1 LIMIT 11`,
+    // timestamp sin zona (UTC) como la columna: el Date de JS se pasa como texto ISO sin la Z.
+    cutoff.toISOString().replace("T", " ").replace("Z", "")
+  );
+  const n = await scalar(tx, `SELECT count(*) AS n FROM "Booking" WHERE "copagoInsurerAt" IS NOT NULL`);
+  if (bad.length) {
+    return fail(
+      `${bad.length > 10 ? "más de 10" : bad.length} turnos marcados que no salen del audit de 3A (ids: ${list(bad.slice(0, 10).map((x) => x.id), 10)})`
+    );
+  }
+  if (o.f2Deferred != null && n !== o.f2Deferred) return fail(`${n} turnos «A cargo de la OS» ≠ ${o.f2Deferred} del --pre`);
+  return pass(
+    `${n} turnos «A cargo de la OS», todos con su «pasar a la OS» del audit` +
+      (o.f2Deferred != null ? ` (= ${o.f2Deferred} del --pre)` : " (pasá --f2-deferred=<el del --pre> para comparar el total)")
+  );
+}
+
 /** Objetos de cada migración ya aplicada: el `--pre` los exige presentes (mismo inventario que el `--post`). */
 const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
   M12: { columns: M12_COLUMNS, types: ["BookingCapMode", "BookingPaymentMethod"] },
@@ -1784,7 +2147,7 @@ const M16_PARTIAL = ["SaasSubscription_pendingPlan_idx", "SaasSubscription_cance
 /** Tablas nuevas de la tanda: las que el rol de la app tiene que poder leer (DEFAULT PRIVILEGES) y anon nunca. */
 const NEW_TABLES = [
   ...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES, ...M27_TABLES, M28_TABLE,
-  ...M30_TABLES, M31_TABLE, ...M32_TABLES,
+  ...M30_TABLES, M31_TABLE, ...M32_TABLES, ...M33_TABLES,
 ] as const;
 
 /** Buckets privados que el código usa (EXTERNAL-CONFIG §0.11 y PL-2b). Límites solo donde el RUNBOOK los fija. */
@@ -1898,7 +2261,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   const expected = new Set<string>(PENDING_MIGRATIONS.map((m) => m.name));
-  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30, M31, M32 (CF4 + CF5 + PP + BC1 + F1 + BC2; M12..M24 ya aplicadas)", async () => {
+  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30, M31, M32, M33 (CF4 + CF5 + PP + BC1 + F1 + BC2 + BC3; M12..M24 ya aplicadas)", async () => {
     const unexpected = ms.pending.filter((n) => !expected.has(n));
     if (unexpected.length > 0) {
       return fail(`pendientes que NO son de esta salida (revisar antes de deployar): ${list(unexpected)}`);
@@ -1910,7 +2273,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M32 = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M33 = el sha256 verificado en local", async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
@@ -1934,7 +2297,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => present(tx, APPLIED_OBJECTS[m.key]));
   }
 
-  // Pendientes (M25, M26, M27, M28, M30, M31, M32): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (M25, M26, M27, M28, M30, M31, M32, M33): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -2643,6 +3006,121 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     );
   });
 
+  // M33 (RUNBOOK «M33 en prod»; BC3 «cargos por ausencia» + 4B de F2, ADR-048). Gates: nada de M33 existe todavía, la cadena
+  // de migraciones es la esperada, el guard que M33 reemplaza es EL de M28 (su cuerpo se copia literal), Booking tiene
+  // exactamente el trigger de M30 (M33 suma el segundo), los destinos de FK están y no hay reservas pagándose (ACCESS
+  // EXCLUSIVE sobre Booking y OnlineCharge). `f2Deferred` y `closedRows` son INFORMATIVOS: el primero se le pasa al `--post`
+  // (`--f2-deferred=<n>`) y el segundo es el «desde» de Reportes (los cerrados de antes quedan con el rastro NULL).
+  await gate("pre.M33.absent", "M33", "M33: las 3 tablas, las 10 columnas, las 3 funciones y sus 4 CHECK, 2 FK, 4 índices y el trigger sobre tablas existentes no existen", () =>
+    allOf(
+      () => absent(tx, { tables: M33_TABLES, columns: M33_COLUMNS, procs: M33_PROCS }),
+      async () => {
+        const r = await rows<{ n: string }>(
+          tx,
+          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
+           UNION ALL
+           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])
+           UNION ALL
+           SELECT tgname FROM pg_trigger WHERE tgrelid = to_regclass('public."Booking"') AND tgname = 'Booking_close_stamp'
+           ORDER BY 1`,
+          [...M33_EXISTING_TABLE_CHECKS, ...M33_EXISTING_TABLE_FKS],
+          [...M33_EXISTING_TABLE_INDEXES]
+        );
+        return r.length === 0
+          ? pass("ni los CHECK/FK, ni los índices sobre Booking y OnlineCharge, ni el trigger Booking_close_stamp")
+          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
+      }
+    )
+  );
+  await gate("pre.M33.lastMigration", "M33", "M33: la última migración aplicada es la anterior a la primera pendiente (M32, M31, M30, M28, …, M24)", async () => {
+    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M33");
+    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
+    const at = first === -1 || first > own ? own : first;
+    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
+    const last = await rows<{ n: string }>(
+      tx,
+      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+        ORDER BY finished_at DESC LIMIT 1`
+    );
+    const got = last[0]?.n ?? "ninguna";
+    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
+    return got === want
+      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
+      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
+  });
+  // M33 reemplaza online_charge_guard con CREATE OR REPLACE copiando el cuerpo de M28 literal: tiene que ser la de M28 (o la
+  // de M26 si M28 va en el mismo deploy; la de M18 si M26 también). Y booking_import_autoassign tiene que ser la de M30 (ZA
+  // mira los dos triggers de Booking juntos; si M30 va en el mismo deploy, la crea ella).
+  await gate("pre.M33.md5", "M33", "M33: online_charge_guard() es la de M28 (o M26 / M18 si van juntas) y booking_import_autoassign() la de M30 (md5)", async () => {
+    const pendingKey = (k: PendingKey) => ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === k)!.name);
+    const [want, of] = pendingKey("M28")
+      ? pendingKey("M26")
+        ? [M18_MD5.online_charge_guard, "M18"]
+        : [M26_MD5.online_charge_guard, "M26"]
+      : [M28_MD5.online_charge_guard, "M28"];
+    const bad: string[] = [];
+    const ok: string[] = [];
+    const got = await md5Of(tx, "online_charge_guard");
+    if (got.length !== 1) bad.push(`online_charge_guard(): ${got.length === 0 ? "no existe" : `${got.length} sobrecargas`}`);
+    else if (got[0] !== want) bad.push(`online_charge_guard() md5 ${got[0]} (≠ ${want} de ${of}): alguien la cambió a mano`);
+    else ok.push(`online_charge_guard = ${got[0]} (${of})`);
+    if (pendingKey("M30")) ok.push("booking_import_autoassign la crea M30 en este mismo deploy");
+    else {
+      const v = await md5Check(tx, "booking_import_autoassign");
+      if (v.status !== "PASS") bad.push(`booking_import_autoassign(): ${v.detail}`);
+      else ok.push(`booking_import_autoassign = el de M30 (${v.detail})`);
+    }
+    return bad.length === 0 ? pass(ok.join(" · ")) : fail(list(bad));
+  });
+  await gate("pre.M33.bookingTriggers", "M33", "M33: Booking tiene exactamente el trigger de M30 (Booking_import_autoassign)", async () => {
+    const m30Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M30")!.name);
+    const want: readonly string[] = m30Pending ? [] : M33_BOOKING_TRIGGERS_BEFORE;
+    const r = await rows<{ n: string }>(
+      tx,
+      `SELECT tgname AS n FROM pg_trigger WHERE tgrelid = to_regclass('public."Booking"') AND NOT tgisinternal ORDER BY 1`
+    );
+    const got = r.map((x) => x.n);
+    return got.join("|") === [...want].sort().join("|")
+      ? pass(got.length ? `solo ${got.join(", ")}` : "ninguno (M30 crea el suyo en este mismo deploy)")
+      : fail(`Booking tiene [${got.join(", ") || "ninguno"}] (≠ [${want.join(", ") || "ninguno"}]): un trigger a mano o una migración a medias`);
+  });
+  // Lo que M33 da por sentado del esquema vivo: los destinos de las FK compuestas (únicos de EV2 M9), la función de las
+  // policies y el enum del medio de pago (BookingFee."paymentMethod"). Si falta algo, el deploy falla a mitad de la tx (P3009).
+  await gate("pre.M33.targets", "M33", "M33: Booking_id_tenantId_patientId_key, Practitioner_id_tenantId_key, app_current_tenant_id() y BookingPaymentMethod existen", async () => {
+    const r = await rows<{ n: string; ok: boolean }>(
+      tx,
+      `SELECT c.relname AS n, (i.indisunique AND i.indisvalid) AS ok FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      [...M33_FK_TARGETS]
+    );
+    const bad: string[] = M33_FK_TARGETS.filter((n) => !r.find((x) => x.n === n && x.ok)).map((n) => `${n} no existe o no es único y válido`);
+    const fn = await scalar(tx, `SELECT count(*) AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id'`);
+    if (fn !== 1) bad.push(`app_current_tenant_id(): ${fn} definiciones (se espera 1)`);
+    if ((await existingTypes(tx, ["BookingPaymentMethod"])).length !== 1) bad.push("el enum BookingPaymentMethod no existe");
+    return bad.length === 0 ? pass("los 2 destinos de FK compuesta, la función de las policies y el enum del medio de pago") : fail(list(bad));
+  });
+  // ACCESS EXCLUSIVE sobre Booking y después OnlineCharge hasta el COMMIT: una reserva del turnero en la pasarela (15 min + 10
+  // de margen) frena su webhook o hace caer el deploy por lock_timeout / deadlock (40P01). WARN: esperá.
+  await gate("pre.M33.liveHolds", "M33", "M33: reservas online pagándose ahora (turnero, últimos 25 min)", async () => {
+    const n = await scalar(
+      tx,
+      `SELECT count(*) AS n FROM "Booking" WHERE status = 'PENDING' AND "idempotencyKey" LIKE 'pub:%'
+          AND "createdAt" > (now() AT TIME ZONE 'UTC') - interval '25 minutes'`
+    );
+    return n === 0 ? pass("ninguna: buen momento para migrar") : warn(`${n} reservas online en la pasarela: esperá a que se resuelvan y repetí`);
+  });
+  await gate("pre.M33.f2Deferred", "M33", "M33 · 4B: turnos que el backfill marca «A cargo de la OS» desde el audit de 3A (informativo; va al --post)", async () => {
+    const n = await m33F2DeferredExpected(tx);
+    return pass(`${n} turnos «A cargo de la OS» por el audit de 3A · pasalo al --post: --f2-deferred=${n}`);
+  });
+  await gate("pre.M33.closedRows", "M33", "M33: turnos cerrados de antes (quedan con el rastro NULL: el «desde» de Reportes)", async () => {
+    const [r] = await rows<{ c: unknown; n: unknown }>(
+      tx,
+      `SELECT count(*) FILTER (WHERE status = 'CANCELLED') AS c, count(*) FILTER (WHERE status = 'NO_SHOW') AS n FROM "Booking"`
+    );
+    return pass(`${num(r?.c)} cancelados · ${num(r?.n)} ausentes (sin hora, fuente ni quién: «Se registran desde» el deploy)`);
+  });
+
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
   await c.check("pre.M22.reservedSlugs", "M22", "CF3: consultorios o alias cuyo slug pasa a estar reservado (tiene que dar 0)", async () => {
@@ -2670,7 +3148,10 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   // Tenant y Practitioner (FK de las tablas nuevas); M31 ACCESS EXCLUSIVE en Exercise y PatientExerciseShare (ADD COLUMN,
   // solo catálogo, + los únicos nuevos) y SHARE ROW EXCLUSIVE en Tenant (FK de ExerciseImage); M32 ACCESS EXCLUSIVE en
   // PatientFile, Session y PatientExerciseShare (ADD COLUMN, CHECK y los UPDATE de G1/G4), SHARE en Booking (índice) y SHARE
-  // ROW EXCLUSIVE en Tenant, Patient, Practitioner, ClinicalNote y TreatmentProgram (FKs); todo con lock_timeout 5 s.
+  // ROW EXCLUSIVE en Tenant, Patient, Practitioner, ClinicalNote y TreatmentProgram (FKs); M33 ACCESS SHARE en AuditEvent
+  // (el backfill 4B, ANTES de Booking), ACCESS EXCLUSIVE en Booking (ADD COLUMN solo catálogo + 3 CHECK + 2 índices + trigger +
+  // backfill) y DESPUÉS en OnlineCharge (feeId, CHECK, FKs e índices), y SHARE ROW EXCLUSIVE en Tenant y Practitioner (FKs de
+  // las 3 tablas nuevas); todo con lock_timeout 5 s.
   // Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de agenda y del turnero, Exercise en
   // cada carga de la biblioteca y del portal, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de
   // MP: una tx larga sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
@@ -2685,7 +3166,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28, M30, M31 y M32", async () => {
+  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28, M30, M31, M32 y M33", async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
@@ -2693,7 +3174,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
         WHERE c.relnamespace = 'public'::regnamespace
           AND c.relname IN ('Service','UserPreferences','OnlineCharge','Booking','Tenant','Patient','UserProfile','Exercise',
                             'TreatmentProgram','BookingPaymentPolicy','Practitioner','PatientExerciseShare',
-                            'PatientFile','Session','ClinicalNote')
+                            'PatientFile','Session','ClinicalNote','AuditEvent')
           AND l.pid <> pg_backend_pid()
           AND (NOT l.granted OR l.mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')
                OR now() - a.xact_start > interval '30 seconds')
@@ -2755,7 +3236,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? warn(`${ms.applied.size} aplicadas; la base tiene migraciones que el repo no conoce: ${list(ms.unknownInDb)}`)
       : pass(`${ms.applied.size} aplicadas = ${ms.repo.length} del repo («Database schema is up to date!»)`);
   });
-  await c.check("post.migrate.checksums", "base", "Checksum de M12..M32 en _prisma_migrations = sha256 del repo", async () => {
+  await c.check("post.migrate.checksums", "base", "Checksum de M12..M33 en _prisma_migrations = sha256 del repo", async () => {
     const bad: string[] = [];
     for (const m of TRACKED_MIGRATIONS) {
       const r = ms.db.find((x) => x.migration_name === m.name && x.finished_at && !x.rolled_back_at);
@@ -2781,10 +3262,11 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   });
 
   // md5 de las funciones de inalterabilidad (el valor de prod tiene que ser el del repo). Las de OnlineCharge nacieron en
-  // M18, CF5 las reemplazó (M26) y PP otra vez (M28, CREATE OR REPLACE): se agrupan en M28, que es de donde sale el md5
-  // esperado.
+  // M18, CF5 las reemplazó (M26) y PP otra vez (M28, CREATE OR REPLACE): la sincronía se agrupa en M28 y el guard en M33
+  // (BC3 lo reemplazó una vez más), que es de donde sale cada md5 esperado.
   for (const p of ["clinical_note_guard", "online_charge_guard", "online_charge_sync_booking", "saas_adjustment_guard"] as const) {
-    const group: MigKey = p === "clinical_note_guard" ? "M14" : p === "saas_adjustment_guard" ? "M16" : "M28";
+    const group: MigKey =
+      p === "clinical_note_guard" ? "M14" : p === "saas_adjustment_guard" ? "M16" : p === "online_charge_guard" ? "M33" : "M28";
     await c.check(`post.md5.${p}`, group, `md5 de ${p}()`, () => md5Check(tx, p));
   }
 
@@ -2867,9 +3349,9 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   // 24 de M18 + OnlineCharge_imputation_check de M26 (que corre en el mismo deploy o antes del --post; el de anulación
   // lo reemplaza con el mismo nombre, no suma) + los 2 de M28 sobre estas tablas (OnlineCharge_program_shape_check y
   // BookingPaymentPolicy_planPaymentMode_check).
-  await c.check("post.M18.checks", "M18", "M18: 24 CHECK en las tablas nuevas (+1 de M26, +2 de M28) + Booking_onlineDepositCents_check", () =>
+  await c.check("post.M18.checks", "M18", "M18: 24 CHECK en las tablas nuevas (+1 de M26, +2 de M28, +1 de M33) + Booking_onlineDepositCents_check", () =>
     allOf(
-      () => checkCount(tx, M18_TABLES, 27),
+      () => checkCount(tx, M18_TABLES, 28),
       () => constraintsByName(tx, ["Booking_onlineDepositCents_check"], "c")
     )
   );
@@ -3988,6 +4470,160 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   // Backfills, fila por fila (no solo conteos): ver `m32BackfillCheck`.
   await c.check("post.M32.backfill", "M32", "M32: backfills G1..G4 fila por fila (= R1/R4/R5/R7 del --pre) y PatientShare intacta", () =>
     m32BackfillCheck(tx)
+  );
+  // M33 (BC3 · cargos por ausencia + 4B): RUNBOOK «M33 en prod». Definiciones EXACTAS (como M24..M32), los dos triggers de
+  // Booking, el rastro de cierre coherente, el backfill 4B fila por fila y la seña sin tocar.
+  await c.check("post.M33.objects", "M33", "M33: PractitionerBookingPolicy, AbsenceFeeRule, BookingFee, las 10 columnas y las 3 funciones", () =>
+    present(tx, { tables: M33_TABLES, columns: M33_COLUMNS, procs: M33_PROCS })
+  );
+  await c.check("post.M33.columns", "M33", "M33: las 10 columnas de Booking / OnlineCharge (NULL, sin DEFAULT) y las de las 3 tablas", async () => {
+    const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+      tx,
+      `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
+              datetime_precision::int AS prec
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND ((table_name || '.' || column_name) = ANY($1::text[]) OR table_name = ANY($2::text[]))`,
+      [...M33_COLUMNS],
+      [...M33_TABLES]
+    );
+    const bad: string[] = [];
+    const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
+    for (const col of M33_COLUMNS) {
+      const x = r.find((y) => y.n === col);
+      if (shape(x) !== M33_COLUMN_SHAPE[col]) bad.push(`${col}: ${shape(x)} (≠ ${M33_COLUMN_SHAPE[col]})`);
+      if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${col}: precisión ${x.prec} (≠ 3)`);
+    }
+    for (const t of M33_TABLES) {
+      const want = M33_TABLE_COLUMN_SHAPE[t];
+      const got = r.filter((y) => y.n.startsWith(`${t}.`));
+      for (const [col, w] of Object.entries(want)) {
+        const x = got.find((y) => y.n === `${t}.${col}`);
+        if (shape(x) !== w) bad.push(`${t}.${col}: ${shape(x)} (≠ ${w})`);
+        if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${t}.${col}: precisión ${x.prec} (≠ 3)`);
+      }
+      if (got.length !== Object.keys(want).length) bad.push(`${t}: ${got.length} columnas (≠ ${Object.keys(want).length})`);
+    }
+    return bad.length === 0 ? pass("tipos, nulabilidad y DEFAULT como el SQL de M33") : fail(list(bad));
+  });
+  await c.check("post.M33.checks", "M33", `M33: ${M33_CHECKS.length} CHECK por nombre y con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M33_CHECKS, "c"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M33_CHECKS]
+        );
+        const bad = M33_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M33_CHECK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M33") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+      },
+      async () => {
+        // Ninguno de más en las 3 tablas nuevas (uno creado a mano con otro nombre no lo vería el chequeo por nombre).
+        const want = M33_CHECKS.filter((n) => M33_TABLES.some((t) => n.startsWith(`${t}_`))).length;
+        const v = await checkCount(tx, M33_TABLES, want);
+        return v.status === "PASS" ? pass(`las 3 tablas con sus ${want} CHECK y ninguno de más`) : v;
+      }
+    )
+  );
+  await c.check("post.M33.fks", "M33", `M33: ${M33_FKS.length} FK (las compuestas por consultorio y paciente) con su definición exacta`, () =>
+    allOf(
+      () => constraintsByName(tx, M33_FKS, "f"),
+      async () => {
+        const r = await rows<{ n: string; def: string }>(
+          tx,
+          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+            WHERE contype = 'f' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+          [...M33_FKS]
+        );
+        const bad = M33_FKS.filter((n) => r.find((x) => x.n === n)?.def !== M33_FK_DEFS[n]);
+        return bad.length === 0 ? pass("definiciones = las del SQL de M33") : fail(`definición distinta a la del repo: ${list(bad)}`);
+      }
+    )
+  );
+  await c.check("post.M33.indexes", "M33", `M33: los ${M33_INDEXES.length} índices válidos y exactos (${M33_UNIQUE_INDEXES.length} únicos, 9 parciales)`, async () => {
+    const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
+      tx,
+      `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisunique AS u
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+      [...M33_INDEXES]
+    );
+    const missing = M33_INDEXES.filter((n) => !r.find((x) => x.n === n && x.v));
+    if (missing.length) return fail(`faltan o quedaron inválidos (indisvalid = false): ${list(missing)}`);
+    const badDef = M33_INDEXES.filter((n) => r.find((x) => x.n === n)?.def !== M33_INDEX_DEFS[n]);
+    if (badDef.length) return fail(`con otra definición: ${list(badDef)}`);
+    const notUnique = M33_UNIQUE_INDEXES.filter((n) => !r.find((x) => x.n === n)?.u);
+    if (notUnique.length) return fail(`no son únicos: ${list(notUnique)}`);
+    const extra = await rows<{ n: string }>(
+      tx,
+      `SELECT indexname AS n FROM pg_indexes WHERE schemaname = 'public' AND tablename = ANY($1::text[]) AND indexname <> ALL($2::text[])`,
+      [...M33_TABLES],
+      [...M33_INDEXES]
+    );
+    if (extra.length) return fail(`índices de más en las tablas nuevas: ${list(extra.map((x) => x.n))}`);
+    const partial = M33_INDEXES.filter((n) => M33_INDEX_DEFS[n].includes(" WHERE ")).length;
+    return pass(`${M33_INDEXES.length} índices válidos y exactos; ${M33_UNIQUE_INDEXES.length} únicos; ${partial} parciales (drift aceptado)`);
+  });
+  await c.check("post.M33.triggers", "M33", "M33: Booking_close_stamp (con WHEN), AbsenceFeeRule_guard / _no_truncate y BookingFee_guard / _no_truncate exactos y habilitados", async () => {
+    const r = await rows<{ n: string; def: string }>(
+      tx,
+      `SELECT tgname AS n, pg_get_triggerdef(oid) AS def FROM pg_trigger
+        WHERE tgrelid IN (to_regclass('public."Booking"'), to_regclass('public."AbsenceFeeRule"'), to_regclass('public."BookingFee"'))
+          AND NOT tgisinternal AND tgenabled <> 'D' AND tgname = ANY($1::text[])`,
+      [...M33_TRIGGERS]
+    );
+    const bad = M33_TRIGGERS.filter((n) => r.find((x) => x.n === n)?.def !== M33_TRIGGER_DEFS[n]);
+    return bad.length === 0 ? pass(M33_TRIGGERS.join(", ")) : fail(`faltan, deshabilitados o distintos: ${list(bad)}`);
+  });
+  // §G-2: los dos triggers de Booking (BEFORE del rastro, AFTER de la auto-asignación) no comparten columnas; ZA los revisa
+  // juntos y el post exige EXACTAMENTE esos dos (el opcional H-1 sumaría un tercero) y el WHEN del de M33.
+  await c.check("post.M33.bookingTriggers", "M33", "M33: Booking tiene exactamente Booking_close_stamp y Booking_import_autoassign; el de M33 con WHEN", () =>
+    allOf(
+      () => triggers(tx, "Booking", M33_BOOKING_TRIGGERS_AFTER),
+      async () => {
+        const r = await rows<{ def: string }>(
+          tx,
+          `SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = to_regclass('public."Booking"') AND tgname = 'Booking_close_stamp'`
+        );
+        return / FOR EACH ROW WHEN \(/.test(r[0]?.def ?? "")
+          ? pass("Booking_close_stamp BEFORE UPDATE OF status + rastro, con WHEN (el resync del webhook no lo dispara)")
+          : fail("Booking_close_stamp sin WHEN: dispararía en cada UPDATE de esas columnas");
+      }
+    )
+  );
+  await c.check("post.M33.functions", "M33", "M33: md5 de las 3 funciones nuevas y de online_charge_guard reemplazada; INVOKER con search_path fijo", () =>
+    allOf(
+      ...[...M33_PROCS, "online_charge_guard" as const].map((p) => () => md5Check(tx, p)),
+      () => invokerWithSearchPath(tx, [...M33_PROCS, "online_charge_guard"])
+    )
+  );
+  await c.check("post.M33.rls", "M33", "M33: las 3 tablas nuevas con RLS ENABLE + FORCE y la policy de tenant", () =>
+    rlsAndPolicies(tx, {
+      PractitionerBookingPolicy: ["PractitionerBookingPolicy_tenant_isolation:ALL"],
+      AbsenceFeeRule: ["AbsenceFeeRule_tenant_isolation:ALL"],
+      BookingFee: ["BookingFee_tenant_isolation:ALL"],
+    })
+  );
+  // El trigger y el CHECK lo garantizan; esto confirma que nadie lo creó NOT VALID ni lo deshabilitó antes de escribir.
+  await c.check("post.M33.closeTrail", "M33", "M33: turnos con rastro de cierre que no corresponde a su estado (tiene que dar 0)", async () => {
+    const r = await rows<{ id: string }>(
+      tx,
+      `SELECT id FROM "Booking"
+        WHERE ("status" <> 'CANCELLED' AND ("cancelledAt" IS NOT NULL OR "cancelSource" IS NOT NULL))
+           OR ("status" <> 'NO_SHOW' AND "noShowAt" IS NOT NULL)
+        ORDER BY id LIMIT 11`
+    );
+    return r.length === 0
+      ? pass("0")
+      : fail(`${r.length > 10 ? "más de 10" : r.length} turnos (ids: ${list(r.slice(0, 10).map((x) => x.id), 10)})`);
+  });
+  await c.check("post.M33.f2Backfill", "M33", "M33 · 4B: cada turno «A cargo de la OS» sale del audit de 3A (y el total = el del --pre)", () =>
+    m33F2BackfillCheck(tx, { f2Deferred: o.f2Deferred ?? null })
+  );
+  // Reemplazar el guard no tocó la seña: la fórmula de M28 sigue dando onlineDepositCents en todos los turnos.
+  await c.check("post.M33.depositDrift", "M33", "M33: onlineDepositCents = booking_online_deposit_total() en todos los turnos (tiene que dar 0)", () =>
+    depositDriftCheck(tx, "M28")
   );
 }
 

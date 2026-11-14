@@ -370,6 +370,8 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       imputedByUserId: "text YES",
       // PP M28: pago del plan (lo prueba tests/integration/pp-mig2.test.ts).
       programId: "text YES",
+      // BC3 M33: pago de un cargo por ausencia (lo prueba tests/integration/aus-mig.test.ts).
+      feeId: "text YES",
     });
     expect(await columns(db, "Booking", ["onlineDepositCents"])).toEqual({ onlineDepositCents: "int4 NO 0" });
     const [chk] = await db.$queryRaw<{ def: string }[]>`
@@ -416,6 +418,8 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       "MpCredential_purgeAfter_idx",
       "OnlineCharge_bookingId_live_link_key",
       "OnlineCharge_bookingId_turnero_key",
+      "OnlineCharge_feeId_idx", // BC3 M33
+      "OnlineCharge_feeId_live_link_key", // BC3 M33
       "OnlineCharge_imputedBookingId_idx", // CF5 M26
       "OnlineCharge_programId_idx", // PP M28
       "OnlineCharge_programId_live_link_key", // PP M28
@@ -428,6 +432,8 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       MpCredential_purgeAfter_idx: `("purgeAfter") WHERE ("purgeAfter" IS NOT NULL)`,
       OnlineCharge_bookingId_live_link_key: `("bookingId") WHERE ((origin = 'LINK'::"OnlineChargeOrigin") AND ("bookingId" IS NOT NULL) AND (status = ANY (ARRAY['ACTIVE'::"OnlineChargeStatus", 'AUTHORIZED'::"OnlineChargeStatus"])))`,
       OnlineCharge_bookingId_turnero_key: `("bookingId") WHERE (origin = 'TURNERO'::"OnlineChargeOrigin")`,
+      OnlineCharge_feeId_idx: `("feeId") WHERE ("feeId" IS NOT NULL)`, // BC3 M33
+      OnlineCharge_feeId_live_link_key: `("feeId") WHERE (("feeId" IS NOT NULL) AND (status = ANY (ARRAY['ACTIVE'::"OnlineChargeStatus", 'AUTHORIZED'::"OnlineChargeStatus"])))`, // BC3 M33
       OnlineCharge_imputedBookingId_idx: `("imputedBookingId") WHERE ("imputedBookingId" IS NOT NULL)`, // CF5 M26
       OnlineCharge_programId_idx: `("programId") WHERE ("programId" IS NOT NULL)`, // PP M28
       OnlineCharge_programId_live_link_key: `("programId") WHERE (("programId" IS NOT NULL) AND (status = ANY (ARRAY['ACTIVE'::"OnlineChargeStatus", 'AUTHORIZED'::"OnlineChargeStatus"])))`, // PP M28
@@ -462,6 +468,9 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       OnlineCharge_account_tenant_fkey: `FOREIGN KEY ("mpAccountId", "tenantId") REFERENCES "MpAccount"(id, "tenantId") ON DELETE RESTRICT`,
       OnlineCharge_bookingId_fkey: `FOREIGN KEY ("bookingId") REFERENCES "Booking"(id) ON DELETE RESTRICT`,
       OnlineCharge_booking_tenant_patient_fkey: `FOREIGN KEY ("bookingId", "tenantId", "patientId") REFERENCES "Booking"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
+      // BC3 M33: el pago de un cargo por ausencia (simple + compuesta con tenant y paciente).
+      OnlineCharge_feeId_fkey: `FOREIGN KEY ("feeId") REFERENCES "BookingFee"(id) ON DELETE RESTRICT`,
+      OnlineCharge_fee_tenant_patient_fkey: `FOREIGN KEY ("feeId", "tenantId", "patientId") REFERENCES "BookingFee"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
       // CF5 M26: el par de FKs de la imputación (simple + compuesta con tenant y paciente).
       OnlineCharge_imputedBookingId_fkey: `FOREIGN KEY ("imputedBookingId") REFERENCES "Booking"(id) ON DELETE RESTRICT`,
       OnlineCharge_imputed_booking_tenant_patient_fkey: `FOREIGN KEY ("imputedBookingId", "tenantId", "patientId") REFERENCES "Booking"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
@@ -497,6 +506,7 @@ describe.skipIf(!RUN)("M18 turnero_cobros_mp · objetos", () => {
       "OnlineCharge_cancel_check",
       "OnlineCharge_concept_check",
       "OnlineCharge_expires_check",
+      "OnlineCharge_fee_shape_check", // BC3 M33
       "OnlineCharge_idempotencyKey_check",
       "OnlineCharge_imputation_check", // CF5 M26
       "OnlineCharge_mpStatus_check",

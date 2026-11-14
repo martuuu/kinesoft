@@ -8,15 +8,18 @@
  *   1. `--pre`  → backup (`db:prod:backup`) → `db:prod:deploy`. M12..M24 ya están en prod (M22..M24 desde el push de
  *      CF3 del 05-nov) y las pendientes son M25 `cf4_version_servicios_avisos` (CF4, 09-nov), M26
  *      `cf5_cobros_imputacion` (CF5, 10-nov), M27 `pp_portal_paciente` y M28 `pp_cobro_plan` (PP, 11-nov) y M30
- *      `bc_import_pacientes` (BC1, 12-nov; M29 reservada), M31 `bc_ejercicios` (F1, 13-nov) y M32 `bc_hc_por_registro`
- *      (BC2, 14-nov: HC por registro; con el MENSAJE A TMP entre el `--pre` y el backup, con los números de R2);
- *      MIGRACIONES-RUNBOOK «M25 en prod» … «M32 en prod». La que ya
+ *      `bc_import_pacientes` (BC1, 12-nov; M29 reservada), M31 `bc_ejercicios` (F1, 13-nov), M32 `bc_hc_por_registro`
+ *      (BC2, 14-nov: HC por registro; con el MENSAJE A TMP entre el `--pre` y el backup, con los números de R2) y M33
+ *      `bc_cargos_ausencia` (BC3, 15-nov: cargos por ausencia + 4B; fuera del horario del turnero, con `pre.M33.liveHolds`
+ *      = 0, anotando `pre.M33.f2Deferred` para el `--post`); MIGRACIONES-RUNBOOK «M25 en prod» … «M33 en prod». La que ya
  *      se aplicó con un push anterior sale «ya aplicada» y sus prechecks SKIP; las que siguen pendientes van juntas, en
- *      orden (M25 → M26 → M27 → M28 → M30 → M31 → M32).
+ *      orden (M25 → M26 → M27 → M28 → M30 → M31 → M32 → M33).
  *   2. `--post` → push. `--booking-relfilenode=<el que imprimió el --pre>` es opcional: ni M25, ni M26, ni M27, ni M28,
- *      ni M30, ni M31, ni M32 reescriben "Booking" (M26 y M28 le agregan FKs entrantes; M27, 2 columnas NULL sin DEFAULT;
- *      M30, un trigger; M32, un índice parcial). El `--post` de M32 va INMEDIATAMENTE después del deploy:
- *      `post.M32.backfill` compara fila por fila lo que existía al aplicar M32.
+ *      ni M30, ni M31, ni M32, ni M33 reescriben "Booking" (M26 y M28 le agregan FKs entrantes; M27, 2 columnas NULL sin
+ *      DEFAULT; M30, un trigger; M32, un índice parcial; M33, 9 columnas NULL sin DEFAULT, 3 CHECK, 2 parciales y el segundo
+ *      trigger). `--f2-deferred=<el pre.M33.f2Deferred del --pre>` es opcional: `post.M33.f2Backfill` compara el total del
+ *      backfill 4B (sin él, solo verifica que cada marca salga del audit). El `--post` de M32/M33 va INMEDIATAMENTE después
+ *      del deploy: `post.M32.backfill` y `post.M33.f2Backfill` comparan contra lo que existía al aplicar cada una.
  *   3. `--roles` (CF4 OPS, plan §31.6): solo los roles de base (`kinesoft_app` / `kinesoft_service`: atributos, GRANTs
  *      sobre todas las tablas y secuencias, default privileges, RLS en las tablas con tenantId, `max_connections`).
  *      Antes y después de `prisma/roles.supabase.sql` (DEPLOYMENT §1); no mira migraciones.
@@ -33,7 +36,7 @@
  * Uso:
  *   npm run db:prod:precheck -- --pre                      (= dotenv -e .env.prod.local -- tsx scripts/prod-precheck.ts)
  *   KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre
- *   KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --post [--booking-relfilenode=<n>]
+ *   KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --post [--booking-relfilenode=<n>] [--f2-deferred=<n>]
  *   KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --roles
  * Local (Docker :5433, para ensayar):
  *   npx dotenv -e .env.local -- npx tsx scripts/prod-precheck.ts --post   (o --roles)
@@ -74,6 +77,12 @@ async function main(): Promise<number> {
     console.error(`[${NAME}] --booking-relfilenode tiene que ser un entero positivo (el que imprimió el --pre).`);
     return 1;
   }
+  const f2Arg = arg("f2-deferred");
+  const f2Deferred = f2Arg !== undefined ? Number(f2Arg) : null;
+  if (f2Arg !== undefined && !(Number.isInteger(f2Deferred) && (f2Deferred ?? -1) >= 0)) {
+    console.error(`[${NAME}] --f2-deferred tiene que ser un entero ≥ 0 (el pre.M33.f2Deferred que imprimió el --pre).`);
+    return 1;
+  }
 
   const envName = process.env.DIRECT_URL ? "DIRECT_URL" : "DATABASE_URL";
   const url = process.env[envName];
@@ -91,6 +100,7 @@ async function main(): Promise<number> {
       migrationsDir: path.join(process.cwd(), "prisma", "migrations"),
       pgDumpVersion: pgDump,
       bookingRelfilenode,
+      f2Deferred,
     });
     console.log(formatPrecheckTable(r));
     return r.failed ? 1 : 0;

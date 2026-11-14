@@ -51,10 +51,17 @@
     `dev-bloque-c` (14-nov: M32 commiteada en `192146c`, W1..W3 commiteadas, Z sin commit al cierre, gate ZG ✅, sin
     push).** Deploy de M32, `--post` y push del código de BC2 van **en la misma ventana** (HCR-MIG-H5): como el push es
     el del final del Bloque C, M32 se aplica esa misma noche, no antes. Paso a paso en «M32 en prod».
+  - **M33** `20261115120000_bc_cargos_ausencia` (Bloque C, BC3 «cargos por ausencia» + 4B de F2, ADR-048, rama
+    `dev-bloque-c`: rastro de cierre en `Booking` con el trigger `Booking_close_stamp` —el SEGUNDO de Booking—, marca 4B
+    «A cargo de la OS», `PractitionerBookingPolicy`, `AbsenceFeeRule` versionada, `BookingFee` —nunca se borra—,
+    `OnlineCharge."feeId"` y `online_charge_guard` = cuerpo de M28 + feeId; **con el backfill 4B** desde el audit de 3A).
+    Aditiva. Va **después de M32**, en el mismo `db:prod:deploy` que las que sigan pendientes, **fuera del horario del
+    turnero** (ACCESS EXCLUSIVE sobre Booking y OnlineCharge) y con `pre.M33.liveHolds` = 0. **W0 de BC3 (14-nov, AUS-MIG):
+    aplicada solo en el Docker local, sin commit ni push.** Paso a paso en «M33 en prod».
   **M29** queda reservada (reintegro parcial del plan, P1) y el Bloque C arranca en M30. Numeración del Bloque C
   (13-nov): **M30** Importar (BC1) · **M31** `bc_ejercicios` (F1) · **M32** HC por registro (BC2) · **M33** cargos por
   ausencia (BC3) · **M34+** Archivados (BC4). Cadena: **M25 → M26 → M27 →
-  M28 → M30 → M31 → M32**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
+  M28 → M30 → M31 → M32 → M33**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
   en el mismo `db:prod:deploy`.
   **PP cerrado en develop (12-nov, `9128c60`..`449cf95`; M27 y M28 commiteadas, sin push).**
   **Paso 0, ANTES del push (decisión de Martin, 12-nov): Node 22.** Vercel › Project Settings › General › Node.js
@@ -148,6 +155,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261112120000_bc_import_pacientes` (**M30**) | IMP-MIG (BC1, ola W0, sola) | **commiteada en `20938e4` (rama `dev-bloque-c`, sin push) y aplicada solo en el Docker local; re-verificada objeto por objeto en el gate ZG de BC1 (13-nov)**. sha256 de `migration.sql` = `6f7b849b1bac16eaadc7943490298149f815e30950dae85bf95113f76a533210` (SQL literal de `wip-20/bc-design-imp.md` §A con nombres explícitos de PK/FK y el `createdAt` del audit en UTC). Una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (los 3 DEFAULT constantes de `Patient` con `atthasmissing = t`). Objetos: tablas `PatientImportBatch` (único PARCIAL `_open_key`: un lote DRAFT/COMMITTING/UNDOING por consultorio) y `PatientImportRow` (staging con PHI en reposo), las dos con RLS ENABLE + FORCE + policy de tenant; en `Patient` `sex`, `otherPhones` / `otherEmails` (TEXT[] ≤ 5), `importBatchId` (FK compuesta RESTRICT), `externalSource` / `externalId`, `autoAssignOnFirstBooking`, `archivedReason`; 12 CHECK, 4 FK (3 compuestas), el único de EXPRESIÓN + parcial `Patient_tenantId_documentIdNorm_key` (`patient_dni_norm`, solo vivos), parciales `Patient_tenantId_external_key` (único, con archivados), `_importBatchId_idx`, `_missingDni_idx`, índices comunes `_email_idx` / `_phone_idx`; **DROP de `Patient_tenantId_email_key` y `_phone_key`** (decisión 3 de Martin, excepción aprobada); `patient_dni_norm()` (IMMUTABLE, md5 `9fbb7726e3a6f9a86d859db9d3aaeea6`), `patient_import_guard()` (`e6d7046cff01d93755eca003b95a46c6`) y `booking_import_autoassign()` (`bd59bfc8a42c1d0fbb6dc305f36e048f`), INVOKER con `search_path` fijo, con los triggers `Patient_import_guard` y `Booking_import_autoassign`. Drift aceptado: el de expresión, los parciales, CHECKs, funciones y triggers, ENABLE/FORCE y las 2 policies (`migrate diff` no propone nada por M30). Verificada objeto por objeto (catálogo con psql + `tests/integration/imp-mig.test.ts` `[IMP-MIG1..12]`, 3 roles; `--post` del precheck en verde, `[IMP-MIG12]`); `migrate status` al día (57); `guard:isolation` con las 2 tablas en la categoría por defecto. Orden: «M30 en prod» |
 | `20261113120000_bc_ejercicios` (**M31**) | EJ-MIG (F1, ola W0, sola) | **aplicada solo en el Docker local (13-nov), commiteada en `6378c44` (rama `dev-bloque-c`), sin push**. sha256 de `migration.sql` = `36b002291205aaeed98adc36729acd88446576cdde8511ff760a84e32a5fe8c0` (SQL literal de `wip-20/bc-design-f1.md` §B con cabecera). Una tx, `lock_timeout` 5 s, sin backfill, sin enums, no reescribe ninguna tabla (`Exercise.updatedAt` DEFAULT CURRENT_TIMESTAMP con `atthasmissing = t`). Objetos: tabla `ExerciseImage` (imágenes 4:5 de ejercicios PROPIOS; RLS ENABLE + FORCE + `ExerciseImage_tenant_isolation`; FK compuesta `ExerciseImage_exercise_tenant_fkey` → `Exercise(id, tenantId)` CASCADE; 6 CHECK: posición 0..9, JPEG/PNG, 320..4096 px, ≤ 2 MiB, epígrafe, prefijo de la clave de Storage; único **DIFERIBLE** `ExerciseImage_exercise_position_key`); en `Exercise` `updatedAt`, `defaultWeightGrams`, `defaultRestSeconds` (CHECK `Exercise_f1_defaults_check`) y el único `Exercise_id_tenantId_key`; en `PatientExerciseShare` `weightGrams`, `restSeconds`, `publicCode` (base58 de 12, único `PatientExerciseShare_publicCode_key`) y `publicCodeIssuedAt` (CHECK `_f1_prescription_check` y `_public_code_check`). El guard de M27 no se toca (no lista columnas). Drift aceptado: el único diferible (lo único que `migrate diff` propone borrar por M31), los CHECK, ENABLE/FORCE y la policy. Verificada objeto por objeto (catálogo con psql + `tests/integration/ej-m31.test.ts` `[EJ-MIG1..10]`, 3 roles; `--post` del precheck en verde); `migrate status` al día (58); `guard:isolation` con `ExerciseImage` en la categoría por defecto. Orden: «M31 en prod» |
 | `20261114120000_bc_hc_por_registro` (**M32**) | HCR-MIG (BC2, ola W0, sola) | **aplicada solo en el Docker local (13-nov), commiteada en `192146c`, sin push**; re-verificada objeto por objeto en el gate ZG (14-nov: `migrate deploy` sin pendientes, 59). sha256 de `migration.sql` = `5614da9c2afdf70b28a94d9a5c4c47c885e558120dccc5228134b822819f3cc3` (SQL literal de `wip-20/bc-design-hcr.md` §B, con cabecera). Una tx, `lock_timeout` 5 s, sin enums, sin GRANT, sin DROP, sin SET NOT NULL; no reescribe ninguna tabla (columnas nuevas NULL sin DEFAULT). Objetos: tablas `ClinicalAccessGrant` (4 CHECK, 8 FK RESTRICT compuestas por consultorio y paciente, 5 únicos parciales de vivos + el parcial del resolver, trigger `ClinicalAccessGrant_guard` + `_no_truncate`) y `PatientClinicalSummary` (2 CHECK, 3 FK, único por autor), ambas con RLS ENABLE + FORCE + policy de tenant; `PatientFile.authorPractitionerId` (FK compuesta) + único `(id, tenantId, patientId)`; 6 columnas de `Session` (2 CHECK, 2 FK, trigger `Session_clinical_guard`, índice + parcial `Session_hcr_pending_idx`); `Booking_hcr_mine_idx` (parcial); `PatientExerciseShare_revoked_no_code_check` (F1). Backfills sobre los datos del Docker = lo que dijo el `--pre`: 0 grants (R1), 1 resumen (R5), 0 archivos con autor (R4), 17 sesiones con autor y 0 confirmadas por el backfill (R7). Drift aceptado: lo único que `migrate diff` propone por M32 es borrar la FK `ClinicalAccessGrant_program_patient_fkey`. Verificada objeto por objeto (catálogo con psql + `tests/integration/hcr-mig.test.ts` `[HCR-MIG1..15]`, 3 roles; `--post` del precheck en verde con `post.M32.backfill` fila por fila); `migrate status` al día (59); `guard:isolation` con las 2 tablas en la categoría por defecto (sin cambios en el guard). Orden: «M32 en prod» |
+| `20261115120000_bc_cargos_ausencia` (**M33**) | AUS-MIG (BC3, ola W0, sola) | **aplicada solo en el Docker local (14-nov), sin commit ni push**. sha256 de `migration.sql` = `34f364650b8b0d7c37b7247968ad11a104e4429317e003d7cd04e557b6890eb1` (SQL literal de `wip-20/bc-design-aus.md` §B, con una línea de verificación en la cabecera). Una tx, `lock_timeout` 5 s, sin enums, sin GRANT, sin DROP, sin SET NOT NULL; no reescribe ninguna tabla (columnas nuevas NULL sin DEFAULT). md5 de `online_charge_guard` medido en el Docker ANTES de aplicar = `ddcd83cd…` (M28); después `f2e37369…`. Objetos: 9 columnas de `Booking` (rastro de cierre + 4B) con 3 CHECK, 2 parciales y el trigger `Booking_close_stamp` (BEFORE, con WHEN; `Booking` queda con exactamente 2 triggers); `PractitionerBookingPolicy`, `AbsenceFeeRule` y `BookingFee` (RLS ENABLE + FORCE + policy de tenant, FKs compuestas, únicos parciales, guards que no dejan borrar); `OnlineCharge."feeId"` (CHECK de forma, FK simple + compuesta, 2 parciales) y `online_charge_guard` = cuerpo de M28 + feeId. Backfill 4B sobre los datos del Docker = lo que dijo el `--pre`: 0 (no hay audit de 3A en el Docker; [AUS-MIG10] lo prueba con una fila por rama). Drift aceptado: lo único que `migrate diff` propone por M33 es borrar las 2 FKs compuestas. Verificada objeto por objeto (catálogo con psql + `tests/integration/aus-mig.test.ts` `[AUS-MIG1..14]`, 3 roles; `--post` del precheck en verde); `migrate status` al día (60); `guard:isolation` con las 3 tablas en la categoría por defecto. Orden: «M33 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -2088,6 +2096,140 @@ nuevo (no cambió nada).
    CHECK, los índices y las 2 funciones: **pierde los permisos y los resúmenes por autor**; no se hace sin backup y sin
    decisión de Martin.
 
+**M33 en prod (AUS-MIG, BC3 · cargos por ausencia + 4B de F2, 14-nov; ADR-048).** ⚠️ **Migración nueva**
+(`20261115120000_bc_cargos_ausencia`, sola en su ola W0; rama `dev-bloque-c`). **Aditiva, con un backfill chico (4B).**
+Compatible con el código de prod previo: nadie lee lo nuevo, las columnas nacen NULL y el trigger del rastro le estampa
+`cancelSource = 'UNKNOWN'` a lo que cancele el código viejo (el CHECK queda satisfecho): **el rollback de código es seguro**.
+**Va después de M32** (lo frena `pre.M33.lastMigration` si no), **fuera del horario del turnero** (ACCESS EXCLUSIVE sobre
+`Booking` y después sobre `OnlineCharge` hasta el COMMIT) y con **`pre.M33.liveHolds` = 0**. Si M25..M32 ya están en prod,
+va sola en su `db:prod:deploy`; si no, al final del mismo («… → M32 → M33»). Diseño: `wip-20/bc-design-aus.md` §B + contratos
+C-AUS1..10 y C-4B. Objetos:
+- **Rastro de cierre en `Booking`** (`cancelledAt`, `cancelledByUserId`, `cancelSource`, `noShowAt`, `noShowByUserId`): la
+  HORA la pone la base (trigger **`Booking_close_stamp`**, BEFORE UPDATE OF `status` + las 5 columnas, **con WHEN**;
+  `booking_close_stamp()` con `clock_timestamp()`), la fuente y quién los pone cada camino en el MISMO UPDATE (sin fuente →
+  `UNKNOWN`). Sin transición de estado el rastro no se mueve (el trigger restaura lo de antes, también a mano); reactivar lo
+  limpia. CHECK `Booking_close_trail_check` (fuentes STAFF | PATIENT_PORTAL | PATIENT_LINK | BLOCK | PLAN | ARCHIVE |
+  HOLD_LAPSED | UNKNOWN). Es el **SEGUNDO trigger de `Booking`** (el otro es `Booking_import_autoassign` de M30, AFTER … OF
+  `"patientId"`: no comparten columnas; el resync de la seña del webhook no toca `status`, así que no dispara el nuevo).
+  **Sin backfill:** los cerrados de antes quedan con el rastro NULL (Reportes: «Se registran desde <fecha>»).
+- **4B de F2 en `Booking`** (`copagoInsurerAt`, `copagoInsurerById`, `copagoInsurerCents`, `insurerPaidCents`): marca «A cargo
+  de la OS», el copago que tomó la OS y lo que pagó de verdad al confirmar (NULL = el arancel, como hoy). 2 CHECK. **Backfill**
+  desde el audit de 3A (el último `booking.copago.insurer_defer` sin un `insurer_undefer` posterior, con `copagoCents = 0`,
+  paciente y sin `insurerPaidAt`), calculado en una tabla temporal ANTES de tomar `Booking`, sin mover `updatedAt`. Con
+  `SET LOCAL row_security = off` (molde M5/plans_booking_link): un rol sin BYPASSRLS falla fuerte en vez de marcar 0 en silencio.
+- **`PractitionerBookingPolicy`** (por tenant, ENABLE + FORCE + policy): plazos para cancelar / reprogramar y seña POR
+  PROFESIONAL; NULL = hereda (los plazos de `Tenant`; la seña de `BookingPaymentPolicy` EN BLOQUE). 2 CHECK (topes de M27 y
+  seña «todo o nada»), FK compuesta al profesional del consultorio.
+- **`AbsenceFeeRule`** (por tenant, ENABLE + FORCE + policy): la multa versionada, una vigente por consultorio y una por
+  profesional (únicos PARCIALES). Trigger `AbsenceFeeRule_guard` + `_no_truncate` (`absence_fee_rule_guard()`): **solo se
+  cierra, nunca se borra** (también al owner). **Nace apagada: sin fila no hay multa.**
+- **`BookingFee`** (por tenant, ENABLE + FORCE + policy): el cargo. Un vivo por turno (único PARCIAL), FK compuesta al
+  `Booking` del MISMO paciente, monto/regla/seña aplicada inmutables, transiciones válidas en la base y **nunca se borra**
+  (`booking_fee_guard()` + `BookingFee_guard` / `_no_truncate`); el turno tiene que estar cerrado con el motivo del cargo, no
+  ser de plan y ser del profesional del cargo; perdonar conserva el rastro del cobro y perdonar un pendiente no inventa uno.
+- **`OnlineCharge."feeId"`**: el link de pago de un cargo (LINK + FREE + sin turno, sin plan, **nunca imputable**: CHECK
+  `OnlineCharge_fee_shape_check`), FK simple + compuesta al cargo del mismo paciente, un link vivo por cargo (único PARCIAL).
+  **`online_charge_guard()` reemplazada** con el cuerpo de M28 LITERAL + `"feeId"` (identidad, validación del cargo al INSERT y
+  «fee-applied»: lo pagado de antemano que consume un cargo vivo no se imputa a otro turno).
+Drift aceptado (si `migrate dev` / `migrate diff` los propone borrar, no se acepta): las FKs compuestas
+`BookingFee_booking_tenant_patient_fkey` y `OnlineCharge_fee_tenant_patient_fkey` (es lo único que `migrate diff
+--from-schema-datasource … --to-schema-datamodel` propone por M33), los 9 parciales, los 15 CHECK, las 4 funciones, los 5
+triggers, ENABLE/FORCE y las 3 policies. sha256 de `migration.sql` =
+`34f364650b8b0d7c37b7247968ad11a104e4429317e003d7cd04e557b6890eb1`. md5 (Docker, 14-nov): `online_charge_guard`
+`f2e373694617d993bb31824a7f1f3b72` (antes: M28 `ddcd83cd52ae33d928347750557def83`), `booking_close_stamp`
+`d34729a1caa0a9724db55301506bf964`, `absence_fee_rule_guard` `1637e057e0470a9fb264f0f61b78a325`, `booking_fee_guard`
+`4ef2180ff59f57986472f690dd2090a9`.
+**Locks (todos hasta el COMMIT, en este orden):** (0) ACCESS SHARE sobre `AuditEvent` (la tabla temporal del backfill, ANTES
+de Booking: no se lee el audit con Booking bloqueado) → (1) **ACCESS EXCLUSIVE sobre `Booking`** (ADD COLUMN solo catálogo,
+UN recorrido para los 3 CHECK, 2 índices parciales, el trigger y el backfill de pocas filas) → (2) SHARE ROW EXCLUSIVE sobre
+`Tenant` y `Practitioner` (FKs de las 3 tablas nuevas) → (3) **ACCESS EXCLUSIVE sobre `OnlineCharge`** (DESPUÉS de Booking: el
+orden del webhook, Booking FOR UPDATE → OnlineCharge). Mientras corre (segundos con el volumen de TMP) no se pueden crear,
+mover ni cerrar turnos, ni procesar un webhook de MP: **fuera del horario del turnero**, sin reservas pagándose
+(`pre.M33.liveHolds` = 0) y con `pre.activity.locks` / `pre.activity.longTx` limpios (miran además `AuditEvent`).
+**Si cae por `lock_timeout` (`55P03`) o por deadlock (`40P01`):** no existe un orden sin ciclos con todos los caminos (el cron
+que anula cobros dispara el resync de `Booking` al revés), así que un 40P01 se trata igual que un 55P03: la tx vuelve atrás
+ENTERA (no queda nada a medias: ni columnas, ni tablas, ni el trigger, ni el backfill) y Prisma la deja como fallida (P3009).
+Entonces: `npm run db:prod:precheck -- --pre` otra vez (mirá `pre.activity.locks` / `pre.activity.longTx` / `pre.M33.liveHolds`:
+quién tenía el lock) → `migrate resolve --rolled-back 20261115120000_bc_cargos_ausencia` (§2.4) → reintentar
+`db:prod:deploy` en un horario sin uso y sin reservas pagándose. Sin backup nuevo (no cambió nada).
+**Orden, sin saltear:** `db:prod:precheck -- --pre` → `db:prod:backup` → `db:prod:deploy` (fuera del horario del turnero) →
+`db:prod:precheck -- --post --f2-deferred=<n>` (inmediatamente) → push del código de BC3 → **mensaje a TMP** → cada
+profesional configura plazo, seña y multa (o hereda). Con `KINESOFT_CONFIRM_PROD=<ref>` delante de los dos precheck y el
+`pg_dump` ≥ 17 en el PATH.
+1. **Precheck** (`--pre`, solo lectura). Gates (FAIL frena): `pre.state.M33` PASS «pendiente»; `pre.M33.absent` PASS;
+   `pre.M33.lastMigration` PASS («última = 20261114120000_bc_hc_por_registro», o la anterior a la primera pendiente);
+   **`pre.M33.md5`** PASS (`online_charge_guard` = `ddcd83cd52ae33d928347750557def83` de M28 —o el de M26 / M18 si van en el
+   mismo deploy— y `booking_import_autoassign` = `bd59bfc8a42c1d0fbb6dc305f36e048f` de M30: M33 copia el cuerpo de M28 literal
+   y un parche a mano se perdería); **`pre.M33.bookingTriggers`** PASS (`Booking` tiene SOLO `Booking_import_autoassign`);
+   `pre.M33.targets` PASS (`Booking_id_tenantId_patientId_key`, `Practitioner_id_tenantId_key`, `app_current_tenant_id()` y el
+   enum `BookingPaymentMethod`); **`pre.M33.liveHolds`** PASS («ninguna»; WARN = esperá y repetí). Informativos (PASS con el
+   número: **anotalos**): **`pre.M33.f2Deferred`** (turnos que el backfill marca «A cargo de la OS»; va al `--post` como
+   `--f2-deferred=<n>`) y `pre.M33.closedRows` (cancelados y ausentes de antes, sin rastro).
+   A mano (solo lectura):
+   ```sql
+   SELECT md5(p.prosrc) FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
+    WHERE s.nspname = 'public' AND p.proname = 'online_charge_guard';          -- ddcd83cd52ae33d928347750557def83 (M28)
+   SELECT t.tgname FROM pg_trigger t WHERE t.tgrelid = '"Booking"'::regclass AND NOT t.tgisinternal ORDER BY 1;
+                                                                               -- solo Booking_import_autoassign
+   SELECT to_regclass('public."BookingFee"'), to_regclass('public."AbsenceFeeRule"'),
+          to_regclass('public."PractitionerBookingPolicy"');                  -- NULL, NULL, NULL
+   SELECT count(*) FROM "Booking" WHERE status = 'PENDING' AND "idempotencyKey" LIKE 'pub:%'
+      AND "createdAt" > (now() AT TIME ZONE 'UTC') - interval '25 minutes';  -- 0
+   SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+    ORDER BY finished_at DESC LIMIT 1;   -- 20261114120000_bc_hc_por_registro (o la anterior a la primera pendiente)
+   ```
+2. **Backup:** `npm run db:prod:backup`.
+3. **Deploy de la migración** (fuera del horario del turnero; turnero, agenda y Sala sin uso): `npm run db:prod:deploy`
+   (aplica M33, o las pendientes en orden: M33 queda última) → `npm run db:prod:status` → «Database schema is up to date!».
+4. **Postcheck** (`--post --f2-deferred=<el del paso 1>`, inmediatamente): PASS en `post.migrate.status`,
+   `post.migrate.checksums` (M12..M33), `post.grants.app` (las 3 tablas nuevas para `kinesoft_app` / `kinesoft_service`),
+   `post.md5.online_charge_guard` (`f2e37369…`, agrupado en M33), `post.M18.checks` («28 CHECK validados»: +1 por el de
+   `feeId`), `post.M28.depositDrift`, y los de M33: `objects`, `columns`, `checks` («15 CHECK validados · definiciones = las
+   del SQL de M33 · las 3 tablas con sus 11 CHECK y ninguno de más»), `fks` (11, exactas), `indexes` («23 índices válidos y
+   exactos; 11 únicos; 9 parciales»), `triggers`, **`bookingTriggers`** (exactamente `Booking_close_stamp` y
+   `Booking_import_autoassign`, el de M33 con WHEN), `functions` (los 4 md5 de arriba, INVOKER), `rls`, **`closeTrail`** (0),
+   **`f2Backfill`** (cada marca sale del audit de 3A y el total = `--f2-deferred`) y **`depositDrift`** («0 turnos con
+   drift»: reemplazar el guard no tocó la seña). **FAIL** = no pushees, pegá la salida. A mano:
+   ```sql
+   SELECT t.tgname FROM pg_trigger t WHERE t.tgrelid = '"Booking"'::regclass AND NOT t.tgisinternal ORDER BY 1;
+                                                    -- Booking_close_stamp, Booking_import_autoassign
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+    WHERE relname IN ('PractitionerBookingPolicy','AbsenceFeeRule','BookingFee');          -- 3 filas t, t
+   SELECT count(*) FROM "Booking" WHERE "copagoInsurerAt" IS NOT NULL;                     -- = pre.M33.f2Deferred
+   SELECT count(*) FROM "Booking"
+    WHERE ("status" <> 'CANCELLED' AND ("cancelledAt" IS NOT NULL OR "cancelSource" IS NOT NULL))
+       OR ("status" <> 'NO_SHOW' AND "noShowAt" IS NOT NULL);                              -- 0
+   SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261115120000_bc_cargos_ausencia';
+   -- 34f364650b8b0d7c37b7247968ad11a104e4429317e003d7cd04e557b6890eb1
+   ```
+   Entre el deploy y el push el código viejo cancela con `cancelSource = 'UNKNOWN'` (Reportes lo cuenta como cancelación del
+   consultorio, D-AUS-21) y no escribe nada de lo demás: no hace falta la misma ventana que M32, pero conviene.
+5. **Push** (Martin) del código de BC3. Nada en Supabase ni en Vercel **por M33**.
+6. **Mensaje a TMP** (lo manda Martin, después del push; §34.7 BC3):
+   > Hola. Actualizamos Consultorio Online con cargos por ausencia y plazos por profesional:
+   > - **La multa por ausencia o cancelación tarde arranca apagada.** Cada profesional (o el Titular para el consultorio) la
+   >   prende en Configuración / Mi agenda: monto fijo o un % del precio, por ausente y/o por cancelación tarde. Vale solo para
+   >   los turnos que se den desde que se prende.
+   > - **El diálogo lo contesta quien marca:** al marcar «Ausente» o cancelar tarde, la app pregunta «¿Cobrar cargo por
+   >   ausencia de $X?». Si se cierra sin contestar, no se cobra.
+   > - **Perdonar o generar el cargo** queda para el profesional del turno o el Titular, hasta 30 días después.
+   > - **Con Mercado Pago:** al paciente le llega un link por mail y puede pagarlo desde el portal; si no paga, queda «por
+   >   cobrar» y Recepción lo ve.
+   > - **El portal ya no deja cancelar tarde sin penalidad:** fuera de plazo, si no hay seña ni multa, le ofrece escribirles por
+   >   WhatsApp; si hay seña o multa, le dice cuánto pierde antes de «Cancelar igual».
+   > - **Plazos y seña ahora pueden ser por profesional** (si no se cambian, siguen los del consultorio).
+   > - **Las cancelaciones tardías se cuentan desde hoy** en Reportes.
+   > Cualquier duda, escribime.
+7. **Cada profesional configura** plazo, seña y multa (o hereda del consultorio). QA «AUS» con usuarios de TMP (QA.md, lo
+   escribe DOC).
+8. **Rollback:** revertir el código sin tocar M33 (el código viejo ignora las tablas y columnas nuevas; el trigger le estampa
+   `UNKNOWN` a lo que cancele y el guard nuevo acepta todo lo que aceptaba el de M28: `feeId` NULL). ⚠️ Lo que el código viejo
+   **no** ve: los cargos (siguen en `BookingFee`, sin cobrar ni perdonar desde la app), los plazos y la seña por profesional
+   (vuelve la del consultorio) y la marca 4B (vuelve el «arancel resuelto al leer»). Sacar M33 = migración nueva con DROP del
+   trigger de Booking, las 3 tablas (los guards rechazan TRUNCATE y DELETE: hay que dropear sus triggers antes), las 10
+   columnas, los CHECK, los índices y las funciones, y volver a crear el guard de M28: **pierde los cargos y el rastro**; no
+   se hace sin backup y sin decisión de Martin.
+
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.
 1. **Antes del deploy (solo lectura):**
@@ -2306,10 +2448,11 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 42 | `20261112120000_bc_import_pacientes` | M30: BC1 importar pacientes — staging `PatientImportBatch` / `PatientImportRow` (RLS de tenant), DNI único normalizado (`patient_dni_norm`, índice de expresión + parcial, solo vivos), en `Patient` sexo, contactos extra, lote, id externo, marca de auto-asignación y motivo de archivo; trigger que asigna el primer turno de un importado común; **email y teléfono dejan de ser únicos** (DROP de los 2 únicos) | IMP-MIG (BC1) — **ver «M30 en prod»** · ⏳ pendiente en prod |
 | 43 | `20261113120000_bc_ejercicios` | M31: F1 ejercicios — imágenes 4:5 de ejercicios propios (`ExerciseImage`, RLS de tenant, FK compuesta a `Exercise(id, tenantId)`, único de posición DIFERIBLE), `Exercise.updatedAt` (lock optimista) y peso/descanso por defecto, peso/descanso y link público (`publicCode`) en `PatientExerciseShare` | EJ-MIG (F1) — **ver «M31 en prod»** · ⏳ pendiente en prod |
 | 44 | `20261114120000_bc_hc_por_registro` | M32: BC2 HC por registro — `ClinicalAccessGrant` (permisos clínicos AUTHOR/NOTE/FILE/PLAN/CUSTODY, nunca se borran, se revocan una vez; FKs compuestas, únicos parciales de vivos, trigger), `PatientClinicalSummary` (notas y diagnóstico por autor), autor de `PatientFile`, autor y confirmación del suplente en `Session` (trigger), `Booking_hcr_mine_idx` y el CHECK de F1 «revocado ⇒ sin link»; backfills PatientShare → AUTHOR, resúmenes, archivos y sesiones | HCR-MIG (BC2) — **ver «M32 en prod»** · ⏳ pendiente en prod |
+| 45 | `20261115120000_bc_cargos_ausencia` | M33: BC3 cargos por ausencia + 4B de F2 — rastro de cierre en `Booking` (hora de la base por el trigger `Booking_close_stamp`, fuente por camino, `UNKNOWN` para el código viejo), marca 4B «A cargo de la OS» (backfill desde el audit de 3A), `PractitionerBookingPolicy` (plazos y seña por profesional), `AbsenceFeeRule` (multa versionada, solo se cierra), `BookingFee` (cargo, nunca se borra), `OnlineCharge."feeId"` y `online_charge_guard` = M28 + feeId + «fee-applied» | AUS-MIG (BC3) — **ver «M33 en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49) y **#35 (M22), #36 (M23) y #37 (M24)**
-desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26), #40 (M27), #41 (M28), #42 (M30), #43 (M31) y #44 (M32) son las pendientes**. Local: 59 (`migrate status` al día).
+desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26), #40 (M27), #41 (M28), #42 (M30), #43 (M31), #44 (M32) y #45 (M33) son las pendientes**. Local: 60 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**

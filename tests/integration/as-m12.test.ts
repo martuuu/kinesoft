@@ -533,6 +533,9 @@ describe.skipIf(!RUN)("[AS-1m] M12 agenda_secretaria_config · el archivo entero
         `ALTER TABLE "Tenant" DROP COLUMN "moduleGrants", DROP COLUMN "moduleRevokes", DROP COLUMN "bookingCapCount", DROP COLUMN "bookingCapIntervalMin"`
       );
       await tx.$executeRawUnsafe(`DROP TYPE "BookingCapMode"`);
+      // BC3 M33: BookingFee."paymentMethod" (cargo cobrado a mano, C-AS2) también usa el enum de M12; sin sacarla, el DROP
+      // TYPE da 2BP01. Se va con sus 2 CHECK (BookingFee_state_check / _paid_via_check), todo dentro de esta tx con ROLLBACK.
+      await tx.$executeRawUnsafe(`ALTER TABLE "BookingFee" DROP COLUMN "paymentMethod"`);
       await tx.$executeRawUnsafe(`DROP TYPE "BookingPaymentMethod"`);
 
       for (const s of stmts) await tx.$executeRawUnsafe(s);
