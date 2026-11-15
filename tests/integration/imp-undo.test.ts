@@ -66,7 +66,9 @@ import { reimportMode, UNDO_RELATIONS, type UndoRelation } from "@/lib/patient-i
 import { IMPORT_ERROR_COPY, IMPORT_UNDO_COPY } from "@/lib/patient-import/copy";
 import { GET as reportGET } from "@/app/api/pacientes/importar/[batchId]/reporte/route";
 import { createBooking, createBookingsBatch, updateBooking } from "@/lib/bookings";
-import { setPatientDiagnosis, setPatientShares } from "@/lib/patients";
+import { setPatientDiagnosis } from "@/lib/patients";
+// CZ-SEC (INT-W3-H2): «Compartir mi HC con…» = `shareAuthorClinicalRecord` (`setPatientShares` se borró).
+import { shareAuthorClinicalRecord } from "@/lib/clinical-grants";
 import { startSupport } from "@/lib/platform-support";
 import { SUPPORT_COOKIE } from "@/lib/support-session-internal";
 import { __rateLimitInternals } from "@/lib/rate-limit";
@@ -531,7 +533,7 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
     const dx = await importedPatient(A, batch);
     const intact = await importedPatient(A, batch);
     asUser(A.userId);
-    expect(await setPatientShares({ patientId: shared.id, practitionerIds: [kineA.practitionerId] })).toMatchObject({ ok: true });
+    expect(await shareAuthorClinicalRecord({ patientId: shared.id, granteePractitionerIds: [kineA.practitionerId] })).toMatchObject({ ok: true });
     asUser(A.userId);
     expect(await setPatientDiagnosis(dx.id, "Lumbalgia", "")).toMatchObject({ ok: true });
     // Lo que escribieron las actions (M32): grant AUTHOR y resumen del autor; PatientShare y Patient.diagnosis* quietos.

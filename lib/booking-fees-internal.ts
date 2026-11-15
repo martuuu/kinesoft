@@ -21,6 +21,7 @@ import {
   canDecideFee,
   canGenerateFeeLater,
   collectManualPatch,
+  copagoCollectedByHand,
   feeOwedCents,
   feeQuoteStillValid,
   feeReactivateDecision,
@@ -174,10 +175,19 @@ export type FeeBookingFacts = {
   particularQuoteCents: number | null;
   /** Huella de una reserva del turnero que nunca se pagó (AUS-K-H2): no pudo estar CONFIRMED. */
   unpaidPublicHold: boolean;
+  /**
+   * CZ (ZA-5): el copago del turno se cobró A MANO (`copagoCollectedByHand`: PAID y no el pagado total online). Escalares
+   * de la misma fila (+0 sentencias): la pregunta del cierre (`feePromptOf(…, { copagoCollected })`) y la de «Generar
+   * cargo» suman «El copago ya está cobrado.».
+   */
+  copagoCollected: boolean;
   liveFee: { id: string; status: BookingFeeStatus; paidVia: BookingFeePaidVia | null } | null;
 };
 
-type FactsRow = Omit<FeeBookingFacts, "liveFee" | "prepaidCents" | "particularQuoteCents" | "cancelMinMinutes"> & {
+type FactsRow = Omit<FeeBookingFacts, "liveFee" | "prepaidCents" | "particularQuoteCents" | "cancelMinMinutes" | "copagoCollected"> & {
+  paymentStatus: string;
+  copagoPaymentMethod: string | null;
+  copagoCollectedById: string | null;
   prepaidCents: number | bigint | null;
   cancelMinMinutes: number | null;
   particularQuoteCents: number | null;
@@ -196,6 +206,7 @@ export async function loadFeeFactsInTx(tx: Tx, tenantId: string, bookingId: stri
     SELECT b."id", b."patientId", b."practitionerId", b."serviceId", b."programId", b."roomId", b."status"::text AS "status",
            b."createdAt", b."scheduledFor", b."cancelledAt", b."noShowAt", b."cancelSource",
            b."patientCancelRequestedAt", b."patientReplyFor",
+           b."paymentStatus"::text AS "paymentStatus", b."copagoPaymentMethod"::text AS "copagoPaymentMethod", b."copagoCollectedById",
            (SELECT COALESCE(SUM(c."amountCents"), 0)::int FROM "OnlineCharge" c
              WHERE c."tenantId" = b."tenantId" AND c."status" = 'PAID'
                AND ${effectiveBookingSql("c", Prisma.sql`b."id"`)}
@@ -240,6 +251,7 @@ export async function loadFeeFactsInTx(tx: Tx, tenantId: string, bookingId: stri
     cancelMinMinutes: r.cancelMinMinutes == null ? null : Number(r.cancelMinMinutes),
     particularQuoteCents: r.particularQuoteCents == null ? null : Number(r.particularQuoteCents),
     unpaidPublicHold: r.unpaidPublicHold === true,
+    copagoCollected: copagoCollectedByHand(r),
     liveFee:
       r.liveFeeId && isBookingFeeStatus(r.liveFeeStatus)
         ? { id: r.liveFeeId, status: r.liveFeeStatus, paidVia: isBookingFeePaidVia(r.liveFeePaidVia) ? r.liveFeePaidVia : null }
@@ -1039,15 +1051,29 @@ type FeeViewRow = {
   linkStatus: string | null;
   linkToken: string | null;
   linkExpiresAt: Date | null;
+  /** CZ (ZA-3 de BC3): la seña que consumió el cargo se reintegró por fuera (panel de MP) DESPUÉS de crearlo. */
+  depositRefundedAt: Date | null;
+  /** Lo reintegrado de esos cobros (Σ pagado), solo si `depositRefundedAt`. */
+  depositRefundedCents: number | null;
 };
 
-/** Filas de cargos con su último link, en UNA sentencia. `where` es un fragmento fijo del código. */
+/**
+ * Filas de cargos con su último link, en UNA sentencia. `where` es un fragmento fijo del código.
+ *
+ * CZ (ZA-3 de BC3 · AUS-MP-H6, D-AUS-18): `dr` = la seña que el cargo consumió (`depositAppliedCents > 0`) y que después
+ * pasó a REFUNDED (reintegro hecho desde el panel de Mercado Pago o contracargo: la app lo frena con «fee-applied», el
+ * webhook no). Cobros efectivos del turno con efecto DEPOSIT o FULL (los links del cargo son FREE: no entran), reintegrados
+ * DESPUÉS de crear el cargo (antes no podían haber contado como pagado). El cargo NO cambia (lo pagado ya contó); la
+ * sección lo dice con una línea fija, así no queda solo en la campana (`lib/mp-connect/consume.ts`, `depositFeeOut`).
+ * Agregado sobre `OnlineCharge_bookingId_idx` / `_imputedBookingId_idx`, en la misma sentencia (+0).
+ */
 async function feeViewRowsInTx(tx: Tx, tenantId: string, where: Prisma.Sql, limit: number): Promise<FeeViewRow[]> {
   return tx.$queryRaw<FeeViewRow[]>`
     SELECT f."id", f."bookingId", f."patientId", f."practitionerId", f."kind", f."status", f."origin", f."amountCents",
            f."depositAppliedCents", f."paidVia", f."paymentMethod"::text AS "paymentMethod", f."paidAt", f."waivedAt",
            f."waiveReason", f."createdAt", f."updatedAt", b."scheduledFor",
-           l."id" AS "linkId", l."status"::text AS "linkStatus", l."publicToken" AS "linkToken", l."expiresAt" AS "linkExpiresAt"
+           l."id" AS "linkId", l."status"::text AS "linkStatus", l."publicToken" AS "linkToken", l."expiresAt" AS "linkExpiresAt",
+           dr."refundedAt" AS "depositRefundedAt", dr."refundedCents" AS "depositRefundedCents"
       FROM "BookingFee" f
       JOIN "Booking" b ON b."id" = f."bookingId" AND b."tenantId" = f."tenantId"
       LEFT JOIN LATERAL (
@@ -1056,6 +1082,14 @@ async function feeViewRowsInTx(tx: Tx, tenantId: string, where: Prisma.Sql, limi
          ORDER BY (c."status" IN ('ACTIVE', 'AUTHORIZED')) DESC, c."createdAt" DESC
          LIMIT 1
       ) l ON true
+      LEFT JOIN LATERAL (
+        SELECT max(c."refundedAt") AS "refundedAt",
+               COALESCE(SUM(COALESCE(c."paidAmountCents", c."amountCents")), 0)::int AS "refundedCents"
+          FROM "OnlineCharge" c
+         WHERE c."tenantId" = f."tenantId" AND ${effectiveBookingSql("c", Prisma.sql`f."bookingId"`)}
+           AND (${effectiveKindSql("c", "DEPOSIT")} OR ${effectiveKindSql("c", "FULL")})
+           AND c."status" = 'REFUNDED' AND c."refundedAt" >= f."createdAt"
+      ) dr ON f."depositAppliedCents" > 0
      WHERE f."tenantId" = ${tenantId} AND ${where}
      ORDER BY f."createdAt" DESC, f."id"
      LIMIT ${limit}`;
@@ -1105,7 +1139,30 @@ function feeViewOf(r: FeeViewRow, caps: ReadonlySet<Capability>, actorPractition
   };
 }
 
-export type BookingFeesData = { fees: BookingFeeView[]; generate: (FeeGenerateQuote & { deadline: string }) | null };
+export type BookingFeesData = {
+  fees: BookingFeeView[];
+  generate: (FeeGenerateQuote & { deadline: string }) | null;
+  /**
+   * CZ (ZA-5): el copago del turno se cobró a mano (`copagoCollectedByHand`). La pregunta de «Generar cargo» suma
+   * `BOOKING_FEE_COPY.promptCopago`, igual que la del cierre. Opcional SOLO en el tipo (los fixtures de W3 no la traen): el
+   * server la manda siempre.
+   */
+  copagoCollected?: boolean;
+  /**
+   * CZ (ZA-3 de BC3 · AUS-MP-H6): la seña que consumió el cargo VIVO del turno (PENDING o PAID, `depositAppliedCents > 0`;
+   * hay uno solo por `BookingFee_bookingId_live_key`) se reintegró por fuera de la app (panel de Mercado Pago o
+   * contracargo) DESPUÉS de crear el cargo: ISO del último reintegro, o null. La sección pinta «La seña de $X se reintegró
+   * desde Mercado Pago el dd/mm: el cargo no cambió.». Va en la sección (no por cargo) porque es un hecho del turno y la
+   * línea se dice una vez, en el cargo vivo. Opcional SOLO en el tipo (los fixtures de W3 no la traen): el server la manda.
+   */
+  depositRefundedAt?: string | null;
+  /**
+   * El $X de esa línea: lo reintegrado, topeado en lo que el cargo consumió (`LEAST(Σ pagado reintegrado,
+   * depositAppliedCents)`). Un FULL reintegrado devuelve más que la seña; al cargo solo le importa la parte que lo
+   * cubría, y decir «La seña de $20.000» de un copago entero confundiría. 0 sin reintegro.
+   */
+  depositRefundedCents?: number;
+};
 
 /**
  * La sección del cargo del turno (drawer, diferida): sus cargos (vivos y perdonados, más nuevos primero) y, si se puede
@@ -1134,7 +1191,22 @@ export async function bookingFeesInTx(
       generate = { ...generateQuoteOf(check.quote), deadline: new Date(closedAt.getTime() + 30 * DAY_MS).toISOString() };
     }
   }
-  return { kind: "ok", data: { fees, generate } };
+  // CZ (ZA-5): el copago cobrado a mano viaja con la sección (la pregunta de «Generar cargo» suma la línea).
+  // CZ (ZA-3): la seña reintegrada por fuera, del cargo VIVO (de las mismas filas: +0 sentencias). Un perdonado ya no
+  // retiene nada y su línea no aplica.
+  const refunded = rows.find(
+    (r) => (r.status === "PENDING" || r.status === "PAID") && r.depositAppliedCents > 0 && r.depositRefundedAt != null
+  );
+  return {
+    kind: "ok",
+    data: {
+      fees,
+      generate,
+      copagoCollected: facts.copagoCollected,
+      depositRefundedAt: refunded?.depositRefundedAt?.toISOString() ?? null,
+      depositRefundedCents: refunded ? Math.min(Number(refunded.depositRefundedCents ?? 0), refunded.depositAppliedCents) : 0,
+    },
+  };
 }
 
 /** El modal de cobro desde el chip (C-AUS9): los cargos PENDING del paciente (≤ 10) que el actor puede cobrar. */

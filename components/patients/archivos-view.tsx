@@ -54,6 +54,7 @@ import type { ClinicalGrantDTO } from "@/lib/clinical-grants-types";
 import { LazyClinicalRecordSharePanel, LazyClinicalVisibilitySelector } from "@/components/clinical-share/lazy";
 import { usePatientClinicalGrants } from "@/components/clinical-share/use-patient-clinical-grants";
 import { PRIVATE_VISIBILITY, recordShareState, visibilityGranteeIds } from "@/components/clinical-share/logic";
+import { firstRecipientBox, sharedWithoutRecipients } from "@/components/fichas/ficha-visibility-logic";
 import { ClinicalShareChip } from "@/components/clinical-share/share-chip";
 import type { ClinicalVisibilityValue, PatientClinicalGrantsView } from "@/components/clinical-share/types";
 import { shareClinicalRecord } from "@/lib/clinical-grants";
@@ -72,6 +73,9 @@ import {
  * FC-4b (C-FC10): la subida va directo a Storage con una URL firmada (25 MB reales; antes el body de la action cortaba
  * en 4,5 MB). La máquina de estados y el PUT viven en `lib/files-upload-logic.ts` (con test); acá solo se pinta.
  */
+/** Prefijo de ids del selector «Quién lo ve» del alta: las casillas quedan `archivo-subir-r-<profesional>`. */
+const UPLOAD_VIS_ID = "archivo-subir";
+
 const UPLOAD_DEPS: Omit<UploadDeps, "uploadStub"> = {
   request: requestPatientFileUpload,
   put: putWithXhr,
@@ -245,6 +249,13 @@ export function ArchivosView({
     const file = chosen ?? (fd.get("file") instanceof File ? (fd.get("file") as File) : null);
     if (!file || file.size === 0) {
       setError(file ? UPLOAD_COPY.empty : UPLOAD_COPY.noFile);
+      return;
+    }
+    // CZ-HCU (W3-REV-5): «Compartido con…» sin nadie tildado subía el archivo «Solo yo» sin avisar. Se frena ANTES de
+    // subir (nada queda a medias): el selector ya pinta «Elegí al menos un profesional.» y el foco va a la primera casilla.
+    if (sharedWithoutRecipients(visibility)) {
+      setError(null);
+      firstRecipientBox(form, UPLOAD_VIS_ID)?.focus();
       return;
     }
     setError(null);
@@ -452,7 +463,7 @@ export function ArchivosView({
               authorPractitionerId={null}
               subject="FILE"
               disabled={uploading}
-              idPrefix="archivo-subir"
+              idPrefix={UPLOAD_VIS_ID}
             />
           )}
           {upload && upload.phase !== "done" && (

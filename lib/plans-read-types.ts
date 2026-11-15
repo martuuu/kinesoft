@@ -97,6 +97,13 @@ export type PlanSessionDTO = {
   notes: string | null;
   priceCents: number | null;
   exerciseCount: number | null;
+  /**
+   * CZ-HC (ZB-21, C-HCR6): la sesión tiene lo clínico cargado por un suplente (autor fuera del equipo del plan) y nadie
+   * del equipo lo confirmó. Solo es `true` para quien PUEDE confirmar (el equipo del plan); para el resto, `false`. Mismo
+   * criterio que `SessionClinicalView.pendingConfirmation` de `getSessionDetail`. Sin autor ni texto: el aviso no dice
+   * quién.
+   */
+  pendingConfirmation: boolean;
 };
 
 /**

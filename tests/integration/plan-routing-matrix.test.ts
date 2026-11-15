@@ -18,7 +18,15 @@
  * Fuera de alcance acá (los cubre otro archivo): las pestañas de Configuración por rol (`visibleConfigTabs` necesita lo que
  * arma el loader de la página; ver `pl3a-*` / `configuracion-*`) y el turnero (es un switch, no depende del plan).
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// [CZ-EXP] Desde CZ (ZA-8 de BC2) la ruta del export pide la 2FA prendida y el step-up (`requireStepUp`). Este archivo
+// prueba otra cosa (que el Titular de un consultorio bloqueado se lleve la HC); el corte real del step-up se prueba en tests/integration/cz-exp.test.ts. Se reemplaza la
+// dependencia, no la ruta bajo test (molde de tenant-export.test.ts y ct-k1-co-owner.test.ts).
+vi.mock("@/lib/two-factor-step-up", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/two-factor-step-up")>()),
+  requireStepUp: async () => {},
+}));
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";

@@ -32,7 +32,12 @@ import { memberCapabilitiesForActor } from "@/lib/authz";
 import { modulesFor } from "@/lib/tenant-modules";
 import { patientAccessFor, type AccessLevel } from "@/lib/visibility";
 import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
-import { loadPlansInTx, mayReadPatientPlans, projectPatientPlansAndBalances } from "@/lib/plans-read-internal";
+import {
+  loadPlansInTx,
+  mayReadPatientPlans,
+  pendingConfirmationSessionIdsInTx,
+  projectPatientPlansAndBalances,
+} from "@/lib/plans-read-internal";
 import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
 import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import {
@@ -301,8 +306,11 @@ export async function patientPlansAndBalancesInTx(
   // BC2: si el actor no puede leer ningún plan, ni se cargan (mismo corte que los lectores públicos).
   if (!mayReadPatientPlans(caps, access, scope)) return fail(PLAN_READ_COPY.forbidden);
   const all = await loadPlansInTx(tx, actor.tenantId, { patientId }, { money: true });
+  // CZ-HC (ZB-21): «N sesiones de suplente para confirmar»; +0 salvo una sesión candidata para quien mira (entonces +1,
+  // CZ-HC-H1). Sin esto la tarjeta del plan del PERFIL daba siempre `false` y se rompía la paridad con `getPatientPlans`.
+  const pendingSessionIds = await pendingConfirmationSessionIdsInTx(tx, actor.tenantId, scope, all);
   // La MISMA proyección que `getPatientPlans` / `getPatientPlanBalances` (R-PLAN): paridad exacta, la fija pf2.
-  return projectPatientPlansAndBalances(all, { caps, access, scope, now: new Date() });
+  return projectPatientPlansAndBalances(all, { caps, access, scope, now: new Date(), pendingSessionIds });
 }
 
 export type PatientProfileData =

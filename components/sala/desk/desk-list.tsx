@@ -30,7 +30,7 @@ import { DeskStrip } from "./desk-strip";
 import { DeskCopagoTag, DeskMenu, DeskPrimaryAction, DeskStateTag } from "./desk-actions";
 import { FoldButton } from "@/components/sala/sala-fold";
 import { FeeCollectHost, FeeDueChip, feeDueOf, useFeeDues, type FeeCollectTarget, type FeeDue, type FeeDueMap } from "@/components/agenda/reception/fee-due-chip";
-import { FEE_CASH_KIND, cashFeeOnly, cashRowCents, cashWithFees } from "./desk-fee-cash";
+import { FEE_CASH_KIND, cashFeeOnly, cashRowCents, cashWithFees, feeOwedCents } from "./desk-fee-cash";
 
 /**
  * A · «Lista y panel» (RX-2a, brief RX §1.2, prototipo `boardA()` de `design_source/vx0/recepcion.html`).
@@ -98,16 +98,22 @@ export function DeskList(p: {
     return byPro.filter((e) => hits.has(e.row.id));
   }, [byPro, query]);
 
+  // [CZ-$U5] ZG-2 (4): «Por cobrar» (contador y tabla) con la regla del panel (`cashWithFees`): copago que este viewer
+  // cobra o cargo por ausencia del paciente. Antes el chip decía 0 con un Ausente que debía el cargo.
+  const cashFilter = useMemo(
+    () => ({ viewer, feeOwed: (patientId: string | null) => feeOwedCents(feeDues, patientId) > 0 }),
+    [viewer, feeDues]
+  );
   const chips = useMemo(
     () =>
       deskFilters(viewer.canCollect).map((f) => ({
         ...f,
-        count: byPro.filter((e) => matchesDeskFilter(e, f.id)).length,
+        count: byPro.filter((e) => matchesDeskFilter(e, f.id, cashFilter)).length,
       })),
-    [byPro, viewer.canCollect]
+    [byPro, viewer.canCollect, cashFilter]
   );
 
-  const sorted = useMemo(() => chronological(visible.filter((e) => matchesDeskFilter(e, filter))), [visible, filter]);
+  const sorted = useMemo(() => chronological(visible.filter((e) => matchesDeskFilter(e, filter, cashFilter))), [visible, filter, cashFilter]);
   const showNow = filter === "todos" && sorted.length > 0;
   const nowIdx = showNow ? nowLineIndex(sorted, now) : -1;
   const anchor = showNow ? scrollAnchorIndex(nowIdx) : -1;

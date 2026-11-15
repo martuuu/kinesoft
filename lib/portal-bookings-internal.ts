@@ -49,6 +49,8 @@ import type {
   SelfServiceState,
 } from "@/lib/portal-self-service-types";
 import { PORTAL_PAY_COPY } from "@/lib/portal-payments-logic";
+import { feeOwedCents } from "@/lib/absence-fee-logic";
+import { isBookingFeeKind, isBookingFeeStatus, type BookingFeeKind, type BookingFeeStatus } from "@/lib/booking-fees-types";
 
 /**
  * [PP-MGA] Lectura de los turnos del paciente en el portal (`/portal/c/<slug>/turnos`, Próximos / Historial y el
@@ -119,6 +121,14 @@ export type PortalBookingRefund = { status: "requested" | "pending" | "done"; ce
 export type PortalBookingCalendar = { googleUrl: string; icsUrl: string };
 
 /**
+ * CZ (ZB-4/22) · El cargo por ausencia VIVO del turno (PENDING o PAID; uno perdonado no le deja nada al paciente, como en
+ * «Pagos»). Solo centavos, tipo y estado (C-AUS8: nada de regla, profesional ni ids). `amountCents` = la multa entera
+ * (`BookingFee.amountCents`, como `PortalFeeDTO`); `owedCents` = lo que se le cobra aparte (multa − lo cubierto por la
+ * seña; 0 si ya no está pendiente), el «$Y» de «Se te cobra un cargo de $Y.» que vio al «Cancelar igual».
+ */
+export type PortalBookingFee = { kind: BookingFeeKind; amountCents: number; status: BookingFeeStatus; owedCents: number };
+
+/**
  * Detalle del turno (K-SELF `SelfServiceBookingDTO` + lo que pide la pantalla del prototipo). `pay` es lo que el server
  * aceptaría AHORA (la hoja «Pagar»); `calendar` solo de un turno activo y futuro.
  */
@@ -143,6 +153,13 @@ export type PortalBookingDetailDTO = SelfServiceBookingDTO & {
    * integrador W3 (AUS-PORT-H5): el server la manda SIEMPRE (allow-list) y los fixtures la declaran.
    */
   policyNotice: string[] | null;
+  /**
+   * CZ (ZB-4/22): el cargo por ausencia vivo de un turno cancelado o ausente (`loadMoney`), para que la pérdida siga a la
+   * vista después de recargar (antes solo se veía en la hoja de «Cancelar igual»). null = sin cargo vivo o turno activo.
+   * Mismo patrón para el invitado: el campo viaja siempre (allow-list) y el monto es el del turno de SU link (la misma
+   * cifra que le mostró la hoja antes de confirmar; no revela cobertura ni plan).
+   */
+  fee: PortalBookingFee | null;
 };
 
 export const PORTAL_BOOKING_DETAIL_KEYS = [
@@ -164,6 +181,7 @@ export const PORTAL_BOOKING_DETAIL_KEYS = [
   "pay",
   "calendar",
   "policyNotice",
+  "fee",
 ] as const satisfies readonly (keyof PortalBookingDetailDTO)[];
 
 /**
@@ -340,7 +358,7 @@ async function detailFor(viewer: Viewer, bookingId: string): Promise<PortalBooki
     runWithRls(scope.tenantId, (tx) => readPortalCancelDecision(tx, { tenantId: scope.tenantId, bookingId, who, now })),
     portalRescheduleAudits(prisma, scope.tenantId, bookingId),
     getPortalBookingPayOptions(payerOf(viewer), bookingId, now),
-    loadMoney(scope.tenantId, bookingId, b.status === "CANCELLED"),
+    loadMoney({ ...scope, bookingId }, b.status === "CANCELLED", b.status === "CANCELLED" || b.status === "NO_SHOW"),
     // C-AUS1 / D-AUS-5: plazos del profesional del turno (1 sentencia; la decisión de cancelar lee el mismo resolver).
     loadEffectiveBookingPolicyInTx(prisma, scope.tenantId, b.practitionerId, { now }),
   ]);
@@ -422,6 +440,7 @@ async function detailFor(viewer: Viewer, bookingId: string): Promise<PortalBooki
       policy && (b.status === "PENDING" || b.status === "CONFIRMED") && b.scheduledFor.getTime() > now.getTime()
         ? bookingPolicyNotice(policy).lines
         : null,
+    fee: money.fee,
   };
   // Allow-list explícita (no un spread de `ctx`): si ID suma un campo al contexto, no viaja solo al invitado.
   const clinic: PortalBookingClinicDTO = {
@@ -454,14 +473,23 @@ type MoneyFacts = {
   /** Lo mismo, solo con los cobros propios del turno (sin pagos del plan). */
   ownRefund: PortalBookingRefund | null;
   cancelledByPatient: boolean;
+  /** CZ (ZB-4/22): el cargo vivo del turno cerrado (cancelado o ausente). */
+  fee: PortalBookingFee | null;
 };
 
 /**
  * Cobros efectivos del turno (`effectiveBookingWhere`, CF5: lo imputado A él cuenta, lo imputado DESDE él a otro no) y,
- * si está cancelado, el audit de la cancelación del paciente. 1-2 sentencias.
+ * si está cancelado, el audit de la cancelación del paciente. 1-2 sentencias; CZ (ZB-4/22): +1 en paralelo SOLO con el
+ * turno cerrado (cancelado o ausente), el cargo vivo por `BookingFee_bookingId_live_key`, con `tenantId` y `patientId` A
+ * MANO (canal service, BYPASSRLS: es la única barrera; el par sale de la sesión o de la cookie, nunca del cliente).
  */
-async function loadMoney(tenantId: string, bookingId: string, cancelled: boolean): Promise<MoneyFacts> {
-  const [charges, cancelAudit] = await Promise.all([
+async function loadMoney(
+  scope: { tenantId: string; patientId: string; bookingId: string },
+  cancelled: boolean,
+  closed: boolean
+): Promise<MoneyFacts> {
+  const { tenantId, patientId, bookingId } = scope;
+  const [charges, cancelAudit, feeRow] = await Promise.all([
     prisma.onlineCharge.findMany({
       where: { tenantId, ...effectiveBookingWhere(bookingId) },
       select: { kind: true, imputedKind: true, status: true, amountCents: true, paidAmountCents: true, programId: true, rawPayload: true },
@@ -471,6 +499,12 @@ async function loadMoney(tenantId: string, bookingId: string, cancelled: boolean
       ? prisma.auditEvent.findFirst({
           where: { tenantId, entity: "Booking", entityId: bookingId, action: PORTAL_CANCEL_AUDIT },
           select: { id: true },
+        })
+      : Promise.resolve(null),
+    closed
+      ? prisma.bookingFee.findFirst({
+          where: { tenantId, patientId, bookingId, status: { in: ["PENDING", "PAID"] } },
+          select: { kind: true, status: true, amountCents: true, depositAppliedCents: true },
         })
       : Promise.resolve(null),
   ]);
@@ -484,6 +518,20 @@ async function loadMoney(tenantId: string, bookingId: string, cancelled: boolean
     refund: cancelled ? refundOf(charges) : null,
     ownRefund: cancelled ? refundOf(own) : null,
     cancelledByPatient: cancelAudit != null,
+    fee: portalBookingFeeOf(feeRow),
+  };
+}
+
+/** Proyección por allow-list del cargo (Prisma da `String`: kind y estado fuera de vocabulario → sin cargo). */
+export function portalBookingFeeOf(
+  r: { kind: string; status: string; amountCents: number; depositAppliedCents: number } | null
+): PortalBookingFee | null {
+  if (!r || !isBookingFeeKind(r.kind) || !isBookingFeeStatus(r.status) || r.status === "WAIVED") return null;
+  return {
+    kind: r.kind,
+    amountCents: r.amountCents,
+    status: r.status,
+    owedCents: feeOwedCents({ status: r.status, amountCents: r.amountCents, depositAppliedCents: r.depositAppliedCents }),
   };
 }
 

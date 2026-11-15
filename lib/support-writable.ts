@@ -76,10 +76,12 @@ export const SUPPORT_WRITABLE_ACTIONS: ReadonlySet<string> = new Set([
   "lib/invitations.ts#suspendMember",
   "lib/invitations.ts#reactivateMember",
   "lib/invitations.ts#sendMemberPasswordReset",
-  // BC4 (ARC-TEAM, INT-W2): «Quitar» ahora archiva: soporte conserva el mismo alcance con `archiveMember` (ZF1 sacó el
-  // `removeMember` deprecado). ZF1 también sacó `deleteInsurer`/`deleteService`/`deleteException`: sus reemplazos
-  // (`archive*`) NO están en la lista (soporte mira Archivados y no restaura, ARC-K-H7; ARC-SVC-H1/ARC-AG-H2 para Martin).
-  "lib/invitations.ts#archiveMember",
+  // CZ-SEC (decisión 11 del 15-nov, «soporte en solo lectura en todo»; W3-REV-7 / INT-W2-H2 de BC4): nada de lo que va
+  // a Archivados (BC4, `archivedAt`) entra acá. BC4 había dejado `archiveMember` (heredado de «Quitar») mientras
+  // `archiveService`/`archiveInsurer`/`archiveException` quedaban afuera y `restoreArchived` no se abre para soporte:
+  // soporte archivaba a alguien del equipo y su [Deshacer] rebotaba. Salió; lo fijan `[CZ-SEC1]` (integración: copy de
+  // solo lectura sin escribir) y `[CZ-SEC5]` (unit). `archiveLocation`/`archiveRoom` de arriba son el «Inactiva» de
+  // Sedes y Salas (`active = false`, C-BO4), no Archivados: quedan (CZ-SEC-H1 en wip-20/cz-hallazgos.md).
 ]);
 
 export function isSupportWritableAction(name: string): boolean {

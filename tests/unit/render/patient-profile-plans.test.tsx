@@ -95,6 +95,7 @@ function plan(p: Partial<PlanDTO> & { sessionsSpec?: SessionSpec[] }): PlanDTO {
     sinTurno: true,
     scheduledFor: new Date(`2026-10-${String(6 + i).padStart(2, "0")}T12:00:00Z`),
     completedAt: null,
+    pendingConfirmation: false, // CZ-HC (ZB-21): campo obligatorio; los casos que lo prenden lo pisan
     archivedAt: null,
     booking: null,
     title: null,

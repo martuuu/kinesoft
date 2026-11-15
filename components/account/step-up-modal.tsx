@@ -81,7 +81,9 @@ export function useStepUpAction(): RunStepUpAction {
 
 type Ask = { kind: "step_up" } | { kind: "setup" };
 
-export function StepUpProvider({ children }: { children: ReactNode }) {
+// CZ-EXP (ZA-8 de BC2): `stepUpReason` deja que una superficie diga POR QUÉ pide el código (el export completo: «el
+// export incluye la historia clínica de todo el consultorio»). Sin la prop, la descripción genérica de siempre.
+export function StepUpProvider({ children, stepUpReason }: { children: ReactNode; stepUpReason?: string }) {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [options, setOptions] = useState<StepUpOptions | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -154,7 +156,9 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
         description={
           ask?.kind === "setup"
             ? "Para este cambio pedimos un segundo paso además de la contraseña: una app de autenticación o un código por email."
-            : "Esta acción pide un código. Después no te lo vamos a pedir por 10 minutos."
+            : stepUpReason
+              ? `${stepUpReason} Después no te lo vamos a pedir por 10 minutos.`
+              : "Esta acción pide un código. Después no te lo vamos a pedir por 10 minutos."
         }
       >
         {ask?.kind === "setup" && (

@@ -110,12 +110,18 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
     await T?.cleanup();
   });
 
-  /** Instante del turno: un día distinto por llamada (sin choques entre tests del mismo tenant), 10:00 UTC. */
+  /** Instante del turno: un día distinto por llamada (sin choques entre tests del mismo tenant), 10:00 AR (13:00 UTC). */
   function nextSlot(): Date {
-    slot += 1;
-    const d = new Date(Date.now() + (3 + slot) * 86_400_000);
-    d.setUTCHours(13, 0, 0, 0);
-    return d;
+    // INT-W1 (CZ): de lunes a viernes. Antes caía en cualquier día y [CF4-MPW3b] fallaba según la fecha de la corrida (el
+    // 15-nov su turno cayó domingo 22: el alta del staff da «fuera del horario de atención» y el test no mide eso). A las
+    // 13:00 UTC el día UTC es el mismo que en AR, así que `getUTCDay` alcanza.
+    for (;;) {
+      slot += 1;
+      const d = new Date(Date.now() + (3 + slot) * 86_400_000);
+      d.setUTCHours(13, 0, 0, 0);
+      const dow = d.getUTCDay();
+      if (dow !== 0 && dow !== 6) return d;
+    }
   }
 
   type Hold = { chargeId: string; bookingId: string; patientId: string; prefId: string; scheduledFor: Date; createdAt: Date };
@@ -327,7 +333,7 @@ describe.skipIf(!RUN)("[CF4-MPW] webhook: pasarela de 15 min, turno muerto + pag
     expect((await notifs()).map((n) => n.title)).toEqual([LATE_TITLE(2000)]);
     // El horario quedó libre para la agenda: un alta del staff entra normal (cupo 1).
     const s = await staffBooking(h.scheduledFor);
-    expect(s.ok).toBe(true);
+    expect(s.ok, JSON.stringify(s)).toBe(true);
     expect(spies.proNotify).toBe(0);
   });
 

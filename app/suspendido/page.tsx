@@ -1,9 +1,8 @@
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth/auth-shell";
-import { buttonClassName } from "@/components/ui/button";
 import { SignOutButton, StatusHeading, StatusLink, StatusText } from "@/app/plataforma-mfa/shared";
 import { getAccessSnapshot, sessionBlockOf } from "@/lib/session";
-import { exportHref } from "@/components/configuracion/panels/export-panel";
+import { ExportButtonInline } from "@/components/configuracion/panels/export-download";
 import { SupportContact } from "@/components/ui/support-contact";
 import { BRAND_NAME } from "@/lib/brand";
 import { contactHref } from "@/lib/support-contact";
@@ -26,6 +25,12 @@ export const metadata = { title: "Consultorio suspendido" };
  * consultorio (el botón es UX, no la barrera). CT-INT (CF3b, H4): «titular» = `canExportTenantData` (el principal o el
  * co-titular), el mismo predicado de la ruta; con `b.role === "OWNER"` el co-titular no veía el botón que la ruta sí
  * le acepta.
+ *
+ * CZ-EXP (CZ W1, ZA-8 de BC2; decisión 4 de Martin del 15-nov): la ruta pide la 2FA prendida y el código fresco de esta
+ * sesión. El `<a download>` pasó a `ExportButtonInline`: confirma con `confirmTenantExportStepUp` y, si falta el código,
+ * lo pide EN LÍNEA debajo del botón (con «Te pedimos el código por seguridad clínica…»). En línea y no con
+ * `StepUpProvider` porque esta página es superficie pública (C-F7): el modal trae `Modal` → framer-motion y el guard
+ * `public-surface-imports` lo prohíbe. Por lo mismo ya no importa `export-panel` (que trae el modal).
  */
 export default async function SuspendidoPage() {
   const s = await getAccessSnapshot();
@@ -82,17 +87,14 @@ export default async function SuspendidoPage() {
             Como titular, podés descargar el export de todos tus datos: pacientes, turnos, pagos, planes e historia
             clínica.
           </StatusText>
-          {/* `<a download>` y no ButtonLink: es una descarga de /api, no una navegación del router. */}
+          {/* CZ-EXP: botón cliente y no `<a download>` ni ButtonLink: primero confirma el código (la ruta da 403 sin él) y
+              recién después baja el archivo de /api con un `<a download>` temporal (no es una navegación del router). */}
           {ownerBlocks.map((b) => (
-            <a
+            <ExportButtonInline
               key={b.tenantId}
-              href={exportHref(b.tenantId)}
-              download
-              className={buttonClassName({ variant: "primary", size: "md", block: true })}
-              style={{ marginTop: 10, whiteSpace: "normal", textAlign: "center", textDecoration: "none" }}
-            >
-              {ownerBlocks.length === 1 ? "Descargar el export de mis datos" : `Descargar el export de ${b.tenantName}`}
-            </a>
+              tenantId={b.tenantId}
+              label={ownerBlocks.length === 1 ? "Descargar el export de mis datos" : `Descargar el export de ${b.tenantName}`}
+            />
           ))}
         </>
       ) : (

@@ -180,8 +180,9 @@ function profile(capabilities: Capability[], over: Partial<Parameters<typeof Pat
 }
 
 /** FC-3d: el shell recibe la «clinical home» entera; acá solo importa el resumen (sin timeline ni composer). */
+// CZ-HC: el resumen trae `hasHiddenHistory` (W3-REV-6); acá no hay HC ajena.
 const home = (summary: { latest: ClinicalNoteDTO | null; liveCount: number }) => ({
-  summary,
+  summary: { ...summary, hasHiddenHistory: false },
   firstPage: { items: [], nextCursor: null },
   composer: null,
   deepLink: null,
@@ -260,14 +261,14 @@ describe("[EV2-3a] ResumenView: Última evolución", () => {
   });
 
   it("sin evoluciones: lo dice, y lleva a la pestaña", () => {
-    const html = resumen({ clinicalSummary: { latest: null, liveCount: 0 }, onOpenEvoluciones: noop });
+    const html = resumen({ clinicalSummary: { latest: null, liveCount: 0, hasHiddenHistory: false }, onOpenEvoluciones: noop });
     expect(html).toContain("Todavía no tenés fichas de este paciente."); // ZB-4
     expect(buttons(html)).toContain("Ir a la historia clínica");
   });
 
   it("con evolución: tipo, fecha AR, título, extracto y autor", () => {
     const html = resumen({
-      clinicalSummary: { latest: note({ kind: "FIRST_VISIT", body: "palabra ".repeat(80) }), liveCount: 1 },
+      clinicalSummary: { latest: note({ kind: "FIRST_VISIT", body: "palabra ".repeat(80) }), liveCount: 1, hasHiddenHistory: false },
       onOpenEvoluciones: noop,
     });
     expect(html).toContain("Primera consulta");

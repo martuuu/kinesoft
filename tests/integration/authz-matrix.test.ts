@@ -49,9 +49,9 @@ import {
   setPatientArchived,
   bulkArchivePatients,
   getPatientActivity,
-  setPatientShares,
   assignPatientToPractitioner,
 } from "@/lib/patients";
+import { shareAuthorClinicalRecord } from "@/lib/clinical-grants";
 import { setProgramStatus, deleteProgram, deleteSession } from "@/lib/programs";
 import { createPlan } from "@/lib/plans";
 import { updatePlanDetails } from "@/lib/plans-lifecycle";
@@ -1225,7 +1225,9 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
     },
     {
       kind: "write",
-      name: "Paciente · setPatientShares (compartir la HC)",
+      // CZ-SEC (INT-W3-H2): `setPatientShares` se borró; la fila mide el atajo que usa el panel (`shareAuthorClinicalRecord`),
+      // con los mismos gates (autor, `clinicalWriteError`, destinatarios clínicos activos) y las mismas celdas.
+      name: "Paciente · shareAuthorClinicalRecord (compartir la HC)",
       // T3-Z M2: compartir decide quién ve la HC: es `tenant.sensitive` (lo delicado de Configuración), no `tenant.admin`.
       // Antes la Secretaria con «Configuración» abría la HC a otro profesional; el corte de staff (T3) se la saca.
       // BC2 (C-HCR5, C-HCR10): comparten solo el autor o su custodio («Compartir mi HC con…»); el Administrador/a no
@@ -1240,7 +1242,7 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
         ADMIN: { exp: "deny", note: "C-HCR5/C-HCR10: no es autor ni custodio (HCR-R-PAT)" },
         PRO_CFG: { exp: "deny", note: "[HCR-R-PAT] sin `full` de datos sobre el paciente no comparte su HC (C-HCR1)" },
       },
-      act: (fx) => setPatientShares({ patientId: fx.patientId, practitionerIds: [basic.practitionerId] }),
+      act: (fx) => shareAuthorClinicalRecord({ patientId: fx.patientId, granteePractitionerIds: [basic.practitionerId] }),
       // BC2: `PatientShare` queda congelada desde M32 (PA-9); compartir escribe un grant AUTHOR vivo hacia el destinatario.
       effect: async (fx, db) =>
         (await db.patientShare.count({ where: { patientId: fx.patientId, practitionerId: basic.practitionerId } })) > 0 ||

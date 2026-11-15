@@ -334,15 +334,42 @@ export function feeQuoteStillValid(sentQuoteCents: number, quote: Extract<Absenc
   return sentQuoteCents === quote.quoteCents;
 }
 
-/** La pregunta del staff con el copy armado (C-AUS3; el cliente la muestra tal cual). */
-export function feePromptOf(bookingId: string, q: Extract<AbsenceFeeQuote, { kind: "fee" }>): FeePrompt {
+/**
+ * CZ (ZA-5, enmienda de C-AUS3): ¿el copago del turno se cobró A MANO? `paymentStatus = 'PAID'` y lo pagado online no lo
+ * cubre. El pagado TOTAL online (webhook de un FULL o la cobertura entera del plan) lo escribe el server como medio
+ * `MERCADO_PAGO` SIN quién cobró: es la misma regla que `manualCollectedWhereSql` (Caja) y `paidOnline` de
+ * `components/payments/patient-links-list.tsx`. Un cobro de antes de M12 (medio NULL) es manual. Puro: lo usan la pregunta
+ * del cierre (`lib/bookings*.ts`, CZ-BK, con las columnas de la select que ya lee el turno: +0 sentencias) y la sección
+ * del cargo (`bookingFeesInTx`).
+ */
+export function copagoCollectedByHand(b: {
+  paymentStatus: string;
+  copagoPaymentMethod: string | null;
+  copagoCollectedById: string | null;
+}): boolean {
+  if (b.paymentStatus !== "PAID") return false;
+  return !(b.copagoPaymentMethod === "MERCADO_PAGO" && b.copagoCollectedById == null);
+}
+
+/**
+ * La pregunta del staff con el copy armado (C-AUS3; el cliente la muestra tal cual). CZ (ZA-5): con
+ * `opts.copagoCollected`, la línea suma «El copago ya está cobrado.» AL FINAL de la de la seña / deuda (misma `line`, así
+ * el drawer, la vista Turnos y el menú de Inicio la muestran sin cambiar el cliente: `feePromptConfirm` la pasa entera
+ * como `message`). Sin `opts` (o `false`), el texto es el de siempre.
+ */
+export function feePromptOf(
+  bookingId: string,
+  q: Extract<AbsenceFeeQuote, { kind: "fee" }>,
+  opts?: { copagoCollected?: boolean }
+): FeePrompt {
   const C = BOOKING_FEE_COPY;
-  const line =
+  const base =
     q.prepaidCents <= 0
       ? C.promptDebt(q.chargeViaMp)
       : q.owedCents === 0
         ? C.promptRetained(q.prepaidCents)
         : C.promptDiscount(q.prepaidCents, q.owedCents);
+  const line = opts?.copagoCollected === true ? `${base} ${C.promptCopago}` : base;
   return {
     bookingId,
     kind: q.feeKind,

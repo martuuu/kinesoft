@@ -4,6 +4,10 @@
  *     próximas sesiones, ejercicios) sigue en «Tratamiento»; acá un link a esa pestaña.
  *   - «Te falta pagar $ X»: SOLO con deuda. El monto es el `totals.pendingCents` del estado de cuenta (el mismo número
  *     que la tarjeta de «Pagos»; acá no se suma ni se resta nada) y el subtítulo es el mismo copy de Pagos.
+ *   - [CZ-$U1] «Tenés un cargo pendiente de $X para pagar.» (ZB-13, decisión 8 del 15-nov): SOLO con cargos por ausencia
+ *     pendientes (`feeDueCents` de `loadClinicHomeExtras`, la regla de `loadPortalFeesInTx`, CZ-$). Va en una fila
+ *     APARTE de «Te falta pagar»: ese número es lo atendido (`totals.pendingCents`, sin cargos) y sumarlo acá contaría
+ *     dos veces el cargo si alguna vez el estado de cuenta lo incluye. Antes la home decía «al día» con un cargo vivo.
  * Server components puros: cero JS de cliente (Inicio está en ~108 de 125 kB). Reusan las clases de «Tratamiento» (la
  * tarjeta del plan) y del consultorio, y `planSummary` para que hechas/total/tira sean idénticas a las de la pestaña.
  */
@@ -66,6 +70,25 @@ export function HomeDueRow({ slug, dueCents }: { slug: string; dueCents: number 
           {PAYMENTS_COPY.due} <b>{formatARS(dueCents)}</b>
         </span>
         <span className={s.apptSub}>{PAYMENTS_COPY.dueSub}</span>
+      </span>
+      <ChevronRight className={s.chev} />
+    </Link>
+  );
+}
+
+/** [CZ-$U1] Copy literal de la decisión 8 (el monto ya formateado con `formatARS`). */
+export const HOME_FEE_COPY = {
+  pending: (amount: string) => `Tenés un cargo pendiente de ${amount} para pagar.`,
+} as const;
+
+export function HomeFeeRow({ slug, feeDueCents }: { slug: string; feeDueCents: number }) {
+  return (
+    <Link className={`${s.card} ${s.appt} ${s.homeDue}`} href={clinicPayments(slug)} data-home-fee="">
+      <span className={s.homeDueIco} aria-hidden="true">
+        <IconWallet />
+      </span>
+      <span className={s.apptMain}>
+        <span className={s.homeDueTitle}>{HOME_FEE_COPY.pending(formatARS(feeDueCents))}</span>
       </span>
       <ChevronRight className={s.chev} />
     </Link>

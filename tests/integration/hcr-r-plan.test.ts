@@ -308,7 +308,10 @@ describe.skipIf(!RUN)("BC2 · R-PLAN · planes por registro (C-HCR6)", () => {
     const { result, m: got } = await measure(() => getPatientPlans({ patientId: m.patientId }));
     expect(result.ok).toBe(true);
     console.info(`[HCR-R-PLAN6] getPatientPlans: ${got.statements} (base ${base}, acceso ${access}, planes ${plans})`);
-    expect(got.statements).toBe(access + plans - base + 1);
+    // CZ-HC (ZB-21, hallazgo CZ-HC-H1): +1 más SOLO porque `planTeam` es equipo del plan P y la matriz tiene S2 (del
+    // suplente, sin confirmar): `pendingConfirmationSessionIdsInTx` mira con UNA sentencia si su autor es del equipo.
+    // Sin candidatas no consulta nada (`[CZ-HC6]`); nunca crece por plan ni por sesión.
+    expect(got.statements).toBe(access + plans - base + 1 + 1);
 
     const before = (await measure(() => listPlans({}))).m.statements;
     // Más planes en OTRO paciente (y de otro responsable): la cantidad de sentencias no cambia.

@@ -23,7 +23,8 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { listPatients, setPatientShares, assignPatientToPractitioner } from "@/lib/patients";
+import { listPatients, assignPatientToPractitioner } from "@/lib/patients";
+import { revokeAllClinicalGrants, shareAuthorClinicalRecord } from "@/lib/clinical-grants";
 import {
   createBooking,
   archiveBooking,
@@ -183,7 +184,9 @@ describe.skipIf(!RUN)("P0.Z · hallazgos del revisor (b) de ES1", () => {
 
   it("[P0-Z] H-b2 una Secretaria asignada no maneja los shares del paciente", async () => {
     asUser(assistant.userId);
-    const r = await setPatientShares({ patientId: pSec, practitionerIds: [other.practitionerId] });
+    // CZ-SEC (INT-W3-H2): `setPatientShares` se borró; el atajo «Compartir mi HC con…» es `shareAuthorClinicalRecord`
+    // (agrega) + `revokeAllClinicalGrants` (corta). La Secretaria no atiende: no tiene HC propia que compartir.
+    const r = await shareAuthorClinicalRecord({ patientId: pSec, granteePractitionerIds: [other.practitionerId] });
     expect(r.ok).toBe(false);
     expect(await db.clinicalAccessGrant.count({ where: { patientId: pSec } })).toBe(0);
 
@@ -191,12 +194,12 @@ describe.skipIf(!RUN)("P0.Z · hallazgos del revisor (b) de ES1", () => {
     // AUTHOR en vez de `PatientShare` (congelada desde M32).
     asUser(kine.userId);
     const live = { patientId: pDx, scope: "AUTHOR", authorPractitionerId: kine.practitionerId, granteePractitionerId: other.practitionerId };
-    const ok = await setPatientShares({ patientId: pDx, practitionerIds: [other.practitionerId] });
+    const ok = await shareAuthorClinicalRecord({ patientId: pDx, granteePractitionerIds: [other.practitionerId] });
     expect(ok).toMatchObject({ ok: true });
     expect(await db.clinicalAccessGrant.count({ where: { ...live, revokedAt: null } })).toBe(1);
-    expect(await setPatientShares({ patientId: pDx, practitionerIds: [] })).toMatchObject({ ok: true });
+    expect(await revokeAllClinicalGrants({ patientId: pDx, granteePractitionerId: other.practitionerId })).toMatchObject({ ok: true });
     expect(await db.clinicalAccessGrant.count({ where: { ...live, revokedAt: null } })).toBe(0);
-    expect(await db.clinicalAccessGrant.count({ where: { ...live, revokeReason: "MANUAL" } })).toBe(1);
+    expect(await db.clinicalAccessGrant.count({ where: { ...live, revokeReason: "REVOKE_ALL" } })).toBe(1);
     expect(await db.patientShare.count({ where: { patientId: pDx } })).toBe(0);
   });
 

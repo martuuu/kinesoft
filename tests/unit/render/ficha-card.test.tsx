@@ -166,7 +166,8 @@ describe("[FC-3e2] tarjeta: chips, diagnósticos y cuerpo", () => {
     for (const k of ["imported", "lateEntry", "shared"]) expect(html).toContain(`data-chip="${k}"`);
     expect(html).toContain(">Importada<");
     expect(html).toContain(">Carga tardía<");
-    expect(html).toContain(">Compartida<");
+    // [CZ-HCU4] (HCR-U-FICHA-H1): el chip dice a quién («Con el paciente»), no solo «Compartida».
+    expect(html).toContain(">Con el paciente<");
     const stale = render(<NoteCard note={note({ sharedDocument: { status: "stale", documentId: "d", sharedAt: NOW.toISOString() } })} now={NOW} />);
     expect(stale).toContain(">Compartida · desactualizada<");
   });

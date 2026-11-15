@@ -106,6 +106,7 @@ import {
   type BookingFeeCommitted,
   PRACTITIONER_NOT_BOOKABLE_ERROR,
   bookingRefsError,
+  importUndoneDbRejection,
   buildBookingCreateData,
   checkPatientOverlap,
   classifyForWrite,
@@ -195,6 +196,8 @@ import {
 import type { ReceptionAction } from "@/lib/reception-state";
 import { bookablePractitionerWhere, isActorPractitioner } from "@/lib/practitioner-scope";
 import { readOnlyFailure, withReadOnlyResult } from "@/lib/read-only-result";
+// CZ (ZA-5): la regla de «copago cobrado a mano» es UNA (la pregunta del cierre y la sección del cargo, CZ-$).
+import { copagoCollectedByHand } from "@/lib/absence-fee-logic";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 import { ARCHIVE_COPY, type ArchiveDone } from "@/lib/archive-types";
 import { releaseLapsedPublicHoldInTx, releaseOwnExpiredPublicHold, type LapsedHoldCandidate } from "@/lib/booking-lapsed-hold-internal";
@@ -1454,6 +1457,11 @@ export async function createBooking(
     // BO3-F: modo lectura / soporte → su copy (antes caía en «No pudimos crear el turno.»).
     const ro = readOnlyFailure(e);
     if (ro) return ro;
+    // CZ (M33b, handoff de CZ-MIG): el trigger `Booking_reject_import_undone` es el respaldo de la base del chequeo de
+    // `validateBookingRefsInTx` (que ya relee la ficha `FOR KEY SHARE`, así que hoy no se llega). Si alguna vez se
+    // llega, el usuario ve el copy de «importación deshecha» y no «No pudimos crear el turno.».
+    const undone = importUndoneDbRejection(e);
+    if (undone) return { ok: false, error: bookingRefsError(undone) };
     // The partial unique index (tenant+patient+slot, non-cancelled) is the
     // race-free backstop for the patient-day guard: a genuinely-concurrent
     // second create at the same slot loses the INSERT race here. Two
@@ -1576,6 +1584,9 @@ async function updateBookingImpl(
     const cancelledChargeIds = await cancelLiveChargesOnCloseInTx(tx, actor, r.before.id, r.before.status, r.written.status);
     return { ...r, cancelledChargeIds };
   }).catch(async (e) => {
+    // CZ (M33b, handoff de CZ-MIG): re-vincular el turno a un «Import deshecho» lo frena antes `applyBookingUpdateInTx`
+    // (lee la ficha); el P0001 del trigger es el respaldo y sale por la misma rama `import-undone` de abajo.
+    if (importUndoneDbRejection(e)) return { kind: "import-undone" as const };
     // A reschedule that lands the turno on a slot the SAME patient already
     // occupies trips the partial unique index (patient+slot, non-cancelled).
     // S12: desde M1 hay un segundo único que una edición puede pisar,
@@ -1974,6 +1985,10 @@ async function markReceptionActionImpl(
         practitionerId: true,
         // `undoStatus`: guest / reserva pública impaga vuelven a PENDING.
         paymentStatus: true,
+        // CZ (ZA-5): medio y quién cobró (C-AS2), para la línea «El copago ya está cobrado.» de la pregunta de la
+        // multa al marcar Ausente. Escalares, misma sentencia.
+        copagoPaymentMethod: true,
+        copagoCollectedById: true,
         idempotencyKey: true,
         patient: { select: { firstName: true, lastName: true } },
         // SR: sala para el `BookingChangeRef` (escalar, misma sentencia).
@@ -2031,6 +2046,7 @@ async function markReceptionActionImpl(
       decision: feeDecision,
       now,
       caps: async () => caps,
+      copagoCollected: copagoCollectedByHand(row),
     });
     if (feeStep.kind === "stale") return { kind: "stale" as const };
     if (feeStep.kind === "prompt") return { kind: "fee-prompt" as const, prompt: feeStep.prompt };
@@ -3286,6 +3302,14 @@ async function createBookingsBatchImpl(
       // chocarían igual. Se corta con el copy en vez de contarla como «omitida» y devolver ok con 0 creados.
       const ro = readOnlyFailure(e);
       if (ro) return ro;
+      // CZ (M33b, handoff de CZ-MIG): el P0001 del trigger en esta fecha (respaldo del `import-undone` de arriba, que lee
+      // la ficha antes). Mismo criterio: sin turnos creados en la corrida, el copy; con alguno, se corta (cada fecha es
+      // su propia tx, así que las anteriores ya quedaron comiteadas y se informan como siempre).
+      const undone = importUndoneDbRejection(e);
+      if (undone) {
+        if (created === 0) return { ok: false, error: bookingRefsError(undone) };
+        break;
+      }
       // A patient+instant collision that the preflight missed (someone else
       // booked it in between) is a DUPLICATE, not a mystery failure — the old
       // catch-all lumped it into "omitidos por conflicto" with no explanation.

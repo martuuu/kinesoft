@@ -56,11 +56,9 @@ const ALLOWLIST: Record<string, string> = {
   "lib/invitations.ts#listTeamMembers": "PF2-d: /configuracion lee el equipo en su tx única (invitations-read); la action queda con su barrera requireTeamManager para tests.",
   "lib/mp-connect-actions.ts#getMyMpAccount": "Contrato C-TP4 (T5): /configuracion arma la vista en su loader (una tx); la action queda para tests. Gate getActor, sin soporte y solo el profesional propio.",
   // BC2 W3 (INT-W3): las 9 actions de `lib/clinical-grants.ts` salieron del allowlist (todas tienen llamador en la UI de
-  // W3). Estas dos quedaron SIN llamador porque U-PAT pasó «Compartir mi historia clínica con…» a las actions de K-GRANT
-  // (`shareAuthorClinicalRecord` solo agrega; esta reemplaza la lista entera y con una lista vieja revocaría sin
-  // confirmar). Hallazgo INT-W3-H2: borrarlas en Z junto con sus 6 tests de integración.
-  "lib/patients.ts#getPatientShareList": "BC2 W3: el panel nuevo lee listPatientClinicalGrants; queda para 6 tests de integración hasta borrarla en Z (INT-W3-H2). Gate getActor + patientAccessFor full (si no, []); devuelve solo ids de profesionales.",
-  "lib/patients.ts#setPatientShares": "BC2 W3: el panel nuevo usa shareAuthorClinicalRecord/revokeAllClinicalGrants; queda para 6 tests de integración hasta borrarla en Z (INT-W3-H2). Gate getActor + writableError + clinical.read + clinicalWriteError + destinatarios activos clínicos; audit hc.grant/hc.revoke.",
+  // W3). CZ-SEC (INT-W3-H2, decisión 7 del 15-nov) borró `setPatientShares` / `getPatientShareList`, que habían quedado
+  // sin llamador al pasar «Compartir mi historia clínica con…» a K-GRANT; sus 6 tests de integración usan
+  // `shareAuthorClinicalRecord` / `revokeAllClinicalGrants`.
   "lib/patients.ts#getPatientName":"Diagnóstico en pausa (CF): vuelve con la guía. Su único llamador era /diagnostico (deep-link C10). Gate getActor + where tenantId, sin audit.",
   "lib/patients.ts#getPatientBillableCount": "PF2-b: el perfil del paciente lo carga patient-profile-loader en una tx (patients-profile-internal); la action queda para tests. Gate patientAccessFor + seesBookings.",
   "lib/patients.ts#getPatientCore": "PF2-b: el perfil del paciente usa patientCoreInTx desde su loader; la action queda para tests. Gate patientAccessFor (none → null) y escribe el audit patient.read.",

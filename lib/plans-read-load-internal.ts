@@ -69,6 +69,10 @@ export const PLAN_READ_SELECT = {
       notes: true,
       // BC2 R-PLAN (C-HCR6): el autor clínico decide quién ve `notes` (el suplente ve lo suyo); +0 sentencias.
       clinicalAuthorPractitionerId: true,
+      // CZ-HC (ZB-21): sin esto, una sesión YA confirmada de un autor que no es el responsable cuenta como candidata en
+      // `pendingConfirmationSessionIdsInTx` y cuesta una sentencia de más (el resultado es el mismo). Columna de la misma
+      // relación: +0 sentencias.
+      clinicalConfirmedAt: true,
       priceCents: true,
       _count: { select: { exercises: true } },
       // Solo el turno ACTIVO (I2: a lo sumo uno). Es el criterio de

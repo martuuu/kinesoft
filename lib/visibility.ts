@@ -398,30 +398,5 @@ async function patientsLinkedToPractitioner(
   return new Set(rows.map((r) => r.patientId));
 }
 
-/**
- * Destinatarios del atajo «Compartir mi HC con…» (BC2, PA-9): los `granteePractitionerId` con un grant AUTHOR VIVO
- * sobre el paciente. Con `authorPractitionerId`, solo los de ESE autor (el atajo es por autor, decisión 8); sin él,
- * los de cualquier autor (incluye el backfill de `PatientShare`: autor = el profesional a cargo). Antes leía
- * `PatientShare`, congelada desde M32. Sin duplicados. `tenantId` primes the RLS transaction y filtra a mano.
- */
-export async function listPatientShares(
-  patientId: string,
-  tenantId: string,
-  db?: DbClient,
-  authorPractitionerId?: string
-): Promise<string[]> {
-  const rows = await withTenantDb(tenantId, db, (c) =>
-    c.clinicalAccessGrant.findMany({
-      where: {
-        tenantId,
-        patientId,
-        scope: "AUTHOR",
-        revokedAt: null,
-        ...(authorPractitionerId ? { authorPractitionerId } : {}),
-      },
-      select: { granteePractitionerId: true },
-      orderBy: { createdAt: "asc" },
-    })
-  );
-  return [...new Set(rows.map((r) => r.granteePractitionerId))];
-}
+// INT-W3-H2 (CZ-SEC): `listPatientShares` (destinatarios AUTHOR vivos de un paciente) quedó sin uso al borrar
+// `getPatientShareList`; el panel lee `listPatientClinicalGrants` (lib/clinical-grants.ts). Se borró con ella.

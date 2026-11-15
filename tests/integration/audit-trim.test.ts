@@ -14,10 +14,20 @@
  * Símbolos reales contra Postgres, en los dos roles (`npm run test:integration -- audit-trim` y `:owner`).
  * El trigger se crea con el owner y filtra por `entityId`: no toca a otros tests que corran en paralelo.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+
+// [CZ-EXP] Desde CZ (ZA-8 de BC2) la ruta del export pide la 2FA prendida y el step-up (`requireStepUp`). Este archivo
+// prueba otra cosa (que el export en solo lectura quede auditado); el corte real del step-up se prueba en tests/integration/cz-exp.test.ts. Se reemplaza la
+// dependencia, no la ruta bajo test (molde de tenant-export.test.ts y ct-k1-co-owner.test.ts).
+vi.mock("@/lib/two-factor-step-up", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/two-factor-step-up")>()),
+  requireStepUp: async () => {},
+}));
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { getPatientCore, setPatientDefaultCopago, setPatientShares, createPatient } from "@/lib/patients";
+import { getPatientCore, setPatientDefaultCopago, createPatient } from "@/lib/patients";
+// CZ-SEC (INT-W3-H2): «Compartir mi HC con…» = `shareAuthorClinicalRecord` (`setPatientShares` se borró).
+import { shareAuthorClinicalRecord } from "@/lib/clinical-grants";
 import { archiveBooking, setBookingCopagoPaid } from "@/lib/bookings";
 import { exportPatientsCsv } from "@/lib/patients-export-internal";
 import { GET as exportTenant } from "@/app/api/consultorio/export/route";
@@ -135,10 +145,10 @@ describe.skipIf(!RUN)("[PL-A] recorte de auditoría", () => {
     asUser(A.userId);
     const other = await addPractitioner(db, A, "PRACTITIONER");
     const p = await addPatient(db, A);
-    const failed = await withFailingAudit(p, () => setPatientShares({ patientId: p, practitionerIds: [other.practitionerId] }));
+    const failed = await withFailingAudit(p, () => shareAuthorClinicalRecord({ patientId: p, granteePractitionerIds: [other.practitionerId] }));
     expect(failed.ok).toBe(false);
     expect(await db.clinicalAccessGrant.count({ where: { patientId: p } })).toBe(0);
-    expect((await setPatientShares({ patientId: p, practitionerIds: [other.practitionerId] })).ok).toBe(true);
+    expect((await shareAuthorClinicalRecord({ patientId: p, granteePractitionerIds: [other.practitionerId] })).ok).toBe(true);
     expect(
       await db.clinicalAccessGrant.count({
         where: { patientId: p, scope: "AUTHOR", authorPractitionerId: A.practitionerId, granteePractitionerId: other.practitionerId, revokedAt: null },

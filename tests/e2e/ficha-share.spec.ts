@@ -42,7 +42,7 @@ test("@390 compartir → la paciente la ve en «Documentos» → dejar de compar
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Compartir", exact: true }).click();
   await expect(page.getByText("Ficha compartida")).toBeVisible();
-  await expect(card(page, noteId).getByText("Compartida", { exact: true })).toBeVisible();
+  await expect(card(page, noteId).getByText("Con el paciente", { exact: true })).toBeVisible();
 
   const db = ownerClient();
   try {
@@ -73,7 +73,7 @@ test("@390 compartir → la paciente la ve en «Documentos» → dejar de compar
     // `useConfirm`: diálogo con el título y el botón «Dejar de compartir».
     await page.getByRole("dialog", { name: "Dejar de compartir" }).getByRole("button", { name: "Dejar de compartir" }).click();
     await expect(page.getByText("La ficha ya no se comparte")).toBeVisible();
-    await expect(card(page, noteId).getByText("Compartida", { exact: true })).toHaveCount(0);
+    await expect(card(page, noteId).getByText("Con el paciente", { exact: true })).toHaveCount(0);
 
     // Para la paciente ya no está: ni en la lista ni por su URL (404) ni el PDF.
     await portal.goto(`/portal/c/${fx.slug}/documentos`);

@@ -151,15 +151,19 @@ describe("[BO-Z B6] export de consultorios suspendidos desde Configuración", ()
     expect(orderExportBlocks(blocked, null)).toBe(blocked);
   });
 
-  it("lista cada bloqueado con su link `?tenant=` y el del activo; el pedido en primario", () => {
+  // [CZ-EXP] Desde CZ (ZA-8 de BC2) cada descarga es un botón que confirma el código antes de navegar: ya no hay
+  // `href` en el HTML. El `?tenant=` de cada bloqueado se arma al confirmar (`exportHref`, probado abajo y en
+  // cz-exp-ui); acá se fija qué botón es de qué consultorio (`data-export-download`) y cuál va en primario.
+  it("lista cada bloqueado con su botón (`data-export-download` = su id) y el del activo; el pedido en primario", () => {
     const html = renderToStaticMarkup(<ExportPanel blocked={blocked} requestedTenantId="t-a" />);
     expect(html).toContain("Descargar el export de Kine Norte (suspendido)");
     expect(html).toContain("Descargar el export de Kine Sur (dado de baja)");
-    expect(html).toContain(`href="${exportHref("t-a")}"`);
-    expect(html).toContain(`href="${exportHref("t-b")}"`);
+    expect(exportHref("t-a")).toBe("/api/consultorio/export?tenant=t-a");
+    expect(html).not.toContain(`href="${exportHref("t-a")}"`);
     expect(html).toContain("Descargar el export de este consultorio");
     expect(html).toMatch(/class="k-btn k-btn-primary"[^>]*data-export-download="t-a"/);
-    expect(html).toMatch(/class="k-btn k-btn-ghost"[^>]*data-export-download="true"/);
+    expect(html).toMatch(/class="k-btn k-btn-ghost"[^>]*data-export-download="t-b"/);
+    expect(html).toMatch(/class="k-btn k-btn-ghost"[^>]*data-export-download=""/);
   });
 
   it("sin bloqueados: el botón de siempre; sin ser OWNER del activo: solo los bloqueados", () => {

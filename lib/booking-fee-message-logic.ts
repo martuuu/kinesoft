@@ -15,6 +15,7 @@
  */
 import { toARDateKey, toARDow, toARMinutes } from "@/lib/datetime-ar";
 import { toArMobileE164 } from "@/lib/phone-e164";
+import { formatArPhone } from "@/lib/phone-format";
 
 const DOW_SHORT = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"] as const;
 
@@ -81,7 +82,8 @@ export type LateCancelClinicContact = { whatsapp: string | null; phone: string |
  * Modo `whatsapp` de C-AUS4 (tarde, sin pagado de antemano ni multa): sin botón de cancelar; el mensaje armado, el
  * número de WhatsApp clickeable y el teléfono. Devuelve DATOS (la UI pone el ícono y el copy alrededor):
  *  - `message`: el texto (también para «Copiar» si no hay WhatsApp);
- *  - `whatsappHref` / `whatsappLabel`: el `wa.me` con el mensaje y el número a mostrar (`+549…`), o null;
+ *  - `whatsappHref` / `whatsappLabel`: el `wa.me` con el mensaje y el número a mostrar, o null. CZ (ZG-2 (3)): el label va
+ *    legible («+54 9 11 2222-3333», `formatArPhone`), no el E.164 pegado; el `wa.me` sigue con los dígitos;
  *  - `phoneHref` / `phoneLabel`: el `tel:` y el teléfono tal como lo cargó el consultorio, o null.
  * Con los dos en null, la UI muestra solo el mensaje y «Escribile al consultorio».
  */
@@ -102,7 +104,7 @@ export function lateCancelContact(
   return {
     message,
     whatsappHref: e164 ? `https://wa.me/${e164.slice(1)}?text=${encodeURIComponent(message)}` : null,
-    whatsappLabel: e164,
+    whatsappLabel: e164 ? formatArPhone(e164) : null,
     phoneHref,
     phoneLabel: phoneHref ? (contact?.phone ?? "").trim() : null,
   };

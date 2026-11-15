@@ -194,7 +194,7 @@ describe("[HCR-UF] U-FICHA · línea de tiempo", () => {
     expect(html).toContain("Escribí la primera.");
     expect(html).not.toContain("vacío");
     expect(html.replace(/<[^>]+>/g, "")).not.toMatch(/\d/);
-    const none = render(<HiddenHistoryNotice summary={{ latest: null, liveCount: 0 }} asEmpty fallback={<p>vacío</p>} />);
+    const none = render(<HiddenHistoryNotice summary={{ latest: null, liveCount: 0, hasHiddenHistory: false }} asEmpty fallback={<p>vacío</p>} />);
     expect(none).toBe("<p>vacío</p>");
   });
 });

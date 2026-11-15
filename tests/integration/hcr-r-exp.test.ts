@@ -72,6 +72,14 @@ vi.mock("@/lib/hc-pdf/render-internal", async (importOriginal) => {
 });
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+// [CZ-EXP] Desde CZ (ZA-8 de BC2) la ruta del export pide la 2FA prendida y el step-up (`requireStepUp`). Este archivo
+// prueba otra cosa (qué HC trae el export y a quién se le niega); el corte real del step-up se prueba en tests/integration/cz-exp.test.ts. Se reemplaza la
+// dependencia, no la ruta bajo test (molde de tenant-export.test.ts y ct-k1-co-owner.test.ts).
+vi.mock("@/lib/two-factor-step-up", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/two-factor-step-up")>()),
+  requireStepUp: async () => {},
+}));
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import type { PrismaClient } from "@prisma/client";

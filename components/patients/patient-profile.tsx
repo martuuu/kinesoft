@@ -148,13 +148,16 @@ export const PROFILE_PLAN_COPY = {
  * EV2-3a: «Evoluciones» exige además `clinical.read` del MIEMBRO (no del consultorio): un Titular sin agenda o un
  * Administrador/a pueden tener acceso `full` a la ficha y no tienen HC (PL-1, §20.17). Falla cerrado: sin el flag, no
  * está.
+ *
+ * CZ-HCU (HCR-U-FILE-H2): «Archivos» también. Desde BC2 un archivo es HC por registro (C-HCR2): sin `clinical.read` el
+ * server no devuelve ninguno y la pestaña quedaba visible y siempre vacía (Titular sin agenda, Administrador/a).
  */
 export function profileTabsFor(
   modules: ReadonlySet<TenantModule>,
   opts: { clinicalRead?: boolean } = {}
 ): Tab[] {
   return PROFILE_TABS.filter(
-    (t) => isProfileTabAllowed(t, modules) && (t !== "evoluciones" || opts.clinicalRead === true)
+    (t) => isProfileTabAllowed(t, modules) && ((t !== "evoluciones" && t !== "archivos") || opts.clinicalRead === true)
   );
 }
 

@@ -1,5 +1,8 @@
 import { Card } from "@/components/ui/card";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
+import { StepUpProvider } from "@/components/account/step-up-modal";
+import { ExportButton } from "./export-button";
+import { EXPORT_COPY } from "./export-download";
 
 /**
  * Configuración → «Exportar datos» (BO5-C, plan §19.5; BO-D4). Solo para el OWNER: el export completo es la vía
@@ -8,20 +11,22 @@ import { EyebrowLabel } from "@/components/ui/eyebrow";
  * profesional del consultorio; `canExportTenantData` de CT-K1 en la ruta). Por eso el aviso de abajo dice que cada
  * descarga queda registrada: con dos personas que pueden bajarla, el registro es lo que la hace auditable.
  *
- * Sin estado ni actions: el botón es un link de descarga a `GET /api/consultorio/export` (OWNER, 3 por hora por
- * consultorio, soporte → 403). Es un `<a download>` y no un `fetch`: el navegador baja el archivo en streaming sin
- * cargarlo entero en la memoria de la pestaña. `tenantId` va en la URL solo cuando el que lo monta lo pasa (p. ej.
- * /suspendido, donde no hay consultorio activo).
+ * La descarga es `GET /api/consultorio/export` (OWNER, 3 por hora por consultorio, soporte → 403), con un `<a download>`
+ * y no un `fetch`: el navegador baja el archivo en streaming sin cargarlo entero en la memoria de la pestaña. `tenantId`
+ * va en la URL solo cuando el que lo monta lo pasa (los consultorios bloqueados).
+ *
+ * CZ-EXP (CZ W1, ZA-8 de BC2; decisión 4 de Martin del 15-nov): desde CZ la ruta pide la 2FA prendida y el código
+ * fresco de esta sesión (toda la HC del consultorio sale por acá). El link pasó a ser `ExportButton` (export-button.tsx):
+ * confirma con `useStepUpAction` y recién después navega. Por eso el panel monta su `StepUpProvider` (en `(app)` no hay
+ * uno global) y dice ANTES del clic por qué se pide el código (`EXPORT_COPY.stepUpReason`).
  *
  * Lo que incluye y lo que no sale de `EXPORT_FIELDS` (lib/tenant-export-logic.ts); si cambia allá, cambia acá. BC2
  * (C-HCR8): incluye TODA la historia clínica de todos los autores, más permisos, resúmenes por profesional y
  * confirmaciones; los exports por paciente o por ficha llevan solo lo visible para quien los pide.
  */
-export const EXPORT_ROUTE = "/api/consultorio/export";
-
-export function exportHref(tenantId?: string | null): string {
-  return tenantId ? `${EXPORT_ROUTE}?tenant=${encodeURIComponent(tenantId)}` : EXPORT_ROUTE;
-}
+// CZ-EXP: la URL vive en export-download.tsx (lo liviano que también usa /suspendido, que ya no importa este archivo:
+// el panel trae el modal de step-up y /suspendido es superficie pública). Se re-exporta para los que la leían de acá.
+export { EXPORT_ROUTE, exportHref } from "./export-download";
 
 const LIST_STYLE = {
   margin: "10px 0 0",
@@ -108,35 +113,34 @@ export function ExportPanel({
 
       <Card style={{ padding: 20 }}>
         <EyebrowLabel>Descargar</EyebrowLabel>
-        <p style={{ margin: "10px 0 14px", fontSize: 13.5, lineHeight: 1.5, color: "var(--navy-700)" }}>
+        <p style={{ margin: "10px 0 0", fontSize: 13.5, lineHeight: 1.5, color: "var(--navy-700)" }}>
           El archivo es un <strong>JSON</strong> (formato estándar que cualquier sistema puede leer). Tiene datos de
           salud de tus pacientes: guardalo en un lugar seguro y no lo mandes por mail ni chat.
         </p>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {ordered.map((b) => (
-            <a
-              key={b.tenantId}
-              href={exportHref(b.tenantId)}
-              download
-              className={`k-btn ${b.tenantId === requestedTenantId || !showActive ? "k-btn-primary" : "k-btn-ghost"}`}
-              data-export-download={b.tenantId}
-              style={{ display: "inline-flex", textDecoration: "none", maxWidth: "100%", whiteSpace: "normal" }}
-            >
-              Descargar el export de {b.tenantName} ({b.kind === "closed" ? "dado de baja" : "suspendido"})
-            </a>
-          ))}
-          {showActive && (
-            <a
-              href={exportHref(tenantId)}
-              download
-              className={`k-btn ${requestedBlocked ? "k-btn-ghost" : "k-btn-primary"}`}
-              data-export-download
-              style={{ display: "inline-flex", textDecoration: "none" }}
-            >
-              {ordered.length > 0 ? "Descargar el export de este consultorio" : "Descargar export"}
-            </a>
-          )}
-        </div>
+        {/* CZ-EXP: el aviso va ANTES del clic (el modal del código lo repite con `stepUpReason`): sin 2FA prendida no se puede descargar, y así no es una sorpresa. */}
+        <p data-export-step-up-reason style={{ margin: "8px 0 14px", fontSize: 13.5, lineHeight: 1.5, color: "var(--navy-700)" }}>
+          {EXPORT_COPY.stepUpReason}
+        </p>
+        <StepUpProvider stepUpReason={EXPORT_COPY.stepUpReason}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-start" }}>
+            {ordered.map((b) => (
+              <ExportButton
+                key={b.tenantId}
+                tenantId={b.tenantId}
+                marker={b.tenantId}
+                primary={b.tenantId === requestedTenantId || !showActive}
+                label={`Descargar el export de ${b.tenantName} (${b.kind === "closed" ? "dado de baja" : "suspendido"})`}
+              />
+            ))}
+            {showActive && (
+              <ExportButton
+                tenantId={tenantId}
+                primary={!requestedBlocked}
+                label={ordered.length > 0 ? "Descargar el export de este consultorio" : "Descargar export"}
+              />
+            )}
+          </div>
+        </StepUpProvider>
         <p style={{ margin: "12px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "var(--navy-500)" }}>
           Con muchos pacientes puede tardar unos minutos: dejá la pestaña abierta hasta que termine. Podés descargarlo
           hasta 3 veces por hora. Cada descarga queda registrada.

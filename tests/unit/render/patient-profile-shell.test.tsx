@@ -149,10 +149,11 @@ describe("[S22b] pickProfilePlans", () => {
 });
 
 describe("[S22b] pestañas por módulo y deep-link", () => {
-  it("General: sin Sesiones ni Planes; Kinesiología: todas (sin clinical.read, sin Evoluciones)", () => {
-    expect(profileTabsFor(GENERAL)).toEqual(["resumen", "turnos", "archivos", "antec", "fact", "actividad"]);
+  // [CZ-HCU6] (HCR-U-FILE-H2): sin clinical.read tampoco «Archivos» (un archivo es HC por registro desde BC2).
+  it("General: sin Sesiones ni Planes; Kinesiología: todas (sin clinical.read, sin Evoluciones ni Archivos)", () => {
+    expect(profileTabsFor(GENERAL)).toEqual(["resumen", "turnos", "antec", "fact", "actividad"]);
     expect(profileTabsFor(KINE)).toEqual([
-      "resumen", "turnos", "sesiones", "planes", "archivos", "antec", "fact", "actividad",
+      "resumen", "turnos", "sesiones", "planes", "antec", "fact", "actividad",
     ]);
   });
 
@@ -187,7 +188,8 @@ describe("[CF-L1] perfil sin la pestaña EVA", () => {
     for (const mods of [GENERAL, KINE]) {
       for (const clinicalRead of [false, true]) expect(profileTabsFor(mods, { clinicalRead })).not.toContain("evol");
     }
-    expect(profileTabsFor(KINE)).toEqual(["resumen", "turnos", "sesiones", "planes", "archivos", "antec", "fact", "actividad"]);
+    // [CZ-HCU6]: sin clinical.read tampoco «Archivos».
+    expect(profileTabsFor(KINE)).toEqual(["resumen", "turnos", "sesiones", "planes", "antec", "fact", "actividad"]);
   });
 
   it("?tab=evol cae a la pestaña por defecto (HC con clinical.read, Resumen sin)", () => {
@@ -284,8 +286,9 @@ describe("[S22b] shell en un consultorio General", () => {
         </ToastProvider>
       </TenantModulesProvider>,
     );
+    // [CZ-HCU6]: este render no pasa `capabilities` (sin clinical.read) → sin «Archivos» (HCR-U-FILE-H2).
     expect(tabLabels(html)).toEqual([
-      "Resumen", "Turnos", "Sesiones", "Planes", "Archivos", "Antecedentes", "Facturación", "Actividad",
+      "Resumen", "Turnos", "Sesiones", "Planes", "Antecedentes", "Facturación", "Actividad",
     ]);
     expect(html).toMatch(/>Planes<span[^>]*>1</);
     // P0-S02u-perfil (badge = lo que lista la vista), leído del render del

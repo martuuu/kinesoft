@@ -16,6 +16,7 @@ import {
   splitOverdueGroups,
   type PatientGroup,
 } from "@/components/seguimiento/seguimiento-model";
+import { SESSION_CLINICAL_UI_COPY, openSessionPendingConfirmation } from "@/components/seguimiento/session-clinical-model";
 import styles from "./seguimiento.module.css";
 
 /**
@@ -248,7 +249,16 @@ function OverdueGroups({ groups }: { groups: PatientGroup<OpenSessionRow>[] }) {
                     <span className={styles.ellipsis} title={s.programTitle}>
                       {s.programTitle}
                     </span>
-                    <span className={styles.nowrap}>{whenFmt(s.scheduledFor)}</span>
+                    {/* CZ-HCU (ZB-21): el Tag va dentro de la 3.ª celda; la fila es una grilla de 3 columnas. */}
+                    <span className={styles.nowrap}>
+                      {whenFmt(s.scheduledFor)}
+                      {openSessionPendingConfirmation(s) && (
+                        <>
+                          {" "}
+                          <Tag tone="sky">{SESSION_CLINICAL_UI_COPY.pendingTag}</Tag>
+                        </>
+                      )}
+                    </span>
                   </Link>
                 </li>
               );
@@ -343,6 +353,8 @@ function SessionCard({
           )}
           {sinEvolucion && <Tag tone="soft">{SEGUIMIENTO_COPY.sinEvolucionTag}</Tag>}
           {sinTurno && variant !== "sinTurno" && <Tag tone="soft">Sin turno</Tag>}
+          {/* CZ-HCU (ZB-21): lo cargó un suplente y lo confirma el equipo; antes solo se veía entrando a la sesión. */}
+          {openSessionPendingConfirmation(s) && <Tag tone="sky">{SESSION_CLINICAL_UI_COPY.pendingTag}</Tag>}
         </div>
         <div
           style={{

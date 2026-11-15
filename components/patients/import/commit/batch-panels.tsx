@@ -118,7 +118,9 @@ export function CommittedPanels({
           {skipped > 0 ? <Stat label={COMMIT_COPY.statSkipped} value={skipped} /> : null}
         </dl>
         <p className={s.note}>
-          {practitioner ? COMMIT_COPY.assignSavedTo(practitioner) : `${IMPORT_ASSIGN_COPY.common}: ${IMPORT_ASSIGN_COPY.commonHint}`}
+          {/* CZ-HCU (R-W0-3): `commonHint` termina en «elegí «Un profesional»» y acá ya no hay selector: va el mismo dato en
+              pasado (`commonSaved`, ya nombra «Consultorio común»). */}
+          {practitioner ? COMMIT_COPY.assignSavedTo(practitioner) : IMPORT_ASSIGN_COPY.commonSaved}
         </p>
         <ReportLink batchId={summary.id} purged={purged} />
         <DetailLink href={detailHref} />

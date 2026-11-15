@@ -134,6 +134,24 @@ export function splitPlanSessions(sessions: readonly PlanSessionDTO[]): {
   return { live, archived };
 }
 
+/**
+ * CZ-HCU (ZB-21 de BC2, decisión de Martin del 15-nov: «sumarlo ahora»). Sesiones vivas del plan que cargó un suplente
+ * y nadie del equipo confirmó (C-HCR6). El booleano lo calcula el server en la misma sentencia (CZ-HC,
+ * `PlanSessionDTO.pendingConfirmation`) y solo es `true` para quien puede confirmar: la card no infiere nada, solo
+ * cuenta. `=== true` y el campo opcional en la firma: un DTO sin el campo (caché vieja) da 0 y la línea no aparece.
+ */
+export function planPendingConfirmCount(
+  sessions: readonly (Pick<PlanSessionDTO, "archivedAt" | "state"> & { pendingConfirmation?: boolean })[]
+): number {
+  return sessions.filter((s) => s.archivedAt == null && s.state !== "archived" && s.pendingConfirmation === true).length;
+}
+
+/** Literal del brief de CZ §35.4 (d): «1 sesión de suplente para confirmar» / «N sesiones de suplente para confirmar». */
+export function planPendingConfirmLabel(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1 ? "1 sesión de suplente para confirmar" : `${n} sesiones de suplente para confirmar`;
+}
+
 /** `YYYY-MM-DD` → `dd/mm` (etiqueta de día; no pasa por `Date`). */
 function dayKeyShort(key: string): string {
   const [, m, d] = key.split("-");
@@ -364,6 +382,8 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
   // BC2 (C-HCR6): lo clínico del plan (notas) es del equipo; compartir, del responsable o su custodio. Sale del server.
   const clinical = planClinicalOf(plan);
   const pct = plan.totalLive > 0 ? Math.round((plan.done / plan.totalLive) * 100) : 0;
+  // CZ-HCU (ZB-21): en el encabezado, visible con la card plegada (antes solo se veía entrando a cada sesión).
+  const pendingConfirmLabel = archivedPlan ? null : planPendingConfirmLabel(planPendingConfirmCount(plan.sessions));
   const discharge = permissions.manage ? planDischargePrompt(plan) : null;
   // E2: la clave ausente = el actor no la puede ver. `null` (sin vigente) solo con obra social.
   const showAuth = "authorization" in plan && plan.authorization !== undefined && (plan.authorization !== null || insured === true);
@@ -492,6 +512,10 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
                   {plan.status === "COMPLETED" && <IconCheck size={10} stroke={3} />} {PLAN_STATUS_LABEL[plan.status]}
                 </Tag>
                 {archivedPlan && <Tag tone="soft">Archivado</Tag>}
+                {pendingConfirmLabel && (
+                  // Mismo tono que «Pendiente de confirmar» del detalle de la sesión (session-detail.tsx).
+                  <Tag tone="sky">{pendingConfirmLabel}</Tag>
+                )}
                 <span className="k-mono" style={{ fontSize: 11, color: "var(--navy-500)" }}>
                   {plan.done}/{plan.totalLive} · {pct}%
                 </span>

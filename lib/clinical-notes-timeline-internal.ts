@@ -17,11 +17,12 @@ import { Prisma, type BookingStatus, type ClinicalNoteKind } from "@prisma/clien
 import { mergeTimeline } from "@/lib/clinical-notes-logic";
 import { toClinicalNoteDTO, type ClinicalNoteSelected, type NoteDtoCtx } from "@/lib/clinical-notes-internal";
 import {
-  custodyAuthorDepartedSql,
   noteRootVisibleSql,
   noteVisibleSql,
   sessionClinicalVisibleSql,
 } from "@/lib/clinical-visibility-internal";
+import { kindReadable } from "@/lib/clinical-visibility-logic";
+import { sessionPendingConfirmationSql } from "@/lib/plans-read-internal";
 import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import {
   CLINICAL_NOTE_FUTURE_LIMIT_MS,
@@ -308,16 +309,9 @@ export async function timelineRowsInTx(
           -- BC2 W3 (INT-W3, handoff U-FICHA 1; C-HCR6): «Pendiente de confirmar» con el MISMO criterio que
           -- «getSessionDetail» (planTeamInTx): la cargó alguien de afuera del equipo (responsable, o el a cargo si
           -- es legacy; grants PLAN del plan; custodio del responsable) y nadie la confirmó. En la misma sentencia.
-          (s."clinicalAuthorPractitionerId" IS NOT NULL AND s."clinicalConfirmedAt" IS NULL
-            AND s."clinicalAuthorPractitionerId" IS DISTINCT FROM COALESCE(tp."practitionerId", pa."assignedPractitionerId")
-            AND NOT EXISTS (SELECT 1 FROM "ClinicalAccessGrant" g
-              WHERE g."tenantId" = tp."tenantId" AND g."revokedAt" IS NULL
-                AND g."granteePractitionerId" = s."clinicalAuthorPractitionerId"
-                AND ((g.scope = 'PLAN' AND g."programId" = tp.id)
-                  OR (g.scope = 'CUSTODY' AND g."patientId" = tp."patientId"
-                      AND g."authorPractitionerId" = COALESCE(tp."practitionerId", pa."assignedPractitionerId")
-                      AND ${custodyAuthorDepartedSql(Prisma.sql`g."authorPractitionerId"`, tenantId)})))
-          ) AS "pendingConfirmation"
+          -- CZ-HC: el fragmento es el compartido con la tarjeta del plan y Seguimiento (lib/plans-read-internal), así
+          -- las tres superficies no divergen. Acá NO se ata a quien mira: la timeline ya filtra por lo visible.
+          ${sessionPendingConfirmationSql("s", "tp", "pa", tenantId)} AS "pendingConfirmation"
         FROM "Session" s
         JOIN "TreatmentProgram" tp ON tp.id = s."programId"
         JOIN "Patient" pa ON pa.id = tp."patientId" AND pa."tenantId" = tp."tenantId"
@@ -386,25 +380,51 @@ export function capTimelinePage(rows: TimelineRows, maxItems: number, maxChars: 
  * raíces vivas ANTES del `LIMIT 1` (en la CTE, sin joins: el LATERAL y el turno se leen solo para la última). «Viva» =
  * raíz no anulada (mismo criterio que el índice parcial y Seguimiento, EV2-D18). Sin fichas → `{ latest: null, 0 }`.
  * BC2: «última» y contador son de las raíces VISIBLES (es la proyección de la pestaña, no un chequeo de integridad).
+ *
+ * CZ-HC (W3-REV-6, C-HCR4): `hasHiddenHistory` = hay raíces VIVAS del paciente que el resolver NO me da por visibles
+ * (fichas de otro profesional sin grant hacia mí). Va en la MISMA sentencia (+0: `pf2-profile-budget` fija el techo de
+ * la tx 3 del perfil) como un `EXISTS` booleano: ni cuántas ni de quién, el aviso de la UI no dice nada más. Por qué el
+ * `FROM (SELECT …) one LEFT JOIN live`: antes, sin raíces visibles la sentencia no devolvía fila; justo ese es el caso
+ * del aviso (A no tiene fichas, B sí), así que la fila tiene que salir igual y `latest` se arma solo si hay `id`.
+ * Sin lectura de fichas (`kindReadable`: Secretaria, Facturación, soporte, módulo apagado) o con el paciente fuera del
+ * scope, el fragmento del resolver es `FALSE` y `NOT FALSE` daría `true` para todo: ahí va el literal `FALSE` sin
+ * consultar (no tienen HC que pedir y el aviso no aplica).
  */
 export async function clinicalSummaryInTx(
   tx: DbClient,
   p: { tenantId: string; patientId: string; ctx: NoteReadCtx }
 ): Promise<PatientClinicalSummary> {
-  const rows = await tx.$queryRaw<(RawNoteRow & { liveCount: number })[]>`
+  const scope = p.ctx.scope;
+  const canAskHidden = kindReadable(scope, "note") && scope.patients.has(p.patientId);
+  // `COALESCE(…, FALSE)`: el fragmento del resolver nunca debería dar NULL (autor NOT NULL), pero un NULL acá haría que
+  // `NOT NULL` excluya la fila y el aviso se apague en silencio; ante la duda cuenta como «no la veo».
+  const hiddenSql = canAskHidden
+    ? Prisma.sql`EXISTS (
+        SELECT 1 FROM "ClinicalNote" h
+        WHERE h."tenantId" = ${p.tenantId} AND h."patientId" = ${p.patientId}
+          AND h."amendsNoteId" IS NULL AND h."voidedAt" IS NULL
+          AND NOT COALESCE(${noteRootVisibleSql(scope, "h")}, FALSE))`
+    : Prisma.sql`FALSE`;
+  const rows = await tx.$queryRaw<(Partial<RawNoteRow> & { liveCount: number | null; hasHiddenHistory: boolean })[]>`
     WITH live AS (
       SELECT n.id, count(*) OVER ()::int AS "liveCount"
       FROM "ClinicalNote" n
       WHERE n."tenantId" = ${p.tenantId} AND n."patientId" = ${p.patientId}
         AND n."amendsNoteId" IS NULL AND n."voidedAt" IS NULL
-        AND ${noteRootVisibleSql(p.ctx.scope, "n")}
+        AND ${noteRootVisibleSql(scope, "n")}
       ORDER BY n."occurredAt" DESC, n.id COLLATE "C" DESC
       LIMIT 1
     )
-    SELECT ${NOTE_COLUMNS}, live."liveCount"
-    FROM live JOIN "ClinicalNote" n ON n.id = live.id AND n."tenantId" = ${p.tenantId} ${NOTE_JOINS}`;
+    SELECT ${NOTE_COLUMNS}, live."liveCount", one."hasHiddenHistory"
+    FROM (SELECT ${hiddenSql} AS "hasHiddenHistory") one
+    LEFT JOIN live ON TRUE
+    LEFT JOIN "ClinicalNote" n ON n.id = live.id AND n."tenantId" = ${p.tenantId} ${NOTE_JOINS}`;
   const row = rows[0];
-  return { latest: row ? rawToDTO(row, p.ctx) : null, liveCount: row?.liveCount ?? 0 };
+  return {
+    latest: row?.id ? rawToDTO(row as RawNoteRow, p.ctx) : null,
+    liveCount: row?.liveCount ?? 0,
+    hasHiddenHistory: canAskHidden && row?.hasHiddenHistory === true,
+  };
 }
 
 /**

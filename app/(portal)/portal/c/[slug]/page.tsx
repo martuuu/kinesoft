@@ -12,6 +12,8 @@
  *
  * - **Tu tratamiento** (PP-ZF2-6, ZB-10): tarjeta liviana del plan (título, n de N sesiones) solo con plan visible.
  * - **Te falta pagar** (PP-ZF2-6): la fila con el número de Pagos, solo con deuda.
+ * - **Cargo pendiente** ([CZ-$U1], ZB-13): «Tenés un cargo pendiente de $X para pagar.», solo con cargos por ausencia
+ *   pendientes (`feeDueCents`, 1 sentencia en `loadClinicHomeExtras`). Fila aparte: no se suma a «Te falta pagar».
  *
  * UI-CLI había dejado afuera las dos últimas «para no duplicar lecturas» y el desvío del prototipo aprobado (PP0 «Va»)
  * no quedó anotado; el revisor ZB lo marcó y Martin lo pidió. Salen de `loadClinicHomeExtras` (funciones de server de
@@ -42,7 +44,7 @@ import {
 } from "@/components/portal/clinic/icons";
 import { HOME_COPY } from "@/components/portal/clinic/clinic-copy";
 import { loadClinicHomeExtras } from "@/components/portal/clinic/home-data";
-import { HomeDueRow, HomePlanCard } from "@/components/portal/clinic/home-cards";
+import { HomeDueRow, HomeFeeRow, HomePlanCard } from "@/components/portal/clinic/home-cards";
 import s from "@/components/portal/clinic/clinic.module.css";
 
 export const dynamic = "force-dynamic";
@@ -182,6 +184,8 @@ export default async function ClinicHomePage({
           </nav>
 
           {extras.dueCents > 0 ? <HomeDueRow slug={slug} dueCents={extras.dueCents} /> : null}
+          {/* `Number.isSafeInteger`: un monto que no es entero positivo no se pinta (nunca «$ NaN» en la home). */}
+          {Number.isSafeInteger(extras.feeDueCents) && extras.feeDueCents > 0 ? <HomeFeeRow slug={slug} feeDueCents={extras.feeDueCents} /> : null}
 
           {upcoming.length > 1 ? (
             <section className={s.stack} aria-labelledby="after-h">

@@ -223,7 +223,7 @@ describe("[MB2-HC5] FichaDrawer variant=\"quick\" (C-MB2-HC)", () => {
 
 describe("[MB2-HC6] R-MB-18: «Nueva ficha» es un FAB, no una barra sticky sobre el buscador", () => {
   const home = (): PatientClinicalHome => ({
-    summary: { latest: null, liveCount: 1 },
+    summary: { latest: null, liveCount: 1, hasHiddenHistory: false },
     firstPage: { items: [{ type: "note", key: "n:n-1", at: note().occurredAt, note: note(), amendments: [], session: null } as TimelineItem], nextCursor: null },
     composer: { candidates: [booking()] },
     deepLink: null,

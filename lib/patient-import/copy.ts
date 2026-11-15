@@ -78,9 +78,18 @@ export const IMPORT_TAB_HINTS: Record<ImportTabKey, string> = {
 export const IMPORT_ASSIGN_COPY = {
   title: "¿De quién son estos pacientes?",
   common: "Consultorio común",
+  // CZ-HCU (R-W0-3, decisión de Martin del 15-nov: se mantiene la asignación al primer turno). Literal del brief de CZ
+  // §35.4 (d): dice dónde quedan, qué pasa solo y qué hacer si ya se sabe de quién son (el selector ya existe).
   commonHint:
-    "Quedan sin profesional asignado. Cuando un paciente saque su primer turno, queda asignado al profesional de ese " +
-    "turno.",
+    "Quedan en «Consultorio común», sin profesional. Cuando cada paciente saque su primer turno, queda asignado al " +
+    "profesional de ese turno. Si ya sabés de quién son, elegí «Un profesional».",
+  /**
+   * CZ-HCU: el panel «Importado» (`batch-panels.tsx`) reusaba `commonHint`, que ahora ofrece «elegí «Un profesional»»:
+   * después de importar ya no hay selector. Este es el mismo dato en pasado, sin la acción (handoff al integrador).
+   */
+  commonSaved:
+    "Los pacientes nuevos quedaron en «Consultorio común», sin profesional. Cuando cada paciente saque su primer " +
+    "turno, queda asignado al profesional de ese turno.",
   practitionerHint: "Todos los pacientes nuevos quedan asignados a este profesional.",
   existingUntouched: "A los pacientes que ya estaban no les cambiamos la asignación.",
 } as const;

@@ -420,7 +420,10 @@ export async function getDownloadUrl(id: string): Promise<ActionResult<{ url: st
       action: "patientFile.download",
       entity: "PatientFile",
       entityId: id,
-      payload: { name: row.name, patientId: row.patientId },
+      // HCR-R-FILE-H3 / ARC-FILE-H2 (CZ-SEC): sin `name`. El nombre de un estudio puede ser PHI («RMN - VIH+.pdf») y
+      // la Actividad muestra el payload en crudo; el archivo ya está en `entityId`. Los eventos viejos con `name` quedan
+      // (el audit no se reescribe) y la Actividad los sigue filtrando por la visibilidad del archivo (C-HCR2).
+      payload: { patientId: row.patientId },
     });
   } catch (err) {
     reportError("patient_file.download_audit_failed", err, { fileId: id });

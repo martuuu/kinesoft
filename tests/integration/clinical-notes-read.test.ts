@@ -398,7 +398,8 @@ describe.skipIf(!RUN)("EV2-2b · lecturas de evoluciones", () => {
       expect(page).not.toBeNull();
       expect(page!.items.filter((i) => i.type === "note")).toEqual([]);
       const s = await getPatientClinicalSummary(patientId);
-      expect(s).toEqual({ latest: null, liveCount: 0 });
+      // CZ-HC (W3-REV-6): no ve las fichas de PRO, pero el resumen avisa que existen (booleano, sin quién ni cuántas).
+      expect(s).toEqual({ latest: null, liveCount: 0, hasHiddenHistory: true });
       // El turno tiene ficha viva de PRO: no se muestra NI se ofrece crear otra (C-HCR4: integridad genérica).
       expect(await getBookingClinicalNote(bookingWithNote)).toEqual({ note: null, amendments: [], voided: [], canCreate: false });
       // El historial de una ficha que no ve: null, como «sin acceso» (no `[]`).

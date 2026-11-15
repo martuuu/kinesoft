@@ -93,7 +93,8 @@ describe("[AUS-MAIL] concepto y WhatsApp (C-AUS4, C-AUS8)", () => {
     const c = lateCancelContact({ whatsapp: "+5491145678901", phone: "011 4567-8901" }, MON);
     expect(c.message).toBe("Hola, necesito cancelar mi turno del lun 9/11 a las 10:30");
     expect(c.whatsappHref).toMatch(/^https:\/\/wa\.me\/5491145678901\?text=/);
-    expect(c.whatsappLabel).toBe("+5491145678901");
+    // [CZ-$7] ZG-2 (3): el label va legible (`formatArPhone`); el `wa.me` de arriba sigue con los dígitos pegados.
+    expect(c.whatsappLabel).toBe("+54 9 11 4567-8901");
     expect(c.phoneHref).toBe("tel:01145678901");
     expect(c.phoneLabel).toBe("011 4567-8901");
     expect(lateCancelContact({ whatsapp: null, phone: "+54 11 4567-8901" }, MON)).toMatchObject({
@@ -186,6 +187,59 @@ describe("[AUS-MAIL] mail del cargo al paciente (C-AUS8)", () => {
     const copyOnly = (src: string) => src.replace(/\b[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*\b/g, "id");
     const hits = files.flatMap((f) => findClaims(f, copyOnly(readFileSync(join(process.cwd(), f), "utf8"))));
     expect(hits, hits.join("\n")).toEqual([]);
+  });
+
+  // ── CZ-T (INT-W1-H4): mutaciones de control sobre `lib/email/templates-fees.ts` que sobrevivían a [AUS-MAIL8..14]. ──
+  // Cada caso nombra la mutación que mata (evidencia en `wip-20/cz-hallazgos.md` «## CZ-T»).
+
+  it("[CZ-T1] cubierto: sin la línea anti-phishing «no pagues» aunque llegue un `payUrl` (mata `pay` sin `owed > 0`)", () => {
+    // Si `pay` no exige diferencia, el mail de un cargo cubierto dice «no pagues» sin haber nada que pagar.
+    const covered = mail({ depositAppliedCents: 500_000 });
+    expect(covered.text).not.toContain("Si no esperabas este mail, no pagues");
+    expect(covered.text).not.toContain("Mercado Pago");
+  });
+
+  it("[CZ-T2] link de pago que no es http(s): cae a «Podés pagarlo en el consultorio», sin hablar de Mercado Pago (mata el `safeHref` de `pay`)", () => {
+    // `composeClinic` ya descarta el botón, pero sin el filtro propio el cuerpo prometía «lo procesa Mercado Pago» y el
+    // pie decía «no pagues» en un mail sin link: el paciente no sabe cómo pagar.
+    const evil = mail({ payUrl: "javascript:alert(1)", portalUrl: null });
+    expect(evil.text).toContain("Podés pagarlo en el consultorio.");
+    expect(evil.text).not.toContain("Mercado Pago");
+    expect(evil.text).not.toContain("Si no esperabas este mail, no pagues");
+    expect(evil.text).not.toContain("El link vence");
+  });
+
+  it("[CZ-T3] portal que no es http(s): sin «Ver mi cuenta» ni `javascript:` (defensa duplicada con `composeClinic`)", () => {
+    // Mutante equivalente: sacar el `safeHref` del portal no cambia la salida porque `composeClinic` filtra igual. El caso
+    // queda para que, si alguien saca el filtro de `composeClinic`, el de acá siga cubriendo.
+    const evil = mail({ payUrl: null, payExpiresAt: null, portalUrl: "javascript:alert(1)" });
+    expect(all(evil)).not.toContain("javascript:");
+    expect(evil.text).not.toContain("Ver mi cuenta");
+  });
+
+  it("[CZ-T4] «Ver mi cuenta» es el botón principal sin link de pago y el secundario con link (mata el `variant` fijo)", () => {
+    const bg = (html: string, label: string) => {
+      const i = html.indexOf(label);
+      const start = html.lastIndexOf('class="ks-btn"', i);
+      return /bgcolor="([^"]+)"/.exec(html.slice(start, i))?.[1];
+    };
+    const withPay = mail();
+    const noPay = mail({ payUrl: null, payExpiresAt: null });
+    const primaryBg = bg(withPay.html, `Pagar ${formatARS(500_000)}`);
+    expect(primaryBg).toBeTruthy();
+    expect(bg(noPay.html, "Ver mi cuenta")).toBe(primaryBg);
+    expect(bg(withPay.html, "Ver mi cuenta")).not.toBe(primaryBg);
+  });
+
+  it("[CZ-T5] preheader del cubierto sin monto; pie con el motivo y la línea de dudas en las tres variantes", () => {
+    const covered = mail({ depositAppliedCents: 500_000 });
+    expect(covered.html).toContain("Cargo por ausencia del turno del lun 9/11, ya cubierto.");
+    expect(covered.html).not.toContain(`Cargo de ${escapeAmp(formatARS(500_000))}`);
+    expect(mail().html).toContain(`Cargo de ${escapeAmp(formatARS(500_000))} por ausencia del turno del lun 9/11.`);
+    for (const m of [mail(), covered, mail({ payUrl: null, payExpiresAt: null, portalUrl: null })]) {
+      expect(m.text).toContain("Recibiste este mail porque tenías un turno en Kinesio Palermo.");
+      expect(m.text).toContain("Si tenés dudas sobre el cargo, escribile al consultorio.");
+    }
   });
 });
 

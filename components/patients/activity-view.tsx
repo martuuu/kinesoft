@@ -41,6 +41,13 @@ export function ActivityView({ patientId }: { patientId: string }) {
 }
 
 /**
+ * CZ-HCU (ZA-3 de BC2, PA-10 enmendado): la Actividad filtra los eventos de HC por la visibilidad de su raíz o su autor,
+ * así que una lista vacía no quiere decir que no pasó nada; «Todavía no hay actividad registrada» lo afirmaba. Literal del
+ * brief de CZ §35.4 (d).
+ */
+export const ACTIVITY_EMPTY = "Sin movimientos que puedas ver.";
+
+/**
  * EV2-3d: la lista sin el fetch, separada para poder montarla en un render test estático (`renderToStaticMarkup` no
  * corre efectos) con eventos reales de evoluciones e impresión.
  */
@@ -48,7 +55,7 @@ export function ActivityTimeline({ events }: { events: ActivityEvent[] }) {
   if (events.length === 0) {
     return (
       <Card style={{ padding: 18, textAlign: "center", color: "var(--navy-500)" }}>
-        Todavía no hay actividad registrada para este paciente.
+        {ACTIVITY_EMPTY}
       </Card>
     );
   }

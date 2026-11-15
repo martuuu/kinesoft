@@ -11,6 +11,9 @@ vi.mock("@/lib/clinical-notes-internal", () => ({ toClinicalNoteDTO: vi.fn() }))
 // BC2 (R-HC): las lecturas ahora importan los fragmentos SQL del resolver (que arrastra `lib/authz` → sesión). Estos
 // puros no los usan.
 vi.mock("@/lib/clinical-visibility-internal", () => ({ noteRootVisibleSql: vi.fn(), noteVisibleSql: vi.fn(), sessionClinicalVisibleSql: vi.fn() }));
+// CZ-HC (W3-REV-6 / ZB-21): la timeline suma el fragmento «pendiente de confirmar» de `lib/plans-read-internal` (que
+// arrastra `plan-authz-internal` → `lib/authz` → sesión). Estos puros tampoco lo usan; lo cubre `[CZ-HC*]` en integración.
+vi.mock("@/lib/plans-read-internal", () => ({ sessionPendingConfirmationSql: vi.fn() }));
 
 import {
   CLINICAL_HOME_FIRST_PAGE_ITEMS,

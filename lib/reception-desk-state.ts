@@ -199,10 +199,29 @@ export function deskFilters(canCollect: boolean): ReadonlyArray<{ id: DeskFilter
 }
 
 /**
- * ¿La fila entra en el chip? «Todos» = el día sin cancelados (la misma base que `total` de los KPIs; un cancelado
- * no es trabajo de la recepción, se reactiva desde la agenda).
+ * [CZ-$U5] ZG-2 (4) de BC3: con qué criterio cuenta el chip «Por cobrar». Sin esto el chip contaba solo el copago
+ * (`owesCopago`, sin mirar quién cobra) mientras el panel «Por cobrar» (`cashWithFees`, ZB-5) ya sumaba los cargos por
+ * ausencia y recortaba por `canCollectRow`: la Secretaria veía «Por cobrar 0» en el chip con un Ausente que debía $ 5.000
+ * en el panel de al lado. Con `cash`, el chip y la tabla filtrada usan EXACTAMENTE la regla del panel:
+ *   - debe copago y el viewer lo cobra (`cashEntries`), o
+ *   - no está cancelado y su paciente debe un cargo (`feeOwed`, de las deudas de `useFeeDues`, ya recortadas por rol).
+ * Lo recibe por función (y no el mapa) para que este módulo de lib no dependa del de la agenda (`fee-due-chip`).
  */
-export function matchesDeskFilter(e: ReceptionEntry<BookingDTO>, f: DeskFilter): boolean {
+export type DeskCashMatch = { viewer: DeskViewer; feeOwed?: (patientId: string | null) => boolean };
+
+function inDeskCash(e: ReceptionEntry<BookingDTO>, cash: DeskCashMatch | undefined): boolean {
+  if (!cash) return owesCopago(e);
+  if (owesCopago(e) && canCollectRow(cash.viewer, e.row)) return true;
+  // Mismo corte que `cashWithFees`: sin cobro, los cargos no cuentan (el chip ni existe).
+  return cash.viewer.canCollect && e.state !== "cancelado" && cash.feeOwed?.(e.row.patientId ?? null) === true;
+}
+
+/**
+ * ¿La fila entra en el chip? «Todos» = el día sin cancelados (la misma base que `total` de los KPIs; un cancelado
+ * no es trabajo de la recepción, se reactiva desde la agenda). `cash`: ver `DeskCashMatch` (sin él, «Por cobrar» es solo
+ * el copago, como antes de CZ: lo usan los tests y las caras que no tienen las deudas).
+ */
+export function matchesDeskFilter(e: ReceptionEntry<BookingDTO>, f: DeskFilter, cash?: DeskCashMatch): boolean {
   switch (f) {
     case "todos":
       return e.state !== "cancelado";
@@ -213,7 +232,7 @@ export function matchesDeskFilter(e: ReceptionEntry<BookingDTO>, f: DeskFilter):
     case "demorados":
       return e.state === "demorado";
     case "por-cobrar":
-      return owesCopago(e);
+      return inDeskCash(e, cash);
     case "atendidos":
       return e.state === "atendido" || e.state === "ausente";
   }

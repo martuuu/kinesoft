@@ -109,7 +109,7 @@ const candidate = (over: Partial<ComposerBookingCandidate> = {}): ComposerBookin
 });
 function home(over: Partial<PatientClinicalHome> = {}): PatientClinicalHome {
   return {
-    summary: { latest: null, liveCount: 1 },
+    summary: { latest: null, liveCount: 1, hasHiddenHistory: false },
     firstPage: { items: [noteItem(note())], nextCursor: null },
     composer: { candidates: [candidate()] },
     deepLink: null,

@@ -1,4 +1,11 @@
-import { getAccessSnapshot, tryGetActor } from "@/lib/session";
+import { getAccessSnapshot, tryGetActor, UnauthenticatedError } from "@/lib/session";
+import {
+  STEP_UP_REQUIRED_COPY,
+  TWO_FACTOR_SETUP_COPY,
+  StepUpRequiredError,
+  TwoFactorSetupRequiredError,
+  requireStepUp,
+} from "@/lib/two-factor-step-up";
 import { rateLimit } from "@/lib/rate-limit";
 import { loadExportTenant, streamTenantExport } from "@/lib/tenant-export-internal";
 import { readIdleShellState } from "@/lib/idle-logout-internal";
@@ -31,13 +38,16 @@ export const dynamic = "force-dynamic";
  * BC2 (C-HCR8, AUDIT §5.50 ampliado): el archivo trae TODA la HC (de todos los autores), los permisos, los resúmenes por
  * autor y las confirmaciones del suplente, también para el Titular sin agenda, que en la app no ve HC (decisión 7). Es
  * la vía para llevarse la HC entera: por eso la 2FA pendiente corta antes de todo (arriba).
+ *
+ * CZ-EXP (ZA-8 de BC2, decisión 4 del 15-nov): y por eso también pide la 2FA prendida y el código fresco de esta sesión
+ * (`requireStepUp`; 403 si falta cualquiera de los dos). Configuración y /suspendido piden el código antes de navegar.
  */
 export async function GET(req: Request) {
   // BC2 Z (ZA-8, parte que no depende de Martin): el mismo cierre por inactividad (IN, §27) que los otros exports
   // (`pacientes/export`, `agenda/export`). Esta ruta tampoco pasa por el layout `(app)` y desde BC2 es la vía a TODA la
   // HC: en la PC compartida que Chrome reabrió, un GET bajaba el consultorio entero. 401 ANTES de leer nada. No depende
   // del consultorio activo (cookie de ESTA sesión), así que el Titular de un consultorio suspendido sigue exportando.
-  // Exigir 2FA prendida + step-up (como la custodia) lo decide Martin (ZA-8 / HCR-R-EXP-H3).
+  // CZ-EXP: Martin lo decidió el 15-nov (ZA-8 / HCR-R-EXP-H3, decisión 4): 2FA prendida + step-up, abajo.
   if ((await readIdleShellState()).kind === "expired") {
     return new Response("Unauthorized", { status: 401, headers: { "Cache-Control": "no-store" } });
   }
@@ -47,6 +57,25 @@ export async function GET(req: Request) {
   // corta en el resto de la app) y `tryGetActor` devuelve null con la 2FA pendiente sin cortar: con solo la
   // contraseña robada del Titular se bajaba el consultorio entero (pacientes e historia clínica).
   if (snapshot.twoFactor.state === "required") return new Response("Unauthorized", { status: 401 });
+  // CZ-EXP (CZ W1, ZA-8 de BC2; decisión 4 de Martin del 15-nov): además, la 2FA PRENDIDA y el código fresco (10 min)
+  // de ESTA sesión, como la custodia de HC. Por qué: el archivo trae la HC de todo el consultorio; con la sesión abierta
+  // en una PC compartida (o la 2FA pasada hace horas) un GET la bajaba entera. Va acá, DESPUÉS de la 2FA pendiente (que
+  // sigue en 401) y ANTES de todo lo demás: antes del rate limit, para que pegar la URL sin código no gaste el cupo de
+  // 3 por hora del Titular ([CZ-EXP6]), y antes de leer nada (sin `tenant.export.started`). Los dos rechazos del
+  // step-up son 403 (la sesión es válida, falta un paso): sin 2FA → «Activá la verificación…»; sin código fresco →
+  // «Confirmá que sos vos…». El botón llama antes a `confirmTenantExportStepUp` (lib/tenant-export-stepup.ts), que
+  // pide el código con el modal; esto es la barrera, aquello la UX. `requireStepUp` cruza la cookie con el
+  // `session_id` del token: una cookie de otra PC no sirve ([CZ-EXP4]).
+  try {
+    await requireStepUp({ userId: snapshot.userId });
+  } catch (err) {
+    const noStore = { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" };
+    if (err instanceof TwoFactorSetupRequiredError) return new Response(TWO_FACTOR_SETUP_COPY, { status: 403, headers: noStore });
+    if (err instanceof StepUpRequiredError) return new Response(STEP_UP_REQUIRED_COPY, { status: 403, headers: noStore });
+    // La foto y el usuario de la sesión no coinciden (sesión cerrada en el medio): como sin sesión.
+    if (err instanceof UnauthenticatedError) return new Response("Unauthorized", { status: 401, headers: noStore });
+    throw err;
+  }
   const actor = await tryGetActor();
   if (actor?.support) return new Response("Forbidden", { status: 403 });
 

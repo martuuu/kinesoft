@@ -201,6 +201,8 @@ describe("[HCR-UPAT3] «Dejar de compartir» (D-HCR-2)", () => {
     expect(revoke.indexOf("save.run(")).toBeGreaterThan(revoke.indexOf("ask(second)"));
     expect(panel).toContain("shareAuthorClinicalRecord(");
     expect(panel).not.toContain("setPatientShares(");
+    // CZ-SEC (INT-W3-H2): las dos actions viejas ya no existen; el panel pre-marca con `listPatientClinicalGrants`.
+    expect(panel).not.toContain("getPatientShareList(");
   });
 });
 

@@ -55,6 +55,11 @@ export const FEE_SECTION_COPY = {
   discounted: (amount: string) => `Se descontó la seña de ${amount}`,
   linkUntil: (when: string) => `Link de pago vigente hasta el ${when}`,
   linkExpired: "El link de pago venció: podés reenviar uno nuevo.",
+  /**
+   * [CZ-$U4] ZA-3 (BC3, AUS-MP-H6): la seña que el cargo consumió se reintegró desde el panel de Mercado Pago (fuera de la
+   * app). D-AUS-18: el cargo NO se recalcula; antes solo lo decía la campana y en el turno seguía «Se descontó la seña».
+   */
+  depositRefunded: (amount: string, when: string) => `La seña de ${amount} se reintegró desde Mercado Pago el ${when}: el cargo no cambió.`,
   paidOn: (when: string) => `el ${when}`,
   waivedOn: (when: string) => `el ${when}`,
   /** ZB-9: sin cargo (nunca hubo) vs. después de perdonar: no vuelve a preguntar «¿Cobrar…?» como estado suelto. */
@@ -124,11 +129,29 @@ export type FeeRowView = {
   actions: FeeActionKey[];
 };
 
+/** [CZ-$U4] La seña del cargo vivo reintegrada por fuera (`depositRefundedAt` / `depositRefundedCents` del lector, CZ-$). */
+export type FeeDepositRefund = { at: string; cents: number };
+
+/** [CZ-$U4] El reintegro de la seña se dice SOLO en el cargo vivo (PENDING o PAID): uno perdonado ya no retiene nada. */
+export function depositRefundOf(d: BookingFeesData, f: BookingFeeView): FeeDepositRefund | null {
+  if (f.status === "WAIVED" || f.depositAppliedCents <= 0 || !d.depositRefundedAt) return null;
+  const cents = d.depositRefundedCents ?? 0;
+  return cents > 0 ? { at: d.depositRefundedAt, cents } : null;
+}
+
 /** Una fila de la sección (puro). Montos y permisos del server; el texto, acá. */
-export function feeRowView(f: BookingFeeView, now: Date = new Date()): FeeRowView {
+export function feeRowView(f: BookingFeeView, now: Date = new Date(), refund: FeeDepositRefund | null = null): FeeRowView {
   const C = BOOKING_FEE_COPY;
   const details: string[] = [];
-  if (f.depositAppliedCents > 0) details.push(FEE_SECTION_COPY.discounted(formatARS(f.depositAppliedCents)));
+  if (f.depositAppliedCents > 0) {
+    // [CZ-$U4] Con la seña ya devuelta, «Se descontó la seña» mentiría: se dice que volvió (monto reintegrado, día en
+    // hora AR) y que el cargo quedó igual (D-AUS-18).
+    details.push(
+      refund
+        ? FEE_SECTION_COPY.depositRefunded(formatARS(refund.cents), arShortDate(refund.at))
+        : FEE_SECTION_COPY.discounted(formatARS(f.depositAppliedCents))
+    );
+  }
   let status: string = C.statusLabel[f.status];
   let tone: FeeRowView["tone"] = "pending";
   if (f.status === "PENDING") {
@@ -177,11 +200,15 @@ export function generateLineOf(d: BookingFeesData): string | null {
 /**
  * La pregunta de «Generar cargo»: la MISMA que el cierre (C-AUS3, `feePromptOf` de AUS-K): título con la multa y la línea
  * de lo pagado («La seña de $Y queda retenida» / «Se descuenta la seña de $Y: quedan $Z»).
+ * [CZ-$U3] ZA-5 (decisión 9 del 15-nov): con el copago ya cobrado a mano (`copagoCollected` del lector, CZ-$) suma
+ * `BOOKING_FEE_COPY.promptCopago`, como el cierre: sin esa línea se generaba la multa sin ver que el paciente ya había
+ * pagado el turno.
  */
-export function generatePromptOf(q: FeeGenerateQuote): ConfirmOptions {
+export function generatePromptOf(q: FeeGenerateQuote, copagoCollected = false): ConfirmOptions {
   const C = BOOKING_FEE_COPY;
   const line = q.prepaidCents <= 0 ? undefined : q.owedCents === 0 ? C.promptRetained(q.prepaidCents) : C.promptDiscount(q.prepaidCents, q.owedCents);
-  return { title: C.promptTitle(q.quoteCents), message: line, confirmLabel: C.generate };
+  const message = [line, copagoCollected ? C.promptCopago : undefined].filter((l): l is string => !!l).join(" ") || undefined;
+  return { title: C.promptTitle(q.quoteCents), message, confirmLabel: C.generate };
 }
 
 /** ¿Hay algo para mostrar? Sin cargos ni «Generar cargo», la sección no ocupa lugar. */
@@ -244,7 +271,7 @@ export function FeeSectionBody({
     <section data-fee-section="" aria-label={FEE_SECTION_COPY.title} style={{ ...sectionCard, display: "grid", gap: 10, fontSize: 12.5 }}>
       <h3 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: "var(--navy-900)" }}>{FEE_SECTION_COPY.title}</h3>
       {data.fees.map((f) => {
-        const v = feeRowView(f, now);
+        const v = feeRowView(f, now, depositRefundOf(data, f));
         const open = collecting === f.id;
         return (
           <div key={f.id} data-fee={f.id} data-fee-status={f.status} style={{ display: "grid", gap: 6 }}>
@@ -466,7 +493,7 @@ export function FeeSection({ bookingId, version, onChanged }: FeeSectionProps) {
     let quote: FeeGenerateQuote = data.generate;
     // Si la multa cambió mientras se preguntaba, se vuelve a preguntar con la nueva (C-AUS3), a lo sumo 3 veces.
     for (let i = 0; i < 3; i++) {
-      if (!(await confirm(generatePromptOf(quote)))) return;
+      if (!(await confirm(generatePromptOf(quote, data.copagoCollected)))) return;
       const q = quote;
       const r = await runAction("generate", "generate", () => generateBookingFee({ bookingId, quoteCents: q.quoteCents, idempotencyKey }));
       if (!r || r.ok || r.code !== "quoteChanged" || !r.quote) {

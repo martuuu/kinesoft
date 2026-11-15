@@ -158,6 +158,7 @@ function detail(id: string, o: Partial<PortalBookingDetailResult["booking"]> = {
       pay: { kind: "unavailable", bookingId: id, reason: "off", message: "Este consultorio no tiene pagos online." },
       calendar: { googleUrl: "https://calendar.google.com/x", icsUrl: `https://app.test/booking/${id}/ics?t=tok` },
       policyNotice: null, // BC3 (integrador W3, AUS-PORT-H5): obligatorio en el DTO
+      fee: null, // [CZ-$11] CZ (ZB-4/22): obligatorio en el DTO (el cargo vivo del turno cerrado)
       ...o,
       selfService: { cancel, reschedule, needsClinicContact: needs },
     },

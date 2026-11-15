@@ -114,7 +114,7 @@ describe("[HCR-UF] U-FICHA · sesión del suplente y vacíos", () => {
 
   it("[HCR-UF7] historia oculta: solo un booleano del server; el copy no cuenta cuántas ni de quién (C-HCR4)", () => {
     expect(hasHiddenHistory(null)).toBe(false);
-    expect(hasHiddenHistory({ latest: null, liveCount: 0 })).toBe(false);
+    expect(hasHiddenHistory({ latest: null, liveCount: 0, hasHiddenHistory: false })).toBe(false);
     expect(hasHiddenHistory({ latest: null, liveCount: 0, hasHiddenHistory: true } as never)).toBe(true);
     for (const s of [C.hiddenEmpty, C.hiddenNotice, C.hiddenHint, C.bookingTakenByOther]) {
       expect(s).not.toMatch(/\d/);

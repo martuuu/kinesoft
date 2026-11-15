@@ -11,6 +11,7 @@
  */
 import type { ClinicalNoteDTO, PatientClinicalHome, TimelineSessionDTO } from "@/lib/clinical-notes-types";
 import type { ClinicalGrantPerson, ClinicalVisibilityValue } from "@/components/clinical-share/types";
+import { visibilityGranteeIds } from "@/components/clinical-share/logic";
 
 export const FICHA_VISIBILITY_COPY = {
   /** Literales del brief de BC2 (los busca el QA «HCR»). */
@@ -50,8 +51,10 @@ export const FICHA_VISIBILITY_COPY = {
    * y qué hacer (pedirla).
    */
   hiddenEmpty: "Todavía no tenés fichas de este paciente.",
-  hiddenNotice: "Otros profesionales del consultorio tienen fichas propias de este paciente que no están compartidas con vos.",
-  hiddenHint: "Si las necesitás, pediles que las compartan.",
+  // CZ-HCU (W3-REV-6, decisión de Martin del 15-nov: «texto con acción»). Literal del brief de CZ §35.4 (d). Sigue sin
+  // decir cuántas ni de quién (C-HCR4): el server manda solo `hasHiddenHistory: boolean` (CZ-HC).
+  hiddenNotice: "Este paciente tiene historia clínica con otros profesionales.",
+  hiddenHint: "Si la necesitás, pediles que te la compartan.",
   /** Ficha ajena en el turno del drawer (C-HCR4, HCR-R-HC-H4): genérico, sin autor. */
   bookingTakenByOther: "Este turno ya tiene una ficha.",
 } as const;
@@ -108,7 +111,9 @@ export function sessionPendingConfirmation(s: TimelineSessionDTO): boolean {
 
 /**
  * ¿Hay historia clínica de otros autores que quien mira no ve? (C-HCR4: el server cuenta TODO y responde un booleano,
- * sin cuántas ni de quién). El campo `hasHiddenHistory` del resumen es un handoff al integrador W3: sin él, `false`.
+ * sin cuántas ni de quién). El campo `hasHiddenHistory` del resumen lo agrega CZ-HC (W1 de CZ, `EXISTS` en la misma
+ * sentencia del resumen). Se lee tolerante a propósito: un DTO sin el campo (caché vieja, lector que no lo trae) da
+ * `false` y nunca se inventa un aviso.
  */
 export function hasHiddenHistory(summary: PatientClinicalHome["summary"] | null | undefined): boolean {
   return !!summary && (summary as { hasHiddenHistory?: unknown }).hasHiddenHistory === true;
@@ -122,4 +127,25 @@ export function visibilitySummary(value: ClinicalVisibilityValue, recipients: re
   // Ids que ya no están entre los destinatarios (se dio de baja mientras tanto): se cuentan igual, sin nombre.
   if (names.length === 0) return FICHA_VISIBILITY_COPY.sharedWith;
   return FICHA_VISIBILITY_COPY.sharedWithNames(names);
+}
+
+/**
+ * CZ-HCU (W3-REV-5): «Compartida con…» elegido y nadie tildado. Antes el alta guardaba igual y quedaba «Solo yo» sin
+ * avisar (quien eligió compartir creía que la ficha o el archivo se veía). Ahora el formulario frena el guardado con
+ * `CLINICAL_SHARE_COPY.pickAtLeastOne` («Elegí al menos un profesional.», que el selector ya pinta en `aria-live`) y
+ * lleva el foco a la primera casilla. Vale para fichas (`ficha-form.tsx`) y archivos (`archivos-view.tsx`). Cuenta igual
+ * que lo que se manda al server (`visibilityGranteeIds`): si eso queda vacío, no hay a quién compartir.
+ */
+export function sharedWithoutRecipients(value: ClinicalVisibilityValue): boolean {
+  return value.mode === "shared" && visibilityGranteeIds(value).length === 0;
+}
+
+/**
+ * Primera casilla habilitada del selector de destinatarios (`RecipientChecklist`: ids `${idPrefix}-r-<profesional>`;
+ * los que ya la ven por el atajo AUTHOR vienen deshabilitados). Recibe la raíz por parámetro: el módulo sigue sin
+ * tocar globals del DOM y entra en cualquier bundle.
+ */
+export function firstRecipientBox(root: ParentNode | null | undefined, idPrefix: string): HTMLInputElement | null {
+  if (!root) return null;
+  return root.querySelector<HTMLInputElement>(`input[type="checkbox"][id^="${idPrefix}-r-"]:not(:disabled)`);
 }

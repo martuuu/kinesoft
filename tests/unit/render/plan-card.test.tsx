@@ -102,6 +102,7 @@ function session(over: Partial<PlanSessionDTO> & { id: string; index: number }):
     sinTurno: true,
     scheduledFor: new Date("2026-10-12T12:00:00.000Z"),
     completedAt: null,
+    pendingConfirmation: false, // CZ-HC (ZB-21): campo obligatorio; los casos que lo prenden lo pisan
     archivedAt: null,
     booking: null,
     title: null,

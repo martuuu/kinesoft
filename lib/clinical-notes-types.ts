@@ -133,7 +133,17 @@ export type BookingClinicalNoteView = {
   canCreate: boolean;
 };
 
-export type PatientClinicalSummary = { latest: ClinicalNoteDTO | null; liveCount: number };
+export type PatientClinicalSummary = {
+  latest: ClinicalNoteDTO | null;
+  liveCount: number;
+  /**
+   * CZ-HC (W3-REV-6, C-HCR4): hay raíces VIVAS de este paciente que quien mira NO ve (de otros profesionales, sin grant).
+   * Booleano a propósito: ni cuántas ni de quién (el aviso dice «tiene historia clínica con otros profesionales» y nada
+   * más). Sale de la MISMA sentencia del resumen (presupuesto de `pf2-profile-budget`). `false` sin `scope.canRead`
+   * (Secretaria, Facturación, soporte: no tienen HC que pedir).
+   */
+  hasHiddenHistory: boolean;
+};
 
 /**
  * FC (C-FC3) · Lo que devuelve `getPatientClinicalHome` (lib/clinical-notes-read.ts): la tx 3 del perfil (hallazgo 3 de

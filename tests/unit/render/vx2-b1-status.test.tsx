@@ -147,14 +147,17 @@ describe("[VX2-b1] /sin-acceso", () => {
 });
 
 describe("[VX2-b1] /suspendido", () => {
-  it("titular de un suspendido: h1 con el consultorio, descarga como <a download> y un solo botón lleno", async () => {
+  it("[CZ-EXP] titular de un suspendido: h1 con el consultorio, descarga como botón con step-up y un solo botón lleno", async () => {
     h.snapshot = snap({
       state: { kind: "blocked", reason: "all_disabled" },
       tenantBlocks: [{ tenantId: "t1", tenantName: "Kine Sur", role: "OWNER", kind: "suspended" }],
     });
     const html = renderToStaticMarkup(await SuspendidoPage());
     expectCenteredPage(html, "Kine Sur está suspendido");
-    expect(html).toMatch(/<a [^>]*download=""[^>]*class="k-btn k-btn-primary k-btn-md k-btn-block"[^>]*>Descargar el export de mis datos<\/a>/);
+    // CZ-EXP (ZA-8 de BC2, decisión 4 del 15-nov): el `<a download>` pasó a ser un botón que primero pide el código
+    // (`ExportButtonInline`); la ruta da 403 sin step-up. Sigue siendo la única acción llena, y ya no hay link directo.
+    expect(html).toMatch(/<button class="k-btn k-btn-primary k-btn-md k-btn-block" type="button" data-export-download="t1"[^>]*>Descargar el export de mis datos<\/button>/);
+    expect(html).not.toMatch(/<a [^>]*download=""/);
     // «Cerrar sesión» pasa a ghost cuando la descarga es la acción principal.
     expect(html).toMatch(/<button class="k-btn k-btn-ghost k-btn-md k-btn-block" type="submit">Cerrar sesión<\/button>/);
   });

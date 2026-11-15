@@ -173,6 +173,10 @@ import type {
   SamePatientState,
 } from "./types";
 
+// CZ (BC4 ZA-8): copys literales del §35.4 (f). Solo strings: /agenda está en el techo del bundle (no van a un módulo nuevo).
+const ARCHIVED_SERVICE_SUFFIX = " · archivado";
+const ARCHIVED_SERVICE_HINT = "Este servicio está archivado: solo se puede reprogramar este turno.";
+
 /** Campos del alta inline → nombre del input en este formulario (para `fieldErrors`). */
 // [PF1.2 · C-PF2] «Varias sesiones» (con su preview por fecha) y «Bloquear horario» solo aparecen al cambiar de modo:
 // van en chunks aparte para que abrir «Nuevo turno» (siempre en «Turno») no los espere. Se precargan al pasar el
@@ -439,9 +443,15 @@ export function BookingModal({
     [services, serviceId]
   );
   const visibleServices = useMemo(
-    () => servicesForPractitioner(liveServices, enabledServiceIds, practitionerId, serviceId),
+    () =>
+      // CZ (BC4 ZA-8): el único archivado que puede quedar en la lista es el ya elegido; se rotula «<Servicio> ·
+      // archivado» para que no parezca uno vivo (el server ya no ofrece horarios para él, ver `listAvailableSlots`).
+      servicesForPractitioner(liveServices, enabledServiceIds, practitionerId, serviceId).map((s) =>
+        s.archived ? { ...s, name: `${s.name}${ARCHIVED_SERVICE_SUFFIX}` } : s
+      ),
     [liveServices, enabledServiceIds, practitionerId, serviceId]
   );
+  const serviceArchived = services.some((s) => s.id === serviceId && s.archived);
 
   // ── Fecha/hora (controlada por schedule-section; acá el ISO para el resto) ─
   const [instantIso, setInstantIso] = useState<string | null>(() => {
@@ -1015,6 +1025,12 @@ export function BookingModal({
               viewer={hintViewer}
             />
           </div>
+          {/* CZ (BC4 ZA-8): fuera de `proSvc` para no sumarle una celda a la grilla de dos columnas. Copy literal del §35.4 (f). */}
+          {serviceArchived && (
+            <div role="status" style={{ fontSize: 12, color: "var(--warn-fg)" }}>
+              {ARCHIVED_SERVICE_HINT}
+            </div>
+          )}
           {/* Patient / Guest selector */}
           <PatientSection
             isGuest={isGuest}

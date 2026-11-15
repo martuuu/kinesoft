@@ -107,7 +107,12 @@ describe("[HCR-NODEL] ClinicalAccessGrant / PatientClinicalSummary no se borran;
 
   // PA-9: PatientShare queda congelada desde M32; `setPatientShares` pasó a grants AUTHOR en W2 (R-PAT, dado vuelta con
   // su ID): nadie la escribe.
-  it("[HCR-NODEL5] nadie escribe PatientShare (desde W2)", () => {
+  // [CZ-SEC4] INT-W3-H2 (decisión 7 del 15-nov): `setPatientShares` / `getPatientShareList` (y su lector
+  // `listPatientShares`, su zod `PatientSharesInput`) se borraron. Reemplazaban la lista ENTERA de compartidos y, con una
+  // lista vieja, revocaban sin confirmar: el atajo vive en `shareAuthorClinicalRecord` / `revokeAllClinicalGrants`. Que
+  // no vuelvan por la ventana (ni como export ni como llamada en lib/, app/ ni components/; los comentarios no cuentan).
+  it("[HCR-NODEL5][CZ-SEC4] nadie escribe PatientShare (desde W2) ni vuelven las actions que reemplazaban la lista", () => {
     expect(offenders(/\.patientShare\s*\.\s*(create|createMany|update|updateMany|upsert|delete|deleteMany)\s*\(/)).toEqual([]);
+    expect(offenders(/\b(setPatientShares|getPatientShareList|listPatientShares|PatientSharesInput)\b/)).toEqual([]);
   });
 });

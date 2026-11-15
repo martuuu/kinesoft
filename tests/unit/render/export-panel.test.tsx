@@ -4,15 +4,17 @@ import { ExportPanel, exportHref } from "@/components/configuracion/panels/expor
 
 /** [BO5-C] Configuración → «Exportar datos»: qué incluye, qué no (binarios), botón de descarga y aviso de demora. */
 describe("[BO5-C] ExportPanel", () => {
-  it("link de descarga a la ruta (sin tenant: el consultorio activo)", () => {
+  // [CZ-EXP] Desde CZ (ZA-8 de BC2) la descarga es un botón que confirma el código (step-up) y recién después navega:
+  // el link directo a la ruta salió (la ruta da 403 sin el código). El flujo y el aviso se prueban en cz-exp-ui.
+  it("[CZ-EXP] botón de descarga (sin tenant: el consultorio activo), sin link directo a la ruta", () => {
     const html = renderToStaticMarkup(<ExportPanel />);
-    expect(html).toMatch(/href="\/api\/consultorio\/export"[^>]*download/);
-    expect(html).toContain("Descargar export");
+    expect(html).toMatch(/<button[^>]*data-export-download=""[^>]*>Descargar export<\/button>/);
+    expect(html).not.toContain('href="/api/consultorio/export');
   });
 
-  it("con tenantId (p. ej. /suspendido) lo manda en ?tenant= codificado", () => {
+  it("con tenantId lo manda en ?tenant= codificado (la URL se arma al confirmar el código)", () => {
     expect(exportHref("abc 1")).toBe("/api/consultorio/export?tenant=abc%201");
-    expect(renderToStaticMarkup(<ExportPanel tenantId="t1" />)).toContain('href="/api/consultorio/export?tenant=t1"');
+    expect(renderToStaticMarkup(<ExportPanel tenantId="t1" />)).not.toContain("href=");
   });
 
   it("dice que los archivos adjuntos no van y que puede tardar", () => {

@@ -82,7 +82,7 @@ const core = {
 } as unknown as PatientCore;
 
 const home: PatientClinicalHome = {
-  summary: { latest: null, liveCount: 0 },
+  summary: { latest: null, liveCount: 0, hasHiddenHistory: false },
   firstPage: { items: [], nextCursor: null },
   composer: { candidates: [] },
   deepLink: null,

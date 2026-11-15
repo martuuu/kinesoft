@@ -93,7 +93,13 @@ import type { ForceFlags } from "@/lib/booking-force-flags";
 import type { BookingChangeRef } from "@/lib/booking-events-internal";
 // BC3 (M33): rastro de cierre y cargo por ausencia (núcleo puro de W1 + resolver de la regla).
 import { closeTrailPatch, isReactivation } from "@/lib/booking-close-logic";
-import { bookingFeeEligibility, canDecideFee, feePromptOf, feeQuoteStillValid } from "@/lib/absence-fee-logic";
+import {
+  bookingFeeEligibility,
+  canDecideFee,
+  copagoCollectedByHand,
+  feePromptOf,
+  feeQuoteStillValid,
+} from "@/lib/absence-fee-logic";
 import {
   BOOKING_FEE_AUDIT,
   type BookingFeeAuditPayload,
@@ -183,6 +189,12 @@ export async function prepareBookingFeeStepInTx(
     now: Date;
     /** ZA-1: las capabilities del actor (perezosas: solo se leen si reactivar encuentra un cargo a perdonar). */
     caps: () => Promise<ReadonlySet<Capability>>;
+    /**
+     * CZ (ZA-5): `copagoCollectedByHand` (lib/absence-fee-logic.ts) sobre la fila que el caller ya leyó. Obligatorio a
+     * propósito: un caller nuevo decide (y lee las columnas en SU select) en vez de que la pregunta pierda la línea del
+     * copago en silencio.
+     */
+    copagoCollected: boolean;
   }
 ): Promise<BookingFeeStep> {
   const { row, to, decision, now } = args;
@@ -199,7 +211,7 @@ export async function prepareBookingFeeStepInTx(
       now,
     });
     if (quote.kind !== "fee" || !facts) return { kind: "none" };
-    if (!decision || !feeQuoteStillValid(decision.quoteCents, quote)) return { kind: "prompt", prompt: feePromptOf(row.id, quote) };
+    if (!decision || !feeQuoteStillValid(decision.quoteCents, quote)) return { kind: "prompt", prompt: feePromptOf(row.id, quote, { copagoCollected: args.copagoCollected }) };
     return decision.decision === "charge" ? { kind: "charge", quote, facts } : { kind: "skip", quote };
   }
   if (isReactivation(row.status, to) && row.patientId != null && row.programId == null) {
@@ -1069,8 +1081,20 @@ export async function suggestNextFreeSlot(
   }
 ): Promise<string | null> {
   const fromKey = dayKeyOf(o.from);
-  const input = await runWithRls(tenantId, (tx) =>
-    loadAvailabilityInputs(tx, {
+  const input = await runWithRls(tenantId, async (tx) => {
+    // CZ (BC4 ZA-8, decisión del 15-nov): un servicio archivado solo se ofrece para REPROGRAMAR. Sin turno que se edita,
+    // el loader lo trata como inexistente (`excludeArchivedService`, el filtro va en la fase 1 que ya corría: 0
+    // sentencias) y no se sugiere nada. Con turno, solo si es del consultorio y tiene ESE servicio (+1 sentencia, solo
+    // en el aviso de una edición): sin esto un id cualquiera reabría la sugerencia sobre un servicio archivado.
+    if (o.excludeBookingId) {
+      const [own] = await tx.$queryRaw<{ archived: boolean; own: boolean }[]>`
+        SELECT s."archivedAt" IS NOT NULL AS "archived",
+          EXISTS (SELECT 1 FROM "Booking" b
+                   WHERE b."tenantId" = ${tenantId} AND b."id" = ${o.excludeBookingId} AND b."serviceId" = s."id") AS "own"
+          FROM "Service" s WHERE s."tenantId" = ${tenantId} AND s."id" = ${o.serviceId}`;
+      if (!own || (own.archived && !own.own)) return null;
+    }
+    return loadAvailabilityInputs(tx, {
       tenantId,
       practitionerIds: [o.practitionerId],
       serviceId: o.serviceId,
@@ -1078,8 +1102,11 @@ export async function suggestNextFreeSlot(
       from: fromKey,
       // +1: el horizonte (14 días) corre desde `from + 15 min`.
       to: addDays(fromKey, NEXT_FREE_HORIZON_DAYS + 1),
-    })
-  );
+      ...(o.excludeBookingId ? {} : { excludeArchivedService: true }),
+    });
+  });
+  // Archivado sin reprogramación: el loader no lo encontró (fase 1) y deja `services` vacío; ajeno, igual.
+  if (!input || input.services.length === 0) return null;
   return nextFreeSlot({
     from: o.from,
     durationMin: o.durationMin,
@@ -1314,26 +1341,11 @@ export async function lockAgendaKeysReadingImportUndone(
 }
 
 /**
- * CZ M33b (§H-1 de BC3): el trigger "Booking_reject_import_undone" rechaza en la BASE un INSERT, o un cambio de `patientId`,
- * hacia un «Import deshecho» (`Patient.archivedReason = 'import_undo'`) con `RAISE EXCEPTION 'import-undone' USING ERRCODE =
- * 'P0001', HINT = 'kinesoft:import-undone'`. La app ya lo rechaza antes (`validateBookingRefsInTx` y
- * `lockAgendaKeysReadingImportUndone`, con la ficha `FOR KEY SHARE`), así que en la agenda esto es un respaldo; donde la app NO
- * miraba (el motor de Planes, `commitPlanRowsInTx`) es el único freno. Este mapeo evita que el P0001 llegue como 500 o como
- * «No pudimos…» genérico: el caller lo convierte en `bookingRefsError({ kind: "import-undone" })`.
- *
- * Cómo llega: el P0001 de un trigger durante una consulta de Prisma atraviesa como `PrismaClientUnknownRequestError` (o
- * `KnownRequestError` P2010 en las crudas) con el texto `import-undone` y el SQLSTATE en el mensaje; el HINT no siempre
- * viaja, así que se reconoce por el texto exacto del RAISE (único en la base: lo fija [CZ-MIG7]) y, si el SQLSTATE vino, tiene
- * que ser P0001. `null` = no es este rechazo (el caller sigue con su manejo de siempre).
+ * CZ M33b: el mapeo del P0001 del trigger "Booking_reject_import_undone" → `{ kind: "import-undone" }`. Vive en
+ * `lib/booking-import-undone.ts` (módulo hoja, para que el turnero público no arrastre este core) y se re-exporta acá para
+ * los callers de siempre (`lib/bookings.ts`, el motor de Planes, [CZ-MIG7]).
  */
-export function importUndoneDbRejection(e: unknown): { kind: "import-undone" } | null {
-  if (!(e instanceof Prisma.PrismaClientKnownRequestError || e instanceof Prisma.PrismaClientUnknownRequestError)) return null;
-  const msg = e.message;
-  if (!/\bimport-undone\b/.test(msg)) return null;
-  const code = /SQLSTATE[: ]+([0-9A-Z]{5})|code: "([0-9A-Z]{5})"|Code: `([0-9A-Z]{5})`/.exec(msg);
-  const sqlstate = code?.[1] ?? code?.[2] ?? code?.[3] ?? null;
-  return sqlstate === null || sqlstate === "P0001" ? { kind: "import-undone" } : null;
-}
+export { importUndoneDbRejection } from "@/lib/booking-import-undone";
 
 /** Texto de cada rechazo de `validateBookingRefsInTx` (el mismo en create y batch). */
 export function bookingRefsError(r: BookingRefsRejection): string {
@@ -1795,6 +1807,10 @@ const UPDATE_BEFORE_SELECT = {
   sessionId: true,
   pricedByPlan: true,
   paymentStatus: true,
+  // CZ (ZA-5): medio y quién cobró (C-AS2) para `copagoCollectedByHand` en la pregunta de la multa. Escalares, 0
+  // sentencias (techo ESTRICTO de `updateBooking`).
+  copagoPaymentMethod: true,
+  copagoCollectedById: true,
   insurerPaidAt: true,
   // T3-Z (B2): escalar, sin sentencia. Sin mover el turno de intervalo, el tope solo lo sigue marcando sobreturno si
   // YA lo era (ver `isOverbooked` más abajo).
@@ -2659,7 +2675,14 @@ export async function applyBookingUpdateInTx(
   // BC3 (C-AUS3 / C-AUS7): el cargo por ausencia, ÚLTIMO de los chequeos y antes de la primera escritura (la reserva
   // vencida de abajo escribe). 0 sentencias si la edición no cierra un turno con cargo posible ni reactiva uno con
   // paciente fuera de plan. `prompt` / `blocked` / `stale` salen sin escribir (el lock de la fila se suelta al commit).
-  const feeStep = await prepareBookingFeeStepInTx(tx, actor, { row: before, to: finalStatus, decision: force.fee, now, caps });
+  const feeStep = await prepareBookingFeeStepInTx(tx, actor, {
+    row: before,
+    to: finalStatus,
+    decision: force.fee,
+    now,
+    caps,
+    copagoCollected: copagoCollectedByHand(before),
+  });
   if (feeStep.kind === "stale") return { kind: "stale" };
   if (feeStep.kind === "prompt") return { kind: "fee-prompt", prompt: feeStep.prompt };
   if (feeStep.kind === "blocked") return { kind: "fee-reactivate-blocked", error: feeStep.error };

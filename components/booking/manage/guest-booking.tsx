@@ -15,7 +15,9 @@
  *   - BC3 C-AUS4, tarde (plazo del profesional): `forfeit` → «Cancelar igual» con la pérdida del server; `whatsapp` → el
  *     mensaje armado con el WhatsApp y el teléfono, sin botón (y sin repetir los accesos genéricos); C-AUS10: el aviso
  *     de la política del profesional (`policyNotice`);
- *   - «Pagar» con las opciones del server (C-PP-M1; para el invitado nunca «pagalo desde el plan», B4).
+ *   - «Pagar» con las opciones del server (C-PP-M1; para el invitado nunca «pagalo desde el plan», B4);
+ *   - [CZ-$U2] ZB-22: cancelado con un cargo pendiente (`fee` del DTO, misma allow-list) → la pérdida con el copy sin
+ *     cuenta de «Cancelar igual» («el consultorio te dice cómo pagarlo»), también después de recargar. Sin link a Pagos.
  * Un rechazo `notAllowed` (cookie vieja) recarga la página, que cae en «Este link ya no sirve».
  *
  * Server component (sin JS propio): las islas son las hojas de cancelar/avisar/pagar y «Guardá este link». «Agregar al
@@ -207,11 +209,14 @@ function CancelledBlock({ b, bookAgain }: { b: Detail; bookAgain: string | null 
       </>
     );
   }
+  // [CZ-$U2] El invitado no tiene Pagos: la frase sin cuenta. Perdonado o cobrado: la nota de siempre.
+  // `owedCents` (no `amountCents`): con la seña descontada se debe la diferencia, la misma cifra que dijo «Cancelar igual».
+  const feeOwedCents = b.fee?.status === "PENDING" && b.fee.owedCents > 0 ? b.fee.owedCents : 0;
   if (!b.refund) {
     return (
       <>
         <Note tone="ok" role="status">
-          {DETAIL_COPY.cancelledByYou}
+          {feeOwedCents > 0 ? SELF_SERVICE_COPY.cancelled.forfeit({ forfeitCents: 0, feeOwedCents }, false) : DETAIL_COPY.cancelledByYou}
         </Note>
         {again}
       </>

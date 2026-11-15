@@ -82,6 +82,15 @@ export function sessionClinicalUi(clinical: SessionClinicalView | null | undefin
 }
 
 /**
+ * CZ-HCU (ZB-21 de BC2): el Tag «Pendiente de confirmar» también en la lista de Seguimiento. El booleano viene del server
+ * en la fila (CZ-HC, `OpenSessionRow.pendingConfirmation`), en la misma sentencia y solo `true` para quien puede
+ * confirmar (el equipo del plan, C-HCR6). `=== true` y campo opcional: una fila sin el campo no pinta nada.
+ */
+export function openSessionPendingConfirmation(row: { pendingConfirmation?: boolean } | null | undefined): boolean {
+  return row?.pendingConfirmation === true;
+}
+
+/**
  * Quitar un ejercicio CON nota borra la nota (D-HCR-4 + C-HCR4): lo hace solo quien escribe lo clínico. Sin nota (o sin
  * poder verla) se ofrece igual: es operativo, y si la nota estaba oculta el server rechaza con copy genérica.
  */

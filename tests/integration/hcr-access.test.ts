@@ -27,7 +27,6 @@ vi.mock("@/lib/db", async (importOriginal) => {
 import {
   patientAccessFor,
   bulkPatientAccess,
-  listPatientShares,
   HCR_BOOKING_DATA_ACCESS,
   hcrBookingDataAccessOn,
   __setHcrBookingDataAccessForTests,
@@ -387,7 +386,7 @@ describe.skipIf(!RUN)("BC2 · K-VIS · C-HCR1 dos ejes (HCR-V1..14)", () => {
     }
   });
 
-  it("[HCR-V14] gates: hcAccessError = datos; clinicalWriteError = HC propia; listPatientShares = AUTHOR vivos; ownPatientsWhere = espejo", async () => {
+  it("[HCR-V14] gates: hcAccessError = datos; clinicalWriteError = HC propia; ownPatientsWhere = espejo", async () => {
     // hcAccessError / clinicalWriteError: el grant da datos y escritura PROPIA; admin nunca escribe.
     const g = await actorOf(kG.userId);
     for (const id of [p.author, p.custody]) {
@@ -406,13 +405,8 @@ describe.skipIf(!RUN)("BC2 · K-VIS · C-HCR1 dos ejes (HCR-V1..14)", () => {
     );
     expect(await runWithRls(asst.tenantId, (tx) => clinicalWriteError(asst, pS, tx))).toBe("Paciente no encontrado.");
 
-    // listPatientShares: AUTHOR vivos (no NOTE/FILE/PLAN/CUSTODY, no revocados, no PatientShare legado).
-    expect(await listPatientShares(p.author, A.tenantId)).toEqual([kG.practitionerId]);
-    expect(await listPatientShares(p.author, A.tenantId, undefined, kA.practitionerId)).toEqual([kG.practitionerId]);
-    expect(await listPatientShares(p.author, A.tenantId, undefined, kG.practitionerId)).toEqual([]);
-    for (const id of [p.note, p.file, p.plan, p.custody, p.revoked, p.legacyShare]) {
-      expect(await listPatientShares(id, A.tenantId)).toEqual([]);
-    }
+    // CZ-SEC (INT-W3-H2): `listPatientShares` (destinatarios AUTHOR vivos) se borró con `getPatientShareList`, su único
+    // llamador; el panel lee `listPatientClinicalGrants` (lo cubre `[HCR-G*]` en hcr-grants.test.ts).
 
     // ownPatientsWhere contra la base = la rama personal de bulkPatientAccess (sin oversight ni sharedView).
     const ownOf = async (pid: string, on: boolean) =>

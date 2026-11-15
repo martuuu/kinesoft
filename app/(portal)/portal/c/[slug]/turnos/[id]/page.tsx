@@ -11,6 +11,8 @@
  *    «Avisar que no puedo ir» (turno de plan, D-PP-3, o fuera de plazo, D-PP-4); `contact` → nota + WhatsApp y teléfono.
  *  - «Cambiar día y horario» solo con `reschedule.kind === "allowed"`; agotado o fuera de plazo → nota (D-PP-5).
  *  - Cancelado: por el paciente con reintegro → línea de tiempo del reintegro; sin plata o por el consultorio → nota.
+ *  - [CZ-$U2] ZB-4/22: cancelado con un cargo pendiente (`fee` del DTO, CZ-$) → la pérdida con el copy del resultado de
+ *    «Cancelar igual» y «Ir a Pagos», también DESPUÉS de recargar (antes solo la sostenía la isla hasta el F5).
  */
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -204,6 +206,26 @@ function CancelledBlock({ b, canBook, slug }: { b: Detail; canBook: boolean; slu
     return (
       <>
         <Note tone="neutral">{DETAIL_COPY.cancelledByClinic}</Note>
+        {again}
+      </>
+    );
+  }
+  // [CZ-$U2] El cargo vivo del turno (ZB-4 duradero): la MISMA frase que dejó «Cancelar igual» (con cuenta: «lo podés
+  // pagar en Pagos») y el acceso a Pagos. Perdonado o cobrado ya no es una pérdida pendiente: la nota de siempre. Con
+  // reintegro no hay «Cancelar igual» (lo pagado se perdió entero o se devolvió): manda la línea de tiempo.
+  // `owedCents` (no `amountCents`): con la seña descontada se debe la diferencia, la misma cifra que dijo «Cancelar igual».
+  const feeOwedCents = b.fee?.status === "PENDING" && b.fee.owedCents > 0 ? b.fee.owedCents : 0;
+  if (feeOwedCents > 0 && !b.refund) {
+    return (
+      <>
+        <div data-cancelled-fee="">
+          <Note tone="ok" role="status">
+            {SELF_SERVICE_COPY.cancelled.forfeit({ forfeitCents: 0, feeOwedCents }, true)}
+          </Note>
+        </div>
+        <Link className={`${s.btn} ${s.block}`} data-variant="tinted" href={clinicPayments(slug)}>
+          {DETAIL_COPY.goPayments}
+        </Link>
         {again}
       </>
     );

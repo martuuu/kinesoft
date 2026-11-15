@@ -85,7 +85,12 @@ import { useToast } from "@/components/ui/toast";
 import { PRIVATE_VISIBILITY, visibilityGranteeIds } from "@/components/clinical-share/logic";
 import type { ClinicalVisibilityValue } from "@/components/clinical-share/types";
 import { FichaVisibilitySelector, FichaVisibilityToggle } from "@/components/fichas/ficha-visibility-field";
-import { FICHA_VISIBILITY_COPY as VIS_COPY, visibilitySummary } from "@/components/fichas/ficha-visibility-logic";
+import {
+  FICHA_VISIBILITY_COPY as VIS_COPY,
+  firstRecipientBox,
+  sharedWithoutRecipients,
+  visibilitySummary,
+} from "@/components/fichas/ficha-visibility-logic";
 import { reloadFichaGrants, useFichaGrants } from "@/components/fichas/use-ficha-grants";
 
 export { kindKeyStep };
@@ -224,7 +229,7 @@ export function FichaForm({
   // Una sola lectura por paciente (compartida con los chips de la timeline); solo si se va a mostrar el selector.
   const grants = useFichaGrants(mode.type === "create" ? mode.patientId : null, visSelectorShown);
   // Pedidos de foco después del render: al primer campo inválido, al título al desplegar o al editor recién montado.
-  const [focusReq, setFocusReq] = useState<{ n: number; target: "invalid" | "title" | "editor" } | null>(null);
+  const [focusReq, setFocusReq] = useState<{ n: number; target: "invalid" | "title" | "editor" | "vis" } | null>(null);
 
   // El texto traído del editor vencido queda «sucio» a propósito: cerrar sin guardar lo pierde (y el guard avisa).
   const dirty = isFichaDraftDirty(initial, draft) || Boolean(carry?.text.trim());
@@ -302,6 +307,8 @@ export function FichaForm({
     if (!focusReq) return;
     let el: HTMLElement | null = null;
     if (focusReq.target === "title") el = document.getElementById(ids.title);
+    // CZ-HCU (W3-REV-5): «Compartida con…» sin nadie tildado → a la primera casilla (el aviso está pegado a la lista).
+    else if (focusReq.target === "vis") el = firstRecipientBox(document.getElementById(ids.vis), ids.vis);
     else if (focusReq.target === "editor") {
       // «Dar formato»: el textarea de HcEditorField recién montado, con el cursor al final de lo escrito. Enfocarlo es
       // lo que pide el editor (HcEditorField lo carga al enfocar y hace el swap con el texto y el cursor).
@@ -336,6 +343,15 @@ export function FichaForm({
       return;
     }
     setErrors({});
+    if (mode.type === "create" && sharedWithoutRecipients(visibility)) {
+      // CZ-HCU (W3-REV-5): antes esto guardaba «Solo yo» sin avisar. Se frena: el selector ya dice «Elegí al menos un
+      // profesional.» y el foco va a la primera casilla. Si el selector estaba plegado (inline o «Más datos» de la
+      // rápida), se despliega primero para que haya casilla a la que llevar el foco.
+      if (variant === "inline") setVisOpen(true);
+      if (quick) setExtrasOpen(true);
+      setFocusReq((r) => ({ n: (r?.n ?? 0) + 1, target: "vis" }));
+      return;
+    }
     if (mode.type === "create") {
       // BC2: crear y, si eligió «Compartida con…», compartir la raíz en el MISMO `run` (un solo «Guardando…»). Si el
       // compartir falla la ficha YA está guardada: queda «Solo yo» y se avisa (nunca se pierde lo escrito por eso).

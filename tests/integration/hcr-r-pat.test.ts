@@ -18,9 +18,10 @@
  *                 turnos y planes siempre.
  *   [HCR-R-PAT5]  R41 listPatientExerciseShares (D-HCR-6, PA-3): solo los compartidos visibles; corregir / quitar / link
  *                 solo el autor o su custodio (con el atajo AUTHOR solo se lee; uno que no ve = «no lo encontramos»).
- *   [HCR-R-PAT6]  R44 setPatientShares / getPatientShareList → grants AUTHOR (PA-9): compartir abre «Mi diagnóstico» al
- *                 destinatario y revocar lo corta (centinela); revocar no borra; audit sin texto; no clínicos y sin
- *                 `full` → ⛔; nadie escribe `PatientShare`.
+ *   [HCR-R-PAT6]  R44 «Compartir mi HC con…» → grants AUTHOR (PA-9): compartir abre «Mi diagnóstico» al destinatario y
+ *                 revocar lo corta (centinela); revocar no borra; audit sin texto; no clínicos y sin `full` → ⛔; nadie
+ *                 escribe `PatientShare`. CZ-SEC (INT-W3-H2): `setPatientShares` / `getPatientShareList` se borraron;
+ *                 el caso corre sobre `shareAuthorClinicalRecord` / `revokeAllClinicalGrants` (las que usa el panel).
  *   [HCR-R-PAT7]  R23/R24 escrituras: alta, «Editar paciente» y «Usar como diagnóstico» escriben el resumen del AUTOR
  *                 (nunca `Patient`); el Titular no ve el diagnóstico del kine y viceversa (decisión 7).
  *   [HCR-R-PAT8]  C-HCR3: el loader, la actividad y los ejercicios suman sentencias por request, no por fila.
@@ -43,11 +44,10 @@ import {
   getPatientBookingsAll,
   getPatientBookingsSummary,
   getPatientCore,
-  getPatientShareList,
   setPatientDiagnosis,
-  setPatientShares,
   updatePatient,
 } from "@/lib/patients";
+import { revokeAllClinicalGrants, shareAuthorClinicalRecord } from "@/lib/clinical-grants";
 import { loadPatientProfile } from "@/lib/patient-profile-loader";
 import {
   getOrCreateExerciseShareLink,
@@ -327,10 +327,18 @@ describe.skipIf(!RUN)("BC2 R-PAT · perfil del paciente por registro (R21-R24, R
 
   // ── [HCR-R-PAT6] R44 «Compartir mi HC con…» ───────────────────────────────────────────────────────────────────────
   // Sobre el OTRO paciente de la matriz (a cargo del autor): no toca los grants de la matriz que usan los demás casos.
-  describe("[HCR-R-PAT6] setPatientShares / getPatientShareList → grants AUTHOR", () => {
+  describe("[HCR-R-PAT6] «Compartir mi HC con…» → grants AUTHOR", () => {
     beforeAll(() => __setHcrBookingDataAccessForTests(true));
     afterAll(() => __setHcrBookingDataAccessForTests(null));
     const DX = "HCR-SENTINEL-PAT6-dx-author";
+    // Destinatarios AUTHOR vivos del autor sobre el paciente (lo que leía `getPatientShareList`, borrada en CZ-SEC).
+    const liveAuthorGrantees = async (pid: string, author: string) =>
+      (
+        await db.clinicalAccessGrant.findMany({
+          where: { tenantId: m.tenantId, patientId: pid, scope: "AUTHOR", authorPractitionerId: author, revokedAt: null },
+          select: { granteePractitionerId: true },
+        })
+      ).map((g) => g.granteePractitionerId);
 
     it("[HCR-R-PAT6] el autor comparte SU HC: el destinatario ve su diagnóstico; revocar lo corta y no borra", async () => {
       const pid = m.otherPatientId;
@@ -343,15 +351,24 @@ describe.skipIf(!RUN)("BC2 R-PAT · perfil del paciente por registro (R21-R24, R
       expect((await getPatientCore(pid))?.access).toBe("basic");
 
       await m.asActor("author");
-      expect(await setPatientShares({ patientId: pid, practitionerIds: [m.pid("planTeam"), m.pid("author")] })).toEqual({ ok: true, data: undefined });
+      // A sí mismo no: el atajo nuevo lo rechaza entero (antes se descartaba en silencio) y no escribe nada.
+      expect((await shareAuthorClinicalRecord({ patientId: pid, granteePractitionerIds: [m.pid("planTeam"), m.pid("author")] })).ok).toBe(false);
+      expect(await liveAuthorGrantees(pid, m.pid("author"))).toEqual([]);
+      expect(await shareAuthorClinicalRecord({ patientId: pid, granteePractitionerIds: [m.pid("planTeam")] })).toMatchObject({
+        ok: true,
+        data: { created: 1, alreadyShared: 0 },
+      });
       const where = { tenantId: m.tenantId, patientId: pid, scope: "AUTHOR", authorPractitionerId: m.pid("author"), granteePractitionerId: m.pid("planTeam") };
       expect(await db.clinicalAccessGrant.count({ where: { ...where, revokedAt: null } })).toBe(1);
-      // A sí mismo no (uno mismo no cuenta) y nunca `PatientShare` (congelada, PA-9).
+      // Nunca hacia uno mismo y nunca `PatientShare` (congelada, PA-9).
       expect(await db.clinicalAccessGrant.count({ where: { patientId: pid, granteePractitionerId: m.pid("author") } })).toBe(0);
       expect(await db.patientShare.count({ where: { patientId: pid } })).toBe(0);
-      expect(await getPatientShareList(pid)).toEqual([m.pid("planTeam")]);
-      // Idempotente: otra vez lo mismo = un solo vivo.
-      expect((await setPatientShares({ patientId: pid, practitionerIds: [m.pid("planTeam")] })).ok).toBe(true);
+      expect(await liveAuthorGrantees(pid, m.pid("author"))).toEqual([m.pid("planTeam")]);
+      // Idempotente: otra vez lo mismo = un solo vivo («ya estaba», sin error).
+      expect(await shareAuthorClinicalRecord({ patientId: pid, granteePractitionerIds: [m.pid("planTeam")] })).toMatchObject({
+        ok: true,
+        data: { created: 0, alreadyShared: 1 },
+      });
       expect(await db.clinicalAccessGrant.count({ where: { ...where, revokedAt: null } })).toBe(1);
 
       // El destinatario ve «Mi diagnóstico» del autor (aparte, con el autor), no como propio.
@@ -360,18 +377,20 @@ describe.skipIf(!RUN)("BC2 R-PAT · perfil del paciente por registro (R21-R24, R
       expect(seen?.access).toBe("full");
       expect(JSON.stringify(seen)).toContain(DX);
       if (seen?.access === "full") expect(seen.diagnosisTitle).toBeNull();
-      // getPatientShareList del destinatario: SUS compartidos (ninguno), nunca los del autor.
-      expect(await getPatientShareList(pid)).toEqual([]);
+      // El destinatario no tiene compartidos propios sobre este paciente (nunca los del autor como suyos).
+      expect(await liveAuthorGrantees(pid, m.pid("planTeam"))).toEqual([]);
       // El Titular (DATOS `full`) nunca ve el diagnóstico del autor (decisión 7).
       await m.asActor("owner");
       expect(JSON.stringify(await getPatientCore(pid))).not.toContain(DX);
-      expect(await getPatientShareList(pid)).toEqual([]);
 
-      // Revocar (sacarlo de la lista): se corta en el acto, la fila queda revocada (nunca se borra).
+      // Revocar («Dejar de compartir»): se corta en el acto, la fila queda revocada (nunca se borra).
       await m.asActor("author");
-      expect((await setPatientShares({ patientId: pid, practitionerIds: [] })).ok).toBe(true);
+      expect(await revokeAllClinicalGrants({ patientId: pid, granteePractitionerId: m.pid("planTeam") })).toMatchObject({
+        ok: true,
+        data: { revokedAuthor: 1 },
+      });
       expect(await db.clinicalAccessGrant.count({ where: { ...where, revokedAt: null } })).toBe(0);
-      expect(await db.clinicalAccessGrant.count({ where: { ...where, revokeReason: "MANUAL", revokedByUserId: m.actors.author.userId } })).toBe(1);
+      expect(await db.clinicalAccessGrant.count({ where: { ...where, revokeReason: "REVOKE_ALL", revokedByUserId: m.actors.author.userId } })).toBe(1);
       await m.asActor("planTeam");
       expect(JSON.stringify(await getPatientCore(pid))).not.toContain(DX);
 
@@ -388,18 +407,19 @@ describe.skipIf(!RUN)("BC2 R-PAT · perfil del paciente por registro (R21-R24, R
       const before = await db.clinicalAccessGrant.count({ where: { patientId: pid } });
       for (const a of ["secretary", "billing", "ownerNoAgenda", "support", "substitute", "recordGrantee"] as const) {
         await m.asActor(a);
-        const r = await setPatientShares({ patientId: pid, practitionerIds: [m.pid("planTeam")] });
+        const r = await shareAuthorClinicalRecord({ patientId: pid, granteePractitionerIds: [m.pid("planTeam")] });
         expect(r.ok, a).toBe(false);
-        expect(await getPatientShareList(pid), a).toEqual([]);
       }
       expect(await db.clinicalAccessGrant.count({ where: { patientId: pid } })).toBe(before);
-      // Destinatarios que no atienden (o el suspendido) se descartan sin error: no hay grant hacia ellos.
+      // Un destinatario que no atiende (el que se fue): el atajo rechaza la lista entera (no hay oráculo de ids) y no
+      // hay grant hacia él.
       await m.asActor("author");
-      expect((await setPatientShares({ patientId: pid, practitionerIds: [m.departed.practitionerId] })).ok).toBe(true);
+      expect((await shareAuthorClinicalRecord({ patientId: pid, granteePractitionerIds: [m.departed.practitionerId] })).ok).toBe(false);
       expect(await db.clinicalAccessGrant.count({ where: { patientId: pid, revokedAt: null, scope: "AUTHOR" } })).toBe(0);
       // Entrada basura por RPC.
-      expect((await setPatientShares({ patientId: "x".repeat(65), practitionerIds: [] })).ok).toBe(false);
-      expect((await setPatientShares({ patientId: pid, practitionerIds: "x" as unknown as string[] })).ok).toBe(false);
+      expect((await shareAuthorClinicalRecord({ patientId: "x".repeat(65), granteePractitionerIds: [m.pid("planTeam")] })).ok).toBe(false);
+      expect((await shareAuthorClinicalRecord({ patientId: pid, granteePractitionerIds: "x" })).ok).toBe(false);
+      expect((await shareAuthorClinicalRecord({ patientId: pid, granteePractitionerIds: [] })).ok).toBe(false);
     });
   });
 

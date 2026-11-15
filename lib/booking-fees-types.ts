@@ -250,6 +250,13 @@ export const BOOKING_FEE_COPY = {
     chargeViaMp
       ? "Queda como deuda del paciente: se la cobrás en Recepción o él la paga por el link."
       : "Queda como deuda del paciente: se la cobrás en Recepción.",
+  /**
+   * CZ (ZA-5 del 15-nov, enmienda de C-AUS3): el copago del turno ya se cobró A MANO (`paymentStatus = 'PAID'` y no es el
+   * pagado total online: `copagoCollectedByHand`). La pregunta lo dice para que quien marca no cobre la multa creyendo que
+   * el paciente no pagó nada (o, al revés, cobre dos veces sin saberlo). Va al final de `FeePrompt.line` y a la pregunta de
+   * «Generar cargo» (`BookingFeesData.copagoCollected`).
+   */
+  promptCopago: "El copago ya está cobrado.",
   charge: "Cobrar",
   skip: "No cobrar",
   // El paciente cancela tarde (C-AUS4).

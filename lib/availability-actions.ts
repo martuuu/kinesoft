@@ -31,6 +31,7 @@
  * Reloj: `now = new Date()` acá (instante real); todo cálculo de día/hora va
  * por el motor (`lib/availability/*` sobre `lib/datetime-ar.ts`).
  */
+import { z } from "zod";
 import { requireCapability } from "@/lib/authz";
 import { runWithRls, type DbClient } from "@/lib/rls";
 import type { ActionResult } from "@/lib/validation";
@@ -70,6 +71,7 @@ import { formatWallTime, minutesOfDayAR } from "@/lib/availability/day";
 import { defaultLocationFor } from "@/lib/bookings-core";
 import { loadRoomBookingsInTx, lockActiveRoomInTx } from "@/lib/booking-rooms-internal";
 import { BAD_ROOM_ERROR } from "@/lib/bookings-constants";
+import { ARCHIVE_COPY } from "@/lib/archive-types";
 import { modulesFor, roomsEnabled } from "@/lib/tenant-modules";
 import { bookingUnitOf } from "@/lib/copy/booking-unit";
 import {
@@ -106,6 +108,11 @@ const MIN_MS = 60_000;
 type IdsToCheck = {
   practitionerIds?: ReadonlyArray<string>;
   serviceId?: string;
+  /**
+   * CZ (BC4 ZA-8): con esto un servicio ARCHIVADO se rechaza (`ARCHIVE_COPY.serviceArchived`) salvo que `bookingId`
+   * sea un turno del consultorio con ESE servicio (reprogramarlo). Sin la clave, como antes (classify / recurrencia).
+   */
+  archivedService?: { bookingId: string | null };
   locationId?: string | null;
   patientId?: string | null;
   insurerId?: string | null;
@@ -125,7 +132,8 @@ async function checkTenantIds(tx: DbClient, tenantId: string, ids: IdsToCheck): 
       ? tx.practitioner.findMany({ where: { tenantId, id: { in: pracIds } }, select: { id: true } })
       : Promise.resolve([] as { id: string }[]),
     ids.serviceId
-      ? tx.service.findFirst({ where: { tenantId, id: ids.serviceId }, select: { id: true } })
+      ? // CZ: `archivedAt` en la MISMA sentencia (0 nuevas).
+        tx.service.findFirst({ where: { tenantId, id: ids.serviceId }, select: { id: true, archivedAt: true } })
       : Promise.resolve(null),
     ids.locationId
       ? tx.location.findFirst({ where: { tenantId, id: ids.locationId, active: true }, select: { id: true } })
@@ -139,6 +147,15 @@ async function checkTenantIds(tx: DbClient, tenantId: string, ids: IdsToCheck): 
   ]);
   if (pracs.length !== pracIds.length) return "Profesional inválido.";
   if (ids.serviceId && !svc) return "Servicio inválido.";
+  if (svc?.archivedAt && ids.archivedService) {
+    // +1 sentencia solo con servicio archivado Y turno a reprogramar (lo raro). `tenantId` a mano (prod = BYPASSRLS):
+    // un turno de otro consultorio con el mismo id de servicio no existe, pero un id de turno ajeno tampoco abre nada.
+    const bookingId = ids.archivedService.bookingId;
+    const own = bookingId
+      ? await tx.booking.findFirst({ where: { tenantId, id: bookingId, serviceId: svc.id }, select: { id: true } })
+      : null;
+    if (!own) return ARCHIVE_COPY.serviceArchived;
+  }
   if (ids.locationId && !loc) return "Sede inválida.";
   if (ids.patientId && !pat) return "Paciente inválido.";
   if (ids.insurerId && !ins) return "Obra social inválida.";
@@ -350,6 +367,14 @@ export async function getAgendaAvailability(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
+ * CZ (BC4 ZA-8): `bookingId` = el turno que se reprograma. Va acá y no en `ListSlotsQuery`
+ * (lib/availability-actions-schemas.ts, fuera de la fila de CZ-BK): mismo largo que `Id` de ese archivo y "" = sin turno.
+ */
+const ListSlotsQueryCz = ListSlotsQuery.extend({
+  bookingId: z.string().trim().min(1).max(64).nullish().or(z.literal("").transform(() => null)),
+});
+
+/**
  * Slots de UN día AR para un profesional, o con `practitionerId: "any"` el
  * primer hueco del día por cada profesional elegible (servicio habilitado y,
  * con `insurerId`, cobertura aceptada) + el hueco más temprano entre todos
@@ -365,9 +390,11 @@ export async function getAgendaAvailability(
  * en Configuración → Profesionales. La cobertura no aceptada solo avisa. El
  * turnero y "any" no ofrecen ninguno de los dos casos.
  */
-export async function listAvailableSlots(raw: ListSlotsQueryInput): Promise<ActionResult<ListSlotsResult>> {
+export async function listAvailableSlots(
+  raw: ListSlotsQueryInput & { bookingId?: string | null }
+): Promise<ActionResult<ListSlotsResult>> {
   const { actor } = await requireCapability("agenda.viewAll", VIEW_MSG);
-  const parsed = ListSlotsQuery.safeParse(raw);
+  const parsed = ListSlotsQueryCz.safeParse(raw);
   if (!parsed.success) return invalid(parsed.error);
   const q = parsed.data;
   const tenantId = actor.tenantId;
@@ -388,6 +415,9 @@ export async function listAvailableSlots(raw: ListSlotsQueryInput): Promise<Acti
       locationId,
       patientId,
       insurerId,
+      // CZ (BC4 ZA-8, decisión del 15-nov): «búsqueda de horarios con un servicio archivado: solo para reprogramar».
+      // Antes la grilla respondía igual y el alta recién rebotaba al enviar.
+      archivedService: { bookingId: q.bookingId ?? null },
     });
     if (err) return { err, input: null } as const;
     const input = await loadAvailabilityInputs(tx, {

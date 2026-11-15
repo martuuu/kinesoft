@@ -126,7 +126,8 @@ import {
   type TurneroWaConsentOutcome,
 } from "@/lib/public-booking-types";
 import { decideTurneroWaConsent, turneroConsentFitsFicha } from "@/lib/public-booking-wa-consent";
-import { importUndoneDbRejection } from "@/lib/bookings-core";
+// INT-W1: del módulo hoja, no de `bookings-core` (arrastraría `react.cache` a la cadena del wizard; ver el módulo).
+import { importUndoneDbRejection } from "@/lib/booking-import-undone";
 
 function callerIp(): string {
   const h = headers();

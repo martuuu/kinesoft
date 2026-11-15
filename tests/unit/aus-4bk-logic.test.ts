@@ -175,6 +175,35 @@ describe("[AUS-4B3] / [AUS-4B4] la diferencia al paciente", () => {
   });
 });
 
+// CZ-T (INT-W1-H4): mutaciones de control sobre `lib/booking-insurer-paid-logic.ts` que sobrevivían a [AUS-4B*].
+// Evidencia en `wip-20/cz-hallazgos.md` «## CZ-T».
+describe("[CZ-T] endurecimiento de la 4B pura", () => {
+  it("[CZ-T6] la diferencia sigue la política del reverso de 3A con la OS ya confirmada (P3): en `false`, no se ofrece", () => {
+    // `insurerDifferenceBlock` evalúa el reverso «como si la OS ya estuviera pagada» (se confirma en la MISMA tx). Sin ese
+    // `insurerPaid: true`, apagar `undeferAfterInsurerPaid` dejaba cobrarle la diferencia al paciente igual: la política
+    // de 3A y la de 4B se separaban. El objeto no está congelado (`as const` es solo de tipos): se restaura en el finally.
+    const policy = COPAGO_PAYER_POLICY as { undeferAfterInsurerPaid: boolean };
+    const prev = policy.undeferAfterInsurerPaid;
+    try {
+      policy.undeferAfterInsurerPaid = false;
+      expect(insurerDifferenceBlock(MARKED, COPAGO)).toBe("insurerPaid");
+      expect(insurerDifferenceOffer(MARKED, FEE)).toMatchObject({ offer: false, checked: false, block: "insurerPaid" });
+    } finally {
+      policy.undeferAfterInsurerPaid = prev;
+    }
+    expect(insurerDifferenceBlock(MARKED, COPAGO)).toBeNull();
+  });
+
+  it("[CZ-T7] esperado: arancel o copago negativo, decimal o NaN cuentan 0 (nunca restan de lo que debe la OS)", () => {
+    // La base lo impide (CHECKs de M33 e Insurer), pero el modal arma los hechos desde el cable: un dato corrupto no puede
+    // achicar el sugerido ni volverlo decimal.
+    expect(insurerExpectedCents({ feeCents: -1_000_00, copagoInsurerCents: COPAGO })).toBe(COPAGO);
+    expect(insurerExpectedCents({ feeCents: 1_000.5, copagoInsurerCents: null })).toBe(0);
+    expect(insurerExpectedCents({ feeCents: Number.NaN, copagoInsurerCents: null })).toBe(0);
+    expect(insurerExpectedCents({ feeCents: FEE, copagoInsurerCents: -1_000_00 })).toBe(FEE);
+  });
+});
+
 describe("[AUS-4B6] lo que cuenta como cobrado de la OS (versión TS del fragmento)", () => {
   it("[AUS-4B6] COALESCE(insurerPaidCents, arancel resuelto): lo pagado manda, aunque sea 0; null = el arancel (D-4B-8)", () => {
     expect(insurerCollectedCents(9_000_00, FEE)).toBe(9_000_00);

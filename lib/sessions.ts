@@ -64,6 +64,8 @@ import { notLapsedPublicHoldSql } from "@/lib/booking-visibility";
 import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
 import { clinicalVisible, isPlanTeam, nullIfHidden, sessionClinicalVisible } from "@/lib/clinical-visibility-logic";
 import { planTeamInTx } from "@/lib/clinical-grants-internal";
+import { canConfirmAnySession, sessionPendingForViewerSql } from "@/lib/plans-read-internal";
+import { capabilitiesForActor } from "@/lib/authz";
 import { displayMemberName } from "@/lib/display-name";
 import { dayKeyOf, dayWindow } from "@/lib/availability/day";
 import { modulesFor, MODULE_DENIED_COPY } from "@/lib/tenant-modules";
@@ -376,6 +378,7 @@ type OpenSessionHydrated = {
   totalLive: number | null;
   exerciseCount: number;
   doneCount: number;
+  pendingConfirmation: boolean;
 };
 
 function toOpenSessionRow(s: OpenSessionHydrated): OpenSessionRow {
@@ -392,6 +395,9 @@ function toOpenSessionRow(s: OpenSessionHydrated): OpenSessionRow {
     doneCount: s.doneCount,
     programId: s.programId,
     title: s.title,
+    // CZ-HC (ZB-21): `=== true` porque la columna sale `FALSE` literal para quien no confirma (nunca NULL, pero ante la
+    // duda no se inventa un aviso).
+    pendingConfirmation: s.pendingConfirmation === true,
     // M13: "Sesión n de N" por ordinal entre las vivas (no `index`/`totalSessions`).
     ...(s.ordinal != null ? { ordinal: s.ordinal } : {}),
     ...(s.totalLive != null ? { totalLive: s.totalLive } : {}),
@@ -573,6 +579,20 @@ export async function listOpenSessions(now: Date = new Date()): Promise<OpenSess
       : [];
     const aggById = new Map(dischargeAgg.map((a) => [a.id, a]));
 
+    // CZ-HC (ZB-21, C-HCR6): «Pendiente de confirmar» en la lista, SOLO para quien puede confirmar (equipo del plan,
+    // distinto del autor, con `clinical.read` y el módulo Planes, la barrera de `confirmSessionClinical`). Va como una
+    // columna más del hidratado (+0 sentencias): el equipo del autor y el de quien mira salen del mismo fragmento que la
+    // timeline y la tarjeta del plan. Quien no confirma (Secretaria, Titular sin agenda, soporte, sin Planes) recibe el
+    // literal FALSE sin evaluar nada.
+    const viewer = {
+      canRead: (await capabilitiesForActor(actor)).has("clinical.read") && !actor.support,
+      viewerPractitionerId: actor.practitionerId ?? null,
+      modules: modulesFor(actor.entitlements),
+    };
+    const pendingSql = canConfirmAnySession(viewer)
+      ? sessionPendingForViewerSql(viewer.viewerPractitionerId, "s", "tp", "p", tenantId)
+      : Prisma.sql`FALSE`;
+
     // Hidratado único de todas las filas de sesión.
     const allIds = [...new Set([overdue, todayB, upcoming, recent, sinTurno, sinEvolucion].flatMap((b) => b.ids))];
     const hydrated = allIds.length
@@ -593,7 +613,8 @@ export async function listOpenSessions(now: Date = new Date()): Promise<OpenSess
           )
           SELECT s.id, s."programId", s.title, s.index, s."scheduledFor", s."completedAt", tp."patientId", tp.title AS "programTitle",
             tp."totalSessions", p."firstName", p."lastName", l.ordinal, l."totalLive",
-            COALESCE(ex.n, 0) AS "exerciseCount", COALESCE(ex.done, 0) AS "doneCount"
+            COALESCE(ex.n, 0) AS "exerciseCount", COALESCE(ex.done, 0) AS "doneCount",
+            ${pendingSql} AS "pendingConfirmation"
           FROM "Session" s
           JOIN "TreatmentProgram" tp ON tp.id = s."programId" AND tp."tenantId" = ${tenantId}
           JOIN "Patient" p ON p.id = tp."patientId" AND p."tenantId" = ${tenantId}

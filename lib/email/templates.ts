@@ -41,6 +41,8 @@ import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
 import { DEFAULT_PALETTE, isAppPalette, type AppPalette } from "@/lib/brand-palettes";
 import type { RenderedEmail } from "@/lib/email/types";
 import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
+// CZ (ZG-2 (3)): el WhatsApp del pie del consultorio legible («+54 9 11 2222-3333»), no el E.164 pegado.
+import { formatArPhone } from "@/lib/phone-format";
 
 /** Hex de los tokens de `app/globals.css` (paleta base, no la reasignada por `[data-palette]`). */
 export const EMAIL_COLORS = {
@@ -877,7 +879,7 @@ function clinicContactText(c: EmailClinicBrand): string {
   return [
     plain(c.name),
     plain(c.address),
-    wa ? `WhatsApp ${plain(c.whatsappE164)}` : "", // claim-ok: lib/clinic-site-settings-schemas.ts:13
+    wa ? `WhatsApp ${formatArPhone(plain(c.whatsappE164))}` : "", // claim-ok: lib/clinic-site-settings-schemas.ts:13
     tel ? `Tel. ${plain(c.phone)}` : "",
   ]
     .filter(Boolean)
@@ -892,7 +894,7 @@ function clinicContactHtml(c: EmailClinicBrand, pal: EmailPalette): string {
   return [
     `<strong style="color:${C.body};">${escapeHtml(plain(c.name))}</strong>`,
     plain(c.address) ? escapeHtml(plain(c.address)) : "",
-    wa ? `WhatsApp ${link(wa, plain(c.whatsappE164))}` : "", // claim-ok: lib/clinic-site-settings-schemas.ts:13
+    wa ? `WhatsApp ${link(wa, formatArPhone(plain(c.whatsappE164)))}` : "", // claim-ok: lib/clinic-site-settings-schemas.ts:13
     tel ? `Tel. ${link(tel, plain(c.phone))}` : "",
   ]
     .filter(Boolean)

@@ -47,6 +47,7 @@ import {
   historyDetail,
   loadPlansInTx,
   mayReadPatientPlans,
+  pendingConfirmationSessionIdsInTx,
   planAccessFor,
   planProjectCtxFor,
   planReadLevel,
@@ -163,7 +164,9 @@ export async function getPlanDetail(raw: PlanIdInputT): Promise<PlanReadResult<P
     const access = await patientAccessFor(actor, p.patientId, tx);
     // BC2 (C-HCR6): +1 sentencia; el equipo o un turno del plan abren la parte operativa aunque el acceso sea `basic`.
     const scope = await loadClinicalScope(tx, actor, [p.patientId]);
-    const ctx = planProjectCtxFor({ caps, access, scope, now: new Date() }, p);
+    // CZ-HC (ZB-21): +0 salvo que haya una sesión de suplente candidata para quien mira (entonces +1).
+    const pendingSessionIds = await pendingConfirmationSessionIdsInTx(tx, actor.tenantId, scope, [p]);
+    const ctx = planProjectCtxFor({ caps, access, scope, now: new Date(), pendingSessionIds }, p);
     if (ctx?.level !== "full") return forbidden;
     return { ok: true as const, data: projectPlanDetail(p, ctx) };
   });
@@ -194,7 +197,9 @@ export async function getPatientPlans(raw: PatientPlansInputT): Promise<PlanRead
       { AND: [{ patientId }, includeArchived ? {} : liveProgramWhere] },
       { money: true }
     );
-    return projectPatientPlansAndBalances(plans, { caps, access, scope, now: new Date() }, { includeArchived }).plans;
+    // CZ-HC (ZB-21): «N sesiones de suplente para confirmar» de la tarjeta; +0 salvo candidatas (ver el helper).
+    const pendingSessionIds = await pendingConfirmationSessionIdsInTx(tx, actor.tenantId, scope, plans);
+    return projectPatientPlansAndBalances(plans, { caps, access, scope, now: new Date(), pendingSessionIds }, { includeArchived }).plans;
   });
 }
 

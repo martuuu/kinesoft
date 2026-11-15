@@ -24,11 +24,11 @@ import { findUsablePayerPlan } from "@/lib/catalog-validate";
 import { auditInTx } from "@/lib/audit";
 import { restoreConflictCopy } from "@/lib/archive-logic";
 import { logger } from "@/lib/logger";
-import { notify, notifyTenantOwners } from "@/lib/notifications-internal";
+import { notifyTenantOwners } from "@/lib/notifications-internal";
 import { getPractitionerPriceCentsInTx, resolveBookingCopagoCents } from "@/lib/billing-internal";
 import { resolveInsurerName } from "@/lib/insurers-internal";
 // P0-S02a (E0): `visibilityForActor` salió con `getPatient`, su único uso acá.
-import { patientAccessFor, bulkPatientAccess, listPatientShares } from "@/lib/visibility";
+import { patientAccessFor, bulkPatientAccess } from "@/lib/visibility";
 import {
   billingPreviewSource,
   type BillingPreviewSource,
@@ -47,13 +47,6 @@ import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { clinicalVisible, sessionClinicalVisible } from "@/lib/clinical-visibility-logic";
 import { upsertAuthorSummaryInTx } from "@/lib/patient-clinical-summary-internal";
 import { CLINICAL_SUMMARY_MAX, type PatientFullCore } from "@/lib/patient-clinical-summary-types";
-import {
-  activeCliniciansInTx,
-  clinicalGrantFailure,
-  createClinicalGrantInTx,
-  isLiveGrantCollision,
-  revokeClinicalGrantsInTx,
-} from "@/lib/clinical-grants-internal";
 import { env } from "@/lib/env";
 import { issueAccessLink } from "@/lib/identity/access-link";
 import { sendEmail } from "@/lib/email";
@@ -1921,7 +1914,9 @@ type ActivityAuditRow = { entity: string; action: string; actorId: string | null
  *     eventos así (0 en el caso de siempre, `[HCR-R-PAT8]`);
  *   - `hc.grant`/`hc.revoke` (llevan `authorPractitionerId`): si el autor del permiso es alguien cuya HC veo entera
  *     (yo, AUTHOR o CUSTODY hacia mí) o el destinatario soy yo;
- *   - `patient.diagnosis.update` (el resumen POR AUTOR, sin texto): si quien lo escribió es un autor que veo.
+ *   - `patient.diagnosis.update` (el resumen POR AUTOR, sin texto): si quien lo escribió es un autor que veo;
+ *   - `clinicalRecord.print` / `clinicalRecord.download` (`{ count }` de quien imprimió): solo si lo hice yo (CZ-SEC,
+ *     HCR-ZF1-H2).
  * Un evento clínico que no se puede resolver (ficha borrada, payload raro) no se muestra: ante la duda, oculto.
  * El resto (datos, turnos, planes, sesiones y archivos ya filtrados por entidad) pasa igual. Puede devolver menos de
  * `limit` eventos: se filtra después del `take` para no sumar sentencias por fila.
@@ -1986,172 +1981,18 @@ async function visibleActivityEvents<E extends ActivityAuditRow>(
     if (e.action === "patient.diagnosis.update") {
       return scope.canRead && !!e.actorId && !!vs?.authorUserIds.has(e.actorId);
     }
+    // HCR-ZF1-H2 (CZ-SEC, residual de ZA-3): la impresión / el export de la HC llevan `{ count }` = cuántas fichas veía
+    // QUIEN imprimió. A otro profesional le decía cuánta HC hay que él no ve (y de quién, por el actor). Solo a quien lo
+    // hizo; sin usuario en la sesión, a nadie (ante la duda, oculto).
+    if (e.action === "clinicalRecord.print" || e.action === "clinicalRecord.download") {
+      return !!actor.userId && e.actorId === actor.userId;
+    }
     return true;
   });
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// Patient sharing — Sprint 16 → BC2 «Compartir mi HC con…» (grants AUTHOR)
-// ══════════════════════════════════════════════════════════════════════
-
-/** Topes del RPC (un `"use server"` recibe cualquier cosa): un consultorio no tiene 100 profesionales. */
-const PatientSharesInput = z.object({
-  patientId: z.string().min(1).max(64),
-  practitionerIds: z.array(z.string().min(1).max(64)).max(100),
-});
-
-const SHARE_COPY = {
-  invalid: "Datos inválidos.",
-  notFound: "Paciente no encontrado.",
-  notClinical: "Solo un profesional que atiende puede compartir su historia clínica.",
-  generic: "No pudimos actualizar con quién compartís tu historia clínica. Probá de nuevo.",
-} as const;
-
-/**
- * «Compartir mi HC con…» (BC2, decisión 8, C-HCR5, PA-9). Recibe la lista COMPLETA de profesionales con los que quien
- * llama comparte SU historia clínica de este paciente (lo cargado y lo que venga): crea un grant AUTHOR vivo para cada
- * uno que no lo tenga y REVOCA (nunca borra) el de los que salieron de la lista. Idempotente.
- *
- * Antes (Sprint 16 → T3-Z M2) el profesional a cargo o un rol con `tenant.sensitive` escribía `PatientShare`, que abría
- * TODA la HC del paciente. Desde M32 `PatientShare` está congelada (el backfill la pasó a grants AUTHOR del a cargo) y
- * cada autor comparte LO SUYO:
- *  - el autor = el profesional de quien llama (nunca lo de otro autor, C-HCR5); un rol que no atiende (Administrador/a,
- *    Secretaria, Facturación, Titular sin agenda, soporte) no tiene HC propia y no comparte (C-HCR10);
- *  - quien llama necesita DATOS `full` del paciente (`clinicalWriteError`, como escribir HC propia): un grant vivo da
- *    `full` de datos al destinatario (C-HCR1), así que alguien sin acceso no puede abrirle la ficha a un colega;
- *  - destinatarios: profesionales clínicos ACTIVOS del consultorio (`activeCliniciansInTx`); el resto se descarta en
- *    silencio, como antes (un suspendido que estaba en la lista pierde el compartido al guardar). Uno mismo no cuenta.
- * Audit `hc.grant` / `hc.revoke` en la misma tx (solo ids, sin texto: lo escriben los internos de K-GRANT, el único
- * lugar que escribe `ClinicalAccessGrant`). Los compartidos POR REGISTRO («Compartida con…») no se tocan acá: se
- * revocan desde su registro o con «Revocar todo» (D-HCR-2).
- */
-// BO3-F: el cuerpo va en `setPatientSharesImpl`; el wrapper convierte el ReadOnlyModeError (modo lectura / soporte)
-// en `{ ok:false, error }` para que en prod Next no redacte el mensaje (lib/read-only-result.ts).
-export async function setPatientShares(...args: Parameters<typeof setPatientSharesImpl>): Promise<ActionResult> {
-  return withReadOnlyResult(() => setPatientSharesImpl(...args));
-}
-
-async function setPatientSharesImpl(input: {
-  patientId: string;
-  practitionerIds: string[];
-}): Promise<ActionResult> {
-  const actor = await getActor();
-  const ro = writableError(actor);
-  if (ro) return { ok: false, error: ro };
-  const parsed = PatientSharesInput.safeParse(input);
-  if (!parsed.success) return { ok: false, error: SHARE_COPY.invalid };
-  const { patientId } = parsed.data;
-  // IAM-4a: el autor sale de una variable local, nunca `clave: actor.practitionerId` (null sería «sin autor»).
-  const authorPid = actor.practitionerId;
-  const memberCaps = await memberCapabilitiesForActor(actor);
-  if (!authorPid || !memberCaps.has("clinical.read")) return { ok: false, error: SHARE_COPY.notClinical };
-  const tenantId = actor.tenantId;
-
-  type Out = { ok: true; added: string[] } | { ok: false; error: string };
-  const run = () =>
-    runWithRls(tenantId, async (tx): Promise<Out> => {
-      const patient = await tx.patient.findFirst({ where: { id: patientId, tenantId }, select: { id: true } });
-      if (!patient) return { ok: false, error: SHARE_COPY.notFound };
-      const denied = await clinicalWriteError(actor, patientId, tx);
-      if (denied) return { ok: false, error: denied };
-
-      const requested = [...new Set(parsed.data.practitionerIds)].filter((id) => id !== authorPid);
-      const valid = requested.length ? await activeCliniciansInTx(tx, tenantId, requested) : [];
-      const wanted = new Set(valid.map((p) => p.practitionerId));
-      const live = await tx.clinicalAccessGrant.findMany({
-        where: { tenantId, patientId, scope: "AUTHOR", authorPractitionerId: authorPid, revokedAt: null },
-        select: { id: true, granteePractitionerId: true },
-      });
-      const liveGrantees = new Set(live.map((g) => g.granteePractitionerId));
-      const added = [...wanted].filter((id) => !liveGrantees.has(id));
-      const toRevoke = live.filter((g) => !wanted.has(g.granteePractitionerId)).map((g) => g.id);
-      for (const granteePractitionerId of added) {
-        await createClinicalGrantInTx(tx, {
-          tenantId,
-          patientId,
-          scope: "AUTHOR",
-          authorPractitionerId: authorPid,
-          granteePractitionerId,
-          source: "MANUAL",
-          actorUserId: actor.userId,
-        });
-      }
-      await revokeClinicalGrantsInTx(tx, { tenantId, ids: toRevoke, actorUserId: actor.userId, reason: "MANUAL" });
-      return { ok: true, added };
-    });
-
-  let out: Out;
-  try {
-    try {
-      out = await run();
-    } catch (e) {
-      // Doble clic: el único parcial de vivos (23505) frena al segundo; repetido UNA vez ve al ganador y no duplica.
-      if (!isLiveGrantCollision(e)) throw e;
-      out = await run();
-    }
-  } catch (e) {
-    const ro2 = readOnlyFailure(e);
-    if (ro2) return ro2;
-    const known = clinicalGrantFailure(e);
-    if (known) return { ok: false, error: known };
-    logger.error("patient.share.failed", { error: e instanceof Error ? e.name : "unknown" });
-    return { ok: false, error: SHARE_COPY.generic };
-  }
-  if (!out.ok) return out;
-
-  // Notify each NEWLY-added practitioner (not the ones already shared, and
-  // never the actor doing the sharing) that a patient was shared with them.
-  // Fire-and-forget — `notify` never throws and must not block the mutation.
-  if (out.added.length > 0) {
-    const [addedPractitioners, patientRow] = await Promise.all([
-      runWithRls(tenantId, (tx) => tx.practitioner.findMany({
-        where: { id: { in: out.added }, tenantId },
-        select: { id: true, userId: true },
-      })),
-      runWithRls(tenantId, (tx) => tx.patient.findFirst({
-        where: { id: patientId, tenantId },
-        select: { firstName: true, lastName: true },
-      })),
-    ]);
-    const patientName = patientRow
-      ? `${patientRow.firstName} ${patientRow.lastName}`.trim()
-      : undefined;
-    for (const prac of addedPractitioners) {
-      // Skip practitioners with no linked user account and never notify the
-      // actor who performed the share.
-      if (!prac.userId || prac.userId === actor.userId) continue;
-      await notify({
-        tenantId,
-        userId: prac.userId,
-        // String cast: the regenerated Prisma client isn't in place yet, so
-        // NotificationKind.PATIENT_SHARED would be undefined at runtime.
-        kind: "PATIENT_SHARED" as NotificationKind,
-        title: "Te compartieron un paciente",
-        body: patientName,
-        link: `/pacientes/${patientId}`,
-      });
-    }
-  }
-
-  revalidatePath(`/pacientes/${patientId}`);
-  revalidatePath(`/pacientes`);
-  return { ok: true, data: undefined };
-}
-
-/**
- * Con quién comparte quien llama SU historia clínica de este paciente (grants AUTHOR vivos de su autoría, PA-9): lo
- * usa el popover «Compartir mi HC con…» para pre-marcar. Solo con DATOS `full` y un profesional propio; el resto, `[]`.
- * Los compartidos de OTROS autores no se listan acá (no son de quien mira: C-HCR5).
- */
-export async function getPatientShareList(patientId: string): Promise<string[]> {
-  if (typeof patientId !== "string" || !patientId || patientId.length > 64) return [];
-  const actor = await getActor();
-  // IAM-4a: variable local (nunca `clave: actor.practitionerId`).
-  const pid = actor.practitionerId;
-  if (!pid) return [];
-  return runWithRls(actor.tenantId, async (tx) => {
-    const access = await patientAccessFor(actor, patientId, tx);
-    if (access !== "full") return [];
-    return listPatientShares(patientId, actor.tenantId, tx, pid);
-  });
-}
+// INT-W3-H2 (CZ-SEC, decisión 7 del 15-nov): acá vivían `setPatientShares` / `getPatientShareList` (Sprint 16 → BC2,
+// grants AUTHOR). Desde BC2 W3 la UI usa las actions de K-GRANT (`lib/clinical-grants.ts`: `shareAuthorClinicalRecord`
+// solo agrega y `revokeAllClinicalGrants` corta con confirmación); estas reemplazaban la lista ENTERA y, con una lista
+// vieja de otra pestaña, revocaban sin preguntar. Sin llamador eran un endpoint POST expuesto igual (Next expone todo
+// export de un "use server"), así que se borraron. `[HCR-NODEL5]` impide que vuelvan.

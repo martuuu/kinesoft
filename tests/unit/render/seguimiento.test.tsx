@@ -77,6 +77,7 @@ const row = (over: Partial<OpenSessionRow> & { id: string }): OpenSessionRow => 
   index: 7,
   scheduledFor: new Date("2026-10-06T12:00:00.000Z"),
   completedAt: null,
+  pendingConfirmation: false, // CZ-HC (ZB-21): campo obligatorio; los casos que lo prenden lo pisan
   patientId: "pat1",
   patientName: "Ana Pérez",
   programTitle: "Lumbalgia",

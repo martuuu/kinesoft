@@ -25,6 +25,12 @@ export type OpenSessionRow = {
    */
   programId?: string;
   title?: string | null;
+  /**
+   * CZ-HC (ZB-21, C-HCR6): lo clínico lo cargó un suplente (fuera del equipo del plan) y nadie lo confirmó. Solo `true`
+   * para quien puede confirmar (el equipo del plan); la lista de Seguimiento muestra el Tag «Pendiente de confirmar».
+   * Sin autor ni contenido.
+   */
+  pendingConfirmation: boolean;
 };
 
 /**

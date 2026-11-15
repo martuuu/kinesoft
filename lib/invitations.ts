@@ -362,11 +362,13 @@ async function sendMemberPasswordResetImpl(membershipId: string): Promise<Action
  * planes ACTIVE a cargo (S13g). La fila queda archivada y deshabilitada (MANUAL): sale del equipo y del cupo, se
  * restaura desde Configuración → Archivados o vuelve si se la reinvita. Devuelve `ArchiveDone` para el [Deshacer].
  *
- * Soporte: `archiveMember` está en `SUPPORT_WRITABLE_ACTIONS` (INT-W2), igual que lo estaba «Quitar»: el reemplazo
- * conserva lo que soporte ya podía hacer. `removeMember` queda como alias deprecado que delega acá (sin entrada propia).
+ * Soporte: NO archiva (CZ-SEC, decisión 11 del 15-nov: soporte en solo lectura en todo lo archivable). Sin
+ * `withSupportWritable`: la tx de soporte sigue `transaction_read_only` y `withReadOnlyResult` devuelve el copy de solo
+ * lectura sin escribir (`[CZ-SEC1]`). Antes estaba en la allowlist por herencia de «Quitar», pero soporte no puede
+ * restaurar desde Archivados y su [Deshacer] rebotaba. `removeMember` ya no existe (BC4 ZF1, [ARC-G5]).
  */
 export async function archiveMember(...args: Parameters<typeof archiveMemberImpl>): ReturnType<typeof archiveMemberImpl> {
-  return withReadOnlyResult(() => withSupportWritable("lib/invitations.ts#archiveMember", () => archiveMemberImpl(...args)));
+  return withReadOnlyResult(() => archiveMemberImpl(...args));
 }
 
 async function archiveMemberImpl(membershipId: string): Promise<ActionResult<ArchiveDone>> {

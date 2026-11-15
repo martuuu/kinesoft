@@ -363,7 +363,8 @@ describe.skipIf(!RUN)("[FC-2b] lecturas de fichas", () => {
     asUser(colega.userId);
     const home = await getPatientClinicalHome(pid, { timeline: true, noteBookingId: bookingId });
     expect(home).not.toBeNull();
-    expect(home!.summary).toEqual({ latest: null, liveCount: 0 });
+    // CZ-HC (W3-REV-6): la ficha del Titular existe y el colega no la ve → el aviso (booleano) se prende.
+    expect(home!.summary).toEqual({ latest: null, liveCount: 0, hasHiddenHistory: true });
     expect(home!.firstPage!.items).toEqual([]);
     expect(home!.deepLink).toEqual({ note: null, amendments: [], voided: [], canCreate: false });
     expect(home!.composer!.candidates.find((c) => c.id === recent.id)).toMatchObject({ hasLiveNote: true });

@@ -34,7 +34,8 @@ import { runWithRls } from "@/lib/rls";
 import type { CollectedGroup } from "@/lib/caja-types";
 import type { BookingDTO } from "@/components/agenda/agenda-utils";
 import { asUser } from "@/tests/helpers/actor";
-import { revalidatePathSpy } from "@/tests/helpers/integration-setup";
+import { createPlan } from "@/tests/helpers/plan-factory";
+import { realtimeFake, revalidatePathSpy } from "@/tests/helpers/integration-setup";
 import {
   addInsurer,
   addPatient,
@@ -353,6 +354,163 @@ describe.skipIf(!RUN)("[AUS-4B] 4B de F2: marca «A cargo de la OS» y confirmar
     expect(await row(linked.id)).toMatchObject({ insurerPaidAt: null, copagoCents: 0 });
     // Sin la diferencia, la OS se confirma igual (la diferencia se cobra por fuera).
     expect(await setBookingInsurerPaidAmount(linked.id, NO_DIFF(FEE), v(fresh.updatedAt), key())).toMatchObject({ ok: true });
+  });
+
+  // ── CZ-T (INT-W1-H4): mutaciones de control sobre `lib/booking-insurer-paid.ts` que sobrevivían a la suite ─────────
+  // Cada caso nombra la mutación que mata (evidencia en `wip-20/cz-hallazgos.md` «## CZ-T»). Lo que no se puede observar
+  // con el lock tomado (el CAS por `updatedAt`, `insurerPaidAt: null` y las precondiciones del reverso en el
+  // `updateMany`) queda anotado como defensa equivalente, no como caso.
+
+  it("[CZ-T8] turno archivado → `archived`, sin escribir (mata sacar el chequeo de BC4 ZA-2)", async () => {
+    const b = await seed({ status: "CANCELLED" });
+    // Booking_archived_check: archivado ⇒ CANCELLED. Por SQL: el camino de archivar se prueba en ARC-*.
+    await db.$executeRaw`UPDATE "Booking" SET "archivedAt" = (now() AT TIME ZONE 'UTC'), "archivedByUserId" = ${T.userId} WHERE id = ${b.id}`;
+    const fresh = await row(b.id);
+    const before = await snapshot(b.id);
+    asUser(T.userId);
+    expect(await setBookingInsurerPaidAmount(b.id, NO_DIFF(FEE), v(fresh.updatedAt), key())).toMatchObject({ ok: false, code: "archived" });
+    expect(await snapshot(b.id)).toEqual(before);
+  });
+
+  it("[CZ-T9] desconfirmar y reconfirmar SIN tilde por el total recorta la diferencia vieja a $0 (mata sacar el trim de ZA-2)", async () => {
+    const d = await deferred();
+    asUser(T.userId);
+    const first = await setBookingInsurerPaidAmount(d.id, { paidCents: FEE, collectDifferenceCents: COPAGO }, v(d.updatedAt), key());
+    if (!first.ok) throw new Error(first.error);
+    const off = await setBookingInsurerPaid(d.id, false, first.data.updatedAt);
+    if (!off.ok) throw new Error(off.error);
+    const mid = await row(d.id);
+    expect(mid).toMatchObject({ copagoCents: COPAGO, insurerPaidAt: null });
+    const again = await setBookingInsurerPaidAmount(d.id, NO_DIFF(FEE + COPAGO), v(mid.updatedAt), key());
+    expect(again).toMatchObject({ ok: true, data: { copagoCents: 0, differenceCents: 0 } });
+    expect(await row(d.id)).toMatchObject({ copagoCents: 0, insurerPaidCents: FEE + COPAGO });
+    expect((await audits(d.id)).at(-1)!.payload).toMatchObject({ copagoFromCents: COPAGO, copagoToCents: 0 });
+  });
+
+  it("[CZ-T10] arancel: la cobertura MÁS NUEVA, nunca «Particular» ni la OS de otro consultorio (mata el orden y los filtros de `resolvedInsurerFeeCents`)", async () => {
+    const W = await createEphemeralTenant(db);
+    try {
+      const older = await addInsurer(db, W, { name: `Vieja ${uniqueSuffix()}`, fixedFeeCents: 3_000_00 });
+      const newer = await addInsurer(db, W, { name: `Nueva ${uniqueSuffix()}`, fixedFeeCents: FEE });
+      const p1 = await addPatient(db, W);
+      await db.coverage.create({ data: { patientId: p1, insurer: "Vieja", insurerId: older } });
+      await db.coverage.create({ data: { patientId: p1, insurer: "Nueva", insurerId: newer } });
+      // Dato corrupto: la cobertura apunta a una OS del catálogo de OTRO consultorio (la FK saltea RLS). Cuenta 0.
+      const foreignIns = await addInsurer(db, O, { name: `Ajena ${uniqueSuffix()}`, fixedFeeCents: 9_999_00 });
+      const p2 = await addPatient(db, W);
+      await db.coverage.create({ data: { patientId: p2, insurer: "Ajena", insurerId: foreignIns } });
+      // «Particular» con arancel cargado: no es OS, cuenta 0 (como Caja).
+      const part = await db.insurer.findFirstOrThrow({ where: { tenantId: W.tenantId, isParticular: true }, select: { id: true } });
+      await db.insurer.update({ where: { id: part.id }, data: { fixedFeeCents: 5_000_00 } });
+      const p3 = await addPatient(db, W);
+      await db.coverage.create({ data: { patientId: p3, insurer: "Particular", insurerId: part.id } });
+
+      asUser(W.userId);
+      const fee = async (patientId: string) => {
+        const b = await seed({ tenant: W, patientId });
+        const r = await getInsurerPaidProposal(b.id);
+        if (!r.ok) throw new Error(r.error);
+        return r.data.feeCents;
+      };
+      expect({ newest: await fee(p1), foreign: await fee(p2), particular: await fee(p3) }).toEqual({ newest: FEE, foreign: 0, particular: 0 });
+    } finally {
+      await W.cleanup();
+    }
+  });
+
+  it("[CZ-T11] diferencia tildada sobre un turno de plan, con Payment legado o con el copago en la escalera → su bloqueo, sin escribir", async () => {
+    const expectBlock = async (id: string, code: string) => {
+      // `deferred()` deja la sesión en la Secretaría: confirmar es del Titular (billing.manage).
+      asUser(T.userId);
+      const fresh = await row(id);
+      const before = await snapshot(id);
+      expect(await setBookingInsurerPaidAmount(id, { paidCents: FEE, collectDifferenceCents: COPAGO }, v(fresh.updatedAt), key())).toMatchObject({ ok: false, code });
+      expect(await snapshot(id)).toEqual(before);
+    };
+    // Mata `plan: false` en `factsOf` (sin él, el `updateMany` no encuentra la fila y responde `stale`). 3A no deja pasar
+    // a la OS un turno de plan: la marca va por SQL (como un dato anterior a la regla).
+    const plan = await createPlan(db, T, { patientId: pat, sessions: 1, bookings: 1, bookingStatus: "COMPLETED" });
+    const planId = plan.bookingIds[0];
+    await db.$executeRaw`
+      UPDATE "Booking" SET "copagoCents" = 0, "copagoInsurerAt" = (now() AT TIME ZONE 'UTC'), "copagoInsurerById" = ${secretaria.userId},
+        "copagoInsurerCents" = ${COPAGO} WHERE id = ${planId}`;
+    await expectBlock(planId, "plan");
+    // Mata `legacyPayment: false` en `bookingMoneyInTx`.
+    const legacy = await deferred();
+    await db.payment.create({ data: { bookingId: legacy.id, status: "PAID", amountCents: COPAGO } });
+    await expectBlock(legacy.id, "legacyPayment");
+    // Mata `?? 0` en vez de `?? -1`: con el override en NULL no se adivina el copago (falla cerrado).
+    const ladder = await deferred();
+    await db.$executeRaw`UPDATE "Booking" SET "copagoCents" = NULL WHERE id = ${ladder.id}`;
+    await expectBlock(ladder.id, "notDeferred");
+  });
+
+  it("[CZ-T12] el replay de una confirmación CON diferencia devuelve esa diferencia (mata `differenceCents: 0` en el replay)", async () => {
+    const d = await deferred();
+    asUser(T.userId);
+    const k = key();
+    const first = await setBookingInsurerPaidAmount(d.id, { paidCents: FEE, collectDifferenceCents: COPAGO }, v(d.updatedAt), k);
+    expect(first).toMatchObject({ ok: true, data: { differenceCents: COPAGO, replayed: false } });
+    const again = await setBookingInsurerPaidAmount(d.id, { paidCents: FEE, collectDifferenceCents: COPAGO }, v(d.updatedAt), k);
+    expect(again).toMatchObject({ ok: true, data: { differenceCents: COPAGO, copagoCents: COPAGO, replayed: true } });
+  });
+
+  it("[CZ-T13] confirmar avisa a la agenda y a /sala una vez, después del commit; el replay no (mata sacar `afterBookingsCommitted`)", async () => {
+    const d = await deferred();
+    asUser(T.userId);
+    realtimeFake.reset();
+    const k = key();
+    const r = await setBookingInsurerPaidAmount(d.id, NO_DIFF(FEE), v(d.updatedAt), k);
+    expect(r).toMatchObject({ ok: true });
+    expect(realtimeFake.calls).toHaveLength(1);
+    expect(realtimeFake.calls[0]).toMatchObject({ tenantId: T.tenantId });
+    expect(realtimeFake.calls[0].refs).toEqual([expect.objectContaining({ bookingId: d.id, practitionerId: T.practitionerId, kind: "booking" })]);
+    realtimeFake.reset();
+    expect(await setBookingInsurerPaidAmount(d.id, NO_DIFF(FEE), v(d.updatedAt), k)).toMatchObject({ ok: true, data: { replayed: true } });
+    expect(realtimeFake.calls).toHaveLength(0);
+  });
+
+  it("[CZ-T14] cobro online IMPUTADO a este turno desde otro (M26) → `online`, sin escribir (mata mirar solo `bookingId`)", async () => {
+    // El turno efectivo de un cobro es COALESCE(imputedBookingId, bookingId): un pago fuera de término imputado acá es
+    // plata de MP sobre ESTE turno aunque el `bookingId` sea el turno cancelado de origen. Molde de `cf5-bk` (PAID →
+    // origen cancelado → imputación una vez).
+    const d = await deferred();
+    const source = await seed({ copagoCents: COPAGO });
+    const id = `cz-t14-oc-${uniqueSuffix()}`;
+    await db.$executeRaw`
+      INSERT INTO "OnlineCharge" (id, "tenantId", origin, kind, status, "mpAccountId", "practitionerId", "patientId", "bookingId",
+        "amountCents", currency, "expiresAt", "idempotencyKey", "createdAt", "updatedAt")
+      VALUES (${id}, ${T.tenantId}, 'TURNERO'::"OnlineChargeOrigin", 'DEPOSIT'::"OnlineChargeKind", 'ACTIVE'::"OnlineChargeStatus",
+        ${acc}, ${T.practitionerId}, ${pat}, ${source.id}, ${1_000_00}, 'ARS',
+        (now() AT TIME ZONE 'UTC') + interval '1 day', ${`cz-t14:${randomUUID()}`}, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')`;
+    await db.$executeRaw`
+      UPDATE "OnlineCharge" SET status = 'PAID'::"OnlineChargeStatus", "mpStatus" = 'approved', "mpPaymentId" = ${String(Date.now() % 1e12)},
+        "paidAmountCents" = "amountCents", "approvedAt" = now() AT TIME ZONE 'UTC', "settledAt" = now() AT TIME ZONE 'UTC',
+        "updatedAt" = now() AT TIME ZONE 'UTC'
+      WHERE id = ${id}`;
+    await db.booking.update({ where: { id: source.id }, data: { status: "CANCELLED" } });
+    await db.$executeRaw`
+      UPDATE "OnlineCharge" SET "imputedBookingId" = ${d.id}, "imputedKind" = 'DEPOSIT'::"OnlineChargeKind",
+        "imputedAt" = now() AT TIME ZONE 'UTC', "imputedByUserId" = ${T.userId}, "updatedAt" = now() AT TIME ZONE 'UTC'
+      WHERE id = ${id}`;
+    const tryDiff = async () => {
+      asUser(T.userId);
+      const fresh = await row(d.id);
+      const before = await snapshot(d.id);
+      expect(await setBookingInsurerPaidAmount(d.id, { paidCents: FEE, collectDifferenceCents: COPAGO }, v(fresh.updatedAt), key())).toMatchObject({
+        ok: false,
+        code: "online",
+      });
+      expect(await snapshot(d.id)).toEqual(before);
+    };
+    // 1) Con los datos coherentes, el trigger de M26 ya volcó la seña imputada a `onlineDepositCents` y eso bloquea.
+    expect((await row(d.id)).onlineDepositCents).toBe(1_000_00);
+    await tryDiff();
+    // 2) Segunda barrera: con el denormalizado desincronizado (drift), la sentencia de `bookingMoneyInTx` igual ve el
+    // cobro por `imputedBookingId`. Sin el `OR c."imputedBookingId"`, el server le cobraría la diferencia al paciente.
+    await db.$executeRaw`UPDATE "Booking" SET "onlineDepositCents" = 0 WHERE id = ${d.id}`;
+    expect((await row(d.id)).onlineDepositCents).toBe(0);
+    await tryDiff();
   });
 
   // ── [AUS-4B5] / [AUS-4B6]: dueños en W2 ───────────────────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 import { displayMemberName } from "@/lib/display-name";
 import "server-only";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { DbClient } from "@/lib/rls";
 import type { Capability, PatientAccessLevel } from "@/lib/capabilities";
 import { canSeePlanAuthorization, planTitleFor } from "@/lib/plan-authz-internal";
@@ -9,6 +9,7 @@ import { dbDateToDayKey } from "@/lib/availability/day";
 import { toARDateKey } from "@/lib/datetime-ar";
 import type { PlanScheduleV1 } from "@/lib/plans-types";
 import { clinicalVisible, isCustodianOf, isPlanTeam, nullIfHidden, sessionClinicalVisible } from "@/lib/clinical-visibility-logic";
+import { custodyAuthorDepartedSql } from "@/lib/clinical-visibility-internal";
 import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { PLAN_READ_COPY } from "@/lib/plans-read-types";
 import { PLAN_READ_SELECT, balanceOf, loadPlansInTx, type RawPlan } from "@/lib/plans-read-load-internal";
@@ -98,7 +99,123 @@ export type ProjectCtx = {
    * → lo clínico sale `null` (lado seguro: un caller que no lo pasa no abre HC ajena).
    */
   scope?: ClinicalScope | null;
+  /**
+   * CZ-HC (ZB-21): sesiones «de suplente para confirmar» PARA QUIEN MIRA, ya resueltas por
+   * `pendingConfirmationSessionIdsInTx`. Ausente → todas `false` (lado seguro: un caller que no la pide no inventa avisos).
+   */
+  pendingSessionIds?: ReadonlySet<string> | null;
 };
+
+// ─── «Pendiente de confirmar» (CZ-HC · ZB-21, C-HCR6) ───────────────────────
+
+/** Alias de tabla del llamador que se interpola crudo: solo identificadores simples, nunca input del usuario. */
+function sqlRef(ref: string): Prisma.Sql {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(ref)) throw new Error(`[plans-read] alias SQL inválido: ${ref}`);
+  return Prisma.raw(ref);
+}
+
+/**
+ * ¿`practitioner` es del EQUIPO del plan `tp` (C-HCR6)? = responsable (o el a cargo si el plan es legacy) ∪ grant `PLAN`
+ * vivo sobre el plan ∪ custodio vivo del responsable cuyo autor ya no atiende (ZA-2). Es el MISMO criterio que
+ * `planTeamInTx` (lib/clinical-grants-internal) y que `teamProgramIds` de `loadClinicalScope`, escrito como fragmento para
+ * poder ir DENTRO de una sentencia que ya existe (+0, CZ-HC). Nunca NULL (COALESCE): un responsable NULL no hace a nadie
+ * del equipo por accidente ni apaga el fragmento con un NULL que se propaga en un `NOT`.
+ * `practitioner` es una expresión SQL (una columna o un parámetro); `tp`/`pa` son los alias del plan y su paciente.
+ */
+export function planTeamMemberSql(practitioner: Prisma.Sql, tpAlias: string, paAlias: string, tenantId: string): Prisma.Sql {
+  const tp = sqlRef(tpAlias);
+  const pa = sqlRef(paAlias);
+  const responsible = Prisma.sql`COALESCE(${tp}."practitionerId", ${pa}."assignedPractitionerId")`;
+  return Prisma.sql`COALESCE((${practitioner} = ${responsible}
+    OR EXISTS (SELECT 1 FROM "ClinicalAccessGrant" czg
+      WHERE czg."tenantId" = ${tenantId} AND czg."revokedAt" IS NULL AND czg."granteePractitionerId" = ${practitioner}
+        AND ((czg.scope = 'PLAN' AND czg."programId" = ${tp}.id)
+          OR (czg.scope = 'CUSTODY' AND czg."patientId" = ${tp}."patientId" AND czg."authorPractitionerId" = ${responsible}
+              AND ${custodyAuthorDepartedSql(Prisma.sql`czg."authorPractitionerId"`, tenantId)})))), FALSE)`;
+}
+
+/**
+ * «Pendiente de confirmar» de la sesión `s` (C-HCR6, literal: «El suplente escribe lo de su sesión y queda «Pendiente de
+ * confirmar» hasta que lo confirma el responsable o un miembro del equipo»): tiene autor clínico, nadie la confirmó y el
+ * autor NO es del equipo del plan. Booleano sin autor ni contenido. Es lo que ya calculaba la timeline (INT-W3) y
+ * `getSessionDetail` (`!planTeam.has(author)`); ahora sale de UN fragmento para que las tres superficies no diverjan.
+ */
+export function sessionPendingConfirmationSql(sAlias: string, tpAlias: string, paAlias: string, tenantId: string): Prisma.Sql {
+  const s = sqlRef(sAlias);
+  return Prisma.sql`(${s}."clinicalAuthorPractitionerId" IS NOT NULL AND ${s}."clinicalConfirmedAt" IS NULL
+    AND NOT ${planTeamMemberSql(Prisma.sql`${s}."clinicalAuthorPractitionerId"`, tpAlias, paAlias, tenantId)})`;
+}
+
+/**
+ * La misma marca, pero SOLO para quien puede confirmar (CZ-HC, ZB-21: el aviso es una tarea, no un dato): `viewer`
+ * del equipo del plan, distinto del autor (nunca se confirma lo propio, `Session_clinical_confirm_check`). El llamador
+ * ya decidió en JS que lee HC y tiene el módulo Planes (`canConfirmAnySession`); si no, ni arma esto (`FALSE` literal).
+ */
+export function sessionPendingForViewerSql(
+  viewerPractitionerId: string,
+  sAlias: string,
+  tpAlias: string,
+  paAlias: string,
+  tenantId: string
+): Prisma.Sql {
+  const s = sqlRef(sAlias);
+  return Prisma.sql`(${sessionPendingConfirmationSql(sAlias, tpAlias, paAlias, tenantId)}
+    AND ${s}."clinicalAuthorPractitionerId" <> ${viewerPractitionerId}
+    AND ${planTeamMemberSql(Prisma.sql`${viewerPractitionerId}`, tpAlias, paAlias, tenantId)})`;
+}
+
+/**
+ * ¿Quien mira puede confirmar alguna sesión? `clinical.read` sin soporte y con profesional (el `canRead` del scope) ∧
+ * módulo Planes (la barrera de `confirmSessionClinical`). Sin esto la marca es `false` sin consultar nada.
+ */
+export function canConfirmAnySession(i: {
+  canRead: boolean;
+  viewerPractitionerId: string | null;
+  modules: ReadonlySet<string>;
+}): i is { canRead: true; viewerPractitionerId: string; modules: ReadonlySet<string> } {
+  return i.canRead && !!i.viewerPractitionerId && i.modules.has("planes");
+}
+
+/**
+ * Sesiones «de suplente para confirmar» para quien mira, sobre planes YA cargados (`loadPlansInTx`). +0 sentencias en el
+ * caso común: los candidatos salen en memoria de lo que ya se leyó (plan del que soy equipo, sesión viva con autor
+ * clínico que no soy yo ni el responsable y, si la fila trae `clinicalConfirmedAt`, sin confirmar). Solo si queda alguno
+ * se hace UNA sentencia para mirar si su autor es del equipo (grants `PLAN` y custodia de OTROS profesionales, que el
+ * scope del actor no trae). Por qué no va en `PLAN_READ_SELECT`: Prisma 5 sin `relationJoins` emite una sentencia por
+ * relación, así que leer los grants del plan sumaría una SIEMPRE (también en el portal, que comparte el select).
+ */
+export async function pendingConfirmationSessionIdsInTx(
+  tx: DbClient,
+  tenantId: string,
+  scope: ClinicalScope | null | undefined,
+  plans: readonly RawPlan[]
+): Promise<ReadonlySet<string>> {
+  const none: ReadonlySet<string> = new Set();
+  if (!scope || !canConfirmAnySession(scope)) return none;
+  const me = scope.viewerPractitionerId;
+  const candidates: string[] = [];
+  for (const p of plans) {
+    if (!isPlanTeam(scope, p.patientId, p.id)) continue;
+    const responsible = p.practitionerId ?? p.patient.assignedPractitionerId ?? null;
+    for (const s of p.sessions) {
+      const author = s.clinicalAuthorPractitionerId;
+      if (s.archivedAt != null || !author || author === me || author === responsible) continue;
+      // `clinicalConfirmedAt` viene en `PLAN_READ_SELECT` (+0): una sesión ya confirmada no es candidata y no cuesta la
+      // sentencia de abajo (que igual lo vuelve a mirar en SQL).
+      if (s.clinicalConfirmedAt != null) continue;
+      candidates.push(s.id);
+    }
+  }
+  if (candidates.length === 0) return none;
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT s.id
+      FROM "Session" s
+      JOIN "TreatmentProgram" tp ON tp.id = s."programId" AND tp."tenantId" = ${tenantId}
+      JOIN "Patient" pa ON pa.id = tp."patientId" AND pa."tenantId" = ${tenantId}
+     WHERE s.id = ANY(${candidates}::text[])
+       AND ${sessionPendingForViewerSql(me, "s", "tp", "pa", tenantId)}`;
+  return new Set(rows.map((r) => r.id));
+}
 
 // ─── Acceso por plan (BC2 · C-HCR6) ──────────────────────────────────────────
 
@@ -147,12 +264,19 @@ export function planAccessFor(
  * `lib/plans-read.ts` y el perfil del paciente (`lib/patient-profile-loader.ts`, R-PAT) para no divergir.
  */
 export function planProjectCtxFor(
-  v: { caps: ReadonlySet<Capability>; access: PatientAccessLevel; scope: ClinicalScope | null; now: Date },
+  v: {
+    caps: ReadonlySet<Capability>;
+    access: PatientAccessLevel;
+    scope: ClinicalScope | null;
+    now: Date;
+    /** CZ-HC (ZB-21): `pendingConfirmationSessionIdsInTx`. Ausente → ninguna sesión «para confirmar». */
+    pendingSessionIds?: ReadonlySet<string> | null;
+  },
   p: PlanAccessRow
 ): ProjectCtx | null {
   const access = planAccessFor(v.scope, p, v.access);
   const level = planReadLevel(v.caps, access);
-  return level ? { caps: v.caps, access, level, now: v.now, scope: v.scope } : null;
+  return level ? { caps: v.caps, access, level, now: v.now, scope: v.scope, pendingSessionIds: v.pendingSessionIds ?? null } : null;
 }
 
 /**
@@ -279,6 +403,9 @@ function sessionsOf(p: RawPlan, ctx: ProjectCtx, linked: boolean) {
       notes: sessionNotesFor(p, s, ctx),
       priceCents: full ? s.priceCents : null,
       exerciseCount: full ? s._count.exercises : null,
+      // CZ-HC (ZB-21): solo `full` y solo lo que ya resolvió `pendingConfirmationSessionIdsInTx` para quien mira (equipo
+      // del plan). Sin autor ni texto: la tarjeta dice «N sesiones de suplente para confirmar», nada más.
+      pendingConfirmation: full && (ctx.pendingSessionIds?.has(s.id) ?? false),
     };
   });
   return { sessions, ordinals };
@@ -381,7 +508,14 @@ export function projectPlanDetail(p: RawPlan, ctx: ProjectCtx): PlanDetailDTO {
  */
 export function projectPatientPlansAndBalances(
   all: readonly RawPlan[],
-  v: { caps: ReadonlySet<Capability>; access: PatientAccessLevel; scope: ClinicalScope | null; now: Date },
+  v: {
+    caps: ReadonlySet<Capability>;
+    access: PatientAccessLevel;
+    scope: ClinicalScope | null;
+    now: Date;
+    /** CZ-HC (ZB-21): `pendingConfirmationSessionIdsInTx(tx, tenantId, scope, all)`. */
+    pendingSessionIds?: ReadonlySet<string> | null;
+  },
   opts: { includeArchived?: boolean } = {}
 ): { plans: PlanReadResult<PlanDTO[]>; balances: PlanReadResult<PatientPlanBalances> } {
   const forbidden = { ok: false as const, error: PLAN_READ_COPY.forbidden };

@@ -145,7 +145,9 @@ export const DIAGNOSIS_FIELD_COPY = {
 export const FICHA_CARD_COPY = {
   imported: "Importada",
   lateEntry: "Carga tardía",
-  shared: "Compartida",
+  // CZ-HCU (HCR-U-FICHA-H1): «Compartida» (con el paciente) quedaba al lado de «Compartida con Ana» (con un colega, BC2)
+  // y se leían como lo mismo. El chip dice ahora A QUIÉN. `sharedStale` y `sharedOn` ya nombran al paciente o el estado.
+  shared: "Con el paciente",
   sharedStale: "Compartida · desactualizada",
   showMore: "Ver todo",
   showLess: "Ver menos",

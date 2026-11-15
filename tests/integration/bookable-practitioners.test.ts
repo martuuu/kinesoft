@@ -34,7 +34,8 @@ import { getPublicClinic } from "@/lib/public-booking-read-internal";
 import { loadAvailabilityInputs } from "@/lib/availability-loader";
 import { acceptedPractitionerIds } from "@/lib/agenda-defaults";
 import { getPractitionerScheduleSummary } from "@/lib/practitioner-schedule";
-import { setPatientShares } from "@/lib/patients";
+// CZ-SEC (INT-W3-H2): «Compartir mi HC con…» = `shareAuthorClinicalRecord` (`setPatientShares` se borró).
+import { shareAuthorClinicalRecord } from "@/lib/clinical-grants";
 import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
 import { toARDateKey } from "@/lib/datetime-ar";
 import {
@@ -150,13 +151,15 @@ describe.skipIf(!RUN)("IAM-2e · profesionales reservables por rol", () => {
     });
     expect(sorted(picker.map((p) => p.id))).toEqual(bookable);
 
-    // Compartir la ficha: los no clínicos y el suspendido se descartan.
+    // Compartir la HC: solo con profesionales que atienden y están activos (`activeCliniciansInTx`, el mismo fragmento).
+    // El atajo de K-GRANT rechaza la lista ENTERA si uno no vale (no hay oráculo de ids): cada no clínico y el
+    // suspendido, solos, no comparten; el kine activo sí.
     const patientId = await addPatient(db, A);
-    const r = await setPatientShares({
-      patientId,
-      practitionerIds: [kine.practitionerId, assistant.practitionerId, billing.practitionerId, disabledKine.practitionerId],
-    });
-    expect(r.ok).toBe(true);
+    for (const bad of [assistant, billing, disabledKine]) {
+      const r = await shareAuthorClinicalRecord({ patientId, granteePractitionerIds: [bad.practitionerId] });
+      expect(r.ok, bad.practitionerId).toBe(false);
+    }
+    expect((await shareAuthorClinicalRecord({ patientId, granteePractitionerIds: [kine.practitionerId] })).ok).toBe(true);
     // BC2 · [HCR-R-PAT] (R44, PA-9): compartir = grant AUTHOR del Titular (autor) hacia cada destinatario válido.
     const shares = await db.clinicalAccessGrant.findMany({
       where: { patientId, scope: "AUTHOR", revokedAt: null },
