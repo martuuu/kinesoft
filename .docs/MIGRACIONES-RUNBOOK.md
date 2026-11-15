@@ -2381,6 +2381,84 @@ turnero) → `db:prod:precheck -- --post` (inmediatamente) → push del código 
    DROP de los 7 CHECK y las 25 columnas: **pierde quién archivó, los motivos y el rastro del desvínculo**; no se hace sin
    backup y sin decisión de Martin.
 
+**M33b en prod (CZ-MIG, cierre del Bloque C · tanda CZ, 15-nov; §H-1 y §H-2 de BC3, ADR-048 / ADR-046).** ⚠️ **Una
+migración nueva** (`20261117120000_bc_guardas_import_autor` = M33b, sola en su ola W0; rama `dev-bloque-c`, sin push).
+Decisión 1 de Martin del 15-nov: «M33b: sí, las dos partes». **Aditiva** (1 índice, 2 funciones, 3 triggers; ningún DROP,
+ninguna columna, sin backfill). SQL LITERAL de `wip-20/bc-design-aus.md` §H-1 y §H-2 (envuelto en `BEGIN` / `SET LOCAL
+lock_timeout = '5s'` / `COMMIT`, como M34/M35). **Timestamp posterior a M35** a propósito (M33 no se edita): va **ÚLTIMA en
+el mismo `db:prod:deploy`** del push único (M25 → … → M33 → M34 → M35 → **M33b**). La frena `pre.M33b.lastMigration` si la
+cadena no es la esperada.
+Compatible con el código de prod previo: ese código no da turnos a un «Import deshecho» (BC1 no está en prod: no existe
+ninguno) ni reescribe un autor clínico (la columna es de M32, que va en el mismo deploy). **El rollback de código es seguro.**
+Objetos:
+- **(H-1)** `PatientImportRow_batchId_resultPatientId_idx` (REP-PERF-1: los EXISTS por lote + paciente del deshacer y del
+  reporte), la función `booking_reject_import_undone()` (INVOKER, `search_path` fijo) y el trigger
+  **`Booking_reject_import_undone`**: `BEFORE INSERT OR UPDATE OF "patientId"`, `WHEN (NEW."patientId" IS NOT NULL)`; lee
+  `Patient.archivedReason` `FOR KEY SHARE` (serializa con «Deshacer importación», que toma la ficha `FOR UPDATE`) y si es
+  `import_undo` tira **P0001 `import-undone`** con HINT `kinesoft:import-undone`. Un UPDATE que no cambia el paciente sale en
+  la primera línea. Es el **TERCER trigger de `Booking`** (con `Booking_import_autoassign` de M30 y `Booking_close_stamp` de
+  M33): no comparten columnas con efectos (este solo lee y corre BEFORE). La app lo mapea con `importUndoneDbRejection`
+  (`lib/bookings-core.ts`): en la agenda y en Planes → «Ese paciente está en Archivados (importación deshecha). Restauralo
+  antes de darle un turno.»; en el turnero → el genérico «No pudimos registrar la reserva…» (sin oráculo de DNI; reintentar
+  reactiva la ficha). Costo: +1 lectura por PK en cada alta de turno.
+- **(H-2)** la función `clinical_author_immutable_guard()` y los triggers **`PatientFile_author_guard`** y
+  **`PatientClinicalSummary_author_guard`**: `BEFORE UPDATE OF "authorPractitionerId"`, `WHEN (OLD IS DISTINCT FROM NEW)`; el
+  autor clínico solo pasa de NULL a un valor (la custodia va por grant, C-HCR7). Cierra W0-REV-1 de BC2 en la base (hasta
+  ahora lo cuidaba solo el test estático `[HCR-AUT2]`). `Session.clinicalAuthorPractitionerId` queda afuera.
+Drift aceptado (si `migrate dev` / `migrate diff` los propone borrar, no se acepta): las 2 funciones y los 3 triggers (bloque
+«CZ M33b: DRIFT ACEPTADO» al final de `schema.prisma`). El índice está en `schema.prisma` (`@@index` de `PatientImportRow`):
+`migrate diff` no lo propone.
+**Locks (hasta el COMMIT):** SHARE sobre `PatientImportRow` (CREATE INDEX; staging chica) → SHARE ROW EXCLUSIVE sobre
+`Booking` (CREATE TRIGGER: frena escrituras de turnos un instante, no lecturas) → `PatientFile` → `PatientClinicalSummary`.
+`lock_timeout` 5 s.
+**Si M33b cae por `lock_timeout` (`55P03`) o deadlock (`40P01`):** todo lo anterior (M25..M35) queda aplicado (cada una es su
+tx) y M33b vuelve atrás ENTERA (P3009). `npm run db:prod:precheck -- --pre` otra vez (`pre.state.M33b` «pendiente»,
+`pre.M33b.lastMigration` «última = 20261116130000_bc_archivados_unicos», `pre.M33b.absent` y `pre.M33b.bookingTriggers` PASS;
+mirá `pre.activity.locks` / `longTx`) → `npx prisma migrate resolve --rolled-back 20261117120000_bc_guardas_import_autor` (con
+el `.env.prod.local`, §2.4) → reintentar `npm run db:prod:deploy` (aplica SOLO M33b) sin uso. Sin backup nuevo.
+**Verificada en CZ-MIG (15-nov), contra el Docker local:**
+- `migrate deploy`: 63 (aplicó M33b); el segundo `migrate deploy` = «No pending migrations to apply» (no-op).
+- Objeto por objeto con psql: el índice (`indisvalid`, def exacta), las 2 funciones (`prosecdef` = false, `search_path=pg_catalog,
+  public`, md5 `booking_reject_import_undone` = `61007a04d6cfecd287805b6d0b634bbd`, `clinical_author_immutable_guard` =
+  `b465564faf5935214f4ec743de90b2d0`), los 3 triggers habilitados con su WHEN y `Booking` con exactamente
+  `Booking_close_stamp`, `Booking_import_autoassign` y `Booking_reject_import_undone`.
+- `[CZ-MIG1..9]` en los 3 roles (`tests/integration/cz-mig.test.ts`), más `aus-mig`, `arc-mig` e `inf-prod-precheck`.
+- sha256 = checksum de `_prisma_migrations` = `PENDING_MIGRATIONS`: `f11bfff999613d0f51311325991784adb214a51aade5790ec0b7e65abd874546`.
+**Orden, sin saltear (es parte del push único, «Fase P» del plan §35.6):** `db:prod:precheck -- --pre` → `db:prod:backup` →
+`db:prod:deploy` (… → M35 → M33b, fuera del horario del turnero) → `db:prod:precheck -- --post` (inmediatamente) → push.
+1. **Precheck** (`--pre`, solo lectura). Gates de M33b (FAIL frena): `pre.state.M33b` PASS «pendiente»; `pre.M33b.absent` PASS
+   («ninguno de los 6 objetos existe todavía»); `pre.M33b.lastMigration` PASS (en el push único: «última =
+   20261105130000_cf3_practitioner_photo», M25 → … → M33b van juntas); **`pre.M33b.bookingTriggers`** PASS (Booking con
+   exactamente los triggers de M30 + M33, o «ninguno» si M30 y M33 van en este mismo deploy, que es el caso del push único;
+   un trigger a mano frena). `pre.activity.locks` mira también `PatientImportRow` y `PatientClinicalSummary`. A mano:
+   ```sql
+   SELECT tgname FROM pg_trigger WHERE tgrelid = '"Booking"'::regclass AND NOT tgisinternal;  -- 0 filas en el push único
+   SELECT proname FROM pg_proc WHERE proname IN ('booking_reject_import_undone','clinical_author_immutable_guard');  -- 0 filas
+   ```
+2. **Backup:** `npm run db:prod:backup` (el mismo de la ventana).
+3. **Deploy:** `npm run db:prod:deploy` (M33b es la última) → `npm run db:prod:status` → «Database schema is up to date!».
+4. **Postcheck** (`--post`, inmediatamente): PASS en `post.migrate.checksums` (M12..M35 y M33b), `post.M33b.objects` («los 2
+   objetos existen · índice válido y con la definición del SQL de M33b»), `post.M33b.triggers` (los 3, «cada uno con su
+   WHEN»), `post.M33b.functions` (los 2 md5 de arriba · INVOKER) y **`post.M33.bookingTriggers` / `post.M34.bookingTriggers`
+   con la lista ACUMULADA** («Booking: Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone»). **FAIL** =
+   no pushees, pegá la salida. A mano:
+   ```sql
+   SELECT tgname, tgenabled FROM pg_trigger
+    WHERE tgname IN ('Booking_reject_import_undone','PatientFile_author_guard','PatientClinicalSummary_author_guard');  -- 3 filas, O
+   SELECT proname, md5(prosrc) FROM pg_proc WHERE proname IN ('booking_reject_import_undone','clinical_author_immutable_guard');
+   -- 61007a04d6cfecd287805b6d0b634bbd · b465564faf5935214f4ec743de90b2d0
+   SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261117120000_bc_guardas_import_autor';
+   -- f11bfff999613d0f51311325991784adb214a51aade5790ec0b7e65abd874546
+   ```
+5. **Push** (Martin) del código. Nada en Supabase ni en Vercel **por M33b**.
+6. **Después:** el ensayo e import real de TMP (ítem 11 de la lista de lo delicado, plan §35.7): deshacer un ensayo y tratar de
+   darle un turno a un paciente de esa importación desde la agenda y desde Planes → rechazo con el copy de arriba. El turnero
+   NO rechaza: reactiva la ficha y reserva (D-IMP-2, `resolvePublicPatient`); el genérico solo aparece en la carrera con un
+   deshacer simultáneo.
+7. **Rollback:** revertir el código sin tocar M33b (el código viejo nunca dispara ninguno de los tres). Sacarla = migración
+   nueva con `DROP TRIGGER` × 3 + `DROP FUNCTION` × 2 (+ el índice si se quiere): sin pérdida de datos, pero vuelve a abrir
+   ZA-2 de BC1 y W0-REV-1 de BC2; no se hace sin decisión de Martin.
+
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.
 1. **Antes del deploy (solo lectura):**

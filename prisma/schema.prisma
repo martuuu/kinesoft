@@ -4274,6 +4274,8 @@ model PatientImportRow {
 
   @@unique([batchId, rowNumber], map: "PatientImportRow_batch_row_key")
   @@index([batchId, status, unitKey], map: "PatientImportRow_batch_status_idx")
+  // CZ M33b (REP-PERF-1): los EXISTS por (lote, paciente resultante) del deshacer y del reporte.
+  @@index([batchId, resultPatientId], map: "PatientImportRow_batchId_resultPatientId_idx")
 }
 
 // BC1 M30: DRIFT ACEPTADO (NO borrar si `migrate diff` / `migrate dev` lo propone; migrate dev prohibido, AGENTS §4.3):
@@ -4438,3 +4440,11 @@ model BookingFee {
 //       NULL AND archivedAt IS NULL. De UNA vía: con un archivado y un vivo iguales, el total no se puede recrear.
 //   • Sin triggers, funciones, tablas ni policies nuevas. Quedan TOTALES a propósito: Membership_userId_tenantId_key
 //       (reinvitar reusa la fila) y UserProfile_email_key (D-ARC-16).
+
+// CZ M33b (`bc_guardas_import_autor`, 15-nov; §H-1 y §H-2 de BC3): DRIFT ACEPTADO (NO borrar si `migrate diff` /
+// `migrate dev` lo propone; migrate dev prohibido, AGENTS §4.3).
+//   • booking_reject_import_undone() (INVOKER, search_path fijo) y el trigger "Booking_reject_import_undone" (BEFORE INSERT OR
+//       UPDATE OF patientId, WHEN patientId IS NOT NULL; P0001 'import-undone', HINT 'kinesoft:import-undone'). Es el TERCER
+//       trigger de Booking (con Booking_import_autoassign de M30 y Booking_close_stamp de M33): el precheck exige los tres.
+//   • clinical_author_immutable_guard() y los triggers "PatientFile_author_guard" y "PatientClinicalSummary_author_guard"
+//       (BEFORE UPDATE OF authorPractitionerId, WHEN cambia): el autor clínico solo pasa de NULL a un valor (C-HCR7).

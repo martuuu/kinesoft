@@ -126,6 +126,7 @@ import {
   type TurneroWaConsentOutcome,
 } from "@/lib/public-booking-types";
 import { decideTurneroWaConsent, turneroConsentFitsFicha } from "@/lib/public-booking-wa-consent";
+import { importUndoneDbRejection } from "@/lib/bookings-core";
 
 function callerIp(): string {
   const h = headers();
@@ -1149,6 +1150,15 @@ export async function submitPublicBooking(
         } else {
           return { ok: false, error: SAME_SLOT_ERROR };
         }
+      } else if (importUndoneDbRejection(e)) {
+        // CZ M33b (§H-1 de BC3): el trigger "Booking_reject_import_undone" frenó el INSERT porque la ficha es un «Import
+        // deshecho». El turnero reactiva esa ficha antes de esta tx (D-IMP-2, `resolvePublicPatient`), así que solo llega
+        // acá si un «Deshacer importación» la volvió a archivar entre la reactivación y el INSERT (carrera). Al paciente NO
+        // se le muestra el copy del staff (`bookingRefsError`: «Ese paciente está en Archivados…»): sería un oráculo de DNI
+        // para un anónimo y además no es algo que él pueda resolver. Reintentar sí: la próxima vuelta la reactiva de nuevo.
+        // Se loguea aparte (solo el slug, sin PHI) para distinguirlo de un 500.
+        logger.warn("booking.public.import_undone", { tenant: tenant.slug });
+        return { ok: false, error: GENERIC_SUBMIT_ERROR };
       } else {
         logger.error("booking.public.create_failed", {
           tenant: tenant.slug,

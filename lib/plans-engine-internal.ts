@@ -66,7 +66,13 @@ import { MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import { ARCHIVE_COPY } from "@/lib/archive-types";
 import { PLAN_KEY_PREFIX, PLAN_MAX_DURATION, PLAN_MIN_DURATION, type Discipline } from "@/lib/plans-constants";
 import { BAD_LOCATION_ERROR } from "@/lib/bookings-constants";
-import { buildBookingCreateData, defaultLocationFor, practitionerServiceRule } from "@/lib/bookings-core";
+import {
+  bookingRefsError,
+  buildBookingCreateData,
+  defaultLocationFor,
+  importUndoneDbRejection,
+  practitionerServiceRule,
+} from "@/lib/bookings-core";
 import type { BookingChangeRef } from "@/lib/booking-events-internal";
 import { dayKeyToDbDate, dayWindow } from "@/lib/availability/day";
 import { defaultRoomFor } from "@/lib/availability/rooms";
@@ -1071,10 +1077,20 @@ export async function commitPlanRowsInTx(
         if (released) refs.push({ bookingId: released.id, practitionerId: released.practitionerId, scheduledFor: released.scheduledFor, roomId: released.roomId, prev: null, kind: "booking" });
       }
     }
-    const rows = await tx.booking.createManyAndReturn({
-      data,
-      select: { id: true, idempotencyKey: true, practitionerId: true, scheduledFor: true, roomId: true },
-    });
+    // CZ M33b (§H-1 de BC3): el motor nunca miró si el paciente del plan es un «Import deshecho» (la agenda sí, en
+    // `validateBookingRefsInTx`); ahora lo frena la base (trigger "Booking_reject_import_undone", P0001). Se convierte en
+    // `PlanRejected` con el copy de la agenda: la tx ya quedó abortada, así que se re-tira sin otra sentencia y el caller
+    // (createPlan, generar, re-planificar, mover, agregar) lo muestra como cualquier rechazo del plan, en vez de un 500.
+    const rows = await tx.booking
+      .createManyAndReturn({
+        data,
+        select: { id: true, idempotencyKey: true, practitionerId: true, scheduledFor: true, roomId: true },
+      })
+      .catch((e: unknown) => {
+        const undone = importUndoneDbRejection(e);
+        if (undone) throw new PlanRejected(bookingRefsError(undone), "patientId");
+        throw e;
+      });
     // CF4 (A.4): turno nuevo → «Turno nuevo para vos» / «Te agendaron N turnos» (uno por commit). Las adopciones de
     // abajo NO se etiquetan: el turno ya existía en la agenda del profesional, solo pasa a colgar del plan.
     for (const b of rows)

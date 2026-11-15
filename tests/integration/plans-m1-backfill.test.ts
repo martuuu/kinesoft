@@ -108,8 +108,15 @@ describe.skipIf(!RUN)("M1 backfill · forma del bloque y del SQL (S10b)", () => 
       // verlo) y los fija `imp-mig.test.ts` ([IMP-MIG4]/[IMP-MIG6]). Y el de M33 (BC3 `bc_cargos_ausencia`, ADR-048):
       // `Booking_close_stamp`, BEFORE UPDATE OF "status" (y del rastro), que estampa el rastro de cierre (hora de la base,
       // fuente, quién) en la MISMA fila; no mueve `updatedAt` (lo escribe el UPDATE del caller, no el trigger) y lo fija
-      // `aus-mig.test.ts` ([AUS-MIG2..4]). M1 sigue sin ninguno; uno nuevo rompe acá.
-      expect(rows.map((r) => r.tgname)).toEqual(["Booking_close_stamp", "Booking_import_autoassign", "Patient_import_guard"]);
+      // `aus-mig.test.ts` ([AUS-MIG2..4]). Y el de M33b (CZ `bc_guardas_import_autor`): `Booking_reject_import_undone`, BEFORE
+      // INSERT OR UPDATE OF "patientId", que solo LEE la ficha y rechaza un «Import deshecho» (no escribe nada; lo fija
+      // `cz-mig.test.ts`). M1 sigue sin ninguno; uno nuevo rompe acá.
+      expect(rows.map((r) => r.tgname)).toEqual([
+        "Booking_close_stamp",
+        "Booking_import_autoassign",
+        "Booking_reject_import_undone",
+        "Patient_import_guard",
+      ]);
     } finally {
       await db.$disconnect();
     }

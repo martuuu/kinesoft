@@ -858,8 +858,18 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
     const calm = await importedPatient(t, batch);
     asUser(t.userId);
     expect(await undoPatientImportChunk(batch)).toEqual({ ok: true, data: { done: false, archived: 2, kept: 0 } });
-    // El alta del turno había leído la ficha antes del archivo y comitea ahora (la FK solo pide que exista).
-    await TOUCH.booking(t, raced.id);
+    // CZ M33b (§H-1 de BC3): desde «Booking_reject_import_undone» la base ya no deja comitear ese turno: un INSERT sobre la
+    // ficha archivada por el deshacer da P0001 «import-undone» (el barrido del cierre queda como segunda barrera).
+    await expect(TOUCH.booking(t, raced.id)).rejects.toThrow(/import-undone/);
+    // El barrido sigue probado con el estado de ANTES de M33b: el alta había leído la ficha antes del archivo y comitea
+    // ahora (la FK solo pide que exista). Para llegar a ese estado se apaga el trigger SOLO durante ese INSERT (los tests de
+    // integración corren en serie, en un solo proceso).
+    await db.$executeRawUnsafe(`ALTER TABLE "Booking" DISABLE TRIGGER "Booking_reject_import_undone"`);
+    try {
+      await TOUCH.booking(t, raced.id);
+    } finally {
+      await db.$executeRawUnsafe(`ALTER TABLE "Booking" ENABLE TRIGGER "Booking_reject_import_undone"`);
+    }
     expect(await undoPatientImportChunk(batch)).toEqual({ ok: true, data: { done: true, archived: 1, kept: 1, restored: 1 } });
     expect(await stagingOf(batch, raced.id)).toEqual({ status: "KEPT", keptReasons: ["booking"] });
     expect(await patientRow(raced.id)).toMatchObject({ archivedAt: null, archivedReason: null });
@@ -907,13 +917,14 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
     const row = await patientRow(p.id);
     // Lo correcto: o el alta se rechazó, o la ficha quedó activa (reactivada). Se eligió rechazar, con su copy.
     expect(bookings === 0 || row.archivedAt === null).toBe(true);
-    expect(res).toEqual({ ok: false, error: "Este paciente está en Archivados («Import deshecho»). Restauralo para darle un turno." });
+    // CZ (§35.3): el copy del contrato de CZ-MIG (el mismo para el rechazo de la app y para el P0001 del trigger de M33b).
+    expect(res).toEqual({ ok: false, error: "Ese paciente está en Archivados (importación deshecha). Restauralo antes de darle un turno." });
     expect(bookings).toBe(0);
   });
 
   // ── ZF1 (cierre de BC1): IMP-UNDO-1b, ZA-1, ZA-2 (b), ZA-3, ZA-4, REP-PERF-1 ───────────────────────────────────
 
-  const IMPORT_UNDONE_COPY = "Este paciente está en Archivados («Import deshecho»). Restauralo para darle un turno.";
+  const IMPORT_UNDONE_COPY = "Ese paciente está en Archivados (importación deshecha). Restauralo antes de darle un turno.";
   /** Todos los avisos forzados: el alta llega a la tx de escritura sin cortar en un aviso (como `[IMP-UNDO14]`). */
   const FORCE = {
     allowOverbooking: true,

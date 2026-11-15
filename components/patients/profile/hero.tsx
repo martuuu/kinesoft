@@ -405,7 +405,7 @@ export function PatientAdminHero({
           <div className={heroStyles.actions}>
             <div className={heroStyles.actionRow}>
               {/* ZB-7: a un archivado (p. ej. cientos de «Import deshecho» tras un deshacer) no se le ofrece «Agregar turno»:
-                  terminaba en el rechazo «Restauralo para darle un turno». */}
+                  terminaba en el rechazo «Restauralo antes de darle un turno». */}
               {canBook && !(patient as { archivedAt?: Date | string | null }).archivedAt && (
                 // PF1-Z-F2: un solo <a> con aspecto de botón (antes <Link><Button/></Link>: <button> dentro de <a>).
                 <ButtonLink href={`/agenda?new=1&patient=${patient.id}`} variant="primary" className={heroStyles.action} style={{ fontSize: 12, padding: "8px 14px" }}>
@@ -564,7 +564,7 @@ function PatientHeroActions({
   return (
     <div className={heroStyles.actions}>
       <div className={heroStyles.actionRow}>
-        {/* ZB-7: archivado (o «Import deshecho»): sin «Agregar turno», que terminaba en «Restauralo para darle un turno».
+        {/* ZB-7: archivado (o «Import deshecho»): sin «Agregar turno», que terminaba en «Restauralo antes de darle un turno».
             «Reactivar» pasa a ser la acción visible (afuera del «⋯» del celular). */}
         {isArchived ? (
           archiveButton

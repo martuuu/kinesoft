@@ -648,7 +648,11 @@ describe.skipIf(!RUN)("M32 bc_hc_por_registro", () => {
          "revokedByUserId" = 'hcr-mig-test', "revokeReason" = 'MANUAL' WHERE "revokedAt" IS NULL`
     );
     await tx.$executeRawUnsafe(`DELETE FROM "PatientClinicalSummary"`);
+    // CZ M33b: "PatientFile_author_guard" rechaza valor → NULL. Volver al estado de antes de M32 es un paso de ESTE test (no
+    // de la app): se apaga el trigger solo dentro de esta tx (ROLLBACK al final; el owner del Docker es el dueño de la tabla).
+    await tx.$executeRawUnsafe(`ALTER TABLE "PatientFile" DISABLE TRIGGER "PatientFile_author_guard"`);
     await tx.$executeRawUnsafe(`UPDATE "PatientFile" SET "authorPractitionerId" = NULL WHERE "authorPractitionerId" IS NOT NULL`);
+    await tx.$executeRawUnsafe(`ALTER TABLE "PatientFile" ENABLE TRIGGER "PatientFile_author_guard"`);
     await tx.$executeRawUnsafe(
       `UPDATE "Session" SET "clinicalAuthorPractitionerId" = NULL, "clinicalAuthorUserId" = NULL, "clinicalAuthoredAt" = NULL,
          "clinicalConfirmedAt" = NULL, "clinicalConfirmedByUserId" = NULL, "clinicalConfirmedByPractitionerId" = NULL

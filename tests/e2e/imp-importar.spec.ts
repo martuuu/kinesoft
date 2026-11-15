@@ -374,7 +374,7 @@ test.describe("[IMP-E2E] Importar pacientes", () => {
 
     // 8 · el turno armado antes del deshacer: el server lo rechaza con el copy del «Import deshecho».
     await modal.getByRole("button", { name: "Crear turno" }).click();
-    await expect(agenda.getByText(/Restauralo para darle un turno/).first()).toBeVisible({ timeout: 15_000 });
+    await expect(agenda.getByText(/Restauralo antes de darle un turno/).first()).toBeVisible({ timeout: 15_000 });
     expect(await db.booking.count({ where: { tenantId: f.tenantId, patientId: mid.x } })).toBe(0);
     await agenda.close();
 

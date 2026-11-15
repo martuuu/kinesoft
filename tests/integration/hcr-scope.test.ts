@@ -15,7 +15,8 @@
  *   [HCR-P1]  Paridad Prisma/SQL: `noteVisibleWhere`/`noteVisibleSql`, raíces, archivos, resúmenes y sesiones dan los
  *             mismos ids sobre el mismo fixture, para cada actor.
  *   [HCR-SC3] Una sentencia: 1 paciente = 50 pacientes = 1 sentencia; un no lector, 0 (bulk del query-counter).
- *   [HCR-SC4] Bordes: grant revocado no abre; grant FILE cuyo autor ya no coincide con el del archivo no abre (W0-REV-1);
+ *   [HCR-SC4] Bordes: grant revocado no abre; reasignar el autor de un archivo con un grant FILE vivo lo rechaza la base
+ *             (W0-REV-1, cerrado por M33b de CZ) y el grant sigue abriendo;
  *             un paciente de OTRO consultorio no entra al scope aunque se lo pida.
  */
 import { vi, describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -340,7 +341,11 @@ describe.skipIf(!RUN)("BC2 K-SCOPE · resolver único (C-HCR3) con la matriz de 
       expect(after.patients.get(m.patientId)!.liveGrantScopes.size).toBe(0);
     });
 
-    it("W0-REV-1: un grant FILE cuyo autor ya no es el del archivo no abre (se resuelve por el registro)", async () => {
+    // CZ M33b (§H-2 de BC3, decisión 1 de Martin del 15-nov): el agujero de W0-REV-1 lo cierra la BASE. Antes este caso
+    // reasignaba el autor con el grant vivo y verificaba que el scope no lo abría; ahora el UPDATE del autor se rechaza
+    // (PatientFile_author_guard, P0001) y el grant FILE sigue abriendo el archivo. El filtro por autor del scope queda
+    // como segunda barrera (no se puede llegar a ese estado sin deshabilitar el trigger).
+    it("W0-REV-1: reasignar el autor de un archivo con un grant FILE vivo se rechaza en la base (M33b) y el grant sigue abriendo", async () => {
       const f = await db.patientFile.create({
         data: {
           tenantId: m.tenantId,
@@ -367,9 +372,13 @@ describe.skipIf(!RUN)("BC2 K-SCOPE · resolver único (C-HCR3) con la matriz de 
         },
       });
       expect([...(await scopeOf("assigned")).patients.get(m.patientId)!.fileIds]).toEqual([f.id]);
-      // El agujero de W0-REV-1 (la base no lo impide): reasignar el autor del archivo con el grant vivo.
-      await db.patientFile.update({ where: { id: f.id }, data: { authorPractitionerId: m.departed.practitionerId } });
-      expect((await scopeOf("assigned")).patients.get(m.patientId)!.fileIds.size).toBe(0);
+      await expect(
+        db.patientFile.update({ where: { id: f.id }, data: { authorPractitionerId: m.departed.practitionerId } })
+      ).rejects.toThrow(/PatientFile: el autor clínico no se cambia/);
+      expect((await db.patientFile.findUniqueOrThrow({ where: { id: f.id }, select: { authorPractitionerId: true } })).authorPractitionerId).toBe(
+        m.pid("author")
+      );
+      expect([...(await scopeOf("assigned")).patients.get(m.patientId)!.fileIds]).toEqual([f.id]);
     });
   });
 });

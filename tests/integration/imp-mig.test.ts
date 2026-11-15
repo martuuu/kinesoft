@@ -392,6 +392,8 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
         const pid = await importedCommon(tx);
         const viaUpdate = await importedCommon(tx);
         const archived = await importedCommon(tx, { archivedAt: new Date(), archivedReason: "import_undo" });
+        // Archivado A MANO (sin motivo): M33b no lo frena; el trigger de M30 igual no lo asigna (sigue archivado).
+        const archivedByHand = await importedCommon(tx, { archivedAt: new Date() });
         await as(tx, mode);
         const before = await patientRow(tx, pid);
         const b1 = await booking(tx, { patientId: pid, practitionerId: p2 });
@@ -406,11 +408,31 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
         await tx.$executeRawUnsafe(`UPDATE "Booking" SET "patientId" = $1 WHERE id = $2`, viaUpdate, b2);
         const afterUpdate = await patientRow(tx, viaUpdate);
         const auditsUpdate = await autoAssignAudits(tx, A.tenantId, viaUpdate);
-        // Archivado (import deshecho): el turno no lo asigna.
-        await booking(tx, { patientId: archived, practitionerId: p2 });
+        // Archivado (import deshecho): desde M33b (CZ) el turno ni siquiera entra (P0001 «import-undone» de
+        // "Booking_reject_import_undone", que corre BEFORE: el AFTER de M30 no llega a correr); la ficha no cambia.
+        const archivedInsert = await attempt(tx, () => booking(tx, { patientId: archived, practitionerId: p2 }));
         const afterArchived = await patientRow(tx, archived);
         const auditsArchived = await autoAssignAudits(tx, A.tenantId, archived);
-        return { before, b1, afterFirst, afterSecond, audits, b2, pendingBefore, afterUpdate, auditsUpdate, afterArchived, auditsArchived };
+        // Archivado a mano: el turno entra y el trigger de M30 no lo asigna (la regla «no está archivada» de M30).
+        await booking(tx, { patientId: archivedByHand, practitionerId: p2 });
+        const afterByHand = await patientRow(tx, archivedByHand);
+        const auditsByHand = await autoAssignAudits(tx, A.tenantId, archivedByHand);
+        return {
+          before,
+          b1,
+          afterFirst,
+          afterSecond,
+          audits,
+          b2,
+          pendingBefore,
+          afterUpdate,
+          auditsUpdate,
+          archivedInsert,
+          afterArchived,
+          auditsArchived,
+          afterByHand,
+          auditsByHand,
+        };
       });
       expect(out.before, mode).toMatchObject({ assigned: null, flag: true });
       expect(out.afterFirst, mode).toMatchObject({ assigned: p2, flag: false });
@@ -426,8 +448,12 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
       expect(out.pendingBefore, mode).toMatchObject({ assigned: null, flag: true });
       expect(out.afterUpdate, mode).toMatchObject({ assigned: p2, flag: false });
       expect(out.auditsUpdate.map((a) => a.payload), mode).toEqual([{ bookingId: out.b2, to: p2 }]);
+      // `tx.booking.create` lo tira como PrismaClientUnknownRequestError (`codeOf` da «?»): el SQLSTATE va en el mensaje.
+      expect(out.archivedInsert.message, mode).toMatch(/code: "P0001", message: "import-undone"/);
       expect(out.afterArchived, mode).toMatchObject({ assigned: null, flag: true, reason: "import_undo" });
       expect(out.auditsArchived, mode).toEqual([]);
+      expect(out.afterByHand, mode).toMatchObject({ assigned: null, flag: true, reason: null });
+      expect(out.auditsByHand, mode).toEqual([]);
     }
   });
 
@@ -844,6 +870,8 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
       "PatientImportBatch_id_tenantId_key",
       "PatientImportBatch_open_key",
       "PatientImportBatch_pkey",
+      // CZ M33b (REP-PERF-1): el índice por (lote, paciente resultante) del deshacer y del reporte.
+      "PatientImportRow_batchId_resultPatientId_idx",
       "PatientImportRow_batch_row_key",
       "PatientImportRow_batch_status_idx",
       "PatientImportRow_pkey",

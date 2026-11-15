@@ -1313,13 +1313,36 @@ export async function lockAgendaKeysReadingImportUndone(
   return rows[0]?.archivedReason === "import_undo";
 }
 
+/**
+ * CZ M33b (§H-1 de BC3): el trigger "Booking_reject_import_undone" rechaza en la BASE un INSERT, o un cambio de `patientId`,
+ * hacia un «Import deshecho» (`Patient.archivedReason = 'import_undo'`) con `RAISE EXCEPTION 'import-undone' USING ERRCODE =
+ * 'P0001', HINT = 'kinesoft:import-undone'`. La app ya lo rechaza antes (`validateBookingRefsInTx` y
+ * `lockAgendaKeysReadingImportUndone`, con la ficha `FOR KEY SHARE`), así que en la agenda esto es un respaldo; donde la app NO
+ * miraba (el motor de Planes, `commitPlanRowsInTx`) es el único freno. Este mapeo evita que el P0001 llegue como 500 o como
+ * «No pudimos…» genérico: el caller lo convierte en `bookingRefsError({ kind: "import-undone" })`.
+ *
+ * Cómo llega: el P0001 de un trigger durante una consulta de Prisma atraviesa como `PrismaClientUnknownRequestError` (o
+ * `KnownRequestError` P2010 en las crudas) con el texto `import-undone` y el SQLSTATE en el mensaje; el HINT no siempre
+ * viaja, así que se reconoce por el texto exacto del RAISE (único en la base: lo fija [CZ-MIG7]) y, si el SQLSTATE vino, tiene
+ * que ser P0001. `null` = no es este rechazo (el caller sigue con su manejo de siempre).
+ */
+export function importUndoneDbRejection(e: unknown): { kind: "import-undone" } | null {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError || e instanceof Prisma.PrismaClientUnknownRequestError)) return null;
+  const msg = e.message;
+  if (!/\bimport-undone\b/.test(msg)) return null;
+  const code = /SQLSTATE[: ]+([0-9A-Z]{5})|code: "([0-9A-Z]{5})"|Code: `([0-9A-Z]{5})`/.exec(msg);
+  const sqlstate = code?.[1] ?? code?.[2] ?? code?.[3] ?? null;
+  return sqlstate === null || sqlstate === "P0001" ? { kind: "import-undone" } : null;
+}
+
 /** Texto de cada rechazo de `validateBookingRefsInTx` (el mismo en create y batch). */
 export function bookingRefsError(r: BookingRefsRejection): string {
   switch (r.kind) {
     case "foreign-patient":
       return "Paciente fuera del tenant.";
     case "import-undone":
-      return "Este paciente está en Archivados («Import deshecho»). Restauralo para darle un turno.";
+      // CZ (§35.3, copy del contrato de CZ-MIG): el mismo texto para el rechazo de la app y para el P0001 del trigger de M33b.
+      return "Ese paciente está en Archivados (importación deshecha). Restauralo antes de darle un turno.";
     case "foreign-practitioner":
       // IAM-4b: mismo texto para «de otro consultorio» y «no atiende acá»
       // (no se distingue sin otra lectura, y tampoco conviene: sin oráculo).

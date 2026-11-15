@@ -7,12 +7,14 @@
  * (PP, `pp_portal_paciente`, 11-nov), **M28** (PP, `pp_cobro_plan`, 11-nov), **M30** (BC1, `bc_import_pacientes`,
  * 12-nov; M29 reservada), **M31** (F1, `bc_ejercicios`, 13-nov), **M32** (BC2, `bc_hc_por_registro`, 14-nov: HC por
  * registro, con backfills) y **M33** (BC3, `bc_cargos_ausencia`, 15-nov: cargos por ausencia, rastro de cierre en Booking,
- * plazos y seña por profesional y 4B de F2, con el backfill 4B), **M34** (BC4, `bc_archivados`, 16-nov: Archivados, aditiva)
- * y **M35** (BC4, `bc_archivados_unicos`, 16-nov: los 4 únicos totales pasan a parciales de vivos + el VALIDATE del CHECK de
- * Booking): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus objetos) y corre los
- * prechecks de M25, M26, M27, M28, M30, M31, M32, M33, M34 y M35 (cada uno se saltea si su migración ya está aplicada; los
- * de M32 traen además los números R1-R9 del mensaje a TMP; los de M35, los choques de cada único nuevo = 0); el `--post`
- * verifica las 22 objeto por objeto (y los backfills de M32 y M33 fila por fila).
+ * plazos y seña por profesional y 4B de F2, con el backfill 4B), **M34** (BC4, `bc_archivados`, 16-nov: Archivados, aditiva),
+ * **M35** (BC4, `bc_archivados_unicos`, 16-nov: los 4 únicos totales pasan a parciales de vivos + el VALIDATE del CHECK de
+ * Booking) y **M33b** (CZ, `bc_guardas_import_autor`, 15-nov, timestamp 17-nov: el tercer trigger de Booking que rechaza
+ * turnos para un «Import deshecho» + el guard del autor clínico de PatientFile y PatientClinicalSummary; aditiva, va
+ * ÚLTIMA): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus objetos) y corre los
+ * prechecks de M25, M26, M27, M28, M30, M31, M32, M33, M34, M35 y M33b (cada uno se saltea si su migración ya está
+ * aplicada; los de M32 traen además los números R1-R9 del mensaje a TMP; los de M35, los choques de cada único nuevo = 0);
+ * el `--post` verifica las 23 objeto por objeto (y los backfills de M32 y M33 fila por fila).
  *
  * Por qué existe: hasta T5 cada migración tenía su bloque de SQL suelto en el RUNBOOK y Martin lo copiaba a mano en el
  * SQL editor de Supabase, uno por uno, comparando a ojo contra el comentario («-- 0 filas», «-- = el md5 de M9»). Con
@@ -101,6 +103,10 @@ export const LAST_APPLIED_BEFORE_PENDING = "20261105130000_cf3_practitioner_phot
  *    `db:prod:deploy` (… → M33 → M34 → M35), fuera del horario del turnero, con `pre.M35.oldUniques` PASS y
  *    `pre.M35.collisions` = 0 (RUNBOOK «M34+M35 en prod»). M35 va aparte a propósito (§G-1): si cae por lock_timeout
  *    (55P03) o deadlock (40P01), M34 queda aplicada y se reintenta SOLO M35 (`migrate resolve --rolled-back`).
+ *  - M33b (CZ, 15-nov, decisión 1 de Martin: §H-1 y §H-2 de BC3; ADR-048 / ADR-046): CZ-MIG de CZ-W0, rama `dev-bloque-c`.
+ *    Timestamp 20261117 (posterior a M35: M33 no se edita), así que va ÚLTIMA en el mismo `db:prod:deploy` (… → M34 → M35 →
+ *    M33b), con `pre.M33b.bookingTriggers` PASS (RUNBOOK «M33b en prod»). Aditiva: si cae por lock, las anteriores quedan y
+ *    se reintenta solo M33b.
  */
 export const PENDING_MIGRATIONS = [
   { key: "M25", name: "20261109120000_cf4_version_servicios_avisos", sha256: "b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2" },
@@ -113,6 +119,7 @@ export const PENDING_MIGRATIONS = [
   { key: "M33", name: "20261115120000_bc_cargos_ausencia", sha256: "34f364650b8b0d7c37b7247968ad11a104e4429317e003d7cd04e557b6890eb1" },
   { key: "M34", name: "20261116120000_bc_archivados", sha256: "bdb0a534664a830825659d88cbce67f7ac4aec5b8f85fd68a27e7e7db52312fe" },
   { key: "M35", name: "20261116130000_bc_archivados_unicos", sha256: "dc31f08401b5808006b6645fe485a15a8ff77d4d21623cdc35e0b0d48e3701f7" },
+  { key: "M33b", name: "20261117120000_bc_guardas_import_autor", sha256: "f11bfff999613d0f51311325991784adb214a51aade5790ec0b7e65abd874546" },
 ] as const;
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -161,6 +168,10 @@ export const EXPECTED_MD5 = {
   booking_close_stamp: "d34729a1caa0a9724db55301506bf964",
   absence_fee_rule_guard: "1637e057e0470a9fb264f0f61b78a325",
   booking_fee_guard: "4ef2180ff59f57986472f690dd2090a9",
+  // CZ M33b (§H-1 / §H-2 de BC3, cuerpos LITERALES de wip-20/bc-design-aus.md): el rechazo de turnos para un «Import
+  // deshecho» y el guard del autor clínico. md5 del Docker local tras `migrate deploy` (15-nov).
+  booking_reject_import_undone: "61007a04d6cfecd287805b6d0b634bbd",
+  clinical_author_immutable_guard: "b465564faf5935214f4ec743de90b2d0",
 } as const;
 
 /**
@@ -2047,7 +2058,7 @@ export const M33_TRIGGER_DEFS = {
 const M33_TRIGGERS = Object.keys(M33_TRIGGER_DEFS) as (keyof typeof M33_TRIGGER_DEFS)[];
 /** Los destinos de FK compuesta que M33 da por sentados (únicos de EV2 M9). */
 const M33_FK_TARGETS = ["Booking_id_tenantId_patientId_key", "Practitioner_id_tenantId_key"] as const;
-/** Los triggers de Booking antes y después de M33 (§G-2: ZA los revisa juntos; el opcional H-1 sumaría un tercero). */
+/** Los triggers de Booking antes y después de M33 (§G-2: ZA los revisa juntos; el tercero lo suma M33b, el §H-1 de BC3). */
 const M33_BOOKING_TRIGGERS_BEFORE = ["Booking_import_autoassign"] as const;
 const M33_BOOKING_TRIGGERS_AFTER = ["Booking_close_stamp", "Booking_import_autoassign"] as const;
 
@@ -2209,8 +2220,90 @@ export const M35_DROPPED = {
     `WHERE ("practitionerId" IS NULL)`,
 } as const;
 const M35_DROPPED_NAMES = Object.keys(M35_DROPPED) as (keyof typeof M35_DROPPED)[];
-/** BC4 no suma triggers: Booking sigue con exactamente los dos de M30 y M33. */
-const M34_BOOKING_TRIGGERS = M33_BOOKING_TRIGGERS_AFTER;
+// BC4 no suma triggers: Booking sigue con exactamente los dos de M30 y M33 (y el tercero de M33b si ya está aplicada; ver
+// `bookingTriggersExpected`, que reemplaza al `M34_BOOKING_TRIGGERS` de BC4).
+
+// ─── M33b (CZ · guardas del «Import deshecho» y del autor clínico; §H-1 y §H-2 de BC3) ─────────────────────────
+
+/** El índice de REP-PERF-1, con su definición EXACTA (`pg_get_indexdef` del Docker tras `migrate deploy`, 15-nov). */
+export const M33B_INDEX_DEFS = {
+  PatientImportRow_batchId_resultPatientId_idx:
+    `CREATE INDEX "PatientImportRow_batchId_resultPatientId_idx" ON public."PatientImportRow" USING btree ("batchId", "resultPatientId")`,
+} as const;
+const M33B_INDEXES = Object.keys(M33B_INDEX_DEFS) as (keyof typeof M33B_INDEX_DEFS)[];
+export const M33B_PROCS = ["booking_reject_import_undone", "clinical_author_immutable_guard"] as const;
+/**
+ * Los 3 triggers con su definición EXACTA, cláusula WHEN incluida (`pg_get_triggerdef` del Docker tras `migrate deploy`,
+ * 15-nov): sin el WHEN, el de Booking leería la ficha en cada UPDATE de `patientId` aunque no cambie (el primer IF de la
+ * función lo corta igual) y los del autor dispararían en cada UPDATE que nombre la columna.
+ */
+export const M33B_TRIGGER_DEFS = {
+  Booking_reject_import_undone:
+    `CREATE TRIGGER "Booking_reject_import_undone" BEFORE INSERT OR UPDATE OF "patientId" ON public."Booking" FOR EACH ROW ` +
+    `WHEN ((new."patientId" IS NOT NULL)) EXECUTE FUNCTION booking_reject_import_undone()`,
+  PatientFile_author_guard:
+    `CREATE TRIGGER "PatientFile_author_guard" BEFORE UPDATE OF "authorPractitionerId" ON public."PatientFile" FOR EACH ROW ` +
+    `WHEN ((old."authorPractitionerId" IS DISTINCT FROM new."authorPractitionerId")) EXECUTE FUNCTION clinical_author_immutable_guard()`,
+  PatientClinicalSummary_author_guard:
+    `CREATE TRIGGER "PatientClinicalSummary_author_guard" BEFORE UPDATE OF "authorPractitionerId" ON public."PatientClinicalSummary" ` +
+    `FOR EACH ROW WHEN ((old."authorPractitionerId" IS DISTINCT FROM new."authorPractitionerId")) ` +
+    `EXECUTE FUNCTION clinical_author_immutable_guard()`,
+} as const;
+const M33B_TRIGGERS = Object.keys(M33B_TRIGGER_DEFS) as (keyof typeof M33B_TRIGGER_DEFS)[];
+/** Booking con M33b: el TERCER trigger (§G-2 de BC3: ZA los revisa juntos; no comparten columnas con efectos). */
+export const M33B_BOOKING_TRIGGERS_AFTER = ["Booking_close_stamp", "Booking_import_autoassign", "Booking_reject_import_undone"] as const;
+/**
+ * Los triggers que Booking tiene que tener en el `--post`: la lista ACUMULADA. `post.M33.bookingTriggers` y
+ * `post.M34.bookingTriggers` exigían exactamente los dos de M30 + M33; con M33b aplicada son tres. Si M33b no está aplicada
+ * (un `--post` intermedio, p. ej. tras reintentar solo M35), siguen siendo dos.
+ */
+function bookingTriggersExpected(ms: MigState): readonly string[] {
+  const m33b = PENDING_MIGRATIONS.find((m) => m.key === "M33b")!.name;
+  return ms.applied.has(m33b) ? M33B_BOOKING_TRIGGERS_AFTER : M33_BOOKING_TRIGGERS_AFTER;
+}
+
+/**
+ * `pre.M33b.absent`: ni las 2 funciones, ni el índice, ni los 3 triggers existen (a mano o una M33b a medias harían caer el
+ * CREATE sin IF NOT EXISTS a mitad de la tx). Exportado para [CZ-MIG9] (estado de antes de M33b, en ROLLBACK).
+ */
+export async function m33bAbsentCheck(tx: Tx): Promise<Verdict> {
+  // Una sola lista (no `allOf`): si quedó a medias, el FAIL nombra TODO lo que ya está (funciones, índice y triggers).
+  const procs = (await existingProcs(tx, M33B_PROCS)).map((p) => `función ${p}`);
+  const r = await rows<{ n: string }>(
+    tx,
+    `SELECT relname AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($1::text[])
+     UNION ALL
+     SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname = ANY($2::text[])
+     ORDER BY 1`,
+    [...M33B_INDEXES],
+    [...M33B_TRIGGERS]
+  );
+  const found = [...procs, ...r.map((x) => x.n)];
+  return found.length === 0
+    ? pass(`ninguno de los ${M33B_PROCS.length + M33B_INDEXES.length + M33B_TRIGGERS.length} objetos existe todavía (2 funciones, el índice y los 3 triggers)`)
+    : fail(`ya existen (a mano o la migración quedó a medias): ${list(found)}`);
+}
+
+/**
+ * `pre.M33b.bookingTriggers`: Booking tiene EXACTAMENTE los triggers de M30 + M33 antes de que M33b sume el tercero. Si M30
+ * o M33 van en este mismo deploy, su trigger todavía no está (lo crean antes que M33b, por timestamp): en prod, en la ventana
+ * del push único, M30 y M33 están pendientes y Booking no tiene ninguno. Un trigger a mano, o uno de M33b creado suelto, da
+ * FAIL. Exportado para [CZ-MIG9].
+ */
+export async function m33bBookingTriggersCheck(tx: Tx, o: { m30Pending: boolean; m33Pending: boolean }): Promise<Verdict> {
+  const want: string[] = [...(o.m33Pending ? [] : ["Booking_close_stamp"]), ...(o.m30Pending ? [] : ["Booking_import_autoassign"])];
+  const r = await rows<{ n: string }>(
+    tx,
+    `SELECT tgname AS n FROM pg_trigger WHERE tgrelid = to_regclass('public."Booking"') AND NOT tgisinternal ORDER BY 1`
+  );
+  const got = r.map((x) => x.n);
+  const pend = [o.m30Pending ? "M30" : null, o.m33Pending ? "M33" : null].filter((x): x is string => x !== null);
+  if (got.join("|") !== want.join("|")) {
+    return fail(`Booking tiene [${got.join(", ") || "ninguno"}] (≠ [${want.join(", ") || "ninguno"}]): un trigger a mano o una migración a medias`);
+  }
+  if (got.length === 0) return pass("ninguno (M30 y M33 crean los suyos en este mismo deploy)");
+  return pass(`solo ${got.join(", ")}${pend.length ? ` (${pend.join(" y ")} crea el suyo en este mismo deploy)` : ""}`);
+}
 
 /**
  * Los choques de cada único nuevo de M35 sobre los datos (§B.2): grupos con más de una fila VIVA por clave. Antes de M34
@@ -2422,7 +2515,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   const expected = new Set<string>(PENDING_MIGRATIONS.map((m) => m.name));
-  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30, M31, M32, M33, M34, M35 (CF4 + CF5 + PP + BC1 + F1 + BC2 + BC3 + BC4; M12..M24 ya aplicadas)", async () => {
+  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30, M31, M32, M33, M34, M35, M33b (CF4 + CF5 + PP + BC1 + F1 + BC2 + BC3 + BC4 + CZ; M12..M24 ya aplicadas)", async () => {
     const unexpected = ms.pending.filter((n) => !expected.has(n));
     if (unexpected.length > 0) {
       return fail(`pendientes que NO son de esta salida (revisar antes de deployar): ${list(unexpected)}`);
@@ -2434,7 +2527,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M35 = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M35 y M33b = el sha256 verificado en local", async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
@@ -2458,7 +2551,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => present(tx, APPLIED_OBJECTS[m.key]));
   }
 
-  // Pendientes (M25, M26, M27, M28, M30, M31, M32, M33, M34, M35): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (M25, M26, M27, M28, M30, M31, M32, M33, M34, M35, M33b): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -3338,6 +3431,22 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     m35CollisionsCheck(tx, { archivedColumn: !m34Pending })
   );
 
+  // M33b (RUNBOOK «M33b en prod»; CZ, §H-1 y §H-2 de BC3). Nada de lo que crea existe todavía, la cadena es la esperada (va
+  // ÚLTIMA: … → M35 → M33b) y Booking tiene EXACTAMENTE los triggers de M30 + M33 (o los que todavía no crearon, si van en
+  // este mismo deploy): un cuarto trigger a mano o uno de M33b creado suelto frena. Las tablas que toca (PatientImportRow
+  // de M30, PatientFile."authorPractitionerId" y PatientClinicalSummary de M32) las crea la cadena si van juntas.
+  await gate("pre.M33b.absent", "M33b", "M33b: el índice, las 2 funciones y los 3 triggers no existen", () => m33bAbsentCheck(tx));
+  await gate(
+    "pre.M33b.lastMigration",
+    "M33b",
+    "M33b: la última migración aplicada es la anterior a la primera pendiente (M35, M34, …, M24)",
+    lastMigrationGate("M33b")
+  );
+  await gate("pre.M33b.bookingTriggers", "M33b", "M33b: Booking tiene exactamente los 2 triggers de M33 (Booking_close_stamp y Booking_import_autoassign)", () => {
+    const pendingKey = (k: PendingKey) => ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === k)!.name);
+    return m33bBookingTriggersCheck(tx, { m30Pending: pendingKey("M30"), m33Pending: pendingKey("M33") });
+  });
+
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
   await c.check("pre.M22.reservedSlugs", "M22", "CF3: consultorios o alias cuyo slug pasa a estar reservado (tiene que dar 0)", async () => {
@@ -3371,8 +3480,9 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   // las 3 tablas nuevas); M34 ACCESS EXCLUSIVE (ADD COLUMN solo catálogo + CHECK sobre columnas nuevas) en Patient → Booking →
   // PatientFile, Service, Insurer, Condition, PlanTemplate, Exercise, TenantDiagnosis, ScheduleException, TimeBlock,
   // Membership, UserProfile, PatientUserProfile y PatientUserAddress; M35 SHARE UPDATE EXCLUSIVE en Booking (VALIDATE) y
-  // después SHARE + ACCESS EXCLUSIVE (CREATE UNIQUE INDEX + DROP INDEX) en Patient → Insurer → ScheduleException; todo con
-  // lock_timeout 5 s.
+  // después SHARE + ACCESS EXCLUSIVE (CREATE UNIQUE INDEX + DROP INDEX) en Patient → Insurer → ScheduleException; M33b SHARE
+  // en PatientImportRow (índice) y SHARE ROW EXCLUSIVE (CREATE TRIGGER) en Booking → PatientFile → PatientClinicalSummary;
+  // todo con lock_timeout 5 s.
   // Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de agenda y del turnero, Exercise en
   // cada carga de la biblioteca y del portal, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de
   // MP: una tx larga sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
@@ -3387,7 +3497,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28, M30, M31, M32, M33, M34 y M35", async () => {
+  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28, M30, M31, M32, M33, M34, M35 y M33b", async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
@@ -3397,7 +3507,8 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
                             'TreatmentProgram','BookingPaymentPolicy','Practitioner','PatientExerciseShare',
                             'PatientFile','Session','ClinicalNote','AuditEvent',
                             'Insurer','Condition','PlanTemplate','TenantDiagnosis','ScheduleException','TimeBlock',
-                            'Membership','PatientUserProfile','PatientUserAddress')
+                            'Membership','PatientUserProfile','PatientUserAddress',
+                            'PatientImportRow','PatientClinicalSummary')
           AND l.pid <> pg_backend_pid()
           AND (NOT l.granted OR l.mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')
                OR now() - a.xact_start > interval '30 seconds')
@@ -3459,7 +3570,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? warn(`${ms.applied.size} aplicadas; la base tiene migraciones que el repo no conoce: ${list(ms.unknownInDb)}`)
       : pass(`${ms.applied.size} aplicadas = ${ms.repo.length} del repo («Database schema is up to date!»)`);
   });
-  await c.check("post.migrate.checksums", "base", "Checksum de M12..M35 en _prisma_migrations = sha256 del repo", async () => {
+  await c.check("post.migrate.checksums", "base", "Checksum de M12..M35 y M33b en _prisma_migrations = sha256 del repo", async () => {
     const bad: string[] = [];
     for (const m of TRACKED_MIGRATIONS) {
       const r = ms.db.find((x) => x.migration_name === m.name && x.finished_at && !x.rolled_back_at);
@@ -4799,11 +4910,12 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
     const bad = M33_TRIGGERS.filter((n) => r.find((x) => x.n === n)?.def !== M33_TRIGGER_DEFS[n]);
     return bad.length === 0 ? pass(M33_TRIGGERS.join(", ")) : fail(`faltan, deshabilitados o distintos: ${list(bad)}`);
   });
-  // §G-2: los dos triggers de Booking (BEFORE del rastro, AFTER de la auto-asignación) no comparten columnas; ZA los revisa
-  // juntos y el post exige EXACTAMENTE esos dos (el opcional H-1 sumaría un tercero) y el WHEN del de M33.
-  await c.check("post.M33.bookingTriggers", "M33", "M33: Booking tiene exactamente Booking_close_stamp y Booking_import_autoassign; el de M33 con WHEN", () =>
+  // §G-2: los triggers de Booking (BEFORE del rastro, AFTER de la auto-asignación y, con M33b, el BEFORE que rechaza un
+  // «Import deshecho») no comparten columnas con efectos; ZA los revisa juntos y el post exige EXACTAMENTE la lista acumulada
+  // (`bookingTriggersExpected`: tres con M33b aplicada, dos sin ella) y el WHEN del de M33.
+  await c.check("post.M33.bookingTriggers", "M33", "M33: Booking tiene exactamente Booking_close_stamp y Booking_import_autoassign (+ Booking_reject_import_undone con M33b); el de M33 con WHEN", () =>
     allOf(
-      () => triggers(tx, "Booking", M33_BOOKING_TRIGGERS_AFTER),
+      () => triggers(tx, "Booking", bookingTriggersExpected(ms)),
       async () => {
         const r = await rows<{ def: string }>(
           tx,
@@ -4886,8 +4998,9 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       }
     )
   );
-  await c.check("post.M34.bookingTriggers", "M34", "M34/M35: Booking sigue con exactamente Booking_close_stamp y Booking_import_autoassign", () =>
-    triggers(tx, "Booking", M34_BOOKING_TRIGGERS)
+  // BC4 no suma triggers: la lista es la de M33 (acumulada con el tercero de M33b si está aplicada).
+  await c.check("post.M34.bookingTriggers", "M34", "M34/M35: Booking sigue con exactamente Booking_close_stamp y Booking_import_autoassign (+ Booking_reject_import_undone con M33b)", () =>
+    triggers(tx, "Booking", bookingTriggersExpected(ms))
   );
   await c.check("post.M35.uniques", "M35", "M35: los 4 únicos parciales válidos y exactos; los 4 totales de antes no existen", async () => {
     const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
@@ -4932,6 +5045,45 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   });
   await c.check("post.M35.collisions", "M35", "M35: choques entre vivos en los 4 únicos nuevos (tiene que dar 0)", () =>
     m35CollisionsCheck(tx, { archivedColumn: true })
+  );
+
+  // M33b (CZ · RUNBOOK «M33b en prod»): definiciones EXACTAS, como M30..M35. El índice válido y con su definición, los 3
+  // triggers habilitados con su WHEN y el md5 de las 2 funciones (INVOKER con search_path fijo). Que Booking tenga
+  // exactamente los tres lo exigen `post.M33.bookingTriggers` y `post.M34.bookingTriggers` (lista acumulada).
+  await c.check("post.M33b.objects", "M33b", "M33b: PatientImportRow_batchId_resultPatientId_idx válido y exacto; las 2 funciones existen", () =>
+    allOf(
+      () => present(tx, { procs: M33B_PROCS }),
+      async () => {
+        const r = await rows<{ n: string; def: string; v: boolean }>(
+          tx,
+          `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v
+             FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+            WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+          [...M33B_INDEXES]
+        );
+        const bad = M33B_INDEXES.filter((n) => {
+          const x = r.find((y) => y.n === n);
+          return !x || !x.v || x.def !== M33B_INDEX_DEFS[n];
+        });
+        return bad.length === 0 ? pass("índice válido y con la definición del SQL de M33b") : fail(`falta, quedó inválido o con otra definición: ${list(bad)}`);
+      }
+    )
+  );
+  await c.check("post.M33b.triggers", "M33b", "M33b: Booking_reject_import_undone, PatientFile_author_guard y PatientClinicalSummary_author_guard exactos (con WHEN) y habilitados", async () => {
+    const r = await rows<{ n: string; def: string }>(
+      tx,
+      `SELECT tgname AS n, pg_get_triggerdef(oid) AS def FROM pg_trigger
+        WHERE tgrelid IN (to_regclass('public."Booking"'), to_regclass('public."PatientFile"'), to_regclass('public."PatientClinicalSummary"'))
+          AND NOT tgisinternal AND tgenabled <> 'D' AND tgname = ANY($1::text[])`,
+      [...M33B_TRIGGERS]
+    );
+    const bad = M33B_TRIGGERS.filter((n) => r.find((x) => x.n === n)?.def !== M33B_TRIGGER_DEFS[n]);
+    return bad.length === 0
+      ? pass(`${M33B_TRIGGERS.join(", ")} (cada uno con su WHEN)`)
+      : fail(`faltan, deshabilitados o distintos (¿sin WHEN?): ${list(bad)}`);
+  });
+  await c.check("post.M33b.functions", "M33b", "M33b: md5 de booking_reject_import_undone() y clinical_author_immutable_guard(); INVOKER con search_path fijo", () =>
+    allOf(...M33B_PROCS.map((p) => () => md5Check(tx, p)), () => invokerWithSearchPath(tx, M33B_PROCS))
   );
 }
 

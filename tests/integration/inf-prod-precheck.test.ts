@@ -36,6 +36,9 @@
  *    ausentes, VALIDATE, invariantes, choques, triggers de Booking); [ARC-PRE3] `--pre` con sus gates en SKIP (ya aplicadas)
  *    y forzado con el veredicto real; [ARC-PRE4] `pre.M35.oldUniques` / `collisions` dan FAIL cuando tienen que darlo (en
  *    ROLLBACK). Los casos de escritura de la base los fija `arc-mig.test.ts` ([ARC-MIG1-14]).
+ *  - M33b (CZ, 15-nov) es la undécima pendiente permitida, ÚLTIMA por timestamp: sus `post.M33b.*` y `pre.M33b.*` (forzados
+ *    y con el estado de antes) los fija `cz-mig.test.ts` [CZ-MIG9]; acá la lista, el checksum y que `post.M34.bookingTriggers`
+ *    pase a la lista acumulada (3 triggers).
  *  - [CF3-MIG6] `pre.M22.reservedSlugs` da FAIL si un consultorio o un alias usa un slug que CF3 reserva.
  *  (Los prechecks de M20 —crossService, y su caso del día AR de ZF1— y los de Booking de M21 se borraron con sus
  *  migraciones aplicadas: ya no hay nada que aplicar y su SQL no corre más.)
@@ -171,7 +174,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     expect(post.rows.find((r) => r.id === "post.M25.checks")?.detail).toMatch(/1 CHECK validados · definición = la del SQL de M25/);
     // [EJ-MIG10] M31 (F1), [HCR-MIG14] M32 (BC2) y [AUS-MIG13] M33 (BC3) sumadas al final de las verificadas (sus
     // post.M3x.* los fijan tests/integration/ej-m31.test.ts, hcr-mig.test.ts y aus-mig.test.ts).
-    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27, M28, M30, M31, M32, M33, M34, M35 con el checksum verificado/);
+    expect(post.rows.find((r) => r.id === "post.migrate.checksums")?.detail).toMatch(/M22, M23, M24, M25, M26, M27, M28, M30, M31, M32, M33, M34, M35, M33b con el checksum verificado/);
     // [PP-MIG11] M27 objeto por objeto (definiciones exactas de CHECK, FK y parciales; md5 del guard; RLS).
     const m27 = post.rows.filter((r) => r.group === "M27").map((r) => r.id).sort();
     expect(m27).toEqual([
@@ -239,8 +242,9 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     // [CF4-MIG4] + [CF5-MIG6] + [PP-MIG11] M25, M26 y M27, en ese orden (las primeras pueden ya estar aplicadas si
     // CF4 / CF5 se pushean antes).
     // [PP-MIG2-10] + M28, después de M27 (mismo push de PP). [IMP-MIG12] + M30 (BC1), [EJ-MIG10] + M31 (F1) y
-    // [HCR-MIG14] + M32 (BC2), [AUS-MIG13] + M33 (BC3) y [ARC-PRE1] + M34 y M35 (BC4), en ese orden.
-    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27", "M28", "M30", "M31", "M32", "M33", "M34", "M35"]);
+    // [HCR-MIG14] + M32 (BC2), [AUS-MIG13] + M33 (BC3), [ARC-PRE1] + M34 y M35 (BC4) y [CZ-MIG9] + M33b (CZ, ÚLTIMA por
+    // timestamp), en ese orden.
+    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M25", "M26", "M27", "M28", "M30", "M31", "M32", "M33", "M34", "M35", "M33b"]);
     expect(PENDING_MIGRATIONS.map((m) => m.name)).toEqual([
       "20261109120000_cf4_version_servicios_avisos",
       "20261110120000_cf5_cobros_imputacion",
@@ -252,6 +256,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       "20261115120000_bc_cargos_ausencia",
       "20261116120000_bc_archivados",
       "20261116130000_bc_archivados_unicos",
+      "20261117120000_bc_guardas_import_autor",
     ]);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe(APPLIED_MIGRATIONS[APPLIED_MIGRATIONS.length - 1].name);
     const pending = pre.rows.find((r) => r.id === "pre.migrations.pending");
@@ -554,8 +559,9 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
   // ═══════════════════════════════════════════════════════════════════
   // [ARC-PRE1-4] M34 + M35 (BC4 · Archivados)
   // ═══════════════════════════════════════════════════════════════════
-  it("[ARC-PRE1] M34 y M35 al final de las pendientes, con el sha256 del archivo (= _prisma_migrations del Docker)", async () => {
-    expect(PENDING_MIGRATIONS.slice(-2)).toEqual([
+  // CZ (M33b): M34 y M35 dejan de ser las últimas; quedan justo antes de M33b (slice(-3, -1)). M33b la fija [CZ-MIG1].
+  it("[ARC-PRE1] M34 y M35 antes de M33b al final de las pendientes, con el sha256 del archivo (= _prisma_migrations del Docker)", async () => {
+    expect(PENDING_MIGRATIONS.slice(-3, -1)).toEqual([
       { key: "M34", name: "20261116120000_bc_archivados", sha256: "bdb0a534664a830825659d88cbce67f7ac4aec5b8f85fd68a27e7e7db52312fe" },
       { key: "M35", name: "20261116130000_bc_archivados_unicos", sha256: "dc31f08401b5808006b6645fe485a15a8ff77d4d21623cdc35e0b0d48e3701f7" },
     ]);
@@ -563,9 +569,9 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       SELECT migration_name AS n, checksum AS c FROM _prisma_migrations
        WHERE migration_name IN ('20261116120000_bc_archivados', '20261116130000_bc_archivados_unicos') AND finished_at IS NOT NULL
          AND rolled_back_at IS NULL ORDER BY 1`;
-    expect(r.map((x) => x.c)).toEqual(PENDING_MIGRATIONS.slice(-2).map((m) => m.sha256));
+    expect(r.map((x) => x.c)).toEqual(PENDING_MIGRATIONS.slice(-3, -1).map((m) => m.sha256));
     expect(pre.rows.find((x) => x.id === "pre.repo.checksums")?.status).toBe("PASS");
-    expect(pre.rows.find((x) => x.id === "pre.migrations.pending")?.title).toMatch(/M33, M34, M35 \(.*BC4/);
+    expect(pre.rows.find((x) => x.id === "pre.migrations.pending")?.title).toMatch(/M33, M34, M35, M33b \(.*BC4 \+ CZ/);
   });
 
   it("[ARC-PRE2] --post: las 8 filas de M34 / M35 en PASS con su detalle", () => {
@@ -584,7 +590,8 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     for (const r of rows) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
     expect(by["post.M34.objects"].detail).toBe("los 25 objetos existen");
     expect(by["post.M34.checks"].detail).toBe("7 CHECK validados · definiciones = las del SQL de M34");
-    expect(by["post.M34.bookingTriggers"].detail).toBe("Booking: Booking_close_stamp, Booking_import_autoassign");
+    // CZ (M33b aplicada): la lista acumulada, con el tercer trigger de Booking.
+    expect(by["post.M34.bookingTriggers"].detail).toBe("Booking: Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone");
     expect(by["post.M35.uniques"].detail).toBe("4 parciales únicos exactos (drift aceptado); los 4 totales borrados");
     expect(by["post.M35.validated"].detail).toBe("convalidated = true");
     expect(by["post.M35.invariants"].detail).toBe("0");
@@ -622,7 +629,8 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     for (const c of ["columna Booking.archivedAt", "columna Patient.archivedByUserId", "columna Patient.portalUnlinkedUserId", "(+13)"]) {
       expect(by["pre.M34.absent"].detail).toContain(c);
     }
-    // En el Docker la última aplicada es M35: los dos lastMigration dan FAIL nombrándola (en prod, antes del deploy, M33).
+    // En el Docker la última aplicada es la última del repo (M33b desde CZ): los dos lastMigration dan FAIL nombrándola (en
+    // prod, antes del deploy, M24).
     expect(by["pre.M34.lastMigration"]).toMatchObject({ status: "FAIL" });
     expect(by["pre.M34.lastMigration"].detail).toContain(`última = ${LAST_IN_REPO} (≠ 20261115120000_bc_cargos_ausencia)`);
     expect(by["pre.M35.lastMigration"].detail).toContain(`última = ${LAST_IN_REPO} (≠ 20261116120000_bc_archivados)`);

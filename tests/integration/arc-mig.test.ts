@@ -635,7 +635,10 @@ describe.skipIf(!RUN)("M34 bc_archivados + M35 bc_archivados_unicos", () => {
     expect(tg).toEqual([
       { t: "Booking", n: "Booking_close_stamp" },
       { t: "Booking", n: "Booking_import_autoassign" },
+      // CZ M33b (no BC4): el tercero de Booking y el guard del autor de PatientFile (los fija cz-mig.test.ts).
+      { t: "Booking", n: "Booking_reject_import_undone" },
       { t: "Patient", n: "Patient_import_guard" },
+      { t: "PatientFile", n: "PatientFile_author_guard" },
       { t: "PatientUserAddress", n: "PatientUserAddress_no_hard_delete" },
       { t: "PatientUserProfile", n: "PatientUserProfile_no_hard_delete" },
       { t: "UserProfile", n: "UserProfile_license_stamp" },
