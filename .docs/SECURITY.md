@@ -1066,8 +1066,8 @@ Hallazgos en [AUDIT.md «Hallazgos de PL-Z»](AUDIT.md); consola en [EXTERNAL-CO
   otro superadmin (a2#8).
 - **Export del consultorio** (a2#2): con la 2FA pendiente, `GET /api/consultorio/export` responde 401. El export del
   Titular que no atiende incluye la HC: **excepción de portabilidad** (Ley 25.326), AUDIT §5.50. Desde BC2 es la única
-  vía a TODA la HC también para el Titular que atiende, y corta por inactividad (ZA-8); exigir 2FA prendida + step-up
-  queda como decisión de Martin (AUDIT «Ronda BC2»).
+  vía a TODA la HC también para el Titular que atiende, y corta por inactividad (ZA-8). Desde CZ pide además 2FA
+  prendida + código fresco (§32).
 - **Guard de escalada a HC** (PL-Z, a3#5, `lib/team-internal.ts`): asignar un rol que atiende (invitar, cambiar de rol,
   reactivar) exige ser Titular o miembro clínico. Sin esto, un ADMIN con «Configuración» (que no ve HC) podía invitar a
   una cuenta propia como Profesional y abrirse la HC. Copy: «Solo el titular o un profesional del consultorio pueden
@@ -1545,7 +1545,7 @@ del paciente. Se **archivan** (`archivedAt` / `archivedByUserId`) y se restauran
 - **Permisos (C-ARC2).** Ver y restaurar = el gate de archivar, re-chequeado en la tx. El Titular **no** ve archivos
   ajenos ni en Archivados (C-HCR2). Restaurar un miembro vuelve a pasar por el cupo y por «usuario no deshabilitado en
   Plataforma», sin «Co-titular» ni delegaciones (no hay escalada por restaurar). Soporte: solo lectura en Archivados
-  (`restoreArchived` no es support-writable); sí puede archivar miembros (decide Martin, ZA-7).
+  (`restoreArchived` no es support-writable) y, desde CZ, tampoco archiva miembros (§32).
 - **Cuenta del paciente (C-ARC8).** Canal service con el userId **de la sesión**. Rechaza staff y superadmin. Archiva y
   deshabilita en una tx con lock por usuario, desvincula las fichas con rastro y borra los push; después del commit banea
   y **revoca todas las sesiones** por la API admin (`authAdmin().signOut(jwt, "global")`, sin tocar cookies). Si el ban
@@ -1553,11 +1553,53 @@ del paciente. Se **archivan** (`archivedAt` / `archivedByUserId`) y se restauran
   (`requirePlatformAdmin("user.disable")`, step-up con 2FA). Las fichas clínicas quedan en cada consultorio (Ley 26.529).
 - **Retención: nunca se purga lo archivado** (D-ARC-13). Siguen solo las purgas que ya existían (OTP a los 2 días, PHI del
   import, `pending/` de storage, credenciales de MP vencidas, push 404/410). Los objetos de archivos archivados se quedan
-  en el bucket. La supresión definitiva a pedido del titular (Ley 25.326) sigue por soporte (§H-3, con el abogado).
+  en el bucket. Regla del 15-nov: **se borra solo a pedido expreso del paciente; si no, se guarda siempre**. La función de
+  supresión (ticket «Privacidad», allowlist de C-ARC6 con motivo, audit sin PHI) va en CF6; hasta entonces, por soporte.
 - **PHI (C-ARC7).** Audits `<entidad>.archive` / `.restore` con ids, enums y conteos (`ArchiveAuditPayload` `.strict()`:
-  una clave con texto libre revierte la escritura). El `patientFile.delete` con el nombre del archivo se fue; el audit de
-  **descarga** todavía lo lleva (previo a BC4, ARC-FILE-H2, decide Martin). `patient.portal.unlink` / `.relink` llevan el
+  una clave con texto libre revierte la escritura). El `patientFile.delete` con el nombre del archivo se fue; desde CZ el de
+  **descarga** tampoco: va con `{ patientId }` (ARC-FILE-H2, §32). `patient.portal.unlink` / `.relink` llevan el
   `userId` (es un id). La lista de Archivos muestra nombre de archivo y paciente al autor o custodio aunque haya perdido
-  `full` (ZA-6, decide Martin); restaurar y bajar sí lo exigen.
+  `full` (ZA-6, se mantiene por decisión del 15-nov); restaurar y bajar sí lo exigen.
 - **Únicos parciales (M35).** DNI crudo, nombre de la obra social y las 2 claves de excepción cuentan solo vivos. Restaurar
   con un vivo repetido da copy (nunca 500) y la base sigue siendo la barrera (prod conecta con BYPASSRLS).
+
+## 32. Cierre del Bloque C (CZ, 15-nov-2026; en `dev-bloque-c`, sin push)
+
+Decisiones de Martin del 15-nov; hallazgos en [AUDIT «Ronda CZ»](AUDIT.md#ronda-cz).
+
+- **Export completo con step-up (decisión 4, ZA-8 de BC2).** `GET /api/consultorio/export` corre, en este orden: la 2FA
+  pendiente (401) → `requireStepUp({ userId })` → rate limit → `tryGetActor` → lecturas. Sin 2FA prendida, 403 con
+  «configurala»; sin un código fresco de **esta** sesión (cookie de step-up de 10 min, atada al `session_id` del token y
+  al usuario), 403. Los dos con `no-store`, sin datos ni audit de inicio, y sin gastar el cupo de 3 por hora. Soporte sigue
+  en 403 aunque el superadmin tenga su código. Pegar la URL directo no sirve: la barrera es la ruta, no el botón
+  (`[CZ-EXP1..9]`, `[CZ-ZA3]`).
+  - **El botón** (`components/configuracion/panels/export-download.tsx`) llama a `confirmTenantExportStepUp`
+    (`lib/tenant-export-stepup.ts`, solo `requireStepUp`, sin `getActor` para que ande en `/suspendido`) con
+    `useStepUpAction` y recién después navega a la ruta. Texto: «Te pedimos el código por seguridad clínica: el export
+    incluye la historia clínica de todo el consultorio.» En `/suspendido` el código se pide en línea (C-F7 no deja
+    `Modal` en superficies públicas).
+  - **Patrón de import perezoso (INT-W1-H1):** el cliente importa la action **estática** y la action carga
+    `lib/session` / `two-factor-step-up` con `import()` adentro. Al revés (el cliente con `import()` de la action), Next
+    14.2 no la registra en `server-reference-manifest.json` y en prod da «Failed to find Server Action». Lo vigila
+    `check:actions` después del build (`[CZ-EXP-U6]`); molde `lib/realtime-token-action.ts`.
+  - Un Titular sin 2FA no puede exportar (tampoco suspendido) hasta activarla en `/cuenta/seguridad`, que sí es
+    alcanzable con el consultorio suspendido. Va en el mensaje a TMP.
+  - Con `SUPERADMIN_2FA_BYPASS` vigente (HF-3, §20.1), un superadmin que además sea Titular exporta sin código (queda el
+    `warn` `2fa.stepup_bypassed`): es la regla de todo step-up mientras dure el bypass, no algo del export (ZA-4).
+- **Soporte en solo lectura para archivar miembros (decisión 11).** `#archiveMember` salió de
+  `SUPPORT_WRITABLE_ACTIONS` y de `withSupportWritable` (`lib/invitations.ts`): soporte recibe el copy de solo lectura,
+  sin escribir ni auditar (`[CZ-SEC1]`, `[CZ-SEC5]`). La allowlist de configuración de BO2 (obras sociales, servicios,
+  sedes y salas, horarios, datos, invitaciones, rol, suspender, reset de contraseña) **sigue**: es la ayuda a pedido del
+  Titular, con audit y sin HC ni plata. Si Martin quiere «solo lectura en todo» literal, se vacía en CF6 (CZ-SEC-H1).
+- **PHI.** El audit de descarga de un archivo va con `{ patientId }` (`[CZ-SEC2]`; los eventos viejos no se reescriben).
+  La Actividad muestra `clinicalRecord.print/download` solo a quien lo hizo (`[CZ-SEC3]`). El aviso de HC ajena
+  (`hasHiddenHistory`) es un booleano: no dice quién ni qué (`[CZ-HC1..3]`). Borradas `setPatientShares` /
+  `getPatientShareList` / `listPatientShares` (INT-W3-H2): ya no hay forma de reemplazar la lista de compartidos entera.
+- **M33b en la base (§H-1 y §H-2 de BC3).** `Booking_reject_import_undone` rechaza un turno (alta o cambio de paciente)
+  para un «Import deshecho» desde cualquier camino (staff, Planes, turnero, portal), también con BYPASSRLS. El turnero
+  muestra el genérico, sin oráculo de DNI (CZ-MIG-H1). `PatientFile` y `PatientClinicalSummary` ya no aceptan reescribir
+  el autor clínico (solo NULL → valor): la custodia va por grant.
+- **Plata del portal.** El cargo pendiente del Inicio y el del detalle del turno filtran a mano por `tenantId` +
+  `patientId` (canal service) y exponen 4 claves, sin regla, profesional ni ids; el invitado del link de gestión ve solo
+  el cargo de su turno (`[CZ-ZA1]`, `[CZ-ZA2]`).
+

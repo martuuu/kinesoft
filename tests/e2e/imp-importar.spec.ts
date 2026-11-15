@@ -253,11 +253,13 @@ test.describe("[IMP-E2E] Importar pacientes", () => {
     await expect(page.getByText(COMMIT_COPY.insurerCreateHint).first()).toBeVisible({ timeout: 15_000 });
 
     // Asignación (C-IMP7): «Un profesional» y de vuelta a «Consultorio común» (cada cambio sube la versión del lote).
-    await page.getByRole("radio", { name: new RegExp(COMMIT_COPY.assignOnePractitioner) }).check();
+    // [CZ-ZG1] Anclados al inicio: desde CZ-HCU el hint de «Consultorio común» (que entra en el nombre accesible del radio)
+    // termina en «elegí «Un profesional»», así que `/Un profesional/` matcheaba los dos radios (strict mode violation).
+    await page.getByRole("radio", { name: new RegExp(`^${COMMIT_COPY.assignOnePractitioner}`) }).check();
     const savedTo = /Los pacientes nuevos quedan asignados a .+\./;
     await expect(page.getByText(savedTo)).toBeVisible({ timeout: 15_000 });
-    await page.getByRole("radio", { name: /Consultorio común/ }).check();
-    await expect(page.getByRole("radio", { name: /Consultorio común/ })).toBeChecked();
+    await page.getByRole("radio", { name: /^Consultorio común/ }).check();
+    await expect(page.getByRole("radio", { name: /^Consultorio común/ })).toBeChecked();
     await expect(page.getByText(savedTo)).toHaveCount(0, { timeout: 15_000 });
 
     // «Importar» con barra de progreso → COMMITTED.

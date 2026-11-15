@@ -3569,6 +3569,9 @@ migración.
   es **≤ 141 kB** (decisión 4 de Martin, 13-nov, REP-PERF-3: los 0,4 kB sobre 140 son el mapa de clases del CSS module de
   la página y recortarlo a ciegas no vale el riesgo). Documental: `scripts/bundle-baseline.json` guarda la medición (140,4)
   y el script bloquea por grupo `workspace` ≤ 180 + crecimiento > 10 %; no hay grupo propio de una sola ruta.
+  BC4 la dejó en 141,0. El gate de CZ midió **141,1**: CZ no toca Reportes (su chunk pesa 1,9 kB) y el +0,1 es del
+  runtime compartido, que sube todas las rutas. Decide Martin (ZG-1 de CZ; recomendado: aceptarlo y leer la meta sobre
+  la base compartida de BC4).
 
 **Consecuencias.** Las cancelaciones tardías y los cargos entraron con BC3 (Reportes+, enmienda de C-REP2 y C-REP7 en
 ADR-048). Un turno archivado no cuenta en los
@@ -3815,7 +3818,8 @@ confirma**. Cierra EV2-D7 (visibilidad por registro) y a6 (atender un paciente a
 - **Actividad (PA-10, enmendada en ZA-3).** Paciente, turnos y planes siempre para quien tiene datos `full`; sesiones y
   archivos solo si son visibles; los eventos de HC auditados con `entity: "Patient"` (fichas, documentos,
   `hc.grant`/`hc.revoke`, `patient.diagnosis.update`) solo si su raíz o su autor son visibles (o el destinatario soy
-  yo). Puede devolver menos de `limit`.
+  yo). Puede devolver menos de `limit`. **Enmienda CZ (HCR-ZF1-H2):** `clinicalRecord.print` / `.download` solo si
+  `actorId` = quien mira (antes se veía quién imprimió la HC); el vacío dice «Sin movimientos que puedas ver.».
 - **Portal y no clínicos (C-HCR10).** El portal no cambia (§5.59). Secretaria, Facturación, Titular sin agenda y
   soporte nunca ven HC ni reciben grants (lo frena la app y, en la base, el trigger).
 - **Presupuesto (C-HCR3, W2-REV-4 aceptado con techos).** ≤ 1 sentencia extra por request en general, nunca por fila.
@@ -3832,11 +3836,30 @@ confirma**. Cierra EV2-D7 (visibilidad por registro) y a6 (atender un paciente a
   pierde de vista los grants y resúmenes creados después.
 - Archivos sin autor (rama NULL del backfill) solo en el export hasta una custodia (Archivados lista por autor o
   custodio: BC4 no los cambia).
-- Quedan para una tanda *contract*: borrar `Patient.notes/diagnosis*`, `PatientShare` y `setPatientShares` /
-  `getPatientShareList` (sin llamador desde W3, INT-W3-H2). El guard en la base contra reescribir el autor **no
-  entró en M33** (§H-2 de BC3). El bloque está listo para una M33b si Martin lo pide (W0-REV-1).
-- Decisiones abiertas con su default (2FA obligatoria para el export completo, reserva pública por DNI, excepción de
-  `custodySelf`, oráculo «anulada», aviso de HC oculta, etc.): AUDIT [«Ronda BC2»](AUDIT.md#bc2-decisiones).
+- Queda para una tanda *contract*: borrar `Patient.notes/diagnosis*` y la tabla `PatientShare`. `setPatientShares` /
+  `getPatientShareList` / `listPatientShares` ya se borraron en CZ (INT-W3-H2). El guard contra reescribir el autor
+  entró en la base con **M33b** (ver la enmienda de abajo).
+- Las decisiones abiertas de BC2 se resolvieron el 15-nov: AUDIT [«Ronda CZ»](AUDIT.md#cz-decisiones-15nov).
+
+**Enmiendas de CZ (15-nov, decisiones de Martin).**
+- **Aviso de HC ajena (W3-REV-6).** El resumen de la HC trae `hasHiddenHistory: boolean`: un `EXISTS` de raíces vivas no
+  visibles para quien mira, en la misma sentencia del resumen (+0; `FALSE` literal sin `kindReadable(scope, 'note')` o
+  con el paciente fuera del scope; una raíz ajena anulada no cuenta). La UI dice «Este paciente tiene historia clínica
+  con otros profesionales.» + «Si la necesitás, pediles que te la compartan.»: no dice quién ni qué.
+- **«Pendiente de confirmar» en la tarjeta del plan y en Seguimiento (ZB-21).** `pendingConfirmation` en
+  `PlanSessionDTO` y `OpenSessionRow`: sesión con autor clínico suplente (fuera del equipo) y sin confirmar, **solo para
+  quien puede confirmar** (equipo del plan, distinto del autor, con `clinical.read` y Planes; C-HCR6). La tarjeta dice
+  «N sesiones de suplente para confirmar»; Seguimiento, el Tag. Un fragmento SQL compartido
+  (`sessionPendingConfirmationSql`) da el mismo criterio a la timeline, la tarjeta y Seguimiento; en la timeline sigue
+  siendo informativo para cualquier lector. Costo: Seguimiento +0; la tarjeta +1 sentencia solo si quien mira es del
+  equipo y hay una sesión candidata (W1-REV-2, decide Martin; recomendado aceptar).
+- **Actividad solo propia** para imprimir y descargar la HC (arriba). El chip «Compartida» con el paciente pasa a «Con el
+  paciente»; «Compartida con…» sin nadie elegido frena con «Elegí al menos un profesional.»; la pestaña Archivos se
+  oculta sin `clinical.read`.
+- **Autor clínico inmutable en la base (M33b, §H-2 de BC3).** `clinical_author_immutable_guard()` en `PatientFile` y
+  `PatientClinicalSummary`: `authorPractitionerId` solo pasa de NULL a un valor (la custodia va por grant, C-HCR7).
+  `Session.clinicalAuthorPractitionerId` queda afuera (se reescribe a propósito, HCR-R-SES-H2).
+- **Export completo con step-up:** ver SECURITY §32.
 
 ### Módulos nuevos de BC2
 
@@ -3956,8 +3979,8 @@ ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Mar
       favor.
     - Si la multa es mayor, queda PENDING por la diferencia.
   - Sin multa, o con «No cobrar», lo pagado queda retenido como hoy (D-AUS-7).
-  - El copago cobrado **a mano** antes del turno no cuenta como pagado de antemano: el contrato habla de `OnlineCharge`
-    (ZA-5, pregunta abierta).
+  - El copago cobrado **a mano** antes del turno no cuenta como pagado de antemano: el contrato habla de `OnlineCharge`.
+    Desde CZ la pregunta lo dice (enmienda de C-AUS3, abajo).
 - **La pregunta del staff = `feePrompt` (C-AUS3, decisiones 17 y 29, E7).**
   - Quien marca Ausente o cancela **tarde**, Secretaria incluida, contesta «¿Cobrar cargo por ausencia de $X?» [Cobrar]
     [No cobrar].
@@ -3970,6 +3993,11 @@ ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Mar
   - Cerrar el diálogo = «No cobrar» (D-AUS-9): audit `booking_fee.skip` sobre el turno. Si el chunk del diálogo no baja,
     o no hay `ConfirmProvider` (`useOptionalConfirm`), también es «No cobrar». El turno queda para «Generar cargo».
   - Lote, candado, plan, archivo y reserva vencida nunca preguntan ni generan.
+  - **Enmienda CZ (ZA-5, decisión 9):** `feePromptOf(bookingId, q, { copagoCollected })` suma al final de la línea
+    `BOOKING_FEE_COPY.promptCopago` = «El copago ya está cobrado.» cuando `copagoCollectedByHand`: `paymentStatus='PAID'`
+    y lo pagado online sin cobrador no lo cubre. Va en el drawer, en Recepción y en «Generar cargo». Solo cambia el
+    texto: no escribe montos ni toca el cargo (+0: los campos van en las selects que ya existían). No mira el `Payment`
+    legado PAID que sí mira Caja (ZA-2 de CZ; el texto sigue siendo cierto).
   - «Tarde» = `scheduledFor − ref < plazo efectivo`. `ref` es `patientCancelRequestedAt` si `patientReplyFor =
     scheduledFor` (E13); si no, el momento del cierre.
   - Se pregunta en el drawer, en Turnos del paciente, en el menú de Inicio, en Recepción y en /sala.
@@ -4096,7 +4124,20 @@ ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Mar
 - Las tardías se cuentan solo desde el deploy.
 - **D-AUS-18 (ZA-3):** si la seña que consumió un cargo se reintegra por el panel de MP, Caja baja y el cargo sigue
   cubierto. Caja, Ingresos y Reportes siguen iguales entre sí. El aviso dice cómo salir: perdonar y «Generar cargo»
-  de nuevo, dentro de los 30 días.
+  de nuevo, dentro de los 30 días. **Enmienda CZ:** además de la campana, la sección del cargo dice «La seña de $X se
+  reintegró desde Mercado Pago el dd/mm: el cargo no cambió.» (`depositRefundedAt` / `depositRefundedCents` =
+  `LEAST(Σ reintegrado después del cargo, depositAppliedCents)`, del cargo vivo, en la misma sentencia).
+- **Enmiendas CZ de plata y portal (decisión 8 y backlog de BC3).**
+  - **ZB-13:** el Inicio del portal dice «Tenés un cargo pendiente de $X para pagar.» con link a Pagos. `feeDueCents` =
+    Σ de lo que se debe de los cargos PENDING propios del consultorio (+1 sentencia, por el índice parcial de PENDING,
+    `tenantId` + `patientId` a mano en el canal service), **aparte** de `dueCents`: el estado de cuenta no suma cargos
+    (C-AUS5), así que no hay doble conteo. Inicio = Pagos (salvo con más de 20 cargos pendientes, ZA-3 de CZ).
+  - **ZB-4/22:** `PortalBookingDetailDTO.fee: { kind; amountCents; status; owedCents } | null` desde `loadMoney` (+1
+    en paralelo solo con el turno cancelado o ausente): después de recargar, el turno sigue diciendo la pérdida con el
+    mismo copy de «Cancelar igual», también en la vista del invitado. No repite cuánto de la seña quedó retenido
+    (CZ-$U-H2).
+  - **ZG-2 (3) y (4):** WhatsApp con formato (`formatArPhone`, `lib/phone-format.ts`) y el chip «Por cobrar» de la
+    lista de /sala cuenta los cargos con la lógica de `cashWithFees` (un turno con copago y cargo cuenta una vez).
 - El rollback del código es seguro: el código viejo estampa `UNKNOWN`, no lee lo nuevo y el guard nuevo acepta todo lo que
   aceptaba el de M28. No ve los cargos, los plazos ni la seña por profesional, ni la marca 4B.
 - Presupuestos: `/agenda` 179,7/180, sin nada nuevo en su first load (hook, chip, sección y modales van en chunks
@@ -4237,13 +4278,14 @@ de la Secretaria no se puede deshacer y la HC tiene que conservarse (Ley 26.529)
     existían. Fuera del guard: `authAdmin().deleteUser` de reparación y compensación (ARC-G-H6).
 - **Retención: nunca se purga lo archivado (D-ARC-13).** Siguen solo las purgas que ya existían: OTP a los 2 días, PHI del
   import a NULL, `pending/` de storage, credenciales de MP vencidas, push 404/410. Los objetos de archivos archivados se
-  quedan en el bucket. La supresión definitiva a pedido del titular (Ley 25.326) sigue por soporte, fuera de BC4 (§H-3).
+  quedan en el bucket. Supresión (§H-3, regla de Martin del 15-nov): se borra solo a pedido expreso del paciente; si no, se
+  guarda siempre. La función va en CF6; hasta entonces, por soporte.
 - **Audit (C-ARC7).** `<entidad>.archive` / `.restore` para los 11 tipos, en la tx, con payload de ids, enums y conteos
   (nunca nombre del paciente, del archivo, DNI, servicio, diagnóstico ni texto libre). Se fueron `patientFile.delete` (con
   el nombre del archivo), `planTemplate.delete` y el `byAdmin` de plantillas (ARC-CAT-H4). Cuenta:
   `portal.account.archive` / `.restore` (`UserSecurityEvent`), `patient.portal.unlink { reason, userId }`,
-  `patient.portal.relink { userId }`, `platform.user.portal_restore`. El audit de **descarga** de un archivo sigue con el
-  nombre (previo a BC4, ARC-FILE-H2).
+  `patient.portal.relink { userId }`, `platform.user.portal_restore`. El audit de **descarga** de un archivo va con
+  `{ patientId }` desde CZ (ARC-FILE-H2).
 
 **Enmiendas que trae BC4.**
 - **C-IMP1 (copy del DNI):** «Ya existe un paciente con ese DNI en este consultorio.» (sin «puede estar en Archivados»: los
@@ -4257,9 +4299,26 @@ de la Secretaria no se puede deshacer y la HC tiene que conservarse (Ley 26.529)
 - **D-HCR-7 resuelto:** un archivo compartido se archiva (antes: «Se compartió: queda en la historia clínica»).
 - **HCR-ZF1-H1 cerrado:** habilitar un usuario desde Plataforma corta la custodia de su HC.
 - **G3 / D-PP-20:** «Eliminar mi cuenta» deja de ser un pedido a soporte: la baja es inmediata, la cuenta queda archivada
-  y la recupera Plataforma. `/privacidad#eliminar-cuenta` cambió de texto **sin subir `LEGAL_VERSION`** (ARC-U-PORT-H3,
-  decide Martin).
-- **C-BO4 acotado (decide Martin):** soporte ya no archiva servicios, obras sociales ni excepciones (W3-REV-7 / ZF1-H1).
+  y la recupera Plataforma. `/privacidad#eliminar-cuenta` cambió de texto **sin subir `LEGAL_VERSION`** (ARC-U-PORT-H3;
+  Martin confirmó el 15-nov no subirla).
+- **C-BO4 acotado:** soporte ya no archiva servicios, obras sociales ni excepciones (W3-REV-7 / ZF1-H1) y, desde CZ,
+  tampoco miembros.
+
+**Enmiendas de CZ (15-nov).**
+- **M33b (§H-1 de BC3, ZA-2 / REP-PERF-1 de BC1).** Trigger `Booking_reject_import_undone` (BEFORE INSERT OR UPDATE OF
+  `patientId`, `WHEN (NEW."patientId" IS NOT NULL)`): lee `Patient.archivedReason` `FOR KEY SHARE` (serializa con
+  «Deshacer importación», que toma la ficha `FOR UPDATE`) y si es `import_undo` tira P0001 con HINT
+  `kinesoft:import-undone`. Cubre por construcción staff, Planes, turnero y portal. La app lo traduce con
+  `importUndoneDbRejection` (`lib/booking-import-undone.ts`, hoja): agenda y Planes «Ese paciente está en Archivados
+  (importación deshecha). Restauralo antes de darle un turno.»; el turnero, el genérico (sin oráculo de DNI). Es el
+  tercer trigger de `Booking`. Más el índice `PatientImportRow("batchId","resultPatientId")`. No mira la reactivación
+  de un turno cancelado (ZA-1 de CZ → CF6).
+- **Autor clínico inmutable (M33b, §H-2):** ver la enmienda de ADR-046.
+- **Servicio archivado solo para reprogramar (ZA-8 de BC4, decisión del 15-nov).** `listAvailableSlots` y
+  `suggestNextFreeSlot` rechazan un servicio archivado salvo que venga el turno a reprogramar (`bookingId` /
+  `excludeBookingId`) de este consultorio y con ese mismo servicio. En el modal la opción se ve «<Servicio> ·
+  archivado». La reprogramación del portal no cambia. Costo: +0 en la grilla (`archivedAt` va en la sentencia de
+  `checkTenantIds`), +1 solo con servicio archivado y turno; `suggestNextFreeSlot` con `excludeBookingId` +1 (W1-REV-3).
 
 **Consecuencias.**
 - M34 es aditiva (25 columnas NULL + 7 CHECK); M35 **no** (4 `DROP INDEX`, aprobados en §34.8). Van juntas, después de

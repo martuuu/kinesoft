@@ -3878,7 +3878,7 @@ deploy` sin pendientes (59) y M32 re-verificada objeto por objeto · E2E 282 ✓
 | PA-6 | CHECK de F1 | Validado en el acto (sin NOT VALID); gate `pre.M32.revokedWithCode` = 0, con las 2 salidas en el RUNBOOK | 🟢 |
 | PA-7 | Índice de turnos | `Booking_hcr_mine_idx` dentro de la tx, sin CONCURRENTLY, fuera del horario del turnero | 🟢 |
 | PA-8 | Destinatario en la base | El trigger exige que atienda; que esté activo lo exige la app (`[HCR-G4]`, `[HCR-X5]`) | 🟢 |
-| PA-9 | `PatientShare` | Congelada; `setPatientShares` escribe grants AUTHOR; `[HCR-NODEL5]` prohíbe escribirla. Se borra en *contract* (INT-W3-H2) | 🟢 |
+| PA-9 | `PatientShare` | Congelada; `setPatientShares` escribe grants AUTHOR; `[HCR-NODEL5]` prohíbe escribirla. `setPatientShares` / `getPatientShareList` borradas en [CZ](#ronda-cz); la tabla se borra en *contract* | 🟢 |
 | PA-10 | Actividad | Paciente, turnos y planes siempre; sesiones y archivos si visibles; eventos de HC por raíz/autor (ZA-3) | 🟢 |
 | PA-11 | `plans-move-internal.ts` | Dueño R-PLAN: `PLAN_HANDOFF` en `replanInTx` | 🟢 |
 | PA-12 | REVOKE DELETE de grants | No (rompería `collectRolesChecks`); la barrera es el trigger, también para el owner | 🟢 |
@@ -3898,24 +3898,24 @@ deploy` sin pendientes (59) y M32 re-verificada objeto por objeto · E2E 282 ✓
 | D-HCR-7 | Un archivo compartido (aun revocado) no se borra en duro: «Se compartió: queda en la historia clínica» | Archivados (BC4) |
 | D-HCR-8 | Sin flag de runtime: `HCR_BOOKING_DATA_ACCESS = true` desde INT-W2 | Poner la constante en `false` (y el tripwire `[HCR-V12]`) |
 
-<a id="bc2-decisiones"></a>**Decisiones de Martin pendientes** (todas con el default seguro aplicado; se deciden al cerrar
+<a id="bc2-decisiones"></a>**Decisiones de Martin** (**resueltas el 15-nov**, [Ronda CZ](#cz-decisiones-15nov): lo marcado ✅ lo hizo CZ, lo demás quedó con su default o va a CF6; texto original: se deciden al cerrar
 el Bloque C, antes del push):
 
 | ID | Pregunta | Default aplicado | Recomendación |
 |---|---|---|---|
-| ZA-8 · HCR-R-EXP-H3 | El export completo es la única vía a TODA la HC: ¿exigir 2FA prendida + step-up? Hoy corta solo la 2FA pendiente (y, desde ZA-8, la inactividad) | Sin 2FA obligatoria | **Exigirla** (como la custodia) y avisarlo en el mensaje a TMP |
-| ZA-7 | Una reserva pública atada a una ficha existente solo por DNI da datos `full` al profesional elegido (nunca HC) | Literal de C-HCR1 (cuenta) | Contar un `pub:%` solo CONFIRMED/COMPLETED/NO_SHOW por el staff, o excluir los que tienen `PUBLIC_CONTACT_MISMATCH_NOTE` |
+| ZA-8 · HCR-R-EXP-H3 | El export completo es la única vía a TODA la HC: ¿exigir 2FA prendida + step-up? Hoy corta solo la 2FA pendiente (y, desde ZA-8, la inactividad) | Sin 2FA obligatoria | **Exigirla** (como la custodia) y avisarlo en el mensaje a TMP · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (2FA + código, `[CZ-EXP*]`) |
+| ZA-7 | Una reserva pública atada a una ficha existente solo por DNI da datos `full` al profesional elegido (nunca HC) | Literal de C-HCR1 (cuenta) | Contar un `pub:%` solo CONFIRMED/COMPLETED/NO_SHOW por el staff, o excluir los que tienen `PUBLIC_CONTACT_MISMATCH_NOTE` · **15-nov:** se mantiene como hoy (decisión 5) |
 | ZA-2 (excepción) · W1-REV-1 · INT-W1-H1 · HCR-U-CFG-H5 | ¿El Titular puede ser custodio de sí mismo? | Solo si es el único que atiende | Dejarla: con el corte al volver (ZA-2) ya no sirve para leer la HC de alguien activo |
 | ZA-6 · HCR-R-HC-H3 | Escrituras y compartir sobre una ficha que no veo responden «anulada» / «no es tuya» (oráculo por cuid, no enumerable) | Sin cambio | Estricta solo si Martin la quiere (mover `canActAsAuthor` antes en `shareClinicalRecord`) |
-| W3-REV-6 · HCR-E2E-H2 · HCR-U-FICHA-H7 | Aviso «Otros profesionales tienen fichas propias de este paciente que no están compartidas con vos» (`hasHiddenHistory`) | **No se agregó** el campo (la UI lo soporta) | Aceptarlo (booleano genérico que orienta) o descartarlo; si se acepta, el handoff está escrito |
+| W3-REV-6 · HCR-E2E-H2 · HCR-U-FICHA-H7 | Aviso «Otros profesionales tienen fichas propias de este paciente que no están compartidas con vos» (`hasHiddenHistory`) | **No se agregó** el campo (la UI lo soporta) | Aceptarlo (booleano genérico que orienta) o descartarlo; si se acepta, el handoff está escrito · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (texto con acción, `[CZ-HC1..3]`) |
 | W2-REV-3 · HCR-R-PLAN-H1 · HCR-R-DASH-H3 | Lo operativo del plan (y el progreso en Inicio/CSV) para todo `full` además del equipo y el turno | Lectura amplia (enmienda de C-HCR6) | Mantenerla |
 | W2-REV-4 · INT-W2-H2 · HCR-R-DASH-H1 | C-HCR3 «≤ 1 sentencia extra por request»: perfil +3 (42), filtro por diagnóstico +2 con grant ajeno | Techos aceptados | Aceptar; −1 en el perfil si el gate recibe el scope cargado (Z o BC3) |
-| INT-W2-H1 | D-HCR-1 abre la operación de turnos y la fila del directorio a quien tiene un turno | Contrato aplicado | Mantener; mirarlo en el QA con TMP |
-| INT-W3-H2 | `setPatientShares` / `getPatientShareList` sin llamador (reemplazan la lista entera) | En el allowlist del surface guard | Borrarlas antes del push (con sus 6 tests) y endurecer `[HCR-NODEL5]` |
+| INT-W2-H1 | D-HCR-1 abre la operación de turnos y la fila del directorio a quien tiene un turno | Contrato aplicado | Mantener; mirarlo en el QA con TMP · **15-nov:** se mantiene (D-HCR-1, decisión 6) |
+| INT-W3-H2 | `setPatientShares` / `getPatientShareList` sin llamador (reemplazan la lista entera) | En el allowlist del surface guard | Borrarlas antes del push (con sus 6 tests) y endurecer `[HCR-NODEL5]` · **15-nov:** ✅ borradas en [CZ](#ronda-cz) (`[CZ-SEC4]`) |
 | HCR-MIG-H5 | Ventana deploy → push | Deploy, `--post` y push en la misma ventana, sin uso | Así; alternativa: script de re-backfill idempotente (con `NOT EXISTS`, W0-REV-5) |
 | W0-REV-1 | El autor de un archivo, resumen o sesión se puede reescribir por SQL | Guard estático `[HCR-AUT2]` + el resolver mira el autor actual | Guard en la base (BEFORE UPDATE solo NULL → valor): no entró en M33 (§H-2 de BC3); bloque listo para M33b |
 | HCR-R-FILE-H1 | ¿Un registro propio da datos `full` (que el autor vea sus archivos sin datos)? | No: listar y bajar exigen datos `full` | Con la ampliación por turno prendida casi no se nota; dejarlo |
-| HCR-R-FILE-H3 | `payload.name` del archivo en el audit de descargar/borrar (puede llevar PHI) | Sin cambio (la Actividad lo filtra por visibilidad) | Pasar a solo ids (`fileId`, `mime`, `sizeBytes`) en BC4 |
+| HCR-R-FILE-H3 | `payload.name` del archivo en el audit de descargar/borrar (puede llevar PHI) | Sin cambio (la Actividad lo filtra por visibilidad) | Pasar a solo ids (`fileId`, `mime`, `sizeBytes`) en BC4 · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (`{ patientId }`, `[CZ-SEC2]`) |
 | HCR-R-HC-H2 | La timeline deja afuera la sesión cuya parte clínica no veo | Afuera | Así (lo operativo está en Planes) |
 | HCR-R-SES-H1 · H2 · H3 | Quién escribe lo clínico de la sesión; quien reescribe pasa a ser autor; diagnóstico del plan para el PLAN y el suplente | Equipo ∪ profesional de la sesión sobre lo suyo; sí; solo el nombre del caso | Así; H3 lo decide Martin |
 | HCR-R-AG-H1 | ¿El atajo AUTHOR escribe el texto del turno? | Solo lee | Así |
@@ -3926,14 +3926,14 @@ el Bloque C, antes del push):
 | HCR-K-SCOPE-H1 · H2 · H5 | «∧ módulo» por tipo; EVA sin sesión; anular una raíz no corta sus grants NOTE | Módulos de hoy; lo ve quien ve al a cargo; no corta | Así |
 | HCR-R-PLAN-H6 · H7 | Plan legacy al cambiar el a cargo; bitácora para todo lector | Sin traspaso; bitácora operativa | Así |
 | HCR-U-CFG-H2 · H3 | Confirmar al ampliar «Todo el consultorio» (ahora son datos); «Cortar custodia» en la UI | Confirma; no hay botón | Así |
-| HCR-U-FILE-H2 | Pestaña Archivos vacía para Titular sin agenda / Administrador/a | Visible y vacía | Ocultarla sin `clinical.read` |
+| HCR-U-FILE-H2 | Pestaña Archivos vacía para Titular sin agenda / Administrador/a | Visible y vacía | Ocultarla sin `clinical.read` · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (`[CZ-HCU6]`) |
 | HCR-U-PAT-H3 · HCR-U-PAT-H5 · HCR-U-AG-H2 | Custodio que comparte desde el perfil; «Todavía no cargaste tu diagnóstico» (Resumen) vs «Sin diagnóstico» (Inicio) | Sin UI; dos copys | No por ahora; unificar si molesta |
-| HCR-U-FICHA-H1 · H4 | Chip «Compartida» (con el paciente) junto a «Compartida con Ana»; crear + compartir no atómico | Sin cambio; ficha queda «Solo yo» con aviso | Renombrar a «Con el paciente»; atómico más adelante si molesta (BC3 no lo tocó) |
-| W3-REV-5 | «Compartida con…» con 0 elegidos guarda «Solo yo» sin frenar | Guarda privado | Frenar el submit con el error y foco en la primera casilla |
+| HCR-U-FICHA-H1 · H4 | Chip «Compartida» (con el paciente) junto a «Compartida con Ana»; crear + compartir no atómico | Sin cambio; ficha queda «Solo yo» con aviso | Renombrar a «Con el paciente»; atómico más adelante si molesta (BC3 no lo tocó) · **15-nov:** ✅ «Con el paciente» en [CZ](#ronda-cz) (`[CZ-HCU4]`); lo atómico, como está |
+| W3-REV-5 | «Compartida con…» con 0 elegidos guarda «Solo yo» sin frenar | Guarda privado | Frenar el submit con el error y foco en la primera casilla · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (`[CZ-HCU5]`) |
 | ZB-3 (server) | ¿Rechazar una ficha propia sobre el turno de otro profesional? | Sin cambio (el composer ya no lo elige solo) | Dejarlo |
-| ZB-21 · HCR-U-PLAN-H6 · HCR-R-SES-H6 | «Pendiente de confirmar» en la PlanCard y en la lista de Seguimiento | Solo en el detalle y la timeline | Sumarlo si TMP lo pide (misma sentencia) |
-| ZA-3 (copy) | Vacío de Actividad | Sin cambio | «Sin movimientos que puedas ver» |
-| HCR-ZF1-H2 | `clinicalRecord.print/download` en la Actividad con el conteo de quien imprimió | Visibles | Solo si `actorId` = yo |
+| ZB-21 · HCR-U-PLAN-H6 · HCR-R-SES-H6 | «Pendiente de confirmar» en la PlanCard y en la lista de Seguimiento | Solo en el detalle y la timeline | Sumarlo si TMP lo pide (misma sentencia) · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (`[CZ-HC4..7]`, +1 condicional: W1-REV-2) |
+| ZA-3 (copy) | Vacío de Actividad | Sin cambio | «Sin movimientos que puedas ver» · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (`[CZ-HCU7]`) |
+| HCR-ZF1-H2 | `clinicalRecord.print/download` en la Actividad con el conteo de quien imprimió | Visibles | Solo si `actorId` = yo · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (`[CZ-SEC3]`) |
 | W0-REV-2 (opcional) | ¿El footprint del reclamo (C-PP3) cuenta el resumen? | No | No (tampoco contaba `Patient.notes`) |
 | HCR-U-PLAN-H2 · H7 | Equipo completo solo para quien lo maneja; selector propio en «Seguir el plan con…» | Así | Así |
 
@@ -3977,7 +3977,7 @@ el Bloque C, antes del push):
 | INT-W1-H2 · H3 · H4 · H7 | info | tests | 🟢 W2 | `it.fails` de W2 dados vuelta; `[HCR-NODEL3]` → `[HCR-AUT2]` |
 | INT-W1-H6 | info | `check:actions` | 🟢 ZG | Corrido sobre el build real |
 | HCR-R-FILE-H1 · H3 | media | archivos | 🔵 | Arriba |
-| HCR-R-FILE-H2 | baja | carrera compartir ↔ borrar | 🔴 BC4 | Fila sin objeto (P2003 → copy + `reportError`); lo cierra el borrado lógico de Archivados |
+| HCR-R-FILE-H2 | baja | carrera compartir ↔ borrar | 🟢 BC4 (archivar no borra; [CZ](#ronda-cz)) | Fila sin objeto (P2003 → copy + `reportError`); lo cierra el borrado lógico de Archivados |
 | HCR-R-FILE-H4 · H5 · H6 | info | archivos | 🟡 | Revocado tampoco se borra (D-HCR-7); borrar = autor o custodio |
 | HCR-R-DASH-H1 · H3 | media | directorio, Inicio | 🔵 | Arriba |
 | HCR-R-DASH-H2 · HCR-U-AG-H2 | baja | copy de Inicio | 🟢 W3 · 🔵 | Inicio dice «Sin diagnóstico»; queda la diferencia con el Resumen (HCR-U-PAT-H5) |
@@ -4016,7 +4016,7 @@ el Bloque C, antes del push):
 | HCR-U-CFG-H1 · H4 · H6 | info | custodia | 🟢 | Tarjeta diferida; el corte al reactivar lo hizo ZA-2 |
 | HCR-U-CFG-H2 · H3 · H5 | info | Configuración | 🔵 · 🟡 | Arriba |
 | HCR-U-FILE-H1 · H3 · W3-REV-4 | medio | Archivos | 🟢 INT-W3 | Autor, «mío» y «ya compartido» en una `$queryRaw` (`[HCR-R-FILE1c]`); «Subir archivo» y `PlanDTO.clinical` cableados |
-| HCR-U-FILE-H2 | baja | pestaña Archivos | 🔵 | Arriba |
+| HCR-U-FILE-H2 | baja | pestaña Archivos | 🟢 [CZ](#ronda-cz) | Arriba |
 | HCR-U-FILE-H4 | info | subir y compartir | 🟡 | Un grant FILE redundante con el atajo es posible (y el archivo ya no se borra) |
 | HCR-E2E-H1 · H5 | info | `hcr-registro` | 🟢 ZG | Corrida; `expectNoLeak` mira pantalla, DOM y el cuerpo de todas las respuestas |
 | HCR-E2E-H3 | baja | `tests/e2e/support/hcr.ts` | 🔴 | Tercera copia del hash de los códigos de recuperación: exportar `recoveryHash(userId, code)` de `support/subscription.ts` |
@@ -4031,7 +4031,7 @@ el Bloque C, antes del push):
 | HCR-U-VIS-H4 | baja | `use-ficha-grants` | 🔴 C | Unificar con `usePatientClinicalGrants` |
 | W3-REV-1 · W3-REV-2 | medio/baja | fichas | 🟢 W3-REV | El modal «Quién ve esta ficha» parpadeaba; la línea quedaba debajo de la sesión |
 | W3-REV-3 | medio | tests sin dueño | 🟢 INT-W3 | `agenda-client`, `pf1-config` |
-| W3-REV-5 · W3-REV-6 | medio | fichas | 🔵 | Arriba |
+| W3-REV-5 · W3-REV-6 | medio | fichas | 🟢 [CZ](#ronda-cz) | Arriba |
 | W3-REV-7 · ZB-14 | baja | `components/clinical-share/` | 🟢 ZF2 | Código muerto borrado (`revoke-all-button.tsx`, dos lazies, `revokeAllFlow`) y una sola copy de D-HCR-2 |
 | W3-REV-8 · W3-REV-9 | baja | a11y | 🟢 INT-W3 + ZF2 | Región «Quién lo ve: <archivo>»; `aria-controls` solo abierto |
 | ZA-2 | alta | custodia | 🟢 ZF1 + ZF2 + ZG | Suspender → transferirse → reactivar dejaba al Titular leyendo la HC de un colega activo: (a) volver a atender revoca la custodia (5 caminos) y (b) el resolver cuenta una CUSTODY solo si el autor no atiende (`[HCR-ZA2]`, `[HCR-ZA2b]`); aviso en «Reactivar», cambio de rol y «Atiendo pacientes» (`[HCR-ZA2-UI]`) |
@@ -4039,7 +4039,7 @@ el Bloque C, antes del push):
 | ZA-4 | medio-bajo | compartir | 🟢 ZF1 | Compartir un registro o el plan sin datos `full` abría la ficha a un colega: `clinicalWriteError` (`[HCR-ZA4]`, `[HCR-ZA4b]`) |
 | ZA-5 | medio-bajo | re-vincular turno | 🟢 ZF1 | Arrastraba texto ajeno a otra HC: exige escribir ese texto (`[HCR-ZA5]`) |
 | ZA-6 · ZA-7 | bajo / decide | — | 🔵 | Arriba |
-| ZA-8 | decide | export completo | 🟢 inactividad · 🔵 2FA | Corte por inactividad como los otros exports (`[ZA-8]` en `zf1b-idle-surfaces`) |
+| ZA-8 | decide | export completo | 🟢 inactividad · 🟢 2FA en [CZ](#ronda-cz) | Corte por inactividad como los otros exports (`[ZA-8]` en `zf1b-idle-surfaces`) |
 | ZA-9 | bajo | `booking-field-access.ts` | 🟢 ZF1 | `bookingPractitionerVisible` obligatorio |
 | ZB-1 · ZB-2 | alto | panel del hero | 🟢 ZF2 | Tapado a ≥ 768 y roto a 390 (`[HCR-ZB1]`, `[HCR-ZB2]`) |
 | ZB-3 | medio-alto | `lib/hc-composer-logic.ts` | 🟢 ZF1 · 🔵 server | El composer elegía el turno de otro profesional por defecto (dejaba a la autora sin poder cargar la suya) |
@@ -4047,11 +4047,11 @@ el Bloque C, antes del push):
 | ZB-5 · ZB-6 · ZB-7 · ZB-8 | medio | Archivos, chip, selector, ficha rápida | 🟢 ZF2 | Modal «Quién ve este archivo»; «Compartida con Ana y Beto»; concordancia; «Más datos · Quién la ve: Solo yo» (pliegue con el valor: 🟡 recomendado) |
 | ZB-9 · ZB-10 | medio | Seguimiento | 🟢 ZF1 + ZF2 + ZG | «Confirmar» junto a las anotaciones y «La cargó <nombre>…» (solo el equipo); tarjeta genérica para quien no es del equipo |
 | ZB-15 · ZB-16 | bajo | a11y | 🟢 ZF2 | Foco del panel del hero; `aria-label` por ficha |
-| ZB-21 | bajo | PlanCard | 🔵 | Arriba |
+| ZB-21 | bajo | PlanCard | 🟢 [CZ](#ronda-cz) | Arriba |
 | HCR-ZF2-H1 · ZG-3 | alto (anti verde falso) | `tests/e2e/support/hcr.ts` | 🟢 ZG | El timer de 10 s nunca se cancelaba y daba por limpias respuestas sin leer: `serviceWorkers: "block"`, timer cancelado, generaciones y `expectNoLeak` falla si queda una respuesta de la página sin leer. Intermitente visto 1 vez en `[HCR-E2E5]` (falla en rojo, no en verde) |
 | HCR-ZF2-H2 · ZG-5 | info | bundle | 🟡 riesgo | `/agenda` a 0,6 kB del techo: lo próximo que entre a su first load lo rompe (mirar `@next/bundle-analyzer` antes) |
 | HCR-ZF1-H1 | baja | `lib/platform-users.ts` | 🔴 | «Habilitar usuario» desde Plataforma no pasa por el corte de custodia: el grant sigue vivo y da datos `full` al custodio (nunca HC). Llamar `endCustodyOfReturningAuthorInTx` por consultorio |
-| HCR-ZF1-H2 | baja | Actividad | 🔵 | Arriba |
+| HCR-ZF1-H2 | baja | Actividad | 🟢 [CZ](#ronda-cz) | Arriba |
 | HCR-ZF1-H3 | info | Actividad | ⚪ | Secretaria y Titular sin agenda ya no ven eventos de HC ahí (C-HCR10) |
 | ZG-1 · ZG-2 | medio | «Quién la ve» a 768 · `[HCR-E2E4]` | 🟢 ZG | 44 px en tablet (`ficha-timeline-parts.module.css`, también Archivos); spec alineada al hint de ZB-9 |
 | ZG-4 | baja | git | 🔴 Martin | `Screenshot 2026-11-13 at 5.23.10 PM.png` sin trackear en la raíz: excluirlo o borrarlo antes del `git add -A` |
@@ -4187,29 +4187,29 @@ esta ronda son de BC3, no los de BC1, F1, BC2 ni PP.
 | D-4B-7..9 | Backfill desde el audit de 3A (sin `insurerPaidAt`); lo confirmado antes de M33 sigue con el arancel resuelto; volver al paciente después del pago de la OS conserva la marca | — |
 | AUS-4BK-H5 | Bordes de la diferencia: se ofrece solo con la marca y si 3A la admitiría; < $1 no; tope de copago; R5 `differenceChanged`; invitado `noPatient`; pagar 0 vale | Política pura |
 
-<a id="bc3-decisiones"></a>**Decisiones de Martin pendientes.** Todas tienen el default seguro aplicado y se deciden al
-cerrar el Bloque C, antes del push.
+<a id="bc3-decisiones"></a>**Decisiones de Martin** (**resueltas el 15-nov**, [Ronda CZ](#cz-decisiones-15nov): lo marcado ✅ lo hizo CZ, lo demás quedó con su default o va a CF6; texto original: se deciden al
+cerrar el Bloque C, antes del push).
 
 | ID | Pregunta | Default aplicado | Recomendación |
 |---|---|---|---|
-| ZF1-1 · ZA-1 | ¿Quien creó el cargo puede deshacer su marca reactivando el turno, sin poder perdonar? | Sí (el error de dedo de Recepción) | Dejarla. Si no, se borra la primera condición de `mayWaive` (`lib/bookings-core.ts`) |
-| ZB-13 · AUS-U4-H3 · AUS-PORT-H4 · ZG-2 (1) | Inicio del portal con el cargo pendiente (hoy puede decir «al día») y nota «los plazos dependen de tu profesional» | No se muestra (+1 sentencia); Pagos sí lo muestra | **Aprobar el +1** (lectura `SUM(owed)` en `lib/portal-payments-internal.ts` + fila «Tenés un cargo de $X para pagar») |
-| ZA-5 · ZF1-10 | El copago cobrado a mano antes del turno no descuenta la multa (C-AUS2 = `OnlineCharge`) | Contrato literal | Sumar al `feePrompt` la línea «El copago ya está cobrado» (+0; `feePromptOf` tiene que recibir `paymentStatus`) |
-| ZA-3 · AUS-MP-H6 · D-AUS-18 | La seña reintegrada por el panel de MP deja el cargo «cubierto» y Caja más baja | El cargo no cambia; la campana dice cómo salir (perdonar y generar, ≤ 30 días) | Mantener |
+| ZF1-1 · ZA-1 | ¿Quien creó el cargo puede deshacer su marca reactivando el turno, sin poder perdonar? | Sí (el error de dedo de Recepción) | Dejarla. Si no, se borra la primera condición de `mayWaive` (`lib/bookings-core.ts`) · **15-nov:** se deja (recomendación aceptada) |
+| ZB-13 · AUS-U4-H3 · AUS-PORT-H4 · ZG-2 (1) | Inicio del portal con el cargo pendiente (hoy puede decir «al día») y nota «los plazos dependen de tu profesional» | No se muestra (+1 sentencia); Pagos sí lo muestra | **Aprobar el +1** (lectura `SUM(owed)` en `lib/portal-payments-internal.ts` + fila «Tenés un cargo de $X para pagar») · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (`[CZ-$9]`, `[CZ-$U1]`) |
+| ZA-5 · ZF1-10 | El copago cobrado a mano antes del turno no descuenta la multa (C-AUS2 = `OnlineCharge`) | Contrato literal | Sumar al `feePrompt` la línea «El copago ya está cobrado» (+0; `feePromptOf` tiene que recibir `paymentStatus`) · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (`[CZ-$1]`, `[CZ-BK1..4]`) |
+| ZA-3 · AUS-MP-H6 · D-AUS-18 | La seña reintegrada por el panel de MP deja el cargo «cubierto» y Caja más baja | El cargo no cambia; la campana dice cómo salir (perdonar y generar, ≤ 30 días) | Mantener · **15-nov:** se mantiene y ✅ [CZ](#ronda-cz) suma la línea fija en la sección del cargo (`[CZ-$U4]`) |
 | AUS-K-H1 · AUS-POL-H3 | ¿El motivo tiene que estar prendido en la versión del turno **y** en la de hoy? | En las dos (conservador) | Mantener; «solo `active` hoy» es 1 línea en `resolveAbsenceRule` |
 | AUS-4BK-H2 · AUS-BK-H7 | Desconfirmar la OS no revierte la diferencia D ni avisa | No revierte; reconfirmar recorta lo que excede (ZA-2) | Mantener; el aviso cuesta +1 en `toggleBilling` (11/12) |
-| AUS-CFG-H6 | ¿Quién edita plazos, seña y multa de otros? | `tenant.sensitive` (como `savePaymentPolicy`) | Mantener; `account.manage` es 1 línea por action |
+| AUS-CFG-H6 | ¿Quién edita plazos, seña y multa de otros? | `tenant.sensitive` (como `savePaymentPolicy`) | Mantener; `account.manage` es 1 línea por action · **15-nov:** sin cambio; CF6 arma el inventario de configuraciones |
 | AUS-PORT-H1 | Multa del portal con E13 (`late: "check"`): si avisó a tiempo por WhatsApp, «Cancelar igual» solo pierde la seña | Así | Mantener |
 | AUS-FEE-H4 | «Reenviar link» no exige `chargeViaMp` | No lo exige | Mantener |
 | AUS-MP-H3 | 2.º checkout del mismo link del cargo → reintegro automático (D-CF5-8) | Así (ZA lo confirmó) | Mantener; «nunca automático» = `!c.feeId` en `autoRefund` |
 | AUS-P-H3 · AUS-P-H4 · AUS-U4-H4 | Link de «Pagar» del portal de 24 h; `chargeViaMp` de la versión que generó el cargo; «Pagar» aunque el consultorio no cobre turnos online | Así | Mantener |
 | REP+S-H5 · REP+K-H4 · REP+K-H6 | Tardías por el día del turno; reprogramado tarde fuera de Reportes; (d) con el corte de 12 meses | Así | Mantener |
-| AUS-U3-H6 | Un profesional no puede apagar un plazo que hereda | Sin «Apagado» | Si se pide, un valor centinela en una migración nueva |
+| AUS-U3-H6 | Un profesional no puede apagar un plazo que hereda | Sin «Apagado» | Si se pide, un valor centinela en una migración nueva · **15-nov:** hereda del consultorio, como hoy |
 | AUS-ZF2-H2 · ZB-10 | El drawer oculta «Generar link de pago» del turno en todo Ausente con la sección del cargo | Oculto | Aceptar |
 | AUS-MAIL-H3 | Un solo concepto para ausencia y tardía («Cargo por ausencia del turno…») | Literal C-AUS8 | Mantener |
 | AUS-T-H1 · W2-REV-3 | Nombre del paciente en las campanas de los otros pagos y en la de «Cancelar igual» | Las del cargo van sin nombre; las demás, como antes | Mantener |
-| AUS-U3-H4 · REP+U-H4 | Historial de versiones de la multa en la UI; cargos por profesional en la tabla de (b) | No (Excel sí trae los cargos) | Después del Bloque C, si TMP lo pide |
-| H-1 · H-2 | M33b con `Booking_reject_import_undone` + índice y/o el guard del autor clínico | Fuera de M33 | H-1 sí (es la migración de BC1 diferida); H-2 según la decisión de BC2 (W0-REV-1) |
+| AUS-U3-H4 · REP+U-H4 | Historial de versiones de la multa en la UI; cargos por profesional en la tabla de (b) | No (Excel sí trae los cargos) | Después del Bloque C, si TMP lo pide · **15-nov:** se agrega en CF6 |
+| H-1 · H-2 | M33b con `Booking_reject_import_undone` + índice y/o el guard del autor clínico | Fuera de M33 | H-1 sí (es la migración de BC1 diferida); H-2 según la decisión de BC2 (W0-REV-1) · **15-nov:** ✅ las dos, en M33b ([CZ](#ronda-cz)) |
 
 <a id="bc3-hallazgos"></a>**Hallazgos** (🟢 cerrado · 🟡 aceptado o default · 🔵 decide Martin, arriba · 🔴 abierto · ⚪ info).
 
@@ -4273,7 +4273,7 @@ cerrar el Bloque C, antes del push.
 | AUS-MP-H2 · AUS-P-H1 · AUS-FEE-H9 | info | helpers | 🟢 W2 | `createFeeLinkInTx`, `markFeePaidOnlineInTx` y `waiveFeeRefundedInTx` borrados; `createFeeInTx` tira (no devuelve error) |
 | AUS-MP-H3 | info | 2.º checkout | 🔵 | Arriba |
 | AUS-MP-H4 · H5 | info | webhook | ⚪ | Un link anulado viejo salda el cargo PENDING; `fee-applied` bloquea a nivel turno |
-| AUS-MP-H6 · ZA-3 | baja | D-AUS-18 | 🟢 copy ZF1 · 🔵 | El aviso dice la salida manual (`[AUS-ZA3]`) |
+| AUS-MP-H6 · ZA-3 | baja | D-AUS-18 | 🟢 copy ZF1 · 🟢 [CZ](#ronda-cz) | El aviso dice la salida manual (`[AUS-ZA3]`) |
 | AUS-P-H2 | baja | `templates-bookings.ts` | 🟢 INT-W2 | `policyLines` y `penaltyLines` |
 | AUS-P-H3 · H4 | info | portal | 🔵 | Arriba |
 | AUS-P-H5 | baja | Pagos del portal | 🟢 W3 | «Te falta pagar» suma los cargos (`dueWithFees`); el inicio → ZB-13 |
@@ -4288,7 +4288,7 @@ cerrar el Bloque C, antes del push.
 | AUS-PORT-H1 | info | E13 | 🔵 | Arriba |
 | AUS-PORT-H2 | info | bloqueos | 🟢 ZA | Con pérdida, los de C-PP-M2 salvo `mp-off`/`account-inactive` → `contact` |
 | AUS-PORT-H3 · ZF1-6 | info | «¿hay cobro?» en SQL | 🟡 | No hay fragmento que compartir; la paridad la fijan `aus-port` y `pp-portal-identity` |
-| AUS-PORT-H4 | info | home del portal | 🔵 | Con ZB-13 |
+| AUS-PORT-H4 | info | home del portal | 🟢 [CZ](#ronda-cz) | Con ZB-13 |
 | AUS-PORT-H5 | baja | DTO | 🟢 INT-W3 | `policyNotice` obligatorio |
 | AUS-PORT-H7 · ZF1-8 | baja | `notify` | 🔴 limpieza | Acotar a `plan-booking` junto con los fixtures de PP y las ramas `rescheduled-late` |
 | AUS-PORT-H8 · H9 | info | sentencias, error | ⚪ | +1/+2 solo si es tarde; un error al crear el cargo revierte la cancelación |
@@ -4321,7 +4321,7 @@ cerrar el Bloque C, antes del push.
 | AUS-U2-H2 · H3 · W3-REV-12 | media | chip en cards y «Flujo» | 🟢 INT-W3 | — |
 | AUS-U2-H4 · H5 | baja | chip y modal | 🟡 | Se pide de nuevo con cada lista (coalescido); cobra de a uno |
 | AUS-U2-H6 · AUS-U4 (proceso) · W3-REV-17 · INT-W3-H3 | info | tests primero | ⚪ | U2, U4, 4BU e INT-W3 escribieron los tests después del código |
-| AUS-U4-H3 | info | Pagos del portal | 🟢 · 🔵 | Pagos ✅; el inicio → ZB-13 |
+| AUS-U4-H3 | info | Pagos del portal | 🟢 · 🟢 [CZ](#ronda-cz) | Pagos ✅; el inicio → ZB-13 |
 | AUS-U4-H4 | info | «Pagar» sin `onlineOpen` | 🔵 | Arriba |
 | AUS-U4-H5 | baja | tres UIs de cobro del cargo | 🟡 | Las tres llaman a la misma action con el mismo CAS |
 | AUS-U4-H6 · H7 | info | Facturación | ⚪ | Actions por `import()`; «Desconfirmar» pregunta si había monto |
@@ -4342,26 +4342,26 @@ cerrar el Bloque C, antes del push.
 | ZA-1 | media | reactivar | 🟢 ZF1 · 🔵 | Perdonaba sin el permiso de perdonar: exige `canDecideFee` o ser el creador (`[AUS-ZA1]`, `[AUS-ZA1b]`), `reactivateForbidden` |
 | ZA-2 | media | 4B | 🟢 ZF1 + ZF2 | Desconfirmar + reconfirmar por el total cobraba la diferencia dos veces: recorte `insurerPendingDifferenceTrim` (`[AUS-ZA2]`, `[AUS-ZA2b]`) y la línea en el modal |
 | ZA-4 · ZB-7 | baja | `/pagar/<token>` | 🟢 ZF1 | Sin «A nombre de <profesional>» en el link de un cargo (`[AUS-ZA5]`) |
-| ZA-5 | info | copago a mano previo | 🔵 | Arriba |
+| ZA-5 | info | copago a mano previo | 🟢 [CZ](#ronda-cz) | Arriba |
 | ZA-8 | info | abiertas de W2/W3 | 🟢 ZA | Confirmadas con su default |
 | ZB-1 | alta | Configuración › «Portal del paciente» | 🟢 ZF1 | Describía la regla vieja de la tardía |
 | ZB-2 | alta | aviso de la política | 🟢 ZF1 | «Ese cargo incluye la seña: no se suman» |
 | ZB-3 | media-alta | turnero | 🟢 ZF1 | No promete la seña en un servicio sin pago online (más angosto que lo propuesto, ZF1-3) |
-| ZB-4 · ZB-22 | media | después de «Cancelar igual» | 🟢 ZF1 + ZF2 · 🔴 duradero | Lo dice y lleva a Pagos; al recargar se pierde (AUS-ZF2-H1, ZG-2 (2): cargo vivo en `PortalBookingDetailDTO`) |
+| ZB-4 · ZB-22 | media | después de «Cancelar igual» | 🟢 ZF1 + ZF2 · 🟢 duradero en [CZ](#ronda-cz) | Lo dice y lleva a Pagos; al recargar se pierde (AUS-ZF2-H1, ZG-2 (2): cargo vivo en `PortalBookingDetailDTO`) |
 | ZB-6 | media | Facturación | 🟢 ZF2 | Sin «Imputar o reintegrar» sobre una seña retenida; sin «Por cobrar» del copago en un cancelado o ausente |
 | ZB-8 | media | «Cobrar» con dos sentidos | 🟢 ZF1 + ZF2 | Línea «Queda como deuda…»; botón «Registrar cobro» |
 | ZB-9 · ZB-19 | media/baja | sección del cargo | 🟢 ZF2 | «Sin cargo. Podés generar uno…»; «Perdonar» sin jerga |
 | ZB-10 | media | link del turno | 🟢 ZF2 · 🔵 | Oculto en un Ausente con la sección (AUS-ZF2-H2) |
 | ZB-11 | media | total de la pérdida | 🟢 ZF1 | «En total, $X» |
 | ZB-12 · ZB-14 | media/baja | Pagos del portal, Cobros | 🟢 ZF1 + ZF2 | Subtítulo con solo cargos; «Cargo del turno» en Cobros; el título de la fila es el turno |
-| ZB-13 | media | Inicio del portal | 🔵 | Arriba |
+| ZB-13 | media | Inicio del portal | 🟢 [CZ](#ronda-cz) | Arriba |
 | ZB-15 · 16 · 17 · 18 · 20 · 21 · 23 | baja | Reportes, Configuración, sección, Recepción, /sala, 4B | 🟢 ZF2 | Hints, radios a 390, aviso de MP único, densidad y color, «· Debe $X» plegado, chip de 44 px, «Esperado $X» |
-| ZB-24 | info | pendientes | 🟡 · 🔴 | Aceptados: AUS-K-H4, AUS-U1-H2, AUS-UP-H3, AUS-U3-H3, INT-W3-H5. Abierto: **WhatsApp crudo** («+5491122223333») → ZG-2 (3). Fuera de BC3: el encabezado de /sala a 1440 superpone «Recepción» y la fecha |
+| ZB-24 | info | pendientes | 🟡 · 🟢 WhatsApp en [CZ](#ronda-cz) | Aceptados: AUS-K-H4, AUS-U1-H2, AUS-UP-H3, AUS-U3-H3, INT-W3-H5. Abierto: **WhatsApp crudo** («+5491122223333») → ZG-2 (3). Fuera de BC3: el encabezado de /sala a 1440 superpone «Recepción» y la fecha |
 | ZF1-2 · 3 · 4 · 11 | info | fixes | 🟢 · ⚪ | ZA-2 solo achica; ZB-3 más angosto; ZB-8 sin prometer mail; tests de copy tocados |
-| ZF1-5 | info | ZB-13 | 🔵 | +1 sentencia |
+| ZF1-5 | info | ZB-13 | 🟢 [CZ](#ronda-cz) | +1 sentencia |
 | AUS-ZF2-H3 · H5 | info | — | ⚪ | Radios con `center`; `MoneyInput` ya formatea al salir |
 | ZG-1 | media (test viejo) | `tests/e2e/cf2-mi-agenda.spec.ts:81` | 🟢 ZG | Fijaba el orden de «Mi agenda» sin la sección `cancelaciones` |
-| ZG-2 | info | 4 de lib | 🔵 · 🔴 | (1) Inicio del portal → Martin; (2) ZB-4 duradero; (3) WhatsApp crudo (no hay formateador de E.164 de AR); (4) contador del chip «Por cobrar» de la lista de /sala (`lib/reception-desk-state.ts`). Ninguno es de plata ni de seguridad: a un fixer de lib antes del push o a BC4 |
+| ZG-2 | info | 4 de lib | 🟢 [CZ](#ronda-cz) (las 4) | (1) Inicio del portal → Martin; (2) ZB-4 duradero; (3) WhatsApp crudo (no hay formateador de E.164 de AR); (4) contador del chip «Por cobrar» de la lista de /sala (`lib/reception-desk-state.ts`). Ninguno es de plata ni de seguridad: a un fixer de lib antes del push o a BC4 |
 | ZG-3 | info | `eslint .` | 🔴 limpieza | 9 errores viejos fuera de BC3; el gate es `npm run lint` (0) |
 | (git) | baja | raíz del repo | 🟢 | La captura sin trackear ya no está (verificado al cierre de BC4) |
 
@@ -4498,26 +4498,26 @@ ni `.docs` (`node_modules` con `cp -cR`), con los locks.
 | D-ARC-24 | Logos, firma y foto como hoy | §H-9 |
 | D-ARC-25 | `PatientShare` y su código muerto fuera de BC4 | §H-6 |
 
-<a id="bc4-decisiones"></a>**Decisiones de Martin pendientes.** Todas tienen el default seguro aplicado; se deciden con el
-push del Bloque C.
+<a id="bc4-decisiones"></a>**Decisiones de Martin** (**resueltas el 15-nov**, [Ronda CZ](#cz-decisiones-15nov): lo marcado ✅ lo hizo CZ, lo demás quedó con su default o va a CF6; texto original: se deciden con el
+push del Bloque C).
 
 | ID | Pregunta | Default aplicado | Recomendación |
 |---|---|---|---|
-| W3-REV-7 · ZA-7 · ZF1-H1 · ARC-U-CONF-H1 · ARC-SVC-H1 · ARC-AG-H2 · ARC-K-H7 · INT-W2-H2 | ¿Soporte archiva y restaura? Hoy: solo lectura en Archivados, sin archivar servicios, obras sociales ni excepciones (cambia C-BO4), pero **sí** archiva miembros (y su [Deshacer] rebota) | Como está | Coherente: sacar `#archiveMember` de `SUPPORT_WRITABLE_ACTIONS` (soporte en solo lectura para todo lo archivable). Si se quiere C-BO4 completo, envolver los 3 `archive*` y abrir `restoreArchived` para esos tipos |
-| ARC-U-PORT-H3 | `/privacidad#eliminar-cuenta` cambió de texto (baja inmediata, archivada, recuperación por soporte) sin subir `LEGAL_VERSION` | Sin subir | No subirla: no cambia qué datos se tratan ni para qué. Es la URL cargada en Meta |
-| ZA-6 · ARC-FILE-H5 | La lista «Archivos» de Archivados muestra nombre del archivo + paciente al autor o custodio aunque haya perdido el acceso `full` al paciente (restaurar y bajar sí lo exigen) | Como está (no se reprodujo; filtrar rompe el presupuesto de C-ARC1) | Dejarlo; si molesta, +1 sentencia con `patientAccessFor` sobre las 50 filas |
-| ZA-8 | La búsqueda de huecos acepta un servicio archivado (solo lectura; el alta lo rechaza) | Como está (reprogramar un turno con servicio archivado la usa) | Dejarlo |
-| ARC-BK-H3 · W2-REV-10 · ARC-U-AG-H3/H4 · ARC-CAT-H3 | Gate de archivar turnos = C-ARC2: la Secretaria archiva; un profesional ya no archiva turnos de colegas; plantilla exige `plans.manage` | Contrato literal | Mantener (archivar = ver y restaurar, y el [Deshacer] siempre anda) |
-| ARC-BK-H5 | Archivar un turno futuro vivo ¿le avisa al paciente? | **Sí, igual que cancelar** (verificado 14-nov: `lib/archived/booking.ts` arma el ref con `notify: "cancelled"` y `patientChangeCandidates` lo toma; el texto original de esta fila decía lo contrario y estaba mal) | Mantener: coincide con el confirm («con los mismos avisos que al cancelarlo») y con el mensaje a TMP del RUNBOOK |
+| W3-REV-7 · ZA-7 · ZF1-H1 · ARC-U-CONF-H1 · ARC-SVC-H1 · ARC-AG-H2 · ARC-K-H7 · INT-W2-H2 | ¿Soporte archiva y restaura? Hoy: solo lectura en Archivados, sin archivar servicios, obras sociales ni excepciones (cambia C-BO4), pero **sí** archiva miembros (y su [Deshacer] rebota) | Como está | Coherente: sacar `#archiveMember` de `SUPPORT_WRITABLE_ACTIONS` (soporte en solo lectura para todo lo archivable). Si se quiere C-BO4 completo, envolver los 3 `archive*` y abrir `restoreArchived` para esos tipos · **15-nov:** ✅ soporte ya no archiva miembros ([CZ](#ronda-cz), `[CZ-SEC1]`); la allowlist de configuración de BO2 queda (CZ-SEC-H1) |
+| ARC-U-PORT-H3 | `/privacidad#eliminar-cuenta` cambió de texto (baja inmediata, archivada, recuperación por soporte) sin subir `LEGAL_VERSION` | Sin subir | No subirla: no cambia qué datos se tratan ni para qué. Es la URL cargada en Meta · **15-nov:** no se sube (decisión 14); los datos de la cuenta del paciente, con el abogado (CF6) |
+| ZA-6 · ARC-FILE-H5 | La lista «Archivos» de Archivados muestra nombre del archivo + paciente al autor o custodio aunque haya perdido el acceso `full` al paciente (restaurar y bajar sí lo exigen) | Como está (no se reprodujo; filtrar rompe el presupuesto de C-ARC1) | Dejarlo; si molesta, +1 sentencia con `patientAccessFor` sobre las 50 filas · **15-nov:** como está (recomendación aceptada) |
+| ZA-8 | La búsqueda de huecos acepta un servicio archivado (solo lectura; el alta lo rechaza) | Como está (reprogramar un turno con servicio archivado la usa) | Dejarlo · **15-nov:** ✅ solo para reprogramar ([CZ](#ronda-cz), `[CZ-BK5..8]`) |
+| ARC-BK-H3 · W2-REV-10 · ARC-U-AG-H3/H4 · ARC-CAT-H3 | Gate de archivar turnos = C-ARC2: la Secretaria archiva; un profesional ya no archiva turnos de colegas; plantilla exige `plans.manage` | Contrato literal | Mantener (archivar = ver y restaurar, y el [Deshacer] siempre anda) · **15-nov:** se mantiene (decisión 12; va al mensaje a TMP) |
+| ARC-BK-H5 | Archivar un turno futuro vivo ¿le avisa al paciente? | **Sí, igual que cancelar** (verificado 14-nov: `lib/archived/booking.ts` arma el ref con `notify: "cancelled"` y `patientChangeCandidates` lo toma; el texto original de esta fila decía lo contrario y estaba mal) | Mantener: coincide con el confirm («con los mismos avisos que al cancelarlo») y con el mensaje a TMP del RUNBOOK · **15-nov:** se mantiene: push con VAPID o mail (decisión 13) |
 | ARC-SES-H4 | «Volver a compartir» no exige ser el autor del compartido revocado (sí el gate de compartir y ver la HC) | Así | Mantener |
 | ARC-PORT-H3 | Restaurar la cuenta re-vincula también fichas con rastro viejo de la misma cuenta | Literal de C-ARC8 | Mantener |
-| ARC-U-PORT-H4 | Plataforma no puede **archivar** una cuenta (`archivedReason='platform'` sin escritor): quien pide la baja por el formulario solo queda deshabilitado | Así | Después del push: `archivePortalAccount` de Plataforma que reuse `archivePatientAccount` |
-| ARC-TEAM-H7 · ARC-U-PLAT-H3 | Plataforma no tiene «Restaurar miembro» | Vuelve si el consultorio lo restaura o si se lo reinvita | Mantener |
+| ARC-U-PORT-H4 | Plataforma no puede **archivar** una cuenta (`archivedReason='platform'` sin escritor): quien pide la baja por el formulario solo queda deshabilitado | Así | Después del push: `archivePortalAccount` de Plataforma que reuse `archivePatientAccount` · **15-nov:** CF6 (ítem 3) |
+| ARC-TEAM-H7 · ARC-U-PLAT-H3 | Plataforma no tiene «Restaurar miembro» | Vuelve si el consultorio lo restaura o si se lo reinvita | Mantener · **15-nov:** CF6, si el email no se usó |
 | ARC-FILE-H3 | `Patient.portalUnlinkedUserId` entra en el export completo | Adentro (id opaco de la cuenta que estaba vinculada) | Mantener |
-| ARC-FILE-H2 | El audit de **descarga** de un archivo lleva el nombre (previo a BC4, §5.9) | Como está | Sacarlo (`{ patientId }`) en una tanda chica; revisar `activity-view.tsx` |
-| ARC-K-H3 | Ejercicios propios archivados: los ve y restaura cualquier profesional con el módulo (el gate no mira autor) | Fiel a hoy | Mantener |
+| ARC-FILE-H2 | El audit de **descarga** de un archivo lleva el nombre (previo a BC4, §5.9) | Como está | Sacarlo (`{ patientId }`) en una tanda chica; revisar `activity-view.tsx` · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (`[CZ-SEC2]`) |
+| ARC-K-H3 | Ejercicios propios archivados: los ve y restaura cualquier profesional con el módulo (el gate no mira autor) | Fiel a hoy | Mantener · **15-nov:** solo el autor: CF6, con el modelo de ejercicios |
 | W1-REV-3 | Plataforma cuenta turnos archivados en «últimos 30 días / próximos» | Métrica de uso | Mantener |
-| H-2 · H-3 · H-6 | Trigger de DELETE de archivos, supresión por Ley 25.326, *contract* de `PatientShare` | Arriba (§H) | H-2 en la migración siguiente al deploy; H-3 con el abogado; H-6 antes del push |
+| H-2 · H-3 · H-6 | Trigger de DELETE de archivos, supresión por Ley 25.326, *contract* de `PatientShare` | Arriba (§H) | H-2 en la migración siguiente al deploy; H-3 con el abogado; H-6 antes del push · **15-nov:** H-2 en CF6 (ítem 6); H-3: se borra solo a pedido expreso del paciente (regla en el §9, función en CF6); H-6 ✅ [CZ](#ronda-cz) |
 
 <a id="bc4-hallazgos"></a>**Hallazgos** (🟢 cerrado · 🟡 aceptado o default · 🔵 decide Martin, arriba · 🔴 abierto · ⚪ info).
 
@@ -4544,11 +4544,11 @@ push del Bloque C.
 | ARC-VIS-H4 | baja | textos de D-REP-3 | 🟢 INT-W1 · DOC | Comentarios de Reportes y ARCHITECTURE |
 | ARC-K-H1 | baja | copy del confirm | 🟢 ZB | «Se mueve a Archivados, en Configuración. Lo podés restaurar.» (sin «→», ratchet en 0) |
 | ARC-K-H2 | info | excepciones | 🟡 | Gate real `schedule.configure` (C-ARC2 decía `tenant.admin`); hoy vienen juntas |
-| ARC-K-H3 | info | ejercicios propios | 🔵 | Arriba |
+| ARC-K-H3 | info | ejercicios propios | ⏸ CF6 | Arriba |
 | ARC-K-H4 | info | Facturación | 🟡 | No ve la pestaña |
 | ARC-K-H5 | info | C-ARC1 | 🟢 DOC | `tenantId`/`actorId` y claves de ids en el payload (ADR-050) |
 | ARC-K-H6 · W1-REV-4 | info | choques sin target | 🟢 | Decide por el tipo; un único ajeno a C-ARC5 se re-tira (nunca se disfraza) |
-| ARC-K-H7 | info | soporte | 🔵 | Arriba |
+| ARC-K-H7 | info | soporte | 🟢 [CZ](#ronda-cz) | Arriba |
 | ARC-T-H3 · ZG-1 | baja | `[PP-ACC7]` | 🟢 INT-W2 · ZG | Reescrito para la baja inmediata; ZG le puso `status: "archived"` |
 | ARC-T-H4 · ARC-SES-H2 | baja | `hardDeleteGlobalExercise` | 🟢 INT-W2 | Export, botón y tests fuera |
 | ARC-T-H5 | baja | `lib/patient-import/copy.ts` | 🟢 INT-W2 | Copy del DNI de C-IMP1 |
@@ -4556,72 +4556,72 @@ push del Bloque C.
 | ARC-T-H7 | info | `[ARC-SES1]` | 🟢 ARC-SES | El autor podía borrar un ejercicio con nota |
 | W1-REV-1 | media | guard C-ARC6 | 🟢 W1-REV | Detecta borrados anidados y `DELETE FROM ${…}` / `TRUNCATE` (`[ARC-G6]`, `[ARC-G3]`) |
 | W1-REV-2 | info | guard C-ARC6 | 🟡 | Residual: delegado en variable o `tx[model]` (hoy 0, documentado en el test) |
-| W1-REV-3 | info | métricas de Plataforma | 🔵 | Arriba |
+| W1-REV-3 | info | métricas de Plataforma | 🟡 se mantiene | Arriba |
 | INT-W1-H1 | media (gate) | `server-surface-guard` | 🟢 W3 | Actions sin llamador en el ALLOWLIST temporal; al cierre, ninguna |
 | INT-W1-H2 | info | `archiveAccessFor` | ⚪ | Es `async` (0 sentencias) |
 | INT-W1-H3 | info | vitest | ⚪ | `--maxWorkers=4 --minWorkers=1` para correr la unit con menos RAM |
 | ARC-SES-H1 | baja | `[HCR-R38]` | 🟢 INT-W2 | Al contrato de §A-1 |
 | ARC-SES-H3 | info | «registro» | 🟢 ZA-1 | Nota `""` no cuenta; desde ZA-1, una de solo espacios sí cuenta (más seguro) |
-| ARC-SES-H4 | info | volver a compartir | 🔵 | Arriba |
+| ARC-SES-H4 | info | volver a compartir | 🟡 se mantiene | Arriba |
 | ARC-SES-H5 | info | zod | 🟡 | Reusa `RevokeExerciseShareInput` |
 | ARC-FILE-H1 · ARC-BK-H2 · ARC-AG-H5 · W2-REV-1 · INT-W2-H5 | alta | ciclo núcleo ↔ áreas | 🟢 W2-REV · INT-W2 | `AREAS` quedaba en `undefined` y la unit se colgaba: áreas por `import()` en `archiveAreaFor` |
-| ARC-FILE-H2 | media | audit de descarga | 🔵 | Arriba (previo a BC4) |
-| ARC-FILE-H3 | info | export | 🔵 | Arriba |
+| ARC-FILE-H2 | media | audit de descarga | 🟢 [CZ](#ronda-cz) | Arriba (previo a BC4) |
+| ARC-FILE-H3 | info | export | 🟡 se mantiene | Arriba |
 | ARC-FILE-H4 | baja | `authz-matrix` | 🟢 INT-W2 | El «no tocado» mira `archivedAt: null` |
-| ARC-FILE-H5 · ZA-6 | baja | lista de Archivos | 🔵 | Arriba |
+| ARC-FILE-H5 · ZA-6 | baja | lista de Archivos | 🟡 se mantiene | Arriba |
 | ARC-AG-H1 | info | `[ARC-AG8]` | 🟢 | La Secretaria sí gestiona bloqueos; otro profesional y Facturación como «sin permiso» |
-| ARC-AG-H2 | info | soporte | 🔵 | Arriba |
+| ARC-AG-H2 | info | soporte | 🟢 [CZ](#ronda-cz) | Arriba |
 | ARC-AG-H3 | info | restaurar con reservas pagándose | 🟡 | Rechaza con conteo (nada se anula sin verlo) |
 | ARC-AG-H4 · W2-REV-2 | media | `slotBlockedInTx` | 🟢 W2-REV | El respaldo del webhook ignoraba que la excepción estaba archivada |
 | ARC-AG-H6 · H7 | info | bloqueos | 🟡 | «Grupo» = la quita; los que quitó `archiveRoom` rebotan mientras la sala esté archivada |
 | ARC-TEAM-H1 | info | `[ARC-TEAM5]` | 🟢 | Fixture con `maxUsersOverride` en Libre |
-| ARC-TEAM-H2 · INT-W2-H2 | info | soporte | 🟢 INT-W2 · 🔵 | `#archiveMember` en la lista; el resto, arriba |
+| ARC-TEAM-H2 · INT-W2-H2 | info | soporte | 🟢 INT-W2 · 🟢 [CZ](#ronda-cz) | `#archiveMember` en la lista; el resto, arriba |
 | ARC-TEAM-H3 | info | guardas | 🟡 | El Titular nunca se archiva |
 | ARC-TEAM-H4 | info | invitaciones | 🟡 | Archivar y restaurar anulan las pendientes a ese email (+1 sentencia) |
 | ARC-TEAM-H5 · H6 · W2-REV-9 | media | `/pacientes`, `lib/session.ts` | 🟢 INT-W2 | El archivado sale `removed`; el LEFT JOIN de membresías filtra archivadas (INT-W2-H4: sin consultorios = como antes) |
-| ARC-TEAM-H7 | info | Plataforma | 🔵 | Arriba |
+| ARC-TEAM-H7 | info | Plataforma | ⏸ CF6 | Arriba |
 | ARC-TEAM-H8 | info | `[ARC-TEAM10]` | 🟢 | Lo implementó ARC-PORT; `[ARC-TEAM10b]` |
 | ARC-TEAM-H9 | baja | «Archivado por» | 🟡 | Muestra el nombre del superadmin cuando archiva Plataforma |
 | ARC-TEAM-H10 | baja | comentarios | 🔴 limpieza | Quedan 2 «`removeMember` borra la membresía»: `lib/bookings.ts:752` y `lib/availability-loader.ts:333` (solo comentario) |
 | ARC-PORT-H1 | info | tipos cerrados | 🟢 INT-W2 | `UserSecurityEventKind` y `EmailKind` sin casts |
 | ARC-PORT-H2 | baja | tipo de la baja | 🟢 ZF1 | `{ status: "archived" }` |
-| ARC-PORT-H3 | info | re-vincular | 🔵 | Arriba |
+| ARC-PORT-H3 | info | re-vincular | 🟡 se mantiene | Arriba |
 | ARC-PORT-H4 | info | cuenta deshabilitada | 🟡 | Archivar se rechaza (no limpiar un deshabilitado ajeno) |
 | ARC-PORT-H5 | info | `portal-auth-internal` | ⚪ | Sin cambios: archivada ⇒ deshabilitada |
 | ARC-PORT-H6 · ZA-5 | media (sesiones) | revocación | 🟢 ZF1 | Revoca global por la API admin sin tocar cookies (`AuthAdminPort.signOut`, `[ARC-PORT8b]`) |
 | ARC-PORT-H7 | info | tests viejos | 🟢 INT-W2 | — |
 | ARC-CAT-H1 · W2-REV-5 | media | choque de TenantDiagnosis con el owner | 🟢 W2-REV | El target de expresión daba 500 solo en `:owner` (= prod) |
 | ARC-CAT-H2 · W2-REV-3 | media | mover/re-planificar | 🟢 W2-REV | `existingServiceId` |
-| ARC-CAT-H3 | info | gate de plantilla | 🔵 | Arriba |
+| ARC-CAT-H3 | info | gate de plantilla | 🟢 se mantiene | Arriba |
 | ARC-CAT-H4 | info | audit | 🟢 DOC | Sin `byAdmin` |
 | ARC-CAT-H5 | info | copy | 🟡 | «Plantilla inválida.» en `createPlan` |
 | ARC-CAT-H6 | info | `[ARC-CAT9]` | 🟢 | ID nuevo |
 | W2-REV-4 | baja | `findConditionInTx` | 🟢 W2-REV | Sin condiciones archivadas |
-| ARC-SVC-H1 | info | soporte | 🔵 | Arriba |
-| ARC-SVC-H2 · ZA-8 | info | loader por id | 🟡 · 🔵 | Trae el archivado pedido por id (mover no se rompe); toda alta rechaza por su cuenta |
+| ARC-SVC-H1 | info | soporte | 🟢 [CZ](#ronda-cz) | Arriba |
+| ARC-SVC-H2 · ZA-8 | info | loader por id | 🟡 · 🟢 [CZ](#ronda-cz) | Trae el archivado pedido por id (mover no se rompe); toda alta rechaza por su cuenta |
 | ARC-SVC-H3 · H4 · W2-REV-6 | media | pickers | 🟢 W3 | Planes, plantillas y «Nuevo turno» no ofrecen archivados salvo el ya elegido |
 | ARC-SVC-H5 · H6 · H8 · H9 | info | OS e import | 🟡 | El import crea una viva homónima; el id de la archivada va en `fieldErrors`; editar un archivado se rechaza; restaurar la OS la habilita a todos |
 | ARC-SVC-H7 | info | tope de servicios propios | 🟢 INT-W2 | Cuenta solo vivos; copy sin «Borrá» |
 | ARC-BK-H1 | baja | carrera inversa de guardas | 🟡 | Si archivar llega primero, una evolución o cobro puede quedar en un turno archivado (no se pierde nada) |
-| ARC-BK-H3 | info | gate | 🔵 | Arriba |
+| ARC-BK-H3 | info | gate | 🟢 se mantiene | Arriba |
 | ARC-BK-H4 | baja | `Payment` UNPAID/FAILED | 🟡 | Queda colgado del archivado (no es plata) |
-| ARC-BK-H5 | info | aviso al paciente | 🔵 | Arriba |
+| ARC-BK-H5 | info | aviso al paciente | 🟢 se mantiene (push con VAPID o mail) | Arriba |
 | ARC-BK-H6 | info | `.ics` del paciente | 🟡 | «Este turno fue cancelado.» |
 | ARC-BK-H8 | info | `[ARC-BK-VIS3]` | 🟢 | Acepta «Bitmap Index Scan» |
 | W2-REV-7 · W2-REV-8 | baja | copago sin servicio, onboarding | 🟢 INT-W2 | Sin archivados |
-| INT-W2-H1 | baja (copy falso) | `lib/patient-import/copy.ts:282` | 🔴 | `IMPORT_UNDO_COPY.dniBlocksManual` dice que un «Import deshecho» sigue ocupando su DNI: falso desde M35. Texto propuesto (ZB de W2): «Un paciente con «Import deshecho» queda en Archivados: para recuperarlo, restauralo desde ahí (si lo cargás a mano, se crea otro).». A un fixer de lib antes del push |
+| INT-W2-H1 | baja (copy falso) | `lib/patient-import/copy.ts:282` | 🟢 BC4 Z (`85c1088`) | `IMPORT_UNDO_COPY.dniBlocksManual` dice que un «Import deshecho» sigue ocupando su DNI: falso desde M35. Texto propuesto (ZB de W2): «Un paciente con «Import deshecho» queda en Archivados: para recuperarlo, restauralo desde ahí (si lo cargás a mano, se crea otro).». A un fixer de lib antes del push |
 | INT-W2-H3 · H7 | baja | tests viejos | 🟢 INT-W2 | `membership.archive`; `[EV1-E2]` con la fila archivada |
 | INT-W2-H4 | info | sesión | ⚪ | Única membresía archivada = «sin consultorios», como antes |
 | INT-W2-H6 | baja | acople | 🔴 limpieza | Sellos y audit en un módulo sin sesión (`lib/archive-stamp-internal.ts`); opcional, sin bug |
 | INT-W2-H8 · INT-W3-H6 (b) | info | `[PP-MIG2-6]`, `[PP-MTX1]` | ⚪ ZG | No se reprodujeron en 5 corridas completas |
 | ARC-U-PLAT-H1 · W3-REV-3 | media | detalle de Plataforma | 🟢 INT-W3 | «Restaurar cuenta» cableado |
 | ARC-U-PLAT-H2 | info | Plataforma | 🟡 | «Cuenta archivada» reemplaza Deshabilitar/Habilitar |
-| ARC-U-PLAT-H3 | info | — | 🔵 | Con ARC-TEAM-H7 |
+| ARC-U-PLAT-H3 | info | — | ⏸ CF6 | Con ARC-TEAM-H7 |
 | ARC-U-PLAT-H4 | info | guard compartido | 🟢 INT-W3 | — |
 | ARC-U-PORT-H1 | info | archivo nuevo | 🟢 | `archived-addresses.tsx` |
 | ARC-U-PORT-H2 · ARC-E2E-H1 | media | «Dar de baja mi cuenta» | 🟢 ZF1 + ZF2 | Sin `revalidatePath` ni cookies en la action; «Ir al inicio» cierra la sesión por POST (`[ARC-E2E6b]`) |
-| ARC-U-PORT-H3 | info | `LEGAL_VERSION` | 🔵 | Arriba |
-| ARC-U-PORT-H4 | info | Plataforma | 🔵 | Arriba |
+| ARC-U-PORT-H3 | info | `LEGAL_VERSION` | 🟢 no se sube | Arriba |
+| ARC-U-PORT-H4 | info | Plataforma | ⏸ CF6 | Arriba |
 | ARC-U-PORT-H5 | info | brief | ⚪ | Manda C-ARC8 |
 | ARC-U-PORT-H6 | info | domicilio restaurado | 🟡 | No propaga a los consultorios (opt-in, D-PP-12/13) |
 | ARC-U-PORT-H7 · ARC-U-AG-H5 | info | bundle | 🟢 ARC-PERF | Medido |
@@ -4632,19 +4632,19 @@ push del Bloque C.
 | ARC-U-CFG-H6 | info | soporte y modo lectura | 🟡 | Lista sin [Restaurar] con la línea que lo explica |
 | ARC-U-AG-H1 · W3-REV-8 · ARC-E2E-H4 | info | IDs de test | 🟢 DOC | Prefijos en `CLAUDE.md` y TESTING |
 | ARC-U-AG-H2 | info | `updatedAt` tras [Deshacer] | 🟡 | El perfil recarga la lista (`onBookingsStale`) |
-| ARC-U-AG-H3 · H4 | info | gate de la UI | 🔵 | Con ARC-BK-H3 |
+| ARC-U-AG-H3 · H4 | info | gate de la UI | 🟢 se mantiene | Con ARC-BK-H3 |
 | ARC-U-PAT-H1 | media | `ExerciseSequencer` | 🟢 ZF2 | Pinta el ejercicio fresco (`sx={cur}`) |
 | ARC-U-PAT-H2 | baja | nota oculta | 🟡 | El server rechaza y el optimista vuelve; opcional `hasRecord` en el DTO |
 | ARC-U-PAT-H3 | baja | «Archivados (n)» | 🟡 ZB | Número solo abierto |
 | ARC-U-PAT-H4 | baja | copy | 🟢 INT-W3 | `fileWarning` |
 | ARC-U-PAT-D1 · ARC-U-CONF-D1 | info | decisiones de sesión | ⚪ | Pie de Archivos, «Volver a compartir», [Deshacer] por panel, confirms neutros |
-| ARC-U-CONF-H1 | info | soporte | 🔵 | Arriba |
+| ARC-U-CONF-H1 | info | soporte | 🟢 [CZ](#ronda-cz) | Arriba |
 | ARC-U-CONF-H2 · H3 · H4 | baja | stale, «Archivando…», `[HD-1]` | 🟢 INT-W3 · W3-REV | — |
 | W3-REV-1 · INT-W3-H1 | alta / media | zod en `/onboarding` y 9 componentes | 🟢 W3-REV · INT-W3 | `ARCHIVE_COPY` en `lib/archive-copy.ts` sin imports (`[ARC-INT3-1]`) |
 | W3-REV-4 · ZB-1 | alta (UX) | archivar un turno vivo | 🟢 ZF2 | El confirm dice que se cancela con avisos y que vuelve cancelado; sin [Deshacer] si no estaba cancelado (ZF2-D1: también Atendido/Ausente) |
 | W3-REV-5 | baja | «Archivar servicio» | 🟢 ZF2 | «Revisando…» mientras cuenta turnos futuros |
 | W3-REV-6 | baja | «×» del onboarding | 🟡 ZB | Queda (nombre accesible «Archivar…») |
-| W3-REV-7 | info | soporte | 🔵 | Arriba |
+| W3-REV-7 | info | soporte | 🟢 [CZ](#ronda-cz) | Arriba |
 | INT-W3-H3 | baja | historial del paciente | 🟢 ZB | Rótulos de archivar, restaurar y re-vincular |
 | INT-W3-H4 · ZF2-H2 | baja | copy viejo | 🟢 ZF2 · ZG | Borrados los sin uso; `deleteWithOnlineCharge` y `hasFeeDelete` → «…cancelalo en vez de archivarlo.» |
 | INT-W3-H5 · ZB-10 | baja | Plataforma › cuenta archivada | 🟢 ZF2 · ZF1 | Sin la línea roja, sin salidas muertas, [Restaurar cuenta] primero, plural, `accountRestoreFirst` |
@@ -4659,8 +4659,8 @@ push del Bloque C.
 | ZA-2 | media (plata) | `confirmInsurerPaidInTx` | 🟢 ZF1 | Estampaba el pago de la OS en un turno archivado (`[ARC-ZA2]`) |
 | ZA-3 | baja-media | `resolveInsurerName` | 🟢 ZF1 | Vinculaba una OS archivada (`[ARC-ZA3]`) |
 | ZA-4 | baja | `getTemplatePrefill` | 🟢 ZF1 | Pre-cargaba un servicio archivado (`[ARC-ZA4]`) |
-| ZA-7 | info | soporte | 🔵 | Arriba |
-| ZA-8 | baja | huecos | 🔵 | Arriba |
+| ZA-7 | info | soporte | 🟢 [CZ](#ronda-cz) | Arriba |
+| ZA-8 | baja | huecos | 🟢 [CZ](#ronda-cz) | Arriba |
 | ZA-9 | info | carreras conocidas | ⚪ | Archivar miembro o servicio mientras se da un turno (D-ARC-7) |
 | ZB-2 | media | restaurar un turno | 🟢 ZF1 | «Quedó cancelado: si hace falta, reactivalo desde la agenda.» |
 | ZB-3 | media | alta de OS con viva y archivada homónimas | 🟢 ZF1 | La viva primero (`[ARC-ZF1-*]`) |
@@ -4672,17 +4672,211 @@ push del Bloque C.
 | ZB-14 · ZB-15 | baja | «Compartidos antes», domicilios | 🟢 ZF2 | Dicen dónde queda (ZF2-D3: el pie de Domicilios siempre) |
 | ZF2-D6 | info | `getServiceArchiveImpact` | ⚪ | Estado local, no key de `useSaveAction` (la lectura va antes del confirm) |
 | ZF2-H1 | info | E2E sin correr en ZF2 | 🟢 ZG | — |
-| ZF1-H1 | info | soporte | 🔵 | Arriba |
+| ZF1-H1 | info | soporte | 🟢 [CZ](#ronda-cz) | Arriba |
 | ZG-3 | info | E2E | 🟢 ZG | `loginAs` reintenta una vez a los 61 s ante `rate_limited` |
 | ZG-4 | media (UI) | «Domicilios quitados» | 🟢 ZG | Restaurar el último domicilio hacía desaparecer la confirmación |
 | ZG-5 | info | `:owner` | ⚪ | Corte del port-forward de Docker; re-corrido verde |
 | (git) | info | árbol | ⚪ | 121 modificados + 8 nuevos de BC4, nada raro |
 
 
+### <a id="ronda-cz"></a>Ronda CZ (15-nov): cierre del Bloque C, arreglos de las decisiones del 15-nov y M33b
+
+El 15-nov Martin contestó las 16 decisiones ★ y las 71 que podían esperar del Bloque C, y pidió **un solo push**
+(M25 → M35 + M33b). CZ es la tanda chica que hace el código que piden esas decisiones, más M33b. Lo nuevo que pidió va en
+**CF6** (se planifica a pedido, después del push). Plan en `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md`
+§35 (resumen en el §35 del plan maestro). El detalle sesión por sesión está en `wip-20/cz-hallazgos.md` y
+`wip-20/cz-handoffs.md`.
+
+Rama `dev-bloque-c`:
+- `e2644d2` (Paso 0, `"engines": { "node": "22.x" }`)
+- `19e8f37` (W0, CZ-MIG = M33b y su precheck)
+- `2a91254` (W1: CZ-EXP, CZ-SEC, CZ-HC, CZ-HCU, CZ-$, CZ-BK, CZ-$U, CZ-T, revisor W1-REV e integrador INT-W1)
+- Z (ZA, ZG y DOC), **sin commit** al cierre
+
+**Sin push:** el push único lo ejecuta Martin paso a paso ([RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md)).
+QA en [QA «CZ»](QA.md). Los `ZA/ZG/DOC`, `W0-REV/W1-REV` e `INT-W1-H` de esta ronda son de CZ, no los de BC1-BC4, F1,
+PP ni anteriores.
+
+**Gate ZG (15-nov) ✅.** Árbol = `2a91254` + los 2 tests de ZA + el arreglo de ZG en `tests/e2e/imp-importar.spec.ts`,
+todo en serie, un comando pesado por vez. Build y E2E en copia aislada (rsync sin `.env*`, `.docs`, `.next`,
+`node_modules` ni `.git`; `node_modules` con `cp -cR`), con los locks. Node local v20.19.4 (prod corre 22.x por
+`engines`; `test:e2e:otp` no corrió: está entre los 9 skip).
+- `tsc` 0, `guard:isolation` OK, `lint` 0 errores (3 warnings viejos), `check:actions` OK (539 ids del cliente, todos en
+  el manifest de 553; `confirmTenantExportStepUp` registrada: **INT-W1-H1 cerrado**).
+- `perf:bundle` exit 0:
+
+  | Ruta o grupo | kB | Techo |
+  |---|---|---|
+  | `/agenda` | 179,8 | 180 |
+  | `/reportes` | **141,1** | 141 (meta C-REP7; el script impone 180) → ZG-1, decide Martin |
+  | Portal (máx., `/portal/ajustes`) | 115,7 | 125 |
+  | Turnero (máx., `/c/[slug]/booking`) | 124,1 | 135 |
+  | Públicas (máx., `/forgot`) | 114,7 | 120 |
+  | `/onboarding` | 151,1 | 160 |
+  | `/configuracion` | 146,3 | – |
+  | `/suspendido` | 104,3 (+3,9 %) | 120 |
+  | `/tv` | 117,3 | 125 |
+
+- Unit: 832 archivos, 12.465 en UTC; 12.464 + 1 skip en AR.
+- Integración completa (473 archivos): kinesoft_app 6.071 + 27 skip (2 rojos por `Can't reach database server`, el
+  intermitente conocido: re-corridos 77/77), owner 6.017 + 83 skip, service 6.073 + 27 skip. `[CF5-MIG3]` no falló.
+- `tests/perf` 70/70 (con `PERF_OUT_DIR` en el scratchpad: los `.json` versionados intactos), `compare.ts` sin
+  regresiones (73 escenarios, 43 nuevos); `agendaPayloadBytes` 327.617 / 400.000.
+- `migrate deploy`: 63, nada pendiente; `migrate status` al día. `prod-precheck --post` contra el Docker (con
+  `KINESOFT_CONFIRM_PROD` fuera del entorno y las 2 URLs a `localhost:5433`): **147 PASS · 0 WARN · 0 FAIL · 1 SKIP**
+  (Data API: no es Supabase). `post.M33b.*` en verde (índice, los 3 triggers con su WHEN, los md5 de las 2 funciones,
+  INVOKER con `search_path` fijo) y `post.M33.bookingTriggers` / `post.M34.bookingTriggers` con la lista acumulada.
+  Checksums de M12..M35 + M33b verificados. M33b: sha256 = checksum = `PENDING_MIGRATIONS` = `f11bfff9…4546`.
+- Drift (`migrate diff` del schema contra la base local): 38 sentencias, todas drift ya aceptado: 37 `DROP CONSTRAINT`
+  de FKs compuestas (M1 3, M4 6, M9 5, M14 4, M18 6, M17 1, M16 3, M26 1, M28 5, M32 1, M33 2) y el único diferible de
+  M31 (EJ-MIG-H7). Nada de M33b.
+- E2E completa (2.ª corrida, después de ZG-2): 297 ✓ + 9 skip (OTP y condicionales de entorno), 0 rojos, con 32 `@390`,
+  14 `@tablet` y 15 `desk-small`.
+
+<a id="cz-decisiones-15nov"></a>**Decisiones de Martin del 15-nov: cómo quedó cada una** (también en el §9 del plan maestro; 🟢 hecho o decidido sin
+código · 🔵 pendiente de Martin · ⏸ diferido a CF6).
+
+| # | Decisión | Quedó | Estado |
+|---|---|---|---|
+| 1 | M33b: sí, las dos partes | `20261117120000_bc_guardas_import_autor`: trigger del «Import deshecho» + índice (§H-1) y autor clínico inmutable (§H-2). `[CZ-MIG1..9]` | 🟢 W0 |
+| 2 | R-W0-3: se mantiene la asignación al primer turno | Solo el texto: `commonHint` / `commonSaved` (`[CZ-HCU8]`) | 🟢 W1 |
+| 3 | DEC-REP-1/4: Reportes saca los archivados; Caja e Inicio, no | Sin código; va al mensaje a TMP | 🟢 decidido |
+| 4 | ZA-8 (BC2): el export completo pide 2FA y el código | Ruta con `requireStepUp`, botón con step-up, aviso «por seguridad clínica» (`[CZ-EXP1..9]`, `[CZ-EXP-U1..7]`, `[CZ-ZA3]`) | 🟢 W1 |
+| 5 | ZA-7 (BC2): como hoy | Sin cambio (datos de perfil, nunca HC) | 🟢 decidido |
+| 6 | D-HCR-1: se mantiene | Sin cambio | 🟢 decidido |
+| 7 | INT-W3-H2: borrar `setPatientShares` / `getPatientShareList` | Borradas con `PatientSharesInput`, `SHARE_COPY` y `listPatientShares`; `[HCR-NODEL5]` las prohíbe (`[CZ-SEC4]`) | 🟢 W1 |
+| 8 | ZB-13 (BC3): cargo pendiente en el Inicio del portal | «Tenés un cargo pendiente de $X para pagar.» con link a Pagos (+1 sentencia; `[CZ-$9]`, `[CZ-$U1]`, `[CZ-ZA1]`) | 🟢 W1 |
+| 9 | ZA-5 (BC3): línea del copago en la pregunta de la multa | «El copago ya está cobrado.» en la pregunta del drawer, de Recepción y en «Generar cargo» (+0; `[CZ-$1/2/6]`, `[CZ-BK1..4]`, `[CZ-$U3]`) | 🟢 W1 |
+| 10 | D-AUS-1..22 y D-4B-1..9 confirmados | Sin código | 🟢 decidido |
+| 11 | Soporte en solo lectura en todo | Sale `#archiveMember` de la allowlist (`[CZ-SEC1]`, `[CZ-SEC5]`). La allowlist de configuración de BO2 queda: CZ-SEC-H1, abajo | 🟢 W1 · 🔵 alcance |
+| 12 | ARC-BK-H3: se mantiene | Sin código; va al mensaje a TMP | 🟢 decidido |
+| 13 | ARC-BK-H5: archivar avisa, también por push | **Ya era así** (`lib/patient-push-events-internal.ts:645-728`): push si el paciente tiene un dispositivo registrado y, si no, mail. Necesita las VAPID en prod | 🟢 (consola: VAPID) |
+| 14 | `LEGAL_VERSION`: no se sube | Los datos de la cuenta del paciente en `/privacidad` quedan diferidos, con el abogado (CF6 ítem 8) | 🟢 decidido · ⏸ abogado |
+| 15 | Un solo push, M25 → M35 + M33b | [RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md) y la lista de lo delicado en [QA «CZ»](QA.md) | 🔵 lo ejecuta Martin |
+| 16 | CF5-13: se mantiene y se le avisa a TMP | La seña y la multa propias del plan van a CF6 | 🟢 decidido |
+
+**Excepciones de «lo que puede esperar».**
+
+| Ítem | Decisión | Quedó | Estado |
+|---|---|---|---|
+| F1: ejercicios por profesional | «Solo yo» o «Todo el consultorio»; el Titular ve todo, lo ajeno en solo lectura | CF6 (con migración) | ⏸ CF6 |
+| W3-REV-6 (BC2): aviso de HC ajena | Texto con acción | «Este paciente tiene historia clínica con otros profesionales. Si la necesitás, pediles que te la compartan.» (`hasHiddenHistory`, +0; `[CZ-HC1..3]`, `[CZ-HCU1]`) | 🟢 W1 |
+| ZB-21 (BC2): «Pendiente de confirmar» | Sumarlo ahora | Tarjeta del plan («N sesiones de suplente para confirmar») y Tag en Seguimiento (`[CZ-HC4..7]`, `[CZ-HCU2/3]`) | 🟢 W1 (+1 condicional: W1-REV-2) |
+| ZA-3 · AUS-MP-H6 (BC3): seña reintegrada por el panel de MP | Que el consultorio quede avisado | Además de la campana, línea fija en la sección del cargo: «La seña de $X se reintegró desde Mercado Pago el dd/mm: el cargo no cambió.» (`[CZ-$8]`, `[CZ-$U4]`) | 🟢 W1 |
+| AUS-CFG-H6: quién edita la configuración de otros | Casi todo por usuario, salvo lo estricto del consultorio | Sin cambio; CF6 arma el inventario | ⏸ CF6 |
+| AUS-U3-H6: plazo heredado | Hereda del consultorio | Es como hoy | 🟢 decidido |
+| AUS-U3-H4 · REP+U-H4: historial de la multa y cargos por profesional en Reportes | Se agrega | CF6 (sin migración) | ⏸ CF6 |
+| ZA-8 (BC4): huecos con un servicio archivado | Solo para reprogramar | `listAvailableSlots` y `suggestNextFreeSlot` lo rechazan salvo un turno del consultorio con ese servicio (`[CZ-BK5..8]`) | 🟢 W1 |
+| ARC-TEAM-H7: «Restaurar miembro» en Plataforma | Si el email no se usó; no urge | CF6 | ⏸ CF6 |
+| ARC-K-H3: restaurar ejercicios ajenos | Solo el autor | CF6, con el modelo de ejercicios | ⏸ CF6 |
+| §H-3 (BC4): supresión real | Se borra solo a pedido expreso del paciente; si no, se guarda siempre | Regla en el §9 del plan maestro; la función va en CF6 | 🟢 regla · ⏸ CF6 |
+| Resto | Se aceptan las recomendaciones | Las de BC2 con código entraron en CZ: HCR-R-FILE-H3 / ARC-FILE-H2, HCR-U-FILE-H2, HCR-U-FICHA-H1, W3-REV-5, ZA-3, HCR-ZF1-H2. Quedan confirmados D-HCR-2..8 y D-ARC-1..25 | 🟢 W1 |
+
+<a id="cz-cierres"></a>**Cierres de filas de rondas anteriores** (la fila vieja queda como historia, con su estado apuntando acá).
+
+| ID (ronda) | Qué cerró | Evidencia |
+|---|---|---|
+| ZA-8 · HCR-R-EXP-H3 (BC2) | El export completo exige 2FA prendida + código fresco de esta sesión; sin 2FA, 403 con «configurala»; pegar la URL directo, 403. Soporte sigue en 403. En `/suspendido` el código se pide en línea (W1-REV-4) | `app/api/consultorio/export/route.ts:69-79`, `[CZ-EXP1..9]`, `[CZ-EXP-U1..7]`, `[CZ-ZA3]` |
+| INT-W3-H2 (BC2) · H-6 / D-ARC-25 (BC4) | Borradas `setPatientShares`, `getPatientShareList`, `PatientSharesInput`, `SHARE_COPY` y `listPatientShares`; salieron del allowlist de `server-surface-guard`. La notificación `PATIENT_SHARED` la sigue mandando `shareAuthorClinicalRecord` | `[HCR-NODEL5][CZ-SEC4]` |
+| HCR-R-FILE-H3 (BC2) · ARC-FILE-H2 (BC4) | El audit de descarga pasa a `{ patientId }`, sin el nombre. Los eventos viejos no se reescriben (CZ-SEC-H2) | `lib/files.ts:426`, `[CZ-SEC2]` |
+| HCR-ZF1-H2 (BC2) | `clinicalRecord.print/download` en la Actividad solo si `actorId` = quien mira | `lib/patients.ts:1987-1989`, `[CZ-SEC3]` |
+| W3-REV-6 · HCR-E2E-H2 · HCR-U-FICHA-H7 (BC2) | Aviso de HC ajena con acción, sin decir quién ni qué | `[CZ-HC1..3]`, `[CZ-HCU1]` |
+| ZB-21 · HCR-U-PLAN-H6 · HCR-R-SES-H6 (BC2) | «Pendiente de confirmar» en la tarjeta del plan y en Seguimiento, solo para el equipo del plan | `[CZ-HC4..7]`, `[CZ-HCU2/3]` |
+| HCR-U-FICHA-H1 (BC2) | El chip «Compartida» (con el paciente) pasa a «Con el paciente» | `[CZ-HCU4]` |
+| W3-REV-5 (BC2) | «Compartida con…» con 0 elegidos frena con «Elegí al menos un profesional.» y foco en la primera casilla (fichas y archivos). El foco se prueba a mano (CZ-HCU-H4) | `[CZ-HCU5]` |
+| HCR-U-FILE-H2 (BC2) | La pestaña Archivos se oculta sin `clinical.read` | `[CZ-HCU6]` |
+| ZA-3 copy (BC2) | Vacío de la Actividad: «Sin movimientos que puedas ver.» | `[CZ-HCU7]` |
+| HCR-R-FILE-H2 (BC2) | Lo cerró BC4: archivar no borra la fila, así que la carrera compartir ↔ borrar ya no deja un grant sin objeto | ADR-050, guard C-ARC6 |
+| W3-REV-7 · ZA-7 · ZF1-H1 · INT-W2-H2 · ARC-TEAM-H2 (BC4) | Soporte ya no archiva miembros: solo lectura en todo lo archivable | `lib/support-writable.ts`, `[CZ-SEC1]`, `[CZ-SEC5]` |
+| ZB-13 · AUS-U4-H3 · AUS-PORT-H4 · ZF1-5 · ZG-2 (1) (BC3) | Cargo pendiente en el Inicio del portal, aparte del estado de cuenta (sin doble conteo) | `[CZ-$9]`, `[CZ-$U1]`, `[CZ-ZA1]` |
+| ZA-5 · ZF1-10 (BC3) | La pregunta de la multa suma «El copago ya está cobrado.» si el copago se cobró a mano (enmienda de C-AUS3, ADR-048) | `[CZ-$1/2/6]`, `[CZ-BK1..4]`, `[CZ-$U3]` |
+| ZB-4 · ZB-22 · AUS-ZF2-H1 · ZG-2 (2) (BC3) | El turno cancelado sigue diciendo la pérdida después de recargar (`PortalBookingDetailDTO.fee`, también para el invitado) | `[CZ-$5]`, `[CZ-$10]`, `[CZ-$U2]`, `[CZ-ZA2]` |
+| ZG-2 (3) · ZB-24 (BC3) | WhatsApp con formato «+54 9 11 2222-3333» (`lib/phone-format.ts`) | `[CZ-$3/4]` |
+| ZG-2 (4) (BC3) | El chip «Por cobrar» de la lista de /sala cuenta también los cargos, como `cashWithFees` | `[CZ-$U5]` |
+| INT-W1-H4 (BC3) | Mutaciones de control de AUS-MAIL / AUS-4BK: 19/20, 24/24 y las de integración muertas; las que sobreviven son equivalentes (CZ-T-H2) | `[CZ-T1..14]` |
+| ZA-8 · ARC-SVC-H2 (BC4) | Servicio archivado solo para reprogramar | `[CZ-BK5..8]` |
+| ARC-BK-H5 (BC4) | Archivar un turno futuro avisa como cancelar: push con VAPID o mail | `lib/patient-push-events-internal.ts:645-728` |
+| INT-W2-H1 (BC4) | El copy de «Import deshecho» ya no dice que ocupa el DNI (se corrigió en el cierre de BC4, `85c1088`) | `lib/patient-import/copy.ts:291-293` |
+| §H-1 · §H-2 (BC3) · ZA-2 · REP-PERF-1 (BC1) · W0-REV-1 (BC2) | M33b | `[CZ-MIG1..9]` |
+| F2R-1 (F2) | Pasa a QA: pasar a la OS y después cambiar a Particular → el turno queda «Por cobrar» | [QA «CZ»](QA.md) ítem 15 |
+
+<a id="cz-decisiones"></a>**Decisiones de Martin pendientes** (todas con el default aplicado; ninguna frena el push).
+
+| ID | Pregunta | Default aplicado | Recomendación |
+|---|---|---|---|
+| W1-REV-2 · CZ-HC-H1 | El contrato pedía +0 para «Pendiente de confirmar» en la tarjeta del plan: `getPlanDetail` / `getPatientPlans` suman **+1 sentencia** solo si quien mira es del equipo y hay una sesión de suplente candidata (nunca por plan ni por sesión; `[CZ-HC6]`, `[HCR-R-PLAN6]` a `+1 +1`) | +1 condicional | **Aceptarlo.** El +0 estricto mete los grants PLAN/CUSTODY ajenos en `loadClinicalScope` y suma un subquery a toda carga de scope |
+| W1-REV-3 · CZ-BK-H3 | `suggestNextFreeSlot` con `excludeBookingId` suma +1 sentencia siempre, no solo con servicio archivado (solo en el aviso de conflicto de una edición) | Así | **Aceptarlo.** Si molesta, +0 en CF6 leyendo `archivedAt` en la fase 1 del loader |
+| CZ-SEC-H1 | La decisión 11 dice «soporte en solo lectura en todo»; el contrato sacó solo `#archiveMember`. Soporte sigue escribiendo la configuración de la allowlist de BO2 (obras sociales, servicios, sedes y salas, horarios, datos del consultorio, invitaciones, rol, suspender, reset de contraseña) | Se aplicó lo aprobado; la allowlist de BO2 queda | **Dejarla para el push** (es la ayuda de configuración a pedido del Titular, con audit y sin HC ni plata). Si «en todo» es literal, vaciarla en CF6 |
+| CZ-BK-H2 | La pista «Este servicio está archivado: solo se puede reprogramar este turno.» sale en el modal de **alta** (solo si el servicio se archiva con el modal abierto), donde no hay turno que reprogramar | El literal del contrato | **Cambiarla** a «Este servicio está archivado: no se pueden dar turnos nuevos.» (1 string, sin bundle) |
+| CZ-MIG-H1 · W0-REV-3 | El turnero no muestra el copy del staff ante el P0001 de M33b: muestra el genérico «No pudimos registrar la reserva…» | Genérico (sin oráculo de DNI; solo se llega en una carrera, porque el turnero reactiva la ficha antes) | **Mantener el genérico** |
+| ZG-1 | `/reportes` mide 141,1 kB contra la meta de 141 (C-REP7). CZ no toca Reportes: el +0,1 es del runtime compartido y sube todas las rutas | Sin recorte | **Aceptarlo** y anotar en ADR-049 que la meta es sobre la base compartida de BC4. Alternativa: recortar 0,1 kB del runtime en CF6 |
+| CZ-$U-H2 | Después de recargar, el turno cancelado dice lo que se debe, no cuánto de la seña quedó retenido | Solo lo que se debe | **Aceptarlo.** Si se quiere, sumar el campo al DTO en CF6 |
+
+<a id="cz-hallazgos"></a>**Hallazgos** (🟢 cerrado · 🟡 aceptado o default · 🔵 decide Martin, arriba · 🔴 abierto · ⚪ info).
+
+| ID | Sev. | Dónde | Estado | Qué |
+|---|---|---|---|---|
+| CZ-MIG-H1 · W0-REV-3 | media | `lib/public-booking.ts:1153-1161` | 🔵 | Arriba |
+| CZ-MIG-H2 · W0-REV-4 · CZ-BK-H4 | baja | `lib/bookings.ts` (catch de alta, edición y lote) | 🟢 CZ-BK | Respaldo del P0001 en los catch del staff (hoy inalcanzable: la app relee la ficha `FOR KEY SHARE` antes) |
+| CZ-MIG-H3 · W0-REV-2 | baja | copy de BC1 | 🟢 W0 | El copy nuevo reemplazó al de BC1 en 3 fijaciones y 2 comentarios de `hero.tsx` |
+| CZ-MIG-H4 · W0-REV-5 · W0-REV-6 | media | 5 tests de integración | 🟢 W0 · 🟡 | Ajustados sin bajar lo que prueban. El filtro por autor del scope quedó sin test directo (ya no se llega a ese estado); el DISABLE comiteado de `[IMP-UNDO13]` lo vigila `post.M33b.triggers` |
+| CZ-MIG-H5 | baja | `lib/plans-engine-internal.ts:207-270` | 🔴 CF6 | Un plan **sin turnos** para un «Import deshecho» todavía se crea (con turnos, M33b lo rechaza, `[CZ-MIG8]`). No es plata ni HC |
+| CZ-MIG-H6 | baja | `schema.prisma` | 🟢 | `@@index` del índice nuevo, así `migrate diff` no lo propone borrar |
+| CZ-MIG-H7 · H9 | info | migración, `[CZ-MIG6]` | ⚪ | SQL literal envuelto en `BEGIN` / `lock_timeout` / `COMMIT`; «re-aplicar es no-op» probado en la base, no con el CLI pelado (lee `.env`) |
+| CZ-MIG-H8 · W0-REV-1 | info | RUNBOOK | 🟢 DOC | Estado, orden y tabla de migraciones al día; el paso 6 de «M33b en prod» corregido (el turnero reactiva la ficha) |
+| W0-REV-7 · W0-REV-8 | info | `importUndoneDbRejection`, `m33bBookingTriggersCheck` | ⚪ | Probado con el error real de Prisma; el precheck descuenta los triggers de M30/M33 si van en el mismo deploy |
+| CZ-SEC-H1 | media | `lib/support-writable.ts:37-79` | 🔵 | Arriba |
+| CZ-SEC-H2 | baja | AuditEvent `patientFile.download` viejos | ⚪ | Siguen con el nombre (el audit no se reescribe); solo los ve quien ve el archivo |
+| CZ-SEC-H3 | info | `[HCR-V14]` | 🟢 W1-REV | Las 4 aserciones de `listPatientShares` salieron; la cobertura sigue en `[HCR-G*]` y `[HCR-R-PAT6]` |
+| CZ-HC-H1 · W1-REV-2 | media | `lib/plans-read*.ts` | 🔵 | Arriba |
+| CZ-HC-H2 · H3 · CZ-HCU-H3 | media / baja | `lib/patient-profile-loader.ts`, `PLAN_READ_SELECT` | 🟢 INT-W1 | Handoffs aplicados: la tarjeta del perfil y `getPatientPlans` dan lo mismo |
+| CZ-HC-H4 · H5 · H6 | info | resumen de la HC, criterio compartido, fixtures | ⚪ | Sin raíces visibles el resumen ahora devuelve fila; la timeline sigue marcando «Pendiente de confirmar» a lectores no-equipo (como en BC2) |
+| CZ-$-H1 | info | `PortalBookingFee` | 🟡 | Suma `owedCents` al literal (4 claves, sin PHI) |
+| CZ-$-H2 · H3 | info | `bookingFeesInTx`, Inicio del portal | ⚪ | $X = `LEAST(Σ reintegrado, depositAppliedCents)` (+0); Inicio +1 sentencia, detalle +1 solo con turno cerrado |
+| CZ-$-H4 | baja | `lib/phone-format.ts` | 🟡 | Áreas de 4 dígitos con prefijo de 3 se agrupan como de 3 (solo cosmético) |
+| CZ-$-H5 · CZ-HC-H6 | info | `tsc` cruzado entre sesiones | 🟢 INT-W1 | — |
+| CZ-HCU-H1 | baja | `batch-panels.tsx:121` | 🟢 INT-W1 | «Importado» con `commonSaved` (sin la acción) |
+| CZ-HCU-H2 | info | AUDIT W3-REV-6 | 🟢 DOC | Fila de BC2 cerrada |
+| CZ-HCU-H4 | info | foco de W3-REV-5 | ⚪ QA | Efecto de DOM: va al [QA «CZ»](QA.md) |
+| CZ-$U-H1 | info | `matchesDeskFilter` | 🟡 | El 3.er parámetro es opcional: una cara que no lo pase cuenta solo copago |
+| CZ-$U-H2 | info | turno cancelado tras recargar | 🔵 | Arriba |
+| CZ-$U-H3 | info | sección del cargo | 🟡 | Con la seña reintegrada, la línea reemplaza a «Se descontó la seña…» |
+| CZ-BK-H1 | info | `listAvailableSlots` | 🟡 | `bookingId` listo en el server; ninguna cara del staff lo manda hoy (la reprogramación del drawer va sin grilla y su «próximo libre» sí lo pasa) |
+| CZ-BK-H2 | baja | `ARCHIVED_SERVICE_HINT` | 🔵 | Arriba |
+| CZ-BK-H3 · W1-REV-3 | info | sentencias | 🔵 | Arriba |
+| CZ-BK-H5 · INT-W1-H6 | info | `ListSlotsQueryCz` | 🟡 | `.extend` local del zod; moverlo es opcional |
+| CZ-EXP-H1 · W1-REV-4 | media | `/suspendido` | 🟡 | El código se pide en línea (`TwoFactorChallenge` con `next/dynamic`): C-F7 prohíbe `Modal` en superficies públicas. La barrera es la ruta |
+| CZ-EXP-H2 | baja | `step-up-modal.tsx` | 🟢 INT-W1 | El modal repite el porqué (`stepUpReason`, `[CZ-EXP-U7]`) |
+| CZ-EXP-H3 · W1-REV-5 | info | mocks de `requireStepUp` | 🟢 | No tapan el símbolo bajo test; el corte real lo prueba `cz-exp` con la cookie firmada |
+| CZ-EXP-H4 | info | Titular sin 2FA | ⚪ QA · TMP | No puede exportar (tampoco desde `/suspendido`) hasta activarla en `/cuenta/seguridad`. Va al mensaje a TMP |
+| CZ-T-H1 | info | `[CZ-T14]` | ⚪ | S20 fija las dos barreras (coherente y con drift simulado) |
+| CZ-T-H2 | baja | `lib/booking-insurer-paid.ts` (`updateMany` del confirmar) | 🟡 defensa intencional | Las precondiciones del CAS (S3/S4/S25) son inobservables con el `FOR UPDATE`: hoy son cinturón. **No se borran**: si alguien saca el lock, son lo que queda |
+| CZ-T-H3 | info | proceso | 🟢 | Un SIGKILL dejó aplicada una mutación en lib; la revirtió el orquestador. Lección en TESTING |
+| W1-REV-1 | baja | `[CZ-$8]` | 🟢 W1-REV | Intermitente por reloj del host contra el del contenedor: el helper pone el reintegro en `now() + 1 s` |
+| W1-REV-6 | info | revisión | ⚪ | Sin hallazgos en PHI, `tenantId`, doble conteo, step-up, borrados y bundle |
+| INT-W1-H1 | alta | `export-download.tsx` | 🟢 INT-W1 · ZG | La action del export se alcanzaba solo por `import()`: Next 14.2 no la registra en el manifest y **en prod el botón «Descargar export» habría dado «Failed to find Server Action»**, en Configuración y en `/suspendido`. Import estático + `import()` adentro de la action; `check:actions` en ZG la encontró en el manifest |
+| INT-W1-H2 | media | `lib/public-booking.ts` | 🟢 INT-W1 | Regresión de W0: el import de `bookings-core` arrastraba `react.cache` y 2 suites render no colectaban (W0 se commiteó sin la unit completa). Hoja `lib/booking-import-undone.ts` |
+| INT-W1-H3 | baja | `cf4-webhook-late.test.ts` | 🟢 INT-W1 | `nextSlot()` caía domingo; ahora salta el fin de semana |
+| INT-W1-H4 | baja | `[CF5-MIG3]` | ⚪ | Intermitente de reloj (~12 ms); ZG no lo vio |
+| INT-W1-H5 | info | tests | 🟢 | Ajustados por comportamiento decidido, con su ID |
+| ZA-1 | baja | trigger de M33b; `lib/bookings-core.ts:2112-2119` | 🔴 CF6 | La **reactivación** de un turno (cancelado → activo) de un «Import deshecho» no se mira: solo si el deshacer lo cerró en una carrera (`[IMP-UNDO13]`). CF6: trigger con `UPDATE OF "status"` (migración nueva) o releer el motivo con `FOR KEY SHARE` |
+| ZA-2 | info | `copagoCollectedByHand` | ⚪ | No excluye el `Payment` legado PAID (Caja sí): diría «El copago ya está cobrado.», que es cierto. No cambia plata |
+| ZA-3 | info | Inicio vs Pagos | ⚪ | Con más de 20 cargos pendientes los números difieren (Pagos lista 20) |
+| ZA-4 | info | `SUPERADMIN_2FA_BYPASS` | ⚪ | Un superadmin que además es Titular exporta sin código mientras dure el bypass de HF-3 (anotado en SECURITY) |
+| ZG-1 | baja | `/reportes` | 🔵 | Arriba |
+| ZG-2 | baja | `[IMP-E2E-1]` | 🟢 ZG | Strict mode: el `commonHint` nuevo nombra «Un profesional»; selectores anclados (`[CZ-ZG1]`) |
+| ZG-3 | baja | `[IMP-E2E-4/8]` | ⚪ intermitente | 1 de 4: el modal pierde el paciente tras el deshacer en otra pestaña (hipótesis: refresh del bootstrap). TESTING «Intermitentes» y CF6 |
+| ZG-4 | baja | `[HCR-E2E5]` | ⚪ intermitente | 1 de 4: `expectNoLeak` con la máquina cargada; no es una fuga |
+| ZG-5 | info | rol app | ⚪ | 2 cortes de conexión al Docker; re-corridos verdes |
+
+**Para CF6** (sin fecha, se planifica a pedido; lista completa en el ROADMAP): ZA-1, CZ-MIG-H5, ZG-3, y lo que Martin
+decida de CZ-SEC-H1, ZG-1 y CZ-$U-H2.
+
+
 ### Resumen del checklist (al 2026-09-29)
 
 > **Histórico.** Los conteos son del 29-sep y no se recuentan: el estado vivo está en cada tabla de ronda (la última,
-> «Ronda F1»).
+> «Ronda CZ»).
 
 93 filas en total (26 confirmados + 62 menores + 5 ítems nuevos). No incluye los hallazgos de la
 auditoría del 23-sep ni los de A2/A3 (tabla de arriba). *Los conteos de abajo son del 29-sep; los cierres
@@ -5107,8 +5301,9 @@ era intencional.
     **BC2 (C-HCR8, ampliado):** desde la HC por registro es la **única** vía a toda la HC también para el Titular que
     atiende. Suma `clinicalAccessGrants` (vivos y revocados), `patientClinicalSummaries`, `PatientFile.authorPractitionerId`,
     las 6 columnas `Session.clinical*`, `Patient.notes/diagnosis*` congeladas y `patientExerciseShares` **sin**
-    `publicCode` (en `EXPORT_FORBIDDEN_FIELDS`); corta por inactividad como los otros exports (ZA-8). Exigir 2FA prendida
-    + step-up: decisión pendiente de Martin (AUDIT «Ronda BC2»).
+    `publicCode` (en `EXPORT_FORBIDDEN_FIELDS`); corta por inactividad como los otros exports (ZA-8).
+    **CZ (15-nov, decisión 4):** pide 2FA prendida + código fresco de la sesión (`requireStepUp` en la ruta, antes de
+    leer nada); sin eso, 403. Ver [Ronda CZ](#ronda-cz).
 51. **La evolución de HC es inalterable en la base (M9, ADR-020).** `ClinicalNote` nunca se borra (DELETE y TRUNCATE
     rechazados por trigger **también para el owner BYPASSRLS**); la identidad (paciente, turno, autor, `createdAt`,
     `idempotencyKey`) es inmutable; anulada = congelada; el contenido se edita solo dentro de 24 h + 10 min (la regla

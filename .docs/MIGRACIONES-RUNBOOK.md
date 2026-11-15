@@ -7,15 +7,16 @@
 
 ---
 
-## Estado y orden vigente (14-nov-2026) — **manda sobre todo lo de abajo**
+## Estado y orden vigente (15-nov-2026) — **manda sobre todo lo de abajo**
 
 > Prod se reseteó el 29/30-oct ([RESET-PROD.md](historico/RESET-PROD.md)): `db:prod:deploy` aplicó desde cero las 47 del repo
 > (hasta **M19**) y desde ahí prod tiene **un cliente vivo**. M20 y M21 se aplicaron el 02-nov con el push de CF2
 > (`c288e5d`); M22, M23 y M24, el 05-nov con el push de CF3 + CF3b. Esta sección y las «Mxx en prod» son la referencia
 > técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push de T3..PV (archivada).
 
-- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 62.**
-- **Pendientes en prod: 10**, en este orden (timestamp):
+- **Prod: 52 migraciones** (hasta M24 `20261105130000_cf3_practitioner_photo`). **Local: 63.**
+- **Pendientes en prod: 11**, todas en **un solo push** (decisión 15 de Martin, 15-nov; paso a paso en «Push único del
+  Bloque C», abajo), en este orden (timestamp): M25 → M26 → M27 → M28 → M30 → M31 → M32 → M33 → M34 → M35 → **M33b**.
   - **M25** `20261109120000_cf4_version_servicios_avisos` (tanda CF4: versión de `Service` para el lock optimista y
     avisos al celular por persona). Paso a paso en «M25 en prod».
   - **M26** `20261110120000_cf5_cobros_imputacion` (tanda CF5: imputar un cobro online a otro turno y motivo de
@@ -24,24 +25,21 @@
     compartidos, pedidos de vínculo, plazos del portal y recordatorios). Paso a paso en «M27 en prod».
   - **M28** `20261111130000_pp_cobro_plan` (tanda PP, ola PP-W0b: cobro por plan — modo de cobro del plan, pago del plan
     como link FREE con `programId`, asignación de ese pago a los turnos del plan y `onlineDepositCents` con una sola
-    fórmula). Va en el **mismo push de PP**, después de M27. Paso a paso en «M28 en prod».
+    fórmula). Después de M27. Paso a paso en «M28 en prod».
   - **M30** `20261112120000_bc_import_pacientes` (Bloque C, BC1 «Importar pacientes», rama `dev-bloque-c`: staging del
     import, DNI único NORMALIZADO, columnas del importado en `Patient`, auto-asignación al primer turno y **email /
-    teléfono dejan de ser únicos** —los 2 únicos se borran: decisión 3 de Martin, la única parte no aditiva—). Si develop
-    (M25..M28) se pushea antes, va sola; si no, después de M28 en el mismo `db:prod:deploy`. Paso a paso en «M30 en prod».
-    **BC1 cerrado en `dev-bloque-c` (13-nov, M30 commiteada en `20938e4`, gate ZG ✅, sin push).** El cierre recomienda
-    **una migración aditiva más antes del push de BC1** (trigger `Booking_reject_import_undone` + índice
-    `PatientImportRow("batchId","resultPatientId")`, AUDIT «Ronda BC1» ZA-2 / REP-PERF-1): **decide Martin**; si se
-    aprueba, toma el número que le asigne el orquestador (no M31) y va después de M30 en el mismo `db:prod:deploy`.
+    teléfono dejan de ser únicos** —los 2 únicos se borran: decisión 3 de Martin, la única parte no aditiva—). Después de
+    M28. Paso a paso en «M30 en prod».
+    **BC1 cerrado en `dev-bloque-c` (13-nov, M30 commiteada en `20938e4`, gate ZG ✅, sin push).** La migración aditiva
+    que recomendó su cierre (ZA-2 / REP-PERF-1) es **M33b** (aprobada el 15-nov).
   - **M31** `20261113120000_bc_ejercicios` (Bloque C, F1 «Ejercicios con imágenes 4:5, galería y compartir», rama
     `dev-bloque-c`: `ExerciseImage` por tenant, `Exercise.updatedAt` + peso/descanso por defecto, peso, descanso y
     **link público** `publicCode` en `PatientExerciseShare`). Aditiva. Va **después de M30**, en el mismo `db:prod:deploy`
-    que las que sigan pendientes, y **antes del push de F1**. Además, una tarea de consola: el bucket `exercise-media`
+    que las demás. Además, una tarea de consola: el bucket `exercise-media`
     tiene que existir PRIVADO y aceptar `image/jpeg` (lo mira `pre.M31.storage`). Paso a paso en «M31 en prod».
     **F1 cerrado en `dev-bloque-c` (13-nov, gate ZG ✅, sin push).** Decisión 2 de Martin (13-nov): el
     `CHECK ("revokedAt" IS NULL OR "publicCode" IS NULL)` en `PatientExerciseShare` (AUDIT «Ronda F1», EJ-MIG-H1) va en
-    **M32** (W0 de BC2), con su precheck; no en M31, ya aplicada con su checksum. La migración aditiva de BC1 (trigger
-    `Booking_reject_import_undone` + índice, ZA-2/REP-PERF-1) queda **diferida al cierre del Bloque C** (decisión 1).
+    **M32** (W0 de BC2), con su precheck; no en M31, ya aplicada con su checksum. La migración aditiva de BC1 es **M33b**.
   - **M32** `20261114120000_bc_hc_por_registro` (Bloque C, BC2 «HC por registro», ADR-046, rama `dev-bloque-c`:
     `ClinicalAccessGrant` —un permiso clínico por fila, no se borra nunca—, `PatientClinicalSummary` —notas y diagnóstico
     por autor—, autor de cada archivo, autor y confirmación del suplente en `Session`, `Booking_hcr_mine_idx` y el CHECK de
@@ -66,53 +64,138 @@
     `Booking`). Van **después de M33**, en el mismo `db:prod:deploy` (… → M33 → M34 → M35), **fuera del horario del
     turnero** y con `pre.M35.collisions` = 0. M35 va aparte a propósito: si cae por lock, M34 queda y se reintenta solo M35.
     **BC4 cerrado en `dev-bloque-c` (14-nov: M34 + M35 commiteadas en `b1ca7f9`, W1..W3 commiteadas hasta `211dc02`, W4 y
-    Z sin commit al cierre, gate ZG ✅ con `--post` local 144 PASS y los sha256 de abajo, sin push).** Con BC4 el Bloque C
-    queda completo: el push del Bloque C lleva **M30 → M31 → M32 → M33 → M34 → M35** (más las de develop que falten).
-    Paso a paso en «M34+M35 en prod».
-  **M29** queda reservada (reintegro parcial del plan, P1) y el Bloque C arranca en M30. Numeración del Bloque C
-  (13-nov): **M30** Importar (BC1) · **M31** `bc_ejercicios` (F1) · **M32** HC por registro (BC2) · **M33** cargos por
-  ausencia (BC3) · **M34+M35** Archivados (BC4). Cadena: **M25 → M26 → M27 →
-  M28 → M30 → M31 → M32 → M33 → M34 → M35**; cada una se aplica después de la anterior (`migrate deploy` respeta el timestamp) y las que sigan pendientes van
-  en el mismo `db:prod:deploy`.
-  **PP cerrado en develop (12-nov, `9128c60`..`449cf95`; M27 y M28 commiteadas, sin push).**
-  **Paso 0, ANTES del push (decisión de Martin, 12-nov): Node 22.** Vercel › Project Settings › General › Node.js
-  Version = **22.x**, y en `package.json` `"engines": { "node": ">=22" }` (commit aparte, en la rama que se pushea).
-  Por qué: `verifyOtp` de supabase-js falla en silencio en el server con Node 20 (filas PP-41/143/156 de
-  `pp-hallazgos`), así que el ingreso por código nunca anda; además Vercel toma `engines` y buildea con esa versión.
-  Verificar: el log del build en Vercel muestra Node 22 y, en local, `npm run test:e2e:otp` en verde.
-  Orden del push de PP: `db:prod:precheck -- --pre` → `db:prod:backup` → `db:prod:deploy` (las que falten de M25 → M26 → M27 → M28)
-  → `db:prod:precheck -- --post` → **recién ahí** el deploy del código, con los flags apagados (`PORTAL_AUTH_MODE` sin
-  setear = `link`, plazos del portal en NULL y `planPaymentMode = PER_BOOKING`, que son los defaults de M27/M28: no hay
-  nada que cargar). Prender el código del portal es aparte y después: Node 22 en Vercel, Supabase y `diagnose-auth`
-  ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)). **F2** no tiene migración; su versión completa (4B) entró con **BC3**,
-  dentro de **M33**.
-  Las cuatro son aditivas y compatibles con el código que hoy corre en prod: van **antes del push**. Si CF4 se pushea antes
-  que CF5, M25 va sola con su runbook y M26 después; si no, **M25 y M26 van en el mismo `db:prod:deploy`** (M25 primero:
-  `migrate deploy` respeta el orden). **Recomendación (AUDIT «Ronda CF5», fila 11; decide Martin):** pushear CF4 con
-  M25 sola primero y CF5a con M26 en otro deploy, así cada deploy lleva una migración y un rollback de código no mezcla
-  las dos tandas. Las «M22/M23/M24 en prod» quedan como inventario de objetos (el `--post` los sigue
-  verificando); sus pasos de «pendiente» ya se ejecutaron.
+    Z commiteados en `85c1088`, gate ZG ✅ con `--post` local 144 PASS y los sha256 de abajo, sin push).** Paso a paso en
+    «M34+M35 en prod».
+  - **M33b** `20261117120000_bc_guardas_import_autor` (tanda CZ, cierre del Bloque C, decisión 1 del 15-nov: trigger
+    `Booking_reject_import_undone` + índice `PatientImportRow("batchId","resultPatientId")` (§H-1 de BC3) y autor
+    clínico inmutable en `PatientFile` / `PatientClinicalSummary` (§H-2)). **Aditiva.** Timestamp **posterior a M35** a
+    propósito (M33 no se edita): va **última** en el mismo `db:prod:deploy`. Commiteada en `19e8f37`; gate ZG de CZ ✅
+    con `--post` local 147 PASS · 0 FAIL. Paso a paso en «M33b en prod».
+  **M29** queda reservada (reintegro parcial del plan, P1) y el Bloque C arranca en M30. Numeración del Bloque C:
+  **M30** Importar (BC1) · **M31** `bc_ejercicios` (F1) · **M32** HC por registro (BC2) · **M33** cargos por ausencia
+  (BC3, con la 4B de F2) · **M34+M35** Archivados (BC4) · **M33b** guardas del import y del autor (CZ). `migrate deploy`
+  respeta el timestamp y aplica cada una en su propia tx; las 11 van en el mismo `db:prod:deploy`.
+  **Node 22 (Paso 0 de CZ, `e2644d2`):** `package.json` tiene `"engines": { "node": "22.x" }` y Vercel › Project
+  Settings › General › Node.js Version tiene que ser **22.x**. **`22.x` y no `>=22`:** con `>=` Vercel salta solo a la
+  próxima major. Por qué Node 22: `verifyOtp` de supabase-js falla en silencio en el server con Node 20 (filas
+  PP-41/143/156 de `pp-hallazgos`). Verificar: el log del build en Vercel dice Node 22. El local sigue en v20.19.4 (el
+  gate de CZ corrió en 20; `test:e2e:otp` necesita 22).
+  El código sale con los flags de siempre apagados: `PORTAL_AUTH_MODE` sin setear (= `link`), plazos del portal en NULL,
+  `planPaymentMode = PER_BOOKING`, la multa apagada (M33) y `MP_CONNECT_MODE` como esté. Prender el portal con código es
+  aparte y después ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)). Las «M22/M23/M24 en prod» quedan como inventario de
+  objetos (el `--post` los sigue verificando).
 - **Sin staging y, desde el reset, sin reset** (hay datos reales): **precheck de solo lectura → backup →
   `db:prod:deploy` → postcheck → push**. Lo corre Martin; el agente verifica la salida que él pega.
 - **Prechecks y postchecks automatizados:** `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre` y
   `… -- --post` (`scripts/prod-precheck.ts`, lógica en `scripts/lib/prod-precheck-core.ts`, una tx READ ONLY, tabla
   PASS/WARN/FAIL sin secretos, exit 1 si hay FAIL). Desde CF4 el `--pre` **exige M12..M24 presentes** (aplicadas con su
   checksum y con sus objetos: `pre.state.Mxx` + `pre.Mxx.present`; una pendiente o con otro checksum es FAIL), que las
-  pendientes sean ⊆ {M25, M26, M27, M28, M30, M31} (`pre.migrations.pending`) y corre `pre.M25.absent` / `pre.M25.lastMigration` y
+  pendientes sean ⊆ {M25, M26, M27, M28, M30, M31, M32, M33, M34, M35, M33b} (`pre.migrations.pending`) y corre `pre.M25.absent` / `pre.M25.lastMigration` y
   `pre.M26.absent` / `lastMigration` / `md5` / `cancelReasons` / `liveHolds` (los de cada una se saltean si ya está
   aplicada), `pre.M27.absent` / `lastMigration` / `targets`, `pre.M28.absent` / `lastMigration` / `md5` / `fkTargets` /
   `depositDrift`, `pre.M30.absent` / `lastMigration` / `targets` / `contactKeys` / `dniDuplicates`, `pre.M31.absent` /
-  `lastMigration` / `targets` / `storage` / `counts` y `pre.M22.reservedSlugs` (siempre); además los locks y tx largas sobre `Service`, `UserPreferences`,
+  `lastMigration` / `targets` / `storage` / `counts`, los de M32 (R1..R9, `revokedWithCode`, `summaryLengths`), M33
+  (`liveHolds`, `f2Deferred`), M34/M35 (`info`, `oldUniques`, `collisions`) y M33b (`absent`, `lastMigration`,
+  `bookingTriggers`) —detalle en cada «Mxx en prod»— y `pre.M22.reservedSlugs` (siempre); además los locks y tx largas sobre `Service`, `UserPreferences`,
   `OnlineCharge`, `Booking`, `Tenant`, `Patient`, `UserProfile`, `Exercise`, `TreatmentProgram` y `BookingPaymentPolicy`
-  (las que alteran o referencian M25..M28), `Practitioner` (M30), `PatientExerciseShare` (M31), la Data API, los buckets, `pg_dump` local vs. server y el rol.
-  El `--post` re-verifica M12..M31 objeto por objeto, los md5 de las funciones (las 2 de OnlineCharge, ya con el
-  valor de M28; las 2 de M27, las 4 nuevas de M28 y las 3 de M30) y el checksum de cada migración contra el sha256 del
-  repo. `--booking-relfilenode` es opcional (ni M25, ni M26, ni M27, ni M28 reescriben Booking). Los prechecks propios de M20 (`crossService`), de
+  (las que alteran o referencian M25..M28), `Practitioner` (M30), `PatientExerciseShare` (M31), `PatientImportRow` y
+  `PatientClinicalSummary` (M33b), la Data API, los buckets, `pg_dump` local vs. server y el rol.
+  El `--post` re-verifica M12..M35 y M33b objeto por objeto, los md5 de las funciones (las 2 de OnlineCharge con el
+  valor de M33; las de M27, M28, M30, M32 y M33; las 2 de M33b) y el checksum de cada migración contra el sha256 del
+  repo. `--booking-relfilenode` es opcional (ninguna de las 11 reescribe Booking). `--f2-deferred=<n>` sale del
+  `pre.M33.f2Deferred` del `--pre`. Los prechecks propios de M20 (`crossService`), de
   M21 (`bookingTx`, `bookingCount`) y los `absent` de M22..M24 se borraron con sus migraciones ya aplicadas.
 - **`pg_dump` ≥ el server:** el del PATH de Martin es 14.18; antes del `--pre` y del backup,
   `export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` (el `--pre` marca FAIL `pre.pgdump.version` si no).
 - **Histórico:** el «go-live con reset» del 07-oct (nunca se hizo), las secciones de M3a/M4/M5 que dependían de él, el
   orden del go-live desde vacío y los deploys de §2.1-§2.4 pasaron al [Apéndice · Histórico](#apéndice--histórico).
+
+### Push único del Bloque C (decisión 15 del 15-nov): M25 → M35 + M33b
+
+Lo ejecuta **Martin, paso a paso por chat**: pega la salida entera de cada check y el agente la lee antes del paso
+siguiente. Va todo lo que está en `dev-bloque-c` (CF4, CF5, MB2, PP, F2, BC1, F1, BC2, BC3, BC4 y CZ). Plan:
+`~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §35.6; lo delicado, con cómo probarlo y cómo romperlo, en
+[QA «CZ»](QA.md).
+
+**P0 · Consola (días antes, sin tocar prod).**
+
+| Tarea | Por qué | Cómo se verifica |
+|---|---|---|
+| Node **22.x** en Vercel | `engines` lo pide; el portal con código lo necesita | El log del build dice Node 22 |
+| Bucket `exercise-media` (privado, JPEG/PNG, ≥ 1,5 MB) | Si falta, `pre.M31.storage` frena todo el `--pre` | El `--pre` |
+| **VAPID (3 variables) + redeploy** ([EXTERNAL-CONFIG §0.17](EXTERNAL-CONFIG.md#push-cf2)) | Sin ellas no sale ningún push: ni el aviso al paciente cuando se archiva su turno ni los 4 eventos de CF4 | QA: push de prueba |
+| `NEXT_PUBLIC_APP_URL` = `https://www.consultorio-online.com` y `kinesoft.vercel.app` → 308 | Links de mails y del portal | `curl -sI` |
+| `pg_dump` 17 en el PATH | El backup | `pg_dump --version` |
+| `.env.prod.local` con `DATABASE_URL` y `DIRECT_URL` | El precheck y el deploy | `grep -c '^DIRECT_URL=' .env.prod.local` = 1 |
+| Scope `write` de MP + S12-S16 en sandbox | Solo si TMP cobra por MP (CF5a) | La salida del diagnóstico |
+
+**P1 · `--pre`** (solo lectura, puede ser el día anterior):
+```
+export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"
+KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre
+```
+Todo FAIL frena. Tienen que dar 0: `pre.M30.dniDuplicates`, `pre.M35.collisions`, `pre.M32.revokedWithCode` y
+`pre.M32.summaryLengths`. Se anotan R1..R9 (R2 = los números del mensaje de la HC), `pre.M33.f2Deferred` (para el
+`--post`) y `pre.M34.info`.
+
+**P2 · Mensaje a TMP, antes de la ventana** (lo arma el agente con los números de R2; lo manda Martin):
+- la HC por registro, con R2 por profesional (texto base en «M32 en prod», paso 2);
+- los avisos de CF4: quien ya activó avisos en el celular empieza a recibir los 4 eventos (se apagan en Configuración →
+  Avisos);
+- **el export completo pide 2FA y el código** (abajo);
+- el horario de mantenimiento.
+
+**P3 · La ventana** (fuera del horario del turnero, sin reservas pagándose):
+1. `--pre` otra vez: `pre.M33.liveHolds` = 0.
+2. `npm run db:prod:backup` → pegar el `ls -lh` y verificar que pese lo esperable.
+3. `npm run db:prod:deploy`: aplica M25 → M26 → M27 → M28 → M30 → M31 → M32 → M33 → M34 → M35 → M33b. Si una cae por
+   lock o deadlock: `migrate resolve --rolled-back <nombre>` y se reintenta solo esa (las anteriores quedan; cada
+   «Mxx en prod» dice cómo).
+4. `npm run db:prod:status` → «Database schema is up to date!».
+5. **Enseguida:** `npm run db:prod:precheck -- --post --f2-deferred=<n>`. Cualquier FAIL = no se pushea; pegar la salida.
+
+**P4 · Push (misma ventana):**
+```
+git checkout main && git merge --ff-only dev-bloque-c && git push origin main
+```
+- `main` es ancestro de `dev-bloque-c`: el merge es fast-forward (si `--ff-only` falla, frenar).
+- En el log de Vercel, `[vercel-build]` tiene que mostrar `migrate deploy` → «No pending migrations». **Si intenta aplicar
+  algo, frenar y pegarlo.**
+- Si el build falla, prod sigue sirviendo el deploy anterior y la base nueva es compatible con el código viejo.
+
+**P5 · Humo post-push:** la lista de [QA «CZ»](QA.md) (15 ítems), ≈ 30-40 min con un usuario de cada rol.
+
+**Rollback.**
+- **Código:** «Instant Rollback» de Vercel al deploy anterior. Es seguro con las 11 migraciones aplicadas (cada «Mxx en
+  prod» dice qué deja de ver el código viejo).
+- **Base:** restaurar el backup solo ante una pérdida de datos real. Pierde todo lo cargado después del backup; se decide
+  juntos.
+
+**P6 · Después:**
+- mensaje a TMP de después del push (abajo);
+- `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp));
+- TMP elige los plazos del portal y el modo de cobro de planes, y cada profesional su plazo, seña y multa (la multa nace
+  apagada);
+- QA con TMP ([QA «CZ»](QA.md) y las de cada tanda);
+- **ensayo e import real** ([QA «BC1»](QA.md); M33b ya aplicada).
+
+**Mensajes a TMP** (los manda Martin; se ajustan con las salidas del `--pre`).
+- **Antes de la ventana (P2):** además del de la HC (R2), los avisos de CF4 y el horario:
+  > - **Exportar todo el consultorio ahora pide la verificación en dos pasos y el código, por seguridad clínica:** el
+  >   export incluye la historia clínica de todo el consultorio. Si el Titular todavía no la activó, que la active en
+  >   Mi cuenta → Seguridad: sin eso no va a poder exportar (CZ-EXP-H4).
+- **Después del push (P6):** los textos de «M33 en prod» (paso 6, multa apagada al nacer, la pregunta, el portal tarde)
+  y de «M34+M35 en prod» (paso 6, Archivados), más:
+  > - **Archivar un turno avisa al paciente como cancelarlo:** le llega un aviso al celular si tiene la app con los
+  >   avisos prendidos y, si no, un mail.
+  > - **Reportes no cuenta a los pacientes archivados; Caja e Inicio sí** (DEC-REP-1): con un paciente archivado que
+  >   pagó en el mes, Reportes muestra menos que Caja. La página lo avisa.
+  > - **La Secretaria puede archivar turnos; un profesional no archiva los turnos de sus colegas** (ARC-BK-H3).
+  > - **La seña de un turno de un plan cuenta en el saldo del plan hasta que se reintegra o se imputa a otro turno**
+  >   (CF5-13). La seña y la multa propias del plan vienen más adelante.
+  > - De CF5a: se puede imputar un pago a otro turno impago del mismo profesional y reintegrar desde la app; bloquear un
+  >   horario, el candado o un día cerrado anula las reservas que se están pagando (con aviso antes); el Inicio tiene
+  >   números nuevos; todo botón dice «Guardando…» al instante.
 
 **⚠️ Data API (bloque A, AUDIT `data-api-anon-sin-rls`; el `--pre` lo revisa como `dataapi.anon`):** en la consola de prod, Settings → API →
 Data API: si `public` está expuesto, **desactivarla** (o sacar `public` de los schemas expuestos). Precheck de solo
@@ -168,6 +251,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261114120000_bc_hc_por_registro` (**M32**) | HCR-MIG (BC2, ola W0, sola) | **aplicada solo en el Docker local (13-nov), commiteada en `192146c`, sin push**; re-verificada objeto por objeto en el gate ZG (14-nov: `migrate deploy` sin pendientes, 59). sha256 de `migration.sql` = `5614da9c2afdf70b28a94d9a5c4c47c885e558120dccc5228134b822819f3cc3` (SQL literal de `wip-20/bc-design-hcr.md` §B, con cabecera). Una tx, `lock_timeout` 5 s, sin enums, sin GRANT, sin DROP, sin SET NOT NULL; no reescribe ninguna tabla (columnas nuevas NULL sin DEFAULT). Objetos: tablas `ClinicalAccessGrant` (4 CHECK, 8 FK RESTRICT compuestas por consultorio y paciente, 5 únicos parciales de vivos + el parcial del resolver, trigger `ClinicalAccessGrant_guard` + `_no_truncate`) y `PatientClinicalSummary` (2 CHECK, 3 FK, único por autor), ambas con RLS ENABLE + FORCE + policy de tenant; `PatientFile.authorPractitionerId` (FK compuesta) + único `(id, tenantId, patientId)`; 6 columnas de `Session` (2 CHECK, 2 FK, trigger `Session_clinical_guard`, índice + parcial `Session_hcr_pending_idx`); `Booking_hcr_mine_idx` (parcial); `PatientExerciseShare_revoked_no_code_check` (F1). Backfills sobre los datos del Docker = lo que dijo el `--pre`: 0 grants (R1), 1 resumen (R5), 0 archivos con autor (R4), 17 sesiones con autor y 0 confirmadas por el backfill (R7). Drift aceptado: lo único que `migrate diff` propone por M32 es borrar la FK `ClinicalAccessGrant_program_patient_fkey`. Verificada objeto por objeto (catálogo con psql + `tests/integration/hcr-mig.test.ts` `[HCR-MIG1..15]`, 3 roles; `--post` del precheck en verde con `post.M32.backfill` fila por fila); `migrate status` al día (59); `guard:isolation` con las 2 tablas en la categoría por defecto (sin cambios en el guard). Orden: «M32 en prod» |
 | `20261115120000_bc_cargos_ausencia` (**M33**) | AUS-MIG (BC3, ola W0, sola) | **aplicada solo en el Docker local (14-nov); commiteada en `31e1275`, sin push** (BC3 cerrado, gate ZG ✅; re-verificada en ZG con `--post` 136 PASS · 0 FAIL). sha256 de `migration.sql` = `34f364650b8b0d7c37b7247968ad11a104e4429317e003d7cd04e557b6890eb1` (SQL literal de `wip-20/bc-design-aus.md` §B, con una línea de verificación en la cabecera). Una tx, `lock_timeout` 5 s, sin enums, sin GRANT, sin DROP, sin SET NOT NULL; no reescribe ninguna tabla (columnas nuevas NULL sin DEFAULT). md5 de `online_charge_guard` medido en el Docker ANTES de aplicar = `ddcd83cd…` (M28); después `f2e37369…`. Objetos: 9 columnas de `Booking` (rastro de cierre + 4B) con 3 CHECK, 2 parciales y el trigger `Booking_close_stamp` (BEFORE, con WHEN; `Booking` queda con exactamente 2 triggers); `PractitionerBookingPolicy`, `AbsenceFeeRule` y `BookingFee` (RLS ENABLE + FORCE + policy de tenant, FKs compuestas, únicos parciales, guards que no dejan borrar); `OnlineCharge."feeId"` (CHECK de forma, FK simple + compuesta, 2 parciales) y `online_charge_guard` = cuerpo de M28 + feeId. Backfill 4B sobre los datos del Docker = lo que dijo el `--pre`: 0 (no hay audit de 3A en el Docker; [AUS-MIG10] lo prueba con una fila por rama). Drift aceptado: lo único que `migrate diff` propone por M33 es borrar las 2 FKs compuestas. Verificada objeto por objeto (catálogo con psql + `tests/integration/aus-mig.test.ts` `[AUS-MIG1..14]`, 3 roles; `--post` del precheck en verde); `migrate status` al día (60); `guard:isolation` con las 3 tablas en la categoría por defecto. Orden: «M33 en prod» |
 | `20261116120000_bc_archivados` (**M34**) + `20261116130000_bc_archivados_unicos` (**M35**) | ARC-MIG (BC4, ola W0, sola) | **aplicadas solo en el Docker local (14-nov), commiteadas en `b1ca7f9`, sin push**; re-verificadas en el gate ZG (`migrate deploy` sin pendientes, 62; `--post` 144 PASS · 0 FAIL). sha256 de `migration.sql`: M34 = `bdb0a534664a830825659d88cbce67f7ac4aec5b8f85fd68a27e7e7db52312fe`, M35 = `dc31f08401b5808006b6645fe485a15a8ff77d4d21623cdc35e0b0d48e3701f7` (= `_prisma_migrations.checksum` = `PENDING_MIGRATIONS`). SQL de `wip-20/bc-design-arc.md` §B literal salvo **un desvío** (ARC-MIG-H1): `UserProfile_archived_check` con `COALESCE(…, false)` (sin eso una cuenta archivada sin motivo pasaba). M34: una tx, `lock_timeout` 5 s, sin enums, tablas, triggers, funciones, GRANT, DROP ni SET NOT NULL; 25 columnas TEXT / TIMESTAMP(3) NULL sin DEFAULT en 15 tablas y 7 CHECK (`Booking_archived_check` NOT VALID). M35: una tx, `lock_timeout` 5 s: VALIDATE de `Booking_archived_check` primero, después cada parcial `…_live_key` (WHERE `archivedAt` IS NULL) ANTES del DROP de su total, en el orden Patient → Insurer → ScheduleException. `migrate diff` no propone nada por M34/M35. Verificada objeto por objeto (psql + `tests/integration/arc-mig.test.ts` `[ARC-MIG1..14]`, `imp-mig.test.ts` y `inf-prod-precheck.test.ts` `[ARC-PRE1..4]`, 3 roles; `--post` con `post.M34.*` / `post.M35.*` en PASS); `migrate status` al día (62). Orden: «M34+M35 en prod» |
+| `20261117120000_bc_guardas_import_autor` (**M33b**) | CZ-MIG (CZ, ola W0, sola) | **aplicada solo en el Docker local (15-nov), commiteada en `19e8f37`, sin push**; re-verificada en el gate ZG de CZ (`migrate deploy` sin pendientes, 63; `--post` 147 PASS · 0 FAIL). sha256 de `migration.sql` = `f11bfff999613d0f51311325991784adb214a51aade5790ec0b7e65abd874546` (= checksum = `PENDING_MIGRATIONS`). SQL literal de `wip-20/bc-design-aus.md` §H-1 y §H-2, envuelto en `BEGIN` / `SET LOCAL lock_timeout = '5s'` / `COMMIT`. Aditiva: 1 índice, 2 funciones INVOKER con `search_path` fijo (md5 `booking_reject_import_undone` = `61007a04d6cfecd287805b6d0b634bbd`, `clinical_author_immutable_guard` = `b465564faf5935214f4ec743de90b2d0`) y 3 triggers. Drift aceptado: funciones y triggers (el índice está en `schema.prisma`). Verificada objeto por objeto (psql + `tests/integration/cz-mig.test.ts` `[CZ-MIG1..9]`, 3 roles); `migrate status` al día (63). Orden: «M33b en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -2680,10 +2764,11 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 45 | `20261115120000_bc_cargos_ausencia` | M33: BC3 cargos por ausencia + 4B de F2 — rastro de cierre en `Booking` (hora de la base por el trigger `Booking_close_stamp`, fuente por camino, `UNKNOWN` para el código viejo), marca 4B «A cargo de la OS» (backfill desde el audit de 3A), `PractitionerBookingPolicy` (plazos y seña por profesional), `AbsenceFeeRule` (multa versionada, solo se cierra), `BookingFee` (cargo, nunca se borra), `OnlineCharge."feeId"` y `online_charge_guard` = M28 + feeId + «fee-applied» | AUS-MIG (BC3) — **ver «M33 en prod»** · ⏳ pendiente en prod |
 | 46 | `20261116120000_bc_archivados` | M34: BC4 Archivados — 25 columnas NULL (`archivedAt` / `archivedByUserId` en 11 tablas, rastro del desvínculo del portal en `Patient`, `TimeBlock.deletedByUserId`, cuenta y domicilios del paciente) y 7 CHECK «archivado ⇒ apagado» (`Booking_archived_check` NOT VALID; `UserProfile_archived_check` con COALESCE). Aditiva | ARC-MIG (BC4) — **ver «M34+M35 en prod»** · ⏳ pendiente en prod |
 | 47 | `20261116130000_bc_archivados_unicos` | M35: BC4 únicos parciales de vivos — VALIDATE de `Booking_archived_check` y los 4 totales (DNI crudo, nombre de la obra social, las 2 claves de `ScheduleException`) pasan a `…_live_key` con `WHERE "archivedAt" IS NULL` (4 `DROP INDEX` aprobados, §34.8; de una vía). Va con M34; si cae por lock, se reintenta sola | ARC-MIG (BC4) — **ver «M34+M35 en prod»** · ⏳ pendiente en prod |
+| 48 | `20261117120000_bc_guardas_import_autor` | M33b: CZ guardas — trigger `Booking_reject_import_undone` (un turno nuevo o un cambio de paciente hacia un «Import deshecho» → P0001, el tercer trigger de `Booking`) + índice `PatientImportRow_batchId_resultPatientId_idx`, y autor clínico inmutable en `PatientFile` / `PatientClinicalSummary` (solo NULL → valor). Aditiva; timestamp posterior a M35, va última | CZ-MIG (CZ) — **ver «M33b en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49) y **#35 (M22), #36 (M23) y #37 (M24)**
-desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26), #40 (M27), #41 (M28), #42 (M30), #43 (M31), #44 (M32), #45 (M33), #46 (M34) y #47 (M35) son las pendientes**. Local: 62 (`migrate status` al día).
+desde el push de CF3 del 05-nov (52); **#38 (M25), #39 (M26), #40 (M27), #41 (M28), #42 (M30), #43 (M31), #44 (M32), #45 (M33), #46 (M34), #47 (M35) y #48 (M33b) son las pendientes** (un solo push). Local: 63 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**

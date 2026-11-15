@@ -13,18 +13,23 @@
 
 Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 
-> **Estado al 12-nov-2026.** Prod viva con un cliente desde el reset del 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md)):
+> **Estado al 15-nov-2026.** Prod viva con un cliente desde el reset del 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md)):
 > ya están hechos el dominio, Resend con `EMAIL_FROM` (el build de Production los exige desde HD-6), la URL Configuration
 > de Supabase, los buckets privados, la Data API, `CRON_SECRET` (desde el 16-oct; obligatorio desde CF4), `SECRET_BOX_KEYS`,
 > el realtime (`REALTIME_DRIVER=supabase`), el catálogo y el superadmin. **Pendiente de Martin, en este orden:**
-> 1. Claves **VAPID** (§0.17): sin ellas no sale ningún push, ni los de turnos online (CF2) ni los **4 eventos de CF4**.
-> 2. **Roles de base** (§3 y [DEPLOYMENT «Setup de prod» §1](DEPLOYMENT.md)), después del push de CF4.
+> 0. **Antes del push único del Bloque C** (P0 de [RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md)): **Node
+>    22.x** en Vercel (`package.json` ya tiene `"engines": { "node": "22.x" }`; no `>=22`, porque con `>=` Vercel salta
+>    solo a la próxima major), las **VAPID** (abajo), el bucket `exercise-media` (§0.21), `NEXT_PUBLIC_APP_URL`, `pg_dump`
+>    17 y el `.env.prod.local`.
+> 1. Claves **VAPID** (§0.17): **NECESARIAS** desde el 15-nov. Sin ellas no sale ningún push: ni el aviso al paciente
+>    cuando se archiva su turno (decisión 13 de Martin: archivar avisa, también por push; sin VAPID le llega solo el
+>    mail), ni los de turnos online (CF2), ni los **4 eventos de CF4**.
+> 2. **Roles de base** (§3 y [DEPLOYMENT «Setup de prod» §1](DEPLOYMENT.md)), después del push.
 > 3. **Mercado Pago Connect** sandbox → `live` (§0.12).
 > 4. Sentry (§5) → Google OAuth (§8) → `SAAS_BILLING_MODE=manual` cuando quiera cobrar (§0.14) → WhatsApp (§0.13,
 >    diferido) → TV real (§0.15). **Upstash (§4) diferido por Martin (09-nov)** hasta el final.
-> 5. **MB2** (§0.19): nada nuevo en consolas. Con su push, después del Bloque C: confirmar `NEXT_PUBLIC_APP_URL` y
->    hacer el QA en dispositivos reales.
->    El push de MB2 también lleva **F2** (sin migración, nada en consolas).
+> 5. **MB2** (§0.19) y **F2**: nada nuevo en consolas. Van en el push único: confirmar `NEXT_PUBLIC_APP_URL` y hacer el QA
+>    en dispositivos reales.
 > 6. **PP** (§0.20): M27 + M28 con su runbook, después `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions; antes de
 >    prender el código del portal (`PORTAL_AUTH_MODE=otp`): **Node 22 en Vercel**, «Email OTP Length» = 8 y el rate limit
 >    de «token verifications» en Supabase, Google y Meta, y `diagnose-auth` S13-S19 en verde.
@@ -35,6 +40,7 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >      `feeId`, con la cuenta del profesional o la del consultorio, y el mismo webhook.
 >    - El mail del cargo (`booking_fee_patient`) sale por Resend como los demás (§0.4).
 >    - Con `MP_CONNECT_MODE=off` el cargo existe igual y se cobra a mano en Recepción.
+>    - **BC4** y **CZ** no piden nada nuevo en consolas, salvo las VAPID para el push al archivar un turno.
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 
@@ -577,13 +583,17 @@ lo que queda son las consolas, que muestran el nombre que tengan cargado:
    `kinesoft:*` (locks, HMAC, secret-box), roles `kinesoft_*`, envs `KINESOFT_*`, dominio `kinesoft.app`, plantillas de
    WhatsApp y migraciones. No hay nada que renombrar en Supabase ni en Vercel.
 
-### <a id="push-cf2"></a>0.17 CF2 + CF4 — Web Push de los avisos (02-nov / 09-nov-2026) 🔴 pendiente de Martin
+### <a id="push-cf2"></a>0.17 CF2 + CF4 + CZ — Web Push de los avisos (02-nov / 09-nov / 15-nov-2026) 🔴 NECESARIA antes del push
 
 > **CF4 (09-nov) suma 4 eventos por persona** (ADR-039): turno nuevo para vos, turno cancelado o movido, llegó tu
 > paciente y paciente nuevo. Usan **las mismas tres variables**: no hay nada nuevo que cargar. Los activa cada persona en
 > Configuración → **Avisos** (ya no en «Mi agenda»), y cualquier miembro puede registrar su dispositivo (también la
 > Secretaria). **Antes del push de CF4, avisarle a TMP:** quien ya activó un dispositivo empieza a recibir los 4 eventos
 > y los puede apagar ahí. Sin VAPID la pestaña muestra que los avisos no están disponibles y no sale ningún push.
+
+> **CZ (15-nov):** Martin pidió que archivar un turno le avise al paciente también por push (decisión 13). El código ya
+> lo hace (`lib/patient-push-events-internal.ts:645-728`): push si el paciente tiene un dispositivo registrado y, si no,
+> mail. **Por eso las VAPID pasan de opcionales a necesarias**: van en el P0 del push único, con redeploy.
 
 M21 y M25 ya no piden consola. Diseño en ARCHITECTURE ADR-034 y ADR-039. **Sin estas tres variables el push queda
 apagado** (en Configuración → «Avisos» no aparece «Activar en este dispositivo») y el resto anda: los avisos por mail
@@ -657,7 +667,7 @@ Martin, en este orden:
 | Qué | Dónde | Cuándo / cómo |
 |---|---|---|
 | `CRON_SECRET` + `CRON_HOURLY_URL` | GitHub → el repo → Settings → Secrets and variables → Actions | Después del push. Secret `CRON_SECRET` = **el mismo valor** que el de Vercel Production; secret o variable `CRON_HOURLY_URL` = `https://www.consultorio-online.com/api/cron/hourly`. Lo usa `.github/workflows/cron-hourly.yml` (`"7 9-15 * * *"` UTC = 06:07-12:07 AR, solo desde `main`) para el aviso del mismo día (D-PP-26: en Vercel Hobby los crons corren una vez por día a hora inexacta). Sin los dos, el workflow falla con «Faltan CRON_SECRET o CRON_HOURLY_URL» y el aviso no sale (el resto del portal anda). Verificar: Actions → «cron-hourly» → Run workflow → verde |
-| **Node 22** | Vercel → Settings → General → Node.js Version | **Antes de `PORTAL_AUTH_MODE=otp`** (AUDIT fila 143). Con Node 20 supabase-js tira al crear el cliente del canje («Node.js 20 detected without native WebSocket support») y el ingreso por código **falla en silencio** en el server. Fijar también `engines.node: ">=22"` en `package.json` (hoy no está). Probar primero en un Preview (comparte la DB de prod: solo deploy, sin QA de escritura) |
+| **Node 22.x** | Vercel → Settings → General → Node.js Version | **Antes del push único** (P0: `engines` lo pide) y, en todo caso, antes de `PORTAL_AUTH_MODE=otp` (AUDIT fila 143). Con Node 20 supabase-js tira al crear el cliente del canje («Node.js 20 detected without native WebSocket support») y el ingreso por código **falla en silencio** en el server. `package.json` ya fija `"engines": { "node": "22.x" }` (Paso 0 de CZ, `e2644d2`): **`22.x` y no `>=22`**, porque con `>=` Vercel salta solo a la próxima major. Probar primero en un Preview (comparte la DB de prod: solo deploy, sin QA de escritura) |
 | «Email OTP Length» = **8** | Supabase → Authentication → Providers → Email | Antes de `otp`. La app admite 6 a 8 (PP-ZF1); 9 y 10 no (el puerto lo trata como `config` y no manda nada). **No tocar «Email OTP Expiration»** (3600 s): la comparten las invitaciones y los links del staff; los 10 min del portal los pone la app |
 | Rate limit de «token verifications» | Supabase → Authentication → Rate limits | Bajarlo (canjes de `/verify` por IP). **El tope de 5 intentos y los 10 min son de la app** (`PortalOtpChallenge`) y **no cubren** el canje directo contra GoTrue con la anon key, que es pública: contra eso solo quedan el largo del código y este rate limit (ZA-1, SECURITY §30) |
 | Google (portal) | Google Cloud + Supabase (§8) | Consentimiento «Consultorio Online», redirect `https://<ref>.supabase.co/auth/v1/callback` y `/auth/callback**` en Redirect URLs. El mismo provider sirve al staff y al portal |
@@ -666,7 +676,7 @@ Martin, en este orden:
 | `PORTAL_AUTH_MODE=otp` | Vercel → Production + redeploy | Recién con todo lo de arriba en verde y el QA «PP» en un iPhone real ([QA «PP»](QA.md)) |
 | `NEXT_PUBLIC_APP_URL` = `https://www.consultorio-online.com` | Vercel → Production (verificar) | Los links de los mails del paciente (gestión, reclamo, `.ics`), la URL del cron y la guía de instalación salen de ahí (§0.19) |
 | Plazos y cobro de planes de TMP | Configuración › General › «Portal del paciente» y «Cobros online» (el Titular) | Después del deploy: TMP elige sus plazos (propuesta: 24 h cancelar, 12 h reprogramar) y su modo de cobro de planes (R10). Los demás consultorios ven el aviso «Configurá los plazos del portal» en Inicio |
-| `LEGAL_VERSION` | `lib/legal.ts:12` | **Decisión abierta** ([AUDIT fila 48](AUDIT.md#pp-decisiones)): la plataforma pasa a guardar datos de la cuenta del paciente y suma las cookies `ks_bm` y `ks_claim`. Rec.: no subirla por las cookies; decidirlo con el abogado junto con el texto de «Eliminar mi cuenta» (fila 146) |
+| `LEGAL_VERSION` | `lib/legal.ts:12` | **No se sube** (decisión 14 de Martin, 15-nov). Los datos de la cuenta del paciente en `/privacidad` (y las cookies `ks_bm` / `ks_claim`) quedan diferidos, con el abogado (CF6 ítem 8) |
 
 ### <a id="f1"></a>0.21 F1 — Fotos de ejercicios y link público (13-nov-2026) 🔴 pendiente de Martin
 

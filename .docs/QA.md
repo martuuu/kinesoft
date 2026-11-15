@@ -5,7 +5,7 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> PP, F2, BC1, F1, DEC, HCR (BC2) y BC3. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
+> PP, F2, BC1, F1, DEC, HCR (BC2), BC3, BC4 y CZ (la lista del push único). Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
 > vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
 
 ## Cómo se corre
@@ -2043,4 +2043,58 @@ Roles:
 - [ ] Alta manual con el DNI de un paciente **archivado**: entra (los archivados no ocupan el DNI). Restaurar el archivado
   con otro vivo del mismo DNI: «Hay otro paciente activo con ese DNI. Unificalos o cambiá el DNI antes de restaurar.».
 - [ ] Alta con el DNI de un vivo: «Ya existe un paciente con ese DNI en este consultorio.» (sin «puede estar en
-  Archivados»). Anotar si el panel de «Import deshecho» todavía dice que sigue ocupando el DNI (INT-W2-H1, abierto).
+  Archivados»). El panel de «Import deshecho» dice que se restaura desde Archivados (INT-W2-H1, corregido).
+
+## CZ · Cierre del Bloque C y push único (15-nov-2026)
+
+**Con migración M33b** (`bc_guardas_import_autor`, aditiva, última del push único M25 → M35 + M33b). El orden y los
+mensajes a TMP están en [RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md); hallazgos y decisiones en
+[AUDIT «Ronda CZ»](AUDIT.md#ronda-cz).
+
+Ya corren en el gate: la integración `cz-*` en los 3 roles (M33b, export con step-up, soporte, HC, plata, servicio
+archivado y los ataques de ZA), la unit y render `cz-*`, y la E2E completa (297 + 9 skip).
+
+Esto es la lista de **lo delicado** del push (plan §35.7). Va dos veces: **de punta a punta en local** antes del push
+(ítems 1-11 contra el Docker, con el MP falso) y como **humo post-push** (P5, ≈ 30-40 min, un usuario de cada rol). En
+prod, todo en el consultorio de QA o con datos creados para la prueba; nunca turnos ni pacientes reales de TMP.
+
+| # | Qué | Probar | Intentar romperlo (lo esperado) |
+|---|---|---|---|
+| 1 | M30 DNI normalizado / contactos no únicos | Alta de un paciente nuevo | Alta con el DNI de otro escrito «12.345.678» → rechazo. Dos pacientes con el mismo teléfono → se acepta |
+| 2 | M35 únicos de vivos | Archivar un paciente de prueba | Crear otro con su DNI → se acepta. Restaurar el archivado → choque con copy claro |
+| 3 | M32 HC por registro | Profesional A carga una ficha | B no la ve. El Titular sin agenda no ve HC. Compartir con B → la ve. Revocar → deja de verla |
+| 4 | Export completo (CZ) | Titular con 2FA → pide el código → baja el zip | Sin 2FA → no exporta. Pegar la URL de la ruta directo sin step-up → 403 |
+| 5 | M33 multa y pregunta | Prender la multa en un profesional de prueba y marcar Ausente | Con la multa apagada no hay pregunta. Copago cobrado a mano → aparece la línea «El copago ya está cobrado.» Cerrar el diálogo = «No cobrar» |
+| 6 | Cancelación tardía del portal | Turno de prueba dentro del plazo, sin seña ni multa | No hay botón: lleva a WhatsApp con el número formateado. Con multa → «Cancelar igual» → cargo creado → recargar el turno → la pérdida sigue a la vista |
+| 7 | Inicio del portal | Paciente con un cargo pendiente | «Tenés un cargo pendiente de $X para pagar.» Perdonarlo (o cobrarlo a mano) → desaparece del Inicio y de Pagos |
+| 8 | M34 archivar turno | Archivar un turno futuro | El paciente recibe push (con VAPID) o, si no, mail. Turno con plata o HC → no deja archivar |
+| 9 | Servicio archivado | Archivar un servicio | Un turno nuevo con ese servicio → no se ofrece. Reprogramar un turno que ya lo tenía → anda y dice «· archivado» |
+| 10 | Soporte | Entrar como soporte a TMP | Archivar un miembro → solo lectura, sin cambios |
+| 11 | M33b | Después del ensayo de import: deshacer | Dar un turno a un paciente de esa importación deshecha (agenda, Planes) → rechazo con copy. El turnero **no** rechaza: reactiva la ficha y reserva (D-IMP-2); el genérico solo sale en la carrera |
+| 12 | Reportes ≠ Caja | Paciente archivado que pagó en el mes | Reportes muestra menos que Caja e Inicio, con el aviso (es lo decidido) |
+| 13 | Plan con seña (CF5-13) | Plan con un turno con seña sin pagar | El saldo del plan y el del portal cuentan la seña hasta reintegrarla o imputarla |
+| 14 | `/agenda` y avisos en vivo | Secretaria con 2 profesionales | Mover un turno en una pestaña → se actualiza en la otra. La carga se ve normal |
+| 15 | F2R-1 | Pasar a la OS y después cambiar a Particular | El turno queda «Por cobrar» |
+
+### Detalle de lo nuevo de CZ
+- [ ] **Export (ítem 4), las 4 puntas:** Configuración → Exportar sin 2FA (el aviso «configurala» con link a Seguridad),
+  con 2FA sin código (pide el código; el modal dice «Te pedimos el código por seguridad clínica…»), con código (baja), y
+  lo mismo en `/suspendido` (el código se pide en línea, debajo del botón). Pegar `/api/consultorio/export` en otra
+  pestaña sin código → 403. Como soporte → 403.
+- [ ] **Aviso de HC ajena:** P1 abre un paciente con fichas de P2 no compartidas: «Este paciente tiene historia clínica
+  con otros profesionales. Si la necesitás, pediles que te la compartan.». No dice quién ni cuántas. Sin fichas ajenas,
+  no aparece.
+- [ ] **Suplente en planes:** P2 carga una sesión del plan de P1 → en la tarjeta del plan de P1 «1 sesión de suplente para
+  confirmar» y en Seguimiento el Tag «Pendiente de confirmar». P2 y la Secretaria no ven la marca. Confirmar → se apaga.
+- [ ] **CZ-HCU-H4 (foco):** «Compartida con…» sin tildar a nadie → no guarda, sale «Elegí al menos un profesional.» y el
+  foco queda en la primera casilla. En la ficha inline, en la rápida y en un archivo.
+- [ ] **Fichas y Actividad:** el chip dice «Con el paciente» (no «Compartida»). La pestaña Archivos no aparece para la
+  Secretaria ni el Titular sin agenda. En la Actividad, «Imprimió / descargó la historia clínica» solo aparece para
+  quien lo hizo; vacía, «Sin movimientos que puedas ver.».
+- [ ] **Seña reintegrada por el panel de MP** (sandbox): la sección del cargo dice «La seña de $X se reintegró desde
+  Mercado Pago el dd/mm: el cargo no cambió.» y la campana sigue llegando.
+- [ ] **/sala › Lista:** el chip «Por cobrar» cuenta también a quien debe solo un cargo; un turno con copago y cargo
+  cuenta una vez.
+- [ ] **Importar › «Consultorio común»:** el texto explica que el primer turno los asigna y, si ya sabés de quién son,
+  que elijas «Un profesional»; el panel «Importado» lo dice en pasado, sin la acción.
+

@@ -14,7 +14,7 @@
 > 3. **Etapa 3 — Productiva final.** Guía de diagnóstico completa, planes, IA local, módulo
 >    contable, features Pro.
 
-## ⭐ Plan vigente (18-oct): §22.13 (T3 en §23, T4 en §24, T5 en §25, T6/T7 en §26) + PV (§27) + CF (§28) + CF2 (§29) + CF3 (§30, con CF3b) + CF4 (§31) + CF5 (§32) + MB2+PP (§33) + F2 (12-nov) + Bloque C (§34: BC1 ✅, F1 ✅, BC2 ✅, BC3 ✅, BC4 ✅ = **completo**) · ✅ en prod hasta CF3b; CF4, CF5, MB2, PP y F2 en develop; el Bloque C entero en `dev-bloque-c`, sin push
+## ⭐ Plan vigente (18-oct): §22.13 (T3 en §23, T4 en §24, T5 en §25, T6/T7 en §26) + PV (§27) + CF (§28) + CF2 (§29) + CF3 (§30, con CF3b) + CF4 (§31) + CF5 (§32) + MB2+PP (§33) + F2 (12-nov) + Bloque C (§34: BC1 ✅, F1 ✅, BC2 ✅, BC3 ✅, BC4 ✅) + **CZ ✅** (§35, cierre del Bloque C) · ✅ en prod hasta CF3b; todo lo demás (CF4 → CZ) en `dev-bloque-c`, sin push · **próximo paso: el push único M25 → M35 + M33b** (lo ejecuta Martin) · después, **CF6** a pedido
 
 > **Manda sobre §20 y §21 donde choque.** Feedback del 17-oct del cliente principal (turnero que no dejaba terminar,
 > agenda que nunca entraba en vivo, «Llegó», 2FA, ventana de 5 días, cobro de turnos por profesional, video en la TV).
@@ -44,19 +44,16 @@
 | 18 | **F1** | Bloque C, feedback del 12-nov (`wip-20/bc-design-f1.md`, 13-nov): **fotos 4:5** de los ejercicios propios (hasta 10, recorte guiado en el celular y en la compu, epígrafe, reorden) · **galería** con buen movimiento, solo CSS, en la biblioteca, el portal y el link · **peso y descanso** en el compartido (con defaults del ejercicio) · **compartir de varias maneras**: portal, link corto público `/e/<code>` sin login ni PHI (copiar, WhatsApp, «Compartir…», imprimir, regenerar, desactivar) con vista previa en WhatsApp · **editar y archivar** ejercicios propios (REQ3 mínimo); ADR-051 | **M31** `bc_ejercicios` | ✅ **en `dev-bloque-c`** (`6378c44` W0 · `e1be006` W1 · `829fbda` W2 · `1594162` W3/Z + ola DEC), **sin push**; **M31 solo local**, después de M30, con el bucket `exercise-media` listo antes ([EXTERNAL-CONFIG §0.21](EXTERNAL-CONFIG.md#f1)). Gate ZG ✅ (13-nov): unit 11.724 en UTC y AR · integración 5.177 / 5.122 / 5.178 · E2E 276 + 9 skip (`ej-ejercicios` 14/14) · `/e/[code]` 103/120 · isla de la galería 2.038/2.048 B (2.060/2.112 desde DEC). [AUDIT «Ronda F1»](AUDIT.md#ronda-f1) (defaults D-EJ y decisiones del 13-nov: ZA-5 aplicado, EJ-MIG-H1 → M32), [QA «F1»](QA.md) y «DEC», ADR-051, [RUNBOOK «M31 en prod»](MIGRACIONES-RUNBOOK.md). **F1b parcial ✅ en DEC** (OG con foto, paleta en `/e/`, flechas); el resto de F1b, diferido |
 | 19 | **BC2** | Bloque C, HC por registro (plan §34.5, decisiones 1 y 7-10 de Martin; `wip-20/bc-design-hcr.md`, 13/14-nov): **un paciente por consultorio**, `full` = **datos** (contacto, cobertura, turnos; también por un turno conmigo) y **la HC es de quien la escribe**: «Solo yo» por default, «Compartida con…» por ficha o archivo y **«Compartir mi historia clínica con…»** (lo cargado y lo que venga) · el **Titular no ve HC ajena** (solo el export completo) · «Mi diagnóstico» por autor · autor de cada archivo · **planes compartidos** («Seguir el plan con…») y **suplente que carga y responsable que confirma** · **custodia**: el Titular transfiere la HC de quien se fue (con 2FA, solo conteos; termina si vuelve a atender) · el turno autocompleta solo con el diagnóstico de su profesional; ADR-046 | **M32** `bc_hc_por_registro` | ✅ **en `dev-bloque-c`** (`192146c` W0 · `55efc3a` W1 · `c6045c4` W2 · `1b701de` W3 + Z sin commit al cierre), **sin push**; **M32 solo local**, después de M31, fuera del horario del turnero, **mensaje a TMP antes** y deploy → `--post` → push en la misma ventana. Gate ZG ✅ (14-nov): unit 11.961 en UTC y AR · integración 5.717 / 5.661 / 5.717 · `tests/perf` 65/65 · E2E 282 + 9 skip (`hcr-registro` 7/7 ×3) · `/agenda` 179,4/180 (ZG-5) · `check:actions` 518/532. [AUDIT «Ronda BC2»](AUDIT.md#ronda-bc2) (PA-1..14, D-HCR-1..8 y [decisiones pendientes](AUDIT.md#bc2-decisiones): 2FA del export completo, reserva pública por DNI, aviso de HC oculta, borrar `setPatientShares`…), [QA «HCR»](QA.md) con usuarios de TMP, ADR-046, [SECURITY §1.1](SECURITY.md), [RUNBOOK «M32 en prod»](MIGRACIONES-RUNBOOK.md) |
 | 20 | **BC3** | Bloque C, cargos por ausencia (plan §34.2, decisiones 15-18, 29 y 31-34; `wip-20/bc-design-aus.md`, 14-nov): **rastro de cierre** que estampa la base (cuándo, quién y por qué camino se canceló o faltó) · **plazos y seña por profesional** con herencia del consultorio y un solo resolver · **multa** fija o en %, por ausente y/o tardía, versionada y apagada al nacer · **«¿Cobrar cargo por ausencia de $X?»** después de marcar, lo contesta quien marca (Secretaria incluida); perdonar y generar (30 días) solo el profesional o el Titular · **la mayor entre la seña y la multa** · link de **Mercado Pago** por mail y «Pagar» en el portal · chip **«Debe $X»** en Recepción y /sala · **portal tarde**: sin penalidad → WhatsApp, con penalidad → «Cancelar igual» con la pérdida armada; «Avisar que no puedo ir» solo en planes · aviso de la política del profesional en turnero, `/ok`, mail, portal y link · **Reportes+** (tardías, cargos, pendientes) · **4B de F2** (la OS paga distinto, diferencia tildada); ADR-048 | **M33** `bc_cargos_ausencia` | ✅ **en `dev-bloque-c`** (`31e1275` W0 · `a4c109c` W1 · `61cd1c6` W2 · `1df2f1d` W3 · `73b8e7f` W4 + Z), **sin push**; **M33 solo local**, después de M32, fuera del horario del turnero, mensaje a TMP después del push. Gate ZG ✅ (14-nov): unit 12.231 en UTC y AR · integración 5.882 / 5.826 / 5.882 · `tests/perf` 65/65 · E2E 288 + 9 skip (`aus-*` 6/6) · `/agenda` 179,7/180 · `/reportes` 140,9/141 · `check:actions` 531/545 · `--post` local 136 PASS. [AUDIT «Ronda BC3»](AUDIT.md#ronda-bc3) (§H, D-AUS/D-4B y [decisiones pendientes](AUDIT.md#bc3-decisiones): excepción del creador al reactivar, Inicio del portal con el cargo, copago a mano previo…), [QA «BC3»](QA.md) con usuarios de TMP, ADR-048 (+ enmiendas de ADR-040/044 y nota en ADR-033), [RUNBOOK «M33 en prod»](MIGRACIONES-RUNBOOK.md) |
-| 21 | **BC4** | Bloque C, Archivados (plan §34.8 y §34.9; `wip-20/bc-design-arc.md`, 14-nov): **en la app nada se borra en duro** · «Eliminar» → **«Archivar»** en turnos (cancela con `ARCHIVE` y avisa; restaurar lo deja cancelado), archivos (sin tocar el bucket; el compartido también), servicios en uso (con aviso de turnos futuros), obras sociales, diagnósticos propios, plantillas, ejercicios propios, excepciones, bloqueos y equipo · pestaña **«Archivados»** en Configuración con **«Restaurar»** por rol y por tipo (el Titular no ve archivos ajenos; soporte solo mira) y choques con copy · **únicos parciales de vivos** (DNI crudo, nombre de la OS, excepciones) · **«Eliminar mi cuenta»** del portal = baja inmediata, la restaura Plataforma · guard estático C-ARC6 · nada archivado se purga; ADR-050 | **M34** `bc_archivados`, **M35** `bc_archivados_unicos` | ✅ **en `dev-bloque-c`** (`b1ca7f9` W0 · `3e7429e` W1 · `b0daf16` W2 · `211dc02` W3 + W4 y Z sin commit al cierre), **sin push**; **M34 + M35 solo locales**, después de M33, juntas, fuera del horario del turnero, mensaje a TMP después del push. Gate ZG ✅ (14-nov): unit 12.402 en UTC y AR · integración 6.018 / 5.962 / 6.018 · `tests/perf` 70/70 · E2E 297 + 9 skip (`arc-archivados` 8/8) · `/agenda` 179,8/180 · `/reportes` 141,0/141 · `check:actions` 540 · `--post` local 144 PASS. [AUDIT «Ronda BC4»](AUDIT.md#ronda-bc4) (§A, §H, D-ARC y [decisiones pendientes](AUDIT.md#bc4-decisiones): soporte en Archivados, `LEGAL_VERSION`, lista de archivos sin `full`…), [QA «BC4»](QA.md) con usuarios de TMP, ADR-050 (+ enmiendas de C-IMP1, D-IMP-5, D-REP-3, D-HCR-7, G3 / D-PP-20), [RUNBOOK «M34+M35 en prod»](MIGRACIONES-RUNBOOK.md) |
+| 21 | **BC4** | Bloque C, Archivados (plan §34.8 y §34.9; `wip-20/bc-design-arc.md`, 14-nov): **en la app nada se borra en duro** · «Eliminar» → **«Archivar»** en turnos (cancela con `ARCHIVE` y avisa; restaurar lo deja cancelado), archivos (sin tocar el bucket; el compartido también), servicios en uso (con aviso de turnos futuros), obras sociales, diagnósticos propios, plantillas, ejercicios propios, excepciones, bloqueos y equipo · pestaña **«Archivados»** en Configuración con **«Restaurar»** por rol y por tipo (el Titular no ve archivos ajenos; soporte solo mira) y choques con copy · **únicos parciales de vivos** (DNI crudo, nombre de la OS, excepciones) · **«Eliminar mi cuenta»** del portal = baja inmediata, la restaura Plataforma · guard estático C-ARC6 · nada archivado se purga; ADR-050 | **M34** `bc_archivados`, **M35** `bc_archivados_unicos` | ✅ **en `dev-bloque-c`** (`b1ca7f9` W0 · `3e7429e` W1 · `b0daf16` W2 · `211dc02` W3 · `85c1088` W4 + Z), **sin push**; **M34 + M35 solo locales**, después de M33, juntas, fuera del horario del turnero, mensaje a TMP después del push. Gate ZG ✅ (14-nov): unit 12.402 en UTC y AR · integración 6.018 / 5.962 / 6.018 · `tests/perf` 70/70 · E2E 297 + 9 skip (`arc-archivados` 8/8) · `/agenda` 179,8/180 · `/reportes` 141,0/141 · `check:actions` 540 · `--post` local 144 PASS. [AUDIT «Ronda BC4»](AUDIT.md#ronda-bc4) (§A, §H, D-ARC y [decisiones](AUDIT.md#bc4-decisiones), resueltas el 15-nov en CZ), [QA «BC4»](QA.md) con usuarios de TMP, ADR-050 (+ enmiendas de C-IMP1, D-IMP-5, D-REP-3, D-HCR-7, G3 / D-PP-20), [RUNBOOK «M34+M35 en prod»](MIGRACIONES-RUNBOOK.md) |
+| 22 | **CZ** | Cierre del Bloque C (plan §35, decisiones de Martin del 15-nov): **export completo con 2FA y código** («por seguridad clínica») · **soporte sin archivar miembros** · borradas `setPatientShares` / `getPatientShareList` · audit de descarga sin nombre y Actividad de la HC solo propia · **aviso de HC ajena** con acción · **«Pendiente de confirmar»** en la tarjeta del plan y en Seguimiento · «Con el paciente», «Compartida con…» que frena vacío, Archivos con `clinical.read` · **cargo pendiente en el Inicio del portal** · «El copago ya está cobrado.» en la pregunta de la multa · la pérdida del turno cancelado tras recargar · seña reintegrada por MP en la sección del cargo · WhatsApp con formato · «Por cobrar» de /sala con cargos · **servicio archivado solo para reprogramar** · `engines` `22.x` | **M33b** `bc_guardas_import_autor` (trigger del «Import deshecho» + índice; autor clínico inmutable) | ✅ **en `dev-bloque-c`** (`e2644d2` Paso 0 · `19e8f37` W0 · `2a91254` W1 · Z sin commit al cierre), **sin push**; **M33b solo local**, última del push único. Gate ZG ✅ (15-nov): unit 12.465 en UTC y AR · integración 6.071 / 6.017 / 6.073 · E2E 297 + 9 skip · `tests/perf` 70/70 · `--post` local 147 PASS · `check:actions` 539 · `/agenda` 179,8/180 · `/reportes` 141,1/141 (ZG-1, decide Martin). [AUDIT «Ronda CZ»](AUDIT.md#ronda-cz) (decisiones del 15-nov, cierres y [lo que decide Martin](AUDIT.md#cz-decisiones)), [QA «CZ»](QA.md) (lo delicado del push), enmiendas de ADR-046/048/050, SECURITY §32, [RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md) |
 
 - **Prod:** reseteada el 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md), 47 migraciones hasta M19) y **viva
   con un cliente** desde ahí: no hay más reset. CF + CF2 entraron el 02-nov (M20 + M21) y CF3 + CF3b el 05-nov (M22-M24):
-  **52 migraciones en prod, 62 en el repo**. Pendientes: **M25** (CF4), **M26** (CF5a; CF5b y CF5c no suman), **M27** y
-  **M28** (PP), **M30** (BC1, con 2 DROP aprobados), **M31** (F1, aditiva; antes, el bucket `exercise-media`),
-  **M32** (BC2, aditiva con backfills; mensaje a TMP antes y push en la misma ventana), **M33** (BC3, aditiva con el
-  backfill 4B; fuera del horario del turnero, mensaje a TMP después del push) y **M34 + M35** (BC4: M34 aditiva, M35 con
-  4 `DROP INDEX` aprobados; juntas, fuera del horario del turnero, con `pre.M35.collisions` = 0), **antes** del push
-  ([RUNBOOK](MIGRACIONES-RUNBOOK.md)). M29 reservada. Numeración del Bloque C (13-nov): M30 Importar (BC1) · **M31** F1
-  ejercicios · **M32** HC por registro (BC2) · **M33** cargos por ausencia (BC3, con la 4B de F2 adentro) ·
-  **M34 + M35** Archivados (BC4). La migración aditiva que recomienda el cierre de BC1 (ZA-2 + REP-PERF-1) quedó fuera de M33 (§H-1 de
-  BC3): si Martin la aprueba, va como **M33b**, una migración nueva con timestamp posterior a M35.
+  **52 migraciones en prod, 63 en el repo**. Las **11 pendientes van en un solo push** (decisión 15 de Martin, 15-nov):
+  M25 (CF4) → M26 (CF5a) → M27 + M28 (PP) → M30 (BC1, con 2 DROP aprobados) → M31 (F1; antes, el bucket
+  `exercise-media`) → M32 (BC2, con backfills; mensaje a TMP antes) → M33 (BC3, con el backfill 4B) → M34 + M35 (BC4; M35
+  con 4 `DROP INDEX` aprobados y `pre.M35.collisions` = 0) → **M33b** (CZ, última), fuera del horario del turnero
+  ([RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md)). M29 reservada.
 - **Decisiones de Martin del 09-nov** (plan §31.1, filas 1-19, resumidas):
   - **Mercado Pago se prende pronto** (5): las 3 carreras que lo bloqueaban entraron en CF4. **Cobro obligatorio = sin
     pago no hay turno** (16): pasarela de 15 min, reintento mientras quede tiempo; la ficha del paciente se crea igual
@@ -71,48 +68,24 @@
     MB2 y Bloque C, cada uno con su planning (15). **Portal del paciente completo y pulido: «no olvidemos»** (19).
   - Pantalla TV con Chromecast: respuesta en plan §31.9 (8).
 - **Lo que sigue, en orden:**
-  0. CF5 completa (CF5a, CF5b y CF5c) cerrada en develop con gate ✅ (10-nov). CF4 y CF5 quedan para push.
-  1. **Push de CF4 con M25** ([RUNBOOK «M25 en prod»](MIGRACIONES-RUNBOOK.md)): `db:prod:precheck -- --pre` → backup →
-     `db:prod:deploy` → `--post` → push. Antes, **avisarle a TMP** que quien ya activó avisos en el celular empieza a recibir
-     los 4 eventos nuevos (se apagan en Configuración → Avisos). Upstash **no** hace falta (E1). Después, [QA «CF4»](QA.md).
-     VAPID ([EXTERNAL-CONFIG §0.17](EXTERNAL-CONFIG.md#push-cf2)) en cualquier momento: sin ellas no hay push.
+  0. **CZ ✅** (15-nov, fila 22): el Bloque C queda cerrado con las decisiones del 15-nov, gate ZG verde.
+  1. **Push único M25 → M35 + M33b** (lo ejecuta Martin paso a paso por chat; [RUNBOOK «Push único del Bloque
+     C»](MIGRACIONES-RUNBOOK.md)): P0 consola (Node 22.x, **VAPID**, bucket `exercise-media`, `NEXT_PUBLIC_APP_URL`,
+     `pg_dump` 17, `.env.prod.local`) → P1 `--pre` → P2 mensaje a TMP (HC por registro con R2, avisos de CF4, 2FA para el
+     export, horario) → P3 ventana (`--pre`, backup, deploy, status, `--post`) → P4 `merge --ff-only` y push → P5 humo
+     ([QA «CZ»](QA.md)) → P6 mensajes a TMP de después, `CRON_SECRET` + `CRON_HOURLY_URL`, plazos y multa de TMP, QA con
+     TMP y el **ensayo e import real** ([QA «BC1»](QA.md)). Con el push: QA «MB2», «PP», «F2», «F1», «BC2», «BC3» y «BC4».
   2. **Roles de base en prod** ([DEPLOYMENT «Setup de prod» §1](DEPLOYMENT.md)), en un horario tranquilo: `--roles` →
      `roles.supabase.sql` → `--roles` PASS → primero `DATABASE_URL_SERVICE`, después `DATABASE_URL`, verificando en
      Plataforma → Sistema → «Base de datos». La herramienta ya existe (OPS); falta el cambio en la consola.
-  3. **Mercado Pago sandbox → live** ([EXTERNAL-CONFIG §0.12](EXTERNAL-CONFIG.md)): app OAuth y webhook,
-     `MP_CONNECT_MODE=sandbox` → `scripts/diagnose-mp-connect.ts` S1-S16 → `live` → cada profesional conecta «Mi Mercado
-     Pago» → el Titular arma «Cobros online». Lo que faltaba antes de prender (aviso «Reconectá» desde un pedido o el
-     webhook, y las decisiones 23, 24 y 28 de CF4) entró en **CF5a**, así que MP se prende **con CF5a en prod**. Avisarle a
-     TMP: con Obligatorio el paciente tiene 15 min para pagar.
-     **Tareas de Martin para CF5a:** (a) scope **`write`** en la app OAuth de MP (los reintegros; un token emitido antes
-     del cambio pide reconectar) y S12-S16 del diagnóstico en sandbox ([EXTERNAL-CONFIG §0.12](EXTERNAL-CONFIG.md));
-     (b) **M26** con su runbook antes del push, sin turnero activo ([RUNBOOK «M26 en prod»](MIGRACIONES-RUNBOOK.md)):
-     decidir si va con CF4 en el mismo deploy o después (fila 11, rec.: CF4 con M25 sola primero); (c) **avisarle a TMP**:
-     se puede imputar un pago a otro turno impago del mismo profesional y reintegrar desde la app; bloquear un horario,
-     el candado o un día cerrado anula las reservas que se están pagando (con aviso antes); el saldo de los planes ahora
-     cuenta la seña (D-CF5-14); el Inicio muestra números nuevos (todo el consultorio para quien no atiende, confirmado
-     pasado = realizado); **CF5b/CF5c** (sin migración, mismo push que CF5a): todo botón dice «Guardando…» al instante y
-     los avisos de «guardado» de los editores en línea pasaron al propio botón; el Mes tiene «Turnos» (con nombres cortos
-     de pacientes) y «Carga» (% ocupado). Después, [QA «CF5a», «CF5b» y «CF5c»](QA.md).
-  4. **MB2 ✅ (11-nov), PP ✅ y F2 ✅ (12-nov) en develop** (plan §33; [AUDIT «Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp) y
-     [«Ronda F2»](AUDIT.md#ronda-f2)). MB2 (fila 14) y F2 (fila 16) no tienen migración; PP (fila 15) trae M27 + M28.
-     **El push de MB2 va después del Bloque C** por decisión de Martin (11-nov, enmienda la decisión 9); PP y F2 salen
-     con él salvo que Martin decida otra cosa.
-     - **Push de PP:** M25 → M26 → M27 → M28 con su runbook (`--pre` → backup → `db:prod:deploy` → `--post`) **antes**
-       del deploy del código, que sale con todo apagado (`PORTAL_AUTH_MODE=link`, plazos NULL, `PER_BOOKING`). Después,
-       `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions.
-     - **Prender el portal con código** ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)): **Node 22 en Vercel** (con
-       Node 20 el canje falla en silencio, fila 143) y `engines.node` → Supabase «Email OTP Length» = 8 y rate limit de
-       «token verifications» (ZA-1) → Google y Meta → `diagnose-auth` S13-S19 → [QA «PP»](QA.md) en un iPhone real →
-       `PORTAL_AUTH_MODE=otp` → TMP elige sus plazos y su modo de cobro de planes.
-     - Martin decide las filas pendientes de MB2 ([8, 56 y 58](AUDIT.md#mb2-decisiones)) y de PP
-       ([48, 64, 84, 104/118, 117, 119, 135, 142, 146 y 153](AUDIT.md#pp-decisiones)), todas con default aplicado y
-       recomendación.
-     - Con el push: [QA «MB2»](QA.md) en dispositivos reales, [QA «PP»](QA.md) y [QA «F2»](QA.md).
-     - Después, **Bloque C** (plan §34: BC1 Importar pacientes ∥ Reportes base ✅, **F1** ejercicios con fotos ✅, **BC2**
-       HC por registro ✅, **BC3** cargos por ausencia + 4B ✅ y **BC4** Archivados ✅ en `dev-bloque-c`, filas 17-21: **Bloque C
-       completo**, sin push; AFIP y chat interno afuera; suma los backlogs `mb2c` y `ppc`). Aparte, el planning de **Atención a domicilio** (decisión 3 de
-       MB2+PP).
+  3. **Mercado Pago sandbox → live** ([EXTERNAL-CONFIG §0.12](EXTERNAL-CONFIG.md)): scope **`write`** en la app OAuth
+     (un token emitido antes pide reconectar), `MP_CONNECT_MODE=sandbox` → `scripts/diagnose-mp-connect.ts` S1-S16 →
+     `live` → cada profesional conecta «Mi Mercado Pago» → el Titular arma «Cobros online». Avisarle a TMP: con
+     Obligatorio el paciente tiene 15 min para pagar.
+  4. **Prender el portal con código** ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)): «Email OTP Length» = 8 y rate
+     limit de «token verifications» (ZA-1 de PP) → Google y Meta → `diagnose-auth` S13-S19 → [QA «PP»](QA.md) en un
+     iPhone real → `PORTAL_AUTH_MODE=otp` → TMP elige sus plazos y su modo de cobro de planes.
+  4b. **CF6, a pedido** (abajo). Aparte, el planning de **Atención a domicilio** (decisión 3 de MB2+PP).
   5. **Activaciones que quedan**, de a una: Sentry (2 semanas → CSP enforce) → Google OAuth → `SAAS_BILLING_MODE=manual`
      (cuando Martin quiera cobrar) → Meta / WhatsApp (diferido) → TV real (§31.9). **Upstash al final** (diferido por
      Martin): con las claves cargadas pasan a obligatorias. Antes de vender: `LEGAL_ENTITY` (`lib/legal.ts:27`) y las
@@ -135,49 +108,47 @@
   ✅ «modificado» en todo lo visible del import · ✅ la plata de pacientes archivados fuera de Reportes (enmienda de C-REP2)
   · ✅ **F1b parcial**: vista previa de WhatsApp con foto siempre (miniatura JPEG al subir) o «mockup» con la paleta,
   colores del consultorio en `/e/` y en su OG, flechas del lightbox en los extremos · ✅ selects y búsquedas con aire a la
-  derecha (regla compartida + guard). EJ-MIG-H1 → **M32** (W0 de BC2); la migración de BC1 (ZA-2 + REP-PERF-1), al cierre
-  del Bloque C.
+  derecha (regla compartida + guard). EJ-MIG-H1 → **M32** (W0 de BC2); la migración de BC1 (ZA-2 + REP-PERF-1) es
+  **M33b** (CZ).
 - **F1b · lo que queda diferido de F1** (`wip-20/bc-design-f1.md` §A, [AUDIT «Ronda F1»](AUDIT.md#ronda-f1)), a pedido:
   «Duplicar como propio» desde un global · peso y descanso en las sesiones del plan y su selector · subir video, GIF o 1:1
   · fotos por paciente · QR · WhatsApp Cloud API con media · portadas en la grilla de la biblioteca · mail con el link ·
   logo del consultorio en `/e/` · fotos (y miniaturas OG) en el export del consultorio (EJ-EX-H2, decisión 7). La isla de
   la galería está en 2.060 / 2.112 B (ZF2-H1): lo que se sume ahí saca algo antes.
-- **Bloque C · completo** (plan §34): ~~BC1~~ ✅ · ~~F1~~ ✅ · ~~BC2~~ ✅ · ~~BC3~~ ✅ · ~~BC4~~ ✅ (filas 17-21), todo en
-  `dev-bloque-c`, **sin push**. **Ahora va el push del Bloque C** (decisión de Martin, 13-nov), junto con los hallazgos y
-  las decisiones que falten (DEC-REP-1, DEC-PUB-H1, DEC-SEL-H2, los defaults D-EJ y de sesión de F1, y las de BC2, BC3 y
-  BC4). Antes:
-  la migración de BC1 (ZA-2 + REP-PERF-1), el bucket `exercise-media` listo ([EXTERNAL-CONFIG §0.21](EXTERNAL-CONFIG.md#f1));
-  después: [QA «F1»](QA.md) y «DEC» en dispositivos reales, y el ensayo y el import real de TMP ([QA «BC1»](QA.md)).
-- **BC2 · decisiones y backlog** ([AUDIT «Ronda BC2»](AUDIT.md#ronda-bc2)). Martin decide antes del push, todas con
-  default seguro y recomendación ([tabla](AUDIT.md#bc2-decisiones)): 2FA prendida + step-up para el export completo
-  (ZA-8, rec.: sí, y avisarlo a TMP) · reserva pública por DNI que da datos `full` (ZA-7) · excepción de `custodySelf` ·
-  aviso de HC oculta (`hasHiddenHistory`, W3-REV-6) · operativo del plan para todo `full` (W2-REV-3, enmienda de
-  C-HCR6) · techos de sentencias (W2-REV-4) · borrar `setPatientShares`/`getPatientShareList` (INT-W3-H2, rec.: antes del
-  push) · defaults D-HCR-1..8 y PA-4. Backlog: comentarios de F1 que dicen «la base no lo exige»
-  (HCR-MIG-H4) · `isClinicalOwner` deprecado y renombrar `hcAccessError` · tercera copia del hash de recuperación en la
-  E2E · `NoteCard` con la línea «Compartida con…» · tanda *contract*: borrar `Patient.notes/diagnosis*`, `PatientShare`
-  y `PatientRow.notes`. **`/agenda` queda a 0,6 kB del techo** (ZG-5).
-- **BC3 · decisiones y backlog** ([AUDIT «Ronda BC3»](AUDIT.md#ronda-bc3)). Martin decide antes del push, todas con
-  default seguro y recomendación ([tabla](AUDIT.md#bc3-decisiones)): excepción «quien creó el cargo puede deshacer su marca»
-  (ZF1-1, rec.: dejarla) · Inicio del portal con el cargo pendiente (ZB-13, +1 sentencia, rec.: aprobarlo) · el copago
-  cobrado a mano no descuenta la multa (ZA-5, rec.: línea en la pregunta) · seña reintegrada por fuera (D-AUS-18) ·
-  M33b con `Booking_reject_import_undone` + índice (§H-1, rec.: sí) y el guard del autor (§H-2) · defaults D-AUS-1..22 y
-  D-4B-1..9. Backlog sin plata ni seguridad (ZG-2, a un fixer de lib antes del push o a BC4): la línea del cargo del
-  cancelado al recargar el detalle del portal · número de WhatsApp sin formato · contador del chip «Por cobrar» de la
-  lista de /sala · acotar `notify` a `plan-booking` (AUS-PORT-H7) · tipar `patient-profile` con el cargo (AUS-U4-H8) ·
-  mutaciones de control de AUS-MAIL/AUS-4BK (INT-W1-H4) · «Ver el cargo» en el toast · `eslint .` del repo (ZG-3). QA
-  manual: el realtime de la sección del cargo con Supabase real (AUS-E2E-H2). **`/agenda` sigue a 0,3 kB del techo.**
-- **BC4 · decisiones y backlog** ([AUDIT «Ronda BC4»](AUDIT.md#ronda-bc4)). Martin decide con el push, todas con
-  default seguro y recomendación ([tabla](AUDIT.md#bc4-decisiones)): soporte en Archivados (hoy solo mira, pero archiva
-  miembros; rec.: solo lectura para todo, W3-REV-7 / ZA-7) · `/privacidad#eliminar-cuenta` sin subir `LEGAL_VERSION`
-  (ARC-U-PORT-H3, rec.: no subirla) · lista de archivos de Archivados sin exigir `full` (ZA-6) · búsqueda de huecos con un
-  servicio archivado (ZA-8) · la Secretaria archiva turnos (ARC-BK-H3) · trigger `PatientFile_no_hard_delete` en la
-  migración siguiente al deploy (§H-2, rec.: sí) · supresión por Ley 25.326 (§H-3, con el abogado) · defaults D-ARC-1..25.
-  Backlog: el copy de «Import deshecho» que dice que ocupa el DNI (INT-W2-H1, **falso desde M35**: a un fixer de lib antes
-  del push) · 2 comentarios «`removeMember` borra» (ARC-TEAM-H10) · sellos en un módulo sin sesión (INT-W2-H6) · archivar
-  una cuenta desde Plataforma (ARC-U-PORT-H4) · índice de `Patient.portalUnlinkedUserId` si `Patient` crece (ARC-PERF-5) ·
-  los objetos de archivos archivados se acumulan en el bucket (sin purga, D-ARC-13). QA manual: ban y revocación de
-  sesiones con Supabase real.
+- **Bloque C · cerrado** (plan §34 y §35): ~~BC1~~ ✅ · ~~F1~~ ✅ · ~~BC2~~ ✅ · ~~BC3~~ ✅ · ~~BC4~~ ✅ · ~~CZ~~ ✅ (filas
+  17-22), todo en `dev-bloque-c`, **sin push**. Las decisiones de todas sus rondas se resolvieron el 15-nov
+  ([AUDIT «Ronda CZ»](AUDIT.md#cz-decisiones-15nov)); quedan 7 con default aplicado para que Martin confirme
+  ([tabla](AUDIT.md#cz-decisiones): +1 sentencia en planes y en `suggestNextFreeSlot`, alcance de «soporte en solo
+  lectura», copy de la pista del servicio archivado en el alta, genérico en el turnero, `/reportes` 141,1 y la seña
+  retenida tras recargar), ninguna frena el push.
+- **CF6 · la tanda siguiente** (Martin, 15-nov; **se planifica a pedido**, después del push; plan §35.8):
+  1. Seña y multa propias del plan, unificadas y configurables en Configuración (los turnos del plan no llevan seña ni
+     multa por turno; revisa D-CF5-14 y `booking_fee_guard`, con migración).
+  2. Historial de versiones de la multa en Configuración y Mi agenda, y cargos por profesional en Reportes.
+  3. Supresión real a pedido expreso del paciente (desde el ticket «Privacidad» en Plataforma, allowlist del guard
+     C-ARC6 con motivo, audit sin PHI) + `archivePortalAccount` de Plataforma (ARC-U-PORT-H4).
+  4. Ejercicios por profesional: «Solo yo» o «Todo el consultorio», el Titular en solo lectura sobre lo ajeno, editar,
+     archivar y restaurar solo el autor (ARC-K-H3), backfill del autor (migración). Hasta CF6, en TMP todos ven y editan
+     los ejercicios del consultorio.
+  5. «Restaurar miembro» en Plataforma si el email no se usó.
+  6. Trigger `PatientFile_no_hard_delete` (§H-2 de BC4).
+  7. Inventario de configuraciones (por usuario, del consultorio, quién edita las de otros) para que Martin decida.
+  8. **Datos de la cuenta del paciente en `/privacidad` + `LEGAL_VERSION`, con el abogado** (diferido: Martin decidió no
+     subir `LEGAL_VERSION` en el push).
+  9. Precios con Reportes (REP-M).
+  Más lo que CZ le pasa: ZA-1 (reactivar un turno de un «Import deshecho»), CZ-MIG-H5 (plan sin turnos para un «Import
+  deshecho»), ZG-3 (intermitente `[IMP-E2E-4/8]`) y lo que Martin decida de CZ-SEC-H1, ZG-1 y CZ-$U-H2.
+- **BC2 · backlog** ([AUDIT «Ronda BC2»](AUDIT.md#ronda-bc2); sus decisiones se resolvieron el 15-nov): comentarios de
+  F1 que dicen «la base no lo exige» (HCR-MIG-H4) · `isClinicalOwner` deprecado y renombrar `hcAccessError` · tercera
+  copia del hash de recuperación en la E2E · `NoteCard` con la línea «Compartida con…» · tanda *contract*: borrar
+  `Patient.notes/diagnosis*`, la tabla `PatientShare` y `PatientRow.notes`. **`/agenda` queda a 0,2 kB del techo.**
+- **BC3 · backlog** ([AUDIT «Ronda BC3»](AUDIT.md#ronda-bc3); decisiones resueltas el 15-nov y ZG-2 hecho en CZ): acotar
+  `notify` a `plan-booking` (AUS-PORT-H7) · tipar `patient-profile` con el cargo (AUS-U4-H8) · «Ver el cargo» en el
+  toast · `eslint .` del repo (ZG-3). QA manual: el realtime de la sección del cargo con Supabase real (AUS-E2E-H2).
+- **BC4 · backlog** ([AUDIT «Ronda BC4»](AUDIT.md#ronda-bc4); decisiones resueltas el 15-nov): 2 comentarios
+  «`removeMember` borra» (ARC-TEAM-H10) · sellos en un módulo sin sesión (INT-W2-H6) · índice de
+  `Patient.portalUnlinkedUserId` si `Patient` crece (ARC-PERF-5) · los objetos de archivos archivados se acumulan en el
+  bucket (sin purga, D-ARC-13). QA manual: ban y revocación de sesiones con Supabase real.
 - **BC1 · backlog** ([AUDIT «Ronda BC1»](AUDIT.md#ronda-bc1)): `auditEvent.createMany` en «Asignar a…» si se ve lento
   (REV-W2-4) · renombrar `[REP-P*]` de `rep-money` (REP-T-3) · «No importar» por fila (ZB-23 e) · pestaña de NEEDS_REVIEW
   si cuesta encontrarlas · `[CF5-MIG3]` y `[BO-Z B1]` intermitentes.

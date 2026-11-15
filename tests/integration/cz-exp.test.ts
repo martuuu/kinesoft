@@ -53,7 +53,7 @@ import { cookies } from "next/headers";
 import type { PrismaClient } from "@prisma/client";
 import { GET as exportTenant } from "@/app/api/consultorio/export/route";
 import { confirmTenantExportStepUp } from "@/lib/tenant-export-stepup";
-import { setStepUpCookie, STEP_UP_COOKIE, TWO_FACTOR_COOKIE } from "@/lib/two-factor-cookie";
+import { makeTwoFactorProofValue, setStepUpCookie, STEP_UP_COOKIE, TWO_FACTOR_COOKIE } from "@/lib/two-factor-cookie";
 import { StepUpRequiredError, TwoFactorSetupRequiredError } from "@/lib/two-factor-step-up";
 import { classifyStepUpError } from "@/lib/two-factor-logic";
 import { startSupport } from "@/lib/platform-support";
@@ -160,6 +160,33 @@ describe.skipIf(!RUN)("[CZ-EXP] export completo con 2FA y step-up (ZA-8 de BC2)"
     const res = await exportTenant(new Request(URL_));
     expect(res.status).toBe(403);
     expect(await res.text()).not.toMatch(PHI);
+  });
+
+  // ZA de CZ: las otras dos formas de colar una cookie de step-up que [CZ-EXP4] no cubría. Por qué: la ruta es la barrera
+  // real (pegar la URL), y `requireStepUp` decide con `verifySessionProof` (usuario + sesión + vencimiento + firma). Un
+  // código pedido hace más de 10 min (la PC compartida que alguien dejó abierta) o la cookie de OTRA persona en el mismo
+  // navegador no pueden abrir el export de toda la HC.
+  it("[CZ-ZA3] cookie de step-up VENCIDA (> 10 min) o de OTRO usuario (misma sesión) → 403, sin datos ni audit", async () => {
+    const before = await startedAudits(A.tenantId);
+    await with2FA(A.userId, { totp: true, stepUp: false });
+    // Vencida: emitida hace 11 min (TTL de 10 min).
+    cookies().set(STEP_UP_COOKIE, makeTwoFactorProofValue("step_up", A.userId, `sess-${A.userId}`, Date.now() - 11 * 60_000));
+    const stale = await exportTenant(new Request(URL_));
+    expect(stale.status).toBe(403);
+    expect(await stale.text()).not.toMatch(PHI);
+    // De otro usuario (el Titular de S) firmada con el session_id de A: el uid no coincide.
+    cookies().set(STEP_UP_COOKIE, makeTwoFactorProofValue("step_up", S.userId, `sess-${A.userId}`));
+    const foreign = await exportTenant(new Request(URL_));
+    expect(foreign.status).toBe(403);
+    expect(await foreign.text()).not.toMatch(PHI);
+    // La action del botón responde igual (pide el código, no deja pasar).
+    await expect(confirmTenantExportStepUp()).rejects.toBeInstanceOf(StepUpRequiredError);
+    expect(await startedAudits(A.tenantId)).toBe(before);
+    // Control: con la cookie fresca de A, sí.
+    setStepUpCookie(A.userId, `sess-${A.userId}`);
+    const ok = await exportTenant(new Request(URL_));
+    expect(ok.status).toBe(200);
+    await ok.text();
   });
 
   it("[CZ-EXP5] la 2FA pendiente sigue cortando ANTES (401), aunque haya una cookie de step-up", async () => {

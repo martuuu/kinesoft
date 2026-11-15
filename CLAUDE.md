@@ -232,7 +232,7 @@
       `ExerciseImage` (propios), no `ExerciseMedia` (catálogo global de Plataforma). «F1b» = lo diferido de F1.
     - **Numeración (13-nov, manda sobre §34.3 del plan):** **M30** = `bc_import_pacientes` (BC1), **M31** =
       `bc_ejercicios` (F1), **M32** = HC por registro (BC2), **M33** = cargos por ausencia (BC3), **M34** =
-      `bc_archivados` + **M35** = `bc_archivados_unicos` (BC4); la 4B de F2 va dentro de M33. «M33b» = la migración opcional de §H-1/§H-2 de BC3, si Martin la aprueba. M29 sigue reservada (reintegro parcial del plan). ADR-046 = HC por
+      `bc_archivados` + **M35** = `bc_archivados_unicos` (BC4); la 4B de F2 va dentro de M33. **M33b** = `bc_guardas_import_autor` (§H-1/§H-2 de BC3, aprobada el 15-nov, tanda CZ; timestamp posterior a M35, va última). M29 sigue reservada (reintegro parcial del plan). ADR-046 = HC por
       registro (✅ BC2), **ADR-047 = Importar**, ADR-048 = Ausencias, **ADR-049 = Reportes**, **ADR-050 = Archivados** (✅ BC4), ADR-051 = F1.
     - **BC2 (13/14-nov, HC por registro; M32 = `bc_hc_por_registro`, ADR-046):** olas «W0» (sesión «HCR-MIG», sola),
       «W1» (K-SCOPE, K-VIS, K-CAP, K-GRANT), «W2» (R-HC, R-EXP, R-FILE, R-PLAN, R-SES, R-PAT, R-AG, R-DASH) y «W3» (U-VIS,
@@ -306,6 +306,19 @@
         quitados» = `PatientUserAddress.archivedReason` (`user` | `account`). «`_live_key`» = los 4 únicos parciales de
         vivos de M35. «Archivados» (pestaña, BC4) no es «Import deshecho» ni el filtro `?filter=archived` de Pacientes
         (que existía antes y es el link de la pestaña).
+    - **CZ (15-nov, cierre del Bloque C; plan `necesito-que-asumas-el-prancy-rossum.md` §35, resumen en el §35 del
+      plan maestro):**
+      - **Olas.** «Paso 0» (engines `22.x`), «W0» = CZ-MIG (M33b, sola), «W1» = CZ-EXP, CZ-SEC, CZ-HC, CZ-HCU, CZ-$, CZ-BK,
+        CZ-$U y CZ-T, con su revisor «W1-REV» e integrador «INT-W1» (W0 tuvo «W0-REV»). Cierre: «ZA» (plata y seguridad),
+        «ZG» (gate) y «DOC». **No** son los de BC1-BC4, F1, PP ni de ninguna tanda anterior.
+      - **Hallazgos.** «CZ-<SESIÓN>-Hn» (CZ-MIG-H1, CZ-SEC-H1, CZ-$U-H2…), «W0-REV-n», «W1-REV-n», «INT-W1-Hn», «ZA-n» y
+        «ZG-n» **de CZ** (AUDIT «Ronda CZ»). «CZ-$» es una sesión, no una variable.
+      - **IDs de test.** `[CZ-MIG*]`, `[CZ-EXP*]` / `[CZ-EXP-U*]`, `[CZ-SEC*]`, `[CZ-HC*]`, `[CZ-HCU*]`, `[CZ-$*]`,
+        `[CZ-$U*]`, `[CZ-BK*]`, `[CZ-T*]`, `[CZ-ZA*]` y `[CZ-ZG1]`. Con `-t`, el `$` se escapa.
+      - **«CF6»** = la tanda siguiente al push (seña y multa propias del plan, historial de la multa y cargos por
+        profesional en Reportes, supresión real a pedido del paciente, ejercicios por profesional, «Restaurar miembro» en
+        Plataforma, `PatientFile_no_hard_delete`, inventario de configuraciones, datos de la cuenta del paciente con el
+        abogado, precios con Reportes); **se planifica a pedido**. No es CF..CF5 ni las CF-D* / D-CF2-* / D-CF3-*.
     - «Import deshecho» = `Patient.archivedReason = 'import_undo'` (archivado por el deshacer, restaurable): no es un
       paciente borrado ni la pestaña «Archivados» de BC4. «Consultorio común» = paciente sin profesional asignado.
       «Falta DNI» = DNI NULL o vacío (filtro `?dni=falta`).
@@ -316,5 +329,5 @@
   `restoreStamp`, CAS y `auditArchiveInTx` en la misma tx) y se restaura desde Configuración › «Archivados». La regla la
   custodia `tests/unit/arc-no-hard-delete.test.ts`: allowlist exacta con motivo y cantidad; agregar un `.delete` /
   `.deleteMany` / `DELETE FROM` / `storageRemove` = cambiar el test con su motivo, nunca para pasar el gate. Lo archivado
-  no se purga.
+  no se purga: se borra solo a pedido expreso del paciente (regla del 15-nov; la función va en CF6).
 - Las skills genéricas de `.claude/skills/` no mandan sobre `.docs/`, sobre AGENTS.md ni sobre este archivo.

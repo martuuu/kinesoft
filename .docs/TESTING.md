@@ -685,7 +685,14 @@ su alcance queda vacío (anti falso verde).
     at localhost:5433`, fila 131);
   - `[CF5-MIG3]`, `pf2-config-budget`, `cf2-lead-contact` y `[PH-S-14]` bajo carga (filas 5 y 49). La causa de
     `[CF5-MIG3]` quedó medida en el gate de BC1: compara un `updatedAt` del reloj del host (Prisma) con uno del trigger
-    (`clock_timestamp()` de la DB) y falla si la VM de Docker va 8-17 ms atrás. Arreglo: leer el `before` de la DB.
+    (`clock_timestamp()` de la DB) y falla si la VM de Docker va 8-17 ms atrás. Arreglo: leer el `before` de la DB
+    (o el margen de 1 s de `refundFromPanel`, W1-REV-1 de CZ). El gate de CZ no lo vio;
+  - E2E (gate de CZ, 1 de 4 cada uno): `[IMP-E2E-4/8]` (el modal de la otra pestaña pierde el paciente preseleccionado
+    después del deshacer y sale la validación del cliente en vez del rechazo del server; hipótesis: un refresh del
+    bootstrap, que filtra `archivedAt: null` en `lib/agenda-page-loader.ts:207-211`; revisarlo en CF6) y `[HCR-E2E5]`
+    (`expectNoLeak` encuentra RSC y una action de `/configuracion` sin terminar a los 10 s con la máquina cargada: no es
+    una fuga);
+  - integración, rol app: `[IAM-4b]` y `[HCR-R-FILE6]` por el mismo corte de conexión al Docker.
 
 ### Patrones nuevos de BC1 (Importar pacientes y Reportes, M30, 12/13-nov-2026)
 
@@ -903,6 +910,43 @@ su alcance queda vacío (anti falso verde).
 - **Baselines regrabadas solo en 4 rutas** (ARC-PERF): `/plataforma/usuarios/[id]` 141,6, `/onboarding` 151,1 y
   `/portal/perfil/domicilios(/[id])` 110,8. Las demás suben +0,1/+0,2 por el runtime de webpack (chunks diferidos nuevos):
   eso no se regraba.
+
+### Patrones nuevos de CZ (cierre del Bloque C, M33b, 15-nov-2026)
+
+- **IDs:** `[CZ-<sesión><n>]`: `[CZ-MIG1..9]` (M33b y su precheck), `[CZ-EXP1..9]` + `[CZ-EXP-U1..7]` (render),
+  `[CZ-SEC1..5]`, `[CZ-HC1..7]`, `[CZ-HCU1..8]`, `[CZ-$1..11]` (plata y portal; `[CZ-$*]` no es una variable: con `-t`,
+  escapar el `$`), `[CZ-$U1..5]` (render), `[CZ-BK1..8]`, `[CZ-T1..14]` (endurecimiento de AUS-MAIL / 4B),
+  `[CZ-ZA1..3]` (ataques de ZA) y `[CZ-ZG1]` (selector de la E2E). Los `ZA/ZG/W0-REV/W1-REV/INT-W1` de CZ no son los de
+  otras tandas.
+- **Step-up real en integración:** `cz-exp` firma la cookie de step-up de verdad contra el `session_id` del token (molde
+  `titularWith2FA` de `hcr-grants`), sin mockear `requireStepUp`; prueba la vencida (> 10 min), la de otro usuario con
+  la misma sesión y la de otra sesión. Los archivos que miden otra cosa del export (`hcr-r-exp`, `plan-routing-matrix`,
+  `audit-trim`) mockean `requireStepUp` y lo dicen en un comentario.
+- **Triggers apagados en un test:** si un caso necesita un estado que M33b ya no permite, `ALTER TABLE … DISABLE/ENABLE
+  TRIGGER` **dentro** de una tx con ROLLBACK (`hcr-mig`) o, si tiene que comitear, en `try/finally` alrededor de esa
+  sola sentencia (`[IMP-UNDO13]`; la integración corre en serie). Si el proceso muere en el medio, el trigger queda
+  apagado en el Docker: `post.M33b.triggers` lo detecta (`tgenabled <> 'D'`).
+- **Mutación de control (CZ-T, INT-W1-H4):** un runner del scratchpad aplica **una** mutación por vez sobre el lib, corre
+  los tests y restaura desde un backup en `finally`; la evidencia (qué mutante muere con qué ID) va a los hallazgos y,
+  al terminar, `git diff` de los archivos de lib tiene que estar **vacío** (lo verifica el integrador). **Lección del
+  SIGKILL:** un corte por RAM mata el proceso sin pasar por `finally` y dejó aplicada una mutación en
+  `lib/booking-insurer-paid.ts`. Después de cualquier corte, `git diff` del lib **antes** de seguir. Un mutante que
+  sobrevive se anota como equivalente o se endurece el test.
+- **Relojes host vs contenedor:** un dato que pone Prisma con la hora del host comparado con uno de `now()` del Docker
+  puede quedar unos ms al revés (`[CZ-$8]`, `[CF5-MIG3]`). El helper del test pone el lado de la base con margen
+  (`now() + 1 s`); el lib no se toca (en prod hay un solo reloj).
+- **`check:actions` después del build es obligatorio** cuando el cliente llama a una action nueva: una action alcanzada
+  solo por `import()` no entra al manifest de Next 14.2 (INT-W1-H1). `[CZ-EXP-U6]` fija el import estático por fuente.
+- **Hojas sin `react.cache`:** un helper que importa el turnero no puede venir de `bookings-core` (arrastra
+  `lib/visibility` → `react.cache` y 2 suites render no colectan, INT-W1-H2). Va en una hoja (`lib/booking-import-undone.ts`)
+  y se re-exporta. Antes de commitear una ola que toca imports del server: la suite unit **entera**.
+- **ZG en copia aislada:** rsync sin `.env*`, `.docs`, `.next`, `node_modules` ni `.git`, `node_modules` con `cp -cR`
+  (directorio real, no symlink), verificar 0 `.env*` en la copia, tomar los dos locks y borrar la copia al final. El
+  precheck `--post` local corre con `KINESOFT_CONFIRM_PROD` fuera del entorno y después de verificar con `grep -c` que
+  `DIRECT_URL` y `DATABASE_URL` de `.env.local` apuntan a `localhost:5433`. Un comando pesado por vez (la Mac tiene
+  16 GB).
+- **E2E con texto que nombra otra opción:** un hint que dice «elegí «Un profesional»» entra en el nombre accesible del
+  radio vecino; los selectores por rol van anclados (`/^Un profesional/`, `[CZ-ZG1]`).
 
 ### Build local (`next build`) — siempre con el env local explícito
 
