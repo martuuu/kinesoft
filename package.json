@@ -2,6 +2,9 @@
   "name": "kinesoft",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "node scripts/dev-safe.mjs",
     "dev:local": "dotenv -e .env.local -- node scripts/dev-mp-fake.mjs",
