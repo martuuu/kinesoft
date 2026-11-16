@@ -173,9 +173,11 @@ import type {
   SamePatientState,
 } from "./types";
 
-// CZ (BC4 ZA-8): copys literales del §35.4 (f). Solo strings: /agenda está en el techo del bundle (no van a un módulo nuevo).
+// CZ (BC4 ZA-8): copys del §35.4 (f). Solo strings: /agenda está en el techo del bundle (no van a un módulo nuevo).
+// CZ-BK-H2 (Martin, 15-nov): este modal es solo de ALTA (no hay turno que reprogramar), así que la pista dice lo que
+// pasa acá. Se ve solo si el servicio se archiva con el modal abierto: la lista no ofrece archivados.
 const ARCHIVED_SERVICE_SUFFIX = " · archivado";
-const ARCHIVED_SERVICE_HINT = "Este servicio está archivado: solo se puede reprogramar este turno.";
+const ARCHIVED_SERVICE_HINT = "Este servicio está archivado: no se pueden dar turnos nuevos.";
 
 /** Campos del alta inline → nombre del input en este formulario (para `fieldErrors`). */
 // [PF1.2 · C-PF2] «Varias sesiones» (con su preview por fecha) y «Bloquear horario» solo aparecen al cambiar de modo:

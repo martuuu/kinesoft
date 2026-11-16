@@ -4691,7 +4691,8 @@ Rama `dev-bloque-c`:
 - `e2644d2` (Paso 0, `"engines": { "node": "22.x" }`)
 - `19e8f37` (W0, CZ-MIG = M33b y su precheck)
 - `2a91254` (W1: CZ-EXP, CZ-SEC, CZ-HC, CZ-HCU, CZ-$, CZ-BK, CZ-$U, CZ-T, revisor W1-REV e integrador INT-W1)
-- Z (ZA, ZG y DOC), **sin commit** al cierre
+- `dc18dd3` (Z: ZA, ZG y DOC)
+- después de Z: las decisiones de abajo y [CZ-SA] (el superadmin ya no cae en el alta desde la PWA)
 
 **Sin push:** el push único lo ejecuta Martin paso a paso ([RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md)).
 QA en [QA «CZ»](QA.md). Los `ZA/ZG/DOC`, `W0-REV/W1-REV` e `INT-W1-H` de esta ronda son de CZ, no los de BC1-BC4, F1,
@@ -4800,23 +4801,26 @@ código · 🔵 pendiente de Martin · ⏸ diferido a CF6).
 | §H-1 · §H-2 (BC3) · ZA-2 · REP-PERF-1 (BC1) · W0-REV-1 (BC2) | M33b | `[CZ-MIG1..9]` |
 | F2R-1 (F2) | Pasa a QA: pasar a la OS y después cambiar a Particular → el turno queda «Por cobrar» | [QA «CZ»](QA.md) ítem 15 |
 
-<a id="cz-decisiones"></a>**Decisiones de Martin pendientes** (todas con el default aplicado; ninguna frena el push).
+<a id="cz-decisiones"></a>**Decisiones de Martin (15-nov, después de Z).** Contestó W1-REV-2/3 («Consultas extra: ok»), CZ-SEC-H1
+(«Soporte: ok»), CZ-BK-H2 («Perfecto») y ZG-1 («lo aceptamos»). CZ-MIG-H1 y CZ-$U-H2 no los nombró: rige su regla del
+15-nov (lo que no menciona se acepta con la recomendación). **Todas quedan con la recomendación.** Solo CZ-BK-H2 cambió
+código: la pista ahora es «Este servicio está archivado: no se pueden dar turnos nuevos.»
 
-| ID | Pregunta | Default aplicado | Recomendación |
+| ID | Pregunta | Default aplicado | Decisión |
 |---|---|---|---|
-| W1-REV-2 · CZ-HC-H1 | El contrato pedía +0 para «Pendiente de confirmar» en la tarjeta del plan: `getPlanDetail` / `getPatientPlans` suman **+1 sentencia** solo si quien mira es del equipo y hay una sesión de suplente candidata (nunca por plan ni por sesión; `[CZ-HC6]`, `[HCR-R-PLAN6]` a `+1 +1`) | +1 condicional | **Aceptarlo.** El +0 estricto mete los grants PLAN/CUSTODY ajenos en `loadClinicalScope` y suma un subquery a toda carga de scope |
-| W1-REV-3 · CZ-BK-H3 | `suggestNextFreeSlot` con `excludeBookingId` suma +1 sentencia siempre, no solo con servicio archivado (solo en el aviso de conflicto de una edición) | Así | **Aceptarlo.** Si molesta, +0 en CF6 leyendo `archivedAt` en la fase 1 del loader |
-| CZ-SEC-H1 | La decisión 11 dice «soporte en solo lectura en todo»; el contrato sacó solo `#archiveMember`. Soporte sigue escribiendo la configuración de la allowlist de BO2 (obras sociales, servicios, sedes y salas, horarios, datos del consultorio, invitaciones, rol, suspender, reset de contraseña) | Se aplicó lo aprobado; la allowlist de BO2 queda | **Dejarla para el push** (es la ayuda de configuración a pedido del Titular, con audit y sin HC ni plata). Si «en todo» es literal, vaciarla en CF6 |
-| CZ-BK-H2 | La pista «Este servicio está archivado: solo se puede reprogramar este turno.» sale en el modal de **alta** (solo si el servicio se archiva con el modal abierto), donde no hay turno que reprogramar | El literal del contrato | **Cambiarla** a «Este servicio está archivado: no se pueden dar turnos nuevos.» (1 string, sin bundle) |
-| CZ-MIG-H1 · W0-REV-3 | El turnero no muestra el copy del staff ante el P0001 de M33b: muestra el genérico «No pudimos registrar la reserva…» | Genérico (sin oráculo de DNI; solo se llega en una carrera, porque el turnero reactiva la ficha antes) | **Mantener el genérico** |
-| ZG-1 | `/reportes` mide 141,1 kB contra la meta de 141 (C-REP7). CZ no toca Reportes: el +0,1 es del runtime compartido y sube todas las rutas | Sin recorte | **Aceptarlo** y anotar en ADR-049 que la meta es sobre la base compartida de BC4. Alternativa: recortar 0,1 kB del runtime en CF6 |
-| CZ-$U-H2 | Después de recargar, el turno cancelado dice lo que se debe, no cuánto de la seña quedó retenido | Solo lo que se debe | **Aceptarlo.** Si se quiere, sumar el campo al DTO en CF6 |
+| W1-REV-2 · CZ-HC-H1 | El contrato pedía +0 para «Pendiente de confirmar» en la tarjeta del plan: `getPlanDetail` / `getPatientPlans` suman **+1 sentencia** solo si quien mira es del equipo y hay una sesión de suplente candidata (nunca por plan ni por sesión; `[CZ-HC6]`, `[HCR-R-PLAN6]` a `+1 +1`) | +1 condicional | **Aceptado.** El +0 estricto mete los grants PLAN/CUSTODY ajenos en `loadClinicalScope` y suma un subquery a toda carga de scope |
+| W1-REV-3 · CZ-BK-H3 | `suggestNextFreeSlot` con `excludeBookingId` suma +1 sentencia siempre, no solo con servicio archivado (solo en el aviso de conflicto de una edición) | Así | **Aceptado.** Si molesta, +0 en CF6 leyendo `archivedAt` en la fase 1 del loader |
+| CZ-SEC-H1 | La decisión 11 dice «soporte en solo lectura en todo»; el contrato sacó solo `#archiveMember`. Soporte sigue escribiendo la configuración de la allowlist de BO2 (obras sociales, servicios, sedes y salas, horarios, datos del consultorio, invitaciones, rol, suspender, reset de contraseña) | Se aplicó lo aprobado; la allowlist de BO2 queda | **Queda para el push** (es la ayuda de configuración a pedido del Titular, con audit y sin HC ni plata). Si «en todo» es literal, vaciarla en CF6 |
+| CZ-BK-H2 | La pista «Este servicio está archivado: solo se puede reprogramar este turno.» sale en el modal de **alta** (solo si el servicio se archiva con el modal abierto), donde no hay turno que reprogramar | El literal del contrato | **Cambiada** a «Este servicio está archivado: no se pueden dar turnos nuevos.» (1 string, sin bundle; `components/agenda/booking-modal/index.tsx`) |
+| CZ-MIG-H1 · W0-REV-3 | El turnero no muestra el copy del staff ante el P0001 de M33b: muestra el genérico «No pudimos registrar la reserva…» | Genérico (sin oráculo de DNI; solo se llega en una carrera, porque el turnero reactiva la ficha antes) | **Se mantiene el genérico** |
+| ZG-1 | `/reportes` mide 141,1 kB contra la meta de 141 (C-REP7). CZ no toca Reportes: el +0,1 es del runtime compartido y sube todas las rutas | Sin recorte | **Aceptado** (anotado en ADR-049 que la meta es sobre la base compartida de BC4). Si se quiere, recortar 0,1 kB del runtime en CF6 |
+| CZ-$U-H2 | Después de recargar, el turno cancelado dice lo que se debe, no cuánto de la seña quedó retenido | Solo lo que se debe | **Aceptado.** Si se quiere, sumar el campo al DTO en CF6 |
 
 <a id="cz-hallazgos"></a>**Hallazgos** (🟢 cerrado · 🟡 aceptado o default · 🔵 decide Martin, arriba · 🔴 abierto · ⚪ info).
 
 | ID | Sev. | Dónde | Estado | Qué |
 |---|---|---|---|---|
-| CZ-MIG-H1 · W0-REV-3 | media | `lib/public-booking.ts:1153-1161` | 🔵 | Arriba |
+| CZ-MIG-H1 · W0-REV-3 | media | `lib/public-booking.ts:1153-1161` | 🟡 | Arriba: se mantiene el genérico |
 | CZ-MIG-H2 · W0-REV-4 · CZ-BK-H4 | baja | `lib/bookings.ts` (catch de alta, edición y lote) | 🟢 CZ-BK | Respaldo del P0001 en los catch del staff (hoy inalcanzable: la app relee la ficha `FOR KEY SHARE` antes) |
 | CZ-MIG-H3 · W0-REV-2 | baja | copy de BC1 | 🟢 W0 | El copy nuevo reemplazó al de BC1 en 3 fijaciones y 2 comentarios de `hero.tsx` |
 | CZ-MIG-H4 · W0-REV-5 · W0-REV-6 | media | 5 tests de integración | 🟢 W0 · 🟡 | Ajustados sin bajar lo que prueban. El filtro por autor del scope quedó sin test directo (ya no se llega a ese estado); el DISABLE comiteado de `[IMP-UNDO13]` lo vigila `post.M33b.triggers` |
@@ -4825,10 +4829,10 @@ código · 🔵 pendiente de Martin · ⏸ diferido a CF6).
 | CZ-MIG-H7 · H9 | info | migración, `[CZ-MIG6]` | ⚪ | SQL literal envuelto en `BEGIN` / `lock_timeout` / `COMMIT`; «re-aplicar es no-op» probado en la base, no con el CLI pelado (lee `.env`) |
 | CZ-MIG-H8 · W0-REV-1 | info | RUNBOOK | 🟢 DOC | Estado, orden y tabla de migraciones al día; el paso 6 de «M33b en prod» corregido (el turnero reactiva la ficha) |
 | W0-REV-7 · W0-REV-8 | info | `importUndoneDbRejection`, `m33bBookingTriggersCheck` | ⚪ | Probado con el error real de Prisma; el precheck descuenta los triggers de M30/M33 si van en el mismo deploy |
-| CZ-SEC-H1 | media | `lib/support-writable.ts:37-79` | 🔵 | Arriba |
+| CZ-SEC-H1 | media | `lib/support-writable.ts:37-79` | 🟡 | Arriba: la allowlist de BO2 queda |
 | CZ-SEC-H2 | baja | AuditEvent `patientFile.download` viejos | ⚪ | Siguen con el nombre (el audit no se reescribe); solo los ve quien ve el archivo |
 | CZ-SEC-H3 | info | `[HCR-V14]` | 🟢 W1-REV | Las 4 aserciones de `listPatientShares` salieron; la cobertura sigue en `[HCR-G*]` y `[HCR-R-PAT6]` |
-| CZ-HC-H1 · W1-REV-2 | media | `lib/plans-read*.ts` | 🔵 | Arriba |
+| CZ-HC-H1 · W1-REV-2 | media | `lib/plans-read*.ts` | 🟡 | Arriba: +1 condicional aceptado |
 | CZ-HC-H2 · H3 · CZ-HCU-H3 | media / baja | `lib/patient-profile-loader.ts`, `PLAN_READ_SELECT` | 🟢 INT-W1 | Handoffs aplicados: la tarjeta del perfil y `getPatientPlans` dan lo mismo |
 | CZ-HC-H4 · H5 · H6 | info | resumen de la HC, criterio compartido, fixtures | ⚪ | Sin raíces visibles el resumen ahora devuelve fila; la timeline sigue marcando «Pendiente de confirmar» a lectores no-equipo (como en BC2) |
 | CZ-$-H1 | info | `PortalBookingFee` | 🟡 | Suma `owedCents` al literal (4 claves, sin PHI) |
@@ -4839,11 +4843,11 @@ código · 🔵 pendiente de Martin · ⏸ diferido a CF6).
 | CZ-HCU-H2 | info | AUDIT W3-REV-6 | 🟢 DOC | Fila de BC2 cerrada |
 | CZ-HCU-H4 | info | foco de W3-REV-5 | ⚪ QA | Efecto de DOM: va al [QA «CZ»](QA.md) |
 | CZ-$U-H1 | info | `matchesDeskFilter` | 🟡 | El 3.er parámetro es opcional: una cara que no lo pase cuenta solo copago |
-| CZ-$U-H2 | info | turno cancelado tras recargar | 🔵 | Arriba |
+| CZ-$U-H2 | info | turno cancelado tras recargar | 🟡 | Arriba |
 | CZ-$U-H3 | info | sección del cargo | 🟡 | Con la seña reintegrada, la línea reemplaza a «Se descontó la seña…» |
 | CZ-BK-H1 | info | `listAvailableSlots` | 🟡 | `bookingId` listo en el server; ninguna cara del staff lo manda hoy (la reprogramación del drawer va sin grilla y su «próximo libre» sí lo pasa) |
-| CZ-BK-H2 | baja | `ARCHIVED_SERVICE_HINT` | 🔵 | Arriba |
-| CZ-BK-H3 · W1-REV-3 | info | sentencias | 🔵 | Arriba |
+| CZ-BK-H2 | baja | `ARCHIVED_SERVICE_HINT` | 🟢 | Arriba: copy cambiado |
+| CZ-BK-H3 · W1-REV-3 | info | sentencias | 🟡 | Arriba: aceptado |
 | CZ-BK-H5 · INT-W1-H6 | info | `ListSlotsQueryCz` | 🟡 | `.extend` local del zod; moverlo es opcional |
 | CZ-EXP-H1 · W1-REV-4 | media | `/suspendido` | 🟡 | El código se pide en línea (`TwoFactorChallenge` con `next/dynamic`): C-F7 prohíbe `Modal` en superficies públicas. La barrera es la ruta |
 | CZ-EXP-H2 | baja | `step-up-modal.tsx` | 🟢 INT-W1 | El modal repite el porqué (`stepUpReason`, `[CZ-EXP-U7]`) |
@@ -4863,14 +4867,15 @@ código · 🔵 pendiente de Martin · ⏸ diferido a CF6).
 | ZA-2 | info | `copagoCollectedByHand` | ⚪ | No excluye el `Payment` legado PAID (Caja sí): diría «El copago ya está cobrado.», que es cierto. No cambia plata |
 | ZA-3 | info | Inicio vs Pagos | ⚪ | Con más de 20 cargos pendientes los números difieren (Pagos lista 20) |
 | ZA-4 | info | `SUPERADMIN_2FA_BYPASS` | ⚪ | Un superadmin que además es Titular exporta sin código mientras dure el bypass de HF-3 (anotado en SECURITY) |
-| ZG-1 | baja | `/reportes` | 🔵 | Arriba |
+| ZG-1 | baja | `/reportes` | 🟡 | Arriba: aceptado |
+| CZ-SA | baja | `lib/onboarding-logic.ts` (`decideAppGate`), `app/(app)/layout.tsx`, `app/onboarding/page.tsx`, `components/onboarding/onboarding-shell.tsx` | 🟢 | Pedido de Martin (15-nov): el superadmin abría la PWA (`start_url: /dashboard`) y caía en el alta del consultorio, sin barra de direcciones para salir. Ahora el gate manda al superadmin sin consultorio usable a `/plataforma` (después del bloqueo y de la 2FA), y el alta muestra «Ir a Plataforma» si la sesión es de un superadmin. `[CZ-SA1..3]` en `tests/unit/onboarding-logic.test.ts`; el test «sin bucle» suma la dimensión `platformAdmin` |
 | ZG-2 | baja | `[IMP-E2E-1]` | 🟢 ZG | Strict mode: el `commonHint` nuevo nombra «Un profesional»; selectores anclados (`[CZ-ZG1]`) |
 | ZG-3 | baja | `[IMP-E2E-4/8]` | ⚪ intermitente | 1 de 4: el modal pierde el paciente tras el deshacer en otra pestaña (hipótesis: refresh del bootstrap). TESTING «Intermitentes» y CF6 |
 | ZG-4 | baja | `[HCR-E2E5]` | ⚪ intermitente | 1 de 4: `expectNoLeak` con la máquina cargada; no es una fuga |
 | ZG-5 | info | rol app | ⚪ | 2 cortes de conexión al Docker; re-corridos verdes |
 
-**Para CF6** (sin fecha, se planifica a pedido; lista completa en el ROADMAP): ZA-1, CZ-MIG-H5, ZG-3, y lo que Martin
-decida de CZ-SEC-H1, ZG-1 y CZ-$U-H2.
+**Para CF6** (sin fecha, se planifica a pedido; lista completa en el ROADMAP): ZA-1, CZ-MIG-H5 y ZG-3. CZ-SEC-H1, ZG-1 y
+CZ-$U-H2 quedaron aceptados el 15-nov: solo vuelven si Martin lo pide.
 
 
 ### Resumen del checklist (al 2026-09-29)

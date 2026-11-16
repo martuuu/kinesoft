@@ -119,6 +119,11 @@ export type AppGateInput = {
    * Opcional para no romper a los callers viejos; ausente = no hace falta.
    */
   twoFactorRequired?: boolean;
+  /**
+   * [CZ-SA] La sesión es de un superadmin de Plataforma habilitado (`AccessSnapshot.profile.isPlatformAdmin`, la misma
+   * marca que exige `requirePlatformAdmin`). Opcional para no romper a los callers viejos; ausente = no lo es.
+   */
+  platformAdmin?: boolean;
 };
 
 /** `SessionBlock["kind"]` de lib/session.ts (acá solo el tipo: este módulo es puro). */
@@ -139,6 +144,8 @@ export const APP_GATE_DESTINATIONS = [
   "/suspendido",
   "/cuenta-desactivada",
   "/verificar-acceso",
+  // [CZ-SA] El superadmin sin consultorio usable. Vive en `(platform)`, que no pasa por este layout.
+  "/plataforma",
 ] as const;
 
 function withNext(path: string, next: string | null): string {
@@ -170,6 +177,11 @@ function withNext(path: string, next: string | null): string {
  *   esa página no pasa por este gate y vuelve a `next` recién con la sesión verificada, así que no hay bucle). Va
  *   después del bloqueo (un usuario deshabilitado ve el bloqueo, no un pedido de código) y ANTES de todo lo demás:
  *   sin el segundo factor no se le muestra ni el alta, ni la elección de consultorio, ni /sin-acceso.
+ * - [CZ-SA] (15-nov, pedido de Martin) Superadmin de Plataforma sin consultorio usable (sin membresías o ninguna
+ *   usable) → `/plataforma`. La PWA abre en `/dashboard` (`app/manifest.ts`) y sin barra de direcciones el superadmin
+ *   quedaba atrapado en el alta del consultorio, sin forma de escribir la URL. Mismo criterio que
+ *   `verifyAccessFallback` y `/cuenta/seguridad`. Va después del bloqueo y de la 2FA: un superadmin deshabilitado ve
+ *   `/cuenta-desactivada`. Quien quiera armar su propio consultorio entra igual a `/onboarding` desde Plataforma.
  * - OWNER de un tenant con el alta sin terminar → `/onboarding`. Los demás
  *   roles NO: un profesional invitado mientras el dueño todavía configura no
  *   tiene nada que hacer en el stepper (y no podría: es OWNER-only).
@@ -181,6 +193,7 @@ export function decideAppGate(i: AppGateInput): string | null {
   if (i.hasSession && i.twoFactorRequired) return withNext("/verificar-acceso", i.nextPath);
   if (!i.hasActor) {
     if (!i.hasSession) return withNext("/login", i.nextPath);
+    if (i.platformAdmin) return "/plataforma";
     if (!i.access || i.access.kind === "needs_onboarding") return "/onboarding";
     // `no_access`, o `ok` sin Actor (no debería pasar: `buildActor` arma el Actor desde la misma foto). Las dos van
     // a /sin-acceso, que muestra el motivo y NUNCA rebota solo a la app: si hubiera una carrera, no hay bucle.

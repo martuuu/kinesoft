@@ -125,7 +125,9 @@ describe("decideAppGate", () => {
       { kind: "no_access", reason: "missing_practitioner" },
       { kind: "no_access", reason: "pending_only" },
     ];
-    const appRoutes = ["/dashboard", "/agenda", "/pacientes", "/configuracion", "/plataforma", "/sala"];
+    // Rutas que pasan por el layout de `(app)`. `/plataforma` no: vive en `(platform)` y es destino del gate desde
+    // [CZ-SA] (superadmin sin consultorio usable).
+    const appRoutes = ["/dashboard", "/agenda", "/pacientes", "/configuracion", "/sala"];
     const blocks: Array<AppGateBlock | null> = [null, "user_disabled", "tenant_suspended", "tenant_closed"];
     let seen = 0;
     for (const hasSession of [false, true])
@@ -136,9 +138,11 @@ describe("decideAppGate", () => {
               for (const onboardingCompleted of [false, true])
                 for (const block of blocks)
                 for (const twoFactorRequired of [false, true])
+                for (const platformAdmin of [false, true])
                 for (const nextPath of [null, "/dashboard", "/agenda?d=1"]) {
                   const to = decideAppGate({
                     hasSession, hasActor, access, needsChoice, role, onboardingCompleted, nextPath, block, twoFactorRequired,
+                    platformAdmin,
                   });
                   seen++;
                   if (to === null) continue;
@@ -176,6 +180,35 @@ describe("decideAppGate", () => {
     expect(APP_GATE_DESTINATIONS).toContain("/verificar-acceso");
     expect(isValidSlug("verificar-acceso")).toBe(false);
     expect(isValidSlug("cuenta")).toBe(false);
+  });
+
+  it("[CZ-SA1] superadmin sin consultorio (o sin ninguno usable) → /plataforma, no el alta (la PWA no tiene barra de URL)", () => {
+    expect(gate({ hasSession: true, access: { kind: "needs_onboarding" }, platformAdmin: true })).toBe("/plataforma");
+    for (const reason of ["all_disabled", "missing_practitioner", "pending_only"] as const) {
+      expect(gate({ hasSession: true, access: { kind: "no_access", reason }, platformAdmin: true })).toBe("/plataforma");
+    }
+    // Sin la marca, como siempre.
+    expect(gate({ hasSession: true, access: { kind: "needs_onboarding" }, platformAdmin: false })).toBe("/onboarding");
+    expect(APP_GATE_DESTINATIONS).toContain("/plataforma");
+    expect(isValidSlug("plataforma")).toBe(false);
+  });
+
+  it("[CZ-SA2] el bloqueo y la 2FA pendiente mandan antes que Plataforma", () => {
+    expect(gate({ hasSession: true, access: { kind: "needs_onboarding" }, platformAdmin: true, block: "user_disabled" })).toBe(
+      "/cuenta-desactivada"
+    );
+    expect(gate({ hasSession: true, access: { kind: "needs_onboarding" }, platformAdmin: true, twoFactorRequired: true })).toBe(
+      "/verificar-acceso"
+    );
+    // Sin sesión no hay superadmin que valga: /login.
+    expect(gate({ hasSession: false, platformAdmin: true })).toBe("/login");
+  });
+
+  it("[CZ-SA3] superadmin CON consultorio usable entra a la app como cualquiera (y al alta si es su OWNER sin terminar)", () => {
+    expect(gate({ hasSession: true, hasActor: true, access: OK, role: "OWNER", onboardingCompleted: true, platformAdmin: true })).toBeNull();
+    expect(gate({ hasSession: true, hasActor: true, access: OK, role: "OWNER", onboardingCompleted: false, platformAdmin: true })).toBe(
+      "/onboarding"
+    );
   });
 
   it("[BO1-A] /suspendido y /cuenta-desactivada están entre los destinos y son slugs reservados", () => {

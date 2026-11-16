@@ -52,6 +52,11 @@
 }
 .brand {
   grid-column: 1 / -1;
+  /* [CZ-SA] logo a la izquierda y, para el superadmin, «Ir a Plataforma» a la derecha. */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 /* ── Riel de pasos (≥ 768) ─────────────────────────────────────────────── */

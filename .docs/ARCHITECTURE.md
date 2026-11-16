@@ -3570,8 +3570,8 @@ migración.
   la página y recortarlo a ciegas no vale el riesgo). Documental: `scripts/bundle-baseline.json` guarda la medición (140,4)
   y el script bloquea por grupo `workspace` ≤ 180 + crecimiento > 10 %; no hay grupo propio de una sola ruta.
   BC4 la dejó en 141,0. El gate de CZ midió **141,1**: CZ no toca Reportes (su chunk pesa 1,9 kB) y el +0,1 es del
-  runtime compartido, que sube todas las rutas. Decide Martin (ZG-1 de CZ; recomendado: aceptarlo y leer la meta sobre
-  la base compartida de BC4).
+  runtime compartido, que sube todas las rutas. **Aceptado** por Martin el 15-nov (ZG-1 de CZ): la meta se lee sobre la
+  base compartida de BC4.
 
 **Consecuencias.** Las cancelaciones tardías y los cargos entraron con BC3 (Reportes+, enmienda de C-REP2 y C-REP7 en
 ADR-048). Un turno archivado no cuenta en los

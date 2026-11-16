@@ -125,6 +125,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       nextPath,
       block: block?.kind ?? null,
       twoFactorRequired,
+      // [CZ-SA] De la misma foto (0 sentencias): el superadmin sin consultorio va a Plataforma, no al alta.
+      platformAdmin: !!snapshot?.profile?.isPlatformAdmin && !snapshot.profile.disabledAt,
     });
   } else {
     // PF-0b: el rol y `onboardingCompletedAt` del consultorio activo ya están en la foto (la misma fila de

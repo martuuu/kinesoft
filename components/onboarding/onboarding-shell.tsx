@@ -10,6 +10,7 @@
  * cuenta es «de 8», no «de 9».
  */
 import Link from "next/link";
+import { ButtonLink } from "@/components/ui/button";
 import { KineLogo } from "@/components/ui/kine-logo";
 import { IconCheck } from "@/components/ui/icons";
 import { onboardingStepsFor } from "@/lib/onboarding-logic";
@@ -20,6 +21,7 @@ export function OnboardingShell({
   current,
   maxReachable,
   ownerClinical = true,
+  platformExit = false,
   children,
 }: {
   /** Paso actual (`STEP`, la clave de `?step=`). null = pantallas previas al stepper (invitaciones, sin verificar). */
@@ -28,6 +30,11 @@ export function OnboardingShell({
   maxReachable?: number;
   /** VX2-e: el Titular atiende pacientes (tiene Practitioner). false = alta sin «Tu horario». */
   ownerClinical?: boolean;
+  /**
+   * [CZ-SA] La sesión es de un superadmin de Plataforma: «Ir a Plataforma» arriba a la derecha. En la PWA no hay barra
+   * de direcciones, y sin este botón el superadmin que cae en el alta no tenía salida.
+   */
+  platformExit?: boolean;
   children: React.ReactNode;
 }) {
   const steps = onboardingStepsFor({ ownerClinical });
@@ -40,6 +47,11 @@ export function OnboardingShell({
       <div className={s.grid}>
         <div className={s.brand}>
           <KineLogo size={28} />
+          {platformExit && (
+            <ButtonLink href="/plataforma" variant="ghost" size="sm">
+              Ir a Plataforma
+            </ButtonLink>
+          )}
         </div>
 
         {current != null && (

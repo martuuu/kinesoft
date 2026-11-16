@@ -7,6 +7,7 @@ import { StepInsurers, StepServices } from "@/components/onboarding/steps-catalo
 import { PendingInvites, StepTeam } from "@/components/onboarding/step-team";
 import { StepLocation, StepMyHours } from "@/components/onboarding/steps-agenda";
 import { getSessionUser, loadOnboardingContext } from "@/lib/onboarding-internal";
+import { getAccessSnapshot } from "@/lib/session";
 import { maxReachableStep, resolveStep, STEP } from "@/lib/onboarding-logic";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +37,13 @@ export default async function OnboardingPage({
   const user = await getSessionUser();
   if (!user) redirect("/login?next=/onboarding");
 
-  const ctx = await loadOnboardingContext(user, { skipInvites: searchParams.crear === "1" });
+  // [CZ-SA] El superadmin ve «Ir a Plataforma» en todas las pantallas del alta: en la PWA no puede escribir la URL.
+  // La foto de acceso es +1 sentencia en el alta (cacheada por request, en paralelo con el contexto).
+  const [ctx, snapshot] = await Promise.all([
+    loadOnboardingContext(user, { skipInvites: searchParams.crear === "1" }),
+    getAccessSnapshot(),
+  ]);
+  const platformExit = !!snapshot?.profile?.isPlatformAdmin && !snapshot.profile.disabledAt;
 
   if (ctx.kind === "done") redirect("/dashboard");
 
@@ -45,7 +52,7 @@ export default async function OnboardingPage({
     // lado). Ahora: reenviar la verificación (C-IAM6) y «Cambiar de email», que cierra la sesión y vuelve
     // a /signup — un email mal tipeado no se corrige en la cuenta pendiente: se crea otra.
     return (
-      <OnboardingShell current={null}>
+      <OnboardingShell current={null} platformExit={platformExit}>
         <StepHeader
           eyebrow="Confirmá tu email"
           title="Te falta un paso"
@@ -68,7 +75,7 @@ export default async function OnboardingPage({
 
   if (ctx.kind === "invites") {
     return (
-      <OnboardingShell current={null}>
+      <OnboardingShell current={null} platformExit={platformExit}>
         <PendingInvites invites={ctx.invites} />
       </OnboardingShell>
     );
@@ -83,7 +90,12 @@ export default async function OnboardingPage({
 
   return (
     // Hasta dónde se puede saltar desde el riel: lo ya recorrido según el estado.
-    <OnboardingShell current={step} maxReachable={maxReachableStep(progress)} ownerClinical={ownerClinical}>
+    <OnboardingShell
+      current={step}
+      maxReachable={maxReachableStep(progress)}
+      ownerClinical={ownerClinical}
+      platformExit={platformExit}
+    >
       {step === STEP.clinic || !ctx.tenant ? (
         <StepClinic tenant={ctx.tenant} patientIdentity={ctx.patientIdentity} legalAccepted={ctx.legalAccepted} />
       ) : step === STEP.location ? (

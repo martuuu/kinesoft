@@ -314,7 +314,8 @@
       - **Hallazgos.** «CZ-<SESIÓN>-Hn» (CZ-MIG-H1, CZ-SEC-H1, CZ-$U-H2…), «W0-REV-n», «W1-REV-n», «INT-W1-Hn», «ZA-n» y
         «ZG-n» **de CZ** (AUDIT «Ronda CZ»). «CZ-$» es una sesión, no una variable.
       - **IDs de test.** `[CZ-MIG*]`, `[CZ-EXP*]` / `[CZ-EXP-U*]`, `[CZ-SEC*]`, `[CZ-HC*]`, `[CZ-HCU*]`, `[CZ-$*]`,
-        `[CZ-$U*]`, `[CZ-BK*]`, `[CZ-T*]`, `[CZ-ZA*]` y `[CZ-ZG1]`. Con `-t`, el `$` se escapa.
+        `[CZ-$U*]`, `[CZ-BK*]`, `[CZ-T*]`, `[CZ-ZA*]`, `[CZ-ZG1]` y `[CZ-SA1..3]` (superadmin → `/plataforma` desde la PWA,
+        después de Z). Con `-t`, el `$` se escapa.
       - **«CF6»** = la tanda siguiente al push (seña y multa propias del plan, historial de la multa y cargos por
         profesional en Reportes, supresión real a pedido del paciente, ejercicios por profesional, «Restaurar miembro» en
         Plataforma, `PatientFile_no_hard_delete`, inventario de configuraciones, datos de la cuenta del paciente con el

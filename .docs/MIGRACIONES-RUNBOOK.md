@@ -158,12 +158,17 @@ Todo FAIL frena. Tienen que dar 0: `pre.M30.dniDuplicates`, `pre.M35.collisions`
 ```
 git checkout main && git merge --ff-only dev-bloque-c && git push origin main
 ```
-- `main` es ancestro de `dev-bloque-c`: el merge es fast-forward (si `--ff-only` falla, frenar).
+- `main` es ancestro de `develop` y `develop` de `dev-bloque-c` (historia lineal, verificado el 16-nov): el merge es
+  fast-forward (si `--ff-only` falla, frenar).
+- **`develop` se pone al día DESPUÉS de `main`**, con
+  `git checkout develop && git merge --ff-only dev-bloque-c && git push origin develop`. Los Preview de Vercel usan la
+  base de prod y NO migran (`scripts/vercel-build.mjs`): un push de `develop` antes de P3 dejaría un Preview con el
+  código nuevo contra la base vieja. Después de P3 es el mismo commit que prod y no hace nada.
 - En el log de Vercel, `[vercel-build]` tiene que mostrar `migrate deploy` → «No pending migrations». **Si intenta aplicar
   algo, frenar y pegarlo.**
 - Si el build falla, prod sigue sirviendo el deploy anterior y la base nueva es compatible con el código viejo.
 
-**P5 · Humo post-push:** la lista de [QA «CZ»](QA.md) (15 ítems), ≈ 30-40 min con un usuario de cada rol.
+**P5 · Humo post-push:** la lista de [QA «CZ»](QA.md) (16 ítems), ≈ 30-40 min con un usuario de cada rol.
 
 **Rollback.**
 - **Código:** «Instant Rollback» de Vercel al deploy anterior. Es seguro con las 11 migraciones aplicadas (cada «Mxx en

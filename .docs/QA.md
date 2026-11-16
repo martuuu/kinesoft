@@ -1902,8 +1902,8 @@ Roles:
   Al recargar, el bloque del cancelado ya no nombra el cargo (ZG-2), pero Pagos sí lo muestra.
 - [ ] **A tiempo:** cancela y la seña se reintegra sola, como antes.
 - [ ] Turno de **plan**: sigue con «Avisar que no puedo ir», sin cancelar.
-- [ ] El **Inicio** del portal con un cargo pendiente: hoy puede decir «al día» (ZB-13, decide Martin). Anotar si
-  confunde.
+- [ ] El **Inicio** del portal con un cargo pendiente: dice «Tenés un cargo pendiente de $X para pagar.» con link a
+  Pagos (ZB-13, resuelto en CZ; ítem 7 de QA «CZ»).
 - [ ] Del lado del staff: el turno cancelado tarde por el paciente queda con el cargo y la campana de la cancelación.
 
 ### Configuración y «Mi agenda» (en TMP solo mirar; editar en QA)
@@ -2075,6 +2075,7 @@ prod, todo en el consultorio de QA o con datos creados para la prueba; nunca tur
 | 13 | Plan con seña (CF5-13) | Plan con un turno con seña sin pagar | El saldo del plan y el del portal cuentan la seña hasta reintegrarla o imputarla |
 | 14 | `/agenda` y avisos en vivo | Secretaria con 2 profesionales | Mover un turno en una pestaña → se actualiza en la otra. La carga se ve normal |
 | 15 | F2R-1 | Pasar a la OS y después cambiar a Particular | El turno queda «Por cobrar» |
+| 16 | Superadmin en la PWA ([CZ-SA]) | Instalar la app con el usuario superadmin (sin consultorio) y abrirla | Abre en Plataforma, no en el alta. Entrar a `/onboarding` a mano → arriba a la derecha «Ir a Plataforma» → vuelve. Un Titular común no ve el botón |
 
 ### Detalle de lo nuevo de CZ
 - [ ] **Export (ítem 4), las 4 puntas:** Configuración → Exportar sin 2FA (el aviso «configurala» con link a Seguridad),
