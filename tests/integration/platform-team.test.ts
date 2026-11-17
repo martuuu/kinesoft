@@ -17,6 +17,7 @@ import {
   platformReactivateMember,
   platformRemoveMember,
   platformResendInvitation,
+  platformRestoreMember,
   platformRevokeInvitation,
   platformSendMemberPasswordReset,
   platformSuspendMember,
@@ -183,7 +184,8 @@ describe.skipIf(!RUN)("[BO2-B] equipo de un consultorio desde /plataforma", () =
   it("lista miembros, invitaciones y cupos de cualquier consultorio, con lista cerrada de campos y sin PHI", async () => {
     const team = await getTenantTeamForPlatform(T.tenantId);
     expect(team).not.toBeNull();
-    expect(Object.keys(team!).sort()).toEqual(["invitations", "members", "seats", "tenantId"]);
+    // CF6a RM-S (C-RM4): + `archived` (las membresías archivadas, para restaurarlas desde acá).
+    expect(Object.keys(team!).sort()).toEqual(["archived", "invitations", "members", "seats", "tenantId"]);
     expect(team!.members.length).toBeGreaterThan(0);
     for (const m of team!.members) {
       expect(Object.keys(m).sort()).toEqual(
@@ -402,5 +404,273 @@ describe.skipIf(!RUN)("[BO2-B] equipo de un consultorio desde /plataforma", () =
     const r = await platformInviteTeamMember({ tenantId: "no-existe", email: `n-${uniqueSuffix()}@test.local`, firstName: "N", lastName: "E" });
     expect(r.ok).toBe(false);
     expect(mail.sent).toHaveLength(0);
+  });
+
+  /**
+   * CF6a · RM-S · «Restaurar miembro» en Plataforma (`wip-20/cf6-design-a.md` §A.5, C-RM1..C-RM4; D-CF6-A22 gate
+   * `team.manage`, A23 sin delegaciones ni «Co-titular»). Hasta CF6 el superadmin archivaba («Quitar») pero no podía
+   * restaurar: la persona volvía solo si el consultorio la restauraba en Configuración o si se la reinvitaba. Corre
+   * contra su propio consultorio `R` (los cupos se tocan con Libre + `maxUsersOverride` y no se mezclan con las
+   * invitaciones que dejan los casos de arriba en `T`). [CF6-RM-S9] (autor de ejercicios recupera `canEdit`) lo corre el
+   * integrador de W2.
+   */
+  describe("[CF6-RM-S] restaurar un miembro archivado desde /plataforma", () => {
+    let R: EphemeralTenant;
+
+    beforeAll(async () => {
+      R = await createEphemeralTenant(db, { plan: "PRO", saasPlan: "CLINICA" });
+    });
+    afterAll(async () => {
+      await R?.cleanup();
+    });
+
+    const memberOf = (userId: string) =>
+      db.membership.findUniqueOrThrow({ where: { userId_tenantId: { userId, tenantId: R.tenantId } } });
+
+    /**
+     * Archivada como la deja `archiveMemberInTx` (por SQL del owner), con delegaciones y «Co-titular» prendidos para
+     * probar que restaurar NO los devuelve (A23). Archivó el superadmin: su nombre es el «por …» del listado.
+     */
+    async function archived(role: "PRACTITIONER" | "ASSISTANT" = "PRACTITIONER") {
+      const p = await addPractitioner(db, R, role);
+      const at = new Date(Date.now() - 60_000);
+      await db.membership.update({
+        where: { userId_tenantId: { userId: p.userId, tenantId: R.tenantId } },
+        data: {
+          clinical: role === "PRACTITIONER",
+          grantSettings: true,
+          grantBilling: role === "PRACTITIONER",
+          grantCoOwner: role === "PRACTITIONER",
+          disabledAt: at,
+          disabledById: superadminId,
+          disabledReason: "MANUAL",
+          archivedAt: at,
+          archivedByUserId: superadminId,
+        },
+      });
+      const m = await memberOf(p.userId);
+      return { ...p, membershipId: m.id, archivedAt: m.archivedAt!, email: `${p.userId}@test.local` };
+    }
+
+    /** Cupo justo: Libre con `maxUsersOverride` = lo que ya ocupa (miembros activos + invitaciones vigentes) + `extra`. */
+    async function fillSeats(extra = 0) {
+      const live = await db.membership.count({ where: { tenantId: R.tenantId, disabledAt: null } });
+      const inv = await db.invitation.count({
+        where: { tenantId: R.tenantId, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+      });
+      await db.tenant.update({ where: { id: R.tenantId }, data: { saasPlan: "LIBRE", maxUsersOverride: live + inv + extra } });
+    }
+    async function unfillSeats() {
+      await db.tenant.update({ where: { id: R.tenantId }, data: { saasPlan: "CLINICA", maxUsersOverride: null } });
+    }
+
+    const restore = (a: { membershipId: string; archivedAt: Date }, o: { expectedArchivedAt?: string } = {}) =>
+      platformRestoreMember({
+        tenantId: R.tenantId,
+        membershipId: a.membershipId,
+        expectedArchivedAt: o.expectedArchivedAt ?? a.archivedAt.toISOString(),
+      });
+
+    async function archivedRow(membershipId: string) {
+      const team = await getTenantTeamForPlatform(R.tenantId);
+      return team!.archived?.find((x) => x.membershipId === membershipId);
+    }
+
+    it("[CF6-RM-S1] restaurar: vuelve habilitada con su rol, deja el audit de Plataforma (sin emails) y revalida", async () => {
+      const a = await archived();
+      expect(await archivedRow(a.membershipId)).toMatchObject({ canRestore: true, blockedReason: null, role: "PRACTITIONER" });
+      revalidateTagSpy.mockClear();
+
+      expect(await restore(a)).toEqual({ ok: true, data: undefined });
+
+      const m = await memberOf(a.userId);
+      expect(m).toMatchObject({
+        role: "PRACTITIONER",
+        archivedAt: null,
+        archivedByUserId: null,
+        disabledAt: null,
+        disabledById: null,
+        disabledReason: null,
+      });
+      const { local, global } = await (async () => {
+        const l = await db.auditEvent.findFirst({
+          where: { tenantId: R.tenantId, action: "platform.membership.restore", entityId: a.membershipId },
+        });
+        const g = await db.platformAuditEvent.findFirst({
+          where: { tenantId: R.tenantId, action: "platform.membership.restore", entityId: a.membershipId },
+        });
+        return { local: l, global: g };
+      })();
+      expect(local?.actorId).toBe(superadminId);
+      expect(global?.actorId).toBe(superadminId);
+      // C-RM3: `{ via, userId, practitionerId? }`, más la referencia `platform` (`actorHomeTenantId`, y en la fila del
+      // consultorio `platformEventId`) que agrega `auditPlatformInTx` a todo lo del superadmin. Ninguna otra clave.
+      for (const p of [local!.payload, global!.payload] as Record<string, unknown>[]) {
+        expect(p).toMatchObject({ via: "platform", userId: a.userId, practitionerId: a.practitionerId });
+        expect(Object.keys(p).sort()).toEqual(["platform", "practitionerId", "userId", "via"]);
+      }
+      for (const p of [local!.payload, global!.payload]) expect(JSON.stringify(p)).not.toMatch(/@|Kine /);
+      // Ninguna fila «del consultorio» (`membership.restore`) a nombre del superadmin: es una acción de plataforma.
+      expect(await db.auditEvent.count({ where: { tenantId: R.tenantId, action: "membership.restore", entityId: a.membershipId } })).toBe(0);
+      // C-RM2: agenda (selector de profesionales) y directorio, como reactivar desde Configuración.
+      expect(revalidateTagSpy).toHaveBeenCalledWith(tags.practitioners(R.tenantId));
+      expect(revalidateTagSpy).toHaveBeenCalledWith(tags.directory());
+      // Sale de Archivados y vuelve a estar en el equipo.
+      const team = await getTenantTeamForPlatform(R.tenantId);
+      expect(team!.archived?.some((x) => x.membershipId === a.membershipId)).toBe(false);
+      expect(team!.members.some((x) => x.membershipId === a.membershipId)).toBe(true);
+      // Restaurar dos veces: ya no está archivada.
+      const again = await restore(a);
+      expect(again.ok).toBe(false);
+    });
+
+    it("[CF6-RM-S2] cuenta deshabilitada en la plataforma → copy de Plataforma, en el listado y en la action; nada cambia", async () => {
+      const a = await archived("ASSISTANT");
+      await db.userProfile.update({ where: { id: a.userId }, data: { disabledAt: new Date() } });
+      const copy = "Su cuenta está deshabilitada en la plataforma. Habilitala en Usuarios y volvé a intentar.";
+      expect(await archivedRow(a.membershipId)).toMatchObject({ canRestore: false, blockedReason: copy });
+      const before = await memberOf(a.userId);
+      expect(await restore(a)).toEqual({ ok: false, error: copy });
+      expect(await memberOf(a.userId)).toEqual(before);
+    });
+
+    it("[CF6-RM-S3] cupo lleno de su tipo → el copy del cupo (el de Plataforma), en el listado y en la action; nada cambia", async () => {
+      const a = await archived();
+      await fillSeats();
+      try {
+        const row = await archivedRow(a.membershipId);
+        expect(row?.canRestore).toBe(false);
+        expect(row?.pendingInvitation).toBe(false);
+        expect(row?.blockedReason).toMatch(/^El plan del consultorio tiene .* Cambiá el plan o el cupo a medida/);
+        const before = await memberOf(a.userId);
+        const r = await restore(a);
+        expect(r).toEqual({ ok: false, error: row!.blockedReason });
+        expect(await memberOf(a.userId)).toEqual(before);
+      } finally {
+        await unfillSeats();
+      }
+    });
+
+    it("[CF6-RM-S4] su invitación pendiente no cuenta doble (el espejo coincide) y se anula al restaurar", async () => {
+      const a = await archived();
+      const inv = await db.invitation.create({
+        data: {
+          tenantId: R.tenantId,
+          email: a.email,
+          firstName: "Vuelve",
+          lastName: "Invitada",
+          role: "PRACTITIONER",
+          token: `rm-${uniqueSuffix()}`,
+          invitedById: R.userId,
+          expiresAt: new Date(Date.now() + 86_400_000),
+        },
+      });
+      // El cupo queda justo CONTANDO su invitación: sin ella habría lugar para una persona.
+      await fillSeats();
+      try {
+        expect(await archivedRow(a.membershipId)).toMatchObject({ canRestore: true, blockedReason: null, pendingInvitation: true });
+        expect(await restore(a)).toEqual({ ok: true, data: undefined });
+        const row = await db.invitation.findUniqueOrThrow({ where: { id: inv.id } });
+        expect(row.revokedAt).toBeInstanceOf(Date);
+        expect(row.revokedById).toBe(superadminId);
+        expect((await memberOf(a.userId)).archivedAt).toBeNull();
+      } finally {
+        await unfillSeats();
+      }
+    });
+
+    it("[CF6-RM-S5] CAS: con un `expectedArchivedAt` que no es el de la fila → «cambió mientras mirabas», sin tocar nada", async () => {
+      const a = await archived();
+      const before = await memberOf(a.userId);
+      const stale = new Date(a.archivedAt.getTime() - 5_000).toISOString();
+      const r = await restore(a, { expectedArchivedAt: stale });
+      expect(r).toEqual({ ok: false, error: expect.stringContaining("cambió mientras mirabas") });
+      expect(await memberOf(a.userId)).toEqual(before);
+      // zod `.strict()`: sin `expectedArchivedAt`, con uno que no es fecha o con claves de más → inválido.
+      expect((await platformRestoreMember({ tenantId: R.tenantId, membershipId: a.membershipId })).ok).toBe(false);
+      expect((await restore(a, { expectedArchivedAt: "ayer" })).ok).toBe(false);
+      expect(
+        (
+          await platformRestoreMember({
+            tenantId: R.tenantId,
+            membershipId: a.membershipId,
+            expectedArchivedAt: a.archivedAt.toISOString(),
+            role: "OWNER",
+          })
+        ).ok
+      ).toBe(false);
+      // Otro consultorio en el input: no la encuentra (`tenantId` explícito en el where).
+      expect((await platformRestoreMember({ tenantId: O.tenantId, membershipId: a.membershipId, expectedArchivedAt: a.archivedAt.toISOString() })).ok).toBe(false);
+      expect(await memberOf(a.userId)).toEqual(before);
+    });
+
+    it("[CF6-RM-S6] un OWNER de consultorio (o quien no es superadmin) recibe Forbidden, sin escribir", async () => {
+      const a = await archived();
+      const before = await memberOf(a.userId);
+      for (const who of [O.userId, R.userId]) {
+        asUser(who);
+        await expect(restore(a)).rejects.toBeInstanceOf(ForbiddenError);
+      }
+      expect(await memberOf(a.userId)).toEqual(before);
+    });
+
+    it("[CF6-RM-S7] `archived` con lista cerrada de claves, el «por …» y sin PHI ni tokens", async () => {
+      await addPatient(db, R, { ...PHI, email: `phi-r-${uniqueSuffix()}@test.local` });
+      const a = await archived("ASSISTANT");
+      const team = await getTenantTeamForPlatform(R.tenantId);
+      expect(team!.archived?.length).toBeGreaterThan(0);
+      for (const row of team!.archived ?? []) {
+        expect(Object.keys(row).sort()).toEqual(
+          [
+            "archivedAt",
+            "archivedByName",
+            "blockedReason",
+            "canRestore",
+            "clinical",
+            "email",
+            "fullName",
+            "membershipId",
+            "pendingInvitation",
+            "role",
+            "userId",
+          ].sort()
+        );
+      }
+      expect(team!.archived!.find((x) => x.membershipId === a.membershipId)).toEqual({
+        membershipId: a.membershipId,
+        userId: a.userId,
+        fullName: expect.stringMatching(/^Kine /),
+        email: a.email,
+        role: "ASSISTANT",
+        clinical: false,
+        archivedAt: a.archivedAt,
+        archivedByName: "Súper Admin Nombre",
+        canRestore: true,
+        blockedReason: null,
+        pendingInvitation: false,
+      });
+      // El filtro de miembros (`archivedAt: null`) sigue: la archivada no está en el equipo.
+      expect(team!.members.some((m) => m.membershipId === a.membershipId)).toBe(false);
+      const json = JSON.stringify(team);
+      for (const v of Object.values(PHI)) expect(json).not.toContain(v);
+      expect(json).not.toMatch(/\/invite\//);
+    });
+
+    it("[CF6-RM-S8] vuelve sin delegaciones ni «Co-titular» (A23), con su agenda", async () => {
+      const a = await archived();
+      const before = await memberOf(a.userId);
+      expect(before).toMatchObject({ grantSettings: true, grantBilling: true, grantCoOwner: true });
+      expect(await restore(a)).toEqual({ ok: true, data: undefined });
+      expect(await memberOf(a.userId)).toMatchObject({
+        role: "PRACTITIONER",
+        clinical: true,
+        grantSettings: false,
+        grantBilling: false,
+        grantCoOwner: false,
+        disabledAt: null,
+      });
+      const team = await getTenantTeamForPlatform(R.tenantId);
+      expect(team!.members.find((m) => m.membershipId === a.membershipId)).toMatchObject({ hasAgenda: true, grantCoOwner: false });
+    });
   });
 });

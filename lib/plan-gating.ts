@@ -25,9 +25,18 @@
  * cambie en un solo lugar.
  */
 import type { Prisma, SaasPlan, TenantVertical } from "@prisma/client";
+import { getMemberAccess } from "@/lib/authz";
+import { NO_VIEWER, type ExerciseViewer } from "@/lib/exercise-audience";
+import { canEditOwnExercises } from "@/lib/exercises-types";
 import { withTenantDb, type DbClient } from "@/lib/rls";
-import { getActor } from "@/lib/session";
+import { isCoOwner, isPrincipalOwner } from "@/lib/roles-core";
+import { getActor, type Actor } from "@/lib/session";
+import type { MemberAccess } from "@/lib/saas-plans-types";
 import { modulesFor, NO_MODULE_OVERRIDES, parseModuleOverrides, type TenantEntitlements } from "@/lib/tenant-modules";
+
+// CF6a · EJP-K (C-EJP1): el viewer vive en el módulo puro (lo importa la UI); acá se re-exporta porque el contrato lo
+// nombra en `lib/plan-gating.ts` y es el MISMO objeto congelado (no una copia que pueda divergir).
+export { NO_VIEWER, type ExerciseViewer } from "@/lib/exercise-audience";
 
 /** T3b-1k2 (M12): los overrides de Plataforma que mueven el catálogo (p. ej. «Catálogo global» habilitado a mano). */
 export type ModuleOverrides = Pick<TenantEntitlements, "moduleGrants" | "moduleRevokes">;
@@ -48,7 +57,51 @@ export type ExerciseCapabilities = {
   canBuildTemplates: boolean;
   /** Ve el catálogo global de Plataforma (módulo `ejerciciosGlobales`). */
   hasFullCatalog: boolean;
+  /** CF6a · EJP-K (C-EJP1): quién mira; decide qué propios entran en `visibility` (C-EJP2). */
+  viewer: ExerciseViewer;
+  /**
+   * C-EJP1 / D-CF6-A16: `"all"` (Titular o Co-titular), `"u:<userId>"` o `"anon"`. Va en TODA clave de cache que guarde
+   * algo filtrado por `visibility` (`getExerciseCached`, `loadFilterFacets`): sin ella, el slot de un usuario le sirve
+   * los privados a otro.
+   */
+  viewerKey: string;
 };
+
+/**
+ * CF6a · EJP-K (C-EJP1, D-CF6-A11 / A12 / A21): el viewer de la biblioteca a partir del actor y su membresía.
+ *   - `seesAll` = Titular principal o Co-titular (`isPrincipalOwner` / `isCoOwner`, que mira el rol: un `grantCoOwner`
+ *     mal cargado en otro rol no abre nada).
+ *   - `userId` = el del actor SOLO si su rol crea ejercicios (`canEditOwnExercises`: OWNER o PRACTITIONER). Decisión de
+ *     sesión (EJP-K-D1): un ex Profesional que pasó a Secretaria/ADMIN no conserva la vista de sus «Solo yo» (D-CF6-A12:
+ *     su autoría pasa a «del consultorio» y los ven solo Titular y Co-titular hasta que lo abran).
+ *   - Soporte de Plataforma (D-CF6-A21) y sin membresía (actor demo): `NO_VIEWER`, solo lo «Todo el consultorio».
+ */
+export function exerciseViewerOf(
+  actor: Pick<Actor, "userId" | "support">,
+  member: Pick<MemberAccess, "role" | "grantCoOwner"> | null | undefined
+): ExerciseViewer {
+  if (actor.support || !member) return NO_VIEWER;
+  const seesAll = isPrincipalOwner(member) || isCoOwner(member);
+  const userId = canEditOwnExercises(member) && actor.userId ? actor.userId : null;
+  if (!seesAll && userId === null) return NO_VIEWER;
+  return { userId, seesAll };
+}
+
+/** C-EJP1: la clave de cache del viewer (ver `ExerciseCapabilities.viewerKey`). */
+function viewerKeyOf(viewer: ExerciseViewer): string {
+  if (viewer.seesAll) return "all";
+  return viewer.userId ? `u:${viewer.userId}` : "anon";
+}
+
+/**
+ * C-EJP2: los propios que ve el viewer. Titular/Co-titular: todos los del consultorio; un usuario que crea: los «Todo el
+ * consultorio» y los suyos; sin usuario: solo los «Todo el consultorio» (default cerrado).
+ */
+function ownExerciseWhere(tenantId: string, viewer: ExerciseViewer): Prisma.ExerciseWhereInput {
+  if (viewer.seesAll) return { tenantId };
+  if (viewer.userId) return { tenantId, OR: [{ audience: "TENANT" }, { createdById: viewer.userId }] };
+  return { tenantId, audience: "TENANT" };
+}
 
 /**
  * Capacidades del actor de la sesión.
@@ -63,12 +116,17 @@ export type ExerciseCapabilities = {
  */
 export async function gatingForActor(db?: DbClient): Promise<ExerciseCapabilities> {
   const actor = await getActor();
+  // CF6a · EJP-K (C-EJP1): `getMemberAccess` devuelve `actor.membership` (la fila de la foto de `buildActor`, 0
+  // sentencias) y `null` en soporte. Se arma igual en las dos ramas: `[EV-G]` afirma que la de la tx y la de la sesión
+  // dan las mismas capacidades.
+  const viewer = exerciseViewerOf(actor, await getMemberAccess(actor));
   if (!db) {
     return resolveCapabilities(
       actor.entitlements.plan,
       actor.tenantId,
       actor.entitlements.vertical,
-      actor.entitlements
+      actor.entitlements,
+      viewer
     );
   }
   const tenant = await withTenantDb(actor.tenantId, db, (c) =>
@@ -79,8 +137,8 @@ export async function gatingForActor(db?: DbClient): Promise<ExerciseCapabilitie
     })
   );
   // Falla cerrado: sin fila de tenant → General (sin catálogo, sin nada).
-  if (!tenant) return resolveCapabilities("INDIVIDUAL", actor.tenantId, "GENERAL");
-  return resolveCapabilities(tenant.saasPlan, actor.tenantId, tenant.vertical, parseModuleOverrides(tenant));
+  if (!tenant) return resolveCapabilities("INDIVIDUAL", actor.tenantId, "GENERAL", NO_MODULE_OVERRIDES, viewer);
+  return resolveCapabilities(tenant.saasPlan, actor.tenantId, tenant.vertical, parseModuleOverrides(tenant), viewer);
 }
 
 export function resolveCapabilities(
@@ -88,7 +146,11 @@ export function resolveCapabilities(
   tenantId: string,
   vertical: TenantVertical = "KINESIOLOGY",
   // T3b-1k2: sin overrides = la matriz del plan (los callers que tienen el actor pasan `actor.entitlements`).
-  overrides: ModuleOverrides = NO_MODULE_OVERRIDES
+  overrides: ModuleOverrides = NO_MODULE_OVERRIDES,
+  // CF6a · EJP-K (§A.0 ítem 8, C-EJP1): quinto y opcional, con default CERRADO. La firma de 2 argumentos es contrato
+  // (`plan-gating.test.ts`, `[CF6-EJP-K6]`); el único caller fuera de este archivo (`plans-engine-internal.ts`) pasa
+  // `exerciseViewerOf(actor, actor.membership)` (C-EJP8 / guard C-EJP12).
+  viewer: ExerciseViewer = NO_VIEWER
 ): ExerciseCapabilities {
   // El switch del turnero no influye en el catálogo: se pasa fijo.
   const modules = modulesFor({
@@ -109,8 +171,8 @@ export function resolveCapabilities(
         // así cualquier `AND` con este fragmento devuelve vacío sin más lógica.
         { id: { in: [] } }
       : catalogScope === "own"
-        ? { tenantId }
-        : { OR: [{ tenantId }, { tenantId: null }] };
+        ? ownExerciseWhere(tenantId, viewer)
+        : { OR: [ownExerciseWhere(tenantId, viewer), { tenantId: null }] };
   return {
     plan,
     catalogScope,
@@ -119,6 +181,8 @@ export function resolveCapabilities(
     canFavourite: modules.has("favoritos"),
     canBuildTemplates: modules.has("plantillas"),
     hasFullCatalog: catalogScope === "full",
+    viewer,
+    viewerKey: viewerKeyOf(viewer),
   };
 }
 

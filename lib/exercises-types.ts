@@ -1,4 +1,5 @@
 import type { ExerciseKind, Role, TagKind } from "@prisma/client";
+import type { ExerciseAudience } from "@/lib/exercise-audience";
 import { DISCIPLINE_TAG_SLUGS } from "@/lib/plans-constants";
 import { parseYouTubeUrl } from "@/lib/youtube";
 
@@ -33,6 +34,16 @@ export type ExerciseRow = {
   /** F1: defaults de un propio (C-EJ5); se precargan al compartir. null = sin valor. */
   defaultWeightGrams: number | null;
   defaultRestSeconds: number | null;
+  /**
+   * CF6a · C-EJP6 (ADR-053): audiencia del propio (`"TENANT"` en un global, que no tiene), si lo creó el actor y el
+   * nombre del autor de un «Solo yo» AJENO (solo lo ven Titular y Co-titular; `null` en el resto, sin sentencia de
+   * más). OPCIONALES SOLO durante W1 (EJP-K): los llena `listExercises` en W2 (EJP-EX) y el fixture de
+   * `tests/unit/render/biblioteca.test.tsx` los suma; INT-W2 les saca el `?` (handoff «EJP-K → INT-W2»). Así W1 cierra
+   * con `tsc` en 0 sin tocar archivos ajenos.
+   */
+  audience?: ExerciseAudience;
+  isMine?: boolean;
+  authorName?: string | null;
 };
 
 // ─── F1 · REQ3 mínimo (EJ-EX, §A.5): editar y archivar los propios ─────────────────────────────────────────────────
@@ -99,6 +110,13 @@ export type UpdateOwnExerciseInput = {
   defaultWeightGrams?: number | null;
   defaultRestSeconds?: number | null;
   tagSlugs?: string[];
+  /**
+   * CF6a · C-EJP5: cambiar la audiencia (solo el autor, o Titular/Co-titular si el autor ya no administra: C-EJP3).
+   * Entra a `data` y a `fields` del audit. `"AUTHOR"` con `createdById` NULL se rechaza con
+   * `EXERCISE_AUDIENCE_COPY.noAuthor` (y el 23514 de `Exercise_audience_check` se mapea a ese copy). `createdById`
+   * nunca se edita.
+   */
+  audience?: ExerciseAudience;
 };
 
 export type ArchiveOwnExerciseInput = { id: string };
@@ -125,8 +143,13 @@ export type ExerciseFilters = {
   conditionSlug?: string;
   /** When true, restrict to exercises the actor has favourited. */
   favouritesOnly?: boolean;
-  /** When true, restrict to exercises this tenant created. */
+  /** When true, restrict to exercises this tenant created. CF6a (C-EJP13): la píldora «Del consultorio». */
   privateOnly?: boolean;
+  /**
+   * CF6a · C-EJP6 / D-CF6-A19: la píldora «Mis ejercicios» = los propios que creó el actor (`createdById = userId`,
+   * siempre AND con `gate.visibility`). Sin usuario (soporte) no devuelve nada.
+   */
+  mineOnly?: boolean;
   /** Filter by kind. When omitted, returns EXERCISE only (the default
    * library). Pass `MANUAL_THERAPY` for the maniobras page, or `"all"`
    * for the unified picker used in session modals. */

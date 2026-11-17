@@ -182,6 +182,40 @@ export type PlatformTeamInvitationRow = {
 };
 
 /**
+ * CF6a RM-S (C-RM2): `RESTORE_MEMBER_USER_DISABLED_MESSAGE` del núcleo le habla al consultorio («pedile a soporte»);
+ * en Plataforma quien lee ES soporte y la cuenta se habilita en Usuarios. Lo usan la action (`platformRestoreMember`
+ * lo traduce) y el `blockedReason` del listado. Vive acá (sin `server-only`) para que la UI y los tests lo importen.
+ */
+export const PLATFORM_RESTORE_MEMBER_USER_DISABLED_MESSAGE =
+  "Su cuenta está deshabilitada en la plataforma. Habilitala en Usuarios y volvé a intentar.";
+
+/**
+ * CF6a RM-S (C-RM4): membresía ARCHIVADA vista desde Plataforma, para «Restaurar» (C-RM5). Lista cerrada de campos:
+ * nombre, email y rol de la persona del equipo (staff, no PHI) y quién la archivó; nada clínico, ningún token.
+ *  - `canRestore` / `blockedReason` son ESPEJO de lo que mira `restoreMemberInTx` (el server re-chequea en su tx):
+ *    la cuenta deshabilitada en Plataforma (`PLATFORM_RESTORE_MEMBER_USER_DISABLED_MESSAGE`) o el cupo de su tipo
+ *    lleno sin contar su propia invitación pendiente (el copy de `seatsFullCopy` de Plataforma).
+ *  - `pendingInvitation`: tiene una invitación pendiente y vigente a su email en este consultorio; al restaurar se
+ *    anula (con la fila viva, aceptarla le cambiaría el rol por la puerta de atrás).
+ *  - `archivedAt` es también el CAS del restaurar (`expectedArchivedAt`).
+ */
+export type PlatformTeamArchivedRow = {
+  membershipId: string;
+  userId: string;
+  fullName: string | null;
+  email: string;
+  role: Role;
+  /** `isClinicalMember` de la fila archivada (el rol con el que vuelve, «Profesional» vs. «Titular que no atiende»). */
+  clinical: boolean;
+  archivedAt: Date;
+  /** Nombre de quien la archivó (Titular, co-titular o el superadmin); null = sin nombre o sin rastro. */
+  archivedByName: string | null;
+  canRestore: boolean;
+  blockedReason: string | null;
+  pendingInvitation: boolean;
+};
+
+/**
  * `getTenantTeamForPlatform` (BO2-B). PL-1c: `seats` = uso por tipo (C-PL3, `getSeatUsageInTx`): total de usuarios,
  * profesionales y no clínicos (Secretaría/administración).
  */
@@ -190,4 +224,9 @@ export type PlatformTenantTeam = {
   members: PlatformTeamMemberRow[];
   invitations: PlatformTeamInvitationRow[];
   seats: SeatUsageByKind;
+  /**
+   * CF6a RM-S (C-RM4): las membresías archivadas, más nuevas primero. `getTenantTeamForPlatform` SIEMPRE lo arma;
+   * opcional solo por los fixtures de la UI de antes de CF6 (ausente = ninguna), como `grantCoOwner`.
+   */
+  archived?: PlatformTeamArchivedRow[];
 };

@@ -2303,17 +2303,37 @@ export async function applyBookingUpdateInTx(
         // ventana o se reactiva (un cambio de solo sede no suma ocupación a ningún instante), o si cambia el paciente
         // (ZF1: el turno pasa a ser de OTRA persona sobre la misma ventana; ver `patientOtherService`).
         const pday = windowChanged || patientOtherService ? dayKeys() : [];
+        // CF6a CZP (C-CZP1, ZA-1 de CZ): al REACTIVAR un CANCELLED, la MISMA sentencia de las claves relee la ficha `FOR KEY
+        // SHARE` y su motivo de archivo (`lockAgendaKeysReadingImportUndone`, 0 sentencias nuevas). Antes nadie miraba si
+        // la ficha era un «Import deshecho»: el trigger de M33b sale si el paciente no cambia, así que reabrir el turno
+        // pasaba (M36 lo frena ahora en la base con un P0001, que deja la tx perdida). Con la relectura la app rechaza
+        // antes de cualquier escritura, y un tramo del deshacer en vuelo (ficha `FOR UPDATE`) se espera y se relee. Solo
+        // al reactivar un CANCELLED (D-CF6-A6): es el único caso de este bloque que reabre un turno, y mover o alargar
+        // uno activo no cambia nada respecto de la ficha (el barrido del deshacer ya lo vio). NO_SHOW → activo no pasa
+        // por acá (no cambia la ventana: queda en el trigger de M36, mapeado por `importUndoneDbRejection`), igual que
+        // Planes con `capLocksHeld`. El orden C2 no cambia: el `LATERAL` corre después de tomar todas las claves.
+        const undonePatient = { tenantId: actor.tenantId, patientId: reactivating ? finalPatientId : null };
+        let importUndone: boolean;
         if (roomCheckable && !roomDefaulted && targetRoomId) {
           // SR, enmienda C2 (1b): la sala ya se conoce (elegida o la que tenía)
           // → cupo, día, hora y sala en UNA sentencia (cupo → día → hora → sala
           // → sedes → filas). Misma cantidad de statements que el lock de cupo solo.
-          await lockAgendaKeysMany(tx, { cap: capacityKeysForWindow(capWindow), pday, hour, rooms: roomKeys(targetRoomId) });
+          importUndone = await lockAgendaKeysReadingImportUndone(
+            tx,
+            { cap: capacityKeysForWindow(capWindow), pday, hour, rooms: roomKeys(targetRoomId) },
+            undonePatient,
+          );
           roomKeyHeld = true;
         } else {
           // Sin sala (o la por defecto, que sale de las franjas que se cargan
           // DESPUÉS de este lock): cupo + día + hora, 0 statements nuevos.
-          await lockAgendaKeysMany(tx, { cap: capacityKeysForWindow(capWindow), pday, hour });
+          importUndone = await lockAgendaKeysReadingImportUndone(
+            tx,
+            { cap: capacityKeysForWindow(capWindow), pday, hour },
+            undonePatient,
+          );
         }
+        if (importUndone) return { kind: "import-undone" };
       }
       const rule = await practitionerServiceRule(tx, actor.tenantId, before.practitionerId, before.service);
       cap = rule.cap;

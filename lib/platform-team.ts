@@ -29,11 +29,13 @@ import { prismaService } from "@/lib/db";
 import { requirePlatformAdmin, type PlatformActor } from "@/lib/platform-actor";
 import { tags } from "@/lib/cache-tags";
 import {
+  RESTORE_MEMBER_USER_DISABLED_MESSAGE,
   ROLE_CHANGE_RACE_MESSAGE,
   RoleChangeRaceError,
   changeMemberRoleInTx,
   reactivateMemberInTx,
   archiveMemberInTx,
+  restoreMemberInTx,
   revokeInvitationInTx,
   runTeamTx,
   setMemberClinicalInTx,
@@ -43,11 +45,12 @@ import {
   teamReissueInvitation,
   teamSendMemberPasswordReset,
 } from "@/lib/team-internal";
-import type {
-  InvitationSendResult,
-  MemberPasswordResetResult,
-  SuspendMemberResult,
-  TeamActorCtx,
+import {
+  PLATFORM_RESTORE_MEMBER_USER_DISABLED_MESSAGE,
+  type InvitationSendResult,
+  type MemberPasswordResetResult,
+  type SuspendMemberResult,
+  type TeamActorCtx,
 } from "@/lib/invitations-types";
 import type { ActionResult } from "@/lib/validation";
 
@@ -71,6 +74,10 @@ const RoleChange = z
   .object({ tenantId: Id, membershipId: Id, role: z.enum(["ADMIN", "PRACTITIONER", "ASSISTANT", "BILLING"]) })
   .strict();
 
+/** CF6a RM-S (C-RM2): `expectedArchivedAt` = el `archivedAt` de la fila que vio el superadmin (CAS del núcleo). */
+const RestoreRef = z
+  .object({ tenantId: Id, membershipId: Id, expectedArchivedAt: z.string().datetime({ offset: true }) })
+  .strict();
 const ClinicalChange = z.object({ tenantId: Id, membershipId: Id, clinical: z.boolean() }).strict();
 const GrantsChange = z
   .object({ tenantId: Id, membershipId: Id, grantSettings: z.boolean(), grantBilling: z.boolean() })
@@ -238,6 +245,38 @@ export async function platformRemoveMember(raw: unknown): Promise<ActionResult> 
   const r = await runTeamTx(ctx, (tx) => archiveMemberInTx(tx, ctx, { membershipId: parsed.data.membershipId }));
   if (!r.ok) return r;
   revalidateTeam(parsed.data.tenantId, true);
+  return { ok: true, data: undefined };
+}
+
+/**
+ * CF6a RM-S «Restaurar miembro» (C-RM1..C-RM3, D-CF6-A22/A23). Hasta CF6 Plataforma archivaba pero no restauraba: la
+ * persona volvía solo si el consultorio la restauraba en Archivados o si se la reinvitaba (y reinvitar pide que el
+ * email no se haya usado: «si el email no se usó» = la fila sigue archivada). Mismo núcleo que Configuración
+ * (`restoreMemberInTx`), con `via: "platform"` (actúa como dueño):
+ *  - CAS por `expectedArchivedAt`; la cuenta no puede estar deshabilitada en Plataforma; pide lugar de su tipo (su
+ *    invitación pendiente no cuenta doble y se anula en la misma tx);
+ *  - vuelve con el rol de antes, habilitada, SIN delegaciones ni «Co-titular» (A23: las decide de nuevo el Titular);
+ *  - audit `platform.membership.restore` (consultorio + fila global) en la misma tx, sin emails ni nombres.
+ * Gate `team.manage` (riesgo medio, A22): es devolver a alguien al equipo que ya estuvo, no dar permisos.
+ * Revalida como reactivar (equipo + selector de profesionales) y el directorio (vuelve a ser reservable).
+ */
+export async function platformRestoreMember(raw: unknown): Promise<ActionResult> {
+  const admin = await requirePlatformAdmin("team.manage");
+  const parsed = RestoreRef.safeParse(raw);
+  if (!parsed.success) return invalid(parsed.error);
+  const c = await platformCtx(admin, parsed.data.tenantId);
+  if (!c) return NO_TENANT;
+  const ctx = c.ctx;
+  const { membershipId } = parsed.data;
+  const expectedArchivedAt = new Date(parsed.data.expectedArchivedAt);
+  const r = await runTeamTx(ctx, (tx) => restoreMemberInTx(tx, ctx, { membershipId, expectedArchivedAt }));
+  if (!r.ok) {
+    // El copy del núcleo le habla al consultorio («pedile a soporte»): acá quien lee ES soporte.
+    if (r.error === RESTORE_MEMBER_USER_DISABLED_MESSAGE) return { ok: false, error: PLATFORM_RESTORE_MEMBER_USER_DISABLED_MESSAGE };
+    return { ok: false, error: r.error };
+  }
+  revalidateTeam(parsed.data.tenantId, true);
+  revalidateTag(tags.directory());
   return { ok: true, data: undefined };
 }
 

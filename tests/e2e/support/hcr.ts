@@ -319,6 +319,17 @@ export async function hcrLogin(browser: Browser, u: User, viewport: { width: num
  */
 export type LeakWatch = { bodies: () => Promise<string[]>; uninspected: () => string[]; reset: () => void };
 
+/**
+ * Cuánto se espera el cuerpo de una respuesta antes de darla por «sin terminar» (C-CZP6). Eran 10 s fijos: ZG-4 de CZ
+ * (`[HCR-E2E5]`, 1 de 4 corridas con la máquina cargada) encontró RSC y una action de /configuracion sin leer a los
+ * 10 s, sin fuga: un body lento. 20 s por defecto; el gate lo puede subir con `HCR_LEAK_GUARD_MS` sin tocar el test.
+ * Subirlo no abre un verde falso: lo que no termina sigue fallando en `expectNoLeak`, solo más tarde.
+ */
+const LEAK_GUARD_MS = Number(process.env.HCR_LEAK_GUARD_MS ?? 20_000);
+// Un valor que no es número daría NaN, y `setTimeout(NaN)` dispara al instante: toda respuesta quedaría «sin
+// inspeccionar». Falla en rojo igual, pero con un motivo que no es el real.
+if (!Number.isFinite(LEAK_GUARD_MS) || LEAK_GUARD_MS <= 0) throw new Error(`HCR_LEAK_GUARD_MS inválido: ${process.env.HCR_LEAK_GUARD_MS}`);
+
 function watchLeaks(ctx: BrowserContext): LeakWatch {
   let pending: Promise<string>[] = [];
   // ZG: lo que no se pudo leer no puede contar como «sin centinela»: `expectNoLeak` falla si es de la página bajo prueba.
@@ -332,7 +343,8 @@ function watchLeaks(ctx: BrowserContext): LeakWatch {
     const type = r.headers()["content-type"] ?? "";
     if (!/text\/html|text\/x-component|application\/json|text\/plain/.test(type)) return;
     // ZF2: una respuesta que nunca termina (long-poll / stream) colgaba `Promise.all` hasta el timeout del test (primera
-    // corrida: E2E1/2/3/5 vencían acá, sin leak). Lo que no termina en 10 s no se puede inspeccionar: se marca y se avisa.
+    // corrida: E2E1/2/3/5 vencían acá, sin leak). Lo que no termina en `LEAK_GUARD_MS` no se puede inspeccionar: se
+    // marca y se avisa.
     // ZG: el timer se cancela cuando el cuerpo llega. Antes disparaba SIEMPRE a los 10 s (también con el cuerpo ya
     // leído) y el aviso salía para cada respuesta: ruido que tapaba si alguna de verdad no terminaba.
     // Un prefetch del router (links del menú: /caja, /reportes…) puede quedar sin terminar cuando el router lo descarta
@@ -350,7 +362,7 @@ function watchLeaks(ctx: BrowserContext): LeakWatch {
         );
         if (!prefetch && myGen === gen) skipped.push(path);
         res("");
-      }, 10_000);
+      }, LEAK_GUARD_MS);
     });
     pending.push(Promise.race([r.text().catch(() => ""), guard]).finally(() => clearTimeout(timer)));
   });

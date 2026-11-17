@@ -26,7 +26,8 @@
  *   [CZ-MIG7]  Mapeo: el error REAL que atraviesa Prisma → `importUndoneDbRejection` = { kind: "import-undone" } y
  *              `bookingRefsError` da el copy del contrato; otro P0001 (el guard del autor) o un error cualquiera → null.
  *   [CZ-MIG8]  Planes (el camino que la app no miraba): `createPlan` para un «Import deshecho» → rechazo con el copy, sin
- *              plan ni turnos.
+ *              plan ni turnos. Desde CF6a (C-CZP4) el copy es el de PLAN (rechaza la app antes del trigger) y suma el caso
+ *              SIN turnos (el que el trigger de M33b no ve).
  *   [CZ-MIG9]  Precheck contra el Docker: `post.M33b.*` en PASS; `post.M33.bookingTriggers` / `post.M34.bookingTriggers`
  *              con la lista ACUMULADA (3; 4 desde M36). El `--pre` forzado y los gates `pre.M33b.*` se podaron en CF6a Paso 0 (C-P0-2/C-P0-4
  *              de `wip-20/cf6-design-a.md`): M33b ya está en prod; el `--pre` ahora solo exige sus objetos presentes ([CZ-MIG6]).
@@ -434,37 +435,45 @@ describe.skipIf(!RUN)("[CZ-MIG] M33b: guardas del «Import deshecho» y del auto
   // ═══════════════════════════════════════════════════════════════════
   // [CZ-MIG8] Planes: el camino que la app no miraba
   // ═══════════════════════════════════════════════════════════════════
-  it("[CZ-MIG8] createPlan para un «Import deshecho» → rechazo con el copy, sin plan ni turnos (antes: plan con turnos colgando de una ficha archivada)", async () => {
-    const p = await db.patient.create({
-      data: { tenantId: A.tenantId, firstName: "Paciente", lastName: `Deshecho ${uniqueSuffix()}`, assignedPractitionerId: null },
-      select: { id: true },
-    });
-    await db.patient.update({ where: { id: p.id }, data: { archivedAt: new Date(), archivedReason: "import_undo" } });
+  it("[CZ-MIG8] createPlan para un «Import deshecho» → rechazo con el copy, sin plan, sesiones ni turnos; con turnos y SIN turnos (antes: plan colgando de una ficha archivada)", async () => {
+    // CF6a C-CZP4: el rechazo sale ahora de la app (`lockPlanPatientReadingArchive` en `createPlanInTx`) con el copy de
+    // PLAN, antes de llegar al trigger de M33b (que sigue de respaldo para los turnos). El caso sin turnos es el que el
+    // trigger no podía ver: todas las filas en «sin turno» → programa + sesiones sin ningún INSERT en "Booking".
+    const PLAN_IMPORT_UNDONE_COPY = "Ese paciente está en Archivados (importación deshecha). Restauralo antes de armarle un plan.";
     asUser(A.userId);
-    const input: PlanCreateInput = {
-      idempotencyKey: randomUUID(),
-      patientId: p.id,
-      discipline: "KINESIOLOGY",
-      practitionerId: A.practitionerId,
-      serviceId: A.serviceId,
-      locationId: null,
-      schedule: { v: 1, frequency: "weekly", slots: [{ dow: 1, startMin: 600 }] },
-      startDayKey: "2030-03-04",
-      totalSessions: 2,
-      pricing: { mode: "PER_SESSION", pricePerSessionCents: 500_000 },
-      rows: [],
-      stateToken: "x",
-    };
-    const pv = await previewPlan(input);
-    if (!pv.ok) throw new Error(`previewPlan: ${pv.error}`);
-    const res = await createPlan({
-      ...input,
-      stateToken: pv.preview.stateToken,
-      rows: pv.preview.rows.map((r) => ({ index: r.index, kind: "create" as const })),
-    });
-    expect(res).toMatchObject({ ok: false, error: IMPORT_UNDONE_COPY });
-    expect(await db.treatmentProgram.count({ where: { patientId: p.id } })).toBe(0);
-    expect(await db.booking.count({ where: { patientId: p.id } })).toBe(0);
+    for (const withBookings of [true, false]) {
+      const p = await db.patient.create({
+        data: { tenantId: A.tenantId, firstName: "Paciente", lastName: `Deshecho ${uniqueSuffix()}`, assignedPractitionerId: null },
+        select: { id: true },
+      });
+      await db.patient.update({ where: { id: p.id }, data: { archivedAt: new Date(), archivedReason: "import_undo" } });
+      const input: PlanCreateInput = {
+        idempotencyKey: randomUUID(),
+        patientId: p.id,
+        discipline: "KINESIOLOGY",
+        practitionerId: A.practitionerId,
+        serviceId: A.serviceId,
+        locationId: null,
+        schedule: { v: 1, frequency: "weekly", slots: [{ dow: 1, startMin: 600 }] },
+        startDayKey: withBookings ? "2030-03-04" : "2030-04-01",
+        totalSessions: 2,
+        pricing: { mode: "PER_SESSION", pricePerSessionCents: 500_000 },
+        rows: [],
+        stateToken: "x",
+      };
+      const pv = await previewPlan(input);
+      if (!pv.ok) throw new Error(`previewPlan: ${pv.error}`);
+      const res = await createPlan({
+        ...input,
+        stateToken: pv.preview.stateToken,
+        rows: pv.preview.rows.map((r) => ({ index: r.index, kind: withBookings ? ("create" as const) : ("none" as const) })),
+      });
+      const label = withBookings ? "con turnos" : "sin turnos";
+      expect(res, label).toMatchObject({ ok: false, error: PLAN_IMPORT_UNDONE_COPY });
+      expect(await db.treatmentProgram.count({ where: { patientId: p.id } }), label).toBe(0);
+      expect(await db.session.count({ where: { program: { patientId: p.id } } }), label).toBe(0);
+      expect(await db.booking.count({ where: { patientId: p.id } }), label).toBe(0);
+    }
   });
 
   // ═══════════════════════════════════════════════════════════════════

@@ -1072,7 +1072,9 @@ export async function createBooking(
         where: { idempotencyKey },
         // BC4 (C-ARC4 (d)): `archivedAt` escalar, 0 sentencias. La rama `update` del upsert sobre un turno archivado
         // lo reactivaría → 23514 de `Booking_archived_check` (un 500).
-        select: { tenantId: true, id: true, programId: true, archivedAt: true },
+        // CF6a CZP (C-CZP2): + `patientId` (escalar, 0 sentencias): la rama `update` del upsert NO cambia el paciente de
+        // la fila, así que lo que hay que releer en el lock de abajo es la ficha de ESA fila (ver `lockPatientId`).
+        select: { tenantId: true, id: true, programId: true, archivedAt: true, patientId: true },
       });
       if (holder && holder.tenantId !== actor.tenantId) return { kind: "foreign-key" as const };
       if (holder?.archivedAt) return { kind: "archived" as const };
@@ -1114,6 +1116,11 @@ export async function createBooking(
       // BC1 (IMP-UNDO-1b, cierre ZF1): las mismas claves en la MISMA sentencia, que además relee la ficha `FOR KEY
       // SHARE` y su motivo de archivo (0 sentencias nuevas; el porqué en `lockAgendaKeysReadingImportUndone`). El
       // preflight ya rechazó un «Import deshecho»; esto cierra el que el deshacer archivó y cerró DESPUÉS del preflight.
+      // CF6a CZP (C-CZP2, ZA-1 de CZ): con una fila ya existente para la key (reintento del mismo modal), la rama `update`
+      // del upsert la REABRE (status CONFIRMED/PENDING) sin cambiarle el paciente: se relee la ficha de la fila
+      // (`holder.patientId`), no la del alta. Antes se releía la del alta (otra ficha, o guest) y la fila cancelada de un
+      // «Import deshecho» se reabría (hoy la frena el P0001 de M36 con la tx perdida; ahora rechaza la app, sin escribir).
+      const lockPatientId = holder?.patientId ?? data.patientId;
       const importUndone = await lockAgendaKeysReadingImportUndone(
         tx,
         {
@@ -1129,7 +1136,7 @@ export async function createBooking(
             ? roomKeysForWindow({ tenantId: actor.tenantId, roomId: roomTarget!, start: data.scheduledFor, end })
             : [],
         },
-        { tenantId: actor.tenantId, patientId: data.patientId },
+        { tenantId: actor.tenantId, patientId: lockPatientId },
       );
       if (importUndone) return { kind: "import-undone" as const };
       // Integrador final de B-pre: re-chequeo de bloqueos con el lock de cupo
@@ -2084,6 +2091,10 @@ async function markReceptionActionImpl(
     // BC3 (C-AUS6): error de M33 al crear o perdonar el cargo → la tx vuelve entera, con copy (nunca un 500).
     const feeFailure = bookingFeeWriteErrorOf(e);
     if (feeFailure) return { kind: "invalid" as const, error: feeFailure.error };
+    // CF6a CZP (C-CZP3, ZA-1 de CZ): «Deshacer Ausente» (NO_SHOW → activo) de un «Import deshecho» lo frena el trigger de
+    // M36 (`Booking_reject_import_undone_reopen`, P0001). La app no relee la ficha acá (D-CF6-A6: Recepción no toma
+    // claves de agenda donde plegarla); sin este mapeo el P0001 salía como 500. Mismo copy que el alta y el drawer.
+    if (importUndoneDbRejection(e)) return { kind: "invalid" as const, error: bookingRefsError({ kind: "import-undone" }) };
     // S12 (C4): "Deshacer Ausente" con otro turno activo en la sesión pisa
     // `Booking_session_active_key` (I2). Antes era un 500.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {

@@ -48,7 +48,7 @@ import { auditInTx } from "@/lib/audit";
 import { capabilitiesForMembership, MEMBER_ACCESS_SELECT, type Capability } from "@/lib/capabilities";
 import { isClinicalMember } from "@/lib/roles";
 import { assertPlanManageInTx } from "@/lib/plan-authz-internal";
-import { lockPlanPatient } from "@/lib/plan-lock";
+import { lockPlanPatientReadingArchive } from "@/lib/plan-lock";
 import { applyPlanCreditAfterCommitRowsInTx } from "@/lib/plan-payments-internal";
 import {
   capacityKeysForWindow,
@@ -152,6 +152,12 @@ export const PLAN_ENGINE_COPY = {
   exercises: "Hay ejercicios que no se pueden asignar.",
   program: "Plan inválido.",
   fromBooking: "El turno de origen no es de este paciente.",
+  /**
+   * CF6a C-CZP4 (D-CF6-A7): el plan NUEVO rechaza a cualquier paciente archivado, con dos copys (literales del
+   * contrato): el «Import deshecho» (`archivedReason = 'import_undo'`) y cualquier otro archivado.
+   */
+  patientImportUndone: "Ese paciente está en Archivados (importación deshecha). Restauralo antes de armarle un plan.",
+  patientArchived: "Ese paciente está archivado. Restauralo antes de armarle un plan.",
 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1206,8 +1212,8 @@ export function legacyFrequency(schedule: PlanScheduleV1): number {
 
 /**
  * Alta de un plan con sus sesiones y turnos en la tx del caller (§5
- * "Commit"). Pasos: gate `plans.manage` → `lockPlanPatient` → idempotencia
- * por `{tenantId, idempotencyKey}` → refs → `stateToken` → locks de cupo y
+ * "Commit"). Pasos: gate `plans.manage` → `lockPlanPatientReadingArchive` (C-CZP4) → idempotencia
+ * por `{tenantId, idempotencyKey}` → paciente archivado (rechazo) → refs → `stateToken` → locks de cupo y
  * sedes → `FOR UPDATE` de adoptados → re-clasificación (stale → rollback) →
  * hook `clinicalCase` → program + autorización de la OS (E2) → filas →
  * invariantes → audit en la tx. Tira `StalePlanPreview`, `PlanRejected` o
@@ -1235,7 +1241,10 @@ export async function createPlanInTx(
       })
     );
   await assertPlanManageInTx(tx, actor, caps, input.patientId);
-  await lockPlanPatient(tx, { tenantId, patientId: input.patientId });
+  // CF6a C-CZP4: el lock de estructura del paciente (C2 (0), sigue primero) y el archivo de la ficha en UNA sentencia
+  // (0 nuevas: el techo de 60 no se mueve). Antes el motor no miraba el archivo: el trigger de M33b solo frena TURNOS,
+  // así que un plan sin turnos para un «Import deshecho» (o para un archivado a mano, D-CF6-A7) se creaba entero.
+  const archive = await lockPlanPatientReadingArchive(tx, { tenantId, patientId: input.patientId });
 
   // Idempotencia (C3): misma key = el mismo intento. Va antes de clasificar:
   // si no, el reintento vería sus propios turnos como "duplicado" y daría stale.
@@ -1247,6 +1256,11 @@ export async function createPlanInTx(
     if (existing.patientId !== input.patientId) throw new PlanRejected(PLAN_ENGINE_COPY.program, "idempotencyKey");
     return { programId: existing.id, idempotent: true, refs: [], practitionerUserId: null, sessions: 0, bookings: 0 };
   }
+  // El rechazo va DESPUÉS de la idempotencia a propósito: si el plan ya se creó y el paciente se archivó entre el
+  // commit y el reintento (respuesta perdida), el reintento informa lo que pasó (el plan existe; el archivado a mano
+  // ya decidió qué hacer con sus planes en `applyPatientArchivePlansInTx`) en vez de un rechazo que lo contradice.
+  if (archive === "import-undone") throw new PlanRejected(PLAN_ENGINE_COPY.patientImportUndone, "patientId");
+  if (archive === "archived") throw new PlanRejected(PLAN_ENGINE_COPY.patientArchived, "patientId");
 
   const refs = await validatePlanRefsInTx(tx, actor, refsOfInput(input));
   const ctx = contextForNew(actor, input, refs);

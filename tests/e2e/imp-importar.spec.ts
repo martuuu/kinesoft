@@ -45,6 +45,11 @@ import {
 
 const TABS_LABEL = REVIEW_COPY.tabsLabel;
 
+/** Para armar un RegExp con un dato (apellido sintético) sin que un carácter suyo cambie el patrón. */
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function tabsNav(page: Page) {
   return page.getByRole("navigation", { name: TABS_LABEL });
 }
@@ -347,6 +352,23 @@ test.describe("[IMP-E2E] Importar pacientes", () => {
     await modal.locator('input[type="date"]').first().fill(arDay(1));
     await modal.getByLabel("Hora", { exact: true }).selectOption("15");
     await modal.getByLabel("Minutos", { exact: true }).selectOption("00");
+    // ZG-3 de CZ (C-CZP5): 1 de 4 corridas el modal llegó a «Crear turno» SIN el paciente (salió la validación del
+    // cliente, «Elegí un paciente…», en vez del rechazo del server) y no quedó trace para saber cuándo lo perdió. Se
+    // afirma el paciente en los dos momentos, con un mensaje distinto, para que la próxima falla diga cuál cae:
+    //  - «armado»: el deep-link `?patient=` no lo cargó (la agenda no lo encontró en el bootstrap);
+    //  - «tras el deshacer»: lo tenía y lo perdió mientras la otra pestaña deshacía (hipótesis de CZ: un refresh de la
+    //    agenda recarga el bootstrap, que filtra `archivedAt: null` en `lib/agenda-page-loader.ts`).
+    // Nombre visible (el botón «Cambiar paciente (…)» del picker) Y el `patientId` oculto que lee el submit: el form
+    // manda lo que dice el input, no lo que se ve.
+    const xName = await db.patient.findUniqueOrThrow({ where: { id: mid.x }, select: { lastName: true } });
+    const expectModalHasX = async (when: string) => {
+      await expect(
+        modal.getByRole("button", { name: new RegExp(`^Cambiar paciente \\(.*${escapeRegExp(xName.lastName)}`) }),
+        `[ZG-3] el modal muestra al paciente ${when}`
+      ).toBeVisible();
+      await expect(modal.locator('input[type="hidden"][name="patientId"]'), `[ZG-3] el modal manda al paciente ${when}`).toHaveValue(mid.x);
+    };
+    await expectModalHasX("armado (antes del deshacer)");
 
     // Deshacer: el primer tramo (500) pasa, el segundo se corta y se recarga.
     await page.goto(`/pacientes/importar/${mid.batchId}`);
@@ -375,13 +397,13 @@ test.describe("[IMP-E2E] Importar pacientes", () => {
     expect(y.archivedAt).toBeNull();
 
     // 8 · el turno armado antes del deshacer: el server lo rechaza con el copy del «Import deshecho».
+    await expectModalHasX("tras el deshacer (antes de «Crear turno»)");
     await modal.getByRole("button", { name: "Crear turno" }).click();
     await expect(agenda.getByText(/Restauralo antes de darle un turno/).first()).toBeVisible({ timeout: 15_000 });
     expect(await db.booking.count({ where: { tenantId: f.tenantId, patientId: mid.x } })).toBe(0);
     await agenda.close();
 
     // 4 · listas: «Import deshecho» en Archivados (filtro de origen) y los filtros de importados en la lista activa.
-    const xName = await db.patient.findUniqueOrThrow({ where: { id: mid.x }, select: { lastName: true } });
     await page.goto(`/pacientes?filter=archived&origen=importados&q=${encodeURIComponent(xName.lastName)}`);
     const xRow = page.getByTestId("patients-row").filter({ has: page.locator(`a[href="/pacientes/${mid.x}"]`) });
     await expect(xRow).toBeVisible();

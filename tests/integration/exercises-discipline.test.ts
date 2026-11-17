@@ -214,8 +214,12 @@ describe.skipIf(!RUN)("P2-S13x · ejercicios por disciplina + ensureTag", () => 
         // General no tiene `diagnostico`: loadCatalog puede devolver vacío sin
         // pasar por la cache; si pasa, la clave lleva el alcance.
         const dxKey = dx.find((k) => k.startsWith("diagnosis:catalog|"));
-        if (dxKey) expect(dxKey.endsWith(`|${scope}`)).toBe(true);
-        else expect(scope).toBe("none");
+        // CF6a INT-W1 (W1-REV-2): la clave es [tag, tenant, alcance, viewerKey]; el viewer va último (D-CF6-A16).
+        if (dxKey) {
+          const [, , keyScope, viewerKey] = dxKey.split("|");
+          expect(keyScope).toBe(scope);
+          expect(viewerKey).toMatch(/^(all|anon|u:.+)$/);
+        } else expect(scope).toBe("none");
       }
     });
   });

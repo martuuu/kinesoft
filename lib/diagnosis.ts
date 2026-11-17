@@ -136,7 +136,9 @@ export async function loadCatalog(): Promise<CatalogDTO> {
       ]);
       return buildCatalogDTO(regions, conditions, symptoms, triggers, phases);
     },
-    ["diagnosis:catalog", actor.tenantId, gate.catalogScope],
+    // CF6a INT-W1 (W1-REV-2, D-CF6-A16): desde M37 `assignableExerciseWhere(gate)` depende del viewer (los «Solo yo»
+    // del autor). Sin `gate.viewerKey` el slot del Titular (ve todo) le servía a un Profesional los privados ajenos.
+    ["diagnosis:catalog", actor.tenantId, gate.catalogScope, gate.viewerKey],
     {
       // 1h TTL — the catalog (anatomy, conditions, tags) changes only
       // when seed/migration runs. Invalidated when a tenant adds a

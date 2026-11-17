@@ -18,7 +18,10 @@ const CI = !!process.env.CI;
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  outputDir: "./tests/e2e/.results",
+  // C-CZP5 (ZG-3 de CZ): Playwright vacía `outputDir` al arrancar, así que el trace del intermitente se perdió con la
+  // corrida siguiente. El gate pasa un directorio por corrida (`PW_OUTPUT_DIR=…/run-<n>`); sin la variable, el de
+  // siempre.
+  outputDir: process.env.PW_OUTPUT_DIR ?? "./tests/e2e/.results",
   globalSetup: "./tests/e2e/global-setup.ts",
   globalTeardown: "./tests/e2e/global-teardown.ts",
   fullyParallel: false,

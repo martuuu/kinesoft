@@ -446,7 +446,29 @@ test("[HCR-E2E5] el Titular transfiere la historia clínica de quien se fue (2FA
       { practitionerId: f.departed.practitionerId, name: f.departed.fullName, patients: 1, custodians: [] },
       { practitionerId: f.p2.practitionerId, name: f.p2.fullName }
     );
+    // C-CZP6 (ZG-4 de CZ): la action de custodia (`transferClinicalCustody`, POST a /configuracion con `next-action`)
+    // se espera ENTERA, cuerpo incluido, antes de `expectNoLeak`. Con la máquina cargada su body (resultado + RSC
+    // revalidado) seguía bajando cuando `expectNoLeak` miró, y el guard la marcó «sin inspeccionar» sin que hubiera fuga.
+    // Se reconoce por los dos ids del payload: otra action de la página (latido, avisos) no los lleva.
+    const custodyAction = t.page.waitForResponse(
+      (r) => {
+        const req = r.request();
+        const body = req.postData() ?? "";
+        return (
+          req.method() === "POST" &&
+          req.headers()["next-action"] !== undefined &&
+          body.includes(f.departed.practitionerId) &&
+          body.includes(f.p2.practitionerId)
+        );
+      },
+      { timeout: 30_000 }
+    );
+    // Si algo antes falla, que la espera pendiente no salga como rechazo sin manejar; el `await` de abajo igual lo ve.
+    custodyAction.catch(() => {});
     await acceptConfirm(t.page, confirmCopy.title, confirmCopy.confirmLabel);
+    const custodyResponse = await custodyAction;
+    expect(custodyResponse.status(), "action de custodia").toBe(200);
+    expect(await custodyResponse.finished(), "cuerpo de la action de custodia").toBeNull();
     await expect(t.page.getByText(custodySuccessCopy({ patients: 1, created: 1, superseded: 0 }, f.departed.fullName, f.p2.fullName))).toBeVisible();
 
     const custody = await liveGrants(f, { scope: "CUSTODY", granteePractitionerId: f.p2.practitionerId });
