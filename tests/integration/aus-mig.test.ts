@@ -18,7 +18,8 @@
  *               solo se cierra (cambiar, reabrir o tocar una cerrada → 23514); DELETE → P0001; TRUNCATE → P0001 (owner)
  *               o 42501 (app/service sin el privilegio); FK compuesta del profesional de otro consultorio → 23503.
  *   [AUS-MIG6]  BookingFee al INSERT: turno no cerrado con ese motivo, de plan, de otro profesional, de otro paciente, regla
- *               de otro profesional → P0001; nace PENDING o PAID por lo pagado de antemano (otro → P0001); CHECKs de monto,
+ *               de otro profesional → P0001 (desde CF6b M38 el de plan cae por su rama propia: «usa la regla del plan»;
+ *               el turno de plan CON foto lo prueba [CF6-MIG38-4] en cf6-psm-mig.test.ts); nace PENDING o PAID por lo pagado de antemano (otro → P0001); CHECKs de monto,
  *               clave, estado y forma del cobro → 23514; un vivo por turno (23505), un perdonado no cuenta.
  *   [AUS-MIG7]  BookingFee: transiciones válidas (cobrar a mano/MP, anular el cobro, perdonar, reintegro) e inválidas
  *               (→ P0001), monto/regla/identidad inmutables, el cobro no cambia sin el estado, perdonar un pendiente no
@@ -65,7 +66,11 @@ import {
   M33_FK_DEFS,
   M33_INDEX_DEFS,
   M33_TRIGGER_DEFS,
+  M38_CHECK_DEFS,
+  M38_FK_DEFS,
+  M38_INDEX_DEFS,
   m33F2BackfillCheck,
+  migrationName,
   m33F2DeferredExpected,
   runProdPrecheck,
 } from "@/scripts/lib/prod-precheck-core";
@@ -93,7 +98,11 @@ const B1 = SQL_NO_COMMENTS.match(/UPDATE "Booking" b[\s\S]*?;/g);
 /** Mensajes de los guards (el texto es contrato: AUS-FEE / AUS-MP los mapean a copy). */
 const FEE_NEVER_DELETED = /BookingFee no se borra nunca \(se perdona\)/;
 const FEE_BORN = /nace PENDING o PAID por lo pagado de antemano/;
-const FEE_BOOKING = /no está cerrado con ese motivo, es de un plan o no es de ese profesional/;
+// CF6b M38 (PSM-MIG, P0-5): el primer RAISE pierde «, es de un plan» (el turno de plan tiene su rama, FEE_PLAN); sigue
+// diciendo «no está cerrado con ese motivo», que es lo que mapea `bookingFeeDbError`.
+const FEE_BOOKING = /no está cerrado con ese motivo o no es de ese profesional/;
+/** M38: un turno de plan sin la regla del plan (o con lo pagado de antemano aplicado, o naciendo PAID). */
+const FEE_PLAN = /el cargo de un turno de plan usa la regla del plan, no aplica lo pagado de antemano y nace PENDING/;
 const FEE_RULE = /no es del consultorio ni de ese profesional/;
 const FEE_IMMUTABLE = /identidad, monto y regla inmutables/;
 const FEE_ONLY_WITH_STATUS = /el cobro y el perdón cambian solo con el estado/;
@@ -649,7 +658,7 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
         await as(tx, mode);
         const c = async (o: FeeOpts) => {
           const r = await attempt(tx, () => insertFee(tx, o));
-          return r.code === "P0001" ? `P0001 ${[FEE_BOOKING, FEE_RULE, FEE_BORN].findIndex((re) => re.test(r.message))}` : r.code;
+          return r.code === "P0001" ? `P0001 ${[FEE_BOOKING, FEE_RULE, FEE_BORN, FEE_PLAN].findIndex((re) => re.test(r.message))}` : r.code;
         };
         return {
           ok: await c({ bookingId: ns, ruleId }),
@@ -680,7 +689,9 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
         lateOnCancelled: "OK",
         noShowOnCancelled: "P0001 0",
         liveBooking: "P0001 0",
-        planBooking: "P0001 0",
+        // [AUS-MIG6] con M38: sigue rechazado (el plan no tiene foto y el cargo trae la regla por turno), ahora por la rama
+        // del plan («usa la regla del plan»).
+        planBooking: "P0001 3",
         otherPractitioner: "P0001 0",
         otherPatient: "P0001 0",
         k2RuleOnA: "P0001 1",
@@ -1168,6 +1179,13 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
   // [AUS-MIG12] Objetos con su definición exacta
   // ═══════════════════════════════════════════════════════════════════
   it("[AUS-MIG12] columnas, CHECKs, FKs, índices, funciones, triggers, RLS y GRANTs con su definición exacta", async () => {
+    // CF6b M38 (PSM-MIG, P0-5): BookingFee gana `planRuleId` (y `ruleId` pasa a NULL), un CHECK, una FK y un parcial. La
+    // expectativa es «lo de M33 + lo de M38 si está aplicada» (lista acumulada, como las de M36); el detalle de M38 lo fija
+    // cf6-psm-mig.test.ts.
+    const [m38Row] = await db.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM _prisma_migrations
+       WHERE migration_name = ${migrationName("M38")} AND finished_at IS NOT NULL AND rolled_back_at IS NULL`;
+    const m38 = m38Row.n > 0;
     expect(
       await columns(db, "Booking", [
         "cancelledAt",
@@ -1229,7 +1247,7 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
       patientId: "text NO",
       practitionerId: "text NO",
       kind: "text NO",
-      ruleId: "text NO",
+      ...(m38 ? { ruleId: "text YES", planRuleId: "text YES" } : { ruleId: "text NO" }),
       amountCents: "int4 NO",
       depositAppliedCents: "int4 NO 0",
       status: "text NO 'PENDING'::text",
@@ -1274,7 +1292,10 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
         ).map((x) => [x.n, x.def])
       ),
     };
-    expect(checks).toEqual(M33_CHECK_DEFS);
+    expect(checks).toEqual({
+      ...M33_CHECK_DEFS,
+      ...(m38 ? { BookingFee_rule_source_check: M38_CHECK_DEFS.BookingFee_rule_source_check } : {}),
+    });
     expect(Object.keys(M33_CHECK_DEFS)).toHaveLength(4 + 2 + 3 + 6);
     const fks = {
       ...(await constraintDefs(db, tables, "f")),
@@ -1286,7 +1307,10 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
         ).map((x) => [x.n, x.def])
       ),
     };
-    expect(fks).toEqual(M33_FK_DEFS);
+    expect(fks).toEqual({
+      ...M33_FK_DEFS,
+      ...(m38 ? { BookingFee_planRule_tenant_fkey: M38_FK_DEFS.BookingFee_planRule_tenant_fkey } : {}),
+    });
     expect(fks.BookingFee_booking_tenant_patient_fkey).toBe(
       `FOREIGN KEY ("bookingId", "tenantId", "patientId") REFERENCES "Booking"(id, "tenantId", "patientId") ON DELETE RESTRICT`
     );
@@ -1301,7 +1325,10 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
           OR c.relname IN ('Booking_tenantId_cancelledAt_idx', 'Booking_tenantId_copagoInsurerAt_idx', 'OnlineCharge_feeId_idx',
                            'OnlineCharge_feeId_live_link_key')`;
     expect(idx.every((x) => x.v)).toBe(true);
-    expect(Object.fromEntries(idx.map((x) => [x.n, x.def]))).toEqual(M33_INDEX_DEFS);
+    expect(Object.fromEntries(idx.map((x) => [x.n, x.def]))).toEqual({
+      ...M33_INDEX_DEFS,
+      ...(m38 ? { BookingFee_planRuleId_idx: M38_INDEX_DEFS.BookingFee_planRuleId_idx } : {}),
+    });
     expect(Object.values(M33_INDEX_DEFS).filter((d) => d.includes(" WHERE "))).toHaveLength(9);
 
     const fns = await db.$queryRaw<{ n: string; secdef: boolean; cfg: string | null; md5: string }[]>`

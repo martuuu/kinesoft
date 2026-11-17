@@ -114,6 +114,11 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
         OR "bookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))`,
       db.$executeRaw`DELETE FROM "OnlineCharge" WHERE "bookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))
         OR "imputedBookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))`,
+      // CF6 M38 (PSM-MIG): la seña del plan (PlanDeposit, RESTRICT hacia el plan; plan_deposit_guard rechaza DELETE) y el
+      // cargo de un turno de ese plan (BookingFee, RESTRICT hacia el turno) van en la misma réplica, antes que turnos y plan.
+      // La regla del plan ajeno es de su consultorio: se va con la limpieza de ese tenant.
+      db.$executeRaw`DELETE FROM "PlanDeposit" WHERE "programId" = ANY(${programIds}::text[])`,
+      db.$executeRaw`DELETE FROM "BookingFee" WHERE "bookingId" IN (SELECT "id" FROM "Booking" WHERE "programId" = ANY(${programIds}::text[]))`,
     ]);
     await db.payment.deleteMany({ where: { booking: { programId: { in: programIds } } } });
     await db.booking.deleteMany({ where: { programId: { in: programIds } } });
@@ -142,12 +147,16 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   // absence_fee_rule_guard rechazan DELETE y TRUNCATE, también al owner: se perdona / se cierra). El cargo es RESTRICT hacia
   // Booking (simple y compuesta), Practitioner, AbsenceFeeRule y Tenant, y el link de pago de un cargo (OnlineCharge."feeId")
   // es RESTRICT hacia el cargo: van en la misma tx de réplica, hijo → padre (cobro → cargo → regla), antes que los turnos.
+  // CF6 M38 (cf6_plan_sena_multa): PlanDeposit tampoco se borra nunca (plan_deposit_guard) y la asignación de la seña a mano
+  // es RESTRICT hacia ella: va después de la asignación y antes que el plan. La regla del plan (PlanPolicyRule, solo se
+  // cierra) es RESTRICT desde el plan, el cargo y la seña: va en su propia réplica DESPUÉS de los planes (abajo).
   await db.$transaction([
     db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
     db.$executeRaw`DELETE FROM "ClinicalAccessGrant" WHERE "tenantId" = ${tenantId}`,
     // PP M28 (H-MIG2-1): OnlineChargeAllocation es RESTRICT hacia OnlineCharge, Booking, TreatmentProgram y Tenant, y su
     // guard rechaza DELETE (también al owner): primera línea de la réplica, antes que el cobro.
     db.$executeRaw`DELETE FROM "OnlineChargeAllocation" WHERE "tenantId" = ${tenantId}`,
+    db.$executeRaw`DELETE FROM "PlanDeposit" WHERE "tenantId" = ${tenantId}`,
     db.$executeRaw`DELETE FROM "OnlineCharge" WHERE "tenantId" = ${tenantId}`,
     db.$executeRaw`DELETE FROM "BookingFee" WHERE "tenantId" = ${tenantId}`,
     db.$executeRaw`DELETE FROM "AbsenceFeeRule" WHERE "tenantId" = ${tenantId}`,
@@ -183,6 +192,12 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   // TreatmentProgram → Practitioner/Service/Location es RESTRICT (M1): por eso
   // los planes van antes que Service y que el cascade de Tenant.
   await db.treatmentProgram.deleteMany({ where: { tenantId } });
+  // CF6 M38: la regla del plan (plan_policy_rule_guard rechaza DELETE y TRUNCATE) es RESTRICT hacia Tenant y Practitioner;
+  // con los planes, cargos y señas ya borrados no la referencia nadie (hijo → padre explícito, como arriba).
+  await db.$transaction([
+    db.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`),
+    db.$executeRaw`DELETE FROM "PlanPolicyRule" WHERE "tenantId" = ${tenantId}`,
+  ]);
   // Diagnosis → ClinicalCase cascades.
   await db.clinicalCase.deleteMany({ where: { tenantId } });
   // BC2 M32: el resumen clínico por autor es RESTRICT hacia Patient, Practitioner y Tenant (sin trigger: DELETE común).

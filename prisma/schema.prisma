@@ -222,6 +222,10 @@ model Tenant {
   practitionerBookingPolicies PractitionerBookingPolicy[]
   absenceFeeRules             AbsenceFeeRule[]
   bookingFees                 BookingFee[]
+  // CF6 M38 (cf6_plan_sena_multa, ADR-052): la regla del plan (seña + multa, versionada) y la seña de cada plan. RESTRICT
+  // (explican plata: no se borran en cascada).
+  planPolicyRules             PlanPolicyRule[]
+  planDeposits                PlanDeposit[]
 
   @@index([slug])
 }
@@ -661,6 +665,10 @@ model Practitioner {
   bookingPolicy         PractitionerBookingPolicy?
   absenceFeeRules       AbsenceFeeRule[]
   bookingFees           BookingFee[]
+  // CF6 M38 (ADR-052): su regla propia del plan (manda EN BLOQUE sobre la del consultorio) y las señas de los planes de los
+  // que era responsable al crearlos (instantánea, fila de Caja). FKs compuestas por consultorio, RESTRICT.
+  planPolicyRules       PlanPolicyRule[]
+  planDeposits          PlanDeposit[]
 
   @@unique([tenantId, userId])
   @@unique([id, tenantId], map: "Practitioner_id_tenantId_key") // EV2 M9: destino de FK compuesta
@@ -2116,6 +2124,10 @@ model TreatmentProgram {
   // enum). NULL = hereda BookingPaymentPolicy.planPaymentMode. El staff genera el link del plan siempre (P6).
   paymentMode          String?
   archivedAt           DateTime?
+  // CF6 M38 (ADR-052, C-PSM2): la FOTO de la regla del plan (versión inmutable de PlanPolicyRule vigente al crear el plan).
+  // NULL = el plan no tiene seña ni multa del plan (todos los planes anteriores a M38). La escribe SOLO createPlanInTx (y la
+  // acción explícita de C-PSM16, solo si está NULL). Índice PARCIAL de la FK en SQL (drift aceptado, bloque «CF6 M38»).
+  planRuleId           String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
 
@@ -2137,6 +2149,10 @@ model TreatmentProgram {
   chargeAllocations OnlineChargeAllocation[]
   // BC2 M32: «Seguir el plan con…» y el traspaso de responsable (grants PLAN, FK compuesta por consultorio, RESTRICT).
   grants            ClinicalAccessGrant[]
+  // CF6 M38: la foto (FK compuesta por consultorio, RESTRICT) y la seña del plan (una viva por plan, único PARCIAL). Las FKs
+  // compuestas PlanDeposit_program_{tenant,patient}_fkey no se modelan (drift aceptado).
+  planRule          PlanPolicyRule? @relation(fields: [planRuleId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "TreatmentProgram_planRule_tenant_fkey")
+  deposits          PlanDeposit[]
 
   @@unique([tenantId, idempotencyKey], map: "TreatmentProgram_tenantId_idempotencyKey_key")
   // Destinos de las FKs compuestas (Booking_plan_tenant_fkey, Booking_plan_patient_fkey,
@@ -3002,7 +3018,10 @@ model OnlineCharge {
 model OnlineChargeAllocation {
   id               String    @id @default(cuid())
   tenantId         String
-  chargeId         String
+  // CF6 M38 (ADR-052): la FUENTE es exactamente una (CHECK OnlineChargeAllocation_source_check): un pago del plan
+  // (chargeId, M28) o la seña del plan cobrada A MANO (depositId). Quien lee por chargeId filtra `chargeId IS NOT NULL`.
+  chargeId         String?
+  depositId        String?
   programId        String
   patientId        String
   bookingId        String
@@ -3014,7 +3033,9 @@ model OnlineChargeAllocation {
   reverseReason    String? // 'refunded' | 'released' (CHECK en SQL)
 
   tenant  Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  charge  OnlineCharge     @relation(fields: [chargeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  charge  OnlineCharge?    @relation(fields: [chargeId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  // CF6 M38: la seña a mano. La FK compuesta (depositId, tenantId, patientId) → PlanDeposit no se modela (drift aceptado).
+  deposit PlanDeposit?     @relation(fields: [depositId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   program TreatmentProgram @relation(fields: [programId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   booking Booking          @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
@@ -4367,8 +4388,8 @@ model AbsenceFeeRule {
   @@index([practitionerId])
 }
 
-/// BC3 M33 (C-AUS1/2/5/7): el cargo por ausencia de un turno cerrado (NO_SHOW / LATE_CANCEL), nunca de plan ni de invitado
-/// (la base lo exige). Monto, regla, lo aplicado de la seña e identidad INMUTABLES; transiciones válidas en la base
+/// BC3 M33 (C-AUS1/2/5/7): el cargo por ausencia de un turno cerrado (NO_SHOW / LATE_CANCEL), nunca de invitado (la base lo
+/// exige). Desde CF6 M38 también de un turno de plan, con la regla del plan (`planRuleId` = la foto, PENDING, sin seña aplicada). Monto, regla, lo aplicado de la seña e identidad INMUTABLES; transiciones válidas en la base
 /// (booking_fee_guard): PENDING → PAID (MANUAL | ONLINE) | WAIVED (manual | reactivated); PAID(MANUAL) → PENDING («Anular
 /// cobro»); PAID(DEPOSIT) → WAIVED (manual | reactivated); PAID(ONLINE) → WAIVED (refunded). Nace PENDING o PAID por lo
 /// pagado de antemano (DEPOSIT). Un vivo por turno (único PARCIAL). Nunca se borra (DELETE/TRUNCATE → P0001).
@@ -4379,7 +4400,10 @@ model BookingFee {
   patientId           String
   practitionerId      String
   kind                String    // NO_SHOW | LATE_CANCEL
-  ruleId              String
+  // CF6 M38 (C-PSM9): la regla es EXACTAMENTE una (CHECK BookingFee_rule_source_check): `ruleId` (AbsenceFeeRule, turno
+  // suelto) o `planRuleId` (la foto del plan, turno de plan; lo pagado de antemano no se aplica: depositAppliedCents = 0).
+  ruleId              String?
+  planRuleId          String?
   amountCents         Int
   depositAppliedCents Int       @default(0)
   status              String    @default("PENDING") // PENDING | PAID | WAIVED
@@ -4400,7 +4424,8 @@ model BookingFee {
   tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   booking      Booking        @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "BookingFee_bookingId_fkey")
   practitioner Practitioner   @relation(fields: [practitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "BookingFee_practitioner_tenant_fkey")
-  rule         AbsenceFeeRule @relation(fields: [ruleId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "BookingFee_rule_tenant_fkey")
+  rule         AbsenceFeeRule? @relation(fields: [ruleId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "BookingFee_rule_tenant_fkey")
+  planRule     PlanPolicyRule? @relation(fields: [planRuleId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "BookingFee_planRule_tenant_fkey")
   charges      OnlineCharge[]
 
   @@unique([id, tenantId, patientId], map: "BookingFee_id_tenantId_patientId_key")
@@ -4454,3 +4479,100 @@ model BookingFee {
 //       trigger de Booking (con Booking_import_autoassign de M30 y Booking_close_stamp de M33): el precheck exige los tres.
 //   • clinical_author_immutable_guard() y los triggers "PatientFile_author_guard" y "PatientClinicalSummary_author_guard"
 //       (BEFORE UPDATE OF authorPractitionerId, WHEN cambia): el autor clínico solo pasa de NULL a un valor (C-HCR7).
+
+/// CF6 M38 (cf6_plan_sena_multa, ADR-052, C-PSM1): la regla del PLAN (seña + multa juntas), versionada y append-only (molde
+/// AbsenceFeeRule). practitionerId NULL = la del consultorio; una vigente por consultorio y una por profesional (únicos
+/// PARCIALES). Herencia EN BLOQUE (la propia del profesional manda en seña y multa). Cambiar = cerrar + abrir; apagar =
+/// versión con NONE en las dos. Trigger plan_policy_rule_guard: solo se cierra (effectiveTo NULL → valor) y nunca se borra.
+/// Tabla propia y no una columna de ámbito en AbsenceFeeRule: con rollback de código, el código viejo leería la regla del
+/// plan como multa por turno.
+model PlanPolicyRule {
+  id                String    @id @default(cuid())
+  tenantId          String
+  practitionerId    String?
+  depositKind       String // NONE | FIXED | PERCENT (del total pactado del plan al crearlo)
+  depositFixedCents Int?
+  depositPercentBps Int?
+  feeKind           String // NONE | FIXED | PERCENT (del precio de la sesión)
+  feeFixedCents     Int?
+  feePercentBps     Int?
+  feeOnNoShow       Boolean
+  feeOnLateCancel   Boolean
+  chargeViaMp       Boolean
+  effectiveFrom     DateTime
+  effectiveTo       DateTime?
+  createdByUserId   String? // sin FK
+  closedByUserId    String? // sin FK
+  createdAt         DateTime  @default(now())
+
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  practitioner Practitioner?      @relation(fields: [practitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "PlanPolicyRule_practitioner_tenant_fkey")
+  programs     TreatmentProgram[]
+  deposits     PlanDeposit[]
+  fees         BookingFee[]
+
+  @@unique([id, tenantId], map: "PlanPolicyRule_id_tenantId_key")
+  @@index([tenantId, practitionerId, effectiveFrom], map: "PlanPolicyRule_tenantId_practitionerId_effectiveFrom_idx")
+  @@index([practitionerId])
+}
+
+/// CF6 M38 (ADR-052, C-PSM3/4/5/11): la seña del plan (pago único al empezar). Una VIVA por plan (único PARCIAL; perdonada
+/// no cuenta). Monto, plan, paciente, responsable y regla INMUTABLES; transiciones válidas en la base (plan_deposit_guard):
+/// PENDING → PAID (MANUAL | ONLINE) | WAIVED (manual | plan_closed); PAID(MANUAL) → PENDING («Anular cobro», solo sin
+/// asignaciones vivas); PAID(ONLINE) → WAIVED (refunded, conservando el rastro). Nace PENDING. Nunca se borra. A mano lleva
+/// medio y quién (C-AS2); por Mercado Pago, `paidChargeId` = el pago del plan de M28 que la saldó (sin FK, como
+/// BookingFee.paidChargeId). La cobrada A MANO es fuente de OnlineChargeAllocation (`depositId`).
+model PlanDeposit {
+  id              String                @id @default(cuid())
+  tenantId        String
+  programId       String
+  patientId       String
+  practitionerId  String // responsable del plan al crearla (instantánea: fila de Caja)
+  planRuleId      String // la foto del plan
+  amountCents     Int
+  status          String                @default("PENDING") // PENDING | PAID | WAIVED
+  idempotencyKey  String
+  createdByUserId String? // sin FK
+  createdAt       DateTime              @default(now())
+  paidAt          DateTime?
+  paidVia         String? // MANUAL | ONLINE
+  paymentMethod   BookingPaymentMethod? // MANUAL (C-AS2)
+  collectedById   String? // MANUAL, sin FK
+  paidChargeId    String? // ONLINE: el pago del plan que la saldó (sin FK)
+  waivedAt        DateTime?
+  waivedByUserId  String? // sin FK; NULL = webhook o cierre del plan por el sistema
+  waiveReason     String? // manual | plan_closed | refunded
+  updatedAt       DateTime              @updatedAt
+
+  tenant       Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  program      TreatmentProgram         @relation(fields: [programId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  practitioner Practitioner             @relation(fields: [practitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "PlanDeposit_practitioner_tenant_fkey")
+  planRule     PlanPolicyRule           @relation(fields: [planRuleId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "PlanDeposit_planRule_tenant_fkey")
+  allocations  OnlineChargeAllocation[]
+
+  @@unique([id, tenantId, patientId], map: "PlanDeposit_id_tenantId_patientId_key")
+  @@unique([tenantId, idempotencyKey], map: "PlanDeposit_tenantId_idempotencyKey_key")
+  @@index([programId])
+  @@index([tenantId, createdAt])
+  @@index([practitionerId])
+  @@index([planRuleId])
+}
+
+// CF6 M38 (`cf6_plan_sena_multa`, 20-nov, ADR-052): DRIFT ACEPTADO (NO borrar si `migrate diff` / `migrate dev` lo propone;
+// migrate dev prohibido, AGENTS §4.3):
+//   • CHECKs PlanPolicyRule_{deposit,fee,period}_check, PlanDeposit_{amount,idempotencyKey,state,paid_via}_check,
+//       BookingFee_rule_source_check y OnlineChargeAllocation_source_check («exactamente una» regla / fuente).
+//   • Únicos PARCIALES PlanPolicyRule_clinic_open_key (WHERE practitionerId IS NULL AND effectiveTo IS NULL),
+//       PlanPolicyRule_practitioner_open_key (WHERE practitionerId IS NOT NULL AND effectiveTo IS NULL) y
+//       PlanDeposit_programId_live_key (WHERE status IN ('PENDING','PAID')); parciales TreatmentProgram_planRuleId_idx
+//       (WHERE planRuleId IS NOT NULL), PlanDeposit_tenantId_paidAt_manual_idx (WHERE status = 'PAID' AND paidVia = 'MANUAL'),
+//       PlanDeposit_tenantId_patientId_pending_idx (WHERE status = 'PENDING'), BookingFee_planRuleId_idx (WHERE planRuleId IS
+//       NOT NULL) y OnlineChargeAllocation_depositId_idx (WHERE depositId IS NOT NULL).
+//   • FKs COMPUESTAS PlanDeposit_program_tenant_fkey (programId, tenantId) → TreatmentProgram(id, tenantId),
+//       PlanDeposit_program_patient_fkey (programId, patientId) → TreatmentProgram(id, patientId) y
+//       OnlineChargeAllocation_deposit_tenant_patient_fkey (depositId, tenantId, patientId) → PlanDeposit(id, tenantId, patientId).
+//   • Funciones nuevas plan_policy_rule_guard() y plan_deposit_guard() (INVOKER, search_path fijo); booking_fee_guard() (M33
+//       LITERAL + la rama del turno de plan), booking_online_deposit_total() (M28 LITERAL + la seña a mano) y
+//       online_charge_allocation_guard() (M28 LITERAL + la fuente depositId) REEMPLAZADAS; triggers
+//       "PlanPolicyRule_{guard,no_truncate}" y "PlanDeposit_{guard,no_truncate}".
+//   • RLS ENABLE + FORCE de PlanPolicyRule y PlanDeposit y sus policies <Tabla>_tenant_isolation.

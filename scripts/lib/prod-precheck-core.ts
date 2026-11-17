@@ -8,7 +8,9 @@
  * conoce están en `APPLIED_MIGRATIONS`. `PENDING_MIGRATIONS` tiene las de CF6 a medida que cada tanda las escribe (M36
  * `cf6_guardas`, CF6a W0a, sesión GD-MIG: sus `pre.M36.*` usan `gate()` / `lastMigrationGate()` y sus `post.M36.*`, más las
  * listas ACUMULADAS de `post.M27.noHardDelete` y `post.M33/M34.bookingTriggers`, verifican la base después del deploy; M37
- * `cf6_ejercicios_autor`, CF6a W0b, sesión EJP-MIG: `pre.M37.*` y `post.M37.*`, con `pre.M37.authors` informativo):
+ * `cf6_ejercicios_autor`, CF6a W0b, sesión EJP-MIG: `pre.M37.*` y `post.M37.*`, con `pre.M37.authors` informativo; M38
+ * `cf6_plan_sena_multa`, CF6b W0, sesión PSM-MIG: `pre.M38.*` y `post.M38.*`, más los gates de M28/M33 que pasan a depender
+ * de si M38 está aplicada —`chargeId` / `ruleId` nullable, una columna, un CHECK y un índice de más—, enmienda P0-3):
  *  - el `--pre` exige las 23 PRESENTES (aplicadas con su checksum y con sus objetos: `pre.state.*` y `pre.<key>.present`)
  *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, actividad, `pg_dump`, Storage). Los gates de
  *    aplicación de M25..M33b (`pre.M25.absent` … `pre.M33b.bookingTriggers`, los R1..R9 de M32, liveHolds, depositDrift,
@@ -110,6 +112,9 @@ export const PENDING_MIGRATIONS = [
   // CF6a W0b (EJP-MIG, 19-nov): `Exercise.audience` + su CHECK («Solo yo» / «Todo el consultorio», ADR-053). En el mismo
   // literal que M36 (GD-MIG-H4): `PendingKey` pasa a ser "M36" | "M37" y `gate(id, "M37", …)` se chequea en `tsc`.
   { key: "M37", name: "20261119120000_cf6_ejercicios_autor", sha256: "0ca37a6c0abbdbe94f115b13859b2d69d2a06d8135a9b51c472051129449edb0" },
+  // CF6b W0 (PSM-MIG, 20-nov): seña y multa propias del plan (ADR-052; SQL LITERAL de wip-20/cf6-design-psm.md §B.2). Mismo
+  // literal: `PendingKey` pasa a "M36" | "M37" | "M38". En el push único de CF6 van M36 → M37 → M38 → M39 juntas.
+  { key: "M38", name: "20261120120000_cf6_plan_sena_multa", sha256: "ceb07de479b33ea896dee125938201dc42c45cae5008fad1ddc80e0fbeb3aa95" },
 ] as const satisfies readonly { key: string; name: string; sha256: string }[];
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -141,9 +146,13 @@ export const EXPECTED_MD5 = {
   // suma las asignaciones del plan). md5 del Docker local tras `migrate deploy` (11-nov). M33 no la toca.
   online_charge_sync_booking: "e5e6d1b006f420cbf53121e995bc0806",
   // PP M28: «lo cobrado de antemano» del turno (una sola fórmula), su escritura, y el guard + la sincronía de la asignación.
-  booking_online_deposit_total: "40aac19d9ccfab7cd393c97b71bd7a4c",
+  // CF6 M38 (PSM-MIG) reemplaza booking_online_deposit_total (M28 LITERAL + la seña del plan a mano) y
+  // online_charge_allocation_guard (M28 LITERAL + la fuente "depositId"): md5 del Docker local tras `migrate deploy` (20-nov;
+  // = md5 del cuerpo entre los `$$` del migration.sql, = los previstos en B.0.2). Los de ANTES quedan en M38_REPLACED_MD5
+  // (los exige `pre.M38.md5`). booking_resync_online_deposit y online_charge_allocation_sync_booking no cambian.
+  booking_online_deposit_total: "8b9297672e94bed0481d9f1f6b78f223",
   booking_resync_online_deposit: "ce09ea3b6d9dede7cbd65be4cf2b5551",
-  online_charge_allocation_guard: "920b47025ffda766d43a00e954cc4588",
+  online_charge_allocation_guard: "ae228c88c85287b377099c5bdb7623e1",
   online_charge_allocation_sync_booking: "1e85d39d65ea4c14a4bde6feaa93e82e",
   saas_adjustment_guard: "fd8790f4959e9f56ea743dead6bb6d2b",
   // CF2 M21: trigger de solo cierre del reparto (md5 del Docker local tras `migrate deploy`).
@@ -169,7 +178,10 @@ export const EXPECTED_MD5 = {
   // Docker local tras `migrate deploy` (14-nov; booking_fee_guard re-aplicado por W0-REV-1, mismo día).
   booking_close_stamp: "d34729a1caa0a9724db55301506bf964",
   absence_fee_rule_guard: "1637e057e0470a9fb264f0f61b78a325",
-  booking_fee_guard: "4ef2180ff59f57986472f690dd2090a9",
+  // CF6 M38 (PSM-MIG): booking_fee_guard reemplazada (M33 LITERAL + la rama del turno de plan con la regla del plan; el
+  // primer RAISE pierde «, es de un plan»). md5 del Docker local tras `migrate deploy` (20-nov). El de M33 queda en
+  // M38_REPLACED_MD5.
+  booking_fee_guard: "f38062009eaf6729dc0684decee14797",
   // CZ M33b (§H-1 / §H-2 de BC3, cuerpos LITERALES de wip-20/bc-design-aus.md): el rechazo de turnos para un «Import
   // deshecho» y el guard del autor clínico. md5 del Docker local tras `migrate deploy` (15-nov).
   booking_reject_import_undone: "61007a04d6cfecd287805b6d0b634bbd",
@@ -178,6 +190,22 @@ export const EXPECTED_MD5 = {
   // de CZ). Función NUEVA a propósito: la de M33b no se reemplaza (su md5, arriba, sigue siendo contrato). md5 del Docker
   // local tras `migrate deploy` (18-nov; = md5 del cuerpo entre los `$$` del migration.sql).
   booking_reject_import_undone_reopen: "a0c88e30c9fb9955cdcac540d6ca47f9",
+  // CF6b M38 (PSM-MIG, SQL LITERAL de wip-20/cf6-design-psm.md §B.2): los guards de la regla del plan (solo se cierra) y de
+  // la seña del plan (validación al INSERT, transiciones, inmutables, nunca se borra). md5 del Docker local tras `migrate
+  // deploy` (20-nov).
+  plan_policy_rule_guard: "6387cd30090fe7242bd4eead1da5e529",
+  plan_deposit_guard: "03f7c1e27fbd864583909526e97a2188",
+} as const;
+
+/**
+ * md5 de las 3 funciones que M38 REEMPLAZA, tal como están en prod antes del deploy (los de M28 y M33, = `EXPECTED_MD5`
+ * hasta CF6a). Los exige `pre.M38.md5` (enmienda P0-2): si alguien las cambió a mano, el CREATE OR REPLACE pisaría algo
+ * que no es lo que el SQL de M38 supone como base. Molde de los `M28_MD5` podados en CF6a Paso 0; se poda con M38 en prod.
+ */
+export const M38_REPLACED_MD5 = {
+  booking_fee_guard: "4ef2180ff59f57986472f690dd2090a9",
+  booking_online_deposit_total: "40aac19d9ccfab7cd393c97b71bd7a4c",
+  online_charge_allocation_guard: "920b47025ffda766d43a00e954cc4588",
 } as const;
 
 export type PrecheckOptions = {
@@ -981,6 +1009,13 @@ const M28_ALLOC_COLUMN_SHAPE: Record<string, string> = {
   reversedByUserId: "text YES -",
   reverseReason: "text YES -",
 };
+/**
+ * La forma de la asignación que exige `post.M28.columns`: la de M28 y, con M38 aplicada (enmienda P0-3), `chargeId` nullable
+ * y `depositId` (segunda fuente): 13 columnas. Lista acumulada como `bookingTriggersExpected`: la constante de M28 no se edita.
+ */
+export function m28AllocColumnShape(m38Applied: boolean): Record<string, string> {
+  return m38Applied ? { ...M28_ALLOC_COLUMN_SHAPE, chargeId: "text YES -", depositId: "text YES -" } : M28_ALLOC_COLUMN_SHAPE;
+}
 const M28_MODES = `ARRAY['PER_BOOKING'::text, 'TOTAL'::text, 'BOTH'::text]`;
 const M28_CHECK_DEFS = {
   BookingPaymentPolicy_planPaymentMode_check: `CHECK (("planPaymentMode" = ANY (${M28_MODES})))`,
@@ -1792,6 +1827,14 @@ const M33_TABLE_COLUMN_SHAPE: Record<(typeof M33_TABLES)[number], Record<string,
     updatedAt: "timestamp NO -",
   },
 };
+/**
+ * La forma de las 3 tablas de M33 que exige `post.M33.columns`: la de M33 y, con M38 aplicada (enmienda P0-3), BookingFee con
+ * `ruleId` nullable y `planRuleId` (la regla del plan): 24 columnas. Lista acumulada: la constante de M33 no se edita.
+ */
+export function m33TableColumnShape(m38Applied: boolean): Record<(typeof M33_TABLES)[number], Record<string, string>> {
+  if (!m38Applied) return M33_TABLE_COLUMN_SHAPE;
+  return { ...M33_TABLE_COLUMN_SHAPE, BookingFee: { ...M33_TABLE_COLUMN_SHAPE.BookingFee, ruleId: "text YES -", planRuleId: "text YES -" } };
+}
 export const M33_CHECK_DEFS = {
   Booking_close_trail_check:
     `CHECK (((("cancelSource" IS NULL) OR ("cancelSource" = ANY (ARRAY['STAFF'::text, 'PATIENT_PORTAL'::text, 'PATIENT_LINK'::text, ` +
@@ -2426,6 +2469,454 @@ export async function m37AudienceCheck(tx: Tx): Promise<Pick<CheckRow, "status" 
   return pass(`${num(x?.t)} TENANT (${num(x?.g)} globales) · ${num(x?.a)} AUTHOR`);
 }
 
+// ─── M38 (CF6b · PSM-MIG: seña y multa propias del plan, ADR-052) ─────────────────────────────────────────────────────
+// RUNBOOK «M38 en prod». 2 tablas nuevas (PlanPolicyRule, PlanDeposit, RLS por tenant), 3 columnas nuevas
+// (TreatmentProgram.planRuleId, BookingFee.planRuleId, OnlineChargeAllocation.depositId), 2 NOT NULL relajados
+// (BookingFee.ruleId, OnlineChargeAllocation.chargeId), 9 CHECK, 12 FK (8 compuestas), 8 parciales (5 en las tablas nuevas,
+// 3 en tablas viejas), 2 funciones nuevas + 3 reemplazadas y 4 triggers. Definiciones EXACTAS (`pg_get_*def` del Docker
+// local tras `migrate deploy`, 20-nov), como M33: son las que impiden que la seña cuente dos veces, que un cargo de plan use
+// otra regla o aplique lo pagado de antemano, y que la plata del plan cruce de consultorio o de paciente.
+
+export const M38_TABLES = ["PlanPolicyRule", "PlanDeposit"] as const;
+/** Las 3 columnas NUEVAS en tablas existentes (las 2 relajadas existen desde M28/M33: `pre.M38.notNull` / `post.M38.columns`). */
+export const M38_COLUMNS = ["TreatmentProgram.planRuleId", "BookingFee.planRuleId", "OnlineChargeAllocation.depositId"] as const;
+/** Las 2 que pasan de NOT NULL a NULL (la relajación expand): `pre.M38.notNull` exige el estado previo. */
+export const M38_RELAXED_COLUMNS = ["BookingFee.ruleId", "OnlineChargeAllocation.chargeId"] as const;
+/** Las 2 funciones que M38 CREA; las 3 de M38_REPLACED_MD5 ya existen y se reemplazan. */
+export const M38_NEW_PROCS = ["plan_policy_rule_guard", "plan_deposit_guard"] as const;
+export const M38_REPLACED_PROCS = Object.keys(M38_REPLACED_MD5) as (keyof typeof M38_REPLACED_MD5)[];
+export const M38_PROCS = [...M38_NEW_PROCS, ...M38_REPLACED_PROCS] as const;
+/** Las que M38 dice NO tocar (cabecera del SQL): su md5 sigue siendo el de M28/M33 (`post.M38.md5` lo re-exige). */
+export const M38_UNTOUCHED_PROCS = [
+  "online_charge_guard",
+  "online_charge_sync_booking",
+  "booking_resync_online_deposit",
+  "online_charge_allocation_sync_booking",
+] as const;
+/** «udt NULLABLE default» de las columnas que M38 crea o relaja (information_schema). */
+export const M38_COLUMN_SHAPE: Record<(typeof M38_COLUMNS)[number] | (typeof M38_RELAXED_COLUMNS)[number], string> = {
+  "TreatmentProgram.planRuleId": "text YES -",
+  "BookingFee.planRuleId": "text YES -",
+  "OnlineChargeAllocation.depositId": "text YES -",
+  "BookingFee.ruleId": "text YES -",
+  "OnlineChargeAllocation.chargeId": "text YES -",
+};
+/** Las columnas de las 2 tablas nuevas, en orden (timestamps con precisión 3). */
+export const M38_TABLE_COLUMN_SHAPE: Record<(typeof M38_TABLES)[number], Record<string, string>> = {
+  PlanPolicyRule: {
+    id: "text NO -",
+    tenantId: "text NO -",
+    practitionerId: "text YES -",
+    depositKind: "text NO -",
+    depositFixedCents: "int4 YES -",
+    depositPercentBps: "int4 YES -",
+    feeKind: "text NO -",
+    feeFixedCents: "int4 YES -",
+    feePercentBps: "int4 YES -",
+    feeOnNoShow: "bool NO -",
+    feeOnLateCancel: "bool NO -",
+    chargeViaMp: "bool NO -",
+    effectiveFrom: "timestamp NO -",
+    effectiveTo: "timestamp YES -",
+    createdByUserId: "text YES -",
+    closedByUserId: "text YES -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+  },
+  PlanDeposit: {
+    id: "text NO -",
+    tenantId: "text NO -",
+    programId: "text NO -",
+    patientId: "text NO -",
+    practitionerId: "text NO -",
+    planRuleId: "text NO -",
+    amountCents: "int4 NO -",
+    status: "text NO 'PENDING'::text",
+    idempotencyKey: "text NO -",
+    createdByUserId: "text YES -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+    paidAt: "timestamp YES -",
+    paidVia: "text YES -",
+    paymentMethod: "BookingPaymentMethod YES -",
+    collectedById: "text YES -",
+    paidChargeId: "text YES -",
+    waivedAt: "timestamp YES -",
+    waivedByUserId: "text YES -",
+    waiveReason: "text YES -",
+    updatedAt: "timestamp NO -",
+  },
+};
+export const M38_CHECK_DEFS = {
+  PlanPolicyRule_deposit_check:
+    `CHECK (COALESCE(((("depositKind" = 'NONE'::text) AND ("depositFixedCents" IS NULL) AND ("depositPercentBps" IS NULL)) OR ` +
+    `(("depositKind" = 'FIXED'::text) AND (("depositFixedCents" >= 100) AND ("depositFixedCents" <= 100000000)) AND ("depositPercentBps" IS NULL)) OR ` +
+    `(("depositKind" = 'PERCENT'::text) AND (("depositPercentBps" >= 1) AND ("depositPercentBps" <= 10000)) AND ("depositFixedCents" IS NULL))), false))`,
+  PlanPolicyRule_fee_check:
+    `CHECK (COALESCE(((("feeKind" = 'NONE'::text) AND ("feeFixedCents" IS NULL) AND ("feePercentBps" IS NULL) AND (NOT "feeOnNoShow") AND ` +
+    `(NOT "feeOnLateCancel")) OR (("feeKind" = 'FIXED'::text) AND (("feeFixedCents" >= 100) AND ("feeFixedCents" <= 100000000)) AND ` +
+    `("feePercentBps" IS NULL) AND ("feeOnNoShow" OR "feeOnLateCancel")) OR (("feeKind" = 'PERCENT'::text) AND (("feePercentBps" >= 1) AND ` +
+    `("feePercentBps" <= 10000)) AND ("feeFixedCents" IS NULL) AND ("feeOnNoShow" OR "feeOnLateCancel"))), false))`,
+  PlanPolicyRule_period_check: `CHECK ((("effectiveTo" IS NULL) OR ("effectiveTo" >= "effectiveFrom")))`,
+  PlanDeposit_amount_check: `CHECK ((("amountCents" >= 100) AND ("amountCents" <= 100000000)))`,
+  PlanDeposit_idempotencyKey_check: `CHECK (((char_length("idempotencyKey") >= 8) AND (char_length("idempotencyKey") <= 120)))`,
+  PlanDeposit_state_check:
+    `CHECK (COALESCE((((status = 'PENDING'::text) AND ("paidAt" IS NULL) AND ("paidVia" IS NULL) AND ("paymentMethod" IS NULL) AND ` +
+    `("collectedById" IS NULL) AND ("paidChargeId" IS NULL) AND ("waivedAt" IS NULL) AND ("waivedByUserId" IS NULL) AND ("waiveReason" IS NULL)) ` +
+    `OR ((status = 'PAID'::text) AND ("paidAt" IS NOT NULL) AND ("paidVia" IS NOT NULL) AND ("waivedAt" IS NULL) AND ("waivedByUserId" IS NULL) ` +
+    `AND ("waiveReason" IS NULL)) OR ((status = 'WAIVED'::text) AND ("waivedAt" IS NOT NULL) AND ((("waiveReason" = ANY ` +
+    `(ARRAY['manual'::text, 'plan_closed'::text])) AND ("paidVia" IS NULL)) OR (("waiveReason" = 'refunded'::text) AND ("paidVia" = 'ONLINE'::text))))), false))`,
+  PlanDeposit_paid_via_check:
+    `CHECK (COALESCE(((("paidVia" IS NULL) AND ("paidAt" IS NULL) AND ("paymentMethod" IS NULL) AND ("collectedById" IS NULL) AND ` +
+    `("paidChargeId" IS NULL)) OR (("paidVia" = 'MANUAL'::text) AND ("paidAt" IS NOT NULL) AND ("paymentMethod" IS NOT NULL) AND ` +
+    `("collectedById" IS NOT NULL) AND ("paidChargeId" IS NULL)) OR (("paidVia" = 'ONLINE'::text) AND ("paidAt" IS NOT NULL) AND ` +
+    `("paidChargeId" IS NOT NULL) AND ("paymentMethod" IS NULL) AND ("collectedById" IS NULL))), false))`,
+  BookingFee_rule_source_check: `CHECK ((num_nonnulls("ruleId", "planRuleId") = 1))`,
+  OnlineChargeAllocation_source_check: `CHECK ((num_nonnulls("chargeId", "depositId") = 1))`,
+} as const;
+export const M38_CHECKS = Object.keys(M38_CHECK_DEFS) as (keyof typeof M38_CHECK_DEFS)[];
+/** Los 2 CHECK «exactamente una» sobre tablas viejas (`pre.M38.absent` los busca por nombre en cualquier tabla). */
+export const M38_SOURCE_CHECKS = ["BookingFee_rule_source_check", "OnlineChargeAllocation_source_check"] as const;
+export const M38_FK_DEFS = {
+  PlanPolicyRule_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
+  PlanPolicyRule_practitioner_tenant_fkey: `FOREIGN KEY ("practitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+  TreatmentProgram_planRule_tenant_fkey: `FOREIGN KEY ("planRuleId", "tenantId") REFERENCES "PlanPolicyRule"(id, "tenantId") ON DELETE RESTRICT`,
+  PlanDeposit_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
+  PlanDeposit_programId_fkey: `FOREIGN KEY ("programId") REFERENCES "TreatmentProgram"(id) ON DELETE RESTRICT`,
+  PlanDeposit_program_tenant_fkey: `FOREIGN KEY ("programId", "tenantId") REFERENCES "TreatmentProgram"(id, "tenantId") ON DELETE RESTRICT`,
+  PlanDeposit_program_patient_fkey: `FOREIGN KEY ("programId", "patientId") REFERENCES "TreatmentProgram"(id, "patientId") ON DELETE RESTRICT`,
+  PlanDeposit_practitioner_tenant_fkey: `FOREIGN KEY ("practitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
+  PlanDeposit_planRule_tenant_fkey: `FOREIGN KEY ("planRuleId", "tenantId") REFERENCES "PlanPolicyRule"(id, "tenantId") ON DELETE RESTRICT`,
+  OnlineChargeAllocation_depositId_fkey: `FOREIGN KEY ("depositId") REFERENCES "PlanDeposit"(id) ON DELETE RESTRICT`,
+  OnlineChargeAllocation_deposit_tenant_patient_fkey:
+    `FOREIGN KEY ("depositId", "tenantId", "patientId") REFERENCES "PlanDeposit"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
+  BookingFee_planRule_tenant_fkey: `FOREIGN KEY ("planRuleId", "tenantId") REFERENCES "PlanPolicyRule"(id, "tenantId") ON DELETE RESTRICT`,
+} as const;
+export const M38_FKS = Object.keys(M38_FK_DEFS) as (keyof typeof M38_FK_DEFS)[];
+/** Todos los índices de M38 con su definición exacta (los 8 parciales son drift aceptado: NO se borran si migrate dev lo propone). */
+export const M38_INDEX_DEFS = {
+  PlanPolicyRule_pkey: m32Idx("PlanPolicyRule", "PlanPolicyRule_pkey", "id", { unique: true }),
+  PlanPolicyRule_id_tenantId_key: m32Idx("PlanPolicyRule", "PlanPolicyRule_id_tenantId_key", `id, "tenantId"`, { unique: true }),
+  PlanPolicyRule_clinic_open_key: m32Idx("PlanPolicyRule", "PlanPolicyRule_clinic_open_key", `"tenantId"`, {
+    unique: true,
+    where: `(("practitionerId" IS NULL) AND ("effectiveTo" IS NULL))`,
+  }),
+  PlanPolicyRule_practitioner_open_key: m32Idx("PlanPolicyRule", "PlanPolicyRule_practitioner_open_key", `"tenantId", "practitionerId"`, {
+    unique: true,
+    where: `(("practitionerId" IS NOT NULL) AND ("effectiveTo" IS NULL))`,
+  }),
+  PlanPolicyRule_tenantId_practitionerId_effectiveFrom_idx: m32Idx(
+    "PlanPolicyRule",
+    "PlanPolicyRule_tenantId_practitionerId_effectiveFrom_idx",
+    `"tenantId", "practitionerId", "effectiveFrom"`
+  ),
+  PlanPolicyRule_practitionerId_idx: m32Idx("PlanPolicyRule", "PlanPolicyRule_practitionerId_idx", `"practitionerId"`),
+  TreatmentProgram_planRuleId_idx: m32Idx("TreatmentProgram", "TreatmentProgram_planRuleId_idx", `"planRuleId"`, {
+    where: `("planRuleId" IS NOT NULL)`,
+  }),
+  PlanDeposit_pkey: m32Idx("PlanDeposit", "PlanDeposit_pkey", "id", { unique: true }),
+  PlanDeposit_id_tenantId_patientId_key: m32Idx("PlanDeposit", "PlanDeposit_id_tenantId_patientId_key", `id, "tenantId", "patientId"`, { unique: true }),
+  PlanDeposit_tenantId_idempotencyKey_key: m32Idx("PlanDeposit", "PlanDeposit_tenantId_idempotencyKey_key", `"tenantId", "idempotencyKey"`, {
+    unique: true,
+  }),
+  PlanDeposit_programId_live_key: m32Idx("PlanDeposit", "PlanDeposit_programId_live_key", `"programId"`, {
+    unique: true,
+    where: `(status = ANY (ARRAY['PENDING'::text, 'PAID'::text]))`,
+  }),
+  PlanDeposit_programId_idx: m32Idx("PlanDeposit", "PlanDeposit_programId_idx", `"programId"`),
+  PlanDeposit_tenantId_createdAt_idx: m32Idx("PlanDeposit", "PlanDeposit_tenantId_createdAt_idx", `"tenantId", "createdAt"`),
+  PlanDeposit_practitionerId_idx: m32Idx("PlanDeposit", "PlanDeposit_practitionerId_idx", `"practitionerId"`),
+  PlanDeposit_planRuleId_idx: m32Idx("PlanDeposit", "PlanDeposit_planRuleId_idx", `"planRuleId"`),
+  PlanDeposit_tenantId_paidAt_manual_idx: m32Idx("PlanDeposit", "PlanDeposit_tenantId_paidAt_manual_idx", `"tenantId", "paidAt"`, {
+    where: `((status = 'PAID'::text) AND ("paidVia" = 'MANUAL'::text))`,
+  }),
+  PlanDeposit_tenantId_patientId_pending_idx: m32Idx("PlanDeposit", "PlanDeposit_tenantId_patientId_pending_idx", `"tenantId", "patientId"`, {
+    where: `(status = 'PENDING'::text)`,
+  }),
+  OnlineChargeAllocation_depositId_idx: m32Idx("OnlineChargeAllocation", "OnlineChargeAllocation_depositId_idx", `"depositId"`, {
+    where: `("depositId" IS NOT NULL)`,
+  }),
+  BookingFee_planRuleId_idx: m32Idx("BookingFee", "BookingFee_planRuleId_idx", `"planRuleId"`, { where: `("planRuleId" IS NOT NULL)` }),
+} as const;
+export const M38_INDEXES = Object.keys(M38_INDEX_DEFS) as (keyof typeof M38_INDEX_DEFS)[];
+const M38_UNIQUE_INDEXES = M38_INDEXES.filter((n) => M38_INDEX_DEFS[n].startsWith("CREATE UNIQUE"));
+/** Los 3 parciales de M38 sobre tablas que ya existían (`pre.M38.absent` los busca por nombre). */
+export const M38_OLD_TABLE_INDEXES = ["TreatmentProgram_planRuleId_idx", "BookingFee_planRuleId_idx", "OnlineChargeAllocation_depositId_idx"] as const;
+export const M38_TRIGGER_DEFS = {
+  PlanPolicyRule_guard:
+    `CREATE TRIGGER "PlanPolicyRule_guard" BEFORE DELETE OR UPDATE ON public."PlanPolicyRule" FOR EACH ROW EXECUTE FUNCTION plan_policy_rule_guard()`,
+  PlanPolicyRule_no_truncate:
+    `CREATE TRIGGER "PlanPolicyRule_no_truncate" BEFORE TRUNCATE ON public."PlanPolicyRule" FOR EACH STATEMENT EXECUTE FUNCTION plan_policy_rule_guard()`,
+  PlanDeposit_guard:
+    `CREATE TRIGGER "PlanDeposit_guard" BEFORE INSERT OR DELETE OR UPDATE ON public."PlanDeposit" FOR EACH ROW EXECUTE FUNCTION plan_deposit_guard()`,
+  PlanDeposit_no_truncate:
+    `CREATE TRIGGER "PlanDeposit_no_truncate" BEFORE TRUNCATE ON public."PlanDeposit" FOR EACH STATEMENT EXECUTE FUNCTION plan_deposit_guard()`,
+} as const;
+export const M38_TRIGGERS = Object.keys(M38_TRIGGER_DEFS) as (keyof typeof M38_TRIGGER_DEFS)[];
+/** Los destinos de las FK compuestas de M38 sobre tablas viejas (`pre.M38.fkTargets`): únicos y válidos. */
+export const M38_FK_TARGETS = ["TreatmentProgram_id_tenantId_key", "TreatmentProgram_id_patientId_key", "Practitioner_id_tenantId_key"] as const;
+/** Las tablas que M38 toma con ACCESS EXCLUSIVE (primera sentencia, juntas) y las 2 que lee para las FK nuevas. */
+export const M38_LOCK_TABLES = ["TreatmentProgram", "BookingFee", "OnlineChargeAllocation", "Practitioner", "Tenant"] as const;
+
+/**
+ * `pre.M38.absent`: no existen las 2 tablas, las 3 columnas, las 2 funciones nuevas, los 2 CHECK de fuente (por nombre, en
+ * cualquier tabla) ni los 3 parciales sobre tablas existentes. Exportado (como los `pre.M38.*` de abajo) para que
+ * [CF6-MIG38-9] lo corra con M38 deshecha en ROLLBACK.
+ */
+export async function m38AbsentCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const base = await absent(tx, { tables: M38_TABLES, columns: M38_COLUMNS, procs: M38_NEW_PROCS });
+  const con = await rows<{ n: string }>(
+    tx,
+    `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
+    [...M38_SOURCE_CHECKS]
+  );
+  const idx = await rows<{ n: string }>(
+    tx,
+    `SELECT relname AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'i' AND relname = ANY($1::text[]) ORDER BY 1`,
+    [...M38_OLD_TABLE_INDEXES]
+  );
+  const more = [...con.map((x) => `CHECK ${x.n}`), ...idx.map((x) => `índice ${x.n}`)];
+  const total = M38_TABLES.length + M38_COLUMNS.length + M38_NEW_PROCS.length + M38_SOURCE_CHECKS.length + M38_OLD_TABLE_INDEXES.length;
+  if (base.status !== "PASS") return more.length ? fail(`${base.detail}; además: ${list(more)}`) : base;
+  return more.length === 0
+    ? pass(`ninguno de los ${total} objetos existe todavía`)
+    : fail(`ya existen (alguien los creó a mano o la migración quedó a medias): ${list(more)}`);
+}
+/** `pre.M38.md5`: las 3 funciones que M38 reemplaza tienen el md5 de M28/M33 (enmienda P0-2). */
+export async function m38ReplacedMd5Check(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const bad: string[] = [];
+  for (const p of M38_REPLACED_PROCS) {
+    const got = await md5Of(tx, p);
+    if (got.length !== 1) bad.push(`${p}(): ${got.length === 0 ? "no existe" : `${got.length} sobrecargas`}`);
+    else if (got[0] !== M38_REPLACED_MD5[p]) bad.push(`${p}(): md5 ${got[0]} (≠ ${M38_REPLACED_MD5[p]})`);
+  }
+  return bad.length === 0
+    ? pass(`${M38_REPLACED_PROCS.join(", ")} con el md5 de M28/M33 (lo que el CREATE OR REPLACE de M38 supone como base)`)
+    : fail(`${list(bad)}: la función de prod no es la de M28/M33; frená y compará con el migration.sql antes de reemplazarla`);
+}
+/** `pre.M38.notNull`: `BookingFee.ruleId` y `OnlineChargeAllocation.chargeId` son NOT NULL (el estado que M38 relaja). */
+export async function m38NotNullCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; nullable: string }>(
+    tx,
+    `SELECT table_name || '.' || column_name AS n, is_nullable AS nullable FROM information_schema.columns
+      WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+    [...M38_RELAXED_COLUMNS]
+  );
+  const bad = M38_RELAXED_COLUMNS.filter((c) => r.find((x) => x.n === c)?.nullable !== "NO");
+  return bad.length === 0 ? pass(`${M38_RELAXED_COLUMNS.join(" y ")} son NOT NULL`) : fail(`no son NOT NULL (¿alguien las relajó a mano?): ${list(bad)}`);
+}
+/** `pre.M38.fkTargets`: los únicos que las FK compuestas de M38 referencian existen, son únicos y válidos. */
+export async function m38FkTargetsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; u: boolean; v: boolean }>(
+    tx,
+    `SELECT c.relname AS n, i.indisunique AS u, i.indisvalid AS v FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+    [...M38_FK_TARGETS]
+  );
+  const bad = M38_FK_TARGETS.filter((n) => !r.find((x) => x.n === n && x.u && x.v));
+  return bad.length === 0 ? pass(`${M38_FK_TARGETS.join(", ")} únicos y válidos`) : fail(`faltan, no son únicos o quedaron inválidos: ${list(bad)}`);
+}
+/**
+ * `pre.M38.activity` (WARN, nunca FAIL): pagos del plan ACTIVE / AUTHORIZED. Un webhook de un pago del plan inserta una
+ * asignación y valida su FK a TreatmentProgram: con M38 esperando el ACCESS EXCLUSIVE es el candidato a 40P01 (RUNBOOK
+ * «M38 en prod»). Los locks en vuelo los mira `pre.activity.locks` (enmienda P0-4). Solo conteos.
+ */
+export async function m38ActivityCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const [x] = await rows<{ a: unknown; z: unknown }>(
+    tx,
+    `SELECT count(*) FILTER (WHERE status = 'ACTIVE') AS a, count(*) FILTER (WHERE status = 'AUTHORIZED') AS z
+       FROM "OnlineCharge" WHERE "programId" IS NOT NULL AND status IN ('ACTIVE', 'AUTHORIZED')`
+  );
+  const a = num(x?.a);
+  const z = num(x?.z);
+  return a + z === 0
+    ? pass("0 pagos del plan en vuelo")
+    : warn(`${a} links del plan ACTIVE · ${z} AUTHORIZED: un webhook durante el deploy puede dar 40P01 (deployá fuera del horario del turnero; si cae, resolve --rolled-back y reintentar)`);
+}
+export type M38PlanBookingDeposits = { paidBookings: number; paidTenants: number; liveLinks: number; liveTenants: number };
+/**
+ * Lo que `pre.M38.planBookingDeposits` cuenta (solo números, SIN PHI): turnos de plan con una seña POR TURNO pagada (directa
+ * o imputada, la fórmula de M28) y links DEPOSIT vivos de turnos de plan. Con M38 + CF6b un turno de plan deja de ofrecer
+ * seña por turno (C-PSM7), pero lo existente NO se migra: la seña pagada sigue contando y el link vivo se puede pagar hasta
+ * vencer. Va en el mensaje a TMP.
+ */
+export async function m38PlanBookingDeposits(tx: Tx): Promise<M38PlanBookingDeposits> {
+  const [x] = await rows<Record<string, unknown>>(
+    tx,
+    `WITH paid AS (
+       SELECT DISTINCT b."tenantId", b."id" FROM "Booking" b
+         JOIN "OnlineCharge" c ON c."tenantId" = b."tenantId"
+          AND ((c."bookingId" = b."id" AND c."imputedBookingId" IS NULL) OR c."imputedBookingId" = b."id")
+        WHERE b."programId" IS NOT NULL AND COALESCE(c."imputedKind", c."kind") = 'DEPOSIT' AND c."status" = 'PAID'
+     ), live AS (
+       SELECT c."tenantId", c."id" FROM "OnlineCharge" c JOIN "Booking" b ON b."id" = c."bookingId" AND b."tenantId" = c."tenantId"
+        WHERE b."programId" IS NOT NULL AND c."kind" = 'DEPOSIT' AND c."status" IN ('ACTIVE', 'AUTHORIZED')
+     )
+     SELECT (SELECT count(*) FROM paid) AS pb, (SELECT count(DISTINCT "tenantId") FROM paid) AS pt,
+            (SELECT count(*) FROM live) AS ll, (SELECT count(DISTINCT "tenantId") FROM live) AS lt`
+  );
+  return { paidBookings: num(x?.pb), paidTenants: num(x?.pt), liveLinks: num(x?.ll), liveTenants: num(x?.lt) };
+}
+/** `pre.M38.planBookingDeposits` (informativo, nunca FAIL; si la consulta tira, WARN con el motivo). */
+export async function m38PlanBookingDepositsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  // SAVEPOINT propio (molde m37AuthorsCheck): sin él, una consulta que tira deja la tx abortada y el WARN no se podría dar.
+  await tx.$executeRawUnsafe(`SAVEPOINT m38_plan_deposits`);
+  try {
+    const d = await m38PlanBookingDeposits(tx);
+    await tx.$executeRawUnsafe(`RELEASE SAVEPOINT m38_plan_deposits`);
+    return pass(
+      `${d.paidBookings} turnos de plan con seña por turno pagada (${d.paidTenants} consultorios) · ${d.liveLinks} links de seña vivos ` +
+        `de turnos de plan (${d.liveTenants} consultorios): no se migran (siguen contando / se pueden pagar hasta vencer); van en el mensaje a TMP`
+    );
+  } catch (e) {
+    await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT m38_plan_deposits`);
+    return warn(`no se pudo contar (informativo, no frena): ${errLine(e)}`);
+  }
+}
+
+/** `post.M38.columns`: las 3 nuevas, las 2 relajadas y las de las 2 tablas, exactas (timestamps con precisión 3). */
+export async function m38ColumnsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const cols = [...M38_COLUMNS, ...M38_RELAXED_COLUMNS];
+  const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+    tx,
+    `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
+            datetime_precision::int AS prec
+       FROM information_schema.columns
+      WHERE table_schema = 'public' AND ((table_name || '.' || column_name) = ANY($1::text[]) OR table_name = ANY($2::text[]))`,
+    cols,
+    [...M38_TABLES]
+  );
+  const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
+  const bad: string[] = [];
+  for (const c of cols) {
+    const x = r.find((y) => y.n === c);
+    if (shape(x) !== M38_COLUMN_SHAPE[c]) bad.push(`${c}: ${shape(x)} (≠ ${M38_COLUMN_SHAPE[c]})`);
+  }
+  for (const t of M38_TABLES) {
+    const want = M38_TABLE_COLUMN_SHAPE[t];
+    const got = r.filter((y) => y.n.startsWith(`${t}.`));
+    for (const [col, w] of Object.entries(want)) {
+      const x = got.find((y) => y.n === `${t}.${col}`);
+      if (shape(x) !== w) bad.push(`${t}.${col}: ${shape(x)} (≠ ${w})`);
+      if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${t}.${col}: precisión ${x.prec} (≠ 3)`);
+    }
+    if (got.length !== Object.keys(want).length) bad.push(`${t}: ${got.length} columnas (≠ ${Object.keys(want).length})`);
+  }
+  return bad.length === 0
+    ? pass(`tipos, nulabilidad y DEFAULT como el SQL de M38 (${M38_RELAXED_COLUMNS.join(" y ")} relajadas a NULL)`)
+    : fail(list(bad));
+}
+/** `post.M38.checks`: los 9 CHECK validados con su definición exacta; las 2 tablas nuevas sin CHECK de más. */
+export async function m38ChecksCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => constraintsByName(tx, M38_CHECKS, "c"),
+    async () => {
+      const r = await rows<{ n: string; def: string }>(
+        tx,
+        `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+          WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+        [...M38_CHECKS]
+      );
+      const bad = M38_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M38_CHECK_DEFS[n]);
+      return bad.length === 0 ? pass("definiciones = las del SQL de M38") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+    },
+    async () => {
+      const want = M38_CHECKS.filter((n) => M38_TABLES.some((t) => n.startsWith(`${t}_`))).length;
+      const v = await checkCount(tx, M38_TABLES, want);
+      return v.status === "PASS" ? pass(`las 2 tablas con sus ${want} CHECK y ninguno de más`) : v;
+    }
+  );
+}
+/** `post.M38.fks`: las 12 FK (8 compuestas) validadas con su definición exacta. */
+export async function m38FksCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => constraintsByName(tx, M38_FKS, "f"),
+    async () => {
+      const r = await rows<{ n: string; def: string }>(
+        tx,
+        `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+          WHERE contype = 'f' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+        [...M38_FKS]
+      );
+      const bad = M38_FKS.filter((n) => r.find((x) => x.n === n)?.def !== M38_FK_DEFS[n]);
+      return bad.length === 0 ? pass("definiciones = las del SQL de M38") : fail(`definición distinta a la del repo: ${list(bad)}`);
+    }
+  );
+}
+/** `post.M38.indexes`: los 19 índices válidos y exactos (8 parciales con su WHERE); las 2 tablas nuevas sin índices de más. */
+export async function m38IndexesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
+    tx,
+    `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisunique AS u
+       FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+    [...M38_INDEXES]
+  );
+  const missing = M38_INDEXES.filter((n) => !r.find((x) => x.n === n && x.v));
+  if (missing.length) return fail(`faltan o quedaron inválidos (indisvalid = false): ${list(missing)}`);
+  const badDef = M38_INDEXES.filter((n) => r.find((x) => x.n === n)?.def !== M38_INDEX_DEFS[n]);
+  if (badDef.length) return fail(`con otra definición: ${list(badDef)}`);
+  const notUnique = M38_UNIQUE_INDEXES.filter((n) => !r.find((x) => x.n === n)?.u);
+  if (notUnique.length) return fail(`no son únicos: ${list(notUnique)}`);
+  const extra = await rows<{ n: string }>(
+    tx,
+    `SELECT indexname AS n FROM pg_indexes WHERE schemaname = 'public' AND tablename = ANY($1::text[]) AND indexname <> ALL($2::text[])`,
+    [...M38_TABLES],
+    [...M38_INDEXES]
+  );
+  if (extra.length) return fail(`índices de más en las tablas nuevas: ${list(extra.map((x) => x.n))}`);
+  const partial = M38_INDEXES.filter((n) => M38_INDEX_DEFS[n].includes(" WHERE ")).length;
+  return pass(`${M38_INDEXES.length} índices válidos y exactos; ${M38_UNIQUE_INDEXES.length} únicos; ${partial} parciales (drift aceptado)`);
+}
+/** `post.M38.triggers`: los 4 triggers exactos y habilitados; las 2 tablas nuevas con exactamente esos. */
+export async function m38TriggersCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; def: string }>(
+    tx,
+    `SELECT tgname AS n, pg_get_triggerdef(oid) AS def FROM pg_trigger
+      WHERE tgrelid IN (to_regclass('public."PlanPolicyRule"'), to_regclass('public."PlanDeposit"')) AND NOT tgisinternal AND tgenabled <> 'D'`
+  );
+  const bad = M38_TRIGGERS.filter((n) => r.find((x) => x.n === n)?.def !== M38_TRIGGER_DEFS[n]);
+  if (bad.length) return fail(`faltan, deshabilitados o distintos: ${list(bad)}`);
+  return r.length === M38_TRIGGERS.length ? pass(M38_TRIGGERS.join(", ")) : fail(`${r.length} triggers en las 2 tablas (≠ ${M38_TRIGGERS.length})`);
+}
+/** `post.M38.rls`: las 2 tablas con ENABLE + FORCE y exactamente la policy de tenant. */
+export async function m38RlsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return rlsAndPolicies(tx, {
+    PlanPolicyRule: ["PlanPolicyRule_tenant_isolation:ALL"],
+    PlanDeposit: ["PlanDeposit_tenant_isolation:ALL"],
+  });
+}
+/** `post.M38.md5`: las 5 funciones de M38 con el md5 del repo (INVOKER, search_path fijo) y las 4 que no toca, intactas. */
+export async function m38Md5Check(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    ...[...M38_PROCS, ...M38_UNTOUCHED_PROCS].map((p) => () => md5Check(tx, p)),
+    () => invokerWithSearchPath(tx, M38_PROCS)
+  );
+}
+/**
+ * `post.M38.sources`: ninguna fila de BookingFee / OnlineChargeAllocation viola «exactamente una» regla / fuente (el CHECK
+ * lo garantiza; esto confirma que nadie lo creó NOT VALID). Cuántas usan la regla del plan o la seña es INFORMATIVO (recién
+ * migrado da 0; con prod viva crece y no es un error: mismo criterio que los backfills sellados, PSM-MIG-H1).
+ */
+export async function m38SourcesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const [x] = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT (SELECT count(*) FROM "BookingFee" WHERE num_nonnulls("ruleId", "planRuleId") <> 1) AS fee_bad,
+            (SELECT count(*) FROM "OnlineChargeAllocation" WHERE num_nonnulls("chargeId", "depositId") <> 1) AS alloc_bad,
+            (SELECT count(*) FROM "BookingFee" WHERE "planRuleId" IS NOT NULL) AS fee_plan,
+            (SELECT count(*) FROM "OnlineChargeAllocation" WHERE "depositId" IS NOT NULL) AS alloc_dep,
+            (SELECT count(*) FROM "TreatmentProgram" WHERE "planRuleId" IS NOT NULL) AS programs,
+            (SELECT count(*) FROM "PlanPolicyRule") AS rules,
+            (SELECT count(*) FROM "PlanDeposit") AS deposits`
+  );
+  const bad: string[] = [];
+  if (num(x?.fee_bad)) bad.push(`${num(x?.fee_bad)} cargos sin exactamente una regla`);
+  if (num(x?.alloc_bad)) bad.push(`${num(x?.alloc_bad)} asignaciones sin exactamente una fuente`);
+  if (bad.length) return fail(`${list(bad)} (¿el CHECK quedó NOT VALID o deshabilitado?)`);
+  return pass(
+    `0 filas fuera de «exactamente una» · ${num(x?.fee_plan)} cargos con la regla del plan · ${num(x?.alloc_dep)} asignaciones de una seña · ` +
+      `${num(x?.programs)} planes con foto · ${num(x?.rules)} reglas del plan · ${num(x?.deposits)} señas (recién migrado: todo 0)`
+  );
+}
+
 /**
  * Los choques de cada único nuevo de M35 sobre los datos (§B.2): grupos con más de una fila VIVA por clave. Antes de M34
  * no existe `archivedAt` en Insurer / ScheduleException (en Patient sí, de siempre): `archivedColumn` = false cuenta todas
@@ -2510,7 +3001,7 @@ const M16_PARTIAL = ["SaasSubscription_pendingPlan_idx", "SaasSubscription_cance
 /** Tablas nuevas de la tanda: las que el rol de la app tiene que poder leer (DEFAULT PRIVILEGES) y anon nunca. */
 const NEW_TABLES = [
   ...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES, ...M27_TABLES, M28_TABLE,
-  ...M30_TABLES, M31_TABLE, ...M32_TABLES, ...M33_TABLES,
+  ...M30_TABLES, M31_TABLE, ...M32_TABLES, ...M33_TABLES, ...M38_TABLES,
 ] as const;
 
 /** Buckets privados que el código usa (EXTERNAL-CONFIG §0.11 y PL-2b). Límites solo donde el RUNBOOK los fija. */
@@ -2615,8 +3106,12 @@ async function commonChecks(c: Collector, tx: Tx, o: PrecheckOptions, phase: str
 
 // ─── --pre ──────────────────────────────────────────────────────────────────
 
-/** Tablas de `pre.activity.locks` (C-P0-2 de CF6a): las que tocan M36 (Booking, PatientFile, Patient) y M37 (Exercise). */
-const ACTIVITY_LOCK_TABLES = ["Booking", "PatientFile", "Patient", "Exercise"] as const;
+/**
+ * Tablas de `pre.activity.locks` (C-P0-2 de CF6a): las que tocan M36 (Booking, PatientFile, Patient), M37 (Exercise) y M38
+ * (enmienda P0-4: ACCESS EXCLUSIVE sobre TreatmentProgram, BookingFee y OnlineChargeAllocation; SHARE ROW EXCLUSIVE breve
+ * sobre Practitioner y Tenant por las FK de las tablas nuevas).
+ */
+const ACTIVITY_LOCK_TABLES = ["Booking", "PatientFile", "Patient", "Exercise", ...M38_LOCK_TABLES] as const;
 
 async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState): Promise<void> {
   await c.check("pre.migrations.failed", "base", "_prisma_migrations: ninguna fallida", async () => {
@@ -2670,7 +3165,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => appliedObjectsCheck(tx, m.key));
   }
 
-  // Pendientes (CF6a: M36 y M37): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (CF6: M36, M37 y M38): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -2735,6 +3230,28 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   await gate("pre.M37.authors", "M37", "M37 (informativo, sin PHI): ejercicios propios, sin autor, con autor sin membresía viva o de un rol que no crea", () =>
     m37AuthorsCheck(tx)
   );
+  // M38 (CF6b W0, PSM-MIG; RUNBOOK «M38 en prod»): seña y multa del plan. FAIL frena el deploy; `activity` es WARN (pagos
+  // del plan en vuelo: candidato a 40P01) y `planBookingDeposits` es informativo para el mensaje a TMP (solo conteos).
+  // `lastMigration` espera M37, o M33b en el push único (M36 → M38 juntas; enmienda P0-1). `md5` mira los md5 de ANTES
+  // (M38_REPLACED_MD5, enmienda P0-2): EXPECTED_MD5 ya tiene los de después.
+  await gate("pre.M38.absent", "M38", "M38: no existen PlanPolicyRule, PlanDeposit, las 3 columnas, las 2 funciones nuevas, los 2 CHECK de fuente ni los 3 parciales sobre tablas existentes", () =>
+    m38AbsentCheck(tx)
+  );
+  await gate("pre.M38.lastMigration", "M38", "M38: la última aplicada es M37 (o M33b si M36 → M38 van juntas)", lastMigrationGate("M38"));
+  await gate("pre.M38.md5", "M38", "M38: booking_fee_guard, booking_online_deposit_total y online_charge_allocation_guard con el md5 de M28/M33 (las que se reemplazan)", () =>
+    m38ReplacedMd5Check(tx)
+  );
+  await gate("pre.M38.notNull", "M38", "M38: BookingFee.ruleId y OnlineChargeAllocation.chargeId son NOT NULL (el estado que M38 relaja)", () => m38NotNullCheck(tx));
+  await gate("pre.M38.depositDrift", "M38", "M38: onlineDepositCents = booking_online_deposit_total() en todos los turnos (tiene que dar 0)", () =>
+    depositDriftCheck(tx)
+  );
+  await gate("pre.M38.fkTargets", "M38", "M38: existen TreatmentProgram_id_tenantId_key, TreatmentProgram_id_patientId_key y Practitioner_id_tenantId_key", () =>
+    m38FkTargetsCheck(tx)
+  );
+  await gate("pre.M38.activity", "M38", "M38 (WARN): pagos del plan ACTIVE / AUTHORIZED (un webhook en vuelo es el candidato a 40P01)", () => m38ActivityCheck(tx));
+  await gate("pre.M38.planBookingDeposits", "M38", "M38 (informativo, sin PHI): turnos de plan con seña por turno pagada y links de seña vivos de turnos de plan", () =>
+    m38PlanBookingDepositsCheck(tx)
+  );
 
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
@@ -2771,7 +3288,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", `Locks sobre las tablas que alteran o referencian las migraciones de CF6a (${ACTIVITY_LOCK_TABLES.join(", ")})`, async () => {
+  await c.check("pre.activity.locks", "base", `Locks sobre las tablas que alteran o referencian las migraciones de CF6 (${ACTIVITY_LOCK_TABLES.join(", ")})`, async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
@@ -2868,9 +3385,25 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   // md5 de las funciones de inalterabilidad (el valor de prod tiene que ser el del repo). Las de OnlineCharge nacieron en
   // M18, CF5 las reemplazó (M26) y PP otra vez (M28, CREATE OR REPLACE): la sincronía se agrupa en M28 y el guard en M33
   // (BC3 lo reemplazó una vez más), que es de donde sale cada md5 esperado.
-  for (const p of ["clinical_note_guard", "online_charge_guard", "online_charge_sync_booking", "saas_adjustment_guard"] as const) {
+  // CF6 M38 (enmienda P0-2): los 2 guards nuevos de la seña y la multa del plan también (grupo M38).
+  for (const p of [
+    "clinical_note_guard",
+    "online_charge_guard",
+    "online_charge_sync_booking",
+    "saas_adjustment_guard",
+    "plan_policy_rule_guard",
+    "plan_deposit_guard",
+  ] as const) {
     const group: MigKey =
-      p === "clinical_note_guard" ? "M14" : p === "saas_adjustment_guard" ? "M16" : p === "online_charge_guard" ? "M33" : "M28";
+      p === "clinical_note_guard"
+        ? "M14"
+        : p === "saas_adjustment_guard"
+          ? "M16"
+          : p === "online_charge_guard"
+            ? "M33"
+            : p === "plan_policy_rule_guard" || p === "plan_deposit_guard"
+              ? "M38"
+              : "M28";
     await c.check(`post.md5.${p}`, group, `md5 de ${p}()`, () => md5Check(tx, p));
   }
 
@@ -3553,7 +4086,10 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   await c.check("post.M28.objects", "M28", "M28: OnlineChargeAllocation, 3 columnas y las 6 funciones", () =>
     present(tx, { tables: [M28_TABLE], columns: M28_COLUMNS, procs: M28_PROCS })
   );
-  await c.check("post.M28.columns", "M28", "M28: planPaymentMode text NOT NULL DEFAULT 'PER_BOOKING' (solo catálogo), paymentMode/programId text NULL y las 12 de la tabla", async () => {
+  // Enmienda P0-3 de CF6b: con M38 aplicada la asignación tiene 13 columnas (`chargeId` nullable + `depositId`).
+  const m38Applied = ms.applied.has(migrationName("M38"));
+  const allocShape = m28AllocColumnShape(m38Applied);
+  await c.check("post.M28.columns", "M28", `M28: planPaymentMode text NOT NULL DEFAULT 'PER_BOOKING' (solo catálogo), paymentMode/programId text NULL y las ${Object.keys(allocShape).length} de la tabla${m38Applied ? " (con M38)" : ""}`, async () => {
     const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
       tx,
       `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
@@ -3570,14 +4106,14 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       if (got !== M28_COLUMN_SHAPE[col]) bad.push(`${col}: ${got} (≠ ${M28_COLUMN_SHAPE[col]})`);
     }
     const alloc = r.filter((y) => y.n.startsWith(`${M28_TABLE}.`));
-    for (const [col, want] of Object.entries(M28_ALLOC_COLUMN_SHAPE)) {
+    for (const [col, want] of Object.entries(allocShape)) {
       const x = alloc.find((y) => y.n === `${M28_TABLE}.${col}`);
       const got = x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe";
       if (got !== want) bad.push(`${M28_TABLE}.${col}: ${got} (≠ ${want})`);
       if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${M28_TABLE}.${col}: precisión ${x.prec} (≠ 3)`);
     }
-    if (alloc.length !== Object.keys(M28_ALLOC_COLUMN_SHAPE).length) {
-      bad.push(`${M28_TABLE}: ${alloc.length} columnas (≠ ${Object.keys(M28_ALLOC_COLUMN_SHAPE).length})`);
+    if (alloc.length !== Object.keys(allocShape).length) {
+      bad.push(`${M28_TABLE}: ${alloc.length} columnas (≠ ${Object.keys(allocShape).length})`);
     }
     if (bad.length > 0) return fail(list(bad));
     // Informativo: el DEFAULT constante quedó en el catálogo (atthasmissing) y la tabla no se reescribió; una reescritura
@@ -4102,8 +4638,10 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       if (shape(x) !== M33_COLUMN_SHAPE[col]) bad.push(`${col}: ${shape(x)} (≠ ${M33_COLUMN_SHAPE[col]})`);
       if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${col}: precisión ${x.prec} (≠ 3)`);
     }
+    // Enmienda P0-3 de CF6b: con M38 aplicada BookingFee tiene `ruleId` nullable y `planRuleId` (24 columnas).
+    const tableShape = m33TableColumnShape(m38Applied);
     for (const t of M33_TABLES) {
-      const want = M33_TABLE_COLUMN_SHAPE[t];
+      const want = tableShape[t];
       const got = r.filter((y) => y.n.startsWith(`${t}.`));
       for (const [col, w] of Object.entries(want)) {
         const x = got.find((y) => y.n === `${t}.${col}`);
@@ -4128,10 +4666,11 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
         return bad.length === 0 ? pass("definiciones = las del SQL de M33") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
       },
       async () => {
-        // Ninguno de más en las 3 tablas nuevas (uno creado a mano con otro nombre no lo vería el chequeo por nombre).
-        const want = M33_CHECKS.filter((n) => M33_TABLES.some((t) => n.startsWith(`${t}_`))).length;
+        // Ninguno de más en las 3 tablas nuevas (uno creado a mano con otro nombre no lo vería el chequeo por nombre). Con
+        // M38 aplicada, BookingFee suma BookingFee_rule_source_check (enmienda P0-3; su definición la exige post.M38.checks).
+        const want = M33_CHECKS.filter((n) => M33_TABLES.some((t) => n.startsWith(`${t}_`))).length + (m38Applied ? 1 : 0);
         const v = await checkCount(tx, M33_TABLES, want);
-        return v.status === "PASS" ? pass(`las 3 tablas con sus ${want} CHECK y ninguno de más`) : v;
+        return v.status === "PASS" ? pass(`las 3 tablas con sus ${want} CHECK y ninguno de más${m38Applied ? " (+1 de M38 en BookingFee)" : ""}`) : v;
       }
     )
   );
@@ -4168,7 +4707,8 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       tx,
       `SELECT indexname AS n FROM pg_indexes WHERE schemaname = 'public' AND tablename = ANY($1::text[]) AND indexname <> ALL($2::text[])`,
       [...M33_TABLES],
-      [...M33_INDEXES]
+      // Enmienda P0-3 de CF6b: con M38 aplicada, BookingFee suma su parcial de la FK a la regla del plan (exacto en post.M38.indexes).
+      [...M33_INDEXES, ...(m38Applied ? ["BookingFee_planRuleId_idx"] : [])]
     );
     if (extra.length) return fail(`índices de más en las tablas nuevas: ${list(extra.map((x) => x.n))}`);
     const partial = M33_INDEXES.filter((n) => M33_INDEX_DEFS[n].includes(" WHERE ")).length;
@@ -4397,6 +4937,28 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
     m37ExerciseRlsCheck(tx)
   );
   await c.check("post.M37.audience", "M37", "M37 (informativo): ejercicios por audiencia (recién migrado, 0 AUTHOR)", () => m37AudienceCheck(tx));
+
+  // M38 (CF6b · PSM-MIG; RUNBOOK «M38 en prod»): definiciones EXACTAS, como M33. Las 3 funciones reemplazadas también las
+  // exigen `post.M28.functions` y `post.M33.functions` (con EXPECTED_MD5 ya en los md5 nuevos); las formas de M28/M33 que M38
+  // cambia las acumulan `post.M28.columns`, `post.M33.columns/checks/indexes` (enmienda P0-3).
+  await c.check("post.M38.objects", "M38", "M38: PlanPolicyRule, PlanDeposit, las 3 columnas nuevas y las 5 funciones", () =>
+    present(tx, { tables: M38_TABLES, columns: M38_COLUMNS, procs: M38_PROCS })
+  );
+  await c.check("post.M38.columns", "M38", "M38: las 3 columnas nuevas, ruleId / chargeId relajadas a NULL y las columnas de las 2 tablas", () => m38ColumnsCheck(tx));
+  await c.check("post.M38.checks", "M38", `M38: ${M38_CHECKS.length} CHECK validados con su definición exacta; las 2 tablas sin CHECK de más`, () => m38ChecksCheck(tx));
+  await c.check("post.M38.fks", "M38", `M38: ${M38_FKS.length} FK (8 compuestas) con su definición exacta`, () => m38FksCheck(tx));
+  await c.check("post.M38.indexes", "M38", `M38: los ${M38_INDEXES.length} índices válidos y exactos (8 parciales con su WHERE)`, () => m38IndexesCheck(tx));
+  await c.check("post.M38.triggers", "M38", "M38: PlanPolicyRule_guard / _no_truncate y PlanDeposit_guard / _no_truncate exactos y habilitados", () => m38TriggersCheck(tx));
+  await c.check("post.M38.rls", "M38", "M38: PlanPolicyRule y PlanDeposit con RLS ENABLE + FORCE y la policy de tenant", () => m38RlsCheck(tx));
+  await c.check("post.M38.md5", "M38", "M38: md5 de las 2 funciones nuevas y las 3 reemplazadas (INVOKER, search_path fijo); las 4 que no toca, intactas", () =>
+    m38Md5Check(tx)
+  );
+  await c.check("post.M38.depositDrift", "M38", "M38: onlineDepositCents = booking_online_deposit_total() en todos los turnos (tiene que dar 0)", () =>
+    depositDriftCheck(tx)
+  );
+  await c.check("post.M38.sources", "M38", "M38: cargos y asignaciones con exactamente una regla / fuente (y cuántas usan las del plan, informativo)", () =>
+    m38SourcesCheck(tx)
+  );
 }
 
 /**

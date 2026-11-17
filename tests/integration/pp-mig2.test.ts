@@ -9,7 +9,9 @@
  * no el schema de Prisma.
  *   [PP-MIG2-1] Objetos: columnas nuevas (planPaymentMode con DEFAULT solo de catálogo: atthasmissing), CHECKs y FKs
  *               con su definición exacta, índices (los 2 parciales con su WHERE), los 3 triggers nuevos, las 6
- *               funciones INVOKER con search_path fijo, RLS (ENABLE + FORCE + policy de tenant) y 0 GRANT a anon.
+ *               funciones INVOKER con search_path fijo, RLS (ENABLE + FORCE + policy de tenant) y 0 GRANT a anon. Desde
+ *               CF6b M38 (P0-5) la asignación es «lo de M28 + lo de M38 si está aplicada»: `chargeId` nullable,
+ *               `depositId`, el CHECK de fuente, 2 FK a la seña y su parcial (el detalle lo fija cf6-psm-mig.test.ts).
  *   [PP-MIG2-2] Modos de cobro: CHECK de planPaymentMode (default PER_BOOKING, sin fila = lo de hoy) y de paymentMode
  *               (NULL = hereda), con sus bordes.
  *   [PP-MIG2-3] OnlineCharge."programId": CHECK de forma (LINK + FREE + sin turno + sin imputación), guard (plan de otro
@@ -62,6 +64,7 @@ import {
   uniqueSuffix,
   type EphemeralTenant,
 } from "@/tests/helpers/tenant-factory";
+import { M38_CHECK_DEFS, M38_FK_DEFS, M38_INDEX_DEFS, migrationName } from "@/scripts/lib/prod-precheck-core";
 
 const RUN = process.env.INTEGRATION === "1";
 type Tx = Prisma.TransactionClient;
@@ -351,13 +354,18 @@ describe.skipIf(!RUN)("M28 pp_cobro_plan", () => {
   // [PP-MIG2-1] Objetos
   // ═══════════════════════════════════════════════════════════════════
   it("[PP-MIG2-1] columnas, CHECKs, FKs, índices, triggers, funciones y RLS con su definición exacta", async () => {
+    // CF6b M38 (PSM-MIG, P0-5): la segunda fuente de la asignación (la seña del plan a mano). Lista acumulada, como M36.
+    const [m38Row] = await db.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM _prisma_migrations
+       WHERE migration_name = ${migrationName("M38")} AND finished_at IS NOT NULL AND rolled_back_at IS NULL`;
+    const m38 = m38Row.n > 0;
     expect(await columns(db, "BookingPaymentPolicy", ["planPaymentMode"])).toEqual({ planPaymentMode: "text NO 'PER_BOOKING'::text" });
     expect(await columns(db, "TreatmentProgram", ["paymentMode"])).toEqual({ paymentMode: "text YES" });
     expect(await columns(db, "OnlineCharge", ["programId"])).toEqual({ programId: "text YES" });
     expect(await columns(db, "OnlineChargeAllocation")).toEqual({
       id: "text NO",
       tenantId: "text NO",
-      chargeId: "text NO",
+      ...(m38 ? { chargeId: "text YES", depositId: "text YES" } : { chargeId: "text NO" }),
       programId: "text NO",
       patientId: "text NO",
       bookingId: "text NO",
@@ -398,7 +406,12 @@ describe.skipIf(!RUN)("M28 pp_cobro_plan", () => {
         `(("reversedAt" IS NOT NULL) AND ("reverseReason" = ANY (ARRAY['refunded'::text, 'released'::text])))), false))`
     );
     const allocChecks = Object.keys(checks).filter((k) => k.startsWith("OnlineChargeAllocation_"));
-    expect(allocChecks.sort()).toEqual(["OnlineChargeAllocation_cents_check", "OnlineChargeAllocation_reverse_check"]);
+    expect(allocChecks.sort()).toEqual([
+      "OnlineChargeAllocation_cents_check",
+      "OnlineChargeAllocation_reverse_check",
+      ...(m38 ? ["OnlineChargeAllocation_source_check"] : []),
+    ]);
+    if (m38) expect(checks.OnlineChargeAllocation_source_check).toBe(M38_CHECK_DEFS.OnlineChargeAllocation_source_check);
 
     const fks = await constraintDefs(db, ["OnlineCharge", "OnlineChargeAllocation"], "f");
     expect(fks.OnlineCharge_programId_fkey).toBe(`FOREIGN KEY ("programId") REFERENCES "TreatmentProgram"(id) ON DELETE RESTRICT`);
@@ -420,6 +433,12 @@ describe.skipIf(!RUN)("M28 pp_cobro_plan", () => {
       OnlineChargeAllocation_program_tenant_fkey:
         `FOREIGN KEY ("programId", "tenantId") REFERENCES "TreatmentProgram"(id, "tenantId") ON DELETE RESTRICT`,
       OnlineChargeAllocation_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
+      ...(m38
+        ? {
+            OnlineChargeAllocation_depositId_fkey: M38_FK_DEFS.OnlineChargeAllocation_depositId_fkey,
+            OnlineChargeAllocation_deposit_tenant_patient_fkey: M38_FK_DEFS.OnlineChargeAllocation_deposit_tenant_patient_fkey,
+          }
+        : {}),
     });
     const conv = await db.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM pg_constraint
@@ -435,13 +454,22 @@ describe.skipIf(!RUN)("M28 pp_cobro_plan", () => {
     const [uniq] = await db.$queryRaw<{ u: boolean }[]>`
       SELECT i.indisunique AS u FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'OnlineCharge_programId_live_link_key'`;
     expect(uniq.u).toBe(true);
-    expect(await indexNames(db, ["OnlineChargeAllocation"])).toEqual([
-      "OnlineChargeAllocation_bookingId_idx",
-      "OnlineChargeAllocation_chargeId_idx",
-      "OnlineChargeAllocation_pkey",
-      "OnlineChargeAllocation_programId_idx",
-      "OnlineChargeAllocation_tenantId_createdAt_idx",
-    ]);
+    expect(await indexNames(db, ["OnlineChargeAllocation"])).toEqual(
+      [
+        "OnlineChargeAllocation_bookingId_idx",
+        "OnlineChargeAllocation_chargeId_idx",
+        "OnlineChargeAllocation_pkey",
+        "OnlineChargeAllocation_programId_idx",
+        "OnlineChargeAllocation_tenantId_createdAt_idx",
+        ...(m38 ? ["OnlineChargeAllocation_depositId_idx"] : []),
+      ].sort()
+    );
+    if (m38) {
+      expect((await partialIndexes(db, ["OnlineChargeAllocation"])).OnlineChargeAllocation_depositId_idx).toBe(
+        `("depositId") WHERE ("depositId" IS NOT NULL)`
+      );
+      expect(M38_INDEX_DEFS.OnlineChargeAllocation_depositId_idx).toContain(`USING btree ("depositId") WHERE ("depositId" IS NOT NULL)`);
+    }
 
     const trg = await db.$queryRaw<{ t: string; def: string }[]>`
       SELECT tgname AS t, pg_get_triggerdef(oid) AS def FROM pg_trigger

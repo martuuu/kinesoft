@@ -152,9 +152,10 @@ describe.skipIf(!RUN)("[CF6-EJP-MIG] M37: Exercise.audience («Solo yo» / «Tod
     ]) {
       expect(raw, s).toContain(s);
     }
-    // Después de M36 (que no se edita) y segunda de las pendientes de CF6.
+    // Después de M36 (que no se edita) y segunda de las pendientes de CF6. Desde CF6b W0 (PSM-MIG, P0-5) le sigue M38: se
+    // fija el prefijo (las que vengan después las fija su sesión de MIG en inf-prod-precheck).
     expect(M37_NAME > M36_NAME).toBe(true);
-    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M36", "M37"]);
+    expect(PENDING_MIGRATIONS.map((m) => m.key).slice(0, 2)).toEqual(["M36", "M37"]);
     expect(PENDING_MIGRATIONS[1]).toEqual({ key: "M37", name: M37_NAME, sha256: sha(M37_NAME) });
     expect(PENDING_MIGRATIONS[0]).toEqual({ key: "M36", name: M36_NAME, sha256: M36_SHA256 });
     expect(sha(M36_NAME)).toBe(M36_SHA256);
@@ -366,7 +367,8 @@ describe.skipIf(!RUN)("[CF6-EJP-MIG] M37: Exercise.audience («Solo yo» / «Tod
     expect(by["pre.state.M37"].detail).toMatch(/^ya aplicada .*: no hay nada que aplicar; sus prechecks se saltean$/);
     expect(by["pre.migrations.pending"]).toMatchObject({
       status: "PASS",
-      title: "Pendientes ⊆ M36, M37 (M12..M33b ya aplicadas)",
+      // Desde CF6b W0 el título lista todas las pendientes de CF6 (armado desde PENDING_MIGRATIONS, como cf6-gd-mig).
+      title: `Pendientes ⊆ ${PENDING_MIGRATIONS.map((m) => m.key).join(", ")} (M12..M33b ya aplicadas)`,
       detail: "0 pendientes (la base ya está al día)",
     });
     const gates = ["pre.M37.absent", "pre.M37.authors", "pre.M37.lastMigration", "pre.M37.targets"];
@@ -381,7 +383,9 @@ describe.skipIf(!RUN)("[CF6-EJP-MIG] M37: Exercise.audience («Solo yo» / «Tod
     expect(f["pre.M37.absent"]).toEqual(
       expect.objectContaining({ status: "FAIL", detail: expect.stringMatching(/columna Exercise\.audience, CHECK Exercise_audience_check$/) })
     );
-    expect(f["pre.M37.lastMigration"]).toMatchObject({ status: "FAIL", detail: `última = ${M37_NAME} (≠ ${M36_NAME}): prod no está donde el runbook supone` });
+    // En el Docker la última aplicada es la última pendiente de CF6 (M38 desde CF6b W0), no M36 (molde cf6-gd-mig).
+    const lastLocal = PENDING_MIGRATIONS[PENDING_MIGRATIONS.length - 1].name;
+    expect(f["pre.M37.lastMigration"]).toMatchObject({ status: "FAIL", detail: `última = ${lastLocal} (≠ ${M36_NAME}): prod no está donde el runbook supone` });
     expect(f["pre.M37.targets"]).toMatchObject({
       status: "PASS",
       detail: "Exercise.tenantId y Exercise.createdById son text · Exercise: ENABLE + FORCE; exercise_read, exercise_write exactas; sin triggers",
@@ -437,7 +441,7 @@ describe.skipIf(!RUN)("[CF6-EJP-MIG] M37: Exercise.audience («Solo yo» / «Tod
   // ═══════════════════════════════════════════════════════════════════
   // [CF6-EJP-MIG7] Precheck --post y pre.M37.authors
   // ═══════════════════════════════════════════════════════════════════
-  it("[CF6-EJP-MIG7] --post: post.M37.* en PASS con su detalle exacto; post.migrate.checksums termina en M36, M37", async () => {
+  it("[CF6-EJP-MIG7] --post: post.M37.* en PASS con su detalle exacto; post.migrate.checksums termina en las pendientes de CF6", async () => {
     const post = await runProdPrecheck({ ...PRECHECK, db, mode: "post" });
     const by = Object.fromEntries(post.rows.map((r) => [r.id, r]));
     const ids = ["post.M37.audience", "post.M37.checks", "post.M37.columns", "post.M37.rls"];
@@ -451,7 +455,9 @@ describe.skipIf(!RUN)("[CF6-EJP-MIG] M37: Exercise.audience («Solo yo» / «Tod
     );
     expect(by["post.M37.rls"].detail).toBe("Exercise: ENABLE + FORCE; exercise_read, exercise_write exactas; sin triggers");
     expect(by["post.M37.audience"].detail).toMatch(/^\d+ TENANT \(\d+ globales\) · \d+ AUTHOR$/);
-    expect(by["post.migrate.checksums"].detail).toMatch(/, M33b, M36, M37 con el checksum verificado$/);
+    expect(by["post.migrate.checksums"].detail).toMatch(
+      new RegExp(`, M33b, ${PENDING_MIGRATIONS.map((m) => m.key).join(", ")} con el checksum verificado$`)
+    );
     expect(post.failed).toBe(false);
   });
 
