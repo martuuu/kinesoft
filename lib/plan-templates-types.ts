@@ -146,15 +146,46 @@ export type PlanTemplateRow = {
   updatedAt: Date;
 };
 
+/**
+ * CF6a C-EJP8 (ADR-053): nombre con el que el detalle muestra el «Solo yo» de un colega (literal del contrato). El
+ * nombre real del ejercicio no viaja: el que no lo ve no lo conoce.
+ */
+export const PLAN_TEMPLATE_PRIVATE_NAME = "Ejercicio privado";
+
+/**
+ * CF6a C-EJP8 (decisión de sesión EJP-TPL-D1): `privateOf` cuando el autor del «Solo yo» ya no lo administra (se fue del
+ * consultorio, lo archivaron o pasó a un rol que no crea). Sigue siendo privado (lo ven solo Titular y Co-titular, Bordes
+ * de §A.4) y se conserva igual al guardar; nombrar a quien ya no está para «pedile que lo pase» sería falso (es la misma
+ * regla de `privateOrphan` de C-EJP14). La UI arma «Privado de alguien que ya no está».
+ */
+export const PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR = "alguien que ya no está";
+
+/** Un ejercicio de la plantilla en el detalle (C-EJP8). */
+export type PlanTemplateDetailExercise = {
+  id: string;
+  /** El nombre visible; «Ejercicio no disponible» si no se ve; `PLAN_TEMPLATE_PRIVATE_NAME` si `privateOf` tiene valor. */
+  name: string;
+  /** Hoy se puede asignar (visible para el actor y no archivado). Con `privateOf`, siempre `false`. */
+  assignable: boolean;
+  /**
+   * C-EJP8: con valor = «Solo yo» de un colega que el actor NO ve, vivo (no archivado): el nombre del autor (o
+   * `PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR`). El drawer lo conserva al guardar (el server lo acepta porque ya estaba en la
+   * plantilla: `existingExerciseIds`). `null` = no es un privado ajeno. C-EJP8: `getPlanTemplate` SIEMPRE lo llena
+   * (requerido desde INT-W2; en W2 fue opcional por los fixtures de `tests/unit/render/templates.test.tsx`).
+   */
+  privateOf: string | null;
+};
+
 /** Detalle para el drawer de edición (S21t). */
 export type PlanTemplateDetail = PlanTemplateRow & {
   notes: string | null;
   /**
    * Ejercicios en el orden de la plantilla, con nombre. `assignable: false` =
    * hoy no se puede asignar (archivado o fuera del catálogo del plan SaaS):
-   * la UI lo marca y al guardar se saca.
+   * la UI lo marca y al guardar se saca, SALVO los que traen `privateOf`
+   * (C-EJP8, D-CF6-A15: la plantilla marca y conserva el privado).
    */
-  exercises: Array<{ id: string; name: string; assignable: boolean }>;
+  exercises: PlanTemplateDetailExercise[];
 };
 
 /**
@@ -172,8 +203,16 @@ export type PlanTemplatePrefill = {
   notes: string | null;
   /** Solo los asignables hoy, en orden; dosis = la del ejercicio ?? 3×12. */
   exercises: Array<{ exerciseId: string; name: string; sets: number; reps: number }>;
-  /** Ejercicios de la plantilla que se descartaron (archivados / fuera del catálogo). */
+  /**
+   * Ejercicios de la plantilla que se descartaron por archivados / fuera del catálogo. NO incluye los «Solo yo» de un
+   * colega (van en `privateDropped`; EJP-TPL-D2): la UI avisa cada motivo por separado sin contar dos veces.
+   */
   droppedExercises: number;
+  /**
+   * CF6a C-EJP8: los «Solo yo» de un colega (vivos) que no se cargaron. `authors` = los `privateOf` distintos, en el orden
+   * de la plantilla (el nombre del autor o `PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR`). `{ count: 0, authors: [] }` si no hay.
+   */
+  privateDropped: { count: number; authors: string[] };
   /** El servicio de la plantilla ya no existe o es de otra disciplina: se omitió del prefill. */
   serviceDropped: boolean;
 };

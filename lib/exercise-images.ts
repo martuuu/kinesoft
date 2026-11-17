@@ -35,6 +35,12 @@
  * (la «primera libre» de un hueco al principio la pondría primera, que no es lo que nadie espera).
  * Reorden: `orderedIds` tiene que ser EXACTAMENTE el conjunto actual bajo el lock; si no, «Actualizá la página».
  *
+ * CF6a · EJP-IMG (ADR-053, C-EJP5 de `wip-20/cf6-design-a.md` §A.4): después del gate de rol y módulo, cada action suma
+ * el veredicto de autor y audiencia EN LA TX que decide (`exerciseImageManageErrorInTx`): un par que no ve el ejercicio
+ * (el «Solo yo» de un colega) recibe lo mismo que un id inexistente; uno que lo ve y no lo administra recibe
+ * `EXERCISE_AUDIENCE_COPY.notAuthor`. El Titular y el Co-titular administran solo lo de un autor que ya no está
+ * (D-CF6-A24). La firma de imágenes del portal y del link público no cambia (C-EJP10).
+ *
  * Las imágenes no tocan `Exercise.updatedAt` (el CAS del editor de EJ-EX): se guardan al instante, aparte del
  * formulario, y si movieran el CAS el «Guardar» del formulario abierto rebotaría por un cambio que hizo el mismo usuario.
  */
@@ -48,6 +54,9 @@ import { logger } from "@/lib/logger";
 import { readOnlyFailure } from "@/lib/read-only-result";
 import { rateLimit } from "@/lib/rate-limit";
 import { tags as cacheTags } from "@/lib/cache-tags";
+import { getMemberAccess } from "@/lib/authz";
+import { exerciseViewerOf } from "@/lib/plan-gating";
+import { EXERCISE_AUDIENCE_COPY, type ExerciseViewer } from "@/lib/exercise-audience";
 import { isStorageConfigured, storageRemove, storageUpload } from "@/lib/storage-internal";
 import type { ActionResult } from "@/lib/validation";
 import {
@@ -78,6 +87,7 @@ import {
   EXERCISE_IMAGE_SERVER_COPY as SCOPY,
   checkExerciseImageBytes,
   checkExerciseOgThumbBytes,
+  exerciseImageManageErrorInTx,
   listSignedExerciseImages,
   lockExerciseImagesInTx,
   ownExerciseEditorError,
@@ -92,11 +102,30 @@ async function gateError(actor: Actor): Promise<string | null> {
   return writableError(actor) ?? (await ownExerciseEditorError(actor));
 }
 
+/**
+ * CF6a · EJP-IMG (C-EJP5): quién mira, para el veredicto de autor y audiencia. 0 sentencias (`getMemberAccess` lee la
+ * membresía de la foto de `buildActor`). Se arma DESPUÉS de `gateError`, que ya cortó a soporte y a los roles que no crean.
+ */
+async function viewerOf(actor: Actor): Promise<ExerciseViewer> {
+  return exerciseViewerOf(actor, await getMemberAccess(actor));
+}
+
+/**
+ * C-EJP5: el copy del rechazo por audiencia. `hidden` (un «Solo yo» de un colega) responde lo MISMO que un id que no
+ * existe en esa action (`gone`): un par no tiene que poder confirmar que el ejercicio existe.
+ */
+function audienceFail(deny: "hidden" | "notAuthor", gone: string): Fail {
+  return fail(deny === "notAuthor" ? EXERCISE_AUDIENCE_COPY.notAuthor : gone);
+}
+
+/** Lo que el veredicto de C-EJP5 necesita del ejercicio (va en la misma lectura). */
+const AUDIENCE_SELECT = { tenantId: true, audience: true, createdById: true } as const;
+
 /** El ejercicio PROPIO y vivo (un global tiene `tenantId` NULL: no matchea). Dentro de la tx del caller. */
 async function ownLiveExerciseInTx(tx: Prisma.TransactionClient, tenantId: string, exerciseId: string) {
   return tx.exercise.findFirst({
     where: { id: exerciseId, tenantId, archivedAt: null },
-    select: { id: true, slug: true, kind: true },
+    select: { id: true, slug: true, kind: true, ...AUDIENCE_SELECT },
   });
 }
 
@@ -169,18 +198,25 @@ export async function addExerciseImage(form: FormData): Promise<ActionResult<Exe
   }
 
   const tenantId = actor.tenantId;
-  // 3. Pre-chequeo sin lock: un ejercicio ajeno/archivado o lleno no sube nada a Storage.
-  let pre: { ex: { id: string; slug: string; kind: string } | null; count: number };
+  const viewer = await viewerOf(actor);
+  // 3. Pre-chequeo sin lock: un ejercicio ajeno/archivado, que el actor no ve o no administra (C-EJP5), o lleno no
+  //    sube nada a Storage. El veredicto se repite en la tx del paso 5 (es el que manda: la audiencia o el equipo
+  //    pueden cambiar mientras sube).
+  type Pre = { kind: "ok"; count: number } | { kind: "gone" } | { kind: "hidden" } | { kind: "notAuthor" };
+  let pre: Pre;
   try {
-    pre = await runWithRls(tenantId, async (tx) => {
+    pre = await runWithRls(tenantId, async (tx): Promise<Pre> => {
       const ex = await ownLiveExerciseInTx(tx, tenantId, exerciseId);
-      const count = ex ? await tx.exerciseImage.count({ where: { exerciseId, tenantId } }) : 0;
-      return { ex, count };
+      if (!ex) return { kind: "gone" };
+      const deny = await exerciseImageManageErrorInTx(tx, tenantId, viewer, ex);
+      if (deny) return { kind: deny };
+      return { kind: "ok", count: await tx.exerciseImage.count({ where: { exerciseId, tenantId } }) };
     });
   } catch (e) {
     return unexpected(e, "add.precheck", EXERCISE_IMAGE_COPY.storageFailed);
   }
-  if (!pre.ex) return fail(EXERCISE_IMAGE_COPY.notOwn);
+  if (pre.kind === "gone") return fail(EXERCISE_IMAGE_COPY.notOwn);
+  if (pre.kind !== "ok") return audienceFail(pre.kind, EXERCISE_IMAGE_COPY.notOwn);
   if (pre.count >= EXERCISE_IMAGE_LIMITS.maxPerExercise) return fail(EXERCISE_IMAGE_COPY.full);
   if (!isStorageConfigured()) return fail(SCOPY.noStorage);
 
@@ -202,13 +238,20 @@ export async function addExerciseImage(form: FormData): Promise<ActionResult<Exe
   }
 
   // 5. Tx con lock, re-chequeo, re-conteo e INSERT en la primera libre.
-  type TxOut = { kind: "ok"; position: number; ex: { slug: string; kind: string } } | { kind: "gone" } | { kind: "full" };
+  type TxOut =
+    | { kind: "ok"; position: number; ex: { slug: string; kind: string } }
+    | { kind: "gone" }
+    | { kind: "full" }
+    | { kind: "hidden" }
+    | { kind: "notAuthor" };
   let out: TxOut;
   try {
     out = await runWithRls(tenantId, async (tx): Promise<TxOut> => {
       await lockExerciseImagesInTx(tx, exerciseId);
       const ex = await ownLiveExerciseInTx(tx, tenantId, exerciseId);
       if (!ex) return { kind: "gone" };
+      const deny = await exerciseImageManageErrorInTx(tx, tenantId, viewer, ex);
+      if (deny) return { kind: deny };
       const taken = await tx.exerciseImage.findMany({ where: { exerciseId, tenantId }, select: { position: true } });
       const position = firstFreeImagePosition(taken.map((t) => t.position));
       if (position === null) return { kind: "full" };
@@ -244,6 +287,7 @@ export async function addExerciseImage(form: FormData): Promise<ActionResult<Exe
   }
   if (out.kind !== "ok") {
     await storageRemove(EXERCISE_IMAGE_BUCKET, uploaded);
+    if (out.kind === "hidden" || out.kind === "notAuthor") return audienceFail(out.kind, EXERCISE_IMAGE_COPY.notOwn);
     return fail(out.kind === "full" ? EXERCISE_IMAGE_COPY.full : EXERCISE_IMAGE_COPY.notOwn);
   }
 
@@ -267,19 +311,28 @@ export async function deleteExerciseImage(input: DeleteExerciseImageInputRaw): P
   const { id } = parsed.data;
   const tenantId = actor.tenantId;
 
-  // La imagen de un ejercicio PROPIO del consultorio (archivado también: liberar Storage nunca hace daño).
-  let row: { exerciseId: string; storageKey: string } | null;
+  // La imagen de un ejercicio PROPIO del consultorio (archivado también: liberar Storage nunca hace daño), que el actor
+  // ve y administra (C-EJP5). El veredicto va en ESTA tx, antes del `storageRemove`: después ya no hay vuelta atrás
+  // (el objeto no se restaura), así que un par nunca llega a borrar el objeto de un ejercicio ajeno.
+  const viewer = await viewerOf(actor);
+  type Read = { kind: "ok"; exerciseId: string; storageKey: string } | { kind: "gone" } | { kind: "hidden" } | { kind: "notAuthor" };
+  let row: Read;
   try {
-    row = await runWithRls(tenantId, (tx) =>
-      tx.exerciseImage.findFirst({
+    row = await runWithRls(tenantId, async (tx): Promise<Read> => {
+      const img = await tx.exerciseImage.findFirst({
         where: { id, tenantId, exercise: { tenantId } },
-        select: { exerciseId: true, storageKey: true },
-      })
-    );
+        select: { exerciseId: true, storageKey: true, exercise: { select: AUDIENCE_SELECT } },
+      });
+      if (!img) return { kind: "gone" };
+      const deny = await exerciseImageManageErrorInTx(tx, tenantId, viewer, img.exercise);
+      if (deny) return { kind: deny };
+      return { kind: "ok", exerciseId: img.exerciseId, storageKey: img.storageKey };
+    });
   } catch (e) {
     return unexpected(e, "delete.read", EXERCISE_IMAGE_COPY.deleteFailed);
   }
-  if (!row) return fail(EXERCISE_IMAGE_COPY.notFound);
+  if (row.kind === "gone") return fail(EXERCISE_IMAGE_COPY.notFound);
+  if (row.kind !== "ok") return audienceFail(row.kind, EXERCISE_IMAGE_COPY.notFound);
   const { exerciseId } = row;
 
   // DEC-OGU: la miniatura OG va en la misma llamada (si la foto es de antes de DEC o de un cliente viejo, no existe y
@@ -337,14 +390,23 @@ export async function reorderExerciseImages(input: ReorderExerciseImagesInputRaw
   if (!parsed.success) return fail(EXERCISE_IMAGE_COPY.stale);
   const { exerciseId, orderedIds } = parsed.data;
   const tenantId = actor.tenantId;
+  const viewer = await viewerOf(actor);
 
-  type Out = { kind: "ok"; ex: { slug: string; kind: string } } | { kind: "gone" } | { kind: "stale" };
+  type Out =
+    | { kind: "ok"; ex: { slug: string; kind: string } }
+    | { kind: "gone" }
+    | { kind: "stale" }
+    | { kind: "hidden" }
+    | { kind: "notAuthor" };
   let out: Out;
   try {
     out = await runWithRls(tenantId, async (tx): Promise<Out> => {
       await lockExerciseImagesInTx(tx, exerciseId);
       const ex = await ownLiveExerciseInTx(tx, tenantId, exerciseId);
       if (!ex) return { kind: "gone" };
+      // C-EJP5 antes de mirar los ids: a un par que no ve el ejercicio no se le contesta «cambiaron» (sería oráculo).
+      const deny = await exerciseImageManageErrorInTx(tx, tenantId, viewer, ex);
+      if (deny) return { kind: deny };
       const current = await tx.exerciseImage.findMany({
         where: { exerciseId, tenantId },
         select: { id: true, position: true },
@@ -375,6 +437,7 @@ export async function reorderExerciseImages(input: ReorderExerciseImagesInputRaw
   }
   if (out.kind === "gone") return fail(EXERCISE_IMAGE_COPY.notOwn);
   if (out.kind === "stale") return fail(EXERCISE_IMAGE_COPY.stale);
+  if (out.kind !== "ok") return audienceFail(out.kind, EXERCISE_IMAGE_COPY.notOwn);
   revalidateExercise(tenantId, out.ex);
   return { ok: true, data: await listSignedExerciseImages(tenantId, exerciseId, "staff", { keepUnsigned: true }) };
 }
@@ -394,16 +457,24 @@ export async function setExerciseImageCaption(
   }
   const { id, caption } = parsed.data;
   const tenantId = actor.tenantId;
+  const viewer = await viewerOf(actor);
 
   type Row = { id: string; position: number; width: number; height: number; caption: string | null };
-  let out: { row: Row; ex: { slug: string; kind: string } } | null;
+  type Out =
+    | { kind: "ok"; row: Row; ex: { slug: string; kind: string } }
+    | { kind: "gone" }
+    | { kind: "hidden" }
+    | { kind: "notAuthor" };
+  let out: Out;
   try {
-    out = await runWithRls(tenantId, async (tx) => {
+    out = await runWithRls(tenantId, async (tx): Promise<Out> => {
       const img = await tx.exerciseImage.findFirst({
         where: { id, tenantId, exercise: { tenantId, archivedAt: null } },
-        select: { exerciseId: true, caption: true, exercise: { select: { slug: true, kind: true } } },
+        select: { exerciseId: true, caption: true, exercise: { select: { slug: true, kind: true, ...AUDIENCE_SELECT } } },
       });
-      if (!img) return null;
+      if (!img) return { kind: "gone" };
+      const deny = await exerciseImageManageErrorInTx(tx, tenantId, viewer, img.exercise);
+      if (deny) return { kind: deny };
       if (img.caption !== caption) {
         await tx.exerciseImage.updateMany({ where: { id, tenantId }, data: { caption } });
         await auditInTx(tx, {
@@ -419,12 +490,13 @@ export async function setExerciseImageCaption(
         where: { id, tenantId },
         select: { id: true, position: true, width: true, height: true, caption: true },
       });
-      return { row, ex: img.exercise };
+      return { kind: "ok", row, ex: { slug: img.exercise.slug, kind: img.exercise.kind } };
     });
   } catch (e) {
     return unexpected(e, "caption", EXERCISE_IMAGE_COPY.storageFailed);
   }
-  if (!out) return fail(EXERCISE_IMAGE_COPY.notFound);
+  if (out.kind === "gone") return fail(EXERCISE_IMAGE_COPY.notFound);
+  if (out.kind !== "ok") return audienceFail(out.kind, EXERCISE_IMAGE_COPY.notFound);
   revalidateExercise(tenantId, out.ex);
   const url = (await signExerciseImage(tenantId, id, "staff")) ?? "";
   return { ok: true, data: toExerciseImageDTO(out.row, url) };

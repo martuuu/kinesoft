@@ -13,7 +13,9 @@
  */
 import type { Capability } from "@/lib/capabilities";
 import { canEditOwnExercises } from "@/lib/exercises-types";
+import { exerciseManageVerdict, type ExerciseAuthorState, type ExerciseViewer } from "@/lib/exercise-audience";
 import { toARDateKey } from "@/lib/datetime-ar";
+import { isCoOwner, isPrincipalOwner } from "@/lib/roles-core";
 import type { MemberAccess } from "@/lib/saas-plans-types";
 import { modulesFor, type TenantEntitlements, type TenantModule } from "@/lib/tenant-modules";
 import {
@@ -99,10 +101,13 @@ export function archiveScopeFor(kind: ArchiveKind, a: ArchiveAccess): ArchiveSco
       if (!a.modules.has("plantillas")) return null;
       if (c.has("tenant.admin")) return "all";
       return hasOwnAgenda(a) ? "own" : null;
-    // `ownExerciseGateError`: módulo `ejercicios` + `canEditOwnExercises(member)` (OWNER o PRACTITIONER). No mira autor:
-    // archivar uno propio del consultorio lo puede cualquiera de los dos roles. Soporte (sin membresía) nunca.
+    // `ownExerciseGateError`: módulo `ejercicios` + `canEditOwnExercises(member)` (OWNER o PRACTITIONER). Soporte (sin
+    // membresía) nunca. CF6a C-EJP9 (ADR-053, ejercicios por autor): Titular principal o Co-titular ven TODOS (`all`; el
+    // área calcula `canRestore` por fila con `ownExerciseRestoreState`); un Profesional, solo los que creó (`own` =
+    // `createdById = ctx.userId`, por usuario y no por profesional: no exige agenda). Hasta CF6 era `all` para los dos.
     case "ownExercise":
-      return a.modules.has("ejercicios") && canEditOwnExercises(a.member) ? "all" : null;
+      if (!a.modules.has("ejercicios") || !a.member || !canEditOwnExercises(a.member)) return null;
+      return isPrincipalOwner(a.member) || isCoOwner(a.member) ? "all" : "own";
     // `deleteException`: `schedule.configure` todas (C-ARC2 dice `tenant.admin`: vienen juntas en CONFIG_DELEGATED y
     // en SUPPORT_CAPS); si no, las propias (nunca la del consultorio, `practitionerId` NULL).
     case "scheduleException":
@@ -135,6 +140,33 @@ export function canSeeArchives(a: ArchiveAccess): boolean {
 /** «Pacientes» de Archivados es un link (D-ARC-18) a la lista de siempre, que aplica su propio gate. */
 export function archivedPatientsVisible(a: ArchiveAccess): boolean {
   return a.modules.has("pacientes");
+}
+
+// ─── Ejercicios propios con autor (CF6a C-EJP9) ─────────────────────────────────────────────────────────────────────
+
+/** C-EJP9, literal: por qué el Titular o el Co-titular no restaura un ejercicio cuyo autor sigue administrándolo. */
+export function ownExerciseBlockedReason(authorName: string): string {
+  return `Lo restaura quien lo creó (${authorName}).`;
+}
+
+/**
+ * C-EJP9: `canRestore` / `blockedReason` de una fila de «Ejercicios y maniobras» en Archivados, con la MISMA regla que
+ * edita y archiva (`exerciseManageVerdict`, C-EJP3): el autor siempre; Titular o Co-titular solo si el autor ya no lo
+ * administra (sin autor, sin membresía, quitado del equipo o con un rol que no crea). `author` = el estado de
+ * `createdById` en el mapa de `exerciseAuthorStatesInTx` (`undefined` si no está). El restore lo re-chequea en su tx.
+ */
+export function ownExerciseRestoreState(
+  viewer: ExerciseViewer,
+  createdById: string | null,
+  author: ExerciseAuthorState | null | undefined
+): { canRestore: boolean; blockedReason: string | null } {
+  if (exerciseManageVerdict(viewer, { createdById }, author).ok) return { canRestore: true, blockedReason: null };
+  // Para Titular/Co-titular, bloqueado ⇒ el autor administra (está en el mapa con nombre). Si no administra (solo un
+  // viewer sin `seesAll` llega acá así), «Lo restaura quien lo creó» sería falso: el copy genérico.
+  return {
+    canRestore: false,
+    blockedReason: author?.manages && author.name ? ownExerciseBlockedReason(author.name) : ARCHIVE_COPY.forbidden,
+  };
 }
 
 // ─── Cursor (keyset `archivedAt DESC, id DESC`) ─────────────────────────────────────────────────────────────────────

@@ -34,6 +34,7 @@ vi.mock("@/lib/platform-team", () => ({
   platformSendMemberPasswordReset: vi.fn(),
   platformSetMemberClinical: vi.fn(),
   platformSetMemberGrants: vi.fn(),
+  platformRestoreMember: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/components/ui/toast", () => ({
@@ -43,9 +44,11 @@ vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => vi.fn(async
 
 import * as userActions from "@/components/plataforma/users/user-actions";
 import * as teamPanel from "@/components/plataforma/team/team-panel";
+import { archivedRoleLabel, restoreMemberConfirm } from "@/components/plataforma/team/team-logic";
 import type { PlatformUserDetail } from "@/lib/platform-health-logic";
 import type { PlatformAccountArchive } from "@/lib/platform-users-read";
-import type { PlatformTeamMemberRow } from "@/lib/invitations-types";
+import type { PlatformTeamArchivedRow, PlatformTeamMemberRow, PlatformTenantTeam } from "@/lib/invitations-types";
+import { PLATFORM_RESTORE_MEMBER_USER_DISABLED_MESSAGE } from "@/lib/invitations-types";
 
 // Acceso laxo: los exports nuevos no existen antes del cambio (it.fails) y tsc tiene que cerrar igual.
 const UA = userActions as unknown as Record<string, unknown>;
@@ -201,7 +204,8 @@ describe("[ARC-U-PLAT] equipo desde Plataforma: Quitar → Archivar", () => {
     const c = confirmOf("Sole");
     expect(c.title).toBe("¿Archivar a Sole?");
     expect(c.confirmLabel).toBe("Archivar");
-    expect(c.message).toContain("Se mueve a Archivados del consultorio. Vuelve si lo restauran ahí o si lo invitás de nuevo.");
+    // CF6a RM-U (C-RM5): desde CF6 Plataforma también restaura (card «Archivados» de este panel).
+    expect(c.message).toContain("Se mueve a Archivados del consultorio. Vuelve si lo restauran ahí o desde acá.");
     expect(c.message).not.toMatch(/quitar|borrar|eliminar/i);
   });
 });
@@ -215,5 +219,135 @@ describe("[ARC-U-PLAT] ejercicios globales sin borrado definitivo (D-ARC-19)", (
       expect(s).toContain("restoreGlobalExercise");
     }
     expect(src("components/plataforma/exercise-drawer.tsx")).not.toMatch(/\bborrar\b/i);
+  });
+});
+
+/**
+ * [CF6-RM-U] CF6a W2 · card «Archivados» del equipo en Plataforma (C-RM5): debajo de «Invitaciones», solo si hay filas;
+ * nombre, rol, email y «Archivado el … por …» en hora AR; «Restaurar» por `usePlatformSave` con `useConfirm` antes, o el
+ * motivo visible (cuenta deshabilitada, cupo lleno) en lugar del botón. Render real del panel con props.
+ */
+describe("[CF6-RM-U] equipo desde Plataforma: card «Archivados» y «Restaurar»", () => {
+  const PanelOf = teamPanel.PlatformTeamPanel;
+  const archivedRow = (over: Partial<PlatformTeamArchivedRow> = {}): PlatformTeamArchivedRow => ({
+    membershipId: "ma1",
+    userId: "ua1",
+    fullName: "Carla Kine",
+    email: "carla@movare.test",
+    role: "PRACTITIONER",
+    clinical: true,
+    // 02:30 UTC del 11 = 23:30 del 10 en AR: la fecha tiene que salir del 10.
+    archivedAt: new Date("2026-11-11T02:30:00.000Z"),
+    archivedByName: "Súper Admin",
+    canRestore: true,
+    blockedReason: null,
+    pendingInvitation: false,
+    ...over,
+  });
+  const teamOf = (over: Partial<PlatformTenantTeam> = {}): PlatformTenantTeam => ({
+    tenantId: "t1",
+    members: [owner, secretaria],
+    invitations: [
+      {
+        id: "i1",
+        email: "nuevo@movare.test",
+        firstName: "Nico",
+        lastName: "Nuevo",
+        role: "PRACTITIONER",
+        status: "pending",
+        invitedAt: at,
+        expiresAt: new Date("2026-12-08T15:00:00Z"),
+        lastSentAt: at,
+        sendCount: 1,
+        lastEmailStatus: "sent",
+      },
+    ],
+    seats: {
+      total: { used: 3, limit: 10, remaining: 7, full: false },
+      professional: { used: 2, limit: null, remaining: null, full: false },
+      staff: { used: 1, limit: null, remaining: null, full: false },
+    },
+    archived: [],
+    ...over,
+  });
+  const archivedItemOf = (html: string, membershipId: string): string => {
+    const start = html.indexOf(`data-archived-member="${membershipId}"`);
+    expect(start).toBeGreaterThan(-1);
+    return html.slice(start, html.indexOf("</li>", start));
+  };
+
+  it("[CF6-RM-U1] card «Archivados» debajo de «Invitaciones» con nombre, rol, email y «Archivado el … por …» (AR); sin filas no hay card", () => {
+    const html = renderToStaticMarkup(
+      <PanelOf team={teamOf({ archived: [archivedRow(), archivedRow({ membershipId: "ma2", fullName: null, role: "ASSISTANT", clinical: false, email: "x@movare.test", archivedByName: null })] })} vertical="KINESIOLOGY" />
+    );
+    const inv = html.indexOf("Invitaciones sin aceptar");
+    const card = html.indexOf("data-archived-card");
+    expect(inv).toBeGreaterThan(-1);
+    expect(card).toBeGreaterThan(inv);
+    expect(html.slice(card)).toContain(">Archivados<");
+    const row = archivedItemOf(html, "ma1");
+    expect(row).toContain("Carla Kine");
+    expect(row).toContain(`>${archivedRoleLabel(archivedRow(), "KINESIOLOGY")}<`);
+    expect(row).toContain(">Profesional<");
+    expect(row).toContain("carla@movare.test");
+    expect(row).toContain("Archivado el 10/11/2026 por Súper Admin");
+    // Sin «por»: la línea no inventa un nombre ni deja «por» colgando.
+    const anon = archivedItemOf(html, "ma2");
+    expect(anon).toContain("Archivado el 10/11/2026<");
+    expect(anon).not.toContain(" por ");
+    // La archivada no se mezcla con Miembros.
+    expect(html).not.toContain('data-member="ma1"');
+
+    for (const archived of [[], undefined]) {
+      const none = renderToStaticMarkup(<PanelOf team={teamOf({ archived })} vertical="KINESIOLOGY" />);
+      expect(none).not.toContain("data-archived-card");
+      expect(none).not.toContain("data-archived-member");
+    }
+  });
+
+  it("[CF6-RM-U2] si no se puede: el motivo VISIBLE en lugar del botón (cuenta deshabilitada, cupo lleno)", () => {
+    const seats = "El plan del consultorio tiene 10 lugares y están todos ocupados. Cambiá el plan o el cupo a medida.";
+    const html = renderToStaticMarkup(
+      <PanelOf
+        team={teamOf({
+          archived: [
+            archivedRow(),
+            archivedRow({ membershipId: "mb1", canRestore: false, blockedReason: PLATFORM_RESTORE_MEMBER_USER_DISABLED_MESSAGE }),
+            archivedRow({ membershipId: "mb2", canRestore: false, blockedReason: seats }),
+          ],
+        })}
+        vertical="KINESIOLOGY"
+      />
+    );
+    expect(archivedItemOf(html, "ma1")).toMatch(/<button type="button"(?![^>]*disabled="")[^>]*>Restaurar<\/button>/);
+    const disabled = archivedItemOf(html, "mb1");
+    expect(disabled).toContain(PLATFORM_RESTORE_MEMBER_USER_DISABLED_MESSAGE);
+    expect(disabled).not.toContain("Restaurar</button>");
+    const full = archivedItemOf(html, "mb2");
+    expect(full).toContain(seats);
+    expect(full).not.toContain("Restaurar</button>");
+  });
+
+  it("[CF6-RM-U3] confirmación literal de C-RM5, con el rol con el que vuelve, y antes de correr la action", () => {
+    const c = restoreMemberConfirm("Carla Kine", archivedRoleLabel(archivedRow(), "KINESIOLOGY"));
+    expect(c.title).toBe("¿Restaurar a Carla Kine?");
+    expect(`${c.title} ${c.message}`).toBe(
+      `¿Restaurar a Carla Kine? Vuelve a entrar al consultorio como ${archivedRoleLabel(archivedRow(), "KINESIOLOGY")}, sin permisos delegados. Si tenía una invitación pendiente, se anula.`
+    );
+    expect(c.confirmLabel).toBe("Restaurar");
+    const s = src("components/plataforma/team/team-panel.tsx");
+    const fn = s.slice(s.indexOf("export function ArchivedMemberItem"));
+    expect(fn.indexOf("await confirm(restoreMemberConfirm(who, role))")).toBeGreaterThan(-1);
+    expect(fn.indexOf("await confirm(")).toBeLessThan(fn.indexOf("save.run("));
+  });
+
+  it("[CF6-RM-U4] «Restaurar» corre `platformRestoreMember` por `usePlatformSave` con el CAS de la fila", () => {
+    const s = src("components/plataforma/team/team-panel.tsx");
+    const fn = s.slice(s.indexOf("export function ArchivedMemberItem"));
+    expect(fn).toContain("const save = usePlatformSave()");
+    expect(fn).toMatch(/save\.run\(\(\) => platformRestoreMember\(restoreMemberInput\(tenantId, row\)\)/);
+    expect(fn).toContain('"Restaurando…"');
+    // Nunca la action pelada (sin re-verificación de Plataforma ni «Guardando…»).
+    expect(fn).not.toMatch(/await platformRestoreMember\(/);
   });
 });

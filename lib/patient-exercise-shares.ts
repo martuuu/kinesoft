@@ -51,6 +51,8 @@ import { auditInTx } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { readOnlyFailure } from "@/lib/read-only-result";
 import { gatingForActor, assignableExerciseWhere } from "@/lib/plan-gating";
+import { privateExerciseBlockersInTx } from "@/lib/exercise-audience-internal";
+import { EXERCISE_AUDIENCE_COPY } from "@/lib/exercise-audience";
 import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
 import { clinicalVisible, exerciseShareVisibleWhere, isCustodianOf } from "@/lib/clinical-visibility-logic";
 import { modulesFor, moduleDeniedCopy } from "@/lib/tenant-modules";
@@ -382,7 +384,8 @@ export async function revokeExerciseShare(
  * `listPatientExerciseShares({ includeRevoked: true })` en «Compartidos antes»).
  *
  * Mismo gate que `shareExercise` (`full` + módulo `ejercicios`, D-PP-19; ficha viva; ejercicio compartible HOY según el
- * catálogo visible: archivado o fuera del plan → `notShareable`). Además la prescripción vieja es clínica (D-HCR-6): solo
+ * catálogo visible: archivado o fuera del plan → `notShareable`; desde CF6a, «Solo yo» de otro → `privateOf(autor)` o
+ * `privateOrphan`, C-EJP7). Además la prescripción vieja es clínica (D-HCR-6): solo
  * se copia la que el resolver deja ver; otra → «no lo encontramos» (no se confirma que existe). No exige ser el autor:
  * la copia es un compartido NUEVO de quien la hace (queda como autor), igual que si lo compartiera a mano.
  * Si ya hay uno vivo de ese ejercicio, el único `PatientExerciseShare_live_key` lo rechaza (`alreadyShared`), sin
@@ -423,7 +426,24 @@ export async function reshareExercise(input: RevokeExerciseShareInputRaw): Promi
           where: { AND: [{ id: old.exerciseId, kind: "EXERCISE" }, assignableExerciseWhere(gate)] },
           select: { id: true },
         });
-        if (!exercise) return fail(EXERCISE_SHARE_COPY.notShareable);
+        if (!exercise) {
+          // CF6a (C-EJP7, ADR-053): si no se encontró porque el autor lo pasó a «Solo yo», se dice de quién es, para que
+          // se lo pidan. Acá SÍ se puede nombrar (D-CF6-A14): quien vuelve a compartir ya ve este compartido por relación
+          // (C-EJP10), así que el ejercicio no es un id suelto y no hay oráculo. +1 sentencia solo en este rechazo (0 si
+          // el viewer ve todo); nunca trae contenido del ejercicio. `addSessionExercise`, `substituteSessionExercise` y
+          // `shareExercise` reciben un id suelto: conservan su copy genérico.
+          const blocker = (await privateExerciseBlockersInTx(tx, tenantId, gate.viewer, [old.exerciseId])).get(
+            old.exerciseId
+          );
+          if (blocker) {
+            return fail(
+              blocker.authorManages && blocker.authorName
+                ? EXERCISE_AUDIENCE_COPY.privateOf(blocker.authorName)
+                : EXERCISE_AUDIENCE_COPY.privateOrphan
+            );
+          }
+          return fail(EXERCISE_SHARE_COPY.notShareable);
+        }
 
         const created = await tx.patientExerciseShare.create({
           data: reshareCopyData(old, actor.userId),

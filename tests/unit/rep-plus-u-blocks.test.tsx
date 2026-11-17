@@ -80,6 +80,7 @@ const feeMoney = (over: Partial<ReportFeeMoney> = {}): ReportFeeMoney => ({
   collectedOnline: { count: 1, cents: 8_000_00 },
   collectedDeposit: { count: 1, cents: 4_000_00 },
   waived: { count: 1, cents: 10_000_00 },
+  byPractitioner: [],
   ...over,
 });
 

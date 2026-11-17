@@ -116,10 +116,10 @@ describe.skipIf(!RUN)("[EJ-IMG] imágenes 4:5 de ejercicios propios", () => {
   const act = () => import("@/lib/exercise-images");
   const internal = () => import("@/lib/exercise-images-internal");
 
-  async function newExercise(tenantId: string | null): Promise<string> {
+  async function newExercise(tenantId: string | null, createdById: string | null = null): Promise<string> {
     const s = uniqueSuffix();
     const ex = await db.exercise.create({
-      data: { slug: `ej-img-${s}`, name: `Ejercicio EJ-IMG ${s}`, kind: "EXERCISE", tenantId },
+      data: { slug: `ej-img-${s}`, name: `Ejercicio EJ-IMG ${s}`, kind: "EXERCISE", tenantId, createdById },
       select: { id: true },
     });
     if (tenantId === null) created.push(ex.id);
@@ -369,7 +369,7 @@ describe.skipIf(!RUN)("[EJ-IMG] imágenes 4:5 de ejercicios propios", () => {
   });
 
   it("[EJ-IMG6] borrar con Storage caído deja fila y objeto; con Storage bien borra los dos y compacta", async () => {
-    const ex = await newExercise(A.tenantId);
+    const ex = await newExercise(A.tenantId, pro.userId);
     const [i0, i1, i2] = await seed(A, ex, 3);
     asUser(pro.userId);
     const { deleteExerciseImage } = await act();
@@ -441,12 +441,16 @@ describe.skipIf(!RUN)("[EJ-IMG] imágenes 4:5 de ejercicios propios", () => {
     expect(storageFake.calls).toEqual([]);
     expect(await rows(ex)).toHaveLength(1);
 
-    for (const u of [pro.userId, coOwner.userId]) {
+    // CF6a (C-EJP5): cada uno sobre lo que administra. El profesional, sobre el suyo; el co-titular, sobre uno sin autor
+    // (lo administran el Titular y el Co-titular). Un profesional sobre un ejercicio sin autor ya no puede ([CF6-EJP-IMG4]).
+    const exPro = await newExercise(A.tenantId, pro.userId);
+    for (const [u, e] of [[pro.userId, exPro], [coOwner.userId, ex]] as const) {
       asUser(u);
-      const r = await addExerciseImage(form(ex, jpeg(1080, 1350)));
+      const r = await addExerciseImage(form(e, jpeg(1080, 1350)));
       expect(r.ok).toBe(true);
     }
-    expect(await rows(ex)).toHaveLength(3);
+    expect(await rows(ex)).toHaveLength(2);
+    expect(await rows(exPro)).toHaveLength(1);
   });
 
   it("[EJ-IMG8] ejercicio global, de otro consultorio o sin el módulo `ejercicios` → rechazo sin subir", async () => {
@@ -492,7 +496,7 @@ describe.skipIf(!RUN)("[EJ-IMG] imágenes 4:5 de ejercicios propios", () => {
   });
 
   it("[EJ-IMG10] firma por id: TTL por superficie, otro consultorio → null, lista en orden; epígrafe", async () => {
-    const ex = await newExercise(A.tenantId);
+    const ex = await newExercise(A.tenantId, pro.userId);
     const [a, b] = await seed(A, ex, 2);
     const [foreign] = await seed(B, await newExercise(B.tenantId), 1);
     const { signExerciseImage, listSignedExerciseImages } = await internal();
@@ -549,7 +553,7 @@ describe.skipIf(!RUN)("[EJ-IMG] imágenes 4:5 de ejercicios propios", () => {
   // ─── DEC-OGU: miniatura OG ─────────────────────────────────────────────────────────────────────────────────────
 
   it("[DEC-OGU4] con `og` válido se guardan foto y miniatura (sin EXIF) en la clave derivada; sin `og`, como antes", async () => {
-    const ex = await newExercise(A.tenantId);
+    const ex = await newExercise(A.tenantId, pro.userId);
     asUser(pro.userId);
     const { addExerciseImage } = await act();
     const r = await addExerciseImage(formWithOg(ex, jpegWithExif(1200, 630)));
@@ -661,7 +665,7 @@ describe.skipIf(!RUN)("[EJ-IMG] imágenes 4:5 de ejercicios propios", () => {
   });
 
   it("[DEC-OGU7] borrar la foto borra también su miniatura; con Storage caído quedan las dos", async () => {
-    const ex = await newExercise(A.tenantId);
+    const ex = await newExercise(A.tenantId, pro.userId);
     asUser(pro.userId);
     const { addExerciseImage, deleteExerciseImage } = await act();
     const r = await addExerciseImage(formWithOg(ex, jpeg(1200, 630)));

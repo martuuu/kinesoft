@@ -36,6 +36,8 @@ import {
   ownerClient,
   createEphemeralTenant,
   addPatient,
+  addPractitioner,
+  addStaff,
   uniqueSuffix,
   type EphemeralTenant,
 } from "@/tests/helpers/tenant-factory";
@@ -403,5 +405,193 @@ describe.skipIf(!RUN)("EV-G · catálogo y ejercicios por módulos", () => {
     expect((await globalSearch("")).map((h) => h.id)).not.toContain("nav:diagnostico");
     expect((await globalSearch("Diagn")).some((h) => h.id === "nav:diagnostico")).toBe(false);
     expect((await globalSearch("")).map((h) => h.id)).toContain("nav:biblioteca");
+  });
+});
+
+/**
+ * CF6a · EJP-EXP (W2) · entitlements POR VIEWER (ADR-053; `wip-20/cf6-design-a.md` §A.4). Contrato literal:
+ *   - C-EJP2 · visibilidad. `own(viewer)` es `{ tenantId }` si `seesAll`; con usuario es `{ tenantId, OR: [{ audience:
+ *     "TENANT" }, { createdById: userId }] }`; sin usuario es `{ tenantId, audience: "TENANT" }`. `visibility`: `none` da
+ *     `{ id: { in: [] } }`; `own` da `own(viewer)`; `full` da `{ OR: [own(viewer), { tenantId: null }] }`.
+ *     `assignableExerciseWhere` no cambia.
+ *
+ * La matriz de arriba (EV-G / PL-1) es por PLAN; esta es por PERSONA dentro del mismo plan, en los dos alcances con
+ * catálogo (`full` = Consultorio, `own` = Individual): Titular y Co-titular ven todo; un Profesional ve los «Todo el
+ * consultorio» y los suyos; sin usuario que crea (ADMIN, Secretaria: `exerciseViewerOf` da `userId: null`, EJP-K-D1)
+ * solo los «Todo el consultorio». Se afirma el fragmento de `gatingForActor()` y el efecto en los lectores reales
+ * (lista, detalle por slug, ⌘K) y en dos escrituras que validan por `gate.visibility` / `assignableExerciseWhere`
+ * (favorito y ejercicio de sesión: rechazo SIN fila). Con el owner BYPASSRLS (`:owner`) el fragmento es la única barrera.
+ */
+describe.skipIf(!RUN)("[CF6-EJP-ENT] catálogo por viewer dentro del consultorio (C-EJP2)", () => {
+  let db: PrismaClient;
+  let KC: EphemeralTenant; // Kine Consultorio: catálogo `full`
+  let KI: EphemeralTenant; // Kine Individual: catálogo `own`
+  let term: string;
+  let gl: { id: string; slug: string }; // global del catálogo (solo lo ve `full`)
+  type Fx = {
+    p1: string;
+    p1Practitioner: string;
+    p2: string;
+    ten: { id: string; slug: string }; // «Todo el consultorio», autor P1
+    privP1: { id: string; slug: string };
+    privP2: { id: string; slug: string };
+    privOwner: { id: string; slug: string };
+  };
+  const fx: Record<string, Fx> = {};
+  let coKC: string;
+  let adminKC: string;
+  let secKC: string;
+
+  async function mkEx(tenantId: string | null, audience: "AUTHOR" | "TENANT", createdById: string | null, tag: string) {
+    return db.exercise.create({
+      data: {
+        tenantId,
+        slug: `ent-${tag}-${uniqueSuffix()}`.toLowerCase(),
+        name: `Ent ${tag} ${term}`,
+        audience,
+        createdById,
+      },
+      select: { id: true, slug: true },
+    });
+  }
+
+  async function seedTenant(t: EphemeralTenant): Promise<Fx> {
+    const p1x = await addPractitioner(db, t);
+    const p1 = p1x.userId;
+    const p2 = (await addPractitioner(db, t)).userId;
+    return {
+      p1,
+      p1Practitioner: p1x.practitionerId,
+      p2,
+      ten: await mkEx(t.tenantId, "TENANT", p1, "ten"),
+      privP1: await mkEx(t.tenantId, "AUTHOR", p1, "priv-p1"),
+      privP2: await mkEx(t.tenantId, "AUTHOR", p2, "priv-p2"),
+      privOwner: await mkEx(t.tenantId, "AUTHOR", t.userId, "priv-owner"),
+    };
+  }
+
+  const listIds = async () => new Set((await listExercises({ kind: "all", q: term })).map((e) => e.id));
+  const searchIds = async () =>
+    new Set(
+      (await globalSearch(term)).filter((h) => h.category === "exercise").map((h) => h.id.replace(/^exercise:/, ""))
+    );
+
+  beforeAll(async () => {
+    db = ownerClient();
+    term = `ent${uniqueSuffix().replace(/[^a-z0-9]/g, "")}`;
+    KC = await createEphemeralTenant(db, { vertical: "KINESIOLOGY", saasPlan: "CONSULTORIO" });
+    KI = await createEphemeralTenant(db, { vertical: "KINESIOLOGY", saasPlan: "INDIVIDUAL" });
+    gl = await mkEx(null, "TENANT", null, "global");
+    fx[KC.tenantId] = await seedTenant(KC);
+    fx[KI.tenantId] = await seedTenant(KI);
+    coKC = (await addPractitioner(db, KC)).userId;
+    await db.membership.update({
+      where: { userId_tenantId: { userId: coKC, tenantId: KC.tenantId } },
+      data: { grantCoOwner: true },
+    });
+    adminKC = (await addStaff(db, KC, "ADMIN")).userId;
+    secKC = (await addStaff(db, KC, "ASSISTANT")).userId;
+  }, 60_000);
+
+  afterAll(async () => {
+    asAnonymous();
+    await KC?.cleanup();
+    await KI?.cleanup();
+    if (gl) await db.exercise.delete({ where: { id: gl.id } }).catch(() => {});
+    await db?.$disconnect();
+  });
+
+  it("[CF6-EJP-ENT1] Titular y Co-titular ven todos los propios (también los «Solo yo» ajenos) + el global en Consultorio", async () => {
+    const f = fx[KC.tenantId];
+    const all = [f.ten.id, f.privP1.id, f.privP2.id, f.privOwner.id];
+    for (const u of [KC.userId, coKC]) {
+      asUser(u);
+      const gate = await gatingForActor();
+      expect(gate.viewerKey, u).toBe("all");
+      expect(gate.visibility).toEqual({ OR: [{ tenantId: KC.tenantId }, { tenantId: null }] });
+      expect(await listIds()).toEqual(new Set([...all, gl.id]));
+      expect(await searchIds()).toEqual(new Set([...all, gl.id]));
+      expect((await getExercise(f.privP2.slug))?.id).toBe(f.privP2.id);
+    }
+
+    // Individual (`own`): todos los propios, ningún global.
+    const fi = fx[KI.tenantId];
+    asUser(KI.userId);
+    const gate = await gatingForActor();
+    expect(gate.viewerKey).toBe("all");
+    expect(gate.visibility).toEqual({ tenantId: KI.tenantId });
+    expect(await listIds()).toEqual(new Set([fi.ten.id, fi.privP1.id, fi.privP2.id, fi.privOwner.id]));
+    expect(await getExercise(gl.slug)).toBeNull();
+  });
+
+  it("[CF6-EJP-ENT2] un Profesional ve los «Todo el consultorio» + los suyos (ni los del colega ni los del Titular)", async () => {
+    const f = fx[KC.tenantId];
+    asUser(f.p1);
+    const gate = await gatingForActor();
+    expect(gate.viewerKey).toBe(`u:${f.p1}`);
+    expect(gate.visibility).toEqual({
+      OR: [{ tenantId: KC.tenantId, OR: [{ audience: "TENANT" }, { createdById: f.p1 }] }, { tenantId: null }],
+    });
+    expect(await listIds()).toEqual(new Set([f.ten.id, f.privP1.id, gl.id]));
+    expect(await searchIds()).toEqual(new Set([f.ten.id, f.privP1.id, gl.id]));
+    expect((await getExercise(f.privP1.slug))?.id).toBe(f.privP1.id);
+    expect(await getExercise(f.privP2.slug)).toBeNull();
+    expect(await getExercise(f.privOwner.slug)).toBeNull();
+
+    // Escrituras que validan por visibilidad: el «Solo yo» ajeno no se marca favorito ni se asigna (sin fila).
+    for (const id of [f.privP2.id, f.privOwner.id]) {
+      expect((await toggleFavourite(id)).ok).toBe(false);
+    }
+    expect(await db.favorite.count({ where: { userId: f.p1 } })).toBe(0);
+    // Paciente y plan de P1 (responsable y profesional de la sesión): el único motivo de rechazo posible es el ejercicio.
+    const pat = await addPatient(db, KC, { assignedPractitionerId: f.p1Practitioner });
+    const program = await db.treatmentProgram.create({
+      data: {
+        tenantId: KC.tenantId,
+        patientId: pat,
+        practitionerId: f.p1Practitioner,
+        title: `Plan ${uniqueSuffix()}`,
+        totalSessions: 1,
+        frequency: 1,
+        startDate: new Date(Date.now() + 30 * 86_400_000),
+        status: "ACTIVE",
+      },
+    });
+    const session = await db.session.create({
+      data: {
+        programId: program.id,
+        practitionerId: f.p1Practitioner,
+        index: 1,
+        scheduledFor: new Date(Date.now() + 30 * 86_400_000),
+      },
+    });
+    expect((await addSessionExercise({ sessionId: session.id, exerciseId: f.privOwner.id })).ok).toBe(false);
+    expect(await db.sessionExercise.count({ where: { sessionId: session.id } })).toBe(0);
+    // Control (anti falso verde): el suyo sí se asigna.
+    expect((await addSessionExercise({ sessionId: session.id, exerciseId: f.privP1.id })).ok).toBe(true);
+    expect(await db.sessionExercise.count({ where: { sessionId: session.id } })).toBe(1);
+
+    // Individual (`own`): lo mismo, sin globales.
+    const fi = fx[KI.tenantId];
+    asUser(fi.p2);
+    const gi = await gatingForActor();
+    expect(gi.viewerKey).toBe(`u:${fi.p2}`);
+    expect(gi.visibility).toEqual({ tenantId: KI.tenantId, OR: [{ audience: "TENANT" }, { createdById: fi.p2 }] });
+    expect(await listIds()).toEqual(new Set([fi.ten.id, fi.privP2.id]));
+    expect(await getExercise(fi.privP1.slug)).toBeNull();
+  });
+
+  it("[CF6-EJP-ENT3] sin usuario que crea (ADMIN, Secretaria) solo los «Todo el consultorio» (+ global)", async () => {
+    const f = fx[KC.tenantId];
+    for (const u of [adminKC, secKC]) {
+      asUser(u);
+      const gate = await gatingForActor();
+      expect(gate.viewerKey, u).toBe("anon");
+      expect(gate.viewer.userId).toBeNull();
+      expect(gate.visibility).toEqual({ OR: [{ tenantId: KC.tenantId, audience: "TENANT" }, { tenantId: null }] });
+      expect(await listIds()).toEqual(new Set([f.ten.id, gl.id]));
+      for (const priv of [f.privP1, f.privP2, f.privOwner]) expect(await getExercise(priv.slug)).toBeNull();
+      expect((await getExercise(f.ten.slug))?.id).toBe(f.ten.id);
+    }
   });
 });

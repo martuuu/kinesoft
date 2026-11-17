@@ -196,6 +196,13 @@ export type ReportMoneyPractitionerRow = {
   receivedCents: number;
   netCents: number;
   count: number;
+  /**
+   * CF6a · RC-S (C-RC1, default B20): la columna «Cargos cobrados» de la tabla = lo cobrado de SUS cargos por ausencia en
+   * el período, a mano + Mercado Pago (`feeCollectedCents` de su fila de `fees.byPractitioner`; lo cubierto por la seña
+   * no es plata nueva y queda solo en el Excel). Es un DESGLOSE de `bySource` (ya está adentro de `grossCents`): no se
+   * suma. El loader lo carga siempre (0 sin cargos); requerido desde INT-W2 (en W2 fue opcional por los fixtures).
+   */
+  feesCollectedCents: number;
 };
 
 export type ReportMoneyBlock = {
@@ -399,16 +406,31 @@ export const REPORT_FEE_EVENT_LABELS: Record<ReportFeeEvent, string> = {
 
 export type ReportFeeMoneyEntry = { count: number; cents: number };
 
+/** Las cinco cifras de los cargos del período (conteo y centavos cada una). */
+export const REPORT_FEE_MONEY_KEYS = ["generated", "collectedManual", "collectedOnline", "collectedDeposit", "waived"] as const;
+export type ReportFeeMoneyKey = (typeof REPORT_FEE_MONEY_KEYS)[number];
+export type ReportFeeMoneyEntries = Record<ReportFeeMoneyKey, ReportFeeMoneyEntry>;
+
+/**
+ * CF6a · RC-S (C-RC1): una fila del desglose de (a) por profesional. Fila = `BookingFee.practitionerId` (la instantánea
+ * del cargo, C-AUS5); lo cobrado por Mercado Pago va a la fila de Caja del cobro (`onlineChargeRowSql`).
+ */
+export type ReportFeeMoneyPractitionerRow = ReportFeeMoneyEntries & {
+  practitionerId: string;
+  practitionerName: string;
+};
+
 /**
  * (a) Cargos del período en plata. `collectedManual` y `collectedOnline` son plata nueva (ya adentro de las líneas de
  * Caja); `collectedDeposit` es lo que se descontó de lo pagado de antemano (0 plata nueva, C-AUS5).
+ *
+ * CF6a · RC-S (C-RC1): las cinco cifras de arriba son Σ `byPractitioner` POR CONSTRUCCIÓN (`feeMoneyFromJson` /
+ * `projectFeeMoney` las suman de las filas; nunca vienen de otra suma). `byPractitioner` ya viene proyectado al alcance
+ * (C-RC3: el Profesional, solo su fila; con `?pro`, esa fila). El loader lo trae siempre; requerido desde INT-W2 (en W2
+ * fue opcional por los fixtures de los render tests de REP-U/REP+U).
  */
-export type ReportFeeMoney = {
-  generated: ReportFeeMoneyEntry;
-  collectedManual: ReportFeeMoneyEntry;
-  collectedOnline: ReportFeeMoneyEntry;
-  collectedDeposit: ReportFeeMoneyEntry;
-  waived: ReportFeeMoneyEntry;
+export type ReportFeeMoney = ReportFeeMoneyEntries & {
+  byPractitioner: ReportFeeMoneyPractitionerRow[];
 };
 export const REPORT_FEE_COLLECTED_LABELS = {
   collectedManual: "A mano",

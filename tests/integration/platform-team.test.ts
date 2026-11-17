@@ -24,7 +24,10 @@ import {
   platformTransferOwnership,
 } from "@/lib/platform-team";
 import { getTenantTeamForPlatform } from "@/lib/platform-team-read";
+import { getExercise, updateOwnExercise } from "@/lib/exercises";
+import { EXERCISE_AUDIENCE_COPY } from "@/lib/exercise-audience";
 import { ForbiddenError } from "@/lib/session";
+import { ARCHIVE_COPY } from "@/lib/archive-copy";
 import { __setEmailTransportForTests, type SendEmailInput, type SendEmailResult } from "@/lib/email";
 import { __setAuthAdminForTests } from "@/lib/identity/auth-admin";
 import { __rateLimitInternals } from "@/lib/rate-limit";
@@ -411,8 +414,8 @@ describe.skipIf(!RUN)("[BO2-B] equipo de un consultorio desde /plataforma", () =
    * `team.manage`, A23 sin delegaciones ni «Co-titular»). Hasta CF6 el superadmin archivaba («Quitar») pero no podía
    * restaurar: la persona volvía solo si el consultorio la restauraba en Configuración o si se la reinvitaba. Corre
    * contra su propio consultorio `R` (los cupos se tocan con Libre + `maxUsersOverride` y no se mezclan con las
-   * invitaciones que dejan los casos de arriba en `T`). [CF6-RM-S9] (autor de ejercicios recupera `canEdit`) lo corre el
-   * integrador de W2.
+   * invitaciones que dejan los casos de arriba en `T`). [CF6-RM-S9] (autor de ejercicios recupera `canEdit`) lo escribió
+   * el integrador de W2, con el código de EJP (C-EJP3/C-EJP5) ya en el árbol.
    */
   describe("[CF6-RM-S] restaurar un miembro archivado desde /plataforma", () => {
     let R: EphemeralTenant;
@@ -671,6 +674,116 @@ describe.skipIf(!RUN)("[BO2-B] equipo de un consultorio desde /plataforma", () =
       });
       const team = await getTenantTeamForPlatform(R.tenantId);
       expect(team!.members.find((m) => m.membershipId === a.membershipId)).toMatchObject({ hasAgenda: true, grantCoOwner: false });
+    });
+
+    /**
+     * [CF6-RM-U5] W1-REV-5 (RM-S-H4): un choque de la base adentro de la tx de restaurar (23514 de una CHECK de M34, o un
+     * 23505/P2002) sale con el MISMO copy que `restoreArchivedFor` del lado del consultorio (`mapRestoreConflict(e,
+     * "membership")`), no como un 500; cualquier otro error se re-tira (no se disfraza de choque). El choque se provoca
+     * de verdad: un trigger BEFORE UPDATE sobre la fila de ESTA prueba (WHEN NEW.id = …, así no toca a otras suites que
+     * corren en paralelo) levanta el SQLSTATE real; la tx hace rollback y la fila queda archivada. Molde: imp-commit.
+     */
+    it("[CF6-RM-U5] un choque de la base al restaurar sale con el copy de Archivados (23514 / 23505); otro error se re-tira", async () => {
+      const a = await archived("ASSISTANT");
+      const fn = `rmu5_${uniqueSuffix().replace(/[^a-z0-9]/gi, "").toLowerCase()}`.slice(0, 40);
+      const probe = async (body: string, run: () => Promise<void>) => {
+        await db.$executeRawUnsafe(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${body} END $$`);
+        await db.$executeRawUnsafe(
+          `CREATE TRIGGER ${fn} BEFORE UPDATE ON "Membership" FOR EACH ROW WHEN (NEW."id" = '${a.membershipId}') EXECUTE FUNCTION ${fn}()`
+        );
+        try {
+          await run();
+        } finally {
+          await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${fn} ON "Membership"`);
+          await db.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${fn}()`);
+        }
+      };
+      const before = await memberOf(a.userId);
+
+      await probe(
+        `RAISE EXCEPTION 'new row for relation "Membership" violates check constraint "Membership_archived_check"' USING ERRCODE = 'check_violation';`,
+        async () => {
+          expect(await restore(a)).toEqual({ ok: false, error: ARCHIVE_COPY.membershipRestoreFirst });
+        }
+      );
+      expect(await memberOf(a.userId)).toEqual(before);
+
+      await probe(`RAISE EXCEPTION 'duplicate key value violates unique constraint' USING ERRCODE = 'unique_violation';`, async () => {
+        expect(await restore(a)).toEqual({ ok: false, error: ARCHIVE_COPY.conflictGeneric });
+      });
+      expect(await memberOf(a.userId)).toEqual(before);
+
+      await probe(`RAISE EXCEPTION 'rmu5 boom';`, async () => {
+        await expect(restore(a)).rejects.toThrow(/rmu5 boom/);
+      });
+      expect(await memberOf(a.userId)).toEqual(before);
+
+      // Sin el trigger, la misma fila se restaura (la tx de arriba no dejó nada a medias).
+      expect(await restore(a)).toEqual({ ok: true, data: undefined });
+    });
+
+    /**
+     * [CF6-RM-S9] §A.8 (C-EJP3 + C-RM2): la autoría no se reasigna nunca (`createdById` intacto), así que un autor
+     * archivado y restaurado desde Plataforma vuelve a administrar lo suyo SIN que nadie toque el ejercicio: `manages`
+     * vuelve a true por la membresía. Mientras estuvo afuera lo administraba el Titular («del consultorio», D-CF6-A12);
+     * al volver, el Titular queda otra vez en solo lectura sobre lo de esa persona (`notAuthor`). Símbolos reales de
+     * `lib/exercises.ts` (`getExercise` / `updateOwnExercise`) con el `getActor()` real; fixtures por el owner.
+     */
+    it("[CF6-RM-S9] un autor de ejercicios restaurado desde Plataforma recupera `canEdit` sobre lo suyo; el Titular vuelve a solo lectura", async () => {
+      const a = await archived();
+      const mk = (audience: "TENANT" | "AUTHOR") =>
+        db.exercise.create({
+          data: {
+            slug: `rm-s9-${uniqueSuffix()}`,
+            name: `RM-S9 ${audience} ${uniqueSuffix()}`,
+            tenantId: R.tenantId,
+            createdById: a.userId,
+            audience,
+          },
+        });
+      const pub = await mk("TENANT");
+      const priv = await mk("AUTHOR");
+
+      // Afuera: lo administra el Titular (canEdit, sin motivo de solo lectura), también su «Solo yo».
+      asUser(R.userId);
+      for (const ex of [pub, priv]) {
+        expect(await getExercise(ex.slug), ex.audience).toMatchObject({ canEdit: true, readOnlyReason: null, isMine: false });
+      }
+
+      asUser(superadminId);
+      expect(await restore(a)).toEqual({ ok: true, data: undefined });
+
+      // Vuelve: el autor recupera la edición de los dos (sin que el ejercicio cambie) y la usa de verdad.
+      asUser(a.userId);
+      for (const ex of [pub, priv]) {
+        expect(await getExercise(ex.slug), ex.audience).toMatchObject({
+          canEdit: true,
+          readOnlyReason: null,
+          isMine: true,
+          audience: ex.audience,
+        });
+      }
+      const d = (await getExercise(pub.slug))!;
+      expect(await updateOwnExercise({ id: pub.id, expectedUpdatedAt: d.version, cues: "De vuelta" })).toMatchObject({ ok: true });
+      expect(await db.exercise.findUniqueOrThrow({ where: { id: pub.id }, select: { cues: true, createdById: true } })).toEqual({
+        cues: "De vuelta",
+        createdById: a.userId,
+      });
+
+      // Y el Titular vuelve a solo lectura sobre lo de esa persona (el autor administra otra vez).
+      asUser(R.userId);
+      for (const ex of [pub, priv]) {
+        expect(await getExercise(ex.slug), ex.audience).toMatchObject({
+          canEdit: false,
+          readOnlyReason: EXERCISE_AUDIENCE_COPY.notAuthor,
+        });
+      }
+      const d2 = (await getExercise(pub.slug))!;
+      expect(await updateOwnExercise({ id: pub.id, expectedUpdatedAt: d2.version, cues: "Titular" })).toEqual({
+        ok: false,
+        error: EXERCISE_AUDIENCE_COPY.notAuthor,
+      });
+      expect((await db.exercise.findUniqueOrThrow({ where: { id: pub.id } })).cues).toBe("De vuelta");
     });
   });
 });

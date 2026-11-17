@@ -31,12 +31,17 @@
  *                 un propio SIN autor no pasa a «Solo yo» (`noAuthor`).
  *   [CF6-EJP-EX6] autor archivado del equipo: el Titular lo edita (`canEdit` true, `readOnlyReason` null) y el
  *                 Co-titular lo archiva; un Profesional sigue sin poder (`notAuthor`; su detalle dice `clinicOwned`).
+ *                 INT-W2 (W2-REV-2): el Titular NO lo cierra (TENANT → AUTHOR → `noAuthor`, sin escribir ni auditar) y
+ *                 SÍ abre un «Solo yo» del autor ausente (AUTHOR → TENANT).
  *   [CF6-EJP-EX7] dos usuarios no comparten slot de cache (detalle y facetas con `useRealUnstableCache`): la clave
  *                 lleva `viewerKey` (`"all"` / `"u:<id>"`).
  *   [CF6-EJP-EX8] [DEC-MIN] la Secretaria sigue sin crear, tampoco «Solo yo»; y no ve los «Solo yo». GUARDA (`it`):
  *                 verde desde F1 (rol) y EJP-K (visibilidad).
  *   [CF6-EJP-EX9] «Mis ejercicios» (`mineOnly`, D-CF6-A19): solo los creados por el actor (los dos valores de audiencia),
  *                 ni los del Titular ni los de un colega.
+ *
+ * W2 (EJP-EX, 17-nov): dados vuelta EX1, EX3, EX4, EX5, EX6, EX7 y EX9 (`it.fails` → `it`) con `lib/exercises.ts` de
+ * C-EJP5 / C-EJP6; EX2 y EX8 eran guardas `it` desde W1. Ninguna aserción se bajó.
  *
  * Decisiones de sesión (EJP-T):
  *   - EJP-T-D1: lo que ya está verde con el árbol de W1 (la visibilidad de EJP-K) va como `it` de guarda con el mismo ID:
@@ -85,7 +90,9 @@ import { asUser } from "@/tests/helpers/actor";
 
 const RUN = process.env.INTEGRATION === "1";
 
-// Forma de W2 (C-EJP5 / C-EJP6): hoy no existe en los tipos; se lee suelta para que la suite compile antes que el código.
+// Nació en W1 (EJP-T) antes que el código, con la forma de W2 suelta. Desde W2 (EJP-EX) `createExercise` y
+// `UpdateOwnExerciseInput` tipan `audience` y `getExercise` devuelve los campos nuevos; `create` sigue aceptando un
+// string cualquiera A PROPÓSITO, para que [CF6-EJP-EX1] mande un valor fuera del CHECK por RPC.
 type Audience = "AUTHOR" | "TENANT";
 type RowW2 = ExerciseRow & { audience?: string; isMine?: boolean; authorName?: string | null };
 type DetailW2 = NonNullable<Awaited<ReturnType<typeof getExercise>>> & {
@@ -95,7 +102,7 @@ type DetailW2 = NonNullable<Awaited<ReturnType<typeof getExercise>>> & {
   readOnlyReason?: string | null;
 };
 type CreateInput = Parameters<typeof createExercise>[0];
-const create = (input: Omit<CreateInput, "name"> & { name: string; audience?: string }) =>
+const create = (input: Omit<CreateInput, "name" | "audience"> & { name: string; audience?: string }) =>
   createExercise(input as CreateInput);
 const update = (input: Omit<UpdateOwnExerciseInput, "id" | "expectedUpdatedAt"> & {
   id: string;
@@ -172,7 +179,7 @@ describe.skipIf(!RUN)("CF6-EJP-EX · ejercicios propios con autor y audiencia", 
 
   // ── [CF6-EJP-EX1] alta con audiencia ────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[CF6-EJP-EX1] A crea «Solo yo»: nace AUTHOR con su autor; sin audiencia nace TENANT; un valor ajeno no escribe", async () => {
+  it("[CF6-EJP-EX1] A crea «Solo yo»: nace AUTHOR con su autor; sin audiencia nace TENANT; un valor ajeno no escribe", async () => {
     asUser(A.userId);
     const priv = await create({ name: `Solo yo EX1 ${s}`, audience: "AUTHOR" });
     expect(priv.ok).toBe(true);
@@ -231,7 +238,7 @@ describe.skipIf(!RUN)("CF6-EJP-EX · ejercicios propios con autor y audiencia", 
 
   // ── [CF6-EJP-EX3] Titular y Co-titular: ven todo, en solo lectura lo ajeno ─────────────────────────────────────
 
-  it.fails("[CF6-EJP-EX3] Titular y Co-titular ven el «Solo yo» de A con su autor, `canEdit` false y `notAuthor`", async () => {
+  it("[CF6-EJP-EX3] Titular y Co-titular ven el «Solo yo» de A con su autor, `canEdit` false y `notAuthor`", async () => {
     const ex = await own({ by: A.userId, audience: "AUTHOR", name: `Ajeno EX3 ${s}` });
     const before = await snapshot(ex.id);
     for (const [who, uid] of [
@@ -261,7 +268,7 @@ describe.skipIf(!RUN)("CF6-EJP-EX · ejercicios propios con autor y audiencia", 
 
   // ── [CF6-EJP-EX4] un Profesional no administra lo ajeno ─────────────────────────────────────────────────────────
 
-  it.fails("[CF6-EJP-EX4] B no edita ni archiva un TENANT de A (`notAuthor`); el «Solo yo» de A → `notFound`", async () => {
+  it("[CF6-EJP-EX4] B no edita ni archiva un TENANT de A (`notAuthor`); el «Solo yo» de A → `notFound`", async () => {
     const tenantEx = await own({ by: A.userId, name: `Comun EX4 ${s}` });
     const privEx = await own({ by: A.userId, audience: "AUTHOR", name: `Privado EX4 ${s}` });
     const t0 = await snapshot(tenantEx.id);
@@ -290,7 +297,7 @@ describe.skipIf(!RUN)("CF6-EJP-EX · ejercicios propios con autor y audiencia", 
 
   // ── [CF6-EJP-EX5] el autor cambia la audiencia ──────────────────────────────────────────────────────────────────
 
-  it.fails("[CF6-EJP-EX5] el autor pasa a «Solo yo» y vuelve; sin autor → `noAuthor`; `createdById` no se toca", async () => {
+  it("[CF6-EJP-EX5] el autor pasa a «Solo yo» y vuelve; sin autor → `noAuthor`; `createdById` no se toca", async () => {
     const ex = await own({ by: A.userId, name: `Cambia EX5 ${s}` });
     asUser(A.userId);
     const v0 = (await detail(ex.slug))!.version;
@@ -323,7 +330,7 @@ describe.skipIf(!RUN)("CF6-EJP-EX · ejercicios propios con autor y audiencia", 
 
   // ── [CF6-EJP-EX6] autor que se fue: lo administran Titular y Co-titular ────────────────────────────────────────
 
-  it.fails("[CF6-EJP-EX6] autor archivado: el Titular edita, el Co-titular archiva; un Profesional sigue sin poder", async () => {
+  it("[CF6-EJP-EX6] autor archivado: el Titular edita, el Co-titular archiva; un Profesional sigue sin poder", async () => {
     const A2 = await addPractitioner(db, K);
     const priv = await own({ by: A2.userId, audience: "AUTHOR", name: `Del consultorio EX6 ${s}` });
     const pub = await own({ by: A2.userId, name: `Comun EX6 ${s}` });
@@ -351,13 +358,26 @@ describe.skipIf(!RUN)("CF6-EJP-EX · ejercicios propios con autor y audiencia", 
     expect(r).toMatchObject({ ok: true });
     expect((await snapshot(priv.id)).cues).toBe("Por el Titular");
 
+    // INT-W2 (W2-REV-2 / EJP-EX-H3): solo el autor cierra. El Titular no pasa a «Solo yo» lo de un autor que se fue
+    // (quedaría privado de alguien ausente): `noAuthor`, sin tocar la fila ni auditar. Abrirlo sí (Bordes de §A.4).
+    const pubAudits = await auditCount(pub.id);
+    expect(await update({ id: pub.id, expectedUpdatedAt: b0.updatedAt.toISOString(), audience: "AUTHOR" })).toEqual({
+      ok: false,
+      error: EXERCISE_AUDIENCE_COPY.noAuthor,
+    });
+    expect(await snapshot(pub.id)).toEqual(b0);
+    expect(await auditCount(pub.id)).toBe(pubAudits);
+    if (!r.ok) return;
+    expect(await update({ id: priv.id, expectedUpdatedAt: r.data.version, audience: "TENANT" })).toMatchObject({ ok: true });
+    expect(await snapshot(priv.id)).toMatchObject({ audience: "TENANT", createdById: A2.userId });
+
     asUser(co.userId);
     expect(await archiveOwnExercise({ id: pub.id })).toEqual({ ok: true, data: { id: pub.id } });
   });
 
   // ── [CF6-EJP-EX7] cache por viewer ──────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[CF6-EJP-EX7] dos usuarios no comparten slot de cache: detalle y facetas llevan `viewerKey`", async () => {
+  it("[CF6-EJP-EX7] dos usuarios no comparten slot de cache: detalle y facetas llevan `viewerKey`", async () => {
     const tagSlug = `cf6ex7-${s}`;
     const tagLabel = `Musculo EX7 ${s}`;
     tagSlugs.push(tagSlug);
@@ -397,7 +417,7 @@ describe.skipIf(!RUN)("CF6-EJP-EX · ejercicios propios con autor y audiencia", 
 
   // ── [CF6-EJP-EX9] «Mis ejercicios» ──────────────────────────────────────────────────────────────────────────────
 
-  it.fails("[CF6-EJP-EX9] `mineOnly`: solo los creados por el actor (Solo yo y Todo el consultorio)", async () => {
+  it("[CF6-EJP-EX9] `mineOnly`: solo los creados por el actor (Solo yo y Todo el consultorio)", async () => {
     const aPriv = await own({ by: A.userId, audience: "AUTHOR", name: `Mio EX9 priv ${s}` });
     const aPub = await own({ by: A.userId, name: `Mio EX9 pub ${s}` });
     const tit = await own({ by: K.userId, name: `Mio EX9 tit ${s}` });

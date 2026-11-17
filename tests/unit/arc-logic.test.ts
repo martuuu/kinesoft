@@ -22,8 +22,11 @@ import {
   canSeeArchives,
   decodeArchiveCursor,
   encodeArchiveCursor,
+  ownExerciseBlockedReason,
+  ownExerciseRestoreState,
   restoreConflictCopy,
 } from "@/lib/archive-logic";
+import { NO_VIEWER } from "@/lib/exercise-audience";
 import {
   ARCHIVE_AUDIT,
   ARCHIVE_COPY,
@@ -114,7 +117,7 @@ describe("[ARC-K1] matriz de C-ARC2 por rol (ver y restaurar = el gate de archiv
       condition: null,
       tenantDiagnosis: "own",
       planTemplate: "own",
-      ownExercise: "all",
+      ownExercise: "own", // CF6a C-EJP9: solo los que creó (hasta CF6 era "all")
       scheduleException: "own",
       timeBlock: "own",
       membership: null,
@@ -224,6 +227,52 @@ describe("[ARC-K2] bordes de la matriz", () => {
   it("el link de pacientes sale con el módulo `pacientes` (núcleo: todos los consultorios)", () => {
     expect(archivedPatientsVisible(ROLES.facturacion)).toBe(true);
     expect(archivedPatientsVisible(accessFor(member("OWNER"), { vertical: "GENERAL", plan: "INDIVIDUAL" }))).toBe(true);
+  });
+});
+
+// ─── [CF6-EJP-ARC-L] ejercicios propios con autor (CF6a C-EJP9, ADR-053) ─────────────────────────────────────────────
+
+describe("[CF6-EJP-ARC-L] Archivados › ejercicios con autor: alcance y bloqueo por fila (C-EJP9)", () => {
+  it("[CF6-EJP-ARC-L1] alcance: Titular y Co-titular `all`; Profesional `own` (con o sin agenda o «Configuración»); el resto null", () => {
+    expect(archiveScopeFor("ownExercise", ROLES.titular)).toBe("all");
+    expect(archiveScopeFor("ownExercise", ROLES.titularSinAgenda)).toBe("all");
+    expect(archiveScopeFor("ownExercise", ROLES.coTitular)).toBe("all");
+    expect(archiveScopeFor("ownExercise", ROLES.profesional)).toBe("own");
+    expect(archiveScopeFor("ownExercise", ROLES.profesionalConConfig)).toBe("own");
+    // `own` es por usuario (`createdById`), no por profesional: no exige agenda.
+    expect(archiveScopeFor("ownExercise", accessFor(member("PRACTITIONER"), { practitionerId: null }))).toBe("own");
+    for (const k of ["secretaria", "secretariaConConfig", "facturacion", "admin", "soporte"] as const) {
+      expect(archiveScopeFor("ownExercise", ROLES[k]), k).toBeNull();
+    }
+    // `grantCoOwner` sobre un rol que no es PRACTITIONER no abre nada (isCoOwner falla cerrado; el rol no crea).
+    expect(archiveScopeFor("ownExercise", accessFor(member("ASSISTANT", { grantCoOwner: true }), { practitionerId: null }))).toBeNull();
+    // Sin el módulo, nadie.
+    expect(archiveScopeFor("ownExercise", accessFor(member("PRACTITIONER", { grantCoOwner: true }), { vertical: "GENERAL" }))).toBeNull();
+  });
+
+  it("[CF6-EJP-ARC-L2] copy literal de C-EJP9", () => {
+    expect(ownExerciseBlockedReason("Ana Pérez")).toBe("Lo restaura quien lo creó (Ana Pérez).");
+  });
+
+  it("[CF6-EJP-ARC-L3] canRestore/blockedReason = exerciseManageVerdict (autor; Titular solo si el autor no administra)", () => {
+    const titular = { userId: "u-tit", seesAll: true } as const;
+    const ana = { name: "Ana", manages: true };
+    // El autor siempre.
+    expect(ownExerciseRestoreState(titular, "u-tit", null)).toEqual({ canRestore: true, blockedReason: null });
+    expect(ownExerciseRestoreState({ userId: "u-ana", seesAll: false }, "u-ana", ana)).toEqual({ canRestore: true, blockedReason: null });
+    // Autor vigente: bloqueado con su nombre.
+    expect(ownExerciseRestoreState(titular, "u-ana", ana)).toEqual({ canRestore: false, blockedReason: "Lo restaura quien lo creó (Ana)." });
+    // Autor que se fue, sin membresía o sin autor: «del consultorio», lo restaura el Titular.
+    expect(ownExerciseRestoreState(titular, "u-ana", { name: "Ana", manages: false })).toEqual({ canRestore: true, blockedReason: null });
+    expect(ownExerciseRestoreState(titular, "u-x", undefined)).toEqual({ canRestore: true, blockedReason: null });
+    expect(ownExerciseRestoreState(titular, null, null)).toEqual({ canRestore: true, blockedReason: null });
+    // Un Profesional nunca administra lo ajeno, aunque el autor se haya ido; sin nombre no se inventa uno.
+    expect(ownExerciseRestoreState({ userId: "u-b", seesAll: false }, "u-ana", { name: "Ana", manages: false })).toEqual({
+      canRestore: false,
+      blockedReason: ARCHIVE_COPY.forbidden,
+    });
+    // Sin viewer (default cerrado): `null === null` no es «es mío».
+    expect(ownExerciseRestoreState(NO_VIEWER, null, null).canRestore).toBe(false);
   });
 });
 

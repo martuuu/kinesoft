@@ -16,7 +16,8 @@
  *      dos usuarios comparten slot y el segundo recibe la lista del primero, privados incluidos). Desde INT-W1
  *      (W1-REV-2) también `assignableExerciseWhere(` y en todo lib/ y app/ ([CF6-EJP-G4b], diagnosis:catalog).
  *   5. `createdById` no se escribe en ningún `update`/`updateMany` de `exercise` (la autoría no se reasigna: C-EJP5).
- * Nació en W1 con 3 y 4 como `it.fails` (los cumple W2: EJP-K/EJP-EX). Regrabar la allowlist es del integrador.
+ * Nació en W1 con 3 y 4 como `it.fails`; INT-W2 los dio vuelta (EJP-TPL pasa el viewer en plans-engine-internal, EJP-EX
+ * suma `gate.viewerKey` a las dos claves). Regrabar la allowlist es del integrador, cada fila con su motivo.
  */
 import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -203,8 +204,10 @@ function ungatedSites(): Map<string, number> {
 type Row = { file: string; kind: "prisma" | "sql"; n: number; reason: string };
 
 /**
- * Estado del 17-nov (HEAD 13276e4 + W1 en curso). Cada fila dice POR QUÉ esa lectura no filtra por audiencia. Lo que W2
- * agregue (p. ej. C-EJP8: el id que ya estaba en la plantilla se acepta aunque el actor no lo vea) lo regraba INT-W2.
+ * Estado del 17-nov (INT-W2, árbol de W2 integrado). Cada fila dice POR QUÉ esa lectura no filtra por audiencia. INT-W2
+ * sumó la de C-EJP8 (`lib/plan-exercise-refs-internal.ts`: los ids que YA estaban en la plantilla se aceptan aunque el
+ * actor no los vea) y regrabó los motivos de imágenes, Archivados y biblioteca con lo que hace W2. Lo que agregue W3 lo
+ * regraba su integrador.
  */
 const ALLOWLIST: readonly Row[] = [
   {
@@ -214,19 +217,22 @@ const ALLOWLIST: readonly Row[] = [
     reason:
       "listExercises (`where` armado arriba con gate.visibility); getExercise relee la versión del propio que ya encontró " +
       "getExerciseCached con gate.visibility; slug único (solo id); updateOwnExercise y archiveOwnExercise (lectura previa, " +
-      "CAS fallido, versión nueva, slug): escrituras con ownExerciseGateError y, desde W2, exerciseManageVerdict (C-EJP5)",
+      "CAS fallido, versión nueva, slug): escrituras con ownExerciseGateError; archiveOwnExercise lee ANTES del UPDATE y " +
+      "decide visibilidad + veredicto (C-EJP5)",
   },
   {
     file: "lib/exercise-images.ts",
     kind: "prisma",
     n: 2,
-    reason: "fotos del ejercicio propio: escrituras con ownExerciseGateError y, desde W2, exerciseManageVerdict (C-EJP5)",
+    reason: "fotos del ejercicio propio: escrituras con ownExerciseGateError y exerciseManageVerdict en la tx (C-EJP5, EJP-IMG)",
   },
   {
     file: "lib/archived/own-exercise.ts",
     kind: "prisma",
     n: 1,
-    reason: "restore de Archivados: CAS + relectura; desde W2 re-chequea exerciseManageVerdict en la tx (C-EJP9)",
+    reason:
+      "restore de Archivados: lectura previa en la tx (visibilidad con canSeeExercise + exerciseManageVerdict, C-EJP9) y " +
+      "después el CAS",
   },
   {
     file: "lib/archived/own-exercise.ts",
@@ -241,6 +247,15 @@ const ALLOWLIST: readonly Row[] = [
     reason:
       "privateExerciseBlockersInTx (C-EJP4, EJP-K): ids `AUTHOR` que el viewer NO ve, para nombrar al autor en el " +
       "rechazo de «Volver a compartir»; devuelve id y autor, nunca contenido del ejercicio",
+  },
+  {
+    file: "lib/plan-exercise-refs-internal.ts",
+    kind: "prisma",
+    n: 1,
+    reason:
+      "C-EJP8 (EJP-TPL): liveTenantExerciseIdsInTx, solo ids del consultorio sin archivar; la llaman los ids que YA " +
+      "estaban en la plantilla (existingExerciseIds, leídos de la fila) y los privados ajenos que ya marcó " +
+      "privateExerciseBlockersInTx; nunca nombre ni contenido",
   },
   {
     file: "lib/tenant-export-internal.ts",
@@ -478,9 +493,9 @@ describe("[CF6-EJP-G] C-EJP12: ninguna lectura de Exercise se saltea la visibili
     expect(callers).toEqual(["lib/plans-engine-internal.ts"]);
   });
 
-  // W2 (EJP-K + el dueño de plans-engine-internal, C-EJP8): `resolveCapabilities(…, exerciseViewerOf(actor,
-  // actor.membership))`. Lo da vuelta el integrador de W2.
-  it.fails("[CF6-EJP-G3] la llamada de plans-engine-internal pasa exerciseViewerOf( (sin viewer = default cerrado)", () => {
+  // C-EJP8: `resolveCapabilities(…, exerciseViewerOf(actor, actor.membership))` (EJP-TPL, W2). Nació `it.fails` en W1;
+  // lo dio vuelta INT-W2.
+  it("[CF6-EJP-G3] la llamada de plans-engine-internal pasa exerciseViewerOf( (sin viewer = default cerrado)", () => {
     const calls = capabilityCalls(sourceOf("lib/plans-engine-internal.ts"));
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.filter((a) => !/\bexerciseViewerOf\s*\(/.test(a))).toEqual([]);
@@ -493,13 +508,14 @@ describe("[CF6-EJP-G] C-EJP12: ninguna lectura de Exercise se saltea la visibili
     for (const c of sites) expect(c.keyArg, "clave sin parsear").toMatch(/^\[/);
   });
 
-  // W2 (EJP-EX, C-EJP6): las claves de getExerciseCached y loadFilterFacets suman `gate.viewerKey`. Lo da vuelta INT-W2.
-  it.fails("[CF6-EJP-G4] todo unstable_cache de lib/exercises.ts con gate.visibility lleva gate.viewerKey en la clave", () => {
+  // C-EJP6: las claves de getExerciseCached y loadFilterFacets llevan `gate.viewerKey` (EJP-EX, W2). Nació `it.fails` en
+  // W1; lo dio vuelta INT-W2.
+  it("[CF6-EJP-G4] todo unstable_cache de lib/exercises.ts con gate.visibility lleva gate.viewerKey en la clave", () => {
     const bad = cacheSites(sourceOf("lib/exercises.ts")).filter((c) => c.fetcherUsesVisibility && !c.keyHasViewer);
     expect(bad.map((c) => c.keyArg)).toEqual([]);
   });
 
-  // INT-W1 (W1-REV-2): el punto 4 para el resto de lib/ y app/ (lib/exercises.ts es de G4, que da vuelta W2). Hoy el
+  // INT-W1 (W1-REV-2): el punto 4 para el resto de lib/ y app/ (lib/exercises.ts es de G4). Hoy el
   // único otro es `diagnosis:catalog` (lib/diagnosis.ts), que ya lleva `gate.viewerKey`.
   it("[CF6-EJP-G4b] todo unstable_cache fuera de lib/exercises.ts con gate.visibility o assignableExerciseWhere( lleva gate.viewerKey", () => {
     const sites = SOURCES.filter((f) => f.rel !== "lib/exercises.ts").flatMap((f) =>

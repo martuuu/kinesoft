@@ -236,6 +236,12 @@ export const EXPORT_FIELDS = {
     // F1 (M31, EJ-EX-H2): peso/descanso por defecto y la versión del CAS. Las imágenes (`ExerciseImage`, filas y
     // bytes de Storage) NO se exportan todavía: van con F1b (decisión abierta en f1-hallazgos).
     "updatedAt", "defaultWeightGrams", "defaultRestSeconds", "archivedByUserId",
+    // CF6a M37 (C-EJP11, ADR-053): autor y audiencia («Solo yo» = `AUTHOR`, «Todo el consultorio» = `TENANT`). El
+    // export completo trae TODOS los propios, también los «Solo yo» de cada profesional (D-CF6-A21: el soporte de
+    // Plataforma no los ve en la app; el Titular se lleva los datos del consultorio enteros, como la HC de BC2). Sin
+    // estas columnas el archivo no decía de quién era un privado ni que lo era. `createdById` es un id opaco del
+    // equipo (cruza con `team.userId`, como `auditEvents.actorId`).
+    "createdById", "audience",
   ],
   customConditions: [
     "id", "cie10", "slug", "name", "summary", "contra", "severity", "recoveryWeeksMin", "recoveryWeeksMax",

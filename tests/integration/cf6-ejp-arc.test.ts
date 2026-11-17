@@ -17,9 +17,13 @@
  *   [CF6-EJP-ARC2] Titular y Co-titular ven todos: lo de un autor que administra va con `canRestore` false y
  *                  `blockedReason` con su nombre; lo propio y lo «del consultorio» (sin autor), restaurables.
  *   [CF6-EJP-ARC3] `restore` re-chequea en la tx: ni el Titular ni otro Profesional restauran lo de un autor vigente
- *                  (`notAuthor`, la fila sigue archivada, sin audit); el autor sí.
+ *                  (`notAuthor`; el «Solo yo» ajeno, `notFound` para el Profesional; la fila sigue archivada, sin
+ *                  audit); el autor sí.
  *   [CF6-EJP-ARC4] autor que se va y vuelve: quitado del equipo, el Titular lo restaura; restaurada la membresía,
  *                  vuelve a ser solo del autor.
+ *
+ * Nació en W1 (EJP-T) con los 4 como `it.fails`; EJP-ARC (W2) los dio vuelta con `lib/archive-logic.ts` y
+ * `lib/archived/own-exercise.ts`.
  *
  * Símbolos REALES (`listArchived`, `getArchivedSummary`, `restoreArchived` de `lib/archive.ts`) con el `getActor()`
  * real; solo se mockean la sesión (`asUser`) y `next/cache` (integration-setup). Los archivados se arman por el owner
@@ -28,7 +32,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { getArchivedSummary, listArchived, restoreArchived } from "@/lib/archive";
-import type { ArchivedRow } from "@/lib/archive-types";
+import { ARCHIVE_COPY, type ArchivedRow } from "@/lib/archive-types";
 import { EXERCISE_AUDIENCE_COPY } from "@/lib/exercise-audience";
 import { displayMemberName } from "@/lib/display-name";
 import {
@@ -127,7 +131,7 @@ describe.skipIf(!RUN)("CF6-EJP-ARC · Archivados de ejercicios propios con autor
     await db.$disconnect();
   });
 
-  it.fails("[CF6-EJP-ARC1] un Profesional ve SOLO los que creó (lista y contador); la Secretaria no ve el tipo", async () => {
+  it("[CF6-EJP-ARC1] un Profesional ve SOLO los que creó (lista y contador); la Secretaria no ve el tipo", async () => {
     asUser(B.userId);
     const list = await rows();
     expect(list.map((r) => r.id)).toEqual([bOwn]);
@@ -142,7 +146,7 @@ describe.skipIf(!RUN)("CF6-EJP-ARC · Archivados de ejercicios propios con autor
     expect(secSum.data.kinds.map((k) => k.kind)).not.toContain("ownExercise");
   });
 
-  it.fails("[CF6-EJP-ARC2] Titular y Co-titular ven todos; lo de un autor vigente va bloqueado con su nombre", async () => {
+  it("[CF6-EJP-ARC2] Titular y Co-titular ven todos; lo de un autor vigente va bloqueado con su nombre", async () => {
     asUser(K.userId);
     const t = await rows();
     expect(t.map((r) => r.id).sort()).toEqual([aTen, aPriv, bOwn, tOwn, orphan].sort());
@@ -160,7 +164,7 @@ describe.skipIf(!RUN)("CF6-EJP-ARC · Archivados de ejercicios propios con autor
     expect(rowOf(c, orphan)).toMatchObject({ canRestore: true, blockedReason: null });
   });
 
-  it.fails("[CF6-EJP-ARC3] `restore` re-chequea en la tx: ni el Titular ni otro Profesional restauran lo de un autor vigente", async () => {
+  it("[CF6-EJP-ARC3] `restore` re-chequea en la tx: ni el Titular ni otro Profesional restauran lo de un autor vigente", async () => {
     asUser(K.userId);
     expect(await restoreArchived({ kind: "ownExercise", id: aTen })).toEqual({
       ok: false,
@@ -168,10 +172,15 @@ describe.skipIf(!RUN)("CF6-EJP-ARC · Archivados de ejercicios propios con autor
     });
     expect(await isArchived(aTen)).toBe(true);
 
+    // W1-REV-6: copy exacto, así un rechazo por otra causa (gate, fixture) no pasa en verde. C-EJP5: el «Todo el
+    // consultorio» ajeno lo VE y no lo administra (`notAuthor`); el «Solo yo» ajeno no lo ve (`notFound`, sin el autor).
     asUser(B.userId);
-    expect((await restoreArchived({ kind: "ownExercise", id: aTen })).ok).toBe(false);
+    expect(await restoreArchived({ kind: "ownExercise", id: aTen })).toEqual({
+      ok: false,
+      error: EXERCISE_AUDIENCE_COPY.notAuthor,
+    });
     const p = await restoreArchived({ kind: "ownExercise", id: aPriv });
-    expect(p.ok).toBe(false);
+    expect(p).toEqual({ ok: false, error: ARCHIVE_COPY.notFound });
     expect(JSON.stringify(p)).not.toContain(names.get(A.userId)!);
     expect(await isArchived(aTen)).toBe(true);
     expect(await isArchived(aPriv)).toBe(true);
@@ -184,7 +193,7 @@ describe.skipIf(!RUN)("CF6-EJP-ARC · Archivados de ejercicios propios con autor
     expect(await isArchived(aTen)).toBe(false);
   });
 
-  it.fails("[CF6-EJP-ARC4] autor que se va y vuelve: quitado, lo restaura el Titular; restaurado, vuelve a ser solo suyo", async () => {
+  it("[CF6-EJP-ARC4] autor que se va y vuelve: quitado, lo restaura el Titular; restaurado, vuelve a ser solo suyo", async () => {
     const A4 = await addPractitioner(db, K);
     const name4 = await nameOf(A4.userId);
     const x1 = await archived(A4.userId);

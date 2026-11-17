@@ -44,6 +44,9 @@ const ex = (over: Partial<ExerciseRow> & { id: string }): ExerciseRow => ({
   imageCount: 0,
   defaultWeightGrams: null,
   defaultRestSeconds: null,
+  audience: "TENANT",
+  isMine: false,
+  authorName: null,
   ...over,
 });
 

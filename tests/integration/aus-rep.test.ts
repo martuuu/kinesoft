@@ -9,6 +9,8 @@
  *   - cargos: (a) `fees` en plata (generados por `createdAt`, cobrados a mano / MP / con la seña por `paidAt`, perdonados
  *     por `waivedAt`), +0; (b) `fees` en conteos, +0; (d) `fees` pendientes por antigüedad, UNA sentencia nueva (3 → 4);
  *   - paridad C-REP2: Σ (a) = Caja con los cargos; [REP-B1]: (d) ≤ 4 sentencias.
+ * CF6a · RC-S: `fees` de (a) trae además `byPractitioner` (C-RC1, total = Σ filas) y cada fila de la tabla
+ * `feesCollectedCents` (B20); el resto de C-RC (varios profesionales, MP, alcance, presupuesto, Excel) en `cf6-rc.test.ts`.
  *
  * NACEN `it.fails` (hoy los bloques no tienen `lateCancels` ni `fees`, y la plata del cargo a mano no está en (a)).
  * El integrador de W3 los da vuelta; nunca se borran. Datos por SQL con el owner, un consultorio por caso, el mes en curso.
@@ -220,13 +222,22 @@ describe.skipIf(!RUN)("[REP+] Reportes+: cancelaciones tardías y cargos por aus
     await waive(w, await feeOnNoShow(w, $(3_000)));
     await feeOnNoShow(w, $(2_000)); // queda pendiente
     const a = await moneyBlock(w);
-    expect(a.fees).toMatchObject({
+    const feeEntries = {
       generated: { count: 3, cents: $(10_000) },
       collectedManual: { count: 1, cents: $(5_000) },
       collectedOnline: { count: 0, cents: 0 },
       collectedDeposit: { count: 0, cents: 0 },
       waived: { count: 1, cents: $(3_000) },
+    };
+    // CF6a · C-RC1: el total es Σ de las filas por profesional (acá, una: todos los cargos son del principal), con el
+    // nombre del roster (el mismo de la tabla de (a)).
+    expect(a.fees).toEqual({
+      ...feeEntries,
+      byPractitioner: [{ practitionerId: w.T.practitionerId, practitionerName: "A", ...feeEntries }],
     });
+    // Default B20: la columna «Cargos cobrados» de su fila de la tabla = a mano + MP.
+    expect(a.byPractitioner.find((r) => r.practitionerId === w.T.practitionerId)?.feesCollectedCents).toBe($(5_000));
+    expect(a.byPractitioner.find((r) => r.practitionerId === w.B.practitionerId)?.feesCollectedCents ?? 0).toBe(0);
     const b = await bookingsBlock(w);
     expect(b.fees).toEqual({ generated: 3, paid: 1, waived: 1 });
     const d = await receivablesBlock(w);

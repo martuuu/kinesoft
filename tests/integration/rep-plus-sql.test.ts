@@ -10,7 +10,9 @@
  *   [REP+3k] Plazo efectivo ACTUAL por profesional: el override del profesional gana; NULL hereda del consultorio; sin
  *            ninguno no hay tardías; el override solo prende el plazo aunque el consultorio esté en NULL (D-AUS-13).
  *   [REP+4k] Cargos: eventos (b) por profesional, plata (a) en la columna json (a mano neto de la seña, MP por la fila de
- *            Caja, con seña, perdonados), pendientes (d) por día AR de `createdAt`; archivados fuera; `?pro`.
+ *            Caja, con seña, perdonados), pendientes (d) por día AR de `createdAt`; archivados fuera; `?pro`. Desde CF6a
+ *            (C-RC1) la columna json es un array por profesional (las filas por varios profesionales y la fila de MP
+ *            distinta de la del cargo: `cf6-rc.test.ts`).
  * Todo en txs con ROLLBACK (`inTx`): fixtures por SQL crudo como owner y la LECTURA en el rol de la vuelta. Solo ids y
  * centavos.
  */
@@ -381,12 +383,19 @@ describe.skipIf(!RUN)("REP+K · fragmentos SQL de Reportes+", () => {
       expect(out.eventsAll, mode).toEqual(["main:generated:5", "main:paid:3", "main:waived:1"]);
       expect(out.eventsK2, mode).toEqual([]); // f5 nació hace 40 días
       expect(out.eventsB, mode).toBe(0);
-      expect(out.moneyAll, mode).toEqual({
+      const mainEntries = {
         generated: { count: 5, cents: 1_350_000 }, // f1 + f2 + f3 + f4 + f7 (sin f5 ni el archivado)
         collectedManual: { count: 1, cents: 250_000 }, // 3.000 − 500 de seña
         collectedOnline: { count: 1, cents: 250_000 },
         collectedDeposit: { count: 2, cents: 250_000 }, // f2 (500) + f3 (2.000)
         waived: { count: 1, cents: 100_000 },
+      };
+      // CF6a · C-RC1: la columna es un array por profesional; todo es del profesional principal (el cobro MP también:
+      // `onlineChargeRowSql` = su `practitionerId`), así que hay UNA fila y el total es esa fila. k2 no tiene nada en el
+      // período (f5 nació hace 40 días): no aparece, aunque tenga un cargo pendiente.
+      expect(out.moneyAll, mode).toEqual({
+        ...mainEntries,
+        byPractitioner: [{ practitionerId: A.practitionerId, practitionerName: expect.any(String), ...mainEntries }],
       });
       const zero = { count: 0, cents: 0 };
       expect(out.moneyK2, mode).toEqual({
@@ -395,6 +404,7 @@ describe.skipIf(!RUN)("REP+K · fragmentos SQL de Reportes+", () => {
         collectedOnline: zero,
         collectedDeposit: zero,
         waived: zero,
+        byPractitioner: [],
       });
       const todayKey = new Date(now - 3 * HOUR).toISOString().slice(0, 10) as DayKey;
       const scope = { kind: "tenant", practitionerId: null, amounts: true } as const;

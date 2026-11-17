@@ -35,12 +35,15 @@ import {
   REPORT_FEE_COLLECTED_LABELS,
   REPORT_FEE_EVENTS,
   REPORT_FEE_EVENT_LABELS,
+  REPORT_FEE_MONEY_KEYS,
   REPORT_FEE_PENDING_LABEL,
   REPORT_LATE_CANCELS_LABEL,
   type ReportBookingsBlock,
   type ReportBookingsPractitionerRow,
   type ReportFeeCounts,
   type ReportFeeMoney,
+  type ReportFeeMoneyEntries,
+  type ReportFeeMoneyKey,
   type ReportFeePending,
   type ReportLateCancelCounts,
   type ReportLateCancelCoverage,
@@ -256,23 +259,37 @@ export function bookingsPlusXlsxRows(b: ReportBookingsBlock): XlsxRow[] {
   return rows;
 }
 
+/** Sección de los cargos en la hoja de Ingresos; las filas por profesional van en `«sección» · «nombre»`. */
+export const XLSX_FEE_MONEY_SECTION = "Cargos por ausencia";
+
+/** Concepto de cada cifra de los cargos en el Excel («Cargos cobrados · A mano», …). */
+export const XLSX_FEE_MONEY_CONCEPTS: Record<ReportFeeMoneyKey, string> = {
+  generated: REPORT_FEE_EVENT_LABELS.generated,
+  collectedManual: `${REPORT_FEE_EVENT_LABELS.paid} · ${REPORT_FEE_COLLECTED_LABELS.collectedManual}`,
+  collectedOnline: `${REPORT_FEE_EVENT_LABELS.paid} · ${REPORT_FEE_COLLECTED_LABELS.collectedOnline}`,
+  collectedDeposit: `${REPORT_FEE_EVENT_LABELS.paid} · ${REPORT_FEE_COLLECTED_LABELS.collectedDeposit}`,
+  waived: REPORT_FEE_EVENT_LABELS.waived,
+};
+
+function feeMoneyEntryRows(section: string, e: ReportFeeMoneyEntries): XlsxRow[] {
+  return REPORT_FEE_MONEY_KEYS.map((k) => ({ section, concept: XLSX_FEE_MONEY_CONCEPTS[k], count: e[k].count, amount: e[k].cents }));
+}
+
 /**
  * (a) La plata de los cargos del período (columnas `count` / `amount` de la tabla de Ingresos). Es un DESGLOSE de lo
  * que ya está en las líneas: la última fila lo aclara para que nadie lo sume dos veces.
+ *
+ * CF6a · RC-S (C-RC4, default B20): después del total van las MISMAS cinco filas por profesional (sección
+ * `Cargos por ausencia · <nombre>`, el desglose completo: a mano, Mercado Pago y con la seña por separado), en el orden y
+ * con el alcance que trae el bloque (el Profesional, solo la suya). El total de arriba es Σ de esas filas por
+ * construcción (`sumFeeMoney`): filtrando por concepto, el contador llega al mismo número.
  */
 export function moneyFeeXlsxRows(fees: ReportFeeMoney | undefined): XlsxRow[] {
   if (!fees) return [];
-  const section = "Cargos por ausencia";
-  const paid = REPORT_FEE_EVENT_LABELS.paid;
+  const section = XLSX_FEE_MONEY_SECTION;
   return [
-    { section, concept: REPORT_FEE_EVENT_LABELS.generated, count: fees.generated.count, amount: fees.generated.cents },
-    ...(["collectedManual", "collectedOnline", "collectedDeposit"] as const).map((k) => ({
-      section,
-      concept: `${paid} · ${REPORT_FEE_COLLECTED_LABELS[k]}`,
-      count: fees[k].count,
-      amount: fees[k].cents,
-    })),
-    { section, concept: REPORT_FEE_EVENT_LABELS.waived, count: fees.waived.count, amount: fees.waived.cents },
+    ...feeMoneyEntryRows(section, fees),
+    ...(fees.byPractitioner ?? []).flatMap((r) => feeMoneyEntryRows(`${section} · ${r.practitionerName}`, r)),
     { section, concept: "Lo cobrado ya está en las líneas del resumen (no se suma otra vez)." },
   ];
 }

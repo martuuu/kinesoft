@@ -38,7 +38,7 @@ const VS = "vs. octubre 2026";
 // BC3 (integrador W3, punto 6 de REP+S): los campos de Reportes+ son obligatorios en el tipo; en estos fixtures de BC1
 // van en cero (sin cargos ni tardías), que es lo que los bloques ocultan (REP+U-H5): lo que afirman los tests no cambia.
 const zeroFee = { count: 0, cents: 0 };
-const noFeeMoney = { generated: zeroFee, collectedManual: zeroFee, collectedOnline: zeroFee, collectedDeposit: zeroFee, waived: zeroFee };
+const noFeeMoney = { generated: zeroFee, collectedManual: zeroFee, collectedOnline: zeroFee, collectedDeposit: zeroFee, waived: zeroFee, byPractitioner: [] };
 const noPlus = () => ({ lateCancels: emptyLateCancelCounts(), fees: emptyFeeCounts() });
 
 const money = (over: Partial<ReportMoneyBlock> = {}): ReportMoneyBlock => ({
@@ -60,6 +60,7 @@ const money = (over: Partial<ReportMoneyBlock> = {}): ReportMoneyBlock => ({
       receivedCents: 0,
       netCents: 5_400_00,
       count: 5,
+      feesCollectedCents: 0,
     },
     {
       practitionerId: "p2",
@@ -70,6 +71,7 @@ const money = (over: Partial<ReportMoneyBlock> = {}): ReportMoneyBlock => ({
       receivedCents: 600_00,
       netCents: 4_600_00,
       count: 3,
+      feesCollectedCents: 0,
     },
   ],
   series: [

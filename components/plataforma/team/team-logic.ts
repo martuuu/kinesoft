@@ -13,6 +13,7 @@ import { displayUserName } from "@/lib/display-name";
 import type { Role } from "@prisma/client";
 import type {
   InvitationEmailStatus,
+  PlatformTeamArchivedRow,
   PlatformTeamInvitationRow,
   PlatformTeamMemberRow,
   PlatformTenantTeam,
@@ -163,6 +164,54 @@ export function formatARDateTime(d: Date | string): string {
  */
 export function platformMemberRoleLabel(m: Pick<PlatformTeamMemberRow, "role" | "clinical">, vertical: TenantVertical): string {
   return m.clinical === undefined ? roleLabel(m.role, vertical) : roleLabel(m.role, vertical, { clinical: isClinicalMember({ role: m.role, clinical: m.clinical }) });
+}
+
+// ─── CF6a RM-U (C-RM5): card «Archivados» del equipo ───────────────────────────────────────────────────────────────
+
+/**
+ * «Archivado el 10/11/2026 por Ana» en hora argentina (`formatARDate`: en Vercel el host está en UTC y un archivado de
+ * las 23:30 salía del día siguiente). Sin nombre (sin rastro de quién) → «Archivado el 10/11/2026».
+ */
+export function archivedMemberLine(r: Pick<PlatformTeamArchivedRow, "archivedAt" | "archivedByName">): string {
+  const by = r.archivedByName?.trim();
+  return `Archivado el ${formatARDate(r.archivedAt)}${by ? ` por ${by}` : ""}`;
+}
+
+/** Fallback que no debería verse: el lector siempre manda `blockedReason` cuando `canRestore` es false (C-RM4). */
+export const ARCHIVED_RESTORE_UNAVAILABLE = "No se puede restaurar ahora. Volvé a abrir el equipo y probá de nuevo.";
+
+/**
+ * Qué muestra la fila: el botón «Restaurar» o el MOTIVO visible (C-RM5: «si no se puede, va el motivo visible en lugar
+ * del botón»; un botón apagado con tooltip no se ve en el celular ni con teclado, mismo criterio que BO-Z C5). Es espejo:
+ * el server re-chequea cuenta, cupo y CAS (`restoreMemberInTx`).
+ */
+export function archivedRestoreState(
+  r: Pick<PlatformTeamArchivedRow, "canRestore" | "blockedReason">
+): { kind: "restore" } | { kind: "blocked"; reason: string } {
+  if (r.canRestore) return { kind: "restore" };
+  return { kind: "blocked", reason: r.blockedReason?.trim() || ARCHIVED_RESTORE_UNAVAILABLE };
+}
+
+/** Rol con el que vuelve («Profesional», «Secretaria», «Titular (sin agenda)»…), con «¿atiende?» como el resto del panel. */
+export function archivedRoleLabel(r: Pick<PlatformTeamArchivedRow, "role" | "clinical">, vertical: TenantVertical): string {
+  return platformMemberRoleLabel(r, vertical);
+}
+
+/** Confirmación de «Restaurar» (literal C-RM5). */
+export function restoreMemberConfirm(who: string, role: string): { title: string; message: string; confirmLabel: string } {
+  return {
+    title: `¿Restaurar a ${who}?`,
+    message: `Vuelve a entrar al consultorio como ${role}, sin permisos delegados. Si tenía una invitación pendiente, se anula.`,
+    confirmLabel: "Restaurar",
+  };
+}
+
+/** Lo que va a `platformRestoreMember`: el `archivedAt` de la fila que se vio es el CAS (C-RM2). */
+export function restoreMemberInput(
+  tenantId: string,
+  r: Pick<PlatformTeamArchivedRow, "membershipId" | "archivedAt">
+): { tenantId: string; membershipId: string; expectedArchivedAt: string } {
+  return { tenantId, membershipId: r.membershipId, expectedArchivedAt: new Date(r.archivedAt).toISOString() };
 }
 
 /**

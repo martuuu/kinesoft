@@ -225,8 +225,8 @@ export type PlatformTenantTeam = {
   invitations: PlatformTeamInvitationRow[];
   seats: SeatUsageByKind;
   /**
-   * CF6a RM-S (C-RM4): las membresías archivadas, más nuevas primero. `getTenantTeamForPlatform` SIEMPRE lo arma;
-   * opcional solo por los fixtures de la UI de antes de CF6 (ausente = ninguna), como `grantCoOwner`.
+   * CF6a RM-S (C-RM4): las membresías archivadas, más nuevas primero. `getTenantTeamForPlatform` SIEMPRE lo arma
+   * (requerido desde INT-W2, W1-REV-7; en W1 fue opcional por los fixtures de la UI de antes de CF6).
    */
-  archived?: PlatformTeamArchivedRow[];
+  archived: PlatformTeamArchivedRow[];
 };

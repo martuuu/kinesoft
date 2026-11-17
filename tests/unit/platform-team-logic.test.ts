@@ -1,7 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
+  ARCHIVED_RESTORE_UNAVAILABLE,
   ASSIGNABLE_ROLES,
   OWNER_LOCKED_REASON,
+  archivedMemberLine,
+  archivedRestoreState,
+  archivedRoleLabel,
+  restoreMemberConfirm,
+  restoreMemberInput,
   emailStatusLabel,
   formatARDate,
   formatARDateTime,
@@ -120,5 +126,50 @@ describe("[BO3-C] rótulos", () => {
     const d = new Date("2026-10-15T01:30:00Z");
     expect(formatARDate(d)).toBe("14/10/2026");
     expect(formatARDateTime(d)).toBe("14/10/2026 22:30");
+  });
+});
+
+/** [CF6-RM-U] CF6a W2 · piezas puras del card «Archivados» (C-RM5). */
+describe("[CF6-RM-U] card Archivados del equipo", () => {
+  it("[CF6-RM-U1] «Archivado el … por …» en hora AR (23:30 del 10 en AR = 02:30 UTC del 11), sin «por» si no hay nombre", () => {
+    const archivedAt = new Date("2026-11-11T02:30:00.000Z");
+    expect(archivedMemberLine({ archivedAt, archivedByName: "Ana Dueña" })).toBe("Archivado el 10/11/2026 por Ana Dueña");
+    expect(archivedMemberLine({ archivedAt, archivedByName: null })).toBe("Archivado el 10/11/2026");
+    expect(archivedMemberLine({ archivedAt, archivedByName: "   " })).toBe("Archivado el 10/11/2026");
+    // Por el RSC la fecha puede llegar serializada: mismo resultado.
+    expect(archivedMemberLine({ archivedAt: archivedAt.toISOString() as unknown as Date, archivedByName: "Ana" })).toBe(
+      "Archivado el 10/11/2026 por Ana"
+    );
+  });
+
+  it("[CF6-RM-U2] botón si se puede; si no, el motivo del server tal cual (y un fallback si no vino)", () => {
+    expect(archivedRestoreState({ canRestore: true, blockedReason: null })).toEqual({ kind: "restore" });
+    expect(archivedRestoreState({ canRestore: false, blockedReason: "Cupo lleno de profesionales." })).toEqual({
+      kind: "blocked",
+      reason: "Cupo lleno de profesionales.",
+    });
+    expect(archivedRestoreState({ canRestore: false, blockedReason: null })).toEqual({ kind: "blocked", reason: ARCHIVED_RESTORE_UNAVAILABLE });
+  });
+
+  it("[CF6-RM-U3] confirmación literal de C-RM5 con el rol con el que vuelve", () => {
+    const role = archivedRoleLabel({ role: "ASSISTANT", clinical: false }, "KINESIOLOGY");
+    expect(role).toBe("Secretario/a");
+    expect(restoreMemberConfirm("Sole", role)).toEqual({
+      title: "¿Restaurar a Sole?",
+      message: "Vuelve a entrar al consultorio como Secretario/a, sin permisos delegados. Si tenía una invitación pendiente, se anula.",
+      confirmLabel: "Restaurar",
+    });
+  });
+
+  it("[CF6-RM-U4] el input de la action lleva el `archivedAt` de la fila como CAS, en ISO con milisegundos", () => {
+    const archivedAt = new Date("2026-11-11T02:30:00.123Z");
+    expect(restoreMemberInput("t1", { membershipId: "m9", archivedAt })).toEqual({
+      tenantId: "t1",
+      membershipId: "m9",
+      expectedArchivedAt: "2026-11-11T02:30:00.123Z",
+    });
+    expect(restoreMemberInput("t1", { membershipId: "m9", archivedAt: archivedAt.toISOString() as unknown as Date }).expectedArchivedAt).toBe(
+      "2026-11-11T02:30:00.123Z"
+    );
   });
 });

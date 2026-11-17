@@ -3,6 +3,8 @@
  * leyenda «Se registran desde» y cobertura del período, conteos de tardías y de cargos, plata de los cargos desde la
  * columna `json`, antigüedad de los cargos pendientes por alcance y «Pendiente de la OS» con 4B. Los IDs `[REP+nk]` son
  * la parte de REP+K de `[REP+n]` (§F); la de los loaders y la página es de AUS-T / REP+S / REP+U.
+ * CF6a · RC-S: la columna `json` de (a) pasó a ser un array por profesional (C-RC1); `[CF6-RC-S1]` / `[CF6-RC-S3]` fijan
+ * acá la parte pura (Σ filas = total, alcance, nombres y orden); la de la base está en `tests/integration/cf6-rc.test.ts`.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -11,8 +13,11 @@ import {
   emptyFeeCounts,
   emptyLateCancelCounts,
   feeAgingRows,
+  feeCollectedCents,
   feeMoneyFromJson,
   insurerPendingCents,
+  projectFeeMoney,
+  sumFeeMoney,
   lateCancelCoverage,
   lateCancelSinceKey,
   lateCancelSinceLabel,
@@ -70,37 +75,98 @@ describe("[REP+4k] conteos de tardías y de cargos", () => {
 });
 
 describe("[REP+4k] plata de los cargos (columna json de la sentencia de señas)", () => {
+  const zero = { count: 0, cents: 0 };
+  const zeros = { generated: zero, collectedManual: zero, collectedOnline: zero, collectedDeposit: zero, waived: zero };
+
   it("[REP+4k] feeMoneyFromJson: números o strings de bigint → centavos enteros; sin columna → todo 0", () => {
-    const m = feeMoneyFromJson({
-      generatedCount: 4,
-      generatedCents: 1_150_000,
-      manualCount: 1,
-      manualCents: "300000",
-      onlineCount: 1,
-      onlineCents: 250_000,
-      depositCount: 2,
-      depositCents: 300_000,
-      waivedCount: 1,
-      waivedCents: 100_000,
-    });
-    expect(m).toEqual({
+    // CF6a · RC-S (C-RC1): la columna es un array con una fila por profesional; el total es Σ filas.
+    const m = feeMoneyFromJson([
+      {
+        pid: "p1",
+        name: "  Ana Pérez ",
+        generatedCount: 4,
+        generatedCents: 1_150_000,
+        manualCount: 1,
+        manualCents: "300000",
+        onlineCount: 1,
+        onlineCents: 250_000,
+        depositCount: 2,
+        depositCents: 300_000,
+        waivedCount: 1,
+        waivedCents: 100_000,
+      },
+    ]);
+    const entries = {
       generated: { count: 4, cents: 1_150_000 },
       collectedManual: { count: 1, cents: 300_000 },
       collectedOnline: { count: 1, cents: 250_000 },
       collectedDeposit: { count: 2, cents: 300_000 },
       waived: { count: 1, cents: 100_000 },
-    });
-    const zero = { count: 0, cents: 0 };
-    expect(feeMoneyFromJson(null)).toEqual({
-      generated: zero,
-      collectedManual: zero,
-      collectedOnline: zero,
-      collectedDeposit: zero,
-      waived: zero,
-    });
+    };
+    expect(m).toEqual({ ...entries, byPractitioner: [{ practitionerId: "p1", practitionerName: "Ana Pérez", ...entries }] });
+    expect(feeMoneyFromJson(null)).toEqual({ ...zeros, byPractitioner: [] });
+    expect(feeMoneyFromJson("[]")).toEqual({ ...zeros, byPractitioner: [] });
     // Un string JSON (driver que no parsea json) también.
-    expect(feeMoneyFromJson(JSON.stringify({ manualCents: 5, manualCount: 1 })).collectedManual).toEqual({ count: 1, cents: 5 });
-    expect(feeMoneyFromJson({ manualCents: "x", manualCount: -1 }).collectedManual).toEqual(zero);
+    expect(feeMoneyFromJson(JSON.stringify([{ pid: "p1", manualCents: 5, manualCount: 1 }])).collectedManual).toEqual({ count: 1, cents: 5 });
+    expect(feeMoneyFromJson([{ pid: "p1", manualCents: "x", manualCount: -1 }]).collectedManual).toEqual(zero);
+    // Otra forma (el objeto suelto de BC3, texto roto, filas sin pid) → 0 y sin filas: nunca un total sin sus filas.
+    expect(feeMoneyFromJson({ manualCents: 5, manualCount: 1 })).toEqual({ ...zeros, byPractitioner: [] });
+    expect(feeMoneyFromJson("{roto")).toEqual({ ...zeros, byPractitioner: [] });
+    expect(feeMoneyFromJson([{ manualCents: 5, manualCount: 1 }, null, 3])).toEqual({ ...zeros, byPractitioner: [] });
+    // Sin nombre → el de la app; la fila de la cuenta del consultorio → «Consultorio».
+    const names = feeMoneyFromJson([{ pid: "p9", name: null }, { pid: "consultorio" }]).byPractitioner?.map((r) => r.practitionerName);
+    expect(names).toEqual(["Profesional sin nombre", "Consultorio"]);
+  });
+});
+
+describe("[CF6-RC-S1] [CF6-RC-S3] desglose de (a) por profesional (C-RC1, C-RC3; proyección pura)", () => {
+  const e = (count: number, cents: number) => ({ count, cents });
+  const json = [
+    { pid: "p1", name: "Ana", generatedCount: 2, generatedCents: 800_000, manualCount: 1, manualCents: 300_000, onlineCount: 1, onlineCents: 250_000, depositCount: 1, depositCents: 50_000, waivedCount: 0, waivedCents: 0 },
+    { pid: "p2", name: "Bruno", generatedCount: 1, generatedCents: 500_000, manualCount: 0, manualCents: 0, onlineCount: 0, onlineCents: 0, depositCount: 0, depositCents: 0, waivedCount: 1, waivedCents: 500_000 },
+    { pid: "p3", name: "Carla", generatedCount: 1, generatedCents: 200_000, manualCount: 1, manualCents: 200_000, onlineCount: 0, onlineCents: 0, depositCount: 0, depositCents: 0, waivedCount: 0, waivedCents: 0 },
+  ];
+  const keys = ["generated", "collectedManual", "collectedOnline", "collectedDeposit", "waived"] as const;
+  const sumOf = (m: ReturnType<typeof feeMoneyFromJson>) =>
+    Object.fromEntries(keys.map((k) => [k, (m.byPractitioner ?? []).reduce((a, r) => ({ count: a.count + r[k].count, cents: a.cents + r[k].cents }), e(0, 0))]));
+
+  it("[CF6-RC-S1] Σ por profesional = total, en el parseo y después de proyectar", () => {
+    const all = feeMoneyFromJson(json);
+    expect(all.byPractitioner).toHaveLength(3);
+    expect(Object.fromEntries(keys.map((k) => [k, all[k]]))).toEqual(sumOf(all));
+    expect(all.generated).toEqual(e(4, 1_500_000));
+    expect(all.collectedManual).toEqual(e(2, 500_000));
+    const projected = projectFeeMoney(all, { kind: "tenant" }, null);
+    expect(Object.fromEntries(keys.map((k) => [k, projected[k]]))).toEqual(sumOf(projected));
+    // sumFeeMoney: el total sale SIEMPRE de las filas.
+    expect(sumFeeMoney([]).generated).toEqual(e(0, 0));
+  });
+
+  it("[CF6-RC-S3] el Profesional ve solo su fila (y su total); con ?pro, esa fila; none → nada", () => {
+    const all = feeMoneyFromJson(json);
+    const own = projectFeeMoney(all, { kind: "own", practitionerId: "p2" }, null);
+    expect(own.byPractitioner?.map((r) => r.practitionerId)).toEqual(["p2"]);
+    expect(own.generated).toEqual(e(1, 500_000));
+    expect(own.collectedManual).toEqual(e(0, 0)); // lo de Ana no se cuela en el total
+    // `?pro` en el alcance `own` no abre la fila de un colega.
+    expect(projectFeeMoney(all, { kind: "own", practitionerId: "p2" }, "p1").byPractitioner?.map((r) => r.practitionerId)).toEqual(["p2"]);
+    const pro = projectFeeMoney(all, { kind: "tenant" }, "p3");
+    expect(pro.byPractitioner?.map((r) => r.practitionerId)).toEqual(["p3"]);
+    expect(pro.collectedManual).toEqual(e(1, 200_000));
+    expect(projectFeeMoney(all, { kind: "none" }, null)).toEqual(sumFeeMoney([]));
+  });
+
+  it("[CF6-RC-S1] nombres y orden de la tabla de (a); el resto por nombre; «Cargos cobrados» = a mano + MP", () => {
+    const all = feeMoneyFromJson(json);
+    const out = projectFeeMoney(all, { kind: "tenant" }, null, new Map([["p3", "Carla R."]]), ["p3", "p1"]);
+    expect(out.byPractitioner?.map((r) => [r.practitionerId, r.practitionerName])).toEqual([
+      ["p3", "Carla R."],
+      ["p1", "Ana"],
+      ["p2", "Bruno"],
+    ]);
+    // Default B20: la columna suma a mano + MP; lo cubierto por la seña no es plata nueva.
+    expect(feeCollectedCents(out.byPractitioner![1])).toBe(550_000);
+    expect(feeCollectedCents(out)).toBe(750_000);
   });
 });
 

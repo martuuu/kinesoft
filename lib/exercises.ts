@@ -17,7 +17,7 @@ import { rateLimit, rateLimitedMessage } from "@/lib/rate-limit";
 import { Prisma, TagKind } from "@prisma/client";
 import { getActor, ForbiddenError, assertWritable, writableError } from "@/lib/session";
 import { modulesFor, moduleDeniedCopy, MODULE_DENIED_COPY } from "@/lib/tenant-modules";
-import { gatingForActor } from "@/lib/plan-gating";
+import { gatingForActor, type ExerciseCapabilities, type ExerciseViewer } from "@/lib/plan-gating";
 import { tags as cacheTags, ttl } from "@/lib/cache-tags";
 import type { ActionResult } from "@/lib/validation";
 import { auditInTx } from "@/lib/audit";
@@ -25,6 +25,17 @@ import { archiveStamp, auditArchiveInTx } from "@/lib/archive-internal";
 import { getMemberAccess } from "@/lib/authz";
 import { listSignedExerciseImages } from "@/lib/exercise-images-internal";
 import type { ExerciseImageDTO } from "@/lib/exercise-images-types";
+import {
+  EXERCISE_AUDIENCES,
+  EXERCISE_AUDIENCE_COPY,
+  canSeeExercise,
+  exerciseManageVerdict,
+  isExerciseAudience,
+  type ExerciseAudience,
+  type ExerciseAuthorState,
+  type ExerciseManageVerdict,
+} from "@/lib/exercise-audience";
+import { exerciseAuthorStatesInTx } from "@/lib/exercise-audience-internal";
 
 import type {
   ArchiveOwnExerciseInput,
@@ -74,6 +85,8 @@ const ListExercisesInput = z.object({
   conditionSlug: ShortFilter,
   favouritesOnly: z.boolean().optional(),
   privateOnly: z.boolean().optional(),
+  // CF6a · C-EJP6 / D-CF6-A19: «Mis ejercicios».
+  mineOnly: z.boolean().optional(),
   kind: z.enum(["EXERCISE", "MANUAL_THERAPY", "all"]).optional(),
   disciplineSlug: ShortFilter,
 });
@@ -119,6 +132,8 @@ const CreateExerciseInput = z.object({
   tagSlugs: z.array(z.string().min(1).max(64)).max(20, "Podés elegir hasta 20 etiquetas.").optional(),
   kind: z.enum(["EXERCISE", "MANUAL_THERAPY"]).optional(),
   visibility: z.literal("private").optional(),
+  // CF6a · C-EJP5: «¿Quién lo ve?». Ausente = «Todo el consultorio» (D-CF6-A17); un valor fuera del CHECK de M37 no pasa.
+  audience: z.enum(EXERCISE_AUDIENCES).optional(),
   // F1 (EJ-EX): YouTube (C-EJ1) y defaults de peso/descanso (C-EJ5).
   videoUrl: VideoUrlRaw,
   defaultWeightGrams: DefaultWeightGrams,
@@ -152,6 +167,8 @@ const UpdateOwnExerciseSchema = z
     defaultWeightGrams: DefaultWeightGrams,
     defaultRestSeconds: DefaultRestSeconds,
     tagSlugs: z.array(z.string().min(1).max(64)).max(20, "Podés elegir hasta 20 etiquetas.").optional(),
+    // CF6a · C-EJP5: la audiencia se edita (D-CF6-A13); `createdById` NO está en el schema y `.strict()` lo rechaza.
+    audience: z.enum(EXERCISE_AUDIENCES).optional(),
   })
   .strict();
 
@@ -183,6 +200,64 @@ async function disciplineWhere(
   };
 }
 
+// ──────────────────────────────────────────────────────────────────────
+// CF6a · EJP-EX (ADR-053, C-EJP5 / C-EJP6): audiencia y autor de los propios. Helpers internos (no exportados: este
+// archivo es "use server"). La REGLA vive en `lib/exercise-audience.ts` (puro) y el lector del autor en
+// `lib/exercise-audience-internal.ts`; acá solo se aplican.
+// ──────────────────────────────────────────────────────────────────────
+
+/** Valor de la columna como tipo; uno fuera del CHECK de M37 se lee como privado (falla cerrado, igual que el SQL). */
+function audienceOf(v: string): ExerciseAudience {
+  return isExerciseAudience(v) ? v : "AUTHOR";
+}
+
+/**
+ * ¿El viewer ve esta fila PROPIA? (C-EJP2 en memoria, `canSeeExercise`). Aparte del cuerpo de las escrituras a
+ * propósito: el guard C-EJP12 (5) marca cualquier clave `createdById:` en una función que hace `exercise.update*`.
+ */
+function seesOwnRow(
+  viewer: ExerciseViewer,
+  tenantId: string,
+  row: { audience: string; createdById: string | null }
+): boolean {
+  return canSeeExercise(viewer, { tenantId, audience: row.audience, createdById: row.createdById });
+}
+
+/** ¿Lo creó el viewer? `userId` null nunca es autor (`null === null` no es «es mío»). */
+function isAuthorOf(viewer: ExerciseViewer, row: { createdById: string | null }): boolean {
+  return !!viewer.userId && row.createdById === viewer.userId;
+}
+
+/**
+ * C-EJP3 dentro de la tx que escribe (C-EJP5). El estado del autor (+1 sentencia, `exerciseAuthorStatesInTx`) se lee SOLO
+ * si el viewer es Titular o Co-titular y no es el autor de una fila con autor: es el único caso en que cambia el
+ * veredicto. Un Profesional que no es el autor recibe `notAuthor` sin leer nada (el veredicto no depende del autor), y
+ * sin autor (`createdById` NULL) el estado es `null` = «del consultorio».
+ */
+async function manageVerdictInTx(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  viewer: ExerciseViewer,
+  row: { createdById: string | null }
+): Promise<ExerciseManageVerdict> {
+  const authorId = row.createdById;
+  let author: ExerciseAuthorState | null = null;
+  if (viewer.seesAll && authorId !== null && !isAuthorOf(viewer, row)) {
+    author = (await exerciseAuthorStatesInTx(tx, tenantId, [authorId])).get(authorId) ?? null;
+  }
+  return exerciseManageVerdict(viewer, row, author);
+}
+
+/**
+ * C-EJP5 / C-EJP14: el 23514 de `Exercise_audience_check` (M37: `AUTHOR` exige consultorio y autor) → `noAuthor`. Prisma
+ * lo devuelve como error desconocido con el nombre de la CHECK en el texto (lo mismo hacen las de M34, `archiveCheckCopy`).
+ */
+function isAudienceCheckError(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  const meta = e instanceof Prisma.PrismaClientKnownRequestError ? JSON.stringify(e.meta ?? {}) : "";
+  return /Exercise_audience_check/.test(`${e.message} ${meta}`);
+}
+
 export async function listExercises(input: ExerciseFilters = {}): Promise<ExerciseRow[]> {
   const actor = await getActor();
   // HD-3: una lectura con filtros inválidos devuelve vacío (no tira): mismo contrato que un filtro sin resultados.
@@ -190,6 +265,7 @@ export async function listExercises(input: ExerciseFilters = {}): Promise<Exerci
   if (!parsed.success) return [];
   const f: ExerciseFilters = parsed.data;
   const gate = await gatingForActor();
+  const viewer = gate.viewer;
   const q = f.q?.trim();
   const qLike = q ? escapeLike(q) : q;
   const discipline = await disciplineWhere(actor.tenantId, f.disciplineSlug);
@@ -229,59 +305,91 @@ export async function listExercises(input: ExerciseFilters = {}): Promise<Exerci
         ? { conditions: { some: { condition: { slug: f.conditionSlug } } } }
         : {},
       f.privateOnly ? { tenantId: actor.tenantId } : {},
+      // CF6a · D-CF6-A19 («Mis ejercicios»): los propios cuyo autor es el viewer, de las dos audiencias, siempre AND con
+      // `gate.visibility`. Es `viewer.userId` (no `actor.userId`): el usuario que PUEDE ser autor (EJP-K-D1). Sin él
+      // (Secretaria, Facturación, ADMIN, soporte) el filtro no devuelve nada, en vez de ignorarse.
+      f.mineOnly
+        ? viewer.userId
+          ? { tenantId: actor.tenantId, createdById: viewer.userId }
+          : { id: { in: [] } }
+        : {},
       f.favouritesOnly && actor.userId
         ? { favorites: { some: { userId: actor.userId, tenantId: actor.tenantId } } }
         : {},
     ],
   };
 
-  const rows = await runWithRls(actor.tenantId, (tx) => tx.exercise.findMany({
-    where,
-    orderBy: [{ difficulty: "asc" }, { name: "asc" }],
-    // HD-3: antes sin `take` (la tabla entera por RPC).
-    take: EXERCISE_LIST_MAX,
-    include: {
-      conditions: {
-        include: { condition: { select: { slug: true, name: true } } },
-        take: 5,
+  // CF6a · C-EJP6: `authorName` solo para quien ve todo (Titular / Co-titular) y solo si en la página hay «Solo yo»
+  // AJENOS: +1 sentencia condicional (`exerciseAuthorStatesInTx`, en la misma tx). Un Profesional no ve privados ajenos
+  // y nunca la paga (`[CF6-EJP-PERF1]`).
+  const { rows, authors } = await runWithRls(actor.tenantId, async (tx) => {
+    const rows = await tx.exercise.findMany({
+      where,
+      orderBy: [{ difficulty: "asc" }, { name: "asc" }],
+      // HD-3: antes sin `take` (la tabla entera por RPC).
+      take: EXERCISE_LIST_MAX,
+      include: {
+        conditions: {
+          include: { condition: { select: { slug: true, name: true } } },
+          take: 5,
+        },
+        // F1 (EJ-EX): `images` = insignia «N fotos» (solo propios tienen filas en ExerciseImage; un global da 0). La FK
+        // compuesta de M31 ata cada imagen a un ejercicio de SU consultorio, así que el conteo no cruza tenants aunque
+        // la conexión sea BYPASSRLS.
+        _count: { select: { conditions: true, images: true } },
+        favorites: actor.userId
+          ? { where: { userId: actor.userId }, select: { id: true }, take: 1 }
+          : false,
       },
-      // F1 (EJ-EX): `images` = insignia «N fotos» (solo propios tienen filas en ExerciseImage; un global da 0). La FK
-      // compuesta de M31 ata cada imagen a un ejercicio de SU consultorio, así que el conteo no cruza tenants aunque
-      // la conexión sea BYPASSRLS.
-      _count: { select: { conditions: true, images: true } },
-      favorites: actor.userId
-        ? { where: { userId: actor.userId }, select: { id: true }, take: 1 }
-        : false,
-    },
-  }));
-  return rows.map((e) => ({
-    id: e.id,
-    slug: e.slug,
-    name: e.name,
-    description: e.description,
-    difficulty: e.difficulty,
-    defaultSets: e.defaultSets,
-    defaultReps: e.defaultReps,
-    durationSeconds: e.durationSeconds,
-    equipment: e.equipment,
-    muscleGroups: e.muscleGroups,
-    cues: e.cues,
-    instructions: e.instructions,
-    videoUrl: e.videoUrl,
-    kind: e.kind,
-    isPrivate: e.tenantId === actor.tenantId,
-    isBasic: e.isBasic,
-    isFavourite: Array.isArray(e.favorites) ? e.favorites.length > 0 : false,
-    conditionsCount: e._count.conditions,
-    conditions: e.conditions.map((c) => ({
-      slug: c.condition.slug,
-      name: c.condition.name,
-      relation: c.relation,
-    })),
-    imageCount: e._count.images,
-    defaultWeightGrams: e.defaultWeightGrams,
-    defaultRestSeconds: e.defaultRestSeconds,
-  }));
+    });
+    const foreignAuthors = viewer.seesAll
+      ? rows
+          .filter((e) => e.tenantId === actor.tenantId && e.audience === "AUTHOR" && !isAuthorOf(viewer, e))
+          .flatMap((e) => (e.createdById ? [e.createdById] : []))
+      : [];
+    return { rows, authors: await exerciseAuthorStatesInTx(tx, actor.tenantId, foreignAuthors) };
+  });
+  return rows.map((e) => {
+    const own = e.tenantId === actor.tenantId;
+    // Un global no tiene audiencia (M37 lo deja en `TENANT` y la CHECK le prohíbe `AUTHOR`).
+    const audience: ExerciseAudience = own ? audienceOf(e.audience) : "TENANT";
+    const isMine = own && isAuthorOf(viewer, e);
+    return {
+      id: e.id,
+      slug: e.slug,
+      name: e.name,
+      description: e.description,
+      difficulty: e.difficulty,
+      defaultSets: e.defaultSets,
+      defaultReps: e.defaultReps,
+      durationSeconds: e.durationSeconds,
+      equipment: e.equipment,
+      muscleGroups: e.muscleGroups,
+      cues: e.cues,
+      instructions: e.instructions,
+      videoUrl: e.videoUrl,
+      kind: e.kind,
+      isPrivate: e.tenantId === actor.tenantId,
+      isBasic: e.isBasic,
+      isFavourite: Array.isArray(e.favorites) ? e.favorites.length > 0 : false,
+      conditionsCount: e._count.conditions,
+      conditions: e.conditions.map((c) => ({
+        slug: c.condition.slug,
+        name: c.condition.name,
+        relation: c.relation,
+      })),
+      imageCount: e._count.images,
+      defaultWeightGrams: e.defaultWeightGrams,
+      defaultRestSeconds: e.defaultRestSeconds,
+      // CF6a · C-EJP6 (ADR-053).
+      audience,
+      isMine,
+      authorName:
+        viewer.seesAll && own && audience === "AUTHOR" && !isMine && e.createdById
+          ? (authors.get(e.createdById)?.name ?? null)
+          : null,
+    };
+  });
 }
 
 /**
@@ -298,43 +406,77 @@ export async function listExercises(input: ExerciseFilters = {}): Promise<Exerci
  *   - `version`: `Exercise.updatedAt` leído AHORA, no del cache: es el token del CAS de `updateOwnExercise` y uno
  *     cacheado daría «Alguien lo cambió» falso después de que otro editara (o el cache JSON lo devuelve como string).
  *   - `isPrivate` / `canEdit`: propio del consultorio y quién lo puede editar (C-EJ3, `canEditOwnExercises`).
- * Un propio archivado entre el cache y la lectura fresca → null (como si no existiera).
+ *   - CF6a · C-EJP6 (ADR-053): `audience`, `isMine`, `authorName` y `readOnlyReason`, y `canEdit` exige ADEMÁS el
+ *     veredicto de C-EJP3 (`exerciseManageVerdict`: el autor, o Titular/Co-titular si el autor ya no administra;
+ *     D-CF6-A24). La audiencia y el autor salen de la lectura FRESCA (la misma sentencia de la versión), no del cache.
+ *     `readOnlyReason` (EJP-T-D2): `notAuthor` si el autor administra, `clinicOwned` si ya no está (o no tiene autor);
+ *     `null` con `canEdit`, en un global o cuando lo que frena es el rol, el módulo o el modo lectura (no la autoría).
+ *     El estado del autor es +1 sentencia SOLO si el viewer podría editar por rol y no es el autor (o es Titular/
+ *     Co-titular frente a un «Solo yo» ajeno, para `authorName`): un Profesional mirando lo suyo no la paga.
+ * Un propio archivado entre el cache y la lectura fresca → null (como si no existiera). Lo mismo si la lectura fresca
+ * dice que el viewer ya no lo ve (pasó a «Solo yo» de otro entre el cache y ahora): el slot no le abre nada.
  */
 export async function getExercise(slug: string) {
   const actor = await getActor();
-  const row = await getExerciseCached(actor, slug);
+  const gate = await gatingForActor();
+  const viewer = gate.viewer;
+  const row = await getExerciseCached(actor, gate, slug);
   if (!row) return null;
   const isPrivate = row.tenantId === actor.tenantId;
   let version = new Date(row.updatedAt).toISOString();
   let images: ExerciseImageDTO[] = [];
   let editorImages: ExerciseImageDTO[] = [];
-  if (isPrivate) {
-    const cur = await runWithRls(actor.tenantId, (tx) =>
-      tx.exercise.findFirst({
-        where: { id: row.id, tenantId: actor.tenantId, archivedAt: null },
-        select: { updatedAt: true },
-      })
-    );
-    if (!cur) return null;
-    version = cur.updatedAt.toISOString();
-  }
+  let audience: ExerciseAudience = "TENANT";
+  let isMine = false;
+  let authorName: string | null = null;
+  let readOnlyReason: string | null = null;
   // Mismo gate que `updateOwnExercise` (C-EJ3), para que la UI no ofrezca «Editar» a quien después rebotaría
   // (también en solo lectura).
-  const canEdit =
-    isPrivate &&
-    !writableError(actor) &&
-    modulesFor(actor.entitlements).has("ejercicios") &&
-    canEditOwnExercises(await getMemberAccess(actor));
+  const roleCanEdit =
+    modulesFor(actor.entitlements).has("ejercicios") && canEditOwnExercises(await getMemberAccess(actor));
+  let verdictOk = false;
+  if (isPrivate) {
+    const fresh = await runWithRls(actor.tenantId, async (tx) => {
+      const cur = await tx.exercise.findFirst({
+        where: { id: row.id, tenantId: actor.tenantId, archivedAt: null },
+        select: { updatedAt: true, audience: true, createdById: true },
+      });
+      if (!cur || !seesOwnRow(viewer, actor.tenantId, cur)) return null;
+      const mine = isAuthorOf(viewer, cur);
+      const authorId = cur.createdById;
+      const needsAuthor =
+        !mine && authorId !== null && (roleCanEdit || (viewer.seesAll && audienceOf(cur.audience) === "AUTHOR"));
+      const author = needsAuthor
+        ? ((await exerciseAuthorStatesInTx(tx, actor.tenantId, [authorId])).get(authorId) ?? null)
+        : null;
+      return { cur, mine, author };
+    });
+    if (!fresh) return null;
+    version = fresh.cur.updatedAt.toISOString();
+    audience = audienceOf(fresh.cur.audience);
+    isMine = fresh.mine;
+    if (viewer.seesAll && audience === "AUTHOR" && !isMine) authorName = fresh.author?.name ?? null;
+    if (roleCanEdit) {
+      verdictOk = exerciseManageVerdict(viewer, fresh.cur, fresh.author).ok;
+      if (!verdictOk) {
+        readOnlyReason = fresh.author?.manages ? EXERCISE_AUDIENCE_COPY.notAuthor : EXERCISE_AUDIENCE_COPY.clinicOwned;
+      }
+    }
+  }
+  const canEdit = isPrivate && !writableError(actor) && roleCanEdit && verdictOk;
   if (isPrivate) {
     const all = await listSignedExerciseImages(actor.tenantId, row.id, "staff", { keepUnsigned: true });
     images = all.filter((i) => i.url !== "");
     if (canEdit) editorImages = all;
   }
-  return { ...row, isPrivate, canEdit, version, images, editorImages };
+  return { ...row, isPrivate, canEdit, version, images, editorImages, audience, isMine, authorName, readOnlyReason };
 }
 
-async function getExerciseCached(actor: Awaited<ReturnType<typeof getActor>>, slug: string) {
-  const gate = await gatingForActor();
+async function getExerciseCached(
+  actor: Awaited<ReturnType<typeof getActor>>,
+  gate: ExerciseCapabilities,
+  slug: string
+) {
   const fetcher = unstable_cache(
     async (s: string) =>
       runWithRls(actor.tenantId, (tx) => tx.exercise.findFirst({
@@ -352,7 +494,9 @@ async function getExerciseCached(actor: Awaited<ReturnType<typeof getActor>>, sl
     // Enmienda EV0 (S13x): el alcance de 3 valores. Con `full ? "full" :
     // "basic"`, "none" (General) y "own" (Kine base) compartían slot y tras un
     // cambio de vertical desde /plataforma se servía el del otro alcance.
-    ["exercise:slug", slug, actor.tenantId, gate.catalogScope],
+    // CF6a · C-EJP6 / D-CF6-A16: + `gate.viewerKey` (`all` / `u:<userId>` / `anon`). Sin él, el slot que llenaba el
+    // Titular (ve todo) le servía a un Profesional el «Solo yo» de un colega por su slug (`[CF6-EJP-EX7]`).
+    ["exercise:slug", slug, actor.tenantId, gate.catalogScope, gate.viewerKey],
     {
       tags: [cacheTags.exercises(actor.tenantId), cacheTags.catalog()],
       revalidate: ttl.long,
@@ -373,7 +517,9 @@ export async function loadFilterFacets(): Promise<FilterFacets> {
   const hasDiagnostico = modulesFor(actor.entitlements).has("diagnostico");
   // S13x: `catalogScope` (none/own/full) en lugar de `hasFullCatalog`, mismo
   // motivo que en `getExercise`.
-  const gateKey = JSON.stringify({ p: actor.tenantId, scope: gate.catalogScope, dx: hasDiagnostico });
+  // CF6a · C-EJP6 / D-CF6-A16: + `gate.viewerKey`: las facetas salen de los ejercicios que el viewer VE; sin él, el
+  // grupo muscular de un «Solo yo» ajeno se filtraba por el slot del Titular (`[CF6-EJP-EX7]`).
+  const gateKey = JSON.stringify({ p: actor.tenantId, scope: gate.catalogScope, dx: hasDiagnostico, v: gate.viewerKey });
   const fetcher = unstable_cache(
     async (): Promise<FilterFacets> => {
       // Facets come from the structured MUSCLE_GROUP / EQUIPMENT tags (the
@@ -638,6 +784,8 @@ async function createExerciseImpl(raw: {
   /** F1 (C-EJ5): defaults de peso (g) y descanso (s); se precargan al compartir. */
   defaultWeightGrams?: number | null;
   defaultRestSeconds?: number | null;
+  /** CF6a · C-EJP5: «¿Quién lo ve?». Ausente = «Todo el consultorio» (`TENANT`, D-CF6-A17). */
+  audience?: ExerciseAudience;
 }): Promise<ActionResult<{ id: string; slug: string }>> {
   const actor = await getActor();
   // EV0 V.Z (N2): sin el módulo `ejercicios` (consultorio General) no se crean
@@ -663,6 +811,11 @@ async function createExerciseImpl(raw: {
   }
   const input = parsed.data;
   const name = input.name;
+  // CF6a · C-EJP5 / W1-REV-3: el autor es `actor.userId` (el rol ya pasó `canEditOwnExercises` arriba), NO
+  // `viewer.userId`. Un «Solo yo» sin usuario (actor demo) no lo vería nadie: se rechaza antes de escribir nada (la CHECK
+  // `Exercise_audience_check` de M37 también lo frenaría, después de los tags globales).
+  const audience: ExerciseAudience = input.audience ?? "TENANT";
+  if (audience === "AUTHOR" && !actor.userId) return { ok: false, error: EXERCISE_AUDIENCE_COPY.noAuthor };
   // F1 (C-EJ1): el video se valida y se canoniza ANTES de los upserts de `Tag` (tabla global), igual que zod.
   const video = normalizeExerciseVideoUrl(input.videoUrl);
   if (!video.ok) return { ok: false, error: video.error, fieldErrors: { videoUrl: [video.error] } };
@@ -706,6 +859,7 @@ async function createExerciseImpl(raw: {
         // — the global catalog is curated centrally.
         tenantId: actor.tenantId,
         createdById: actor.userId ?? null,
+        audience,
         tags: allTagSlugs.length
           ? {
               create: allTagSlugs.map((slug) => ({
@@ -727,6 +881,7 @@ async function createExerciseImpl(raw: {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       return { ok: false, error: "Ya existe un ejercicio con ese nombre." };
     }
+    if (isAudienceCheckError(e)) return { ok: false, error: EXERCISE_AUDIENCE_COPY.noAuthor };
     return { ok: false, error: "No pudimos crear el ejercicio." };
   }
 }
@@ -739,6 +894,12 @@ async function createExerciseImpl(raw: {
 // (en prod la conexión es BYPASSRLS: el `tenantId` del WHERE es la única barrera, y es lo que deja a los globales
 // —`tenantId` NULL, de Plataforma— fuera de alcance). Un global o un propio de otro consultorio dan «no encontrado»:
 // no se distingue «existe pero no es tuyo» de «no existe». Audit en la tx, solo ids y NOMBRES de campo (C-EJ12).
+//
+// CF6a · C-EJP5 (ADR-053, D-CF6-A24): después del gate de rol, la AUTORÍA. Un par que no VE el ejercicio (un «Solo yo»
+// ajeno) recibe `notFound`, el mismo copy que un id inventado (no confirma que existe); uno que lo ve y no lo administra
+// (`exerciseManageVerdict`: el autor, o Titular/Co-titular si el autor ya no está) recibe `notAuthor`. El veredicto se
+// decide en la tx que escribe; el estado del autor es +1 sentencia solo para Titular/Co-titular que no son el autor.
+// `createdById` no se escribe nunca acá (guard C-EJP12 (5)).
 // ──────────────────────────────────────────────────────────────────────
 
 type EditFail = { ok: false; error: string; fieldErrors?: Record<string, string[]> };
@@ -787,6 +948,7 @@ async function updateOwnExerciseImpl(input: UpdateOwnExerciseInput): Promise<Act
   const video = p.videoUrl === undefined ? null : normalizeExerciseVideoUrl(p.videoUrl);
   if (video && !video.ok) return { ok: false, error: video.error, fieldErrors: { videoUrl: [video.error] } };
   const tenantId = actor.tenantId;
+  const viewer = (await gatingForActor()).viewer;
 
   // Lectura previa (sin lock): decide «no encontrado» / «archivado» / stale ANTES de escribir tags globales, y da los
   // valores actuales para auditar solo lo que cambia de verdad. El CAS de abajo vuelve a exigir todo en el UPDATE.
@@ -810,12 +972,21 @@ async function updateOwnExerciseImpl(input: UpdateOwnExerciseInput): Promise<Act
         archivedAt: true,
         updatedAt: true,
         tags: { select: { tag: { select: { slug: true, kind: true } } } },
+        // CF6a · C-EJP5: para la visibilidad y el veredicto (y `audience` para auditar solo si cambia).
+        audience: true,
+        createdById: true,
       },
     })
   );
-  if (!current) return editFail(EXERCISE_EDIT_COPY.notFound);
+  if (!current || !seesOwnRow(viewer, tenantId, current)) return editFail(EXERCISE_EDIT_COPY.notFound);
+  // C-EJP3 sin leer al autor: si el viewer no ve todo, solo administra lo suyo. Corta ANTES de los tags globales; el
+  // caso Titular/Co-titular (depende del autor) se decide en la tx de abajo.
+  if (!viewer.seesAll && !isAuthorOf(viewer, current)) return editFail(EXERCISE_AUDIENCE_COPY.notAuthor);
   if (current.archivedAt) return editFail(EXERCISE_EDIT_COPY.archived);
   if (current.updatedAt.getTime() !== new Date(p.expectedUpdatedAt).getTime()) return editFail(EXERCISE_EDIT_COPY.stale);
+  // C-EJP5: un propio sin autor (anteriores a mayo, D-CF6-A10) no puede ser «Solo yo»: no lo vería nadie más que el
+  // Titular y el Co-titular (y la CHECK de M37 lo rechaza igual; ver el catch).
+  if (p.audience === "AUTHOR" && current.createdById === null) return editFail(EXERCISE_AUDIENCE_COPY.noAuthor);
 
   // Solo lo que cambia (el audit lista estos nombres; un campo reenviado igual no es un cambio).
   const next = {
@@ -831,6 +1002,8 @@ async function updateOwnExerciseImpl(input: UpdateOwnExerciseInput): Promise<Act
     videoUrl: video?.ok ? video.url : undefined,
     defaultWeightGrams: p.defaultWeightGrams,
     defaultRestSeconds: p.defaultRestSeconds,
+    // CF6a · C-EJP5 (D-CF6-A13): entra a `data` y a `fields` del audit como cualquier campo (solo el nombre, no el valor).
+    audience: p.audience,
   };
   const data: Prisma.ExerciseUpdateManyMutationInput = {};
   const fields: string[] = [];
@@ -863,6 +1036,16 @@ async function updateOwnExerciseImpl(input: UpdateOwnExerciseInput): Promise<Act
 
   try {
     const out = await runWithRls(tenantId, async (tx): Promise<ActionResult<UpdateOwnExerciseResult>> => {
+      // C-EJP5: el veredicto en la tx que escribe (Titular/Co-titular frente a un autor que administra → `notAuthor`).
+      if (!(await manageVerdictInTx(tx, tenantId, viewer, current)).ok) return editFail(EXERCISE_AUDIENCE_COPY.notAuthor);
+      // INT-W2 (W2-REV-2 / EJP-EX-H3): solo el autor CIERRA un ejercicio. Pasado el veredicto, el único que no es el autor
+      // y llega acá es el Titular/Co-titular frente a un autor que ya no administra (se fue, archivado, rol que no crea):
+      // pasarlo a «Solo yo» lo dejaba privado de alguien ausente (el «¿Dejarlo solo para vos?» era falso) y, si el autor
+      // volvía, el Titular perdía la edición. Abrirlo (AUTHOR → TENANT) sigue permitido (Bordes de §A.4). Va DESPUÉS del
+      // veredicto para que, con el autor presente, el copy siga siendo `notAuthor`; 0 sentencias.
+      if (p.audience === "AUTHOR" && current.audience !== "AUTHOR" && !isAuthorOf(viewer, current)) {
+        return editFail(EXERCISE_AUDIENCE_COPY.noAuthor);
+      }
       let tagsChanged = false;
       let resolved: { id: string; slug: string }[] = [];
       if (desiredSlugs) {
@@ -915,6 +1098,8 @@ async function updateOwnExerciseImpl(input: UpdateOwnExerciseInput): Promise<Act
   } catch (e) {
     const ro = readOnlyFailure(e);
     if (ro) return ro;
+    // CF6a · C-EJP5: el 23514 de `Exercise_audience_check` (M37) va ANTES del genérico de CHECK: es «sin autor».
+    if (isAudienceCheckError(e)) return editFail(EXERCISE_AUDIENCE_COPY.noAuthor);
     // 23514 = CHECK `Exercise_f1_defaults_check` de M31 (no debería llegar: zod usa los mismos rangos). Prisma lo
     // devuelve como error desconocido con el SQLSTATE en el texto, que nunca se muestra.
     if (e instanceof Error && /23514|check constraint/i.test(e.message)) return editFail(EXERCISE_EDIT_COPY.outOfRange);
@@ -939,16 +1124,26 @@ async function archiveOwnExerciseImpl(input: ArchiveOwnExerciseInput): Promise<A
   if (!parsed.success) return editFail(EXERCISE_EDIT_COPY.invalid);
   const { id } = parsed.data;
   const tenantId = actor.tenantId;
+  const viewer = (await gatingForActor()).viewer;
   try {
     const out = await runWithRls(tenantId, async (tx): Promise<ActionResult<{ id: string }> & { slug?: string }> => {
+      // CF6a · C-EJP5: la lectura va ANTES del UPDATE (antes iba después, solo por el slug): decide visibilidad y
+      // autoría en la misma tx y sin escribir. Misma cantidad de lecturas que antes (guard C-EJP12 (1)).
+      const row = await tx.exercise.findFirst({
+        where: { id, tenantId },
+        select: { slug: true, archivedAt: true, audience: true, createdById: true },
+      });
+      // Un «Solo yo» ajeno que el viewer no ve = un id inventado (no confirma que existe).
+      if (!row || !seesOwnRow(viewer, tenantId, row)) return editFail(EXERCISE_EDIT_COPY.notFound);
+      if (!(await manageVerdictInTx(tx, tenantId, viewer, row)).ok) return editFail(EXERCISE_AUDIENCE_COPY.notAuthor);
+      if (row.archivedAt) return editFail(EXERCISE_EDIT_COPY.alreadyArchived);
       // BC4 (C-ARC1/C-ARC7): `archiveStamp` (quién y cuándo) y el audit del núcleo (`exercise.archive`, solo ids). Se
-      // restaura desde Archivados (`lib/archived/own-exercise.ts`; ZF1 sacó `restoreOwnExercise`, ZB-7).
+      // restaura desde Archivados (`lib/archived/own-exercise.ts`; ZF1 sacó `restoreOwnExercise`, ZB-7). El WHERE
+      // repite `archivedAt: null`: 0 filas = otro lo archivó entre la lectura y acá.
       const res = await tx.exercise.updateMany({
         where: { id, tenantId, archivedAt: null },
         data: archiveStamp(actor),
       });
-      const row = await tx.exercise.findFirst({ where: { id, tenantId }, select: { slug: true } });
-      if (!row) return editFail(EXERCISE_EDIT_COPY.notFound);
       if (res.count !== 1) return editFail(EXERCISE_EDIT_COPY.alreadyArchived);
       await auditArchiveInTx(tx, { tenantId, actorId: actor.userId, kind: "ownExercise", id, action: "archive" });
       return { ok: true, data: { id }, slug: row.slug };

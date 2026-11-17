@@ -25,6 +25,10 @@
  *
  * Decisión de sesión EJP-T-D1: lo que ya está verde con el árbol de W1 va como `it` de guarda con su ID (un `it.fails`
  * que pasa es rojo). TPL5 tiene una parte que ya pasa (B) y una que falla hasta W2 (A): queda `it.fails` por la de A.
+ * W2 (EJP-TPL): TPL1, TPL2, TPL4 y TPL5 dados vuelta (`lib/plan-templates.ts` + `validatePlanRefsInTx` con
+ * `exerciseViewerOf` y `existingExerciseIds`). TPL6..TPL8 nuevos: el autor que ya no está (`privateOf` =
+ * `PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR`), el privado archivado (no se marca ni se conserva) y el id privado que NO estaba
+ * en la plantilla por el camino del motor (con servicio).
  *
  * Símbolos REALES (`lib/plan-templates.ts`, `previewPlan` / `createPlan` de `lib/plans.ts`) con el `getActor()` real;
  * solo se mockean la sesión (`asUser`) y `next/cache` (integration-setup). Fixtures por el owner.
@@ -33,7 +37,11 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { createPlanTemplate, getPlanTemplate, getTemplatePrefill, updatePlanTemplate } from "@/lib/plan-templates";
-import type { PlanTemplateDetail, PlanTemplatePrefill } from "@/lib/plan-templates-types";
+import {
+  PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR,
+  type PlanTemplateDetail,
+  type PlanTemplatePrefill,
+} from "@/lib/plan-templates-types";
 import { createPlan, previewPlan } from "@/lib/plans";
 import type { PlanCreateInput, PlanPreview, PlanRowResolution } from "@/lib/plans-types";
 import { displayMemberName } from "@/lib/display-name";
@@ -50,9 +58,9 @@ import { asUser } from "@/tests/helpers/actor";
 const RUN = process.env.INTEGRATION === "1";
 const PRIVATE_NAME = "Ejercicio privado"; // C-EJP8, literal
 
-// Forma de W2 (C-EJP8): hoy no existe en los tipos; se lee suelta para que la suite compile antes que el código.
-type DetailExW2 = PlanTemplateDetail["exercises"][number] & { privateOf?: string | null };
-type PrefillW2 = PlanTemplatePrefill & { privateDropped?: { count: number; authors: string[] } };
+// C-EJP8 (W2, EJP-TPL): `privateOf` y `privateDropped` ya están en los tipos; los alias quedan para leer igual que en W1.
+type DetailExW2 = PlanTemplateDetail["exercises"][number];
+type PrefillW2 = PlanTemplatePrefill;
 
 /** Lunes y jueves 10:00 AR (C6: 0=Dom). */
 const LUN_JUE_10 = {
@@ -173,7 +181,7 @@ describe.skipIf(!RUN)("CF6-EJP-TPL · plantillas con el «Solo yo» de un colega
     await db.$disconnect();
   });
 
-  it.fails("[CF6-EJP-TPL1] el detalle marca `privateOf` y no filtra el nombre; el Titular lo ve con su nombre", async () => {
+  it("[CF6-EJP-TPL1] el detalle marca `privateOf` y no filtra el nombre; el Titular lo ve con su nombre", async () => {
     asUser(B.userId);
     const r = await getPlanTemplate(tplB);
     expect(r.ok).toBe(true);
@@ -196,7 +204,7 @@ describe.skipIf(!RUN)("CF6-EJP-TPL · plantillas con el «Solo yo» de un colega
     });
   });
 
-  it.fails("[CF6-EJP-TPL2] B guarda su plantilla con el id privado que ya estaba: se conserva", async () => {
+  it("[CF6-EJP-TPL2] B guarda su plantilla con el id privado que ya estaba: se conserva", async () => {
     const before = await tplRow(tplB);
     asUser(B.userId);
     const r = await updatePlanTemplate({
@@ -232,7 +240,7 @@ describe.skipIf(!RUN)("CF6-EJP-TPL · plantillas con el «Solo yo» de un colega
     expect(ok).toMatchObject({ ok: true });
   });
 
-  it.fails("[CF6-EJP-TPL4] el prefill no carga el privado e informa `privateDropped` con el autor", async () => {
+  it("[CF6-EJP-TPL4] el prefill no carga el privado e informa `privateDropped` con el autor", async () => {
     asUser(B.userId);
     const r = await getTemplatePrefill(tplB);
     expect(r.ok).toBe(true);
@@ -244,7 +252,7 @@ describe.skipIf(!RUN)("CF6-EJP-TPL · plantillas con el «Solo yo» de un colega
     expect(JSON.stringify(p)).not.toContain("CENTINELA");
   });
 
-  it.fails("[CF6-EJP-TPL5] el plan de B sale sin el privado y con `templateId`; el de A, desde su plantilla, lo lleva", async () => {
+  it("[CF6-EJP-TPL5] el plan de B sale sin el privado y con `templateId`; el de A, desde su plantilla, lo lleva", async () => {
     // B: el motor filtra los de la plantilla que no ve (no rechaza el alta) y conserva el vínculo.
     asUser(B.userId);
     const pB = await addPatient(db, K, { assignedPractitionerId: B.practitionerId });
@@ -281,5 +289,116 @@ describe.skipIf(!RUN)("CF6-EJP-TPL · plantillas con el «Solo yo» de un colega
     if (!ra.ok || !("programId" in ra)) return;
     expect((await db.treatmentProgram.findUniqueOrThrow({ where: { id: ra.programId } })).templateId).toBe(t.data.id);
     expect(await sessionExerciseIds(ra.programId)).toEqual([exShared.id]);
+  });
+
+  // ── W2 (EJP-TPL): bordes de C-EJP8 que la suite de W1 no cubría ────────────────────────────────────────────────────
+
+  it("[CF6-EJP-TPL6] autor que ya no está: `privateOf` = «alguien que ya no está» (sin su nombre) y se conserva igual", async () => {
+    const C = await addPractitioner(db, K);
+    const exC = await exercise({ by: C.userId, name: `CENTINELA TPL6 de C ${s}` });
+    asUser(B.userId);
+    const t = await createPlanTemplate({ name: `TPL6 de B ${s}`, totalSessions: 2, exerciseIds: [exC.id, exB.id] });
+    if (!t.ok) throw new Error(`template: ${t.error}`);
+    await db.exercise.update({ where: { id: exC.id }, data: { audience: "AUTHOR" } });
+    const gone = new Date();
+    // Quitado del equipo = archivado (CHECK `Membership_archived_check` de M34: archivedAt ⇒ disabledAt).
+    await db.membership.update({
+      where: { userId_tenantId: { userId: C.userId, tenantId: K.tenantId } },
+      data: { archivedAt: gone, disabledAt: gone },
+    });
+    const nameC = displayMemberName(
+      (await db.userProfile.findUniqueOrThrow({ where: { id: C.userId }, select: { fullName: true } })).fullName
+    );
+
+    const d = await getPlanTemplate(t.data.id);
+    if (!d.ok) throw new Error(d.error);
+    expect(d.data.exercises[0]).toEqual({
+      id: exC.id,
+      name: PRIVATE_NAME,
+      assignable: false,
+      privateOf: PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR,
+    });
+    expect(JSON.stringify(d)).not.toContain("CENTINELA");
+    if (nameC) expect(JSON.stringify(d.data.exercises)).not.toContain(nameC);
+
+    const pre = await getTemplatePrefill(t.data.id);
+    if (!pre.ok) throw new Error(pre.error);
+    expect(pre.data.privateDropped).toEqual({ count: 1, authors: [PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR] });
+    expect(pre.data.droppedExercises).toBe(0); // EJP-TPL-D2: el privado no cuenta dos veces
+
+    const before = await tplRow(t.data.id);
+    const u = await updatePlanTemplate({
+      id: t.data.id,
+      expectedUpdatedAt: before.updatedAt.toISOString(),
+      exerciseIds: [exC.id, exB.id],
+    });
+    expect(u).toMatchObject({ ok: true });
+    expect((await tplRow(t.data.id)).exerciseIds).toEqual([exC.id, exB.id]);
+  });
+
+  it("[CF6-EJP-TPL7] un privado ajeno ARCHIVADO no se marca ni se conserva: sale como no disponible y guardarlo se rechaza", async () => {
+    const exArch = await exercise({ by: A.userId, name: `CENTINELA TPL7 ${s}` });
+    asUser(B.userId);
+    const t = await createPlanTemplate({ name: `TPL7 de B ${s}`, totalSessions: 2, exerciseIds: [exArch.id, exB.id] });
+    if (!t.ok) throw new Error(`template: ${t.error}`);
+    await db.exercise.update({
+      where: { id: exArch.id },
+      data: { audience: "AUTHOR", archivedAt: new Date(), archivedByUserId: A.userId },
+    });
+
+    const d = await getPlanTemplate(t.data.id);
+    if (!d.ok) throw new Error(d.error);
+    expect(d.data.exercises[0]).toEqual({ id: exArch.id, name: "Ejercicio no disponible", assignable: false, privateOf: null });
+    expect(JSON.stringify(d)).not.toContain("CENTINELA");
+
+    const pre = await getTemplatePrefill(t.data.id);
+    if (!pre.ok) throw new Error(pre.error);
+    expect(pre.data.privateDropped).toEqual({ count: 0, authors: [] });
+    expect(pre.data.droppedExercises).toBe(1);
+
+    // Ya estaba en la plantilla, pero archivado: `existingExerciseIds` exige «no archivado» (C-EJP8).
+    const before = await tplRow(t.data.id);
+    const u = await updatePlanTemplate({
+      id: t.data.id,
+      expectedUpdatedAt: before.updatedAt.toISOString(),
+      exerciseIds: [exArch.id, exB.id],
+    });
+    expect(u).toMatchObject({ ok: false, error: "Hay ejercicios que no se pueden asignar." });
+    expect(await tplRow(t.data.id)).toEqual(before);
+  });
+
+  it("[CF6-EJP-TPL8] con servicio (camino de validatePlanRefsInTx): conserva el privado que ya estaba y rechaza uno nuevo", async () => {
+    asUser(B.userId);
+    const t = await createPlanTemplate({
+      name: `TPL8 de B ${s}`,
+      totalSessions: 2,
+      serviceId: K.serviceId,
+      exerciseIds: [exB.id],
+    });
+    if (!t.ok) throw new Error(`template: ${t.error}`);
+    // La plantilla ya tenía el de A (lo guardó cuando era «Todo el consultorio»): se escribe a mano para no depender
+    // del orden de los tests.
+    await db.planTemplate.update({ where: { id: t.data.id }, data: { exerciseIds: [exShared.id, exB.id] } });
+
+    const r0 = await tplRow(t.data.id);
+    // `durationMin` toca las refs → valida con `validatePlanRefsInTx` (servicio del autor + ejercicios).
+    const ok = await updatePlanTemplate({
+      id: t.data.id,
+      expectedUpdatedAt: r0.updatedAt.toISOString(),
+      durationMin: 45,
+      exerciseIds: [exShared.id, exB.id],
+    });
+    expect(ok).toMatchObject({ ok: true });
+    expect(await tplRow(t.data.id)).toMatchObject({ exerciseIds: [exShared.id, exB.id] });
+
+    const r1 = await tplRow(t.data.id);
+    const bad = await updatePlanTemplate({
+      id: t.data.id,
+      expectedUpdatedAt: r1.updatedAt.toISOString(),
+      durationMin: 50,
+      exerciseIds: [exShared.id, exB.id, exNewPriv.id],
+    });
+    expect(bad).toMatchObject({ ok: false, error: "Hay ejercicios que no se pueden asignar." });
+    expect(await tplRow(t.data.id)).toEqual(r1);
   });
 });

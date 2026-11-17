@@ -6,6 +6,7 @@
  *   - (a) los cargos como desglose, con la aclaración de que ya están en las líneas;
  *   - (d) los 4 tramos + el total; sin montos los `cents` siguen null;
  *   - el libro se arma con esas columnas (montos enteros de centavos: no tira).
+ * CF6a · RC-S: `[CF6-RC-S5]` (C-RC4) las mismas filas por profesional en (a), con Σ filas = total por concepto.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -15,6 +16,7 @@ import {
   moneyFeeXlsxRows,
   receivablesFeeXlsxRows,
 } from "@/lib/reports/xlsx-internal";
+import { feeMoneyFromJson } from "@/lib/reports/report-logic";
 import type { ReportBookingsBlock, ReportFeeMoney, ReportFeePending } from "@/lib/reports/report-types";
 
 const counts = { done: 0, missed: 0, upcoming: 0, cancelled: 0 };
@@ -78,6 +80,7 @@ describe("[REP+S-X] Reportes+ en el Excel", () => {
       collectedOnline: { count: 0, cents: 0 },
       collectedDeposit: { count: 0, cents: 0 },
       waived: { count: 1, cents: 300_000 },
+      byPractitioner: [],
     };
     const a = moneyFeeXlsxRows(fees);
     expect(a.map((r) => r.concept)).toEqual([
@@ -103,6 +106,53 @@ describe("[REP+S-X] Reportes+ en el Excel", () => {
     const d = receivablesFeeXlsxRows(pending);
     expect(d).toHaveLength(5);
     expect(d[4]).toMatchObject({ section: "Cargos por ausencia pendientes", concept: "Total", count: 1, amount: null });
+  });
+
+  it("[CF6-RC-S5] (a) el Excel suma las MISMAS filas por profesional (C-RC4): Σ filas = total por concepto", () => {
+    // Bloque como lo deja el loader: total = Σ filas (`projectFeeMoney` / `sumFeeMoney`).
+    const fees = feeMoneyFromJson([
+      { pid: "p1", name: "Ana", generatedCount: 2, generatedCents: 800_000, manualCount: 1, manualCents: 300_000, onlineCount: 1, onlineCents: 250_000, depositCount: 1, depositCents: 50_000 },
+      { pid: "p2", name: "Bruno", generatedCount: 1, generatedCents: 500_000, waivedCount: 1, waivedCents: 500_000 },
+    ]);
+    const rows = moneyFeeXlsxRows(fees);
+    // 5 del total + 5 por cada profesional + la aclaración, en ese orden.
+    expect(rows).toHaveLength(5 + 5 * 2 + 1);
+    expect(rows.slice(5, 10).every((r) => r.section === "Cargos por ausencia · Ana")).toBe(true);
+    expect(rows.slice(10, 15).every((r) => r.section === "Cargos por ausencia · Bruno")).toBe(true);
+    expect(rows[rows.length - 1].concept).toBe("Lo cobrado ya está en las líneas del resumen (no se suma otra vez).");
+    const total = rows.slice(0, 5);
+    for (const t of total) {
+      const per = rows.filter((r) => r.concept === t.concept && String(r.section).startsWith("Cargos por ausencia · "));
+      expect(per, String(t.concept)).toHaveLength(2);
+      expect(per.reduce((a, r) => a + Number(r.count), 0), String(t.concept)).toBe(t.count);
+      expect(per.reduce((a, r) => a + Number(r.amount), 0), String(t.concept)).toBe(t.amount);
+    }
+    // El desglose completo por profesional: a mano, MP y con la seña por separado.
+    expect(rows.slice(5, 10).map((r) => [r.concept, r.count, r.amount])).toEqual([
+      ["Cargos generados", 2, 800_000],
+      ["Cargos cobrados · A mano", 1, 300_000],
+      ["Cargos cobrados · Por Mercado Pago", 1, 250_000],
+      ["Cargos cobrados · Con la seña", 1, 50_000],
+      ["Cargos perdonados", 0, 0],
+    ]);
+  });
+
+  it("[CF6-RC-S5] el libro se arma con las filas por profesional de (a) (montos enteros: no tira)", async () => {
+    const fees = feeMoneyFromJson([{ pid: "p1", name: "=HYPERLINK(\"x\")", manualCount: 1, manualCents: 300_000 }]);
+    const buf = await buildReportWorkbook([
+      {
+        sheetName: "Ingresos",
+        headerLines: ["Consultorio Sintético"],
+        columns: [
+          { key: "section", label: "Sección", type: "text" },
+          { key: "concept", label: "Concepto", type: "text" },
+          { key: "count", label: "Cobros", type: "int" },
+          { key: "amount", label: "Monto", type: "money" },
+        ],
+        rows: moneyFeeXlsxRows(fees),
+      },
+    ]);
+    expect(buf.length).toBeGreaterThan(0);
   });
 
   it("[REP+S-X4] el libro se arma con las columnas nuevas de (b)", async () => {

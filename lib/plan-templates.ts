@@ -40,7 +40,8 @@ import { memberCapabilitiesForActor } from "@/lib/authz";
 import { capabilitiesForMembership, MEMBER_ACCESS_SELECT, type Capability } from "@/lib/capabilities";
 import { auditInTx } from "@/lib/audit";
 import { archiveStamp, auditArchiveInTx, restoreStamp } from "@/lib/archive-internal";
-import { assignableExerciseWhere, gatingForActor, type ExerciseCapabilities } from "@/lib/plan-gating";
+import { assignableExerciseWhere, gatingForActor, type ExerciseCapabilities, type ExerciseViewer } from "@/lib/plan-gating";
+import { privateExerciseBlockersInTx } from "@/lib/exercise-audience-internal";
 import { PLAN_MAX_SESSIONS, type Discipline } from "@/lib/plans-constants";
 import {
   PLAN_ENGINE_COPY,
@@ -48,11 +49,14 @@ import {
   legacyFrequency,
   validatePlanRefsInTx,
 } from "@/lib/plans-engine-internal";
+import { clientExercisesAcceptedInTx, liveTenantExerciseIdsInTx } from "@/lib/plan-exercise-refs-internal";
 import { PlanEditorPrefillSchema, type PlanEditorPrefill } from "@/lib/plans-deeplink";
 import type { PlanPricingInput, PlanScheduleV1 } from "@/lib/plans-types";
 import type { ActionResult } from "@/lib/validation";
 
 import {
+  PLAN_TEMPLATE_PRIVATE_NAME,
+  PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR,
   PlanTemplateCreateSchema,
   PlanTemplateUpdateSchema,
   type PlanTemplateCreateInput,
@@ -142,6 +146,11 @@ async function templateGateInTx(
  *
  * Devuelve la disciplina a guardar: la elegida, o la del servicio si no se
  * eligió (así `/planes/[disciplina]` la encuentra).
+ *
+ * CF6a C-EJP8 (D-CF6-A15): `existingExerciseIds` = los ids que la plantilla YA
+ * tenía (leídos de la fila por el server, nunca del input). Uno de esos que el
+ * actor no ve (el «Solo yo» de un colega) se acepta si sigue vivo en este
+ * consultorio; un id NUEVO tiene que ser asignable ([CF6-EJP-TPL2/3]).
  */
 async function validateTemplateRefsInTx(
   tx: Tx,
@@ -151,7 +160,9 @@ async function validateTemplateRefsInTx(
   exerciseIds: ReadonlyArray<string> | undefined,
   authorId: string,
   /** BC4: el servicio que la plantilla YA tenía (editar): si después lo archivaron, se puede seguir guardando con él. */
-  existingServiceId: string | null = null
+  existingServiceId: string | null = null,
+  /** CF6a C-EJP8: los ejercicios que la plantilla YA tenía (editar). Vacío en el alta. */
+  existingExerciseIds: ReadonlyArray<string> = []
 ): Promise<Discipline | null> {
   if (refs.serviceId) {
     const ok = await validatePlanRefsInTx(tx, actor, {
@@ -162,6 +173,7 @@ async function validateTemplateRefsInTx(
       durationMin: refs.durationMin,
       exerciseIds,
       existingServiceId,
+      existingExerciseIds,
     });
     return refs.discipline ?? ok.service.discipline;
   }
@@ -170,9 +182,42 @@ async function validateTemplateRefsInTx(
       where: { AND: [{ id: { in: [...exerciseIds] } }, assignableExerciseWhere(gate)] },
       select: { id: true },
     });
-    if (ok.length !== exerciseIds.length) throw new PlanRejected(PLAN_ENGINE_COPY.exercises, "exerciseIds");
+    const accepted = await clientExercisesAcceptedInTx(
+      tx,
+      actor.tenantId,
+      exerciseIds,
+      new Set(ok.map((e) => e.id)),
+      existingExerciseIds
+    );
+    if (!accepted) throw new PlanRejected(PLAN_ENGINE_COPY.exercises, "exerciseIds");
   }
   return refs.discipline;
+}
+
+/**
+ * CF6a C-EJP8: de `ids` (los que el actor NO ve / no puede asignar), los «Solo yo» de un colega que siguen vivos, con
+ * el `privateOf` a mostrar: el nombre del autor si todavía lo administra; si no, `PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR`
+ * (misma regla que `privateOf` / `privateOrphan` de C-EJP14). Nunca lee nombre ni contenido del ejercicio.
+ * Un privado ARCHIVADO no entra (sale como cualquier no disponible): conservarlo al guardar lo rechazaría el server
+ * (`existingExerciseIds` exige «no archivado»).
+ * Sentencias: 0 si el viewer ve todo o no hay ids; 1 si ninguno es privado ajeno; 2 si hay alguno.
+ */
+async function livePrivateAuthorsInTx(
+  tx: Tx,
+  tenantId: string,
+  viewer: ExerciseViewer,
+  ids: ReadonlyArray<string>
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!ids.length) return out;
+  const blockers = await privateExerciseBlockersInTx(tx, tenantId, viewer, ids);
+  if (!blockers.size) return out;
+  const live = await liveTenantExerciseIdsInTx(tx, tenantId, [...blockers.keys()]);
+  for (const [id, b] of blockers) {
+    if (!live.has(id)) continue;
+    out.set(id, b.authorManages && b.authorName ? b.authorName : PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR);
+  }
+  return out;
 }
 
 /** Pricing del input → las 3 columnas (CHECK `PlanTemplate_pricing_check`: modo + un solo precio). */
@@ -322,10 +367,18 @@ export async function getPlanTemplate(id: string): Promise<ActionResult<PlanTemp
         : [[], []];
       const names = new Map(visible.map((e) => [e.id, e.name]));
       const ok = new Set(assignable.map((e) => e.id));
+      // CF6a C-EJP8 (D-CF6-A15): el «Solo yo» de un colega se marca (`privateOf`) y el drawer lo conserva al guardar; su
+      // nombre real no viaja. Solo se pregunta por los que el actor no ve (Titular/Co-titular: 0 sentencias).
+      const privateOf = await livePrivateAuthorsInTx(tx, actor.tenantId, gate.viewer, ids.filter((eid) => !names.has(eid)));
       const detail: PlanTemplateDetail = {
         ...toRow(r, (authorId) => manage && (isAdmin || isActorPractitioner(actor, authorId))),
         notes: r.notes,
-        exercises: ids.map((eid) => ({ id: eid, name: names.get(eid) ?? "Ejercicio no disponible", assignable: ok.has(eid) })),
+        exercises: ids.map((eid) => {
+          const author = privateOf.get(eid);
+          return author !== undefined
+            ? { id: eid, name: PLAN_TEMPLATE_PRIVATE_NAME, assignable: false, privateOf: author }
+            : { id: eid, name: names.get(eid) ?? "Ejercicio no disponible", assignable: ok.has(eid), privateOf: null };
+        }),
       };
       return { ok: true as const, data: detail };
     });
@@ -386,7 +439,16 @@ export async function getTemplatePrefill(templateId: string): Promise<ActionResu
         .map((id) => byId.get(id))
         .filter((e): e is NonNullable<typeof e> => e !== undefined)
         .map((e) => ({ exerciseId: e.id, name: e.name, sets: e.defaultSets ?? DEFAULT_SETS, reps: e.defaultReps ?? DEFAULT_REPS }));
-      const droppedExercises = ids.length - exercises.length;
+      // CF6a C-EJP8: el «Solo yo» de un colega no se carga (el motor tampoco lo escribe: lo filtra como a cualquier
+      // ejercicio de la plantilla que el actor no puede asignar) y se avisa aparte, con el autor (EJP-TPL-D2:
+      // `droppedExercises` queda para archivados / fuera del catálogo; no se cuenta dos veces).
+      const privateAuthors = await livePrivateAuthorsInTx(tx, actor.tenantId, gate.viewer, ids.filter((id) => !byId.has(id)));
+      const privateIds = ids.filter((id) => privateAuthors.has(id));
+      const privateDropped = {
+        count: privateIds.length,
+        authors: Array.from(new Set(privateIds.map((id) => privateAuthors.get(id)!))),
+      };
+      const droppedExercises = ids.length - exercises.length - privateDropped.count;
       const serviceOk = !!service && (!t.discipline || !service.discipline || service.discipline === t.discipline);
       const schedule = scheduleOf(t.schedule);
       const pricing = pricingOf(t);
@@ -413,6 +475,7 @@ export async function getTemplatePrefill(templateId: string): Promise<ActionResu
           notes: t.notes,
           exercises,
           droppedExercises,
+          privateDropped,
           serviceDropped: !!t.serviceId && !serviceOk,
         },
       };
@@ -520,7 +583,7 @@ async function updatePlanTemplateImpl(
       const { gate, isAdmin } = await templateGateInTx(tx, actor);
       const cur = await tx.planTemplate.findFirst({
         where: { id: p.id, tenantId: actor.tenantId },
-        select: { id: true, authorId: true, updatedAt: true, discipline: true, serviceId: true, durationMin: true },
+        select: { id: true, authorId: true, updatedAt: true, discipline: true, serviceId: true, durationMin: true, exerciseIds: true },
       });
       if (!cur) return "not_found" as const;
       if (!isAdmin && !isActorPractitioner(actor, cur.authorId)) throw new ForbiddenError(COPY.notAuthor);
@@ -541,7 +604,9 @@ async function updatePlanTemplateImpl(
           refsTouched ? merged : { discipline: merged.discipline, serviceId: null, durationMin: null },
           p.exerciseIds,
           cur.authorId,
-          cur.serviceId
+          cur.serviceId,
+          // CF6a C-EJP8: los que YA estaban, de la fila (nunca del input): el «Solo yo» de un colega se conserva.
+          exerciseIdsOf(cur.exerciseIds)
         );
       }
 

@@ -193,7 +193,7 @@ describe.skipIf(!RUN)("CF6-EJP-USE · el «Solo yo» de un colega en sesiones y 
 
   // ── «Volver a compartir» con el autor (W2) ──────────────────────────────────────────────────────────────────────
 
-  it.fails("[CF6-EJP-USE4] «Volver a compartir» un ejercicio que A pasó a «Solo yo» → `privateOf(<A>)`, sin fila nueva", async () => {
+  it("[CF6-EJP-USE4] «Volver a compartir» un ejercicio que A pasó a «Solo yo» → `privateOf(<A>)`, sin fila nueva", async () => {
     const { exerciseId, shareId } = await revokedShareOfNowPrivate(A.userId);
     const rows = await db.patientExerciseShare.count({ where: { tenantId: K.tenantId, exerciseId } });
     asUser(B.userId);
@@ -203,7 +203,7 @@ describe.skipIf(!RUN)("CF6-EJP-USE · el «Solo yo» de un colega en sesiones y 
     expect(await liveShares(exerciseId)).toBe(0);
   });
 
-  it.fails("[CF6-EJP-USE5] «Volver a compartir» con el autor fuera del equipo → `privateOrphan`, sin nombre", async () => {
+  it("[CF6-EJP-USE5] «Volver a compartir» con el autor fuera del equipo → `privateOrphan`, sin nombre", async () => {
     const A3 = await addPractitioner(db, K);
     const nameA3 = displayMemberName(
       (await db.userProfile.findUniqueOrThrow({ where: { id: A3.userId }, select: { fullName: true } })).fullName

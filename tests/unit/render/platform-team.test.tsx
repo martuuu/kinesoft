@@ -19,6 +19,7 @@ vi.mock("@/lib/platform-team", () => ({
   platformSendMemberPasswordReset: vi.fn(),
   platformSetMemberClinical: vi.fn(),
   platformSetMemberGrants: vi.fn(),
+  platformRestoreMember: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/components/ui/toast", () => ({
@@ -81,6 +82,7 @@ const team = (over: Partial<PlatformTenantTeam> = {}): PlatformTenantTeam => ({
     professional: { used: 2, limit: null, remaining: null, full: false },
     staff: { used: 0, limit: null, remaining: null, full: false },
   },
+  archived: [],
   ...over,
 });
 

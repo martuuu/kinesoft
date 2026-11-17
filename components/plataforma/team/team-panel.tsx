@@ -17,6 +17,7 @@ import {
   platformReactivateMember,
   platformRemoveMember,
   platformResendInvitation,
+  platformRestoreMember,
   platformRevokeInvitation,
   platformSendMemberPasswordReset,
   platformSetMemberClinical,
@@ -29,12 +30,16 @@ import { isClinicalRole, roleDescription, roleLabel } from "@/lib/roles";
 import { isCoOwner } from "@/lib/roles-core";
 import type {
   InvitationSendResult,
+  PlatformTeamArchivedRow,
   PlatformTeamInvitationRow,
   PlatformTeamMemberRow,
   PlatformTenantTeam,
 } from "@/lib/invitations-types";
 import {
   ASSIGNABLE_ROLES,
+  archivedMemberLine,
+  archivedRestoreState,
+  archivedRoleLabel,
   disabledReasons,
   OWNER_LOCKED_REASON,
   emailStatusLabel,
@@ -45,6 +50,8 @@ import {
   memberDisplayName,
   platformMemberRoleLabel,
   publicBookingLabel,
+  restoreMemberConfirm,
+  restoreMemberInput,
   seatsSummary,
   type ActionState,
 } from "./team-logic";
@@ -71,6 +78,7 @@ export function PlatformTeamPanel({
   const [inviting, setInviting] = useState(false);
   const seats = seatsSummary(team.seats);
   const owner = team.members.find((m) => m.role === "OWNER") ?? null;
+  const archived = team.archived ?? [];
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
@@ -125,6 +133,23 @@ export function PlatformTeamPanel({
           <ul aria-label="Invitaciones" style={{ listStyle: "none", margin: 0, padding: 0 }}>
             {team.invitations.map((i) => (
               <InvitationItem key={i.id} tenantId={team.tenantId} invite={i} vertical={vertical} />
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {/* CF6a RM-U (C-RM5): debajo de «Invitaciones», solo si hay filas. `archived` es opcional en el tipo (RM-S-H1). */}
+      {archived.length > 0 && (
+        <Card style={{ padding: 0, overflow: "hidden" }} data-archived-card>
+          <header style={{ padding: "16px 20px", borderBottom: "1px solid rgba(15,30,51,0.06)" }}>
+            <EyebrowLabel>Archivados</EyebrowLabel>
+            <div style={{ fontSize: 12, color: "var(--navy-500)", marginTop: 4 }}>
+              Personas que salieron del equipo. «Restaurar» las devuelve con el rol que tenían, sin permisos delegados.
+            </div>
+          </header>
+          <ul aria-label="Miembros archivados" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {archived.map((a) => (
+              <ArchivedMemberItem key={a.membershipId} tenantId={team.tenantId} row={a} vertical={vertical} />
             ))}
           </ul>
         </Card>
@@ -221,14 +246,14 @@ function isUnchanged(data: unknown): boolean {
 /**
  * BC4 (C-ARC11, §A-9/§A-14): «Quitar» desde Plataforma ARCHIVA la membresía (`platformRemoveMember` → `archiveMemberInTx`,
  * mismas guardas que quitar): sale del equipo y del cupo, queda en Archivados del consultorio y vuelve si el consultorio la
- * restaura ahí o si se la reinvita (la invitación reusa la fila). Plataforma no tiene «Restaurar miembro» (ARC-TEAM-H7).
- * Exportado para el render test: el confirm vive adentro del handler.
+ * restaura ahí o desde el card «Archivados» de este panel (CF6a RM-U, C-RM5: antes Plataforma no restauraba, ARC-TEAM-H7,
+ * y la única vuelta desde acá era reinvitarla). Exportado para el render test: el confirm vive adentro del handler.
  */
 export function archiveMemberConfirm(who: string): { title: string; message: string; confirmLabel: string; tone: "danger" } {
   return {
     title: `¿Archivar a ${who}?`,
     message:
-      "Deja de tener acceso al consultorio. Se mueve a Archivados del consultorio. Vuelve si lo restauran ahí o si lo invitás de nuevo. Si tiene turnos futuros o pacientes asignados, primero hay que reasignarlos. Si solo hay que cortarle el acceso por un tiempo, usá «Suspender».",
+      "Deja de tener acceso al consultorio. Se mueve a Archivados del consultorio. Vuelve si lo restauran ahí o desde acá. Si tiene turnos futuros o pacientes asignados, primero hay que reasignarlos. Si solo hay que cortarle el acceso por un tiempo, usá «Suspender».",
     confirmLabel: "Archivar",
     tone: "danger",
   };
@@ -614,6 +639,70 @@ export function InvitationItem({
             </Button>
           </div>
         </Modal>
+      )}
+    </li>
+  );
+}
+
+/**
+ * CF6a RM-U (C-RM5) · fila del card «Archivados»: nombre, rol, email y «Archivado el … por …». «Restaurar» pregunta
+ * con `useConfirm` ANTES de `save.run` (nunca adentro de la transition) y corre por `usePlatformSave` (re-verificación de
+ * Plataforma, «Restaurando…», sin doble clic, error del server tal cual en el toast). El CAS es el `archivedAt` de la
+ * fila que se vio: si cambió en el medio, el server contesta «cambió mientras mirabas». Si no se puede (cuenta
+ * deshabilitada o cupo lleno), el motivo VISIBLE va en lugar del botón. Al volver OK, la action revalida `/plataforma` y
+ * la fila sale del card y aparece en Miembros por props.
+ */
+export function ArchivedMemberItem({
+  tenantId,
+  row,
+  vertical,
+}: {
+  tenantId: string;
+  row: PlatformTeamArchivedRow;
+  vertical: TenantVertical;
+}) {
+  const confirm = useConfirm();
+  const save = usePlatformSave();
+  const who = memberDisplayName(row);
+  const role = archivedRoleLabel(row, vertical);
+  const state = archivedRestoreState(row);
+
+  const restore = async () => {
+    const ok = await confirm(restoreMemberConfirm(who, role));
+    if (!ok) return;
+    await save.run(() => platformRestoreMember(restoreMemberInput(tenantId, row)), {
+      key: "restore",
+      errorTitle: "No se pudo restaurar",
+      success: `${who} volvió al equipo.`,
+    });
+  };
+
+  return (
+    <li style={ROW_STYLE} data-archived-member={row.membershipId}>
+      <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 600, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ overflowWrap: "anywhere" }}>{who}</span>
+          <Tag tone="soft">{role}</Tag>
+        </div>
+        <div style={{ fontSize: 12, color: "var(--navy-500)", overflowWrap: "anywhere" }}>{row.email}</div>
+        <div style={{ fontSize: 11, marginTop: 2, color: "var(--navy-500)" }}>{archivedMemberLine(row)}</div>
+      </div>
+      {state.kind === "restore" ? (
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "flex-end", flex: "0 0 auto" }}>
+          <button
+            type="button"
+            onClick={() => void restore()}
+            disabled={save.busy}
+            aria-busy={save.isBusy("restore") || undefined}
+            style={LINK_BTN}
+          >
+            {save.isBusy("restore") ? "Restaurando…" : "Restaurar"}
+          </button>
+        </div>
+      ) : (
+        <div data-restore-blocked style={{ flex: "1 1 100%", fontSize: 11.5, color: "var(--navy-500)", lineHeight: 1.4 }}>
+          {state.reason}
+        </div>
       )}
     </li>
   );

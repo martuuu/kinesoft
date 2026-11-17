@@ -206,10 +206,15 @@ describe.skipIf(!RUN)("P2-S13x · ejercicios por disciplina + ensureTag", () => 
 
     it("getExercise / loadFilterFacets / loadCatalog distinguen none, own y full", async () => {
       for (const [t, scope] of [[G, "none"], [K, "own"], [P, "full"]] as const) {
+        // CF6a EJP-EX (C-EJP6, D-CF6-A16): la clave del detalle es [tag, slug, tenant, alcance, viewerKey]. Antes se
+        // afirmaba que TERMINABA en el alcance; ahora se afirma la clave COMPLETA (más estricto: el slug y el tenant
+        // también). `t.userId` es el Titular principal de cada consultorio → viewerKey `all`.
         const ex = await keysFor(t.userId, () => getExercise(`s13x-kine-${s}`));
-        expect(ex.some((k) => k.startsWith("exercise:slug|") && k.endsWith(`|${scope}`))).toBe(true);
+        expect(ex).toContain(["exercise:slug", `s13x-kine-${s}`, t.tenantId, scope, "all"].join("|"));
         const facets = await keysFor(t.userId, () => loadFilterFacets());
-        expect(facets.some((k) => k.startsWith("exercise-facets|") && k.includes(`"scope":"${scope}"`))).toBe(true);
+        const facetKey = facets.find((k) => k.startsWith("exercise-facets|"));
+        expect(facetKey).toBeDefined();
+        expect(JSON.parse(facetKey!.slice("exercise-facets|".length))).toMatchObject({ p: t.tenantId, scope, v: "all" });
         const dx = await keysFor(t.userId, () => loadCatalog());
         // General no tiene `diagnostico`: loadCatalog puede devolver vacío sin
         // pasar por la cache; si pasa, la clave lleva el alcance.

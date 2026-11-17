@@ -101,8 +101,8 @@ function detail(over: Partial<PlanTemplateDetail> = {}): PlanTemplateDetail {
     ...row(),
     notes: "Progresar carga",
     exercises: [
-      { id: "ex-1", name: "Puente", assignable: true },
-      { id: "ex-2", name: "Plancha", assignable: true },
+      { id: "ex-1", name: "Puente", assignable: true, privateOf: null },
+      { id: "ex-2", name: "Plancha", assignable: true, privateOf: null },
     ],
     ...over,
   };
@@ -214,7 +214,7 @@ describe("[S21t] borrador de plantilla (puro)", () => {
   });
 
   it("ejercicios no asignables: se marcan y se sacan al guardar aunque no se toque nada más", () => {
-    const base = templateDraftFromDetail(detail({ exercises: [{ id: "ex-1", name: "Puente", assignable: true }, { id: "ex-9", name: "Ejercicio no disponible", assignable: false }] }));
+    const base = templateDraftFromDetail(detail({ exercises: [{ id: "ex-1", name: "Puente", assignable: true, privateOf: null }, { id: "ex-9", name: "Ejercicio no disponible", assignable: false, privateOf: null }] }));
     const patch = templateUpdatePatch(base, base, { id: "tpl-1", updatedAt: UPDATED });
     expect(patch).toEqual({ id: "tpl-1", expectedUpdatedAt: UPDATED.toISOString(), exerciseIds: ["ex-1"] });
     const html = render(<TemplateForm draft={base} onChange={noop} services={SERVICES} errors={{}} />);

@@ -60,7 +60,8 @@ import { lockTenantLocationsShared } from "@/lib/location-lock";
 import { assertProgramInvariantsInTx } from "@/lib/plan-invariants-internal";
 import { adoptableBookingWhere } from "@/lib/plan-predicates";
 import { distributePackage, priorPaidStamp, type PricingBooking } from "@/lib/plan-pricing";
-import { assignableExerciseWhere, resolveCapabilities } from "@/lib/plan-gating";
+import { assignableExerciseWhere, exerciseViewerOf, resolveCapabilities } from "@/lib/plan-gating";
+import { clientExercisesAcceptedInTx } from "@/lib/plan-exercise-refs-internal";
 import { disciplineLabel } from "@/lib/plan-display";
 import { MODULE_DENIED_COPY } from "@/lib/tenant-modules";
 import { ARCHIVE_COPY } from "@/lib/archive-types";
@@ -179,6 +180,15 @@ export type PlanRefsInput = {
    * Sin él (plan nuevo, plantilla nueva) un archivado es `serviceArchived`.
    */
   existingServiceId?: string | null;
+  /**
+   * CF6a C-EJP8 (ADR-053, D-CF6-A15): los ejercicios que la PLANTILLA ya tenía guardados (editar una plantilla). Un id de
+   * `exerciseIds` que está acá se acepta si es de este consultorio y no está archivado, aunque el actor no lo vea (el
+   * «Solo yo» de un colega: la plantilla lo conserva al guardar); un id nuevo exige `assignableExerciseWhere(gate)`.
+   * Lo llena SIEMPRE el server con lo que leyó de la fila (`updatePlanTemplate`), NUNCA el cliente: si viniera del input,
+   * cualquiera agregaría el privado ajeno que quisiera. El alta de un plan no lo pasa (los ids del cliente tienen que
+   * ser asignables; los de la plantilla se filtran, ver abajo).
+   */
+  existingExerciseIds?: ReadonlyArray<string>;
 };
 
 export type PlanRefsOk = {
@@ -220,7 +230,16 @@ export async function validatePlanRefsInTx(tx: DbClient, actor: Actor, refs: Pla
   const tenantId = actor.tenantId;
   // Visibilidad del catálogo y módulos por los entitlements del actor (C-EV3,
   // sin query): `buildActor` ya leyó la fila de Tenant en este request.
-  const gate = resolveCapabilities(actor.entitlements.plan, tenantId, actor.entitlements.vertical, actor.entitlements);
+  // CF6a C-EJP8 (guard [CF6-EJP-G3]): con el viewer del actor (0 sentencias: `actor.membership` ya viene del request).
+  // Sin él caía a `NO_VIEWER` (default cerrado de C-EJP1) y el autor no podía crear un plan con su propio «Solo yo»
+  // (EJP-T-H1, medido en [CF6-EJP-TPL5]).
+  const gate = resolveCapabilities(
+    actor.entitlements.plan,
+    tenantId,
+    actor.entitlements.vertical,
+    actor.entitlements,
+    exerciseViewerOf(actor, actor.membership)
+  );
   // P3.Z (F1): plantillas solo con el módulo `plantillas` (enmienda EV0,
   // literal: "plantillas solo por canBuildTemplates / has('plantillas')").
   // Antes lo cortaba el "aplicar" viejo (`[P0-S02t] FREE no aplica`); al
@@ -300,8 +319,15 @@ export async function validatePlanRefsInTx(tx: DbClient, actor: Actor, refs: Pla
     // Solo se rechazan los ids que manda el CLIENTE. Los de la plantilla se
     // filtran (P3.Z): antes un ejercicio archivado después de guardarla
     // mataba el alta entera, y el prefill omitía `templateId` para esquivarlo
-    // (el plan perdía el vínculo con su plantilla).
-    if (clientIds.some((id) => !assignable.has(id))) throw new PlanRejected(PLAN_ENGINE_COPY.exercises, "exercises");
+    // (el plan perdía el vínculo con su plantilla). CF6a C-EJP8: lo mismo con
+    // el «Solo yo» de un colega (no es asignable para el actor → se filtra).
+    // Un id del cliente que no es asignable se acepta SOLO si ya estaba en la
+    // plantilla que se edita (`existingExerciseIds`, lo llena el server) y
+    // sigue vivo en este consultorio; NO entra a `assignable`, así que nunca
+    // llega a `template.exercises` (no se escribe en ninguna sesión).
+    if (!(await clientExercisesAcceptedInTx(tx, tenantId, clientIds, assignable, refs.existingExerciseIds))) {
+      throw new PlanRejected(PLAN_ENGINE_COPY.exercises, "exercises");
+    }
   }
   const templateAssignable = templateExerciseIds.filter((id) => assignable.has(id));
   return {

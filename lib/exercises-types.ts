@@ -37,13 +37,12 @@ export type ExerciseRow = {
   /**
    * CF6a · C-EJP6 (ADR-053): audiencia del propio (`"TENANT"` en un global, que no tiene), si lo creó el actor y el
    * nombre del autor de un «Solo yo» AJENO (solo lo ven Titular y Co-titular; `null` en el resto, sin sentencia de
-   * más). OPCIONALES SOLO durante W1 (EJP-K): los llena `listExercises` en W2 (EJP-EX) y el fixture de
-   * `tests/unit/render/biblioteca.test.tsx` los suma; INT-W2 les saca el `?` (handoff «EJP-K → INT-W2»). Así W1 cierra
-   * con `tsc` en 0 sin tocar archivos ajenos.
+   * más). C-EJP6: `listExercises` los llena SIEMPRE (requeridos desde INT-W2; en W1 fueron opcionales para cerrar con
+   * `tsc` en 0 sin tocar fixtures ajenos).
    */
-  audience?: ExerciseAudience;
-  isMine?: boolean;
-  authorName?: string | null;
+  audience: ExerciseAudience;
+  isMine: boolean;
+  authorName: string | null;
 };
 
 // ─── F1 · REQ3 mínimo (EJ-EX, §A.5): editar y archivar los propios ─────────────────────────────────────────────────

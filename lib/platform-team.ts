@@ -28,6 +28,7 @@ import { z } from "zod";
 import { prismaService } from "@/lib/db";
 import { requirePlatformAdmin, type PlatformActor } from "@/lib/platform-actor";
 import { tags } from "@/lib/cache-tags";
+import { mapRestoreConflict } from "@/lib/archive-internal";
 import {
   RESTORE_MEMBER_USER_DISABLED_MESSAGE,
   ROLE_CHANGE_RACE_MESSAGE,
@@ -232,8 +233,8 @@ export async function platformReactivateMember(raw: unknown): Promise<ActionResu
 /**
  * «Quitar» desde Plataforma = ARCHIVAR (BC4, §A-14, C-ARC11): el mismo núcleo que Configuración (`archiveMemberInTx`,
  * mismas guardas; el Titular nunca), con `archivedByUserId` = el superadmin y el audit `platform.membership.archive`.
- * La fila queda: el consultorio la ve en Archivados y la restaura ahí; desde acá vuelve reinvitándola (la invitación
- * reusa la fila y la desarchiva, `joinTenantInTx`).
+ * La fila queda: el consultorio la ve en Archivados y la restaura ahí; desde acá vuelve con «Restaurar» del card
+ * Archivados (`platformRestoreMember`, CF6a) o reinvitándola (la invitación reusa la fila y la desarchiva, `joinTenantInTx`).
  */
 export async function platformRemoveMember(raw: unknown): Promise<ActionResult> {
   const admin = await requirePlatformAdmin("team.access.revoke");
@@ -269,7 +270,17 @@ export async function platformRestoreMember(raw: unknown): Promise<ActionResult>
   const ctx = c.ctx;
   const { membershipId } = parsed.data;
   const expectedArchivedAt = new Date(parsed.data.expectedArchivedAt);
-  const r = await runTeamTx(ctx, (tx) => restoreMemberInTx(tx, ctx, { membershipId, expectedArchivedAt }));
+  let r: ActionResult<{ changed: boolean }>;
+  try {
+    r = await runTeamTx(ctx, (tx) => restoreMemberInTx(tx, ctx, { membershipId, expectedArchivedAt }));
+  } catch (err) {
+    // CF6a RM-U (W1-REV-5 / RM-S-H4): un choque de la base adentro de la tx (23514 de una CHECK de M34, 23505/P2002 de
+    // `ensureClinicalPractitionerInTx`) sale con el MISMO copy que `restoreArchivedFor` del consultorio, no como un 500.
+    // Lo que no es un choque conocido se re-tira (nunca se disfraza otro error). Lo fija `[CF6-RM-U5]`.
+    const copy = mapRestoreConflict(err, "membership");
+    if (copy) return { ok: false, error: copy };
+    throw err;
+  }
   if (!r.ok) {
     // El copy del núcleo le habla al consultorio («pedile a soporte»): acá quien lee ES soporte.
     if (r.error === RESTORE_MEMBER_USER_DISABLED_MESSAGE) return { ok: false, error: PLATFORM_RESTORE_MEMBER_USER_DISABLED_MESSAGE };

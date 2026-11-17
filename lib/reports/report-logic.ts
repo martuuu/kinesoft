@@ -9,16 +9,22 @@
  */
 import type { DayKey, Dow } from "@/lib/availability/types";
 import { dayKeyDiff, dayKeyRange, isDayKey } from "@/lib/availability/day";
+import { displayMemberName } from "@/lib/display-name";
+import { CAJA_CLINIC_ROW_ID, CAJA_CLINIC_ROW_NAME } from "@/lib/caja-types";
 import {
   REPORT_AGING_BUCKETS,
   REPORT_AGING_MAX_DAYS,
   REPORT_FEE_EVENTS,
+  REPORT_FEE_MONEY_KEYS,
   REPORT_WEEKDAY_ORDER,
   type ReportAgingBucket,
   type ReportComparison,
   type ReportFeeCounts,
   type ReportFeeMoney,
+  type ReportFeeMoneyEntries,
   type ReportFeeMoneyEntry,
+  type ReportFeeMoneyKey,
+  type ReportFeeMoneyPractitionerRow,
   type ReportFeePending,
   type ReportLateCancelCounts,
   type ReportLateCancelCoverage,
@@ -238,33 +244,114 @@ function nonNegInt(v: unknown): number {
   return Number.isSafeInteger(n) && n >= 0 ? n : 0;
 }
 
+/** Prefijo de cada cifra en la columna `json` de `reportFeeMoneyJsonSql` (`<prefijo>Count` / `<prefijo>Cents`). */
+const FEE_MONEY_JSON_PREFIX: Record<ReportFeeMoneyKey, string> = {
+  generated: "generated",
+  collectedManual: "manual",
+  collectedOnline: "online",
+  collectedDeposit: "deposit",
+  waived: "waived",
+};
+
+const zeroFeeEntry = (): ReportFeeMoneyEntry => ({ count: 0, cents: 0 });
+
+/** Las cinco cifras en 0 (objeto nuevo). */
+export function emptyFeeMoneyEntries(): ReportFeeMoneyEntries {
+  return Object.fromEntries(REPORT_FEE_MONEY_KEYS.map((k) => [k, zeroFeeEntry()])) as ReportFeeMoneyEntries;
+}
+
 /**
- * La columna `json` de `reportFeeMoneyJsonSql` → `ReportFeeMoney`. Acepta el objeto ya parseado o el texto JSON; sin
- * columna (o rota) → todo en 0. Los centavos llegan como número (o string si el driver deja el `bigint` como texto).
+ * CF6a · RC-S (C-RC1): el total de (a) es la SUMA de las filas por profesional, por construcción (nunca una suma
+ * paralela que pueda desencontrarse de las filas). Devuelve el bloque con `byPractitioner` = las filas recibidas.
+ */
+export function sumFeeMoney(rows: readonly ReportFeeMoneyPractitionerRow[]): ReportFeeMoney {
+  const total = emptyFeeMoneyEntries();
+  for (const r of rows) {
+    for (const k of REPORT_FEE_MONEY_KEYS) {
+      total[k] = { count: total[k].count + r[k].count, cents: total[k].cents + r[k].cents };
+    }
+  }
+  return { ...total, byPractitioner: [...rows] };
+}
+
+/**
+ * Default B20 de CF6a: la columna «Cargos cobrados» de la tabla de (a) = a mano + Mercado Pago. Lo cubierto por la seña
+ * no entra: no es plata nueva (ya contó como seña, C-AUS5) y su desglose queda en el Excel.
+ */
+export function feeCollectedCents(e: Pick<ReportFeeMoneyEntries, "collectedManual" | "collectedOnline">): number {
+  return e.collectedManual.cents + e.collectedOnline.cents;
+}
+
+/** Nombre de la fila: el del roster si lo hay; si no, el de la base (o «Consultorio» para la fila de la cuenta del consultorio). */
+function feeRowName(id: string, fullName: unknown): string {
+  if (id === CAJA_CLINIC_ROW_ID) return CAJA_CLINIC_ROW_NAME;
+  return displayMemberName(typeof fullName === "string" ? fullName : null);
+}
+
+/**
+ * La columna `json` de `reportFeeMoneyJsonSql` → `ReportFeeMoney`. CF6a · RC-S (C-RC1): la columna es un ARRAY con una
+ * fila por profesional (`pid`, `name` = `UserProfile.fullName` y las cinco cifras); el total es Σ filas (`sumFeeMoney`).
+ * Acepta el array ya parseado o el texto JSON; sin columna, rota o con otra forma → todo en 0 y sin filas. Una fila sin
+ * `pid` se descarta (no puede pasar: `BookingFee.practitionerId` y `OnlineCharge.practitionerId` son NOT NULL). Los
+ * centavos llegan como número (o string si el driver deja el `bigint` como texto); lo que no es un entero ≥ 0 → 0.
  */
 export function feeMoneyFromJson(raw: unknown): ReportFeeMoney {
-  let o: Record<string, unknown> = {};
+  let list: unknown = raw;
   if (typeof raw === "string") {
     try {
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") o = parsed as Record<string, unknown>;
+      list = JSON.parse(raw);
     } catch {
-      o = {};
+      list = null;
     }
-  } else if (raw && typeof raw === "object") {
-    o = raw as Record<string, unknown>;
   }
-  const entry = (prefix: string): ReportFeeMoneyEntry => ({
-    count: nonNegInt(o[`${prefix}Count`]),
-    cents: nonNegInt(o[`${prefix}Cents`]),
+  const rows: ReportFeeMoneyPractitionerRow[] = [];
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      if (typeof o.pid !== "string" || o.pid === "") continue;
+      const entries = emptyFeeMoneyEntries();
+      for (const k of REPORT_FEE_MONEY_KEYS) {
+        const p = FEE_MONEY_JSON_PREFIX[k];
+        entries[k] = { count: nonNegInt(o[`${p}Count`]), cents: nonNegInt(o[`${p}Cents`]) };
+      }
+      rows.push({ practitionerId: o.pid, practitionerName: feeRowName(o.pid, o.name), ...entries });
+    }
+  }
+  return sumFeeMoney(rows);
+}
+
+/**
+ * CF6a · RC-S (C-RC1 + C-RC3): el desglose de (a) listo para la página y el Excel.
+ *   - Alcance (última barrera, como `projectRowsForScope`): `own` → solo la fila del Profesional; `tenant` con `?pro`
+ *     → esa fila; `none` → nada. La SQL ya viene acotada a lo mismo: si algún día trajera de más, acá no pasa.
+ *   - Nombres: los de `names` (los de la tabla de (a): roster / liquidación de Caja) ganan sobre los de la base, para
+ *     que la página y el Excel digan el mismo nombre en las dos tablas.
+ *   - Orden: el de `order` (las filas de la tabla de (a)) y después el resto por nombre (y id, estable).
+ *   - Total = Σ de las filas que quedaron (`sumFeeMoney`): el Profesional nunca ve un total que incluya a un colega.
+ */
+export function projectFeeMoney(
+  fees: ReportFeeMoney,
+  scope: RevenueScope,
+  practitionerFilter: string | null,
+  names: ReadonlyMap<string, string> = new Map(),
+  order: readonly string[] = []
+): ReportFeeMoney {
+  const visible = projectRowsForScope(fees.byPractitioner ?? [], scope, practitionerFilter).map((r) => ({
+    ...r,
+    practitionerName: names.get(r.practitionerId) ?? r.practitionerName,
+  }));
+  const pos = new Map(order.map((id, i) => [id, i]));
+  visible.sort((a, b) => {
+    const pa = pos.get(a.practitionerId);
+    const pb = pos.get(b.practitionerId);
+    if (pa != null || pb != null) return (pa ?? Number.MAX_SAFE_INTEGER) - (pb ?? Number.MAX_SAFE_INTEGER);
+    return (
+      a.practitionerName.localeCompare(b.practitionerName, "es") ||
+      (a.practitionerId < b.practitionerId ? -1 : a.practitionerId > b.practitionerId ? 1 : 0)
+    );
   });
-  return {
-    generated: entry("generated"),
-    collectedManual: entry("manual"),
-    collectedOnline: entry("online"),
-    collectedDeposit: entry("deposit"),
-    waived: entry("waived"),
-  };
+  return sumFeeMoney(visible);
 }
 
 /**

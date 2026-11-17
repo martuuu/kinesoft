@@ -40,6 +40,9 @@ import "server-only";
  * BC3 · Reportes+ (C-REP+ (a), +0): la sentencia de señas lleva además UNA columna `json` con la plata de los cargos por
  * ausencia del período (`reportFeeMoneyJsonSql`, fila `BookingFee.practitionerId`, sin archivados) → `fees`: generados,
  * cobrados a mano / por MP / con la seña, perdonados. Es un desglose de lo que ya está en las líneas (no se suma).
+ * CF6a · RC-S (C-RC1, C-RC3): esa columna trae una fila POR PROFESIONAL (MP con la fila de Caja, `onlineChargeRowSql`);
+ * `projectFeeMoney` la acota al alcance (como las filas de la tabla) y el total del desglose es Σ filas. Cada fila de la
+ * tabla lleva además `feesCollectedCents` (a mano + MP, default B20). Sigue en 4 sentencias (+0).
  *
  * Presupuesto (C-REP7): UNA `runWithRls` con 4 sentencias (`SET LOCAL statement_timeout = '5s'` + ledger del período +
  * grupos del anterior + señas con la columna de cargos). Un timeout o un error rompen SOLO este bloque (`{ ok: false }`);
@@ -54,7 +57,16 @@ import { methodBreakdown, projectCajaForScope, settleRevenueShares } from "@/lib
 import type { CajaRosterEntry, CajaScope, CollectedGroup } from "@/lib/caja-types";
 import { onlineChargeRowSql } from "@/lib/caja-collected-sql";
 import { effectiveKindSql } from "@/lib/online-charge-effective-sql";
-import { compareValues, feeMoneyFromJson, projectRowsForScope, reportSeriesKeys, seriesGranularity, sumBy } from "@/lib/reports/report-logic";
+import {
+  compareValues,
+  feeCollectedCents,
+  feeMoneyFromJson,
+  projectFeeMoney,
+  projectRowsForScope,
+  reportSeriesKeys,
+  seriesGranularity,
+  sumBy,
+} from "@/lib/reports/report-logic";
 import { reportFeeMoneyJsonSql } from "@/lib/reports/report-fees-sql";
 import type {
   ReportBlockResult,
@@ -167,16 +179,31 @@ export async function reportMoneyInTx(tx: DbClient, req: ReportMoneyRequest): Pr
   const roster = ownId ? (req.roster ?? []).filter((e) => e.practitionerId === ownId) : (req.roster ?? []);
   const settled = projectCajaForScope(settleRevenueShares(groups, roster, plan), cajaScope);
   const rows = projectRowsForScope(settled.rows, money, scope.practitionerFilter);
-  const byPractitioner: ReportMoneyPractitionerRow[] = rows.map((r) => ({
-    practitionerId: r.practitionerId,
-    practitionerName: r.practitionerName,
-    bySource: { ...r.bySource },
-    grossCents: r.gross,
-    givenCents: r.given,
-    receivedCents: r.received,
-    netCents: r.net,
-    count: r.count,
-  }));
+  // CF6a · RC-S (C-RC1 + C-RC3): el desglose de los cargos por profesional, con el MISMO alcance que las filas de la
+  // tabla (el Profesional, solo la suya; `?pro`, esa) y sus nombres y su orden; el total del desglose es Σ de esas filas.
+  const projectedFees = projectFeeMoney(
+    fees,
+    money,
+    scope.practitionerFilter,
+    new Map([...(req.roster ?? []), ...rows].map((r) => [r.practitionerId, r.practitionerName])),
+    rows.map((r) => r.practitionerId),
+  );
+  const feeRowOf = new Map((projectedFees.byPractitioner ?? []).map((f) => [f.practitionerId, f]));
+  const byPractitioner: ReportMoneyPractitionerRow[] = rows.map((r) => {
+    const fee = feeRowOf.get(r.practitionerId);
+    return {
+      practitionerId: r.practitionerId,
+      practitionerName: r.practitionerName,
+      bySource: { ...r.bySource },
+      grossCents: r.gross,
+      givenCents: r.given,
+      receivedCents: r.received,
+      netCents: r.net,
+      count: r.count,
+      // Default B20: «Cargos cobrados» = a mano + MP de SUS cargos (desglose de `bySource`, no se suma).
+      feesCollectedCents: fee ? feeCollectedCents(fee) : 0,
+    };
+  });
 
   return {
     scope: money.kind,
@@ -188,8 +215,9 @@ export async function reportMoneyInTx(tx: DbClient, req: ReportMoneyRequest): Pr
     granularity: seriesGranularity(period),
     // C-REP+ (a): desglose de los cargos de la fila visible (`visibleId`): lo cobrado a mano ya está en «Cobrado en el
     // consultorio» (rama manual de Caja, C-AUS5), lo de MP en «Pagos online» y lo cubierto por la seña ya contó como
-    // seña. Nunca se suma a `lines` ni a `total` (paridad C-REP2: Σ (a) = Caja = Ingresos).
-    fees,
+    // seña. Nunca se suma a `lines` ni a `total` (paridad C-REP2: Σ (a) = Caja = Ingresos). CF6a · C-RC1: con las filas
+    // por profesional (`byPractitioner`) y el total = Σ filas.
+    fees: projectedFees,
   };
 }
 

@@ -145,17 +145,24 @@ export function reportFeeEventsSql(r: ReportFeeRange): Prisma.Sql {
 }
 
 /**
- * (a) La plata de los cargos del período, como UNA columna `json` para la sentencia de señas (+0). Claves (centavos y
- * conteos, siempre números; lo parsea `feeMoneyFromJson`):
+ * (a) La plata de los cargos del período, como UNA columna `json` para la sentencia de señas (+0).
+ *
+ * CF6a · RC-S (C-RC1): la columna es un ARRAY `json` con UNA FILA POR PROFESIONAL (`[]` sin cargos; nunca NULL). Cada
+ * elemento trae `pid`, `name` (`UserProfile.fullName`, para la fila que no está en el roster) y las cifras (centavos y
+ * conteos, siempre números; lo parsea `feeMoneyFromJson`, que arma el total como Σ filas):
  *   - `generatedCount/Cents`: por `createdAt`, la multa entera (`amountCents`);
  *   - `manualCount/Cents`: PAID a mano por `paidAt`, `amountCents − depositAppliedCents` (C-AUS5: lo mismo que cuenta la
  *     rama manual de Caja; ya está ADENTRO de «Cobrado en el consultorio», es un desglose);
- *   - `onlineCount/Cents`: `OnlineCharge` PAID con `feeId` por `approvedAt`, con la fila de Caja (`onlineChargeRowSql`):
- *     la misma rama online de Caja, ya ADENTRO de «Pagos online» (incluye un pago duplicado: entró la plata, D-AUS-17);
+ *   - `onlineCount/Cents`: `OnlineCharge` PAID con `feeId` por `approvedAt`: la misma rama online de Caja, ya ADENTRO de
+ *     «Pagos online» (incluye un pago duplicado: entró la plata, D-AUS-17);
  *   - `depositCount/Cents`: cargos PAID por `paidAt` que consumieron lo pagado de antemano (`depositAppliedCents`): 0 plata
  *     nueva (ya contó como seña al acreditarse);
  *   - `waivedCount/Cents`: por `waivedAt`, la multa entera.
- * Dos agregados sin GROUP BY (una fila cada uno) cruzados: siempre una fila, aunque no haya cargos.
+ * Fila: `BookingFee."practitionerId"` (la instantánea del cargo) para lo que sale de `BookingFee`; para lo cobrado por MP,
+ * la fila de Caja del cobro (`onlineChargeRowSql`), así la columna «Cargos cobrados» de un profesional cae en la MISMA
+ * fila que esa plata en la liquidación de Caja. Las dos ramas van agrupadas por fila en un `UNION ALL` y se suman por
+ * `pid`; el nombre sale de un LEFT JOIN a `Practitioner` (con `tenantId` a mano) y `UserProfile`. Sigue siendo una
+ * subconsulta escalar de la sentencia de señas: +0 sentencias.
  */
 export function reportFeeMoneyJsonSql(r: ReportFeeRange): Prisma.Sql {
   const f = Prisma.raw("rep_f");
@@ -166,37 +173,53 @@ export function reportFeeMoneyJsonSql(r: ReportFeeRange): Prisma.Sql {
   const paid = Prisma.sql`(rep_f."status" = 'PAID' AND ${inRange(Prisma.sql`rep_f."paidAt"`)})`;
   const waived = inRange(Prisma.sql`rep_f."waivedAt"`);
   const onlineRow = onlineChargeRowSql("c", "ma");
-  return Prisma.sql`(SELECT json_build_object(
-        'generatedCount', fa."generatedCount", 'generatedCents', fa."generatedCents",
-        'manualCount', fa."manualCount", 'manualCents', fa."manualCents",
-        'depositCount', fa."depositCount", 'depositCents', fa."depositCents",
-        'waivedCount', fa."waivedCount", 'waivedCents', fa."waivedCents",
-        'onlineCount', oa."onlineCount", 'onlineCents', oa."onlineCents")
+  return Prisma.sql`(SELECT COALESCE(json_agg(json_build_object(
+        'pid', rep_r."pid", 'name', rep_up."fullName",
+        'generatedCount', rep_r."generatedCount", 'generatedCents', rep_r."generatedCents",
+        'manualCount', rep_r."manualCount", 'manualCents', rep_r."manualCents",
+        'depositCount', rep_r."depositCount", 'depositCents', rep_r."depositCents",
+        'waivedCount', rep_r."waivedCount", 'waivedCents', rep_r."waivedCents",
+        'onlineCount', rep_r."onlineCount", 'onlineCents', rep_r."onlineCents") ORDER BY rep_r."pid"), '[]'::json)
       FROM (
-        SELECT count(*) FILTER (WHERE ${gen})::int AS "generatedCount",
-               COALESCE(sum(rep_f."amountCents") FILTER (WHERE ${gen}), 0)::bigint AS "generatedCents",
-               count(*) FILTER (WHERE ${paid} AND ${manualFeeWhereSql("rep_f")})::int AS "manualCount",
-               COALESCE(sum(${manualFeeNetCentsSql("rep_f")})
-                 FILTER (WHERE ${paid} AND ${manualFeeWhereSql("rep_f")}), 0)::bigint AS "manualCents",
-               count(*) FILTER (WHERE ${paid} AND rep_f."depositAppliedCents" > 0)::int AS "depositCount",
-               COALESCE(sum(rep_f."depositAppliedCents") FILTER (WHERE ${paid}), 0)::bigint AS "depositCents",
-               count(*) FILTER (WHERE ${waived})::int AS "waivedCount",
-               COALESCE(sum(rep_f."amountCents") FILTER (WHERE ${waived}), 0)::bigint AS "waivedCents"
-          FROM "BookingFee" rep_f
-         WHERE rep_f."tenantId" = ${r.tenantId}
-           AND (${gen} OR ${paid} OR ${waived})
-           ${feeProSql(f, r.practitionerId)}
-           AND ${reportActivePatientSql(Prisma.raw(`rep_f."patientId"`), r.tenantId)}
-      ) fa
-      CROSS JOIN (
-        SELECT count(*)::int AS "onlineCount", COALESCE(sum(c."amountCents"), 0)::bigint AS "onlineCents"
-          FROM "OnlineCharge" c
-          JOIN "MpAccount" ma ON ma."id" = c."mpAccountId" AND ma."tenantId" = c."tenantId"
-         WHERE c."tenantId" = ${r.tenantId} AND c."feeId" IS NOT NULL AND c."status" = 'PAID'
-           AND c."approvedAt" >= ${S} AND c."approvedAt" < ${E} AND c."amountCents" > 0
-           AND ${reportActivePatientSql(Prisma.raw(`c."patientId"`), r.tenantId)}
-           AND (${r.practitionerId}::text IS NULL OR ${onlineRow} = ${r.practitionerId})
-      ) oa)`;
+        SELECT rep_u."pid",
+               sum(rep_u."generatedCount")::int AS "generatedCount", sum(rep_u."generatedCents")::bigint AS "generatedCents",
+               sum(rep_u."manualCount")::int AS "manualCount", sum(rep_u."manualCents")::bigint AS "manualCents",
+               sum(rep_u."depositCount")::int AS "depositCount", sum(rep_u."depositCents")::bigint AS "depositCents",
+               sum(rep_u."waivedCount")::int AS "waivedCount", sum(rep_u."waivedCents")::bigint AS "waivedCents",
+               sum(rep_u."onlineCount")::int AS "onlineCount", sum(rep_u."onlineCents")::bigint AS "onlineCents"
+          FROM (
+            SELECT rep_f."practitionerId" AS "pid",
+                   count(*) FILTER (WHERE ${gen})::int AS "generatedCount",
+                   COALESCE(sum(rep_f."amountCents") FILTER (WHERE ${gen}), 0)::bigint AS "generatedCents",
+                   count(*) FILTER (WHERE ${paid} AND ${manualFeeWhereSql("rep_f")})::int AS "manualCount",
+                   COALESCE(sum(${manualFeeNetCentsSql("rep_f")})
+                     FILTER (WHERE ${paid} AND ${manualFeeWhereSql("rep_f")}), 0)::bigint AS "manualCents",
+                   count(*) FILTER (WHERE ${paid} AND rep_f."depositAppliedCents" > 0)::int AS "depositCount",
+                   COALESCE(sum(rep_f."depositAppliedCents") FILTER (WHERE ${paid}), 0)::bigint AS "depositCents",
+                   count(*) FILTER (WHERE ${waived})::int AS "waivedCount",
+                   COALESCE(sum(rep_f."amountCents") FILTER (WHERE ${waived}), 0)::bigint AS "waivedCents",
+                   0::int AS "onlineCount", 0::bigint AS "onlineCents"
+              FROM "BookingFee" rep_f
+             WHERE rep_f."tenantId" = ${r.tenantId}
+               AND (${gen} OR ${paid} OR ${waived})
+               ${feeProSql(f, r.practitionerId)}
+               AND ${reportActivePatientSql(Prisma.raw(`rep_f."patientId"`), r.tenantId)}
+             GROUP BY rep_f."practitionerId"
+            UNION ALL
+            SELECT ${onlineRow} AS "pid", 0::int, 0::bigint, 0::int, 0::bigint, 0::int, 0::bigint, 0::int, 0::bigint,
+                   count(*)::int, COALESCE(sum(c."amountCents"), 0)::bigint
+              FROM "OnlineCharge" c
+              JOIN "MpAccount" ma ON ma."id" = c."mpAccountId" AND ma."tenantId" = c."tenantId"
+             WHERE c."tenantId" = ${r.tenantId} AND c."feeId" IS NOT NULL AND c."status" = 'PAID'
+               AND c."approvedAt" >= ${S} AND c."approvedAt" < ${E} AND c."amountCents" > 0
+               AND ${reportActivePatientSql(Prisma.raw(`c."patientId"`), r.tenantId)}
+               AND (${r.practitionerId}::text IS NULL OR ${onlineRow} = ${r.practitionerId})
+             GROUP BY 1
+          ) rep_u
+         GROUP BY rep_u."pid"
+      ) rep_r
+      LEFT JOIN "Practitioner" rep_pr ON rep_pr."id" = rep_r."pid" AND rep_pr."tenantId" = ${r.tenantId}
+      LEFT JOIN "UserProfile" rep_up ON rep_up."id" = rep_pr."userId")`;
 }
 
 export type ReportFeePendingRange = {

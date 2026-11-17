@@ -250,7 +250,9 @@ describe.skipIf(!RUN)("EJ-EX · ejercicios propios: editar, archivar, alta con v
 
   it("[EJ-EX2] archivar un propio: sale de la lista y del detalle, audita; dos veces o editar un archivado → copy", async () => {
     asUser(pro);
-    const ex = await own(K, { name: `Archivable ${s}` });
+    // CF6a (C-EJP5, D-CF6-A24): archiva el AUTOR. Antes la fila no tenía autor y la archivaba cualquier Profesional;
+    // desde CF6a un propio sin autor lo administran solo Titular y Co-titular ([CF6-EJP-EX4] / [CF6-EJP-EX6]).
+    const ex = await own(K, { name: `Archivable ${s}`, createdById: pro });
     const r = await archiveOwnExercise({ id: ex.id });
     expect(r).toEqual({ ok: true, data: { id: ex.id } });
     const row = await snapshot(ex.id);
@@ -273,22 +275,30 @@ describe.skipIf(!RUN)("EJ-EX · ejercicios propios: editar, archivar, alta con v
   // ── [EJ-EX3] permisos y aislamiento ──────────────────────────────────────────────────────────────────────────────
 
   it("[EJ-EX3] permisos: Titular, Profesional y co-titular sí; Secretaria, Facturación y Administrador/a no", async () => {
-    const ex = await own(K, { name: `Permisos ${s}` });
-    let version = ex.updatedAt.toISOString();
+    // CF6a (C-EJP5, D-CF6-A24): el gate de ROL sigue igual, pero desde CF6a cada uno edita lo que CREÓ (el veredicto de
+    // autoría lo prueba `cf6-ejp-ex`). Antes los tres editaban la MISMA fila sin autor; hoy un Profesional ya no
+    // administra un propio ajeno, así que cada rol permitido edita el suyo (3 filas, 1 audit cada una).
+    const editable: { id: string; version: string }[] = [];
     for (const [who, uid] of [
       ["Titular", K.userId],
       ["Profesional", pro],
       ["Co-titular", coOwner],
     ] as const) {
+      const mine = await own(K, { name: `Permisos ${who} ${s}`, createdById: uid });
       asUser(uid);
-      const r = await updateOwnExercise({ id: ex.id, expectedUpdatedAt: version, cues: `Por ${who}` });
+      const r = await updateOwnExercise({ id: mine.id, expectedUpdatedAt: mine.updatedAt.toISOString(), cues: `Por ${who}` });
       expect(r.ok, who).toBe(true);
-      if (r.ok) version = r.data.version;
+      if (r.ok) editable.push({ id: mine.id, version: r.data.version });
+      expect((await audits(K.tenantId, mine.id)).filter((a) => a.action === "exercise.update"), who).toHaveLength(1);
     }
+    expect(editable).toHaveLength(3);
+    // Los roles que no crean rebotan por ROL (antes que la autoría) en la fila del Titular, que es de su consultorio.
+    const ex = { id: editable[0].id };
+    const version = editable[0].version;
     const okRow = await snapshot(ex.id);
     expect(okRow.archivedAt).toBeNull();
     const auditCount = (await audits(K.tenantId, ex.id)).length;
-    expect(auditCount).toBe(3);
+    expect(auditCount).toBe(1);
 
     for (const [who, uid] of [
       ["Secretaria", sec],

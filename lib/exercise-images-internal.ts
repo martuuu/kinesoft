@@ -27,6 +27,8 @@ import { storageSign } from "@/lib/storage-internal";
 import { modulesFor, moduleDeniedCopy } from "@/lib/tenant-modules";
 import { stripImageMetadata } from "@/lib/user-photo-logic";
 import { canEditOwnExercises } from "@/lib/exercises-types";
+import { canSeeExercise, exerciseManageVerdict, type ExerciseViewer } from "@/lib/exercise-audience";
+import { exerciseAuthorStatesInTx } from "@/lib/exercise-audience-internal";
 import type { Actor } from "@/lib/session";
 import {
   EXERCISE_IMAGE_BUCKET,
@@ -67,6 +69,35 @@ export async function ownExerciseEditorError(actor: Actor): Promise<string | nul
   // El mismo predicado que editar/archivar el ejercicio (EJ-EX): una sola regla para el ejercicio y sus imágenes.
   if (!canEditOwnExercises(await getMemberAccess(actor))) return EXERCISE_IMAGE_SERVER_COPY.forbidden;
   return null;
+}
+
+// ─── Autor y audiencia (CF6a · EJP-IMG, C-EJP5 de `wip-20/cf6-design-a.md` §A.4) ──────────────────────────────────
+
+/** Lo que la regla necesita del ejercicio (se pide en el `select` de la lectura que la action ya hacía). */
+export type ExerciseImageManageRow = { tenantId: string | null; audience: string; createdById: string | null };
+
+/**
+ * ¿Este viewer puede cambiar las imágenes de este ejercicio propio? (ADR-053). Se suma DESPUÉS de
+ * `ownExerciseEditorError` (rol + módulo), dentro de la tx de la action:
+ *   - `"hidden"`: no lo ve (el «Solo yo» de un colega). La action responde EXACTAMENTE como si el id no existiera
+ *     (`notOwn` en alta/reorden, `notFound` en borrar/epígrafe): nunca confirma que existe;
+ *   - `"notAuthor"`: lo ve pero no lo administra (`exerciseManageVerdict`, C-EJP3 con D-CF6-A24: un Profesional sobre
+ *     lo ajeno, o el Titular/Co-titular cuando el autor sigue en el equipo);
+ *   - `null`: puede seguir.
+ * Sentencias: 0 para el autor, para quien no ve todo y para un ejercicio sin autor; +1 (`exerciseAuthorStatesInTx`)
+ * SOLO si el viewer es Titular o Co-titular y el ejercicio tiene otro autor (C-EJP5).
+ */
+export async function exerciseImageManageErrorInTx(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  viewer: ExerciseViewer,
+  row: ExerciseImageManageRow,
+): Promise<"hidden" | "notAuthor" | null> {
+  if (!canSeeExercise(viewer, row)) return "hidden";
+  const author = row.createdById;
+  const needsAuthor = viewer.seesAll && author !== null && author !== viewer.userId;
+  const state = needsAuthor ? (await exerciseAuthorStatesInTx(tx, tenantId, [author])).get(author) ?? null : null;
+  return exerciseManageVerdict(viewer, row, state).ok ? null : "notAuthor";
 }
 
 // ─── Validación de los bytes (C-EJ2, en este orden) ────────────────────────────────────────────────────────────────
