@@ -21,6 +21,14 @@
  *   - Ejercicios que hoy no se pueden asignar (archivados / fuera del catálogo
  *     del plan SaaS) se marcan y al guardar se sacan: el server los rechazaría
  *     y el motor mataría el alta del plan al aplicarla (handoff P3.Z).
+ *   - CF6a C-EJP8 (D-CF6-A15, EJP-U3): EXCEPTO el «Solo yo» de un colega
+ *     (`privateOf`). Antes se sacaba igual que un archivado y guardar la plantilla
+ *     compartida borraba en silencio el ejercicio privado de otro (§A.0 ítem 4).
+ *     Ahora se ve como «Ejercicio privado» con «Privado de X» (sin contenido: el
+ *     que no lo ve no lo conoce) y se conserva al guardar; el server lo acepta
+ *     porque ya estaba en la plantilla. Se puede quitar, pero con confirmación
+ *     (EJP-U3-D1): para quien no lo ve es sin vuelta (no está en el buscador y el
+ *     server lo rechaza como nuevo).
  *   - Sin horario (ningún día) = `schedule: null`: el horario se elige al
  *     aplicar. Las reglas de horario y montos son las del editor (C6, centavos
  *     con `MoneyInput`); el server es la barrera (`fieldErrors`).
@@ -29,6 +37,7 @@
  * el componente solo cablea con las actions de `lib/plan-templates.ts`.
  */
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useOptionalConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
@@ -86,6 +95,12 @@ export const TEMPLATE_COPY = {
   noDisciplineOption: "Sin disciplina",
   exercisesEmpty: "Sin ejercicios. Los podés sumar ahora o al armar cada plan.",
   exerciseUnavailable: "No disponible: se saca al guardar",
+  /** CF6a C-EJP8: chip del «Solo yo» de un colega (`privateOf` = nombre del autor o «alguien que ya no está»). */
+  privateOf: (author: string) => `Privado de ${author}`,
+  privateKept: (n: number) =>
+    n === 1
+      ? "1 ejercicio es privado de un colega: no lo ves, pero se conserva al guardar."
+      : `${n} ejercicios son privados de un colega: no los ves, pero se conservan al guardar.`,
   readOnly: "Solo quien creó la plantilla o un administrador puede cambiarla.",
   created: "Plantilla creada",
   saved: "Plantilla guardada",
@@ -95,7 +110,13 @@ export const TEMPLATE_COPY = {
 
 // ─── Borrador (puro) ─────────────────────────────────────────────────────────
 
-export type TemplateExerciseDraft = { id: string; name: string; assignable: boolean };
+export type TemplateExerciseDraft = {
+  id: string;
+  name: string;
+  assignable: boolean;
+  /** CF6a C-EJP8: con valor = «Solo yo» de un colega que el actor no ve (se conserva al guardar). `null` = no lo es. */
+  privateOf: string | null;
+};
 
 export type TemplateDraft = {
   name: string;
@@ -151,7 +172,7 @@ export function templateDraftFromDetail(d: PlanTemplateDetail): TemplateDraft {
     schedule: d.schedule ?? EMPTY_SCHEDULE,
     ...priceOf(d.pricing),
     notes: d.notes ?? "",
-    exercises: d.exercises.map((e) => ({ id: e.id, name: e.name, assignable: e.assignable })),
+    exercises: d.exercises.map((e) => ({ id: e.id, name: e.name, assignable: e.assignable, privateOf: e.privateOf ?? null })),
   };
 }
 
@@ -177,18 +198,27 @@ export function validateTemplateDraft(d: TemplateDraft, opts: { priceInvalid?: b
   }
   if (opts.priceInvalid) e.pricing = TEMPLATE_COPY.priceInvalid;
   else if (d.priceMode !== "NONE" && d.priceCents == null) e.pricing = TEMPLATE_COPY.noPrice;
-  if (assignableExerciseIds(d).length > PLAN_TEMPLATE_MAX_EXERCISES) e.exercises = `Como máximo ${PLAN_TEMPLATE_MAX_EXERCISES} ejercicios`;
+  // El tope cuenta también los privados conservados: el server los cuenta (C-EJP8).
+  if (savedExerciseIds(d).length > PLAN_TEMPLATE_MAX_EXERCISES) e.exercises = `Como máximo ${PLAN_TEMPLATE_MAX_EXERCISES} ejercicios`;
   return e;
 }
 
 export const hasTemplateErrors = (e: TemplateDraftErrors) => Object.keys(e).length > 0;
 
-/** Ids que se guardan: los asignables, en orden y sin repetidos. */
-export function assignableExerciseIds(d: Pick<TemplateDraft, "exercises">): string[] {
+/** Un ejercicio que la plantilla conserva aunque el actor no lo pueda asignar: el «Solo yo» de un colega (C-EJP8). */
+const keptPrivate = (x: TemplateExerciseDraft) => !x.assignable && x.privateOf != null;
+/** No disponible de verdad (archivado / fuera del catálogo, incluido un privado ajeno archivado): se saca al guardar. */
+const dropsOnSave = (x: TemplateExerciseDraft) => !x.assignable && x.privateOf == null;
+
+/**
+ * Ids que se guardan, en orden y sin repetidos: los asignables y los privados de un colega (C-EJP8; antes era solo
+ * «los asignables» y guardar borraba el privado ajeno, §A.0 ítem 4). Los no disponibles se sacan.
+ */
+export function savedExerciseIds(d: Pick<TemplateDraft, "exercises">): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const x of d.exercises) {
-    if (!x.assignable || seen.has(x.id)) continue;
+    if (dropsOnSave(x) || seen.has(x.id)) continue;
     seen.add(x.id);
     out.push(x.id);
   }
@@ -206,14 +236,16 @@ export function templateDraftToCreate(d: TemplateDraft): PlanTemplateCreateInput
     schedule: scheduleOrNull(d.schedule),
     pricing: draftPricing(d),
     notes: textOrNull(d.notes),
-    exerciseIds: assignableExerciseIds(d),
+    exerciseIds: savedExerciseIds(d),
   };
 }
 
 /**
  * Patch de edición: solo los campos que cambiaron respecto del borrador con
  * el que se abrió, más el CAS. Los ejercicios van si cambiaron o si había
- * alguno no asignable (se sacan al guardar, como promete el drawer).
+ * alguno no disponible (se sacan al guardar, como promete el drawer). Un privado
+ * de un colega NO cuenta como no disponible: se conserva, y abrir y guardar sin
+ * tocar nada no tiene que mandar `exerciseIds` (ensuciaba el audit, C-EJP8).
  * `null` = nada que guardar.
  */
 export function templateUpdatePatch(
@@ -232,7 +264,7 @@ export function templateUpdatePatch(
       changed = true;
     }
   }
-  const hadUnavailable = baseline.exercises.some((x) => !x.assignable);
+  const hadUnavailable = baseline.exercises.some(dropsOnSave);
   if (hadUnavailable || canonicalKey(before.exerciseIds) !== canonicalKey(after.exerciseIds)) {
     patch.exerciseIds = after.exerciseIds;
     changed = true;
@@ -243,6 +275,26 @@ export function templateUpdatePatch(
 export function isTemplateDraftDirty(baseline: TemplateDraft | null, draft: TemplateDraft): boolean {
   if (!baseline) return false;
   return canonicalKey(baseline) !== canonicalKey(draft);
+}
+
+/** Saca un ejercicio del borrador (la cruz «Quitar» de la fila). */
+export function templateWithoutExercise(d: TemplateDraft, id: string): TemplateDraft {
+  return { ...d, exercises: d.exercises.filter((x) => x.id !== id) };
+}
+
+/**
+ * EJP-U3-D1: quitar un privado de un colega pide confirmación. Se puede (C-EJP8 no obliga a conservarlo para siempre y
+ * quien edita la plantilla decide qué lleva), pero no por error: quien no lo ve no lo puede volver a sumar.
+ */
+export const exerciseRemovalNeedsConfirm = (x: TemplateExerciseDraft): boolean => keptPrivate(x);
+
+export function privateExerciseRemoveConfirm(author: string): ConfirmOptions {
+  return {
+    title: "¿Quitar el ejercicio privado?",
+    message: `Es privado de ${author}: no lo ves y no lo vas a poder volver a sumar. Si cerrás sin guardar, queda como estaba.`,
+    confirmLabel: "Quitar",
+    tone: "danger",
+  };
 }
 
 /** Cambiar la disciplina limpia un servicio de la OTRA disciplina (el server lo rechazaría). */
@@ -327,6 +379,12 @@ export type TemplateFormProps = {
 
 export function TemplateForm({ draft, onChange, services, errors, disabled, onPriceInvalidChange, onAddExercises }: TemplateFormProps) {
   const set = (patch: Partial<TemplateDraft>) => onChange({ ...draft, ...patch });
+  // Opcional: el form también se monta suelto en render tests; en la app siempre hay `ConfirmProvider`.
+  const confirm = useOptionalConfirm();
+  const remove = async (x: TemplateExerciseDraft) => {
+    if (exerciseRemovalNeedsConfirm(x) && confirm && !(await confirm(privateExerciseRemoveConfirm(x.privateOf ?? "")))) return;
+    onChange(templateWithoutExercise(draft, x.id));
+  };
   const { options: serviceOptions, untagged } = servicesForDiscipline(services, draft.discipline);
   const service = services.find((s) => s.id === draft.serviceId) ?? null;
   const serviceSelect = [
@@ -337,7 +395,8 @@ export function TemplateForm({ draft, onChange, services, errors, disabled, onPr
       ? [{ value: draft.serviceId, label: service?.name ?? "Servicio actual" }]
       : []),
   ];
-  const unavailable = draft.exercises.filter((x) => !x.assignable).length;
+  const unavailable = draft.exercises.filter(dropsOnSave).length;
+  const privates = draft.exercises.filter(keptPrivate).length;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
@@ -446,27 +505,44 @@ export function TemplateForm({ draft, onChange, services, errors, disabled, onPr
           <p style={{ ...hintText, margin: 0 }}>{TEMPLATE_COPY.exercisesEmpty}</p>
         ) : (
           <ul data-testid="template-exercises" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-            {draft.exercises.map((x) => (
-              <li
-                key={x.id}
-                data-assignable={x.assignable ? "true" : "false"}
-                style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: "var(--navy-900)", minWidth: 0 }}
-              >
-                <span style={{ flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere", textDecoration: x.assignable ? undefined : "line-through" }}>{x.name}</span>
-                {!x.assignable && <Tag tone="soft">{TEMPLATE_COPY.exerciseUnavailable}</Tag>}
-                {!disabled && (
-                  <button
-                    type="button"
-                    className="k-btn k-btn-ghost"
-                    style={{ padding: "4px 10px", fontSize: 12 }}
-                    aria-label={`Quitar ${x.name}`}
-                    onClick={() => set({ exercises: draft.exercises.filter((y) => y.id !== x.id) })}
+            {draft.exercises.map((x) => {
+              const priv = keptPrivate(x);
+              const chip = priv ? TEMPLATE_COPY.privateOf(x.privateOf ?? "") : null;
+              return (
+                <li
+                  key={x.id}
+                  data-exercise-id={x.id}
+                  data-assignable={x.assignable ? "true" : "false"}
+                  data-private={priv ? "true" : undefined}
+                  style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: "var(--navy-900)", minWidth: 0 }}
+                >
+                  <span
+                    style={{
+                      flex: "1 1 160px",
+                      minWidth: 0,
+                      overflowWrap: "anywhere",
+                      textDecoration: dropsOnSave(x) ? "line-through" : undefined,
+                      color: priv ? "var(--navy-500)" : undefined,
+                    }}
                   >
-                    Quitar
-                  </button>
-                )}
-              </li>
-            ))}
+                    {x.name}
+                  </span>
+                  {chip && <Tag tone="soft">{chip}</Tag>}
+                  {dropsOnSave(x) && <Tag tone="soft">{TEMPLATE_COPY.exerciseUnavailable}</Tag>}
+                  {!disabled && (
+                    <button
+                      type="button"
+                      className="k-btn k-btn-ghost"
+                      style={{ padding: "4px 10px", fontSize: 12 }}
+                      aria-label={chip ? `Quitar ${x.name} (${chip})` : `Quitar ${x.name}`}
+                      onClick={() => void remove(x)}
+                    >
+                      Quitar
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
         {unavailable > 0 && (
@@ -474,6 +550,7 @@ export function TemplateForm({ draft, onChange, services, errors, disabled, onPr
             {unavailable === 1 ? "1 ejercicio ya no está disponible" : `${unavailable} ejercicios ya no están disponibles`}: se sacan al guardar.
           </p>
         )}
+        {privates > 0 && <p style={hintText}>{TEMPLATE_COPY.privateKept(privates)}</p>}
         {errors.exercises && (
           <p role="alert" style={errorText}>
             {errors.exercises}
@@ -651,7 +728,7 @@ function TemplateDrawerInstance({ open, templateId, discipline, onClose, onSaved
               disciplineSlug={draft.discipline ? DISCIPLINE_TAG_SLUGS[draft.discipline] : null}
               onPick={(ex) =>
                 setDraft((d) =>
-                  d.exercises.some((x) => x.id === ex.id) ? d : { ...d, exercises: [...d.exercises, { id: ex.id, name: ex.name, assignable: true }] }
+                  d.exercises.some((x) => x.id === ex.id) ? d : { ...d, exercises: [...d.exercises, { id: ex.id, name: ex.name, assignable: true, privateOf: null }] }
                 )
               }
               onClose={() => setPickerOpen(false)}

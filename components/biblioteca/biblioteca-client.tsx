@@ -20,6 +20,11 @@ import { useDebouncedSearchParam } from "@/hooks/use-debounced-search-param";
 import { SAAS_PLAN_LABEL, minimumPlanFor } from "@/lib/tenant-modules";
 import { relationLabel } from "@/components/diagnostico/labels";
 import type { ExerciseRelation } from "@prisma/client";
+import {
+  bibliotecaSearch,
+  exerciseOwnershipChips,
+  type BibliotecaActiveFilters,
+} from "@/components/biblioteca/exercise-audience-chips";
 import styles from "./biblioteca.module.css";
 
 // Superadmin-only editor: lazy so the ~everyone-is-not-an-admin case never
@@ -38,15 +43,7 @@ const BulkAssignModal = dynamic(() => loadBulkAssign().then((m) => m.BulkAssignM
 const preloadCreate = { onPointerEnter: () => void loadCreateDrawer(), onFocus: () => void loadCreateDrawer() };
 const preloadBulk = { onPointerEnter: () => void loadBulkAssign(), onFocus: () => void loadBulkAssign() };
 
-type Active = {
-  q?: string;
-  difficulty?: number;
-  muscleGroup?: string;
-  equipment?: string;
-  conditionSlug?: string;
-  favouritesOnly?: boolean;
-  privateOnly?: boolean;
-};
+type Active = BibliotecaActiveFilters;
 
 export type Capabilities = {
   plan: string;
@@ -58,6 +55,11 @@ export type Capabilities = {
    * el alta en el server y que «Editar»). Sin esto no se ofrece «Nuevo ejercicio»: la Secretaria rebotaría al guardar.
    */
   canCreateOwn: boolean;
+  /**
+   * CF6a · D-CF6-A19 (EJP-U2): el viewer puede ser AUTOR (`gate.viewer.userId`: Titular o Profesional, aunque esté en
+   * solo lectura). Sin esto no se ofrece «Mis ejercicios»: el server le devolvería siempre vacío (EJP-EX-D1).
+   */
+  canAuthor: boolean;
 };
 
 /** PL-1d: «Individual», «Consultorio», …; un plan desconocido se muestra tal cual. */
@@ -131,16 +133,8 @@ export function BibliotecaClient({
       : "Catálogo de ejercicios. Combinalos con maniobras de terapia manual al armar una sesión.";
 
   const pushFilters = (next: Partial<Active>) => {
-    const merged = { ...active, ...next };
-    const sp = new URLSearchParams();
-    if (merged.q) sp.set("q", merged.q);
-    if (merged.difficulty != null) sp.set("difficulty", String(merged.difficulty));
-    if (merged.muscleGroup) sp.set("muscle", merged.muscleGroup);
-    if (merged.equipment) sp.set("equipment", merged.equipment);
-    if (merged.conditionSlug) sp.set("condition", merged.conditionSlug);
-    if (merged.favouritesOnly) sp.set("favs", "1");
-    if (merged.privateOnly) sp.set("priv", "1");
-    start(() => router.push(`${basePath}${sp.toString() ? "?" + sp.toString() : ""}`));
+    const search = bibliotecaSearch({ ...active, ...next });
+    start(() => router.push(`${basePath}${search ? "?" + search : ""}`));
   };
 
   const activeFiltersCount = useMemo(
@@ -151,6 +145,7 @@ export function BibliotecaClient({
         active.equipment,
         active.conditionSlug,
         active.favouritesOnly ? "favs" : undefined,
+        active.mineOnly ? "mine" : undefined,
         active.privateOnly ? "priv" : undefined,
       ].filter((x) => x != null && x !== "").length,
     [active]
@@ -167,6 +162,7 @@ export function BibliotecaClient({
       equipment: undefined,
       conditionSlug: undefined,
       favouritesOnly: undefined,
+      mineOnly: undefined,
       privateOnly: undefined,
     });
 
@@ -185,8 +181,18 @@ export function BibliotecaClient({
             onToggle={() => pushFilters({ favouritesOnly: !active.favouritesOnly })}
             locked={!capabilities.canFavourite}
           />
+          {/* CF6a · C-EJP13 / D-CF6-A19 (y A18: también maniobras): «Mis …» = lo que creé yo (`mineOnly`, las dos
+              audiencias); «Del consultorio» = todos los propios que veo (`privateOnly`, el filtro de antes). Antes
+              «Mis ejercicios» era `privateOnly`: con «Solo yo» dejó de ser lo mismo. */}
+          {capabilities.canAuthor && (
+            <QuickPill
+              label={mode === "manual-therapy" ? "Mis maniobras" : "Mis ejercicios"}
+              on={!!active.mineOnly}
+              onToggle={() => pushFilters({ mineOnly: !active.mineOnly })}
+            />
+          )}
           <QuickPill
-            label={mode === "manual-therapy" ? "Mis maniobras" : "Mis ejercicios"}
+            label="Del consultorio"
             on={!!active.privateOnly}
             onToggle={() => pushFilters({ privateOnly: !active.privateOnly })}
           />
@@ -695,7 +701,7 @@ function ExerciseCard({
         ) : (
           <span />
         )}
-        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", minWidth: 0 }}>
           {ex.kind === "MANUAL_THERAPY" && <Tag tone="lime">Maniobra</Tag>}
           {/* F1 (EJ-EX): fotos de los pasos de un ejercicio propio (`imageCount` solo cuenta `ExerciseImage`; un
               global da 0), así se ve de un vistazo cuál ya está armado para compartir. */}
@@ -706,8 +712,13 @@ function ExerciseCard({
           )}
           {/* EV0: `isBasic` ya no decide visibilidad (un Kine base no ve
               globales), así que el chip "Básico" no significaba nada. Lo que no
-              es propio viene del catálogo de la plataforma (desde Consultorio, PL-1d). */}
-          {ex.isPrivate ? <Tag tone="sky">Mío</Tag> : <Tag tone="soft">Catálogo</Tag>}
+              es propio viene del catálogo de la plataforma (desde Consultorio, PL-1d).
+              CF6a · C-EJP13: «Catálogo» / «Mío» / «Del consultorio», más «Solo yo» o «Privado de <nombre>». */}
+          {exerciseOwnershipChips(ex).map((c) => (
+            <Tag key={c.key} tone={c.tone} variant={c.outline ? "outline" : "fill"}>
+              {c.label}
+            </Tag>
+          ))}
         </div>
       </div>
     </div>

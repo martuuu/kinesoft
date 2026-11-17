@@ -11,12 +11,15 @@ import { useSaveAction } from "@/hooks/use-save-action";
 import { createExercise, ensureTag } from "@/lib/exercises";
 import tapStyles from "@/components/biblioteca/biblioteca.module.css";
 import {
+  AudienceField,
   EXERCISE_FORM_COPY,
   ExerciseDefaultsFields,
   ExerciseVideoField,
+  readAudience,
   readExerciseDefaults,
   videoFieldState,
 } from "@/components/biblioteca/exercise-editor-drawer";
+import type { ExerciseAudience } from "@/lib/exercise-audience";
 import s from "@/components/biblioteca/exercise-editor-drawer.module.css";
 
 /**
@@ -31,6 +34,10 @@ import s from "@/components/biblioteca/exercise-editor-drawer.module.css";
  * ejercicios: una maniobra no se comparte con peso). Las fotos NO van en el alta: se suben contra un ejercicio que ya
  * existe (la clave de Storage lleva su id, C-EJ2). Por eso, al crear, el Drawer no se cierra: muestra «Listo» y ofrece
  * seguir con «Agregar fotos», que abre el editor del ejercicio nuevo en su detalle (`?editar=fotos`).
+ *
+ * CF6a · EJP-U1 (C-EJP13, D-CF6-A17): «¿Quién lo ve?» arranca en «Todo el consultorio» y viaja como `audience`
+ * (también para maniobras, D-CF6-A18). En el alta no se confirma «Solo yo»: todavía nadie más lo ve, no se le saca nada a
+ * nadie.
  */
 export function CreateExerciseDrawer({
   tags,
@@ -50,6 +57,7 @@ export function CreateExerciseDrawer({
   const [video, setVideo] = useState("");
   const [weight, setWeight] = useState("");
   const [rest, setRest] = useState("");
+  const [audience, setAudience] = useState<ExerciseAudience>("TENANT");
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
   /** El alta salió: el Drawer pasa a «Listo» con el paso siguiente (fotos). */
   const [created, setCreated] = useState<{ slug: string; name: string } | null>(null);
@@ -98,6 +106,7 @@ export function CreateExerciseDrawer({
             videoUrl: videoState.url,
             defaultWeightGrams: defaults.defaultWeightGrams,
             defaultRestSeconds: defaults.defaultRestSeconds,
+            audience: readAudience(form),
           }),
         // Sin toast: el Drawer queda abierto con la confirmación «Listo» (más visible que un toast, y trae el paso
         // siguiente).
@@ -186,6 +195,7 @@ export function CreateExerciseDrawer({
             placeholder="Escribí y tocá Enter para crear una etiqueta"
           />
         </div>
+        <AudienceField value={audience} onChange={setAudience} disabled={save.busy} />
 
         {save.error && (
           <p role="alert" style={{ margin: 0, padding: 10, borderRadius: 10, background: "var(--danger-bg)", color: "var(--danger-fg)", fontSize: 13 }}>

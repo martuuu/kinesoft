@@ -9,6 +9,7 @@ import { formatRest, formatWeight } from "@/lib/exercise-link-logic";
 import { ExerciseGallery } from "@/components/exercise-gallery/gallery";
 import { ExerciseEditLauncher } from "./exercise-edit-launcher";
 import type { ExerciseEditorExercise } from "@/components/biblioteca/exercise-editor-drawer";
+import { exerciseOwnershipChips } from "@/components/biblioteca/exercise-audience-chips";
 import s from "./exercise-detail.module.css";
 import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
@@ -98,10 +99,24 @@ export default async function Page({
     chips.push(<Tag key="read" tone="soft">{ex.article.readingMinutes} min de lectura</Tag>);
   }
   if (isManual) chips.push(<Tag key="man" tone="lime">Maniobra</Tag>);
-  if (ex.isPrivate) chips.push(<Tag key="own" tone="sky">Propio</Tag>);
+  // CF6a · C-EJP13: los mismos chips que la tarjeta de la grilla («Catálogo» / «Mío» / «Del consultorio», más «Solo
+  // yo» o «Privado de <nombre>»); antes era un «Propio» que no decía de quién ni para quién.
+  for (const c of exerciseOwnershipChips(ex)) {
+    chips.push(
+      <Tag key={`own-${c.key}`} tone={c.tone} variant={c.outline ? "outline" : "fill"}>
+        {c.label}
+      </Tag>,
+    );
+  }
+  // C-EJP13 / C-EJP14: sin `canEdit` por AUTORÍA, el motivo en lugar de «Editar» (y de «Archivar», que vive en el
+  // editor). `getExercise` lo deja `null` con `canEdit`, en un global y cuando lo que frena es el rol, el módulo o el
+  // modo lectura: ahí no se explica nada nuevo.
+  const readOnlyReason = !ex.canEdit ? ex.readOnlyReason : null;
 
   // F1 EJ-UE: lo que el editor necesita (la fila cacheada + el token del CAS fresco). Las etiquetas de disciplina se
   // dejan afuera: las cura Plataforma y `updateOwnExercise` no las toca.
+  // CF6a · C-EJP13: `audience` e `isMine` deciden qué ofrece «¿Quién lo ve?» (`editorAudienceMode`: el autor elige; el
+  // Titular/Co-titular que administra lo de alguien que se fue solo abre un «Solo yo», W3-REV-1).
   const editor: ExerciseEditorExercise | null = ex.canEdit
     ? {
         id: ex.id,
@@ -120,6 +135,8 @@ export default async function Page({
         videoUrl: ex.videoUrl,
         defaultWeightGrams: ex.defaultWeightGrams,
         defaultRestSeconds: ex.defaultRestSeconds,
+        audience: ex.audience,
+        isMine: ex.isMine,
         tags: ex.tags.filter((t) => t.tag.kind !== "DISCIPLINE").map((t) => ({ slug: t.tag.slug, label: t.tag.label })),
       }
     : null;
@@ -150,6 +167,25 @@ export default async function Page({
           }
         />
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 14 }}>{chips}</div>
+        {readOnlyReason && (
+          <p
+            role="note"
+            data-testid="exercise-readonly-reason"
+            style={{
+              margin: "12px 0 0",
+              padding: "10px 12px",
+              borderRadius: 12,
+              background: "rgba(246,249,253,0.7)",
+              border: "1px solid var(--navy-100)",
+              fontSize: 13,
+              lineHeight: 1.5,
+              color: "var(--navy-700)",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {readOnlyReason}
+          </p>
+        )}
       </div>
 
       {/* 3. F1: fotos 4:5 (galería, C-EJ11) y, aparte y debajo, el video de YouTube del propio. */}

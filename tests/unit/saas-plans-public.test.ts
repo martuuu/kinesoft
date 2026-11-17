@@ -142,6 +142,38 @@ describe("[VX2-c2] bullet de evoluciones (EV2 ya está)", () => {
   });
 });
 
+describe("[CF6-REPM1] bullet de Reportes (C-REPM1)", () => {
+  const REP = "Reportes de ingresos, turnos y pacientes, exportables a Excel";
+  const COBROS = "Cobros de copago y obra social en cada turno";
+
+  it("Individual lo muestra en las dos verticales, después de cobros, y Kine queda en 8 justos sin cortar nada", async () => {
+    db.findMany.mockResolvedValue(M8_ROWS);
+    const c = await getPublicPlanCatalog();
+    const ind = c.find((p) => p.plan === "INDIVIDUAL")!;
+    for (const f of ind.features) {
+      expect(f.bullets).toContain(REP);
+      expect(f.bullets.indexOf(REP)).toBe(f.bullets.indexOf(COBROS) + 1);
+    }
+    // Los planes de arriba lo heredan por «Todo lo del plan…» (no se repite).
+    for (const p of c.filter((x) => x.plan !== "INDIVIDUAL")) {
+      for (const f of p.features) expect(f.bullets).not.toContain(REP);
+    }
+    // 8 = MAX_FEATURE_BULLETS justos: el slice no corta nada (el último sigue siendo ejercicios propios).
+    const kine = ind.features[1].bullets;
+    expect(kine).toHaveLength(MAX_FEATURE_BULLETS);
+    expect(kine).toEqual([
+      "Agenda de turnos por profesional",
+      "Fichas de pacientes con antecedentes y archivos",
+      "Fichas de cada consulta en la historia clínica, en PDF para el paciente",
+      COBROS,
+      REP,
+      "Turnero online para que tus pacientes reserven solos",
+      "Planes de tratamiento con seguimiento de sesiones",
+      "Biblioteca con tus propios ejercicios",
+    ]);
+  });
+});
+
 describe("[PL-1a] limitsLabelFor", () => {
   it("los cupos de cada plan en lenguaje llano", () => {
     expect(limitsLabelFor({ maxUsers: 1, maxProfessionals: 1, maxStaff: 1 })).toBe("Para vos solo: 1 usuario");

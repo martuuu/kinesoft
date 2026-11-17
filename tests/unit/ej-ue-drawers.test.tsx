@@ -59,6 +59,8 @@ const exercise = (over: Partial<ExerciseEditorExercise> = {}): ExerciseEditorExe
   defaultWeightGrams: 2500,
   defaultRestSeconds: 60,
   tags: [{ slug: "fuerza", label: "Fuerza" }],
+  audience: "TENANT",
+  isMine: true,
   ...over,
 });
 

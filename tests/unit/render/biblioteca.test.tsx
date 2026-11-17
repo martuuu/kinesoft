@@ -55,11 +55,11 @@ const render = (over: Partial<React.ComponentProps<typeof BibliotecaClient>> = {
     <ToastProvider>
       <ConfirmProvider>
         <BibliotecaClient
-          items={[ex({ id: "a" }), ex({ id: "b", isPrivate: true, isFavourite: true })]}
+          items={[ex({ id: "a" }), ex({ id: "b", isPrivate: true, isMine: true, isFavourite: true })]}
           facets={{ muscleGroups: ["Cuádriceps"], equipment: ["Banda"], difficulties: [1, 2], conditions: [] }}
           active={{ difficulty: 2 }}
           tags={[]}
-          capabilities={{ plan: "CONSULTORIO", canFavourite: true, hasFullCatalog: true, canCreateOwn: true }}
+          capabilities={{ plan: "CONSULTORIO", canFavourite: true, hasFullCatalog: true, canCreateOwn: true, canAuthor: true }}
           {...over}
         />
       </ConfirmProvider>
@@ -126,7 +126,7 @@ describe("[PF1.2] Biblioteca", () => {
   });
 
   it("[DEC-MIN2] sin `canCreateOwn` (Secretaria) no se ofrece «Nuevo ejercicio» ni «Nueva maniobra», tampoco vacío", () => {
-    const caps = { plan: "CONSULTORIO", canFavourite: true, hasFullCatalog: true, canCreateOwn: false };
+    const caps = { plan: "CONSULTORIO", canFavourite: true, hasFullCatalog: true, canCreateOwn: false, canAuthor: false };
     const html = render({ capabilities: caps });
     expect(html).not.toContain("Nuevo ejercicio");
     expect(render({ capabilities: caps, mode: "manual-therapy" })).not.toContain("Nueva maniobra");

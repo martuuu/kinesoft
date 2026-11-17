@@ -48,7 +48,6 @@ const ALLOWLIST: Record<string, string> = {
   // BC4 W3 (ARC-U-CONF): `archiveService`, `getServiceArchiveImpact`, `archiveInsurer` y `archiveException` ya salieron
   // (las llaman Servicios, «Mi agenda», Obras sociales, Excepciones y el alta). BC4 ZF1 sacó los 8 `delete*` /
   // `removeMember` deprecados (C-ARC6 punto 5, [ARC-G5]) y `restoreOwnExercise` (ZB-7: se restaura desde Archivados).
-  "lib/absence-fee-history.ts#getAbsenceFeeRuleHistory": "CF6a W1 (MH-S, C-MH1): historial de la multa que abre «Ver cambios» de AbsenceFeeEditor; su UI llega con MH-U (W3), que SACA esta entrada. Gate getActor + zod strict + tenant.sensitive o el propio profesional (C-MH2), solo lectura, una sentencia.",
   "lib/bookings.ts#listBookingsInRange": "Proyección completa vieja: la agenda usa listAgendaBookings desde B4.1; la usan 8 tests de integración y 3 de perf. Gate getActor + BookingsRangeQuery (≤62 días, HD-1) + bookingFieldAccess.",
   "lib/catalog.ts#suggestPayerForInsurer": "Sugerencia «Vincular a <Payer>» de M-cat cuya UI nunca se construyó (solo la usa catalog-tenant.test). Gate getActor + CatalogQuery; devuelve solo el payer del catálogo global.",
   "lib/conditions.ts#listCustomConditions": "PF2-d: /configuracion lo lee dentro de la tx única de configuracion-page-loader; la action queda para tests. Gate getActor + módulo diagnostico, where tenantId.",

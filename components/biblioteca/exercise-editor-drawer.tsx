@@ -18,6 +18,13 @@
  *
  * Las piezas de «Video» y «Peso y descanso por defecto» se exportan para el alta (`create-exercise-drawer.tsx`): mismo
  * copy, mismas reglas y la misma validación en vivo en los dos lugares.
+ *
+ * CF6a · EJP-U1 (C-EJP13 / C-EJP14, D-CF6-A13 / A17): «¿Quién lo ve?» (`AudienceField`) también se exporta para el
+ * alta. En el editor (`editorAudienceMode`): el autor elige libre (`isMine`); un no autor (el Titular o el Co-titular
+ * que administra lo de alguien que ya no está) solo ve el campo si el ejercicio es «Solo yo», y únicamente para
+ * ABRIRLO («Solo yo» deshabilitado): INT-W2 W2-REV-2 hizo que el server rechace que un no autor lo cierre, y W3-REV-1
+ * que sin esto un «Solo yo» huérfano quedaba cerrado para siempre (Bordes de §A.4 y QA (7) de §A: el Titular «lo edita
+ * y lo abre»). Pasar a «Solo yo» confirma con `useConfirm` ANTES de `save.run` (`saveAfterAudienceConfirm`).
  */
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -27,7 +34,7 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { TagCombobox, type TagOption } from "@/components/ui/tag-combobox";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
 import { IconAlert, IconCheckCircle } from "@/components/ui/icons";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { archiveOwnExercise, ensureTag, updateOwnExercise } from "@/lib/exercises";
@@ -40,6 +47,12 @@ import {
 import type { ExerciseImageDTO } from "@/lib/exercise-images-types";
 import { formatRest, gramsToKgInput, parseKg } from "@/lib/exercise-link-logic";
 import { ARCHIVE_COPY } from "@/lib/archive-copy";
+import {
+  EXERCISE_AUDIENCE_COPY,
+  EXERCISE_AUDIENCE_LABEL,
+  isExerciseAudience,
+  type ExerciseAudience,
+} from "@/lib/exercise-audience";
 import tapStyles from "@/components/biblioteca/biblioteca.module.css";
 import s from "./exercise-editor-drawer.module.css";
 
@@ -128,7 +141,24 @@ export type ExerciseEditorExercise = {
   defaultRestSeconds: number | null;
   /** Etiquetas actuales sin las de disciplina (esas las cura Plataforma y el server no las toca). */
   tags: TagOption[];
+  /** CF6a · C-EJP6 (`getExercise().audience` / `.isMine`): qué ofrece «¿Quién lo ve?» (`editorAudienceMode`). */
+  audience: ExerciseAudience;
+  isMine: boolean;
 };
+
+/**
+ * CF6a · «¿Quién lo ve?» en el editor (W2-REV-2 + W3-REV-1):
+ *  - `author`: el autor, los dos radios;
+ *  - `openOnly`: un no autor (el editor solo se monta con `canEdit`, o sea Titular/Co-titular frente a un autor que ya
+ *    no administra) sobre un «Solo yo»: puede ABRIRLO, no cerrarlo (el server devuelve `noAuthor` al cierre);
+ *  - `hidden`: un no autor sobre uno que ya es «Todo el consultorio» (no hay nada que pueda cambiar).
+ */
+export type EditorAudienceMode = "author" | "openOnly" | "hidden";
+
+export function editorAudienceMode(ex: Pick<ExerciseEditorExercise, "audience" | "isMine">): EditorAudienceMode {
+  if (ex.isMine === true) return "author";
+  return ex.audience === "AUTHOR" ? "openOnly" : "hidden";
+}
 
 /** Lo que hay en el formulario al guardar (todo texto, como sale del DOM). */
 export type ExerciseEditorDraft = {
@@ -145,6 +175,8 @@ export type ExerciseEditorDraft = {
   weight: string;
   rest: string;
   tagSlugs: string[];
+  /** CF6a: el radio de «¿Quién lo ve?» (solo existe si el editor lo mostró: `editorAudienceMode` ≠ `hidden`). */
+  audience?: ExerciseAudience;
 };
 
 export type ExercisePatch = Omit<UpdateOwnExerciseInput, "id" | "expectedUpdatedAt">;
@@ -205,6 +237,13 @@ export function buildExercisePatch(initial: ExerciseEditorExercise, d: ExerciseE
   const after = new Set(d.tagSlugs);
   if (before.size !== after.size || [...after].some((x) => !before.has(x))) patch.tagSlugs = [...after];
 
+  // CF6a · la audiencia viaja solo si cambió (el server audita el cambio): el autor, en cualquier sentido (W2-REV-2); un
+  // no autor, solo para ABRIR un «Solo yo» (W3-REV-1; cerrarlo el server lo rechaza con `noAuthor`).
+  const mode = editorAudienceMode(initial);
+  if (d.audience && d.audience !== initial.audience) {
+    if (mode === "author" || (mode === "openOnly" && d.audience === "TENANT")) patch.audience = d.audience;
+  }
+
   if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
   return { ok: true, patch, changed: Object.keys(patch).length > 0 };
 }
@@ -216,7 +255,104 @@ export function needsReload(error: string | null | undefined): boolean {
   );
 }
 
+/** El radio «¿Quién lo ve?» de un FormData: ausente o fuera del CHECK de M37 = «Todo el consultorio» (D-CF6-A17). */
+export function readAudience(form: FormData): ExerciseAudience {
+  const v = form.get("audience");
+  return isExerciseAudience(v) ? v : "TENANT";
+}
+
+/**
+ * C-EJP13 / C-EJP14: si el parche CIERRA el ejercicio («Solo yo»), primero `confirm` con `confirmToAuthor` y, solo si
+ * acepta, `run` (el `save.run` del editor). Devuelve `null` si canceló, sin llamar a `run`. Abrirlo («Todo el
+ * consultorio») no pregunta: no le saca nada a nadie. El diálogo va ANTES de `save.run` (CF5-ZF6: abierto adentro de
+ * la transition se cuelga).
+ */
+export async function saveAfterAudienceConfirm<T>(
+  patch: ExercisePatch,
+  exerciseName: string,
+  confirm: (o: ConfirmOptions) => Promise<boolean>,
+  run: () => Promise<T>
+): Promise<T | null> {
+  if (patch.audience === "AUTHOR") {
+    const ok = await confirm({
+      title: `«${exerciseName}» pasa a «${EXERCISE_AUDIENCE_LABEL.AUTHOR}»`,
+      message: EXERCISE_AUDIENCE_COPY.confirmToAuthor,
+      confirmLabel: "Dejarlo solo para mí",
+    });
+    if (!ok) return null;
+  }
+  return run();
+}
+
 // ─── Piezas de formulario compartidas con el alta ─────────────────────────────────────────────────────────────────
+
+/** C-EJP13: la leyenda y el hint de cada radio de «¿Quién lo ve?» (los labels son `EXERCISE_AUDIENCE_LABEL`). */
+export const AUDIENCE_FIELD_COPY = {
+  legend: "¿Quién lo ve?",
+  hint: {
+    TENANT: "Visible en la biblioteca de todo el equipo, para sumarlo a sus planes.",
+    AUTHOR: "Visible solo para vos (y para el Titular y el Co-titular). Nadie más lo puede sumar.",
+  },
+  /**
+   * W3-REV-1 (`openOnly`): el hint de «Solo yo», deshabilitado, para el Titular/Co-titular que administra lo de alguien
+   * que se fue. Mismo «ya no está en el consultorio» que `EXERCISE_AUDIENCE_COPY.clinicOwned`; dice que abrir no tiene
+   * vuelta para él (el server rechaza el cierre de un no autor).
+   */
+  hintAuthorLocked:
+    "Lo eligió quien lo creó, que ya no está en el consultorio. Podés pasarlo a «Todo el consultorio», pero no volver a cerrarlo.",
+} as const satisfies { legend: string; hint: Record<ExerciseAudience, string>; hintAuthorLocked: string };
+
+/** El orden de los radios: primero el default del alta (D-CF6-A17). */
+const AUDIENCE_ORDER = ["TENANT", "AUTHOR"] as const satisfies readonly ExerciseAudience[];
+
+/**
+ * C-EJP13 · «¿Quién lo ve?»: `fieldset` con dos radios nativos (`name="audience"`, entran al FormData y al dirty-guard
+ * del formulario que lo contiene). Controlado: el padre guarda la elección. `openOnly` (W3-REV-1): «Solo yo» queda
+ * deshabilitado con su hint propio; solo se puede abrir.
+ */
+export function AudienceField({
+  value,
+  onChange,
+  disabled,
+  openOnly,
+}: {
+  value: ExerciseAudience;
+  onChange: (v: ExerciseAudience) => void;
+  disabled?: boolean;
+  openOnly?: boolean;
+}) {
+  const id = useId();
+  return (
+    <fieldset className={s.audience} disabled={disabled}>
+      <legend className="k-label">{AUDIENCE_FIELD_COPY.legend}</legend>
+      <div className={s.audienceOptions}>
+        {AUDIENCE_ORDER.map((a) => {
+          const hintId = `${id}-${a}`;
+          const locked = openOnly === true && a === "AUTHOR";
+          return (
+            <label key={a} className={s.audienceOption} data-locked={locked ? "" : undefined}>
+              <input
+                type="radio"
+                name="audience"
+                value={a}
+                checked={value === a}
+                disabled={locked || undefined}
+                onChange={() => onChange(a)}
+                aria-describedby={hintId}
+              />
+              <span className={s.audienceText}>
+                <span className={s.audienceLabel}>{EXERCISE_AUDIENCE_LABEL[a]}</span>
+                <span id={hintId} className={s.audienceHint}>
+                  {locked ? AUDIENCE_FIELD_COPY.hintAuthorLocked : AUDIENCE_FIELD_COPY.hint[a]}
+                </span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
 
 /** Link de YouTube con validación en vivo. Controlado: el padre guarda el texto (entra en el FormData por `name`). */
 export function ExerciseVideoField({
@@ -375,7 +511,7 @@ export function ExerciseDefaultsFields({
 
 // ─── El Drawer ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function readDraft(form: HTMLFormElement, tagSlugs: string[]): ExerciseEditorDraft {
+function readDraft(form: HTMLFormElement, tagSlugs: string[], audience: ExerciseAudience | undefined): ExerciseEditorDraft {
   const fd = new FormData(form);
   const v = (k: string) => String(fd.get(k) ?? "");
   return {
@@ -392,6 +528,7 @@ function readDraft(form: HTMLFormElement, tagSlugs: string[]): ExerciseEditorDra
     weight: v("weight"),
     rest: v("rest"),
     tagSlugs,
+    audience,
   };
 }
 
@@ -423,6 +560,12 @@ export function ExerciseEditorDrawer({
   const [weight, setWeight] = useState(gramsToKgInput(exercise.defaultWeightGrams));
   const [rest, setRest] = useState(exercise.defaultRestSeconds ? String(exercise.defaultRestSeconds) : "");
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  // CF6a · W2-REV-2 + W3-REV-1: el autor elige libre; un no autor solo abre un «Solo yo» (`editorAudienceMode`).
+  const audienceMode = editorAudienceMode(exercise);
+  const showAudience = audienceMode !== "hidden";
+  const [audience, setAudience] = useState<ExerciseAudience>(exercise.audience);
+  /** Mientras el diálogo de «Solo yo» está abierto `save.busy` todavía es false: esto frena el segundo submit. */
+  const confirming = useRef(false);
   // `rest` también en `extra`: los chips lo cambian sin un `input` que burbujee hasta el form; el effect de `extra`
   // recalcula después del commit (con el valor nuevo ya en el DOM).
   const { dirty: formDirty, onFormInput } = useFormDirty(formRef, { tags: selectedTags, rest });
@@ -461,16 +604,16 @@ export function ExerciseEditorDrawer({
     return created;
   };
 
-  const submit = (e: FormEvent<HTMLFormElement>) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (save.busy || !formRef.current) return;
+    if (save.busy || confirming.current || !formRef.current) return;
     save.clearError();
     // W2-REV: «Guardar cambios» cierra el Drawer; con fotos en la bandeja se perderían. Primero se suben o se descartan.
     if (trayCount > 0) {
       setTrayNotice(true);
       return;
     }
-    const built = buildExercisePatch(exercise, readDraft(formRef.current, selectedTags));
+    const built = buildExercisePatch(exercise, readDraft(formRef.current, selectedTags, showAudience ? audience : undefined));
     if (!built.ok) {
       setLocalErrors(built.fieldErrors);
       return;
@@ -481,15 +624,18 @@ export function ExerciseEditorDrawer({
       onClose();
       return;
     }
-    void save
-      .run(() => updateOwnExercise({ id: exercise.id, expectedUpdatedAt: exercise.version, ...built.patch }), {
+    // C-EJP13: pasar a «Solo yo» confirma ANTES de `save.run`; cancelar deja el Drawer como estaba, sin guardar.
+    confirming.current = true;
+    const out = await saveAfterAudienceConfirm(built.patch, exercise.name, confirm, () =>
+      save.run(() => updateOwnExercise({ id: exercise.id, expectedUpdatedAt: exercise.version, ...built.patch }), {
         key: "save",
         success: manual ? "Maniobra guardada" : "Ejercicio guardado",
       })
-      .then((out) => {
-        // `updateOwnExercise` revalida /biblioteca/<slug>: la página nueva llega con la respuesta (re-render (a)).
-        if (out.kind === "ok") onClose();
-      });
+    ).finally(() => {
+      confirming.current = false;
+    });
+    // `updateOwnExercise` revalida /biblioteca/<slug>: la página nueva llega con la respuesta (re-render (a)).
+    if (out?.kind === "ok") onClose();
   };
 
   const archive = async () => {
@@ -550,7 +696,7 @@ export function ExerciseEditorDrawer({
 
         <form
           ref={formRef}
-          onSubmit={submit}
+          onSubmit={(e) => void submit(e)}
           onInput={onFormInput}
           onChange={onFormInput}
           className={s.body}
@@ -614,6 +760,17 @@ export function ExerciseEditorDrawer({
               />
             </div>
           </section>
+
+          {showAudience && (
+            <section className={s.section}>
+              <AudienceField
+                value={audience}
+                onChange={setAudience}
+                disabled={save.busy}
+                openOnly={audienceMode === "openOnly"}
+              />
+            </section>
+          )}
 
           <section className={s.section} aria-labelledby="ex-ed-video">
             <h3 id="ex-ed-video" className={s.sectionTitle}>

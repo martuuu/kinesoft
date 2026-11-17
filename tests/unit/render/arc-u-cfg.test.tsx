@@ -84,7 +84,7 @@ import { TweaksProvider } from "@/components/layout/tweaks-context";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { ToastProvider } from "@/components/ui/toast";
 import { modulesFor } from "@/lib/tenant-modules";
-import { archiveAccessOf, canSeeArchives } from "@/lib/archive-logic";
+import { archiveAccessOf, canSeeArchives, ownExerciseBlockedReason } from "@/lib/archive-logic";
 import { capabilitiesForMember } from "@/lib/capabilities";
 import { ARCHIVE_COPY, ARCHIVE_KIND_LABEL, type ArchivedRow, type ArchivedSummary } from "@/lib/archive-types";
 import type { Role } from "@prisma/client";
@@ -342,6 +342,31 @@ describe("[ARC-U4] filas", () => {
     expect(text(items[1])).not.toContain(" por ");
     expect(text(items[1])).toContain(ARCHIVE_COPY.expired);
     expect(items[1]).not.toContain("<button");
+  });
+
+  it("[CF6-INT3-ARC1] ejercicio ajeno (C-EJP9): `blockedReason` del server tal cual, sin [Restaurar] aunque pueda escribir", () => {
+    // El server arma el motivo con `ownExerciseBlockedReason` (`lib/archive-logic.ts`); la pestaña no replica el permiso
+    // ni reescribe el copy: con `canRestore: false` pinta ESE texto en lugar del botón, también para el Titular.
+    const blockedReason = ownExerciseBlockedReason("Lucía Pérez");
+    expect(blockedReason).toBe("Lo restaura quien lo creó (Lucía Pérez).");
+    const html = view({
+      summary: { kinds: [{ kind: "ownExercise", count: 2 }], patientsHref: null },
+      kind: "ownExercise",
+      canWrite: true,
+      list: {
+        rows: [
+          row("mine", { kind: "ownExercise", title: "Puente de glúteo" }),
+          row("theirs", { kind: "ownExercise", title: "Plancha lateral", canRestore: false, blockedReason }),
+        ],
+        nextCursor: null,
+        loaded: true,
+      },
+    });
+    const [mine, theirs] = html.split("<li").slice(1);
+    expect(mine).toContain(`>${ARCHIVE_COPY.restoreAction}</button>`);
+    expect(text(theirs)).toContain("Lo restaura quien lo creó (Lucía Pérez).");
+    expect(theirs).not.toContain("<button");
+    expect(text(theirs)).not.toContain(ARCHIVE_COPY.restoreAction);
   });
 
   it("[ARC-U4] el choque de C-ARC5 va debajo de SU fila (role=alert); restaurando: «Restaurando…» y el resto quieto", () => {

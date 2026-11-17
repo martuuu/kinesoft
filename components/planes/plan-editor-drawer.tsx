@@ -63,6 +63,7 @@ import { getPatientPlans, getPlanDetail } from "@/lib/plans-read";
 import { createPlanFromDiagnosis, getDiagnosisPlanPrefill } from "@/lib/diagnosis";
 import type { DiagnosisPlanPrefill } from "@/lib/diagnosis-types";
 import { getTemplatePrefill } from "@/lib/plan-templates";
+import type { PlanTemplatePrefill } from "@/lib/plan-templates-types";
 import type { Discipline } from "@/lib/plans-constants";
 import type { PlanPreview, PlanRowResolution } from "@/lib/plans-types";
 import {
@@ -112,6 +113,42 @@ export const PLAN_EDITOR_WIDTH = 600;
 
 export function planEditorTitle(mode: PlanEditorDrawerProps["mode"]): string {
   return mode === "generate" ? PLAN_EDITOR_COPY.titleGenerate : mode === "replan" ? PLAN_EDITOR_COPY.titleReplan : PLAN_EDITOR_COPY.titleCreate;
+}
+
+/** «A, B y C» (sin repetidos, en el orden en que vienen). */
+function joinNames(names: readonly string[]): string {
+  const u = [...new Set(names.filter((n) => n.trim() !== ""))];
+  return u.length <= 1 ? (u[0] ?? "") : `${u.slice(0, -1).join(", ")} y ${u[u.length - 1]}`;
+}
+
+/**
+ * Avisos al aplicar una plantilla (un toast cada uno, en este orden). CF6a C-EJP8 (EJP-U3): los «Solo yo» de un colega
+ * que el motor no carga (`privateDropped`) se avisan APARTE de los no disponibles (`droppedExercises` ya no los incluye,
+ * EJP-TPL-D2: no se cuentan dos veces). Hasta W3 el privado no cargado se perdía sin aviso. `authors` trae el nombre del
+ * autor o «alguien que ya no está» (`PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR`).
+ */
+export function templatePrefillWarnings(
+  t: Pick<PlanTemplatePrefill, "droppedExercises" | "privateDropped" | "serviceDropped">
+): string[] {
+  const out: string[] = [];
+  const n = t.droppedExercises;
+  if (n > 0) {
+    out.push(
+      n === 1 ? "La plantilla tenía 1 ejercicio que ya no está disponible" : `La plantilla tenía ${n} ejercicios que ya no están disponibles`
+    );
+  }
+  const p = t.privateDropped.count;
+  if (p > 0) {
+    const who = joinNames(t.privateDropped.authors);
+    const de = who ? ` de ${who}` : "";
+    out.push(
+      p === 1
+        ? `La plantilla tenía 1 ejercicio privado${de}: no se cargó.`
+        : `La plantilla tenía ${p} ejercicios privados${de}: no se cargaron.`
+    );
+  }
+  if (t.serviceDropped) out.push("El servicio de la plantilla ya no está disponible: elegí otro.");
+  return out;
 }
 
 /** Cada apertura es una instancia nueva (estado limpio, idempotencyKey nueva). */
@@ -274,15 +311,7 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
           const t = await getTemplatePrefill(props.templateId);
           if (!t.ok) throw new Error(t.error);
           d = applyTemplatePrefill(d, t.data);
-          const n = t.data.droppedExercises;
-          if (n > 0) {
-            toast.warning(
-              n === 1
-                ? "La plantilla tenía 1 ejercicio que ya no está disponible"
-                : `La plantilla tenía ${n} ejercicios que ya no están disponibles`
-            );
-          }
-          if (t.data.serviceDropped) toast.warning("El servicio de la plantilla ya no está disponible: elegí otro.");
+          for (const w of templatePrefillWarnings(t.data)) toast.warning(w);
         }
         d = applyPrefill(d, props.prefill);
         if (diagnosis) {

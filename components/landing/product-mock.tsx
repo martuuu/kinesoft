@@ -44,7 +44,10 @@ const APPTS: [number, number, number, Status, string, string][] = [
   [3, 5, 2, "pending", "#1f4fbe", "Sesión de kinesiología"],
 ];
 
-/** Menú del mock. Sin «Reportes»: hoy es un placeholder (EV-D3) y no se muestra lo que no está. */
+/**
+ * Menú del mock. Sin «Reportes» por espacio: el mock es decorativo y muestra el día a día del consultorio. Reportes
+ * existe desde BC1 (ya no es el placeholder de EV-D3) y /precios lo promete en su bullet (CF6 C-REPM1).
+ */
 const NAV = ["Inicio", "Agenda", "Pacientes", "Planes", "Biblioteca", "Sala de espera"];
 
 /** Alto de una hora en px (el mismo de `.hours`/`.col` en el CSS). */

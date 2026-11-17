@@ -48,8 +48,12 @@ export const MAX_FEATURE_BULLETS = 8;
 const VERTICALS: readonly TenantVertical[] = ["GENERAL", "KINESIOLOGY"];
 
 /**
- * Bullet de cada módulo, en el orden en que se muestran. Varios módulos comparten bullet (planes + sesiones). Queda
- * AFUERA a propósito `reportes` (EV-D3: hoy es un placeholder): no se promete lo que la app no hace.
+ * Bullet de cada módulo, en el orden en que se muestran. Varios módulos comparten bullet (planes + sesiones).
+ *
+ * CF6 C-REPM1: `reportes` entra después de cobros. Estuvo afuera mientras era un placeholder (EV-D3); BC1 lo hizo real
+ * (ingresos, turnos y pacientes, con export a Excel) y lo pasó a todos los planes (C-REP6). Con él, Individual Kine
+ * queda en 8 bullets justos (= `MAX_FEATURE_BULLETS`): sumar otro bullet de Individual corta el último («Biblioteca
+ * con tus propios ejercicios»). Lo custodia `[CF6-REPM1]`.
  *
  * VX2-c2: `evoluciones` (núcleo, EV2 cerrada en EV2-Z) entra con su bullet. Para que no se pase del tope de 8 en
  * Individual Kine (y el slice corte «Biblioteca con tus propios ejercicios»), cobros y obras sociales —los dos son
@@ -64,6 +68,7 @@ const MODULE_BULLETS: readonly { modules: readonly TenantModule[]; text: string 
   { modules: ["pacientes"], text: "Fichas de pacientes con antecedentes y archivos" },
   { modules: ["evoluciones"], text: "Fichas de cada consulta en la historia clínica, en PDF para el paciente" },
   { modules: ["facturacion", "obrasSociales"], text: "Cobros de copago y obra social en cada turno" },
+  { modules: ["reportes"], text: "Reportes de ingresos, turnos y pacientes, exportables a Excel" },
   { modules: ["turneroPublico"], text: "Turnero online para que tus pacientes reserven solos" },
   { modules: ["planes", "sesiones"], text: "Planes de tratamiento con seguimiento de sesiones" },
   { modules: ["ejercicios"], text: "Biblioteca con tus propios ejercicios" },

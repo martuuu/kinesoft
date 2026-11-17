@@ -132,6 +132,88 @@
   }
 }
 
+/* ─── «¿Quién lo ve?» (CF6a · C-EJP13): dos radios nativos como tarjetas, en columna a 390 px ─────────────────── */
+
+.audience {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.audience > legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+
+.audienceOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.audienceOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--navy-200);
+  background: var(--card-bg);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.audienceOption:hover {
+  border-color: var(--sky-400);
+}
+
+.audienceOption:has(input:checked) {
+  border-color: var(--sky-500);
+  background: var(--sky-50);
+}
+
+.audienceOption input {
+  margin: 2px 0 0;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--sky-600);
+}
+
+.audience:disabled .audienceOption {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* W3-REV-1: «Solo yo» bloqueado para un no autor (solo puede abrirlo). Sigue marcado hasta que elija abrir. */
+.audienceOption[data-locked] {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.audienceText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.audienceLabel {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--navy-900);
+}
+
+.audienceHint {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--navy-500);
+}
+
 /* ─── Estado del link de YouTube (en vivo) ──────────────────────────────────────────────────────────────────── */
 
 .videoState {

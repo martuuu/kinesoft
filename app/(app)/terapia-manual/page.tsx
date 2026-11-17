@@ -4,19 +4,14 @@ import { getActor } from "@/lib/session";
 import { BibliotecaClient } from "@/components/biblioteca/biblioteca-client";
 import { moduleWall } from "@/lib/module-wall";
 import { clinicalSurfaceAllowed } from "@/lib/clinical-wall";
+import { bibliotecaFiltersFrom, type BibliotecaSearchParams } from "@/components/biblioteca/exercise-audience-chips";
 
 export const metadata = { title: "Terapia Manual" };
 export const dynamic = "force-dynamic";
 
-type SP = {
-  q?: string;
-  difficulty?: string;
-  muscle?: string;
-  equipment?: string;
-  condition?: string;
-  favs?: string;
-  priv?: string;
-};
+// CF6a · EJP-U2: los parámetros (`?mine=1` = «Mis ejercicios», `?priv=1` = «Del consultorio») y su lectura viven en
+// `exercise-audience-chips.ts`, compartidos con /terapia-manual y con el cliente que los escribe (`bibliotecaSearch`).
+type SP = BibliotecaSearchParams;
 
 /**
  * /terapia-manual — same UI as /biblioteca but filtered to
@@ -31,16 +26,8 @@ export default async function TerapiaManualPage({ searchParams }: { searchParams
   if ((await moduleWall("ejercicios")) !== "ok") return null;
   // CF-NAV: mismo veredicto que el layout (sin `clinical.read` → /dashboard), antes de cualquier query.
   if (!(await clinicalSurfaceAllowed())) return null;
-  const filters = {
-    q: searchParams.q,
-    difficulty: searchParams.difficulty ? Number(searchParams.difficulty) : undefined,
-    muscleGroup: searchParams.muscle,
-    equipment: searchParams.equipment,
-    conditionSlug: searchParams.condition,
-    favouritesOnly: searchParams.favs === "1",
-    privateOnly: searchParams.priv === "1",
-    kind: "MANUAL_THERAPY" as const,
-  };
+  // D-CF6-A18: «Mis maniobras» / «Del consultorio» con el mismo filtro que la biblioteca.
+  const filters = { ...bibliotecaFiltersFrom(searchParams), kind: "MANUAL_THERAPY" as const };
   const [items, facets, tags, gate, actor, canCreateOwn] = await Promise.all([
     listExercises(filters),
     loadFilterFacets(),
@@ -64,6 +51,8 @@ export default async function TerapiaManualPage({ searchParams }: { searchParams
         canFavourite: gate.canFavourite,
         hasFullCatalog: gate.hasFullCatalog,
         canCreateOwn,
+        // D-CF6-A19: «Mis ejercicios» solo para quien puede ser autor (0 sentencias: el viewer ya viene en el gate).
+        canAuthor: gate.viewer.userId !== null,
       }}
     />
   );

@@ -46,6 +46,8 @@ const initial: ExerciseEditorExercise = {
   defaultWeightGrams: 2500,
   defaultRestSeconds: 60,
   tags: [{ slug: "fuerza", label: "Fuerza" }],
+  audience: "TENANT",
+  isMine: true,
 };
 
 /** El formulario tal como lo pinta el Drawer al abrir (sin tocar nada). */

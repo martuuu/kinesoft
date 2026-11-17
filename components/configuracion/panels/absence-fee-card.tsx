@@ -7,7 +7,8 @@
  *     «Usar el del consultorio» / «Propio». Fijo o %, por ausente y/o por cancelación tardía, link de Mercado Pago sí/no.
  *     Cambiar = «Guardar cargo» abre una versión nueva desde ahora (`setAbsenceFeeRule`, cerrar + abrir bajo lock, CAS por
  *     `expectedOpenId`); volver a heredar = `inheritAbsenceFeeRule` (cierra la propia). El historial no se edita: la regla
- *     de un turno es la versión que cubre su `createdAt` (C-AUS1), y eso lo dice la nota de la tarjeta.
+ *     de un turno es la versión que cubre su `createdAt` (C-AUS1), y eso lo dice la nota de la tarjeta. CF6a MH-U
+ *     (C-MH3): «Ver cambios» abre esas versiones (solo lectura) desde un chunk diferido (`absence-fee-history.tsx`).
  *   - `AbsenceFeeCard`: la tarjeta del consultorio (General, debajo de «Portal del paciente», `tenant.sensitive`). Nace
  *     APAGADA (D-AUS-22): sin fila no hay cargo, y apagada sin fila no escribe nada.
  *
@@ -17,6 +18,7 @@
  * copy (C-AUS8). Guardado en línea (`InlineSave`, sin toast) y dirty-guard por `onDirtyChange`, como la anticipación.
  */
 import { useEffect, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -52,6 +54,14 @@ const hint: React.CSSProperties = { fontSize: 12.5, color: "var(--navy-500)", li
 // ZB-16: sin wrap: a 390 el radio quedaba solo en un renglón y el rótulo caía abajo (el texto largo parte adentro del span).
 const radioRow: React.CSSProperties = { display: "flex", alignItems: "center", gap: 8, flexWrap: "nowrap", fontSize: 13, minHeight: 44 };
 const errStyle: React.CSSProperties = { fontSize: 12, color: "var(--danger-fg)" };
+
+// CF6a MH-U (C-MH3): copy del botón del historial. Literales acá (y no importados del chunk de la lista) para que el
+// editor no arrastre ese módulo; el de error es el mismo texto que `ABSENCE_FEE_HISTORY_COPY.loadFailed`.
+const HISTORY_SHOW = "Ver cambios";
+const HISTORY_HIDE = "Ocultar cambios";
+const HISTORY_LOADING = "Cargando cambios…";
+const HISTORY_CHUNK_FAILED = "No pudimos cargar los cambios. Probá de nuevo.";
+type HistoryComponent = React.ComponentType<{ practitionerId: string | null; id?: string }>;
 
 export function AbsenceFeeEditor({
   practitionerId,
@@ -135,6 +145,31 @@ export function AbsenceFeeEditor({
         ? "Si cancela después del horario del turno"
         : `${COPY.feeOnLateCancel} (con menos de ${windowDuration(cancelMinMinutes)})`;
   const saveLabel = plan.kind === "inherit" ? COPY.saveFeeInherit : COPY.saveFee;
+
+  // CF6a MH-U (C-MH3): «Ver cambios». La lista vive en su propio chunk y se trae con `import()` AL TOCAR el botón: antes
+  // no hay JS de la lista ni pedido al server (C-MH1, `[CF6-MH-U1]`). Se monta acá, dentro del editor, así Configuración
+  // (consultorio y por profesional) y «Mi agenda» lo tienen con un solo montaje. Es una lectura: no pasa por
+  // `useSaveAction` y no depende de `readOnly` (el historial no se edita).
+  const historyId = useId();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [History, setHistory] = useState<HistoryComponent | null>(null);
+  const [historyChunkFailed, setHistoryChunkFailed] = useState(false);
+  const toggleHistory = async () => {
+    if (historyOpen) {
+      setHistoryOpen(false);
+      return;
+    }
+    setHistoryOpen(true);
+    if (History) return;
+    setHistoryChunkFailed(false);
+    try {
+      const m = await import("./absence-fee-history");
+      setHistory(() => m.AbsenceFeeHistory);
+    } catch {
+      // Sin red (o un deploy nuevo que borró el chunk viejo): se avisa; cerrar y volver a abrir reintenta.
+      setHistoryChunkFailed(true);
+    }
+  };
 
   return (
     <fieldset style={box} data-fee-editor={scope} data-fee-active={draft.active && showForm ? "on" : "off"}>
@@ -282,6 +317,31 @@ export function AbsenceFeeEditor({
         onSave={() => void submit()}
         error={formErr}
       />
+
+      <div style={{ display: "grid", gap: 8, minWidth: 0 }} data-fee-history-toggle>
+        <div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void toggleHistory()}
+            aria-expanded={historyOpen}
+            aria-controls={historyOpen ? historyId : undefined}
+          >
+            {historyOpen ? HISTORY_HIDE : HISTORY_SHOW}
+          </Button>
+        </div>
+        {historyOpen && History && <History practitionerId={practitionerId} id={historyId} />}
+        {historyOpen && !History && (
+          <div
+            id={historyId}
+            style={historyChunkFailed ? errStyle : hint}
+            role={historyChunkFailed ? "alert" : "status"}
+          >
+            {historyChunkFailed ? HISTORY_CHUNK_FAILED : HISTORY_LOADING}
+          </div>
+        )}
+      </div>
     </fieldset>
   );
 }

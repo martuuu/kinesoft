@@ -408,7 +408,16 @@ function FeeMoneySub({ fees, level }: { fees: ReportFeeMoney; level: HeadingLeve
   );
 }
 
+const MONEY_TABLE_HINT = "Destina y recibe salen del reparto configurado en Caja.";
+const MONEY_TABLE_FEES_LABEL = "Cargos cobrados";
+// RC-U-D1: sin la aclaración, «Cargos cobrados» se lee como plata aparte y se suma a «Cobrado» dos veces.
+const MONEY_TABLE_FEES_HINT = "Los cargos cobrados (a mano y por Mercado Pago) ya están dentro de «Cobrado».";
+
 function MoneyTable({ rows, level }: { rows: ReportMoneyBlock["byPractitioner"]; level: HeadingLevel }) {
+  // CF6a · RC-U (default B20): UNA columna «Cargos cobrados» = a mano + Mercado Pago de los cargos de esa fila (el loader
+  // ya la trae en `feesCollectedCents`; lo cubierto por la seña y el desglose completo quedan en el Excel). Es desglose de
+  // «Cobrado»: no entra a «Neto» ni a otro total. Mismo criterio que (b): sin cargos cobrados, sin columna.
+  const showFees = rows.some((r) => r.feesCollectedCents > 0);
   const totals =
     rows.length > 1
       ? {
@@ -417,6 +426,7 @@ function MoneyTable({ rows, level }: { rows: ReportMoneyBlock["byPractitioner"];
           received: sumBy(rows, (r) => r.receivedCents),
           net: sumBy(rows, (r) => r.netCents),
           count: sumBy(rows, (r) => r.count),
+          fees: sumBy(rows, (r) => r.feesCollectedCents),
         }
       : null;
   const cell = (cents: number, label: string, strong = false) => (
@@ -425,7 +435,11 @@ function MoneyTable({ rows, level }: { rows: ReportMoneyBlock["byPractitioner"];
     </td>
   );
   return (
-    <Sub level={level} title="Por profesional" hint="Destina y recibe salen del reparto configurado en Caja.">
+    <Sub
+      level={level}
+      title="Por profesional"
+      hint={showFees ? `${MONEY_TABLE_HINT} ${MONEY_TABLE_FEES_HINT}` : MONEY_TABLE_HINT}
+    >
       <div className={cn(styles.tableWrap, styles.wrapStack)}>
         <table className={cn(styles.table, styles.stackable)}>
           <caption className="k-sr-only">Cobrado por profesional</caption>
@@ -437,6 +451,7 @@ function MoneyTable({ rows, level }: { rows: ReportMoneyBlock["byPractitioner"];
               <th scope="col" className={styles.num}>Recibe</th>
               <th scope="col" className={styles.num}>Neto</th>
               <th scope="col" className={styles.num}>Cobros</th>
+              {showFees ? <th scope="col" className={styles.num}>{MONEY_TABLE_FEES_LABEL}</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -450,6 +465,7 @@ function MoneyTable({ rows, level }: { rows: ReportMoneyBlock["byPractitioner"];
                 <td className={styles.num} data-label="Cobros" data-zero={r.count === 0 ? "" : undefined}>
                   {formatCount(r.count)}
                 </td>
+                {showFees ? cell(r.feesCollectedCents, MONEY_TABLE_FEES_LABEL) : null}
               </tr>
             ))}
           </tbody>
@@ -462,6 +478,7 @@ function MoneyTable({ rows, level }: { rows: ReportMoneyBlock["byPractitioner"];
                 {cell(totals.received, "Recibe")}
                 {cell(totals.net, "Neto", true)}
                 <td className={styles.num} data-label="Cobros">{formatCount(totals.count)}</td>
+                {showFees ? cell(totals.fees, MONEY_TABLE_FEES_LABEL) : null}
               </tr>
             </tfoot>
           ) : null}
@@ -661,6 +678,11 @@ function BookingsByPractitioner({
   /** null = DTO sin tardías: sin columna. `none` = sin rastro en el período: «—». */
   lateCoverage: ReportLateCancelCoverage | null;
 }) {
+  // CF6a · RC-U (C-RC2): los cargos de cada profesional en CONTEOS («3 generados · 2 cobrados»), nunca montos: esta tabla
+  // también la ve la Secretaria (C-RC3) y el DTO de (b) no trae centavos. La columna solo existe si alguien tuvo cargos
+  // (un consultorio sin multa no ve una columna vacía); la fila sin cargos queda con la celda vacía, no «0 generados».
+  const fees = rows.map((r) => feeCountsSentence(r.fees));
+  const showFees = fees.some((s) => s != null);
   return (
     <Sub level={level} title="Por profesional">
       <div className={cn(styles.tableWrap, styles.wrapStack)}>
@@ -675,10 +697,11 @@ function BookingsByPractitioner({
               <th scope="col" className={styles.num}>Ocupación</th>
               <th scope="col" className={styles.num}>Cancelados</th>
               {lateCoverage ? <th scope="col" className={styles.num}>Tardías</th> : null}
+              {showFees ? <th scope="col" className={styles.num}>Cargos</th> : null}
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {rows.map((r, i) => (
               <tr key={r.practitionerId}>
                 <th scope="row" className={styles.cellName}>{r.practitionerName}</th>
                 <td className={styles.num} data-label="Realizados">{formatCount(r.counts.done)}</td>
@@ -689,6 +712,13 @@ function BookingsByPractitioner({
                 {lateCoverage ? (
                   <td className={styles.num} data-label="Tardías">
                     {lateCoverage === "none" ? "—" : formatCount(r.lateCancels?.total ?? 0)}
+                  </td>
+                ) : null}
+                {showFees ? (
+                  // `num` = el rótulo de la tarjeta apilada a 390 px (`.stackable td.num::before`); `normal` porque
+                  // «3 generados · 2 cobrados · 1 perdonado» con `nowrap` no entra junto al rótulo en un celular.
+                  <td className={styles.num} data-label="Cargos" style={{ whiteSpace: "normal" }}>
+                    {fees[i] ?? ""}
                   </td>
                 ) : null}
               </tr>
