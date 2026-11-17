@@ -266,6 +266,32 @@ describe.skipIf(!RUN)("perf baseline — cargas de página y write-paths", () =>
     await bench("biblioteca", () => Promise.all([listExercises({}), loadFilterFacets(), listAllTags(), gatingForActor(), getActor()]));
   });
 
+  // CF6a W4 · [CF6-EJP-PERF1] (`wip-20/cf6-design-a.md` §A.8): la biblioteca no suma sentencias para un Profesional. Lo
+  // mismo que «biblioteca», con el segundo profesional del fixture (`kine2`, Profesional sin delegaciones) en vez del
+  // Titular. El «antes de CF6» no se puede medir (M37 ya está aplicada en el Docker); la regla es contra la fila del
+  // Titular de ESTA corrida (mismo fixture, sin «Solo yo» de nadie: el +1 de `authorName` de C-EJP6 no corre) y la
+  // comparación con la referencia versionada (`pf.json` «biblioteca») la hace `compare.ts` (informativa). El caso con
+  // «Solo yo» de colegas (antes / después de sembrarlos) lo fija `cf6-ejp.perf.test.ts`.
+  it("[CF6-EJP-PERF1] GET /biblioteca — Profesional: mismas sentencias y tx que el Titular", async () => {
+    const pro = await db.membership.findFirstOrThrow({
+      where: { tenantId: T.tenantId, role: "PRACTITIONER", userId: { not: T.userId } },
+      select: { userId: true },
+    });
+    asUser(pro.userId);
+    try {
+      await bench("biblioteca.pro", () => Promise.all([listExercises({}), loadFilterFacets(), listAllTags(), gatingForActor(), getActor()]));
+    } finally {
+      asUser(T.userId);
+    }
+    const tit = rows.find((r) => r.scenario === "biblioteca");
+    const pr = rows.find((r) => r.scenario === "biblioteca.pro")!;
+    // Si «GET /biblioteca» se filtró con `-t`, no hay contra qué comparar: queda la fila para compare.ts.
+    if (tit) {
+      expect(pr.statements).toBe(tit.statements);
+      expect(pr.transactions).toBe(tit.transactions);
+    }
+  });
+
   it("[TP-1] 1 hit de rate limit y queries ≤ escenario de un día (turnero: listPublicSlots vs listPublicSlotWindow)", async () => {
     // El paso de horarios del turnero (canal de servicio, sin Actor). La ventana carga 6 semanas en UNA llamada al
     // loader: tiene que costar lo mismo que un día de la lista legada (≤ 14 statements, plan §22.5), no 5 × eso.

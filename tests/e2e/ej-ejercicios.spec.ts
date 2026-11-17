@@ -20,6 +20,18 @@ import {
   type EjFixture,
 } from "./support/ej";
 import { E2E_AUTH_URL, E2E_BASE_URL } from "./support/e2e-constants.mjs";
+import {
+  archiveMember,
+  cf6Page,
+  createEjpTenant,
+  deleteEjpTenant,
+  EJP_NAMES,
+  seedOwnExercise,
+  seedTemplate,
+  withDb as withCf6Db,
+  type EjpTenant,
+} from "./support/cf6";
+import { EXERCISE_AUDIENCE_COPY } from "../../lib/exercise-audience";
 
 /**
  * [EJ-E2E1..4] F1 · ejercicios con fotos 4:5, galería y compartir de varias maneras (`wip-20/bc-design-f1.md`,
@@ -378,7 +390,10 @@ for (const v of VARIANTS) {
       expect(vBox.y, "el video va debajo de la galería (C-EJ11)").toBeGreaterThanOrEqual(gBox.y + gBox.height - 1);
       await expect(page.getByText("2,5 kg", { exact: true })).toBeVisible();
       await expect(page.getByText("Descanso 60 s", { exact: true })).toBeVisible();
-      await expect(page.getByText("Propio", { exact: true })).toBeVisible();
+      // CF6a EJP-U2-H2: el detalle cambió «Propio» por los chips de la tarjeta (C-EJP13): el creador ve «Mío» y, como el
+      // alta arranca en «Todo el consultorio» (D-CF6-A17), sin «Solo yo».
+      await expect(page.getByText("Mío", { exact: true })).toBeVisible();
+      await expect(page.getByText("Solo yo", { exact: true })).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     });
 
@@ -747,3 +762,311 @@ for (const v of VARIANTS) {
     });
   });
 }
+
+/**
+ * [CF6-EJP-E2E1..4] CF6a · EJP (W4) · ejercicios por profesional: «Solo yo» / «Todo el consultorio» (ADR-053, anexo A
+ * §A.4/§A.8 de `wip-20/cf6-design-a.md`, C-EJP2/C-EJP3/C-EJP8/C-EJP13/C-EJP14), de punta a punta con tres personas reales
+ * del GoTrue falso en un consultorio PROPIO (`support/cf6.ts`): la Titular (ve todo), la Profesional A (autora) y el
+ * Profesional B (colega, con «Configuración» para poder editar la plantilla de A; no es Titular ni Co-titular, así que
+ * NO ve lo ajeno). QA «cómo intentar romperlo» del anexo A, ítems 1, 2, 5 y 7 (en lo que es UI):
+ *   1. A crea uno «Solo yo» por el alta (el radio arranca en «Todo el consultorio», D-CF6-A17): B no lo encuentra en la
+ *      biblioteca, ni con «Del consultorio», ni por la URL del detalle (el 404 es el mismo que el de un slug inventado);
+ *      la Titular lo ve con «Del consultorio» + «Privado de A», y en el detalle lee `notAuthor` sin «Editar».
+ *   2. (`@390`) A crea uno «Todo el consultorio»: B lo ve «Del consultorio» (sin «Privado») y en el detalle lee
+ *      `notAuthor` sin «Editar».
+ *   3. Plantilla de A con un «Solo yo» suyo: B la abre, ve «Ejercicio privado · Privado de A» (el nombre real no llega
+ *      al DOM), la renombra y guarda: la plantilla conserva el privado (C-EJP8) y al reabrir sigue «Privado de A».
+ *   4. (W3-REV-1 / ítem 7) el autor de un «Solo yo» ya no está (membresía archivada): la Titular abre el editor, ve
+ *      «Solo yo» deshabilitado con el hint bloqueado, lo pasa a «Todo el consultorio» y B lo ve «Del consultorio» con
+ *      `clinicOwned`.
+ * Las precondiciones de 3 y 4 (ejercicio sembrado, plantilla, membresía archivada) van por la base local; lo que se prueba
+ * va por la UI y se afirma también en la fila (anti-false-green).
+ */
+test.describe("[CF6-EJP-E2E] «Solo yo» / «Todo el consultorio» con Titular, autora y colega", () => {
+  let fx: EjpTenant | null = null;
+  const tag = `${Date.now() % 100000}`;
+
+  test.beforeAll(async () => {
+    fx = await withCf6Db((db) => createEjpTenant(db, tag));
+  });
+  test.afterAll(async () => {
+    await withCf6Db((db) => deleteEjpTenant(db, fx));
+  });
+
+  /** Tarjeta de la grilla de /biblioteca con ese nombre (`data-testid="exercise-card"`). */
+  const cardOf = (page: Page, name: string) => page.getByTestId("exercise-card").filter({ hasText: name });
+
+  test("[CF6-EJP-E2E1] A crea uno «Solo yo»: B no lo ve ni por la URL; la Titular lo ve «Privado de A» y sin «Editar»", async ({ browser }) => {
+    test.setTimeout(180_000);
+    const f = fx!;
+    const name = `Plancha privada ${tag}`;
+
+    // ── A: alta con «¿Quién lo ve?» → «Solo yo» (en el alta no se confirma, EJP-U1-D2) ──
+    const a = await cf6Page(browser, f.authorA);
+    let slug = "";
+    try {
+      await a.page.goto("/biblioteca");
+      await a.page.getByRole("button", { name: "Nuevo ejercicio" }).first().click();
+      const create = a.page.getByRole("dialog", { name: "Nuevo ejercicio" });
+      await expect(create).toBeVisible();
+      await create.getByLabel(/^Nombre/).fill(name);
+      const who = create.getByRole("group", { name: "¿Quién lo ve?" });
+      // Anclados: el hint de cada radio entra en su nombre accesible ([CZ-ZG1]).
+      await expect(who.getByRole("radio", { name: /^Todo el consultorio/ })).toBeChecked();
+      await who.getByRole("radio", { name: /^Solo yo/ }).check();
+      await create.getByRole("button", { name: "Crear ejercicio" }).click();
+      await expect(create.getByText(`«${name}» ya está en tu biblioteca`)).toBeVisible();
+      const row = await withCf6Db((db) =>
+        db.exercise.findFirstOrThrow({ where: { tenantId: f.tenantId, name }, select: { slug: true, audience: true, createdById: true } })
+      );
+      expect(row).toMatchObject({ audience: "AUTHOR", createdById: f.authorA.id });
+      slug = row.slug;
+      await create.getByRole("button", { name: "Listo", exact: true }).click();
+      await expect(create).toBeHidden();
+
+      // A lo ve como «Mío» + «Solo yo», también en «Mis ejercicios» (`?mine=1`, D-CF6-A19).
+      await a.page.goto(`/biblioteca?mine=1&q=${encodeURIComponent(name)}`);
+      const mine = cardOf(a.page, name);
+      await expect(mine).toHaveCount(1);
+      await expect(mine.getByText("Mío", { exact: true })).toBeVisible();
+      await expect(mine.getByText("Solo yo", { exact: true })).toBeVisible();
+    } finally {
+      await a.ctx.close();
+    }
+
+    // ── B: ni en la lista, ni en «Del consultorio», ni por la URL (sin oráculo: igual a un slug inventado) ──
+    const b = await cf6Page(browser, f.colleagueB);
+    try {
+      for (const path of [`/biblioteca?q=${encodeURIComponent(name)}`, `/biblioteca?priv=1`, `/biblioteca?priv=1&q=${encodeURIComponent(name)}`]) {
+        await b.page.goto(path);
+        await expect(b.page.getByRole("button", { name: "Nuevo ejercicio" }).first()).toBeVisible();
+        await expect(cardOf(b.page, name), path).toHaveCount(0);
+        // Con `?q=` el nombre vuelve en el buscador y en la URL (lo tipeó B): ahí se mira el SLUG, que solo sale de la
+        // fila. Sin `?q=`, ni el nombre.
+        const html = await b.page.content();
+        expect(html, `${path}: ningún byte del slug del privado`).not.toContain(slug);
+        if (!path.includes("q=")) expect(html, `${path}: ningún byte del nombre del privado`).not.toContain(name);
+      }
+      // Por la URL: sin oráculo (lo MISMO que un slug inventado) y sin un byte del privado. Que eso sea el 404 del
+      // workspace y no el error boundary es `[CF6-EJP-E2E1b]` (EJP-E2E-H1, hoy `fixme`).
+      const h1Of = async () => (await b.page.getByRole("heading", { level: 1 }).first().textContent({ timeout: 15_000 }))?.trim();
+      await b.page.goto(`/biblioteca/cf6-e2e-no-existe-${tag}`);
+      const invented = await h1Of();
+      await b.page.goto(`/biblioteca/${encodeURIComponent(slug)}`);
+      expect(await h1Of(), "slug del privado ajeno = slug inventado (sin oráculo)").toBe(invented);
+      expect(await b.page.content(), "el detalle por URL no filtra el nombre").not.toContain(name);
+      await expect(b.page.getByRole("button", { name: /^Editar (ejercicio|maniobra)$/ })).toHaveCount(0);
+    } finally {
+      await b.ctx.close();
+    }
+
+    // ── La Titular: lo ve («Del consultorio» + «Privado de A»), lee `notAuthor` y no tiene «Editar» ──
+    const t = await cf6Page(browser, f.titular);
+    try {
+      await t.page.goto(`/biblioteca?q=${encodeURIComponent(name)}`);
+      const card = cardOf(t.page, name);
+      await expect(card).toHaveCount(1);
+      await expect(card.getByText("Del consultorio", { exact: true })).toBeVisible();
+      await expect(card.getByText(`Privado de ${EJP_NAMES.authorA}`, { exact: true })).toBeVisible();
+      await t.page.goto(`/biblioteca/${encodeURIComponent(slug)}`);
+      await expect(t.page.getByRole("heading", { level: 1, name })).toBeVisible();
+      await expect(t.page.getByText(`Privado de ${EJP_NAMES.authorA}`, { exact: true })).toBeVisible();
+      await expect(t.page.getByTestId("exercise-readonly-reason")).toHaveText(EXERCISE_AUDIENCE_COPY.notAuthor);
+      await expect(t.page.getByRole("button", { name: /^Editar (ejercicio|maniobra)$/ })).toHaveCount(0);
+      await expect(t.page.getByRole("button", { name: "Agregar fotos" })).toHaveCount(0);
+    } finally {
+      await t.ctx.close();
+    }
+  });
+
+  /**
+   * EJP-E2E-H1 (`wip-20/cf6a-hallazgos.md`, handoff «EJP-E2E → ZF2»): `notFound()` en `/biblioteca/[slug]` (slug que no
+   * existe, o «Solo yo» ajeno: `getExercise` → null) NO muestra el 404 del workspace (`app/(app)/not-found.tsx`, «No
+   * encontramos lo que buscás») sino el error boundary «Algo salió mal»: el AppRouter de Next tira React #310 («Rendered
+   * more hooks than during the previous render») en `useMemo` del cliente. Pasa con cualquier viewer y con un slug
+   * inventado, así que NO es una filtración (E2E1 afirma que privado e inventado se ven igual y sin bytes del privado).
+   * Este caso afirma lo CORRECTO; se da vuelta (sacar el `fixme`) cuando ZF2 lo arregle.
+   */
+  test.fixme("[CF6-EJP-E2E1b] EJP-E2E-H1: el detalle de un slug que no existe (o de un «Solo yo» ajeno) muestra el 404 del workspace", async ({ browser }) => {
+    const f = fx!;
+    const priv = await withCf6Db((db) =>
+      seedOwnExercise(db, f, { name: `Privado para el 404 ${tag}`, createdById: f.authorA.id, audience: "AUTHOR" })
+    );
+    const b = await cf6Page(browser, f.colleagueB);
+    try {
+      for (const path of [`/biblioteca/cf6-e2e-no-existe-${tag}`, `/biblioteca/${encodeURIComponent(priv.slug)}`]) {
+        await b.page.goto(path);
+        await expect(b.page.getByRole("heading", { level: 1, name: "No encontramos lo que buscás" }), path).toBeVisible();
+        await expect(b.page.getByRole("heading", { level: 1, name: "Algo salió mal" }), path).toHaveCount(0);
+      }
+    } finally {
+      await b.ctx.close();
+    }
+  });
+
+  test("[CF6-EJP-E2E2] A crea uno «Todo el consultorio»: B lo ve «Del consultorio», sin «Editar» y con el motivo @390", async ({ browser }) => {
+    test.setTimeout(150_000);
+    const f = fx!;
+    const vp = { width: 390, height: 844 };
+    const name = `Sentadilla compartida ${tag}`;
+    let slug = "";
+
+    const a = await cf6Page(browser, f.authorA, vp);
+    try {
+      await a.page.goto("/biblioteca");
+      await a.page.getByRole("button", { name: "Nuevo ejercicio" }).first().click();
+      const create = a.page.getByRole("dialog", { name: "Nuevo ejercicio" });
+      await expect(create).toBeVisible();
+      await create.getByLabel(/^Nombre/).fill(name);
+      // Default del alta (D-CF6-A17): sin tocar el radio queda para todo el consultorio.
+      await expect(create.getByRole("group", { name: "¿Quién lo ve?" }).getByRole("radio", { name: /^Todo el consultorio/ })).toBeChecked();
+      await create.getByRole("button", { name: "Crear ejercicio" }).click();
+      await expect(create.getByText(`«${name}» ya está en tu biblioteca`)).toBeVisible();
+      const row = await withCf6Db((db) =>
+        db.exercise.findFirstOrThrow({ where: { tenantId: f.tenantId, name }, select: { slug: true, audience: true, createdById: true } })
+      );
+      expect(row).toMatchObject({ audience: "TENANT", createdById: f.authorA.id });
+      slug = row.slug;
+    } finally {
+      await a.ctx.close();
+    }
+
+    const b = await cf6Page(browser, f.colleagueB, vp);
+    try {
+      await b.page.goto(`/biblioteca?q=${encodeURIComponent(name)}`);
+      const card = cardOf(b.page, name);
+      await expect(card).toHaveCount(1);
+      await expect(card.getByText("Del consultorio", { exact: true })).toBeVisible();
+      await expect(card.getByText(/^Privado de /)).toHaveCount(0);
+      await expect(card.getByText("Mío", { exact: true })).toHaveCount(0);
+      await expectNoHorizontalScroll(b.page);
+      // Tocar la tarjeta abre la vista rápida (no navega): el detalle se abre por su URL.
+      await b.page.goto(`/biblioteca/${encodeURIComponent(slug)}`);
+      await expect(b.page.getByRole("heading", { level: 1, name })).toBeVisible();
+      await expect(b.page.getByTestId("exercise-readonly-reason")).toHaveText(EXERCISE_AUDIENCE_COPY.notAuthor);
+      await expect(b.page.getByRole("button", { name: /^Editar (ejercicio|maniobra)$/ })).toHaveCount(0);
+      await expect(b.page.getByRole("button", { name: "Agregar fotos" })).toHaveCount(0);
+      await expectNoHorizontalScroll(b.page);
+    } finally {
+      await b.ctx.close();
+    }
+  });
+
+  test("[CF6-EJP-E2E3] B edita y guarda la plantilla de A con un «Solo yo» de A: el privado se conserva y sigue «Privado de A»", async ({ browser }) => {
+    test.setTimeout(150_000);
+    const f = fx!;
+    const privName = `Puente privado de Ana ${tag}`;
+    const pubName = `Estocada para todos ${tag}`;
+    const { priv, pub, templateId } = await withCf6Db(async (db) => {
+      const priv = await seedOwnExercise(db, f, { name: privName, createdById: f.authorA.id, audience: "AUTHOR" });
+      const pub = await seedOwnExercise(db, f, { name: pubName, createdById: f.authorA.id, audience: "TENANT" });
+      const templateId = await seedTemplate(db, f, {
+        name: `Lumbalgia de Ana ${tag}`,
+        authorPractitionerId: f.authorA.practitionerId,
+        exerciseIds: [priv.id, pub.id],
+      });
+      return { priv, pub, templateId };
+    });
+    const renamed = `Lumbalgia (revisada por Bruno) ${tag}`;
+
+    const b = await cf6Page(browser, f.colleagueB);
+    try {
+      const openTemplate = async (tplName: string) => {
+        await b.page.goto("/planes/kinesiologia");
+        const list = b.page.getByTestId("template-list");
+        await expect(list).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
+        await list.getByRole("button", { name: `Editar ${tplName}` }).click();
+        const drawer = b.page.getByRole("dialog", { name: "Editar plantilla" });
+        await expect(drawer).toBeVisible();
+        await expect(drawer.getByTestId("template-exercises").locator("li")).toHaveCount(2);
+        return { drawer };
+      };
+
+      const { drawer } = await openTemplate(`Lumbalgia de Ana ${tag}`);
+      const privRow = drawer.locator(`li[data-exercise-id="${priv.id}"]`);
+      await expect(privRow).toHaveAttribute("data-private", "true");
+      await expect(privRow).toContainText("Ejercicio privado");
+      await expect(privRow.getByText(`Privado de ${EJP_NAMES.authorA}`, { exact: true })).toBeVisible();
+      await expect(drawer.locator(`li[data-exercise-id="${pub.id}"]`)).toContainText(pubName);
+      await expect(drawer.getByText("1 ejercicio es privado de un colega: no lo ves, pero se conserva al guardar.")).toBeVisible();
+      // Ni el nombre real del privado ni su slug llegan al DOM de B.
+      const html = await b.page.content();
+      expect(html.includes(privName), "el nombre del privado no viaja").toBe(false);
+      expect(html.includes(priv.slug), "el slug del privado no viaja").toBe(false);
+
+      await drawer.getByLabel(/^Nombre/).fill(renamed);
+      await drawer.getByRole("button", { name: "Guardar", exact: true }).click();
+      await expect(drawer).toBeHidden({ timeout: 15_000 });
+      await expect
+        .poll(() => withCf6Db((db) => db.planTemplate.findUniqueOrThrow({ where: { id: templateId }, select: { name: true, exerciseIds: true } })))
+        .toEqual({ name: renamed, exerciseIds: [priv.id, pub.id] });
+
+      // Reabrir: el privado sigue ahí y sigue siendo «Privado de A».
+      const again = await openTemplate(renamed);
+      const privAgain = again.drawer.locator(`li[data-exercise-id="${priv.id}"]`);
+      await expect(privAgain).toHaveAttribute("data-private", "true");
+      await expect(privAgain.getByText(`Privado de ${EJP_NAMES.authorA}`, { exact: true })).toBeVisible();
+    } finally {
+      await b.ctx.close();
+    }
+    // El ejercicio no cambió de dueño ni de audiencia por guardar la plantilla.
+    expect(
+      await withCf6Db((db) => db.exercise.findUniqueOrThrow({ where: { id: priv.id }, select: { audience: true, createdById: true } }))
+    ).toEqual({ audience: "AUTHOR", createdById: f.authorA.id });
+  });
+
+  test("[CF6-EJP-E2E4] W3-REV-1: con el autor fuera del equipo, la Titular abre su «Solo yo» y B lo ve «Del consultorio»", async ({ browser }) => {
+    test.setTimeout(150_000);
+    const f = fx!;
+    const name = `Rotación huérfana ${tag}`;
+    const ex = await withCf6Db(async (db) => {
+      const row = await seedOwnExercise(db, f, { name, createdById: f.gone.id, audience: "AUTHOR" });
+      // «Quitar del equipo» deja la membresía archivada (y deshabilitada): el autor ya no administra (C-EJP4).
+      await archiveMember(db, f.tenantId, f.gone.id, f.titular.id);
+      return row;
+    });
+
+    const t = await cf6Page(browser, f.titular);
+    try {
+      await t.page.goto(`/biblioteca/${encodeURIComponent(ex.slug)}`);
+      await expect(t.page.getByRole("heading", { level: 1, name })).toBeVisible();
+      // Lo administra la Titular (D-CF6-A12): hay «Editar» y no hay motivo de solo lectura.
+      await expect(t.page.getByTestId("exercise-readonly-reason")).toHaveCount(0);
+      await t.page.getByRole("button", { name: "Editar ejercicio", exact: true }).click();
+      const editor = t.page.getByRole("dialog", { name: "Editar ejercicio" });
+      await expect(editor).toBeVisible();
+      const who = editor.getByRole("group", { name: "¿Quién lo ve?" });
+      const onlyMe = who.getByRole("radio", { name: /^Solo yo/ });
+      const everyone = who.getByRole("radio", { name: /^Todo el consultorio/ });
+      await expect(onlyMe).toBeChecked();
+      await expect(onlyMe).toBeDisabled();
+      await expect(everyone).toBeEnabled();
+      await expect(
+        who.getByText("Lo eligió quien lo creó, que ya no está en el consultorio. Podés pasarlo a «Todo el consultorio», pero no volver a cerrarlo.")
+      ).toBeVisible();
+      await everyone.check();
+      // Abrir no pide confirmación (EJP-U1-D2): guarda directo.
+      await editor.getByRole("button", { name: "Guardar cambios" }).click();
+      await expect(editor).toBeHidden({ timeout: 15_000 });
+      await expect
+        .poll(() => withCf6Db((db) => db.exercise.findUniqueOrThrow({ where: { id: ex.id }, select: { audience: true, createdById: true } })))
+        .toEqual({ audience: "TENANT", createdById: f.gone.id });
+    } finally {
+      await t.ctx.close();
+    }
+
+    const b = await cf6Page(browser, f.colleagueB);
+    try {
+      await b.page.goto(`/biblioteca?q=${encodeURIComponent(name)}`);
+      const card = cardOf(b.page, name);
+      await expect(card).toHaveCount(1);
+      await expect(card.getByText("Del consultorio", { exact: true })).toBeVisible();
+      await expect(card.getByText(/^Privado de /)).toHaveCount(0);
+      await b.page.goto(`/biblioteca/${encodeURIComponent(ex.slug)}`);
+      await expect(b.page.getByTestId("exercise-readonly-reason")).toHaveText(EXERCISE_AUDIENCE_COPY.clinicOwned);
+      await expect(b.page.getByRole("button", { name: /^Editar (ejercicio|maniobra)$/ })).toHaveCount(0);
+    } finally {
+      await b.ctx.close();
+    }
+  });
+});
