@@ -16,12 +16,12 @@
 > prod» son la referencia técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push
 > de T3..PV (archivada).
 
-- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 63. Pendientes en prod: 0.**
+- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 64. Pendientes en prod: 1 (M36, escrita en CF6a W0a).**
   `origin/main` = `f843f84`. El push único del 16-nov (01:30-02:00): `--pre` 103 PASS, backup 1,7 MB, `db:prod:deploy`
   M25 → M33b sin errores, `--post` 147 PASS / 1 SKIP.
 - **Lo que sigue: CF6** (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36, resumen en el §36 del plan
   maestro). Tres tandas **CF6a → CF6b → CF6c**, con commit local por ola en `develop` (desde `main` = `f843f84`; el agente no crea ramas),
-  **cuatro migraciones nuevas M36 → M39, todas aditivas y todavía por escribir**, y **un solo push al final** (decisión 9
+  **cuatro migraciones nuevas M36 → M39, todas aditivas; M36 escrita en CF6a W0a (ver «M36 en prod»), M37..M39 por escribir**, y **un solo push al final** (decisión 9
   de Martin, 17-nov). El ítem 7 de CF6 (inventario de configuraciones) queda para una sesión aparte, al cerrar CF6. M29
   sigue reservada (reintegro parcial del plan). Orden por timestamp:
 
@@ -38,7 +38,7 @@
   1. Consola antes: nada nuevo obligatorio (cerrar los pendientes de abajo).
   2. `--pre` (solo lectura): todo FAIL frena. En 0 o PASS: `pre.M36.undoneOpen`, `pre.M38.depositDrift`, `pre.M38.md5` y
      `pre.LEG.portalTerms`. Informativos para el mensaje a TMP: `pre.M37.authors`, `pre.M38.planBookingDeposits` y
-     `pre.M39.info`. Esos gates los suma cada tanda al precheck: hoy no existen.
+     `pre.M39.info`. Los suma cada tanda al precheck: `pre.M36.*` existe desde CF6a W0a; los de M37..M39 todavía no.
   3. Mensaje a TMP antes de la ventana: ejercicios (desde ahora solo el autor edita), seña y multa del plan (nacen
      apagadas), supresión de cuenta.
   4. **Ventana fuera del horario del turnero:** `--pre` otra vez → `db:prod:backup` (verificar con `pg_restore -l`) →
@@ -143,6 +143,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261115120000_bc_cargos_ausencia` (**M33**) | AUS-MIG (BC3, ola W0, sola) | **aplicada en local el 14-nov, commiteada en `31e1275`; ✅ en prod desde el 16-nov (push único M25…M33b)** (BC3 cerrado, gate ZG ✅; re-verificada en ZG con `--post` 136 PASS · 0 FAIL). sha256 de `migration.sql` = `34f364650b8b0d7c37b7247968ad11a104e4429317e003d7cd04e557b6890eb1` (SQL literal de `wip-20/bc-design-aus.md` §B, con una línea de verificación en la cabecera). Una tx, `lock_timeout` 5 s, sin enums, sin GRANT, sin DROP, sin SET NOT NULL; no reescribe ninguna tabla (columnas nuevas NULL sin DEFAULT). md5 de `online_charge_guard` medido en el Docker ANTES de aplicar = `ddcd83cd…` (M28); después `f2e37369…`. Objetos: 9 columnas de `Booking` (rastro de cierre + 4B) con 3 CHECK, 2 parciales y el trigger `Booking_close_stamp` (BEFORE, con WHEN; `Booking` queda con exactamente 2 triggers); `PractitionerBookingPolicy`, `AbsenceFeeRule` y `BookingFee` (RLS ENABLE + FORCE + policy de tenant, FKs compuestas, únicos parciales, guards que no dejan borrar); `OnlineCharge."feeId"` (CHECK de forma, FK simple + compuesta, 2 parciales) y `online_charge_guard` = cuerpo de M28 + feeId. Backfill 4B sobre los datos del Docker = lo que dijo el `--pre`: 0 (no hay audit de 3A en el Docker; [AUS-MIG10] lo prueba con una fila por rama). Drift aceptado: lo único que `migrate diff` propone por M33 es borrar las 2 FKs compuestas. Verificada objeto por objeto (catálogo con psql + `tests/integration/aus-mig.test.ts` `[AUS-MIG1..14]`, 3 roles; `--post` del precheck en verde); `migrate status` al día (60); `guard:isolation` con las 3 tablas en la categoría por defecto. Orden: «M33 en prod» |
 | `20261116120000_bc_archivados` (**M34**) + `20261116130000_bc_archivados_unicos` (**M35**) | ARC-MIG (BC4, ola W0, sola) | **aplicadas en local el 14-nov, commiteadas en `b1ca7f9`; ✅ en prod desde el 16-nov (push único M25…M33b)**; re-verificadas en el gate ZG (`migrate deploy` sin pendientes, 62; `--post` 144 PASS · 0 FAIL). sha256 de `migration.sql`: M34 = `bdb0a534664a830825659d88cbce67f7ac4aec5b8f85fd68a27e7e7db52312fe`, M35 = `dc31f08401b5808006b6645fe485a15a8ff77d4d21623cdc35e0b0d48e3701f7` (= `_prisma_migrations.checksum` = `APPLIED_MIGRATIONS`). SQL de `wip-20/bc-design-arc.md` §B literal salvo **un desvío** (ARC-MIG-H1): `UserProfile_archived_check` con `COALESCE(…, false)` (sin eso una cuenta archivada sin motivo pasaba). M34: una tx, `lock_timeout` 5 s, sin enums, tablas, triggers, funciones, GRANT, DROP ni SET NOT NULL; 25 columnas TEXT / TIMESTAMP(3) NULL sin DEFAULT en 15 tablas y 7 CHECK (`Booking_archived_check` NOT VALID). M35: una tx, `lock_timeout` 5 s: VALIDATE de `Booking_archived_check` primero, después cada parcial `…_live_key` (WHERE `archivedAt` IS NULL) ANTES del DROP de su total, en el orden Patient → Insurer → ScheduleException. `migrate diff` no propone nada por M34/M35. Verificada objeto por objeto (psql + `tests/integration/arc-mig.test.ts` `[ARC-MIG1..14]`, `imp-mig.test.ts` y `inf-prod-precheck.test.ts` `[ARC-PRE1..4]`, 3 roles; `--post` con `post.M34.*` / `post.M35.*` en PASS); `migrate status` al día (62). Orden: «M34+M35 en prod» |
 | `20261117120000_bc_guardas_import_autor` (**M33b**) | CZ-MIG (CZ, ola W0, sola) | **aplicada en local el 15-nov, commiteada en `19e8f37`; ✅ en prod desde el 16-nov (push único M25…M33b)**; re-verificada en el gate ZG de CZ (`migrate deploy` sin pendientes, 63; `--post` 147 PASS · 0 FAIL). sha256 de `migration.sql` = `f11bfff999613d0f51311325991784adb214a51aade5790ec0b7e65abd874546` (= checksum = `APPLIED_MIGRATIONS`). SQL literal de `wip-20/bc-design-aus.md` §H-1 y §H-2, envuelto en `BEGIN` / `SET LOCAL lock_timeout = '5s'` / `COMMIT`. Aditiva: 1 índice, 2 funciones INVOKER con `search_path` fijo (md5 `booking_reject_import_undone` = `61007a04d6cfecd287805b6d0b634bbd`, `clinical_author_immutable_guard` = `b465564faf5935214f4ec743de90b2d0`) y 3 triggers. Drift aceptado: funciones y triggers (el índice está en `schema.prisma`). Verificada objeto por objeto (psql + `tests/integration/cz-mig.test.ts` `[CZ-MIG1..9]`, 3 roles); `migrate status` al día (63). Orden: «M33b en prod» |
+| `20261118120000_cf6_guardas` (**M36**) | GD-MIG (CF6a, ola W0a, sola) | **aplicada en local el 18-nov; ⏳ pendiente en prod (push de CF6)**. sha256 = `0f419e881da2882ac674096e4ee0e9cbe1f6a820d62a0eac8dc8fbb0b87df61d`. SQL literal de `wip-20/cf6-design-a.md` §A.2. Aditiva: 1 función INVOKER (md5 `booking_reject_import_undone_reopen` = `a0c88e30c9fb9955cdcac540d6ca47f9`) y 2 triggers. Drift aceptado: función y triggers. Verificada objeto por objeto (psql + `[CF6-GD-MIG1..7]`, 3 roles). Orden: «M36 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -2474,6 +2475,92 @@ el `.env.prod.local`, §2.4) → reintentar `npm run db:prod:deploy` (aplica SOL
    nueva con `DROP TRIGGER` × 3 + `DROP FUNCTION` × 2 (+ el índice si se quiere): sin pérdida de datos, pero vuelve a abrir
    ZA-2 de BC1 y W0-REV-1 de BC2; no se hace sin decisión de Martin.
 
+**M36 en prod (GD-MIG, tanda CF6a · ola W0a, 18-nov; `wip-20/cf6-design-a.md` §A.2, D-ARC-20 de BC4 y ZA-1 de CZ).**
+
+⚠️ **Una migración nueva** (`20261118120000_cf6_guardas` = M36, sola en su ola W0a; en `develop`, **pendiente en prod**).
+Las dos guardas que el Bloque C dejó para «la primera migración después del push». **Aditiva** (1 función y 2 triggers;
+ningún DROP, ninguna columna, sin backfill, sin `CREATE OR REPLACE`). SQL LITERAL de §A.2, envuelto en `BEGIN` / `SET LOCAL
+lock_timeout = '5s'` / `COMMIT`. Va **PRIMERA en el `db:prod:deploy` del push de CF6** (M36 → M37 → M38 → M39), justo después
+de M33b; la frena `pre.M36.lastMigration` si la cadena no es la esperada. **Va antes del push** del código.
+Compatible con el código de prod previo al push: ese código no borra `PatientFile` en duro (BC4, `arc-no-hard-delete`) y,
+si reabre un turno de un «Import deshecho», recibe el P0001 de siempre (`updateBooking` / `createBooking` ya lo mapean con
+`importUndoneDbRejection`). **El rollback de código es seguro.**
+Objetos:
+- **(1) D-ARC-20** — trigger **`PatientFile_no_hard_delete`**: `BEFORE DELETE ON "PatientFile"`, reusa `pp_no_hard_delete()`
+  de M27 **sin tocarla** (md5 `cb3b6ac325a83c73be10b128643e9389`). Un `DELETE` directo da **P0001** «PatientFile: no se borra
+  en forma definitiva (baja lógica: archivar, revocar o decidir); DELETE rechazado» (también al owner); la cascada desde
+  `Patient` pasa (`pg_trigger_depth() > 1`). Convive con `PatientFile_author_guard` (M33b, `BEFORE UPDATE OF` autor).
+- **(2) ZA-1 de CZ** — la función **`booking_reject_import_undone_reopen()`** (INVOKER, `search_path` fijo, md5
+  `a0c88e30c9fb9955cdcac540d6ca47f9`) y el trigger **`Booking_reject_import_undone_reopen`**: `BEFORE UPDATE OF "status"`, con
+  `WHEN (OLD.status IN ('CANCELLED','NO_SHOW') AND NEW.status <> 'CANCELLED' AND NEW.status IS DISTINCT FROM OLD.status AND
+  NEW."patientId" IS NOT NULL)`. Reabrir un turno cerrado (CANCELLED → cualquier otro; NO_SHOW → PENDING / CONFIRMED /
+  COMPLETED, incluido el «Deshacer Ausente» de Recepción) de una ficha `import_undo` da **P0001 `import-undone`** con HINT
+  `kinesoft:import-undone`, el mismo RAISE que M33b; la app lo mapea al copy «Ese paciente está en Archivados (importación
+  deshecha). Restauralo antes de darle un turno.». Cerrar, NO_SHOW → CANCELLED, un UPDATE que no nombra `status`, un turno sin
+  paciente, un paciente vivo o archivado a mano: pasan. Es el **CUARTO trigger de `Booking`**; solo LEE la ficha `FOR KEY
+  SHARE` (sin ciclo de locks nuevo). Costo: +1 lectura por PK solo al reabrir. M33b **no se edita** (su sha256 y el md5 de
+  `booking_reject_import_undone()`, `61007a04d6cfecd287805b6d0b634bbd`, siguen siendo contrato).
+Drift aceptado (si `migrate dev` / `migrate diff` los propone borrar, no se acepta): la función y los 2 triggers (Prisma no
+expresa triggers).
+**Locks (hasta el COMMIT):** SHARE ROW EXCLUSIVE sobre `PatientFile` y después sobre `Booking` (CREATE TRIGGER: frena
+escrituras un instante, no lecturas). `lock_timeout` 5 s.
+**Verificada en GD-MIG (18-nov), contra el Docker local:**
+- `migrate deploy`: 64 (aplicó M36); el segundo `migrate deploy` = «No pending migrations to apply» (no-op).
+- Objeto por objeto con psql: la función (`prosecdef` = false, `search_path=pg_catalog, public`, md5 de arriba), los 2
+  triggers habilitados (`O`) con la definición de `M36_TRIGGER_DEFS` (WHEN incluido, `pg_get_triggerdef`), `Booking` con
+  exactamente `Booking_close_stamp`, `Booking_import_autoassign`, `Booking_reject_import_undone` y
+  `Booking_reject_import_undone_reopen`, y `PatientFile` con `PatientFile_author_guard` y `PatientFile_no_hard_delete`.
+- `[CF6-GD-MIG1..7]` (`tests/integration/cf6-gd-mig.test.ts`) en los 3 roles, más `cz-mig`, `arc-mig`, `inf-prod-precheck` y
+  `hcr-r-file`.
+- sha256 de `migration.sql` = checksum de `_prisma_migrations` = `PENDING_MIGRATIONS`:
+  `0f419e881da2882ac674096e4ee0e9cbe1f6a820d62a0eac8dc8fbb0b87df61d`.
+- `--pre` local ANTES de aplicar: los 6 `pre.M36.*` en PASS (62 PASS · 0 FAIL); DESPUÉS: `pre.state.M36` WARN «ya aplicada» y
+  sus gates en SKIP (55 PASS · 1 WARN · 0 FAIL). `--post` local: 148 PASS · 0 FAIL · 3 SKIP (Data API y los 2 backfills
+  sellados).
+**Orden, sin saltear (parte del push de CF6, «Estado y orden vigente»):** `db:prod:precheck -- --pre` → `db:prod:backup` →
+`db:prod:deploy` (M36 primera, fuera del horario del turnero) → `db:prod:status` → `db:prod:precheck -- --post`
+(inmediatamente) → push.
+1. **Precheck** (`--pre`, solo lectura). Gates de M36 (FAIL frena): `pre.state.M36` PASS «pendiente: la aplica este deploy»;
+   `pre.M36.absent` PASS («ninguno de los 3 objetos existe todavía»); `pre.M36.lastMigration` PASS («última =
+   20261117120000_bc_guardas_import_autor»); `pre.M36.targets` PASS (`md5 = cb3b6ac3… · md5 = 61007a04… · los 1 objetos
+   existen`); `pre.M36.bookingTriggers` PASS (Booking con exactamente los 3 de M33b) y `pre.M36.patientFileTriggers` PASS
+   (PatientFile con exactamente `PatientFile_author_guard`). Un trigger a mano frena. **`pre.M36.undoneOpen`** es informativo:
+   se espera «0»; un WARN lista turnos PENDING / CONFIRMED de fichas «Import deshecho» (no frena; M36 no los toca, pero hay que
+   revisarlos a mano: colgarían de una ficha que Pacientes no muestra). `pre.activity.locks` mira `Booking`, `PatientFile`,
+   `Patient` y `Exercise`: con un FAIL ahí, esperá. A mano:
+   ```sql
+   SELECT tgname FROM pg_trigger WHERE tgrelid = '"Booking"'::regclass AND NOT tgisinternal ORDER BY 1;      -- 3 filas
+   SELECT tgname FROM pg_trigger WHERE tgrelid = '"PatientFile"'::regclass AND NOT tgisinternal ORDER BY 1;  -- PatientFile_author_guard
+   SELECT proname FROM pg_proc WHERE proname = 'booking_reject_import_undone_reopen';                         -- 0 filas
+   ```
+2. **Backup:** `npm run db:prod:backup` (el mismo de la ventana; verificar con `pg_restore -l`).
+3. **Deploy:** `npm run db:prod:deploy` (M36 es la primera de CF6) → `npm run db:prod:status` → «Database schema is up to date!».
+4. **Postcheck** (`--post`, inmediatamente): PASS en `post.migrate.checksums` (… M33b, M36), `post.M36.functions` («md5 =
+   a0c88e30c9fb9955cdcac540d6ca47f9 · INVOKER…»), `post.M36.triggers` («PatientFile_no_hard_delete,
+   Booking_reject_import_undone_reopen (el de Booking con el WHEN de la reapertura)»), `post.M36.patientFileTriggers`
+   («PatientFile: PatientFile_author_guard, PatientFile_no_hard_delete») y las **listas ACUMULADAS**:
+   `post.M27.noHardDelete` («5 triggers BEFORE DELETE: PatientUserProfile, PatientUserAddress, PatientExerciseShare,
+   PortalLinkRequest, PatientFile · md5 = cb3b6ac3…») y `post.M33.bookingTriggers` / `post.M34.bookingTriggers` («Booking:
+   Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone, Booking_reject_import_undone_reopen»).
+   `post.M33b.*` sin cambios. **FAIL** = no pushees, pegá la salida. A mano:
+   ```sql
+   SELECT tgname, tgenabled FROM pg_trigger
+    WHERE tgname IN ('PatientFile_no_hard_delete','Booking_reject_import_undone_reopen');  -- 2 filas, O
+   SELECT md5(prosrc) FROM pg_proc WHERE proname = 'booking_reject_import_undone_reopen';  -- a0c88e30c9fb9955cdcac540d6ca47f9
+   SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261118120000_cf6_guardas';
+   -- 0f419e881da2882ac674096e4ee0e9cbe1f6a820d62a0eac8dc8fbb0b87df61d
+   ```
+5. **Push** (Martin) del código. Nada en Supabase ni en Vercel **por M36**.
+**Si M36 cae por `lock_timeout` (`55P03`) o deadlock (`40P01`):** M36 vuelve atrás ENTERA (P3009) y nada de lo que sigue
+(M37..M39) se aplicó: `migrate deploy` frena en la fallida. `npm run db:prod:precheck -- --pre` otra vez (`pre.state.M36`
+«pendiente», `pre.M36.absent` y `pre.M36.lastMigration` PASS; mirá `pre.activity.locks` / `longTx`: una tx larga sobre
+`Booking` o `PatientFile` es la causa típica) → `npx prisma migrate resolve --rolled-back 20261118120000_cf6_guardas` (con el
+`.env.prod.local`, §2.4) → reintentar `npm run db:prod:deploy` sin uso (aplica M36 y sigue con las demás). Se reintenta sola,
+sin backup nuevo.
+**Rollback:** revertir el código sin tocar M36 (el código viejo no borra archivos en duro y ya mapea el P0001). Sacarla =
+migración nueva con `DROP TRIGGER` × 2 + `DROP FUNCTION` × 1: sin pérdida de datos, pero vuelve a abrir D-ARC-20 y ZA-1; no se
+hace sin decisión de Martin.
+
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.
 1. **Antes del deploy (solo lectura):**
@@ -2697,12 +2784,13 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 46 | `20261116120000_bc_archivados` | M34: BC4 Archivados — 25 columnas NULL (`archivedAt` / `archivedByUserId` en 11 tablas, rastro del desvínculo del portal en `Patient`, `TimeBlock.deletedByUserId`, cuenta y domicilios del paciente) y 7 CHECK «archivado ⇒ apagado» (`Booking_archived_check` NOT VALID; `UserProfile_archived_check` con COALESCE). Aditiva | ARC-MIG (BC4) — **ver «M34+M35 en prod»** · ✅ en prod (push único 16-nov) |
 | 47 | `20261116130000_bc_archivados_unicos` | M35: BC4 únicos parciales de vivos — VALIDATE de `Booking_archived_check` y los 4 totales (DNI crudo, nombre de la obra social, las 2 claves de `ScheduleException`) pasan a `…_live_key` con `WHERE "archivedAt" IS NULL` (4 `DROP INDEX` aprobados, §34.8; de una vía). Va con M34; si cae por lock, se reintenta sola | ARC-MIG (BC4) — **ver «M34+M35 en prod»** · ✅ en prod (push único 16-nov) |
 | 48 | `20261117120000_bc_guardas_import_autor` | M33b: CZ guardas — trigger `Booking_reject_import_undone` (un turno nuevo o un cambio de paciente hacia un «Import deshecho» → P0001, el tercer trigger de `Booking`) + índice `PatientImportRow_batchId_resultPatientId_idx`, y autor clínico inmutable en `PatientFile` / `PatientClinicalSummary` (solo NULL → valor). Aditiva; timestamp posterior a M35, va última | CZ-MIG (CZ) — **ver «M33b en prod»** · ✅ en prod (push único 16-nov) |
+| 49 | `20261118120000_cf6_guardas` | M36: CF6a guardas — trigger `PatientFile_no_hard_delete` (DELETE directo de un adjunto → P0001; reusa `pp_no_hard_delete()` de M27, la cascada desde `Patient` pasa) y función + trigger `Booking_reject_import_undone_reopen` (reabrir un turno CANCELLED / NO_SHOW de un «Import deshecho» → P0001 `import-undone`, el cuarto trigger de `Booking`). Aditiva; primera del push de CF6 | GD-MIG (CF6a) — **ver «M36 en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49), **#35 (M22), #36 (M23) y #37 (M24)**
 desde el push de CF3 del 05-nov (52) y **#38 (M25) a #48 (M33b)** desde el push único del Bloque C del 16-nov (**63**).
-Pendientes: ninguna; las próximas son M36..M39 de CF6, todavía por escribir («Estado y orden vigente»). Local: 63
-(`migrate status` al día).
+Pendientes: **#49 (M36)**, escrita en CF6a W0a y aplicada solo en local; M37..M39 de CF6 las suma cada tanda («Estado y
+orden vigente»). Local: 64 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**

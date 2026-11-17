@@ -11,7 +11,9 @@
  *              cuerpos de §H-1 y §H-2 tal cual, timestamp posterior a M35, ÚLTIMA en APPLIED_MIGRATIONS y su sha256
  *              (en prod desde el push del 16-nov; CF6a Paso 0 la pasó de PENDING a APPLIED).
  *   [CZ-MIG2]  Objetos: el índice exacto y válido; las 2 funciones INVOKER con search_path fijo y su md5 (= EXPECTED_MD5);
- *              los 3 triggers con su definición exacta (WHEN incluido) y habilitados; Booking con EXACTAMENTE 3 triggers.
+ *              los 3 triggers con su definición exacta (WHEN incluido) y habilitados; Booking con EXACTAMENTE 3 triggers
+ *              (4 desde M36 de CF6a, C-GD5: el cuarto, `Booking_reject_import_undone_reopen`, y PatientFile con 2, el de
+ *              borrado `PatientFile_no_hard_delete`; los fija cf6-gd-mig.test.ts).
  *   [CZ-MIG3]  Booking: INSERT y UPDATE de `patientId` hacia un «Import deshecho» → P0001 «import-undone» (HINT
  *              `kinesoft:import-undone`); un paciente vivo, un archivado A MANO y un turno sin paciente pasan; un turno que
  *              ya colgaba de la ficha antes del deshacer se sigue pudiendo cancelar y re-grabar con el mismo paciente.
@@ -26,7 +28,7 @@
  *   [CZ-MIG8]  Planes (el camino que la app no miraba): `createPlan` para un «Import deshecho» → rechazo con el copy, sin
  *              plan ni turnos.
  *   [CZ-MIG9]  Precheck contra el Docker: `post.M33b.*` en PASS; `post.M33.bookingTriggers` / `post.M34.bookingTriggers`
- *              con la lista ACUMULADA (3). El `--pre` forzado y los gates `pre.M33b.*` se podaron en CF6a Paso 0 (C-P0-2/C-P0-4
+ *              con la lista ACUMULADA (3; 4 desde M36). El `--pre` forzado y los gates `pre.M33b.*` se podaron en CF6a Paso 0 (C-P0-2/C-P0-4
  *              de `wip-20/cf6-design-a.md`): M33b ya está en prod; el `--pre` ahora solo exige sus objetos presentes ([CZ-MIG6]).
  * Todo en txs con ROLLBACK (`inTx`) y SAVEPOINTs (`attempt`), salvo [CZ-MIG8] (la action real comitea; tenant efímero).
  */
@@ -43,11 +45,12 @@ import { createPlan, previewPlan } from "@/lib/plans";
 import type { PlanCreateInput } from "@/lib/plans-types";
 import {
   EXPECTED_MD5,
-  M33B_BOOKING_TRIGGERS_AFTER,
   M33B_INDEX_DEFS,
   M33B_PROCS,
   M33B_TRIGGER_DEFS,
   APPLIED_MIGRATIONS,
+  M36_BOOKING_TRIGGERS_AFTER,
+  M36_PATIENT_FILE_TRIGGERS_AFTER,
   runProdPrecheck,
 } from "@/scripts/lib/prod-precheck-core";
 
@@ -190,7 +193,7 @@ describe.skipIf(!RUN)("[CZ-MIG] M33b: guardas del «Import deshecho» y del auto
   // ═══════════════════════════════════════════════════════════════════
   // [CZ-MIG2] Objetos
   // ═══════════════════════════════════════════════════════════════════
-  it("[CZ-MIG2] el índice exacto y válido; 2 funciones INVOKER con su md5; 3 triggers exactos (con WHEN) y habilitados; Booking con 3", async () => {
+  it("[CZ-MIG2] el índice exacto y válido; 2 funciones INVOKER con su md5; 3 triggers exactos (con WHEN) y habilitados; Booking con 4 (M36)", async () => {
     const idx = await db.$queryRaw<{ def: string; v: boolean }[]>`
       SELECT pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
        WHERE c.relname = 'PatientImportRow_batchId_resultPatientId_idx'`;
@@ -217,10 +220,12 @@ describe.skipIf(!RUN)("[CZ-MIG] M33b: guardas del «Import deshecho» y del auto
     const byTable = await db.$queryRaw<{ t: string; n: string }[]>`
       SELECT c.relname AS t, tg.tgname AS n FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid
        WHERE NOT tg.tgisinternal AND c.relname IN ('Booking', 'PatientFile', 'PatientClinicalSummary') ORDER BY 1, 2`;
+    // C-GD5 (CF6a M36): Booking suma el cuarto (`Booking_reject_import_undone_reopen`, la reapertura) y PatientFile el de
+    // borrado (`PatientFile_no_hard_delete`). Los 3 de M33b siguen exactos arriba; M36 no los edita.
     expect(byTable).toEqual([
-      ...M33B_BOOKING_TRIGGERS_AFTER.map((n) => ({ t: "Booking", n })),
+      ...M36_BOOKING_TRIGGERS_AFTER.map((n) => ({ t: "Booking", n })),
       { t: "PatientClinicalSummary", n: "PatientClinicalSummary_author_guard" },
-      { t: "PatientFile", n: "PatientFile_author_guard" },
+      ...M36_PATIENT_FILE_TRIGGERS_AFTER.map((n) => ({ t: "PatientFile", n })),
     ]);
   });
 
@@ -465,7 +470,7 @@ describe.skipIf(!RUN)("[CZ-MIG] M33b: guardas del «Import deshecho» y del auto
   // ═══════════════════════════════════════════════════════════════════
   // [CZ-MIG9] Precheck contra el Docker
   // ═══════════════════════════════════════════════════════════════════
-  it("[CZ-MIG9] --post: post.M33b.* en PASS y los bookingTriggers de M33/M34 con la lista acumulada", async () => {
+  it("[CZ-MIG9] --post: post.M33b.* en PASS y los bookingTriggers de M33/M34 con la lista acumulada (4 con M36)", async () => {
     const opts = { db, migrationsDir: MIGRATIONS_DIR, pgDumpVersion: "pg_dump (PostgreSQL) 17.2" } as const;
     const post = await runProdPrecheck({ ...opts, mode: "post" });
     const by = Object.fromEntries(post.rows.map((r) => [r.id, r]));
@@ -485,9 +490,10 @@ describe.skipIf(!RUN)("[CZ-MIG] M33b: guardas del «Import deshecho» y del auto
       `md5 = ${EXPECTED_MD5.booking_reject_import_undone} · md5 = ${EXPECTED_MD5.clinical_author_immutable_guard} · ` +
         "INVOKER con search_path fijo: booking_reject_import_undone, clinical_author_immutable_guard"
     );
-    const three = "Booking: Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone";
-    expect(by["post.M34.bookingTriggers"].detail).toBe(three);
-    expect(by["post.M33.bookingTriggers"].detail).toMatch(new RegExp(`^${three} · `));
+    // Lista acumulada: 3 con M33b, 4 desde M36 (C-GD5).
+    const four = "Booking: Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone, Booking_reject_import_undone_reopen";
+    expect(by["post.M34.bookingTriggers"].detail).toBe(four);
+    expect(by["post.M33.bookingTriggers"].detail).toMatch(new RegExp(`^${four} · `));
     // El `--pre` forzado (`pre.M33b.absent` / `lastMigration` / `bookingTriggers`) y su caso con el estado de antes de M33b
     // (ROLLBACK) se borraron en CF6a Paso 0 (C-P0-4): M33b está en prod y esos gates se podaron con sus helpers.
   });

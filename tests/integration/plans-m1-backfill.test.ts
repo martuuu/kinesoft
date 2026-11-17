@@ -110,11 +110,13 @@ describe.skipIf(!RUN)("M1 backfill · forma del bloque y del SQL (S10b)", () => 
       // fuente, quién) en la MISMA fila; no mueve `updatedAt` (lo escribe el UPDATE del caller, no el trigger) y lo fija
       // `aus-mig.test.ts` ([AUS-MIG2..4]). Y el de M33b (CZ `bc_guardas_import_autor`): `Booking_reject_import_undone`, BEFORE
       // INSERT OR UPDATE OF "patientId", que solo LEE la ficha y rechaza un «Import deshecho» (no escribe nada; lo fija
-      // `cz-mig.test.ts`). M1 sigue sin ninguno; uno nuevo rompe acá.
+      // `cz-mig.test.ts`). Y el de M36 (CF6a `cf6_guardas`): `Booking_reject_import_undone_reopen`, BEFORE UPDATE OF "status"
+      // con WHEN de reapertura, que solo LEE la ficha (lo fija `cf6-gd-mig.test.ts`). M1 sigue sin ninguno; uno nuevo rompe acá.
       expect(rows.map((r) => r.tgname)).toEqual([
         "Booking_close_stamp",
         "Booking_import_autoassign",
         "Booking_reject_import_undone",
+        "Booking_reject_import_undone_reopen",
         "Patient_import_guard",
       ]);
     } finally {

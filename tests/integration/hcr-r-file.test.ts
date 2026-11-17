@@ -508,7 +508,13 @@ describe.skipIf(!RUN)("BC2 R-FILE · archivos por registro (R17-R20, I9) con la 
       );
       const more = (await measure(() => listPatientFiles(m.patientId))).m;
       expect(more.statements).toBe(list.statements);
-      await db.patientFile.deleteMany({ where: { id: { in: extra.map((e) => e.id) } } });
+      // C-GD5 (CF6a M36): PatientFile ya no se borra en duro ("PatientFile_no_hard_delete", P0001 también al owner). Los 3
+      // extra se ARCHIVAN (salen de la lista igual que antes; la limpieza del tenant los lleva con la cascada de Patient). No
+      // se deshabilita el trigger ni se usa el modo réplica: lo que se prueba acá es el presupuesto de la lista.
+      await db.patientFile.updateMany({
+        where: { id: { in: extra.map((e) => e.id) }, tenantId: m.tenantId },
+        data: { archivedAt: new Date(), archivedByUserId: m.actors.author.userId },
+      });
     });
 
     it("[HCR-R-FILE6] la Secretaria (no lee HC): ni scope ni archivos (lista vacía por el gate de datos)", async () => {

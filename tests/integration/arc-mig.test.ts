@@ -29,8 +29,8 @@
  *               no ocupa; restaurar con otra viva → 23505 con el nombre `_live_key`.
  *   [ARC-MIG10] Índices: los 4 viejos NO existen; los 4 nuevos con su definición exacta, únicos y válidos; los únicos que
  *               quedan TOTALES a propósito (Membership_userId_tenantId_key, UserProfile_email_key) siguen.
- *   [ARC-MIG11] Sin triggers nuevos (Booking: exactamente Booking_close_stamp y Booking_import_autoassign), sin funciones
- *               nuevas, RLS / policies / GRANTs de las 15 tablas sin cambios.
+ *   [ARC-MIG11] Sin triggers nuevos de BC4 (Booking: exactamente Booking_close_stamp y Booking_import_autoassign, más los
+ *               de M33b y M36), sin funciones nuevas, RLS / policies / GRANTs de las 15 tablas sin cambios.
  *   [ARC-MIG12] El código viejo (SQL sin las columnas nuevas) inserta, actualiza, cancela, reactiva, deshabilita y borra
  *               igual que antes (C-ARC12: compatible con el código de prod previo al push).
  *   [ARC-MIG13] Los archivos: M34 sin DROP / SET NOT NULL / triggers / tablas; M35 con exactamente los 4 DROP INDEX, cada uno
@@ -640,8 +640,12 @@ describe.skipIf(!RUN)("M34 bc_archivados + M35 bc_archivados_unicos", () => {
       { t: "Booking", n: "Booking_import_autoassign" },
       // CZ M33b (no BC4): el tercero de Booking y el guard del autor de PatientFile (los fija cz-mig.test.ts).
       { t: "Booking", n: "Booking_reject_import_undone" },
+      // CF6a M36 (no BC4; C-GD5): el cuarto de Booking (reabrir un turno de un «Import deshecho») y el de borrado de
+      // PatientFile (D-ARC-20). Los fija cf6-gd-mig.test.ts.
+      { t: "Booking", n: "Booking_reject_import_undone_reopen" },
       { t: "Patient", n: "Patient_import_guard" },
       { t: "PatientFile", n: "PatientFile_author_guard" },
+      { t: "PatientFile", n: "PatientFile_no_hard_delete" },
       { t: "PatientUserAddress", n: "PatientUserAddress_no_hard_delete" },
       { t: "PatientUserProfile", n: "PatientUserProfile_no_hard_delete" },
       { t: "UserProfile", n: "UserProfile_license_stamp" },

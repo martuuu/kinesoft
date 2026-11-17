@@ -5,12 +5,14 @@
  * Estado (CF6a Paso 0, 17-nov): prod tiene las 63 migraciones del repo. M12..M19 desde el reset del 29/30-oct, M20 y M21
  * con el push de CF2 (02-nov), M22..M24 con el de CF3 + CF3b (05-nov) y M25 → M26 → M27 → M28 → M30 → M31 → M32 → M33 →
  * M34 → M35 → M33b con el push único del Bloque C del 16-nov (`f843f84`, `--post` 147 PASS). Las 23 que el precheck
- * conoce están en `APPLIED_MIGRATIONS` y `PENDING_MIGRATIONS` está vacía hasta la próxima migración (M36, CF6a W0a):
+ * conoce están en `APPLIED_MIGRATIONS`. `PENDING_MIGRATIONS` tiene las de CF6 a medida que cada tanda las escribe (M36
+ * `cf6_guardas`, CF6a W0a, sesión GD-MIG: sus `pre.M36.*` usan `gate()` / `lastMigrationGate()` y sus `post.M36.*`, más las
+ * listas ACUMULADAS de `post.M27.noHardDelete` y `post.M33/M34.bookingTriggers`, verifican la base después del deploy):
  *  - el `--pre` exige las 23 PRESENTES (aplicadas con su checksum y con sus objetos: `pre.state.*` y `pre.<key>.present`)
  *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, actividad, `pg_dump`, Storage). Los gates de
  *    aplicación de M25..M33b (`pre.M25.absent` … `pre.M33b.bookingTriggers`, los R1..R9 de M32, liveHolds, depositDrift,
  *    dniDuplicates, collisions, oldUniques, f2Deferred, closedRows) se PODARON, como los de M20..M24 en CF3/CF4: con la
- *    migración aplicada no queda nada que aplicar. `gate()` / `run()` / `lastMigrationGate()` quedan para la próxima;
+ *    migración aplicada no queda nada que aplicar. `gate()` / `run()` / `lastMigrationGate()` los usan las pendientes;
  *  - el `--post` verifica las 23 objeto por objeto. Los backfills de M32 y M33 (`post.M32.backfill`,
  *    `post.M33.f2Backfill`) eran de UN solo uso (comparan contra lo que existía en el instante del deploy): con prod viva
  *    derivan y darían FAIL falso, así que quedan en SKIP con el sello del 16-nov (sus funciones siguen exportadas para los
@@ -95,10 +97,16 @@ export const APPLIED_MIGRATIONS = [
 export const LAST_APPLIED_BEFORE_PENDING = "20261117120000_bc_guardas_import_autor";
 /**
  * Las pendientes en prod de la próxima salida, en orden de aplicación (sha256 verificado en local: `migrate deploy` sobre
- * el Docker = `_prisma_migrations.checksum`). VACÍA desde el push del 16-nov: la próxima la suma su sesión de MIG (M36,
- * CF6a W0a). Tipo explícito, no `[] as const`: con la tupla vacía `key` sería `never` y todo `.find` / `gate()` se rompe.
+ * el Docker = `_prisma_migrations.checksum`). Vacía entre el push del 16-nov y CF6a W0a; cada sesión de MIG de CF6 suma la
+ * suya (M36 GD-MIG, M37 EJP-MIG, …) y el push único de CF6 las aplica juntas (RUNBOOK «M36 en prod»).
+ * `as const satisfies` (no el tipo explícito del Paso 0): con una pendiente, `PendingKey` es la unión literal ("M36") y
+ * `gate(id, "M36", …)` se chequea en `tsc`. Si vuelve a quedar vacía, hay que volver al tipo explícito: con la tupla vacía
+ * `key` sería `never` y todo `.find` / `gate()` se rompe.
  */
-export const PENDING_MIGRATIONS: readonly { key: string; name: string; sha256: string }[] = [];
+export const PENDING_MIGRATIONS = [
+  // CF6a W0a (GD-MIG, 18-nov): las dos guardas que el Bloque C dejó para después del push (D-ARC-20 y ZA-1 de CZ).
+  { key: "M36", name: "20261118120000_cf6_guardas", sha256: "0f419e881da2882ac674096e4ee0e9cbe1f6a820d62a0eac8dc8fbb0b87df61d" },
+] as const satisfies readonly { key: string; name: string; sha256: string }[];
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
 type MigKey = (typeof TRACKED_MIGRATIONS)[number]["key"];
@@ -162,6 +170,10 @@ export const EXPECTED_MD5 = {
   // deshecho» y el guard del autor clínico. md5 del Docker local tras `migrate deploy` (15-nov).
   booking_reject_import_undone: "61007a04d6cfecd287805b6d0b634bbd",
   clinical_author_immutable_guard: "b465564faf5935214f4ec743de90b2d0",
+  // CF6a M36 (GD-MIG, SQL LITERAL de wip-20/cf6-design-a.md §A.2): reabrir un turno cerrado de un «Import deshecho» (ZA-1
+  // de CZ). Función NUEVA a propósito: la de M33b no se reemplaza (su md5, arriba, sigue siendo contrato). md5 del Docker
+  // local tras `migrate deploy` (18-nov; = md5 del cuerpo entre los `$$` del migration.sql).
+  booking_reject_import_undone_reopen: "a0c88e30c9fb9955cdcac540d6ca47f9",
 } as const;
 
 export type PrecheckOptions = {
@@ -2119,13 +2131,100 @@ export const M33B_TRIGGER_DEFS = {
 const M33B_TRIGGERS = Object.keys(M33B_TRIGGER_DEFS) as (keyof typeof M33B_TRIGGER_DEFS)[];
 /** Booking con M33b: el TERCER trigger (§G-2 de BC3: ZA los revisa juntos; no comparten columnas con efectos). */
 export const M33B_BOOKING_TRIGGERS_AFTER = ["Booking_close_stamp", "Booking_import_autoassign", "Booking_reject_import_undone"] as const;
+
+// ─── M36 (CF6a · GD-MIG: sin borrado duro de adjuntos y no reabrir turnos de un «Import deshecho») ──────────────────
+
+/** La función nueva (M36 NO reemplaza la de M33b: su md5 sigue siendo contrato, D-CF6-A3). */
+export const M36_PROCS = ["booking_reject_import_undone_reopen"] as const;
+/**
+ * Los 2 triggers con su definición EXACTA, WHEN incluido (`pg_get_triggerdef` del Docker tras `migrate deploy`, 18-nov). El
+ * de PatientFile es el molde de M27 (`m27NoDeleteTriggerDef`) sobre la tabla nueva. El de Booking sin su WHEN leería la
+ * ficha en cada UPDATE que nombre `status` (cerrar, «Llegó», el resync): el WHEN deja solo la REAPERTURA de un cerrado
+ * (CANCELLED o NO_SHOW → otro que no sea CANCELLED; D-CF6-A4) con paciente.
+ */
+export const M36_TRIGGER_DEFS = {
+  PatientFile_no_hard_delete:
+    `CREATE TRIGGER "PatientFile_no_hard_delete" BEFORE DELETE ON public."PatientFile" FOR EACH ROW EXECUTE FUNCTION pp_no_hard_delete()`,
+  Booking_reject_import_undone_reopen:
+    `CREATE TRIGGER "Booking_reject_import_undone_reopen" BEFORE UPDATE OF status ON public."Booking" FOR EACH ROW ` +
+    `WHEN (((old.status = ANY (ARRAY['CANCELLED'::"BookingStatus", 'NO_SHOW'::"BookingStatus"])) AND ` +
+    `(new.status <> 'CANCELLED'::"BookingStatus") AND (new.status IS DISTINCT FROM old.status) AND (new."patientId" IS NOT NULL))) ` +
+    `EXECUTE FUNCTION booking_reject_import_undone_reopen()`,
+} as const;
+export const M36_TRIGGERS = Object.keys(M36_TRIGGER_DEFS) as (keyof typeof M36_TRIGGER_DEFS)[];
+/** Booking con M36: el CUARTO trigger (los BEFORE corren por nombre; ninguno cambia `status` ni `patientId`). */
+export const M36_BOOKING_TRIGGERS_AFTER = [...M33B_BOOKING_TRIGGERS_AFTER, "Booking_reject_import_undone_reopen"] as const;
+/** PatientFile con M36: el guard del autor de M33b (BEFORE UPDATE OF autor) y el de borrado (BEFORE DELETE). */
+export const M36_PATIENT_FILE_TRIGGERS_AFTER = ["PatientFile_author_guard", "PatientFile_no_hard_delete"] as const;
+
 /**
  * Los triggers que Booking tiene que tener en el `--post`: la lista ACUMULADA (`post.M33.bookingTriggers` y
- * `post.M34.bookingTriggers`). Base 3 desde el push del 16-nov (M30 + M33 + M33b, todas aplicadas): la migración que
- * sume un trigger a Booking agrega su rama acá según `ms.applied` (la de M33b sin aplicar ya no existe).
+ * `post.M34.bookingTriggers`). Base 3 desde el push del 16-nov (M30 + M33 + M33b, todas aplicadas); 4 con M36. La
+ * migración que sume un trigger a Booking agrega su rama acá según `ms.applied`.
  */
 function bookingTriggersExpected(ms: MigState): readonly string[] {
-  return M33B_BOOKING_TRIGGERS_AFTER;
+  return ms.applied.has(migrationName("M36")) ? M36_BOOKING_TRIGGERS_AFTER : M33B_BOOKING_TRIGGERS_AFTER;
+}
+/**
+ * Las tablas con `pp_no_hard_delete()` en el `--post` (`post.M27.noHardDelete`): las 4 de M27 y, con M36, PatientFile
+ * (D-ARC-20). Lista ACUMULADA como la de Booking: `M27_NO_DELETE_TABLES` no se edita (C-GD4).
+ */
+function noHardDeleteTablesExpected(ms: MigState): readonly string[] {
+  return ms.applied.has(migrationName("M36")) ? [...M27_NO_DELETE_TABLES, "PatientFile"] : M27_NO_DELETE_TABLES;
+}
+
+/**
+ * `pre.M36.absent`: ni la función ni los 2 triggers existen (un trigger por nombre, en cualquier tabla: el nombre es el
+ * contrato). Exportado (como los `pre.M36.*` de abajo) para que [CF6-GD-MIG6] lo corra con M36 deshecha en ROLLBACK.
+ */
+export async function m36AbsentCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const procs = await existingProcs(tx, M36_PROCS);
+  const trg = await rows<{ n: string }>(
+    tx,
+    `SELECT tgname AS n FROM pg_trigger WHERE NOT tgisinternal AND tgname = ANY($1::text[]) ORDER BY 1`,
+    [...M36_TRIGGERS]
+  );
+  const found = [...procs.map((p) => `función ${p}`), ...trg.map((t) => `trigger ${t.n}`)];
+  const total = M36_PROCS.length + M36_TRIGGERS.length;
+  return found.length === 0
+    ? pass(`ninguno de los ${total} objetos existe todavía`)
+    : fail(`ya existen (alguien los creó a mano o la migración quedó a medias): ${list(found)}`);
+}
+/**
+ * `pre.M36.targets`: lo que M36 reusa o lee sin tocar. `pp_no_hard_delete()` (M27) y `booking_reject_import_undone()`
+ * (M33b) con su md5 (si alguien los cambió, el `--post` de M27 / M33b ya no sería el del repo) y la columna que lee la
+ * función nueva (`Patient.archivedReason`, M30).
+ */
+export async function m36TargetsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => md5Check(tx, "pp_no_hard_delete"),
+    () => md5Check(tx, "booking_reject_import_undone"),
+    () => present(tx, { columns: ["Patient.archivedReason"] })
+  );
+}
+/** `pre.M36.bookingTriggers`: Booking con EXACTAMENTE los 3 de M33b (un trigger a mano frena: el post exige 4 exactos). */
+export async function m36BookingTriggersBeforeCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return triggers(tx, "Booking", M33B_BOOKING_TRIGGERS_AFTER);
+}
+/** `pre.M36.patientFileTriggers`: PatientFile con EXACTAMENTE el guard del autor de M33b. */
+export async function m36PatientFileTriggersBeforeCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return triggers(tx, "PatientFile", ["PatientFile_author_guard"]);
+}
+/**
+ * `pre.M36.undoneOpen` (informativo, nunca FAIL): turnos ABIERTOS (PENDING / CONFIRMED) de fichas «Import deshecho». El
+ * deshacer los cierra o deja la ficha viva (KEPT), así que se espera 0. M36 no los toca (solo mira la reapertura), pero
+ * uno así es un turno colgando de una ficha que Pacientes no muestra: WARN con los ids para revisarlo a mano.
+ */
+export async function m36UndoneOpenCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ id: string }>(
+    tx,
+    `SELECT b.id FROM "Booking" b JOIN "Patient" p ON p.id = b."patientId" AND p."tenantId" = b."tenantId"
+      WHERE p."archivedReason" = 'import_undo' AND b.status IN ('PENDING', 'CONFIRMED')
+      ORDER BY b.id LIMIT 11`
+  );
+  return r.length === 0
+    ? pass("0")
+    : warn(`${r.length > 10 ? "más de 10" : r.length} turnos abiertos de fichas «Import deshecho» (ids: ${list(r.slice(0, 10).map((x) => x.id), 10)}): revisalos a mano`);
 }
 
 /**
@@ -2348,7 +2447,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M33b = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", `Repo: migration.sql de M12..${TRACKED_MIGRATIONS[TRACKED_MIGRATIONS.length - 1].key} = el sha256 verificado en local`, async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
@@ -2409,10 +2508,24 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
       : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
   };
-  // `gate()` y `lastMigrationGate()` sin gates que los usen desde CF6a Paso 0 (se podaron los de M25..M33b, como los de
-  // M20..M24 en CF3/CF4): quedan para la próxima migración (M36, CF6a W0a), que suma sus `pre.M36.*` acá.
-  void gate;
-  void lastMigrationGate;
+  // M36 (CF6a W0a, GD-MIG; RUNBOOK «M36 en prod»): 1 función y 2 triggers nuevos. FAIL frena el deploy; `undoneOpen` es
+  // informativo (WARN). Con M36 ya aplicada (el Docker, o prod después del push) se saltean con «M36 ya aplicada».
+  await gate("pre.M36.absent", "M36", "M36: booking_reject_import_undone_reopen() y los triggers PatientFile_no_hard_delete / Booking_reject_import_undone_reopen no existen", () =>
+    m36AbsentCheck(tx)
+  );
+  await gate("pre.M36.lastMigration", "M36", "M36: la última aplicada es M33b (o la anterior de las que van juntas)", lastMigrationGate("M36"));
+  await gate("pre.M36.targets", "M36", "M36: pp_no_hard_delete() (M27) y booking_reject_import_undone() (M33b) con su md5; existe Patient.archivedReason", () =>
+    m36TargetsCheck(tx)
+  );
+  await gate("pre.M36.bookingTriggers", "M36", "M36: Booking tiene exactamente los 3 triggers de M33b (M36 suma el cuarto)", () =>
+    m36BookingTriggersBeforeCheck(tx)
+  );
+  await gate("pre.M36.patientFileTriggers", "M36", "M36: PatientFile tiene exactamente PatientFile_author_guard (M36 suma el de borrado)", () =>
+    m36PatientFileTriggersBeforeCheck(tx)
+  );
+  await gate("pre.M36.undoneOpen", "M36", "M36 (informativo): turnos abiertos de fichas «Import deshecho» (se espera 0)", () =>
+    m36UndoneOpenCheck(tx)
+  );
 
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
@@ -2518,7 +2631,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? warn(`${ms.applied.size} aplicadas; la base tiene migraciones que el repo no conoce: ${list(ms.unknownInDb)}`)
       : pass(`${ms.applied.size} aplicadas = ${ms.repo.length} del repo («Database schema is up to date!»)`);
   });
-  await c.check("post.migrate.checksums", "base", "Checksum de M12..M35 y M33b en _prisma_migrations = sha256 del repo", async () => {
+  await c.check("post.migrate.checksums", "base", `Checksum de M12..M35, M33b${PENDING_MIGRATIONS.length ? ` y ${PENDING_MIGRATIONS.map((m) => m.key).join(", ")}` : ""} en _prisma_migrations = sha256 del repo`, async () => {
     const bad: string[] = [];
     for (const m of TRACKED_MIGRATIONS) {
       const r = ms.db.find((x) => x.migration_name === m.name && x.finished_at && !x.rolled_back_at);
@@ -3189,8 +3302,11 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
     )
   );
   // D-PP-20 en la base: el DELETE directo de perfil, domicilios, compartidos y pedidos se rechaza (P0001); las cascadas
-  // de RI pasan. Un trigger faltante o deshabilitado deja borrar datos del paciente sin rastro.
-  await c.check("post.M27.noHardDelete", "M27", "M27: BEFORE DELETE con pp_no_hard_delete() en las 4 tablas (no en PortalOtpChallenge) + md5", () =>
+  // de RI pasan. Un trigger faltante o deshabilitado deja borrar datos del paciente sin rastro. Lista ACUMULADA
+  // (`noHardDeleteTablesExpected`): con M36, PatientFile también (D-ARC-20; A.0 hallazgo 1 de CF6a: sin esto, M36 lo
+  // hacía caer con «en tablas de más: PatientFile»).
+  const noDeleteTables = noHardDeleteTablesExpected(ms);
+  await c.check("post.M27.noHardDelete", "M27", `M27: BEFORE DELETE con pp_no_hard_delete() en las ${noDeleteTables.length} tablas (no en PortalOtpChallenge${noDeleteTables.includes("PatientFile") ? "; PatientFile por M36" : ""}) + md5`, () =>
     allOf(
       async () => {
         const r = await rows<{ t: string; def: string }>(
@@ -3199,10 +3315,12 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
             WHERE c.relnamespace = 'public'::regnamespace AND NOT g.tgisinternal AND g.tgenabled <> 'D'
               AND g.tgfoid = to_regprocedure('public.pp_no_hard_delete()')`
         );
-        const bad = M27_NO_DELETE_TABLES.filter((t) => !r.some((x) => x.t === t && x.def === m27NoDeleteTriggerDef(t)));
-        const extra = r.filter((x) => !(M27_NO_DELETE_TABLES as readonly string[]).includes(x.t)).map((x) => x.t);
+        const bad = noDeleteTables.filter((t) => !r.some((x) => x.t === t && x.def === m27NoDeleteTriggerDef(t)));
+        const extra = r.filter((x) => !noDeleteTables.includes(x.t)).map((x) => x.t);
         if (bad.length) return fail(`falta o distinto (o deshabilitado): ${list(bad.map((t) => `${t}_no_hard_delete`))}`);
-        return extra.length ? fail(`en tablas de más: ${list(extra)}`) : pass(`4 triggers BEFORE DELETE: ${M27_NO_DELETE_TABLES.join(", ")}`);
+        return extra.length
+          ? fail(`en tablas de más: ${list(extra)}`)
+          : pass(`${noDeleteTables.length} triggers BEFORE DELETE: ${noDeleteTables.join(", ")}`);
       },
       () => md5Check(tx, "pp_no_hard_delete")
     )
@@ -3860,8 +3978,8 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   });
   // §G-2: los triggers de Booking (BEFORE del rastro, AFTER de la auto-asignación y, con M33b, el BEFORE que rechaza un
   // «Import deshecho») no comparten columnas con efectos; ZA los revisa juntos y el post exige EXACTAMENTE la lista acumulada
-  // (`bookingTriggersExpected`: tres con M33b aplicada, dos sin ella) y el WHEN del de M33.
-  await c.check("post.M33.bookingTriggers", "M33", "M33: Booking tiene exactamente Booking_close_stamp y Booking_import_autoassign (+ Booking_reject_import_undone con M33b); el de M33 con WHEN", () =>
+  // (`bookingTriggersExpected`: tres desde el push del 16-nov, cuatro con M36) y el WHEN del de M33.
+  await c.check("post.M33.bookingTriggers", "M33", "M33: Booking tiene exactamente Booking_close_stamp y Booking_import_autoassign (+ Booking_reject_import_undone con M33b y Booking_reject_import_undone_reopen con M36); el de M33 con WHEN", () =>
     allOf(
       () => triggers(tx, "Booking", bookingTriggersExpected(ms)),
       async () => {
@@ -3946,8 +4064,8 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       }
     )
   );
-  // BC4 no suma triggers: la lista es la de M33 (acumulada con el tercero de M33b si está aplicada).
-  await c.check("post.M34.bookingTriggers", "M34", "M34/M35: Booking sigue con exactamente Booking_close_stamp y Booking_import_autoassign (+ Booking_reject_import_undone con M33b)", () =>
+  // BC4 no suma triggers: la lista es la de M33 (acumulada con el tercero de M33b y el cuarto de M36 si está aplicada).
+  await c.check("post.M34.bookingTriggers", "M34", "M34/M35: Booking sigue con exactamente Booking_close_stamp y Booking_import_autoassign (+ Booking_reject_import_undone con M33b y Booking_reject_import_undone_reopen con M36)", () =>
     triggers(tx, "Booking", bookingTriggersExpected(ms))
   );
   await c.check("post.M35.uniques", "M35", "M35: los 4 únicos parciales válidos y exactos; los 4 totales de antes no existen", async () => {
@@ -4032,6 +4150,31 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   });
   await c.check("post.M33b.functions", "M33b", "M33b: md5 de booking_reject_import_undone() y clinical_author_immutable_guard(); INVOKER con search_path fijo", () =>
     allOf(...M33B_PROCS.map((p) => () => md5Check(tx, p)), () => invokerWithSearchPath(tx, M33B_PROCS))
+  );
+
+  // M36 (CF6a · GD-MIG; RUNBOOK «M36 en prod»): definiciones EXACTAS, como M33b. La función nueva con su md5 (INVOKER con
+  // search_path fijo), los 2 triggers habilitados con su definición (el WHEN de la reapertura incluido) y PatientFile con
+  // exactamente los 2. Que Booking tenga los 4 lo exigen `post.M33.bookingTriggers` / `post.M34.bookingTriggers`, y que
+  // pp_no_hard_delete() esté en las 5 tablas, `post.M27.noHardDelete` (listas acumuladas). M27 y M33b no cambian: sus md5
+  // los siguen exigiendo `post.M27.noHardDelete` y `post.M33b.functions`.
+  await c.check("post.M36.functions", "M36", "M36: md5 de booking_reject_import_undone_reopen(); INVOKER con search_path fijo", () =>
+    allOf(...M36_PROCS.map((p) => () => md5Check(tx, p)), () => invokerWithSearchPath(tx, M36_PROCS))
+  );
+  await c.check("post.M36.triggers", "M36", "M36: PatientFile_no_hard_delete y Booking_reject_import_undone_reopen exactos (con WHEN) y habilitados", async () => {
+    const r = await rows<{ n: string; def: string }>(
+      tx,
+      `SELECT tgname AS n, pg_get_triggerdef(oid) AS def FROM pg_trigger
+        WHERE tgrelid IN (to_regclass('public."Booking"'), to_regclass('public."PatientFile"'))
+          AND NOT tgisinternal AND tgenabled <> 'D' AND tgname = ANY($1::text[])`,
+      [...M36_TRIGGERS]
+    );
+    const bad = M36_TRIGGERS.filter((n) => r.find((x) => x.n === n)?.def !== M36_TRIGGER_DEFS[n]);
+    return bad.length === 0
+      ? pass(`${M36_TRIGGERS.join(", ")} (el de Booking con el WHEN de la reapertura)`)
+      : fail(`faltan, deshabilitados o distintos (¿sin WHEN?): ${list(bad)}`);
+  });
+  await c.check("post.M36.patientFileTriggers", "M36", "M36: PatientFile tiene exactamente PatientFile_author_guard (M33b) y PatientFile_no_hard_delete", () =>
+    triggers(tx, "PatientFile", M36_PATIENT_FILE_TRIGGERS_AFTER)
   );
 }
 

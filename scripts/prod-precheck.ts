@@ -7,11 +7,11 @@
  * de cada paso:
  *   1. `--pre`  → backup (`db:prod:backup`) → `db:prod:deploy`. Estado al 17-nov (CF6a Paso 0): prod tiene las 63
  *      migraciones del repo (M12..M24 de antes, y M25 → … → M35 → M33b con el push único del Bloque C del 16-nov, `f843f84`)
- *      y NO hay pendientes: el `--pre` exige las 23 que conoce PRESENTES (`pre.state.*` + `pre.<key>.present`) y que
- *      `pre.migrations.pending` dé 0. Los gates de aplicación de M25..M33b se podaron (C-P0-2 de `wip-20/cf6-design-a.md`).
- *      La próxima es M36 `cf6_guardas` (CF6a W0a), que suma sus `pre.M36.*` y su sección «M36 en prod» del RUNBOOK.
+ *      y la pendiente es M36 `cf6_guardas` (CF6a W0a): el `--pre` exige las 23 aplicadas PRESENTES (`pre.state.*` +
+ *      `pre.<key>.present`) y corre los `pre.M36.*`; con M36 aplicada los saltea («ya aplicada»). Los gates de aplicación
+ *      de M25..M33b se podaron (C-P0-2 de `wip-20/cf6-design-a.md`). Sección «M36 en prod» del RUNBOOK.
  *   2. `--post` → push. `--booking-relfilenode=<el que imprimió el --pre>` es opcional (ninguna migración aplicada
- *      reescribe "Booking"). Verifica las 23 objeto por objeto; `post.M32.backfill` y `post.M33.f2Backfill` salen SKIP con
+ *      reescribe "Booking"). Verifica las 23 y M36 objeto por objeto; `post.M32.backfill` y `post.M33.f2Backfill` salen SKIP con
  *      el sello «verificado en el push del 16-nov» (comparaban contra el instante del deploy: con prod viva darían FAIL
  *      falso). El flag `--f2-deferred` se borró con ellos.
  *   3. `--roles` (CF4 OPS, plan §31.6): solo los roles de base (`kinesoft_app` / `kinesoft_service`: atributos, GRANTs

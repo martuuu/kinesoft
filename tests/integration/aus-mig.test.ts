@@ -1330,11 +1330,17 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
       Object.fromEntries(Object.entries(M33_TRIGGER_DEFS).map(([n, def]) => [n, `O ${def}`]))
     );
     expect(M33_TRIGGER_DEFS.Booking_close_stamp).toMatch(/ BEFORE UPDATE OF status, "cancelledAt", .* WHEN \(/);
-    // Booking tiene EXACTAMENTE los dos triggers de M30 + M33 (§G-2; ZA los revisa juntos) más el tercero de M33b (CZ, el
+    // Booking tiene EXACTAMENTE los dos triggers de M30 + M33 (§G-2; ZA los revisa juntos) más el tercero de M33b y el cuarto de M36 (CZ, el
     // §H-1 de este diseño: rechaza turnos para un «Import deshecho»; lo fija cz-mig.test.ts). Los de OnlineCharge siguen 3.
     const bookingTriggers = await db.$queryRaw<{ n: string }[]>`
       SELECT tgname AS n FROM pg_trigger WHERE tgrelid = '"Booking"'::regclass AND NOT tgisinternal ORDER BY 1`;
-    expect(bookingTriggers.map((t) => t.n)).toEqual(["Booking_close_stamp", "Booking_import_autoassign", "Booking_reject_import_undone"]);
+    expect(bookingTriggers.map((t) => t.n)).toEqual([
+      "Booking_close_stamp",
+      "Booking_import_autoassign",
+      "Booking_reject_import_undone",
+      // CF6a M36 (C-GD5): reabrir un turno cerrado de un «Import deshecho» (lo fija cf6-gd-mig.test.ts).
+      "Booking_reject_import_undone_reopen",
+    ]);
     const ocTriggers = await db.$queryRaw<{ n: string }[]>`
       SELECT tgname AS n FROM pg_trigger WHERE tgrelid = '"OnlineCharge"'::regclass AND NOT tgisinternal ORDER BY 1`;
     expect(ocTriggers.map((t) => t.n)).toEqual(["OnlineCharge_guard", "OnlineCharge_no_truncate", "OnlineCharge_sync_booking"]);
