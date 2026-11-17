@@ -16,12 +16,12 @@
 > prod» son la referencia técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push
 > de T3..PV (archivada).
 
-- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 64. Pendientes en prod: 1 (M36, escrita en CF6a W0a).**
+- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 65. Pendientes en prod: 2 (M36 y M37, escritas en CF6a W0a y W0b).**
   `origin/main` = `f843f84`. El push único del 16-nov (01:30-02:00): `--pre` 103 PASS, backup 1,7 MB, `db:prod:deploy`
   M25 → M33b sin errores, `--post` 147 PASS / 1 SKIP.
 - **Lo que sigue: CF6** (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36, resumen en el §36 del plan
   maestro). Tres tandas **CF6a → CF6b → CF6c**, con commit local por ola en `develop` (desde `main` = `f843f84`; el agente no crea ramas),
-  **cuatro migraciones nuevas M36 → M39, todas aditivas; M36 escrita en CF6a W0a (ver «M36 en prod»), M37..M39 por escribir**, y **un solo push al final** (decisión 9
+  **cuatro migraciones nuevas M36 → M39, todas aditivas; M36 y M37 escritas en CF6a W0a y W0b (ver «M36 en prod» y «M37 en prod»), M38 y M39 por escribir**, y **un solo push al final** (decisión 9
   de Martin, 17-nov). El ítem 7 de CF6 (inventario de configuraciones) queda para una sesión aparte, al cerrar CF6. M29
   sigue reservada (reintegro parcial del plan). Orden por timestamp:
 
@@ -38,7 +38,7 @@
   1. Consola antes: nada nuevo obligatorio (cerrar los pendientes de abajo).
   2. `--pre` (solo lectura): todo FAIL frena. En 0 o PASS: `pre.M36.undoneOpen`, `pre.M38.depositDrift`, `pre.M38.md5` y
      `pre.LEG.portalTerms`. Informativos para el mensaje a TMP: `pre.M37.authors`, `pre.M38.planBookingDeposits` y
-     `pre.M39.info`. Los suma cada tanda al precheck: `pre.M36.*` existe desde CF6a W0a; los de M37..M39 todavía no.
+     `pre.M39.info`. Los suma cada tanda al precheck: `pre.M36.*` existe desde CF6a W0a y `pre.M37.*` desde W0b; los de M38 y M39 todavía no.
   3. Mensaje a TMP antes de la ventana: ejercicios (desde ahora solo el autor edita), seña y multa del plan (nacen
      apagadas), supresión de cuenta.
   4. **Ventana fuera del horario del turnero:** `--pre` otra vez → `db:prod:backup` (verificar con `pg_restore -l`) →
@@ -144,6 +144,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261116120000_bc_archivados` (**M34**) + `20261116130000_bc_archivados_unicos` (**M35**) | ARC-MIG (BC4, ola W0, sola) | **aplicadas en local el 14-nov, commiteadas en `b1ca7f9`; ✅ en prod desde el 16-nov (push único M25…M33b)**; re-verificadas en el gate ZG (`migrate deploy` sin pendientes, 62; `--post` 144 PASS · 0 FAIL). sha256 de `migration.sql`: M34 = `bdb0a534664a830825659d88cbce67f7ac4aec5b8f85fd68a27e7e7db52312fe`, M35 = `dc31f08401b5808006b6645fe485a15a8ff77d4d21623cdc35e0b0d48e3701f7` (= `_prisma_migrations.checksum` = `APPLIED_MIGRATIONS`). SQL de `wip-20/bc-design-arc.md` §B literal salvo **un desvío** (ARC-MIG-H1): `UserProfile_archived_check` con `COALESCE(…, false)` (sin eso una cuenta archivada sin motivo pasaba). M34: una tx, `lock_timeout` 5 s, sin enums, tablas, triggers, funciones, GRANT, DROP ni SET NOT NULL; 25 columnas TEXT / TIMESTAMP(3) NULL sin DEFAULT en 15 tablas y 7 CHECK (`Booking_archived_check` NOT VALID). M35: una tx, `lock_timeout` 5 s: VALIDATE de `Booking_archived_check` primero, después cada parcial `…_live_key` (WHERE `archivedAt` IS NULL) ANTES del DROP de su total, en el orden Patient → Insurer → ScheduleException. `migrate diff` no propone nada por M34/M35. Verificada objeto por objeto (psql + `tests/integration/arc-mig.test.ts` `[ARC-MIG1..14]`, `imp-mig.test.ts` y `inf-prod-precheck.test.ts` `[ARC-PRE1..4]`, 3 roles; `--post` con `post.M34.*` / `post.M35.*` en PASS); `migrate status` al día (62). Orden: «M34+M35 en prod» |
 | `20261117120000_bc_guardas_import_autor` (**M33b**) | CZ-MIG (CZ, ola W0, sola) | **aplicada en local el 15-nov, commiteada en `19e8f37`; ✅ en prod desde el 16-nov (push único M25…M33b)**; re-verificada en el gate ZG de CZ (`migrate deploy` sin pendientes, 63; `--post` 147 PASS · 0 FAIL). sha256 de `migration.sql` = `f11bfff999613d0f51311325991784adb214a51aade5790ec0b7e65abd874546` (= checksum = `APPLIED_MIGRATIONS`). SQL literal de `wip-20/bc-design-aus.md` §H-1 y §H-2, envuelto en `BEGIN` / `SET LOCAL lock_timeout = '5s'` / `COMMIT`. Aditiva: 1 índice, 2 funciones INVOKER con `search_path` fijo (md5 `booking_reject_import_undone` = `61007a04d6cfecd287805b6d0b634bbd`, `clinical_author_immutable_guard` = `b465564faf5935214f4ec743de90b2d0`) y 3 triggers. Drift aceptado: funciones y triggers (el índice está en `schema.prisma`). Verificada objeto por objeto (psql + `tests/integration/cz-mig.test.ts` `[CZ-MIG1..9]`, 3 roles); `migrate status` al día (63). Orden: «M33b en prod» |
 | `20261118120000_cf6_guardas` (**M36**) | GD-MIG (CF6a, ola W0a, sola) | **aplicada en local el 18-nov; ⏳ pendiente en prod (push de CF6)**. sha256 = `0f419e881da2882ac674096e4ee0e9cbe1f6a820d62a0eac8dc8fbb0b87df61d`. SQL literal de `wip-20/cf6-design-a.md` §A.2. Aditiva: 1 función INVOKER (md5 `booking_reject_import_undone_reopen` = `a0c88e30c9fb9955cdcac540d6ca47f9`) y 2 triggers. Drift aceptado: función y triggers. Verificada objeto por objeto (psql + `[CF6-GD-MIG1..7]`, 3 roles). Orden: «M36 en prod» |
+| `20261119120000_cf6_ejercicios_autor` (**M37**) | EJP-MIG (CF6a, ola W0b, sola) | **aplicada en local el 19-nov; ⏳ pendiente en prod (push de CF6)**. sha256 = `0ca37a6c0abbdbe94f115b13859b2d69d2a06d8135a9b51c472051129449edb0`. SQL literal de `wip-20/cf6-design-a.md` §A.4 (ADR-053). Aditiva: 1 columna (`Exercise.audience` text NOT NULL DEFAULT 'TENANT', solo catálogo: `atthasmissing = t`, sin reescritura ni UPDATE; las 74 filas del Docker quedaron TENANT con su `updatedAt`) y 1 CHECK (`Exercise_audience_check`: 'AUTHOR' | 'TENANT', y 'AUTHOR' exige `tenantId` y `createdById`). RLS sin cambios (exercise_read / exercise_write), Exercise sin triggers, sin FK ni índice nuevos (D-CF6-A9). Drift aceptado: el CHECK. Verificada objeto por objeto (psql + `[CF6-EJP-MIG1..7]`, 3 roles; `--post` 152 PASS). Orden: «M37 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -2561,6 +2562,88 @@ sin backup nuevo.
 migración nueva con `DROP TRIGGER` × 2 + `DROP FUNCTION` × 1: sin pérdida de datos, pero vuelve a abrir D-ARC-20 y ZA-1; no se
 hace sin decisión de Martin.
 
+**M37 en prod (EJP-MIG, tanda CF6a · ola W0b, 19-nov; `wip-20/cf6-design-a.md` §A.4, ADR-053, D-CF6-A8..A10).**
+
+⚠️ **Una migración nueva** (`20261119120000_cf6_ejercicios_autor` = M37, sola en su ola W0b; en `develop`, **pendiente en
+prod**). Decisión de Martin del 15-nov: al crear un ejercicio propio se elige «Solo yo» o «Todo el consultorio»; editar,
+archivar y restaurar, solo el autor. **Aditiva** (1 columna con DEFAULT y 1 CHECK; ningún DROP, sin UPDATE, sin índice, sin
+trigger). SQL LITERAL de §A.4, envuelto en `BEGIN` / `SET LOCAL lock_timeout = '5s'` / `COMMIT`. Va **SEGUNDA en el
+`db:prod:deploy` del push de CF6** (M36 → M37 → M38 → M39), justo después de M36; la frena `pre.M37.lastMigration` si la cadena
+no es la esperada. **Va antes del push** del código.
+Compatible con el código de prod previo al push: ese código no nombra la columna (sus altas reciben `'TENANT'`) y lee igual que
+antes. El día del deploy nadie pierde nada: todo lo que existe queda «para todo el consultorio».
+Objetos:
+- Columna **`Exercise.audience`** `TEXT NOT NULL DEFAULT 'TENANT'`: `'TENANT'` = «Todo el consultorio», `'AUTHOR'` = «Solo yo».
+  DEFAULT constante = solo catálogo (`atthasmissing = t`): no reescribe la tabla ni hace UPDATE, así que el `updatedAt` de las
+  filas (el CAS de «Editar») no se mueve.
+- CHECK **`Exercise_audience_check`**: valores `'AUTHOR'` | `'TENANT'`, y un `'AUTHOR'` exige `tenantId` y `createdById` (un global
+  de Plataforma nunca es privado; un privado sin autor no lo vería nadie). Se valida al agregarlo (todas las filas son TENANT).
+- **Sin backfill de autor** (D-CF6-A10): `createdById` ya lo escribe `createExercise` desde mayo; los NULL quedan «del
+  consultorio» y los administran el Titular y el Co-titular. **Sin FK ni índice** sobre `createdById` (D-CF6-A9).
+- **RLS sin cambios**: `exercise_read` / `exercise_write` siguen siendo por consultorio (la base no conoce al usuario y prod
+  conecta con BYPASSRLS). La visibilidad por usuario vive en la app (`lib/plan-gating.ts`, EJP-K en W1).
+Drift aceptado (si `migrate dev` / `migrate diff` lo propone borrar, no se acepta): el CHECK (Prisma no expresa CHECK). La
+columna está en `schema.prisma` (`audience String @default("TENANT")`): `migrate diff` no propone nada por M37.
+**Locks (hasta el COMMIT):** ACCESS EXCLUSIVE sobre `Exercise` (ALTER + validación del CHECK sobre una tabla chica: frena
+lecturas y escrituras de la biblioteca y del portal un instante). `lock_timeout` 5 s.
+**Verificada en EJP-MIG (19-nov), contra el Docker local:**
+- `migrate deploy`: 65 (aplicó M37); el segundo `migrate deploy` = «No pending migrations to apply» (no-op). `npx prisma
+  generate` con el campo.
+- Objeto por objeto con psql: `audience` text NOT NULL DEFAULT `'TENANT'::text` con `atthasmissing = t`; `Exercise_audience_check`
+  convalidado con la definición de `M37_CHECK_DEFS`; Exercise con exactamente `Exercise_audience_check` y
+  `Exercise_f1_defaults_check`; `exercise_read` / `exercise_write` idénticas a las de antes, ENABLE + FORCE; 0 triggers. Las 74
+  filas del Docker quedaron `TENANT` y el `max("updatedAt")` antes y después es el mismo.
+- `[CF6-EJP-MIG1..7]` (`tests/integration/cf6-ejp-mig.test.ts`) en los 3 roles, más `inf-prod-precheck` (3 roles) y `ej-ex`,
+  `exercise-entitlements`, `arc-cat`.
+- sha256 de `migration.sql` = checksum de `_prisma_migrations` = `PENDING_MIGRATIONS`:
+  `0ca37a6c0abbdbe94f115b13859b2d69d2a06d8135a9b51c472051129449edb0`.
+- `--pre` local ANTES de aplicar: los 4 `pre.M37.*` en PASS (60 PASS · 1 WARN —`pre.state.M36`— · 0 FAIL); DESPUÉS:
+  `pre.state.M37` WARN «ya aplicada» y sus gates en SKIP (55 PASS · 2 WARN · 0 FAIL). `--post` local: 152 PASS · 0 FAIL ·
+  3 SKIP (Data API y los 2 backfills sellados).
+**Orden, sin saltear (parte del push de CF6, «Estado y orden vigente»):** `db:prod:precheck -- --pre` → `db:prod:backup` →
+`db:prod:deploy` (M36 → M37, fuera del horario del turnero) → `db:prod:status` → `db:prod:precheck -- --post`
+(inmediatamente) → push.
+1. **Precheck** (`--pre`, solo lectura). Gates de M37 (FAIL frena): `pre.state.M37` PASS «pendiente: la aplica este deploy»;
+   `pre.M37.absent` PASS («ninguno de los 2 objetos existe todavía»); `pre.M37.lastMigration` PASS («última =
+   20261117120000_bc_guardas_import_autor (M36 → M37 van juntas, en ese orden)»; si M36 ya estuviera aplicada, «última =
+   20261118120000_cf6_guardas»); `pre.M37.targets` PASS («Exercise.tenantId y Exercise.createdById son text · Exercise: ENABLE +
+   FORCE; exercise_read, exercise_write exactas; sin triggers»): una policy cambiada a mano, una de más, sin FORCE o un trigger
+   en Exercise frenan. **`pre.M37.authors`** es informativo (solo conteos, sin PHI, nunca FAIL) y va al mensaje a TMP: «N
+   propios en N consultorios · N sin autor · N con autor sin membresía viva · N con autor de un rol que no crea»; esos quedan
+   «del consultorio» (los administran el Titular y el Co-titular) y, como nacen `TENANT`, nadie deja de verlos. Si la consulta
+   tira, sale WARN y no frena. `pre.activity.locks` mira `Exercise`: con un FAIL ahí, esperá. A mano:
+   ```sql
+   SELECT count(*) FROM information_schema.columns WHERE table_name = 'Exercise' AND column_name = 'audience';  -- 0
+   SELECT policyname, cmd, qual, with_check FROM pg_policies WHERE tablename = 'Exercise' ORDER BY 1;          -- exercise_read, exercise_write
+   SELECT count(*) FROM pg_trigger WHERE tgrelid = '"Exercise"'::regclass AND NOT tgisinternal;                -- 0
+   ```
+2. **Backup:** el mismo de la ventana (`npm run db:prod:backup`, verificar con `pg_restore -l`).
+3. **Deploy:** `npm run db:prod:deploy` (aplica M36 y después M37) → `npm run db:prod:status` → «Database schema is up to date!».
+4. **Postcheck** (`--post`, inmediatamente): PASS en `post.migrate.checksums` (… M33b, M36, M37), `post.M37.columns`
+   («Exercise.audience text NO 'TENANT'::text; DEFAULT solo de catálogo: sí»), `post.M37.checks` («1 CHECK validados ·
+   definición = la del SQL de M37; Exercise con Exercise_audience_check, Exercise_f1_defaults_check»), `post.M37.rls`
+   («Exercise: ENABLE + FORCE; exercise_read, exercise_write exactas; sin triggers») y `post.M37.audience` (informativo: «N
+   TENANT (N globales) · 0 AUTHOR» recién migrado). `post.M31.*` sin cambios. **FAIL** = no pushees, pegá la salida. A mano:
+   ```sql
+   SELECT column_default, is_nullable FROM information_schema.columns
+    WHERE table_name = 'Exercise' AND column_name = 'audience';                          -- 'TENANT'::text, NO
+   SELECT audience, count(*) FROM "Exercise" GROUP BY 1;                                  -- solo TENANT
+   SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261119120000_cf6_ejercicios_autor';
+   -- 0ca37a6c0abbdbe94f115b13859b2d69d2a06d8135a9b51c472051129449edb0
+   ```
+5. **Push** (Martin) del código. Nada en Supabase ni en Vercel **por M37**. Antes de la ventana, el mensaje a TMP (desde el push
+   solo el autor edita, archiva o restaura un ejercicio propio; «Solo yo» es opt-in al crearlo o editarlo).
+**Si M37 cae por `lock_timeout` (`55P03`) o deadlock (`40P01`):** M37 vuelve atrás ENTERA (P3009); M36 ya quedó aplicada y nada
+de lo que sigue (M38, M39) se aplicó: `migrate deploy` frena en la fallida. `npm run db:prod:precheck -- --pre` otra vez
+(`pre.state.M37` «pendiente», `pre.M37.absent` PASS y `pre.M37.lastMigration` PASS con «última = 20261118120000_cf6_guardas»;
+mirá `pre.activity.locks` / `longTx`: una tx larga sobre `Exercise` —la biblioteca, el portal— es la causa típica) → `npx
+prisma migrate resolve --rolled-back 20261119120000_cf6_ejercicios_autor` (con el `.env.prod.local`, §2.4) → reintentar `npm
+run db:prod:deploy` sin uso (aplica M37 y sigue con las demás). Se reintenta sola, sin backup nuevo.
+**Rollback:** revertir el código sin tocar M37. **Con M37 aplicada y el código viejo, los «Solo yo» vuelven a verse en todo el
+consultorio** (el código viejo no nombra la columna: aceptado, §A.4 y riesgos del Anexo A); nadie pierde datos y, al volver a
+deployar el código nuevo, se vuelven a ocultar. Sacarla = migración nueva con `DROP CONSTRAINT` + `DROP COLUMN`: pierde la
+elección de cada autor; no se hace sin decisión de Martin.
+
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.
 1. **Antes del deploy (solo lectura):**
@@ -2785,12 +2868,13 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 47 | `20261116130000_bc_archivados_unicos` | M35: BC4 únicos parciales de vivos — VALIDATE de `Booking_archived_check` y los 4 totales (DNI crudo, nombre de la obra social, las 2 claves de `ScheduleException`) pasan a `…_live_key` con `WHERE "archivedAt" IS NULL` (4 `DROP INDEX` aprobados, §34.8; de una vía). Va con M34; si cae por lock, se reintenta sola | ARC-MIG (BC4) — **ver «M34+M35 en prod»** · ✅ en prod (push único 16-nov) |
 | 48 | `20261117120000_bc_guardas_import_autor` | M33b: CZ guardas — trigger `Booking_reject_import_undone` (un turno nuevo o un cambio de paciente hacia un «Import deshecho» → P0001, el tercer trigger de `Booking`) + índice `PatientImportRow_batchId_resultPatientId_idx`, y autor clínico inmutable en `PatientFile` / `PatientClinicalSummary` (solo NULL → valor). Aditiva; timestamp posterior a M35, va última | CZ-MIG (CZ) — **ver «M33b en prod»** · ✅ en prod (push único 16-nov) |
 | 49 | `20261118120000_cf6_guardas` | M36: CF6a guardas — trigger `PatientFile_no_hard_delete` (DELETE directo de un adjunto → P0001; reusa `pp_no_hard_delete()` de M27, la cascada desde `Patient` pasa) y función + trigger `Booking_reject_import_undone_reopen` (reabrir un turno CANCELLED / NO_SHOW de un «Import deshecho» → P0001 `import-undone`, el cuarto trigger de `Booking`). Aditiva; primera del push de CF6 | GD-MIG (CF6a) — **ver «M36 en prod»** · ⏳ pendiente en prod |
+| 50 | `20261119120000_cf6_ejercicios_autor` | M37: CF6a ejercicios por autor — `Exercise.audience` ('TENANT' = «Todo el consultorio», default; 'AUTHOR' = «Solo yo») + CHECK `Exercise_audience_check` ('AUTHOR' exige consultorio y autor). Sin backfill (el autor ya es `createdById`), sin índice, sin trigger, RLS sin cambios (la visibilidad por usuario vive en la app). Aditiva; segunda del push de CF6 | EJP-MIG (CF6a) — **ver «M37 en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49), **#35 (M22), #36 (M23) y #37 (M24)**
 desde el push de CF3 del 05-nov (52) y **#38 (M25) a #48 (M33b)** desde el push único del Bloque C del 16-nov (**63**).
-Pendientes: **#49 (M36)**, escrita en CF6a W0a y aplicada solo en local; M37..M39 de CF6 las suma cada tanda («Estado y
-orden vigente»). Local: 64 (`migrate status` al día).
+Pendientes: **#49 (M36)** y **#50 (M37)**, escritas en CF6a W0a y W0b y aplicadas solo en local; M38 y M39 de CF6 las suma
+cada tanda («Estado y orden vigente»). Local: 65 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**

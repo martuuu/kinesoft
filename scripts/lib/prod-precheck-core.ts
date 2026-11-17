@@ -7,7 +7,8 @@
  * M34 → M35 → M33b con el push único del Bloque C del 16-nov (`f843f84`, `--post` 147 PASS). Las 23 que el precheck
  * conoce están en `APPLIED_MIGRATIONS`. `PENDING_MIGRATIONS` tiene las de CF6 a medida que cada tanda las escribe (M36
  * `cf6_guardas`, CF6a W0a, sesión GD-MIG: sus `pre.M36.*` usan `gate()` / `lastMigrationGate()` y sus `post.M36.*`, más las
- * listas ACUMULADAS de `post.M27.noHardDelete` y `post.M33/M34.bookingTriggers`, verifican la base después del deploy):
+ * listas ACUMULADAS de `post.M27.noHardDelete` y `post.M33/M34.bookingTriggers`, verifican la base después del deploy; M37
+ * `cf6_ejercicios_autor`, CF6a W0b, sesión EJP-MIG: `pre.M37.*` y `post.M37.*`, con `pre.M37.authors` informativo):
  *  - el `--pre` exige las 23 PRESENTES (aplicadas con su checksum y con sus objetos: `pre.state.*` y `pre.<key>.present`)
  *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, actividad, `pg_dump`, Storage). Los gates de
  *    aplicación de M25..M33b (`pre.M25.absent` … `pre.M33b.bookingTriggers`, los R1..R9 de M32, liveHolds, depositDrift,
@@ -98,7 +99,7 @@ export const LAST_APPLIED_BEFORE_PENDING = "20261117120000_bc_guardas_import_aut
 /**
  * Las pendientes en prod de la próxima salida, en orden de aplicación (sha256 verificado en local: `migrate deploy` sobre
  * el Docker = `_prisma_migrations.checksum`). Vacía entre el push del 16-nov y CF6a W0a; cada sesión de MIG de CF6 suma la
- * suya (M36 GD-MIG, M37 EJP-MIG, …) y el push único de CF6 las aplica juntas (RUNBOOK «M36 en prod»).
+ * suya (M36 GD-MIG, M37 EJP-MIG, …) y el push único de CF6 las aplica juntas (RUNBOOK «M36 en prod», «M37 en prod»).
  * `as const satisfies` (no el tipo explícito del Paso 0): con una pendiente, `PendingKey` es la unión literal ("M36") y
  * `gate(id, "M36", …)` se chequea en `tsc`. Si vuelve a quedar vacía, hay que volver al tipo explícito: con la tupla vacía
  * `key` sería `never` y todo `.find` / `gate()` se rompe.
@@ -106,6 +107,9 @@ export const LAST_APPLIED_BEFORE_PENDING = "20261117120000_bc_guardas_import_aut
 export const PENDING_MIGRATIONS = [
   // CF6a W0a (GD-MIG, 18-nov): las dos guardas que el Bloque C dejó para después del push (D-ARC-20 y ZA-1 de CZ).
   { key: "M36", name: "20261118120000_cf6_guardas", sha256: "0f419e881da2882ac674096e4ee0e9cbe1f6a820d62a0eac8dc8fbb0b87df61d" },
+  // CF6a W0b (EJP-MIG, 19-nov): `Exercise.audience` + su CHECK («Solo yo» / «Todo el consultorio», ADR-053). En el mismo
+  // literal que M36 (GD-MIG-H4): `PendingKey` pasa a ser "M36" | "M37" y `gate(id, "M37", …)` se chequea en `tsc`.
+  { key: "M37", name: "20261119120000_cf6_ejercicios_autor", sha256: "0ca37a6c0abbdbe94f115b13859b2d69d2a06d8135a9b51c472051129449edb0" },
 ] as const satisfies readonly { key: string; name: string; sha256: string }[];
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -2227,6 +2231,201 @@ export async function m36UndoneOpenCheck(tx: Tx): Promise<Pick<CheckRow, "status
     : warn(`${r.length > 10 ? "más de 10" : r.length} turnos abiertos de fichas «Import deshecho» (ids: ${list(r.slice(0, 10).map((x) => x.id), 10)}): revisalos a mano`);
 }
 
+// ─── M37 (CF6a · EJP-MIG: «Solo yo» / «Todo el consultorio» en los ejercicios propios, ADR-053) ──────────────────────
+
+/** La columna nueva y su forma «udt NULLABLE default» (information_schema del Docker tras `migrate deploy`, 19-nov). */
+export const M37_COLUMN = "Exercise.audience";
+export const M37_COLUMN_SHAPE = "text NO 'TENANT'::text";
+/**
+ * El CHECK con su definición EXACTA (`pg_get_constraintdef` del Docker tras `migrate deploy`, 19-nov). Valores, y un
+ * 'AUTHOR' exige consultorio y autor: un global de Plataforma nunca es privado y un privado sin autor no lo vería nadie.
+ */
+export const M37_CHECK_DEFS = {
+  Exercise_audience_check:
+    `CHECK (((audience = ANY (ARRAY['AUTHOR'::text, 'TENANT'::text])) AND ((audience = 'TENANT'::text) OR ` +
+    `(("tenantId" IS NOT NULL) AND ("createdById" IS NOT NULL)))))`,
+} as const;
+export const M37_CHECKS = Object.keys(M37_CHECK_DEFS) as (keyof typeof M37_CHECK_DEFS)[];
+/** Exercise con M37: exactamente estos CHECK (el de F1 de M31 y el nuevo). Uno de más, creado a mano, frena. */
+export const M37_EXERCISE_CHECKS_AFTER = ["Exercise_audience_check", "Exercise_f1_defaults_check"] as const;
+/** Lo que el CHECK lee y M37 no toca: tienen que ser `text` (el autor es un id de UserProfile, sin FK; D-CF6-A9). */
+export const M37_TARGET_COLUMNS = ["Exercise.tenantId", "Exercise.createdById"] as const;
+/**
+ * Las 2 policies de Exercise (M2 `rls_policies`), EXACTAS (`pg_policies` del Docker, 19-nov). M37 no las toca: la
+ * visibilidad por usuario vive en la app (`lib/plan-gating.ts`), la base no conoce al usuario y prod conecta con BYPASSRLS.
+ * El `--pre` y el `--post` exigen las mismas (C-EJP2: si alguien las cambia a mano, el «Solo yo» no lo cuida la base).
+ */
+export const M37_EXERCISE_POLICIES = {
+  exercise_read: { cmd: "SELECT", permissive: "PERMISSIVE", roles: "{public}", qual: `(("tenantId" IS NULL) OR ("tenantId" = app_current_tenant_id()))`, withCheck: null },
+  exercise_write: { cmd: "ALL", permissive: "PERMISSIVE", roles: "{public}", qual: `("tenantId" = app_current_tenant_id())`, withCheck: `("tenantId" = app_current_tenant_id())` },
+} as const;
+
+/** `pre.M37.absent`: ni la columna ni el CHECK existen (el CHECK por nombre, en cualquier tabla: el nombre es el contrato). */
+export async function m37AbsentCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const cols = await existingColumns(tx, [M37_COLUMN]);
+  const cons = await rows<{ n: string }>(
+    tx,
+    `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
+    [...M37_CHECKS]
+  );
+  const found = [...cols.map((c) => `columna ${c}`), ...cons.map((c) => `CHECK ${c.n}`)];
+  const total = 1 + M37_CHECKS.length;
+  return found.length === 0
+    ? pass(`ninguno de los ${total} objetos existe todavía`)
+    : fail(`ya existen (alguien los creó a mano o la migración quedó a medias): ${list(found)}`);
+}
+
+/**
+ * RLS de Exercise igual antes y después (`pre.M37.targets` y `post.M37.rls`): ENABLE + FORCE, EXACTAMENTE las 2 policies
+ * con su definición, y ningún trigger (ni deshabilitado: M37 no suma ninguno y la cabecera lo promete; D-CF6-A20 dejó el
+ * autor inmutable al guard estático). Exportado para que [CF6-EJP-MIG6] lo haga caer en ROLLBACK.
+ */
+export async function m37ExerciseRlsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const rel = await rows<{ e: boolean; f: boolean }>(
+    tx,
+    `SELECT relrowsecurity AS e, relforcerowsecurity AS f FROM pg_class WHERE oid = to_regclass('public."Exercise"')`
+  );
+  if (!rel[0]) return fail("Exercise no existe");
+  const problems: string[] = [];
+  if (!rel[0].e || !rel[0].f) problems.push(`RLS ${rel[0].e ? "" : "sin ENABLE "}${rel[0].f ? "" : "sin FORCE"}`.trim());
+  const pol = await rows<{ n: string; cmd: string; permissive: string; roles: string; qual: string | null; wc: string | null }>(
+    tx,
+    `SELECT policyname AS n, cmd, permissive, roles::text AS roles, qual, with_check AS wc FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'Exercise' ORDER BY 1`
+  );
+  const want = Object.keys(M37_EXERCISE_POLICIES) as (keyof typeof M37_EXERCISE_POLICIES)[];
+  const extra = pol.filter((p) => !(want as string[]).includes(p.n)).map((p) => p.n);
+  if (extra.length) problems.push(`policies de más: ${extra.join(", ")}`);
+  for (const n of want) {
+    const p = pol.find((x) => x.n === n);
+    const w = M37_EXERCISE_POLICIES[n];
+    if (!p) problems.push(`falta la policy ${n}`);
+    else if (p.cmd !== w.cmd || p.permissive !== w.permissive || p.roles !== w.roles || p.qual !== w.qual || p.wc !== w.withCheck) {
+      problems.push(`${n} distinta a la del repo (${p.cmd} ${p.permissive} ${p.roles}: USING ${p.qual ?? "-"} CHECK ${p.wc ?? "-"})`);
+    }
+  }
+  const trg = await rows<{ n: string }>(
+    tx,
+    `SELECT tgname AS n FROM pg_trigger WHERE tgrelid = to_regclass('public."Exercise"') AND NOT tgisinternal ORDER BY 1`
+  );
+  if (trg.length) problems.push(`Exercise tiene triggers (no debería): ${trg.map((t) => t.n).join(", ")}`);
+  return problems.length === 0
+    ? pass(`Exercise: ENABLE + FORCE; ${want.join(", ")} exactas; sin triggers`)
+    : fail(list(problems, 8));
+}
+
+/**
+ * `pre.M37.targets`: lo que el CHECK de M37 lee sin tocar (`tenantId` y `createdById` son `text`) y la RLS de Exercise tal
+ * cual (la que el `--post` vuelve a exigir con `post.M37.rls`).
+ */
+export async function m37TargetsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(async () => {
+    const r = await rows<{ n: string; t: string }>(
+      tx,
+      `SELECT table_name || '.' || column_name AS n, udt_name AS t FROM information_schema.columns
+        WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+      [...M37_TARGET_COLUMNS]
+    );
+    const bad = M37_TARGET_COLUMNS.filter((c) => r.find((x) => x.n === c)?.t !== "text");
+    return bad.length === 0
+      ? pass(`${M37_TARGET_COLUMNS.join(" y ")} son text`)
+      : fail(`no existen o no son text: ${list(bad.map((c) => `${c} (${r.find((x) => x.n === c)?.t ?? "no existe"})`))}`);
+  }, () => m37ExerciseRlsCheck(tx));
+}
+
+export type M37AuthorCounts = { own: number; tenants: number; nullAuthor: number; noLiveMember: number; notCreatorRole: number };
+/**
+ * Los conteos de `pre.M37.authors` (solo números, sin ids ni nombres: SIN PHI). Sobre los ejercicios PROPIOS
+ * (`tenantId` NOT NULL, archivados incluidos: se restauran). «Del consultorio» después de M37 (D-CF6-A12): autor NULL, autor
+ * sin membresía viva (`archivedAt` NULL) en ese consultorio, o con un rol que ya no crea (ni OWNER ni PRACTITIONER). El
+ * suspendido (`disabledAt`) sigue siendo autor (C-EJP4), así que no cuenta.
+ */
+export async function m37AuthorCounts(tx: Tx): Promise<M37AuthorCounts> {
+  const [x] = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT count(*) AS own,
+            count(DISTINCT e."tenantId") AS tenants,
+            count(*) FILTER (WHERE e."createdById" IS NULL) AS null_author,
+            count(*) FILTER (WHERE e."createdById" IS NOT NULL AND m.id IS NULL) AS no_live,
+            count(*) FILTER (WHERE m.id IS NOT NULL AND m.role NOT IN ('OWNER', 'PRACTITIONER')) AS not_creator
+       FROM "Exercise" e
+       LEFT JOIN "Membership" m ON m."tenantId" = e."tenantId" AND m."userId" = e."createdById" AND m."archivedAt" IS NULL
+      WHERE e."tenantId" IS NOT NULL`
+  );
+  return {
+    own: num(x?.own),
+    tenants: num(x?.tenants),
+    nullAuthor: num(x?.null_author),
+    noLiveMember: num(x?.no_live),
+    notCreatorRole: num(x?.not_creator),
+  };
+}
+/**
+ * `pre.M37.authors` (informativo para el mensaje a TMP, NUNCA FAIL): cuántos propios quedan «del consultorio» el día del
+ * deploy (los administran el Titular y el Co-titular). Si la consulta tira, WARN con el motivo (no frena el deploy: M37 no
+ * depende de estos números).
+ */
+export async function m37AuthorsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  await tx.$executeRawUnsafe(`SAVEPOINT m37_authors`);
+  try {
+    const c = await m37AuthorCounts(tx);
+    await tx.$executeRawUnsafe(`RELEASE SAVEPOINT m37_authors`);
+    return pass(
+      `${c.own} propios en ${c.tenants} consultorios · ${c.nullAuthor} sin autor · ${c.noLiveMember} con autor sin membresía viva · ` +
+        `${c.notCreatorRole} con autor de un rol que no crea (ni OWNER ni PRACTITIONER)`
+    );
+  } catch (e) {
+    await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT m37_authors`);
+    return warn(`no se pudo contar (informativo, no frena): ${errLine(e)}`);
+  }
+}
+
+/** `post.M37.columns`: `audience` text NOT NULL DEFAULT 'TENANT' (solo catálogo: `atthasmissing`, informativo). */
+export async function m37ColumnsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ t: string; nullable: string; d: string | null; missing: boolean | null }>(
+    tx,
+    `SELECT c.udt_name AS t, c.is_nullable AS nullable, c.column_default AS d,
+            (SELECT a.atthasmissing FROM pg_attribute a WHERE a.attrelid = to_regclass('public."Exercise"') AND a.attname = 'audience') AS missing
+       FROM information_schema.columns c
+      WHERE c.table_schema = 'public' AND c.table_name = 'Exercise' AND c.column_name = 'audience'`
+  );
+  const x = r[0];
+  const shape = x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe";
+  if (shape !== M37_COLUMN_SHAPE) return fail(`${M37_COLUMN}: ${shape} (≠ ${M37_COLUMN_SHAPE})`);
+  // Informativo (molde post.M31.columns): el DEFAULT constante quedó en el catálogo y Exercise no se reescribió; una
+  // reescritura posterior (VACUUM FULL, otro ALTER) lo pone en false sin que sea un error.
+  return pass(`${M37_COLUMN} ${M37_COLUMN_SHAPE}; DEFAULT solo de catálogo: ${x?.missing ? "sí" : "no (Exercise se reescribió después)"}`);
+}
+/** `post.M37.checks`: el CHECK convalidado con su definición exacta y Exercise con exactamente sus 2 CHECK. */
+export async function m37ChecksCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => constraintsByName(tx, M37_CHECKS, "c"),
+    async () => {
+      const r = await rows<{ n: string; def: string }>(
+        tx,
+        `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+          WHERE contype = 'c' AND conrelid = to_regclass('public."Exercise"') ORDER BY 1`
+      );
+      const bad = M37_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M37_CHECK_DEFS[n]);
+      if (bad.length) return fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+      const got = r.map((x) => x.n);
+      return got.join("|") === [...M37_EXERCISE_CHECKS_AFTER].join("|")
+        ? pass(`definición = la del SQL de M37; Exercise con ${got.join(", ")}`)
+        : fail(`Exercise: CHECK [${got.join(", ")}] ≠ [${M37_EXERCISE_CHECKS_AFTER.join(", ")}]`);
+    }
+  );
+}
+/** `post.M37.audience` (informativo): ejercicios por valor. Recién migrado, 0 'AUTHOR' (nadie eligió «Solo yo» todavía). */
+export async function m37AudienceCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const [x] = await rows<{ t: unknown; a: unknown; g: unknown }>(
+    tx,
+    `SELECT count(*) FILTER (WHERE audience = 'TENANT') AS t, count(*) FILTER (WHERE audience = 'AUTHOR') AS a,
+            count(*) FILTER (WHERE "tenantId" IS NULL) AS g
+       FROM "Exercise"`
+  );
+  return pass(`${num(x?.t)} TENANT (${num(x?.g)} globales) · ${num(x?.a)} AUTHOR`);
+}
+
 /**
  * Los choques de cada único nuevo de M35 sobre los datos (§B.2): grupos con más de una fila VIVA por clave. Antes de M34
  * no existe `archivedAt` en Insurer / ScheduleException (en Patient sí, de siempre): `archivedColumn` = false cuenta todas
@@ -2471,7 +2670,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => appliedObjectsCheck(tx, m.key));
   }
 
-  // Pendientes (hoy ninguna; la próxima es M36): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (CF6a: M36 y M37): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -2525,6 +2724,16 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   );
   await gate("pre.M36.undoneOpen", "M36", "M36 (informativo): turnos abiertos de fichas «Import deshecho» (se espera 0)", () =>
     m36UndoneOpenCheck(tx)
+  );
+  // M37 (CF6a W0b, EJP-MIG; RUNBOOK «M37 en prod»): `Exercise.audience` + CHECK. FAIL frena el deploy; `authors` es
+  // informativo para el mensaje a TMP (solo conteos, nunca FAIL). `lastMigration` espera M36, o M33b si van juntas.
+  await gate("pre.M37.absent", "M37", "M37: la columna Exercise.audience y el CHECK Exercise_audience_check no existen", () => m37AbsentCheck(tx));
+  await gate("pre.M37.lastMigration", "M37", "M37: la última aplicada es M36 (o M33b si M36 → M37 van juntas)", lastMigrationGate("M37"));
+  await gate("pre.M37.targets", "M37", "M37: Exercise.tenantId y createdById son text; exercise_read / exercise_write exactas, ENABLE + FORCE; Exercise sin triggers", () =>
+    m37TargetsCheck(tx)
+  );
+  await gate("pre.M37.authors", "M37", "M37 (informativo, sin PHI): ejercicios propios, sin autor, con autor sin membresía viva o de un rol que no crea", () =>
+    m37AuthorsCheck(tx)
   );
 
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
@@ -4176,6 +4385,18 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   await c.check("post.M36.patientFileTriggers", "M36", "M36: PatientFile tiene exactamente PatientFile_author_guard (M33b) y PatientFile_no_hard_delete", () =>
     triggers(tx, "PatientFile", M36_PATIENT_FILE_TRIGGERS_AFTER)
   );
+
+  // M37 (CF6a · EJP-MIG; RUNBOOK «M37 en prod»): definiciones EXACTAS. La columna con su DEFAULT, el CHECK convalidado con
+  // su definición (y Exercise sin CHECK de más), la RLS igual que en el `--pre` (M37 no la toca: la visibilidad por usuario
+  // vive en la app) y, informativo, cuántos hay de cada valor (recién migrado: 0 AUTHOR).
+  await c.check("post.M37.columns", "M37", "M37: Exercise.audience text NOT NULL DEFAULT 'TENANT'", () => m37ColumnsCheck(tx));
+  await c.check("post.M37.checks", "M37", "M37: Exercise_audience_check validado y con su definición exacta; Exercise sin CHECK de más", () =>
+    m37ChecksCheck(tx)
+  );
+  await c.check("post.M37.rls", "M37", "M37: Exercise con ENABLE + FORCE, exercise_read / exercise_write como en el --pre y sin triggers", () =>
+    m37ExerciseRlsCheck(tx)
+  );
+  await c.check("post.M37.audience", "M37", "M37 (informativo): ejercicios por audiencia (recién migrado, 0 AUTHOR)", () => m37AudienceCheck(tx));
 }
 
 /**

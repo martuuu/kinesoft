@@ -1759,6 +1759,12 @@ model Exercise {
   // tenantId set = private to that tenant. `isBasic` = visible to FREE/STARTER.
   tenantId     String?
   createdById  String?  // UserProfile id of the practitioner who authored
+  // CF6a M37 (cf6_ejercicios_autor, ADR-053): quién ve un ejercicio PROPIO. 'TENANT' = «Todo el consultorio» (default:
+  // lo que existía antes de M37 quedó así, sin UPDATE), 'AUTHOR' = «Solo yo» (lo ven su autor, el Titular y el
+  // Co-titular). La visibilidad por usuario vive en la app (lib/plan-gating.ts): la RLS sigue siendo por consultorio.
+  // CHECK Exercise_audience_check (drift aceptado, NO borrar si `migrate diff` lo propone): valores 'AUTHOR' | 'TENANT',
+  // y un 'AUTHOR' exige tenantId y createdById (un global nunca es privado; un privado sin autor no lo vería nadie).
+  audience     String   @default("TENANT")
   isBasic      Boolean  @default(false)
   // Soft-delete: archived exercises drop out of catalog browse but stay
   // referenceable by historical SessionExercise / ConditionExerciseLink rows.

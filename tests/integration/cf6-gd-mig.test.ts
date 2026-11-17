@@ -440,7 +440,8 @@ describe.skipIf(!RUN)("[CF6-GD-MIG] M36: sin borrado duro de archivos y sin reab
     expect(by["pre.state.M36"].detail).toMatch(/^ya aplicada .*: no hay nada que aplicar; sus prechecks se saltean$/);
     expect(by["pre.migrations.pending"]).toMatchObject({
       status: "PASS",
-      title: "Pendientes ⊆ M36 (M12..M33b ya aplicadas)",
+      // Desde W0b (M37) el título lista todas las pendientes de CF6, no solo M36.
+      title: `Pendientes ⊆ ${PENDING_MIGRATIONS.map((m) => m.key).join(", ")} (M12..M33b ya aplicadas)`,
       detail: "0 pendientes (la base ya está al día)",
     });
     const gates = [
@@ -461,7 +462,9 @@ describe.skipIf(!RUN)("[CF6-GD-MIG] M36: sin borrado duro de archivos y sin reab
     expect(forced.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
     expect(f["pre.M36.absent"]).toMatchObject({ status: "FAIL" });
     expect(f["pre.M36.absent"].detail).toMatch(/función booking_reject_import_undone_reopen, trigger Booking_reject_import_undone_reopen, trigger PatientFile_no_hard_delete/);
-    expect(f["pre.M36.lastMigration"]).toMatchObject({ status: "FAIL", detail: `última = ${M36_NAME} (≠ ${M33B_NAME}): prod no está donde el runbook supone` });
+    // En el Docker la última aplicada es la última pendiente de CF6 (M37 desde W0b), no M36.
+    const lastLocal = PENDING_MIGRATIONS[PENDING_MIGRATIONS.length - 1].name;
+    expect(f["pre.M36.lastMigration"]).toMatchObject({ status: "FAIL", detail: `última = ${lastLocal} (≠ ${M33B_NAME}): prod no está donde el runbook supone` });
     expect(f["pre.M36.targets"]).toMatchObject({
       status: "PASS",
       detail: `md5 = ${PP_NO_HARD_DELETE_MD5} · md5 = ${M33B_REJECT_MD5} · los 1 objetos existen`,
@@ -553,7 +556,9 @@ describe.skipIf(!RUN)("[CF6-GD-MIG] M36: sin borrado duro de archivos y sin reab
     const four = `Booking: ${M36_BOOKING_TRIGGERS_AFTER.join(", ")}`;
     expect(by["post.M34.bookingTriggers"].detail).toBe(four);
     expect(by["post.M33.bookingTriggers"].detail).toMatch(new RegExp(`^${four} · `));
-    expect(by["post.migrate.checksums"].detail).toMatch(/, M33b, M36 con el checksum verificado$/);
+    expect(by["post.migrate.checksums"].detail).toMatch(
+      new RegExp(`, M33b, ${PENDING_MIGRATIONS.map((m) => m.key).join(", ")} con el checksum verificado$`)
+    );
     expect(post.failed).toBe(false);
   });
 });
