@@ -468,7 +468,11 @@ test("[HCR-E2E5] el Titular transfiere la historia clínica de quien se fue (2FA
     await acceptConfirm(t.page, confirmCopy.title, confirmCopy.confirmLabel);
     const custodyResponse = await custodyAction;
     expect(custodyResponse.status(), "action de custodia").toBe(200);
-    expect(await custodyResponse.finished(), "cuerpo de la action de custodia").toBeNull();
+    // ZG-4 de CF6a: acá no se puede esperar el cuerpo. `custodyResponse.finished()` no resolvía nunca (3 de 3 corridas,
+    // timeout de 180 s) y `custodyResponse.text()` tira «No data found for resource» (Network.getResponseBody). En el
+    // trace, ninguna action ni RSC de este contexto tiene `loadingFinished` (receive −1), aunque la UI muestra la
+    // custodia hecha. La espera queda en el 200 de arriba más el copy de éxito de abajo, que solo sale con el resultado
+    // de la action ya leído por el cliente. Lo que esto deja sin cubrir en `watchLeaks` está en ZG-5 de CF6a.
     await expect(t.page.getByText(custodySuccessCopy({ patients: 1, created: 1, superseded: 0 }, f.departed.fullName, f.p2.fullName))).toBeVisible();
 
     const custody = await liveGrants(f, { scope: "CUSTODY", granteePractitionerId: f.p2.practitionerId });

@@ -335,12 +335,12 @@ function topLevelArgs(arg: string): string[] {
   return parts;
 }
 
-type Cache = { fetcherUsesVisibility: boolean; keyArg: string; keyHasViewer: boolean };
+type Cache = { fetcherUsesVisibility: boolean; keyArg: string; keyHasViewer: boolean; tagsHaveExercises: boolean };
 
 /** Cada `unstable_cache(` de un fuente: si el fetcher usa `gate.visibility` y si la clave lleva `gate.viewerKey`. */
 function cacheSites(src: string): Cache[] {
   return [...src.matchAll(/\bunstable_cache\s*\(/g)].map((m) => {
-    const [fetcher = "", keyArg = ""] = topLevelArgs(argOf(src, m.index! + m[0].length - 1));
+    const [fetcher = "", keyArg = "", optsArg = ""] = topLevelArgs(argOf(src, m.index! + m[0].length - 1));
     // La clave puede llevar el viewer directo o por una constante (`const gateKey = JSON.stringify({ …, v: gate.viewerKey })`).
     const viaConst = [...keyArg.matchAll(/\b([A-Za-z_]\w*)\b/g)].some(([, id]) => {
       const decl = new RegExp(`\\b(?:const|let)\\s+${id}\\b[^=]*=`).exec(src);
@@ -354,6 +354,10 @@ function cacheSites(src: string): Cache[] {
       fetcherUsesVisibility: /\bgate\.visibility\b|\bassignableExerciseWhere\s*\(/.test(fetcher),
       keyArg,
       keyHasViewer: /\bgate\.viewerKey\b/.test(keyArg) || viaConst,
+      // ZF1 de CF6a (ZA-1): el tag que vacían las escrituras de un propio (alta, edición/audiencia, archivar, restaurar,
+      // imágenes): `exercises(tenantId)`, o `exerciseFacets(tenantId)` para las facetas (se vacía en los mismos lugares
+      // salvo imágenes, que no cambian facetas).
+      tagsHaveExercises: /\bcacheTags\.(?:exercises|exerciseFacets)\s*\(/.test(optsArg),
     };
   });
 }
@@ -526,6 +530,32 @@ describe("[CF6-EJP-G] C-EJP12: ninguna lectura de Exercise se saltea la visibili
     // El escáner no está ciego: encuentra el catálogo del diagnóstico.
     expect(sites.map((s) => s.rel)).toContain("lib/diagnosis.ts");
     expect(sites.filter((s) => !s.keyHasViewer).map((s) => `${s.rel}: ${s.keyArg}`)).toEqual([]);
+  });
+
+  // ZF1 de CF6a (ZA-1 = W2-REV-4): la clave por viewer separa slots pero NO vacía el que otro viewer ya llenó. Si el
+  // autor pasa un propio a «Solo yo» o lo archiva, el slot `u:<B>` le seguía sirviendo a B nombre, instrucciones y cues
+  // hasta el TTL: `diagnosis:catalog` tenía solo `[catalog, anatomy]`. Todo cache cuyo fetcher depende de la visibilidad
+  // de ejercicios tiene que llevar el tag que vacían las escrituras del propio. La prueba de comportamiento es
+  // `[CF6-ZF1-1]` (tests/integration/cf6-ejp-ex.test.ts).
+  it("[CF6-ZF1-2] todo unstable_cache con gate.visibility o assignableExerciseWhere( lleva cacheTags.exercises( en sus tags", () => {
+    const sites = SOURCES.flatMap((f) =>
+      cacheSites(f.src)
+        .filter((c) => c.fetcherUsesVisibility)
+        .map((c) => ({ rel: f.rel, ...c })),
+    );
+    // El escáner no está ciego: detalle y facetas de la biblioteca y el catálogo del diagnóstico.
+    expect(sites.map((s) => s.rel)).toEqual(expect.arrayContaining(["lib/exercises.ts", "lib/diagnosis.ts"]));
+    expect(sites.length).toBeGreaterThanOrEqual(3);
+    expect(sites.filter((s) => !s.tagsHaveExercises).map((s) => `${s.rel}: ${s.keyArg}`)).toEqual([]);
+    // El escáner lee el tercer argumento (las opciones), no el fetcher ni la clave.
+    expect(
+      cacheSites(
+        [
+          "const a = unstable_cache(async () => f({ where: gate.visibility }), [\"x\"], { tags: [cacheTags.exercises(t)] });",
+          "const b = unstable_cache(async () => f({ where: assignableExerciseWhere(gate) }), [\"exercises\"], { tags: [cacheTags.catalog()] });",
+        ].join("\n"),
+      ).map((c) => c.tagsHaveExercises),
+    ).toEqual([true, false]);
   });
 
   it("[CF6-EJP-G5] createdById no se escribe en ningún update/updateMany de exercise", () => {

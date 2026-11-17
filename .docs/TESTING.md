@@ -687,12 +687,18 @@ su alcance queda vacío (anti falso verde).
     `[CF5-MIG3]` quedó medida en el gate de BC1: compara un `updatedAt` del reloj del host (Prisma) con uno del trigger
     (`clock_timestamp()` de la DB) y falla si la VM de Docker va 8-17 ms atrás. Arreglo: leer el `before` de la DB
     (o el margen de 1 s de `refundFromPanel`, W1-REV-1 de CZ). El gate de CZ no lo vio;
-  - E2E (gate de CZ, 1 de 4 cada uno): `[IMP-E2E-4/8]` (el modal de la otra pestaña pierde el paciente preseleccionado
-    después del deshacer y sale la validación del cliente en vez del rechazo del server; hipótesis: un refresh del
-    bootstrap, que filtra `archivedAt: null` en `lib/agenda-page-loader.ts:207-211`; revisarlo en CF6) y `[HCR-E2E5]`
-    (`expectNoLeak` encuentra RSC y una action de `/configuracion` sin terminar a los 10 s con la máquina cargada: no es
-    una fuga);
-  - integración, rol app: `[IAM-4b]` y `[HCR-R-FILE6]` por el mismo corte de conexión al Docker.
+  - E2E: `[IMP-E2E-4/8]` (gate de CZ, 1 de 4: el modal de la otra pestaña pierde el paciente preseleccionado después del
+    deshacer; desde CF6a (C-CZP5) afirma el paciente «armado» y «tras el deshacer» con mensajes distintos, así el que cae
+    dice cuándo se perdió; el gate de CF6a lo corrió 4 veces: 9/9 las 4) y `[HCR-E2E5]` (2 de 4 en el gate de CF6a:
+    `expectNoLeak` encuentra la action de `/configuracion` «sin terminar» aunque la transferencia se hizo; subir
+    `HCR_LEAK_GUARD_MS` no lo arregla porque el cuerpo no llega nunca. Causa en el harness, ZG-5 de CF6a: `watchLeaks`
+    cuenta como limpia una respuesta cuyo cuerpo Chromium no pudo leer). Para conservar el trace, cada corrida con su
+    `PW_OUTPUT_DIR` (`playwright.config.ts`);
+  - integración, rol app: `[IAM-4b]` y `[HCR-R-FILE6]` por el mismo corte de conexión al Docker; `[SV06b]` (`day-lock`) y
+    `[CF6-EJP-ENT2]` una vez cada uno bajo carga (INT-W1-H2, EJP-TPL-H5 de CF6a);
+  - integración, rol service con la máquina cargada (gate de CF6a, 38 min): `[AUS-R2]` (`aus-race.test.ts:351`, el webhook
+    da 500 porque la tx tarda más que el timeout de 5 s de Prisma, ZG-1 de CF6a). `[BO-Z B1]` (`pl3b-team`) dejó de ser
+    intermitente: acepta las dos salidas de la transferencia perdedora (ZG-2 de CF6a).
 
 ### Patrones nuevos de BC1 (Importar pacientes y Reportes, M30, 12/13-nov-2026)
 
@@ -948,6 +954,51 @@ su alcance queda vacío (anti falso verde).
 - **E2E con texto que nombra otra opción:** un hint que dice «elegí «Un profesional»» entra en el nombre accesible del
   radio vecino; los selectores por rol van anclados (`/^Un profesional/`, `[CZ-ZG1]`).
 
+### Patrones nuevos de CF6a (ejercicios por profesional, guardas, RM, MH y RC; M36 + M37, 17-nov-2026)
+
+- **IDs:** `[CF6-<SESIÓN><n>]`. Paso 0: `[CF6-P0-PRE1..5]`. Migraciones: `[CF6-GD-MIG1..7]` (M36) y `[CF6-EJP-MIG1..7]`
+  (M37). Server: `[CF6-CZP-BK1..5]`, `[CF6-CZP-PLAN1..6]`, `[CF6-EJP-K1..6]`, `[CF6-EJP-G1..5]` + `[CF6-EJP-G4b]`,
+  `[CF6-EJP-EX1..9]`, `[CF6-EJP-USE1..6]`, `[CF6-EJP-TPL1..8]`, `[CF6-EJP-ARC1..4]` + `[CF6-EJP-ARC-L1..3]`,
+  `[CF6-EJP-IMG1..4]`, `[CF6-EJP-EXP1]`, `[CF6-EJP-ENT1..3]` (en `exercise-entitlements`), `[CF6-RM-S1..9]`,
+  `[CF6-RM-U5]`, `[CF6-MH-S1..4]`, `[CF6-RC-S1..5]`. Render: `[CF6-EJP-U1-1..4]`, `[CF6-EJP-U2-1..5]`,
+  `[CF6-EJP-U3-1..4]`, `[CF6-RM-U1..4]`, `[CF6-MH-U1..3]`, `[CF6-RC-U1a..e/2a..b/3a..c]`, `[CF6-REPM1]`. Integrador y
+  cierre: `[CF6-INT3-ARC1]` (`render/arc-u-cfg`), `[CF6-ZF1-1]` (`cf6-ejp-ex`, cache real) y `[CF6-ZF1-2]` (guard),
+  `[CF6-ZF2-1..4]` (`render/cf6-zf2`). E2E: `[CF6-EJP-E2E1..4]` + `[CF6-EJP-E2E1b]` y `[CF6-MHRC-E2E1..3]`. Perf:
+  `[CF6-EJP-PERF1..5]`. Los `W*-REV`, `INT-W*` y `ZA/ZB/ZF1/ZF2/ZG` de CF6a no son los de otras tandas.
+- **Suites:** integración `tests/integration/cf6-{gd-mig,ejp-mig,czp-bk,czp-plan,ejp-ex,ejp-use,ejp-tpl,ejp-arc,ejp-img,
+  ejp-exp,mh,rc}.test.ts` (más bloques nuevos en `platform-team`, `exercise-entitlements`, `cz-mig` `[CZ-MIG8]`); unit
+  `cf6-ejp-k`, `cf6-exercise-read-guard` y `render/cf6-{ejp-u1,ejp-u2,ejp-u3,rc-u,mh-u,zf2}`; E2E `ej-ejercicios`
+  (describe `[CF6-EJP-E2E]`) y `cf6-mh-rc` con `tests/e2e/support/cf6.ts`; perf `tests/perf/cf6-ejp.perf.test.ts` y el
+  escenario `biblioteca.pro` de `loaders.perf`.
+- **Guard de lecturas con allowlist (C-EJP12, molde `arc-no-hard-delete`):** `cf6-exercise-read-guard` escanea `lib/` y
+  `app/` sin comentarios; cada lectura de `Exercise` sin `gate.visibility` / `assignableExerciseWhere(` va en la allowlist
+  `(archivo, kind, n, motivo)`. Un `n` que cambia se mira antes de regrabar, y regrabar es del integrador. Residuales
+  documentados: `where` armado en una variable, delegado en variable, `select` en una constante.
+- **Suites `it.fails` escritas en W1 para W2 (EJP-T):** cada sesión de W2 dio vuelta solo los de su archivo; las guardas
+  que ya estaban verdes fueron `it` con su control positivo (el mismo actor con un «Todo el consultorio» sí puede), así un
+  rechazo no se explica por un fixture roto. Antes de entregar, cada `it.fails` se verificó dándolo vuelta en una copia.
+- **Falso verde por acceso clínico (EJP-EXP-H3):** un negativo de «agregar un ejercicio privado» con la sesión o el
+  paciente de otro profesional pasa por el resolver clínico, no por el ejercicio. El fixture arma plan, sesión y paciente
+  del actor, así el único motivo posible es la audiencia.
+- **Cache real en integración (`[CF6-ZF1-1]`):** `useRealUnstableCache` con una condición propia que sugiere ejercicios:
+  B llena su slot, A cierra o archiva, B ya no lo recibe. Sin la tag `exercises(tenantId)`, cae.
+- **«Rechaza la app» vs «rechaza el trigger» (CZP-BK-H2):** los dos dan el mismo copy; la suite usa el `query-counter`, que
+  registra también la sentencia que falla, para afirmar que no salió ningún `UPDATE "Booking"` y que la tx no terminó en
+  ROLLBACK.
+- **Presupuestos fijados en CF6a:** `[CF6-CZP-BK2]` 25 sentencias al reactivar (medido antes del cambio); `[CF6-RC-S4]` (a)
+  en 1 tx / 4; `[CF6-EJP-PERF1..5]` (tabla en [PERF «CF6a»](PERF.md)). Los techos de Configuración (`[PF2-d]`,
+  `[AUS-U3-6]`) quedaron exactos: el historial de la multa suma 0.
+- **E2E de CF6a:** consultorio propio por spec (`createEjpTenant`, `createMhrcTenant`), sesión real de `staffLogin` con IP
+  propia, `afterAll` que borra. En la biblioteca, tocar la tarjeta abre la vista rápida: los E2E van al detalle con
+  `goto`. **Toda sesión que cambia copy corre la E2E de su área** (ZG-3: ZF2 cambió `hintAuthorLocked` y la E2E quedó
+  vieja; EJP-E2E-H2: W3 no corrió la de F1).
+- **404 dentro de un Suspense (EJP-E2E-H1):** una página bajo un `loading.tsx` que llama `notFound()` después de que el shell
+  salió cae en el error boundary (React #310). La salida es renderizar el 404 (`WorkspaceNotFound`); `[CF6-ZF2-1]` fija por
+  fuente que `/biblioteca/[slug]` no vuelva a llamar `notFound()`.
+- **Harness de HCR (ZG-5, abierto):** `watchLeaks` (`tests/e2e/support/hcr.ts`) lee los cuerpos con `r.text().catch(() =>
+  "")`: un cuerpo que Chromium no pudo leer cuenta como inspeccionado y limpio. Hasta que se arregle (CF6b o Bloque C), el
+  chequeo de bodies de C-HCR3 mira casi solo documentos; los de DOM y pantalla sí corren.
+
 ### Precheck de prod después del push del 16-nov (CF6a, Paso 0)
 
 Prod tiene **63 migraciones**: M25…M35 y M33b se aplicaron el 16-nov con el push único (`origin/main` = `f843f84`). El
@@ -963,8 +1014,14 @@ Paso 0 de CF6a (contratos C-P0-1..4 de `wip-20/cf6-design-a.md` §A.1) deja `scr
 - **`post.*`.** Los estructurales siguen igual. `post.M32.backfill` y `post.M33.f2Backfill` dan SKIP: comparan contra
   «lo que existía al aplicar» y con prod viva darían un FAIL falso. Sus funciones exportadas siguen probadas con ROLLBACK.
   El flag `--f2-deferred` se fue.
-- **CF6.** M36…M39 entran a `PENDING_MIGRATIONS` con sus propios gates. Los que tienen que dar 0 o PASS antes del push
-  están en el §36.5 del plan: `pre.M36.undoneOpen`, `pre.M38.depositDrift` y `pre.M38.md5`, más `pre.LEG.portalTerms`.
+- **CF6.** M36…M39 entran a `PENDING_MIGRATIONS` con sus propios gates. **Desde CF6a la lista tiene M36 y M37** y pasó a
+  `as const satisfies readonly { key; name; sha256 }[]` (GD-MIG-H4): `PendingKey` es `"M36" | "M37"` y `gate(id, key, …)` /
+  `migrationName(key)` se chequean en `tsc` (por eso `[CF6-P0-PRE1]` llama `migrationName("M99" as never)`). Si la lista
+  vuelve a quedar vacía, vuelve el tipo explícito. Los tests que listan pendientes las derivan de `PENDING_MIGRATIONS`
+  (`cf6-gd-mig`), así no caen con M38/M39. Los que tienen que dar 0 o PASS antes del push están en el §36.5 del plan:
+  `pre.M36.undoneOpen`, `pre.M38.depositDrift` y `pre.M38.md5`, más `pre.LEG.portalTerms`. `--post` local con M36 + M37:
+  152 PASS · 0 WARN · 0 FAIL · 3 SKIP. El `--pre` local necesita `pg_dump` 17 en el `PATH` (con el 14 por defecto da FAIL
+  en `pre.pgdump.version`, P0-PRE-H4).
 
 ### Build local (`next build`) — siempre con el env local explícito
 
@@ -1135,7 +1192,8 @@ por IP vive en la base (10/h) y con 127.0.0.1 dos corridas seguidas lo agotan si
 | `mb2-tap-audit` | (MB2) targets < 44 por ruta × ancho contra `mb2-tap-baseline.json`; `MB2_TAP_UPDATE=1` regraba |
 | `imp-importar` | (BC1, también `@390` y `@tablet`) punta a punta con el fixture sintético (subir → vista previa → «Aceptar sugerencias» → obras sociales → «Importar» → reporte CSV); NEEDS_REVIEW; retomar a mitad; deshacer con un turno («Se mantuvieron»); filtros y «Asignar a…»; planilla genérica con ejemplos; gate por rol; ficha con Sexo y otros contactos; turno a un «Import deshecho» rechazado. Consultorios propios (`tests/e2e/support/imp.ts`), borrados en `afterAll`; `impLogin` reintenta una vez a los 61 s por el tope del `/login` |
 | `rep-reportes` | (BC1) `/reportes` en General y Kine × Titular / Profesional / Secretaria (qué bloques y qué plata ve cada uno) + «Descargar Excel» |
-| `ej-ejercicios` | (F1, `@390` y `@tablet`) crear un propio con 3 fotos sintéticas (recorte 4:5 con el teclado, bandeja con dirty-guard, orden con «Después» y el asa, epígrafe, borrar) → compartir con peso y descanso, copiar y WhatsApp → `/e/<code>` anónimo (galería, headers `noindex`/`no-store`, OG 1200×630, 404 idéntico, impresión con todas las fotos y sin flechas, `?imprimir=1`, sin framer) → portal con galería; regenerar, desactivar y quitar apagan el link. Consultorio propio (`tests/e2e/support/ej.ts`), borrado al final |
+| `ej-ejercicios` | (F1, `@390` y `@tablet`) crear un propio con 3 fotos sintéticas (recorte 4:5 con el teclado, bandeja con dirty-guard, orden con «Después» y el asa, epígrafe, borrar) → compartir con peso y descanso, copiar y WhatsApp → `/e/<code>` anónimo (galería, headers `noindex`/`no-store`, OG 1200×630, 404 idéntico, impresión con todas las fotos y sin flechas, `?imprimir=1`, sin framer) → portal con galería; regenerar, desactivar y quitar apagan el link. Consultorio propio (`tests/e2e/support/ej.ts`), borrado al final. **(CF6a, `[CF6-EJP-E2E1..4]` + `[E2E1b]`)** «Solo yo» / «Todo el consultorio» con Titular, autora y colega (`tests/e2e/support/cf6.ts`): el colega no lo ve ni por URL (el detalle da el mismo 404 que un slug inventado), la Titular lo ve «Privado de A» sin «Editar», la plantilla de A con un privado se guarda y lo conserva, y la Titular abre el «Solo yo» de un autor archivado |
+| `cf6-mh-rc` | (CF6a, también `@390`) «Ver cambios» del historial de la multa (vigente arriba, sin controles, cierra con «Ocultar cambios») y la columna «Cargos» de Reportes por rol: Titular con «Cargos cobrados» y la aclaración, Secretaria solo conteos, Profesional solo lo suyo |
 | `hcr-registro` | (BC2, `chromium` y `@390`) consultorio propio con autora, colega, suplente con atajo, Titular que atiende, Titular sin agenda y quien se fue (`createHcrTenant`): compartir una ficha con «Compartida con…» y cortarla (a 390, desde la ficha rápida), «Compartir mi historia clínica con…» (lo cargado y lo que venga) y «Dejar de compartir», el Titular que atiende y el Titular sin agenda ven datos y nunca HC ajena, la suplente queda «Pendiente de confirmar» y el responsable lee «La cargó…» y confirma, custodia con 2FA y solo conteos; en cada «no la ve», ningún byte del centinela en pantalla, DOM ni respuestas |
 | `aus-staff` | (BC3, `chromium`) `[AUS-E2E1]` marca Ausente → «Cobrar» → «Reenviar link» → pago con el MP falso → Caja y Reportes (a); `[AUS-E2E4]` Secretaria: «No cobrar» / Esc, chip «Debe $X» en la fila, en la card a 768 y en /sala (Lista y Flujo), cobro con medio, sin «Perdonar»; `[AUS-E2E5]` perdonar, reactivar que perdona y reactivar rechazado con el cobro hecho |
 | `aus-portal` | (BC3, `@390`) `[AUS-E2E2]` «Cancelar igual» con seña y multa (hoja con la pérdida del server, resultado con «Ir a Pagos», cargo en Pagos y en el drawer); `[AUS-E2E3]` tarde sin penalidad → WhatsApp con el mensaje, un solo WhatsApp, también por el link de gestión |
@@ -1187,6 +1245,9 @@ Corren en CI **sin levantar DB ni server**, parseando el repo. Sesión `ci-pipel
   nuevos de BC3»).
 - **Guard de BC4** — en la unit: `arc-no-hard-delete` (C-ARC6: en la app nada se borra en duro; allowlist con motivo y
   cantidad) y `[ARC-INT3-1]` (sin zod por `ARCHIVE_COPY` en los chunks de la app) (ver «Patrones nuevos de BC4»).
+- **Guard de CF6a** — en la unit: `cf6-exercise-read-guard` (C-EJP12: toda lectura de `Exercise` con la visibilidad del
+  viewer o en la allowlist con motivo; caches con `viewerKey` y la tag `exercises`; `createdById` nunca en un `update`)
+  (ver «Patrones nuevos de CF6a»).
 - **Guards de la cara pública (VX)** — también en la unit: `public-surface-imports`, `public-claims`, `ui-ratchets`,
   `tokens-contract`, `bundle-groups`, `module-wall-page-cut` (ver «Patrones nuevos de VX»). El presupuesto de bundle
   corre después del build (`check-bundle-budget.mjs`).

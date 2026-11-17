@@ -694,7 +694,9 @@ export function ArchivedMemberItem({
             onClick={() => void restore()}
             disabled={save.busy}
             aria-busy={save.isBusy("restore") || undefined}
-            style={LINK_BTN}
+            // ZB-11 (CF6a): 44 px de alto (PWA en celular); el `LINK_BTN` solo medía ~22. Solo este botón: es la única
+            // acción de la fila.
+            style={{ ...LINK_BTN, minHeight: 44, display: "inline-flex", alignItems: "center" }}
           >
             {save.isBusy("restore") ? "Restaurando…" : "Restaurar"}
           </button>

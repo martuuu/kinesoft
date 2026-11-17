@@ -542,6 +542,43 @@ Lectura:
   `f.createBooking` (31 / 5 tx), el lote de 20 (182 / 22) ni la agenda (12).
 - Gate ZG: `compare.ts` con `PERF_OUT_DIR`, los estrictos tienen que seguir sin cambio.
 
+## CF6a · ejercicios por autor, plantillas y Configuración (17-nov-2026, EJP-PERF)
+
+`tests/perf/cf6-ejp.perf.test.ts` (`[CF6-EJP-PERF1..5]`, consultorio CLINICA efímero: Titular + Profesionales A y B, ~40
+propios) y el escenario `biblioteca.pro` de `tests/perf/loaders.perf.test.ts` (el segundo profesional del fixture de
+volumen, sin delegaciones). Todos los techos se midieron en `d0317bd`. Correr con un directorio de salida fuera del repo,
+así no se ensucian los JSON versionados:
+
+```bash
+PERF_OUT_DIR=<dir> npm run test:perf -- cf6-ejp
+PERF_OUT_DIR=<dir> npm run test:perf -- loaders && npx tsx tests/perf/compare.ts <dir>
+```
+
+| Qué | Medido | Regla |
+|---|---|---|
+| `biblioteca` (Titular, volumen) | 14 sentencias / 4 tx | = `pf.json` «biblioteca» (PF-M): CF6 no movió la referencia |
+| `biblioteca.pro` (Profesional, volumen) | 14 / 4 | = Titular (PERF1) |
+| Biblioteca CLINICA, Profesional, antes / después de sembrar «Solo yo» ajenos | 16 → 16 / 4 | Igual (PERF1) |
+| Biblioteca CLINICA, Titular con «Solo yo» ajenos | 17 / 4 | Profesional + 1 (`authorName`, C-EJP6) |
+| `getExercise`: Profesional, lo suyo o sin autor | 9 / 2 tx | — |
+| `getExercise`: Profesional, «Todo el consultorio» de un colega | 10 / 2 tx | +1 exacto (EJP-EX-D3, PERF2) |
+| Archivados `ownExercise` `all` (Titular): solo propios / con otro autor | 1 / 1 + 1 sobre `getActor`, 1 tx | Excepción de C-ARC1 (EJP-ARC-H1, PERF3) |
+| Archivados `ownExercise` `own` (Profesional) | 1 sobre `getActor`, 1 tx | PERF3 |
+| `createPlanTemplate` (3 ejercicios, uno «Solo yo») | 7 (6 en la tx) / 1 tx | Techo 7 (PERF4) |
+| `getTemplatePrefill`: autor / tercero con el privado de otro | 8 / 10, 1 tx | +2 exacto (EJP-TPL-H2) |
+| `createPlan` desde plantilla (2 sesiones) y `p.createPlan.20` | 36 (35 en la tx) / 1 tx | ≤ 60 en 1 tx (PERF4; sin cambio desde CZP-PLAN) |
+| `loadConfiguracionPage` Titular / Profesional, con 1 y con 12 versiones de la multa | 43 / 3 tx y 7 / 1 tx, iguales | 0 sentencias del historial (PERF5) |
+| `getAbsenceFeeRuleHistory` («Ver cambios»), consultorio y profesional | 1 tx · 1 sentencia sobre el gate | C-MH1 (PERF5) |
+
+- La biblioteca CLINICA cuesta 16 para un Profesional y la del fixture de volumen 14: son 2 lecturas de relaciones por id
+  (Tag / Condition) que Prisma omite cuando la relación viene vacía, no CF6 (EJP-PERF-2). Por eso la comparación contra
+  `pf.json` va en `loaders.perf`.
+- Reportes: `[CF6-RC-S4]` (a) sigue en 1 tx / 4 sentencias; `[REP-B1]` ≤ 5 tx y ≤ 4 por bloque. Configuración: `[PF2-d]`
+  Titular 3 tx · 45, ADMIN 1 · 22, Profesional 1 · 8, exactos en su techo de BC3.
+- Gate ZG de CF6a: 7 archivos de perf, 76 verdes; `compare.ts` sin regresiones fuera de umbral (91 escenarios, 61 nuevos);
+  `agendaPayloadBytes` 327.633 ≤ 400.000. Bundle: `/agenda` 179,9/180 (0,1 kB de margen: CF6b mide antes de sumar
+  cliente, ZG-7), `/biblioteca` 154,2 (+1,3 %), `/biblioteca/[slug]` 143, `/configuracion` 146,3.
+
 ## Qué confirman o refutan estos números (hallazgos de la auditoría del 23-sep)
 
 | Hallazgo | Veredicto con datos | Destino |

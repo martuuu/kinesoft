@@ -153,7 +153,8 @@ describe("[CF6-EJP-U3-1] la plantilla lista el privado ajeno con el chip «Priva
     expect(gone).toContain(TEMPLATE_COPY.exerciseUnavailable);
     expect(gone).not.toContain('data-private="true"');
     // El contador de «ya no están disponibles» cuenta SOLO el archivado, no el privado.
-    expect(html).toContain("1 ejercicio ya no está disponible");
+    // ZB-5 (CF6a): con uno solo, «se saca» (antes decía «se sacan»).
+    expect(html).toContain("1 ejercicio ya no está disponible: se saca al guardar.");
     expect(html).not.toContain("2 ejercicios ya no están disponibles");
     // La aclaración del privado: se conserva al guardar.
     expect(html).toContain(TEMPLATE_COPY.privateKept(1));
@@ -163,7 +164,9 @@ describe("[CF6-EJP-U3-1] la plantilla lista el privado ajeno con el chip «Priva
     const html = formHtml(templateDraftFromDetail(detail([ORPHAN])));
     expect(rowOf(html, "ex-o")).toContain("Privado de alguien que ya no está");
     expect(html).not.toContain("ya no está disponible");
-    expect(TEMPLATE_COPY.privateKept(2)).toBe("2 ejercicios son privados de un colega: no los ves, pero se conservan al guardar.");
+    // ZB-6 (CF6a): sin «de un colega» (falso con el autor que ya no está; el chip de cada fila dice de quién es).
+    expect(TEMPLATE_COPY.privateKept(1)).toBe("1 ejercicio es privado: no lo ves, pero se conserva al guardar.");
+    expect(TEMPLATE_COPY.privateKept(2)).toBe("2 ejercicios son privados: no los ves, pero se conservan al guardar.");
   });
 
   it("solo lectura: el chip se ve igual y no hay «Quitar»", () => {
@@ -242,11 +245,11 @@ describe("[CF6-EJP-U3-3] aplicar la plantilla al crear un plan: aviso de los pri
     expect(
       templatePrefillWarnings({ droppedExercises: 2, privateDropped: { count: 1, authors: ["Ana Gómez"] }, serviceDropped: true })
     ).toEqual([
-      "La plantilla tenía 2 ejercicios que ya no están disponibles",
+      "La plantilla tenía 2 ejercicios que ya no están disponibles: no se cargaron.",
       "La plantilla tenía 1 ejercicio privado de Ana Gómez: no se cargó.",
       "El servicio de la plantilla ya no está disponible: elegí otro.",
     ]);
-    expect(templatePrefillWarnings({ ...base, droppedExercises: 1 })).toEqual(["La plantilla tenía 1 ejercicio que ya no está disponible"]);
+    expect(templatePrefillWarnings({ ...base, droppedExercises: 1 })).toEqual(["La plantilla tenía 1 ejercicio que ya no está disponible: no se cargó."]);
   });
 
   it("el editor de planes toastea con este helper al aplicar la plantilla (no con un copy suelto)", () => {

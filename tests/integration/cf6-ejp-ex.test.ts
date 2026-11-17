@@ -39,6 +39,11 @@
  *                 verde desde F1 (rol) y EJP-K (visibilidad).
  *   [CF6-EJP-EX9] «Mis ejercicios» (`mineOnly`, D-CF6-A19): solo los creados por el actor (los dos valores de audiencia),
  *                 ni los del Titular ni los de un colega.
+ *   [CF6-ZF1-1]   (ZA-1 = W2-REV-4, cierre Z de CF6a) `diagnosis:catalog` con `useRealUnstableCache`: B llena su slot
+ *                 (`u:<B>`) con un TENANT de A sugerido por una condición; A lo pasa a «Solo yo» (o lo archiva) por la
+ *                 action → el slot de B se vacía y B deja de recibir slug, nombre y grupo muscular. Antes el catálogo no
+ *                 llevaba `cacheTags.exercises(tenantId)` y B lo seguía viendo hasta el TTL de 1 h: la clave separa
+ *                 viewers pero no vacía el slot que el otro ya llenó.
  *
  * W2 (EJP-EX, 17-nov): dados vuelta EX1, EX3, EX4, EX5, EX6, EX7 y EX9 (`it.fails` → `it`) con `lib/exercises.ts` de
  * C-EJP5 / C-EJP6; EX2 y EX8 eran guardas `it` desde W1. Ninguna aserción se bajó.
@@ -69,6 +74,7 @@ import {
   loadFilterFacets,
   updateOwnExercise,
 } from "@/lib/exercises";
+import { loadCatalog } from "@/lib/diagnosis";
 import {
   EXERCISE_EDIT_COPY,
   type ExerciseFilters,
@@ -121,6 +127,7 @@ describe.skipIf(!RUN)("CF6-EJP-EX · ejercicios propios con autor y audiencia", 
   let sec: string; // Secretaria
   let nameA = "";
   const tagSlugs: string[] = [];
+  const zf1Conditions: string[] = []; // [CF6-ZF1-1]: los links condición → ejercicio no caen con el tenant.
   const s = uniqueSuffix().replace(/[^a-z0-9]/gi, "").toLowerCase();
 
   /** Un propio por el owner con autor y audiencia explícitos (M37 ya está aplicada). */
@@ -169,6 +176,9 @@ describe.skipIf(!RUN)("CF6-EJP-EX · ejercicios propios con autor y audiencia", 
     storageFake.uninstallFetch();
     storageFake.reset();
     if (!db) return;
+    if (zf1Conditions.length) {
+      await db.conditionExerciseLink.deleteMany({ where: { conditionId: { in: zf1Conditions } } }).catch(() => {});
+    }
     await K?.cleanup();
     if (tagSlugs.length) {
       await db.exerciseTag.deleteMany({ where: { tag: { slug: { in: tagSlugs } } } });
@@ -401,6 +411,47 @@ describe.skipIf(!RUN)("CF6-EJP-EX · ejercicios propios con autor y audiencia", 
     const facetKeys = keyParts.filter((k) => k[0] === "exercise-facets").map((k) => k.join("|"));
     expect(facetKeys.some((k) => k.includes("all"))).toBe(true);
     expect(facetKeys.some((k) => k.includes(`u:${B.userId}`))).toBe(true);
+  });
+
+  // ── [CF6-ZF1-1] diagnosis:catalog se vacía cuando el autor cierra o archiva (ZA-1) ──────────────────────────────
+
+  it("[CF6-ZF1-1] diagnosis:catalog: cerrar o archivar un propio vacía el slot que B ya llenó (cache real)", async () => {
+    const mark = `zf1cat${s}`;
+    const pub = await db.exercise.create({
+      data: {
+        slug: `cf6zf1-${uniqueSuffix()}`, name: `${mark} cerrar`, muscleGroups: `${mark}mg`,
+        tenantId: K.tenantId, createdById: A.userId, audience: "TENANT",
+      },
+    });
+    const arc = await own({ by: A.userId, name: `${mark} archivar` });
+    const cond = await db.condition.create({ data: { slug: `cf6zf1-cond-${uniqueSuffix()}`, name: `ZF1 ${s}`, tenantId: K.tenantId } });
+    zf1Conditions.push(cond.id);
+    await db.conditionExerciseLink.createMany({
+      data: [pub.id, arc.id].map((exerciseId) => ({ conditionId: cond.id, exerciseId, relation: "DIRECT" as const })),
+    });
+
+    const { keyParts } = useRealUnstableCache();
+    asUser(B.userId);
+    const before = JSON.stringify(await loadCatalog());
+    // Control: los dos son «Todo el consultorio», B los recibe y llena SU slot.
+    expect(before).toContain(`${mark} cerrar`);
+    expect(before).toContain(`${mark}mg`);
+    expect(before).toContain(`${mark} archivar`);
+    expect(keyParts.some((k) => k[0] === "diagnosis:catalog" && k.includes(`u:${B.userId}`))).toBe(true);
+
+    asUser(A.userId);
+    const cur = await snapshot(pub.id);
+    expect(await update({ id: pub.id, expectedUpdatedAt: cur.updatedAt.toISOString(), audience: "AUTHOR" })).toMatchObject({ ok: true });
+    expect(await archiveOwnExercise({ id: arc.id })).toEqual({ ok: true, data: { id: arc.id } });
+
+    asUser(B.userId);
+    const after = JSON.stringify(await loadCatalog());
+    expect(after).not.toContain(mark);
+    // Control: el autor sigue viendo su «Solo yo» por el catálogo (el archivado, no).
+    asUser(A.userId);
+    const mine = JSON.stringify(await loadCatalog());
+    expect(mine).toContain(`${mark} cerrar`);
+    expect(mine).not.toContain(`${mark} archivar`);
   });
 
   // ── [CF6-EJP-EX8] [DEC-MIN] la Secretaria (guarda) ─────────────────────────────────────────────────────────────

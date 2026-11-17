@@ -315,9 +315,19 @@ describe.skipIf(!RUN)("[PL-3b] equipo: Titular, «¿Atiende?», permisos delegad
       const mx = await membershipOf(T, x.userId);
       const my = await membershipOf(T, y.userId);
       await withStepUp(T.userId);
-      const results = await Promise.all([transferOwnership(mx.id), transferOwnership(my.id)]);
+      // ZG-2 de CF6a: con la máquina cargada (suite de 38 min) las dos llamadas dejan de solaparse y la perdedora
+      // arranca después del COMMIT de la ganadora: cae en `requireAccountOwner` (ya no es Titular) con ForbiddenError,
+      // antes de la tx. Es el mismo desenlace (una sola gana) por la otra puerta; las dos se aceptan.
+      const settled = await Promise.allSettled([transferOwnership(mx.id), transferOwnership(my.id)]);
+      const results = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
+      const rejected = settled.flatMap((s) => (s.status === "rejected" ? [s.reason] : []));
       expect(results.filter((r) => r.ok)).toHaveLength(1);
-      expect(results.find((r) => !r.ok)).toEqual({ ok: false, error: "El rol cambió mientras tanto. Recargá y probá de nuevo." });
+      if (rejected.length > 0) {
+        expect(rejected).toHaveLength(1);
+        expect(rejected[0]).toBeInstanceOf(ForbiddenError);
+      } else {
+        expect(results.find((r) => !r.ok)).toEqual({ ok: false, error: "El rol cambió mientras tanto. Recargá y probá de nuevo." });
+      }
       const owners = await db.membership.findMany({ where: { tenantId: T.tenantId, role: "OWNER" }, select: { userId: true } });
       expect(owners).toHaveLength(1);
       expect([x.userId, y.userId]).toContain(owners[0].userId);

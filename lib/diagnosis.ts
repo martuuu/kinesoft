@@ -140,10 +140,14 @@ export async function loadCatalog(): Promise<CatalogDTO> {
     // del autor). Sin `gate.viewerKey` el slot del Titular (ve todo) le servía a un Profesional los privados ajenos.
     ["diagnosis:catalog", actor.tenantId, gate.catalogScope, gate.viewerKey],
     {
-      // 1h TTL — the catalog (anatomy, conditions, tags) changes only
-      // when seed/migration runs. Invalidated when a tenant adds a
-      // custom exercise (via revalidateTag on `catalog`).
-      tags: [cacheTags.catalog(), cacheTags.anatomy()],
+      // 1h TTL — anatomy, conditions and tags change only when seed/migration runs (or an admin edits the global catalog
+      // through `catalog`). The suggested exercises are the tenant's own too, filtered by viewer (`assignableExerciseWhere`).
+      // ZF1 de CF6a (ZA-1 = W2-REV-4): el comentario anterior decía que el alta de un propio vaciaba esto por `catalog`, y
+      // era falso: las escrituras de un propio (alta, edición/audiencia, archivar, restaurar, imágenes) revalidan
+      // `exercises(tenantId)`, no `catalog`. Sin este tag, cuando el autor pasaba un propio a «Solo yo» o lo archivaba,
+      // el slot `u:<B>` que B ya había llenado le seguía sirviendo slug, nombre y grupo muscular hasta el TTL (la clave
+      // separa viewers, no vacía el slot ajeno). Lo fijan `[CF6-ZF1-1]` (integración) y `[CF6-ZF1-2]` (guard).
+      tags: [cacheTags.catalog(), cacheTags.anatomy(), cacheTags.exercises(actor.tenantId)],
       revalidate: ttl.long,
     }
   );

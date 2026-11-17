@@ -600,6 +600,10 @@ a.personName:hover {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* ZB-9 (d): la celda «Cargos» de «Turnos por profesional» («2 generados · 1 cobrado») puede partir línea. */
+.numWrap {
+  white-space: normal;
+}
 .num[data-zero] {
   color: var(--navy-400);
 }
@@ -743,6 +747,11 @@ a.personName:hover {
     font-weight: 600;
     color: var(--navy-500);
     text-align: left;
+  }
+  /* ZB-10 (RC-U-H1): a 390 px una fila sin cargos mostraba el rótulo «Cargos» solo, como un dato que falta. En
+   * escritorio la celda sigue vacía (RC-U-D2). */
+  .stackable td.numWrap:empty {
+    display: none;
   }
   .stackable tr.totalsRow {
     background: rgba(15, 30, 51, 0.04);

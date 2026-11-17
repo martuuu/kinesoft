@@ -190,10 +190,21 @@
   opacity: 0.7;
 }
 
-/* W3-REV-1: «Solo yo» bloqueado para un no autor (solo puede abrirlo). Sigue marcado hasta que elija abrir. */
+/* W3-REV-1: «Solo yo» bloqueado para un no autor (solo puede abrirlo). Sigue marcado hasta que elija abrir.
+ * ZB-1 (CF6a): se atenúan el radio y el label, NO la opción entera: con `opacity` en toda la opción, el hint
+ * (`hintAuthorLocked`, que explica por qué está bloqueada) quedaba en ~3,7:1 a 12,5 px (no llega a AA). Y sin el
+ * borde del `:hover`, que invitaba a elegir algo que no se puede elegir. */
 .audienceOption[data-locked] {
   cursor: default;
-  opacity: 0.7;
+}
+
+.audienceOption[data-locked] input,
+.audienceOption[data-locked] .audienceLabel {
+  opacity: 0.6;
+}
+
+.audienceOption[data-locked]:hover {
+  border-color: var(--navy-200);
 }
 
 .audienceText {

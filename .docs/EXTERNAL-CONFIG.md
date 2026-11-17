@@ -35,8 +35,9 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >    - Con `MP_CONNECT_MODE=off` el cargo existe igual y se cobra a mano en Recepción.
 > 5. **PP** (§0.20): antes de prender el código del portal (`PORTAL_AUTH_MODE=otp`), «Email OTP Length» = 8 y el rate
 >    limit de «token verifications» en Supabase, Google y Meta, y `diagnose-auth` S13-S19 en verde (Node 22 ya está).
-> 6. **CF6** (plan §36, por ejecutar: tres tandas y un solo push con M36 → M39): no pide nada nuevo obligatorio en
->    consolas antes de su push. Durante CF6c, los datos de `LEGAL_ENTITY` (razón social o nombre, CUIT, domicilio legal,
+> 6. **CF6** (plan §36: tres tandas y un solo push con M36 → M39; CF6a hecha el 17-nov, siguen CF6b y CF6c): no pide
+>    nada nuevo obligatorio en consolas antes de su push. Para el backup de la ventana, `pg_dump` 17 en el `PATH`
+>    (P0-PRE-H4); opcional, ampliar el bucket `exercise-media` (§0.21, P0-DOC2-H1). Durante CF6c, los datos de `LEGAL_ENTITY` (razón social o nombre, CUIT, domicilio legal,
 >    jurisdicción, inscripción en la AAIP si existe, retención de backups) y mandarle al abogado
 >    `.docs/LEGALES-ABOGADO.md` con las preguntas A1-A13. Subir `LEGAL_VERSION` y prender el borrado de fichas va
 >    después, con el OK del abogado, en dos pushes chicos aparte.

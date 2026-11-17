@@ -230,8 +230,10 @@ describe("[CF6-MH-U] «Ver cambios» del cargo por ausencia", () => {
     expect(text(li[0][2])).toContain(UI.scopeOwn);
     expect(text(li[1][2])).toContain(UI.scopeClinic);
 
-    // Duración cero (MH-S-H4): atenuada y dicha.
-    expect(li[3][0]).toContain("opacity:0.6");
+    // Duración cero (MH-S-H4): marcada y dicha. ZB-9 (c): con borde punteado y SIN `opacity` (dejaba el texto en ~3:1).
+    expect(li[3][0]).toContain("border:1px dashed var(--line)");
+    expect(li[3][0]).not.toContain("opacity");
+    expect(li[0][0]).not.toContain("dashed");
     expect(text(li[3][2])).toContain(UI.zeroDuration);
     expect(text(html)).toContain("Se muestran los últimos 30 cambios");
 

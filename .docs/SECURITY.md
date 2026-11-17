@@ -1554,8 +1554,8 @@ del paciente. Se **archivan** (`archivedAt` / `archivedByUserId`) y se restauran
 - **Guard estático C-ARC6** (`tests/unit/arc-no-hard-delete.test.ts`): cero `.delete` / `.deleteMany` sobre los modelos
   archivables en `lib/`, `app/` y `components/` (también anidados), allowlist exacta con motivo y cantidad, `DELETE FROM`
   crudo solo para `PortalOtpChallenge`, `storageRemove` del bucket `patient-files` solo en el rollback del alta y en
-  `discardObject`. Sin trigger de DELETE en la base todavía (D-ARC-20): el de `PatientFile` va en la migración siguiente
-  al deploy (§H-2). Un rollback de código a antes de BC4 vuelve a borrar en duro.
+  `discardObject`. En BC4 no hubo trigger de DELETE en la base (D-ARC-20); el de `PatientFile` llegó con **M36** (CF6a,
+  §33). Un rollback de código a antes de BC4 vuelve a borrar en duro (salvo `PatientFile`, una vez aplicada M36).
 - **Archivado = apagado (C-ARC4).** Las 7 CHECK de M34 garantizan turno ⇒ CANCELLED, obra social ⇒ inactiva, miembro y
   cuenta ⇒ deshabilitados: un archivado no da acceso ni aparece en la agenda, el turnero ni el portal. Toda escritura
   sobre un archivado se rechaza (también la 4B, ZA-2). Un archivo archivado **no se firma ni se descarga**
@@ -1623,3 +1623,47 @@ Decisiones de Martin del 15-nov; hallazgos en [AUDIT «Ronda CZ»](AUDIT.md#rond
   `patientId` (canal service) y exponen 4 claves, sin regla, profesional ni ids; el invitado del link de gestión ve solo
   el cargo de su turno (`[CZ-ZA1]`, `[CZ-ZA2]`).
 
+
+## 33. Ejercicios por profesional, guardas de M36 y «Restaurar miembro» (CF6a, 17-nov-2026; en `develop`, sin push)
+
+> M36 y M37 solo en el Docker local: salen con el push único de CF6 al final de CF6c.
+
+Diseño en [ARCHITECTURE «CF6a»](ARCHITECTURE.md) (ADR-053 y enmiendas de ADR-048/049/050); hallazgos en
+[AUDIT «Ronda CF6a»](AUDIT.md#ronda-cf6a).
+
+- **Privacidad de los ejercicios propios (ADR-053).** Un «Solo yo» (`Exercise.audience = 'AUTHOR'`, M37) lo ven el autor,
+  el Titular principal y el Co-titular; nadie más lo recibe por la biblioteca, el detalle, ⌘K, facetas, favoritos,
+  plantillas, el catálogo del diagnóstico ni Archivados. La base no conoce al usuario (las policies de `Exercise` siguen
+  por consultorio y prod conecta con BYPASSRLS): la barrera es la app, en un solo punto (`gate.visibility` /
+  `assignableExerciseWhere`, default cerrado `NO_VIEWER`), custodiada por el guard estático
+  `tests/unit/cf6-exercise-read-guard.test.ts` (C-EJP12). ZA lo verificó con un centinela en nombre, descripción,
+  instrucciones, cues, grupo muscular, slug y `storageKey` de una foto: no llega a otro Profesional por ninguna lectura.
+  - **Cache:** toda `unstable_cache` que depende del viewer lleva `gate.viewerKey` en la clave y la tag
+    `cacheTags.exercises(tenantId)` (ZA-1 de CF6a: `diagnosis:catalog` seguía sirviendo hasta 1 h a un colega el
+    ejercicio que el autor cerró; cerrado en ZF1, `[CF6-ZF1-1/2]`).
+  - **Sin oráculo:** quien no ve un ejercicio recibe la misma respuesta que con un id inexistente (editar, archivar,
+    restaurar, fotos y el detalle, que renderiza el mismo 404). Agregarlo a una sesión, sustituirlo o compartirlo da el copy
+    genérico; solo «Volver a compartir» nombra al autor, porque quien lo hace ya ve el ejercicio por el compartido. Queda un
+    oráculo débil aceptado: el sufijo `-1` del slug confirma que ese slug existe en algún lado, sin contenido ni autor
+    (ZA-3).
+  - **Lo ya usado se sigue viendo por relación** (sesión, compartidos, portal, `/e/<code>`): cerrar un ejercicio no lo saca
+    de donde ya está (C-EJP10).
+  - **Soporte de Plataforma no ve privados** (`NO_VIEWER`); el **export completo** del Titular (con step-up, §32) trae los
+    «Solo yo» de todos con `audience` y `createdById` (D-CF6-A21).
+  - **Autoría:** `createdById` nunca se actualiza (guard G5); el autor del alta es `actor.userId` después del gate de rol.
+    Editar, archivar, restaurar y fotos son del autor; el Titular y el Co-titular solo cuando el autor ya no administra, y
+    pueden **abrir** un «Solo yo» huérfano pero no cerrarlo.
+  - **Rollback de código con M37 aplicada:** los «Solo yo» vuelven a verse en todo el consultorio (aceptado; RUNBOOK
+    «M37 en prod»).
+- **M36: borrado duro y reapertura, también en la base.** `PatientFile_no_hard_delete` rechaza un `DELETE` directo de un
+  adjunto (P0001) también al owner y con BYPASSRLS; la cascada desde `Patient` pasa. `Booking_reject_import_undone_reopen`
+  rechaza reabrir un turno CANCELLED / NO_SHOW de un «Import deshecho» (P0001 `import-undone`, mismo mapeo que M33b). La
+  app relee antes de escribir al reactivar y rechaza un plan nuevo para cualquier paciente archivado (C-CZP1..4).
+- **«Restaurar miembro» desde Plataforma (C-RM1..5).** `requirePlatformAdmin("team.manage")`, zod `.strict()`, CAS por
+  `expectedArchivedAt`, `tenantId` a mano. No restaura una cuenta deshabilitada o archivada en Plataforma ni sin cupo de
+  su tipo; vuelve sin delegaciones ni «Co-titular» (no hay escalada por restaurar). Audit en Plataforma y en el
+  consultorio, en la misma tx, con ids (sin emails ni nombres). Un 23514 / P2002 sale como copy, no 500.
+- **Historial de la multa (C-MH2).** Exige `tenant.sensitive` (o ser el profesional del alcance); sin él, los nombres de
+  las versiones del consultorio salen anulados en el SQL. Sin PHI; `tenantId` a mano en los dos brazos.
+- **Reportes (C-RC3).** Los cargos por profesional siguen el alcance de Reportes: el Profesional ve solo lo suyo, la
+  Secretaria conteos sin montos (nunca el bloque de plata); `Practitioner` y `MpAccount` atados al tenant en el SQL.

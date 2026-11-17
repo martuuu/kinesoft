@@ -36,7 +36,7 @@
  * La lógica es pura y exportada (testeada en `tests/unit/render/templates.test.tsx`);
  * el componente solo cablea con las actions de `lib/plan-templates.ts`.
  */
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useOptionalConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
@@ -97,10 +97,14 @@ export const TEMPLATE_COPY = {
   exerciseUnavailable: "No disponible: se saca al guardar",
   /** CF6a C-EJP8: chip del «Solo yo» de un colega (`privateOf` = nombre del autor o «alguien que ya no está»). */
   privateOf: (author: string) => `Privado de ${author}`,
+  /**
+   * ZB-6 (CF6a): sin «de un colega»: con varios autores era singular, y con el autor que ya no está era falso. De quién
+   * es cada uno ya lo dice el chip `privateOf` de su fila.
+   */
   privateKept: (n: number) =>
     n === 1
-      ? "1 ejercicio es privado de un colega: no lo ves, pero se conserva al guardar."
-      : `${n} ejercicios son privados de un colega: no los ves, pero se conservan al guardar.`,
+      ? "1 ejercicio es privado: no lo ves, pero se conserva al guardar."
+      : `${n} ejercicios son privados: no los ves, pero se conservan al guardar.`,
   readOnly: "Solo quien creó la plantilla o un administrador puede cambiarla.",
   created: "Plantilla creada",
   saved: "Plantilla guardada",
@@ -381,9 +385,14 @@ export function TemplateForm({ draft, onChange, services, errors, disabled, onPr
   const set = (patch: Partial<TemplateDraft>) => onChange({ ...draft, ...patch });
   // Opcional: el form también se monta suelto en render tests; en la app siempre hay `ConfirmProvider`.
   const confirm = useOptionalConfirm();
+  // W3-REV-6 (CF6a ZF2): `remove` espera el `confirm` y recién después saca la fila; con el `draft` del cierre, un cambio
+  // que entrara mientras el diálogo está abierto se perdería. Hoy el diálogo es modal (nada más cambia el borrador), pero
+  // se saca de la versión ACTUAL vía ref para que no dependa de eso.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const remove = async (x: TemplateExerciseDraft) => {
     if (exerciseRemovalNeedsConfirm(x) && confirm && !(await confirm(privateExerciseRemoveConfirm(x.privateOf ?? "")))) return;
-    onChange(templateWithoutExercise(draft, x.id));
+    onChange(templateWithoutExercise(draftRef.current, x.id));
   };
   const { options: serviceOptions, untagged } = servicesForDiscipline(services, draft.discipline);
   const service = services.find((s) => s.id === draft.serviceId) ?? null;
@@ -527,7 +536,12 @@ export function TemplateForm({ draft, onChange, services, errors, disabled, onPr
                   >
                     {x.name}
                   </span>
-                  {chip && <Tag tone="soft">{chip}</Tag>}
+                  {/* ZB-7: `outline` como en la biblioteca: el relleno `soft` sobre el blanco del Drawer no se veía. */}
+                  {chip && (
+                    <Tag tone="soft" variant="outline">
+                      {chip}
+                    </Tag>
+                  )}
                   {dropsOnSave(x) && <Tag tone="soft">{TEMPLATE_COPY.exerciseUnavailable}</Tag>}
                   {!disabled && (
                     <button
@@ -547,7 +561,10 @@ export function TemplateForm({ draft, onChange, services, errors, disabled, onPr
         )}
         {unavailable > 0 && (
           <p style={hintText}>
-            {unavailable === 1 ? "1 ejercicio ya no está disponible" : `${unavailable} ejercicios ya no están disponibles`}: se sacan al guardar.
+            {/* ZB-5: con uno solo decía «se sacan». */}
+            {unavailable === 1
+              ? "1 ejercicio ya no está disponible: se saca al guardar."
+              : `${unavailable} ejercicios ya no están disponibles: se sacan al guardar.`}
           </p>
         )}
         {privates > 0 && <p style={hintText}>{TEMPLATE_COPY.privateKept(privates)}</p>}

@@ -289,17 +289,21 @@ export async function saveAfterAudienceConfirm<T>(
 /** C-EJP13: la leyenda y el hint de cada radio de «¿Quién lo ve?» (los labels son `EXERCISE_AUDIENCE_LABEL`). */
 export const AUDIENCE_FIELD_COPY = {
   legend: "¿Quién lo ve?",
+  /**
+   * ZB-2 (CF6a; W3-REV-2 + EJP-U1-D1): el de «Solo yo» antes decía «Visible solo para vos (y para el Titular…)», que se
+   * leía raro cuando lo lee el Titular, y «Nadie más lo puede sumar», que era falso (Titular y Co-titular lo cargan).
+   */
   hint: {
-    TENANT: "Visible en la biblioteca de todo el equipo, para sumarlo a sus planes.",
-    AUTHOR: "Visible solo para vos (y para el Titular y el Co-titular). Nadie más lo puede sumar.",
+    TENANT: "Lo ve todo el equipo en la biblioteca y lo puede sumar a sus planes.",
+    AUTHOR: "El resto del equipo no lo ve en la biblioteca ni lo puede sumar a sus planes. El Titular y el Co-titular lo ven igual.",
   },
   /**
    * W3-REV-1 (`openOnly`): el hint de «Solo yo», deshabilitado, para el Titular/Co-titular que administra lo de alguien
    * que se fue. Mismo «ya no está en el consultorio» que `EXERCISE_AUDIENCE_COPY.clinicOwned`; dice que abrir no tiene
-   * vuelta para él (el server rechaza el cierre de un no autor).
+   * vuelta para él (el server rechaza el cierre de un no autor). ZB-3: sin «cerrarlo», que era jerga.
    */
   hintAuthorLocked:
-    "Lo eligió quien lo creó, que ya no está en el consultorio. Podés pasarlo a «Todo el consultorio», pero no volver a cerrarlo.",
+    "Lo eligió quien lo creó, que ya no está en el consultorio. Podés pasarlo a «Todo el consultorio»; después no vas a poder volver a «Solo yo».",
 } as const satisfies { legend: string; hint: Record<ExerciseAudience, string>; hintAuthorLocked: string };
 
 /** El orden de los radios: primero el default del alta (D-CF6-A17). */

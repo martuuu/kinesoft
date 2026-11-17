@@ -134,7 +134,10 @@ export function templatePrefillWarnings(
   const n = t.droppedExercises;
   if (n > 0) {
     out.push(
-      n === 1 ? "La plantilla tenía 1 ejercicio que ya no está disponible" : `La plantilla tenía ${n} ejercicios que ya no están disponibles`
+      // ZB-13 (CF6a): con «no se cargó/cargaron» como el aviso de los privados de abajo; antes no decía qué pasó.
+      n === 1
+        ? "La plantilla tenía 1 ejercicio que ya no está disponible: no se cargó."
+        : `La plantilla tenía ${n} ejercicios que ya no están disponibles: no se cargaron.`
     );
   }
   const p = t.privateDropped.count;

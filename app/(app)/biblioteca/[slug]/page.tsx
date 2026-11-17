@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import type { ExerciseMediaType } from "@prisma/client";
 import { getExercise, listAllTags } from "@/lib/exercises";
 import { signExerciseMedia, youtubeId } from "@/lib/exercise-media-internal";
@@ -15,6 +14,7 @@ import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { Markdown } from "@/components/ui/markdown";
 import { PageHeader } from "@/components/ui/page-header";
+import { WorkspaceNotFound } from "@/components/layout/workspace-not-found";
 import { moduleWall } from "@/lib/module-wall";
 import { clinicalSurfaceAllowed } from "@/lib/clinical-wall";
 
@@ -50,7 +50,21 @@ export default async function Page({
   // CF (decisión 7 de Martin): sin `clinical.read` el layout redirige; la página corta igual (layout y página corren en paralelo).
   if (!(await clinicalSurfaceAllowed())) return null;
   const ex = await getExercise(params.slug);
-  if (!ex) notFound();
+  // CF6a ZF2 (EJP-E2E-H1): el 404 se RENDERIZA acá; no se tira `notFound()`. Con `notFound()` el inexistente y el
+  // «Solo yo» de un colega caían en «Algo salió mal» (React #310 en el `useMemo` del Router de Next) en vez de «No
+  // encontramos lo que buscás». Causa (trace de la corrida 3 de EJP-E2E): `biblioteca/loading.tsx` es un Suspense
+  // entre el shell y esta página; el shell sale primero (200, con el esqueleto) y el `NEXT_NOT_FOUND` llega después en
+  // el stream (`$RX` marca el boundary `$!`). En el navegador, React re-renderiza ese boundary del lado del cliente, el
+  // error sube hasta el `NotFoundBoundary` de `(app)` (FUERA del Suspense) y esa transición cae justo mientras el Router
+  // está suspendido por la server action que el shell dispara al montar (el mismo POST `Next-Action` sale en
+  // /dashboard y en /biblioteca sin romper nada): el replay del Router tira #310 (esto último es inferido del trace, no
+  // depurado dentro de Next). `/pacientes/[id]` no lo mostró en la sonda; lo probable es que su 404 llegue más tarde
+  // (más lecturas antes de decidir) y no coincida con la action. Es el mismo cuadro que el `redirect` dentro del stream de
+  // `/diagnostico` (AUDIT «mb2c diagnostico-310»). Renderizando el 404 como contenido, el Suspense resuelve normal, sin
+  // ningún error del lado del cliente. El status ya era 200 (el shell sale antes), así que no se pierde el 404 HTTP.
+  // `WorkspaceNotFound` es el mismo componente de `app/(app)/not-found.tsx`: idéntico para el inexistente y para el
+  // privado ajeno (sin oráculo, C-EJP2).
+  if (!ex) return <WorkspaceNotFound />;
   // F1 EJ-UE: las sugerencias de etiquetas solo hacen falta para el editor (C-EJ3: `canEdit`).
   const tagSuggestions = ex.canEdit ? await listAllTags() : [];
 
@@ -174,8 +188,9 @@ export default async function Page({
             style={{
               margin: "12px 0 0",
               padding: "10px 12px",
-              borderRadius: 12,
-              background: "rgba(246,249,253,0.7)",
+              // ZB-9 (a): tokens (`--bg-panel` es el mismo #f6f9fd del rgba de antes, y sigue a la paleta del consultorio).
+              borderRadius: "var(--r-sm)",
+              background: "var(--bg-panel)",
               border: "1px solid var(--navy-100)",
               fontSize: 13,
               lineHeight: 1.5,

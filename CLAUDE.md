@@ -345,6 +345,14 @@
       Paso 0: «P0-<X>-Hn» (`wip-20/cf6a-hallazgos.md`), no los H1-H6.
     - **IDs de test.** `[CF6-<SESIÓN><n>]` (ej. `[CF6-RM-S9]`, `[CF6-MH-S1]`); los de migración, `[CF6-GD-MIG*]` (M36),
       `[CF6-EJP-MIG*]` (M37), `[CF6-MIG38-*]` y `[CF6-MIG39-*]`.
+    - **Cierre de CF6a (17-nov; AUDIT «Ronda CF6a»).** Hallazgos «<SESIÓN>-Hn» / «-Dn» (GD-MIG-H1, EJP-K-D1, EJP-TPL-D2,
+      MH-U-D1…), «W0a-REV-n», «W0b-REV-n», «W1-REV-n»..«W3-REV-n», «INT-W1-Hn»..«INT-W3-Dn», «EJP-PERF-n», «EJP-E2E-Hn»,
+      «ZA-1..4», «ZB-1..17» y «ZG-1..7» **de CF6a**: no son los de BC1-BC4, F1, PP ni CZ (el «ZA-1 de CZ» es el que CF6a
+      cerró con M36). IDs de test del cierre: `[CF6-INT3-*]` (integrador de W3), `[CF6-ZF1-*]` / `[CF6-ZF2-*]` (fixers),
+      `[CF6-EJP-E2E*]` y `[CF6-MHRC-E2E*]` (E2E), `[CF6-EJP-PERF*]` (perf), `[CF6-P0-PRE*]` (Paso 0). Vocabulario:
+      `viewer` / `viewerKey` (`"all"` | `"u:<id>"` | `"anon"`) = quién mira los ejercicios; «abrir» = «Solo yo» → «Todo el
+      consultorio» y «cerrar» = al revés (`openOnly`: el Titular abre un huérfano, no lo cierra); «Mis ejercicios» =
+      `?mine=1` y «Del consultorio» = `?priv=1`.
     - **Migraciones y ADR.** «M36» = `cf6_guardas`, «M37» = `cf6_ejercicios_autor`, «M38» = `cf6_plan_sena_multa`,
       «M39» = `cf6_supresion`; M29 sigue reservada. ADR-052 = seña y multa del plan, ADR-053 = ejercicios por
       profesional, ADR-054 = supresión a pedido.

@@ -140,8 +140,9 @@ export function AbsenceFeeHistoryList({ view }: { view: AbsenceFeeRuleHistoryVie
               minWidth: 0,
               padding: "10px 12px",
               borderRadius: "var(--r-sm)",
-              border: r.ruling ? "1px solid var(--lime-400)" : "1px solid rgba(15,30,51,0.08)",
-              opacity: r.zeroDuration ? 0.6 : undefined,
+              // ZB-9 (b, c): `--line` en vez del rgba suelto; la versión que no llegó a aplicarse va con borde punteado y
+              // no con `opacity: 0.6`, que dejaba su texto en ~3:1.
+              border: `1px ${r.zeroDuration ? "dashed" : "solid"} ${r.ruling ? "var(--lime-400)" : "var(--line)"}`,
             }}
           >
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, minWidth: 0 }}>

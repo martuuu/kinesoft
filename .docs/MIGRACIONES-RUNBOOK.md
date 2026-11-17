@@ -16,12 +16,12 @@
 > prod» son la referencia técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push
 > de T3..PV (archivada).
 
-- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 65. Pendientes en prod: 2 (M36 y M37, escritas en CF6a W0a y W0b).**
+- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 65. Pendientes en prod: 2 (M36 y M37, de CF6a, cerrada el 17-nov; gate ZG: `migrate status` al día y `--post` local 152 PASS).** No se aplican sueltas: salen en la ventana del push único de CF6, al final de CF6c, con M38 y M39.
   `origin/main` = `f843f84`. El push único del 16-nov (01:30-02:00): `--pre` 103 PASS, backup 1,7 MB, `db:prod:deploy`
   M25 → M33b sin errores, `--post` 147 PASS / 1 SKIP.
 - **Lo que sigue: CF6** (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36, resumen en el §36 del plan
   maestro). Tres tandas **CF6a → CF6b → CF6c**, con commit local por ola en `develop` (desde `main` = `f843f84`; el agente no crea ramas),
-  **cuatro migraciones nuevas M36 → M39, todas aditivas; M36 y M37 escritas en CF6a W0a y W0b (ver «M36 en prod» y «M37 en prod»), M38 y M39 por escribir**, y **un solo push al final** (decisión 9
+  **cuatro migraciones nuevas M36 → M39, todas aditivas; M36 y M37 escritas y verificadas en CF6a (✅ 17-nov; ver «M36 en prod» y «M37 en prod»), M38 en CF6b y M39 en CF6c**, y **un solo push al final** (decisión 9
   de Martin, 17-nov). El ítem 7 de CF6 (inventario de configuraciones) queda para una sesión aparte, al cerrar CF6. M29
   sigue reservada (reintegro parcial del plan). Orden por timestamp:
 
@@ -2479,6 +2479,9 @@ el `.env.prod.local`, §2.4) → reintentar `npm run db:prod:deploy` (aplica SOL
 **M36 en prod (GD-MIG, tanda CF6a · ola W0a, 18-nov; `wip-20/cf6-design-a.md` §A.2, D-ARC-20 de BC4 y ZA-1 de CZ).**
 
 ⚠️ **Una migración nueva** (`20261118120000_cf6_guardas` = M36, sola en su ola W0a; en `develop`, **pendiente en prod**).
+**Estado (cierre de CF6a, 17-nov):** aplicada solo en el Docker local; re-verificada en el gate ZG (`migrate status` al día,
+65; `--post` local 152 PASS · 0 FAIL). **No se aplica sola:** sale en la ventana del push único de CF6, al final de CF6c,
+primera de M36 → M37 → M38 → M39, con el `--pre` → backup → deploy → `--post` de abajo y **antes** del push del código.
 Las dos guardas que el Bloque C dejó para «la primera migración después del push». **Aditiva** (1 función y 2 triggers;
 ningún DROP, ninguna columna, sin backfill, sin `CREATE OR REPLACE`). SQL LITERAL de §A.2, envuelto en `BEGIN` / `SET LOCAL
 lock_timeout = '5s'` / `COMMIT`. Va **PRIMERA en el `db:prod:deploy` del push de CF6** (M36 → M37 → M38 → M39), justo después
@@ -2565,7 +2568,11 @@ hace sin decisión de Martin.
 **M37 en prod (EJP-MIG, tanda CF6a · ola W0b, 19-nov; `wip-20/cf6-design-a.md` §A.4, ADR-053, D-CF6-A8..A10).**
 
 ⚠️ **Una migración nueva** (`20261119120000_cf6_ejercicios_autor` = M37, sola en su ola W0b; en `develop`, **pendiente en
-prod**). Decisión de Martin del 15-nov: al crear un ejercicio propio se elige «Solo yo» o «Todo el consultorio»; editar,
+prod**). **Estado (cierre de CF6a, 17-nov):** aplicada solo en el Docker local; re-verificada en el gate ZG (`--post` local
+152 PASS, «74 TENANT (74 globales) · 0 AUTHOR»). **No se aplica sola:** sale en la ventana del push único de CF6, al final
+de CF6c, segunda (después de M36), con el `--pre` → backup → deploy → `--post` de abajo y **antes** del push del código.
+El código de CF6a (ADR-053) es el que la usa: con M37 aplicada y el código de prod de hoy, todo sigue «para todo el
+consultorio». Decisión de Martin del 15-nov: al crear un ejercicio propio se elige «Solo yo» o «Todo el consultorio»; editar,
 archivar y restaurar, solo el autor. **Aditiva** (1 columna con DEFAULT y 1 CHECK; ningún DROP, sin UPDATE, sin índice, sin
 trigger). SQL LITERAL de §A.4, envuelto en `BEGIN` / `SET LOCAL lock_timeout = '5s'` / `COMMIT`. Va **SEGUNDA en el
 `db:prod:deploy` del push de CF6** (M36 → M37 → M38 → M39), justo después de M36; la frena `pre.M37.lastMigration` si la cadena
@@ -2640,8 +2647,9 @@ mirá `pre.activity.locks` / `longTx`: una tx larga sobre `Exercise` —la bibli
 prisma migrate resolve --rolled-back 20261119120000_cf6_ejercicios_autor` (con el `.env.prod.local`, §2.4) → reintentar `npm
 run db:prod:deploy` sin uso (aplica M37 y sigue con las demás). Se reintenta sola, sin backup nuevo.
 **Rollback:** revertir el código sin tocar M37. **Con M37 aplicada y el código viejo, los «Solo yo» vuelven a verse en todo el
-consultorio** (el código viejo no nombra la columna: aceptado, §A.4 y riesgos del Anexo A); nadie pierde datos y, al volver a
-deployar el código nuevo, se vuelven a ocultar. Sacarla = migración nueva con `DROP CONSTRAINT` + `DROP COLUMN`: pierde la
+consultorio** (el código viejo no nombra la columna: aceptado, §A.4 y riesgos del Anexo A) y cualquier Profesional vuelve a
+editar los propios de todos (la regla «solo el autor» es del código); nadie pierde datos y, al volver a deployar el código
+nuevo, se vuelven a ocultar. Sacarla = migración nueva con `DROP CONSTRAINT` + `DROP COLUMN`: pierde la
 elección de cada autor; no se hace sin decisión de Martin.
 
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
@@ -2873,8 +2881,8 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49), **#35 (M22), #36 (M23) y #37 (M24)**
 desde el push de CF3 del 05-nov (52) y **#38 (M25) a #48 (M33b)** desde el push único del Bloque C del 16-nov (**63**).
-Pendientes: **#49 (M36)** y **#50 (M37)**, escritas en CF6a W0a y W0b y aplicadas solo en local; M38 y M39 de CF6 las suma
-cada tanda («Estado y orden vigente»). Local: 65 (`migrate status` al día).
+Pendientes: **#49 (M36)** y **#50 (M37)**, de CF6a (cerrada el 17-nov), aplicadas solo en local; salen con el push único de
+CF6 al final de CF6c. M38 y M39 las suman CF6b y CF6c («Estado y orden vigente»). Local: 65 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**
@@ -3610,10 +3618,12 @@ FROM "TreatmentProgram" p;   -- sin_responsable_con_sesiones = 0, salvo profesio
 ```
 
 **Drift esperado.** `npx dotenv -e .env.prod.local -- npx prisma migrate diff --from-schema-datasource
-prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script` (solo lee) tiene que mostrar **exactamente 3
-líneas**: `DROP CONSTRAINT "Booking_plan_patient_fkey"`, `"Booking_plan_tenant_fkey"` y `"Booking_session_program_fkey"`
-(las FKs compuestas de Booking que el schema no declara; drift aceptado). Prisma 5 no ve los CHECK, los predicados de los
-únicos parciales ni las policies, así que no aparecen. Cualquier otra línea → frenar y avisar. **Nunca** se corre
+prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script` (solo lee). Con M1 sola mostraba 3 líneas (las
+FKs compuestas de Booking: `Booking_plan_patient_fkey`, `Booking_plan_tenant_fkey`, `Booking_session_program_fkey`). **Hoy
+(gate de CF6a, 17-nov, con M36 y M37) son 38 sentencias, todas drift aceptado:** 37 `DROP CONSTRAINT …_fkey` de FKs
+compuestas que el schema no declara (M1 3, M4 6, M9 5, M14 4, M18 6, M17 1, M16 3, M26 1, M28 5, M32 1, M33 2) y el
+`DROP INDEX "ExerciseImage_exercise_position_key"` (el único DEFERRABLE, M31); M36 y M37 no suman nada. Prisma 5 no ve los CHECK, los predicados de los únicos parciales, los triggers ni las
+policies, así que no aparecen. Cualquier otra línea → frenar y avisar. **Nunca** se corre
 `migrate dev` para "arreglarlo": borraría esos objetos.
 
 #### Rollback

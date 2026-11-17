@@ -848,7 +848,7 @@ test.describe("[CF6-EJP-E2E] «Solo yo» / «Todo el consultorio» con Titular, 
         if (!path.includes("q=")) expect(html, `${path}: ningún byte del nombre del privado`).not.toContain(name);
       }
       // Por la URL: sin oráculo (lo MISMO que un slug inventado) y sin un byte del privado. Que eso sea el 404 del
-      // workspace y no el error boundary es `[CF6-EJP-E2E1b]` (EJP-E2E-H1, hoy `fixme`).
+      // workspace y no el error boundary es `[CF6-EJP-E2E1b]` (EJP-E2E-H1, arreglado en ZF2).
       const h1Of = async () => (await b.page.getByRole("heading", { level: 1 }).first().textContent({ timeout: 15_000 }))?.trim();
       await b.page.goto(`/biblioteca/cf6-e2e-no-existe-${tag}`);
       const invented = await h1Of();
@@ -885,9 +885,11 @@ test.describe("[CF6-EJP-E2E] «Solo yo» / «Todo el consultorio» con Titular, 
    * encontramos lo que buscás») sino el error boundary «Algo salió mal»: el AppRouter de Next tira React #310 («Rendered
    * more hooks than during the previous render») en `useMemo` del cliente. Pasa con cualquier viewer y con un slug
    * inventado, así que NO es una filtración (E2E1 afirma que privado e inventado se ven igual y sin bytes del privado).
-   * Este caso afirma lo CORRECTO; se da vuelta (sacar el `fixme`) cuando ZF2 lo arregle.
+   * Este caso afirma lo CORRECTO. ZF2 de CF6a lo dio vuelta: la página ya no tira `notFound()` (el error llegaba en el
+   * stream, dentro del Suspense de `biblioteca/loading.tsx`) y renderiza `WorkspaceNotFound`, el mismo componente de
+   * `app/(app)/not-found.tsx` (ver el porqué en `app/(app)/biblioteca/[slug]/page.tsx`; render test `[CF6-ZF2-1]`).
    */
-  test.fixme("[CF6-EJP-E2E1b] EJP-E2E-H1: el detalle de un slug que no existe (o de un «Solo yo» ajeno) muestra el 404 del workspace", async ({ browser }) => {
+  test("[CF6-EJP-E2E1b] EJP-E2E-H1: el detalle de un slug que no existe (o de un «Solo yo» ajeno) muestra el 404 del workspace", async ({ browser }) => {
     const f = fx!;
     const priv = await withCf6Db((db) =>
       seedOwnExercise(db, f, { name: `Privado para el 404 ${tag}`, createdById: f.authorA.id, audience: "AUTHOR" })
@@ -988,7 +990,7 @@ test.describe("[CF6-EJP-E2E] «Solo yo» / «Todo el consultorio» con Titular, 
       await expect(privRow).toContainText("Ejercicio privado");
       await expect(privRow.getByText(`Privado de ${EJP_NAMES.authorA}`, { exact: true })).toBeVisible();
       await expect(drawer.locator(`li[data-exercise-id="${pub.id}"]`)).toContainText(pubName);
-      await expect(drawer.getByText("1 ejercicio es privado de un colega: no lo ves, pero se conserva al guardar.")).toBeVisible();
+      await expect(drawer.getByText("1 ejercicio es privado: no lo ves, pero se conserva al guardar.")).toBeVisible();
       // Ni el nombre real del privado ni su slug llegan al DOM de B.
       const html = await b.page.content();
       expect(html.includes(privName), "el nombre del privado no viaja").toBe(false);
@@ -1042,7 +1044,8 @@ test.describe("[CF6-EJP-E2E] «Solo yo» / «Todo el consultorio» con Titular, 
       await expect(onlyMe).toBeDisabled();
       await expect(everyone).toBeEnabled();
       await expect(
-        who.getByText("Lo eligió quien lo creó, que ya no está en el consultorio. Podés pasarlo a «Todo el consultorio», pero no volver a cerrarlo.")
+        // ZG-3 de CF6a: el copy de ZB-3 (ZF2) reemplazó «…, pero no volver a cerrarlo.».
+        who.getByText("Lo eligió quien lo creó, que ya no está en el consultorio. Podés pasarlo a «Todo el consultorio»; después no vas a poder volver a «Solo yo».")
       ).toBeVisible();
       await everyone.check();
       // Abrir no pide confirmación (EJP-U1-D2): guarda directo.

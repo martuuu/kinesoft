@@ -715,9 +715,10 @@ function BookingsByPractitioner({
                   </td>
                 ) : null}
                 {showFees ? (
-                  // `num` = el rótulo de la tarjeta apilada a 390 px (`.stackable td.num::before`); `normal` porque
-                  // «3 generados · 2 cobrados · 1 perdonado» con `nowrap` no entra junto al rótulo en un celular.
-                  <td className={styles.num} data-label="Cargos" style={{ whiteSpace: "normal" }}>
+                  // `num` = el rótulo de la tarjeta apilada a 390 px (`.stackable td.num::before`); `numWrap` porque
+                  // «3 generados · 2 cobrados · 1 perdonado» con `nowrap` no entra junto al rótulo en un celular (ZB-9 d:
+                  // clase y no estilo inline) y, vacía, esconde la celda apilada para que «Cargos» no quede solo (ZB-10).
+                  <td className={cn(styles.num, styles.numWrap)} data-label="Cargos">
                     {fees[i] ?? ""}
                   </td>
                 ) : null}

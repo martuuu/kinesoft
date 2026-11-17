@@ -1184,10 +1184,26 @@ y la 4B de F2 (decisiones 15-18, 29 y 31-34 de Martin, `wip-20/bc-design-aus.md`
 - Tabla, §A, §H, D-ARC y decisiones abiertas en [«Ronda BC4»](#ronda-bc4). Enmiendas de C-IMP1, D-IMP-5, D-REP-3 /
   C-REP4, D-HCR-7, HCR-ZF1-H1 y G3 / D-PP-20; §5.109-111 nuevos.
 
+**Ronda 52 · CZ (15-nov-2026):** cierre del Bloque C (§35): las decisiones del 15-nov con código y **M33b**
+(`20261117120000_bc_guardas_import_autor`). Commits `e2644d2` · `19e8f37` · `2a91254` · `dc18dd3` · `f843f84`; **en prod
+desde el 16-nov** con el push único M25 → M35 + M33b. Tabla y decisiones en [«Ronda CZ»](#ronda-cz).
+
+**Ronda 53 · CF6a (17-nov-2026):** ejercicios por profesional («Solo yo» / «Todo el consultorio», ADR-053), guardas de
+M36, pendientes de CZ (ZA-1, CZ-MIG-H5, ZG-3/4), «Restaurar miembro» en Plataforma, historial de la multa, cargos por
+profesional en Reportes y Reportes en los planes (§36, `wip-20/cf6-design-a.md` y `cf6-design-psm.md` §B.7).
+- **Con migraciones M36** (`20261118120000_cf6_guardas`) **y M37** (`20261119120000_cf6_ejercicios_autor`), aditivas, solo
+  en local. Salen con el push único de CF6 al final de CF6c (M36 → M37 → M38 → M39; RUNBOOK «M36 en prod» y «M37 en
+  prod»).
+- `develop`: `24167af` (Paso 0) · `45e9353` (W0a) · `13276e4` (W0b) · `4aaee8b` (W1) · `dc6f07a` (W2) · `d0317bd` (W3) ·
+  `05884eb` (W4), más Z sin commit al cierre, **sin push**. Gate ZG ✅ salvo `[HCR-E2E5]` intermitente (ZG-4/ZG-5).
+- Tabla, decisiones y cierres en [«Ronda CF6a»](#ronda-cf6a). Enmiendas de C-EJP1/5/6/8/9/13, C-CZP4, C-MH1/3, C-RC1/4 y
+  C-ARC1; ADR-048/049/050 enmendadas; §5.112-115 nuevos.
+
 > **Estado en prod (17-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
-> `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron. Lo que
-> sigue es **CF6** (§36 del plan maestro): tres tandas CF6a → CF6b → CF6c con M36 → M39 y un solo push al final.
+> `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron. En curso:
+> **CF6** (§36 del plan maestro): CF6a ✅ en `develop` (M36 + M37 solo en local); siguen CF6b (M38) y CF6c (M39), con un
+> solo push al final.
 
 ## Cómo leer la severidad
 
@@ -3695,7 +3711,7 @@ Bloque C):
 | IMP-E2E-4 | info | `tests/e2e/support/imp.ts` | 🟡 conocido | Los specs del import suman ~9 logins; con la suite entera el `/login` (10/min por IP) puede frenar: `impLogin` reintenta una vez a los 61 s |
 | ZG-1 | media | `app/(app)/pacientes/page.tsx` · `patients-directory.module.css` | 🟢 ZG | El link «Importar pacientes» medía 42 px y rompía `[MB2-BASE] tapTargetsUnder44` en 360/390/768/1024t: 44 px en tablet y abajo |
 | ZG-2 | baja | `tests/e2e/{pacientes,whatsapp}.spec.ts` | 🟢 ZG | `getByLabel("Teléfono")` matcheaba también «Otros teléfonos» y «Agregar teléfono»: `{ exact: true }`. No era un bug de producto |
-| INT-W2-1 | baja | `tests/integration/pl3b-team.test.ts` `[BO-Z B1]` | 🔵 C (flaky) | Dos transferencias de titularidad simultáneas: el perdedor tiró `ForbiddenError` en vez de `{ ok: false }` 1 vez en `:service`. Si se repite, que el perdedor devuelva el copy |
+| INT-W2-1 | baja | `tests/integration/pl3b-team.test.ts` `[BO-Z B1]` | 🟢 CF6a (ZG-2) | Dos transferencias de titularidad simultáneas: el perdedor tiró `ForbiddenError` en vez de `{ ok: false }` 1 vez en `:service`. Si se repite, que el perdedor devuelva el copy |
 | CF5-MIG3 | baja | `tests/integration/cf5-mig.test.ts` | 🔵 C (flaky, `ppc tests-intermitentes`) | Compara un `updatedAt` del reloj del host (Prisma) con uno del trigger (`clock_timestamp()` de la DB): si la VM de Docker va unos ms atrás, falla (8-17 ms). Leer el `before` de la DB o comparar con margen |
 
 ### <a id="ronda-f1"></a>Ronda F1 (13-nov): ejercicios con imágenes 4:5, galería y compartir (M31, ADR-051)
@@ -4230,7 +4246,7 @@ cerrar el Bloque C, antes del push).
 | AUS-ZF2-H2 · ZB-10 | El drawer oculta «Generar link de pago» del turno en todo Ausente con la sección del cargo | Oculto | Aceptar |
 | AUS-MAIL-H3 | Un solo concepto para ausencia y tardía («Cargo por ausencia del turno…») | Literal C-AUS8 | Mantener |
 | AUS-T-H1 · W2-REV-3 | Nombre del paciente en las campanas de los otros pagos y en la de «Cancelar igual» | Las del cargo van sin nombre; las demás, como antes | Mantener |
-| AUS-U3-H4 · REP+U-H4 | Historial de versiones de la multa en la UI; cargos por profesional en la tabla de (b) | No (Excel sí trae los cargos) | Después del Bloque C, si TMP lo pide · **15-nov:** se agrega en CF6 |
+| AUS-U3-H4 · REP+U-H4 | Historial de versiones de la multa en la UI; cargos por profesional en la tabla de (b) | No (Excel sí trae los cargos) | Después del Bloque C, si TMP lo pide · **15-nov:** se agrega en CF6 · ✅ CF6a |
 | H-1 · H-2 | M33b con `Booking_reject_import_undone` + índice y/o el guard del autor clínico | Fuera de M33 | H-1 sí (es la migración de BC1 diferida); H-2 según la decisión de BC2 (W0-REV-1) · **15-nov:** ✅ las dos, en M33b ([CZ](#ronda-cz)) |
 
 <a id="bc3-hallazgos"></a>**Hallazgos** (🟢 cerrado · 🟡 aceptado o default · 🔵 decide Martin, arriba · 🔴 abierto · ⚪ info).
@@ -4349,7 +4365,7 @@ cerrar el Bloque C, antes del push).
 | AUS-U4-H6 · H7 | info | Facturación | ⚪ | Actions por `import()`; «Desconfirmar» pregunta si había monto |
 | AUS-U4-H8 | baja | `patient-profile.tsx` | 🔴 limpieza | Tipar el estado como `PatientBookingWithFee[]` (solo tipos) |
 | AUS-U3-H1 · W3-REV-10 | media | Configuración | 🟢 INT-W3 | `bookingPolicy` llega a General |
-| AUS-U3-H4 · H6 | info | UI | 🔵 | Arriba |
+| AUS-U3-H4 · H6 | info | UI | 🟢 CF6a (H4) · 🔵 (H6) | Arriba; H4 hecho en CF6a ([Ronda CF6a](#cf6a-cierres)) |
 | AUS-U3-H5 | info | aviso TP-D8 | 🟡 | El Profesional sin «Configuración» no sabe si la cuenta del consultorio está ACTIVE; el Titular sí |
 | W3-REV-1 · 3..8 | baja/media | tests, CSS, snapshot | 🟢 W3-REV | ALLOWLIST, `busy` en «Registrar cobro», `--surface-2`, `vi.mock` de red, snapshot `[SV09]`, timeout de `[WA-U1]` |
 | W3-REV-15 | baja | doble toast | 🟢 ZB | No se reproduce |
@@ -4515,7 +4531,7 @@ ni `.docs` (`node_modules` con `cp -cR`), con los locks.
 | D-ARC-17 | Restaurar una ficha no re-vincula el portal; restaurar la cuenta sí | — |
 | D-ARC-18 | Pacientes en Archivados = link | — |
 | D-ARC-19 | Plataforma sin «Borrar» de ejercicios globales; Media y Categorías en la allowlist | — |
-| D-ARC-20 | Sin trigger de DELETE en BC4 | §H-2 en la migración siguiente |
+| D-ARC-20 | Sin trigger de DELETE en BC4 | §H-2 en la migración siguiente: ✅ M36 (CF6a) |
 | D-ARC-21 | Sin índice nuevo en `Booking` | §H-7 si un consultorio pasa ~200k turnos |
 | D-ARC-22 | Toast «Movido a Archivados» con [Deshacer] en listas de Configuración y el perfil; en `/agenda`, sin | — |
 | D-ARC-23 | Reportes sin turnos archivados; Caja e Inicio sin cambios con pacientes archivados | 1 línea por fragmento |
@@ -4536,10 +4552,10 @@ push del Bloque C).
 | ARC-SES-H4 | «Volver a compartir» no exige ser el autor del compartido revocado (sí el gate de compartir y ver la HC) | Así | Mantener |
 | ARC-PORT-H3 | Restaurar la cuenta re-vincula también fichas con rastro viejo de la misma cuenta | Literal de C-ARC8 | Mantener |
 | ARC-U-PORT-H4 | Plataforma no puede **archivar** una cuenta (`archivedReason='platform'` sin escritor): quien pide la baja por el formulario solo queda deshabilitado | Así | Después del push: `archivePortalAccount` de Plataforma que reuse `archivePatientAccount` · **15-nov:** CF6 (ítem 3) |
-| ARC-TEAM-H7 · ARC-U-PLAT-H3 | Plataforma no tiene «Restaurar miembro» | Vuelve si el consultorio lo restaura o si se lo reinvita | Mantener · **15-nov:** CF6, si el email no se usó |
+| ARC-TEAM-H7 · ARC-U-PLAT-H3 | Plataforma no tiene «Restaurar miembro» | Vuelve si el consultorio lo restaura o si se lo reinvita | Mantener · **15-nov:** CF6, si el email no se usó · ✅ CF6a |
 | ARC-FILE-H3 | `Patient.portalUnlinkedUserId` entra en el export completo | Adentro (id opaco de la cuenta que estaba vinculada) | Mantener |
 | ARC-FILE-H2 | El audit de **descarga** de un archivo lleva el nombre (previo a BC4, §5.9) | Como está | Sacarlo (`{ patientId }`) en una tanda chica; revisar `activity-view.tsx` · **15-nov:** ✅ hecho en [CZ](#ronda-cz) (`[CZ-SEC2]`) |
-| ARC-K-H3 | Ejercicios propios archivados: los ve y restaura cualquier profesional con el módulo (el gate no mira autor) | Fiel a hoy | Mantener · **15-nov:** solo el autor: CF6, con el modelo de ejercicios |
+| ARC-K-H3 | Ejercicios propios archivados: los ve y restaura cualquier profesional con el módulo (el gate no mira autor) | Fiel a hoy | Mantener · **15-nov:** solo el autor: CF6, con el modelo de ejercicios · ✅ CF6a |
 | W1-REV-3 | Plataforma cuenta turnos archivados en «últimos 30 días / próximos» | Métrica de uso | Mantener |
 | H-2 · H-3 · H-6 | Trigger de DELETE de archivos, supresión por Ley 25.326, *contract* de `PatientShare` | Arriba (§H) | H-2 en la migración siguiente al deploy; H-3 con el abogado; H-6 antes del push · **15-nov:** H-2 en CF6 (ítem 6); H-3: se borra solo a pedido expreso del paciente (regla en el §9, función en CF6); H-6 ✅ [CZ](#ronda-cz) |
 
@@ -4568,7 +4584,7 @@ push del Bloque C).
 | ARC-VIS-H4 | baja | textos de D-REP-3 | 🟢 INT-W1 · DOC | Comentarios de Reportes y ARCHITECTURE |
 | ARC-K-H1 | baja | copy del confirm | 🟢 ZB | «Se mueve a Archivados, en Configuración. Lo podés restaurar.» (sin «→», ratchet en 0) |
 | ARC-K-H2 | info | excepciones | 🟡 | Gate real `schedule.configure` (C-ARC2 decía `tenant.admin`); hoy vienen juntas |
-| ARC-K-H3 | info | ejercicios propios | ⏸ CF6 | Arriba |
+| ARC-K-H3 | info | ejercicios propios | 🟢 CF6a | Arriba ([Ronda CF6a](#cf6a-cierres)) |
 | ARC-K-H4 | info | Facturación | 🟡 | No ve la pestaña |
 | ARC-K-H5 | info | C-ARC1 | 🟢 DOC | `tenantId`/`actorId` y claves de ids en el payload (ADR-050) |
 | ARC-K-H6 · W1-REV-4 | info | choques sin target | 🟢 | Decide por el tipo; un único ajeno a C-ARC5 se re-tira (nunca se disfraza) |
@@ -4603,7 +4619,7 @@ push del Bloque C).
 | ARC-TEAM-H3 | info | guardas | 🟡 | El Titular nunca se archiva |
 | ARC-TEAM-H4 | info | invitaciones | 🟡 | Archivar y restaurar anulan las pendientes a ese email (+1 sentencia) |
 | ARC-TEAM-H5 · H6 · W2-REV-9 | media | `/pacientes`, `lib/session.ts` | 🟢 INT-W2 | El archivado sale `removed`; el LEFT JOIN de membresías filtra archivadas (INT-W2-H4: sin consultorios = como antes) |
-| ARC-TEAM-H7 | info | Plataforma | ⏸ CF6 | Arriba |
+| ARC-TEAM-H7 | info | Plataforma | 🟢 CF6a | Arriba ([Ronda CF6a](#cf6a-cierres)) |
 | ARC-TEAM-H8 | info | `[ARC-TEAM10]` | 🟢 | Lo implementó ARC-PORT; `[ARC-TEAM10b]` |
 | ARC-TEAM-H9 | baja | «Archivado por» | 🟡 | Muestra el nombre del superadmin cuando archiva Plataforma |
 | ARC-TEAM-H10 | baja | comentarios | 🔴 limpieza | Quedan 2 «`removeMember` borra la membresía»: `lib/bookings.ts:752` y `lib/availability-loader.ts:333` (solo comentario) |
@@ -4640,7 +4656,7 @@ push del Bloque C).
 | INT-W2-H8 · INT-W3-H6 (b) | info | `[PP-MIG2-6]`, `[PP-MTX1]` | ⚪ ZG | No se reprodujeron en 5 corridas completas |
 | ARC-U-PLAT-H1 · W3-REV-3 | media | detalle de Plataforma | 🟢 INT-W3 | «Restaurar cuenta» cableado |
 | ARC-U-PLAT-H2 | info | Plataforma | 🟡 | «Cuenta archivada» reemplaza Deshabilitar/Habilitar |
-| ARC-U-PLAT-H3 | info | — | ⏸ CF6 | Con ARC-TEAM-H7 |
+| ARC-U-PLAT-H3 | info | — | 🟢 CF6a | Con ARC-TEAM-H7 |
 | ARC-U-PLAT-H4 | info | guard compartido | 🟢 INT-W3 | — |
 | ARC-U-PORT-H1 | info | archivo nuevo | 🟢 | `archived-addresses.tsx` |
 | ARC-U-PORT-H2 · ARC-E2E-H1 | media | «Dar de baja mi cuenta» | 🟢 ZF1 + ZF2 | Sin `revalidatePath` ni cookies en la action; «Ir al inicio» cierra la sesión por POST (`[ARC-E2E6b]`) |
@@ -4786,16 +4802,16 @@ código · 🔵 pendiente de Martin · ⏸ diferido a CF6).
 
 | Ítem | Decisión | Quedó | Estado |
 |---|---|---|---|
-| F1: ejercicios por profesional | «Solo yo» o «Todo el consultorio»; el Titular ve todo, lo ajeno en solo lectura | CF6 (con migración) | ⏸ CF6 |
+| F1: ejercicios por profesional | «Solo yo» o «Todo el consultorio»; el Titular ve todo, lo ajeno en solo lectura | CF6a (M37, ADR-053) | 🟢 CF6a |
 | W3-REV-6 (BC2): aviso de HC ajena | Texto con acción | «Este paciente tiene historia clínica con otros profesionales. Si la necesitás, pediles que te la compartan.» (`hasHiddenHistory`, +0; `[CZ-HC1..3]`, `[CZ-HCU1]`) | 🟢 W1 |
 | ZB-21 (BC2): «Pendiente de confirmar» | Sumarlo ahora | Tarjeta del plan («N sesiones de suplente para confirmar») y Tag en Seguimiento (`[CZ-HC4..7]`, `[CZ-HCU2/3]`) | 🟢 W1 (+1 condicional: W1-REV-2) |
 | ZA-3 · AUS-MP-H6 (BC3): seña reintegrada por el panel de MP | Que el consultorio quede avisado | Además de la campana, línea fija en la sección del cargo: «La seña de $X se reintegró desde Mercado Pago el dd/mm: el cargo no cambió.» (`[CZ-$8]`, `[CZ-$U4]`) | 🟢 W1 |
 | AUS-CFG-H6: quién edita la configuración de otros | Casi todo por usuario, salvo lo estricto del consultorio | Sin cambio; CF6 arma el inventario | ⏸ CF6 |
 | AUS-U3-H6: plazo heredado | Hereda del consultorio | Es como hoy | 🟢 decidido |
-| AUS-U3-H4 · REP+U-H4: historial de la multa y cargos por profesional en Reportes | Se agrega | CF6 (sin migración) | ⏸ CF6 |
+| AUS-U3-H4 · REP+U-H4: historial de la multa y cargos por profesional en Reportes | Se agrega | CF6a (sin migración) | 🟢 CF6a |
 | ZA-8 (BC4): huecos con un servicio archivado | Solo para reprogramar | `listAvailableSlots` y `suggestNextFreeSlot` lo rechazan salvo un turno del consultorio con ese servicio (`[CZ-BK5..8]`) | 🟢 W1 |
-| ARC-TEAM-H7: «Restaurar miembro» en Plataforma | Si el email no se usó; no urge | CF6 | ⏸ CF6 |
-| ARC-K-H3: restaurar ejercicios ajenos | Solo el autor | CF6, con el modelo de ejercicios | ⏸ CF6 |
+| ARC-TEAM-H7: «Restaurar miembro» en Plataforma | Si el email no se usó; no urge | CF6a | 🟢 CF6a |
+| ARC-K-H3: restaurar ejercicios ajenos | Solo el autor | CF6a, con el modelo de ejercicios (M37) | 🟢 CF6a |
 | §H-3 (BC4): supresión real | Se borra solo a pedido expreso del paciente; si no, se guarda siempre | Regla en el §9 del plan maestro; la función va en CF6 | 🟢 regla · ⏸ CF6 |
 | Resto | Se aceptan las recomendaciones | Las de BC2 con código entraron en CZ: HCR-R-FILE-H3 / ARC-FILE-H2, HCR-U-FILE-H2, HCR-U-FICHA-H1, W3-REV-5, ZA-3, HCR-ZF1-H2. Quedan confirmados D-HCR-2..8 y D-ARC-1..25 | 🟢 W1 |
 
@@ -4850,7 +4866,7 @@ código: la pista ahora es «Este servicio está archivado: no se pueden dar tur
 | CZ-MIG-H2 · W0-REV-4 · CZ-BK-H4 | baja | `lib/bookings.ts` (catch de alta, edición y lote) | 🟢 CZ-BK | Respaldo del P0001 en los catch del staff (hoy inalcanzable: la app relee la ficha `FOR KEY SHARE` antes) |
 | CZ-MIG-H3 · W0-REV-2 | baja | copy de BC1 | 🟢 W0 | El copy nuevo reemplazó al de BC1 en 3 fijaciones y 2 comentarios de `hero.tsx` |
 | CZ-MIG-H4 · W0-REV-5 · W0-REV-6 | media | 5 tests de integración | 🟢 W0 · 🟡 | Ajustados sin bajar lo que prueban. El filtro por autor del scope quedó sin test directo (ya no se llega a ese estado); el DISABLE comiteado de `[IMP-UNDO13]` lo vigila `post.M33b.triggers` |
-| CZ-MIG-H5 | baja | `lib/plans-engine-internal.ts:207-270` | 🔴 CF6 | Un plan **sin turnos** para un «Import deshecho» todavía se crea (con turnos, M33b lo rechaza, `[CZ-MIG8]`). No es plata ni HC |
+| CZ-MIG-H5 | baja | `lib/plans-engine-internal.ts:207-270` | 🟢 CF6a (CZP-PLAN) | Un plan **sin turnos** para un «Import deshecho» todavía se crea (con turnos, M33b lo rechaza, `[CZ-MIG8]`). No es plata ni HC. Cerrado: `createPlanInTx` rechaza a todo archivado ([Ronda CF6a](#ronda-cf6a), `[CF6-CZP-PLAN1..6]`, `[CZ-MIG8]` con el caso sin turnos) |
 | CZ-MIG-H6 | baja | `schema.prisma` | 🟢 | `@@index` del índice nuevo, así `migrate diff` no lo propone borrar |
 | CZ-MIG-H7 · H9 | info | migración, `[CZ-MIG6]` | ⚪ | SQL literal envuelto en `BEGIN` / `lock_timeout` / `COMMIT`; «re-aplicar es no-op» probado en la base, no con el CLI pelado (lee `.env`) |
 | CZ-MIG-H8 · W0-REV-1 | info | RUNBOOK | 🟢 DOC | Estado, orden y tabla de migraciones al día; el paso 6 de «M33b en prod» corregido (el turnero reactiva la ficha) |
@@ -4889,25 +4905,184 @@ código: la pista ahora es «Este servicio está archivado: no se pueden dar tur
 | INT-W1-H3 | baja | `cf4-webhook-late.test.ts` | 🟢 INT-W1 | `nextSlot()` caía domingo; ahora salta el fin de semana |
 | INT-W1-H4 | baja | `[CF5-MIG3]` | ⚪ | Intermitente de reloj (~12 ms); ZG no lo vio |
 | INT-W1-H5 | info | tests | 🟢 | Ajustados por comportamiento decidido, con su ID |
-| ZA-1 | baja | trigger de M33b; `lib/bookings-core.ts:2112-2119` | 🔴 CF6 | La **reactivación** de un turno (cancelado → activo) de un «Import deshecho» no se mira: solo si el deshacer lo cerró en una carrera (`[IMP-UNDO13]`). CF6: trigger con `UPDATE OF "status"` (migración nueva) o releer el motivo con `FOR KEY SHARE` |
+| ZA-1 | baja | trigger de M33b; `lib/bookings-core.ts:2112-2119` | 🟢 CF6a (M36 + CZP-BK) | La **reactivación** de un turno (cancelado → activo) de un «Import deshecho» no se mira: solo si el deshacer lo cerró en una carrera (`[IMP-UNDO13]`). CF6: trigger con `UPDATE OF "status"` (migración nueva) o releer el motivo con `FOR KEY SHARE` |
 | ZA-2 | info | `copagoCollectedByHand` | ⚪ | No excluye el `Payment` legado PAID (Caja sí): diría «El copago ya está cobrado.», que es cierto. No cambia plata |
 | ZA-3 | info | Inicio vs Pagos | ⚪ | Con más de 20 cargos pendientes los números difieren (Pagos lista 20) |
 | ZA-4 | info | `SUPERADMIN_2FA_BYPASS` | ⚪ | Un superadmin que además es Titular exporta sin código mientras dure el bypass de HF-3 (anotado en SECURITY) |
 | ZG-1 | baja | `/reportes` | 🟡 | Arriba: aceptado |
 | CZ-SA | baja | `lib/onboarding-logic.ts` (`decideAppGate`), `app/(app)/layout.tsx`, `app/onboarding/page.tsx`, `components/onboarding/onboarding-shell.tsx` | 🟢 | Pedido de Martin (15-nov): el superadmin abría la PWA (`start_url: /dashboard`) y caía en el alta del consultorio, sin barra de direcciones para salir. Ahora el gate manda al superadmin sin consultorio usable a `/plataforma` (después del bloqueo y de la 2FA), y el alta muestra «Ir a Plataforma» si la sesión es de un superadmin. `[CZ-SA1..3]` en `tests/unit/onboarding-logic.test.ts`; el test «sin bucle» suma la dimensión `platformAdmin` |
 | ZG-2 | baja | `[IMP-E2E-1]` | 🟢 ZG | Strict mode: el `commonHint` nuevo nombra «Un profesional»; selectores anclados (`[CZ-ZG1]`) |
-| ZG-3 | baja | `[IMP-E2E-4/8]` | ⚪ intermitente | 1 de 4: el modal pierde el paciente tras el deshacer en otra pestaña (hipótesis: refresh del bootstrap). TESTING «Intermitentes» y CF6 |
-| ZG-4 | baja | `[HCR-E2E5]` | ⚪ intermitente | 1 de 4: `expectNoLeak` con la máquina cargada; no es una fuga |
+| ZG-3 | baja | `[IMP-E2E-4/8]` | 🟡 CF6a | 1 de 4: el modal pierde el paciente tras el deshacer en otra pestaña (hipótesis: refresh del bootstrap). CF6a (C-CZP5) le puso un discriminador («armado» / «tras el deshacer») y el gate de CF6a lo corrió 4 veces: 9/9 las 4. Si vuelve, el mensaje dice cuándo se perdió |
+| ZG-4 | baja | `[HCR-E2E5]` | 🔵 CF6a ZG-4/ZG-5 | 1 de 4: `expectNoLeak` con la máquina cargada; no es una fuga. CF6a (C-CZP6) le sumó la espera de la action y `HCR_LEAK_GUARD_MS`; sigue intermitente y la causa es del harness (ZG-5 de CF6a) |
 | ZG-5 | info | rol app | ⚪ | 2 cortes de conexión al Docker; re-corridos verdes |
 
-**Para CF6** (planificada el 17-nov en el §36 del plan maestro, tanda CF6a: M36 y la sesión CZP): ZA-1, CZ-MIG-H5, ZG-3
-y ZG-4. CZ-SEC-H1, ZG-1 y CZ-$U-H2 quedaron aceptados el 15-nov: solo vuelven si Martin lo pide.
+**Para CF6:** ZA-1 y CZ-MIG-H5 ✅ en CF6a; ZG-3 sin reproducirse en CF6a y ZG-4 sigue intermitente (ver
+[Ronda CF6a](#ronda-cf6a), ZG-4/ZG-5). CZ-SEC-H1, ZG-1 y CZ-$U-H2 quedaron aceptados el 15-nov: solo vuelven si Martin lo
+pide.
+
+### <a id="ronda-cf6a"></a>Ronda CF6a (17-nov): ejercicios por profesional, guardas, pendientes de CZ, «Restaurar miembro», historial de la multa y cargos por profesional (M36 + M37, ADR-053)
+
+Primera tanda de CF6 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36, resumen en el §36 del plan
+maestro; diseño en `wip-20/cf6-design-a.md` §A.1-A.8 y `wip-20/cf6-design-psm.md` §B.7). El detalle sesión por sesión
+está en `wip-20/cf6a-hallazgos.md` y `wip-20/cf6a-handoffs.md`. Los `W*-REV`, `INT-W*`, `ZA/ZB/ZF1/ZF2/ZG/DOC` de esta
+ronda son **de CF6a**: no son los de BC1-BC4, F1, PP, CZ ni de las otras tandas de CF6.
+
+En `develop`, **sin push**:
+- `24167af` (Paso 0: precheck con M25…M33b aplicadas y docs de estado)
+- `45e9353` (W0a, GD-MIG = **M36** `cf6_guardas`)
+- `13276e4` (W0b, EJP-MIG = **M37** `cf6_ejercicios_autor`)
+- `4aaee8b` (W1: CZP-E2E, CZP-BK, EJP-G, CZP-PLAN, EJP-K, RM-S, MH-S, EJP-T)
+- `dc6f07a` (W2: EJP-ARC, EJP-IMG, EJP-USE, EJP-EX, EJP-EXP, RM-U, EJP-TPL, RC-S)
+- `d0317bd` (W3: EJP-U1, EJP-U2, EJP-U3, REPM, RC-U, MH-U)
+- `05884eb` (W4: EJP-E2E, MHRC-E2E, EJP-PERF)
+- Z (ZA, ZB, ZF1, ZF2, ZG y DOC) sin commit al escribir esto.
+
+M36 y M37 están aplicadas solo en el Docker local (65 migraciones) y salen con el **push único de CF6** al final de
+CF6c, en orden M36 → M37 → M38 → M39 ([RUNBOOK «M36 en prod» y «M37 en prod»](MIGRACIONES-RUNBOOK.md)). El modelo está en
+ARCHITECTURE «CF6a» (ADR-053 y las enmiendas de ADR-048/049/050); QA en [QA «CF6a»](QA.md).
+
+**Gate ZG (17-nov) ✅.** HEAD `05884eb` + el árbol de ZF1/ZF2 + 3 arreglos de test de ZG, en serie, un comando pesado por
+vez. Build y E2E en copia aislada (sin `.env*`, verificado con `find`; `node_modules` con `cp -cR`; los dos locks). La
+máquina estaba cargada (otro proyecto corría 3 `tsc`, load ~10).
+- `tsc` 0, `guard:isolation` 0, `next lint` 0 errores (3 warnings viejos), `check:actions` OK (541 ids del cliente, todos
+  en el manifest de 555).
+- Unit: 840 archivos, 12.599 en UTC; 12.598 + 1 skip en AR.
+- Integración: app 6.158 + 27 skip (484 archivos), owner 6.102 + 83 skip, service 6.156 + 2 rojos por carga (38 min contra
+  10,5 del rol app: ZG-1 y ZG-2; re-corridos 3 veces, 18/18).
+- `migrate deploy` / `status`: 65, al día. `--post` local: **152 PASS · 0 WARN · 0 FAIL · 3 SKIP** (M37: 74 TENANT, 0
+  AUTHOR). `migrate diff`: 38 sentencias, el drift aceptado de siempre (37 FKs compuestas + el DEFERRABLE de M31), nada de
+  M36 ni M37 (ZG-6).
+- `perf:bundle` 0: `/agenda` **179,9**/180 (ZG-7) · `/pacientes/[id]` 176,1 · `/planes` 167,6 · `/biblioteca` 154,2 (+1,3 %)
+  · `/biblioteca/[slug]` 143 · `/configuracion` 146,3 · `/reportes` 141,1 (sigue la decisión ZG-1 de CZ) · portal máx.
+  115,7/125 · `/tv` 117,3/125.
+- E2E completa (4 proyectos): 303 ✓ · 9 skip · 2 ✗ (`[CF6-EJP-E2E4]`, ZG-3, arreglado; `[HCR-E2E5]`, ZG-4). Re-corridas:
+  `ej-ejercicios` + `cf6-mh-rc` 23/23 con `[CF6-EJP-E2E1b]` sin `fixme`; `imp-importar` ×4: 9/9 las 4.
+- `tests/perf` (7 archivos, `PERF_OUT_DIR` en el scratchpad): 76 verdes; `compare.ts` sin regresiones (91 escenarios, 61
+  nuevos); `agendaPayloadBytes` 327.633 / 400.000.
+
+<a id="cf6a-decisiones"></a>**Lo que decide Martin** (con recomendación; si no contesta, queda la recomendación).
+
+| ID | Pregunta | Recomendación |
+|---|---|---|
+| ZG-5 · ZG-4 | El harness de HCR (`tests/e2e/support/hcr.ts`, `watchLeaks`) da por «inspeccionada y limpia» una respuesta cuyo cuerpo Chromium no pudo leer: en una corrida fueron 328 (casi todos los RSC, las actions y 5 documentos de `/pacientes/<id>`). O sea, el chequeo de bodies de C-HCR3 casi no mira RSC ni actions (los de DOM y pantalla sí corren). Cuando la lectura cuelga, `[HCR-E2E5]` cae (2 de 4) | **No bloquear el push de CF6** (es del harness de BC2/CZ, no de código de CF6a). Ítem para CF6b o el Bloque C: una lectura fallida cuenta como «sin inspeccionar», y los bodies se capturan con `ctx.route` del mismo origen + `route.fetch` + `fulfill` |
+| ZB-4 · EJP-U2-D1 | Un «Solo yo» de un colega (solo lo ven Titular y Co-titular) muestra dos chips: «Del consultorio» + «Privado de X», que se leen como contradictorios (a 390, con «Maniobra» y «2 fotos», son 4) | **Un solo chip «Privado de X»** (enmienda de C-EJP13; un cambio en `exerciseOwnershipChips` y sus tests). Si prefiere el literal, queda como está |
+| ZB-12 | «Vuelve si lo restauran ahí o desde acá» (confirmación de archivar un miembro en Plataforma) mezcla sujetos y perdió «o si lo invitás de nuevo», que sigue siendo cierto | **«… Vuelve si lo restauran ahí, si lo restaurás desde acá o si lo invitás de nuevo. …»** (enmienda de C-RM5, 1 string). Si no se quiere tocar el contrato, queda |
+| ZA-2 | El `FOR SHARE` de C-CZP4 abre dos ciclos de locks raros (alta de plan contra el primer turno de un importado común, o contra el turnero con consentimiento de WhatsApp, mismo paciente y profesional/día a la vez) → 40P01; `createPlan` reintenta, `createBooking` y el turnero muestran el error genérico. Sin datos corruptos, deducido por lectura | **Aceptado como está** para el push; arreglo en el backlog de CF6b o después (partir la primitiva en advisory + `FOR KEY SHARE`, +1 sentencia, con un test de concurrencia que lo reproduzca primero) |
+| P0-DOC2-H1 | El bucket `exercise-media` de prod solo acepta JPEG/PNG de ≤ 2 MB: la media del catálogo de Plataforma (video, GIF, WebP, hasta 50 MB) no sube | **Ampliarlo en la consola** (7 tipos, 50 MB), sin código ([EXTERNAL-CONFIG §0.21](EXTERNAL-CONFIG.md#f1)) |
+| P0-PRE-H4 | Con el `PATH` por defecto, `pg_dump` es la 14 y el `--pre` da FAIL en `pre.pgdump.version` (prod es 16/17) | Antes del backup de la ventana de CF6: `export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` |
+
+<a id="cf6a-cierres"></a>**Cierres de filas de rondas anteriores.**
+
+| ID (ronda) | Qué cerró | Evidencia |
+|---|---|---|
+| ZA-1 (CZ) | Reabrir un turno CANCELLED / NO_SHOW de un «Import deshecho» se rechaza en la base (M36, cuarto trigger de `Booking`) y, al reactivar un CANCELLED, la app lo rechaza antes de escribir (0 sentencias); «Deshacer Ausente» da copy, no 500 | `Booking_reject_import_undone_reopen`, `lib/bookings-core.ts` (`lockAgendaKeysReadingImportUndone`), `[CF6-GD-MIG3]`, `[CF6-CZP-BK1..5]` |
+| CZ-MIG-H5 (CZ) | Plan nuevo para un paciente archivado (a mano o «Import deshecho»), con o sin turnos, desde Planes o Diagnóstico → rechazo con copy | `lib/plan-lock.ts` (`lockPlanPatientReadingArchive`), `[CF6-CZP-PLAN1..6]`, `[CZ-MIG8]` |
+| ZG-3 (CZ) | `[IMP-E2E-4/8]` con discriminador; 4 de 4 verdes en el gate de CF6a | C-CZP5, `tests/e2e/imp-importar.spec.ts` |
+| D-ARC-20 · §H-2 (BC4) | `PatientFile_no_hard_delete` en M36 | `[CF6-GD-MIG4]`, `post.M27.noHardDelete` acumulado |
+| ARC-TEAM-H7 (BC4) | «Restaurar miembro» en Plataforma | `[CF6-RM-S1..9]`, `[CF6-RM-U1..5]` |
+| ARC-K-H3 (BC4) | Restaurar un ejercicio propio: solo el autor (Titular y Co-titular, si el autor ya no está) | `[CF6-EJP-ARC1..4]`, `[CF6-INT3-ARC1]` |
+| AUS-U3-H4 · REP+U-H4 (BC3) | Historial de la multa («Ver cambios») y cargos por profesional en Reportes | `[CF6-MH-S1..4]`, `[CF6-MH-U1..3]`, `[CF6-RC-S1..5]`, `[CF6-RC-U1..3]`, `[CF6-MHRC-E2E1..3]` |
+| F1 «ejercicios por profesional» (CZ, excepción) | «Solo yo» / «Todo el consultorio» (M37, ADR-053) | `[CF6-EJP-*]` |
+
+<a id="cf6a-hallazgos"></a>**Hallazgos** (🟢 cerrado · 🟡 aceptado o default · 🔵 decide Martin, arriba · 🔴 backlog · ⚪ info).
+
+| ID | Sev. | Dónde | Estado | Qué |
+|---|---|---|---|---|
+| P0-DOC3-H1..H3 · P0-DOC1-H3/H4 · P0-REV-1..3 | baja | docs de estado | 🟢 Paso 0 / DOC | Sellos «en prod desde el 16-nov» con la fecha real de cada tanda; filas #38..#48 del RUNBOOK en «✅ en prod»; EXTERNAL-CONFIG §0.21 sin `pre.M31.storage`; «§36 del plan maestro» ya existe |
+| P0-DOC1-H1 | info | ROADMAP «Lo que sigue» | 🔵 Martin | Pendientes del push del 16-nov (humo de QA «CZ», P6, `git push origin develop`): sale del brief, no de un registro de Martin |
+| P0-DOC1-H2 | baja | «Estado de ejecución» | 🟢 DOC | Suma las líneas de CZ y CF6a |
+| P0-DOC2-H1 | media | bucket `exercise-media` | 🔵 consola | Arriba |
+| P0-DOC2-H2 | baja | precheck | 🟢 P0-REV | `exercise-media` volvió a `BUCKETS` (existe y es privado); MIME y límite, a mano |
+| P0-DOC2-H3 | info | rama | 🟢 | Se trabajó en `develop` (la rama `dev-cf6` no existe); el RUNBOOK dice `develop` |
+| P0-DOC2-H4 · P0-PRE-H1..H3 · P0-MIGT-H1..H4 · P0-REV-4 | info | precheck y tests de migración | ⚪ | Helpers `pre` que siguen probados con ROLLBACK, cobertura podada a propósito (los únicos y guards de M30..M35 ya están en prod), backfills sellados con `BACKFILL_SEAL` |
+| P0-PRE-H4 | baja | `pg_dump` 14 en el `PATH` | 🔵 ambiente | Arriba |
+| P0-PRE-H5 · P0-MIGT-H5 · P0-REV-5 | baja | títulos de gates y de `it` | 🟡 | Cosméticos; se dejaron para no cambiar IDs citados |
+| P0-REV-6 | baja | `scripts/diagnose-email.ts:109` | 🔴 backlog | `tsc -p tsconfig.scripts.json` da 1 error (faltan 8 `EmailKind`); viene de antes de CF6 |
+| GD-MIG-H1 · W0a-REV-1 · EJP-MIG-H1 · W0b-REV-1 | media | `aus-mig`, `plans-m1-backfill`, `cf6-gd-mig` | 🟢 INT-W0a/W0b | Aserciones que M36 / M37 daban vuelta (cuarto trigger, segunda pendiente); `cf6-gd-mig` deriva la lista de `PENDING_MIGRATIONS` (no vuelve a caer con M38/M39) |
+| GD-MIG-H2 · CZP-BK-H1 | info | `sessions.ts`, `plans-move-internal.ts` | 🟢 | El «no verificado» de §A.8: ninguno manda `status`; el trigger de M36 no dispara ahí (ZA lo re-confirmó) |
+| GD-MIG-H3 · W0a-REV-2 · EJP-MIG-H2 · W0b-REV-2 | baja | `[CF6-GD-MIG1]`, `[CF6-EJP-MIG1]` | 🟡 | Las cadenas prohibidas se buscan sin comentarios (la cabecera literal dice «ningún DROP»); el bloque `BEGIN…COMMIT` se compara byte a byte |
+| GD-MIG-H4..H6 · EJP-MIG-H3..H6 · W0a-REV-3/4 · W0b-REV-3 | info / baja | precheck de M36/M37 | 🟡 | `PENDING_MIGRATIONS` con `as const satisfies`; `pre.M36.undoneOpen` cuenta PENDING/CONFIRMED (WARN, nunca FAIL); `pre.M37.authors` informativo (solo números); `post.M37.checks` exige EXACTAMENTE 2 CHECK en `Exercise` (una migración futura que sume uno lo acumula); sin caso negativo de `pre.M36.targets` ni del PASS de `pre.M37.lastMigration` con las dos juntas (correcto por inspección) |
+| GD-MIG-H7 · W0a-REV-5 · EJP-MIG-H7 | baja | RUNBOOK, ROADMAP | 🟢 DOC | Estado vivo al día |
+| GD-MIG-H8 · EJP-MIG-H8 | info | sha256 / md5 | ⚪ | M36 `0f419e88…`, función `a0c88e30…`; M37 `0ca37a6c…` (RUNBOOK) |
+| CZP-E2E-H1 | info | `[IMP-E2E-4/8]` | 🟡 | Discriminador «armado» / «tras el deshacer»; 4/4 verdes en ZG (ZG-3 de CZ) |
+| CZP-E2E-H2..H4 | info / baja | `support/hcr.ts`, `[HCR-E2E5]` | 🟢 | `HCR_LEAK_GUARD_MS` con `throw` si no es numérico; espera de la action de custodia (ZG la cambió, ZG-4) |
+| CZP-BK-H2/H3 | info | `cf6-czp-bk` | ⚪ | La suite distingue «rechaza la app» de «rechaza el trigger» por la sentencia que falla; `[CF6-CZP-BK2]` fija 25 sentencias medidas |
+| CZP-PLAN-H1 · W1-REV-1 | alta → aceptado | `lib/plan-lock.ts:83` | 🟡 | `FOR SHARE` en vez del `FOR KEY SHARE` literal de C-CZP4 (con KEY SHARE el plan se creaba para un archivado en la carrera, `[CF6-CZP-PLAN5]`). Enmienda de C-CZP4 en ARCHITECTURE «CF6a» |
+| ZA-2 | baja | `lib/plan-lock.ts:76-84` | 🔵 / 🟡 | Ciclos del `FOR SHARE`: arriba |
+| CZP-PLAN-D1 · W1-REV-8 | info | `plans-engine-internal.ts` | 🟡 | El rechazo va después de la idempotencia (un reintento de un plan ya creado no se contradice) |
+| CZP-PLAN-H2 | info | suites de planes | 🟢 | Ninguna crea planes para archivados (24 archivos + 15 fuera del patrón) |
+| CZP-PLAN-H3 | media | generar, re-planificar, agregar sesiones, mover, adoptar | 🔴 backlog | C-CZP4 cubre solo el plan **nuevo**; «agregar sesiones» sin turno a un archivado sigue pasando (en la práctica el archivado a mano cierra sus planes) |
+| EJP-K-D1 · W1-REV-3 | baja | `exerciseViewerOf` | 🟡 | `userId` solo si el rol crea (enmienda de C-EJP1) |
+| EJP-K-H1 · RM-S-H1 · W1-REV-7 | baja | tipos opcionales | 🟢 INT-W2/W3 | Requeridos con sus fixtures (`ExerciseRow`, `PlatformTenantTeam.archived`, `privateOf`, `feesCollectedCents`, `byPractitioner`, `ExerciseEditorExercise`) |
+| EJP-K-H2 · W1-REV-2 | media | `lib/diagnosis.ts` | 🟢 INT-W1 | Clave de `diagnosis:catalog` con `viewerKey` y guard `[CF6-EJP-G4b]` |
+| EJP-K-H3 · EJP-T-H1 | media | W1 sin W2 | 🟢 | W1 no salía sola: el push es único |
+| EJP-K-H4..H6 · EJP-G-H1/H5 · EJP-T-H2..H5 | info | `plan-gating`, guard, suites `it.fails` | ⚪ | `plan-gating` importa `lib/authz` (mockear `react.cache`); 7 guardas como `it` y 17 `it.fails` dados vuelta en W2 (no queda ningún `it.fails` de CF6a) |
+| EJP-G-H2/H3 | media | guard C-EJP12 | 🟢 INT-W2 | Fila de C-EJP8 en la allowlist; el `notFound` de B lo prueban `[CF6-EJP-EX*]` |
+| EJP-G-H4 | baja | guard C-EJP12 | 🟡 | Residuales que el guard no ve (`where` en variable, delegado en variable, `select` en constante): los revisó ZA con grep y centinela |
+| RM-S-H2..H5 · RM-U-H3/H4 | info / baja | `platform-team*` | 🟡 | Espejo exacto del cupo; tope de 200 archivadas en Plataforma (Configuración pagina); copy de CAS y de no encontrada como en Archivados |
+| W1-REV-5 · RM-S-H4 | baja | `platformRestoreMember` | 🟢 RM-U | 23514 / P2002 mapeados con `mapRestoreConflict` (`[CF6-RM-U5]`) |
+| RM-U-H1 | info | «Archivado el … por …» | 🟡 | Con el año siempre (`formatARDate`), no el `archivedByLine` de Configuración |
+| RM-U-H2 | baja | `mapRestoreConflict` | 🔴 backlog | Un P2002 con un target ajeno a C-ARC5 se re-tira (500), igual que en Configuración; si se quiere copy, va en `restoreConflictCopy` para los dos lados |
+| MH-S-H1 · W1-REV-4 | baja | `absence-fee-history-internal.ts` | 🟡 | «Últimas 30» por alcance (enmienda de C-MH1) |
+| MH-S-H2..H4 | info | historial de la multa | 🟢 MH-U | «Soporte» = no miembro; «Vigente» por `rulingId`; duración cero marcada |
+| MH-S-H5 | info | cobertura | ⚪ | Sin sesión de soporte real en `cf6-mh` (no hay fixture); mismo camino que el Titular |
+| INT-W1-H1 | media | `pl-ownership-guard` | 🟢 INT-W1 | `roleCreates` delega en `canEditOwnExercises` (la unit completa no se había corrido) |
+| INT-W1-H2 · EJP-TPL-H5 | baja | `[SV06b]`, `[CF6-EJP-ENT2]` | ⚪ intermitente | Una vez cada uno bajo carga; ZG no los vio |
+| EJP-ARC-H1 · W2-REV-3 (b) · EJP-PERF-1 (b) | baja | `own-exercise.ts:61` | 🟡 medido | Archivados `all` = 1 + 1 con filas de otro autor (enmienda de C-ARC1, `[CF6-EJP-PERF3]`) |
+| EJP-ARC-H2/H3 · EJP-ARC-D1 | info | `own-exercise.ts`, guard G5 | 🟡 | Lectura previa + CAS; sin autor que administre, `forbidden` |
+| EJP-IMG-D1 | info | fotos | 🟡 | Sin oráculo: la misma respuesta que un id inexistente en esa action |
+| EJP-IMG-D2 · W2-REV-7 | media | fotos de un propio sin autor | 🟡 → QA y mensaje a TMP | Un Profesional ya no carga fotos a un propio **sin autor** (el Titular sí): cambia lo que pasa en prod |
+| EJP-IMG-D3 · EJP-IMG-H1 | info | sentencias, borrar foto | 🟡 | +1/+2 solo para Titular/Co-titular sobre otro autor; borrar decide en la tx de lectura (Storage primero, como F1) |
+| EJP-USE-D1 · EJP-USE-H1 | info | «Volver a compartir» | 🟡 | Nombra al autor también con el privado archivado; el rechazo por audiencia va después de los chequeos de acceso |
+| EJP-EX-D1..D3 · EJP-EX-H1/H4 · EJP-T-D2 | info | `lib/exercises.ts` | 🟡 | `mineOnly`/`isMine` por `viewer.userId`; veredicto del Titular en la tx que escribe (las etiquetas globales de un rechazo quedan creadas, inocuo); +1 del detalle medido (`[CF6-EJP-PERF2]`); revalida la fila fresca; 23514 → `noAuthor` |
+| EJP-EX-H2 · W2-REV-4 · ZA-1 | baja | `lib/diagnosis.ts` | 🟢 ZF1 | El slot `u:<colega>` de `diagnosis:catalog` seguía sirviendo hasta 1 h el ejercicio que A cerró o archivó (no solo al autor: ZA lo midió con centinela). Tag `cacheTags.exercises(tenantId)` y comentario corregido; `[CF6-ZF1-1]` y `[CF6-ZF1-2]`. Hoy sin efecto en prod (solo el seed vincula ejercicios a condiciones) |
+| EJP-EX-H3 · W2-REV-2 | media | `updateOwnExercise` | 🟢 INT-W2 | Solo el autor cierra; enmienda de C-EJP5 |
+| W2-REV-5 · ZA-3 | info | slug del alta | 🟡 | El sufijo `-1` confirma que el slug existe en algún lado (ya pasaba entre consultorios); sin contenido ni autor. Aceptado |
+| EJP-EXP-H1..H3 | info / baja | export | 🟡 → QA | El export completo trae los «Solo yo» de todos con `audience` y `createdById` (D-CF6-A21); `[CF6-EJP-ENT2]` evita el falso verde por acceso clínico |
+| EJP-TPL-H1..H4 · EJP-TPL-D1..D3 | info | plantillas | 🟡 | Archivo nuevo por el guard de realtime; huérfano, `droppedExercises` sin privados, privado archivado sin `privateOf` (enmiendas de C-EJP8); `existingExerciseIds` lo llena solo el server |
+| RC-S-H1..H5 | info / baja | Reportes | 🟡 | JSON por profesional, Excel en formato largo, B20 en las filas de (a), doble barrera de alcance (enmiendas de C-RC1/C-RC4) |
+| W2-REV-1 | alta (gate) | 3 suites | 🟢 INT-W2 | Rojas esperadas de la ola, con sus handoffs |
+| W2-REV-6 | info | Excel de Ingresos | 🟡 → QA | «Cargos por ausencia» trae el total y las filas por profesional: sumar la columna entera cuenta dos veces |
+| EJP-U1-D1/D2 · EJP-U1-H1 · ZB-2 | baja | `AudienceField` | 🟢 ZF2 | Hints finales de ZB-2; el alta y abrir no confirman; doble submit frenado con un ref |
+| EJP-U2-D2 · EJP-U2-H1/H2 | info | biblioteca | 🟡 | «Mis …» solo con `canAuthor`; `?mine=1` y `?priv=1` («Del consultorio»); el detalle cambió «Propio» por los chips |
+| EJP-U2-D1 · ZB-4 | baja | chips | 🔵 | Arriba |
+| EJP-U3-D1/D2 · EJP-U3-H1 | info | plantillas | 🟡 → QA | Quitar un privado pide confirmación; aviso del prefill por autor |
+| EJP-U3-H2 · ZB-5 | baja | `template-drawer.tsx` | 🟢 ZF2 | «1 ejercicio … se saca al guardar.» |
+| REPM | — | `lib/saas-plans-public.ts` | 🟢 | Sin hallazgos; `[CF6-REPM1]` |
+| RC-U-D1/D2 | info | Reportes | 🟡 | Aclaración bajo (a); celda vacía en (b) |
+| RC-U-H1 · ZB-10 | info | 390 px | 🟢 ZF2 → QA | La celda vacía no deja el rótulo «Cargos» solo en la tarjeta apilada |
+| RC-U-H2 · W3-REV-3 · ZB-9 | baja | tokens | 🟢 ZF2 | `numWrap` en el module, `--bg-panel` / `--r-sm` en la nota del detalle, `--line` y borde punteado en el historial |
+| MH-U-D1..D3 | info | «Ver cambios» | 🟡 | En línea, `import()` al tocar, sin el plazo de la época |
+| MH-U-H1 · EJP-PERF-3 | info | red del cliente | ⚪ QA | Que no haya pedido antes de «Ver cambios» lo fija el server (`[CF6-EJP-PERF5]`); la red del navegador, a mano |
+| MH-U-H2 · ZB-8 | baja | chunk caído | 🟢 ZF2 | «Probar de nuevo» reintenta la misma carga (`[CF6-ZF2-3]`) |
+| W3-REV-1 | media | editor | 🟢 INT-W3 | El Titular / Co-titular abre el «Solo yo» de un autor que ya no está (`openOnly`, `[CF6-EJP-U1-3/4]`, `[CF6-EJP-E2E4]`) |
+| W3-REV-2 · W3-REV-4 | baja / info | copy, C-MH3 | 🟢 ZF2 / DOC | Hint de «Solo yo» (ZB-2); fechas con `formatDateAR` (enmienda de C-MH3) |
+| W3-REV-5 | info | `[CF6-MH-U1]` | 🔴 backlog | El test es estático: no hace clic ni cuenta pedidos al reabrir. Lo cubren el QA y `[CF6-MHRC-E2E1]` (abre y cierra); un caso con jsdom queda pendiente |
+| W3-REV-6 | info | `template-drawer.tsx` | 🟢 ZF2 | `remove` saca la fila del borrador actual (ref), no del capturado antes del `confirm` |
+| INT-W3-D1 · ZB-3 | baja | `hintAuthorLocked` | 🟢 ZF2 | «…; después no vas a poder volver a «Solo yo».» (sin «cerrarlo») |
+| `?? []` / `?? 0` de Reportes | info | `xlsx-internal.ts`, `report-logic.ts` | 🔴 backlog | Inocuos desde que los campos son requeridos; limpieza |
+| EJP-PERF-1 · EJP-PERF-2 | info | perf | 🟢 DOC | Excepciones medidas y asentadas (C-EJP6 / C-ARC1); la biblioteca CLINICA cuesta 16 y la del fixture 14 por relaciones vacías, no por CF6 |
+| EJP-E2E-H1 | media | `/biblioteca/[slug]` | 🟢 ZF2 | `notFound()` caía en el error boundary (React #310). Ahora la página **renderiza** `WorkspaceNotFound`; inexistente y privado idénticos (`[CF6-EJP-E2E1b]`, `[CF6-ZF2-1]`) |
+| 404 en stream de `seguimiento/[sessionId]` y `planes/[discipline]` | baja | `page.tsx:42`, `page.tsx:51` | 🔴 backlog (PF o CF6b) | Mismo patrón que EJP-E2E-H1; sin probar |
+| EJP-E2E-H2 | info | `[EJ-E2E1]` | 🟢 | Assert «Propio» viejo de F1; W3 no corrió esa E2E |
+| EJP-E2E-H3 · ZB-16 · EJP-E2E-D1 | info | biblioteca, plantillas | ⚪ QA | Tocar la tarjeta abre la vista rápida (sin chips de audiencia); editar la plantilla de un colega pide «Configuración»; «Ver ficha completa» usa «ficha» (glosario: es la clínica) → PF/MB |
+| ZB-1 · ZB-6 · ZB-7 · ZB-11 · ZB-13 | baja | UI de CF6a | 🟢 ZF2 | Hint bloqueado a contraste pleno; `privateKept` sin «de un colega»; chip de la plantilla con borde; «Restaurar» de Plataforma de 44 px; aviso de no disponibles con «no se cargó» |
+| ZB-12 | baja | `team-panel.tsx:256` | 🔵 | Arriba |
+| ZB-14 · ZB-15 | info | chips, `clinicOwned` | 🟡 | «Del consultorio» como píldora incluye lo «Mío» (literal de C-EJP13); a un ejercicio sin autor también le dice «Quien lo creó ya no está» (en prod casi no hay) |
+| ZB-17 | info | revisión | ⚪ | Literales de contrato, `formatARS`, hora AR, `useSaveAction` / `usePlatformSave` / `useConfirm` verificados |
+| ZA-4 | info | `lib/booking-import-undone.ts` | 🟢 ZF1 | El texto `import-undone` lo levantan las funciones de M33b y de M36, con el mismo mapeo |
+| ZG-1 | info | `[AUS-R2]`, rol service | ⚪ intermitente | Webhook 500 por una tx de 8,3 s (timeout 5 s) con la máquina cargada; CF6a no toca ese camino. TESTING «Intermitentes» |
+| ZG-2 | baja | `[BO-Z B1]` | 🟢 ZG | Con carga, la transferencia perdedora sale con `ForbiddenError` antes de la tx: `Promise.allSettled` y las dos salidas; sigue afirmando un solo Titular |
+| ZG-3 | baja | `[CF6-EJP-E2E4]` | 🟢 ZG | Copy viejo de `hintAuthorLocked` en el E2E (ZF2 no corrió E2E) |
+| ZG-4 · ZG-5 | media | `[HCR-E2E5]`, `support/hcr.ts` | 🔵 | Arriba |
+| ZG-6 | info | `migrate diff` | 🟢 DOC | 38 sentencias, todas drift aceptado; el RUNBOOK decía «exactamente 3 líneas» (era de M1) |
+| ZG-7 | info | `/agenda` 179,9/180 | ⚪ → CF6b | 0,1 kB de margen: PSM toca el drawer de la agenda y tiene que medir antes de sumar cliente |
 
 
 ### Resumen del checklist (al 2026-09-29)
 
 > **Histórico.** Los conteos son del 29-sep y no se recuentan: el estado vivo está en cada tabla de ronda (la última,
-> «Ronda CZ»).
+> «Ronda CF6a»).
 
 93 filas en total (26 confirmados + 62 menores + 5 ítems nuevos). No incluye los hallazgos de la
 auditoría del 23-sep ni los de A2/A3 (tabla de arriba). *Los conteos de abajo son del 29-sep; los cierres
@@ -5644,6 +5819,25 @@ era intencional.
       único ajeno a C-ARC5 se re-tira.
     - Las áreas se cargan con `import()` en `archiveAreaFor`: el núcleo no importa estático a sus áreas (el ciclo colgaba
       la suite y dejaba áreas en `undefined`).
+112. **La visibilidad de los ejercicios propios vive en un punto y cierra por default (CF6a, C-EJP1/C-EJP2, ADR-053).**
+    - Toda lectura de `Exercise` en `lib/` y `app/` pasa por `gate.visibility` / `assignableExerciseWhere(` o está en la
+      allowlist exacta de `tests/unit/cf6-exercise-read-guard.test.ts` con su motivo; regrabarla es del integrador.
+    - `resolveCapabilities` sin viewer = `NO_VIEWER` (solo `TENANT`); `exerciseViewerOf` da `userId` solo a un rol que crea.
+      No se «abre» el default para que un caso nuevo ande: se le pasa el viewer.
+    - Todo `unstable_cache` que dependa del viewer lleva `gate.viewerKey` en la clave **y** `cacheTags.exercises(tenantId)`
+      en las tags (`diagnosis:catalog` incluido): sin la tag, un slot ya lleno sigue sirviendo el ejercicio que se cerró.
+    - `createdById` nunca se actualiza; quien no ve un ejercicio recibe la misma respuesta que un id inexistente.
+113. **`createPlanInTx` lee la ficha `FOR SHARE`, no `FOR KEY SHARE` (CF6a, C-CZP4 enmendado).** Con KEY SHARE la lectura
+    veía la versión vieja frente al archivado a mano (`[CF6-CZP-PLAN5]`). Volver a KEY SHARE solo partiendo la primitiva
+    (advisory primero, ficha después, ZA-2), con un test de concurrencia.
+114. **M36: `PatientFile` sin borrado duro y sin reabrir turnos de un «Import deshecho», también en la base.** Los triggers
+    `PatientFile_no_hard_delete` y `Booking_reject_import_undone_reopen` son drift aceptado; las listas acumuladas del
+    precheck (`post.M27.noHardDelete`, `bookingTriggersExpected`) se amplían, no se reemplazan. Un test que necesite el
+    estado viejo usa ROLLBACK, nunca `DISABLE TRIGGER` comiteado.
+115. **`/biblioteca/[slug]` renderiza el 404 en vez de tirar `notFound()` (CF6a ZF2, EJP-E2E-H1).** Bajo el Suspense de
+    `biblioteca/loading.tsx`, `notFound()` llegaba en el stream y caía en «Algo salió mal» (React #310). `WorkspaceNotFound`
+    es el mismo componente de `app/(app)/not-found.tsx`: inexistente y privado ajeno se ven idénticos. No «limpiarlo» a
+    `notFound()`.
 
 ---
 

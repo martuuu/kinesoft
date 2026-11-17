@@ -18,8 +18,13 @@ import { Prisma } from "@prisma/client";
  *
  * Cómo llega: el P0001 de un trigger durante una consulta de Prisma atraviesa como `PrismaClientUnknownRequestError` (o
  * `KnownRequestError` P2010 en las crudas) con el texto `import-undone` y el SQLSTATE en el mensaje; el HINT no siempre
- * viaja, así que se reconoce por el texto exacto del RAISE (único en la base: lo fija [CZ-MIG7]) y, si el SQLSTATE vino, tiene
- * que ser P0001. `null` = no es este rechazo (el caller sigue con su manejo de siempre).
+ * viaja, así que se reconoce por el texto exacto del RAISE y, si el SQLSTATE vino, tiene que ser P0001. `null` = no es este
+ * rechazo (el caller sigue con su manejo de siempre).
+ *
+ * ZF1 de CF6a (ZA-4): el texto `import-undone` ya no es «único en la base» como decía este comentario ([CZ-MIG7] lo fijó
+ * cuando solo existía el trigger de M33b). Desde M36 lo levantan DOS funciones: la de M33b y
+ * `booking_reject_import_undone_reopen` (reabrir un turno cancelado de un «Import deshecho»). Las dos significan lo mismo
+ * —el turno apunta a un «Import deshecho»— y se mapean igual, así que el reconocimiento por texto sigue siendo correcto.
  */
 export function importUndoneDbRejection(e: unknown): { kind: "import-undone" } | null {
   if (!(e instanceof Prisma.PrismaClientKnownRequestError || e instanceof Prisma.PrismaClientUnknownRequestError)) return null;

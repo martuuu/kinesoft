@@ -3653,6 +3653,9 @@ catálogo global de Plataforma y su policy `FOR SELECT USING (true)` filtraría 
   `createExerciseImpl` corta por rol después de solo lectura y módulo y antes de zod y de los `Tag` globales, y `ensureTag`
   (el «crear etiqueta» del combo) lleva el mismo gate (DEC-REV-1); la UI no ofrece «Nuevo ejercicio»/«Nueva maniobra» sin
   `canCreateOwnExercises()`. Quedan afuera Secretaria, Facturación y Administrador/a.
+  **Enmienda CF6a (ADR-053):** el rol sigue siendo la puerta, pero desde CF6a editar, archivar, restaurar y cargar fotos
+  es **solo del autor** (`createdById`); un propio sin autor lo administran el Titular y el Co-titular (EJP-IMG-D2: un
+  Profesional ya no le carga fotos).
 - **Peso y descanso (C-EJ5).** `weightGrams` 1..300000 (UI en kg de a 0,5, «2,5 kg») y `restSeconds` 1..900 («60 s»,
   «1 min 30 s») en el compartido, con defaults en el ejercicio. Si el alta no trae la clave se precarga el default y se
   guarda lo efectivo: el portal y el link **no** caen al default después (cambiar el default no cambia indicaciones ya
@@ -4142,7 +4145,7 @@ ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Mar
 - `Booking_reject_import_undone` y el guard del autor clínico dentro de M33 (§H-1 y §H-2: bloques listos para una
   M33b si Martin los pide).
 - Sacar a los archivados de Caja e Inicio (§H-10: solo Reportes los saca).
-- Un historial de versiones de la multa en la UI (AUS-U3-H4).
+- Un historial de versiones de la multa en la UI (AUS-U3-H4): entró en CF6a («Ver cambios», C-MH1..3; ver «CF6a»).
 
 **Consecuencias.**
 - La regla del portal que entregó PP cambia: «Avisar que no puedo ir» queda solo para los turnos de plan (enmienda de
@@ -4229,7 +4232,8 @@ de la Secretaria no se puede deshacer y la HC tiene que conservarse (Ley 26.529)
   archiva** y un profesional ya no archiva turnos de colegas, ARC-BK-H3). Archivos: autor o custodio vivo; el Titular
   **no** ve archivos ajenos (C-HCR2). Servicios: `tenant.admin` o los propios. Obras sociales: `tenant.admin`. Excepciones:
   `schedule.configure` (el gate real; C-ARC2 decía `tenant.admin`, ARC-K-H2) o las propias. Equipo: `requireTeamManager`.
-  Ejercicios propios: el gate de `archiveOwnExercise` (sin autor, ARC-K-H3). Cuentas de pacientes: solo Plataforma
+  Ejercicios propios: el gate de `archiveOwnExercise` (en BC4 sin autor, ARC-K-H3; desde CF6a, C-EJP9: `all` para
+  Titular y Co-titular, `own` para el Profesional, y restaura solo el autor). Cuentas de pacientes: solo Plataforma
   (`requirePlatformAdmin("user.disable")`, con step-up). Facturación no ve la pestaña. **Soporte: solo lectura** en
   Archivados y sin archivar servicios, obras sociales ni excepciones (los `archive*` no son support-writable); sí archiva
   miembros (`archiveMember` está en `SUPPORT_WRITABLE_ACTIONS`, ZA-7). Decide Martin.
@@ -4280,7 +4284,8 @@ de la Secretaria no se puede deshacer y la HC tiene que conservarse (Ley 26.529)
   `disabledReason='MANUAL'` (subir de plan no la reactiva) + `grantCoOwner=false`, cierra el reparto, anula las invitaciones
   pendientes a ese email (ARC-TEAM-H4) y el Titular nunca se archiva. `restoreMemberInTx`: cupo, usuario no deshabilitado en
   Plataforma, rol de antes **sin** «Co-titular» ni delegaciones, corta la custodia de su HC. La reinvitación limpia
-  `archivedAt` en el mismo update. Quitar desde Plataforma archiva; Plataforma no tiene «Restaurar miembro» (ARC-TEAM-H7).
+  `archivedAt` en el mismo update. Quitar desde Plataforma archiva; desde CF6a Plataforma también **restaura**
+  (`platformRestoreMember`, C-RM1..5, ARC-TEAM-H7 cerrado; ver «CF6a»).
 - **Cuenta del paciente (C-ARC8).** `lib/patient-account-archive-internal.ts` (canal service, userId **de la sesión**).
   «Eliminar mi cuenta» (la fila conserva ese nombre por las instrucciones de Meta) hace la baja **en el acto**: archiva
   `UserProfile` (`portal_self`, deshabilitada), `PatientUserProfile` y los domicilios vivos (`account`); desvincula cada
@@ -4342,7 +4347,7 @@ de la Secretaria no se puede deshacer y la HC tiene que conservarse (Ley 26.529)
   `importUndoneDbRejection` (`lib/booking-import-undone.ts`, hoja): agenda y Planes «Ese paciente está en Archivados
   (importación deshecha). Restauralo antes de darle un turno.»; el turnero, el genérico (sin oráculo de DNI). Es el
   tercer trigger de `Booking`. Más el índice `PatientImportRow("batchId","resultPatientId")`. No mira la reactivación
-  de un turno cancelado (ZA-1 de CZ → CF6).
+  de un turno cancelado: eso lo cerró CF6a (ZA-1 de CZ: M36 + la relectura de la app; ver «CF6a»).
 - **Autor clínico inmutable (M33b, §H-2):** ver la enmienda de ADR-046.
 - **Servicio archivado solo para reprogramar (ZA-8 de BC4, decisión del 15-nov).** `listAvailableSlots` y
   `suggestNextFreeSlot` rechazan un servicio archivado salvo que venga el turno a reprogramar (`bookingId` /
@@ -4356,7 +4361,8 @@ de la Secretaria no se puede deshacer y la HC tiene que conservarse (Ley 26.529)
   ([RUNBOOK «M34+M35 en prod»](MIGRACIONES-RUNBOOK.md)).
 - **Sin trigger de DELETE en la base en BC4** (D-ARC-20): el código viejo borra el objeto de storage antes del DELETE, y con
   un trigger aplicado antes del push un «Eliminar» en esa ventana perdería el estudio. `PatientFile_no_hard_delete`
-  (reusa `pp_no_hard_delete()`) va listo para la primera migración **después** del deploy de BC4 (§H-2).
+  (reusa `pp_no_hard_delete()`) iba en la primera migración **después** del deploy de BC4 (§H-2): **cumplido en M36**
+  (CF6a, ver «CF6a»).
 - Rollback de código seguro: el código viejo ve los archivados como cancelados, inactivas o suspendidos; solo da 23514 si
   reactiva, activa o reinvita algo que el código nuevo ya archivó (§G-6). Un rollback vuelve a borrar en duro.
 - Los objetos de archivos archivados se acumulan en el bucket (costo bajo, ROADMAP lo anota).
@@ -4377,6 +4383,222 @@ de la Secretaria no se puede deshacer y la HC tiene que conservarse (Ley 26.529)
 | `components/portal/profile/archived-addresses.tsx` | «Domicilios quitados» en Ajustes del portal |
 | `components/legal/legal-constants.ts` · `components/plataforma/users/use-sync-email.ts` | `PRIVACY_CONTACT_HREF` sin arrastrar la página legal; `useSyncEmail` aparte para que Salud no cargue `user-actions` (ARC-PERF-2) |
 | `tests/unit/arc-no-hard-delete.test.ts` · `tests/integration/arc-*.test.ts` · `tests/e2e/arc-archivados.spec.ts` · `tests/perf/arc-archivados.perf.test.ts` | Guard C-ARC6, M34/M35, núcleo, áreas, ataques de ZA, E2E y perf |
+
+## CF6a (17-nov-2026): ejercicios por profesional, guardas, «Restaurar miembro», historial de la multa y cargos por profesional
+
+> En `develop`, **sin push**: `24167af` (Paso 0) · `45e9353` (W0a, **M36**) · `13276e4` (W0b, **M37**) · `4aaee8b` (W1) ·
+> `dc6f07a` (W2) · `d0317bd` (W3) · `05884eb` (W4) + Z (ZA, ZB, ZF1, ZF2, ZG y DOC, sin commit al escribir esto). M36 y M37
+> están aplicadas solo en el Docker local y salen con el **push único de CF6** al final de CF6c, junto con M38 y M39
+> ([RUNBOOK «M36 en prod» y «M37 en prod»](MIGRACIONES-RUNBOOK.md)).
+
+Plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36 (resumen en el §36 del plan maestro). Diseño con el
+SQL literal, los contratos y los defaults D-CF6-A1..A24 en `wip-20/cf6-design-a.md` (§A.1-A.8) y `wip-20/cf6-design-psm.md`
+§B.7 (MH, RC, REPM). Hallazgos y decisiones en AUDIT [«Ronda CF6a»](AUDIT.md#ronda-cf6a). Esta sección asienta el diseño
+**como quedó**: los contratos con sus enmiendas de la tanda.
+
+### ADR-053 — Ejercicios por profesional: «Solo yo» o «Todo el consultorio» (status: ACCEPTED, CF6a, 17-nov-2026)
+
+**Contexto.** Decisión de Martin del 15-nov (excepción de «lo que puede esperar» de CZ) y del 17-nov (§36.2): al crear un
+ejercicio propio se elige quién lo ve; editar, archivar y restaurar es solo de quien lo creó, también para los «Todo el
+consultorio»; el Titular y el Co-titular ven todo en solo lectura. Hasta CF6a, cualquier Profesional editaba y archivaba
+los propios de todo el consultorio (F1, D-EJ-1) y Archivados no miraba el autor (ARC-K-H3 de BC4).
+
+**Decisión.**
+- **Modelo (M37, D-CF6-A8..A10).** `Exercise.audience` `TEXT NOT NULL DEFAULT 'TENANT'` (`'TENANT'` = «Todo el
+  consultorio», `'AUTHOR'` = «Solo yo») + CHECK `Exercise_audience_check` (un `AUTHOR` exige consultorio y autor). El autor
+  es `createdById`, que `createExercise` escribe desde mayo: sin backfill, sin FK ni índice. Todo lo que existía nace
+  `TENANT`. RLS sin cambios: la base no conoce al usuario y prod conecta con BYPASSRLS, así que la visibilidad por usuario
+  vive en la app.
+- **Viewer (C-EJP1, enmendado).** `lib/plan-gating.ts` arma `ExerciseViewer = { userId, seesAll }` con
+  `exerciseViewerOf(actor, member)`: `seesAll` = Titular principal o Co-titular (`isPrincipalOwner` / `isCoOwner`, nunca
+  soporte). **Enmienda (W1-REV-3, EJP-K-D1):** `userId` es el del actor **solo si su rol crea** (OWNER / PRACTITIONER);
+  ADMIN, Secretaria y Facturación quedan en `NO_VIEWER`, así un ex Profesional que pasó a un rol que no crea no ve sus
+  «Solo yo» por `createdById`. `resolveCapabilities(plan, tenantId, vertical?, overrides?, viewer = NO_VIEWER)` mantiene la
+  firma de 2 argumentos y el default **cerrado** (sin viewer, los propios visibles son solo `TENANT`). `gatingForActor` lo
+  arma con 0 sentencias; `ExerciseCapabilities` suma `viewer` y `viewerKey` (`"all"` | `"u:<userId>"` | `"anon"`).
+- **Visibilidad (C-EJP2).** `own(viewer)` = `{ tenantId }` si `seesAll`; con usuario `{ tenantId, OR: [{ audience:
+  "TENANT" }, { createdById }] }`; sin usuario `{ tenantId, audience: "TENANT" }`. `assignableExerciseWhere` no cambió: las
+  6 escrituras que agregan un ejercicio (sesión, sustituir, compartir, volver a compartir, plan, diagnóstico) heredan la
+  visibilidad. Lo ya usado se sigue leyendo **por relación** (sesión, compartidos, portal, `/e/<code>`, firma de imágenes
+  del portal y del link; C-EJP10).
+- **Autoría (C-EJP3/C-EJP4).** `exerciseManageVerdict(viewer, row, author)` (puro, `lib/exercise-audience.ts`): ok si es
+  el autor, o si `seesAll` y el autor ya no administra. «Administra» (`exerciseAuthorStatesInTx`, 1 sentencia sobre
+  `Membership`) = membresía viva con rol OWNER / PRACTITIONER; un suspendido sigue siendo autor; sin membresía viva, sin
+  autor o con un rol que no crea, el ejercicio pasa a «del consultorio» (D-CF6-A12) y lo administran el Titular y el
+  Co-titular. `privateExerciseBlockersInTx` devuelve, para los ids que el viewer no ve, solo el nombre del autor y si
+  administra (nunca contenido).
+- **Escrituras (C-EJP5, enmendado).** `createExercise` acepta `audience` (default `TENANT`; el autor es `actor.userId`
+  después de `canEditOwnExercises`, nunca `viewer.userId`). `updateOwnExercise`, `archiveOwnExercise`, las 4 actions de
+  fotos y el `restore` de Archivados suman el veredicto en la tx (+1 sentencia solo para Titular / Co-titular frente a otro
+  autor). Quien no ve el ejercicio recibe **la misma respuesta que un id inexistente** en esa action (EJP-IMG-D1: `notOwn`
+  en alta y reorden de fotos, `notFound` en borrar y epígrafe); quien lo ve y no es el autor, `notAuthor`. `createdById`
+  no se actualiza nunca (guard G5). **Enmienda (INT-W2, W2-REV-2): solo el autor cierra** (`TENANT` → `AUTHOR`): un
+  Titular o Co-titular que no es el autor recibe `notAuthor` si el autor administra y `noAuthor` si ya no está; **abrir**
+  (`AUTHOR` → `TENANT`) sigue siendo de quien administra. El corte va dentro de la tx, después del veredicto (0 sentencias).
+- **Lecturas (C-EJP6, enmendado con números).** `ExerciseRow` suma `audience`, `isMine` y `authorName` (requeridos);
+  `authorName` es +1 sentencia solo para quien ve todo y solo si hay `AUTHOR` ajenos. `mineOnly` («Mis ejercicios») e
+  `isMine` usan `gate.viewer.userId` (EJP-EX-D1: sin viewer, `mineOnly` da vacío). Las claves de `getExerciseCached` y
+  `loadFilterFacets` llevan `gate.viewerKey` (D-CF6-A16). `getExercise` re-chequea la visibilidad sobre la lectura fresca
+  antes de firmar imágenes y devuelve `readOnlyReason` (`notAuthor` / `clinicOwned` / `null`, EJP-T-D2). **Excepción
+  medida (W2-REV-3, EJP-PERF-1):** el detalle cuesta +1 cuando un Profesional mira un «Todo el consultorio» con autor
+  ajeno (9 → 10 sentencias, 2 tx; `[CF6-EJP-PERF2]`), porque `readOnlyReason` distingue `notAuthor` de `clinicOwned`; lo
+  propio, lo sin autor y los globales pagan 0. La biblioteca de un Profesional cuesta lo mismo que la del Titular (14 / 4
+  en el fixture de volumen; `[CF6-EJP-PERF1]`).
+- **Agregar un privado ajeno (C-EJP7).** Las 6 escrituras rechazan como antes, con copy genérico (un id suelto no es
+  oráculo). Solo «Volver a compartir» nombra al autor (`privateOf(nombre)` o `privateOrphan`), porque quien lo hace ya ve
+  el ejercicio por el compartido (D-CF6-A14; también con un privado archivado, EJP-USE-D1).
+- **Plantillas (C-EJP8, enmendado).** El detalle marca el privado ajeno vivo como «Ejercicio privado» con `privateOf`; el
+  drawer lo **conserva** al guardar (`savedExerciseIds`) y el server acepta un id no asignable solo si ya estaba en la fila
+  (`existingExerciseIds`, lo llena el server; no está en el zod). El motor no lo carga al crear el plan y el prefill avisa
+  `privateDropped`. Enmiendas de sesión:
+  - EJP-TPL-D1: `privateOf` de un autor que ya no administra = «alguien que ya no está».
+  - EJP-TPL-D2: `droppedExercises` ya no cuenta los privados (cada motivo se avisa aparte, sin contar dos veces).
+  - EJP-TPL-D3: un privado ajeno **archivado** no lleva `privateOf`: sale «no disponible» y el drawer lo saca.
+  - EJP-U3-D1: quitar un privado ajeno pide `useConfirm` (quien no lo ve no lo puede volver a sumar).
+  - EJP-U3-D2: aviso del prefill «La plantilla tenía {n} ejercicio(s) privado(s) de {autores}: no se cargó / no se
+    cargaron.». La lectura de ids vive en `lib/plan-exercise-refs-internal.ts` (EJP-TPL-H1: fuera de un módulo que
+    escribe turnos, por el guard de realtime).
+- **Archivados (C-EJP9, enmienda de C-ARC1).** `archiveScopeFor("ownExercise")` = `all` para Titular y Co-titular, `own`
+  para el Profesional, `null` para el resto; `blockedReason` «Lo restaura quien lo creó (<nombre>).» (sin autor que
+  administre, `ARCHIVE_COPY.forbidden`, EJP-ARC-D1). **Excepción medida al «UNA sentencia» de `ArchiveArea`** (EJP-ARC-H1,
+  EJP-PERF-1): `all` = 1 + 1 solo con filas de otro autor; `own` = 1 (`[CF6-EJP-PERF3]`).
+- **Export (C-EJP11).** `customExercises` suma `createdById` y `audience`: el export completo del Titular (con step-up) trae
+  los «Solo yo» de todos (D-CF6-A21; soporte no los ve).
+- **Guard (C-EJP12).** `tests/unit/cf6-exercise-read-guard.test.ts`: toda lectura de `Exercise` en `lib/` y `app/` lleva
+  `gate.visibility` / `assignableExerciseWhere(` o está en la allowlist exacta `(archivo, kind, n, motivo)`; lista
+  congelada de lecturas por relación; `resolveCapabilities(` con `exerciseViewerOf(` fuera de `plan-gating`; `createdById`
+  nunca en un `update`. **Ampliado:** todo `unstable_cache` de `lib/` y `app/` cuyo fetcher use `gate.visibility` o
+  `assignableExerciseWhere(` lleva `gate.viewerKey` en la clave (`[CF6-EJP-G4]`, `[CF6-EJP-G4b]`) **y**
+  `cacheTags.exercises(` (o `exerciseFacets(`) en sus tags (`[CF6-ZF1-2]`).
+- **Catálogo del diagnóstico (ZA-1 de CF6a, cerrado en ZF1).** `diagnosis:catalog` cachea los ejercicios sugeridos
+  (slug, nombre y grupo muscular): su clave suma `gate.viewerKey` (W1-REV-2) y sus tags `cacheTags.exercises(tenantId)`,
+  así cerrar o archivar un propio vacía también el slot ya lleno de un colega (antes lo seguía sirviendo hasta 1 h). Hoy
+  sin efecto en prod: `ConditionExerciseLink` solo lo escribe el seed (`[CF6-ZF1-1]`).
+- **UI (C-EJP13, enmendado).**
+  - `AudienceField` («¿Quién lo ve?», dos radios nativos) en el alta (arranca en «Todo el consultorio») y en el editor.
+    Hints finales (ZB-2): «Lo ve todo el equipo en la biblioteca y lo puede sumar a sus planes.» / «El resto del equipo
+    no lo ve en la biblioteca ni lo puede sumar a sus planes. El Titular y el Co-titular lo ven igual.».
+  - Pasar a «Solo yo» confirma con `confirmToAuthor` antes de `save.run`; el alta y abrir no confirman (EJP-U1-D2).
+  - **`editorAudienceMode` (INT-W3-D1, W3-REV-1):** `author` (los dos radios), `openOnly` (Titular / Co-titular sobre un
+    «Solo yo» de un autor que ya no está: «Solo yo» deshabilitado con `hintAuthorLocked`, «Lo eligió quien lo creó, que ya
+    no está en el consultorio. Podés pasarlo a «Todo el consultorio»; después no vas a poder volver a «Solo yo».») y
+    `hidden` (no autor sobre un «Todo el consultorio»).
+  - Chips de la tarjeta y del detalle: «Catálogo», «Mío», «Del consultorio», más «Solo yo» o «Privado de <nombre>»
+    (`components/biblioteca/exercise-audience-chips.ts`). EJP-U2-D1: un privado ajeno lleva **dos** chips («Del
+    consultorio» + «Privado de X»; huérfano: «Privado de alguien que ya no está»). ZB-4 propone dejar solo «Privado de X»:
+    decide Martin.
+  - Píldoras: «Mis ejercicios» / «Mis maniobras» = `?mine=1` (`mineOnly`), solo si el viewer puede ser autor
+    (`Capabilities.canAuthor`, EJP-U2-D2); «Del consultorio» = `?priv=1` (`privateOnly`, el filtro que antes se llamaba
+    «Mis ejercicios», EJP-U2-H1).
+  - El detalle sin `canEdit` muestra `readOnlyReason` en un `role="note"` y no ofrece «Editar» ni «Agregar fotos».
+  - **404 renderizado (EJP-E2E-H1, ZF2):** `/biblioteca/[slug]` con un slug inexistente o un «Solo yo» ajeno **renderiza**
+    `WorkspaceNotFound` (`components/layout/workspace-not-found.tsx`, el mismo componente que `app/(app)/not-found.tsx`) en
+    vez de tirar `notFound()`. Con `notFound()` dentro del Suspense de `biblioteca/loading.tsx` el error llegaba en el
+    stream y el Router tiraba React #310 («Algo salió mal»). Inexistente y privado se ven idénticos (sin oráculo,
+    `[CF6-EJP-E2E1b]`, `[CF6-ZF2-1]`). El status ya era 200 (el shell sale antes). `/agenda` no importa nada de esto.
+- **Copy (C-EJP14):** literal en `lib/exercise-audience.ts` (`notAuthor`, `clinicOwned`, `privateOf`, `privateOrphan`,
+  `noAuthor`, `confirmToAuthor`).
+
+**Descartados.** Columna `scope` con `'OWNER'` o un booleano (D-CF6-A8); FK `NOT VALID` o índice sobre `createdById`
+(A9); pasar los NULL al Titular (A10); que `tenant.sensitive` vea todo (A11); bloquear el cambio de audiencia si otros lo
+usan (A13); filtrar fuera del cache en vez de `viewerKey` (A16); trigger de autor inmutable (A20, lo cuida el guard G5);
+que soporte vea los privados (A21); que Titular y Co-titular editen los `TENANT` ajenos (A24, una línea en C-EJP3); cerrar
+el oráculo del slug (ZA-3: un sufijo `-1` solo confirma que el slug existe en algún lado, sin contenido ni autor; aceptado).
+
+**Consecuencias.**
+- **El día del deploy cambia quién edita** (mensaje a TMP antes de la ventana): un Profesional deja de editar, archivar y
+  cargar fotos en los ejercicios de un colega y en los propios **sin autor** (EJP-IMG-D2, W2-REV-7); el Titular los ve en
+  solo lectura salvo los «del consultorio». Nadie deja de ver nada: todo nace `TENANT`.
+- **Rollback de código con M37 aplicada:** los «Solo yo» vuelven a verse en todo el consultorio (el código viejo no nombra
+  la columna); nadie pierde datos y, al volver a deployar, se ocultan de nuevo (aceptado, RUNBOOK «M37 en prod»).
+- Un Titular puede abrir un «Solo yo» huérfano pero no cerrarlo; si el autor vuelve (RM), recupera la autoría
+  (`[CF6-RM-S9]`).
+- Presupuestos: `/biblioteca` 154,2 kB (+1,3 %), `/biblioteca/[slug]` 143, `/agenda` 179,9/180 sin código de CF6a en su
+  first load; `createPlanTemplate` 7 sentencias, `getTemplatePrefill` +2 con un privado ajeno, `createPlan` desde
+  plantilla 35 en la tx (≤ 60). Tabla completa en [PERF «CF6a»](PERF.md).
+
+### Enmiendas de CF6a a ADR-048, ADR-049 y ADR-050
+
+- **ADR-048 · historial de la multa (C-MH1..3, decisión del 15-nov sobre AUS-U3-H4).**
+  - `getAbsenceFeeRuleHistory({ practitionerId | null })`: una sola sentencia (`UNION ALL` de dos brazos) y solo al
+    abrir. **Enmienda C-MH1 (MH-S-H1, W1-REV-4): «últimas 30» por alcance:** con un profesional vienen hasta 30 suyas +
+    30 del consultorio (cada brazo con `LIMIT 31`; el 31 solo prende `truncated`), así 30 cambios del consultorio no
+    tapan los del profesional.
+  - Gate (C-MH2): `tenant.sensitive` para cualquier alcance; el propio profesional para el suyo. Sin `tenant.sensitive`
+    los nombres de las versiones del consultorio salen anulados **en el SQL**. Quien no es miembro sale «Soporte»; un
+    miembro archivado o suspendido conserva su nombre (MH-S-H2).
+  - «Vigente» se marca por `rulingId`, no por `effectiveTo` (con regla propia hay dos abiertas, MH-S-H3); una versión de
+    duración cero se muestra con borde punteado y «No llegó a aplicarse a ningún turno.» (MH-S-H4, ZB-9 c).
+  - UI (C-MH3): «Ver cambios» dentro de `AbsenceFeeEditor` (Configuración, drawer del profesional y «Mi agenda»), lista
+    **en línea**, no en Drawer (MH-U-D1); chunk por `import()` al tocar, así no hay pedido ni chunk hasta abrir (MH-U-D2);
+    con el chunk caído, «Probar de nuevo» (ZB-8); resumen de cada versión sin el plazo de esa época (MH-U-D3). **Enmienda
+    C-MH3 (W3-REV-4):** las fechas usan `formatDateAR` de `lib/format.ts` (fija `timeZone` AR), no `lib/datetime-ar.ts`.
+    El loader de Configuración no cambió (`[AUS-U3-6]`, `[PF2-d]` y `[CF6-EJP-PERF5]`: 0 sentencias del historial).
+- **ADR-048 y ADR-049 · cargos por profesional en Reportes (C-RC1..4, AUS-U3-H4 / REP+U-H4).**
+  - **C-RC1 (a), como quedó (RC-S-H1):** la columna `json` de la sentencia de señas pasó de un objeto a un **array por
+    profesional** (`json_agg` sobre `BookingFee` ∪ `OnlineCharge`, `pid`, nombre y las cinco cifras generados / a mano /
+    MP / con la seña / perdonados, cada una `{ count, cents }`; `'[]'` sin cargos). +0 sentencias (`[CF6-RC-S4]`: (a) en
+    1 tx / 4). El total es Σ filas por construcción (`sumFeeMoney`) y `projectFeeMoney` re-proyecta al alcance (doble
+    barrera). Es un desglose: no suma a «Cobrado» ni al total (C-REP2).
+  - **Columna B20 «Cargos cobrados»** (a mano + MP) en la tabla «Por profesional» de (a), visible solo si alguna fila
+    tiene > 0, con la aclaración «Los cargos cobrados (a mano y por Mercado Pago) ya están dentro de «Cobrado».» (RC-U-D1).
+    Un profesional con cargos pero sin plata en el período no tiene fila en (a): sí en el desglose y en el Excel (RC-S-H3).
+  - **C-RC2 (b):** columna «Cargos» en «Turnos por profesional» con `feeCountsSentence` («3 generados · 2 cobrados»), solo
+    si alguien tiene; celda vacía para quien no (RC-U-D2), escondida en la tarjeta apilada a 390 (ZB-10).
+  - **C-RC3:** el Profesional ve solo lo suyo; con `?pro`, esa fila; la Secretaria ve los conteos de (b) y nunca (a).
+  - **C-RC4 (RC-S-H2):** el Excel suma, después de las 5 filas del total, 5 filas por profesional (sección «Cargos por
+    ausencia · <nombre>»). Sumar la columna «Importe» entera cuenta los cargos dos veces (W2-REV-6, ya estaba el aviso).
+    `[REP-B1]` y `[REP-Q5]` no se movieron.
+  - **C-REPM1:** «Reportes de ingresos, turnos y pacientes, exportables a Excel» entra en `MODULE_BULLETS` después del de
+    cobros; Individual Kine queda en 8 bullets (= `MAX_FEATURE_BULLETS`).
+- **ADR-050 · M36 (D-ARC-20 cumplido y ZA-1 de CZ).**
+  - Trigger **`PatientFile_no_hard_delete`** (`BEFORE DELETE`, reusa `pp_no_hard_delete()` de M27 sin tocarla): un
+    `DELETE` directo da P0001 también al owner; la cascada desde `Patient` pasa (`pg_trigger_depth() > 1`). Con el guard
+    C-ARC6 en la app y el trigger en la base, `PatientFile` no se borra en duro por ningún camino.
+  - Función **`booking_reject_import_undone_reopen()`** (INVOKER, `search_path` fijo) + trigger
+    `Booking_reject_import_undone_reopen` (`BEFORE UPDATE OF "status"`, WHEN de reapertura): reabrir un turno CANCELLED /
+    NO_SHOW de un «Import deshecho» da P0001 `import-undone`; lee la ficha `FOR KEY SHARE`. Es el **cuarto** trigger de
+    `Booking`; M33b no se editó. `lib/booking-import-undone.ts` dice que el texto `import-undone` lo levantan las dos
+    funciones con el mismo mapeo (ZA-4).
+  - **En la app (C-CZP1..3):** al reactivar un CANCELLED, `applyBookingUpdateInTx` relee el motivo plegado al advisory de
+    agenda (`lockAgendaKeysReadingImportUndone`, 0 sentencias; `[CF6-CZP-BK2]` fija 25) y rechaza **antes** de escribir;
+    `createBooking` relee el paciente de la fila; «Deshacer Ausente» en Recepción mapea el P0001 al copy (antes, 500). Ni
+    `sessions.ts` ni `plans-move-internal.ts` reabren (patch solo `scheduledFor`, CZP-BK-H1).
+  - **Plan para un archivado (C-CZP4, CZ-MIG-H5 cerrado).** `createPlanInTx` toma `lockPlanPatientReadingArchive` (el
+    advisory `plan-patient` + la ficha en una sentencia) y rechaza a todo archivado: «Ese paciente está en Archivados
+    (importación deshecha). Restauralo antes de armarle un plan.» / «Ese paciente está archivado. Restauralo antes de
+    armarle un plan.» (D-CF6-A7; también desde Diagnóstico). El rechazo va después de la búsqueda por `idempotencyKey`
+    (CZP-PLAN-D1). **Enmienda C-CZP4 (CZP-PLAN-H1, W1-REV-1): `FOR SHARE`, no `FOR KEY SHARE`:** con KEY SHARE la lectura
+    veía la versión vieja de la ficha cuando competía con el archivado a mano (`[CF6-CZP-PLAN5]`); SHARE choca con el
+    UPDATE común y fuerza la relectura. **Ciclos aceptados (ZA-2, deducidos por lectura, sin repro):** el alta del plan
+    toma la ficha `FOR SHARE` y después claves de agenda; el trigger `Booking_import_autoassign` (M30, ficha con
+    `autoAssignOnFirstBooking`) y el turnero con consentimiento de WhatsApp toman claves de agenda y después hacen UPDATE
+    de la ficha. Mismo paciente y mismo profesional/día en simultáneo → 40P01 raro, sin datos corruptos: `createPlan`
+    reintenta una vez; `createBooking` y el turnero muestran el error genérico. Arreglo propuesto (backlog): partir la
+    primitiva en `pg_advisory_xact_lock` + `SELECT … FOR KEY SHARE` (+1 sentencia), con un test de concurrencia que
+    reproduzca el 40P01 primero. Los otros caminos sobre un plan existente siguen sin mirar el archivo (CZP-PLAN-H3,
+    backlog).
+- **ADR-050 · «Restaurar miembro» en Plataforma (C-RM1..5, ARC-TEAM-H7).** `platformRestoreMember`
+  (`requirePlatformAdmin("team.manage")`, zod `.strict()`, CAS por `expectedArchivedAt`) llama a `restoreMemberInTx`: la
+  membresía sigue archivada, la cuenta no está deshabilitada ni archivada en Plataforma, hay cupo de su tipo (su
+  invitación pendiente no cuenta doble y se anula); vuelve con su rol, sin delegaciones ni «Co-titular». Audit
+  `platform.membership.restore` + el del consultorio en la misma tx, payload de ids. Los choques 23514 / P2002 se traducen
+  con `mapRestoreConflict` (W1-REV-5, `[CF6-RM-U5]`). Lectura: `PlatformTenantTeam.archived` (+1 en la misma
+  `$transaction`, tope 200, `blockedReason` espejo exacto del cupo, RM-S-H2/H3). UI: card «Archivados» debajo de
+  «Invitaciones» con «Restaurar» por `usePlatformSave` y `useConfirm` (botón de 44 px, ZB-11). El autor de ejercicios
+  restaurado recupera su autoría (`[CF6-RM-S9]`).
+
+### Módulos nuevos de CF6a
+
+| Módulo | Qué es |
+| --- | --- |
+| `lib/exercise-audience.ts` · `lib/exercise-audience-internal.ts` | Piezas puras (viewer, veredicto, copy C-EJP14) y lectores del autor y de los privados (C-EJP3/C-EJP4) |
+| `lib/plan-exercise-refs-internal.ts` | Ids de ejercicios ya guardados en una plantilla y vivos del consultorio (C-EJP8) |
+| `lib/absence-fee-history{,-internal,-types}.ts` · `components/configuracion/panels/absence-fee-history.tsx` | Historial de la multa y su lista diferida (C-MH1..3) |
+| `lib/platform-team-read.ts` (archivadas) · `lib/platform-team.ts#platformRestoreMember` | «Restaurar miembro» en Plataforma (C-RM1..5) |
+| `components/biblioteca/exercise-audience-chips.ts` | Chips, píldoras y URL de la biblioteca, compartidos por la grilla y el detalle (servidor y cliente) |
+| `components/layout/workspace-not-found.tsx` | El 404 del workspace, renderizable desde una página (EJP-E2E-H1) |
+| `tests/unit/cf6-exercise-read-guard.test.ts` · `tests/integration/cf6-*.test.ts` · `tests/e2e/cf6-mh-rc.spec.ts` · `tests/e2e/support/cf6.ts` · `tests/perf/cf6-ejp.perf.test.ts` | Guard C-EJP12, M36/M37, CZP, EJP, RM, MH, RC, E2E y perf |
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 

@@ -61,6 +61,8 @@ const HISTORY_SHOW = "Ver cambios";
 const HISTORY_HIDE = "Ocultar cambios";
 const HISTORY_LOADING = "Cargando cambios…";
 const HISTORY_CHUNK_FAILED = "No pudimos cargar los cambios. Probá de nuevo.";
+/** ZB-8: el mismo «Probar de nuevo» que el error de la lista (`absence-fee-history.tsx`). */
+const HISTORY_RETRY = "Probar de nuevo";
 type HistoryComponent = React.ComponentType<{ practitionerId: string | null; id?: string }>;
 
 export function AbsenceFeeEditor({
@@ -154,6 +156,18 @@ export function AbsenceFeeEditor({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [History, setHistory] = useState<HistoryComponent | null>(null);
   const [historyChunkFailed, setHistoryChunkFailed] = useState(false);
+  // ZB-8 (CF6a; MH-U-H2): la carga del chunk es su propia función para que «Probar de nuevo» la reintente sin cerrar y
+  // volver a abrir. Sigue sin pedirse hasta el primer toque (`[CF6-MH-U1]`).
+  const loadHistory = async () => {
+    setHistoryChunkFailed(false);
+    try {
+      const m = await import("./absence-fee-history");
+      setHistory(() => m.AbsenceFeeHistory);
+    } catch {
+      // Sin red (o un deploy nuevo que borró el chunk viejo): se avisa con «Probar de nuevo».
+      setHistoryChunkFailed(true);
+    }
+  };
   const toggleHistory = async () => {
     if (historyOpen) {
       setHistoryOpen(false);
@@ -161,14 +175,7 @@ export function AbsenceFeeEditor({
     }
     setHistoryOpen(true);
     if (History) return;
-    setHistoryChunkFailed(false);
-    try {
-      const m = await import("./absence-fee-history");
-      setHistory(() => m.AbsenceFeeHistory);
-    } catch {
-      // Sin red (o un deploy nuevo que borró el chunk viejo): se avisa; cerrar y volver a abrir reintenta.
-      setHistoryChunkFailed(true);
-    }
+    await loadHistory();
   };
 
   return (
@@ -332,13 +339,19 @@ export function AbsenceFeeEditor({
           </Button>
         </div>
         {historyOpen && History && <History practitionerId={practitionerId} id={historyId} />}
-        {historyOpen && !History && (
-          <div
-            id={historyId}
-            style={historyChunkFailed ? errStyle : hint}
-            role={historyChunkFailed ? "alert" : "status"}
-          >
-            {historyChunkFailed ? HISTORY_CHUNK_FAILED : HISTORY_LOADING}
+        {historyOpen && !History && !historyChunkFailed && (
+          <div id={historyId} style={hint} role="status">
+            {HISTORY_LOADING}
+          </div>
+        )}
+        {historyOpen && !History && historyChunkFailed && (
+          <div id={historyId} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <span role="alert" style={errStyle}>
+              {HISTORY_CHUNK_FAILED}
+            </span>
+            <Button type="button" variant="ghost" size="sm" onClick={() => void loadHistory()}>
+              {HISTORY_RETRY}
+            </Button>
           </div>
         )}
       </div>

@@ -5,13 +5,14 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a PP, F2, BC1, F1, DEC,
-> HCR (BC2), BC3, BC4 y CZ. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct
+> HCR (BC2), BC3, BC4, CZ y CF6a. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct
 > **prod tiene un cliente vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en
 > el del cliente.
 >
 > **Estado (17-nov):** todo hasta CZ está **en prod desde el 16-nov** (push único M25…M33b, 63 migraciones). Falta el
-> humo post-push de «CZ» (abajo) y las listas de MB2 a BC4 en prod, en el consultorio de QA. Lo que sigue es **CF6**
-> (§36 del plan maestro, tres tandas con M36 → M39 y un solo push al final): su QA «CF6» se suma al cerrar cada tanda.
+> humo post-push de «CZ» (abajo) y las listas de MB2 a BC4 en prod, en el consultorio de QA. En curso: **CF6** (§36 del
+> plan maestro, tres tandas con M36 → M39 y un solo push al final). **«CF6a»** (abajo) está lista para correr en local;
+> CF6b y CF6c suman la suya al cerrar. En prod, CF6 se prueba recién después de su push único.
 
 ## Cómo se corre
 
@@ -2106,3 +2107,106 @@ prod, todo en el consultorio de QA o con datos creados para la prueba; nunca tur
 - [ ] **Importar › «Consultorio común»:** el texto explica que el primer turno los asigna y, si ya sabés de quién son,
   que elijas «Un profesional»; el panel «Importado» lo dice en pasado, sin la acción.
 
+
+## CF6a · Ejercicios por profesional, guardas, «Restaurar miembro», historial de la multa y cargos en Reportes (17-nov-2026)
+
+**Con migraciones M36** (`cf6_guardas`) **y M37** (`cf6_ejercicios_autor`), aditivas, solo en local: salen con el push único
+de CF6 al final de CF6c ([RUNBOOK «M36 en prod» y «M37 en prod»](MIGRACIONES-RUNBOOK.md)). El modelo está en
+ARCHITECTURE «CF6a» (ADR-053); hallazgos y decisiones en [AUDIT «Ronda CF6a»](AUDIT.md#ronda-cf6a).
+
+Ya corren en el gate: la integración `cf6-*` en los 3 roles (M36, M37, CZP, ejercicios por viewer, fotos, plantillas,
+Archivados, export, RM, MH, RC), el guard `cf6-exercise-read-guard`, los render `cf6-*`, las E2E `[CF6-EJP-E2E1..4]` +
+`[E2E1b]` y `[CF6-MHRC-E2E1..3]`, y `[CF6-EJP-PERF1..5]`.
+
+Esto es la pasada humana **de punta a punta en local** antes del push de CF6 (contra el Docker, `npm run dev:local`, con un
+login real por rol) y, después del push, el humo del §36.8 del plan en el consultorio de QA (en TMP solo mirar, sobre
+ejercicios creados para la prueba). Roles: **Titular**, **Co-titular**, **Profesional A** (autora), **Profesional B**,
+**Secretaria**, **superadmin** con 2FA.
+
+**Para el mensaje a TMP antes de la ventana** (sale de `pre.M37.authors`): desde el push, editar, archivar, restaurar y
+cargar fotos a un ejercicio propio es **solo de quien lo creó**; un Profesional deja de poder cargarle fotos a un propio
+**sin autor** (el Titular sí, W2-REV-7 / EJP-IMG-D2); «Solo yo» es opcional al crear o editar; todo lo que existe queda
+«Todo el consultorio».
+
+### 🔴 P0 · «Cómo intentar romperlo» (Anexo A, §A.8)
+- [ ] **(1)** A crea uno «Solo yo». B lo busca en la biblioteca, en ⌘K, por la URL del detalle, en favoritos y con
+  «Del consultorio» / «Mis ejercicios»: no aparece. Por URL ve **el mismo** «No encontramos lo que buscás» que con un slug
+  inventado (no «Algo salió mal»; EJP-E2E-H1). Ni el nombre ni el slug están en el HTML.
+- [ ] **(2)** B llama por RPC (devtools) a `addSessionExercise`, `shareExercise`, `updateOwnExercise` y `addExerciseImage`
+  con el id de A: todas rechazan y ninguna confirma que existe (mismo error que con un id inventado).
+- [ ] **(3)** A lo usa en un plan que B sigue («Seguir el plan con…»): B lo ve en la sesión, le cambia la dosis y no lo
+  puede agregar a otra sesión.
+- [ ] **(4)** A lo comparte con el paciente: el portal y `/e/<code>` lo muestran. B toca «Volver a compartir» en un
+  compartido revocado: «Ese ejercicio es privado de A. Pedile que lo pase a «Todo el consultorio» para poder usarlo.». Con
+  A fuera del equipo: «Ese ejercicio era privado de alguien que ya no está. Pedile al Titular…».
+- [ ] **(5)** A arma una plantilla con él. B (con «Configuración» delegada; sin ella solo ve «Ver», EJP-E2E-D1) la abre:
+  «Ejercicio privado» con el chip «Privado de A» y la aclaración «1 ejercicio es privado: no lo ves, pero se conserva al
+  guardar.». Renombra y guarda: el ejercicio sigue (A lo ve). Quitarlo pide confirmación; cancelar lo deja (EJP-U3-H1).
+  B aplica la plantilla a un paciente: toast «La plantilla tenía 1 ejercicio privado de A: no se cargó.».
+- [ ] **(6)** B tiene uno de A en favoritos; A lo pasa a «Solo yo» (confirmación «¿Dejarlo solo para vos?…»): desaparece
+  de los favoritos de B y vuelve cuando A lo reabre.
+- [ ] **(7)** Se archiva a A en el equipo: B lee «Quien lo creó ya no está en el consultorio. Lo administran el Titular y
+  el Co-titular.» sin «Editar»; el Titular lo edita y, en un «Solo yo» de A, ve «Solo yo» marcado y **deshabilitado** con
+  «Lo eligió quien lo creó, que ya no está en el consultorio. Podés pasarlo a «Todo el consultorio»; después no vas a
+  poder volver a «Solo yo».»; lo pasa a «Todo el consultorio» sin confirmación y B lo ve «Del consultorio». Se restaura a A
+  desde Plataforma: A vuelve a editarlo y el Titular queda otra vez en solo lectura.
+- [ ] **(8)** Dos sesiones abiertas (A y B), mismo slug: cada uno ve lo suyo (sin cache cruzado). Recargar varias veces.
+- [ ] **(9)** SQL local (psql en el Docker, en `BEGIN … ROLLBACK`): `DELETE FROM "PatientFile"` → P0001; borrar el paciente
+  pasa y se lleva el adjunto. Reabrir (CANCELLED → CONFIRMED, NO_SHOW → PENDING) un turno de una ficha `import_undo` → P0001
+  `import-undone`; cerrarlo (NO_SHOW → CANCELLED) pasa.
+- [ ] **(10)** Plataforma › consultorio › equipo › card «Archivados»: restaurar con el cupo lleno (sale el motivo en lugar
+  del botón), con la cuenta deshabilitada en Usuarios («Su cuenta está deshabilitada en la plataforma…») y con una
+  invitación pendiente al mismo email (se anula y no cuenta doble). Doble clic: una sola restauración. Vuelve con su rol,
+  sin delegaciones ni «Co-titular». A 390 el botón «Restaurar» se toca cómodo (44 px).
+- [ ] **(11)** Plan **sin turnos** para un paciente archivado a mano → «Ese paciente está archivado. Restauralo antes de
+  armarle un plan.»; para un «Import deshecho» → «Ese paciente está en Archivados (importación deshecha). Restauralo antes
+  de armarle un plan.». Lo mismo desde Diagnóstico, sin caso clínico creado.
+- [ ] **(12)** `--pre` y `--post` locales con M36 y M37 aplicadas (`--post` 152 PASS); el `--pre` con `pg_dump` 17 en el
+  `PATH`.
+
+### Biblioteca, roles y copy
+- [ ] Alta: «¿Quién lo ve?» arranca en «Todo el consultorio»; los hints son «Lo ve todo el equipo en la biblioteca y lo
+  puede sumar a sus planes.» y «El resto del equipo no lo ve en la biblioteca ni lo puede sumar a sus planes. El Titular y
+  el Co-titular lo ven igual.». Crear «Solo yo» no pide confirmación.
+- [ ] Chips: A ve lo suyo con «Mío» (+ «Solo yo» si corresponde); B ve lo de A «Del consultorio»; el Titular ve el privado
+  de A con «Del consultorio» + «Privado de A» (ZB-4: decide Martin si queda un solo chip). Un global dice «Catálogo».
+- [ ] Píldoras: «Mis ejercicios» (`?mine=1`) trae los creados por mí; «Del consultorio» (`?priv=1`) todos los propios que
+  veo (un link viejo con `?priv=1` muestra lo mismo que antes). La Secretaria no ve «Mis ejercicios». Repetir en
+  /terapia-manual con maniobras.
+- [ ] B abre un «Todo el consultorio» de A: lo ve y lo usa, sin «Editar», «Archivar» ni «Agregar fotos», con «Solo quien
+  creó este ejercicio puede editarlo, archivarlo o restaurarlo.».
+- [ ] Un ejercicio viejo **sin autor**: el Profesional no le edita ni le carga fotos; el Titular sí (EJP-IMG-D2).
+- [ ] En `/biblioteca`, tocar la tarjeta abre la **vista rápida** (sin chips de audiencia ni el motivo de solo lectura); el
+  detalle se abre por «Ver ficha completa» o por URL (EJP-E2E-H3).
+- [ ] Archivados › «Ejercicios y maniobras»: el Profesional ve solo los suyos (contador incluido); el Titular ve todos y,
+  en los de A, «Lo restaura quien lo creó (A).» sin [Restaurar].
+- [ ] A 390, una tarjeta con «Maniobra · 2 fotos · Del consultorio · Privado de <nombre largo>» envuelve sin scroll
+  horizontal.
+- [ ] Exportar datos (Titular con 2FA): el archivo trae los «Solo yo» de cada Profesional con `audience: "AUTHOR"` y su
+  `createdById` (EJP-EXP-H2; la pantalla no lo aclara).
+
+### Historial de la multa (MH-U-H1)
+- [ ] Configuración › General › Cargo por ausencia › «Ver cambios»: antes de tocar, la pestaña Red **no** muestra el chunk
+  ni la action; al abrir, un pedido. La vigente arriba con «Vigente» (lime), «hasta hoy»; las viejas debajo con «Creado por
+  X · Cerrado por Y». Sin controles. «Ocultar cambios» la cierra; reabrir vuelve a pedir.
+- [ ] «Mi agenda» de un Profesional **sin** «Configuración» con cargo propio: su versión arriba; la del consultorio con «Del
+  consultorio» y sin «Creado por»; si rige la propia, la del consultorio dice «Sigue vigente en el consultorio, pero acá
+  rige el propio.».
+- [ ] Una versión que no llegó a regir (cambiada dos veces seguidas): borde punteado y «No llegó a aplicarse a ningún
+  turno.».
+- [ ] Con más de 30 cambios: «Se muestran los últimos 30 cambios» (30 del profesional + 30 del consultorio).
+- [ ] Cortar la red y tocar «Ver cambios» (chunk caído): el aviso trae «Probar de nuevo», que reintenta sin cerrar.
+- [ ] A 390, un nombre largo parte dentro de su renglón.
+
+### Cargos por profesional en Reportes (RC-U-H1, W2-REV-6)
+- [ ] Consultorio con dos profesionales y cargos (uno sin cargos), como Titular: «Turnos por profesional» con la columna
+  «Cargos» («3 generados · 2 cobrados»), vacía para quien no tuvo; «Cobrado por profesional» con «Cargos cobrados» y la
+  aclaración «Los cargos cobrados (a mano y por Mercado Pago) ya están dentro de «Cobrado».». Sin cargos **cobrados** en el
+  período, (a) no muestra la columna aunque haya generados.
+- [ ] A 390: en la tarjeta apilada, «Cargos  3 generados · 2 cobrados»; la de quien no tuvo cargos no muestra el rótulo solo.
+- [ ] Secretaria: la columna «Cargos» con conteos, sin «Cobrado por profesional», «Ingresos y caja» ni montos. Profesional:
+  «Tus números», sin filas de colegas.
+- [ ] Excel de Ingresos: después de las 5 filas de «Cargos por ausencia» vienen 5 por profesional («Cargos por ausencia ·
+  <nombre>»). Sumar la columna «Importe» entera cuenta los cargos dos veces (está el aviso; va en la nota de cambios).
+- [ ] Precios (landing): Individual muestra «Reportes de ingresos, turnos y pacientes, exportables a Excel» después de
+  cobros, en las dos verticales; Individual Kine tiene 8 bullets.
